@@ -78,6 +78,12 @@ type remoteSession struct {
 	abortOnce         sync.Once
 	abortErr          error
 	abortOutcome      agentruntime.AbortOutcome
+
+	// runPending 标记直连一轮的 runtime.run 还在等应答。agentred 的 fanout 先于应答写出,
+	// 秒结束的一轮(CLI 秒退、只有 Done)的终态帧就会排在应答**前面**到达:那一帧收尾这一轮,
+	// 但不能取消 ctx —— 在途的 runtime.run 正是靠它等应答的,取消就把一轮已经跑完的 turn
+	// 报成 context canceled,还丢掉应答里的用户消息帧号。Abort / 断连不看它,照旧取消。
+	runPending bool
 }
 
 func fromProtobufError(err error) error {
@@ -595,12 +601,21 @@ func (r *Runtime) runDirect(ctx context.Context, req agentruntime.RunRequest) (<
 		cancel:      cancel,
 		started:     true,
 		startSeq:    floor,
+		runPending:  true,
 	}
 	r.mu.Lock()
 	r.sessions[req.SessionID] = sess
 	r.mu.Unlock()
 
 	ack, err := r.callRun(generationCtx, params)
+	sess.mu.Lock()
+	sess.runPending = false
+	endedBeforeAck := sess.closed
+	sess.mu.Unlock()
+	if endedBeforeAck {
+		// 终态帧先于应答到过(见 runPending):它没取消 ctx,这里替它释放。
+		cancel()
+	}
 	if err != nil {
 		r.finishSession(sess, nil)
 		fields := make([]zap.Field, 0, 3)
@@ -1008,7 +1023,9 @@ func (r *Runtime) handleRunResultDone(ctx context.Context, params any) (any, err
 	r.mu.Unlock()
 
 	sess.mu.Lock()
-	if sess.cancel != nil {
+	// 终态帧只说明这一轮结束了,不是放弃它:runtime.run 的应答还在路上时,ctx 留给
+	// runDirect 收到应答后再释放(见 runPending)。
+	if sess.cancel != nil && !sess.runPending {
 		sess.cancel()
 	}
 	sess.result.ProviderSessionID = frame.ProviderSessionID

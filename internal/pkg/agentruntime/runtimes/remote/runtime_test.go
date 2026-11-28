@@ -959,6 +959,45 @@ func TestRun_DeliversEventArrivingBeforeRunAckReturns(t *testing.T) {
 	capture.deliver(t, wire.NotifyRunResultDone, wire.RunResultDoneFrame{ConversationID: convOf(42)})
 }
 
+// Given agentred 起完一轮就立刻收尾(CLI 秒退、一轮只有 Done):它的 fanout 协程在
+//
+//	runtime.run 的应答写出**之前**就把 runResultDone 推了过来 —— 同一条有序连接上,
+//	通知排在应答前面;
+//
+// When  桌面端的 Run 还在等这条应答;
+// Then  Run 照样拿到应答、返回这一轮(事件流已收口、结果带着终态帧的内容),而不是
+//
+//	因为终态帧收尾时取消了这一轮的上下文、把在途的 runtime.run 一并取消,报
+//	context canceled 判这一轮失败 —— 那一轮在 agentred 上已经跑完了。
+func TestRun_TerminalFrameArrivingBeforeRunAck_StillReturnsTheTurn(t *testing.T) {
+	_, cli, capture, rt := setupRemote(t)
+	cli.EXPECT().Call(gomock.Any(), wire.MethodRun, gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, params any, result any) error {
+			rp := params.(wire.RunParams)
+			capture.deliver(t, wire.NotifyRunResultDone, wire.RunResultDoneFrame{
+				ConversationID: rp.ConversationID, ProviderSessionID: "provider-early", Model: "model-early",
+			})
+			*(result.(*wire.RunAck)) = wire.RunAck{ConversationID: rp.ConversationID, ProviderSessionID: "provider-early"}
+			return nil
+		})
+
+	events, runResult, err := rt.Run(context.Background(), agentruntime.RunRequest{
+		Backend:   &agent_backend_entity.AgentBackend{Type: "claudecode", ID: 1, Name: "x"},
+		SessionID: 43,
+		UserText:  "hello",
+	})
+	require.NoError(t, err, "终态帧先于应答到达不得把在途的 runtime.run 取消掉")
+	require.NotNil(t, runResult)
+	select {
+	case _, ok := <-events:
+		require.False(t, ok, "终态帧已经到过,事件流应当已经收口")
+	case <-time.After(time.Second):
+		t.Fatal("终态帧先到的一轮,事件流没有收口")
+	}
+	assert.Equal(t, "model-early", runResult.Model)
+	assert.NoError(t, runResult.StopErr)
+}
+
 func TestRun_StopErrAborted_Rehydrates(t *testing.T) {
 	_, cli, capture, rt := setupRemote(t)
 	cli.EXPECT().Call(gomock.Any(), wire.MethodRun, gomock.Any(), gomock.Any()).
