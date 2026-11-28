@@ -79,18 +79,26 @@ export function OrgAgentRow({
     onKeyDown: onHandleKeyDown,
   } = dragHandle ?? {};
   const agent = row.agent;
-  // 行尾只画两种事实之一：宿主明说「一档执行目标都没有」，或者宿主喂了后端名。
+  // 引擎配置口径（宿主给了 engine 键）：行尾只写生效的配置名，解析不到就不写。
+  const engineMode = agent.engine !== undefined;
+  // 旧口径下行尾只画两种事实之一：宿主明说「一档执行目标都没有」，或者宿主喂了后端名。
   // 两者都没有就什么都不画 —— 「没喂」不是「没有」（见 types.ts 的 noExecTarget）。
-  const noTarget = agent.noExecTarget === true;
-  const tail = noTarget ? t("org.index.noExecTarget") : agent.backend?.name;
+  const noTarget = !engineMode && agent.noExecTarget === true;
+  const tail = engineMode
+    ? agent.engine?.name
+    : noTarget
+      ? t("org.index.noExecTarget")
+      : agent.backend?.name;
   const stacked = density === "stacked";
-  // 两行档的第二行：原因 > 无目标 > 「机器 · 后端」。远端没解析出名字时不写机器。
+  // 两行档的第二行：原因 > 引擎配置名 | 无目标 > 「机器 · 后端」。远端没解析出名字时不写机器。
   let second: string | undefined;
   let secondIsProblem = false;
   if (stacked) {
     if (gap) {
       second = gap;
       secondIsProblem = true;
+    } else if (engineMode) {
+      second = agent.engine?.name;
     } else if (noTarget) {
       second = t("org.index.noExecTarget");
       secondIsProblem = true;

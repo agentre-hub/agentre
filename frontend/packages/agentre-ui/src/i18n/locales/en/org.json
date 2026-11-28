@@ -84,6 +84,55 @@
           "projectPathMissing": "This machine has no configured path for this project"
         }
       }
+    },
+    "engine": {
+      "followDepartment": "Follows {{name}}",
+      "followParent": "Follows parent department",
+      "followAccountDefault": "Follows account default",
+      "followOption": "{{follow}} · {{name}}",
+      "noneResolved": "none available",
+      "noneAvailable": "No engine profile available",
+      "providerModel": "{{provider}} › {{model}}",
+      "referenceCount": "{{count}} members",
+      "referenceCount_one": "{{count}} member",
+      "referenceCount_other": "{{count}} members",
+      "create": "New engine profile",
+      "pick": "Choose engine profile",
+      "memberTitle": "Engine",
+      "departmentTitle": "Default engine for members"
+    },
+    "execConstraint": {
+      "title": "Where it runs",
+      "any": "Any device",
+      "labels": "With labels",
+      "devices": "Specific devices",
+      "addLabel": "Label",
+      "labelsHint": "A device must carry every selected label",
+      "noLabelCandidates": "No device has a label yet",
+      "removeLabel": "Remove label {{label}}",
+      "pickLabel": "Takes effect once a label is picked",
+      "pickDevice": "Takes effect once a device is picked",
+      "noDevices": "No device takes part in dispatch yet",
+      "self": "This computer"
+    },
+    "availability": {
+      "title": "Can run now on",
+      "reorder": "Reorder",
+      "default": "Default",
+      "viaProvider": "via {{provider}}",
+      "native": "native login",
+      "empty": "No device takes part in dispatch yet",
+      "loadFailed": "Couldn't read where it can run",
+      "self": "This computer"
+    },
+    "skills": {
+      "manage": "Manage skills",
+      "remove": "Remove {{name}}",
+      "empty": "No skills yet",
+      "missingOn": "Not installed on {{devices}}",
+      "invalidTitle": "These grants were made for another runtime and no longer apply",
+      "removeInvalid": "Remove stale grants",
+      "unsupported": "{{runtime}} manages its own skills; Agentre does not grant skill packs per member"
     }
   }
 }

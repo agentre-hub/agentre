@@ -7,7 +7,6 @@
       "empty": "暂无可用项",
       "searchEmpty": "无匹配项",
       "selected": "已选 {{count}} 项 · 保存后下次起新会话生效",
-      "remove": "移除 {{name}}",
       "close": "关闭"
     },
     "triState": {

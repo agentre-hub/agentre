@@ -32,6 +32,7 @@ export function OrgChartPage() {
     departments,
     agents,
     backends,
+    engineProfiles,
     availableTools,
     moveAgent,
     moveDepartment,
@@ -42,6 +43,10 @@ export function OrgChartPage() {
     deleteAgent,
     uploadAgentAvatar,
     deleteAgentAvatar,
+    setMemberEngine,
+    setMemberExecConstraint,
+    setMemberSkillGrants,
+    setDepartmentEngine,
     createDepartment,
     createAgent,
     retryLoad,
@@ -157,7 +162,7 @@ export function OrgChartPage() {
     departmentById,
     departments,
     agents,
-    backends,
+    engineProfiles,
     availableTools,
     onSelect: view.setSelected,
     onClose: () => view.setSelected(null),
@@ -169,6 +174,12 @@ export function OrgChartPage() {
     deleteAgent,
     uploadAgentAvatar,
     deleteAgentAvatar,
+    engineWrites: {
+      setMemberEngine,
+      setMemberExecConstraint,
+      setMemberSkillGrants,
+    },
+    setDepartmentEngine,
     t,
     onAddAgent: (deptId) => {
       setNewAgentFromIntent(false);
@@ -240,7 +251,7 @@ export function OrgChartPage() {
           <OrgIndex
             departments={departments}
             agents={agents}
-            backends={backends}
+            engineProfiles={engineProfiles}
             selected={view.selected}
             onSelect={view.setSelected}
             needsSetupReasons={needsSetupReasons}

@@ -748,6 +748,37 @@ export {
   orgExecTargetMachineLabel,
   orgExecTargetReasonLabel,
 } from "./org/exec-target-reasons";
+// 成员「执行」栏与部门「成员默认引擎」（规格 2026-11-25「成员与部门」）：引擎卡与选择弹层、
+// 「在哪跑」约束、「现在能跑在」、技能授权芯片。取数与写入都归宿主。
+export {
+  OrgEngineField,
+  orgRuntimeLabel,
+  resolveOrgEngineCard,
+} from "./org/org-engine-field";
+export type {
+  OrgEngineFieldProps,
+  OrgEngineFollow,
+  OrgEngineProfileOption,
+} from "./org/org-engine-field";
+export { OrgExecConstraintField } from "./org/org-exec-constraint-field";
+export type {
+  OrgConstraintDevice,
+  OrgExecConstraint,
+  OrgExecConstraintFieldProps,
+  OrgExecConstraintMode,
+} from "./org/org-exec-constraint-field";
+export { OrgMemberAvailability } from "./org/org-member-availability";
+export type {
+  OrgAvailabilityState,
+  OrgMemberAvailabilityProps,
+} from "./org/org-member-availability";
+export { OrgSkillGrants, buildOrgSkillChips } from "./org/org-skill-grants";
+export type {
+  OrgSkillChip,
+  OrgSkillGrantsProps,
+  OrgSkillPackInput,
+  OrgSkillTone,
+} from "./org/org-skill-grants";
 
 // 主题:三态 + 存储端口 + 切换按钮。两个宿主原本各写一份,而 `.dark` 变体本来就
 // 由本包的 tokens.css 定义 —— 契约在包里、实现在宿主的倒挂到此为止。

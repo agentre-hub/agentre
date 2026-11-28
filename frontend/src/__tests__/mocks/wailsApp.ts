@@ -93,6 +93,55 @@ export const LookupLLMModel = windowBackedMock("LookupLLMModel", () =>
 export const ListAgentBackends = windowBackedMock("ListAgentBackends", () =>
   Promise.resolve({ items: [] }),
 );
+// Org page engine settings (成员「执行」栏 / 部门「成员默认引擎」) and the dispatch reads.
+const emptyMemberEngine = () =>
+  Promise.resolve({
+    agentId: 0,
+    engineProfileId: 0,
+    constraint: { mode: "any", labels: [], devices: [] },
+    skillGrants: [],
+    invalidSkillGrants: [],
+  });
+export const GetMemberEngine = windowBackedMock(
+  "GetMemberEngine",
+  emptyMemberEngine,
+);
+export const SetMemberEngine = windowBackedMock(
+  "SetMemberEngine",
+  emptyMemberEngine,
+);
+export const SetMemberExecConstraint = windowBackedMock(
+  "SetMemberExecConstraint",
+  emptyMemberEngine,
+);
+export const SetMemberSkillGrants = windowBackedMock(
+  "SetMemberSkillGrants",
+  emptyMemberEngine,
+);
+export const GetDepartmentEngine = windowBackedMock("GetDepartmentEngine", () =>
+  Promise.resolve({ departmentId: 0, engineProfileId: 0 }),
+);
+export const SetDepartmentEngine = windowBackedMock("SetDepartmentEngine", () =>
+  Promise.resolve({ departmentId: 0, engineProfileId: 0 }),
+);
+export const ListMemberAvailability = windowBackedMock(
+  "ListMemberAvailability",
+  () => Promise.resolve({ found: false, devices: [] }),
+);
+export const GetMemberSkillCatalog = windowBackedMock(
+  "GetMemberSkillCatalog",
+  () =>
+    Promise.resolve({
+      runtime: "",
+      supported: false,
+      packs: [],
+      invalidGrants: [],
+      missingPacks: [],
+    }),
+);
+export const ListDevicePrefs = windowBackedMock("ListDevicePrefs", () =>
+  Promise.resolve({ items: [], localFirst: true }),
+);
 // Engine profile bindings (settings › 引擎配置) and the per-device / reach reads.
 export const ListEngineProfiles = windowBackedMock("ListEngineProfiles", () =>
   Promise.resolve({ items: [] }),

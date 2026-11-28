@@ -9,11 +9,16 @@ import {
   DeleteAgentAvatar,
   DeleteDepartment,
   ListAgentBackends,
+  ListEngineProfiles,
   LoadOrg,
   MoveAgent,
   MoveDepartment,
   ReorderAgents,
   ReorderDepartments,
+  SetDepartmentEngine,
+  SetMemberEngine,
+  SetMemberExecConstraint,
+  SetMemberSkillGrants,
   UpdateAgent,
   UpdateDepartment,
   UploadAgentAvatar,
@@ -25,6 +30,12 @@ import type {
 } from "../../../../wailsjs/go/models";
 import { EventsOn } from "../../../../wailsjs/runtime/runtime";
 
+import type {
+  DepartmentEngineRequest,
+  MemberEngineRequest,
+  MemberExecConstraintRequest,
+  MemberSkillGrantsRequest,
+} from "./member-engine";
 import type { OrgAgent, OrgDepartment } from "./types";
 import { applyAgentOrder, applyDepartmentOrder } from "./reorder";
 
@@ -38,6 +49,8 @@ type State = {
   departments: OrgDepartment[];
   agents: OrgAgent[];
   backends: agent_backend_svc.BackendItem[];
+  /** 引擎配置清单：成员 / 部门的引擎选择弹层与索引的按引擎配置筛选用。 */
+  engineProfiles: agent_backend_svc.EngineProfileItem[];
   availableTools: string[];
 };
 
@@ -47,6 +60,7 @@ const initialState: State = {
   departments: [],
   agents: [],
   backends: [],
+  engineProfiles: [],
   availableTools: [],
 };
 
@@ -57,9 +71,14 @@ export function useOrgData() {
 
   const reload = React.useCallback(async () => {
     try {
-      const [res, backendsRes] = await Promise.all([
+      const [res, backendsRes, profiles] = await Promise.all([
         LoadOrg(),
         ListAgentBackends(),
+        // 引擎配置清单读不到不拖垮整页：组织树照常显示，选择弹层只剩「跟随」。
+        ListEngineProfiles().then(
+          (r) => r?.items ?? [],
+          () => [],
+        ),
       ]);
       loaded.current = true;
       setState({
@@ -68,6 +87,7 @@ export function useOrgData() {
         departments: res.departments ?? [],
         agents: res.agents ?? [],
         backends: backendsRes.items ?? [],
+        engineProfiles: profiles,
         availableTools: res.availableTools ?? [],
       });
     } catch (err) {
@@ -147,6 +167,22 @@ export function useOrgData() {
       mutate(() => UploadAgentAvatar(req)),
     deleteAgentAvatar: (req: agent_svc.DeleteAvatarRequest) =>
       mutate(() => DeleteAgentAvatar(req)),
+    // 引擎设置的窄写口不发 config:changed：同走 mutate，写完 LoadOrg 重拉，索引行尾的生效
+    // 配置名随之更新。入参是 member-engine.ts 的纯对象形状，原样交给绑定。
+    setMemberEngine: (req: MemberEngineRequest) =>
+      mutate(() => SetMemberEngine(req)),
+    setMemberExecConstraint: (req: MemberExecConstraintRequest) =>
+      mutate(() =>
+        SetMemberExecConstraint(
+          req as agent_svc.SetMemberExecConstraintRequest,
+        ),
+      ),
+    setMemberSkillGrants: (req: MemberSkillGrantsRequest) =>
+      mutate(() =>
+        SetMemberSkillGrants(req as agent_svc.SetMemberSkillGrantsRequest),
+      ),
+    setDepartmentEngine: (req: DepartmentEngineRequest) =>
+      mutate(() => SetDepartmentEngine(req)),
     reorderAgents: (
       departmentId: number,
       parentAgentId: number,

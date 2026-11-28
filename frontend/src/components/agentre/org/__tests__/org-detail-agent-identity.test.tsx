@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OrgDetailAgent } from "../org-detail-agent";
 import type { OrgAgent, OrgDepartment } from "../types";
+import { noEngineWrites } from "./engine-props";
 
 const agent = {
   id: 7,
@@ -32,7 +33,8 @@ function setup(overrides: Partial<OrgAgent> = {}, icon = department.icon) {
         agent={{ ...agent, ...overrides } as OrgAgent}
         departments={[{ ...department, icon }]}
         agents={[]}
-        backends={[]}
+        engineProfiles={[]}
+        engineWrites={noEngineWrites()}
         isLeadOf={department}
         onUpdate={onUpdate}
         onMove={vi.fn().mockResolvedValue(undefined)}
@@ -55,7 +57,6 @@ beforeEach(() => {
     app: {
       App: {
         GetBackendCapabilities: vi.fn().mockResolvedValue({ capabilities: [] }),
-        ListAgentExecTargetAvailability: vi.fn().mockResolvedValue([]),
       },
     },
   };
@@ -177,25 +178,20 @@ describe("desktop Agent shared identity", () => {
     },
   );
 
-  it.each([false, true])(
-    "Given an invalid whole snapshot (missing target: %s), When picking a color or flushing, Then no save bypasses validation",
-    async (missingTarget) => {
-      vi.useFakeTimers();
-      const { onUpdate, unmount } = setup(
-        missingTarget ? { execTargets: [] } : {},
-      );
-      if (!missingTarget)
-        fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
-          target: { value: " " },
-        });
-      openMark();
-      fireEvent.click(screen.getByRole("button", { name: "agent-16" }));
-      fireEvent.blur(screen.getByRole("textbox", { name: "Name" }));
-      await act(() => vi.advanceTimersByTimeAsync(600));
-      unmount();
-      expect(onUpdate).not.toHaveBeenCalled();
-    },
-  );
+  // 成员不再因「没有执行目标」而不能保存（规格 2026-11-25）：留下的不合法快照只有空名字。
+  it("Given an invalid whole snapshot (blank name), When picking a color or flushing, Then no save bypasses validation", async () => {
+    vi.useFakeTimers();
+    const { onUpdate, unmount } = setup();
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), {
+      target: { value: " " },
+    });
+    openMark();
+    fireEvent.click(screen.getByRole("button", { name: "agent-16" }));
+    fireEvent.blur(screen.getByRole("textbox", { name: "Name" }));
+    await act(() => vi.advanceTimersByTimeAsync(600));
+    unmount();
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
 
   it.each(["preset:team-dev", "hammer", ""])(
     "Given department icon %s, When placement renders, Then its mark uses preset, icon or the first character",

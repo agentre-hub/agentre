@@ -5,6 +5,7 @@ import { EventsOn } from "../../../wailsjs/runtime/runtime";
 
 import { createDesktopEngineSettingsPorts } from "./engine-ports-desktop";
 import { openDeviceInSettings } from "./settings/device-focus";
+import { useEngineProfileCreateStore } from "./settings/engine-profile-create";
 import { useRefreshSignal } from "./use-refresh-signal";
 
 /** Desktop composition root: rendering lives in @agentre-hub/agentre-ui. */
@@ -26,10 +27,19 @@ export function AgentBackendsPanel(props: {
       }),
     [],
   );
+  // 别处的「新建引擎配置」：取走一次请求交给面板开新建框（挂载时已在等的也算）。
+  const createPending = useEngineProfileCreateStore((s) => s.pending);
+  const [createRequest, setCreateRequest] = React.useState<number>();
+  React.useEffect(() => {
+    if (createPending === null) return;
+    const request = useEngineProfileCreateStore.getState().consume();
+    if (request !== null) setCreateRequest(request);
+  }, [createPending]);
   return (
     <SharedAgentBackendsPanel
       // 点「各设备上」的一行：打开设置 › 设备并展开那台设备。
       onOpenDevice={openDeviceInSettings}
+      createRequest={createRequest}
       ports={ports}
       refreshSignal={refreshSignal}
       // 桌面端开启草稿保护：编辑窗里填过内容后点遮罩不关（Esc 与 × 照常）。

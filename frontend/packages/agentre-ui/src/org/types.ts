@@ -36,6 +36,12 @@ export type OrgAgentModel = {
    * 读它自己那份 DTO。**宿主不说就不画**，缺省永远不当告警。
    */
   noExecTarget?: boolean;
+  /**
+   * 成员生效的引擎配置（跟随部门 / 账号默认时同样给名字）；`null` = 解析不到任何一份。
+   * 宿主给了这个键（哪怕是 `null`）就是引擎配置口径：行尾只写它，`backend` 与
+   * `noExecTarget` 不再参与（规格 2026-11-25「组织索引」）。
+   */
+  engine?: { name: string } | null;
 };
 
 export type OrgDepartmentModel = {

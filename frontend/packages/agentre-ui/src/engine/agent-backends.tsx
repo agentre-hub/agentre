@@ -151,6 +151,9 @@ type AgentBackendsPanelProps = {
   // 引擎配置宿主：编辑框「各设备上」里点一台设备，宿主打开「设备」页并展开它。
   // 缺席时那一节只读。
   onOpenDevice?: (fingerprint: string) => void;
+  // 宿主别处的「新建」入口（如组织页引擎选择弹层的「新建引擎配置」）：每个新值开一次
+  // 新建编辑框，挂载时带着的值也算；同一个值不重开。不传则没有这条入口。
+  createRequest?: number;
 };
 
 type BackendEditorTarget = number | "new";
@@ -179,6 +182,7 @@ function AgentBackendsPanelBody({
   onSelect,
   guardDraft = false,
   onOpenDevice,
+  createRequest,
 }: AgentBackendsPanelProps) {
   const ports = useEngineSettingsPorts();
   // 宿主接了 engineProfiles 端口 = 引擎配置形态：行上没有设备，不做 CLI 自动识别，
@@ -493,6 +497,17 @@ function AgentBackendsPanelBody({
     lastRefreshSignalRef.current = refreshSignal;
     void reload({ quiet: true });
   }, [refreshSignal, reload]);
+
+  // 宿主的新建请求：清单落定后再开，免得首屏加载把刚开的编辑框盖回清单态。
+  const handledCreateRequestRef = React.useRef<number | undefined>(undefined);
+  React.useEffect(() => {
+    if (createRequest === undefined || loading) return;
+    if (handledCreateRequestRef.current === createRequest) return;
+    handledCreateRequestRef.current = createRequest;
+    openCreate();
+    // openCreate 每次渲染都是新身份；这里只该随请求值与加载态触发。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [createRequest, loading]);
 
   // 整页档的编辑层：编辑器的开合跟着宿主给的 selectedId 走。同一个目标只装一次，
   // 后台刷新换掉清单数组时不重开（那会把正在填的表单换成一份新的初值）。

@@ -219,6 +219,9 @@ func setupLoadSvc(t *testing.T) (
 	backendMock := mock_deps.NewMockAgentBackendPort(ctrl)
 	providerMock := mock_deps.NewMockLLMProviderPort(ctrl)
 	execTargetMock := mock_deps.NewMockAgentExecTargetPort(ctrl)
+	// 生效引擎配置不是这些用例要看的：默认没有任何引擎配置，需要断言的用例自己换掉。
+	profileMock := mock_deps.NewMockEngineProfilePort(ctrl)
+	profileMock.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
 	department_repo.RegisterDepartment(deptMock)
 	return context.Background(), deptMock, agentMock, backendMock, providerMock, execTargetMock, &departmentSvc{
 		now:              func() int64 { return 1700000000 },
@@ -226,6 +229,7 @@ func setupLoadSvc(t *testing.T) (
 		agentBackends:    backendMock,
 		llmProviders:     providerMock,
 		agentExecTargets: execTargetMock,
+		engineProfiles:   profileMock,
 		tx:               directTx{},
 	}
 }

@@ -18,8 +18,10 @@ type DepartmentItem struct {
 	DirectAgentCount   int    `json:"directAgentCount"`
 	SubdepartmentCount int    `json:"subdepartmentCount"`
 	MemberCount        int    `json:"memberCount"`
-	Createtime         int64  `json:"createtime"`
-	Updatetime         int64  `json:"updatetime"`
+	// DefaultEngineProfileID 部门的「成员默认引擎」；0 = 跟随上级部门（顶层部门即账号默认）。
+	DefaultEngineProfileID int64 `json:"defaultEngineProfileId"`
+	Createtime             int64 `json:"createtime"`
+	Updatetime             int64 `json:"updatetime"`
 }
 
 // BackendSummary 是 agent_backend_svc.BackendItem 的只读子集，给 AgentItem 内嵌使用。
@@ -74,8 +76,13 @@ type AgentItem struct {
 	// （agent_svc.UpdateAgentRequest）。
 	ExecTargets []AgentExecTargetItem `json:"execTargets"`
 	Tools       []AgentToolDTO        `json:"tools"`
-	Createtime  int64                 `json:"createtime"`
-	Updatetime  int64                 `json:"updatetime"`
+	// EngineProfileID 成员自己引用的引擎配置；0 = 跟随部门。
+	EngineProfileID int64 `json:"engineProfileId"`
+	// EffectiveEngine 成员生效的引擎配置（成员 › 所在部门 › 上级部门 › 账号默认，与
+	// ResolveMemberEngine 同一条链）；无处可用时为 nil。组织索引行尾读它。
+	EffectiveEngine *EffectiveEngineView `json:"effectiveEngine"`
+	Createtime      int64                `json:"createtime"`
+	Updatetime      int64                `json:"updatetime"`
 }
 
 // LoadOrgRequest 占位。

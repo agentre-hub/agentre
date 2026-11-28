@@ -97,6 +97,10 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 	if err != nil {
 		return nil, err
 	}
+	profiles, err := s.engineProfiles.List(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	providerByKey := make(map[string]string)
 	providerModelByKey := make(map[string]string)
@@ -128,6 +132,7 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 	for _, d := range depts {
 		deptByID[d.ID] = d
 	}
+	engines := newEngineChain(profiles, deptByID)
 	agentByID := make(map[int64]*agent_entity.Agent)
 	agentsByParent := make(map[int64][]*agent_entity.Agent)
 	directAgents := make(map[int64]int)
@@ -208,6 +213,9 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 			Tools:         toAgentToolDTO(a.GetTools()),
 			Createtime:    a.Createtime,
 			Updatetime:    a.Updatetime,
+
+			EngineProfileID: a.EngineProfileID,
+			EffectiveEngine: engines.member(a).View(),
 		}
 		if d := deptByID[a.DepartmentID]; d != nil {
 			item.DepartmentName = d.Name
@@ -667,6 +675,8 @@ func toDepartmentItem(
 		MemberCount:        memberCount,
 		Createtime:         d.Createtime,
 		Updatetime:         d.Updatetime,
+
+		DefaultEngineProfileID: d.DefaultEngineProfileID,
 	}
 	if lead != nil {
 		item.LeadAgentName = lead.Name

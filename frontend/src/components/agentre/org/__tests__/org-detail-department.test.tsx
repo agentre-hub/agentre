@@ -73,6 +73,8 @@ describe("OrgDetailDepartment editor layout", () => {
         allDepartments={[parent, current]}
         allAgents={[lead]}
         leadCandidates={[lead]}
+        engineProfiles={[]}
+        onSetEngine={vi.fn()}
         onUpdate={vi.fn()}
         onMove={vi.fn()}
         onDelete={vi.fn()}
@@ -119,6 +121,8 @@ describe("OrgDetailDepartment auto-save", () => {
     allDepartments: [dept({ id: 1, name: "开发组" })],
     allAgents: [],
     leadCandidates: [],
+    engineProfiles: [],
+    onSetEngine: vi.fn(),
     onUpdate,
     onMove: vi.fn().mockResolvedValue(undefined),
     onDelete: vi.fn().mockResolvedValue(undefined),
@@ -135,6 +139,8 @@ describe("OrgDetailDepartment auto-save", () => {
         allDepartments={[current]}
         allAgents={[lead]}
         leadCandidates={[lead]}
+        engineProfiles={[]}
+        onSetEngine={vi.fn()}
         onUpdate={vi.fn()}
         onMove={vi.fn()}
         onDelete={vi.fn()}
@@ -191,6 +197,8 @@ describe("OrgDetailDepartment delete dialog", () => {
         allDepartments={[]}
         allAgents={[]}
         leadCandidates={[]}
+        engineProfiles={[]}
+        onSetEngine={vi.fn()}
         onUpdate={vi.fn()}
         onMove={vi.fn()}
         onDelete={onDelete}
@@ -215,6 +223,8 @@ describe("OrgDetailDepartment delete dialog", () => {
         allDepartments={[]}
         allAgents={[]}
         leadCandidates={[]}
+        engineProfiles={[]}
+        onSetEngine={vi.fn()}
         onUpdate={vi.fn()}
         onMove={vi.fn()}
         onDelete={onDelete}
@@ -246,6 +256,8 @@ describe("OrgDetailDepartment 删除失败", () => {
         allDepartments={[]}
         allAgents={[]}
         leadCandidates={[]}
+        engineProfiles={[]}
+        onSetEngine={vi.fn()}
         onUpdate={vi.fn()}
         onMove={vi.fn()}
         onDelete={onDelete}

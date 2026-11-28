@@ -30,6 +30,11 @@ vi.mock("../../../../../wailsjs/go/app/App", async (importOriginal) => {
     ...(await importOriginal<Record<string, unknown>>()),
     ReorderAgents: callApp("ReorderAgents"),
     ReorderDepartments: callApp("ReorderDepartments"),
+    ListEngineProfiles: callApp("ListEngineProfiles"),
+    SetMemberEngine: callApp("SetMemberEngine"),
+    SetMemberExecConstraint: callApp("SetMemberExecConstraint"),
+    SetMemberSkillGrants: callApp("SetMemberSkillGrants"),
+    SetDepartmentEngine: callApp("SetDepartmentEngine"),
   };
 });
 
@@ -58,6 +63,11 @@ type AppMockShape = {
   DeleteAgent: AnyFn;
   ReorderAgents: AnyFn;
   ReorderDepartments: AnyFn;
+  ListEngineProfiles: AnyFn;
+  SetMemberEngine: AnyFn;
+  SetMemberExecConstraint: AnyFn;
+  SetMemberSkillGrants: AnyFn;
+  SetDepartmentEngine: AnyFn;
 };
 
 let appMock: AppMockShape;
@@ -76,6 +86,11 @@ function installAppMock(overrides: Partial<AppMockShape> = {}) {
     DeleteAgent: vi.fn(() => Promise.resolve({})),
     ReorderAgents: vi.fn(() => Promise.resolve()),
     ReorderDepartments: vi.fn(() => Promise.resolve()),
+    ListEngineProfiles: vi.fn(() => Promise.resolve({ items: [] })),
+    SetMemberEngine: vi.fn(() => Promise.resolve({ agentId: 1 })),
+    SetMemberExecConstraint: vi.fn(() => Promise.resolve({ agentId: 1 })),
+    SetMemberSkillGrants: vi.fn(() => Promise.resolve({ agentId: 1 })),
+    SetDepartmentEngine: vi.fn(() => Promise.resolve({ departmentId: 1 })),
   };
   appMock = { ...base, ...overrides };
   Object.defineProperty(window, "go", {
@@ -347,4 +362,70 @@ describe("useOrgData 写失败与加载失败", () => {
     expect(result.current.error).toBeNull();
     expect(result.current.agents).toHaveLength(2);
   });
+
+  // 成员 / 部门的引擎设置（规格 2026-11-25「成员与部门」）：写口与其它写入同走 mutate，写完
+  // LoadOrg 重拉 —— 这几个窄写口不发 config:changed，索引行尾的生效配置名靠这次重拉更新。
+  it("Given the page loads, When engine profiles answer, Then they are exposed next to the org tree", async () => {
+    installAppMock({
+      ListEngineProfiles: vi.fn(() =>
+        Promise.resolve({ items: [{ id: 3, name: "Codex" }] }),
+      ),
+    });
+    const { result } = renderHook(() => useOrgData());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.engineProfiles).toEqual([{ id: 3, name: "Codex" }]);
+  });
+
+  it("Given listing engine profiles fails, When the page loads, Then the org tree still shows with no profiles", async () => {
+    installAppMock({
+      LoadOrg: vi.fn(() =>
+        Promise.resolve({ departments: [], agents: [{ id: 1 } as never] }),
+      ),
+      ListEngineProfiles: vi.fn(() => Promise.reject(new Error("nope"))),
+    });
+    const { result } = renderHook(() => useOrgData());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error).toBeNull();
+    expect(result.current.agents).toHaveLength(1);
+    expect(result.current.engineProfiles).toEqual([]);
+  });
+
+  it.each([
+    ["setMemberEngine", "SetMemberEngine", { agentId: 1, engineProfileId: 2 }],
+    [
+      "setMemberExecConstraint",
+      "SetMemberExecConstraint",
+      { agentId: 1, constraint: { mode: "any", labels: [], devices: [] } },
+    ],
+    [
+      "setMemberSkillGrants",
+      "SetMemberSkillGrants",
+      { agentId: 1, skills: [{ id: "a@m", enabled: true }] },
+    ],
+    [
+      "setDepartmentEngine",
+      "SetDepartmentEngine",
+      { departmentId: 1, engineProfileId: 2 },
+    ],
+  ] as const)(
+    "Given %s, When it is called, Then the binding gets the request, the result comes back and the org reloads",
+    async (method, binding, req) => {
+      const { result } = renderHook(() => useOrgData());
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      vi.mocked(appMock.LoadOrg).mockClear();
+
+      let got: unknown;
+      await act(async () => {
+        got = await (
+          result.current[method] as (r: unknown) => Promise<unknown>
+        )(req);
+      });
+
+      expect(vi.mocked(appMock[binding])).toHaveBeenCalledWith(req);
+      expect(got).toEqual(
+        await vi.mocked(appMock[binding]).mock.results[0].value,
+      );
+      expect(vi.mocked(appMock.LoadOrg)).toHaveBeenCalledTimes(1);
+    },
+  );
 });

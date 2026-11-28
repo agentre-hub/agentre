@@ -42,11 +42,13 @@ type AgentBackendPort interface {
 }
 
 // EngineProfilePort is department_svc's narrow view of agent_backend_repo.EngineProfileRepo
-// (ISP): only the two lookups the department engine chain needs (spec 2026-11-25 决策 3).
+// (ISP): the lookups the department engine chain needs (spec 2026-11-25 决策 3), plus the
+// active listing LoadOrg resolves every member's effective profile against in one read.
 // agent_backend_repo.EngineProfile() satisfies it structurally.
 type EngineProfilePort interface {
 	Find(ctx context.Context, id int64) (*agent_backend_entity.EngineProfile, error)
 	FindAccountDefault(ctx context.Context) (*agent_backend_entity.EngineProfile, error)
+	List(ctx context.Context) ([]*agent_backend_entity.EngineProfile, error)
 }
 
 // LLMProviderPort is department_svc's narrow view of llm_provider_repo.LLMProviderRepo
@@ -117,4 +119,8 @@ func (engineProfileRepoDelegate) Find(ctx context.Context, id int64) (*agent_bac
 
 func (engineProfileRepoDelegate) FindAccountDefault(ctx context.Context) (*agent_backend_entity.EngineProfile, error) {
 	return agent_backend_repo.EngineProfile().FindAccountDefault(ctx)
+}
+
+func (engineProfileRepoDelegate) List(ctx context.Context) ([]*agent_backend_entity.EngineProfile, error) {
+	return agent_backend_repo.EngineProfile().List(ctx)
 }

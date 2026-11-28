@@ -53,8 +53,6 @@ beforeEach(() => {
     app: {
       App: {
         GetBackendCapabilities: vi.fn().mockResolvedValue({ capabilities: [] }),
-        ListAgentSkillPacks: vi.fn().mockResolvedValue({ packs: [] }),
-        ListAgentExecTargetAvailability: vi.fn().mockResolvedValue([]),
       },
     },
   };
@@ -64,6 +62,7 @@ beforeEach(() => {
     departments: [ENGINEERING],
     agents: [EVA],
     backends: [],
+    engineProfiles: [],
     availableTools: [],
     moveAgent: vi.fn(),
     moveDepartment: vi.fn(),
@@ -75,6 +74,10 @@ beforeEach(() => {
     deleteAgent: vi.fn(),
     uploadAgentAvatar: vi.fn(),
     deleteAgentAvatar: vi.fn(),
+    setMemberEngine: vi.fn(),
+    setMemberExecConstraint: vi.fn(),
+    setMemberSkillGrants: vi.fn(),
+    setDepartmentEngine: vi.fn(),
     createDepartment: vi.fn(),
     createAgent: vi.fn(),
   });

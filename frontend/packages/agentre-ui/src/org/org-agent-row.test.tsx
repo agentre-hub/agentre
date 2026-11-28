@@ -110,3 +110,61 @@ describe('OrgAgentRow 两行档（density="stacked"）', () => {
     );
   });
 });
+
+// 组织索引（规格 2026-11-25「组织索引」）：行尾写成员生效的引擎配置名，跟随时同样写名字。
+// 宿主给了 engine 就只认它：旧的后端徽标与「无目标」不再出现。
+describe("OrgAgentRow 引擎配置行尾", () => {
+  const engineRow = (engine: { name: string } | null) =>
+    ({
+      agent: {
+        id: 7,
+        name: "Eva",
+        backend: { name: "Old backend" },
+        noExecTarget: true,
+        engine,
+      },
+    }) as unknown as OrgIndexRow;
+
+  it("Given a host that speaks engine profiles, When the row renders, Then the tail is the effective engine profile name", () => {
+    render(
+      <OrgAgentRow
+        row={engineRow({ name: "Team Codex" })}
+        indent={0}
+        selected={false}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("org-row-tail-7")).toHaveTextContent(
+      /^Team Codex$/,
+    );
+    expect(screen.queryByText("No target")).toBeNull();
+  });
+
+  it("Given the member resolves to no engine profile, When the row renders, Then there is no tail rather than a stale backend name", () => {
+    render(
+      <OrgAgentRow
+        row={engineRow(null)}
+        indent={0}
+        selected={false}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId("org-row-tail-7")).toBeNull();
+  });
+
+  it("Given the stacked density, When the row renders, Then the second line is the engine profile name", () => {
+    render(
+      <OrgAgentRow
+        row={engineRow({ name: "Team Codex" })}
+        indent={0}
+        selected={false}
+        onSelect={vi.fn()}
+        density="stacked"
+        machine="Mac mini"
+      />,
+    );
+    expect(screen.getByTestId("org-row-second-7")).toHaveTextContent(
+      /^Team Codex$/,
+    );
+  });
+});

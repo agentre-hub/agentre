@@ -1,3 +1,4 @@
+import type * as React from "react";
 import { Crown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -23,6 +24,7 @@ export function OrgDetailDepartmentStructure({
   leadAgentId,
   onPickParent,
   onPickLead,
+  engineField,
 }: {
   department: OrgDepartment;
   allDepartments: OrgDepartment[];
@@ -31,6 +33,8 @@ export function OrgDetailDepartmentStructure({
   leadAgentId: number;
   onPickParent: (parentId: number) => void;
   onPickLead: (leadAgentId: number) => void;
+  /** 「成员默认引擎」：排在「归属 / 负责人」之下（规格 2026-11-25「部门」）。 */
+  engineField?: React.ReactNode;
 }) {
   const { t } = useTranslation();
   const parentOptions = allDepartments.filter(
@@ -139,6 +143,8 @@ export function OrgDetailDepartmentStructure({
           </SelectContent>
         </Select>
       </section>
+
+      {engineField}
 
       <OrgMemoryRow owner={{ kind: "department", id: department.id }} />
     </section>

@@ -6,6 +6,7 @@ import (
 	"github.com/cago-frame/cago/pkg/i18n"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
@@ -154,4 +155,50 @@ func (s *departmentSvc) accountDefaultEngine(ctx context.Context) (*EffectiveEng
 		return nil, err
 	}
 	return &EffectiveEngine{Profile: p, Source: EngineSourceAccountDefault}, nil
+}
+
+// engineChain 在一次已读出的部门与活引擎配置上解析继承链，给 LoadOrg 一次算出全部成员
+// 的生效配置而不逐成员查库。链与 ResolveDepartmentEngine / agent_svc.EffectiveEngine 相同：
+// 成员自己引用的活配置 › 所在部门 › 上级部门 › 账号默认；引用已失效的一级视为没设。
+type engineChain struct {
+	profiles       map[int64]*agent_backend_entity.EngineProfile
+	accountDefault *agent_backend_entity.EngineProfile
+	departments    map[int64]*department_entity.Department
+}
+
+func newEngineChain(active []*agent_backend_entity.EngineProfile, departments map[int64]*department_entity.Department) engineChain {
+	c := engineChain{profiles: make(map[int64]*agent_backend_entity.EngineProfile, len(active)), departments: departments}
+	for _, p := range active {
+		c.profiles[p.ID] = p
+		if p.IsAccountDefault {
+			c.accountDefault = p
+		}
+	}
+	return c
+}
+
+func (c engineChain) member(a *agent_entity.Agent) *EffectiveEngine {
+	if p := c.profiles[a.EngineProfileID]; a.EngineProfileID > 0 && p != nil {
+		return &EffectiveEngine{Profile: p, Source: EngineSourceMember}
+	}
+	return c.department(a.DepartmentID)
+}
+
+func (c engineChain) department(departmentID int64) *EffectiveEngine {
+	visited := map[int64]bool{}
+	for id := departmentID; id > 0 && !visited[id]; {
+		visited[id] = true
+		d := c.departments[id]
+		if d == nil {
+			break
+		}
+		if p := c.profiles[d.DefaultEngineProfileID]; d.DefaultEngineProfileID > 0 && p != nil {
+			return &EffectiveEngine{Profile: p, Source: EngineSourceDepartment, Department: d}
+		}
+		id = d.ParentID
+	}
+	if c.accountDefault == nil {
+		return nil
+	}
+	return &EffectiveEngine{Profile: c.accountDefault, Source: EngineSourceAccountDefault}
 }

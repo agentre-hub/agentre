@@ -95,6 +95,7 @@ function orgData(overrides: Record<string, unknown> = {}) {
     departments: [ENGINEERING, PLATFORM, PRODUCT],
     agents: [CEO, EVA, BOB, DAN],
     backends: [{ id: 5, name: "Claude Code", type: "claudecode" }],
+    engineProfiles: [],
     availableTools: [],
     moveAgent: vi.fn(),
     moveDepartment: vi.fn(),
@@ -106,6 +107,10 @@ function orgData(overrides: Record<string, unknown> = {}) {
     deleteAgent: vi.fn(),
     uploadAgentAvatar: vi.fn(),
     deleteAgentAvatar: vi.fn(),
+    setMemberEngine: vi.fn(),
+    setMemberExecConstraint: vi.fn(),
+    setMemberSkillGrants: vi.fn(),
+    setDepartmentEngine: vi.fn(),
     createDepartment: vi.fn(),
     createAgent: vi.fn(),
     retryLoad: vi.fn(),
@@ -163,7 +168,9 @@ describe("OrgChartPage 一屏之内", () => {
 
     // 顶栏只摆一个筛选入口（决策 12 否决了常驻两个下拉），两维在里面各是一组。
     await user.click(screen.getByLabelText("Filter agents"));
-    expect(await screen.findByText("Filter by backend")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Filter by engine profile"),
+    ).toBeInTheDocument();
     expect(screen.getByText("Filter by manager")).toBeInTheDocument();
   });
 

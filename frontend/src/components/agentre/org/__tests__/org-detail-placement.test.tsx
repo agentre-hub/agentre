@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OrgDetailAgent } from "../org-detail-agent";
 import type { OrgAgent, OrgDepartment } from "../types";
+import { noEngineWrites } from "./engine-props";
 
 // 归属是**一个**下拉、两组互斥选项（部门 / 上级 Agent）：选任一组即清空另一边。
 // 自己与自己的后代就地置灰并写明原因，判据与拖拽的非法落点是同一条（isValidOrgDrop）。
@@ -71,8 +72,6 @@ beforeEach(() => {
     app: {
       App: {
         GetBackendCapabilities: vi.fn().mockResolvedValue({ capabilities: [] }),
-        ListAgentSkillPacks: vi.fn().mockResolvedValue({ packs: [] }),
-        ListAgentExecTargetAvailability: vi.fn().mockResolvedValue([]),
       },
     },
   };
@@ -90,7 +89,8 @@ function renderPanel(subject: OrgAgent = EVA) {
         agent={subject}
         departments={[ENGINEERING, PLATFORM]}
         agents={[CEO, EVA, BOB, DAN]}
-        backends={[]}
+        engineProfiles={[]}
+        engineWrites={noEngineWrites()}
         isLeadOf={null}
         availableTools={[]}
         onUpdate={vi.fn().mockResolvedValue(undefined)}
@@ -202,7 +202,8 @@ describe("OrgDetailAgent placement dropdown", () => {
           agent={agent({ id: 9, name: "Dan", departmentId: 1 })}
           departments={[department({ id: 1, name: "工程部", leadAgentId: 7 })]}
           agents={[CEO, EVA, agent({ id: 9, name: "Dan", departmentId: 1 })]}
-          backends={[]}
+          engineProfiles={[]}
+          engineWrites={noEngineWrites()}
           isLeadOf={null}
           availableTools={[]}
           onUpdate={vi.fn().mockResolvedValue(undefined)}
@@ -226,7 +227,8 @@ describe("OrgDetailAgent placement dropdown", () => {
           agent={BOB}
           departments={[ENGINEERING, PLATFORM]}
           agents={[CEO, EVA, BOB, DAN]}
-          backends={[]}
+          engineProfiles={[]}
+          engineWrites={noEngineWrites()}
           isLeadOf={null}
           availableTools={[]}
           onUpdate={vi.fn().mockResolvedValue(undefined)}

@@ -264,6 +264,21 @@ func (mr *MockEngineProfilePortMockRecorder) FindAccountDefault(ctx any) *gomock
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindAccountDefault", reflect.TypeOf((*MockEngineProfilePort)(nil).FindAccountDefault), ctx)
 }
 
+// List mocks base method.
+func (m *MockEngineProfilePort) List(ctx context.Context) ([]*agent_backend_entity.EngineProfile, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "List", ctx)
+	ret0, _ := ret[0].([]*agent_backend_entity.EngineProfile)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// List indicates an expected call of List.
+func (mr *MockEngineProfilePortMockRecorder) List(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockEngineProfilePort)(nil).List), ctx)
+}
+
 // MockLLMProviderPort is a mock of LLMProviderPort interface.
 type MockLLMProviderPort struct {
 	ctrl     *gomock.Controller

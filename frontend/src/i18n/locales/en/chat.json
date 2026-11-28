@@ -7,7 +7,6 @@
       "empty": "Nothing available",
       "searchEmpty": "No matches",
       "selected": "{{count}} selected · applies on the agent's next new session after save",
-      "remove": "Remove {{name}}",
       "close": "Close"
     },
     "triState": {

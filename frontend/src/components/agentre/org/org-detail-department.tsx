@@ -3,7 +3,10 @@ import { useTranslation } from "react-i18next";
 
 import type { MemoryOwnerRef } from "@agentre-hub/agentre-ui";
 
-import type { department_svc } from "../../../../wailsjs/go/models";
+import type {
+  agent_backend_svc,
+  department_svc,
+} from "../../../../wailsjs/go/models";
 
 import { safeAgentColor, type OrgAgent, type OrgDepartment } from "./types";
 import { useAutoSave } from "./use-auto-save";
@@ -16,6 +19,8 @@ import {
 import { OrgDetailDepartmentHeader } from "./org-detail-department-header";
 import { OrgDetailDepartmentMembers } from "./org-detail-department-members";
 import { OrgDetailDepartmentStructure } from "./org-detail-department-structure";
+import { OrgDepartmentEngine } from "./org-department-engine";
+import type { DepartmentEngineWrite } from "./member-engine";
 import { writeFailureOf, type WriteFailure } from "./write-failure-line";
 
 /** 某个部门连同它所有后代部门的 id。 */
@@ -41,6 +46,8 @@ type Props = {
   allDepartments: OrgDepartment[];
   allAgents: OrgAgent[];
   leadCandidates: OrgAgent[];
+  engineProfiles: agent_backend_svc.EngineProfileItem[];
+  onSetEngine: DepartmentEngineWrite;
   onUpdate: (req: department_svc.UpdateDepartmentRequest) => Promise<unknown>;
   onMove: (req: department_svc.MoveDepartmentRequest) => Promise<unknown>;
   onDelete: (req: department_svc.DeleteDepartmentRequest) => Promise<unknown>;
@@ -185,6 +192,14 @@ export function OrgDetailDepartment(props: Props) {
             leadAgentId={leadAgentId}
             onPickParent={handlePickParent}
             onPickLead={(id) => patch({ leadAgentId: id }, { immediate: true })}
+            engineField={
+              <OrgDepartmentEngine
+                department={props.department}
+                engineProfiles={props.engineProfiles}
+                onSetEngine={props.onSetEngine}
+                wrap={wrap}
+              />
+            }
           />
 
           <OrgDetailDepartmentMembers
