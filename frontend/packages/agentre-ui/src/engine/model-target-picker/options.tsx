@@ -115,13 +115,16 @@ export function buildRecentChips(args: {
     };
     const remoteProvider =
       executionLocation !== "" ? remoteByKey?.get(p.providerKey) : undefined;
-    const remoteTargetOk =
-      remoteByKey == null || executionLocation === ""
+    // 设备不支持 fixed-model 是能力位，与有没有设备目录无关（会话入口不再传目录）。
+    const fixedUnsupported =
+      executionLocation !== "" && !supportsFixedModel && target.modelKey !== "";
+    const remoteTargetOk = fixedUnsupported
+      ? false
+      : remoteByKey == null || executionLocation === ""
         ? true
         : target.modelKey === ""
           ? remoteProvider?.defaultModel?.modelKey === p.defaultModel?.modelKey
-          : supportsFixedModel &&
-            remoteProvider?.models.some(
+          : remoteProvider?.models.some(
               (model) => model.modelKey === target.modelKey && model.enabled,
             ) === true;
     const dedupeKey = `${target.providerKey}\u0000${target.modelKey}`;
@@ -237,8 +240,8 @@ export function buildCatalogOptions(args: {
         remoteProvider.models.some(
           (rm) => rm.modelKey === m.modelKey && rm.enabled,
         );
-      const fixedUnsupported =
-        remoteByKey != null && executionLocation !== "" && !supportsFixedModel;
+      // 能力位门控只看执行位置与能力位：会话入口不再传设备目录（直连运行带租约）。
+      const fixedUnsupported = executionLocation !== "" && !supportsFixedModel;
       const fixedSyncNeeded =
         remoteByKey != null &&
         executionLocation !== "" &&

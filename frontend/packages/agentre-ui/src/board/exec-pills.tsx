@@ -13,22 +13,24 @@ import {
 import { TASK_PILL_CLASS } from "./task-form-pills";
 import type {
   BoardAgentOption,
-  ExecTargetPort,
+  DevicePort,
+  EngineProfilePort,
   ModelTargetPort,
 } from "./exec-ports";
 
 export interface TaskExecPillsProps {
   agentId: number | null;
   projectId: number | null;
-  backendId: number | null;
+  engineProfileId: number | null;
   agentOptions: BoardAgentOption[];
   onAgentChange: (agentId: number | null) => void;
-  execTargetPort?: ExecTargetPort;
+  enginePort?: EngineProfilePort;
+  devicePort?: DevicePort;
   modelTargetPort?: ModelTargetPort;
   disabled?: boolean;
 }
 
-/** 未选 Agent 时那两颗禁用 pill：形状照旧在，只是按不动。 */
+/** 未选 Agent 时那几颗禁用 pill：形状照旧在，只是按不动。 */
 function DisabledPill({ testId, label }: { testId: string; label: string }) {
   return (
     <button
@@ -53,10 +55,11 @@ function DisabledPill({ testId, label }: { testId: string; label: string }) {
 export function TaskExecPills({
   agentId,
   projectId,
-  backendId,
+  engineProfileId,
   agentOptions,
   onAgentChange,
-  execTargetPort,
+  enginePort,
+  devicePort,
   modelTargetPort,
   disabled,
 }: TaskExecPillsProps) {
@@ -125,16 +128,18 @@ export function TaskExecPills({
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      {agentId && execTargetPort ? (
-        execTargetPort({ ...context, agentId })
+      {agentId && enginePort ? (
+        enginePort({ ...context, agentId })
       ) : (
-        <DisabledPill
-          testId="exec-target-pill"
-          label={t("board.form.machine")}
-        />
+        <DisabledPill testId="engine-pill" label={t("board.form.engine")} />
+      )}
+      {agentId && devicePort ? (
+        devicePort({ ...context, agentId, engineProfileId })
+      ) : (
+        <DisabledPill testId="device-pill" label={t("board.form.device")} />
       )}
       {agentId && modelTargetPort ? (
-        modelTargetPort({ ...context, agentId, backendId })
+        modelTargetPort({ ...context, agentId, engineProfileId })
       ) : (
         <DisabledPill testId="model-pill" label={t("board.form.model")} />
       )}

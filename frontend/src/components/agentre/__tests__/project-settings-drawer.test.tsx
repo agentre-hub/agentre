@@ -21,6 +21,9 @@ const appMocks = vi.hoisted(() => ({
   ProjectMove: vi.fn(),
   ProjectSetLocalPath: vi.fn(),
   ProjectUpdate: vi.fn(),
+  GetProjectDefaultDevice: vi.fn(),
+  SetProjectDefaultDevice: vi.fn(),
+  RemoteDeviceFingerprint: vi.fn(),
   RemoteDeviceList: vi.fn(),
   RemoteFsListDir: vi.fn(),
   RemoteFsMkdir: vi.fn(),
@@ -81,6 +84,9 @@ beforeEach(() => {
   appMocks.ListChatAgents.mockResolvedValue({ agents: [] });
   appMocks.ProjectLocationList.mockResolvedValue([]);
   appMocks.RemoteDeviceList.mockResolvedValue([]);
+  appMocks.RemoteDeviceFingerprint.mockResolvedValue("sha256:self");
+  appMocks.GetProjectDefaultDevice.mockResolvedValue("");
+  appMocks.SetProjectDefaultDevice.mockResolvedValue(undefined);
   appMocks.ProjectListTree.mockResolvedValue([]);
   appMocks.ProjectMove.mockResolvedValue({ id: 1 });
   Element.prototype.scrollIntoView = vi.fn();
@@ -584,6 +590,59 @@ describe("远端设备那几行", () => {
     fireEvent.click(await screen.findByTestId("project-path-remove-42"));
     await waitFor(() =>
       expect(appMocks.ProjectLocationRemove).toHaveBeenCalledWith(1, "42"),
+    );
+  });
+});
+
+describe("默认设备（规格 2026-11-25「项目」）", () => {
+  it("Given the project default is a paired agentred, When the paths load, Then that row carries the default mark keyed by its fingerprint and this computer offers 设为默认", async () => {
+    mockProject();
+    appMocks.ProjectLocationList.mockResolvedValue([
+      {
+        deviceId: "42",
+        deviceFingerprint: "sha256:fp-42",
+        path: "/srv/atlas",
+        deviceName: "build-01",
+        online: true,
+      },
+    ]);
+    appMocks.RemoteDeviceList.mockResolvedValue([
+      {
+        id: 42,
+        name: "build-01",
+        online: true,
+        daemonFingerprint: "sha256:fp-42",
+      },
+    ]);
+    appMocks.GetProjectDefaultDevice.mockResolvedValue("sha256:fp-42");
+
+    renderDrawer();
+
+    expect(await screen.findByTestId("project-path-default-42")).toBeTruthy();
+    expect(screen.getByTestId("project-path-set-default-")).toBeTruthy();
+    expect(appMocks.GetProjectDefaultDevice).toHaveBeenCalledWith(1);
+  });
+
+  it("Given this computer has a path, When 设为默认 is clicked, Then SetProjectDefaultDevice gets this computer's fingerprint; When the mark is clicked again, Then it is cleared with an empty fingerprint", async () => {
+    const user = setupUser();
+    mockProject();
+    renderDrawer();
+
+    await user.click(await screen.findByTestId("project-path-set-default-"));
+    await waitFor(() =>
+      expect(appMocks.SetProjectDefaultDevice).toHaveBeenCalledWith(
+        1,
+        "sha256:self",
+      ),
+    );
+
+    appMocks.GetProjectDefaultDevice.mockResolvedValue("sha256:self");
+    appMocks.ProjectGet.mockClear();
+    renderDrawer();
+    const marks = await screen.findAllByTestId("project-path-default-");
+    await user.click(marks[0]);
+    await waitFor(() =>
+      expect(appMocks.SetProjectDefaultDevice).toHaveBeenLastCalledWith(1, ""),
     );
   });
 });

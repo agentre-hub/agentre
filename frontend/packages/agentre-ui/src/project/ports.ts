@@ -210,6 +210,11 @@ export interface ProjectMachineView {
    * —— 包拿得到全集，才画得出那颗「＋」里能挑什么。
    */
   hasMember?: boolean;
+  /**
+   * 这台是项目默认设备（规格 2026-11-25「项目」）：新会话派发时排在账号设备顺序之前。
+   * 宿主挂了 `setDefaultMachine` 才有意义。
+   */
+  isDefault?: boolean;
 }
 
 export interface ProjectMemberView {
@@ -307,6 +312,14 @@ export interface ProjectSettingsPorts {
   clearMachinePath(
     projectId: string,
     machine: ProjectMachineView,
+  ): Promise<ProjectWriteOutcome>;
+  /**
+   * 设项目默认设备；`null` = 取消。只有有路径的设备能设（宿主那一侧也会拒）；移除默认
+   * 设备的路径时宿主一并清掉默认。缺席 = 这一端没有默认设备的概念，不画那颗按钮。
+   */
+  setDefaultMachine?(
+    projectId: string,
+    machine: ProjectMachineView | null,
   ): Promise<ProjectWriteOutcome>;
   /** 挑目录用的传输，递给包里的目录选择器。 */
   fs: ProjectFsPort;

@@ -262,31 +262,6 @@
       "stop": "停止失败：{{msg}}",
       "stopBackgroundTask": "停止后台任务失败：{{msg}}"
     },
-    "execTarget": {
-      "willRunPrefix": "将在",
-      "willRunSuffix": "上运行",
-      "droppedPrefix": "{{name}}不可用，将在",
-      "pickChipAria": "选择在哪台机器上跑：{{label}}",
-      "pickerTitle": "在哪台机器上跑",
-      "pickerScope": "只影响这一次",
-      "stickyHint": "总是想用它？拖到第一位。",
-      "goAdjust": "去调整",
-      "allUnavailableTitle": "「{{name}}」现在没有可用的执行机器",
-      "reasons": {
-        "orphanBackend": "该执行目标引用的后端已不存在",
-        "backendRequiresProvider": "需指定 LLM Provider",
-        "providerInactive": "LLM 供应商未激活",
-        "remoteProviderMissing": "远端缺少 LLM 供应商",
-        "gatewayNotRunning": "本地网关未启动",
-        "remoteOpenclawUnavailable": "远端 OpenClaw 暂不可用",
-        "remoteHermesUnavailable": "远端 Hermes 暂不可用",
-        "unknownBackend": "未知后端类型",
-        "unpaired": "这台电脑未配对它",
-        "offline": "离线",
-        "projectPathMissing": "这台机器上没有配置这个项目的路径",
-        "desktopNotRunning": "那台电脑上的 Agentre 没有运行"
-      }
-    },
     "header": {
       "newSessionTitle": "新对话 · {{name}}",
       "unavailableTitle": "会话不可用"

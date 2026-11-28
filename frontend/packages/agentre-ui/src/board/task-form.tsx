@@ -23,7 +23,8 @@ import {
 import { useTaskForm } from "./use-task-form";
 import type {
   BoardAgentOption,
-  ExecTargetPort,
+  DevicePort,
+  EngineProfilePort,
   ModelTargetPort,
 } from "./exec-ports";
 import type {
@@ -39,7 +40,8 @@ export interface TaskFormShellProps {
   labels: LabelUsageView[];
   agentOptions: BoardAgentOption[];
   /** 机器与模型两颗 pill 的实现留在宿主，只经端口进来。 */
-  execTargetPort?: ExecTargetPort;
+  enginePort?: EngineProfilePort;
+  devicePort?: DevicePort;
   modelTargetPort?: ModelTargetPort;
   onSave: (value: TaskFormValue) => Promise<void> | void;
   onClose?: () => void;
@@ -83,7 +85,8 @@ export function TaskFormShell({
   projects,
   labels,
   agentOptions,
-  execTargetPort,
+  enginePort,
+  devicePort,
   modelTargetPort,
   onSave,
   onClose,
@@ -309,13 +312,18 @@ export function TaskFormShell({
         <TaskExecPills
           agentId={value.assigneeAgentId}
           projectId={value.projectId}
-          backendId={value.agentBackendId}
+          engineProfileId={value.engineProfileId}
           agentOptions={agentOptions}
           onAgentChange={(assigneeAgentId) =>
-            // 换 Agent 后机器与模型要重新解析：留着上一位的档等于说谎。
-            patch({ assigneeAgentId, agentBackendId: null })
+            // 换 Agent 后引擎配置与设备要重新解析：留着上一位的选择等于说谎。
+            patch({
+              assigneeAgentId,
+              engineProfileId: null,
+              deviceFingerprint: "",
+            })
           }
-          execTargetPort={execTargetPort}
+          enginePort={enginePort}
+          devicePort={devicePort}
           modelTargetPort={modelTargetPort}
           disabled={submitting}
         />

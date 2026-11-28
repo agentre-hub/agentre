@@ -140,8 +140,6 @@ const DYNAMIC_KEY_PREFIXES = [
   // not-chattable/not-chattable-dialog.tsx:
   //   t(`chatPage.notChattable.chain.states.${backendState}`)
   "chatPage.notChattable.chain.states.",
-  // session-exec-target.tsx: t(`chatPanel.execTarget.reasons.${key}`)
-  "chatPanel.execTarget.reasons.",
   // chat-tabs/tab-tooltip.tsx: t(`chatTabs.status.${status}`)
   "chatTabs.status.",
   // data-backup/import-preview-dialog.tsx: t(`dataBackup.actions.${action}`)
@@ -151,8 +149,6 @@ const DYNAMIC_KEY_PREFIXES = [
   // data-backup/import-preview-dialog.tsx / export-section.tsx:
   //   t(`dataBackup.scopes.${scope}`)
   "dataBackup.scopes.",
-  // board/exec-target-pill.tsx: t(`issues.exec.kinds.${candidate.kind}`)
-  "issues.exec.kinds.",
   // lib/turn-notify.ts: t(`notify.body.${kind}`)
   "notify.body.",
 ];

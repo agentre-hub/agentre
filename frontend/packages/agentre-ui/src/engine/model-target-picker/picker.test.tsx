@@ -1375,6 +1375,37 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("Given remote execution without a device provider catalog, When the device lacks fixed-model support, Then fixed models and fixed recents are disabled while every provider default stays selectable", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    recordRecentTarget("chat", "7", {
+      providerKey: "k-anthropic",
+      modelKey: "mk-opus",
+    });
+    render(
+      <ModelTargetPicker
+        scenario="chat"
+        aria-label="LLM Provider"
+        backendType="claudecode"
+        selected={null}
+        onChange={onChange}
+        catalog={catalog()}
+        executionLocation="7"
+        supportsFixedModel={false}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "LLM Provider" }));
+    const list = await screen.findByRole("listbox", { name: "LLM Provider" });
+    const options = within(list).getAllByRole("option");
+    expect(options[1]).not.toHaveAttribute("aria-disabled", "true");
+    expect(options[2]).toHaveAttribute("aria-disabled", "true");
+    expect(options[3]).toHaveTextContent(
+      "This device does not support fixed models",
+    );
+    expect(screen.getByRole("button", { name: "Opus" })).toBeDisabled();
+  });
+
   it("本机（无 remoteCatalog）fixed-model 照常可选，不受门控影响", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

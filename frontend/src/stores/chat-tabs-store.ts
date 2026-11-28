@@ -4,13 +4,15 @@ import { writePersistedTabs, readPersistedTabs } from "./chat-tabs-persistence";
 
 /**
  * 新建会话标签带的「种子」：看板任务「开始会话」把任务的内容与指定值放进来。
- * 输入框预填 `text`（不自动发送）；`backendId` / `providerKey` / `modelKey` 只有点名
- * 了才覆盖新建会话的默认；`issueId` 在首条消息发出、会话真正建立那一刻才建立关联。
+ * 输入框预填 `text`（不自动发送）；`engineProfileId` / `execDevice` / `providerKey` /
+ * `modelKey` 只有点名了才覆盖新建会话的默认（引擎配置作本会话换用的那份、设备作手动指定
+ * 的那台，规则同新会话）；`issueId` 在首条消息发出、会话真正建立那一刻才建立关联。
  */
 export type NewSessionSeed = {
   text: string;
   issueId?: number;
-  backendId?: number;
+  engineProfileId?: number;
+  execDevice?: string;
   providerKey?: string;
   modelKey?: string;
 };

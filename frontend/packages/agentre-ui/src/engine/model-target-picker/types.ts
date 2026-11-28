@@ -79,3 +79,24 @@ export function sameTarget(
   const mb = b?.modelKey ?? "";
   return pa === pb && ma === mb;
 }
+
+/** 「引擎配置」一节的一项：一份引擎配置。`detail` 是副行（模型来源等），由宿主写好。 */
+export type PickerEngineProfileOption = {
+  id: string;
+  name: string;
+  runtime: string;
+  detail?: string;
+};
+
+/**
+ * 模型胶囊弹层顶部的「引擎配置」一节（新会话换引擎配置；首轮后锁定）。缺席 = 不画这一节。
+ * `locked` 时只读显示 `selectedId` 那一份。
+ */
+export type PickerEngineSection = {
+  options: readonly PickerEngineProfileOption[];
+  selectedId: string;
+  /** 成员生效的那份，行上带「成员默认」。 */
+  memberDefaultId?: string;
+  locked?: boolean;
+  onSelect?: (id: string) => void;
+};

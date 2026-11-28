@@ -1,0 +1,330 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { useDeviceFocusStore } from "../settings/device-focus";
+import {
+  NewSessionDeviceHost,
+  type NewSessionTarget,
+} from "./new-session-device-host";
+
+// 新会话设备芯片的桌面端接缝（规格 2026-11-25「会话」）：派发方案取自
+// ListNewSessionCandidates（带本会话换用的引擎配置与手动设备），设备上下线推送时重算；
+// 把选中的设备与引擎配置报给父级；无处可跑时就地修复、找一份能跑的引擎配置。
+
+const eventHandlers = new Map<string, (payload: unknown) => void>();
+vi.mock("../../../../wailsjs/runtime/runtime", () => ({
+  EventsOn: (name: string, cb: (payload: unknown) => void) => {
+    eventHandlers.set(name, cb);
+    return () => eventHandlers.delete(name);
+  },
+}));
+
+vi.mock("../project-settings-drawer", () => ({
+  ProjectSettingsDrawer: ({
+    projectID,
+    focus,
+  }: {
+    projectID: number;
+    focus?: string;
+  }) =>
+    projectID > 0 ? (
+      <div data-testid="project-settings-drawer" data-focus={focus} />
+    ) : null,
+}));
+
+type Plan = {
+  found: boolean;
+  chosen: string;
+  chosenBy: string;
+  manualUnavailable?: boolean;
+  engine: {
+    id: number;
+    name: string;
+    runtime: string;
+    providerKey?: string;
+    providerName?: string;
+    modelKey?: string;
+  };
+  devices: Array<Record<string, unknown>>;
+};
+
+const SELF = {
+  fingerprint: "sha256:self",
+  name: "",
+  kind: "desktop",
+  isSelf: true,
+  eligible: true,
+  projectPath: "/work/demo",
+};
+const PEER = {
+  fingerprint: "sha256:peer",
+  name: "office-mac",
+  kind: "desktop",
+  isSelf: false,
+  eligible: true,
+  projectPath: "/Users/o/demo",
+};
+const BOX = {
+  fingerprint: "sha256:box",
+  name: "build-server",
+  kind: "agentred",
+  isSelf: false,
+  eligible: true,
+  projectPath: "/srv/demo",
+};
+
+function plan(over: Partial<Plan> = {}): Plan {
+  return {
+    found: true,
+    chosen: SELF.fingerprint,
+    chosenBy: "account_order",
+    engine: {
+      id: 1,
+      name: "Standard",
+      runtime: "claudecode",
+      providerKey: "anthropic",
+      providerName: "Anthropic",
+      modelKey: "",
+    },
+    devices: [SELF, PEER, BOX],
+    ...over,
+  };
+}
+
+function stub(
+  candidates: (req: Record<string, unknown>) => Plan,
+  extra: Record<string, unknown> = {},
+) {
+  const ListNewSessionCandidates = vi.fn(async (req: Record<string, unknown>) =>
+    candidates(req),
+  );
+  const GetProjectDefaultDevice = vi.fn(async () => "");
+  const SetProjectDefaultDevice = vi.fn(async () => undefined);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (window as any).go = {
+    app: {
+      App: {
+        ListNewSessionCandidates,
+        GetProjectDefaultDevice,
+        SetProjectDefaultDevice,
+        ...extra,
+      },
+    },
+  };
+  return {
+    ListNewSessionCandidates,
+    GetProjectDefaultDevice,
+    SetProjectDefaultDevice,
+  };
+}
+
+const PROFILES = [
+  { id: 1, syncId: "ep-1", name: "Standard", type: "claudecode", active: true },
+  { id: 2, syncId: "ep-2", name: "Review", type: "codex", active: true },
+];
+
+function renderHost(
+  over: Partial<React.ComponentProps<typeof NewSessionDeviceHost>> = {},
+) {
+  const props: React.ComponentProps<typeof NewSessionDeviceHost> = {
+    agentId: 7,
+    agentName: "Frontend",
+    projectId: 3,
+    projectName: "demo",
+    engineProfileId: 0,
+    manualDevice: "",
+    profiles: PROFILES,
+    onManualDevice: vi.fn(),
+    onUseEngineProfile: vi.fn(),
+    onTarget: vi.fn(),
+    ...over,
+  };
+  const view = render(
+    <MemoryRouter>
+      <NewSessionDeviceHost {...props} />
+    </MemoryRouter>,
+  );
+  return { ...view, props };
+}
+
+beforeEach(() => {
+  eventHandlers.clear();
+});
+
+afterEach(() => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  delete (window as any).go;
+});
+
+describe("NewSessionDeviceHost", () => {
+  it("Given a member and project, When the plan loads, Then it asks with the session's engine override and manual device and reports the chosen device and engine", async () => {
+    const calls = stub(() =>
+      plan({ chosen: BOX.fingerprint, chosenBy: "manual" }),
+    );
+    const onTarget = vi.fn();
+    renderHost({ engineProfileId: 2, manualDevice: BOX.fingerprint, onTarget });
+
+    await waitFor(() =>
+      expect(onTarget).toHaveBeenLastCalledWith(
+        expect.objectContaining<Partial<NewSessionTarget>>({
+          kind: "daemon",
+          deviceId: BOX.fingerprint,
+          deviceName: "build-server",
+          backendType: "claudecode",
+          llmProviderKey: "anthropic",
+          engineProfileId: 1,
+        }),
+      ),
+    );
+    expect(calls.ListNewSessionCandidates).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentId: 7,
+        projectId: 3,
+        engineProfileId: 2,
+        manualDevice: BOX.fingerprint,
+      }),
+    );
+    expect(screen.getByTestId("new-session-device-chip")).toHaveTextContent(
+      "build-server",
+    );
+  });
+
+  it("Given this computer is chosen, When reported, Then the target is local with no device id; Given another desktop, Then it is a desktop target", async () => {
+    stub(() => plan());
+    const onTarget = vi.fn();
+    const { unmount } = renderHost({ onTarget });
+    await waitFor(() =>
+      expect(onTarget).toHaveBeenLastCalledWith(
+        expect.objectContaining({ kind: "local", deviceId: "" }),
+      ),
+    );
+    unmount();
+
+    stub(() => plan({ chosen: PEER.fingerprint }));
+    const onPeer = vi.fn();
+    renderHost({ onTarget: onPeer });
+    await waitFor(() =>
+      expect(onPeer).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          kind: "desktop",
+          deviceId: PEER.fingerprint,
+        }),
+      ),
+    );
+  });
+
+  it("Given a device comes online or goes offline, When the backend pushes the state change, Then the plan is asked again", async () => {
+    const calls = stub(() => plan());
+    renderHost();
+    await waitFor(() =>
+      expect(calls.ListNewSessionCandidates).toHaveBeenCalledTimes(1),
+    );
+    await act(async () => {
+      eventHandlers.get("remote.device.state")?.({});
+    });
+    await waitFor(() =>
+      expect(calls.ListNewSessionCandidates).toHaveBeenCalledTimes(2),
+    );
+  });
+
+  it("Given the manually picked device became unavailable, When the plan falls back, Then the manual pick is dropped", async () => {
+    stub(() => plan({ manualUnavailable: true }));
+    const onManualDevice = vi.fn();
+    renderHost({ manualDevice: PEER.fingerprint, onManualDevice });
+    await waitFor(() => expect(onManualDevice).toHaveBeenCalledWith(""));
+  });
+
+  it("Given the popover, When a device is picked or made the project default, Then the manual pick is reported and the default is written for the project", async () => {
+    const user = userEvent.setup();
+    const calls = stub(() => plan());
+    const onManualDevice = vi.fn();
+    renderHost({ onManualDevice });
+
+    await user.click(await screen.findByTestId("new-session-device-chip"));
+    const picker = await screen.findByTestId("new-session-device-picker");
+    await user.click(within(picker).getAllByRole("radio")[2]);
+    expect(onManualDevice).toHaveBeenCalledWith(BOX.fingerprint);
+
+    await user.click(await screen.findByTestId("new-session-device-chip"));
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Make it the project default",
+      }),
+    );
+    await waitFor(() =>
+      expect(calls.SetProjectDefaultDevice).toHaveBeenCalledWith(
+        3,
+        SELF.fingerprint,
+      ),
+    );
+  });
+
+  it("Given no device can run, When another engine profile can, Then the empty state offers it and the composer is told nothing can run", async () => {
+    const user = userEvent.setup();
+    stub((req) =>
+      req.engineProfileId === 2
+        ? plan({ engine: { id: 2, name: "Review", runtime: "codex" } })
+        : plan({
+            found: false,
+            chosen: "",
+            chosenBy: "",
+            devices: [
+              {
+                ...SELF,
+                eligible: false,
+                reason: { code: "no_project_path", project: "demo" },
+              },
+              {
+                ...BOX,
+                eligible: false,
+                reason: { code: "not_logged_in", runtime: "claudecode" },
+              },
+            ],
+          }),
+    );
+    const onTarget = vi.fn();
+    const onUseEngineProfile = vi.fn();
+    renderHost({ onTarget, onUseEngineProfile });
+
+    const panel = await screen.findByTestId("new-session-no-device");
+    await waitFor(() => expect(onTarget).toHaveBeenLastCalledWith(null));
+    await user.click(
+      await within(panel).findByRole("button", {
+        name: "Use “Review” this time",
+      }),
+    );
+    expect(onUseEngineProfile).toHaveBeenCalledWith(2);
+
+    await user.click(within(panel).getByRole("button", { name: "Add path" }));
+    expect(screen.getByTestId("project-settings-drawer")).toHaveAttribute(
+      "data-focus",
+      "paths",
+    );
+
+    await user.click(within(panel).getByRole("button", { name: "Sign in" }));
+    expect(useDeviceFocusStore.getState().consume()).toBe(BOX.fingerprint);
+  });
+
+  it("Given the plan cannot be computed, When it fails, Then the composer is not blocked and a retry asks again", async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    const calls = stub(() => {
+      if (fail) throw new Error("boom");
+      return plan();
+    });
+    const onTarget = vi.fn();
+    renderHost({ onTarget });
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(onTarget).not.toHaveBeenCalledWith(null);
+    fail = false;
+    await user.click(retry);
+    await waitFor(() =>
+      expect(calls.ListNewSessionCandidates).toHaveBeenCalledTimes(2),
+    );
+    expect(
+      await screen.findByTestId("new-session-device-chip"),
+    ).toBeInTheDocument();
+  });
+});

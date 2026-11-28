@@ -390,12 +390,16 @@
     "invalidHint": "This target is no longer valid (provider or model missing/disabled). Choose again.",
     "invalidCurrent": "Current selection · no longer valid",
     "invalidChip": "Invalid",
-    "remoteMissing": "The target device does not have this provider yet.",
     "noDefaultModel": "No default model set",
     "remoteSyncNeeded": "Not on this device yet",
     "fixedModelUnsupported": "This device does not support fixed models — upgrade agentred",
     "remoteDeviceHeader": "Runs on {{device}} — that device's own configuration applies",
-    "providerOnDevice": "Already on this device"
+    "providerOnDevice": "Already on this device",
+    "engine": {
+      "title": "Engine profile",
+      "memberDefault": "Member default",
+      "locked": "Fixed after the first turn"
+    }
   },
   "agentBackends": {
     "actions": {

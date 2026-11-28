@@ -20,6 +20,7 @@ export type ProviderPillProps = UseProviderPillReturn;
  */
 export function ProviderPill({
   cliModels,
+  engineSection,
   providerKey,
   modelKey,
   setTarget,
@@ -43,9 +44,7 @@ export function ProviderPill({
   disabledReason,
   executionLocation = "",
   deviceLabel,
-  remoteCatalog,
   supportsFixedModel = true,
-  remoteMissing = false,
 }: ProviderPillProps) {
   const { t } = useTranslation();
 
@@ -108,9 +107,8 @@ export function ProviderPill({
         disabled={disabled}
         invalid={invalid}
         specialSublabel={specialSublabel}
-        remoteCatalog={remoteCatalog}
+        engineSection={engineSection}
         supportsFixedModel={supportsFixedModel}
-        remoteMissing={remoteMissing}
         triggerLabel={<ProviderPillTrigger state={pillState} />}
         title={disabledTitle ?? undefined}
         footer={t("providerPill.switchNote")}

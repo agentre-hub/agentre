@@ -31,6 +31,7 @@ import { useChatAgents } from "@/hooks/use-chat-agents";
 import { classifyProjectWriteError } from "@/lib/app-error";
 
 import {
+  GetProjectDefaultDevice,
   ProjectAddMember,
   ProjectClearLocalPath,
   ProjectGet,
@@ -42,8 +43,10 @@ import {
   ProjectRemoveMember,
   ProjectSetLocalPath,
   ProjectUpdate,
+  RemoteDeviceFingerprint,
   RemoteDeviceList,
   SelectDirectory,
+  SetProjectDefaultDevice,
 } from "../../../wailsjs/go/app/App";
 import type { app } from "../../../wailsjs/go/models";
 import { createRemoteFsPort } from "./remote-fs-port";
@@ -131,6 +134,11 @@ function ProjectSettingsDrawer({
   );
   /** 候选里「这台设备还没配路径」那一档要看它，所以设置弹窗这一层就得知道。 */
   const [locations, setLocations] = React.useState<ProjectLocationView[]>([]);
+  /**
+   * 「机器与路径」每一行的设备指纹（项目默认设备按指纹存）。行 id 是配对表数字 id / 本机
+   * 哨兵，与指纹不同源，所以 listMachines 时记下来，设默认时再翻回去。
+   */
+  const machineFingerprints = React.useRef(new Map<string, string>());
   /** 父项目下拉的候选。整棵树拍平，包会把「它自己」剔掉。 */
   const [tree, setTree] = React.useState<{ id: string; name: string }[]>([]);
 
@@ -236,14 +244,29 @@ function ProjectSettingsDrawer({
         }),
       listMachines: async () => {
         if (!project) return [];
-        const [locs, devices] = await Promise.all([
-          ProjectLocationList(project.id) as Promise<ProjectLocationView[]>,
-          RemoteDeviceList() as Promise<DeviceView[]>,
-        ]);
+        const [locs, devices, selfFingerprint, defaultDevice] =
+          await Promise.all([
+            ProjectLocationList(project.id) as Promise<ProjectLocationView[]>,
+            RemoteDeviceList() as Promise<DeviceView[]>,
+            // 读不出本机指纹 / 默认设备时只是少了「默认」那一格，路径照常配。
+            RemoteDeviceFingerprint().catch(() => "") as Promise<string>,
+            GetProjectDefaultDevice(project.id).catch(
+              () => "",
+            ) as Promise<string>,
+          ]);
         setLocations(locs ?? []);
         const byDevice = new Map(
           (locs ?? []).map((l) => [l.deviceId, l] as const),
         );
+        const fingerprints = new Map<string, string>();
+        if (selfFingerprint) fingerprints.set(SELF_ID, selfFingerprint);
+        for (const d of devices ?? []) {
+          if (d.daemonFingerprint)
+            fingerprints.set(String(d.id), d.daemonFingerprint);
+        }
+        machineFingerprints.current = fingerprints;
+        const isDefault = (id: string) =>
+          !!defaultDevice && fingerprints.get(id) === defaultDevice;
         return [
           {
             id: SELF_ID,
@@ -256,6 +279,7 @@ function ProjectSettingsDrawer({
             writeNeedsOnline: false,
             path: project.path,
             removable: !!project.path,
+            isDefault: isDefault(SELF_ID),
           },
           ...(devices ?? []).map((d): ProjectMachineView => {
             const id = String(d.id);
@@ -272,6 +296,7 @@ function ProjectSettingsDrawer({
               // memberDeviceIDs 装的是 Agent 的指纹，所以这里也按设备指纹查，
               // 不能拿数字 id 去查（两个键不同源）。
               hasMember: memberDeviceIDs.has(d.daemonFingerprint),
+              isDefault: isDefault(id),
             };
           }),
         ];
@@ -296,6 +321,16 @@ function ProjectSettingsDrawer({
             await ProjectLocationRemove(project.id, machine.id);
           }
           await reload();
+        }),
+      setDefaultMachine: (_id, machine) =>
+        attempt(async () => {
+          if (!project) return;
+          // 空串 = 取消默认设备。
+          const fingerprint = machine
+            ? (machineFingerprints.current.get(machine.id) ?? "")
+            : "";
+          if (machine && !fingerprint) return;
+          await SetProjectDefaultDevice(project.id, fingerprint);
         }),
       fs: fsPort,
       pickLocalDirectory: async () =>

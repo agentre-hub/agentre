@@ -88,6 +88,8 @@ export {
 } from "./engine/model-target-picker";
 export type {
   ModelTarget,
+  PickerEngineProfileOption,
+  PickerEngineSection,
   PickerProvider,
 } from "./engine/model-target-picker/types";
 export type { BackendType } from "./engine/agent-backends-shared";
@@ -480,6 +482,18 @@ export type {
   SteerQueueState,
 } from "./composer/steer-queue";
 export { ReasoningEffortPicker } from "./composer/reasoning-effort-picker";
+export {
+  NewSessionDeviceLine,
+  newSessionDeviceFix,
+} from "./composer/new-session-device";
+export type {
+  NewSessionAlternativeEngine,
+  NewSessionDeviceFix,
+  NewSessionDeviceLineProps,
+  NewSessionDeviceView,
+  NewSessionPlanState,
+  NewSessionPlanView,
+} from "./composer/new-session-device";
 // 档位枚举与后端编辑器同源（engine/agent-backends-shared），两个宿主的 composer
 // 接线都需要它。
 export type { ReasoningEffortValue } from "./engine/agent-backends-shared";

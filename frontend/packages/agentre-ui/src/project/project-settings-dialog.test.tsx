@@ -441,6 +441,67 @@ describe("机器与路径", () => {
   });
 });
 
+describe("默认设备（规格 2026-11-25「项目」）", () => {
+  const WITH_DEFAULT: ProjectMachineView[] = MACHINES.map((m) =>
+    m.id === "farm" ? { ...m, isDefault: true } : m,
+  );
+
+  it("Given the host can set a default device, When the rows render, Then rows with a path offer 设为默认, the default one carries the mark, and a row without a path offers nothing", async () => {
+    open({
+      ports: {
+        listMachines: vi.fn(async () => WITH_DEFAULT),
+        setDefaultMachine: vi.fn(async () => OK),
+      },
+    });
+    const self = await screen.findByTestId("project-path-row-self");
+    expect(
+      within(self).getByRole("button", { name: "Set as default" }),
+    ).toBeTruthy();
+    const farm = screen.getByTestId("project-path-row-farm");
+    const mark = within(farm).getByRole("button", { name: "Default" });
+    expect(mark).toHaveAttribute("aria-pressed", "true");
+    const peer = screen.getByTestId("project-path-row-peer");
+    expect(within(peer).queryByRole("button", { name: "Set as default" })).toBe(
+      null,
+    );
+  });
+
+  it("Given a device that is not the default, When 设为默认 is clicked, Then the host sets it and the list reloads; When the default mark is clicked again, Then the default is cleared", async () => {
+    const user = userEvent.setup();
+    const { ports: p } = open({
+      ports: {
+        listMachines: vi.fn(async () => WITH_DEFAULT),
+        setDefaultMachine: vi.fn(async () => OK),
+      },
+    });
+    const self = await screen.findByTestId("project-path-row-self");
+    await user.click(
+      within(self).getByRole("button", { name: "Set as default" }),
+    );
+    await waitFor(() =>
+      expect(p.setDefaultMachine).toHaveBeenCalledWith(
+        "p1",
+        expect.objectContaining({ id: "self" }),
+      ),
+    );
+    await waitFor(() => expect(p.listMachines).toHaveBeenCalledTimes(2));
+
+    const farm = screen.getByTestId("project-path-row-farm");
+    await user.click(within(farm).getByRole("button", { name: "Default" }));
+    await waitFor(() =>
+      expect(p.setDefaultMachine).toHaveBeenLastCalledWith("p1", null),
+    );
+  });
+
+  it("Given a host without the default-device port, When the rows render, Then there is no default control", async () => {
+    open();
+    const self = await screen.findByTestId("project-path-row-self");
+    expect(
+      within(self).queryByRole("button", { name: "Set as default" }),
+    ).toBeNull();
+  });
+});
+
 describe("中继写失败按错误码分四类", () => {
   const cases: [string, string][] = [
     ["notSynced", "That machine has not synced this project yet"],

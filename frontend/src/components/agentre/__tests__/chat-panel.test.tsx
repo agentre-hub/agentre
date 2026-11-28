@@ -45,6 +45,7 @@ const appMocks = vi.hoisted(() => ({
   GetChatGoal: vi.fn(),
   ListLLMProviders: vi.fn().mockResolvedValue({ items: [] }),
   ListLLMModels: vi.fn().mockResolvedValue({ items: [] }),
+  ListEngineProfiles: vi.fn().mockResolvedValue({ items: [] }),
   LoadChatSession: vi.fn(),
   PeerRunFresh: vi.fn(),
   RemoteDeviceFingerprint: vi.fn().mockResolvedValue("sha256:local-desktop"),
@@ -122,6 +123,7 @@ const componentMocks = vi.hoisted(() => ({
   // reasoning_effort 能力位（spec 2026-09-01 决策 6）：默认 false，只有专门测试
   // 显式打开它，避免既有用例平白多出这颗控件。
   capsReasoningEffort: false,
+  // 新会话设备芯片报上来的派发结果（NewSessionDeviceHost 的 onTarget）；null = 不报。
   effectiveExecTarget: null as null | {
     kind: "local" | "desktop" | "daemon";
     deviceId: string;
@@ -129,7 +131,12 @@ const componentMocks = vi.hoisted(() => ({
     backendType?: string;
     llmProviderKey?: string;
     llmModelKey?: string;
+    engineProfileId?: number;
+    memberEngineProfileId?: number;
   },
+  // true = 派发方案说所有设备都不通过（onTarget(null)）。
+  newSessionNoDevice: false,
+  deviceHostProps: [] as Array<Record<string, unknown>>,
   computeComposerContextUsage: vi.fn((..._args: unknown[]) => ({
     max: 0,
     used: 0,
@@ -284,19 +291,20 @@ vi.mock("../project-merge-dialog", () => ({
       : null,
 }));
 
-vi.mock("../session-exec-target", async () => {
+vi.mock("../chat-panel/new-session-device-host", async () => {
   const React = await import("react");
   return {
-    NewSessionExecTargetLine: ({
-      onEffectiveTarget,
-    }: {
-      onEffectiveTarget?: (
-        target: typeof componentMocks.effectiveExecTarget,
-      ) => void;
+    NewSessionDeviceHost: (props: {
+      onTarget: (target: unknown) => void;
+      [key: string]: unknown;
     }) => {
+      componentMocks.deviceHostProps.push(props);
+      const { onTarget } = props;
       React.useEffect(() => {
-        onEffectiveTarget?.(componentMocks.effectiveExecTarget);
-      }, [onEffectiveTarget]);
+        if (componentMocks.newSessionNoDevice) onTarget(null);
+        else if (componentMocks.effectiveExecTarget)
+          onTarget(componentMocks.effectiveExecTarget);
+      }, [onTarget]);
       return null;
     },
   };
@@ -519,6 +527,10 @@ function resetStore() {
   componentMocks.capsImageInput = true;
   componentMocks.capsReasoningEffort = false;
   componentMocks.effectiveExecTarget = null;
+  componentMocks.newSessionNoDevice = false;
+  componentMocks.deviceHostProps.length = 0;
+  appMocks.ListEngineProfiles.mockReset();
+  appMocks.ListEngineProfiles.mockResolvedValue({ items: [] });
   componentMocks.computeComposerContextUsage.mockClear();
   componentMocks.cycleMode.mockClear();
   componentMocks.setMode.mockClear();
@@ -6026,7 +6038,7 @@ describe("ChatPanel · 远端 ModelTarget Picker 门控（gap 1：ProviderPill �
     );
   });
 
-  it("Given a new chat overrides the Agent default to another remote target, When the Composer loads, Then model gating uses the effective target", async () => {
+  it("Given a new chat dispatched to another remote target than the Agent's, When the Composer loads, Then the capability lookup uses the chosen target", async () => {
     resetStore();
     mockSessionStore.session = null;
     componentMocks.effectiveExecTarget = {
@@ -6060,12 +6072,16 @@ describe("ChatPanel · 远端 ModelTarget Picker 门控（gap 1：ProviderPill �
       />,
     );
 
-    await waitFor(() => {
-      expect(appMocks.RemoteDeviceListProviders).toHaveBeenCalledWith(9);
-    });
+    const pill = await screen.findByTestId("provider-pill");
+    await waitFor(() => expect(appMocks.RemoteDeviceList).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(componentMocks.chatComposerProps.at(-1)?.disabled).toBeFalsy(),
+    );
+    expect(pill).toBeInTheDocument();
+    expect(appMocks.RemoteDeviceListProviders).not.toHaveBeenCalled();
   });
 
-  it("Given 会话绑定了远端设备, When 渲染 composer, Then ProviderPill 按该设备拉取 daemon 目录/能力做远端门控", async () => {
+  it("Given 会话绑定了远端设备, When 渲染 composer, Then ProviderPill 按该设备取能力位、不再读它的供应商目录", async () => {
     resetStore();
     mockSessionStore.session = makeSession({
       id: 42,
@@ -6081,8 +6097,8 @@ describe("ChatPanel · 远端 ModelTarget Picker 门控（gap 1：ProviderPill �
 
     await waitFor(() => {
       expect(appMocks.RemoteDeviceList).toHaveBeenCalled();
-      expect(appMocks.RemoteDeviceListProviders).toHaveBeenCalledWith(7);
     });
+    expect(appMocks.RemoteDeviceListProviders).not.toHaveBeenCalled();
   });
 
   it("Given 本机会话（无设备）, When 渲染 composer, Then ProviderPill 不拉远端目录（无远端门控）", async () => {
@@ -7413,11 +7429,253 @@ describe("ChatPanel · 会话进程与端口", () => {
   });
 });
 
+// 新会话「将在 [设备] 上运行」与模型胶囊的「引擎配置」一节（规格 2026-11-25「会话」）。
+describe("ChatPanel · 新会话的设备与引擎配置", () => {
+  const AGENT = {
+    id: 7,
+    name: "Eng",
+    agentBackendId: 1,
+    backendType: "claudecode",
+    llmProviderKey: "",
+  };
+  const PROFILES = [
+    {
+      id: 1,
+      syncId: "ep-1",
+      name: "Standard",
+      type: "claudecode",
+      llmProviderKey: "",
+      llmProviderName: "",
+      llmModelKey: "",
+      defaultModel: "",
+      defaultPermissionMode: "",
+      active: true,
+    },
+    {
+      id: 2,
+      syncId: "ep-2",
+      name: "Review",
+      type: "codex",
+      llmProviderKey: "",
+      llmProviderName: "",
+      llmModelKey: "",
+      defaultModel: "",
+      defaultPermissionMode: "",
+      active: true,
+    },
+  ];
+
+  // 夹具在 resetStore() 之后设：resetStore 会把设备芯片的桩与引擎配置清单一起复位。
+  function renderNew() {
+    mockSessionStore.session = null;
+    appMocks.SendChatMessage.mockResolvedValue({
+      assistantMessageId: 1001,
+      sessionId: 42,
+      stream: "chat:event:42:1001",
+      userMessageId: 1000,
+    });
+    return render(<ChatPanel sessionId={0} newSessionAgent={AGENT as never} />);
+  }
+
+  function submit(text = "hello") {
+    const onSubmit = componentMocks.chatComposerProps.at(-1)?.onSubmit as
+      | ((text: string) => void)
+      | undefined;
+    act(() => onSubmit?.(text));
+  }
+
+  it("Given no device can run the member, When the panel renders, Then the composer is disabled", async () => {
+    resetStore();
+    componentMocks.newSessionNoDevice = true;
+    renderNew();
+    await waitFor(() =>
+      expect(componentMocks.chatComposerProps.at(-1)?.disabled).toBe(true),
+    );
+  });
+
+  it("Given the user picks a device and another engine profile for this session, When the first message is sent, Then the send carries both", async () => {
+    resetStore();
+    appMocks.ListEngineProfiles.mockResolvedValue({ items: PROFILES });
+    componentMocks.effectiveExecTarget = {
+      kind: "local",
+      deviceId: "",
+      deviceName: "",
+      backendType: "claudecode",
+      engineProfileId: 1,
+      memberEngineProfileId: 1,
+    };
+    renderNew();
+    await waitFor(() =>
+      expect(componentMocks.deviceHostProps.length).toBeGreaterThan(0),
+    );
+    const host = componentMocks.deviceHostProps.at(-1) as {
+      onManualDevice: (fp: string) => void;
+      onUseEngineProfile: (id: number) => void;
+    };
+    act(() => host.onManualDevice("sha256:box"));
+    act(() => host.onUseEngineProfile(2));
+    await waitFor(() =>
+      expect(componentMocks.deviceHostProps.at(-1)).toEqual(
+        expect.objectContaining({
+          manualDevice: "sha256:box",
+          engineProfileId: 2,
+        }),
+      ),
+    );
+
+    submit();
+
+    await waitFor(() =>
+      expect(appMocks.SendChatMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionId: 0,
+          execDevice: "sha256:box",
+          engineProfileId: 2,
+        }),
+      ),
+    );
+  });
+
+  it("Given the chosen device is another desktop, When the first message is sent, Then PeerRunFresh carries the engine profile's sync id", async () => {
+    resetStore();
+    appMocks.ListEngineProfiles.mockResolvedValue({ items: PROFILES });
+    appMocks.PeerRunFresh.mockResolvedValue({ conversationId: "c-1" });
+    componentMocks.effectiveExecTarget = {
+      kind: "desktop",
+      deviceId: "sha256:peer",
+      deviceName: "Peer",
+      backendType: "claudecode",
+      engineProfileId: 1,
+      memberEngineProfileId: 1,
+    };
+    renderNew();
+    const pill = await screen.findByTestId("provider-pill");
+    await waitFor(() => expect(pill).not.toBeDisabled());
+
+    submit("hello peer");
+
+    await waitFor(() =>
+      expect(appMocks.PeerRunFresh).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fingerprint: "sha256:peer",
+          engineProfileSyncId: "ep-1",
+        }),
+      ),
+    );
+    expect(appMocks.SendChatMessage).not.toHaveBeenCalled();
+  });
+
+  it("Given a session pinned to an engine profile at its first turn, When the model capsule opens, Then the engine section shows that profile read-only", async () => {
+    resetStore();
+    appMocks.ListEngineProfiles.mockResolvedValue({ items: PROFILES });
+    mockSessionStore.session = makeSession({
+      id: 42,
+      backendType: "claudecode",
+      engineProfileId: 2,
+      engineProfileSyncId: "ep-2",
+    });
+    appMocks.ListLLMProviders.mockResolvedValue({
+      items: [
+        {
+          id: 11,
+          providerKey: "acme-anthropic",
+          name: "Acme Claude",
+          type: "anthropic",
+          enabled: true,
+          defaultModelKey: "",
+        },
+      ],
+    });
+    render(<ChatPanel sessionId={42} />);
+
+    const pill = await screen.findByTestId("provider-pill");
+    await waitFor(() => expect(pill).not.toBeDisabled());
+    const user = userEvent.setup();
+    await user.click(pill);
+    const section = await screen.findByTestId("picker-engine-section");
+    expect(section).toHaveTextContent("Review");
+    expect(section).toHaveTextContent("Fixed after the first turn");
+    expect(within(section).queryByRole("radio")).toBeNull();
+  });
+
+  it("Given a session not pinned yet, When the model capsule opens, Then there is no engine section", async () => {
+    resetStore();
+    appMocks.ListEngineProfiles.mockResolvedValue({ items: PROFILES });
+    mockSessionStore.session = makeSession({
+      id: 42,
+      backendType: "claudecode",
+    });
+    appMocks.ListLLMProviders.mockResolvedValue({
+      items: [
+        {
+          id: 11,
+          providerKey: "acme-anthropic",
+          name: "Acme Claude",
+          type: "anthropic",
+          enabled: true,
+          defaultModelKey: "",
+        },
+      ],
+    });
+    render(<ChatPanel sessionId={42} />);
+
+    const pill = await screen.findByTestId("provider-pill");
+    await waitFor(() => expect(pill).not.toBeDisabled());
+    const user = userEvent.setup();
+    await user.click(pill);
+    await screen.findByRole("listbox");
+    expect(screen.queryByTestId("picker-engine-section")).toBeNull();
+  });
+
+  it("Given engine profiles, When the model capsule opens on a new session, Then its engine section marks the member default and picking another hands it to the device chip", async () => {
+    resetStore();
+    appMocks.ListEngineProfiles.mockResolvedValue({ items: PROFILES });
+    componentMocks.effectiveExecTarget = {
+      kind: "local",
+      deviceId: "",
+      deviceName: "",
+      backendType: "claudecode",
+      engineProfileId: 1,
+      memberEngineProfileId: 1,
+    };
+    renderNew();
+
+    const pill = await screen.findByTestId("provider-pill");
+    await waitFor(() => expect(pill).not.toBeDisabled());
+    const user = userEvent.setup();
+    await user.click(pill);
+    const group = await screen.findByRole("radiogroup", {
+      name: "Engine profile",
+    });
+    const radios = within(group).getAllByRole("radio");
+    expect(radios[0]).toHaveAttribute("aria-checked", "true");
+    expect(radios[0]).toHaveTextContent("Member default");
+    await user.click(radios[1]);
+
+    await waitFor(() =>
+      expect(componentMocks.deviceHostProps.at(-1)).toEqual(
+        expect.objectContaining({ engineProfileId: 2 }),
+      ),
+    );
+  });
+});
+
 // 看板「开始会话」：新建会话标签带一份「种子」——输入框预填、执行后端 / 模型预选。
 // 预填不自动发送；预选只在种子点名了才覆盖，没点名的维持新建会话的默认。
 describe("新建会话种子（看板「开始会话」）", () => {
-  function renderSeeded(seed?: Record<string, unknown>) {
+  const SEED_PROFILE = {
+    id: 9,
+    syncId: "ep-9",
+    name: "Task engine",
+    type: "claudecode",
+  };
+
+  function renderSeeded(
+    seed?: Record<string, unknown>,
+    profiles: unknown[] = [],
+  ) {
     resetStore();
+    appMocks.ListEngineProfiles.mockResolvedValue({ items: profiles });
     mockSessionStore.session = null;
     componentMocks.effectiveExecTarget = {
       kind: "local",
@@ -7480,14 +7738,18 @@ describe("新建会话种子（看板「开始会话」）", () => {
     expect(appMocks.SendChatMessage).not.toHaveBeenCalled();
   });
 
-  it("Given a seed naming backend and model, When the first message is sent, Then the send carries them", async () => {
-    renderSeeded({
-      text: "t",
-      issueId: 5,
-      backendId: 9,
-      providerKey: "acme-anthropic",
-      modelKey: "claude-sonnet-4-5",
-    });
+  it("Given a seed naming engine profile, device and model, When the first message is sent, Then the send carries them", async () => {
+    renderSeeded(
+      {
+        text: "t",
+        issueId: 5,
+        engineProfileId: 9,
+        execDevice: "sha256:box",
+        providerKey: "acme-anthropic",
+        modelKey: "claude-sonnet-4-5",
+      },
+      [SEED_PROFILE],
+    );
     await waitFor(() =>
       expect(componentMocks.composerHandle.appendDraft).toHaveBeenCalled(),
     );
@@ -7499,7 +7761,8 @@ describe("新建会话种子（看板「开始会话」）", () => {
         expect.objectContaining({
           sessionId: 0,
           agentId: 7,
-          execTargetOverride: 9,
+          engineProfileId: 9,
+          execDevice: "sha256:box",
           providerKey: "acme-anthropic",
           modelKey: "claude-sonnet-4-5",
         }),
@@ -7520,22 +7783,41 @@ describe("新建会话种子（看板「开始会话」）", () => {
       string,
       unknown
     >;
+    expect(payload.engineProfileId).toBeUndefined();
+    expect(payload.execDevice).toBeUndefined();
     expect(payload.execTargetOverride).toBeUndefined();
     expect(payload.providerKey ?? "").toBe("");
   });
 
-  it("Given a seed naming the agent's own backend, When sent, Then no override is carried", async () => {
-    renderSeeded({ text: "t", issueId: 5, backendId: 1 });
-    await waitFor(() =>
-      expect(componentMocks.composerHandle.appendDraft).toHaveBeenCalled(),
+  it("Given a seed naming engine profile and device, When the panel opens, Then the device chip is asked with them", async () => {
+    renderSeeded(
+      { text: "t", issueId: 5, engineProfileId: 9, execDevice: "sha256:box" },
+      [SEED_PROFILE],
     );
+    await waitFor(() =>
+      expect(componentMocks.deviceHostProps.at(-1)).toEqual(
+        expect.objectContaining({
+          engineProfileId: 9,
+          manualDevice: "sha256:box",
+        }),
+      ),
+    );
+  });
 
+  it("Given a seed naming an engine profile that no longer exists, When profiles load, Then it is dropped and the first send does not carry it", async () => {
+    renderSeeded({ text: "t", issueId: 5, engineProfileId: 99 }, [
+      { id: 1, syncId: "ep-1", name: "Standard", type: "claudecode" },
+    ]);
+    await waitFor(() =>
+      expect(componentMocks.deviceHostProps.at(-1)).toEqual(
+        expect.objectContaining({ engineProfileId: 0 }),
+      ),
+    );
     submitHello();
-
     await waitFor(() => expect(appMocks.SendChatMessage).toHaveBeenCalled());
     expect(
       (appMocks.SendChatMessage.mock.calls[0][0] as Record<string, unknown>)
-        .execTargetOverride,
+        .engineProfileId,
     ).toBeUndefined();
   });
 

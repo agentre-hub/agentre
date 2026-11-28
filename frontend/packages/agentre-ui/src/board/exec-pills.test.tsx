@@ -21,7 +21,7 @@ describe("task agent identity", () => {
         <TaskExecPills
           agentId={7}
           projectId={null}
-          backendId={null}
+          engineProfileId={null}
           agentOptions={[
             {
               id: 7,

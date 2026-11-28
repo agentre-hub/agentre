@@ -235,7 +235,8 @@ describe("toTaskFormValue", () => {
       updatetime: 900,
       labels: [{ id: 1 }, { id: 2 }],
       assigneeAgentID: 7,
-      agentBackendID: 9,
+      engineProfileId: 9,
+      deviceFingerprint: "fp-box",
       llmProviderKey: "prov",
       llmModelKey: "model",
     } as never);
@@ -248,7 +249,8 @@ describe("toTaskFormValue", () => {
       projectId: 4,
       labelIds: [1, 2],
       assigneeAgentId: 7,
-      agentBackendId: 9,
+      engineProfileId: 9,
+      deviceFingerprint: "fp-box",
       llmProviderKey: "prov",
       llmModelKey: "model",
       updatedAt: 900,
@@ -265,14 +267,16 @@ describe("toTaskFormValue", () => {
       updatetime: 0,
       labels: [],
       assigneeAgentID: 0,
-      agentBackendID: 0,
+      engineProfileId: 0,
+      deviceFingerprint: "",
       llmProviderKey: "",
       llmModelKey: "",
     } as never);
 
     expect(value.projectId).toBeNull();
     expect(value.assigneeAgentId).toBeNull();
-    expect(value.agentBackendId).toBeNull();
+    expect(value.engineProfileId).toBeNull();
+    expect(value.deviceFingerprint).toBe("");
   });
 });
 

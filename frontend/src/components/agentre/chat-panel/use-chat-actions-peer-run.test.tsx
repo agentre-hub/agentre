@@ -32,15 +32,13 @@ function render(
       permissionModeValue: "acceptEdits",
       supportsImageInput: true,
       supportsCompactRPC: true,
-      execTargetOverride: null,
-      effectiveTarget: {
+      newSessionTarget: {
         kind: "desktop",
         deviceId: "sha256:peer",
         deviceName: "Studio",
-        backendType: "claudecode",
-        llmProviderKey: "",
-        llmModelKey: "",
       },
+      execDevice: "",
+      engineProfileId: 0,
       providerKey: "prov",
       modelKey: "model",
       cliModelMode: "fixed",

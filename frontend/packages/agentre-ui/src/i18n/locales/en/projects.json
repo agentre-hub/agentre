@@ -71,7 +71,10 @@
       "addMachine": "Set a path on another machine",
       "machineSearch": "Search machines…",
       "addHint": "Once a machine has a path, the agents on it can join this project.",
-      "allListed": "Every machine on this account is already listed."
+      "allListed": "Every machine on this account is already listed.",
+      "setDefault": "Set as default",
+      "default": "Default",
+      "defaultClear": "Click again to clear the default device"
     },
     "failure": {
       "notSynced": "That machine has not synced this project yet — set the path once it has.",
@@ -263,7 +266,8 @@
       "clearProject": "Back to unassigned",
       "addLabel": "Add a label",
       "noAgent": "No agent",
-      "machine": "Machine",
+      "engine": "Engine profile",
+      "device": "Device",
       "model": "Model",
       "more": "More",
       "close": "Close",

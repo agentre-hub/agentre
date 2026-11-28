@@ -128,6 +128,38 @@ export const ListMemberAvailability = windowBackedMock(
   "ListMemberAvailability",
   () => Promise.resolve({ found: false, devices: [] }),
 );
+// 新会话「在哪台设备上跑」：派发方案与项目默认设备。
+export const ListNewSessionCandidates = windowBackedMock(
+  "ListNewSessionCandidates",
+  // 缺省：本机能跑（引擎配置留空，宿主回落到成员行上的后端类型）。
+  () =>
+    Promise.resolve({
+      found: true,
+      chosen: "sha256:local",
+      chosenBy: "account_order",
+      manualUnavailable: false,
+      engine: { id: 0, name: "", runtime: "" },
+      devices: [
+        {
+          fingerprint: "sha256:local",
+          name: "",
+          kind: "desktop",
+          isSelf: true,
+          eligible: true,
+          chosen: true,
+          projectPath: "",
+        },
+      ],
+    }),
+);
+export const GetProjectDefaultDevice = windowBackedMock(
+  "GetProjectDefaultDevice",
+  () => Promise.resolve(""),
+);
+export const SetProjectDefaultDevice = windowBackedMock(
+  "SetProjectDefaultDevice",
+  () => Promise.resolve(),
+);
 export const GetMemberSkillCatalog = windowBackedMock(
   "GetMemberSkillCatalog",
   () =>

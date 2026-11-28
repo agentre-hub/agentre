@@ -418,6 +418,17 @@ export function ProjectSettingsDialog({
                   after: reloadMachines,
                 })
               }
+              onSetDefault={
+                ports.setDefaultMachine
+                  ? (machine) =>
+                      runWrite(
+                        () =>
+                          ports.setDefaultMachine?.(project.id, machine) ??
+                          Promise.resolve({ ok: true as const }),
+                        { after: reloadMachines },
+                      )
+                  : undefined
+              }
             />
           </Section>
         </DialogShellBody>
@@ -726,6 +737,7 @@ function MachinesSection({
   onCommitPath,
   onChoose,
   onClear,
+  onSetDefault,
 }: {
   machines: ProjectMachineView[];
   hidden: ProjectMachineView[];
@@ -738,6 +750,8 @@ function MachinesSection({
   onCommitPath: (machine: ProjectMachineView, path: string) => void;
   onChoose: (machine: ProjectMachineView) => void;
   onClear: (machine: ProjectMachineView) => void;
+  /** 设 / 取消默认设备；缺席时不画那颗按钮。 */
+  onSetDefault?: (machine: ProjectMachineView | null) => void;
 }) {
   const { t } = useUiTranslation();
   return (
@@ -751,6 +765,7 @@ function MachinesSection({
           onCommitPath={onCommitPath}
           onChoose={onChoose}
           onClear={onClear}
+          onSetDefault={onSetDefault}
         />
       ))}
       {state === "loading" ? (
@@ -930,6 +945,7 @@ function MachineRow({
   onCommitPath,
   onChoose,
   onClear,
+  onSetDefault,
 }: {
   machine: ProjectMachineView;
   writing: boolean;
@@ -937,6 +953,7 @@ function MachineRow({
   onCommitPath: (machine: ProjectMachineView, path: string) => void;
   onChoose: (machine: ProjectMachineView) => void;
   onClear: (machine: ProjectMachineView) => void;
+  onSetDefault?: (machine: ProjectMachineView | null) => void;
 }) {
   const { t } = useUiTranslation();
   /**
@@ -971,6 +988,31 @@ function MachineRow({
           <span className="shrink-0 rounded-sm bg-secondary px-1.5 py-0.5 text-2xs text-muted-foreground">
             {selfLabel}
           </span>
+        ) : null}
+        {onSetDefault && machine.isDefault ? (
+          // 默认那台带「默认」标记；再点一次取消。
+          <button
+            type="button"
+            data-testid={`project-path-default-${machine.id}`}
+            aria-pressed="true"
+            title={t("projectSettings.paths.defaultClear")}
+            disabled={writing}
+            onClick={() => onSetDefault(null)}
+            className="shrink-0 cursor-pointer rounded-sm bg-primary-soft px-1.5 py-0.5 font-mono text-2xs text-primary-text disabled:cursor-not-allowed disabled:opacity-55"
+          >
+            {t("projectSettings.paths.default")}
+          </button>
+        ) : onSetDefault && machine.path ? (
+          // 默认设备只能是有路径的设备。
+          <button
+            type="button"
+            data-testid={`project-path-set-default-${machine.id}`}
+            disabled={writing}
+            onClick={() => onSetDefault(machine)}
+            className="shrink-0 cursor-pointer rounded-sm px-1.5 py-0.5 text-2xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-55"
+          >
+            {t("projectSettings.paths.setDefault")}
+          </button>
         ) : null}
         <span className="flex-1" />
         {machine.removable ? (

@@ -39,6 +39,7 @@ import {
   PickerSearchBox,
   RemoteDeviceHeader,
 } from "./picker-chrome";
+import { EngineProfileSection } from "./engine-section";
 import { PickerOptionList } from "./picker-option-list";
 import { PickerTrigger } from "./picker-trigger";
 import { RecentChipsRow } from "./recent-chips";
@@ -46,6 +47,7 @@ import { usePickerOptions } from "./use-picker-options";
 import {
   isNativeTarget,
   type ModelTarget,
+  type PickerEngineSection,
   type PickerProvider,
   type PickerScenario,
 } from "./types";
@@ -76,8 +78,6 @@ export type ModelTargetPickerProps = {
   openOnMount?: boolean;
   // invalid：当前选中的 target 在目录里解析不出来（Provider/Model 缺失/停用/被删）。
   invalid?: boolean;
-  // remoteMissing：目标执行设备上缺少所选 Provider（远端场景提示，task 6 深化）。
-  remoteMissing?: boolean;
   // supportsFixedModel：目标执行设备是否公布 llm-model-target-v1 能力位（task 6 决策 11）。
   // 远端且为 false 时禁用所有 fixed-model 选项，避免旧 daemon 静默降级为默认模型；
   // 本机 / 未传 → 默认 true（不限制）。
@@ -96,6 +96,9 @@ export type ModelTargetPickerProps = {
   // 模型」）；节点只参与渲染，特殊项的搜索始终只按 specialLabel 匹配（见 Option.searchText）。
   specialSublabel?: React.ReactNode;
   specialIcon?: React.ReactNode;
+  // engineSection：弹层顶部「引擎配置」一节（chat 场景的新会话换引擎配置，首轮后锁定）。
+  // 未传时不画。
+  engineSection?: PickerEngineSection;
   // footer：弹层底部常显说明（chat 场景的「自下一轮生效」等），随弹层一起出现。
   footer?: React.ReactNode;
   // compact：表单内嵌（claude tier 路由）用小号触发按钮。
@@ -136,12 +139,12 @@ export function ModelTargetPicker({
   disabled = false,
   openOnMount = false,
   invalid = false,
-  remoteMissing = false,
   supportsFixedModel = true,
   remoteCatalog,
   deviceLabel,
   specialSublabel,
   specialIcon,
+  engineSection,
   footer,
   compact = false,
   align = "start",
@@ -240,6 +243,8 @@ export function ModelTargetPicker({
   );
   const content = (
     <>
+      {engineSection ? <EngineProfileSection section={engineSection} /> : null}
+
       {invalid ? (
         <InvalidTargetBanner
           targetLabel={selected ? resolveTargetLabel(selected, catalog) : ""}
@@ -346,9 +351,6 @@ export function ModelTargetPicker({
         </div>
       ) : null}
 
-      {remoteMissing ? (
-        <PickerNote>{t("modelTargetPicker.remoteMissing")}</PickerNote>
-      ) : null}
       {scenario === "chat" && cliState?.switchError ? (
         <PickerNote>
           {t("modelTargetPicker.cli.switchFailed", {

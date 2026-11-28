@@ -4,7 +4,6 @@ import {
   ListLLMProviders,
   RemoteDeviceFingerprint,
   RemoteDeviceList,
-  RemoteDeviceListProviders,
   SetChatSessionModelTarget,
 } from "../../../../wailsjs/go/app/App";
 import { llm_provider_svc } from "../../../../wailsjs/go/models";
@@ -16,6 +15,7 @@ import {
   providerCompatibleForBackend,
   recordRecentTarget,
   type ModelTarget,
+  type PickerEngineSection,
   type PickerProvider,
 } from "@agentre-hub/agentre-ui";
 
@@ -28,12 +28,13 @@ import {
   type CliModelPickerState,
 } from "@agentre-hub/agentre-ui";
 import { useModelTargetCatalog } from "../model-target-picker/catalog";
+import { listEngineProfileCLIModels } from "../cli-models-port";
 import {
   pillLastSwitchFailedText,
   toastPillSwitchFailed,
 } from "./pill-switch-failure";
 
-// DeviceView / ProviderSummary — local shims matching remote_device_svc DTOs
+// DeviceView — local shim matching the remote_device_svc DTO
 //（wailsjs/go/models 是构建期生成，此处按 agent-backends 同款做法本地声明）。
 type DeviceView = {
   id: number;
@@ -41,18 +42,6 @@ type DeviceView = {
   online: boolean;
   daemonFingerprint?: string;
   supportsLLMModelTarget?: boolean;
-};
-type ProviderSummary = {
-  key?: string;
-  name?: string;
-  type?: string;
-  defaultModelKey?: string;
-  models?: {
-    key: string;
-    modelId: string;
-    name?: string;
-    enabled: boolean;
-  }[];
 };
 
 /**
@@ -90,6 +79,13 @@ export function isProviderCompatible(
 
 export interface UseProviderPillOptions {
   backendId?: number;
+  /**
+   * 新会话所用的引擎配置（规格 2026-11-25「会话」）：给了就按它取 CLI 自带模型目录，
+   * 不再按旧的 Agent 后端（backendId）取。
+   */
+  engineProfileId?: number;
+  /** 弹层顶部「引擎配置」一节，原样交给共享 Picker；缺席时不画。 */
+  engineSection?: PickerEngineSection;
   boundCLIModel?: string;
   persistedCLIModelMode?: string;
   persistedCLIModel?: string;
@@ -147,6 +143,7 @@ import { resolveProviderPillState } from "@agentre-hub/agentre-ui";
 
 export interface UseProviderPillReturn {
   cliModels?: CliModelPickerState;
+  engineSection?: PickerEngineSection;
   cliModelMode?: string;
   cliModel?: string;
   /** 当前选择的 provider key；空串 = 跟随 agent 绑定。新建会话是纯瞬态本地值，
@@ -168,12 +165,8 @@ export interface UseProviderPillReturn {
   backendType: string;
   /** Picker 目录（provider-default + fixed-model），由共享 useModelTargetCatalog 组装。 */
   catalog: PickerProvider[];
-  /** 目标执行设备的 daemon 目录（非敏感摘要）；undefined = 本机（不启用远端门控）。 */
-  remoteCatalog?: PickerProvider[];
   /** 目标执行设备是否公布 llm-model-target-v1 能力位；本机恒 true（不限制）。 */
   supportsFixedModel: boolean;
-  /** 目标执行设备上是否缺少当前选中的 Provider（远端场景提示）。 */
-  remoteMissing: boolean;
   /** 目标执行位置（透传自选项，供 ProviderPill 传给共享 Picker）。 */
   executionLocation: string;
   /** 远端执行时 CLI 段弹层顶部的设备说明；本机或供应商模式为 undefined。 */
@@ -242,6 +235,8 @@ export interface UseProviderPillReturn {
  */
 export function useProviderPill({
   backendId,
+  engineProfileId,
+  engineSection,
   boundCLIModel,
   persistedCLIModelMode,
   persistedCLIModel,
@@ -350,7 +345,12 @@ export function useProviderPill({
     );
   }, []);
   const cli = useChatCLIModel({
-    backendId,
+    ...(engineProfileId
+      ? {
+          backendId: engineProfileId,
+          listCLIModels: listEngineProfileCLIModels,
+        }
+      : { backendId }),
     enabled: cliAvailable,
     sessionId,
     persistedMode: persistedCLIModelMode,
@@ -519,14 +519,13 @@ export function useProviderPill({
         )
       : null;
 
-  // ── 远端门控（gap 1）：目标执行设备是远端时，以 daemon 目录为可运行事实源。──────
+  // ── 远端能力（gap 1）：目标执行设备是远端时，只看它公布的 fixed-model 能力位。──────
+  // 不再读那台设备的供应商目录做门控：直连运行由桌面端随这一轮附带供应商租约（任务 12），
+  // 派到另一台桌面端时由对端按它自己的配置复核，「这台设备上还没有这个供应商」已不成立。
   // executionLocation 可以是 canonical fingerprint，也兼容遗留 paired-row 数字 ID；
   // 只有调用本地 RemoteDevice* RPC 时才翻成本安装的 paired row。
   const [localFingerprint, setLocalFingerprint] = React.useState("");
   const [remoteDevices, setRemoteDevices] = React.useState<DeviceView[]>([]);
-  const [remoteProviders, setRemoteProviders] = React.useState<
-    ProviderSummary[]
-  >([]);
   const executionDevice = React.useMemo(
     () =>
       resolveExecutionDevice(
@@ -537,15 +536,13 @@ export function useProviderPill({
     [executionLocation, localFingerprint, remoteDevices],
   );
   const remoteDeviceID = executionDevice.pairedDeviceId;
-  // 换目标后旧一轮的迟到结果直接丢弃，否则上一台机器的目录会盖住当前目标的门控。
+  // 换目标后旧一轮的迟到结果直接丢弃，否则上一台机器的能力位会盖住当前目标的。
   const remoteRequestRef = React.useRef(0);
   const fetchRemote = React.useCallback(async () => {
     const request = ++remoteRequestRef.current;
-    const stale = () => remoteRequestRef.current !== request;
     if (executionLocation === "") {
       setLocalFingerprint("");
       setRemoteDevices([]);
-      setRemoteProviders([]);
       return;
     }
     // 两个 RPC 各自结算：配对目录拉取失败不该连带丢掉已经读到的本机指纹，否则本机
@@ -555,28 +552,9 @@ export function useProviderPill({
       RemoteDeviceFingerprint().catch(() => ""),
       RemoteDeviceList().catch(() => null),
     ]);
-    if (stale()) return;
-    const devices = (dvRows ?? []) as unknown as DeviceView[];
+    if (remoteRequestRef.current !== request) return;
     setLocalFingerprint(fingerprint ?? "");
-    setRemoteDevices(devices);
-    const resolved = resolveExecutionDevice(
-      executionLocation,
-      fingerprint ?? "",
-      devices,
-    );
-    if (!resolved.remote || resolved.pairedDeviceId <= 0) {
-      setRemoteProviders([]);
-      return;
-    }
-    try {
-      const provRows = await RemoteDeviceListProviders(resolved.pairedDeviceId);
-      if (stale()) return;
-      setRemoteProviders((provRows ?? []) as unknown as ProviderSummary[]);
-    } catch {
-      // daemon 离线 / 拉取失败 → 目录视为空：未验证的 fixed-model 无法选（严格）。
-      if (stale()) return;
-      setRemoteProviders([]);
-    }
+    setRemoteDevices((dvRows ?? []) as unknown as DeviceView[]);
   }, [executionLocation]);
   React.useEffect(() => {
     void fetchRemote();
@@ -589,40 +567,6 @@ export function useProviderPill({
     // 设备离线 / 能力位未知 → false：远端 fixed-model 一律禁用（绝不静默降级）。
     return dv?.supportsLLMModelTarget ?? false;
   }, [executionDevice.remote, remoteDevices, remoteDeviceID]);
-
-  // 把 daemon 目录转成 PickerProvider[]（非敏感摘要），供 Picker 远端门控。
-  const remoteCatalog = React.useMemo<PickerProvider[] | undefined>(() => {
-    if (!executionDevice.remote) return undefined;
-    return remoteProviders.map((p) => {
-      const models = (p.models ?? []).map((m) => ({
-        modelKey: m.key,
-        modelId: m.modelId,
-        name: m.name,
-        enabled: m.enabled,
-      }));
-      const defaultModel =
-        (p.defaultModelKey &&
-          models.find((m) => m.modelKey === p.defaultModelKey)) ||
-        null;
-      return {
-        providerKey: p.key ?? "",
-        id: 0,
-        name: p.name ?? p.key ?? "",
-        type: p.type ?? "",
-        enabled: true,
-        defaultModel,
-        models,
-      };
-    });
-  }, [executionDevice.remote, remoteProviders]);
-
-  // 当前选中的 provider 在 daemon 目录里缺失 → 弹层底部 remoteMissing 提示。
-  const remoteMissing = React.useMemo(() => {
-    if (!executionDevice.remote || !remoteCatalog) return false;
-    const key = providerKey || boundProviderKey || "";
-    if (key === "") return false;
-    return !remoteCatalog.some((p) => p.providerKey === key);
-  }, [executionDevice.remote, remoteCatalog, providerKey, boundProviderKey]);
 
   // 挂起中的切换同时交给弹层：标出本轮在用的那行，并在底部说清何时换上新模型。
   const cliModels = React.useMemo<CliModelPickerState | undefined>(
@@ -643,6 +587,7 @@ export function useProviderPill({
 
   return {
     cliModels,
+    engineSection,
     cliModelMode: cli.mode,
     cliModel: cli.value,
     providerKey,
@@ -674,8 +619,6 @@ export function useProviderPill({
     disabledReason,
     executionLocation,
     deviceLabel: cliAvailable && executionLocation ? deviceLabel : undefined,
-    remoteCatalog,
     supportsFixedModel,
-    remoteMissing,
   };
 }

@@ -10,15 +10,16 @@
     "labelsTitle": "Labels",
     "syncJoined": "The board now syncs with your account: tasks and labels travel between your devices from here on.",
     "exec": {
-      "followAgent": "Follow agent binding",
-      "machineAria": "Choose the machine this task runs on",
       "modelAria": "Choose the model this task uses",
-      "pickerTitle": "Which machine to run on",
       "kinds": {
-        "local": "This computer",
-        "desktop": "Another desktop",
-        "daemon": "Compute node"
-      }
+        "local": "This computer"
+      },
+      "followMember": "Follow the member",
+      "engineAria": "Choose the engine profile this task uses",
+      "enginePickerTitle": "Which engine profile",
+      "deviceAuto": "Pick automatically",
+      "deviceAria": "Choose the device this task runs on",
+      "devicePickerTitle": "Which device to run on"
     },
     "errors": {
       "loadFailed": "The board could not be loaded",

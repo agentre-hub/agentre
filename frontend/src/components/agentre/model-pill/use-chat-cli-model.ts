@@ -4,15 +4,17 @@ import {
   type CliModelCatalog,
   type CliModelChoice,
   type CliModelPickerState,
+  type ListCliModels,
 } from "@agentre-hub/agentre-ui";
 import { SetChatSessionCLIModel } from "../../../../wailsjs/go/app/App";
 
-import { listCLIModels } from "../cli-models-port";
+import { listCLIModels as listBackendCLIModels } from "../cli-models-port";
 
 const EMPTY_CLI_CATALOG: CliModelCatalog = { models: [] };
 
 export function useChatCLIModel({
   backendId,
+  listCLIModels = listBackendCLIModels,
   enabled,
   sessionId = 0,
   persistedMode = "",
@@ -22,6 +24,8 @@ export function useChatCLIModel({
   onFailed,
 }: {
   backendId?: number;
+  /** 按 `backendId` 取目录的端口；缺省按后端取，新会话换引擎配置时按引擎配置取。 */
+  listCLIModels?: ListCliModels;
   enabled: boolean;
   sessionId?: number;
   persistedMode?: string;
