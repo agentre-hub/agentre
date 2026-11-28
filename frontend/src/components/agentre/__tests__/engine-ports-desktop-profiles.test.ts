@@ -17,6 +17,11 @@ const mocks = vi.hoisted(() => ({
   getReach: vi.fn(),
   setReach: vi.fn(),
   testBackend: vi.fn(),
+  listAvailability: vi.fn(),
+  listProfileCLIModels: vi.fn(),
+  createOpenClawProfile: vi.fn(),
+  updateOpenClawProfile: vi.fn(),
+  testOpenClawProfile: vi.fn(),
 }));
 
 vi.mock("../../../../wailsjs/go/app/App", () => ({
@@ -32,6 +37,11 @@ vi.mock("../../../../wailsjs/go/app/App", () => ({
   GetLLMProviderReach: mocks.getReach,
   SetLLMProviderReach: mocks.setReach,
   TestAgentBackend: mocks.testBackend,
+  ListEngineProfileAvailability: mocks.listAvailability,
+  ListEngineProfileCLIModels: mocks.listProfileCLIModels,
+  CreateOpenClawEngineProfile: mocks.createOpenClawProfile,
+  UpdateOpenClawEngineProfile: mocks.updateOpenClawProfile,
+  TestOpenClawEngineProfile: mocks.testOpenClawProfile,
 }));
 
 import { createDesktopEngineSettingsPorts } from "../engine-ports-desktop";
@@ -184,192 +194,186 @@ describe("desktop 引擎配置端口", () => {
 });
 
 describe("desktop 各设备上端口", () => {
-  const facts = (over: Record<string, unknown>) => ({
-    fingerprint: "fp",
-    name: "dev",
-    kind: "desktop",
-    isSelf: false,
-    reachable: true,
-    facts: { runtimes: [], service_engines: [], collected_at: 0 },
-    ...over,
-  });
-
-  async function status(profile: Record<string, unknown>, devices: unknown[]) {
-    mocks.getEngineProfile.mockResolvedValue({ item: profileItem(profile) });
-    mocks.listDeviceFacts.mockResolvedValue(devices);
-    mocks.listProviders.mockResolvedValue({
-      items: [{ id: 9, providerKey: "p", name: "Anthropic" }],
-    });
-    mocks.getReach.mockResolvedValue({ mode: "any", devices: [] });
-    return createDesktopEngineSettingsPorts().engineProfiles!.deviceStatus(4);
-  }
-
-  it("装了且够新的运行时：可运行并带版本", async () => {
-    const rows = await status({ type: "claudecode" }, [
-      facts({
-        fingerprint: "a",
-        name: "Mac",
-        isSelf: true,
-        facts: {
-          runtimes: [
-            {
-              runtime: "claudecode",
-              found: true,
-              version: "2.1.0",
-              native_login: "loggedIn",
-            },
-          ],
-          service_engines: [],
-          collected_at: 1,
+  it("deviceStatus 一次调用按引擎配置的派发判定，逐台映射版本、能否运行与原因码", async () => {
+    mocks.listAvailability.mockResolvedValue({
+      found: true,
+      devices: [
+        {
+          fingerprint: "a",
+          name: "Mac",
+          kind: "desktop",
+          isSelf: true,
+          eligible: true,
+          chosen: true,
+          version: "2.1.0",
+          reason: null,
+          projectPath: "",
         },
-      }),
-    ]);
-    expect(rows).toEqual([
-      expect.objectContaining({
-        fingerprint: "a",
-        name: "Mac",
-        isSelf: true,
-        version: "2.1.0",
-        eligible: true,
-      }),
-    ]);
-  });
-
-  it("没找到 / 版本过低 / 未登录 / 只能在桌面端 / 离线各给对应原因码", async () => {
-    const rows = await status({ type: "claudecode" }, [
-      facts({ fingerprint: "missing", kind: "agentred" }),
-      facts({
-        fingerprint: "old",
-        facts: {
-          runtimes: [
-            {
-              runtime: "claudecode",
-              found: true,
-              version: "1.0",
-              below_minimum: true,
-            },
-          ],
-          service_engines: [],
-          collected_at: 1,
+        {
+          fingerprint: "b",
+          name: "box",
+          kind: "agentred",
+          isSelf: false,
+          eligible: false,
+          chosen: false,
+          version: "",
+          reason: {
+            code: "offline",
+            lastSeen: 1700000000000,
+            runtime: "",
+            labels: null,
+            project: "",
+            provider: "",
+            engine: "",
+          },
+          projectPath: "",
         },
-      }),
-      facts({
-        fingerprint: "loggedout",
-        facts: {
-          runtimes: [
-            {
-              runtime: "claudecode",
-              found: true,
-              version: "2",
-              native_login: "loggedOut",
-            },
-          ],
-          service_engines: [],
-          collected_at: 1,
-        },
-      }),
-      facts({
-        fingerprint: "off",
-        reachable: false,
-        facts: {
-          runtimes: [],
-          service_engines: [],
-          collected_at: 1700000000000,
-        },
-      }),
-    ]);
-    const byFp = Object.fromEntries(rows.map((row) => [row.fingerprint, row]));
-    expect(byFp.missing.reason).toMatchObject({
-      code: "runtime_missing",
-      runtime: "claudecode",
+      ],
     });
-    expect(byFp.old.reason).toMatchObject({ code: "runtime_too_old" });
-    expect(byFp.loggedout.reason).toMatchObject({ code: "not_logged_in" });
-    expect(byFp.off.reason).toMatchObject({
-      code: "offline",
-      lastSeen: 1700000000000,
-    });
-    expect(rows.every((row) => !row.eligible)).toBe(true);
-
-    const builtin = await status({ type: "builtin" }, [
-      facts({ fingerprint: "r", kind: "agentred" }),
-    ]);
-    expect(builtin[0].reason).toMatchObject({
-      code: "runtime_desktop_only",
-      runtime: "builtin",
-    });
-  });
-
-  it("绑了供应商：原生登录态不挡，供应商可达范围挡", async () => {
-    mocks.getReach.mockResolvedValue({ mode: "devices", devices: ["ok"] });
-    mocks.getEngineProfile.mockResolvedValue({
-      item: profileItem({
-        type: "claudecode",
-        llmProviderKey: "p",
-        llmProviderName: "Anthropic",
-      }),
-    });
-    mocks.listProviders.mockResolvedValue({
-      items: [{ id: 9, providerKey: "p", name: "Anthropic" }],
-    });
-    const runtimes = [
-      {
-        runtime: "claudecode",
-        found: true,
-        version: "2",
-        native_login: "loggedOut",
-      },
-    ];
-    mocks.listDeviceFacts.mockResolvedValue([
-      facts({
-        fingerprint: "ok",
-        facts: { runtimes, service_engines: [], collected_at: 1 },
-      }),
-      facts({
-        fingerprint: "no",
-        facts: { runtimes, service_engines: [], collected_at: 1 },
-      }),
-    ]);
 
     const rows =
       await createDesktopEngineSettingsPorts().engineProfiles!.deviceStatus(4);
 
-    expect(mocks.getReach.mock.calls[0][0]).toMatchObject({ id: 9 });
-    expect(rows.find((row) => row.fingerprint === "ok")?.eligible).toBe(true);
-    expect(rows.find((row) => row.fingerprint === "no")?.reason).toMatchObject({
-      code: "provider_unreachable",
-      provider: "Anthropic",
-    });
+    expect(mocks.listAvailability).toHaveBeenCalledWith(4);
+    expect(rows).toEqual([
+      {
+        fingerprint: "a",
+        name: "Mac",
+        kind: "desktop",
+        isSelf: true,
+        version: "2.1.0",
+        eligible: true,
+        reason: undefined,
+      },
+      {
+        fingerprint: "b",
+        name: "box",
+        kind: "agentred",
+        isSelf: false,
+        version: undefined,
+        eligible: false,
+        reason: {
+          code: "offline",
+          lastSeen: 1700000000000,
+          runtime: "",
+          labels: [],
+          project: "",
+          provider: "",
+          engine: "",
+        },
+      },
+    ]);
+    // 判定规则只在 Go 那一份：端口不再自己拼设备情况与可达范围。
+    expect(mocks.listDeviceFacts).not.toHaveBeenCalled();
+    expect(mocks.getReach).not.toHaveBeenCalled();
   });
 
-  it("Hermes / OpenClaw：设备上没有这份配置的凭据时给 no_credential", async () => {
-    const rows = await status(
-      { type: "hermes", syncId: "ep-4", name: "My Hermes" },
-      [
-        facts({
-          fingerprint: "has",
-          facts: {
-            runtimes: [],
-            service_engines: [
-              {
-                engine_sync_id: "ep-4",
-                runtime: "hermes",
-                credential_present: true,
-              },
-            ],
-            collected_at: 1,
-          },
-        }),
-        facts({ fingerprint: "none" }),
-      ],
-    );
-    expect(rows.find((row) => row.fingerprint === "has")?.eligible).toBe(true);
+  it("deviceStatus：没有参与派发的设备时给空列表", async () => {
+    mocks.listAvailability.mockResolvedValue({ found: false, devices: null });
     expect(
-      rows.find((row) => row.fingerprint === "none")?.reason,
-    ).toMatchObject({
-      code: "no_credential",
-      engine: "My Hermes",
+      await createDesktopEngineSettingsPorts().engineProfiles!.deviceStatus(4),
+    ).toEqual([]);
+  });
+});
+
+describe("desktop 引擎配置 CLI 自带模型目录端口", () => {
+  it("listCLIModels 按配置 id 查本机目录并映射成共享目录契约", async () => {
+    mocks.listProfileCLIModels.mockResolvedValue({
+      models: [
+        {
+          value: "sonnet",
+          displayName: "Sonnet",
+          modelId: "claude-sonnet",
+          group: "g",
+          legacy: true,
+        },
+      ],
+      effectiveValue: "sonnet",
+      effectiveModelId: "claude-sonnet",
+      error: "",
     });
+
+    const catalog = await createDesktopEngineSettingsPorts().engineProfiles!
+      .listCLIModels!({
+      backendId: 4,
+      refresh: true,
+    });
+
+    expect(mocks.listProfileCLIModels.mock.calls[0][0]).toMatchObject({
+      engineProfileId: 4,
+      device: "",
+      refresh: true,
+    });
+    expect(catalog).toEqual({
+      models: [
+        {
+          value: "sonnet",
+          label: "Sonnet",
+          modelId: "claude-sonnet",
+          group: "g",
+          legacy: true,
+        },
+      ],
+      effectiveValue: "sonnet",
+      effectiveModelId: "claude-sonnet",
+      error: "",
+    });
+  });
+});
+
+describe("desktop 引擎配置 OpenClaw token 端口", () => {
+  it("create / update 走带一次性 token 的引擎配置绑定，token 不进请求模型", async () => {
+    mocks.createOpenClawProfile.mockResolvedValue({
+      item: profileItem({ type: "openclaw", hasToken: true }),
+    });
+    mocks.updateOpenClawProfile.mockResolvedValue({
+      item: profileItem({ type: "openclaw" }),
+    });
+    const ports = createDesktopEngineSettingsPorts();
+
+    const created = await ports.createOpenClawBackend!(
+      { type: "openclaw", name: "GW", deviceId: "d" },
+      "tok-1",
+    );
+    const [createReq, createToken] = mocks.createOpenClawProfile.mock.calls[0];
+    expect(createReq.type).toBe("openclaw");
+    expect(createReq).not.toHaveProperty("deviceId");
+    expect(JSON.stringify(createReq)).not.toContain("tok-1");
+    expect(createToken).toBe("tok-1");
+    expect(created.hasToken).toBe(true);
+
+    await ports.updateOpenClawBackend!(
+      4,
+      { type: "openclaw", name: "GW" },
+      "",
+      true,
+    );
+    const [updateReq, updateToken, clear] =
+      mocks.updateOpenClawProfile.mock.calls[0];
+    expect(updateReq.id).toBe(4);
+    expect(updateToken).toBe("");
+    expect(clear).toBe(true);
+  });
+
+  it("testOpenClawBackend 带上配置 id（让留空的 token 用本机存着的那一份），未保存的草稿 id 为 0", async () => {
+    mocks.testOpenClawProfile.mockResolvedValue({ ok: true });
+    const ports = createDesktopEngineSettingsPorts();
+
+    await ports.testOpenClawBackend!(
+      { id: 4, type: "openclaw", name: "GW" } as never,
+      "",
+    );
+    const [id, draft, token] = mocks.testOpenClawProfile.mock.calls[0];
+    expect(id).toBe(4);
+    expect(draft).toMatchObject({ id: 0, useDraft: true, type: "openclaw" });
+    expect(token).toBe("");
+
+    await ports.testOpenClawBackend!(
+      { type: "openclaw", name: "GW" } as never,
+      "tok",
+    );
+    expect(mocks.testOpenClawProfile.mock.calls[1][0]).toBe(0);
+    expect(mocks.testOpenClawProfile.mock.calls[1][2]).toBe("tok");
   });
 });
 

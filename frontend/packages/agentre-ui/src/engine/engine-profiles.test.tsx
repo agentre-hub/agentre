@@ -345,3 +345,85 @@ describe("AgentBackendsPanel · engine profile editor", () => {
     ).toBeNull();
   });
 });
+
+describe("AgentBackendsPanel · engine profile OpenClaw token and CLI catalog", () => {
+  function openClawProfile(): BackendView {
+    return profile({
+      id: 3,
+      syncId: "ep-3",
+      name: "Gateway",
+      type: "openclaw",
+      isAccountDefault: true,
+      openClawGatewayUrl: "ws://localhost:18789/",
+      openClawAgentId: "main",
+      openClawDefaultModel: "anthropic/claude-sonnet-4-6",
+      hasToken: false,
+    });
+  }
+
+  it("Given a host with the OpenClaw token ports, When an OpenClaw profile is edited and a token typed, Then the token field is shown and the save goes through the token port", async () => {
+    const { ports } = setup({ backends: [openClawProfile()] });
+    const updateOpenClawBackend = vi
+      .fn()
+      .mockResolvedValue({ ...openClawProfile(), hasToken: true });
+    Object.assign(ports, {
+      createOpenClawBackend: vi.fn(),
+      updateOpenClawBackend,
+    });
+    const user = userEvent.setup();
+    render(<AgentBackendsPanel ports={ports} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Edit Gateway" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+
+    await user.type(
+      await within(dialog).findByPlaceholderText("Optional token"),
+      "tok-1",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(updateOpenClawBackend).toHaveBeenCalled());
+    const [id, , token, clearToken] = updateOpenClawBackend.mock.calls[0];
+    expect(id).toBe(3);
+    expect(token).toBe("tok-1");
+    expect(clearToken).toBe(false);
+    expect(ports.updateBackend).not.toHaveBeenCalled();
+  });
+
+  it("Given a host without the OpenClaw token ports, When an OpenClaw profile is edited, Then no token field is shown", async () => {
+    const { ports } = setup({ backends: [openClawProfile()] });
+    const user = userEvent.setup();
+    render(<AgentBackendsPanel ports={ports} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Edit Gateway" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await within(dialog).findByDisplayValue("Gateway");
+    expect(within(dialog).queryByPlaceholderText("Optional token")).toBeNull();
+  });
+
+  it("Given the profile CLI catalog port, When a Claude Code profile is edited, Then the catalog is read through it by profile id and not through the legacy backend query", async () => {
+    const { ports, engineProfiles } = setup();
+    const profileCatalog = vi.fn().mockResolvedValue({
+      models: [{ value: "sonnet", label: "CLI Sonnet", modelId: "sonnet-id" }],
+      effectiveValue: "sonnet",
+      effectiveModelId: "sonnet-id",
+    });
+    Object.assign(engineProfiles, { listCLIModels: profileCatalog });
+    const legacyCatalog = vi.fn();
+    const user = userEvent.setup();
+    render(<AgentBackendsPanel ports={ports} listCLIModels={legacyCatalog} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Edit Claude Code" }),
+    );
+
+    await waitFor(() =>
+      expect(profileCatalog).toHaveBeenCalledWith({
+        backendId: 1,
+        refresh: false,
+      }),
+    );
+    expect(legacyCatalog).not.toHaveBeenCalled();
+  });
+});

@@ -1,4 +1,5 @@
 import type { BackendType } from "./agent-backends-shared";
+import type { ListCliModels } from "./model-target-picker/cli-models";
 
 /**
  * Host boundary for the shared engine-settings panels.
@@ -312,6 +313,11 @@ export interface EngineProfilePorts {
   setAccountDefault(id: EngineID): Promise<void>;
   /** Per-device verdict for this profile; the editor renders it read-only. */
   deviceStatus(id: EngineID): Promise<EngineDeviceStatusView[]>;
+  /**
+   * The CLI's own model catalog for a profile (`backendId` is the profile id).
+   * Missing = the editor's CLI model list says it is unavailable.
+   */
+  listCLIModels?: ListCliModels;
 }
 
 export type ProviderReachMode = "any" | "devices";

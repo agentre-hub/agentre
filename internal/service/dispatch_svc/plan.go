@@ -75,6 +75,26 @@ func (s *dispatchSvc) plan(ctx context.Context, req PlanRequest) (*Plan, error) 
 		}
 	}
 
+	return s.evaluate(ctx, req, agent, profile, project)
+}
+
+func (s *dispatchSvc) EngineProfileAvailability(ctx context.Context, engineProfileID int64) (*Plan, error) {
+	if engineProfileID <= 0 {
+		return nil, i18n.NewError(ctx, code.InvalidParameter)
+	}
+	profile, err := s.engineFor(ctx, PlanRequest{EngineProfileID: engineProfileID})
+	if err != nil {
+		return nil, err
+	}
+	return s.evaluate(ctx, PlanRequest{EngineProfileID: engineProfileID}, nil, profile, nil)
+}
+
+// evaluate 拼出 dispatch.Input 并调共享判定。agent 为 nil 时没有「在哪跑」约束，project
+// 为 nil 时不检查项目路径——引擎配置「各设备上」就是这种只看配置本身的判定。
+func (s *dispatchSvc) evaluate(
+	ctx context.Context, req PlanRequest, agent *agent_entity.Agent,
+	profile *agent_backend_entity.EngineProfile, project *project_entity.Project,
+) (*Plan, error) {
 	self := s.self()
 	cands, err := s.candidates(ctx, self)
 	if err != nil {
@@ -338,6 +358,7 @@ func (s *dispatchSvc) view(
 		if c != nil {
 			out.Name, out.pairedID = c.name, c.pairedID
 			out.skillPacks, out.skillPacksKnown = skillPacksFor(c.facts, profile.Type)
+			out.Version = runtimeVersion(c.facts, profile.Type)
 		}
 		if !d.Eligible {
 			out.Reason = reasonView(d.Reason)
@@ -345,6 +366,19 @@ func (s *dispatchSvc) view(
 		p.Devices = append(p.Devices, out)
 	}
 	return p
+}
+
+// runtimeVersion 设备上报的该运行时版本；没报或没找到时为空。
+func runtimeVersion(r *syncwire.DeviceFactsReport, runtime string) string {
+	if r == nil {
+		return ""
+	}
+	for _, rt := range r.Runtimes {
+		if rt.Runtime == runtime {
+			return rt.Version
+		}
+	}
+	return ""
 }
 
 func skillPacksFor(r *syncwire.DeviceFactsReport, runtime string) ([]string, bool) {

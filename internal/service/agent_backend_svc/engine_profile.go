@@ -2,6 +2,7 @@ package agent_backend_svc
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strings"
@@ -10,12 +11,15 @@ import (
 	"github.com/cago-frame/cago/database/db"
 	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/cago-frame/cago/pkg/i18n"
+	"github.com/cago-frame/cago/pkg/logger"
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
@@ -34,7 +38,16 @@ type EngineProfileSvc interface {
 	// Get 不看状态：已钉在被删配置上的会话按它最后的设置继续，界面也要读得到它。
 	Get(ctx context.Context, req *GetEngineProfileRequest) (*GetEngineProfileResponse, error)
 	Create(ctx context.Context, req *CreateEngineProfileRequest) (*CreateEngineProfileResponse, error)
+	// CreateOpenClaw 新建 OpenClaw 引擎配置，token 作为一次性参数单独传入（从不进配置与
+	// 同步载荷），配置落库后写进本机 keychain 里这份配置的槽位；写不进去就撤回新建。
+	CreateOpenClaw(ctx context.Context, req *CreateEngineProfileRequest, token string) (*CreateEngineProfileResponse, error)
 	Update(ctx context.Context, req *UpdateEngineProfileRequest) (*UpdateEngineProfileResponse, error)
+	// UpdateOpenClaw 更新 OpenClaw 引擎配置并落一次显式的 token 意图：token 空且
+	// clearToken=false 保留已存的；写不进去就把配置回滚成保存前的样子。
+	UpdateOpenClaw(ctx context.Context, req *UpdateEngineProfileRequest, token string, clearToken bool) (*UpdateEngineProfileResponse, error)
+	// TestOpenClaw 测试一份 OpenClaw 引擎配置（id=0 为还没保存的草稿）：草稿设置覆盖保存的
+	// 设置，token 留空时用这份配置在本机存着的 token。
+	TestOpenClaw(ctx context.Context, engineProfileID int64, req *TestBackendRequest, token string) (*TestBackendResponse, error)
 	// ListReferences 直接引用这份配置的成员与部门（删除确认里列出）。
 	ListReferences(ctx context.Context, req *ListEngineProfileReferencesRequest) (*EngineProfileReferences, error)
 	// Delete 软删；直接引用它的成员与部门改为跟随上一级。账号默认那一份不能删。
@@ -124,6 +137,14 @@ func (s *engineProfileSvc) Get(ctx context.Context, req *GetEngineProfileRequest
 }
 
 func (s *engineProfileSvc) Create(ctx context.Context, req *CreateEngineProfileRequest) (*CreateEngineProfileResponse, error) {
+	return s.create(ctx, req, "", false)
+}
+
+func (s *engineProfileSvc) CreateOpenClaw(ctx context.Context, req *CreateEngineProfileRequest, token string) (*CreateEngineProfileResponse, error) {
+	return s.create(ctx, req, token, true)
+}
+
+func (s *engineProfileSvc) create(ctx context.Context, req *CreateEngineProfileRequest, token string, requireOpenClaw bool) (*CreateEngineProfileResponse, error) {
 	if req == nil {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -148,6 +169,9 @@ func (s *engineProfileSvc) Create(ctx context.Context, req *CreateEngineProfileR
 		HermesURL: req.HermesURL, HermesAuthProvider: req.HermesAuthProvider, HermesUserID: req.HermesUserID,
 		ACPCommand: req.ACPCommand, ACPArgs: req.ACPArgs,
 	})
+	if requireOpenClaw && p.Type != string(agent_backend_entity.TypeOpenClaw) {
+		return nil, i18n.NewError(ctx, code.AgentBackendInvalidType)
+	}
 	// 新建时默认名称为运行时名；同名允许存在（不查重）。
 	if p.Name == "" {
 		p.Name = agent_backend_entity.DefaultEngineProfileName(p.Type)
@@ -164,11 +188,25 @@ func (s *engineProfileSvc) Create(ctx context.Context, req *CreateEngineProfileR
 	if err := agent_backend_repo.EngineProfile().Create(ctx, p); err != nil {
 		return nil, err
 	}
+	if token != "" {
+		// 配置与凭据一起成立：「配置在、凭据不在」只会在下一次对话时才暴露。
+		if err := s.saveOpenClawToken(p, token, false); err != nil {
+			return nil, errors.Join(err, agent_backend_repo.EngineProfile().Delete(ctx, p.ID))
+		}
+	}
 	sync_svc.NotifyCreate(ctx, syncwire.KindEngineProfile, p.ID, p.SyncMeta)
 	return &CreateEngineProfileResponse{Item: s.item(ctx, p)}, nil
 }
 
 func (s *engineProfileSvc) Update(ctx context.Context, req *UpdateEngineProfileRequest) (*UpdateEngineProfileResponse, error) {
+	return s.update(ctx, req, "", false, false)
+}
+
+func (s *engineProfileSvc) UpdateOpenClaw(ctx context.Context, req *UpdateEngineProfileRequest, token string, clearToken bool) (*UpdateEngineProfileResponse, error) {
+	return s.update(ctx, req, token, clearToken, true)
+}
+
+func (s *engineProfileSvc) update(ctx context.Context, req *UpdateEngineProfileRequest, token string, clearToken, requireOpenClaw bool) (*UpdateEngineProfileResponse, error) {
 	if req == nil {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -179,6 +217,10 @@ func (s *engineProfileSvc) Update(ctx context.Context, req *UpdateEngineProfileR
 	if p == nil {
 		return nil, i18n.NewError(ctx, code.EngineProfileNotFound)
 	}
+	if requireOpenClaw && p.Type != string(agent_backend_entity.TypeOpenClaw) {
+		return nil, i18n.NewError(ctx, code.AgentBackendInvalidType)
+	}
+	before := *p
 	routes, err := marshalRouteTargets(req.ModelRoutes)
 	if err != nil {
 		return nil, i18n.NewError(ctx, code.AgentBackendUnknownAlias)
@@ -200,8 +242,47 @@ func (s *engineProfileSvc) Update(ctx context.Context, req *UpdateEngineProfileR
 	if err := agent_backend_repo.EngineProfile().Update(ctx, p); err != nil {
 		return nil, err
 	}
+	if token != "" || clearToken {
+		if err := s.saveOpenClawToken(p, token, clearToken); err != nil {
+			return nil, errors.Join(err, agent_backend_repo.EngineProfile().Update(ctx, &before))
+		}
+	}
 	sync_svc.NotifyUpdate(ctx, syncwire.KindEngineProfile, p.ID, p.SyncMeta)
 	return &UpdateEngineProfileResponse{Item: s.item(ctx, p)}, nil
+}
+
+func (s *engineProfileSvc) TestOpenClaw(ctx context.Context, engineProfileID int64, req *TestBackendRequest, token string) (*TestBackendResponse, error) {
+	if req == nil || engineProfileID < 0 {
+		return nil, i18n.NewError(ctx, code.InvalidParameter)
+	}
+	var saved *agent_backend_entity.AgentBackend
+	if engineProfileID > 0 {
+		p, err := agent_backend_repo.EngineProfile().FindAnyStatus(ctx, engineProfileID)
+		if err != nil {
+			return nil, err
+		}
+		if p == nil {
+			return nil, i18n.NewError(ctx, code.EngineProfileNotFound)
+		}
+		// 配置的执行视图带着它自己的 sync_id，token 槽位就从这里来；没有设备即本机。
+		saved = p.AsBackend()
+		saved.ID = p.ID
+	}
+	backend := saved
+	if saved == nil || req.UseDraft {
+		var err error
+		if backend, err = applyTestDraft(saved, req); err != nil {
+			return nil, err
+		}
+	}
+	return s.backends.testResolved(ctx, req, backend, token, true)
+}
+
+// saveOpenClawToken 把 token 意图落到本机 keychain 里这份配置的槽位（按 sync_id）。
+// OpenClaw 只在桌面端跑、配置不属于某台设备：token 只属于录入它的这台桌面端，从不进
+// 配置行与同步载荷。
+func (s *engineProfileSvc) saveOpenClawToken(p *agent_backend_entity.EngineProfile, token string, clearToken bool) error {
+	return s.backends.writeLocalOpenClawToken(backendcred.OpenClawTokenAccount(p.SyncID), token, clearToken)
 }
 
 func (s *engineProfileSvc) ListReferences(ctx context.Context, req *ListEngineProfileReferencesRequest) (*EngineProfileReferences, error) {
@@ -243,6 +324,13 @@ func (s *engineProfileSvc) Delete(ctx context.Context, req *DeleteEngineProfileR
 	})
 	if err != nil {
 		return nil, err
+	}
+	if p.Type == string(agent_backend_entity.TypeOpenClaw) {
+		// 尽力而为：残留的 token 不再被任何配置引用，清不掉也不挡删除。
+		if err := s.saveOpenClawToken(p, "", true); err != nil {
+			logger.Ctx(ctx).Warn("agent_backend_svc.engineProfileSvc.Delete: openclaw token clear failed",
+				zap.Int64("id", p.ID), zap.Error(err))
+		}
 	}
 	// 墓碑之外，回落了的成员与部门各自的引擎引用也变了，它们的新值要一起上行。
 	sync_svc.NotifyDelete(ctx, syncwire.KindEngineProfile, p.ID, p.SyncMeta)

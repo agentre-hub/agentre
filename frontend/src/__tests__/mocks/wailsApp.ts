@@ -117,6 +117,32 @@ export const SetAccountDefaultEngineProfile = windowBackedMock(
   "SetAccountDefaultEngineProfile",
   () => Promise.resolve({ item: { id: 1 } }),
 );
+export const CreateOpenClawEngineProfile = windowBackedMock(
+  "CreateOpenClawEngineProfile",
+  () => Promise.resolve({ item: { id: 1 } }),
+);
+export const UpdateOpenClawEngineProfile = windowBackedMock(
+  "UpdateOpenClawEngineProfile",
+  () => Promise.resolve({ item: { id: 1 } }),
+);
+export const TestOpenClawEngineProfile = windowBackedMock(
+  "TestOpenClawEngineProfile",
+  () => Promise.resolve({ ok: true, message: "" }),
+);
+export const ListEngineProfileCLIModels = windowBackedMock(
+  "ListEngineProfileCLIModels",
+  () =>
+    Promise.resolve({
+      models: [],
+      effectiveValue: "",
+      effectiveModelId: "",
+      error: "",
+    }),
+);
+export const ListEngineProfileAvailability = windowBackedMock(
+  "ListEngineProfileAvailability",
+  () => Promise.resolve({ found: false, devices: [] }),
+);
 export const GetLLMProviderReach = windowBackedMock("GetLLMProviderReach", () =>
   Promise.resolve({ mode: "any", devices: [] }),
 );

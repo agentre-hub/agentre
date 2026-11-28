@@ -28,3 +28,10 @@ func (a *App) GetMemberSkillCatalog(agentID int64, refresh bool) (skill_svc.Memb
 	res, err := skill_svc.Default().MemberSkillCatalog(a.ctx, agentID, refresh)
 	return res, codedError(err)
 }
+
+// ListEngineProfileAvailability 设置 › 引擎 › 引擎配置「各设备上」：一份引擎配置在每台参与
+// 派发的设备上能不能跑（不带成员与项目），带设备上报的运行时版本与不通过的原因码。
+func (a *App) ListEngineProfileAvailability(engineProfileID int64) (*dispatch_svc.Plan, error) {
+	res, err := dispatch_svc.Dispatch().EngineProfileAvailability(a.ctx, engineProfileID)
+	return res, codedError(err)
+}

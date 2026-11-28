@@ -25,6 +25,10 @@ type DispatchSvc interface {
 	Plan(ctx context.Context, req *PlanRequest) (*Plan, error)
 	// Availability 成员不带项目时每台设备的判定（成员详情「现在能跑在」）。
 	Availability(ctx context.Context, agentID int64) (*Plan, error)
+	// EngineProfileAvailability 一份引擎配置在每台设备上能不能跑（设置 › 引擎 › 引擎配置
+	// 「各设备上」）：不带成员（没有「在哪跑」约束）、不带项目，其余检查与派发同一份判定。
+	// 配置不存在或已删除报 EngineProfileNotFound。
+	EngineProfileAvailability(ctx context.Context, engineProfileID int64) (*Plan, error)
 	// ValidateManual 校验手动指定的设备此刻能不能跑这名成员（带项目时含项目路径）。
 	ValidateManual(ctx context.Context, req *PlanRequest) error
 	// ResolveLocalCommandScope 已有会话或尚未保存的 agent/项目目标的命令执行设备与 cwd。
@@ -84,6 +88,8 @@ type DeviceResult struct {
 	Reason *ReasonView `json:"reason"`
 	// ProjectPath 绑定项目时这台设备上的项目路径（没配为空）。
 	ProjectPath string `json:"projectPath"`
+	// Version 设备上报的该引擎配置运行时的版本；没报或没找到时为空。
+	Version string `json:"version"`
 
 	// pairedID 本机配对表的行 ID（agentred 已配对时），供作用域解析与技能发现借连接池。
 	pairedID int64

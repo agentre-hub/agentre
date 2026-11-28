@@ -644,7 +644,10 @@ function AgentBackendsPanelBody({
       <BackendEditor
         // 整页档里宿主可以直接从一个目标换到另一个，换目标就是换一张新表。
         key={editor.kind === "edit" ? editor.backend.id : editor.kind}
-        listCLIModels={listCLIModels}
+        // 引擎配置的 id 与旧后端不是同一个空间：配置形态只走配置自己的目录端口。
+        listCLIModels={
+          profileMode ? engineProfiles.listCLIModels : listCLIModels
+        }
         state={editor}
         providers={providers}
         onClose={closeEditor}

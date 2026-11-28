@@ -52,6 +52,7 @@ export const agent_backend_svc = {
   GetEngineProfileRequest: ModelClass,
   ListEngineProfileReferencesRequest: ModelClass,
   SetAccountDefaultEngineProfileRequest: ModelClass,
+  ListEngineProfileCLIModelsRequest: ModelClass,
 };
 
 export const agent_svc = {

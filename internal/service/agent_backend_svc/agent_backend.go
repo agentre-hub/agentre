@@ -473,6 +473,14 @@ func (s *agentBackendSvc) test(ctx context.Context, req *TestBackendRequest, tra
 	if err != nil {
 		return nil, err
 	}
+	return s.testResolved(ctx, req, entity, transientToken, requireOpenClaw)
+}
+
+// testResolved 测试一个已经拼好的执行视图（保存的后端 / 引擎配置，叠上草稿）。
+func (s *agentBackendSvc) testResolved(
+	ctx context.Context, req *TestBackendRequest, entity *agent_backend_entity.AgentBackend,
+	transientToken string, requireOpenClaw bool,
+) (*TestBackendResponse, error) {
 	if requireOpenClaw && !entity.IsOpenClaw() {
 		return nil, i18n.NewError(ctx, code.AgentBackendInvalidType)
 	}
@@ -834,6 +842,11 @@ func (s *agentBackendSvc) resolveBackendForTest(ctx context.Context, req *TestBa
 			return saved, nil
 		}
 	}
+	return applyTestDraft(saved, req)
+}
+
+// applyTestDraft 把草稿叠在保存的设置上（saved 为 nil 即全新草稿），不改 saved 本身。
+func applyTestDraft(saved *agent_backend_entity.AgentBackend, req *TestBackendRequest) (*agent_backend_entity.AgentBackend, error) {
 	out := &agent_backend_entity.AgentBackend{Status: consts.ACTIVE}
 	if saved != nil {
 		*out = *saved
