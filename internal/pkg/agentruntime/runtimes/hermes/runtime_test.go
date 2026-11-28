@@ -188,7 +188,7 @@ func TestHermesCapabilities(t *testing.T) {
 	_, implementsAskAnswerSink := interface{}(rt).(agentruntime.AskAnswerSink)
 	assert.True(t, implementsAskAnswerSink, "CapAnswerUserAsk=true requires AskAnswerSink")
 
-	for _, cap := range []capability.Capability{
+	for _, c := range []capability.Capability{
 		capability.CapSteer,
 		capability.CapCancelSteer,
 		capability.CapDrainSteer,
@@ -204,7 +204,7 @@ func TestHermesCapabilities(t *testing.T) {
 		capability.CapAutonomousTurn,
 		capability.CapReasoningEffort,
 	} {
-		assert.False(t, caps.Has(cap), "the runtime must not declare %s", cap)
+		assert.False(t, caps.Has(c), "the runtime must not declare %s", c)
 	}
 	// The runtime must NOT accidentally satisfy the reverse-channel interfaces.
 	_, isSteerer := interface{}(rt).(agentruntime.Steerer)

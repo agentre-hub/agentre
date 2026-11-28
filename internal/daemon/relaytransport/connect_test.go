@@ -51,7 +51,8 @@ func TestHubLink_GivenConnect_WhenTheRelayAcceptsThenDrops_ThenItReportsBothAndN
 
 	close(drop)
 	select {
-	case <-done:
+	case err := <-done:
+		_ = err
 	case <-time.After(5 * time.Second):
 		t.Fatal("drop not reported")
 	}

@@ -848,7 +848,8 @@ func TestHubLink_GivenServerGoingAway_ThenResetsBackoffInsteadOfCompounding(t *t
 	go func() { runDone <- link.Run(ctx) }()
 	t.Cleanup(func() {
 		cancel()
-		<-runDone
+		err := <-runDone
+		_ = err
 	})
 
 	// 连上、被礼貌关掉、重连、又被礼貌关掉……每一次都该从头开始退避。
@@ -899,7 +900,8 @@ func TestHubLink_GivenAbnormalClosure_ThenStillCompoundsBackoff(t *testing.T) {
 	go func() { runDone <- link.Run(ctx) }()
 	t.Cleanup(func() {
 		cancel()
-		<-runDone
+		err := <-runDone
+		_ = err
 	})
 
 	require.Equal(t, time.Second, <-retryDelays)

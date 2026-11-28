@@ -6,7 +6,7 @@
 // AGENTS.md 的跨仓不变式。独立 module 让消费方只钉一个已推送的不可变 revision。
 module github.com/agentre-hub/agentre/pkg/wire
 
-go 1.26.0
+go 1.27.4
 
 require (
 	github.com/gorilla/websocket v1.5.3

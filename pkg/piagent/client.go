@@ -813,7 +813,8 @@ func (p *rpcProcess) writeJSON(v any, contexts ...context.Context) error {
 		return nil
 	case <-ctx.Done():
 		p.stopWriter()
-		<-writeDone
+		err := <-writeDone
+		_ = err
 		return ctx.Err()
 	case <-p.writerStop:
 		// A deliberate local shutdown (Close / terminate) already explains the

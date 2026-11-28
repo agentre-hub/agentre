@@ -114,7 +114,8 @@ func TestPiWritesAreInterruptedByCallerCancellation(t *testing.T) {
 				require.ErrorIs(t, err, context.Canceled)
 			case <-time.After(300 * time.Millisecond):
 				_ = writer.Close()
-				<-resultC
+				err := <-resultC
+				_ = err
 				t.Fatal("canceled Pi write remained blocked")
 			}
 			select {
@@ -155,7 +156,8 @@ func TestPreparedStreamCloseInterruptsBlockedPromptWrite(t *testing.T) {
 		require.Error(t, startErr)
 	case <-time.After(300 * time.Millisecond):
 		_ = writer.Close()
-		<-startErrC
+		err := <-startErrC
+		_ = err
 		t.Fatal("process Close did not interrupt the blocked prompt writer")
 	}
 	select {
