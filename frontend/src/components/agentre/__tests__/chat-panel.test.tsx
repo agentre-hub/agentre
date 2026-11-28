@@ -3910,7 +3910,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
     expect(pill).toBeDisabled();
     expect(pill).toHaveAttribute(
       "title",
-      "This backend does not use agentre providers",
+      "This runtime does not use agentre providers",
     );
   });
 
@@ -4199,7 +4199,7 @@ describe("ChatPanel · Codex collaboration mode", () => {
     expect(appMocks.SendChatMessage).not.toHaveBeenCalled();
     expect(
       await screen.findByText(
-        "The current agent backend does not support image input",
+        "The current engine does not support image input",
       ),
     ).toBeInTheDocument();
   });

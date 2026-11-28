@@ -885,7 +885,7 @@ describe("OrgChartPage 深链落地「待配置」", () => {
     );
 
     expect(screen.getByTestId("org-row-select-5")).toHaveAccessibleName(
-      /, No agent backend configured$/,
+      /, No engine profile yet$/,
     );
     expect(screen.getByTestId("org-row-select-6")).toHaveAccessibleName(
       /, LLM provider not active$/,

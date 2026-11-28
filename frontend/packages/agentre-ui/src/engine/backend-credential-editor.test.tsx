@@ -179,6 +179,37 @@ describe("shared editor credential status (desktop-shaped host)", () => {
       within(dialog).getByRole("button", { name: "Sign in" }),
     ).toBeInTheDocument();
   });
+
+  it("Given a saved Hermes engine profile signed in on this machine, When Sign out is clicked, Then the logout names the profile so the identity it shows is cleared too", async () => {
+    const user = userEvent.setup();
+    const logoutHermesBackend = vi.fn().mockResolvedValue(undefined);
+    renderPanel(
+      createPorts({
+        listBackends: vi
+          .fn()
+          .mockResolvedValue([hermesBackend({ hermesUserId: "user-7" })]),
+        listHermesAuthProviders: vi.fn().mockResolvedValue([]),
+        loginHermesBackend: vi.fn(),
+        logoutHermesBackend,
+        backendCredentialStatus: vi.fn().mockResolvedValue({
+          openClawTokenSaved: false,
+          hermesLoggedIn: true,
+          hermesProvider: "basic",
+          hermesUserId: "user-7",
+        }),
+      }),
+    );
+
+    const dialog = await openEditDialog(user, "Gated hermes");
+    await user.click(
+      await within(dialog).findByRole("button", { name: "Sign out" }),
+    );
+
+    expect(logoutHermesBackend).toHaveBeenCalledWith({
+      engineProfileId: 2,
+      url: "http://10.0.0.8:9119",
+    });
+  });
 });
 
 describe("shared editor credential gate (browser-shaped host, no local device)", () => {
@@ -330,9 +361,9 @@ describe("readable copy for a structured OpenClaw test failure", () => {
   });
 });
 
-// V13：远端 agentred 的说明必须与本轮交付一致——token 已经能存到绑定设备上，
-// 还不能在上面跑对话。
-describe("the OpenClaw bound-device note", () => {
+// 说明必须与现状一致：引擎配置不属于某台设备，token 只存在录入它的这台桌面端上；
+// OpenClaw 只在桌面端运行，不会派发到远端 agentred。
+describe("the OpenClaw local-only note", () => {
   it("Given an OpenClaw engine profile on a desktop host, When the editor opens, Then the note says where the token lives and the token field plus test stay usable", async () => {
     const user = userEvent.setup();
     renderPanel(
@@ -356,7 +387,7 @@ describe("the OpenClaw bound-device note", () => {
     ).toBeNull();
     expect(
       await within(dialog).findByText(
-        "The token is stored only on the device this backend is bound to, never on the account server. Running conversations on a remote agentred is not available yet.",
+        "The token is stored only on the desktop where you enter it, never on the account server. OpenClaw runs only on a desktop and is never dispatched to a remote agentred.",
       ),
     ).toBeInTheDocument();
     expect(
@@ -378,7 +409,7 @@ describe("the OpenClaw bound-device note", () => {
       ).remoteUnavailable as string
     ).trim();
     expect(note).toBe(
-      "Token 只保存在该后端绑定的那台设备上，不经过账号服务器。远端 agentred 上跑对话尚未支持。",
+      "Token 只保存在录入它的这台桌面端上，不经过账号服务器。OpenClaw 只在桌面端运行，不会派发到远端 agentred。",
     );
   });
 });

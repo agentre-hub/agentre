@@ -269,6 +269,20 @@ func (s *Server) register(conn *protorpc.Conn, registry *protorpc.Registry, conn
 		s.record(connectionID, wire.MethodSessionPendingWaiters, req)
 		return &agentrewire.SessionPendingWaitersResponse{}, nil
 	})
+	// device.facts:桌面端的设备情况缓存读它来判这台设备能不能跑一份引擎配置。假 peer 替真
+	// agentred 跑 claudecode 的一轮,所以如实说装着并登录了 claudecode。
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_DEVICE_FACTS), func() *agentrewire.DeviceFactsRequest { return &agentrewire.DeviceFactsRequest{} }, func(ctx context.Context, req *agentrewire.DeviceFactsRequest) (*agentrewire.DeviceFactsResponse, error) {
+		if err := auth(ctx); err != nil {
+			return nil, err
+		}
+		s.record(connectionID, "device.facts", req)
+		return &agentrewire.DeviceFactsResponse{
+			CollectedAtMs: time.Now().UnixMilli(),
+			Runtimes: []*agentrewire.DeviceRuntimeFact{{
+				Runtime: "claudecode", Found: true, Version: "2.1.0", Path: "/e2e-fake-peer/bin/claude", NativeLogin: "loggedIn",
+			}},
+		}, nil
+	})
 	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RUN), func() *agentrewire.RuntimeRunRequest { return &agentrewire.RuntimeRunRequest{} }, func(ctx context.Context, req *agentrewire.RuntimeRunRequest) (*agentrewire.RuntimeRunResponse, error) {
 		if err := auth(ctx); err != nil {
 			return nil, err

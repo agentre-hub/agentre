@@ -1,5 +1,5 @@
 // Package syncstate_repo provides account-sync metadata access for identity
-// tables and the per-device CLI overlay projection.
+// tables.
 //
 // 为什么是一个包而不是分散方法：六列（sync_id / sync_account_id / sync_version /
 // sync_updated_at / sync_origin_fingerprint / sync_deleted_at）由 syncmeta_entity.SyncMeta 匿名
@@ -97,7 +97,7 @@ type SyncStateRepo interface {
 	// 这一行，没有什么要删的，凭空推一条墓碑只会占掉那个标识）；sync_deleted_at
 	// 仍为 0（非 0 = 那条墓碑已经送达过，见 applyPushResult 与 saveInboundMeta）。
 	//
-	// 硬删的那几类（成员关系 / 执行目标 / issue 标签）返回空集：行已经不在了，
+	// 硬删的那几类（成员关系 / issue 标签）返回空集：行已经不在了，
 	// 「软删但没上行」这个状态在它们身上根本不存在，删除靠父行的级联入队送达。
 	ListUnsyncedTombstones(ctx context.Context, kind string, accountID int64) ([]ClaimedRow, error)
 }

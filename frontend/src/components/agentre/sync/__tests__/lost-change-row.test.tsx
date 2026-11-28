@@ -188,3 +188,15 @@ describe("LostChangeRow 的记忆条目", () => {
     expect(screen.getByText("Memory")).toBeInTheDocument();
   });
 });
+
+describe("LostChangeRow 的对象类型", () => {
+  it.each([
+    ["engine_profile", "Engine profile"],
+    ["device_pref", "Device preference"],
+    ["device_cli_path", "CLI path"],
+  ])("同步对象 %s 显示成「%s」，而不是原始类型串", (entityType, label) => {
+    renderRow({ ...overwrittenRow("server"), entityType });
+    expect(screen.getByText(label, { exact: false })).toBeInTheDocument();
+    expect(screen.queryByText(entityType, { exact: false })).toBeNull();
+  });
+});

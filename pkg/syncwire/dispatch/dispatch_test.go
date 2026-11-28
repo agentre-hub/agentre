@@ -204,7 +204,7 @@ func TestEvaluate_ExcludesNonParticipatingKinds(t *testing.T) {
 func TestEvaluate_Ordering(t *testing.T) {
 	devs := func() []dispatch.Device { return []dispatch.Device{okDevice("a"), okDevice("b"), okDevice("c")} }
 	order := func(r dispatch.Result) []string {
-		var o []string
+		o := make([]string, 0, len(r.Devices))
 		for _, d := range r.Devices {
 			o = append(o, d.Fingerprint)
 		}

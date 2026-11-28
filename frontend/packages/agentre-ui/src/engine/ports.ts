@@ -118,6 +118,9 @@ export type HermesLoginInput = {
 export type HermesLoginResult = { provider: string; userId: string };
 
 export type HermesLogoutInput = {
+  /** The saved engine profile being signed out of; its shown identity is
+   * cleared with the login. Absent for a draft that has not been saved. */
+  engineProfileId?: EngineID;
   url: string;
 };
 

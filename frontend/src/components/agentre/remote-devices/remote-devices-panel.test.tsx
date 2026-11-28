@@ -417,7 +417,7 @@ describe("RemoteDevicesPanel", () => {
     ).toBeInTheDocument();
 
     await user.click(
-      screen.getByRole("button", { name: "Configure Agent Backends" }),
+      screen.getByRole("button", { name: "Configure Engine Profiles" }),
     );
     expect(onOpenAgentBackends).toHaveBeenCalledOnce();
   });
@@ -459,7 +459,7 @@ describe("RemoteDevicesPanel", () => {
     );
     expect(screen.getByLabelText("Pairing Code")).toHaveValue("ABC2DE");
     expect(
-      screen.queryByRole("button", { name: "Configure Agent Backends" }),
+      screen.queryByRole("button", { name: "Configure Engine Profiles" }),
     ).not.toBeInTheDocument();
   });
 
@@ -606,7 +606,7 @@ describe("RemoteDevicesPanel", () => {
       "Antigravity",
     );
     await user.click(
-      screen.getByRole("button", { name: "Configure Agent Backends" }),
+      screen.getByRole("button", { name: "Configure Engine Profiles" }),
     );
     expect(onOpenAgentBackends).toHaveBeenCalledOnce();
   });

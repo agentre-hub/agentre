@@ -122,7 +122,7 @@
     },
     "onboarding": {
       "complete": {
-        "action": "配置 Agent 后端",
+        "action": "配置引擎",
         "description": "选择这台设备上的 Claude Code、Codex、Pi 或 Antigravity。",
         "title": "远端已连接"
       },
@@ -302,9 +302,10 @@
       "empty": "所有改动都同步成功了。",
       "entity": {
         "agent": "Agent",
-        "agentBackend": "Agent 后端",
         "department": "部门",
-        "execTarget": "执行目标",
+        "deviceCliPath": "CLI 路径",
+        "devicePref": "设备偏好",
+        "engineProfile": "引擎配置",
         "memory": "记忆",
         "project": "项目",
         "projectLocation": "项目路径",

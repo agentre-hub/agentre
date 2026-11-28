@@ -122,7 +122,7 @@
     },
     "onboarding": {
       "complete": {
-        "action": "Configure Agent Backends",
+        "action": "Configure Engine Profiles",
         "description": "Choose Claude Code, Codex, Pi, or Antigravity on this device.",
         "title": "Remote connected"
       },
@@ -302,9 +302,10 @@
       "empty": "Every change synced successfully.",
       "entity": {
         "agent": "Agent",
-        "agentBackend": "Agent backend",
         "department": "Department",
-        "execTarget": "Execution target",
+        "deviceCliPath": "CLI path",
+        "devicePref": "Device preference",
+        "engineProfile": "Engine profile",
         "memory": "Memory",
         "project": "Project",
         "projectLocation": "Project path",

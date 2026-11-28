@@ -51,7 +51,7 @@ describe("AgentBackendsPanel 读失败（W9）", () => {
     );
 
     const notice = await screen.findByTestId("backend-load-failure");
-    expect(notice).toHaveTextContent("Agent backends didn't load");
+    expect(notice).toHaveTextContent("Engine profiles didn't load");
     // 读失败只说本地化的人话：上面那条 flash 与它的「详情」都不再带原文。
     expect(document.body.textContent).not.toMatch(/timed out after|15000/);
     expect(screen.queryByText("No engine profiles yet")).toBeNull();
@@ -78,7 +78,7 @@ describe("AgentBackendsPanel 读失败（W9）", () => {
     );
     const banner = await screen.findByRole("status");
     expect(
-      within(banner).getByText("Agent backends didn't load"),
+      within(banner).getByText("Engine profiles didn't load"),
     ).toBeInTheDocument();
     expect(
       within(banner)

@@ -249,11 +249,11 @@ describe("Settings setup guidance (task 7)", () => {
         await screen.findByText("No LLM providers configured"),
       ).toBeInTheDocument();
       expect(
-        screen.getByText("LLM providers → Agent backends → Agent chats"),
+        screen.getByText("LLM providers → Engine profiles → Agent chats"),
       ).toBeInTheDocument();
 
       await user.click(
-        screen.getByRole("button", { name: "Go to Agent backends" }),
+        screen.getByRole("button", { name: "Go to engine profiles" }),
       );
 
       expect(
@@ -304,7 +304,7 @@ describe("Settings setup guidance (task 7)", () => {
       ).toBeInTheDocument();
       expect(within(rows[1]).getByText("Doc")).toBeInTheDocument();
       expect(
-        within(rows[1]).getByText("Backend has no provider"),
+        within(rows[1]).getByText("Engine profile has no provider"),
       ).toBeInTheDocument();
       expect(within(list).queryByText("CEO")).not.toBeInTheDocument();
 

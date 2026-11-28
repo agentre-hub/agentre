@@ -104,7 +104,7 @@ func (s *chatSvc) resolveEffectiveProvider(
 // SetChatSessionModelTarget 切换已有会话的 LLM ModelTarget（spec 2026-08-11 决策 1）。
 //
 // 只写 chat_sessions.provider_key + model_key 两列（同一原子语句）：agent / backend /
-// cli_path / reasoning_effort / permission mode / cwd / 钉住的执行目标一律不动（硬不变量
+// cli_path / reasoning_effort / permission mode / cwd / 钉住的引擎配置与设备一律不动（硬不变量
 // 2），也不写回 agent 绑定。允许在轮中调用：本轮已 spawn 的子进程不受影响，新 target 自
 // 下一轮生效（决策 8），所以这里不加 turn 锁、也不 evict 任何东西。
 //
@@ -184,7 +184,7 @@ func (s *chatSvc) SetChatSessionModelTarget(ctx context.Context, req *SetChatSes
 // SetChatSessionReasoningEffort 切换已有会话的思考力度（spec 2026-09-01 决策 1）。
 //
 // 只写 chat_sessions.reasoning_effort 一列：agent / backend 配置 / ModelTarget /
-// permission mode / 钉住的执行目标一律不动 —— 用户在会话里选的档位不该悄悄改掉别的
+// permission mode / 钉住的引擎配置与设备一律不动 —— 用户在会话里选的档位不该悄悄改掉别的
 // 会话（决策 1 否决了「下拉框直接改后端行」）。允许在轮中调用：本轮已 spawn 的子进程
 // 不受影响，新档位自下一轮 spawn 生效（「生效时机」），所以这里不加 turn 锁、也不
 // evict 任何东西 —— 下一轮 launchIdentity 因力度变化而与池里那条不符，池自己会驱逐。

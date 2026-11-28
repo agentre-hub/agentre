@@ -56,3 +56,40 @@ func TestServerRejectsUnsupportedOrMissingProtobufSubprotocol(t *testing.T) {
 		}
 	}
 }
+
+// Given 一个已认证的桌面端连接,When 它像设备情况缓存那样问 device.facts,Then 假 peer
+// 说它装着并登录了 claudecode(它替真 agentred 跑的那个运行时) —— 派发据此判这台
+// 设备能跑 claudecode 引擎配置;未认证的连接问不到。
+func TestServerGivenAuthenticatedClientWhenDeviceFactsAskedThenReportsClaudeCodeInstalledAndLoggedIn(t *testing.T) {
+	server := startTestServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cli, err := client.DialProtobuf(ctx, client.Options{URL: server.URL()})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = cli.Close() })
+	newResponse := func() *agentrewire.DeviceFactsResponse { return &agentrewire.DeviceFactsResponse{} }
+	method := uint32(agentrewire.RpcMethod_RPC_METHOD_DEVICE_FACTS)
+
+	_, err = protorpc.CallMethod(ctx, cli.Conn(), method, &agentrewire.DeviceFactsRequest{}, newResponse)
+	require.Error(t, err, "an unauthenticated connection must not read device facts")
+
+	_, err = cli.AuthConnect(ctx, &agentrewire.AuthConnectRequest{
+		DeviceFingerprint:         testDeviceFingerprint,
+		DeviceToken:               testDeviceAuthValue,
+		ExpectedDaemonFingerprint: string(identity.DaemonFingerprint(testInstanceUUID)),
+	})
+	require.NoError(t, err)
+	facts, err := protorpc.CallMethod(ctx, cli.Conn(), method, &agentrewire.DeviceFactsRequest{}, newResponse)
+	require.NoError(t, err)
+	assert.Positive(t, facts.GetCollectedAtMs())
+	var claude *agentrewire.DeviceRuntimeFact
+	for _, rt := range facts.GetRuntimes() {
+		if rt.GetRuntime() == "claudecode" {
+			claude = rt
+		}
+	}
+	require.NotNil(t, claude, "the fake peer runs claudecode turns, so it must report that runtime")
+	assert.True(t, claude.GetFound())
+	assert.NotEmpty(t, claude.GetVersion())
+	assert.Equal(t, "loggedIn", claude.GetNativeLogin())
+}

@@ -10,7 +10,7 @@
     "unpin": "取消置顶 {{name}}",
     "running": "运行中",
     "runningAria": "{{name}} 有运行中的会话",
-    "backendNotConfigured": "未配置后端",
+    "backendNotConfigured": "未配置引擎",
     "notConfigured": "未配置"
   },
   "modelTargetPicker": {
@@ -20,8 +20,8 @@
   },
   "providerPill": {
     "aria": "供应商：{{provider}}",
-    "disabledNoCompatibleProviders": "没有与该后端类型匹配的可用供应商",
-    "disabledUnsupportedBackend": "该后端不使用 agentre 供应商",
+    "disabledNoCompatibleProviders": "没有与该运行时类型匹配的可用供应商",
+    "disabledUnsupportedBackend": "该运行时不使用 agentre 供应商",
     "errorFetch": "供应商列表加载失败，请稍后重试",
     "mode": {
       "fixed": "固定模型",

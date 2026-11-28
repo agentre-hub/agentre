@@ -470,7 +470,7 @@ func (s *issueSvc) UpdateLabel(ctx context.Context, req *LabelRequest) (*LabelDe
 // **之前**取：关联表是硬删，摘完之后 ListRowsByLabel 一行都取不到，而墓碑只能凭那一
 // 行自己的同步标识上行（本地 ID 在另一台机器上指向完全不同的两行）。这也是这一半
 // 不能像任务那样交给 sync_svc.issueAdapter.children 的原因——那个缝在删除**之后**
-// 才被调用。做法与 agent_svc 处理被挤掉的执行目标一致：删前快照。
+// 才被调用。做法因此是删前快照。
 //
 // 少了这些墓碑，对端靠 sync_svc.labelAdapter.remove 收到标签墓碑时自己摘关联还能
 // 自愈，但 **server 不是桌面端**：它收到一条标签墓碑不会去清关联行，账号里于是留下

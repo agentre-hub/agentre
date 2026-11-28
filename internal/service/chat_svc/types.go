@@ -674,10 +674,9 @@ type ChatSessionDetail struct {
 	// ProjectID = 0 表示自由会话；> 0 时受 project_svc 管控。
 	// 前端 ChatPanel 用它派生 breadcrumb 路径。
 	ProjectID int64 `json:"projectId,omitempty"`
-	// ExecTargetCount 是这个会话所属 Agent 的有序执行目标列表长度（R15）。前端聊天头
-	// 用它放宽 chip 显示守卫：多档 Agent 的会话总是显示机器 chip（含本机），单档维持
-	// 今天「只有远端会话才显示」的行为（R20）。0/1 与「未绑执行目标列表」（老 Agent）
-	// 在这里不做区分——两者都不该显示 chip。
+	// ExecTargetCount 是本机会话此刻还能派到的设备数（LoadSession 用 dispatchableDeviceCount
+	// 填）。前端聊天头用它放宽 chip 显示守卫：远端会话总显示机器 chip；本机会话在还能派到
+	// 别的设备时也显示。0/1 不做区分——两者都不该显示 chip。
 	ExecTargetCount int `json:"execTargetCount"`
 	// CwdUnavailableReason 在 Cwd 为空时给出结构化原因（R10）：Wails 边界只过
 	// Error() 字符串，没有结构化通道，前端因此没法从一个失败的 RPC 反推出"是本机
@@ -752,9 +751,9 @@ type ChatAgentItem struct {
 	// BlockReason 是结构化不可对话原因；空串 = 可对话。取值见 BlockReason 常量，
 	// 由 ListAgents 与 Chattable 同一判定点位设置，保持二者一致。
 	BlockReason BlockReason `json:"blockReason"`
-	// HasBackendTarget 表示 Agent 的执行目标列表里仍有后端引用。目标所指后端被
-	// 软删除后 BlockReason 仍是 no-backend，但设置导航不应把这个不可见的残留
-	// 关联当成一个可操作的“尚未配置”缺口。
+	// HasBackendTarget 表示 Agent 有生效的引擎配置（成员 › 部门链 › 账号默认）。有生效
+	// 配置但 BlockReason 仍是 no-backend 时，设置导航不应把它当成一个可操作的
+	// “尚未配置”缺口。
 	HasBackendTarget  bool              `json:"hasBackendTarget"`
 	ActiveCount       int               `json:"activeCount"`
 	RecentCount       int               `json:"recentCount"`

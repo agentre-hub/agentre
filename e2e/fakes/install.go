@@ -18,6 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
+	"github.com/agentre-hub/agentre/internal/service/device_facts_svc"
 )
 
 type codexSkillDiscoverer struct{}
@@ -59,7 +60,7 @@ func (claudeSkillDiscoverer) Discover(context.Context, agentskill.DiscoverQuery)
 }
 
 // Install:
-//  1. 用确定性 fake 覆盖 claudecode runtime(无子进程/无登录);
+//  1. 用确定性 fake 覆盖 claudecode runtime(无子进程/无登录),本机设备情况随之报它装着并已登录;
 //  2. seed 冒烟场景需要的最小 claudecode 引擎配置并设为默认 CEO agent 的引擎,
 //     让前端"建会话→发消息→看回复"无需真实 CLI 即可跑通。
 //
@@ -71,6 +72,10 @@ func Install(ctx context.Context) error {
 		return fmt.Errorf("seed logged-in account: %w", err)
 	}
 	agentruntime.RegisterRuntime(agent_backend_entity.TypeClaudeCode, fakert.New())
+	// 派发看设备情况判「本机装没装 claudecode」：让本机的情况说出被替换后的真相。
+	if facts := device_facts_svc.Default(); facts != nil {
+		device_facts_svc.SetDefault(WithFakeLocalRuntime(facts))
+	}
 	agentskill.RegisterDiscoverer(agent_backend_entity.TypeClaudeCode, claudeSkillDiscoverer{})
 	agentskill.RegisterDiscoverer(agent_backend_entity.TypeCodex, codexSkillDiscoverer{})
 

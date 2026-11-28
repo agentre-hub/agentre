@@ -62,7 +62,7 @@
         "sentence": "Follow provider default · {{provider}} from here"
       },
       "reasoningEffortSwitch": {
-        "followBackend": "Changed back to following the backend config",
+        "followBackend": "Changed back to following the engine profile",
         "sentence": "Reasoning effort · {{level}} from here"
       },
       "hermesUnsupportedRequest": {
@@ -241,7 +241,7 @@
       "project": "Project",
       "provider": "LLM provider",
       "model": "Model",
-      "backend": "Backend",
+      "engine": "Engine profile",
       "memory": "Memory"
     },
     "secretUpdated": "Updated (value hidden)",
@@ -323,8 +323,8 @@
     "title": "Reasoning effort",
     "aria": "Reasoning effort: {{level}}",
     "defaultLabel": "Default",
-    "followBackend": "Follows backend config",
-    "followBackendUnset": "Follows backend config · unset",
+    "followBackend": "Follows engine profile",
+    "followBackendUnset": "Follows engine profile · unset",
     "current": "Current",
     "note": "Takes effect from the next turn; the current turn is unaffected."
   },

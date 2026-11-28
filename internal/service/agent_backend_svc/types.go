@@ -179,9 +179,12 @@ type LoginHermesResponse struct {
 }
 
 // LogoutHermesRequest 退出某台设备(DeviceID 空 = 本机)上某个 serve(URL)的登录。
+// EngineProfileID > 0 时按那份已保存的引擎配置登出:serve 取配置上的地址,配置上显示的
+// 登录供应商与用户一并清掉。
 type LogoutHermesRequest struct {
-	URL      string `json:"url"`
-	DeviceID string `json:"deviceId"`
+	EngineProfileID int64  `json:"engineProfileId"`
+	URL             string `json:"url"`
+	DeviceID        string `json:"deviceId"`
 }
 
 type LogoutHermesResponse struct{}

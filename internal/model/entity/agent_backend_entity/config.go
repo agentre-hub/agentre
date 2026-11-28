@@ -12,7 +12,7 @@ import (
 // syncwire.AgentBackendConfig —— 键表只在契约里定义一份，本机的列、同步载荷的
 // config 对象与 web API 是同一组 camelCase 键。
 //
-// 为什么它们合成一列而不是各占一列：agent_backends 是所有后端类型共用的一张表，
+// 为什么它们合成一列而不是各占一列：engine_profiles 是所有运行时类型共用的一张表，
 // 而这些格里没有一格被两种类型同时认领 —— model_routes / default_permission_mode /
 // default_model 只有 claudecode 认，sandbox / approval 只有 codex 认，四个 openclaw_*
 // 只有 openclaw 认，hermes_* 只有 hermes 认，acpCommand / acpArgs 只有 acp 认。

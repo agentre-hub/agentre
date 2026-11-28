@@ -1194,7 +1194,7 @@ describe("LlmProvidersPanel", () => {
 
     const workspace = await waitForModelTable(/Anthropic models/);
     // 引用计数落地后才判定：等元信息行显示出真实计数
-    await within(workspace).findByText("2 backends");
+    await within(workspace).findByText("2 engine profiles");
 
     await user.click(screen.getByRole("button", { name: "More" }));
     const deleteItem = within(await screen.findByRole("menu")).getByRole(
@@ -1258,7 +1258,7 @@ describe("LlmProvidersPanel", () => {
     );
 
     const dialog = await screen.findByRole("dialog", { name: /Delete model/ });
-    await within(dialog).findByText("1 backends · 2 sessions");
+    await within(dialog).findByText("1 engine profiles · 2 sessions");
     const disableInstead = await within(dialog).findByRole("button", {
       name: "Disable instead",
     });
@@ -1546,7 +1546,7 @@ describe("LlmProvidersPanel", () => {
     ).toBeGreaterThan(0);
     expect(within(workspace).getByText("Referenced")).toBeInTheDocument();
     expect(
-      await within(workspace).findByText("2 backends · 1 session"),
+      await within(workspace).findByText("2 engine profiles · 1 session"),
     ).toBeInTheDocument();
 
     // 操作区顺序：开关（含状态文字）→ 测试连接 → 发现模型 → 更多

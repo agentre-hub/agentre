@@ -10,7 +10,7 @@
     "unpin": "Unpin {{name}}",
     "running": "Running",
     "runningAria": "{{name}} has running sessions",
-    "backendNotConfigured": "Backend not configured",
+    "backendNotConfigured": "No engine configured",
     "notConfigured": "Not configured"
   },
   "modelTargetPicker": {
@@ -20,8 +20,8 @@
   },
   "providerPill": {
     "aria": "Provider: {{provider}}",
-    "disabledNoCompatibleProviders": "No available provider matches this backend type",
-    "disabledUnsupportedBackend": "This backend does not use agentre providers",
+    "disabledNoCompatibleProviders": "No available provider matches this runtime type",
+    "disabledUnsupportedBackend": "This runtime does not use agentre providers",
     "errorFetch": "Failed to load providers. Please try again.",
     "mode": {
       "fixed": "Fixed model",

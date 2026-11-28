@@ -31,7 +31,7 @@ type Message struct {
 	ID        int64 `gorm:"column:id;primaryKey;autoIncrement"`
 	SessionID int64 `gorm:"column:session_id;type:bigint;not null;default:0"`
 	// DeviceFingerprint 空串 = 本地；非空 = 执行这条消息那台机器的规范设备指纹
-	// （与 agent_backends.device_fingerprint 同值）。给 chat 历史保留"这条消息当时跑在哪台机器"。
+	// （与会话行 exec_device_fingerprint 同一套词汇）。给 chat 历史保留"这条消息当时跑在哪台机器"。
 	DeviceFingerprint devicefp.Carrier `gorm:"column:device_fingerprint;type:text;not null;default:''"`
 	Role              string           `gorm:"column:role;type:text;not null"`
 	// BlocksJSON 是消息正文的内存形态(StoredBlock 数组的 JSON)。它**不是一列**:

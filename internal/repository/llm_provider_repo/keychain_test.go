@@ -18,7 +18,7 @@ import (
 )
 
 // noAPIKeyColumn 匹配不含 api_key 列的 SQL：该列必须永远不进写语句。
-const noAPIKeyColumn = "(?:[^a]|a[^p])*$"
+const noAPIKeyColumn = "(?:[^a]|a[^p])*$" //nolint:gosec // G101: a SQL-matching regex named after the column, not a credential.
 
 // brokenKeychain 模拟钥匙串不可用：所有读写都失败。
 type brokenKeychain struct{}

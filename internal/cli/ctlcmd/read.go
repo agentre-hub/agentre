@@ -257,14 +257,6 @@ func (c *catalog) paths(kind agentrewire.CtlKind, ids []int64) []string {
 	return out
 }
 
-func (c *catalog) labels(kind agentrewire.CtlKind, ids []int64) []string {
-	out := make([]string, 0, len(ids))
-	for _, id := range ids {
-		out = append(out, c.label(kind, id))
-	}
-	return out
-}
-
 func (c *catalog) modelsOf(providerID int64) []*agentrewire.CtlModel {
 	items, err := c.list(agentrewire.CtlKind_CTL_KIND_MODEL)
 	if err != nil {

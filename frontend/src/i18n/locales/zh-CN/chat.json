@@ -162,15 +162,15 @@
   "chatPage": {
     "notChattable": {
       "actions": {
-        "backendSettings": "去 Agent 后端设置",
-        "configureBackend": "去配置 Agent 后端",
+        "backendSettings": "去引擎配置设置",
+        "configureBackend": "去配置引擎",
         "configureProvider": "去配置 LLM 供应商",
         "configureRemoteDevice": "去配置远端设备",
         "startGateway": "去启动本地网关"
       },
       "chain": {
         "aria": "对话配置链条",
-        "backend": "Agent 后端",
+        "backend": "引擎配置",
         "provider": "LLM 供应商",
         "states": {
           "configured": "已配置",
@@ -182,17 +182,17 @@
         }
       },
       "info": {
-        "title": "内置后端需要额外的 LLM 供应商"
+        "title": "内置引擎需要额外的 LLM 供应商"
       },
       "reasons": {
         "noBackend": {
           "title": "{{name}} 暂时不能对话",
-          "description": "这个 Agent 还没有配置 Agent 后端。绑定一个后端后，就可以开始对话了。",
-          "short": "还没配置 Agent 后端"
+          "description": "这个 Agent 还没有可用的引擎配置。选好一份引擎配置后，就可以开始对话了。",
+          "short": "还没配置引擎"
         },
         "backendRequiresProvider": {
           "title": "需要先配置 LLM 供应商",
-          "description": "内置 Agent 后端需要一个已激活的 LLM 供应商才能执行任务。",
+          "description": "内置引擎需要一个已激活的 LLM 供应商才能执行任务。",
           "short": "需要配置 LLM 供应商"
         },
         "providerInactive": {
@@ -202,12 +202,12 @@
         },
         "remoteProviderMissing": {
           "title": "需要配置远端 LLM 供应商",
-          "description": "远端 agentred 上没有配置当前 Agent 后端需要的 LLM 供应商。",
+          "description": "远端 agentred 上没有当前引擎配置需要的 LLM 供应商。",
           "short": "远端缺少 LLM 供应商"
         },
         "gatewayNotRunning": {
           "title": "本地网关尚未启动",
-          "description": "当前 CLI 后端依赖本地网关转发请求，启动网关后才能开始对话。",
+          "description": "当前 CLI 引擎依赖本地网关转发请求，启动网关后才能开始对话。",
           "short": "本地网关未启动"
         },
         "remoteOpenclawUnavailable": {
@@ -217,13 +217,13 @@
         },
         "remoteHermesUnavailable": {
           "title": "远端 Hermes 暂不可用",
-          "description": "Hermes 后端运行在 Agentre 桌面端，无法派发到远端 agentred。请把该后端指向本机运行的 `hermes serve`。",
+          "description": "Hermes 运行在 Agentre 桌面端，无法派发到远端 agentred。请把这份引擎配置指向本机运行的 `hermes serve`。",
           "short": "远端 Hermes 不可用"
         },
         "unknownBackend": {
-          "title": "Agent 后端暂不可用",
-          "description": "当前 Agent 使用了无法识别的后端类型，请检查 Agent 后端配置。",
-          "short": "后端类型未知"
+          "title": "引擎暂不可用",
+          "description": "当前 Agent 使用了无法识别的运行时类型，请检查它的引擎配置。",
+          "short": "运行时类型未知"
         }
       }
     }
@@ -250,7 +250,7 @@
       "copyLaunchCommand": "复制启动命令失败：{{msg}}",
       "edit": "编辑失败：{{msg}}",
       "enqueue": "插入消息失败：{{msg}}",
-      "imageUnsupported": "当前 Agent 后端不支持图片输入",
+      "imageUnsupported": "当前引擎不支持图片输入",
       "imageWhileStreaming": "当前对话正在运行，图片请等本轮结束后发送",
       "goal": "目标操作失败：{{msg}}",
       "noActiveConversation": "没有进行中的对话",
@@ -379,9 +379,9 @@
         "title_other": "{{count}} 步就能开始第一轮对话",
         "description": "Agentre 只连接你自己启动的服务，不代你拉起任何东西。",
         "backend": {
-          "title": "连接一个 Agent 后端",
-          "description": "还没有 Agent 接上后端",
-          "descriptionDone": "已有 Agent 接上后端"
+          "title": "准备一份引擎配置",
+          "description": "还没有 Agent 用上引擎配置",
+          "descriptionDone": "已有 Agent 用上引擎配置"
         },
         "provider": {
           "title": "选择 LLM 供应商",
@@ -400,7 +400,7 @@
         }
       },
       "unconfigured": {
-        "count": "{{count}} 个 Agent 未配置后端",
+        "count": "{{count}} 个 Agent 没有可用的引擎配置",
         "goOrg": "去组织架构配置 →"
       }
     },

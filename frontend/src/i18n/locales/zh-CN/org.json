@@ -24,8 +24,8 @@
         "agentOption": "Agent · {{name}}",
         "departmentOption": "部门 · {{name}}",
         "description": "设置 Agent 的名称和挂载位置。",
-        "intentHint": "创建后先配后端再对话",
-        "intentSettings": "去设置 → Agent 后端",
+        "intentHint": "创建后先选好引擎配置再对话",
+        "intentSettings": "去设置 → 引擎配置",
         "placement": "选择部门或上级 Agent"
       },
       "newDepartment": {

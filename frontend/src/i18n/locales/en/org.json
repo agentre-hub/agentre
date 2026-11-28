@@ -24,8 +24,8 @@
         "agentOption": "Agent · {{name}}",
         "departmentOption": "Department · {{name}}",
         "description": "Set the agent name and placement.",
-        "intentHint": "Configure the backend after creating the agent, then start chatting",
-        "intentSettings": "Go to settings → Agent backend",
+        "intentHint": "Pick an engine profile after creating the agent, then start chatting",
+        "intentSettings": "Go to settings → Engine profiles",
         "placement": "Select a department or parent agent"
       },
       "newDepartment": {

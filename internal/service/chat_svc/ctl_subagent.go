@@ -1088,8 +1088,8 @@ const (
 	ctlSendRetryWindow     = 30 * time.Minute
 )
 
-// remoteBackendOf 父会话此刻的执行目标是 agentred 时交回它的 backend,在本机执行时交回 nil。
-// 与 StopBackgroundTask 同一条解析路径(会话 → 执行目标 → runner)。
+// remoteBackendOf 父会话此刻钉在 agentred 上时交回它的 backend,在本机执行时交回 nil。
+// 与 StopBackgroundTask 同一条解析路径(会话 → 钉住的引擎配置与设备 → runner)。
 func (s *chatSvc) remoteBackendOf(ctx context.Context, sessionID int64) (*agent_backend_entity.AgentBackend, error) {
 	sess, err := chat_repo.Session().Find(ctx, sessionID)
 	if err != nil || sess == nil {

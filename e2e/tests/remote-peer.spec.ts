@@ -2,8 +2,10 @@ import { expect, test, type Page } from "@playwright/test";
 
 import {
   assistantMessageCountContaining,
+  pinnedSessionByPrompt,
   remoteSessionByPrompt,
   runningSessionCount,
+  seededLocalAgentID,
 } from "../fixtures/db";
 
 const runID = process.env.AGENTRE_E2E_RUN_ID;
@@ -14,6 +16,7 @@ const RECOVERY_PROMPT = `remote-peer-recover-${runID}`;
 const SUCCESS_REPLY = `remote-peer-reply: ${SUCCESS_PROMPT}`;
 const RECOVERY_REPLY = `remote-peer-reply: ${RECOVERY_PROMPT}`;
 const REMOTE_AGENT = "E2E Remote Agent";
+const REMOTE_DEVICE = "E2E Remote Agentred";
 
 async function createRemoteChat(page: Page) {
   await page.getByTestId("new-chat-button").click();
@@ -122,6 +125,43 @@ test.describe.serial("remote peer smoke", () => {
       expect(Object.values(auth.params ?? {})).toContain("[REDACTED]");
     }
     expect(JSON.stringify(requests)).not.toContain("e2e-peer-token-");
+  });
+
+  test("Given an agent free to run on any device, when the new-session device chip picks the paired agentred, then the first turn runs on that device and the session is pinned to it", async ({ page }) => {
+    const prompt = `remote-peer-device-chip-${runID}`;
+    await page.goto("/");
+    await page.getByTestId("new-chat-button").click();
+    await page.getByTestId("new-agent-chat-item").click();
+    // 本机成员（CEO）没有「在哪跑」约束：本机与已配对的假 agentred 都能跑它。
+    await page.getByTestId(`agent-picker-item-${seededLocalAgentID()}`).click();
+    await expect(page.locator('[role="tab"][data-active="true"]')).toBeVisible();
+
+    const chip = page.getByTestId("new-session-device-chip");
+    await expect(chip).toBeVisible();
+    // 自动结果：本机优先。
+    await expect(chip).toHaveAccessibleName(/^Where this session runs: This computer/);
+    await chip.click();
+    const picker = page.getByTestId("new-session-device-picker");
+    const remoteOption = picker.getByRole("radio", { name: new RegExp(REMOTE_DEVICE) });
+    await expect(remoteOption).toBeEnabled();
+    await remoteOption.click();
+    await expect(chip).toHaveAccessibleName(`Where this session runs: ${REMOTE_DEVICE}`);
+
+    await send(page, prompt);
+
+    await expect(page.getByText(`remote-peer-reply: ${prompt}`)).toBeVisible();
+    await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
+    await expect.poll(() => runningSessionCount()).toBe(0);
+    await expect.poll(() => pinnedSessionByPrompt(prompt)?.agent_status).toBe("idle");
+    // 钉住：会话行记着那台 agentred，不是本机（空指纹）。
+    expect(pinnedSessionByPrompt(prompt)?.exec_device_fingerprint).toBe(
+      process.env.AGENTRE_E2E_REMOTE_DAEMON_FINGERPRINT,
+    );
+    expect(pinnedSessionByPrompt(prompt)?.engine_profile_id).toBeGreaterThan(0);
+    const run = (await remoteRequests()).find(
+      (request) => request.method === "runtime.run" && request.params?.user_text === prompt,
+    );
+    expect(run, "the turn must reach the chosen device").toBeDefined();
   });
 
   test("Given a mid-stream peer disconnect, when the real reconnect path cannot resume that generation, then UI and SQLite reach a visible terminal state instead of running forever", async ({ page }) => {

@@ -794,7 +794,7 @@ describe("AgentBackendsPanel", () => {
 
     await user.clear(within(dialog).getByLabelText("Name"));
     expect(summary).toHaveTextContent(/Cannot save/);
-    expect(summary).toHaveTextContent(/Enter a backend name/i);
+    expect(summary).toHaveTextContent(/Enter an engine profile name/i);
   });
 
   it("does not show implementation compatibility terminology and only explains the empty-compatible-provider case with a settings action", async () => {
@@ -835,7 +835,7 @@ describe("AgentBackendsPanel", () => {
     expect(within(picker).queryByText(/Strict match/)).not.toBeInTheDocument();
     expect(
       within(picker).getByText(
-        /No providers compatible with this backend type/,
+        /No providers compatible with this runtime type/,
       ),
     ).toBeInTheDocument();
     await user.click(
@@ -1887,7 +1887,7 @@ describe("AgentBackendsPanel", () => {
     );
     expect(
       within(dialog).getByText(
-        "The token is stored only on the device this backend is bound to, never on the account server. Running conversations on a remote agentred is not available yet.",
+        "The token is stored only on the desktop where you enter it, never on the account server. OpenClaw runs only on a desktop and is never dispatched to a remote agentred.",
       ),
     ).toBeInTheDocument();
 
@@ -2403,7 +2403,7 @@ describe("AgentBackendsPanel result feedback", () => {
 
     await waitFor(() =>
       expect(sonnerMocks.toast.success).toHaveBeenCalledWith(
-        "Agent backend added",
+        "Engine profile added",
       ),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -2463,7 +2463,7 @@ describe("AgentBackendsPanel result feedback", () => {
 
     const banner = await screen.findByRole("status");
     expect(
-      within(banner).getByText("Agent backends didn't load"),
+      within(banner).getByText("Engine profiles didn't load"),
     ).toBeInTheDocument();
     expect(
       within(banner).getByText("database is locked").closest("details"),

@@ -62,6 +62,8 @@
       "title": "导入完成"
     },
     "scopes": {
+      "device-prefs": "设备偏好",
+      "engine-profiles": "引擎配置",
       "llm-providers": "LLM 供应商",
       "organization": "组织架构",
       "remote-devices": "远端设备"
@@ -132,7 +134,7 @@
         "heading": "待补齐 · {{count}}",
         "reasons": {
           "providerInactive": "供应商未激活",
-          "backendRequiresProvider": "后端未关联供应商"
+          "backendRequiresProvider": "引擎配置未关联供应商"
         },
         "title": "待补齐"
       },

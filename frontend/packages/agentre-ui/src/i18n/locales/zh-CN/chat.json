@@ -62,7 +62,7 @@
         "sentence": "自此跟随供应商默认 · {{provider}}"
       },
       "reasoningEffortSwitch": {
-        "followBackend": "已改回跟随后端配置",
+        "followBackend": "已改回跟随引擎配置",
         "sentence": "自此思考力度 · {{level}}"
       },
       "hermesUnsupportedRequest": {
@@ -241,7 +241,7 @@
       "project": "项目",
       "provider": "LLM 提供方",
       "model": "模型",
-      "backend": "后端",
+      "engine": "引擎配置",
       "memory": "记忆"
     },
     "secretUpdated": "已更新（值不显示）",
@@ -323,8 +323,8 @@
     "title": "思考力度",
     "aria": "思考力度：{{level}}",
     "defaultLabel": "默认",
-    "followBackend": "跟随后端配置",
-    "followBackendUnset": "跟随后端配置 · 未设定",
+    "followBackend": "跟随引擎配置",
+    "followBackendUnset": "跟随引擎配置 · 未设定",
     "current": "当前",
     "note": "自下一轮生效，当前这一轮不受影响。"
   },

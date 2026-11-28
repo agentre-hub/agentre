@@ -162,15 +162,15 @@
   "chatPage": {
     "notChattable": {
       "actions": {
-        "backendSettings": "Go to Agent backend settings",
-        "configureBackend": "Configure Agent backend",
+        "backendSettings": "Go to engine profile settings",
+        "configureBackend": "Configure an engine profile",
         "configureProvider": "Configure LLM provider",
         "configureRemoteDevice": "Configure remote device",
         "startGateway": "Start local gateway"
       },
       "chain": {
         "aria": "Chat configuration chain",
-        "backend": "Agent backend",
+        "backend": "Engine profile",
         "provider": "LLM provider",
         "states": {
           "configured": "Configured",
@@ -182,17 +182,17 @@
         }
       },
       "info": {
-        "title": "Built-in backends need an additional LLM provider"
+        "title": "The built-in engine needs an additional LLM provider"
       },
       "reasons": {
         "noBackend": {
           "title": "{{name}} cannot chat yet",
-          "description": "This Agent has no Agent backend configured. Bind a backend to start chatting.",
-          "short": "No agent backend configured"
+          "description": "This Agent has no engine profile yet. Pick one to start chatting.",
+          "short": "No engine profile yet"
         },
         "backendRequiresProvider": {
           "title": "Configure an LLM provider first",
-          "description": "The built-in Agent backend needs an active LLM provider to run tasks.",
+          "description": "The built-in engine needs an active LLM provider to run tasks.",
           "short": "An LLM provider is required"
         },
         "providerInactive": {
@@ -202,12 +202,12 @@
         },
         "remoteProviderMissing": {
           "title": "Configure the remote LLM provider",
-          "description": "The remote agentred does not have the LLM provider required by this Agent backend.",
+          "description": "The remote agentred does not have the LLM provider this engine profile requires.",
           "short": "Remote LLM provider missing"
         },
         "gatewayNotRunning": {
           "title": "The local gateway is not running",
-          "description": "This CLI backend uses the local gateway to forward requests. Start it before chatting.",
+          "description": "This CLI engine uses the local gateway to forward requests. Start it before chatting.",
           "short": "Local gateway not running"
         },
         "remoteOpenclawUnavailable": {
@@ -217,13 +217,13 @@
         },
         "remoteHermesUnavailable": {
           "title": "Remote Hermes is unavailable",
-          "description": "Hermes backends run on an Agentre desktop and cannot be dispatched to a remote agentred. Point this backend at a Hermes server running on this computer.",
+          "description": "Hermes runs on an Agentre desktop and cannot be dispatched to a remote agentred. Point this engine profile at a Hermes server running on this computer.",
           "short": "Remote Hermes unavailable"
         },
         "unknownBackend": {
-          "title": "The Agent backend is unavailable",
-          "description": "This Agent uses an unrecognized backend type. Check the Agent backend configuration.",
-          "short": "Unknown backend type"
+          "title": "The engine is unavailable",
+          "description": "This Agent uses an unrecognized runtime type. Check its engine profile.",
+          "short": "Unknown runtime type"
         }
       }
     }
@@ -250,7 +250,7 @@
       "copyLaunchCommand": "Failed to copy launch command: {{msg}}",
       "edit": "Edit failed: {{msg}}",
       "enqueue": "Failed to insert message: {{msg}}",
-      "imageUnsupported": "The current agent backend does not support image input",
+      "imageUnsupported": "The current engine does not support image input",
       "imageWhileStreaming": "The current chat is running. Send images after this turn finishes.",
       "goal": "Goal operation failed: {{msg}}",
       "noActiveConversation": "No in-flight conversation",
@@ -379,9 +379,9 @@
         "title_other": "{{count}} steps to your first conversation",
         "description": "Agentre only connects to services you run yourself — it never starts them for you.",
         "backend": {
-          "title": "Connect an Agent backend",
-          "description": "No Agent is connected to a backend yet",
-          "descriptionDone": "An Agent is connected to a backend"
+          "title": "Set up an engine profile",
+          "description": "No Agent has an engine profile yet",
+          "descriptionDone": "An Agent has an engine profile"
         },
         "provider": {
           "title": "Choose an LLM provider",
@@ -400,7 +400,7 @@
         }
       },
       "unconfigured": {
-        "count": "{{count}} Agent(s) without a backend",
+        "count": "{{count}} Agent(s) without an engine profile",
         "goOrg": "Go to org chart setup →"
       }
     },

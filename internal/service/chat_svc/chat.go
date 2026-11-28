@@ -1347,9 +1347,9 @@ func (s *chatSvc) isAgentInProjectChain(ctx context.Context, agentID int64, p *p
 // resolveAgentBackend 查 agent → 这一轮的后端 → provider 并做完整的"可对话"校验，是
 // 会话钉住（spec 2026-11-25 决策 10）的唯一解析点：
 //
-//   - 已钉住（sessionengine.Pinned：钉了引擎配置，或只有旧执行目标档且那一行还在）：
-//     直接用钉住的那份、在钉住的那台设备上，不重新派发 —— 包括迁移前钉住、迁移后换成
-//     引擎配置的老会话（同一台设备、同一份模型 / 力度 / 权限设置）。
+//   - 已钉住（sessionengine.Pinned：钉了引擎配置）：直接用钉住的那份、在钉住的那台设备
+//     上，不重新派发 —— 包括迁移时从旧后端换成引擎配置的老会话（同一台设备、同一份模型 /
+//     力度 / 权限设置）。
 //   - 还没钉（第一轮，或从没跑过的老会话）：按派发方案选设备与引擎配置（resolveTurn）。
 //
 // 本函数只读不写。真正起一轮的入口（Send / Regenerate / Edit）改调 resolveTurn，把交回

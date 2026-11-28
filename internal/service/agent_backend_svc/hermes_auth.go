@@ -5,12 +5,17 @@ import (
 	"strings"
 
 	"github.com/cago-frame/cago/pkg/i18n"
+	"github.com/cago-frame/cago/pkg/logger"
+	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/hermes"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
+	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/service/sync_svc"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -185,12 +190,28 @@ func (s *agentBackendSvc) LoginHermes(ctx context.Context, req *LoginHermesReque
 
 // LogoutHermes drops the stored credential for the serve on the given device.
 // Credentials are keyed by URL, so every engine profile pointing at the same serve
-// shares the logout.
+// shares the logout. Logging out through a saved engine profile takes the serve
+// from that profile and, once the login is gone, clears the provider and user the
+// profile shows — otherwise it would keep showing a login that no longer exists.
 func (s *agentBackendSvc) LogoutHermes(ctx context.Context, req *LogoutHermesRequest) (*LogoutHermesResponse, error) {
 	if req == nil {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
 	rawURL := strings.TrimSpace(req.URL)
+	var profile *agent_backend_entity.EngineProfile
+	if req.EngineProfileID > 0 {
+		p, err := agent_backend_repo.EngineProfile().Find(ctx, req.EngineProfileID)
+		if err != nil {
+			return nil, err
+		}
+		if p == nil {
+			return nil, i18n.NewError(ctx, code.EngineProfileNotFound)
+		}
+		if strings.TrimSpace(p.HermesURL) != "" {
+			rawURL = p.HermesURL
+		}
+		profile = p
+	}
 	device := devicefp.Carrier(strings.TrimSpace(req.DeviceID))
 	if base, err := agent_backend_entity.NormalizeHermesURL(rawURL); err == nil && base != "" {
 		deviceID, remote, err := boundCredentialDevice(ctx, device)
@@ -202,11 +223,62 @@ func (s *agentBackendSvc) LogoutHermes(ctx context.Context, req *LogoutHermesReq
 				&agentrewire.HermesLogoutRequest{HermesUrl: base}); err != nil {
 				return nil, remoteCredentialError(ctx, deviceID, err)
 			}
-			return &LogoutHermesResponse{}, nil
-		}
-		if err := s.credentialStore().Logout(base); err != nil {
+		} else if err := s.credentialStore().Logout(base); err != nil {
 			return nil, err
 		}
 	}
+	if err := s.clearHermesIdentity(ctx, profile); err != nil {
+		return nil, err
+	}
 	return &LogoutHermesResponse{}, nil
+}
+
+// clearHermesIdentity empties the provider and user a saved engine profile shows
+// for its Hermes login and syncs the change; a profile showing none is left alone.
+func (s *agentBackendSvc) clearHermesIdentity(ctx context.Context, p *agent_backend_entity.EngineProfile) error {
+	if p == nil || (strings.TrimSpace(p.HermesAuthProvider) == "" && strings.TrimSpace(p.HermesUserID) == "") {
+		return nil
+	}
+	p.HermesAuthProvider = ""
+	p.HermesUserID = ""
+	p.Updatetime = s.now()
+	if err := agent_backend_repo.EngineProfile().Update(ctx, p); err != nil {
+		return err
+	}
+	sync_svc.NotifyUpdate(ctx, syncwire.KindEngineProfile, p.ID, p.SyncMeta)
+	return nil
+}
+
+// clearHermesLoginOnDelete is the delete-engine-profile hook. The login is keyed
+// by serve URL and shared by every engine profile pointing at that serve, so it is
+// cleared on this desktop only when no remaining active profile still uses the URL.
+// It is best-effort: a failure is logged and never blocks the delete, and when the
+// remaining profiles cannot be listed the login is kept rather than risk logging
+// out another profile (a leftover credential is harmless).
+func (s *agentBackendSvc) clearHermesLoginOnDelete(ctx context.Context, deleted *agent_backend_entity.EngineProfile) {
+	if deleted == nil || deleted.Type != string(agent_backend_entity.TypeHermes) || strings.TrimSpace(deleted.HermesURL) == "" {
+		return
+	}
+	base, err := agent_backend_entity.NormalizeHermesURL(deleted.HermesURL)
+	if err != nil {
+		return
+	}
+	rows, err := agent_backend_repo.EngineProfile().List(ctx)
+	if err != nil {
+		logger.Ctx(ctx).Warn("agent_backend_svc.clearHermesLoginOnDelete: cannot list engine profiles; keeping the shared hermes login",
+			zap.Int64("engineProfileId", deleted.ID), zap.Error(err))
+		return
+	}
+	for _, row := range rows {
+		if row == nil || row.ID == deleted.ID || row.Type != string(agent_backend_entity.TypeHermes) {
+			continue
+		}
+		if other, err := agent_backend_entity.NormalizeHermesURL(row.HermesURL); err == nil && other == base {
+			return
+		}
+	}
+	if err := s.credentialStore().Logout(base); err != nil {
+		logger.Ctx(ctx).Warn("agent_backend_svc.clearHermesLoginOnDelete: hermes keychain delete failed; the credential is keyed by URL, so a leak is harmless",
+			zap.Int64("engineProfileId", deleted.ID), zap.Error(err))
+	}
 }

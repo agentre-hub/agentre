@@ -172,8 +172,8 @@ func TestLoginProbe_CodexMethod(t *testing.T) {
 // Then 上报与日志里都找不到任何一个值 —— 只有「用哪种账号登录」这个词离开设备。
 func TestLoginProbe_GivenRealSecrets_ThenNoValueReachesTheReportOrTheLogs(t *testing.T) {
 	const (
-		apiKey      = "sk-proj-LEAKCANARY0123456789"
-		accessToken = "eyJhbGciOiJSUzI1NiJ9.LEAKCANARY.sig"
+		apiKey      = "sk-proj-LEAKCANARY0123456789"        //nolint:gosec // G101: leak-canary fixture the test searches for, not a credential.
+		accessToken = "eyJhbGciOiJSUzI1NiJ9.LEAKCANARY.sig" //nolint:gosec // G101: leak-canary fixture the test searches for, not a credential.
 	)
 	core, logs := observer.New(zapcore.DebugLevel)
 	old := logger.Default()

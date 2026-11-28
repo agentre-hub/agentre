@@ -102,8 +102,8 @@ describe("desktop 后端的 hermes 字段", () => {
   });
 });
 
-// 引擎配置不属于某台设备，凭据只存在本机上：这几个操作都落在本机（deviceId 为空），
-// 退出登录只按 URL（引擎配置 id 与旧后端 id 不是同一个空间）。
+// 引擎配置不属于某台设备，凭据只存在本机上：这几个操作都落在本机（deviceId 为空）。
+// 退出一份已保存配置的登录时带上它的引擎配置 id，配置上显示的登录身份才会一并清掉。
 describe("desktop 凭据操作落在本机", () => {
   it("列提供方按本机查", async () => {
     mocks.listHermesProviders.mockResolvedValue({ providers: [] });
@@ -132,18 +132,36 @@ describe("desktop 凭据操作落在本机", () => {
     );
   });
 
-  it("登出只按 URL、落在本机，不带配置 id", async () => {
+  it("登出落在本机，带上已保存配置的引擎配置 id", async () => {
+    mocks.logoutHermes.mockResolvedValue({});
+
+    await createDesktopEngineSettingsPorts().logoutHermesBackend?.({
+      engineProfileId: 7,
+      url: "http://10.0.0.8:9119",
+    });
+
+    expect(mocks.logoutHermes.mock.lastCall?.[0]).toEqual(
+      expect.objectContaining({
+        engineProfileId: 7,
+        url: "http://10.0.0.8:9119",
+        deviceId: "",
+      }),
+    );
+  });
+
+  it("还没保存的草稿登出只按 URL（引擎配置 id 为 0）", async () => {
     mocks.logoutHermes.mockResolvedValue({});
 
     await createDesktopEngineSettingsPorts().logoutHermesBackend?.({
       url: "http://10.0.0.8:9119",
     });
 
-    const request = mocks.logoutHermes.mock.calls[0][0];
-    expect(request).toEqual(
-      expect.objectContaining({ url: "http://10.0.0.8:9119", deviceId: "" }),
+    expect(mocks.logoutHermes.mock.lastCall?.[0]).toEqual(
+      expect.objectContaining({
+        engineProfileId: 0,
+        url: "http://10.0.0.8:9119",
+      }),
     );
-    expect(request.id).toBeUndefined();
   });
 
   it("凭据状态查询按 type/syncId/hermesUrl 查本机，并去掉包装", async () => {

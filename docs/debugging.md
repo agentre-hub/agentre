@@ -58,18 +58,22 @@ jq -c 'select(.sessionId == 42)' "$LOG"
 
 | Table | What lives here |
 |-------|-----------------|
-| `agents`, `agent_backends` | Agent definitions + which backend (builtin/claudecode/codex/piagent/openclaw/hermes/acp/antigravity) |
-| `chat_sessions`, `chat_messages`, `chat_message_blocks` | Conversations, their messages, and each message's blocks (text, tool calls, thinking) |
-| `llm_providers` | Provider configs (OpenAI/Anthropic/etc.) |
+| `agents` | Agent definitions; `engine_profile_id` (`0` = follow the department), `exec_constraint_json` ("where to run"), `skill_grants_json` / `skill_grants_runtime` |
+| `engine_profiles` | Engine profiles: runtime type (builtin/claudecode/codex/piagent/openclaw/hermes/acp/antigravity), model source, effort, env, type-specific `config_json`, `is_account_default`; soft-deleted rows still serve the sessions pinned to them |
+| `device_prefs`, `device_cli_paths` | Per-device labels and account device order; CLI path override per (`runtime_type`, `device_fingerprint`) |
+| `chat_sessions`, `chat_messages`, `chat_message_blocks` | Conversations, their messages, and each message's blocks (text, tool calls, thinking); a session's pinned profile and device are `engine_profile_id` / `exec_device_fingerprint` |
+| `llm_providers` | Provider configs (OpenAI/Anthropic/etc.) and `reach_mode` / `reach_devices_json`; `api_key` is empty — the key lives in the OS keychain |
 | `hooks`, `hook_events` | Script-driven hook definitions, schedule/run state, output events, and failure records |
 | `app_settings` | UI/runtime prefs persisted by the app |
-| `departments` | Org structure for the org-chart UI |
-| `projects`, `project_agents`, `project_locations` | Projects, their member agents, and working-directory locations |
-| `issues`, `labels`, `issue_labels` | Issue tracker (issues + labels + join) |
+| `departments` | Org structure for the org-chart UI; `default_engine_profile_id` (`0` = follow the parent) |
+| `projects`, `project_agents`, `project_locations` | Projects (`default_device_fingerprint`), their member agents, and working-directory locations |
+| `issues`, `labels`, `issue_labels` | Issue tracker (issues + labels + join); an issue's optional `engine_profile_id` / `device_fingerprint` |
 | `memories` | Agent memory entries: owner layer (`owner_kind` global/department/agent/project + `owner_id`), summary/detail, one previous version, pinned, `state` normal/archived, creator and last change; the per-agent toggle is `agents.memory_enabled` |
 | `paired_agentreds` | Paired remote `agentred` (LAN daemon) records |
 | `server_state` | Desktop ↔ SaaS Server connection state (single row, `id=1`) |
 | `migrations` | gormigrate ledger — one row per applied migration id |
+
+Device facts (installed runtimes, native logins, credentials present) have no table: the desktop holds them in memory (`device_facts_svc`) and the server keeps each device's last report ([architecture.md](./architecture.md#engine-profiles-devices-and-dispatch)).
 
 When debugging, start from the table closest to the feature, then follow FK-style id fields into adjacent tables. Schemas are not documented separately — use `.schema <table>` against the live DB.
 

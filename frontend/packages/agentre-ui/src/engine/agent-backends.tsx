@@ -926,7 +926,10 @@ function BackendEditor({
     if (credentialDeviceGateReason !== "") return;
     setHermesAuthError("");
     try {
-      await logoutHermesBackend({ url: hermesAuthURL || hermesUrl.trim() });
+      await logoutHermesBackend({
+        ...(editing ? { engineProfileId: editing.id } : {}),
+        url: hermesAuthURL || hermesUrl.trim(),
+      });
     } catch (err) {
       setHermesAuthError(hermesErrorMessage(err, t));
       return;

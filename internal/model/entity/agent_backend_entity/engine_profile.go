@@ -59,7 +59,7 @@ func (p *EngineProfile) IsActive() bool { return p != nil && p.Status == consts.
 
 // AsBackend 把配置摊成运行时与校验消费的 AgentBackend 视图：设备与 CLI 路径为空（它们
 // 属于派发结果与设备设置，不属于配置），同步身份是配置自己的——OpenClaw token 槽位
-// 因而按配置 sync_id 命名（迁移规则 8）。ID 留零：视图不是 agent_backends 的一行。
+// 因而按配置 sync_id 命名（迁移规则 8）。ID 留零：视图不是哪张表的一行。
 func (p *EngineProfile) AsBackend() *AgentBackend {
 	if p == nil {
 		return nil

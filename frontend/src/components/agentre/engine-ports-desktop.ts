@@ -555,6 +555,7 @@ export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
     async logoutHermesBackend(input) {
       await LogoutHermesBackend(
         new agent_backend_svc.LogoutHermesRequest({
+          engineProfileId: input.engineProfileId ?? 0,
           url: input.url,
           deviceId: "",
         }),

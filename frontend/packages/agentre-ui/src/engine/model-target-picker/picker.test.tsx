@@ -814,7 +814,7 @@ describe("ModelTargetPicker", () => {
     );
     await user.click(screen.getByRole("button", { name: "LLM Provider" }));
     expect(
-      await screen.findByText(/No providers compatible with this backend type/),
+      await screen.findByText(/No providers compatible with this runtime type/),
     ).toBeInTheDocument();
   });
 
@@ -1603,7 +1603,7 @@ describe("ModelTargetPicker mockup 结构对齐", () => {
     );
     await user.click(screen.getByRole("button", { name: "LLM Provider" }));
     expect(
-      await screen.findByText(/No providers compatible with this backend type/),
+      await screen.findByText(/No providers compatible with this runtime type/),
     ).toBeInTheDocument();
   });
 

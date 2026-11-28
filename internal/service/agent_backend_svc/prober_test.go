@@ -241,7 +241,7 @@ func TestBuiltinProber_PassesProviderModelToAgent(t *testing.T) {
 }
 
 // piProbeDeps 是绑定供应商的 Pi 连通性探测拿到的会话网关（真实 key 只在网关里）。
-var piProbeDeps = ProbeDeps{GatewayURL: "http://127.0.0.1:60080", Token: "gw-probe-token"}
+var piProbeDeps = ProbeDeps{GatewayURL: "http://127.0.0.1:60080", Token: "gw-probe-token"} //nolint:gosec // G101: a fake gateway token for a loopback test probe, not a credential.
 
 func TestBuildPiAgentProviderProbe(t *testing.T) {
 	Convey("Given a piagent backend bound to an active provider", t, func() {

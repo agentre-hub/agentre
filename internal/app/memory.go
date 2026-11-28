@@ -131,8 +131,8 @@ func (a *App) MemoryVisible(agentID, projectID int64) (*memory_svc.VisibleMemory
 	return res, codedError(err)
 }
 
-// MemoryRestrictedTargets 记忆页 agent 头部：这个 agent 的哪些执行目标不带记忆或只能读摘要，
-// 以及原因。全部完整支持（或没有执行目标）时返回空列表。
+// MemoryRestrictedTargets 记忆页 agent 头部：这个 agent 生效的引擎配置是否不带记忆或只能读
+// 摘要，以及原因。完整支持（或没有生效的引擎配置）时返回空列表。
 func (a *App) MemoryRestrictedTargets(agentID int64) ([]memory_svc.RestrictedTarget, error) {
 	advisor := memory_svc.NewTargetAdvisor(newMemoryTargetSource(), memoryTier)
 	res, err := advisor.Restricted(a.ctx, agentID)

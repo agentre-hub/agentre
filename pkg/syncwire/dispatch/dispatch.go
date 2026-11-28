@@ -149,7 +149,7 @@ const (
 	ReasonRuntimeTooOld       ReasonCode = "runtime_too_old"      // Runtime
 	ReasonNotLoggedIn         ReasonCode = "not_logged_in"        // Runtime
 	ReasonProviderUnreachable ReasonCode = "provider_unreachable" // Provider
-	ReasonNoCredential        ReasonCode = "no_credential"        // Engine
+	ReasonNoCredential        ReasonCode = "no_credential"        //nolint:gosec // Engine. G101: a reason code naming the missing check, not a credential.
 	ReasonNoProjectPath       ReasonCode = "no_project_path"      // Project
 )
 

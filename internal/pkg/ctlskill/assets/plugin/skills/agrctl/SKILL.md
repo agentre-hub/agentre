@@ -1,13 +1,13 @@
 ---
 name: agrctl
-description: "Manage and drive the Agentre desktop app running on this machine — list, inspect, create, update and delete its agents, departments, projects, LLM providers, models and agent backends, dispatch a task to another agent, continue, wait for, follow or stop a session, and read and write the agent's memory. Use when asked what exists in Agentre, when Agentre's configuration should change, when work should be handed to another agent, when a task should run in a specific Agentre project, or when something should be remembered for later sessions or looked up in memory."
+description: "Manage and drive the Agentre desktop app running on this machine — list, inspect, create, update and delete its agents, departments, projects, LLM providers, models and engine profiles, dispatch a task to another agent, continue, wait for, follow or stop a session, and read and write the agent's memory. Use when asked what exists in Agentre, when Agentre's configuration should change, when work should be handed to another agent, when a task should run in a specific Agentre project, or when something should be remembered for later sessions or looked up in memory."
 ---
 
 # Agentre control CLI (agrctl)
 
 `agrctl` manages the **Agentre desktop app running on this machine**: it lists and edits the
-resources configured there (agents, departments, projects, LLM providers, models, agent
-backends) and hands tasks to its agents. It finds the local control channel by itself, so
+resources configured there (agents, departments, projects, LLM providers, models, engine
+profiles) and hands tasks to its agents. It finds the local control channel by itself, so
 there is nothing to configure and no credential to pass.
 
 The binary is already installed at this absolute path:
@@ -26,7 +26,7 @@ Always invoke it by that absolute path — it is not on `PATH`.
 {{AGRCTL_PATH}} create <resource> [flags]
 {{AGRCTL_PATH}} update <resource> <ref> [flags]
 {{AGRCTL_PATH}} delete <resource> <ref> [flags]
-{{AGRCTL_PATH}} help [<resource> [<backend type>]]
+{{AGRCTL_PATH}} help [<resource> [<engine type>]]
 {{AGRCTL_PATH}} send --agent <name> [--project <ref>] [--wait] [--isolated] <task text...>
 {{AGRCTL_PATH}} send --session <id> [--steer] [--wait] <text...>
 {{AGRCTL_PATH}} wait <session> [--timeout <duration>] [-o json]
@@ -39,23 +39,23 @@ Always invoke it by that absolute path — it is not on `PATH`.
 {{AGRCTL_PATH}} answer <session> <id> (--option <text|number> | --text <answer> | --allow | --deny [--message <reason>])
 ```
 
-Resources: `agent`, `department` (`dept`), `project` (`proj`), `provider`, `model`, `backend`,
+Resources: `agent`, `department` (`dept`), `project` (`proj`), `provider`, `model`, `engine`,
 `memory`. `list` also accepts the plural (`agents`, `providers`, `memories`, …).
 
-**Before creating or changing anything, run `help <resource>`** (and `help backend <type>`
-for a backend). It prints the exact flags, the fields `--config` accepts, which flags are
+**Before creating or changing anything, run `help <resource>`** (and `help engine <type>`
+for an engine profile). It prints the exact flags, the fields `--config` accepts, which flags are
 secrets, and examples. It works without the desktop.
 
 ### Referring to a resource
 
-`<ref>` is a numeric id, a name, or a `parent/child` path. Agents, providers and backends
+`<ref>` is a numeric id, a name, or a `parent/child` path. Agents, providers and engines
 have globally unique names; projects and departments are only unique among siblings, so
 use a path such as `agentre/docs` when a bare name is ambiguous. A model is always
 `<provider>/<model id>`, split at the first `/` (so `openrouter/openai/gpt-5.1` is model id
 `openai/gpt-5.1` of provider `openrouter`); if one provider has the same model id twice, use
 the numeric id. `create model` takes `--provider` and `--model-id`; the model key is generated
 by Agentre and only shown by `get model`. Flags that point at another resource (`--department`, `--parent`,
-`--backend`, `--provider`, `--lead`, `--add-member`, …) take the same forms.
+`--provider`, `--lead`, `--add-member`, …) take the same forms.
 
 When a name matches several resources the command fails with exit code `2`, lists every
 candidate's id and path, and prints a corrected command to run instead.
@@ -64,7 +64,8 @@ candidate's id and path, and prints a corrected command to run instead.
 
 - `list <resource>` prints a table whose first column is the id; `-o json` prints a JSON
   array. Filters: `list agents --department <d>`, `list projects --parent <p>`,
-  `list models --provider <p>`, `list backends --type <type>`.
+  `list models --provider <p>`, `list engines --type <type>`. `list agents` shows each
+  agent's engine profile in its `ENGINE` column.
 - `get <resource> <ref>` prints JSON whose field names match the create/update flags. API
   keys are never printed — `apiKeySet` only says whether one is set; other secrets only say
   `set` / `unset`, or `unknown` when the device that keeps them cannot be asked (offline, or
@@ -74,13 +75,12 @@ candidate's id and path, and prints a corrected command to run instead.
 
 - `create` prints `<resource> <name> created (id N)`.
 - `update` changes **only** the flags you pass and prints `<resource> <name> updated`.
-  `update project … --add-member/--remove-member` edits members; `update agent … --backend`
-  (repeatable) replaces all execution targets; `update model … --default`, `--enable`,
-  `--disable`.
+  `update project … --add-member/--remove-member` edits members; `update model … --default`,
+  `--enable`, `--disable`.
 - `delete` prints `<resource> <name> deleted`. Deleting a department moves its children up
-  unless `--cascade`; a provider or model still used by a backend needs `--force`.
-- Complex backend settings go in `--config '<JSON>'` or `--config-file <file>`; only the
-  keys listed by `help backend <type>` are accepted.
+  unless `--cascade`; a provider or model still used by an engine profile needs `--force`.
+- Complex engine settings go in `--config '<JSON>'` or `--config-file <file>`; only the
+  keys listed by `help engine <type>` are accepted.
 
 Every write you make from this session **waits for the user's approval in this session**;
 stderr shows `waiting for approval in session #<id> …` meanwhile. (Outside any session, a
@@ -128,15 +128,15 @@ your first write.
 
 ### Secrets
 
-Secret flags (`--api-key` of a provider, the OpenClaw gateway secret of a backend) are read
-from the user's terminal when written bare. You have no terminal, so a bare secret flag
+Secret flags (`--api-key` of a provider) are read from the user's terminal when written bare.
+An engine profile holds no secret: each device keeps its own Hermes or OpenClaw credential. You have no terminal, so a bare secret flag
 ends with exit code `3` and a `NEEDS TTY:` message. **Never ask the user to paste a secret
 into the conversation** — tell them to run that exact command in their own terminal.
 
 ### Dispatch a task and follow the session
 
 ```
-{{AGRCTL_PATH}} send --agent <name> [--project <ref>] [--wait] [--isolated] <task text...>
+{{AGRCTL_PATH}} send --agent <name> [--device <device>] [--engine <ref>] [--project <ref>] [--wait] [--isolated] <task text...>
 ```
 
 | Flag | Meaning |
@@ -144,20 +144,23 @@ into the conversation** — tell them to run that exact command in their own ter
 | `--agent <name>` | target agent by name (or numeric id), as printed by `list agents` |
 | `--agent-id <id>` | target agent by numeric id; overrides `--agent` |
 | `--project <ref>` | project to run in: name, `parent/child` path or id from `list projects`; omitted means a free session |
-| `--device <device>` | new session: run on the agent's first backend on that device (name or fingerprint; `local` is this desktop) |
-| `--backend <ref>` | new session: run on exactly that backend of the agent (name or id); not with `--device` |
+| `--device <device>` | new session: run on that device (name or fingerprint; `local` is this desktop) |
+| `--engine <ref>` | new session: run with this engine profile (name or id from `list engines`) instead of the agent's own; this session only |
 | `--title <title>` | title of the new session |
-| `--session <id>` | continue that session instead of starting one (no `--agent` / `--device` / `--backend` / `--project` / `--isolated` / `--title`) |
+| `--session <id>` | continue that session instead of starting one (no `--agent` / `--device` / `--engine` / `--project` / `--isolated` / `--title`) |
 | `--steer` | the session is running: interject into its current turn (cannot carry `--image`) |
 | `--image <file>` | attach a local png / jpeg / gif / webp image; repeatable |
-| `--model <provider>/<model>`, `--cli-model <model>`, `--effort <level>`, `--permission-mode <mode>` | change this session's setting from the next turn on; a value the backend does not support fails with the choices listed (exit `2`) |
+| `--model <provider>/<model>`, `--cli-model <model>`, `--effort <level>`, `--permission-mode <mode>` | change this session's setting from the next turn on; a value the target engine does not support fails with the choices listed (exit `2`) |
 | `--wait [--timeout <duration>]` | block like `wait` below |
 | `--isolated` | one-shot isolated session, not shown in the desktop sidebar |
 | `-o json` | print one JSON object with `session`, `status` and `text` / `error` / `pending` |
 
-Without `--device` / `--backend` a new session runs on the agent's first available backend. A
-device or backend the agent does not have fails with the choices listed (exit `2`); one that is
-offline, or has no path for the project, fails with the reason (exit `1`).
+Without `--device` / `--engine` a new session runs with the agent's own engine profile on the
+device the dispatch rule picks (the project's default device, then the account's device order).
+A device the agent cannot be dispatched to, or an engine profile that does not exist, fails with
+the choices listed (exit `2`); a device the rule rejects — offline, the runtime missing or too
+old, no path for the project — fails with its reason (exit `1`). When no device can run the
+agent, every device's reason is listed (exit `1`).
 
 `--agent` (or `--agent-id`) or `--session` is required, and so is the text. Without `--wait`
 the command returns as soon as the task is dispatched and prints the **session id** — a full
@@ -183,8 +186,8 @@ order, at the start of the next one.
 ## Running as an ACP agent (`agrctl acp`)
 
 Besides controlling the desktop, `agrctl` can itself run as an **ACP v1 agent** on stdio. An
-Agentre `acp` backend can then drive it, so a task dispatched to that backend is handed to
-another agent configured in this desktop:
+Agentre engine profile of type `acp` can then drive it, so a task run with that engine profile
+is handed to another agent configured in this desktop:
 
 ```
 {{AGRCTL_PATH}} acp --agent <name> [--project <id>]
@@ -196,12 +199,12 @@ another agent configured in this desktop:
 | `--agent-id <id>` | target by numeric id; overrides `--agent` |
 | `--project <id>` | project to run in; omitted or `0` means a free session |
 
-To use it, add an Agentre backend of type **acp** with `acpCommand = {{AGRCTL_PATH}}` and
+To use it, add an Agentre engine profile of type **acp** with `acpCommand = {{AGRCTL_PATH}}` and
 `acpArgs = ["acp", "--agent", "<name>"]`. It reads the same control channel as the other
 commands, so the desktop must be running.
 
-**Do not point an `acp` backend at an `agrctl acp` whose target agent itself uses that same
-backend** — the dispatches recurse until a turn waits on itself. Pick a different target
+**Do not point an `acp` engine profile at an `agrctl acp` whose target agent itself uses that
+same engine profile** — the dispatches recurse until a turn waits on itself. Pick a different target
 agent.
 
 ## Which Agentre agrctl reaches

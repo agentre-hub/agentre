@@ -62,6 +62,8 @@
       "title": "Import Complete"
     },
     "scopes": {
+      "device-prefs": "Device Preferences",
+      "engine-profiles": "Engine Profiles",
       "llm-providers": "LLM Providers",
       "organization": "Organization",
       "remote-devices": "Remote Devices"
@@ -132,7 +134,7 @@
         "heading": "Needs setup · {{count}}",
         "reasons": {
           "providerInactive": "Provider not activated",
-          "backendRequiresProvider": "Backend has no provider"
+          "backendRequiresProvider": "Engine profile has no provider"
         },
         "title": "Needs setup"
       },
@@ -178,9 +180,9 @@
     "nav": {
       "about": "About",
       "agentBackend": "Engine Profiles",
-      "agentBackendGap": "{{label}}, {{count}} agent has no backend yet",
-      "agentBackendGap_one": "{{label}}, {{count}} agent has no backend yet",
-      "agentBackendGap_other": "{{label}}, {{count}} agents have no backend yet",
+      "agentBackendGap": "{{label}}, {{count}} agent has no engine profile yet",
+      "agentBackendGap_one": "{{label}}, {{count}} agent has no engine profile yet",
+      "agentBackendGap_other": "{{label}}, {{count}} agents have no engine profile yet",
       "appearance": "Appearance",
       "dataBackup": "Data & Backup",
       "engine": "Engine",

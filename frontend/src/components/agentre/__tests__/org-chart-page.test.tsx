@@ -379,7 +379,7 @@ describe("OrgChartPage navigation intents", () => {
 
     expect(
       await screen.findByText(
-        "Configure the backend after creating the agent, then start chatting",
+        "Pick an engine profile after creating the agent, then start chatting",
       ),
     ).toBeInTheDocument();
     expect(

@@ -362,7 +362,7 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
       screen.queryByText(/steps? to your first conversation/),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByText("1 Agent(s) without a backend"),
+      screen.getByText("1 Agent(s) without an engine profile"),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Go to org chart setup →" }),
@@ -420,7 +420,7 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
     renderHost();
 
     expect(
-      screen.getByText("1 Agent(s) without a backend"),
+      screen.getByText("1 Agent(s) without an engine profile"),
     ).toBeInTheDocument();
     expect(
       screen.queryByText("2 Agent(s) without a backend"),

@@ -133,6 +133,25 @@ describe("CtlApprovalCard (toolKey=ctl change-list card)", () => {
     expect(screen.queryByText("memory")).toBeNull();
   });
 
+  it("Given an engine profile write, When rendered, Then the kind is the localized engine profile label rather than the raw kind", () => {
+    renderCtlCard({
+      toolInput: {
+        command: "agrctl update engine fast --model sonnet",
+        changes: [
+          {
+            op: "update",
+            kind: "engine",
+            name: "fast",
+            fields: [{ field: "model", before: "opus", after: "sonnet" }],
+          },
+        ],
+      },
+    });
+
+    expect(screen.getByText("Engine profile")).toBeDefined();
+    expect(screen.queryByText("engine")).toBeNull();
+  });
+
   it("shows the cascade counts for a delete with --cascade", () => {
     renderCtlCard({
       toolInput: {

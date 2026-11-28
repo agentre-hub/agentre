@@ -17,8 +17,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 )
 
-// openClawRuntimeConfig 是 OpenClaw runtime 的配置解析口：把这一轮的后端（引擎配置摊成的
-// 视图，或协议切换前仍在用的旧后端行）解成 Gateway 连接配置。地址与校验取自后端本身，
+// openClawRuntimeConfig 是 OpenClaw runtime 的配置解析口：把这一轮的后端视图（引擎配置
+// 摊成的那份）解成 Gateway 连接配置。地址与校验取自视图本身，
 // 设备本地的 token 按它的同步身份找槽位（spec 2026-11-25 决策 12：槽位从后端 sync_id
 // 改为引擎配置 sync_id，迁移规则 8 已把 token 搬过去）。OpenClaw 只在桌面端本机运行：
 // 指向另一台机器的后端拿不到这台设备上的 token。

@@ -24,7 +24,7 @@ describe("settings nav gap", () => {
     const { container } = renderNav(2, 1);
     expect(
       screen.getByRole("button", {
-        name: "Engine Profiles, 2 agents have no backend yet",
+        name: "Engine Profiles, 2 agents have no engine profile yet",
       }),
     ).toBeInTheDocument();
     expect(

@@ -421,7 +421,7 @@ describe("ProviderPill · 新建会话 ModelTarget 选择器", () => {
     expect(pill).toBeDisabled();
     expect(pill).toHaveAttribute(
       "title",
-      "This backend does not use agentre providers",
+      "This runtime does not use agentre providers",
     );
     expect(appMocks.ListLLMProviders).not.toHaveBeenCalled();
   });
@@ -434,7 +434,7 @@ describe("ProviderPill · 新建会话 ModelTarget 选择器", () => {
     await waitFor(() => expect(pill).toBeDisabled());
     expect(pill).toHaveAttribute(
       "title",
-      "No available provider matches this backend type",
+      "No available provider matches this runtime type",
     );
   });
 

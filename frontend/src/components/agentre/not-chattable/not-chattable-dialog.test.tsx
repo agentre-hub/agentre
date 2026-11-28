@@ -70,7 +70,7 @@ describe("NotChattableDialog primary action", () => {
     renderDialog("no-backend");
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Configure Agent backend" }),
+      screen.getByRole("button", { name: "Configure an engine profile" }),
     );
 
     expect(localStorage.getItem(ORG_SELECTED_STORAGE_KEY)).toBe(
@@ -102,7 +102,7 @@ describe("NotChattableDialog primary action", () => {
     });
     renderDialog("gateway-not-running", onOpenChange);
 
-    fireEvent.click(screen.getByRole("button", { name: /agent backend/i }));
+    fireEvent.click(screen.getByRole("button", { name: /engine profile/i }));
 
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(settingsOpenWhenClosed).toBe(false);

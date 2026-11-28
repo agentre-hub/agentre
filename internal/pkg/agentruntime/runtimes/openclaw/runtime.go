@@ -20,9 +20,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/openclawgateway"
 )
 
-// ConfigResolver 把这一轮的后端（引擎配置摊成的视图，或协议切换前仍在用的旧后端行）解成
-// Gateway 连接配置：地址取自它，设备本地的 token 按它的同步身份找槽位。交的是后端本身而
-// 不是一个 ID —— 引擎配置视图不是 agent_backends 的一行，没有可查的 ID。
+// ConfigResolver 把这一轮的后端视图（引擎配置摊成的那份）解成 Gateway 连接配置：地址取自
+// 它，设备本地的 token 按它的同步身份找槽位。交的是视图本身而不是一个 ID —— 视图不是
+// 哪张表的一行，没有可查的 ID。
 type ConfigResolver interface {
 	ResolveOpenClawConfig(ctx context.Context, backend *agent_backend_entity.AgentBackend) (openclawgateway.Config, error)
 }

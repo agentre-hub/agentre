@@ -341,13 +341,22 @@ func TestDaemon_GivenLoggedInAccount_WhenRelayConnectsAndReconnects_ThenPullsEng
 			// Task 7 shares this same relay-(re)connect hook for direct-credential
 			// reconciliation; this test only cares about the engine-snapshot pull.
 			writeDeviceListResponse(t, w, nil)
+		case syncwire.PathDeviceFacts:
+			// The same hook reports this device's facts on every (re)connect;
+			// accepted and ignored — this test only counts snapshot pulls.
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("unexpected request path %s", r.URL.Path)
 		}
 	}))
 	t.Cleanup(server.Close)
 
-	d, err := New(Options{DataDir: dir, AccountServerURL: server.URL})
+	// 设备情况的运行时探测换成立即返回的假探测:真探测去跑本机 PATH 上的 CLI,耗时随机器
+	// 负载漂移,决定了上报落在测试结束之前还是之后——这条测试不该看运气。
+	d, err := New(Options{
+		DataDir: dir, AccountServerURL: server.URL,
+		DeviceFactsRuntimes: func(context.Context) []syncwire.RuntimeFact { return nil },
+	})
 	require.NoError(t, err)
 	t.Cleanup(func() { closeDB(d.db) })
 	require.NotNil(t, d.engineSnapshot)
@@ -446,13 +455,21 @@ func TestDaemon_GivenAccountSignalOnTheReservedChannel_WhenReceived_ThenPullsEng
 			// Task 7 shares this same relay-(re)connect hook for direct-credential
 			// reconciliation; this test only cares about the engine-snapshot pull.
 			writeDeviceListResponse(t, w, nil)
+		case syncwire.PathDeviceFacts:
+			// The same hook reports this device's facts on every (re)connect;
+			// accepted and ignored — this test only counts snapshot pulls.
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("unexpected request path %s", r.URL.Path)
 		}
 	}))
 	t.Cleanup(server.Close)
 
-	d, err := New(Options{DataDir: dir, AccountServerURL: server.URL})
+	// 同上一条:立即返回的假探测,上报时机不随机器负载漂移。
+	d, err := New(Options{
+		DataDir: dir, AccountServerURL: server.URL,
+		DeviceFactsRuntimes: func(context.Context) []syncwire.RuntimeFact { return nil },
+	})
 	require.NoError(t, err)
 	t.Cleanup(func() { closeDB(d.db) })
 

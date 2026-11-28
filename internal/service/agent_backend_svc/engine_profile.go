@@ -29,10 +29,9 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// EngineProfileSvc 引擎配置应用服务（spec 2026-11-25 决策 2）。
-//
-// 这一轮是增量的：旧的后端（AgentBackendSvc）与它的执行目标照常工作，引擎配置的同步、
-// 派发与凭据由后续任务接上。
+// EngineProfileSvc 引擎配置应用服务（spec 2026-11-25 决策 2）：配置的读写、账号默认、
+// 引用回落与删除。配置不属于某台设备；同步走 syncwire.KindEngineProfile，在哪台设备上跑
+// 由 dispatch_svc 派发，Hermes / OpenClaw 凭据存在设备本机（按 serve 地址 / 配置 sync_id）。
 type EngineProfileSvc interface {
 	List(ctx context.Context, req *ListEngineProfilesRequest) (*ListEngineProfilesResponse, error)
 	// Get 不看状态：已钉在被删配置上的会话按它最后的设置继续，界面也要读得到它。
@@ -330,6 +329,7 @@ func (s *engineProfileSvc) Delete(ctx context.Context, req *DeleteEngineProfileR
 				zap.Int64("id", p.ID), zap.Error(err))
 		}
 	}
+	s.backends.clearHermesLoginOnDelete(ctx, p)
 	// 墓碑之外，回落了的成员与部门各自的引擎引用也变了，它们的新值要一起上行。
 	sync_svc.NotifyDelete(ctx, syncwire.KindEngineProfile, p.ID, p.SyncMeta)
 	for _, a := range agents {

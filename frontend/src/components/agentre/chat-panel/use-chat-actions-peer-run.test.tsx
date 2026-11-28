@@ -10,9 +10,7 @@ vi.mock("../../../../wailsjs/go/app/App", async (importOriginal) => ({
   SendChatMessage: send,
 }));
 
-function render(
-  overrides: Partial<Parameters<typeof useChatActions>[0]> = {},
-) {
+function render(overrides: Partial<Parameters<typeof useChatActions>[0]> = {}) {
   return renderHook(() =>
     useChatActions({
       sessionId: 0,

@@ -105,7 +105,7 @@ func CreatePermissionMode(
 		return "", nil
 	}
 	backendType := agent_backend_entity.BackendType(be.Type)
-	// raw 是前端偏好, 可能来自 agent 主后端的 mode 集合(空会话态改选执行目标到另一
+	// raw 是前端偏好, 可能来自 agent 主后端的 mode 集合(空会话态改选引擎配置到另一
 	// 个类型后, 前端按主后端推导出的 mode 对实际后端不合法)。后端是唯一知道实际
 	// 后端的地方, 在这里做边界归一: 合法就尊重, 不合法就当作没给, 回落到下面的默认
 	// 派生, 而不是硬报 ChatPermissionModeInvalid —— 否则一次合法改选连第一条消息都
