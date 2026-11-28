@@ -316,6 +316,22 @@ describe("mergeDeviceSources (R15)", () => {
     expect(rows).toEqual([]);
   });
 
+  // spec 2026-11-25「设备页」:agrctl login 登记的 cli 设备不参与派发,不进设备页。
+  it("leaves the account's cli devices out of the device page", () => {
+    const rows = mergeDeviceSources([], {
+      known: true,
+      devices: [
+        accountDevice({
+          id: 13,
+          kind: "cli",
+          name: "agrctl on laptop",
+          fingerprint: "fp-cli",
+        }),
+      ],
+    });
+    expect(rows).toEqual([]);
+  });
+
   // 配对行 id 与账号设备 ID 是两个自增序列,会撞号 —— 行键必须自带来源。
   it("gives LAN and account-only rows distinct keys when their ids collide", () => {
     const rows = mergeDeviceSources([lanDevice({ id: 10 })], {

@@ -1,0 +1,198 @@
+// 设置 › 设备页的设备列表（spec 2026-11-25「设备页」）：这台电脑、其它桌面端与 agentred
+// 同列，顺序即账号设备顺序、可拖动；「在这台电脑上，本机始终排第一」开着时本机固定在
+// 第一位、不可拖动。每一行是共享包的 DeviceListRow（经 DeviceRow / DesktopDeviceRow 接上
+// 这台桌面端独有的配对操作与会话列表），展开看设备情况。
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import {
+  DeviceLocalFirstSwitch,
+  moveDeviceOrder,
+  useUiTranslation,
+  type DeviceDetailPorts,
+  type DeviceRowDragBinding,
+} from "@agentre-hub/agentre-ui";
+
+import type { server_svc } from "../../../../wailsjs/go/models";
+
+import { DesktopDeviceRow } from "./desktop-device-row";
+import type { DeviceEntry } from "./device-entries";
+import { DeviceRow, type DeviceRowActions } from "./device-row";
+import { DeviceSortableList, SortableDevice } from "./device-sortable-list";
+import type { useDevicePage } from "./use-device-page";
+import type { DeviceRowModel } from "./use-remote-devices";
+
+type DevicePage = ReturnType<typeof useDevicePage>;
+
+type Props = {
+  entries: DeviceEntry[];
+  page: DevicePage;
+  now: number;
+  latestVersion?: string;
+  /** 一台 agentred 行上的配对操作（改名、删除、TLS…）；没有配对行时为 undefined。 */
+  actionsFor: (row: DeviceRowModel) => DeviceRowActions | undefined;
+  /** 展开着的行（按指纹；没有指纹的配对行按行键）。 */
+  expanded: ReadonlySet<string>;
+  onExpandedChange: (key: string, open: boolean) => void;
+  /** 行根节点登记（设备页据此把「各设备上」点过来的那台滚进视野）。 */
+  registerRow: (fingerprint: string, node: HTMLElement | null) => void;
+};
+
+export function DeviceList({
+  entries,
+  page,
+  now,
+  latestVersion,
+  actionsFor,
+  expanded,
+  onExpandedChange,
+  registerRow,
+}: Props) {
+  const { t } = useTranslation();
+  const { t: uiT } = useUiTranslation();
+  const [announcement, setAnnouncement] = useState("");
+  const { refreshFacts, saveLabels, getCLIPath, setCLIPath, reorder } = page;
+
+  const pinnedFP =
+    page.localFirst && page.prefs !== null
+      ? entries.find((e) => e.type === "self")?.fingerprint
+      : undefined;
+  // 账号设备顺序里的设备，按显示顺序（本机优先开着时本机在最前）。
+  const order = entries.filter((e) => e.reorderable).map((e) => e.fingerprint);
+  const sortableIDs = order.filter((fp) => fp !== pinnedFP);
+
+  // 只有账号设备顺序里的设备（本机与已配对的 agentred）有偏好与覆盖可写、能被重探。
+  const portsFor = (entry: DeviceEntry): DeviceDetailPorts => {
+    const engineName = (syncId: string) => page.engineNames.get(syncId);
+    if (!entry.reorderable) return { engineName };
+    const fp = entry.fingerprint;
+    return {
+      engineName,
+      refresh: () => refreshFacts(fp),
+      saveLabels: (labels) => saveLabels(fp, labels),
+      cliPaths: {
+        get: (runtime) => getCLIPath(fp, runtime),
+        set: (runtime, path) => setCLIPath(fp, runtime, path),
+      },
+    };
+  };
+
+  const move = (from: number, to: number) => {
+    const next = moveDeviceOrder(order, from, to, pinnedFP);
+    if (next === order) return;
+    setAnnouncement(
+      uiT("devices.order.moved", { position: to + 1, total: next.length }),
+    );
+    void reorder([...next]).catch(() => {});
+  };
+  const moveByID = (fromID: string, toID: string) =>
+    move(order.indexOf(fromID), order.indexOf(toID));
+
+  const renderEntry = (entry: DeviceEntry, drag?: DeviceRowDragBinding) => {
+    const fp = entry.fingerprint;
+    // 没有指纹的配对行（旧 daemon）只能按行键区分展开态。
+    const rowKey =
+      entry.type === "agentred" ? entry.row.key : `${entry.type}:${fp}`;
+    const expandKey = fp || rowKey;
+    const index = order.indexOf(fp);
+    const reorderProps =
+      drag !== undefined && index >= 0
+        ? {
+            drag,
+            onMoveUp: index > 0 ? () => move(index, index - 1) : undefined,
+            onMoveDown:
+              index < order.length - 1
+                ? () => move(index, index + 1)
+                : undefined,
+          }
+        : {};
+    const common = {
+      now,
+      labels: entry.labels,
+      facts: entry.facts,
+      expanded: expanded.has(expandKey),
+      onExpandedChange: (open: boolean) => onExpandedChange(expandKey, open),
+      detail: portsFor(entry),
+      ...reorderProps,
+    };
+    const body =
+      entry.type === "agentred" ? (
+        <DeviceRow
+          device={entry.row}
+          actions={actionsFor(entry.row)}
+          latestVersion={latestVersion}
+          {...common}
+        />
+      ) : entry.type === "desktop" ? (
+        <DesktopDeviceRow device={entry.account} {...common} />
+      ) : (
+        <DesktopDeviceRow
+          device={selfDevice(entry.fingerprint, entry.account, t)}
+          pinned={fp === pinnedFP}
+          {...common}
+        />
+      );
+    return (
+      <div key={rowKey} ref={(node) => registerRow(fp, node)}>
+        {body}
+      </div>
+    );
+  };
+
+  // 可拖动的设备连成一段放进 DndContext：账号设备顺序里的设备在 entries 里本来就排在
+  // 最前（本机固定时本机在它们之前），不在顺序里的行接在后面。
+  const sortableSet = new Set(sortableIDs);
+  const head = entries.filter((e) => pinnedFP && e.fingerprint === pinnedFP);
+  const sortableEntries = entries.filter(
+    (e) => e.reorderable && sortableSet.has(e.fingerprint),
+  );
+  const tail = entries.filter(
+    (e) => !head.includes(e) && !sortableEntries.includes(e),
+  );
+
+  return (
+    <div className="flex flex-col gap-2">
+      {page.prefs !== null ? (
+        <DeviceLocalFirstSwitch
+          checked={page.localFirst}
+          onCheckedChange={(on) => void page.setLocalFirst(on).catch(() => {})}
+        />
+      ) : null}
+      {head.map((e) => renderEntry(e))}
+      {sortableEntries.length > 0 ? (
+        <DeviceSortableList ids={sortableIDs} onMove={moveByID}>
+          {sortableEntries.map((e) => (
+            <SortableDevice key={e.fingerprint} id={e.fingerprint}>
+              {(drag) => renderEntry(e, drag)}
+            </SortableDevice>
+          ))}
+        </DeviceSortableList>
+      ) : null}
+      {tail.map((e) => renderEntry(e))}
+      <p role="status" data-testid="device-order-announcer" className="sr-only">
+        {announcement}
+      </p>
+    </div>
+  );
+}
+
+/** 本机那一行：账号清单里有就用它（名字、版本、系统），未登录账号时叫「本机」。 */
+function selfDevice(
+  fingerprint: string,
+  account: server_svc.Device | undefined,
+  t: (key: string) => string,
+): server_svc.Device {
+  if (account) return { ...account, isThisDevice: true };
+  return {
+    id: 0,
+    name: t("remoteDevices.thisDevice"),
+    kind: "desktop",
+    platform: "",
+    version: "",
+    fingerprint,
+    lastSeenAt: 0,
+    status: 0,
+    online: true,
+    isThisDevice: true,
+  };
+}

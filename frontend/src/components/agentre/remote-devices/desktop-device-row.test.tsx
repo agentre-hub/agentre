@@ -191,7 +191,9 @@ describe("DesktopDeviceRow", () => {
     expect(badge.className).not.toContain("status-error");
   });
 
-  it("given a desktop whose Agentre is not running, shows the App-not-running wording and is not expandable", async () => {
+  // spec 2026-11-25「设备页」:离线的设备照样展开看它最后一次上报的情况,但那台电脑上的
+  // Agentre 没开,就没有会话列表可取。
+  it("given a desktop whose Agentre is not running, says so and expands to its last report without asking it for sessions", async () => {
     render(
       <MemoryRouter>
         <DesktopDeviceRow
@@ -200,12 +202,12 @@ describe("DesktopDeviceRow", () => {
         />
       </MemoryRouter>,
     );
-    expect(screen.getByTestId("desktop-not-running").textContent).toContain(
-      "not running",
-    );
-    // 未运行不可展开：无展开按钮
-    expect(screen.queryByRole("button", { name: /expand/i })).toBeNull();
-    // 不会发起 PeerListSessions
+    expect(screen.getByText(/Agentre isn't running/)).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: /expand/i }));
+
+    expect(screen.getByTestId("device-facts-detail")).toBeTruthy();
+    expect(screen.queryByTestId("desktop-session-list")).toBeNull();
     expect(mockList).not.toHaveBeenCalled();
   });
 
@@ -218,9 +220,8 @@ describe("DesktopDeviceRow", () => {
         />
       </MemoryRouter>,
     );
-    expect(screen.getByText("This device")).toBeTruthy();
-    // 本机也是正在运行的桌面端，可展开列出会话（但绝不把本机当 peer 派活——那是
-    // 聊天侧 effectiveTarget.kind==="local" 保证的）。
+    expect(screen.getByText("This computer")).toBeTruthy();
+    // 本机也可展开，看它上报的情况；本机的会话就在这个应用里，不再经 peer 列一遍。
     expect(screen.getByRole("button", { name: /expand/i })).toBeTruthy();
   });
 
@@ -236,8 +237,8 @@ describe("DesktopDeviceRow", () => {
         />
       </MemoryRouter>,
     );
-    expect(screen.queryByTestId("desktop-not-running")).toBeNull();
-    // 本机在跑，就照常展得开它的会话。
+    expect(screen.queryByText(/Agentre isn't running/)).toBeNull();
+    // 本机在跑，照常展得开。
     expect(screen.getByRole("button", { name: /expand/i })).toBeTruthy();
   });
 
@@ -253,7 +254,7 @@ describe("DesktopDeviceRow", () => {
         />
       </MemoryRouter>,
     );
-    expect(screen.queryByText(/Last seen/)).toBeNull();
+    expect(screen.queryByText(/Last online/)).toBeNull();
   });
 
   // 反过来，离线时「上次在线」是这一行仅有的时间线索，必须还在。
@@ -266,6 +267,6 @@ describe("DesktopDeviceRow", () => {
         />
       </MemoryRouter>,
     );
-    expect(screen.getByText(/Last seen/)).toBeTruthy();
+    expect(screen.getByText(/Last online/)).toBeTruthy();
   });
 });

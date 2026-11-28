@@ -113,6 +113,30 @@ export { engineDeviceReasonText } from "./engine/engine-device-reason";
 // 同构的副本，收敛后两端同取包里这一份（见 src/components/agentre/__tests__/
 // shared-package-single-source.test.ts）。
 export { resolveExecutionDevice } from "./engine/device-identity";
+// 设置 › 设备页：行、展开的设备情况、本机优先开关与排序辅助（桌面端与控制台共用；拖动
+// 传感器、设备来源与写入都在宿主，经插槽 / DeviceDetailPorts 进来）。
+export { DeviceListRow } from "./device/device-list-row";
+export type { DeviceListRowProps } from "./device/device-list-row";
+export { DeviceFactsDetail } from "./device/device-facts-detail";
+export { DeviceLocalFirstSwitch } from "./device/device-local-first-switch";
+export { moveDeviceOrder } from "./device/device-order";
+export {
+  DEVICE_KNOWN_RUNTIMES,
+  deviceRuntimeLabel,
+  deviceRuntimeSummary,
+} from "./device/device-runtimes";
+export type {
+  DeviceACPEngineFactDTO,
+  DeviceDetailPorts,
+  DeviceFactsReportDTO,
+  DeviceKind,
+  DeviceListItemView,
+  DeviceLocalPathDTO,
+  DeviceRowDragBinding,
+  DeviceRuntimeFactDTO,
+  DeviceServiceEngineFactDTO,
+  DeviceSkillPacksDTO,
+} from "./device/types";
 // agent 调色板的 token 词汇表（与 tokens.css 同源）+ token → css 变量。
 export { agentColorOrder, tokenToCssColor } from "./lib/agent-color";
 export type { AgentColor } from "./lib/agent-color";

@@ -221,6 +221,9 @@ const HOST_CONSUMER_KEYS = [
   //   uiT("org.agent.execTargets.localMachine") / uiT("org.agent.execTargets.reasons.unpaired")
   "org.agent.execTargets.localMachine",
   "org.agent.execTargets.reasons.unpaired",
+  // frontend/src/components/agentre/remote-devices/device-list.tsx:
+  //   uiT("devices.order.moved")
+  "devices.order.moved",
 ];
 
 /** 包内所有 ts/tsx 里出现过的点分路径（含测试，排除 `src/i18n` 自身的示例）。 */

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, CircleCheck, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -20,16 +20,23 @@ import {
 } from "@agentre-hub/agentre-ui";
 import { classifyAppError, type AppError } from "@/lib/app-error";
 
-import { DesktopDeviceRow } from "./desktop-device-row";
+import { useDeviceFocusStore } from "../settings/device-focus";
+
 import { AgentredOnboarding } from "./agentred-onboarding";
-import { DeviceRow } from "./device-row";
+import { composeDeviceEntries } from "./device-entries";
+import { DeviceList } from "./device-list";
 import { hostOf } from "./format";
 import { LoginDialog } from "./login-dialog";
 import { RemovedDevices } from "./removed-devices";
 import { FailureCallout } from "../failure-toast";
 import { TLSTrustDialog } from "./tls-trust-dialog";
 import { useLatestAgentredVersion } from "./use-latest-agentred-version";
-import { useRemoteDevices, type DeviceView } from "./use-remote-devices";
+import { useDevicePage } from "./use-device-page";
+import {
+  useRemoteDevices,
+  type DeviceRowModel,
+  type DeviceView,
+} from "./use-remote-devices";
 import { useServerLogin } from "./use-server-login";
 
 // 规格「界面与交互 › 登录」: entry point for the standard device-authorization
@@ -180,6 +187,59 @@ export function RemoteDevicesPanel({
     return () => window.clearInterval(t);
   }, []);
 
+  // 设备页的另一半：账号设备顺序、本机优先开关、各设备上报的情况。配对或收编出新设备
+  // 时（行集合变了）顺序与情况跟着重读——新配对的设备追加在顺序末尾。
+  const page = useDevicePage();
+  const { reload: reloadPage } = page;
+  const rowKeys = devices.map((d) => d.key).join(",");
+  useEffect(() => {
+    if (loadState === "ready") void reloadPage();
+  }, [rowKeys, loadState, reloadPage]);
+
+  const entries = useMemo(
+    () =>
+      composeDeviceEntries({
+        prefs: page.prefs,
+        rows: devices,
+        account: { known: true, devices: accountDevices ?? [] },
+        facts: page.facts,
+      }),
+    [page.prefs, page.facts, devices, accountDevices],
+  );
+
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const setRowExpanded = useCallback((fingerprint: string, open: boolean) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (open) next.add(fingerprint);
+      else next.delete(fingerprint);
+      return next;
+    });
+  }, []);
+
+  // 引擎配置编辑框「各设备上」点了一台：展开它并滚进视野。请求只取一次，等那台设备
+  // 出现在列表里再取（配对行与顺序是分头到的）。
+  const rowNodes = useRef(new Map<string, HTMLElement>());
+  const registerRow = useCallback(
+    (fingerprint: string, node: HTMLElement | null) => {
+      if (!fingerprint) return;
+      if (node) rowNodes.current.set(fingerprint, node);
+      else rowNodes.current.delete(fingerprint);
+    },
+    [],
+  );
+  const focusRequest = useDeviceFocusStore((s) => s.fingerprint);
+  useEffect(() => {
+    if (!focusRequest || loadState !== "ready") return;
+    if (!entries.some((e) => e.fingerprint === focusRequest)) return;
+    const fingerprint = useDeviceFocusStore.getState().consume();
+    if (!fingerprint) return;
+    setRowExpanded(fingerprint, true);
+    rowNodes.current.get(fingerprint)?.scrollIntoView?.({ block: "nearest" });
+  }, [focusRequest, loadState, entries, setRowExpanded]);
+
   const onlineCount = devices.filter((d) => d.online).length;
   // 账号设备清单里的桌面端（R19）：不参与 LAN 配对行合并，单独作为可展开行。
   const desktopDevices = (accountDevices ?? []).filter(
@@ -196,6 +256,22 @@ export function RemoteDevicesPanel({
   const guideOpen = !hasDeviceRow || guideRequested;
   const reloadInBackground = () => {
     void reload().catch(() => {});
+  };
+  // 作用在 LAN 配对行上的那组动作；账号独有的行没有配对行，这组动作无处落脚。
+  const actionsFor = (d: DeviceRowModel) => {
+    // 用 const 接住,窄化才进得了下面那几个闭包。
+    const lan = d.lan;
+    if (!lan) return undefined;
+    // 「刷新直连」与「TLS 信任」作用在**直连地址**上,不是在配对行上:账号
+    // 收编来的行(IsRelayOnly)有配对行、url 却是空的,给了这两个动作等于让
+    // 用户去刷新一条不存在的直连 —— 点下去只会拿到一个无意义的失败。
+    const hasLanAddress = !!lan.url;
+    return {
+      onRefresh: hasLanAddress ? () => void refresh(lan.id) : undefined,
+      onRename: () => openRename(lan.id, lan.name),
+      onEditTLS: hasLanAddress ? () => setEditTLSFor(lan) : undefined,
+      onRemove: () => openRemove(lan),
+    };
   };
 
   if (loadState === "loading") {
@@ -305,52 +381,18 @@ export function RemoteDevicesPanel({
         </Alert>
       ) : null}
 
-      {devices.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          {devices.map((d) => {
-            // 用 const 接住,窄化才进得了下面那几个闭包。
-            const lan = d.lan;
-            // 「刷新直连」与「TLS 信任」作用在**直连地址**上,不是在配对行上:账号
-            // 收编来的行(IsRelayOnly)有配对行、url 却是空的,给了这两个动作等于让
-            // 用户去刷新一条不存在的直连 —— 点下去只会拿到一个无意义的失败。
-            const hasLanAddress = !!lan?.url;
-            return (
-              <DeviceRow
-                key={d.key}
-                device={d}
-                now={now}
-                actions={
-                  lan
-                    ? {
-                        onRefresh: hasLanAddress
-                          ? () => void refresh(lan.id)
-                          : undefined,
-                        onRename: () => openRename(lan.id, lan.name),
-                        onEditTLS: hasLanAddress
-                          ? () => setEditTLSFor(lan)
-                          : undefined,
-                        onRemove: () => openRemove(lan),
-                      }
-                    : undefined
-                }
-                latestVersion={latestVersion}
-              />
-            );
-          })}
-        </div>
-      ) : null}
+      <DeviceList
+        entries={entries}
+        page={page}
+        now={now}
+        latestVersion={latestVersion}
+        actionsFor={actionsFor}
+        expanded={expanded}
+        onExpandedChange={setRowExpanded}
+        registerRow={registerRow}
+      />
 
       <RemovedDevices devices={removedDevices} onRestore={restore} />
-
-      {desktopDevices.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          {/* 账号设备清单里 kind=desktop 的行（R19）：正在运行的桌面端可展开出会话
-              列表，未运行时按 R2 说明「Agentre 未运行」而不是「离线」。 */}
-          {desktopDevices.map((d) => (
-            <DesktopDeviceRow key={d.id} device={d} now={now} />
-          ))}
-        </div>
-      ) : null}
 
       <Dialog
         open={removeFor !== null}

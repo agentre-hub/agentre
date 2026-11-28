@@ -152,8 +152,9 @@ export function mergeDeviceSources(
     if (claimedFingerprints.has(acc.fingerprint)) continue;
     if (removed.has(acc.fingerprint)) continue;
     // kind=desktop 的机器由 DesktopDeviceRow 单独成行(R19),这里再出一行
-    // 就是同一台机器在面板上出现两次。
-    if (acc.kind === "desktop") continue;
+    // 就是同一台机器在面板上出现两次。cli 设备(agrctl login)不参与派发,
+    // 不进设备页(spec 2026-11-25「设备页」)。
+    if (acc.kind === "desktop" || acc.kind === "cli") continue;
     const relayReachable = acc.online;
     rows.push({
       key: `account:${acc.id}`,

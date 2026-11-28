@@ -1,6 +1,5 @@
 // frontend/src/components/agentre/remote-devices/device-row.tsx
 import { useState } from "react";
-import { Server } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
@@ -8,9 +7,15 @@ import {
   Badge,
   Button,
   copyTextWithToast,
+  DeviceListRow,
   formatRelativeTime,
+  type DeviceDetailPorts,
+  type DeviceListItemView,
+  type DeviceRowDragBinding,
 } from "@agentre-hub/agentre-ui";
 import { cn } from "@agentre-hub/agentre-ui";
+
+import type { device_facts_svc } from "../../../../wailsjs/go/models";
 
 import { useUpdateStore } from "@/stores/update-store";
 
@@ -55,6 +60,19 @@ type Props = {
    * 不传 / 空串 = 不知道:显示版本但不下判断,绝不借「没有徽标」冒充已是最新(决策 19)。
    */
   latestVersion?: string;
+  /** 账号设备顺序里这台设备的标签；不在顺序里的行没有。 */
+  labels?: string[];
+  /** 这台设备最后一次上报的情况。 */
+  facts?: device_facts_svc.DeviceFactsView;
+  /** 展开态由设备页统一持有（「各设备上」点一台会要求展开它）；不传时行自己记。 */
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
+  /** 拖动排序（账号设备顺序）：宿主的 useSortable 结果与方向键等价物。 */
+  drag?: DeviceRowDragBinding;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  /** 展开区的写入口（刷新、标签、CLI 路径）。 */
+  detail?: DeviceDetailPorts;
 };
 
 function tlsBadgeVariant(
@@ -80,13 +98,11 @@ function tlsBadgeLabel(mode: string, t: TFunction): string {
   }
 }
 
-function dotColor(device: DeviceRowModel): string {
-  if (device.lan?.lastError === "tofu_mismatch") return "bg-destructive";
+function hasPairingAlert(device: DeviceRowModel): boolean {
+  if (device.lan?.lastError === "tofu_mismatch") return true;
   // 协议不匹配不是「暂时不在线」:这台机器可能好好地在跑,只是桌面端已经够不着它,
   // 灰点会把它说成一次普通的掉线(决策 13 把强提示只留给「已经用不了」)。
-  if (isProtocolRefusal(device.lan?.lastError ?? "")) return "bg-destructive";
-  if (device.online) return "bg-status-running";
-  return "bg-muted-foreground";
+  return isProtocolRefusal(device.lan?.lastError ?? "");
 }
 
 // ── R15 可达路径 chip ───────────────────────────────────────────────────────
@@ -151,8 +167,23 @@ function SignedOutNote({ t }: { t: TFunction }) {
   );
 }
 
-export function DeviceRow({ device, now, actions, latestVersion }: Props) {
+export function DeviceRow({
+  device,
+  now,
+  actions,
+  latestVersion,
+  labels,
+  facts,
+  expanded,
+  onExpandedChange,
+  drag,
+  onMoveUp,
+  onMoveDown,
+  detail,
+}: Props) {
   const { t } = useTranslation();
+  const [ownExpanded, setOwnExpanded] = useState(false);
+  const isExpanded = expanded ?? ownExpanded;
   // LAN 配对行。undefined = 这一行只来自账号清单,没有本机配对行可依附。
   const lan = device.lan;
   const friendlyErr = friendlyLastError(lan?.lastError ?? "", t);
@@ -189,74 +220,61 @@ export function DeviceRow({ device, now, actions, latestVersion }: Props) {
       }
     : undefined;
 
+  const view: DeviceListItemView = {
+    fingerprint: lan?.daemonFingerprint || device.account?.fingerprint || "",
+    name: device.name,
+    kind: "agentred",
+    isSelf: false,
+    online: device.online,
+    lastSeenAt: device.lastSeenAt,
+    labels: labels ?? [],
+    version: version || device.account?.version || undefined,
+    platform: device.account?.platform || undefined,
+    facts: facts?.facts ?? null,
+    reportedAt: facts?.reportedAt ?? 0,
+  };
+
   return (
-    <div
-      data-testid="device-row"
-      className={`flex flex-col gap-1 rounded-md p-3 ${
-        isTofu ? "bg-destructive/5" : "bg-field-fill"
-      }`}
-    >
-      <div className="flex items-center gap-3">
-        <span
-          aria-label={
-            device.online
-              ? t("remoteDevices.status.online")
-              : t("remoteDevices.status.offline")
-          }
-          className={`h-2 w-2 rounded-full ${dotColor(device)}`}
-        />
-        <div className="flex h-7 w-7 items-center justify-center rounded-md bg-secondary">
-          <Server className="h-4 w-4" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="font-medium truncate">{device.name}</span>
-            {/* TLS 信任模式是配对行上的字段。 */}
-            {lan ? (
-              <Badge variant={tlsBadgeVariant(lan.tlsMode)}>
-                {tlsBadgeLabel(lan.tlsMode, t)}
-              </Badge>
-            ) : null}
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-            {version ? (
-              <>
-                <span className="font-mono">{version}</span>
-                <span>·</span>
-              </>
-            ) : null}
-            <span className="truncate">
-              {/* R15:地址位显示 LAN url,或中转路径在用时的「经中转」。账号独有的
-                  行没有 LAN 地址,中转就是它唯一的地址形态。 */}
-              {lan && !device.viaRelay
-                ? lan.url
-                : t("remoteDevices.status.viaRelay")}
-              {/* 在线时不报时间：在线徽标来自服务端 30 秒 TTL 的中继在线登记，而
-                  lastSeenAt 是中继保持着连接期间根本不刷新的库字段 —— 并排摆出来
-                  就成了「在线 · 1 小时前」。够得着这台机器时它上次什么时候连上的
-                  没人要问；够不着时这才是仅有的线索。 */}
-              {device.online ? null : (
-                <>
-                  <span className="mx-2">·</span>
-                  {device.lastSeenAt > 0
-                    ? t("remoteDevices.status.lastConnected", {
-                        time: formatRelativeTime(device.lastSeenAt, now, t),
-                      })
-                    : t("remoteDevices.status.neverConnected")}
-                </>
-              )}
-            </span>
-            <VersionBadge state={versionState} t={t} />
-          </div>
-        </div>
-        {device.paths.length > 0 ? (
-          <div className="flex shrink-0 items-center gap-1">
-            {device.paths.map((p) => (
-              <PathChip key={p.kind} path={p} t={t} />
-            ))}
-          </div>
-        ) : null}
-        {actions ? (
+    <DeviceListRow
+      testId="device-row"
+      device={view}
+      now={now}
+      expanded={isExpanded}
+      onExpandedChange={(open) => {
+        setOwnExpanded(open);
+        onExpandedChange?.(open);
+      }}
+      drag={drag}
+      onMoveUp={onMoveUp}
+      onMoveDown={onMoveDown}
+      alert={hasPairingAlert(device)}
+      detail={detail}
+      badges={
+        /* TLS 信任模式是配对行上的字段。 */
+        lan ? (
+          <Badge variant={tlsBadgeVariant(lan.tlsMode)}>
+            {tlsBadgeLabel(lan.tlsMode, t)}
+          </Badge>
+        ) : null
+      }
+      meta={
+        <>
+          <span aria-hidden="true">·</span>
+          <span className="truncate">
+            {/* R15:地址位显示 LAN url,或中转路径在用时的「经中转」。账号独有的
+                行没有 LAN 地址,中转就是它唯一的地址形态。 */}
+            {lan && !device.viaRelay
+              ? lan.url
+              : t("remoteDevices.status.viaRelay")}
+          </span>
+          <VersionBadge state={versionState} t={t} />
+          {device.paths.map((p) => (
+            <PathChip key={p.kind} path={p} t={t} />
+          ))}
+        </>
+      }
+      menu={
+        actions ? (
           <DeviceActionMenu
             onRefresh={actions.onRefresh}
             onRename={actions.onRename}
@@ -265,8 +283,9 @@ export function DeviceRow({ device, now, actions, latestVersion }: Props) {
             onTogglePortForward={() => setShowPortForward((s) => !s)}
             upgrade={upgradeItem}
           />
-        ) : null}
-      </div>
+        ) : null
+      }
+    >
       {device.signedOut ? <SignedOutNote t={t} /> : null}
       {versionState.kind === "protocol-mismatch" ? (
         <ProtocolTooOld t={t} />
@@ -295,6 +314,6 @@ export function DeviceRow({ device, now, actions, latestVersion }: Props) {
           }
         />
       ) : null}
-    </div>
+    </DeviceListRow>
   );
 }

@@ -55,13 +55,9 @@
       "pairing": "Pairing..."
     },
     "desktop": {
-      "kindBadge": "Desktop",
-      "lastSeen": "Last seen {{time}}",
       "loadMoreSessions": "Load more",
       "loadingSessions": "Loading sessions…",
       "noSessions": "This desktop has no sessions yet",
-      "notRunning": "Agentre is not running on this computer",
-      "running": "Running",
       "session": {
         "failed": "Failed",
         "idle": "Idle",
@@ -69,8 +65,6 @@
         "running": "Running",
         "waiting": "Waiting for input"
       },
-      "sessionsToggleAria": "Expand/collapse this desktop's sessions",
-      "thisDevice": "This device",
       "untitledSession": "Untitled session"
     },
     "errors": {
@@ -167,9 +161,9 @@
       }
     },
     "panel": {
-      "description": "Manage remote agentred compute nodes: desktop remote driver, direct LAN connections, and Cloud relay across networks.",
+      "description": "Every device that can run sessions for this account: this computer, your other desktops and agentred. The order here is the account's device order.",
       "stats": "{{paired}} paired · {{online}} online",
-      "title": "Remote"
+      "title": "Devices"
     },
     "path": {
       "inUseAria": "{{path}} · In use",
@@ -204,9 +198,6 @@
     },
     "status": {
       "lastConnected": "Last connected {{time}}",
-      "neverConnected": "Never connected",
-      "offline": "Offline",
-      "online": "Online",
       "viaRelay": "Via relay"
     },
     "thisDevice": "This device",

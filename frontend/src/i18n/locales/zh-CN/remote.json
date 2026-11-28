@@ -55,13 +55,9 @@
       "pairing": "配对中…"
     },
     "desktop": {
-      "kindBadge": "桌面端",
-      "lastSeen": "上次在线 {{time}}",
       "loadMoreSessions": "加载更多",
       "loadingSessions": "正在加载会话…",
       "noSessions": "这台桌面端上还没有会话",
-      "notRunning": "这台电脑上的 Agentre 没有运行",
-      "running": "正在运行",
       "session": {
         "failed": "出错",
         "idle": "空闲",
@@ -69,8 +65,6 @@
         "running": "运行中",
         "waiting": "等待输入"
       },
-      "sessionsToggleAria": "展开/收起这台桌面端的会话",
-      "thisDevice": "本机",
       "untitledSession": "未命名会话"
     },
     "errors": {
@@ -167,9 +161,9 @@
       }
     },
     "panel": {
-      "description": "管理远程 agentred 计算节点 — desktop 远程驱动；LAN 同网段直连，Cloud 中转跨网段。",
+      "description": "账号下能跑会话的设备：这台电脑、其它桌面端与 agentred。这里的顺序就是账号的设备顺序。",
       "stats": "{{paired}} 已配对 · {{online}} 在线",
-      "title": "远端"
+      "title": "设备"
     },
     "path": {
       "inUseAria": "{{path}} · 在用",
@@ -204,9 +198,6 @@
     },
     "status": {
       "lastConnected": "上次连接 {{time}}",
-      "neverConnected": "尚未连接",
-      "offline": "离线",
-      "online": "在线",
       "viaRelay": "经中转"
     },
     "thisDevice": "本机",

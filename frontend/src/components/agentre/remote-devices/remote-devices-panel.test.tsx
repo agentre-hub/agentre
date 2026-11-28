@@ -43,6 +43,18 @@ vi.mock("../../../../wailsjs/go/app/App", () => ({
   ServerOffline: vi.fn().mockResolvedValue(false),
   // 账号清单里 kind=desktop 的行(R19)展开时才会调它;这里只为让模块解析得到。
   PeerListSessions: vi.fn().mockResolvedValue({ sessions: [] }),
+  // 设备页的账号设备顺序与设备情况(spec 2026-11-25「设备页」)由
+  // remote-devices-panel-device-page.test.tsx 覆盖;这里让顺序读不到,行仍按配对行与
+  // 账号清单出现。
+  ListDevicePrefs: vi.fn().mockRejectedValue(new Error("no prefs")),
+  ReorderDevices: vi.fn(),
+  UpdateDeviceLabels: vi.fn(),
+  SetDeviceLocalFirst: vi.fn(),
+  GetDeviceCLIPath: vi.fn().mockResolvedValue(""),
+  SetDeviceCLIPath: vi.fn(),
+  ListDeviceFacts: vi.fn().mockResolvedValue([]),
+  RefreshDeviceFacts: vi.fn(),
+  ListEngineProfiles: vi.fn().mockResolvedValue({ items: [] }),
 }));
 
 vi.mock("../../../../wailsjs/runtime/runtime", () => ({
