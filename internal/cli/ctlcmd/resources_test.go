@@ -259,13 +259,13 @@ func TestGet_GivenProviderThenMaskedKeyModelsAndReferences(t *testing.T) {
 			Key string `json:"key"`
 		} `json:"models"`
 		References struct {
-			AgentBackends int `json:"agentBackends"`
+			EngineProfiles int `json:"engineProfiles"`
 		} `json:"references"`
 	}
 	if err := json.Unmarshal([]byte(r.stdout), &got); err != nil {
 		t.Fatal(err)
 	}
-	if !got.APIKeySet || got.DefaultModel != "openai/gpt-5.1" || len(got.Models) != 2 || got.References.AgentBackends != 2 {
+	if !got.APIKeySet || got.DefaultModel != "openai/gpt-5.1" || len(got.Models) != 2 || got.References.EngineProfiles != 2 {
 		t.Fatalf("json = %+v", got)
 	}
 	assertNoKeyCharacters(t, r.stdout)

@@ -41,7 +41,6 @@ func startupServe(conn *websocket.Conn, reply func(runtimeRequestFrame) map[stri
 
 func startupBackend() *agent_backend_entity.AgentBackend {
 	return &agent_backend_entity.AgentBackend{
-		ID:                  7,
 		Type:                string(agent_backend_entity.TypeOpenClaw),
 		OpenClawSessionMode: agent_backend_entity.OpenClawSessionPerAgentRESession,
 	}
@@ -73,7 +72,7 @@ func TestRun_ApprovalListErrorDoesNotAbortTurn(t *testing.T) {
 
 	rt := New(runtimeResolver(t, gatewayURL))
 	events, result, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		SessionID: 1, Backend: startupBackend(), UserText: "hello",
+		SessionID: 1, Backend: startupBackend(), EngineProfileID: 7, UserText: "hello",
 	})
 
 	require.NoError(t, err)
@@ -99,7 +98,7 @@ func TestRun_CancelDuringStartupReturnsErrAborted(t *testing.T) {
 	}()
 
 	_, _, err := rt.Run(ctx, agentruntime.RunRequest{
-		SessionID: 2, Backend: startupBackend(), UserText: "hello",
+		SessionID: 2, Backend: startupBackend(), EngineProfileID: 7, UserText: "hello",
 	})
 
 	assert.True(t, errors.Is(err, agentruntime.ErrAborted), "want ErrAborted, got %v", err)

@@ -122,7 +122,7 @@ func TestRuntimeYieldedTurnStaysRunningUntilFollowUpRunEnds(t *testing.T) {
 		})
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 61, UserText: "spawn a subagent and wait",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 61, UserText: "spawn a subagent and wait",
 		})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)
@@ -159,7 +159,7 @@ func TestRuntimeAbortDuringYieldedTurn(t *testing.T) {
 		})
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 62, UserText: "yield then stop",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 62, UserText: "yield then stop",
 		})
 		require.NoError(t, err)
 		requested, ok := nextEvent(t, events).(agentruntime.ExecApprovalRequested)
@@ -197,7 +197,7 @@ func TestRuntimeAbortDuringYieldedTurn(t *testing.T) {
 		})
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 63, UserText: "yield then stop the follow-up",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 63, UserText: "yield then stop the follow-up",
 		})
 		require.NoError(t, err)
 		assert.Equal(t, agentruntime.TextDelta{Text: "working"}, nextEvent(t, events))
@@ -241,7 +241,7 @@ func TestRuntimeReconnectDuringYieldedTurn(t *testing.T) {
 		})
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 64, UserText: "yield then lose the connection",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 64, UserText: "yield then lose the connection",
 		})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)
@@ -268,7 +268,7 @@ func TestRuntimeReconnectDuringYieldedTurn(t *testing.T) {
 		})
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 65, UserText: "yield, stream, reconnect",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 65, UserText: "yield, stream, reconnect",
 		})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)
@@ -286,7 +286,7 @@ func TestRuntimeReconnectDuringYieldedTurn(t *testing.T) {
 		})
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 66, UserText: "yield while offline",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 66, UserText: "yield while offline",
 		})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)
@@ -321,7 +321,7 @@ func TestRuntimeYieldObservedByAgentWaitOnLiveConnection(t *testing.T) {
 		})
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 67, UserText: "spawn a subagent and yield",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 67, UserText: "spawn a subagent and yield",
 		})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)

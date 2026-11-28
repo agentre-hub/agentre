@@ -55,7 +55,7 @@ func TestRunStartsTurnThroughChatSend(t *testing.T) {
 
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 80, UserText: "start me through chat.send",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 80, UserText: "start me through chat.send",
 		})
 		require.NoError(t, err)
 		_ = collectRuntimeEvents(t, events)
@@ -111,7 +111,7 @@ func TestRunStartsTurnThroughChatSend(t *testing.T) {
 
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 81, UserText: "adopt the canonical key",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 81, UserText: "adopt the canonical key",
 		})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)
@@ -161,7 +161,7 @@ func TestRunStartsTurnThroughChatSend(t *testing.T) {
 
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 82, UserText: "approval first",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 82, UserText: "approval first",
 		})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)
@@ -210,7 +210,7 @@ func TestRunStartsTurnThroughChatSend(t *testing.T) {
 		defer cancel()
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(ctx, agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 83, UserText: "admin model override",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 83, UserText: "admin model override",
 		})
 		require.NoError(t, err)
 		_ = collectRuntimeEvents(t, events)
@@ -266,7 +266,7 @@ func TestRunSubscribesBeforeChatSend(t *testing.T) {
 
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 84, UserText: "subscribe first",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 84, UserText: "subscribe first",
 		})
 		require.NoError(t, err)
 		_ = collectRuntimeEvents(t, events)
@@ -313,7 +313,7 @@ func TestRunSubscribesBeforeChatSend(t *testing.T) {
 
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 85, UserText: "legacy gateway",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 85, UserText: "legacy gateway",
 		})
 		require.NoError(t, err)
 		_ = collectRuntimeEvents(t, events)

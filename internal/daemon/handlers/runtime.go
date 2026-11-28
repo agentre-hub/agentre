@@ -566,6 +566,11 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	if bt == agent_backend_entity.TypeOpenClaw {
 		return nil, errors.New("openclaw backend not supported in agentred: remote secret enrollment is unavailable")
 	}
+	// agentred 只存 Hermes 的登录、测连接(见 runtime_imports_test),不跑 hermes runtime;
+	// 派发同样不会把 hermes 放到 agentred 上(dispatch.ReasonRuntimeDesktopOnly)。
+	if bt == agent_backend_entity.TypeHermes {
+		return nil, errors.New("hermes backend not supported in agentred")
+	}
 	// 本轮有效思考力度作为**独立 run 参数**过线(规格决策 4):浏览器发的是空壳
 	// 引擎配置,塞进负载里那条路上恒为空。非空即胜过负载上那一格,合成结果落在**本轮
 	// backend 副本**上(决策 3),下游 launchIdentity 与各 runtime 的 session 构造

@@ -19,9 +19,10 @@
 // 默认设备未通过检查时自动退回下一级,不阻塞。
 //
 // 检查按下列顺序,第一条不满足的作为原因:在线 › 桌面端 Agentre 在运行 › 本机配对了
-// 这台 agentred(RequiresPairing) › 成员约束 › 设备类型支持该运行时(builtin/openclaw
-// 仅桌面端) › 装了运行时且版本够(acp 看该引擎配置的命令能否解析;builtin、hermes、
-// openclaw 没有本机 CLI,跳过) › 模型来源可用(原生登录:LoginUnknown 视为可用;供应商:
+// 这台 agentred(RequiresPairing) › 成员约束 › 设备类型支持该运行时(builtin、hermes、
+// openclaw 仅桌面端:agentred 能存后两者的凭据、测连接,但不跑这两种运行时) › 装了
+// 运行时且版本够(acp 看该引擎配置的命令能否解析;builtin、hermes、openclaw 没有本机
+// CLI,跳过) › 模型来源可用(原生登录:LoginUnknown 视为可用;供应商:
 // 设备在其「谁能连到」内) › hermes/openclaw 存有该引擎配置的凭据 › 绑定项目时有项目
 // 路径。技能包是否装齐不参与判定。
 package dispatch
@@ -285,7 +286,7 @@ func check(in Input, d Device) Reason {
 	if r := checkConstraint(in.Constraint, d); r.Code != ReasonNone {
 		return r
 	}
-	if d.Kind != KindDesktop && (rt == runtimeBuiltin || rt == runtimeOpenClaw) {
+	if d.Kind != KindDesktop && (rt == runtimeBuiltin || rt == runtimeHermes || rt == runtimeOpenClaw) {
 		return Reason{Code: ReasonRuntimeDesktopOnly, Runtime: rt}
 	}
 	external := rt == runtimeBuiltin || rt == runtimeHermes || rt == runtimeOpenClaw

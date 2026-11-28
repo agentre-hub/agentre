@@ -201,9 +201,13 @@ func runtimeResolver(t *testing.T, gatewayURL string) ConfigResolver {
 	})
 }
 
+// runtimeEngineProfileID 是测试轮次钉住的引擎配置 id:请求的网关会话 key 由它推导。
+const runtimeEngineProfileID int64 = 12
+
+// runtimeBackend 是引擎配置摊成的后端视图:与运行时实际收到的一样,没有后端 ID。
 func runtimeBackend() *agent_backend_entity.AgentBackend {
 	return &agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeOpenClaw), Name: "OpenClaw",
+		Type: string(agent_backend_entity.TypeOpenClaw), Name: "OpenClaw",
 		OpenClawGatewayURL: "ws://127.0.0.1:18789", OpenClawAgentID: "main",
 		OpenClawDefaultModel: "anthropic/claude-sonnet-4-6",
 		OpenClawSessionMode:  agent_backend_entity.OpenClawSessionPerAgentRESession,
@@ -268,7 +272,7 @@ func TestRuntimeRunsSelfFingerprintBackendLocally(t *testing.T) {
 	selfBackend := runtimeBackend()
 	selfBackend.DeviceFingerprint = "sha256:self"
 	events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: selfBackend, SessionID: 44, UserText: "run locally",
+		Backend: selfBackend, EngineProfileID: runtimeEngineProfileID, SessionID: 44, UserText: "run locally",
 	})
 	require.NoError(t, err, "self-fingerprint OpenClaw backend must dial the local gateway, not be rejected as remote")
 	_ = collectRuntimeEvents(t, events)
@@ -303,7 +307,7 @@ func TestRuntimeOmitsModelOverrideWithoutAdminScope(t *testing.T) {
 
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 44, UserText: "inherit the configured model",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 44, UserText: "inherit the configured model",
 		})
 		require.NoError(t, err)
 		_ = collectRuntimeEvents(t, events)
@@ -353,7 +357,7 @@ func TestRuntimeAdoptsCanonicalSessionKeyFromAcceptedResponse(t *testing.T) {
 		defer cancel()
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(ctx, agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 45, UserText: "canonicalize this session",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 45, UserText: "canonicalize this session",
 		})
 		require.NoError(t, err)
 		assert.Equal(t, canonicalSessionKey, result.ProviderSessionID)
@@ -409,7 +413,7 @@ func TestRuntimeExecApprovalUsesGatewayDecisionsAndDoesNotFinishTheExec(t *testi
 
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), SessionID: 39, UserText: "run a command",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 39, UserText: "run a command",
 	})
 	require.NoError(t, err)
 	<-approvalSent
@@ -474,7 +478,7 @@ func TestRuntimeExecApprovalTreatsExpiredAndRacingResolutionsAsIdempotentTermina
 			})
 		})
 		runtime := New(runtimeResolver(t, gatewayURL))
-		events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), SessionID: 40, UserText: "expired"})
+		events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 40, UserText: "expired"})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)
 		require.Len(t, collected, 2)
@@ -513,7 +517,7 @@ func TestRuntimeExecApprovalTreatsExpiredAndRacingResolutionsAsIdempotentTermina
 			})
 		})
 		runtime := New(runtimeResolver(t, gatewayURL))
-		events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), SessionID: 41, UserText: "race"})
+		events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 41, UserText: "race"})
 		require.NoError(t, err)
 		<-approvalSent
 		_, ok := (<-events).(agentruntime.ExecApprovalRequested)
@@ -555,7 +559,7 @@ func TestRuntimeExecApprovalExpiresWhileGatewayRemainsConnected(t *testing.T) {
 
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), SessionID: 43, UserText: "wait for approval expiry",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 43, UserText: "wait for approval expiry",
 	})
 	require.NoError(t, err)
 	requested, ok := (<-events).(agentruntime.ExecApprovalRequested)
@@ -622,7 +626,7 @@ func TestRuntimeExecApprovalReconnectListRestoresPendingWithoutReplayingTurn(t *
 		})
 	})
 	runtime := New(runtimeResolver(t, gatewayURL))
-	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), SessionID: 42, UserText: "reconnect approval"})
+	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 42, UserText: "reconnect approval"})
 	require.NoError(t, err)
 	collected := collectRuntimeEvents(t, events)
 	require.Len(t, collected, 3)
@@ -661,12 +665,44 @@ func TestRuntimeRunsEngineProfileViewWithoutBackendID(t *testing.T) {
 	}))
 
 	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: view, SessionID: 35, AgentID: 8, UserText: "hello",
+		Backend: view, EngineProfileID: runtimeEngineProfileID, SessionID: 35, AgentID: 8, UserText: "hello",
 	})
 	require.NoError(t, err)
 	collectRuntimeEvents(t, events)
 	require.NotNil(t, resolved)
 	assert.Equal(t, "profile-openclaw", resolved.SyncID)
+}
+
+// Given 一轮用的是引擎配置摊成的后端视图（ID 恒为零），且会话还没有持久化的网关会话 key，
+// When 同一个会话 id 分别钉在两份引擎配置上起轮，Then 请求的会话 key 按引擎配置 id 区分
+// （agentre:<engineProfileID>:<sessionID>），不会都落成 agentre:0:<sessionID> 撞进同一个
+// 网关会话。已有网关会话的会话不走这条推导：它们带着持久化的 provider_session_id 续上。
+func TestRuntimeDerivesSessionKeyFromEngineProfileID(t *testing.T) {
+	keys := make(chan string, 2)
+	gatewayURL := runtimeGateway(t, func(conn *websocket.Conn, connection int) {
+		runtimeHandshake(t, conn, connection)
+		request := runtimeReadTurnRequest(t, conn)
+		var params runtimeAgentParams
+		require.NoError(t, json.Unmarshal(request.Params, &params))
+		keys <- params.SessionKey
+		runtimeWrite(t, conn, map[string]any{"type": "res", "id": request.ID, "ok": true, "payload": map[string]any{"runId": params.IdempotencyKey, "status": "accepted"}})
+		runtimeWrite(t, conn, map[string]any{"type": "event", "event": "agent", "seq": 2, "payload": map[string]any{"runId": params.IdempotencyKey, "sessionKey": params.SessionKey, "seq": 1, "stream": "lifecycle", "ts": 1, "data": map[string]any{"phase": "end"}}})
+		<-time.After(100 * time.Millisecond)
+	})
+	runtime := New(runtimeResolver(t, gatewayURL))
+	for _, profileID := range []int64{21, 22} {
+		view := runtimeBackend()
+		view.ID = 0
+		view.SyncID = fmt.Sprintf("profile-%d", profileID)
+		events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
+			Backend: view, EngineProfileID: profileID, SessionID: 35, AgentID: 8, UserText: "hello",
+		})
+		require.NoError(t, err)
+		collectRuntimeEvents(t, events)
+	}
+	// chat.send 带的是订阅应答里规范化后的 key(agent:<agentId>:<请求 key>)。
+	assert.Equal(t, "agent:main:agentre:21:35", <-keys)
+	assert.Equal(t, "agent:main:agentre:22:35", <-keys)
 }
 
 func TestRuntimeStreamsTurnAndCreatesStableSessionMapping(t *testing.T) {
@@ -697,7 +733,7 @@ func TestRuntimeStreamsTurnAndCreatesStableSessionMapping(t *testing.T) {
 
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), SessionID: 34, AgentID: 8, UserText: "hello",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 34, AgentID: 8, UserText: "hello",
 	})
 	require.NoError(t, err)
 	collected := collectRuntimeEvents(t, events)
@@ -758,7 +794,7 @@ func TestRuntimeReusesProviderSessionAndIsolatesRunEvents(t *testing.T) {
 	})
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), SessionID: 35, ProviderSessionID: "openclaw:existing-session", UserText: "next",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 35, ProviderSessionID: "openclaw:existing-session", UserText: "next",
 	})
 	require.NoError(t, err)
 	collected := collectRuntimeEvents(t, events)
@@ -791,7 +827,7 @@ func TestRuntimeAbortIsIdempotentAndDistinctFromCompletion(t *testing.T) {
 	})
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), SessionID: 36, UserText: "long task",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 36, UserText: "long task",
 	})
 	require.NoError(t, err)
 	_, abortErr := runtime.Abort(context.Background(), 36, 0)
@@ -846,7 +882,7 @@ func TestRuntimeReconcilesAfterDisconnectWithoutResubmittingUserMessage(t *testi
 	})
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), SessionID: 37, UserText: "submit once",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 37, UserText: "submit once",
 	})
 	require.NoError(t, err)
 	collected := collectRuntimeEvents(t, events)
@@ -872,7 +908,7 @@ func TestRuntimeSurfacesTerminalGatewayError(t *testing.T) {
 	})
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), SessionID: 38, UserText: "fail",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 38, UserText: "fail",
 	})
 	require.NoError(t, err)
 	collected := collectRuntimeEvents(t, events)

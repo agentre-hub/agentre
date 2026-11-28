@@ -89,7 +89,7 @@ func TestRunPublishesSessionUsageWhenGatewayOmitsUsageFrames(t *testing.T) {
 		defer cancel()
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(ctx, agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 70, UserText: "how many tokens?",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 70, UserText: "how many tokens?",
 		})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)
@@ -144,7 +144,7 @@ func TestRunSkipsSessionUsageWhenGatewayDoesNotAdvertiseIt(t *testing.T) {
 		defer cancel()
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(ctx, agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 71, UserText: "no describe here",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 71, UserText: "no describe here",
 		})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)
@@ -195,7 +195,7 @@ func TestRunKeepsTurnHealthyWhenSessionDescribeFails(t *testing.T) {
 		defer cancel()
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(ctx, agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 72, UserText: "describe fails",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 72, UserText: "describe fails",
 		})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)
@@ -264,7 +264,7 @@ func TestSessionUsageWaitsForFreshRecord(t *testing.T) {
 
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), SessionID: 90, UserText: "fresh usage please",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 90, UserText: "fresh usage please",
 		})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)

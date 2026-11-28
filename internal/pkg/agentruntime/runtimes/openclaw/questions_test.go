@@ -115,7 +115,7 @@ func TestRuntimeQuestionBecomesCardAndAnswerSendsPerQuestionArrays(t *testing.T)
 
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), SessionID: 81, UserText: "deploy it",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 81, UserText: "deploy it",
 	})
 	require.NoError(t, err)
 	<-questionSent
@@ -203,7 +203,7 @@ func TestRuntimeQuestionSkipSendsCancel(t *testing.T) {
 	})
 
 	runtime := New(runtimeResolver(t, gatewayURL))
-	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), SessionID: 82, UserText: "ask me"})
+	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 82, UserText: "ask me"})
 	require.NoError(t, err)
 	<-questionSent
 	_, ok := nextRuntimeEvent(t, events).(agentruntime.UserAskRequest)
@@ -252,7 +252,7 @@ func TestRuntimeQuestionWithdrawnExpiredAnsweredElsewhereAndTurnEnd(t *testing.T
 	})
 
 	runtime := New(runtimeResolver(t, gatewayURL))
-	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), SessionID: 83, UserText: "ask me"})
+	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 83, UserText: "ask me"})
 	require.NoError(t, err)
 	<-questionsSent
 	for range 4 {
@@ -310,7 +310,7 @@ func TestRuntimeQuestionAnswerRacingGatewayTerminalConverges(t *testing.T) {
 	})
 
 	runtime := New(runtimeResolver(t, gatewayURL))
-	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), SessionID: 84, UserText: "ask me"})
+	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 84, UserText: "ask me"})
 	require.NoError(t, err)
 	<-questionSent
 	_, ok := nextRuntimeEvent(t, events).(agentruntime.UserAskRequest)
@@ -374,7 +374,7 @@ func TestRuntimeReconnectReconcilesQuestions(t *testing.T) {
 	})
 
 	runtime := New(runtimeResolver(t, gatewayURL))
-	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), SessionID: 85, UserText: "reconnect questions"})
+	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 85, UserText: "reconnect questions"})
 	require.NoError(t, err)
 	collected := collectRuntimeEvents(t, events)
 	require.Len(t, collected, 5)

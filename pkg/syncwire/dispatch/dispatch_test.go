@@ -73,6 +73,12 @@ func TestEvaluate_Checks(t *testing.T) {
 			in.Engine.Runtime = "builtin"
 			d.Kind = dispatch.KindAgentred
 		}, dispatch.Reason{Code: dispatch.ReasonRuntimeDesktopOnly, Runtime: "builtin"}},
+		// agentred 能存 Hermes 的登录并测连接,但不跑 hermes runtime:存着凭据也不能派过去。
+		{"hermes on agentred with credential", func(in *dispatch.Input, d *dispatch.Device) {
+			in.Engine.Runtime = "hermes"
+			d.Kind = dispatch.KindAgentred
+			d.Credentials = map[string]bool{"e1": true}
+		}, dispatch.Reason{Code: dispatch.ReasonRuntimeDesktopOnly, Runtime: "hermes"}},
 		{"runtime missing", func(_ *dispatch.Input, d *dispatch.Device) { d.Runtimes = nil },
 			dispatch.Reason{Code: dispatch.ReasonRuntimeMissing, Runtime: "claude-code"}},
 		{"runtime not found", func(_ *dispatch.Input, d *dispatch.Device) {
@@ -150,9 +156,8 @@ func TestEvaluate_PassingVariants(t *testing.T) {
 		in.Providers = map[string]dispatch.ProviderReach{"p": {Devices: []string{"a"}}}
 		assert.Equal(t, "a", dispatch.Evaluate(in).Chosen)
 	})
-	t.Run("hermes with credential on agentred", func(t *testing.T) {
+	t.Run("hermes with credential on desktop", func(t *testing.T) {
 		d := okDevice("a")
-		d.Kind = dispatch.KindAgentred
 		d.Credentials = map[string]bool{"e1": true}
 		in := baseInput(d)
 		in.Engine.Runtime = "hermes"

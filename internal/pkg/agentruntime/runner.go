@@ -349,7 +349,8 @@ type RunRequest struct {
 	CLIModel     string
 	Backend      *agent_backend_entity.AgentBackend
 	// EngineProfileID 是这一轮钉住的引擎配置（spec 2026-11-25 决策 10）；Backend 此时是它摊成
-	// 的后端视图。0 = 这一轮跑在一行旧后端上。只有远端 runtime 读它（runtime.run 带引擎配置）。
+	// 的后端视图。读它的有远端 runtime（runtime.run 带引擎配置）与 OpenClaw（头一轮按它推导
+	// 网关会话 key，后端视图的 ID 恒为零）。
 	EngineProfileID int64
 	Provider        *llm_provider_entity.LLMProvider // 可为 nil（CLI 后端走自身 login）
 	// Effective 是本轮执行侧唯一解析结果（EffectiveLLMConfig v1 seam）。

@@ -337,7 +337,7 @@ func eventError(prefix, message string) error {
 
 // matchesSession 判断一条帧是否属于本轮。网关把请求 key 规范化成
 // agent:<agentId>:<key>,而 chat.send 的应答不回报规范化结果 —— 认领之前用后缀
-// 匹配认自己的会话(请求 key 形如 agentre:<backendID>:<sessionID>,全局唯一)。
+// 匹配认自己的会话(请求 key 形如 agentre:<engineProfileID>:<sessionID>,本机唯一)。
 func (a *activeTurn) matchesSession(key string) bool {
 	key = strings.TrimSpace(key)
 	if key == "" || key == a.sessionKey {

@@ -290,8 +290,9 @@ func (c *catalog) modelPath(id int64) string {
 
 // ─── JSON views：字段名与 create/update 的 flag 对应，引用显示为名字 / 路径 ───
 
+// references 计数引用这个资源的引擎配置(线上字段仍叫 backend_refs)。
 type references struct {
-	AgentBackends int32 `json:"agentBackends"`
+	EngineProfiles int32 `json:"engineProfiles"`
 }
 
 type agentView struct {
@@ -410,7 +411,7 @@ func (c *catalog) view(r *agentrewire.CtlResource, detail bool) any {
 		x := d.Provider
 		v := providerView{ID: x.GetId(), Name: x.GetName(), Type: x.GetType(), BaseURL: x.GetBaseUrl(), Enabled: x.GetEnabled(),
 			APIKeySet: x.GetApiKeySet(), DefaultModel: c.defaultModelID(x), Models: []providerModelView{},
-			References: references{AgentBackends: x.GetBackendRefs()}}
+			References: references{EngineProfiles: x.GetBackendRefs()}}
 		for _, m := range c.modelsOf(x.GetId()) {
 			v.Models = append(v.Models, providerModelView{ModelID: m.GetModelId(), ContextWindow: m.GetContextWindow(), Enabled: m.GetEnabled()})
 		}
@@ -419,7 +420,7 @@ func (c *catalog) view(r *agentrewire.CtlResource, detail bool) any {
 		x := d.Model
 		v := modelView{ID: x.GetId(), Provider: c.path(agentrewire.CtlKind_CTL_KIND_PROVIDER, x.GetProviderId()),
 			ModelID: x.GetModelId(), Name: x.GetName(), ContextWindow: x.GetContextWindow(), MaxOutput: x.GetMaxOutput(),
-			Enabled: x.GetEnabled(), Default: x.GetIsDefault(), References: references{AgentBackends: x.GetBackendRefs()}}
+			Enabled: x.GetEnabled(), Default: x.GetIsDefault(), References: references{EngineProfiles: x.GetBackendRefs()}}
 		if detail {
 			v.Key = x.GetKey()
 		}

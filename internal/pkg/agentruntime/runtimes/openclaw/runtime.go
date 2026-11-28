@@ -140,9 +140,12 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 	default:
 	}
 
+	// 已有网关会话的会话带着持久化的 key 续上;只有头一轮才推导。推导用这一轮钉住的引擎
+	// 配置 id:引擎配置摊成的后端视图 ID 恒为零,按它推导会让同一会话 id 在不同配置上
+	// 撞成同一个 key。
 	sessionKey := strings.TrimSpace(req.ProviderSessionID)
 	if sessionKey == "" {
-		sessionKey = fmt.Sprintf("agentre:%d:%d", req.Backend.ID, req.SessionID)
+		sessionKey = fmt.Sprintf("agentre:%d:%d", req.EngineProfileID, req.SessionID)
 	}
 	runID := uuid.NewString()
 	agentID := strings.TrimSpace(req.Backend.OpenClawAgentID)

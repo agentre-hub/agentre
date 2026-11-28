@@ -1523,6 +1523,18 @@ func TestRuntime_Run_BuiltinBackend_Rejected(t *testing.T) {
 	require.Error(t, err)
 }
 
+// agentred 能存 Hermes 的登录并测连接,但不跑 hermes runtime:即使注册表能解出一个
+// runtime(这里的 fullRT 对任何类型都应答),Run 也要在边界上明确拒掉,而不是开起一轮。
+func TestRuntime_Run_HermesBackend_Rejected(t *testing.T) {
+	ctx, _, _, _, h := setupRuntimeTest(t, &fullRT{})
+	be := agent_backend_entity.AgentBackend{ID: 9, Type: string(agent_backend_entity.TypeHermes)}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
+		EngineProfile: engineProfileProto(t, be), ConversationId: convID(92), UserText: "hi",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "hermes backend not supported in agentred")
+}
+
 func TestRuntime_Run_OpenClawRemoteSecretUnavailable(t *testing.T) {
 	ctx, _, _, _, h := setupRuntimeTest(t, nil)
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{

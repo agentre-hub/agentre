@@ -76,12 +76,12 @@ shown by `get` only.
   "apiKeySet": true,
   "defaultModel": "openai/gpt-5.1",
   "models": [ { "modelId": "openai/gpt-5.1", "contextWindow": 400000, "enabled": true } ],
-  "references": { "agentBackends": 2 }
+  "references": { "engineProfiles": 2 }
 }
 ```
 
 Field names match the create/update flags. References to other resources are printed as
-paths you can pass straight back to a flag; `references.agentBackends` counts the engine
+paths you can pass straight back to a flag; `references.engineProfiles` counts the engine
 profiles that use the provider. API keys are never printed — `apiKeySet` says whether one is
 set; `list providers` shows the same state in its last column: `set` or `-`.
 `get agent` prints `engine` (the engine profile the agent runs with) and `engineFollows`
