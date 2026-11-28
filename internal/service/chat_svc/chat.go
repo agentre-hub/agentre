@@ -756,6 +756,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 			ProjectID:              sess.ProjectID,
 			ProviderSessionID:      sess.ProviderSessionID,
 			CarriedMemory:          carriedMemory(sess),
+			EngineProfileID:        sess.EngineProfileID,
 		},
 		Messages: make([]ChatMessage, 0, len(served)),
 	}
@@ -804,6 +805,11 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 		be, _ = sessionengine.ForSession(ctx, sess, a)
 		if be != nil {
 			resp.Session.BackendType = be.Type
+			// 钉了引擎配置时 be 就是那份配置摊成的视图（sessionengine.Pinned），同步标识随它
+			// 来；没钉时 be 是成员此刻生效的那份，不是这条会话的钉住，不报。
+			if sess.EngineProfileID > 0 {
+				resp.Session.EngineProfileSyncID = be.SyncID
+			}
 			// 展示口径（spec 2026-08-10）：按 effective provider（会话 provider_key >
 			// agent 绑定）解析，与这条会话下一轮真正会用的那家一致；agent 绑定 key
 			// 一并回传，供 composer 的供应商 pill 渲染「跟随绑定」时的标签。

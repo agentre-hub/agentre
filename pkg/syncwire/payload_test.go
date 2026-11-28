@@ -214,12 +214,14 @@ func payloadCases() []payloadCase {
 				Title: "Ship it", Description: "why", Stage: "doing", Position: 2.5,
 				ProjectSyncID: "proj-1", AgentSyncID: "agent-1", AgentBackendSyncID: "backend-1",
 				LLMProviderKey: "anthropic-main", LLMModelKey: "opus", ClosedAt: 1788748996601,
+				DeviceFingerprint: strPtr("sha256:laptop"),
 			},
 			zeroJSON: `{"title":"","description":"","stage":"","position":0,` +
 				`"llm_provider_key":"","llm_model_key":"","closed_at":0}`,
 			fullJSON: `{"title":"Ship it","description":"why","stage":"doing","position":2.5,` +
 				`"project_sync_id":"proj-1","agent_sync_id":"agent-1","agent_backend_sync_id":"backend-1",` +
-				`"llm_provider_key":"anthropic-main","llm_model_key":"opus","closed_at":1788748996601}`,
+				`"llm_provider_key":"anthropic-main","llm_model_key":"opus","closed_at":1788748996601,` +
+				`"device_fingerprint":"sha256:laptop"}`,
 		},
 		{
 			kind: syncwire.KindMemory,

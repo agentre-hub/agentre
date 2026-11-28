@@ -697,6 +697,11 @@ type ChatSessionDetail struct {
 	// 前端据此显示「无」。用 [][]string 而不是结构体切片：嵌套结构会让 wails 给
 	// ChatSessionDetail 生成 convertValues 方法，破坏前端按展开对象构造它的既有写法。
 	CarriedMemory [][]string `json:"carriedMemory"`
+	// EngineProfileID / EngineProfileSyncID 是这条会话钉住的引擎配置（spec 2026-11-25 决策 10）：
+	// 本机 id 与账号级同步标识。第一轮发出前（还没钉住）两项都是零值 —— 模型胶囊据此在第一轮
+	// 之后把引擎配置显示为锁定。钉住的配置后来被删时照样给出（会话按它最后的设置继续）。
+	EngineProfileID     int64  `json:"engineProfileId"`
+	EngineProfileSyncID string `json:"engineProfileSyncId"`
 }
 
 // BlockReason 是不可对话 Agent 的结构化原因枚举；空串 = 可对话（与 Chattable=true 一致）。

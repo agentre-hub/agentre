@@ -29,6 +29,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo/mock_syncstate_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // indexOfSyncKind 报告某个对象类型在 syncKinds 里的位置；不在其中返回 -1。
@@ -186,7 +187,7 @@ func TestIssueAdapter_LoadTranslatesEveryLocalIDIntoASyncIdentifier(t *testing.T
 			*dest.(*issue_entity.Issue) = issue_entity.Issue{
 				ID: 3, ProjectID: 4, Title: "Ship it", Body: "why",
 				State: issue_entity.StateOpen, Stage: issue_entity.StageDoing, Position: 2.5,
-				AssigneeAgentID: 5, AgentBackendID: 6,
+				AssigneeAgentID: 5, AgentBackendID: 6, DeviceFingerprint: "sha256:laptop",
 				LLMProviderKey: "anthropic-main", LLMModelKey: "opus",
 				SessionID: 77, AgentStatus: issue_entity.AgentStatusIdle,
 				Updatetime: 1700, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "issue-1"},
@@ -226,6 +227,7 @@ func TestIssueAdapter_LoadTranslatesEveryLocalIDIntoASyncIdentifier(t *testing.T
 	assert.EqualValues(t, 2.5, payload["position"])
 	assert.Equal(t, "anthropic-main", payload["llm_provider_key"])
 	assert.Equal(t, "opus", payload["llm_model_key"])
+	assert.Equal(t, "sha256:laptop", payload["device_fingerprint"], "指定设备是指纹字符串，跨机原样有效")
 	for _, absent := range []string{"project_id", "assignee_agent_id", "agent_backend_id",
 		"session_id", "agent_status", "id"} {
 		assert.NotContains(t, payload, absent, "载荷里不出现任何本地自增 ID 或运行态")
@@ -261,7 +263,8 @@ func TestIssueAdapter_ApplyResolvesSyncIdentifiersBackToLocalRows(t *testing.T) 
 		Kind: syncwire.KindIssue, SyncID: "issue-1", Version: 9,
 		Payload: []byte(`{"title":"Ship it","description":"why","stage":"doing","position":2.5,` +
 			`"project_sync_id":"proj-1","agent_sync_id":"agent-1","agent_backend_sync_id":"backend-1",` +
-			`"llm_provider_key":"anthropic-main","llm_model_key":"opus","closed_at":0}`),
+			`"llm_provider_key":"anthropic-main","llm_model_key":"opus","closed_at":0,` +
+			`"device_fingerprint":"sha256:laptop"}`),
 	}, map[string]int64{
 		"project:proj-1":          40,
 		"agent:agent-1":           50,
@@ -273,6 +276,7 @@ func TestIssueAdapter_ApplyResolvesSyncIdentifiersBackToLocalRows(t *testing.T) 
 	assert.Equal(t, int64(40), created.ProjectID)
 	assert.Equal(t, int64(50), created.AssigneeAgentID)
 	assert.Equal(t, int64(60), created.AgentBackendID)
+	assert.Equal(t, devicefp.Carrier("sha256:laptop"), created.DeviceFingerprint)
 	assert.Equal(t, issue_entity.StageDoing, created.Stage)
 	assert.Equal(t, issue_entity.StateOpen, created.State)
 	assert.EqualValues(t, 2.5, created.Position)
@@ -301,6 +305,46 @@ func TestIssueAdapter_ApplyGivenTheDoneStage_ClosesTheTask(t *testing.T) {
 	require.NotNil(t, created)
 	assert.Equal(t, issue_entity.StateClosed, created.State)
 	assert.Equal(t, int64(1699), created.ClosedAt)
+}
+
+// TestIssueAdapter_ApplyGivenThePayloadOmitsTheDevice_KeepsTheLocalOne 旧版本对端不认识
+// device_fingerprint：它发来的载荷里没有这个键，接收端保持本机已存的指定设备，而不是当成
+// 「清除」。键在、值为空串才是真的清除。
+func TestIssueAdapter_ApplyGivenThePayloadOmitsTheDevice_KeepsTheLocalOne(t *testing.T) {
+	for name, tc := range map[string]struct {
+		payload string
+		want    devicefp.Carrier
+	}{
+		"键不在 = 旧版本，保持本机": {`{"title":"t","stage":"todo"}`, "sha256:laptop"},
+		"键在且为空 = 清除":     {`{"title":"t","stage":"todo","device_fingerprint":""}`, ""},
+		"键在且有值 = 覆盖":     {`{"title":"t","stage":"todo","device_fingerprint":"sha256:desk"}`, "sha256:desk"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
+			state.EXPECT().FindRow(gomock.Any(), syncwire.KindIssue, "issue-3", gomock.Any()).
+				DoAndReturn(func(_ context.Context, _, _ string, dest any) (bool, error) {
+					*dest.(*issue_entity.Issue) = issue_entity.Issue{
+						ID: 3, DeviceFingerprint: "sha256:laptop",
+						SyncMeta: syncmeta_entity.SyncMeta{SyncID: "issue-3"},
+					}
+					return true, nil
+				})
+			syncstate_repo.RegisterSyncState(state)
+			issues := mock_issue_repo.NewMockIssueRepo(ctrl)
+			var updated *issue_entity.Issue
+			issues.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(
+				func(_ context.Context, i *issue_entity.Issue) error { updated = i; return nil })
+			issue_repo.RegisterIssue(issues)
+
+			require.NoError(t, issueAdapter{}.apply(context.Background(), &inbound{
+				Kind: syncwire.KindIssue, SyncID: "issue-3", Payload: []byte(tc.payload),
+			}, map[string]int64{}))
+
+			require.NotNil(t, updated)
+			assert.Equal(t, tc.want, updated.DeviceFingerprint)
+		})
+	}
 }
 
 // TestIssueAdapter_RemoveSoftDeletes 墓碑到达：任务在本机软删（R6）。

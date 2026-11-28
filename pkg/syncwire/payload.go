@@ -340,6 +340,10 @@ type IssuePayload struct {
 	LLMModelKey        string  `json:"llm_model_key"`
 	// ClosedAt 是完成时刻(Unix 毫秒),0 = 未完成。
 	ClosedAt int64 `json:"closed_at"`
+	// DeviceFingerprint 是任务指定的设备(承载者指纹,空串 = 不指定,从任务开会话时按派发
+	// 规则自动选)。指针:键不在 = 对端是不认识这个字段的旧版本,接收端保持本机现状,而
+	// 不是当成「清除」(与 ProjectPayload.DefaultDeviceFingerprint 同一口径)。
+	DeviceFingerprint *string `json:"device_fingerprint,omitempty"`
 }
 
 // IssueLabelPayload 是 kind=issue_label 的载荷:任务 ↔ 标签的关联。

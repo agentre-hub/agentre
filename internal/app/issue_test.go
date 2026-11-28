@@ -12,6 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/service/issue_svc"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 func TestToIssueItem(t *testing.T) {
@@ -43,15 +44,16 @@ func TestToIssueItem_MapsStagePosition(t *testing.T) {
 	assert.Equal(t, int64(4), item.SessionID)
 }
 
-// TestToIssueItem_MapsExecutionAssignment 执行归属三个字段必须原样进出 DTO：本轮
+// TestToIssueItem_MapsExecutionAssignment 执行归属（Agent / 引擎配置 / 设备 / 模型）必须原样进出 DTO：本轮
 // 没有任何路径读它们，映射漏一个不会有别的用例变红，但表单就存了等于没存。
 func TestToIssueItem_MapsExecutionAssignment(t *testing.T) {
 	item := toIssueItem(&issue_svc.IssueDetail{Issue: &issue_entity.Issue{
-		ID: 1, AssigneeAgentID: 3, AgentBackendID: 11,
+		ID: 1, AssigneeAgentID: 3, AgentBackendID: 11, EngineProfileID: 21, DeviceFingerprint: "sha256:laptop",
 		LLMProviderKey: "openai", LLMModelKey: "gpt-5",
 	}})
 	assert.Equal(t, int64(3), item.AssigneeAgentID)
-	assert.Equal(t, int64(11), item.AgentBackendID)
+	assert.Equal(t, int64(21), item.EngineProfileID)
+	assert.Equal(t, devicefp.Carrier("sha256:laptop"), item.DeviceFingerprint)
 	assert.Equal(t, "openai", item.LLMProviderKey)
 	assert.Equal(t, "gpt-5", item.LLMModelKey)
 }
@@ -109,16 +111,17 @@ func TestToIssueListResponse(t *testing.T) {
 	assert.Equal(t, int64(4), counts[7])
 }
 
-// TestToCreateIssueRequest_CarriesExecutionAssignment 建任务时三颗执行 pill 的值。
+// TestToCreateIssueRequest_CarriesExecutionAssignment 建任务时执行 pill（Agent / 引擎配置 / 设备 / 模型）的值。
 func TestToCreateIssueRequest_CarriesExecutionAssignment(t *testing.T) {
 	req := toCreateIssueRequest(&IssueCreateRequest{
 		Title: "t", Stage: issue_entity.StageDoing,
-		AssigneeAgentID: 3, AgentBackendID: 11,
+		AssigneeAgentID: 3, EngineProfileID: 21, DeviceFingerprint: "sha256:laptop",
 		LLMProviderKey: "openai", LLMModelKey: "gpt-5",
 	})
 	assert.Equal(t, issue_entity.StageDoing, req.Stage)
 	assert.Equal(t, int64(3), req.Execution.AssigneeAgentID)
-	assert.Equal(t, int64(11), req.Execution.AgentBackendID)
+	assert.Equal(t, int64(21), req.Execution.EngineProfileID)
+	assert.Equal(t, devicefp.Carrier("sha256:laptop"), req.Execution.DeviceFingerprint)
 	assert.Equal(t, "openai", req.Execution.LLMProviderKey)
 	assert.Equal(t, "gpt-5", req.Execution.LLMModelKey)
 }
@@ -126,10 +129,11 @@ func TestToCreateIssueRequest_CarriesExecutionAssignment(t *testing.T) {
 // TestToUpdateIssueRequest_CarriesStageAndExecution 编辑态里阶段仍可改。
 func TestToUpdateIssueRequest_CarriesStageAndExecution(t *testing.T) {
 	req := toUpdateIssueRequest(&IssueUpdateRequest{
-		ID: 3, Title: "t", Stage: issue_entity.StageDone, AgentBackendID: 11,
+		ID: 3, Title: "t", Stage: issue_entity.StageDone, EngineProfileID: 21, DeviceFingerprint: "sha256:laptop",
 	})
 	assert.Equal(t, issue_entity.StageDone, req.Stage)
-	assert.Equal(t, int64(11), req.Execution.AgentBackendID)
+	assert.Equal(t, int64(21), req.Execution.EngineProfileID)
+	assert.Equal(t, devicefp.Carrier("sha256:laptop"), req.Execution.DeviceFingerprint)
 }
 
 // fakeLinkIssues 只实现会话 ↔ 任务关联这几个方法并记下入参(其余方法由内嵌的 nil 接口承接,

@@ -203,7 +203,6 @@ func TestIssueSvcCreate_RoundTripsExecutionAssignment(t *testing.T) {
 	mi.EXPECT().Create(ctx, gomock.Any()).DoAndReturn(func(_ context.Context, i *issue_entity.Issue) error {
 		i.ID = 9
 		assert.Equal(t, int64(3), i.AssigneeAgentID)
-		assert.Equal(t, int64(11), i.AgentBackendID)
 		assert.Equal(t, "openai", i.LLMProviderKey)
 		assert.Equal(t, "gpt-5", i.LLMModelKey)
 		return nil
@@ -213,8 +212,7 @@ func TestIssueSvcCreate_RoundTripsExecutionAssignment(t *testing.T) {
 	got, err := svc.Create(ctx, &issue_svc.CreateIssueRequest{
 		Title: "demo",
 		Execution: issue_svc.ExecutionAssignment{
-			AssigneeAgentID: 3, AgentBackendID: 11,
-			LLMProviderKey: "openai", LLMModelKey: "gpt-5",
+			AssigneeAgentID: 3, LLMProviderKey: "openai", LLMModelKey: "gpt-5",
 		},
 	})
 	require.NoError(t, err)
@@ -232,7 +230,6 @@ func TestIssueSvcUpdate_RoundTripsExecutionAssignmentAndStage(t *testing.T) {
 		assert.Equal(t, issue_entity.StageDone, i.Stage)
 		assert.Equal(t, issue_entity.StateClosed, i.State, "落进已完成列的任务同时关闭")
 		assert.NotZero(t, i.ClosedAt)
-		assert.Equal(t, int64(11), i.AgentBackendID)
 		assert.Equal(t, "openai", i.LLMProviderKey)
 		assert.Equal(t, "gpt-5", i.LLMModelKey)
 		return nil
@@ -243,7 +240,7 @@ func TestIssueSvcUpdate_RoundTripsExecutionAssignmentAndStage(t *testing.T) {
 	got, err := svc.Update(ctx, &issue_svc.UpdateIssueRequest{
 		ID: 3, Title: "new", Stage: issue_entity.StageDone,
 		Execution: issue_svc.ExecutionAssignment{
-			AgentBackendID: 11, LLMProviderKey: "openai", LLMModelKey: "gpt-5",
+			LLMProviderKey: "openai", LLMModelKey: "gpt-5",
 		},
 	})
 	require.NoError(t, err)

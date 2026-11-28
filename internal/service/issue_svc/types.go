@@ -1,6 +1,9 @@
 package issue_svc
 
-import "github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
+import (
+	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
+)
 
 // 项目范围的三档（见 spec「项目范围」）。空串等同 ScopeAll。
 const (
@@ -9,13 +12,20 @@ const (
 	ScopeProject    = "project"    // 某个项目**及其整棵子树**
 )
 
-// ExecutionAssignment 执行归属（Agent / 机器 / 模型）。本轮两端都不读它们，也不会
-// 因此启动任何执行（决策 9）——只是随任务一并保存。
+// ExecutionAssignment 执行归属（Agent / 引擎配置 / 设备 / 模型），全是可选项。从任务开
+// 会话时，引擎配置与设备分别作为本会话的引擎配置与手动指定的设备，规则同新会话（spec
+// 2026-11-25「看板任务」）；保存任务本身不启动任何执行。
+//
+// 旧的「执行后端」（issues.agent_backend_id）不在这里：表单不再写它，已有的值原样留在行上。
 type ExecutionAssignment struct {
 	AssigneeAgentID int64
-	AgentBackendID  int64
-	LLMProviderKey  string
-	LLMModelKey     string
+	// EngineProfileID 0 = 不指定（按成员生效的那份）。非 0 且与已存的不同时必须是活的配置。
+	EngineProfileID int64
+	// DeviceFingerprint 空 = 不指定（按派发规则自动选）。非空且与已存的不同时必须是参与派发
+	// 的设备。
+	DeviceFingerprint devicefp.Carrier
+	LLMProviderKey    string
+	LLMModelKey       string
 }
 
 type CreateIssueRequest struct {
