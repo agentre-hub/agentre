@@ -69,6 +69,11 @@ export type BackendView = {
   hermesAuthProvider?: string;
   hermesUserId?: string;
   hasToken?: boolean;
+  /**
+   * Engine-profile hosts only: this is the account's default engine profile.
+   * Members and departments that reference nothing fall back to it.
+   */
+  isAccountDefault?: boolean;
   deviceId?: string;
   modelRoutes?: Record<string, { providerKey: string; modelKey: string }>;
   sandbox?: string;
@@ -257,6 +262,83 @@ export type BackendInput = {
   [key: string]: unknown;
 };
 
+/** A member or department that references an engine profile directly. */
+export type EngineReferenceView = { id: EngineID; name: string };
+
+export type EngineReferencesView = {
+  agents: EngineReferenceView[];
+  departments: EngineReferenceView[];
+};
+
+/**
+ * Why a device cannot run an engine profile. `code` is the dispatch reason code
+ * (offline, app_not_running, not_paired, label_missing, not_in_devices,
+ * runtime_desktop_only, runtime_missing, runtime_too_old, not_logged_in,
+ * provider_unreachable, no_credential, no_project_path); the other fields are
+ * the values its copy interpolates. The shared package owns the wording.
+ */
+export type EngineDeviceReasonView = {
+  code: string;
+  /** Unix milliseconds the device was last seen; 0 or missing = never. */
+  lastSeen?: number;
+  runtime?: string;
+  labels?: string[];
+  project?: string;
+  provider?: string;
+  engine?: string;
+};
+
+/** One row of the editor's read-only "On each device" section. */
+export type EngineDeviceStatusView = {
+  fingerprint: string;
+  name: string;
+  /** desktop | agentred */
+  kind?: string;
+  isSelf?: boolean;
+  /** The profile's runtime version as the device reported it. */
+  version?: string;
+  eligible: boolean;
+  reason?: EngineDeviceReasonView;
+};
+
+/**
+ * Engine-profile capabilities. A host that provides this port gets the
+ * engine-profile experience: account-default mark, delete confirmation listing
+ * the members and departments it affects, and a per-device section in the
+ * editor, with no run-device or CLI-path fields (those are device facts).
+ */
+export interface EngineProfilePorts {
+  references(id: EngineID): Promise<EngineReferencesView>;
+  setAccountDefault(id: EngineID): Promise<void>;
+  /** Per-device verdict for this profile; the editor renders it read-only. */
+  deviceStatus(id: EngineID): Promise<EngineDeviceStatusView[]>;
+}
+
+export type ProviderReachMode = "any" | "devices";
+
+export type ProviderReachView = {
+  mode: ProviderReachMode;
+  /** Device fingerprints; only meaningful when mode is "devices". */
+  devices: string[];
+};
+
+export type ReachDeviceView = {
+  fingerprint: string;
+  name: string;
+  kind?: string;
+};
+
+/** "Who can reach" a provider (spec decision 14). Absent = hide the control. */
+export interface ProviderReachPorts {
+  get(providerId: EngineID): Promise<ProviderReachView>;
+  set(
+    providerId: EngineID,
+    reach: ProviderReachView,
+  ): Promise<ProviderReachView>;
+  /** Devices that take part in dispatch, for the picker. */
+  devices(): Promise<ReachDeviceView[]>;
+}
+
 /**
  * All mandatory CRUD operations are account-safe. Optional operations are
  * device capabilities: their absence is a feature signal, not an invitation
@@ -286,6 +368,11 @@ export interface EngineSettingsPorts {
     providerId: EngineID,
     modelId: string,
   ): Promise<DiscoveredModel | null>;
+
+  /** Provider "who can reach" control; missing = the host hides it. */
+  providerReach?: ProviderReachPorts;
+  /** Engine-profile experience; missing = the legacy backend panel. */
+  engineProfiles?: EngineProfilePorts;
 
   listBackends(): Promise<BackendView[]>;
   /**

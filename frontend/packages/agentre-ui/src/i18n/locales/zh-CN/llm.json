@@ -320,6 +320,17 @@
       "description": "手动添加一个上游未列出的私有、preview 或代理别名模型。",
       "catalogMatched": "内置目录命中了这个 ID，已自动填好上下文窗口与最大输出，可以改。",
       "submit": "添加"
+    },
+    "reach": {
+      "label": "谁能连到",
+      "any": "任何设备",
+      "devices": "只有这些设备",
+      "add": "添加设备",
+      "addShort": "设备",
+      "remove": "移除 {{name}}",
+      "unknownDevice": "已移除的设备",
+      "saveFailed": "保存「谁能连到」失败",
+      "loadFailed": "读取「谁能连到」失败"
     }
   },
   "modelTargetPicker": {
@@ -728,6 +739,52 @@
     },
     "test": {
       "passed": "测试通过 · {{latency}}ms · {{message}}"
+    },
+    "profile": {
+      "add": "新建引擎配置",
+      "listAriaLabel": "引擎配置列表",
+      "createTitle": "新建引擎配置",
+      "editTitle": "编辑引擎配置",
+      "accountDefault": "账号默认",
+      "setAccountDefault": "设为账号默认",
+      "setAccountDefaultFailed": "设为账号默认失败",
+      "defaultUndeletable": "账号默认的引擎配置不能删除，请先把别的设为账号默认。",
+      "empty": {
+        "title": "还没有引擎配置",
+        "description": "成员与部门引用一份引擎配置，决定会话用哪个引擎、哪个模型。",
+        "addFirst": "添加第一份引擎配置"
+      },
+      "deleteDialog": {
+        "title": "删除引擎配置",
+        "description": "删除「{{name}}」？已钉在它上面的会话按它最后的设置继续对话；新会话不能再选它。",
+        "referencesIntro": "下列对象改为跟随上一级的引擎配置：",
+        "agents": "成员",
+        "departments": "部门",
+        "referencesFailed": "无法确认哪些成员与部门在使用这份配置。"
+      },
+      "devices": {
+        "title": "各设备上",
+        "empty": "还没有设备上报",
+        "loadFailed": "读取设备情况失败",
+        "runnableNative": "可运行 · 原生登录",
+        "runnableProvider": "可运行 · 经 {{provider}}"
+      },
+      "reason": {
+        "offline": "离线 · 上次在线 {{time}}",
+        "offlineNever": "离线",
+        "app_not_running": "那台电脑上的 Agentre 没开",
+        "not_paired": "这台电脑未配对它",
+        "label_missing": "不带标签 {{labels}}",
+        "not_in_devices": "不在限定的设备里",
+        "runtime_desktop_only": "{{runtime}} 只能在桌面端运行",
+        "runtime_missing": "没装 {{runtime}}",
+        "runtime_too_old": "{{runtime}} 版本过低",
+        "not_logged_in": "{{runtime}} 未登录",
+        "provider_unreachable": "{{provider}} 连不到这台设备",
+        "no_credential": "这台设备没有 {{engine}} 的凭据",
+        "no_project_path": "没有 {{project}} 的路径",
+        "unknown": "这里跑不了"
+      }
     }
   },
   "providerPill": {

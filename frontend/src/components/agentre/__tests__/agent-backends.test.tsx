@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ComponentProps } from "react";
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const appMocks = vi.hoisted(() => ({
@@ -65,16 +65,30 @@ const sonnerMocks = vi.hoisted(() => ({
 
 vi.mock("sonner", () => sonnerMocks);
 
-import { AgentBackendsPanel as AgentBackendsPanelBase } from "../agent-backends";
+import { AgentBackendsPanel as SharedAgentBackendsPanel } from "@agentre-hub/agentre-ui";
+import { EventsOn } from "../../../../wailsjs/runtime/runtime";
+import { listCLIModels } from "../cli-models-port";
+import { useRefreshSignal } from "../use-refresh-signal";
+import { createLegacyBackendEnginePorts } from "./legacy-backend-ports";
 
 // 页级操作(自动识别 / 新建后端)通过 renderHeader 交给宿主的 H1 行
 // (settings/header.tsx 的 SettingsPageHeader actions 槽)。用例统一套一层
 // 与宿主同形的页头槽，既保留 screen.getByRole 的找法，也不必逐个用例重写 renderHeader。
-function AgentBackendsPanel(
-  props: ComponentProps<typeof AgentBackendsPanelBase>,
-) {
+function AgentBackendsPanel(props: {
+  onOpenLlmProviders?: () => void;
+  onOpenProxySettings?: () => void;
+  renderHeader?: (actions: ReactNode) => ReactNode;
+}) {
+  const refreshSignal = useRefreshSignal();
   return (
-    <AgentBackendsPanelBase
+    <SharedAgentBackendsPanel
+      listCLIModels={listCLIModels}
+      ports={createLegacyBackendEnginePorts({
+        onRuntimeDeviceState: (listener) =>
+          EventsOn("remote.device.state", listener),
+      })}
+      refreshSignal={refreshSignal}
+      guardDraft
       renderHeader={(actions) => <div data-testid="page-header">{actions}</div>}
       {...props}
     />

@@ -25,6 +25,12 @@ const appMocks = vi.hoisted(() => ({
   SetLLMProviderEnabled: vi.fn(),
   LLMModelRefCounts: vi.fn(),
   LLMProviderRefCounts: vi.fn(),
+  // 供应商详情里的「谁能连到」：这个文件不测它（见 shared 包的 provider-reach 用例）。
+  GetLLMProviderReach: vi.fn(() =>
+    Promise.resolve({ mode: "any", devices: [] }),
+  ),
+  SetLLMProviderReach: vi.fn(),
+  ListDeviceFacts: vi.fn(() => Promise.resolve([])),
 }));
 
 vi.mock("../../../../wailsjs/go/app/App", () => appMocks);
@@ -78,6 +84,8 @@ vi.mock("../../../../wailsjs/go/models", () => {
     UpdateModelRequest: ModelClass,
     ModelRefCountsRequest: ModelClass,
     ProviderRefCountsRequest: ModelClass,
+    GetProviderReachRequest: ModelClass,
+    SetProviderReachRequest: ModelClass,
   };
   return { llm_provider_svc: svc };
 });
@@ -103,6 +111,9 @@ type AppMockShape = {
   TestLLMProvider: AnyFn;
   UpdateLLMModel: AnyFn;
   UpdateLLMProvider: AnyFn;
+  GetLLMProviderReach: AnyFn;
+  SetLLMProviderReach: AnyFn;
+  ListDeviceFacts: AnyFn;
 };
 
 type ProviderItem = {
@@ -200,6 +211,13 @@ function installAppMock(overrides: Partial<AppMockShape> = {}) {
     LLMProviderRefCounts: vi.fn(() =>
       Promise.resolve({ counts: { backends: 0, sessions: 0, routes: 0 } }),
     ),
+    GetLLMProviderReach: vi.fn(() =>
+      Promise.resolve({ mode: "any", devices: [] }),
+    ),
+    SetLLMProviderReach: vi.fn(() =>
+      Promise.resolve({ mode: "any", devices: [] }),
+    ),
+    ListDeviceFacts: vi.fn(() => Promise.resolve([])),
   };
   const merged = { ...base, ...overrides };
   for (const key of Object.keys(appMocks) as Array<keyof typeof appMocks>) {

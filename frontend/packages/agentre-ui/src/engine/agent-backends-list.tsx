@@ -9,6 +9,7 @@ import {
   Plus,
   Puzzle,
   SendHorizontal,
+  Star,
   Trash2,
   X,
 } from "lucide-react";
@@ -43,9 +44,11 @@ import {
 export function AgentBackendsEmptyState({
   onCreate,
   onOpenLlmProviders,
+  engineProfile = false,
 }: {
   onCreate: () => void;
   onOpenLlmProviders?: () => void;
+  engineProfile?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -58,10 +61,14 @@ export function AgentBackendsEmptyState({
       </div>
       <div className="flex max-w-md flex-col gap-1">
         <p className="text-sm font-semibold">
-          {t("agentBackends.empty.title")}
+          {engineProfile
+            ? t("agentBackends.profile.empty.title")
+            : t("agentBackends.empty.title")}
         </p>
         <p className="text-2xs leading-relaxed text-muted-foreground">
-          {t("agentBackends.empty.description")}
+          {engineProfile
+            ? t("agentBackends.profile.empty.description")
+            : t("agentBackends.empty.description")}
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">
@@ -72,7 +79,9 @@ export function AgentBackendsEmptyState({
           onClick={onCreate}
         >
           <Plus data-icon="inline-start" aria-hidden="true" />
-          {t("agentBackends.empty.addFirst")}
+          {engineProfile
+            ? t("agentBackends.profile.empty.addFirst")
+            : t("agentBackends.empty.addFirst")}
         </Button>
         {onOpenLlmProviders ? (
           <Button
@@ -234,6 +243,8 @@ export function BackendRow({
   onChangeBinding,
   onDelete,
   touch = false,
+  engineProfile = false,
+  onSetAccountDefault,
 }: {
   backend: Backend;
   hasLocalDevice: boolean;
@@ -250,9 +261,28 @@ export function BackendRow({
   // 测试 / 换绑 / 删除收进菜单；元数据拆成「绑定」「设备 · 引用数」两行。390 宽里
   // 塞不下桌面那一行加四颗 26px 键——名称会被压到 0 宽。
   touch?: boolean;
+  // 引擎配置宿主：行上不再有设备（设备是事实，由「各设备上」回答），账号默认那一份带
+  // 标记且不可删，其余的可在行菜单里改设成账号默认。
+  engineProfile?: boolean;
+  onSetAccountDefault?: () => void;
 }) {
   const { t } = useTranslation();
   const typ = (backend.type as BackendType) ?? "builtin";
+  const isAccountDefault = engineProfile && backend.isAccountDefault === true;
+  const canSetDefault =
+    engineProfile && !isAccountDefault && onSetAccountDefault !== undefined;
+  const deleteBlockedReason = isAccountDefault
+    ? t("agentBackends.profile.defaultUndeletable")
+    : undefined;
+  const defaultBadge = isAccountDefault ? (
+    <Badge
+      data-testid="backend-account-default"
+      variant="secondary"
+      className="shrink-0 rounded-sm bg-primary-soft px-1.5 py-0 text-2xs font-normal text-primary-text"
+    >
+      {t("agentBackends.profile.accountDefault")}
+    </Badge>
+  ) : null;
   const cliBased = isCliBackend(typ);
   const openClaw = typ === "openclaw";
   // 未关联 provider 的 CLI 后端 = 走 CLI 自身 login，不算需处理；必须绑定
@@ -274,10 +304,14 @@ export function BackendRow({
 
   // 类型回到名字旁的 chip;元数据行只留「绑定面包屑 · 运行位置 · 引用数」，一行说清
   // 「绑了谁、在哪跑、谁在用」。
-  const metaTail: string[] = [
+  const locationPart =
     openClaw && backend.openClawGatewayUrl
       ? backend.openClawGatewayUrl
-      : runtimeLocationLabel(backend, hasLocalDevice, t),
+      : engineProfile
+        ? null
+        : runtimeLocationLabel(backend, hasLocalDevice, t);
+  const metaTail: string[] = [
+    ...(locationPart ? [locationPart] : []),
     backend.agentCount > 0
       ? t("agentBackends.row.agentCount", { count: backend.agentCount })
       : t("agentBackends.row.unused"),
@@ -330,6 +364,7 @@ export function BackendRow({
               >
                 {t(`agentBackends.backendType.${typ}.label`)}
               </Badge>
+              {defaultBadge}
               {warning ? (
                 <Badge
                   variant="secondary"
@@ -391,7 +426,18 @@ export function BackendRow({
                     : t("agentBackends.actions.changeBinding")}
                 </DropdownMenuItem>
               ) : null}
-              <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+              {canSetDefault ? (
+                <DropdownMenuItem onSelect={onSetAccountDefault}>
+                  <Star aria-hidden="true" />
+                  {t("agentBackends.profile.setAccountDefault")}
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem
+                variant="destructive"
+                disabled={isAccountDefault}
+                title={deleteBlockedReason}
+                onSelect={onDelete}
+              >
                 <Trash2 aria-hidden="true" />
                 {t("common.delete")}
               </DropdownMenuItem>
@@ -429,6 +475,7 @@ export function BackendRow({
             >
               {t(`agentBackends.backendType.${typ}.label`)}
             </Badge>
+            {defaultBadge}
             {warning ? (
               <Badge
                 variant="secondary"
@@ -531,12 +578,36 @@ export function BackendRow({
             aria-label={t("agentBackends.actions.deleteNamed", {
               name: backend.name,
             })}
-            title={t("common.delete")}
+            title={deleteBlockedReason ?? t("common.delete")}
             className="size-[26px] text-status-error"
+            disabled={isAccountDefault}
             onClick={onDelete}
           >
             <Trash2 data-icon="only" aria-hidden="true" />
           </Button>
+          {canSetDefault ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={t("agentBackends.actions.moreNamed", {
+                    name: backend.name,
+                  })}
+                  className="size-[26px] text-muted-foreground"
+                >
+                  <Ellipsis data-icon="only" aria-hidden="true" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="min-w-[160px]">
+                <DropdownMenuItem onSelect={onSetAccountDefault}>
+                  <Star aria-hidden="true" />
+                  {t("agentBackends.profile.setAccountDefault")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
         </div>
       </div>
       {failureNode}

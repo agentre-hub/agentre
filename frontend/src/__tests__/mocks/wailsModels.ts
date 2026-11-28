@@ -29,6 +29,8 @@ export const llm_provider_svc = {
   ListModelsRequest: ModelClass,
   PreviewModelsRequest: ModelClass,
   LookupModelRequest: ModelClass,
+  GetProviderReachRequest: ModelClass,
+  SetProviderReachRequest: ModelClass,
 };
 
 export const agent_backend_svc = {
@@ -44,6 +46,12 @@ export const agent_backend_svc = {
   LoginHermesRequest: ModelClass,
   LogoutHermesRequest: ModelClass,
   BackendCredentialStatusRequest: ModelClass,
+  CreateEngineProfileRequest: ModelClass,
+  UpdateEngineProfileRequest: ModelClass,
+  DeleteEngineProfileRequest: ModelClass,
+  GetEngineProfileRequest: ModelClass,
+  ListEngineProfileReferencesRequest: ModelClass,
+  SetAccountDefaultEngineProfileRequest: ModelClass,
 };
 
 export const agent_svc = {

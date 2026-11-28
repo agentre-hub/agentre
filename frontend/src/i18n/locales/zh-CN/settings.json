@@ -71,8 +71,8 @@
   },
   "settings": {
     "agentBackend": {
-      "description": "配置 Agent 的执行引擎与对应模型。工作目录 / 权限模式等运行时参数下放到「组织架构 → Agent」单独配置。",
-      "title": "Agent 后端"
+      "description": "Agent 与部门引用的执行引擎：运行时、模型来源、权限与环境。在哪台设备上跑由设备页与派发规则决定。",
+      "title": "引擎配置"
     },
     "appearance": {
       "colorMode": {
@@ -178,7 +178,7 @@
     },
     "nav": {
       "about": "关于",
-      "agentBackend": "Agent 后端",
+      "agentBackend": "引擎配置",
       "agentBackendGap": "{{label}}，有 {{count}} 个 Agent 未配置",
       "agentBackendGap_one": "{{label}}，有 {{count}} 个 Agent 未配置",
       "agentBackendGap_other": "{{label}}，有 {{count}} 个 Agent 未配置",
@@ -197,7 +197,7 @@
       "mcpServers": "MCP 服务器",
       "memory": "记忆",
       "notifications": "通知",
-      "remoteDevices": "远端",
+      "remoteDevices": "设备",
       "settings": "设置",
       "skillsTools": "技能 / 工具",
       "sync": "同步",

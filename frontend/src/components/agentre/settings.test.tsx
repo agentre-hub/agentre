@@ -94,7 +94,7 @@ describe("SettingsDialog remote-device onboarding navigation", () => {
       "page",
     );
     expect(
-      screen.getByRole("heading", { name: "Agent Backends" }),
+      screen.getByRole("heading", { name: "Engine Profiles" }),
     ).toBeInTheDocument();
   });
 });

@@ -5,8 +5,7 @@ import { describe, expect, it, vi } from "vitest";
  * 只会让编辑弹窗把已经存进 config_json 的值显示成空（写进去读不回）。
  */
 const mocks = vi.hoisted(() => ({
-  listAgentBackends: vi.fn(),
-  listOverlays: vi.fn(),
+  listEngineProfiles: vi.fn(),
   fingerprint: vi.fn(),
   listHermesProviders: vi.fn(),
   loginHermes: vi.fn(),
@@ -15,8 +14,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../wailsjs/go/app/App", () => ({
-  ListAgentBackends: mocks.listAgentBackends,
-  ListAgentBackendCLIOverlays: mocks.listOverlays,
+  ListEngineProfiles: mocks.listEngineProfiles,
   RemoteDeviceFingerprint: mocks.fingerprint,
   ListHermesAuthProviders: mocks.listHermesProviders,
   LoginHermesBackend: mocks.loginHermes,
@@ -28,7 +26,7 @@ import { createDesktopEngineSettingsPorts } from "../engine-ports-desktop";
 
 describe("desktop 后端的 hermes 字段", () => {
   it("Server URL 要穿过端口映射回到 UI", async () => {
-    mocks.listAgentBackends.mockResolvedValue({
+    mocks.listEngineProfiles.mockResolvedValue({
       items: [
         {
           id: 1,
@@ -39,8 +37,6 @@ describe("desktop 后端的 hermes 字段", () => {
         },
       ],
     });
-    mocks.listOverlays.mockResolvedValue({ items: [] });
-    mocks.fingerprint.mockResolvedValue("sha256:test");
 
     const rows = await createDesktopEngineSettingsPorts().listBackends();
 
@@ -50,7 +46,7 @@ describe("desktop 后端的 hermes 字段", () => {
   // 与 hermesUrl 同一族的 write-read 回归：登录成功后写进 config_json 的
   // hermesAuthProvider / hermesUserId 必须能被显式映射读回来。
   it("认证 provider 与 userId 要穿过端口映射回到 UI", async () => {
-    mocks.listAgentBackends.mockResolvedValue({
+    mocks.listEngineProfiles.mockResolvedValue({
       items: [
         {
           id: 2,
@@ -63,8 +59,6 @@ describe("desktop 后端的 hermes 字段", () => {
         },
       ],
     });
-    mocks.listOverlays.mockResolvedValue({ items: [] });
-    mocks.fingerprint.mockResolvedValue("sha256:test");
 
     const rows = await createDesktopEngineSettingsPorts().listBackends();
 
@@ -155,9 +149,10 @@ describe("desktop 凭据操作携带绑定设备", () => {
       deviceId: "sha256:remote-daemon",
     });
 
+    // 引擎配置 id 与旧后端 id 不是同一个空间：只按 URL 退出。
     expect(mocks.logoutHermes).toHaveBeenCalledWith(
       expect.objectContaining({
-        id: 2,
+        id: 0,
         url: "http://10.0.0.8:9119",
         deviceId: "sha256:remote-daemon",
       }),

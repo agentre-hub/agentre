@@ -12,6 +12,7 @@ describe("引擎配置的对外契约", () => {
       "LlmProvidersPanel",
       "AgentBackendsPanel",
       "ModelTargetPicker",
+      "engineDeviceReasonText",
     ].filter((name) => !(name in pkg));
 
     expect(missing).toEqual([]);

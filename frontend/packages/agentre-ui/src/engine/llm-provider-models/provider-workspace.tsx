@@ -9,6 +9,7 @@ import {
   BatchDeleteDialog,
 } from "./batch-delete-dialog";
 import { ModelsList } from "./models-list";
+import { ProviderReach } from "./provider-reach";
 import { ModelsTable } from "./models-table";
 import { ProviderWorkspaceHeader } from "./workspace-header";
 import { ModelsToolbar } from "./workspace-toolbar";
@@ -135,6 +136,8 @@ export function ProviderWorkspace({
         onDeleteProvider={onDeleteProvider}
         stacked={stacked}
       />
+
+      <ProviderReach providerId={provider.id} />
 
       <ModelsToolbar
         search={search}

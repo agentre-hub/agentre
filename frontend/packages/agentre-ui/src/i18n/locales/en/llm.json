@@ -320,6 +320,17 @@
       "description": "Manually add a private, preview or proxy-alias model not listed upstream.",
       "catalogMatched": "The built-in catalog matched this ID and filled in the context window and max output; both stay editable.",
       "submit": "Add"
+    },
+    "reach": {
+      "label": "Who can reach",
+      "any": "Any device",
+      "devices": "Only these devices",
+      "add": "Add device",
+      "addShort": "Device",
+      "remove": "Remove {{name}}",
+      "unknownDevice": "Removed device",
+      "saveFailed": "Couldn't save who can reach this provider",
+      "loadFailed": "Couldn't load who can reach this provider"
     }
   },
   "modelTargetPicker": {
@@ -728,6 +739,52 @@
     },
     "test": {
       "passed": "Test passed · {{latency}}ms · {{message}}"
+    },
+    "profile": {
+      "add": "New Engine Profile",
+      "listAriaLabel": "Engine profile list",
+      "createTitle": "New Engine Profile",
+      "editTitle": "Edit Engine Profile",
+      "accountDefault": "Account default",
+      "setAccountDefault": "Set as account default",
+      "setAccountDefaultFailed": "Couldn't set the account default",
+      "defaultUndeletable": "The account default cannot be deleted. Set another profile as the default first.",
+      "empty": {
+        "title": "No engine profiles yet",
+        "description": "Members and departments reference an engine profile to decide which engine runs their sessions and with which model.",
+        "addFirst": "Add First Profile"
+      },
+      "deleteDialog": {
+        "title": "Delete Engine Profile",
+        "description": "Delete \"{{name}}\"? Sessions already pinned to it keep going with its last settings; new sessions can no longer pick it.",
+        "referencesIntro": "These fall back to their parent's engine profile:",
+        "agents": "Members",
+        "departments": "Departments",
+        "referencesFailed": "Couldn't check which members and departments use this profile."
+      },
+      "devices": {
+        "title": "On each device",
+        "empty": "No device reports yet",
+        "loadFailed": "Couldn't load device status",
+        "runnableNative": "Runnable · native login",
+        "runnableProvider": "Runnable · via {{provider}}"
+      },
+      "reason": {
+        "offline": "Offline · last seen {{time}}",
+        "offlineNever": "Offline",
+        "app_not_running": "Agentre isn't running on that computer",
+        "not_paired": "This computer isn't paired with it",
+        "label_missing": "Missing label {{labels}}",
+        "not_in_devices": "Not among the devices this is limited to",
+        "runtime_desktop_only": "{{runtime}} can only run on the desktop app",
+        "runtime_missing": "{{runtime}} is not installed",
+        "runtime_too_old": "{{runtime}} version is too old",
+        "not_logged_in": "{{runtime}} is not logged in",
+        "provider_unreachable": "{{provider}} can't be reached from this device",
+        "no_credential": "This device has no credential for {{engine}}",
+        "no_project_path": "No path for {{project}}",
+        "unknown": "Can't run here"
+      }
     }
   },
   "providerPill": {

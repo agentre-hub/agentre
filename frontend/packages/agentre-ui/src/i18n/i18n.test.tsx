@@ -166,6 +166,9 @@ const DYNAMIC_KEY_PREFIXES = [
   // engine/backend-editor/draft.ts: translate(`agentBackends.hermes.errors.${normalized}`)
   // 登录/测试连接受结构化 Code，这里按码拼 key。
   "agentBackends.hermes.errors.",
+  // engine/engine-device-reason.ts: t(`agentBackends.profile.reason.${reason.code}`)
+  // 键名就是派发原因码（pkg/syncwire/dispatch 的 ReasonCode）。
+  "agentBackends.profile.reason.",
   // project/directory-picker.tsx: t(`directoryPicker.failure.${key}`)
   "directoryPicker.failure.",
   // org/icon-registry.ts: t(`${AGENTRE_UI_NAMESPACE}:iconRegistry.categories.${key}`)

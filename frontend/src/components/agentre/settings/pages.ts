@@ -77,6 +77,11 @@ export const settingsNavSections: SettingsNavSection[] = [
         labelKey: "settings.nav.llmProvider",
       },
       { icon: Cpu, id: "agent-backend", labelKey: "settings.nav.agentBackend" },
+      {
+        icon: Cable,
+        id: "remote-devices",
+        labelKey: "settings.nav.remoteDevices",
+      },
     ],
   },
   {
@@ -89,11 +94,6 @@ export const settingsNavSections: SettingsNavSection[] = [
         icon: Wrench,
         id: "skills-tools",
         labelKey: "settings.nav.skillsTools",
-      },
-      {
-        icon: Cable,
-        id: "remote-devices",
-        labelKey: "settings.nav.remoteDevices",
       },
       { icon: RefreshCw, id: "sync", labelKey: "settings.nav.sync" },
     ],

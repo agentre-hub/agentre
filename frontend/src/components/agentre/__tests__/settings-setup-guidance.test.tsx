@@ -181,17 +181,17 @@ describe("Settings setup guidance (task 7)", () => {
       renderSettings();
 
       await user.click(
-        within(settingsNav()).getByRole("button", { name: "Agent Backends" }),
+        within(settingsNav()).getByRole("button", { name: "Engine Profiles" }),
       );
 
       expect(
-        await screen.findByText("No agent backends yet"),
+        await screen.findByText("No engine profiles yet"),
       ).toBeInTheDocument();
       expect(
-        screen.getByText(/Every agent must bind a backend to run tasks/),
+        screen.getByText(/Members and departments reference an engine profile/),
       ).toBeInTheDocument();
       expect(
-        screen.getByRole("button", { name: "Add First Backend" }),
+        screen.getByRole("button", { name: "Add First Profile" }),
       ).toBeInTheDocument();
       expect(
         screen.getByRole("button", { name: "Configure LLM providers first" }),
@@ -204,14 +204,14 @@ describe("Settings setup guidance (task 7)", () => {
       renderSettings();
 
       await user.click(
-        within(settingsNav()).getByRole("button", { name: "Agent Backends" }),
+        within(settingsNav()).getByRole("button", { name: "Engine Profiles" }),
       );
       await user.click(
-        await screen.findByRole("button", { name: "Add First Backend" }),
+        await screen.findByRole("button", { name: "Add First Profile" }),
       );
 
       expect(
-        await screen.findByRole("dialog", { name: "New Agent Backend" }),
+        await screen.findByRole("dialog", { name: "New Engine Profile" }),
       ).toBeInTheDocument();
     });
 
@@ -221,7 +221,7 @@ describe("Settings setup guidance (task 7)", () => {
       renderSettings();
 
       await user.click(
-        within(settingsNav()).getByRole("button", { name: "Agent Backends" }),
+        within(settingsNav()).getByRole("button", { name: "Engine Profiles" }),
       );
       await user.click(
         await screen.findByRole("button", {
@@ -257,7 +257,7 @@ describe("Settings setup guidance (task 7)", () => {
       );
 
       expect(
-        await screen.findByRole("heading", { name: "Agent Backends" }),
+        await screen.findByRole("heading", { name: "Engine Profiles" }),
       ).toBeInTheDocument();
     });
   });

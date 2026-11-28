@@ -93,11 +93,22 @@ export type {
 export type { BackendType } from "./engine/agent-backends-shared";
 export type {
   BackendView,
+  EngineDeviceReasonView,
+  EngineDeviceStatusView,
   EngineID,
+  EngineProfilePorts,
+  EngineReferencesView,
+  EngineReferenceView,
   EngineSettingsPorts,
   ModelView,
+  ProviderReachMode,
+  ProviderReachPorts,
+  ProviderReachView,
   ProviderView,
+  ReachDeviceView,
 } from "./engine/ports";
+// 派发原因码 → 文案：「各设备上」与设备页共用同一份措辞。
+export { engineDeviceReasonText } from "./engine/engine-device-reason";
 // 引擎设置面的公共零件：执行设备判据、后端 flash 文本截断。桌面此前各留一份逐行
 // 同构的副本，收敛后两端同取包里这一份（见 src/components/agentre/__tests__/
 // shared-package-single-source.test.ts）。

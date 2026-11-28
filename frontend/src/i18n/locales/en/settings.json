@@ -71,8 +71,8 @@
   },
   "settings": {
     "agentBackend": {
-      "description": "Configure agent execution engines and their models. Runtime options such as working directory and permission mode are configured per agent in Organization → Agent.",
-      "title": "Agent Backends"
+      "description": "The execution engines that agents and departments reference: runtime, model source, permissions and environment. Which device runs a session is decided by the Devices page and the dispatch rules.",
+      "title": "Engine Profiles"
     },
     "appearance": {
       "colorMode": {
@@ -178,7 +178,7 @@
     },
     "nav": {
       "about": "About",
-      "agentBackend": "Agent Backends",
+      "agentBackend": "Engine Profiles",
       "agentBackendGap": "{{label}}, {{count}} agent has no backend yet",
       "agentBackendGap_one": "{{label}}, {{count}} agent has no backend yet",
       "agentBackendGap_other": "{{label}}, {{count}} agents have no backend yet",
@@ -197,7 +197,7 @@
       "mcpServers": "MCP Servers",
       "memory": "Memory",
       "notifications": "Notifications",
-      "remoteDevices": "Remote",
+      "remoteDevices": "Devices",
       "settings": "Settings",
       "skillsTools": "Skills / Tools",
       "sync": "Sync",

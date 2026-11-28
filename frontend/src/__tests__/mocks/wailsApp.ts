@@ -93,6 +93,39 @@ export const LookupLLMModel = windowBackedMock("LookupLLMModel", () =>
 export const ListAgentBackends = windowBackedMock("ListAgentBackends", () =>
   Promise.resolve({ items: [] }),
 );
+// Engine profile bindings (settings › 引擎配置) and the per-device / reach reads.
+export const ListEngineProfiles = windowBackedMock("ListEngineProfiles", () =>
+  Promise.resolve({ items: [] }),
+);
+export const GetEngineProfile = windowBackedMock("GetEngineProfile", () =>
+  Promise.resolve({ item: undefined }),
+);
+export const CreateEngineProfile = windowBackedMock("CreateEngineProfile", () =>
+  Promise.resolve({ item: { id: 1 } }),
+);
+export const UpdateEngineProfile = windowBackedMock("UpdateEngineProfile", () =>
+  Promise.resolve({ item: { id: 1 } }),
+);
+export const DeleteEngineProfile = windowBackedMock("DeleteEngineProfile", () =>
+  Promise.resolve({ references: { agents: [], departments: [] } }),
+);
+export const ListEngineProfileReferences = windowBackedMock(
+  "ListEngineProfileReferences",
+  () => Promise.resolve({ agents: [], departments: [] }),
+);
+export const SetAccountDefaultEngineProfile = windowBackedMock(
+  "SetAccountDefaultEngineProfile",
+  () => Promise.resolve({ item: { id: 1 } }),
+);
+export const GetLLMProviderReach = windowBackedMock("GetLLMProviderReach", () =>
+  Promise.resolve({ mode: "any", devices: [] }),
+);
+export const SetLLMProviderReach = windowBackedMock("SetLLMProviderReach", () =>
+  Promise.resolve({ mode: "any", devices: [] }),
+);
+export const ListDeviceFacts = windowBackedMock("ListDeviceFacts", () =>
+  Promise.resolve([]),
+);
 export const ListAgentBackendCLIOverlays = windowBackedMock(
   "ListAgentBackendCLIOverlays",
   () => Promise.resolve({ items: [] }),

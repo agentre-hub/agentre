@@ -1,0 +1,347 @@
+import "@testing-library/jest-dom/vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import { AgentBackendsPanel } from "./agent-backends";
+import type {
+  BackendView,
+  EngineDeviceStatusView,
+  EngineSettingsPorts,
+} from "./ports";
+
+// 引擎配置面板（规格「引擎配置」）：列表行不带设备名，账号默认带标记且可在行菜单里改设；
+// 编辑框去掉「运行设备」「CLI 路径」，末尾补只读的「各设备上」；删除确认列出受影响的
+// 成员与部门，账号默认不能删。
+
+function profile(over: Partial<BackendView>): BackendView {
+  return {
+    id: 1,
+    syncId: "ep-1",
+    name: "Claude Code",
+    type: "claudecode",
+    llmProviderKey: "",
+    llmModelKey: "",
+    envJson: "{}",
+    defaultModel: "",
+    modelRoutes: {},
+    cliByDevice: [],
+    agentCount: 0,
+    deviceName: "OLD-BOX",
+    ...over,
+  } as BackendView;
+}
+
+const DEVICES: EngineDeviceStatusView[] = [
+  {
+    fingerprint: "fp-mac",
+    name: "My Mac",
+    kind: "desktop",
+    isSelf: true,
+    version: "2.1.0",
+    eligible: true,
+  },
+  {
+    fingerprint: "fp-box",
+    name: "gpu-box",
+    kind: "agentred",
+    eligible: false,
+    reason: { code: "runtime_missing", runtime: "claudecode" },
+  },
+  {
+    fingerprint: "fp-off",
+    name: "Old laptop",
+    kind: "desktop",
+    version: "2.0.0",
+    eligible: false,
+    reason: { code: "offline", lastSeen: Date.parse("2026-11-20T08:00:00Z") },
+  },
+];
+
+function setup(
+  options: {
+    backends?: BackendView[];
+    devices?: EngineDeviceStatusView[];
+    references?: {
+      agents: { id: number; name: string }[];
+      departments: { id: number; name: string }[];
+    };
+  } = {},
+) {
+  const backends = options.backends ?? [
+    profile({
+      id: 1,
+      name: "Claude Code",
+      isAccountDefault: true,
+      agentCount: 3,
+    }),
+    profile({
+      id: 2,
+      syncId: "ep-2",
+      name: "Codex",
+      type: "codex",
+      agentCount: 0,
+    }),
+  ];
+  const engineProfiles = {
+    references: vi
+      .fn()
+      .mockResolvedValue(options.references ?? { agents: [], departments: [] }),
+    setAccountDefault: vi.fn().mockResolvedValue(undefined),
+    deviceStatus: vi.fn().mockResolvedValue(options.devices ?? DEVICES),
+  };
+  const deleteBackend = vi.fn().mockResolvedValue(undefined);
+  const ports = {
+    listBackends: vi.fn().mockResolvedValue(backends),
+    listProviders: vi.fn().mockResolvedValue([]),
+    listModels: vi.fn().mockResolvedValue([]),
+    localDeviceFingerprint: vi.fn().mockResolvedValue("fp-mac"),
+    deleteBackend,
+    updateBackend: vi.fn().mockResolvedValue(backends[0]),
+    engineProfiles,
+    canEditEnvJSON: true,
+  } as unknown as EngineSettingsPorts;
+  return { ports, engineProfiles, deleteBackend };
+}
+
+describe("AgentBackendsPanel · engine profile list", () => {
+  it("Given engine-profile ports, When the list renders, Then no device name is shown and only the account default carries the mark", async () => {
+    const { ports } = setup();
+    render(<AgentBackendsPanel ports={ports} />);
+
+    const list = await screen.findByRole("list", {
+      name: "Engine profile list",
+    });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]).getByText("Account default")).toBeInTheDocument();
+    expect(within(rows[1]).queryByText("Account default")).toBeNull();
+    expect(screen.queryByText(/OLD-BOX/)).toBeNull();
+    expect(within(rows[0]).getByText("3 agents in use")).toBeInTheDocument();
+    // 自动识别建的是老后端；设备上有什么由设备情况回答。
+    expect(screen.queryByRole("button", { name: /Auto Scan/ })).toBeNull();
+  });
+
+  it("Given a non-default row, When its menu's 'Set as account default' is chosen, Then the port is called with that profile and the list reloads", async () => {
+    const { ports, engineProfiles } = setup();
+    const user = userEvent.setup();
+    render(<AgentBackendsPanel ports={ports} />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "More actions for Codex" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Set as account default" }),
+    );
+
+    await waitFor(() =>
+      expect(engineProfiles.setAccountDefault).toHaveBeenCalledWith(2),
+    );
+    await waitFor(() => expect(ports.listBackends).toHaveBeenCalledTimes(2));
+  });
+
+  it("Given the account default row, When the row renders, Then it has no row menu (there is nothing to set)", async () => {
+    const { ports } = setup();
+    render(<AgentBackendsPanel ports={ports} />);
+
+    await screen.findByRole("button", { name: "More actions for Codex" });
+    expect(
+      screen.queryByRole("button", { name: "More actions for Claude Code" }),
+    ).toBeNull();
+  });
+
+  it("Given the account default row, When looking at its delete button, Then it is disabled and says why", async () => {
+    const { ports } = setup();
+    render(<AgentBackendsPanel ports={ports} />);
+
+    const remove = await screen.findByRole("button", {
+      name: "Delete Claude Code",
+    });
+    expect(remove).toBeDisabled();
+    expect(remove).toHaveAttribute(
+      "title",
+      "The account default cannot be deleted. Set another profile as the default first.",
+    );
+  });
+});
+
+describe("AgentBackendsPanel · engine profile delete", () => {
+  it("Given a profile referenced by members and departments, When Delete is pressed, Then the confirmation lists them and confirming deletes", async () => {
+    const { ports, engineProfiles, deleteBackend } = setup({
+      references: {
+        agents: [{ id: 5, name: "Reviewer" }],
+        departments: [{ id: 9, name: "Engineering" }],
+      },
+    });
+    const user = userEvent.setup();
+    render(<AgentBackendsPanel ports={ports} />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Delete Codex" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(engineProfiles.references).toHaveBeenCalledWith(2);
+    expect(await within(dialog).findByText("Reviewer")).toBeInTheDocument();
+    expect(within(dialog).getByText("Engineering")).toBeInTheDocument();
+    expect(within(dialog).getByText("Members")).toBeInTheDocument();
+    expect(within(dialog).getByText("Departments")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(deleteBackend).toHaveBeenCalledWith(2));
+  });
+
+  it("Given a profile nobody references, When Delete is pressed, Then the confirmation lists no one", async () => {
+    const { ports } = setup();
+    const user = userEvent.setup();
+    render(<AgentBackendsPanel ports={ports} />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Delete Codex" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(ports.engineProfiles!.references).toHaveBeenCalled(),
+    );
+    expect(within(dialog).queryByText("Members")).toBeNull();
+    expect(within(dialog).queryByText("Departments")).toBeNull();
+  });
+
+  it("Given the references lookup fails, When the dialog opens, Then it says so and still lets the user cancel", async () => {
+    const { ports, engineProfiles } = setup();
+    engineProfiles.references.mockRejectedValue(new Error("boom"));
+    const user = userEvent.setup();
+    render(<AgentBackendsPanel ports={ports} />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Delete Codex" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByText(
+        "Couldn't check which members and departments use this profile.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Cancel" }),
+    ).toBeEnabled();
+  });
+});
+
+describe("AgentBackendsPanel · engine profile editor", () => {
+  async function openEditor(
+    ports: EngineSettingsPorts,
+    onOpenDevice = vi.fn(),
+  ) {
+    const user = userEvent.setup();
+    render(<AgentBackendsPanel ports={ports} onOpenDevice={onOpenDevice} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Edit Claude Code" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    return { user, dialog, onOpenDevice };
+  }
+
+  it("Given engine-profile ports, When the editor opens, Then there is no Runtime Device or CLI Path field", async () => {
+    const { ports } = setup();
+    const { dialog } = await openEditor(ports);
+
+    expect(within(dialog).getByText("Edit Engine Profile")).toBeInTheDocument();
+    expect(within(dialog).getByDisplayValue("Claude Code")).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("combobox", { name: "Runtime Device" }),
+    ).toBeNull();
+    expect(within(dialog).queryByText("CLI Path")).toBeNull();
+  });
+
+  it("Given per-device facts, When the editor opens, Then 'On each device' lists version and runnable verdict or the reason per device", async () => {
+    const { ports, engineProfiles } = setup();
+    const { dialog } = await openEditor(ports);
+
+    const section = await within(dialog).findByRole("region", {
+      name: "On each device",
+    });
+    expect(engineProfiles.deviceStatus).toHaveBeenCalledWith(1);
+    const rows = within(section).getAllByRole("button");
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0]).getByText("My Mac")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("2.1.0")).toBeInTheDocument();
+    expect(
+      within(rows[0]).getByText("Runnable · native login"),
+    ).toBeInTheDocument();
+    expect(within(rows[1]).getByText("gpu-box")).toBeInTheDocument();
+    expect(
+      within(rows[1]).getByText("Claude Code is not installed"),
+    ).toBeInTheDocument();
+    expect(
+      within(rows[2]).getByText(/^Offline · last seen /),
+    ).toBeInTheDocument();
+  });
+
+  it("Given a profile bound to a provider, When it is runnable on a device, Then the verdict names the provider", async () => {
+    const { ports } = setup({
+      backends: [
+        profile({
+          id: 1,
+          name: "Claude Code",
+          isAccountDefault: true,
+          llmProviderKey: "anthropic",
+          llmProviderName: "Anthropic",
+          llmProviderType: "anthropic",
+          llmProviderModel: "claude-sonnet",
+          llmProviderActive: true,
+        }),
+      ],
+    });
+    const { dialog } = await openEditor(ports);
+
+    expect(
+      await within(dialog).findByText("Runnable · via Anthropic"),
+    ).toBeInTheDocument();
+  });
+
+  it("Given a device row, When it is pressed, Then the host is asked to open that device", async () => {
+    const { ports } = setup();
+    const { user, dialog, onOpenDevice } = await openEditor(ports);
+
+    const section = await within(dialog).findByRole("region", {
+      name: "On each device",
+    });
+    await user.click(within(section).getByRole("button", { name: /gpu-box/ }));
+
+    expect(onOpenDevice).toHaveBeenCalledWith("fp-box");
+  });
+
+  it("Given no participating device, When the editor opens, Then the section says there is none", async () => {
+    const { ports } = setup({ devices: [] });
+    const { dialog } = await openEditor(ports);
+
+    expect(
+      await within(dialog).findByText("No device reports yet"),
+    ).toBeInTheDocument();
+  });
+
+  it("Given the device lookup fails, When the editor opens, Then the section says it could not load and the editor stays usable", async () => {
+    const { ports, engineProfiles } = setup();
+    engineProfiles.deviceStatus.mockRejectedValue(new Error("nope"));
+    const { dialog } = await openEditor(ports);
+
+    expect(
+      await within(dialog).findByText("Couldn't load device status"),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Save" })).toBeEnabled();
+  });
+
+  it("Given creating a profile, When the dialog opens, Then there is no 'On each device' section (nothing to judge yet)", async () => {
+    const { ports } = setup({ backends: [] });
+    const user = userEvent.setup();
+    render(<AgentBackendsPanel ports={ports} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Add First Profile" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("New Engine Profile")).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("region", { name: "On each device" }),
+    ).toBeNull();
+  });
+});
