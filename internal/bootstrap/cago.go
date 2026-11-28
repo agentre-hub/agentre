@@ -48,8 +48,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc"
 	"github.com/agentre-hub/agentre/internal/service/ctlskill_svc"
+	"github.com/agentre-hub/agentre/internal/service/department_svc"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 	"github.com/agentre-hub/agentre/internal/service/hooktool_svc"
 	"github.com/agentre-hub/agentre/internal/service/issue_svc"
 	"github.com/agentre-hub/agentre/internal/service/notification_svc"
@@ -132,14 +132,12 @@ func Init(ctx context.Context) (*Runtime, error) {
 
 	// 注入 repository 默认实现，service 层调 llm_provider_repo.LLMProvider() 直接拿到 GORM 版。
 	llm_provider_repo.RegisterLLMProvider(llm_provider_repo.NewLLMProvider())
-	agent_backend_repo.RegisterAgentBackend(agent_backend_repo.NewAgentBackend())
 	agent_backend_repo.RegisterEngineProfile(agent_backend_repo.NewEngineProfile())
 	app_setting_repo.RegisterAppSetting(app_setting_repo.NewAppSetting())
 	device_pref_repo.RegisterDevicePref(device_pref_repo.NewDevicePref())
 	device_pref_repo.RegisterCLIPath(device_pref_repo.NewCLIPath())
 	department_repo.RegisterDepartment(department_repo.NewDepartment())
 	agent_repo.RegisterAgent(agent_repo.NewAgent())
-	agent_repo.RegisterAgentExecTarget(agent_repo.NewAgentExecTarget())
 	hook_repo.RegisterHook(hook_repo.NewHook())
 	hook_repo.RegisterHookEvent(hook_repo.NewHookEvent())
 	chat_repo.RegisterSession(chat_repo.NewSession())
@@ -164,15 +162,15 @@ func Init(ctx context.Context) (*Runtime, error) {
 	session_issue_link_repo.RegisterSessionIssueLink(session_issue_link_repo.NewSessionIssueLink())
 	// 上次运行留下的未收尾派发:跟踪它们的 goroutine 随上个进程没了,收成「已停止」。
 	chat_svc.Dispatch().ReconcileAfterRestart(ctx)
-	// 把 project_svc 的 cwd 解析注入 exec_target_svc —— 那个包不直接 import project_svc，
-	// 避免 project_svc → chat_repo 与 exec_target_svc → project_svc 形成环。
-	// exec_target_svc 只剩 chat_svc 在用（它改走派发服务前）。
-	exec_target_svc.RegisterCwdResolver(project_svc.Default().ResolveSessionCwd)
-	exec_target_svc.RegisterExecTarget(exec_target_svc.NewExecTarget(nil))
+	// 把 project_svc 的 cwd 解析注入 chat_svc —— chat_svc 不直接 import project_svc，
+	// 避免 project_svc → chat_repo 与 chat_svc → project_svc 形成环。
+	chat_svc.RegisterCwdResolver(project_svc.Default().ResolveSessionCwd)
 	// 派发服务：共享派发函数 + 本机的设备、设备情况、设备偏好；本机会话 cwd 规则来自 project_svc。
 	dispatch_svc.RegisterDispatch(dispatch_svc.New(dispatch_svc.DefaultDeps(project_svc.Default().ResolveSessionCwd)))
 	// 会话还没钉住时的只读口（会话头、工具审批投递等）取成员此刻生效的引擎配置。
 	sessionengine.RegisterEffective(memberEffectiveEngine)
+	// 一批成员各自生效的配置（侧栏成员列表、活跃统计）一次解析，与组织页同一条继承链。
+	sessionengine.RegisterEffectiveBatch(department_svc.Department().EffectiveEngines)
 	// 把会话的执行设备 / cwd 解析注入 workspace_fs_svc（它自己声明的窄接口），让它不必
 	// 跨域读会话、成员与设备。
 	workspace_fs_svc.RegisterSessionWorkspaceResolver(
@@ -220,7 +218,6 @@ func Init(ctx context.Context) (*Runtime, error) {
 	chat_svc.RegisterGateway(gw)
 	// 会话进程与端口:本机会话的进程扫描/结束(后台任务弹层「进程与端口」一节)。
 	chat_svc.RegisterSessionProcessScanner(procscan.New())
-	exec_target_svc.RegisterGateway(gw)
 
 	// 挂组织架构工具 MCP handler(/mcp/org/),并注册 TurnMCPProvider:
 	// agent 开了 org 工具的会话 turn 注入该 MCP server(审批在服务端,见 orgtool_svc)。

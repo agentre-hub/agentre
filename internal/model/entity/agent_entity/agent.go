@@ -43,17 +43,13 @@ type Agent struct {
 	SystemBadge   string `gorm:"column:system_badge;type:text;not null;default:''"`
 	DepartmentID  int64  `gorm:"column:department_id;type:bigint;not null;default:0"`
 	ParentAgentID int64  `gorm:"column:parent_agent_id;type:bigint;not null;default:0"`
-	// AgentBackendID is derived from the first execution target; zero means none.
-	AgentBackendID int64  `gorm:"-"`
-	SortOrder      int    `gorm:"column:sort_order;type:int;not null;default:0"`
-	PromptJSON     string `gorm:"column:prompt_json;type:text;not null;default:'[]'"`
-	// SkillsJSON is the raw skills payload passed to the repository; it is not persisted.
-	SkillsJSON string `gorm:"-"`
-	ToolsJSON  string `gorm:"column:tools_json;type:text;not null;default:'[]'"`
-	Status     int    `gorm:"column:status;type:int;not null;default:1"`
-	Pinned     bool   `gorm:"column:pinned;type:boolean;not null;default:0"`
-	Createtime int64  `gorm:"column:createtime;type:bigint;not null;default:0"`
-	Updatetime int64  `gorm:"column:updatetime;type:bigint;not null;default:0"`
+	SortOrder     int    `gorm:"column:sort_order;type:int;not null;default:0"`
+	PromptJSON    string `gorm:"column:prompt_json;type:text;not null;default:'[]'"`
+	ToolsJSON     string `gorm:"column:tools_json;type:text;not null;default:'[]'"`
+	Status        int    `gorm:"column:status;type:int;not null;default:1"`
+	Pinned        bool   `gorm:"column:pinned;type:boolean;not null;default:0"`
+	Createtime    int64  `gorm:"column:createtime;type:bigint;not null;default:0"`
+	Updatetime    int64  `gorm:"column:updatetime;type:bigint;not null;default:0"`
 	// SyncMeta 是账号级同步元数据。
 	syncmeta_entity.SyncMeta `gorm:"embedded"`
 
@@ -192,13 +188,11 @@ func (a *Agent) Check(ctx context.Context) error {
 		if hasDepartment && hasParentAgent {
 			return i18n.NewError(ctx, code.InvalidParameter)
 		}
-		// AgentBackendID == 0 表示"未配置后端"，对话时引导用户选择即可。
 	}
 
 	if !isValidJSONArray(a.PromptJSON) {
 		return i18n.NewError(ctx, code.AgentInvalidPayload)
 	}
-	// 技能授权由 AgentExecTarget 存储并校验；Agent 行上的旧列只是仓储写入载荷。
 	if !isValidJSONArray(a.ToolsJSON) {
 		return i18n.NewError(ctx, code.AgentInvalidPayload)
 	}

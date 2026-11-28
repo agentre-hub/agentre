@@ -23,7 +23,7 @@ func TestPrepareTurnRun_CarriesConversationIDForSessionMarker(t *testing.T) {
 	installMockPool(t, ctrl, svc, 7)
 
 	sess := &chat_entity.Session{ID: 104, AgentID: 7, ConversationID: "00000000-0000-7000-8000-000000000104"}
-	a := &agent_entity.Agent{ID: 7, AgentBackendID: 12}
+	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
 	be := &agent_backend_entity.AgentBackend{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: testDeviceFingerprint(7),
 	}

@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { TouchProvider } from "../ui/touch";
 import {
-  CliPathField,
   DefaultPermissionModeField,
   EnvJsonField,
   HermesAuthFields,
@@ -182,23 +181,6 @@ describe("DefaultPermissionModeField 的 IS_SANDBOX 提示", () => {
     expect(
       screen.queryByRole("button", { name: /IS_SANDBOX/ }),
     ).not.toBeInTheDocument();
-  });
-});
-
-describe("CliPathField", () => {
-  it("Given an empty claudecode path, Then the existing $PATH fallback wording stays", () => {
-    render(
-      <CliPathField
-        type="claudecode"
-        value=""
-        onChange={vi.fn()}
-        onDetect={vi.fn()}
-        detecting={false}
-        missMessage={null}
-      />,
-    );
-
-    expect(screen.getByText("Empty = claude from $PATH")).toBeInTheDocument();
   });
 });
 

@@ -3,7 +3,6 @@ package ctl_svc
 import (
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -35,7 +34,7 @@ const (
 // 密钥是否已设置、CLI 路径覆盖等——spec 把 CLI 路径覆盖划在范围外）。项目成员在 update 时走 add/remove，不能整体写。
 var writableFields = map[agentrewire.CtlKind]map[string]int{
 	agentrewire.CtlKind_CTL_KIND_AGENT: {
-		"name": writeAlways, "description": writeAlways, "departmentId": writeAlways, "backendIds": writeAlways,
+		"name": writeAlways, "description": writeAlways, "departmentId": writeAlways,
 		"pinned": writeAlways, "avatarColor": writeAlways, "avatarIcon": writeAlways,
 	},
 	agentrewire.CtlKind_CTL_KIND_DEPARTMENT: {
@@ -54,16 +53,28 @@ var writableFields = map[agentrewire.CtlKind]map[string]int{
 		"providerId": writeOnCreate, "modelId": writeAlways, "name": writeAlways, "contextWindow": writeAlways,
 		"maxOutput": writeAlways, "enabled": writeAlways, "isDefault": writeAlways,
 	},
-	agentrewire.CtlKind_CTL_KIND_BACKEND: {
-		"type": writeOnCreate, "name": writeAlways, "device": writeAlways,
-		"providerId": writeAlways, "modelId": writeAlways, "reasoningEffort": writeAlways, "env": writeAlways,
-		"configJson": writeAlways, "token": writeAlways,
-	},
 	// 引擎配置没有设备、按设备的 CLI 路径与任何凭据：这些字段根本不可写。
 	agentrewire.CtlKind_CTL_KIND_ENGINE: {
 		"type": writeOnCreate, "name": writeAlways, "providerId": writeAlways, "modelId": writeAlways,
 		"reasoningEffort": writeAlways, "env": writeAlways, "configJson": writeAlways,
 	},
+}
+
+// retiredFields 是随旧执行模型取消、但协议切换前 wire 上仍在的字段（spec 2026-11-25：
+// 执行目标取消）。旧客户端带上时直接忽略——不交给写网关，也不进变更清单。
+var retiredFields = map[agentrewire.CtlKind]map[string]bool{
+	agentrewire.CtlKind_CTL_KIND_AGENT: {"backendIds": true},
+}
+
+// withoutRetiredFields 是请求的字段集合去掉 retiredFields 之后的副本。
+func withoutRetiredFields(kind agentrewire.CtlKind, fields []string) []string {
+	out := make([]string, 0, len(fields))
+	for _, f := range fields {
+		if !retiredFields[kind][f] {
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // docMessage 取资源文档里具体那一类的消息；文档为空时返回 nil。
@@ -141,12 +152,6 @@ func mergeDoc(kind agentrewire.CtlKind, op agentrewire.CtlOp, cur, req *agentrew
 			nm.Set(fd, protoreflect.ValueOfString(merged))
 			continue
 		}
-		if f == "token" {
-			// 边界处 trim 一次：空白等同空——与显式清除走同一路径，不当成新令牌写入
-			// （下游 writers.go / changes.go 一律按 == "" 判定，不用到处补 trim）。
-			nm.Set(fd, protoreflect.ValueOfString(strings.TrimSpace(rm.Get(fd).String())))
-			continue
-		}
 		v := rm.Get(fd)
 		if (fd.IsList() && v.List().Len() == 0) || (fd.IsMap() && v.Map().Len() == 0) {
 			nm.Clear(fd)
@@ -156,9 +161,6 @@ func mergeDoc(kind agentrewire.CtlKind, op agentrewire.CtlOp, cur, req *agentrew
 	}
 	if p := next.GetProvider(); p != nil && !set["apiKey"] {
 		p.ApiKey = ""
-	}
-	if b := next.GetBackend(); b != nil && !set["token"] {
-		b.Token = ""
 	}
 	return next, nil
 }

@@ -52,7 +52,6 @@ type AnyFn = (...args: unknown[]) => unknown;
 
 type AppMockShape = {
   LoadOrg: AnyFn;
-  ListAgentBackends: AnyFn;
   CreateDepartment: AnyFn;
   UpdateDepartment: AnyFn;
   MoveDepartment: AnyFn;
@@ -75,7 +74,6 @@ let appMock: AppMockShape;
 function installAppMock(overrides: Partial<AppMockShape> = {}) {
   const base: AppMockShape = {
     LoadOrg: vi.fn(() => Promise.resolve({ departments: [], agents: [] })),
-    ListAgentBackends: vi.fn(() => Promise.resolve({ items: [] })),
     CreateDepartment: vi.fn(() => Promise.resolve({ item: {} })),
     UpdateDepartment: vi.fn(() => Promise.resolve({ item: {} })),
     MoveDepartment: vi.fn(() => Promise.resolve({ item: {} })),

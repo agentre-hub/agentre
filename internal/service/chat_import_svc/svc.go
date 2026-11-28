@@ -76,11 +76,11 @@ type chatImportSvc struct {
 
 	// 非属主仓储的窄端口(ISP,决策 5):本包只调这几个方法,不该整包依赖
 	// chat_repo.SessionRepo / agent_repo.AgentRepo 等 40 方法级别的胖接口。
-	sessions      SessionPort
-	messages      MessagePort
-	agents        AgentPort
-	agentBackends AgentBackendPort
-	syncState     SyncStatePort
+	sessions  SessionPort
+	messages  MessagePort
+	agents    AgentPort
+	engines   EnginePort
+	syncState SyncStatePort
 
 	// running 是「正在写的那几笔导入」的 cancel 函数,key = 前端发起时给的
 	// RequestID。取消走它而不是关连接:导入是一次同步调用,中断只能从外面另
@@ -91,16 +91,16 @@ type chatImportSvc struct {
 
 func newSvc() *chatImportSvc {
 	return &chatImportSvc{
-		tx:            dbTxRunner{},
-		running:       map[string]context.CancelFunc{},
-		dirExists:     dirExists,
-		dispatcher:    newImportDispatcher(),
-		sessions:      sessionRepoDelegate{},
-		messages:      messageRepoDelegate{},
-		agents:        agentRepoDelegate{},
-		agentBackends: agentBackendRepoDelegate{},
-		syncState:     syncStateRepoDelegate{},
-		sources:       deviceSources,
+		tx:         dbTxRunner{},
+		running:    map[string]context.CancelFunc{},
+		dirExists:  dirExists,
+		dispatcher: newImportDispatcher(),
+		sessions:   sessionRepoDelegate{},
+		messages:   messageRepoDelegate{},
+		agents:     agentRepoDelegate{},
+		engines:    engineDelegate{},
+		syncState:  syncStateRepoDelegate{},
+		sources:    deviceSources,
 	}
 }
 

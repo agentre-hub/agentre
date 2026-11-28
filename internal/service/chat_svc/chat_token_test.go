@@ -23,7 +23,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo/mock_llm_provider_repo"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 )
 
 // recordingGateway is a TokenIssuer that records the TTLs it was asked to issue
@@ -317,13 +316,13 @@ func TestPrepareTurnRun_LocalTokenRoutesToTurnProvider(t *testing.T) {
 	runner := &directRunRunner{request: make(chan agentruntime.RunRequest, 1)}
 	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner))
 	allowTurnMemoryDefaults(t)
-	prevCwd := exec_target_svc.CurrentCwdResolver()
-	t.Cleanup(func() { exec_target_svc.RegisterCwdResolver(prevCwd) })
+	prevCwd := CurrentCwdResolver()
+	t.Cleanup(func() { RegisterCwdResolver(prevCwd) })
 	dir := t.TempDir()
-	exec_target_svc.RegisterCwdResolver(func(context.Context, *chat_entity.Session) (string, error) { return dir, nil })
+	RegisterCwdResolver(func(context.Context, *chat_entity.Session) (string, error) { return dir, nil })
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, ProviderKey: "session-picked"}
-	a := &agent_entity.Agent{ID: 7, AgentBackendID: 12}
+	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
 	be := &agent_backend_entity.AgentBackend{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "agent-bound",
 	}
@@ -354,14 +353,14 @@ func TestPrepareTurnRun_SessionProviderNeedsRunningGateway(t *testing.T) {
 		runner := &directRunRunner{request: make(chan agentruntime.RunRequest, 1)}
 		t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner))
 		allowTurnMemoryDefaults(t)
-		prevCwd := exec_target_svc.CurrentCwdResolver()
-		t.Cleanup(func() { exec_target_svc.RegisterCwdResolver(prevCwd) })
+		prevCwd := CurrentCwdResolver()
+		t.Cleanup(func() { RegisterCwdResolver(prevCwd) })
 		dir := t.TempDir()
-		exec_target_svc.RegisterCwdResolver(func(context.Context, *chat_entity.Session) (string, error) { return dir, nil })
+		RegisterCwdResolver(func(context.Context, *chat_entity.Session) (string, error) { return dir, nil })
 
 		return &chatSvc{gateway: newStoppedGateway()},
 			&chat_entity.Session{ID: 100, AgentID: 7},
-			&agent_entity.Agent{ID: 7, AgentBackendID: 12},
+			&agent_entity.Agent{ID: 7, EngineProfileID: 12},
 			// 登录态：agent 这一档没绑任何供应商。
 			&agent_backend_entity.AgentBackend{ID: 12, Type: string(agent_backend_entity.TypeClaudeCode)}
 	}
@@ -399,15 +398,15 @@ func TestPrepareTurnRun_PiAgentSessionProviderNeedsRunningGateway(t *testing.T) 
 	runner := &directRunRunner{request: make(chan agentruntime.RunRequest, 1)}
 	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypePiAgent, runner))
 	allowTurnMemoryDefaults(t)
-	prevCwd := exec_target_svc.CurrentCwdResolver()
-	t.Cleanup(func() { exec_target_svc.RegisterCwdResolver(prevCwd) })
+	prevCwd := CurrentCwdResolver()
+	t.Cleanup(func() { RegisterCwdResolver(prevCwd) })
 	dir := t.TempDir()
-	exec_target_svc.RegisterCwdResolver(func(context.Context, *chat_entity.Session) (string, error) { return dir, nil })
+	RegisterCwdResolver(func(context.Context, *chat_entity.Session) (string, error) { return dir, nil })
 
 	s := &chatSvc{gateway: newStoppedGateway()}
 	// 登录态 pi 后端（这一档没绑供应商）+ 会话自己选了一个 agentre 供应商。
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, ProviderKey: "session-picked"}
-	a := &agent_entity.Agent{ID: 7, AgentBackendID: 12}
+	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
 	be := &agent_backend_entity.AgentBackend{ID: 12, Type: string(agent_backend_entity.TypePiAgent)}
 	prov := &llm_provider_entity.LLMProvider{
 		ProviderKey: "session-picked", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
@@ -429,14 +428,14 @@ func TestPrepareTurnRun_BackendFixedModelResolvesSpecificChild(t *testing.T) {
 	runner := &directRunRunner{request: make(chan agentruntime.RunRequest, 1)}
 	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner))
 	allowTurnMemoryDefaults(t)
-	prevCwd := exec_target_svc.CurrentCwdResolver()
-	t.Cleanup(func() { exec_target_svc.RegisterCwdResolver(prevCwd) })
+	prevCwd := CurrentCwdResolver()
+	t.Cleanup(func() { RegisterCwdResolver(prevCwd) })
 	dir := t.TempDir()
-	exec_target_svc.RegisterCwdResolver(func(context.Context, *chat_entity.Session) (string, error) { return dir, nil })
+	RegisterCwdResolver(func(context.Context, *chat_entity.Session) (string, error) { return dir, nil })
 
 	s := &chatSvc{gateway: newRecordingGateway()}
 	sess := &chat_entity.Session{ID: 100, AgentID: 7}
-	a := &agent_entity.Agent{ID: 7, AgentBackendID: 12}
+	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
 	be := &agent_backend_entity.AgentBackend{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode),
 		LLMProviderKey: "key-1", LLMModelKey: "mk-fixed", Status: consts.ACTIVE,
@@ -464,14 +463,14 @@ func TestPrepareTurnRun_BackendProviderDefaultFollowsCurrentDefault(t *testing.T
 	runner := &directRunRunner{request: make(chan agentruntime.RunRequest, 1)}
 	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner))
 	allowTurnMemoryDefaults(t)
-	prevCwd := exec_target_svc.CurrentCwdResolver()
-	t.Cleanup(func() { exec_target_svc.RegisterCwdResolver(prevCwd) })
+	prevCwd := CurrentCwdResolver()
+	t.Cleanup(func() { RegisterCwdResolver(prevCwd) })
 	dir := t.TempDir()
-	exec_target_svc.RegisterCwdResolver(func(context.Context, *chat_entity.Session) (string, error) { return dir, nil })
+	RegisterCwdResolver(func(context.Context, *chat_entity.Session) (string, error) { return dir, nil })
 
 	s := &chatSvc{gateway: newRecordingGateway()}
 	sess := &chat_entity.Session{ID: 100, AgentID: 7}
-	a := &agent_entity.Agent{ID: 7, AgentBackendID: 12}
+	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
 	be := &agent_backend_entity.AgentBackend{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode),
 		LLMProviderKey: "key-1", Status: consts.ACTIVE,

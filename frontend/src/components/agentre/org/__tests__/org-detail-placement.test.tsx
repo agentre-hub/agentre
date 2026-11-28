@@ -48,7 +48,6 @@ const agent = (overrides: Partial<OrgAgent> = {}): OrgAgent =>
     sortOrder: 1,
     prompt: [],
     skills: [],
-    execTargets: [],
     tools: [],
     createtime: 0,
     updatetime: 0,

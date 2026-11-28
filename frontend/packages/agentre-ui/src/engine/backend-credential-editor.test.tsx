@@ -1,7 +1,6 @@
-// 共享编辑器里凭据操作的设备路由 + 状态展示 + 门控（spec「Editor behaviour on
-// both hosts」）。用没有 localDeviceFingerprint 端口的宿主形状（控制台/浏览器）
-// 覆盖「未选择 / 离线 / 不在账号内」三种门控，用带 localDeviceFingerprint 的宿主
-// 形状（桌面）覆盖「绑定本机永远可达」与「查一次凭据状态」。
+// 共享编辑器里凭据操作的状态展示 + 门控。引擎配置不属于某台设备，凭据只存在设备本机
+// 上：用 hasLocalDevice 的宿主形状（桌面）覆盖「查一次本机凭据状态」与登录 / token，
+// 用没有本机的宿主形状（控制台 / 浏览器）覆盖「只能在设备上设置」的门控。
 import type React from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -16,21 +15,6 @@ import {
   type BackendView,
   type EngineSettingsPorts,
 } from "../index";
-
-const ACCOUNT_DEVICES = [
-  {
-    fingerprint: "fp-online",
-    name: "build-box",
-    kind: "agentred",
-    online: true,
-  },
-  {
-    fingerprint: "fp-offline",
-    name: "laptop",
-    kind: "agentred",
-    online: false,
-  },
-];
 
 function createPorts(
   overrides: Partial<EngineSettingsPorts> = {},
@@ -51,7 +35,12 @@ function createPorts(
     createBackend: vi.fn(),
     updateBackend: vi.fn(),
     deleteBackend: vi.fn(),
-    listAccountDevices: vi.fn().mockResolvedValue(ACCOUNT_DEVICES),
+    engineProfiles: {
+      references: vi.fn().mockResolvedValue({ agents: [], departments: [] }),
+      setAccountDefault: vi.fn(),
+      deviceStatus: vi.fn().mockResolvedValue([]),
+    },
+    hasLocalDevice: true,
     ...overrides,
   };
 }
@@ -65,10 +54,8 @@ function openclawBackend(overrides: Partial<BackendView> = {}): BackendView {
     llmProviderKey: "",
     llmModelKey: "",
     agentCount: 0,
-    cliByDevice: [],
     openClawGatewayUrl: "wss://gw.example.com/ws",
     hasToken: true,
-    deviceId: "fp-online",
     ...overrides,
   } as BackendView;
 }
@@ -82,11 +69,9 @@ function hermesBackend(overrides: Partial<BackendView> = {}): BackendView {
     llmProviderKey: "",
     llmModelKey: "",
     agentCount: 0,
-    cliByDevice: [],
     hermesUrl: "http://10.0.0.8:9119",
     hermesAuthProvider: "basic",
     hermesUserId: "stale-user",
-    deviceId: "fp-online",
     ...overrides,
   } as BackendView;
 }
@@ -119,8 +104,8 @@ async function openEditDialog(
   return screen.findByRole("dialog");
 }
 
-describe("shared editor credential status (console-shaped host, no local device)", () => {
-  it("Given an OpenClaw backend bound to an online account device, When the editor opens, Then it queries status once by type/syncId/deviceId", async () => {
+describe("shared editor credential status (desktop-shaped host)", () => {
+  it("Given an OpenClaw engine profile, When the editor opens, Then it queries this machine's status once by type/syncId", async () => {
     const user = userEvent.setup();
     const backendCredentialStatus = vi.fn().mockResolvedValue({
       openClawTokenSaved: true,
@@ -141,7 +126,6 @@ describe("shared editor credential status (console-shaped host, no local device)
         type: "openclaw",
         syncId: "sync-openclaw-1",
         hermesUrl: undefined,
-        deviceId: "fp-online",
       }),
     );
   });
@@ -171,7 +155,7 @@ describe("shared editor credential status (console-shaped host, no local device)
     ).toBeNull();
   });
 
-  it("Given a Hermes backend whose synced fields say logged in, When the live status says logged out on the bound device, Then it shows the sign-in form, not the stale logged-in pill (rebinding shows fresh state)", async () => {
+  it("Given a Hermes backend whose synced fields say logged in, When the live status says logged out on this machine, Then it shows the sign-in form, not the stale logged-in pill", async () => {
     const user = userEvent.setup();
     renderPanel(
       createPorts({
@@ -195,16 +179,17 @@ describe("shared editor credential status (console-shaped host, no local device)
       within(dialog).getByRole("button", { name: "Sign in" }),
     ).toBeInTheDocument();
   });
+});
 
-  it("Given the bound device is not selected, When the editor opens, Then it shows the device-required note, sends no credential request, and disables login/save-token/test", async () => {
+describe("shared editor credential gate (browser-shaped host, no local device)", () => {
+  it("Given a Hermes engine profile, When the editor opens, Then it says credentials are set up on the device, sends no credential request, and offers no sign-in or test", async () => {
     const user = userEvent.setup();
     const backendCredentialStatus = vi.fn();
     const listHermesAuthProviders = vi.fn();
     renderPanel(
       createPorts({
-        listBackends: vi
-          .fn()
-          .mockResolvedValue([hermesBackend({ deviceId: "" })]),
+        hasLocalDevice: undefined,
+        listBackends: vi.fn().mockResolvedValue([hermesBackend()]),
         listHermesAuthProviders,
         loginHermesBackend: vi.fn(),
         logoutHermesBackend: vi.fn(),
@@ -215,7 +200,9 @@ describe("shared editor credential status (console-shaped host, no local device)
     const dialog = await openEditDialog(user, "Gated hermes");
 
     expect(
-      await within(dialog).findByText("Pick the device this backend runs on."),
+      await within(dialog).findByText(
+        "Credentials live on each device, not in the account. Set them up in the Agentre desktop app on that device.",
+      ),
     ).toBeInTheDocument();
     expect(
       within(dialog).queryByRole("button", { name: "Sign in" }),
@@ -227,14 +214,13 @@ describe("shared editor credential status (console-shaped host, no local device)
     expect(listHermesAuthProviders).not.toHaveBeenCalled();
   });
 
-  it("Given the bound device is offline, When the editor opens, Then it shows the offline note and disables save-token", async () => {
+  it("Given an OpenClaw engine profile, When the editor opens, Then the same note shows and no token field is offered", async () => {
     const user = userEvent.setup();
     const backendCredentialStatus = vi.fn();
     renderPanel(
       createPorts({
-        listBackends: vi
-          .fn()
-          .mockResolvedValue([openclawBackend({ deviceId: "fp-offline" })]),
+        hasLocalDevice: undefined,
+        listBackends: vi.fn().mockResolvedValue([openclawBackend()]),
         updateOpenClawBackend: vi.fn(),
         backendCredentialStatus,
       }),
@@ -244,34 +230,13 @@ describe("shared editor credential status (console-shaped host, no local device)
 
     expect(
       await within(dialog).findByText(
-        "That device is offline right now; its login status is unknown.",
+        "Credentials live on each device, not in the account. Set them up in the Agentre desktop app on that device.",
       ),
     ).toBeInTheDocument();
     // 门控命中时整个 token 输入直接不摆出来（与「宿主没有这个能力端口」同一条既有
     // 语义：不可用就别给一个填了也送不出去的框），而不是摆一个禁用态的框。
     expect(within(dialog).queryByLabelText(/token/i)).toBeNull();
     expect(backendCredentialStatus).not.toHaveBeenCalled();
-  });
-
-  it("Given the bound device is no longer in the account, When the editor opens, Then it shows the unknown-device note", async () => {
-    const user = userEvent.setup();
-    renderPanel(
-      createPorts({
-        listBackends: vi
-          .fn()
-          .mockResolvedValue([openclawBackend({ deviceId: "fp-revoked" })]),
-        updateOpenClawBackend: vi.fn(),
-        backendCredentialStatus: vi.fn(),
-      }),
-    );
-
-    const dialog = await openEditDialog(user, "Gateway box");
-
-    expect(
-      await within(dialog).findByText(
-        "That device is no longer in this account. Pick another one.",
-      ),
-    ).toBeInTheDocument();
   });
 });
 
@@ -337,7 +302,7 @@ describe("readable copy for a structured OpenClaw test failure", () => {
     latencyMs: 8,
   };
 
-  it("Given the bound device answers NOT_PAIRED, When the row's test connection finishes, Then the flash reads the pairing sentence and never the gateway's protocol text", async () => {
+  it("Given the gateway answers NOT_PAIRED, When the row's test connection finishes, Then the flash reads the pairing sentence and never the gateway's protocol text", async () => {
     const user = userEvent.setup();
     renderPanel(
       createPorts({
@@ -368,7 +333,7 @@ describe("readable copy for a structured OpenClaw test failure", () => {
 // V13：远端 agentred 的说明必须与本轮交付一致——token 已经能存到绑定设备上，
 // 还不能在上面跑对话。
 describe("the OpenClaw bound-device note", () => {
-  it("Given an OpenClaw backend bound to an online agentred, When the editor opens, Then the note says the token lives on that device and the token field plus test stay usable", async () => {
+  it("Given an OpenClaw engine profile on a desktop host, When the editor opens, Then the note says where the token lives and the token field plus test stay usable", async () => {
     const user = userEvent.setup();
     renderPanel(
       createPorts({

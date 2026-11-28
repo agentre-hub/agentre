@@ -21,7 +21,6 @@ export function computeSaveValidation(args: {
   // llmProviderKey 传 effectiveLlmProviderKey（含 builtin 的自动选中）。
   llmProviderKey: string;
   llmModelKey: string;
-  cliPath: string;
   hermesUrl: string;
   openClawGatewayURL: string;
   targetCatalog: PickerProvider[];

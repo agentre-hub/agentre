@@ -48,7 +48,7 @@ func TestToIssueItem_MapsStagePosition(t *testing.T) {
 // 没有任何路径读它们，映射漏一个不会有别的用例变红，但表单就存了等于没存。
 func TestToIssueItem_MapsExecutionAssignment(t *testing.T) {
 	item := toIssueItem(&issue_svc.IssueDetail{Issue: &issue_entity.Issue{
-		ID: 1, AssigneeAgentID: 3, AgentBackendID: 11, EngineProfileID: 21, DeviceFingerprint: "sha256:laptop",
+		ID: 1, AssigneeAgentID: 3, EngineProfileID: 21, DeviceFingerprint: "sha256:laptop",
 		LLMProviderKey: "openai", LLMModelKey: "gpt-5",
 	}})
 	assert.Equal(t, int64(3), item.AssigneeAgentID)

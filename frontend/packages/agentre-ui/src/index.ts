@@ -738,7 +738,6 @@ export type {
 export { isOrgSystemAgent } from "./org/types";
 export type {
   OrgAgentModel,
-  OrgBackendModel,
   OrgDepartmentModel,
   OrgSelection,
 } from "./org/types";
@@ -752,16 +751,6 @@ export { OrgInsertLine } from "./org/org-insert-line";
 export { OrgPlacementField } from "./org/org-placement-field";
 export type { OrgPlacement } from "./org/org-placement-field";
 export { OrgToolList } from "./org/org-tool-list";
-export { OrgExecTargetRow } from "./org/org-exec-target-row";
-export type {
-  OrgExecTargetRowProps,
-  OrgExecTargetStatus,
-} from "./org/org-exec-target-row";
-export {
-  orgBackendTypeLabel,
-  orgExecTargetMachineLabel,
-  orgExecTargetReasonLabel,
-} from "./org/exec-target-reasons";
 // 成员「执行」栏与部门「成员默认引擎」（规格 2026-11-25「成员与部门」）：引擎卡与选择弹层、
 // 「在哪跑」约束、「现在能跑在」、技能授权芯片。取数与写入都归宿主。
 export {

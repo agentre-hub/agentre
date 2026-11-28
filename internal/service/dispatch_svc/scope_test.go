@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
@@ -69,25 +68,6 @@ func TestResolveLocalCommandScope_GivenPinnedDeviceNotPairedHere_ThenRejectsWith
 	w.sessions[76] = &chat_entity.Session{ID: 76, AgentID: 1, ExecDeviceFingerprint: "sha256:gone"}
 	_, err := w.svc(t).ResolveLocalCommandScope(context.Background(), &dispatch_svc.ScopeRequest{SessionID: 76})
 	requireCode(t, err, code.AgentBackendInvalidDevice)
-}
-
-// 旧会话只钉了执行目标档（任务 7 之前 chat_svc 的写法）：设备取那一档 backend 的设备；
-// 本机指纹的档就是本机。
-func TestResolveLocalCommandScope_GivenLegacyPinnedBackend_ThenUsesThatBackendsDevice(t *testing.T) {
-	w := newWorld()
-	w.legacy[51] = &agent_backend_entity.AgentBackend{ID: 51, Type: "claudecode", DeviceFingerprint: selfFP}
-	w.legacy[52] = &agent_backend_entity.AgentBackend{ID: 52, Type: "claudecode", DeviceFingerprint: boxFP}
-	w.sessions[77] = &chat_entity.Session{ID: 77, AgentID: 1, ExecAgentBackendID: 51}
-	w.sessions[78] = &chat_entity.Session{ID: 78, AgentID: 1, ExecAgentBackendID: 52}
-	svc := w.svc(t)
-
-	scope, err := svc.ResolveLocalCommandScope(context.Background(), &dispatch_svc.ScopeRequest{SessionID: 77})
-	require.NoError(t, err)
-	assert.Equal(t, &dispatch_svc.CommandScope{Cwd: "/self/default"}, scope)
-
-	scope, err = svc.ResolveLocalCommandScope(context.Background(), &dispatch_svc.ScopeRequest{SessionID: 78})
-	require.NoError(t, err)
-	assert.Equal(t, &dispatch_svc.CommandScope{DeviceID: boxFP}, scope)
 }
 
 func TestResolveLocalCommandScope_GivenPreSessionRemoteProject_ThenPlansWithoutCreatingSession(t *testing.T) {

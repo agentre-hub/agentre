@@ -14,7 +14,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/remotepool"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -39,7 +38,7 @@ type remotePoolHost struct{ s *chatSvc }
 func (h remotePoolHost) ConnPool() remote_device_svc.ConnPool { return h.s.pool() }
 
 func (h remotePoolHost) PairedDeviceID(ctx context.Context, deviceRef devicefp.Carrier) (int64, bool) {
-	return exec_target_svc.LocalPairedDeviceID(ctx, deviceRef)
+	return localPairedDeviceID(ctx, deviceRef)
 }
 
 func (h remotePoolHost) DaemonFingerprint(ctx context.Context, deviceID int64) devicefp.Carrier {
@@ -47,9 +46,9 @@ func (h remotePoolHost) DaemonFingerprint(ctx context.Context, deviceID int64) d
 }
 
 func (h remotePoolHost) RecordExecDaemon(
-	ctx context.Context, sessionID, deviceID int64, fingerprint devicefp.Carrier, agentBackendID int64,
+	ctx context.Context, sessionID, deviceID int64, fingerprint devicefp.Carrier,
 ) {
-	h.s.recordExecDaemon(ctx, sessionID, deviceID, fingerprint, agentBackendID)
+	h.s.recordExecDaemon(ctx, sessionID, deviceID, fingerprint)
 }
 
 func (h remotePoolHost) NewRuntime(
@@ -86,7 +85,7 @@ func (s *chatSvc) pool() remote_device_svc.ConnPool {
 func (s *chatSvc) borrowRemoteRuntime(
 	ctx context.Context, be *agent_backend_entity.AgentBackend, sessionID int64,
 ) (*remote.Runtime, error) {
-	rt, err := s.remotePool().Borrow(ctx, be.DeviceFingerprint, sessionID, be.ID)
+	rt, err := s.remotePool().Borrow(ctx, be.DeviceFingerprint, sessionID)
 	if err != nil {
 		return nil, s.mapBorrowError(ctx, err)
 	}
@@ -117,7 +116,7 @@ func (s *chatSvc) holdRemoteRuntime(
 func (s *chatSvc) borrowRemoteRuntimeForTurn(
 	ctx context.Context, be *agent_backend_entity.AgentBackend, sessionID int64,
 ) (*remote.Runtime, func(), error) {
-	rt, release, err := s.remotePool().BorrowForTurn(ctx, be.DeviceFingerprint, sessionID, be.ID)
+	rt, release, err := s.remotePool().BorrowForTurn(ctx, be.DeviceFingerprint, sessionID)
 	if err != nil {
 		return nil, func() {}, s.mapBorrowError(ctx, err)
 	}
@@ -132,7 +131,7 @@ func (s *chatSvc) prefetchRemoteCapabilities(
 	ctx context.Context, rt *remote.Runtime, be *agent_backend_entity.AgentBackend,
 ) {
 	if err := rt.Prefetch(ctx, agent_backend_entity.BackendType(be.Type)); err != nil {
-		deviceID, _ := exec_target_svc.LocalPairedDeviceID(ctx, be.DeviceFingerprint)
+		deviceID, _ := localPairedDeviceID(ctx, be.DeviceFingerprint)
 		logger.Ctx(ctx).Warn("borrowRemoteRuntime: capability prefetch failed",
 			zap.Int64("deviceID", deviceID),
 			zap.String("backendType", be.Type),

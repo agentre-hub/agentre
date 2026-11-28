@@ -5,7 +5,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/assert"
@@ -15,8 +14,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -71,13 +68,12 @@ func installRemoteDeviceFixture(t *testing.T) {
 func assertRemoteProbeSoftFail(
 	t *testing.T,
 	probeErr error,
-	backendID int64,
 	messageContains string,
 ) {
 	t.Helper()
 	fake := &fakeRemoteCLI{probeErr: probeErr}
-	svc := setupSvcWithRemoteAndBackend(t, fake, remoteTestBackend(backendID, remoteTestFingerprint))
-	resp, err := svc.Test(context.Background(), &TestBackendRequest{ID: backendID})
+	svc := setupSvcWithRemoteForTest(t, fake)
+	resp, err := svc.Test(context.Background(), remoteTestDraft(remoteTestFingerprint))
 	require.NoError(t, err)
 	require.NotNil(t, resp)
 	assert.False(t, resp.OK)
@@ -158,40 +154,27 @@ func TestResolveCLIPath_RemoteDispatch(t *testing.T) {
 	})
 }
 
-// setupSvcWithRemoteAndBackend 构造一个注入了 fake remoteCLI 的 agentBackendSvc
-// 并把传入的 backend 通过 mock repo 暴露给 Test 调用（按 backend.ID 命中 Find）。
-// 返回 svc 让用例可继续注入 gateway / prober 等。
-func setupSvcWithRemoteAndBackend(t *testing.T, remote remoteCLIPort, backend *agent_backend_entity.AgentBackend) *agentBackendSvc {
+// setupSvcWithRemoteForTest 构造一个注入了 fake remoteCLI 的 agentBackendSvc（配对表里有
+// remoteTestFingerprint 那台设备），返回 svc 让用例可继续注入 gateway / prober 等。
+func setupSvcWithRemoteForTest(t *testing.T, remote remoteCLIPort) *agentBackendSvc {
 	t.Helper()
 	installRemoteDeviceFixture(t)
-	ctrl := gomock.NewController(t)
-	t.Cleanup(ctrl.Finish)
-	repo := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-	repo.EXPECT().Find(gomock.Any(), backend.ID).Return(backend, nil).AnyTimes()
-	agent_backend_repo.RegisterAgentBackend(repo)
 	return &agentBackendSvc{
 		remoteCLI: remote,
 		probes:    map[string]context.CancelFunc{},
 	}
 }
 
-// remoteTestBackend 返回一个能通过 entity.Check 的最小可用 backend。
-// type 默认 claudecode（与远端 CLI 场景对齐）；调用方传 deviceID/ID 区分用例。
-func remoteTestBackend(id int64, deviceID devicefp.Carrier) *agent_backend_entity.AgentBackend {
-	return &agent_backend_entity.AgentBackend{
-		ID:                id,
-		Type:              string(agent_backend_entity.TypeClaudeCode),
-		Name:              "remote-cc",
-		DeviceFingerprint: deviceID,
-		Status:            consts.ACTIVE,
-	}
+// remoteTestDraft 返回一份能通过 entity.Check 的最小 claudecode 草稿，指定在 device 上试。
+func remoteTestDraft(device string) *TestBackendRequest {
+	return &TestBackendRequest{Type: string(agent_backend_entity.TypeClaudeCode), Name: "remote-cc", DeviceID: device}
 }
 
 func TestTest_RemotePath_CallsRemoteProbe(t *testing.T) {
 	convey.Convey("远端 device → 调 daemon cli.probe，透传 pong", t, func() {
 		fake := &fakeRemoteCLI{probeResp: &handlers.CLIProbeResult{Text: "pong"}}
-		svc := setupSvcWithRemoteAndBackend(t, fake, remoteTestBackend(1, remoteTestFingerprint))
-		resp, err := svc.Test(context.Background(), &TestBackendRequest{ID: 1})
+		svc := setupSvcWithRemoteForTest(t, fake)
+		resp, err := svc.Test(context.Background(), remoteTestDraft(remoteTestFingerprint))
 		require.NoError(t, err)
 		require.NotNil(t, resp)
 		assert.True(t, resp.OK)
@@ -204,8 +187,7 @@ func TestTest_RemotePath_CallsRemoteProbe(t *testing.T) {
 func TestTest_LocalPath_DoesNotCallRemoteProbe(t *testing.T) {
 	convey.Convey("本地 device（DeviceID 空）→ 不拨远端", t, func() {
 		fake := &fakeRemoteCLI{}
-		// 用 ID==0 + draft 路径绕开 mock repo Find；本地分支需要 prober / provider。
-		// 这里只关心「不调远端」，让本地分支自然失败也行。
+		// 本地分支需要 prober / provider；这里只关心「不调远端」，让本地分支自然失败也行。
 		svc := &agentBackendSvc{remoteCLI: fake, probes: map[string]context.CancelFunc{}}
 		_, _ = svc.Test(context.Background(), &TestBackendRequest{
 			Type:           string(agent_backend_entity.TypeClaudeCode),
@@ -218,21 +200,21 @@ func TestTest_LocalPath_DoesNotCallRemoteProbe(t *testing.T) {
 
 func TestTest_RemoteDeviceNotFound_ReturnsSoftFailWithI18n(t *testing.T) {
 	convey.Convey("远端 device 不存在 → OK:false + RemoteDeviceNotFound 文案", t, func() {
-		assertRemoteProbeSoftFail(t, ErrRemoteDeviceNotFound, 3, "远端设备")
+		assertRemoteProbeSoftFail(t, ErrRemoteDeviceNotFound, "远端设备")
 	})
 }
 
 func TestTest_RemoteDialFailed_ReturnsSoftFailWithI18n(t *testing.T) {
 	convey.Convey("远端拨号失败 → OK:false + RemoteDeviceDialFailed 文案", t, func() {
-		assertRemoteProbeSoftFail(t, ErrRemoteDialFailed, 4, "agentred")
+		assertRemoteProbeSoftFail(t, ErrRemoteDialFailed, "agentred")
 	})
 }
 
 func TestTest_RemoteTimeout_ReturnsSoftFailWithI18n(t *testing.T) {
 	convey.Convey("远端响应超时 → OK:false + RemoteDeviceTimeout 文案", t, func() {
 		fake := &fakeRemoteCLI{probeErr: context.DeadlineExceeded}
-		svc := setupSvcWithRemoteAndBackend(t, fake, remoteTestBackend(5, remoteTestFingerprint))
-		resp, err := svc.Test(context.Background(), &TestBackendRequest{ID: 5})
+		svc := setupSvcWithRemoteForTest(t, fake)
+		resp, err := svc.Test(context.Background(), remoteTestDraft(remoteTestFingerprint))
 		require.NoError(t, err)
 		require.NotNil(t, resp)
 		assert.False(t, resp.OK)
@@ -243,8 +225,8 @@ func TestTest_RemoteTimeout_ReturnsSoftFailWithI18n(t *testing.T) {
 func TestTest_RemoteGenericError_WrappedInProbeFailedI18n(t *testing.T) {
 	convey.Convey("远端 cli.probe 返回非 sentinel 错误 → RemoteCLIProbeFailed 包装原文", t, func() {
 		fake := &fakeRemoteCLI{probeErr: errors.New("claude exited code 1")}
-		svc := setupSvcWithRemoteAndBackend(t, fake, remoteTestBackend(6, remoteTestFingerprint))
-		resp, err := svc.Test(context.Background(), &TestBackendRequest{ID: 6})
+		svc := setupSvcWithRemoteForTest(t, fake)
+		resp, err := svc.Test(context.Background(), remoteTestDraft(remoteTestFingerprint))
 		require.NoError(t, err)
 		require.NotNil(t, resp)
 		assert.False(t, resp.OK)
@@ -256,8 +238,8 @@ func TestTest_RemoteGenericError_WrappedInProbeFailedI18n(t *testing.T) {
 func TestTest_RemoteInvalidDeviceID_ReturnsInvalidParameter(t *testing.T) {
 	convey.Convey("DeviceID 非法字符串 → InvalidParameter，不拨远端", t, func() {
 		fake := &fakeRemoteCLI{}
-		svc := setupSvcWithRemoteAndBackend(t, fake, remoteTestBackend(7, "not-a-number"))
-		_, err := svc.Test(context.Background(), &TestBackendRequest{ID: 7})
+		svc := setupSvcWithRemoteForTest(t, fake)
+		_, err := svc.Test(context.Background(), remoteTestDraft("not-a-number"))
 		require.Error(t, err)
 		assert.Equal(t, 0, fake.probeCalls)
 	})

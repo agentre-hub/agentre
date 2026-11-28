@@ -112,26 +112,23 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 
 	gormDB := db.Default()
 	for table, columns := range map[string][]string{
-		"llm_providers":              {"default_model_key", "sync_id", "sync_origin_fingerprint", "reach_mode", "reach_devices_json"},
-		"llm_provider_models":        {"model_key", "model_id"},
-		"agent_backends":             {"model_key", "sync_id", "device_fingerprint", "sync_origin_fingerprint"},
-		"agent_backend_cli_overlays": {"backend_sync_id", "agentred_fingerprint", "cli_path", "sync_origin_fingerprint"},
-		"engine_profiles":            {"type", "name", "llm_provider_key", "model_key", "env_json", "reasoning_effort", "config_json", "is_account_default", "status", "sync_id", "sync_origin_fingerprint"},
-		"device_prefs":               {"device_fingerprint", "labels_json", "sort_order", "status", "sync_id", "sync_origin_fingerprint"},
-		"device_cli_paths":           {"runtime_type", "device_fingerprint", "cli_path", "status", "sync_id", "sync_origin_fingerprint"},
-		"agents":                     {"sync_origin_fingerprint", "memory_enabled", "engine_profile_id", "exec_constraint_json", "skill_grants_runtime", "skill_grants_json"},
-		"agent_exec_targets":         {"sync_origin_fingerprint"},
-		"departments":                {"sync_origin_fingerprint", "default_engine_profile_id"},
-		"projects":                   {"sync_origin_fingerprint", "default_device_fingerprint"},
-		"project_agents":             {"sync_origin_fingerprint"},
+		"llm_providers":       {"default_model_key", "sync_id", "sync_origin_fingerprint", "reach_mode", "reach_devices_json"},
+		"llm_provider_models": {"model_key", "model_id"},
+		"engine_profiles":     {"type", "name", "llm_provider_key", "model_key", "env_json", "reasoning_effort", "config_json", "is_account_default", "status", "sync_id", "sync_origin_fingerprint"},
+		"device_prefs":        {"device_fingerprint", "labels_json", "sort_order", "status", "sync_id", "sync_origin_fingerprint"},
+		"device_cli_paths":    {"runtime_type", "device_fingerprint", "cli_path", "status", "sync_id", "sync_origin_fingerprint"},
+		"agents":              {"sync_origin_fingerprint", "memory_enabled", "engine_profile_id", "exec_constraint_json", "skill_grants_runtime", "skill_grants_json"},
+		"departments":         {"sync_origin_fingerprint", "default_engine_profile_id"},
+		"projects":            {"sync_origin_fingerprint", "default_device_fingerprint"},
+		"project_agents":      {"sync_origin_fingerprint"},
 		// device_id 是由指纹解析出的本地缓存(实体包注释),写入路径显式带这一列——
 		// 它一旦缺席,整张表就只读不可写。
 		"project_locations":   {"device_id", "device_fingerprint", "sync_origin_fingerprint"},
-		"chat_sessions":       {"model_key", "exec_agent_backend_id", "engine_profile_id", "cwd", "exec_device_fingerprint", "conversation_id", "memory_snapshot", "memory_snapshot_taken"},
+		"chat_sessions":       {"model_key", "engine_profile_id", "cwd", "exec_device_fingerprint", "conversation_id", "memory_snapshot", "memory_snapshot_taken"},
 		"chat_messages":       {"first_token_ms", "tokens_per_sec", "device_fingerprint"},
 		"chat_message_blocks": {"message_id", "idx", "type", "tool_call_id", "codec", "data"},
 		// 任务并入账号级同步组，三张表各带六列同步元数据；issues 另有执行归属三列。
-		"issues":       {"agent_backend_id", "engine_profile_id", "llm_provider_key", "llm_model_key", "sync_id", "sync_origin_fingerprint"},
+		"issues":       {"engine_profile_id", "device_fingerprint", "llm_provider_key", "llm_model_key", "sync_id", "sync_origin_fingerprint"},
 		"labels":       {"sync_id", "sync_account_id", "sync_version", "sync_updated_at", "sync_origin_fingerprint", "sync_deleted_at"},
 		"issue_labels": {"sync_id", "sync_account_id", "sync_version", "sync_updated_at", "sync_origin_fingerprint", "sync_deleted_at"},
 		"memories":     {"owner_kind", "owner_id", "summary", "prev_summary", "state", "changed_at", "sync_id", "sync_origin_fingerprint"},
@@ -156,16 +153,16 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 	for table, columns := range map[string][]string{
 		"llm_providers": {"model", "max_output", "context_window", "sync_origin"},
 		// 正文改存 chat_message_blocks 一块一行,单列形态不再存在。
-		"chat_messages":              {"blocks_json", "device_id"},
-		"agent_backends":             {"device_id", "sync_origin"},
-		"agent_backend_cli_overlays": {"sync_origin"},
-		"agents":                     {"sync_origin"},
-		"agent_exec_targets":         {"sync_origin"},
-		"departments":                {"sync_origin"},
-		"projects":                   {"sync_origin"},
-		"project_agents":             {"sync_origin"},
-		"project_locations":          {"daemon_fingerprint", "sync_origin"},
-		"chat_sessions":              {"exec_daemon_fingerprint"},
+		"chat_messages":     {"blocks_json", "device_id"},
+		"agents":            {"sync_origin"},
+		"departments":       {"sync_origin"},
+		"projects":          {"sync_origin"},
+		"project_agents":    {"sync_origin"},
+		"project_locations": {"daemon_fingerprint", "sync_origin"},
+		// 会话钉住的执行目标档随旧执行模型一起删除（spec 2026-11-25），钉住的是引擎配置。
+		"chat_sessions": {"exec_daemon_fingerprint", "exec_agent_backend_id"},
+		// 任务的执行后端换成了引擎配置引用。
+		"issues": {"agent_backend_id"},
 		// 引擎配置不带设备：设备字段与 CLI 路径都不属于它（决策 2 / 13）。
 		"engine_profiles": {"device_fingerprint", "cli_path"},
 	} {
@@ -174,6 +171,16 @@ func TestInitCreatesOnlyCurrentDatabaseSchema(t *testing.T) {
 			if present[column] {
 				t.Errorf("legacy column %s.%s must not exist in the fresh baseline", table, column)
 			}
+		}
+	}
+
+	// 旧执行模型（按设备的后端、执行目标与它的本端顺序覆盖、按后端 × 设备的 CLI 路径）
+	// 被引擎配置 + 设备取代（spec 2026-11-25），全新库上一张都不该有。
+	for _, table := range []string{
+		"agent_backends", "agent_backend_cli_overlays", "agent_exec_targets", "agent_exec_target_overrides",
+	} {
+		if gormDB.Migrator().HasTable(table) {
+			t.Errorf("legacy table %q must not exist in the fresh baseline", table)
 		}
 	}
 

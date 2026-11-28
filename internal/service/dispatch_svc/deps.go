@@ -73,9 +73,6 @@ type Engines interface {
 	Effective(ctx context.Context, agentID int64) (*agent_backend_entity.EngineProfile, error)
 	// Profile 按 id 取一份引擎配置（不看状态）；不存在回 nil。
 	Profile(ctx context.Context, id int64) (*agent_backend_entity.EngineProfile, error)
-	// LegacyBackend 旧会话钉住的执行目标档（chat_svc 改派发前的写法，随 exec_target_svc
-	// 一起删）；不存在回 nil。
-	LegacyBackend(ctx context.Context, id int64) (*agent_backend_entity.AgentBackend, error)
 }
 
 // Providers LLM 供应商（取「谁能连到」与名称）。

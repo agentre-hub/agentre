@@ -46,21 +46,7 @@ type Props = {
   onClose: () => void;
 };
 
-// 旧的执行目标行在这一页上不再编辑（规格 2026-11-25：执行栏换成引擎配置 + 在哪跑），但
-// UpdateAgent 仍按整行写它们：原样带回去，免得一次改名把还在用它们的派发路径清空。
-type ExecTargetEdit = {
-  agentBackendId: number;
-  skills: department_svc.AgentSkillDTO[];
-};
-
 const SYSTEM_BADGE = "DEFAULT";
-
-function execTargetsFromAgent(agent: OrgAgent): ExecTargetEdit[] {
-  return (agent.execTargets ?? []).map((t) => ({
-    agentBackendId: t.agentBackendId,
-    skills: (t.skills ?? []).map((s) => ({ ...s })),
-  }));
-}
 
 export function OrgDetailAgent(props: Props) {
   const { t } = useTranslation();
@@ -73,7 +59,6 @@ export function OrgDetailAgent(props: Props) {
         description: props.agent.description,
         avatarColor: safeAgentColor(props.agent.avatarColor),
         avatarIcon: props.agent.avatarIcon || "",
-        execTargets: execTargetsFromAgent(props.agent),
         prompt: (props.agent.prompt ?? []).join("\n"),
         tools: ((): department_svc.AgentToolDTO[] => {
           const cur = new Map(
@@ -97,7 +82,6 @@ export function OrgDetailAgent(props: Props) {
             avatarColor: v.avatarColor,
             avatarIcon: v.avatarIcon,
             prompt: v.prompt.split("\n").filter((s) => s.trim() !== ""),
-            execTargets: v.execTargets,
             tools: v.tools,
           }),
         ),

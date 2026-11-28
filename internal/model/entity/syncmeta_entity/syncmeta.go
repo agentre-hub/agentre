@@ -1,8 +1,7 @@
 // Package syncmeta_entity 提供账号级表共用的同步元数据（R1、docs/specs/2026-08-07-workspace-sync.md
-// 366 行）。七张账号级表——projects、departments、agents、agent_backends、
-// project_agents、project_locations，加 task 1 新建的执行目标表
-// agent_exec_targets——各自匿名内嵌 SyncMeta，GORM 按约定把它的字段提升进宿主表的
-// schema，六列在这七张表里同名同型。
+// 366 行）。账号级表（projects、departments、agents、engine_profiles、device_prefs、
+// device_cli_paths、project_agents、project_locations、看板与记忆各表）各自匿名内嵌
+// SyncMeta，GORM 按约定把它的字段提升进宿主表的 schema，六列在这些表里同名同型。
 //
 // llm_providers also embeds SyncMeta, using provider_key as its stable sync ID;
 // its models travel inside the provider payload rather than becoming a second kind.

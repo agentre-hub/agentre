@@ -23,21 +23,22 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 )
 
-// registerPeerWaiterRepos 给这条会话装上「会话 → agent → backend」这一串解析所需的
-// 仓储替身,三个都是**严格**的 mock:除了这里明写的三次 Find,任何别的仓储调用(尤其
+// registerPeerWaiterRepos 给这条会话装上「会话 → agent → 钉住的引擎配置」这一串解析所需的
+// 仓储替身,三个都是**严格**的 mock:除了这里明写的三次查找,任何别的仓储调用(尤其
 // UpdateExecDaemon 这次落库写)都会当场把用例判红 —— 只读查询不许写库。
-func registerPeerWaiterRepos(t *testing.T, ctrl *gomock.Controller, backend *agent_backend_entity.AgentBackend) *mock_chat_repo.MockSessionRepo {
+func registerPeerWaiterRepos(t *testing.T, ctrl *gomock.Controller) *mock_chat_repo.MockSessionRepo {
 	t.Helper()
 	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
 	agtRepo := mock_agent_repo.NewMockAgentRepo(ctrl)
-	beRepo := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-	// 跑在远端的会话第一轮就钉住了那台设备与那一档（决策 10）。
+	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+	// 跑在远端的会话第一轮就钉住了那台设备与那份引擎配置（决策 10）。
 	row := &chat_entity.Session{
 		ID: 42, ConversationID: convID(42), AgentID: 7, Status: consts.ACTIVE,
-		ExecAgentBackendID: backend.ID, ExecDeviceID: 7, ExecDeviceFingerprint: backend.DeviceFingerprint,
+		EngineProfileID: remoteWaiterProfile().ID, ExecDeviceID: 7, ExecDeviceFingerprint: testDeviceFingerprint(7),
 	}
 	sessRepo.EXPECT().Find(gomock.Any(), int64(42)).Return(row, nil).AnyTimes()
 	// conversation_id → 本地主键的反查:那一列上的唯一索引,一次查询(见
@@ -50,27 +51,30 @@ func registerPeerWaiterRepos(t *testing.T, ctrl *gomock.Controller, backend *age
 			return nil, nil
 		}).AnyTimes()
 	agtRepo.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+		ID: 7, Status: consts.ACTIVE,
 	}, nil).AnyTimes()
-	beRepo.EXPECT().Find(gomock.Any(), int64(12)).Return(backend, nil).AnyTimes()
+	profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(12)).Return(remoteWaiterProfile(), nil).AnyTimes()
 
-	prevSess, prevAgent, prevBackend := chat_repo.Session(), agent_repo.Agent(), agent_backend_repo.AgentBackend()
+	prevSess, prevAgent, prevProfiles := chat_repo.Session(), agent_repo.Agent(), agent_backend_repo.EngineProfile()
 	chat_repo.RegisterSession(sessRepo)
 	agent_repo.RegisterAgent(agtRepo)
-	agent_backend_repo.RegisterAgentBackend(beRepo)
+	agent_backend_repo.RegisterEngineProfile(profiles)
 	t.Cleanup(func() {
 		chat_repo.RegisterSession(prevSess)
 		agent_repo.RegisterAgent(prevAgent)
-		agent_backend_repo.RegisterAgentBackend(prevBackend)
+		agent_backend_repo.RegisterEngineProfile(prevProfiles)
 	})
 	return sessRepo
 }
 
-// remoteWaiterBackend 是一条钉在**另一台机器**上的 backend(DeviceID 非本机指纹)。
+// remoteWaiterProfile 是这条会话钉住的引擎配置。
+func remoteWaiterProfile() *agent_backend_entity.EngineProfile {
+	return &agent_backend_entity.EngineProfile{ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE}
+}
+
+// remoteWaiterBackend 是那一轮的后端视图:钉住的配置跑在**另一台机器**上(非本机指纹)。
 func remoteWaiterBackend() *agent_backend_entity.AgentBackend {
-	return &agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: testDeviceFingerprint(7), Status: consts.ACTIVE,
-	}
+	return sessionengine.View(remoteWaiterProfile(), testDeviceFingerprint(7))
 }
 
 // Given 一条跑在远端 agentred 上的会话此刻正卡在工具审批 / 提问上(那一轮还在飞,
@@ -85,11 +89,11 @@ func TestPendingPeerSessionWaiters_GivenRemoteSessionBlockedOnDecision_ThenServe
 	t.Cleanup(ctrl.Finish)
 
 	backend := remoteWaiterBackend()
-	sessRepo := registerPeerWaiterRepos(t, ctrl, backend)
+	sessRepo := registerPeerWaiterRepos(t, ctrl)
 	installPairedDevice(t, ctrl, 7)
 	// 这一次落库写是**那一轮**借连接时记的执行归属（R15b），不是下面那次只读查询干
 	// 的 —— 后者一次都不许写，由 registerPeerWaiterRepos 的严格替身钉死。
-	sessRepo.EXPECT().UpdateExecDaemon(gomock.Any(), int64(42), int64(7), testDeviceFingerprint(7), int64(12)).
+	sessRepo.EXPECT().UpdateExecDaemon(gomock.Any(), int64(42), int64(7), testDeviceFingerprint(7)).
 		Return(nil).Times(1)
 
 	want := wire.SessionPendingWaitersResult{
@@ -151,7 +155,7 @@ func TestPendingPeerSessionWaiters_GivenNoLiveRemoteRuntime_ThenEmptyWithoutDial
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
 
-	_ = registerPeerWaiterRepos(t, ctrl, remoteWaiterBackend())
+	_ = registerPeerWaiterRepos(t, ctrl)
 
 	// 不给 Borrow 任何期望:拨一次号就是一次 unexpected call,用例当场红。
 	// 落库同理 —— registerPeerWaiterRepos 的会话仓储替身没有 UpdateExecDaemon 期望。

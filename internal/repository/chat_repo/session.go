@@ -26,12 +26,6 @@ import (
 
 //go:generate mockgen -source session.go -destination mock_chat_repo/mock_session.go
 
-// SessionBackendRef 是一条「会话 → 它钉住的执行目标档」引用(决策 24)。
-type SessionBackendRef struct {
-	SessionID      int64 `gorm:"column:session_id"`
-	AgentBackendID int64 `gorm:"column:agent_backend_id"`
-}
-
 type SessionRepo interface {
 	Find(ctx context.Context, id int64) (*chat_entity.Session, error)
 	// FindByIDs 一条 IN 查询取一组仍在的会话(已软删的不返回);没有 ID 时不查库。
@@ -121,13 +115,12 @@ type SessionRepo interface {
 	// 不在 sessionUpdateWhitelist 里,整行回写碰不到它们。
 	SaveMemorySnapshot(ctx context.Context, sessionID int64, snapshot string) (saved bool, err error)
 	// UpdateExecDaemon 记录执行该会话的配对 daemon(paired_agentreds.id)及其实例标识
-	// (sha256:<hex>)、以及这条会话钉住的执行目标档(agentBackendID,R15b / 决策36)。
-	// deviceID=0 + 空标识表示回到本机执行；agentBackendID=0 表示尚未钉住。三列同一条
-	// 语句一并写入、一并加进 Update 的 Omit 清单，不拆成两个写入点——这是已经踩过的坑
-	// (见 session.go Update 上的注释)。实例标识变了(改绑到别的 daemon / 改回本机)时,
-	// event_cursor 在同一条语句里归零 —— 游标只在签发它的那个 daemon 实例里有意义,不能
-	// 跟着会话漂到另一台 daemon 上。标识不变则原样保留游标。
-	UpdateExecDaemon(ctx context.Context, sessionID int64, deviceID int64, daemonFingerprint devicefp.Carrier, agentBackendID int64) error
+	// (sha256:<hex>)。deviceID=0 + 空标识表示回到本机执行。两列同一条语句一并写入、
+	// 都不在 Update 的白名单里，不拆成两个写入点——这是已经踩过的坑(见 session.go
+	// Update 上的注释)。实例标识变了(改绑到别的 daemon / 改回本机)时,event_cursor 在
+	// 同一条语句里归零 —— 游标只在签发它的那个 daemon 实例里有意义,不能跟着会话漂到
+	// 另一台 daemon 上。标识不变则原样保留游标。
+	UpdateExecDaemon(ctx context.Context, sessionID int64, deviceID int64, daemonFingerprint devicefp.Carrier) error
 	// UpdateEventCursor 记录桌面端已消费到的 daemon 通知 seq。只碰这一列,执行位置与
 	// 实例标识由 UpdateExecDaemon 负责。daemonFingerprint 是签发这个 seq 的
 	// daemon 实例标识,进 WHERE 做守卫:会话已改绑后老连接迟到的写入落空(不报错,同
@@ -150,12 +143,6 @@ type SessionRepo interface {
 	// 也不会被判定(一行都不碰),下次用户在它上面发消息时照常走 borrow → attach,该拉
 	// 的日志一条不少。
 	ListRemoteExecSessions(ctx context.Context) ([]*chat_entity.Session, error)
-	// ListExecAgentBackendRefs 列出全部钉住了执行目标档的会话引用
-	// (exec_agent_backend_id > 0),不限会话自身 status —— 决策 24 的后端墓碑回收
-	// 判据("无任何会话/执行目标引用")与悬空引用巡检都要看"这个 backend id 有
-	// 没有被任何会话提到过"，而不只是活跃会话；软删的会话仍然算一次引用，回收
-	// 不能因为会话本身被删了就当作没人提过这个 backend。
-	ListExecAgentBackendRefs(ctx context.Context) ([]SessionBackendRef, error)
 	// MarkRead 单调推进 last_read_at: 仅当 ts 严格大于当前值时写入。
 	// 避免 stream-done 与 LoadSession 乱序时把已读时间冲回旧值。
 	// 会话不存在 / 已软删 / ts 不更新 都算成功（不返回 ErrRecordNotFound）。
@@ -650,10 +637,11 @@ func (r *sessionRepo) Create(ctx context.Context, s *chat_entity.Session) error 
 // 而不是像黑名单那样静默覆盖别人的并发写入:
 //   - permission_mode / permission_mode_at_launch —— 运行中切换的模式与 spawn 快照,
 //     由 UpdatePermissionMode(AtLaunch) 窄写;
-//   - exec_device_id / exec_device_fingerprint / exec_agent_backend_id /
-//     event_cursor(R12 / R15b)—— 轮次开始时读出的实体这四列还是零值,轮次中途
-//     UpdateExecDaemon / UpdateEventCursor 才把真值写进去,整行回写若碰它们会把
-//     「这条会话跑在哪台 daemon 上、钉在哪一档、消费到哪」一起抹成 0 / 空串 / 0;
+//   - exec_device_id / exec_device_fingerprint / event_cursor(R12)/
+//     engine_profile_id —— 轮次开始时读出的实体这几列还是零值,轮次中途
+//     UpdateExecDaemon / UpdateEventCursor / UpdateEngineProfile 才把真值写进去,整行
+//     回写若碰它们会把「这条会话跑在哪台 daemon 上、钉住哪份引擎配置、消费到哪」一起
+//     抹成 0 / 空串 / 0;
 //   - provider_key / model_key —— 会话级 ModelTarget 允许在轮中切换(2026-08-10
 //     决策 8 / 2026-08-11 决策 1),由 UpdateModelTarget 窄写;
 //   - reasoning_effort —— 会话级思考力度同样允许在轮中切换(2026-09-01 决策 1),
@@ -748,15 +736,12 @@ func (r *sessionRepo) SaveMemorySnapshot(ctx context.Context, sessionID int64, s
 	return res.RowsAffected > 0, nil
 }
 
-func (r *sessionRepo) UpdateExecDaemon(ctx context.Context, sessionID int64, deviceID int64, daemonFingerprint devicefp.Carrier, agentBackendID int64) error {
+func (r *sessionRepo) UpdateExecDaemon(ctx context.Context, sessionID int64, deviceID int64, daemonFingerprint devicefp.Carrier) error {
 	return db.Ctx(ctx).Model(&chat_entity.Session{}).
 		Where("id = ? AND status = ?", sessionID, consts.ACTIVE).
 		Updates(map[string]any{
 			"exec_device_id":          deviceID,
 			"exec_device_fingerprint": daemonFingerprint,
-			// 会话钉住的执行目标档(R15b / 决策36):与设备/实例标识同一条语句一并写,
-			// 三列同生共死,不拆成两个写入点。
-			"exec_agent_backend_id": agentBackendID,
 			// 换了一台 daemon 实例(含改回本机的空标识)就在同一条语句里把游标归零:
 			// 老游标指的是老 daemon 实例上的位置,留着会被下次 LoadCursor 当成对新
 			// daemon 有效。SQL 的 SET 右值一律读改写前的行值,所以这里比的是老标识。
@@ -788,15 +773,6 @@ func (r *sessionRepo) ListRemoteExecSessions(ctx context.Context) ([]*chat_entit
 		Find(&rows).Error
 	applySessionDerivedFields(rows)
 	return rows, err
-}
-
-func (r *sessionRepo) ListExecAgentBackendRefs(ctx context.Context) ([]SessionBackendRef, error) {
-	var refs []SessionBackendRef
-	err := db.Ctx(ctx).Model(&chat_entity.Session{}).
-		Select("id AS session_id, exec_agent_backend_id AS agent_backend_id").
-		Where("exec_agent_backend_id > ?", 0).
-		Find(&refs).Error
-	return refs, err
 }
 
 func (r *sessionRepo) UpdateEngineProfile(ctx context.Context, sessionID, engineProfileID int64) error {

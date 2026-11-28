@@ -55,26 +55,3 @@ export function resolveExecutionDevice(
     pairedDeviceId: 0,
   };
 }
-
-export function deviceSelectValue(
-  deviceId: string,
-  localFingerprint: string,
-  localValue: string,
-): string {
-  return deviceId === "" ||
-    (localFingerprint !== "" && deviceId === localFingerprint)
-    ? localValue
-    : deviceId;
-}
-
-export function persistedDeviceIdForSelection(
-  value: string,
-  localValue: string,
-  localFingerprint: string,
-): string {
-  return value === localValue ? localFingerprint : value;
-}
-
-export function pairedDeviceSelectValue(device: PairedDeviceIdentity): string {
-  return device.daemonFingerprint || String(device.id);
-}

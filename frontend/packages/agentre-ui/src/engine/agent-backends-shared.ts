@@ -102,9 +102,9 @@ export function isCliBackend(t: BackendType): boolean {
   );
 }
 
-// isCLIPathBackend 回答「这个后端会不会 spawn 一个本地 CLI，从而需要探测 / 填写
-// 可执行文件路径」。hermes 属于 isCliBackend（走设备前缀、仍可编辑 env_json），
-// 但它连的是一个已在运行的 `hermes serve`，没有 CLI 路径可探。
+// isCLIPathBackend 回答「这个后端会不会 spawn 一个本地 CLI，从而在类型选择器上探测
+// 它装没装」。hermes 属于 isCliBackend（仍可编辑 env_json），
+// 但它连的是一个已在运行的 `hermes serve`，没有 CLI 可探。
 export function isCLIPathBackend(t: BackendType): boolean {
   return (
     t === "claudecode" ||
@@ -133,14 +133,6 @@ export function requiresAgentreProvider(t: BackendType): boolean {
 // 草稿据此清空，编辑器据此（再叠加 consumesAgentreProvider）决定是否渲染字段。
 export function supportsReasoningEffort(t: BackendType): boolean {
   return t !== "openclaw" && t !== "antigravity";
-}
-
-export function cliBinaryName(t: BackendType): string {
-  if (t === "claudecode") return "claude";
-  if (t === "piagent") return "pi";
-  if (t === "hermes") return "hermes";
-  if (t === "antigravity") return "agy";
-  return "codex";
 }
 
 export function routeConclusion(

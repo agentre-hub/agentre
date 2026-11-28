@@ -78,7 +78,6 @@ func TestIssueSvcCreate_StoresEngineProfileAndDevice(t *testing.T) {
 		assert.Equal(t, int64(21), i.EngineProfileID)
 		assert.Equal(t, devicefp.Carrier("sha256:laptop"), i.DeviceFingerprint)
 		assert.Equal(t, int64(3), i.AssigneeAgentID)
-		assert.Zero(t, i.AgentBackendID, "旧的「执行后端」不再由表单写")
 		return nil
 	})
 	f.links.EXPECT().SetLabels(f.ctx, int64(9), nil).Return(nil)
@@ -158,18 +157,17 @@ func TestIssueSvcCreate_DeviceLookupFails_Propagates(t *testing.T) {
 
 // Given 任务上已存着的引擎配置后来被删、设备后来被移除
 // When 只改标题（两项原样回传）
-// Then 不重新校验它们——编辑一张旧卡不该因为别处的删除而保存不了；旧的执行后端原样保留。
+// Then 不重新校验它们——编辑一张旧卡不该因为别处的删除而保存不了。
 func TestIssueSvcUpdate_UnchangedStaleExecution_NotRevalidated(t *testing.T) {
 	f := setupExecution(t)
 	f.issues.EXPECT().Find(f.ctx, int64(3)).Return(&issue_entity.Issue{
 		ID: 3, Title: "old", State: issue_entity.StateOpen, Stage: issue_entity.StageTodo,
-		EngineProfileID: 21, DeviceFingerprint: "sha256:gone", AgentBackendID: 11,
+		EngineProfileID: 21, DeviceFingerprint: "sha256:gone",
 	}, nil)
 	f.issues.EXPECT().Update(f.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, i *issue_entity.Issue) error {
 		assert.Equal(t, "new", i.Title)
 		assert.Equal(t, int64(21), i.EngineProfileID)
 		assert.Equal(t, devicefp.Carrier("sha256:gone"), i.DeviceFingerprint)
-		assert.Equal(t, int64(11), i.AgentBackendID, "旧列不由表单清掉，由后续迁移处理")
 		return nil
 	})
 	f.links.EXPECT().SetLabels(f.ctx, int64(3), nil).Return(nil)

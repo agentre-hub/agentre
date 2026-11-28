@@ -391,10 +391,8 @@
     "invalidCurrent": "Current selection · no longer valid",
     "invalidChip": "Invalid",
     "noDefaultModel": "No default model set",
-    "remoteSyncNeeded": "Not on this device yet",
     "fixedModelUnsupported": "This device does not support fixed models — upgrade agentred",
     "remoteDeviceHeader": "Runs on {{device}} — that device's own configuration applies",
-    "providerOnDevice": "Already on this device",
     "engine": {
       "title": "Engine profile",
       "memberDefault": "Member default",
@@ -437,17 +435,6 @@
         "untrusted": "Auto-run trusted tools only"
       }
     },
-    "autoScan": {
-      "button": "Auto Scan",
-      "buttonTitle": "Scan system PATH for Claude Code / Codex / Pi Agent CLI and auto-create backends",
-      "created": "Created {{count}} backend(s): {{names}}",
-      "nothingFound": "No claude / codex / pi executables found in system PATH",
-      "onDevice": "{{device}}: {{message}}",
-      "partialFound": "Created {{createdCount}} backend(s): {{createdNames}}. {{skippedCount}} already exist(s): {{skippedNames}}",
-      "pickDevice": "Scan which device?",
-      "scanning": "Scanning...",
-      "skipped": "{{count}} backend(s) already exist: {{names}}"
-    },
     "backendType": {
       "antigravity": {
         "label": "Antigravity",
@@ -483,36 +470,11 @@
         "probing": "Detecting"
       }
     },
-    "cli": {
-      "detect": "Detect",
-      "detectTitle": "Find {{bin}} in $PATH and fill it in",
-      "emptyHint": "Empty = {{bin}} from $PATH",
-      "explicitHint": "Explicit binary path",
-      "label": "CLI Path",
-      "notFound": "{{bin}} was not found in $PATH. Fill it in manually."
-    },
     "credential": {
-      "deviceRequired": "Pick the device this backend runs on.",
-      "deviceOffline": "That device is offline right now; its login status is unknown.",
-      "deviceUnknown": "That device is no longer in this account. Pick another one."
-    },
-    "deleteDialog": {
-      "description": "Delete \"{{name}}\"? Execution targets that reference it will also be deleted; the agent itself is kept.",
-      "title": "Delete Agent Backend"
-    },
-    "device": {
-      "builtinLocalOnly": "Built-in backends can only run locally",
-      "local": "📍 Local (this machine)",
-      "localShort": "Local",
-      "noneAvailable": "No runtime device registered yet",
-      "placeholder": "Select runtime device",
-      "revoked": "Device revoked",
-      "unspecified": "No runtime device"
+      "localOnly": "Credentials live on each device, not in the account. Set them up in the Agentre desktop app on that device."
     },
     "editor": {
-      "createTitle": "New Agent Backend",
       "description": "Choose an execution engine and link an LLM provider. CLI backends route requests through the local HTTP proxy, so claude/codex login is not required.",
-      "editTitle": "Edit Agent Backend",
       "groups": {
         "advanced": "Advanced",
         "basics": "Basics",
@@ -520,10 +482,7 @@
       }
     },
     "empty": {
-      "addFirst": "Add First Backend",
-      "addProvider": "Configure LLM providers first",
-      "description": "Every agent must bind a backend to run tasks. The built-in SDK also needs an activated LLM provider; Claude Code / Codex can use their own CLI login state.",
-      "title": "No agent backends yet"
+      "addProvider": "Configure LLM providers first"
     },
     "env": {
       "count": "{{count}} items",
@@ -560,14 +519,12 @@
       }
     },
     "fields": {
-      "device": "Runtime Device",
       "name": "Name",
       "namePlaceholder": "Example: Local · Claude Code",
       "type": "Type",
       "typeLocked": "Cannot be changed after creation"
     },
     "flash": {
-      "cliPathReadFailed": "Couldn't read the CLI path on this device",
       "close": "Close notice",
       "created": "Agent backend added",
       "deleteFailed": "Not deleted",
@@ -575,11 +532,7 @@
       "loadFailed": "Agent backends didn't load",
       "saveFailed": "Not saved",
       "saved": "Saved",
-      "scanFailed": "The scan didn't finish",
       "testFailed": "Couldn't connect"
-    },
-    "list": {
-      "ariaLabel": "Agent backend list"
     },
     "loadFailed": {
       "description": "The backend list couldn't be read, which doesn't mean none are added. Retry first to avoid creating a duplicate.",
@@ -593,9 +546,6 @@
       "inheritsSummary": "main binding → {{target}}",
       "fixedSummary": "fixed → {{target}}",
       "invalid": "invalid target"
-    },
-    "name": {
-      "deviceDefault": "{{device}} · {{name}}"
     },
     "openclaw": {
       "agent": "Agent",
@@ -643,9 +593,6 @@
       "tokenSavedHint": "The existing token is retained unless you replace or explicitly clear it.",
       "tokenSavedPlaceholder": "Token is stored securely. Enter a new value to replace it.",
       "modelOverrideUnauthorized": "This Gateway does not authorize model overrides for this operator connection, so the agent's own model is used."
-    },
-    "page": {
-      "add": "New Backend"
     },
     "permission": {
       "addIsSandbox": "Add IS_SANDBOX=1",

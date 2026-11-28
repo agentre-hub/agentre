@@ -107,8 +107,8 @@ type DepartmentPayload struct {
 // AgentPayload 是 kind=agent 的载荷。
 //
 // 里面只有 AvatarHash 而没有头像正文:正文按内容哈希单独走一条路(R16a),
-// 一律不进同步载荷(GuardPayload 挡住 avatar_data_url 这个键)。也没有 skills_json
-// —— 技能授权下沉到执行目标行(R15e)。
+// 一律不进同步载荷(GuardPayload 挡住 avatar_data_url 这个键)。技能授权在 Engine
+// 里,与授权时的运行时类型一起带。
 type AgentPayload struct {
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -155,33 +155,13 @@ type ExecConstraintPayload struct {
 	Devices []string `json:"devices,omitempty"`
 }
 
-// AgentBackendPayload 是 kind=agent_backend 的载荷:后端的**账号级身份**。
+// AgentBackendConfig 是引擎配置**单类型独占设置**的唯一键表:桌面端 engine_profiles.config_json
+// 列、同步载荷的 config 对象与 web API 用的是同一个形状、同一组 camelCase 键。
 //
-// 供应商配置自成一个对象(kind=llm_provider),这里只带 ProviderKey 这个稳定字符串
-// 键。cli_path 是每设备覆盖,自成一个对象(kind=agent_backend_cli),**永不出现在
-// 这里** —— GuardPayload 对 kind=agent_backend 明确挡住 cli_path 这个键。
-//
-// 运行设备同样不是载荷里的键:它走上行/下行项自己的 agentred_fingerprint 列,
-// 后端在一台桌面端上配好之后,在每一端与 server 上指的都是同一台机器。
-//
-// **EnvJSON 是用户自填的透传环境变量表,按设计随后端上行,在账号下明文存放。**
+// **EnvJSON 是用户自填的透传环境变量表,按设计随引擎配置上行,在账号下明文存放。**
 // App 自管的那批保留键(ANTHROPIC_API_KEY 等)由桌面端的实体校验拒绝入库,但用户
 // 自己往里放的任何别的密钥都会原样过机 —— GuardPayload 不是凭据扫描器,挡不住以
 // JSON 字符串形式携带的正文(见它的文档)。
-type AgentBackendPayload struct {
-	Type            string `json:"type"`
-	Name            string `json:"name"`
-	ProviderKey     string `json:"provider_key"`
-	ModelKey        string `json:"model_key"`
-	EnvJSON         string `json:"env_json"`
-	ReasoningEffort string `json:"reasoning_effort"`
-	// Config 是后端的单类型独占设置,整份过机:接收端用它**整体替换**本地那一份,
-	// 缺席的键即为空(缺整个 config 等同 {})。
-	Config AgentBackendConfig `json:"config"`
-}
-
-// AgentBackendConfig 是后端**单类型独占设置**的唯一键表:桌面端 agent_backends.config_json
-// 列、同步载荷的 config 对象与 web API 用的是同一个形状、同一组 camelCase 键。
 //
 // 每个键都 omitempty:「没配」在线上就是键不在,全空编成 {}。这里的零值都是合法取值
 // (空 sandbox = 走 CLI 默认,空网关地址 = 还没配),哪个键属于哪种后端类型由桌面端的
@@ -212,8 +192,10 @@ type AgentBackendConfig struct {
 
 // EngineProfilePayload 是 kind=engine_profile 的载荷:引擎配置,即去掉设备的后端。
 //
-// 与 AgentBackendPayload 同样的身份字段与 config 规则,但**没有设备**(设备不属于配置)
-// 也**没有 cli_path**(每设备覆盖,自成 device_cli_path;GuardPayload 对本 kind 挡住它)。
+// 供应商配置自成一个对象(kind=llm_provider),这里只带 ProviderKey 这个稳定字符串键。
+// **没有设备**(设备不属于配置)也**没有 cli_path**(每设备覆盖,自成 device_cli_path;
+// GuardPayload 对本 kind 挡住它)。Config 是单类型独占设置,整份过机:接收端用它**整体
+// 替换**本地那一份,缺席的键即为空(缺整个 config 等同 {})。
 // AccountDefault 是「账号默认」标记:永远至多一份配置带它,接收端据此经窄口改默认。
 type EngineProfilePayload struct {
 	Type            string             `json:"type"`
@@ -238,26 +220,6 @@ type DevicePrefPayload struct {
 // 装设备;空路径不上行(「空 = 自动探测」就是没有这一行)。
 type DeviceCLIPathPayload struct {
 	CLIPath string `json:"cli_path"`
-}
-
-// AgentBackendCLIPayload 是 kind=agent_backend_cli 的载荷:某个后端在某台机器上的
-// 可执行文件路径。
-//
-// 它与 project_location 同形 —— 只带正文,身份(后端同步标识, agentred 指纹)在
-// ScopeSyncID / AgentredFingerprint 两列上,绝不进后端自己的身份载荷。这一条覆盖
-// 缺席只意味着那台机器上走 PATH,账号级身份在每一端照常可用。
-type AgentBackendCLIPayload struct {
-	CLIPath string `json:"cli_path"`
-}
-
-// AgentExecTargetPayload 是 kind=agent_exec_target 的载荷:Agent 的一档执行目标。
-type AgentExecTargetPayload struct {
-	AgentSyncID   string `json:"agent_sync_id"`
-	BackendSyncID string `json:"backend_sync_id"`
-	// SortOrder 是这一档在链上的位次;0 基,越小越先用。
-	SortOrder int `json:"sort_order"`
-	// SkillsJSON 是这一档的技能授权(R15e:授权下沉到档,不在 Agent 行上)。
-	SkillsJSON string `json:"skills_json"`
 }
 
 // ── LLM 供应商 ──────────────────────────────────────────────────────────────
@@ -325,19 +287,20 @@ type LabelPayload struct {
 // 成什么样,跨机没有意义,也不该让另一端的界面显示一个它并不持有的会话。也没有
 // state —— 它完全由 Stage 推导(stage=done 即已完成),两端各自算。
 //
-// 执行归属的四个字段里,Agent 与后端是账号级对象、用同步标识表达;供应商与模型
+// 执行归属的四个字段里,Agent 与引擎配置是账号级对象、用同步标识表达;供应商与模型
 // 本来就是稳定的字符串键。
 type IssuePayload struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	Stage       string `json:"stage"`
 	// Position 是同一列内的排序位置,取浮点是为了在两张卡之间插入而不重排整列。
-	Position           float64 `json:"position"`
-	ProjectSyncID      string  `json:"project_sync_id,omitempty"`
-	AgentSyncID        string  `json:"agent_sync_id,omitempty"`
-	AgentBackendSyncID string  `json:"agent_backend_sync_id,omitempty"`
-	LLMProviderKey     string  `json:"llm_provider_key"`
-	LLMModelKey        string  `json:"llm_model_key"`
+	Position      float64 `json:"position"`
+	ProjectSyncID string  `json:"project_sync_id,omitempty"`
+	AgentSyncID   string  `json:"agent_sync_id,omitempty"`
+	// EngineProfileSyncID 是任务指定的引擎配置(空 = 跟随执行 Agent 生效的那份)。
+	EngineProfileSyncID string `json:"engine_profile_sync_id,omitempty"`
+	LLMProviderKey      string `json:"llm_provider_key"`
+	LLMModelKey         string `json:"llm_model_key"`
 	// ClosedAt 是完成时刻(Unix 毫秒),0 = 未完成。
 	ClosedAt int64 `json:"closed_at"`
 	// DeviceFingerprint 是任务指定的设备(承载者指纹,空串 = 不指定,从任务开会话时按派发
@@ -390,12 +353,9 @@ var payloadTypes = map[string]reflect.Type{
 	KindProject:         reflect.TypeOf(ProjectPayload{}),
 	KindDepartment:      reflect.TypeOf(DepartmentPayload{}),
 	KindAgent:           reflect.TypeOf(AgentPayload{}),
-	KindAgentBackend:    reflect.TypeOf(AgentBackendPayload{}),
-	KindAgentBackendCLI: reflect.TypeOf(AgentBackendCLIPayload{}),
 	KindEngineProfile:   reflect.TypeOf(EngineProfilePayload{}),
 	KindDevicePref:      reflect.TypeOf(DevicePrefPayload{}),
 	KindDeviceCLIPath:   reflect.TypeOf(DeviceCLIPathPayload{}),
-	KindAgentExecTarget: reflect.TypeOf(AgentExecTargetPayload{}),
 	KindProjectAgent:    reflect.TypeOf(ProjectAgentPayload{}),
 	KindProjectLocation: reflect.TypeOf(ProjectLocationPayload{}),
 	KindMemory:          reflect.TypeOf(MemoryPayload{}),

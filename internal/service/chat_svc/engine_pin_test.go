@@ -22,7 +22,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
-	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine/sessionenginetest"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -55,7 +54,6 @@ func (f *fakeDispatch) Plan(_ context.Context, req *dispatch_svc.PlanRequest) (*
 
 type enginePinMocks struct {
 	agent    *mock_agent_repo.MockAgentRepo
-	backend  *mock_agent_backend_repo.MockAgentBackendRepo
 	profiles *mock_agent_backend_repo.MockEngineProfileRepo
 	session  *mock_chat_repo.MockSessionRepo
 	dispatch *fakeDispatch
@@ -66,26 +64,23 @@ func setupEnginePinTest(t *testing.T) (context.Context, *enginePinMocks, *chatSv
 	ctrl := gomock.NewController(t)
 	m := &enginePinMocks{
 		agent:    mock_agent_repo.NewMockAgentRepo(ctrl),
-		backend:  mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl),
 		profiles: mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl),
 		session:  mock_chat_repo.NewMockSessionRepo(ctrl),
 		dispatch: &fakeDispatch{},
 	}
-	prevAgent, prevBackend, prevProfiles := agent_repo.Agent(), agent_backend_repo.AgentBackend(), agent_backend_repo.EngineProfile()
+	prevAgent, prevProfiles := agent_repo.Agent(), agent_backend_repo.EngineProfile()
 	prevSession, prevDispatch := chat_repo.Session(), dispatch_svc.Dispatch()
 	agent_repo.RegisterAgent(m.agent)
-	agent_backend_repo.RegisterAgentBackend(m.backend)
 	agent_backend_repo.RegisterEngineProfile(m.profiles)
 	chat_repo.RegisterSession(m.session)
 	dispatch_svc.RegisterDispatch(m.dispatch)
 	sessionengine.RegisterEffective(nil)
 	t.Cleanup(func() {
 		agent_repo.RegisterAgent(prevAgent)
-		agent_backend_repo.RegisterAgentBackend(prevBackend)
 		agent_backend_repo.RegisterEngineProfile(prevProfiles)
 		chat_repo.RegisterSession(prevSession)
 		dispatch_svc.RegisterDispatch(prevDispatch)
-		sessionengine.RegisterEffective(sessionenginetest.LegacyEffective) // 把 TestMain 装的旧夹具桥装回去
+		installFixtureEngineDefaults() // 把 TestMain 装的默认装回去
 	})
 	return context.Background(), m, NewChat(NoopEmitter{}).(*chatSvc)
 }
@@ -144,7 +139,7 @@ func TestResolveTurn_GivenUnpinnedSession_WhenPlanChoosesRemoteDevice_ThenPinsDe
 	require.Equal(t, &turnPin{engineProfileID: 31, device: remoteFP}, pin)
 
 	gomock.InOrder(
-		m.session.EXPECT().UpdateExecDaemon(ctx, int64(900), int64(7), remoteFP, int64(0)).Return(nil),
+		m.session.EXPECT().UpdateExecDaemon(ctx, int64(900), int64(7), remoteFP).Return(nil),
 		m.session.EXPECT().UpdateEngineProfile(ctx, int64(900), int64(31)).Return(nil),
 	)
 	svc.pinTurn(ctx, sess, pin)
@@ -172,7 +167,7 @@ func TestPinTurn_GivenLocalDevice_ThenPinsProfileOnly(t *testing.T) {
 func TestPinTurn_GivenDeviceWriteFails_ThenDoesNotPinTheProfile(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	sess := &chat_entity.Session{ID: 902, AgentID: 401}
-	m.session.EXPECT().UpdateExecDaemon(ctx, int64(902), int64(0), devicefp.Carrier("sha256:box"), int64(0)).
+	m.session.EXPECT().UpdateExecDaemon(ctx, int64(902), int64(0), devicefp.Carrier("sha256:box")).
 		Return(assert.AnError)
 
 	svc.pinTurn(ctx, sess, &turnPin{engineProfileID: 31, device: "sha256:box"})
@@ -295,10 +290,10 @@ func TestResolveAgentBackend_GivenMigratedSessionPinnedOnDeviceD_ThenResumesOnDW
 		Status: consts.ACTIVE,
 	}
 	sess := &chat_entity.Session{
-		ID: 903, AgentID: 401, EngineProfileID: 31, ExecAgentBackendID: 52, ExecDeviceID: 7,
+		ID: 903, AgentID: 401, EngineProfileID: 31, ExecDeviceID: 7,
 		ExecDeviceFingerprint: deviceD, ProviderSessionID: "claude-session-1", PermissionMode: "acceptEdits",
 	}
-	m.agent.EXPECT().Find(ctx, int64(401)).Return(&agent_entity.Agent{ID: 401, AgentBackendID: 99}, nil)
+	m.agent.EXPECT().Find(ctx, int64(401)).Return(&agent_entity.Agent{ID: 401, EngineProfileID: 99}, nil)
 	m.profiles.EXPECT().FindAnyStatus(ctx, int64(31)).Return(migrated, nil)
 
 	_, be, _, err := svc.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
@@ -323,28 +318,6 @@ func TestResolveAgentBackend_GivenMigratedSessionPinnedOnDeviceD_ThenResumesOnDW
 	assert.Equal(t, deviceD, req.Backend.DeviceFingerprint)
 }
 
-// Given 只钉了旧执行目标档（agrctl --backend / 旧派发写下的）的会话，When 续轮，Then 原样用那一
-// 行后端，不派发；那一行已被删时按第一轮重新派发，交回要钉的配置。
-func TestResolveAgentBackend_GivenLegacyBackendPin(t *testing.T) {
-	ctx, m, svc := setupEnginePinTest(t)
-	m.agent.EXPECT().Find(ctx, int64(401)).Return(&agent_entity.Agent{ID: 401}, nil).Times(2)
-	m.backend.EXPECT().Find(ctx, int64(52)).Return(&agent_backend_entity.AgentBackend{
-		ID: 52, Type: string(agent_backend_entity.TypeClaudeCode),
-	}, nil)
-	_, be, _, err := svc.resolveAgentBackend(ctx, &chat_entity.Session{ID: 904, AgentID: 401, ExecAgentBackendID: 52}, 401, 0)
-	require.NoError(t, err)
-	assert.Equal(t, int64(52), be.ID)
-	assert.Empty(t, m.dispatch.reqs)
-
-	memberEffective(t, claudeProfile(31))
-	m.dispatch.plan = chosenOn("", true)
-	m.backend.EXPECT().Find(ctx, int64(53)).Return(nil, nil)
-	_, be, _, pin, err := svc.resolveTurn(ctx, &chat_entity.Session{ID: 905, AgentID: 401, ExecAgentBackendID: 53}, 401, 0, turnPick{})
-	require.NoError(t, err)
-	assert.Equal(t, "opus", be.DefaultModel, "钉住的旧后端已被删：按成员生效的配置重新派发")
-	assert.Equal(t, &turnPin{engineProfileID: 31}, pin, "并在这一轮发出时钉住")
-}
-
 // Given 设备列已经有值、只差引擎配置没钉的会话（一次写库半途失败），When 解析，Then 设备不变
 // （会话不能换设备），只补钉引擎配置。
 func TestResolveAgentBackend_GivenDeviceAlreadyPinned_ThenKeepsTheDevice(t *testing.T) {
@@ -366,63 +339,18 @@ func TestResolveAgentBackend_GivenDeviceAlreadyPinned_ThenKeepsTheDevice(t *test
 	assert.Equal(t, int64(31), sess.EngineProfileID)
 }
 
-// execTargetPinMocks 是钉在旧执行目标档（exec_agent_backend_id）上的会话的用例环境：协议
-// 切换前这种会话仍原样用那一行后端，解析不派发（sessionengine.Pinned）。
-type execTargetPinMocks struct {
-	agent      *mock_agent_repo.MockAgentRepo
-	execTarget *mock_agent_repo.MockAgentExecTargetRepo
-	backend    *mock_agent_backend_repo.MockAgentBackendRepo
-	session    *mock_chat_repo.MockSessionRepo
-}
-
-func setupExecTargetPinTest(t *testing.T) (context.Context, *execTargetPinMocks, *chatSvc) {
-	t.Helper()
-	ctrl := gomock.NewController(t)
-	m := &execTargetPinMocks{
-		agent:      mock_agent_repo.NewMockAgentRepo(ctrl),
-		execTarget: mock_agent_repo.NewMockAgentExecTargetRepo(ctrl),
-		backend:    mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl),
-		session:    mock_chat_repo.NewMockSessionRepo(ctrl),
-	}
-	prevAgent, prevExecTarget := agent_repo.Agent(), agent_repo.AgentExecTarget()
-	prevBackend, prevSession := agent_backend_repo.AgentBackend(), chat_repo.Session()
-	agent_repo.RegisterAgent(m.agent)
-	agent_repo.RegisterAgentExecTarget(m.execTarget)
-	agent_backend_repo.RegisterAgentBackend(m.backend)
-	chat_repo.RegisterSession(m.session)
-	t.Cleanup(func() {
-		agent_repo.RegisterAgent(prevAgent)
-		agent_repo.RegisterAgentExecTarget(prevExecTarget)
-		agent_backend_repo.RegisterAgentBackend(prevBackend)
-		chat_repo.RegisterSession(prevSession)
-	})
-	return context.Background(), m, NewChat(NoopEmitter{}).(*chatSvc)
-}
-
-// Given 新会话请求，When 翻成第一轮的手动选择，Then 新字段（ExecDevice / EngineProfileID）原样
-// 带上；旧界面的 ExecTargetOverride（选中的是某一档后端）翻成「在那一档所在的设备上跑」——
-// 远端档取它的设备，本机档取本机指纹；那一档不存在时报错；新字段在场时不再看旧字段。
+// Given 新会话请求，When 翻成第一轮的手动选择，Then 手动选的设备与「这次改用」的引擎配置原样
+// 带上；负的配置 ID 是非法参数。
 func TestSendTurnPick(t *testing.T) {
-	ctx, m, svc := setupEnginePinTest(t)
-	installPairedDevice(t, gomock.NewController(t), 7)
+	ctx, _, svc := setupEnginePinTest(t)
 
-	pick, err := svc.sendTurnPick(ctx, &SendRequest{ExecDevice: "sha256:box", EngineProfileID: 32, ExecTargetOverride: 52})
+	pick, err := svc.sendTurnPick(ctx, &SendRequest{ExecDevice: "sha256:box", EngineProfileID: 32})
 	require.NoError(t, err)
 	assert.Equal(t, turnPick{device: "sha256:box", engineProfileID: 32}, pick)
 
-	m.backend.EXPECT().Find(ctx, int64(52)).Return(&agent_backend_entity.AgentBackend{ID: 52, DeviceFingerprint: testDeviceFingerprint(7)}, nil)
-	pick, err = svc.sendTurnPick(ctx, &SendRequest{ExecTargetOverride: 52})
+	pick, err = svc.sendTurnPick(ctx, &SendRequest{})
 	require.NoError(t, err)
-	assert.Equal(t, turnPick{device: testDeviceFingerprint(7)}, pick)
-
-	m.backend.EXPECT().Find(ctx, int64(53)).Return(&agent_backend_entity.AgentBackend{ID: 53}, nil)
-	pick, err = svc.sendTurnPick(ctx, &SendRequest{ExecTargetOverride: 53})
-	require.NoError(t, err)
-	assert.Equal(t, turnPick{device: "sha256:self"}, pick, "本机档 = 手动指定本机")
-
-	m.backend.EXPECT().Find(ctx, int64(54)).Return(nil, nil)
-	_, err = svc.sendTurnPick(ctx, &SendRequest{ExecTargetOverride: 54})
-	requireEngineCode(t, err, code.ChatAgentNotChattable)
+	assert.Equal(t, turnPick{}, pick, "什么都没选 = 自动派发、成员生效的那份")
 
 	_, err = svc.sendTurnPick(ctx, &SendRequest{EngineProfileID: -1})
 	requireEngineCode(t, err, code.InvalidParameter)

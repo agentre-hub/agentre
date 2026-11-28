@@ -56,7 +56,6 @@ function agent(
     parentAgentName: "",
     sortOrder: p.sortOrder ?? 0,
     prompt: [],
-    execTargets: p.execTargets ?? [],
     effectiveEngine:
       engineId === null
         ? undefined

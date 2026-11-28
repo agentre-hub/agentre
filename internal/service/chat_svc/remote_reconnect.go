@@ -142,18 +142,17 @@ func (s *chatSvc) daemonFingerprint(ctx context.Context, deviceID int64) devicef
 	return view.DaemonFingerprint
 }
 
-// recordExecDaemon 把「这条会话跑在哪台 daemon 的哪个实例上」写进会话行(连同这一轮跑在的
-// 旧后端行;引擎配置视图不是后端行,写 0 —— 引擎配置由第一轮的 pinTurn 钉在自己那一列)。
+// recordExecDaemon 把「这条会话跑在哪台 daemon 的哪个实例上」写进会话行(引擎配置由第一轮的
+// pinTurn 钉在自己那一列)。
 //
 // 游标的读写守卫全靠这一对 (设备, 实例标识):不写,LoadCursor 永远判失效,断连补齐
 // 就退化回「断连即终止」。标识为空说明这台设备还没配对出实例标识,此时没有可记录的
-// 身份,写进去等于给游标伪造一个来路不明的归属。agentBackendID 与设备/实例标识
-// 走同一条 UpdateExecDaemon 语句一并写入 —— 三列同生共死,不拆成两个写入点。
-func (s *chatSvc) recordExecDaemon(ctx context.Context, sessionID, deviceID int64, fingerprint devicefp.Carrier, agentBackendID int64) {
+// 身份,写进去等于给游标伪造一个来路不明的归属。
+func (s *chatSvc) recordExecDaemon(ctx context.Context, sessionID, deviceID int64, fingerprint devicefp.Carrier) {
 	if fingerprint == "" || sessionID <= 0 {
 		return
 	}
-	if err := chat_repo.Session().UpdateExecDaemon(ctx, sessionID, deviceID, fingerprint, agentBackendID); err != nil {
+	if err := chat_repo.Session().UpdateExecDaemon(ctx, sessionID, deviceID, fingerprint); err != nil {
 		logger.Ctx(ctx).Warn("chat_svc.recordExecDaemon: persist exec daemon failed",
 			zap.Int64("sessionId", sessionID), zap.Int64("deviceId", deviceID), zap.Error(err))
 	}

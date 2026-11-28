@@ -66,9 +66,6 @@ func TestKinds_GivenTheVocabulary_ThenMembershipIsStatedOnce(t *testing.T) {
 		syncwire.KindProject,
 		syncwire.KindDepartment,
 		syncwire.KindAgent,
-		syncwire.KindAgentBackend,
-		syncwire.KindAgentBackendCLI,
-		syncwire.KindAgentExecTarget,
 		syncwire.KindProjectAgent,
 		syncwire.KindProjectLocation,
 		syncwire.KindMemory,
@@ -97,8 +94,6 @@ func TestKinds_GivenTheOrder_ThenReferencedKindsComeFirst(t *testing.T) {
 	}
 	for _, pair := range [][2]string{
 		{syncwire.KindDepartment, syncwire.KindAgent},
-		{syncwire.KindAgentBackend, syncwire.KindAgentBackendCLI},
-		{syncwire.KindAgentBackend, syncwire.KindAgentExecTarget},
 		{syncwire.KindProject, syncwire.KindProjectAgent},
 		{syncwire.KindProject, syncwire.KindProjectLocation},
 		{syncwire.KindLabel, syncwire.KindIssueLabel},

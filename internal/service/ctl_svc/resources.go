@@ -34,11 +34,6 @@ type ProviderResources interface {
 	ListModels(ctx context.Context) ([]*agentrewire.CtlModel, error)
 }
 
-// BackendResources 读 Agent 后端。
-type BackendResources interface {
-	ListBackends(ctx context.Context) ([]*agentrewire.CtlBackend, error)
-}
-
 // EngineResources 读引擎配置。
 type EngineResources interface {
 	ListEngines(ctx context.Context) ([]*agentrewire.CtlEngine, error)
@@ -75,7 +70,6 @@ type Resources struct {
 	Org       OrgResources
 	Projects  ProjectResources
 	Providers ProviderResources
-	Backends  BackendResources
 	Engines   EngineResources
 	// Writers 按资源类型写入；某类缺席时该类的写请求 503。
 	Writers map[agentrewire.CtlKind]KindWriter
@@ -87,7 +81,7 @@ type Resources struct {
 }
 
 func (r Resources) ready() bool {
-	return r.Org != nil && r.Projects != nil && r.Providers != nil && r.Backends != nil && r.Engines != nil
+	return r.Org != nil && r.Projects != nil && r.Providers != nil && r.Engines != nil
 }
 
 // kindNames 是错误消息里的资源名，与 agrctl 的资源名一致（与 agentred 的审批卡同一份）。
@@ -207,13 +201,6 @@ func (h *ctlHandler) listResources(ctx context.Context, kind agentrewire.CtlKind
 			out = append(out, &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Model{Model: it}})
 		}
 		return out, err
-	case agentrewire.CtlKind_CTL_KIND_BACKEND:
-		items, err := h.resources.Backends.ListBackends(ctx)
-		for _, it := range items {
-			it.Token = "" // 只写字段：响应里只有 token_state。
-			out = append(out, &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Backend{Backend: it}})
-		}
-		return out, err
 	case agentrewire.CtlKind_CTL_KIND_ENGINE:
 		items, err := h.resources.Engines.ListEngines(ctx)
 		for _, it := range items {
@@ -221,6 +208,7 @@ func (h *ctlHandler) listResources(ctx context.Context, kind agentrewire.CtlKind
 		}
 		return out, err
 	default:
+		// 含 CTL_KIND_BACKEND：旧执行模型已取消，它只在协议切换前还留在 wire 上。
 		return nil, errUnknownKind(kind)
 	}
 }
@@ -251,8 +239,6 @@ func resourceID(r *agentrewire.CtlResource) int64 {
 		return d.Provider.GetId()
 	case *agentrewire.CtlResource_Model:
 		return d.Model.GetId()
-	case *agentrewire.CtlResource_Backend:
-		return d.Backend.GetId()
 	case *agentrewire.CtlResource_Engine:
 		return d.Engine.GetId()
 	}

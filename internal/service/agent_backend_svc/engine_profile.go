@@ -268,12 +268,10 @@ func (s *engineProfileSvc) TestOpenClaw(ctx context.Context, engineProfileID int
 		saved = p.AsBackend()
 		saved.ID = p.ID
 	}
-	backend := saved
-	if saved == nil || req.UseDraft {
-		var err error
-		if backend, err = applyTestDraft(saved, req); err != nil {
-			return nil, err
-		}
+	// 编辑框里的草稿叠在保存的设置上（没保存过时整份来自草稿）。
+	backend, err := applyTestDraft(saved, req)
+	if err != nil {
+		return nil, err
 	}
 	return s.backends.testResolved(ctx, req, backend, token, true)
 }

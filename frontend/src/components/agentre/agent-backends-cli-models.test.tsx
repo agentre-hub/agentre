@@ -1,17 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  listCLIModels: vi.fn(),
+  listEngineProfileCLIModels: vi.fn(),
 }));
 vi.mock("../../../wailsjs/go/app/App", () => ({
-  ListCLIModels: mocks.listCLIModels,
+  ListEngineProfileCLIModels: mocks.listEngineProfileCLIModels,
 }));
 
-import { listCLIModels } from "./cli-models-port";
+import { engineProfileCLIModelsOn } from "./cli-models-port";
 
 describe("desktop CLI model adapter", () => {
-  it("Given CLI wire fields, When the shared editor queries, Then display names and model identities are mapped without losing groups, legacy or errors", async () => {
-    mocks.listCLIModels.mockResolvedValue({
+  it("Given CLI wire fields, When the catalog is queried on a device, Then the request names that profile and device and display names and model identities are mapped without losing groups, legacy or errors", async () => {
+    mocks.listEngineProfileCLIModels.mockResolvedValue({
       models: [
         {
           value: "sonnet",
@@ -25,14 +25,17 @@ describe("desktop CLI model adapter", () => {
       effectiveModelId: "actual-id",
       error: "raw error",
     });
-    const result = await listCLIModels({
+    const result = await engineProfileCLIModelsOn("sha256:box")({
       backendId: 7,
       refresh: true,
     });
-    expect(mocks.listCLIModels).toHaveBeenCalledWith({
-      backendId: 7,
-      refresh: true,
-    });
+    expect(mocks.listEngineProfileCLIModels).toHaveBeenCalledWith(
+      expect.objectContaining({
+        engineProfileId: 7,
+        device: "sha256:box",
+        refresh: true,
+      }),
+    );
     expect(result).toEqual({
       models: [
         {

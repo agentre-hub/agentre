@@ -166,43 +166,6 @@ describe("flattenAgents (NewProjectChatSource · 项目分组)", () => {
     ]);
   });
 
-  describe("paths arg (device-aware path preview)", () => {
-    it("local agent · resolves to paths.localPath", () => {
-      const agents: AgentSlim[] = [mkAgent({ id: 1, name: "L", deviceID: "" })];
-      const items = flattenAgents(agents, null, null, {
-        localPath: "/Code/foo",
-      });
-      expect(items[0]?.locationPath).toBe("/Code/foo");
-    });
-
-    it("remote agent · resolves to paths.byDeviceID[deviceID]", () => {
-      const agents: AgentSlim[] = [
-        mkAgent({ id: 1, name: "R", deviceID: "7", deviceName: "linux-srv" }),
-      ];
-      const items = flattenAgents(agents, null, null, {
-        byDeviceID: { "7": "/home/me/foo" },
-      });
-      expect(items[0]?.locationPath).toBe("/home/me/foo");
-    });
-
-    it("remote agent · missing location maps to undefined (UI 渲染时跳过 cwd 预览)", () => {
-      const agents: AgentSlim[] = [
-        mkAgent({ id: 1, name: "R", deviceID: "7" }),
-      ];
-      const items = flattenAgents(agents, null, null, { byDeviceID: {} });
-      expect(items[0]?.locationPath).toBeUndefined();
-    });
-
-    it("paths=undefined · 全部不带 locationPath(退化/无 project context)", () => {
-      const agents: AgentSlim[] = [
-        mkAgent({ id: 1, name: "L", deviceID: "" }),
-        mkAgent({ id: 2, name: "R", deviceID: "7" }),
-      ];
-      const items = flattenAgents(agents, null);
-      expect(items.every((i) => i.locationPath === undefined)).toBe(true);
-    });
-  });
-
   describe("subHeading (两段分组)", () => {
     it("projectName 提供时:成员的 subHeading 是 '在 {N} 中新建 chat',非成员是 '其它 Agent'", () => {
       const agents: AgentSlim[] = [
@@ -210,7 +173,7 @@ describe("flattenAgents (NewProjectChatSource · 项目分组)", () => {
         mkAgent({ id: 2, name: "B" }),
       ];
       const members = new Set([1]);
-      const items = flattenAgents(agents, members, null, undefined, "foo");
+      const items = flattenAgents(agents, members, null, "foo");
       expect(items.map((i) => i.subHeading)).toEqual([
         "New chat in foo",
         "Other Agents",
@@ -267,6 +230,30 @@ describe("newProjectChatSource.renderItem — shows 'New project chat with <name
     );
     expect(container.textContent).toContain("New project chat with");
     expect(container.textContent).toContain("CEO 助手");
+  });
+
+  // 成员不再绑在某台设备上（规格 2026-11-25）：这次会话在哪跑由新会话的设备芯片决定，
+  // 面板行不再画「Agent 的设备」与那台设备上的路径，也不因它离线变灰。夹具故意带着旧载荷
+  // 里的设备字段，证明行不再读它们。
+  it("Given an agent whose old payload names an offline device, When rendered, Then the row shows no device chip and is not dimmed", () => {
+    const item = mkItem({
+      agent: mkAgent({
+        id: 1,
+        name: "CEO 助手",
+        deviceID: "3",
+        deviceName: "构建机",
+        online: false,
+      } as Partial<AgentSlim>),
+    });
+    const { container } = render(
+      <>{newProjectChatSource.renderItem(item, { active: false })}</>,
+    );
+    expect(container.textContent).not.toContain("构建机");
+    expect(container.textContent).not.toContain("Local");
+    expect(container.textContent).not.toContain("Offline");
+    expect(container.firstElementChild?.className ?? "").not.toContain(
+      "opacity-55",
+    );
   });
 
   it("non-member rows show 'Not in this project' badge", () => {
@@ -397,54 +384,6 @@ describe("newProjectChatSource.onSelect — 项目作用域分发", () => {
 
     const agent = mkAgent({ id: 7 });
     newProjectChatSource.onSelect(mkItem({ agent, isMember: true }), mkCtx());
-    expect(handler).toHaveBeenCalledWith(42, agent);
-  });
-
-  // R15: 这一行的 chip 只反映 Agent 有序执行目标列表第一档的设备/路径；离线或
-  // 没配路径的档现在由 chat_svc.PickExecTarget 在首发 Send 时自动跳过、落到下一个
-  // 可用的档，不再由命令面板静默拦截。之前这里 offline / 无 locationPath 会
-  // console.warn 后直接 return，用户点了完全没反应；改成始终照常派发。
-  it("member agent whose first target is offline still dispatches (R15 falls through to the next target, no silent return)", () => {
-    const handler = vi.fn();
-    useNewChatContextStore.getState().setContext({
-      projectID: 42,
-      projectName: "后端重构",
-    });
-    useNewChatContextStore.getState().setNewSelectionHandler(handler);
-
-    const agent = mkAgent({
-      id: 7,
-      deviceID: "3",
-      deviceName: "构建机",
-      online: false,
-    });
-    const item = mkItem({ agent, isMember: true });
-    const ctx = mkCtx();
-    newProjectChatSource.onSelect(item, ctx);
-
-    expect(handler).toHaveBeenCalledWith(42, agent);
-    expect(readLastAgentId()).toBe(7);
-  });
-
-  it("member agent whose first (remote) target has no configured location still dispatches (R15 falls through)", () => {
-    const handler = vi.fn();
-    useNewChatContextStore.getState().setContext({
-      projectID: 42,
-      projectName: "后端重构",
-    });
-    useNewChatContextStore.getState().setNewSelectionHandler(handler);
-
-    const agent = mkAgent({
-      id: 7,
-      deviceID: "3",
-      deviceName: "构建机",
-      online: true,
-    });
-    // locationPath 缺失 = 这台机器没配这个项目的路径。
-    const item = mkItem({ agent, isMember: true, locationPath: undefined });
-    const ctx = mkCtx();
-    newProjectChatSource.onSelect(item, ctx);
-
     expect(handler).toHaveBeenCalledWith(42, agent);
   });
 });

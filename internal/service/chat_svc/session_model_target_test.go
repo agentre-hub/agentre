@@ -50,7 +50,7 @@ func runSendAndCapture(t *testing.T, m *chatMocks, sess *chat_entity.Session, ba
 
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(backendType), LLMProviderKey: agentProviderKey, Status: consts.ACTIVE,
 	}, nil)
 	// agent 绑定供应商也要可解析（resolveAgentBackend 查一次，ResolveTarget 再查一次）。
@@ -125,7 +125,7 @@ func TestSend_ExistingSession_ProviderDefaultFollowsSessionProvider(t *testing.T
 // 跟随 agent 绑定；backend 钉了固定模型时沿用该固定模型。
 func TestSend_ExistingSession_InheritAgentUsesBackendFixedModel(t *testing.T) {
 	m := setupChatTest(t)
-	be := &agent_backend_entity.AgentBackend{
+	be := &agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21",
 		LLMModelKey: "mk-be-fixed", Status: consts.ACTIVE,
 	}
@@ -139,7 +139,7 @@ func TestSend_ExistingSession_InheritAgentUsesBackendFixedModel(t *testing.T) {
 
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(be, nil)
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(be, nil)
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
 
 	m.dbMock.ExpectBegin()
@@ -202,7 +202,7 @@ func TestSend_ExistingSession_FixedModelStrictlyBlocksWhenSessionProviderGone(t 
 
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(newActiveProvider("key-21", string(llm_provider_entity.TypeAnthropic)), nil).AnyTimes()

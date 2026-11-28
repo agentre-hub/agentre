@@ -44,7 +44,6 @@ type world struct {
 	agents    map[int64]*agent_entity.Agent
 	effective map[int64]*agent_backend_entity.EngineProfile
 	profiles  map[int64]*agent_backend_entity.EngineProfile
-	legacy    map[int64]*agent_backend_entity.AgentBackend
 	providers map[string]*llm_provider_entity.LLMProvider
 
 	projects  map[int64]*project_entity.Project
@@ -68,7 +67,6 @@ func newWorld() *world {
 		agents:     map[int64]*agent_entity.Agent{1: {ID: 1, Name: "小王"}},
 		effective:  map[int64]*agent_backend_entity.EngineProfile{1: profile(11, "Claude", "claudecode", "")},
 		profiles:   map[int64]*agent_backend_entity.EngineProfile{},
-		legacy:     map[int64]*agent_backend_entity.AgentBackend{},
 		providers:  map[string]*llm_provider_entity.LLMProvider{},
 		projects:   map[int64]*project_entity.Project{},
 		locations:  map[int64][]*project_location_entity.ProjectLocation{},
@@ -131,9 +129,6 @@ func (w *world) svc(t *testing.T) dispatch_svc.DispatchSvc {
 	}).AnyTimes()
 	engines.EXPECT().Profile(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, id int64) (*agent_backend_entity.EngineProfile, error) {
 		return w.profiles[id], nil
-	}).AnyTimes()
-	engines.EXPECT().LegacyBackend(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, id int64) (*agent_backend_entity.AgentBackend, error) {
-		return w.legacy[id], nil
 	}).AnyTimes()
 
 	providers := mock_dispatch_svc.NewMockProviders(ctrl)

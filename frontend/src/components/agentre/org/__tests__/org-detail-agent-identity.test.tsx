@@ -15,7 +15,6 @@ const agent = {
   avatarDataUrl: "",
   departmentId: 1,
   prompt: [],
-  execTargets: [{ agentBackendId: 5, skills: [] }],
 } as unknown as OrgAgent;
 const department = {
   id: 1,

@@ -80,7 +80,7 @@ func TestCtlConversation_LookupUnknownAndMalformed(t *testing.T) {
 func TestCtlConversation_CheckOverridesListsOptions(t *testing.T) {
 	expectBackend := func(m *chatMocks, typ agent_backend_entity.BackendType) {
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil).AnyTimes()
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(typ), Status: consts.ACTIVE,
 		}, nil).AnyTimes()
 	}
@@ -121,7 +121,7 @@ func TestCtlConversation_CheckOverridesListsOptions(t *testing.T) {
 	t.Run("cli model on a provider-bound backend is rejected", func(t *testing.T) {
 		m := setupChatTest(t)
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil).AnyTimes()
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "pk", Status: consts.ACTIVE,
 		}, nil).AnyTimes()
 		err := ctlConversations(t, m).CheckCtlOverrides(m.ctx, 7, 0, 0, chat_svc.CtlOverrides{CLIModel: "opus"})

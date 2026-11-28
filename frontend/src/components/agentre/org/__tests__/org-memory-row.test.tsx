@@ -124,7 +124,6 @@ const agent = {
   sortOrder: 1,
   prompt: [],
   skills: [],
-  execTargets: [],
   tools: [],
   createtime: 0,
   updatetime: 0,

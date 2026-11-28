@@ -242,10 +242,10 @@ func (s *chatImportSvc) assertAgentMatchesBackend(ctx context.Context, agentID i
 	if err != nil {
 		return failed(ctx, code.ChatImportAgentNoBackend, err, zap.Int64("agentId", agentID))
 	}
-	if a == nil || a.AgentBackendID <= 0 {
+	if a == nil {
 		return failed(ctx, code.ChatImportAgentNoBackend, nil, zap.Int64("agentId", agentID))
 	}
-	be, err := s.agentBackends.Find(ctx, a.AgentBackendID)
+	be, err := s.engines.Effective(ctx, a)
 	if err != nil {
 		return failed(ctx, code.ChatImportAgentNoBackend, err, zap.Int64("agentId", agentID))
 	}

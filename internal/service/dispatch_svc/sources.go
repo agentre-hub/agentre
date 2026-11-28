@@ -159,10 +159,6 @@ func (enginesSource) Profile(ctx context.Context, id int64) (*agent_backend_enti
 	return agent_backend_repo.EngineProfile().FindAnyStatus(ctx, id)
 }
 
-func (enginesSource) LegacyBackend(ctx context.Context, id int64) (*agent_backend_entity.AgentBackend, error) {
-	return agent_backend_repo.AgentBackend().Find(ctx, id)
-}
-
 type providersSource struct{}
 
 func (providersSource) FindByKey(ctx context.Context, key string) (*llm_provider_entity.LLMProvider, error) {

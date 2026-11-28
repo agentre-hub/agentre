@@ -13,7 +13,7 @@ vi.mock("@/../wailsjs/runtime/runtime", async () => ({
 
 const api = vi.hoisted(() => ({
   ProbeSessionWebPreview: vi.fn(),
-  ListAgentBackends: vi.fn(),
+  ListEngineProfiles: vi.fn(),
   IssueListBySession: vi.fn(),
   ListSessionDispatches: vi.fn(),
   ListSessionsSharingRoot: vi.fn(),
@@ -80,7 +80,7 @@ function tabKeys(): string[] {
 beforeEach(() => {
   localStorage.clear();
   Object.values(api).forEach((f) => f.mockReset());
-  api.ListAgentBackends.mockResolvedValue({ items: [] });
+  api.ListEngineProfiles.mockResolvedValue({ items: [] });
   api.IssueListBySession.mockResolvedValue([]);
   api.ListSessionDispatches.mockResolvedValue({
     dispatchedBy: [],

@@ -181,7 +181,7 @@ func inboundOf(it syncwire.PullItem) *inbound {
 	}
 }
 
-// relatedRow 是随某一行一并入队的从属行：Agent 的执行目标随 Agent 一起上行，
+// relatedRow 是随某一行一并入队的从属行：只跟着该行写入路径变化的行随它一起上行，
 // 删除时子行一并落墓碑（R6）。
 type relatedRow struct {
 	Kind    string

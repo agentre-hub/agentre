@@ -284,11 +284,7 @@
     },
     "localDevice": "本机",
     "newSession": {
-      "title": "和 {{name}} 开始对话",
-      "guard": {
-        "title": "配置完成后即可与 {{name}} 对话",
-        "placeholder": "请先配置 Agent 后端"
-      }
+      "title": "和 {{name}} 开始对话"
     },
     "newProjectSession": {
       "title": "在 {{projectName}} 中和 {{agentName}} 开始项目对话"
@@ -509,7 +505,7 @@
     "label": "会话信息",
     "rows": {
       "agent": "Agent",
-      "backend": "后端",
+      "engine": "引擎配置",
       "model": "模型与思考力度",
       "permission": "权限模式",
       "context": "上下文用量",

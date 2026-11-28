@@ -31,12 +31,11 @@ type BundleOrigin struct {
 // BundleItems 按 scope 分组的实际数据。
 type BundleItems struct {
 	LLMProviders  []BundleLLMProvider  `json:"llmProviders,omitempty"`
-	AgentBackends []BundleAgentBackend `json:"agentBackends,omitempty"`
 	Departments   []BundleDepartment   `json:"departments,omitempty"`
 	Agents        []BundleAgent        `json:"agents,omitempty"`
 	RemoteDevices []BundleRemoteDevice `json:"remoteDevices,omitempty"`
-	// EngineProfiles / DevicePrefs / DeviceCLIPaths 是引擎配置与设备相关配置的新结构，
-	// 与旧的 AgentBackends 并存（旧结构随后续任务一起退场）。
+	// EngineProfiles 引擎配置；DevicePrefs / DeviceCLIPaths 设备标签、顺序与按运行时的
+	// CLI 路径覆盖。
 	EngineProfiles []BundleEngineProfile `json:"engineProfiles,omitempty"`
 	DevicePrefs    []BundleDevicePref    `json:"devicePrefs,omitempty"`
 	DeviceCLIPaths []BundleDeviceCLIPath `json:"deviceCLIPaths,omitempty"`
@@ -103,7 +102,7 @@ type BundleDeviceCLIPath struct {
 }
 
 // BundleLLMProviderModel 一条稳定模型记录。
-// ModelKey 是不可变的跨实体稳定引用（Backend / Session / Route 都指向它），
+// ModelKey 是不可变的跨实体稳定引用（引擎配置 / Session / Route 都指向它），
 // 导入时原样保留；ContextWindow / MaxOutput 是该模型的 token 元数据。
 type BundleLLMProviderModel struct {
 	ModelKey      string `json:"modelKey"`
@@ -112,36 +111,6 @@ type BundleLLMProviderModel struct {
 	ContextWindow int    `json:"contextWindow"`
 	MaxOutput     int    `json:"maxOutput"`
 	Enabled       bool   `json:"enabled"`
-}
-
-// BundleAgentBackend 一条 Agent 后端记录。
-//
-// ModelTarget 用 LLMProviderKey + LLMModelKey 两个稳定字符串键表达（两者都空 =
-// native；ProviderKey 非空且 ModelKey 空 = provider-default；两者都非空 = fixed-model），
-// 与任务 3 的 agent_backend_entity 同形。ModelRoutes 是类型化的 Claude Tier Route
-// target 对象（key = OPUS/SONNET/HAIKU），不接受原始 JSON 字符串形态。
-type BundleAgentBackend struct {
-	ExportKey      string `json:"exportKey"`
-	Type           string `json:"type"`
-	Name           string `json:"name"`
-	LLMProviderKey string `json:"llmProviderKey"`
-	// LLMModelKey 主绑定目标的稳定 ModelKey（空 = provider-default）。
-	LLMModelKey           string                       `json:"llmModelKey"`
-	DeviceID              string                       `json:"deviceId"`
-	CLIPath               string                       `json:"cliPath"`
-	ModelRoutes           map[string]BundleRouteTarget `json:"modelRoutes"`
-	Sandbox               string                       `json:"sandbox"`
-	Approval              string                       `json:"approval"`
-	EnvJSON               string                       `json:"envJSON"`
-	ReasoningEffort       string                       `json:"reasoningEffort"`
-	DefaultPermissionMode string                       `json:"defaultPermissionMode"`
-}
-
-// BundleRouteTarget 一条 Claude Tier Route 的结构化目标（与 agent_backend_entity.
-// ModelRouteTarget 同形）：alias 缺失表示 inherit-main；ModelKey 空 = provider-default。
-type BundleRouteTarget struct {
-	ProviderKey string `json:"providerKey"`
-	ModelKey    string `json:"modelKey"`
 }
 
 // BundleDepartment 一条部门记录。
@@ -160,31 +129,22 @@ type BundleDepartment struct {
 
 // BundleAgent 一条 Agent 记录。
 type BundleAgent struct {
-	ExportKey      string             `json:"exportKey"`
-	Name           string             `json:"name"`
-	Description    string             `json:"description"`
-	AvatarColor    string             `json:"avatarColor"`
-	AvatarIcon     string             `json:"avatarIcon"`
-	AvatarDataURL  string             `json:"avatarDataURL"`
-	SystemBadge    string             `json:"systemBadge"`
-	DepartmentKey  string             `json:"departmentKey"`
-	ParentAgentKey string             `json:"parentAgentKey"`
-	SortOrder      int                `json:"sortOrder"`
-	PromptJSON     string             `json:"promptJSON"`
-	ExecTargets    []BundleExecTarget `json:"execTargets"`
-	// 成员的执行设置（新结构）：引擎配置引用、「在哪跑」约束（缺席 = 任意设备）与技能授权。
+	ExportKey      string `json:"exportKey"`
+	Name           string `json:"name"`
+	Description    string `json:"description"`
+	AvatarColor    string `json:"avatarColor"`
+	AvatarIcon     string `json:"avatarIcon"`
+	AvatarDataURL  string `json:"avatarDataURL"`
+	SystemBadge    string `json:"systemBadge"`
+	DepartmentKey  string `json:"departmentKey"`
+	ParentAgentKey string `json:"parentAgentKey"`
+	SortOrder      int    `json:"sortOrder"`
+	PromptJSON     string `json:"promptJSON"`
+	// 成员的执行设置：引擎配置引用、「在哪跑」约束（缺席 = 任意设备）与技能授权。
 	EngineKey          string                `json:"engineKey,omitempty"`
 	ExecConstraint     *BundleExecConstraint `json:"execConstraint,omitempty"`
 	SkillGrantsRuntime string                `json:"skillGrantsRuntime,omitempty"`
 	SkillGrantsJSON    string                `json:"skillGrantsJSON,omitempty"`
-}
-
-// BundleExecTarget Agent 有序执行目标列表里的一档（R15f）：它指向 backend 的稳定
-// key、在列表里的顺序、以及这一档自己的技能授权。
-type BundleExecTarget struct {
-	BackendKey string `json:"backendKey"`
-	SortOrder  int    `json:"sortOrder"`
-	SkillsJSON string `json:"skillsJSON"`
 }
 
 // BundleRemoteDevice 一条远端设备记录。

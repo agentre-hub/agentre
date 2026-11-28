@@ -15,8 +15,6 @@ const (
 // ExecutionAssignment 执行归属（Agent / 引擎配置 / 设备 / 模型），全是可选项。从任务开
 // 会话时，引擎配置与设备分别作为本会话的引擎配置与手动指定的设备，规则同新会话（spec
 // 2026-11-25「看板任务」）；保存任务本身不启动任何执行。
-//
-// 旧的「执行后端」（issues.agent_backend_id）不在这里：表单不再写它，已有的值原样留在行上。
 type ExecutionAssignment struct {
 	AssigneeAgentID int64
 	// EngineProfileID 0 = 不指定（按成员生效的那份）。非 0 且与已存的不同时必须是活的配置。

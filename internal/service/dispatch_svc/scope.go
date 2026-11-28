@@ -103,7 +103,6 @@ type place struct {
 
 // sessionPlace 会话在哪台设备。钉住了就用钉住的（决策 10：会话不能换设备）：
 //   - exec_device_fingerprint 非空：那台设备（本机指纹即本机）；
-//   - 只钉了旧的执行目标档（exec_agent_backend_id）：那一档 backend 的设备；
 //   - 只钉了引擎配置：本机（远端执行总会带上设备指纹）；
 //
 // 都没钉（预会话、首轮前）时按派发规则现算：成员 + 项目，取选中的那台；无处可跑报错。
@@ -112,14 +111,6 @@ func (s *dispatchSvc) sessionPlace(ctx context.Context, sess *chat_entity.Sessio
 	switch {
 	case sess.ExecDeviceFingerprint != "":
 		fp = sess.ExecDeviceFingerprint
-	case sess.ExecAgentBackendID > 0:
-		be, err := s.Engines.LegacyBackend(ctx, sess.ExecAgentBackendID)
-		if err != nil {
-			return place{}, operationFailed(ctx, err, zap.Int64("agentBackendId", sess.ExecAgentBackendID))
-		}
-		if be != nil {
-			fp = be.DeviceFingerprint
-		}
 	case sess.EngineProfileID > 0:
 	default:
 		p, err := s.Plan(ctx, &PlanRequest{AgentID: sess.AgentID, ProjectID: sess.ProjectID})

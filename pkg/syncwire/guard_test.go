@@ -55,10 +55,10 @@ func TestGuardPayload_RejectsCredentialsAndProviderRows(t *testing.T) {
 
 // TestGuardPayload_GivenProviderKind_AllowsAPIKey kind 是守卫唯一的分档依据：
 // provider 自己的 API Key 随账号同步，同一个键在别的任何 kind 上都是禁的；
-// agent_backend 的 cli_path 同理，那是本机路径。
+// engine_profile 的 cli_path 同理，那是本机路径。
 func TestGuardPayload_GivenProviderKind_AllowsAPIKey(t *testing.T) {
 	assert.NoError(t, syncwire.GuardPayload(syncwire.KindLLMProvider, []byte(`{"api_key":"sk-provider"}`)))
-	assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindAgentBackend, []byte(`{"cli_path":"/usr/local/bin/claude"}`)), syncwire.ErrPayloadCredential)
+	assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindEngineProfile, []byte(`{"cli_path":"/usr/local/bin/claude"}`)), syncwire.ErrPayloadCredential)
 }
 
 // TestGuardPayload_RejectsAvatarContent R16a 的守卫断言：同步载荷里只出现头像
@@ -122,7 +122,7 @@ func TestGuardPayload_GivenTheBoardPayloads_PassesEveryOne(t *testing.T) {
 	for kind, payload := range map[string]string{
 		syncwire.KindLabel: `{"name":"bug","tone":"red","status":1}`,
 		syncwire.KindIssue: `{"title":"t","description":"d","stage":"doing","position":1.5,` +
-			`"project_sync_id":"p","agent_sync_id":"a","agent_backend_sync_id":"b",` +
+			`"project_sync_id":"p","agent_sync_id":"a","engine_profile_sync_id":"e",` +
 			`"llm_provider_key":"anthropic-main","llm_model_key":"opus","closed_at":0}`,
 		syncwire.KindIssueLabel: `{"issue_sync_id":"i","label_sync_id":"l"}`,
 	} {

@@ -31,8 +31,6 @@ describe("组织索引与详情的对外契约", () => {
       // 详情呈现件
       "OrgPlacementField",
       "OrgToolList",
-      "OrgExecTargetRow",
-      "orgExecTargetReasonLabel",
       // 成员「执行」栏 + 部门「成员默认引擎」（规格 2026-11-25）
       "OrgEngineField",
       "resolveOrgEngineCard",

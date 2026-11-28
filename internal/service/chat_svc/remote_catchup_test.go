@@ -141,20 +141,21 @@ func TestCatchUpRemoteSessions_ConnectsByExecDeviceAndRunsThreeSteps(t *testing.
 
 	agtRepo := mock_agent_repo.NewMockAgentRepo(ctrl)
 	agtRepo.EXPECT().Find(gomock.Any(), int64(9)).
-		Return(&agent_entity.Agent{ID: 9, AgentBackendID: 3}, nil).AnyTimes()
-	beRepo := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-	beRepo.EXPECT().Find(gomock.Any(), int64(3)).Return(&agent_backend_entity.AgentBackend{
-		ID: 3, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "7",
+		Return(&agent_entity.Agent{ID: 9, EngineProfileID: 3}, nil).AnyTimes()
+	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+	// 会话行上的 exec_device_fingerprint 就是它落在的那台设备;引擎配置是成员生效的那份。
+	profiles.EXPECT().Find(gomock.Any(), int64(3)).Return(&agent_backend_entity.EngineProfile{
+		ID: 3, Type: string(agent_backend_entity.TypeClaudeCode),
 	}, nil).AnyTimes()
 
-	prevSess, prevAgent, prevBE := chat_repo.Session(), agent_repo.Agent(), agent_backend_repo.AgentBackend()
+	prevSess, prevAgent, prevProfiles := chat_repo.Session(), agent_repo.Agent(), agent_backend_repo.EngineProfile()
 	chat_repo.RegisterSession(sessRepo)
 	agent_repo.RegisterAgent(agtRepo)
-	agent_backend_repo.RegisterAgentBackend(beRepo)
+	agent_backend_repo.RegisterEngineProfile(profiles)
 	t.Cleanup(func() {
 		chat_repo.RegisterSession(prevSess)
 		agent_repo.RegisterAgent(prevAgent)
-		agent_backend_repo.RegisterAgentBackend(prevBE)
+		agent_backend_repo.RegisterEngineProfile(prevProfiles)
 	})
 
 	svc := NewChat(NoopEmitter{}).(*chatSvc)
@@ -246,20 +247,21 @@ func TestCatchUpRemoteSessions_OnlyFailsSessionsTheDaemonIsNotRunning(t *testing
 
 	agtRepo := mock_agent_repo.NewMockAgentRepo(ctrl)
 	agtRepo.EXPECT().Find(gomock.Any(), int64(9)).
-		Return(&agent_entity.Agent{ID: 9, AgentBackendID: 3}, nil).AnyTimes()
-	beRepo := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-	beRepo.EXPECT().Find(gomock.Any(), int64(3)).Return(&agent_backend_entity.AgentBackend{
-		ID: 3, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "7",
+		Return(&agent_entity.Agent{ID: 9, EngineProfileID: 3}, nil).AnyTimes()
+	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+	// 会话行上的 exec_device_fingerprint 就是它落在的那台设备;引擎配置是成员生效的那份。
+	profiles.EXPECT().Find(gomock.Any(), int64(3)).Return(&agent_backend_entity.EngineProfile{
+		ID: 3, Type: string(agent_backend_entity.TypeClaudeCode),
 	}, nil).AnyTimes()
 
-	prevSess, prevAgent, prevBE := chat_repo.Session(), agent_repo.Agent(), agent_backend_repo.AgentBackend()
+	prevSess, prevAgent, prevProfiles := chat_repo.Session(), agent_repo.Agent(), agent_backend_repo.EngineProfile()
 	chat_repo.RegisterSession(sessRepo)
 	agent_repo.RegisterAgent(agtRepo)
-	agent_backend_repo.RegisterAgentBackend(beRepo)
+	agent_backend_repo.RegisterEngineProfile(profiles)
 	t.Cleanup(func() {
 		chat_repo.RegisterSession(prevSess)
 		agent_repo.RegisterAgent(prevAgent)
-		agent_backend_repo.RegisterAgentBackend(prevBE)
+		agent_backend_repo.RegisterEngineProfile(prevProfiles)
 	})
 
 	svc := NewChat(NoopEmitter{}).(*chatSvc)
@@ -331,20 +333,21 @@ func TestCatchUpRemoteSessions_DialFailureDoesNotJudgeSessions(t *testing.T) {
 
 	agtRepo := mock_agent_repo.NewMockAgentRepo(ctrl)
 	agtRepo.EXPECT().Find(gomock.Any(), int64(9)).
-		Return(&agent_entity.Agent{ID: 9, AgentBackendID: 3}, nil).AnyTimes()
-	beRepo := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-	beRepo.EXPECT().Find(gomock.Any(), int64(3)).Return(&agent_backend_entity.AgentBackend{
-		ID: 3, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "8",
+		Return(&agent_entity.Agent{ID: 9, EngineProfileID: 3}, nil).AnyTimes()
+	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+	// 会话行上的 exec_device_fingerprint 就是它落在的那台设备;引擎配置是成员生效的那份。
+	profiles.EXPECT().Find(gomock.Any(), int64(3)).Return(&agent_backend_entity.EngineProfile{
+		ID: 3, Type: string(agent_backend_entity.TypeClaudeCode),
 	}, nil).AnyTimes()
 
-	prevSess, prevAgent, prevBE := chat_repo.Session(), agent_repo.Agent(), agent_backend_repo.AgentBackend()
+	prevSess, prevAgent, prevProfiles := chat_repo.Session(), agent_repo.Agent(), agent_backend_repo.EngineProfile()
 	chat_repo.RegisterSession(sessRepo)
 	agent_repo.RegisterAgent(agtRepo)
-	agent_backend_repo.RegisterAgentBackend(beRepo)
+	agent_backend_repo.RegisterEngineProfile(profiles)
 	t.Cleanup(func() {
 		chat_repo.RegisterSession(prevSess)
 		agent_repo.RegisterAgent(prevAgent)
-		agent_backend_repo.RegisterAgentBackend(prevBE)
+		agent_backend_repo.RegisterEngineProfile(prevProfiles)
 	})
 
 	svc := NewChat(NoopEmitter{}).(*chatSvc)
@@ -511,20 +514,21 @@ func registerCatchUpRepos(
 
 	agtRepo := mock_agent_repo.NewMockAgentRepo(ctrl)
 	agtRepo.EXPECT().Find(gomock.Any(), int64(9)).
-		Return(&agent_entity.Agent{ID: 9, AgentBackendID: 3}, nil).AnyTimes()
-	beRepo := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-	beRepo.EXPECT().Find(gomock.Any(), int64(3)).Return(&agent_backend_entity.AgentBackend{
-		ID: 3, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "7",
+		Return(&agent_entity.Agent{ID: 9, EngineProfileID: 3}, nil).AnyTimes()
+	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+	// 会话行上的 exec_device_fingerprint 就是它落在的那台设备;引擎配置是成员生效的那份。
+	profiles.EXPECT().Find(gomock.Any(), int64(3)).Return(&agent_backend_entity.EngineProfile{
+		ID: 3, Type: string(agent_backend_entity.TypeClaudeCode),
 	}, nil).AnyTimes()
 
-	prevSess, prevAgent, prevBE := chat_repo.Session(), agent_repo.Agent(), agent_backend_repo.AgentBackend()
+	prevSess, prevAgent, prevProfiles := chat_repo.Session(), agent_repo.Agent(), agent_backend_repo.EngineProfile()
 	chat_repo.RegisterSession(sessRepo)
 	agent_repo.RegisterAgent(agtRepo)
-	agent_backend_repo.RegisterAgentBackend(beRepo)
+	agent_backend_repo.RegisterEngineProfile(profiles)
 	t.Cleanup(func() {
 		chat_repo.RegisterSession(prevSess)
 		agent_repo.RegisterAgent(prevAgent)
-		agent_backend_repo.RegisterAgentBackend(prevBE)
+		agent_backend_repo.RegisterEngineProfile(prevProfiles)
 	})
 }
 
@@ -642,20 +646,21 @@ func TestCatchUpRemoteDevice_RetriesWhenDeviceComesBackOnline(t *testing.T) {
 
 	agtRepo := mock_agent_repo.NewMockAgentRepo(ctrl)
 	agtRepo.EXPECT().Find(gomock.Any(), int64(9)).
-		Return(&agent_entity.Agent{ID: 9, AgentBackendID: 3}, nil).AnyTimes()
-	beRepo := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-	beRepo.EXPECT().Find(gomock.Any(), int64(3)).Return(&agent_backend_entity.AgentBackend{
-		ID: 3, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "7",
+		Return(&agent_entity.Agent{ID: 9, EngineProfileID: 3}, nil).AnyTimes()
+	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+	// 会话行上的 exec_device_fingerprint 就是它落在的那台设备;引擎配置是成员生效的那份。
+	profiles.EXPECT().Find(gomock.Any(), int64(3)).Return(&agent_backend_entity.EngineProfile{
+		ID: 3, Type: string(agent_backend_entity.TypeClaudeCode),
 	}, nil).AnyTimes()
 
-	prevSess, prevAgent, prevBE := chat_repo.Session(), agent_repo.Agent(), agent_backend_repo.AgentBackend()
+	prevSess, prevAgent, prevProfiles := chat_repo.Session(), agent_repo.Agent(), agent_backend_repo.EngineProfile()
 	chat_repo.RegisterSession(sessRepo)
 	agent_repo.RegisterAgent(agtRepo)
-	agent_backend_repo.RegisterAgentBackend(beRepo)
+	agent_backend_repo.RegisterEngineProfile(profiles)
 	t.Cleanup(func() {
 		chat_repo.RegisterSession(prevSess)
 		agent_repo.RegisterAgent(prevAgent)
-		agent_backend_repo.RegisterAgentBackend(prevBE)
+		agent_backend_repo.RegisterEngineProfile(prevProfiles)
 	})
 
 	svc := NewChat(NoopEmitter{}).(*chatSvc)

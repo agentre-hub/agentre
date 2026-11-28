@@ -77,7 +77,6 @@ export function PickerOptionRow({
   selectedNow,
   showGroup,
   showFixedSection,
-  groupOnDevice,
   inlineHint,
   scenario,
   SpecialIcon,
@@ -90,7 +89,6 @@ export function PickerOptionRow({
   selectedNow: boolean;
   showGroup: boolean;
   showFixedSection: boolean;
-  groupOnDevice: boolean;
   // inlineHint 行内原因，有值时取代副行。
   inlineHint?: string;
   scenario: PickerScenario;
@@ -117,11 +115,6 @@ export function PickerOptionRow({
             />
           ) : null}
           <span>{opt.group}</span>
-          {groupOnDevice ? (
-            <span className="ml-auto rounded-full bg-status-running-bg px-1.5 py-0.5 text-2xs font-medium normal-case tracking-normal text-status-running-text">
-              {t("modelTargetPicker.providerOnDevice")}
-            </span>
-          ) : null}
         </div>
       ) : null}
       {/* mockup .fixhdr：6px 8px 2px / 10px / 不加粗。 */}

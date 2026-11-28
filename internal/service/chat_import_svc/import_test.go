@@ -8,6 +8,7 @@ import (
 
 	cagoblocks "github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/agents/provider"
+	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -16,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 )
 
@@ -84,11 +86,26 @@ func twoTurnTranscript() *fakeTranscript {
 	}
 }
 
+// claudeAgentAndBackend 让 agent 7 此刻生效的引擎配置是一份 Claude Code 配置。
 func claudeAgentAndBackend(m *repoMocks) {
-	m.agent.EXPECT().Find(gomock.Any(), int64(7)).
-		Return(&agent_entity.Agent{ID: 7, Name: "阿呆", AgentBackendID: 42}, nil).AnyTimes()
-	m.backend.EXPECT().Find(gomock.Any(), int64(42)).
-		Return(&agent_backend_entity.AgentBackend{ID: 42, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+	agent := &agent_entity.Agent{ID: 7, Name: "阿呆", EngineProfileID: 42}
+	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(agent, nil).AnyTimes()
+	m.engine.EXPECT().Effective(gomock.Any(), agent).
+		Return(&agent_backend_entity.EngineProfile{ID: 42, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+}
+
+// agentOnEngine 让 agent 7 此刻生效的引擎配置是 profile（nil = 没有生效的配置）、或解析报 err。
+func agentOnEngine(m *repoMocks, profile *agent_backend_entity.EngineProfile, err error) {
+	agent := &agent_entity.Agent{ID: 7}
+	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(agent, nil)
+	m.engine.EXPECT().Effective(gomock.Any(), agent).Return(profile, err)
+}
+
+func requireImportCode(t *testing.T, err error, want int) {
+	t.Helper()
+	var httpErr *httputils.Error
+	require.ErrorAs(t, err, &httpErr)
+	assert.Equal(t, want, httpErr.Code)
 }
 
 func importReq() *ImportRequest {
@@ -347,10 +364,7 @@ func TestImport_ReadOnlyWithoutProviderSessionID(t *testing.T) {
 // CLI 那边根本不认识这个 id,必须当场拒绝而不是导完再发现续不上。
 func TestImport_RejectsBackendMismatch(t *testing.T) {
 	m := withMocks(t, testCwd)
-	m.agent.EXPECT().Find(gomock.Any(), int64(7)).
-		Return(&agent_entity.Agent{ID: 7, AgentBackendID: 42}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(42)).
-		Return(&agent_backend_entity.AgentBackend{ID: 42, Type: string(agent_backend_entity.TypeCodex)}, nil)
+	agentOnEngine(m, &agent_backend_entity.EngineProfile{ID: 42, Type: string(agent_backend_entity.TypeCodex)}, nil)
 	installSource(t, &fakeSource{
 		backend:    agent_backend_entity.TypeClaudeCode,
 		transcript: twoTurnTranscript(),
@@ -358,9 +372,35 @@ func TestImport_RejectsBackendMismatch(t *testing.T) {
 
 	got, err := m.svc.Import(context.Background(), importReq(), nil)
 
-	require.Error(t, err)
+	requireImportCode(t, err, code.ChatImportBackendMismatch)
 	assert.Nil(t, got)
 	assert.Equal(t, 0, m.tx.ran, "拒绝发生在任何写入之前")
+}
+
+// TestImport_RejectsAgentWithoutEngine agent 不存在、此刻没有生效的引擎配置、或生效解析出错
+// 时都拒绝（ChatImportAgentNoBackend），不写任何东西。
+func TestImport_RejectsAgentWithoutEngine(t *testing.T) {
+	for name, arrange := range map[string]func(m *repoMocks){
+		"agent 不存在": func(m *repoMocks) {
+			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(nil, nil)
+		},
+		"没有生效的引擎配置": func(m *repoMocks) { agentOnEngine(m, nil, nil) },
+		"生效解析出错":    func(m *repoMocks) { agentOnEngine(m, nil, errBoom) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := withMocks(t, testCwd)
+			arrange(m)
+			installSource(t, &fakeSource{
+				backend:    agent_backend_entity.TypeClaudeCode,
+				transcript: twoTurnTranscript(),
+			})
+
+			got, err := m.svc.Import(context.Background(), importReq(), nil)
+			requireImportCode(t, err, code.ChatImportAgentNoBackend)
+			assert.Nil(t, got)
+			assert.Equal(t, 0, m.tx.ran)
+		})
+	}
 }
 
 // TestImport_UnregisteredBackendIsRefused 该后端在这台机器上没有读取器时如实报错,
@@ -368,10 +408,7 @@ func TestImport_RejectsBackendMismatch(t *testing.T) {
 // 没有"本地磁盘档案"这回事,永远不会有读取器注册进来。
 func TestImport_UnregisteredBackendIsRefused(t *testing.T) {
 	m := withMocks(t, testCwd)
-	m.agent.EXPECT().Find(gomock.Any(), int64(7)).
-		Return(&agent_entity.Agent{ID: 7, AgentBackendID: 42}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(42)).
-		Return(&agent_backend_entity.AgentBackend{ID: 42, Type: string(agent_backend_entity.TypeBuiltin)}, nil)
+	agentOnEngine(m, &agent_backend_entity.EngineProfile{ID: 42, Type: string(agent_backend_entity.TypeBuiltin)}, nil)
 
 	req := importReq()
 	req.Backend = string(agent_backend_entity.TypeBuiltin)

@@ -20,7 +20,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 )
 
 // validateDraftCLIModel 在建行前拒绝矛盾或不支持的草稿选择。
@@ -89,7 +88,7 @@ func cliModelDeviation(req agentruntime.RunRequest, actual string, models []agen
 // 之间看 pill。没有连接时交 nil，pill 不猜实际模型。
 func (s *chatSvc) cliModelStateReader(ctx context.Context, be *agent_backend_entity.AgentBackend, sessionID, pairedDeviceID int64) agentruntime.CLIModelStateReader {
 	var runner agentruntime.Runtime
-	if exec_target_svc.BackendTargetsRemote(be) {
+	if backendTargetsRemote(be) {
 		if pairedDeviceID <= 0 {
 			return nil
 		}

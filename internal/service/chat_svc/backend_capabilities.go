@@ -6,7 +6,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 )
 
 // BackendCapabilities 报告一档后端此刻的能力集，known 说明这份能力集是不是真的知道。
@@ -19,14 +18,14 @@ func (s *chatSvc) BackendCapabilities(ctx context.Context, be *agent_backend_ent
 		return capability.Capabilities{}, false, nil
 	}
 	bt := agent_backend_entity.BackendType(be.Type)
-	if !exec_target_svc.BackendTargetsRemote(be) {
+	if !backendTargetsRemote(be) {
 		r := agentruntime.RuntimeFor(bt)
 		if r == nil {
 			return capability.Capabilities{}, false, nil
 		}
 		return r.Capabilities(), true, nil
 	}
-	deviceID, ok := exec_target_svc.LocalPairedDeviceID(ctx, be.DeviceFingerprint)
+	deviceID, ok := localPairedDeviceID(ctx, be.DeviceFingerprint)
 	if !ok {
 		return capability.Capabilities{}, false, nil
 	}

@@ -4,17 +4,16 @@ import {
   type CliModelCatalog,
   type CliModelChoice,
   type CliModelPickerState,
-  type ListCliModels,
 } from "@agentre-hub/agentre-ui";
 import { SetChatSessionCLIModel } from "../../../../wailsjs/go/app/App";
 
-import { listCLIModels as listBackendCLIModels } from "../cli-models-port";
+import { engineProfileCLIModelsOn } from "../cli-models-port";
 
 const EMPTY_CLI_CATALOG: CliModelCatalog = { models: [] };
 
 export function useChatCLIModel({
-  backendId,
-  listCLIModels = listBackendCLIModels,
+  engineProfileId,
+  device = "",
   enabled,
   sessionId = 0,
   persistedMode = "",
@@ -23,9 +22,10 @@ export function useChatCLIModel({
   onSwitched,
   onFailed,
 }: {
-  backendId?: number;
-  /** 按 `backendId` 取目录的端口；缺省按后端取，新会话换引擎配置时按引擎配置取。 */
-  listCLIModels?: ListCliModels;
+  /** 会话钉住的引擎配置（新会话：这次要用的那份）；没有时不取目录。 */
+  engineProfileId?: number;
+  /** 执行这份配置的设备指纹（会话所在的设备）；空 = 本机。 */
+  device?: string;
   enabled: boolean;
   sessionId?: number;
   persistedMode?: string;
@@ -41,12 +41,21 @@ export function useChatCLIModel({
   const [mode, setMode] = React.useState(persistedMode);
   const [value, setValue] = React.useState(persistedValue);
   const generation = React.useRef(0);
-  const directory = useCLIModels({ backendId, enabled, listCLIModels });
+  // 目录按「这份引擎配置 × 这台设备」取：换设备就是换一个端口身份，共享目录随之重取。
+  const listCLIModels = React.useMemo(
+    () => engineProfileCLIModelsOn(device),
+    [device],
+  );
+  const directory = useCLIModels({
+    backendId: engineProfileId,
+    enabled,
+    listCLIModels,
+  });
   React.useEffect(() => {
     generation.current++;
     setMode(persistedMode);
     setValue(persistedValue);
-  }, [sessionId, backendId, persistedMode, persistedValue]);
+  }, [sessionId, engineProfileId, persistedMode, persistedValue]);
   const choose = React.useCallback(
     async (choice?: CliModelChoice) => {
       const current = ++generation.current;

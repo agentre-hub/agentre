@@ -54,7 +54,7 @@ func (r *directRunRunner) Run(_ context.Context, req agentruntime.RunRequest) (<
 
 type directRunMocks struct {
 	agent    *mock_agent_repo.MockAgentRepo
-	backend  *mock_agent_backend_repo.MockAgentBackendRepo
+	engine   *mock_agent_backend_repo.MockEngineProfileRepo
 	provider *mock_llm_provider_repo.MockLLMProviderRepo
 	session  *mock_chat_repo.MockSessionRepo
 	message  *mock_transcript_repo.MockMessageRepo
@@ -66,13 +66,13 @@ func setupDirectRunTest(t *testing.T) (*directRunMocks, context.Context) {
 	t.Cleanup(ctrl.Finish)
 	m := &directRunMocks{
 		agent:    mock_agent_repo.NewMockAgentRepo(ctrl),
-		backend:  mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl),
+		engine:   mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl),
 		provider: mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl),
 		session:  mock_chat_repo.NewMockSessionRepo(ctrl),
 		message:  mock_transcript_repo.NewMockMessageRepo(ctrl),
 	}
 	agent_repo.RegisterAgent(m.agent)
-	agent_backend_repo.RegisterAgentBackend(m.backend)
+	agent_backend_repo.RegisterEngineProfile(m.engine)
 	llm_provider_repo.RegisterLLMProvider(m.provider)
 	chat_repo.RegisterSession(m.session)
 	transcript_repo.RegisterMessage(m.message)
@@ -117,7 +117,7 @@ func TestRunTurn_ProviderFallbackAppendsPersistentNotice(t *testing.T) {
 	sess := &chat_entity.Session{
 		ID: 100, AgentID: 7, ProviderKey: "gone-provider", Status: consts.ACTIVE,
 	}
-	a := &agent_entity.Agent{ID: 7, AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`}
+	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`}
 	be := &agent_backend_entity.AgentBackend{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}
@@ -191,7 +191,7 @@ func TestRunTurn_NoModelDeviationNotice(t *testing.T) {
 	sess := &chat_entity.Session{
 		ID: 100, AgentID: 7, ProviderKey: "key-99", Status: consts.ACTIVE,
 	}
-	a := &agent_entity.Agent{ID: 7, AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`}
+	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`}
 	be := &agent_backend_entity.AgentBackend{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-99", Status: consts.ACTIVE,
 	}
@@ -243,7 +243,7 @@ func TestRunTurn_RemoteFallbackSignalAppendsPersistentNotice(t *testing.T) {
 	sess := &chat_entity.Session{
 		ID: 100, AgentID: 7, ProviderKey: "gone-provider", Status: consts.ACTIVE,
 	}
-	a := &agent_entity.Agent{ID: 7, AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`}
+	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`}
 	be := &agent_backend_entity.AgentBackend{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}

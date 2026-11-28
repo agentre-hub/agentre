@@ -16,24 +16,7 @@ import { OrgDetailAgent } from "../org-detail-agent";
 import type { OrgAgent, OrgDepartment } from "../types";
 import { noEngineWrites } from "./engine-props";
 
-// agent() 是测试夹具。execTargets 是这条 Agent 后端与技能授权的唯一真源
-// （R15/R15e）；单档场景占绝大多数，所以夹具额外收 agentBackendId/skills 两个
-// **夹具自己的**便捷参数，据它们派生出单元素 execTargets。需要多档的测试直接显式
-// 传 execTargets 覆盖掉这份派生。
-type AgentOverrides = Partial<OrgAgent> & {
-  agentBackendId?: number;
-  skills?: { id: string; enabled: boolean }[];
-};
-
-const agent = (overrides: AgentOverrides = {}): OrgAgent => {
-  const {
-    agentBackendId = 0,
-    skills = [
-      { id: "superpowers@m", enabled: true },
-      { id: "frontend-design@m", enabled: true },
-    ],
-    ...rest
-  } = overrides;
+const agent = (overrides: Partial<OrgAgent> = {}): OrgAgent => {
   const base = {
     id: 7,
     name: "Eva",
@@ -47,7 +30,6 @@ const agent = (overrides: AgentOverrides = {}): OrgAgent => {
     parentAgentName: "",
     sortOrder: 1,
     prompt: ["你是 Eva。", "负责工程。"],
-    execTargets: agentBackendId > 0 ? [{ id: 1, agentBackendId, skills }] : [],
     effectiveEngine: {
       engineProfileId: 5,
       engineProfileName: "Claude Code",
@@ -57,7 +39,7 @@ const agent = (overrides: AgentOverrides = {}): OrgAgent => {
     createtime: 0,
     updatetime: 0,
   };
-  return { ...base, ...rest } as OrgAgent;
+  return { ...base, ...overrides } as OrgAgent;
 };
 
 const dept: OrgDepartment = {
@@ -78,7 +60,7 @@ const dept: OrgDepartment = {
 } as OrgDepartment;
 
 function renderPanel(
-  overrides: AgentOverrides = {},
+  overrides: Partial<OrgAgent> = {},
   availableTools: string[] = [],
 ) {
   const onUpdate = vi.fn().mockResolvedValue(undefined);
@@ -253,7 +235,7 @@ describe("OrgDetailAgent", () => {
 
   it("renders the Tools section as one list with no second entry point (no switch, no Add Tool dialog)", async () => {
     withCaps(["skills", "mcp_tools"]);
-    renderPanel({ tools: [], agentBackendId: 5 }, ["org"]);
+    renderPanel({ tools: [] }, ["org"]);
     expect(await screen.findByText("Tools")).toBeInTheDocument();
     expect(
       await screen.findByRole("list", { name: "Tools" }),
@@ -265,7 +247,7 @@ describe("OrgDetailAgent", () => {
   it("grants the org tool from its row in the tool list and saves it", async () => {
     withCaps(["skills", "mcp_tools"]);
     const user = userEvent.setup();
-    const { onUpdate } = renderPanel({ tools: [], agentBackendId: 5 }, ["org"]);
+    const { onUpdate } = renderPanel({ tools: [] }, ["org"]);
     await user.click(
       await screen.findByRole("button", { name: "Grant Org Structure" }),
     );
@@ -281,9 +263,7 @@ describe("OrgDetailAgent", () => {
 
   it("renders the Org Structure chip when the org tool is enabled", async () => {
     withCaps(["skills", "mcp_tools"]);
-    renderPanel({ tools: [{ key: "org", enabled: true }], agentBackendId: 5 }, [
-      "org",
-    ]);
+    renderPanel({ tools: [{ key: "org", enabled: true }] }, ["org"]);
     await screen.findByText("Tools");
     expect(screen.getByText("Org Structure")).toBeInTheDocument();
   });
@@ -324,8 +304,7 @@ describe("OrgDetailAgent", () => {
     });
 
     it("saves the name on blur", async () => {
-      // R15: 保存要求至少一个执行目标，这里显式配一个，测的是「改名会保存」这件事本身。
-      const { onUpdate } = renderPanel({ agentBackendId: 5 });
+      const { onUpdate } = renderPanel();
       const input = screen.getByLabelText("Name");
       fireEvent.change(input, { target: { value: "Boris 二号" } });
       fireEvent.blur(input);

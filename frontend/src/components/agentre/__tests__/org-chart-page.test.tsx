@@ -94,7 +94,6 @@ function orgData(overrides: Record<string, unknown> = {}) {
     error: null,
     departments: [ENGINEERING, PLATFORM, PRODUCT],
     agents: [CEO, EVA, BOB, DAN],
-    backends: [{ id: 5, name: "Claude Code", type: "claudecode" }],
     engineProfiles: [],
     availableTools: [],
     moveAgent: vi.fn(),
@@ -370,7 +369,7 @@ describe("OrgChartPage navigation intents", () => {
     );
   });
 
-  it("Given a pending intent, when the org chart mounts, then it opens the dialog, selects CEO placement, leaves backend empty, and consumes the intent", async () => {
+  it("Given a pending intent, when the org chart mounts, then it opens the dialog, selects CEO placement, offers no backend picker, and consumes the intent", async () => {
     mocks.useOrgData.mockReturnValue(
       orgData({ departments: [], agents: [CEO] }),
     );
@@ -388,9 +387,7 @@ describe("OrgChartPage navigation intents", () => {
         name: "Select a department or parent agent",
       }),
     ).toHaveTextContent("Agent · CEO 助手");
-    expect(screen.getByRole("combobox", { name: "Backend" })).toHaveTextContent(
-      "Backend",
-    );
+    expect(screen.queryByRole("combobox", { name: "Backend" })).toBeNull();
     await waitFor(() =>
       expect(useNewAgentIntentStore.getState().consume()).toBe(false),
     );

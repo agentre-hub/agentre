@@ -66,7 +66,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/workspace_fs_repo"
 	"github.com/agentre-hub/agentre/internal/repository/workspace_fs_repo/mock_workspace_fs_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/claudecode"
@@ -76,7 +76,7 @@ import (
 
 type chatMocks struct {
 	agent               *mock_agent_repo.MockAgentRepo
-	backend             *mock_agent_backend_repo.MockAgentBackendRepo
+	engine              *mock_agent_backend_repo.MockEngineProfileRepo
 	provider            *mock_llm_provider_repo.MockLLMProviderRepo
 	session             *mock_chat_repo.MockSessionRepo
 	message             *mock_transcript_repo.MockMessageRepo
@@ -85,7 +85,6 @@ type chatMocks struct {
 	workRoots           *mock_workspace_fs_repo.MockWorkRootRepo
 	dispatches          *mock_session_dispatch_repo.MockSessionDispatchRepo
 	issueLinks          *mock_session_issue_link_repo.MockSessionIssueLinkRepo
-	execTarget          *mock_agent_repo.MockAgentExecTargetRepo
 	dbMock              sqlmock.Sqlmock
 	ctx                 context.Context
 	events              []recorded
@@ -137,10 +136,11 @@ func setupChatTest(t *testing.T) *chatMocks {
 	t.Cleanup(ctrl.Finish)
 
 	dbCtx, _, dbMock := testutils.Database(t)
+	chat_svc.ResetFixtureEnginesForTest()
 
 	m := &chatMocks{
 		agent:               mock_agent_repo.NewMockAgentRepo(ctrl),
-		backend:             mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl),
+		engine:              mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl),
 		provider:            mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl),
 		session:             mock_chat_repo.NewMockSessionRepo(ctrl),
 		message:             mock_transcript_repo.NewMockMessageRepo(ctrl),
@@ -149,12 +149,13 @@ func setupChatTest(t *testing.T) *chatMocks {
 		workRoots:           mock_workspace_fs_repo.NewMockWorkRootRepo(ctrl),
 		dispatches:          mock_session_dispatch_repo.NewMockSessionDispatchRepo(ctrl),
 		issueLinks:          mock_session_issue_link_repo.NewMockSessionIssueLinkRepo(ctrl),
-		execTarget:          mock_agent_repo.NewMockAgentExecTargetRepo(ctrl),
 		dbMock:              dbMock,
 		ctx:                 dbCtx,
 	}
 	agent_repo.RegisterAgent(m.agent)
-	agent_backend_repo.RegisterAgentBackend(m.backend)
+	// 引擎配置仓储：成员生效的那份（Agent.EngineProfileID，见 testmain_test.go）走 Find，
+	// 已钉住的会话（Session.EngineProfileID）走 FindAnyStatus。
+	agent_backend_repo.RegisterEngineProfile(m.engine)
 	llm_provider_repo.RegisterLLMProvider(m.provider)
 	chat_repo.RegisterSession(m.session)
 	transcript_repo.RegisterMessage(m.message)
@@ -165,28 +166,12 @@ func setupChatTest(t *testing.T) *chatMocks {
 	session_issue_link_repo.RegisterSessionIssueLink(m.issueLinks)
 	// pi 恢复标记落在 app_settings,用真实现走同一份 sqlmock,标记 SQL 才进得了断言。
 	app_setting_repo.RegisterAppSetting(app_setting_repo.NewAppSetting())
-	agent_repo.RegisterAgentExecTarget(m.execTarget)
-	// R14 顺序解析的宽松桩：这批既有测试不关心本端覆盖（默认无覆盖）。PickExecTarget
-	// 只有在执行目标列表非空且会话未钉住时才走到，这里默认空列表本就让它短路；
-	// 注册一个恒 nil 的覆盖桩只是防御性地保证任何到达该路径的用例都不会打真实库。
-	overrideMock := mock_agent_repo.NewMockAgentExecTargetOverrideRepo(ctrl)
-	overrideMock.EXPECT().Get(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
-	agent_repo.RegisterAgentExecTargetOverride(overrideMock)
-
-	// 默认宽松桩：这批既有测试全部模拟"Agent 只有一个（隐式）执行目标"的场景
-	// (m.agent 直接给 AgentBackendID，不途经真实的 agent_exec_targets 表)。
-	// resolveAgentBackend 在会话没有钉住任何一档时，先看这个 Agent 的执行目标
-	// 列表是否为空——为空就直接退化用 a.AgentBackendID，语义与
-	// agent_repo.hydrateExecTargets 一致，不必每个测试都单独搭一份执行目标行
-	// mock。真正要验证 R15 多档挑选 / 会话粘性写回的用例在
-	// exec_target_pin_test.go 里用专门搭的、非空的执行目标列表覆盖这条默认。
-	m.execTarget.EXPECT().ListByAgent(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
-	// 默认宽松桩：会话粘性钉住写回（R15b / 决策36）对这批既有测试是一个新增的
-	// 无关副作用——它们都不关心"钉在哪一档"这件事本身。gomock 按注册顺序匹配,
+	// 默认宽松桩：第一轮把派发出来的设备钉进会话行（spec 2026-11-25 决策 10）对这批既有测试
+	// 是一个无关副作用——它们都不关心"钉在哪台设备"这件事本身。gomock 按注册顺序匹配,
 	// 这条 AnyTimes() 注册在最前会拦掉这个方法的全部调用,因此不要在具体测试里
 	// 对同一方法再叠加精确期望(永远匹配不到);真正要验证写回参数的用例改用
-	// exec_target_pin_test.go 里独立搭建、不含这条宽松桩的专用 mock 环境。
-	m.session.EXPECT().UpdateExecDaemon(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	// engine_pin_test.go 里独立搭建、不含这条宽松桩的专用 mock 环境。
+	m.session.EXPECT().UpdateExecDaemon(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 	// 同一理由:第一轮把派发出来的引擎配置钉进会话行(spec 2026-11-25 决策 10)。钉住本身的
 	// 行为在 engine_pin_test.go 里用不含这条宽松桩的专用环境覆盖。
 	m.session.EXPECT().UpdateEngineProfile(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
@@ -261,8 +246,8 @@ func expectLoadSessionBackend(
 		providerKey = provider.ProviderKey
 	}
 	m.session.EXPECT().Find(ctx, sessionID).Return(&chat_entity.Session{ID: sessionID, AgentID: agentID, Status: consts.ACTIVE}, nil)
-	m.agent.EXPECT().Find(ctx, agentID).Return(&agent_entity.Agent{ID: agentID, AgentBackendID: backendID, Status: consts.ACTIVE}, nil)
-	m.backend.EXPECT().Find(ctx, backendID).Return(&agent_backend_entity.AgentBackend{
+	m.agent.EXPECT().Find(ctx, agentID).Return(&agent_entity.Agent{ID: agentID, EngineProfileID: backendID, Status: consts.ACTIVE}, nil)
+	m.engine.EXPECT().Find(ctx, backendID).Return(&agent_backend_entity.EngineProfile{
 		ID: backendID, Type: string(backendType), LLMProviderKey: providerKey, Status: consts.ACTIVE,
 	}, nil)
 	if provider != nil {
@@ -322,9 +307,9 @@ func TestLoadSession_ContextWindowUsesSessionFixedModel(t *testing.T) {
 		ID: 11, AgentID: 15, ProviderKey: "key-49", ModelKey: "mk-49-fixed", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(ctx, int64(15)).Return(&agent_entity.Agent{
-		ID: 15, AgentBackendID: 44, Status: consts.ACTIVE,
+		ID: 15, EngineProfileID: 44, Status: consts.ACTIVE,
 	}, nil)
-	m.backend.EXPECT().Find(ctx, int64(44)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(ctx, int64(44)).Return(&agent_backend_entity.EngineProfile{
 		ID: 44, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-49", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(ctx, "key-49").Return(&llm_provider_entity.LLMProvider{
@@ -360,9 +345,9 @@ func expectLaunchCommandBackend(
 		ID: sessionID, AgentID: agentID, ProviderSessionID: providerSessionID, Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(ctx, agentID).Return(&agent_entity.Agent{
-		ID: agentID, AgentBackendID: backendID, Status: consts.ACTIVE,
+		ID: agentID, EngineProfileID: backendID, Status: consts.ACTIVE,
 	}, nil)
-	m.backend.EXPECT().Find(ctx, backendID).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(ctx, backendID).Return(&agent_backend_entity.EngineProfile{
 		ID: backendID, Type: string(backendType), LLMProviderKey: provider.ProviderKey, Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(ctx, provider.ProviderKey).Return(provider, nil).AnyTimes()
@@ -394,11 +379,39 @@ func expectCapabilitySessionBackend(
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE, ProviderSessionID: providerSessionID,
 	}, nil)
 	m.agent.EXPECT().Find(ctx, int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: agentName, AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: agentName, EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(backendType), LLMProviderKey: "", Status: consts.ACTIVE,
 	}, nil)
+}
+
+// expectEngineProfile 让引擎配置 id 在仓储里是 p，两条读腿都答它：成员生效的那份（Find），
+// 与第一轮把它钉进会话之后的读取（FindAnyStatus）——用例反复交回同一个会话实体时，第一轮
+// 的 pinTurn 就改了这个实体，之后的入口读到的是已钉住的会话。
+func expectEngineProfile(m *chatMocks, id int64, p *agent_backend_entity.EngineProfile) {
+	m.engine.EXPECT().Find(gomock.Any(), id).Return(p, nil).AnyTimes()
+	m.engine.EXPECT().FindAnyStatus(gomock.Any(), id).Return(p, nil).AnyTimes()
+}
+
+// expectEffectiveEngines 让 ListAgents 一次批量解析出每个成员生效的引擎配置（按成员 id；生产
+// 由 department_svc.EffectiveEngines 接上 sessionengine.RegisterEffectiveBatch）。返回批量口被
+// 调用的次数：成员再多也只解析一次。
+func expectEffectiveEngines(t *testing.T, profiles map[int64]*agent_backend_entity.EngineProfile) *int {
+	t.Helper()
+	calls := 0
+	sessionengine.RegisterEffectiveBatch(func(_ context.Context, agents []*agent_entity.Agent) (map[int64]*agent_backend_entity.EngineProfile, error) {
+		calls++
+		out := make(map[int64]*agent_backend_entity.EngineProfile, len(agents))
+		for _, a := range agents {
+			if p := profiles[a.ID]; p != nil {
+				out[a.ID] = p
+			}
+		}
+		return out, nil
+	})
+	t.Cleanup(func() { sessionengine.RegisterEffectiveBatch(nil) })
+	return &calls
 }
 
 func TestCountActiveSessions(t *testing.T) {
@@ -427,11 +440,11 @@ func TestRegisterGatewayBeforeNewChatMakesCLIBackendsChattable(t *testing.T) {
 	ctx := context.Background()
 
 	m.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{
-		{ID: 7, Name: "Coder", AgentBackendID: 12, Status: consts.ACTIVE},
+		{ID: 7, Name: "Coder", EngineProfileID: 12, Status: consts.ACTIVE},
 	}, nil)
-	m.backend.EXPECT().BatchFind(ctx, []int64{12}).Return(map[int64]*agent_backend_entity.AgentBackend{
-		12: {ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "key-21", Status: consts.ACTIVE},
-	}, nil)
+	expectEffectiveEngines(t, map[int64]*agent_backend_entity.EngineProfile{
+		7: {ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "key-21", Status: consts.ACTIVE},
+	})
 	m.provider.EXPECT().BatchFindByKey(ctx, []string{"key-21"}).Return(map[string]*llm_provider_entity.LLMProvider{
 		"key-21": {ID: 21, Type: string(llm_provider_entity.TypeOpenAIResponse), Status: consts.ACTIVE},
 	}, nil)
@@ -452,57 +465,46 @@ func TestRegisterGatewayBeforeNewChatMakesCLIBackendsChattable(t *testing.T) {
 func TestListAgentsOpenClawAvailability(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := context.Background()
+	// 成员没有设备：列表判的是它生效的引擎配置在本机的视图，本机 OpenClaw 可对话。
 	m.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{
-		{ID: 31, Name: "Local Claw", AgentBackendID: 41, Status: consts.ACTIVE},
-		{ID: 32, Name: "Remote Claw", AgentBackendID: 42, Status: consts.ACTIVE},
+		{ID: 31, Name: "Local Claw", EngineProfileID: 41, Status: consts.ACTIVE},
 	}, nil)
-	m.backend.EXPECT().BatchFind(ctx, []int64{41, 42}).Return(map[int64]*agent_backend_entity.AgentBackend{
-		41: {ID: 41, Type: string(agent_backend_entity.TypeOpenClaw), OpenClawGatewayURL: "ws://127.0.0.1:18789", Status: consts.ACTIVE},
-		42: {ID: 42, Type: string(agent_backend_entity.TypeOpenClaw), OpenClawGatewayURL: "ws://127.0.0.1:18789", DeviceFingerprint: "sha256:device-9", Status: consts.ACTIVE},
-	}, nil)
+	expectEffectiveEngines(t, map[int64]*agent_backend_entity.EngineProfile{
+		31: {ID: 41, Type: string(agent_backend_entity.TypeOpenClaw), OpenClawGatewayURL: "ws://127.0.0.1:18789", Status: consts.ACTIVE},
+	})
 	m.provider.EXPECT().BatchFindByKey(ctx, []string{}).Return(map[string]*llm_provider_entity.LLMProvider{}, nil)
-	m.session.EXPECT().CountRunningByAgents(ctx, []int64{31, 32}).Return(map[int64]int{}, nil)
-	m.session.EXPECT().CountByAgents(ctx, []int64{31, 32}).Return(map[int64]int64{}, nil)
-	m.session.EXPECT().ListIDsByAgents(ctx, []int64{31, 32}).Return(map[int64][]int64{}, nil)
-	m.session.EXPECT().ListRecentByAgents(ctx, []int64{31, 32}, 5).Return(map[int64][]*chat_entity.Session{}, nil)
-	m.session.EXPECT().ListAttentionByAgents(ctx, []int64{31, 32}, 20).Return(map[int64][]*chat_entity.Session{}, nil)
+	m.session.EXPECT().CountRunningByAgents(ctx, []int64{31}).Return(map[int64]int{}, nil)
+	m.session.EXPECT().CountByAgents(ctx, []int64{31}).Return(map[int64]int64{}, nil)
+	m.session.EXPECT().ListIDsByAgents(ctx, []int64{31}).Return(map[int64][]int64{}, nil)
+	m.session.EXPECT().ListRecentByAgents(ctx, []int64{31}, 5).Return(map[int64][]*chat_entity.Session{}, nil)
+	m.session.EXPECT().ListAttentionByAgents(ctx, []int64{31}, 20).Return(map[int64][]*chat_entity.Session{}, nil)
 
 	response, err := m.svc.ListAgents(ctx, &chat_svc.ListAgentsRequest{})
 	assert.NoError(t, err)
-	if assert.Len(t, response.Agents, 2) {
+	if assert.Len(t, response.Agents, 1) {
 		assert.True(t, response.Agents[0].Chattable)
 		assert.Empty(t, response.Agents[0].ChattableHint)
-		assert.False(t, response.Agents[1].Chattable)
-		assert.NotEmpty(t, response.Agents[1].ChattableHint)
 	}
 }
 
-// listSingleAgentItem 跑单 Agent 的 ListAgents 场景（sqlmock + mockgen），返回该 Agent 的
-// ChatAgentItem，省去每个 blockReason 分支重复铺会话 mock。
+// listSingleAgentItem 跑单 Agent 的 ListAgents 场景（mockgen），成员生效的引擎配置是 profile
+// （nil = 没有），返回该 Agent 的 ChatAgentItem，省去每个 blockReason 分支重复铺会话 mock。
 func listSingleAgentItem(
 	t *testing.T,
 	m *chatMocks,
 	a *agent_entity.Agent,
-	be *agent_backend_entity.AgentBackend,
+	profile *agent_backend_entity.EngineProfile,
 	providers map[string]*llm_provider_entity.LLMProvider,
 ) *chat_svc.ChatAgentItem {
 	t.Helper()
 	ctx := context.Background()
 
-	backendIDs := []int64{}
-	beMap := map[int64]*agent_backend_entity.AgentBackend{}
-	if a.AgentBackendID > 0 {
-		backendIDs = []int64{a.AgentBackendID}
-		if be != nil {
-			beMap[a.AgentBackendID] = be
-		}
-	}
 	keys := []string{}
-	if be != nil && be.LLMProviderKey != "" {
-		keys = []string{be.LLMProviderKey}
+	if profile != nil && profile.LLMProviderKey != "" {
+		keys = []string{profile.LLMProviderKey}
 	}
 	m.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{a}, nil)
-	m.backend.EXPECT().BatchFind(ctx, backendIDs).Return(beMap, nil)
+	expectEffectiveEngines(t, map[int64]*agent_backend_entity.EngineProfile{a.ID: profile})
 	m.provider.EXPECT().BatchFindByKey(ctx, keys).Return(providers, nil)
 	m.session.EXPECT().CountRunningByAgents(ctx, []int64{a.ID}).Return(map[int64]int{}, nil)
 	m.session.EXPECT().CountByAgents(ctx, []int64{a.ID}).Return(map[int64]int64{}, nil)
@@ -518,16 +520,10 @@ func listSingleAgentItem(
 
 func TestListAgents_BlockReason(t *testing.T) {
 	convey.Convey("ListAgents 为每个不可对话分支设置结构化 blockReason（空串=可对话）", t, func() {
-		ctx := context.Background()
-
-		// 共享 mock remote_device_svc：远端 backend 的 device 视图查询（ListAgents 内
-		// rds.Get）与 remoteProviderKnownMissing 的 provider 列表都需要它；nil 默认时
-		// 这两个查询会静默跳过，无法覆盖远端分支。
+		// 本机指纹桩：每个视图都要答一次「是不是另一台机器」（成员的视图没有设备，恒为本机）。
 		ctrl := gomock.NewController(t)
 		t.Cleanup(ctrl.Finish)
 		mockRDS := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
-		// 本机指纹:用例里的 DeviceID 都是别机指纹,「是不是本机档」这一问对每次
-		// 解析都要答一次。
 		mockRDS.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).AnyTimes()
 		remote_device_svc.SetDefault(mockRDS)
 		t.Cleanup(func() { remote_device_svc.SetDefault(nil) })
@@ -535,20 +531,21 @@ func TestListAgents_BlockReason(t *testing.T) {
 		convey.Convey("可对话（builtin + 激活供应商）→ blockReason 为空串", func() {
 			m := setupChatTest(t)
 			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 1, Name: "A", AgentBackendID: 10, Status: consts.ACTIVE},
-				&agent_backend_entity.AgentBackend{ID: 10, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-1", Status: consts.ACTIVE},
+				&agent_entity.Agent{ID: 1, Name: "A", EngineProfileID: 10, Status: consts.ACTIVE},
+				&agent_backend_entity.EngineProfile{ID: 10, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-1", Status: consts.ACTIVE},
 				map[string]*llm_provider_entity.LLMProvider{"key-1": {ID: 1, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}},
 			)
 			assert.True(t, item.Chattable)
 			assert.Empty(t, item.BlockReason)
 			assert.Empty(t, item.ChattableHint)
+			assert.True(t, item.HasBackendTarget, "有生效的引擎配置")
 		})
 
 		convey.Convey("可对话（CLI 后端走自身 login）→ blockReason 为空串", func() {
 			m := setupChatTest(t)
 			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 2, Name: "B", AgentBackendID: 11, Status: consts.ACTIVE},
-				&agent_backend_entity.AgentBackend{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "", Status: consts.ACTIVE},
+				&agent_entity.Agent{ID: 2, Name: "B", EngineProfileID: 11, Status: consts.ACTIVE},
+				&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "", Status: consts.ACTIVE},
 				map[string]*llm_provider_entity.LLMProvider{},
 			)
 			assert.True(t, item.Chattable)
@@ -558,7 +555,7 @@ func TestListAgents_BlockReason(t *testing.T) {
 		convey.Convey("no-backend（CEO 无后端）", func() {
 			m := setupChatTest(t)
 			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 3, Name: "CEO 助手", SystemBadge: agent_entity.SystemBadgeDefault, AgentBackendID: 0, Status: consts.ACTIVE},
+				&agent_entity.Agent{ID: 3, Name: "CEO 助手", SystemBadge: agent_entity.SystemBadgeDefault, EngineProfileID: 0, Status: consts.ACTIVE},
 				nil,
 				map[string]*llm_provider_entity.LLMProvider{},
 			)
@@ -569,7 +566,7 @@ func TestListAgents_BlockReason(t *testing.T) {
 		convey.Convey("no-backend（普通 Agent 无后端）", func() {
 			m := setupChatTest(t)
 			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 4, Name: "C", AgentBackendID: 0, Status: consts.ACTIVE},
+				&agent_entity.Agent{ID: 4, Name: "C", EngineProfileID: 0, Status: consts.ACTIVE},
 				nil,
 				map[string]*llm_provider_entity.LLMProvider{},
 			)
@@ -577,23 +574,23 @@ func TestListAgents_BlockReason(t *testing.T) {
 			assert.Equal(t, chat_svc.BlockReasonNoBackend, item.BlockReason)
 		})
 
-		convey.Convey("已绑定的后端被删除时保留目标存在信号，供设置导航忽略不可见的残留关联", func() {
+		convey.Convey("成员引用的配置已不在、部门链与账号默认也没有 → 没有生效的引擎配置，不报目标存在", func() {
 			m := setupChatTest(t)
 			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 40, Name: "Deleted backend", AgentBackendID: 99, Status: consts.ACTIVE},
+				&agent_entity.Agent{ID: 40, Name: "Deleted engine", EngineProfileID: 99, Status: consts.ACTIVE},
 				nil,
 				map[string]*llm_provider_entity.LLMProvider{},
 			)
 			assert.False(t, item.Chattable)
 			assert.Equal(t, chat_svc.BlockReasonNoBackend, item.BlockReason)
-			assert.True(t, item.HasBackendTarget)
+			assert.False(t, item.HasBackendTarget, "目标存在 = 有生效的引擎配置")
 		})
 
 		convey.Convey("backend-requires-provider（内置后端找不到绑定的供应商）", func() {
 			m := setupChatTest(t)
 			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 5, Name: "D", AgentBackendID: 12, Status: consts.ACTIVE},
-				&agent_backend_entity.AgentBackend{ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "missing-key", Status: consts.ACTIVE},
+				&agent_entity.Agent{ID: 5, Name: "D", EngineProfileID: 12, Status: consts.ACTIVE},
+				&agent_backend_entity.EngineProfile{ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "missing-key", Status: consts.ACTIVE},
 				map[string]*llm_provider_entity.LLMProvider{},
 			)
 			assert.False(t, item.Chattable)
@@ -603,37 +600,19 @@ func TestListAgents_BlockReason(t *testing.T) {
 		convey.Convey("provider-inactive（后端绑的供应商存在但未激活）", func() {
 			m := setupChatTest(t)
 			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 6, Name: "E", AgentBackendID: 13, Status: consts.ACTIVE},
-				&agent_backend_entity.AgentBackend{ID: 13, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-2", Status: consts.ACTIVE},
+				&agent_entity.Agent{ID: 6, Name: "E", EngineProfileID: 13, Status: consts.ACTIVE},
+				&agent_backend_entity.EngineProfile{ID: 13, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-2", Status: consts.ACTIVE},
 				map[string]*llm_provider_entity.LLMProvider{"key-2": {ID: 2, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.BAN}},
 			)
 			assert.False(t, item.Chattable)
 			assert.Equal(t, chat_svc.BlockReasonProviderInactive, item.BlockReason)
 		})
 
-		convey.Convey("remote-provider-missing（远端 agentred 未配置该供应商）", func() {
-			mockRDS.EXPECT().ListDeviceProviders(int64(42)).Return([]remote_device_svc.ProviderSummary{
-				{Key: "other-key", Name: "Other", Type: "anthropic"},
-			})
-			mockRDS.EXPECT().List(ctx).Return([]*remote_device_svc.DeviceView{
-				{ID: 42, DaemonFingerprint: "sha256:device-42", Online: true},
-			}, nil).AnyTimes()
-
-			m := setupChatTest(t)
-			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 7, Name: "F", AgentBackendID: 14, Status: consts.ACTIVE},
-				&agent_backend_entity.AgentBackend{ID: 14, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-3", DeviceFingerprint: "sha256:device-42", Status: consts.ACTIVE},
-				map[string]*llm_provider_entity.LLMProvider{"key-3": {ID: 3, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}},
-			)
-			assert.False(t, item.Chattable)
-			assert.Equal(t, chat_svc.BlockReasonRemoteProviderMissing, item.BlockReason)
-		})
-
 		convey.Convey("backend-requires-provider（CLI 后端绑定了不匹配的供应商）", func() {
 			m := setupChatTest(t)
 			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 18, Name: "J", AgentBackendID: 19, Status: consts.ACTIVE},
-				&agent_backend_entity.AgentBackend{ID: 19, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-5", Status: consts.ACTIVE},
+				&agent_entity.Agent{ID: 18, Name: "J", EngineProfileID: 19, Status: consts.ACTIVE},
+				&agent_backend_entity.EngineProfile{ID: 19, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-5", Status: consts.ACTIVE},
 				map[string]*llm_provider_entity.LLMProvider{"key-5": {ID: 5, Type: string(llm_provider_entity.TypeOpenAIResponse), Status: consts.ACTIVE}},
 			)
 			assert.False(t, item.Chattable)
@@ -643,32 +622,19 @@ func TestListAgents_BlockReason(t *testing.T) {
 		convey.Convey("gateway-not-running（本地 CLI 后端 + 网关未启动）", func() {
 			m := setupChatTest(t)
 			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 8, Name: "G", AgentBackendID: 15, Status: consts.ACTIVE},
-				&agent_backend_entity.AgentBackend{ID: 15, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "key-4", Status: consts.ACTIVE},
+				&agent_entity.Agent{ID: 8, Name: "G", EngineProfileID: 15, Status: consts.ACTIVE},
+				&agent_backend_entity.EngineProfile{ID: 15, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "key-4", Status: consts.ACTIVE},
 				map[string]*llm_provider_entity.LLMProvider{"key-4": {ID: 4, Type: string(llm_provider_entity.TypeOpenAIResponse), Status: consts.ACTIVE}},
 			)
 			assert.False(t, item.Chattable)
 			assert.Equal(t, chat_svc.BlockReasonGatewayNotRunning, item.BlockReason)
 		})
 
-		convey.Convey("remote-openclaw-unavailable（远端 OpenClaw 暂不可用）", func() {
-			mockRDS.EXPECT().List(ctx).Return(nil, nil).AnyTimes()
-
-			m := setupChatTest(t)
-			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 9, Name: "H", AgentBackendID: 16, Status: consts.ACTIVE},
-				&agent_backend_entity.AgentBackend{ID: 16, Type: string(agent_backend_entity.TypeOpenClaw), DeviceFingerprint: "sha256:device-9", Status: consts.ACTIVE},
-				map[string]*llm_provider_entity.LLMProvider{},
-			)
-			assert.False(t, item.Chattable)
-			assert.Equal(t, chat_svc.BlockReasonRemoteOpenClawUnavailable, item.BlockReason)
-		})
-
 		convey.Convey("unknown-backend（未知 Agent 后端类型）", func() {
 			m := setupChatTest(t)
 			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 10, Name: "I", AgentBackendID: 17, Status: consts.ACTIVE},
-				&agent_backend_entity.AgentBackend{ID: 17, Type: "weird", Status: consts.ACTIVE},
+				&agent_entity.Agent{ID: 10, Name: "I", EngineProfileID: 17, Status: consts.ACTIVE},
+				&agent_backend_entity.EngineProfile{ID: 17, Type: "weird", Status: consts.ACTIVE},
 				map[string]*llm_provider_entity.LLMProvider{},
 			)
 			assert.False(t, item.Chattable)
@@ -686,17 +652,17 @@ func TestListAgents(t *testing.T) {
 			// 前端新会话场景下，pill 需要拿到 backend 管理员预设的默认 mode 才能
 			// 正确显示并把它当 raw 透回 chat_svc.Send；ChatAgentItem 必须暴露此字段。
 			m.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{
-				{ID: 3, Name: "CC Eng", AgentBackendID: 17, Status: consts.ACTIVE},
+				{ID: 3, Name: "CC Eng", EngineProfileID: 17, Status: consts.ACTIVE},
 			}, nil)
-			m.backend.EXPECT().BatchFind(ctx, []int64{17}).Return(map[int64]*agent_backend_entity.AgentBackend{
-				17: {
+			expectEffectiveEngines(t, map[int64]*agent_backend_entity.EngineProfile{
+				3: {
 					ID:                    17,
 					Type:                  string(agent_backend_entity.TypeClaudeCode),
 					LLMProviderKey:        "",
 					DefaultPermissionMode: "plan",
 					Status:                consts.ACTIVE,
 				},
-			}, nil)
+			})
 			m.provider.EXPECT().BatchFindByKey(ctx, []string{}).Return(map[string]*llm_provider_entity.LLMProvider{}, nil)
 			m.session.EXPECT().CountRunningByAgents(ctx, []int64{3}).Return(map[int64]int{}, nil)
 			m.session.EXPECT().CountByAgents(ctx, []int64{3}).Return(map[int64]int64{}, nil)
@@ -709,21 +675,22 @@ func TestListAgents(t *testing.T) {
 			if assert.Len(t, resp.Agents, 1) {
 				assert.Equal(t, "plan", resp.Agents[0].DefaultPermissionMode)
 				assert.Equal(t, string(agent_backend_entity.TypeClaudeCode), resp.Agents[0].BackendType)
+				assert.True(t, resp.Agents[0].HasBackendTarget)
 			}
 		})
 
 		convey.Convey("非 claudecode 后端不带 DefaultPermissionMode（codex 用自己的 collaboration mode）", func() {
 			m.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{
-				{ID: 4, Name: "Codex", AgentBackendID: 18, Status: consts.ACTIVE},
+				{ID: 4, Name: "Codex", EngineProfileID: 18, Status: consts.ACTIVE},
 			}, nil)
-			m.backend.EXPECT().BatchFind(ctx, []int64{18}).Return(map[int64]*agent_backend_entity.AgentBackend{
-				18: {
+			expectEffectiveEngines(t, map[int64]*agent_backend_entity.EngineProfile{
+				4: {
 					ID:             18,
 					Type:           string(agent_backend_entity.TypeCodex),
 					LLMProviderKey: "",
 					Status:         consts.ACTIVE,
 				},
-			}, nil)
+			})
 			m.provider.EXPECT().BatchFindByKey(ctx, []string{}).Return(map[string]*llm_provider_entity.LLMProvider{}, nil)
 			m.session.EXPECT().CountRunningByAgents(ctx, []int64{4}).Return(map[int64]int{}, nil)
 			m.session.EXPECT().CountByAgents(ctx, []int64{4}).Return(map[int64]int64{}, nil)
@@ -740,12 +707,12 @@ func TestListAgents(t *testing.T) {
 
 		convey.Convey("CEO 未置顶（DB pinned=0，无默认置顶回填），无后端时 Chattable=false", func() {
 			m.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{
-				{ID: 1, Name: "CEO 助手", SystemBadge: agent_entity.SystemBadgeDefault, Pinned: false, AgentBackendID: 0, Status: consts.ACTIVE},
-				{ID: 2, Name: "工程师", AgentBackendID: 7, Status: consts.ACTIVE},
+				{ID: 1, Name: "CEO 助手", SystemBadge: agent_entity.SystemBadgeDefault, Pinned: false, EngineProfileID: 0, Status: consts.ACTIVE},
+				{ID: 2, Name: "工程师", EngineProfileID: 7, Status: consts.ACTIVE},
 			}, nil)
-			m.backend.EXPECT().BatchFind(ctx, []int64{7}).Return(map[int64]*agent_backend_entity.AgentBackend{
-				7: {ID: 7, Type: "builtin", LLMProviderKey: "key-11", Status: consts.ACTIVE},
-			}, nil)
+			expectEffectiveEngines(t, map[int64]*agent_backend_entity.EngineProfile{
+				2: {ID: 7, Type: "builtin", LLMProviderKey: "key-11", Status: consts.ACTIVE},
+			})
 			m.provider.EXPECT().BatchFindByKey(ctx, []string{"key-11"}).Return(map[string]*llm_provider_entity.LLMProvider{
 				"key-11": {ID: 11, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE},
 			}, nil)
@@ -779,11 +746,11 @@ func TestListAgents(t *testing.T) {
 
 		convey.Convey("Given an agent has more sessions than the recent sidebar limit, when ListAgents, then SessionIDs contains all active ids", func() {
 			m.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{
-				{ID: 9, Name: "Deep History", AgentBackendID: 19, Status: consts.ACTIVE},
+				{ID: 9, Name: "Deep History", EngineProfileID: 19, Status: consts.ACTIVE},
 			}, nil)
-			m.backend.EXPECT().BatchFind(ctx, []int64{19}).Return(map[int64]*agent_backend_entity.AgentBackend{
-				19: {ID: 19, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE},
-			}, nil)
+			expectEffectiveEngines(t, map[int64]*agent_backend_entity.EngineProfile{
+				9: {ID: 19, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE},
+			})
 			m.provider.EXPECT().BatchFindByKey(ctx, []string{}).Return(map[string]*llm_provider_entity.LLMProvider{}, nil)
 			m.session.EXPECT().CountRunningByAgents(ctx, []int64{9}).Return(map[int64]int{}, nil)
 			m.session.EXPECT().CountByAgents(ctx, []int64{9}).Return(map[int64]int64{9: 6}, nil)
@@ -828,8 +795,15 @@ func TestListAgents_BatchesRecentAndAttentionAcrossAgents(t *testing.T) {
 		{ID: 102, Name: "A2", Status: consts.ACTIVE},
 		{ID: 103, Name: "A3", Status: consts.ACTIVE},
 	}, nil)
-	m.backend.EXPECT().BatchFind(ctx, []int64{}).Return(map[int64]*agent_backend_entity.AgentBackend{}, nil)
-	m.provider.EXPECT().BatchFindByKey(ctx, []string{}).Return(map[string]*llm_provider_entity.LLMProvider{}, nil)
+	// 生效的引擎配置与供应商同理:三个成员一次批量解析、一次批量查供应商(两个成员共用一家)。
+	engineCalls := expectEffectiveEngines(t, map[int64]*agent_backend_entity.EngineProfile{
+		101: {ID: 1, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-a", Status: consts.ACTIVE},
+		102: {ID: 2, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-a", Status: consts.ACTIVE},
+		103: {ID: 3, Type: string(agent_backend_entity.TypeCodex), DefaultModel: "gpt-5", Status: consts.ACTIVE},
+	})
+	m.provider.EXPECT().BatchFindByKey(ctx, []string{"key-a"}).Return(map[string]*llm_provider_entity.LLMProvider{
+		"key-a": {ID: 1, ProviderKey: "key-a", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE},
+	}, nil)
 	ids := []int64{101, 102, 103}
 	m.session.EXPECT().CountRunningByAgents(ctx, ids).Return(map[int64]int{}, nil)
 	m.session.EXPECT().CountByAgents(ctx, ids).Return(map[int64]int64{}, nil)
@@ -858,97 +832,10 @@ func TestListAgents_BatchesRecentAndAttentionAcrossAgents(t *testing.T) {
 	}
 	assert.Empty(t, byID[101].AttentionSessions, "agent 101 在 ListAttentionByAgents 结果里没有条目,保持空")
 	assert.Empty(t, byID[103].AttentionSessions, "agent 103 同理")
-}
-
-func TestListAgents_PopulatesDeviceFields(t *testing.T) {
-	convey.Convey("ListAgents device fields", t, func() {
-		m := setupChatTest(t)
-		ctx := context.Background()
-
-		// 注入 mock remote_device_svc 并在测试结束后恢复 nil。
-		ctrl := gomock.NewController(t)
-		t.Cleanup(ctrl.Finish)
-		mockRDS := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
-		// 本机指纹:用例里的 DeviceID 都是别机指纹,「是不是本机档」这一问对每次
-		// 解析都要答一次。
-		mockRDS.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).AnyTimes()
-		remote_device_svc.SetDefault(mockRDS)
-		t.Cleanup(func() { remote_device_svc.SetDefault(nil) })
-
-		convey.Convey("本地 backend (DeviceID='') → DeviceID/DeviceName/Online 均为零值", func() {
-			m.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{
-				{ID: 5, Name: "本地 Agent", AgentBackendID: 20, Status: consts.ACTIVE},
-			}, nil)
-			m.backend.EXPECT().BatchFind(ctx, []int64{20}).Return(map[int64]*agent_backend_entity.AgentBackend{
-				20: {ID: 20, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "", LLMProviderKey: "", Status: consts.ACTIVE},
-			}, nil)
-			m.provider.EXPECT().BatchFindByKey(ctx, []string{}).Return(map[string]*llm_provider_entity.LLMProvider{}, nil)
-			m.session.EXPECT().CountRunningByAgents(ctx, []int64{5}).Return(map[int64]int{}, nil)
-			m.session.EXPECT().CountByAgents(ctx, []int64{5}).Return(map[int64]int64{}, nil)
-			m.session.EXPECT().ListIDsByAgents(ctx, []int64{5}).Return(map[int64][]int64{}, nil)
-			m.session.EXPECT().ListRecentByAgents(ctx, []int64{5}, 5).Return(map[int64][]*chat_entity.Session{}, nil)
-			m.session.EXPECT().ListAttentionByAgents(ctx, []int64{5}, 20).Return(map[int64][]*chat_entity.Session{}, nil)
-			// 本地 backend 不触发 remote_device_svc.Get
-
-			resp, err := m.svc.ListAgents(ctx, &chat_svc.ListAgentsRequest{})
-			assert.NoError(t, err)
-			if assert.Len(t, resp.Agents, 1) {
-				assert.Equal(t, devicefp.Carrier(""), resp.Agents[0].DeviceID)
-				assert.Equal(t, "", resp.Agents[0].DeviceName)
-				assert.False(t, resp.Agents[0].Online)
-			}
-		})
-
-		convey.Convey("远端 backend + device 在线 → DeviceID/DeviceName/Online 填充", func() {
-			m.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{
-				{ID: 6, Name: "远端 Agent", AgentBackendID: 21, Status: consts.ACTIVE},
-			}, nil)
-			m.backend.EXPECT().BatchFind(ctx, []int64{21}).Return(map[int64]*agent_backend_entity.AgentBackend{
-				21: {ID: 21, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "sha256:device-7", LLMProviderKey: "", Status: consts.ACTIVE},
-			}, nil)
-			m.provider.EXPECT().BatchFindByKey(ctx, []string{}).Return(map[string]*llm_provider_entity.LLMProvider{}, nil)
-			m.session.EXPECT().CountRunningByAgents(ctx, []int64{6}).Return(map[int64]int{}, nil)
-			m.session.EXPECT().CountByAgents(ctx, []int64{6}).Return(map[int64]int64{}, nil)
-			m.session.EXPECT().ListIDsByAgents(ctx, []int64{6}).Return(map[int64][]int64{}, nil)
-			m.session.EXPECT().ListRecentByAgents(ctx, []int64{6}, 5).Return(map[int64][]*chat_entity.Session{}, nil)
-			m.session.EXPECT().ListAttentionByAgents(ctx, []int64{6}, 20).Return(map[int64][]*chat_entity.Session{}, nil)
-			mockRDS.EXPECT().List(ctx).Return([]*remote_device_svc.DeviceView{
-				{ID: 7, DaemonFingerprint: "sha256:device-7", Name: "linux-srv", Online: true},
-			}, nil)
-
-			resp, err := m.svc.ListAgents(ctx, &chat_svc.ListAgentsRequest{})
-			assert.NoError(t, err)
-			if assert.Len(t, resp.Agents, 1) {
-				assert.Equal(t, devicefp.Carrier("sha256:device-7"), resp.Agents[0].DeviceID)
-				assert.Equal(t, "linux-srv", resp.Agents[0].DeviceName)
-				assert.True(t, resp.Agents[0].Online)
-			}
-		})
-
-		convey.Convey("远端 backend + device 查询失败 → DeviceID 填入但 DeviceName/Online 留零值（不报错）", func() {
-			m.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{
-				{ID: 7, Name: "孤儿 Agent", AgentBackendID: 22, Status: consts.ACTIVE},
-			}, nil)
-			m.backend.EXPECT().BatchFind(ctx, []int64{22}).Return(map[int64]*agent_backend_entity.AgentBackend{
-				22: {ID: 22, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "sha256:device-9", LLMProviderKey: "", Status: consts.ACTIVE},
-			}, nil)
-			m.provider.EXPECT().BatchFindByKey(ctx, []string{}).Return(map[string]*llm_provider_entity.LLMProvider{}, nil)
-			m.session.EXPECT().CountRunningByAgents(ctx, []int64{7}).Return(map[int64]int{}, nil)
-			m.session.EXPECT().CountByAgents(ctx, []int64{7}).Return(map[int64]int64{}, nil)
-			m.session.EXPECT().ListIDsByAgents(ctx, []int64{7}).Return(map[int64][]int64{}, nil)
-			m.session.EXPECT().ListRecentByAgents(ctx, []int64{7}, 5).Return(map[int64][]*chat_entity.Session{}, nil)
-			m.session.EXPECT().ListAttentionByAgents(ctx, []int64{7}, 20).Return(map[int64][]*chat_entity.Session{}, nil)
-			mockRDS.EXPECT().List(ctx).Return(nil, errors.New("device not found"))
-
-			resp, err := m.svc.ListAgents(ctx, &chat_svc.ListAgentsRequest{})
-			assert.NoError(t, err)
-			if assert.Len(t, resp.Agents, 1) {
-				assert.Equal(t, devicefp.Carrier("sha256:device-9"), resp.Agents[0].DeviceID, "DeviceID 应填入即使 device 查询失败")
-				assert.Equal(t, "", resp.Agents[0].DeviceName)
-				assert.False(t, resp.Agents[0].Online)
-			}
-		})
-	})
+	assert.Equal(t, 1, *engineCalls, "生效的引擎配置一次批量解析,不随成员数增长")
+	assert.True(t, byID[101].Chattable && byID[102].Chattable, "共用的供应商各自取到")
+	assert.Equal(t, string(agent_backend_entity.TypeCodex), byID[103].BackendType)
+	assert.Equal(t, "gpt-5", byID[103].AgentCLIModel)
 }
 
 func TestLoadSession(t *testing.T) {
@@ -961,9 +848,9 @@ func TestLoadSession(t *testing.T) {
 				ID: 3, AgentID: 7, Title: "draft", AgentStatus: "idle", LastMessageAt: 1, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Eng", AvatarColor: "agent-2", AgentBackendID: 22, Status: consts.ACTIVE,
+				ID: 7, Name: "Eng", AvatarColor: "agent-2", EngineProfileID: 22, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(22)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(ctx, int64(22)).Return(&agent_backend_entity.EngineProfile{
 				ID: 22, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 			expectTranscriptWindowFilled(m)
@@ -1010,8 +897,8 @@ func TestLoadSession(t *testing.T) {
 
 			convey.Convey("backend 无 provider 绑定（CLI 登录态）→ llmProviderType 留空", func() {
 				m.session.EXPECT().Find(ctx, int64(22)).Return(&chat_entity.Session{ID: 22, AgentID: 62, Status: consts.ACTIVE}, nil)
-				m.agent.EXPECT().Find(ctx, int64(62)).Return(&agent_entity.Agent{ID: 62, AgentBackendID: 72, Status: consts.ACTIVE}, nil)
-				m.backend.EXPECT().Find(ctx, int64(72)).Return(&agent_backend_entity.AgentBackend{
+				m.agent.EXPECT().Find(ctx, int64(62)).Return(&agent_entity.Agent{ID: 62, EngineProfileID: 72, Status: consts.ACTIVE}, nil)
+				m.engine.EXPECT().Find(ctx, int64(72)).Return(&agent_backend_entity.EngineProfile{
 					ID: 72, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "", Status: consts.ACTIVE,
 				}, nil)
 				expectTranscriptWindowFilled(m)
@@ -1028,9 +915,9 @@ func TestLoadSession(t *testing.T) {
 				ID: 4, AgentID: 8, Title: "ctx", Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(ctx, int64(8)).Return(&agent_entity.Agent{
-				ID: 8, Name: "Eng", AgentBackendID: 33, Status: consts.ACTIVE,
+				ID: 8, Name: "Eng", EngineProfileID: 33, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(33)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(ctx, int64(33)).Return(&agent_backend_entity.EngineProfile{
 				ID: 33, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-44", Status: consts.ACTIVE,
 			}, nil)
 			m.provider.EXPECT().FindByKey(ctx, "key-44").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-44", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-44", ID: 44, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -1051,9 +938,9 @@ func TestLoadSession(t *testing.T) {
 				ID: 5, AgentID: 9, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(ctx, int64(9)).Return(&agent_entity.Agent{
-				ID: 9, AgentBackendID: 34, Status: consts.ACTIVE,
+				ID: 9, EngineProfileID: 34, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(34)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(ctx, int64(34)).Return(&agent_backend_entity.EngineProfile{
 				ID: 34, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-45", Status: consts.ACTIVE,
 			}, nil)
 			// ContextWindow 留 0；Model 取 cago 内置 catalog 已知的 claude-sonnet-4-6
@@ -1074,9 +961,9 @@ func TestLoadSession(t *testing.T) {
 				ID: 6, AgentID: 10, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(ctx, int64(10)).Return(&agent_entity.Agent{
-				ID: 10, AgentBackendID: 35, Status: consts.ACTIVE,
+				ID: 10, EngineProfileID: 35, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(35)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(ctx, int64(35)).Return(&agent_backend_entity.EngineProfile{
 				ID: 35, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "", Status: consts.ACTIVE,
 			}, nil)
 			expectTranscriptWindowFilled(m)
@@ -1093,9 +980,9 @@ func TestLoadSession(t *testing.T) {
 				ID: 7, AgentID: 11, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(ctx, int64(11)).Return(&agent_entity.Agent{
-				ID: 11, AgentBackendID: 40, Status: consts.ACTIVE,
+				ID: 11, EngineProfileID: 40, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(40)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(ctx, int64(40)).Return(&agent_backend_entity.EngineProfile{
 				ID: 40, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "", Status: consts.ACTIVE,
 			}, nil)
 			expectTranscriptWindowFilled(m)
@@ -1127,9 +1014,9 @@ func TestLoadSession(t *testing.T) {
 				ID: 10, AgentID: 14, ContextWindow: 258400, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(ctx, int64(14)).Return(&agent_entity.Agent{
-				ID: 14, AgentBackendID: 43, Status: consts.ACTIVE,
+				ID: 14, EngineProfileID: 43, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(43)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(ctx, int64(43)).Return(&agent_backend_entity.EngineProfile{
 				ID: 43, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "key-48", Status: consts.ACTIVE,
 			}, nil)
 			m.provider.EXPECT().FindByKey(ctx, "key-48").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-48", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-48", ID: 48, Type: string(llm_provider_entity.TypeOpenAIResponse), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -1151,9 +1038,9 @@ func TestLoadSession(t *testing.T) {
 				ID: 11, AgentID: 15, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(ctx, int64(15)).Return(&agent_entity.Agent{
-				ID: 15, AgentBackendID: 44, Status: consts.ACTIVE,
+				ID: 15, EngineProfileID: 44, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(44)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(ctx, int64(44)).Return(&agent_backend_entity.EngineProfile{
 				ID: 44, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "", Status: consts.ACTIVE,
 			}, nil)
 			expectTranscriptWindowFilled(m)
@@ -1184,22 +1071,22 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 		t.Cleanup(func() { remote_device_svc.SetDefault(nil) })
 
 		// 注入 CwdResolver 并在测试结束后清空。
-		exec_target_svc.RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
+		chat_svc.RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
 			return "/Users/me/proj", nil
 		})
-		t.Cleanup(func() { exec_target_svc.RegisterCwdResolver(nil) })
+		t.Cleanup(func() { chat_svc.RegisterCwdResolver(nil) })
 
-		convey.Convey("本地 backend (DeviceID='') → DeviceID/DeviceName/Online 均为零值, Cwd 由 CwdResolver 填充", func() {
+		convey.Convey("本机会话 → DeviceID/DeviceName/Online 均为零值, Cwd 由 CwdResolver 填充", func() {
 			// 聊天头 chip 守卫数一次本机配对表（ExecTargetCount）。
 			mockRDS.EXPECT().List(ctx).Return(nil, nil)
 			m.session.EXPECT().Find(ctx, int64(100)).Return(&chat_entity.Session{
 				ID: 100, AgentID: 50, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(ctx, int64(50)).Return(&agent_entity.Agent{
-				ID: 50, Name: "本地 Agent", AgentBackendID: 60, Status: consts.ACTIVE,
+				ID: 50, Name: "本地 Agent", EngineProfileID: 60, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(60)).Return(&agent_backend_entity.AgentBackend{
-				ID: 60, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "", Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(ctx, int64(60)).Return(&agent_backend_entity.EngineProfile{
+				ID: 60, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 			expectTranscriptWindowFilled(m)
 			m.message.EXPECT().ListMeta(ctx, int64(100)).Return(nil, nil)
@@ -1212,16 +1099,16 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 			assert.Equal(t, "/Users/me/proj", resp.Session.Cwd)
 		})
 
-		convey.Convey("远端 backend + device 在线 → DeviceID/DeviceName/Online 填充", func() {
+		convey.Convey("钉在远端设备上 + device 在线 → DeviceID/DeviceName/Online 填充", func() {
 			// 跑在远端的会话第一轮就钉住了那台设备（决策 10）。
 			m.session.EXPECT().Find(ctx, int64(101)).Return(&chat_entity.Session{
-				ID: 101, AgentID: 51, Status: consts.ACTIVE, ExecAgentBackendID: 61, ExecDeviceFingerprint: "sha256:device-7",
+				ID: 101, AgentID: 51, Status: consts.ACTIVE, EngineProfileID: 61, ExecDeviceFingerprint: "sha256:device-7",
 			}, nil)
 			m.agent.EXPECT().Find(ctx, int64(51)).Return(&agent_entity.Agent{
-				ID: 51, Name: "远端 Agent", AgentBackendID: 61, Status: consts.ACTIVE,
+				ID: 51, Name: "远端 Agent", Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(61)).Return(&agent_backend_entity.AgentBackend{
-				ID: 61, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "sha256:device-7", Status: consts.ACTIVE,
+			m.engine.EXPECT().FindAnyStatus(ctx, int64(61)).Return(&agent_backend_entity.EngineProfile{
+				ID: 61, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 			mockRDS.EXPECT().List(ctx).Return([]*remote_device_svc.DeviceView{
 				{ID: 7, DaemonFingerprint: "sha256:device-7", Name: "linux-srv", Online: true},
@@ -1236,15 +1123,15 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 			assert.True(t, resp.Session.Online)
 		})
 
-		convey.Convey("远端 backend + device 查询失败 → DeviceID 填入但 DeviceName/Online 留零值（不报错）", func() {
+		convey.Convey("钉在远端设备上 + device 查询失败 → DeviceID 填入但 DeviceName/Online 留零值（不报错）", func() {
 			m.session.EXPECT().Find(ctx, int64(102)).Return(&chat_entity.Session{
-				ID: 102, AgentID: 52, Status: consts.ACTIVE, ExecAgentBackendID: 62, ExecDeviceFingerprint: "sha256:device-9",
+				ID: 102, AgentID: 52, Status: consts.ACTIVE, EngineProfileID: 62, ExecDeviceFingerprint: "sha256:device-9",
 			}, nil)
 			m.agent.EXPECT().Find(ctx, int64(52)).Return(&agent_entity.Agent{
-				ID: 52, Name: "孤儿 Agent", AgentBackendID: 62, Status: consts.ACTIVE,
+				ID: 52, Name: "孤儿 Agent", Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(62)).Return(&agent_backend_entity.AgentBackend{
-				ID: 62, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "sha256:device-9", Status: consts.ACTIVE,
+			m.engine.EXPECT().FindAnyStatus(ctx, int64(62)).Return(&agent_backend_entity.EngineProfile{
+				ID: 62, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 			mockRDS.EXPECT().List(ctx).Return(nil, errors.New("device not found"))
 			expectTranscriptWindowFilled(m)
@@ -1257,16 +1144,16 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 			assert.False(t, resp.Session.Online)
 		})
 
-		convey.Convey("会话钉在非默认档(sess.ExecAgentBackendID) → 聊天头解析那一档而不是 Agent 的默认档(R15b)", func() {
+		convey.Convey("会话钉在另一份引擎配置上 → 聊天头解析钉住的那份与那台设备，而不是成员此刻生效的那份(决策 10)", func() {
 			m.session.EXPECT().Find(ctx, int64(103)).Return(&chat_entity.Session{
-				ID: 103, AgentID: 53, Status: consts.ACTIVE, ExecAgentBackendID: 72,
+				ID: 103, AgentID: 53, Status: consts.ACTIVE, EngineProfileID: 72, ExecDeviceFingerprint: "sha256:device-9",
 			}, nil)
 			m.agent.EXPECT().Find(ctx, int64(53)).Return(&agent_entity.Agent{
-				// Agent 的默认档是 71，会话却钉在 72 上——聊天头必须展示 72 的设备信息。
-				ID: 53, Name: "多档 Agent", AgentBackendID: 71, Status: consts.ACTIVE,
+				// 成员此刻生效的是 71，会话却钉在 72 上——聊天头必须展示 72（不读 71）。
+				ID: 53, Name: "换过引擎的 Agent", EngineProfileID: 71, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(72)).Return(&agent_backend_entity.AgentBackend{
-				ID: 72, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "sha256:device-9", Status: consts.ACTIVE,
+			m.engine.EXPECT().FindAnyStatus(ctx, int64(72)).Return(&agent_backend_entity.EngineProfile{
+				ID: 72, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE,
 			}, nil)
 			mockRDS.EXPECT().List(ctx).Return([]*remote_device_svc.DeviceView{
 				{ID: 9, DaemonFingerprint: "sha256:device-9", Name: "pinned-device", Online: true},
@@ -1276,26 +1163,24 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 
 			resp, err := m.svc.LoadSession(ctx, &chat_svc.LoadSessionRequest{SessionID: 103})
 			assert.NoError(t, err)
-			assert.Equal(t, devicefp.Carrier("sha256:device-9"), resp.Session.DeviceID, "必须解析钉住的档(72→设备9)，不是 Agent 默认档(71)")
+			assert.Equal(t, devicefp.Carrier("sha256:device-9"), resp.Session.DeviceID, "必须解析钉住的设备")
 			assert.Equal(t, "pinned-device", resp.Session.DeviceName)
+			assert.Equal(t, string(agent_backend_entity.TypeCodex), resp.Session.BackendType, "钉住的那份(72)，不是成员此刻生效的(71)")
 		})
 
-		convey.Convey("钉住的那一档已被删除 → 展示口径回落 Agent 当前第一档，后端字段不留空", func() {
-			// 会话钉在 72 上，那一档后来被删（Find 只认活跃行 → nil）。展示口径若不做
-			// 恢复，整组后端字段留空，前端 activeBackendType 为空串，composer 的模型
-			// pill 与权限模式 pill 一起不渲染——直到用户发一条消息，执行侧
-			// resolveAgentBackend 的恢复边界把钉档换成活的，reload 才把它们带回来。
-			// 展示与执行必须同一口径。
+		convey.Convey("钉住的那份引擎配置已被删除 → 按它最后的设置展示，后端字段不留空", func() {
+			// 会话钉在 72 上，那份配置后来被删。展示口径若读不到它，整组后端字段留空，前端
+			// activeBackendType 为空串，composer 的模型 pill 与权限模式 pill 一起不渲染。钉住的
+			// 会话按被删配置最后的设置继续（决策 10），展示与执行同一口径（FindAnyStatus）。
 			m.session.EXPECT().Find(ctx, int64(104)).Return(&chat_entity.Session{
-				ID: 104, AgentID: 54, Status: consts.ACTIVE, ExecAgentBackendID: 72,
+				ID: 104, AgentID: 54, Status: consts.ACTIVE, EngineProfileID: 72,
 			}, nil)
 			mockRDS.EXPECT().List(ctx).Return(nil, nil) // 本机会话的聊天头 chip 守卫
 			m.agent.EXPECT().Find(ctx, int64(54)).Return(&agent_entity.Agent{
-				ID: 54, Name: "钉档已删", AgentBackendID: 71, Status: consts.ACTIVE,
+				ID: 54, Name: "钉住的配置已删", EngineProfileID: 71, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(72)).Return(nil, nil)
-			m.backend.EXPECT().Find(ctx, int64(71)).Return(&agent_backend_entity.AgentBackend{
-				ID: 71, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
+			m.engine.EXPECT().FindAnyStatus(ctx, int64(72)).Return(&agent_backend_entity.EngineProfile{
+				ID: 72, Type: string(agent_backend_entity.TypePiAgent), Status: consts.DELETE,
 			}, nil)
 			expectTranscriptWindowFilled(m)
 			m.message.EXPECT().ListMeta(ctx, int64(104)).Return(nil, nil)
@@ -1303,7 +1188,7 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 			resp, err := m.svc.LoadSession(ctx, &chat_svc.LoadSessionRequest{SessionID: 104})
 			assert.NoError(t, err)
 			assert.Equal(t, string(agent_backend_entity.TypePiAgent), resp.Session.BackendType,
-				"钉档已删时必须回落 Agent 当前第一档，否则前端 activeBackendType 为空、composer 的 pill 全部不渲染")
+				"钉住的配置已删时按它最后的设置展示，否则前端 activeBackendType 为空、composer 的 pill 全部不渲染")
 		})
 	})
 }
@@ -1317,19 +1202,19 @@ func TestLoadSession_PopulatesCwdUnavailableReason(t *testing.T) {
 		ctx := context.Background()
 
 		convey.Convey("本机未配置路径 → local-path-missing，Cwd 留空", func() {
-			exec_target_svc.RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
+			chat_svc.RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
 				return "", i18n.NewError(context.Background(), code.ProjectLocalPathMissing)
 			})
-			t.Cleanup(func() { exec_target_svc.RegisterCwdResolver(nil) })
+			t.Cleanup(func() { chat_svc.RegisterCwdResolver(nil) })
 
 			m.session.EXPECT().Find(ctx, int64(200)).Return(&chat_entity.Session{
 				ID: 200, AgentID: 60, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(ctx, int64(60)).Return(&agent_entity.Agent{
-				ID: 60, Name: "本机未配置", AgentBackendID: 80, Status: consts.ACTIVE,
+				ID: 60, Name: "本机未配置", EngineProfileID: 80, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(80)).Return(&agent_backend_entity.AgentBackend{
-				ID: 80, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "", Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(ctx, int64(80)).Return(&agent_backend_entity.EngineProfile{
+				ID: 80, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 			expectTranscriptWindowFilled(m)
 			m.message.EXPECT().ListMeta(ctx, int64(200)).Return(nil, nil)
@@ -1341,19 +1226,19 @@ func TestLoadSession_PopulatesCwdUnavailableReason(t *testing.T) {
 		})
 
 		convey.Convey("cwd 正常解析 → CwdUnavailableReason 留空", func() {
-			exec_target_svc.RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
+			chat_svc.RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
 				return "/Users/me/proj", nil
 			})
-			t.Cleanup(func() { exec_target_svc.RegisterCwdResolver(nil) })
+			t.Cleanup(func() { chat_svc.RegisterCwdResolver(nil) })
 
 			m.session.EXPECT().Find(ctx, int64(201)).Return(&chat_entity.Session{
 				ID: 201, AgentID: 61, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(ctx, int64(61)).Return(&agent_entity.Agent{
-				ID: 61, Name: "正常", AgentBackendID: 81, Status: consts.ACTIVE,
+				ID: 61, Name: "正常", EngineProfileID: 81, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(81)).Return(&agent_backend_entity.AgentBackend{
-				ID: 81, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "", Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(ctx, int64(81)).Return(&agent_backend_entity.EngineProfile{
+				ID: 81, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 			expectTranscriptWindowFilled(m)
 			m.message.EXPECT().ListMeta(ctx, int64(201)).Return(nil, nil)
@@ -1370,19 +1255,19 @@ func TestLoadSession_PopulatesExecTargetCount(t *testing.T) {
 	convey.Convey("LoadSession 填充 ExecTargetCount 给聊天头 chip 守卫用（R15/R20）", t, func() {
 		m := setupChatTest(t)
 		ctx := context.Background()
-		exec_target_svc.RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
+		chat_svc.RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
 			return "", nil
 		})
-		t.Cleanup(func() { exec_target_svc.RegisterCwdResolver(nil) })
+		t.Cleanup(func() { chat_svc.RegisterCwdResolver(nil) })
 
 		convey.Convey("单档/未设置执行目标列表的老 Agent → ExecTargetCount 为 0（走默认宽松桩）", func() {
 			m.session.EXPECT().Find(ctx, int64(111)).Return(&chat_entity.Session{
 				ID: 111, AgentID: 55, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(ctx, int64(55)).Return(&agent_entity.Agent{
-				ID: 55, Name: "单档", AgentBackendID: 91, Status: consts.ACTIVE,
+				ID: 55, Name: "单档", EngineProfileID: 91, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(91)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(ctx, int64(91)).Return(&agent_backend_entity.EngineProfile{
 				ID: 91, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 			expectTranscriptWindowFilled(m)
@@ -1448,9 +1333,9 @@ func TestGetLaunchCommand(t *testing.T) {
 				ID: 9, AgentID: 10, ProviderSessionID: "pi-native-9", Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(ctx, int64(10)).Return(&agent_entity.Agent{
-				ID: 10, AgentBackendID: 24, Status: consts.ACTIVE,
+				ID: 10, EngineProfileID: 24, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(24)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(ctx, int64(24)).Return(&agent_backend_entity.EngineProfile{
 				ID: 24, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 			}, nil)
 
@@ -1462,7 +1347,7 @@ func TestGetLaunchCommand(t *testing.T) {
 		})
 
 		convey.Convey("会话力度覆盖后端配置 → 复制的启动命令带会话力度且原 backend 实体不受影响", func() {
-			be := &agent_backend_entity.AgentBackend{
+			be := &agent_backend_entity.EngineProfile{
 				ID: 25, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 				ReasoningEffort: "low",
 			}
@@ -1470,9 +1355,9 @@ func TestGetLaunchCommand(t *testing.T) {
 				ID: 11, AgentID: 11, Status: consts.ACTIVE, ReasoningEffort: "max",
 			}, nil)
 			m.agent.EXPECT().Find(ctx, int64(11)).Return(&agent_entity.Agent{
-				ID: 11, AgentBackendID: 25, Status: consts.ACTIVE,
+				ID: 11, EngineProfileID: 25, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(25)).Return(be, nil)
+			m.engine.EXPECT().Find(ctx, int64(25)).Return(be, nil)
 
 			command := loadLaunchCommand(t, m, ctx, 11, agent_backend_entity.TypeClaudeCode)
 			assert.Contains(t, command, "--effort max", "复制出去的命令要带会话覆盖后的有效力度")
@@ -1481,7 +1366,7 @@ func TestGetLaunchCommand(t *testing.T) {
 		})
 
 		convey.Convey("会话力度为空 → 复制的启动命令回落后端配置的力度", func() {
-			be := &agent_backend_entity.AgentBackend{
+			be := &agent_backend_entity.EngineProfile{
 				ID: 26, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 				ReasoningEffort: "high",
 			}
@@ -1489,9 +1374,9 @@ func TestGetLaunchCommand(t *testing.T) {
 				ID: 12, AgentID: 12, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(ctx, int64(12)).Return(&agent_entity.Agent{
-				ID: 12, AgentBackendID: 26, Status: consts.ACTIVE,
+				ID: 12, EngineProfileID: 26, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(26)).Return(be, nil)
+			m.engine.EXPECT().Find(ctx, int64(26)).Return(be, nil)
 
 			command := loadLaunchCommand(t, m, ctx, 12, agent_backend_entity.TypeClaudeCode)
 			assert.Contains(t, command, "--effort high", "会话力度为空时回落后端配置")
@@ -1499,8 +1384,8 @@ func TestGetLaunchCommand(t *testing.T) {
 
 		convey.Convey("builtin → ChatLaunchCommandNotAvailable", func() {
 			m.session.EXPECT().Find(ctx, int64(4)).Return(&chat_entity.Session{ID: 4, AgentID: 9, Status: consts.ACTIVE}, nil)
-			m.agent.EXPECT().Find(ctx, int64(9)).Return(&agent_entity.Agent{ID: 9, AgentBackendID: 5, Status: consts.ACTIVE}, nil)
-			m.backend.EXPECT().Find(ctx, int64(5)).Return(&agent_backend_entity.AgentBackend{
+			m.agent.EXPECT().Find(ctx, int64(9)).Return(&agent_entity.Agent{ID: 9, EngineProfileID: 5, Status: consts.ACTIVE}, nil)
+			m.engine.EXPECT().Find(ctx, int64(5)).Return(&agent_backend_entity.EngineProfile{
 				ID: 5, Type: string(agent_backend_entity.TypeBuiltin), Status: consts.ACTIVE,
 			}, nil)
 
@@ -1575,13 +1460,13 @@ func TestSend_ImageInput(t *testing.T) {
 			t.Cleanup(restore)
 
 			sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE}
-			backend := &agent_backend_entity.AgentBackend{
+			backend := &agent_backend_entity.EngineProfile{
 				ID:             12,
 				Type:           string(agent_backend_entity.TypeBuiltin),
 				LLMProviderKey: "key-11",
 				Status:         consts.ACTIVE,
 			}
-			agent := &agent_entity.Agent{ID: 7, Name: "Builtin", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`}
+			agent := &agent_entity.Agent{ID: 7, Name: "Builtin", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`}
 			provider := &llm_provider_entity.LLMProvider{
 				ProviderKey: "key-11", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 				Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-11",
@@ -1589,7 +1474,7 @@ func TestSend_ImageInput(t *testing.T) {
 
 			m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(agent, nil)
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(backend, nil)
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(backend, nil)
 			m.provider.EXPECT().FindByKey(gomock.Any(), "key-11").Return(provider, nil).AnyTimes()
 			expectProviderResolvable(m, "key-11")
 			m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -1684,9 +1569,9 @@ func TestSend_ImageInput(t *testing.T) {
 				ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Claude", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+				ID: 7, Name: "Claude", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 			}, nil)
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 
@@ -1701,7 +1586,7 @@ func TestSend_ImageInput(t *testing.T) {
 			assert.Error(t, err)
 		})
 
-		convey.Convey("Given image message on self-fingerprint backend without image capability, when Send, then it fails with AgentBackendTypeUnsupported before persisting", func() {
+		convey.Convey("Given image message dispatched to the self fingerprint on a runtime without image capability, when Send, then it fails with AgentBackendTypeUnsupported before persisting", func() {
 			m := setupChatTest(t)
 			ctx := m.ctx
 			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, failRunner{err: errors.New("must not run")})
@@ -1719,11 +1604,12 @@ func TestSend_ImageInput(t *testing.T) {
 				ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Claude", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+				ID: 7, Name: "Claude", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 			}, nil)
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
-				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "sha256:self", Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
+				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
+			chat_svc.DispatchProfileToForTest(t, 12, "sha256:self")
 
 			_, err := m.svc.Send(ctx, &chat_svc.SendRequest{
 				SessionID: 100,
@@ -2298,22 +2184,22 @@ func TestSend_PersistsProviderSessionIDBeforeStreamDrains(t *testing.T) {
 		AgentStatus: "idle",
 		Status:      consts.ACTIVE,
 	}
-	backend := &agent_backend_entity.AgentBackend{
+	backend := &agent_backend_entity.EngineProfile{
 		ID:     12,
 		Type:   string(agent_backend_entity.TypeClaudeCode),
 		Status: consts.ACTIVE,
 	}
 	agent := &agent_entity.Agent{
-		ID:             7,
-		Name:           "Claude Local",
-		AgentBackendID: 12,
-		Status:         consts.ACTIVE,
-		PromptJSON:     `[]`,
+		ID:              7,
+		Name:            "Claude Local",
+		EngineProfileID: 12,
+		Status:          consts.ACTIVE,
+		PromptJSON:      `[]`,
 	}
 
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(agent, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(backend, nil)
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(backend, nil)
 
 	m.dbMock.ExpectBegin()
 	m.message.EXPECT().NextSeq(gomock.Any(), int64(100)).Return(1, nil)
@@ -2361,9 +2247,11 @@ func TestSend_PersistsProviderSessionIDBeforeStreamDrains(t *testing.T) {
 	}
 
 	if persistedBeforeDrain {
+		// 第一轮已把引擎配置钉进会话行：之后的读取走钉住的那份。
+		require.Equal(t, int64(12), sess.EngineProfileID)
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(agent, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(backend, nil)
+		m.engine.EXPECT().FindAnyStatus(gomock.Any(), int64(12)).Return(backend, nil)
 
 		launch, lerr := m.svc.GetLaunchCommand(ctx, &chat_svc.LaunchCommandRequest{SessionID: 100})
 		require.NoError(t, lerr)
@@ -2390,12 +2278,12 @@ func TestSend_FreshSessionReflectsLocalProviderSessionID(t *testing.T) {
 			t.Cleanup(restore)
 
 			sess := &chat_entity.Session{ID: 100, AgentID: 7, ProviderSessionID: providerSessionID, AgentStatus: "idle", Status: consts.ACTIVE}
-			backend := &agent_backend_entity.AgentBackend{ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE}
-			agent := &agent_entity.Agent{ID: 7, Name: "Claude", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`}
+			backend := &agent_backend_entity.EngineProfile{ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE}
+			agent := &agent_entity.Agent{ID: 7, Name: "Claude", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`}
 
 			m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(agent, nil)
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(backend, nil)
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(backend, nil)
 			m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
 			m.message.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
 			m.message.EXPECT().UpsertBlocks(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
@@ -2535,10 +2423,10 @@ func TestSend_NewSession(t *testing.T) {
 		firstUserText := "优化一下 Edit/Write/file_change，能不能把 live 和 replay 通路统一起来，不要切走回来才正常"
 
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE,
+			ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE,
 			PromptJSON: `["You are helpful."]`,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: "builtin", LLMProviderKey: "key-21", Status: consts.ACTIVE,
 		}, nil)
 		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -2608,18 +2496,21 @@ func TestSend_NewSession(t *testing.T) {
 	})
 }
 
-// TestSend_NewSessionWithExecTargetOverride_GivenUnknownBackend_ThenRejects 证明旧界面的
-// 手动指定（ExecTargetOverride，协议切换前仍被接受）指向一档已不存在的后端时，在建会话
-// 之前就被拒绝——不设 session.Create 期望，一旦误建了会话 gomock 会直接判这条用例失败。
-func TestSend_NewSessionWithExecTargetOverride_GivenUnknownBackend_ThenRejects(t *testing.T) {
+// TestSend_NewSessionWithEngineOverride_GivenUnknownProfile_ThenRejects 证明新会话「这次改用」
+// 的引擎配置已不存在时，在建会话之前就被拒绝——不设 session.Create 期望，一旦误建了会话
+// gomock 会直接判这条用例失败。
+func TestSend_NewSessionWithEngineOverride_GivenUnknownProfile_ThenRejects(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := m.ctx
-	m.backend.EXPECT().Find(gomock.Any(), int64(999)).Return(nil, nil)
+	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{ID: 7, EngineProfileID: 12, Status: consts.ACTIVE}, nil)
+	m.engine.EXPECT().Find(gomock.Any(), int64(999)).Return(nil, nil)
 
 	_, err := m.svc.Send(ctx, &chat_svc.SendRequest{
-		AgentID: 7, Text: "hi", ExecTargetOverride: 999,
+		AgentID: 7, Text: "hi", EngineProfileID: 999,
 	})
-	require.Error(t, err, "指定的那一档不存在，必须拒绝")
+	var httpErr *httputils.Error
+	require.ErrorAs(t, err, &httpErr, "改用的那份配置不存在，必须拒绝")
+	assert.Equal(t, code.EngineProfileNotFound, httpErr.Code)
 }
 
 func TestSend_ExistingSessionUsesSessionAgentBackend(t *testing.T) {
@@ -2636,9 +2527,9 @@ func TestSend_ExistingSessionUsesSessionAgentBackend(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Correct", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Correct", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -2693,9 +2584,9 @@ func TestSend_CodexPermissionModePersistsAndStartsTurnInMode(t *testing.T) {
 	}
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 	}, nil)
 	m.session.EXPECT().UpdatePermissionMode(gomock.Any(), int64(100), "plan").Return(nil)
@@ -2751,9 +2642,9 @@ func TestSend_CodexLocalDoesNotInjectGatewayDeps(t *testing.T) {
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE}
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Codex Local", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Codex Local", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 	}, nil)
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -2816,9 +2707,9 @@ func TestSend_CodexLoginStateWithSessionProviderInjectsGatewayDeps(t *testing.T)
 	}
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Codex Local", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Codex Local", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "session-picked").
@@ -2877,9 +2768,9 @@ func TestCompact_CodexStartsCompactTurnWithoutUserMessage(t *testing.T) {
 	}
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 	}, nil)
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -2956,9 +2847,9 @@ func TestCompact_ExistingSession_ProviderKeyOverridesAgentBinding(t *testing.T) 
 	}
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(newActiveProvider("key-21", string(llm_provider_entity.TypeOpenAIResponse)), nil).AnyTimes()
@@ -3017,9 +2908,9 @@ func TestCompact_ExistingSession_MissingSessionProviderFallsBackWithNotice(t *te
 	}
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(newActiveProvider("key-21", string(llm_provider_entity.TypeOpenAIResponse)), nil).AnyTimes()
@@ -3086,9 +2977,9 @@ func TestSend_PiAgentPersistsNativeSessionBeforeTurnDrain(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}", Status: consts.ACTIVE,
 	}, nil)
 
@@ -3183,9 +3074,9 @@ func TestPiRecoveryGate_CompactAndChangedBackendReconcileBeforeProviderWork(t *t
 				ID: 100, AgentID: 7, ProviderSessionID: "pi-session-new", AgentStatus: "running", Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Changed backend", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+				ID: 7, Name: "Changed backend", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 			}, nil)
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(tc.backendType), EnvJSON: "{}", Status: consts.ACTIVE,
 			}, nil)
 			m.dbMock.ExpectQuery("SELECT \\* FROM `app_settings` WHERE `key` = \\?").
@@ -3217,9 +3108,9 @@ func TestCompact_PiAgentRequiresNativeProviderSession(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}", Status: consts.ACTIVE,
 	}, nil)
 	expectNoPiTranscriptRecovery(m, 100)
@@ -3244,9 +3135,9 @@ func TestCompact_RequiresCodexProviderSessionAndCapability(t *testing.T) {
 			ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 		}, nil)
 		m.agent.EXPECT().Find(ctx, int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+			ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 		}, nil)
-		m.backend.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 		}, nil)
 
@@ -3294,9 +3185,9 @@ func TestGoal_CodexRoutesToGoalController(t *testing.T) {
 				ProviderSessionID: "codex-thread-123",
 			}, nil)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+				ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 			}, nil)
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 			}, nil)
 		}
@@ -3352,10 +3243,10 @@ func TestGoal_UsesSessionEffectiveProvider(t *testing.T) {
 		ProviderSessionID: "codex-thread-123", ProviderKey: "session-picked",
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
 	// 登录态 codex 后端：这一档没绑供应商，会话自己选了一家接管。
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "session-picked").Return(&llm_provider_entity.LLMProvider{ProviderKey: "session-picked", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-session-picked", ID: 34, Type: string(llm_provider_entity.TypeOpenAIResponse), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -3376,9 +3267,9 @@ func TestStartGoal_CreatesCodexSessionAndSetsGoalBeforeFirstTurn(t *testing.T) {
 		t.Cleanup(restore)
 
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+			ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 		}, nil)
 		m.session.EXPECT().Create(gomock.Any(), gomock.Any()).
@@ -3447,9 +3338,9 @@ func TestStartGoal_NewSessionPersistsDraftSelections(t *testing.T) {
 		t.Cleanup(restore)
 
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+			ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 		}, nil)
 		m.provider.EXPECT().FindByKey(gomock.Any(), "key-99").Return(newActiveProvider("key-99", string(llm_provider_entity.TypeOpenAIResponse)), nil).AnyTimes()
@@ -3484,9 +3375,9 @@ func TestStartGoal_NewSessionPersistsDraftSelections(t *testing.T) {
 	convey.Convey("Given the draft picked a provider the Codex backend cannot use, when /goal starts it, then it is rejected before creating a session", t, func() {
 		m := setupChatTest(t)
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+			ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 		}, nil)
 		m.provider.EXPECT().FindByKey(gomock.Any(), "key-99").Return(newActiveProvider("key-99", string(llm_provider_entity.TypeAnthropic)), nil).AnyTimes()
@@ -3506,9 +3397,9 @@ func TestStartGoal_NewSessionPersistsDraftSelections(t *testing.T) {
 	convey.Convey("Given the draft carries an unknown reasoning effort, when /goal starts it, then it is rejected before creating a session", t, func() {
 		m := setupChatTest(t)
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+			ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 		}, nil).AnyTimes()
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 		}, nil).AnyTimes()
 		m.session.EXPECT().Create(gomock.Any(), gomock.Any()).Times(0)
@@ -3576,9 +3467,9 @@ func TestSend_ClaudeCodeLocalKeepsGatewayDepsForHooks(t *testing.T) {
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE}
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Claude Local", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Claude Local", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "", Status: consts.ACTIVE,
 	}, nil)
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -3765,12 +3656,13 @@ func TestSend_ClaudeCodeRemoteSkipsClientGatewayDeps(t *testing.T) {
 	// (remote_pool.sessionConversationID)。
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Claude Remote", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Claude Remote", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "key-5", DeviceFingerprint: "sha256:device-7", Status: consts.ACTIVE,
+		LLMProviderKey: "key-5", Status: consts.ACTIVE,
 	}, nil)
+	chat_svc.DispatchProfileToForTest(t, 12, "sha256:device-7")
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-5").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-5", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-5", ID: 5, Type: string(llm_provider_entity.TypeAnthropic), Name: "huu-glm",
 		APIKey:  "secret-key-should-not-cross-the-wire",
 		BaseURL: "https://huu.dqy.ink", Status: consts.ACTIVE,
@@ -3840,9 +3732,9 @@ func TestSend_NewClaudeCodeBypassSessionPersistsPermissionModeAtLaunch(t *testin
 		t.Cleanup(restore)
 
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Claude", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+			ID: 7, Name: "Claude", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "", Status: consts.ACTIVE,
 		}, nil)
 		m.session.EXPECT().Create(gomock.Any(), gomock.Any()).
@@ -3888,9 +3780,9 @@ func TestSend_NewCodexSessionStoresPermissionModeBeforeFirstTurn(t *testing.T) {
 	t.Cleanup(restore)
 
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 	}, nil)
 	m.session.EXPECT().Create(gomock.Any(), gomock.Any()).
@@ -3948,9 +3840,9 @@ func TestSend_CodexPlanUpdatedPersistsVisiblePlanBlock(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE, PermissionMode: "plan",
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 	}, nil)
 	m.session.EXPECT().UpdatePermissionMode(gomock.Any(), int64(100), "plan").Return(nil)
@@ -4031,9 +3923,9 @@ func TestSend_UnansweredAskUserQuestionExpiresAtFinalize(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE,
 	}, nil)
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -4107,9 +3999,9 @@ func TestSend_CodexPlanItemTextPersistsVisiblePlanBlock(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE, PermissionMode: "plan",
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 	}, nil)
 	m.session.EXPECT().UpdatePermissionMode(gomock.Any(), int64(100), "plan").Return(nil)
@@ -4184,9 +4076,9 @@ func TestSend_ActionablePlanBlockMarksSessionWaiting(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE, PermissionMode: "plan",
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 	}, nil)
 	m.session.EXPECT().UpdatePermissionMode(gomock.Any(), int64(100), "plan").Return(nil)
@@ -4294,9 +4186,9 @@ func TestSend_TerminalDaemonDisconnectLandsErrorStatus(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -4375,9 +4267,9 @@ func runStopErrTurnErrorText(t *testing.T, stop error) string {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -4471,9 +4363,9 @@ func TestResolvePlanAction_CodexExecuteContinuesWaitingPlan(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "waiting", Status: consts.ACTIVE, PermissionMode: "plan",
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 	}, nil)
 	// 「能否继续」只点查末条 assistant;清 actions 只按 plan 块定位(List 没有期望,被调用即失败)。
@@ -4560,9 +4452,9 @@ func TestSend_CodexPlanEmptyTurnPersistsFallbackText(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE, PermissionMode: "plan",
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 	}, nil)
 	m.session.EXPECT().UpdatePermissionMode(gomock.Any(), int64(100), "plan").Return(nil)
@@ -4692,9 +4584,9 @@ func TestSend_RuntimeErrorsStayVisibleAndPersistedWithoutEnteringLogs(t *testing
 				ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+				ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 			}, nil)
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 			}, nil)
 			m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -4809,15 +4701,15 @@ func TestSend_StreamErrorEventCarriesFinalAssistantMessage(t *testing.T) {
 				ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+				ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 			}, nil)
-			backend := &agent_backend_entity.AgentBackend{
+			backend := &agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(tt.backendType), Status: consts.ACTIVE,
 			}
 			if tt.backendType == agent_backend_entity.TypeBuiltin {
 				backend.LLMProviderKey = "key-21"
 			}
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(backend, nil)
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(backend, nil)
 			if tt.backendType == agent_backend_entity.TypeBuiltin {
 				m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 				expectProviderResolvable(m, "key-21")
@@ -4887,9 +4779,9 @@ func TestSend_StreamErrorAlsoEmitsSessionStatusError(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -4954,9 +4846,9 @@ func TestSend_StreamErrorFollowedByProgressDoesNotFailTurn(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -5030,9 +4922,9 @@ func TestSend_StreamErrorFollowedOnlyByMetadataStillFailsTurn(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -5094,9 +4986,9 @@ func TestSend_FailTurnEmitsSessionStatusError(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -5160,9 +5052,9 @@ func TestSend_StreamRetryEventIsForwardedWithoutFailingTurn(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -5245,9 +5137,9 @@ func TestSend_StreamUsageEventsAreForwardedAndPersisted(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -5427,9 +5319,9 @@ func standardSendMocksWithoutMessageUpdate(t *testing.T, m *chatMocks, sessionID
 		ID: sessionID, AgentID: agentID, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), agentID).Return(&agent_entity.Agent{
-		ID: agentID, Name: "Eng", AgentBackendID: backendID, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: agentID, Name: "Eng", EngineProfileID: backendID, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), backendID).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), backendID).Return(&agent_backend_entity.EngineProfile{
 		ID: backendID, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: providerKey, Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), providerKey).Return(newActiveProvider(providerKey, string(llm_provider_entity.TypeAnthropic)), nil).AnyTimes()
@@ -5471,9 +5363,9 @@ func TestSend_ErrorSessionMarksRunningAtTurnStart(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "error", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -5524,9 +5416,9 @@ func TestSend_PersistFailureDoesNotPersistRunning(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -5547,9 +5439,9 @@ func TestSend_NewSessionCreatesIdleNotRunning(t *testing.T) {
 	ctx := m.ctx
 
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -5593,9 +5485,9 @@ func TestRegenerate_PersistFailureDoesNotPersistRunning(t *testing.T) {
 		{ID: 1001, SessionID: 100, Role: "assistant", Seq: 2, BlocksJSON: encodeText("v1")},
 	})
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -5823,9 +5715,9 @@ func TestSend_CheckpointsAssistantWhenToolResultArrives(t *testing.T) {
 		ID: 103, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -5980,9 +5872,9 @@ func TestSend_SteerConsumedSplitsMessages(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -6123,9 +6015,9 @@ func TestSend_AutoContinuesWhenSteerInboxNonEmpty(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -6231,9 +6123,9 @@ func TestSend_AutoContinuesMultipleLevels(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -6356,9 +6248,9 @@ func TestSend_AutoContinuePersistFailure_FinalAgentStatusLogMatchesPersistedStat
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -6422,9 +6314,9 @@ func TestSend_Errors(t *testing.T) {
 			m := setupChatTest(t)
 			ctx := context.Background()
 			m.agent.EXPECT().Find(ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: "definitely-not-a-real-type", Status: consts.ACTIVE,
 			}, nil)
 			_, err := m.svc.Send(ctx, &chat_svc.SendRequest{AgentID: 7, Text: "hi"})
@@ -6435,9 +6327,9 @@ func TestSend_Errors(t *testing.T) {
 			m := setupChatTest(t)
 			ctx := context.Background()
 			m.agent.EXPECT().Find(ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: "claudecode", LLMProviderKey: "key-21", Status: consts.ACTIVE,
 			}, nil)
 			m.provider.EXPECT().FindByKey(ctx, "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -6466,11 +6358,12 @@ func TestSend_Errors(t *testing.T) {
 			t.Cleanup(func() { remote_device_svc.SetDefault(nil) })
 
 			m.agent.EXPECT().Find(ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-				ID: 12, Type: "claudecode", LLMProviderKey: "missing-key", DeviceFingerprint: "sha256:device-42", Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
+				ID: 12, Type: "claudecode", LLMProviderKey: "missing-key", Status: consts.ACTIVE,
 			}, nil)
+			chat_svc.DispatchProfileToForTest(t, 12, "sha256:device-42")
 			m.provider.EXPECT().FindByKey(ctx, "missing-key").Return(&llm_provider_entity.LLMProvider{ProviderKey: "missing-key", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-missing-key", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 			expectProviderResolvable(m, "missing-key")
 			mockRDS.EXPECT().ListDeviceProviders(int64(42)).Return([]remote_device_svc.ProviderSummary{
@@ -6502,12 +6395,13 @@ func TestSend_Errors(t *testing.T) {
 				ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 			}, nil)
 			// LLMProviderKey="" → 不走 gateway 校验;DeviceID="42" → 走远端 borrow 路径。
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
-				ID: 12, Type: "claudecode", DeviceFingerprint: "sha256:device-42", Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
+				ID: 12, Type: "claudecode", Status: consts.ACTIVE,
 			}, nil)
+			chat_svc.DispatchProfileToForTest(t, 12, "sha256:device-42")
 
 			m.session.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 
@@ -6602,11 +6496,14 @@ func TestSend_Errors(t *testing.T) {
 			t.Cleanup(chat_svc.ResetProviderBuilderForTest)
 
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 			}, nil).AnyTimes()
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+			profile := &agent_backend_entity.EngineProfile{
 				ID: 12, Type: "builtin", LLMProviderKey: "key-21", Status: consts.ACTIVE,
-			}, nil).AnyTimes()
+			}
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(profile, nil).AnyTimes()
+			// 第一轮把配置钉进了同一个会话实体:第二次 Send 读的是钉住的那份。
+			m.engine.EXPECT().FindAnyStatus(gomock.Any(), int64(12)).Return(profile, nil).AnyTimes()
 			m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 			expectProviderResolvable(m, "key-21")
 			m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(&chat_entity.Session{
@@ -6814,9 +6711,9 @@ func startBlockingBuiltinTurn(
 	t.Cleanup(chat_svc.ResetProviderBuilderForTest)
 
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil).AnyTimes()
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: "builtin", LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil).AnyTimes()
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -6939,9 +6836,9 @@ func TestRegenerate_BuiltinTruncatesAndRestartsTurn(t *testing.T) {
 			{ID: 1001, SessionID: 100, Role: "assistant", Seq: 2, BlocksJSON: encodeText("v1")},
 		})
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+			ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 		}, nil)
 		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -7007,9 +6904,9 @@ func TestRegenerate_BuiltinWithProviderSessionStillRestartsTurn(t *testing.T) {
 			{ID: 1001, SessionID: 100, Role: "assistant", Seq: 2, BlocksJSON: encodeText("v1")},
 		})
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+			ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 		}, nil)
 		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -7071,9 +6968,9 @@ func TestRegenerate_CodexRollsBackProviderTurns(t *testing.T) {
 			{ID: 1003, SessionID: 100, Role: "assistant", Seq: 4, BlocksJSON: encodeText("v2")},
 		})
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+			ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE,
 		}, nil)
 		m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -7130,9 +7027,9 @@ func arrangeCodexRegenerate(t *testing.T, m *chatMocks, target *chat_entity.Mess
 	}, nil)
 	m.message.EXPECT().Find(gomock.Any(), target.ID).Return(target, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE,
 	}, nil)
 	return runner
@@ -7270,9 +7167,9 @@ func TestPiRestart_PassesExactStoredAnchorToRunner(t *testing.T) {
 			}, nil)
 			tc.arrange(m)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+				ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 			}, nil)
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 			}, nil)
 			expectAcknowledgedPiReplacement(m, tc.anchorSeq, 2000, 2001)
@@ -7323,9 +7220,9 @@ func TestSend_PiUserAnchorPersistenceRetriesAndSurfacesPermanentFailure(t *testi
 				ID: 100, AgentID: 7, ProviderSessionID: "pi-session", AgentStatus: "idle", Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+				ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 			}, nil)
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 			}, nil)
 			m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -7406,14 +7303,14 @@ func TestSend_NonPiUserAnchorPersistenceFailureKeepsCompletedTurn(t *testing.T) 
 			sess := &chat_entity.Session{
 				ID: 100, AgentID: 7, ProviderSessionID: "existing-session", AgentStatus: "idle", Status: consts.ACTIVE,
 			}
-			backend := &agent_backend_entity.AgentBackend{
+			backend := &agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(backendType), Status: consts.ACTIVE,
 			}
 			m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Agent", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+				ID: 7, Name: "Agent", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 			}, nil)
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(backend, nil)
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(backend, nil)
 			if backendType == agent_backend_entity.TypeBuiltin {
 				backend.LLMProviderKey = "provider-key"
 				m.provider.EXPECT().FindByKey(gomock.Any(), "provider-key").Return(&llm_provider_entity.LLMProvider{ProviderKey: "provider-key", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-provider-key", ID: 11, Type: string(llm_provider_entity.TypeOpenAIChat), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -7521,9 +7418,9 @@ func TestPiRestart_ForkStartupFailurePreservesExistingHistory(t *testing.T) {
 			}, nil)
 			tc.arrange(m)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+				ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 			}, nil)
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 			}, nil)
 			expectNoPiTranscriptRecovery(m, 100)
@@ -7602,11 +7499,12 @@ func TestPiRestart_RemotePreparationPersistsForkIdentityBeforePromptStart(t *tes
 		{ID: 1001, SessionID: 100, Role: "assistant", Seq: 2, BlocksJSON: encodeText("answer")},
 	})
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi Remote", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi Remote", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypePiAgent), DeviceFingerprint: "sha256:device-7", Status: consts.ACTIVE,
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
+		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 	}, nil)
+	chat_svc.DispatchProfileToForTest(t, 12, "sha256:device-7")
 	m.session.EXPECT().Update(gomock.Any(), gomock.Cond(func(value any) bool {
 		session, ok := value.(*chat_entity.Session)
 		return ok && session.ProviderSessionID == "pi-session-new" && session.AgentStatus == "running"
@@ -7649,11 +7547,11 @@ func TestPiRestart_OldPreparedCleanupDoesNotUseSessionWideAbortBeforeRetry(t *te
 		originalAssistant,
 	})
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil).AnyTimes()
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	expectEngineProfile(m, 12, &agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
-	}, nil).AnyTimes()
+	})
 
 	expectNoPiTranscriptRecovery(m, 100)
 	firstResp, firstErr := m.svc.Regenerate(m.ctx, &chat_svc.RegenerateRequest{SessionID: 100, MessageID: 1001})
@@ -7689,9 +7587,9 @@ func TestPiRestart_TranscriptFailureDoesNotSendPrompt(t *testing.T) {
 		{ID: 1001, SessionID: 100, Role: "assistant", Seq: 2, BlocksJSON: encodeText("answer")},
 	})
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 	}, nil)
 
@@ -7731,9 +7629,9 @@ func TestPiRestart_RecoveryNamespaceCollisionIsNonDestructive(t *testing.T) {
 		originalAssistant,
 	})
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 	}, nil)
 
@@ -7777,11 +7675,11 @@ func TestPiRestart_FirstRestoreFailureRecoversExactRowsAndSessionOnRetry(t *test
 	m.message.EXPECT().Find(gomock.Any(), int64(1001)).Return(&restoredAssistant, nil)
 	expectTranscriptReads(m, 100, []*chat_entity.Message{originalUser, originalAssistant})
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil).AnyTimes()
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	expectEngineProfile(m, 12, &agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
-	}, nil).AnyTimes()
+	})
 
 	m.dbMock.ExpectBegin()
 	expectPiRecoveryNamespaceClaim(m, recoverySessionID)
@@ -7944,9 +7842,9 @@ func TestPiRecoveryGate_PendingMarkerCannotCreateHybridFollowupHistory(t *testin
 			return append([]*chat_entity.Message{activeUser, activeAssistant}, followups...), nil
 		}).AnyTimes()
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil).AnyTimes()
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 	}, nil).AnyTimes()
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -8044,9 +7942,9 @@ func TestPiRecoveryGate_FirstRestoreWriteFailureRetriesBeforeAppending(t *testin
 	}
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil).AnyTimes()
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 	}, nil).AnyTimes()
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -8141,9 +8039,9 @@ func TestPiRecoveryGate_AcknowledgedMarkerCleansHiddenOriginalsBeforeResume(t *t
 	}
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 	}, nil)
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -8222,9 +8120,9 @@ func TestPiRecoveryGate_HiddenTargetWithoutExactMarkerIsRejected(t *testing.T) {
 			m.message.EXPECT().Find(gomock.Any(), tc.target.ID).Return(tc.target, nil)
 			tc.arrange(m)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+				ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 			}, nil)
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 			}, nil)
 			expectNoPiTranscriptRecovery(m, 100)
@@ -8254,9 +8152,9 @@ func TestPiRecoveryGate_AcknowledgedMarkerCannotCleanNewerProviderGeneration(t *
 	}
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 	}, nil)
 	m.dbMock.ExpectQuery("SELECT \\* FROM `app_settings` WHERE `key` = \\?").
@@ -8292,9 +8190,9 @@ func TestPiRestart_CrashRecoveryFindsPendingGenerationFromActiveMessage(t *testi
 	m.message.EXPECT().Find(gomock.Any(), int64(2001)).Return(activeAssistant, nil)
 	m.message.EXPECT().Find(gomock.Any(), int64(2001)).Return(nil, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 	}, nil)
 
@@ -8376,9 +8274,9 @@ func TestPiRestart_AcknowledgedCleanupFailureRetriesWithoutRestoringActiveGenera
 	m.message.EXPECT().Find(gomock.Any(), int64(1001)).Return(hiddenAssistant, nil).Times(2)
 	m.message.EXPECT().Find(gomock.Any(), int64(1001)).Return(nil, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil).Times(2)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 	}, nil).Times(2)
 
@@ -8451,9 +8349,9 @@ func TestPiRestart_UnresolvedAcknowledgementStopsTurnAndRestoresPendingGeneratio
 	m.message.EXPECT().Find(gomock.Any(), int64(1001)).Return(originalAssistant, nil)
 	expectTranscriptReads(m, 100, []*chat_entity.Message{originalUser, originalAssistant})
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 	}, nil)
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -8568,9 +8466,9 @@ func TestPiRestart_AcknowledgedPromptActivatesTranscriptWithForkedSessionAtomica
 	m.message.EXPECT().Find(gomock.Any(), int64(1001)).Return(originalAssistant, nil)
 	expectTranscriptReads(m, 100, []*chat_entity.Message{originalUser, originalAssistant})
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 	}, nil)
 
@@ -8717,9 +8615,9 @@ func TestPiRestart_PromptRejectionRestoresOriginalRowsAndProviderIdentity(t *tes
 	m.message.EXPECT().Find(gomock.Any(), int64(1001)).Return(originalAssistant, nil)
 	expectTranscriptReads(m, 100, []*chat_entity.Message{originalUser, originalAssistant})
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 	}, nil)
 
@@ -8810,11 +8708,11 @@ func expectCancelablePiRegenerate(m *chatMocks) (*chat_entity.Message, *chat_ent
 	m.message.EXPECT().Find(gomock.Any(), int64(1001)).Return(originalAssistant, nil).AnyTimes()
 	expectTranscriptReads(m, 100, []*chat_entity.Message{originalUser, originalAssistant})
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil).AnyTimes()
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	expectEngineProfile(m, 12, &agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
-	}, nil).AnyTimes()
+	})
 	return originalUser, originalAssistant
 }
 
@@ -9057,11 +8955,11 @@ func TestPiRestart_StopCancelsActivationSQLBeforeDoingStopLookups(t *testing.T) 
 		originalAssistant,
 	})
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil).AnyTimes()
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	expectEngineProfile(m, 12, &agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
-	}, nil).AnyTimes()
+	})
 
 	runner := &preparedAcknowledgedRunner{providerSessionID: "pi-session-new"}
 	runner.onStart = func() { t.Error("Start must not run after activation SQL is canceled") }
@@ -9279,9 +9177,9 @@ func TestPiRestart_RejectsEmptyAnchorBeforeTruncationOrRunnerStart(t *testing.T)
 			m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 			tc.arrange(m, tc.anchor)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+				ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 			}, nil)
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 			}, nil)
 			expectNoPiTranscriptRecovery(m, 100)
@@ -9385,9 +9283,9 @@ func TestPiRestart_LostProviderSessionFailsClosed(t *testing.T) {
 			}, nil)
 			tc.arrange(m)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+				ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 			}, nil)
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 			}, nil)
 			expectNoPiTranscriptRecovery(m, 100)
@@ -9431,9 +9329,9 @@ func TestPiRestart_FailedFirstTurnCanRetryWithoutFork(t *testing.T) {
 	m.message.EXPECT().Find(gomock.Any(), int64(1001)).Return(failedAssistant, nil)
 	expectTranscriptReads(m, 100, []*chat_entity.Message{failedUser, failedAssistant})
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 	}, nil)
 	expectAcknowledgedPiReplacement(m, 1, 2000, 2001)
@@ -9473,9 +9371,9 @@ func TestRegenerate_ClaudeCodeForksViaAnchor(t *testing.T) {
 			{ID: 1001, SessionID: 100, Role: "assistant", Seq: 2, BlocksJSON: encodeText("v1")},
 		})
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+			ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 		}, nil)
 		m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -9566,9 +9464,9 @@ func TestRegenerate_ClaudeCodeFailedForkKeepsOldProviderSession(t *testing.T) {
 			{ID: 1001, SessionID: 100, Role: "assistant", Seq: 2, BlocksJSON: encodeText("v1")},
 		})
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+			ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 		}, nil)
 
@@ -9637,9 +9535,9 @@ func TestRegenerate_ClaudeCodeWithoutAnchorDropsSession(t *testing.T) {
 			{ID: 1001, SessionID: 100, Role: "assistant", Seq: 2, BlocksJSON: encodeText("v1")},
 		})
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+			ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 		}, nil)
 		m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -9710,9 +9608,9 @@ func TestEdit_BuiltinTruncatesAndReplaysNewText(t *testing.T) {
 			ID: 1000, SessionID: 100, Role: "user", Seq: 1, BlocksJSON: encodeText("hi"),
 		}, nil)
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+			ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 		}, nil)
 		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -9771,9 +9669,9 @@ func TestEdit_CodexRollsBackProviderTurns(t *testing.T) {
 			{ID: 1003, SessionID: 100, Role: "assistant", Seq: 4, BlocksJSON: encodeText("v2")},
 		})
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+			ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE,
 		}, nil)
 		m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -9826,9 +9724,9 @@ func TestEdit_ClaudeCodeForksViaTargetAnchor(t *testing.T) {
 			ForkAnchor: "anchor-uuid",
 		}, nil)
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+			ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 		}, nil)
 		m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -9996,9 +9894,9 @@ func TestEnqueue_RoutesToSteerer(t *testing.T) {
 			ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 		}, nil)
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE,
+			ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 		}, nil)
 		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -10034,9 +9932,9 @@ func TestEnqueue_CancellableTrueWhenRunnerImplementsSteerCanceler(t *testing.T) 
 			ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 		}, nil)
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE,
+			ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 		}, nil)
 		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -10066,9 +9964,9 @@ func TestEnqueue_NoActiveTurn(t *testing.T) {
 			ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 		}, nil)
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE,
+			ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 		}, nil)
 		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -10093,9 +9991,9 @@ func TestEnqueue_BackendNotSteerer(t *testing.T) {
 			ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 		}, nil)
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE,
+			ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 		}, nil)
 		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -10143,9 +10041,9 @@ func cancelQueuedFixture(t *testing.T) (m *chatMocks, ctx context.Context) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -10243,9 +10141,9 @@ func TestStop_LocalPiCancellationCannotHangBehindAcceptedTurnAbort(t *testing.T)
 	}
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 	}, nil)
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -10328,9 +10226,9 @@ func TestStop_PiAnchorPersistenceFailureRemainsExplicitAfterAbort(t *testing.T) 
 		ID: 100, AgentID: 7, ProviderSessionID: "pi-session", AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 	}, nil)
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -10489,9 +10387,9 @@ func TestStop_OutOfBandTurnIsInterruptedNotReconciled(t *testing.T) {
 		m.session.EXPECT().Find(m.ctx, int64(300)).Return(
 			&chat_entity.Session{ID: 300, AgentID: 7, AgentStatus: "running", Status: consts.ACTIVE}, nil)
 		m.agent.EXPECT().Find(m.ctx, int64(7)).Return(
-			&agent_entity.Agent{ID: 7, AgentBackendID: 12, Status: consts.ACTIVE}, nil)
-		m.backend.EXPECT().Find(m.ctx, int64(12)).Return(
-			&agent_backend_entity.AgentBackend{
+			&agent_entity.Agent{ID: 7, EngineProfileID: 12, Status: consts.ACTIVE}, nil)
+		m.engine.EXPECT().Find(m.ctx, int64(12)).Return(
+			&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 		// 刻意不 EXPECT Session().Update:自主轮仍在跑,状态归它自己收尾时落,
@@ -10521,9 +10419,9 @@ func TestStop_SubagentActivityTurnIsReconciledToIdle(t *testing.T) {
 		m.session.EXPECT().Find(m.ctx, int64(310)).Return(
 			&chat_entity.Session{ID: 310, AgentID: 7, AgentStatus: "running", Status: consts.ACTIVE}, nil)
 		m.agent.EXPECT().Find(m.ctx, int64(7)).Return(
-			&agent_entity.Agent{ID: 7, AgentBackendID: 12, Status: consts.ACTIVE}, nil)
-		m.backend.EXPECT().Find(m.ctx, int64(12)).Return(
-			&agent_backend_entity.AgentBackend{
+			&agent_entity.Agent{ID: 7, EngineProfileID: 12, Status: consts.ACTIVE}, nil)
+		m.engine.EXPECT().Find(m.ctx, int64(12)).Return(
+			&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 		var updated *chat_entity.Session
@@ -10565,9 +10463,9 @@ func TestStop_OutOfBandUserTurnIsReconciledToIdle(t *testing.T) {
 		m.session.EXPECT().Find(m.ctx, int64(320)).Return(
 			&chat_entity.Session{ID: 320, AgentID: 7, AgentStatus: "running", Status: consts.ACTIVE}, nil)
 		m.agent.EXPECT().Find(m.ctx, int64(7)).Return(
-			&agent_entity.Agent{ID: 7, AgentBackendID: 12, Status: consts.ACTIVE}, nil)
-		m.backend.EXPECT().Find(m.ctx, int64(12)).Return(
-			&agent_backend_entity.AgentBackend{
+			&agent_entity.Agent{ID: 7, EngineProfileID: 12, Status: consts.ACTIVE}, nil)
+		m.engine.EXPECT().Find(m.ctx, int64(12)).Return(
+			&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 		var updated *chat_entity.Session
@@ -10602,9 +10500,9 @@ func TestStop_NoTurnAtAllStillReconcilesOrphan(t *testing.T) {
 		m.session.EXPECT().Find(m.ctx, int64(301)).Return(
 			&chat_entity.Session{ID: 301, AgentID: 7, AgentStatus: "running", Status: consts.ACTIVE}, nil)
 		m.agent.EXPECT().Find(m.ctx, int64(7)).Return(
-			&agent_entity.Agent{ID: 7, AgentBackendID: 12, Status: consts.ACTIVE}, nil)
-		m.backend.EXPECT().Find(m.ctx, int64(12)).Return(
-			&agent_backend_entity.AgentBackend{
+			&agent_entity.Agent{ID: 7, EngineProfileID: 12, Status: consts.ACTIVE}, nil)
+		m.engine.EXPECT().Find(m.ctx, int64(12)).Return(
+			&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 		var updated *chat_entity.Session
@@ -10697,9 +10595,9 @@ func TestStopBackgroundTask_NoTaskIDReturnsUnknown(t *testing.T) {
 			&chat_entity.Session{ID: 42, AgentID: 7, Status: consts.ACTIVE}, nil)
 		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("", "running", true, nil)
 		m.agent.EXPECT().Find(m.ctx, int64(7)).Return(
-			&agent_entity.Agent{ID: 7, AgentBackendID: 3, Status: consts.ACTIVE}, nil)
-		m.backend.EXPECT().Find(m.ctx, int64(3)).Return(
-			&agent_backend_entity.AgentBackend{ID: 3, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
+			&agent_entity.Agent{ID: 7, EngineProfileID: 3, Status: consts.ACTIVE}, nil)
+		m.engine.EXPECT().Find(m.ctx, int64(3)).Return(
+			&agent_backend_entity.EngineProfile{ID: 3, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
 
 		_, err := m.svc.StopBackgroundTask(m.ctx, &chat_svc.StopBackgroundTaskRequest{SessionID: 42, ToolCallID: "tu1"})
 		assert.Error(t, err)
@@ -10717,9 +10615,9 @@ func TestStopBackgroundTask_SuccessFlipsCanceled(t *testing.T) {
 			&chat_entity.Session{ID: 42, AgentID: 7, Status: consts.ACTIVE}, nil)
 		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("b0n82mqaj", "running", true, nil)
 		m.agent.EXPECT().Find(m.ctx, int64(7)).Return(
-			&agent_entity.Agent{ID: 7, AgentBackendID: 3, Status: consts.ACTIVE}, nil)
-		m.backend.EXPECT().Find(m.ctx, int64(3)).Return(
-			&agent_backend_entity.AgentBackend{ID: 3, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
+			&agent_entity.Agent{ID: 7, EngineProfileID: 3, Status: consts.ACTIVE}, nil)
+		m.engine.EXPECT().Find(m.ctx, int64(3)).Return(
+			&agent_backend_entity.EngineProfile{ID: 3, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
 		m.message.EXPECT().FlipSubagentStatus(m.ctx, int64(42), "tu1", "", "canceled", "").Return("tu1", nil)
 
 		resp, err := m.svc.StopBackgroundTask(m.ctx, &chat_svc.StopBackgroundTaskRequest{SessionID: 42, ToolCallID: "tu1"})
@@ -10822,9 +10720,9 @@ func setPermissionModeFixture(t *testing.T) (*chatMocks, *chat_entity.Session) {
 	}
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -10927,9 +10825,9 @@ func TestSetPermissionMode_CodexPersistsWithoutRuntimeSetter(t *testing.T) {
 		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE}
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE,
+			ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 		}, nil)
 		m.session.EXPECT().UpdatePermissionMode(gomock.Any(), int64(100), "plan").Return(nil)
@@ -10953,9 +10851,9 @@ func TestSetPermissionMode_CodexRejectsActiveTurn(t *testing.T) {
 				ID: 100, AgentID: 7, AgentStatus: status, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 			}, nil)
 
@@ -10975,9 +10873,9 @@ func TestSetPermissionMode_CodexRejectsClaudeOnlyMode(t *testing.T) {
 			ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 		}, nil)
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-			ID: 7, Name: "Codex", AgentBackendID: 12, Status: consts.ACTIVE,
+			ID: 7, Name: "Codex", EngineProfileID: 12, Status: consts.ACTIVE,
 		}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 		}, nil)
 
@@ -11068,9 +10966,9 @@ func TestSend_ClaudeCodeProviderSessionGoneEarlyClearsAndSurfacesI18n(t *testing
 		ID: 100, AgentID: 7, ProviderSessionID: "cc-gone", AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 	}, nil)
 
@@ -11142,9 +11040,9 @@ func TestSend_PiAgentNativeSessionGoneClearsAndSurfacesI18n(t *testing.T) {
 		ID: 100, AgentID: 7, ProviderSessionID: "pi-native-gone", AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Pi", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Pi", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypePiAgent), Status: consts.ACTIVE,
 	}, nil)
 
@@ -11210,9 +11108,9 @@ func TestSend_ClaudeCodeProviderSessionGoneViaStopErrClearsAndSurfacesI18n(t *te
 		ID: 100, AgentID: 7, ProviderSessionID: "cc-gone", AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 	}, nil)
 
@@ -11313,9 +11211,9 @@ func TestSend_PassivePermissionModeChangePersistsAndEmitsPatch(t *testing.T) {
 	}
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Claude", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Claude", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "", Status: consts.ACTIVE,
 	}, nil)
 	// 幂等期望：UpdatePermissionMode("default") 必须只调一次，即便事件被发了两次。
@@ -11401,9 +11299,9 @@ func TestSend_StreamToolUseCarriesCanonical(t *testing.T) {
 		ID: 201, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
@@ -11543,9 +11441,9 @@ func TestSend_CoalescedStreamPreservesTextAndOrdering(t *testing.T) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{

@@ -1167,27 +1167,7 @@ describe("ModelTargetPicker", () => {
   });
 });
 
-describe("ModelTargetPicker remote gating (task 6)", () => {
-  function remoteCatalogWith() {
-    return [
-      {
-        providerKey: "k-anthropic",
-        id: 0,
-        name: "Anthropic",
-        type: "anthropic",
-        enabled: true,
-        defaultModel: {
-          modelKey: "mk-1",
-          modelId: "claude-sonnet-4-6",
-          enabled: true,
-        },
-        models: [
-          { modelKey: "mk-1", modelId: "claude-sonnet-4-6", enabled: true },
-        ],
-      },
-    ];
-  }
-
+describe("ModelTargetPicker remote execution", () => {
   it("旧 daemon（不支持 fixed-model）禁用所有 fixed-model，provider-default 仍可选", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
@@ -1201,7 +1181,6 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
         catalog={catalog()}
         executionLocation="7"
         supportsFixedModel={false}
-        remoteCatalog={remoteCatalogWith()}
       />,
     );
 
@@ -1218,7 +1197,7 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
     );
   });
 
-  it("模型在 daemon 上不存在 → fixed-model、最近使用都禁用，不提供「同步到设备」入口", async () => {
+  it("Given remote execution on a device that supports fixed models, When the picker opens, Then every fixed model and fixed recent stays selectable — the device's own provider catalog is not a gate", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     recordRecentTarget("backend", "7", {
@@ -1235,66 +1214,22 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
         catalog={catalog()}
         executionLocation="7"
         supportsFixedModel
-        remoteCatalog={remoteCatalogWith()}
       />,
     );
 
     await user.click(screen.getByRole("button", { name: "LLM Provider" }));
     const list = await screen.findByRole("listbox", { name: "LLM Provider" });
     const options = within(list).getAllByRole("option");
-    // daemon 上存在 k-anthropic 的默认模型，但没有 mk-opus → 该 fixed-model 需同步。
     expect(options[1]).not.toHaveAttribute("aria-disabled", "true");
-    // 当前默认模型在 daemon 上存在，可固定；mk-opus 缺失，需先同步。
     expect(options[2]).not.toHaveAttribute("aria-disabled", "true");
-    expect(options[3]).toHaveAttribute("aria-disabled", "true");
-    expect(options[3]).toHaveTextContent("Not on this device yet");
-
-    // 最近使用不能绕过同一远端门控。
-    const recent = screen.getByRole("button", { name: "Opus" });
-    expect(recent).toBeDisabled();
-    await user.click(recent);
-    expect(onChange).not.toHaveBeenCalled();
-
-    // 「同步到设备」取消了:key 只经租约到 agentred,没有把供应商推过去的按钮。
+    expect(options[3]).not.toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Opus" })).toBeEnabled();
     expect(
       screen.queryByRole("button", { name: /Sync .* to this device/ }),
     ).not.toBeInTheDocument();
   });
 
-  it("daemon 的默认模型与本机不一致时，provider-default 禁用", async () => {
-    const user = userEvent.setup();
-    const localCatalog = catalog();
-    localCatalog[0] = {
-      ...localCatalog[0],
-      defaultModel: localCatalog[0].models[1],
-    };
-    render(
-      <ModelTargetPicker
-        scenario="backend"
-        aria-label="LLM Provider"
-        backendType="claudecode"
-        selected={null}
-        onChange={vi.fn()}
-        catalog={localCatalog}
-        executionLocation="7"
-        supportsFixedModel
-        remoteCatalog={remoteCatalogWith()}
-      />,
-    );
-
-    await user.click(screen.getByRole("button", { name: "LLM Provider" }));
-    const list = await screen.findByRole("listbox", { name: "LLM Provider" });
-    const providerDefault = within(list).getByRole("option", {
-      name: /Follow this provider's default/i,
-    });
-    expect(providerDefault).toHaveAttribute("aria-disabled", "true");
-    expect(providerDefault).toHaveTextContent("Not on this device yet");
-    expect(
-      screen.queryByRole("button", { name: /Sync .* to this device/ }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("远端场景顶部说明以目标设备的配置为准，设备上已有的供应商组带标记；未传设备名时不渲染说明", async () => {
+  it("远端场景顶部说明以目标设备的配置为准；未传设备名时不渲染说明", async () => {
     const user = userEvent.setup();
     const { unmount } = render(
       <ModelTargetPicker
@@ -1306,7 +1241,6 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
         catalog={catalog()}
         executionLocation="7"
         supportsFixedModel
-        remoteCatalog={remoteCatalogWith()}
         deviceLabel="build-01"
       />,
     );
@@ -1315,21 +1249,6 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
     const header = await screen.findByTestId("remote-device-header");
     expect(header).toHaveTextContent("build-01");
     expect(header).toHaveTextContent(/configuration/i);
-    // 设备上已有的供应商组标注，只在设备上真有的那一组出现。
-    const list = screen.getByRole("listbox", { name: "LLM Provider" });
-    const groups = within(list).getAllByTestId("picker-group");
-    const anthropic = groups.find(
-      (g) => g.getAttribute("data-provider-key") === "k-anthropic",
-    );
-    const openai = groups.find(
-      (g) => g.getAttribute("data-provider-key") === "k-openai",
-    );
-    expect(
-      within(anthropic as HTMLElement).getByText("Already on this device"),
-    ).toBeInTheDocument();
-    expect(
-      within(openai as HTMLElement).queryByText("Already on this device"),
-    ).not.toBeInTheDocument();
     unmount();
 
     // 本机 / 未传设备名 → 不渲染设备说明（既有消费方保持原形态）。
@@ -1343,35 +1262,12 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
         catalog={catalog()}
         executionLocation="7"
         supportsFixedModel
-        remoteCatalog={remoteCatalogWith()}
       />,
     );
     await user.click(screen.getByRole("button", { name: "LLM Provider" }));
     await screen.findByRole("listbox", { name: "LLM Provider" });
     expect(
       screen.queryByTestId("remote-device-header"),
-    ).not.toBeInTheDocument();
-  });
-
-  it("设备上缺的供应商也不渲染任何同步按钮", async () => {
-    const user = userEvent.setup();
-    render(
-      <ModelTargetPicker
-        scenario="backend"
-        aria-label="LLM Provider"
-        backendType="piagent"
-        selected={null}
-        onChange={vi.fn()}
-        catalog={catalog()}
-        executionLocation="7"
-        supportsFixedModel
-        remoteCatalog={remoteCatalogWith()}
-      />,
-    );
-    await user.click(screen.getByRole("button", { name: "LLM Provider" }));
-    await screen.findByRole("listbox", { name: "LLM Provider" });
-    expect(
-      screen.queryByRole("button", { name: /Sync .* to this device/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -1406,7 +1302,7 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
     expect(screen.getByRole("button", { name: "Opus" })).toBeDisabled();
   });
 
-  it("本机（无 remoteCatalog）fixed-model 照常可选，不受门控影响", async () => {
+  it("本机 fixed-model 照常可选，不受门控影响", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(
@@ -1443,7 +1339,6 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
         catalog={catalog()}
         executionLocation="7"
         supportsFixedModel
-        remoteCatalog={remoteCatalogWith()}
       />,
     );
     await user.click(screen.getByRole("button", { name: "LLM Provider" }));
@@ -1463,8 +1358,7 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
         onChange={vi.fn()}
         catalog={catalog()}
         executionLocation="7"
-        supportsFixedModel
-        remoteCatalog={remoteCatalogWith()}
+        supportsFixedModel={false}
       />,
     );
 
@@ -1473,7 +1367,9 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
     const options = within(list).getAllByRole("option");
     // mockup 的停用行是「模型名 / 原因」两行 —— 原因取代 modelId 副行。
     expect(options[3]).toHaveTextContent("Opus");
-    expect(options[3]).toHaveTextContent("Not on this device yet");
+    expect(options[3]).toHaveTextContent(
+      "This device does not support fixed models",
+    );
     expect(
       within(options[3] as HTMLElement).queryByText("claude-opus-4-8"),
     ).not.toBeInTheDocument();

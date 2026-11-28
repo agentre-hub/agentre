@@ -32,7 +32,6 @@ const EVA = {
   sortOrder: 1,
   prompt: [],
   skills: [],
-  execTargets: [],
   tools: [],
 };
 const ENGINEERING = {

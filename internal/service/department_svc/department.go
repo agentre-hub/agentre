@@ -9,6 +9,7 @@ import (
 	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/cago-frame/cago/pkg/i18n"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
@@ -43,6 +44,9 @@ type DepartmentSvc interface {
 	// ResolveDepartmentEngine 从 departmentID 起沿上级部门找第一份成员默认引擎，最后是账号
 	// 默认；departmentID 为 0 直接取账号默认。都没有时为 nil。见 engine.go。
 	ResolveDepartmentEngine(ctx context.Context, departmentID int64) (*EffectiveEngine, error)
+	// EffectiveEngines 一批成员各自生效的引擎配置（成员 › 部门链 › 账号默认，与 Load 同一条
+	// 继承链），按成员 id 索引；无处可用的成员不在结果里。读取次数与成员数无关。
+	EffectiveEngines(ctx context.Context, agents []*agent_entity.Agent) (map[int64]*agent_backend_entity.EngineProfile, error)
 }
 
 type departmentSvc struct {
@@ -50,28 +54,22 @@ type departmentSvc struct {
 
 	// 非属主仓储的窄端口(ISP,决策 5):本包只调这几个方法,不该整包依赖
 	// agent_repo.AgentRepo / llm_provider_repo.LLMProviderRepo 等胖接口。
-	agents           AgentPort
-	agentExecTargets AgentExecTargetPort
-	agentBackends    AgentBackendPort
-	llmProviders     LLMProviderPort
-	engineProfiles   EngineProfilePort
-	tx               TxRunner
+	agents         AgentPort
+	engineProfiles EngineProfilePort
+	tx             TxRunner
 }
 
 var defaultDepartment DepartmentSvc = &departmentSvc{
-	now:              func() int64 { return time.Now().UnixMilli() },
-	agents:           agentRepoDelegate{},
-	agentExecTargets: agentExecTargetRepoDelegate{},
-	agentBackends:    agentBackendRepoDelegate{},
-	llmProviders:     llmProviderRepoDelegate{},
-	engineProfiles:   engineProfileRepoDelegate{},
-	tx:               dbTxRunner{},
+	now:            func() int64 { return time.Now().UnixMilli() },
+	agents:         agentRepoDelegate{},
+	engineProfiles: engineProfileRepoDelegate{},
+	tx:             dbTxRunner{},
 }
 
 // Department 取默认服务单例。
 func Department() DepartmentSvc { return defaultDepartment }
 
-// Load 一次性聚合部门 + Agent + Backend 摘要，给前端首屏使用。
+// Load 一次性聚合部门 + Agent + 各成员生效的引擎配置，给前端首屏使用。
 func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgResponse, error) {
 	depts, err := department_repo.Department().List(ctx)
 	if err != nil {
@@ -81,53 +79,11 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 	if err != nil {
 		return nil, err
 	}
-	backends, err := s.agentBackends.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	providers, err := s.llmProviders.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	agentIDs := make([]int64, 0, len(agents))
-	for _, a := range agents {
-		agentIDs = append(agentIDs, a.ID)
-	}
-	execTargetsByAgent, err := s.agentExecTargets.ListByAgents(ctx, agentIDs)
-	if err != nil {
-		return nil, err
-	}
 	profiles, err := s.engineProfiles.List(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	providerByKey := make(map[string]string)
-	providerModelByKey := make(map[string]string)
-	providerActiveByKey := make(map[string]bool)
-	for _, p := range providers {
-		providerByKey[p.ProviderKey] = p.Name
-		// 组织页只展示一个摘要模型：取 Provider 当前默认模型的展示名（没填回落 ModelID）。
-		// Provider 行不带单模型投影，默认模型由 default_model_key
-		// 指向的启用 Model 决定（provider-default 展示口径）。查不到/无默认时留空。
-		if p.DefaultModelKey != "" {
-			if m, merr := s.llmProviders.FindModelByKey(ctx, p.DefaultModelKey); merr == nil && m != nil {
-				providerModelByKey[p.ProviderKey] = m.DisplayName()
-			}
-		}
-		providerActiveByKey[p.ProviderKey] = p.IsActive()
-	}
-	backendByID := make(map[int64]*BackendSummary)
-	for _, b := range backends {
-		backendByID[b.ID] = &BackendSummary{
-			ID:                b.ID,
-			Type:              b.Type,
-			Name:              b.Name,
-			LLMProviderName:   providerByKey[b.LLMProviderKey],
-			LLMProviderModel:  providerModelByKey[b.LLMProviderKey],
-			LLMProviderActive: providerActiveByKey[b.LLMProviderKey],
-		}
-	}
 	deptByID := make(map[int64]*department_entity.Department)
 	for _, d := range depts {
 		deptByID[d.ID] = d
@@ -195,7 +151,6 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 		))
 	}
 	for _, a := range agents {
-		execTargets := toAgentExecTargetItems(execTargetsByAgent[a.ID])
 		item := &AgentItem{
 			ID:            a.ID,
 			Name:          a.Name,
@@ -209,7 +164,6 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 			SortOrder:     a.SortOrder,
 			Pinned:        a.Pinned,
 			Prompt:        a.GetPrompt(),
-			ExecTargets:   execTargets,
 			Tools:         toAgentToolDTO(a.GetTools()),
 			Createtime:    a.Createtime,
 			Updatetime:    a.Updatetime,
@@ -223,35 +177,10 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 		if p := agentByID[a.ParentAgentID]; p != nil {
 			item.ParentAgentName = p.Name
 		}
-		if b := backendByID[a.AgentBackendID]; b != nil {
-			item.Backend = b
-		}
 		resp.Agents = append(resp.Agents, item)
 	}
 	resp.AvailableTools = agenttool.Keys()
 	return resp, nil
-}
-
-// toAgentExecTargetItems 把一个 Agent 的执行目标行（已按 sort_order 升序，见
-// AgentExecTargetRepo.ListByAgents 的接口注释）投影成前端 DTO。
-func toAgentExecTargetItems(rows []*agent_entity.AgentExecTarget) []AgentExecTargetItem {
-	out := make([]AgentExecTargetItem, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, AgentExecTargetItem{
-			ID:             row.ID,
-			AgentBackendID: row.AgentBackendID,
-			Skills:         toAgentSkillDTO(row.GetSkills()),
-		})
-	}
-	return out
-}
-
-func toAgentSkillDTO(items []agent_entity.AgentSkillItem) []AgentSkillDTO {
-	out := make([]AgentSkillDTO, 0, len(items))
-	for _, s := range items {
-		out = append(out, AgentSkillDTO{ID: s.ID, Enabled: s.Enabled})
-	}
-	return out
 }
 
 func toAgentToolDTO(items []agent_entity.AgentToolItem) []AgentToolDTO {

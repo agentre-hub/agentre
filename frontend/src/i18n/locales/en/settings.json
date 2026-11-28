@@ -62,7 +62,6 @@
       "title": "Import Complete"
     },
     "scopes": {
-      "agent-backends": "Agent Backends",
       "llm-providers": "LLM Providers",
       "organization": "Organization",
       "remote-devices": "Remote Devices"

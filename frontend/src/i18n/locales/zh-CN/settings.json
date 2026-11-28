@@ -62,7 +62,6 @@
       "title": "导入完成"
     },
     "scopes": {
-      "agent-backends": "Agent 后端",
       "llm-providers": "LLM 供应商",
       "organization": "组织架构",
       "remote-devices": "远端设备"

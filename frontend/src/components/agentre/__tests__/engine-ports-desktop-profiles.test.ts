@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   getReach: vi.fn(),
   setReach: vi.fn(),
   testBackend: vi.fn(),
+  cancelTest: vi.fn(),
   listAvailability: vi.fn(),
   listProfileCLIModels: vi.fn(),
   createOpenClawProfile: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock("../../../../wailsjs/go/app/App", () => ({
   GetLLMProviderReach: mocks.getReach,
   SetLLMProviderReach: mocks.setReach,
   TestAgentBackend: mocks.testBackend,
+  CancelTestAgentBackend: mocks.cancelTest,
   ListEngineProfileAvailability: mocks.listAvailability,
   ListEngineProfileCLIModels: mocks.listProfileCLIModels,
   CreateOpenClawEngineProfile: mocks.createOpenClawProfile,
@@ -79,9 +81,8 @@ describe("desktop 引擎配置端口", () => {
       [4, true, 2],
       [5, false, 2],
     ]);
-    expect(rows[0].deviceName).toBeUndefined();
-    expect(rows[0].deviceId).toBeUndefined();
-    expect(rows[0].cliByDevice).toEqual([]);
+    expect(rows[0]).not.toHaveProperty("deviceName");
+    expect(rows[0]).not.toHaveProperty("deviceId");
   });
 
   it("create / update / delete 落到引擎配置绑定，不带设备与 CLI 路径", async () => {
@@ -117,11 +118,21 @@ describe("desktop 引擎配置端口", () => {
     expect(mocks.deleteEngineProfile.mock.calls[0][0]).toMatchObject({ id: 4 });
   });
 
-  it("端口不再暴露 CLI 路径覆盖与自动识别（它们是设备事实）", () => {
+  it("端口不再暴露 CLI 路径覆盖、自动识别与运行设备目录（它们是设备事实）；宿主自己是一台设备", () => {
     const ports = createDesktopEngineSettingsPorts();
-    expect(ports.cliPath).toBeUndefined();
-    expect(ports.scanBackends).toBeUndefined();
-    expect(ports.scanBackendResults).toBeUndefined();
+    for (const legacy of [
+      "cliPath",
+      "scanBackends",
+      "scanBackendResults",
+      "localDeviceFingerprint",
+      "listAccountDevices",
+      "listRuntimeDevices",
+      "listRuntimeDeviceProviders",
+      "onRuntimeDeviceState",
+    ]) {
+      expect(ports).not.toHaveProperty(legacy);
+    }
+    expect(ports.hasLocalDevice).toBe(true);
   });
 
   it("references 把成员与部门引用映射成视图", async () => {
@@ -171,12 +182,13 @@ describe("desktop 引擎配置端口", () => {
     } as never);
     const rowCall = mocks.testBackend.mock.calls[0][0];
     expect(rowCall).toMatchObject({
-      id: 0,
-      useDraft: true,
       type: "codex",
       llmProviderKey: "p",
       llmModelKey: "m",
     });
+    // 探测通道只认草稿：请求里不带 id 与 useDraft。
+    expect(rowCall.id).toBeUndefined();
+    expect(rowCall.useDraft).toBeUndefined();
 
     await ports.testBackend!({
       id: 4,
@@ -184,12 +196,35 @@ describe("desktop 引擎配置端口", () => {
       type: "codex",
       name: "n",
     } as never);
-    expect(mocks.testBackend.mock.calls[1][0]).toMatchObject({
-      id: 0,
-      useDraft: true,
-      type: "codex",
-    });
+    const draftCall = mocks.testBackend.mock.calls[1][0];
+    expect(draftCall).toMatchObject({ type: "codex" });
+    expect(draftCall.id).toBeUndefined();
+    expect(draftCall.useDraft).toBeUndefined();
     expect(mocks.getEngineProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it("Given a row test started with a requestId When it is cancelled Then the probe and the cancel carry the same requestId", async () => {
+    mocks.getEngineProfile.mockResolvedValue({
+      item: profileItem({ type: "codex" }),
+    });
+    mocks.testBackend.mockResolvedValue({ ok: true, message: "ok" });
+    mocks.cancelTest.mockResolvedValue({ cancelled: true });
+    const ports = createDesktopEngineSettingsPorts();
+
+    await ports.testBackend!({
+      id: 4,
+      useDraft: false,
+      type: "",
+      name: "",
+      requestId: "req-row",
+    } as never);
+    await ports.cancelBackendTest!("req-row");
+
+    // 行内测试把配置读出来当草稿时，面板生成的 requestId 也要带上：取消按它找在跑的探测。
+    expect(mocks.testBackend.mock.calls[0][0].requestId).toBe("req-row");
+    expect(mocks.cancelTest.mock.calls[0][0]).toMatchObject({
+      requestId: "req-row",
+    });
   });
 });
 
@@ -355,7 +390,7 @@ describe("desktop 引擎配置 OpenClaw token 端口", () => {
     expect(clear).toBe(true);
   });
 
-  it("testOpenClawBackend 带上配置 id（让留空的 token 用本机存着的那一份），未保存的草稿 id 为 0", async () => {
+  it("testOpenClawBackend 单独带上配置 id（让留空的 token 用本机存着的那一份），未保存的草稿 id 为 0；草稿本身不带 id", async () => {
     mocks.testOpenClawProfile.mockResolvedValue({ ok: true });
     const ports = createDesktopEngineSettingsPorts();
 
@@ -365,7 +400,9 @@ describe("desktop 引擎配置 OpenClaw token 端口", () => {
     );
     const [id, draft, token] = mocks.testOpenClawProfile.mock.calls[0];
     expect(id).toBe(4);
-    expect(draft).toMatchObject({ id: 0, useDraft: true, type: "openclaw" });
+    expect(draft).toMatchObject({ type: "openclaw" });
+    expect(draft.id).toBeUndefined();
+    expect(draft.useDraft).toBeUndefined();
     expect(token).toBe("");
 
     await ports.testOpenClawBackend!(

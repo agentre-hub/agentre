@@ -35,7 +35,7 @@ func expectPeerSession41(deps *peerSessionTestDeps) {
 	ctx := context.Background()
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, ConversationID: convID(41), AgentID: 7, AgentStatus: "running"}, nil).AnyTimes()
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().List(ctx, int64(41)).Return(nil, nil).AnyTimes()
 }
 

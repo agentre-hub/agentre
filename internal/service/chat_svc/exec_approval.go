@@ -10,9 +10,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 )
 
 type ResolveExecApprovalRequest struct {
@@ -38,8 +38,12 @@ func (s *chatSvc) ResolveExecApproval(ctx context.Context, req *ResolveExecAppro
 	if err != nil || agent == nil {
 		return nil, i18n.NewError(ctx, code.AgentNotFound)
 	}
-	backend, err := agent_backend_repo.AgentBackend().Find(ctx, agent.AgentBackendID)
-	if err != nil || backend == nil {
+	// 审批投递给这条会话实际跑在的那个运行时：钉住的引擎配置与设备（sessionengine）。
+	backend, err := sessionengine.ForSession(ctx, session, agent)
+	if err != nil {
+		return nil, err
+	}
+	if backend == nil {
 		return nil, i18n.NewError(ctx, code.AgentBackendNotFound)
 	}
 	runner, err := s.selectRunner(ctx, backend, session.ID)

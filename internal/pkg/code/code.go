@@ -38,7 +38,7 @@ const (
 // Agent 后端 12000~12999
 const (
 	AgentBackendNotFound            = iota + 12000 // Agent 后端不存在
-	AgentBackendNameDuplicated                     // Agent 后端名称已存在
+	_                                              // 已随旧执行模型删除（编号保留，后面的码不改号）
 	AgentBackendInvalidType                        // Agent 后端类型不合法
 	AgentBackendTypeUnsupported                    // Agent 后端类型暂未支持
 	AgentBackendLLMProviderRequired                // builtin 后端必须绑定 LLM 供应商
@@ -180,7 +180,7 @@ const (
 	AgentDepartmentNotFound                // 指定的部门不存在
 	AgentDepartmentInactive                // 指定的部门已停用
 	AgentBackendRequired                   // 非 CEO Agent 必须绑定后端
-	AgentBackendInvalidRef                 // 引用的 backend 不存在或已停用
+	_                                      // 已随旧执行模型删除（编号保留，后面的码不改号）
 	AgentSystemImmutable                   // CEO 不能改部门 / 删 / Move
 	AgentParentNotFound                    // 指定的上级 Agent 不存在
 	AgentCircularReference                 // 上级 Agent 指向自身或形成环
@@ -209,9 +209,9 @@ const (
 	ChatAgentNoBackend                                // Agent 还没配置后端，对话前请先选择
 	ChatRemoteRunInterrupted                          // 远端 agentred 重启/会话已中断，本轮被打断（不是运行失败）
 	ChatRemoteDaemonUnreachable                       // 与远端 agentred 断连且重连未成功，本轮到此为止
-	ChatAgentNoAvailableExecTarget                    // Agent 的有序执行目标列表非空，但逐档判定全部不可用（R15）
-	ChatExecTargetOverrideUnavailable                 // 手动指定的执行目标此刻不可用，拒绝钉住（R15a）
-	ChatExecTargetOverrideNotInList                   // 手动指定的 agentBackendID 不在这个 Agent 的执行目标列表里
+	_                                                 // 已随旧执行模型删除（编号保留，后面的码不改号）
+	_                                                 // 已随旧执行模型删除（编号保留，后面的码不改号）
+	_                                                 // 已随旧执行模型删除（编号保留，后面的码不改号）
 	ChatBackendRemoteHermesUnavailable                // hermes 后端绑到了远端设备，但 hermes 不能派发到 agentred
 )
 
@@ -257,21 +257,20 @@ const (
 	ChatStopBgTaskUnknown                // 该后台任务缺少 CLI task_id（老会话）/ 已不在运行,无法停止
 )
 
-// Chat 执行目标逐档不可用说明 17120~（R15：全部不可用时逐档告诉用户为什么）
+// Chat 可对话 / 派发说明 17120~
 //
-// 这一段是**用户可见的正文**，不是错误码：它经 PickExecTarget 渲染进
-// ExecTargetNoneAvailableError.Error()、经 ListAgents / ListExecTargetAvailability
-// 落进 ChattableHint / Hint 字段透到前端。因此和其它文案一样必须两份语言都有。
+// 这一段是**用户可见的正文**，不是错误码：它经 ListAgents 落进 ChattableHint、经派发的
+// 逐设备原因透到前端。因此和其它文案一样必须两份语言都有。
 const (
-	ChatExecTargetLineFormat             = iota + 17120 // 逐档原因的行格式：序号 / backend id / 机器 / 原因
+	_                                    = iota + 17120 // 已随旧执行模型删除（编号保留，后面的码不改号）
 	ChatExecTargetDeviceLocal                           // 逐档原因里指代「当前这台桌面端」的机器名
-	ChatExecTargetDeviceRemote                          // 逐档原因里指代某台 agentred 的机器名（参数为 device id）
-	ChatExecTargetHintBackendGone                       // 这一档引用的 backend 已不存在
-	ChatExecTargetHintUnpaired                          // 本机没配对这台 agentred（R2b）
-	ChatExecTargetHintOffline                           // 已配对但这台 agentred 当前离线
-	ChatExecTargetHintDesktopNotRunning                 // 目标桌面端 App 没有运行（R2，与 agentred 离线区分）
-	ChatExecTargetHintLocalPathMissing                  // 本机没配这个项目的路径（决策 34）
-	ChatExecTargetHintRemotePathMissing                 // 那台 agentred 上没配这个项目的路径（决策 34）
+	_                                                   // 已随旧执行模型删除（编号保留，后面的码不改号）
+	_                                                   // 已随旧执行模型删除（编号保留，后面的码不改号）
+	_                                                   // 已随旧执行模型删除（编号保留，后面的码不改号）
+	_                                                   // 已随旧执行模型删除（编号保留，后面的码不改号）
+	_                                                   // 已随旧执行模型删除（编号保留，后面的码不改号）
+	_                                                   // 已随旧执行模型删除（编号保留，后面的码不改号）
+	_                                                   // 已随旧执行模型删除（编号保留，后面的码不改号）
 	ChatBackendHintActivateProvider                     // 后端关联的 LLM 供应商缺失 / 未激活
 	ChatBackendHintProviderTypeMismatch                 // 后端类型与激活的供应商类型不匹配
 	ChatBackendHintRemoteProviderMissing                // 远端 agentred 未配置该供应商
@@ -418,7 +417,7 @@ const (
 	ChatImportAgentNoBackend                        // 这个 Agent 还没配置后端
 	// 下面五条是**转录内的就地说明块**文案(不是错误):思维链 / 子代理内部过程 /
 	// 截断 / 未闭合工具调用 / 坏行。走 i18n.T 落进 NoticeBlock 的正文,同
-	// ChatExecTargetHint* 的用法。
+	// ChatBackendHint* 的用法。
 	ChatImportGapThinking
 	ChatImportGapSubagentInternals
 	ChatImportGapTruncated

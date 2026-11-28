@@ -4,13 +4,15 @@ import (
 	"context"
 	"time"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/activityrollup"
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/projectsync"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 )
 
 // ActivityRollup 交出这台电脑上按 (天 × 维度组合) 的会话计数。
@@ -22,16 +24,21 @@ import (
 // sinceDay 是闭区间下界("YYYY-MM-DD",按 timeZone 切),空串 = 有多少给多少。回填不是
 // 另一种模式,就是一次不带下界的调用。timeZone 由服务端给,解不开时落回 UTC。
 //
-// 三张查询表(Agent / 后端 / 项目)各读一次就够:它们在一次上报里不会变,而下面是「每个
+// 三张查询表(Agent / 引擎配置 / 项目)各读一次就够:它们在一次上报里不会变,而下面是「每个
 // Agent × 它的每条会话」两层循环,逐条回库就是几百次往返。
 func (s *chatSvc) ActivityRollup(ctx context.Context, sinceDay, timeZone string) ([]activityrollup.Bucket, error) {
 	agents, err := agent_repo.Agent().List(ctx)
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}
-	backendTypes, err := backendTypeByID(ctx)
+	engineTypes, err := engineTypeByID(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// 还没钉住引擎配置的会话(建好还没跑过一轮)按成员此刻生效的那份算,与会话头同一口径。
+	effective, err := sessionengine.EffectiveAll(ctx, agents)
+	if err != nil {
+		return nil, operationFailedWithCause(ctx, err)
 	}
 	projectSyncIDs, err := projectsync.ByProjectID(ctx)
 	if err != nil {
@@ -74,7 +81,7 @@ func (s *chatSvc) ActivityRollup(ctx context.Context, sinceDay, timeZone string)
 			LastMessageAt: session.LastMessageAt,
 			// 本地自增 id 换成账号级同步标识:对端拿本机主键毫无用处。
 			AgentSyncID:   agent.SyncID,
-			BackendType:   backendTypes[exec_target_svc.SessionBackendID(session, agent)],
+			BackendType:   sessionBackendType(session, effective[agent.ID], engineTypes),
 			ProviderKey:   session.ProviderKey,
 			ModelKey:      session.ModelKey,
 			ProjectSyncID: projectSyncIDs[session.ProjectID],
@@ -97,17 +104,28 @@ func dayStartMillis(day string, loc *time.Location) int64 {
 	return parsed.UnixMilli()
 }
 
-// backendTypeByID 把后端档位表压成 id → 类型 的查询表。缺档(被删了)时那一格解出空串,
-// 如实留空 —— 空是「这条会话说不出后端类型」,不是某个默认后端。
-func backendTypeByID(ctx context.Context) (map[int64]string, error) {
-	backends, err := agent_backend_repo.AgentBackend().List(ctx)
+// sessionBackendType 会话的运行时类型:钉住了引擎配置就是那份的(被删了解出空串,如实留空 ——
+// 空是「这条会话说不出后端类型」,不是某个默认后端);没钉住时是成员此刻生效的那份。
+func sessionBackendType(sess *chat_entity.Session, effective *agent_backend_entity.EngineProfile, engineTypes map[int64]string) string {
+	if sess.EngineProfileID > 0 {
+		return engineTypes[sess.EngineProfileID]
+	}
+	if effective == nil {
+		return ""
+	}
+	return effective.Type
+}
+
+// engineTypeByID 把引擎配置表压成 id → 运行时类型 的查询表。
+func engineTypeByID(ctx context.Context) (map[int64]string, error) {
+	profiles, err := agent_backend_repo.EngineProfile().List(ctx)
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}
-	out := make(map[int64]string, len(backends))
-	for _, backend := range backends {
-		if backend != nil {
-			out[backend.ID] = backend.Type
+	out := make(map[int64]string, len(profiles))
+	for _, p := range profiles {
+		if p != nil {
+			out[p.ID] = p.Type
 		}
 	}
 	return out, nil

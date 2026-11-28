@@ -71,7 +71,7 @@ func expectRunningPeerSession(t *testing.T, deps *peerSessionTestDeps, sess chat
 			return &cp, nil
 		}).AnyTimes()
 	deps.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	deps.backend.EXPECT().Find(gomock.Any(), int64(11)).Return(&agent_backend_entity.AgentBackend{
+	deps.engine.EXPECT().Find(gomock.Any(), int64(11)).Return(&agent_backend_entity.EngineProfile{
 		ID: 11, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE,
 	}, nil).AnyTimes()
 	deps.message.EXPECT().List(gomock.Any(), sess.ID).Return(nil, nil).AnyTimes()

@@ -14,7 +14,7 @@ import "@/i18n";
 const appMocks = vi.hoisted(() => ({
   ListLLMProviders: vi.fn(),
   ListLLMModels: vi.fn(),
-  ListCLIModels: vi.fn(),
+  ListEngineProfileCLIModels: vi.fn(),
   SetChatSessionCLIModel: vi.fn(),
   SetChatSessionModelTarget: vi.fn(),
   RemoteDeviceFingerprint: vi.fn(),
@@ -45,7 +45,7 @@ beforeEach(() => {
 const nativeSession = {
   boundProviderKey: "",
   boundModelKey: "",
-  backendId: 9,
+  engineProfileId: 9,
   boundCLIModel: "",
   sessionId: 42,
   persistedProviderKey: "",
@@ -60,7 +60,7 @@ describe("ProviderPill · CLI 自带模型覆盖三种 CLI 与远端执行", () 
   ])(
     "Given a local %s session on its CLI login, When the pill opens, Then the CLI's own models are offered and the follow-agent line names that CLI",
     async (backendType, cliName, value, label) => {
-      appMocks.ListCLIModels.mockResolvedValue({
+      appMocks.ListEngineProfileCLIModels.mockResolvedValue({
         models: [{ value, displayName: label, modelId: value }],
         effectiveValue: value,
         effectiveModelId: value,
@@ -86,15 +86,16 @@ describe("ProviderPill · CLI 自带模型覆盖三种 CLI 与远端执行", () 
       expect(
         within(popover).getByTestId("special-resolution"),
       ).toHaveTextContent(`${cliName} · ${label}`);
-      expect(appMocks.ListCLIModels).toHaveBeenCalledWith({
-        backendId: 9,
+      expect(appMocks.ListEngineProfileCLIModels).toHaveBeenCalledWith({
+        engineProfileId: 9,
+        device: "",
         refresh: false,
       });
     },
   );
 
-  it("Given a remote Claude Code session on the CLI login, When the pill opens, Then the CLI segment comes from that backend's device and the popover says where it runs", async () => {
-    appMocks.ListCLIModels.mockResolvedValue({
+  it("Given a remote Claude Code session on the CLI login, When the pill opens, Then the CLI segment comes from the pinned engine profile on the session's device and the popover says where it runs", async () => {
+    appMocks.ListEngineProfileCLIModels.mockResolvedValue({
       models: [
         { value: "sonnet", displayName: "Sonnet", modelId: "claude-sonnet" },
       ],
@@ -120,6 +121,12 @@ describe("ProviderPill · CLI 自带模型覆盖三种 CLI 与远端执行", () 
     expect(
       within(popover).getByTestId("remote-device-header"),
     ).toHaveTextContent("build-box");
+    // 目录取自会话钉住的引擎配置在它那台设备上的 CLI。
+    expect(appMocks.ListEngineProfileCLIModels).toHaveBeenCalledWith({
+      engineProfileId: 9,
+      device: "sha256:remote-box",
+      refresh: false,
+    });
     await user.click(within(popover).getByRole("option", { name: /^Sonnet/ }));
     expect(appMocks.SetChatSessionCLIModel).toHaveBeenCalledWith({
       sessionId: 42,
@@ -129,7 +136,7 @@ describe("ProviderPill · CLI 自带模型覆盖三种 CLI 与远端执行", () 
   });
 
   it("Given a running session whose new choice waits for the next turn, When the pill opens, Then the face shows old → new and the popover tags the model in use", async () => {
-    appMocks.ListCLIModels.mockResolvedValue({
+    appMocks.ListEngineProfileCLIModels.mockResolvedValue({
       models: [
         { value: "opus", displayName: "Opus", modelId: "claude-opus" },
         { value: "sonnet", displayName: "Sonnet", modelId: "claude-sonnet" },
@@ -199,7 +206,7 @@ describe("useProviderPill · 输入不变时身份稳定", () => {
     async (_name, overrides) => {
       appMocks.ListLLMProviders.mockResolvedValue({ items: PROVIDERS });
       appMocks.ListLLMModels.mockResolvedValue({ items: MODELS });
-      appMocks.ListCLIModels.mockResolvedValue({
+      appMocks.ListEngineProfileCLIModels.mockResolvedValue({
         models: [
           { value: "opus", displayName: "Opus", modelId: "claude-opus" },
         ],

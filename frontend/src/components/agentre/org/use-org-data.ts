@@ -8,7 +8,6 @@ import {
   DeleteAgent,
   DeleteAgentAvatar,
   DeleteDepartment,
-  ListAgentBackends,
   ListEngineProfiles,
   LoadOrg,
   MoveAgent,
@@ -48,7 +47,6 @@ type State = {
   error: string | null;
   departments: OrgDepartment[];
   agents: OrgAgent[];
-  backends: agent_backend_svc.BackendItem[];
   /** 引擎配置清单：成员 / 部门的引擎选择弹层与索引的按引擎配置筛选用。 */
   engineProfiles: agent_backend_svc.EngineProfileItem[];
   availableTools: string[];
@@ -59,7 +57,6 @@ const initialState: State = {
   error: null,
   departments: [],
   agents: [],
-  backends: [],
   engineProfiles: [],
   availableTools: [],
 };
@@ -71,9 +68,8 @@ export function useOrgData() {
 
   const reload = React.useCallback(async () => {
     try {
-      const [res, backendsRes, profiles] = await Promise.all([
+      const [res, profiles] = await Promise.all([
         LoadOrg(),
-        ListAgentBackends(),
         // 引擎配置清单读不到不拖垮整页：组织树照常显示，选择弹层只剩「跟随」。
         ListEngineProfiles().then(
           (r) => r?.items ?? [],
@@ -86,7 +82,6 @@ export function useOrgData() {
         error: null,
         departments: res.departments ?? [],
         agents: res.agents ?? [],
-        backends: backendsRes.items ?? [],
         engineProfiles: profiles,
         availableTools: res.availableTools ?? [],
       });

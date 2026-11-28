@@ -11,7 +11,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/llm_provider_svc"
 	"github.com/agentre-hub/agentre/internal/service/memory_svc"
 	"github.com/agentre-hub/agentre/internal/service/project_svc"
-	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 )
 
 //go:generate mockgen -source ports.go -destination mock_ctl_svc/mock_ports.go
@@ -68,34 +67,12 @@ type ProviderService interface {
 	PreviewModels(ctx context.Context, req *llm_provider_svc.PreviewModelsRequest) (*llm_provider_svc.PreviewModelsResponse, error)
 }
 
-// BackendService Agent 后端读写（agent_backend_svc）。OpenClaw 的 token 由它路由到后端
-// 绑定设备的钥匙串。
-type BackendService interface {
-	List(ctx context.Context, req *agent_backend_svc.ListBackendsRequest) (*agent_backend_svc.ListBackendsResponse, error)
-	Create(ctx context.Context, req *agent_backend_svc.CreateBackendRequest) (*agent_backend_svc.CreateBackendResponse, error)
-	CreateOpenClaw(ctx context.Context, req *agent_backend_svc.CreateBackendRequest, token string) (*agent_backend_svc.CreateBackendResponse, error)
-	Update(ctx context.Context, req *agent_backend_svc.UpdateBackendRequest) (*agent_backend_svc.UpdateBackendResponse, error)
-	UpdateOpenClaw(ctx context.Context, req *agent_backend_svc.UpdateBackendRequest, token string, clearToken bool) (*agent_backend_svc.UpdateBackendResponse, error)
-	Delete(ctx context.Context, req *agent_backend_svc.DeleteBackendRequest) (*agent_backend_svc.DeleteBackendResponse, error)
-}
-
 // EngineProfileService 引擎配置读写（agent_backend_svc.EngineProfile）：配置不带设备与凭据。
 type EngineProfileService interface {
 	Get(ctx context.Context, req *agent_backend_svc.GetEngineProfileRequest) (*agent_backend_svc.GetEngineProfileResponse, error)
 	Create(ctx context.Context, req *agent_backend_svc.CreateEngineProfileRequest) (*agent_backend_svc.CreateEngineProfileResponse, error)
 	Update(ctx context.Context, req *agent_backend_svc.UpdateEngineProfileRequest) (*agent_backend_svc.UpdateEngineProfileResponse, error)
 	Delete(ctx context.Context, req *agent_backend_svc.DeleteEngineProfileRequest) (*agent_backend_svc.DeleteEngineProfileResponse, error)
-}
-
-// DeviceDirectory 已配对设备目录（remote_device_svc），把后端的 --device 名字解析成指纹。
-type DeviceDirectory interface {
-	List(ctx context.Context) ([]*remote_device_svc.DeviceView, error)
-	// EnsureFromAccount 向 server 拉一次账号设备并收养（remote_device_svc.
-	// EnsureFromAccount，与 App.ServerListDevices 同一实现），带回账号里「本机
-	// 自己」那一行的展示名。deviceID 按名字在本地目录里找不到时调用它再重试一次
-	// List，不必等前端先打开过设备面板才认得出账号里已有、本机还没记录的
-	// agentred；selfName 命中时 --device 直接解析成本机（空指纹）。
-	EnsureFromAccount(ctx context.Context) (selfName string, ok bool, err error)
 }
 
 // MemoryService 记忆读写（memory_svc）。会话里的写入一律以 AI 写入者进行：只写它所属的
@@ -118,9 +95,7 @@ type servicePorts struct {
 	agents      func() AgentService
 	projects    func() ProjectService
 	providers   func() ProviderService
-	backends    func() BackendService
 	engines     func() EngineProfileService
-	devices     func() DeviceDirectory
 }
 
 func productionPorts() servicePorts {
@@ -129,8 +104,6 @@ func productionPorts() servicePorts {
 		agents:      func() AgentService { return agent_svc.Agent() },
 		projects:    func() ProjectService { return project_svc.Default() },
 		providers:   func() ProviderService { return llm_provider_svc.LLMProvider() },
-		backends:    func() BackendService { return agent_backend_svc.AgentBackend() },
 		engines:     func() EngineProfileService { return agent_backend_svc.EngineProfile() },
-		devices:     func() DeviceDirectory { return remote_device_svc.Default() },
 	}
 }

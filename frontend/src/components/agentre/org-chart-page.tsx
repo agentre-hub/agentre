@@ -31,7 +31,6 @@ export function OrgChartPage() {
     error,
     departments,
     agents,
-    backends,
     engineProfiles,
     availableTools,
     moveAgent,
@@ -327,7 +326,6 @@ export function OrgChartPage() {
         open={newAgentOpen}
         departments={departments}
         agents={agents}
-        backends={backends}
         defaultDepartmentId={newAgentParentDeptId}
         onSubmit={async (req) => {
           const res = await createAgent(

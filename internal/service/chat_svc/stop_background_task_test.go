@@ -63,9 +63,9 @@ func expectStopBgBackend(m *chatMocks, sessionID int64) {
 	m.session.EXPECT().Find(m.ctx, sessionID).Return(
 		&chat_entity.Session{ID: sessionID, AgentID: 7, Status: consts.ACTIVE}, nil)
 	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(
-		&agent_entity.Agent{ID: 7, AgentBackendID: 3, Status: consts.ACTIVE}, nil)
-	m.backend.EXPECT().Find(m.ctx, int64(3)).Return(
-		&agent_backend_entity.AgentBackend{ID: 3, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
+		&agent_entity.Agent{ID: 7, EngineProfileID: 3, Status: consts.ACTIVE}, nil)
+	m.engine.EXPECT().Find(m.ctx, int64(3)).Return(
+		&agent_backend_entity.EngineProfile{ID: 3, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
 }
 
 // TestStopBackgroundTask_NoOverlayButRuntimeKnowsTask 钉死缺陷现场(sess-3797:20 个

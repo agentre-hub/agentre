@@ -207,31 +207,6 @@ func (s *agentBackendSvc) BackendCredentialStatus(
 	}, nil
 }
 
-// saveOpenClawToken 把保存 / 清除 token 的意图落到后端绑定的那台设备上。
-// 失败由调用方回滚后端配置 —— 配置与凭据必须一起成立(决策 2)。
-func (s *agentBackendSvc) saveOpenClawToken(
-	ctx context.Context, backend *agent_backend_entity.AgentBackend, token string, clearToken bool,
-) error {
-	deviceID, remote, err := boundCredentialDevice(ctx, backend.DeviceFingerprint)
-	if err != nil {
-		return err
-	}
-	if !remote {
-		return s.writeLocalOpenClawToken(backendcred.OpenClawTokenAccount(backend.SyncID), token, clearToken)
-	}
-	if strings.TrimSpace(backend.SyncID) == "" {
-		return errOpenClawTokenSlotMissing
-	}
-	request := &agentrewire.OpenClawTokenSetRequest{SyncId: backend.SyncID, Clear: clearToken}
-	if !clearToken {
-		request.Token = token
-	}
-	if _, err := s.credentials().SetOpenClawToken(ctx, deviceID, request); err != nil {
-		return remoteCredentialError(ctx, deviceID, err)
-	}
-	return nil
-}
-
 // writeLocalOpenClawToken 写 / 删本机 keychain 上的一个 OpenClaw token 槽位。
 func (s *agentBackendSvc) writeLocalOpenClawToken(account, token string, clearToken bool) error {
 	store := s.secretStore()
@@ -247,57 +222,6 @@ func (s *agentBackendSvc) writeLocalOpenClawToken(account, token string, clearTo
 		return nil
 	default:
 		return store.Set(account, token)
-	}
-}
-
-// clearCredentialOnBoundDevice 是删除后端时的凭据清理:**尽力而为**。
-//
-// 绑定设备离线、清不掉、甚至已经不在账号里,删除照样成立(规格「删除后端」);残留的
-// 凭据不再被任何后端引用,留着也伤不到谁,比为它挡下一次删除要好。
-func (s *agentBackendSvc) clearCredentialOnBoundDevice(ctx context.Context, backend *agent_backend_entity.AgentBackend) {
-	if backend == nil {
-		return
-	}
-	deviceID, remote, err := boundCredentialDevice(ctx, backend.DeviceFingerprint)
-	if err != nil {
-		logger.Ctx(ctx).Warn("agent_backend_svc.clearCredentialOnBoundDevice: bound device unresolved; leaving the credential",
-			zap.Int64("id", backend.ID), zap.Error(err))
-		return
-	}
-	if !remote {
-		// 本机路径原样:OpenClaw 的槽位在删除前就清掉了(可回滚),这里只剩 Hermes。
-		s.deleteHermesCredential(ctx, backend)
-		return
-	}
-	switch {
-	case backend.IsOpenClaw():
-		if strings.TrimSpace(backend.SyncID) == "" {
-			return
-		}
-		if _, err := s.credentials().SetOpenClawToken(ctx, deviceID, &agentrewire.OpenClawTokenSetRequest{
-			SyncId: backend.SyncID, Clear: true,
-		}); err != nil {
-			logger.Ctx(ctx).Warn("agent_backend_svc.clearCredentialOnBoundDevice: openclaw token clear failed",
-				zap.Int64("id", backend.ID), zap.Int64("deviceId", deviceID), zap.Error(err))
-		}
-	case backend.IsHermes():
-		base, err := agent_backend_entity.NormalizeHermesURL(backend.HermesURL)
-		if err != nil || base == "" {
-			return
-		}
-		inUse, err := hermesURLUsedByAnotherBackendOn(ctx, backend.ID, base, backend.DeviceFingerprint)
-		if err != nil {
-			logger.Ctx(ctx).Warn("agent_backend_svc.clearCredentialOnBoundDevice: cannot list backends; keeping the shared hermes login",
-				zap.Int64("id", backend.ID), zap.Error(err))
-			return
-		}
-		if inUse {
-			return
-		}
-		if _, err := s.credentials().HermesLogout(ctx, deviceID, &agentrewire.HermesLogoutRequest{HermesUrl: base}); err != nil {
-			logger.Ctx(ctx).Warn("agent_backend_svc.clearCredentialOnBoundDevice: hermes logout failed",
-				zap.Int64("id", backend.ID), zap.Int64("deviceId", deviceID), zap.Error(err))
-		}
 	}
 }
 
@@ -396,7 +320,7 @@ func (p *LocalBackendCredentials) Status(
 			return response, nil
 		}
 		response.HermesLoggedIn = true
-		// 展示身份存在后端行上(桌面端没有 agentred 那份 state.json),按 URL 找一条。
+		// 展示身份存在引擎配置上(桌面端没有 agentred 那份 state.json),按 URL 找一份。
 		if provider, userID, ok := localHermesIdentity(ctx, base); ok {
 			response.HermesProvider = provider
 			response.HermesUserId = userID
@@ -596,16 +520,16 @@ func (s *agentBackendSvc) hasSecret(account string) bool {
 	return err == nil
 }
 
-// localHermesIdentity 找一条绑在本机、指向这个 serve 的后端行,取它的展示身份。
-// 桌面端的 provider / userId 写在后端行上,凭据本身只在 keychain。
+// localHermesIdentity 找一份指向这个 serve 的 Hermes 引擎配置,取它的展示身份。桌面端的
+// provider / userId 写在引擎配置上,凭据本身只在 keychain。
 func localHermesIdentity(ctx context.Context, base string) (string, string, bool) {
-	rows, err := agent_backend_repo.AgentBackend().List(ctx)
+	rows, err := agent_backend_repo.EngineProfile().List(ctx)
 	if err != nil {
-		logger.Ctx(ctx).Warn("agent_backend_svc.localHermesIdentity: cannot list backends", zap.Error(err))
+		logger.Ctx(ctx).Warn("agent_backend_svc.localHermesIdentity: cannot list engine profiles", zap.Error(err))
 		return "", "", false
 	}
 	for _, row := range rows {
-		if row == nil || !row.IsHermes() || remote_device_svc.TargetsAnotherMachine(row.DeviceFingerprint) {
+		if row == nil || agent_backend_entity.BackendType(row.Type) != agent_backend_entity.TypeHermes {
 			continue
 		}
 		if other, err := agent_backend_entity.NormalizeHermesURL(row.HermesURL); err != nil || other != base {

@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from "vitest";
  */
 const mocks = vi.hoisted(() => ({
   listEngineProfiles: vi.fn(),
-  fingerprint: vi.fn(),
   listHermesProviders: vi.fn(),
   loginHermes: vi.fn(),
   logoutHermes: vi.fn(),
@@ -15,7 +14,6 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../../../wailsjs/go/app/App", () => ({
   ListEngineProfiles: mocks.listEngineProfiles,
-  RemoteDeviceFingerprint: mocks.fingerprint,
   ListHermesAuthProviders: mocks.listHermesProviders,
   LoginHermesBackend: mocks.loginHermes,
   LogoutHermesBackend: mocks.logoutHermes,
@@ -82,7 +80,7 @@ describe("desktop 后端的 hermes 字段", () => {
     });
     expect(result).toEqual({ provider: "basic", userId: "user-7" });
 
-    await ports.logoutHermesBackend?.({ id: 2, url: "http://10.0.0.8:9119" });
+    await ports.logoutHermesBackend?.({ url: "http://10.0.0.8:9119" });
     expect(mocks.logoutHermes).toHaveBeenCalledTimes(1);
   });
 
@@ -104,27 +102,22 @@ describe("desktop 后端的 hermes 字段", () => {
   });
 });
 
-// 后端绑定设备可以不是本机：这五个操作都要把 deviceId 原样带给对应的 Wails
-// 绑定，桌面端不能自己揣着不转（task 3 已经在 Go 侧加了这个字段，这里补前端
-// 那一半的路由）。
-describe("desktop 凭据操作携带绑定设备", () => {
-  it("列提供方把 deviceId 传给 Wails 绑定", async () => {
+// 引擎配置不属于某台设备，凭据只存在本机上：这几个操作都落在本机（deviceId 为空），
+// 退出登录只按 URL（引擎配置 id 与旧后端 id 不是同一个空间）。
+describe("desktop 凭据操作落在本机", () => {
+  it("列提供方按本机查", async () => {
     mocks.listHermesProviders.mockResolvedValue({ providers: [] });
 
     await createDesktopEngineSettingsPorts().listHermesAuthProviders?.(
       "http://10.0.0.8:9119",
-      "sha256:remote-daemon",
     );
 
     expect(mocks.listHermesProviders).toHaveBeenCalledWith(
-      expect.objectContaining({
-        url: "http://10.0.0.8:9119",
-        deviceId: "sha256:remote-daemon",
-      }),
+      expect.objectContaining({ url: "http://10.0.0.8:9119", deviceId: "" }),
     );
   });
 
-  it("登录把 deviceId 传给 Wails 绑定", async () => {
+  it("登录落在本机", async () => {
     mocks.loginHermes.mockResolvedValue({ provider: "basic", userId: "u" });
 
     await createDesktopEngineSettingsPorts().loginHermesBackend?.({
@@ -132,34 +125,28 @@ describe("desktop 凭据操作携带绑定设备", () => {
       provider: "basic",
       username: "alice",
       password: "secret",
-      deviceId: "sha256:remote-daemon",
     });
 
     expect(mocks.loginHermes).toHaveBeenCalledWith(
-      expect.objectContaining({ deviceId: "sha256:remote-daemon" }),
+      expect.objectContaining({ url: "http://10.0.0.8:9119", deviceId: "" }),
     );
   });
 
-  it("登出把 deviceId 传给 Wails 绑定", async () => {
+  it("登出只按 URL、落在本机，不带配置 id", async () => {
     mocks.logoutHermes.mockResolvedValue({});
 
     await createDesktopEngineSettingsPorts().logoutHermesBackend?.({
-      id: 2,
       url: "http://10.0.0.8:9119",
-      deviceId: "sha256:remote-daemon",
     });
 
-    // 引擎配置 id 与旧后端 id 不是同一个空间：只按 URL 退出。
-    expect(mocks.logoutHermes).toHaveBeenCalledWith(
-      expect.objectContaining({
-        id: 0,
-        url: "http://10.0.0.8:9119",
-        deviceId: "sha256:remote-daemon",
-      }),
+    const request = mocks.logoutHermes.mock.calls[0][0];
+    expect(request).toEqual(
+      expect.objectContaining({ url: "http://10.0.0.8:9119", deviceId: "" }),
     );
+    expect(request.id).toBeUndefined();
   });
 
-  it("凭据状态查询把 type/syncId/hermesUrl/deviceId 传给 Wails 绑定，并去掉包装", async () => {
+  it("凭据状态查询按 type/syncId/hermesUrl 查本机，并去掉包装", async () => {
     mocks.getBackendCredentialStatus.mockResolvedValue({
       openClawTokenSaved: true,
       hermesLoggedIn: false,
@@ -171,7 +158,6 @@ describe("desktop 凭据操作携带绑定设备", () => {
       await createDesktopEngineSettingsPorts().backendCredentialStatus?.({
         type: "openclaw",
         syncId: "sync-1",
-        deviceId: "sha256:remote-daemon",
       });
 
     expect(mocks.getBackendCredentialStatus).toHaveBeenCalledWith(
@@ -179,7 +165,7 @@ describe("desktop 凭据操作携带绑定设备", () => {
         type: "openclaw",
         syncId: "sync-1",
         hermesUrl: "",
-        deviceId: "sha256:remote-daemon",
+        deviceId: "",
       }),
     );
     expect(status).toEqual({

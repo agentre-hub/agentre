@@ -24,7 +24,7 @@ import {
   TerminalClose,
   TerminalRunCommand,
 } from "../../../../wailsjs/go/app/App";
-import type { chat_svc, exec_target_svc } from "../../../../wailsjs/go/models";
+import type { chat_svc, dispatch_svc } from "../../../../wailsjs/go/models";
 
 type ChatAgentItem = chat_svc.ChatAgentItem;
 
@@ -119,9 +119,7 @@ function useLocalCommandLauncher({
   const commandScopeTargetCwd =
     commandScopeSessionId > 0 ? (session?.cwd ?? "") : composerCwd;
   const commandScopeTargetDeviceId =
-    commandScopeSessionId > 0
-      ? (session?.deviceID ?? "")
-      : (newSessionAgent?.deviceID ?? "");
+    commandScopeSessionId > 0 ? (session?.deviceID ?? "") : "";
   const commandScopeTargetProjectId =
     commandScopeSessionId > 0
       ? (session?.projectId ?? 0)
@@ -131,7 +129,7 @@ function useLocalCommandLauncher({
     setLocalCommandHistoryScope(undefined);
     if (commandScopeSessionId <= 0 && commandScopeAgentId <= 0) return;
 
-    const request: exec_target_svc.ResolveLocalCommandScopeRequest = {
+    const request: dispatch_svc.ScopeRequest = {
       sessionId: commandScopeSessionId,
       agentId: commandScopeAgentId,
       projectId: commandScopeProjectId,

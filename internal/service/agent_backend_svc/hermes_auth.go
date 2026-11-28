@@ -5,18 +5,12 @@ import (
 	"strings"
 
 	"github.com/cago-frame/cago/pkg/i18n"
-	"github.com/cago-frame/cago/pkg/logger"
-	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/hermes"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
-	"github.com/agentre-hub/agentre/internal/service/sync_svc"
-	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -189,39 +183,15 @@ func (s *agentBackendSvc) LoginHermes(ctx context.Context, req *LoginHermesReque
 	return &LoginHermesResponse{Provider: identity.Provider, UserID: identity.UserID}, nil
 }
 
-// LogoutHermes drops the stored credential for the serve and clears the two
-// display fields on a saved backend. Credentials are keyed by URL, so every
-// backend pointing at the same serve shares the logout.
+// LogoutHermes drops the stored credential for the serve on the given device.
+// Credentials are keyed by URL, so every engine profile pointing at the same serve
+// shares the logout.
 func (s *agentBackendSvc) LogoutHermes(ctx context.Context, req *LogoutHermesRequest) (*LogoutHermesResponse, error) {
 	if req == nil {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
 	rawURL := strings.TrimSpace(req.URL)
 	device := devicefp.Carrier(strings.TrimSpace(req.DeviceID))
-	if req.ID > 0 {
-		row, err := agent_backend_repo.AgentBackend().Find(ctx, req.ID)
-		if err != nil {
-			return nil, err
-		}
-		if row == nil {
-			return nil, i18n.NewError(ctx, code.AgentBackendNotFound)
-		}
-		if strings.TrimSpace(row.HermesURL) != "" {
-			rawURL = row.HermesURL
-		}
-		// 保存行上的绑定设备说了算:凭据在那台机器上,与请求里带的草稿设备无关。
-		device = row.DeviceFingerprint
-		if strings.TrimSpace(row.HermesAuthProvider) != "" || strings.TrimSpace(row.HermesUserID) != "" {
-			row.HermesAuthProvider = ""
-			row.HermesUserID = ""
-			row.Updatetime = s.now()
-			if err := agent_backend_repo.AgentBackend().Update(ctx, row); err != nil {
-				return nil, err
-			}
-			sync_svc.NotifyUpdate(ctx, syncwire.KindAgentBackend, row.ID, row.SyncMeta)
-			sync_svc.NotifyConfigChanged(syncwire.KindAgentBackend)
-		}
-	}
 	if base, err := agent_backend_entity.NormalizeHermesURL(rawURL); err == nil && base != "" {
 		deviceID, remote, err := boundCredentialDevice(ctx, device)
 		if err != nil {
@@ -239,65 +209,4 @@ func (s *agentBackendSvc) LogoutHermes(ctx context.Context, req *LogoutHermesReq
 		}
 	}
 	return &LogoutHermesResponse{}, nil
-}
-
-// deleteHermesCredential is the delete-backend hook. The credential is keyed by
-// URL and shared by every backend on this device pointing at the same serve, so
-// it is cleared only when no remaining local backend still uses that URL. It is
-// best-effort: a failure is logged and never blocks the delete, and when the
-// remaining backends cannot be listed the login is kept rather than risk logging
-// out another backend (a leftover credential is harmless).
-func (s *agentBackendSvc) deleteHermesCredential(ctx context.Context, backend *agent_backend_entity.AgentBackend) {
-	if backend == nil || !backend.IsHermes() || strings.TrimSpace(backend.HermesURL) == "" {
-		return
-	}
-	base, err := agent_backend_entity.NormalizeHermesURL(backend.HermesURL)
-	if err != nil {
-		return
-	}
-	inUse, err := hermesURLUsedByAnotherBackendOn(ctx, backend.ID, base, backend.DeviceFingerprint)
-	if err != nil {
-		logger.Ctx(ctx).Warn("agent_backend delete: cannot list backends; keeping the shared hermes login",
-			zap.Int64("id", backend.ID), zap.Error(err))
-		return
-	}
-	if inUse {
-		return
-	}
-	if err := s.credentialStore().Logout(base); err != nil {
-		logger.Ctx(ctx).Warn("agent_backend delete: hermes keychain delete failed; the credential is keyed by URL, so a leak is harmless",
-			zap.Int64("id", backend.ID), zap.Error(err))
-	}
-}
-
-// hermesURLUsedByAnotherBackendOn reports whether an active Hermes backend other
-// than deletedID, bound to the same device, points at the normalized URL. The
-// question is per device because the credential is: one serve, one device, one
-// login (decision 5), and logging out would hit every backend sharing it.
-func hermesURLUsedByAnotherBackendOn(
-	ctx context.Context, deletedID int64, base string, device devicefp.Carrier,
-) (bool, error) {
-	rows, err := agent_backend_repo.AgentBackend().List(ctx)
-	if err != nil {
-		return false, err
-	}
-	for _, row := range rows {
-		if row == nil || row.ID == deletedID || !row.IsHermes() ||
-			!sameBoundDevice(row.DeviceFingerprint, device) {
-			continue
-		}
-		if other, err := agent_backend_entity.NormalizeHermesURL(row.HermesURL); err == nil && other == base {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-// sameBoundDevice 判断两个后端是否绑在同一台设备上。空指纹与本机指纹都读作「本机」
-// (R13 认领前后的两种写法),其余按指纹逐字比。
-func sameBoundDevice(a, b devicefp.Carrier) bool {
-	if !remote_device_svc.TargetsAnotherMachine(a) && !remote_device_svc.TargetsAnotherMachine(b) {
-		return true
-	}
-	return a == b
 }

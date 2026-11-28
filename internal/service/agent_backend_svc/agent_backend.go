@@ -24,12 +24,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/pkg/openclawgateway"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
-	"github.com/agentre-hub/agentre/internal/service/sync_svc"
-	"github.com/agentre-hub/agentre/pkg/syncwire"
 
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -49,30 +45,14 @@ var errOpenClawTokenSlotMissing = errors.New("openclaw token slot requires a bac
 
 // AgentBackendSvc Agent 后端应用服务。
 type AgentBackendSvc interface {
-	ListCLIModels(ctx context.Context, req *ListCLIModelsRequest) (*ListCLIModelsResponse, error)
-	// ListEngineProfileCLIModels 是 ListCLIModels 的引擎配置形态：按配置 × 设备查 CLI 目录。
+	// ListEngineProfileCLIModels 按引擎配置 × 设备查 CLI 模型目录。
 	ListEngineProfileCLIModels(ctx context.Context, req *ListEngineProfileCLIModelsRequest) (*ListCLIModelsResponse, error)
-	List(ctx context.Context, req *ListBackendsRequest) (*ListBackendsResponse, error)
-	Create(ctx context.Context, req *CreateBackendRequest) (*CreateBackendResponse, error)
-	CreateOpenClaw(ctx context.Context, req *CreateBackendRequest, token string) (*CreateBackendResponse, error)
-	Update(ctx context.Context, req *UpdateBackendRequest) (*UpdateBackendResponse, error)
-	UpdateOpenClaw(ctx context.Context, req *UpdateBackendRequest, token string, clearToken bool) (*UpdateBackendResponse, error)
-	Delete(ctx context.Context, req *DeleteBackendRequest) (*DeleteBackendResponse, error)
-	// BackendCredentialStatus 查询一个后端在它绑定设备上的凭据状态(存没存 / 登录成谁)。
+	// BackendCredentialStatus 查询一份草稿在某台设备上的凭据状态(存没存 / 登录成谁)。
 	BackendCredentialStatus(ctx context.Context, req *BackendCredentialStatusRequest) (*BackendCredentialStatusResponse, error)
+	// Test 测试一份草稿(引擎配置编辑框里的设置,叠上要试的设备)。
 	Test(ctx context.Context, req *TestBackendRequest) (*TestBackendResponse, error)
-	TestOpenClaw(ctx context.Context, req *TestBackendRequest, token string) (*TestBackendResponse, error)
 	CancelTest(ctx context.Context, req *CancelTestBackendRequest) (*CancelTestBackendResponse, error)
 	ResolveCLIPath(ctx context.Context, req *ResolveCLIPathRequest) (*ResolveCLIPathResponse, error)
-	ScanAndCreateAgentBackends(ctx context.Context, req *ScanAndCreateAgentBackendsRequest) (*ScanAndCreateAgentBackendsResponse, error)
-	// ReclaimTombstonedBackends 回收无人引用且超过保留期的后端墓碑(决策 24)。
-	ReclaimTombstonedBackends(ctx context.Context, req *ReclaimTombstonedBackendsRequest) (*ReclaimTombstonedBackendsResponse, error)
-	// SurveyDanglingBackendReferences 巡检指向非 ACTIVE 后端的会话/执行目标引用，
-	// 只报出、不擅自改写(决策 24)。
-	SurveyDanglingBackendReferences(ctx context.Context, req *SurveyDanglingBackendReferencesRequest) (*SurveyDanglingBackendReferencesResponse, error)
-	GetCLIOverlay(ctx context.Context, req *GetCLIOverlayRequest) (*GetCLIOverlayResponse, error)
-	SetCLIOverlay(ctx context.Context, req *SetCLIOverlayRequest) (*SetCLIOverlayResponse, error)
-	ListCLIOverlays(ctx context.Context, req *ListCLIOverlaysRequest) (*ListCLIOverlaysResponse, error)
 	// Hermes gated serve 认证（只存 refresh token）。
 	ListHermesAuthProviders(ctx context.Context, req *ListHermesAuthProvidersRequest) (*ListHermesAuthProvidersResponse, error)
 	LoginHermes(ctx context.Context, req *LoginHermesRequest) (*LoginHermesResponse, error)
@@ -126,343 +106,8 @@ func RegisterGateway(g httpgateway.TokenIssuer) {
 // AgentBackend 取默认服务单例。
 func AgentBackend() AgentBackendSvc { return defaultAgentBackend }
 
-// ListCLIOverlays exposes only non-sensitive status data for all account
-// overlays. Absolute paths stay behind GetCLIOverlay's desktop-only seam.
-//
-// Saving a backend identity (Create / Update) writes **no** overlay row: the
-// executable path travels on its own per-(backend, device) seam, SetCLIOverlay,
-// and the editor calls it only when the user actually changed the path. Folding
-// it into the identity write made that rule inert — the editor sends the whole
-// draft on save, so a rename alone wrote the path back and reverted whatever
-// another device had set on that row in between. The browser host routes it
-// through the same seam only (enginePorts.ts), so there is one writer on both.
-
-func (s *agentBackendSvc) ListCLIOverlays(ctx context.Context, _ *ListCLIOverlaysRequest) (*ListCLIOverlaysResponse, error) {
-	rows, err := agent_backend_repo.AgentBackend().ListCLIOverlays(ctx)
-	if err != nil {
-		return nil, err
-	}
-	items := make([]*CLIOverlayItem, 0, len(rows))
-	for _, row := range rows {
-		if row == nil {
-			continue
-		}
-		status := "path"
-		if row.CLIPath != "" {
-			status = "recognized"
-		}
-		items = append(items, &CLIOverlayItem{BackendSyncID: row.BackendSyncID, Fingerprint: row.AgentredFingerprint, Status: status})
-	}
-	return &ListCLIOverlaysResponse{Items: items}, nil
-}
-
-// GetCLIOverlay reads the overlay row for req.DeviceID (empty = this
-// installation's own fingerprint). Missing and empty both mean PATH.
-func (s *agentBackendSvc) GetCLIOverlay(ctx context.Context, req *GetCLIOverlayRequest) (*GetCLIOverlayResponse, error) {
-	if req == nil || strings.TrimSpace(req.BackendSyncID) == "" {
-		return nil, i18n.NewError(ctx, code.InvalidParameter)
-	}
-	deviceID := devicefp.Carrier(strings.TrimSpace(req.DeviceID))
-	if deviceID == "" && remote_device_svc.Default() == nil {
-		return &GetCLIOverlayResponse{Status: "path"}, nil
-	}
-	fingerprint, err := normalizeDeviceID(deviceID)
-	if err != nil {
-		return nil, err
-	}
-	overlay, err := agent_backend_repo.AgentBackend().FindCLIOverlay(ctx, req.BackendSyncID, fingerprint)
-	if err != nil {
-		return nil, err
-	}
-	if overlay == nil || overlay.CLIPath == "" {
-		return &GetCLIOverlayResponse{Status: "path"}, nil
-	}
-	return &GetCLIOverlayResponse{CLIPath: overlay.CLIPath, Status: "recognized"}, nil
-}
-
-// SetCLIOverlay writes the overlay row for req.DeviceID (empty = this
-// installation's own fingerprint). The caller keeps editing a backend
-// identity through the normal API; this method is the per-device overlay seam.
-func (s *agentBackendSvc) SetCLIOverlay(ctx context.Context, req *SetCLIOverlayRequest) (*SetCLIOverlayResponse, error) {
-	if req == nil || strings.TrimSpace(req.BackendSyncID) == "" {
-		return nil, i18n.NewError(ctx, code.InvalidParameter)
-	}
-	deviceID := devicefp.Carrier(strings.TrimSpace(req.DeviceID))
-	if deviceID == "" && remote_device_svc.Default() == nil {
-		return nil, errors.New("remote device service unavailable")
-	}
-	fingerprint, err := normalizeDeviceID(deviceID)
-	if err != nil {
-		return nil, err
-	}
-	overlay, err := agent_backend_repo.AgentBackend().FindCLIOverlay(ctx, req.BackendSyncID, fingerprint)
-	if err != nil {
-		return nil, err
-	}
-	if overlay == nil {
-		overlay = &agent_backend_entity.CLIOverlay{
-			BackendSyncID: req.BackendSyncID, AgentredFingerprint: fingerprint,
-			CLIPath: strings.TrimSpace(req.CLIPath), Status: consts.ACTIVE,
-		}
-		if err := agent_backend_repo.AgentBackend().CreateCLIOverlay(ctx, overlay); err != nil {
-			return nil, err
-		}
-		sync_svc.NotifyCreate(ctx, syncwire.KindAgentBackendCLI, overlay.ID, overlay.SyncMeta)
-	} else {
-		overlay.CLIPath = strings.TrimSpace(req.CLIPath)
-		if err := agent_backend_repo.AgentBackend().UpdateCLIOverlay(ctx, overlay); err != nil {
-			return nil, err
-		}
-		sync_svc.NotifyUpdate(ctx, syncwire.KindAgentBackendCLI, overlay.ID, overlay.SyncMeta)
-	}
-	// 覆盖路径是后端文档的一部分（cliPath），刷的是后端设置。
-	sync_svc.NotifyConfigChanged(syncwire.KindAgentBackend)
-	status := "path"
-	if overlay.CLIPath != "" {
-		status = "recognized"
-	}
-	return &SetCLIOverlayResponse{CLIPath: overlay.CLIPath, Status: status}, nil
-}
-
-func (s *agentBackendSvc) List(ctx context.Context, _ *ListBackendsRequest) (*ListBackendsResponse, error) {
-	rows, err := agent_backend_repo.AgentBackend().List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]int64, 0, len(rows))
-	providerKeySet := make(map[string]struct{}, len(rows))
-	for _, row := range rows {
-		ids = append(ids, row.ID)
-		// LLMProviderKey == "" 表示 claudecode/codex 后端走 CLI 自身登录，无需查 provider。
-		if key := row.LLMProviderKey; key != "" {
-			providerKeySet[key] = struct{}{}
-		}
-	}
-	counts, err := agent_repo.Agent().CountByBackends(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	// 查询条数与行数无关（要求 19）：provider 一次取齐。不过滤 status —— 软删的 provider
-	// 仍显示名字、Active=false（决策 7），与逐行 FindByKey 同口径。
-	providers := map[string]*llm_provider_entity.LLMProvider{}
-	if len(providerKeySet) > 0 {
-		providers, err = llm_provider_repo.LLMProvider().ListByKeysAnyStatus(ctx, slices.Collect(maps.Keys(providerKeySet)))
-		if err != nil {
-			return nil, err
-		}
-	}
-	lookup := prefetchItemLookup(ctx, rows, providers)
-	items := make([]*BackendItem, 0, len(rows))
-	for _, row := range rows {
-		item := s.buildItem(row, providers[row.LLMProviderKey], lookup)
-		item.AgentCount = counts[row.ID]
-		items = append(items, item)
-	}
-	return &ListBackendsResponse{Items: items}, nil
-}
-
-func (s *agentBackendSvc) Create(ctx context.Context, req *CreateBackendRequest) (*CreateBackendResponse, error) {
-	return s.create(ctx, req, "", false)
-}
-
-// CreateOpenClaw receives token as a transient method argument instead of a
-// Wails DTO field. The token is persisted only after the backend has a stable ID.
-func (s *agentBackendSvc) CreateOpenClaw(ctx context.Context, req *CreateBackendRequest, token string) (*CreateBackendResponse, error) {
-	return s.create(ctx, req, token, true)
-}
-
-func (s *agentBackendSvc) create(ctx context.Context, req *CreateBackendRequest, token string, requireOpenClaw bool) (*CreateBackendResponse, error) {
-	if req == nil {
-		return nil, i18n.NewError(ctx, code.InvalidParameter)
-	}
-	routes, err := marshalRouteTargets(req.ModelRoutes)
-	if err != nil {
-		return nil, i18n.NewError(ctx, code.AgentBackendUnknownAlias)
-	}
-	now := s.now()
-	b := &agent_backend_entity.AgentBackend{
-		Type:                  strings.TrimSpace(req.Type),
-		Name:                  strings.TrimSpace(req.Name),
-		LLMProviderKey:        strings.TrimSpace(req.LLMProviderKey),
-		LLMModelKey:           strings.TrimSpace(req.LLMModelKey),
-		ModelRoutes:           routes,
-		Sandbox:               strings.TrimSpace(req.Sandbox),
-		Approval:              strings.TrimSpace(req.Approval),
-		EnvJSON:               strings.TrimSpace(req.EnvJSON),
-		ReasoningEffort:       strings.TrimSpace(req.ReasoningEffort),
-		DefaultPermissionMode: strings.TrimSpace(req.DefaultPermissionMode),
-		DefaultModel:          strings.TrimSpace(req.DefaultModel),
-		OpenClawGatewayURL:    strings.TrimSpace(req.OpenClawGatewayURL),
-		OpenClawAgentID:       strings.TrimSpace(req.OpenClawAgentID),
-		OpenClawDefaultModel:  strings.TrimSpace(req.OpenClawDefaultModel),
-		OpenClawSessionMode:   strings.TrimSpace(req.OpenClawSessionMode),
-		HermesURL:             strings.TrimSpace(req.HermesURL),
-		HermesAuthProvider:    strings.TrimSpace(req.HermesAuthProvider),
-		HermesUserID:          strings.TrimSpace(req.HermesUserID),
-		ACPCommand:            strings.TrimSpace(req.ACPCommand),
-		ACPArgs:               append([]string(nil), req.ACPArgs...),
-		DeviceFingerprint:     devicefp.Carrier(strings.TrimSpace(req.DeviceID)),
-		Status:                consts.ACTIVE,
-		Createtime:            now,
-		Updatetime:            now,
-	}
-	var deviceErr error
-	b.DeviceFingerprint, deviceErr = normalizeDeviceID(b.DeviceFingerprint)
-	if deviceErr != nil {
-		return nil, deviceErr
-	}
-	if requireOpenClaw && !b.IsOpenClaw() {
-		return nil, i18n.NewError(ctx, code.AgentBackendInvalidType)
-	}
-	if err := normalizeTypeSettings(ctx, b); err != nil {
-		return nil, err
-	}
-	if err := b.Check(ctx); err != nil {
-		return nil, err
-	}
-	if err := s.validateDeviceID(ctx, b.DeviceFingerprint); err != nil {
-		return nil, err
-	}
-
-	dup, err := agent_backend_repo.AgentBackend().FindByName(ctx, b.Name)
-	if err != nil {
-		return nil, err
-	}
-	if dup != nil {
-		return nil, i18n.NewError(ctx, code.AgentBackendNameDuplicated)
-	}
-
-	provider, err := s.resolveProviderForSave(ctx, b)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.validateRouteProviders(ctx, b); err != nil {
-		return nil, err
-	}
-
-	if err := agent_backend_repo.AgentBackend().Create(ctx, b); err != nil {
-		return nil, err
-	}
-	if b.IsOpenClaw() && token != "" {
-		// token 写到后端绑定的那台设备上(本机 keychain 或那台 agentred)。写不进去就
-		// 把刚落的行撤回来:一个「配置在、凭据不在」的后端只会在下一次对话时才暴露。
-		if err := s.saveOpenClawToken(ctx, b, token, false); err != nil {
-			rollbackErr := agent_backend_repo.AgentBackend().Delete(ctx, b.ID)
-			return nil, errors.Join(err, rollbackErr)
-		}
-	}
-	sync_svc.NotifyCreate(ctx, syncwire.KindAgentBackend, b.ID, b.SyncMeta)
-	sync_svc.NotifyConfigChanged(syncwire.KindAgentBackend)
-	return &CreateBackendResponse{Item: s.toItem(ctx, b, provider)}, nil
-}
-
-func (s *agentBackendSvc) Update(ctx context.Context, req *UpdateBackendRequest) (*UpdateBackendResponse, error) {
-	return s.update(ctx, req, "", false, false)
-}
-
-// UpdateOpenClaw changes non-sensitive config and applies an explicit secret
-// intent. Empty token with clearToken=false preserves the existing keychain item.
-func (s *agentBackendSvc) UpdateOpenClaw(ctx context.Context, req *UpdateBackendRequest, token string, clearToken bool) (*UpdateBackendResponse, error) {
-	return s.update(ctx, req, token, clearToken, true)
-}
-
-func (s *agentBackendSvc) update(ctx context.Context, req *UpdateBackendRequest, token string, clearToken, requireOpenClaw bool) (*UpdateBackendResponse, error) {
-	if req == nil {
-		return nil, i18n.NewError(ctx, code.InvalidParameter)
-	}
-	existing, err := agent_backend_repo.AgentBackend().Find(ctx, req.ID)
-	if err != nil {
-		return nil, err
-	}
-	if existing == nil {
-		return nil, i18n.NewError(ctx, code.AgentBackendNotFound)
-	}
-	if requireOpenClaw && !existing.IsOpenClaw() {
-		return nil, i18n.NewError(ctx, code.AgentBackendInvalidType)
-	}
-	before := *existing
-
-	newName := strings.TrimSpace(req.Name)
-	if newName != existing.Name {
-		dup, err := agent_backend_repo.AgentBackend().FindByName(ctx, newName)
-		if err != nil {
-			return nil, err
-		}
-		if dup != nil && dup.ID != existing.ID {
-			return nil, i18n.NewError(ctx, code.AgentBackendNameDuplicated)
-		}
-	}
-
-	existing.Name = newName
-	existing.LLMProviderKey = strings.TrimSpace(req.LLMProviderKey)
-	existing.LLMModelKey = strings.TrimSpace(req.LLMModelKey)
-	routes, err := marshalRouteTargets(req.ModelRoutes)
-	if err != nil {
-		return nil, i18n.NewError(ctx, code.AgentBackendUnknownAlias)
-	}
-	existing.ModelRoutes = routes
-	existing.Sandbox = strings.TrimSpace(req.Sandbox)
-	existing.Approval = strings.TrimSpace(req.Approval)
-	existing.EnvJSON = strings.TrimSpace(req.EnvJSON)
-	existing.ReasoningEffort = strings.TrimSpace(req.ReasoningEffort)
-	existing.DefaultPermissionMode = strings.TrimSpace(req.DefaultPermissionMode)
-	existing.DefaultModel = strings.TrimSpace(req.DefaultModel)
-	existing.OpenClawGatewayURL = strings.TrimSpace(req.OpenClawGatewayURL)
-	existing.OpenClawAgentID = strings.TrimSpace(req.OpenClawAgentID)
-	existing.OpenClawDefaultModel = strings.TrimSpace(req.OpenClawDefaultModel)
-	existing.OpenClawSessionMode = strings.TrimSpace(req.OpenClawSessionMode)
-	existing.HermesURL = strings.TrimSpace(req.HermesURL)
-	existing.HermesAuthProvider = strings.TrimSpace(req.HermesAuthProvider)
-	existing.HermesUserID = strings.TrimSpace(req.HermesUserID)
-	existing.ACPCommand = strings.TrimSpace(req.ACPCommand)
-	existing.ACPArgs = append([]string(nil), req.ACPArgs...)
-	existing.DeviceFingerprint = devicefp.Carrier(strings.TrimSpace(req.DeviceID))
-	var deviceErr error
-	existing.DeviceFingerprint, deviceErr = normalizeDeviceID(existing.DeviceFingerprint)
-	if deviceErr != nil {
-		return nil, deviceErr
-	}
-	existing.Updatetime = s.now()
-	if err := normalizeTypeSettings(ctx, existing); err != nil {
-		return nil, err
-	}
-
-	if err := existing.Check(ctx); err != nil {
-		return nil, err
-	}
-	if err := s.validateDeviceID(ctx, existing.DeviceFingerprint); err != nil {
-		return nil, err
-	}
-
-	provider, err := s.resolveProviderForSave(ctx, existing)
-	if err != nil {
-		return nil, err
-	}
-	if err := s.validateRouteProviders(ctx, existing); err != nil {
-		return nil, err
-	}
-
-	if err := agent_backend_repo.AgentBackend().Update(ctx, existing); err != nil {
-		return nil, err
-	}
-	if existing.IsOpenClaw() && (token != "" || clearToken) {
-		// 写到绑定设备上;失败则把后端配置回滚成保存前的样子(规格「保存后端时写 token 失败」)。
-		if err := s.saveOpenClawToken(ctx, existing, token, clearToken); err != nil {
-			rollbackErr := agent_backend_repo.AgentBackend().Update(ctx, &before)
-			return nil, errors.Join(err, rollbackErr)
-		}
-	}
-	sync_svc.NotifyUpdate(ctx, syncwire.KindAgentBackend, existing.ID, existing.SyncMeta)
-	sync_svc.NotifyConfigChanged(syncwire.KindAgentBackend)
-	return &UpdateBackendResponse{Item: s.toItem(ctx, existing, provider)}, nil
-}
-
 func (s *agentBackendSvc) Test(ctx context.Context, req *TestBackendRequest) (*TestBackendResponse, error) {
 	return s.test(ctx, req, "", false)
-}
-
-func (s *agentBackendSvc) TestOpenClaw(ctx context.Context, req *TestBackendRequest, token string) (*TestBackendResponse, error) {
-	return s.test(ctx, req, token, true)
 }
 
 func (s *agentBackendSvc) test(ctx context.Context, req *TestBackendRequest, transientToken string, requireOpenClaw bool) (*TestBackendResponse, error) {
@@ -723,7 +368,7 @@ func openClawDraftIssue(backend *agent_backend_entity.AgentBackend) *TestBackend
 // reason (agent_backend_entity.ErrOpenClawGatewayURL*) instead of Create/Update
 // collapsing it into code.InvalidParameter's generic "参数错误". The text stays the
 // entity's reason only: this service also answers the GUI (Wails bindings), so naming
-// the agrctl --config field is the ctl boundary's job (ctl_svc backendWriter), which
+// the agrctl --config field is the ctl boundary's job (ctl_svc engineWriter), which
 // recognizes the rejection by this type.
 type OpenClawGatewayURLError struct{ Err error }
 
@@ -732,58 +377,6 @@ func (e *OpenClawGatewayURLError) Unwrap() error { return e.Err }
 
 func wrapOpenClawGatewayURLErr(err error) error {
 	return &OpenClawGatewayURLError{Err: err}
-}
-
-// resolveOpenClawRuntimeConfig is the only boundary that turns persisted
-// non-sensitive backend configuration plus keychain state into a live Gateway
-// client config. The returned token must never cross DTO or daemon wire types.
-func (s *agentBackendSvc) resolveOpenClawRuntimeConfig(ctx context.Context, backendID int64) (openclawgateway.Config, error) {
-	backend, err := agent_backend_repo.AgentBackend().Find(ctx, backendID)
-	if err != nil {
-		return openclawgateway.Config{}, err
-	}
-	if backend == nil || !backend.IsOpenClaw() {
-		return openclawgateway.Config{}, i18n.NewError(ctx, code.AgentBackendNotFound)
-	}
-	if remote_device_svc.TargetsAnotherMachine(backend.DeviceFingerprint) {
-		return openclawgateway.Config{}, ErrOpenClawRemoteSecretUnavailable
-	}
-	if err := backend.Check(ctx); err != nil {
-		return openclawgateway.Config{}, err
-	}
-	store := s.secretStore()
-	if store == nil {
-		return openclawgateway.Config{}, backendcred.ErrStoreUnavailable
-	}
-	token := ""
-	if account := backendcred.OpenClawTokenAccount(backend.SyncID); account != "" {
-		token, err = store.Get(account)
-		if errors.Is(err, backendcred.ErrNotFound) {
-			token = ""
-			err = nil
-		}
-		if err != nil {
-			return openclawgateway.Config{}, err
-		}
-	}
-	identity, err := backendcred.OpenClawIdentity(store)
-	if err != nil {
-		return openclawgateway.Config{}, err
-	}
-	return openclawgateway.Config{
-		URL: backend.OpenClawGatewayURL, Token: token, Identity: identity,
-		ClientVersion: configs.Version, Platform: runtime.GOOS,
-	}, nil
-}
-
-// ResolveOpenClawRuntimeConfig is the bootstrap adapter for the default
-// service. It is intentionally not exposed as an App/Wails method.
-func ResolveOpenClawRuntimeConfig(ctx context.Context, backendID int64) (openclawgateway.Config, error) {
-	service, ok := defaultAgentBackend.(*agentBackendSvc)
-	if !ok || service == nil {
-		return openclawgateway.Config{}, errors.New("openclaw backend service unavailable")
-	}
-	return service.resolveOpenClawRuntimeConfig(ctx, backendID)
 }
 
 // openClawProbeErrorCode 把一次 Gateway 探测的失败翻成前端本地化得了的结构化码。
@@ -824,25 +417,9 @@ func (s *agentBackendSvc) unregisterProbe(id string) {
 	delete(s.probes, id)
 }
 
-// resolveBackendForTest 组装用于测试的 entity:
-//   - ID>0: 取保存记录;UseDraft=true 时用 draft 覆盖
-//   - ID==0: 直接从 draft 拼一个临时 entity
-func (s *agentBackendSvc) resolveBackendForTest(ctx context.Context, req *TestBackendRequest) (*agent_backend_entity.AgentBackend, error) {
-	var saved *agent_backend_entity.AgentBackend
-	if req.ID > 0 {
-		got, err := agent_backend_repo.AgentBackend().Find(ctx, req.ID)
-		if err != nil {
-			return nil, err
-		}
-		if got == nil {
-			return nil, i18n.NewError(ctx, code.AgentBackendNotFound)
-		}
-		saved = got
-		if !req.UseDraft {
-			return saved, nil
-		}
-	}
-	return applyTestDraft(saved, req)
+// resolveBackendForTest 从草稿拼一个临时的执行视图。
+func (s *agentBackendSvc) resolveBackendForTest(_ context.Context, req *TestBackendRequest) (*agent_backend_entity.AgentBackend, error) {
+	return applyTestDraft(nil, req)
 }
 
 // applyTestDraft 把草稿叠在保存的设置上（saved 为 nil 即全新草稿），不改 saved 本身。
@@ -884,8 +461,7 @@ func applyTestDraft(saved *agent_backend_entity.AgentBackend, req *TestBackendRe
 	out.HermesURL = strings.TrimSpace(req.HermesURL)
 	out.HermesAuthProvider = strings.TrimSpace(req.HermesAuthProvider)
 	out.HermesUserID = strings.TrimSpace(req.HermesUserID)
-	// 草稿可以先选好绑定设备再试(还没保存时无从取保存行上的指纹)；留空表示沿用
-	// 保存行的绑定,不改写它。
+	// 草稿说清在哪台设备上试；留空表示沿用 saved 的设备(saved 为 nil 时即本机)。
 	if device := strings.TrimSpace(req.DeviceID); device != "" {
 		out.DeviceFingerprint = devicefp.Carrier(device)
 	}
@@ -903,52 +479,6 @@ func applyTestDraft(saved *agent_backend_entity.AgentBackend, req *TestBackendRe
 		}
 	}
 	return out, nil
-}
-
-func (s *agentBackendSvc) Delete(ctx context.Context, req *DeleteBackendRequest) (*DeleteBackendResponse, error) {
-	existing, err := agent_backend_repo.AgentBackend().Find(ctx, req.ID)
-	if err != nil {
-		return nil, err
-	}
-	if existing == nil {
-		return nil, i18n.NewError(ctx, code.AgentBackendNotFound)
-	}
-	var restoreToken string
-	var removedToken bool
-	tokenAccount := backendcred.OpenClawTokenAccount(existing.SyncID)
-	// 绑在本机的 OpenClaw 槽位在删除前就取出来,删库失败时还能放回去;绑到别的设备的
-	// 凭据不在本机,删除成功后再尽力去那台设备上清(clearCredentialOnBoundDevice)。
-	if existing.IsOpenClaw() && tokenAccount != "" && !remote_device_svc.TargetsAnotherMachine(existing.DeviceFingerprint) {
-		store := s.secretStore()
-		if store == nil {
-			return nil, backendcred.ErrStoreUnavailable
-		}
-		value, getErr := store.Get(tokenAccount)
-		switch {
-		case getErr == nil:
-			restoreToken = value
-			if err := store.Delete(tokenAccount); err != nil && !errors.Is(err, backendcred.ErrNotFound) {
-				return nil, err
-			}
-			removedToken = true
-		case errors.Is(getErr, backendcred.ErrNotFound):
-		default:
-			return nil, getErr
-		}
-	}
-	if err := agent_backend_repo.AgentBackend().Delete(ctx, existing.ID); err != nil {
-		if removedToken {
-			restoreErr := s.secretStore().Set(tokenAccount, restoreToken)
-			return nil, errors.Join(err, restoreErr)
-		}
-		return nil, err
-	}
-	// 引用它的执行目标项一并落墓碑，Agent 本身不删（R6）。
-	// 凭据在后端绑定的那台设备上，尽力清除；设备离线不挡删除。
-	s.clearCredentialOnBoundDevice(ctx, existing)
-	sync_svc.NotifyDelete(ctx, syncwire.KindAgentBackend, existing.ID, existing.SyncMeta)
-	sync_svc.NotifyConfigChanged(syncwire.KindAgentBackend)
-	return &DeleteBackendResponse{}, nil
 }
 
 // normalizeTypeSettings 规范化类型专属的地址（OpenClaw Gateway / Hermes serve）并补齐
@@ -1175,7 +705,7 @@ func prefetchItemLookup(
 				if view == nil {
 					continue
 				}
-				// 同一指纹取第一条:与 pairedDeviceView、exec_target_svc 的取法一致。
+				// 同一指纹取第一条:与 pairedDeviceView 的取法一致。
 				if _, seen := devices[view.DaemonFingerprint]; !seen {
 					devices[view.DaemonFingerprint] = view
 				}
@@ -1308,23 +838,6 @@ func (s *agentBackendSvc) secretStore() keychain.Keychain {
 		return s.secrets
 	}
 	return keychain.Default()
-}
-
-// normalizeDeviceID converts the UI's empty local selection to this
-// installation's canonical fingerprint. A nil remote service is retained for
-// narrow unit-test construction only; bootstrap initializes it before writes.
-func normalizeDeviceID(deviceID devicefp.Carrier) (devicefp.Carrier, error) {
-	if deviceID != "" || remote_device_svc.Default() == nil {
-		return deviceID, nil
-	}
-	return remote_device_svc.Default().DeviceFingerprint()
-}
-
-func (s *agentBackendSvc) validateDeviceID(ctx context.Context, deviceID devicefp.Carrier) error {
-	if deviceID == "" || strings.HasPrefix(string(deviceID), "sha256:") {
-		return nil
-	}
-	return i18n.NewError(ctx, code.AgentBackendInvalidDevice)
 }
 
 // pairedDeviceView resolves a canonical fingerprint to this installation's

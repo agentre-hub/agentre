@@ -67,9 +67,6 @@
   "projectSettings": {
     "basic": {
       "localPath": "Local path"
-    },
-    "members": {
-      "configureRemotePath": "⚠ Configure Remote Paths first"
     }
   },
   "projects": {

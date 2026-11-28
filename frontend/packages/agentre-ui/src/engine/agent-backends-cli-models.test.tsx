@@ -3,7 +3,22 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { AgentBackendsPanel } from "./agent-backends";
-import type { BackendView, EngineSettingsPorts } from "./ports";
+import type {
+  BackendView,
+  EngineProfilePorts,
+  EngineSettingsPorts,
+} from "./ports";
+
+// 引擎配置的 CLI 自带目录经 engineProfiles.listCLIModels 进来（`backendId` 是配置 id）。
+function withCliModels(
+  ports: EngineSettingsPorts,
+  listCLIModels: EngineProfilePorts["listCLIModels"],
+): EngineSettingsPorts {
+  return {
+    ...ports,
+    engineProfiles: { ...ports.engineProfiles, listCLIModels },
+  };
+}
 
 function setup() {
   const backend = {
@@ -14,10 +29,8 @@ function setup() {
     llmProviderKey: "",
     llmModelKey: "",
     envJson: "{}",
-    deviceId: "",
     defaultModel: "saved-manual-id",
     modelRoutes: {},
-    cliByDevice: [],
     agentCount: 0,
   } as unknown as BackendView;
   const updateBackend = vi.fn().mockResolvedValue(backend);
@@ -25,11 +38,13 @@ function setup() {
     listBackends: vi.fn().mockResolvedValue([backend]),
     listProviders: vi.fn().mockResolvedValue([]),
     listModels: vi.fn().mockResolvedValue([]),
-    localDeviceFingerprint: vi.fn().mockResolvedValue("sha256:self"),
-    listRuntimeDevices: vi.fn().mockResolvedValue([]),
-    listAccountDevices: vi.fn().mockResolvedValue([]),
+    hasLocalDevice: true,
     updateBackend,
-    cliPath: { get: vi.fn().mockResolvedValue(""), set: vi.fn() },
+    engineProfiles: {
+      references: vi.fn().mockResolvedValue({ agents: [], departments: [] }),
+      setAccountDefault: vi.fn(),
+      deviceStatus: vi.fn().mockResolvedValue([]),
+    },
     canEditEnvJSON: true,
   } as unknown as EngineSettingsPorts;
   return { backend, ports, updateBackend };
@@ -44,7 +59,7 @@ describe("backend editor CLI models", () => {
       effectiveModelId: "sonnet-id",
     });
     const user = userEvent.setup();
-    render(<AgentBackendsPanel ports={ports} listCLIModels={listCLIModels} />);
+    render(<AgentBackendsPanel ports={withCliModels(ports, listCLIModels)} />);
     await user.click(
       await screen.findByRole("button", { name: "Edit My Claude" }),
     );
@@ -83,7 +98,7 @@ describe("backend editor CLI models", () => {
       .fn()
       .mockResolvedValue({ models: [], error: "unsupported initialize" });
     const user = userEvent.setup();
-    render(<AgentBackendsPanel ports={ports} listCLIModels={listCLIModels} />);
+    render(<AgentBackendsPanel ports={withCliModels(ports, listCLIModels)} />);
     await user.click(
       await screen.findByRole("button", { name: "Edit My Claude" }),
     );

@@ -13,11 +13,9 @@ import {
 function draft(overrides: Partial<BackendDraft> = {}): BackendDraft {
   return {
     type: "claudecode",
-    name: "docker · Claude Code",
-    deviceId: "agentred-b",
+    name: "Claude Code",
     llmProviderKey: "",
     llmModelKey: "",
-    cliPath: "",
     modelRoutes: {} as BackendDraft["modelRoutes"],
     sandbox: "",
     approval: "",
@@ -95,17 +93,17 @@ describe("saveBackendDraft", () => {
 });
 
 describe("changedBackendFields", () => {
-  it("Given an edit baseline, When the CLI path and a Claude tier route differ, Then both are named, the route under config", () => {
-    const baseline = draft({ cliPath: "/usr/bin/claude" });
+  it("Given an edit baseline, When the name and a Claude tier route differ, Then both are named, the route under config", () => {
+    const baseline = draft({ name: "Claude Code" });
     const next = draft({
-      cliPath: "/opt/claude",
+      name: "Claude Code (work)",
       modelRoutes: {
         OPUS: { providerKey: "anthropic", modelKey: "opus" },
       } as BackendDraft["modelRoutes"],
     });
 
     expect(changedBackendFields(baseline, next)).toEqual([
-      "cliPath",
+      "name",
       "config.modelRoutes",
     ]);
   });
@@ -113,7 +111,7 @@ describe("changedBackendFields", () => {
   it("Given no baseline (create), When the env table is empty, Then envJson is not reported as populated", () => {
     expect(
       changedBackendFields(null, draft({ envJson: "{}", name: "" })),
-    ).toEqual(["type", "deviceId"]);
+    ).toEqual(["type"]);
   });
 });
 
@@ -123,10 +121,8 @@ function fields(
   return {
     type: "codex",
     name: "codex",
-    deviceId: "",
     llmProviderKey: "",
     llmModelKey: "",
-    cliPath: "",
     routes: {
       OPUS: { providerKey: "", modelKey: "" },
       SONNET: { providerKey: "", modelKey: "" },

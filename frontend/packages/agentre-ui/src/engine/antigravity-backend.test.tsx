@@ -5,7 +5,6 @@ import { agentreUiResources } from "../i18n";
 
 import { BackendRow } from "./agent-backends-list";
 import {
-  cliBinaryName,
   isCLIPathBackend,
   reservedEnvKeysFor,
   type Backend,
@@ -157,16 +156,11 @@ describe("antigravity backend editor", () => {
 
   it("probes the agy executable like the other CLI backends", async () => {
     expect(isCLIPathBackend("antigravity")).toBe(true);
-    expect(cliBinaryName("antigravity")).toBe("agy");
     const resolve = vi.fn().mockResolvedValue({ found: true, path: "/bin/x" });
     const { result } = renderHook(() =>
       useCliProbes({
         stateKind: "create",
-        initialCliPath: "",
-        type: "antigravity",
-        deviceId: "",
         resolveCliPath: resolve,
-        t,
       }),
     );
     await waitFor(() =>
@@ -187,7 +181,6 @@ describe("antigravity backend editor", () => {
       name: "Antigravity",
       llmProviderKey,
       llmModelKey: "",
-      cliPath: "",
       hermesUrl: "",
       openClawGatewayURL: "",
       targetCatalog: [
@@ -236,14 +229,12 @@ describe("antigravity backend editor", () => {
     }
   });
 
-  it("drafts only the channels agy has: cli path, env and the provider binding", () => {
+  it("drafts only the channels agy has: env and the provider binding", () => {
     const draft = buildBackendDraft({
       type: "antigravity",
       name: "Antigravity",
-      deviceId: "dev-1",
       llmProviderKey: "g-1",
       llmModelKey: "m-1",
-      cliPath: " /opt/agy ",
       routes: {
         OPUS: { providerKey: "g-1", modelKey: "m-1" },
         SONNET: { providerKey: "", modelKey: "" },
@@ -263,10 +254,8 @@ describe("antigravity backend editor", () => {
       hermesUserId: "",
     });
     expect(draft).toMatchObject({
-      deviceId: "dev-1",
       llmProviderKey: "g-1",
       llmModelKey: "m-1",
-      cliPath: "/opt/agy",
       envJson: '{"FOO":"1"}',
       modelRoutes: {},
       sandbox: "",
@@ -294,7 +283,6 @@ describe("antigravity backend row", () => {
             agentCount: 0,
           } as unknown as Backend
         }
-        hasLocalDevice
         testing={false}
         testDisabled={false}
         onTest={vi.fn()}
@@ -326,8 +314,6 @@ describe("antigravity model binding", () => {
         catalog={[]}
         catalogLoading={false}
         catalogError={false}
-        executionLocation=""
-        supportsFixedModel
         routes={{
           OPUS: { providerKey: "", modelKey: "" },
           SONNET: { providerKey: "", modelKey: "" },
@@ -378,8 +364,6 @@ describe("antigravity model binding", () => {
         ]}
         catalogLoading={false}
         catalogError={false}
-        executionLocation=""
-        supportsFixedModel
         routes={{
           OPUS: { providerKey: "", modelKey: "" },
           SONNET: { providerKey: "", modelKey: "" },

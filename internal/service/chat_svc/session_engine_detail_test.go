@@ -16,7 +16,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 )
 
 // 模型胶囊在第一轮之后把引擎配置显示为锁定：LoadSession 带出会话钉住的那份引擎配置
@@ -24,10 +23,10 @@ import (
 func TestLoadSession_ReportsPinnedEngineProfile(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := context.Background()
-	exec_target_svc.RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
+	chat_svc.RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
 		return "", nil
 	})
-	t.Cleanup(func() { exec_target_svc.RegisterCwdResolver(nil) })
+	t.Cleanup(func() { chat_svc.RegisterCwdResolver(nil) })
 	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(gomock.NewController(t))
 	prev := agent_backend_repo.EngineProfile()
 	agent_backend_repo.RegisterEngineProfile(profiles)
@@ -38,7 +37,7 @@ func TestLoadSession_ReportsPinnedEngineProfile(t *testing.T) {
 		sess.AgentID, sess.Status = 70, consts.ACTIVE
 		m.session.EXPECT().Find(ctx, sess.ID).Return(sess, nil)
 		m.agent.EXPECT().Find(ctx, int64(70)).Return(&agent_entity.Agent{
-			ID: 70, Name: "A", AgentBackendID: 71, Status: consts.ACTIVE,
+			ID: 70, Name: "A", EngineProfileID: 71, Status: consts.ACTIVE,
 		}, nil)
 		expectTranscriptWindowFilled(m)
 		m.message.EXPECT().ListMeta(ctx, sess.ID).Return(nil, nil)
@@ -68,7 +67,7 @@ func TestLoadSession_ReportsPinnedEngineProfile(t *testing.T) {
 	})
 
 	t.Run("Given 还没跑第一轮 When 打开会话 Then 两项为空，不把成员生效的那份当成已钉住", func(t *testing.T) {
-		m.backend.EXPECT().Find(ctx, int64(71)).Return(&agent_backend_entity.AgentBackend{
+		profiles.EXPECT().Find(ctx, int64(71)).Return(&agent_backend_entity.EngineProfile{
 			ID: 71, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			SyncMeta: syncmeta_entity.SyncMeta{SyncID: "member-effective"},
 		}, nil)

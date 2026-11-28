@@ -19,21 +19,18 @@ func TestAgentCheck(t *testing.T) {
 		wantErr bool
 	}{
 		{"nil receiver", nil, true},
-		{"empty name", &Agent{Name: "", DepartmentID: 1, AgentBackendID: 1}, true},
-		{"invalid avatar color", &Agent{Name: "x", AvatarColor: "rainbow", DepartmentID: 1, AgentBackendID: 1}, true},
-		{"non-system missing placement", &Agent{Name: "x", AgentBackendID: 1}, true},
-		{"non-system with both department and parent", &Agent{Name: "x", DepartmentID: 1, ParentAgentID: 2, AgentBackendID: 1}, true},
+		{"empty name", &Agent{Name: "", DepartmentID: 1}, true},
+		{"invalid avatar color", &Agent{Name: "x", AvatarColor: "rainbow", DepartmentID: 1}, true},
+		{"non-system missing placement", &Agent{Name: "x"}, true},
+		{"non-system with both department and parent", &Agent{Name: "x", DepartmentID: 1, ParentAgentID: 2}, true},
 		{"non-system without backend ok", &Agent{Name: "x", DepartmentID: 1}, false},
-		{"non-system happy", &Agent{Name: "Eva", AvatarColor: "agent-2", DepartmentID: 1, AgentBackendID: 1, PromptJSON: "[]", SkillsJSON: "[]"}, false},
-		{"non-system extended color happy", &Agent{Name: "Eva", AvatarColor: "agent-16", DepartmentID: 1, AgentBackendID: 1, PromptJSON: "[]", SkillsJSON: "[]"}, false},
-		{"non-system parent agent happy", &Agent{Name: "Eva", AvatarColor: "agent-2", ParentAgentID: 1, AgentBackendID: 1, PromptJSON: "[]", SkillsJSON: "[]"}, false},
-		{"system zero department ok", &Agent{Name: "CEO", SystemBadge: "DEFAULT", AvatarColor: "agent-1", PromptJSON: "[]", SkillsJSON: "[]"}, false},
-		{"system with department rejected", &Agent{Name: "CEO", SystemBadge: "DEFAULT", DepartmentID: 1, PromptJSON: "[]", SkillsJSON: "[]"}, true},
-		{"system with parent rejected", &Agent{Name: "CEO", SystemBadge: "DEFAULT", ParentAgentID: 1, PromptJSON: "[]", SkillsJSON: "[]"}, true},
-		{"bad prompt json", &Agent{Name: "Eva", DepartmentID: 1, AgentBackendID: 1, PromptJSON: "{", SkillsJSON: "[]"}, true},
-		// 技能授权由 AgentExecTarget 校验，SkillsJSON 旧列不属于 Agent 的领域约束；
-		// 即便这一列存了坏 JSON，Agent 行本身也不因此判无效。
-		{"bad skills json on legacy column does not fail Check", &Agent{Name: "Eva", DepartmentID: 1, AgentBackendID: 1, PromptJSON: "[]", SkillsJSON: "x"}, false},
+		{"non-system happy", &Agent{Name: "Eva", AvatarColor: "agent-2", DepartmentID: 1, PromptJSON: "[]"}, false},
+		{"non-system extended color happy", &Agent{Name: "Eva", AvatarColor: "agent-16", DepartmentID: 1, PromptJSON: "[]"}, false},
+		{"non-system parent agent happy", &Agent{Name: "Eva", AvatarColor: "agent-2", ParentAgentID: 1, PromptJSON: "[]"}, false},
+		{"system zero department ok", &Agent{Name: "CEO", SystemBadge: "DEFAULT", AvatarColor: "agent-1", PromptJSON: "[]"}, false},
+		{"system with department rejected", &Agent{Name: "CEO", SystemBadge: "DEFAULT", DepartmentID: 1, PromptJSON: "[]"}, true},
+		{"system with parent rejected", &Agent{Name: "CEO", SystemBadge: "DEFAULT", ParentAgentID: 1, PromptJSON: "[]"}, true},
+		{"bad prompt json", &Agent{Name: "Eva", DepartmentID: 1, PromptJSON: "{"}, true},
 	}
 
 	for _, tc := range cases {
@@ -105,7 +102,7 @@ func TestAgentTools(t *testing.T) {
 		require.False(t, a.ToolEnabled("org"))
 	})
 	t.Run("Check 校验 ToolsJSON 必须是 JSON 数组", func(t *testing.T) {
-		a := &Agent{Name: "x", DepartmentID: 1, AgentBackendID: 1, ToolsJSON: "{bad"}
+		a := &Agent{Name: "x", DepartmentID: 1, ToolsJSON: "{bad"}
 		require.Error(t, a.Check(context.Background()))
 	})
 }

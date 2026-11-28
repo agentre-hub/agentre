@@ -282,7 +282,7 @@ func (s *service) land(ctx context.Context, accountID int64, in *inbound) (landi
 	if in.IsTombstone() {
 		// 墓碑一到，同一个同步标识压在暂缓队列里的旧副本立刻作废。
 		//
-		// 少了这一步就有一条永久的复活路径：成员关系与执行目标是硬删，行没了之后
+		// 少了这一步就有一条永久的复活路径：成员关系、路径记录这类是硬删，行没了之后
 		// SaveMeta 那条 `UPDATE … WHERE sync_id = ?` 命中 0 行，同步元数据落不下去，
 		// 版本守卫对它们失忆；此后重放那份旧副本会把删掉的行原样建回来，而游标早已
 		// 越过这两版，谁也不会再纠正它（R6：删除不被复活）。

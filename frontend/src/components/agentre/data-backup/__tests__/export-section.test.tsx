@@ -26,10 +26,10 @@ describe("ExportSection", () => {
     vi.clearAllMocks();
   });
 
-  it("默认全选 4 个 scope", () => {
+  it("默认全选 3 个 scope", () => {
     render(<ExportSection />);
     const boxes = screen.getAllByRole("checkbox");
-    expect(boxes).toHaveLength(4);
+    expect(boxes).toHaveLength(3);
     boxes.forEach((b) => expect(b).toBeChecked());
   });
 

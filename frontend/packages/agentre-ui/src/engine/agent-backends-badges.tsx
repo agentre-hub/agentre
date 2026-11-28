@@ -228,8 +228,7 @@ export function BackendTypeReadonly({ type }: { type: BackendType }) {
 
 export function EffectiveConfigSummary({
   type,
-  deviceName,
-  cliPath,
+  endpoint,
   resolvedMainTarget,
   customModel,
   routes,
@@ -239,9 +238,9 @@ export function EffectiveConfigSummary({
   openClawModel,
 }: {
   type: BackendType;
-  // 引擎配置不属于某台设备：不传 = 摘要里没有设备那一段。
-  deviceName?: string;
-  cliPath: string;
+  // 外部服务型引擎（Hermes）连的那个地址；空 = 摘要里没有这一段。引擎配置不属于某台
+  // 设备，摘要里也没有设备与 CLI 路径。
+  endpoint: string;
   resolvedMainTarget: ResolvedModelTarget;
   customModel: string;
   routes: Record<ClaudeTier, RouteTarget>;
@@ -292,27 +291,13 @@ export function EffectiveConfigSummary({
     >
       <h3 className="font-semibold">{t("agentBackends.summary.title")}</h3>
       <dl className="grid grid-cols-[110px_minmax(0,1fr)] gap-x-2 gap-y-1 text-2xs">
-        {deviceName !== undefined || cliPath.trim() !== "" ? (
+        {endpoint.trim() !== "" ? (
           <>
             <dt className="text-muted-foreground">
               {t("agentBackends.summary.runtime")}
             </dt>
-            {/* 运行位置要能回答「到底跑哪个可执行文件」，自定义 CLI 路径必须一起显示。 */}
             <dd data-testid="summary-runtime" className="truncate">
-              {deviceName}
-              {cliPath.trim() !== "" ? (
-                <>
-                  {deviceName ? (
-                    <span
-                      className="mx-1 text-decorative-foreground"
-                      aria-hidden="true"
-                    >
-                      ·
-                    </span>
-                  ) : null}
-                  <span className="font-mono">{cliPath.trim()}</span>
-                </>
-              ) : null}
+              <span className="font-mono">{endpoint.trim()}</span>
             </dd>
           </>
         ) : null}

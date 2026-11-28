@@ -64,7 +64,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/transcriptfork"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/workspace_fs_svc"
 )
@@ -229,13 +228,6 @@ func NewChat(emitter Emitter) ChatSvc {
 	return s
 }
 
-// execTargets 是本服务读执行目标域的唯一入口。按 s.gateway 现造一份：这个域除
-// 网关句柄外没有任何可变状态，而网关是 chatSvc 自己那一份（单测直接字面量构造
-// chatSvc 时也照样成立），不能改从进程单例读。
-func (s *chatSvc) execTargets() exec_target_svc.ExecTargetSvc {
-	return exec_target_svc.NewExecTarget(s.gateway)
-}
-
 // RegisterGateway 由 bootstrap 注入 httpgateway 单例；
 // 没有注入时（早期单测、headless 启动）走 CLI 自身 login 路径。
 //
@@ -394,36 +386,17 @@ func (s *chatSvc) ListAgents(ctx context.Context, _ *ListAgentsRequest) (*ListAg
 		return resp, nil
 	}
 
-	backendIDs := uniqueNonZeroBackendIDs(agents)
-	backends, err := agent_backend_repo.AgentBackend().BatchFind(ctx, backendIDs)
+	// 每个成员生效的引擎配置（成员 › 部门链 › 账号默认）一次解析完，SQL 条数与 agent 数
+	// 无关。成员没有设备：这里判的是它在本机的视图。
+	profiles, err := sessionengine.EffectiveAll(ctx, agents)
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}
-	providerKeys := uniqueProviderKeys(backends)
-	providers, err := llm_provider_repo.LLMProvider().BatchFindByKey(ctx, providerKeys)
+	providers, err := llm_provider_repo.LLMProvider().BatchFindByKey(ctx, uniqueProviderKeys(profiles))
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}
-
-	// 批量查远端 device 视图，避免 per-agent 单次查询的 N+1 问题。DeviceID 是规范
-	// 指纹，一律在本机配对表里按 DaemonFingerprint 找。
-	fingerprintSet := map[devicefp.Carrier]struct{}{}
-	for _, be := range backends {
-		if exec_target_svc.BackendTargetsRemote(be) {
-			fingerprintSet[be.DeviceFingerprint] = struct{}{}
-		}
-	}
-	fingerprintViews := map[devicefp.Carrier]*remote_device_svc.DeviceView{}
-	if rds := remote_device_svc.Default(); rds != nil && len(fingerprintSet) > 0 {
-		// 查不到的指纹 → DeviceID 照常透出，DeviceName 留空 + Online false。
-		if rows, lerr := rds.List(ctx); lerr == nil {
-			for _, row := range rows {
-				if row != nil {
-					fingerprintViews[row.DaemonFingerprint] = row
-				}
-			}
-		}
-	}
+	gatewayRunning := s.gateway != nil && s.gateway.Status().State == "running"
 
 	agentIDs := make([]int64, 0, len(agents))
 	for _, a := range agents {
@@ -467,31 +440,22 @@ func (s *chatSvc) ListAgents(ctx context.Context, _ *ListAgentsRequest) (*ListAg
 			// 置顶完全由 DB 的 pinned 列承载（含系统 Agent/CEO）：系统 Agent 不再被
 			// IsSystem() 强制浮顶，用户置顶/取消后这里透传 DB 值（R: ceo-unpin）。
 			Pinned:           a.Pinned,
-			HasBackendTarget: a.AgentBackendID > 0,
+			HasBackendTarget: profiles[a.ID] != nil,
 			ActiveCount:      counts[a.ID],
 			TotalSessions:    totals[a.ID],
 			SessionIDs:       ids,
 		}
-		if be := backends[a.AgentBackendID]; be != nil {
+		if p := profiles[a.ID]; p != nil {
+			be := p.AsBackend()
 			item.BackendType = be.Type
-			item.AgentBackendID, item.AgentCLIModel = be.ID, be.DefaultModel
+			item.AgentCLIModel = be.DefaultModel
 			item.LLMProviderKey = be.LLMProviderKey
 			if agent_backend_entity.BackendType(be.Type) == agent_backend_entity.TypeClaudeCode {
 				// 仅 claudecode 透出；entity.Check 限定其它后端为空串。
 				item.DefaultPermissionMode = be.DefaultPermissionMode
 			}
-			// 远端 device 归属字段。本机档（空 DeviceID / 本机指纹）走 ExternalDeviceID
-			// 收敛成空串后整组留零值，与 LoadSession 同一口径。
-			if deviceID := remote_device_svc.ExternalDeviceID(be.DeviceFingerprint); deviceID != "" {
-				item.DeviceID = deviceID
-				if dv := fingerprintViews[deviceID]; dv != nil {
-					item.DeviceName = dv.Name
-					item.Online = dv.Online
-				}
-			}
-			gatewayRunning := s.gateway != nil && s.gateway.Status().State == "running"
 			item.Chattable, item.BlockReason, item.ChattableHint =
-				exec_target_svc.BlockReasonForBackend(ctx, be, providers[be.LLMProviderKey], gatewayRunning)
+				blockReasonForBackend(ctx, be, providers[be.LLMProviderKey], gatewayRunning)
 		} else if a.IsSystem() {
 			item.BlockReason = BlockReasonNoBackend
 			item.ChattableHint = i18n.T(ctx, code.ChatSystemAgentNoBackendHint)
@@ -814,13 +778,6 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 			// agent 绑定）解析，与这条会话下一轮真正会用的那家一致；agent 绑定 key
 			// 一并回传，供 composer 的供应商 pill 渲染「跟随绑定」时的标签。
 			prov, _ = s.resolveEffectiveProvider(ctx, sess, be)
-			// AgentBackendID 只留给协议切换前的旧界面（按后端取 CLI 模型目录），口径不变：
-			// 会话钉住的旧执行档，否则 Agent 自己的那一档。引擎配置视图不是 agent_backends
-			// 的一行，报不出自己的 ID。
-			resp.Session.AgentBackendID = sess.ExecAgentBackendID
-			if resp.Session.AgentBackendID <= 0 {
-				resp.Session.AgentBackendID = a.AgentBackendID
-			}
 			resp.Session.AgentCLIModel = be.DefaultModel
 			resp.Session.AgentProviderKey = be.LLMProviderKey
 			resp.Session.AgentModelKey = be.LLMModelKey
@@ -851,7 +808,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 			var pairedDeviceID int64
 			if deviceID := remote_device_svc.ExternalDeviceID(be.DeviceFingerprint); deviceID != "" {
 				resp.Session.DeviceID = deviceID
-				if dv := exec_target_svc.LocalPairedDeviceView(ctx, deviceID); dv != nil {
+				if dv := localPairedDeviceView(ctx, deviceID); dv != nil {
 					resp.Session.DeviceName = dv.Name
 					resp.Session.Online = dv.Online
 					pairedDeviceID = dv.ID
@@ -871,10 +828,10 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 				resp.Session.ActualCLIModel, resp.Session.CLIModelError = state.ModelID, state.Error
 				resp.Session.CLIModelPending = cliModelPending(state, sess, be)
 			}
-			if cwd, cerr := exec_target_svc.ResolveSessionCwd(ctx, sess, be); cerr == nil {
+			if cwd, cerr := resolveSessionCwd(ctx, sess, be); cerr == nil {
 				resp.Session.Cwd = cwd
 			} else {
-				resp.Session.CwdUnavailableReason = exec_target_svc.CwdUnavailableReasonFor(cerr)
+				resp.Session.CwdUnavailableReason = cwdUnavailableReasonFor(cerr)
 				logger.Ctx(ctx).Debug("LoadSession: cwd resolve degraded",
 					zap.Int64("sessionID", sess.ID),
 					zap.Error(cerr))
@@ -977,7 +934,7 @@ func (s *chatSvc) GetLaunchCommand(ctx context.Context, req *LaunchCommandReques
 		}
 	}
 
-	cwd, err := exec_target_svc.ResolveSessionCwd(ctx, sess, be)
+	cwd, err := resolveSessionCwd(ctx, sess, be)
 	if err != nil {
 		return nil, err
 	}
@@ -1060,8 +1017,8 @@ func (s *chatSvc) Compact(ctx context.Context, req *CompactRequest) (*CompactRes
 		return nil, i18n.NewError(ctx, code.ChatCompactUnsupported)
 	}
 	releasePreflight := func() {}
-	if exec_target_svc.BackendTargetsRemote(be) {
-		if deviceID, ok := exec_target_svc.LocalPairedDeviceID(ctx, be.DeviceFingerprint); ok {
+	if backendTargetsRemote(be) {
+		if deviceID, ok := localPairedDeviceID(ctx, be.DeviceFingerprint); ok {
 			releasePreflight = func() { s.releaseRemoteRuntime(deviceID, sess.ID) }
 		}
 	}
@@ -1172,7 +1129,7 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 	// 指向本机指纹的档（R13 认领后本机 backend 的 DeviceID == 本机指纹）按本机处理：
 	// 图片能力校验同样适用于它——它跑在本地 runtime 上，缺 CapImageInput 时也该早退
 	// AgentBackendTypeUnsupported，而不是绕过校验把图喂给不支持的 runtime。
-	if len(imageBlocks) > 0 && !exec_target_svc.BackendTargetsRemote(be) {
+	if len(imageBlocks) > 0 && !backendTargetsRemote(be) {
 		runner, err := s.selectRunner(ctx, be, req.SessionID)
 		if err != nil {
 			return nil, err
@@ -1277,29 +1234,12 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 	}, prelocked)
 }
 
-// sendTurnPick 把新会话请求里的手动选择翻成 turnPick。旧界面的 ExecTargetOverride
-// （选中的是某一档后端）在协议切换前仍被接受：它说的是「在那一档所在的设备上跑」，
-// 翻成手动指定那台设备，引擎配置照常按成员生效的那份（或 EngineProfileID）派发。
+// sendTurnPick 把新会话请求里的手动选择（设备 / 这次改用的引擎配置）翻成 turnPick。
 func (s *chatSvc) sendTurnPick(ctx context.Context, req *SendRequest) (turnPick, error) {
-	pick := turnPick{device: req.ExecDevice, engineProfileID: req.EngineProfileID}
 	if req.EngineProfileID < 0 {
 		return turnPick{}, i18n.NewError(ctx, code.InvalidParameter)
 	}
-	if pick.device != "" || req.ExecTargetOverride <= 0 {
-		return pick, nil
-	}
-	legacy, err := agent_backend_repo.AgentBackend().Find(ctx, req.ExecTargetOverride)
-	if err != nil {
-		return turnPick{}, operationFailedWithCause(ctx, err, zap.Int64("agentBackendId", req.ExecTargetOverride))
-	}
-	if legacy == nil {
-		return turnPick{}, i18n.NewError(ctx, code.ChatAgentNotChattable)
-	}
-	pick.device = legacy.DeviceFingerprint
-	if !remote_device_svc.TargetsAnotherMachine(pick.device) {
-		pick.device = selfFingerprint()
-	}
-	return pick, nil
+	return turnPick{device: req.ExecDevice, engineProfileID: req.EngineProfileID}, nil
 }
 
 func userBlocksForSend(text string, imageBlocks []blocks.ContentBlock) []blocks.ContentBlock {
@@ -1544,13 +1484,13 @@ func (s *chatSvc) pinTurn(ctx context.Context, sess *chat_entity.Session, pin *t
 		return
 	}
 	if pin.device != "" && sess.ExecDeviceFingerprint != pin.device {
-		deviceID, _ := exec_target_svc.LocalPairedDeviceID(ctx, pin.device)
-		if err := chat_repo.Session().UpdateExecDaemon(ctx, sess.ID, deviceID, pin.device, 0); err != nil {
+		deviceID, _ := localPairedDeviceID(ctx, pin.device)
+		if err := chat_repo.Session().UpdateExecDaemon(ctx, sess.ID, deviceID, pin.device); err != nil {
 			logger.Ctx(ctx).Warn("chat_svc.pinTurn: persist pinned device failed",
 				zap.Int64("sessionId", sess.ID), zap.String("deviceFingerprint", string(pin.device)), zap.Error(err))
 			return
 		}
-		sess.ExecDeviceID, sess.ExecDeviceFingerprint, sess.ExecAgentBackendID = deviceID, pin.device, 0
+		sess.ExecDeviceID, sess.ExecDeviceFingerprint = deviceID, pin.device
 	}
 	if err := chat_repo.Session().UpdateEngineProfile(ctx, sess.ID, pin.engineProfileID); err != nil {
 		logger.Ctx(ctx).Warn("chat_svc.pinTurn: persist pinned engine profile failed",
@@ -1604,10 +1544,10 @@ func (s *chatSvc) validateTurnBackend(
 				!kind.ProviderTypeMatch(llm_provider_entity.ProviderType(prov.Type)) {
 				return nil, i18n.NewError(ctx, code.ChatAgentNotChattable)
 			}
-			if exec_target_svc.RemoteProviderKnownMissing(ctx, be) {
+			if remoteProviderKnownMissing(ctx, be) {
 				return nil, remoteProviderNotConfiguredError(ctx, be.LLMProviderKey)
 			}
-			if exec_target_svc.BackendTargetsRemote(be) {
+			if backendTargetsRemote(be) {
 				break
 			}
 			if s.gateway == nil || s.gateway.Status().State != "running" {
@@ -1616,7 +1556,7 @@ func (s *chatSvc) validateTurnBackend(
 		}
 		// LLMProviderKey == "" → CLI 自身 login 状态生效，不强制 gateway。
 	case agent_backend_entity.TypeHermes:
-		if exec_target_svc.BackendTargetsRemote(be) {
+		if backendTargetsRemote(be) {
 			// Hermes 只在运行 `hermes serve` 的那台桌面端本机工作，没有派发到
 			// agentred 的执行通道；明确拒绝，而不是让它悄悄走远端池。
 			return nil, i18n.NewError(ctx, code.ChatBackendRemoteHermesUnavailable)
@@ -1628,7 +1568,7 @@ func (s *chatSvc) validateTurnBackend(
 		// ACP Agent 自带 provider/model/凭证，不查 provider、不要求 gateway。
 		// 子进程起不来 / 握手失败由轮次启动时报出可读错误。
 	case agent_backend_entity.TypeOpenClaw:
-		if exec_target_svc.BackendTargetsRemote(be) {
+		if backendTargetsRemote(be) {
 			return nil, fmt.Errorf("openclaw remote secret enrollment is unavailable")
 		}
 	default:
@@ -1677,7 +1617,7 @@ func (s *chatSvc) resolveSessionProvider(
 	prov *llm_provider_entity.LLMProvider,
 ) (*llm_provider_entity.LLMProvider, *blocks.NoticeBlock, error) {
 	if sess == nil || strings.TrimSpace(sess.ProviderKey) == "" || be == nil ||
-		exec_target_svc.BackendTargetsRemote(be) {
+		backendTargetsRemote(be) {
 		return prov, nil, nil
 	}
 	return s.sessionProviderOverride(ctx, be, sess.ProviderKey, sess.ModelKey, prov)
@@ -1740,7 +1680,7 @@ func (s *chatSvc) AgentBackendHasCapability(ctx context.Context, agentID int64, 
 	if be == nil {
 		return false, nil
 	}
-	if exec_target_svc.BackendTargetsRemote(be) {
+	if backendTargetsRemote(be) {
 		return false, nil
 	}
 	r := agentruntime.RuntimeFor(agent_backend_entity.BackendType(be.Type))
@@ -2614,7 +2554,7 @@ func (s *chatSvc) selectTurnRunner(
 		release = func() {}
 		err     error
 	)
-	if exec_target_svc.BackendTargetsRemote(be) {
+	if backendTargetsRemote(be) {
 		runner, release, err = s.borrowRemoteRuntimeForTurn(ctx, be, sess.ID)
 	} else {
 		runner, err = s.selectRunner(ctx, be, sess.ID)
@@ -2671,7 +2611,7 @@ func (s *chatSvc) buildRunRequest(
 	compact bool,
 	runner agentruntime.Runtime,
 ) (agentruntime.RunRequest, error) {
-	cwd, err := exec_target_svc.ResolveSessionCwd(ctx, sess, be)
+	cwd, err := resolveSessionCwd(ctx, sess, be)
 	if err != nil {
 		return agentruntime.RunRequest{}, err
 	}
@@ -2743,7 +2683,7 @@ func (s *chatSvc) buildRunRequest(
 		}
 		req.History = history
 	}
-	if exec_target_svc.BackendTargetsRemote(be) {
+	if backendTargetsRemote(be) {
 		// 远端 backend: daemon 自家有 ProviderLookup + Gateway,该自家解。
 		// GatewayURL/Token 是 desktop 的 127.0.0.1，Provider 又含明文 APIKey，
 		// 都不跨机器；wire 透传 effectiveProviderKey（会话 provider_key 优先，
@@ -2776,7 +2716,7 @@ func (s *chatSvc) buildRunRequest(
 	case agent_backend_entity.TypeClaudeCode:
 		req.PermissionMode = ipc.NormalizeStoredPermissionMode(agent_backend_entity.TypeClaudeCode, sess.PermissionMode)
 		// 原生记忆开关只存本机(决策 13):只管本机起的 Claude Code,远程设备上的不受它管。
-		if !exec_target_svc.BackendTargetsRemote(be) {
+		if !backendTargetsRemote(be) {
 			req.DisableNativeAutoMemory = !app_settings_svc.AppSettings().ClaudeNativeMemoryEnabled(ctx)
 		}
 	case agent_backend_entity.TypeCodex:
@@ -2800,7 +2740,7 @@ func (s *chatSvc) bindLocalPiAbort(
 	be *agent_backend_entity.AgentBackend,
 	runner agentruntime.Runtime,
 ) {
-	if be == nil || !be.IsPiAgent() || exec_target_svc.BackendTargetsRemote(be) || runner == nil {
+	if be == nil || !be.IsPiAgent() || backendTargetsRemote(be) || runner == nil {
 		return
 	}
 	aborter, ok := runner.(agentruntime.Aborter)
@@ -3224,22 +3164,6 @@ var mentionXMLRe = regexp.MustCompile(`<(agent|project|device)\b[^>]*>([\s\S]*?)
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 
-func uniqueNonZeroBackendIDs(agents []*agent_entity.Agent) []int64 {
-	seen := make(map[int64]struct{}, len(agents))
-	out := make([]int64, 0, len(agents))
-	for _, a := range agents {
-		if a.AgentBackendID == 0 {
-			continue
-		}
-		if _, ok := seen[a.AgentBackendID]; ok {
-			continue
-		}
-		seen[a.AgentBackendID] = struct{}{}
-		out = append(out, a.AgentBackendID)
-	}
-	return out
-}
-
 // latestAssistantModel 反向扫描，取最近一条带模型 id 的 assistant message。
 // 用于 LoadSession 解析 contextWindow——runner 上报的实际模型比 provider 静态配置准，
 // 尤其在 claudecode / codex 走 CLI 自身 login 没绑 LLMProvider 的场景。
@@ -3290,10 +3214,10 @@ func resolveContextWindowWithRuntime(sess *chat_entity.Session, cfg *agentruntim
 	return 0
 }
 
-func uniqueProviderKeys(backends map[int64]*agent_backend_entity.AgentBackend) []string {
-	seen := make(map[string]struct{}, len(backends))
-	out := make([]string, 0, len(backends))
-	for _, b := range backends {
+func uniqueProviderKeys(profiles map[int64]*agent_backend_entity.EngineProfile) []string {
+	seen := make(map[string]struct{}, len(profiles))
+	out := make([]string, 0, len(profiles))
+	for _, b := range profiles {
 		if b == nil || b.LLMProviderKey == "" {
 			continue
 		}
@@ -3327,7 +3251,7 @@ func (s *chatSvc) selectRunner(ctx context.Context, be *agent_backend_entity.Age
 	}
 	// 指向本机的档（DeviceID == 本机指纹）就是本地 CLI / 内置 runtime，不走远端
 	// borrow——R14 把自己排到第一之后，派发到「自己」必须在本机跑起来。
-	if !exec_target_svc.BackendTargetsRemote(be) {
+	if !backendTargetsRemote(be) {
 		r := agentruntime.RuntimeFor(agent_backend_entity.BackendType(be.Type))
 		if r == nil {
 			return nil, i18n.NewError(ctx, code.AgentBackendInvalidType)

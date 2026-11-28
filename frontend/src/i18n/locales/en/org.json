@@ -22,9 +22,8 @@
       "loading": "Loading org chart...",
       "newAgent": {
         "agentOption": "Agent · {{name}}",
-        "backend": "Backend",
         "departmentOption": "Department · {{name}}",
-        "description": "Set the agent name, placement, and execution backend.",
+        "description": "Set the agent name and placement.",
         "intentHint": "Configure the backend after creating the agent, then start chatting",
         "intentSettings": "Go to settings → Agent backend",
         "placement": "Select a department or parent agent"

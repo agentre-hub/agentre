@@ -18,13 +18,13 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_dispatch_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/ipc"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 )
 
 // sessionTitleFromFirstMessage 从首条用户消息派生会话标题。
@@ -316,7 +316,7 @@ func (s *chatSvc) createSubagentSession(ctx context.Context, agentID, projectID 
 }
 
 // launchPermissionModeForAgent 解析某 agent 后端在新建会话时的默认权限模式。
-// 只做轻量只读解析(agent → backend → createPermissionMode), 不做 provider/gateway 可聊性校验
+// 只做轻量只读解析(agent → 生效的引擎配置 → createPermissionMode), 不做 provider/gateway 可聊性校验
 // —— 那些属于 send 起手时的职责。解析不出(agent/后端缺失或后端无权限模式概念)时返回空串,
 // 由 runtime 首轮回填 at_launch 兜底。
 // planFirst: 交互式会话传 true(套用「先 plan 后 bypass」派生), 自律会话
@@ -326,11 +326,11 @@ func (s *chatSvc) launchPermissionModeForAgent(ctx context.Context, agentID int6
 	if err != nil || a == nil {
 		return ""
 	}
-	be, err := agent_backend_repo.AgentBackend().Find(ctx, a.AgentBackendID)
-	if err != nil || be == nil {
+	profile, err := sessionengine.Effective(ctx, a)
+	if err != nil || profile == nil {
 		return ""
 	}
-	mode, err := ipc.CreatePermissionMode(ctx, be, "", planFirst)
+	mode, err := ipc.CreatePermissionMode(ctx, profile.AsBackend(), "", planFirst)
 	if err != nil {
 		return ""
 	}

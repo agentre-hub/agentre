@@ -45,18 +45,18 @@ func TestSessionCLIModelSwitch(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			sessions := mock_chat_repo.NewMockSessionRepo(ctrl)
 			agents := mock_agent_repo.NewMockAgentRepo(ctrl)
-			backends := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
+			profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
 			messages := mock_transcript_repo.NewMockMessageRepo(ctrl)
-			oldS, oldA, oldB, oldM := chat_repo.Session(), agent_repo.Agent(), agent_backend_repo.AgentBackend(), transcript_repo.Message()
+			oldS, oldA, oldP, oldM := chat_repo.Session(), agent_repo.Agent(), agent_backend_repo.EngineProfile(), transcript_repo.Message()
 			chat_repo.RegisterSession(sessions)
 			agent_repo.RegisterAgent(agents)
-			agent_backend_repo.RegisterAgentBackend(backends)
+			agent_backend_repo.RegisterEngineProfile(profiles)
 			transcript_repo.RegisterMessage(messages)
 			sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: tc.status}
-			be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode", DefaultModel: "opus"}
+			profile := &agent_backend_entity.EngineProfile{ID: 12, Type: "claudecode", DefaultModel: "opus"}
 			sessions.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
-			agents.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{ID: 7, AgentBackendID: 12}, nil)
-			backends.EXPECT().Find(gomock.Any(), int64(12)).Return(be, nil)
+			agents.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{ID: 7, EngineProfileID: 12}, nil)
+			profiles.EXPECT().Find(gomock.Any(), int64(12)).Return(profile, nil)
 			runner := &cliSetterRunner{}
 			if tc.reject {
 				runner.err = errors.New("Model 'bad' not found")
@@ -99,7 +99,7 @@ func TestSessionCLIModelSwitch(t *testing.T) {
 			restore()
 			chat_repo.RegisterSession(oldS)
 			agent_repo.RegisterAgent(oldA)
-			agent_backend_repo.RegisterAgentBackend(oldB)
+			agent_backend_repo.RegisterEngineProfile(oldP)
 			transcript_repo.RegisterMessage(oldM)
 			ctrl.Finish()
 		}
@@ -147,22 +147,22 @@ func TestEnqueue_PendingCLIModelHoldsQueuedMessageForNextTurn(t *testing.T) {
 				defer ctrl.Finish()
 				sessions := mock_chat_repo.NewMockSessionRepo(ctrl)
 				agents := mock_agent_repo.NewMockAgentRepo(ctrl)
-				backends := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-				oldS, oldA, oldB := chat_repo.Session(), agent_repo.Agent(), agent_backend_repo.AgentBackend()
+				profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+				oldS, oldA, oldP := chat_repo.Session(), agent_repo.Agent(), agent_backend_repo.EngineProfile()
 				chat_repo.RegisterSession(sessions)
 				agent_repo.RegisterAgent(agents)
-				agent_backend_repo.RegisterAgentBackend(backends)
+				agent_backend_repo.RegisterEngineProfile(profiles)
 				defer func() {
 					chat_repo.RegisterSession(oldS)
 					agent_repo.RegisterAgent(oldA)
-					agent_backend_repo.RegisterAgentBackend(oldB)
+					agent_backend_repo.RegisterEngineProfile(oldP)
 				}()
 				sessions.EXPECT().Find(gomock.Any(), int64(100)).Return(&chat_entity.Session{
-					ID: 100, AgentID: 7, ExecAgentBackendID: 12, AgentStatus: "running",
+					ID: 100, AgentID: 7, EngineProfileID: 12, AgentStatus: "running",
 					CLIModelMode: agentruntime.CLIModelModeFixed, CLIModel: "deepseek/deepseek-flash",
 				}, nil)
-				agents.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{ID: 7, AgentBackendID: 12}, nil)
-				backends.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{ID: 12, Type: string(agent_backend_entity.TypePiAgent)}, nil)
+				agents.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{ID: 7}, nil)
+				profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{ID: 12, Type: string(agent_backend_entity.TypePiAgent)}, nil)
 				runner := &nextTurnSteerRunner{state: agentruntime.CLIModelState{Active: true, AppliedValue: tc.applied}}
 				restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypePiAgent, runner)
 				defer restore()

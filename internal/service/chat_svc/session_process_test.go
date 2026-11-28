@@ -57,15 +57,16 @@ func sessionProcessSvc(t *testing.T, m *chatMocks, scanner *fakeProcScanner) cha
 	return svc
 }
 
-// expectSessionOnBackend 放行「会话 → agent → backend」解析链。deviceFP 非空且不是本机指纹即远程。
+// expectSessionOnBackend 放行「会话 → agent → 钉住的引擎配置」解析链:会话钉在引擎配置 3、
+// 设备 deviceFP 上。deviceFP 非空且不是本机指纹即远程。
 func expectSessionOnBackend(m *chatMocks, sessionID int64, conv, deviceFP string) {
 	m.session.EXPECT().Find(m.ctx, sessionID).Return(
-		&chat_entity.Session{ID: sessionID, AgentID: 7, ConversationID: conv, Status: consts.ACTIVE}, nil)
+		&chat_entity.Session{ID: sessionID, AgentID: 7, ConversationID: conv, Status: consts.ACTIVE,
+			EngineProfileID: 3, ExecDeviceFingerprint: devicefp.Carrier(deviceFP)}, nil)
 	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(
-		&agent_entity.Agent{ID: 7, AgentBackendID: 3, Status: consts.ACTIVE}, nil)
-	m.backend.EXPECT().Find(m.ctx, int64(3)).Return(
-		&agent_backend_entity.AgentBackend{ID: 3, Type: string(agent_backend_entity.TypeClaudeCode),
-			DeviceFingerprint: devicefp.Carrier(deviceFP), Status: consts.ACTIVE}, nil)
+		&agent_entity.Agent{ID: 7, Status: consts.ACTIVE}, nil)
+	m.engine.EXPECT().FindAnyStatus(m.ctx, int64(3)).Return(
+		&agent_backend_entity.EngineProfile{ID: 3, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
 }
 
 func codeOf(t *testing.T, err error) int {
@@ -257,12 +258,12 @@ func remoteInspector(t *testing.T) (*mock_agentruntime.MockSessionProcessInspect
 // expectSessionOnDevice 同 expectSessionOnBackend,但会话行带着执行设备 execDeviceID。
 func expectSessionOnDevice(m *chatMocks, sessionID int64, deviceFP string, execDeviceID int64) {
 	m.session.EXPECT().Find(m.ctx, sessionID).Return(
-		&chat_entity.Session{ID: sessionID, AgentID: 7, ConversationID: "c", ExecDeviceID: execDeviceID, Status: consts.ACTIVE}, nil)
+		&chat_entity.Session{ID: sessionID, AgentID: 7, ConversationID: "c", ExecDeviceID: execDeviceID, Status: consts.ACTIVE,
+			EngineProfileID: 3, ExecDeviceFingerprint: devicefp.Carrier(deviceFP)}, nil)
 	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(
-		&agent_entity.Agent{ID: 7, AgentBackendID: 3, Status: consts.ACTIVE}, nil)
-	m.backend.EXPECT().Find(m.ctx, int64(3)).Return(
-		&agent_backend_entity.AgentBackend{ID: 3, Type: string(agent_backend_entity.TypeClaudeCode),
-			DeviceFingerprint: devicefp.Carrier(deviceFP), Status: consts.ACTIVE}, nil)
+		&agent_entity.Agent{ID: 7, Status: consts.ACTIVE}, nil)
+	m.engine.EXPECT().FindAnyStatus(m.ctx, int64(3)).Return(
+		&agent_backend_entity.EngineProfile{ID: 3, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
 }
 
 func TestSessionExecDevice(t *testing.T) {

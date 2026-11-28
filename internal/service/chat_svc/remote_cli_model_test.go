@@ -33,7 +33,7 @@ func TestFreshPeerCLIModelChoice(t *testing.T) {
 			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner)
 			t.Cleanup(restore)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil)
-			m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode", DefaultModel: "opus", Status: consts.ACTIVE}, nil)
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{ID: 12, Type: "claudecode", DefaultModel: "opus", Status: consts.ACTIVE}, nil)
 			var created *chat_entity.Session
 			m.session.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, sess *chat_entity.Session) error { created = sess; sess.ID = 100; return nil })
 			expectFirstTurnWrites(m, 100)

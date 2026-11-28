@@ -15,7 +15,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/procscan"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 )
 
 // SessionProcessScanner 是本机会话进程扫描/结束的端口，生产实现是 *procscan.Scanner。
@@ -76,7 +75,7 @@ func (s *chatSvc) loadSessionTarget(ctx context.Context, sessionID int64) (*chat
 	if err != nil {
 		return nil, nil, false, err
 	}
-	return sess, be, exec_target_svc.BackendTargetsRemote(be), nil
+	return sess, be, backendTargetsRemote(be), nil
 }
 
 func (s *chatSvc) SessionExecDevice(ctx context.Context, sessionID int64) (int64, error) {
@@ -151,7 +150,7 @@ func (s *chatSvc) holdRemoteInspector(ctx context.Context, be *agent_backend_ent
 	if remoteSessionProcessInspector != nil {
 		return remoteSessionProcessInspector(ctx, be)
 	}
-	deviceID, ok := exec_target_svc.LocalPairedDeviceID(ctx, be.DeviceFingerprint)
+	deviceID, ok := localPairedDeviceID(ctx, be.DeviceFingerprint)
 	if !ok {
 		return nil, func() {}, i18n.NewError(ctx, code.RemoteDeviceNotFound)
 	}

@@ -83,9 +83,9 @@ func TestAnswerToolPermission(t *testing.T) {
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 
@@ -113,9 +113,9 @@ func TestAnswerToolPermission(t *testing.T) {
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 
@@ -140,9 +140,9 @@ func TestAnswerToolPermission(t *testing.T) {
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 
@@ -165,9 +165,9 @@ func TestAnswerToolPermission(t *testing.T) {
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 
@@ -210,9 +210,9 @@ func TestAnswerToolPermission(t *testing.T) {
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 
@@ -234,9 +234,9 @@ func TestAnswerToolPermission(t *testing.T) {
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 			// persistPermissionMode 路径:再查 session + UpdatePermissionMode。
@@ -244,9 +244,9 @@ func TestAnswerToolPermission(t *testing.T) {
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 			m.session.EXPECT().UpdatePermissionMode(m.ctx, int64(42), "acceptEdits").Return(nil)
@@ -273,18 +273,18 @@ func TestAnswerToolPermission(t *testing.T) {
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 			m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 			m.session.EXPECT().UpdatePermissionMode(m.ctx, int64(42), "bypassPermissions").Return(nil)
@@ -309,9 +309,9 @@ func TestAnswerToolPermission(t *testing.T) {
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 
@@ -335,9 +335,9 @@ func TestAnswerToolPermission(t *testing.T) {
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 

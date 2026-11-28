@@ -9,7 +9,6 @@ import {
   ChevronRight,
   Loader2,
   Plus,
-  Radar,
   X,
 } from "lucide-react";
 
@@ -30,7 +29,6 @@ import { cn } from "../lib/utils";
 import type { ResolvedModelTarget } from "./agent-backends-utils";
 import {
   CLAUDE_TIERS,
-  cliBinaryName,
   requiresAgentreProvider,
   routeConclusion,
   type ApprovalValue,
@@ -235,9 +233,6 @@ export function ModelBindingSection({
   catalog,
   catalogLoading,
   catalogError,
-  executionLocation,
-  supportsFixedModel,
-  remoteCatalog,
   routes,
   onRoutesChange,
   customModel,
@@ -245,7 +240,6 @@ export function ModelBindingSection({
   cliCatalog,
   cliModelsLoading,
   onRefreshCLIModels,
-  deviceLabel,
   resolvedMainTarget,
   openPickerOnMount,
 }: {
@@ -261,9 +255,6 @@ export function ModelBindingSection({
   catalog: PickerProvider[];
   catalogLoading: boolean;
   catalogError: boolean;
-  executionLocation: string;
-  supportsFixedModel: boolean;
-  remoteCatalog?: PickerProvider[];
   routes: Record<ClaudeTier, RouteTarget>;
   onRoutesChange: (routes: Record<ClaudeTier, RouteTarget>) => void;
   customModel: string;
@@ -271,7 +262,6 @@ export function ModelBindingSection({
   cliCatalog?: CliModelCatalog;
   cliModelsLoading?: boolean;
   onRefreshCLIModels?: () => void;
-  deviceLabel?: string;
   resolvedMainTarget: ResolvedModelTarget;
   openPickerOnMount: boolean;
 }) {
@@ -324,13 +314,9 @@ export function ModelBindingSection({
         catalog={catalog}
         catalogLoading={catalogLoading}
         catalogError={catalogError}
-        executionLocation={executionLocation}
-        supportsFixedModel={supportsFixedModel}
-        remoteCatalog={remoteCatalog}
         resolvedTarget={resolvedMainTarget}
         openPickerOnMount={openPickerOnMount}
         cliModels={cliModels}
-        deviceLabel={deviceLabel}
       />
       {type === "claudecode" ? (
         <>
@@ -340,9 +326,6 @@ export function ModelBindingSection({
             catalogError={catalogError}
             routes={routes}
             onChange={onRoutesChange}
-            executionLocation={executionLocation}
-            supportsFixedModel={supportsFixedModel}
-            remoteCatalog={remoteCatalog}
             mainTarget={resolvedMainTarget}
           />
         </>
@@ -364,13 +347,9 @@ function ModelTargetField({
   catalog,
   catalogLoading,
   catalogError,
-  executionLocation,
-  supportsFixedModel = true,
-  remoteCatalog,
   resolvedTarget,
   openPickerOnMount = false,
   cliModels,
-  deviceLabel,
 }: {
   type: BackendType;
   providers: Provider[];
@@ -384,13 +363,9 @@ function ModelTargetField({
   catalog: PickerProvider[];
   catalogLoading: boolean;
   catalogError: boolean;
-  executionLocation: string;
-  supportsFixedModel?: boolean;
-  remoteCatalog?: PickerProvider[];
   resolvedTarget: ResolvedModelTarget;
   openPickerOnMount?: boolean;
   cliModels?: CliModelPickerState;
-  deviceLabel?: string;
 }) {
   const { t } = useTranslation();
   // claudecode / codex / piagent 允许「不关联」走 CLI 自身登录；builtin /
@@ -462,7 +437,6 @@ function ModelTargetField({
             ) : null
           }
           backendType={type}
-          executionLocation={executionLocation}
           selected={selected}
           onChange={(target) =>
             onTargetChange({
@@ -475,10 +449,7 @@ function ModelTargetField({
           error={catalogError}
           invalid={invalid}
           openOnMount={openPickerOnMount}
-          supportsFixedModel={supportsFixedModel}
-          remoteCatalog={remoteCatalog}
           cliModels={cliModels}
-          deviceLabel={deviceLabel}
           triggerLabel={
             cliModels && resolvedTarget.mode === "native" ? (
               <>
@@ -528,67 +499,6 @@ function ModelTargetField({
             {t("agentBackends.provider.modelRequiredDescription")}
           </AlertDescription>
         </Alert>
-      ) : null}
-    </div>
-  );
-}
-
-export function CliPathField({
-  type,
-  value,
-  onChange,
-  onDetect,
-  detecting,
-  missMessage,
-}: {
-  type: BackendType;
-  value: string;
-  onChange: (v: string) => void;
-  onDetect: () => void;
-  detecting: boolean;
-  missMessage: string | null;
-}) {
-  const { t } = useTranslation();
-  const bin = cliBinaryName(type);
-  const hint =
-    value.trim() !== ""
-      ? t("agentBackends.cli.explicitHint")
-      : t("agentBackends.cli.emptyHint", { bin });
-  return (
-    <div className="flex flex-col gap-1.5 text-xs">
-      <div className="flex items-center justify-between">
-        <span className="font-medium">{t("agentBackends.cli.label")}</span>
-        <span className="font-mono text-2xs text-muted-foreground">{hint}</span>
-      </div>
-      <div className="flex items-center gap-1.5">
-        <Input
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder={`/usr/local/bin/${bin}`}
-          className="font-mono"
-        />
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="h-9 shrink-0 gap-1 px-2 text-2xs"
-          onClick={onDetect}
-          disabled={detecting}
-          aria-label={t("agentBackends.cli.detect")}
-          title={t("agentBackends.cli.detectTitle", { bin })}
-        >
-          {detecting ? (
-            <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-          ) : (
-            <Radar className="size-3" aria-hidden="true" />
-          )}
-          {t("agentBackends.cli.detect")}
-        </Button>
-      </div>
-      {missMessage ? (
-        <span className="font-mono text-2xs text-status-waiting-text">
-          {missMessage}
-        </span>
       ) : null}
     </div>
   );
@@ -804,9 +714,6 @@ function ModelRoutesField({
   catalogError,
   routes,
   onChange,
-  executionLocation,
-  supportsFixedModel = true,
-  remoteCatalog,
   mainTarget,
 }: {
   catalog: PickerProvider[];
@@ -814,9 +721,6 @@ function ModelRoutesField({
   catalogError: boolean;
   routes: Record<ClaudeTier, RouteTarget>;
   onChange: (r: Record<ClaudeTier, RouteTarget>) => void;
-  executionLocation: string;
-  supportsFixedModel?: boolean;
-  remoteCatalog?: PickerProvider[];
   mainTarget: ResolvedModelTarget;
 }) {
   const { t } = useTranslation();
@@ -884,7 +788,6 @@ function ModelRoutesField({
                 <ModelTargetPicker
                   scenario="route"
                   backendType="claudecode"
-                  executionLocation={executionLocation}
                   selected={route}
                   onChange={(target) =>
                     onChange({
@@ -899,8 +802,6 @@ function ModelRoutesField({
                   loading={catalogLoading}
                   error={catalogError}
                   invalid={tierInvalid}
-                  supportsFixedModel={supportsFixedModel}
-                  remoteCatalog={remoteCatalog}
                   specialSublabel={bindingSpecialSublabel(t, mainTarget)}
                   triggerSub={routeConclusion(t, route, mainTarget, catalog)}
                   compact

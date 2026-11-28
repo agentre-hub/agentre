@@ -15,10 +15,8 @@ const backend = {
   llmProviderKey: "",
   llmModelKey: "",
   envJson: "{}",
-  deviceId: "",
   defaultModel: "",
   modelRoutes: {},
-  cliByDevice: [],
   agentCount: 0,
 } as unknown as BackendView;
 
@@ -27,10 +25,12 @@ function ports(listBackends: EngineSettingsPorts["listBackends"]) {
     listBackends,
     listProviders: vi.fn().mockResolvedValue([]),
     listModels: vi.fn().mockResolvedValue([]),
-    localDeviceFingerprint: vi.fn().mockResolvedValue("sha256:self"),
-    listRuntimeDevices: vi.fn().mockResolvedValue([]),
-    listAccountDevices: vi.fn().mockResolvedValue([]),
-    cliPath: { get: vi.fn().mockResolvedValue(""), set: vi.fn() },
+    hasLocalDevice: true,
+    engineProfiles: {
+      references: vi.fn().mockResolvedValue({ agents: [], departments: [] }),
+      setAccountDefault: vi.fn(),
+      deviceStatus: vi.fn().mockResolvedValue([]),
+    },
   } as unknown as EngineSettingsPorts;
 }
 
@@ -54,9 +54,9 @@ describe("AgentBackendsPanel 读失败（W9）", () => {
     expect(notice).toHaveTextContent("Agent backends didn't load");
     // 读失败只说本地化的人话：上面那条 flash 与它的「详情」都不再带原文。
     expect(document.body.textContent).not.toMatch(/timed out after|15000/);
-    expect(screen.queryByText("No agent backends yet")).toBeNull();
+    expect(screen.queryByText("No engine profiles yet")).toBeNull();
     expect(
-      screen.queryByRole("button", { name: "Add First Backend" }),
+      screen.queryByRole("button", { name: "Add First Profile" }),
     ).toBeNull();
 
     await user.click(within(notice).getByRole("button", { name: "Retry" }));
@@ -67,7 +67,7 @@ describe("AgentBackendsPanel 读失败（W9）", () => {
   it("真的没有后端：仍是空态，没有失败说明", async () => {
     render(<AgentBackendsPanel ports={ports(vi.fn().mockResolvedValue([]))} />);
     expect(
-      await screen.findByText("No agent backends yet"),
+      await screen.findByText("No engine profiles yet"),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("backend-load-failure")).toBeNull();
   });
@@ -85,7 +85,7 @@ describe("AgentBackendsPanel 读失败（W9）", () => {
         .getByText("request timed out after 15000ms")
         .closest("details"),
     ).not.toBeNull();
-    expect(screen.getByText("No agent backends yet")).toBeInTheDocument();
+    expect(screen.getByText("No engine profiles yet")).toBeInTheDocument();
     expect(screen.queryByTestId("backend-load-failure")).toBeNull();
     unmount();
     render(

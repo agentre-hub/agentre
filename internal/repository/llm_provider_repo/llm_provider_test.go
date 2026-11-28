@@ -908,13 +908,13 @@ func TestLLMProviderRepo_CountProviderReferences(t *testing.T) {
 		ctx, mock, repo := setupLLMProviderRepoTest(t)
 
 		convey.Convey("返回 Backend / Session / Route 三路计数", func() {
-			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `agent_backends` WHERE llm_provider_key = \\? AND status = \\?").
+			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `engine_profiles` WHERE llm_provider_key = \\? AND status = \\?").
 				WithArgs("uuid-1", consts.ACTIVE).
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(2)))
 			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `chat_sessions` WHERE provider_key = \\? AND status = \\?").
 				WithArgs("uuid-1", consts.ACTIVE).
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(5)))
-			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `agent_backends` WHERE status = \\? AND json_extract\\(config_json, '\\$\\.modelRoutes'\\) LIKE \\?").
+			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `engine_profiles` WHERE status = \\? AND json_extract\\(config_json, '\\$\\.modelRoutes'\\) LIKE \\?").
 				WithArgs(consts.ACTIVE, "%uuid-1%").
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(1)))
 
@@ -927,7 +927,7 @@ func TestLLMProviderRepo_CountProviderReferences(t *testing.T) {
 		})
 
 		convey.Convey("驱动报错时透传", func() {
-			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `agent_backends` WHERE llm_provider_key = \\? AND status = \\?").
+			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `engine_profiles` WHERE llm_provider_key = \\? AND status = \\?").
 				WithArgs("uuid-1", consts.ACTIVE).
 				WillReturnError(sql.ErrConnDone)
 
@@ -943,13 +943,13 @@ func TestLLMProviderRepo_CountModelReferences(t *testing.T) {
 		ctx, mock, repo := setupLLMProviderRepoTest(t)
 
 		convey.Convey("返回 Backend / Session / Route 三路计数", func() {
-			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `agent_backends` WHERE model_key = \\? AND status = \\?").
+			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `engine_profiles` WHERE model_key = \\? AND status = \\?").
 				WithArgs("mk-1", consts.ACTIVE).
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(1)))
 			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `chat_sessions` WHERE model_key = \\? AND status = \\?").
 				WithArgs("mk-1", consts.ACTIVE).
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(3)))
-			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `agent_backends` WHERE status = \\? AND json_extract\\(config_json, '\\$\\.modelRoutes'\\) LIKE \\?").
+			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `engine_profiles` WHERE status = \\? AND json_extract\\(config_json, '\\$\\.modelRoutes'\\) LIKE \\?").
 				WithArgs(consts.ACTIVE, "%mk-1%").
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(0)))
 
@@ -962,7 +962,7 @@ func TestLLMProviderRepo_CountModelReferences(t *testing.T) {
 		})
 
 		convey.Convey("驱动报错时透传", func() {
-			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `agent_backends` WHERE model_key = \\? AND status = \\?").
+			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `engine_profiles` WHERE model_key = \\? AND status = \\?").
 				WithArgs("mk-1", consts.ACTIVE).
 				WillReturnError(sql.ErrConnDone)
 

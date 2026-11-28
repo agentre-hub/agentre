@@ -89,10 +89,6 @@ export const LookupLLMModel = windowBackedMock("LookupLLMModel", () =>
   Promise.resolve({ known: false, vendor: "", contextWindow: 0, maxOutput: 0 }),
 );
 
-// Agent backend bindings
-export const ListAgentBackends = windowBackedMock("ListAgentBackends", () =>
-  Promise.resolve({ items: [] }),
-);
 // Org page engine settings (成员「执行」栏 / 部门「成员默认引擎」) and the dispatch reads.
 const emptyMemberEngine = () =>
   Promise.resolve({
@@ -233,31 +229,6 @@ export const SetLLMProviderReach = windowBackedMock("SetLLMProviderReach", () =>
 export const ListDeviceFacts = windowBackedMock("ListDeviceFacts", () =>
   Promise.resolve([]),
 );
-export const ListAgentBackendCLIOverlays = windowBackedMock(
-  "ListAgentBackendCLIOverlays",
-  () => Promise.resolve({ items: [] }),
-);
-export const GetAgentBackendCLIOverlay = windowBackedMock(
-  "GetAgentBackendCLIOverlay",
-  () => Promise.resolve({ cliPath: "", status: "unchecked" }),
-);
-export const SetAgentBackendCLIOverlay = windowBackedMock(
-  "SetAgentBackendCLIOverlay",
-  () => Promise.resolve({ cliPath: "", status: "unchecked" }),
-);
-export const ListAgentExecTargetAvailability = windowBackedMock(
-  "ListAgentExecTargetAvailability",
-  () => Promise.resolve([]),
-);
-export const CreateAgentBackend = windowBackedMock("CreateAgentBackend", () =>
-  Promise.resolve({ item: { id: 1 } }),
-);
-export const UpdateAgentBackend = windowBackedMock("UpdateAgentBackend", () =>
-  Promise.resolve({ item: { id: 1 } }),
-);
-export const DeleteAgentBackend = windowBackedMock("DeleteAgentBackend", () =>
-  Promise.resolve({}),
-);
 export const TestAgentBackend = windowBackedMock("TestAgentBackend", () =>
   Promise.resolve({ ok: true, latencyMs: 0, message: "" }),
 );
@@ -268,10 +239,6 @@ export const CancelTestAgentBackend = windowBackedMock(
 export const ResolveAgentBackendCLIPath = windowBackedMock(
   "ResolveAgentBackendCLIPath",
   () => Promise.resolve({ path: "", found: false }),
-);
-export const ScanAndCreateAgentBackends = windowBackedMock(
-  "ScanAndCreateAgentBackends",
-  () => Promise.resolve({ results: [] }),
 );
 export const ListHermesAuthProviders = windowBackedMock(
   "ListHermesAuthProviders",

@@ -1,35 +1,22 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  deviceSelectValue,
-  pairedDeviceSelectValue,
-  persistedDeviceIdForSelection,
-  resolveExecutionDevice,
-} from "./device-identity";
+import { resolveExecutionDevice } from "./device-identity";
 
 const devices = [{ id: 7, daemonFingerprint: "sha256:remote-daemon" }];
 
 const localFingerprint = "sha256:local-desktop";
-const localValue = "__local__";
 
 describe("execution device identity", () => {
   it("Given the local canonical fingerprint, When resolving an execution target, Then it remains local without a paired row", () => {
     expect(
       resolveExecutionDevice(localFingerprint, localFingerprint, devices),
     ).toEqual({ local: true, remote: false, pairedDeviceId: 0 });
-    expect(
-      deviceSelectValue(localFingerprint, localFingerprint, localValue),
-    ).toBe(localValue);
-    expect(
-      persistedDeviceIdForSelection(localValue, localValue, localFingerprint),
-    ).toBe(localFingerprint);
   });
 
-  it("Given a paired remote canonical fingerprint, When resolving local RPC routing, Then it yields the paired row while preserving the fingerprint as the select value", () => {
+  it("Given a paired remote canonical fingerprint, When resolving local RPC routing, Then it yields the paired row", () => {
     expect(
       resolveExecutionDevice("sha256:remote-daemon", localFingerprint, devices),
     ).toEqual({ local: false, remote: true, pairedDeviceId: 7 });
-    expect(pairedDeviceSelectValue(devices[0])).toBe("sha256:remote-daemon");
   });
 
   it("Given a legacy numeric device id, When resolving it, Then the paired-row route remains compatible", () => {

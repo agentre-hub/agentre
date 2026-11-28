@@ -55,7 +55,6 @@ const agent = (over: Partial<OrgAgent> = {}): OrgAgent =>
     departmentName: "工程部",
     parentAgentId: 0,
     prompt: [],
-    execTargets: [],
     tools: [],
     engineProfileId: 0,
     effectiveEngine: {
@@ -368,18 +367,18 @@ describe("成员详情「执行」栏", () => {
     ).toBeInTheDocument();
   });
 
-  it("Given a member with no execution target, When its name is edited, Then the save goes through instead of being held back", async () => {
+  it("Given a member, When its name is edited, Then the save goes through and carries no execution targets", async () => {
     const { onUpdate } = renderDetail();
     const name = screen.getByDisplayValue("Eva");
     await userEvent.clear(name);
     await userEvent.type(name, "Eve");
     name.blur();
     await waitFor(() => expect(onUpdate).toHaveBeenCalled());
-    expect(onUpdate.mock.calls.at(-1)![0]).toMatchObject({
-      id: 7,
-      name: "Eve",
-      execTargets: [],
-    });
+    const request = onUpdate.mock.calls.at(-1)![0];
+    expect(request).toMatchObject({ id: 7, name: "Eve" });
+    // 执行目标已删除：引擎、在哪跑与技能各走自己的窄写口，整行保存不再带它们。
+    expect(request).not.toHaveProperty("execTargets");
+    expect(request).not.toHaveProperty("orderOverride");
   });
 
   // 三态规则沿用既有技能授权（从旧执行目标技能块迁过来的两条）。

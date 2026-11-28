@@ -69,21 +69,6 @@ func (mr *MockAgentRepoMockRecorder) ClearLeadOfDepartment(ctx, agentID any) *go
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClearLeadOfDepartment", reflect.TypeOf((*MockAgentRepo)(nil).ClearLeadOfDepartment), ctx, agentID)
 }
 
-// CountByBackends mocks base method.
-func (m *MockAgentRepo) CountByBackends(ctx context.Context, backendIDs []int64) (map[int64]int64, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CountByBackends", ctx, backendIDs)
-	ret0, _ := ret[0].(map[int64]int64)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// CountByBackends indicates an expected call of CountByBackends.
-func (mr *MockAgentRepoMockRecorder) CountByBackends(ctx, backendIDs any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountByBackends", reflect.TypeOf((*MockAgentRepo)(nil).CountByBackends), ctx, backendIDs)
-}
-
 // CountByEngineProfiles mocks base method.
 func (m *MockAgentRepo) CountByEngineProfiles(ctx context.Context, engineProfileIDs []int64) (map[int64]int64, error) {
 	m.ctrl.T.Helper()
@@ -372,18 +357,4 @@ func (m *MockAgentRepo) UpdateRow(ctx context.Context, a *agent_entity.Agent) er
 func (mr *MockAgentRepoMockRecorder) UpdateRow(ctx, a any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateRow", reflect.TypeOf((*MockAgentRepo)(nil).UpdateRow), ctx, a)
-}
-
-// UpdateWithTargets mocks base method.
-func (m *MockAgentRepo) UpdateWithTargets(ctx context.Context, a *agent_entity.Agent, targets []*agent_entity.AgentExecTarget) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateWithTargets", ctx, a, targets)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// UpdateWithTargets indicates an expected call of UpdateWithTargets.
-func (mr *MockAgentRepoMockRecorder) UpdateWithTargets(ctx, a, targets any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateWithTargets", reflect.TypeOf((*MockAgentRepo)(nil).UpdateWithTargets), ctx, a, targets)
 }

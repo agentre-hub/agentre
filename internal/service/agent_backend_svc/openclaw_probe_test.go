@@ -4,17 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"testing"
 
-	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
-	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/pkg/openclawgateway"
@@ -23,19 +20,17 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-func savedOpenClawBackend(id int64) *agent_backend_entity.AgentBackend {
-	return &agent_backend_entity.AgentBackend{
-		ID:                   id,
-		SyncMeta:             syncmeta_entity.SyncMeta{SyncID: fmt.Sprintf("sync-openclaw-%d", id)},
+// openClawDraft 是编辑框里一份完整的 OpenClaw 草稿（编辑框总是带着整份设置来测），
+// device 空 = 本机。
+func openClawDraft(device string) *TestBackendRequest {
+	return &TestBackendRequest{
 		Type:                 string(agent_backend_entity.TypeOpenClaw),
 		Name:                 "OpenClaw Local",
-		ModelRoutes:          "{}",
-		EnvJSON:              "{}",
 		OpenClawGatewayURL:   "ws://127.0.0.1:18789",
 		OpenClawAgentID:      "main",
 		OpenClawDefaultModel: "anthropic/claude-sonnet-4-6",
 		OpenClawSessionMode:  agent_backend_entity.OpenClawSessionPerAgentRESession,
-		Status:               consts.ACTIVE,
+		DeviceID:             device,
 	}
 }
 
@@ -80,12 +75,10 @@ func successfulOpenClawProbeResult() *openclawgateway.ProbeResult {
 }
 
 func TestOpenClawBackendProbe(t *testing.T) {
-	t.Run("Given a self-fingerprint OpenClaw backend when tested then the local gateway probe runs instead of the remote-secret-unavailable shortcut", func(t *testing.T) {
-		ctx, backendMock, _, _, _, svc := setupSvcTest(t)
-		memory := keychain.NewMemory()
-		svc.secrets = memory
+	t.Run("Given an OpenClaw draft on the self fingerprint when tested then the local gateway probe runs instead of the remote-secret-unavailable shortcut", func(t *testing.T) {
+		ctx, _, _, svc := setupSvcTest(t)
+		svc.secrets = keychain.NewMemory()
 		credential := strings.Repeat("p", 46)
-		require.NoError(t, memory.Set(backendcred.OpenClawTokenAccount(savedOpenClawBackend(93).SyncID), credential))
 
 		ctrl := gomock.NewController(t)
 		t.Cleanup(ctrl.Finish)
@@ -95,27 +88,26 @@ func TestOpenClawBackendProbe(t *testing.T) {
 		remote_device_svc.SetDefault(rds)
 		t.Cleanup(func() { remote_device_svc.SetDefault(prevSvc) })
 
-		selfBackend := savedOpenClawBackend(93)
-		selfBackend.DeviceFingerprint = "sha256:self"
-		backendMock.EXPECT().Find(gomock.Any(), int64(93)).Return(selfBackend, nil)
 		svc.openClawProbe = func(_ context.Context, config openclawgateway.Config, _ openclawgateway.ProbeSelection) (*openclawgateway.ProbeResult, error) {
 			assert.Equal(t, credential, config.Token)
 			return successfulOpenClawProbeResult(), nil
 		}
 
-		response, err := svc.Test(ctx, &TestBackendRequest{ID: 93})
+		response, err := (&engineProfileSvc{backends: svc}).TestOpenClaw(ctx, 0, openClawDraft("sha256:self"), credential)
 		require.NoError(t, err)
-		require.True(t, response.OK, "self-fingerprint OpenClaw backend must run the local probe, not OPENCLAW_REMOTE_SECRET_UNAVAILABLE")
+		require.True(t, response.OK, "self-fingerprint OpenClaw draft must run the local probe, not OPENCLAW_REMOTE_SECRET_UNAVAILABLE")
 		assert.Equal(t, "2026.7.1-2", response.GatewayVersion)
 	})
 
-	t.Run("Given a saved local backend when tested then the stored credential and stable device identity are used and discovery is returned", func(t *testing.T) {
-		ctx, backendMock, _, _, _, svc := setupSvcTest(t)
+	t.Run("Given a saved local profile when tested then the stored credential and stable device identity are used and discovery is returned", func(t *testing.T) {
+		ctx, m, profiles := setupEngineProfileTest(t)
+		svc := profiles.backends
 		memory := keychain.NewMemory()
 		svc.secrets = memory
 		credential := strings.Repeat("c", 43)
-		require.NoError(t, memory.Set(backendcred.OpenClawTokenAccount(savedOpenClawBackend(91).SyncID), credential))
-		backendMock.EXPECT().Find(gomock.Any(), int64(91)).Return(savedOpenClawBackend(91), nil)
+		saved := savedOpenClawProfile(91)
+		require.NoError(t, memory.Set(backendcred.OpenClawTokenAccount(saved.SyncID), credential))
+		m.profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(91)).Return(saved, nil)
 
 		var identityID string
 		svc.openClawProbe = func(_ context.Context, config openclawgateway.Config, selection openclawgateway.ProbeSelection) (*openclawgateway.ProbeResult, error) {
@@ -127,7 +119,7 @@ func TestOpenClawBackendProbe(t *testing.T) {
 			return successfulOpenClawProbeResult(), nil
 		}
 
-		response, err := svc.Test(ctx, &TestBackendRequest{ID: 91})
+		response, err := profiles.TestOpenClaw(ctx, 91, openClawDraft(""), "")
 		require.NoError(t, err)
 		require.True(t, response.OK)
 		assert.Equal(t, "2026.7.1-2", response.GatewayVersion)
@@ -149,7 +141,7 @@ func TestOpenClawBackendProbe(t *testing.T) {
 	})
 
 	t.Run("Given a transient draft credential when tested then it is not persisted", func(t *testing.T) {
-		ctx, _, _, _, _, svc := setupSvcTest(t)
+		ctx, _, _, svc := setupSvcTest(t)
 		memory := &recordingSecretStore{Keychain: keychain.NewMemory()}
 		svc.secrets = memory
 		credential := strings.Repeat("d", 47)
@@ -158,7 +150,7 @@ func TestOpenClawBackendProbe(t *testing.T) {
 			return successfulOpenClawProbeResult(), nil
 		}
 
-		response, err := svc.TestOpenClaw(ctx, &TestBackendRequest{
+		response, err := (&engineProfileSvc{backends: svc}).TestOpenClaw(ctx, 0, &TestBackendRequest{
 			Type:                string(agent_backend_entity.TypeOpenClaw),
 			Name:                "draft",
 			OpenClawGatewayURL:  "ws://127.0.0.1:18789",
@@ -171,32 +163,28 @@ func TestOpenClawBackendProbe(t *testing.T) {
 	})
 
 	t.Run("Given probe selection validation fails when tested then a structured soft failure is returned", func(t *testing.T) {
-		ctx, backendMock, _, _, _, svc := setupSvcTest(t)
+		ctx, _, _, svc := setupSvcTest(t)
 		svc.secrets = keychain.NewMemory()
-		backendMock.EXPECT().Find(gomock.Any(), int64(92)).Return(savedOpenClawBackend(92), nil)
 		svc.openClawProbe = func(context.Context, openclawgateway.Config, openclawgateway.ProbeSelection) (*openclawgateway.ProbeResult, error) {
 			return nil, errors.Join(openclawgateway.ErrSelectedModelNotFound, errors.New("missing model"))
 		}
 
-		response, err := svc.Test(ctx, &TestBackendRequest{ID: 92})
+		response, err := svc.Test(ctx, openClawDraft(""))
 		require.NoError(t, err)
 		assert.False(t, response.OK)
 		assert.Equal(t, "OPENCLAW_MODEL_NOT_FOUND", response.Code)
 		assert.NotEmpty(t, response.Message)
 	})
 
-	// 绑到别的设备的 OpenClaw 后端由那台设备自己连(规格「设备操作」)。这台机器上
+	// 要在别的设备上试的 OpenClaw 草稿由那台设备自己连(规格「设备操作」)。这台机器上
 	// 既没有它的 token 也没有它的身份种子,所以连不上那台设备时只能如实说「设备不在」,
 	// 而且一次本机凭据读取都不该发生。
-	t.Run("Given an OpenClaw backend bound to a device this installation never paired when tested then the reason is readable and no local credential is read", func(t *testing.T) {
-		ctx, backendMock, _, _, _, svc := setupSvcTest(t)
+	t.Run("Given an OpenClaw draft for a device this installation never paired when tested then the reason is readable and no local credential is read", func(t *testing.T) {
+		ctx, _, _, svc := setupSvcTest(t)
 		store := &countingSecretStore{Keychain: keychain.NewMemory()}
 		svc.secrets = store
-		remote := savedOpenClawBackend(93)
-		remote.DeviceFingerprint = "sha256:never-paired-device"
-		backendMock.EXPECT().Find(gomock.Any(), int64(93)).Return(remote, nil)
 
-		response, err := svc.Test(ctx, &TestBackendRequest{ID: 93})
+		response, err := svc.Test(ctx, openClawDraft("sha256:never-paired-device"))
 		require.NoError(t, err)
 		assert.False(t, response.OK)
 		assert.Empty(t, response.Code)

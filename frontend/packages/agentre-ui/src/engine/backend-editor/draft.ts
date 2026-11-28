@@ -12,7 +12,6 @@ import type { BackendChangedField } from "../ports";
 import type { agent_backend_svc } from "../port-bridge";
 import {
   CLAUDE_TIERS,
-  isCLIPathBackend,
   isCliBackend,
   supportsReasoningEffort,
   type ApprovalValue,
@@ -31,11 +30,9 @@ import type { EditorState } from "./editor-types";
 export type BackendDraft = {
   type: BackendType;
   name: string;
-  deviceId: string;
   llmProviderKey: string;
   // llmModelKey 主绑定目标的稳定 ModelKey（空 = provider-default）。
   llmModelKey: string;
-  cliPath: string;
   // modelRoutes 类型化 Claude Tier Route target（key = OPUS/SONNET/HAIKU）。
   modelRoutes: Record<ClaudeTier, RouteTarget>;
   sandbox: string;
@@ -242,11 +239,9 @@ export function supportsCLIModel(t: BackendType): boolean {
 export type BackendDraftFields = {
   type: BackendType;
   name: string;
-  deviceId: string;
   // llmProviderKey 传 effectiveLlmProviderKey（含 builtin 的自动选中）。
   llmProviderKey: string;
   llmModelKey: string;
-  cliPath: string;
   routes: Record<ClaudeTier, RouteTarget>;
   sandbox: SandboxValue;
   approval: ApprovalValue;
@@ -272,12 +267,9 @@ export function buildBackendDraft(f: BackendDraftFields): BackendDraft {
   return {
     type: f.type,
     name: f.name,
-    // builtin 后端只能在本地运行（无 HTTP 网关路由到 daemon），强制清空以防误保存。
-    deviceId: f.type === "builtin" ? "" : f.deviceId,
     llmProviderKey: f.type === "openclaw" ? "" : f.llmProviderKey,
     // openclaw 不绑定 Agentre ProviderModel（spec 决策 4/22）。
     llmModelKey: f.type === "openclaw" ? "" : f.llmModelKey.trim(),
-    cliPath: isCLIPathBackend(f.type) ? f.cliPath.trim() : "",
     modelRoutes:
       f.type === "claudecode" ? routeTargetsForRequest(f.routes) : {},
     sandbox: f.type === "codex" ? f.sandbox : "",
@@ -305,10 +297,8 @@ const CHANGED_FIELD_BY_DRAFT_KEY: ReadonlyArray<
 > = [
   ["type", "type"],
   ["name", "name"],
-  ["deviceId", "deviceId"],
   ["llmProviderKey", "llmProviderKey"],
   ["llmModelKey", "llmModelKey"],
-  ["cliPath", "cliPath"],
   ["envJson", "envJson"],
   ["reasoningEffort", "reasoningEffort"],
   ["modelRoutes", "config.modelRoutes"],
@@ -365,22 +355,13 @@ export type SaveBackendDraftBridge = Pick<
 // 的入口），成功后记一次「最近使用」并把成功文案交回宿主。
 export async function saveBackendDraft(args: {
   draft: BackendDraft;
-  // baseline：编辑器打开时那份草稿（cliPath 换成保存时所选设备已存的值），据此算
-  // changedFields；新建传 null，按有值字段计。
+  // baseline：编辑器打开时那份草稿，据此算 changedFields；新建传 null，按有值字段计。
   baseline: BackendDraft | null;
   state: EditorState;
   editing: Backend | null;
   openClawToken: string;
   clearOpenClawToken: boolean;
   bridge: SaveBackendDraftBridge;
-  // 可执行文件覆盖走独立的 per-device 端口，不随 create/update 的整份草稿一起编码
-  // （web 宿主日后也实现同一个端口，见 agentBackends.cliPath 的文档）。宿主没接
-  // 这个端口，或本类型根本不用 CLI（isCLIPathBackend）时都不调用。
-  setCliOverlay?: (
-    backendSyncId: string,
-    deviceId: string,
-    path: string,
-  ) => Promise<void>;
   onSaved: (message: string) => Promise<void> | void;
   t: Translate;
 }): Promise<void> {
@@ -389,31 +370,21 @@ export async function saveBackendDraft(args: {
     state.kind === "create" ? null : args.baseline,
     draft,
   );
-  // 路径没改就不写：覆盖行按 (后端, 设备) 各自同步，把打开时读到的值原样写回会撤回
-  // 其它设备在此期间对这一行的改动（规格「web 前端」：未改动字段保持服务端当前值）。
-  async function writeCliOverlay(backendSyncId: string) {
-    if (!args.setCliOverlay || !isCLIPathBackend(draft.type)) return;
-    if (!changedFields.includes("cliPath")) return;
-    await args.setCliOverlay(backendSyncId, draft.deviceId, draft.cliPath);
-  }
   if (state.kind === "create") {
-    let created: Backend | undefined;
     if (draft.type === "openclaw") {
-      const response = await bridge.CreateOpenClawAgentBackend(
+      await bridge.CreateOpenClawAgentBackend(
         { ...draft, changedFields } as agent_backend_svc.CreateBackendRequest,
         args.openClawToken,
       );
-      created = response.item;
     } else {
-      const response = await bridge.CreateAgentBackend({
+      await bridge.CreateAgentBackend({
         ...draft,
         changedFields,
       } as agent_backend_svc.CreateBackendRequest);
-      created = response.item;
     }
-    if (created) await writeCliOverlay(created.syncId);
     // 最近使用只在 target 成功持久化后记录（spec 决策 19）；native/inherit 不进入。
-    recordRecentTarget("backend", draft.deviceId, {
+    // 引擎配置不属于某台设备：最近使用记在本机作用域下。
+    recordRecentTarget("backend", "", {
       providerKey: draft.llmProviderKey,
       modelKey: draft.llmModelKey,
     });
@@ -424,10 +395,8 @@ export async function saveBackendDraft(args: {
       id: editing.id,
       type: draft.type,
       name: draft.name,
-      deviceId: draft.deviceId,
       llmProviderKey: draft.llmProviderKey,
       llmModelKey: draft.llmModelKey,
-      cliPath: draft.cliPath,
       modelRoutes: draft.modelRoutes,
       sandbox: draft.sandbox,
       approval: draft.approval,
@@ -453,9 +422,8 @@ export async function saveBackendDraft(args: {
     } else {
       await bridge.UpdateAgentBackend(request);
     }
-    await writeCliOverlay(editing.syncId);
     // 最近使用只在 target 成功持久化后记录（spec 决策 19）；native/inherit 不进入。
-    recordRecentTarget("backend", draft.deviceId, {
+    recordRecentTarget("backend", "", {
       providerKey: draft.llmProviderKey,
       modelKey: draft.llmModelKey,
     });

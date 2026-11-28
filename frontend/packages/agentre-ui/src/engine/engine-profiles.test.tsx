@@ -25,7 +25,6 @@ function profile(over: Partial<BackendView>): BackendView {
     envJson: "{}",
     defaultModel: "",
     modelRoutes: {},
-    cliByDevice: [],
     agentCount: 0,
     deviceName: "OLD-BOX",
     ...over,
@@ -95,7 +94,7 @@ function setup(
     listBackends: vi.fn().mockResolvedValue(backends),
     listProviders: vi.fn().mockResolvedValue([]),
     listModels: vi.fn().mockResolvedValue([]),
-    localDeviceFingerprint: vi.fn().mockResolvedValue("fp-mac"),
+    hasLocalDevice: true,
     deleteBackend,
     updateBackend: vi.fn().mockResolvedValue(backends[0]),
     engineProfiles,
@@ -403,7 +402,7 @@ describe("AgentBackendsPanel · engine profile OpenClaw token and CLI catalog", 
     expect(within(dialog).queryByPlaceholderText("Optional token")).toBeNull();
   });
 
-  it("Given the profile CLI catalog port, When a Claude Code profile is edited, Then the catalog is read through it by profile id and not through the legacy backend query", async () => {
+  it("Given the profile CLI catalog port, When a Claude Code profile is edited, Then the catalog is read through it by profile id", async () => {
     const { ports, engineProfiles } = setup();
     const profileCatalog = vi.fn().mockResolvedValue({
       models: [{ value: "sonnet", label: "CLI Sonnet", modelId: "sonnet-id" }],
@@ -411,9 +410,8 @@ describe("AgentBackendsPanel · engine profile OpenClaw token and CLI catalog", 
       effectiveModelId: "sonnet-id",
     });
     Object.assign(engineProfiles, { listCLIModels: profileCatalog });
-    const legacyCatalog = vi.fn();
     const user = userEvent.setup();
-    render(<AgentBackendsPanel ports={ports} listCLIModels={legacyCatalog} />);
+    render(<AgentBackendsPanel ports={ports} />);
     await user.click(
       await screen.findByRole("button", { name: "Edit Claude Code" }),
     );
@@ -424,6 +422,5 @@ describe("AgentBackendsPanel · engine profile OpenClaw token and CLI catalog", 
         refresh: false,
       }),
     );
-    expect(legacyCatalog).not.toHaveBeenCalled();
   });
 });

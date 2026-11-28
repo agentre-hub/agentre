@@ -10,34 +10,32 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+// 共享面板经桌面端的真实端口（engine-ports-desktop）落到引擎配置的 Wails 绑定上。
 const appMocks = vi.hoisted(() => ({
   CancelTestAgentBackend: vi.fn(),
-  CreateAgentBackend: vi.fn(),
-  CreateOpenClawAgentBackend: vi.fn(),
-  DeleteAgentBackend: vi.fn(),
-  GetAgentBackendCLIOverlay: vi.fn(),
+  CreateEngineProfile: vi.fn(),
+  CreateOpenClawEngineProfile: vi.fn(),
+  DeleteEngineProfile: vi.fn(),
+  GetBackendCredentialStatus: vi.fn(),
+  GetEngineProfile: vi.fn(),
   GetGatewayStatus: vi.fn(),
-  ListAgentBackendCLIOverlays: vi.fn(),
-  ListAgentBackends: vi.fn(),
+  ListEngineProfileAvailability: vi.fn(),
+  ListEngineProfileCLIModels: vi.fn(),
+  ListEngineProfileReferences: vi.fn(),
+  ListEngineProfiles: vi.fn(),
   ListLLMModels: vi.fn(),
   ListLLMProviders: vi.fn(),
-  RemoteDeviceFingerprint: vi.fn(),
-  RemoteDeviceList: vi.fn(),
-  RemoteDeviceListProviders: vi.fn(),
   ResolveAgentBackendCLIPath: vi.fn(),
-  ScanAndCreateAgentBackends: vi.fn(),
-  ServerListDevices: vi.fn(),
-  SetAgentBackendCLIOverlay: vi.fn(),
+  SetAccountDefaultEngineProfile: vi.fn(),
   TestAgentBackend: vi.fn(),
-  TestOpenClawAgentBackend: vi.fn(),
-  UpdateAgentBackend: vi.fn(),
-  UpdateOpenClawAgentBackend: vi.fn(),
+  TestOpenClawEngineProfile: vi.fn(),
+  UpdateEngineProfile: vi.fn(),
+  UpdateOpenClawEngineProfile: vi.fn(),
 }));
 
 vi.mock("../../../../wailsjs/go/app/App", () => appMocks);
 
-// remote.device.state 是 agentred 上下线的既有推送。运行设备下拉按 online 禁用选项，
-// 收编刚发生时那台机器还在拨号（online=false），没有订阅就只能靠关掉重开。
+// config:changed / sync:applied 经 useRefreshSignal 订阅（EventsOn）。
 const runtimeMocks = vi.hoisted(() => {
   const handlers = new Map<string, Set<(payload: unknown) => void>>();
   return {
@@ -66,12 +64,10 @@ const sonnerMocks = vi.hoisted(() => ({
 vi.mock("sonner", () => sonnerMocks);
 
 import { AgentBackendsPanel as SharedAgentBackendsPanel } from "@agentre-hub/agentre-ui";
-import { EventsOn } from "../../../../wailsjs/runtime/runtime";
-import { listCLIModels } from "../cli-models-port";
+import { createDesktopEngineSettingsPorts } from "../engine-ports-desktop";
 import { useRefreshSignal } from "../use-refresh-signal";
-import { createLegacyBackendEnginePorts } from "./legacy-backend-ports";
 
-// 页级操作(自动识别 / 新建后端)通过 renderHeader 交给宿主的 H1 行
+// 页级操作(新建引擎配置)通过 renderHeader 交给宿主的 H1 行
 // (settings/header.tsx 的 SettingsPageHeader actions 槽)。用例统一套一层
 // 与宿主同形的页头槽，既保留 screen.getByRole 的找法，也不必逐个用例重写 renderHeader。
 function AgentBackendsPanel(props: {
@@ -82,11 +78,7 @@ function AgentBackendsPanel(props: {
   const refreshSignal = useRefreshSignal();
   return (
     <SharedAgentBackendsPanel
-      listCLIModels={listCLIModels}
-      ports={createLegacyBackendEnginePorts({
-        onRuntimeDeviceState: (listener) =>
-          EventsOn("remote.device.state", listener),
-      })}
+      ports={createDesktopEngineSettingsPorts()}
       refreshSignal={refreshSignal}
       guardDraft
       renderHeader={(actions) => <div data-testid="page-header">{actions}</div>}
@@ -106,27 +98,25 @@ function deferred<T>() {
 }
 
 type AppMockShape = {
-  ListAgentBackendCLIOverlays: AnyFn;
-  ListAgentBackends: AnyFn;
+  ListEngineProfiles: AnyFn;
   ListLLMProviders: AnyFn;
   ListLLMModels: AnyFn;
-  GetAgentBackendCLIOverlay?: AnyFn;
-  SetAgentBackendCLIOverlay?: AnyFn;
-  CreateAgentBackend?: AnyFn;
-  CreateOpenClawAgentBackend?: AnyFn;
-  UpdateAgentBackend?: AnyFn;
-  UpdateOpenClawAgentBackend?: AnyFn;
-  DeleteAgentBackend?: AnyFn;
+  GetEngineProfile?: AnyFn;
+  CreateEngineProfile?: AnyFn;
+  CreateOpenClawEngineProfile?: AnyFn;
+  UpdateEngineProfile?: AnyFn;
+  UpdateOpenClawEngineProfile?: AnyFn;
+  DeleteEngineProfile?: AnyFn;
   TestAgentBackend?: AnyFn;
-  TestOpenClawAgentBackend?: AnyFn;
+  TestOpenClawEngineProfile?: AnyFn;
   CancelTestAgentBackend?: AnyFn;
   GetGatewayStatus?: AnyFn;
-  ScanAndCreateAgentBackends?: AnyFn;
   ResolveAgentBackendCLIPath?: AnyFn;
-  RemoteDeviceFingerprint?: AnyFn;
-  RemoteDeviceList?: AnyFn;
-  RemoteDeviceListProviders?: AnyFn;
-  ServerListDevices?: AnyFn;
+  ListEngineProfileReferences?: AnyFn;
+  ListEngineProfileAvailability?: AnyFn;
+  ListEngineProfileCLIModels?: AnyFn;
+  SetAccountDefaultEngineProfile?: AnyFn;
+  GetBackendCredentialStatus?: AnyFn;
 };
 
 // mockModel 构造一条启用模型记录（modelKey 稳定，modelId 可展示）。
@@ -157,8 +147,7 @@ function defaultModelsById(id: number) {
 
 function installAppMock(overrides: Partial<AppMockShape> = {}) {
   const base: AppMockShape = {
-    ListAgentBackendCLIOverlays: vi.fn(() => Promise.resolve({ items: [] })),
-    ListAgentBackends: vi.fn(() =>
+    ListEngineProfiles: vi.fn(() =>
       Promise.resolve({
         items: [
           {
@@ -170,7 +159,6 @@ function installAppMock(overrides: Partial<AppMockShape> = {}) {
             llmProviderType: "anthropic",
             llmProviderModel: "claude-sonnet-4-6",
             llmProviderActive: true,
-            cliPath: "",
             agentCount: 3,
             createtime: 0,
             updatetime: 0,
@@ -202,25 +190,19 @@ function installAppMock(overrides: Partial<AppMockShape> = {}) {
       const req = args[0] as { id?: number } | undefined;
       return Promise.resolve({ items: defaultModelsById(Number(req?.id)) });
     }),
-    GetAgentBackendCLIOverlay: vi.fn(() =>
-      Promise.resolve({ cliPath: "", status: "unchecked" }),
-    ),
-    SetAgentBackendCLIOverlay: vi.fn(() =>
-      Promise.resolve({ cliPath: "", status: "unchecked" }),
-    ),
-    CreateAgentBackend: vi.fn(() => Promise.resolve({ item: { id: 2 } })),
-    CreateOpenClawAgentBackend: vi.fn(() =>
+    CreateEngineProfile: vi.fn(() => Promise.resolve({ item: { id: 2 } })),
+    CreateOpenClawEngineProfile: vi.fn(() =>
       Promise.resolve({ item: { id: 3 } }),
     ),
-    UpdateAgentBackend: vi.fn(() => Promise.resolve({ item: { id: 1 } })),
-    UpdateOpenClawAgentBackend: vi.fn(() =>
+    UpdateEngineProfile: vi.fn(() => Promise.resolve({ item: { id: 1 } })),
+    UpdateOpenClawEngineProfile: vi.fn(() =>
       Promise.resolve({ item: { id: 3 } }),
     ),
-    DeleteAgentBackend: vi.fn(() => Promise.resolve({})),
+    DeleteEngineProfile: vi.fn(() => Promise.resolve({})),
     TestAgentBackend: vi.fn(() =>
       Promise.resolve({ ok: true, latencyMs: 0, message: "" }),
     ),
-    TestOpenClawAgentBackend: vi.fn(() =>
+    TestOpenClawEngineProfile: vi.fn(() =>
       Promise.resolve({
         ok: true,
         code: "",
@@ -253,16 +235,37 @@ function installAppMock(overrides: Partial<AppMockShape> = {}) {
     ResolveAgentBackendCLIPath: vi.fn(() =>
       Promise.resolve({ path: "", found: false }),
     ),
-    // 自动识别默认「什么都没扫到」，只有专门验证扫描的用例才覆盖它。
-    ScanAndCreateAgentBackends: vi.fn(() => Promise.resolve({ results: [] })),
-    RemoteDeviceFingerprint: vi.fn(() =>
-      Promise.resolve("sha256:local-desktop"),
+    ListEngineProfileReferences: vi.fn(() =>
+      Promise.resolve({ agents: [], departments: [] }),
     ),
-    RemoteDeviceList: vi.fn(() => Promise.resolve([])),
-    RemoteDeviceListProviders: vi.fn(() => Promise.resolve([])),
-    ServerListDevices: vi.fn(() => Promise.resolve([])),
+    ListEngineProfileAvailability: vi.fn(() =>
+      Promise.resolve({ found: true, devices: [] }),
+    ),
+    ListEngineProfileCLIModels: vi.fn(() =>
+      Promise.resolve({
+        models: [],
+        effectiveValue: "",
+        effectiveModelId: "",
+        error: "",
+      }),
+    ),
+    SetAccountDefaultEngineProfile: vi.fn(() => Promise.resolve({})),
+    // 凭据状态默认「问不到」：编辑器回落到同步字段上的 hasToken / 登录态。
+    GetBackendCredentialStatus: vi.fn(() =>
+      Promise.reject(new Error("credential status unavailable")),
+    ),
   };
   const merged = { ...base, ...overrides } as Required<AppMockShape>;
+  // 行内「测试连接」没有草稿：桌面端口先按 id 读出这份配置再测，默认就从清单里取。
+  if (!overrides.GetEngineProfile) {
+    merged.GetEngineProfile = async (...args: unknown[]) => {
+      const id = (args[0] as { id?: number } | undefined)?.id;
+      const list = (await merged.ListEngineProfiles()) as {
+        items?: Array<{ id: number }>;
+      };
+      return { item: list.items?.find((item) => item.id === id) };
+    };
+  }
   for (const key of Object.keys(appMocks) as Array<keyof typeof appMocks>) {
     const mock = appMocks[key] as ReturnType<typeof vi.fn>;
     const fn = merged[key as keyof Required<AppMockShape>] as AnyFn;
@@ -277,87 +280,13 @@ afterEach(() => {
   runtimeMocks.handlers.clear();
 });
 
-describe("AgentBackendsPanel runtime device list", () => {
-  // 收编发生在 ServerListDevices 内部（app.ServerListDevices → AdoptAccountDevices
-  // 写库）。两个调用并发时 RemoteDeviceList 大概率先返回，这一次就拿不到刚收编的
-  // 那一行，用户得关掉弹窗重开才看得见。
-  it("Given account devices are still loading, When the editor opens, Then the paired list is read only after adoption has run", async () => {
-    const user = userEvent.setup();
-    const gate = deferred<unknown[]>();
-    const mocks = installAppMock({
-      ServerListDevices: vi.fn(() => gate.promise),
-      RemoteDeviceList: vi.fn(() => Promise.resolve([])),
-    });
-    render(<AgentBackendsPanel />);
-
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
-    await screen.findByRole("dialog");
-
-    await waitFor(() => expect(mocks.ServerListDevices).toHaveBeenCalled());
-    expect(mocks.RemoteDeviceList).not.toHaveBeenCalled();
-
-    gate.resolve([]);
-    await waitFor(() => expect(mocks.RemoteDeviceList).toHaveBeenCalled());
-  });
-
-  // 刚收编的那一行 watcher 才开始拨号，那一刻 online=false，下拉把它标成离线。
-  // 在线态推送到了那个标记就该就地摘掉，而不是等用户关掉弹窗重开。
-  // 离线本身不再禁用选项：保存不依赖设备在线（规格 2026-08-21 决策 7）。
-  it("Given an offline runtime device, When it comes online, Then its offline marker clears in place", async () => {
-    const user = userEvent.setup();
-    installAppMock({
-      RemoteDeviceList: vi.fn(() =>
-        Promise.resolve([{ id: 7, name: "linux-srv", online: false }]),
-      ),
-    });
-    render(<AgentBackendsPanel />);
-
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
-    const dialog = await screen.findByRole("dialog");
-    await user.click(
-      within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
-    );
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Runtime Device" }),
-    );
-
-    const offline = await screen.findByRole("option", { name: /linux-srv/ });
-    expect(
-      within(offline).getByRole("img", { name: "Offline" }),
-    ).toBeInTheDocument();
-    expect(offline).not.toHaveTextContent(/offline/i);
-    expect(offline).not.toHaveAttribute("aria-disabled", "true");
-
-    act(() =>
-      runtimeMocks.emit("remote.device.state", {
-        id: 7,
-        name: "linux-srv",
-        online: true,
-        lastSeenAt: 1_700_000_000_000,
-        lastError: "",
-      }),
-    );
-
-    await waitFor(() =>
-      expect(
-        within(screen.getByRole("option", { name: /linux-srv/ })).queryByRole(
-          "img",
-          { name: "Offline" },
-        ),
-      ).toBeNull(),
-    );
-  });
-});
-
 describe("AgentBackendsPanel", () => {
   it("renders backends fetched from Wails bindings", async () => {
     installAppMock();
     render(<AgentBackendsPanel />);
 
     const list = await screen.findByRole("list", {
-      name: "Agent backend list",
+      name: "Engine profile list",
     });
     await waitFor(() => {
       expect(within(list).getByText("默认助手")).toBeInTheDocument();
@@ -375,7 +304,7 @@ describe("AgentBackendsPanel", () => {
 
   it("flags rows whose LLM provider is inactive", async () => {
     installAppMock({
-      ListAgentBackends: vi.fn(() =>
+      ListEngineProfiles: vi.fn(() =>
         Promise.resolve({
           items: [
             {
@@ -387,7 +316,6 @@ describe("AgentBackendsPanel", () => {
               llmProviderType: "",
               llmProviderModel: "",
               llmProviderActive: false,
-              cliPath: "",
               agentCount: 0,
               createtime: 0,
               updatetime: 0,
@@ -399,7 +327,7 @@ describe("AgentBackendsPanel", () => {
     render(<AgentBackendsPanel />);
 
     const list = await screen.findByRole("list", {
-      name: "Agent backend list",
+      name: "Engine profile list",
     });
     await waitFor(() => {
       expect(within(list).getByText("孤儿后端")).toBeInTheDocument();
@@ -410,7 +338,7 @@ describe("AgentBackendsPanel", () => {
   it("Given follow-default, fixed, CLI-login and invalid backends, When the list renders, Then each row shows an independent binding summary and change-binding action", async () => {
     const user = userEvent.setup();
     installAppMock({
-      ListAgentBackends: vi.fn(() =>
+      ListEngineProfiles: vi.fn(() =>
         Promise.resolve({
           items: [
             {
@@ -423,7 +351,6 @@ describe("AgentBackendsPanel", () => {
               llmProviderType: "anthropic",
               llmProviderModel: "claude-sonnet-4-6",
               llmProviderActive: true,
-              cliPath: "/usr/bin/claude",
               agentCount: 2,
             },
             {
@@ -436,7 +363,6 @@ describe("AgentBackendsPanel", () => {
               llmProviderType: "anthropic",
               llmProviderModel: "claude-opus-4-1",
               llmProviderActive: true,
-              cliPath: "/usr/bin/claude",
               agentCount: 1,
             },
             {
@@ -449,7 +375,6 @@ describe("AgentBackendsPanel", () => {
               llmProviderType: "",
               llmProviderModel: "",
               llmProviderActive: false,
-              cliPath: "/usr/bin/claude",
               agentCount: 0,
             },
             {
@@ -462,7 +387,6 @@ describe("AgentBackendsPanel", () => {
               llmProviderType: "anthropic",
               llmProviderModel: "claude-removed",
               llmProviderActive: false,
-              cliPath: "/usr/bin/claude",
               agentCount: 0,
             },
           ],
@@ -483,14 +407,13 @@ describe("AgentBackendsPanel", () => {
       within(followRow).getByRole("img", { name: "Anthropic" }),
     ).toBeInTheDocument();
 
-    // 绑定是元数据行上的一段面包屑，与运行设备 / 引用数同处一行，不再是独立的第三层块。
+    // 绑定是元数据行上的一段面包屑，与引用数同处一行，不再是独立的第三层块；行上没有设备。
     const followMeta = within(followRow).getByTestId("backend-meta");
     const followBinding = within(followRow).getByTestId("backend-binding");
     expect(followMeta).toContainElement(followBinding);
     expect(followBinding).toHaveTextContent("Anthropic");
     expect(followBinding).toHaveTextContent("claude-sonnet-4-6");
     expect(followBinding).toHaveTextContent("Follow default");
-    expect(followMeta).toHaveTextContent(/Local/);
     expect(followMeta).toHaveTextContent(/2 agents in use/);
     // 后端类型回到名字旁的 chip，不再降级成元数据行里的纯文本。
     expect(
@@ -527,7 +450,7 @@ describe("AgentBackendsPanel", () => {
       }),
     );
     const dialog = await screen.findByRole("dialog", {
-      name: "Edit Agent Backend",
+      name: "Edit Engine Profile",
     });
     expect(
       within(dialog).getByRole("heading", { name: "Model binding" }),
@@ -551,7 +474,9 @@ describe("AgentBackendsPanel", () => {
     });
     render(<AgentBackendsPanel />);
     await screen.findByText("默认助手");
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
     const dialog = await screen.findByRole("dialog");
     await user.click(
       within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
@@ -610,7 +535,9 @@ describe("AgentBackendsPanel", () => {
     installAppMock();
     render(<AgentBackendsPanel />);
     await screen.findByText("默认助手");
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
     const dialog = await screen.findByRole("dialog");
     await user.click(
       within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
@@ -646,7 +573,9 @@ describe("AgentBackendsPanel", () => {
     installAppMock();
     render(<AgentBackendsPanel />);
     await screen.findByText("默认助手");
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
     const dialog = await screen.findByRole("dialog");
     await user.click(
       within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
@@ -668,7 +597,9 @@ describe("AgentBackendsPanel", () => {
     installAppMock();
     render(<AgentBackendsPanel />);
     await screen.findByText("默认助手");
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
     const dialog = await screen.findByRole("dialog");
     await user.click(
       within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
@@ -687,7 +618,9 @@ describe("AgentBackendsPanel", () => {
     installAppMock();
     render(<AgentBackendsPanel />);
     await screen.findByText("默认助手");
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
     const dialog = await screen.findByRole("dialog");
     await user.click(
       within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
@@ -730,7 +663,9 @@ describe("AgentBackendsPanel", () => {
     installAppMock();
     render(<AgentBackendsPanel />);
     await screen.findByText("默认助手");
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
     const dialog = await screen.findByRole("dialog");
     await user.click(
       within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
@@ -818,158 +753,9 @@ describe("AgentBackendsPanel", () => {
     expect(trigger).toHaveAccessibleName("Model binding");
   });
 
-  it("Given remote catalog requests overlap, When an old device responds last, Then it cannot replace the current device catalog", async () => {
-    const user = userEvent.setup();
-    const oldCatalog = deferred<unknown[]>();
-    installAppMock({
-      RemoteDeviceList: vi.fn(() =>
-        Promise.resolve([
-          {
-            id: 7,
-            name: "old-daemon",
-            daemonFingerprint: "sha256:old-daemon",
-            online: true,
-            supportsLLMModelTarget: true,
-          },
-          {
-            id: 8,
-            name: "current-daemon",
-            daemonFingerprint: "sha256:current-daemon",
-            online: true,
-            supportsLLMModelTarget: true,
-          },
-        ]),
-      ),
-      RemoteDeviceListProviders: vi.fn((...args: unknown[]) =>
-        Number(args[0]) === 7
-          ? oldCatalog.promise
-          : Promise.resolve([
-              {
-                key: "key-1",
-                name: "Anthropic",
-                type: "anthropic",
-                defaultModelKey: "mk-1",
-                models: [
-                  {
-                    key: "mk-1",
-                    modelId: "claude-sonnet-4-6",
-                    enabled: true,
-                  },
-                ],
-              },
-            ]),
-      ),
-    });
-    render(<AgentBackendsPanel />);
-    await screen.findByText("默认助手");
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
-    const dialog = await screen.findByRole("dialog");
-    await user.click(
-      within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
-    );
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Runtime Device" }),
-    );
-    await user.click(await screen.findByRole("option", { name: /old-daemon/ }));
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Runtime Device" }),
-    );
-    await user.click(
-      await screen.findByRole("option", { name: /current-daemon/ }),
-    );
-    await waitFor(() =>
-      expect(appMocks.RemoteDeviceListProviders).toHaveBeenCalledWith(8),
-    );
-    oldCatalog.resolve([]);
-    await Promise.resolve();
-    await user.click(
-      within(dialog).getByRole("button", { name: "Model binding" }),
-    );
-
-    expect(
-      screen.queryByRole("button", {
-        name: "Sync Anthropic to this device",
-      }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("Given a paired remote daemon has no provider catalog and lacks fixed-model capability, When the binding picker opens, Then fixed models fail closed", async () => {
+  it("Given an editor draft, When the target changes, Then the effective configuration summary updates live and explains whether saving is possible", async () => {
     const user = userEvent.setup();
     installAppMock({
-      RemoteDeviceList: vi.fn(() =>
-        Promise.resolve([
-          {
-            id: 7,
-            name: "legacy-daemon",
-            daemonFingerprint: "sha256:legacy-daemon",
-            online: true,
-            supportsLLMModelTarget: false,
-          },
-        ]),
-      ),
-      RemoteDeviceListProviders: vi.fn(() => Promise.resolve([])),
-    });
-    render(<AgentBackendsPanel />);
-    await screen.findByText("默认助手");
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
-    const dialog = await screen.findByRole("dialog");
-    await user.click(
-      within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
-    );
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Runtime Device" }),
-    );
-    await user.click(
-      await screen.findByRole("option", { name: /legacy-daemon/ }),
-    );
-    await user.click(
-      within(dialog).getByRole("button", { name: "Model binding" }),
-    );
-
-    const fixedOption = (
-      await screen.findAllByRole("option", {
-        name: /claude-sonnet-4-6/,
-      })
-    ).find((option) => option.getAttribute("data-kind") === "fixed");
-    expect(fixedOption).toHaveAttribute("aria-disabled", "true");
-  });
-
-  it("Given an editor draft, When runtime and target change, Then the effective configuration summary updates live and explains whether saving is possible", async () => {
-    const user = userEvent.setup();
-    installAppMock({
-      RemoteDeviceList: vi.fn(() =>
-        Promise.resolve([
-          {
-            id: 7,
-            name: "linux-srv",
-            daemonFingerprint: "sha256:linux-srv",
-            online: true,
-            supportsLLMModelTarget: true,
-          },
-        ]),
-      ),
-      RemoteDeviceListProviders: vi.fn(() =>
-        Promise.resolve([
-          {
-            key: "key-1",
-            name: "Anthropic",
-            type: "anthropic",
-            defaultModelKey: "mk-1",
-            models: [
-              {
-                key: "mk-1",
-                modelId: "claude-sonnet-4-6",
-                enabled: true,
-              },
-              {
-                key: "mk-opus",
-                modelId: "claude-opus-4-1",
-                enabled: true,
-              },
-            ],
-          },
-        ]),
-      ),
       ListLLMModels: vi.fn(() =>
         Promise.resolve({
           items: [
@@ -981,35 +767,20 @@ describe("AgentBackendsPanel", () => {
     });
     render(<AgentBackendsPanel />);
     await screen.findByText("默认助手");
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
     const dialog = await screen.findByRole("dialog");
     await user.click(
       within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
     );
     const summary = within(dialog).getByTestId("effective-config-summary");
-    expect(summary).toHaveTextContent(/Local/);
+    // 引擎配置不属于某台设备：摘要里没有运行设备与 CLI 路径那一段。
+    expect(within(summary).queryByTestId("summary-runtime")).toBeNull();
     expect(summary).toHaveTextContent(/CLI login state/);
     // 校验通过时给一条正向结论行，而不是一个"可保存"小徽标。
     expect(summary).toHaveTextContent(/Ready to save · all checks passed/i);
     expect(summary).toHaveTextContent(/0 agents/);
-
-    // 运行位置要说清"到底会跑哪个可执行文件"，自定义 CLI 路径必须回显。
-    await user.type(
-      within(dialog).getByPlaceholderText("/usr/local/bin/claude"),
-      "/opt/homebrew/bin/claude",
-    );
-    expect(within(summary).getByTestId("summary-runtime")).toHaveTextContent(
-      "/opt/homebrew/bin/claude",
-    );
-
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Runtime Device" }),
-    );
-    await user.click(await screen.findByRole("option", { name: /linux-srv/ }));
-    expect(summary).toHaveTextContent("linux-srv");
-    expect(within(dialog).getByLabelText("Name")).toHaveValue(
-      "linux-srv · Claude Code",
-    );
 
     await user.click(
       within(dialog).getByRole("button", { name: "Model binding" }),
@@ -1047,7 +818,9 @@ describe("AgentBackendsPanel", () => {
     });
     render(<AgentBackendsPanel onOpenLlmProviders={onOpenLlmProviders} />);
     await screen.findByText("默认助手");
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
     const dialog = await screen.findByRole("dialog");
     await user.click(
       within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
@@ -1079,8 +852,10 @@ describe("AgentBackendsPanel", () => {
     });
     render(<AgentBackendsPanel onOpenLlmProviders={onOpenLlmProviders} />);
 
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await screen.findByRole("list", { name: "Engine profile list" });
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
 
     const dialog = await screen.findByRole("dialog");
     expect(
@@ -1097,8 +872,10 @@ describe("AgentBackendsPanel", () => {
     const mocks = installAppMock();
     render(<AgentBackendsPanel />);
 
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await screen.findByRole("list", { name: "Engine profile list" });
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
 
     const dialog = await screen.findByRole("dialog");
     // The Input is inside a <label> whose text node says "名称". Use placeholder
@@ -1111,12 +888,11 @@ describe("AgentBackendsPanel", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
-      expect(mocks.CreateAgentBackend).toHaveBeenCalledWith(
+      expect(mocks.CreateEngineProfile).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "builtin",
           name: "新助手",
           llmProviderKey: "key-1",
-          cliPath: "",
         }),
       );
     });
@@ -1143,14 +919,15 @@ describe("AgentBackendsPanel", () => {
         expect.stringMatching(/128ms.*pong/),
       ),
     );
+    // 行内测试没有草稿：先按 id 读出这份引擎配置，再以它的字段当草稿去测。
+    expect(appMocks.GetEngineProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 1 }),
+    );
     expect(mocks.TestAgentBackend).toHaveBeenCalledWith(
       expect.objectContaining({
-        id: 1,
-        useDraft: false,
-        type: "",
-        name: "",
-        llmProviderKey: "",
-        cliPath: "",
+        type: "builtin",
+        name: "默认助手",
+        llmProviderKey: "key-1",
       }),
     );
   });
@@ -1189,7 +966,7 @@ describe("AgentBackendsPanel", () => {
     render(<AgentBackendsPanel />);
     await screen.findByText("默认助手");
 
-    fireEvent.click(screen.getByRole("button", { name: /New Backend/ }));
+    fireEvent.click(screen.getByRole("button", { name: /New Engine Profile/ }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByPlaceholderText(/Claude Code/), {
       target: { value: "draft-name" },
@@ -1202,12 +979,9 @@ describe("AgentBackendsPanel", () => {
     await waitFor(() =>
       expect(mocks.TestAgentBackend).toHaveBeenCalledWith(
         expect.objectContaining({
-          id: 0,
-          useDraft: true,
           type: "builtin",
           name: "draft-name",
           llmProviderKey: expect.any(String),
-          cliPath: "",
         }),
       ),
     );
@@ -1222,7 +996,7 @@ describe("AgentBackendsPanel", () => {
     render(<AgentBackendsPanel />);
     await screen.findByText("默认助手");
 
-    fireEvent.click(screen.getByRole("button", { name: /New Backend/ }));
+    fireEvent.click(screen.getByRole("button", { name: /New Engine Profile/ }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByPlaceholderText(/Claude Code/), {
       target: { value: "draft-name" },
@@ -1246,7 +1020,7 @@ describe("AgentBackendsPanel", () => {
     render(<AgentBackendsPanel />);
     await screen.findByText("默认助手");
 
-    fireEvent.click(screen.getByRole("button", { name: /New Backend/ }));
+    fireEvent.click(screen.getByRole("button", { name: /New Engine Profile/ }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByPlaceholderText(/Claude Code/), {
       target: { value: "draft-name" },
@@ -1271,14 +1045,16 @@ describe("AgentBackendsPanel", () => {
   it("新建保存失败时错误显示在弹窗内，而不是表格提示区", async () => {
     const user = userEvent.setup();
     installAppMock({
-      CreateAgentBackend: vi.fn(() =>
+      CreateEngineProfile: vi.fn(() =>
         Promise.reject(new Error("backend name exists")),
       ),
     });
     render(<AgentBackendsPanel />);
 
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await screen.findByRole("list", { name: "Engine profile list" });
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
 
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(
@@ -1301,7 +1077,7 @@ describe("AgentBackendsPanel", () => {
 
   it("claudecode/codex 行未关联供应商时显示「走 CLI 自身登录」而非需处理", async () => {
     installAppMock({
-      ListAgentBackends: vi.fn(() =>
+      ListEngineProfiles: vi.fn(() =>
         Promise.resolve({
           items: [
             {
@@ -1313,7 +1089,6 @@ describe("AgentBackendsPanel", () => {
               llmProviderType: "",
               llmProviderModel: "",
               llmProviderActive: false,
-              cliPath: "",
               agentCount: 0,
               createtime: 0,
               updatetime: 0,
@@ -1325,7 +1100,7 @@ describe("AgentBackendsPanel", () => {
     render(<AgentBackendsPanel />);
 
     const list = await screen.findByRole("list", {
-      name: "Agent backend list",
+      name: "Engine profile list",
     });
     await waitFor(() => {
       expect(
@@ -1345,7 +1120,7 @@ describe("AgentBackendsPanel", () => {
     async (type, name, providerName, providerType) => {
       const user = userEvent.setup();
       installAppMock({
-        ListAgentBackends: vi.fn(() =>
+        ListEngineProfiles: vi.fn(() =>
           Promise.resolve({
             items: [
               {
@@ -1357,7 +1132,6 @@ describe("AgentBackendsPanel", () => {
                 llmProviderType: "",
                 llmProviderModel: "",
                 llmProviderActive: false,
-                cliPath: "",
                 agentCount: 0,
                 createtime: 0,
                 updatetime: 0,
@@ -1415,7 +1189,7 @@ describe("AgentBackendsPanel", () => {
     },
   );
 
-  it("新建 pi-agent 时不需要 provider，保存时提交 type=piagent 和 cliPath", async () => {
+  it("新建 pi-agent 时不需要 provider，没有 CLI 路径字段，保存时提交 type=piagent", async () => {
     const user = userEvent.setup();
     const mocks = installAppMock({
       ResolveAgentBackendCLIPath: vi.fn(() =>
@@ -1424,8 +1198,10 @@ describe("AgentBackendsPanel", () => {
     });
     render(<AgentBackendsPanel />);
 
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await screen.findByRole("list", { name: "Engine profile list" });
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
 
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(
@@ -1436,10 +1212,10 @@ describe("AgentBackendsPanel", () => {
       within(dialog).getByRole("radio", { name: /Pi Agent CLI/ }),
     );
 
-    const input = within(dialog).getByPlaceholderText(
-      "/usr/local/bin/pi",
-    ) as HTMLInputElement;
-    await waitFor(() => expect(input.value).toBe("/opt/homebrew/bin/pi"));
+    // CLI 路径是设备事实（设置 › 设备），引擎配置里没有这一格。
+    expect(
+      within(dialog).queryByPlaceholderText("/usr/local/bin/pi"),
+    ).toBeNull();
     // piagent 现在显示可选的 provider 选择器（默认未关联走 CLI 自身登录）。
     expect(
       within(dialog).getByRole("button", { name: "Model binding" }),
@@ -1448,15 +1224,17 @@ describe("AgentBackendsPanel", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
-      expect(mocks.CreateAgentBackend).toHaveBeenCalledWith(
+      expect(mocks.CreateEngineProfile).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "piagent",
           name: "本机 Pi",
           llmProviderKey: "",
-          cliPath: "/opt/homebrew/bin/pi",
         }),
       );
     });
+    expect(appMocks.CreateEngineProfile.mock.calls[0][0]).not.toHaveProperty(
+      "cliPath",
+    );
   });
 
   it("新建 hermes 时只展示 Server URL 一格，不展示解释器路径 / provider 绑定，保存时原样提交", async () => {
@@ -1468,8 +1246,10 @@ describe("AgentBackendsPanel", () => {
     });
     render(<AgentBackendsPanel />);
 
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await screen.findByRole("list", { name: "Engine profile list" });
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
 
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(
@@ -1496,7 +1276,7 @@ describe("AgentBackendsPanel", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
-      expect(mocks.CreateAgentBackend).toHaveBeenCalledWith(
+      expect(mocks.CreateEngineProfile).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "hermes",
           name: "本机 Hermes",
@@ -1566,8 +1346,10 @@ describe("AgentBackendsPanel", () => {
     });
     render(<AgentBackendsPanel />);
 
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await screen.findByRole("list", { name: "Engine profile list" });
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
 
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(
@@ -1594,7 +1376,7 @@ describe("AgentBackendsPanel", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
-      expect(mocks.CreateAgentBackend).toHaveBeenCalledWith(
+      expect(mocks.CreateEngineProfile).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "piagent",
           name: "Pi 绑供应商",
@@ -1631,8 +1413,10 @@ describe("AgentBackendsPanel", () => {
     });
     render(<AgentBackendsPanel />);
 
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await screen.findByRole("list", { name: "Engine profile list" });
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
 
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(
@@ -1654,7 +1438,7 @@ describe("AgentBackendsPanel", () => {
       within(dialog).getByText("Provider has no default model"),
     ).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
-    expect(mocks.CreateAgentBackend).not.toHaveBeenCalled();
+    expect(mocks.CreateEngineProfile).not.toHaveBeenCalled();
   });
 
   it("新建 claudecode 时允许不选 provider 提交 llmProviderKey 空串", async () => {
@@ -1662,8 +1446,10 @@ describe("AgentBackendsPanel", () => {
     const mocks = installAppMock();
     render(<AgentBackendsPanel />);
 
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await screen.findByRole("list", { name: "Engine profile list" });
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
 
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(
@@ -1679,7 +1465,7 @@ describe("AgentBackendsPanel", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
-      expect(mocks.CreateAgentBackend).toHaveBeenCalledWith(
+      expect(mocks.CreateEngineProfile).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "claudecode",
           name: "claude 走自身登录",
@@ -1689,666 +1475,10 @@ describe("AgentBackendsPanel", () => {
     });
   });
 
-  it("新建 claudecode 保持本地运行时提交 deviceId 为空串", async () => {
-    const user = userEvent.setup();
-    const mocks = installAppMock({
-      RemoteDeviceList: vi.fn(() =>
-        Promise.resolve([{ id: 7, name: "mac-mini", online: true }]),
-      ),
-    });
-    render(<AgentBackendsPanel />);
-
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
-
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.change(
-      within(dialog).getByPlaceholderText("Example: Local · Claude Code"),
-      { target: { value: "本地 claude" } },
-    );
-    await user.click(
-      within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
-    );
-
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
-
-    await waitFor(() => {
-      expect(mocks.CreateAgentBackend).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "claudecode",
-          name: "本地 claude",
-          deviceId: "",
-        }),
-      );
-    });
-  });
-
-  it("Given 远端设备上还没有这个供应商, When 在编辑器里打开模型绑定, Then 选项按「设备上还没有」禁用，不提供把 key 推过去的「同步到设备」入口", async () => {
-    const user = userEvent.setup();
-    const mocks = installAppMock({
-      RemoteDeviceList: vi.fn(() =>
-        Promise.resolve([
-          {
-            id: 7,
-            name: "linux-srv",
-            daemonFingerprint: "sha256:remote-daemon",
-            online: true,
-            supportsLLMModelTarget: true,
-          },
-        ]),
-      ),
-      RemoteDeviceListProviders: vi.fn(() => Promise.resolve([])),
-    });
-    render(<AgentBackendsPanel />);
-
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
-
-    const dialog = await screen.findByRole("dialog");
-    await user.click(
-      within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
-    );
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Runtime Device" }),
-    );
-    await user.click(screen.getByRole("option", { name: /linux-srv/ }));
-    await user.click(
-      within(dialog).getByRole("button", { name: "Model binding" }),
-    );
-
-    const followDefault = await screen.findByRole("option", {
-      name: /Follow this provider's default/,
-    });
-    expect(followDefault).toHaveAttribute("aria-disabled", "true");
-    expect(followDefault).toHaveTextContent("Not on this device yet");
-    expect(
-      screen.queryByRole("button", { name: /Sync .* to this device/ }),
-    ).not.toBeInTheDocument();
-    expect(within(dialog).queryByText("Remote Provider Sync")).toBeNull();
-    expect(mocks.CreateAgentBackend).not.toHaveBeenCalled();
-  });
-
-  it("Given a saved remote backend DTO, When it is edited and saved, Then its deviceId stays selected and no provider sync entry is offered", async () => {
-    const user = userEvent.setup();
-    const mocks = installAppMock({
-      ListAgentBackends: vi.fn(() =>
-        Promise.resolve({
-          items: [
-            {
-              id: 12,
-              type: "claudecode",
-              name: "saved remote claude",
-              deviceId: "sha256:remote-daemon",
-              llmProviderKey: "key-1",
-              llmModelKey: "",
-              llmProviderName: "Anthropic",
-              llmProviderType: "anthropic",
-              llmProviderModel: "claude-sonnet-4-6",
-              llmProviderActive: true,
-              cliPath: "claude",
-              modelRoutes: {},
-              envJson: "{}",
-              agentCount: 0,
-              createtime: 0,
-              updatetime: 0,
-            },
-          ],
-        }),
-      ),
-      RemoteDeviceList: vi.fn(() =>
-        Promise.resolve([
-          {
-            id: 7,
-            name: "linux-srv",
-            daemonFingerprint: "sha256:remote-daemon",
-            online: true,
-          },
-        ]),
-      ),
-      RemoteDeviceListProviders: vi.fn(() =>
-        Promise.resolve([
-          {
-            key: "key-1",
-            name: "Anthropic",
-            type: "anthropic",
-            defaultModelKey: "mk-1",
-            models: [
-              {
-                key: "mk-1",
-                modelId: "claude-sonnet-4-6",
-                enabled: true,
-              },
-            ],
-          },
-        ]),
-      ),
-    });
-    render(<AgentBackendsPanel />);
-
-    const row = (await screen.findByText("saved remote claude")).closest(
-      '[role="listitem"]',
-    ) as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: /Edit/ }));
-
-    const dialog = await screen.findByRole("dialog");
-    await waitFor(() => {
-      expect(
-        within(dialog).getByRole("combobox", { name: "Runtime Device" }),
-      ).toHaveTextContent("linux-srv");
-    });
-    expect(within(dialog).queryByText("Remote Provider Sync")).toBeNull();
-
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
-    await waitFor(() => {
-      expect(mocks.UpdateAgentBackend).toHaveBeenCalledWith(
-        expect.objectContaining({
-          id: 12,
-          deviceId: "sha256:remote-daemon",
-        }),
-      );
-    });
-  });
-
-  it("Given a remote provider-default key points to a disabled model, When Save is clicked, Then persistence fails closed", async () => {
-    const user = userEvent.setup();
-    const mocks = installAppMock({
-      ListAgentBackends: vi.fn(() =>
-        Promise.resolve({
-          items: [
-            {
-              id: 13,
-              type: "claudecode",
-              name: "disabled remote default",
-              deviceId: "sha256:remote-daemon",
-              deviceName: "Remote daemon",
-              llmProviderKey: "key-1",
-              llmModelKey: "",
-              cliPath: "claude",
-              modelRoutes: {},
-              envJson: "{}",
-              agentCount: 0,
-              createtime: 0,
-              updatetime: 0,
-            },
-          ],
-        }),
-      ),
-      RemoteDeviceList: vi.fn(() =>
-        Promise.resolve([
-          {
-            id: 7,
-            name: "Remote daemon",
-            daemonFingerprint: "sha256:remote-daemon",
-            online: true,
-            supportsLLMModelTarget: true,
-          },
-        ]),
-      ),
-      RemoteDeviceListProviders: vi.fn(() =>
-        Promise.resolve([
-          {
-            key: "key-1",
-            name: "Anthropic",
-            type: "anthropic",
-            defaultModelKey: "mk-1",
-            models: [
-              {
-                key: "mk-1",
-                modelId: "claude-sonnet-4-6",
-                enabled: false,
-              },
-            ],
-          },
-        ]),
-      ),
-    });
-    render(<AgentBackendsPanel />);
-
-    const row = (await screen.findByText("disabled remote default")).closest(
-      '[role="listitem"]',
-    ) as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: /Edit/ }));
-    const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
-
-    await waitFor(() =>
-      expect(mocks.UpdateAgentBackend).not.toHaveBeenCalled(),
-    );
-    expect(dialog).toHaveTextContent(/not on this device yet/i);
-  });
-
-  it("Given an existing remote fixed-model binding targets a daemon without fixed-model capability, When Save is clicked, Then persistence fails closed", async () => {
-    const user = userEvent.setup();
-    const mocks = installAppMock({
-      ListAgentBackends: vi.fn(() =>
-        Promise.resolve({
-          items: [
-            {
-              id: 13,
-              type: "claudecode",
-              name: "legacy fixed",
-              deviceId: "sha256:legacy-daemon",
-              deviceName: "Legacy daemon",
-              llmProviderKey: "key-1",
-              llmModelKey: "mk-1",
-              cliPath: "claude",
-              modelRoutes: {},
-              envJson: "{}",
-              agentCount: 0,
-              createtime: 0,
-              updatetime: 0,
-            },
-          ],
-        }),
-      ),
-      RemoteDeviceList: vi.fn(() =>
-        Promise.resolve([
-          {
-            id: 7,
-            name: "Legacy daemon",
-            daemonFingerprint: "sha256:legacy-daemon",
-            online: true,
-            supportsLLMModelTarget: false,
-          },
-        ]),
-      ),
-      RemoteDeviceListProviders: vi.fn(() =>
-        Promise.resolve([
-          {
-            key: "key-1",
-            name: "Anthropic",
-            type: "anthropic",
-            defaultModelKey: "mk-1",
-            models: [
-              {
-                key: "mk-1",
-                modelId: "claude-sonnet-4-6",
-                enabled: true,
-              },
-            ],
-          },
-        ]),
-      ),
-    });
-    render(<AgentBackendsPanel />);
-
-    const row = (await screen.findByText("legacy fixed")).closest(
-      '[role="listitem"]',
-    ) as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: /Edit/ }));
-    const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
-
-    await waitFor(() =>
-      expect(mocks.UpdateAgentBackend).not.toHaveBeenCalled(),
-    );
-    expect(dialog).toHaveTextContent(/does not support fixed models/i);
-  });
-
-  it("Given a saved account-desktop fingerprint without a paired agentred row, When it is edited, Then the named device remains visible and preserved", async () => {
-    const user = userEvent.setup();
-    const mocks = installAppMock({
-      ListAgentBackends: vi.fn(() =>
-        Promise.resolve({
-          items: [
-            {
-              id: 13,
-              type: "claudecode",
-              name: "studio claude",
-              deviceId: "sha256:studio-desktop",
-              deviceName: "",
-              llmProviderKey: "",
-              llmModelKey: "",
-              cliPath: "claude",
-              modelRoutes: {},
-              envJson: "{}",
-              agentCount: 0,
-              createtime: 0,
-              updatetime: 0,
-            },
-          ],
-        }),
-      ),
-      RemoteDeviceList: vi.fn(() => Promise.resolve([])),
-      ServerListDevices: vi.fn(() =>
-        Promise.resolve([
-          {
-            fingerprint: "sha256:studio-desktop",
-            name: "Studio Mac",
-          },
-        ]),
-      ),
-    });
-    render(<AgentBackendsPanel />);
-
-    const row = (await screen.findByText("studio claude")).closest(
-      '[role="listitem"]',
-    ) as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: /Edit/ }));
-
-    const dialog = await screen.findByRole("dialog");
-    await waitFor(() => {
-      expect(
-        within(dialog).getByRole("combobox", { name: "Runtime Device" }),
-      ).toHaveTextContent("Studio Mac");
-      expect(
-        within(dialog).getByTestId("effective-config-summary"),
-      ).toHaveTextContent("Studio Mac");
-    });
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(mocks.UpdateAgentBackend).toHaveBeenCalledWith(
-        expect.objectContaining({
-          id: 13,
-          deviceId: "sha256:studio-desktop",
-        }),
-      ),
-    );
-  });
-
-  it("Given a bound backend on an account desktop with no paired agentred row, When it is saved, Then it persists and no unusable sync entry is offered", async () => {
-    const user = userEvent.setup();
-    const mocks = installAppMock({
-      ListAgentBackends: vi.fn(() =>
-        Promise.resolve({
-          items: [
-            {
-              id: 14,
-              type: "claudecode",
-              name: "studio bound claude",
-              deviceId: "sha256:studio-desktop",
-              deviceName: "",
-              llmProviderKey: "key-1",
-              llmModelKey: "",
-              llmProviderName: "Anthropic",
-              llmProviderType: "anthropic",
-              llmProviderModel: "claude-sonnet-4-6",
-              llmProviderActive: true,
-              cliPath: "claude",
-              modelRoutes: {},
-              envJson: "{}",
-              agentCount: 0,
-              createtime: 0,
-              updatetime: 0,
-            },
-          ],
-        }),
-      ),
-      RemoteDeviceList: vi.fn(() => Promise.resolve([])),
-      ServerListDevices: vi.fn(() =>
-        Promise.resolve([
-          { fingerprint: "sha256:studio-desktop", name: "Studio Mac" },
-        ]),
-      ),
-    });
-    render(<AgentBackendsPanel />);
-
-    const row = (await screen.findByText("studio bound claude")).closest(
-      '[role="listitem"]',
-    ) as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: /Edit/ }));
-
-    const dialog = await screen.findByRole("dialog");
-    await waitFor(() =>
-      expect(
-        within(dialog).getByRole("combobox", { name: "Runtime Device" }),
-      ).toHaveTextContent("Studio Mac"),
-    );
-    expect(
-      within(dialog).queryByText("Remote Provider Sync"),
-    ).not.toBeInTheDocument();
-
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
-    await waitFor(() =>
-      expect(mocks.UpdateAgentBackend).toHaveBeenCalledWith(
-        expect.objectContaining({
-          id: 14,
-          deviceId: "sha256:studio-desktop",
-          llmProviderKey: "key-1",
-        }),
-      ),
-    );
-    expect(
-      screen.queryByRole("dialog", { name: /Sync Remote LLM Provider/ }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("Given a backend whose device id is this machine's own fingerprint, When the editor opens, Then no remote provider sync entry is offered", async () => {
-    const user = userEvent.setup();
-    installAppMock({
-      ListAgentBackends: vi.fn(() =>
-        Promise.resolve({
-          items: [
-            {
-              id: 15,
-              type: "claudecode",
-              name: "self claude",
-              deviceId: "sha256:local-desktop",
-              deviceName: "",
-              llmProviderKey: "key-1",
-              llmModelKey: "",
-              llmProviderName: "Anthropic",
-              llmProviderType: "anthropic",
-              llmProviderModel: "claude-sonnet-4-6",
-              llmProviderActive: true,
-              cliPath: "claude",
-              modelRoutes: {},
-              envJson: "{}",
-              agentCount: 0,
-              createtime: 0,
-              updatetime: 0,
-            },
-          ],
-        }),
-      ),
-    });
-    render(<AgentBackendsPanel />);
-
-    const row = (await screen.findByText("self claude")).closest(
-      '[role="listitem"]',
-    ) as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: /Edit/ }));
-
-    const dialog = await screen.findByRole("dialog");
-    await waitFor(() =>
-      expect(
-        within(dialog).getByRole("combobox", { name: "Runtime Device" }),
-      ).toHaveTextContent("Local"),
-    );
-    expect(
-      within(dialog).queryByText("Remote Provider Sync"),
-    ).not.toBeInTheDocument();
-  });
-
-  it("Given a bypass backend pinned to this machine's own fingerprint, When the editor opens, Then the remote agentred root hint is not shown", async () => {
-    const user = userEvent.setup();
-    installAppMock({
-      ListAgentBackends: vi.fn(() =>
-        Promise.resolve({
-          items: [
-            {
-              id: 16,
-              type: "claudecode",
-              name: "self bypass",
-              deviceId: "sha256:local-desktop",
-              deviceName: "",
-              defaultPermissionMode: "bypassPermissions",
-              llmProviderKey: "",
-              llmModelKey: "",
-              cliPath: "claude",
-              modelRoutes: {},
-              envJson: "{}",
-              agentCount: 0,
-              createtime: 0,
-              updatetime: 0,
-            },
-          ],
-        }),
-      ),
-    });
-    render(<AgentBackendsPanel />);
-
-    const row = (await screen.findByText("self bypass")).closest(
-      '[role="listitem"]',
-    ) as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: /Edit/ }));
-
-    const dialog = await screen.findByRole("dialog");
-    await waitFor(() =>
-      expect(
-        within(dialog).getByRole("combobox", { name: "Runtime Device" }),
-      ).toHaveTextContent("Local"),
-    );
-    // The hint is about agentred running as root on another machine; the R13
-    // canonical fingerprint of this desktop is not another machine.
-    expect(within(dialog).queryByText(/remote agentred runs as root/i)).toBe(
-      null,
-    );
-  });
-
-  it("Given a fixed remote binding the device does not have, When the picker is opened, Then no sync entry is offered and the draft binding is untouched", async () => {
-    const user = userEvent.setup();
-    installAppMock({
-      ListAgentBackends: vi.fn(() =>
-        Promise.resolve({
-          items: [
-            {
-              id: 16,
-              type: "claudecode",
-              name: "remote fixed claude",
-              deviceId: "sha256:remote-daemon",
-              deviceName: "linux-srv",
-              llmProviderKey: "key-1",
-              llmModelKey: "mk-9",
-              llmProviderName: "Anthropic",
-              llmProviderType: "anthropic",
-              llmProviderModel: "claude-opus-4-5",
-              llmProviderActive: true,
-              cliPath: "claude",
-              modelRoutes: {},
-              envJson: "{}",
-              agentCount: 0,
-              createtime: 0,
-              updatetime: 0,
-            },
-          ],
-        }),
-      ),
-      ListLLMModels: vi.fn(() =>
-        Promise.resolve({
-          items: [
-            mockModel(1, "mk-1", "claude-sonnet-4-6"),
-            mockModel(1, "mk-9", "claude-opus-4-5"),
-          ],
-        }),
-      ),
-      RemoteDeviceList: vi.fn(() =>
-        Promise.resolve([
-          {
-            id: 7,
-            name: "linux-srv",
-            daemonFingerprint: "sha256:remote-daemon",
-            online: true,
-            supportsLLMModelTarget: true,
-          },
-        ]),
-      ),
-      RemoteDeviceListProviders: vi.fn(() => Promise.resolve([])),
-    });
-    render(<AgentBackendsPanel />);
-
-    const row = (await screen.findByText("remote fixed claude")).closest(
-      '[role="listitem"]',
-    ) as HTMLElement;
-    await user.click(within(row).getByRole("button", { name: /Edit/ }));
-
-    const dialog = await screen.findByRole("dialog");
-    await user.click(
-      within(dialog).getByRole("button", { name: "Model binding" }),
-    );
-    expect((await screen.findAllByRole("listbox")).length).toBeGreaterThan(0);
-    expect(
-      screen.queryByRole("button", { name: /Sync .* to this device/ }),
-    ).not.toBeInTheDocument();
-
-    await waitFor(() =>
-      expect(
-        within(dialog).getByTestId("effective-config-summary"),
-      ).toHaveTextContent("claude-opus-4-5"),
-    );
-    expect(
-      within(dialog).getByRole("button", { name: "Model binding" }),
-    ).toHaveTextContent("claude-opus-4-5");
-  });
-
-  it("保存远端 claudecode 且 provider 已在远端时直接保存，不弹同步提示", async () => {
-    const user = userEvent.setup();
-    const mocks = installAppMock({
-      RemoteDeviceList: vi.fn(() =>
-        Promise.resolve([{ id: 7, name: "linux-srv", online: true }]),
-      ),
-      RemoteDeviceListProviders: vi.fn(() =>
-        Promise.resolve([
-          {
-            key: "key-1",
-            name: "Anthropic",
-            type: "anthropic",
-            defaultModelKey: "mk-1",
-            models: [
-              {
-                key: "mk-1",
-                modelId: "claude-sonnet-4-6",
-                name: "claude-sonnet-4-6",
-                enabled: true,
-              },
-            ],
-          },
-        ]),
-      ),
-    });
-    render(<AgentBackendsPanel />);
-
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
-
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.change(
-      within(dialog).getByPlaceholderText("Example: Local · Claude Code"),
-      { target: { value: "已同步 claude" } },
-    );
-    await user.click(
-      within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
-    );
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Runtime Device" }),
-    );
-    await user.click(screen.getByRole("option", { name: /linux-srv/ }));
-    await user.click(
-      within(dialog).getByRole("button", { name: "Model binding" }),
-    );
-    await user.click(
-      screen.getByRole("option", { name: /Follow this provider's default/ }),
-    );
-
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
-
-    await waitFor(() => {
-      expect(mocks.CreateAgentBackend).toHaveBeenCalledWith(
-        expect.objectContaining({
-          deviceId: "7",
-          llmProviderKey: "key-1",
-        }),
-      );
-    });
-    expect(
-      screen.queryByRole("dialog", { name: /Sync Remote LLM Provider/ }),
-    ).not.toBeInTheDocument();
-  });
-
   it("编辑 claudecode 时可清除 provider 关联并提交 llmProviderKey 空串", async () => {
     const user = userEvent.setup();
     const mocks = installAppMock({
-      ListAgentBackends: vi.fn(() =>
+      ListEngineProfiles: vi.fn(() =>
         Promise.resolve({
           items: [
             {
@@ -2360,7 +1490,6 @@ describe("AgentBackendsPanel", () => {
               llmProviderType: "anthropic",
               llmProviderModel: "claude-sonnet-4-6",
               llmProviderActive: true,
-              cliPath: "",
               agentCount: 0,
               createtime: 0,
               updatetime: 0,
@@ -2388,7 +1517,7 @@ describe("AgentBackendsPanel", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
-      expect(mocks.UpdateAgentBackend).toHaveBeenCalledWith(
+      expect(mocks.UpdateEngineProfile).toHaveBeenCalledWith(
         expect.objectContaining({
           id: 11,
           llmProviderKey: "",
@@ -2398,63 +1527,15 @@ describe("AgentBackendsPanel", () => {
     });
   });
 
-  it("新建时切到 claudecode → 自动调 ResolveAgentBackendCLIPath 把识别到的路径填入 input", async () => {
-    const user = userEvent.setup();
-    const resolveFn = vi.fn(() =>
-      Promise.resolve({ path: "/opt/homebrew/bin/claude", found: true }),
-    );
-    installAppMock({ ResolveAgentBackendCLIPath: resolveFn });
-    render(<AgentBackendsPanel />);
-
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
-    const dialog = await screen.findByRole("dialog");
-    await user.click(
-      within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
-    );
-
-    await waitFor(() => {
-      expect(resolveFn).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "claudecode" }),
-      );
-      const input = within(dialog).getByPlaceholderText(
-        "/usr/local/bin/claude",
-      ) as HTMLInputElement;
-      expect(input.value).toBe("/opt/homebrew/bin/claude");
-    });
-  });
-
-  it("切到 codex 时自动识别命中 → input 显示 codex 的绝对路径", async () => {
-    const user = userEvent.setup();
-    const resolveFn = vi.fn(() =>
-      Promise.resolve({ path: "/usr/local/bin/codex", found: true }),
-    );
-    installAppMock({ ResolveAgentBackendCLIPath: resolveFn });
-    render(<AgentBackendsPanel />);
-
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
-    const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("radio", { name: /Codex CLI/ }));
-
-    await waitFor(() => {
-      expect(resolveFn).toHaveBeenCalledWith(
-        expect.objectContaining({ type: "codex" }),
-      );
-      const input = within(dialog).getByPlaceholderText(
-        "/usr/local/bin/codex",
-      ) as HTMLInputElement;
-      expect(input.value).toBe("/usr/local/bin/codex");
-    });
-  });
-
   it("Codex approval options match codex-cli 0.145.0 and omit on-failure", async () => {
     const user = userEvent.setup();
     installAppMock();
     render(<AgentBackendsPanel />);
 
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await screen.findByRole("list", { name: "Engine profile list" });
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
     const dialog = await screen.findByRole("dialog");
     await user.click(within(dialog).getByRole("radio", { name: /Codex CLI/ }));
     await user.click(
@@ -2484,8 +1565,10 @@ describe("AgentBackendsPanel", () => {
     const mocks = installAppMock();
     render(<AgentBackendsPanel />);
 
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await screen.findByRole("list", { name: "Engine profile list" });
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
 
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(
@@ -2504,7 +1587,7 @@ describe("AgentBackendsPanel", () => {
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
-      expect(mocks.CreateAgentBackend).toHaveBeenCalledWith(
+      expect(mocks.CreateEngineProfile).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "codex",
           name: "codex max",
@@ -2512,91 +1595,6 @@ describe("AgentBackendsPanel", () => {
         }),
       );
     });
-  });
-
-  it("自动识别未命中时不写入 input，input 维持空值（用户回退手填）", async () => {
-    const user = userEvent.setup();
-    installAppMock({
-      ResolveAgentBackendCLIPath: vi.fn(() =>
-        Promise.resolve({ path: "", found: false }),
-      ),
-    });
-    render(<AgentBackendsPanel />);
-
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
-    const dialog = await screen.findByRole("dialog");
-    await user.click(
-      within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
-    );
-
-    // 给一点时机让 ResolveCLIPath 的 Promise 完成；命中分支已被其它用例覆盖，这里仅断终态。
-    const input = within(dialog).getByPlaceholderText(
-      "/usr/local/bin/claude",
-    ) as HTMLInputElement;
-    await waitFor(() => expect(input.value).toBe(""));
-  });
-
-  it("点「自动识别」按钮 → 用当前类型重跑探测并覆盖 input", async () => {
-    const user = userEvent.setup();
-    let nextPath = "/first/claude";
-    const resolveFn = vi.fn(() =>
-      Promise.resolve({ path: nextPath, found: true }),
-    );
-    installAppMock({ ResolveAgentBackendCLIPath: resolveFn });
-    render(<AgentBackendsPanel />);
-
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
-    const dialog = await screen.findByRole("dialog");
-    await user.click(
-      within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
-    );
-
-    const input = within(dialog).getByPlaceholderText(
-      "/usr/local/bin/claude",
-    ) as HTMLInputElement;
-    await waitFor(() => expect(input.value).toBe("/first/claude"));
-
-    // 用户手改了值，然后点按钮重识别 → 按钮要覆盖手填值。
-    fireEvent.change(input, { target: { value: "/wrong/path" } });
-    nextPath = "/second/claude";
-    // 打开对话框时会对三个 CLI 各探一次，所以只能比「点按钮前后」的增量，不能比总次数。
-    const callsBeforeDetect = resolveFn.mock.calls.length;
-    await user.click(within(dialog).getByRole("button", { name: /Detect/ }));
-
-    await waitFor(() => expect(input.value).toBe("/second/claude"));
-    expect(resolveFn.mock.calls.length).toBe(callsBeforeDetect + 1);
-  });
-
-  it("自动识别按钮未命中时显示 $PATH 提示且不改 input", async () => {
-    const user = userEvent.setup();
-    installAppMock({
-      ResolveAgentBackendCLIPath: vi.fn(() =>
-        Promise.resolve({ path: "", found: false }),
-      ),
-    });
-    render(<AgentBackendsPanel />);
-
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
-    const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("radio", { name: /Codex CLI/ }));
-
-    const input = within(dialog).getByPlaceholderText(
-      "/usr/local/bin/codex",
-    ) as HTMLInputElement;
-    fireEvent.change(input, { target: { value: "/manual/codex" } });
-
-    await user.click(within(dialog).getByRole("button", { name: /Detect/ }));
-
-    await waitFor(() =>
-      expect(
-        within(dialog).getByText(/codex was not found in \$PATH/),
-      ).toBeInTheDocument(),
-    );
-    // miss 时不能覆盖用户手填的值。
-    expect(input.value).toBe("/manual/codex");
   });
 
   it("测试中显示取消按钮，点取消 → 调 CancelTestAgentBackend 同一 requestId", async () => {
@@ -2614,30 +1612,48 @@ describe("AgentBackendsPanel", () => {
     render(<AgentBackendsPanel />);
     await screen.findByText("默认助手");
 
+    // 行内：按钮 title 切换为"取消测试"；取消带的是发出去的那一次探测的 requestId，
+    // UI 立刻恢复。
     const row = screen
       .getByText("默认助手")
       .closest('[role="listitem"]') as HTMLElement;
     fireEvent.click(
       within(row).getByRole("button", { name: /Test connection/ }),
     );
-
-    // 按钮 title 切换为"取消测试"
     const cancelBtn = await within(row).findByRole("button", {
       name: /Cancel test/,
     });
-    expect(capturedRequestId).not.toBe("");
+    await waitFor(() => expect(capturedRequestId).not.toBe(""));
+    const rowRequestId = capturedRequestId;
     fireEvent.click(cancelBtn);
-
     await waitFor(() =>
       expect(cancelFn).toHaveBeenCalledWith(
-        expect.objectContaining({ requestId: capturedRequestId }),
+        expect.objectContaining({ requestId: rowRequestId }),
       ),
     );
-    // UI 应恢复成"Test Connection"
     await waitFor(() =>
       expect(
         within(row).getByRole("button", { name: /Test connection/ }),
       ).toBeInTheDocument(),
+    );
+
+    // 编辑框里测草稿：取消带的是发出去的那一次探测的 requestId。
+    cancelFn.mockClear();
+    capturedRequestId = "";
+    fireEvent.click(screen.getByRole("button", { name: /New Engine Profile/ }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Test Connection" }),
+    );
+    const dialogCancel = await within(dialog).findByRole("button", {
+      name: "Cancel Test",
+    });
+    await waitFor(() => expect(capturedRequestId).not.toBe(""));
+    fireEvent.click(dialogCancel);
+    await waitFor(() =>
+      expect(cancelFn).toHaveBeenCalledWith(
+        expect.objectContaining({ requestId: capturedRequestId }),
+      ),
     );
   });
 
@@ -2664,75 +1680,15 @@ describe("AgentBackendsPanel", () => {
     expect(failure.querySelector("details pre")).toHaveTextContent(long);
   });
 
-  it("远端 claudecode + bypassPermissions 显示 IS_SANDBOX 提示;点按钮把 IS_SANDBOX=1 一键写进 env_json", async () => {
-    const user = userEvent.setup();
-    const mocks = installAppMock({
-      RemoteDeviceList: vi.fn(() =>
-        Promise.resolve([{ id: 7, name: "linux-srv", online: true }]),
-      ),
-    });
-    render(<AgentBackendsPanel />);
-
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
-
-    const dialog = await screen.findByRole("dialog");
-    fireEvent.change(
-      within(dialog).getByPlaceholderText("Example: Local · Claude Code"),
-      { target: { value: "远端 claude" } },
-    );
-    await user.click(
-      within(dialog).getByRole("radio", { name: /Claude Code CLI/ }),
-    );
-
-    // 选远端 device
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Runtime Device" }),
-    );
-    await user.click(screen.getByRole("option", { name: /linux-srv/ }));
-
-    // 选 bypassPermissions
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Default Permission Mode" }),
-    );
-    await user.click(screen.getByRole("option", { name: /bypassPermissions/ }));
-
-    // 提示出现 + 按钮可点
-    expect(
-      within(dialog).getByText(/remote agentred runs as root\/sudo/),
-    ).toBeInTheDocument();
-    const addBtn = within(dialog).getByRole("button", {
-      name: /Add IS_SANDBOX=1/,
-    });
-
-    await user.click(addBtn);
-
-    // 按钮变成「Configured in env_json」灰态
-    expect(
-      within(dialog).getByText(/Configured in env_json/),
-    ).toBeInTheDocument();
-
-    await user.click(within(dialog).getByRole("button", { name: "Save" }));
-
-    await waitFor(() => {
-      expect(mocks.CreateAgentBackend).toHaveBeenCalledWith(
-        expect.objectContaining({
-          type: "claudecode",
-          deviceId: "7",
-          defaultPermissionMode: "bypassPermissions",
-          envJson: expect.stringContaining(`"IS_SANDBOX":"1"`),
-        }),
-      );
-    });
-  });
-
-  it("本地 claudecode + bypassPermissions 不显示 IS_SANDBOX 提示(只有远端才需要)", async () => {
+  it("桌面端 claudecode + bypassPermissions 不显示 IS_SANDBOX 提示（凭据与执行都在本机）", async () => {
     const user = userEvent.setup();
     installAppMock();
     render(<AgentBackendsPanel />);
 
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await screen.findByRole("list", { name: "Engine profile list" });
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
 
     const dialog = await screen.findByRole("dialog");
     await user.click(
@@ -2758,7 +1714,7 @@ describe("AgentBackendsPanel", () => {
     const user = userEvent.setup();
     const credential = "t".repeat(48);
     const mocks = installAppMock({
-      TestOpenClawAgentBackend: vi.fn(() =>
+      TestOpenClawEngineProfile: vi.fn(() =>
         Promise.resolve({
           ok: true,
           code: "",
@@ -2795,8 +1751,10 @@ describe("AgentBackendsPanel", () => {
     });
     render(<AgentBackendsPanel />);
 
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await screen.findByRole("list", { name: "Engine profile list" });
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
     const dialog = await screen.findByRole("dialog");
     await user.click(
       within(dialog).getByRole("radio", { name: "OpenClaw Gateway" }),
@@ -2810,7 +1768,8 @@ describe("AgentBackendsPanel", () => {
     );
 
     await waitFor(() => {
-      expect(mocks.TestOpenClawAgentBackend).toHaveBeenCalledWith(
+      expect(mocks.TestOpenClawEngineProfile).toHaveBeenCalledWith(
+        0,
         expect.objectContaining({
           type: "openclaw",
           openClawGatewayUrl: "ws://127.0.0.1:18789",
@@ -2829,7 +1788,7 @@ describe("AgentBackendsPanel", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => {
-      expect(mocks.CreateOpenClawAgentBackend).toHaveBeenCalledWith(
+      expect(mocks.CreateOpenClawEngineProfile).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "openclaw",
           name: "Local OpenClaw",
@@ -2841,13 +1800,13 @@ describe("AgentBackendsPanel", () => {
         credential,
       );
     });
-    expect(mocks.CreateAgentBackend).not.toHaveBeenCalled();
+    expect(mocks.CreateEngineProfile).not.toHaveBeenCalled();
   });
 
   it("does not echo a saved OpenClaw token and supports explicit clearing", async () => {
     const user = userEvent.setup();
     const mocks = installAppMock({
-      ListAgentBackends: vi.fn(() =>
+      ListEngineProfiles: vi.fn(() =>
         Promise.resolve({
           items: [
             {
@@ -2859,7 +1818,6 @@ describe("AgentBackendsPanel", () => {
               openClawDefaultModel: "anthropic/claude-sonnet-4-6",
               openClawSessionMode: "per-agentre-session",
               hasToken: true,
-              deviceId: "",
               agentCount: 1,
               createtime: 0,
               updatetime: 0,
@@ -2896,19 +1854,19 @@ describe("AgentBackendsPanel", () => {
     await user.click(clearSwitch);
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await waitFor(() => {
-      expect(mocks.UpdateOpenClawAgentBackend).toHaveBeenCalledWith(
+      expect(mocks.UpdateOpenClawEngineProfile).toHaveBeenCalledWith(
         expect.objectContaining({ id: 8, name: "OpenClaw Local" }),
         "",
         true,
       );
     });
-    expect(mocks.UpdateAgentBackend).not.toHaveBeenCalled();
+    expect(mocks.UpdateEngineProfile).not.toHaveBeenCalled();
   });
 
   it("maps structured OpenClaw scope errors and explains the remote boundary", async () => {
     const user = userEvent.setup();
     installAppMock({
-      TestOpenClawAgentBackend: vi.fn(() =>
+      TestOpenClawEngineProfile: vi.fn(() =>
         Promise.resolve({
           ok: false,
           code: "OPENCLAW_SCOPE_MISSING",
@@ -2919,8 +1877,10 @@ describe("AgentBackendsPanel", () => {
     });
     render(<AgentBackendsPanel />);
 
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await screen.findByRole("list", { name: "Engine profile list" });
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
     const dialog = await screen.findByRole("dialog");
     await user.click(
       within(dialog).getByRole("radio", { name: "OpenClaw Gateway" }),
@@ -2954,7 +1914,7 @@ describe("AgentBackendsPanel", () => {
     render(<AgentBackendsPanel />);
     await screen.findByText("默认助手");
 
-    fireEvent.click(screen.getByRole("button", { name: /New Backend/ }));
+    fireEvent.click(screen.getByRole("button", { name: /New Engine Profile/ }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByPlaceholderText(/Claude Code/), {
       target: { value: "draft-name" },
@@ -2972,112 +1932,77 @@ describe("AgentBackendsPanel", () => {
 // 与 LLM 供应商页同一条规则：页级操作属于 H1 标题行，卡片里不再重复一层
 // 「已配置的后端 / 共 N 个」页头。本页没有 mockup，对齐的是规则不是图。
 describe("AgentBackendsPanel page header", () => {
-  it("Given backends exist, When the panel loads, Then both page actions are handed to the page header slot and the card's own header and count line are gone", async () => {
+  it("Given profiles exist, When the panel loads, Then the create action is handed to the page header slot, there is no auto-scan, and the card's own header and count line are gone", async () => {
     installAppMock();
     render(<AgentBackendsPanel />);
 
-    await screen.findByRole("list", { name: "Agent backend list" });
+    await screen.findByRole("list", { name: "Engine profile list" });
 
     const header = screen.getByTestId("page-header");
     expect(
-      within(header).getByRole("button", { name: /New Backend/ }),
+      within(header).getByRole("button", { name: /New Engine Profile/ }),
     ).toBeInTheDocument();
+    // 自动识别建的是按设备的旧后端；设备上装了什么由设备情况回答。
+    expect(screen.queryByRole("button", { name: /Auto Scan/ })).toBeNull();
+    // 整页只剩一个新建入口，卡片里那层 strip 不再重复渲染它。
     expect(
-      within(header).getByRole("button", { name: /Auto Scan/ }),
-    ).toBeInTheDocument();
-    // 整页各只剩一个入口，卡片里那层 strip 不再重复渲染它们。
-    expect(screen.getAllByRole("button", { name: /New Backend/ })).toHaveLength(
-      1,
-    );
-    expect(screen.getAllByRole("button", { name: /Auto Scan/ })).toHaveLength(
-      1,
-    );
+      screen.getAllByRole("button", { name: /New Engine Profile/ }),
+    ).toHaveLength(1);
     expect(screen.queryByText("Configured Backends")).toBeNull();
     expect(screen.queryByText("1 total")).toBeNull();
   });
 
-  it("Given two actions share the title row, When they render, Then New Backend stays visually primary and Auto Scan stays secondary", async () => {
+  it("Given the title row, When it renders, Then New Engine Profile is visually primary", async () => {
     installAppMock();
     render(<AgentBackendsPanel />);
 
-    await screen.findByRole("list", { name: "Agent backend list" });
+    await screen.findByRole("list", { name: "Engine profile list" });
 
     const header = screen.getByTestId("page-header");
     expect(
-      within(header).getByRole("button", { name: /New Backend/ }),
+      within(header).getByRole("button", { name: /New Engine Profile/ }),
     ).toHaveClass("bg-primary");
-    expect(
-      within(header).getByRole("button", { name: /Auto Scan/ }),
-    ).not.toHaveClass("bg-primary");
   });
 
-  it("Given the page header slot renders New Backend, When it is clicked, Then the create dialog opens", async () => {
+  it("Given the page header slot renders New Engine Profile, When it is clicked, Then the create dialog opens", async () => {
     const user = userEvent.setup();
     installAppMock();
     render(<AgentBackendsPanel />);
 
-    await screen.findByRole("list", { name: "Agent backend list" });
+    await screen.findByRole("list", { name: "Engine profile list" });
     await user.click(
       within(screen.getByTestId("page-header")).getByRole("button", {
-        name: /New Backend/,
+        name: /New Engine Profile/,
       }),
     );
 
     expect(await screen.findByRole("dialog")).toBeInTheDocument();
   });
 
-  it("Given the page header slot renders Auto Scan, When it is clicked, Then the scan still runs from the title row", async () => {
-    const user = userEvent.setup();
-    const mocks = installAppMock({
-      ScanAndCreateAgentBackends: vi.fn(() =>
-        Promise.resolve({
-          results: [
-            { name: "Claude Code", found: true, created: true, skipped: false },
-          ],
-        }),
-      ),
-    });
-    render(<AgentBackendsPanel />);
-
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(
-      within(screen.getByTestId("page-header")).getByRole("button", {
-        name: /Auto Scan/,
-      }),
-    );
-
-    await waitFor(() =>
-      expect(mocks.ScanAndCreateAgentBackends).toHaveBeenCalledTimes(1),
-    );
-    await waitFor(() =>
-      expect(sonnerMocks.toast.success).toHaveBeenCalledWith(
-        "Created 1 backend(s): Claude Code",
-      ),
-    );
-  });
-
-  it("Given no backends exist, When the panel loads, Then Auto Scan stays on the title row and the empty state keeps the only add entry", async () => {
+  it("Given no profiles exist, When the panel loads, Then the title row carries no action and the empty state keeps the only add entry", async () => {
     installAppMock({
-      ListAgentBackends: vi.fn(() => Promise.resolve({ items: [] })),
+      ListEngineProfiles: vi.fn(() => Promise.resolve({ items: [] })),
     });
     render(<AgentBackendsPanel />);
 
-    await screen.findByRole("button", { name: "Add First Backend" });
+    await screen.findByRole("button", { name: "Add First Profile" });
 
     const header = screen.getByTestId("page-header");
-    // 自动识别在空态下最有用，留在标题行；新建入口交给空态 CTA，全页仍只有一个。
+    // 新建入口交给空态 CTA，全页仍只有一个。
+    expect(within(header).queryAllByRole("button")).toHaveLength(0);
     expect(
-      within(header).getByRole("button", { name: /Auto Scan/ }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /New Backend/ })).toBeNull();
+      screen.queryByRole("button", { name: /New Engine Profile/ }),
+    ).toBeNull();
   });
 });
 
 describe("Agent backend type picker", () => {
   async function openCreateDialog(user: ReturnType<typeof userEvent.setup>) {
     render(<AgentBackendsPanel />);
-    await screen.findByRole("list", { name: "Agent backend list" });
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await screen.findByRole("list", { name: "Engine profile list" });
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
     return screen.findByRole("dialog");
   }
 
@@ -3171,40 +2096,6 @@ describe("Agent backend type picker", () => {
     release({ path: "/usr/local/bin/codex", found: true });
   });
 
-  it("Given a probe that already answered, When that CLI type is selected, Then the path is reused without another round-trip", async () => {
-    const user = userEvent.setup();
-    const resolveFn = vi.fn((req: unknown) => {
-      const { type } = req as { type: string };
-      return Promise.resolve({ path: `/usr/local/bin/${type}`, found: true });
-    });
-    installAppMock({ ResolveAgentBackendCLIPath: resolveFn });
-
-    const dialog = await openCreateDialog(user);
-    const group = within(dialog).getByRole("radiogroup", { name: "Type" });
-    await waitFor(() =>
-      expect(
-        within(
-          within(group).getByRole("radio", { name: /Claude Code CLI/ }),
-        ).getByText("Installed"),
-      ).toBeInTheDocument(),
-    );
-
-    // 探测已经给出结论了，再点这个类型不该重新拨一次 —— 远端设备上这是一次真实的网络往返，
-    // 而方向键会逐个 onChange，代价按键盘步数累加。
-    const callsBeforeSelect = resolveFn.mock.calls.length;
-    await user.click(
-      within(group).getByRole("radio", { name: /Claude Code CLI/ }),
-    );
-
-    await waitFor(() => {
-      const input = within(dialog).getByPlaceholderText(
-        "/usr/local/bin/claude",
-      ) as HTMLInputElement;
-      expect(input.value).toBe("/usr/local/bin/claudecode");
-    });
-    expect(resolveFn.mock.calls.length).toBe(callsBeforeSelect);
-  });
-
   it("Given non-CLI types, When the picker renders, Then Built-in carries a local-only badge and OpenClaw carries no badge", async () => {
     const user = userEvent.setup();
     installAppMock();
@@ -3220,94 +2111,6 @@ describe("Agent backend type picker", () => {
     expect(
       within(group).getByRole("radio", { name: /OpenClaw Gateway/ }),
     ).toHaveAccessibleName("OpenClaw Gateway");
-  });
-
-  it("Given a remote device is selected, When the CLI probe re-runs, Then it targets that device and refreshes the badges", async () => {
-    const user = userEvent.setup();
-    const resolveFn = vi.fn((req: unknown) => {
-      const { type, deviceId } = req as { type: string; deviceId: string };
-      // 本机没装 codex，远端 linux-srv 装了 —— 徽标必须跟着设备变。
-      return Promise.resolve(
-        deviceId === "7" && type === "codex"
-          ? { path: "/opt/codex", found: true }
-          : { path: "", found: false },
-      );
-    });
-    installAppMock({
-      ResolveAgentBackendCLIPath: resolveFn,
-      RemoteDeviceList: vi.fn(() =>
-        Promise.resolve([{ id: 7, name: "linux-srv", online: true }]),
-      ),
-    });
-
-    const dialog = await openCreateDialog(user);
-    const group = within(dialog).getByRole("radiogroup", { name: "Type" });
-
-    await waitFor(() =>
-      expect(
-        within(
-          within(group).getByRole("radio", { name: /Codex CLI/ }),
-        ).getByText("Not installed"),
-      ).toBeInTheDocument(),
-    );
-
-    await user.click(
-      within(group).getByRole("radio", { name: /Claude Code CLI/ }),
-    );
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Runtime Device" }),
-    );
-    await user.click(screen.getByRole("option", { name: /linux-srv/ }));
-
-    await waitFor(() => {
-      expect(
-        within(
-          within(group).getByRole("radio", { name: /Codex CLI/ }),
-        ).getByText("Installed"),
-      ).toBeInTheDocument();
-    });
-    expect(resolveFn).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "codex", deviceId: "7" }),
-    );
-  });
-
-  it("Given an unreachable remote device, When the probe rejects, Then the badge says the probe failed instead of claiming the CLI is missing", async () => {
-    const user = userEvent.setup();
-    installAppMock({
-      ResolveAgentBackendCLIPath: vi.fn((req: unknown) => {
-        const { deviceId } = req as { deviceId: string };
-        return deviceId === "7"
-          ? Promise.reject(new Error("device offline"))
-          : Promise.resolve({ path: "", found: false });
-      }),
-      RemoteDeviceList: vi.fn(() =>
-        Promise.resolve([{ id: 7, name: "linux-srv", online: true }]),
-      ),
-    });
-
-    const dialog = await openCreateDialog(user);
-    const group = within(dialog).getByRole("radiogroup", { name: "Type" });
-
-    await user.click(
-      within(group).getByRole("radio", { name: /Claude Code CLI/ }),
-    );
-    await user.click(
-      within(dialog).getByRole("combobox", { name: "Runtime Device" }),
-    );
-    await user.click(screen.getByRole("option", { name: /linux-srv/ }));
-
-    await waitFor(() => {
-      expect(
-        within(
-          within(group).getByRole("radio", { name: /Codex CLI/ }),
-        ).getByText("Probe failed"),
-      ).toBeInTheDocument();
-    });
-    expect(
-      within(
-        within(group).getByRole("radio", { name: /Codex CLI/ }),
-      ).queryByText("Not installed"),
-    ).not.toBeInTheDocument();
   });
 
   it("Given the type field, When the create dialog renders, Then it precedes the name field", async () => {
@@ -3339,10 +2142,11 @@ describe("Agent backend type picker", () => {
     await user.click(
       within(group).getByRole("radio", { name: /Claude Code CLI/ }),
     );
-    expect(nameInput.value).toBe("Local · Claude Code");
+    // 引擎配置不属于某台设备：默认名就是运行时名，不带设备前缀。
+    expect(nameInput.value).toBe("Claude Code CLI");
 
     await user.click(within(group).getByRole("radio", { name: /Codex CLI/ }));
-    expect(nameInput.value).toBe("Local · Codex");
+    expect(nameInput.value).toBe("Codex CLI");
   });
 
   it("Given a name the user typed, When the type changes, Then the typed name is preserved", async () => {
@@ -3366,7 +2170,7 @@ describe("Agent backend type picker", () => {
   it("Given an existing backend, When the edit dialog opens, Then the type is a read-only summary with a locked hint and no radiogroup", async () => {
     const user = userEvent.setup();
     installAppMock({
-      ListAgentBackends: vi.fn(() =>
+      ListEngineProfiles: vi.fn(() =>
         Promise.resolve({
           items: [
             {
@@ -3374,7 +2178,6 @@ describe("Agent backend type picker", () => {
               type: "claudecode",
               name: "本机 claude",
               llmProviderKey: "",
-              cliPath: "/usr/local/bin/claude",
               agentCount: 0,
               createtime: 0,
               updatetime: 0,
@@ -3434,16 +2237,16 @@ describe("AgentBackendsPanel real-time refresh", () => {
       const mocks = installAppMock();
       render(<AgentBackendsPanel />);
       const list = await screen.findByRole("list", {
-        name: "Agent backend list",
+        name: "Engine profile list",
       });
       await waitFor(() =>
         expect(within(list).getByText("默认助手")).toBeInTheDocument(),
       );
-      vi.mocked(mocks.ListAgentBackends).mockClear();
+      vi.mocked(mocks.ListEngineProfiles).mockClear();
 
       runtimeMocks.emit(eventName, ["agent_backend"]);
 
-      await waitFor(() => expect(mocks.ListAgentBackends).toHaveBeenCalled());
+      await waitFor(() => expect(mocks.ListEngineProfiles).toHaveBeenCalled());
       // 就地刷新：已经渲染出来的列表还在，没有回退到 loading 占位或提示条。
       expect(within(list).getByText("默认助手")).toBeInTheDocument();
       expect(screen.queryByText(/loading/i)).toBeNull();
@@ -3494,7 +2297,7 @@ describe("AgentBackendsPanel result feedback", () => {
 
   it("Given a row test the backend answers with ok=false, When it settles, Then the failure sits under that row as a fact sentence with the raw reply folded into Details", async () => {
     installAppMock({
-      ListAgentBackends: vi.fn(() =>
+      ListEngineProfiles: vi.fn(() =>
         Promise.resolve({
           items: [
             { id: 1, type: "builtin", name: "默认助手", agentCount: 0 },
@@ -3587,7 +2390,9 @@ describe("AgentBackendsPanel result feedback", () => {
     installAppMock();
     render(<AgentBackendsPanel />);
     await screen.findByText("默认助手");
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(
       within(dialog).getByPlaceholderText("Example: Local · Claude Code"),
@@ -3624,7 +2429,7 @@ describe("AgentBackendsPanel result feedback", () => {
   it("Given a delete the backend refuses, When it settles, Then the banner states the fact, folds the raw text into Details and closes with ×", async () => {
     const user = userEvent.setup();
     installAppMock({
-      DeleteAgentBackend: vi.fn(() =>
+      DeleteEngineProfile: vi.fn(() =>
         Promise.reject(new Error("FOREIGN KEY constraint failed")),
       ),
     });
@@ -3650,7 +2455,7 @@ describe("AgentBackendsPanel result feedback", () => {
 
   it("Given the backend list cannot be read, When the panel loads, Then the banner says it didn't load and keeps the raw error in Details", async () => {
     installAppMock({
-      ListAgentBackends: vi.fn(() =>
+      ListEngineProfiles: vi.fn(() =>
         Promise.reject(new Error("database is locked")),
       ),
     });
@@ -3665,41 +2470,18 @@ describe("AgentBackendsPanel result feedback", () => {
     ).not.toBeNull();
   });
 
-  it("Given a scan that throws, When it settles, Then the banner says the scan didn't finish and keeps the raw error in Details", async () => {
-    const user = userEvent.setup();
-    installAppMock({
-      ScanAndCreateAgentBackends: vi.fn(() =>
-        Promise.reject(new Error("exec: permission denied")),
-      ),
-    });
-    render(<AgentBackendsPanel />);
-    await screen.findByText("默认助手");
-
-    await user.click(
-      within(screen.getByTestId("page-header")).getByRole("button", {
-        name: /Auto Scan/,
-      }),
-    );
-
-    const banner = await screen.findByRole("status");
-    expect(
-      within(banner).getByText("The scan didn't finish"),
-    ).toBeInTheDocument();
-    expect(
-      within(banner).getByText("exec: permission denied").closest("details"),
-    ).not.toBeNull();
-  });
-
   it("Given a save the backend refuses, When it settles, Then the dialog states the fact and folds the raw text into Details", async () => {
     const user = userEvent.setup();
     installAppMock({
-      CreateAgentBackend: vi.fn(() =>
+      CreateEngineProfile: vi.fn(() =>
         Promise.reject(new Error("UNIQUE constraint failed: name")),
       ),
     });
     render(<AgentBackendsPanel />);
     await screen.findByText("默认助手");
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(
       within(dialog).getByPlaceholderText("Example: Local · Claude Code"),
@@ -3719,10 +2501,12 @@ describe("AgentBackendsPanel result feedback", () => {
   it("Given the editor dialog while a save is in flight, When Esc is pressed or × is tried, Then the dialog stays open", async () => {
     const user = userEvent.setup();
     const pending = deferred<{ item: { id: number } }>();
-    installAppMock({ CreateAgentBackend: vi.fn(() => pending.promise) });
+    installAppMock({ CreateEngineProfile: vi.fn(() => pending.promise) });
     render(<AgentBackendsPanel />);
     await screen.findByText("默认助手");
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(
       within(dialog).getByPlaceholderText("Example: Local · Claude Code"),
@@ -3753,7 +2537,9 @@ describe("AgentBackendsPanel result feedback", () => {
     installAppMock();
     render(<AgentBackendsPanel />);
     await screen.findByText("默认助手");
-    await user.click(screen.getByRole("button", { name: /New Backend/ }));
+    await user.click(
+      screen.getByRole("button", { name: /New Engine Profile/ }),
+    );
     const dialog = await screen.findByRole("dialog");
     await user.type(
       within(dialog).getByPlaceholderText("Example: Local · Claude Code"),

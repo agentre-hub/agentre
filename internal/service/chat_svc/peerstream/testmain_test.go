@@ -1,17 +1,27 @@
 package peerstream
 
 import (
+	"context"
 	"os"
 	"testing"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
-	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine/sessionenginetest"
 )
 
-// TestMain 装「旧夹具桥」：这里的用例按 Agent 的 AgentBackendID + 那一行后端搭夹具，还没钉住
-// 的会话的运行时类型由成员生效的引擎配置回答（sessionengine.ForSession），桥把它答成那一行
-// 后端摊成的配置。
+// TestMain 装成员生效的引擎配置：= 成员自己引用的那份（生产继承链「成员 › 部门链 › 账号默认」
+// 的第一段），按 Agent.EngineProfileID 从用例注册的 EngineProfile 仓储 mock 读。还没钉住的会话
+// 的运行时类型由它回答（sessionengine.ForSession）；钉住的会话读 FindAnyStatus。
 func TestMain(m *testing.M) {
-	sessionengine.RegisterEffective(sessionenginetest.LegacyEffective)
+	sessionengine.RegisterEffective(memberOwnProfile)
 	os.Exit(m.Run())
+}
+
+func memberOwnProfile(ctx context.Context, a *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+	if a == nil || a.EngineProfileID <= 0 {
+		return nil, nil
+	}
+	return agent_backend_repo.EngineProfile().Find(ctx, a.EngineProfileID)
 }

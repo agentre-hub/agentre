@@ -8,35 +8,22 @@ type AgentItem = department_svc.AgentItem
 
 // CreateAgentRequest 新建 Agent。SystemBadge 由 service 强制忽略（CEO 仅 seed 写入）。
 type CreateAgentRequest struct {
-	Name           string                         `json:"name" binding:"required"`
-	Description    string                         `json:"description"`
-	AvatarColor    string                         `json:"avatarColor"`
-	AvatarIcon     string                         `json:"avatarIcon"`
-	DepartmentID   int64                          `json:"departmentId"`
-	ParentAgentID  int64                          `json:"parentAgentId"`
-	AgentBackendID int64                          `json:"agentBackendId"`
-	Prompt         []string                       `json:"prompt"`
-	Skills         []department_svc.AgentSkillDTO `json:"skills"`
-	Tools          []department_svc.AgentToolDTO  `json:"tools"`
+	Name          string                        `json:"name" binding:"required"`
+	Description   string                        `json:"description"`
+	AvatarColor   string                        `json:"avatarColor"`
+	AvatarIcon    string                        `json:"avatarIcon"`
+	DepartmentID  int64                         `json:"departmentId"`
+	ParentAgentID int64                         `json:"parentAgentId"`
+	Prompt        []string                      `json:"prompt"`
+	Tools         []department_svc.AgentToolDTO `json:"tools"`
 }
 
 type CreateAgentResponse struct {
 	Item *AgentItem `json:"item"`
 }
 
-// ExecTargetInputDTO 是 UpdateAgentRequest.ExecTargets 里的一项：R15 的执行目标 +
-// 这一档自己的技能授权（R15e / 决策 33）。数组顺序即 sort_order。
-type ExecTargetInputDTO struct {
-	AgentBackendID int64                          `json:"agentBackendId" binding:"required"`
-	Skills         []department_svc.AgentSkillDTO `json:"skills"`
-}
-
-// UpdateAgentRequest 更新 Agent；禁止改 system_badge / department_id。
-//
-// ExecTargets 是 R15 的有序执行目标列表——每次保存都是整份替换（与 Name/Prompt/Tools 等其它字段一样，
-// 这里从来都是全量快照式写入，不是增量 patch）。至少要有一项：列表为空的 Agent
-// 不能起会话，这条校验在 svc.Update 里做，界面在保存前用同一条件禁用保存
-// （R15：「列表为空的 Agent 不能起会话——界面在保存时就要求至少一项」）。
+// UpdateAgentRequest 更新 Agent；禁止改 system_badge / department_id。整份快照式写入，
+// 不是增量 patch。引擎配置、「在哪跑」与技能授权不在这里，由 SetMember* 窄写。
 type UpdateAgentRequest struct {
 	ID          int64                         `json:"id" binding:"required"`
 	Name        string                        `json:"name" binding:"required"`
@@ -44,13 +31,7 @@ type UpdateAgentRequest struct {
 	AvatarColor string                        `json:"avatarColor"`
 	AvatarIcon  string                        `json:"avatarIcon"`
 	Prompt      []string                      `json:"prompt"`
-	ExecTargets []ExecTargetInputDTO          `json:"execTargets"`
 	Tools       []department_svc.AgentToolDTO `json:"tools"`
-	// OrderOverride 非 nil 时，Update 只写**本端**执行目标顺序覆盖（R14 / R16），
-	// 不碰账号默认顺序、不同步：非空数组 = 按此顺序存覆盖，空数组 = 清除覆盖
-	// （「恢复为账号默认顺序」）。nil = 走既有账号默认全量写入。其余字段在此路径
-	// 下被忽略——顺序覆盖只表达排列，不增删档。
-	OrderOverride []int64 `json:"orderOverride,omitempty"`
 }
 
 type UpdateAgentResponse struct {

@@ -26,7 +26,6 @@ type fakeResourceGateways struct {
 	projects    []*agentrewire.CtlProject
 	providers   []*agentrewire.CtlProvider
 	models      []*agentrewire.CtlModel
-	backends    []*agentrewire.CtlBackend
 	engines     []*agentrewire.CtlEngine
 	err         error
 }
@@ -46,23 +45,20 @@ func (f *fakeResourceGateways) ListProviders(context.Context) ([]*agentrewire.Ct
 func (f *fakeResourceGateways) ListModels(context.Context) ([]*agentrewire.CtlModel, error) {
 	return f.models, f.err
 }
-func (f *fakeResourceGateways) ListBackends(context.Context) ([]*agentrewire.CtlBackend, error) {
-	return f.backends, f.err
-}
 
 func (f *fakeResourceGateways) ListEngines(context.Context) ([]*agentrewire.CtlEngine, error) {
 	return f.engines, f.err
 }
 
 func (f *fakeResourceGateways) resources() Resources {
-	return Resources{Org: f, Projects: f, Providers: f, Backends: f, Engines: f}
+	return Resources{Org: f, Projects: f, Providers: f, Engines: f}
 }
 
 // fakeResourceData 是每类各一两条的样本；网关故意回明文密钥，验证 handler 这道边界。
 func fakeResourceData() *fakeResourceGateways {
 	return &fakeResourceGateways{
 		agents: []*agentrewire.CtlAgent{
-			{Id: 3, Name: "architect", DepartmentId: 2, BackendIds: []int64{5, 9}, Pinned: true},
+			{Id: 3, Name: "architect", DepartmentId: 2, Pinned: true},
 			{Id: 4, Name: "reviewer"},
 		},
 		departments: []*agentrewire.CtlDepartment{{Id: 2, Name: "eng", LeadAgentId: 3}},
@@ -73,10 +69,7 @@ func fakeResourceData() *fakeResourceGateways {
 		providers: []*agentrewire.CtlProvider{
 			{Id: 1, Name: "anthropic", Type: "anthropic", ApiKey: plaintextKey, ApiKeySet: true, BackendRefs: 2},
 		},
-		models: []*agentrewire.CtlModel{{Id: 21, ProviderId: 1, Key: "mk-1", ModelId: "claude-opus-5", IsDefault: true, BackendRefs: 1}},
-		backends: []*agentrewire.CtlBackend{
-			{Id: 5, Name: "claw", Type: "openclaw", Token: "gateway-secret-token", TokenState: agentrewire.CtlTokenState_CTL_TOKEN_STATE_SET, Device: "box"},
-		},
+		models:  []*agentrewire.CtlModel{{Id: 21, ProviderId: 1, Key: "mk-1", ModelId: "claude-opus-5", IsDefault: true, BackendRefs: 1}},
 		engines: []*agentrewire.CtlEngine{{Id: 31, Name: "claude-main", Type: "claudecode", ProviderId: 1, SyncId: "en-31"}},
 	}
 }
@@ -113,7 +106,6 @@ func TestResources_ListEveryKind(t *testing.T) {
 		{"CTL_KIND_PROJECT", []int64{1}},
 		{"CTL_KIND_PROVIDER", []int64{1}},
 		{"CTL_KIND_MODEL", []int64{21}},
-		{"CTL_KIND_BACKEND", []int64{5}},
 		{"CTL_KIND_ENGINE", []int64{31}},
 	}
 	for _, c := range cases {
@@ -139,36 +131,33 @@ func TestResources_GetByID(t *testing.T) {
 		require.Len(t, p.GetLocations(), 1)
 		assert.Equal(t, "/srv/agentre", p.GetLocations()[0].GetPath())
 	})
-	t.Run("agent 详情带执行目标", func(t *testing.T) {
+	t.Run("agent 详情", func(t *testing.T) {
 		resp := decodeCtlResponse(t, postResources(t, h, testToken, `{"get":{"kind":"CTL_KIND_AGENT","id":"3"}}`))
-		assert.Equal(t, []int64{5, 9}, resp.GetGet().GetResource().GetAgent().GetBackendIds())
+		assert.Equal(t, "architect", resp.GetGet().GetResource().GetAgent().GetName())
 	})
 	t.Run("提供方详情带引用数", func(t *testing.T) {
 		resp := decodeCtlResponse(t, postResources(t, h, testToken, `{"get":{"kind":"CTL_KIND_PROVIDER","id":"1"}}`))
 		assert.Equal(t, int32(2), resp.GetGet().GetResource().GetProvider().GetBackendRefs())
 	})
 	t.Run("找不到 → 404，消息指明资源与 id", func(t *testing.T) {
-		rec := postResources(t, h, testToken, `{"get":{"kind":"CTL_KIND_BACKEND","id":"99"}}`)
+		rec := postResources(t, h, testToken, `{"get":{"kind":"CTL_KIND_ENGINE","id":"99"}}`)
 		assert.Equal(t, http.StatusNotFound, rec.Code)
-		assert.Contains(t, rec.Body.String(), "backend id 99 not found")
+		assert.Contains(t, rec.Body.String(), "engine id 99 not found")
 	})
 }
 
-// TestResources_NeverEchoSecrets 钉死 Hard invariant 1：API key 只回掩码（前 4、圆点、
-// 后 4），token 只回「是否已设置」——即便网关交上来的是明文。
+// TestResources_NeverEchoSecrets 钉死 Hard invariant 1：API key 连掩码也不回，只回「是否
+// 已设置」——即便网关交上来的是明文；引擎配置根本没有密钥。
 func TestResources_NeverEchoSecrets(t *testing.T) {
 	h := newResourceHandler(fakeResources())
 	for _, body := range []string{
 		`{"list":{"kind":"CTL_KIND_PROVIDER"}}`,
 		`{"get":{"kind":"CTL_KIND_PROVIDER","id":"1"}}`,
-		`{"list":{"kind":"CTL_KIND_BACKEND"}}`,
-		`{"get":{"kind":"CTL_KIND_BACKEND","id":"5"}}`,
 	} {
 		rec := postResources(t, h, testToken, body)
 		require.Equal(t, http.StatusOK, rec.Code, body)
 		assert.NotContains(t, rec.Body.String(), plaintextKey, body)
 		assert.NotContains(t, rec.Body.String(), "sk-l", "掩码也不给 (%s)", body)
-		assert.NotContains(t, rec.Body.String(), "gateway-secret-token", body)
 	}
 
 	resp := decodeCtlResponse(t, postResources(t, h, testToken, `{"get":{"kind":"CTL_KIND_PROVIDER","id":"1"}}`))
@@ -176,16 +165,25 @@ func TestResources_NeverEchoSecrets(t *testing.T) {
 	assert.Empty(t, p.GetApiKey(), "API key 只写：响应里恒为空，只给 apiKeySet")
 	assert.True(t, p.GetApiKeySet())
 
-	resp = decodeCtlResponse(t, postResources(t, h, testToken, `{"get":{"kind":"CTL_KIND_BACKEND","id":"5"}}`))
-	b := resp.GetGet().GetResource().GetBackend()
-	assert.Empty(t, b.GetToken())
-	assert.Equal(t, agentrewire.CtlTokenState_CTL_TOKEN_STATE_SET, b.GetTokenState())
-
 	resp = decodeCtlResponse(t, postResources(t, h, testToken, `{"get":{"kind":"CTL_KIND_ENGINE","id":"31"}}`))
 	e := resp.GetGet().GetResource().GetEngine()
 	require.NotNil(t, e)
 	assert.Equal(t, "claude-main", e.GetName())
 	assert.Equal(t, "en-31", e.GetSyncId())
+}
+
+// 旧执行模型（Agent 后端）随 spec 2026-11-25 一并取消：CTL_KIND_BACKEND 在协议切换前
+// 仍是 wire 上的枚举值，但执行者不再提供它——与不认识的资源类型同样 400。
+func TestResources_GivenBackendKindThenRejectedAsUnknownKind(t *testing.T) {
+	h := newResourceHandler(fakeResources())
+	for _, body := range []string{
+		`{"list":{"kind":"CTL_KIND_BACKEND"}}`,
+		`{"get":{"kind":"CTL_KIND_BACKEND","id":"5"}}`,
+	} {
+		rec := postResources(t, h, testToken, body)
+		assert.Equal(t, http.StatusBadRequest, rec.Code, body)
+		assert.Contains(t, rec.Body.String(), "unknown resource kind CTL_KIND_BACKEND", body)
+	}
 }
 
 // ---- 错误路径 ----

@@ -34,7 +34,7 @@ func TestAttachPeerSession_GivenHostRestartAfterLiveOutput_ThenPeerCursorStaysIn
 	}
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil).AnyTimes()
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().List(ctx, int64(41)).Return(messages, nil).AnyTimes()
 
 	subscriber := newRecordingPeerSubscriber()
@@ -208,7 +208,7 @@ func TestAttachPeerSession_GivenHostRestart_ThenSameContentKeepsTheSamePersisted
 	messages := richPeerTranscript()
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil).AnyTimes()
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().List(ctx, int64(41)).Return(messages, nil).AnyTimes()
 
 	before := peerSeqByContent(t, deps.svc, ctx)
@@ -232,7 +232,7 @@ func TestAttachPeerSession_GivenLegacyConversationWithoutSeqs_ThenNumbersAreAllo
 	messages := richPeerTranscript()
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil).AnyTimes()
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().List(ctx, int64(41)).Return(messages, nil).AnyTimes()
 
 	require.Equal(t, 0, deps.ledger.rowCount(), "存量转录一个号都没有")
@@ -260,7 +260,7 @@ func TestAttachPeerSession_GivenAnsweredUserAsk_ThenResolvedFrameTakesAFreshTail
 	messages := richPeerTranscript()
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil).AnyTimes()
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().List(ctx, int64(41)).Return(messages, nil).AnyTimes()
 
 	before := peerSeqByContent(t, deps.svc, ctx)
@@ -357,7 +357,7 @@ func TestPublishPeerMessageFrames_GivenSeqAllocationFails_ThenTheFrameIsWithheld
 	ctx := context.Background()
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil)
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
 	deps.message.EXPECT().List(ctx, int64(41)).Return(nil, nil)
 
 	subscriber := newRecordingPeerSubscriber()
@@ -401,7 +401,7 @@ func TestPublishPeerMessageFrames_GivenBlockPatchedInPlace_ThenOnlyTheChangedFra
 	ctx := context.Background()
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil)
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
 	deps.message.EXPECT().List(ctx, int64(41)).Return(nil, nil)
 
 	subscriber := newRecordingPeerSubscriber()
@@ -451,7 +451,7 @@ func TestAttachPeerSession_GivenFramesPublishedLiveThenHostRestart_ThenThePeerCu
 	rows := richPeerTranscript()
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil).AnyTimes()
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().List(ctx, int64(41)).DoAndReturn(
 		func(context.Context, int64) ([]*chat_entity.Message, error) { return rows, nil }).AnyTimes()
 
@@ -515,7 +515,7 @@ func TestAttachPeerSession_GivenTurnStillRunning_ThenTheGrowingTailWaitsForSettl
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(
 		&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "running"}, nil).AnyTimes()
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().List(ctx, int64(41)).DoAndReturn(
 		func(context.Context, int64) ([]*chat_entity.Message, error) { return rows, nil }).AnyTimes()
 
@@ -573,7 +573,7 @@ func TestPullPeerSession_GivenFramePublishedLive_ThenItsCreatetimeSurvivesHostRe
 	rows := richPeerTranscript()
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil).AnyTimes()
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().List(ctx, int64(41)).DoAndReturn(
 		func(context.Context, int64) ([]*chat_entity.Message, error) { return rows, nil }).AnyTimes()
 
@@ -658,7 +658,7 @@ func TestPublishPeerMessageFrames_GivenFramesAllocated_ThenReturnsHighestSeq(t *
 
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil)
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
 	deps.message.EXPECT().List(ctx, int64(41)).Return(nil, nil)
 	subscriber := newRecordingPeerSubscriber()
 	_, err := deps.svc.AttachPeerSession(ctx, wire.SessionAttachParams{ConversationID: convID(41)}, subscriber)

@@ -100,7 +100,7 @@ func TestPinCtlDispatch_PinsDeviceThenEngine(t *testing.T) {
 	remoteFP := testDeviceFingerprint(7)
 	m.session.EXPECT().Find(ctx, int64(900)).Return(&chat_entity.Session{ID: 900, AgentID: 401}, nil)
 	gomock.InOrder(
-		m.session.EXPECT().UpdateExecDaemon(ctx, int64(900), int64(7), remoteFP, int64(0)).Return(nil),
+		m.session.EXPECT().UpdateExecDaemon(ctx, int64(900), int64(7), remoteFP).Return(nil),
 		m.session.EXPECT().UpdateEngineProfile(ctx, int64(900), int64(31)).Return(nil),
 	)
 	require.NoError(t, svc.PinCtlDispatch(ctx, 900, 31, remoteFP))

@@ -12,6 +12,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo/mock_department_repo"
@@ -156,6 +157,48 @@ func TestDepartmentEngine_GetAndSet(t *testing.T) {
 
 			_, err := svc.GetDepartmentEngine(ctx, &GetDepartmentEngineRequest{DepartmentID: 3})
 			requireDeptCode(t, err, code.DepartmentNotFound)
+		})
+	})
+}
+
+func TestEffectiveEngines(t *testing.T) {
+	convey.Convey("一批成员各自生效的引擎配置", t, func() {
+		ctx, deptMock, profiles, svc := setupEngineTest(t)
+
+		convey.Convey("Given members resolving at each level When resolved in one batch Then each gets its own and the lookups do not grow with the member count", func() {
+			deptMock.EXPECT().List(gomock.Any()).Times(1).Return([]*department_entity.Department{
+				dept(1, 0, 8, "工程部"), dept(3, 1, 0, "后端组"), dept(5, 0, 0, "市场部"),
+			}, nil)
+			accountDefault := profile(7, "Claude Code", "claudecode")
+			accountDefault.IsAccountDefault = true
+			profiles.EXPECT().List(gomock.Any()).Times(1).Return([]*agent_backend_entity.EngineProfile{
+				accountDefault, profile(8, "Codex", "codex"), profile(9, "Pi", "piagent"),
+			}, nil)
+
+			got, err := svc.EffectiveEngines(ctx, []*agent_entity.Agent{
+				{ID: 100, DepartmentID: 3, EngineProfileID: 9}, // 成员自己引用
+				{ID: 101, DepartmentID: 3},                     // 跟随上级部门 1
+				{ID: 102, DepartmentID: 5},                     // 部门链都没有 → 账号默认
+			})
+			require.NoError(t, err)
+			assert.Equal(t, int64(9), got[100].ID)
+			assert.Equal(t, int64(8), got[101].ID)
+			assert.Equal(t, int64(7), got[102].ID)
+		})
+
+		convey.Convey("Given no account default and a member following an empty chain When resolved Then that member is absent", func() {
+			deptMock.EXPECT().List(gomock.Any()).Return([]*department_entity.Department{dept(5, 0, 0, "市场部")}, nil)
+			profiles.EXPECT().List(gomock.Any()).Return(nil, nil)
+
+			got, err := svc.EffectiveEngines(ctx, []*agent_entity.Agent{{ID: 102, DepartmentID: 5}})
+			require.NoError(t, err)
+			assert.NotContains(t, got, int64(102))
+		})
+
+		convey.Convey("Given no members When resolved Then nothing is read", func() {
+			got, err := svc.EffectiveEngines(ctx, nil)
+			require.NoError(t, err)
+			assert.Empty(t, got)
 		})
 	})
 }

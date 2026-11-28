@@ -28,7 +28,6 @@ import {
   type CliModelPickerState,
 } from "@agentre-hub/agentre-ui";
 import { useModelTargetCatalog } from "../model-target-picker/catalog";
-import { listEngineProfileCLIModels } from "../cli-models-port";
 import {
   pillLastSwitchFailedText,
   toastPillSwitchFailed,
@@ -78,10 +77,9 @@ export function isProviderCompatible(
 }
 
 export interface UseProviderPillOptions {
-  backendId?: number;
   /**
-   * 新会话所用的引擎配置（规格 2026-11-25「会话」）：给了就按它取 CLI 自带模型目录，
-   * 不再按旧的 Agent 后端（backendId）取。
+   * 会话钉住的引擎配置（新会话：这次要用的那份，规格 2026-11-25「会话」）。CLI 自带模型
+   * 目录按它在 `executionLocation` 那台设备上取；没有时没有 CLI 段。
    */
   engineProfileId?: number;
   /** 弹层顶部「引擎配置」一节，原样交给共享 Picker；缺席时不画。 */
@@ -234,7 +232,6 @@ export interface UseProviderPillReturn {
  *  - pill 在任何会话/后端状态下都渲染（决策 10：禁用而非隐藏）。
  */
 export function useProviderPill({
-  backendId,
   engineProfileId,
   engineSection,
   boundCLIModel,
@@ -327,7 +324,7 @@ export function useProviderPill({
   const cliAvailable =
     supportsCLIModel(backendType as BackendType) &&
     boundProviderKey === "" &&
-    Boolean(backendId);
+    Boolean(engineProfileId);
   const onCLIChosen = React.useCallback(() => {
     setProviderKeyState("");
     setModelKeyState("");
@@ -345,12 +342,8 @@ export function useProviderPill({
     );
   }, []);
   const cli = useChatCLIModel({
-    ...(engineProfileId
-      ? {
-          backendId: engineProfileId,
-          listCLIModels: listEngineProfileCLIModels,
-        }
-      : { backendId }),
+    engineProfileId,
+    device: executionLocation,
     enabled: cliAvailable,
     sessionId,
     persistedMode: persistedCLIModelMode,

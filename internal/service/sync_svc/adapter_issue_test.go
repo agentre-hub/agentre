@@ -58,7 +58,7 @@ func TestSyncKinds_GivenTheBoard_PlacesEveryReferencedKindFirst(t *testing.T) {
 	assert.Less(t, indexOfSyncKind(syncwire.KindIssue), indexOfSyncKind(syncwire.KindIssueLabel),
 		"任务是关联行的被引用者")
 	for _, referenced := range []string{
-		syncwire.KindProject, syncwire.KindAgent, syncwire.KindAgentBackend,
+		syncwire.KindProject, syncwire.KindAgent, syncwire.KindEngineProfile,
 	} {
 		assert.Less(t, indexOfSyncKind(referenced), indexOfSyncKind(syncwire.KindIssue),
 			"任务引用 %s，它必须排在前面", referenced)
@@ -187,7 +187,7 @@ func TestIssueAdapter_LoadTranslatesEveryLocalIDIntoASyncIdentifier(t *testing.T
 			*dest.(*issue_entity.Issue) = issue_entity.Issue{
 				ID: 3, ProjectID: 4, Title: "Ship it", Body: "why",
 				State: issue_entity.StateOpen, Stage: issue_entity.StageDoing, Position: 2.5,
-				AssigneeAgentID: 5, AgentBackendID: 6, DeviceFingerprint: "sha256:laptop",
+				AssigneeAgentID: 5, EngineProfileID: 6, DeviceFingerprint: "sha256:laptop",
 				LLMProviderKey: "anthropic-main", LLMModelKey: "opus",
 				SessionID: 77, AgentStatus: issue_entity.AgentStatusIdle,
 				Updatetime: 1700, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "issue-1"},
@@ -206,11 +206,11 @@ func TestIssueAdapter_LoadTranslatesEveryLocalIDIntoASyncIdentifier(t *testing.T
 		ID: 5, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "agent-1"},
 	}, nil)
 	agent_repo.RegisterAgent(agents)
-	backends := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-	backends.EXPECT().Find(gomock.Any(), int64(6)).Return(&agent_backend_entity.AgentBackend{
-		ID: 6, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "backend-1"},
+	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+	profiles.EXPECT().Find(gomock.Any(), int64(6)).Return(&agent_backend_entity.EngineProfile{
+		ID: 6, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "engine-1"},
 	}, nil)
-	agent_backend_repo.RegisterAgentBackend(backends)
+	agent_backend_repo.RegisterEngineProfile(profiles)
 
 	out, err := issueAdapter{}.load(context.Background(), "issue-1")
 	require.NoError(t, err)
@@ -220,7 +220,8 @@ func TestIssueAdapter_LoadTranslatesEveryLocalIDIntoASyncIdentifier(t *testing.T
 	require.NoError(t, json.Unmarshal(out.Payload, &payload))
 	assert.Equal(t, "proj-1", payload["project_sync_id"])
 	assert.Equal(t, "agent-1", payload["agent_sync_id"])
-	assert.Equal(t, "backend-1", payload["agent_backend_sync_id"])
+	assert.Equal(t, "engine-1", payload["engine_profile_sync_id"], "任务的引擎配置用它的同步标识上行")
+	assert.NotContains(t, payload, "agent_backend_sync_id", "旧的执行后端引用不再上行")
 	assert.Equal(t, "Ship it", payload["title"])
 	assert.Equal(t, "why", payload["description"])
 	assert.Equal(t, issue_entity.StageDoing, payload["stage"])
@@ -228,7 +229,7 @@ func TestIssueAdapter_LoadTranslatesEveryLocalIDIntoASyncIdentifier(t *testing.T
 	assert.Equal(t, "anthropic-main", payload["llm_provider_key"])
 	assert.Equal(t, "opus", payload["llm_model_key"])
 	assert.Equal(t, "sha256:laptop", payload["device_fingerprint"], "指定设备是指纹字符串，跨机原样有效")
-	for _, absent := range []string{"project_id", "assignee_agent_id", "agent_backend_id",
+	for _, absent := range []string{"project_id", "assignee_agent_id", "engine_profile_id",
 		"session_id", "agent_status", "id"} {
 		assert.NotContains(t, payload, absent, "载荷里不出现任何本地自增 ID 或运行态")
 	}
@@ -239,10 +240,10 @@ func TestIssueAdapter_LoadTranslatesEveryLocalIDIntoASyncIdentifier(t *testing.T
 // 先解析出来，解析不出这一行暂缓落地，绝不写悬空引用。
 func TestIssueAdapter_RefsBlockOnEveryReferencedObject(t *testing.T) {
 	refs := issueAdapter{}.refs(&inbound{Kind: syncwire.KindIssue, Payload: []byte(
-		`{"project_sync_id":"p","agent_sync_id":"a","agent_backend_sync_id":"b"}`)})
+		`{"project_sync_id":"p","agent_sync_id":"a","engine_profile_sync_id":"e"}`)})
 	assert.Contains(t, refs, ref{Kind: syncwire.KindProject, SyncID: "p"})
 	assert.Contains(t, refs, ref{Kind: syncwire.KindAgent, SyncID: "a"})
-	assert.Contains(t, refs, ref{Kind: syncwire.KindAgentBackend, SyncID: "b"})
+	assert.Contains(t, refs, ref{Kind: syncwire.KindEngineProfile, SyncID: "e"})
 }
 
 // TestIssueAdapter_ApplyResolvesSyncIdentifiersBackToLocalRows 下行的反方向：
@@ -262,20 +263,20 @@ func TestIssueAdapter_ApplyResolvesSyncIdentifiersBackToLocalRows(t *testing.T) 
 	require.NoError(t, issueAdapter{}.apply(context.Background(), &inbound{
 		Kind: syncwire.KindIssue, SyncID: "issue-1", Version: 9,
 		Payload: []byte(`{"title":"Ship it","description":"why","stage":"doing","position":2.5,` +
-			`"project_sync_id":"proj-1","agent_sync_id":"agent-1","agent_backend_sync_id":"backend-1",` +
+			`"project_sync_id":"proj-1","agent_sync_id":"agent-1","engine_profile_sync_id":"engine-1",` +
 			`"llm_provider_key":"anthropic-main","llm_model_key":"opus","closed_at":0,` +
 			`"device_fingerprint":"sha256:laptop"}`),
 	}, map[string]int64{
 		"project:proj-1":          40,
 		"agent:agent-1":           50,
-		"agent_backend:backend-1": 60,
+		"engine_profile:engine-1": 60,
 	}))
 
 	require.NotNil(t, created)
 	assert.Equal(t, "issue-1", created.SyncID)
 	assert.Equal(t, int64(40), created.ProjectID)
 	assert.Equal(t, int64(50), created.AssigneeAgentID)
-	assert.Equal(t, int64(60), created.AgentBackendID)
+	assert.Equal(t, int64(60), created.EngineProfileID, "引擎配置引用解析回本机那份配置")
 	assert.Equal(t, devicefp.Carrier("sha256:laptop"), created.DeviceFingerprint)
 	assert.Equal(t, issue_entity.StageDoing, created.Stage)
 	assert.Equal(t, issue_entity.StateOpen, created.State)

@@ -67,7 +67,6 @@ import {
 import { ChatContextToolWindows } from "./chat-context-sidebar";
 import { ChatPanelHeader } from "./chat-panel/chat-panel-header";
 import { ChatPanelConfirmDialogs } from "./chat-panel/confirm-dialogs";
-import { NewSessionChatGuard } from "./chat-panel/new-session-chat-guard";
 import type { ChatPanelNotice } from "./chat-panel/notice";
 import { ChatPanelNoticeAlert } from "./chat-panel/notice-alert";
 import { SessionLoadError } from "./chat-panel/session-load-error";
@@ -450,14 +449,9 @@ function ChatPanel({
   const activeBackendType = session?.backendType ?? newSessionBackendType;
 
   // Claude Code OAuth 配额 HUD:仅 claudecode backend 显示。device 维度优先 session
-  // (已存在的会话),sessionId=0 新建态回退到 newSessionAgent —— 否则远端 agent 起的
-  // 新会话还没发送时,quotaDeviceKey 会落到 "local" 把桌面本机配额错画上去。
-  // 新会话以设备芯片选中的那台为准（还没算出来时退回成员行上的设备）。
+  // (已存在的会话);新会话以设备芯片选中的那台为准(还没算出来时按本机)。
   const activeDeviceID =
-    session?.deviceID ??
-    (newSessionTarget
-      ? newSessionTarget.deviceId
-      : (newSessionAgent?.deviceID ?? ""));
+    session?.deviceID ?? (newSessionTarget ? newSessionTarget.deviceId : "");
   // 本地命令那一族(起停 PTY、命令卡结算、命令历史检索范围、未首发会话的惰性建会
   // 话)整块住在 useLocalCommandLauncher 里。
   const {
@@ -477,11 +471,13 @@ function ChatPanel({
   });
   const activeDeviceName =
     session?.deviceName ??
-    (newSessionTarget
-      ? newSessionTarget.deviceName
-      : (newSessionAgent?.deviceName ?? ""));
+    (newSessionTarget ? newSessionTarget.deviceName : "");
+  // 新会话的设备要等设备芯片算出来才知道：在那之前不取配额，免得把本机配额画到一个
+  // 实际会派到远端的新会话上。
+  const newSessionDeviceUnknown =
+    sessionId === 0 && !session && newSessionTarget === undefined;
   const quotaDeviceKey =
-    activeBackendType === "claudecode"
+    activeBackendType === "claudecode" && !newSessionDeviceUnknown
       ? activeDeviceID
         ? `remote:${activeDeviceID}`
         : "local"
@@ -731,10 +727,10 @@ function ChatPanel({
   // 选中后立即持久化（SetChatSessionModelTarget），成功再 reloadSession() 把新追加的
   // switch notice 拉进 transcript。
   const providerPill = useProviderPill({
-    backendId:
-      sessionId > 0 ? session?.agentBackendId : newSessionAgent?.agentBackendId,
-    // 新会话的 CLI 自带模型目录按所用引擎配置取（规格 2026-11-25「会话」）。
-    engineProfileId: sessionId > 0 ? undefined : newSessionEngine?.id,
+    // CLI 自带模型目录按会话钉住的引擎配置（新会话：所用的那份）在它那台设备上取
+    // （规格 2026-11-25「会话」）。
+    engineProfileId:
+      sessionId > 0 ? session?.engineProfileId : newSessionEngine?.id,
     engineSection,
     boundCLIModel:
       sessionId > 0
@@ -1131,11 +1127,6 @@ function ChatPanel({
 
   // ── render ──
   const showNewSessionPrompt = !sessionId && newSessionAgent;
-  // 不可对话 Agent（chattable===false）的新 tab：输入框上方内联引导块 + 禁用 composer。
-  // 用 === false 判定：newSessionAgent 缺 chattable 字段（如测试/部分数据）时保持现状可用。
-  const showNewSessionGuard = Boolean(
-    showNewSessionPrompt && newSessionAgent?.chattable === false,
-  );
   const showEmpty = !sessionId && !newSessionAgent;
   // 所有设备都不通过（设备芯片报 null）：空态说清原因与修复，发送按钮禁用。
   const noDeviceCanRun =
@@ -1440,9 +1431,6 @@ function ChatPanel({
                     ) : null}
 
                     {/* ── Composer ── */}
-                    {showNewSessionGuard && newSessionAgent ? (
-                      <NewSessionChatGuard agent={newSessionAgent} />
-                    ) : null}
                     <ChatComposer
                       ref={composerRef}
                       sending={sendInFlight}
@@ -1455,16 +1443,8 @@ function ChatPanel({
                       onCancelEdit={handleCancelEdit}
                       // 新建会话场景下，ChatPanel 的 key 变化让 Composer 重新挂载 → 自动抓焦点，
                       // 用户一进来就能直接打字。续聊已有会话不抢焦点，避免打断侧栏切换的鼠标交互。
-                      // 不可对话 Agent 的输入框已禁用，不再抢焦点。
-                      autoFocusOnMount={
-                        !!newSessionAgent && !showNewSessionGuard
-                      }
-                      disabled={showNewSessionGuard || noDeviceCanRun}
-                      placeholder={
-                        showNewSessionGuard
-                          ? t("chatPanel.newSession.guard.placeholder")
-                          : undefined
-                      }
+                      autoFocusOnMount={!!newSessionAgent}
+                      disabled={noDeviceCanRun}
                       // 窄栏放不下底栏那排设置与计量，只留输入与发送。
                       leadingControls={
                         fileFull ? undefined : composerLeadingControls

@@ -45,7 +45,6 @@ const agent = (overrides: Partial<OrgAgent> = {}): OrgAgent =>
     sortOrder: 1,
     prompt: [],
     skills: [],
-    execTargets: [{ id: 1, agentBackendId: 5, skills: [] }],
     effectiveEngine: {
       engineProfileId: 5,
       engineProfileName: "Claude Code",

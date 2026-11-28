@@ -512,7 +512,7 @@ func registerInboundPeerChat(t *testing.T) {
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	agents := mock_agent_repo.NewMockAgentRepo(ctrl)
-	backends := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
+	engines := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
 	sessions := mock_chat_repo.NewMockSessionRepo(ctrl)
 	messages := mock_transcript_repo.NewMockMessageRepo(ctrl)
 	device := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
@@ -537,7 +537,7 @@ func registerInboundPeerChat(t *testing.T) {
 		}).AnyTimes()
 	prevChat := chat_svc.Chat()
 	prevAgents := agent_repo.Agent()
-	prevBackends := agent_backend_repo.AgentBackend()
+	prevEngines := agent_backend_repo.EngineProfile()
 	prevSessions := chat_repo.Session()
 	prevMessages := transcript_repo.Message()
 	prevDevice := remote_device_svc.Default()
@@ -546,7 +546,7 @@ func registerInboundPeerChat(t *testing.T) {
 	transcript_repo.RegisterFrameSeq(frameSeqs)
 	agent_repo.RegisterAgent(agents)
 	project_repo.RegisterProject(projects)
-	agent_backend_repo.RegisterAgentBackend(backends)
+	agent_backend_repo.RegisterEngineProfile(engines)
 	chat_repo.RegisterSession(sessions)
 	transcript_repo.RegisterMessage(messages)
 	remote_device_svc.SetDefault(device)
@@ -554,7 +554,7 @@ func registerInboundPeerChat(t *testing.T) {
 	t.Cleanup(func() {
 		chat_svc.RegisterChat(prevChat)
 		agent_repo.RegisterAgent(prevAgents)
-		agent_backend_repo.RegisterAgentBackend(prevBackends)
+		agent_backend_repo.RegisterEngineProfile(prevEngines)
 		chat_repo.RegisterSession(prevSessions)
 		transcript_repo.RegisterMessage(prevMessages)
 		remote_device_svc.SetDefault(prevDevice)
@@ -564,7 +564,7 @@ func registerInboundPeerChat(t *testing.T) {
 	})
 
 	agent := &agent_entity.Agent{
-		ID: 7, Name: "Release captain", AgentBackendID: 11, Status: consts.ACTIVE,
+		ID: 7, Name: "Release captain", EngineProfileID: 11, Status: consts.ACTIVE,
 		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
 	}
 	device.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:desktop"), nil).AnyTimes()
@@ -580,7 +580,7 @@ func registerInboundPeerChat(t *testing.T) {
 	}, nil).AnyTimes()
 	messages.EXPECT().List(gomock.Any(), int64(1)).Return(nil, nil)
 	agents.EXPECT().Find(gomock.Any(), int64(7)).Return(agent, nil).AnyTimes()
-	backends.EXPECT().Find(gomock.Any(), int64(11)).Return(&agent_backend_entity.AgentBackend{
+	engines.EXPECT().Find(gomock.Any(), int64(11)).Return(&agent_backend_entity.EngineProfile{
 		ID: 11, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 	}, nil).AnyTimes()
 

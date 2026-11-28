@@ -1,6 +1,8 @@
-// Package agent_backend_entity 维护 Agent 后端的充血实体。
+// Package agent_backend_entity 维护引擎配置（EngineProfile，engine_profiles 表）的充血实体，
+// 以及运行时与校验消费的后端视图 AgentBackend。
 //
-// 一条 AgentBackend = 一个可被多个 Agent 共享引用的「后端实例」：
+// AgentBackend 不再是一张表的行：它是一份引擎配置落到某台设备上这一轮执行用的视图
+// （EngineProfile.AsBackend + 设备 + 那台设备上的 CLI 路径），也是草稿校验 / 探测的载体：
 //   - Type=TypeBuiltin   走 cago github.com/cago-frame/agents/app/coding，绑定一个 LLMProvider；
 //   - Type=TypeClaudeCode  通过 cliagent/claudecode 拉 claude CLI，绑定 anthropic 类型 provider；
 //   - Type=TypeCodex     通过 github.com/agentre-hub/agentre/pkg/codex 拉 codex CLI，绑定 openai-response provider。
@@ -58,7 +60,8 @@ const (
 	OpenClawSessionPerAgentRESession = "per-agentre-session"
 )
 
-// AgentBackend 一条 Agent 后端配置记录。
+// AgentBackend 是一份引擎配置在某台设备上执行用的视图（见包注释）；DeviceFingerprint 是
+// 执行设备（空 = 本机），CLIPath 是那台设备上这种运行时的 CLI 路径覆盖。
 type AgentBackend struct {
 	ID             int64  `gorm:"column:id;primaryKey;autoIncrement"`
 	Type           string `gorm:"column:type;type:text;not null"`
@@ -130,27 +133,6 @@ type AgentBackend struct {
 	// SyncMeta 账号级同步元数据（R1，366 行）。
 	syncmeta_entity.SyncMeta `gorm:"embedded"`
 }
-
-// TableName 绑定表名。
-func (*AgentBackend) TableName() string { return "agent_backends" }
-
-// CLIOverlay is the local projection of one per-device CLI override. Its
-// backend_sync_id and fingerprint form the natural key; missing or empty paths
-// mean PATH resolution. It deliberately has its own SyncMeta because the
-// overlay is a separate account-sync object, not a backend identity field.
-type CLIOverlay struct {
-	ID                       int64            `gorm:"column:id;primaryKey;autoIncrement"`
-	BackendSyncID            string           `gorm:"column:backend_sync_id;type:text;not null;default:''"`
-	AgentredFingerprint      devicefp.Carrier `gorm:"column:agentred_fingerprint;type:text;not null;default:''"`
-	CLIPath                  string           `gorm:"column:cli_path;type:text;not null;default:''"`
-	Status                   int              `gorm:"column:status;type:int;not null;default:1"`
-	Createtime               int64            `gorm:"column:createtime;type:bigint;not null;default:0"`
-	Updatetime               int64            `gorm:"column:updatetime;type:bigint;not null;default:0"`
-	syncmeta_entity.SyncMeta `gorm:"embedded"`
-}
-
-func (*CLIOverlay) TableName() string { return "agent_backend_cli_overlays" }
-func (o *CLIOverlay) IsActive() bool  { return o != nil && o.Status == consts.ACTIVE }
 
 // IsActive 是否处于启用态（未被软删除）。
 func (b *AgentBackend) IsActive() bool { return b != nil && b.Status == consts.ACTIVE }

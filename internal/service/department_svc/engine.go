@@ -166,6 +166,32 @@ type engineChain struct {
 	departments    map[int64]*department_entity.Department
 }
 
+func (s *departmentSvc) EffectiveEngines(ctx context.Context, agents []*agent_entity.Agent) (map[int64]*agent_backend_entity.EngineProfile, error) {
+	out := make(map[int64]*agent_backend_entity.EngineProfile, len(agents))
+	if len(agents) == 0 {
+		return out, nil
+	}
+	depts, err := department_repo.Department().List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	profiles, err := s.engineProfiles.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	deptByID := make(map[int64]*department_entity.Department, len(depts))
+	for _, d := range depts {
+		deptByID[d.ID] = d
+	}
+	chain := newEngineChain(profiles, deptByID)
+	for _, a := range agents {
+		if eff := chain.member(a); eff != nil && eff.Profile != nil {
+			out[a.ID] = eff.Profile
+		}
+	}
+	return out, nil
+}
+
 func newEngineChain(active []*agent_backend_entity.EngineProfile, departments map[int64]*department_entity.Department) engineChain {
 	c := engineChain{profiles: make(map[int64]*agent_backend_entity.EngineProfile, len(active)), departments: departments}
 	for _, p := range active {

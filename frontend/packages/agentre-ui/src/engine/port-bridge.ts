@@ -114,7 +114,7 @@ export namespace llm_provider_svc {
 export namespace agent_backend_svc {
   export type BackendItem = BackendView;
   export type TestBackendResponse = TestResult & { requestId?: string };
-  export type ResolveCLIPathRequest = { type: string; deviceId?: string };
+  export type ResolveCLIPathRequest = { type: string };
   export type TestBackendRequest = BackendInput & {
     id?: EngineID;
     requestId?: string;
@@ -310,13 +310,6 @@ export function createEngineSettingsBridge(
     if (!ports().testBackend) throw new Error("Backend testing is unavailable");
     return ports().testBackend!(input);
   }
-  async function ScanAndCreateAgentBackends(deviceId?: string) {
-    if (ports().scanBackendResults)
-      return { results: await ports().scanBackendResults!(deviceId) };
-    if (!ports().scanBackends)
-      throw new Error("Backend scanning is unavailable");
-    return { items: await ports().scanBackends!() };
-  }
   async function ResolveAgentBackendCLIPath(
     input: agent_backend_svc.ResolveCLIPathRequest,
   ) {
@@ -325,7 +318,7 @@ export function createEngineSettingsBridge(
     // 结论。抛出去，让调用方落到「没探到」那一格。
     const resolve = ports().resolveBackendCLIPath;
     if (!resolve) throw new Error("CLI path probing is unavailable");
-    return resolve(input.type, input.deviceId);
+    return resolve(input.type);
   }
   async function CancelTestAgentBackend(
     input: agent_backend_svc.CancelTestBackendRequest,
@@ -368,21 +361,6 @@ export function createEngineSettingsBridge(
     return ((await ports().gatewayStatus?.()) ??
       {}) as httpgateway.GatewayStatus;
   }
-  async function RemoteDeviceFingerprint() {
-    return ports().localDeviceFingerprint?.() ?? "";
-  }
-  async function RemoteDeviceList() {
-    return ports().listRuntimeDevices?.() ?? [];
-  }
-  async function RemoteDeviceListProviders(deviceID: number) {
-    return ports().listRuntimeDeviceProviders?.(deviceID) ?? [];
-  }
-  async function ServerListDevices() {
-    return ports().listAccountDevices?.() ?? [];
-  }
-  function EventsOn(_event: string, listener: (payload: unknown) => void) {
-    return ports().onRuntimeDeviceState?.(listener) ?? (() => {});
-  }
 
   return {
     ListLLMProviders,
@@ -406,18 +384,12 @@ export function createEngineSettingsBridge(
     UpdateAgentBackend,
     DeleteAgentBackend,
     TestAgentBackend,
-    ScanAndCreateAgentBackends,
     ResolveAgentBackendCLIPath,
     CancelTestAgentBackend,
     CreateOpenClawAgentBackend,
     UpdateOpenClawAgentBackend,
     TestOpenClawAgentBackend,
     GetGatewayStatus,
-    RemoteDeviceFingerprint,
-    RemoteDeviceList,
-    RemoteDeviceListProviders,
-    ServerListDevices,
-    EventsOn,
   };
 }
 

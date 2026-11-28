@@ -110,7 +110,7 @@ type repoMocks struct {
 	session   *mock_deps.MockSessionPort
 	message   *mock_deps.MockMessagePort
 	agent     *mock_deps.MockAgentPort
-	backend   *mock_deps.MockAgentBackendPort
+	engine    *mock_deps.MockEnginePort
 	syncState *mock_deps.MockSyncStatePort
 	tx        *fakeTx
 	svc       *chatImportSvc
@@ -127,7 +127,7 @@ func withMocks(t *testing.T, existingDirs ...string) *repoMocks {
 		session:   mock_deps.NewMockSessionPort(ctrl),
 		message:   mock_deps.NewMockMessagePort(ctrl),
 		agent:     mock_deps.NewMockAgentPort(ctrl),
-		backend:   mock_deps.NewMockAgentBackendPort(ctrl),
+		engine:    mock_deps.NewMockEnginePort(ctrl),
 		syncState: mock_deps.NewMockSyncStatePort(ctrl),
 		tx:        &fakeTx{},
 	}
@@ -141,7 +141,7 @@ func withMocks(t *testing.T, existingDirs ...string) *repoMocks {
 	m.svc.sessions = m.session
 	m.svc.messages = m.message
 	m.svc.agents = m.agent
-	m.svc.agentBackends = m.backend
+	m.svc.engines = m.engine
 	m.svc.syncState = m.syncState
 	m.svc.dirExists = func(path string) bool {
 		_, ok := dirs[path]

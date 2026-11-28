@@ -8,7 +8,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -594,7 +593,6 @@ type ChatSessionDetail struct {
 	// 类型 / 不同上下文窗口的供应商后，用量条与上下文占比会按另一个供应商算错。
 	LLMProviderType string `json:"llmProviderType"`
 	// CLI 选择与这条会话自己上报的模型分开返回，目录默认不是会话实际模型。
-	AgentBackendID  int64  `json:"agentBackendId"`
 	AgentCLIModel   string `json:"agentCLIModel"`
 	CLIModelMode    string `json:"cliModelMode"`
 	CLIModel        string `json:"cliModel"`
@@ -705,32 +703,33 @@ type ChatSessionDetail struct {
 }
 
 // BlockReason 是不可对话 Agent 的结构化原因枚举；空串 = 可对话（与 Chattable=true 一致）。
-// 判定规则与取值都归执行目标域所有（exec_target_svc.BlockReasonForBackend 是唯一判定点）；
-// 这里别名过来，是因为 ChatAgentItem 把它当自己的 DTO 字段透给前端。
-type BlockReason = exec_target_svc.BlockReason
+// 由 ListAgents 在与 Chattable/ChattableHint 相同的判定点位设置（blockReasonForBackend 是
+// 唯一判定点）。前端（spec docs/specs/2026-08-08-setup-guidance.md 决策表）按它映射引导文案
+// 与主按钮跳转；ChattableHint 保留为兜底展示字段。
+type BlockReason string
 
 const (
-	// BlockReasonNoBackend 该 Agent 没绑后端（含 CEO）。
-	BlockReasonNoBackend = exec_target_svc.BlockReasonNoBackend
-	// BlockReasonBackendRequiresProvider 后端需要但找不到绑定的 LLM 供应商。
-	BlockReasonBackendRequiresProvider = exec_target_svc.BlockReasonBackendRequiresProvider
-	// BlockReasonProviderInactive 后端绑的供应商存在但未激活/缺 Key。
-	BlockReasonProviderInactive = exec_target_svc.BlockReasonProviderInactive
+	// BlockReasonNoBackend 该 Agent 没有生效的引擎配置（含 CEO）。
+	BlockReasonNoBackend BlockReason = "no-backend"
+	// BlockReasonBackendRequiresProvider 引擎配置需要但找不到绑定的 LLM 供应商。
+	BlockReasonBackendRequiresProvider BlockReason = "backend-requires-provider"
+	// BlockReasonProviderInactive 引擎配置绑的供应商存在但未激活/缺 Key。
+	BlockReasonProviderInactive BlockReason = "provider-inactive"
 	// BlockReasonRemoteProviderMissing 远端 agentred 未配置该供应商。
-	BlockReasonRemoteProviderMissing = exec_target_svc.BlockReasonRemoteProviderMissing
+	BlockReasonRemoteProviderMissing BlockReason = "remote-provider-missing"
 	// BlockReasonGatewayNotRunning 本地网关未启动，CLI 后端暂不可用。
-	BlockReasonGatewayNotRunning = exec_target_svc.BlockReasonGatewayNotRunning
+	BlockReasonGatewayNotRunning BlockReason = "gateway-not-running"
 	// BlockReasonRemoteOpenClawUnavailable 远端 OpenClaw 暂不可用。
-	BlockReasonRemoteOpenClawUnavailable = exec_target_svc.BlockReasonRemoteOpenClawUnavailable
-	// BlockReasonRemoteHermesUnavailable 远端 Hermes 暂不可用（不能在 agentred 上运行）。
-	BlockReasonRemoteHermesUnavailable = exec_target_svc.BlockReasonRemoteHermesUnavailable
+	BlockReasonRemoteOpenClawUnavailable BlockReason = "remote-openclaw-unavailable"
+	// BlockReasonRemoteHermesUnavailable 远端 Hermes 暂不可用：Hermes 只在运行
+	// `hermes serve` 的那台桌面端本机工作，没有派发到 agentred 的执行通道。
+	BlockReasonRemoteHermesUnavailable BlockReason = "remote-hermes-unavailable"
 	// BlockReasonUnknownBackend 未知 Agent 后端类型。
-	BlockReasonUnknownBackend = exec_target_svc.BlockReasonUnknownBackend
+	BlockReasonUnknownBackend BlockReason = "unknown-backend"
 )
 
 type ChatAgentItem struct {
-	AgentBackendID int64  `json:"agentBackendId"`
-	AgentCLIModel  string `json:"agentCLIModel"`
+	AgentCLIModel string `json:"agentCLIModel"`
 
 	ID            int64  `json:"id"`
 	Name          string `json:"name"`
@@ -763,14 +762,6 @@ type ChatAgentItem struct {
 	SessionIDs        []int64           `json:"sessionIds"`
 	Sessions          []ChatSessionLite `json:"sessions"`
 	AttentionSessions []ChatSessionLite `json:"attentionSessions"`
-
-	// 远端 device 归属 — 给前端 DeviceTag 渲染本地/远端 chip 用。口径与
-	// ChatSessionDetail 一致：空 DeviceID = 本机（含 R13 认领后带本机指纹的档，经
-	// remote_device_svc.ExternalDeviceID 收敛）；非空 = 真正的另一台机器。
-	// DeviceName 来自 paired_agentreds.display_name；Online 由 LastSeenAt 推算。
-	DeviceID   devicefp.Carrier `json:"deviceID"`
-	DeviceName string           `json:"deviceName"`
-	Online     bool             `json:"online"`
 }
 
 // ChatSessionGitState 是一次 git 状态快照。Branch 为空 + NotARepo=true 意味着 cwd
@@ -987,11 +978,6 @@ type SendRequest struct {
 	//   - codex: default / plan
 	// 空串表示不改已有会话；新建 codex 会话空串按 default 落库。
 	PermissionMode string `json:"permissionMode,omitempty"`
-	// ExecTargetOverride 是旧界面空会话态「改选」浮层里选中的 agentBackendID，协议切换前
-	// 仍被接受：仅新建会话时生效，翻成「手动指定那一档所在的设备」（ExecDevice 在场时
-	// 不看它）。那一档不存在时 Send 失败；那台设备此刻不能跑时派发回落到自动结果。已有
-	// 会话（SessionID>0）忽略这个字段：会话早已钉在它落到的设备上，不可能再改。
-	ExecTargetOverride int64 `json:"execTargetOverride,omitempty"`
 	// ExecDevice 是新会话「在哪台设备上跑」弹层里手动选中的设备（spec「会话」）：仅新建会话
 	// 生效，空 = 按派发规则自动选。它此刻不能跑时派发回落到自动结果，不报错。第一轮发出后
 	// 会话已钉在它落到的设备上，这个字段不再起作用。

@@ -17,12 +17,7 @@ import { classifyAppError } from "@/lib/app-error";
 import { FailureBody } from "../failure-body";
 import type { Scope } from "./types";
 
-const ALL_SCOPES: Scope[] = [
-  "llm-providers",
-  "agent-backends",
-  "organization",
-  "remote-devices",
-];
+const ALL_SCOPES: Scope[] = ["llm-providers", "organization", "remote-devices"];
 
 function scopeLabel(scope: Scope, t: TFunction): string {
   return t(`dataBackup.scopes.${scope}`);

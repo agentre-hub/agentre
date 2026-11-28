@@ -190,8 +190,8 @@ type writeFixture struct {
 func newWriteFixture() *writeFixture {
 	data := &fakeResourceGateways{
 		agents: []*agentrewire.CtlAgent{
-			{Id: 3, Name: "architect", DepartmentId: 2, BackendIds: []int64{5}},
-			{Id: 12, Name: "reviewer", DepartmentId: 2, BackendIds: []int64{5}, Description: "reviews"},
+			{Id: 3, Name: "architect", DepartmentId: 2},
+			{Id: 12, Name: "reviewer", DepartmentId: 2, Description: "reviews"},
 		},
 		departments: []*agentrewire.CtlDepartment{
 			{Id: 2, Name: "eng", LeadAgentId: 3},
@@ -208,10 +208,6 @@ func newWriteFixture() *writeFixture {
 		},
 		engines: []*agentrewire.CtlEngine{
 			{Id: 31, Name: "claude-main", Type: "claudecode", ProviderId: 1, ConfigJson: `{"defaultPermissionMode":"plan","defaultModel":"x"}`},
-		},
-		backends: []*agentrewire.CtlBackend{
-			{Id: 5, Name: "cc", Type: "claudecode", ProviderId: 1, ConfigJson: `{"defaultPermissionMode":"plan","defaultModel":"x"}`},
-			{Id: 9, Name: "claw", Type: "openclaw", Token: "gateway-secret-token", TokenState: agentrewire.CtlTokenState_CTL_TOKEN_STATE_SET},
 		},
 	}
 	f := &writeFixture{
@@ -377,33 +373,6 @@ func TestWrite_SecretsNeverEchoed(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		assert.Empty(t, f.writer(agentrewire.CtlKind_CTL_KIND_PROVIDER).onlyWrite(t, "update").Next.GetProvider().GetApiKey())
 	})
-	t.Run("openclaw token：只有 secret 标记，当前 token 不下传", func(t *testing.T) {
-		f := newWriteFixture()
-		rec := postResources(t, f.h, testToken, writeBody(t, &agentrewire.CtlWriteRequest{
-			Op: agentrewire.CtlOp_CTL_OP_UPDATE, Kind: agentrewire.CtlKind_CTL_KIND_BACKEND, Id: 9,
-			Caller:   agentrewire.CtlCaller_CTL_CALLER_HUMAN,
-			Resource: &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Backend{Backend: &agentrewire.CtlBackend{Token: "new-gateway-token"}}},
-			Fields:   []string{"token"},
-		}))
-		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		assert.NotContains(t, rec.Body.String(), "new-gateway-token")
-		assert.NotContains(t, rec.Body.String(), "gateway-secret-token")
-		w := f.writer(agentrewire.CtlKind_CTL_KIND_BACKEND).onlyWrite(t, "update")
-		assert.Equal(t, "new-gateway-token", w.Next.GetBackend().GetToken())
-		assert.Empty(t, w.Cur.GetBackend().GetToken())
-	})
-	t.Run("空白 token：边界处 trim 一次，网关拿到空串，与显式清除同一路径", func(t *testing.T) {
-		f := newWriteFixture()
-		rec := postResources(t, f.h, testToken, writeBody(t, &agentrewire.CtlWriteRequest{
-			Op: agentrewire.CtlOp_CTL_OP_UPDATE, Kind: agentrewire.CtlKind_CTL_KIND_BACKEND, Id: 9,
-			Caller:   agentrewire.CtlCaller_CTL_CALLER_HUMAN,
-			Resource: &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Backend{Backend: &agentrewire.CtlBackend{Token: "   "}}},
-			Fields:   []string{"token"},
-		}))
-		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-		w := f.writer(agentrewire.CtlKind_CTL_KIND_BACKEND).onlyWrite(t, "update")
-		assert.Empty(t, w.Next.GetBackend().GetToken(), "空白不当成新令牌，trim 成空——走清除，不留下带空白的半成品")
-	})
 }
 
 func TestWrite_GivenDepartmentCascadeDeleteThenCountsStated(t *testing.T) {
@@ -434,22 +403,6 @@ func TestWrite_GivenProjectMemberAddRemoveThenMergedMemberList(t *testing.T) {
 	assert.Equal(t, []int64{12}, w.Next.GetProject().GetMemberAgentIds())
 	assert.True(t, w.Fields["memberAgentIds"])
 	assert.True(t, proto.Equal(fieldChange("memberAgentIds", str("architect"), str("reviewer")), resp.GetChanges()[0].GetFields()[0]))
-}
-
-func TestWrite_GivenBackendConfigThenOnlyGivenKeysReplaced(t *testing.T) {
-	f := newWriteFixture()
-	rec := postResources(t, f.h, testToken, writeBody(t, &agentrewire.CtlWriteRequest{
-		Op: agentrewire.CtlOp_CTL_OP_UPDATE, Kind: agentrewire.CtlKind_CTL_KIND_BACKEND, Id: 5,
-		Caller:   agentrewire.CtlCaller_CTL_CALLER_HUMAN,
-		Resource: &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Backend{Backend: &agentrewire.CtlBackend{ConfigJson: `{"defaultPermissionMode":"acceptEdits"}`}}},
-		Fields:   []string{"configJson"},
-	}))
-	resp := decodeWrite(t, rec.Code, rec.Body.Bytes())
-	w := f.writer(agentrewire.CtlKind_CTL_KIND_BACKEND).onlyWrite(t, "update")
-	assert.JSONEq(t, `{"defaultPermissionMode":"acceptEdits","defaultModel":"x"}`, w.Next.GetBackend().GetConfigJson())
-	fields := resp.GetChanges()[0].GetFields()
-	require.Len(t, fields, 1)
-	assert.True(t, proto.Equal(fieldChange("config.defaultPermissionMode", str("plan"), str("acceptEdits")), fields[0]))
 }
 
 func TestWrite_GivenEngineConfigThenOnlyGivenKeysReplaced(t *testing.T) {
@@ -484,6 +437,65 @@ func TestWrite_GivenEngineFieldsItDoesNotHaveThenBadRequest(t *testing.T) {
 	}
 }
 
+// 后端这类资源已不存在：写它与不认识的资源类型同样 400，任何写网关都不会被调用——即便
+// 某个宿主仍为它挂着一个写网关。
+func TestWrite_GivenBackendKindThenRejectedAsUnknownKind(t *testing.T) {
+	for _, op := range []agentrewire.CtlOp{agentrewire.CtlOp_CTL_OP_CREATE, agentrewire.CtlOp_CTL_OP_UPDATE, agentrewire.CtlOp_CTL_OP_DELETE} {
+		f := newWriteFixture()
+		req := &agentrewire.CtlWriteRequest{Op: op, Kind: agentrewire.CtlKind_CTL_KIND_BACKEND, Caller: agentrewire.CtlCaller_CTL_CALLER_HUMAN}
+		if op != agentrewire.CtlOp_CTL_OP_CREATE {
+			req.Id = 5
+		}
+		if op != agentrewire.CtlOp_CTL_OP_DELETE {
+			req.Resource = &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Backend{Backend: &agentrewire.CtlBackend{Name: "cc", Type: "codex"}}}
+			req.Fields = []string{"name"}
+		}
+		rec := postResources(t, f.h, testToken, writeBody(t, req))
+		assert.Equal(t, http.StatusBadRequest, rec.Code, op.String())
+		assert.Contains(t, rec.Body.String(), "unknown resource kind CTL_KIND_BACKEND", op.String())
+		for kind := range f.writers {
+			assert.Zero(t, f.writer(kind).count(), "%s: %s", op, kind)
+		}
+	}
+}
+
+// 执行目标已取消：协议切换前旧客户端仍可能在 agent 写入里带 backendIds。它被忽略——
+// 不交给写网关、不进变更清单（审批的人不该看到一行不会发生的改动），其余字段照常写。
+func TestWrite_GivenAgentBackendIdsThenIgnored(t *testing.T) {
+	t.Run("update", func(t *testing.T) {
+		f := newWriteFixture()
+		rec := postResources(t, f.h, testToken, writeBody(t, &agentrewire.CtlWriteRequest{
+			Op: agentrewire.CtlOp_CTL_OP_UPDATE, Kind: agentrewire.CtlKind_CTL_KIND_AGENT, Id: 12,
+			Caller:   agentrewire.CtlCaller_CTL_CALLER_HUMAN,
+			Resource: agentDocRes(&agentrewire.CtlAgent{Description: "new", BackendIds: []int64{9}}),
+			Fields:   []string{"description", "backendIds"},
+		}))
+		resp := decodeWrite(t, rec.Code, rec.Body.Bytes())
+		w := f.writer(agentrewire.CtlKind_CTL_KIND_AGENT).onlyWrite(t, "update")
+		assert.False(t, w.Fields["backendIds"])
+		assert.Empty(t, w.Next.GetAgent().GetBackendIds())
+		assert.Equal(t, "new", w.Next.GetAgent().GetDescription())
+		fields := resp.GetChanges()[0].GetFields()
+		require.Len(t, fields, 1, "%v", fields)
+		assert.Equal(t, "description", fields[0].GetField())
+	})
+	t.Run("create", func(t *testing.T) {
+		f := newWriteFixture()
+		rec := postResources(t, f.h, testToken, writeBody(t, &agentrewire.CtlWriteRequest{
+			Op: agentrewire.CtlOp_CTL_OP_CREATE, Kind: agentrewire.CtlKind_CTL_KIND_AGENT,
+			Caller:   agentrewire.CtlCaller_CTL_CALLER_HUMAN,
+			Resource: agentDocRes(&agentrewire.CtlAgent{Name: "new", BackendIds: []int64{5, 9}}),
+			Fields:   []string{"name", "backendIds"},
+		}))
+		resp := decodeWrite(t, rec.Code, rec.Body.Bytes())
+		w := f.writer(agentrewire.CtlKind_CTL_KIND_AGENT).onlyWrite(t, "create")
+		assert.Empty(t, w.Next.GetAgent().GetBackendIds())
+		fields := resp.GetChanges()[0].GetFields()
+		require.Len(t, fields, 1, "%v", fields)
+		assert.Equal(t, "name", fields[0].GetField())
+	})
+}
+
 func TestWrite_RequestErrors(t *testing.T) {
 	t.Run("update 目标不存在 → 404，不写", func(t *testing.T) {
 		f := newWriteFixture()
@@ -511,28 +523,28 @@ func TestWrite_RequestErrors(t *testing.T) {
 		for _, op := range []agentrewire.CtlOp{agentrewire.CtlOp_CTL_OP_CREATE, agentrewire.CtlOp_CTL_OP_UPDATE} {
 			f := newWriteFixture()
 			req := &agentrewire.CtlWriteRequest{
-				Op: op, Kind: agentrewire.CtlKind_CTL_KIND_BACKEND,
+				Op: op, Kind: agentrewire.CtlKind_CTL_KIND_ENGINE,
 				Caller:   agentrewire.CtlCaller_CTL_CALLER_HUMAN,
-				Resource: &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Backend{Backend: &agentrewire.CtlBackend{Name: "b", Type: "codex", CliPath: "/usr/bin/codex"}}},
+				Resource: &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Engine{Engine: &agentrewire.CtlEngine{Name: "b", Type: "codex"}}},
 				Fields:   []string{"cliPath"},
 			}
 			if op == agentrewire.CtlOp_CTL_OP_UPDATE {
-				req.Id = 5
+				req.Id = 31
 			} else {
 				req.Fields = append(req.Fields, "name", "type")
 			}
 			rec := postResources(t, f.h, testToken, writeBody(t, req))
 			assert.Equal(t, http.StatusBadRequest, rec.Code, op.String())
 			assert.Contains(t, rec.Body.String(), "cliPath")
-			assert.Zero(t, f.writer(agentrewire.CtlKind_CTL_KIND_BACKEND).count())
+			assert.Zero(t, f.writer(agentrewire.CtlKind_CTL_KIND_ENGINE).count())
 		}
 	})
 	t.Run("创建后不可改的字段 → 400", func(t *testing.T) {
 		f := newWriteFixture()
 		rec := postResources(t, f.h, testToken, writeBody(t, &agentrewire.CtlWriteRequest{
-			Op: agentrewire.CtlOp_CTL_OP_UPDATE, Kind: agentrewire.CtlKind_CTL_KIND_BACKEND, Id: 5,
+			Op: agentrewire.CtlOp_CTL_OP_UPDATE, Kind: agentrewire.CtlKind_CTL_KIND_ENGINE, Id: 31,
 			Caller:   agentrewire.CtlCaller_CTL_CALLER_HUMAN,
-			Resource: &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Backend{Backend: &agentrewire.CtlBackend{Type: "codex"}}},
+			Resource: &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Engine{Engine: &agentrewire.CtlEngine{Type: "codex"}}},
 			Fields:   []string{"type"},
 		}))
 		assert.Equal(t, http.StatusBadRequest, rec.Code)
@@ -738,7 +750,7 @@ func TestWrite_GivenDataChangedWhileAwaitingApprovalThenExecutesAgainstFreshData
 				id := f.desktop.queued[0].RequestID
 				f.desktop.mu.Unlock()
 				// 审批挂起期间，桌面端界面把 reviewer 改了名。
-				f.data.agents[1] = &agentrewire.CtlAgent{Id: 12, Name: "reviewer-2", DepartmentId: 2, BackendIds: []int64{5}, Description: "reviews"}
+				f.data.agents[1] = &agentrewire.CtlAgent{Id: 12, Name: "reviewer-2", DepartmentId: 2, Description: "reviews"}
 				_ = f.desktop.Answer(id, true)
 				return
 			}
@@ -874,16 +886,4 @@ func TestWrite_GivenExternalCallerWithoutDesktopQueueThen503(t *testing.T) {
 
 func TestApprovalTimeoutIsFourMinutes(t *testing.T) {
 	assert.Equal(t, 4*time.Minute, newCtlSvc().approvalTimeout, "spec 决策 12，与 orgtool 一致")
-}
-
-// 清除 token（空值）只在确定没设置时才不算变更；状态未知（绑定设备离线）时照样出 secret 行，
-// 审批的人不能因为看不到状态就漏看一次清除。
-func TestSecretChange_GivenClearingTokenThenChangeUnlessKnownUnset(t *testing.T) {
-	backend := func(state agentrewire.CtlTokenState) *agentrewire.CtlResource {
-		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Backend{Backend: &agentrewire.CtlBackend{Type: "openclaw", TokenState: state}}}
-	}
-	assert.Nil(t, secretChange("token", backend(agentrewire.CtlTokenState_CTL_TOKEN_STATE_UNSET), ""))
-	for _, state := range []agentrewire.CtlTokenState{agentrewire.CtlTokenState_CTL_TOKEN_STATE_SET, agentrewire.CtlTokenState_CTL_TOKEN_STATE_UNKNOWN} {
-		assert.Equal(t, &agentrewire.CtlFieldChange{Field: "token", Secret: true}, secretChange("token", backend(state), ""), state.String())
-	}
 }

@@ -77,24 +77,20 @@ export function buildRecentChips(args: {
   scenario: PickerScenario;
   executionLocation: string;
   compatible: PickerProvider[];
-  remoteByKey: Map<string, PickerProvider> | null;
   supportsFixedModel: boolean;
   disabledProviderHint: string;
   disabledModelHint: string;
   remoteFixedHint: string;
-  remoteSyncHint: string;
   defaultLabel: string;
 }): RecentChip[] {
   const {
     scenario,
     executionLocation,
     compatible,
-    remoteByKey,
     supportsFixedModel,
     disabledProviderHint,
     disabledModelHint,
     remoteFixedHint,
-    remoteSyncHint,
     defaultLabel,
   } = args;
   const all = readRecentTargets(scenario, executionLocation);
@@ -113,20 +109,9 @@ export function buildRecentChips(args: {
       providerKey: r.providerKey,
       modelKey: r.modelKey,
     };
-    const remoteProvider =
-      executionLocation !== "" ? remoteByKey?.get(p.providerKey) : undefined;
-    // 设备不支持 fixed-model 是能力位，与有没有设备目录无关（会话入口不再传目录）。
+    // 设备不支持 fixed-model 是能力位（直连运行带租约，不看设备上的供应商目录）。
     const fixedUnsupported =
       executionLocation !== "" && !supportsFixedModel && target.modelKey !== "";
-    const remoteTargetOk = fixedUnsupported
-      ? false
-      : remoteByKey == null || executionLocation === ""
-        ? true
-        : target.modelKey === ""
-          ? remoteProvider?.defaultModel?.modelKey === p.defaultModel?.modelKey
-          : remoteProvider?.models.some(
-              (model) => model.modelKey === target.modelKey && model.enabled,
-            ) === true;
     const dedupeKey = `${target.providerKey}\u0000${target.modelKey}`;
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
@@ -146,15 +131,13 @@ export function buildRecentChips(args: {
       providerType: p.type,
       providerName: p.name,
       target,
-      disabled: !p.enabled || !modelOk || !remoteTargetOk,
+      disabled: !p.enabled || !modelOk || fixedUnsupported,
       title: !p.enabled
         ? disabledProviderHint
         : !modelOk
           ? disabledModelHint
-          : !remoteTargetOk
-            ? !supportsFixedModel && target.modelKey
-              ? remoteFixedHint
-              : remoteSyncHint
+          : fixedUnsupported
+            ? remoteFixedHint
             : target.modelKey
               ? undefined
               : defaultLabel,
@@ -167,11 +150,9 @@ export function buildRecentChips(args: {
 export function buildCatalogOptions(args: {
   compatible: PickerProvider[];
   executionLocation: string;
-  remoteByKey: Map<string, PickerProvider> | null;
   supportsFixedModel: boolean;
   followDefaultLabel: string;
   noDefaultModelLabel: string;
-  remoteSyncHint: string;
   remoteFixedHint: string;
   disabledProviderHint: string;
   disabledModelHint: string;
@@ -180,11 +161,9 @@ export function buildCatalogOptions(args: {
   const {
     compatible,
     executionLocation,
-    remoteByKey,
     supportsFixedModel,
     followDefaultLabel,
     noDefaultModelLabel,
-    remoteSyncHint,
     remoteFixedHint,
     disabledProviderHint,
     disabledModelHint,
@@ -193,21 +172,7 @@ export function buildCatalogOptions(args: {
   const out: Option[] = [];
   for (const p of compatible) {
     const groupLabel = p.name;
-    // 远端门控：daemon 上没有该 Provider → 这台设备上还没有，不能选。
-    const remoteProvider =
-      remoteByKey && executionLocation
-        ? remoteByKey.get(p.providerKey)
-        : undefined;
-    const providerSyncNeeded =
-      remoteByKey != null && executionLocation !== "" && !remoteProvider;
-    // provider-default 的运行语义由 Provider 当前 defaultModelKey 决定；远端目录里的
-    // 默认 key 不一致时，即使同名 Provider 已存在也不能选。
     const defaultModel = p.defaultModel;
-    const defaultSyncNeeded =
-      remoteByKey != null &&
-      executionLocation !== "" &&
-      remoteProvider != null &&
-      remoteProvider.defaultModel?.modelKey !== defaultModel?.modelKey;
     out.push({
       key: `default-${p.providerKey}`,
       kind: "provider-default",
@@ -221,32 +186,16 @@ export function buildCatalogOptions(args: {
       // 模型 ID 不上脸，但仍可搜。
       searchText: `${followDefaultLabel} ${defaultModel ? `${modelDisplayName(defaultModel)} ${defaultModel.modelId}` : ""}`,
       target: { providerKey: p.providerKey, modelKey: "" },
-      disabled: !p.enabled || providerSyncNeeded || defaultSyncNeeded,
-      disabledHint:
-        providerSyncNeeded || defaultSyncNeeded
-          ? remoteSyncHint
-          : !p.enabled
-            ? disabledProviderHint
-            : undefined,
+      disabled: !p.enabled,
+      disabledHint: !p.enabled ? disabledProviderHint : undefined,
     });
     // fixed-model 列表。
     for (const m of p.models) {
       // 当前默认模型仍需作为 fixed-model 候选保留：provider-default 表达动态跟随，
       // 而选择这里的同一 ModelKey 表达锁定当前模型、以后不随 Provider 默认变化。
-      // 远端门控：模型在 daemon 上不存在 / 停用 → 不能选；daemon 不支持
-      // fixed-model（旧协议）→ 一律禁用，绝不静默降级。
-      const remoteModelOk =
-        !remoteProvider ||
-        remoteProvider.models.some(
-          (rm) => rm.modelKey === m.modelKey && rm.enabled,
-        );
-      // 能力位门控只看执行位置与能力位：会话入口不再传设备目录（直连运行带租约）。
+      // 目标设备不支持 fixed-model（旧协议）→ 一律禁用，绝不静默降级。能力位门控只看
+      // 执行位置与能力位（直连运行带租约，不看设备上的供应商目录）。
       const fixedUnsupported = executionLocation !== "" && !supportsFixedModel;
-      const fixedSyncNeeded =
-        remoteByKey != null &&
-        executionLocation !== "" &&
-        remoteProvider != null &&
-        !remoteModelOk;
       out.push({
         key: `fixed-${p.providerKey}-${m.modelKey}`,
         kind: "fixed",
@@ -258,21 +207,14 @@ export function buildCatalogOptions(args: {
         contextWindow: m.contextWindow,
         maxOutput: m.maxOutput,
         target: { providerKey: p.providerKey, modelKey: m.modelKey },
-        disabled:
-          !p.enabled ||
-          !m.enabled ||
-          providerSyncNeeded ||
-          fixedUnsupported ||
-          fixedSyncNeeded,
+        disabled: !p.enabled || !m.enabled || fixedUnsupported,
         disabledHint: fixedUnsupported
           ? remoteFixedHint
-          : providerSyncNeeded || fixedSyncNeeded
-            ? remoteSyncHint
-            : !p.enabled
-              ? disabledProviderHint
-              : !m.enabled
-                ? disabledModelHint
-                : undefined,
+          : !p.enabled
+            ? disabledProviderHint
+            : !m.enabled
+              ? disabledModelHint
+              : undefined,
       });
     }
   }

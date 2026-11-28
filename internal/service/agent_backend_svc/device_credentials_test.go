@@ -9,17 +9,17 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
-	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/hermes"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/pkg/openclawgateway"
+	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
@@ -87,31 +87,40 @@ func (f *fakeRemoteCredentials) TestConnection(_ context.Context, deviceID int64
 	return f.testResp, nil
 }
 
-// remoteHermesRow 是一条绑定到 remoteTestFingerprint 的 hermes 后端。
-func remoteHermesRow(id int64, rawURL string) *agent_backend_entity.AgentBackend {
-	return &agent_backend_entity.AgentBackend{
-		ID: id, Type: string(agent_backend_entity.TypeHermes), Name: "remote hermes",
-		HermesURL: rawURL, DeviceFingerprint: remoteTestFingerprint, Status: consts.ACTIVE,
+// remoteHermesDraft 是一份要在 remoteTestFingerprint 那台设备上试的 hermes 草稿。
+func remoteHermesDraft(rawURL string) *TestBackendRequest {
+	return &TestBackendRequest{
+		Type: string(agent_backend_entity.TypeHermes), Name: "remote hermes",
+		HermesURL: rawURL, DeviceID: remoteTestFingerprint,
 	}
 }
 
-// remoteOpenClawRow 是一条绑定到 remoteTestFingerprint 的 openclaw 后端。
-func remoteOpenClawRow(id int64, syncID string) *agent_backend_entity.AgentBackend {
-	return &agent_backend_entity.AgentBackend{
-		ID: id, SyncMeta: syncmeta_entity.SyncMeta{SyncID: syncID},
+// remoteOpenClawDraft 是一份要在 remoteTestFingerprint 那台设备上试的 openclaw 草稿。
+func remoteOpenClawDraft() *TestBackendRequest {
+	return &TestBackendRequest{
 		Type: string(agent_backend_entity.TypeOpenClaw), Name: "remote openclaw",
 		OpenClawGatewayURL: "wss://10.0.0.7:18789/", OpenClawAgentID: "main",
 		OpenClawDefaultModel: "anthropic/claude-sonnet-4-6",
 		OpenClawSessionMode:  agent_backend_entity.OpenClawSessionPerAgentRESession,
-		DeviceFingerprint:    remoteTestFingerprint, Status: consts.ACTIVE,
+		DeviceID:             remoteTestFingerprint,
 	}
 }
 
+// registerEngineProfiles 把引擎配置仓库换成只回 rows 的 mock（List 任意次）。
+func registerEngineProfiles(t *testing.T, rows ...*agent_backend_entity.EngineProfile) {
+	t.Helper()
+	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(gomock.NewController(t))
+	profiles.EXPECT().List(gomock.Any()).Return(rows, nil).AnyTimes()
+	prev := agent_backend_repo.EngineProfile()
+	agent_backend_repo.RegisterEngineProfile(profiles)
+	t.Cleanup(func() { agent_backend_repo.RegisterEngineProfile(prev) })
+}
+
 // TestBackendCredentialStatus_RoutesByBoundDevice 是这条规格的核心:同一个查询,
-// 绑到本机读本机 keychain,绑到别的设备只问那台设备,而且绝不回传凭据本身。
+// 问本机就读本机 keychain,问别的设备就只问那台设备,而且绝不回传凭据本身。
 func TestBackendCredentialStatus_RoutesByBoundDevice(t *testing.T) {
 	t.Run("Given an OpenClaw backend bound to this machine then the local keychain answers", func(t *testing.T) {
-		_, _, _, _, _, svc := setupSvcTest(t)
+		_, _, _, svc := setupSvcTest(t)
 		installRemoteDeviceFixture(t)
 		memory := keychain.NewMemory()
 		svc.secrets = memory
@@ -132,7 +141,7 @@ func TestBackendCredentialStatus_RoutesByBoundDevice(t *testing.T) {
 	})
 
 	t.Run("Given an OpenClaw backend bound to another device then only that device is asked", func(t *testing.T) {
-		_, _, _, _, _, svc := setupSvcTest(t)
+		_, _, _, svc := setupSvcTest(t)
 		installRemoteDeviceFixture(t)
 		memory := keychain.NewMemory()
 		svc.secrets = memory
@@ -151,19 +160,21 @@ func TestBackendCredentialStatus_RoutesByBoundDevice(t *testing.T) {
 		assert.ErrorIs(t, getErr, keychain.ErrNotFound, "远端后端不该碰本机 keychain")
 	})
 
-	t.Run("Given a Hermes backend bound to this machine then the login state comes from the local keychain", func(t *testing.T) {
-		_, backendMock, _, _, _, svc := setupSvcTest(t)
+	// 登录成谁（provider / userId）写在指向这个 serve 的 Hermes 引擎配置上，凭据只在
+	// keychain：本机作答时从引擎配置里取展示身份，不认别的 serve、也不认别的运行时。
+	t.Run("Given a Hermes serve logged in on this machine then the login state comes from the local keychain and the identity from its engine profile", func(t *testing.T) {
+		_, _, _, svc := setupSvcTest(t)
 		installRemoteDeviceFixture(t)
 		memory := keychain.NewMemory()
 		svc.secrets = memory
 		svc.hermes = backendcred.NewHermesCredentials(func() backendcred.Store { return memory })
 		require.NoError(t, memory.Set(backendcred.HermesAccount("http://127.0.0.1:9119"), "refresh-1"))
-		row := &agent_backend_entity.AgentBackend{
-			ID: 3, Type: string(agent_backend_entity.TypeHermes), Name: "h",
-			HermesURL: "http://127.0.0.1:9119", HermesAuthProvider: "basic", HermesUserID: "user-7",
-			Status: consts.ACTIVE,
-		}
-		backendMock.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.AgentBackend{row}, nil).AnyTimes()
+		otherServe := activeProfile(2, string(agent_backend_entity.TypeHermes), false)
+		otherServe.HermesURL, otherServe.HermesAuthProvider, otherServe.HermesUserID = "http://10.0.0.8:9119", "oidc", "someone-else"
+		notHermes := activeProfile(4, string(agent_backend_entity.TypeCodex), false)
+		profile := activeProfile(3, string(agent_backend_entity.TypeHermes), false)
+		profile.HermesURL, profile.HermesAuthProvider, profile.HermesUserID = "http://127.0.0.1:9119", "basic", "user-7"
+		registerEngineProfiles(t, otherServe, notHermes, profile)
 
 		resp, err := svc.BackendCredentialStatus(context.Background(), &BackendCredentialStatusRequest{
 			Type: string(agent_backend_entity.TypeHermes), HermesURL: "http://127.0.0.1:9119/",
@@ -176,7 +187,7 @@ func TestBackendCredentialStatus_RoutesByBoundDevice(t *testing.T) {
 	})
 
 	t.Run("Given a Hermes backend bound to another device then that device answers", func(t *testing.T) {
-		_, _, _, _, _, svc := setupSvcTest(t)
+		_, _, _, svc := setupSvcTest(t)
 		installRemoteDeviceFixture(t)
 		remote := &fakeRemoteCredentials{statusResp: &agentrewire.BackendCredentialStatusResponse{
 			HermesLoggedIn: true, HermesProvider: "basic", HermesUserId: "user-9",
@@ -196,7 +207,7 @@ func TestBackendCredentialStatus_RoutesByBoundDevice(t *testing.T) {
 	})
 
 	t.Run("Given the bound device is not paired then the caller is told so", func(t *testing.T) {
-		_, _, _, _, _, svc := setupSvcTest(t)
+		_, _, _, svc := setupSvcTest(t)
 		installRemoteDeviceFixture(t)
 		svc.remoteCredentials = &fakeRemoteCredentials{}
 
@@ -213,7 +224,7 @@ func TestBackendCredentialStatus_RoutesByBoundDevice(t *testing.T) {
 // 带上绑定设备就只在那台设备上做,本机 keychain 不留痕迹。
 func TestHermesAuthOperations_RouteToBoundDevice(t *testing.T) {
 	t.Run("Given a bound device when listing providers then that device reads the directory", func(t *testing.T) {
-		_, _, _, _, _, svc := setupSvcTest(t)
+		_, _, _, svc := setupSvcTest(t)
 		installRemoteDeviceFixture(t)
 		remote := &fakeRemoteCredentials{providersResp: &agentrewire.HermesAuthProvidersResponse{
 			Providers: []*agentrewire.HermesAuthProvider{{Name: "basic", DisplayName: "Basic", SupportsPassword: true}},
@@ -232,7 +243,7 @@ func TestHermesAuthOperations_RouteToBoundDevice(t *testing.T) {
 	})
 
 	t.Run("Given the device cannot reach the serve then the reason is readable", func(t *testing.T) {
-		_, _, _, _, _, svc := setupSvcTest(t)
+		_, _, _, svc := setupSvcTest(t)
 		installRemoteDeviceFixture(t)
 		svc.remoteCredentials = &fakeRemoteCredentials{providersResp: &agentrewire.HermesAuthProvidersResponse{
 			Code: HermesCodeUnreachable,
@@ -247,7 +258,7 @@ func TestHermesAuthOperations_RouteToBoundDevice(t *testing.T) {
 	})
 
 	t.Run("Given a bound device when logging in then the password only crosses to that device", func(t *testing.T) {
-		_, _, _, _, _, svc := setupSvcTest(t)
+		_, _, _, svc := setupSvcTest(t)
 		installRemoteDeviceFixture(t)
 		memory := keychain.NewMemory()
 		svc.secrets = memory
@@ -272,7 +283,7 @@ func TestHermesAuthOperations_RouteToBoundDevice(t *testing.T) {
 	})
 
 	t.Run("Given the device rejects the credentials then the reason is localized", func(t *testing.T) {
-		_, _, _, _, _, svc := setupSvcTest(t)
+		_, _, _, svc := setupSvcTest(t)
 		installRemoteDeviceFixture(t)
 		svc.remoteCredentials = &fakeRemoteCredentials{loginResp: &agentrewire.HermesLoginResponse{
 			Code: HermesCodeInvalidCredentials,
@@ -286,23 +297,19 @@ func TestHermesAuthOperations_RouteToBoundDevice(t *testing.T) {
 		assert.NotContains(t, err.Error(), HermesCodeInvalidCredentials)
 	})
 
-	t.Run("Given a saved remote backend when logging out then the device drops it and the row is cleared", func(t *testing.T) {
-		_, backendMock, _, _, _, svc := setupSvcTest(t)
+	t.Run("Given a bound device when logging out then only that device drops the credential", func(t *testing.T) {
+		_, _, _, svc := setupSvcTest(t)
 		installRemoteDeviceFixture(t)
 		memory := keychain.NewMemory()
 		svc.secrets = memory
 		svc.hermes = backendcred.NewHermesCredentials(func() backendcred.Store { return memory })
 		require.NoError(t, memory.Set(backendcred.HermesAccount("http://10.0.0.7:9119"), "local-refresh"))
-		row := remoteHermesRow(11, "http://10.0.0.7:9119")
-		row.HermesAuthProvider = "basic"
-		row.HermesUserID = "user-9"
-		require.NoError(t, row.MarshalConfig())
 		remote := &fakeRemoteCredentials{}
 		svc.remoteCredentials = remote
-		backendMock.EXPECT().Find(gomock.Any(), int64(11)).Return(row, nil)
-		backendMock.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
 
-		_, err := svc.LogoutHermes(context.Background(), &LogoutHermesRequest{ID: 11})
+		_, err := svc.LogoutHermes(context.Background(), &LogoutHermesRequest{
+			URL: "http://10.0.0.7:9119", DeviceID: remoteTestFingerprint,
+		})
 
 		require.NoError(t, err)
 		require.Equal(t, []int64{42}, remote.deviceIDs)
@@ -313,81 +320,12 @@ func TestHermesAuthOperations_RouteToBoundDevice(t *testing.T) {
 	})
 }
 
-// TestUpdateOpenClaw_TokenWriteRoutesToBoundDevice 覆盖保存:token 写到绑定设备,
-// 写失败则后端配置回滚。
-func TestUpdateOpenClaw_TokenWriteRoutesToBoundDevice(t *testing.T) {
-	t.Run("Given a remote OpenClaw backend when saving a token then only the bound device receives it", func(t *testing.T) {
-		_, backendMock, _, _, _, svc := setupSvcTest(t)
-		installRemoteDeviceFixture(t)
-		memory := keychain.NewMemory()
-		svc.secrets = memory
-		remote := &fakeRemoteCredentials{}
-		svc.remoteCredentials = remote
-		row := remoteOpenClawRow(21, "sync-openclaw-21")
-		backendMock.EXPECT().Find(gomock.Any(), int64(21)).Return(row, nil)
-		backendMock.EXPECT().FindByName(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
-		backendMock.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
-		backendMock.EXPECT().FindCLIOverlay(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
-		backendMock.EXPECT().CreateCLIOverlay(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-
-		token := strings.Repeat("r", 44)
-		_, err := svc.UpdateOpenClaw(context.Background(), remoteOpenClawUpdateRequest(row), token, false)
-
-		require.NoError(t, err)
-		require.Equal(t, []int64{42}, remote.deviceIDs)
-		assert.Equal(t, "sync-openclaw-21", remote.tokenReq.GetSyncId())
-		assert.Equal(t, token, remote.tokenReq.GetToken())
-		assert.False(t, remote.tokenReq.GetClear())
-		_, getErr := memory.Get(backendcred.OpenClawTokenAccount("sync-openclaw-21"))
-		assert.ErrorIs(t, getErr, keychain.ErrNotFound)
-	})
-
-	t.Run("Given the bound device refuses the token then the backend configuration rolls back", func(t *testing.T) {
-		_, backendMock, _, _, _, svc := setupSvcTest(t)
-		installRemoteDeviceFixture(t)
-		svc.secrets = keychain.NewMemory()
-		svc.remoteCredentials = &fakeRemoteCredentials{tokenErr: errors.New("state.json is read-only")}
-		row := remoteOpenClawRow(22, "sync-openclaw-22")
-		before := *row
-		backendMock.EXPECT().Find(gomock.Any(), int64(22)).Return(row, nil)
-		backendMock.EXPECT().FindByName(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
-		backendMock.EXPECT().FindCLIOverlay(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
-		backendMock.EXPECT().CreateCLIOverlay(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-		gomock.InOrder(
-			backendMock.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil),
-			backendMock.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(
-				func(_ context.Context, restored *agent_backend_entity.AgentBackend) error {
-					assert.Equal(t, before.Name, restored.Name)
-					assert.Equal(t, before.OpenClawAgentID, restored.OpenClawAgentID)
-					return nil
-				}),
-		)
-
-		request := remoteOpenClawUpdateRequest(row)
-		request.Name = "renamed"
-		request.OpenClawAgentID = "other-agent"
-		_, err := svc.UpdateOpenClaw(context.Background(), request, strings.Repeat("r", 44), false)
-
-		require.Error(t, err)
-	})
-}
-
-func remoteOpenClawUpdateRequest(row *agent_backend_entity.AgentBackend) *UpdateBackendRequest {
-	return &UpdateBackendRequest{
-		ID: row.ID, Name: row.Name,
-		OpenClawGatewayURL:   row.OpenClawGatewayURL,
-		OpenClawAgentID:      row.OpenClawAgentID,
-		OpenClawDefaultModel: row.OpenClawDefaultModel,
-		OpenClawSessionMode:  row.OpenClawSessionMode,
-		DeviceID:             string(row.DeviceFingerprint),
-	}
-}
-
 // TestTestBackend_RemoteCredentialBackends 覆盖测试连接:绑定设备按自己的凭据连一次,
 // 结果折回桌面端既有的结构化形状。
 func TestTestBackend_RemoteCredentialBackends(t *testing.T) {
-	t.Run("Given a remote OpenClaw backend then the bound device tests it", func(t *testing.T) {
-		_, backendMock, _, _, _, svc := setupSvcTest(t)
+	t.Run("Given a saved OpenClaw profile tried on another device then that device tests it with the profile's token slot", func(t *testing.T) {
+		ctx, m, profiles := setupEngineProfileTest(t)
+		svc := profiles.backends
 		installRemoteDeviceFixture(t)
 		remote := &fakeRemoteCredentials{testResp: &agentrewire.BackendConnectionTestResponse{
 			Ok: true, LatencyMs: 12, GatewayVersion: "1.2.3", Protocol: 3,
@@ -395,10 +333,11 @@ func TestTestBackend_RemoteCredentialBackends(t *testing.T) {
 			OpenclawModels: []*agentrewire.OpenClawModelOption{{Id: "m1", Name: "M1", Available: true}},
 		}}
 		svc.remoteCredentials = remote
-		row := remoteOpenClawRow(31, "sync-openclaw-31")
-		backendMock.EXPECT().Find(gomock.Any(), int64(31)).Return(row, nil)
+		saved := savedOpenClawProfile(31)
+		saved.SyncID = "sync-openclaw-31"
+		m.profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(31)).Return(saved, nil)
 
-		resp, err := svc.TestOpenClaw(context.Background(), &TestBackendRequest{ID: 31}, "draft-token")
+		resp, err := profiles.TestOpenClaw(ctx, 31, remoteOpenClawDraft(), "draft-token")
 
 		require.NoError(t, err)
 		assert.True(t, resp.OK)
@@ -411,33 +350,29 @@ func TestTestBackend_RemoteCredentialBackends(t *testing.T) {
 	})
 
 	t.Run("Given the remote device reports a structured failure then the code is preserved", func(t *testing.T) {
-		_, backendMock, _, _, _, svc := setupSvcTest(t)
+		_, _, _, svc := setupSvcTest(t)
 		installRemoteDeviceFixture(t)
 		svc.remoteCredentials = &fakeRemoteCredentials{testResp: &agentrewire.BackendConnectionTestResponse{
 			Code: "AUTH_FAILED", LatencyMs: 8,
 		}}
-		row := remoteOpenClawRow(32, "sync-openclaw-32")
-		backendMock.EXPECT().Find(gomock.Any(), int64(32)).Return(row, nil)
-
-		resp, err := svc.Test(context.Background(), &TestBackendRequest{ID: 32})
+		resp, err := svc.Test(context.Background(), remoteOpenClawDraft())
 
 		require.NoError(t, err)
 		assert.False(t, resp.OK)
 		assert.Equal(t, "AUTH_FAILED", resp.Code)
 	})
 
-	t.Run("Given a remote Hermes backend then the bound device tests it with its own login", func(t *testing.T) {
-		_, backendMock, _, _, _, svc := setupSvcTest(t)
+	t.Run("Given a Hermes draft tried on another device then that device tests it with its own login", func(t *testing.T) {
+		_, _, _, svc := setupSvcTest(t)
 		installRemoteDeviceFixture(t)
 		remote := &fakeRemoteCredentials{testResp: &agentrewire.BackendConnectionTestResponse{
 			Code: HermesCodeLoginRequired, LatencyMs: 5,
 		}}
 		svc.remoteCredentials = remote
-		row := remoteHermesRow(33, "http://10.0.0.7:9119")
-		row.HermesAuthProvider = "basic"
-		backendMock.EXPECT().Find(gomock.Any(), int64(33)).Return(row, nil)
+		draft := remoteHermesDraft("http://10.0.0.7:9119")
+		draft.HermesAuthProvider = "basic"
 
-		resp, err := svc.Test(context.Background(), &TestBackendRequest{ID: 33})
+		resp, err := svc.Test(context.Background(), draft)
 
 		require.NoError(t, err)
 		assert.False(t, resp.OK)
@@ -448,85 +383,10 @@ func TestTestBackend_RemoteCredentialBackends(t *testing.T) {
 	})
 }
 
-// TestDeleteBackend_ClearsCredentialOnBoundDevice 覆盖删除:尽力在绑定设备上清除,
-// 设备清不掉也不挡删除。
-func TestDeleteBackend_ClearsCredentialOnBoundDevice(t *testing.T) {
-	t.Run("Given a remote OpenClaw backend when deleted then its token slot is cleared on that device", func(t *testing.T) {
-		_, backendMock, _, _, _, svc := setupSvcTest(t)
-		installRemoteDeviceFixture(t)
-		svc.secrets = keychain.NewMemory()
-		remote := &fakeRemoteCredentials{}
-		svc.remoteCredentials = remote
-		row := remoteOpenClawRow(41, "sync-openclaw-41")
-		backendMock.EXPECT().Find(gomock.Any(), int64(41)).Return(row, nil)
-		backendMock.EXPECT().Delete(gomock.Any(), int64(41)).Return(nil)
-
-		_, err := svc.Delete(context.Background(), &DeleteBackendRequest{ID: 41})
-
-		require.NoError(t, err)
-		require.Equal(t, []int64{42}, remote.deviceIDs)
-		assert.Equal(t, "sync-openclaw-41", remote.tokenReq.GetSyncId())
-		assert.True(t, remote.tokenReq.GetClear())
-	})
-
-	t.Run("Given the bound device is unreachable when deleted then the delete still succeeds", func(t *testing.T) {
-		_, backendMock, _, _, _, svc := setupSvcTest(t)
-		installRemoteDeviceFixture(t)
-		svc.secrets = keychain.NewMemory()
-		svc.remoteCredentials = &fakeRemoteCredentials{tokenErr: ErrRemoteDialFailed}
-		row := remoteOpenClawRow(42, "sync-openclaw-42")
-		backendMock.EXPECT().Find(gomock.Any(), int64(42)).Return(row, nil)
-		backendMock.EXPECT().Delete(gomock.Any(), int64(42)).Return(nil)
-
-		_, err := svc.Delete(context.Background(), &DeleteBackendRequest{ID: 42})
-
-		require.NoError(t, err)
-	})
-
-	t.Run("Given another backend on the same device uses the same serve then the remote login is kept", func(t *testing.T) {
-		_, backendMock, _, _, _, svc := setupSvcTest(t)
-		installRemoteDeviceFixture(t)
-		remote := &fakeRemoteCredentials{}
-		svc.remoteCredentials = remote
-		row := remoteHermesRow(43, "http://10.0.0.7:9119")
-		backendMock.EXPECT().Find(gomock.Any(), int64(43)).Return(row, nil)
-		backendMock.EXPECT().Delete(gomock.Any(), int64(43)).Return(nil)
-		backendMock.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.AgentBackend{
-			remoteHermesRow(44, "http://10.0.0.7:9119"),
-		}, nil)
-
-		_, err := svc.Delete(context.Background(), &DeleteBackendRequest{ID: 43})
-
-		require.NoError(t, err)
-		assert.Zero(t, remote.logoutCall, "同设备上还有后端指向同一个 serve,不能登出")
-	})
-
-	t.Run("Given the same serve is only used from another device then the bound device logs out", func(t *testing.T) {
-		_, backendMock, _, _, _, svc := setupSvcTest(t)
-		installRemoteDeviceFixture(t)
-		remote := &fakeRemoteCredentials{}
-		svc.remoteCredentials = remote
-		row := remoteHermesRow(45, "http://10.0.0.7:9119")
-		local := &agent_backend_entity.AgentBackend{
-			ID: 46, Type: string(agent_backend_entity.TypeHermes), Name: "local same url",
-			HermesURL: "http://10.0.0.7:9119", Status: consts.ACTIVE,
-		}
-		backendMock.EXPECT().Find(gomock.Any(), int64(45)).Return(row, nil)
-		backendMock.EXPECT().Delete(gomock.Any(), int64(45)).Return(nil)
-		backendMock.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.AgentBackend{local}, nil)
-
-		_, err := svc.Delete(context.Background(), &DeleteBackendRequest{ID: 45})
-
-		require.NoError(t, err)
-		require.Equal(t, 1, remote.logoutCall)
-		assert.Equal(t, "http://10.0.0.7:9119", remote.logoutReq.GetHermesUrl())
-	})
-}
-
 // TestRebindingDevice_DoesNotCarryCredentials 钉住规格里的换绑语义:凭据留在旧设备,
 // 新设备上按自己的存储回答。
 func TestRebindingDevice_DoesNotCarryCredentials(t *testing.T) {
-	_, _, _, _, _, svc := setupSvcTest(t)
+	_, _, _, svc := setupSvcTest(t)
 	installRemoteDeviceFixture(t)
 	memory := keychain.NewMemory()
 	svc.secrets = memory

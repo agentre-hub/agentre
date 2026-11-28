@@ -17,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo/mock_llm_provider_repo"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 func TestGatewayRoutesLLM_IncludesAntigravity(t *testing.T) {
@@ -28,8 +29,8 @@ func TestGatewayRoutesLLM_IncludesAntigravity(t *testing.T) {
 
 func TestResolveAgentBackend_Antigravity(t *testing.T) {
 	// providerKey 为空 = 未绑供应商：不登记 FindByKey 期望，查了供应商 gomock 就会让用例失败。
-	setupWithKey := func(t *testing.T, providerKey string, provType llm_provider_entity.ProviderType, remote bool) (*chatSvc, *chat_entity.Session, *execTargetPinMocks) {
-		_, m, svc := setupExecTargetPinTest(t)
+	setupWithKey := func(t *testing.T, providerKey string, provType llm_provider_entity.ProviderType, remote bool) (*chatSvc, *chat_entity.Session, *enginePinMocks) {
+		_, m, svc := setupEnginePinTest(t)
 		ctrl := gomock.NewController(t)
 		pm := mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl)
 		prev := llm_provider_repo.LLMProvider()
@@ -40,16 +41,17 @@ func TestResolveAgentBackend_Antigravity(t *testing.T) {
 				ProviderKey: providerKey, Type: string(provType), Status: consts.ACTIVE,
 			}, nil)
 		}
-		sess := &chat_entity.Session{ID: 970, AgentID: 470, ExecAgentBackendID: 871}
-		be := &agent_backend_entity.AgentBackend{ID: 871, Type: string(agent_backend_entity.TypeAntigravity), LLMProviderKey: providerKey}
+		sess := &chat_entity.Session{ID: 970, AgentID: 470, EngineProfileID: 871}
 		if remote {
-			be.DeviceFingerprint = "sha256:remote-box"
+			sess.ExecDeviceFingerprint = "sha256:remote-box"
 		}
-		m.agent.EXPECT().Find(gomock.Any(), int64(470)).Return(&agent_entity.Agent{ID: 470, AgentBackendID: 871}, nil)
-		m.backend.EXPECT().Find(gomock.Any(), int64(871)).Return(be, nil)
+		m.agent.EXPECT().Find(gomock.Any(), int64(470)).Return(&agent_entity.Agent{ID: 470}, nil)
+		m.profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(871)).Return(&agent_backend_entity.EngineProfile{
+			ID: 871, Type: string(agent_backend_entity.TypeAntigravity), LLMProviderKey: providerKey,
+		}, nil)
 		return svc, sess, m
 	}
-	setup := func(t *testing.T, provType llm_provider_entity.ProviderType, remote bool) (*chatSvc, *chat_entity.Session, *execTargetPinMocks) {
+	setup := func(t *testing.T, provType llm_provider_entity.ProviderType, remote bool) (*chatSvc, *chat_entity.Session, *enginePinMocks) {
 		return setupWithKey(t, "gem", provType, remote)
 	}
 	requireCode := func(t *testing.T, err error, want int) {
@@ -64,7 +66,7 @@ func TestResolveAgentBackend_Antigravity(t *testing.T) {
 		svc, sess, _ := setup(t, llm_provider_entity.TypeGemini, true)
 		_, be, prov, err := svc.resolveAgentBackend(t.Context(), sess, sess.AgentID, sess.ProjectID)
 		require.NoError(t, err)
-		assert.Equal(t, int64(871), be.ID)
+		assert.Equal(t, devicefp.Carrier("sha256:remote-box"), be.DeviceFingerprint)
 		require.NotNil(t, prov)
 		assert.Equal(t, "gem", prov.ProviderKey)
 	})

@@ -21,11 +21,11 @@ import (
 
 // RefCounts 引用影响计数(Backend / Session / Route 三路),Provider 与 Model 共用同一形状。
 type RefCounts struct {
-	// Backends 主绑定到该 key 的 agent_backends 数。
+	// Backends 主绑定到该 key 的引擎配置（engine_profiles）数。
 	Backends int64
 	// Sessions 会话级钉住该 key 的 chat_sessions 数。
 	Sessions int64
-	// Routes 其 config_json.modelRoutes 结构化 target 引用了该 key 的 agent_backends 数。
+	// Routes 其 config_json.modelRoutes 结构化 target 引用了该 key 的引擎配置数。
 	Routes int64
 }
 
@@ -541,10 +541,10 @@ func (r *llmProviderRepo) CountModelReferences(ctx context.Context, modelKey str
 	return r.countRefs(ctx, "model_key", "model_key", modelKey)
 }
 
-// countRefs 按各表自己的列名（agent_backends / chat_sessions）统计三路引用。
+// countRefs 按各表自己的列名（engine_profiles / chat_sessions）统计三路引用。
 func (r *llmProviderRepo) countRefs(ctx context.Context, backendColumn, sessionColumn, key string) (RefCounts, error) {
 	var out RefCounts
-	if err := db.Ctx(ctx).Table("agent_backends").
+	if err := db.Ctx(ctx).Table("engine_profiles").
 		Where(backendColumn+" = ? AND status = ?", key, consts.ACTIVE).
 		Count(&out.Backends).Error; err != nil {
 		return out, err
@@ -554,7 +554,7 @@ func (r *llmProviderRepo) countRefs(ctx context.Context, backendColumn, sessionC
 		Count(&out.Sessions).Error; err != nil {
 		return out, err
 	}
-	if err := db.Ctx(ctx).Table("agent_backends").
+	if err := db.Ctx(ctx).Table("engine_profiles").
 		Where("status = ? AND json_extract(config_json, '$.modelRoutes') LIKE ?", consts.ACTIVE, "%"+key+"%").
 		Count(&out.Routes).Error; err != nil {
 		return out, err

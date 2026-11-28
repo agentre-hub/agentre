@@ -31,13 +31,17 @@ func TestActivityRollup_CountsDesktopSessionsByDayAndDimensions(t *testing.T) {
 		{ID: 5, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "p1"}},
 	}
 	deps.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{
-		{ID: 7, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "a1"}, AgentBackendID: 11, Status: consts.ACTIVE},
+		{ID: 7, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "a1"}, EngineProfileID: 11, Status: consts.ACTIVE},
 	}, nil)
-	// 后端类型一次取齐。逐条会话回库查一次,一年的会话就是几百次往返 —— 而这份表在
+	// 引擎配置类型一次取齐。逐条会话回库查一次,一年的会话就是几百次往返 —— 而这份表在
 	// 一次上报里不会变。
-	deps.backend.EXPECT().List(ctx).Return([]*agent_backend_entity.AgentBackend{
+	deps.engine.EXPECT().List(ctx).Return([]*agent_backend_entity.EngineProfile{
 		{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)},
 		{ID: 12, Type: string(agent_backend_entity.TypeCodex)},
+	}, nil)
+	// 还没钉住的会话按成员此刻生效的那份(成员自己引用的 11)算。
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{
+		ID: 11, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 	}, nil)
 	deps.session.EXPECT().ListForRollup(ctx, int64(0)).Return([]*chat_entity.Session{
 		// 同一天、同一组合的两条 → 计数 2。标题与 cwd 摆在这里就是为了守它们不外泄。
@@ -47,14 +51,18 @@ func TestActivityRollup_CountsDesktopSessionsByDayAndDimensions(t *testing.T) {
 			Createtime: 1787875200000, LastMessageAt: 1788048000000, Status: consts.ACTIVE}, // 建于 2026-08-28 00:00 UTC
 		{ID: 42, AgentID: 7, ProjectID: 5, Title: "另一件事", Cwd: "/Users/me/other",
 			Createtime: 1787918400000, LastMessageAt: 1788048000000, Status: consts.ACTIVE}, // 建于 2026-08-28 12:00 UTC
-		// 这条钉了另一档后端,且自由会话(ProjectID = 0) → 另一个组合。
-		{ID: 43, AgentID: 7, ExecAgentBackendID: 12, ProviderKey: "openai", ModelKey: "gpt-5.2",
+		// 这条钉了另一份引擎配置,且自由会话(ProjectID = 0) → 另一个组合。
+		{ID: 43, AgentID: 7, EngineProfileID: 12, ProviderKey: "openai", ModelKey: "gpt-5.2",
+			Createtime: 1787788800000, LastMessageAt: 1788048000000, Status: consts.ACTIVE}, // 建于 2026-08-27 00:00 UTC
+		// 钉住的那份引擎配置已经不在了 → 说不出后端类型,如实留空(不是成员此刻生效的那份)。
+		{ID: 44, AgentID: 7, EngineProfileID: 99,
 			Createtime: 1787788800000, LastMessageAt: 1788048000000, Status: consts.ACTIVE}, // 建于 2026-08-27 00:00 UTC
 	}, nil)
 
 	got, err := deps.svc.ActivityRollup(ctx, "", "UTC")
 	require.NoError(t, err)
 	assert.Equal(t, []activityrollup.Bucket{
+		{Day: "2026-08-27", AgentSyncID: "a1", SessionCount: 1},
 		{Day: "2026-08-27", AgentSyncID: "a1", BackendType: string(agent_backend_entity.TypeCodex),
 			ProviderKey: "openai", ModelKey: "gpt-5.2", SessionCount: 1},
 		{Day: "2026-08-28", AgentSyncID: "a1", BackendType: string(agent_backend_entity.TypeClaudeCode),
@@ -72,7 +80,7 @@ func TestActivityRollup_PushesTheSinceDayDownToTheQuery(t *testing.T) {
 	deps.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{
 		{ID: 7, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "a1"}, Status: consts.ACTIVE},
 	}, nil)
-	deps.backend.EXPECT().List(ctx).Return(nil, nil)
+	deps.engine.EXPECT().List(ctx).Return(nil, nil)
 	// 2026-08-28 00:00 上海 = 2026-08-27 16:00 UTC = 1787846400000 毫秒。
 	deps.session.EXPECT().ListForRollup(ctx, int64(1787846400000)).Return([]*chat_entity.Session{
 		{ID: 41, AgentID: 7, Createtime: 1787846400000, LastMessageAt: 1787846400000, Status: consts.ACTIVE},
@@ -92,7 +100,7 @@ func TestActivityRollup_BucketsInTheRequestedZone(t *testing.T) {
 	deps.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{
 		{ID: 7, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "a1"}, Status: consts.ACTIVE},
 	}, nil)
-	deps.backend.EXPECT().List(ctx).Return(nil, nil)
+	deps.engine.EXPECT().List(ctx).Return(nil, nil)
 	deps.session.EXPECT().ListForRollup(ctx, int64(0)).Return([]*chat_entity.Session{
 		// 建于 UTC 2026-08-27 23:30 = 上海 2026-08-28 07:30。
 		{ID: 41, AgentID: 7, Createtime: 1787873400000, LastMessageAt: 1787873400000, Status: consts.ACTIVE},

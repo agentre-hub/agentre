@@ -3,7 +3,6 @@ package agent_backend_svc
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,7 +10,6 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -20,7 +18,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/hermes"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
-	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // fakeHermesServe is a scripted gated serve used by the service-level auth
@@ -213,121 +210,23 @@ func TestLoginHermes_GivenUnsupportedProvider_ThenReadableReason(t *testing.T) {
 	assert.Contains(t, err.Error(), "浏览器授权")
 }
 
-func TestLogoutHermes_ClearsKeychainAndSavedDisplayFields(t *testing.T) {
-	ctx, backendMock, _, _, _, svc := setupSvcTest(t)
+// 凭据按 serve 地址存：登出这台机器上指向同一个 serve 的所有引擎配置一起登出。
+func TestLogoutHermes_ClearsKeychainForTheServe(t *testing.T) {
+	ctx, _, _, svc := setupSvcTest(t)
 	kc := keychain.NewMemory()
 	svc.hermes = backendcred.NewHermesCredentials(func() backendcred.Store { return kc })
+	const serve = "http://127.0.0.1:9119"
+	require.NoError(t, kc.Set(backendcred.HermesAccount(serve), "refresh-1"))
+	require.NoError(t, kc.Set(backendcred.HermesAccount("http://127.0.0.1:9200"), "refresh-other"))
 
-	row := &agent_backend_entity.AgentBackend{
-		ID: 5, Type: string(agent_backend_entity.TypeHermes), Name: "h",
-		HermesURL: "http://127.0.0.1:9119", HermesAuthProvider: "basic", HermesUserID: "user-7",
-		Status: consts.ACTIVE,
-	}
-	require.NoError(t, row.MarshalConfig())
-	require.NoError(t, kc.Set(backendcred.HermesAccount(row.HermesURL), "refresh-1"))
-	backendMock.EXPECT().Find(gomock.Any(), int64(5)).Return(row, nil)
-	backendMock.EXPECT().Update(gomock.Any(), gomock.AssignableToTypeOf(&agent_backend_entity.AgentBackend{})).
-		DoAndReturn(func(_ context.Context, b *agent_backend_entity.AgentBackend) error {
-			assert.Equal(t, "", b.HermesAuthProvider)
-			assert.Equal(t, "", b.HermesUserID)
-			return nil
-		})
-
-	_, err := svc.LogoutHermes(ctx, &LogoutHermesRequest{ID: 5})
+	_, err := svc.LogoutHermes(ctx, &LogoutHermesRequest{URL: "ws://127.0.0.1:9119"})
 
 	require.NoError(t, err)
-	_, err = kc.Get(backendcred.HermesAccount(row.HermesURL))
-	assert.ErrorIs(t, err, keychain.ErrNotFound)
-}
-
-func TestDeleteHermesBackend_RemovesKeychainCredential(t *testing.T) {
-	ctx, backendMock, _, _, _, svc := setupSvcTest(t)
-	kc := keychain.NewMemory()
-	svc.hermes = backendcred.NewHermesCredentials(func() backendcred.Store { return kc })
-
-	row := &agent_backend_entity.AgentBackend{
-		ID: 7, Type: string(agent_backend_entity.TypeHermes), Name: "h",
-		HermesURL: "http://127.0.0.1:9119", Status: consts.ACTIVE,
-	}
-	require.NoError(t, kc.Set(backendcred.HermesAccount(row.HermesURL), "refresh-1"))
-	backendMock.EXPECT().Find(gomock.Any(), int64(7)).Return(row, nil)
-	backendMock.EXPECT().Delete(gomock.Any(), int64(7)).Return(nil)
-	backendMock.EXPECT().List(gomock.Any()).Return(nil, nil)
-
-	_, err := svc.Delete(ctx, &DeleteBackendRequest{ID: 7})
-
+	_, err = kc.Get(backendcred.HermesAccount(serve))
+	assert.ErrorIs(t, err, keychain.ErrNotFound, "地址按 serve 归一后再找槽位")
+	other, err := kc.Get(backendcred.HermesAccount("http://127.0.0.1:9200"))
 	require.NoError(t, err)
-	_, err = kc.Get(backendcred.HermesAccount(row.HermesURL))
-	assert.ErrorIs(t, err, keychain.ErrNotFound)
-}
-
-func TestDeleteHermesBackend_SameURLRetention(t *testing.T) {
-	deleted := func() *agent_backend_entity.AgentBackend {
-		return &agent_backend_entity.AgentBackend{
-			ID: 7, Type: string(agent_backend_entity.TypeHermes), Name: "h",
-			HermesURL: "http://127.0.0.1:9119", Status: consts.ACTIVE,
-		}
-	}
-	hermesRow := func(id int64, rawURL string, device devicefp.Carrier) *agent_backend_entity.AgentBackend {
-		return &agent_backend_entity.AgentBackend{
-			ID: id, Type: string(agent_backend_entity.TypeHermes), Name: "other",
-			HermesURL: rawURL, DeviceFingerprint: device, Status: consts.ACTIVE,
-		}
-	}
-	cases := []struct {
-		name      string
-		remaining []*agent_backend_entity.AgentBackend
-		listErr   error
-		kept      bool
-	}{
-		{
-			name:      "Given another local backend points at the same serve when one is deleted then the shared login is kept",
-			remaining: []*agent_backend_entity.AgentBackend{hermesRow(8, "ws://127.0.0.1:9119/", "")},
-			kept:      true,
-		},
-		{
-			name: "Given the only other same-URL backend is bound to another device when deleted then the login is cleared",
-			remaining: []*agent_backend_entity.AgentBackend{
-				hermesRow(8, "http://127.0.0.1:9119", "sha256:another-device"),
-				hermesRow(9, "http://127.0.0.1:9120", ""),
-				{ID: 10, Type: string(agent_backend_entity.TypeOpenClaw), HermesURL: "http://127.0.0.1:9119", Status: consts.ACTIVE},
-			},
-			kept: false,
-		},
-		{
-			name:      "Given the list still returns the deleted row when deleted then it does not count as another backend",
-			remaining: []*agent_backend_entity.AgentBackend{deleted()},
-			kept:      false,
-		},
-		{
-			name:    "Given remaining backends cannot be listed when deleted then the delete succeeds and the login is kept",
-			listErr: errors.New("database is locked"),
-			kept:    true,
-		},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			ctx, backendMock, _, _, _, svc := setupSvcTest(t)
-			kc := keychain.NewMemory()
-			svc.hermes = backendcred.NewHermesCredentials(func() backendcred.Store { return kc })
-			row := deleted()
-			require.NoError(t, kc.Set(backendcred.HermesAccount(row.HermesURL), "refresh-1"))
-			backendMock.EXPECT().Find(gomock.Any(), int64(7)).Return(row, nil)
-			backendMock.EXPECT().Delete(gomock.Any(), int64(7)).Return(nil)
-			backendMock.EXPECT().List(gomock.Any()).Return(tc.remaining, tc.listErr)
-
-			_, err := svc.Delete(ctx, &DeleteBackendRequest{ID: 7})
-
-			require.NoError(t, err)
-			stored, getErr := kc.Get(backendcred.HermesAccount(row.HermesURL))
-			if tc.kept {
-				require.NoError(t, getErr)
-				assert.Equal(t, "refresh-1", stored)
-			} else {
-				assert.ErrorIs(t, getErr, keychain.ErrNotFound)
-			}
-		})
-	}
+	assert.Equal(t, "refresh-other", other, "别的 serve 的凭据不动")
 }
 
 func TestBuildItem_CarriesHermesAuthDisplayFields(t *testing.T) {
@@ -362,7 +261,7 @@ func TestHermesAuthCode_UnreachableIsReadable(t *testing.T) {
 }
 
 func TestTestHermes_GivenLoginRequired_ThenStructuredCode(t *testing.T) {
-	ctx, _, _, _, prober, svc := setupSvcTest(t)
+	ctx, _, prober, svc := setupSvcTest(t)
 	prober.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).Return("", hermes.ErrLoginRequired)
 
 	resp, err := svc.Test(ctx, &TestBackendRequest{
@@ -377,7 +276,7 @@ func TestTestHermes_GivenLoginRequired_ThenStructuredCode(t *testing.T) {
 }
 
 func TestTestHermes_GivenLoginExpired_ThenStructuredCode(t *testing.T) {
-	ctx, _, _, _, prober, svc := setupSvcTest(t)
+	ctx, _, prober, svc := setupSvcTest(t)
 	prober.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).Return("", hermes.ErrLoginExpired)
 
 	resp, err := svc.Test(ctx, &TestBackendRequest{

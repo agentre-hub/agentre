@@ -21,59 +21,56 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// registerCapabilityRepos 注册 agent_repo + agent_backend_repo + AgentExecTarget mock
-// (并在测试后还原),让 resolveAgentBackend 可以走通 agent → backend 解析。
-// AgentBackendHasCapability 是无 session 的探针(resolveAgentBackend 传 sess=nil,
-// 见 chat.go),没有档可粘；执行目标列表桩为空,resolveAgentBackend 据此退化直接用
-// a.AgentBackendID(与 agent_repo.hydrateExecTargets 语义一致),不必单独搭执行目标行。
+// registerCapabilityRepos 注册 agent_repo + 引擎配置仓储 mock(并在测试后还原),让
+// resolveAgentBackend 可以走通 agent → 成员生效的引擎配置 → 派发。AgentBackendHasCapability
+// 是无 session 的探针(resolveAgentBackend 传 sess=nil,见 chat.go),没有钉住可用,按第一轮派发。
 func registerCapabilityRepos(t *testing.T, ctrl *gomock.Controller) (
 	*mock_agent_repo.MockAgentRepo,
-	*mock_agent_backend_repo.MockAgentBackendRepo,
+	*mock_agent_backend_repo.MockEngineProfileRepo,
 ) {
 	t.Helper()
 	agentMock := mock_agent_repo.NewMockAgentRepo(ctrl)
-	backendMock := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-	execTargetMock := mock_agent_repo.NewMockAgentExecTargetRepo(ctrl)
-	execTargetMock.EXPECT().ListByAgent(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+	profileMock := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
 
 	prevAgent := agent_repo.Agent()
-	prevBackend := agent_backend_repo.AgentBackend()
-	prevExecTarget := agent_repo.AgentExecTarget()
+	prevProfiles := agent_backend_repo.EngineProfile()
 	agent_repo.RegisterAgent(agentMock)
-	agent_backend_repo.RegisterAgentBackend(backendMock)
-	agent_repo.RegisterAgentExecTarget(execTargetMock)
+	agent_backend_repo.RegisterEngineProfile(profileMock)
 	t.Cleanup(func() {
 		agent_repo.RegisterAgent(prevAgent)
-		agent_backend_repo.RegisterAgentBackend(prevBackend)
-		agent_repo.RegisterAgentExecTarget(prevExecTarget)
+		agent_backend_repo.RegisterEngineProfile(prevProfiles)
 	})
-	return agentMock, backendMock
+	return agentMock, profileMock
 }
 
+// expectCapabilityBackend 让成员 agentID 生效的是引擎配置 profileID(claudecode),第一轮
+// 派发把它落到 device 上(空 = 本机)。
 func expectCapabilityBackend(
+	t *testing.T,
 	ctx context.Context,
 	agentMock *mock_agent_repo.MockAgentRepo,
-	backendMock *mock_agent_backend_repo.MockAgentBackendRepo,
+	profileMock *mock_agent_backend_repo.MockEngineProfileRepo,
 	agentID int64,
-	backendID int64,
-	deviceID devicefp.Carrier,
+	profileID int64,
+	device devicefp.Carrier,
 ) {
 	agentMock.EXPECT().Find(ctx, agentID).Return(&agent_entity.Agent{
-		ID: agentID, AgentBackendID: backendID,
+		ID: agentID, EngineProfileID: profileID,
 	}, nil)
-	backendMock.EXPECT().Find(ctx, backendID).Return(&agent_backend_entity.AgentBackend{
-		ID: backendID, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: deviceID,
+	profileMock.EXPECT().Find(ctx, profileID).Return(&agent_backend_entity.EngineProfile{
+		ID: profileID, Type: string(agent_backend_entity.TypeClaudeCode),
 	}, nil)
+	chat_svc.DispatchProfileToForTest(t, profileID, device)
 }
 
 // TestAgentBackendHasCapability_SelfFingerprintBackend_ReportsLocalCapabilities
-// R13 认领后本机 backend 的 DeviceID 是本机指纹：能力探针必须把它当本机档查本地
-// runtime 注册表，而不是当远端档直接返回 false。
+// 派发选中的设备是本机指纹时，能力探针必须把它当本机查本地 runtime 注册表，而不是
+// 当远端直接返回 false。
 func TestAgentBackendHasCapability_SelfFingerprintBackend_ReportsLocalCapabilities(t *testing.T) {
-	Convey("给定指向本机指纹的 claudecode 后端, CapMCPTools 应返回 true", t, func() {
+	Convey("给定派发落在本机指纹上的 claudecode, CapMCPTools 应返回 true", t, func() {
 		ctrl := gomock.NewController(t)
 		t.Cleanup(ctrl.Finish)
-		agentMock, backendMock := registerCapabilityRepos(t, ctrl)
+		agentMock, profileMock := registerCapabilityRepos(t, ctrl)
 		ctx := context.Background()
 
 		rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
@@ -82,7 +79,7 @@ func TestAgentBackendHasCapability_SelfFingerprintBackend_ReportsLocalCapabiliti
 		remote_device_svc.SetDefault(rds)
 		t.Cleanup(func() { remote_device_svc.SetDefault(prevSvc) })
 
-		expectCapabilityBackend(ctx, agentMock, backendMock, 13, 14, "sha256:self")
+		expectCapabilityBackend(t, ctx, agentMock, profileMock, 13, 14, "sha256:self")
 
 		svc := chat_svc.NewChat(chat_svc.NoopEmitter{})
 		ok, err := svc.AgentBackendHasCapability(ctx, 13, capability.CapMCPTools)
@@ -95,11 +92,11 @@ func TestAgentBackendHasCapability_LocalClaudeCodeHasMCPTools(t *testing.T) {
 	Convey("给定本地 claudecode 后端, 探测 CapMCPTools 应返回 true", t, func() {
 		ctrl := gomock.NewController(t)
 		t.Cleanup(ctrl.Finish)
-		agentMock, backendMock := registerCapabilityRepos(t, ctrl)
+		agentMock, profileMock := registerCapabilityRepos(t, ctrl)
 		ctx := context.Background()
 
-		// agent 11 → backend 12(本地 claudecode, DeviceID 空 → IsLocal())。
-		expectCapabilityBackend(ctx, agentMock, backendMock, 11, 12, "")
+		// agent 11 → 引擎配置 12(claudecode),派发落在本机。
+		expectCapabilityBackend(t, ctx, agentMock, profileMock, 11, 12, "")
 
 		svc := chat_svc.NewChat(chat_svc.NoopEmitter{})
 		ok, err := svc.AgentBackendHasCapability(ctx, 11, capability.CapMCPTools)
@@ -113,10 +110,10 @@ func TestAgentBackendHasCapability_RuntimeLacksCap(t *testing.T) {
 	Convey("给定本地 claudecode 后端, 探测一个该 runtime 未声明的能力应返回 false", t, func() {
 		ctrl := gomock.NewController(t)
 		t.Cleanup(ctrl.Finish)
-		agentMock, backendMock := registerCapabilityRepos(t, ctrl)
+		agentMock, profileMock := registerCapabilityRepos(t, ctrl)
 		ctx := context.Background()
 
-		expectCapabilityBackend(ctx, agentMock, backendMock, 11, 12, "")
+		expectCapabilityBackend(t, ctx, agentMock, profileMock, 11, 12, "")
 
 		svc := chat_svc.NewChat(chat_svc.NoopEmitter{})
 		ok, err := svc.AgentBackendHasCapability(ctx, 11, capability.Capability("definitely-not-a-real-cap"))
@@ -158,15 +155,15 @@ func TestAgentBackendHasCapability_AgentFindError(t *testing.T) {
 }
 
 func TestAgentBackendHasCapability_RemoteBackendUnsupported(t *testing.T) {
-	Convey("给定远端后端(DeviceID 非空), MVP 无 session 不探测能力 → (false, nil)", t, func() {
+	Convey("给定派发落在远端设备, MVP 无 session 不探测能力 → (false, nil)", t, func() {
 		ctrl := gomock.NewController(t)
 		t.Cleanup(ctrl.Finish)
-		agentMock, backendMock := registerCapabilityRepos(t, ctrl)
+		agentMock, profileMock := registerCapabilityRepos(t, ctrl)
 		ctx := context.Background()
 
-		// LLMProviderKey 空 → resolveAgentBackend 跳过 gateway 校验, 远端后端也能解析成功;
-		// AgentBackendHasCapability 因 !IsLocal() 在解析 runtime 前短路返回 false。
-		expectCapabilityBackend(ctx, agentMock, backendMock, 21, 22, "5")
+		// LLMProviderKey 空 → resolveAgentBackend 跳过 gateway 校验, 落在远端也能解析成功;
+		// AgentBackendHasCapability 因目标是另一台机器在解析 runtime 前短路返回 false。
+		expectCapabilityBackend(t, ctx, agentMock, profileMock, 21, 22, "5")
 
 		svc := chat_svc.NewChat(chat_svc.NoopEmitter{})
 		ok, err := svc.AgentBackendHasCapability(ctx, 21, capability.CapMCPTools)

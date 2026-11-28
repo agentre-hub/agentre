@@ -1,7 +1,6 @@
 import * as React from "react";
 
 import { AgentBackendsPanel as SharedAgentBackendsPanel } from "@agentre-hub/agentre-ui";
-import { EventsOn } from "../../../wailsjs/runtime/runtime";
 
 import { createDesktopEngineSettingsPorts } from "./engine-ports-desktop";
 import { openDeviceInSettings } from "./settings/device-focus";
@@ -19,14 +18,7 @@ export function AgentBackendsPanel(props: {
   const refreshSignal = useRefreshSignal();
   // 端口对象的身份要稳定：「各设备上」「删除确认」的读取以端口函数为依赖，
   // 宿主每次重渲都换一份会让它们反复重取。
-  const ports = React.useMemo(
-    () =>
-      createDesktopEngineSettingsPorts({
-        onRuntimeDeviceState: (listener) =>
-          EventsOn("remote.device.state", listener),
-      }),
-    [],
-  );
+  const ports = React.useMemo(() => createDesktopEngineSettingsPorts(), []);
   // 别处的「新建引擎配置」：取走一次请求交给面板开新建框（挂载时已在等的也算）。
   const createPending = useEngineProfileCreateStore((s) => s.pending);
   const [createRequest, setCreateRequest] = React.useState<number>();

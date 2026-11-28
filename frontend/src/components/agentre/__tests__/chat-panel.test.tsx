@@ -3418,9 +3418,15 @@ describe("ChatPanel · transcript scroll restoration", () => {
 // "remote:<id>", 否则前端会把本机 5h/7d 配额错画在远端 chat 上(bug repro: 用户
 // 用远端 agent 新建会话, agentred 那台没登录, 但 HUD 显示桌面本机的配额数字)。
 describe("ChatPanel · 新对话 QuotaMeter 路由", () => {
-  it("Given 远端 claudecode agent 起的新会话, When 还没首发, Then useCCUsage 用 remote:<id> 而不是 local", () => {
+  it("Given 新会话设备芯片选中一台远端设备, When 还没首发, Then useCCUsage 用 remote:<id> 而不是 local", () => {
     resetStore();
     mockSessionStore.session = null;
+    componentMocks.effectiveExecTarget = {
+      kind: "daemon",
+      deviceId: "5",
+      deviceName: "remote-box",
+      backendType: "claudecode",
+    };
     render(
       <ChatPanel
         sessionId={0}
@@ -3428,10 +3434,7 @@ describe("ChatPanel · 新对话 QuotaMeter 路由", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
             backendType: "claudecode",
-            deviceID: "5",
-            deviceName: "remote-box",
           } as never
         }
       />,
@@ -3440,9 +3443,15 @@ describe("ChatPanel · 新对话 QuotaMeter 路由", () => {
     expect(ccUsageMock.calls).not.toContain("local");
   });
 
-  it("Given 本地 claudecode agent 起的新会话, When 还没首发, Then useCCUsage 用 local", () => {
+  it("Given 新会话设备芯片选中本机, When 还没首发, Then useCCUsage 用 local", () => {
     resetStore();
     mockSessionStore.session = null;
+    componentMocks.effectiveExecTarget = {
+      kind: "local",
+      deviceId: "",
+      deviceName: "",
+      backendType: "claudecode",
+    };
     render(
       <ChatPanel
         sessionId={0}
@@ -3450,10 +3459,7 @@ describe("ChatPanel · 新对话 QuotaMeter 路由", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
             backendType: "claudecode",
-            // 本地 backend: deviceID 为空串
-            deviceID: "",
           } as never
         }
       />,
@@ -5897,91 +5903,38 @@ describe("ChatPanel · notice 错误详情", () => {
   });
 });
 
-// ─── 任务 3：新会话 tab 输入守卫 ─────────────────────────────────────────────
+// ─── 新会话 tab：能不能发只由设备方案决定 ─────────────────────────────────────
 //
-// 不可对话 Agent 的 kind:"new" tab：输入框上方内联引导块 + ChatComposer 禁用 +
-// 占位「请先配置 Agent 后端」；可对话 Agent 的新 tab 现状不变。ChatComposer 在
-// 本文件被 mock 成桩，props 记录在 componentMocks.chatComposerProps，据此断言
-// disabled / placeholder 是否传导。引导块内含 useNavigate，测试用 MemoryRouter 包一层。
-describe("ChatPanel · 新会话 tab 输入守卫（非可对话 Agent）", () => {
-  function newSessionAgentFor(overrides: Record<string, unknown>) {
-    return {
-      id: 7,
-      name: "CEO 助手",
-      backendType: "builtin",
-      chattable: true,
-      chattableHint: "",
-      blockReason: "",
-      ...overrides,
-    } as never;
-  }
-
-  it("Given 非可对话 Agent 的新 tab, When 渲染, Then 显示内联引导块（徽标+标题+原因+主/次按钮）且 ChatComposer 被禁用并提示先配置", () => {
+// 旧的「不可对话 Agent」内联引导块（读 ChatAgentItem.chattable）已被新会话设备芯片与
+// 「无处可跑」空态取代（规格 2026-11-25「会话」）：成员列表上的 chattable 不再在新会话
+// tab 里拦输入框。ChatComposer 在本文件被 mock 成桩，props 记录在
+// componentMocks.chatComposerProps。
+describe("ChatPanel · 新会话 tab 不再读成员的 chattable", () => {
+  it("Given 成员列表把 Agent 标成不可对话, When 它的新 tab 渲染, Then 没有旧引导块，输入框不因 chattable 被禁用或改占位", () => {
     resetStore();
     mockSessionStore.session = null;
     render(
       <MemoryRouter>
         <ChatPanel
           sessionId={0}
-          newSessionAgent={newSessionAgentFor({
-            chattable: false,
-            blockReason: "no-backend",
-          })}
-        />
-      </MemoryRouter>,
-    );
-
-    const guard = screen.getByTestId("new-session-guard");
-    expect(guard).toBeInTheDocument();
-    expect(guard).toHaveAttribute("role", "alert");
-    expect(guard).toHaveAttribute("aria-live", "polite");
-    // 徽标（复用 agent-list 的未配置后端徽标文案）
-    expect(
-      within(guard).getByText(/Backend not configured/i),
-    ).toBeInTheDocument();
-    // 标题：配置完成后即可与 {{name}} 对话
-    expect(
-      within(guard).getByText(/start chatting with CEO 助手 once configured/i),
-    ).toBeInTheDocument();
-    // 原因描述（复用任务 2 的 no-backend 原因）
-    expect(
-      within(guard).getByText(/no Agent backend configured/i),
-    ).toBeInTheDocument();
-    // 主按钮 + 次按钮（复用任务 2 的 CTA 文案）
-    expect(
-      within(guard).getByRole("button", {
-        name: /Configure Agent backend/i,
-      }),
-    ).toBeInTheDocument();
-    expect(
-      within(guard).getByRole("button", {
-        name: /Go to Agent backend settings/i,
-      }),
-    ).toBeInTheDocument();
-
-    const composer = componentMocks.chatComposerProps.at(-1);
-    expect(composer?.disabled).toBe(true);
-    expect(composer?.placeholder).toBe("Configure the Agent backend first");
-  });
-
-  it("Given 可对话 Agent 的新 tab, When 渲染, Then 不显示引导块且 ChatComposer 保持可用", () => {
-    resetStore();
-    mockSessionStore.session = null;
-    render(
-      <MemoryRouter>
-        <ChatPanel
-          sessionId={0}
-          newSessionAgent={newSessionAgentFor({
-            chattable: true,
-            blockReason: "",
-          })}
+          newSessionAgent={
+            {
+              id: 7,
+              name: "CEO 助手",
+              backendType: "builtin",
+              chattable: false,
+              chattableHint: "",
+              blockReason: "no-backend",
+            } as never
+          }
         />
       </MemoryRouter>,
     );
 
     expect(screen.queryByTestId("new-session-guard")).toBeNull();
     const composer = componentMocks.chatComposerProps.at(-1);
-    expect(composer?.disabled).toBeFalsy();
+    expect(composer?.placeholder).toBeUndefined();
+    expect(composer?.autoFocusOnMount).toBe(true);
   });
 });
 
@@ -6682,63 +6635,6 @@ describe("ChatPanel · 输入框与对话流同列、输入带边界跟随贴底
     const column = screen.getByTestId("chat-composer-column");
     expect(column.contains(screen.getByTestId("status-banner-body"))).toBe(
       true,
-    );
-  });
-
-  it("Given 不可对话 Agent 的新 tab, When 渲染, Then 那条引导块也落在输入带的同一条列里", () => {
-    resetStore();
-
-    render(
-      <MemoryRouter>
-        <ChatPanel
-          sessionId={0}
-          newSessionAgent={
-            {
-              id: 7,
-              name: "Eng",
-              agentBackendId: 1,
-              backendType: "claudecode",
-              chattable: false,
-              blockReason: "no-backend",
-            } as never
-          }
-        />
-      </MemoryRouter>,
-    );
-
-    const column = screen.getByTestId("chat-composer-column");
-    expect(column.contains(screen.getByTestId("new-session-guard"))).toBe(true);
-  });
-
-  it("Given 不可对话 Agent 的新 tab, When 渲染, Then 那条引导块与输入框左右对齐 —— 列已经给了内边距,它不再自己缩一圈", () => {
-    resetStore();
-
-    render(
-      <MemoryRouter>
-        <ChatPanel
-          sessionId={0}
-          newSessionAgent={
-            {
-              id: 7,
-              name: "Eng",
-              agentBackendId: 1,
-              backendType: "claudecode",
-              chattable: false,
-              blockReason: "no-backend",
-            } as never
-          }
-        />
-      </MemoryRouter>,
-    );
-
-    // 这一条列的左右内边距由 chat-composer-band / chat-composer-column 一次给全;
-    // 引导块再叠自己的 mx-*,就会比紧挨着它的输入框每边多缩一截(决策 5)。
-    expect(screen.getByTestId("new-session-guard").className).not.toMatch(
-      /(^|\s)mx-\d/,
-    );
-    // 规格「结构线」：提示条去掉外框，只靠状态软底。
-    expect(screen.getByTestId("new-session-guard").className).not.toMatch(
-      /(^|\s)border(\s|$)/,
     );
   });
 });
@@ -7785,7 +7681,6 @@ describe("新建会话种子（看板「开始会话」）", () => {
     >;
     expect(payload.engineProfileId).toBeUndefined();
     expect(payload.execDevice).toBeUndefined();
-    expect(payload.execTargetOverride).toBeUndefined();
     expect(payload.providerKey ?? "").toBe("");
   });
 

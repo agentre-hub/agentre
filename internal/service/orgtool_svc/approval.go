@@ -21,7 +21,7 @@ func (s *orgtoolSvc) execWriteTool(ctx context.Context, ref agenttool.Ref, tool 
 	case "org_delete_department":
 		return s.deleteDepartment(ctx, rawArgs)
 	case "org_create_agent":
-		return s.createAgent(ctx, ref, rawArgs)
+		return s.createAgent(ctx, rawArgs)
 	case "org_update_agent":
 		return s.updateAgent(ctx, rawArgs)
 	case "org_delete_agent":
@@ -103,29 +103,18 @@ func (s *orgtoolSvc) deleteDepartment(ctx context.Context, rawArgs json.RawMessa
 	return fmt.Sprintf("已删除部门(id=%d)", args.ID), nil
 }
 
-func (s *orgtoolSvc) createAgent(ctx context.Context, ref agenttool.Ref, rawArgs json.RawMessage) (string, error) {
+// createAgent 新成员不带引擎配置：跟随所在部门的引擎（spec 2026-11-25「成员与部门」）。
+func (s *orgtoolSvc) createAgent(ctx context.Context, rawArgs json.RawMessage) (string, error) {
 	var args createAgentArgs
 	if err := json.Unmarshal(rawArgs, &args); err != nil {
 		return "", err
 	}
-	backendID := args.BackendID
-	if backendID == 0 {
-		caller, err := s.agentLookup.Find(ctx, ref.AgentID)
-		if err != nil {
-			return "", err
-		}
-		if caller == nil {
-			return "", fmt.Errorf("找不到调用者 agent(id=%d)", ref.AgentID)
-		}
-		backendID = caller.AgentBackendID
-	}
 	resp, err := s.agentCommand.Create(ctx, &agent_svc.CreateAgentRequest{
-		Name:           args.Name,
-		Description:    args.Description,
-		DepartmentID:   args.DepartmentID,
-		ParentAgentID:  args.ParentAgentID,
-		AgentBackendID: backendID,
-		Prompt:         args.Prompt,
+		Name:          args.Name,
+		Description:   args.Description,
+		DepartmentID:  args.DepartmentID,
+		ParentAgentID: args.ParentAgentID,
+		Prompt:        args.Prompt,
 	})
 	if err != nil {
 		return "", err
@@ -161,9 +150,6 @@ func (s *orgtoolSvc) updateAgent(ctx context.Context, rawArgs json.RawMessage) (
 		AvatarColor: cur.AvatarColor,
 		AvatarIcon:  cur.AvatarIcon,
 		Prompt:      prompt,
-		// 这个工具不改执行目标列表/技能授权(R15/R15e)，原样带回去——不重复校验，
-		// 也不把 Agent 现有的多档配置折叠成一档。
-		ExecTargets: execTargetInputsFromItem(cur.ExecTargets),
 		Tools:       cur.Tools,
 	}); err != nil {
 		return "", err
@@ -223,15 +209,4 @@ func (s *orgtoolSvc) loadAgent(ctx context.Context, id int64) (*department_svc.A
 		}
 	}
 	return nil, fmt.Errorf("找不到 agent(id=%d)", id)
-}
-
-// execTargetInputsFromItem 把 AgentItem.ExecTargets(读侧 DTO)转成
-// agent_svc.UpdateAgentRequest.ExecTargets(写侧 DTO)，原样透传——这个工具从不改
-// 执行目标列表，只是把现值带回写请求里（agent_svc.Update 要求整份替换）。
-func execTargetInputsFromItem(items []department_svc.AgentExecTargetItem) []agent_svc.ExecTargetInputDTO {
-	out := make([]agent_svc.ExecTargetInputDTO, 0, len(items))
-	for _, it := range items {
-		out = append(out, agent_svc.ExecTargetInputDTO{AgentBackendID: it.AgentBackendID, Skills: it.Skills})
-	}
-	return out
 }

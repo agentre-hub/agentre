@@ -32,7 +32,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/goal"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/ipc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -705,7 +704,7 @@ func installMockPool(t *testing.T, ctrl *gomock.Controller, svc *chatSvc, device
 func installExecDaemonRecorder(t *testing.T, ctrl *gomock.Controller) {
 	t.Helper()
 	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
-	sessRepo.EXPECT().UpdateExecDaemon(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+	sessRepo.EXPECT().UpdateExecDaemon(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(nil).AnyTimes()
 	// 首个回合会把记忆快照存到会话行上(spec 2026-11-11 决策 11),只借运行时的测试不关心它。
 	sessRepo.EXPECT().SaveMemorySnapshot(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil).AnyTimes()
@@ -756,7 +755,7 @@ func TestPrepareTurnRun_RemoteSendsEffectiveProviderKey(t *testing.T) {
 	installMockPool(t, ctrl, svc, 7)
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, ProviderKey: "session-key"}
-	a := &agent_entity.Agent{ID: 7, AgentBackendID: 12}
+	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
 	be := &agent_backend_entity.AgentBackend{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "agent-bound-key",
 		DeviceFingerprint: testDeviceFingerprint(7),
@@ -779,7 +778,7 @@ func TestPrepareTurnRun_RemoteNoSessionProviderKeyFallsBackToAgentBinding(t *tes
 	installMockPool(t, ctrl, svc, 7)
 
 	sess := &chat_entity.Session{ID: 101, AgentID: 7, ProviderKey: ""}
-	a := &agent_entity.Agent{ID: 7, AgentBackendID: 12}
+	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
 	be := &agent_backend_entity.AgentBackend{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "agent-bound-key",
 		DeviceFingerprint: testDeviceFingerprint(7),
@@ -805,7 +804,7 @@ func TestPrepareTurnRun_SessionReasoningEffortOverridesBackendCopy(t *testing.T)
 	installMockPool(t, ctrl, svc, 7)
 
 	sess := &chat_entity.Session{ID: 102, AgentID: 7, ReasoningEffort: "max"}
-	a := &agent_entity.Agent{ID: 7, AgentBackendID: 12}
+	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
 	be := &agent_backend_entity.AgentBackend{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "agent-bound-key",
 		DeviceFingerprint: testDeviceFingerprint(7), ReasoningEffort: "low",
@@ -830,7 +829,7 @@ func TestPrepareTurnRun_EmptySessionReasoningEffortFallsBackToBackendConfig(t *t
 	installMockPool(t, ctrl, svc, 7)
 
 	sess := &chat_entity.Session{ID: 103, AgentID: 7, ReasoningEffort: ""}
-	a := &agent_entity.Agent{ID: 7, AgentBackendID: 12}
+	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
 	be := &agent_backend_entity.AgentBackend{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "agent-bound-key",
 		DeviceFingerprint: testDeviceFingerprint(7), ReasoningEffort: "high",
@@ -867,11 +866,11 @@ func TestPrepareTurnRun_GivenSelfFingerprintBackend_ThenRunsLocally(t *testing.T
 	// 不装 conn pool：任何 borrow 尝试都会因 nil pool 而失败，测试据此暴露错误分支。
 	svc := &chatSvc{}
 	allowTurnMemoryDefaults(t)
-	exec_target_svc.RegisterCwdResolver(func(context.Context, *chat_entity.Session) (string, error) { return "", nil })
-	t.Cleanup(func() { exec_target_svc.RegisterCwdResolver(nil) })
+	RegisterCwdResolver(func(context.Context, *chat_entity.Session) (string, error) { return "", nil })
+	t.Cleanup(func() { RegisterCwdResolver(nil) })
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7}
-	a := &agent_entity.Agent{ID: 7, AgentBackendID: 12}
+	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
 	be := &agent_backend_entity.AgentBackend{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "",
 		DeviceFingerprint: "sha256:self",
@@ -1076,7 +1075,7 @@ func TestBorrowRemoteRuntime_GivenFingerprintDeviceID_ResolvesPairedRowAndBorrow
 	prevRepo := chat_repo.Session()
 	chat_repo.RegisterSession(sessRepo)
 	t.Cleanup(func() { chat_repo.RegisterSession(prevRepo) })
-	sessRepo.EXPECT().UpdateExecDaemon(gomock.Any(), int64(100), int64(7), devicefp.Carrier("sha256:daemon-x"), int64(0)).Return(nil)
+	sessRepo.EXPECT().UpdateExecDaemon(gomock.Any(), int64(100), int64(7), devicefp.Carrier("sha256:daemon-x")).Return(nil)
 
 	svc := &chatSvc{}
 	svc.setConnPoolForTest(pool)

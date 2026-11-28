@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
-  ListAgentBackends: vi.fn(),
+  ListEngineProfiles: vi.fn(),
 }));
 vi.mock("@/../wailsjs/go/app/App", () => api);
 
@@ -27,7 +27,7 @@ const baseSession = {
   agentIcon: "",
   agentAvatarDataUrl: "",
   backendType: "claudecode",
-  agentBackendId: 11,
+  engineProfileId: 11,
   deviceID: "",
   deviceName: "",
   createtime: new Date("2026-11-20T08:30:00").getTime(),
@@ -89,8 +89,8 @@ const value = (key: string) =>
   );
 
 beforeEach(() => {
-  api.ListAgentBackends.mockReset();
-  api.ListAgentBackends.mockResolvedValue({
+  api.ListEngineProfiles.mockReset();
+  api.ListEngineProfiles.mockResolvedValue({
     items: [{ id: 11, name: "My Claude" }],
   });
   useSessionRootStore.setState({ bySession: {} });
@@ -108,8 +108,9 @@ describe("会话信息工具窗 · 各行", () => {
 
     expect(value("agent")).toHaveTextContent("Architect");
     await waitFor(() =>
-      expect(value("backend")).toHaveTextContent("My Claude · Local"),
+      expect(value("engine")).toHaveTextContent("My Claude · Local"),
     );
+    expect(row("engine")).toHaveTextContent("Engine profile");
     expect(value("model")).toHaveTextContent("claude-opus-4 · high");
     expect(value("permission")).toHaveTextContent("Accept Edits");
     expect(value("context")).toHaveTextContent("50.0k / 200k");
@@ -125,7 +126,7 @@ describe("会话信息工具窗 · 各行", () => {
     expect(value("cliSession")).toHaveTextContent("cli-session-abc-123");
   });
 
-  // Given 远端会话, Then 后端行写设备名而不是「本地」。
+  // Given 远端会话, Then 引擎配置行写设备名而不是「本地」。
   it("shows the device name for a remote session", async () => {
     renderWindow(
       data({
@@ -137,14 +138,14 @@ describe("会话信息工具窗 · 各行", () => {
       }),
     );
     await waitFor(() =>
-      expect(value("backend")).toHaveTextContent("My Claude · build-box"),
+      expect(value("engine")).toHaveTextContent("My Claude · build-box"),
     );
   });
 
   // Given 某项数据不可得, Then 那一行整行不显示，不编值。
   it("omits a row whose data is unavailable", async () => {
     seedRoots([]);
-    api.ListAgentBackends.mockResolvedValue({ items: [] });
+    api.ListEngineProfiles.mockResolvedValue({ items: [] });
     renderWindow(
       data({
         session: {
@@ -160,12 +161,12 @@ describe("会话信息工具窗 · 各行", () => {
       }),
     );
 
-    // 等后端查询落定（没有这个后端 → 那行也不显示）。
-    await waitFor(() => expect(api.ListAgentBackends).toHaveBeenCalled());
+    // 等引擎配置查询落定（没有这份配置 → 那行也不显示）。
+    await waitFor(() => expect(api.ListEngineProfiles).toHaveBeenCalled());
     await Promise.resolve();
 
     for (const key of [
-      "backend",
+      "engine",
       "model",
       "permission",
       "context",
@@ -314,9 +315,7 @@ describe("会话信息工具窗 · 复制启动命令与可选中", () => {
   // Given 全部行可见, Then 每个值都标记为可选中文本，行内没有复制按钮。
   it("marks every value as selectable text and adds no copy buttons", async () => {
     renderWindow(data());
-    await waitFor(() =>
-      expect(value("backend")).toHaveTextContent("My Claude"),
-    );
+    await waitFor(() => expect(value("engine")).toHaveTextContent("My Claude"));
     const values = screen.getAllByTestId("session-info-value");
     expect(values.length).toBeGreaterThanOrEqual(9);
     for (const v of values) {

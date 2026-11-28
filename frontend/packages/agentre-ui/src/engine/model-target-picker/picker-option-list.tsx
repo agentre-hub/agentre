@@ -24,7 +24,6 @@ export interface PickerOptionListProps {
   scenario: PickerScenario;
   SpecialIcon: LucideIcon;
   /** 远端场景下该供应商在目标设备上是否已存在；本机恒 false。 */
-  isProviderOnDevice: (providerKey: string) => boolean;
   onActivate: (index: number) => void;
   onSelect: (target: ModelTarget) => void;
 }
@@ -38,7 +37,6 @@ export function PickerOptionList({
   selected,
   scenario,
   SpecialIcon,
-  isProviderOnDevice,
   onActivate,
   onSelect,
 }: PickerOptionListProps) {
@@ -75,9 +73,6 @@ export function PickerOptionList({
             selectedNow={sameTarget(opt.target, selected)}
             showGroup={Boolean(showGroup)}
             showFixedSection={showFixedSection}
-            // 远端：组头标注该供应商在目标设备上已存在（不代表模型齐全，
-            // 行内另有原因）。
-            groupOnDevice={isProviderOnDevice(opt.target.providerKey)}
             inlineHint={inlineHint}
             scenario={scenario}
             SpecialIcon={SpecialIcon}

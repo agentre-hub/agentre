@@ -15,7 +15,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo/mock_department_repo"
@@ -30,10 +29,7 @@ func setupEngineSvc(t *testing.T) (
 	*agentSvc,
 ) {
 	t.Helper()
-	ctx, agentMock, deptMock, _, svc := setupSvc(t)
-	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(gomock.NewController(t))
-	agent_backend_repo.RegisterEngineProfile(profiles)
-	return ctx, agentMock, deptMock, profiles, svc
+	return setupSvc(t)
 }
 
 func requireAgentCode(t *testing.T, err error, want int) {
@@ -198,28 +194,30 @@ func TestMemberEngineSettings(t *testing.T) {
 	})
 }
 
-// 成员不再因「没有执行目标」而无法保存：只要它（或继承到的）引擎配置存在即可保存。
-func TestUpdateAgent_WithoutExecTargets(t *testing.T) {
-	convey.Convey("不带执行目标保存成员", t, func() {
+// 成员只要它（或继承到的）引擎配置存在即可保存（spec 2026-11-25「成员与部门」）。
+func TestUpdateAgent_RequiresEffectiveEngine(t *testing.T) {
+	convey.Convey("保存成员要求有生效的引擎配置", t, func() {
 		ctx, agentMock, deptMock, profiles, svc := setupEngineSvc(t)
 
-		convey.Convey("Given the member inherits an engine profile When saved with no exec targets Then it is saved with an empty target list", func() {
+		convey.Convey("Given the member inherits an engine profile When saved Then the row is written and its engine settings are left as they were", func() {
 			agentMock.EXPECT().Find(gomock.Any(), int64(42)).Return(member(42, 2, 0), nil)
 			deptMock.EXPECT().Find(gomock.Any(), int64(2)).Return(&department_entity.Department{ID: 2, Status: consts.ACTIVE}, nil)
 			profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(engineProfile(3, "Default", "claudecode"), nil)
-			var targets []*agent_entity.AgentExecTarget
-			agentMock.EXPECT().UpdateWithTargets(gomock.Any(), gomock.Any(), gomock.Any()).
-				DoAndReturn(func(_ context.Context, _ *agent_entity.Agent, ts []*agent_entity.AgentExecTarget) error {
-					targets = ts
+			var saved *agent_entity.Agent
+			agentMock.EXPECT().UpdateRow(gomock.Any(), gomock.Any()).
+				DoAndReturn(func(_ context.Context, a *agent_entity.Agent) error {
+					saved = a
 					return nil
 				})
 
 			_, err := svc.Update(ctx, &UpdateAgentRequest{ID: 42, Name: "Eva", AvatarColor: "agent-2"})
 			require.NoError(t, err)
-			assert.Empty(t, targets)
+			require.NotNil(t, saved)
+			assert.Equal(t, "agent-2", saved.AvatarColor)
+			assert.Zero(t, saved.EngineProfileID, "跟随部门的成员保存后仍跟随")
 		})
 
-		convey.Convey("Given no engine profile anywhere When saved with no exec targets Then it is refused", func() {
+		convey.Convey("Given no engine profile anywhere When saved Then it is refused and nothing is written", func() {
 			agentMock.EXPECT().Find(gomock.Any(), int64(42)).Return(member(42, 2, 0), nil)
 			deptMock.EXPECT().Find(gomock.Any(), int64(2)).Return(&department_entity.Department{ID: 2, Status: consts.ACTIVE}, nil)
 			profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(nil, nil)

@@ -164,11 +164,11 @@ func TestCtlMessages_BeforeCursorAndFull(t *testing.T) {
 func TestCtlDetail_BackendModelTokensAndLastText(t *testing.T) {
 	m := setupChatTest(t)
 	sess := ctlSession(100, ctlConvID, "idle", 7)
-	sess.ExecAgentBackendID = 12
+	sess.EngineProfileID = 12
 	sess.ProviderKey, sess.ModelKey = "pk", "mk"
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
-	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{ID: 7, Name: "planner", AgentBackendID: 3}, nil).AnyTimes()
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{ID: 12, Name: "claude-local", Status: consts.ACTIVE}, nil)
+	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{ID: 7, Name: "planner", EngineProfileID: 3}, nil).AnyTimes()
+	m.engine.EXPECT().FindAnyStatus(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{ID: 12, Name: "claude-local", Status: consts.ACTIVE}, nil)
 	last := ctlMsg(21, 2, "assistant", blocks.TextBlock{Text: "the answer"})
 	m.message.EXPECT().LatestAssistant(gomock.Any(), int64(100)).Return(last, nil).AnyTimes()
 	m.message.EXPECT().ListMeta(gomock.Any(), int64(100)).Return([]*chat_entity.Message{

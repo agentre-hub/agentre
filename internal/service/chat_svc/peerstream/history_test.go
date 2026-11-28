@@ -30,7 +30,7 @@ func TestPeerSessionPull_GivenSnapshotAndEarlyLiveEvent_ThenKeepsOneOrderedSeqUn
 	}
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil)
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
 	deps.message.EXPECT().List(ctx, int64(41)).Return(messages, nil)
 
 	subscriber := newRecordingPeerSubscriber()
@@ -72,7 +72,7 @@ func TestAttachPeerSession_GivenReconnectAfterLiveEvent_ThenRetainsLiveSeqForDed
 	messages := []*chat_entity.Message{{SessionID: 41, Role: "assistant", Seq: 1, BlocksJSON: `[{"type":"text","data":{"text":"history"}}]`}}
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil).Times(2)
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil).Times(2)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil).Times(2)
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil).Times(2)
 	deps.message.EXPECT().List(ctx, int64(41)).Return(messages, nil)
 
 	first := newRecordingPeerSubscriber()
@@ -97,7 +97,7 @@ func TestPeerSessionPull_GivenEmptyHistory_ThenReportsZeroOldestSeq(t *testing.T
 	ctx := context.Background()
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil)
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
 	deps.message.EXPECT().List(ctx, int64(41)).Return(nil, nil)
 
 	subscriber := newRecordingPeerSubscriber()
@@ -118,7 +118,7 @@ func TestPublishPeerEvent_GivenStalledSubscriber_ThenLocalPublishDoesNotBlockAnd
 	ctx := context.Background()
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil)
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
 	deps.message.EXPECT().List(ctx, int64(41)).Return(nil, nil)
 
 	released := make(chan struct{})
@@ -167,7 +167,7 @@ func TestPullPeerSession_GivenBufferedLiveFrameAndStalledNotify_ThenPublicationL
 	}
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil)
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
 	deps.message.EXPECT().List(ctx, int64(41)).Return(messages, nil)
 
 	released := make(chan struct{})
@@ -227,7 +227,7 @@ func TestPeerSessionLive_GivenWorkerStalledOnEarlierFrame_ThenPullDoesNotDeliver
 	ctx := context.Background()
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil)
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
 	deps.message.EXPECT().List(ctx, int64(41)).Return(nil, nil)
 
 	released := make(chan struct{})
@@ -377,7 +377,7 @@ func TestAttachPeerSession_GivenInitializationFails_ThenLeavesNoHalfInitializedP
 func expectPeerAttachLookups(ctx context.Context, deps *peerSessionTestDeps) {
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil).AnyTimes()
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
 }
 
 // blockedTranscriptRead 让会话 41 的 Message().List 停在读库里,直到 release;calls 记它
@@ -527,7 +527,7 @@ func (s *peerRecordingSubscriber) notifications() []peerNotification {
 }
 
 func agentForPeerSession() *agent_entity.Agent {
-	return &agent_entity.Agent{ID: 7, AgentBackendID: 11}
+	return &agent_entity.Agent{ID: 7, EngineProfileID: 11}
 }
 
 func assertPeerNotificationSeqs(t *testing.T, notifications []wire.DurableNotification, want ...int64) {
@@ -554,7 +554,7 @@ func TestPublishPeerTurnDone_GivenFinishedTurn_ThenPeersSeeTurnStats(t *testing.
 	ctx := context.Background()
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil)
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
 	deps.message.EXPECT().List(ctx, int64(41)).Return(nil, nil)
 
 	subscriber := newRecordingPeerSubscriber()
@@ -603,7 +603,7 @@ func TestPublishPeerEvent_GivenOneStalledSubscriber_ThenOthersStillReceive(t *te
 	deps := setupPeerSessionTest(t)
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil).AnyTimes()
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().List(ctx, int64(41)).Return(nil, nil).AnyTimes()
 
 	stalled := &blockingPeerSubscriber{released: make(chan struct{}), notified: make(chan struct{}, 1)}
@@ -637,7 +637,7 @@ func TestPublishPeerEvent_GivenSubscriberFallsBehind_ThenQueueStaysBounded(t *te
 	deps := setupPeerSessionTest(t)
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil).AnyTimes()
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().List(ctx, int64(41)).Return(nil, nil).AnyTimes()
 
 	stalled := &blockingPeerSubscriber{released: make(chan struct{}), notified: make(chan struct{}, 1)}

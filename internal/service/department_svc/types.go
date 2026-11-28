@@ -24,28 +24,10 @@ type DepartmentItem struct {
 	Updatetime             int64 `json:"updatetime"`
 }
 
-// BackendSummary 是 agent_backend_svc.BackendItem 的只读子集，给 AgentItem 内嵌使用。
-type BackendSummary struct {
-	ID                int64  `json:"id"`
-	Type              string `json:"type"`
-	Name              string `json:"name"`
-	LLMProviderName   string `json:"llmProviderName"`
-	LLMProviderModel  string `json:"llmProviderModel"`
-	LLMProviderActive bool   `json:"llmProviderActive"`
-}
-
 // AgentSkillDTO 与 agent_entity.AgentSkillItem 同结构(plugin id 开关)。
 type AgentSkillDTO struct {
 	ID      string `json:"id"`
 	Enabled bool   `json:"enabled"`
-}
-
-// AgentExecTargetItem 单条执行目标（R15）：backend 摘要 + 这一档自己的技能授权
-// （R15e / 决策 33，存放位置已下沉到执行目标行）。列表顺序即 sort_order。
-type AgentExecTargetItem struct {
-	ID             int64           `json:"id"`
-	AgentBackendID int64           `json:"agentBackendId"`
-	Skills         []AgentSkillDTO `json:"skills"`
 }
 
 // AgentToolDTO 与 agent_entity.AgentToolItem 同结构，避免前端引用 entity 包。
@@ -54,28 +36,23 @@ type AgentToolDTO struct {
 	Enabled bool   `json:"enabled"`
 }
 
-// AgentItem 单条 Agent 记录（已 join 部门名 + backend 摘要）。
+// AgentItem 单条 Agent 记录（已 join 部门名 + 生效的引擎配置）。
 type AgentItem struct {
-	ID              int64           `json:"id"`
-	Name            string          `json:"name"`
-	Description     string          `json:"description"`
-	AvatarColor     string          `json:"avatarColor"`
-	AvatarIcon      string          `json:"avatarIcon"`
-	AvatarDataURL   string          `json:"avatarDataUrl"`
-	SystemBadge     string          `json:"systemBadge"`
-	DepartmentID    int64           `json:"departmentId"`
-	DepartmentName  string          `json:"departmentName"`
-	ParentAgentID   int64           `json:"parentAgentId"`
-	ParentAgentName string          `json:"parentAgentName"`
-	Backend         *BackendSummary `json:"backend,omitempty"`
-	SortOrder       int             `json:"sortOrder"`
-	Pinned          bool            `json:"pinned"`
-	Prompt          []string        `json:"prompt"`
-	// ExecTargets 是 R15 的有序执行目标列表（任务 12：组织架构页展示/编辑用），
-	// 也是这条 Agent 的后端与技能授权的**唯一**出口（① 是 sort_order 最小的那一档）。写口同样只认它
-	// （agent_svc.UpdateAgentRequest）。
-	ExecTargets []AgentExecTargetItem `json:"execTargets"`
-	Tools       []AgentToolDTO        `json:"tools"`
+	ID              int64          `json:"id"`
+	Name            string         `json:"name"`
+	Description     string         `json:"description"`
+	AvatarColor     string         `json:"avatarColor"`
+	AvatarIcon      string         `json:"avatarIcon"`
+	AvatarDataURL   string         `json:"avatarDataUrl"`
+	SystemBadge     string         `json:"systemBadge"`
+	DepartmentID    int64          `json:"departmentId"`
+	DepartmentName  string         `json:"departmentName"`
+	ParentAgentID   int64          `json:"parentAgentId"`
+	ParentAgentName string         `json:"parentAgentName"`
+	SortOrder       int            `json:"sortOrder"`
+	Pinned          bool           `json:"pinned"`
+	Prompt          []string       `json:"prompt"`
+	Tools           []AgentToolDTO `json:"tools"`
 	// EngineProfileID 成员自己引用的引擎配置；0 = 跟随部门。
 	EngineProfileID int64 `json:"engineProfileId"`
 	// EffectiveEngine 成员生效的引擎配置（成员 › 所在部门 › 上级部门 › 账号默认，与

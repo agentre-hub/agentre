@@ -23,11 +23,7 @@ import {
   LoginHermesBackend,
   LookupLLMModel,
   PreviewLLMModels,
-  RemoteDeviceFingerprint,
-  RemoteDeviceList,
-  RemoteDeviceListProviders,
   ResolveAgentBackendCLIPath,
-  ServerListDevices,
   SetAccountDefaultEngineProfile,
   SetLLMModelDefault,
   SetLLMModelEnabled,
@@ -133,7 +129,6 @@ function profileView(item: agent_backend_svc.EngineProfileItem): BackendView {
     hermesAuthProvider: item.hermesAuthProvider,
     hermesUserId: item.hermesUserId,
     hasToken: item.hasToken,
-    cliByDevice: [],
   };
 }
 
@@ -146,10 +141,20 @@ function profileInput<T extends Record<string, unknown>>(input: T) {
   return rest;
 }
 
-// 引擎配置的「测试连接」仍走后端探测通道，那条通道只认草稿：配置 id 与旧后端 id 不是
-// 同一个空间，不能把它当 id 传下去。行内测试没有草稿，先把这份配置读出来当草稿。
+// 探测通道只认草稿：共享面板带来的 id / useDraft 只是「行内测还是草稿测」的提示，
+// 不进请求。
+function testDraftInput<T extends Record<string, unknown>>(input: T) {
+  const rest = profileInput(input);
+  delete rest.id;
+  delete rest.useDraft;
+  return rest;
+}
+
+// 引擎配置的「测试连接」走后端探测通道，那条通道只认草稿。行内测试（共享面板带上配置
+// id、useDraft=false）没有草稿，先把这份配置读出来当草稿。
 async function testDraftFromProfile(
   id: number,
+  requestId: string,
 ): Promise<agent_backend_svc.TestBackendRequest> {
   const item = required(
     (
@@ -160,8 +165,6 @@ async function testDraftFromProfile(
     "Engine profile",
   );
   return new agent_backend_svc.TestBackendRequest({
-    id: 0,
-    useDraft: true,
     type: item.type,
     name: item.name,
     llmProviderKey: item.llmProviderKey,
@@ -180,6 +183,8 @@ async function testDraftFromProfile(
     hermesUrl: item.hermesUrl,
     hermesAuthProvider: item.hermesAuthProvider,
     hermesUserId: item.hermesUserId,
+    // 面板生成的 requestId 原样带上：取消测试按它找到这一次在跑的探测。
+    requestId,
   });
 }
 
@@ -187,8 +192,9 @@ async function draftTestRequest(
   input: Parameters<NonNullable<EngineSettingsPorts["testBackend"]>>[0],
 ): Promise<agent_backend_svc.TestBackendRequest> {
   const id = Number(input.id ?? 0);
-  if (id > 0 && input.useDraft !== true) return testDraftFromProfile(id);
-  return new agent_backend_svc.TestBackendRequest({ ...input, id: 0 });
+  if (id > 0 && input.useDraft !== true)
+    return testDraftFromProfile(id, String(input.requestId ?? ""));
+  return new agent_backend_svc.TestBackendRequest(testDraftInput(input));
 }
 
 // 「各设备上」：一份引擎配置在每台设备上能不能跑。判定只有 Go 那一份（dispatch_svc 调共享
@@ -233,14 +239,12 @@ function reachView(response: llm_provider_svc.ProviderReachResponse) {
 }
 
 /** Wails-only wiring for the shared engine UI. */
-export function createDesktopEngineSettingsPorts(
-  options: {
-    onRuntimeDeviceState?: (listener: (payload: unknown) => void) => () => void;
-  } = {},
-): EngineSettingsPorts {
+export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
   return {
     canEditEnvJSON: true,
     canCreateBuiltin: true,
+    // 桌面端自己就是一台设备：Hermes 登录、OpenClaw token 等凭据都落在本机。
+    hasLocalDevice: true,
     async listProviders() {
       return ((await ListLLMProviders()).items ?? []).map(providerView);
     },
@@ -483,10 +487,10 @@ export function createDesktopEngineSettingsPorts(
       const response = await TestAgentBackend(await draftTestRequest(input));
       return emptyTestResult(response.ok, response.message, response.latencyMs);
     },
-    async resolveBackendCLIPath(backendType, deviceId) {
+    async resolveBackendCLIPath(backendType) {
       return ResolveAgentBackendCLIPath({
         type: backendType,
-        deviceId,
+        deviceId: "",
       } as agent_backend_svc.ResolveCLIPathRequest);
     },
     async cancelBackendTest(requestId) {
@@ -522,11 +526,7 @@ export function createDesktopEngineSettingsPorts(
     async testOpenClawBackend(input, token) {
       const response = await TestOpenClawEngineProfile(
         Number(input.id ?? 0),
-        new agent_backend_svc.TestBackendRequest({
-          ...profileInput(input),
-          id: 0,
-          useDraft: true,
-        }),
+        new agent_backend_svc.TestBackendRequest(testDraftInput(input)),
         token,
       );
       return {
@@ -536,31 +536,27 @@ export function createDesktopEngineSettingsPorts(
         grantedScopes: response.grantedScopes ?? [],
       };
     },
-    async listHermesAuthProviders(url, deviceId) {
+    // 凭据只存在本机上：Hermes 与凭据状态的几个绑定一律按本机（deviceId 为空）。
+    async listHermesAuthProviders(url) {
       const response = await ListHermesAuthProviders(
         new agent_backend_svc.ListHermesAuthProvidersRequest({
           url,
-          deviceId: deviceId ?? "",
+          deviceId: "",
         }),
       );
       return response.providers ?? [];
     },
     async loginHermesBackend(input) {
       const response = await LoginHermesBackend(
-        new agent_backend_svc.LoginHermesRequest({
-          ...input,
-          deviceId: input.deviceId ?? "",
-        }),
+        new agent_backend_svc.LoginHermesRequest({ ...input, deviceId: "" }),
       );
       return { provider: response.provider, userId: response.userId };
     },
     async logoutHermesBackend(input) {
       await LogoutHermesBackend(
         new agent_backend_svc.LogoutHermesRequest({
-          // 引擎配置 id 与旧后端 id 不是同一个空间：只按 URL 退出登录。
-          id: 0,
-          url: input.url ?? "",
-          deviceId: input.deviceId ?? "",
+          url: input.url,
+          deviceId: "",
         }),
       );
     },
@@ -570,7 +566,7 @@ export function createDesktopEngineSettingsPorts(
           type: input.type,
           syncId: input.syncId ?? "",
           hermesUrl: input.hermesUrl ?? "",
-          deviceId: input.deviceId ?? "",
+          deviceId: "",
         }),
       );
       return {
@@ -583,18 +579,5 @@ export function createDesktopEngineSettingsPorts(
     async gatewayStatus() {
       return (await GetGatewayStatus()) as unknown as Record<string, unknown>;
     },
-    async localDeviceFingerprint() {
-      return await RemoteDeviceFingerprint();
-    },
-    async listAccountDevices() {
-      return await ServerListDevices();
-    },
-    async listRuntimeDevices() {
-      return await RemoteDeviceList();
-    },
-    async listRuntimeDeviceProviders(deviceID) {
-      return await RemoteDeviceListProviders(deviceID);
-    },
-    onRuntimeDeviceState: options.onRuntimeDeviceState,
   };
 }

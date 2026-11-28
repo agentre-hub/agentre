@@ -82,13 +82,8 @@ export type ModelTargetPickerProps = {
   // 远端且为 false 时禁用所有 fixed-model 选项，避免旧 daemon 静默降级为默认模型；
   // 本机 / 未传 → 默认 true（不限制）。
   supportsFixedModel?: boolean;
-  // remoteCatalog：目标执行设备的 daemon 目录（task 6 决策 12，远端可运行事实源）。
-  // 未传 = 本机（不启用远端门控）。传了以后，desktop 目录里在 daemon 上不存在的
-  // Provider/Model 被禁用并标注「需同步」，绝不保存一个未经验证的远端目标。
-  remoteCatalog?: PickerProvider[];
   // deviceLabel：目标执行设备的人读名字。传了以后弹层顶部说明「在该设备上执行、以该设备
-  // 的配置为准」，并给设备上已有的供应商组打标记；未传（本机 / 消费方还没解析出名字）
-  // 时整块不渲染。
+  // 的配置为准」；未传（本机 / 消费方还没解析出名字）时整块不渲染。
   deviceLabel?: string;
   // specialSublabel：顶部特殊项的解析结果副行（chat/route 由消费方解析后传入，
   // 写出「供应商 · 模型」或「跟随该 Agent 绑定的供应商」）。backend 场景未传时
@@ -140,7 +135,6 @@ export function ModelTargetPicker({
   openOnMount = false,
   invalid = false,
   supportsFixedModel = true,
-  remoteCatalog,
   deviceLabel,
   specialSublabel,
   specialIcon,
@@ -172,13 +166,12 @@ export function ModelTargetPicker({
     catalog,
     invalid,
     supportsFixedModel,
-    remoteCatalog,
     specialSublabel,
     openOnMount,
     focusSearchOnOpen: presentation !== "sheet",
     t,
   });
-  const { compatible, flatOptions, remoteByKey, remoteGated } = picker;
+  const { compatible, flatOptions } = picker;
 
   const triggerText = triggerLabel ?? picker.selectedLabel;
 
@@ -331,11 +324,6 @@ export function ModelTargetPicker({
             selected={selected}
             scenario={scenario}
             SpecialIcon={picker.SpecialIcon}
-            // `remoteGated` 为真即蕴含 remoteByKey 非空；写成可选链只是因为
-            // 别名收窄跨不进这个闭包。
-            isProviderOnDevice={(providerKey) =>
-              remoteGated && !!remoteByKey?.has(providerKey)
-            }
             onActivate={picker.setActiveIndex}
             onSelect={picker.handlePick}
           />

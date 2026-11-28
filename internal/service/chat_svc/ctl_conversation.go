@@ -33,7 +33,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/ipc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -441,7 +440,7 @@ func (s *chatSvc) resolveCtlOverrides(ctx context.Context, be *agent_backend_ent
 			return ctlModelTarget{}, &CtlOverrideError{Flag: "cli-model", Value: o.CLIModel,
 				Reason: "this backend runs on a provider; use --model <provider>/<model>"}
 		}
-		if !exec_target_svc.BackendTargetsRemote(be) {
+		if !backendTargetsRemote(be) {
 			if _, ok := agentruntime.RuntimeFor(agent_backend_entity.BackendType(be.Type)).(agentruntime.CLIModelSetter); !ok {
 				return ctlModelTarget{}, &CtlOverrideError{Flag: "cli-model", Value: o.CLIModel,
 					Reason: "this backend has no CLI model choice"}

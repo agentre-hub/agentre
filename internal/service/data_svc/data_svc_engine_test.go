@@ -84,8 +84,6 @@ func TestExport_Organization_CarriesEngineRefsThroughSharedExportKeys(t *testing
 		ExecConstraintJSON: `{"mode":"labels","labels":["gpu"]}`,
 		SkillGrantsRuntime: "codex", SkillGrantsJSON: `[{"id":"s"}]`,
 	}}, nil)
-	m.backends.EXPECT().List(gomock.Any()).Return(nil, nil)
-	m.execTargets.EXPECT().ListByAgents(gomock.Any(), gomock.Any()).Return(nil, nil)
 
 	Convey("organization + engine-profiles 共用同一份 exportKey", t, func() {
 		res, err := m.svc.Export(m.ctx, &data_svc.ExportRequest{
@@ -149,7 +147,6 @@ func TestPreviewImport_EngineProfileConflictsByName(t *testing.T) {
 	e := setupEngineMocks(t)
 	m.providers.EXPECT().List(gomock.Any()).Return(nil, nil)
 	m.devices.EXPECT().List(gomock.Any()).Return(nil, nil)
-	m.backends.EXPECT().List(gomock.Any()).Return(nil, nil)
 	m.depts.EXPECT().List(gomock.Any()).Return(nil, nil)
 	e.profiles.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.EngineProfile{
 		{ID: 3, Type: "codex", Name: "Codex"}}, nil)
@@ -176,7 +173,6 @@ func TestApplyImport_EngineProfilesAndRefsLandThroughNarrowSetters(t *testing.T)
 	e := setupEngineMocks(t)
 	m.providers.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
 	m.devices.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
-	m.backends.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
 	m.depts.EXPECT().List(gomock.Any()).Return(nil, nil)
 	e.profiles.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
 
@@ -195,7 +191,6 @@ func TestApplyImport_EngineProfilesAndRefsLandThroughNarrowSetters(t *testing.T)
 	m.agents.EXPECT().ListByDepartment(gomock.Any(), int64(100)).Return(nil, nil)
 	m.agents.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, a *agent_entity.Agent) error { a.ID = 200; return nil })
-	m.execTargets.EXPECT().Replace(gomock.Any(), int64(200), gomock.Any()).Return(nil)
 	var settings *agent_entity.Agent
 	m.agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, a *agent_entity.Agent) error { settings = a; return nil })
@@ -238,12 +233,10 @@ func TestApplyImport_AgentReferencingEngineOutsideTheBundle_LandsWithoutEngine(t
 	setupEngineMocks(t)
 	m.providers.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
 	m.devices.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
-	m.backends.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
 	m.depts.EXPECT().List(gomock.Any()).Return(nil, nil)
 	m.agents.EXPECT().ListByDepartment(gomock.Any(), int64(0)).Return(nil, nil)
 	m.agents.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, a *agent_entity.Agent) error { a.ID = 200; return nil })
-	m.execTargets.EXPECT().Replace(gomock.Any(), int64(200), gomock.Any()).Return(nil)
 	// 引用解析不出且没有别的执行设置：不写（没有 UpdateEngineSettings 期望）。
 	m.dbMock.ExpectBegin()
 	m.dbMock.ExpectCommit()
@@ -263,7 +256,6 @@ func TestApplyImport_ProviderReach_LandsThroughNarrowSetter(t *testing.T) {
 	m := setupDataSvcTest(t)
 	m.providers.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
 	m.devices.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
-	m.backends.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
 	m.depts.EXPECT().List(gomock.Any()).Return(nil, nil)
 	m.providers.EXPECT().CreateWithModels(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, p *llm_provider_entity.LLMProvider, _ any, _ string) error {
@@ -292,7 +284,6 @@ func TestApplyImport_DevicePrefsAndCLIPaths(t *testing.T) {
 	e := setupEngineMocks(t)
 	m.providers.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
 	m.devices.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
-	m.backends.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
 	m.depts.EXPECT().List(gomock.Any()).Return(nil, nil)
 	// 预览与应用各读一次本地。
 	e.prefs.EXPECT().List(gomock.Any()).Return([]*device_pref_entity.DevicePref{
@@ -331,5 +322,150 @@ func TestApplyImport_DevicePrefsAndCLIPaths(t *testing.T) {
 		So(createdPref.Labels(), ShouldResemble, []string{"gpu"})
 		So(createdPath.RuntimeType, ShouldEqual, "claudecode")
 		So(createdPath.CLIPath, ShouldEqual, "/opt/claude")
+	})
+}
+
+// TestApplyImport_GivenBundleFromBeforeEngineProfiles_ThenOldKeysAreIgnored 本轮之前导出的
+// 包还带着 agent-backends 范围、items.agentBackends 与成员的 execTargets。项目未发布，
+// 不做兼容转换：这些键原样忽略，包照常解析，其余内容（这里是成员）照常导入。
+func TestApplyImport_GivenBundleFromBeforeEngineProfiles_ThenOldKeysAreIgnored(t *testing.T) {
+	m := setupDataSvcTest(t)
+	setupEngineMocks(t)
+	// 预览两次（PreviewImport 一次、ApplyImport 内重跑一次）+ 应用各读一次。
+	m.providers.EXPECT().List(gomock.Any()).Return(nil, nil).Times(3)
+	m.devices.EXPECT().List(gomock.Any()).Return(nil, nil).Times(3)
+	m.depts.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
+	m.agents.EXPECT().ListByDepartment(gomock.Any(), int64(0)).Return(nil, nil)
+	m.agents.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, a *agent_entity.Agent) error { a.ID = 200; return nil })
+	m.dbMock.ExpectBegin()
+	m.dbMock.ExpectCommit()
+
+	raw := []byte(`{
+	  "format": "agentre-data-bundle", "version": 1,
+	  "scopes": ["agent-backends", "organization"],
+	  "items": {
+	    "agentBackends": [{"exportKey": "ab-1", "type": "claudecode", "name": "Local", "deviceId": "", "cliPath": "/opt/claude"}],
+	    "agents": [{"exportKey": "ag-1", "name": "Solo",
+	      "execTargets": [{"backendKey": "ab-1", "sortOrder": 0, "skillsJSON": "[]"}]}]
+	  }
+	}`)
+
+	Convey("旧包：预览只列出认识的条目，导入照常完成", t, func() {
+		pv, err := m.svc.PreviewImport(m.ctx, raw)
+		So(err, ShouldBeNil)
+		So(pv.Items, ShouldHaveLength, 1)
+		So(pv.Items[0].Scope, ShouldEqual, string(data_svc.ScopeOrganization))
+		So(pv.Items[0].Dangling, ShouldBeFalse)
+
+		res, err := m.svc.ApplyImport(m.ctx, &data_svc.ApplyImportRequest{Raw: raw, FallbackStrategy: data_svc.ActionCreate})
+		So(err, ShouldBeNil)
+		So(res.Counts["created"], ShouldEqual, 1)
+	})
+}
+
+// TestExportImport_EngineProfileRoundTrip_KeepsModelTargetAndStructuredRoutes 引擎配置的
+// 模型目标（provider_key + model_key）与 Claude 分档路由（结构化对象）经包往返不丢。
+func TestExportImport_EngineProfileRoundTrip_KeepsModelTargetAndStructuredRoutes(t *testing.T) {
+	mA := setupDataSvcTest(t)
+	eA := setupEngineMocks(t)
+	// 仓储 List 交回的是已解码的行（独占设置已摊到字段上）。
+	eA.profiles.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.EngineProfile{{
+		ID: 30, Type: "claudecode", Name: "Claude 分档",
+		LLMProviderKey: "anthropic-main", LLMModelKey: "anthropic-opus-01",
+		ModelRoutes: `{"OPUS":{"providerKey":"anthropic-main","modelKey":"anthropic-opus-01"},` +
+			`"HAIKU":{"providerKey":"anthropic-main","modelKey":"anthropic-haiku-01"}}`,
+	}}, nil)
+	exported, err := mA.svc.Export(mA.ctx, &data_svc.ExportRequest{Scopes: []string{string(data_svc.ScopeEngineProfiles)}})
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	mB := setupDataSvcTest(t)
+	eB := setupEngineMocks(t)
+	mB.providers.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
+	mB.devices.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
+	mB.depts.EXPECT().List(gomock.Any()).Return(nil, nil)
+	eB.profiles.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
+	var got *agent_backend_entity.EngineProfile
+	eB.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, p *agent_backend_entity.EngineProfile) error { got = p; p.ID = 100; return nil })
+	mB.dbMock.ExpectBegin()
+	mB.dbMock.ExpectCommit()
+
+	Convey("引擎配置往返", t, func() {
+		_, err := mB.svc.ApplyImport(mB.ctx, &data_svc.ApplyImportRequest{Raw: exported.JSON, FallbackStrategy: data_svc.ActionCreate})
+		So(err, ShouldBeNil)
+		So(got, ShouldNotBeNil)
+		So(got.LLMProviderKey, ShouldEqual, "anthropic-main")
+		So(got.LLMModelKey, ShouldEqual, "anthropic-opus-01")
+		routes, err := agent_backend_entity.ParseModelRoutes(got.ModelRoutes)
+		So(err, ShouldBeNil)
+		So(routes, ShouldResemble, map[string]agent_backend_entity.ModelRouteTarget{
+			"OPUS":  {ProviderKey: "anthropic-main", ModelKey: "anthropic-opus-01"},
+			"HAIKU": {ProviderKey: "anthropic-main", ModelKey: "anthropic-haiku-01"},
+		})
+	})
+}
+
+// TestApplyImport_AgentOverwrite_WritesRowThenEngineSettingsThroughTheNarrowSetter 覆盖已有
+// 成员：整行经 UpdateRow（不碰执行设置四列），执行设置随后经 UpdateEngineSettings 落下。
+func TestApplyImport_AgentOverwrite_WritesRowThenEngineSettingsThroughTheNarrowSetter(t *testing.T) {
+	m := setupDataSvcTest(t)
+	e := setupEngineMocks(t)
+	m.providers.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
+	m.devices.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
+	m.depts.EXPECT().List(gomock.Any()).Return(nil, nil)
+	e.profiles.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
+	e.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, p *agent_backend_entity.EngineProfile) error { p.ID = 55; return nil })
+	m.agents.EXPECT().ListByDepartment(gomock.Any(), int64(0)).
+		Return([]*agent_entity.Agent{{ID: 20, Name: "Lead"}}, nil)
+	var settings *agent_entity.Agent
+	gomock.InOrder(
+		m.agents.EXPECT().UpdateRow(gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ context.Context, a *agent_entity.Agent) error {
+				So(a.ID, ShouldEqual, 20)
+				So(a.Description, ShouldEqual, "new")
+				return nil
+			}),
+		m.agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ context.Context, a *agent_entity.Agent) error { settings = a; return nil }),
+	)
+	m.dbMock.ExpectBegin()
+	m.dbMock.ExpectCommit()
+
+	raw, _ := json.Marshal(data_svc.BundleV1{
+		Format: data_svc.BundleFormat, Version: 1,
+		Scopes: []string{string(data_svc.ScopeEngineProfiles), string(data_svc.ScopeOrganization)},
+		Items: data_svc.BundleItems{
+			EngineProfiles: []data_svc.BundleEngineProfile{{ExportKey: "ep-a", Type: "codex", Name: "Codex"}},
+			Agents: []data_svc.BundleAgent{{
+				ExportKey: "ag-lead", Name: "Lead", Description: "new", EngineKey: "ep-a",
+				SkillGrantsRuntime: "codex", SkillGrantsJSON: `[{"id":"a@b","enabled":true}]`,
+			}},
+		},
+	})
+	Convey("覆盖成员带上执行设置", t, func() {
+		res, err := m.svc.ApplyImport(m.ctx, &data_svc.ApplyImportRequest{
+			Raw:              raw,
+			Actions:          map[string]data_svc.ItemAction{"organization:ag-lead": data_svc.ActionOverwrite},
+			FallbackStrategy: data_svc.ActionCreate,
+		})
+		So(err, ShouldBeNil)
+		So(res.Counts["overwrote"], ShouldEqual, 1)
+		So(settings.EngineProfileID, ShouldEqual, 55)
+		So(settings.SkillGrantsRuntime, ShouldEqual, "codex")
+		So(settings.SkillGrantsJSON, ShouldEqual, `[{"id":"a@b","enabled":true}]`)
+	})
+}
+
+// TestExport_GivenRetiredAgentBackendsScope_ThenRejected 导出不再有 agent-backends 范围：
+// 只有导入旧包时才放过它。
+func TestExport_GivenRetiredAgentBackendsScope_ThenRejected(t *testing.T) {
+	m := setupDataSvcTest(t)
+	Convey("导出请求 agent-backends 报未知范围", t, func() {
+		_, err := m.svc.Export(m.ctx, &data_svc.ExportRequest{Scopes: []string{"agent-backends"}})
+		So(err, ShouldNotBeNil)
 	})
 }

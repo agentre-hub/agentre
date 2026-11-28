@@ -156,8 +156,8 @@ func (projectAdapter) dependentsOnClaim(ctx context.Context, syncID string) ([]r
 // projectRefHolders 报出挂在某个项目下的两样东西：它的路径记录与成员关系。
 // 删项目时它们跟着落墓碑（R6），项目第一次拿到身份时它们跟着重发（R2）。
 //
-// 与 dependents 不是一回事：那一条是「只跟着本行的写入路径变化」的行（Agent 的
-// 执行目标）。成员关系与路径记录各有自己的写入路径，平时不随项目一起上行。
+// 与 dependents 不是一回事：那一条是「只跟着本行的写入路径变化」的行。成员关系与
+// 路径记录各有自己的写入路径，平时不随项目一起上行。
 func projectRefHolders(ctx context.Context, projectID int64) ([]relatedRow, error) {
 	out := make([]relatedRow, 0, 4)
 	locations, err := project_location_repo.ProjectLocation().ListByProject(ctx, projectID)

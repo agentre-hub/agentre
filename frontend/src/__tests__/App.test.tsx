@@ -332,7 +332,6 @@ function mockOrgData() {
       app: {
         App: {
           ...existing,
-          ListAgentBackends: vi.fn(() => Promise.resolve({ items: [] })),
           LoadOrg: vi.fn(() =>
             Promise.resolve({
               departments: [

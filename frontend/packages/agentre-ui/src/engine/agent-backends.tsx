@@ -1,15 +1,8 @@
 import * as React from "react";
 import { useUiTranslation as useTranslation } from "../i18n";
-import { ExternalLink, Loader2, Plus, Radar } from "lucide-react";
+import { ExternalLink, Loader2, Plus } from "lucide-react";
 import { toast } from "sonner";
 
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "../ui/dropdown-menu";
 import { Button } from "../ui/button";
 import {
   DialogShell,
@@ -18,20 +11,13 @@ import {
   DialogShellHeader,
 } from "../ui/dialog-shell";
 import { Input } from "../ui/input";
-import { StatusMark } from "../ui/status-mark";
 import { cn } from "../lib/utils";
 import { useTouch } from "../ui/touch";
 
-import {
-  accountDeviceOptions,
-  failureNotice,
-  messageFromError,
-  type DeviceOption,
-} from "./agent-backends-utils";
+import { failureNotice, messageFromError } from "./agent-backends-utils";
 import { agent_backend_svc, httpgateway } from "./port-bridge";
 import { useEngineSettingsBridge } from "./port-bridge";
 import type {
-  AccountDeviceView,
   EngineProfilePorts,
   EngineReferencesView,
   EngineSettingsPorts,
@@ -54,7 +40,6 @@ import {
 } from "./agent-backends-badges";
 import {
   ApprovalField,
-  CliPathField,
   DefaultPermissionModeField,
   EnvJsonField,
   HermesAuthFields,
@@ -65,7 +50,6 @@ import {
 } from "./agent-backends-fields";
 import {
   consumesAgentreProvider,
-  isCLIPathBackend,
   isCliBackend,
   reservedEnvKeysFor,
   supportsReasoningEffort,
@@ -81,12 +65,10 @@ import {
   type RouteTarget,
   type SandboxValue,
 } from "./agent-backends-shared";
-import { persistedDeviceIdForSelection } from "./device-identity";
 
-// BackendEditor 的实现分在 ./backend-editor/ 下：草稿整形与远端体检是纯函数，
-// 三族状态（CLI 探测 / 运行设备 / OpenClaw 字段）各自成 hook，字段组与两个弹窗是
-// 只吃 props 的组件。这里只留装配。
-import { DeviceField } from "./backend-editor/device-field";
+// BackendEditor 的实现分在 ./backend-editor/ 下：草稿整形是纯函数，CLI 探测 /
+// OpenClaw 字段 / 凭据状态各自成 hook，字段组与两个弹窗是只吃 props 的组件。这里只留
+// 装配。
 import { EngineProfileDevices } from "./engine-profile-devices";
 import {
   backendTestErrorMessage,
@@ -113,25 +95,17 @@ import {
 import type { EditorState } from "./backend-editor/editor-types";
 import { OpenClawSection } from "./backend-editor/openclaw-section";
 import { useBackendCredentialStatus } from "./backend-editor/use-credential-status";
-import {
-  inspectRemoteDraft,
-  remoteTargetIssueMessage,
-} from "./backend-editor/remote-draft-inspection";
 import { computeSaveValidation } from "./backend-editor/save-validation";
-import { useBackendDevices } from "./backend-editor/use-backend-devices";
 import { useCliProbes } from "./backend-editor/use-cli-probes";
 import { useOpenClawFields } from "./backend-editor/use-openclaw-fields";
-import { useRemoteProviderCatalog } from "./backend-editor/use-remote-provider-catalog";
 import { useCLIModels } from "./backend-editor/use-cli-models";
 import type { ListCliModels } from "./model-target-picker/cli-models";
 
 type AgentBackendsPanelProps = {
-  // CLI 目录的宿主查询端口，传输与设备路由不进入共享组件。
-  listCLIModels?: ListCliModels;
   onOpenLlmProviders?: () => void;
   onOpenProxySettings?: () => void;
-  // 页头由宿主渲染，面板把自己的页级操作（自动识别 / 新建后端）交进去：按钮要落在
-  // H1 行，而它们开的创建弹窗、扫描进行态仍归面板持有。
+  // 页头由宿主渲染，面板把自己的页级操作（新建引擎配置）交进去：按钮要落在 H1 行，
+  // 而它开的创建弹窗仍归面板持有。
   renderHeader?: (actions: React.ReactNode) => React.ReactNode;
   // 宿主在得知账号数据有同步变化时换一个新值：面板经端口重拉清单，已打开的编辑弹窗
   // 保留用户正在编辑的内容。首次挂载时的值不触发额外拉取。
@@ -140,16 +114,14 @@ type AgentBackendsPanelProps = {
   // 一层——list 只有清单，「编辑 / 换绑 / 新建」不再开弹窗而是以目标调 onSelect；
   // editor 只有 selectedId 指向的那张整屏编辑页（"new" 为新建），✕ 与保存成功后以
   // null 调 onSelect，目标不在清单里时同样以 null 调。不传 layer 时仍是今天的清单 +
-  // 编辑弹窗。宿主在两层之间保持同一个面板实例，编辑页读不到 CLI 路径而退回清单时，
-  // 清单上的失败提示条才留得住。
+  // 编辑弹窗。
   layer?: "list" | "editor";
   selectedId?: BackendEditorTarget | null;
   onSelect?: (target: BackendEditorTarget | null) => void;
   // 编辑弹窗的草稿保护，宿主显式开启：表单被改过之后点遮罩不关窗（Esc 与 × 照常）。
   // 不传时点遮罩照旧关窗。保存 / 同步供应商期间不可关闭与它无关，那是默认行为。
   guardDraft?: boolean;
-  // 引擎配置宿主：编辑框「各设备上」里点一台设备，宿主打开「设备」页并展开它。
-  // 缺席时那一节只读。
+  // 编辑框「各设备上」里点一台设备，宿主打开「设备」页并展开它。缺席时那一节只读。
   onOpenDevice?: (fingerprint: string) => void;
   // 宿主别处的「新建」入口（如组织页引擎选择弹层的「新建引擎配置」）：每个新值开一次
   // 新建编辑框，挂载时带着的值也算；同一个值不重开。不传则没有这条入口。
@@ -172,7 +144,6 @@ export function AgentBackendsPanel({
 }
 
 function AgentBackendsPanelBody({
-  listCLIModels,
   onOpenLlmProviders,
   onOpenProxySettings,
   renderHeader,
@@ -185,24 +156,19 @@ function AgentBackendsPanelBody({
   createRequest,
 }: AgentBackendsPanelProps) {
   const ports = useEngineSettingsPorts();
-  // 宿主接了 engineProfiles 端口 = 引擎配置形态：行上没有设备，不做 CLI 自动识别，
-  // 编辑框去掉「运行设备」「CLI 路径」、补「各设备上」。
+  // 引擎配置：行上没有设备，编辑框没有「运行设备」「CLI 路径」、末尾是「各设备上」。
   const engineProfiles = ports.engineProfiles;
-  const profileMode = engineProfiles !== undefined;
   const {
     CancelTestAgentBackend,
     ListAgentBackends,
     ListLLMProviders,
-    ScanAndCreateAgentBackends,
-    ServerListDevices,
     TestAgentBackend,
     TestOpenClawAgentBackend,
   } = useEngineSettingsBridge();
   const { t } = useTranslation();
-  // 宿主有没有「本机」这个指代对象，全靠 localDeviceFingerprint 端口在不在席
-  // （规格决策 4）。桌面端接了它：本地是一个可选项，页级扫描默认就扫本机；浏览器
-  // 没接：既没有「本地」项，扫描也必须先点名一台机器。
-  const hasLocalDevice = Boolean(ports.localDeviceFingerprint);
+  // 宿主自己是不是一台设备（桌面端）：凭据（Hermes 登录、OpenClaw token）只存在设备
+  // 本机上，只有这样的宿主能替本机操作它们。
+  const hasLocalDevice = ports.hasLocalDevice === true;
   const [backends, setBackends] = React.useState<Backend[]>([]);
   const visibleBackends = React.useMemo(() => {
     const supported = ports.supportedBackendTypes;
@@ -236,9 +202,6 @@ function AgentBackendsPanelBody({
     ({ backendId: number } & FailureNotice) | null
   >(null);
   const [testingId, setTestingId] = React.useState<number | null>(null);
-  const [scanning, setScanning] = React.useState(false);
-  // 页级扫描的候选机器；只有没有本机可扫的宿主才需要它。
-  const [scanTargets, setScanTargets] = React.useState<DeviceOption[]>([]);
   // 当前正在跑的 TestAgentBackend 的 requestId；用户点取消时拿它去后端 CancelTest。
   // 用 ref 而不是 state，避免 await TestAgentBackend 拿到的是闭包里的旧值。
   const testReqIdRef = React.useRef<string | null>(null);
@@ -271,16 +234,14 @@ function AgentBackendsPanelBody({
     );
   }
 
-  async function openEditor(backend: Backend, openBinding = false) {
+  function openEditor(backend: Backend, openBinding = false) {
     if (layer !== undefined) {
       // 整页档由宿主切到编辑层再开编辑器：「换绑定」的意图在这里记下，开页时带上。
       bindingIntentRef.current = openBinding ? backend.id : null;
       onSelect?.(backend.id);
       return;
     }
-    const cliPath =
-      (await ports.cliPath?.get(backend.syncId, backend.deviceId ?? "")) ?? "";
-    setEditor({ kind: "edit", backend, cliPath, openBinding });
+    setEditor({ kind: "edit", backend, openBinding });
   }
 
   function openCreate() {
@@ -303,13 +264,13 @@ function AgentBackendsPanelBody({
     setTestingId(backend.id);
     setRowTestFailure(null);
     try {
+      // 行内测试没有草稿：带上这份配置的 id，由宿主读出它再测。
       const request = {
         id: backend.id,
         useDraft: false,
         type: "",
         name: "",
         llmProviderKey: "",
-        cliPath: "",
         requestId,
       } as agent_backend_svc.TestBackendRequest;
       const res =
@@ -349,11 +310,7 @@ function AgentBackendsPanelBody({
     }
   }
 
-  // 扫的是哪台机器不能由巧合决定：没有本机可扫时，device 是用户当场点名的那台，
-  // 结论也就按 (设备, 类型) 来读——同一类型在别的机器上已有后端，不构成在这台上
-  // 跳过的理由（规格决策 13，跳过的判定在宿主侧）。
   async function handleSetAccountDefault(backend: Backend) {
-    if (!engineProfiles) return;
     try {
       await engineProfiles.setAccountDefault(backend.id);
     } catch (err) {
@@ -367,72 +324,6 @@ function AgentBackendsPanelBody({
       return;
     }
     await reload({ quiet: true });
-  }
-
-  async function handleAutoScan(device?: DeviceOption) {
-    if (scanning) return;
-    setScanning(true);
-    setFlash(null);
-    const onDevice = (text: string) =>
-      device
-        ? t("agentBackends.autoScan.onDevice", {
-            device: device.name,
-            message: text,
-          })
-        : text;
-    try {
-      const res = await ScanAndCreateAgentBackends(device?.value);
-      const results = res?.results ?? [];
-
-      const created = results.filter((r) => r.created);
-      const skipped = results.filter((r) => r.skipped);
-      const foundAny = results.some((r) => r.found);
-
-      if (created.length > 0) {
-        const createdNames = created.map((r) => r.name).join(", ");
-        if (skipped.length > 0) {
-          const skippedNames = skipped.map((r) => r.name).join(", ");
-          toast.success(
-            onDevice(
-              t("agentBackends.autoScan.partialFound", {
-                createdCount: created.length,
-                createdNames,
-                skippedCount: skipped.length,
-                skippedNames,
-              }),
-            ),
-          );
-        } else {
-          toast.success(
-            onDevice(
-              t("agentBackends.autoScan.created", {
-                count: created.length,
-                names: createdNames,
-              }),
-            ),
-          );
-        }
-        await reload();
-      } else if (skipped.length > 0) {
-        const names = skipped.map((r) => r.name).join(", ");
-        toast.success(
-          onDevice(
-            t("agentBackends.autoScan.skipped", {
-              count: skipped.length,
-              names,
-            }),
-          ),
-        );
-      } else if (!foundAny) {
-        setFlash({ text: onDevice(t("agentBackends.autoScan.nothingFound")) });
-      }
-    } catch (err) {
-      setFlash(
-        failureNotice(onDevice(t("agentBackends.flash.scanFailed")), err, t),
-      );
-    } finally {
-      setScanning(false);
-    }
   }
 
   const reload = React.useCallback(
@@ -511,7 +402,6 @@ function AgentBackendsPanelBody({
 
   // 整页档的编辑层：编辑器的开合跟着宿主给的 selectedId 走。同一个目标只装一次，
   // 后台刷新换掉清单数组时不重开（那会把正在填的表单换成一份新的初值）。
-  const getCliPath = ports.cliPath?.get;
   const pageTargetRef = React.useRef<BackendEditorTarget | null>(null);
   // 列表层上点的是「换绑定」而不是「编辑」：编辑页开出来时直接弹出模型选择器。
   const bindingIntentRef = React.useRef<number | null>(null);
@@ -536,107 +426,13 @@ function AgentBackendsPanelBody({
       onSelect?.(null);
       return;
     }
-    void (async () => {
-      let cliPath: string;
-      try {
-        cliPath =
-          (await getCliPath?.(backend.syncId, backend.deviceId ?? "")) ?? "";
-      } catch (err) {
-        // 读不到这台机器上的 CLI 路径覆盖就不开编辑页：按空值开的话，一次保存会把
-        // 原有的覆盖清掉。退回清单，由清单上的 flash 说明原因。
-        if (pageTargetRef.current !== backend.id) return;
-        pageTargetRef.current = null;
-        setFlash(
-          failureNotice(t("agentBackends.flash.cliPathReadFailed"), err, t),
-        );
-        onSelect?.(null);
-        return;
-      }
-      // 等待期间宿主换了目标：丢弃这次应答。
-      if (pageTargetRef.current !== backend.id) return;
-      setEditor({ kind: "edit", backend, cliPath, openBinding });
-    })();
-  }, [layer, selectedId, loading, visibleBackends, getCliPath, onSelect, t]);
+    setEditor({ kind: "edit", backend, openBinding });
+  }, [layer, selectedId, loading, visibleBackends, onSelect]);
 
-  // 没有本机可扫的宿主要先点名一台机器，候选就是账号里的执行端设备。
-  // 有本机的宿主不拉这份清单：桌面端的 ServerListDevices 内部会写库收编设备，
-  // 为了一个用不上的菜单在页面挂载时触发那次写入是没有道理的。
-  React.useEffect(() => {
-    if (hasLocalDevice) return;
-    let cancelled = false;
-    void (async () => {
-      const rows = await ServerListDevices().catch(
-        () => [] as AccountDeviceView[],
-      );
-      if (!cancelled) setScanTargets(accountDeviceOptions(rows ?? []));
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [ServerListDevices, hasLocalDevice]);
-
-  const scanButton = (
-    <Button
-      type="button"
-      size="sm"
-      variant="outline"
-      className="h-[30px] gap-1.5 px-3 text-xs"
-      onClick={hasLocalDevice ? () => void handleAutoScan() : undefined}
-      disabled={scanning}
-      title={t("agentBackends.autoScan.buttonTitle")}
-    >
-      {scanning ? (
-        <Loader2
-          className="size-3.5 animate-spin"
-          data-icon="inline-start"
-          aria-hidden="true"
-        />
-      ) : (
-        <Radar
-          className="size-3.5"
-          data-icon="inline-start"
-          aria-hidden="true"
-        />
-      )}
-      {scanning
-        ? t("agentBackends.autoScan.scanning")
-        : t("agentBackends.autoScan.button")}
-    </Button>
-  );
-
-  // 页级操作落在 H1 行。「新建后端」在空态下让位给空态自带的 CTA——全页始终只有一个
-  // 新建入口；「自动识别」恰恰在空态最有用，所以一直留在标题行。
+  // 页级操作落在 H1 行。「新建引擎配置」在空态下让位给空态自带的 CTA——全页始终只有
+  // 一个新建入口。
   const headerActions = (
     <>
-      {profileMode ? null : hasLocalDevice ? (
-        scanButton
-      ) : (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>{scanButton}</DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuLabel>
-              {t("agentBackends.autoScan.pickDevice")}
-            </DropdownMenuLabel>
-            {scanTargets.length === 0 ? (
-              <DropdownMenuItem disabled>
-                {t("agentBackends.device.noneAvailable")}
-              </DropdownMenuItem>
-            ) : (
-              scanTargets.map((device) => (
-                <DropdownMenuItem
-                  key={device.value}
-                  onSelect={() => void handleAutoScan(device)}
-                >
-                  {device.name}
-                  {device.online ? null : (
-                    <StatusMark state="offline" className="size-3" />
-                  )}
-                </DropdownMenuItem>
-              ))
-            )}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
       {loading || visibleBackends.length === 0 ? null : (
         <Button
           type="button"
@@ -646,9 +442,7 @@ function AgentBackendsPanelBody({
           onClick={openCreate}
         >
           <Plus data-icon="inline-start" aria-hidden="true" />
-          {profileMode
-            ? t("agentBackends.profile.add")
-            : t("agentBackends.page.add")}
+          {t("agentBackends.profile.add")}
         </Button>
       )}
     </>
@@ -659,10 +453,7 @@ function AgentBackendsPanelBody({
       <BackendEditor
         // 整页档里宿主可以直接从一个目标换到另一个，换目标就是换一张新表。
         key={editor.kind === "edit" ? editor.backend.id : editor.kind}
-        // 引擎配置的 id 与旧后端不是同一个空间：配置形态只走配置自己的目录端口。
-        listCLIModels={
-          profileMode ? engineProfiles.listCLIModels : listCLIModels
-        }
+        listCLIModels={engineProfiles.listCLIModels}
         state={editor}
         providers={providers}
         onClose={closeEditor}
@@ -678,17 +469,14 @@ function AgentBackendsPanelBody({
         addIsSandbox={ports.addIsSandbox}
         canCreateBuiltin={ports.canCreateBuiltin === true}
         supportedBackendTypes={ports.supportedBackendTypes}
-        // CLI 路径与 Gateway token 都是「只存在于那台机器上」的东西：前者是
-        // 按设备的可执行文件覆盖，后者进的是本机安全存储。宿主没有对应端口就
-        // 意味着它既写不进也读不回 —— 那就别把框摆出来让人白填一次。
-        canEditCliPath={Boolean(ports.cliPath)}
+        // Gateway token 是「只存在于那台机器上」的东西，进的是本机安全存储。宿主没有
+        // 对应端口就意味着它既写不进也读不回 —— 那就别把框摆出来让人白填一次。
         canEditOpenClawToken={Boolean(
           editor.kind === "edit"
             ? ports.updateOpenClawBackend
             : ports.createOpenClawBackend,
         )}
         hasLocalDevice={hasLocalDevice}
-        profileMode={profileMode}
         onOpenDevice={onOpenDevice}
         presentation={layer === "editor" ? "page" : "dialog"}
         guardDraft={guardDraft}
@@ -696,8 +484,8 @@ function AgentBackendsPanelBody({
     ) : null;
 
   if (layer === "editor") {
-    // 编辑页还没装上（清单在取、或这台机器的 CLI 路径在读）时占住整页：宿主在这一层
-    // 不画自己的页头，空着就是一块没有出口的白屏。
+    // 编辑页还没装上（清单在取）时占住整页：宿主在这一层不画自己的页头，空着就是一块
+    // 没有出口的白屏。
     return (
       editorNode ?? (
         <div className="flex items-center justify-center gap-2 px-4 py-6 text-xs text-muted-foreground">
@@ -730,23 +518,17 @@ function AgentBackendsPanelBody({
             <AgentBackendsEmptyState
               onCreate={openCreate}
               onOpenLlmProviders={onOpenLlmProviders}
-              engineProfile={profileMode}
             />
           ) : (
             <div
               role="list"
-              aria-label={
-                profileMode
-                  ? t("agentBackends.profile.listAriaLabel")
-                  : t("agentBackends.list.ariaLabel")
-              }
+              aria-label={t("agentBackends.profile.listAriaLabel")}
               className="flex min-w-0 flex-col"
             >
               {visibleBackends.map((b) => (
                 <BackendRow
                   key={b.id}
                   backend={b}
-                  hasLocalDevice={hasLocalDevice}
                   testing={testingId === b.id}
                   testDisabled={testingId !== null}
                   testFailure={
@@ -754,11 +536,10 @@ function AgentBackendsPanelBody({
                   }
                   onTest={() => handleTestRow(b)}
                   onCancelTest={handleCancelRow}
-                  onEdit={() => void openEditor(b)}
-                  onChangeBinding={() => void openEditor(b, true)}
+                  onEdit={() => openEditor(b)}
+                  onChangeBinding={() => openEditor(b, true)}
                   onDelete={() => setPendingDelete(b)}
                   touch={layer === "list"}
-                  engineProfile={profileMode}
                   onSetAccountDefault={() => void handleSetAccountDefault(b)}
                 />
               ))}
@@ -801,10 +582,8 @@ function BackendEditor({
   addIsSandbox,
   canCreateBuiltin,
   supportedBackendTypes,
-  canEditCliPath,
   canEditOpenClawToken,
   hasLocalDevice,
-  profileMode,
   onOpenDevice,
   presentation = "dialog",
   guardDraft = false,
@@ -820,11 +599,8 @@ function BackendEditor({
   addIsSandbox?: (backendSyncId: string) => Promise<void>;
   canCreateBuiltin: boolean;
   supportedBackendTypes?: readonly BackendType[];
-  canEditCliPath: boolean;
   canEditOpenClawToken: boolean;
   hasLocalDevice: boolean;
-  // 引擎配置形态：没有「运行设备」「CLI 路径」两个字段，编辑已有配置时末尾补「各设备上」。
-  profileMode: boolean;
   onOpenDevice?: (fingerprint: string) => void;
   // page：手机上的整屏编辑页（见 ./backend-editor/editor-page）；字段与保存同一份。
   presentation?: "dialog" | "page";
@@ -835,7 +611,6 @@ function BackendEditor({
   const {
     CancelTestAgentBackend,
     GetGatewayStatus,
-    RemoteDeviceListProviders,
     ResolveAgentBackendCLIPath,
     TestAgentBackend,
     TestOpenClawAgentBackend,
@@ -920,25 +695,9 @@ function BackendEditor({
   const loginHermesBackend = ports.loginHermesBackend;
   const logoutHermesBackend = ports.logoutHermesBackend;
   const openClaw = useOpenClawFields(editing);
-  const deviceState = useBackendDevices({
-    stateKind: state.kind,
-    hasLocalDevice,
-    initialDeviceId: editing?.deviceId ?? "",
-    bridge,
-    t,
-  });
-  const deviceId = deviceState.deviceId;
-  const remoteExecution = deviceState.remoteExecution;
-  // CLI 探测吃的是「当前选中的运行设备」，所以必须排在设备那一族之后。
   const cli = useCliProbes({
     stateKind: state.kind,
-    initialCliPath: state.kind === "edit" ? (state.cliPath ?? "") : "",
-    type,
-    deviceId,
-    backendSyncId: editing?.syncId,
-    getCliOverlay: ports.cliPath?.get,
     resolveCliPath: ResolveAgentBackendCLIPath,
-    t,
   });
   const cliModels = useCLIModels({
     backendId: editing?.id,
@@ -947,10 +706,8 @@ function BackendEditor({
     listCLIModels,
     configurationChanged:
       Boolean(editing) &&
-      (deviceId !== (editing?.deviceId ?? "") ||
-        cli.cliPath !== cli.storedCliPath ||
-        JSON.stringify(envEntries) !==
-          JSON.stringify(safeParseEnv(editing?.envJson ?? ""))),
+      JSON.stringify(envEntries) !==
+        JSON.stringify(safeParseEnv(editing?.envJson ?? "")),
   });
   const [advancedOpen, setAdvancedOpen] = React.useState(false);
   // 走服务端合并那条路的两个本地态：写成了没有、失败的原文。
@@ -986,34 +743,13 @@ function BackendEditor({
       : "";
   const effectiveLlmProviderKey = llmProviderKey || autoProviderKey;
 
-  // 没被用户敲过的名称跟着「设备 · 类型」走，省掉一次手输。
-  // 只有 CLI 引擎带设备前缀 —— 它们才能派到远端；内置 / 网关直接用类型名。
-  function defaultBackendName(bt: BackendType, dev: string): string {
-    // 引擎配置不属于某台设备：默认名就是运行时名（规格「引擎配置」）。
-    if (profileMode || !isCliBackend(bt))
-      return t(`agentBackends.backendType.${bt}.label`);
-    // 还没点名机器、宿主又没有本机可指代：名字里不塞一台不存在的机器。
-    if (dev === "" && !hasLocalDevice)
-      return t(`agentBackends.backendType.${bt}.label`);
-    const deviceName = deviceState.deviceDisplayName(dev);
-    return t("agentBackends.name.deviceDefault", {
-      device: deviceName,
-      name: t(`agentBackends.backendType.${bt}.shortLabel`),
-    });
-  }
-
-  function handleDeviceChange(nextDeviceId: string) {
-    deviceState.setDeviceId(nextDeviceId);
-    if (!nameTouchedRef.current) {
-      setName(defaultBackendName(type, nextDeviceId));
-    }
-  }
-
   function handleTypeChange(nextType: BackendType) {
     setSaveResult(null);
     setType(nextType);
+    // 没被用户敲过的名称跟着类型走，省掉一次手输。引擎配置不属于某台设备：默认名就是
+    // 运行时名（规格「引擎配置」）。
     if (!nameTouchedRef.current) {
-      setName(defaultBackendName(nextType, deviceId));
+      setName(t(`agentBackends.backendType.${nextType}.label`));
     }
     setLlmProviderKey("");
     setLlmModelKey("");
@@ -1035,28 +771,6 @@ function BackendEditor({
     setHermesUsername("");
     setHermesPassword("");
     setHermesAuthError("");
-    // 切类型时清空 cliPath，避免 claude / codex 两个不同的可执行文件串台。
-    cli.setCliPath("");
-    cli.setCliProbeMiss(null);
-    // create 模式下切到 CLI 类型要把识别到的路径自动填进去；用户随时可手改/清空。
-    // edit 模式不渲染选择器，所以这里不会跑；编辑场景只靠 Input 旁的「自动识别」按钮。
-    if (state.kind === "create" && isCLIPathBackend(nextType)) {
-      const probed = cli.cliProbes[nextType];
-      if (probed?.state === "installed") {
-        // 打开对话框时那一轮探测已经给出结论，直接复用 —— 远端设备上这能省掉一次真实往返，
-        // 而方向键换选项会逐个触发本函数，代价按键盘步数累加。
-        cli.setCliPath(probed.path);
-      } else if (probed?.state !== "missing") {
-        // 只有「还没探完 / 探测失败」才补一发；已知未安装就不用再问一次。
-        void (async () => {
-          // 新建流程的隐式自动填：静默吞错，远端不可达就当没识别到。
-          const path = await cli
-            .detectCLIPath(nextType, deviceId)
-            .catch(() => null);
-          if (path) cli.setCliPath(path);
-        })();
-      }
-    }
   }
 
   const cliBased = isCliBackend(type);
@@ -1072,14 +786,6 @@ function BackendEditor({
       mounted = false;
     };
   }, [GetGatewayStatus, cliBased]);
-
-  const { remoteSupportsFixedModel, remotePickerCatalog } =
-    useRemoteProviderCatalog({
-      stateKind: state.kind,
-      remoteDeviceID: deviceState.remoteDeviceID,
-      devices: deviceState.devices,
-      listRemoteProviders: RemoteDeviceListProviders,
-    });
 
   const reservedOffenders = React.useMemo(() => {
     const reserved = reservedEnvKeysFor(type);
@@ -1110,30 +816,23 @@ function BackendEditor({
     return "";
   }, [hermesUrl]);
 
-  // 三种否决（未选设备 / 已知但离线 / 不在账号内）在这里收敛成一个判据；Hermes
-  // 登录/登出/列提供方与 OpenClaw 存 token/测试都读它，而不是各自现算一遍。
-  const credentialDeviceGateReason = credentialDeviceGate({
-    hasLocalDevice,
-    deviceId,
-    selectedDeviceValue: deviceState.selectedDeviceValue,
-    localSelectValue: deviceState.localSelectValue,
-    deviceOptions: deviceState.deviceOptions,
-  });
+  // 凭据只存在设备本机上：Hermes 登录/登出/列提供方与 OpenClaw 存 token/测试都读这一个
+  // 判据，而不是各自现算一遍。
+  const credentialDeviceGateReason = credentialDeviceGate({ hasLocalDevice });
   const credentialGateNote = credentialGateMessage(
     credentialDeviceGateReason,
     t,
   );
-  // 打开编辑器或换绑设备时查一次凭据状态（spec 决策 7：状态不能靠同步字段猜）。
+  // 打开编辑器时查一次本机上的凭据状态（spec 决策 7：状态不能靠同步字段猜）。
   const credentialStatus = useBackendCredentialStatus({
     type,
     syncId: editing?.syncId ?? "",
     hermesQueryUrl: hermesAuthURL,
-    deviceId,
     gate: credentialDeviceGateReason,
     backendCredentialStatus: ports.backendCredentialStatus,
   });
   // 查询结果落地时把它当作真相覆盖掉「从同步字段猜的」初始值；重新登录/登出的
-  // 乐观更新发生在这次查询之后，不会被它翻回去（这次查询只在打开/换设备时重跑）。
+  // 乐观更新发生在这次查询之后，不会被它翻回去（这次查询只在打开 / 地址变化时重跑）。
   //
   // provider 只在「登录着」时由这一答说了算：登出态下那一格是登录表单的**输入**
   // （谁来签发这次登录），归零就把提供方目录刚选好的那一项抹了，而目录那条 effect
@@ -1166,7 +865,7 @@ function BackendEditor({
     let cancelled = false;
     setHermesProvidersLoading(true);
     setHermesProvidersError("");
-    void listHermesAuthProviders(hermesAuthURL, deviceId)
+    void listHermesAuthProviders(hermesAuthURL)
       .then((providers) => {
         if (cancelled) return;
         const rows = providers ?? [];
@@ -1193,7 +892,6 @@ function BackendEditor({
     type,
     hermesAuthURL,
     listHermesAuthProviders,
-    deviceId,
     credentialDeviceGateReason,
     t,
   ]);
@@ -1210,7 +908,6 @@ function BackendEditor({
         provider: hermesAuthProvider,
         username: hermesUsername,
         password: hermesPassword,
-        deviceId,
       });
       setHermesUserId(result.userId);
       if (result.provider) setHermesAuthProvider(result.provider);
@@ -1229,11 +926,7 @@ function BackendEditor({
     if (credentialDeviceGateReason !== "") return;
     setHermesAuthError("");
     try {
-      await logoutHermesBackend({
-        ...(editing ? { id: editing.id } : {}),
-        url: hermesAuthURL || hermesUrl.trim(),
-        deviceId,
-      });
+      await logoutHermesBackend({ url: hermesAuthURL || hermesUrl.trim() });
     } catch (err) {
       setHermesAuthError(hermesErrorMessage(err, t));
       return;
@@ -1247,10 +940,8 @@ function BackendEditor({
     return buildBackendDraft({
       type,
       name,
-      deviceId,
       llmProviderKey: effectiveLlmProviderKey,
       llmModelKey,
-      cliPath: cli.cliPath,
       routes,
       sandbox,
       approval,
@@ -1274,8 +965,8 @@ function BackendEditor({
   );
 
   // 「有没有草稿」：用户第一次动表单那一刻的表单内容是基线，之后与它不同才算有。
-  // 基线不取挂载那一刻 —— 运行设备、CLI 路径、默认名称都会在打开后自己填进来，
-  // 那些不是用户填的；改了又改回去也不算（没有东西会丢）。
+  // 基线不取挂载那一刻 —— 默认名称、凭据状态会在打开后自己填进来，那些不是用户填的；
+  // 改了又改回去也不算（没有东西会丢）。
   const draftFingerprint = JSON.stringify([
     buildDraft(),
     openClaw.token,
@@ -1291,31 +982,15 @@ function BackendEditor({
     if (touchedFingerprint === null) setTouchedFingerprint(draftFingerprint);
   }
 
-  function inspectDraft(draft: BackendDraft) {
-    return inspectRemoteDraft({
-      draft,
-      localFingerprint: deviceState.localFingerprint,
-      devices: deviceState.devices,
-      targetCatalog,
-      listRemoteProviders: RemoteDeviceListProviders,
-    });
-  }
-
   function saveDraft(draft: BackendDraft) {
     return saveBackendDraft({
       draft,
-      baseline: openedDraft && {
-        ...openedDraft,
-        cliPath: isCLIPathBackend(openedDraft.type)
-          ? cli.storedCliPath.trim()
-          : "",
-      },
+      baseline: openedDraft,
       state,
       editing,
       openClawToken: openClaw.token,
       clearOpenClawToken: openClaw.clearToken,
       bridge,
-      setCliOverlay: ports.cliPath?.set,
       onSaved,
       t,
     });
@@ -1447,16 +1122,7 @@ function BackendEditor({
     }
     setSubmitting(true);
     try {
-      const draft = buildDraft();
-      const inspection = await inspectDraft(draft);
-      if (inspection.targetIssue) {
-        setSaveResult({
-          kind: "err",
-          text: remoteTargetIssueMessage(inspection.targetIssue, t),
-        });
-        return;
-      }
-      await saveDraft(draft);
+      await saveDraft(buildDraft());
     } catch (err) {
       setSaveResult({
         kind: "err",
@@ -1477,7 +1143,6 @@ function BackendEditor({
     name,
     llmProviderKey: effectiveLlmProviderKey,
     llmModelKey,
-    cliPath: cli.cliPath,
     hermesUrl,
     openClawGatewayURL: openClaw.gatewayURL,
     targetCatalog,
@@ -1521,31 +1186,6 @@ function BackendEditor({
     </label>
   );
 
-  const deviceField = profileMode ? null : (
-    <DeviceField
-      type={type}
-      value={deviceState.selectedDeviceValue}
-      onSelect={(v) =>
-        handleDeviceChange(
-          persistedDeviceIdForSelection(
-            v,
-            deviceState.localSelectValue,
-            deviceState.localFingerprint,
-          ),
-        )
-      }
-      hasLocalDevice={hasLocalDevice}
-      deviceOptions={deviceState.deviceOptions}
-      selectedDeviceKnown={deviceState.selectedDeviceKnown}
-      deviceId={deviceId}
-      revokedFallbackName={
-        editing?.deviceName ||
-        deviceState.accountDeviceNames.get(deviceId) ||
-        t("agentBackends.device.revoked")
-      }
-    />
-  );
-
   const bindingField = consumesAgentreProvider(type) ? (
     <ModelBindingSection
       type={type}
@@ -1563,9 +1203,6 @@ function BackendEditor({
       catalog={targetCatalog}
       catalogLoading={catalogLoading}
       catalogError={catalogError}
-      executionLocation={remoteExecution ? deviceId : ""}
-      supportsFixedModel={remoteExecution ? remoteSupportsFixedModel : true}
-      remoteCatalog={remoteExecution ? remotePickerCatalog : undefined}
       routes={routes}
       onRoutesChange={setRoutes}
       customModel={defaultModel}
@@ -1573,13 +1210,6 @@ function BackendEditor({
       cliCatalog={cliModels.catalog}
       cliModelsLoading={cliModels.loading}
       onRefreshCLIModels={cliModels.refresh}
-      deviceLabel={
-        remoteExecution
-          ? deviceState.deviceOptions.find(
-              (device) => device.value === deviceId,
-            )?.name
-          : undefined
-      }
       resolvedMainTarget={resolvedMainTarget}
       openPickerOnMount={state.kind === "edit" && !!state.openBinding}
     />
@@ -1595,21 +1225,6 @@ function BackendEditor({
       gateMessage={credentialGateNote}
     />
   ) : null;
-
-  const cliPathField =
-    !profileMode && isCLIPathBackend(type) && canEditCliPath ? (
-      <CliPathField
-        type={type}
-        value={cli.cliPath}
-        onChange={(v) => {
-          cli.setCliPath(v);
-          if (cli.cliProbeMiss) cli.setCliProbeMiss(null);
-        }}
-        onDetect={cli.handleDetectCli}
-        detecting={cli.cliProbing}
-        missMessage={cli.cliProbeMiss}
-      />
-    ) : null;
 
   const hermesField =
     type === "hermes" ? (
@@ -1649,13 +1264,9 @@ function BackendEditor({
         value={defaultPermissionMode}
         onChange={setDefaultPermissionMode}
         stacked={presentation === "page"}
-        // 这颗提示问的是「跑这个 CLI 的是不是另一台机器上的 agentred」。桌面端
-        // 靠 remoteExecution 判；而**没有本机的宿主**（浏览器控制台）从不在本地
-        // 执行，选中的任何一台都是远端——那里 localFingerprint 恒为空，而
-        // resolveExecutionDevice 把空读作「还不知道自己是谁」（桌面端 RPC 未答），
-        // 于是 remoteExecution 恒假。只在这一处纠偏，不动执行目标与模型目录那几处
-        // 的口径：它们问的是别的问题，改口径会波及远端 Picker 的门控。
-        isRemote={remoteExecution || !hasLocalDevice}
+        // 这颗提示问的是「跑这个 CLI 的是不是另一台机器上的 agentred」。**没有本机的
+        // 宿主**（浏览器控制台）从不在本地执行，跑它的一定是别的机器。
+        isRemote={!hasLocalDevice}
         // 两条路，宿主有一条就摆按钮：改本地 entries（桌面端手里有 env_json），
         // 或调服务端合并（浏览器读不到 env_json）。后者要有 sync_id，所以只在
         // 编辑既有后端时算数——新建时那条后端还不存在，没得可合。
@@ -1709,16 +1320,7 @@ function BackendEditor({
   const summaryField = (
     <EffectiveConfigSummary
       type={type}
-      deviceName={
-        profileMode ? undefined : deviceState.deviceDisplayName(deviceId)
-      }
-      cliPath={
-        type === "hermes"
-          ? hermesUrl
-          : isCLIPathBackend(type) && !profileMode
-            ? cli.cliPath
-            : ""
-      }
+      endpoint={type === "hermes" ? hermesUrl : ""}
       resolvedMainTarget={resolvedMainTarget}
       customModel={defaultModel}
       routes={routes}
@@ -1758,29 +1360,25 @@ function BackendEditor({
     ) : null;
 
   // 只读的「各设备上」：已存在的配置才有设备情况可判（新建时还没有这份配置）。
-  const devicesField =
-    profileMode && editing ? (
-      <EngineProfileDevices
-        profileId={editing.id}
-        providerName={
-          (editing.llmProviderKey ?? "") !== ""
-            ? editing.llmProviderName || editing.llmProviderKey
-            : undefined
-        }
-        onOpenDevice={onOpenDevice}
-      />
-    ) : null;
+  const devicesField = editing ? (
+    <EngineProfileDevices
+      profileId={editing.id}
+      providerName={
+        (editing.llmProviderKey ?? "") !== ""
+          ? editing.llmProviderName || editing.llmProviderKey
+          : undefined
+      }
+      onOpenDevice={onOpenDevice}
+    />
+  ) : null;
 
   const credentialGateBlocked =
     (type === "hermes" || type === "openclaw") &&
     credentialDeviceGateReason !== "";
-  const editorTitle = profileMode
-    ? state.kind === "edit"
+  const editorTitle =
+    state.kind === "edit"
       ? t("agentBackends.profile.editTitle")
-      : t("agentBackends.profile.createTitle")
-    : state.kind === "edit"
-      ? t("agentBackends.editor.editTitle")
-      : t("agentBackends.editor.createTitle");
+      : t("agentBackends.profile.createTitle");
   // 字段只列一遍：弹窗按这个顺序平铺，整页档按 group 分进三组（组内保持同一顺序）。
   // 校验摘要不进组 —— 弹窗里它夹在字段中间，整页档压在分组之后。
   const fields: {
@@ -1790,9 +1388,7 @@ function BackendEditor({
   }[] = [
     { key: "type", node: typeField, group: "basics" },
     { key: "name", node: nameField, group: "basics" },
-    { key: "device", node: deviceField, group: "basics" },
     { key: "binding", node: bindingField, group: "basics" },
-    { key: "cliPath", node: cliPathField, group: "advanced" },
     { key: "hermes", node: hermesField, group: "basics" },
     { key: "permission", node: permissionField, group: "runtime" },
     { key: "codex", node: codexField, group: "runtime" },
@@ -2026,7 +1622,7 @@ function DeleteDialog({
   onError,
 }: {
   backend: Backend;
-  engineProfiles?: EngineProfilePorts;
+  engineProfiles: EngineProfilePorts;
   onCancel: () => void;
   onConfirmed: () => Promise<void> | void;
   onError: (failure: FailureNotice) => void;
@@ -2042,31 +1638,19 @@ function DeleteDialog({
       danger
     >
       <DialogShellHeader
-        title={
-          engineProfiles
-            ? t("agentBackends.profile.deleteDialog.title")
-            : t("agentBackends.deleteDialog.title")
-        }
-        subtitle={
-          engineProfiles
-            ? t("agentBackends.profile.deleteDialog.description", {
-                name: backend.name,
-              })
-            : t("agentBackends.deleteDialog.description", {
-                name: backend.name,
-              })
-        }
+        title={t("agentBackends.profile.deleteDialog.title")}
+        subtitle={t("agentBackends.profile.deleteDialog.description", {
+          name: backend.name,
+        })}
         danger
         onClose={onCancel}
       />
-      {engineProfiles ? (
-        <DialogShellBody>
-          <DeleteReferences
-            backendId={backend.id}
-            references={engineProfiles.references}
-          />
-        </DialogShellBody>
-      ) : null}
+      <DialogShellBody>
+        <DeleteReferences
+          backendId={backend.id}
+          references={engineProfiles.references}
+        />
+      </DialogShellBody>
       <DialogShellFooter>
         <Button
           type="button"

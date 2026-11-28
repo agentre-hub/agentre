@@ -91,9 +91,8 @@ func TestIssueList_LabelFilter(t *testing.T) {
 func TestIssueUpdate(t *testing.T) {
 	ctx, mock, repo := setupIssueRepo(t)
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE `issues` SET `agent_backend_id`=\\?,`agent_status`=\\?,`assignee_agent_id`=\\?,`body`=\\?,`closed_at`=\\?,`device_fingerprint`=\\?,`engine_profile_id`=\\?,`llm_model_key`=\\?,`llm_provider_key`=\\?,`position`=\\?,`project_id`=\\?,`session_id`=\\?,`stage`=\\?,`state`=\\?,`sync_id`=\\?,`title`=\\?,`updatetime`=\\? WHERE id = \\? AND status = \\?").
+	mock.ExpectExec("UPDATE `issues` SET `agent_status`=\\?,`assignee_agent_id`=\\?,`body`=\\?,`closed_at`=\\?,`device_fingerprint`=\\?,`engine_profile_id`=\\?,`llm_model_key`=\\?,`llm_provider_key`=\\?,`position`=\\?,`project_id`=\\?,`session_id`=\\?,`stage`=\\?,`state`=\\?,`sync_id`=\\?,`title`=\\?,`updatetime`=\\? WHERE id = \\? AND status = \\?").
 		WithArgs(
-			int64(11),                    // agent_backend_id
 			issue_entity.AgentStatusIdle, // agent_status
 			int64(3),                     // assignee_agent_id
 			"body",                       // body
@@ -124,7 +123,6 @@ func TestIssueUpdate(t *testing.T) {
 		State:             issue_entity.StateOpen,
 		AgentStatus:       issue_entity.AgentStatusIdle,
 		AssigneeAgentID:   3,
-		AgentBackendID:    11,
 		EngineProfileID:   21,
 		DeviceFingerprint: "sha256:laptop",
 		LLMProviderKey:    "openai",

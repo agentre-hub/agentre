@@ -12,7 +12,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/pty/remote"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 	"github.com/agentre-hub/agentre/internal/service/terminal_svc"
 )
 
@@ -25,26 +24,19 @@ func (a ptyBackendAdapter) Open(ctx context.Context, spec pty.Spec) (pty.Handle,
 	return a.be.Open(ctx, spec)
 }
 
-func resolveLocalCommandScope(
-	ctx context.Context,
-	req *exec_target_svc.ResolveLocalCommandScopeRequest,
-) (*exec_target_svc.LocalCommandScope, error) {
+func resolveLocalCommandScope(ctx context.Context, req *dispatch_svc.ScopeRequest) (*dispatch_svc.CommandScope, error) {
 	dispatcher := dispatch_svc.Dispatch()
 	if dispatcher == nil {
 		return nil, terminal_svc.ErrCommandScopeResolverNotInitialized
 	}
-	var scopeReq *dispatch_svc.ScopeRequest
-	if req != nil {
-		scopeReq = &dispatch_svc.ScopeRequest{SessionID: req.SessionID, AgentID: req.AgentID, ProjectID: req.ProjectID}
-	}
-	scope, err := dispatcher.ResolveLocalCommandScope(ctx, scopeReq)
+	scope, err := dispatcher.ResolveLocalCommandScope(ctx, req)
 	if err != nil {
 		return nil, err
 	}
 	if scope == nil {
 		return nil, terminal_svc.ErrCommandScopeUnavailable
 	}
-	return &exec_target_svc.LocalCommandScope{DeviceID: scope.DeviceID, Cwd: scope.Cwd}, nil
+	return scope, nil
 }
 
 type terminalDaemonClientBorrow func(
@@ -173,7 +165,7 @@ func newTerminalService(appCtx context.Context) *terminal_svc.Service {
 	) (*terminal_svc.CommandScope, error) {
 		scope, err := resolveLocalCommandScope(
 			ctx,
-			&exec_target_svc.ResolveLocalCommandScopeRequest{SessionID: req.SessionID},
+			&dispatch_svc.ScopeRequest{SessionID: req.SessionID},
 		)
 		if err != nil {
 			return nil, err

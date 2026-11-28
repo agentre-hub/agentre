@@ -155,7 +155,7 @@ func TestEngineProfileSvc_OpenClawToken(t *testing.T) {
 		}
 
 		resp, err := svc.TestOpenClaw(ctx, 34, &TestBackendRequest{
-			UseDraft: true, Type: string(agent_backend_entity.TypeOpenClaw), Name: "OpenClaw Local",
+			Type: string(agent_backend_entity.TypeOpenClaw), Name: "OpenClaw Local",
 			OpenClawGatewayURL: "ws://localhost:18789/", OpenClawAgentID: "other",
 			OpenClawDefaultModel: "anthropic/claude-sonnet-4-6",
 		}, "")

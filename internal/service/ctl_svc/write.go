@@ -50,7 +50,9 @@ func (h *ctlHandler) serveWrite(w http.ResponseWriter, r *http.Request, cred cre
 
 func (h *ctlHandler) planWrite(ctx context.Context, req *agentrewire.CtlWriteRequest) (*writePlan, error) {
 	kind, op := req.GetKind(), req.GetOp()
-	if _, ok := kindNames[kind]; !ok {
+	// 只写本执行者提供的资源类型（可写字段表就是这份清单）；wire 上还留着的
+	// CTL_KIND_BACKEND 与不认识的类型同样拒绝。
+	if _, ok := writableFields[kind]; !ok {
 		return nil, errUnknownKind(kind)
 	}
 	switch op {
@@ -70,7 +72,7 @@ func (h *ctlHandler) planWrite(ctx context.Context, req *agentrewire.CtlWriteReq
 		}
 		plan.write.Cur = cur
 	}
-	fields := append([]string(nil), req.GetFields()...)
+	fields := withoutRetiredFields(kind, req.GetFields())
 	nm := h.newNamer(ctx)
 	change := &agentrewire.CtlChange{Op: op, Kind: kind, Id: req.GetId()}
 	if op == agentrewire.CtlOp_CTL_OP_DELETE {

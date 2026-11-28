@@ -67,9 +67,6 @@
   "projectSettings": {
     "basic": {
       "localPath": "本地路径"
-    },
-    "members": {
-      "configureRemotePath": "⚠ 先去「远端路径」配置"
     }
   },
   "projects": {

@@ -34,7 +34,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/project_repo/mock_project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 	"github.com/agentre-hub/agentre/internal/service/memory_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 )
@@ -321,7 +320,7 @@ func newMemoryTurnEnv(t *testing.T) *memoryTurnEnv {
 			return &chat_entity.Session{ID: id, ConversationID: convID(id)}, nil
 		}).AnyTimes()
 	// 远端借出成功会把执行位置写到会话行,与本用例无关。
-	env.sessions.EXPECT().UpdateExecDaemon(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	env.sessions.EXPECT().UpdateExecDaemon(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 	prevSessions := chat_repo.Session()
 	chat_repo.RegisterSession(env.sessions)
 	t.Cleanup(func() { chat_repo.RegisterSession(prevSessions) })
@@ -363,8 +362,8 @@ func newMemoryTurnEnv(t *testing.T) *memoryTurnEnv {
 	transcript_repo.RegisterMessage(messages)
 	t.Cleanup(func() { transcript_repo.RegisterMessage(prevMessages) })
 
-	exec_target_svc.RegisterCwdResolver(func(context.Context, *chat_entity.Session) (string, error) { return "", nil })
-	t.Cleanup(func() { exec_target_svc.RegisterCwdResolver(nil) })
+	RegisterCwdResolver(func(context.Context, *chat_entity.Session) (string, error) { return "", nil })
+	t.Cleanup(func() { RegisterCwdResolver(nil) })
 	return env
 }
 
@@ -437,7 +436,7 @@ func visibleFor(agentID, projectID int64, tag string) *memory_svc.VisibleMemory 
 }
 
 func memoryAgent(id int64, enabled bool) *agent_entity.Agent {
-	return &agent_entity.Agent{ID: id, AgentBackendID: 12, PromptJSON: `["你是后端工程师。","先读代码再动手。"]`, MemoryEnabled: enabled}
+	return &agent_entity.Agent{ID: id, EngineProfileID: 12, PromptJSON: `["你是后端工程师。","先读代码再动手。"]`, MemoryEnabled: enabled}
 }
 
 const memoryAgentPrompt = "你是后端工程师。\n先读代码再动手。"

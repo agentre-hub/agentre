@@ -1189,6 +1189,35 @@ func TestPull_AdvancesCursorAcrossRuns(t *testing.T) {
 	assert.Equal(t, h.nowMs, st.LastSuccessAt)
 }
 
+// TestPull_GivenItemsOfKindsThisBuildNoLongerKnows_DropsThemAndKeepsPulling 在 server
+// 换钉之前，旧版 server 还会下发本端已删掉的对象类型（agent_backend /
+// agent_backend_cli / agent_exec_target）。它们落不了地，也不该进暂缓队列或「没能
+// 同步的改动」——那只会每一轮重试、30 天后再报一次失败；游标照常越过它们，同一页
+// 里认识的行照常落地。
+func TestPull_GivenItemsOfKindsThisBuildNoLongerKnows_DropsThemAndKeepsPulling(t *testing.T) {
+	h := newHarness(t, true)
+	h.transport.pages = []*syncwire.PullPage{{
+		Items: []syncwire.PullItem{
+			{Kind: "agent_backend", SyncID: "be-1", Version: 8, Payload: []byte(`{"type":"codex","name":"Old"}`)},
+			{Kind: "agent_backend_cli", SyncID: "ov-1", Version: 9, ScopeSyncID: "be-1",
+				AgentredFingerprint: "fp-1", Payload: []byte(`{"cli_path":"/opt/codex"}`)},
+			{Kind: "agent_exec_target", SyncID: "tgt-1", Version: 10, DeletedAt: 1},
+			{Kind: "project", SyncID: "p-1", Version: 11, Payload: []byte(`{"name":"A"}`)},
+		},
+		NextCursor: 11,
+	}}
+	ctx := context.Background()
+
+	require.NoError(t, h.svc.SyncOnce(ctx), "不认识的对象类型不该让这一轮失败")
+
+	assert.Equal(t, []string{"p-1@A"}, h.adapter.applied, "同一页里认识的行照常落地")
+	assert.Empty(t, h.inbound.rows, "不认识的对象类型不进暂缓队列")
+	assert.Empty(t, h.lost.rows, "也不进「没能同步的改动」")
+	st, err := h.svc.Status(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, int64(11), st.Cursor, "游标越过它们，下一轮不会再拉回来")
+}
+
 // TestPollIntervalIsThirtySeconds R3：下行按 30 秒周期轮询。
 // TestBackoff_GrowsOnFailureAndResetsOnSuccess R7/R16：「同步失败**按退避重试**」。
 // 轮询周期本身不变，退让体现在「失败后跳过几个周期」上——server 长时间不可达时

@@ -258,10 +258,9 @@ describe("成员", () => {
     );
   });
 
-  // 生产上 Agent 的 deviceID 是**指纹**（chat_svc: ExternalDeviceID(be.DeviceFingerprint)），
-  // 而 ProjectLocationList 的 deviceId 是配对表的数字 id。两边不是一个键，
-  // 所以判「这台机器配没配过路径」必须走 deviceFingerprint。
-  it("远端 Agent 的那台设备已经配了路径时，候选就该能选", async () => {
+  // 成员不再绑在某台设备上（规格 2026-11-25）：新会话在哪跑由派发算，加成员不再看
+  // 「那台设备配没配路径」。夹具故意带着旧载荷里的 deviceID，证明宿主不再读它。
+  it("Given 一名 Agent 旧载荷里带着一台没配路径的设备, When 打开加成员, Then 候选照常可选、不写「先配远端路径」", async () => {
     mockProject();
     appMocks.ListChatAgents.mockResolvedValue({
       agents: [
@@ -274,55 +273,13 @@ describe("成员", () => {
         },
       ],
     });
-    appMocks.RemoteDeviceList.mockResolvedValue([
-      {
-        id: 42,
-        name: "build-01",
-        online: true,
-        daemonFingerprint: "sha256:fp-42",
-      },
-    ]);
-    appMocks.ProjectLocationList.mockResolvedValue([
-      {
-        id: 1,
-        projectId: 1,
-        deviceId: "42",
-        deviceFingerprint: "sha256:fp-42",
-        path: "/srv/app",
-        deviceName: "build-01",
-        online: true,
-      },
-    ]);
 
     renderDrawer();
 
     fireEvent.click(await screen.findByTestId("project-member-add-open"));
     const candidate = await screen.findByTestId("project-member-add-7");
     expect(candidate).not.toBeDisabled();
-  });
-
-  it("远端 Agent 的那台设备还没配路径时，候选留在列表里并说出原因", async () => {
-    mockProject();
-    appMocks.ListChatAgents.mockResolvedValue({
-      agents: [
-        {
-          id: 7,
-          name: "Remote",
-          avatarColor: "agent-2",
-          deviceID: "sha256:fp-42",
-          online: true,
-        },
-      ],
-    });
-
-    renderDrawer();
-
-    // 候选收进了选人层（2026-08-27）：先把它打开。
-    fireEvent.click(await screen.findByTestId("project-member-add-open"));
-    const candidate = await screen.findByTestId("project-member-add-7");
-    // 静默消失比一行灰字更让人找不着北。
-    expect(candidate).toBeDisabled();
-    expect(candidate.closest("li")!.textContent).toContain(
+    expect(candidate.closest("li")!.textContent).not.toContain(
       "Configure Remote Paths first",
     );
   });
@@ -470,10 +427,10 @@ describe("本机那一行", () => {
 describe("远端设备那几行", () => {
   /**
    * 「机器与路径」那一节回答的是「这个项目在哪」，不是「账号里有哪些机器」——
-   * 所以包只直接列本机、已配路径的、以及**有成员在上面的**那几台。哪个成员绑在哪台
-   * 设备上只有宿主答得出（`ListChatAgents` 那一侧的 `deviceID`），这一格就是那个答案。
+   * 所以包只直接列本机与已配路径的那几台。成员不再绑在某台设备上（规格 2026-11-25），
+   * 宿主答不出「有成员在上面」，`hasMember` 不再给。
    */
-  it("成员就在那台设备上时它直接在列，不用先从「＋」里挑", async () => {
+  it("Given 成员旧载荷里带着那台设备的指纹, When 打开项目设置, Then 那台设备不因成员而直接在列，仍收在「＋」后面", async () => {
     appMocks.ProjectGet.mockResolvedValue({
       project: {
         color: "agent-1",
@@ -487,8 +444,6 @@ describe("远端设备那几行", () => {
       directMembers: [{ agentID: 7, agentName: "Remote" }],
       inheritedMembers: [],
     });
-    // Agent 的 deviceID 生产上是**指纹**，不是配对表的数字 id；夹具照生产形状来，
-    // 否则这条断言在真实数据下根本不成立（原先的 "42" 是个真机上不会出现的值）。
     appMocks.ListChatAgents.mockResolvedValue({
       agents: [
         {
@@ -510,9 +465,8 @@ describe("远端设备那几行", () => {
 
     renderDrawer();
 
-    expect(await screen.findByTestId("project-path-row-42")).toBeTruthy();
-    // 它已经在表里了，那颗「＋」也就没东西可挑。
-    expect(screen.queryByTestId("project-paths-add-open")).toBeNull();
+    await screen.findByTestId("project-paths-add-open");
+    expect(screen.queryByTestId("project-path-row-42")).toBeNull();
   });
 
   it("成员不在那台设备上时它收在「＋」后面 —— 八台 agentred 不该摊成八行空的", async () => {

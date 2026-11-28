@@ -17,7 +17,7 @@ import { useChatCLIModel } from "./use-chat-cli-model";
 
 const api = vi.hoisted(() => ({ list: vi.fn(), set: vi.fn() }));
 vi.mock("../../../../wailsjs/go/app/App", () => ({
-  ListCLIModels: api.list,
+  ListEngineProfileCLIModels: api.list,
   SetChatSessionCLIModel: api.set,
 }));
 
@@ -28,6 +28,57 @@ beforeEach(() => {
     effectiveModelId: "catalog-only",
   });
   api.set.mockResolvedValue({ mode: "fixed", value: "sonnet" });
+});
+describe("session CLI models by engine profile and device", () => {
+  it("Given a session pinned to engine profile 7 on a remote device, When the catalog loads, Then it asks that profile's CLI on that device", async () => {
+    const { result } = renderHook(() =>
+      useChatCLIModel({
+        engineProfileId: 7,
+        device: "sha256:build-box",
+        enabled: true,
+        sessionId: 42,
+        onChosen: vi.fn(),
+      }),
+    );
+    await waitFor(() =>
+      expect(result.current.cliModels?.models).toHaveLength(1),
+    );
+    expect(api.list).toHaveBeenCalledWith(
+      expect.objectContaining({
+        engineProfileId: 7,
+        device: "sha256:build-box",
+        refresh: false,
+      }),
+    );
+  });
+  it("Given a local session, When the catalog loads, Then it asks the profile's CLI on this machine", async () => {
+    renderHook(() =>
+      useChatCLIModel({
+        engineProfileId: 7,
+        enabled: true,
+        sessionId: 42,
+        onChosen: vi.fn(),
+      }),
+    );
+    await waitFor(() =>
+      expect(api.list).toHaveBeenCalledWith(
+        expect.objectContaining({ engineProfileId: 7, device: "" }),
+      ),
+    );
+  });
+  it("Given no engine profile, When rendered, Then no catalog is requested", async () => {
+    const { result } = renderHook(() =>
+      useChatCLIModel({
+        engineProfileId: 0,
+        enabled: true,
+        sessionId: 42,
+        onChosen: vi.fn(),
+      }),
+    );
+    await Promise.resolve();
+    expect(api.list).not.toHaveBeenCalled();
+    expect(result.current.cliModels?.models).toEqual([]);
+  });
 });
 describe("local session CLI models", () => {
   it("Given a session's previous model, When the CLI rejects a switch, Then the rejection goes to the host's onFailed instead of the popover and the pill and notice callback stay unchanged", async () => {
@@ -44,7 +95,7 @@ describe("local session CLI models", () => {
     const onFailed = vi.fn();
     function SessionModelPill() {
       const model = useChatCLIModel({
-        backendId: 7,
+        engineProfileId: 7,
         enabled: true,
         sessionId: 42,
         persistedMode: "fixed",
@@ -105,7 +156,7 @@ describe("local session CLI models", () => {
     const clear = vi.fn();
     const { result } = renderHook(() =>
       useChatCLIModel({
-        backendId: 7,
+        engineProfileId: 7,
         enabled: true,
         sessionId: 0,
         onChosen: clear,
@@ -131,7 +182,7 @@ describe("local session CLI models", () => {
     const onFailed = vi.fn();
     const { result } = renderHook(() =>
       useChatCLIModel({
-        backendId: 7,
+        engineProfileId: 7,
         enabled: true,
         sessionId: 42,
         onChosen: clear,
@@ -156,7 +207,7 @@ describe("local session CLI models", () => {
     const { result, rerender } = renderHook(
       ({ mode, value }: { mode: string; value: string }) =>
         useChatCLIModel({
-          backendId: 7,
+          engineProfileId: 7,
           enabled: true,
           sessionId: 42,
           persistedMode: mode,

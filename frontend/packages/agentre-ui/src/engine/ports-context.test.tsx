@@ -33,6 +33,11 @@ function createPorts(
     createBackend: vi.fn(),
     updateBackend: vi.fn(),
     deleteBackend: vi.fn(),
+    engineProfiles: {
+      references: vi.fn().mockResolvedValue({ agents: [], departments: [] }),
+      setAccountDefault: vi.fn(),
+      deviceStatus: vi.fn().mockResolvedValue([]),
+    },
     ...overrides,
   };
 }

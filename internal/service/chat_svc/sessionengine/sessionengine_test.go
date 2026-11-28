@@ -22,25 +22,21 @@ import (
 
 type repos struct {
 	profiles *mock_agent_backend_repo.MockEngineProfileRepo
-	backends *mock_agent_backend_repo.MockAgentBackendRepo
 }
 
 func setup(t *testing.T) repos {
 	t.Helper()
 	ctrl := gomock.NewController(t)
-	r := repos{
-		profiles: mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl),
-		backends: mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl),
-	}
-	prevProfiles, prevBackends := agent_backend_repo.EngineProfile(), agent_backend_repo.AgentBackend()
+	r := repos{profiles: mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)}
+	prevProfiles := agent_backend_repo.EngineProfile()
 	agent_backend_repo.RegisterEngineProfile(r.profiles)
-	agent_backend_repo.RegisterAgentBackend(r.backends)
-	t.Cleanup(func() {
-		agent_backend_repo.RegisterEngineProfile(prevProfiles)
-		agent_backend_repo.RegisterAgentBackend(prevBackends)
-	})
+	t.Cleanup(func() { agent_backend_repo.RegisterEngineProfile(prevProfiles) })
 	sessionengine.RegisterEffective(nil)
-	t.Cleanup(func() { sessionengine.RegisterEffective(nil) })
+	sessionengine.RegisterEffectiveBatch(nil)
+	t.Cleanup(func() {
+		sessionengine.RegisterEffective(nil)
+		sessionengine.RegisterEffectiveBatch(nil)
+	})
 	return r
 }
 
@@ -67,7 +63,7 @@ func requireCode(t *testing.T, err error, want int) {
 func TestPinned_GivenMigratedSessionOnDeviceD_ThenResumesOnDWithSameSettings(t *testing.T) {
 	r := setup(t)
 	ctx := context.Background()
-	sess := &chat_entity.Session{ID: 7, EngineProfileID: 31, ExecAgentBackendID: 52, ExecDeviceID: 4, ExecDeviceFingerprint: deviceD}
+	sess := &chat_entity.Session{ID: 7, EngineProfileID: 31, ExecDeviceID: 4, ExecDeviceFingerprint: deviceD}
 	r.profiles.EXPECT().FindAnyStatus(ctx, int64(31)).Return(codexProfile(consts.ACTIVE), nil)
 
 	be, ok, err := sessionengine.Pinned(ctx, sess)
@@ -80,21 +76,6 @@ func TestPinned_GivenMigratedSessionOnDeviceD_ThenResumesOnDWithSameSettings(t *
 	assert.Equal(t, "high", be.ReasoningEffort)
 	assert.Equal(t, "workspace-write", be.Sandbox)
 	assert.Equal(t, "on-request", be.Approval)
-}
-
-// Given 迁移前钉在 backend X、设备列为空（旧本机钉档只写档不写设备）的会话，When 续接，Then
-// 设备取 X 那一行所在的设备 —— 与 dispatch_svc 会话作用域同一口径。
-func TestPinned_GivenMigratedSessionWithoutDeviceColumn_ThenUsesLegacyBackendDevice(t *testing.T) {
-	r := setup(t)
-	ctx := context.Background()
-	sess := &chat_entity.Session{ID: 8, EngineProfileID: 31, ExecAgentBackendID: 52}
-	r.profiles.EXPECT().FindAnyStatus(ctx, int64(31)).Return(codexProfile(consts.ACTIVE), nil)
-	r.backends.EXPECT().Find(ctx, int64(52)).Return(&agent_backend_entity.AgentBackend{ID: 52, DeviceFingerprint: deviceD}, nil)
-
-	be, ok, err := sessionengine.Pinned(ctx, sess)
-	require.NoError(t, err)
-	require.True(t, ok)
-	assert.Equal(t, deviceD, be.DeviceFingerprint)
 }
 
 // Given 钉住的引擎配置已被删除，When 续接，Then 按它最后的设置继续（不报错、不换配置）。
@@ -120,24 +101,6 @@ func TestPinned_GivenMissingProfile_ThenEngineProfileNotFound(t *testing.T) {
 	requireCode(t, err, code.EngineProfileNotFound)
 }
 
-// Given 只有旧执行目标档（agrctl --backend / 旧派发写下的）且那一行还在，Then 原样用那一行；
-// 那一行已不在时视为没钉。
-func TestPinned_GivenLegacyBackendPin(t *testing.T) {
-	r := setup(t)
-	ctx := context.Background()
-	legacy := &agent_backend_entity.AgentBackend{ID: 52, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: deviceD}
-	r.backends.EXPECT().Find(ctx, int64(52)).Return(legacy, nil)
-	be, ok, err := sessionengine.Pinned(ctx, &chat_entity.Session{ID: 11, ExecAgentBackendID: 52})
-	require.NoError(t, err)
-	require.True(t, ok)
-	assert.Same(t, legacy, be)
-
-	r.backends.EXPECT().Find(ctx, int64(53)).Return(nil, nil)
-	_, ok, err = sessionengine.Pinned(ctx, &chat_entity.Session{ID: 12, ExecAgentBackendID: 53})
-	require.NoError(t, err)
-	assert.False(t, ok)
-}
-
 // Given 还没跑过第一轮的会话，When 只读读者要它的后端，Then 是成员此刻生效的配置在本机的
 // 视图，且不碰任何钉住相关的仓储；没有生效配置时为 nil。
 func TestForSession_GivenUnpinnedSession_ThenMemberEffectiveEngine(t *testing.T) {
@@ -158,4 +121,140 @@ func TestForSession_GivenUnpinnedSession_ThenMemberEffectiveEngine(t *testing.T)
 	assert.Equal(t, "model-x", be.LLMModelKey)
 	assert.Empty(t, be.DeviceFingerprint)
 	assert.Zero(t, be.ID, "视图不是 agent_backends 的一行")
+}
+
+// Given 钉住引擎配置但设备列为空的会话（第一轮落在本机），Then 视图在本机；FindAnyStatus 出错时
+// 报出错而不是当成没钉。
+func TestPinned_GivenProfileWithoutDeviceColumn_ThenLocal_AndRepoErrorSurfaces(t *testing.T) {
+	r := setup(t)
+	ctx := context.Background()
+	r.profiles.EXPECT().FindAnyStatus(ctx, int64(31)).Return(codexProfile(consts.ACTIVE), nil)
+	be, ok, err := sessionengine.Pinned(ctx, &chat_entity.Session{ID: 8, EngineProfileID: 31})
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Empty(t, be.DeviceFingerprint)
+
+	r.profiles.EXPECT().FindAnyStatus(ctx, int64(32)).Return(nil, assert.AnError)
+	_, ok, err = sessionengine.Pinned(ctx, &chat_entity.Session{ID: 9, EngineProfileID: 32})
+	require.Error(t, err)
+	assert.False(t, ok)
+}
+
+// Given 没钉引擎配置的会话（含 nil），Then Pinned 不碰仓储、ok=false。
+func TestPinned_GivenNoEngineProfile_ThenNotPinned(t *testing.T) {
+	setup(t)
+	ctx := context.Background()
+	for _, sess := range []*chat_entity.Session{nil, {ID: 12, ExecDeviceFingerprint: deviceD}} {
+		be, ok, err := sessionengine.Pinned(ctx, sess)
+		require.NoError(t, err)
+		assert.False(t, ok)
+		assert.Nil(t, be)
+	}
+}
+
+// Device 就是会话的设备列，空 = 本机。
+func TestDevice_IsTheSessionDeviceColumn(t *testing.T) {
+	ctx := context.Background()
+	got, err := sessionengine.Device(ctx, &chat_entity.Session{ExecDeviceFingerprint: deviceD})
+	require.NoError(t, err)
+	assert.Equal(t, deviceD, got)
+	got, err = sessionengine.Device(ctx, &chat_entity.Session{})
+	require.NoError(t, err)
+	assert.Empty(t, got)
+	got, err = sessionengine.Device(ctx, nil)
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
+// Given 已钉住的会话，When 只读读者要它的后端，Then 是钉住的那份在钉住的设备上，不看成员此刻
+// 生效的配置。
+func TestForSession_GivenPinnedSession_ThenPinnedProfileOnPinnedDevice(t *testing.T) {
+	r := setup(t)
+	ctx := context.Background()
+	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+		t.Fatal("已钉住的会话不该读成员生效的配置")
+		return nil, nil
+	})
+	r.profiles.EXPECT().FindAnyStatus(ctx, int64(31)).Return(codexProfile(consts.ACTIVE), nil)
+
+	be, err := sessionengine.ForSession(ctx, &chat_entity.Session{ID: 14, EngineProfileID: 31, ExecDeviceFingerprint: deviceD}, &agent_entity.Agent{ID: 5})
+	require.NoError(t, err)
+	assert.Equal(t, "model-x", be.LLMModelKey)
+	assert.Equal(t, deviceD, be.DeviceFingerprint)
+}
+
+// Given 设备列已有值、引擎配置还没钉的会话，Then 成员生效的配置落在那台设备上；生效解析出错时
+// 原样报出。
+func TestForSession_GivenUnpinnedSessionWithDeviceColumn_ThenEffectiveOnThatDevice(t *testing.T) {
+	setup(t)
+	ctx := context.Background()
+	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+		return codexProfile(consts.ACTIVE), nil
+	})
+	be, err := sessionengine.ForSession(ctx, &chat_entity.Session{ID: 15, ExecDeviceFingerprint: deviceD}, &agent_entity.Agent{ID: 5})
+	require.NoError(t, err)
+	assert.Equal(t, deviceD, be.DeviceFingerprint)
+
+	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+		return nil, assert.AnError
+	})
+	_, err = sessionengine.ForSession(ctx, &chat_entity.Session{ID: 15}, &agent_entity.Agent{ID: 5})
+	assert.ErrorIs(t, err, assert.AnError)
+}
+
+// View 把配置的设置原样摊成视图，设备取传进来的那台；nil 配置得 nil。
+func TestView_CopiesProfileSettingsAndSetsDevice(t *testing.T) {
+	be := sessionengine.View(codexProfile(consts.ACTIVE), deviceD)
+	require.NotNil(t, be)
+	assert.Zero(t, be.ID)
+	assert.Equal(t, deviceD, be.DeviceFingerprint)
+	assert.Equal(t, "prov-x", be.LLMProviderKey)
+	assert.Equal(t, "on-request", be.Approval)
+	assert.Nil(t, sessionengine.View(nil, deviceD))
+}
+
+// Given 接了批量口，When EffectiveAll，Then 一次调用交回整批（与成员数无关），不逐个走 Effective。
+func TestEffectiveAll_GivenBatchRegistered_ThenSingleBatchCall(t *testing.T) {
+	setup(t)
+	ctx := context.Background()
+	agents := []*agent_entity.Agent{{ID: 1}, {ID: 2}, {ID: 3}}
+	want := map[int64]*agent_backend_entity.EngineProfile{1: codexProfile(consts.ACTIVE)}
+	calls := 0
+	sessionengine.RegisterEffectiveBatch(func(_ context.Context, got []*agent_entity.Agent) (map[int64]*agent_backend_entity.EngineProfile, error) {
+		calls++
+		assert.Equal(t, agents, got)
+		return want, nil
+	})
+	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+		t.Fatal("接了批量口时不该逐个解析")
+		return nil, nil
+	})
+
+	got, err := sessionengine.EffectiveAll(ctx, agents)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+	assert.Equal(t, 1, calls)
+}
+
+// Given 没接批量口，When EffectiveAll，Then 逐个走 Effective，没有生效配置的成员不在结果里；
+// 任何一个出错就整体报错。
+func TestEffectiveAll_GivenNoBatch_ThenLoopsEffectiveSkippingNil(t *testing.T) {
+	setup(t)
+	ctx := context.Background()
+	p := codexProfile(consts.ACTIVE)
+	sessionengine.RegisterEffective(func(_ context.Context, a *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+		if a.ID == 1 {
+			return p, nil
+		}
+		return nil, nil
+	})
+	got, err := sessionengine.EffectiveAll(ctx, []*agent_entity.Agent{{ID: 1}, {ID: 2}, nil})
+	require.NoError(t, err)
+	assert.Equal(t, map[int64]*agent_backend_entity.EngineProfile{1: p}, got)
+
+	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+		return nil, assert.AnError
+	})
+	_, err = sessionengine.EffectiveAll(ctx, []*agent_entity.Agent{{ID: 1}})
+	assert.ErrorIs(t, err, assert.AnError)
 }

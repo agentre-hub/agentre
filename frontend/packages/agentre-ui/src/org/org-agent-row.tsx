@@ -46,13 +46,11 @@ export type OrgAgentRowProps = {
    */
   gap?: string;
   /**
-   * 行的密度。不传 = 桌面的单行；`"stacked"` = 两行档（手机）：第二行写「机器 · 后端」，
-   * 有 `gap` 时第二行改写原因（可见文字，不再只有 aria-label 与 6px 点），无目标时写
-   * 「无目标」。点照旧保留；整行命中区 ≥44px，行尾的后端名并入第二行不再重复。
+   * 行的密度。不传 = 桌面的单行；`"stacked"` = 两行档（手机）：第二行写生效的引擎配置名，
+   * 有 `gap` 时第二行改写原因（可见文字，不再只有 aria-label 与 6px 点）。点照旧保留；
+   * 整行命中区 ≥44px，行尾的配置名并入第二行不再重复。
    */
   density?: "default" | "stacked";
-  /** 两行档第二行的机器名，宿主解析好递进来（本机 / 设备名）；不给就只写后端名。 */
-  machine?: string;
 };
 
 export function OrgAgentRow({
@@ -67,7 +65,6 @@ export function OrgAgentRow({
   avatar,
   gap,
   density,
-  machine,
 }: OrgAgentRowProps) {
   const { t } = useUiTranslation();
   // 解构而不是留着 `dragHandle.` 前缀：把它的 ref 挂到 ref= 上会让整个绑定对象被
@@ -79,36 +76,18 @@ export function OrgAgentRow({
     onKeyDown: onHandleKeyDown,
   } = dragHandle ?? {};
   const agent = row.agent;
-  // 引擎配置口径（宿主给了 engine 键）：行尾只写生效的配置名，解析不到就不写。
-  const engineMode = agent.engine !== undefined;
-  // 旧口径下行尾只画两种事实之一：宿主明说「一档执行目标都没有」，或者宿主喂了后端名。
-  // 两者都没有就什么都不画 —— 「没喂」不是「没有」（见 types.ts 的 noExecTarget）。
-  const noTarget = !engineMode && agent.noExecTarget === true;
-  const tail = engineMode
-    ? agent.engine?.name
-    : noTarget
-      ? t("org.index.noExecTarget")
-      : agent.backend?.name;
+  // 行尾只写生效的引擎配置名，解析不到就不写。
+  const tail = agent.engine?.name;
   const stacked = density === "stacked";
-  // 两行档的第二行：原因 > 引擎配置名 | 无目标 > 「机器 · 后端」。远端没解析出名字时不写机器。
+  // 两行档的第二行：原因 > 引擎配置名。
   let second: string | undefined;
   let secondIsProblem = false;
   if (stacked) {
     if (gap) {
       second = gap;
       secondIsProblem = true;
-    } else if (engineMode) {
+    } else {
       second = agent.engine?.name;
-    } else if (noTarget) {
-      second = t("org.index.noExecTarget");
-      secondIsProblem = true;
-    } else if (agent.backend) {
-      second = machine
-        ? t("org.index.machineBackend", {
-            machine,
-            backend: agent.backend.name,
-          })
-        : agent.backend.name;
     }
   }
 
@@ -227,10 +206,7 @@ export function OrgAgentRow({
         {tail && !stacked && (
           <span
             data-testid={`org-row-tail-${agent.id}`}
-            className={cn(
-              "shrink-0 text-2xs",
-              noTarget ? "text-destructive-text" : "text-muted-foreground",
-            )}
+            className="shrink-0 text-2xs text-muted-foreground"
           >
             {tail}
           </span>

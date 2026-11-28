@@ -26,14 +26,12 @@ import {
 import { cn } from "../lib/utils";
 import { FailureDetail } from "../transcript/failure-detail";
 
-import { backendDeviceLocation } from "./agent-backends-utils";
 import {
   isCliBackend,
   requiresAgentreProvider,
   type Backend,
   type BackendType,
   type FailureNotice,
-  type Translate,
 } from "./agent-backends-shared";
 import {
   AgentBackendLogo,
@@ -44,11 +42,9 @@ import {
 export function AgentBackendsEmptyState({
   onCreate,
   onOpenLlmProviders,
-  engineProfile = false,
 }: {
   onCreate: () => void;
   onOpenLlmProviders?: () => void;
-  engineProfile?: boolean;
 }) {
   const { t } = useTranslation();
   return (
@@ -61,14 +57,10 @@ export function AgentBackendsEmptyState({
       </div>
       <div className="flex max-w-md flex-col gap-1">
         <p className="text-sm font-semibold">
-          {engineProfile
-            ? t("agentBackends.profile.empty.title")
-            : t("agentBackends.empty.title")}
+          {t("agentBackends.profile.empty.title")}
         </p>
         <p className="text-2xs leading-relaxed text-muted-foreground">
-          {engineProfile
-            ? t("agentBackends.profile.empty.description")
-            : t("agentBackends.empty.description")}
+          {t("agentBackends.profile.empty.description")}
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">
@@ -79,9 +71,7 @@ export function AgentBackendsEmptyState({
           onClick={onCreate}
         >
           <Plus data-icon="inline-start" aria-hidden="true" />
-          {engineProfile
-            ? t("agentBackends.profile.empty.addFirst")
-            : t("agentBackends.empty.addFirst")}
+          {t("agentBackends.profile.empty.addFirst")}
         </Button>
         {onOpenLlmProviders ? (
           <Button
@@ -208,32 +198,8 @@ function BackendRowBinding({
   );
 }
 
-// 运行位置只说这一行知道的事：解析得到名字就报名字，解析不到就是那台机器已从账号
-// 撤销，没填设备则按宿主有没有本机分成「本机」与「未指定设备」。从前无论哪种都回落
-// 成「本机」——那是把三个不同的事实压成同一句话。
-function runtimeLocationLabel(
-  backend: Backend,
-  hasLocalDevice: boolean,
-  t: Translate,
-): string {
-  const deviceName = (backend.deviceName ?? "").trim();
-  switch (
-    backendDeviceLocation(backend.deviceId ?? "", deviceName, hasLocalDevice)
-  ) {
-    case "named":
-      return deviceName;
-    case "local":
-      return t("agentBackends.device.localShort");
-    case "revoked":
-      return t("agentBackends.device.revoked");
-    default:
-      return t("agentBackends.device.unspecified");
-  }
-}
-
 export function BackendRow({
   backend,
-  hasLocalDevice,
   testing,
   testDisabled,
   testFailure = null,
@@ -243,11 +209,9 @@ export function BackendRow({
   onChangeBinding,
   onDelete,
   touch = false,
-  engineProfile = false,
   onSetAccountDefault,
 }: {
   backend: Backend;
-  hasLocalDevice: boolean;
   testing: boolean;
   testDisabled: boolean;
   // 这一行上一次「测试连接」的失败：贴在行下面，不上页面顶部。
@@ -258,19 +222,17 @@ export function BackendRow({
   onChangeBinding: () => void;
   onDelete: () => void;
   // 手机逐层页的排法（宿主 layer="list"）：整行点进编辑，右侧只留一颗 44px「⋯」，
-  // 测试 / 换绑 / 删除收进菜单；元数据拆成「绑定」「设备 · 引用数」两行。390 宽里
+  // 测试 / 换绑 / 删除收进菜单；元数据拆成「绑定」「网关地址 · 引用数」两行。390 宽里
   // 塞不下桌面那一行加四颗 26px 键——名称会被压到 0 宽。
   touch?: boolean;
-  // 引擎配置宿主：行上不再有设备（设备是事实，由「各设备上」回答），账号默认那一份带
-  // 标记且不可删，其余的可在行菜单里改设成账号默认。
-  engineProfile?: boolean;
+  // 行上没有设备（设备是事实，由「各设备上」回答）；账号默认那一份带标记且不可删，
+  // 其余的可在行菜单里改设成账号默认。
   onSetAccountDefault?: () => void;
 }) {
   const { t } = useTranslation();
   const typ = (backend.type as BackendType) ?? "builtin";
-  const isAccountDefault = engineProfile && backend.isAccountDefault === true;
-  const canSetDefault =
-    engineProfile && !isAccountDefault && onSetAccountDefault !== undefined;
+  const isAccountDefault = backend.isAccountDefault === true;
+  const canSetDefault = !isAccountDefault && onSetAccountDefault !== undefined;
   const deleteBlockedReason = isAccountDefault
     ? t("agentBackends.profile.defaultUndeletable")
     : undefined;
@@ -302,14 +264,10 @@ export function BackendRow({
           ? "invalid"
           : "bound";
 
-  // 类型回到名字旁的 chip;元数据行只留「绑定面包屑 · 运行位置 · 引用数」，一行说清
-  // 「绑了谁、在哪跑、谁在用」。
+  // 类型回到名字旁的 chip;元数据行只留「绑定面包屑 · 网关地址 · 引用数」，一行说清
+  // 「绑了谁、连哪、谁在用」。
   const locationPart =
-    openClaw && backend.openClawGatewayUrl
-      ? backend.openClawGatewayUrl
-      : engineProfile
-        ? null
-        : runtimeLocationLabel(backend, hasLocalDevice, t);
+    openClaw && backend.openClawGatewayUrl ? backend.openClawGatewayUrl : null;
   const metaTail: string[] = [
     ...(locationPart ? [locationPart] : []),
     backend.agentCount > 0

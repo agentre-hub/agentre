@@ -190,8 +190,6 @@ const DYNAMIC_KEY_PREFIXES = [
   //   t(`openclawExecApproval.decision.${value}`) / `.decisionResult.${decision}`
   "openclawExecApproval.decision.",
   "openclawExecApproval.decisionResult.",
-  // org/exec-target-reasons.ts: t(`org.agent.execTargets.reasons.${key}`)
-  "org.agent.execTargets.reasons.",
   // org/tool-catalog.ts: t(`org.agent.tools.names.${key}`) / `.descriptions.${key}`
   "org.agent.tools.names.",
   "org.agent.tools.descriptions.",

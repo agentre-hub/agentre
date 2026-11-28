@@ -60,13 +60,13 @@ func (claudeSkillDiscoverer) Discover(context.Context, agentskill.DiscoverQuery)
 
 // Install:
 //  1. 用确定性 fake 覆盖 claudecode runtime(无子进程/无登录);
-//  2. seed 冒烟场景需要的最小本地 claudecode backend 并挂到默认 CEO agent,
+//  2. seed 冒烟场景需要的最小 claudecode 引擎配置并设为默认 CEO agent 的引擎,
 //     让前端"建会话→发消息→看回复"无需真实 CLI 即可跑通。
 //
 // 隔离 keychain 由 bootstrap(initKeychain,见 internal/bootstrap/keychain.go)在装配
 // Server / Remote Device 之前按 AGENTRE_KEYCHAIN_DIR 建立,这里不再覆盖。
 func Install(ctx context.Context) error {
-	// 先接账号:随后 seed 出来的 backend / agent 才会带着账号进出站队列(R3)。
+	// 先接账号:随后 seed 出来的引擎配置 / agent 才会带着账号进出站队列(R3)。
 	if err := installE2ELoggedInAccount(ctx); err != nil {
 		return fmt.Errorf("seed logged-in account: %w", err)
 	}
@@ -75,22 +75,10 @@ func Install(ctx context.Context) error {
 	agentskill.RegisterDiscoverer(agent_backend_entity.TypeCodex, codexSkillDiscoverer{})
 
 	// 幂等:正常每次 e2e run 用全新 AGENTRE_DATA_DIR(临时目录),但 wails dev 热重载
-	// 会重启 app 进程,backend 可能已存在 —— 命中则复用,避免重名报错后跳过挂载。
-	const backendName = "E2E Local Backend"
-	var backendID int64
-	if existing, err := agent_backend_repo.AgentBackend().FindByName(ctx, backendName); err != nil {
-		return fmt.Errorf("lookup local backend: %w", err)
-	} else if existing != nil {
-		backendID = existing.ID
-	} else {
-		resp, err := agent_backend_svc.AgentBackend().Create(ctx, &agent_backend_svc.CreateBackendRequest{
-			Type: string(agent_backend_entity.TypeClaudeCode),
-			Name: backendName,
-		})
-		if err != nil {
-			return fmt.Errorf("create local backend: %w", err)
-		}
-		backendID = resp.Item.ID
+	// 会重启 app 进程,引擎配置可能已存在 —— 命中则复用,避免重名报错后跳过挂载。
+	profileID, err := ensureEngineProfile(ctx, "E2E Local Backend", agent_backend_entity.TypeClaudeCode)
+	if err != nil {
+		return fmt.Errorf("ensure local engine profile: %w", err)
 	}
 
 	ceo, err := agent_repo.Agent().FindSystem(ctx)
@@ -101,15 +89,33 @@ func Install(ctx context.Context) error {
 		return fmt.Errorf("system agent not found")
 	}
 
-	if _, err := agent_svc.Agent().Update(ctx, &agent_svc.UpdateAgentRequest{
-		ID:          ceo.ID,
-		Name:        ceo.Name,
-		ExecTargets: []agent_svc.ExecTargetInputDTO{{AgentBackendID: backendID}},
+	if _, err := agent_svc.Agent().SetMemberEngine(ctx, &agent_svc.SetMemberEngineRequest{
+		AgentID: ceo.ID, EngineProfileID: profileID,
 	}); err != nil {
-		return fmt.Errorf("attach local backend to system agent: %w", err)
+		return fmt.Errorf("attach local engine profile to system agent: %w", err)
 	}
 
 	logger.Ctx(ctx).Info("e2efakes.Install: e2e fakes installed",
-		zap.Int64("backendID", backendID), zap.Int64("agentID", ceo.ID))
+		zap.Int64("engineProfileID", profileID), zap.Int64("agentID", ceo.ID))
 	return nil
+}
+
+// ensureEngineProfile 按名字找一份活的引擎配置，没有就新建。
+func ensureEngineProfile(ctx context.Context, name string, typ agent_backend_entity.BackendType) (int64, error) {
+	rows, err := agent_backend_repo.EngineProfile().List(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for _, p := range rows {
+		if p != nil && p.Name == name {
+			return p.ID, nil
+		}
+	}
+	resp, err := agent_backend_svc.EngineProfile().Create(ctx, &agent_backend_svc.CreateEngineProfileRequest{
+		Type: string(typ), Name: name,
+	})
+	if err != nil {
+		return 0, err
+	}
+	return resp.Item.ID, nil
 }

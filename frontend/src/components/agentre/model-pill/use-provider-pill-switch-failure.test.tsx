@@ -8,7 +8,7 @@ import "@/i18n";
 const appMocks = vi.hoisted(() => ({
   ListLLMProviders: vi.fn(),
   ListLLMModels: vi.fn(),
-  ListCLIModels: vi.fn(),
+  ListEngineProfileCLIModels: vi.fn(),
   SetChatSessionCLIModel: vi.fn(),
   SetChatSessionModelTarget: vi.fn(),
   RemoteDeviceFingerprint: vi.fn(),
@@ -142,7 +142,7 @@ describe("useProviderPill · switch failure", () => {
 describe("useProviderPill · CLI-native model switch failure", () => {
   async function chooseDeniedCLIModel() {
     appMocks.ListLLMProviders.mockResolvedValue({ items: [] });
-    appMocks.ListCLIModels.mockResolvedValue({
+    appMocks.ListEngineProfileCLIModels.mockResolvedValue({
       models: [
         { value: "opus", displayName: "Opus", modelId: "claude-opus" },
         { value: "denied", displayName: "Denied model", modelId: "denied" },
@@ -156,7 +156,7 @@ describe("useProviderPill · CLI-native model switch failure", () => {
     render(
       <Harness
         backendType="claudecode"
-        backendId={9}
+        engineProfileId={9}
         sessionId={42}
         boundProviderKey=""
         boundModelKey=""

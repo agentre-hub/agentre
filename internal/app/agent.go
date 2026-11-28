@@ -88,10 +88,9 @@ func (a *App) ResolveMemberEngine(req *agent_svc.ResolveMemberEngineRequest) (*a
 	return res, codedError(err)
 }
 
-// ListAgentSkillPacks 返回成员可见的技能包目录(推荐 + 发现 + 已授权)。技能授权已挂到成员
-// 上、按生效引擎配置的运行时校验,目录不再按执行目标一档一块 —— agentBackendID 只为现有
-// 界面的调用形状保留、不再参与取数;新界面用 GetMemberSkillCatalog。
-func (a *App) ListAgentSkillPacks(agentID int64, agentBackendID int64, refresh bool) (skill_svc.SkillCatalogDTO, error) {
+// ListAgentSkillPacks 返回成员可见的技能包目录(推荐 + 发现 + 已授权)。技能授权挂在成员
+// 上、按生效引擎配置的运行时校验。
+func (a *App) ListAgentSkillPacks(agentID int64, refresh bool) (skill_svc.SkillCatalogDTO, error) {
 	res, err := skill_svc.Default().MemberSkillCatalog(a.ctx, agentID, refresh)
 	if err != nil {
 		return skill_svc.SkillCatalogDTO{}, err

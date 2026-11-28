@@ -6,18 +6,8 @@ import type { ListCliModels } from "./model-target-picker/cli-models";
  *
  * Views deliberately contain only displayable account configuration. In
  * particular they never contain an API-key value or an absolute CLI path.
- * Hosts that can edit a local CLI override expose that capability separately
- * through the optional `cliPath` port.
  */
 export type EngineID = number;
-
-export type CliStatus = "recognized" | "path" | "unchecked";
-
-export type CliByDeviceView = {
-  deviceId: string;
-  name?: string;
-  status: CliStatus;
-};
 
 export type ModelView = {
   id: EngineID;
@@ -59,7 +49,6 @@ export type BackendView = {
   llmProviderModel?: string;
   llmProviderActive?: boolean;
   agentCount: number;
-  deviceName?: string;
   openClawGatewayUrl?: string;
   openClawAgentId?: string;
   openClawDefaultModel?: string;
@@ -71,11 +60,10 @@ export type BackendView = {
   hermesUserId?: string;
   hasToken?: boolean;
   /**
-   * Engine-profile hosts only: this is the account's default engine profile.
-   * Members and departments that reference nothing fall back to it.
+   * This is the account's default engine profile. Members and departments that
+   * reference nothing fall back to it.
    */
   isAccountDefault?: boolean;
-  deviceId?: string;
   modelRoutes?: Record<string, { providerKey: string; modelKey: string }>;
   sandbox?: string;
   approval?: string;
@@ -83,7 +71,6 @@ export type BackendView = {
   reasoningEffort?: string;
   defaultPermissionMode?: string;
   defaultModel?: string;
-  cliByDevice: CliByDeviceView[];
 };
 
 export type ReferenceCounts = {
@@ -112,15 +99,6 @@ export type DiscoveredModel = {
   maxOutput: number;
 };
 
-/** Host-neutral paired-runtime view used only by optional desktop capabilities. */
-export type RuntimeDeviceView = {
-  id: number;
-  name: string;
-  online: boolean;
-  daemonFingerprint?: string;
-  supportsLLMModelTarget?: boolean;
-};
-
 export type CliProbeResult = { path: string; found: boolean };
 
 /** One GET /api/auth/providers entry. */
@@ -135,31 +113,25 @@ export type HermesLoginInput = {
   provider: string;
   username: string;
   password: string;
-  /** The backend's bound device to log in on; "" means the host's own local machine. */
-  deviceId?: string;
 };
 
 export type HermesLoginResult = { provider: string; userId: string };
 
 export type HermesLogoutInput = {
-  id?: EngineID;
-  url?: string;
-  /** The backend's bound device to log out on; "" means the host's own local machine. */
-  deviceId?: string;
+  url: string;
 };
 
-/** Input to `backendCredentialStatus`: identifies the backend by type plus
- * whichever key that type uses (OpenClaw by `syncId`, Hermes by `hermesUrl`),
- * on the device named by `deviceId` ("" means the host's own local machine). */
+/** Input to `backendCredentialStatus`: identifies the engine profile by type
+ * plus whichever key that type uses (OpenClaw by `syncId`, Hermes by
+ * `hermesUrl`). Credentials live on the host's own local machine. */
 export type BackendCredentialStatusInput = {
   type: string;
   syncId?: string;
   hermesUrl?: string;
-  deviceId?: string;
 };
 
 /**
- * Credential status as observed on the bound device. Never carries the
+ * Credential status as observed on the host's local machine. Never carries the
  * credential itself — only whether it is present and, for Hermes, who it is
  * signed in as.
  */
@@ -170,25 +142,6 @@ export type BackendCredentialStatusView = {
   hermesUserId?: string;
 };
 
-export type BackendScanResult = {
-  name: string;
-  found: boolean;
-  created: boolean;
-  skipped: boolean;
-};
-
-/**
- * An account-scoped device row. `kind` and `online` are what a host without a
- * local machine of its own has to go on: the panel keeps only the executable
- * kinds (`desktop` / `agentred`), and marks an offline device in words rather
- * than disabling it.
- */
-export type AccountDeviceView = {
-  fingerprint: string;
-  name: string;
-  kind?: string;
-  online?: boolean;
-};
 export type GatewayStatusView = {
   status?: string;
   listenURL?: string;
@@ -211,10 +164,8 @@ export type ProviderInput = {
 export type BackendTopLevelField =
   | "type"
   | "name"
-  | "deviceId"
   | "llmProviderKey"
   | "llmModelKey"
-  | "cliPath"
   | "envJson"
   | "reasoningEffort";
 
@@ -255,8 +206,7 @@ export type BackendInput = {
   /**
    * Set by the shared editor on create/update. Edit: the fields whose value at
    * save differs from the value when the editor opened (changed then restored
-   * is not a change; `cliPath` is compared with the stored path of the device
-   * selected at save). Create: every populated field. Ordered as declared by
+   * is not a change). Create: every populated field. Ordered as declared by
    * the draft, without duplicates. Hosts that write whole records ignore it.
    */
   changedFields?: BackendChangedField[];
@@ -303,10 +253,10 @@ export type EngineDeviceStatusView = {
 };
 
 /**
- * Engine-profile capabilities. A host that provides this port gets the
- * engine-profile experience: account-default mark, delete confirmation listing
- * the members and departments it affects, and a per-device section in the
- * editor, with no run-device or CLI-path fields (those are device facts).
+ * Engine-profile capabilities: account-default mark, delete confirmation
+ * listing the members and departments it affects, and the editor's read-only
+ * per-device section. Run device and CLI path are device facts, not profile
+ * fields.
  */
 export interface EngineProfilePorts {
   references(id: EngineID): Promise<EngineReferencesView>;
@@ -377,8 +327,7 @@ export interface EngineSettingsPorts {
 
   /** Provider "who can reach" control; missing = the host hides it. */
   providerReach?: ProviderReachPorts;
-  /** Engine-profile experience; missing = the legacy backend panel. */
-  engineProfiles?: EngineProfilePorts;
+  engineProfiles: EngineProfilePorts;
 
   listBackends(): Promise<BackendView[]>;
   /**
@@ -394,9 +343,6 @@ export interface EngineSettingsPorts {
   /** Optional device-only actions. Missing means hide the action. */
   testProvider?(providerKey: string, modelKey?: string): Promise<TestResult>;
   discoverModels?(providerKey: string): Promise<DiscoveredModel[]>;
-  scanBackends?(): Promise<BackendView[]>;
-  /** `deviceId` names the machine to scan; hosts with a local machine omit it. */
-  scanBackendResults?(deviceId?: string): Promise<BackendScanResult[]>;
   /** Host may expose the desktop-only EnvJSON editor. */
   canEditEnvJSON?: boolean;
   /**
@@ -411,20 +357,10 @@ export interface EngineSettingsPorts {
   /** Browser hosts disable local-only built-in backend creation. */
   canCreateBuiltin?: boolean;
   /**
-   * Per-(backend, device) CLI executable override. deviceId is the same value
-   * as BackendView.deviceId / the editor's selected runtime device ("" = the
-   * host's own local machine); switching device reads/writes a different row.
+   * Desktop-only runtime capabilities. Browser hosts omit these methods.
+   * `resolveBackendCLIPath` probes the host's own $PATH for the type picker.
    */
-  cliPath?: {
-    get(backendSyncId: string, deviceId: string): Promise<string | null>;
-    set(backendSyncId: string, deviceId: string, path: string): Promise<void>;
-  };
-
-  /** Desktop-only runtime capabilities. Browser hosts omit these methods. */
-  resolveBackendCLIPath?(
-    backendType: string,
-    deviceId?: string,
-  ): Promise<CliProbeResult>;
+  resolveBackendCLIPath?(backendType: string): Promise<CliProbeResult>;
   cancelBackendTest?(requestId: string): Promise<void>;
   createOpenClawBackend?(
     input: BackendInput,
@@ -437,26 +373,22 @@ export interface EngineSettingsPorts {
     clearToken: boolean,
   ): Promise<BackendView>;
   testOpenClawBackend?(input: BackendInput, token: string): Promise<TestResult>;
-  /** Hermes gated-serve login. Missing means the host cannot sign in. */
-  listHermesAuthProviders?(
-    url: string,
-    deviceId?: string,
-  ): Promise<HermesAuthProviderView[]>;
+  /** Hermes gated-serve login on this machine. Missing means the host cannot sign in. */
+  listHermesAuthProviders?(url: string): Promise<HermesAuthProviderView[]>;
   loginHermesBackend?(input: HermesLoginInput): Promise<HermesLoginResult>;
   logoutHermesBackend?(input: HermesLogoutInput): Promise<void>;
   /**
-   * Queried once when the editor opens and again whenever the bound device
-   * changes (spec "Editor behaviour on both hosts"). Missing means the host
-   * cannot report credential status; callers must not guess it from synced
-   * fields.
+   * Queried when the editor opens. Missing means the host cannot report
+   * credential status; callers must not guess it from synced fields.
    */
   backendCredentialStatus?(
     input: BackendCredentialStatusInput,
   ): Promise<BackendCredentialStatusView>;
   gatewayStatus?(): Promise<GatewayStatusView>;
-  localDeviceFingerprint?(): Promise<string>;
-  listAccountDevices?(): Promise<AccountDeviceView[]>;
-  listRuntimeDevices?(): Promise<RuntimeDeviceView[]>;
-  listRuntimeDeviceProviders?(deviceID: number): Promise<unknown[]>;
-  onRuntimeDeviceState?(listener: (payload: unknown) => void): () => void;
+  /**
+   * The host is itself a device (the desktop): credential actions (Hermes
+   * login, OpenClaw token) act on this machine. Missing = a browser host that
+   * cannot hold device-local credentials.
+   */
+  hasLocalDevice?: boolean;
 }

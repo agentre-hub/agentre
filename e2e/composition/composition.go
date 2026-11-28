@@ -164,11 +164,11 @@ func installRemotePeer(ctx context.Context, identity RemotePeerIdentity) error {
 	if err := keychain.Default().Set(remoteKeychainAccountPrefix+strconv.FormatInt(deviceID, 10), identity.DeviceToken); err != nil {
 		return fmt.Errorf("seed remote device token: %w", err)
 	}
-	backendID, err := ensureRemoteBackend(ctx, identity.DaemonFingerprint)
+	profileID, err := ensureRemoteEngineProfile(ctx)
 	if err != nil {
 		return fmt.Errorf("seed remote backend: %w", err)
 	}
-	if err := ensureRemoteAgent(ctx, backendID); err != nil {
+	if err := ensureRemoteAgent(ctx, profileID, identity.DaemonFingerprint); err != nil {
 		return fmt.Errorf("seed remote agent: %w", err)
 	}
 	return nil
@@ -198,16 +198,20 @@ func ensureRemoteDevice(ctx context.Context, identity RemotePeerIdentity) (int64
 	return row.ID, nil
 }
 
-func ensureRemoteBackend(ctx context.Context, daemonFingerprint string) (int64, error) {
-	existing, err := agent_backend_repo.AgentBackend().FindByName(ctx, remoteBackendName)
+// ensureRemoteEngineProfile 远端冒烟用的 claudecode 引擎配置（配置不带设备：落在哪台由
+// 成员的「在哪跑」约束决定）。
+func ensureRemoteEngineProfile(ctx context.Context) (int64, error) {
+	rows, err := agent_backend_repo.EngineProfile().List(ctx)
 	if err != nil {
 		return 0, err
 	}
-	if existing != nil {
-		return existing.ID, nil
+	for _, p := range rows {
+		if p != nil && p.Name == remoteBackendName {
+			return p.ID, nil
+		}
 	}
-	response, err := agent_backend_svc.AgentBackend().Create(ctx, &agent_backend_svc.CreateBackendRequest{
-		Type: string(agent_backend_entity.TypeClaudeCode), Name: remoteBackendName, DeviceID: daemonFingerprint,
+	response, err := agent_backend_svc.EngineProfile().Create(ctx, &agent_backend_svc.CreateEngineProfileRequest{
+		Type: string(agent_backend_entity.TypeClaudeCode), Name: remoteBackendName,
 	})
 	if err != nil {
 		return 0, err
@@ -215,27 +219,38 @@ func ensureRemoteBackend(ctx context.Context, daemonFingerprint string) (int64, 
 	return response.Item.ID, nil
 }
 
-func ensureRemoteAgent(ctx context.Context, backendID int64) error {
+// ensureRemoteAgent 远端冒烟成员：引用上面那份引擎配置，「在哪跑」限定为那台 agentred。
+func ensureRemoteAgent(ctx context.Context, profileID int64, daemonFingerprint string) error {
 	existing, err := agent_repo.Agent().FindByName(ctx, remoteAgentName)
 	if err != nil {
 		return err
 	}
+	agentID := int64(0)
 	if existing != nil {
-		_, err = agent_svc.Agent().Update(ctx, &agent_svc.UpdateAgentRequest{
-			ID: existing.ID, Name: existing.Name,
-			ExecTargets: []agent_svc.ExecTargetInputDTO{{AgentBackendID: backendID}},
+		agentID = existing.ID
+	} else {
+		parent, err := agent_repo.Agent().FindSystem(ctx)
+		if err != nil {
+			return err
+		}
+		if parent == nil {
+			return errors.New("system agent not found")
+		}
+		created, err := agent_svc.Agent().Create(ctx, &agent_svc.CreateAgentRequest{
+			Name: remoteAgentName, ParentAgentID: parent.ID,
 		})
+		if err != nil {
+			return err
+		}
+		agentID = created.Item.ID
+	}
+	if _, err := agent_svc.Agent().SetMemberEngine(ctx, &agent_svc.SetMemberEngineRequest{
+		AgentID: agentID, EngineProfileID: profileID,
+	}); err != nil {
 		return err
 	}
-	parent, err := agent_repo.Agent().FindSystem(ctx)
-	if err != nil {
-		return err
-	}
-	if parent == nil {
-		return errors.New("system agent not found")
-	}
-	_, err = agent_svc.Agent().Create(ctx, &agent_svc.CreateAgentRequest{
-		Name: remoteAgentName, ParentAgentID: parent.ID, AgentBackendID: backendID,
+	_, err = agent_svc.Agent().SetMemberExecConstraint(ctx, &agent_svc.SetMemberExecConstraintRequest{
+		AgentID: agentID, Constraint: agent_svc.ExecConstraintDTO{Mode: "devices", Devices: []string{daemonFingerprint}},
 	})
 	return err
 }

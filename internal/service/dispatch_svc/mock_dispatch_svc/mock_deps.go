@@ -240,21 +240,6 @@ func (mr *MockEnginesMockRecorder) Effective(ctx, agentID any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Effective", reflect.TypeOf((*MockEngines)(nil).Effective), ctx, agentID)
 }
 
-// LegacyBackend mocks base method.
-func (m *MockEngines) LegacyBackend(ctx context.Context, id int64) (*agent_backend_entity.AgentBackend, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "LegacyBackend", ctx, id)
-	ret0, _ := ret[0].(*agent_backend_entity.AgentBackend)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// LegacyBackend indicates an expected call of LegacyBackend.
-func (mr *MockEnginesMockRecorder) LegacyBackend(ctx, id any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "LegacyBackend", reflect.TypeOf((*MockEngines)(nil).LegacyBackend), ctx, id)
-}
-
 // Profile mocks base method.
 func (m *MockEngines) Profile(ctx context.Context, id int64) (*agent_backend_entity.EngineProfile, error) {
 	m.ctrl.T.Helper()

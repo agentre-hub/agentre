@@ -23,7 +23,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 )
 
 // ctl_subagent.go 把 `agrctl send --wait` 的子会话挂到父转录里(spec 2026-10-27
@@ -1100,7 +1099,7 @@ func (s *chatSvc) remoteBackendOf(ctx context.Context, sessionID int64) (*agent_
 	if err != nil {
 		return nil, err
 	}
-	if !exec_target_svc.BackendTargetsRemote(be) {
+	if !backendTargetsRemote(be) {
 		return nil, nil
 	}
 	return be, nil

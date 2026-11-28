@@ -13,11 +13,11 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo/mock_project_location_repo"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -96,10 +96,10 @@ func TestGetSessionGitState_LocalBackend(t *testing.T) {
 		sess := &chat_entity.Session{ID: 42, ProjectID: 0}
 		be := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeBuiltin)}
 		// 用 stub 把 resolveSessionCwd 绕到 dir
-		exec_target_svc.RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
+		RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
 			return dir, nil
 		})
-		t.Cleanup(func() { exec_target_svc.RegisterCwdResolver(nil) })
+		t.Cleanup(func() { RegisterCwdResolver(nil) })
 
 		Convey("When GetSessionGitState is called", func() {
 			s := &chatSvc{}
@@ -134,10 +134,10 @@ func TestGetSessionGitState_SelfBackend_ReportsRepoState(t *testing.T) {
 
 		sess := &chat_entity.Session{ID: 42, ProjectID: 0}
 		be := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "sha256:self"}
-		exec_target_svc.RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
+		RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
 			return dir, nil
 		})
-		t.Cleanup(func() { exec_target_svc.RegisterCwdResolver(nil) })
+		t.Cleanup(func() { RegisterCwdResolver(nil) })
 
 		Convey("When GetSessionGitState is called", func() {
 			s := &chatSvc{}
@@ -253,6 +253,36 @@ func TestGetSessionGitState_RemoteBackend_CallErrorDegradesToNotARepo(t *testing
 			So(resp.State.NotARepo, ShouldBeTrue)
 		})
 	})
+}
+
+// Given 一条会话第一轮钉在一台远端设备（本机没配对）上，而成员此刻生效的配置在本机解析得出
+// 一个真仓库，When 经入口取 git 状态，Then 按钉住的那台设备走远端分支（未配对 → notARepo），
+// 不按成员此刻的配置在本机读。没钉住的会话按成员生效的那份在本机读出仓库状态。
+func TestGetSessionGitState_ResolvesThePlaceTheSessionIsPinnedTo(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-q", "-b", "main")
+	runGit(t, dir, "config", "user.email", "t@t")
+	runGit(t, dir, "config", "user.name", "t")
+	runGit(t, dir, "commit", "--allow-empty", "-m", "init")
+	swapCwdResolver(t, func(context.Context, *chat_entity.Session) (string, error) { return dir, nil })
+
+	ctx, m, svc := setupEnginePinTest(t)
+	memberEffective(t, claudeProfile(31))
+	m.agent.EXPECT().Find(ctx, int64(401)).Return(&agent_entity.Agent{ID: 401}, nil).Times(2)
+
+	m.session.EXPECT().Find(ctx, int64(900)).Return(&chat_entity.Session{
+		ID: 900, AgentID: 401, EngineProfileID: 32, ExecDeviceFingerprint: "sha256:unpaired-box",
+	}, nil)
+	m.profiles.EXPECT().FindAnyStatus(ctx, int64(32)).Return(claudeProfile(32), nil)
+	resp, err := svc.GetSessionGitState(ctx, &GetSessionGitStateRequest{SessionID: 900})
+	require.NoError(t, err)
+	require.True(t, resp.State.NotARepo, "钉在远端设备上的会话不读本机的目录")
+
+	m.session.EXPECT().Find(ctx, int64(901)).Return(&chat_entity.Session{ID: 901, AgentID: 401}, nil)
+	resp, err = svc.GetSessionGitState(ctx, &GetSessionGitStateRequest{SessionID: 901})
+	require.NoError(t, err)
+	require.False(t, resp.State.NotARepo)
+	require.Equal(t, "main", resp.State.Branch)
 }
 
 func TestGetSessionGitState_SessionNotFound(t *testing.T) {

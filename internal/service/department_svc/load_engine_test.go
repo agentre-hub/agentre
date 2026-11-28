@@ -20,7 +20,7 @@ import (
 // 与 ResolveMemberEngine 同一条链；引擎配置只读一次清单，不逐成员查库。
 func TestLoad_EffectiveEngine(t *testing.T) {
 	convey.Convey("LoadOrg 的生效引擎配置", t, func() {
-		ctx, deptMock, agentMock, backendMock, providerMock, execTargetMock, svc := setupLoadSvc(t)
+		ctx, deptMock, agentMock, svc := setupLoadSvc(t)
 		profiles := mock_deps.NewMockEngineProfilePort(gomock.NewController(t))
 		svc.engineProfiles = profiles
 
@@ -29,16 +29,13 @@ func TestLoad_EffectiveEngine(t *testing.T) {
 		deptProfile := profile(8, "工程 Codex", "codex")
 		ownProfile := profile(9, "个人 Pi", "piagent")
 
-		expectRest := func(agents []*agent_entity.Agent, ids []int64) {
+		expectAgents := func(agents []*agent_entity.Agent) {
 			agentMock.EXPECT().List(gomock.Any()).Return(agents, nil)
-			backendMock.EXPECT().List(gomock.Any()).Return(nil, nil)
-			providerMock.EXPECT().List(gomock.Any()).Return(nil, nil)
-			execTargetMock.EXPECT().ListByAgents(gomock.Any(), ids).Return(nil, nil)
 		}
 		member := func(id, deptID, parentAgentID, engineProfileID int64) *agent_entity.Agent {
 			return &agent_entity.Agent{
 				ID: id, Name: "a", Status: 1, DepartmentID: deptID, ParentAgentID: parentAgentID,
-				EngineProfileID: engineProfileID, PromptJSON: "[]", SkillsJSON: "[]", ToolsJSON: "[]",
+				EngineProfileID: engineProfileID, PromptJSON: "[]", ToolsJSON: "[]",
 			}
 		}
 
@@ -49,13 +46,13 @@ func TestLoad_EffectiveEngine(t *testing.T) {
 				dept(5, 0, 0, "市场部"),
 			}, nil)
 			profiles.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.EngineProfile{accountDefault, deptProfile, ownProfile}, nil)
-			expectRest([]*agent_entity.Agent{
+			expectAgents([]*agent_entity.Agent{
 				member(10, 3, 0, 9),  // 自己引用
 				member(11, 3, 0, 0),  // 跟随：后端组没设，工程部设了
 				member(12, 5, 0, 0),  // 跟随：整条链都没设 → 账号默认
 				member(13, 0, 0, 0),  // CEO：没有部门 → 账号默认
 				member(14, 3, 0, 77), // 引用的配置已不在 → 回落到部门链
-			}, []int64{10, 11, 12, 13, 14})
+			})
 
 			resp, err := svc.Load(ctx, &LoadOrgRequest{})
 			require.NoError(t, err)
@@ -93,7 +90,7 @@ func TestLoad_EffectiveEngine(t *testing.T) {
 		convey.Convey("Given no account default and nothing on the chain When Load Then the member has no effective engine", func() {
 			deptMock.EXPECT().List(gomock.Any()).Return([]*department_entity.Department{dept(3, 0, 0, "后端组")}, nil)
 			profiles.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.EngineProfile{deptProfile}, nil)
-			expectRest([]*agent_entity.Agent{member(11, 3, 0, 0)}, []int64{11})
+			expectAgents([]*agent_entity.Agent{member(11, 3, 0, 0)})
 
 			resp, err := svc.Load(ctx, &LoadOrgRequest{})
 			require.NoError(t, err)
@@ -104,9 +101,6 @@ func TestLoad_EffectiveEngine(t *testing.T) {
 		convey.Convey("Given listing engine profiles fails When Load Then the error is returned", func() {
 			deptMock.EXPECT().List(gomock.Any()).Return(nil, nil)
 			agentMock.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
-			backendMock.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
-			providerMock.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
-			execTargetMock.EXPECT().ListByAgents(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
 			profiles.EXPECT().List(gomock.Any()).Return(nil, errors.New("db down"))
 
 			_, err := svc.Load(ctx, &LoadOrgRequest{})

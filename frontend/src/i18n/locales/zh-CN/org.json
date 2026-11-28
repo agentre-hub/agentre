@@ -22,9 +22,8 @@
       "loading": "正在加载组织架构…",
       "newAgent": {
         "agentOption": "Agent · {{name}}",
-        "backend": "后端",
         "departmentOption": "部门 · {{name}}",
-        "description": "设置 Agent 的名称、挂载位置和执行后端。",
+        "description": "设置 Agent 的名称和挂载位置。",
         "intentHint": "创建后先配后端再对话",
         "intentSettings": "去设置 → Agent 后端",
         "placement": "选择部门或上级 Agent"

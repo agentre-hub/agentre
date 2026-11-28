@@ -48,8 +48,8 @@ type adapter interface {
 	apply(ctx context.Context, in *inbound, resolved map[string]int64) error
 	// remove 落地一次删除（墓碑到达，R6）。
 	remove(ctx context.Context, in *inbound) error
-	// dependents 列出随本行一并上行的从属行：Agent 的执行目标是独立的同步对象，
-	// 但它们只跟着 Agent 的写入路径变化。
+	// dependents 列出随本行一并上行的从属行（独立的同步对象，但只跟着本行的
+	// 写入路径变化）。
 	dependents(ctx context.Context, syncID string) ([]relatedRow, error)
 	// dependentsOnClaim 列出那些**引用本行、却在本行还没有同步标识时上过行**的行。
 	// 它们那份载荷把引用写成了空串（server 上是不属于任何东西的孤儿行），而它们
@@ -80,9 +80,6 @@ func defaultAdapters(avatar avatarTransport) map[string]adapter {
 		&projectAdapter{},
 		&departmentAdapter{},
 		&agentAdapter{avatar: avatar},
-		&agentBackendAdapter{},
-		&agentBackendCLIAdapter{},
-		&agentExecTargetAdapter{},
 		&projectAgentAdapter{},
 		&projectLocationAdapter{},
 		&memoryAdapter{},

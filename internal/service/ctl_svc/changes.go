@@ -20,7 +20,7 @@ import (
 // refFields 是各类资源里引用其它资源的字段。
 var refFields = map[agentrewire.CtlKind]map[string]agentrewire.CtlKind{
 	agentrewire.CtlKind_CTL_KIND_AGENT: {
-		"departmentId": agentrewire.CtlKind_CTL_KIND_DEPARTMENT, "backendIds": agentrewire.CtlKind_CTL_KIND_BACKEND,
+		"departmentId": agentrewire.CtlKind_CTL_KIND_DEPARTMENT,
 	},
 	agentrewire.CtlKind_CTL_KIND_DEPARTMENT: {
 		"parentId": agentrewire.CtlKind_CTL_KIND_DEPARTMENT, "leadAgentId": agentrewire.CtlKind_CTL_KIND_AGENT,
@@ -29,16 +29,13 @@ var refFields = map[agentrewire.CtlKind]map[string]agentrewire.CtlKind{
 		"parentId": agentrewire.CtlKind_CTL_KIND_PROJECT, "memberAgentIds": agentrewire.CtlKind_CTL_KIND_AGENT,
 	},
 	agentrewire.CtlKind_CTL_KIND_MODEL: {"providerId": agentrewire.CtlKind_CTL_KIND_PROVIDER},
-	agentrewire.CtlKind_CTL_KIND_BACKEND: {
-		"providerId": agentrewire.CtlKind_CTL_KIND_PROVIDER, "modelId": agentrewire.CtlKind_CTL_KIND_MODEL,
-	},
 	agentrewire.CtlKind_CTL_KIND_ENGINE: {
 		"providerId": agentrewire.CtlKind_CTL_KIND_PROVIDER, "modelId": agentrewire.CtlKind_CTL_KIND_MODEL,
 	},
 }
 
 // secretFields 是只写的密钥字段。
-var secretFields = map[string]bool{"apiKey": true, "token": true}
+var secretFields = map[string]bool{"apiKey": true}
 
 // namer 按 id 取资源的显示名，按类型惰性列一次。
 type namer struct {
@@ -172,7 +169,7 @@ func (n *namer) fieldChanges(kind agentrewire.CtlKind, cur, next *agentrewire.Ct
 		fd := nm.Descriptor().Fields().ByJSONName(f)
 		switch {
 		case secretFields[f]:
-			if c := secretChange(f, cur, nm.Get(fd).String()); c != nil {
+			if c := secretChange(f, nm.Get(fd).String()); c != nil {
 				out = append(out, c)
 			}
 		case f == "configJson":
@@ -200,10 +197,9 @@ func (n *namer) fieldChanges(kind agentrewire.CtlKind, cur, next *agentrewire.Ct
 	return out, nil
 }
 
-// secretChange：写入了值就标记 secret；空的 api key 按服务层规则是「沿用原值」，不算变更；
-// 空的 token 是清除 token，同样只标记 secret——只有确知未设置时才不算变更（状态未知也要出这一行）。
-func secretChange(field string, cur *agentrewire.CtlResource, value string) *agentrewire.CtlFieldChange {
-	if value == "" && (field == "apiKey" || cur.GetBackend().GetTokenState() == agentrewire.CtlTokenState_CTL_TOKEN_STATE_UNSET) {
+// secretChange：写入了值就标记 secret；空的 api key 按服务层规则是「沿用原值」，不算变更。
+func secretChange(field, value string) *agentrewire.CtlFieldChange {
+	if value == "" {
 		return nil
 	}
 	return &agentrewire.CtlFieldChange{Field: field, Secret: true}

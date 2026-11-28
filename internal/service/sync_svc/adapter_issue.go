@@ -129,28 +129,28 @@ func (issueAdapter) load(ctx context.Context, syncID string) (*outbound, error) 
 	if err != nil {
 		return nil, err
 	}
-	backendSyncID := ""
-	if row.AgentBackendID > 0 {
-		backend, ferr := agent_backend_repo.AgentBackend().Find(ctx, row.AgentBackendID)
+	engineSyncID := ""
+	if row.EngineProfileID > 0 {
+		profile, ferr := agent_backend_repo.EngineProfile().Find(ctx, row.EngineProfileID)
 		if ferr != nil {
 			return nil, ferr
 		}
-		if backend != nil {
-			backendSyncID = syncIDOf(backend.SyncMeta)
+		if profile != nil {
+			engineSyncID = syncIDOf(profile.SyncMeta)
 		}
 	}
 	device := string(row.DeviceFingerprint)
 	payload, err := json.Marshal(syncwire.IssuePayload{
-		Title:              row.Title,
-		Description:        row.Body,
-		Stage:              row.Stage,
-		Position:           row.Position,
-		ProjectSyncID:      projectSyncID,
-		AgentSyncID:        agentSyncID,
-		AgentBackendSyncID: backendSyncID,
-		LLMProviderKey:     row.LLMProviderKey,
-		LLMModelKey:        row.LLMModelKey,
-		ClosedAt:           row.ClosedAt,
+		Title:               row.Title,
+		Description:         row.Body,
+		Stage:               row.Stage,
+		Position:            row.Position,
+		ProjectSyncID:       projectSyncID,
+		AgentSyncID:         agentSyncID,
+		EngineProfileSyncID: engineSyncID,
+		LLMProviderKey:      row.LLMProviderKey,
+		LLMModelKey:         row.LLMModelKey,
+		ClosedAt:            row.ClosedAt,
 		// 总是带上键（空串 = 不指定）：接收端据此区分「清除」与「旧版本不认识这个字段」。
 		DeviceFingerprint: &device,
 	})
@@ -164,7 +164,7 @@ func (issueAdapter) load(ctx context.Context, syncID string) (*outbound, error) 
 	}, nil
 }
 
-// refs 三个引用都是阻塞的（R2a）：任务落地前项目 / Agent / 机器必须都已经在本机
+// refs 三个引用都是阻塞的（R2a）：任务落地前项目 / Agent / 引擎配置必须都已经在本机
 // 有行，否则写下去就是三个悬空引用。空引用（未归属项目、没指定执行归属）不参与
 // 解析，resolveRefs 直接跳过。
 func (issueAdapter) refs(in *inbound) []ref {
@@ -173,7 +173,7 @@ func (issueAdapter) refs(in *inbound) []ref {
 	return []ref{
 		{Kind: syncwire.KindProject, SyncID: p.ProjectSyncID},
 		{Kind: syncwire.KindAgent, SyncID: p.AgentSyncID},
-		{Kind: syncwire.KindAgentBackend, SyncID: p.AgentBackendSyncID},
+		{Kind: syncwire.KindEngineProfile, SyncID: p.EngineProfileSyncID},
 	}
 }
 
@@ -191,8 +191,8 @@ func (issueAdapter) apply(ctx context.Context, in *inbound, resolved map[string]
 	row.Stage, row.Position = p.Stage, p.Position
 	row.ProjectID = resolvedID(resolved, ref{Kind: syncwire.KindProject, SyncID: p.ProjectSyncID})
 	row.AssigneeAgentID = resolvedID(resolved, ref{Kind: syncwire.KindAgent, SyncID: p.AgentSyncID})
-	row.AgentBackendID = resolvedID(resolved,
-		ref{Kind: syncwire.KindAgentBackend, SyncID: p.AgentBackendSyncID})
+	row.EngineProfileID = resolvedID(resolved,
+		ref{Kind: syncwire.KindEngineProfile, SyncID: p.EngineProfileSyncID})
 	row.LLMProviderKey, row.LLMModelKey = p.LLMProviderKey, p.LLMModelKey
 	// 键不在 = 对端是不认识指定设备的旧版本：保持本机已存的，不当成清除。
 	if p.DeviceFingerprint != nil {

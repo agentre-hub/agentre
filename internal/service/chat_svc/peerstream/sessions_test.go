@@ -37,7 +37,7 @@ import (
 
 type peerSessionTestDeps struct {
 	agent   *mock_agent_repo.MockAgentRepo
-	backend *mock_agent_backend_repo.MockAgentBackendRepo
+	engine  *mock_agent_backend_repo.MockEngineProfileRepo
 	session *mock_chat_repo.MockSessionRepo
 	message *mock_transcript_repo.MockMessageRepo
 	device  *mock_remote_device_svc.MockRemoteDeviceSvc
@@ -56,7 +56,7 @@ func setupPeerSessionTest(t *testing.T) *peerSessionTestDeps {
 	ctrl := gomock.NewController(t)
 	deps := &peerSessionTestDeps{
 		agent:   mock_agent_repo.NewMockAgentRepo(ctrl),
-		backend: mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl),
+		engine:  mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl),
 		session: mock_chat_repo.NewMockSessionRepo(ctrl),
 		message: mock_transcript_repo.NewMockMessageRepo(ctrl),
 		device:  mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl),
@@ -64,12 +64,12 @@ func setupPeerSessionTest(t *testing.T) *peerSessionTestDeps {
 		ledger:  &fakeFrameSeqLedger{},
 		svc:     New(),
 	}
-	prevAgent, prevBackend, prevSession, prevMessage, prevDevice := agent_repo.Agent(), agent_backend_repo.AgentBackend(), chat_repo.Session(), transcript_repo.Message(), remote_device_svc.Default()
+	prevAgent, prevBackend, prevSession, prevMessage, prevDevice := agent_repo.Agent(), agent_backend_repo.EngineProfile(), chat_repo.Session(), transcript_repo.Message(), remote_device_svc.Default()
 	prevProject := project_repo.Project()
 	prevFrameSeq := transcript_repo.FrameSeq()
 	transcript_repo.RegisterFrameSeq(deps.ledger)
 	agent_repo.RegisterAgent(deps.agent)
-	agent_backend_repo.RegisterAgentBackend(deps.backend)
+	agent_backend_repo.RegisterEngineProfile(deps.engine)
 	chat_repo.RegisterSession(deps.session)
 	transcript_repo.RegisterMessage(deps.message)
 	remote_device_svc.SetDefault(deps.device)
@@ -95,7 +95,7 @@ func setupPeerSessionTest(t *testing.T) *peerSessionTestDeps {
 		}).AnyTimes()
 	t.Cleanup(func() {
 		agent_repo.RegisterAgent(prevAgent)
-		agent_backend_repo.RegisterAgentBackend(prevBackend)
+		agent_backend_repo.RegisterEngineProfile(prevBackend)
 		chat_repo.RegisterSession(prevSession)
 		transcript_repo.RegisterMessage(prevMessage)
 		remote_device_svc.SetDefault(prevDevice)
@@ -112,11 +112,11 @@ func TestListPeerSessions_GivenDesktopSessions_ThenReturnsCompleteNonDegradedSum
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
 	agent := &agent_entity.Agent{
-		ID:             7,
-		Name:           "Release captain",
-		SyncMeta:       syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
-		AgentBackendID: 11,
-		Status:         consts.ACTIVE,
+		ID:              7,
+		Name:            "Release captain",
+		SyncMeta:        syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
+		EngineProfileID: 11,
+		Status:          consts.ACTIVE,
 	}
 	deps.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{agent}, nil)
 	deps.session.EXPECT().ListIndexPaged(ctx, peerListFilter(""), 0, math.MaxInt).
@@ -125,7 +125,7 @@ func TestListPeerSessions_GivenDesktopSessions_ThenReturnsCompleteNonDegradedSum
 			{ID: 42, ConversationID: convID(42), AgentID: 7, Title: "Investigate timeout", AgentStatus: "error", LastMessageAt: 1710000001000, Status: consts.ACTIVE},
 			{ID: 43, ConversationID: convID(43), AgentID: 7, Title: "Document the release", AgentStatus: "idle", LastMessageAt: 1710000002000, Status: consts.ACTIVE},
 		}, nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.AgentBackend{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{})
 	require.NoError(t, err)
@@ -168,8 +168,8 @@ func TestListPeerSessions_GivenRemoteExecutedSession_ThenCarriesExecutorFingerpr
 	ctx := context.Background()
 	agent := &agent_entity.Agent{
 		ID: 7, Name: "Release captain",
-		SyncMeta:       syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
-		AgentBackendID: 11, Status: consts.ACTIVE,
+		SyncMeta:        syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
+		EngineProfileID: 11, Status: consts.ACTIVE,
 	}
 	deps.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{agent}, nil)
 	deps.session.EXPECT().ListIndexPaged(ctx, peerListFilter(""), 0, math.MaxInt).
@@ -181,7 +181,7 @@ func TestListPeerSessions_GivenRemoteExecutedSession_ThenCarriesExecutorFingerpr
 			{ID: 43, ConversationID: convID(43), AgentID: 7, Title: "Stale", AgentStatus: "idle", Status: consts.ACTIVE,
 				ExecDeviceFingerprint: devicefp.Carrier("sha256:stale")},
 		}, nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.AgentBackend{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{})
 	require.NoError(t, err)
@@ -189,6 +189,33 @@ func TestListPeerSessions_GivenRemoteExecutedSession_ThenCarriesExecutorFingerpr
 	assert.Equal(t, devicefp.Carrier("sha256:agentred-9"), got.Sessions[0].CarrierFingerprint)
 	assert.Empty(t, got.Sessions[1].CarrierFingerprint)
 	assert.Empty(t, got.Sessions[2].CarrierFingerprint)
+}
+
+// Given 一条已钉住引擎配置的会话（钉住的那份已被删）与一条还没钉的，When 账号对端要会话清单，
+// Then 钉住的那条报钉住那份的运行时（按最后的设置），没钉的报成员此刻生效的那份。
+func TestListPeerSessions_GivenPinnedSession_ThenBackendTypeFollowsThePinnedProfile(t *testing.T) {
+	deps := setupPeerSessionTest(t)
+	ctx := context.Background()
+	deps.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{{
+		ID: 7, Name: "Release captain", Status: consts.ACTIVE, EngineProfileID: 11,
+		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
+	}}, nil)
+	deps.session.EXPECT().ListIndexPaged(ctx, peerListFilter(""), 0, math.MaxInt).
+		Return([]*chat_entity.Session{
+			{ID: 41, ConversationID: convID(41), AgentID: 7, Title: "Pinned", AgentStatus: "idle", Status: consts.ACTIVE, EngineProfileID: 12},
+			{ID: 42, ConversationID: convID(42), AgentID: 7, Title: "Unpinned", AgentStatus: "idle", Status: consts.ACTIVE},
+		}, nil)
+	deps.engine.EXPECT().FindAnyStatus(ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
+		ID: 12, Type: string(agent_backend_entity.TypeCodex), Status: consts.DELETE,
+	}, nil)
+	deps.engine.EXPECT().Find(ctx, int64(11)).
+		Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+
+	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{})
+	require.NoError(t, err)
+	require.Len(t, got.Sessions, 2)
+	assert.Equal(t, string(agent_backend_entity.TypeCodex), got.Sessions[0].BackendType)
+	assert.Equal(t, string(agent_backend_entity.TypeClaudeCode), got.Sessions[1].BackendType)
 }
 
 // Given a corrupt desktop row missing first-class title or Agent identity, when
@@ -227,7 +254,7 @@ func TestListPeerSessions_GivenOneCorruptRow_ThenServesEveryHealthyRow(t *testin
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
 	deps.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{{
-		ID: 7, Name: "Release captain", Status: consts.ACTIVE, AgentBackendID: 11,
+		ID: 7, Name: "Release captain", Status: consts.ACTIVE, EngineProfileID: 11,
 		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
 	}}, nil)
 	deps.session.EXPECT().ListIndexPaged(ctx, peerListFilter(""), 0, math.MaxInt).
@@ -237,8 +264,8 @@ func TestListPeerSessions_GivenOneCorruptRow_ThenServesEveryHealthyRow(t *testin
 			{ID: 42, ConversationID: convID(42), AgentID: 7, Title: "Investigate timeout", AgentStatus: "nonsense", Status: consts.ACTIVE},
 			{ID: 43, ConversationID: convID(43), AgentID: 7, Title: "Document the release", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).
-		Return(&agent_backend_entity.AgentBackend{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).
+		Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{})
 	require.NoError(t, err)
@@ -254,14 +281,14 @@ func TestListPeerSessions_GivenRepositoryFailure_ThenStillFails(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
 	deps.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{{
-		ID: 7, Name: "Release captain", Status: consts.ACTIVE, AgentBackendID: 11,
+		ID: 7, Name: "Release captain", Status: consts.ACTIVE, EngineProfileID: 11,
 		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
 	}}, nil)
 	deps.session.EXPECT().ListIndexPaged(ctx, peerListFilter(""), 0, math.MaxInt).
 		Return([]*chat_entity.Session{
 			{ID: 41, ConversationID: convID(41), AgentID: 7, Title: "Ship the release", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, errors.New("database is gone"))
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, errors.New("database is gone"))
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{})
 	require.Error(t, err)
@@ -283,8 +310,8 @@ func TestAttachPeerSession_GivenLiveDesktopSession_ThenAddsAndCleansUpRemoteSubs
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{
 		ID: 41, AgentID: 7, AgentStatus: "waiting", Status: consts.ACTIVE,
 	}, nil)
-	deps.agent.EXPECT().Find(ctx, int64(7)).Return(&agent_entity.Agent{ID: 7, AgentBackendID: 11, Status: consts.ACTIVE}, nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.AgentBackend{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil)
+	deps.agent.EXPECT().Find(ctx, int64(7)).Return(&agent_entity.Agent{ID: 7, EngineProfileID: 11, Status: consts.ACTIVE}, nil)
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil)
 	deps.message.EXPECT().List(ctx, int64(41)).Return(nil, nil)
 
 	subscriber := &recordingPeerSubscriber{done: make(chan struct{})}
@@ -406,11 +433,11 @@ func TestListPeerSessions_GivenSessionModelTarget_ThenReportsItAndDeclaresSuppor
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
 	agent := &agent_entity.Agent{
-		ID:             7,
-		Name:           "Release captain",
-		SyncMeta:       syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
-		AgentBackendID: 11,
-		Status:         consts.ACTIVE,
+		ID:              7,
+		Name:            "Release captain",
+		SyncMeta:        syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
+		EngineProfileID: 11,
+		Status:          consts.ACTIVE,
 	}
 	deps.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{agent}, nil)
 	deps.session.EXPECT().ListIndexPaged(ctx, peerListFilter(""), 0, math.MaxInt).
@@ -421,8 +448,8 @@ func TestListPeerSessions_GivenSessionModelTarget_ThenReportsItAndDeclaresSuppor
 				ProviderKey: "prov-anthropic"},
 			{ID: 43, ConversationID: convID(43), AgentID: 7, Title: "Follows the agent", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).
-		Return(&agent_backend_entity.AgentBackend{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).
+		Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{})
 	require.NoError(t, err)
@@ -447,11 +474,11 @@ func TestListPeerSessions_GivenSessionReasoningEffort_ThenReportsIt(t *testing.T
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
 	agent := &agent_entity.Agent{
-		ID:             7,
-		Name:           "Release captain",
-		SyncMeta:       syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
-		AgentBackendID: 11,
-		Status:         consts.ACTIVE,
+		ID:              7,
+		Name:            "Release captain",
+		SyncMeta:        syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
+		EngineProfileID: 11,
+		Status:          consts.ACTIVE,
 	}
 	deps.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{agent}, nil)
 	deps.session.EXPECT().ListIndexPaged(ctx, peerListFilter(""), 0, math.MaxInt).
@@ -460,8 +487,8 @@ func TestListPeerSessions_GivenSessionReasoningEffort_ThenReportsIt(t *testing.T
 				ReasoningEffort: "xhigh"},
 			{ID: 42, ConversationID: convID(42), AgentID: 7, Title: "Follows the backend", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).
-		Return(&agent_backend_entity.AgentBackend{ID: 11, Type: string(agent_backend_entity.TypeCodex)}, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).
+		Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeCodex)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{})
 	require.NoError(t, err)
@@ -484,18 +511,18 @@ func TestListPeerSessions_NarrowsByKeyword(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
 	agent := &agent_entity.Agent{
-		ID:             7,
-		Name:           "Release captain",
-		SyncMeta:       syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
-		AgentBackendID: 11,
-		Status:         consts.ACTIVE,
+		ID:              7,
+		Name:            "Release captain",
+		SyncMeta:        syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
+		EngineProfileID: 11,
+		Status:          consts.ACTIVE,
 	}
 	deps.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{agent}, nil)
 	deps.session.EXPECT().ListIndexPaged(ctx, peerListFilter("happy"), 0, math.MaxInt).
 		Return([]*chat_entity.Session{
 			{ID: 41, ConversationID: convID(41), AgentID: 7, Title: "看看happy是怎么实现中继的", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.AgentBackend{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{Keyword: "happy"})
 	require.NoError(t, err)
@@ -514,7 +541,7 @@ func TestListPeerSessions_PagesAndReportsTheTotal(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
 	agent := &agent_entity.Agent{
-		ID: 7, Name: "Release captain", AgentBackendID: 11, Status: consts.ACTIVE,
+		ID: 7, Name: "Release captain", EngineProfileID: 11, Status: consts.ACTIVE,
 		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
 	}
 	deps.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{agent}, nil)
@@ -524,7 +551,7 @@ func TestListPeerSessions_PagesAndReportsTheTotal(t *testing.T) {
 			{ID: 42, ConversationID: convID(42), AgentID: 7, Title: "two", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
 	deps.session.EXPECT().CountIndex(ctx, peerListFilter("")).Return(int64(44), nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.AgentBackend{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{Limit: 2})
 	require.NoError(t, err)
@@ -539,7 +566,7 @@ func TestListPeerSessions_ContinuesFromTheCursor(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
 	agent := &agent_entity.Agent{
-		ID: 7, Name: "Release captain", AgentBackendID: 11, Status: consts.ACTIVE,
+		ID: 7, Name: "Release captain", EngineProfileID: 11, Status: consts.ACTIVE,
 		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
 	}
 	deps.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{agent}, nil)
@@ -548,7 +575,7 @@ func TestListPeerSessions_ContinuesFromTheCursor(t *testing.T) {
 			{ID: 43, ConversationID: convID(43), AgentID: 7, Title: "three", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
 	deps.session.EXPECT().CountIndex(ctx, peerListFilter("")).Return(int64(3), nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.AgentBackend{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{
 		Limit:  2,
@@ -565,7 +592,7 @@ func TestListPeerSessions_UnpagedStillAnswersEverything(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
 	agent := &agent_entity.Agent{
-		ID: 7, Name: "Release captain", AgentBackendID: 11, Status: consts.ACTIVE,
+		ID: 7, Name: "Release captain", EngineProfileID: 11, Status: consts.ACTIVE,
 		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
 	}
 	deps.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{agent}, nil)
@@ -573,7 +600,7 @@ func TestListPeerSessions_UnpagedStillAnswersEverything(t *testing.T) {
 		Return([]*chat_entity.Session{
 			{ID: 41, ConversationID: convID(41), AgentID: 7, Title: "one", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.AgentBackend{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{})
 	require.NoError(t, err)
@@ -600,7 +627,7 @@ func TestListPeerSessions_NarrowsByConversationIDs(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
 	agent := &agent_entity.Agent{
-		ID: 7, Name: "Release captain", AgentBackendID: 11, Status: consts.ACTIVE,
+		ID: 7, Name: "Release captain", EngineProfileID: 11, Status: consts.ACTIVE,
 		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
 	}
 	deps.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{agent}, nil)
@@ -610,7 +637,7 @@ func TestListPeerSessions_NarrowsByConversationIDs(t *testing.T) {
 		Return([]*chat_entity.Session{
 			{ID: 41, ConversationID: convID(41), AgentID: 7, Title: "one", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.AgentBackend{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{
 		ConversationIDs: []string{convID(41)},

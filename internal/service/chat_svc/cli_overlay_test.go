@@ -16,7 +16,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo/mock_device_pref_repo"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -121,10 +120,10 @@ func TestGetLaunchCommand_UsesDeviceCLIPath(t *testing.T) {
 	installCLIPathRepo(t, ctrl).EXPECT().
 		Find(gomock.Any(), string(agent_backend_entity.TypeClaudeCode), devicefp.Carrier("sha256:self")).
 		Return(&device_pref_entity.CLIPathOverride{CLIPath: "/x/claude"}, nil)
-	prevCwd := exec_target_svc.CurrentCwdResolver()
-	t.Cleanup(func() { exec_target_svc.RegisterCwdResolver(prevCwd) })
+	prevCwd := CurrentCwdResolver()
+	t.Cleanup(func() { RegisterCwdResolver(prevCwd) })
 	dir := t.TempDir()
-	exec_target_svc.RegisterCwdResolver(func(context.Context, *chat_entity.Session) (string, error) { return dir, nil })
+	RegisterCwdResolver(func(context.Context, *chat_entity.Session) (string, error) { return dir, nil })
 	m.session.EXPECT().Find(ctx, int64(77)).Return(&chat_entity.Session{ID: 77, AgentID: 401, ProviderSessionID: "ps-1"}, nil)
 	m.agent.EXPECT().Find(ctx, int64(401)).Return(&agent_entity.Agent{ID: 401}, nil)
 

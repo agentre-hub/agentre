@@ -101,7 +101,6 @@ func (r *issueRepo) Update(ctx context.Context, i *issue_entity.Issue) error {
 			"stage":              i.Stage,
 			"position":           i.Position,
 			"assignee_agent_id":  i.AssigneeAgentID,
-			"agent_backend_id":   i.AgentBackendID,
 			"engine_profile_id":  i.EngineProfileID,
 			"device_fingerprint": i.DeviceFingerprint,
 			"llm_provider_key":   i.LLMProviderKey,

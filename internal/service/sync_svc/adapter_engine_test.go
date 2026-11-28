@@ -569,3 +569,138 @@ func TestDevicePrefAdapter_RemoveSoftDeletesTheRow(t *testing.T) {
 	require.NoError(t, devicePrefAdapter{}.remove(context.Background(), &inbound{
 		Kind: syncwire.KindDevicePref, SyncID: "dp-1", DeletedAt: 1}))
 }
+
+// TestEngineProfileAdapter_ApplyReplacesStoredConfigWholesale 下行的 config 整体替换
+// 本地那一份：载荷里有的键落地，本地原有而载荷缺席的键变空；落库时列与字段一致。
+func TestEngineProfileAdapter_ApplyReplacesStoredConfigWholesale(t *testing.T) {
+	cases := []struct {
+		name     string
+		payload  string
+		wantCol  string
+		wantMode string
+	}{
+		{
+			name:     "config 里的键落地、缺席的键变空",
+			payload:  `{"type":"codex","name":"Codex","config":{"sandbox":"read-only"}}`,
+			wantCol:  `{"sandbox":"read-only"}`,
+			wantMode: "read-only",
+		},
+		{
+			name:    "缺整个 config 等同 {}",
+			payload: `{"type":"codex","name":"Codex"}`,
+			wantCol: `{}`,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
+			// FindRow 是裸读：只有 config_json 列有值，独占字段（gorm:"-"）恒为零。
+			stateFinds(state, syncwire.KindEngineProfile, "ep-1", func(dest any) {
+				*dest.(*agent_backend_entity.EngineProfile) = agent_backend_entity.EngineProfile{
+					ID: 9, Type: "codex", Name: "Codex", EnvJSON: "{}",
+					ConfigJSON: `{"sandbox":"danger-full-access","approval":"never"}`,
+					SyncMeta:   syncmeta_entity.SyncMeta{SyncID: "ep-1"},
+				}
+			})
+			syncstate_repo.RegisterSyncState(state)
+			profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+			var updated *agent_backend_entity.EngineProfile
+			profiles.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(
+				func(_ context.Context, p *agent_backend_entity.EngineProfile) error { updated = p; return nil })
+			agent_backend_repo.RegisterEngineProfile(profiles)
+
+			require.NoError(t, engineProfileAdapter{}.apply(context.Background(), &inbound{
+				Kind: syncwire.KindEngineProfile, SyncID: "ep-1", Payload: []byte(c.payload),
+			}, nil))
+			require.NotNil(t, updated)
+			assert.Equal(t, c.wantMode, updated.Sandbox)
+			assert.Empty(t, updated.Approval, "本地原有、载荷缺席的键必须变空")
+			require.NoError(t, updated.MarshalConfig())
+			assert.JSONEq(t, c.wantCol, updated.ConfigJSON)
+		})
+	}
+}
+
+// TestEngineProfileAdapter_GivenBadConfig_ThenApplyFailsWithoutWriting config 不是
+// 对象、或替换后过不了既有校验时，这一条应用失败，一次写口都不碰——本地原值不变。
+// 仓储 mock 没有任何期望：Create / Update 一旦被调用 gomock 当场失败。
+func TestEngineProfileAdapter_GivenBadConfig_ThenApplyFailsWithoutWriting(t *testing.T) {
+	cases := map[string]string{
+		"config 是字符串":          `{"type":"claudecode","name":"Claude","config":"{\"sandbox\":\"read-only\"}"}`,
+		"config 是数组":           `{"type":"claudecode","name":"Claude","config":[]}`,
+		"claudecode 带 sandbox": `{"type":"claudecode","name":"Claude","config":{"sandbox":"read-only"}}`,
+		"非法权限模式":               `{"type":"claudecode","name":"Claude","config":{"defaultPermissionMode":"yolo"}}`,
+	}
+	for name, payload := range cases {
+		t.Run(name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
+			state.EXPECT().FindRow(gomock.Any(), syncwire.KindEngineProfile, "ep-1", gomock.Any()).
+				DoAndReturn(func(_ context.Context, _, _ string, dest any) (bool, error) {
+					*dest.(*agent_backend_entity.EngineProfile) = agent_backend_entity.EngineProfile{
+						ID: 9, Type: "claudecode", Name: "Claude",
+						ConfigJSON: `{"defaultPermissionMode":"bypassPermissions"}`,
+						SyncMeta:   syncmeta_entity.SyncMeta{SyncID: "ep-1"},
+					}
+					return true, nil
+				}).AnyTimes()
+			syncstate_repo.RegisterSyncState(state)
+			agent_backend_repo.RegisterEngineProfile(mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl))
+
+			assert.Error(t, engineProfileAdapter{}.apply(context.Background(), &inbound{
+				Kind: syncwire.KindEngineProfile, SyncID: "ep-1", Payload: []byte(payload),
+			}, nil))
+		})
+	}
+}
+
+// TestEngineProfileAdapter_ApplyLandsModelKeyAndACPIdentity 下行方向：model_key 落回
+// LLMModelKey（与 provider_key 一样只搬字符串），acp 的两个启动字段原样落回实体——
+// 漏掉后者，别的设备同步来的 acp 配置在本机连一条可执行命令都没有。
+func TestEngineProfileAdapter_ApplyLandsModelKeyAndACPIdentity(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
+	stateMisses(state, syncwire.KindEngineProfile, "ep-acp")
+	syncstate_repo.RegisterSyncState(state)
+	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+	var created *agent_backend_entity.EngineProfile
+	profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, p *agent_backend_entity.EngineProfile) error { created = p; return nil })
+	agent_backend_repo.RegisterEngineProfile(profiles)
+
+	require.NoError(t, engineProfileAdapter{}.apply(context.Background(), &inbound{
+		Kind: syncwire.KindEngineProfile, SyncID: "ep-acp",
+		Payload: []byte(`{"type":"acp","name":"Gemini","provider_key":"google-main","model_key":"gemini-pro",` +
+			`"config":{"acpCommand":"gemini","acpArgs":["--acp"]}}`),
+	}, nil))
+	require.NotNil(t, created)
+	assert.Equal(t, "google-main", created.LLMProviderKey)
+	assert.Equal(t, "gemini-pro", created.LLMModelKey)
+	assert.Equal(t, "gemini", created.ACPCommand)
+	assert.Equal(t, []string{"--acp"}, created.ACPArgs)
+}
+
+// TestEngineProfileAdapter_LoadCarriesACPIdentity acp 的启动字段是账号级身份，随配置
+// 载荷上行，不走 device_cli_path 那条每设备覆盖通路。
+func TestEngineProfileAdapter_LoadCarriesACPIdentity(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
+	stateFinds(state, syncwire.KindEngineProfile, "ep-acp", func(dest any) {
+		*dest.(*agent_backend_entity.EngineProfile) = agent_backend_entity.EngineProfile{
+			ID: 12, Type: "acp", Name: "Gemini",
+			ConfigJSON: `{"acpCommand":"npx","acpArgs":["-y","@agentclientprotocol/codex-acp"]}`,
+			SyncMeta:   syncmeta_entity.SyncMeta{SyncID: "ep-acp"},
+		}
+	})
+	syncstate_repo.RegisterSyncState(state)
+
+	out, err := engineProfileAdapter{}.load(context.Background(), "ep-acp")
+	require.NoError(t, err)
+	require.NotNil(t, out)
+	var payload syncwire.EngineProfilePayload
+	require.NoError(t, json.Unmarshal(out.Payload, &payload))
+	assert.Equal(t, "npx", payload.Config.ACPCommand)
+	assert.Equal(t, []string{"-y", "@agentclientprotocol/codex-acp"}, payload.Config.ACPArgs)
+	assert.NoError(t, syncwire.GuardPayload(syncwire.KindEngineProfile, out.Payload))
+}

@@ -33,8 +33,8 @@ type Host interface {
 	PairedDeviceID(ctx context.Context, deviceRef devicefp.Carrier) (int64, bool)
 	// DaemonFingerprint 取该设备此刻的 daemon 实例标识;取不到返回空串。
 	DaemonFingerprint(ctx context.Context, deviceID int64) devicefp.Carrier
-	// RecordExecDaemon 把「这条会话跑在哪台 daemon 的哪个实例上、钉在哪一档」落库。
-	RecordExecDaemon(ctx context.Context, sessionID, deviceID int64, fingerprint devicefp.Carrier, agentBackendID int64)
+	// RecordExecDaemon 把「这条会话跑在哪台 daemon 的哪个实例上」落库。
+	RecordExecDaemon(ctx context.Context, sessionID, deviceID int64, fingerprint devicefp.Carrier)
 	// NewRuntime 把一条已鉴权连接装配成该设备共享的 *remote.Runtime。observer 与重连
 	// 端口都在宿主侧装,池只负责这个实例的寿命;entry 交给宿主是因为重连端口要往
 	// 同一个 entry 里换 lease。
@@ -83,9 +83,9 @@ func New(host Host) *Pool { return &Pool{host: host} }
 // 同 sessionID 多次 borrow 对 sessions set 幂等。deviceRef 解析不出本机配对行 ID 时
 // 返回 ErrInvalidDevice;拨号失败返回 *DialError(包着原始 err 与设备号供日志)。
 func (p *Pool) Borrow(
-	ctx context.Context, deviceRef devicefp.Carrier, sessionID, agentBackendID int64,
+	ctx context.Context, deviceRef devicefp.Carrier, sessionID int64,
 ) (*remote.Runtime, error) {
-	return p.borrowOwned(ctx, deviceRef, sessionID, agentBackendID, nil)
+	return p.borrowOwned(ctx, deviceRef, sessionID, nil)
 }
 
 // BorrowForTurn 与 Borrow 相同,但这次借用带着一轮自己的 generation token:迟到的旧
@@ -94,14 +94,14 @@ func (p *Pool) Borrow(
 // 出错时不留下任何引用,交回的 release 是 no-op 而非 nil —— 调用方在错误路径上
 // 无需(也不该)调它。改动这里前先读 borrowRemoteRuntimeForTurn 的错误契约。
 func (p *Pool) BorrowForTurn(
-	ctx context.Context, deviceRef devicefp.Carrier, sessionID, agentBackendID int64,
+	ctx context.Context, deviceRef devicefp.Carrier, sessionID int64,
 ) (*remote.Runtime, func(), error) {
 	deviceID, ok := p.host.PairedDeviceID(ctx, deviceRef)
 	if !ok {
 		return nil, func() {}, ErrInvalidDevice
 	}
 	generation := &Generation{}
-	rt, err := p.borrowOwned(ctx, deviceRef, sessionID, agentBackendID, generation)
+	rt, err := p.borrowOwned(ctx, deviceRef, sessionID, generation)
 	if err != nil {
 		return nil, func() {}, err
 	}
@@ -131,7 +131,7 @@ func (p *Pool) Hold(ctx context.Context, deviceRef devicefp.Carrier) (*remote.Ru
 }
 
 func (p *Pool) borrowOwned(
-	ctx context.Context, deviceRef devicefp.Carrier, sessionID, agentBackendID int64, generation *Generation,
+	ctx context.Context, deviceRef devicefp.Carrier, sessionID int64, generation *Generation,
 ) (*remote.Runtime, error) {
 	deviceID, ok := p.host.PairedDeviceID(ctx, deviceRef)
 	if !ok {
@@ -145,7 +145,7 @@ func (p *Pool) borrowOwned(
 	// 不写就永远判失效,断连补齐退化成断连即终止(见 remote_reconnect.go);而 App
 	// 重启后「该连谁」也全靠这一行(见 CatchUpRemoteSessions)。runtime 是 device 级
 	// 共享的,同一台设备上的第二条会话走 cache 命中那条路,它自己的执行位置同样要落库。
-	p.host.RecordExecDaemon(ctx, sessionID, deviceID, fp, agentBackendID)
+	p.host.RecordExecDaemon(ctx, sessionID, deviceID, fp)
 	return rt, nil
 }
 

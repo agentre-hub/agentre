@@ -12,7 +12,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 )
 
 // 会话信息工具窗要的两项只读事实：CLI 会话 ID 与本会话带入的记忆。
@@ -20,18 +19,18 @@ func TestLoadSession_SessionInfoFacts(t *testing.T) {
 	convey.Convey("LoadSession 暴露会话信息工具窗用的 providerSessionId 与带入的记忆", t, func() {
 		m := setupChatTest(t)
 		ctx := context.Background()
-		exec_target_svc.RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
+		chat_svc.RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
 			return "", nil
 		})
-		t.Cleanup(func() { exec_target_svc.RegisterCwdResolver(nil) })
+		t.Cleanup(func() { chat_svc.RegisterCwdResolver(nil) })
 
 		load := func(id int64, sess *chat_entity.Session) *chat_svc.LoadSessionResponse {
 			sess.ID, sess.AgentID, sess.Status = id, 70, consts.ACTIVE
 			m.session.EXPECT().Find(ctx, id).Return(sess, nil)
 			m.agent.EXPECT().Find(ctx, int64(70)).Return(&agent_entity.Agent{
-				ID: 70, Name: "A", AgentBackendID: 71, Status: consts.ACTIVE,
+				ID: 70, Name: "A", EngineProfileID: 71, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(ctx, int64(71)).Return(&agent_backend_entity.AgentBackend{
+			m.engine.EXPECT().Find(ctx, int64(71)).Return(&agent_backend_entity.EngineProfile{
 				ID: 71, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 			expectTranscriptWindowFilled(m)

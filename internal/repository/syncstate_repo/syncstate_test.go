@@ -389,16 +389,16 @@ func TestListUnversioned(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestListUnversioned_GivenTableWithoutStatus_SkipsStatusFilter 成员关系与执行目标是
+// TestListUnversioned_GivenTableWithoutStatus_SkipsStatusFilter 成员关系与任务关联是
 // 硬删，没有 status 列——不能把一个不存在的列拼进 SQL。
 func TestListUnversioned_GivenTableWithoutStatus_SkipsStatusFilter(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := NewSyncState()
-	mock.ExpectQuery("SELECT sync_id FROM `agent_exec_targets` WHERE sync_account_id = \\? AND sync_version = 0 AND sync_deleted_at = 0 AND sync_id != ''").
+	mock.ExpectQuery("SELECT sync_id FROM `project_agents` WHERE sync_account_id = \\? AND sync_version = 0 AND sync_deleted_at = 0 AND sync_id != ''").
 		WithArgs(int64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{"sync_id"}))
 
-	rows, err := repo.ListUnversioned(ctx, syncwire.KindAgentExecTarget, 7)
+	rows, err := repo.ListUnversioned(ctx, syncwire.KindProjectAgent, 7)
 	require.NoError(t, err)
 	assert.Empty(t, rows)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -410,23 +410,23 @@ func TestListUnversioned_GivenTableWithoutStatus_SkipsStatusFilter(t *testing.T)
 func TestListUnsyncedTombstones(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := NewSyncState()
-	mock.ExpectQuery("SELECT sync_id,sync_version FROM `agent_backends` WHERE \\(sync_account_id = \\? AND sync_version != 0 AND sync_deleted_at = 0 AND sync_id != ''\\) AND status = \\?").
+	mock.ExpectQuery("SELECT sync_id,sync_version FROM `engine_profiles` WHERE \\(sync_account_id = \\? AND sync_version != 0 AND sync_deleted_at = 0 AND sync_id != ''\\) AND status = \\?").
 		WithArgs(int64(7), consts.DELETE).
 		WillReturnRows(sqlmock.NewRows([]string{"sync_id", "sync_version"}).
 			AddRow("be-1", int64(42)).AddRow("be-2", int64(7)))
 
-	rows, err := repo.ListUnsyncedTombstones(ctx, syncwire.KindAgentBackend, 7)
+	rows, err := repo.ListUnsyncedTombstones(ctx, syncwire.KindEngineProfile, 7)
 	require.NoError(t, err)
 	assert.Equal(t, []ClaimedRow{{SyncID: "be-1", Version: 42}, {SyncID: "be-2", Version: 7}}, rows)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestListUnsyncedTombstones_GivenTableWithoutStatus_ReturnsNothing 成员关系与执行目标
+// TestListUnsyncedTombstones_GivenTableWithoutStatus_ReturnsNothing 成员关系与任务关联
 // 是硬删：行已经不在了，没有「软删但没上行」这个状态可查，也没有 status 列可拼。
 // 它们的删除靠父行的级联入队送达（notify.enqueue 的 children 分支）。
 func TestListUnsyncedTombstones_GivenTableWithoutStatus_ReturnsNothing(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
-	rows, err := NewSyncState().ListUnsyncedTombstones(ctx, syncwire.KindAgentExecTarget, 7)
+	rows, err := NewSyncState().ListUnsyncedTombstones(ctx, syncwire.KindProjectAgent, 7)
 	require.NoError(t, err)
 	assert.Empty(t, rows)
 	assert.NoError(t, mock.ExpectationsWereMet())

@@ -12,7 +12,7 @@ vi.mock("@/../wailsjs/runtime/runtime", async () => ({
 }));
 
 const api = vi.hoisted(() => ({
-  ListAgentBackends: vi.fn(),
+  ListEngineProfiles: vi.fn(),
   IssueListBySession: vi.fn(),
   ListSessionDispatches: vi.fn(),
   ListSessionsSharingRoot: vi.fn(),
@@ -48,7 +48,7 @@ const session = {
   agentName: "Architect",
   agentColor: "agent-3",
   backendType: "claudecode",
-  agentBackendId: 11,
+  engineProfileId: 11,
   deviceID: "",
   createtime: 1_700_000_000_000,
   providerSessionId: "cli-xyz",
@@ -100,7 +100,7 @@ function renderWindows(onCopy = vi.fn()) {
 beforeEach(() => {
   localStorage.clear();
   Object.values(api).forEach((f) => f.mockReset());
-  api.ListAgentBackends.mockResolvedValue({
+  api.ListEngineProfiles.mockResolvedValue({
     items: [{ id: 11, name: "Mine" }],
   });
   api.IssueListBySession.mockResolvedValue([]);
@@ -135,7 +135,7 @@ describe("会话信息工具窗 · 接入", () => {
     ).toHaveTextContent("cli-xyz");
     await waitFor(() =>
       expect(
-        within(region).getByTestId("session-info-row-backend"),
+        within(region).getByTestId("session-info-row-engine"),
       ).toHaveTextContent("Mine"),
     );
   });

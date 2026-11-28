@@ -47,11 +47,9 @@ type Issue struct {
 	AgentStatus string  `gorm:"column:agent_status;type:text;not null;default:'idle'"`
 	Stage       string  `gorm:"column:stage;type:text;not null;default:'todo'"`
 	Position    float64 `gorm:"column:position;type:real;not null;default:0"`
-	// AssigneeAgentID / AgentBackendID / LLMProviderKey / LLMModelKey 是执行归属
-	// （Agent / 机器 / 模型）。本轮**没有任何路径读取它们**——存下来是为了让任务
-	// 带着「打算怎么跑」，真正的派发是后续的事（决策 9）。
+	// AssigneeAgentID / LLMProviderKey / LLMModelKey 与下面的 EngineProfileID /
+	// DeviceFingerprint 是执行归属（Agent / 模型 / 引擎配置 / 设备）。
 	AssigneeAgentID int64  `gorm:"column:assignee_agent_id;type:bigint;not null;default:0"`
-	AgentBackendID  int64  `gorm:"column:agent_backend_id;type:bigint;not null;default:0"`
 	LLMProviderKey  string `gorm:"column:llm_provider_key;type:text;not null;default:''"`
 	LLMModelKey     string `gorm:"column:llm_model_key;type:text;not null;default:''"`
 	SessionID       int64  `gorm:"column:session_id;type:bigint;not null;default:0"`

@@ -25,10 +25,8 @@ function setup() {
     llmProviderKey: "",
     llmModelKey: "",
     envJson: "{}",
-    deviceId: "",
     defaultModel: "",
     modelRoutes: {},
-    cliByDevice: [],
     agentCount: 0,
   } as unknown as BackendView;
   const updateBackend = vi.fn().mockResolvedValue(backend);
@@ -36,11 +34,13 @@ function setup() {
     listBackends: vi.fn().mockResolvedValue([backend]),
     listProviders: vi.fn().mockResolvedValue([]),
     listModels: vi.fn().mockResolvedValue([]),
-    localDeviceFingerprint: vi.fn().mockResolvedValue("sha256:self"),
-    listRuntimeDevices: vi.fn().mockResolvedValue([]),
-    listAccountDevices: vi.fn().mockResolvedValue([]),
+    hasLocalDevice: true,
     updateBackend,
-    cliPath: { get: vi.fn().mockResolvedValue(""), set: vi.fn() },
+    engineProfiles: {
+      references: vi.fn().mockResolvedValue({ agents: [], departments: [] }),
+      setAccountDefault: vi.fn(),
+      deviceStatus: vi.fn().mockResolvedValue([]),
+    },
     canEditEnvJSON: true,
   } as unknown as EngineSettingsPorts;
   return { ports, updateBackend };
@@ -59,7 +59,7 @@ describe("AgentBackendsPanel editor page mode", () => {
     );
 
     const page = await screen.findByRole("form", {
-      name: "Edit Agent Backend",
+      name: "Edit Engine Profile",
     });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByRole("list", { name: /backends/i })).toBeNull();
@@ -71,9 +71,11 @@ describe("AgentBackendsPanel editor page mode", () => {
 
     const basics = within(page).getByRole("region", { name: "Basics" });
     expect(within(basics).getByDisplayValue("My Claude")).toBeInTheDocument();
+    // 引擎配置不属于某台设备：没有「运行设备」与「CLI 路径」。
     expect(
-      within(basics).getByRole("combobox", { name: "Runtime Device" }),
-    ).toBeInTheDocument();
+      within(page).queryByRole("combobox", { name: "Runtime Device" }),
+    ).toBeNull();
+    expect(within(page).queryByText("CLI Path")).toBeNull();
     expect(
       within(basics).getByRole("button", { name: "Model binding" }),
     ).toBeInTheDocument();
@@ -86,7 +88,9 @@ describe("AgentBackendsPanel editor page mode", () => {
     ).toBeInTheDocument();
 
     const advanced = within(page).getByRole("region", { name: "Advanced" });
-    expect(within(advanced).getByText("CLI Path")).toBeInTheDocument();
+    expect(
+      within(advanced).getByRole("region", { name: "On each device" }),
+    ).toBeInTheDocument();
     expect(
       within(advanced).getByRole("button", {
         name: /Custom Environment Variables/,
@@ -108,7 +112,7 @@ describe("AgentBackendsPanel editor page mode", () => {
     );
 
     const page = await screen.findByRole("form", {
-      name: "Edit Agent Backend",
+      name: "Edit Engine Profile",
     });
     await user.click(within(page).getByRole("button", { name: "Save" }));
 
@@ -135,7 +139,7 @@ describe("AgentBackendsPanel editor page mode", () => {
     );
 
     const page = await screen.findByRole("form", {
-      name: "Edit Agent Backend",
+      name: "Edit Engine Profile",
     });
     await user.click(within(page).getByRole("button", { name: "Close" }));
 
@@ -155,7 +159,7 @@ describe("AgentBackendsPanel editor page mode", () => {
     );
 
     expect(
-      await screen.findByRole("form", { name: "New Agent Backend" }),
+      await screen.findByRole("form", { name: "New Engine Profile" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
   });
@@ -176,38 +180,9 @@ describe("AgentBackendsPanel editor page mode", () => {
     expect(screen.queryByRole("form")).toBeNull();
   });
 
-  it("Given layer=editor and the CLI path lookup fails, When it settles, Then the host is sent back to the list and the list says why", async () => {
+  it("Given layer=editor while the profile list is still loading, When it renders, Then a loading line holds the page instead of a blank screen", async () => {
     const { ports } = setup();
-    (ports.cliPath!.get as ReturnType<typeof vi.fn>).mockRejectedValue(
-      new Error("cli overlays unreachable"),
-    );
-    const onSelect = vi.fn();
-    const { rerender } = render(
-      <AgentBackendsPanel
-        ports={ports}
-        layer="editor"
-        selectedId={7}
-        onSelect={onSelect}
-      />,
-    );
-
-    await waitFor(() => expect(onSelect).toHaveBeenCalledWith(null));
-    rerender(
-      <AgentBackendsPanel
-        ports={ports}
-        layer="list"
-        selectedId={null}
-        onSelect={onSelect}
-      />,
-    );
-    expect(
-      await screen.findByText(/cli overlays unreachable/),
-    ).toBeInTheDocument();
-  });
-
-  it("Given layer=editor while the CLI path is still being read, When it renders, Then a loading line holds the page instead of a blank screen", async () => {
-    const { ports } = setup();
-    (ports.cliPath!.get as ReturnType<typeof vi.fn>).mockReturnValue(
+    (ports.listBackends as ReturnType<typeof vi.fn>).mockReturnValue(
       new Promise(() => {}),
     );
     render(
@@ -219,7 +194,7 @@ describe("AgentBackendsPanel editor page mode", () => {
       />,
     );
 
-    await waitFor(() => expect(ports.cliPath!.get).toHaveBeenCalled());
+    await waitFor(() => expect(ports.listBackends).toHaveBeenCalled());
     expect(screen.getByText("Loading...")).toBeInTheDocument();
   });
 
@@ -242,7 +217,9 @@ describe("AgentBackendsPanel editor page mode", () => {
     );
     expect(onSelect).toHaveBeenLastCalledWith(7);
 
-    await user.click(screen.getByRole("button", { name: "New Backend" }));
+    await user.click(
+      screen.getByRole("button", { name: "New Engine Profile" }),
+    );
     expect(onSelect).toHaveBeenLastCalledWith("new");
 
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -273,7 +250,7 @@ describe("AgentBackendsPanel editor page mode", () => {
     );
     expect(onSelect).toHaveBeenLastCalledWith(7);
     rerender(<AgentBackendsPanel {...props} layer="editor" selectedId={7} />);
-    await screen.findByRole("form", { name: "Edit Agent Backend" });
+    await screen.findByRole("form", { name: "Edit Engine Profile" });
     expect(
       await screen.findByPlaceholderText("Search providers or models…"),
     ).toBeInTheDocument();
@@ -284,7 +261,7 @@ describe("AgentBackendsPanel editor page mode", () => {
       await screen.findByRole("button", { name: "Edit My Claude" }),
     );
     rerender(<AgentBackendsPanel {...props} layer="editor" selectedId={7} />);
-    await screen.findByRole("form", { name: "Edit Agent Backend" });
+    await screen.findByRole("form", { name: "Edit Engine Profile" });
     expect(
       screen.queryByPlaceholderText("Search providers or models…"),
     ).toBeNull();
@@ -300,7 +277,7 @@ describe("AgentBackendsPanel editor page mode", () => {
     );
 
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).queryByRole("region")).toBeNull();
+    expect(within(dialog).queryByRole("region", { name: "Basics" })).toBeNull();
     expect(within(dialog).getByRole("button", { name: "Save" })).toBeVisible();
   });
 });

@@ -391,10 +391,8 @@
     "invalidCurrent": "当前选择 · 已失效",
     "invalidChip": "失效",
     "noDefaultModel": "未设置默认模型",
-    "remoteSyncNeeded": "这台设备上还没有这个供应商",
     "fixedModelUnsupported": "该设备不支持固定模型，请升级 agentred",
     "remoteDeviceHeader": "在 {{device}} 上执行 —— 以该设备的配置为准",
-    "providerOnDevice": "设备上已有",
     "engine": {
       "title": "引擎配置",
       "memberDefault": "成员默认",
@@ -437,17 +435,6 @@
         "untrusted": "仅信任的工具自动执行"
       }
     },
-    "autoScan": {
-      "button": "自动扫描",
-      "buttonTitle": "扫描系统 PATH 中的 Claude Code / Codex / Pi Agent CLI 并自动创建后端",
-      "created": "已创建 {{count}} 个后端: {{names}}",
-      "nothingFound": "未在系统 PATH 中找到 claude / codex / pi 可执行文件",
-      "onDevice": "{{device}}：{{message}}",
-      "partialFound": "已创建 {{createdCount}} 个后端: {{createdNames}}。{{skippedCount}} 个已存在: {{skippedNames}}",
-      "pickDevice": "扫描哪台设备？",
-      "scanning": "扫描中...",
-      "skipped": "{{count}} 个后端已存在: {{names}}"
-    },
     "backendType": {
       "antigravity": {
         "label": "Antigravity",
@@ -483,36 +470,11 @@
         "probing": "探测中"
       }
     },
-    "cli": {
-      "detect": "自动识别",
-      "detectTitle": "在 $PATH 中查找 {{bin}} 并覆盖填入",
-      "emptyHint": "空 = $PATH 中的 {{bin}}",
-      "explicitHint": "显式 binary 路径",
-      "label": "CLI 路径",
-      "notFound": "$PATH 中未找到 {{bin}}，请手动填写"
-    },
     "credential": {
-      "deviceRequired": "先选定这个后端运行在哪台设备上。",
-      "deviceOffline": "那台设备当前离线，登录状态未知。",
-      "deviceUnknown": "那台设备已不在账号内，请改选一台。"
-    },
-    "deleteDialog": {
-      "description": "确认删除「{{name}}」？引用它的执行目标会一并删除，Agent 本身保留。",
-      "title": "删除 Agent 后端"
-    },
-    "device": {
-      "builtinLocalOnly": "builtin 后端只能在本地运行",
-      "local": "📍 本地（当前机器）",
-      "localShort": "本机",
-      "noneAvailable": "账号下还没有可用的运行设备",
-      "placeholder": "选择运行设备",
-      "revoked": "设备已撤销",
-      "unspecified": "未指定设备"
+      "localOnly": "凭据只保存在各台设备本机上，不在账号里。请到那台设备的 Agentre 桌面端设置。"
     },
     "editor": {
-      "createTitle": "新增 Agent 后端",
       "description": "选择执行引擎并关联 LLM 供应商；CLI 后端通过本地 HTTP 代理转发请求，无需 claude/codex login。",
-      "editTitle": "编辑 Agent 后端",
       "groups": {
         "advanced": "高级",
         "basics": "基本",
@@ -520,10 +482,7 @@
       }
     },
     "empty": {
-      "addFirst": "新增第一个后端",
-      "addProvider": "先配置 LLM 供应商",
-      "description": "每个 Agent 都要绑定一个后端才能执行任务；内置 SDK 还需要一个已激活的 LLM 供应商；Claude Code / Codex 也可直接用 CLI 登录态。",
-      "title": "还没有 Agent 后端"
+      "addProvider": "先配置 LLM 供应商"
     },
     "env": {
       "count": "{{count}} 项",
@@ -560,14 +519,12 @@
       }
     },
     "fields": {
-      "device": "运行设备",
       "name": "名称",
       "namePlaceholder": "例如：本机 · Claude Code",
       "type": "类型",
       "typeLocked": "创建后不可更改"
     },
     "flash": {
-      "cliPathReadFailed": "没读到这台设备上的 CLI 路径",
       "close": "关闭提示",
       "created": "已新增 Agent 后端",
       "deleteFailed": "没有删除成功",
@@ -575,11 +532,7 @@
       "loadFailed": "Agent 后端没有加载出来",
       "saveFailed": "没有保存成功",
       "saved": "已保存",
-      "scanFailed": "扫描没有完成",
       "testFailed": "没连上"
-    },
-    "list": {
-      "ariaLabel": "Agent 后端列表"
     },
     "loadFailed": {
       "description": "没有读到后端清单，不代表还没添加；请先重试，避免重复新建。",
@@ -593,9 +546,6 @@
       "inheritsSummary": "继承主绑定 → {{target}}",
       "fixedSummary": "固定 → {{target}}",
       "invalid": "目标失效"
-    },
-    "name": {
-      "deviceDefault": "{{device}} · {{name}}"
     },
     "openclaw": {
       "agent": "Agent",
@@ -643,9 +593,6 @@
       "tokenSavedHint": "除非输入新值替换或明确清除，否则保留已保存 Token。",
       "tokenSavedPlaceholder": "Token 已安全保存；输入新值可替换。",
       "modelOverrideUnauthorized": "该 Gateway 不允许当前 operator 连接覆盖模型,实际会使用 agent 自身的模型。"
-    },
-    "page": {
-      "add": "新增后端"
     },
     "permission": {
       "addIsSandbox": "添加 IS_SANDBOX=1",

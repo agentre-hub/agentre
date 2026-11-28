@@ -6,13 +6,16 @@ import (
 
 	cagoblocks "github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/cago/pkg/consts"
+	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
+	"github.com/agentre-hub/agentre/internal/pkg/code"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
@@ -47,8 +50,8 @@ func TestResolveExecApproval(t *testing.T) {
 	defer restore()
 
 	m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{ID: 42, AgentID: 7, Status: consts.ACTIVE}, nil)
-	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{ID: 7, AgentBackendID: 12, Status: consts.ACTIVE}, nil)
-	m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{ID: 12, Type: string(agent_backend_entity.TypeOpenClaw), Status: consts.ACTIVE}, nil)
+	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{ID: 7, EngineProfileID: 12, Status: consts.ACTIVE}, nil)
+	m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{ID: 12, Type: string(agent_backend_entity.TypeOpenClaw), Status: consts.ACTIVE}, nil)
 
 	response, err := m.svc.ResolveExecApproval(m.ctx, &chat_svc.ResolveExecApprovalRequest{
 		SessionID: 42, ApprovalID: "approval-1", Decision: "allow-once",
@@ -59,6 +62,41 @@ func TestResolveExecApproval(t *testing.T) {
 	assert.Equal(t, int64(42), fake.gotSession)
 	assert.Equal(t, "approval-1", fake.gotID)
 	assert.Equal(t, "allow-once", fake.gotDecision)
+}
+
+// Given 会话第一轮钉住了 OpenClaw 那份引擎配置，成员此刻生效的却是另一份（Claude Code），
+// When 应答一条执行审批，Then 投递给钉住的那份的运行时——审批属于这条会话实际在跑的进程。
+func TestResolveExecApproval_GivenPinnedSession_ThenDeliversToThePinnedEnginesRuntime(t *testing.T) {
+	m := setupChatTest(t)
+	fake := &fakeExecApprovalRunner{result: agentruntime.ExecApprovalResolution{Status: "resolved", Decision: "deny"}}
+	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeOpenClaw, fake)
+	defer restore()
+
+	m.session.EXPECT().Find(m.ctx, int64(43)).Return(&chat_entity.Session{ID: 43, AgentID: 7, EngineProfileID: 31, Status: consts.ACTIVE}, nil)
+	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{ID: 7, EngineProfileID: 12, Status: consts.ACTIVE}, nil)
+	m.engine.EXPECT().FindAnyStatus(m.ctx, int64(31)).Return(&agent_backend_entity.EngineProfile{ID: 31, Type: string(agent_backend_entity.TypeOpenClaw), Status: consts.ACTIVE}, nil)
+
+	response, err := m.svc.ResolveExecApproval(m.ctx, &chat_svc.ResolveExecApprovalRequest{
+		SessionID: 43, ApprovalID: "approval-2", Decision: "deny",
+	})
+	assert.NoError(t, err)
+	assert.Equal(t, "resolved", response.Status)
+	assert.Equal(t, int64(43), fake.gotSession)
+	assert.Equal(t, "deny", fake.gotDecision)
+}
+
+// Given 成员没有任何生效的引擎配置、会话也没钉住，Then 报 AgentBackendNotFound，不投递。
+func TestResolveExecApproval_GivenNoEngine_ThenAgentBackendNotFound(t *testing.T) {
+	m := setupChatTest(t)
+	m.session.EXPECT().Find(m.ctx, int64(44)).Return(&chat_entity.Session{ID: 44, AgentID: 7, Status: consts.ACTIVE}, nil)
+	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{ID: 7, Status: consts.ACTIVE}, nil)
+
+	_, err := m.svc.ResolveExecApproval(m.ctx, &chat_svc.ResolveExecApprovalRequest{
+		SessionID: 44, ApprovalID: "approval-3", Decision: "deny",
+	})
+	var httpErr *httputils.Error
+	require.ErrorAs(t, err, &httpErr)
+	assert.Equal(t, code.AgentBackendNotFound, httpErr.Code)
 }
 
 func TestResolveExecApprovalRejectsIncompleteRequest(t *testing.T) {
@@ -74,8 +112,8 @@ func TestResolveExecApprovalAcceptsAllowSession(t *testing.T) {
 	defer restore()
 
 	m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{ID: 42, AgentID: 7, Status: consts.ACTIVE}, nil)
-	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{ID: 7, AgentBackendID: 12, Status: consts.ACTIVE}, nil)
-	m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{ID: 12, Type: string(agent_backend_entity.TypeOpenClaw), Status: consts.ACTIVE}, nil)
+	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{ID: 7, EngineProfileID: 12, Status: consts.ACTIVE}, nil)
+	m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{ID: 12, Type: string(agent_backend_entity.TypeOpenClaw), Status: consts.ACTIVE}, nil)
 
 	response, err := m.svc.ResolveExecApproval(m.ctx, &chat_svc.ResolveExecApprovalRequest{
 		SessionID: 42, ApprovalID: "approval-1", Decision: "allow-session",

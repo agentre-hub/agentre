@@ -25,7 +25,6 @@ function renderRow(testing: boolean) {
   render(
     <BackendRow
       backend={backend}
-      hasLocalDevice
       testing={testing}
       testDisabled={false}
       onTest={vi.fn()}
@@ -81,15 +80,12 @@ function renderTouchRow(over: Partial<Backend> = {}) {
     llmProviderActive: true,
     llmProviderName: "Anthropic",
     llmProviderModel: "Claude Sonnet 4.5",
-    deviceId: "d-1",
-    deviceName: "书房 Mac mini",
     agentCount: 2,
     ...over,
   } as unknown as Backend;
   render(
     <BackendRow
       backend={backend}
-      hasLocalDevice={false}
       testing={false}
       testDisabled={false}
       touch
@@ -151,12 +147,12 @@ describe("BackendRow · 触屏排法", () => {
     expect(h.onEdit).not.toHaveBeenCalled();
   });
 
-  it("Given touch, When the row renders, Then binding and device · usage sit on separate lines", () => {
+  it("Given touch, When the row renders, Then binding and usage sit on separate lines and no device is named", () => {
     renderTouchRow();
 
     const binding = screen.getByTestId("backend-binding");
     const place = screen.getByTestId("backend-place");
-    expect(place).toHaveTextContent("书房 Mac mini · 2 agents in use");
+    expect(place).toHaveTextContent(/^2 agents in use$/);
     expect(binding.contains(place)).toBe(false);
     expect(place.contains(binding)).toBe(false);
   });

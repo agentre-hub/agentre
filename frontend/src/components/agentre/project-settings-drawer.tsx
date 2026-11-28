@@ -63,8 +63,6 @@ type ProjectMemberItem = app.ProjectMemberItem & {
 // 这两个 view 由 wailsjs codegen 在 `make dev` 时刷新；在此之前保住 TS 安全。
 type ProjectLocationView = {
   deviceId: string;
-  /** 账号内的自然键，也是 Agent 那侧 deviceID 用的同一个键（见下面的 configuredDevices）。 */
-  deviceFingerprint: string;
   path: string;
   deviceName: string;
   online: boolean;
@@ -132,8 +130,6 @@ function ProjectSettingsDrawer({
   const [detail, setDetail] = React.useState<ProjectDetailResponse | null>(
     null,
   );
-  /** 候选里「这台设备还没配路径」那一档要看它，所以设置弹窗这一层就得知道。 */
-  const [locations, setLocations] = React.useState<ProjectLocationView[]>([]);
   /**
    * 「机器与路径」每一行的设备指纹（项目默认设备按指纹存）。行 id 是配对表数字 id / 本机
    * 哨兵，与指纹不同源，所以 listMachines 时记下来，设默认时再翻回去。
@@ -168,34 +164,6 @@ function ProjectSettingsDrawer({
   // 带着上一个项目的名字挂出来，一失焦便把它写到新项目头上。
   const project =
     detail?.project?.id === projectID ? detail.project : undefined;
-
-  /**
-   * 这个项目的成员分别绑在哪几台机器上。
-   *
-   * 「机器与路径」那一节回答的是「这个项目在哪」，所以包只直接列出本机、已配路径的、
-   * 以及**有成员在上面的**那几台；账号里其余的收进那颗「＋」。这一档由宿主答，因为
-   * 只有宿主知道一个 Agent 绑在哪台设备上（`useChatAgents` 那一侧的 `deviceID`）。
-   *
-   * 先折成一个字符串键再建集合：`detail` 每次重取都是新对象，直接进 `useMemo` 的
-   * 依赖会让下面那份 ports 每写一次就换一次身份，包那边的机器清单也就跟着白取一遍。
-   */
-  const memberAgentIDs = React.useMemo(() => {
-    const ids = [
-      ...(detail?.directMembers ?? []),
-      ...(detail?.inheritedMembers ?? []),
-    ].map((m) => m.agentID);
-    return Array.from(new Set(ids)).sort().join(",");
-  }, [detail]);
-  const memberDeviceIDs = React.useMemo(() => {
-    const wanted = new Set(memberAgentIDs ? memberAgentIDs.split(",") : []);
-    const out = new Set<string>();
-    for (const a of agents) {
-      if (!wanted.has(String(a.id))) continue;
-      const deviceID = (a as { deviceID?: string }).deviceID;
-      if (deviceID) out.add(deviceID);
-    }
-    return out;
-  }, [agents, memberAgentIDs]);
 
   const ports = React.useMemo<ProjectSettingsPorts>(
     () => ({
@@ -254,7 +222,6 @@ function ProjectSettingsDrawer({
               () => "",
             ) as Promise<string>,
           ]);
-        setLocations(locs ?? []);
         const byDevice = new Map(
           (locs ?? []).map((l) => [l.deviceId, l] as const),
         );
@@ -293,9 +260,6 @@ function ProjectSettingsDrawer({
               writeNeedsOnline: false,
               path: byDevice.get(id)?.path ?? "",
               removable: byDevice.has(id),
-              // memberDeviceIDs 装的是 Agent 的指纹，所以这里也按设备指纹查，
-              // 不能拿数字 id 去查（两个键不同源）。
-              hasMember: memberDeviceIDs.has(d.daemonFingerprint),
               isDefault: isDefault(id),
             };
           }),
@@ -336,7 +300,7 @@ function ProjectSettingsDrawer({
       pickLocalDirectory: async () =>
         (await SelectDirectory(t("projectSettings.basic.localPath"))) || null,
     }),
-    [memberDeviceIDs, project, reload, t],
+    [project, reload, t],
   );
 
   if (!open || !project) return null;
@@ -347,13 +311,6 @@ function ProjectSettingsDrawer({
     ...direct.map((m) => m.agentID),
     ...inherited.map((m) => m.agentID),
   ]);
-  // 按**指纹**建集合：宿主拿得到的 Agent 设备键是 chat_svc 给的指纹
-  // （ExternalDeviceID(be.DeviceFingerprint)），而 deviceId 是配对表数字 id 的缓存。
-  // 用后者比会恒不相交 —— 远端 Agent 会永远被判成「还没配路径」。
-  const configuredDevices = new Set(
-    locations.map((l) => l.deviceFingerprint).filter(Boolean),
-  );
-
   const members: ProjectMemberView[] = [
     ...direct.map((m) => ({
       id: String(m.agentID),
@@ -376,22 +333,15 @@ function ProjectSettingsDrawer({
 
   const candidates: ProjectCandidateView[] = agents
     .filter((a) => !memberIDs.has(a.id))
-    .map((a): ProjectCandidateView => {
-      const deviceID = (a as { deviceID?: string }).deviceID;
-      // 远端 Agent 要先给它那台设备配路径，否则加进来也开不出对话（cwd 解不出来）。
-      const blocked = !!deviceID && !configuredDevices.has(deviceID);
-      return {
+    .map(
+      (a): ProjectCandidateView => ({
         id: String(a.id),
         name: a.name,
         color: a.avatarColor,
         avatarIconKey: a.avatarIcon,
         avatarDataUrl: a.avatarDataUrl,
-        disabled: blocked,
-        disabledReason: blocked
-          ? t("projectSettings.members.configureRemotePath")
-          : undefined,
-      };
-    });
+      }),
+    );
 
   return (
     <ProjectSettingsDialog

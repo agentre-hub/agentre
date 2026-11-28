@@ -29,14 +29,15 @@ func registerAgentBackendForSubagentSession(t *testing.T, ctrl *gomock.Controlle
 	agent_repo.RegisterAgent(agentRepo)
 	t.Cleanup(func() { agent_repo.RegisterAgent(prevA) })
 	agentRepo.EXPECT().Find(gomock.Any(), agentID).
-		Return(&agent_entity.Agent{ID: agentID, AgentBackendID: 12}, nil).AnyTimes()
+		Return(&agent_entity.Agent{ID: agentID, EngineProfileID: 12}, nil).AnyTimes()
 
-	beRepo := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-	prevB := agent_backend_repo.AgentBackend()
-	agent_backend_repo.RegisterAgentBackend(beRepo)
-	t.Cleanup(func() { agent_backend_repo.RegisterAgentBackend(prevB) })
-	beRepo.EXPECT().Find(gomock.Any(), int64(12)).
-		Return(&agent_backend_entity.AgentBackend{
+	// 成员生效的引擎配置 = 它自己引用的那份(testmain_test.go 的 memberOwnProfile)。
+	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+	prevP := agent_backend_repo.EngineProfile()
+	agent_backend_repo.RegisterEngineProfile(profiles)
+	t.Cleanup(func() { agent_backend_repo.RegisterEngineProfile(prevP) })
+	profiles.EXPECT().Find(gomock.Any(), int64(12)).
+		Return(&agent_backend_entity.EngineProfile{
 			ID:                    12,
 			Type:                  string(agent_backend_entity.TypeClaudeCode),
 			DefaultPermissionMode: defaultMode,

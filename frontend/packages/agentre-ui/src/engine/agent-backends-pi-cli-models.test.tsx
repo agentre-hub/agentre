@@ -3,7 +3,22 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { AgentBackendsPanel } from "./agent-backends";
-import type { BackendView, EngineSettingsPorts } from "./ports";
+import type {
+  BackendView,
+  EngineProfilePorts,
+  EngineSettingsPorts,
+} from "./ports";
+
+// 引擎配置的 CLI 自带目录经 engineProfiles.listCLIModels 进来（`backendId` 是配置 id）。
+function withCliModels(
+  ports: EngineSettingsPorts,
+  listCLIModels: EngineProfilePorts["listCLIModels"],
+): EngineSettingsPorts {
+  return {
+    ...ports,
+    engineProfiles: { ...ports.engineProfiles, listCLIModels },
+  };
+}
 
 // spec 2026-10-26 决策 7：CLI 自带模型段对走 CLI 登录态的后端按 backendType 通用渲染。
 // pi 的模型值形状是 "provider/id"，列表按 pi 自己声明的供应商分小节。
@@ -16,10 +31,8 @@ function setup(defaultModel = "") {
     llmProviderKey: "",
     llmModelKey: "",
     envJson: "{}",
-    deviceId: "",
     defaultModel,
     modelRoutes: {},
-    cliByDevice: [],
     agentCount: 0,
   } as unknown as BackendView;
   const updateBackend = vi.fn().mockResolvedValue(backend);
@@ -27,11 +40,13 @@ function setup(defaultModel = "") {
     listBackends: vi.fn().mockResolvedValue([backend]),
     listProviders: vi.fn().mockResolvedValue([]),
     listModels: vi.fn().mockResolvedValue([]),
-    localDeviceFingerprint: vi.fn().mockResolvedValue("sha256:self"),
-    listRuntimeDevices: vi.fn().mockResolvedValue([]),
-    listAccountDevices: vi.fn().mockResolvedValue([]),
+    hasLocalDevice: true,
     updateBackend,
-    cliPath: { get: vi.fn().mockResolvedValue(""), set: vi.fn() },
+    engineProfiles: {
+      references: vi.fn().mockResolvedValue({ agents: [], departments: [] }),
+      setAccountDefault: vi.fn(),
+      deviceStatus: vi.fn().mockResolvedValue([]),
+    },
     canEditEnvJSON: true,
   } as unknown as EngineSettingsPorts;
   return { backend, ports, updateBackend };
@@ -67,7 +82,7 @@ describe("piagent backend CLI models", () => {
     const { ports } = setup();
     const listCLIModels = vi.fn().mockResolvedValue(piCatalog);
     const user = userEvent.setup();
-    render(<AgentBackendsPanel ports={ports} listCLIModels={listCLIModels} />);
+    render(<AgentBackendsPanel ports={withCliModels(ports, listCLIModels)} />);
     await user.click(
       await screen.findByRole("button", { name: "Edit My piagent" }),
     );
@@ -106,8 +121,7 @@ describe("piagent backend CLI models", () => {
     const user = userEvent.setup();
     render(
       <AgentBackendsPanel
-        ports={ports}
-        listCLIModels={vi.fn().mockResolvedValue(piCatalog)}
+        ports={withCliModels(ports, vi.fn().mockResolvedValue(piCatalog))}
       />,
     );
     await user.click(
@@ -144,10 +158,8 @@ describe("piagent backend CLI models", () => {
         llmProviderKey: "key-1",
         llmModelKey: "mk-1",
         envJson: "{}",
-        deviceId: "",
         defaultModel: "zhipu/glm-5.3",
         modelRoutes: {},
-        cliByDevice: [],
         agentCount: 0,
       },
     ]);
@@ -174,8 +186,7 @@ describe("piagent backend CLI models", () => {
     const user = userEvent.setup();
     render(
       <AgentBackendsPanel
-        ports={ports}
-        listCLIModels={vi.fn().mockResolvedValue(piCatalog)}
+        ports={withCliModels(ports, vi.fn().mockResolvedValue(piCatalog))}
       />,
     );
     await user.click(

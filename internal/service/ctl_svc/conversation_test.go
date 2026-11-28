@@ -718,7 +718,6 @@ func TestSend_NewSessionPinsTheDispatchedDeviceAndEngine(t *testing.T) {
 			assert.Equal(t, []int64{c.wantPlanned}, convs.planned, "the dispatch rule is asked about the requested engine")
 			assert.Equal(t, []int64{c.wantEngine}, convs.checkedEngine, "overrides are checked against the final engine profile")
 			require.NotNil(t, rig.chat.lastSend)
-			assert.Zero(t, rig.chat.lastSend.ExecTargetOverride, "the old exec target is no longer sent")
 		})
 	}
 }

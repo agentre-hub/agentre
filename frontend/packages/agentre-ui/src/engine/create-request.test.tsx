@@ -21,7 +21,6 @@ function ports(): EngineSettingsPorts {
       envJson: "{}",
       defaultModel: "",
       modelRoutes: {},
-      cliByDevice: [],
       agentCount: 0,
       isAccountDefault: true,
     } as unknown as BackendView,
@@ -30,7 +29,7 @@ function ports(): EngineSettingsPorts {
     listBackends: vi.fn().mockResolvedValue(backends),
     listProviders: vi.fn().mockResolvedValue([]),
     listModels: vi.fn().mockResolvedValue([]),
-    localDeviceFingerprint: vi.fn().mockResolvedValue("fp-mac"),
+    hasLocalDevice: true,
     engineProfiles: {
       references: vi.fn().mockResolvedValue({ agents: [], departments: [] }),
       setAccountDefault: vi.fn().mockResolvedValue(undefined),
