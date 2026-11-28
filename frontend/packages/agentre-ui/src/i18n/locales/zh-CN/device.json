@@ -36,8 +36,14 @@
       "belowMinimum": "版本过低（最低 {{version}}）",
       "login": {
         "loggedIn": "已登录",
+        "loggedInVia": "已登录 · {{method}}",
         "loggedOut": "未登录",
-        "unknown": "未知"
+        "unknown": "未知",
+        "method": {
+          "claudeAccount": "Claude 账号",
+          "chatgpt": "ChatGPT",
+          "apiKey": "API key"
+        }
       },
       "cliPathAria": "{{runtime}} 的 CLI 路径",
       "cliPathPlaceholder": "自动探测",
@@ -56,6 +62,8 @@
       },
       "projects": "项目路径",
       "noProjects": "没有项目路径",
+      "projectPathAria": "{{project}} 的路径",
+      "projectPathSaveFailed": "项目路径没能保存",
       "skillPacks": "技能包",
       "noSkillPacks": "没装技能包",
       "reportedAt": "上报于 {{time}}",

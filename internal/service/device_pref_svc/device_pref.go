@@ -2,8 +2,9 @@
 // 设备标签、账号设备顺序、「本机始终排第一」本地开关，以及仅此设备的 CLI 路径覆盖
 // （按（运行时类型, 设备）存，决策 13）。
 //
-// 参与派发的设备只有本机与已配对的 agentred（未登录账号时也是这两类）。设备事实（在线、
-// 运行时、凭据）不在这里——那是设备自己上报的只读数据。
+// 参与派发的设备与派发函数（dispatch_svc.candidates）是同一组：本机、账号里的其它桌面端
+// 与 agentred、本机配对表里的 agentred（未登录账号时只有本机与已配对的 agentred），从不含
+// cli / web。设备事实（在线、运行时、凭据）不在这里——那是设备自己上报的只读数据。
 package device_pref_svc
 
 import (
@@ -23,6 +24,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/app_setting_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
+	"github.com/agentre-hub/agentre/internal/service/server_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 
@@ -34,7 +36,9 @@ type DevicePrefSvc interface {
 	// ListDevices 参与派发的设备，按「有效顺序」：账号设备顺序，开着「本机始终排第一」
 	// 时本机固定第一位。没有偏好行的设备（新配对的）排在已有顺序之后。
 	ListDevices(ctx context.Context) (*ListDevicesResponse, error)
-	// Reorder 按给出的顺序排前，没列出的设备保持原相对顺序排在后面。
+	// Reorder 按给出的顺序排前，没列出的设备保持原相对顺序排在后面。order 是页面**显示**
+	// 的顺序：开着「本机始终排第一」时本机只是在这台电脑上钉在最前，它在 order 里的位置
+	// 不算数——本机留在账号设备顺序里原来的位置，其余设备按 order 填其它位置。
 	Reorder(ctx context.Context, order []devicefp.Carrier) error
 	// UpdateLabels 整体替换一台设备的标签（去空白、去重）。
 	UpdateLabels(ctx context.Context, fingerprint devicefp.Carrier, labels []string) error
@@ -52,7 +56,9 @@ type DeviceItem struct {
 	Fingerprint devicefp.Carrier `json:"fingerprint"`
 	Name        string           `json:"name"`
 	IsSelf      bool             `json:"isSelf"`
-	Labels      []string         `json:"labels"`
+	// Kind 是设备类型：desktop（本机与其它桌面端）或 agentred。
+	Kind   string   `json:"kind"`
+	Labels []string `json:"labels"`
 }
 
 // ListDevicesResponse 设备列表与本地开关。
@@ -67,10 +73,19 @@ type PairedDevice struct {
 	Name        string
 }
 
+// AccountDevice 账号设备清单里的一台设备（server 报的类型原样带着，过滤在本服务）。
+type AccountDevice struct {
+	Fingerprint devicefp.Carrier
+	Name        string
+	Kind        string
+}
+
 // DeviceSource 是本服务眼中「有哪些设备」的窄端口（ISP）：本机指纹与按配对时间排好的
 // 已配对设备。生产实现读 remote_device_svc。
 type DeviceSource interface {
 	Self() (devicefp.Carrier, error)
+	// Account 账号设备清单；未登录或拉不到时 ok=false（只剩本机与已配对的 agentred）。
+	Account(ctx context.Context) (devices []AccountDevice, ok bool)
 	// Paired 已配对设备，按配对时间升序。
 	Paired(ctx context.Context) ([]PairedDevice, error)
 }
@@ -92,6 +107,22 @@ type remoteDeviceSource struct{}
 
 func (remoteDeviceSource) Self() (devicefp.Carrier, error) {
 	return remote_device_svc.Default().DeviceFingerprint()
+}
+
+func (remoteDeviceSource) Account(ctx context.Context) ([]AccountDevice, bool) {
+	server := server_svc.Server()
+	if server == nil {
+		return nil, false
+	}
+	devices, err := server.ListDevices(ctx)
+	if err != nil {
+		return nil, false
+	}
+	out := make([]AccountDevice, 0, len(devices))
+	for _, d := range devices {
+		out = append(out, AccountDevice{Fingerprint: d.Fingerprint, Name: d.Name, Kind: d.Kind})
+	}
+	return out, true
 }
 
 func (remoteDeviceSource) Paired(ctx context.Context) ([]PairedDevice, error) {
@@ -145,7 +176,26 @@ var defaultSvc DevicePrefSvc = New()
 // Default 取默认服务单例。
 func Default() DevicePrefSvc { return defaultSvc }
 
-// known 参与派发的设备：本机在前，已配对的按配对时间在后。
+// 设备类型（DeviceItem.Kind）。
+const (
+	KindDesktop  = "desktop"
+	KindAgentred = "agentred"
+)
+
+// accountKind 账号清单里参与派发的类型折成 Kind；cli / web 等不参与派发的答空。
+func accountKind(kind string) string {
+	switch kind {
+	case KindDesktop:
+		return KindDesktop
+	case KindAgentred, "daemon": // daemon 是 agentred 的旧称
+		return KindAgentred
+	}
+	return ""
+}
+
+// known 参与派发的设备，顺序同派发函数：本机在前，账号里的桌面端与 agentred 按 server
+// 给的顺序，再是本机配对表里（账号清单里没有的）agentred 按配对时间。每台只出现一次；
+// 名字先取账号清单的，没有再取配对表的。
 func (s *devicePrefSvc) known(ctx context.Context) (self devicefp.Carrier, items []*DeviceItem, err error) {
 	self, err = s.devices.Self()
 	if err != nil {
@@ -155,12 +205,38 @@ func (s *devicePrefSvc) known(ctx context.Context) (self devicefp.Carrier, items
 	if err != nil {
 		return "", nil, err
 	}
-	items = append(items, &DeviceItem{Fingerprint: self, IsSelf: true, Labels: []string{}})
+	byFP := map[devicefp.Carrier]*DeviceItem{}
+	add := func(it *DeviceItem) {
+		byFP[it.Fingerprint] = it
+		items = append(items, it)
+	}
+	add(&DeviceItem{Fingerprint: self, IsSelf: true, Kind: KindDesktop, Labels: []string{}})
+	if account, ok := s.devices.Account(ctx); ok {
+		for _, d := range account {
+			kind := accountKind(d.Kind)
+			if d.Fingerprint == "" || kind == "" {
+				continue
+			}
+			if it := byFP[d.Fingerprint]; it != nil {
+				if it.Name == "" {
+					it.Name = d.Name
+				}
+				continue
+			}
+			add(&DeviceItem{Fingerprint: d.Fingerprint, Name: d.Name, Kind: kind, Labels: []string{}})
+		}
+	}
 	for _, p := range paired {
-		if p.Fingerprint == self {
+		if p.Fingerprint == "" {
 			continue
 		}
-		items = append(items, &DeviceItem{Fingerprint: p.Fingerprint, Name: p.Name, Labels: []string{}})
+		if it := byFP[p.Fingerprint]; it != nil {
+			if it.Name == "" && !it.IsSelf {
+				it.Name = p.Name
+			}
+			continue
+		}
+		add(&DeviceItem{Fingerprint: p.Fingerprint, Name: p.Name, Kind: KindAgentred, Labels: []string{}})
 	}
 	return self, items, nil
 }
@@ -232,7 +308,7 @@ func (s *devicePrefSvc) Reorder(ctx context.Context, order []devicefp.Carrier) e
 		}
 		seen[fp] = struct{}{}
 	}
-	_, current, rows, err := s.storedOrder(ctx)
+	self, current, rows, err := s.storedOrder(ctx)
 	if err != nil {
 		return err
 	}
@@ -240,18 +316,16 @@ func (s *devicePrefSvc) Reorder(ctx context.Context, order []devicefp.Carrier) e
 	for _, it := range current {
 		isKnown[it.Fingerprint] = struct{}{}
 	}
-	final := make([]devicefp.Carrier, 0, len(current))
 	for _, fp := range order {
 		if _, ok := isKnown[fp]; !ok {
 			return i18n.NewError(ctx, code.DevicePrefInvalidDevice)
 		}
-		final = append(final, fp)
 	}
-	for _, it := range current {
-		if _, listed := seen[it.Fingerprint]; !listed {
-			final = append(final, it.Fingerprint)
-		}
+	localFirst, err := s.GetLocalFirst(ctx)
+	if err != nil {
+		return err
 	}
+	final := reorderedAccountOrder(current, order, self, localFirst)
 	// 同步通知等整笔事务提交之后再发：回滚的写入不该上行。只发位置真的变了的行与新建的行。
 	var changes []sync_svc.LocalChange
 	err = s.tx.RunInTx(ctx, func(ctx context.Context) error {
@@ -274,6 +348,34 @@ func (s *devicePrefSvc) Reorder(ctx context.Context, order []devicefp.Carrier) e
 		sync_svc.Notify(ctx, ch)
 	}
 	return nil
+}
+
+// reorderedAccountOrder 算出新的账号设备顺序：order 里的设备排前，没列出的保持 current
+// 里的相对顺序接在后面。pinSelf（本机优先开着）时本机不随 order 移动，留在它在 current
+// 里的位置——那个「排第一」只是这台电脑上的显示，不能经同步写进所有人的账号顺序。
+func reorderedAccountOrder(current []*DeviceItem, order []devicefp.Carrier, self devicefp.Carrier, pinSelf bool) []devicefp.Carrier {
+	selfAt := -1
+	if pinSelf {
+		selfAt = slices.IndexFunc(current, func(it *DeviceItem) bool { return it.Fingerprint == self })
+	}
+	moved := func(fp devicefp.Carrier) bool { return selfAt < 0 || fp != self }
+	listed := make(map[devicefp.Carrier]struct{}, len(order))
+	final := make([]devicefp.Carrier, 0, len(current))
+	for _, fp := range order {
+		if moved(fp) {
+			final = append(final, fp)
+			listed[fp] = struct{}{}
+		}
+	}
+	for _, it := range current {
+		if _, ok := listed[it.Fingerprint]; !ok && moved(it.Fingerprint) {
+			final = append(final, it.Fingerprint)
+		}
+	}
+	if selfAt >= 0 {
+		final = slices.Insert(final, min(selfAt, len(final)), self)
+	}
+	return final
 }
 
 // place 把一台设备放到 position：没有偏好行就建一行。返回要上行的改动（位置没变时为 nil）。
@@ -353,13 +455,15 @@ func (s *devicePrefSvc) SetLocalFirst(ctx context.Context, on bool) error {
 }
 
 // resolveDevice 空 = 本机；非空必须是参与派发的设备。
+//
+// 本机不必列出全部设备（那要向 server 拉账号清单）：派发每次读本机覆盖都走这里。
 func (s *devicePrefSvc) resolveDevice(ctx context.Context, device devicefp.Carrier) (devicefp.Carrier, error) {
-	self, items, err := s.known(ctx)
+	if strings.TrimSpace(string(device)) == "" {
+		return s.devices.Self()
+	}
+	_, items, err := s.known(ctx)
 	if err != nil {
 		return "", err
-	}
-	if strings.TrimSpace(string(device)) == "" {
-		return self, nil
 	}
 	if !slices.ContainsFunc(items, func(it *DeviceItem) bool { return it.Fingerprint == device }) {
 		return "", i18n.NewError(ctx, code.DevicePrefInvalidDevice)

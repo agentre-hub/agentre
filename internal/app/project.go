@@ -77,6 +77,9 @@ type ProjectItem struct {
 	// 这台设备还没有可用的本机工作目录。前端项目树据此挂「未配置」角标，基本页签
 	// 据此把只读路径字段换成「指定…」入口。
 	LocalPathMissing bool `json:"localPathMissing"`
+	// SyncID 是账号内认这个项目的键（设备上报的本机路径按它报 project_sync_id）；
+	// 从没同步过的项目为空。
+	SyncID string `json:"syncId"`
 }
 
 // ProjectTreeNode 项目树节点；前端递归渲染。
@@ -319,6 +322,7 @@ func toProjectItem(p *project_entity.Project) *ProjectItem {
 		Createtime:       p.Createtime,
 		Updatetime:       p.Updatetime,
 		LocalPathMissing: p.LocalPathMissing,
+		SyncID:           p.SyncID,
 	}
 }
 

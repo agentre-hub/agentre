@@ -19,7 +19,7 @@ func TestDeviceFactsReport_GivenAFullReport_WhenEncoded_ThenItRoundTripsWithCont
 	report := syncwire.DeviceFactsReport{
 		CollectedAt: 1700000000000,
 		Runtimes: []syncwire.RuntimeFact{
-			{Runtime: "claudecode", Found: true, Version: "2.1.3", Path: "/usr/local/bin/claude", NativeLogin: syncwire.NativeLoginLoggedIn},
+			{Runtime: "claudecode", Found: true, Version: "2.1.3", Path: "/usr/local/bin/claude", NativeLogin: syncwire.NativeLoginLoggedIn, NativeLoginMethod: syncwire.NativeLoginMethodClaudeAccount},
 			{Runtime: "antigravity", Found: true, Version: "1.4.0", MinimumVersion: "1.5", BelowMinimum: true},
 			{Runtime: "piagent"},
 		},
@@ -40,7 +40,8 @@ func TestDeviceFactsReport_GivenAFullReport_WhenEncoded_ThenItRoundTripsWithCont
 	for _, key := range []string{"collected_at", "runtimes", "acp_engines", "service_engines", "skill_packs", "local_paths"} {
 		assert.Contains(t, keys, key)
 	}
-	assert.Contains(t, string(raw), `"native_login":"loggedIn"`)
+	assert.Contains(t, string(raw), `"native_login":"loggedIn","native_login_method":"claudeAccount"`)
+	assert.Contains(t, string(raw), `{"runtime":"piagent","found":false,"below_minimum":false}`) // 没有登录态与方式时两个键都不出现
 	assert.Contains(t, string(raw), `"below_minimum":true`)
 	assert.Contains(t, string(raw), `"credential_present":true`)
 	assert.Contains(t, string(raw), `"last_connection":"failed","last_connection_at":1699999999000`)
@@ -69,6 +70,14 @@ func TestDeviceFactsReport_NativeLoginVocabularyMatchesDispatch(t *testing.T) {
 	assert.Equal(t, string(dispatch.LoginLoggedIn), syncwire.NativeLoginLoggedIn)
 	assert.Equal(t, string(dispatch.LoginLoggedOut), syncwire.NativeLoginLoggedOut)
 	assert.Equal(t, string(dispatch.LoginUnknown), syncwire.NativeLoginUnknown)
+}
+
+// 「已登录 · <方式>」的方式是封闭的一套词:server 原样存、两个宿主按它出文案。它说的是
+// 用哪种账号登录,从不是凭据本身。
+func TestDeviceFactsReport_NativeLoginMethodVocabulary(t *testing.T) {
+	assert.Equal(t, "claudeAccount", syncwire.NativeLoginMethodClaudeAccount)
+	assert.Equal(t, "chatgpt", syncwire.NativeLoginMethodChatGPT)
+	assert.Equal(t, "apiKey", syncwire.NativeLoginMethodAPIKey)
 }
 
 // secretWords 是「名字在说它装着一枚秘密」的词根(归一化后的子串)。

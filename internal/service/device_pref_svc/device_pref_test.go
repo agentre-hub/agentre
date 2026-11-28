@@ -25,15 +25,24 @@ import (
 )
 
 const (
+	desk   devicefp.Carrier = "sha256:desk"
 	self   devicefp.Carrier = "sha256:self"
 	boxA   devicefp.Carrier = "sha256:boxa"
 	boxB   devicefp.Carrier = "sha256:boxb"
 	nobody devicefp.Carrier = "sha256:nobody"
 )
 
-type fakeDevices struct{ paired []devicefp.Carrier }
+type fakeDevices struct {
+	paired []devicefp.Carrier
+	// account 是账号设备清单；accountOK=false 即未登录账号（或拉不到）。
+	account   []device_pref_svc.AccountDevice
+	accountOK bool
+}
 
 func (f fakeDevices) Self() (devicefp.Carrier, error) { return self, nil }
+func (f fakeDevices) Account(context.Context) ([]device_pref_svc.AccountDevice, bool) {
+	return f.account, f.accountOK
+}
 func (f fakeDevices) Paired(context.Context) ([]device_pref_svc.PairedDevice, error) {
 	out := make([]device_pref_svc.PairedDevice, 0, len(f.paired))
 	for _, fp := range f.paired {
@@ -56,6 +65,17 @@ type harness struct {
 
 func setup(t *testing.T, paired ...devicefp.Carrier) *harness {
 	t.Helper()
+	return setupDevices(t, fakeDevices{paired: paired})
+}
+
+// setupAccount 已登录账号：账号清单 account，外加本机配对表 paired。
+func setupAccount(t *testing.T, account []device_pref_svc.AccountDevice, paired ...devicefp.Carrier) *harness {
+	t.Helper()
+	return setupDevices(t, fakeDevices{paired: paired, account: account, accountOK: true})
+}
+
+func setupDevices(t *testing.T, devices fakeDevices) *harness {
+	t.Helper()
 	ctrl := gomock.NewController(t)
 	h := &harness{
 		ctx:      context.Background(),
@@ -66,8 +86,18 @@ func setup(t *testing.T, paired ...devicefp.Carrier) *harness {
 	device_pref_repo.RegisterDevicePref(h.prefs)
 	device_pref_repo.RegisterCLIPath(h.cli)
 	app_setting_repo.RegisterAppSetting(h.settings)
-	h.svc = device_pref_svc.New(device_pref_svc.WithDevices(fakeDevices{paired: paired}), device_pref_svc.WithTxRunner(directTx{}))
+	h.svc = device_pref_svc.New(device_pref_svc.WithDevices(devices), device_pref_svc.WithTxRunner(directTx{}))
 	return h
+}
+
+// localFirst 本机的「本机始终排第一」开关读出 on。
+func (h *harness) localFirst(on bool) {
+	value := "false"
+	if on {
+		value = "true"
+	}
+	h.settings.EXPECT().Get(h.ctx, app_setting_entity.KeyDeviceLocalFirst).
+		Return(&app_setting_entity.AppSetting{Key: app_setting_entity.KeyDeviceLocalFirst, Value: value}, nil).AnyTimes()
 }
 
 func pref(fp devicefp.Carrier, order int, labels string) *device_pref_entity.DevicePref {
@@ -126,6 +156,48 @@ func TestListDevices(t *testing.T) {
 			assert.Equal(t, []devicefp.Carrier{self, boxB, boxA}, fingerprints(res.Items))
 		})
 
+		convey.Convey("Given a signed-in account When listed Then other desktops and account agentreds join, cli/web never do, and each device appears once", func() {
+			h := setupAccount(t, []device_pref_svc.AccountDevice{
+				{Fingerprint: self, Name: "my-mac", Kind: "desktop"},
+				{Fingerprint: desk, Name: "office", Kind: "desktop"},
+				{Fingerprint: boxA, Name: "acct-a", Kind: "agentred"},
+				{Fingerprint: "sha256:cli", Name: "agrctl", Kind: "cli"},
+				{Fingerprint: "sha256:web", Name: "browser", Kind: "web"},
+				{Fingerprint: "sha256:old", Name: "legacy", Kind: "daemon"},
+			}, boxA, boxB)
+			h.prefs.EXPECT().List(h.ctx).Return(nil, nil)
+			h.localFirst(true)
+			res, err := h.svc.ListDevices(h.ctx)
+			require.NoError(t, err)
+			assert.Equal(t, []devicefp.Carrier{self, desk, boxA, "sha256:old", boxB}, fingerprints(res.Items))
+			kinds := make([]string, 0, len(res.Items))
+			for _, it := range res.Items {
+				kinds = append(kinds, it.Kind)
+			}
+			assert.Equal(t, []string{"desktop", "desktop", "agentred", "agentred", "agentred"}, kinds)
+			assert.Equal(t, "office", res.Items[1].Name)
+			assert.Equal(t, "acct-a", res.Items[2].Name)
+		})
+
+		convey.Convey("Given another desktop with a stored row When listed with local-first off Then it takes its stored place with its labels", func() {
+			h := setupAccount(t, []device_pref_svc.AccountDevice{{Fingerprint: desk, Name: "office", Kind: "desktop"}}, boxA)
+			h.prefs.EXPECT().List(h.ctx).Return([]*device_pref_entity.DevicePref{pref(desk, 0, `["win"]`), pref(self, 1, `[]`)}, nil)
+			h.localFirst(false)
+			res, err := h.svc.ListDevices(h.ctx)
+			require.NoError(t, err)
+			assert.Equal(t, []devicefp.Carrier{desk, self, boxA}, fingerprints(res.Items))
+			assert.Equal(t, []string{"win"}, res.Items[0].Labels)
+		})
+
+		convey.Convey("Given the account list cannot be read When listed Then it falls back to this machine and paired agentreds", func() {
+			h := setupDevices(t, fakeDevices{paired: []devicefp.Carrier{boxA}, account: []device_pref_svc.AccountDevice{{Fingerprint: desk, Kind: "desktop"}}, accountOK: false})
+			h.prefs.EXPECT().List(h.ctx).Return(nil, nil)
+			h.localFirst(true)
+			res, err := h.svc.ListDevices(h.ctx)
+			require.NoError(t, err)
+			assert.Equal(t, []devicefp.Carrier{self, boxA}, fingerprints(res.Items))
+		})
+
 		convey.Convey("Given a stored row for an unpaired device When listed Then it is not shown", func() {
 			h := setup(t)
 			h.prefs.EXPECT().List(h.ctx).Return([]*device_pref_entity.DevicePref{pref(nobody, 0, `[]`), pref(self, 1, `[]`)}, nil)
@@ -141,6 +213,7 @@ func TestReorder(t *testing.T) {
 	convey.Convey("Reorder", t, func() {
 		convey.Convey("Given a full order When reordered Then each device gets its index, creating missing rows", func() {
 			h := setup(t, boxA, boxB)
+			h.localFirst(false)
 			h.prefs.EXPECT().List(h.ctx).Return([]*device_pref_entity.DevicePref{pref(self, 0, `[]`)}, nil)
 			h.prefs.EXPECT().Create(h.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, p *device_pref_entity.DevicePref) error {
 				assert.Equal(t, boxB, p.DeviceFingerprint)
@@ -158,6 +231,7 @@ func TestReorder(t *testing.T) {
 
 		convey.Convey("Given a partial order When reordered Then the listed devices lead and the rest keep their relative order", func() {
 			h := setup(t, boxA, boxB)
+			h.localFirst(false)
 			h.prefs.EXPECT().List(h.ctx).Return([]*device_pref_entity.DevicePref{pref(self, 0, `[]`), pref(boxA, 1, `[]`), pref(boxB, 2, `[]`)}, nil)
 			var got []devicefp.Carrier
 			h.prefs.EXPECT().SetSortOrder(h.ctx, gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, fp devicefp.Carrier, _ int) error {
@@ -166,6 +240,60 @@ func TestReorder(t *testing.T) {
 			}).Times(3)
 			require.NoError(t, h.svc.Reorder(h.ctx, []devicefp.Carrier{boxB}))
 			assert.Equal(t, []devicefp.Carrier{boxB, self, boxA}, got)
+		})
+
+		convey.Convey("Given local-first on When the shown order is sent Then this machine keeps its stored account position and only the others move", func() {
+			// 账号顺序 boxB 0, self 1, boxA 2；本机优先开着，页面显示 self, boxB, boxA。
+			// 用户把 boxA 挪到 boxB 前，页面送来它显示的顺序 self, boxA, boxB。
+			h := setup(t, boxA, boxB)
+			h.localFirst(true)
+			h.prefs.EXPECT().List(h.ctx).Return([]*device_pref_entity.DevicePref{pref(boxB, 0, `[]`), pref(self, 1, `[]`), pref(boxA, 2, `[]`)}, nil)
+			written := map[devicefp.Carrier]int{}
+			h.prefs.EXPECT().SetSortOrder(h.ctx, gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, fp devicefp.Carrier, pos int) error {
+				written[fp] = pos
+				return nil
+			}).Times(3)
+			require.NoError(t, h.svc.Reorder(h.ctx, []devicefp.Carrier{self, boxA, boxB}))
+			assert.Equal(t, map[devicefp.Carrier]int{boxA: 0, self: 1, boxB: 2}, written)
+		})
+
+		convey.Convey("Given local-first on and an order without this machine When reordered Then this machine still keeps its stored position", func() {
+			h := setup(t, boxA, boxB)
+			h.localFirst(true)
+			h.prefs.EXPECT().List(h.ctx).Return([]*device_pref_entity.DevicePref{pref(boxA, 0, `[]`), pref(boxB, 1, `[]`), pref(self, 2, `[]`)}, nil)
+			var got []devicefp.Carrier
+			h.prefs.EXPECT().SetSortOrder(h.ctx, gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, fp devicefp.Carrier, _ int) error {
+				got = append(got, fp)
+				return nil
+			}).Times(3)
+			require.NoError(t, h.svc.Reorder(h.ctx, []devicefp.Carrier{boxB, boxA}))
+			assert.Equal(t, []devicefp.Carrier{boxB, boxA, self}, got)
+		})
+
+		convey.Convey("Given local-first off When this machine is moved Then it is moved in the account order", func() {
+			h := setup(t, boxA)
+			h.localFirst(false)
+			h.prefs.EXPECT().List(h.ctx).Return([]*device_pref_entity.DevicePref{pref(boxA, 0, `[]`), pref(self, 1, `[]`)}, nil)
+			var got []devicefp.Carrier
+			h.prefs.EXPECT().SetSortOrder(h.ctx, gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, fp devicefp.Carrier, _ int) error {
+				got = append(got, fp)
+				return nil
+			}).Times(2)
+			require.NoError(t, h.svc.Reorder(h.ctx, []devicefp.Carrier{self, boxA}))
+			assert.Equal(t, []devicefp.Carrier{self, boxA}, got)
+		})
+
+		convey.Convey("Given another desktop of the account When reordered Then it is accepted like any other device", func() {
+			h := setupAccount(t, []device_pref_svc.AccountDevice{{Fingerprint: desk, Name: "office", Kind: "desktop"}})
+			h.localFirst(false)
+			h.prefs.EXPECT().List(h.ctx).Return([]*device_pref_entity.DevicePref{pref(self, 0, `[]`)}, nil)
+			h.prefs.EXPECT().Create(h.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, p *device_pref_entity.DevicePref) error {
+				assert.Equal(t, desk, p.DeviceFingerprint)
+				assert.Equal(t, 0, p.SortOrder)
+				return nil
+			})
+			h.prefs.EXPECT().SetSortOrder(h.ctx, self, 1).Return(nil)
+			require.NoError(t, h.svc.Reorder(h.ctx, []devicefp.Carrier{desk, self}))
 		})
 
 		convey.Convey("Given a duplicate or empty entry When reordered Then it is refused and nothing is written", func() {
@@ -182,6 +310,7 @@ func TestReorder(t *testing.T) {
 
 		convey.Convey("Given a write fails When reordered Then the error is returned", func() {
 			h := setup(t, boxA)
+			h.localFirst(false)
 			h.prefs.EXPECT().List(h.ctx).Return(nil, nil)
 			h.prefs.EXPECT().Create(h.ctx, gomock.Any()).Return(errors.New("boom"))
 			assert.EqualError(t, h.svc.Reorder(h.ctx, []devicefp.Carrier{boxA}), "boom")
@@ -207,6 +336,23 @@ func TestUpdateLabels(t *testing.T) {
 				return nil
 			})
 			require.NoError(t, h.svc.UpdateLabels(h.ctx, boxA, []string{"x"}))
+		})
+
+		convey.Convey("Given another desktop of the account When labels are set Then a row is created for it", func() {
+			h := setupAccount(t, []device_pref_svc.AccountDevice{{Fingerprint: desk, Name: "office", Kind: "desktop"}})
+			h.prefs.EXPECT().List(h.ctx).Return([]*device_pref_entity.DevicePref{pref(self, 0, `[]`)}, nil)
+			h.prefs.EXPECT().Create(h.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, p *device_pref_entity.DevicePref) error {
+				assert.Equal(t, desk, p.DeviceFingerprint)
+				assert.Equal(t, 1, p.SortOrder)
+				return nil
+			})
+			require.NoError(t, h.svc.UpdateLabels(h.ctx, desk, []string{"win"}))
+		})
+
+		convey.Convey("Given an account cli device When labels are set Then it is refused", func() {
+			h := setupAccount(t, []device_pref_svc.AccountDevice{{Fingerprint: "sha256:cli", Kind: "cli"}})
+			h.prefs.EXPECT().List(h.ctx).Return(nil, nil)
+			requireCode(t, h.svc.UpdateLabels(h.ctx, "sha256:cli", []string{"x"}), code.DevicePrefInvalidDevice)
 		})
 
 		convey.Convey("Given an unknown device When labels are set Then it is refused", func() {
@@ -285,9 +431,40 @@ func TestCLIPath(t *testing.T) {
 			requireCode(t, h.svc.SetCLIPath(h.ctx, "hermes", "", "/x"), code.DeviceCLIRuntimeInvalid)
 		})
 
+		convey.Convey("Given another desktop of the account When a path is set for it Then a row keyed by (runtime, that desktop) is created", func() {
+			h := setupAccount(t, []device_pref_svc.AccountDevice{{Fingerprint: desk, Name: "office", Kind: "desktop"}})
+			h.cli.EXPECT().Find(h.ctx, "claudecode", desk).Return(nil, nil)
+			h.cli.EXPECT().Create(h.ctx, gomock.Any()).DoAndReturn(func(_ context.Context, o *device_pref_entity.CLIPathOverride) error {
+				assert.Equal(t, desk, o.DeviceFingerprint)
+				return nil
+			})
+			require.NoError(t, h.svc.SetCLIPath(h.ctx, "claudecode", desk, "C:/claude.exe"))
+		})
+
+		convey.Convey("Given no device When this machine's path is read Then the account list is not fetched", func() {
+			ctrl := gomock.NewController(t)
+			cli := mock_device_pref_repo.NewMockCLIPathRepo(ctrl)
+			device_pref_repo.RegisterCLIPath(cli)
+			svc := device_pref_svc.New(device_pref_svc.WithDevices(selfOnlyDevices{}), device_pref_svc.WithTxRunner(directTx{}))
+			cli.EXPECT().Find(gomock.Any(), "codex", self).Return(nil, nil)
+			_, err := svc.GetCLIPath(context.Background(), "codex", "")
+			require.NoError(t, err)
+		})
+
 		convey.Convey("Given an unpaired device When a path is set Then it is refused", func() {
 			h := setup(t)
 			requireCode(t, h.svc.SetCLIPath(h.ctx, "codex", nobody, "/x"), code.DevicePrefInvalidDevice)
 		})
 	})
+}
+
+// selfOnlyDevices 只答得出本机：读账号清单或配对表即测试失败（本机路径不该为此发请求）。
+type selfOnlyDevices struct{}
+
+func (selfOnlyDevices) Self() (devicefp.Carrier, error) { return self, nil }
+func (selfOnlyDevices) Account(context.Context) ([]device_pref_svc.AccountDevice, bool) {
+	panic("account list must not be fetched for this machine")
+}
+func (selfOnlyDevices) Paired(context.Context) ([]device_pref_svc.PairedDevice, error) {
+	panic("paired devices must not be read for this machine")
 }

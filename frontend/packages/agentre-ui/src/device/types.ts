@@ -18,6 +18,8 @@ export type DeviceRuntimeFactDTO = {
   below_minimum: boolean;
   /** loggedIn / loggedOut / unknown；只有 Claude Code 与 Codex 报。 */
   native_login?: string;
+  /** 已登录时用的哪种账号：claudeAccount / chatgpt / apiKey；分不清时没有。 */
+  native_login_method?: string;
 };
 
 export type DeviceACPEngineFactDTO = {
@@ -97,6 +99,13 @@ export type DeviceDetailPorts = {
   engineName?: (syncId: string) => string | undefined;
   /** 项目 sync_id → 名称；认不出时只显示路径。 */
   projectName?: (syncId: string) => string | undefined;
+  /**
+   * 改这台设备上某个项目的路径（与项目设置里同一份数据）；空串 = 清掉。只对 projectName
+   * 认得出的项目给输入框——认不出的那一行宿主也没法写。
+   */
+  projectPaths?: {
+    set: (projectSyncId: string, path: string) => Promise<void>;
+  };
 };
 
 /** 拖动排序的宿主缝：传感器与 useSortable 都在宿主，包里没有 dnd-kit。 */

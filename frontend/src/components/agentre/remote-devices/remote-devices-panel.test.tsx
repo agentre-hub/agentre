@@ -55,6 +55,9 @@ vi.mock("../../../../wailsjs/go/app/App", () => ({
   ListDeviceFacts: vi.fn().mockResolvedValue([]),
   RefreshDeviceFacts: vi.fn(),
   ListEngineProfiles: vi.fn().mockResolvedValue({ items: [] }),
+  ProjectListTree: vi.fn().mockResolvedValue([]),
+  ProjectSetLocalPath: vi.fn(),
+  ProjectClearLocalPath: vi.fn(),
 }));
 
 vi.mock("../../../../wailsjs/runtime/runtime", () => ({

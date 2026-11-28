@@ -11,7 +11,7 @@ import type {
 } from "./types";
 
 // spec 2026-11-25「设备页」展开一行：运行时（每种一行：版本与路径，或「没找到」；原生登录
-// 「已登录」/「未登录」/「未知」）、可达端点与凭据状态、项目路径、技能包，以及最后上报时间
+// 「已登录 · <方式>」/「未登录」/「未知」）、可达端点与凭据状态、项目路径、技能包，以及最后上报时间
 // 与「刷新」。可编辑：标签；仅此设备的覆盖（各运行时的 CLI 路径，空＝自动探测）。
 
 const NOW = 1_800_000_000_000;
@@ -310,5 +310,103 @@ describe("DeviceFactsDetail", () => {
         "Couldn't save the CLI path",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe("DeviceFactsDetail sign-in method", () => {
+  function withLogin(native_login: string, native_login_method?: string) {
+    return device({
+      facts: {
+        ...FACTS,
+        runtimes: [
+          {
+            runtime: "codex",
+            found: true,
+            below_minimum: false,
+            native_login,
+            native_login_method,
+          },
+        ],
+      },
+    });
+  }
+  const lineOf = (d: DeviceListItemView) => {
+    render(<DeviceFactsDetail device={d} now={NOW} ports={NAMES} />);
+    return screen.getByTestId("device-runtime-codex");
+  };
+
+  it.each([
+    ["chatgpt", "Signed in · ChatGPT"],
+    ["claudeAccount", "Signed in · Claude account"],
+    ["apiKey", "Signed in · API key"],
+  ])("Given signed in with %s, Then the line names how", (method, text) => {
+    expect(lineOf(withLogin("loggedIn", method))).toHaveTextContent(text);
+  });
+
+  it("Given signed in without a known method, Then it only says Signed in", () => {
+    const line = lineOf(withLogin("loggedIn", "somethingNew"));
+    expect(line).toHaveTextContent("Signed in");
+    expect(line).not.toHaveTextContent("·");
+  });
+
+  it("Given not signed in, Then a stale method is not shown", () => {
+    const line = lineOf(withLogin("loggedOut", "chatgpt"));
+    expect(line).toHaveTextContent("Not signed in");
+    expect(line).not.toHaveTextContent("ChatGPT");
+  });
+});
+
+describe("DeviceFactsDetail project paths", () => {
+  it("Given a project paths port, Then each known project's path is editable and saved on blur", async () => {
+    const set = vi.fn().mockResolvedValue(undefined);
+    renderDetail({ ...NAMES, projectPaths: { set } });
+
+    const field = screen.getByRole("textbox", { name: "Agentre path" });
+    expect(field).toHaveValue("/work/agentre");
+    await userEvent.clear(field);
+    await userEvent.type(field, "/work/agentre-2");
+    await userEvent.tab();
+
+    expect(set).toHaveBeenCalledWith("proj-1", "/work/agentre-2");
+    // 认不出的项目（这台电脑上没有这一行）没法写，只显示路径。
+    expect(screen.getByTestId("device-projects")).toHaveTextContent(
+      "/work/unknown",
+    );
+    expect(screen.getAllByRole("textbox", { name: / path$/ })).toHaveLength(1);
+  });
+
+  it("does not write a path that did not change", async () => {
+    const set = vi.fn().mockResolvedValue(undefined);
+    renderDetail({ ...NAMES, projectPaths: { set } });
+
+    await userEvent.click(
+      screen.getByRole("textbox", { name: "Agentre path" }),
+    );
+    await userEvent.tab();
+
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it("Given a save that fails, Then the project line says so and keeps the typed path", async () => {
+    const set = vi.fn().mockRejectedValue(new Error("nope"));
+    renderDetail({ ...NAMES, projectPaths: { set } });
+
+    const field = screen.getByRole("textbox", { name: "Agentre path" });
+    await userEvent.type(field, "x");
+    await userEvent.tab();
+
+    expect(
+      await within(screen.getByTestId("device-projects")).findByText(
+        "Couldn't save the project path",
+      ),
+    ).toBeInTheDocument();
+    expect(field).toHaveValue("/work/agentrex");
+  });
+
+  it("Given no project paths port, Then paths are read-only", () => {
+    renderDetail();
+    expect(
+      screen.queryByRole("textbox", { name: "Agentre path" }),
+    ).not.toBeInTheDocument();
   });
 });

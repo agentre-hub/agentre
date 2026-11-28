@@ -52,22 +52,15 @@ export function DeviceFactsDetail({
               {(facts.local_paths ?? []).length === 0 ? (
                 <Muted>{t("devices.facts.noProjects")}</Muted>
               ) : (
-                (facts.local_paths ?? []).map((p) => {
-                  const name = ports.projectName?.(p.project_sync_id);
-                  return (
-                    <div
-                      key={`${p.project_sync_id}:${p.path}`}
-                      className="flex min-w-0 items-baseline gap-2 text-xs"
-                    >
-                      {name ? (
-                        <span className="shrink-0 font-medium">{name}</span>
-                      ) : null}
-                      <span className="min-w-0 truncate font-mono text-2xs text-muted-foreground">
-                        {p.path}
-                      </span>
-                    </div>
-                  );
-                })
+                (facts.local_paths ?? []).map((p) => (
+                  <ProjectPathLine
+                    key={`${p.project_sync_id}:${p.path}`}
+                    projectSyncId={p.project_sync_id}
+                    path={p.path}
+                    name={ports.projectName?.(p.project_sync_id)}
+                    projectPaths={ports.projectPaths}
+                  />
+                ))
               )}
             </div>
           </Section>
@@ -248,10 +241,30 @@ function RuntimesSection({
   );
 }
 
+/** 「已登录 · <方式>」里认得出的方式；别的值（更新的设备报来的新词）答 undefined。 */
+function loginMethodText(
+  method: string | undefined,
+  t: Translate,
+): string | undefined {
+  switch (method) {
+    case "claudeAccount":
+      return t("devices.facts.login.method.claudeAccount");
+    case "chatgpt":
+      return t("devices.facts.login.method.chatgpt");
+    case "apiKey":
+      return t("devices.facts.login.method.apiKey");
+  }
+  return undefined;
+}
+
 function loginText(fact: DeviceRuntimeFactDTO, t: Translate): string {
   switch (fact.native_login) {
-    case "loggedIn":
-      return t("devices.facts.login.loggedIn");
+    case "loggedIn": {
+      const method = loginMethodText(fact.native_login_method, t);
+      return method
+        ? t("devices.facts.login.loggedInVia", { method })
+        : t("devices.facts.login.loggedIn");
+    }
     case "loggedOut":
       return t("devices.facts.login.loggedOut");
     default:
@@ -389,6 +402,73 @@ function CLIPathField({
       {failed ? (
         <p role="alert" className="text-2xs text-destructive-text">
           {t("devices.facts.cliPathSaveFailed")}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * 项目路径的一行：认得出的项目写名字；宿主给了写入口时路径是输入框，失焦或回车保存，
+ * 没变不写，失败就地说明并留着用户敲的值。
+ */
+function ProjectPathLine({
+  projectSyncId,
+  path,
+  name,
+  projectPaths,
+}: {
+  projectSyncId: string;
+  path: string;
+  name?: string;
+  projectPaths?: DeviceDetailPorts["projectPaths"];
+}) {
+  const { t } = useUiTranslation();
+  const [value, setValue] = React.useState(path);
+  const saved = React.useRef(path);
+  const [failed, setFailed] = React.useState(false);
+  const editable = projectPaths !== undefined && name !== undefined;
+
+  const commit = () => {
+    if (!projectPaths) return;
+    const next = value.trim();
+    if (next === saved.current) return;
+    setFailed(false);
+    projectPaths.set(projectSyncId, next).then(
+      () => {
+        saved.current = next;
+      },
+      () => setFailed(true),
+    );
+  };
+
+  return (
+    <div className="flex flex-col gap-0.5">
+      <div className="flex min-w-0 items-baseline gap-2 text-xs">
+        {name ? <span className="shrink-0 font-medium">{name}</span> : null}
+        {editable ? (
+          <Input
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commit();
+              }
+            }}
+            aria-label={t("devices.facts.projectPathAria", { project: name })}
+            className="h-7 min-w-0 flex-1 font-mono text-2xs"
+          />
+        ) : (
+          <span className="min-w-0 truncate font-mono text-2xs text-muted-foreground">
+            {path}
+          </span>
+        )}
+      </div>
+      {failed ? (
+        <p role="alert" className="text-2xs text-destructive-text">
+          {t("devices.facts.projectPathSaveFailed")}
         </p>
       ) : null}
     </div>

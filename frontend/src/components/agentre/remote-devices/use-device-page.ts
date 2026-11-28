@@ -1,6 +1,6 @@
 // 设备页的另一半取数（spec 2026-11-25「设备页」）：账号设备顺序与本机优先开关
-// （device_pref）、各设备上报的情况（device_facts）、引擎配置名（设备情况里的端点按引擎
-// 配置 sync_id 报）。配对行与账号清单仍由 useRemoteDevices 负责。
+// （device_pref）、各设备上报的情况（device_facts）、引擎配置名与项目（设备情况里的端点与
+// 项目路径都按 sync_id 报）。配对行与账号清单仍由 useRemoteDevices 负责。
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -8,6 +8,9 @@ import {
   ListDeviceFacts,
   ListDevicePrefs,
   ListEngineProfiles,
+  ProjectClearLocalPath,
+  ProjectListTree,
+  ProjectSetLocalPath,
   RefreshDeviceFacts,
   ReorderDevices,
   SetDeviceCLIPath,
@@ -15,9 +18,13 @@ import {
   UpdateDeviceLabels,
 } from "../../../../wailsjs/go/app/App";
 import type {
+  app,
   device_facts_svc,
   device_pref_svc,
 } from "../../../../wailsjs/go/models";
+
+/** 设备上报的项目路径按 project_sync_id 认回这台电脑上的项目。 */
+export type DevicePageProject = { id: number; name: string };
 
 export type DevicePageState = {
   /** 账号设备顺序；null = 没读到（不能拖、不画开关）。 */
@@ -25,6 +32,8 @@ export type DevicePageState = {
   localFirst: boolean;
   facts: device_facts_svc.DeviceFactsView[];
   engineNames: ReadonlyMap<string, string>;
+  /** 项目 sync_id → 这台电脑上的项目。 */
+  projects: ReadonlyMap<string, DevicePageProject>;
 };
 
 const EMPTY: DevicePageState = {
@@ -32,7 +41,21 @@ const EMPTY: DevicePageState = {
   localFirst: true,
   facts: [],
   engineNames: new Map(),
+  projects: new Map(),
 };
+
+function indexProjects(
+  nodes: app.ProjectTreeNode[] | null | undefined,
+  out: Map<string, DevicePageProject>,
+) {
+  for (const n of nodes ?? []) {
+    if (n.project?.syncId) {
+      out.set(n.project.syncId, { id: n.project.id, name: n.project.name });
+    }
+    indexProjects(n.children, out);
+  }
+  return out;
+}
 
 export function useDevicePage() {
   const [state, setState] = useState<DevicePageState>(EMPTY);
@@ -75,9 +98,23 @@ export function useDevicePage() {
     }
   }, []);
 
+  const loadProjects = useCallback(async () => {
+    try {
+      const projects = indexProjects(await ProjectListTree(), new Map());
+      setState((s) => ({ ...s, projects }));
+    } catch {
+      // 认不出的项目只显示路径，不阻塞设备页。
+    }
+  }, []);
+
   const reload = useCallback(async () => {
-    await Promise.all([loadPrefs(), loadFacts(), loadEngineNames()]);
-  }, [loadPrefs, loadFacts, loadEngineNames]);
+    await Promise.all([
+      loadPrefs(),
+      loadFacts(),
+      loadEngineNames(),
+      loadProjects(),
+    ]);
+  }, [loadPrefs, loadFacts, loadEngineNames, loadProjects]);
 
   useEffect(() => {
     void reload();
@@ -86,6 +123,8 @@ export function useDevicePage() {
     return () => window.removeEventListener("focus", onFocus);
   }, [reload]);
 
+  // order 是页面显示的顺序（本机优先开着时本机在最前）：本机在账号顺序里的位置由
+  // ReorderDevices 那一侧保住，这里不必另算账号顺序。
   const reorder = useCallback(
     async (order: string[]) => {
       // 先按新顺序画出来，写完再以后端的有效顺序为准（失败时也回到后端那一份）。
@@ -159,6 +198,19 @@ export function useDevicePage() {
     }));
   }, []);
 
+  // 本机项目路径与项目设置是同一份数据（projects.path）：写完立刻重探本机，让展开区显示
+  // 新路径，不等下一次上报。
+  const setProjectPath = useCallback(
+    async (fingerprint: string, projectSyncId: string, path: string) => {
+      const project = state.projects.get(projectSyncId);
+      if (!project) throw new Error(`unknown project ${projectSyncId}`);
+      if (path === "") await ProjectClearLocalPath(project.id);
+      else await ProjectSetLocalPath({ id: project.id, path });
+      await refreshFacts(fingerprint).catch(() => {});
+    },
+    [state.projects, refreshFacts],
+  );
+
   return {
     ...state,
     reload,
@@ -168,5 +220,6 @@ export function useDevicePage() {
     getCLIPath,
     setCLIPath,
     refreshFacts,
+    setProjectPath,
   };
 }

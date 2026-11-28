@@ -1,8 +1,9 @@
 // 设备页的行序（spec 2026-11-25「设备页」）：这台电脑、其它桌面端、agentred 同列，不含 cli。
 //
-// 顺序的唯一来源是账号设备顺序（ListDevicePrefs，已按「本机始终排第一」排好）；它目前只认
-// 本机与已配对的 agentred，所以只有这些行能拖。还没进顺序的 agentred 行（账号独有、没有指纹
-// 的配对行）接在后面，账号里的其它桌面端再接在最后——它们都不能拖。
+// 顺序的唯一来源是账号设备顺序（ListDevicePrefs，已按「本机始终排第一」排好）；它与派发是
+// 同一组设备：本机、账号里的其它桌面端与 agentred、已配对的 agentred，这些行都能拖、能改
+// 标签与 CLI 路径。顺序清单之外的行（两份快照之间刚冒出来的设备、没有指纹的旧配对行）接在
+// 后面、不能拖：agentred 行在前，账号里的其它桌面端在最后。
 import type {
   device_facts_svc,
   device_pref_svc,
@@ -74,6 +75,7 @@ export function composeDeviceEntries(
 
   const entries: DeviceEntry[] = [];
   const placedRows = new Set<DeviceRowModel>();
+  const placedAccount = new Set<server_svc.Device>();
   const selfEntry = (labels: string[]): SelfDeviceEntry => ({
     type: "self",
     fingerprint: selfFP,
@@ -87,6 +89,23 @@ export function composeDeviceEntries(
     for (const p of input.prefs) {
       if (p.isSelf) {
         entries.push(selfEntry(p.labels ?? []));
+        continue;
+      }
+      if (p.kind === "desktop") {
+        const acct = input.account.known
+          ? input.account.devices.find(
+              (d) => d.kind === "desktop" && d.fingerprint === p.fingerprint,
+            )
+          : undefined;
+        if (acct) placedAccount.add(acct);
+        entries.push({
+          type: "desktop",
+          fingerprint: p.fingerprint,
+          reorderable: true,
+          labels: p.labels ?? [],
+          facts: factsByFP.get(p.fingerprint),
+          account: acct ?? orderedDesktop(p),
+        });
         continue;
       }
       const row = input.rows.find(
@@ -123,7 +142,8 @@ export function composeDeviceEntries(
 
   if (input.account.known) {
     for (const d of input.account.devices) {
-      if (d.kind !== "desktop" || d === selfAccount) continue;
+      if (d.kind !== "desktop" || d === selfAccount || placedAccount.has(d))
+        continue;
       entries.push({
         type: "desktop",
         fingerprint: d.fingerprint,
@@ -135,4 +155,23 @@ export function composeDeviceEntries(
     }
   }
   return entries;
+}
+
+/**
+ * 顺序里有、这一份账号清单里却没有的桌面端（两份快照之间被移出账号或还没刷到）：照样占着
+ * 它的位置，名字取顺序里记的，在线与否不知道就按不在线画。
+ */
+function orderedDesktop(p: device_pref_svc.DeviceItem): server_svc.Device {
+  return {
+    id: 0,
+    name: p.name,
+    kind: "desktop",
+    platform: "",
+    version: "",
+    fingerprint: p.fingerprint,
+    lastSeenAt: 0,
+    status: 0,
+    online: false,
+    isThisDevice: false,
+  };
 }

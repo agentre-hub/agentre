@@ -34,8 +34,8 @@ type RuntimeProbe struct {
 	Resolve func(runtime string) (path string, found bool)
 	// Version 读可执行文件自报的版本(原文,Probe 负责从里面取版本号)。
 	Version func(ctx context.Context, path string) (string, error)
-	// Login 判 Claude Code / Codex 的原生登录态(NativeLogin* 之一)。
-	Login func(runtime string) string
+	// Login 判 Claude Code / Codex 的原生登录态与方式;其余运行时答零值。
+	Login func(runtime string) NativeLogin
 }
 
 // DefaultRuntimeProbe 按 PATH 找 CLI(cliOverride 给出的本机覆盖路径优先)、跑
@@ -53,15 +53,7 @@ func DefaultRuntimeProbe(cliOverride func(runtime string) string) RuntimeProbe {
 			return path, err == nil && found
 		},
 		Version: ReadVersion,
-		Login: func(runtime string) string {
-			switch runtime {
-			case "claudecode":
-				return login.ClaudeCode()
-			case "codex":
-				return login.Codex()
-			}
-			return ""
-		},
+		Login:   LoginFor(login),
 	}
 }
 
@@ -79,7 +71,8 @@ func (p RuntimeProbe) Probe(ctx context.Context) []syncwire.RuntimeFact {
 			fact.BelowMinimum = BelowMinimum(fact.Version, fact.MinimumVersion)
 		}
 		if nativeLoginRuntimes[runtime] && p.Login != nil {
-			fact.NativeLogin = p.Login(runtime)
+			login := p.Login(runtime)
+			fact.NativeLogin, fact.NativeLoginMethod = login.State, login.Method
 		}
 		out = append(out, fact)
 	}

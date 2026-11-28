@@ -51,7 +51,14 @@ export function DeviceList({
   const { t } = useTranslation();
   const { t: uiT } = useUiTranslation();
   const [announcement, setAnnouncement] = useState("");
-  const { refreshFacts, saveLabels, getCLIPath, setCLIPath, reorder } = page;
+  const {
+    refreshFacts,
+    saveLabels,
+    getCLIPath,
+    setCLIPath,
+    setProjectPath,
+    reorder,
+  } = page;
 
   const pinnedFP =
     page.localFirst && page.prefs !== null
@@ -61,14 +68,28 @@ export function DeviceList({
   const order = entries.filter((e) => e.reorderable).map((e) => e.fingerprint);
   const sortableIDs = order.filter((fp) => fp !== pinnedFP);
 
-  // 只有账号设备顺序里的设备（本机与已配对的 agentred）有偏好与覆盖可写、能被重探。
+  // 账号设备顺序里的设备都有偏好与覆盖可写；能被叫来重探的只有这台电脑与已配对的
+  // agentred（别的设备的情况从 server 读）；项目路径只有这台电脑的能在这里改——别的设备的
+  // 本机路径存在它自己那里。
   const portsFor = (entry: DeviceEntry): DeviceDetailPorts => {
-    const engineName = (syncId: string) => page.engineNames.get(syncId);
-    if (!entry.reorderable) return { engineName };
     const fp = entry.fingerprint;
+    const ports: DeviceDetailPorts = {
+      engineName: (syncId) => page.engineNames.get(syncId),
+      projectName: (syncId) => page.projects.get(syncId)?.name,
+    };
+    const probeable =
+      fp !== "" &&
+      (entry.type === "self" ||
+        (entry.type === "agentred" && entry.row.lan !== undefined));
+    if (probeable) ports.refresh = () => refreshFacts(fp);
+    if (entry.type === "self" && fp !== "") {
+      ports.projectPaths = {
+        set: (projectSyncId, path) => setProjectPath(fp, projectSyncId, path),
+      };
+    }
+    if (!entry.reorderable) return ports;
     return {
-      engineName,
-      refresh: () => refreshFacts(fp),
+      ...ports,
       saveLabels: (labels) => saveLabels(fp, labels),
       cliPaths: {
         get: (runtime) => getCLIPath(fp, runtime),

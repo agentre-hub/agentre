@@ -65,6 +65,17 @@ const (
 	NativeLoginUnknown = "unknown"
 )
 
+// 原生登录用的是哪种账号(「已登录 · <方式>」)。只在 NativeLogin 为 loggedIn 且这台
+// 设备分得清时有值;分不清时为空,界面只写「已登录」。它说的是账号种类,从不是凭据。
+const (
+	// NativeLoginMethodClaudeAccount 是 Claude Code 用 Claude 账号(claude.ai 订阅)登录。
+	NativeLoginMethodClaudeAccount = "claudeAccount"
+	// NativeLoginMethodChatGPT 是 Codex 用 ChatGPT 账号登录。
+	NativeLoginMethodChatGPT = "chatgpt"
+	// NativeLoginMethodAPIKey 是 CLI 存着一枚 API key 当登录(值从不上报)。
+	NativeLoginMethodAPIKey = "apiKey"
+)
+
 // DeviceFactsReport 是一台设备的完整情况。每次上报都是**整份**:server 用它整体替换
 // 这台设备的上一份,不做按项合并 —— 一份丢掉的上报因此不会让 server 停在半新半旧的
 // 状态,下一份到达就完整。
@@ -99,6 +110,8 @@ type RuntimeFact struct {
 	BelowMinimum bool `json:"below_minimum"`
 	// NativeLogin 只对 Claude Code 与 Codex 有值:NativeLogin* 之一。
 	NativeLogin string `json:"native_login,omitempty"`
+	// NativeLoginMethod 是 NativeLoginMethod* 之一;只在已登录且分得清时有值。
+	NativeLoginMethod string `json:"native_login_method,omitempty"`
 }
 
 // ACPEngineFact 是一份 ACP 引擎配置的命令在这台设备上能否解析。

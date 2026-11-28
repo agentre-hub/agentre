@@ -411,6 +411,10 @@ export const ProjectMove = windowBackedMock("ProjectMove", () =>
 export const ProjectSetLocalPath = windowBackedMock("ProjectSetLocalPath", () =>
   Promise.resolve({ id: 1 }),
 );
+export const ProjectClearLocalPath = windowBackedMock(
+  "ProjectClearLocalPath",
+  () => Promise.resolve({ id: 1 }),
+);
 export const ProjectMerge = windowBackedMock("ProjectMerge", () =>
   Promise.resolve({ id: 1 }),
 );

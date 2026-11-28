@@ -11,8 +11,8 @@ import { MemoryRouter } from "react-router-dom";
 
 // spec 2026-11-25「设置 › 设备页」：这台电脑、其它桌面端与 agentred 同列（不含 cli），列表
 // 顺序即账号设备顺序、可拖动；「在这台电脑上，本机始终排第一」开着时本机固定第一、不可
-// 拖动；展开一行看设备情况与刷新；可编辑标签与按运行时的 CLI 路径；未登录账号时只有这台
-// 电脑与已配对的 agentred。
+// 拖动；展开一行看设备情况与刷新；可编辑标签、按运行时的 CLI 路径与这台电脑的项目路径；
+// 未登录账号时只有这台电脑与已配对的 agentred。
 
 vi.mock("../../../../wailsjs/go/app/App", () => ({
   RemoteDeviceList: vi.fn(),
@@ -41,6 +41,9 @@ vi.mock("../../../../wailsjs/go/app/App", () => ({
   ListDeviceFacts: vi.fn(),
   RefreshDeviceFacts: vi.fn(),
   ListEngineProfiles: vi.fn(),
+  ProjectListTree: vi.fn(),
+  ProjectSetLocalPath: vi.fn(),
+  ProjectClearLocalPath: vi.fn(),
 }));
 
 vi.mock("../../../../wailsjs/runtime/runtime", () => ({
@@ -54,6 +57,9 @@ import {
   ListDevicePrefs,
   ListEngineProfiles,
   PeerListSessions,
+  ProjectClearLocalPath,
+  ProjectListTree,
+  ProjectSetLocalPath,
   RefreshDeviceFacts,
   RemoteDeviceList,
   RemoteDeviceListRemoved,
@@ -105,7 +111,7 @@ function lan(id: number, fingerprint: string, name: string) {
 
 function prefs(
   localFirst: boolean,
-  order: { fp: string; labels?: string[] }[] = [
+  order: { fp: string; labels?: string[]; kind?: string }[] = [
     { fp: SELF },
     { fp: "fp-a", labels: ["gpu"] },
     { fp: "fp-b" },
@@ -117,6 +123,7 @@ function prefs(
       fingerprint: o.fp,
       name: "",
       isSelf: o.fp === SELF,
+      kind: o.kind ?? (o.fp === SELF ? "desktop" : "agentred"),
       labels: o.labels ?? [],
     })),
   };
@@ -188,6 +195,9 @@ beforeEach(() => {
     ListDeviceFacts,
     RefreshDeviceFacts,
     ListEngineProfiles,
+    ProjectListTree,
+    ProjectSetLocalPath,
+    ProjectClearLocalPath,
   ]) {
     fn(m).mockReset();
   }
@@ -212,7 +222,38 @@ beforeEach(() => {
   fn(ListEngineProfiles).mockResolvedValue({
     items: [{ id: 3, syncId: "eng-hermes", name: "Hermes prod" }],
   });
+  fn(ProjectListTree).mockResolvedValue([]);
+  fn(ProjectSetLocalPath).mockResolvedValue({ id: 5 });
+  fn(ProjectClearLocalPath).mockResolvedValue({ id: 5 });
 });
+
+function project(id: number, syncId: string, name: string) {
+  return { id, syncId, name, parentID: 0, path: "", localPathMissing: false };
+}
+
+function selfFacts(localPaths: { project_sync_id: string; path: string }[]) {
+  return {
+    ...FACTS_A,
+    fingerprint: SELF,
+    name: "",
+    kind: "desktop",
+    isSelf: true,
+    facts: { ...FACTS_A.facts, local_paths: localPaths },
+  };
+}
+
+const STUDIO = {
+  id: 8,
+  name: "studio",
+  kind: "desktop",
+  platform: "darwin",
+  version: "0.9.0",
+  fingerprint: "fp-studio",
+  lastSeenAt: NOW,
+  status: 1,
+  online: true,
+  isThisDevice: false,
+};
 
 describe("RemoteDevicesPanel device page", () => {
   it("lists this computer and the paired agentreds in account order, with this computer pinned first while local-first is on", async () => {
@@ -241,7 +282,9 @@ describe("RemoteDevicesPanel device page", () => {
     expect(within(rowOf("fp-a")).getByText("gpu")).toBeInTheDocument();
   });
 
-  it("moving an agentred with its handle writes the new account order", async () => {
+  // 本机优先开着时页面送的是它**显示**的顺序（本机在最前）；本机在账号顺序里的位置由
+  // device_pref_svc.Reorder 保住，不被这台电脑的显示写进所有人的账号顺序。
+  it("moving an agentred with its handle sends the shown order, this computer first while it is pinned", async () => {
     renderPanel();
 
     const handle = await screen.findByRole("button", { name: "Reorder box-a" });
@@ -349,70 +392,159 @@ describe("RemoteDevicesPanel device page", () => {
     });
   });
 
-  it("lists other desktops of the account after the ordered devices, read-only, and leaves cli devices out", async () => {
+  it("lists other desktops of the account in the account order, draggable and editable like the rest but without Refresh, and leaves cli devices out", async () => {
     const user = userEvent.setup();
     fn(ServerGetState).mockResolvedValue(LOGGED_IN);
     fn(ServerListDevices).mockResolvedValue([
       {
+        ...STUDIO,
         id: 7,
         name: "this-mac",
-        kind: "desktop",
-        platform: "darwin",
-        version: "0.9.0",
         fingerprint: SELF,
-        lastSeenAt: NOW,
-        status: 1,
-        online: true,
         isThisDevice: true,
       },
+      STUDIO,
       {
-        id: 8,
-        name: "studio",
-        kind: "desktop",
-        platform: "darwin",
-        version: "0.9.0",
-        fingerprint: "fp-studio",
-        lastSeenAt: NOW,
-        status: 1,
-        online: true,
-        isThisDevice: false,
-      },
-      {
+        ...STUDIO,
         id: 9,
         name: "agrctl-laptop",
         kind: "cli",
-        platform: "darwin",
-        version: "0.9.0",
         fingerprint: "fp-cli",
-        lastSeenAt: NOW,
-        status: 1,
-        online: true,
-        isThisDevice: false,
       },
     ]);
+    fn(ListDevicePrefs).mockResolvedValue(
+      prefs(true, [
+        { fp: SELF },
+        { fp: "fp-studio", kind: "desktop", labels: ["win"] },
+        { fp: "fp-a" },
+        { fp: "fp-b" },
+      ]),
+    );
     renderPanel();
 
     await waitFor(() => expect(rowOf("fp-studio")).toBeInTheDocument());
     const order = [
       ...document.querySelectorAll<HTMLElement>("[data-fingerprint]"),
     ].map((el) => el.dataset.fingerprint);
-    expect(order).toEqual([SELF, "fp-a", "fp-b", "fp-studio"]);
+    expect(order).toEqual([SELF, "fp-studio", "fp-a", "fp-b"]);
     expect(within(rowOf(SELF)).getByText("this-mac")).toBeInTheDocument();
     expect(screen.queryByText("agrctl-laptop")).not.toBeInTheDocument();
 
     const studio = rowOf("fp-studio");
-    expect(
-      within(studio).queryByRole("button", { name: /^Reorder/ }),
-    ).not.toBeInTheDocument();
-    await user.click(
-      within(studio).getByRole("button", { name: "Expand studio" }),
+    fireEvent.keyDown(
+      within(studio).getByRole("button", { name: "Reorder studio" }),
+      { key: "ArrowDown" },
     );
+    await waitFor(() =>
+      expect(ReorderDevices).toHaveBeenCalledWith([
+        SELF,
+        "fp-a",
+        "fp-studio",
+        "fp-b",
+      ]),
+    );
+
+    await user.click(
+      within(rowOf("fp-studio")).getByRole("button", { name: "Expand studio" }),
+    );
+    const detail = within(rowOf("fp-studio"));
+    await user.type(
+      detail.getByRole("textbox", { name: "Add label" }),
+      "fast{Enter}",
+    );
+    expect(UpdateDeviceLabels).toHaveBeenCalledWith({
+      deviceFingerprint: "fp-studio",
+      labels: ["win", "fast"],
+    });
+    await user.type(
+      detail.getByRole("textbox", { name: "Codex CLI path" }),
+      "C:/codex.exe",
+    );
+    await user.tab();
+    expect(SetDeviceCLIPath).toHaveBeenCalledWith({
+      runtimeType: "codex",
+      deviceFingerprint: "fp-studio",
+      cliPath: "C:/codex.exe",
+    });
+    // 只有这台电脑与已配对的 agentred 能被叫来重探；别的桌面端的情况从 server 读。
     expect(
-      within(studio).queryByRole("textbox", { name: "Add label" }),
+      detail.queryByRole("button", { name: "Refresh" }),
     ).not.toBeInTheDocument();
-    expect(
-      within(studio).queryByRole("button", { name: "Refresh" }),
-    ).not.toBeInTheDocument();
+  });
+
+  it("names this computer's project paths and edits them through the project's own local path; empty clears it", async () => {
+    const user = userEvent.setup();
+    fn(ProjectListTree).mockResolvedValue([
+      {
+        project: project(4, "p-parent", "Workspace"),
+        children: [
+          { project: project(5, "p-agentre", "agentre"), children: [] },
+        ],
+      },
+    ]);
+    fn(ListDeviceFacts).mockResolvedValue([
+      selfFacts([{ project_sync_id: "p-agentre", path: "/work/agentre" }]),
+      FACTS_A,
+    ]);
+    fn(RefreshDeviceFacts).mockResolvedValue(
+      selfFacts([{ project_sync_id: "p-agentre", path: "/work/agentre-2" }]),
+    );
+    renderPanel();
+
+    await waitFor(() => expect(rowOf(SELF)).toBeInTheDocument());
+    await user.click(
+      within(rowOf(SELF)).getByRole("button", { name: "Expand This device" }),
+    );
+    const field = await within(rowOf(SELF)).findByRole("textbox", {
+      name: "agentre path",
+    });
+    expect(field).toHaveValue("/work/agentre");
+
+    await user.clear(field);
+    await user.type(field, "/work/agentre-2");
+    await user.tab();
+    expect(ProjectSetLocalPath).toHaveBeenCalledWith({
+      id: 5,
+      path: "/work/agentre-2",
+    });
+    // 写完立刻重探本机，让列表显示新路径而不是等下一次 30 秒上报。
+    await waitFor(() => expect(RefreshDeviceFacts).toHaveBeenCalledWith(SELF));
+
+    const again = await within(rowOf(SELF)).findByRole("textbox", {
+      name: "agentre path",
+    });
+    await user.clear(again);
+    await user.tab();
+    expect(ProjectClearLocalPath).toHaveBeenCalledWith(5);
+  });
+
+  it("shows another desktop's project paths with project names, read-only", async () => {
+    const user = userEvent.setup();
+    fn(ServerGetState).mockResolvedValue(LOGGED_IN);
+    fn(ServerListDevices).mockResolvedValue([STUDIO]);
+    fn(ListDevicePrefs).mockResolvedValue(
+      prefs(true, [{ fp: SELF }, { fp: "fp-studio", kind: "desktop" }]),
+    );
+    fn(ProjectListTree).mockResolvedValue([
+      { project: project(5, "p-agentre", "agentre"), children: [] },
+    ]);
+    fn(ListDeviceFacts).mockResolvedValue([
+      {
+        ...selfFacts([{ project_sync_id: "p-agentre", path: "D:/agentre" }]),
+        fingerprint: "fp-studio",
+        isSelf: false,
+      },
+    ]);
+    renderPanel();
+
+    await waitFor(() => expect(rowOf("fp-studio")).toBeInTheDocument());
+    await user.click(
+      within(rowOf("fp-studio")).getByRole("button", { name: "Expand studio" }),
+    );
+    const projects = within(rowOf("fp-studio")).getByTestId("device-projects");
+    expect(projects).toHaveTextContent("agentre");
+    expect(projects).toHaveTextContent("D:/agentre");
+    expect(within(projects).queryByRole("textbox")).not.toBeInTheDocument();
   });
 
   it("opens with the device the engine profile editor asked for expanded", async () => {

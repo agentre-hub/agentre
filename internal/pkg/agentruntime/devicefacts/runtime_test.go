@@ -27,11 +27,11 @@ func TestRuntimeProbe(t *testing.T) {
 				}
 				return "", errors.New("exit 1")
 			},
-			Login: func(runtime string) string {
+			Login: func(runtime string) devicefacts.NativeLogin {
 				if runtime == "claudecode" {
-					return syncwire.NativeLoginLoggedIn
+					return devicefacts.NativeLogin{State: syncwire.NativeLoginLoggedIn, Method: syncwire.NativeLoginMethodClaudeAccount}
 				}
-				return syncwire.NativeLoginLoggedOut
+				return devicefacts.NativeLogin{State: syncwire.NativeLoginLoggedOut}
 			},
 		}
 
@@ -48,13 +48,14 @@ func TestRuntimeProbe(t *testing.T) {
 		Convey("Then 找到的带路径与解析出的版本号", func() {
 			So(facts["claudecode"], ShouldResemble, syncwire.RuntimeFact{
 				Runtime: "claudecode", Found: true, Path: "/bin/claude", Version: "2.1.3",
-				NativeLogin: syncwire.NativeLoginLoggedIn,
+				NativeLogin: syncwire.NativeLoginLoggedIn, NativeLoginMethod: syncwire.NativeLoginMethodClaudeAccount,
 			})
 		})
 		Convey("Then 登录态只报 Claude Code 与 Codex", func() {
 			So(facts["codex"].NativeLogin, ShouldEqual, syncwire.NativeLoginLoggedOut)
 			So(facts["piagent"].NativeLogin, ShouldBeEmpty)
 			So(facts["antigravity"].NativeLogin, ShouldBeEmpty)
+			So(facts["codex"].NativeLoginMethod, ShouldBeEmpty)
 		})
 		Convey("Then 低于下限的 Antigravity 标出下限与低于下限", func() {
 			So(facts["antigravity"].MinimumVersion, ShouldEqual, "1.5")

@@ -74,6 +74,7 @@ func TestDevicePrefSvc_NotifiesSync(t *testing.T) {
 
 	t.Run("reorder queues only the rows whose position moved, and created rows", func(t *testing.T) {
 		h := setup(t, boxA)
+		h.localFirst(false)
 		rec := recordSync(t)
 		// self 0, boxA 1 -> new order boxA, self: both move; a third unchanged case below.
 		h.prefs.EXPECT().List(h.ctx).Return([]*device_pref_entity.DevicePref{syncedPref(self, 0, "dp-self"), syncedPref(boxA, 1, "dp-a")}, nil)
@@ -85,6 +86,7 @@ func TestDevicePrefSvc_NotifiesSync(t *testing.T) {
 
 	t.Run("reorder to the same order queues nothing", func(t *testing.T) {
 		h := setup(t, boxA)
+		h.localFirst(false)
 		rec := recordSync(t)
 		h.prefs.EXPECT().List(h.ctx).Return([]*device_pref_entity.DevicePref{syncedPref(self, 0, "dp-self"), syncedPref(boxA, 1, "dp-a")}, nil)
 		h.prefs.EXPECT().SetSortOrder(h.ctx, gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
@@ -94,6 +96,7 @@ func TestDevicePrefSvc_NotifiesSync(t *testing.T) {
 
 	t.Run("failed reorder queues nothing", func(t *testing.T) {
 		h := setup(t, boxA)
+		h.localFirst(false)
 		rec := recordSync(t)
 		h.prefs.EXPECT().List(h.ctx).Return([]*device_pref_entity.DevicePref{syncedPref(self, 0, "dp-self"), syncedPref(boxA, 1, "dp-a")}, nil)
 		h.prefs.EXPECT().SetSortOrder(h.ctx, gomock.Any(), gomock.Any()).Return(errors.New("boom"))

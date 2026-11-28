@@ -9,7 +9,8 @@ import (
 )
 
 // 设备偏好与设备相关配置（spec 2026-11-25「设备页」可编辑项、「项目」默认设备、「LLM 供应商」
-// 谁能连到）。账号设备顺序里的设备只有本机与已配对的 agentred。
+// 谁能连到）。账号设备顺序里的设备与派发同一组：本机、账号里的其它桌面端与 agentred、
+// 已配对的 agentred（未登录账号时只有本机与已配对的 agentred）。
 
 // UpdateDeviceLabelsRequest 整体替换一台设备的标签。
 type UpdateDeviceLabelsRequest struct {
@@ -36,7 +37,8 @@ func (a *App) ListDevicePrefs() (*device_pref_svc.ListDevicesResponse, error) {
 	return res, codedError(err)
 }
 
-// ReorderDevices 按给出的顺序排前，没列出的设备保持原相对顺序。
+// ReorderDevices 按页面显示的顺序排前，没列出的设备保持原相对顺序；开着「本机始终排
+// 第一」时本机留在账号设备顺序里原来的位置（见 device_pref_svc.Reorder）。
 func (a *App) ReorderDevices(order []devicefp.Carrier) error {
 	return codedError(device_pref_svc.Default().Reorder(a.ctx, order))
 }

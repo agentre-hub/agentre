@@ -36,8 +36,14 @@
       "belowMinimum": "Too old (needs {{version}})",
       "login": {
         "loggedIn": "Signed in",
+        "loggedInVia": "Signed in · {{method}}",
         "loggedOut": "Not signed in",
-        "unknown": "Unknown"
+        "unknown": "Unknown",
+        "method": {
+          "claudeAccount": "Claude account",
+          "chatgpt": "ChatGPT",
+          "apiKey": "API key"
+        }
       },
       "cliPathAria": "{{runtime}} CLI path",
       "cliPathPlaceholder": "Auto-detect",
@@ -56,6 +62,8 @@
       },
       "projects": "Project paths",
       "noProjects": "No project paths",
+      "projectPathAria": "{{project}} path",
+      "projectPathSaveFailed": "Couldn't save the project path",
       "skillPacks": "Skill packs",
       "noSkillPacks": "No skill packs",
       "reportedAt": "Reported {{time}}",

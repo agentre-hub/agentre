@@ -22,6 +22,7 @@ function pref(
     fingerprint,
     name: "",
     isSelf: fingerprint === SELF,
+    kind: fingerprint === SELF ? "desktop" : "agentred",
     labels: [],
     ...over,
   } as device_pref_svc.DeviceItem;
@@ -126,6 +127,48 @@ describe("composeDeviceEntries", () => {
       "this-mac",
     );
     expect(entries[2].facts?.fingerprint).toBe("fp-studio");
+  });
+
+  it("Given another desktop in the account order, Then it takes its place there, reorderable and with its labels", () => {
+    const studio = account({ id: 2, fingerprint: "fp-studio", name: "studio" });
+    const entries = composeDeviceEntries({
+      prefs: [
+        pref(SELF),
+        pref("fp-studio", { kind: "desktop", labels: ["win"] }),
+        pref("fp-a"),
+      ],
+      rows: [lanRow(1, "fp-a")],
+      account: { known: true, devices: [studio] },
+      facts: [facts("fp-studio", { kind: "desktop" })],
+    });
+
+    expect(entries.map((e) => [e.type, e.fingerprint, e.reorderable])).toEqual([
+      ["self", SELF, true],
+      ["desktop", "fp-studio", true],
+      ["agentred", "fp-a", true],
+    ]);
+    expect(entries[1].labels).toEqual(["win"]);
+    expect(entries[1].type === "desktop" && entries[1].account.name).toBe(
+      "studio",
+    );
+    expect(entries[1].facts?.fingerprint).toBe("fp-studio");
+  });
+
+  it("Given an ordered desktop the account snapshot no longer lists, Then it still keeps its place under the name the order knows", () => {
+    const entries = composeDeviceEntries({
+      prefs: [pref(SELF), pref("fp-gone", { kind: "desktop", name: "old-pc" })],
+      rows: [],
+      account: { known: true, devices: [] },
+      facts: [],
+    });
+
+    expect(entries.map((e) => [e.type, e.fingerprint, e.reorderable])).toEqual([
+      ["self", SELF, true],
+      ["desktop", "fp-gone", true],
+    ]);
+    expect(entries[1].type === "desktop" && entries[1].account.name).toBe(
+      "old-pc",
+    );
   });
 
   it("Given an agentred row that is not in the account order yet, Then it is listed after the ordered ones and cannot be dragged", () => {
