@@ -395,7 +395,8 @@ function mockOrgData() {
   });
 }
 
-function mockAgentBackends() {
+// 设置 › 引擎 › 引擎配置页读的是 ListEngineProfiles（不再是 ListAgentBackends）。
+function mockEngineProfiles() {
   const existing =
     (window as unknown as { go?: { app?: { App?: Record<string, unknown> } } })
       .go?.app?.App ?? {};
@@ -405,32 +406,38 @@ function mockAgentBackends() {
       app: {
         App: {
           ...existing,
-          ListAgentBackends: vi.fn(() =>
+          ListEngineProfiles: vi.fn(() =>
             Promise.resolve({
               items: [
                 {
                   id: 1,
+                  syncId: "ep-default",
                   type: "builtin",
                   name: "默认助手",
-                  llmProviderId: 1,
+                  llmProviderKey: "pk-anthropic",
                   llmProviderName: "Anthropic",
                   llmProviderType: "anthropic",
                   llmProviderModel: "sonnet-4-6",
                   llmProviderActive: true,
-                  cliPath: "",
+                  llmModelKey: "",
+                  isAccountDefault: true,
+                  agentCount: 0,
                   createtime: 0,
                   updatetime: 0,
                 },
                 {
                   id: 2,
+                  syncId: "ep-bedrock",
                   type: "builtin",
                   name: "AWS Bedrock",
-                  llmProviderId: 2,
+                  llmProviderKey: "pk-bedrock",
                   llmProviderName: "AWS Bedrock",
                   llmProviderType: "anthropic",
                   llmProviderModel: "sonnet-4-6",
                   llmProviderActive: true,
-                  cliPath: "",
+                  llmModelKey: "",
+                  isAccountDefault: false,
+                  agentCount: 0,
                   createtime: 0,
                   updatetime: 0,
                 },
@@ -1079,7 +1086,7 @@ describe("App", () => {
       document.querySelector('[data-page-has-chat="true"]'),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("heading", { name: "Agent Backends" }),
+      screen.queryByRole("heading", { name: "Engine Profiles" }),
     ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
@@ -1298,18 +1305,21 @@ describe("App", () => {
     ).toBeNull();
   });
 
-  it("renders only backend management on the Agent backend page", async () => {
+  it("renders only engine profile management on the Engine Profiles page", async () => {
     const user = userEvent.setup();
 
-    mockAgentBackends();
+    mockEngineProfiles();
     mockLlmProviders();
     render(<App />);
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
-    await user.click(screen.getByRole("button", { name: "Agent Backends" }));
+    // 设置对话框是懒加载的 chunk：等导航出现再点，不依赖前面的用例已经把它加载过。
+    await user.click(
+      await screen.findByRole("button", { name: "Engine Profiles" }),
+    );
 
     const backendList = await screen.findByRole("list", {
-      name: "Agent backend list",
+      name: "Engine profile list",
     });
 
     // 新版列表不再横向滚动：无 table-container 包裹，自身也不 overflow-x-auto。
@@ -1341,14 +1351,17 @@ describe("App", () => {
 
     render(<App />);
 
-    mockAgentBackends();
+    mockEngineProfiles();
     mockLlmProviders();
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
-    await user.click(screen.getByRole("button", { name: "Agent Backends" }));
+    // 设置对话框是懒加载的 chunk：等导航出现再点，不依赖前面的用例已经把它加载过。
+    await user.click(
+      await screen.findByRole("button", { name: "Engine Profiles" }),
+    );
 
     const backendList = await screen.findByRole("list", {
-      name: "Agent backend list",
+      name: "Engine profile list",
     });
     await waitFor(() => {
       expect(within(backendList).getByText("默认助手")).toBeInTheDocument();
@@ -1368,7 +1381,9 @@ describe("App", () => {
     render(<App />);
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
-    await user.click(screen.getByRole("button", { name: "LLM Providers" }));
+    await user.click(
+      await screen.findByRole("button", { name: "LLM Providers" }),
+    );
 
     // 供应商导航按类型分组，展示端点 + 启用状态
     const nav = await screen.findByRole("complementary", {
@@ -1394,10 +1409,10 @@ describe("App", () => {
       screen.getByRole("button", { name: "LLM Providers" }),
     ).toHaveAttribute("aria-current", "page");
     expect(
-      screen.getByRole("button", { name: "Agent Backends" }),
+      screen.getByRole("button", { name: "Engine Profiles" }),
     ).not.toHaveAttribute("aria-current");
     expect(
-      screen.queryByRole("list", { name: "Agent backend list" }),
+      screen.queryByRole("list", { name: "Engine profile list" }),
     ).not.toBeInTheDocument();
 
     // 选中供应商的工作区展示连接配置 + 默认模型行
@@ -1440,7 +1455,9 @@ describe("App", () => {
     render(<App />);
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
-    await user.click(screen.getByRole("button", { name: "LLM Providers" }));
+    await user.click(
+      await screen.findByRole("button", { name: "LLM Providers" }),
+    );
 
     const workspace = await screen.findByRole("region", {
       name: /Production models/,
