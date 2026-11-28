@@ -53,11 +53,12 @@ export const DEFAULT_TOOL_WINDOW_SLOTS: Readonly<Record<ToolWindowId, SlotId>> =
   };
 
 /**
- * 全新安装时显示什么：与旧侧栏的出厂状态一致（打开、停在「大纲」）。
+ * 全新安装与「恢复默认布局」显示什么：右侧上下分屏，右上「变更」、右下「目录」；
+ * 底部不开（终端一显示就会起 shell）。
  */
 const DEFAULT_SHOWN: Readonly<Record<SlotId, ToolWindowId | null>> = {
-  rightTop: "outline",
-  rightBottom: null,
+  rightTop: "changes",
+  rightBottom: "directory",
   bottomLeft: null,
   bottomRight: null,
 };
@@ -125,19 +126,14 @@ export const DIVIDER_LIMITS: Readonly<
 };
 
 /**
- * 一个工具窗此刻怎么呈现。可用宽度不足（窄窗口）时，右侧槽位里停靠的工具窗改为
- * 「浮动 + 失焦自动收起」盖在对话上方——只是呈现，保存的模式不变（spec「窄窗口」）。
+ * 一个工具窗怎么呈现，只看用户选的模式、与窗口宽度无关：停靠·固定在任何宽度下
+ * 都停靠且不收起（2026-11-28 去掉了窄窗口改浮动的规则）。
  */
-export function resolvePresentation(
-  mode: ToolWindowMode,
-  slot: SlotId,
-  narrow: boolean,
-): { floating: boolean; autoHide: boolean } {
-  if (mode === "float") return { floating: true, autoHide: false };
-  if (narrow && (slot === "rightTop" || slot === "rightBottom")) {
-    return { floating: true, autoHide: true };
-  }
-  return { floating: false, autoHide: mode === "autoHide" };
+export function resolvePresentation(mode: ToolWindowMode): {
+  floating: boolean;
+  autoHide: boolean;
+} {
+  return { floating: mode === "float", autoHide: mode === "autoHide" };
 }
 
 export const TOOL_WINDOW_LAYOUT_KEY = "tool-window-layout";
@@ -186,29 +182,13 @@ type ToolWindowLayoutState = PersistedLayout & {
   mountStrip: () => () => void;
   /** 被最大化的工具窗（⇧⌘'）；瞬时、不持久化。 */
   maximized: ToolWindowId | null;
-  /**
-   * 窄窗口下被收起的工具窗：保存的布局里它仍然显示，只是此刻不盖在对话上方
-   * （spec「窄窗口」：停靠的工具窗改为「浮动 + 失焦自动收起」，这一切换不改写用户
-   * 保存的布局）。瞬时、不持久化；窗口恢复宽度后清空，它们回到停靠并显示。
-   */
-  narrowCollapsed: Partial<Record<ToolWindowId, true>>;
-  /**
-   * 图标条点击：未显示（或窄窗口下被收起）→ 显示（替换同槽位的那个）并请求焦点；
-   * 已显示 → 隐藏。
-   */
+  /** 图标条点击：未显示 → 显示（替换同槽位的那个）并请求焦点；已显示 → 隐藏。 */
   toggle: (id: ToolWindowId) => void;
-  /**
-   * 显示（替换同槽位当前的工具窗），不抢焦点；窄窗口下被收起的工具窗重新盖上来，
-   * 这时它拿焦点（否则它会在焦点不在它身上时盖住对话）。
-   */
+  /** 显示（替换同槽位当前的工具窗），不抢焦点。 */
   show: (id: ToolWindowId) => void;
   /** 隐藏；它本来就没显示时什么都不做。 */
   hide: (id: ToolWindowId) => void;
   clearFocusRequest: () => void;
-  /** 窄窗口下收起一个正在显示的工具窗，不改写保存的显示状态。 */
-  collapseNarrow: (id: ToolWindowId) => void;
-  /** 窗口恢复宽度：窄窗口下收起的工具窗全部回到显示。 */
-  expandNarrow: () => void;
   setMode: (id: ToolWindowId, mode: ToolWindowMode) => void;
   /** 移到另一个槽位并显示（替换那里当前的工具窗）、请求焦点；移回原槽位不变。 */
   moveTo: (id: ToolWindowId, slot: SlotId) => void;
@@ -229,8 +209,8 @@ type ToolWindowLayoutState = PersistedLayout & {
   toggleSessionList: () => void;
   /**
    * 标题栏区域开关（2026-11-27 spec 决策 7–8）：区域读为显示 → 记住各槽位的窗口后
-   * 全部隐藏；否则 → 窄窗口下被收起的重新盖上来，没有的话恢复记住的、再没有就取
-   * 图标条顺序里的第一个，效果与在图标条上打开它们相同。区域里没有工具窗时什么都不做。
+   * 全部隐藏；否则 → 恢复记住的、没有就取图标条顺序里的第一个，效果与在图标条上
+   * 打开它们相同。区域里没有工具窗时什么都不做。
    */
   toggleRegion: (region: ToolWindowRegion) => void;
 };
@@ -443,7 +423,6 @@ export const useToolWindowLayout = create<ToolWindowLayoutState>()(
       focusRequest: null,
       focusSnapshot: null,
       maximized: null,
-      narrowCollapsed: {},
       stripMounts: 0,
       mountStrip: () => {
         set((s) => ({ stripMounts: s.stripMounts + 1 }));
@@ -457,36 +436,25 @@ export const useToolWindowLayout = create<ToolWindowLayoutState>()(
       toggle: (id) =>
         set((s) => {
           const slot = s.slotOf[id];
-          const narrowCollapsed = withoutCollapsed(s.narrowCollapsed, id);
-          if (s.shown[slot] === id && s.narrowCollapsed[id] !== true) {
+          if (s.shown[slot] === id) {
             return {
               shown: { ...s.shown, [slot]: null },
               focusRequest: s.focusRequest === id ? null : s.focusRequest,
               maximized: s.maximized === id ? null : s.maximized,
-              narrowCollapsed,
             };
           }
           return {
             shown: { ...s.shown, [slot]: id },
             focusRequest: id,
             focusSnapshot: null,
-            narrowCollapsed,
           };
         }),
       show: (id) =>
         set((s) => {
           const slot = s.slotOf[id];
-          const narrowCollapsed = withoutCollapsed(s.narrowCollapsed, id);
-          if (s.shown[slot] !== id) {
-            return {
-              shown: { ...s.shown, [slot]: id },
-              focusSnapshot: null,
-              narrowCollapsed,
-            };
-          }
-          return narrowCollapsed === s.narrowCollapsed
+          return s.shown[slot] === id
             ? s
-            : { narrowCollapsed, focusRequest: id, focusSnapshot: null };
+            : { shown: { ...s.shown, [slot]: id }, focusSnapshot: null };
         }),
       hide: (id) =>
         set((s) => {
@@ -495,26 +463,10 @@ export const useToolWindowLayout = create<ToolWindowLayoutState>()(
             ? {
                 shown: { ...s.shown, [slot]: null },
                 maximized: s.maximized === id ? null : s.maximized,
-                narrowCollapsed: withoutCollapsed(s.narrowCollapsed, id),
               }
             : s;
         }),
       clearFocusRequest: () => set({ focusRequest: null }),
-      collapseNarrow: (id) =>
-        set((s) =>
-          s.shown[s.slotOf[id]] !== id || s.narrowCollapsed[id] === true
-            ? s
-            : {
-                narrowCollapsed: { ...s.narrowCollapsed, [id]: true },
-                focusRequest: s.focusRequest === id ? null : s.focusRequest,
-              },
-        ),
-      expandNarrow: () =>
-        set((s) =>
-          Object.keys(s.narrowCollapsed).length === 0
-            ? s
-            : { narrowCollapsed: {} },
-        ),
       setMode: (id, mode) =>
         set((s) =>
           s.mode[id] === mode ? s : { mode: { ...s.mode, [id]: mode } },
@@ -530,7 +482,6 @@ export const useToolWindowLayout = create<ToolWindowLayoutState>()(
             shown,
             focusRequest: id,
             focusSnapshot: null,
-            narrowCollapsed: withoutCollapsed(s.narrowCollapsed, id),
           };
         }),
       setFloatRect: (id, rect) =>
@@ -556,18 +507,7 @@ export const useToolWindowLayout = create<ToolWindowLayoutState>()(
       toggleFocusMode: () =>
         set((s) => {
           if (s.focusSnapshot !== null) {
-            // 恢复 = 让它们重新出现：窄窗口下此前失焦收起的也一并展开。
-            let narrowCollapsed = s.narrowCollapsed;
-            for (const id of Object.values(s.focusSnapshot)) {
-              if (id !== null) {
-                narrowCollapsed = withoutCollapsed(narrowCollapsed, id);
-              }
-            }
-            return {
-              shown: s.focusSnapshot,
-              focusSnapshot: null,
-              narrowCollapsed,
-            };
+            return { shown: s.focusSnapshot, focusSnapshot: null };
           }
           if (SLOT_IDS.every((slot) => s.shown[slot] === null)) return s;
           return {
@@ -585,20 +525,12 @@ export const useToolWindowLayout = create<ToolWindowLayoutState>()(
             : s;
         }),
       requestFocus: (id) =>
-        set((s) =>
-          s.shown[s.slotOf[id]] === id
-            ? {
-                focusRequest: id,
-                narrowCollapsed: withoutCollapsed(s.narrowCollapsed, id),
-              }
-            : s,
-        ),
+        set((s) => (s.shown[s.slotOf[id]] === id ? { focusRequest: id } : s)),
       restoreDefaults: () =>
         set({
           ...defaultLayoutParts(),
           focusSnapshot: null,
           maximized: null,
-          narrowCollapsed: {},
         }),
       toggleSessionList: () =>
         set((s) => ({ sessionListCollapsed: !s.sessionListCollapsed })),
@@ -608,19 +540,10 @@ export const useToolWindowLayout = create<ToolWindowLayoutState>()(
           if (isRegionShown(s, slots)) return hideRegion(s, slots);
           const targets = regionShowTargets(s, slots);
           if (targets.length === 0) return s;
-          // 与在图标条上打开它们相同：显示、退出专注、不再收着、请求焦点。
+          // 与在图标条上打开它们相同：显示、退出专注、请求焦点。
           const shown = { ...s.shown };
-          let narrowCollapsed = s.narrowCollapsed;
-          for (const id of targets) {
-            shown[s.slotOf[id]] = id;
-            narrowCollapsed = withoutCollapsed(narrowCollapsed, id);
-          }
-          return {
-            shown,
-            focusRequest: targets[0],
-            focusSnapshot: null,
-            narrowCollapsed,
-          };
+          for (const id of targets) shown[s.slotOf[id]] = id;
+          return { shown, focusRequest: targets[0], focusSnapshot: null };
         }),
     }),
     {
@@ -645,65 +568,46 @@ export const useToolWindowLayout = create<ToolWindowLayoutState>()(
   ),
 );
 
-function withoutCollapsed(
-  collapsed: Partial<Record<ToolWindowId, true>>,
-  id: ToolWindowId,
-): Partial<Record<ToolWindowId, true>> {
-  if (collapsed[id] !== true) return collapsed;
-  const next = { ...collapsed };
-  delete next[id];
-  return next;
-}
-
 /** 这个工具窗此刻是否显示。 */
 export function selectIsToolWindowShown(id: ToolWindowId) {
   return (s: ToolWindowLayoutState) => s.shown[s.slotOf[id]] === id;
 }
 
-/** 区域里此刻有工具窗真的在屏幕上：保存为显示、且没有被窄窗口规则收起。 */
+/** 区域里此刻有工具窗显示着。 */
 function isRegionShown(
   s: ToolWindowLayoutState,
   slots: readonly SlotId[],
 ): boolean {
-  return slots.some((slot) => {
-    const id = s.shown[slot];
-    return id !== null && s.narrowCollapsed[id] !== true;
-  });
+  return slots.some((slot) => s.shown[slot] !== null);
 }
 
-/** 记住区域各槽位保存的显示，再全部隐藏（含窄窗口下收着的）。 */
+/** 记住区域各槽位显示着的工具窗，再全部隐藏。 */
 function hideRegion(
   s: ToolWindowLayoutState,
   slots: readonly SlotId[],
 ): Partial<ToolWindowLayoutState> {
   const shown = { ...s.shown };
   const regionMemory = { ...s.regionMemory };
-  let narrowCollapsed = s.narrowCollapsed;
   let { focusRequest, maximized } = s;
   for (const slot of slots) {
     const id = s.shown[slot];
     regionMemory[slot] = id;
     if (id === null) continue;
     shown[slot] = null;
-    narrowCollapsed = withoutCollapsed(narrowCollapsed, id);
     if (focusRequest === id) focusRequest = null;
     if (maximized === id) maximized = null;
   }
-  return { shown, regionMemory, narrowCollapsed, focusRequest, maximized };
+  return { shown, regionMemory, focusRequest, maximized };
 }
 
 /**
- * 区域读为未显示时要显示哪些窗口：窄窗口下被收起的（保存的布局里仍显示）；没有的话
- * 记住的、且仍住在那个槽位的；再没有就取图标条顺序里的第一个。
+ * 区域读为未显示时要显示哪些窗口：记住的、且仍住在那个槽位的；没有就取图标条顺序
+ * 里的第一个。
  */
 function regionShowTargets(
   s: ToolWindowLayoutState,
   slots: readonly SlotId[],
 ): ToolWindowId[] {
-  const collapsed = slots
-    .map((slot) => s.shown[slot])
-    .filter((id): id is ToolWindowId => id !== null);
-  if (collapsed.length > 0) return collapsed;
   const remembered = slots
     .map((slot) => s.regionMemory[slot])
     .filter(
@@ -729,8 +633,8 @@ const REGION_UNAVAILABLE: ToolWindowRegionState = {
 };
 
 /**
- * 区域开关的读数（2026-11-27 spec 决策 8）：shown = 区域里有工具窗此刻在屏幕上
- * （窄窗口下被收起、专注中的都算未显示）；available = 区域的槽位里分配了工具窗。
+ * 区域开关的读数（2026-11-27 spec 决策 8）：shown = 区域里有工具窗此刻显示着
+ * （专注中算未显示）；available = 区域的槽位里分配了工具窗。
  */
 export function selectRegionState(region: ToolWindowRegion) {
   const slots = REGION_SLOTS[region];

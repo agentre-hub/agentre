@@ -99,7 +99,6 @@ describe("工具窗快捷键", () => {
         bottomLeft: null,
         bottomRight: null,
       },
-      narrowCollapsed: {},
       focusSnapshot: null,
       maximized: null,
       // 对话页的图标条挂着（这些用例模拟的是在对话页里按键）。

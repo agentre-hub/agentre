@@ -95,6 +95,10 @@ const appMocks = vi.hoisted(() => ({
     truncated: false,
     changes: [],
   }),
+  // 默认布局右下显示「目录」，对话页一打开就列根目录。
+  WorkspaceFsListDir: vi
+    .fn()
+    .mockResolvedValue({ path: "", entries: [], truncated: false }),
   // 需要 ProjectListTree 供 use-project-tree，但我们 mock 掉整个 hook
   ProjectListTree: vi.fn().mockResolvedValue([]),
 }));

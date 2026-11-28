@@ -22,14 +22,10 @@ import { ToolWindowMenuContent } from "./tool-window-menu";
 import type { ToolWindowDefinition } from "./types";
 
 /**
- * 工具窗此刻在哪儿画：停靠在槽位里、浮在编辑区上方（浮动模式）、窄窗口下盖在
- * 对话上方的右侧覆盖层、或最大化占满工具窗区域。
+ * 工具窗此刻在哪儿画：停靠在槽位里、浮在编辑区上方（浮动模式）、或最大化占满
+ * 工具窗区域。
  */
-export type ToolWindowPresentation =
-  | "docked"
-  | "float"
-  | "overlay"
-  | "maximized";
+export type ToolWindowPresentation = "docked" | "float" | "maximized";
 
 type Props = {
   window: ToolWindowDefinition;
@@ -255,14 +251,14 @@ function ToolWindowFrameImpl({
       aria-label={w.label}
       tabIndex={-1}
       data-tool-window={w.id}
-      data-floating={presentation === "float" || presentation === "overlay"}
+      data-floating={floating}
       data-auto-hide={autoHide}
       data-maximized={presentation === "maximized"}
       onKeyDown={onKeyDown}
       style={{ ...floatStyle, ...style }}
       className={cn(
-        // 圆角与对话卡相同；停靠的再与它同一卡片阴影（--sheet-shadow），浮动 / 覆盖 /
-        // 最大化保持浮层阴影。
+        // 圆角与对话卡相同；停靠的再与它同一卡片阴影（--sheet-shadow），浮动 / 最大化
+        // 保持浮层阴影。
         "group/tool-window flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-sheet outline-none",
         presentation === "docked" && "shadow-[var(--sheet-shadow)]",
         presentation !== "float" && "relative",
@@ -270,7 +266,6 @@ function ToolWindowFrameImpl({
         presentation !== "docked" && "pointer-events-auto",
         floating &&
           "absolute max-h-[calc(100%-16px)] max-w-[calc(100%-16px)] shadow-overlay",
-        presentation === "overlay" && "shadow-overlay",
         className,
       )}
     >
