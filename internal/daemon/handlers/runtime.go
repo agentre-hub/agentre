@@ -552,10 +552,11 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	if err := ErrInvalidConversationID(request.GetConversationId()); err != nil {
 		return nil, err
 	}
-	// 带了引擎配置的一轮按它建（加单列的 CLI 路径），只带 backend 的照旧按 backend。
+	// 按请求带的引擎配置建这一轮（加单列的 CLI 路径）。不带引擎配置的请求说不出要跑哪种运行时，
+	// 在边界上拒掉 —— 协议 0.10.0 起这是唯一一条路，没有旧的 backend 那一格可退。
 	backend := protowire.RunBackendFromProto(request)
 	if backend == nil {
-		backend = &agent_backend_entity.AgentBackend{}
+		return nil, &rpcerror.Error{Code: rpcerror.CodeInvalidParams, Message: "runtime.run needs an engine profile"}
 	}
 	be := *backend
 	bt := agent_backend_entity.BackendType(be.Type)
@@ -566,7 +567,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		return nil, errors.New("openclaw backend not supported in agentred: remote secret enrollment is unavailable")
 	}
 	// 本轮有效思考力度作为**独立 run 参数**过线(规格决策 4):浏览器发的是空壳
-	// backend,塞进负载里那条路上恒为空。非空即胜过负载上那一格,合成结果落在**本轮
+	// 引擎配置,塞进负载里那条路上恒为空。非空即胜过负载上那一格,合成结果落在**本轮
 	// backend 副本**上(决策 3),下游 launchIdentity 与各 runtime 的 session 构造
 	// 一字不改就同时拿到它。
 	//
@@ -579,7 +580,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		be.ReasoningEffort = effort
 	}
 	// 账号级引擎配置:快照里有这份配置的条目时,它才是权威账号配置,整份替换独占设置。
-	// 账号侧派发(控制台 / agrctl)只点名引擎配置(engine_profile_sync_id),backend 那格只有
+	// 账号侧派发(控制台 / agrctl)只点名引擎配置(engine_profile_sync_id),引擎配置那格只有
 	// 类型;浏览器派发带 {type, sync_id}。ACPArgs 是任意 argv(可能含凭据),绝不能经浏览器
 	// API 下发,由 daemon 侧从设备凭据快照补全。没有被点名的配置(直接桌面调用、尚未同步的
 	// 配置)保持线上原值,不因快照缺项被清空。

@@ -45,6 +45,29 @@ func TestMatch_GivenAPeerOlderThanThisBuild_WhenItHandshakes_ThenItIsRejected(t 
 		"对端的号比本 build 旧时必须在握手处判否")
 }
 
+// previousGeneration 是引擎配置 / 设备解耦这一轮之前的协议号(spec 2026-11-25「同步契约与
+// 协议」：协议升一档、MinSupported == Protocol，跨代对端在握手期被拒)。它是一个具体的历史
+// 版本，不随后续升级而变。
+const previousGeneration = "0.9.0"
+
+// Given 解耦这一轮删掉了旧执行模型的 wire 字段(RuntimeRunRequest.backend、CtlBackend …),
+//
+//	上一代对端(0.9.x)发来的请求在新一代这里读不出它要跑什么,
+//
+// When  上一代对端握手,
+// Then  判否，并且按数字段它是较旧的那一端(提示升级它)；本 build 的地板就是本 build 的号，
+//
+//	没有给上一代留的宽限窗口。
+func TestMatch_GivenThePreviousGenerationBeforeTheEngineProfileCut_WhenItHandshakes_ThenItIsRejectedAsTheOlderEnd(t *testing.T) {
+	t.Parallel()
+
+	require.False(t, wireversion.Match(previousGeneration), "上一代对端必须在握手处被拒")
+	order, ok := wireversion.Compare(previousGeneration, wireversion.Protocol)
+	require.True(t, ok)
+	require.Equal(t, -1, order, "上一代是较旧的一端")
+	require.Equal(t, wireversion.Protocol, wireversion.MinSupported, "不给上一代留宽限窗口")
+}
+
 // Given proto3 给缺失字段和显式空串同一个零值,When 对端根本没填这一格,
 // Then 必须当成不匹配,而不是「和我一样」—— 这就是判据不能写成
 // `peer != "" && peer != ours` 的全部理由。

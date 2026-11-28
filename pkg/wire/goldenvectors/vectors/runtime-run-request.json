@@ -1,18 +1,18 @@
 {
   "agentId": "7",
   "agentSyncId": "01JZ7W2A8KZ4R5T6Y7U8I9O0P1Q",
-  "backend": {
-    "id": "7",
-    "llmProviderKey": "11111111-2222-3333-4444-555555555555",
-    "name": "Claude",
-    "type": "claudecode"
-  },
   "collaborationMode": "manual",
   "conversationId": "00000000-0000-7000-8000-000000000042",
   "cwd": "/home/agent/proj",
   "enabledPlugins": {
     "auto-continue": true,
     "dangerous": false
+  },
+  "engineProfile": {
+    "id": "7",
+    "llmProviderKey": "11111111-2222-3333-4444-555555555555",
+    "name": "Claude",
+    "type": "claudecode"
   },
   "history": [
     {

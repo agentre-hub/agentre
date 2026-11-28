@@ -437,63 +437,49 @@ func TestWrite_GivenEngineFieldsItDoesNotHaveThenBadRequest(t *testing.T) {
 	}
 }
 
-// 后端这类资源已不存在：写它与不认识的资源类型同样 400，任何写网关都不会被调用——即便
-// 某个宿主仍为它挂着一个写网关。
-func TestWrite_GivenBackendKindThenRejectedAsUnknownKind(t *testing.T) {
+// 后端这类资源已不存在（类型号 6 在协议 0.10.0 起 reserved）：写它与不认识的资源类型同样 400，
+// 任何写网关都不会被调用——即便某个宿主仍为它挂着一个写网关。
+func TestWrite_GivenTheRetiredBackendKindThenRejectedAsUnknownKind(t *testing.T) {
+	const retiredBackendKind = agentrewire.CtlKind(6)
 	for _, op := range []agentrewire.CtlOp{agentrewire.CtlOp_CTL_OP_CREATE, agentrewire.CtlOp_CTL_OP_UPDATE, agentrewire.CtlOp_CTL_OP_DELETE} {
 		f := newWriteFixture()
-		req := &agentrewire.CtlWriteRequest{Op: op, Kind: agentrewire.CtlKind_CTL_KIND_BACKEND, Caller: agentrewire.CtlCaller_CTL_CALLER_HUMAN}
+		req := &agentrewire.CtlWriteRequest{Op: op, Kind: retiredBackendKind, Caller: agentrewire.CtlCaller_CTL_CALLER_HUMAN}
 		if op != agentrewire.CtlOp_CTL_OP_CREATE {
 			req.Id = 5
 		}
 		if op != agentrewire.CtlOp_CTL_OP_DELETE {
-			req.Resource = &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Backend{Backend: &agentrewire.CtlBackend{Name: "cc", Type: "codex"}}}
+			req.Resource = &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Engine{Engine: &agentrewire.CtlEngine{Name: "cc", Type: "codex"}}}
 			req.Fields = []string{"name"}
 		}
 		rec := postResources(t, f.h, testToken, writeBody(t, req))
 		assert.Equal(t, http.StatusBadRequest, rec.Code, op.String())
-		assert.Contains(t, rec.Body.String(), "unknown resource kind CTL_KIND_BACKEND", op.String())
+		assert.Contains(t, rec.Body.String(), "unknown resource kind 6", op.String())
 		for kind := range f.writers {
 			assert.Zero(t, f.writer(kind).count(), "%s: %s", op, kind)
 		}
 	}
 }
 
-// 执行目标已取消：协议切换前旧客户端仍可能在 agent 写入里带 backendIds。它被忽略——
-// 不交给写网关、不进变更清单（审批的人不该看到一行不会发生的改动），其余字段照常写。
-func TestWrite_GivenAgentBackendIdsThenIgnored(t *testing.T) {
-	t.Run("update", func(t *testing.T) {
-		f := newWriteFixture()
-		rec := postResources(t, f.h, testToken, writeBody(t, &agentrewire.CtlWriteRequest{
-			Op: agentrewire.CtlOp_CTL_OP_UPDATE, Kind: agentrewire.CtlKind_CTL_KIND_AGENT, Id: 12,
-			Caller:   agentrewire.CtlCaller_CTL_CALLER_HUMAN,
-			Resource: agentDocRes(&agentrewire.CtlAgent{Description: "new", BackendIds: []int64{9}}),
-			Fields:   []string{"description", "backendIds"},
-		}))
-		resp := decodeWrite(t, rec.Code, rec.Body.Bytes())
-		w := f.writer(agentrewire.CtlKind_CTL_KIND_AGENT).onlyWrite(t, "update")
-		assert.False(t, w.Fields["backendIds"])
-		assert.Empty(t, w.Next.GetAgent().GetBackendIds())
-		assert.Equal(t, "new", w.Next.GetAgent().GetDescription())
-		fields := resp.GetChanges()[0].GetFields()
-		require.Len(t, fields, 1, "%v", fields)
-		assert.Equal(t, "description", fields[0].GetField())
-	})
-	t.Run("create", func(t *testing.T) {
-		f := newWriteFixture()
-		rec := postResources(t, f.h, testToken, writeBody(t, &agentrewire.CtlWriteRequest{
-			Op: agentrewire.CtlOp_CTL_OP_CREATE, Kind: agentrewire.CtlKind_CTL_KIND_AGENT,
-			Caller:   agentrewire.CtlCaller_CTL_CALLER_HUMAN,
-			Resource: agentDocRes(&agentrewire.CtlAgent{Name: "new", BackendIds: []int64{5, 9}}),
-			Fields:   []string{"name", "backendIds"},
-		}))
-		resp := decodeWrite(t, rec.Code, rec.Body.Bytes())
-		w := f.writer(agentrewire.CtlKind_CTL_KIND_AGENT).onlyWrite(t, "create")
-		assert.Empty(t, w.Next.GetAgent().GetBackendIds())
-		fields := resp.GetChanges()[0].GetFields()
-		require.Len(t, fields, 1, "%v", fields)
-		assert.Equal(t, "name", fields[0].GetField())
-	})
+// 执行目标随旧执行模型取消，协议 0.10.0 起 CtlAgent 上也没有 backendIds 这一格了；生效的引擎
+// 配置（engineId / engineFollows）是只读的。写请求点名它们与点名任何不可写字段一样 400，
+// 什么都不写——不再悄悄忽略（同一批升级之后，带着它的请求只可能是写错了）。
+func TestWrite_GivenRetiredOrReadOnlyAgentFieldsThenRejected(t *testing.T) {
+	for _, field := range []string{"backendIds", "engineId", "engineFollows"} {
+		for _, op := range []agentrewire.CtlOp{agentrewire.CtlOp_CTL_OP_CREATE, agentrewire.CtlOp_CTL_OP_UPDATE} {
+			f := newWriteFixture()
+			req := &agentrewire.CtlWriteRequest{
+				Op: op, Kind: agentrewire.CtlKind_CTL_KIND_AGENT, Caller: agentrewire.CtlCaller_CTL_CALLER_HUMAN,
+				Resource: agentDocRes(&agentrewire.CtlAgent{Name: "new", EngineId: 9}),
+				Fields:   []string{"name", field},
+			}
+			if op == agentrewire.CtlOp_CTL_OP_UPDATE {
+				req.Id = 12
+			}
+			rec := postResources(t, f.h, testToken, writeBody(t, req))
+			assert.Equal(t, http.StatusBadRequest, rec.Code, "%s %s", op, field)
+			assert.Zero(t, f.writer(agentrewire.CtlKind_CTL_KIND_AGENT).count(), "%s %s", op, field)
+		}
+	}
 }
 
 func TestWrite_RequestErrors(t *testing.T) {

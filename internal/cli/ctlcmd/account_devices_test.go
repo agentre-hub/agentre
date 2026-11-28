@@ -103,10 +103,10 @@ func mountFacts(w *world) {
 			writeEnvelope(rw, map[string]any{"reported": false})
 			return
 		}
-		writeEnvelope(rw, map[string]any{"reported": true, "report": map[string]any{
+		writeEnvelope(rw, map[string]any{"reported": true, "reported_at": 1_760_000_100_000, "report": map[string]any{
 			"collected_at": 1_760_000_000_000,
 			"runtimes": []any{
-				map[string]any{"runtime": "codex", "found": true, "version": "0.9.1", "path": "/usr/local/bin/codex", "below_minimum": false, "native_login": "loggedIn"},
+				map[string]any{"runtime": "codex", "found": true, "version": "0.9.1", "path": "/usr/local/bin/codex", "below_minimum": false, "native_login": "loggedIn", "native_login_method": "chatgpt"},
 				map[string]any{"runtime": "claudecode", "found": false, "below_minimum": false},
 			},
 			"service_engines": []any{
@@ -124,14 +124,16 @@ func TestGetDevice_ListsTheRuntimesEndpointsAndProjectPathsItReported(t *testing
 	r := runWith([]string{"get", "device", "2"}, envMap(), term{})
 	require.Equal(t, exitOK, r.code, r.stderr)
 	var out struct {
-		ID       int64 `json:"id"`
-		Backends any   `json:"backends"`
-		Runtimes []struct {
-			Runtime     string `json:"runtime"`
-			Found       bool   `json:"found"`
-			Version     string `json:"version"`
-			Path        string `json:"path"`
-			NativeLogin string `json:"nativeLogin"`
+		ID         int64 `json:"id"`
+		Backends   any   `json:"backends"`
+		ReportedAt int64 `json:"reportedAt"`
+		Runtimes   []struct {
+			Runtime           string `json:"runtime"`
+			Found             bool   `json:"found"`
+			Version           string `json:"version"`
+			Path              string `json:"path"`
+			NativeLogin       string `json:"nativeLogin"`
+			NativeLoginMethod string `json:"nativeLoginMethod"`
 		} `json:"runtimes"`
 		Endpoints []struct {
 			Engine         string `json:"engine"`
@@ -153,6 +155,8 @@ func TestGetDevice_ListsTheRuntimesEndpointsAndProjectPathsItReported(t *testing
 	assert.Equal(t, "0.9.1", out.Runtimes[0].Version)
 	assert.Equal(t, "/usr/local/bin/codex", out.Runtimes[0].Path)
 	assert.Equal(t, "loggedIn", out.Runtimes[0].NativeLogin)
+	assert.Equal(t, "chatgpt", out.Runtimes[0].NativeLoginMethod, "how the CLI is logged in, not just that it is")
+	assert.Equal(t, int64(1_760_000_100_000), out.ReportedAt, "when the server received the facts, so the reader knows how old they are")
 	assert.False(t, out.Runtimes[1].Found)
 	require.Len(t, out.Endpoints, 1)
 	assert.Equal(t, "claw", out.Endpoints[0].Engine, "the engine's name, not its sync id")

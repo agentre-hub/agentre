@@ -142,7 +142,7 @@ describe("protobuf rpc envelope", () => {
   });
 
   it("given daemon management methods, when referenced by clients, then their IDs are stable and append-only", () => {
-    expect(RpcMethod.LLM_UPSERT).toBe(41);
+    // 41 (llm.upsert) is reserved since protocol 0.10.0: provider keys travel as leases.
     expect(RpcMethod.LLM_DELETE).toBe(42);
     expect(RpcMethod.LLM_LIST).toBe(43);
     expect(RpcMethod.ENGINE_TEST).toBe(44);

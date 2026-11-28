@@ -31,7 +31,8 @@ import (
 // 绑到 agentred 就经连接池借一条已配对连接,请那台设备自己存、自己连。桌面端因此有
 // 两副面孔,本文件把它们放在一起:
 //
-//   - 出站:六个操作按 DeviceFingerprint 路由(本地路径一字未改,远端路径走 wirecall)。
+//   - 出站:五个操作按 DeviceFingerprint 路由(本地路径一字未改,远端路径走 wirecall);保存
+//     OpenClaw token 没有出站那一面(OpenClaw 不在 agentred 上跑)。
 //   - 入站:LocalBackendCredentials 是控制台按指纹拨到这台桌面端时的那一面 ——
 //     同样六个操作,答的是本机 keychain(wireinbound.BackendCredentialPort)。
 //
@@ -41,7 +42,6 @@ import (
 // 生产实现是 realRemoteCredentials(借连接池 → 调 wirecall);单测注入 fake。
 type remoteCredentialsPort interface {
 	Status(ctx context.Context, deviceID int64, request *agentrewire.BackendCredentialStatusRequest) (*agentrewire.BackendCredentialStatusResponse, error)
-	SetOpenClawToken(ctx context.Context, deviceID int64, request *agentrewire.OpenClawTokenSetRequest) (*agentrewire.OpenClawTokenSetResponse, error)
 	HermesAuthProviders(ctx context.Context, deviceID int64, request *agentrewire.HermesAuthProvidersRequest) (*agentrewire.HermesAuthProvidersResponse, error)
 	HermesLogin(ctx context.Context, deviceID int64, request *agentrewire.HermesLoginRequest) (*agentrewire.HermesLoginResponse, error)
 	HermesLogout(ctx context.Context, deviceID int64, request *agentrewire.HermesLogoutRequest) (*agentrewire.HermesLogoutResponse, error)
@@ -70,10 +70,6 @@ func callBoundDevice[Req any, Resp any](
 
 func (realRemoteCredentials) Status(ctx context.Context, deviceID int64, request *agentrewire.BackendCredentialStatusRequest) (*agentrewire.BackendCredentialStatusResponse, error) {
 	return callBoundDevice(ctx, deviceID, wirecall.BackendCredentialStatus, request)
-}
-
-func (realRemoteCredentials) SetOpenClawToken(ctx context.Context, deviceID int64, request *agentrewire.OpenClawTokenSetRequest) (*agentrewire.OpenClawTokenSetResponse, error) {
-	return callBoundDevice(ctx, deviceID, wirecall.OpenClawTokenSet, request)
 }
 
 func (realRemoteCredentials) HermesAuthProviders(ctx context.Context, deviceID int64, request *agentrewire.HermesAuthProvidersRequest) (*agentrewire.HermesAuthProvidersResponse, error) {

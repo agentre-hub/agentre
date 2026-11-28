@@ -85,7 +85,7 @@ func TestRuntime_Run_GivenAttachedLeases_WhenTheRunEnds_ThenTheyAreHeldForTheRun
 	expires := time.Now().Add(24 * time.Hour).UnixMilli()
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}),
+		EngineProfile:  engineProfileProto(t, agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}),
 		ConversationId: convID(301),
 		ProviderLeases: []*agentrewire.ProviderLease{{
 			ProviderKey: "pk-1", ApiKey: "desk-key", BaseUrl: "https://desk.example", ExpiresAt: expires,
@@ -117,7 +117,7 @@ func TestRuntime_Run_GivenAttachedLeases_WhenTheRunFailsToStart_ThenTheyAreDropp
 	lookup.EXPECT().FindByKey(gomock.Any(), "pk-1").Return(nil, fmt.Errorf("provider %q not configured", "pk-1"))
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}),
+		EngineProfile:  engineProfileProto(t, agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}),
 		ConversationId: convID(302), LlmProviderKey: "pk-1", LlmModelKey: "mk-1",
 		ProviderLeases: []*agentrewire.ProviderLease{{ProviderKey: "pk-1", ApiKey: "desk-key", ExpiresAt: time.Now().Add(time.Hour).UnixMilli()}},
 	})
@@ -136,7 +136,7 @@ func TestRuntime_Run_GivenNoLease_WhenStarting_ThenFailsWithLeaseUnavailable(t *
 
 	for i, modelKey := range []string{"mk-fixed", ""} {
 		_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-			Backend: backendProto(t, be), ConversationId: convID(int64(303 + i)), LlmProviderKey: "pk-session", LlmModelKey: modelKey,
+			EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(int64(303 + i)), LlmProviderKey: "pk-session", LlmModelKey: modelKey,
 		})
 		require.ErrorIs(t, err, rpcerror.ErrProviderLeaseUnavailable, "modelKey=%q", modelKey)
 		if i == 0 {
@@ -146,7 +146,7 @@ func TestRuntime_Run_GivenNoLease_WhenStarting_ThenFailsWithLeaseUnavailable(t *
 	assert.Empty(t, rt.runReqs)
 }
 
-// Given 账号侧派发(控制台 / agrctl)只点名引擎配置的 sync_id、backend 那格只有类型,
+// Given 账号侧派发(控制台 / agrctl)只点名引擎配置的 sync_id、引擎配置那格只有类型,
 // When 执行,Then agentred 按引擎配置从快照补全这一轮(配置、绑定的供应商与模型),
 // 并把这一轮的身份记成那份引擎配置。
 func TestRuntime_Run_GivenAccountDispatchNamingAnEngineProfile_WhenExecuting_ThenTheSnapshotProfileGoverns(t *testing.T) {
@@ -175,7 +175,7 @@ func TestRuntime_Run_GivenAccountDispatchNamingAnEngineProfile_WhenExecuting_The
 	lookup.EXPECT().ResolveModel(gomock.Any(), "pk", "mk").Return(handlers.EffectiveModel{ModelKey: "mk", ModelID: "gpt-5"}, nil)
 
 	_, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
-		Backend:             &agentrewire.AgentBackend{Type: "codex"},
+		EngineProfile:       &agentrewire.EngineProfile{Type: "codex"},
 		EngineProfileSyncId: "EN-9",
 		ConversationId:      convID(310),
 	})

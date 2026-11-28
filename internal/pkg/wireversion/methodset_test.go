@@ -17,7 +17,7 @@ import (
 //
 // 它按名字排序后再摘要,因此**只**对方法集本身敏感:重排 .proto 里的书写顺序不动它,
 // 增删一个方法、改一个方法的编号则必然改变它。
-const methodSetDigest = "44fb8e7f2ea2d5dae3e005a0158cf151fac075accec1878b27d7bf5a3b056aba"
+const methodSetDigest = "dc40d1e78c70a6e8016531b71ebe1dfeccf10d324fe2b87e5c3c21b5a423d9a5"
 
 // Given 握手把「对端与本方的 Protocol 逐字相等」当成兼容判据(wireversion.Match),
 // When 有人给 RpcMethod 加/删一个方法却没有同时改协议版本号,

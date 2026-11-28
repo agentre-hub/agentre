@@ -68,7 +68,6 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
   case authPair // = 38
   case authConnect // = 39
   case authRevoke // = 40
-  case llmUpsert // = 41
   case llmDelete // = 42
   case llmList // = 43
   case engineTest // = 44
@@ -160,7 +159,6 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
     case 38: self = .authPair
     case 39: self = .authConnect
     case 40: self = .authRevoke
-    case 41: self = .llmUpsert
     case 42: self = .llmDelete
     case 43: self = .llmList
     case 44: self = .engineTest
@@ -250,7 +248,6 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
     case .authPair: return 38
     case .authConnect: return 39
     case .authRevoke: return 40
-    case .llmUpsert: return 41
     case .llmDelete: return 42
     case .llmList: return 43
     case .engineTest: return 44
@@ -340,7 +337,6 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
     .authPair,
     .authConnect,
     .authRevoke,
-    .llmUpsert,
     .llmDelete,
     .llmList,
     .engineTest,
@@ -463,14 +459,12 @@ public nonisolated enum Agentre_Wire_CtlKind: SwiftProtobuf.Enum, Swift.CaseIter
 
   /// 模型是提供方下的子资源（spec 决策 9）。
   case model // = 5
-  case backend // = 6
 
   /// 记忆（spec 2026-11-11「Agent 读写记忆」）：只对会话级 token 开放；读只见本会话可见的
   /// 正常条目，写入不出审批卡、以该会话的 agent 身份进行，delete 是归档。
   case memory // = 7
 
-  /// 引擎配置（spec 2026-11-25 决策 15）：取代 CTL_KIND_BACKEND 的命令行形态，没有设备字段
-  /// 与按设备的 CLI 路径。CTL_KIND_BACKEND 随协议版本切换（任务 17）一并移除。
+  /// 引擎配置（spec 2026-11-25 决策 15）：没有设备字段与按设备的 CLI 路径。
   case engine // = 8
   case UNRECOGNIZED(Int)
 
@@ -486,7 +480,6 @@ public nonisolated enum Agentre_Wire_CtlKind: SwiftProtobuf.Enum, Swift.CaseIter
     case 3: self = .project
     case 4: self = .provider
     case 5: self = .model
-    case 6: self = .backend
     case 7: self = .memory
     case 8: self = .engine
     default: self = .UNRECOGNIZED(rawValue)
@@ -501,7 +494,6 @@ public nonisolated enum Agentre_Wire_CtlKind: SwiftProtobuf.Enum, Swift.CaseIter
     case .project: return 3
     case .provider: return 4
     case .model: return 5
-    case .backend: return 6
     case .memory: return 7
     case .engine: return 8
     case .UNRECOGNIZED(let i): return i
@@ -516,7 +508,6 @@ public nonisolated enum Agentre_Wire_CtlKind: SwiftProtobuf.Enum, Swift.CaseIter
     .project,
     .provider,
     .model,
-    .backend,
     .memory,
     .engine,
   ]
@@ -612,53 +603,6 @@ public nonisolated enum Agentre_Wire_CtlCaller: SwiftProtobuf.Enum, Swift.CaseIt
     .session,
     .external,
     .human,
-  ]
-
-}
-
-/// CtlTokenState 是后端 token 的状态。
-public nonisolated enum Agentre_Wire_CtlTokenState: SwiftProtobuf.Enum, Swift.CaseIterable {
-  public typealias RawValue = Int
-
-  /// 该后端类型没有 token（只有 openclaw 有）。
-  case unspecified // = 0
-  case set // = 1
-  case unset // = 2
-
-  /// 执行者问不到绑定设备（离线，或 server 执行者本就看不到设备本地凭据）。
-  case unknown // = 3
-  case UNRECOGNIZED(Int)
-
-  public init() {
-    self = .unspecified
-  }
-
-  public init?(rawValue: Int) {
-    switch rawValue {
-    case 0: self = .unspecified
-    case 1: self = .set
-    case 2: self = .unset
-    case 3: self = .unknown
-    default: self = .UNRECOGNIZED(rawValue)
-    }
-  }
-
-  public var rawValue: Int {
-    switch self {
-    case .unspecified: return 0
-    case .set: return 1
-    case .unset: return 2
-    case .unknown: return 3
-    case .UNRECOGNIZED(let i): return i
-    }
-  }
-
-  // The compiler won't synthesize support with the UNRECOGNIZED case.
-  public static let allCases: [Agentre_Wire_CtlTokenState] = [
-    .unspecified,
-    .set,
-    .unset,
-    .unknown,
   ]
 
 }
@@ -1339,48 +1283,6 @@ public nonisolated struct Agentre_Wire_LLMModel: Sendable {
   fileprivate var _maxOutput: Int64? = nil
 }
 
-public nonisolated struct Agentre_Wire_LLMUpsertRequest: Sendable {
-  // SwiftProtobuf.Message conformance is added in an extension below. See the
-  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
-  // methods supported on all messages.
-
-  public var providerKey: String = String()
-
-  public var name: String = String()
-
-  public var type: String = String()
-
-  public var baseURL: String = String()
-
-  public var model: String = String()
-
-  public var defaultModelKey: String = String()
-
-  public var models: [Agentre_Wire_LLMModel] = []
-
-  public var apiKey: String = String()
-
-  public var modelRoutes: Dictionary<String,String> = [:]
-
-  public var updatedAt: Int64 = 0
-
-  public var unknownFields = SwiftProtobuf.UnknownStorage()
-
-  public init() {}
-}
-
-public nonisolated struct Agentre_Wire_LLMUpsertResponse: Sendable {
-  // SwiftProtobuf.Message conformance is added in an extension below. See the
-  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
-  // methods supported on all messages.
-
-  public var ok: Bool = false
-
-  public var unknownFields = SwiftProtobuf.UnknownStorage()
-
-  public init() {}
-}
-
 public nonisolated struct Agentre_Wire_LLMDeleteRequest: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -1773,6 +1675,12 @@ public nonisolated struct Agentre_Wire_DeviceRuntimeFact: Sendable {
 
   /// Claude Code and Codex only: "loggedIn" / "loggedOut" / "unknown".
   public var nativeLogin: String = String()
+
+  /// How the CLI is logged in when native_login is "loggedIn" and the CLI says:
+  /// "claudeAccount" (Claude Code subscription), "chatgpt" (Codex ChatGPT login)
+  /// or "apiKey". Empty = not logged in, or the CLI did not say. Same vocabulary
+  /// as syncwire.RuntimeFact.native_login_method.
+  public var nativeLoginMethod: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -3116,166 +3024,6 @@ public nonisolated struct Agentre_Wire_ToolApprovalAnswerResponse: Sendable {
   public init() {}
 }
 
-public nonisolated struct Agentre_Wire_AgentBackend: @unchecked Sendable {
-  // SwiftProtobuf.Message conformance is added in an extension below. See the
-  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
-  // methods supported on all messages.
-
-  public var id: Int64 {
-    get {_storage._id}
-    set {_uniqueStorage()._id = newValue}
-  }
-
-  public var type: String {
-    get {_storage._type}
-    set {_uniqueStorage()._type = newValue}
-  }
-
-  public var name: String {
-    get {_storage._name}
-    set {_uniqueStorage()._name = newValue}
-  }
-
-  public var llmProviderKey: String {
-    get {_storage._llmProviderKey}
-    set {_uniqueStorage()._llmProviderKey = newValue}
-  }
-
-  public var llmModelKey: String {
-    get {_storage._llmModelKey}
-    set {_uniqueStorage()._llmModelKey = newValue}
-  }
-
-  public var deviceFingerprint: String {
-    get {_storage._deviceFingerprint}
-    set {_uniqueStorage()._deviceFingerprint = newValue}
-  }
-
-  public var cliPath: String {
-    get {_storage._cliPath}
-    set {_uniqueStorage()._cliPath = newValue}
-  }
-
-  public var modelRoutes: String {
-    get {_storage._modelRoutes}
-    set {_uniqueStorage()._modelRoutes = newValue}
-  }
-
-  public var sandbox: String {
-    get {_storage._sandbox}
-    set {_uniqueStorage()._sandbox = newValue}
-  }
-
-  public var approval: String {
-    get {_storage._approval}
-    set {_uniqueStorage()._approval = newValue}
-  }
-
-  public var envJson: String {
-    get {_storage._envJson}
-    set {_uniqueStorage()._envJson = newValue}
-  }
-
-  public var reasoningEffort: String {
-    get {_storage._reasoningEffort}
-    set {_uniqueStorage()._reasoningEffort = newValue}
-  }
-
-  public var defaultPermissionMode: String {
-    get {_storage._defaultPermissionMode}
-    set {_uniqueStorage()._defaultPermissionMode = newValue}
-  }
-
-  public var defaultModel: String {
-    get {_storage._defaultModel}
-    set {_uniqueStorage()._defaultModel = newValue}
-  }
-
-  public var openclawGatewayURL: String {
-    get {_storage._openclawGatewayURL}
-    set {_uniqueStorage()._openclawGatewayURL = newValue}
-  }
-
-  public var openclawAgentID: String {
-    get {_storage._openclawAgentID}
-    set {_uniqueStorage()._openclawAgentID = newValue}
-  }
-
-  public var openclawDefaultModel: String {
-    get {_storage._openclawDefaultModel}
-    set {_uniqueStorage()._openclawDefaultModel = newValue}
-  }
-
-  public var openclawSessionMode: String {
-    get {_storage._openclawSessionMode}
-    set {_uniqueStorage()._openclawSessionMode = newValue}
-  }
-
-  public var status: Int32 {
-    get {_storage._status}
-    set {_uniqueStorage()._status = newValue}
-  }
-
-  public var createtime: Int64 {
-    get {_storage._createtime}
-    set {_uniqueStorage()._createtime = newValue}
-  }
-
-  public var updatetime: Int64 {
-    get {_storage._updatetime}
-    set {_uniqueStorage()._updatetime = newValue}
-  }
-
-  public var syncID: String {
-    get {_storage._syncID}
-    set {_uniqueStorage()._syncID = newValue}
-  }
-
-  public var syncAccountID: Int64 {
-    get {_storage._syncAccountID}
-    set {_uniqueStorage()._syncAccountID = newValue}
-  }
-
-  public var syncVersion: Int64 {
-    get {_storage._syncVersion}
-    set {_uniqueStorage()._syncVersion = newValue}
-  }
-
-  public var syncUpdatedAt: Int64 {
-    get {_storage._syncUpdatedAt}
-    set {_uniqueStorage()._syncUpdatedAt = newValue}
-  }
-
-  public var syncOriginFingerprint: String {
-    get {_storage._syncOriginFingerprint}
-    set {_uniqueStorage()._syncOriginFingerprint = newValue}
-  }
-
-  public var syncDeletedAt: Int64 {
-    get {_storage._syncDeletedAt}
-    set {_uniqueStorage()._syncDeletedAt = newValue}
-  }
-
-  /// acp_command / acp_args carry the ACP agent launch line for type=acp backends
-  /// (protocol v1 only). Adding fields is forward-compatible, so the protocol
-  /// version option stays untouched.
-  public var acpCommand: String {
-    get {_storage._acpCommand}
-    set {_uniqueStorage()._acpCommand = newValue}
-  }
-
-  public var acpArgs: [String] {
-    get {_storage._acpArgs}
-    set {_uniqueStorage()._acpArgs = newValue}
-  }
-
-  public var unknownFields = SwiftProtobuf.UnknownStorage()
-
-  public init() {}
-
-  fileprivate var _storage = _StorageClass.defaultInstance
-}
-
 /// EngineProfile is the engine profile a turn runs with: the "what to use and
 /// how to work" half of a former backend, without the device it runs on or the
 /// CLI path on that device (those belong to the dispatch result and the device's
@@ -3380,15 +3128,6 @@ public nonisolated struct Agentre_Wire_RuntimeRunRequest: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
-
-  public var backend: Agentre_Wire_AgentBackend {
-    get {_storage._backend ?? Agentre_Wire_AgentBackend()}
-    set {_uniqueStorage()._backend = newValue}
-  }
-  /// Returns true if `backend` has been explicitly set.
-  public var hasBackend: Bool {_storage._backend != nil}
-  /// Clears the value of `backend`. Subsequent reads from it will return its default value.
-  public mutating func clearBackend() {_uniqueStorage()._backend = nil}
 
   public var agentID: Int64 {
     get {_storage._agentID}
@@ -3515,11 +3254,11 @@ public nonisolated struct Agentre_Wire_RuntimeRunRequest: @unchecked Sendable {
 
   /// reasoning_effort is this turn's effective thinking effort, carried as its
   /// own run parameter next to llm_provider_key / llm_model_key rather than
-  /// inside the backend payload: a browser dispatch sends a stub backend that
-  /// carries no configuration at all, so the payload route is always empty
+  /// inside the engine_profile payload: a browser dispatch sends a stub profile
+  /// that carries no configuration at all, so the payload route is always empty
   /// there. Empty means the caller stated nothing — the executor then falls back
-  /// to the backend payload's own effort, so an older desktop keeps running on
-  /// its configured level instead of being read as "the user chose the default".
+  /// to the profile's own effort instead of reading it as "the user chose the
+  /// default".
   public var reasoningEffort: String {
     get {_storage._reasoningEffort}
     set {_uniqueStorage()._reasoningEffort = newValue}
@@ -3546,7 +3285,7 @@ public nonisolated struct Agentre_Wire_RuntimeRunRequest: @unchecked Sendable {
     set {_uniqueStorage()._desktopSessionID = newValue}
   }
 
-  /// 本轮会话选择原样透传：空 = 跟随 backend.default_model，cli-default = 不下发，
+  /// 本轮会话选择原样透传：空 = 跟随 engine_profile.default_model，cli-default = 不下发，
   /// fixed = 下发 cli_model。与会话摘要同名，不能传成已解析模型而丢掉选择语义。
   public var cliModelMode: String {
     get {_storage._cliModelMode}
@@ -3558,12 +3297,13 @@ public nonisolated struct Agentre_Wire_RuntimeRunRequest: @unchecked Sendable {
     set {_uniqueStorage()._cliModel = newValue}
   }
 
-  /// engine_profile is the engine profile this turn runs with. When present the
-  /// executor builds the turn from it (plus cli_path) instead of from backend;
-  /// backend stays populated alongside it until the protocol cut, so a caller or
-  /// executor that only knows backend keeps working. Absent = the caller only
-  /// sent backend (a browser dispatch, or a session still pinned to a legacy
-  /// backend row).
+  /// engine_profile is the engine profile this turn runs with; the executor
+  /// builds the turn from it plus cli_path. A desktop sends the full profile with
+  /// the turn's effective settings. An account-side dispatch (console, agrctl in
+  /// account mode) and a browser continuation send a stub carrying only type
+  /// (and sync_id when known); the executor then fills the settings from its
+  /// account snapshot entry for engine_profile_sync_id / sync_id. Absent = no
+  /// runtime type, and the executor refuses the turn.
   public var engineProfile: Agentre_Wire_EngineProfile {
     get {_storage._engineProfile ?? Agentre_Wire_EngineProfile()}
     set {_uniqueStorage()._engineProfile = newValue}
@@ -3678,76 +3418,106 @@ public nonisolated struct Agentre_Wire_RuntimeRunResponse: Sendable {
   public init() {}
 }
 
-public nonisolated struct Agentre_Wire_RuntimeGoalRequest: Sendable {
+public nonisolated struct Agentre_Wire_RuntimeGoalRequest: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var conversationID: String = String()
-
-  public var peerFingerprint: String = String()
-
-  public var agentID: Int64 = 0
-
-  public var providerSessionID: String = String()
-
-  public var backend: Agentre_Wire_AgentBackend {
-    get {_backend ?? Agentre_Wire_AgentBackend()}
-    set {_backend = newValue}
+  public var conversationID: String {
+    get {_storage._conversationID}
+    set {_uniqueStorage()._conversationID = newValue}
   }
-  /// Returns true if `backend` has been explicitly set.
-  public var hasBackend: Bool {self._backend != nil}
-  /// Clears the value of `backend`. Subsequent reads from it will return its default value.
-  public mutating func clearBackend() {self._backend = nil}
 
-  public var cwd: String = String()
+  public var peerFingerprint: String {
+    get {_storage._peerFingerprint}
+    set {_uniqueStorage()._peerFingerprint = newValue}
+  }
+
+  public var agentID: Int64 {
+    get {_storage._agentID}
+    set {_uniqueStorage()._agentID = newValue}
+  }
+
+  public var providerSessionID: String {
+    get {_storage._providerSessionID}
+    set {_uniqueStorage()._providerSessionID = newValue}
+  }
+
+  public var cwd: String {
+    get {_storage._cwd}
+    set {_uniqueStorage()._cwd = newValue}
+  }
 
   public var objective: String {
-    get {_objective ?? String()}
-    set {_objective = newValue}
+    get {_storage._objective ?? String()}
+    set {_uniqueStorage()._objective = newValue}
   }
   /// Returns true if `objective` has been explicitly set.
-  public var hasObjective: Bool {self._objective != nil}
+  public var hasObjective: Bool {_storage._objective != nil}
   /// Clears the value of `objective`. Subsequent reads from it will return its default value.
-  public mutating func clearObjective() {self._objective = nil}
+  public mutating func clearObjective() {_uniqueStorage()._objective = nil}
 
   public var status: String {
-    get {_status ?? String()}
-    set {_status = newValue}
+    get {_storage._status ?? String()}
+    set {_uniqueStorage()._status = newValue}
   }
   /// Returns true if `status` has been explicitly set.
-  public var hasStatus: Bool {self._status != nil}
+  public var hasStatus: Bool {_storage._status != nil}
   /// Clears the value of `status`. Subsequent reads from it will return its default value.
-  public mutating func clearStatus() {self._status = nil}
+  public mutating func clearStatus() {_uniqueStorage()._status = nil}
 
   public var tokenBudget: Int32 {
-    get {_tokenBudget ?? 0}
-    set {_tokenBudget = newValue}
+    get {_storage._tokenBudget ?? 0}
+    set {_uniqueStorage()._tokenBudget = newValue}
   }
   /// Returns true if `tokenBudget` has been explicitly set.
-  public var hasTokenBudget: Bool {self._tokenBudget != nil}
+  public var hasTokenBudget: Bool {_storage._tokenBudget != nil}
   /// Clears the value of `tokenBudget`. Subsequent reads from it will return its default value.
-  public mutating func clearTokenBudget() {self._tokenBudget = nil}
+  public mutating func clearTokenBudget() {_uniqueStorage()._tokenBudget = nil}
 
-  public var llmProviderKey: String = String()
+  public var llmProviderKey: String {
+    get {_storage._llmProviderKey}
+    set {_uniqueStorage()._llmProviderKey = newValue}
+  }
 
-  public var llmModelKey: String = String()
+  public var llmModelKey: String {
+    get {_storage._llmModelKey}
+    set {_uniqueStorage()._llmModelKey = newValue}
+  }
 
   /// The agent's account-level sync id, same meaning as on RuntimeRunRequest. It
   /// is what the responder names the agent's fallback working directory after
   /// when cwd is empty. agent_id above is the *originator's* local primary key —
   /// two desktops both count from 1, so on a shared daemon the same number is two
   /// different agents; the caller therefore sends this instead whenever it has one.
-  public var agentSyncID: String = String()
+  public var agentSyncID: String {
+    get {_storage._agentSyncID}
+    set {_uniqueStorage()._agentSyncID = newValue}
+  }
+
+  /// engine_profile / cli_path have the same meaning as on RuntimeRunRequest:
+  /// the profile the session's CLI runs with and the CLI path override on the
+  /// executing device. Absent engine_profile = address the live session's runtime
+  /// only (no CLI is started for the request).
+  public var engineProfile: Agentre_Wire_EngineProfile {
+    get {_storage._engineProfile ?? Agentre_Wire_EngineProfile()}
+    set {_uniqueStorage()._engineProfile = newValue}
+  }
+  /// Returns true if `engineProfile` has been explicitly set.
+  public var hasEngineProfile: Bool {_storage._engineProfile != nil}
+  /// Clears the value of `engineProfile`. Subsequent reads from it will return its default value.
+  public mutating func clearEngineProfile() {_uniqueStorage()._engineProfile = nil}
+
+  public var cliPath: String {
+    get {_storage._cliPath}
+    set {_uniqueStorage()._cliPath = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _backend: Agentre_Wire_AgentBackend? = nil
-  fileprivate var _objective: String? = nil
-  fileprivate var _status: String? = nil
-  fileprivate var _tokenBudget: Int32? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 public nonisolated struct Agentre_Wire_Goal: Sendable {
@@ -6917,9 +6687,6 @@ public nonisolated struct Agentre_Wire_CtlAgent: Sendable {
   /// 0 = 不属于任何部门。
   public var departmentID: Int64 = 0
 
-  /// 执行目标（按顺序的后端 id）。写入时整体替换。
-  public var backendIds: [Int64] = []
-
   public var pinned: Bool = false
 
   public var avatarColor: String = String()
@@ -6931,6 +6698,13 @@ public nonisolated struct Agentre_Wire_CtlAgent: Sendable {
 
   /// 只读：Agent 的账号级同步标识；账号执行者据它向 server 取派发计划、在执行端开会话。
   public var syncID: String = String()
+
+  /// 只读：这位 Agent 生效的引擎配置（CtlEngine.id）——成员自己指定的，否则沿部门链的
+  /// 成员默认引擎，再否则账号默认；0 = 哪一级都没有。
+  public var engineID: Int64 = 0
+
+  /// 只读：true = engine_id 是继承来的（部门链或账号默认），成员自己没有指定。
+  public var engineFollows: Bool = false
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -7042,7 +6816,7 @@ public nonisolated struct Agentre_Wire_CtlProvider: Sendable {
   /// 默认模型的 key。
   public var defaultModelKey: String = String()
 
-  /// 只读：引用它的后端数。
+  /// 只读：引用它的引擎配置数。
   public var backendRefs: Int32 = 0
 
   /// 只读：提供方的账号级同步标识（即 provider key）；账号执行者据它钉会话的模型目标。
@@ -7078,59 +6852,8 @@ public nonisolated struct Agentre_Wire_CtlModel: Sendable {
   /// 读：是否为所属提供方的默认模型。写：true 表示把它设为默认模型。
   public var isDefault: Bool = false
 
-  /// 只读：引用它的后端数。
+  /// 只读：引用它的引擎配置数。
   public var backendRefs: Int32 = 0
-
-  public var unknownFields = SwiftProtobuf.UnknownStorage()
-
-  public init() {}
-}
-
-/// CtlBackend 是一个 Agent 后端。
-public nonisolated struct Agentre_Wire_CtlBackend: Sendable {
-  // SwiftProtobuf.Message conformance is added in an extension below. See the
-  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
-  // methods supported on all messages.
-
-  public var id: Int64 = 0
-
-  public var name: String = String()
-
-  /// 创建后不可改。
-  public var type: String = String()
-
-  /// 绑定的提供方；0 = CLI 自身登录态（native）。
-  public var providerID: Int64 = 0
-
-  /// 固定模型；0 = 跟随提供方的默认模型。
-  public var modelID: Int64 = 0
-
-  /// 目标设备：已配对设备的名字或设备指纹，空 = 本机。设备不属于 ctl 管理的资源，
-  /// 由执行者解析。
-  public var device: String = String()
-
-  public var cliPath: String = String()
-
-  public var reasoningEffort: String = String()
-
-  public var env: Dictionary<String,String> = [:]
-
-  /// 该后端类型独占的设置，形如同步契约的 AgentBackendConfig（camelCase 键的 JSON 对象）。
-  /// 写入时 update 只替换其中出现的键。
-  public var configJson: String = String()
-
-  /// 只写：openclaw 网关 token 的明文；响应里恒为空。
-  public var token: String = String()
-
-  /// 只读：token 的状态。token 存在后端绑定的那台设备上，只有问得到那台设备的执行者才报
-  /// SET / UNSET。
-  public var tokenState: Agentre_Wire_CtlTokenState = .unspecified
-
-  /// 只读：后端的同步标识；设备本地凭据（如 openclaw token）按它存取。
-  public var syncID: String = String()
-
-  /// 只读：后端绑定（运行所在）设备的指纹；空 = 执行者本机。
-  public var deviceFingerprint: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -7256,14 +6979,6 @@ public nonisolated struct Agentre_Wire_CtlResource: Sendable {
     set {doc = .model(newValue)}
   }
 
-  public var backend: Agentre_Wire_CtlBackend {
-    get {
-      if case .backend(let v)? = doc {return v}
-      return Agentre_Wire_CtlBackend()
-    }
-    set {doc = .backend(newValue)}
-  }
-
   public var memory: Agentre_Wire_CtlMemory {
     get {
       if case .memory(let v)? = doc {return v}
@@ -7288,7 +7003,6 @@ public nonisolated struct Agentre_Wire_CtlResource: Sendable {
     case project(Agentre_Wire_CtlProject)
     case provider(Agentre_Wire_CtlProvider)
     case model(Agentre_Wire_CtlModel)
-    case backend(Agentre_Wire_CtlBackend)
     case memory(Agentre_Wire_CtlMemory)
     case engine(Agentre_Wire_CtlEngine)
 
@@ -7390,7 +7104,7 @@ public nonisolated struct Agentre_Wire_CtlWriteRequest: @unchecked Sendable {
   /// Clears the value of `resource`. Subsequent reads from it will return its default value.
   public mutating func clearResource() {_uniqueStorage()._resource = nil}
 
-  /// 本次写入的字段集合：该资源文档里字段的 JSON 名（如 "departmentId"、"backendIds"）。
+  /// 本次写入的字段集合：该资源文档里字段的 JSON 名（如 "departmentId"、"name"）。
   /// update 只修改这些字段。
   public var fields: [String] {
     get {_storage._fields}
@@ -7526,54 +7240,39 @@ public nonisolated struct Agentre_Wire_CtlChange: Sendable {
   public init() {}
 }
 
-public nonisolated struct Agentre_Wire_CtlWriteResponse: @unchecked Sendable {
+public nonisolated struct Agentre_Wire_CtlWriteResponse: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
   /// 被写入资源的 id 与名字（create 时是新 id）。
-  public var id: Int64 {
-    get {_storage._id}
-    set {_uniqueStorage()._id = newValue}
-  }
+  public var id: Int64 = 0
 
-  public var name: String {
-    get {_storage._name}
-    set {_uniqueStorage()._name = newValue}
-  }
+  public var name: String = String()
 
-  public var changes: [Agentre_Wire_CtlChange] {
-    get {_storage._changes}
-    set {_uniqueStorage()._changes = newValue}
-  }
+  public var changes: [Agentre_Wire_CtlChange] = []
 
   /// 仅 memory create：同层已有摘要完全相同的正常条目，没有新增；id 是已有的那一条。
-  public var existed: Bool {
-    get {_storage._existed}
-    set {_uniqueStorage()._existed = newValue}
-  }
+  public var existed: Bool = false
 
   /// 仅 memory：写入后该层正常条目的摘要总字数超出预算的字数；0 = 没有超出。
-  public var overBudgetChars: Int32 {
-    get {_storage._overBudgetChars}
-    set {_uniqueStorage()._overBudgetChars = newValue}
-  }
+  public var overBudgetChars: Int32 = 0
 
   /// 仅 memory：写入后的那一条（含它所在的层）。
   public var resource: Agentre_Wire_CtlResource {
-    get {_storage._resource ?? Agentre_Wire_CtlResource()}
-    set {_uniqueStorage()._resource = newValue}
+    get {_resource ?? Agentre_Wire_CtlResource()}
+    set {_resource = newValue}
   }
   /// Returns true if `resource` has been explicitly set.
-  public var hasResource: Bool {_storage._resource != nil}
+  public var hasResource: Bool {self._resource != nil}
   /// Clears the value of `resource`. Subsequent reads from it will return its default value.
-  public mutating func clearResource() {_uniqueStorage()._resource = nil}
+  public mutating func clearResource() {self._resource = nil}
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _storage = _StorageClass.defaultInstance
+  fileprivate var _resource: Agentre_Wire_CtlResource? = nil
 }
 
 /// CtlRequest 是 `POST /ctl/v1/resources` 的请求体。
@@ -7803,7 +7502,7 @@ public nonisolated let Agentre_Wire_Extensions_protocol_version = SwiftProtobuf.
 fileprivate nonisolated let _protobuf_package = "agentre.wire"
 
 nonisolated extension Agentre_Wire_RpcMethod: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0RPC_METHOD_UNSPECIFIED\0\u{1}RPC_METHOD_AUTH_ACCOUNT\0\u{1}RPC_METHOD_SESSION_LIST\0\u{1}RPC_METHOD_SESSION_ATTACH\0\u{1}RPC_METHOD_SESSION_PULL\0\u{1}RPC_METHOD_SESSION_PENDING_WAITERS\0\u{1}RPC_METHOD_SESSION_DELETE\0\u{1}RPC_METHOD_SET_MODEL_TARGET\0\u{1}RPC_METHOD_RUNTIME_CAPABILITIES\0\u{1}RPC_METHOD_RUNTIME_STEER\0\u{1}RPC_METHOD_RUNTIME_CANCEL_STEER\0\u{1}RPC_METHOD_RUNTIME_DRAIN_PENDING\0\u{1}RPC_METHOD_RUNTIME_ABORT\0\u{1}RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK\0\u{1}RPC_METHOD_RUNTIME_SET_PERMISSION_MODE\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_ANSWER\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_TOOL_PERMISSION\0\u{1}RPC_METHOD_RUNTIME_RUN\0\u{1}RPC_METHOD_RUNTIME_GOAL_GET\0\u{1}RPC_METHOD_RUNTIME_GOAL_SET\0\u{1}RPC_METHOD_RUNTIME_GOAL_CLEAR\0\u{1}RPC_METHOD_TERMINAL_OPEN\0\u{1}RPC_METHOD_TERMINAL_WRITE\0\u{1}RPC_METHOD_TERMINAL_RESIZE\0\u{1}RPC_METHOD_TERMINAL_CLOSE\0\u{1}RPC_METHOD_MCP_PROXY\0\u{1}RPC_METHOD_PROJECT_SET_LOCAL_PATH\0\u{1}RPC_METHOD_PROJECT_CLEAR_LOCAL_PATH\0\u{1}RPC_METHOD_SKILLS_CATALOG\0\u{1}RPC_METHOD_REMOTE_FS_LIST_DIR\0\u{1}RPC_METHOD_REMOTE_FS_MKDIR\0\u{1}RPC_METHOD_WORKSPACE_FS_LIST_DIR\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_CHANGES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_BRANCHES\0\u{1}RPC_METHOD_WORKSPACE_FS_READ_FILE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_CONTENT\0\u{1}RPC_METHOD_WORKSPACE_FS_SEARCH_FILES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_STATE\0\u{1}RPC_METHOD_AUTH_PAIR\0\u{1}RPC_METHOD_AUTH_CONNECT\0\u{1}RPC_METHOD_AUTH_REVOKE\0\u{1}RPC_METHOD_LLM_UPSERT\0\u{1}RPC_METHOD_LLM_DELETE\0\u{1}RPC_METHOD_LLM_LIST\0\u{1}RPC_METHOD_ENGINE_TEST\0\u{1}RPC_METHOD_ENGINE_DISCOVER\0\u{1}RPC_METHOD_ENGINE_SCAN\0\u{1}RPC_METHOD_CLI_RESOLVE_PATH\0\u{1}RPC_METHOD_CLI_PROBE\0\u{1}RPC_METHOD_HEALTH_PING\0\u{1}RPC_METHOD_CLAUDE_CODE_USAGE\0\u{1}RPC_METHOD_SKILLS_LIST\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_SCAN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_OPEN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_TURNS\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE\0\u{1}RPC_METHOD_ACTIVITY_ROLLUP\0\u{1}RPC_METHOD_SET_SESSION_REASONING_EFFORT\0\u{1}RPC_METHOD_AGENTRED_SELF_UPDATE\0\u{1}RPC_METHOD_SESSION_COUNTS\0\u{1}RPC_METHOD_SKILLS_COMMANDS\0\u{1}RPC_METHOD_PORT_FORWARD_LIST\0\u{1}RPC_METHOD_PORT_FORWARD_CREATE\0\u{1}RPC_METHOD_PORT_FORWARD_SET_ENABLED\0\u{1}RPC_METHOD_PORT_FORWARD_DELETE\0\u{1}RPC_METHOD_PORT_FORWARD_OPEN\0\u{1}RPC_METHOD_PORT_FORWARD_WRITE\0\u{1}RPC_METHOD_PORT_FORWARD_CLOSE\0\u{1}RPC_METHOD_PORT_FORWARD_ACK\0\u{1}RPC_METHOD_AUTH_DIRECT\0\u{1}RPC_METHOD_BACKEND_CREDENTIAL_STATUS\0\u{1}RPC_METHOD_OPENCLAW_TOKEN_SET\0\u{1}RPC_METHOD_HERMES_AUTH_PROVIDERS\0\u{1}RPC_METHOD_HERMES_LOGIN\0\u{1}RPC_METHOD_HERMES_LOGOUT\0\u{1}RPC_METHOD_BACKEND_CONNECTION_TEST\0\u{1}RPC_METHOD_TOOL_APPROVAL_ANSWER\0\u{1}RPC_METHOD_CLI_MODELS_LIST\0\u{1}RPC_METHOD_RUNTIME_SET_CLI_MODEL\0\u{1}RPC_METHOD_SET_SESSION_CLI_MODEL\0\u{1}RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS\0\u{1}RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES\0\u{1}RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS\0\u{1}RPC_METHOD_DEVICE_FACTS\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0RPC_METHOD_UNSPECIFIED\0\u{1}RPC_METHOD_AUTH_ACCOUNT\0\u{1}RPC_METHOD_SESSION_LIST\0\u{1}RPC_METHOD_SESSION_ATTACH\0\u{1}RPC_METHOD_SESSION_PULL\0\u{1}RPC_METHOD_SESSION_PENDING_WAITERS\0\u{1}RPC_METHOD_SESSION_DELETE\0\u{1}RPC_METHOD_SET_MODEL_TARGET\0\u{1}RPC_METHOD_RUNTIME_CAPABILITIES\0\u{1}RPC_METHOD_RUNTIME_STEER\0\u{1}RPC_METHOD_RUNTIME_CANCEL_STEER\0\u{1}RPC_METHOD_RUNTIME_DRAIN_PENDING\0\u{1}RPC_METHOD_RUNTIME_ABORT\0\u{1}RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK\0\u{1}RPC_METHOD_RUNTIME_SET_PERMISSION_MODE\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_ANSWER\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_TOOL_PERMISSION\0\u{1}RPC_METHOD_RUNTIME_RUN\0\u{1}RPC_METHOD_RUNTIME_GOAL_GET\0\u{1}RPC_METHOD_RUNTIME_GOAL_SET\0\u{1}RPC_METHOD_RUNTIME_GOAL_CLEAR\0\u{1}RPC_METHOD_TERMINAL_OPEN\0\u{1}RPC_METHOD_TERMINAL_WRITE\0\u{1}RPC_METHOD_TERMINAL_RESIZE\0\u{1}RPC_METHOD_TERMINAL_CLOSE\0\u{1}RPC_METHOD_MCP_PROXY\0\u{1}RPC_METHOD_PROJECT_SET_LOCAL_PATH\0\u{1}RPC_METHOD_PROJECT_CLEAR_LOCAL_PATH\0\u{1}RPC_METHOD_SKILLS_CATALOG\0\u{1}RPC_METHOD_REMOTE_FS_LIST_DIR\0\u{1}RPC_METHOD_REMOTE_FS_MKDIR\0\u{1}RPC_METHOD_WORKSPACE_FS_LIST_DIR\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_CHANGES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_BRANCHES\0\u{1}RPC_METHOD_WORKSPACE_FS_READ_FILE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_CONTENT\0\u{1}RPC_METHOD_WORKSPACE_FS_SEARCH_FILES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_STATE\0\u{1}RPC_METHOD_AUTH_PAIR\0\u{1}RPC_METHOD_AUTH_CONNECT\0\u{1}RPC_METHOD_AUTH_REVOKE\0\u{2}\u{2}RPC_METHOD_LLM_DELETE\0\u{1}RPC_METHOD_LLM_LIST\0\u{1}RPC_METHOD_ENGINE_TEST\0\u{1}RPC_METHOD_ENGINE_DISCOVER\0\u{1}RPC_METHOD_ENGINE_SCAN\0\u{1}RPC_METHOD_CLI_RESOLVE_PATH\0\u{1}RPC_METHOD_CLI_PROBE\0\u{1}RPC_METHOD_HEALTH_PING\0\u{1}RPC_METHOD_CLAUDE_CODE_USAGE\0\u{1}RPC_METHOD_SKILLS_LIST\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_SCAN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_OPEN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_TURNS\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE\0\u{1}RPC_METHOD_ACTIVITY_ROLLUP\0\u{1}RPC_METHOD_SET_SESSION_REASONING_EFFORT\0\u{1}RPC_METHOD_AGENTRED_SELF_UPDATE\0\u{1}RPC_METHOD_SESSION_COUNTS\0\u{1}RPC_METHOD_SKILLS_COMMANDS\0\u{1}RPC_METHOD_PORT_FORWARD_LIST\0\u{1}RPC_METHOD_PORT_FORWARD_CREATE\0\u{1}RPC_METHOD_PORT_FORWARD_SET_ENABLED\0\u{1}RPC_METHOD_PORT_FORWARD_DELETE\0\u{1}RPC_METHOD_PORT_FORWARD_OPEN\0\u{1}RPC_METHOD_PORT_FORWARD_WRITE\0\u{1}RPC_METHOD_PORT_FORWARD_CLOSE\0\u{1}RPC_METHOD_PORT_FORWARD_ACK\0\u{1}RPC_METHOD_AUTH_DIRECT\0\u{1}RPC_METHOD_BACKEND_CREDENTIAL_STATUS\0\u{1}RPC_METHOD_OPENCLAW_TOKEN_SET\0\u{1}RPC_METHOD_HERMES_AUTH_PROVIDERS\0\u{1}RPC_METHOD_HERMES_LOGIN\0\u{1}RPC_METHOD_HERMES_LOGOUT\0\u{1}RPC_METHOD_BACKEND_CONNECTION_TEST\0\u{1}RPC_METHOD_TOOL_APPROVAL_ANSWER\0\u{1}RPC_METHOD_CLI_MODELS_LIST\0\u{1}RPC_METHOD_RUNTIME_SET_CLI_MODEL\0\u{1}RPC_METHOD_SET_SESSION_CLI_MODEL\0\u{1}RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS\0\u{1}RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES\0\u{1}RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS\0\u{1}RPC_METHOD_DEVICE_FACTS\0")
 }
 
 nonisolated extension Agentre_Wire_AgentredSelfUpdateRejectReason: SwiftProtobuf._ProtoNameProviding {
@@ -7811,7 +7510,7 @@ nonisolated extension Agentre_Wire_AgentredSelfUpdateRejectReason: SwiftProtobuf
 }
 
 nonisolated extension Agentre_Wire_CtlKind: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CTL_KIND_UNSPECIFIED\0\u{1}CTL_KIND_AGENT\0\u{1}CTL_KIND_DEPARTMENT\0\u{1}CTL_KIND_PROJECT\0\u{1}CTL_KIND_PROVIDER\0\u{1}CTL_KIND_MODEL\0\u{1}CTL_KIND_BACKEND\0\u{1}CTL_KIND_MEMORY\0\u{1}CTL_KIND_ENGINE\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CTL_KIND_UNSPECIFIED\0\u{1}CTL_KIND_AGENT\0\u{1}CTL_KIND_DEPARTMENT\0\u{1}CTL_KIND_PROJECT\0\u{1}CTL_KIND_PROVIDER\0\u{1}CTL_KIND_MODEL\0\u{2}\u{2}CTL_KIND_MEMORY\0\u{1}CTL_KIND_ENGINE\0")
 }
 
 nonisolated extension Agentre_Wire_CtlOp: SwiftProtobuf._ProtoNameProviding {
@@ -7820,10 +7519,6 @@ nonisolated extension Agentre_Wire_CtlOp: SwiftProtobuf._ProtoNameProviding {
 
 nonisolated extension Agentre_Wire_CtlCaller: SwiftProtobuf._ProtoNameProviding {
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CTL_CALLER_UNSPECIFIED\0\u{1}CTL_CALLER_SESSION\0\u{1}CTL_CALLER_EXTERNAL\0\u{1}CTL_CALLER_HUMAN\0")
-}
-
-nonisolated extension Agentre_Wire_CtlTokenState: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CTL_TOKEN_STATE_UNSPECIFIED\0\u{1}CTL_TOKEN_STATE_SET\0\u{1}CTL_TOKEN_STATE_UNSET\0\u{1}CTL_TOKEN_STATE_UNKNOWN\0")
 }
 
 nonisolated extension Agentre_Wire_WireFrame: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
@@ -9090,111 +8785,6 @@ nonisolated extension Agentre_Wire_LLMModel: SwiftProtobuf.Message, SwiftProtobu
   }
 }
 
-nonisolated extension Agentre_Wire_LLMUpsertRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".LLMUpsertRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}provider_key\0\u{1}name\0\u{1}type\0\u{3}base_url\0\u{1}model\0\u{3}default_model_key\0\u{1}models\0\u{3}api_key\0\u{3}model_routes\0\u{3}updated_at\0")
-
-  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.providerKey) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.type) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.baseURL) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.model) }()
-      case 6: try { try decoder.decodeSingularStringField(value: &self.defaultModelKey) }()
-      case 7: try { try decoder.decodeRepeatedMessageField(value: &self.models) }()
-      case 8: try { try decoder.decodeSingularStringField(value: &self.apiKey) }()
-      case 9: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &self.modelRoutes) }()
-      case 10: try { try decoder.decodeSingularInt64Field(value: &self.updatedAt) }()
-      default: break
-      }
-    }
-  }
-
-  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if !self.providerKey.isEmpty {
-      try visitor.visitSingularStringField(value: self.providerKey, fieldNumber: 1)
-    }
-    if !self.name.isEmpty {
-      try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
-    }
-    if !self.type.isEmpty {
-      try visitor.visitSingularStringField(value: self.type, fieldNumber: 3)
-    }
-    if !self.baseURL.isEmpty {
-      try visitor.visitSingularStringField(value: self.baseURL, fieldNumber: 4)
-    }
-    if !self.model.isEmpty {
-      try visitor.visitSingularStringField(value: self.model, fieldNumber: 5)
-    }
-    if !self.defaultModelKey.isEmpty {
-      try visitor.visitSingularStringField(value: self.defaultModelKey, fieldNumber: 6)
-    }
-    if !self.models.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.models, fieldNumber: 7)
-    }
-    if !self.apiKey.isEmpty {
-      try visitor.visitSingularStringField(value: self.apiKey, fieldNumber: 8)
-    }
-    if !self.modelRoutes.isEmpty {
-      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: self.modelRoutes, fieldNumber: 9)
-    }
-    if self.updatedAt != 0 {
-      try visitor.visitSingularInt64Field(value: self.updatedAt, fieldNumber: 10)
-    }
-    try unknownFields.traverse(visitor: &visitor)
-  }
-
-  public static func ==(lhs: Agentre_Wire_LLMUpsertRequest, rhs: Agentre_Wire_LLMUpsertRequest) -> Bool {
-    if lhs.providerKey != rhs.providerKey {return false}
-    if lhs.name != rhs.name {return false}
-    if lhs.type != rhs.type {return false}
-    if lhs.baseURL != rhs.baseURL {return false}
-    if lhs.model != rhs.model {return false}
-    if lhs.defaultModelKey != rhs.defaultModelKey {return false}
-    if lhs.models != rhs.models {return false}
-    if lhs.apiKey != rhs.apiKey {return false}
-    if lhs.modelRoutes != rhs.modelRoutes {return false}
-    if lhs.updatedAt != rhs.updatedAt {return false}
-    if lhs.unknownFields != rhs.unknownFields {return false}
-    return true
-  }
-}
-
-nonisolated extension Agentre_Wire_LLMUpsertResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".LLMUpsertResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ok\0")
-
-  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularBoolField(value: &self.ok) }()
-      default: break
-      }
-    }
-  }
-
-  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if self.ok != false {
-      try visitor.visitSingularBoolField(value: self.ok, fieldNumber: 1)
-    }
-    try unknownFields.traverse(visitor: &visitor)
-  }
-
-  public static func ==(lhs: Agentre_Wire_LLMUpsertResponse, rhs: Agentre_Wire_LLMUpsertResponse) -> Bool {
-    if lhs.ok != rhs.ok {return false}
-    if lhs.unknownFields != rhs.unknownFields {return false}
-    return true
-  }
-}
-
 nonisolated extension Agentre_Wire_LLMDeleteRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".LLMDeleteRequest"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}provider_key\0")
@@ -10043,7 +9633,7 @@ nonisolated extension Agentre_Wire_DeviceFactsResponse: SwiftProtobuf.Message, S
 
 nonisolated extension Agentre_Wire_DeviceRuntimeFact: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".DeviceRuntimeFact"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}runtime\0\u{1}found\0\u{1}version\0\u{1}path\0\u{3}minimum_version\0\u{3}below_minimum\0\u{3}native_login\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}runtime\0\u{1}found\0\u{1}version\0\u{1}path\0\u{3}minimum_version\0\u{3}below_minimum\0\u{3}native_login\0\u{3}native_login_method\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -10058,6 +9648,7 @@ nonisolated extension Agentre_Wire_DeviceRuntimeFact: SwiftProtobuf.Message, Swi
       case 5: try { try decoder.decodeSingularStringField(value: &self.minimumVersion) }()
       case 6: try { try decoder.decodeSingularBoolField(value: &self.belowMinimum) }()
       case 7: try { try decoder.decodeSingularStringField(value: &self.nativeLogin) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.nativeLoginMethod) }()
       default: break
       }
     }
@@ -10085,6 +9676,9 @@ nonisolated extension Agentre_Wire_DeviceRuntimeFact: SwiftProtobuf.Message, Swi
     if !self.nativeLogin.isEmpty {
       try visitor.visitSingularStringField(value: self.nativeLogin, fieldNumber: 7)
     }
+    if !self.nativeLoginMethod.isEmpty {
+      try visitor.visitSingularStringField(value: self.nativeLoginMethod, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -10096,6 +9690,7 @@ nonisolated extension Agentre_Wire_DeviceRuntimeFact: SwiftProtobuf.Message, Swi
     if lhs.minimumVersion != rhs.minimumVersion {return false}
     if lhs.belowMinimum != rhs.belowMinimum {return false}
     if lhs.nativeLogin != rhs.nativeLogin {return false}
+    if lhs.nativeLoginMethod != rhs.nativeLoginMethod {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -12731,268 +12326,6 @@ nonisolated extension Agentre_Wire_ToolApprovalAnswerResponse: SwiftProtobuf.Mes
   }
 }
 
-nonisolated extension Agentre_Wire_AgentBackend: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".AgentBackend"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}type\0\u{1}name\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}device_fingerprint\0\u{3}cli_path\0\u{3}model_routes\0\u{1}sandbox\0\u{1}approval\0\u{3}env_json\0\u{3}reasoning_effort\0\u{3}default_permission_mode\0\u{3}default_model\0\u{3}openclaw_gateway_url\0\u{3}openclaw_agent_id\0\u{3}openclaw_default_model\0\u{3}openclaw_session_mode\0\u{1}status\0\u{1}createtime\0\u{1}updatetime\0\u{3}sync_id\0\u{3}sync_account_id\0\u{3}sync_version\0\u{3}sync_updated_at\0\u{3}sync_origin_fingerprint\0\u{3}sync_deleted_at\0\u{3}acp_command\0\u{3}acp_args\0")
-
-  fileprivate class _StorageClass {
-    var _id: Int64 = 0
-    var _type: String = String()
-    var _name: String = String()
-    var _llmProviderKey: String = String()
-    var _llmModelKey: String = String()
-    var _deviceFingerprint: String = String()
-    var _cliPath: String = String()
-    var _modelRoutes: String = String()
-    var _sandbox: String = String()
-    var _approval: String = String()
-    var _envJson: String = String()
-    var _reasoningEffort: String = String()
-    var _defaultPermissionMode: String = String()
-    var _defaultModel: String = String()
-    var _openclawGatewayURL: String = String()
-    var _openclawAgentID: String = String()
-    var _openclawDefaultModel: String = String()
-    var _openclawSessionMode: String = String()
-    var _status: Int32 = 0
-    var _createtime: Int64 = 0
-    var _updatetime: Int64 = 0
-    var _syncID: String = String()
-    var _syncAccountID: Int64 = 0
-    var _syncVersion: Int64 = 0
-    var _syncUpdatedAt: Int64 = 0
-    var _syncOriginFingerprint: String = String()
-    var _syncDeletedAt: Int64 = 0
-    var _acpCommand: String = String()
-    var _acpArgs: [String] = []
-
-      // This property is used as the initial default value for new instances of the type.
-      // The type itself is protecting the reference to its storage via CoW semantics.
-      // This will force a copy to be made of this reference when the first mutation occurs;
-      // hence, it is safe to mark this as `nonisolated(unsafe)`.
-      static nonisolated(unsafe) let defaultInstance = _StorageClass()
-
-    private init() {}
-
-    init(copying source: _StorageClass) {
-      _id = source._id
-      _type = source._type
-      _name = source._name
-      _llmProviderKey = source._llmProviderKey
-      _llmModelKey = source._llmModelKey
-      _deviceFingerprint = source._deviceFingerprint
-      _cliPath = source._cliPath
-      _modelRoutes = source._modelRoutes
-      _sandbox = source._sandbox
-      _approval = source._approval
-      _envJson = source._envJson
-      _reasoningEffort = source._reasoningEffort
-      _defaultPermissionMode = source._defaultPermissionMode
-      _defaultModel = source._defaultModel
-      _openclawGatewayURL = source._openclawGatewayURL
-      _openclawAgentID = source._openclawAgentID
-      _openclawDefaultModel = source._openclawDefaultModel
-      _openclawSessionMode = source._openclawSessionMode
-      _status = source._status
-      _createtime = source._createtime
-      _updatetime = source._updatetime
-      _syncID = source._syncID
-      _syncAccountID = source._syncAccountID
-      _syncVersion = source._syncVersion
-      _syncUpdatedAt = source._syncUpdatedAt
-      _syncOriginFingerprint = source._syncOriginFingerprint
-      _syncDeletedAt = source._syncDeletedAt
-      _acpCommand = source._acpCommand
-      _acpArgs = source._acpArgs
-    }
-  }
-
-  fileprivate mutating func _uniqueStorage() -> _StorageClass {
-    if !isKnownUniquelyReferenced(&_storage) {
-      _storage = _StorageClass(copying: _storage)
-    }
-    return _storage
-  }
-
-  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    _ = _uniqueStorage()
-    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
-      while let fieldNumber = try decoder.nextFieldNumber() {
-        // The use of inline closures is to circumvent an issue where the compiler
-        // allocates stack space for every case branch when no optimizations are
-        // enabled. https://github.com/apple/swift-protobuf/issues/1034
-        switch fieldNumber {
-        case 1: try { try decoder.decodeSingularInt64Field(value: &_storage._id) }()
-        case 2: try { try decoder.decodeSingularStringField(value: &_storage._type) }()
-        case 3: try { try decoder.decodeSingularStringField(value: &_storage._name) }()
-        case 4: try { try decoder.decodeSingularStringField(value: &_storage._llmProviderKey) }()
-        case 5: try { try decoder.decodeSingularStringField(value: &_storage._llmModelKey) }()
-        case 6: try { try decoder.decodeSingularStringField(value: &_storage._deviceFingerprint) }()
-        case 7: try { try decoder.decodeSingularStringField(value: &_storage._cliPath) }()
-        case 8: try { try decoder.decodeSingularStringField(value: &_storage._modelRoutes) }()
-        case 9: try { try decoder.decodeSingularStringField(value: &_storage._sandbox) }()
-        case 10: try { try decoder.decodeSingularStringField(value: &_storage._approval) }()
-        case 11: try { try decoder.decodeSingularStringField(value: &_storage._envJson) }()
-        case 12: try { try decoder.decodeSingularStringField(value: &_storage._reasoningEffort) }()
-        case 13: try { try decoder.decodeSingularStringField(value: &_storage._defaultPermissionMode) }()
-        case 14: try { try decoder.decodeSingularStringField(value: &_storage._defaultModel) }()
-        case 15: try { try decoder.decodeSingularStringField(value: &_storage._openclawGatewayURL) }()
-        case 16: try { try decoder.decodeSingularStringField(value: &_storage._openclawAgentID) }()
-        case 17: try { try decoder.decodeSingularStringField(value: &_storage._openclawDefaultModel) }()
-        case 18: try { try decoder.decodeSingularStringField(value: &_storage._openclawSessionMode) }()
-        case 19: try { try decoder.decodeSingularInt32Field(value: &_storage._status) }()
-        case 20: try { try decoder.decodeSingularInt64Field(value: &_storage._createtime) }()
-        case 21: try { try decoder.decodeSingularInt64Field(value: &_storage._updatetime) }()
-        case 22: try { try decoder.decodeSingularStringField(value: &_storage._syncID) }()
-        case 23: try { try decoder.decodeSingularInt64Field(value: &_storage._syncAccountID) }()
-        case 24: try { try decoder.decodeSingularInt64Field(value: &_storage._syncVersion) }()
-        case 25: try { try decoder.decodeSingularInt64Field(value: &_storage._syncUpdatedAt) }()
-        case 26: try { try decoder.decodeSingularStringField(value: &_storage._syncOriginFingerprint) }()
-        case 27: try { try decoder.decodeSingularInt64Field(value: &_storage._syncDeletedAt) }()
-        case 28: try { try decoder.decodeSingularStringField(value: &_storage._acpCommand) }()
-        case 29: try { try decoder.decodeRepeatedStringField(value: &_storage._acpArgs) }()
-        default: break
-        }
-      }
-    }
-  }
-
-  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
-      if _storage._id != 0 {
-        try visitor.visitSingularInt64Field(value: _storage._id, fieldNumber: 1)
-      }
-      if !_storage._type.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._type, fieldNumber: 2)
-      }
-      if !_storage._name.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._name, fieldNumber: 3)
-      }
-      if !_storage._llmProviderKey.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._llmProviderKey, fieldNumber: 4)
-      }
-      if !_storage._llmModelKey.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._llmModelKey, fieldNumber: 5)
-      }
-      if !_storage._deviceFingerprint.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._deviceFingerprint, fieldNumber: 6)
-      }
-      if !_storage._cliPath.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._cliPath, fieldNumber: 7)
-      }
-      if !_storage._modelRoutes.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._modelRoutes, fieldNumber: 8)
-      }
-      if !_storage._sandbox.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._sandbox, fieldNumber: 9)
-      }
-      if !_storage._approval.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._approval, fieldNumber: 10)
-      }
-      if !_storage._envJson.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._envJson, fieldNumber: 11)
-      }
-      if !_storage._reasoningEffort.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._reasoningEffort, fieldNumber: 12)
-      }
-      if !_storage._defaultPermissionMode.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._defaultPermissionMode, fieldNumber: 13)
-      }
-      if !_storage._defaultModel.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._defaultModel, fieldNumber: 14)
-      }
-      if !_storage._openclawGatewayURL.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._openclawGatewayURL, fieldNumber: 15)
-      }
-      if !_storage._openclawAgentID.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._openclawAgentID, fieldNumber: 16)
-      }
-      if !_storage._openclawDefaultModel.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._openclawDefaultModel, fieldNumber: 17)
-      }
-      if !_storage._openclawSessionMode.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._openclawSessionMode, fieldNumber: 18)
-      }
-      if _storage._status != 0 {
-        try visitor.visitSingularInt32Field(value: _storage._status, fieldNumber: 19)
-      }
-      if _storage._createtime != 0 {
-        try visitor.visitSingularInt64Field(value: _storage._createtime, fieldNumber: 20)
-      }
-      if _storage._updatetime != 0 {
-        try visitor.visitSingularInt64Field(value: _storage._updatetime, fieldNumber: 21)
-      }
-      if !_storage._syncID.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._syncID, fieldNumber: 22)
-      }
-      if _storage._syncAccountID != 0 {
-        try visitor.visitSingularInt64Field(value: _storage._syncAccountID, fieldNumber: 23)
-      }
-      if _storage._syncVersion != 0 {
-        try visitor.visitSingularInt64Field(value: _storage._syncVersion, fieldNumber: 24)
-      }
-      if _storage._syncUpdatedAt != 0 {
-        try visitor.visitSingularInt64Field(value: _storage._syncUpdatedAt, fieldNumber: 25)
-      }
-      if !_storage._syncOriginFingerprint.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._syncOriginFingerprint, fieldNumber: 26)
-      }
-      if _storage._syncDeletedAt != 0 {
-        try visitor.visitSingularInt64Field(value: _storage._syncDeletedAt, fieldNumber: 27)
-      }
-      if !_storage._acpCommand.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._acpCommand, fieldNumber: 28)
-      }
-      if !_storage._acpArgs.isEmpty {
-        try visitor.visitRepeatedStringField(value: _storage._acpArgs, fieldNumber: 29)
-      }
-    }
-    try unknownFields.traverse(visitor: &visitor)
-  }
-
-  public static func ==(lhs: Agentre_Wire_AgentBackend, rhs: Agentre_Wire_AgentBackend) -> Bool {
-    if lhs._storage !== rhs._storage {
-      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
-        let _storage = _args.0
-        let rhs_storage = _args.1
-        if _storage._id != rhs_storage._id {return false}
-        if _storage._type != rhs_storage._type {return false}
-        if _storage._name != rhs_storage._name {return false}
-        if _storage._llmProviderKey != rhs_storage._llmProviderKey {return false}
-        if _storage._llmModelKey != rhs_storage._llmModelKey {return false}
-        if _storage._deviceFingerprint != rhs_storage._deviceFingerprint {return false}
-        if _storage._cliPath != rhs_storage._cliPath {return false}
-        if _storage._modelRoutes != rhs_storage._modelRoutes {return false}
-        if _storage._sandbox != rhs_storage._sandbox {return false}
-        if _storage._approval != rhs_storage._approval {return false}
-        if _storage._envJson != rhs_storage._envJson {return false}
-        if _storage._reasoningEffort != rhs_storage._reasoningEffort {return false}
-        if _storage._defaultPermissionMode != rhs_storage._defaultPermissionMode {return false}
-        if _storage._defaultModel != rhs_storage._defaultModel {return false}
-        if _storage._openclawGatewayURL != rhs_storage._openclawGatewayURL {return false}
-        if _storage._openclawAgentID != rhs_storage._openclawAgentID {return false}
-        if _storage._openclawDefaultModel != rhs_storage._openclawDefaultModel {return false}
-        if _storage._openclawSessionMode != rhs_storage._openclawSessionMode {return false}
-        if _storage._status != rhs_storage._status {return false}
-        if _storage._createtime != rhs_storage._createtime {return false}
-        if _storage._updatetime != rhs_storage._updatetime {return false}
-        if _storage._syncID != rhs_storage._syncID {return false}
-        if _storage._syncAccountID != rhs_storage._syncAccountID {return false}
-        if _storage._syncVersion != rhs_storage._syncVersion {return false}
-        if _storage._syncUpdatedAt != rhs_storage._syncUpdatedAt {return false}
-        if _storage._syncOriginFingerprint != rhs_storage._syncOriginFingerprint {return false}
-        if _storage._syncDeletedAt != rhs_storage._syncDeletedAt {return false}
-        if _storage._acpCommand != rhs_storage._acpCommand {return false}
-        if _storage._acpArgs != rhs_storage._acpArgs {return false}
-        return true
-      }
-      if !storagesAreEqual {return false}
-    }
-    if lhs.unknownFields != rhs.unknownFields {return false}
-    return true
-  }
-}
-
 nonisolated extension Agentre_Wire_EngineProfile: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".EngineProfile"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{3}sync_id\0\u{1}type\0\u{1}name\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}model_routes\0\u{1}sandbox\0\u{1}approval\0\u{3}env_json\0\u{3}reasoning_effort\0\u{3}default_permission_mode\0\u{3}default_model\0\u{3}acp_command\0\u{3}acp_args\0")
@@ -13210,10 +12543,9 @@ nonisolated extension Agentre_Wire_MCPServer: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RuntimeRunRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}backend\0\u{3}agent_id\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{1}cwd\0\u{1}title\0\u{3}agent_sync_id\0\u{3}system_prompt\0\u{3}provider_session_id\0\u{3}fresh_session\0\u{3}user_text\0\u{3}user_blocks\0\u{1}history\0\u{1}compact\0\u{3}fork_anchor\0\u{3}permission_mode\0\u{3}collaboration_mode\0\u{3}mcp_servers\0\u{3}enabled_plugins\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}source_device\0\u{3}source_device_name\0\u{3}project_sync_id\0\u{3}reasoning_effort\0\u{3}desktop_ctl_token\0\u{3}desktop_session_id\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}engine_profile\0\u{3}cli_path\0\u{3}engine_profile_sync_id\0\u{3}provider_leases\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{4}\u{2}agent_id\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{1}cwd\0\u{1}title\0\u{3}agent_sync_id\0\u{3}system_prompt\0\u{3}provider_session_id\0\u{3}fresh_session\0\u{3}user_text\0\u{3}user_blocks\0\u{1}history\0\u{1}compact\0\u{3}fork_anchor\0\u{3}permission_mode\0\u{3}collaboration_mode\0\u{3}mcp_servers\0\u{3}enabled_plugins\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}source_device\0\u{3}source_device_name\0\u{3}project_sync_id\0\u{3}reasoning_effort\0\u{3}desktop_ctl_token\0\u{3}desktop_session_id\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}engine_profile\0\u{3}cli_path\0\u{3}engine_profile_sync_id\0\u{3}provider_leases\0\u{b}backend\0\u{c}\u{1}\u{1}")
 
   fileprivate class _StorageClass {
-    var _backend: Agentre_Wire_AgentBackend? = nil
     var _agentID: Int64 = 0
     var _conversationID: String = String()
     var _peerFingerprint: String = String()
@@ -13256,7 +12588,6 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
     private init() {}
 
     init(copying source: _StorageClass) {
-      _backend = source._backend
       _agentID = source._agentID
       _conversationID = source._conversationID
       _peerFingerprint = source._peerFingerprint
@@ -13307,7 +12638,6 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
         // allocates stack space for every case branch when no optimizations are
         // enabled. https://github.com/apple/swift-protobuf/issues/1034
         switch fieldNumber {
-        case 1: try { try decoder.decodeSingularMessageField(value: &_storage._backend) }()
         case 2: try { try decoder.decodeSingularInt64Field(value: &_storage._agentID) }()
         case 3: try { try decoder.decodeSingularStringField(value: &_storage._conversationID) }()
         case 4: try { try decoder.decodeSingularStringField(value: &_storage._peerFingerprint) }()
@@ -13352,9 +12682,6 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
       // allocates stack space for every if/case branch local when no optimizations
       // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
       // https://github.com/apple/swift-protobuf/issues/1182
-      try { if let v = _storage._backend {
-        try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
-      } }()
       if _storage._agentID != 0 {
         try visitor.visitSingularInt64Field(value: _storage._agentID, fieldNumber: 2)
       }
@@ -13460,7 +12787,6 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
       let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
         let _storage = _args.0
         let rhs_storage = _args.1
-        if _storage._backend != rhs_storage._backend {return false}
         if _storage._agentID != rhs_storage._agentID {return false}
         if _storage._conversationID != rhs_storage._conversationID {return false}
         if _storage._peerFingerprint != rhs_storage._peerFingerprint {return false}
@@ -13624,88 +12950,153 @@ nonisolated extension Agentre_Wire_RuntimeRunResponse: SwiftProtobuf.Message, Sw
 
 nonisolated extension Agentre_Wire_RuntimeGoalRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RuntimeGoalRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}agent_id\0\u{3}provider_session_id\0\u{1}backend\0\u{1}cwd\0\u{1}objective\0\u{1}status\0\u{3}token_budget\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}agent_sync_id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}agent_id\0\u{3}provider_session_id\0\u{2}\u{2}cwd\0\u{1}objective\0\u{1}status\0\u{3}token_budget\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}agent_sync_id\0\u{3}engine_profile\0\u{3}cli_path\0\u{b}backend\0\u{c}\u{5}\u{1}")
+
+  fileprivate class _StorageClass {
+    var _conversationID: String = String()
+    var _peerFingerprint: String = String()
+    var _agentID: Int64 = 0
+    var _providerSessionID: String = String()
+    var _cwd: String = String()
+    var _objective: String? = nil
+    var _status: String? = nil
+    var _tokenBudget: Int32? = nil
+    var _llmProviderKey: String = String()
+    var _llmModelKey: String = String()
+    var _agentSyncID: String = String()
+    var _engineProfile: Agentre_Wire_EngineProfile? = nil
+    var _cliPath: String = String()
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _conversationID = source._conversationID
+      _peerFingerprint = source._peerFingerprint
+      _agentID = source._agentID
+      _providerSessionID = source._providerSessionID
+      _cwd = source._cwd
+      _objective = source._objective
+      _status = source._status
+      _tokenBudget = source._tokenBudget
+      _llmProviderKey = source._llmProviderKey
+      _llmModelKey = source._llmModelKey
+      _agentSyncID = source._agentSyncID
+      _engineProfile = source._engineProfile
+      _cliPath = source._cliPath
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.conversationID) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.peerFingerprint) }()
-      case 3: try { try decoder.decodeSingularInt64Field(value: &self.agentID) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.providerSessionID) }()
-      case 5: try { try decoder.decodeSingularMessageField(value: &self._backend) }()
-      case 6: try { try decoder.decodeSingularStringField(value: &self.cwd) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self._objective) }()
-      case 8: try { try decoder.decodeSingularStringField(value: &self._status) }()
-      case 9: try { try decoder.decodeSingularInt32Field(value: &self._tokenBudget) }()
-      case 10: try { try decoder.decodeSingularStringField(value: &self.llmProviderKey) }()
-      case 11: try { try decoder.decodeSingularStringField(value: &self.llmModelKey) }()
-      case 12: try { try decoder.decodeSingularStringField(value: &self.agentSyncID) }()
-      default: break
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._conversationID) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._peerFingerprint) }()
+        case 3: try { try decoder.decodeSingularInt64Field(value: &_storage._agentID) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._providerSessionID) }()
+        case 6: try { try decoder.decodeSingularStringField(value: &_storage._cwd) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._objective) }()
+        case 8: try { try decoder.decodeSingularStringField(value: &_storage._status) }()
+        case 9: try { try decoder.decodeSingularInt32Field(value: &_storage._tokenBudget) }()
+        case 10: try { try decoder.decodeSingularStringField(value: &_storage._llmProviderKey) }()
+        case 11: try { try decoder.decodeSingularStringField(value: &_storage._llmModelKey) }()
+        case 12: try { try decoder.decodeSingularStringField(value: &_storage._agentSyncID) }()
+        case 13: try { try decoder.decodeSingularMessageField(value: &_storage._engineProfile) }()
+        case 14: try { try decoder.decodeSingularStringField(value: &_storage._cliPath) }()
+        default: break
+        }
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if !self.conversationID.isEmpty {
-      try visitor.visitSingularStringField(value: self.conversationID, fieldNumber: 1)
-    }
-    if !self.peerFingerprint.isEmpty {
-      try visitor.visitSingularStringField(value: self.peerFingerprint, fieldNumber: 2)
-    }
-    if self.agentID != 0 {
-      try visitor.visitSingularInt64Field(value: self.agentID, fieldNumber: 3)
-    }
-    if !self.providerSessionID.isEmpty {
-      try visitor.visitSingularStringField(value: self.providerSessionID, fieldNumber: 4)
-    }
-    try { if let v = self._backend {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
-    } }()
-    if !self.cwd.isEmpty {
-      try visitor.visitSingularStringField(value: self.cwd, fieldNumber: 6)
-    }
-    try { if let v = self._objective {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 7)
-    } }()
-    try { if let v = self._status {
-      try visitor.visitSingularStringField(value: v, fieldNumber: 8)
-    } }()
-    try { if let v = self._tokenBudget {
-      try visitor.visitSingularInt32Field(value: v, fieldNumber: 9)
-    } }()
-    if !self.llmProviderKey.isEmpty {
-      try visitor.visitSingularStringField(value: self.llmProviderKey, fieldNumber: 10)
-    }
-    if !self.llmModelKey.isEmpty {
-      try visitor.visitSingularStringField(value: self.llmModelKey, fieldNumber: 11)
-    }
-    if !self.agentSyncID.isEmpty {
-      try visitor.visitSingularStringField(value: self.agentSyncID, fieldNumber: 12)
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._conversationID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._conversationID, fieldNumber: 1)
+      }
+      if !_storage._peerFingerprint.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._peerFingerprint, fieldNumber: 2)
+      }
+      if _storage._agentID != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._agentID, fieldNumber: 3)
+      }
+      if !_storage._providerSessionID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._providerSessionID, fieldNumber: 4)
+      }
+      if !_storage._cwd.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._cwd, fieldNumber: 6)
+      }
+      try { if let v = _storage._objective {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 7)
+      } }()
+      try { if let v = _storage._status {
+        try visitor.visitSingularStringField(value: v, fieldNumber: 8)
+      } }()
+      try { if let v = _storage._tokenBudget {
+        try visitor.visitSingularInt32Field(value: v, fieldNumber: 9)
+      } }()
+      if !_storage._llmProviderKey.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._llmProviderKey, fieldNumber: 10)
+      }
+      if !_storage._llmModelKey.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._llmModelKey, fieldNumber: 11)
+      }
+      if !_storage._agentSyncID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._agentSyncID, fieldNumber: 12)
+      }
+      try { if let v = _storage._engineProfile {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
+      } }()
+      if !_storage._cliPath.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._cliPath, fieldNumber: 14)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Agentre_Wire_RuntimeGoalRequest, rhs: Agentre_Wire_RuntimeGoalRequest) -> Bool {
-    if lhs.conversationID != rhs.conversationID {return false}
-    if lhs.peerFingerprint != rhs.peerFingerprint {return false}
-    if lhs.agentID != rhs.agentID {return false}
-    if lhs.providerSessionID != rhs.providerSessionID {return false}
-    if lhs._backend != rhs._backend {return false}
-    if lhs.cwd != rhs.cwd {return false}
-    if lhs._objective != rhs._objective {return false}
-    if lhs._status != rhs._status {return false}
-    if lhs._tokenBudget != rhs._tokenBudget {return false}
-    if lhs.llmProviderKey != rhs.llmProviderKey {return false}
-    if lhs.llmModelKey != rhs.llmModelKey {return false}
-    if lhs.agentSyncID != rhs.agentSyncID {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._conversationID != rhs_storage._conversationID {return false}
+        if _storage._peerFingerprint != rhs_storage._peerFingerprint {return false}
+        if _storage._agentID != rhs_storage._agentID {return false}
+        if _storage._providerSessionID != rhs_storage._providerSessionID {return false}
+        if _storage._cwd != rhs_storage._cwd {return false}
+        if _storage._objective != rhs_storage._objective {return false}
+        if _storage._status != rhs_storage._status {return false}
+        if _storage._tokenBudget != rhs_storage._tokenBudget {return false}
+        if _storage._llmProviderKey != rhs_storage._llmProviderKey {return false}
+        if _storage._llmModelKey != rhs_storage._llmModelKey {return false}
+        if _storage._agentSyncID != rhs_storage._agentSyncID {return false}
+        if _storage._engineProfile != rhs_storage._engineProfile {return false}
+        if _storage._cliPath != rhs_storage._cliPath {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -20375,7 +19766,7 @@ nonisolated extension Agentre_Wire_BackendConnectionTestResponse: SwiftProtobuf.
 
 nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlAgent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}description\0\u{3}department_id\0\u{3}backend_ids\0\u{1}pinned\0\u{3}avatar_color\0\u{3}avatar_icon\0\u{3}system_badge\0\u{3}sync_id\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}description\0\u{3}department_id\0\u{2}\u{2}pinned\0\u{3}avatar_color\0\u{3}avatar_icon\0\u{3}system_badge\0\u{3}sync_id\0\u{3}engine_id\0\u{3}engine_follows\0\u{b}backend_ids\0\u{c}\u{5}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -20387,12 +19778,13 @@ nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobu
       case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.description_p) }()
       case 4: try { try decoder.decodeSingularInt64Field(value: &self.departmentID) }()
-      case 5: try { try decoder.decodeRepeatedInt64Field(value: &self.backendIds) }()
       case 6: try { try decoder.decodeSingularBoolField(value: &self.pinned) }()
       case 7: try { try decoder.decodeSingularStringField(value: &self.avatarColor) }()
       case 8: try { try decoder.decodeSingularStringField(value: &self.avatarIcon) }()
       case 9: try { try decoder.decodeSingularStringField(value: &self.systemBadge) }()
       case 10: try { try decoder.decodeSingularStringField(value: &self.syncID) }()
+      case 11: try { try decoder.decodeSingularInt64Field(value: &self.engineID) }()
+      case 12: try { try decoder.decodeSingularBoolField(value: &self.engineFollows) }()
       default: break
       }
     }
@@ -20411,9 +19803,6 @@ nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobu
     if self.departmentID != 0 {
       try visitor.visitSingularInt64Field(value: self.departmentID, fieldNumber: 4)
     }
-    if !self.backendIds.isEmpty {
-      try visitor.visitPackedInt64Field(value: self.backendIds, fieldNumber: 5)
-    }
     if self.pinned != false {
       try visitor.visitSingularBoolField(value: self.pinned, fieldNumber: 6)
     }
@@ -20429,6 +19818,12 @@ nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobu
     if !self.syncID.isEmpty {
       try visitor.visitSingularStringField(value: self.syncID, fieldNumber: 10)
     }
+    if self.engineID != 0 {
+      try visitor.visitSingularInt64Field(value: self.engineID, fieldNumber: 11)
+    }
+    if self.engineFollows != false {
+      try visitor.visitSingularBoolField(value: self.engineFollows, fieldNumber: 12)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -20437,12 +19832,13 @@ nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobu
     if lhs.name != rhs.name {return false}
     if lhs.description_p != rhs.description_p {return false}
     if lhs.departmentID != rhs.departmentID {return false}
-    if lhs.backendIds != rhs.backendIds {return false}
     if lhs.pinned != rhs.pinned {return false}
     if lhs.avatarColor != rhs.avatarColor {return false}
     if lhs.avatarIcon != rhs.avatarIcon {return false}
     if lhs.systemBadge != rhs.systemBadge {return false}
     if lhs.syncID != rhs.syncID {return false}
+    if lhs.engineID != rhs.engineID {return false}
+    if lhs.engineFollows != rhs.engineFollows {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -20773,101 +20169,6 @@ nonisolated extension Agentre_Wire_CtlModel: SwiftProtobuf.Message, SwiftProtobu
   }
 }
 
-nonisolated extension Agentre_Wire_CtlBackend: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".CtlBackend"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}type\0\u{3}provider_id\0\u{3}model_id\0\u{1}device\0\u{3}cli_path\0\u{3}reasoning_effort\0\u{1}env\0\u{3}config_json\0\u{1}token\0\u{3}token_state\0\u{3}sync_id\0\u{3}device_fingerprint\0")
-
-  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularInt64Field(value: &self.id) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.type) }()
-      case 4: try { try decoder.decodeSingularInt64Field(value: &self.providerID) }()
-      case 5: try { try decoder.decodeSingularInt64Field(value: &self.modelID) }()
-      case 6: try { try decoder.decodeSingularStringField(value: &self.device) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self.cliPath) }()
-      case 8: try { try decoder.decodeSingularStringField(value: &self.reasoningEffort) }()
-      case 9: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &self.env) }()
-      case 10: try { try decoder.decodeSingularStringField(value: &self.configJson) }()
-      case 11: try { try decoder.decodeSingularStringField(value: &self.token) }()
-      case 12: try { try decoder.decodeSingularEnumField(value: &self.tokenState) }()
-      case 13: try { try decoder.decodeSingularStringField(value: &self.syncID) }()
-      case 14: try { try decoder.decodeSingularStringField(value: &self.deviceFingerprint) }()
-      default: break
-      }
-    }
-  }
-
-  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if self.id != 0 {
-      try visitor.visitSingularInt64Field(value: self.id, fieldNumber: 1)
-    }
-    if !self.name.isEmpty {
-      try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
-    }
-    if !self.type.isEmpty {
-      try visitor.visitSingularStringField(value: self.type, fieldNumber: 3)
-    }
-    if self.providerID != 0 {
-      try visitor.visitSingularInt64Field(value: self.providerID, fieldNumber: 4)
-    }
-    if self.modelID != 0 {
-      try visitor.visitSingularInt64Field(value: self.modelID, fieldNumber: 5)
-    }
-    if !self.device.isEmpty {
-      try visitor.visitSingularStringField(value: self.device, fieldNumber: 6)
-    }
-    if !self.cliPath.isEmpty {
-      try visitor.visitSingularStringField(value: self.cliPath, fieldNumber: 7)
-    }
-    if !self.reasoningEffort.isEmpty {
-      try visitor.visitSingularStringField(value: self.reasoningEffort, fieldNumber: 8)
-    }
-    if !self.env.isEmpty {
-      try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: self.env, fieldNumber: 9)
-    }
-    if !self.configJson.isEmpty {
-      try visitor.visitSingularStringField(value: self.configJson, fieldNumber: 10)
-    }
-    if !self.token.isEmpty {
-      try visitor.visitSingularStringField(value: self.token, fieldNumber: 11)
-    }
-    if self.tokenState != .unspecified {
-      try visitor.visitSingularEnumField(value: self.tokenState, fieldNumber: 12)
-    }
-    if !self.syncID.isEmpty {
-      try visitor.visitSingularStringField(value: self.syncID, fieldNumber: 13)
-    }
-    if !self.deviceFingerprint.isEmpty {
-      try visitor.visitSingularStringField(value: self.deviceFingerprint, fieldNumber: 14)
-    }
-    try unknownFields.traverse(visitor: &visitor)
-  }
-
-  public static func ==(lhs: Agentre_Wire_CtlBackend, rhs: Agentre_Wire_CtlBackend) -> Bool {
-    if lhs.id != rhs.id {return false}
-    if lhs.name != rhs.name {return false}
-    if lhs.type != rhs.type {return false}
-    if lhs.providerID != rhs.providerID {return false}
-    if lhs.modelID != rhs.modelID {return false}
-    if lhs.device != rhs.device {return false}
-    if lhs.cliPath != rhs.cliPath {return false}
-    if lhs.reasoningEffort != rhs.reasoningEffort {return false}
-    if lhs.env != rhs.env {return false}
-    if lhs.configJson != rhs.configJson {return false}
-    if lhs.token != rhs.token {return false}
-    if lhs.tokenState != rhs.tokenState {return false}
-    if lhs.syncID != rhs.syncID {return false}
-    if lhs.deviceFingerprint != rhs.deviceFingerprint {return false}
-    if lhs.unknownFields != rhs.unknownFields {return false}
-    return true
-  }
-}
-
 nonisolated extension Agentre_Wire_CtlEngine: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlEngine"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}type\0\u{3}provider_id\0\u{3}model_id\0\u{3}reasoning_effort\0\u{1}env\0\u{3}config_json\0\u{3}sync_id\0")
@@ -21005,7 +20306,7 @@ nonisolated extension Agentre_Wire_CtlMemory: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Agentre_Wire_CtlResource: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlResource"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}agent\0\u{1}department\0\u{1}project\0\u{1}provider\0\u{1}model\0\u{1}backend\0\u{1}memory\0\u{1}engine\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}agent\0\u{1}department\0\u{1}project\0\u{1}provider\0\u{1}model\0\u{2}\u{2}memory\0\u{1}engine\0\u{b}backend\0\u{c}\u{6}\u{1}")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -21078,19 +20379,6 @@ nonisolated extension Agentre_Wire_CtlResource: SwiftProtobuf.Message, SwiftProt
           self.doc = .model(v)
         }
       }()
-      case 6: try {
-        var v: Agentre_Wire_CtlBackend?
-        var hadOneofValue = false
-        if let current = self.doc {
-          hadOneofValue = true
-          if case .backend(let m) = current {v = m}
-        }
-        try decoder.decodeSingularMessageField(value: &v)
-        if let v = v {
-          if hadOneofValue {try decoder.handleConflictingOneOf()}
-          self.doc = .backend(v)
-        }
-      }()
       case 7: try {
         var v: Agentre_Wire_CtlMemory?
         var hadOneofValue = false
@@ -21147,10 +20435,6 @@ nonisolated extension Agentre_Wire_CtlResource: SwiftProtobuf.Message, SwiftProt
     case .model?: try {
       guard case .model(let v)? = self.doc else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 5)
-    }()
-    case .backend?: try {
-      guard case .backend(let v)? = self.doc else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
     }()
     case .memory?: try {
       guard case .memory(let v)? = self.doc else { preconditionFailure() }
@@ -21596,102 +20880,56 @@ nonisolated extension Agentre_Wire_CtlWriteResponse: SwiftProtobuf.Message, Swif
   public static let protoMessageName: String = _protobuf_package + ".CtlWriteResponse"
   public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}changes\0\u{1}existed\0\u{3}over_budget_chars\0\u{1}resource\0")
 
-  fileprivate class _StorageClass {
-    var _id: Int64 = 0
-    var _name: String = String()
-    var _changes: [Agentre_Wire_CtlChange] = []
-    var _existed: Bool = false
-    var _overBudgetChars: Int32 = 0
-    var _resource: Agentre_Wire_CtlResource? = nil
-
-      // This property is used as the initial default value for new instances of the type.
-      // The type itself is protecting the reference to its storage via CoW semantics.
-      // This will force a copy to be made of this reference when the first mutation occurs;
-      // hence, it is safe to mark this as `nonisolated(unsafe)`.
-      static nonisolated(unsafe) let defaultInstance = _StorageClass()
-
-    private init() {}
-
-    init(copying source: _StorageClass) {
-      _id = source._id
-      _name = source._name
-      _changes = source._changes
-      _existed = source._existed
-      _overBudgetChars = source._overBudgetChars
-      _resource = source._resource
-    }
-  }
-
-  fileprivate mutating func _uniqueStorage() -> _StorageClass {
-    if !isKnownUniquelyReferenced(&_storage) {
-      _storage = _StorageClass(copying: _storage)
-    }
-    return _storage
-  }
-
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    _ = _uniqueStorage()
-    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
-      while let fieldNumber = try decoder.nextFieldNumber() {
-        // The use of inline closures is to circumvent an issue where the compiler
-        // allocates stack space for every case branch when no optimizations are
-        // enabled. https://github.com/apple/swift-protobuf/issues/1034
-        switch fieldNumber {
-        case 1: try { try decoder.decodeSingularInt64Field(value: &_storage._id) }()
-        case 2: try { try decoder.decodeSingularStringField(value: &_storage._name) }()
-        case 3: try { try decoder.decodeRepeatedMessageField(value: &_storage._changes) }()
-        case 4: try { try decoder.decodeSingularBoolField(value: &_storage._existed) }()
-        case 5: try { try decoder.decodeSingularInt32Field(value: &_storage._overBudgetChars) }()
-        case 6: try { try decoder.decodeSingularMessageField(value: &_storage._resource) }()
-        default: break
-        }
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularInt64Field(value: &self.id) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 3: try { try decoder.decodeRepeatedMessageField(value: &self.changes) }()
+      case 4: try { try decoder.decodeSingularBoolField(value: &self.existed) }()
+      case 5: try { try decoder.decodeSingularInt32Field(value: &self.overBudgetChars) }()
+      case 6: try { try decoder.decodeSingularMessageField(value: &self._resource) }()
+      default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every if/case branch local when no optimizations
-      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-      // https://github.com/apple/swift-protobuf/issues/1182
-      if _storage._id != 0 {
-        try visitor.visitSingularInt64Field(value: _storage._id, fieldNumber: 1)
-      }
-      if !_storage._name.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._name, fieldNumber: 2)
-      }
-      if !_storage._changes.isEmpty {
-        try visitor.visitRepeatedMessageField(value: _storage._changes, fieldNumber: 3)
-      }
-      if _storage._existed != false {
-        try visitor.visitSingularBoolField(value: _storage._existed, fieldNumber: 4)
-      }
-      if _storage._overBudgetChars != 0 {
-        try visitor.visitSingularInt32Field(value: _storage._overBudgetChars, fieldNumber: 5)
-      }
-      try { if let v = _storage._resource {
-        try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
-      } }()
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if self.id != 0 {
+      try visitor.visitSingularInt64Field(value: self.id, fieldNumber: 1)
     }
+    if !self.name.isEmpty {
+      try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
+    }
+    if !self.changes.isEmpty {
+      try visitor.visitRepeatedMessageField(value: self.changes, fieldNumber: 3)
+    }
+    if self.existed != false {
+      try visitor.visitSingularBoolField(value: self.existed, fieldNumber: 4)
+    }
+    if self.overBudgetChars != 0 {
+      try visitor.visitSingularInt32Field(value: self.overBudgetChars, fieldNumber: 5)
+    }
+    try { if let v = self._resource {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
+    } }()
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Agentre_Wire_CtlWriteResponse, rhs: Agentre_Wire_CtlWriteResponse) -> Bool {
-    if lhs._storage !== rhs._storage {
-      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
-        let _storage = _args.0
-        let rhs_storage = _args.1
-        if _storage._id != rhs_storage._id {return false}
-        if _storage._name != rhs_storage._name {return false}
-        if _storage._changes != rhs_storage._changes {return false}
-        if _storage._existed != rhs_storage._existed {return false}
-        if _storage._overBudgetChars != rhs_storage._overBudgetChars {return false}
-        if _storage._resource != rhs_storage._resource {return false}
-        return true
-      }
-      if !storagesAreEqual {return false}
-    }
+    if lhs.id != rhs.id {return false}
+    if lhs.name != rhs.name {return false}
+    if lhs.changes != rhs.changes {return false}
+    if lhs.existed != rhs.existed {return false}
+    if lhs.overBudgetChars != rhs.overBudgetChars {return false}
+    if lhs._resource != rhs._resource {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

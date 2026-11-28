@@ -20,7 +20,7 @@ func RunRequestToProto(value wire.RunParams) (*agentrewire.RuntimeRunRequest, er
 	if err != nil {
 		return nil, err
 	}
-	out := &agentrewire.RuntimeRunRequest{Backend: BackendToProto(backend), AgentId: value.AgentID, ConversationId: value.ConversationID, PeerFingerprint: string(value.PeerFingerprint), Cwd: value.Cwd, Title: value.Title, AgentSyncId: value.AgentSyncID, ProjectSyncId: value.ProjectSyncID, SystemPrompt: value.SystemPrompt, ProviderSessionId: value.ProviderSessionID, FreshSession: value.FreshSession, UserText: value.UserText, Compact: value.Compact, ForkAnchor: value.ForkAnchor, PermissionMode: value.PermissionMode, CollaborationMode: value.CollaborationMode, EnabledPlugins: value.EnabledPlugins, LlmProviderKey: value.LLMProviderKey, LlmModelKey: value.LLMModelKey, ReasoningEffort: value.ReasoningEffort, CliModelMode: value.CLIModelMode, CliModel: value.CLIModel, SourceDevice: string(value.SourceDevice), SourceDeviceName: value.SourceDeviceName, DesktopCtlToken: value.DesktopCtlToken, DesktopSessionId: value.DesktopSessionID, EngineProfileSyncId: value.EngineProfileSyncID}
+	out := &agentrewire.RuntimeRunRequest{AgentId: value.AgentID, ConversationId: value.ConversationID, PeerFingerprint: string(value.PeerFingerprint), Cwd: value.Cwd, Title: value.Title, AgentSyncId: value.AgentSyncID, ProjectSyncId: value.ProjectSyncID, SystemPrompt: value.SystemPrompt, ProviderSessionId: value.ProviderSessionID, FreshSession: value.FreshSession, UserText: value.UserText, Compact: value.Compact, ForkAnchor: value.ForkAnchor, PermissionMode: value.PermissionMode, CollaborationMode: value.CollaborationMode, EnabledPlugins: value.EnabledPlugins, LlmProviderKey: value.LLMProviderKey, LlmModelKey: value.LLMModelKey, ReasoningEffort: value.ReasoningEffort, CliModelMode: value.CLIModelMode, CliModel: value.CLIModel, SourceDevice: string(value.SourceDevice), SourceDeviceName: value.SourceDeviceName, DesktopCtlToken: value.DesktopCtlToken, DesktopSessionId: value.DesktopSessionID, EngineProfileSyncId: value.EngineProfileSyncID}
 	out.UserBlocks = blocksToProto(value.UserBlocks)
 	for _, message := range value.History {
 		out.History = append(out.History, &agentrewire.HistoryMessage{Role: message.Role, Blocks: blocksToProto(message.Blocks)})
@@ -28,38 +28,43 @@ func RunRequestToProto(value wire.RunParams) (*agentrewire.RuntimeRunRequest, er
 	for _, server := range value.MCPServers {
 		out.McpServers = append(out.McpServers, &agentrewire.MCPServer{Name: server.Name, Url: server.URL, Headers: server.Headers, Tools: append([]string(nil), server.Tools...)})
 	}
-	if value.EngineProfileID > 0 && backend != nil {
-		out.EngineProfile = engineProfileToProto(value.EngineProfileID, backend)
-		out.CliPath = backend.CLIPath
-	}
+	out.EngineProfile, out.CliPath = engineProfileToProto(value.EngineProfileID, backend)
 	return out, nil
 }
 
-// engineProfileToProto 把这一轮的引擎配置视图（配置摊成的后端，设置是本轮有效值）翻成线上
-// 的引擎配置：不带设备，CLI 路径单列在请求上。
-func engineProfileToProto(id int64, v *agent_backend_entity.AgentBackend) *agentrewire.EngineProfile {
-	return &agentrewire.EngineProfile{Id: id, SyncId: v.SyncID, Type: v.Type, Name: v.Name, LlmProviderKey: v.LLMProviderKey, LlmModelKey: v.LLMModelKey, ModelRoutes: v.ModelRoutes, Sandbox: v.Sandbox, Approval: v.Approval, EnvJson: v.EnvJSON, ReasoningEffort: v.ReasoningEffort, DefaultPermissionMode: v.DefaultPermissionMode, DefaultModel: v.DefaultModel, AcpCommand: v.ACPCommand, AcpArgs: v.ACPArgs}
+// engineProfileToProto 把一条会话的引擎配置视图（配置摊成的后端，设置是本轮有效值）翻成线上
+// 的引擎配置：不带设备，CLI 路径单列在请求上。没有视图就两样都没有。run 与 goal 共用这一份。
+func engineProfileToProto(id int64, v *agent_backend_entity.AgentBackend) (*agentrewire.EngineProfile, string) {
+	if v == nil {
+		return nil, ""
+	}
+	return &agentrewire.EngineProfile{Id: id, SyncId: v.SyncID, Type: v.Type, Name: v.Name, LlmProviderKey: v.LLMProviderKey, LlmModelKey: v.LLMModelKey, ModelRoutes: v.ModelRoutes, Sandbox: v.Sandbox, Approval: v.Approval, EnvJson: v.EnvJSON, ReasoningEffort: v.ReasoningEffort, DefaultPermissionMode: v.DefaultPermissionMode, DefaultModel: v.DefaultModel, AcpCommand: v.ACPCommand, AcpArgs: v.ACPArgs}, v.CLIPath
 }
 
-// RunBackendFromProto 是执行端建这一轮后端的唯一入口：请求带了引擎配置就按它（加单列的 CLI
-// 路径）建 —— 视图不是 agent_backends 的一行、没有设备（就在执行它的这台上）；只带 backend
-// 的请求（浏览器派发、钉在旧后端行上的会话）照旧按 backend。
+// backendFromEngineProfile 是执行端按线上引擎配置（加单列的 CLI 路径）建后端的唯一一份：视图
+// 不是 agent_backends 的一行、没有设备（就在执行它的这台上）。没有引擎配置就建不出后端。
+func backendFromEngineProfile(engine *agentrewire.EngineProfile, cliPath string) *agent_backend_entity.AgentBackend {
+	if engine == nil {
+		return nil
+	}
+	return &agent_backend_entity.AgentBackend{Type: engine.GetType(), Name: engine.GetName(), LLMProviderKey: engine.GetLlmProviderKey(), LLMModelKey: engine.GetLlmModelKey(), CLIPath: cliPath, ModelRoutes: engine.GetModelRoutes(), Sandbox: engine.GetSandbox(), Approval: engine.GetApproval(), EnvJSON: engine.GetEnvJson(), ReasoningEffort: engine.GetReasoningEffort(), DefaultPermissionMode: engine.GetDefaultPermissionMode(), DefaultModel: engine.GetDefaultModel(), ACPCommand: engine.GetAcpCommand(), ACPArgs: engine.GetAcpArgs(), SyncMeta: syncmeta_entity.SyncMeta{SyncID: engine.GetSyncId()}}
+}
+
+// RunBackendFromProto 是执行端建这一轮后端的唯一入口：按请求带的引擎配置（加单列的 CLI 路径）
+// 建；账号侧派发与浏览器续话送的是只有类型（与已知同步身份）的空壳，设置由执行端的账号快照
+// 补。请求不带引擎配置时返回 nil。
 func RunBackendFromProto(request *agentrewire.RuntimeRunRequest) *agent_backend_entity.AgentBackend {
 	if request == nil {
 		return nil
 	}
-	engine := request.GetEngineProfile()
-	if engine == nil {
-		return BackendFromProto(request.GetBackend())
-	}
-	return &agent_backend_entity.AgentBackend{Type: engine.GetType(), Name: engine.GetName(), LLMProviderKey: engine.GetLlmProviderKey(), LLMModelKey: engine.GetLlmModelKey(), CLIPath: request.GetCliPath(), ModelRoutes: engine.GetModelRoutes(), Sandbox: engine.GetSandbox(), Approval: engine.GetApproval(), EnvJSON: engine.GetEnvJson(), ReasoningEffort: engine.GetReasoningEffort(), DefaultPermissionMode: engine.GetDefaultPermissionMode(), DefaultModel: engine.GetDefaultModel(), ACPCommand: engine.GetAcpCommand(), ACPArgs: engine.GetAcpArgs(), SyncMeta: syncmeta_entity.SyncMeta{SyncID: engine.GetSyncId()}}
+	return backendFromEngineProfile(request.GetEngineProfile(), request.GetCliPath())
 }
 
 func RunRequestFromProto(value *agentrewire.RuntimeRunRequest) (wire.RunParams, error) {
 	if value == nil {
 		return wire.RunParams{}, fmt.Errorf("protowire: nil runtime run request")
 	}
-	backend, err := json.Marshal(BackendFromProto(value.GetBackend()))
+	backend, err := json.Marshal(RunBackendFromProto(value))
 	if err != nil {
 		return wire.RunParams{}, err
 	}
@@ -78,7 +83,8 @@ func GoalRequestToProto(value wire.GoalParams) (*agentrewire.RuntimeGoalRequest,
 	if err != nil {
 		return nil, err
 	}
-	return &agentrewire.RuntimeGoalRequest{ConversationId: value.ConversationID, PeerFingerprint: string(value.PeerFingerprint), AgentId: value.AgentID, AgentSyncId: value.AgentSyncID, ProviderSessionId: value.ProviderSessionID, Backend: BackendToProto(backend), Cwd: value.Cwd, Objective: value.Objective, Status: value.Status, TokenBudget: intPtrTo32(value.TokenBudget), LlmProviderKey: value.LLMProviderKey, LlmModelKey: value.LLMModelKey}, nil
+	engine, cliPath := engineProfileToProto(0, backend)
+	return &agentrewire.RuntimeGoalRequest{EngineProfile: engine, CliPath: cliPath, ConversationId: value.ConversationID, PeerFingerprint: string(value.PeerFingerprint), AgentId: value.AgentID, AgentSyncId: value.AgentSyncID, ProviderSessionId: value.ProviderSessionID, Cwd: value.Cwd, Objective: value.Objective, Status: value.Status, TokenBudget: intPtrTo32(value.TokenBudget), LlmProviderKey: value.LLMProviderKey, LlmModelKey: value.LLMModelKey}, nil
 }
 
 func GoalRequestFromProto(value *agentrewire.RuntimeGoalRequest) (wire.GoalParams, error) {
@@ -86,14 +92,14 @@ func GoalRequestFromProto(value *agentrewire.RuntimeGoalRequest) (wire.GoalParam
 		return wire.GoalParams{}, fmt.Errorf("protowire: nil runtime goal request")
 	}
 	var backend json.RawMessage
-	if value.Backend != nil {
-		encoded, err := json.Marshal(BackendFromProto(value.Backend))
+	if b := backendFromEngineProfile(value.GetEngineProfile(), value.GetCliPath()); b != nil {
+		encoded, err := json.Marshal(b)
 		if err != nil {
 			return wire.GoalParams{}, err
 		}
 		backend = encoded
 	}
-	return wire.GoalParams{ConversationID: value.GetConversationId(), PeerFingerprint: devicefp.Initiator(value.GetPeerFingerprint()), AgentID: value.GetAgentId(), AgentSyncID: value.GetAgentSyncId(), ProviderSessionID: value.GetProviderSessionId(), Backend: backend, Cwd: value.GetCwd(), Objective: value.Objective, Status: value.Status, TokenBudget: int32PtrToInt(value.TokenBudget), LLMProviderKey: value.GetLlmProviderKey(), LLMModelKey: value.GetLlmModelKey()}, nil
+	return wire.GoalParams{Backend: backend, ConversationID: value.GetConversationId(), PeerFingerprint: devicefp.Initiator(value.GetPeerFingerprint()), AgentID: value.GetAgentId(), AgentSyncID: value.GetAgentSyncId(), ProviderSessionID: value.GetProviderSessionId(), Cwd: value.GetCwd(), Objective: value.Objective, Status: value.Status, TokenBudget: int32PtrToInt(value.TokenBudget), LLMProviderKey: value.GetLlmProviderKey(), LLMModelKey: value.GetLlmModelKey()}, nil
 }
 
 func GoalResponseFromProto(value *agentrewire.RuntimeGoalResponse) *agentruntime.Goal {
@@ -143,24 +149,6 @@ func int32PtrToInt(v *int32) *int {
 	return &x
 }
 
-// BackendToProto 把一行 agent backend 翻上线。它导出是因为 goal / run 两条路径的
-// 请求都携带这一行,而这里是本仓唯一的领域值 ↔ protobuf 转换边界。
-func BackendToProto(v *agent_backend_entity.AgentBackend) *agentrewire.AgentBackend {
-	if v == nil {
-		return nil
-	}
-	return &agentrewire.AgentBackend{Id: v.ID, Type: v.Type, Name: v.Name, LlmProviderKey: v.LLMProviderKey, LlmModelKey: v.LLMModelKey, DeviceFingerprint: string(v.DeviceFingerprint), CliPath: v.CLIPath, ModelRoutes: v.ModelRoutes, Sandbox: v.Sandbox, Approval: v.Approval, EnvJson: v.EnvJSON, ReasoningEffort: v.ReasoningEffort, DefaultPermissionMode: v.DefaultPermissionMode, DefaultModel: v.DefaultModel, OpenclawGatewayUrl: v.OpenClawGatewayURL, OpenclawAgentId: v.OpenClawAgentID, OpenclawDefaultModel: v.OpenClawDefaultModel, OpenclawSessionMode: v.OpenClawSessionMode, AcpCommand: v.ACPCommand, AcpArgs: v.ACPArgs, Status: int32(v.Status), Createtime: v.Createtime, Updatetime: v.Updatetime, SyncId: v.SyncID, SyncAccountId: v.SyncAccountID, SyncVersion: v.SyncVersion, SyncUpdatedAt: v.SyncUpdatedAt, SyncOriginFingerprint: string(v.SyncOriginFingerprint), SyncDeletedAt: v.SyncDeletedAt}
-}
-
-// BackendFromProto 把线上那一行 agent backend 翻回实体。它与 BackendToProto 成对,
-// 是 run / goal 两条路径唯一的那一份,收端不经过 JSON 中转。
-func BackendFromProto(v *agentrewire.AgentBackend) *agent_backend_entity.AgentBackend {
-	if v == nil {
-		return nil
-	}
-	return &agent_backend_entity.AgentBackend{ID: v.GetId(), Type: v.GetType(), Name: v.GetName(), LLMProviderKey: v.GetLlmProviderKey(), LLMModelKey: v.GetLlmModelKey(), DeviceFingerprint: devicefp.Carrier(v.GetDeviceFingerprint()), CLIPath: v.GetCliPath(), ModelRoutes: v.GetModelRoutes(), Sandbox: v.GetSandbox(), Approval: v.GetApproval(), EnvJSON: v.GetEnvJson(), ReasoningEffort: v.GetReasoningEffort(), DefaultPermissionMode: v.GetDefaultPermissionMode(), DefaultModel: v.GetDefaultModel(), OpenClawGatewayURL: v.GetOpenclawGatewayUrl(), OpenClawAgentID: v.GetOpenclawAgentId(), OpenClawDefaultModel: v.GetOpenclawDefaultModel(), OpenClawSessionMode: v.GetOpenclawSessionMode(), ACPCommand: v.GetAcpCommand(), ACPArgs: v.GetAcpArgs(), Status: int(v.GetStatus()), Createtime: v.GetCreatetime(), Updatetime: v.GetUpdatetime(), SyncMeta: syncmeta_entity.SyncMeta{SyncID: v.GetSyncId(), SyncAccountID: v.GetSyncAccountId(), SyncVersion: v.GetSyncVersion(), SyncUpdatedAt: v.GetSyncUpdatedAt(), SyncOriginFingerprint: devicefp.LastWriter(v.GetSyncOriginFingerprint()), SyncDeletedAt: v.GetSyncDeletedAt()}}
-}
-
 // GoalRequestToDomain 把线上的 goal 请求翻成领域请求。SessionID 由宿主按自己的
 // 会话键规则补上 —— 那是宿主的进程内约定,不是线上契约。
 //
@@ -176,7 +164,7 @@ func GoalRequestToDomain(value *agentrewire.RuntimeGoalRequest) (agentruntime.Go
 		AgentSyncID:       value.GetAgentSyncId(),
 		ConversationID:    value.GetConversationId(),
 		ProviderSessionID: value.GetProviderSessionId(),
-		Backend:           BackendFromProto(value.GetBackend()),
+		Backend:           backendFromEngineProfile(value.GetEngineProfile(), value.GetCliPath()),
 		Cwd:               value.GetCwd(),
 		Objective:         value.Objective,
 		Status:            value.Status,

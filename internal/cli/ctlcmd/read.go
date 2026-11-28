@@ -179,7 +179,7 @@ func printTable(w io.Writer, header []string, rows [][]string) error {
 func tableHeader(kind agentrewire.CtlKind) []string {
 	switch kind {
 	case agentrewire.CtlKind_CTL_KIND_AGENT:
-		return []string{"ID", "NAME", "DEPARTMENT", "BACKENDS", "PINNED"}
+		return []string{"ID", "NAME", "DEPARTMENT", "ENGINE", "PINNED"}
 	case agentrewire.CtlKind_CTL_KIND_DEPARTMENT:
 		return []string{"ID", "NAME", "PARENT", "LEAD"}
 	case agentrewire.CtlKind_CTL_KIND_PROJECT:
@@ -223,7 +223,7 @@ func (c *catalog) row(r *agentrewire.CtlResource) []string {
 	case *agentrewire.CtlResource_Agent:
 		a := d.Agent
 		return []string{id, a.GetName(), c.label(agentrewire.CtlKind_CTL_KIND_DEPARTMENT, a.GetDepartmentId()),
-			strings.Join(c.labels(agentrewire.CtlKind_CTL_KIND_BACKEND, a.GetBackendIds()), ","), mark(a.GetPinned(), "yes")}
+			c.label(agentrewire.CtlKind_CTL_KIND_ENGINE, a.GetEngineId()), mark(a.GetPinned(), "yes")}
 	case *agentrewire.CtlResource_Department:
 		x := d.Department
 		return []string{id, x.GetName(), c.label(agentrewire.CtlKind_CTL_KIND_DEPARTMENT, x.GetParentId()),
@@ -303,15 +303,17 @@ type references struct {
 }
 
 type agentView struct {
-	ID          int64    `json:"id"`
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Department  string   `json:"department"`
-	Backends    []string `json:"backends"`
-	Pinned      bool     `json:"pinned"`
-	Color       string   `json:"color,omitempty"`
-	Icon        string   `json:"icon,omitempty"`
-	System      string   `json:"system,omitempty"`
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Department  string `json:"department"`
+	// Engine 是生效的引擎配置；EngineFollows = 它继承自部门链或账号默认，成员自己没有指定。
+	Engine        string `json:"engine"`
+	EngineFollows bool   `json:"engineFollows"`
+	Pinned        bool   `json:"pinned"`
+	Color         string `json:"color,omitempty"`
+	Icon          string `json:"icon,omitempty"`
+	System        string `json:"system,omitempty"`
 }
 
 type departmentView struct {
@@ -392,8 +394,8 @@ func (c *catalog) view(r *agentrewire.CtlResource, detail bool) any {
 		a := d.Agent
 		return agentView{ID: a.GetId(), Name: a.GetName(), Description: a.GetDescription(),
 			Department: c.path(agentrewire.CtlKind_CTL_KIND_DEPARTMENT, a.GetDepartmentId()),
-			Backends:   c.paths(agentrewire.CtlKind_CTL_KIND_BACKEND, a.GetBackendIds()), Pinned: a.GetPinned(),
-			Color: a.GetAvatarColor(), Icon: a.GetAvatarIcon(), System: a.GetSystemBadge()}
+			Engine:     c.path(agentrewire.CtlKind_CTL_KIND_ENGINE, a.GetEngineId()), EngineFollows: a.GetEngineFollows(),
+			Pinned: a.GetPinned(), Color: a.GetAvatarColor(), Icon: a.GetAvatarIcon(), System: a.GetSystemBadge()}
 	case *agentrewire.CtlResource_Department:
 		x := d.Department
 		return departmentView{ID: x.GetId(), Name: x.GetName(), Description: x.GetDescription(), Icon: x.GetIcon(),

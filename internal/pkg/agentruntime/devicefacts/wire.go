@@ -6,14 +6,14 @@ import (
 )
 
 // ToWire 把一份情况折成 device.facts 的应答。本机项目路径不上线:agentred 没有它,
-// 桌面端的那份另走 server 上报。原生登录方式(NativeLoginMethod)这条 RPC 还没有字段
-// 承载,直连读到的只有登录态;经 server 上报的那份 JSON 带着方式。
+// 桌面端的那份另走 server 上报。
 func ToWire(report syncwire.DeviceFactsReport) *agentrewire.DeviceFactsResponse {
 	out := &agentrewire.DeviceFactsResponse{CollectedAtMs: report.CollectedAt}
 	for _, rt := range report.Runtimes {
 		out.Runtimes = append(out.Runtimes, &agentrewire.DeviceRuntimeFact{
 			Runtime: rt.Runtime, Found: rt.Found, Version: rt.Version, Path: rt.Path,
 			MinimumVersion: rt.MinimumVersion, BelowMinimum: rt.BelowMinimum, NativeLogin: rt.NativeLogin,
+			NativeLoginMethod: rt.NativeLoginMethod,
 		})
 	}
 	for _, e := range report.ACPEngines {
@@ -45,6 +45,7 @@ func FromWire(resp *agentrewire.DeviceFactsResponse) syncwire.DeviceFactsReport 
 		out.Runtimes = append(out.Runtimes, syncwire.RuntimeFact{
 			Runtime: rt.GetRuntime(), Found: rt.GetFound(), Version: rt.GetVersion(), Path: rt.GetPath(),
 			MinimumVersion: rt.GetMinimumVersion(), BelowMinimum: rt.GetBelowMinimum(), NativeLogin: rt.GetNativeLogin(),
+			NativeLoginMethod: rt.GetNativeLoginMethod(),
 		})
 	}
 	for _, e := range resp.GetAcpEngines() {

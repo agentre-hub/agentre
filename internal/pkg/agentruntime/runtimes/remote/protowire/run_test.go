@@ -11,10 +11,13 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
 func TestRunParamsProtobufDomainRoundTrip(t *testing.T) {
-	backend := agent_backend_entity.AgentBackend{ID: 7, Type: "claudecode", Name: "remote", CLIPath: "/bin/claude", EnvJSON: `{"A":"B"}`, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "sync-backend", SyncVersion: 9}}
+	// Backend 是引擎配置摊成的视图：线上只有引擎配置 + 单列的 CLI 路径，所以往返的是视图带得
+	// 动的那些格（没有行号、同步版本与设备）。
+	backend := agent_backend_entity.AgentBackend{Type: "claudecode", Name: "remote", CLIPath: "/bin/claude", EnvJSON: `{"A":"B"}`, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "sync-backend"}}
 	backendJSON, err := json.Marshal(backend)
 	require.NoError(t, err)
 	want := wire.RunParams{ //nolint:gosec // G101: DesktopCtlToken is a credential-shaped round-trip fixture, not a real token.
@@ -29,6 +32,7 @@ func TestRunParamsProtobufDomainRoundTrip(t *testing.T) {
 		ReasoningEffort: "max",
 		// 桌面端签给本会话的 agrctl 会话级 token 与它绑定的桌面会话 id(spec 2026-09-22)。
 		DesktopCtlToken: "ctl-session-token", DesktopSessionID: 55,
+		EngineProfileID: 7,
 	}
 	pb, err := RunRequestToProto(want)
 	require.NoError(t, err)
@@ -42,8 +46,7 @@ func TestRunParamsProtobufDomainRoundTrip(t *testing.T) {
 
 // Given 这一轮跑在引擎配置上（RunParams 点名了配置 ID，Backend 是配置摊成的视图，带着这台
 // 目标设备上这种运行时的 CLI 路径），When 翻上线，Then runtime.run 带上引擎配置（设置与
-// 配置自己的同步身份，不带设备）与单列的 cli_path；旧的 backend 那一格照旧填着（协议切换前
-// 只认它的执行端照常能跑）；翻回来 EngineProfileID 不丢。
+// 配置自己的同步身份，不带设备）与单列的 cli_path；翻回来 EngineProfileID 不丢。
 func TestRunParamsProtobufCarriesEngineProfile(t *testing.T) {
 	view := agent_backend_entity.AgentBackend{
 		Type: "codex", Name: "Codex", LLMProviderKey: "prov-x", LLMModelKey: "model-x",
@@ -69,8 +72,6 @@ func TestRunParamsProtobufCarriesEngineProfile(t *testing.T) {
 	require.Equal(t, `{"A":"B"}`, engine.GetEnvJson())
 	require.Equal(t, "gpt-x", engine.GetDefaultModel())
 	require.Equal(t, "/opt/codex", pb.GetCliPath())
-	require.NotNil(t, pb.GetBackend(), "旧 backend 那一格在协议切换前照旧填着")
-	require.Equal(t, "profile-31", pb.GetBackend().GetSyncId())
 
 	got, err := RunRequestFromProto(pb)
 	require.NoError(t, err)
@@ -88,21 +89,32 @@ func TestRunParamsProtobufCarriesEngineProfile(t *testing.T) {
 	require.Zero(t, be.ID)
 }
 
-// Given 只带 backend、不带引擎配置的 runtime.run（浏览器派发 / 钉在旧后端行上的会话），Then
-// 执行端照旧按 backend 建这一轮。
-func TestRunBackendFromProtoFallsBackToBackend(t *testing.T) {
-	backend := agent_backend_entity.AgentBackend{ID: 7, Type: "claudecode", CLIPath: "/bin/claude", SyncMeta: syncmeta_entity.SyncMeta{SyncID: "sync-backend"}}
-	backendJSON, err := json.Marshal(backend)
+// Given 协议 0.10.0 之后 runtime.run 只剩引擎配置一条路（旧的 backend 那一格已删），
+// When  发起端的这一轮带着后端视图却没点名配置 ID，
+// Then  照样以引擎配置过线（ID 为 0），而不是什么都不带、让执行端读不出要跑什么。
+func TestRunParamsProtobufSendsTheViewAsAnEngineProfileWithoutAnID(t *testing.T) {
+	backendJSON, err := json.Marshal(agent_backend_entity.AgentBackend{Type: "claudecode", CLIPath: "/bin/claude", SyncMeta: syncmeta_entity.SyncMeta{SyncID: "sync-p"}})
 	require.NoError(t, err)
 	pb, err := RunRequestToProto(wire.RunParams{Backend: backendJSON, ConversationID: convID(42)})
 	require.NoError(t, err)
-	require.Nil(t, pb.GetEngineProfile())
+	require.NotNil(t, pb.GetEngineProfile())
+	require.Equal(t, "claudecode", pb.GetEngineProfile().GetType())
+	require.Equal(t, "sync-p", pb.GetEngineProfile().GetSyncId())
+	require.Zero(t, pb.GetEngineProfile().GetId())
+	require.Equal(t, "/bin/claude", pb.GetCliPath())
+}
 
-	be := RunBackendFromProto(pb)
+// Given 账号侧派发与浏览器续话只送一个引擎配置空壳（类型与已知的同步身份），
+// When  执行端建这一轮的后端，
+// Then  按空壳建（设置留给账号快照补）；不带引擎配置的请求建不出后端（nil）。
+func TestRunBackendFromProto_GivenAStubOrNoEngineProfile(t *testing.T) {
+	be := RunBackendFromProto(&agentrewire.RuntimeRunRequest{EngineProfile: &agentrewire.EngineProfile{Type: "codex", SyncId: "profile-9"}})
 	require.NotNil(t, be)
-	require.Equal(t, int64(7), be.ID)
-	require.Equal(t, "sync-backend", be.SyncID)
-	require.Equal(t, "/bin/claude", be.CLIPath)
+	require.Equal(t, "codex", be.Type)
+	require.Equal(t, "profile-9", be.SyncID)
+	require.Empty(t, be.CLIPath)
+
+	require.Nil(t, RunBackendFromProto(&agentrewire.RuntimeRunRequest{ConversationId: convID(42)}))
 	require.Nil(t, RunBackendFromProto(nil))
 }
 
@@ -132,25 +144,63 @@ func TestGoalParamsProtobufCarriesAgentSyncID(t *testing.T) {
 	require.Equal(t, want, got)
 }
 
-// TestBackendProtoRoundTripPreservesACPLaunchFields acp 后端的启动命令与附加 argv
-// 必须原样过 protobuf：daemon 只认 BackendFromProto 解出的那一行实体（handlers/
+// TestEngineProfileRoundTripPreservesACPLaunchFields acp 配置的启动命令与附加 argv
+// 必须原样过 protobuf：daemon 只认 RunBackendFromProto 解出的那一份（handlers/
 // runtime.go），这里漏一格，远端派发当场报 "backend has no acpCommand configured"。
-// 非 acp 后端往返后仍是零值，不凭空造出空 argv。
-func TestBackendProtoRoundTripPreservesACPLaunchFields(t *testing.T) {
-	acp := agent_backend_entity.AgentBackend{
-		ID: 11, Type: "acp", Name: "remote gemini",
+// 非 acp 配置往返后仍是零值，不凭空造出空 argv。
+func TestEngineProfileRoundTripPreservesACPLaunchFields(t *testing.T) {
+	landed := RunBackendFromProto(runRequestOf(t, agent_backend_entity.AgentBackend{
+		Type: "acp", Name: "remote gemini",
 		ACPCommand: "npx", ACPArgs: []string{"-y", "@agentclientprotocol/codex-acp"},
-	}
-	landed := BackendFromProto(BackendToProto(&acp))
+	}))
 	require.NotNil(t, landed)
 	require.Equal(t, "npx", landed.ACPCommand)
 	require.Equal(t, []string{"-y", "@agentclientprotocol/codex-acp"}, landed.ACPArgs)
 
-	other := agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode", Name: "no acp"}
-	zeroed := BackendFromProto(BackendToProto(&other))
+	zeroed := RunBackendFromProto(runRequestOf(t, agent_backend_entity.AgentBackend{Type: "claudecode", Name: "no acp"}))
 	require.NotNil(t, zeroed)
 	require.Empty(t, zeroed.ACPCommand)
 	require.Empty(t, zeroed.ACPArgs)
+}
+
+func runRequestOf(t *testing.T, view agent_backend_entity.AgentBackend) *agentrewire.RuntimeRunRequest {
+	t.Helper()
+	backendJSON, err := json.Marshal(view)
+	require.NoError(t, err)
+	pb, err := RunRequestToProto(wire.RunParams{Backend: backendJSON, ConversationID: convID(42), EngineProfileID: 11})
+	require.NoError(t, err)
+	return pb
+}
+
+// Given goal 请求与 runtime.run 共用同一个 CLI 会话池（启动期比对键要一致），
+// When  发起端带着这条会话的后端视图发 goal 请求，
+// Then  线上是同一种引擎配置 + 单列的 CLI 路径（旧的 backend 那一格已删），执行端按它建出
+//
+//	同样的后端；不带视图的请求（只寻址活着的会话）翻过来仍没有后端。
+func TestGoalRequestProtobufCarriesTheEngineProfile(t *testing.T) {
+	backendJSON, err := json.Marshal(agent_backend_entity.AgentBackend{Type: "codex", Name: "Codex", LLMProviderKey: "prov-x", CLIPath: "/opt/codex", ACPArgs: nil, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "profile-31"}})
+	require.NoError(t, err)
+	pb, err := GoalRequestToProto(wire.GoalParams{ConversationID: convID(42), Backend: backendJSON})
+	require.NoError(t, err)
+	require.Equal(t, "codex", pb.GetEngineProfile().GetType())
+	require.Equal(t, "profile-31", pb.GetEngineProfile().GetSyncId())
+	require.Equal(t, "prov-x", pb.GetEngineProfile().GetLlmProviderKey())
+	require.Equal(t, "/opt/codex", pb.GetCliPath())
+
+	req, err := GoalRequestToDomain(pb)
+	require.NoError(t, err)
+	require.NotNil(t, req.Backend)
+	require.Equal(t, "codex", req.Backend.Type)
+	require.Equal(t, "profile-31", req.Backend.SyncID)
+	require.Equal(t, "/opt/codex", req.Backend.CLIPath)
+
+	got, err := GoalRequestFromProto(pb)
+	require.NoError(t, err)
+	require.JSONEq(t, string(backendJSON), string(got.Backend))
+
+	bare, err := GoalRequestToDomain(&agentrewire.RuntimeGoalRequest{ConversationId: convID(42)})
+	require.NoError(t, err)
+	require.Nil(t, bare.Backend)
 }
 
 // Given 发起端派到另一台桌面端的新会话点名了「这次改用」的引擎配置（只知道它的账号级同步

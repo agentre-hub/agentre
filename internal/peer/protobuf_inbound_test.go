@@ -18,6 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
+	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
 type peerProtoPipe struct {
@@ -486,4 +487,32 @@ func TestProtobufInbound_Run_GivenHostNumberedTheUserMessage_ThenResponseCarries
 				"闸门要比的最低号必须一起交回去,否则带附件的那一轮游标推不动")
 		})
 	}
+}
+
+// Given 一台还停在上一代(0.9.x,引擎配置 / 设备解耦之前)的桌面端,
+// When  它向这台桌面端发起账号握手(桌面端 ↔ 桌面端),
+// Then  先于凭据核验以协议版本码拒绝,原话带上两个号;连接不留身份 —— 上一代派来的一轮
+//
+//	不带引擎配置,这一代读不出它要跑什么。
+func TestProtobufInboundRegistry_GivenADesktopFromThePreviousGeneration_ThenRefusesTheHandshakeWithTheProtocolVersionCode(t *testing.T) {
+	const previousGeneration = "0.9.0"
+	registry := NewProtobufInboundRegistry(ProtobufInboundDeps{})
+	clientTransport, serverTransport := peerProtoPipePair()
+	client := protorpc.NewConn(clientTransport, protorpc.NewRegistry())
+	server := protorpc.NewConn(serverTransport, registry)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go client.Serve(ctx)
+	go server.Serve(ctx)
+
+	_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT),
+		&agentrewire.AuthAccountRequest{Credential: "credential", ProtocolVersion: previousGeneration, MinSupportedProtocolVersion: previousGeneration},
+		func() *agentrewire.AuthAccountResponse { return &agentrewire.AuthAccountResponse{} })
+
+	var rpcErr *protorpc.Error
+	require.ErrorAs(t, err, &rpcErr)
+	require.Equal(t, rpcerror.CodeProtocolVersion, rpcErr.Code)
+	require.Contains(t, rpcErr.Message, previousGeneration)
+	require.Contains(t, rpcErr.Message, wireversion.Protocol)
+	require.False(t, server.Auth().Authenticated)
 }

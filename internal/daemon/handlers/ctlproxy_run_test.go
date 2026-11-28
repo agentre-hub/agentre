@@ -70,12 +70,12 @@ func TestRuntime_Run_GivenCtlSessions_ThenCLIGetsASessionTokenThatRoutesByOwners
 	// 与生产同形：带 agent sync id 的跨主机派发不带本地 agent id（remote.crossHostAgentID
 	// 把它置 0，浏览器派发同样是 0）。
 	_, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(71), AgentSyncId: "01HXAGENTSYNCID0000000000A", UserText: "desktop",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(71), AgentSyncId: "01HXAGENTSYNCID0000000000A", UserText: "desktop",
 		DesktopCtlToken: desktopToken, DesktopSessionId: 55,
 	})
 	require.NoError(t, err)
 	_, err = h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(72), AgentSyncId: "01HXAGENTSYNCID0000000000A", UserText: "console",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(72), AgentSyncId: "01HXAGENTSYNCID0000000000A", UserText: "console",
 	})
 	require.NoError(t, err)
 	_ = notif.waitFrames(t, 4) // 两轮各 turnStarted + runResultDone

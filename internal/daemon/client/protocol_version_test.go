@@ -208,3 +208,35 @@ func TestDialProtobuf_GivenPeerRefusesTheSubprotocol_WhenDialing_ThenFailsWithPr
 	assert.ErrorIs(t, err, ErrPeerProtocolUnsupported)
 	assert.NotErrorIs(t, err, ErrPeerProtocolVersionMismatch)
 }
+
+// Given 一台还停在上一代(0.9.x,引擎配置 / 设备解耦之前)的 agentred,
+// When  桌面端以 auth.connect / auth.account 握手,
+// Then  桌面端以版本不符的哨兵错误收场,并说出两个号 —— 上一代的 agentred 不认识按引擎配置
+//
+//	开的一轮,握手必须当场挡住,而不是等第一轮跑起来才报「后端没注册」。
+func TestAuth_GivenAnAgentredFromThePreviousGeneration_WhenTheDesktopHandshakes_ThenFailsWithVersionMismatch(t *testing.T) {
+	const previousGeneration = "0.9.0"
+	for name, call := range map[string]func(c *ProtobufClient) error{
+		"auth.connect": func(c *ProtobufClient) error {
+			_, err := c.AuthConnect(t.Context(), &agentrewire.AuthConnectRequest{DeviceFingerprint: "sha256:desktop", DeviceToken: "token"})
+			return err
+		},
+		"auth.account": func(c *ProtobufClient) error {
+			_, err := c.AuthAccount(t.Context(), &agentrewire.AuthAccountRequest{Credential: "token"})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			peer := newAuthPeer(t, replyWithVersion(previousGeneration))
+			c, err := DialProtobuf(t.Context(), Options{URL: peer.url()})
+			require.NoError(t, err)
+			defer func() { _ = c.Close() }()
+
+			err = call(c)
+			require.Error(t, err)
+			assert.ErrorIs(t, err, ErrPeerProtocolVersionMismatch)
+			assert.Contains(t, err.Error(), previousGeneration)
+			assert.Contains(t, err.Error(), wireversion.Protocol)
+		})
+	}
+}

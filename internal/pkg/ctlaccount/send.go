@@ -71,8 +71,6 @@ type session struct {
 	conn    *relaypeer.Conn
 	summary *agentrewire.SessionSummary
 	device  string
-	// deviceFP 是承载它的设备指纹（不知道时为空）。
-	deviceFP string
 }
 
 func (h *session) origin() string { return h.summary.GetPeerFingerprint() }
@@ -385,11 +383,11 @@ func (a *Client) startSession(ctx context.Context, in SendInput) (Reply, error) 
 	if title == "" {
 		title = deriveTitle(in.Text)
 	}
-	// 运行时类型暂时仍走旧的 backend 字段(协议切换前);这一轮跑哪份引擎配置由
-	// EngineProfileSyncId 指明,执行端据它从自己的账号快照补全供应商 / 模型 / 力度。
+	// 引擎配置只带运行时类型的空壳;这一轮跑哪份由 EngineProfileSyncId 指明,执行端据它从
+	// 自己的账号快照补全供应商 / 模型 / 力度。
 	req := &agentrewire.RuntimeRunRequest{
 		ConversationId: id, Title: title, AgentSyncId: agent.GetSyncId(), ProjectSyncId: projectSync,
-		Cwd: choice.Cwd, Backend: &agentrewire.AgentBackend{Type: choice.Runtime}, EngineProfileSyncId: choice.EngineSyncID,
+		Cwd: choice.Cwd, EngineProfile: &agentrewire.EngineProfile{Type: choice.Runtime}, EngineProfileSyncId: choice.EngineSyncID,
 	}
 	a.fillTurn(req, conn, in, model)
 	if choice.Kind == "agentred" && choice.Runtime == "piagent" {
@@ -528,7 +526,7 @@ func (a *Client) continueSession(ctx context.Context, in SendInput) (Reply, erro
 	// 请求上的值执行，不带就退回 agent 绑定，此前钉住的覆盖就在之后的轮次里丢了。
 	req := &agentrewire.RuntimeRunRequest{
 		ConversationId: s.GetConversationId(), PeerFingerprint: s.GetPeerFingerprint(), Cwd: s.GetCwd(), Title: s.GetTitle(),
-		AgentSyncId: s.GetAgentSyncId(), ProjectSyncId: s.GetProjectSyncId(), Backend: &agentrewire.AgentBackend{Type: s.GetBackendType()},
+		AgentSyncId: s.GetAgentSyncId(), ProjectSyncId: s.GetProjectSyncId(), EngineProfile: &agentrewire.EngineProfile{Type: s.GetBackendType()},
 		LlmProviderKey: s.GetProviderKey(), LlmModelKey: s.GetModelKey(),
 		CliModelMode: s.GetCliModelMode(), CliModel: s.GetCliModel(), ReasoningEffort: s.GetReasoningEffort(),
 	}
@@ -618,7 +616,7 @@ func (a *Client) openSession(ctx context.Context, id string) (*session, error) {
 			continue
 		}
 		if sum, err := summaryOf(ctx, conn, id); err == nil && sum != nil {
-			return &session{conn: conn, summary: sum, device: d.label(), deviceFP: d.Fingerprint}, nil
+			return &session{conn: conn, summary: sum, device: d.label()}, nil
 		}
 		_ = conn.Close()
 	}

@@ -31,9 +31,6 @@ type fakeRemoteCredentials struct {
 	statusReq  *agentrewire.BackendCredentialStatusRequest
 	statusResp *agentrewire.BackendCredentialStatusResponse
 
-	tokenReq *agentrewire.OpenClawTokenSetRequest
-	tokenErr error
-
 	providersReq  *agentrewire.HermesAuthProvidersRequest
 	providersResp *agentrewire.HermesAuthProvidersResponse
 
@@ -51,15 +48,6 @@ func (f *fakeRemoteCredentials) Status(_ context.Context, deviceID int64, reques
 	f.deviceIDs = append(f.deviceIDs, deviceID)
 	f.statusReq = request
 	return f.statusResp, nil
-}
-
-func (f *fakeRemoteCredentials) SetOpenClawToken(_ context.Context, deviceID int64, request *agentrewire.OpenClawTokenSetRequest) (*agentrewire.OpenClawTokenSetResponse, error) {
-	f.deviceIDs = append(f.deviceIDs, deviceID)
-	f.tokenReq = request
-	if f.tokenErr != nil {
-		return nil, f.tokenErr
-	}
-	return &agentrewire.OpenClawTokenSetResponse{TokenSaved: !request.GetClear()}, nil
 }
 
 func (f *fakeRemoteCredentials) HermesAuthProviders(_ context.Context, deviceID int64, request *agentrewire.HermesAuthProvidersRequest) (*agentrewire.HermesAuthProvidersResponse, error) {

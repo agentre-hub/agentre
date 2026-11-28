@@ -49,7 +49,7 @@ func TestAuthPair_GivenCallerAdvertisesTheSameProtocolVersion_WhenPairing_ThenAc
 // 它写死成字面量(推算出来的值会随 Protocol 一起漂),所以每次抬协议版本都要跟着抬 ——
 // 忘了抬就等于本 build 自己的版本,下面那条用例会从「拒绝」退化成同义反复,因此用例里
 // 先断言它确实不等于本 build 的号。
-const newerThanThisBuild = "0.10.0"
+const newerThanThisBuild = "0.11.0"
 
 // Given 一台比 daemon 新一档的桌面端,它出示的 min_supported 还能覆盖 daemon 的版本
 // (这正是从前的区间协商会放行的那一形态),When 它来配对,Then daemon 照样拒绝 ——
@@ -125,4 +125,44 @@ func TestAuthAccount_GivenCallerOmitsTheProtocolVersion_WhenAuthenticating_ThenR
 	require.ErrorAs(t, err, &rpcErr)
 	require.Equal(t, rpcerror.CodeProtocolVersion, rpcErr.Code)
 	require.Contains(t, rpcErr.Message, wireversion.MinSupported)
+}
+
+// previousGeneration 是引擎配置 / 设备解耦这一轮之前的协议号:那一代的桌面端还在
+// RuntimeRunRequest.backend 里交后端行,这一代的 agentred 已读不出它要跑什么。
+const previousGeneration = "0.9.0"
+
+// Given 一台还停在上一代(0.9.x)的桌面端或控制台,
+// When  它以设备 token(auth.connect)或账号凭据(auth.account,中继与控制台走这条)握手,
+// Then  agentred 以协议版本码拒绝,并在原话里带上两个号 —— 没有给上一代留的宽限窗口
+//
+//	(spec 2026-11-25「同步契约与协议」:MinSupported == Protocol)。
+func TestAuth_GivenADesktopFromThePreviousGeneration_WhenItHandshakes_ThenRefusedWithProtocolVersionCode(t *testing.T) {
+	calls := map[string]func(ctx context.Context, client *protorpc.Conn) error{
+		"auth.connect": func(ctx context.Context, client *protorpc.Conn) error {
+			_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_CONNECT),
+				&agentrewire.AuthConnectRequest{DeviceFingerprint: "device-1", DeviceToken: "token",
+					ProtocolVersion: previousGeneration, MinSupportedProtocolVersion: previousGeneration},
+				func() *agentrewire.AuthConnectResponse { return &agentrewire.AuthConnectResponse{} })
+			return err
+		},
+		"auth.account": func(ctx context.Context, client *protorpc.Conn) error {
+			_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT),
+				&agentrewire.AuthAccountRequest{Credential: "token",
+					ProtocolVersion: previousGeneration, MinSupportedProtocolVersion: previousGeneration},
+				func() *agentrewire.AuthAccountResponse { return &agentrewire.AuthAccountResponse{} })
+			return err
+		},
+	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			client, _, ctx := protobufHandshakeConns(t)
+			err := call(ctx, client)
+
+			var rpcErr *protorpc.Error
+			require.ErrorAs(t, err, &rpcErr)
+			require.Equal(t, rpcerror.CodeProtocolVersion, rpcErr.Code)
+			require.Contains(t, rpcErr.Message, previousGeneration)
+			require.Contains(t, rpcErr.Message, wireversion.Protocol)
+		})
+	}
 }

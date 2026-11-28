@@ -136,19 +136,19 @@ func (s *accountServer) PostRaw(_ context.Context, path string, body []byte) ([]
 }
 
 // modelCatalog is the account's resources as agrctl lists them: agent verifier
-// on backend cc-verify, provider relay-anthropic with its two models.
+// on engine profile cc-verify, provider relay-anthropic with its two models.
 type modelCatalog struct{}
 
 func (modelCatalog) items(kind agentrewire.CtlKind) []*agentrewire.CtlResource {
 	switch kind {
 	case agentrewire.CtlKind_CTL_KIND_AGENT:
 		return []*agentrewire.CtlResource{{Doc: &agentrewire.CtlResource_Agent{Agent: &agentrewire.CtlAgent{
-			Id: 1, Name: "verifier", SyncId: verifierSyncID, BackendIds: []int64{3},
+			Id: 1, Name: "verifier", SyncId: verifierSyncID, EngineId: 3,
 		}}}}
-	case agentrewire.CtlKind_CTL_KIND_BACKEND:
-		return []*agentrewire.CtlResource{{Doc: &agentrewire.CtlResource_Backend{Backend: &agentrewire.CtlBackend{
+	case agentrewire.CtlKind_CTL_KIND_ENGINE:
+		return []*agentrewire.CtlResource{{Doc: &agentrewire.CtlResource_Engine{Engine: &agentrewire.CtlEngine{
 			Id: 3, Name: "cc-verify", Type: "claudecode", ProviderId: 2, ModelId: 21, ReasoningEffort: "low",
-			SyncId: ccVerifySyncID, DeviceFingerprint: verifyBoxFP, Device: "verify-box",
+			SyncId: ccVerifySyncID,
 		}}}}
 	case agentrewire.CtlKind_CTL_KIND_PROVIDER:
 		return []*agentrewire.CtlResource{{Doc: &agentrewire.CtlResource_Provider{Provider: &agentrewire.CtlProvider{
@@ -192,8 +192,8 @@ func ctlResourceID(it *agentrewire.CtlResource) int64 {
 	switch {
 	case it.GetAgent() != nil:
 		return it.GetAgent().GetId()
-	case it.GetBackend() != nil:
-		return it.GetBackend().GetId()
+	case it.GetEngine() != nil:
+		return it.GetEngine().GetId()
 	case it.GetProvider() != nil:
 		return it.GetProvider().GetId()
 	case it.GetModel() != nil:
@@ -268,7 +268,7 @@ func TestDaemonAccountModel_GivenABackendWithAFixedModel_WhenSentWithoutOverride
 	assert.Equal(t, ranConfig{provider: "relay-anthropic", modelID: "claude-sonnet-5-5", effort: "low"}, rig.ran(t))
 	detail, err := rig.client.GetSession(rig.ctx, reply.ConversationID)
 	require.NoError(t, err)
-	assert.Equal(t, "claude-sonnet-5-5", detail.Model, "get session names the backend's fixed model the session follows")
+	assert.Equal(t, "claude-sonnet-5-5", detail.Model, "get session names the engine profile's fixed model the session follows")
 }
 
 // Given the same backend, When agrctl sends with --model and --effort, Then the

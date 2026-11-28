@@ -72,7 +72,7 @@ func (h *ctlHandler) planWrite(ctx context.Context, req *agentrewire.CtlWriteReq
 		}
 		plan.write.Cur = cur
 	}
-	fields := withoutRetiredFields(kind, req.GetFields())
+	fields := req.GetFields()
 	nm := h.newNamer(ctx)
 	change := &agentrewire.CtlChange{Op: op, Kind: kind, Id: req.GetId()}
 	if op == agentrewire.CtlOp_CTL_OP_DELETE {

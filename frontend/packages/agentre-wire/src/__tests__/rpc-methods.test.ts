@@ -29,7 +29,10 @@ describe("typed protobuf RPC methods", () => {
         .map((method) => method.id)
         .sort((a, b) => a - b),
     ).toEqual([
-      ...Array.from({ length: 51 }, (_, index) => index + 1),
+      // 41 (llm.upsert) is reserved since protocol 0.10.0.
+      ...Array.from({ length: 51 }, (_, index) => index + 1).filter(
+        (id) => id !== 41,
+      ),
       57,
       58,
       59,

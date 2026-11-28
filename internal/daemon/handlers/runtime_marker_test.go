@@ -17,7 +17,7 @@ func TestRuntime_Run_GivenConversationID_WhenExecuting_ThenRunRequestCarriesItFo
 	ctx, notif, h := setupRuntimeTestWithCLIOverlay(t, rt, func(string) (string, bool) { return "", false })
 	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
 
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(91)})
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(91)})
 	require.NoError(t, err)
 	_ = notif.waitFrames(t, 1)
 	rt.mu.Lock()
@@ -37,7 +37,7 @@ func TestRuntime_SetGoal_GivenConversationID_WhenExecuting_ThenGoalRequestCarrie
 	_, err := h.SetGoal(ctx, &agentrewire.RuntimeGoalRequest{
 		ConversationId: convID(92),
 		AgentId:        7,
-		Backend:        backendProto(t, agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex)}),
+		EngineProfile:  engineProfileProto(t, agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex)}),
 		Objective:      &objective,
 	})
 	require.NoError(t, err)

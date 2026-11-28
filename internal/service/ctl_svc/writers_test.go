@@ -100,24 +100,6 @@ func TestAgentWriter(t *testing.T) {
 		next.Name, next.Pinned = "reviewer-2", true
 		require.NoError(t, agentWriter{m.ports}.Update(ctx, Write{Cur: agentRes(agentDocFrom(item)), Next: agentRes(next)}))
 	})
-	// 执行目标随旧执行模型一并取消（spec 2026-11-25）：协议切换前旧客户端仍可能带上
-	// backendIds，它不再被翻译成任何服务调用。
-	t.Run("只带 backendIds → 什么都不写", func(t *testing.T) {
-		m := newMockPorts(t)
-		m.depts.EXPECT().Load(gomock.Any(), gomock.Any()).Return(org, nil)
-		next := agentDocFrom(item)
-		next.BackendIds = []int64{9, 5}
-		require.NoError(t, agentWriter{m.ports}.Update(ctx, Write{Cur: agentRes(agentDocFrom(item)), Next: agentRes(next)}))
-	})
-	t.Run("create → Create 不带执行目标；带 backendIds 也不补写", func(t *testing.T) {
-		m := newMockPorts(t)
-		created := &department_svc.AgentItem{ID: 30, Name: "new", DepartmentID: 2}
-		m.agents.EXPECT().Create(gomock.Any(), &agent_svc.CreateAgentRequest{Name: "new", DepartmentID: 2}).
-			Return(&agent_svc.CreateAgentResponse{Item: created}, nil)
-		id, err := agentWriter{m.ports}.Create(ctx, Write{Next: agentRes(&agentrewire.CtlAgent{Name: "new", DepartmentId: 2, BackendIds: []int64{5, 9}})})
-		require.NoError(t, err)
-		assert.Equal(t, int64(30), id)
-	})
 	t.Run("服务层拒绝原样上抛", func(t *testing.T) {
 		m := newMockPorts(t)
 		m.agents.EXPECT().Delete(gomock.Any(), &agent_svc.DeleteAgentRequest{ID: 12}).Return(nil, errors.New("系统 Agent 不能删除"))

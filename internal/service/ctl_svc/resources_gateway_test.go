@@ -24,7 +24,23 @@ func TestAgentDocFrom(t *testing.T) {
 	assert.Equal(t, &agentrewire.CtlAgent{
 		Id: 3, Name: "architect", Description: "d", DepartmentId: 2, Pinned: true,
 		AvatarColor: "blue", AvatarIcon: "bot", SystemBadge: "system",
-	}, got, "执行目标已取消：backendIds 恒为空")
+	}, got, "没有生效的引擎配置：engineId 为 0")
+}
+
+// Given 组织视图给出成员生效的引擎配置（成员自己指定的，或沿部门链 / 账号默认继承来的）
+// When 投影成 ctl 文档 Then engineId 是那份配置的 id（与 CtlEngine.id 同一套），engineFollows
+// 说它是不是继承来的。
+func TestAgentDocFrom_GivenAnEffectiveEngineThenEngineIDAndWhetherItIsInherited(t *testing.T) {
+	for source, follows := range map[string]bool{
+		department_svc.EngineSourceMember:         false,
+		department_svc.EngineSourceDepartment:     true,
+		department_svc.EngineSourceAccountDefault: true,
+	} {
+		got := agentDocFrom(&department_svc.AgentItem{ID: 3, Name: "architect",
+			EffectiveEngine: &department_svc.EffectiveEngineView{EngineProfileID: 31, EngineProfileName: "claude-main", Source: source}})
+		assert.Equal(t, int64(31), got.GetEngineId(), source)
+		assert.Equal(t, follows, got.GetEngineFollows(), source)
+	}
 }
 
 func TestDepartmentDocFrom(t *testing.T) {

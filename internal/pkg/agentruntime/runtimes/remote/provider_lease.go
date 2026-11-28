@@ -63,13 +63,9 @@ func runProviderKeys(request *agentrewire.RuntimeRunRequest) []string {
 		}
 	}
 	add(request.GetLlmProviderKey())
-	routes := request.GetBackend().GetModelRoutes()
-	add(request.GetBackend().GetLlmProviderKey())
-	if profile := request.GetEngineProfile(); profile != nil {
-		add(profile.GetLlmProviderKey())
-		routes = profile.GetModelRoutes()
-	}
-	if parsed, err := agent_backend_entity.ParseModelRoutes(routes); err == nil {
+	profile := request.GetEngineProfile()
+	add(profile.GetLlmProviderKey())
+	if parsed, err := agent_backend_entity.ParseModelRoutes(profile.GetModelRoutes()); err == nil {
 		for _, target := range parsed {
 			add(target.ProviderKey)
 		}

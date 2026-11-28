@@ -121,7 +121,7 @@ func isMethod(method string) func(notifyFrame) bool {
 func claudeRunRequest(t *testing.T, conversationID string) *agentrewire.RuntimeRunRequest {
 	t.Helper()
 	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
-	return &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: conversationID}
+	return &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: conversationID}
 }
 
 // Given 一条会话正在跑一轮, When 同一条连接或另一条连接(另一个对端)再来 runtime.run,

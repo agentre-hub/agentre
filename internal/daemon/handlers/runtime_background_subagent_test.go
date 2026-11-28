@@ -213,7 +213,7 @@ func runBackgroundAgentLaunchTurn(t *testing.T) *backgroundCardRig {
 	})
 	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
 	_, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(42), AgentId: 7, Cwd: "/tmp", UserText: "派个后台子代理",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(42), AgentId: 7, Cwd: "/tmp", UserText: "派个后台子代理",
 	})
 	require.NoError(t, err)
 	rig.launchID = rig.store.awaitFinished(t)

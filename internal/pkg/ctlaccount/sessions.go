@@ -1,7 +1,6 @@
 package ctlaccount
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -466,13 +465,12 @@ func (a *Client) GetSession(ctx context.Context, id string) (*SessionDetail, err
 		if err != nil {
 			return nil, a.ReachErr(err, h.device, id)
 		}
-		device, deviceFP := h.device, h.deviceFP
-		if device == "" || deviceFP == "" {
-			label, fp := a.savedDevice(ctx, id)
-			device, deviceFP = cmp.Or(device, label), cmp.Or(deviceFP, fp)
+		device := h.device
+		if device == "" {
+			device = a.deviceOf(ctx, id)
 		}
 		model := a.sessionModel(modelChoice{providerKey: s.GetProviderKey(), modelKey: s.GetModelKey(),
-			cliMode: s.GetCliModelMode(), cliModel: s.GetCliModel()}, s.GetAgentSyncId(), s.GetBackendType(), deviceFP)
+			cliMode: s.GetCliModelMode(), cliModel: s.GetCliModel()}, s.GetAgentSyncId(), s.GetBackendType())
 		n := len(p.GetToolPermissions()) + len(p.GetAskUserQuestions()) + len(p.GetApprovals())
 		who, whoKind := a.initiatorFields(ctx, h.origin())
 		return &SessionDetail{Initiator: who, InitiatorKind: whoKind, ID: id, Title: s.GetTitle(), Agent: nm.agent(s.GetAgentSyncId()), Project: nm.project(s.GetProjectSyncId()),
@@ -493,7 +491,7 @@ func (a *Client) GetSession(ctx context.Context, id string) (*SessionDetail, err
 		label, _ := deviceByFP(devices, row.DeviceFingerprint)
 		who, whoKind := a.initiatorOf(ctx, row.PeerFingerprint, devices)
 		model := a.sessionModel(modelChoice{providerKey: row.ProviderKey, modelKey: row.ModelKey,
-			cliMode: row.CLIModelMode, cliModel: row.CLIModel}, row.AgentSyncID, row.BackendType, row.DeviceFingerprint)
+			cliMode: row.CLIModelMode, cliModel: row.CLIModel}, row.AgentSyncID, row.BackendType)
 		return &SessionDetail{Initiator: who, InitiatorKind: whoKind, ID: id, Title: row.Title, Agent: nm.agent(row.AgentSyncID), Project: nm.project(row.ProjectSyncID),
 			Device: label, DeviceOffline: true, Backend: row.BackendType, Model: model, LastActivityAt: rfc3339Ms(row.LastMessageAt),
 			Status: sessionStatus(row.LifecycleState, row.WaitingForInput)}, nil
@@ -529,9 +527,9 @@ type modelChoice struct {
 }
 
 // sessionModel 是 get session 的 model：会话钉了 CLI 模型就是它；钉了固定模型就是那个模型 id；
-// 什么都没钉（跟随后端配置）就是后端的固定模型。钉了供应商默认或 CLI 自身默认时这里不知道
-// 是哪个，交回空串 —— 不猜。
-func (a *Client) sessionModel(c modelChoice, agentSyncID, backendType, deviceFP string) string {
+// 什么都没钉（跟随引擎配置）就是 agent 生效的引擎配置的固定模型。钉了供应商默认或 CLI 自身
+// 默认时这里不知道是哪个，交回空串 —— 不猜。
+func (a *Client) sessionModel(c modelChoice, agentSyncID, backendType string) string {
 	switch {
 	case c.cliMode == "fixed":
 		return c.cliModel
@@ -542,13 +540,13 @@ func (a *Client) sessionModel(c modelChoice, agentSyncID, backendType, deviceFP 
 	case c.providerKey != "":
 		return ""
 	}
-	return a.followedModelID(agentSyncID, backendType, deviceFP)
+	return a.followedModelID(agentSyncID, backendType)
 }
 
-// followedModelID 是一条没钉模型（跟随后端配置）的会话实际跑的固定模型 id：它那位 agent 的
-// 后端里，类型相同、跑在这台设备上的那一个（设备不知道时只认唯一同类型的那个）的固定模型。
-// 后端跟随供应商默认模型、找不到或认不出唯一一个时交回空串 —— 不猜。
-func (a *Client) followedModelID(agentSyncID, backendType, deviceFP string) string {
+// followedModelID 是一条没钉模型（跟随引擎配置）的会话实际跑的固定模型 id：它那位 agent 生效
+// 的引擎配置（CtlAgent.engine_id；引擎配置不分设备）的固定模型。配置跟随供应商默认模型、找
+// 不到，或者它的运行时不是这条会话的运行时（这条会话跑的不是它）时交回空串 —— 不猜。
+func (a *Client) followedModelID(agentSyncID, backendType string) string {
 	if agentSyncID == "" {
 		return ""
 	}
@@ -562,21 +560,11 @@ func (a *Client) followedModelID(agentSyncID, backendType, deviceFP string) stri
 			agent = it.GetAgent()
 		}
 	}
-	var match *agentrewire.CtlBackend
-	for _, id := range agent.GetBackendIds() {
-		b := a.cat.ByID(agentrewire.CtlKind_CTL_KIND_BACKEND, id).GetBackend()
-		if b == nil || b.GetType() != backendType || (deviceFP != "" && b.GetDeviceFingerprint() != deviceFP) {
-			continue
-		}
-		if match != nil {
-			return ""
-		}
-		match = b
-	}
-	if match.GetModelId() == 0 {
+	engine := a.cat.ByID(agentrewire.CtlKind_CTL_KIND_ENGINE, agent.GetEngineId()).GetEngine()
+	if engine == nil || engine.GetType() != backendType || engine.GetModelId() == 0 {
 		return ""
 	}
-	return a.cat.ByID(agentrewire.CtlKind_CTL_KIND_MODEL, match.GetModelId()).GetModel().GetModelId()
+	return a.cat.ByID(agentrewire.CtlKind_CTL_KIND_MODEL, engine.GetModelId()).GetModel().GetModelId()
 }
 
 // ─── pending / answer ───

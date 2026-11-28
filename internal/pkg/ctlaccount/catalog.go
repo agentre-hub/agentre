@@ -192,8 +192,6 @@ func KindName(kind agentrewire.CtlKind) string {
 		return "provider"
 	case agentrewire.CtlKind_CTL_KIND_MODEL:
 		return "model"
-	case agentrewire.CtlKind_CTL_KIND_BACKEND:
-		return "backend"
 	case agentrewire.CtlKind_CTL_KIND_ENGINE:
 		return "engine"
 	case agentrewire.CtlKind_CTL_KIND_MEMORY:
@@ -224,8 +222,6 @@ func DocOf(r *agentrewire.CtlResource) Doc {
 	case *agentrewire.CtlResource_Model:
 		// 模型对用户的名字是 ModelID；Key 是服务生成的 ModelKey（UUID），不参与定位。
 		return Doc{ID: d.Model.GetId(), Name: d.Model.GetModelId(), ProviderID: d.Model.GetProviderId()}
-	case *agentrewire.CtlResource_Backend:
-		return Doc{ID: d.Backend.GetId(), Name: d.Backend.GetName()}
 	case *agentrewire.CtlResource_Engine:
 		return Doc{ID: d.Engine.GetId(), Name: d.Engine.GetName()}
 	case *agentrewire.CtlResource_Memory:

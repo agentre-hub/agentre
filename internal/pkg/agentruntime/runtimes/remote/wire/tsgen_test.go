@@ -421,7 +421,8 @@ func tsHostMethodDecls() []tsHostMethodDecl {
 		{agentrewire.RpcMethod_RPC_METHOD_AUTH_DIRECT, ""},
 		{agentrewire.RpcMethod_RPC_METHOD_HEALTH_PING, "healthPing"},
 		{agentrewire.RpcMethod_RPC_METHOD_CLAUDE_CODE_USAGE, "claudeCodeUsage"},
-		{agentrewire.RpcMethod_RPC_METHOD_LLM_UPSERT, "llmUpsert"},
+		// 只有桌面端的 Go 侧(device_facts_svc)问已配对的 agentred,浏览器读 server 存的那份。
+		{agentrewire.RpcMethod_RPC_METHOD_DEVICE_FACTS, ""},
 		{agentrewire.RpcMethod_RPC_METHOD_SKILLS_LIST, "skillsList"},
 		{agentrewire.RpcMethod_RPC_METHOD_CLI_MODELS_LIST, "cliModelsList"},
 		{agentrewire.RpcMethod_RPC_METHOD_CLI_PROBE, "cliProbe"},

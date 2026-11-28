@@ -89,6 +89,10 @@ func TestPeer_GivenAMachineOnAnotherRelease_ThenOpenSaysWhichEndIsOlder(t *testi
 		"we refuse an older machine":  {&relaypeertest.Machine{Fingerprint: "sha256:old", Protocol: "0.0.1"}, StaleDevice},
 		"we refuse a newer machine":   {&relaypeertest.Machine{Fingerprint: "sha256:old", Protocol: "99.0.0"}, StaleSelf},
 		"a refusal we cannot read":    {&relaypeertest.Machine{Fingerprint: "sha256:old", RejectVersion: true, Protocol: "not-a-version"}, StaleUnknown},
+		// 引擎配置 / 设备解耦之前的上一代(spec 2026-11-25:MinSupported == Protocol,跨代对端
+		// 在握手期被拒,提示升级较旧的一端)。
+		"the previous generation refuses us": {&relaypeertest.Machine{Fingerprint: "sha256:old", RejectVersion: true, Protocol: "0.9.0"}, StaleDevice},
+		"we refuse the previous generation":  {&relaypeertest.Machine{Fingerprint: "sha256:old", Protocol: "0.9.0"}, StaleDevice},
 	} {
 		t.Run(name, func(t *testing.T) {
 			relay, srv := relayWith(t, "tok")

@@ -222,8 +222,8 @@ final class GoldenVectorTests: XCTestCase {
 
     private func checkRuntimeRunRequest() throws {
         try roundTrip("runtime-run-request", Agentre_Wire_RuntimeRunRequest.self) {
-            XCTAssertEqual($0.backend.type, "claudecode")
-            XCTAssertEqual($0.backend.id, 7)
+            XCTAssertEqual($0.engineProfile.type, "claudecode")
+            XCTAssertEqual($0.engineProfile.id, 7)
             XCTAssertEqual($0.agentID, 7)
             XCTAssertEqual($0.conversationID, "00000000-0000-7000-8000-000000000042")
             XCTAssertEqual($0.peerFingerprint, "fp-desktop")

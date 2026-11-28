@@ -116,7 +116,7 @@ func identify(credential string) string {
 }
 
 // syncIDs 给假执行者的数据集补上账号执行者要的同步标识（真 server 由 Ctl* 文档的 sync_id 给出）；
-// reviewer 有两档：笔记本上的 claude-local、build-box 上的 codex-remote。
+// (派发计划由假 server 的 dispatch-target 给出，不再从 agent 的执行目标推。)
 func (w *world) syncIDs() {
 	e := w.srv.exec
 	e.mu.Lock()
@@ -124,18 +124,12 @@ func (w *world) syncIDs() {
 	for _, it := range e.items[agentrewire.CtlKind_CTL_KIND_AGENT] {
 		a := it.GetAgent()
 		a.SyncId = "AG-" + itoa(a.GetId())
-		if a.GetName() == "reviewer" {
-			a.BackendIds = []int64{5, 9}
-		}
 	}
 	for _, it := range e.items[agentrewire.CtlKind_CTL_KIND_PROJECT] {
 		it.GetProject().SyncId = "PJ-" + itoa(it.GetProject().GetId())
 	}
 	for _, it := range e.items[agentrewire.CtlKind_CTL_KIND_PROVIDER] {
 		it.GetProvider().SyncId = "PV-" + itoa(it.GetProvider().GetId())
-	}
-	for _, it := range e.items[agentrewire.CtlKind_CTL_KIND_BACKEND] {
-		it.GetBackend().SyncId = "BE-" + itoa(it.GetBackend().GetId())
 	}
 	for _, it := range e.items[agentrewire.CtlKind_CTL_KIND_ENGINE] {
 		it.GetEngine().SyncId = "EN-" + itoa(it.GetEngine().GetId())
@@ -405,7 +399,7 @@ func (f *fakeAgentred) registry() *protorpc.Registry {
 					return nil, err
 				}
 				f.mu.Lock()
-				if s.summary.GetLifecycleState() == "running" && req.GetBackend().GetType() != "piagent" {
+				if s.summary.GetLifecycleState() == "running" && req.GetEngineProfile().GetType() != "piagent" {
 					f.mu.Unlock()
 					return nil, &rpcerror.Error{Code: rpcerror.CodeRuntimeSessionRunning, Message: "runtime: conversation is running a turn"}
 				}
@@ -416,7 +410,7 @@ func (f *fakeAgentred) registry() *protorpc.Registry {
 				}
 				s = &fakeSession{owner: caller(ctx), summary: &agentrewire.SessionSummary{ConversationId: req.GetConversationId(),
 					PeerFingerprint: origin, AgentSyncId: req.GetAgentSyncId(), Title: req.GetTitle(), Cwd: req.GetCwd(),
-					ProjectSyncId: req.GetProjectSyncId(), BackendType: req.GetBackend().GetType()}}
+					ProjectSyncId: req.GetProjectSyncId(), BackendType: req.GetEngineProfile().GetType()}}
 				f.sessions[req.GetConversationId()] = s
 			}
 			s.summary.LifecycleState = "running"
@@ -430,7 +424,7 @@ func (f *fakeAgentred) registry() *protorpc.Registry {
 				go onRun(req)
 			}
 			resp := &agentrewire.RuntimeRunResponse{ConversationId: req.GetConversationId()}
-			if req.GetBackend().GetType() == "piagent" {
+			if req.GetEngineProfile().GetType() == "piagent" {
 				resp.ProviderSessionId = "pi-" + itoa(int64(n))
 				if req.GetProviderSessionId() != "" {
 					resp.ProviderSessionId = req.GetProviderSessionId()

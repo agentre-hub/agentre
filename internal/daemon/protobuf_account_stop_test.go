@@ -112,7 +112,7 @@ func (r *stopRig) sendAndHangUp(t *testing.T, n int64) (string, int64) {
 	conv := convID(n)
 	conn := openAs(t, r.scopeRig, "cli-credential")
 	_, err := wirecall.RuntimeRun(r.ctx, conn, &agentrewire.RuntimeRunRequest{
-		ConversationId: conv, Cwd: t.TempDir(), UserText: "write me a long essay", Backend: &agentrewire.AgentBackend{Type: "claudecode"},
+		ConversationId: conv, Cwd: t.TempDir(), UserText: "write me a long essay", EngineProfile: &agentrewire.EngineProfile{Type: "claudecode"},
 	})
 	require.NoError(t, err)
 	var sid int64

@@ -46,7 +46,7 @@ func TestRuntime_AdoptDoesNotSilenceTheTurnAlreadyStreaming(t *testing.T) {
 	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId: convID(91),
 		Cwd:            "/tmp",
 		UserText:       "看看目录",

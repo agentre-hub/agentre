@@ -70,10 +70,10 @@ func TestList_GivenAgentsWhenListedThenTableStartsWithIDAndShowsNamesNotIDs(t *t
 	r := runWith([]string{"list", "agents"}, envFor(srv, tok), term{})
 	wantCode(t, r, 0)
 	rows := tableRows(r.stdout)
-	if got := rows[0]; !slices.Equal(got, []string{"ID", "NAME", "DEPARTMENT", "BACKENDS", "PINNED"}) {
+	if got := rows[0]; !slices.Equal(got, []string{"ID", "NAME", "DEPARTMENT", "ENGINE", "PINNED"}) {
 		t.Fatalf("header = %v", got)
 	}
-	if got := rows[1]; !slices.Equal(got, []string{"3", "architect", "研发部", "claude-local", "yes"}) {
+	if got := rows[1]; !slices.Equal(got, []string{"3", "architect", "研发部", "claude-main", "yes"}) {
 		t.Fatalf("first row = %v", got)
 	}
 	if len(rows) != 4 {
@@ -323,12 +323,33 @@ func TestCreate_GivenDepartmentWithReferencesWhenCreatedThenResolvedIDsAndCreate
 	}
 }
 
-func TestCreate_GivenAgentWithRepeatedBackendThenAllExecTargetsInOrder(t *testing.T) {
+// 执行目标随旧执行模型取消（spec 2026-11-25 决策 15）：agent 不再有 --backend，给了是用法错误。
+func TestCreate_GivenTheRemovedBackendFlagThenUsageErrorAndNoWrite(t *testing.T) {
 	f, srv := newFakeExecutor(t, tok)
-	r := runWith([]string{"create", "agent", "--name", "helper", "--backend", "codex-remote", "--backend", "claude-local"}, envFor(srv, tok), term{})
-	wantCode(t, r, 0)
-	if got := f.onlyWrite(t).GetResource().GetAgent().GetBackendIds(); !slices.Equal(got, []int64{9, 5}) {
-		t.Fatalf("backendIds = %v, want [9 5]", got)
+	r := runWith([]string{"create", "agent", "--name", "helper", "--backend", "codex-main"}, envFor(srv, tok), term{})
+	wantCode(t, r, 2)
+	if f.writeCount() != 0 {
+		t.Fatal("no write must be sent")
+	}
+}
+
+// Given reviewer 自己没指定引擎配置（继承部门的 claude-main），architect 自己指定了 claude-main
+// When get agent Then engine 写生效的那份引擎配置的名字，engineFollows 说它是不是继承来的。
+func TestGet_GivenAgentsThenEngineIsTheEffectiveProfileAndWhetherItIsInherited(t *testing.T) {
+	_, srv := newFakeExecutor(t, tok)
+	for name, follows := range map[string]bool{"reviewer": true, "architect": false} {
+		r := runWith([]string{"get", "agent", name}, envFor(srv, tok), term{})
+		wantCode(t, r, 0)
+		var got struct {
+			Engine        string `json:"engine"`
+			EngineFollows bool   `json:"engineFollows"`
+		}
+		if err := json.Unmarshal([]byte(r.stdout), &got); err != nil {
+			t.Fatalf("stdout = %q: %v", r.stdout, err)
+		}
+		if got.Engine != "claude-main" || got.EngineFollows != follows {
+			t.Fatalf("%s: engine = %q follows = %v, want claude-main %v", name, got.Engine, got.EngineFollows, follows)
+		}
 	}
 }
 
@@ -957,7 +978,6 @@ func TestGet_GivenDigitOnlyNameThenLocatedByName(t *testing.T) {
 func TestWrite_GivenEmptyRepeatableReferenceThenUsageErrorAndNoWrite(t *testing.T) {
 	f, srv := newFakeExecutor(t, tok)
 	for _, args := range [][]string{
-		{"create", "agent", "--name", "h", "--backend="},
 		{"update", "project", "agentre", "--add-member="},
 		{"update", "project", "agentre", "--remove-member="},
 	} {

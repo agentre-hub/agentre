@@ -188,7 +188,9 @@ func Contract() []Requirement {
 			"remote_device_svc/dial.go:164 来自账号的直连行出示本地直连凭据"},
 		{agentrewire.RpcMethod_RPC_METHOD_HEALTH_PING, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote_device_watcher_svc/watcher.go:188"},
 		{agentrewire.RpcMethod_RPC_METHOD_CLAUDE_CODE_USAGE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "internal/app/cc_usage.go:60"},
-		{agentrewire.RpcMethod_RPC_METHOD_LLM_UPSERT, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote_device_svc/conn_pool.go:154"},
+		// 设备情况:未登录(或要即时答案)的桌面端直接问一台已配对的 agentred;桌面端自己的
+		// 设备情况本机就有,登录后两类设备都只经账号服务器上报,所以没有调用方会问桌面端。
+		{agentrewire.RpcMethod_RPC_METHOD_DEVICE_FACTS, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "device_facts_svc/remote.go:42"},
 		{agentrewire.RpcMethod_RPC_METHOD_SKILLS_LIST, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "agent_backend_svc/remote_skills.go:49"},
 		{agentrewire.RpcMethod_RPC_METHOD_CLI_PROBE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "agent_backend_svc/remote_cli.go:81"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SET_CLI_MODEL, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote.Runtime.SetCLIModel:已附着会话的即时切换"},
@@ -217,7 +219,8 @@ func Contract() []Requirement {
 		// 而设备表里两种 kind 混在一起,所以这一族两侧都必须答得出。
 		{agentrewire.RpcMethod_RPC_METHOD_BACKEND_CREDENTIAL_STATUS, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
 			"规格 2026-09-17-device-local-backend-credentials「设备操作」:编辑器打开时向绑定设备查询凭据状态;enginePorts.ts:435 按指纹拨号不筛 kind"},
-		{agentrewire.RpcMethod_RPC_METHOD_OPENCLAW_TOKEN_SET, []Caller{CallerConsole, CallerDesktopToAgentred}, both, "同 status"},
+		// 桌面端不再向设备推 OpenClaw token(OpenClaw 不在 agentred 上跑),只剩控制台这一个调用方。
+		{agentrewire.RpcMethod_RPC_METHOD_OPENCLAW_TOKEN_SET, []Caller{CallerConsole}, both, "同 status"},
 		{agentrewire.RpcMethod_RPC_METHOD_HERMES_AUTH_PROVIDERS, []Caller{CallerConsole, CallerDesktopToAgentred}, both, "同 status"},
 		{agentrewire.RpcMethod_RPC_METHOD_HERMES_LOGIN, []Caller{CallerConsole, CallerDesktopToAgentred}, both, "同 status"},
 		{agentrewire.RpcMethod_RPC_METHOD_HERMES_LOGOUT, []Caller{CallerConsole, CallerDesktopToAgentred}, both, "同 status"},

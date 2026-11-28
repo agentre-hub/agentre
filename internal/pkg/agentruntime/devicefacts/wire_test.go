@@ -12,12 +12,14 @@ import (
 )
 
 // Given agentred 采到一份情况,When 经 device.facts 交给直连的桌面端,
-// Then 桌面端解回来的与 agentred 上报给 server 的是同一份(本机项目路径除外:agentred 没有)。
+// Then 桌面端解回来的与 agentred 上报给 server 的是同一份 —— 包括原生登录的方式(本机项目
+// 路径除外:agentred 没有)。
 func TestWire_GivenAReport_WhenSentOverDeviceFacts_ThenTheDesktopReadsTheSameFacts(t *testing.T) {
 	report := syncwire.DeviceFactsReport{
 		CollectedAt: 1700000000000,
 		Runtimes: []syncwire.RuntimeFact{
-			{Runtime: "codex", Found: true, Version: "0.46.0", Path: "/bin/codex", NativeLogin: syncwire.NativeLoginLoggedOut},
+			{Runtime: "codex", Found: true, Version: "0.46.0", Path: "/bin/codex", NativeLogin: syncwire.NativeLoginLoggedIn, NativeLoginMethod: syncwire.NativeLoginMethodChatGPT},
+			{Runtime: "claudecode", Found: true, Version: "2.1.3", Path: "/bin/claude", NativeLogin: syncwire.NativeLoginLoggedOut},
 			{Runtime: "antigravity", Found: true, Version: "1.4", MinimumVersion: "1.5", BelowMinimum: true},
 		},
 		ACPEngines: []syncwire.ACPEngineFact{{EngineSyncID: "a", Resolvable: true}},

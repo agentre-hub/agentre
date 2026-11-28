@@ -118,7 +118,6 @@ export const agentredAnsweredMethods: readonly string[] = [
   "authConnect",
   "healthPing",
   "claudeCodeUsage",
-  "llmUpsert",
   "skillsList",
   "cliProbe",
   "runtimeSetCLIModel",

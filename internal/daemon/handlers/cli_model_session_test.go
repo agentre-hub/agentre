@@ -29,7 +29,7 @@ func TestRuntimeCLIModel(t *testing.T) {
 		for _, choice := range [][2]string{{"fixed", "sonnet"}, {"cli-default", ""}, {"", ""}} {
 			rt := &fullRT{}
 			ctx, _, _, _, h := setupRuntimeTest(t, rt)
-			_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{ConversationId: convID(8), Backend: &agentrewire.AgentBackend{Type: "claudecode", DefaultModel: "opus"}, CliModelMode: choice[0], CliModel: choice[1]})
+			_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{ConversationId: convID(8), EngineProfile: &agentrewire.EngineProfile{Type: "claudecode", DefaultModel: "opus"}, CliModelMode: choice[0], CliModel: choice[1]})
 			require.NoError(t, err)
 			rt.mu.Lock()
 			req := rt.runReqs[0].req

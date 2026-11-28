@@ -25,13 +25,6 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
-// errLLMUpsertRemoved answers the retired llm.upsert: provider keys no longer
-// reach agentred's disk from a desktop.
-var errLLMUpsertRemoved = &rpcerror.Error{
-	Code:    rpcerror.CodeInvalidParams,
-	Message: "llm.upsert no longer accepts providers: account keys are leased on demand; add a local provider with `agentred llm add`",
-}
-
 func protobufError(err error) error {
 	if err == nil {
 		return nil
@@ -184,17 +177,6 @@ func (d *Daemon) registerProtobufMethods() {
 		})
 
 	llmHandlers := handlers.NewLLMHandlers(d.state)
-	// llm.upsert 曾把桌面端的供应商连同 key 推进这台 agentred 的盘(「同步到设备」)。那条路
-	// 取消了:账号供应商的 key 只经租约在内存里拿,本机供应商走 `agentred llm add`(本地
-	// IPC)。方法本身留着直到协议切换,任何请求一律拒绝,不再落任何东西。
-	protorpc.RegisterMethod(d.protobufRegistry, uint32(agentrewire.RpcMethod_RPC_METHOD_LLM_UPSERT),
-		func() *agentrewire.LLMUpsertRequest { return &agentrewire.LLMUpsertRequest{} },
-		func(ctx context.Context, _ *agentrewire.LLMUpsertRequest) (*agentrewire.LLMUpsertResponse, error) {
-			if err := requireProtobufAuth(ctx); err != nil {
-				return nil, err
-			}
-			return nil, protobufError(errLLMUpsertRemoved)
-		})
 	protorpc.RegisterMethod(d.protobufRegistry, uint32(agentrewire.RpcMethod_RPC_METHOD_LLM_DELETE),
 		func() *agentrewire.LLMDeleteRequest { return &agentrewire.LLMDeleteRequest{} },
 		func(ctx context.Context, request *agentrewire.LLMDeleteRequest) (*agentrewire.LLMDeleteResponse, error) {

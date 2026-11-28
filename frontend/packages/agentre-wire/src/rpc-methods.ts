@@ -376,12 +376,6 @@ export const rpcMethods = {
     pb.AuthRevokeRequestSchema,
     pb.AuthRevokeResponseSchema,
   ),
-  llmUpsert: method(
-    "llmUpsert",
-    41,
-    pb.LLMUpsertRequestSchema,
-    pb.LLMUpsertResponseSchema,
-  ),
   llmDelete: method(
     "llmDelete",
     42,

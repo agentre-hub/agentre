@@ -48,9 +48,6 @@ var LLMDelete = Define[*agentrewire.LLMDeleteRequest](agentrewire.RpcMethod_RPC_
 var LLMList = Define[*agentrewire.LLMListRequest](agentrewire.RpcMethod_RPC_METHOD_LLM_LIST,
 	func() *agentrewire.LLMListResponse { return &agentrewire.LLMListResponse{} })
 
-var LLMUpsert = Define[*agentrewire.LLMUpsertRequest](agentrewire.RpcMethod_RPC_METHOD_LLM_UPSERT,
-	func() *agentrewire.LLMUpsertResponse { return &agentrewire.LLMUpsertResponse{} })
-
 var SkillCatalog = Define[*agentrewire.SkillCatalogRequest](agentrewire.RpcMethod_RPC_METHOD_SKILLS_CATALOG,
 	func() *agentrewire.SkillCatalogResponse { return &agentrewire.SkillCatalogResponse{} })
 

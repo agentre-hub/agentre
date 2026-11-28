@@ -17,7 +17,6 @@ var CtlKindNames = map[agentrewire.CtlKind]string{
 	agentrewire.CtlKind_CTL_KIND_PROJECT:    "project",
 	agentrewire.CtlKind_CTL_KIND_PROVIDER:   "provider",
 	agentrewire.CtlKind_CTL_KIND_MODEL:      "model",
-	agentrewire.CtlKind_CTL_KIND_BACKEND:    "backend",
 	agentrewire.CtlKind_CTL_KIND_ENGINE:     "engine",
 	agentrewire.CtlKind_CTL_KIND_MEMORY:     "memory",
 }
@@ -39,10 +38,8 @@ func CtlOpName(op agentrewire.CtlOp) string {
 // 命令行里，一律换成 …。
 func RedactCtlCommand(req *agentrewire.CtlWriteRequest) string {
 	command := req.GetCommand()
-	for _, secret := range []string{req.GetResource().GetProvider().GetApiKey(), req.GetResource().GetBackend().GetToken()} {
-		if secret != "" {
-			command = strings.ReplaceAll(command, secret, "…")
-		}
+	if secret := req.GetResource().GetProvider().GetApiKey(); secret != "" {
+		command = strings.ReplaceAll(command, secret, "…")
 	}
 	return command
 }

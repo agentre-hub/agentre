@@ -60,23 +60,6 @@ var writableFields = map[agentrewire.CtlKind]map[string]int{
 	},
 }
 
-// retiredFields 是随旧执行模型取消、但协议切换前 wire 上仍在的字段（spec 2026-11-25：
-// 执行目标取消）。旧客户端带上时直接忽略——不交给写网关，也不进变更清单。
-var retiredFields = map[agentrewire.CtlKind]map[string]bool{
-	agentrewire.CtlKind_CTL_KIND_AGENT: {"backendIds": true},
-}
-
-// withoutRetiredFields 是请求的字段集合去掉 retiredFields 之后的副本。
-func withoutRetiredFields(kind agentrewire.CtlKind, fields []string) []string {
-	out := make([]string, 0, len(fields))
-	for _, f := range fields {
-		if !retiredFields[kind][f] {
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
 // docMessage 取资源文档里具体那一类的消息；文档为空时返回 nil。
 func docMessage(r *agentrewire.CtlResource) protoreflect.Message {
 	if r == nil {

@@ -223,10 +223,8 @@ func TestIntegration_FullFlow(t *testing.T) {
 	assert.NotEmpty(t, pairResp.GetDeviceToken())
 	assert.NotEmpty(t, pairResp.GetDaemonFingerprint())
 
-	// 5. llm.upsert no longer pushes a provider (with its key) onto the daemon;
+	// 5. No desktop pushes providers (with their keys) onto the daemon any more;
 	// llm.list therefore stays empty.
-	_, err = protorpc.CallMethod(ctx, c.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_LLM_UPSERT), &agentrewire.LLMUpsertRequest{ProviderKey: "4f8c1d2e-3b5a-4c6d-8e9f-1a2b3c4d5e6f", Name: "anth", Type: "anthropic", BaseUrl: "https://api.anthropic.com", ApiKey: "sk-test", UpdatedAt: time.Now().UnixMilli()}, func() *agentrewire.LLMUpsertResponse { return &agentrewire.LLMUpsertResponse{} })
-	require.Error(t, err)
 	listResp, err := protorpc.CallMethod(ctx, c.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_LLM_LIST), &agentrewire.LLMListRequest{}, func() *agentrewire.LLMListResponse { return &agentrewire.LLMListResponse{} })
 	require.NoError(t, err)
 	assert.Empty(t, listResp.GetProviders())

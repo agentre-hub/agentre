@@ -208,7 +208,7 @@ func (h *ctlHandler) listResources(ctx context.Context, kind agentrewire.CtlKind
 		}
 		return out, err
 	default:
-		// 含 CTL_KIND_BACKEND：旧执行模型已取消，它只在协议切换前还留在 wire 上。
+		// 含已 reserved 的 6（旧执行模型的后端）。
 		return nil, errUnknownKind(kind)
 	}
 }

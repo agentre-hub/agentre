@@ -42,9 +42,14 @@ extend google.protobuf.FileOptions {
   string protocol_version = 60002;
 }
 
-option (agentre.wire.protocol_version) = "0.9.0";
+option (agentre.wire.protocol_version) = "0.10.0";
 
 enum RpcMethod {
+  // 41 was llm.upsert (pushing a provider and its key to an agentred), retired
+  // when provider keys moved to account-issued credential leases (spec
+  // 2026-11-25 decouple-member-engine-device).
+  reserved 41;
+  reserved "RPC_METHOD_LLM_UPSERT";
   RPC_METHOD_UNSPECIFIED = 0;
   RPC_METHOD_AUTH_ACCOUNT = 1;
   RPC_METHOD_SESSION_LIST = 2;
@@ -86,7 +91,6 @@ enum RpcMethod {
   RPC_METHOD_AUTH_PAIR = 38;
   RPC_METHOD_AUTH_CONNECT = 39;
   RPC_METHOD_AUTH_REVOKE = 40;
-  RPC_METHOD_LLM_UPSERT = 41;
   RPC_METHOD_LLM_DELETE = 42;
   RPC_METHOD_LLM_LIST = 43;
   RPC_METHOD_ENGINE_TEST = 44;
@@ -372,19 +376,6 @@ message LLMModel {
   optional int64 max_output = 6;
 }
 
-message LLMUpsertRequest {
-  string provider_key = 1;
-  string name = 2;
-  string type = 3;
-  string base_url = 4;
-  string model = 5;
-  string default_model_key = 6;
-  repeated LLMModel models = 7;
-  string api_key = 8;
-  map<string, string> model_routes = 9;
-  int64 updated_at = 10;
-}
-message LLMUpsertResponse { bool ok = 1; }
 message LLMDeleteRequest { string provider_key = 1; }
 message LLMDeleteResponse { bool ok = 1; }
 message LLMListRequest {}
@@ -475,6 +466,11 @@ message DeviceRuntimeFact {
   bool below_minimum = 6;
   // Claude Code and Codex only: "loggedIn" / "loggedOut" / "unknown".
   string native_login = 7;
+  // How the CLI is logged in when native_login is "loggedIn" and the CLI says:
+  // "claudeAccount" (Claude Code subscription), "chatgpt" (Codex ChatGPT login)
+  // or "apiKey". Empty = not logged in, or the CLI did not say. Same vocabulary
+  // as syncwire.RuntimeFact.native_login_method.
+  string native_login_method = 8;
 }
 message DeviceACPEngineFact {
   string engine_sync_id = 1;
@@ -936,41 +932,6 @@ message ToolApprovalAnswerRequest {
 }
 message ToolApprovalAnswerResponse {}
 
-message AgentBackend {
-  int64 id = 1;
-  string type = 2;
-  string name = 3;
-  string llm_provider_key = 4;
-  string llm_model_key = 5;
-  string device_fingerprint = 6;
-  string cli_path = 7;
-  string model_routes = 8;
-  string sandbox = 9;
-  string approval = 10;
-  string env_json = 11;
-  string reasoning_effort = 12;
-  string default_permission_mode = 13;
-  string default_model = 14;
-  string openclaw_gateway_url = 15;
-  string openclaw_agent_id = 16;
-  string openclaw_default_model = 17;
-  string openclaw_session_mode = 18;
-  int32 status = 19;
-  int64 createtime = 20;
-  int64 updatetime = 21;
-  string sync_id = 22;
-  int64 sync_account_id = 23;
-  int64 sync_version = 24;
-  int64 sync_updated_at = 25;
-  string sync_origin_fingerprint = 26;
-  int64 sync_deleted_at = 27;
-  // acp_command / acp_args carry the ACP agent launch line for type=acp backends
-  // (protocol v1 only). Adding fields is forward-compatible, so the protocol
-  // version option stays untouched.
-  string acp_command = 28;
-  repeated string acp_args = 29;
-}
-
 // EngineProfile is the engine profile a turn runs with: the "what to use and
 // how to work" half of a former backend, without the device it runs on or the
 // CLI path on that device (those belong to the dispatch result and the device's
@@ -1012,7 +973,11 @@ message MCPServer {
 // next turn (announced with autonomousTurn.started, trigger "steer"); callers
 // no longer drain and resend them.
 message RuntimeRunRequest {
-  AgentBackend backend = 1;
+  // 1 was the legacy AgentBackend row (a device-bound backend); a turn now runs
+  // on engine_profile (+ cli_path), and the account-level profile is named by
+  // engine_profile_sync_id.
+  reserved 1;
+  reserved "backend";
   int64 agent_id = 2;
   string conversation_id = 3;
   string peer_fingerprint = 4;
@@ -1046,11 +1011,11 @@ message RuntimeRunRequest {
   string project_sync_id = 24;
   // reasoning_effort is this turn's effective thinking effort, carried as its
   // own run parameter next to llm_provider_key / llm_model_key rather than
-  // inside the backend payload: a browser dispatch sends a stub backend that
-  // carries no configuration at all, so the payload route is always empty
+  // inside the engine_profile payload: a browser dispatch sends a stub profile
+  // that carries no configuration at all, so the payload route is always empty
   // there. Empty means the caller stated nothing — the executor then falls back
-  // to the backend payload's own effort, so an older desktop keeps running on
-  // its configured level instead of being read as "the user chose the default".
+  // to the profile's own effort instead of reading it as "the user chose the
+  // default".
   string reasoning_effort = 25;
   // desktop_ctl_token is the desktop's session-scoped agrctl token for this
   // turn, bound to (agent, desktop session) and signed with the desktop's
@@ -1065,16 +1030,17 @@ message RuntimeRunRequest {
   // token above is bound to. Sent together with desktop_ctl_token; 0 when the
   // token is empty.
   int64 desktop_session_id = 27;
-  // 本轮会话选择原样透传：空 = 跟随 backend.default_model，cli-default = 不下发，
+  // 本轮会话选择原样透传：空 = 跟随 engine_profile.default_model，cli-default = 不下发，
   // fixed = 下发 cli_model。与会话摘要同名，不能传成已解析模型而丢掉选择语义。
   string cli_model_mode = 28;
   string cli_model = 29;
-  // engine_profile is the engine profile this turn runs with. When present the
-  // executor builds the turn from it (plus cli_path) instead of from backend;
-  // backend stays populated alongside it until the protocol cut, so a caller or
-  // executor that only knows backend keeps working. Absent = the caller only
-  // sent backend (a browser dispatch, or a session still pinned to a legacy
-  // backend row).
+  // engine_profile is the engine profile this turn runs with; the executor
+  // builds the turn from it plus cli_path. A desktop sends the full profile with
+  // the turn's effective settings. An account-side dispatch (console, agrctl in
+  // account mode) and a browser continuation send a stub carrying only type
+  // (and sync_id when known); the executor then fills the settings from its
+  // account snapshot entry for engine_profile_sync_id / sync_id. Absent = no
+  // runtime type, and the executor refuses the turn.
   EngineProfile engine_profile = 30;
   // cli_path is the CLI path override on the executing device for the engine
   // profile's runtime type (per runtime type and device, not per backend).
@@ -1140,7 +1106,9 @@ message RuntimeGoalRequest {
   string peer_fingerprint = 2;
   int64 agent_id = 3;
   string provider_session_id = 4;
-  AgentBackend backend = 5;
+  // 5 was the legacy AgentBackend row; see engine_profile / cli_path.
+  reserved 5;
+  reserved "backend";
   string cwd = 6;
   optional string objective = 7;
   optional string status = 8;
@@ -1153,6 +1121,12 @@ message RuntimeGoalRequest {
   // two desktops both count from 1, so on a shared daemon the same number is two
   // different agents; the caller therefore sends this instead whenever it has one.
   string agent_sync_id = 12;
+  // engine_profile / cli_path have the same meaning as on RuntimeRunRequest:
+  // the profile the session's CLI runs with and the CLI path override on the
+  // executing device. Absent engine_profile = address the live session's runtime
+  // only (no CLI is started for the request).
+  EngineProfile engine_profile = 13;
+  string cli_path = 14;
 }
 message Goal {
   string thread_id = 1;
@@ -1990,11 +1964,14 @@ message BackendConnectionTestResponse {
 // CtlRequest、成功响应体是 CtlResponse；失败时非 2xx，响应体为 `{"error":"<消息>"}`，
 // 消息原样展示给用户。
 //
-// 密钥：CtlProvider.api_key 与 CtlBackend.token 在写请求里是明文，在任何响应里都不得是
-// 明文，也不给掩码——api_key 在响应里恒为空（只写），只回 api_key_set；token 只回 token_set。
+// 密钥：CtlProvider.api_key 在写请求里是明文，在任何响应里都不得是明文，也不给掩码——
+// api_key 在响应里恒为空（只写），只回 api_key_set。
 
 // CtlKind 是 agrctl 能管理的资源类型。
 enum CtlKind {
+  // 6 是旧执行模型的后端（按设备绑定），由 CTL_KIND_ENGINE 取代（spec 2026-11-25 决策 15）。
+  reserved 6;
+  reserved "CTL_KIND_BACKEND";
   CTL_KIND_UNSPECIFIED = 0;
   CTL_KIND_AGENT = 1;
   CTL_KIND_DEPARTMENT = 2;
@@ -2002,12 +1979,10 @@ enum CtlKind {
   CTL_KIND_PROVIDER = 4;
   // 模型是提供方下的子资源（spec 决策 9）。
   CTL_KIND_MODEL = 5;
-  CTL_KIND_BACKEND = 6;
   // 记忆（spec 2026-11-11「Agent 读写记忆」）：只对会话级 token 开放；读只见本会话可见的
   // 正常条目，写入不出审批卡、以该会话的 agent 身份进行，delete 是归档。
   CTL_KIND_MEMORY = 7;
-  // 引擎配置（spec 2026-11-25 决策 15）：取代 CTL_KIND_BACKEND 的命令行形态，没有设备字段
-  // 与按设备的 CLI 路径。CTL_KIND_BACKEND 随协议版本切换（任务 17）一并移除。
+  // 引擎配置（spec 2026-11-25 决策 15）：没有设备字段与按设备的 CLI 路径。
   CTL_KIND_ENGINE = 8;
 }
 
@@ -2041,8 +2016,9 @@ message CtlAgent {
   string description = 3;
   // 0 = 不属于任何部门。
   int64 department_id = 4;
-  // 执行目标（按顺序的后端 id）。写入时整体替换。
-  repeated int64 backend_ids = 5;
+  // 5 是旧执行模型的执行目标（按顺序的后端 id），随执行目标一并取消。
+  reserved 5;
+  reserved "backend_ids";
   bool pinned = 6;
   string avatar_color = 7;
   string avatar_icon = 8;
@@ -2050,6 +2026,11 @@ message CtlAgent {
   string system_badge = 9;
   // 只读：Agent 的账号级同步标识；账号执行者据它向 server 取派发计划、在执行端开会话。
   string sync_id = 10;
+  // 只读：这位 Agent 生效的引擎配置（CtlEngine.id）——成员自己指定的，否则沿部门链的
+  // 成员默认引擎，再否则账号默认；0 = 哪一级都没有。
+  int64 engine_id = 11;
+  // 只读：true = engine_id 是继承来的（部门链或账号默认），成员自己没有指定。
+  bool engine_follows = 12;
 }
 
 // CtlDepartment 是一个部门；名字只在同一父部门下唯一。
@@ -2104,7 +2085,7 @@ message CtlProvider {
   bool api_key_set = 7;
   // 默认模型的 key。
   string default_model_key = 8;
-  // 只读：引用它的后端数。
+  // 只读：引用它的引擎配置数。
   int32 backend_refs = 9;
   // 只读：提供方的账号级同步标识（即 provider key）；账号执行者据它钉会话的模型目标。
   string sync_id = 10;
@@ -2122,38 +2103,8 @@ message CtlModel {
   bool enabled = 8;
   // 读：是否为所属提供方的默认模型。写：true 表示把它设为默认模型。
   bool is_default = 9;
-  // 只读：引用它的后端数。
+  // 只读：引用它的引擎配置数。
   int32 backend_refs = 10;
-}
-
-// CtlBackend 是一个 Agent 后端。
-message CtlBackend {
-  int64 id = 1;
-  string name = 2;
-  // 创建后不可改。
-  string type = 3;
-  // 绑定的提供方；0 = CLI 自身登录态（native）。
-  int64 provider_id = 4;
-  // 固定模型；0 = 跟随提供方的默认模型。
-  int64 model_id = 5;
-  // 目标设备：已配对设备的名字或设备指纹，空 = 本机。设备不属于 ctl 管理的资源，
-  // 由执行者解析。
-  string device = 6;
-  string cli_path = 7;
-  string reasoning_effort = 8;
-  map<string, string> env = 9;
-  // 该后端类型独占的设置，形如同步契约的 AgentBackendConfig（camelCase 键的 JSON 对象）。
-  // 写入时 update 只替换其中出现的键。
-  string config_json = 10;
-  // 只写：openclaw 网关 token 的明文；响应里恒为空。
-  string token = 11;
-  // 只读：token 的状态。token 存在后端绑定的那台设备上，只有问得到那台设备的执行者才报
-  // SET / UNSET。
-  CtlTokenState token_state = 12;
-  // 只读：后端的同步标识；设备本地凭据（如 openclaw token）按它存取。
-  string sync_id = 13;
-  // 只读：后端绑定（运行所在）设备的指纹；空 = 执行者本机。
-  string device_fingerprint = 14;
 }
 
 // CtlEngine 是一份引擎配置（运行时类型 + 模型来源 + 设置，不含设备）。任何响应里都没有密钥。
@@ -2173,16 +2124,6 @@ message CtlEngine {
   string config_json = 8;
   // 只读：引擎配置的同步标识。
   string sync_id = 9;
-}
-
-// CtlTokenState 是后端 token 的状态。
-enum CtlTokenState {
-  // 该后端类型没有 token（只有 openclaw 有）。
-  CTL_TOKEN_STATE_UNSPECIFIED = 0;
-  CTL_TOKEN_STATE_SET = 1;
-  CTL_TOKEN_STATE_UNSET = 2;
-  // 执行者问不到绑定设备（离线，或 server 执行者本就看不到设备本地凭据）。
-  CTL_TOKEN_STATE_UNKNOWN = 3;
 }
 
 // CtlMemory 是一条记忆。
@@ -2208,13 +2149,15 @@ message CtlMemory {
 
 // CtlResource 是任意一类资源的文档。
 message CtlResource {
+  // 6 是旧执行模型的 CtlBackend，由 engine（8）取代。
+  reserved 6;
+  reserved "backend";
   oneof doc {
     CtlAgent agent = 1;
     CtlDepartment department = 2;
     CtlProject project = 3;
     CtlProvider provider = 4;
     CtlModel model = 5;
-    CtlBackend backend = 6;
     CtlMemory memory = 7;
     CtlEngine engine = 8;
   }
@@ -2247,7 +2190,7 @@ message CtlWriteRequest {
   int64 id = 3;
   // create / update 的字段值。只有 fields 里列出的字段有效，其余一律忽略。
   CtlResource resource = 4;
-  // 本次写入的字段集合：该资源文档里字段的 JSON 名（如 "departmentId"、"backendIds"）。
+  // 本次写入的字段集合：该资源文档里字段的 JSON 名（如 "departmentId"、"name"）。
   // update 只修改这些字段。
   repeated string fields = 5;
   // 仅 project update：增减成员 Agent。

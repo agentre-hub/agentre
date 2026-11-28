@@ -1978,7 +1978,6 @@ func TestGoal_DispatchesWireRPCsWithBackendMetadata(t *testing.T) {
 			assert.Equal(t, int64(7), gp.AgentID)
 			assert.Equal(t, "thread-goal", gp.ProviderSessionID)
 			assert.Equal(t, "/tmp/work", gp.Cwd)
-			assert.Contains(t, string(gp.Backend), `"ID":3`)
 			assert.Contains(t, string(gp.Backend), `"Name":"codex"`)
 			assert.Contains(t, string(gp.Backend), `"Type":"codex"`)
 			require.NotNil(t, gp.Objective)
@@ -2000,7 +1999,6 @@ func TestGoal_DispatchesWireRPCsWithBackendMetadata(t *testing.T) {
 			gp, ok := params.(wire.GoalParams)
 			require.True(t, ok, "expected wire.GoalParams, got %T", params)
 			assert.Equal(t, "thread-goal", gp.ProviderSessionID)
-			assert.Contains(t, string(gp.Backend), `"ID":3`)
 			assert.Contains(t, string(gp.Backend), `"Name":"codex"`)
 			assert.Contains(t, string(gp.Backend), `"Type":"codex"`)
 			*(result.(*wire.GoalResult)) = wire.GoalResult{Goal: &agentruntime.Goal{ThreadID: "thread-goal", Objective: "ship goal rpc", Status: "active"}}
@@ -2014,7 +2012,6 @@ func TestGoal_DispatchesWireRPCsWithBackendMetadata(t *testing.T) {
 			gp, ok := params.(wire.GoalParams)
 			require.True(t, ok, "expected wire.GoalParams, got %T", params)
 			assert.Equal(t, "thread-goal", gp.ProviderSessionID)
-			assert.Contains(t, string(gp.Backend), `"ID":3`)
 			assert.Contains(t, string(gp.Backend), `"Name":"codex"`)
 			assert.Contains(t, string(gp.Backend), `"Type":"codex"`)
 			*(result.(*wire.GoalClearResult)) = wire.GoalClearResult{Cleared: true}

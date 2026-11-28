@@ -169,8 +169,10 @@ type deviceView struct {
 	Online     bool   `json:"online"`
 	LastSeenAt int64  `json:"lastSeenAt,omitempty"`
 	Current    bool   `json:"current"`
-	// Reported 是这台设备有没有上报过它的情况；下面三项只在上报过时出现。
+	// Reported 是这台设备有没有上报过它的情况；下面几项只在上报过时出现。ReportedAt 是 server
+	// 收到最后一份上报的时刻（Unix 毫秒）：读的人据此知道这份情况有多旧。
 	Reported     *bool             `json:"reported,omitempty"`
+	ReportedAt   int64             `json:"reportedAt,omitempty"`
 	Runtimes     []runtimeView     `json:"runtimes,omitempty"`
 	Endpoints    []endpointView    `json:"endpoints,omitempty"`
 	ProjectPaths []projectPathView `json:"projectPaths,omitempty"`
@@ -222,6 +224,8 @@ type runtimeView struct {
 	MinimumVersion string `json:"minimumVersion,omitempty"`
 	BelowMinimum   bool   `json:"belowMinimum,omitempty"`
 	NativeLogin    string `json:"nativeLogin,omitempty"`
+	// NativeLoginMethod 是已登录时用的哪种账号：claudeAccount / chatgpt / apiKey。
+	NativeLoginMethod string `json:"nativeLoginMethod,omitempty"`
 }
 
 // endpointView 是一份外部服务型引擎（Hermes / OpenClaw）的端点在这台设备上的情况：只说有没有
@@ -250,10 +254,11 @@ func getDevice(s *sys, x *executor, d ctlaccount.Device, args []string) error {
 	if !reported {
 		return printJSON(s.stdout, v)
 	}
+	v.ReportedAt = facts.ReportedAt
 	cat := newCatalog(x, args)
 	for _, r := range facts.Report.Runtimes {
 		v.Runtimes = append(v.Runtimes, runtimeView{Runtime: r.Runtime, Found: r.Found, Version: r.Version, Path: r.Path,
-			MinimumVersion: r.MinimumVersion, BelowMinimum: r.BelowMinimum, NativeLogin: r.NativeLogin})
+			MinimumVersion: r.MinimumVersion, BelowMinimum: r.BelowMinimum, NativeLogin: r.NativeLogin, NativeLoginMethod: r.NativeLoginMethod})
 	}
 	for _, e := range facts.Report.ServiceEngines {
 		v.Endpoints = append(v.Endpoints, endpointView{Engine: cat.nameBySyncID(agentrewire.CtlKind_CTL_KIND_ENGINE, e.EngineSyncID),

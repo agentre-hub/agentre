@@ -173,7 +173,7 @@ func runRequest(t *testing.T, conv string) *agentrewire.RuntimeRunRequest {
 	t.Helper()
 	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
 	return &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: conv, AgentId: 7, Cwd: "/tmp", UserText: "跑 agrctl send",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: conv, AgentId: 7, Cwd: "/tmp", UserText: "跑 agrctl send",
 	}
 }
 

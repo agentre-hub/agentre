@@ -37,7 +37,6 @@ var (
 	kindProject    = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_PROJECT, name: "project", plural: "projects", short: []string{"proj", "projs"}, hierarchical: true}
 	kindProvider   = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_PROVIDER, name: "provider", plural: "providers"}
 	kindModel      = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_MODEL, name: "model", plural: "models"}
-	kindBackend    = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_BACKEND, name: "backend", plural: "backends"}
 	kindEngine     = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_ENGINE, name: "engine", plural: "engines"}
 	kindMemory     = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_MEMORY, name: "memory", plural: "memories"}
 
@@ -112,15 +111,6 @@ func initAgentFlags() {
 		strField("name", "<name>", "name", "agent name (unique)", func(w *writeCtx, v string) { a(w).Name = v }),
 		strField("description", "<text>", "description", "what the agent does", func(w *writeCtx, v string) { a(w).Description = v }),
 		refField("department", kindDepartment, "departmentId", "department (name, path or id; empty = none)", func(w *writeCtx, id int64) { a(w).DepartmentId = id }),
-		{name: "backend", value: "<backend>", field: "backendIds", repeat: true,
-			usage: "execution target; repeat for several, in order; replaces all targets",
-			apply: func(w *writeCtx, v string) error {
-				id, err := w.memberRef(kindBackend, v)
-				if err == nil {
-					a(w).BackendIds = append(a(w).BackendIds, id)
-				}
-				return err
-			}},
 		boolField("pinned", "pinned", "pin in the sidebar (--pinned=false to unpin)", true, func(w *writeCtx, v bool) { a(w).Pinned = v }),
 		strField("color", "<color>", "avatarColor", "avatar color", func(w *writeCtx, v string) { a(w).AvatarColor = v }),
 		strField("icon", "<icon>", "avatarIcon", "avatar icon", func(w *writeCtx, v string) { a(w).AvatarIcon = v }),
@@ -129,7 +119,7 @@ func initAgentFlags() {
 	kindAgent.required = []string{"name"}
 	kindAgent.filters = []*flagDef{{name: "department", value: "<department>", usage: "only agents of this department"}}
 	kindAgent.examples = []string{
-		"agrctl create agent --name reviewer --department 研发部 --backend claude-local --description \"reviews diffs\"",
+		"agrctl create agent --name reviewer --department 研发部 --description \"reviews diffs\"",
 		"agrctl update agent reviewer --department 质量部",
 		"agrctl delete agent reviewer",
 	}

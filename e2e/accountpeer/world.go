@@ -118,7 +118,7 @@ func (w *World) ctlResources(rw http.ResponseWriter, r *http.Request) {
 	switch req.GetList().GetKind() {
 	case agentrewire.CtlKind_CTL_KIND_AGENT:
 		items = append(items, &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Agent{Agent: &agentrewire.CtlAgent{
-			Id: 12, SyncId: "AG-12", Name: "reviewer", BackendIds: []int64{9}}}})
+			Id: 12, SyncId: "AG-12", Name: "reviewer", EngineId: 9}}})
 	case agentrewire.CtlKind_CTL_KIND_ENGINE:
 		items = append(items, &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Engine{Engine: &agentrewire.CtlEngine{
 			Id: 9, SyncId: "EN-9", Name: "codex-main", Type: "codex"}}})

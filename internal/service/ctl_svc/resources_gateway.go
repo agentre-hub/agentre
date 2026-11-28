@@ -95,8 +95,10 @@ func (orgSvcResources) ListDepartments(ctx context.Context) ([]*agentrewire.CtlD
 	return out, nil
 }
 
+// agentDocFrom 投影一位成员；engineId 是它生效的引擎配置（与 CtlEngine.id 同一套 id），
+// engineFollows = 那份配置是继承来的（部门链或账号默认）。
 func agentDocFrom(a *department_svc.AgentItem) *agentrewire.CtlAgent {
-	return &agentrewire.CtlAgent{
+	doc := &agentrewire.CtlAgent{
 		Id:           a.ID,
 		Name:         a.Name,
 		Description:  a.Description,
@@ -106,6 +108,11 @@ func agentDocFrom(a *department_svc.AgentItem) *agentrewire.CtlAgent {
 		AvatarIcon:   a.AvatarIcon,
 		SystemBadge:  a.SystemBadge,
 	}
+	if e := a.EffectiveEngine; e != nil {
+		doc.EngineId = e.EngineProfileID
+		doc.EngineFollows = e.Source != department_svc.EngineSourceMember
+	}
+	return doc
 }
 
 func departmentDocFrom(d *department_svc.DepartmentItem) *agentrewire.CtlDepartment {
