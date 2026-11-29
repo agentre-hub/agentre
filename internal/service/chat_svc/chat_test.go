@@ -1077,8 +1077,6 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 		t.Cleanup(func() { chat_svc.RegisterCwdResolver(nil) })
 
 		convey.Convey("本机会话 → DeviceID/DeviceName/Online 均为零值, Cwd 由 CwdResolver 填充", func() {
-			// 聊天头 chip 守卫数一次本机配对表（ExecTargetCount）。
-			mockRDS.EXPECT().List(ctx).Return(nil, nil)
 			m.session.EXPECT().Find(ctx, int64(100)).Return(&chat_entity.Session{
 				ID: 100, AgentID: 50, Status: consts.ACTIVE,
 			}, nil)
@@ -1175,7 +1173,6 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 			m.session.EXPECT().Find(ctx, int64(104)).Return(&chat_entity.Session{
 				ID: 104, AgentID: 54, Status: consts.ACTIVE, EngineProfileID: 72,
 			}, nil)
-			mockRDS.EXPECT().List(ctx).Return(nil, nil) // 本机会话的聊天头 chip 守卫
 			m.agent.EXPECT().Find(ctx, int64(54)).Return(&agent_entity.Agent{
 				ID: 54, Name: "钉住的配置已删", EngineProfileID: 71, Status: consts.ACTIVE,
 			}, nil)
@@ -1252,7 +1249,7 @@ func TestLoadSession_PopulatesCwdUnavailableReason(t *testing.T) {
 }
 
 func TestLoadSession_PopulatesExecTargetCount(t *testing.T) {
-	convey.Convey("LoadSession 填充 ExecTargetCount 给聊天头 chip 守卫用（R15/R20）", t, func() {
+	convey.Convey("LoadSession 按成员的派发方案填充 ExecTargetCount 给聊天头 chip 守卫用", t, func() {
 		m := setupChatTest(t)
 		ctx := context.Background()
 		chat_svc.RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
@@ -1260,7 +1257,7 @@ func TestLoadSession_PopulatesExecTargetCount(t *testing.T) {
 		})
 		t.Cleanup(func() { chat_svc.RegisterCwdResolver(nil) })
 
-		convey.Convey("单档/未设置执行目标列表的老 Agent → ExecTargetCount 为 0（走默认宽松桩）", func() {
+		convey.Convey("派发方案里只有本机 → ExecTargetCount 为 1（聊天头不显示机器 chip）", func() {
 			m.session.EXPECT().Find(ctx, int64(111)).Return(&chat_entity.Session{
 				ID: 111, AgentID: 55, Status: consts.ACTIVE,
 			}, nil)
@@ -1275,7 +1272,7 @@ func TestLoadSession_PopulatesExecTargetCount(t *testing.T) {
 
 			resp, err := m.svc.LoadSession(ctx, &chat_svc.LoadSessionRequest{SessionID: 111})
 			assert.NoError(t, err)
-			assert.Equal(t, 0, resp.Session.ExecTargetCount)
+			assert.Equal(t, 1, resp.Session.ExecTargetCount)
 		})
 	})
 }
@@ -6339,43 +6336,6 @@ func TestSend_Errors(t *testing.T) {
 			assert.Error(t, err)
 		})
 
-		convey.Convey("远端 claudecode + provider 缓存明确缺 key → 发送前返回可操作错误", func() {
-			m := setupChatTest(t)
-			ctx := context.Background()
-			chat_svc.RegisterGateway(&fakeChatGateway{
-				status: httpgateway.GatewayStatus{State: "running", URL: "http://127.0.0.1:60080"},
-			})
-			t.Cleanup(func() { chat_svc.RegisterGateway(nil) })
-
-			ctrl := gomock.NewController(t)
-			t.Cleanup(ctrl.Finish)
-			mockRDS := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
-			mockRDS.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).AnyTimes()
-			mockRDS.EXPECT().List(gomock.Any()).Return([]*remote_device_svc.DeviceView{
-				{ID: 42, DaemonFingerprint: "sha256:device-42", Online: true},
-			}, nil).AnyTimes()
-			remote_device_svc.SetDefault(mockRDS)
-			t.Cleanup(func() { remote_device_svc.SetDefault(nil) })
-
-			m.agent.EXPECT().Find(ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE,
-			}, nil)
-			m.engine.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
-				ID: 12, Type: "claudecode", LLMProviderKey: "missing-key", Status: consts.ACTIVE,
-			}, nil)
-			chat_svc.DispatchProfileToForTest(t, 12, "sha256:device-42")
-			m.provider.EXPECT().FindByKey(ctx, "missing-key").Return(&llm_provider_entity.LLMProvider{ProviderKey: "missing-key", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-missing-key", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
-			expectProviderResolvable(m, "missing-key")
-			mockRDS.EXPECT().ListDeviceProviders(int64(42)).Return([]remote_device_svc.ProviderSummary{
-				{Key: "other-key", Name: "Other", Type: "anthropic"},
-			})
-
-			_, err := m.svc.Send(ctx, &chat_svc.SendRequest{AgentID: 7, Text: "hi"})
-			require.Error(t, err)
-			assert.Contains(t, err.Error(), "远端 agentred 未配置")
-			assert.Contains(t, err.Error(), "missing-key")
-		})
-
 		// 回归:远端 claudecode dial 失败时,runTurn 必须把 selectRunner 返回的真错
 		// (RemoteRunnerDialFailed) 透传给 failTurn,而不是覆写成假的 "unsupported
 		// backend type: claudecode" —— claudecode runtime 早就注册了,真错是 dial。
@@ -6385,6 +6345,14 @@ func TestSend_Errors(t *testing.T) {
 
 			ctrl := gomock.NewController(t)
 			t.Cleanup(ctrl.Finish)
+			// 设备 42 是一台已配对的 agentred(本叶子自己装,不依赖别的叶子留下的全局状态)。
+			mockRDS := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
+			mockRDS.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).AnyTimes()
+			mockRDS.EXPECT().List(gomock.Any()).Return([]*remote_device_svc.DeviceView{
+				{ID: 42, DaemonFingerprint: "sha256:device-42", Online: true},
+			}, nil).AnyTimes()
+			remote_device_svc.SetDefault(mockRDS)
+			t.Cleanup(func() { remote_device_svc.SetDefault(nil) })
 			mockPool := mock_remote_device_svc.NewMockConnPool(ctrl)
 			mockPool.EXPECT().Borrow(gomock.Any(), int64(42)).
 				Return(nil, errors.New("dial timeout")).AnyTimes()

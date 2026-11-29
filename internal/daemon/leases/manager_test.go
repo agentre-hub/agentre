@@ -379,3 +379,40 @@ func TestManager_GivenAnAttachedLeaseWithMetadata_ThenTheProviderIsKnownForThatR
 	release()
 	assert.Empty(t, m.AttachedProviders())
 }
+
+// revokingDoer 在第一次申请发出后、应答落地前收到吊销信号(server 读到旧 key 签发,
+// 控制台随即轮换 key 并提交,吊销先于应答到达)。
+type revokingDoer struct {
+	inner HTTPDoer
+	m     *Manager
+	once  sync.Once
+}
+
+func (d *revokingDoer) Do(req *http.Request) (*http.Response, error) {
+	resp, err := d.inner.Do(req)
+	d.once.Do(func() { d.m.Revoke(key1) })
+	return resp, err
+}
+
+// Given 一次申请正在路上,When 吊销信号先于它的应答到达,Then 这份应答作废、
+// 不进缓存也不交给调用方,改为重新申请一份。
+func TestManager_GivenARevokeWhileARequestIsInFlight_ThenTheStaleAnswerIsDiscarded(t *testing.T) {
+	clock := newClock()
+	ls := newLeaseServer(t, clock)
+	doer := &revokingDoer{inner: ls.server.Client()}
+	m := New(Options{
+		ServerURL:   func() string { return ls.server.URL },
+		AccessToken: func() string { return testToken },
+		HTTPClient:  doer,
+		Now:         clock.Now,
+	})
+	doer.m = m
+
+	lease, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+	require.NoError(t, err)
+	assert.Equal(t, "lease-2", lease.APIKey, "the answer issued before the revoke must not be used")
+	again, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+	require.NoError(t, err)
+	assert.Equal(t, "lease-2", again.APIKey)
+	assert.Equal(t, int32(2), ls.requests.Load())
+}

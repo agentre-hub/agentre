@@ -712,14 +712,12 @@ describe("Memory page · agent header restricted execution targets", () => {
     over: Partial<{
       backendId: number;
       backendName: string;
-      deviceName: string;
       level: string;
       reason: string;
     }>,
   ) => ({
     backendId: 1,
     backendName: "Hermes",
-    deviceName: "",
     level: "none",
     reason: "unsupported_backend",
     ...over,
@@ -762,23 +760,6 @@ describe("Memory page · agent header restricted execution targets", () => {
     expect(
       await screen.findByText(
         "Hermes: carries no memory (this backend doesn't support it)",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("Given a remote device that needs upgrading, Then the line names the device and says it needs upgrading", async () => {
-    app.MemoryRestrictedTargets.mockResolvedValue([
-      restricted({
-        backendId: 2,
-        backendName: "Claude Code",
-        deviceName: "Rack 2",
-        reason: "needs_upgrade",
-      }),
-    ]);
-    renderPage("/memory?owner=agent:2");
-    expect(
-      await screen.findByText(
-        "Rack 2 · Claude Code: carries no memory (that device needs upgrading)",
       ),
     ).toBeInTheDocument();
   });

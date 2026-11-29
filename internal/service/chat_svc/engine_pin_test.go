@@ -2,6 +2,7 @@ package chat_svc
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/cago-frame/cago/pkg/consts"
@@ -23,6 +24,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -50,6 +53,11 @@ func (f *fakeDispatch) ValidateManual(_ context.Context, req *dispatch_svc.PlanR
 func (f *fakeDispatch) Plan(_ context.Context, req *dispatch_svc.PlanRequest) (*dispatch_svc.Plan, error) {
 	f.reqs = append(f.reqs, *req)
 	return f.plan, f.err
+}
+
+// Availability 与 Plan 同一份应答（不带项目的派发方案）。
+func (f *fakeDispatch) Availability(ctx context.Context, agentID int64) (*dispatch_svc.Plan, error) {
+	return f.Plan(ctx, &dispatch_svc.PlanRequest{AgentID: agentID})
 }
 
 type enginePinMocks struct {
@@ -242,8 +250,9 @@ func TestResolveAgentBackend_GivenNoEligibleDevice_ThenErrorCarriesEveryDeviceRe
 	ctx, m, svc := setupEnginePinTest(t)
 	memberEffective(t, claudeProfile(31))
 	m.dispatch.plan = &dispatch_svc.Plan{Found: false, Devices: []*dispatch_svc.DeviceResult{
-		{Fingerprint: "sha256:self", IsSelf: true, Reason: &dispatch_svc.ReasonView{Code: "runtime_missing"}},
+		{Fingerprint: "sha256:self", IsSelf: true, Reason: &dispatch_svc.ReasonView{Code: "runtime_missing", Runtime: "claudecode"}},
 		{Fingerprint: "sha256:box", Name: "box", Reason: &dispatch_svc.ReasonView{Code: "offline"}},
+		{Fingerprint: "sha256:gpu", Name: "gpu", Reason: &dispatch_svc.ReasonView{Code: "no_project_path", Project: "web"}},
 	}}
 	sess := &chat_entity.Session{ID: 902, AgentID: 401}
 	m.agent.EXPECT().Find(ctx, int64(401)).Return(&agent_entity.Agent{ID: 401}, nil)
@@ -252,12 +261,16 @@ func TestResolveAgentBackend_GivenNoEligibleDevice_ThenErrorCarriesEveryDeviceRe
 	requireEngineCode(t, err, code.DispatchNoEligibleDevice)
 	var noDevice *NoEligibleDeviceError
 	require.ErrorAs(t, err, &noDevice)
-	require.Len(t, noDevice.Devices, 2)
+	require.Len(t, noDevice.Devices, 3)
 	assert.Equal(t, "runtime_missing", noDevice.Devices[0].Reason.Code)
 	assert.Equal(t, "offline", noDevice.Devices[1].Reason.Code)
-	assert.Contains(t, err.Error(), "runtime_missing")
-	assert.Contains(t, err.Error(), "box")
-	assert.Contains(t, err.Error(), "offline")
+	// 文本是给人看的:每台设备一行「设备名：原因」,原因按码与参数译好,不露出原因码本身。
+	assert.Contains(t, err.Error(), "本机：没装 Claude Code")
+	assert.Contains(t, err.Error(), "box：离线")
+	assert.Contains(t, err.Error(), "gpu：没有 web 的路径")
+	for _, raw := range []string{"runtime_missing", "offline", "no_project_path", "claudecode"} {
+		assert.NotContains(t, err.Error(), raw)
+	}
 	assert.Zero(t, sess.EngineProfileID, "无处可跑时什么都不钉")
 }
 
@@ -354,4 +367,34 @@ func TestSendTurnPick(t *testing.T) {
 
 	_, err = svc.sendTurnPick(ctx, &SendRequest{EngineProfileID: -1})
 	requireEngineCode(t, err, code.InvalidParameter)
+}
+
+// ── 聊天头机器 chip 守卫 ────────────────────────────────────────────────────
+
+// Given 这台桌面端没配对任何 agentred,但账号里还有一台桌面端是这名成员的派发候选,When 数
+// 本机会话还能派到几台设备,Then 数的是派发方案里参与的设备(本机 + 那台桌面端 = 2),
+// 不是本机配对表:账号里的其它桌面端也能接这名成员的会话,聊天头要显示机器 chip。
+func TestDispatchableDeviceCount_GivenAnotherAccountDesktopIsACandidate_ThenItCounts(t *testing.T) {
+	ctx, m, _ := setupEnginePinTest(t)
+	rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(gomock.NewController(t))
+	rds.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
+	prev := remote_device_svc.Default()
+	remote_device_svc.SetDefault(rds)
+	t.Cleanup(func() { remote_device_svc.SetDefault(prev) })
+	m.dispatch.plan = &dispatch_svc.Plan{Found: true, Chosen: "sha256:self", Devices: []*dispatch_svc.DeviceResult{
+		{Fingerprint: "sha256:self", IsSelf: true, Eligible: true, Chosen: true},
+		{Fingerprint: "sha256:desk-2", Name: "Studio", Eligible: true},
+	}}
+
+	assert.Equal(t, 2, dispatchableDeviceCount(ctx, 401))
+	require.Len(t, m.dispatch.reqs, 1)
+	assert.Equal(t, int64(401), m.dispatch.reqs[0].AgentID)
+}
+
+// 派发方案算不出来时报 0(不知道):聊天头按「只有远端会话才显示」处理。
+func TestDispatchableDeviceCount_GivenThePlanFails_ThenZero(t *testing.T) {
+	ctx, m, _ := setupEnginePinTest(t)
+	m.dispatch.err = errors.New("facts unreadable")
+
+	assert.Equal(t, 0, dispatchableDeviceCount(ctx, 401))
 }

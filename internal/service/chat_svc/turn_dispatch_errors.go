@@ -4,19 +4,21 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
 
 // NoEligibleDeviceError 是新会话第一轮「无处可跑」（spec「会话 › 无处可跑」）：派发对参与的
 // 每一台设备都给出了不通过的原因，这一轮不发出。Devices 按派发顺序带着每台设备的结果与
 // 原因码，供调用方结构化消费；Error() 是同一份信息渲染成的文本（表头 + 每台设备一行
-// 「设备名：原因码」），是 Wails 边界唯一透给前端的通道。原因码本身不在这里翻译 ——
-// 界面按码渲染（dispatch_svc 的约定）。
+// 「设备名：原因」，原因按码与参数译成当前语言），是 Wails 边界唯一透给前端的通道。
 type NoEligibleDeviceError struct {
 	httpErr *httputils.Error
 	text    string
@@ -48,11 +50,7 @@ func newNoEligibleDeviceError(ctx context.Context, plan *dispatch_svc.Plan) *NoE
 		if d == nil || d.Eligible {
 			continue
 		}
-		reason := ""
-		if d.Reason != nil {
-			reason = d.Reason.Code
-		}
-		lines = append(lines, i18n.T(ctx, code.DispatchDeviceReasonLine, deviceLabel(ctx, d), reason))
+		lines = append(lines, i18n.T(ctx, code.DispatchDeviceReasonLine, deviceLabel(ctx, d), reasonText(ctx, d.Reason)))
 	}
 	return &NoEligibleDeviceError{
 		httpErr: &httputils.Error{Status: http.StatusBadRequest, Code: code.DispatchNoEligibleDevice, Msg: headline},
@@ -70,4 +68,44 @@ func deviceLabel(ctx context.Context, d *dispatch_svc.DeviceResult) string {
 		return i18n.T(ctx, code.ChatExecTargetDeviceLocal)
 	}
 	return string(d.Fingerprint)
+}
+
+// reasonText 把一台设备没通过的原因译成一句话（码 → code.DispatchReason*，参数按码填）。
+// 运行时写产品名（Claude Code / Codex…），不写内部类型串。
+func reasonText(ctx context.Context, r *dispatch_svc.ReasonView) string {
+	if r == nil {
+		return i18n.T(ctx, code.DispatchReasonUnknown)
+	}
+	runtime := agent_backend_entity.DefaultEngineProfileName(r.Runtime)
+	switch dispatch.ReasonCode(r.Code) {
+	case dispatch.ReasonOffline:
+		if r.LastSeen > 0 {
+			return i18n.T(ctx, code.DispatchReasonOffline, time.UnixMilli(r.LastSeen).Local().Format("2006-01-02 15:04"))
+		}
+		return i18n.T(ctx, code.DispatchReasonOfflineNever)
+	case dispatch.ReasonAppNotRunning:
+		return i18n.T(ctx, code.DispatchReasonAppNotRunning)
+	case dispatch.ReasonNotPaired:
+		return i18n.T(ctx, code.DispatchReasonNotPaired)
+	case dispatch.ReasonLabelMissing:
+		return i18n.T(ctx, code.DispatchReasonLabelMissing, strings.Join(r.Labels, ", "))
+	case dispatch.ReasonNotInDevices:
+		return i18n.T(ctx, code.DispatchReasonNotInDevices)
+	case dispatch.ReasonRuntimeDesktopOnly:
+		return i18n.T(ctx, code.DispatchReasonRuntimeDesktopOnly, runtime)
+	case dispatch.ReasonRuntimeMissing:
+		return i18n.T(ctx, code.DispatchReasonRuntimeMissing, runtime)
+	case dispatch.ReasonRuntimeTooOld:
+		return i18n.T(ctx, code.DispatchReasonRuntimeTooOld, runtime)
+	case dispatch.ReasonNotLoggedIn:
+		return i18n.T(ctx, code.DispatchReasonNotLoggedIn, runtime)
+	case dispatch.ReasonProviderUnreachable:
+		return i18n.T(ctx, code.DispatchReasonProviderUnreachable, r.Provider)
+	case dispatch.ReasonNoCredential:
+		return i18n.T(ctx, code.DispatchReasonEngineKeyMissing, r.Engine)
+	case dispatch.ReasonNoProjectPath:
+		return i18n.T(ctx, code.DispatchReasonNoProjectPath, r.Project)
+	default:
+		return i18n.T(ctx, code.DispatchReasonUnknown)
+	}
 }

@@ -101,20 +101,15 @@ func (l *ProviderLookup) FindByKey(ctx context.Context, key string) (*llm_provid
 	if !ok {
 		return nil, fmt.Errorf("provider %q not configured", key)
 	}
-	apiKey, baseURL := entry.APIKey, entry.BaseURL
-	if !entry.Local {
-		if l.leases == nil {
-			return nil, fmt.Errorf("provider %q: %w", key, rpcerror.ErrProviderLeaseUnavailable)
-		}
-		lease, err := l.leases.Get(ctx, key, l.purpose)
-		if err != nil {
-			return nil, err
-		}
-		apiKey = lease.APIKey
-		if lease.BaseURL != "" {
-			baseURL = lease.BaseURL
-		}
+	var credentials handlers.ProviderCredentialPort
+	if l.leases != nil {
+		credentials = leaseCredentials{leases: l.leases}
 	}
+	credential, err := handlers.ResolveProviderCredential(ctx, key, entry, l.purpose, credentials)
+	if err != nil {
+		return nil, err
+	}
+	apiKey, baseURL := credential.APIKey, credential.BaseURL
 	if apiKey == "" {
 		return nil, fmt.Errorf("provider %q apiKey not configured", key)
 	}

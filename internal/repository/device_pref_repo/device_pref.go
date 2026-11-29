@@ -68,13 +68,13 @@ func (r *devicePrefRepo) Create(ctx context.Context, p *device_pref_entity.Devic
 
 func (r *devicePrefRepo) SetSortOrder(ctx context.Context, fingerprint devicefp.Carrier, sortOrder int) error {
 	return db.Ctx(ctx).Model(&device_pref_entity.DevicePref{}).
-		Where("device_fingerprint = ?", fingerprint).
+		Where("device_fingerprint = ? AND status = ?", fingerprint, consts.ACTIVE).
 		Updates(map[string]any{"sort_order": sortOrder, "updatetime": time.Now().UnixMilli()}).Error
 }
 
 func (r *devicePrefRepo) SetLabels(ctx context.Context, fingerprint devicefp.Carrier, labelsJSON string) error {
 	return db.Ctx(ctx).Model(&device_pref_entity.DevicePref{}).
-		Where("device_fingerprint = ?", fingerprint).
+		Where("device_fingerprint = ? AND status = ?", fingerprint, consts.ACTIVE).
 		Updates(map[string]any{"labels_json": labelsJSON, "updatetime": time.Now().UnixMilli()}).Error
 }
 

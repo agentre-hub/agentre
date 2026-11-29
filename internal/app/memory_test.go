@@ -44,14 +44,13 @@ func TestMemoryTargetSource_ExecTargets(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 1, "一名成员只有一份生效的引擎配置")
 	assert.Equal(t, memory_svc.ExecTarget{
-		BackendID: 21, BackendName: "Claude", BackendType: "claudecode", Caps: memoryCaps(), TypeSupportsMemory: true,
+		BackendID: 21, BackendName: "Claude", BackendType: "claudecode", Caps: memoryCaps(),
 	}, got[0])
 
 	got, err = src.ExecTargets(ctx, 6)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.False(t, got[0].Caps.Has(capability.CapMemory))
-	assert.False(t, got[0].TypeSupportsMemory)
 
 	got, err = src.ExecTargets(ctx, 7)
 	require.NoError(t, err)

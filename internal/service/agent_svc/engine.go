@@ -21,24 +21,13 @@ import (
 
 // EffectiveEngine 解析成员生效的引擎配置：成员自己引用的活配置 › 所在部门的成员默认引擎
 // › 上级部门 › 账号默认。没有部门的成员（CEO、挂在上级成员下的成员）直接跟随账号默认。
-// 都没有时为 nil。给后续派发等 Go 侧调用方用；界面走 ResolveMemberEngine。
+// 都没有时为 nil。给派发等 Go 侧调用方用；界面走 GetMemberEngine。
 func (s *agentSvc) EffectiveEngine(ctx context.Context, agentID int64) (*department_svc.EffectiveEngine, error) {
 	a, err := s.requireAgent(ctx, agentID)
 	if err != nil {
 		return nil, err
 	}
 	return s.effectiveEngine(ctx, a)
-}
-
-func (s *agentSvc) ResolveMemberEngine(ctx context.Context, req *ResolveMemberEngineRequest) (*ResolveMemberEngineResponse, error) {
-	if req == nil {
-		return nil, i18n.NewError(ctx, code.InvalidParameter)
-	}
-	eff, err := s.EffectiveEngine(ctx, req.AgentID)
-	if err != nil {
-		return nil, err
-	}
-	return &ResolveMemberEngineResponse{Effective: eff.View()}, nil
 }
 
 func (s *agentSvc) GetMemberEngine(ctx context.Context, req *GetMemberEngineRequest) (*MemberEngineView, error) {

@@ -714,8 +714,6 @@ const (
 	BlockReasonBackendRequiresProvider BlockReason = "backend-requires-provider"
 	// BlockReasonProviderInactive 引擎配置绑的供应商存在但未激活/缺 Key。
 	BlockReasonProviderInactive BlockReason = "provider-inactive"
-	// BlockReasonRemoteProviderMissing 远端 agentred 未配置该供应商。
-	BlockReasonRemoteProviderMissing BlockReason = "remote-provider-missing"
 	// BlockReasonGatewayNotRunning 本地网关未启动，CLI 后端暂不可用。
 	BlockReasonGatewayNotRunning BlockReason = "gateway-not-running"
 	// BlockReasonRemoteOpenClawUnavailable 远端 OpenClaw 暂不可用。

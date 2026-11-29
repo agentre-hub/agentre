@@ -206,18 +206,51 @@ func (s *deviceFactsSvc) Sync(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	if paired, err := s.devices.Paired(ctx); err == nil {
-		var wg sync.WaitGroup
-		for _, d := range otherDevices(paired, selfFP) {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				s.readRemote(ctx, d, false)
-			}()
-		}
-		wg.Wait()
+	paired, err := s.devices.Paired(ctx)
+	if err != nil {
+		s.mergeServer(ctx, selfFP)
+		return
 	}
-	s.mergeServer(ctx, selfFP)
+	stillPaired := map[devicefp.Carrier]bool{}
+	var wg sync.WaitGroup
+	for _, d := range otherDevices(paired, selfFP) {
+		stillPaired[d.Fingerprint] = true
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			s.readRemote(ctx, d, false)
+		}()
+	}
+	wg.Wait()
+	s.dropDirect(stillPaired)
+	listed, ok := s.mergeServer(ctx, selfFP)
+	if ok {
+		s.forgetGone(stillPaired, listed)
+	}
+}
+
+// dropDirect 解除配对的设备不再算直连够得着:它的行改由 server 的上报接管(mergeServer
+// 跳过直连的行)。调用方不持有 s.mu。
+func (s *deviceFactsSvc) dropDirect(stillPaired map[devicefp.Carrier]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for fp, e := range s.cache {
+		if !stillPaired[fp] {
+			e.direct = false
+		}
+	}
+}
+
+// forgetGone 既没配对、账号 server 也不再列出的设备从缓存里去掉(只在局域网配对过、已解除
+// 的 agentred;已从账号移除的设备)。只在 server 读成功(或没装配 server)时调用。
+func (s *deviceFactsSvc) forgetGone(stillPaired, listed map[devicefp.Carrier]bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for fp := range s.cache {
+		if !stillPaired[fp] && !listed[fp] {
+			delete(s.cache, fp)
+		}
+	}
 }
 
 func (s *deviceFactsSvc) DeviceOnline(ctx context.Context, deviceID int64) {
@@ -238,15 +271,17 @@ func (s *deviceFactsSvc) DeviceOnline(ctx context.Context, deviceID int64) {
 }
 
 // mergeServer 把账号 server 里其它设备最后一次上报并进缓存。本机自己不取(本机有一手的);
-// 直连刚读成功的 agentred 不取(一手的更新);读不到 server 时一律不动缓存。
-func (s *deviceFactsSvc) mergeServer(ctx context.Context, selfFP devicefp.Carrier) {
+// 直连刚读成功的 agentred 不取(一手的更新);读不到 server 时一律不动缓存。交回 server
+// 列出的设备与是否读到了(没装配 server 时视为读到一张空表)。
+func (s *deviceFactsSvc) mergeServer(ctx context.Context, selfFP devicefp.Carrier) (map[devicefp.Carrier]bool, bool) {
+	listed := map[devicefp.Carrier]bool{}
 	if s.server == nil {
-		return
+		return listed, true
 	}
 	list, err := s.server.ListDeviceFacts(ctx)
 	if err != nil {
 		logger.Ctx(ctx).Debug("device_facts_svc.mergeServer: server device facts unavailable, keeping cache", zap.Error(err))
-		return
+		return listed, false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -255,6 +290,7 @@ func (s *deviceFactsSvc) mergeServer(ctx context.Context, selfFP devicefp.Carrie
 		if fp == "" || fp == selfFP {
 			continue
 		}
+		listed[fp] = true
 		cur := s.cache[fp]
 		if cur != nil && cur.direct {
 			continue
@@ -275,6 +311,7 @@ func (s *deviceFactsSvc) mergeServer(ctx context.Context, selfFP devicefp.Carrie
 		}
 		s.cache[fp] = next
 	}
+	return listed, true
 }
 
 func (s *deviceFactsSvc) Refresh(ctx context.Context, fingerprint devicefp.Carrier) (*DeviceFactsView, error) {

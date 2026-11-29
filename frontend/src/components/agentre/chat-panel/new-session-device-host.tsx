@@ -8,7 +8,9 @@
  *
  * 选中的设备与所用引擎配置经 `onTarget` 报给父级：首发时据此决定走本地 Send 还是派到
  * 另一台桌面端（PeerRunFresh），模型胶囊也据此跟随引擎配置。`null` = 所有设备都不通过，
- * 父级禁用发送；方案还没算出来 / 算失败时不报（不拦发送，交给后端派发兜底）。
+ * 父级禁用发送；`undefined` = 没有方案（首次还没算出来 / 算失败），不拦发送，交给后端派发
+ * 兜底。参数（成员、项目、引擎配置、手动设备）变了而新方案还没回来时经 `onPending(true)`
+ * 报给父级：手里那份是旧参数算的，父级要先拦住发送，不能按它派发。
  */
 import * as React from "react";
 import { useNavigate } from "react-router-dom";
@@ -29,6 +31,7 @@ import {
 import type { dispatch_svc } from "../../../../wailsjs/go/models";
 import { EventsOn } from "../../../../wailsjs/runtime/runtime";
 
+import { deviceStatusView } from "../engine-ports-desktop";
 import { navigateToTarget } from "../not-chattable";
 import { ProjectSettingsDrawer } from "../project-settings-drawer";
 import { openDeviceInSettings } from "../settings/device-focus";
@@ -71,7 +74,9 @@ export type NewSessionDeviceHostProps = {
   profiles: readonly HostEngineProfile[];
   onManualDevice: (fingerprint: string) => void;
   onUseEngineProfile: (id: number) => void;
-  onTarget: (target: NewSessionTarget | null) => void;
+  onTarget: (target: NewSessionTarget | null | undefined) => void;
+  /** 参数变了、新方案还没回来：true 时父级拦住发送（手里的派发结果是旧参数算的）。 */
+  onPending: (pending: boolean) => void;
 };
 
 // remote_device_watcher_svc 的在线态推送通道（Go 侧 remote_device_watcher_svc.EventName）。
@@ -79,26 +84,19 @@ const REMOTE_DEVICE_STATE_EVENT = "remote.device.state";
 
 function deviceView(d: dispatch_svc.DeviceResult): NewSessionDeviceView {
   return {
-    fingerprint: d.fingerprint,
-    name: d.name,
-    kind: d.kind,
-    isSelf: d.isSelf,
-    version: d.version,
-    eligible: d.eligible,
+    ...deviceStatusView(d),
     chosen: d.chosen,
     projectPath: d.projectPath,
-    reason: d.reason
-      ? {
-          code: d.reason.code,
-          lastSeen: d.reason.lastSeen,
-          runtime: d.reason.runtime,
-          labels: d.reason.labels,
-          project: d.reason.project,
-          provider: d.reason.provider,
-          engine: d.reason.engine,
-        }
-      : undefined,
   };
+}
+
+function planKey(
+  agentId: number,
+  projectId: number,
+  engineProfileId: number,
+  manualDevice: string,
+): string {
+  return JSON.stringify([agentId, projectId, engineProfileId, manualDevice]);
 }
 
 function targetOf(
@@ -136,14 +134,21 @@ export function NewSessionDeviceHost({
   onManualDevice,
   onUseEngineProfile,
   onTarget,
+  onPending,
 }: NewSessionDeviceHostProps) {
-  // 方案连同算它时用的引擎配置一起存：「成员默认」只能从没换引擎配置时算出的那份里取。
+  // 方案连同算它时用的参数一起存：「成员默认」只能从没换引擎配置时算出的那份里取；参数
+  // 变了之后旧方案只算「待定」，不再拿来显示、上报或派发。
+  const key = planKey(agentId, projectId, engineProfileId, manualDevice);
   const [result, setResult] = React.useState<{
     plan: dispatch_svc.Plan;
     engineProfileId: number;
+    key: string;
   } | null>(null);
-  const plan = result?.plan ?? null;
-  const [failed, setFailed] = React.useState(false);
+  const fresh = result?.key === key ? result : null;
+  const plan = fresh?.plan ?? null;
+  // 算失败的那组参数；与当前参数相同才显示「失败」。
+  const [failedKey, setFailedKey] = React.useState<string | null>(null);
+  const failed = failedKey === key;
   const [projectDefault, setProjectDefault] = React.useState("");
   const [alternative, setAlternative] =
     React.useState<NewSessionAlternativeEngine | null>(null);
@@ -171,13 +176,17 @@ export function NewSessionDeviceHost({
           : Promise.resolve(""),
       ]);
       if (req !== reqRef.current) return;
-      setResult({ plan: next, engineProfileId });
+      setResult({
+        plan: next,
+        engineProfileId,
+        key: planKey(agentId, projectId, engineProfileId, manualDevice),
+      });
       setProjectDefault(def ?? "");
-      setFailed(false);
+      setFailedKey(null);
     } catch (e) {
       if (req !== reqRef.current) return;
       console.error("[chat] new-session device plan failed", e);
-      setFailed(true);
+      setFailedKey(planKey(agentId, projectId, engineProfileId, manualDevice));
     }
   }, [agentId, projectId, engineProfileId, manualDevice]);
 
@@ -202,16 +211,27 @@ export function NewSessionDeviceHost({
     if (plan?.manualUnavailable && manualDevice) onManualDevice("");
   }, [plan, manualDevice, onManualDevice]);
 
+  // 待定 = 手里有旧参数算的方案、新参数的还没回来也没失败；首次加载不算（没有旧结果可误用）。
+  const pending = result !== null && !fresh && !failed;
   React.useEffect(() => {
-    if (!result) return;
-    const { plan: current, engineProfileId: requested } = result;
-    if (requested === 0 && current.engine?.id) {
-      memberEngineRef.current = current.engine.id;
+    onPending(pending);
+  }, [pending, onPending]);
+  React.useEffect(() => () => onPending(false), [onPending]);
+
+  React.useEffect(() => {
+    if (fresh) {
+      const { plan: current, engineProfileId: requested } = fresh;
+      if (requested === 0 && current.engine?.id) {
+        memberEngineRef.current = current.engine.id;
+      }
+      onTarget(
+        targetOf(current, memberEngineRef.current || (current.engine?.id ?? 0)),
+      );
+      return;
     }
-    onTarget(
-      targetOf(current, memberEngineRef.current || (current.engine?.id ?? 0)),
-    );
-  }, [result, onTarget]);
+    // 当前参数算失败：撤回旧参数的派发结果，交给后端派发。
+    if (failed && result) onTarget(undefined);
+  }, [fresh, failed, result, onTarget]);
 
   // 无处可跑时找一份能跑的引擎配置（按列表顺序第一份），点击只改本会话。
   const blockedEngineId = plan && !plan.found ? (plan.engine?.id ?? 0) : 0;

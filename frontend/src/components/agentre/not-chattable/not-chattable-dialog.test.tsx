@@ -44,9 +44,6 @@ describe("blockReasonToCta", () => {
     expect(blockReasonToCta("provider-inactive")).toMatchObject({
       primaryTarget: "settings:llm-providers",
     });
-    expect(blockReasonToCta("remote-provider-missing")).toMatchObject({
-      primaryTarget: "settings:remote-devices",
-    });
     expect(blockReasonToCta("gateway-not-running")).toMatchObject({
       primaryTarget: "settings:agent-backend",
     });

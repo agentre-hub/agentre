@@ -14,7 +14,7 @@ function rowFingerprint(row: DeviceRowModel): string {
  *
  * 三条规矩:
  *
- *  1. **本机排最前** —— 与派发里「优先我面前这台」同一个落点(`ResolveExecTargetOrder`)。
+ *  1. **本机排最前** —— 与派发里「本机始终排第一」同一个落点(`dispatch.Input.LocalFirst`)。
  *     名字优先用账号清单里这台机器的名字;没登录时账号清单给不出名字,落回宿主给的
  *     文案。本机按定义可达,不去问在线态。
  *  2. **指纹是唯一身份**,没有指纹的机器不列 —— 设备提及在正文里只存指纹

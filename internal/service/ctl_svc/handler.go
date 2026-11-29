@@ -321,7 +321,14 @@ func (h *ctlHandler) pickDispatch(w http.ResponseWriter, r *http.Request, req se
 	}
 	plan, err := h.conversations.CtlDispatchPlan(ctx, a.ID, req.ProjectID, engineID)
 	if err != nil || plan == nil {
-		writeErr(w, http.StatusInternalServerError, "plan the dispatch failed")
+		msg := "plan the dispatch failed"
+		if err != nil {
+			msg += ": " + err.Error()
+			logger.Ctx(ctx).Error("ctl_svc.pickDispatch: plan failed",
+				zap.Int64("agentId", a.ID), zap.Int64("projectId", req.ProjectID),
+				zap.Int64("engineProfileId", engineID), zap.Error(err))
+		}
+		writeErr(w, http.StatusInternalServerError, msg)
 		return dispatchTarget{}, false
 	}
 	target := dispatchTarget{engineProfileID: plan.EngineProfileID, device: plan.Chosen}

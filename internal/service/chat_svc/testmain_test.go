@@ -69,6 +69,11 @@ type fixtureDispatch struct{ dispatch_svc.DispatchSvc }
 // ValidateManual：夹具里的设备都算通过（要验复核本身的用例注册自己的派发）。
 func (fixtureDispatch) ValidateManual(context.Context, *dispatch_svc.PlanRequest) error { return nil }
 
+// Availability：与不带项目、不手动指定的 Plan 同一份应答。
+func (f fixtureDispatch) Availability(ctx context.Context, agentID int64) (*dispatch_svc.Plan, error) {
+	return f.Plan(ctx, &dispatch_svc.PlanRequest{AgentID: agentID})
+}
+
 func (fixtureDispatch) Plan(_ context.Context, req *dispatch_svc.PlanRequest) (*dispatch_svc.Plan, error) {
 	device := fixtureDevices[req.EngineProfileID]
 	if req.ManualDevice != "" {

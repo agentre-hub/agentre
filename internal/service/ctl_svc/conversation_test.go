@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -47,6 +48,7 @@ type fakeConversations struct {
 	checkedEngine []int64
 	// plan 是派发方案;engines 是 --engine 能解析的引擎配置;planned 记下问方案时的引擎配置。
 	plan        *chat_svc.CtlDispatch
+	planErr     error
 	engines     []chat_svc.CtlEngine
 	planned     []int64
 	pinned      map[int64]pinnedDispatch
@@ -147,6 +149,9 @@ func (f *fakeConversations) CtlDispatchPlan(_ context.Context, _, _, engineProfi
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.planned = append(f.planned, engineProfileID)
+	if f.planErr != nil {
+		return nil, f.planErr
+	}
 	if f.plan == nil { // 没布置方案的用例:本机通过、自动选中
 		return &chat_svc.CtlDispatch{Found: true, Chosen: "sha256:self", Devices: []chat_svc.CtlDevice{
 			{Name: "this desktop", Refs: []string{"local"}, Fingerprint: "sha256:self", Eligible: true, Chosen: true},
@@ -770,6 +775,18 @@ func TestSend_DeviceOrEngineRejections(t *testing.T) {
 			assert.Empty(t, convs.pinned)
 		})
 	}
+}
+
+// 派发方案本身算失败(读库/钥匙串出错):500 带上原因,不建会话 —— 否则 agrctl 只看到
+// 一句「plan the dispatch failed」,无从排查。
+func TestSend_DispatchPlanErrorCarriesTheCause(t *testing.T) {
+	convs := newFakeConversations(conv(100, convA, chat_svc.CtlStatusIdle))
+	convs.planErr = errors.New("database is locked")
+	rig := newConvRig(t, convs)
+	rec := do(t, rig.h, http.MethodPost, "/ctl/v1/send", testToken, `{"agent":"planner","text":"go"}`)
+	assert.Equal(t, http.StatusInternalServerError, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "database is locked")
+	assert.Nil(t, rig.chat.lastEnsure)
 }
 
 // 没有任何设备通过(无处可跑):逐台列出原因,退出码 1(409);不建会话。

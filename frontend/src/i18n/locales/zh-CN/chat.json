@@ -200,11 +200,6 @@
           "description": "当前绑定的 LLM 供应商还没有激活，可能缺少 API Key 或尚未启用。",
           "short": "LLM 供应商未激活"
         },
-        "remoteProviderMissing": {
-          "title": "需要配置远端 LLM 供应商",
-          "description": "远端 agentred 上没有当前引擎配置需要的 LLM 供应商。",
-          "short": "远端缺少 LLM 供应商"
-        },
         "gatewayNotRunning": {
           "title": "本地网关尚未启动",
           "description": "当前 CLI 引擎依赖本地网关转发请求，启动网关后才能开始对话。",

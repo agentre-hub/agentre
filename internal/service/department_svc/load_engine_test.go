@@ -17,7 +17,7 @@ import (
 
 // TestLoad_EffectiveEngine 锁住组织索引行尾的「生效引擎配置」（spec 2026-11-25「组织索引」）：
 // LoadOrg 一次给出每名成员按 成员 › 所在部门 › 上级部门 › 账号默认 解析出的配置，
-// 与 ResolveMemberEngine 同一条链；引擎配置只读一次清单，不逐成员查库。
+// 与 agent_svc.EffectiveEngine 同一条链；引擎配置只读一次清单，不逐成员查库。
 func TestLoad_EffectiveEngine(t *testing.T) {
 	convey.Convey("LoadOrg 的生效引擎配置", t, func() {
 		ctx, deptMock, agentMock, svc := setupLoadSvc(t)
@@ -107,4 +107,20 @@ func TestLoad_EffectiveEngine(t *testing.T) {
 			assert.Error(t, err)
 		})
 	})
+}
+
+// 同步后可能同时有两份账号默认(两台离线桌面端各建了第一份配置)。一次读清单的链与逐级
+// 查库的 ResolveDepartmentEngine(FindAccountDefault 取 id 最小的一份)必须选同一份,
+// 否则组织索引显示的生效配置与实际派发用的不一样。
+func TestEngineChain_GivenTwoAccountDefaults_ThenPicksTheSameOneAsFindAccountDefault(t *testing.T) {
+	first := profile(1, "默认 Claude", "claudecode")
+	first.IsAccountDefault = true
+	second := profile(4, "另一份默认", "codex")
+	second.IsAccountDefault = true
+	chain := newEngineChain([]*agent_backend_entity.EngineProfile{first, second}, nil)
+
+	eff := chain.member(&agent_entity.Agent{ID: 13})
+	require.NotNil(t, eff)
+	assert.Equal(t, int64(1), eff.Profile.ID)
+	assert.Equal(t, EngineSourceAccountDefault, eff.Source)
 }

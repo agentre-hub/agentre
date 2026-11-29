@@ -133,6 +133,25 @@ const (
 	ChatRemoteProviderLeaseUnavailable = iota + 12090 // 远端 agentred 拿不到供应商的凭据租约(过期且连不上账号服务器)
 )
 
+// 派发原因 12100~（同一份 spec「派发规则」）：「无处可跑」报错里每台设备那一行的原因正文，
+// 一个原因码一条（参数按码填）。界面的同一份措辞在 agentre-ui 的 engine-device-reason。
+const (
+	DispatchReasonOffline             = iota + 12100 // 离线，带上次在线时间
+	DispatchReasonOfflineNever                       // 离线，不知道上次在线时间
+	DispatchReasonAppNotRunning                      // 那台电脑上的 Agentre 没开
+	DispatchReasonNotPaired                          // 这台电脑未配对它
+	DispatchReasonLabelMissing                       // 缺「在哪跑」要求的标签
+	DispatchReasonNotInDevices                       // 不在「在哪跑」限定的设备里
+	DispatchReasonRuntimeDesktopOnly                 // 运行时只能在桌面端运行
+	DispatchReasonRuntimeMissing                     // 没装运行时
+	DispatchReasonRuntimeTooOld                      // 运行时版本过低
+	DispatchReasonNotLoggedIn                        // 运行时未登录
+	DispatchReasonProviderUnreachable                // 供应商连不到这台设备
+	DispatchReasonEngineKeyMissing                   // 这台设备没有引擎配置的凭据
+	DispatchReasonNoProjectPath                      // 没有项目的路径
+	DispatchReasonUnknown                            // 没见过的原因码
+)
+
 // App 设置 15000~15999
 const (
 	AppSettingNotFound      = iota + 15000 // 设置项不存在
@@ -263,24 +282,24 @@ const (
 // 这一段是**用户可见的正文**，不是错误码：它经 ListAgents 落进 ChattableHint、经派发的
 // 逐设备原因透到前端。因此和其它文案一样必须两份语言都有。
 const (
-	_                                    = iota + 17120 // 已随旧执行模型删除（编号保留，后面的码不改号）
-	ChatExecTargetDeviceLocal                           // 逐档原因里指代「当前这台桌面端」的机器名
-	_                                                   // 已随旧执行模型删除（编号保留，后面的码不改号）
-	_                                                   // 已随旧执行模型删除（编号保留，后面的码不改号）
-	_                                                   // 已随旧执行模型删除（编号保留，后面的码不改号）
-	_                                                   // 已随旧执行模型删除（编号保留，后面的码不改号）
-	_                                                   // 已随旧执行模型删除（编号保留，后面的码不改号）
-	_                                                   // 已随旧执行模型删除（编号保留，后面的码不改号）
-	_                                                   // 已随旧执行模型删除（编号保留，后面的码不改号）
-	ChatBackendHintActivateProvider                     // 后端关联的 LLM 供应商缺失 / 未激活
-	ChatBackendHintProviderTypeMismatch                 // 后端类型与激活的供应商类型不匹配
-	ChatBackendHintRemoteProviderMissing                // 远端 agentred 未配置该供应商
-	ChatBackendHintGatewayNotRunning                    // 本地网关未启动，CLI 后端暂不可用
-	ChatBackendHintRemoteOpenClaw                       // 远端 OpenClaw 暂不可用
-	ChatBackendHintUnknownType                          // 未知 Agent 后端类型
-	ChatAgentNoBackendHint                              // 这个 Agent 还没有任何执行目标
-	ChatSystemAgentNoBackendHint                        // CEO 助手还没有任何执行目标
-	ChatBackendHintRemoteHermes                         // 远端 Hermes 暂不可用：Hermes 后端不能在 agentred 上运行
+	_                                   = iota + 17120 // 已随旧执行模型删除（编号保留，后面的码不改号）
+	ChatExecTargetDeviceLocal                          // 逐档原因里指代「当前这台桌面端」的机器名
+	_                                                  // 已随旧执行模型删除（编号保留，后面的码不改号）
+	_                                                  // 已随旧执行模型删除（编号保留，后面的码不改号）
+	_                                                  // 已随旧执行模型删除（编号保留，后面的码不改号）
+	_                                                  // 已随旧执行模型删除（编号保留，后面的码不改号）
+	_                                                  // 已随旧执行模型删除（编号保留，后面的码不改号）
+	_                                                  // 已随旧执行模型删除（编号保留，后面的码不改号）
+	_                                                  // 已随旧执行模型删除（编号保留，后面的码不改号）
+	ChatBackendHintActivateProvider                    // 后端关联的 LLM 供应商缺失 / 未激活
+	ChatBackendHintProviderTypeMismatch                // 后端类型与激活的供应商类型不匹配
+	_                                                  // 已随旧执行模型删除（编号保留，后面的码不改号）
+	ChatBackendHintGatewayNotRunning                   // 本地网关未启动，CLI 后端暂不可用
+	ChatBackendHintRemoteOpenClaw                      // 远端 OpenClaw 暂不可用
+	ChatBackendHintUnknownType                         // 未知 Agent 后端类型
+	ChatAgentNoBackendHint                             // 这个 Agent 还没有任何执行目标
+	ChatSystemAgentNoBackendHint                       // CEO 助手还没有任何执行目标
+	ChatBackendHintRemoteHermes                        // 远端 Hermes 暂不可用：Hermes 后端不能在 agentred 上运行
 )
 
 // Project 18000~18999

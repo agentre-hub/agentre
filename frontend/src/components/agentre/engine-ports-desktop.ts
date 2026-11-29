@@ -198,8 +198,8 @@ async function draftTestRequest(
 }
 
 // 「各设备上」：一份引擎配置在每台设备上能不能跑。判定只有 Go 那一份（dispatch_svc 调共享
-// 派发函数），这里只把结果投影成共享面板的视图。
-function deviceStatusView(
+// 派发函数），这里只把结果投影成共享面板的视图；新会话设备芯片也用这一份投影。
+export function deviceStatusView(
   device: dispatch_svc.DeviceResult,
 ): EngineDeviceStatusView {
   const reason = device.reason;

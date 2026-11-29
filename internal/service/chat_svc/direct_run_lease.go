@@ -12,6 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // directRunLeaseLifetime caps a lease this desktop attaches to a run it sends
@@ -29,7 +30,9 @@ type desktopProviderLeases struct {
 
 var _ remote.ProviderLeaseSource = desktopProviderLeases{}
 
-func (d desktopProviderLeases) ProviderLeases(ctx context.Context, providerKeys []string) []*agentrewire.ProviderLease {
+func (d desktopProviderLeases) ProviderLeases(
+	ctx context.Context, device devicefp.Carrier, providerKeys []string,
+) []*agentrewire.ProviderLease {
 	now := time.Now
 	if d.now != nil {
 		now = d.now
@@ -45,6 +48,10 @@ func (d desktopProviderLeases) ProviderLeases(ctx context.Context, providerKeys 
 			continue
 		}
 		if !provider.IsActive() || !provider.IsEnabled() || strings.TrimSpace(provider.APIKey) == "" {
+			continue
+		}
+		// 「谁能连到」不含这台 agentred:账号服务器的租约接口同样拒绝它,桌面端不绕过。
+		if !provider.ReachableFrom(device) {
 			continue
 		}
 		// 元数据随行:一台没登录账号的 agentred 没有快照,类型与模型目录只能从这一轮拿。

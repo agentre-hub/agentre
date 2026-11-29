@@ -72,18 +72,20 @@ func TestDevicePrefRepo(t *testing.T) {
 			assert.EqualError(t, repo.Create(ctx, &device_pref_entity.DevicePref{DeviceFingerprint: "sha256:a"}), "boom")
 		})
 
-		convey.Convey("When a position is set Then only sort_order and updatetime change", func() {
+		convey.Convey("When a position is set Then only the active row's sort_order and updatetime change", func() {
 			mock.ExpectBegin()
-			mock.ExpectExec("UPDATE `device_prefs` SET `sort_order`=\\?,`updatetime`=\\? WHERE device_fingerprint = \\?").
+			mock.ExpectExec("UPDATE `device_prefs` SET `sort_order`=\\?,`updatetime`=\\? WHERE device_fingerprint = \\? AND status = \\?").
+				WithArgs(3, sqlmock.AnyArg(), "sha256:a", consts.ACTIVE).
 				WillReturnResult(sqlmock.NewResult(0, 1))
 			mock.ExpectCommit()
 			require.NoError(t, repo.SetSortOrder(ctx, "sha256:a", 3))
 			assert.NoError(t, mock.ExpectationsWereMet())
 		})
 
-		convey.Convey("When labels are set Then only labels_json and updatetime change", func() {
+		convey.Convey("When labels are set Then only the active row's labels_json and updatetime change", func() {
 			mock.ExpectBegin()
-			mock.ExpectExec("UPDATE `device_prefs` SET `labels_json`=\\?,`updatetime`=\\? WHERE device_fingerprint = \\?").
+			mock.ExpectExec("UPDATE `device_prefs` SET `labels_json`=\\?,`updatetime`=\\? WHERE device_fingerprint = \\? AND status = \\?").
+				WithArgs(`["x"]`, sqlmock.AnyArg(), "sha256:a", consts.ACTIVE).
 				WillReturnResult(sqlmock.NewResult(0, 1))
 			mock.ExpectCommit()
 			require.NoError(t, repo.SetLabels(ctx, "sha256:a", `["x"]`))

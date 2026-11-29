@@ -20,8 +20,11 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
@@ -189,4 +192,106 @@ func TestRuntime_Run_GivenAccountDispatchNamingAnEngineProfile_WhenExecuting_The
 	assert.Equal(t, "read-only", got.Sandbox)
 	assert.Equal(t, "pk", got.LLMProviderKey)
 	assert.Equal(t, "EN-9", got.SyncID)
+}
+
+// perRunLeases 给每一次 Attach 单独记「它的 release 有没有被调到」。
+type perRunLeases struct {
+	mu       sync.Mutex
+	released []bool
+}
+
+func (r *perRunLeases) Attach(string, []leases.Lease) func() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	i := len(r.released)
+	r.released = append(r.released, false)
+	return func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.released[i] = true
+	}
+}
+
+func (r *perRunLeases) snapshot() []bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]bool(nil), r.released...)
+}
+
+// doneGate 让第一次终态帧停在出口,直到测试放行 —— 那一刻上一轮已经收尾(会话回到 idle、
+// 终态帧正推出去),它的 fanout 还没退出。
+type doneGate struct {
+	inner   *recordingOutbound
+	once    sync.Once
+	reached chan struct{}
+	release chan struct{}
+}
+
+func (g *doneGate) notifierFor(peer devicefp.Initiator) handlers.NotifierPort {
+	if g.inner.notifierFor(peer) == nil {
+		return nil
+	}
+	return g
+}
+
+func (g *doneGate) Notify(notification *agentrewire.RpcNotification) error {
+	if method, _, err := protowire.ProtoNotificationToWire(notification); err == nil && method == wire.NotifyRunResultDone {
+		g.once.Do(func() {
+			close(g.reached)
+			<-g.release
+		})
+	}
+	return g.inner.Notify(notification)
+}
+
+func (g *doneGate) Request(ctx context.Context, method string, params any, result any) error {
+	return g.inner.Request(ctx, method, params, result)
+}
+
+// Given 一轮刚收尾(终态帧已在推出)、同一会话的下一轮紧接着带着自己的租约开起来,When 上一轮的
+// fanout 随后退出,Then 丢掉的只是上一轮的租约,下一轮的照旧留着、直到它自己收尾。
+func TestRuntime_Run_GivenTheNextTurnAttachesBeforeThePreviousFanoutExits_ThenItsLeasesSurvive(t *testing.T) {
+	first, second := make(chan agentruntime.Event), make(chan agentruntime.Event)
+	streams := []chan agentruntime.Event{first, second}
+	var mu sync.Mutex
+	rt := &fullRT{}
+	rt.runFn = func(context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		ch := streams[0]
+		streams = streams[1:]
+		return ch, &agentruntime.RunResult{}, nil
+	}
+	runLeases := &perRunLeases{}
+	gate := &doneGate{inner: newRecordingOutbound(), reached: make(chan struct{}), release: make(chan struct{})}
+	ctrl := gomock.NewController(t)
+	sess := newRecordingSessions()
+	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+		NotifyFor: gate.notifierFor, Sessions: sess, SessionQuery: sess,
+		Gateway: mock_handlers.NewMockGatewayPort(ctrl), Lookup: mock_handlers.NewMockLLMProviderLookupPort(ctrl),
+		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RunLeases:  runLeases,
+	})
+	run := func() error {
+		_, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
+			EngineProfile:  engineProfileProto(t, agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}),
+			ConversationId: convID(310),
+			ProviderLeases: []*agentrewire.ProviderLease{{ProviderKey: "pk-1", ApiKey: "desk-key", ExpiresAt: time.Now().Add(time.Hour).UnixMilli()}},
+		})
+		return err
+	}
+
+	require.NoError(t, run())
+	close(first)
+	<-gate.reached
+	require.NoError(t, run(), "the first turn has settled: the next one may start")
+	close(gate.release)
+
+	require.Eventually(t, func() bool { return runLeases.snapshot()[0] }, 2*time.Second, 10*time.Millisecond,
+		"the first turn's leases go when its fanout exits")
+	time.Sleep(50 * time.Millisecond)
+	assert.Equal(t, []bool{true, false}, runLeases.snapshot(), "the running turn keeps its own leases")
+
+	close(second)
+	require.Eventually(t, func() bool { return runLeases.snapshot()[1] }, 2*time.Second, 10*time.Millisecond)
 }

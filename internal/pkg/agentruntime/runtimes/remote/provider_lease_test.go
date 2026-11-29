@@ -11,13 +11,18 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // recordingLeaseSource 记下被要租约的供应商,并给每个发一份租约。
-type recordingLeaseSource struct{ asked [][]string }
+type recordingLeaseSource struct {
+	asked   [][]string
+	devices []devicefp.Carrier
+}
 
-func (s *recordingLeaseSource) ProviderLeases(_ context.Context, keys []string) []*agentrewire.ProviderLease {
+func (s *recordingLeaseSource) ProviderLeases(_ context.Context, device devicefp.Carrier, keys []string) []*agentrewire.ProviderLease {
 	s.asked = append(s.asked, keys)
+	s.devices = append(s.devices, device)
 	out := make([]*agentrewire.ProviderLease, 0, len(keys))
 	for _, key := range keys {
 		out = append(out, &agentrewire.ProviderLease{ProviderKey: key, ApiKey: "desk-" + key, ExpiresAt: 1})
@@ -44,12 +49,14 @@ func leaseRunParams(t *testing.T) wire.RunParams {
 // (会话的、引擎配置绑定的、模型路由里的)各附一份租约,只问一次、不重复。
 func TestBuildRunRequest_GivenADirectConnection_ThenItAttachesALeasePerProviderTheTurnMayUse(t *testing.T) {
 	source := &recordingLeaseSource{}
-	r := New(directConn{newFakeConn()}, WithProviderLeases(source))
+	r := New(directConn{newFakeConn()}, WithProviderLeases(source), WithDaemonFingerprint("sha256:box"))
 
 	request, err := r.buildRunRequest(context.Background(), leaseRunParams(t))
 	require.NoError(t, err)
 	require.Len(t, source.asked, 1)
 	assert.Equal(t, []string{"pk-bound", "pk-route", "pk-session"}, source.asked[0])
+	// 租约源要知道这一轮派给哪台 agentred,才能按「谁能连到」筛掉它连不到的供应商。
+	assert.Equal(t, []devicefp.Carrier{"sha256:box"}, source.devices)
 	keys := make([]string, 0, len(request.GetProviderLeases()))
 	for _, lease := range request.GetProviderLeases() {
 		keys = append(keys, lease.GetProviderKey())

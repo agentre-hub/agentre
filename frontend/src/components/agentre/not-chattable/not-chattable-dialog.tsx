@@ -61,7 +61,6 @@ function getChainState(
   if (blockReason === "no-backend") return "possible";
   if (blockReason === "backend-requires-provider") return "missing";
   if (blockReason === "provider-inactive") return "inactive";
-  if (blockReason === "remote-provider-missing") return "missing";
   return "configured";
 }
 

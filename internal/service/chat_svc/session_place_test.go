@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"github.com/stretchr/testify/assert"
@@ -17,8 +18,13 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
+	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo/mock_llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo/mock_project_location_repo"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // 本文件锁住「会话落在哪台机器、在那里的工作目录、能不能对话」这几个判定（session_place.go）：
@@ -201,4 +207,44 @@ func TestBlockReasonForBackend_GivenHermes(t *testing.T) {
 	_, _, enHint := blockReasonForBackend(enCtx, remote, nil, false)
 	assert.Equal(t, i18n.T(enCtx, code.ChatBackendHintRemoteHermes), enHint)
 	assert.NotEqual(t, zhHint, enHint)
+}
+
+// Given 一台局域网配对、没登录账号、自己也没加过供应商的 agentred（心跳报来的供应商清单
+// 是空的,不是 nil),When 一个绑了本机供应商的 CLI 引擎配置要派到它上面,Then 既能对话、
+// 也能开这一轮:直连派发时桌面端随这一轮附带本机这份供应商的租约,agentred 用它跑;
+// 真缺凭据时由 agentred 如实报(租约不可用 / 供应商缺失),桌面端不按清单预先拦下。
+func TestRemoteTurn_GivenAPairedAgentredWithNoProvidersOfItsOwn_ThenTheDesktopLeaseCarriesTheTurn(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	view := &remote_device_svc.DeviceView{ID: 97, DaemonFingerprint: testDeviceFingerprint(97), Online: true}
+	rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
+	rds.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).AnyTimes()
+	rds.EXPECT().List(gomock.Any()).Return([]*remote_device_svc.DeviceView{view}, nil).AnyTimes()
+	rds.EXPECT().Get(gomock.Any(), int64(97)).Return(view, nil).AnyTimes()
+	rds.EXPECT().ListDeviceProviders(gomock.Any()).Return([]remote_device_svc.ProviderSummary{}).AnyTimes()
+	prev := remote_device_svc.Default()
+	remote_device_svc.SetDefault(rds)
+	t.Cleanup(func() { remote_device_svc.SetDefault(prev) })
+
+	prov := &llm_provider_entity.LLMProvider{
+		ID: 3, ProviderKey: "pk-desk", Type: string(llm_provider_entity.TypeAnthropic),
+		Enabled: llm_provider_entity.EnabledOn, Status: consts.ACTIVE,
+	}
+	providers := mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl)
+	providers.EXPECT().FindByKey(gomock.Any(), "pk-desk").Return(prov, nil).AnyTimes()
+	prevProviders := llm_provider_repo.LLMProvider()
+	llm_provider_repo.RegisterLLMProvider(providers)
+	t.Cleanup(func() { llm_provider_repo.RegisterLLMProvider(prevProviders) })
+
+	be := &agent_backend_entity.AgentBackend{
+		Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "pk-desk",
+		DeviceFingerprint: testDeviceFingerprint(97),
+	}
+	ctx := context.Background()
+
+	ok, reason, _ := blockReasonForBackend(ctx, be, prov, false)
+	assert.True(t, ok, "成员列表不该把它标成不能对话")
+	assert.Empty(t, reason)
+
+	_, err := (&chatSvc{}).validateTurnBackend(ctx, be)
+	assert.NoError(t, err, "开这一轮不该被按心跳清单拦下")
 }

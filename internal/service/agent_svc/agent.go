@@ -48,7 +48,6 @@ type AgentSvc interface {
 	SetMemberEngine(ctx context.Context, req *SetMemberEngineRequest) (*MemberEngineView, error)
 	SetMemberExecConstraint(ctx context.Context, req *SetMemberExecConstraintRequest) (*MemberEngineView, error)
 	SetMemberSkillGrants(ctx context.Context, req *SetMemberSkillGrantsRequest) (*MemberEngineView, error)
-	ResolveMemberEngine(ctx context.Context, req *ResolveMemberEngineRequest) (*ResolveMemberEngineResponse, error)
 	// EffectiveEngine 成员生效的引擎配置实体及来源（Go 侧调用方用）；无处可用时为 nil。
 	EffectiveEngine(ctx context.Context, agentID int64) (*department_svc.EffectiveEngine, error)
 }

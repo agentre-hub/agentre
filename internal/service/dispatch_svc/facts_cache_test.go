@@ -42,8 +42,10 @@ func TestPlan_GivenFactsCache_ThenPlanNeverCallsTheLiveFactsRPC(t *testing.T) {
 		ctx := context.Background()
 		live := &liveRPCDevices{}
 		facts := device_facts_svc.New(device_facts_svc.WithSelf(countingSelf{}), device_facts_svc.WithDevices(live))
+		device_facts_svc.SetDefault(facts)
+		t.Cleanup(func() { device_facts_svc.SetDefault(nil) })
 		w := newWorld()
-		w.factsPort = dispatch_svc.NewCachedFacts(facts)
+		w.factsPort = dispatch_svc.DefaultDeps(nil).Facts // 生产的设备情况来源
 
 		Convey("巡检前:没读过的 agentred 没有情况(运行时缺失),但 Plan 不触发任何 RPC", func() {
 			p, err := w.svc(t).Plan(ctx, &dispatch_svc.PlanRequest{AgentID: 1})

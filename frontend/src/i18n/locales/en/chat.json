@@ -200,11 +200,6 @@
           "description": "The LLM provider bound to this Agent is inactive, possibly because its API key is missing or it is disabled.",
           "short": "LLM provider not active"
         },
-        "remoteProviderMissing": {
-          "title": "Configure the remote LLM provider",
-          "description": "The remote agentred does not have the LLM provider this engine profile requires.",
-          "short": "Remote LLM provider missing"
-        },
         "gatewayNotRunning": {
           "title": "The local gateway is not running",
           "description": "This CLI engine uses the local gateway to forward requests. Start it before chatting.",

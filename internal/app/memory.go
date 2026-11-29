@@ -187,6 +187,6 @@ func (s *memoryTargetSource) ExecTargets(ctx context.Context, agentID int64) ([]
 	}
 	return []memory_svc.ExecTarget{{
 		BackendID: p.ID, BackendName: p.Name, BackendType: p.Type,
-		Caps: caps, TypeSupportsMemory: caps.Has(capability.CapMemory),
+		Caps: caps,
 	}}, nil
 }

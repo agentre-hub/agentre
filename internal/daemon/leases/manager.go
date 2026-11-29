@@ -101,6 +101,10 @@ type Manager struct {
 	attachGen uint64
 	// requesting serializes requests per provider key so concurrent needs share one.
 	requesting map[string]*sync.Mutex
+	// revokedGen counts revokes per provider key and revokeAllGen counts revokes of
+	// every lease, so an answer requested before a revoke landed is never kept.
+	revokedGen   map[string]uint64
+	revokeAllGen uint64
 }
 
 // New constructs a lease manager.
@@ -116,6 +120,7 @@ func New(opts Options) *Manager {
 	return &Manager{
 		serverURL: opts.ServerURL, accessToken: opts.AccessToken, httpClient: client, now: now,
 		server: map[string]Lease{}, attached: map[string]map[string]attachedLease{}, requesting: map[string]*sync.Mutex{},
+		revokedGen: map[string]uint64{},
 	}
 }
 
@@ -140,12 +145,13 @@ func (m *Manager) Get(ctx context.Context, providerKey, purpose string) (Lease, 
 	if current, held = m.serverLease(providerKey); held && !current.dueForRenewal(m.now()) {
 		return current, nil
 	}
-	fresh, err := m.request(ctx, providerKey, purpose)
+	fresh, err := m.requestUnrevoked(ctx, providerKey, purpose)
 	if err == nil {
-		m.mu.Lock()
-		m.server[providerKey] = fresh
-		m.mu.Unlock()
 		return fresh, nil
+	}
+	if errors.Is(err, errRevokedInFlight) {
+		// 吊销信号在申请路上到达:旧租约已被 Revoke 丢掉,别再拿它顶上。
+		held = false
 	}
 	if held && errors.Is(err, errRefused) {
 		// server 明确拒绝续租(设备被移除、不在「谁能连到」内……):旧租约就此作废,
@@ -158,6 +164,46 @@ func (m *Manager) Get(ctx context.Context, providerKey, purpose string) (Lease, 
 		return current, nil
 	}
 	return Lease{}, fmt.Errorf("provider %q: %w: %w", providerKey, rpcerror.ErrProviderLeaseUnavailable, err)
+}
+
+// errRevokedInFlight marks a lease answer a revoke signal overtook twice in a row.
+var errRevokedInFlight = errors.New("lease revoked while it was being requested")
+
+// requestUnrevoked requests a lease and caches it unless a revoke of that provider
+// (or of every lease) arrived while the request was in flight — the server may
+// have read the key the revoke retires. Such an answer is discarded and the
+// request made once more.
+func (m *Manager) requestUnrevoked(ctx context.Context, providerKey, purpose string) (Lease, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		gen := m.revocationGen(providerKey)
+		fresh, err := m.request(ctx, providerKey, purpose)
+		if err != nil {
+			if m.revocationGen(providerKey) != gen {
+				return Lease{}, fmt.Errorf("%w: %w", errRevokedInFlight, err)
+			}
+			return Lease{}, err
+		}
+		m.mu.Lock()
+		if m.revocationGenLocked(providerKey) == gen {
+			m.server[providerKey] = fresh
+			m.mu.Unlock()
+			return fresh, nil
+		}
+		m.mu.Unlock()
+	}
+	return Lease{}, errRevokedInFlight
+}
+
+func (m *Manager) revocationGen(providerKey string) uint64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.revocationGenLocked(providerKey)
+}
+
+// revocationGenLocked folds the per-key and the revoke-all counters into one
+// value that changes whenever either does. Caller holds m.mu.
+func (m *Manager) revocationGenLocked(providerKey string) uint64 {
+	return m.revokedGen[providerKey] + m.revokeAllGen
 }
 
 // Attach records the leases a desktop attached to one run (holder names it) and
@@ -224,12 +270,14 @@ func (m *Manager) Revoke(providerKeys ...string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if len(providerKeys) == 0 {
+		m.revokeAllGen++
 		m.server = map[string]Lease{}
 		m.attached = map[string]map[string]attachedLease{}
 		return
 	}
 	for _, key := range providerKeys {
 		key = strings.TrimSpace(key)
+		m.revokedGen[key]++
 		delete(m.server, key)
 		delete(m.attached, key)
 	}

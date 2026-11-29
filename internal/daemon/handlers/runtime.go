@@ -131,9 +131,11 @@ type RunLeasePort interface {
 type RuntimeHandlers struct {
 	deps RuntimeDeps
 
-	// runLeases 是交给在跑那一轮的租约 release,按会话键;fanout 收尾时取走调用。
-	runLeasesMu sync.Mutex
-	runLeases   map[int64]func()
+	// runLeases 是各次 Run 附带租约的 release,按会话键;认领它的 fanout 收尾时只调自己
+	// 那一份(见 holdRunLeases / claimRunLeases)。
+	runLeasesMu  sync.Mutex
+	runLeases    map[int64][]*runLeaseHold
+	runLeaseSeqs uint64
 
 	mu sync.RWMutex
 	// sessions 的键是**按对端隔离过的 backend 会话键**(runtimeSessionID),不是客户端
@@ -511,22 +513,77 @@ func attachedProviderMeta(lease *agentrewire.ProviderLease) *state.LLMProviderMe
 	}
 }
 
-// holdRunLeases keeps a run's lease release until its fanout ends. A release
-// already held for the session (an earlier call of a Pi generation) is
-// superseded: the newer attach under the same holder replaced its leases.
-func (h *RuntimeHandlers) holdRunLeases(rid int64, release func()) {
-	h.runLeasesMu.Lock()
-	defer h.runLeasesMu.Unlock()
-	if h.runLeases == nil {
-		h.runLeases = map[int64]func(){}
-	}
-	h.runLeases[rid] = release
+// runLeaseHold is one Run's lease release; claimed once a fanout owns it.
+type runLeaseHold struct {
+	token   uint64
+	release func()
+	claimed bool
 }
 
-func (h *RuntimeHandlers) releaseRunLeases(rid int64) {
+// holdRunLeases keeps a run's lease release until the fanout that claims it ends,
+// and returns the token that names it. Releases still held for the session that
+// no fanout claimed (an earlier call of a Pi generation) are superseded — the
+// newer attach under the same holder replaced their leases — and dropped now.
+// A release a running fanout claimed stays: it is that fanout's to drop.
+func (h *RuntimeHandlers) holdRunLeases(rid int64, release func()) uint64 {
 	h.runLeasesMu.Lock()
-	release := h.runLeases[rid]
-	delete(h.runLeases, rid)
+	if h.runLeases == nil {
+		h.runLeases = map[int64][]*runLeaseHold{}
+	}
+	h.runLeaseSeqs++
+	token := h.runLeaseSeqs
+	var superseded []func()
+	kept := []*runLeaseHold{{token: token, release: release}}
+	for _, hold := range h.runLeases[rid] {
+		if hold.claimed {
+			kept = append(kept, hold)
+		} else {
+			superseded = append(superseded, hold.release)
+		}
+	}
+	h.runLeases[rid] = kept
+	h.runLeasesMu.Unlock()
+	for _, drop := range superseded {
+		drop()
+	}
+	return token
+}
+
+// claimRunLeases hands the session's newest unclaimed lease release to the
+// fanout about to start, returning its token (0 = this run attached none).
+func (h *RuntimeHandlers) claimRunLeases(rid int64) uint64 {
+	h.runLeasesMu.Lock()
+	defer h.runLeasesMu.Unlock()
+	for _, hold := range h.runLeases[rid] {
+		if !hold.claimed {
+			hold.claimed = true
+			return hold.token
+		}
+	}
+	return 0
+}
+
+// releaseRunLeases drops exactly the release token names: a turn that ended late
+// never takes the leases the next turn of the same session attached.
+func (h *RuntimeHandlers) releaseRunLeases(rid int64, token uint64) {
+	if token == 0 {
+		return
+	}
+	h.runLeasesMu.Lock()
+	var release func()
+	holds := h.runLeases[rid]
+	for i, hold := range holds {
+		if hold.token == token {
+			release = hold.release
+			holds = append(holds[:i:i], holds[i+1:]...)
+			break
+		}
+	}
+	if len(holds) == 0 {
+		delete(h.runLeases, rid)
+	} else {
+		h.runLeases[rid] = holds
+	}
 	h.runLeasesMu.Unlock()
 	if release != nil {
 		release()
@@ -662,10 +719,10 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	// 开起来就留到它收尾(fanout 结束),没开起来就当场丢掉。放在「会话正在跑」的拒绝之后:
 	// 被拒的那次不能顶掉在跑那一轮的租约。先登记再起 fanout,收尾才一定拿得到它。
 	if releaseLeases := h.attachRunLeases(em.rid, request.GetProviderLeases()); releaseLeases != nil {
-		h.holdRunLeases(em.rid, releaseLeases)
+		token := h.holdRunLeases(em.rid, releaseLeases)
 		defer func() {
 			if err != nil {
-				releaseLeases()
+				h.releaseRunLeases(em.rid, token)
 			}
 		}()
 	}
@@ -837,7 +894,12 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	// turnStarted 之后(用户那一帧要排在开轮帧后面,与本轮之前的帧序一字不差)。
 	scribe, userMessageMinSeq, userMessageSeq := h.beginTranscript(em, request.GetUserText(), userBlocks, userSourceFor(request))
 	ack.UserMessageMinSeq, ack.UserMessageSeq = userMessageMinSeq, userMessageSeq
-	go h.fanout(em, owner, events, result, scribe, &turnOrigin{rt: rt, req: req}) //nolint:gosec // G118: turn fanout outlives the Run RPC and owns terminal cleanup.
+	// 这一轮(连同它续出来的残留插话轮)收尾:桌面端随它附带的租约随之丢掉。
+	leaseToken := h.claimRunLeases(em.rid)
+	go func() {
+		defer h.releaseRunLeases(em.rid, leaseToken)
+		h.fanout(em, owner, events, result, scribe, &turnOrigin{rt: rt, req: req})
+	}()
 	// 真实 runtime 若支持自主续轮(claudecode),起每会话一个转发 goroutine 把
 	// AutonomousTurns(sid) 推到 client。session 已 spawn,此刻订阅才拿得到 channel。
 	if src, ok := rt.(agentruntime.AutonomousTurnSource); ok {
@@ -1016,7 +1078,11 @@ func (h *RuntimeHandlers) startPreparedPi(
 	}
 	scribe, userMessageMinSeq, userMessageSeq := h.beginTranscript(em, request.GetUserText(), piUserBlocks, userSourceFor(request))
 	ack.UserMessageMinSeq, ack.UserMessageSeq = userMessageMinSeq, userMessageSeq
-	go h.fanout(em, owner, events, result, scribe, nil)
+	leaseToken := h.claimRunLeases(em.rid)
+	go func() {
+		defer h.releaseRunLeases(em.rid, leaseToken)
+		h.fanout(em, owner, events, result, scribe, nil)
+	}()
 	return ack, nil
 }
 
@@ -1137,8 +1203,6 @@ func userSourceFor(request *agentrewire.RuntimeRunRequest) transcript.UserSource
 // origin 是开这一轮的 runtime 与请求,收尾时据它续跑残留插话(openSteerReplay);
 // nil = 这一轮不由 agentred 续跑(Pi 的 generation 由客户端逐步驱动)。
 func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <-chan agentruntime.Event, result *agentruntime.RunResult, scribe *turnTranscript, origin *turnOrigin) {
-	// 这一轮(连同它续出来的残留插话轮)收尾:桌面端附带的租约随之丢掉。
-	defer h.releaseRunLeases(em.rid)
 	startedAt := time.Now()
 	cid, rid := em.conversationID, em.rid
 	count := 0
@@ -2265,8 +2329,8 @@ func (h *RuntimeHandlers) resolveTarget(
 		}
 		return bpv, eff, providerFallbackKey, nil
 	}
-	// effective key 就是 agent 绑定（或未绑定 CLI 登录态）：缺失直接报 ErrProviderMissing
-	//（桌面端 remoteProviderKnownMissing 会先拦已知缺失的 agent 绑定）；未绑定则回落 CLI 登录态。
+	// effective key 就是 agent 绑定（或未绑定 CLI 登录态）：缺失直接报 ErrProviderMissing；
+	// 未绑定则回落 CLI 登录态。
 	if be == nil || be.LLMProviderKey == "" {
 		return nil, nil, providerFallbackKey, nil
 	}

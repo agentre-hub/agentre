@@ -2,7 +2,6 @@ export type BlockReason =
   | "no-backend"
   | "backend-requires-provider"
   | "provider-inactive"
-  | "remote-provider-missing"
   | "gateway-not-running"
   | "remote-openclaw-unavailable"
   | "remote-hermes-unavailable"
@@ -39,12 +38,6 @@ const ctaByReason: Record<BlockReason, BlockReasonCta> = {
     primaryTarget: "settings:llm-providers",
     secondaryLabel: "chatPage.notChattable.actions.backendSettings",
     copyKey: "chatPage.notChattable.reasons.providerInactive",
-  },
-  "remote-provider-missing": {
-    primaryLabel: "chatPage.notChattable.actions.configureRemoteDevice",
-    primaryTarget: "settings:remote-devices",
-    secondaryLabel: "chatPage.notChattable.actions.backendSettings",
-    copyKey: "chatPage.notChattable.reasons.remoteProviderMissing",
   },
   "gateway-not-running": {
     primaryLabel: "chatPage.notChattable.actions.startGateway",

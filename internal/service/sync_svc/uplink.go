@@ -360,9 +360,11 @@ func (s *service) recordLostChange(ctx context.Context, accountID int64, row *sy
 	return syncqueue_repo.LostChange().Create(ctx, row)
 }
 
-// stampLostChange 给一条「没能同步的改动」盖上所属账号，并补上没填的落库与发生时刻。
+// stampLostChange 给一条「没能同步的改动」盖上所属账号，并补上没填的落库与发生时刻；
+// 供应商那一版去掉 API Key（见 lostchange_key.go）。每条留存记录落库前都经过这里。
 func (s *service) stampLostChange(accountID int64, row *syncqueue_entity.LostChange) {
 	row.SyncAccountID = accountID
+	row.PayloadJSON = withoutProviderKey(row.EntityType, row.PayloadJSON)
 	if row.Createtime == 0 {
 		row.Createtime = s.now()
 	}

@@ -55,13 +55,21 @@ type LLMProviderRow struct {
 	ModelRoutes     map[string]string    `json:"modelRoutes,omitempty"`
 }
 
+// LocalProviderStore is the state the llm.* methods read and write: a local
+// provider write changes memory only once it is on disk (*state.State).
+type LocalProviderStore interface {
+	Snapshot() state.State
+	UpsertLocalLLMProvider(key string, provider state.LocalLLMProvider) error
+	DeleteLocalLLMProvider(key string) error
+}
+
 // LLMHandlers groups the llm.* RPC methods.
 type LLMHandlers struct {
-	st StatePort
+	st LocalProviderStore
 }
 
 // NewLLMHandlers constructs an LLMHandlers.
-func NewLLMHandlers(st StatePort) *LLMHandlers {
+func NewLLMHandlers(st LocalProviderStore) *LLMHandlers {
 	return &LLMHandlers{st: st}
 }
 
@@ -80,25 +88,19 @@ func (h *LLMHandlers) Upsert(ctx context.Context, p LLMUpsertParams) (OK, error)
 	if p.ProviderKey == "" {
 		return OK{}, errors.New("providerKey required")
 	}
-	h.st.Mutate(func(s *state.State) {
-		if s.LocalLLMProviders == nil {
-			s.LocalLLMProviders = map[string]state.LocalLLMProvider{}
-		}
-		s.LocalLLMProviders[p.ProviderKey] = state.LocalLLMProvider{
-			LLMProviderMeta: state.LLMProviderMeta{
-				Name:            p.Name,
-				Type:            p.Type,
-				BaseURL:         p.BaseURL,
-				Model:           p.Model,
-				DefaultModelKey: p.DefaultModelKey,
-				Models:          p.Models,
-				ModelRoutes:     p.ModelRoutes,
-				UpdatedAt:       p.UpdatedAt,
-			},
-			APIKey: p.APIKey,
-		}
-	})
-	if err := h.st.Save(); err != nil {
+	if err := h.st.UpsertLocalLLMProvider(p.ProviderKey, state.LocalLLMProvider{
+		LLMProviderMeta: state.LLMProviderMeta{
+			Name:            p.Name,
+			Type:            p.Type,
+			BaseURL:         p.BaseURL,
+			Model:           p.Model,
+			DefaultModelKey: p.DefaultModelKey,
+			Models:          p.Models,
+			ModelRoutes:     p.ModelRoutes,
+			UpdatedAt:       p.UpdatedAt,
+		},
+		APIKey: p.APIKey,
+	}); err != nil {
 		return OK{}, err
 	}
 	return OK{OK: true}, nil
@@ -107,8 +109,10 @@ func (h *LLMHandlers) Upsert(ctx context.Context, p LLMUpsertParams) (OK, error)
 // Delete removes a locally added provider and its API key. Account providers
 // belong to the engine snapshot and are left alone.
 func (h *LLMHandlers) Delete(_ context.Context, p LLMDeleteParams) (OK, error) {
-	h.st.Mutate(func(s *state.State) { delete(s.LocalLLMProviders, p.ProviderKey) })
-	return OK{OK: true}, h.st.Save()
+	if err := h.st.DeleteLocalLLMProvider(p.ProviderKey); err != nil {
+		return OK{}, err
+	}
+	return OK{OK: true}, nil
 }
 
 // List returns every provider this daemon can run: locally added ones with a

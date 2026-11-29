@@ -62,7 +62,7 @@ func TestAuthorizePeerFresh_GivenSelfFailsDispatch_ThenReturnsSelfsReasonAndNeve
 	installPairedDevice(t, gomock.NewController(t), 7)
 	m.dispatch.validateErr = errors.New("manual device unavailable")
 	m.dispatch.plan = &dispatch_svc.Plan{Found: true, Chosen: "sha256:other", Devices: []*dispatch_svc.DeviceResult{
-		{Fingerprint: "sha256:self", IsSelf: true, Eligible: false, Reason: &dispatch_svc.ReasonView{Code: "runtime_missing"}},
+		{Fingerprint: "sha256:self", IsSelf: true, Eligible: false, Reason: &dispatch_svc.ReasonView{Code: "runtime_missing", Runtime: "codex"}},
 		{Fingerprint: "sha256:other", Name: "Box", Eligible: true, Chosen: true},
 	}}
 
@@ -72,7 +72,7 @@ func TestAuthorizePeerFresh_GivenSelfFailsDispatch_ThenReturnsSelfsReasonAndNeve
 	require.ErrorAs(t, err, &noDevice)
 	require.Len(t, noDevice.Devices, 1, "只带这台桌面端自己的结果：别的设备不是这一轮的候选")
 	assert.Equal(t, devicefp.Carrier("sha256:self"), noDevice.Devices[0].Fingerprint)
-	assert.Contains(t, err.Error(), "runtime_missing")
+	assert.Contains(t, err.Error(), "本机：没装 Codex")
 	assert.NotContains(t, err.Error(), "Box")
 }
 
@@ -98,7 +98,7 @@ func TestRunFreshPeerSession_GivenSelfFailsDispatch_ThenReturnsReasonBeforeCreat
 	sync.EXPECT().FindLocalID(ctx, syncwire.KindAgent, "agent-sync").Return(int64(3), nil)
 	m.dispatch.validateErr = errors.New("manual device unavailable")
 	m.dispatch.plan = &dispatch_svc.Plan{Devices: []*dispatch_svc.DeviceResult{
-		{Fingerprint: "sha256:self", IsSelf: true, Reason: &dispatch_svc.ReasonView{Code: "project_path_missing"}},
+		{Fingerprint: "sha256:self", IsSelf: true, Reason: &dispatch_svc.ReasonView{Code: "no_project_path", Project: "web"}},
 	}}
 
 	// m.session 是严格 mock：任何 Create / Update 都会让用例失败。
@@ -106,7 +106,7 @@ func TestRunFreshPeerSession_GivenSelfFailsDispatch_ThenReturnsReasonBeforeCreat
 
 	var noDevice *NoEligibleDeviceError
 	require.ErrorAs(t, err, &noDevice)
-	assert.Contains(t, err.Error(), "project_path_missing")
+	assert.Contains(t, err.Error(), "本机：没有 web 的路径")
 	require.Len(t, m.dispatch.reqs, 1, "只为取原因问了一次方案，不是再挑一次")
 	assert.Equal(t, devicefp.Carrier("sha256:self"), m.dispatch.reqs[0].ManualDevice)
 }

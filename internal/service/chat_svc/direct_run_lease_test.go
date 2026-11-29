@@ -44,7 +44,7 @@ func TestDesktopProviderLeases_GivenTheTurnsProviders_ThenEachUsableOneGetsARunS
 
 	now := time.UnixMilli(1_700_000_000_000)
 	got := desktopProviderLeases{now: func() time.Time { return now }}.ProviderLeases(context.Background(),
-		[]string{"pk-ok", "pk-nokey", "pk-off", "pk-gone"})
+		"sha256:box", []string{"pk-ok", "pk-nokey", "pk-off", "pk-gone"})
 
 	require.Len(t, got, 1)
 	assert.Equal(t, "pk-ok", got[0].GetProviderKey())
@@ -60,4 +60,31 @@ func TestDesktopProviderLeases_GivenTheTurnsProviders_ThenEachUsableOneGetsARunS
 	assert.True(t, got[0].GetModels()[0].GetEnabled())
 	assert.Equal(t, int64(200000), got[0].GetModels()[0].GetContextWindow())
 	assert.False(t, got[0].GetModels()[1].GetEnabled())
+}
+
+// Given 一个只有别的设备连得到的供应商（「谁能连到」= 只有这些设备,不含目标 agentred）,
+// When 桌面端经直连派一轮给这台 agentred,Then 不附带它的 key:派发只为引擎配置绑定的
+// 供应商查过可达性,会话自己的供应商与模型路由里的供应商、以及可达范围收窄前钉住的会话
+// 都会走到这里,桌面端不能绕过账号服务器同样会拒绝的那条规则。
+func TestDesktopProviderLeases_GivenAProviderTheTargetCannotReach_ThenItsKeyIsNotAttached(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	repo := mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl)
+	prev := llm_provider_repo.LLMProvider()
+	llm_provider_repo.RegisterLLMProvider(repo)
+	t.Cleanup(func() { llm_provider_repo.RegisterLLMProvider(prev) })
+
+	repo.EXPECT().FindByKey(gomock.Any(), "pk-elsewhere").Return(&llm_provider_entity.LLMProvider{ //nolint:gosec // G101: 测试用假 key，不是凭据。
+		ID: 4, ProviderKey: "pk-elsewhere", APIKey: "sk-local-only", Enabled: llm_provider_entity.EnabledOn, Status: consts.ACTIVE,
+		ReachMode: llm_provider_entity.ReachDevices, ReachDevicesJSON: `["sha256:desk"]`,
+	}, nil)
+	repo.EXPECT().FindByKey(gomock.Any(), "pk-here").Return(&llm_provider_entity.LLMProvider{
+		ID: 5, ProviderKey: "pk-here", APIKey: "sk-box", Enabled: llm_provider_entity.EnabledOn, Status: consts.ACTIVE,
+		ReachMode: llm_provider_entity.ReachDevices, ReachDevicesJSON: `["sha256:box"]`,
+	}, nil)
+	repo.EXPECT().ListModels(gomock.Any(), int64(5)).Return(nil, nil)
+
+	got := desktopProviderLeases{}.ProviderLeases(context.Background(), "sha256:box", []string{"pk-elsewhere", "pk-here"})
+
+	require.Len(t, got, 1)
+	assert.Equal(t, "pk-here", got[0].GetProviderKey())
 }

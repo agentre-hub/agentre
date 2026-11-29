@@ -152,3 +152,20 @@ func TestLLMUpsert_PersistsModelCatalog(t *testing.T) {
 	assert.Equal(t, "model-1", res.Providers[0].DefaultModelKey)
 	require.Len(t, res.Providers[0].Models, 2)
 }
+
+// Given state.json 写不进去(写盘用的临时文件位置被一个目录占着——root 也绕不过),When 添加或删除本机供应商,Then 报错、
+// 内存里的供应商表也保持原样——不让一份没落盘的 key 在进程里先生效。
+func TestLLMWrites_GivenTheStateCannotBeSaved_ThenMemoryIsUnchanged(t *testing.T) {
+	ctx, st, h := setupLLMTest(t)
+	_, err := h.Upsert(ctx, handlers.LLMUpsertParams{ProviderKey: "kept", Name: "kept", APIKey: "kept-key"})
+	require.NoError(t, err)
+	require.NoError(t, os.Mkdir(filepath.Join(st.Dir(), "state.json.tmp"), 0o700))
+
+	_, err = h.Upsert(ctx, handlers.LLMUpsertParams{ProviderKey: testProviderKey, Name: "new", APIKey: "new-key"})
+	require.Error(t, err)
+	assert.NotContains(t, st.Snapshot().LocalLLMProviders, testProviderKey)
+
+	_, err = h.Delete(ctx, handlers.LLMDeleteParams{ProviderKey: "kept"})
+	require.Error(t, err)
+	assert.Contains(t, st.Snapshot().LocalLLMProviders, "kept")
+}

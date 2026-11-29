@@ -818,10 +818,10 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 						zap.Int64("sessionID", sess.ID))
 				}
 			}
-			// ExecTargetCount 给前端聊天头 chip 守卫用：远端会话总显示机器 chip；本机会话在这台
-			// 桌面端还能派到别的设备（已配对的 agentred）时也显示 —— 会话钉在哪台才有意义。
+			// ExecTargetCount 给前端聊天头 chip 守卫用：远端会话总显示机器 chip；本机会话在这名
+			// 成员还能派到别的设备时也显示 —— 会话钉在哪台才有意义。
 			if resp.Session.DeviceID == "" {
-				resp.Session.ExecTargetCount = dispatchableDeviceCount(ctx)
+				resp.Session.ExecTargetCount = dispatchableDeviceCount(ctx, sess.AgentID)
 			}
 			if reader := s.cliModelStateReader(ctx, be, sess.ID, pairedDeviceID); reader != nil {
 				state := reader.CLIModelState(ctx, sess.ID)
@@ -848,24 +848,21 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 	return resp, nil
 }
 
-// dispatchableDeviceCount 这台桌面端此刻能把会话派到几台设备：本机 + 本机配对表里的
-// agentred。配对表读不出时报 0（不知道），聊天头按「只有远端会话才显示」处理。
-func dispatchableDeviceCount(ctx context.Context) int {
-	rds := remote_device_svc.Default()
-	if rds == nil {
+// dispatchableDeviceCount 这台桌面端此刻能把这名成员的会话派到几台设备：成员派发方案里
+// 参与的设备数（本机、已配对的 agentred、账号里的其它桌面端与 agentred，口径与派发同一份）。
+// 方案算不出来时报 0（不知道），聊天头按「只有远端会话才显示」处理。
+func dispatchableDeviceCount(ctx context.Context, agentID int64) int {
+	dispatcher := dispatch_svc.Dispatch()
+	if dispatcher == nil {
 		return 0
 	}
-	rows, err := rds.List(ctx)
-	if err != nil {
+	plan, err := dispatcher.Availability(ctx, agentID)
+	if err != nil || plan == nil {
+		logger.Ctx(ctx).Debug("chat_svc.dispatchableDeviceCount: dispatch plan unavailable",
+			zap.Int64("agentId", agentID), zap.Error(err))
 		return 0
 	}
-	n := 1
-	for _, row := range rows {
-		if row != nil {
-			n++
-		}
-	}
-	return n
+	return len(plan.Devices)
 }
 
 // GetLaunchCommand 把当前 session 关联的 CLI 后端配置拼成一条人类可读、可在终端
@@ -1543,9 +1540,6 @@ func (s *chatSvc) validateTurnBackend(
 			if prov == nil || !prov.IsActive() ||
 				!kind.ProviderTypeMatch(llm_provider_entity.ProviderType(prov.Type)) {
 				return nil, i18n.NewError(ctx, code.ChatAgentNotChattable)
-			}
-			if remoteProviderKnownMissing(ctx, be) {
-				return nil, remoteProviderNotConfiguredError(ctx, be.LLMProviderKey)
 			}
 			if backendTargetsRemote(be) {
 				break

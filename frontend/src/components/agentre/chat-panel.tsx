@@ -286,6 +286,9 @@ function ChatPanel({
   const [newSessionTarget, setNewSessionTarget] = React.useState<
     NewSessionTarget | null | undefined
   >(undefined);
+  // 设备芯片的参数变了、新方案还没回来：手里的派发结果是旧参数算的，先拦住发送。
+  const [newSessionTargetPending, setNewSessionTargetPending] =
+    React.useState(false);
 
   const {
     session,
@@ -1131,6 +1134,8 @@ function ChatPanel({
   // 所有设备都不通过（设备芯片报 null）：空态说清原因与修复，发送按钮禁用。
   const noDeviceCanRun =
     Boolean(showNewSessionPrompt) && newSessionTarget === null;
+  const newSessionTargetSettling =
+    Boolean(showNewSessionPrompt) && newSessionTargetPending;
 
   // ── 头部 ──
   // 头部在「已有会话 / 新建未首发 / 加载中 / 加载失败」四态都渲染，高度写死为两行
@@ -1295,6 +1300,7 @@ function ChatPanel({
                           onManualDevice={setManualDevice}
                           onUseEngineProfile={setEngineOverride}
                           onTarget={setNewSessionTarget}
+                          onPending={setNewSessionTargetPending}
                         />
                       ) : null}
                     </div>
@@ -1444,7 +1450,7 @@ function ChatPanel({
                       // 新建会话场景下，ChatPanel 的 key 变化让 Composer 重新挂载 → 自动抓焦点，
                       // 用户一进来就能直接打字。续聊已有会话不抢焦点，避免打断侧栏切换的鼠标交互。
                       autoFocusOnMount={!!newSessionAgent}
-                      disabled={noDeviceCanRun}
+                      disabled={noDeviceCanRun || newSessionTargetSettling}
                       // 窄栏放不下底栏那排设置与计量，只留输入与发送。
                       leadingControls={
                         fileFull ? undefined : composerLeadingControls

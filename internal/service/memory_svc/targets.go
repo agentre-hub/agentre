@@ -14,11 +14,11 @@ const (
 	TierNone      = "none"
 )
 
-// 受限原因（spec 2026-11-11「让用户知道哪里不带」的三种）。
+// 受限原因（spec 2026-11-11「让用户知道哪里不带」）。判档只看生效引擎配置的运行时，
+// 不再逐台设备看，所以没有「那台设备需要升级」这一种。
 const (
 	ReasonBuiltinSummaries   = "builtin_summaries"   // 内置后端只能读摘要
 	ReasonUnsupportedBackend = "unsupported_backend" // 这个后端不支持
-	ReasonNeedsUpgrade       = "needs_upgrade"       // 那台设备需要升级
 )
 
 // TierFunc 按执行目标的能力集与后端类型判档，返回 TierFull / TierSummaries / TierNone。
@@ -29,20 +29,13 @@ type ExecTarget struct {
 	BackendID   int64
 	BackendName string
 	BackendType string
-	// DeviceName 非空表示这档在另一台设备上执行（远端）；本机档为空。
-	DeviceName string
-	Remote     bool
-	Caps       capability.Capabilities
-	// TypeSupportsMemory：这种后端类型本身带记忆能力（本机 runtime 声明了 CapMemory）。
-	// 区分「设备旧了没报」与「这个后端本就不支持」。
-	TypeSupportsMemory bool
+	Caps        capability.Capabilities
 }
 
 // RestrictedTarget 一个不带记忆或只读摘要的执行目标及原因。
 type RestrictedTarget struct {
 	BackendID   int64  `json:"backendId"`
 	BackendName string `json:"backendName"`
-	DeviceName  string `json:"deviceName"`
 	Level       string `json:"level"`
 	Reason      string `json:"reason"`
 }
@@ -70,20 +63,16 @@ func (a *TargetAdvisor) Restricted(ctx context.Context, agentID int64) ([]Restri
 			continue
 		}
 		out = append(out, RestrictedTarget{
-			BackendID: t.BackendID, BackendName: t.BackendName, DeviceName: t.DeviceName,
-			Level: level, Reason: reasonFor(level, t),
+			BackendID: t.BackendID, BackendName: t.BackendName,
+			Level: level, Reason: reasonFor(level),
 		})
 	}
 	return out, nil
 }
 
-func reasonFor(level string, t ExecTarget) string {
-	switch {
-	case level == TierSummaries:
+func reasonFor(level string) string {
+	if level == TierSummaries {
 		return ReasonBuiltinSummaries
-	case t.Remote && t.TypeSupportsMemory:
-		return ReasonNeedsUpgrade
-	default:
-		return ReasonUnsupportedBackend
 	}
+	return ReasonUnsupportedBackend
 }

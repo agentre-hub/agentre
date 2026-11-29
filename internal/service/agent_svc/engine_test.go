@@ -47,7 +47,7 @@ func member(id, deptID, profileID int64) *agent_entity.Agent {
 	return &agent_entity.Agent{ID: id, Name: "Eva", DepartmentID: deptID, EngineProfileID: profileID, Status: consts.ACTIVE, PromptJSON: "[]"}
 }
 
-func TestResolveMemberEngine(t *testing.T) {
+func TestEffectiveEngine(t *testing.T) {
 	convey.Convey("成员的生效引擎", t, func() {
 		ctx, agentMock, deptMock, profiles, svc := setupEngineSvc(t)
 
@@ -55,11 +55,12 @@ func TestResolveMemberEngine(t *testing.T) {
 			agentMock.EXPECT().Find(gomock.Any(), int64(42)).Return(member(42, 2, 5), nil)
 			profiles.EXPECT().Find(gomock.Any(), int64(5)).Return(engineProfile(5, "Codex", "codex"), nil)
 
-			resp, err := svc.ResolveMemberEngine(ctx, &ResolveMemberEngineRequest{AgentID: 42})
+			eff, err := svc.EffectiveEngine(ctx, 42)
+			resp := eff.View()
 			require.NoError(t, err)
-			require.NotNil(t, resp.Effective)
-			assert.Equal(t, int64(5), resp.Effective.EngineProfileID)
-			assert.Equal(t, department_svc.EngineSourceMember, resp.Effective.Source)
+			require.NotNil(t, resp)
+			assert.Equal(t, int64(5), resp.EngineProfileID)
+			assert.Equal(t, department_svc.EngineSourceMember, resp.Source)
 		})
 
 		convey.Convey("Given the member follows When resolved Then its department chain decides and the department is named", func() {
@@ -67,10 +68,11 @@ func TestResolveMemberEngine(t *testing.T) {
 			deptMock.EXPECT().Find(gomock.Any(), int64(2)).Return(&department_entity.Department{ID: 2, Name: "工程部", DefaultEngineProfileID: 8, Status: consts.ACTIVE}, nil)
 			profiles.EXPECT().Find(gomock.Any(), int64(8)).Return(engineProfile(8, "Claude Code", "claudecode"), nil)
 
-			resp, err := svc.ResolveMemberEngine(ctx, &ResolveMemberEngineRequest{AgentID: 42})
+			eff, err := svc.EffectiveEngine(ctx, 42)
+			resp := eff.View()
 			require.NoError(t, err)
-			assert.Equal(t, department_svc.EngineSourceDepartment, resp.Effective.Source)
-			assert.Equal(t, "工程部", resp.Effective.SourceDepartmentName)
+			assert.Equal(t, department_svc.EngineSourceDepartment, resp.Source)
+			assert.Equal(t, "工程部", resp.SourceDepartmentName)
 		})
 
 		convey.Convey("Given the CEO has no department and no profile When resolved Then the account default is used", func() {
@@ -79,9 +81,10 @@ func TestResolveMemberEngine(t *testing.T) {
 			agentMock.EXPECT().Find(gomock.Any(), int64(1)).Return(ceo, nil)
 			profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(engineProfile(3, "Default", "claudecode"), nil)
 
-			resp, err := svc.ResolveMemberEngine(ctx, &ResolveMemberEngineRequest{AgentID: 1})
+			eff, err := svc.EffectiveEngine(ctx, 1)
+			resp := eff.View()
 			require.NoError(t, err)
-			assert.Equal(t, department_svc.EngineSourceAccountDefault, resp.Effective.Source)
+			assert.Equal(t, department_svc.EngineSourceAccountDefault, resp.Source)
 		})
 
 		convey.Convey("Given the member's own profile was deleted When resolved Then it falls back to the next level", func() {
@@ -90,14 +93,15 @@ func TestResolveMemberEngine(t *testing.T) {
 			deptMock.EXPECT().Find(gomock.Any(), int64(2)).Return(&department_entity.Department{ID: 2, Status: consts.ACTIVE}, nil)
 			profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(engineProfile(3, "Default", "claudecode"), nil)
 
-			resp, err := svc.ResolveMemberEngine(ctx, &ResolveMemberEngineRequest{AgentID: 42})
+			eff, err := svc.EffectiveEngine(ctx, 42)
+			resp := eff.View()
 			require.NoError(t, err)
-			assert.Equal(t, int64(3), resp.Effective.EngineProfileID)
+			assert.Equal(t, int64(3), resp.EngineProfileID)
 		})
 
 		convey.Convey("Given a missing member When resolved Then it reports not found", func() {
 			agentMock.EXPECT().Find(gomock.Any(), int64(42)).Return(nil, nil)
-			_, err := svc.ResolveMemberEngine(ctx, &ResolveMemberEngineRequest{AgentID: 42})
+			_, err := svc.EffectiveEngine(ctx, 42)
 			requireAgentCode(t, err, code.AgentNotFound)
 		})
 	})

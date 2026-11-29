@@ -129,31 +129,21 @@ func (s *projectLocationImpl) RemoveByProjectAndDevice(ctx context.Context, proj
 		}
 		return err
 	}
-	if err := project_location_repo.ProjectLocation().Delete(ctx, row.ID); err != nil {
-		return err
-	}
-	sync_svc.NotifyDelete(ctx, syncwire.KindProjectLocation, row.ID, row.SyncMeta)
-	return clearDefaultWithoutPath(ctx, projectID, row.DeviceFingerprint)
-}
-
-// clearDefaultWithoutPath 规格「项目」:默认设备只能是有路径的设备 —— 刚被移除路径的那台
-// 若是项目默认设备,一并清除,并让项目那一行随同步上行。
-func clearDefaultWithoutPath(ctx context.Context, projectID int64, fingerprint devicefp.Carrier) error {
-	if fingerprint == "" {
-		return nil
-	}
+	// 默认设备只能是有路径的设备:repo.Delete 在同一事务里清掉指向这台设备的默认设置
+	// (同步下行删路径也走它)。这里只负责让用户这一删引起的项目变更随同步上行,
+	// 所以必须在 Delete 之前读项目 —— 之后默认设备已经是空。
 	project, err := project_repo.Project().Find(ctx, projectID)
 	if err != nil {
 		return err
 	}
-	if project == nil || project.DefaultDeviceFingerprint != fingerprint {
-		return nil
-	}
-	if err := project_repo.Project().SetDefaultDevice(ctx, projectID, ""); err != nil {
+	if err := project_location_repo.ProjectLocation().Delete(ctx, row.ID); err != nil {
 		return err
 	}
-	sync_svc.NotifyUpdate(ctx, syncwire.KindProject, project.ID, project.SyncMeta)
-	sync_svc.NotifyConfigChanged(syncwire.KindProject)
+	sync_svc.NotifyDelete(ctx, syncwire.KindProjectLocation, row.ID, row.SyncMeta)
+	if project != nil && row.DeviceFingerprint != "" && project.DefaultDeviceFingerprint == row.DeviceFingerprint {
+		sync_svc.NotifyUpdate(ctx, syncwire.KindProject, project.ID, project.SyncMeta)
+		sync_svc.NotifyConfigChanged(syncwire.KindProject)
+	}
 	return nil
 }
 

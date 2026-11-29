@@ -214,7 +214,8 @@ func TestRemoveByProjectAndDevice(t *testing.T) {
 }
 
 // 规格「项目」:默认设备只能是有路径的设备;移除默认设备的路径时一并清除默认设置,且这一改
-// 随项目载荷排进上行。
+// 随项目载荷排进上行。清除本身由 repo.Delete 在同一事务里完成(同步下行删路径也走它),
+// 所以替身按真实 repo 的契约:Delete 之后再读项目,默认设备已经是空。
 func TestRemoveByProjectAndDevice_GivenTheDefaultDevice_ThenTheDefaultIsCleared(t *testing.T) {
 	Convey("Given 项目默认设备是 fp-7 When 移除 fp-7 的路径 Then 默认设备清空并排进上行", t, func() {
 		ctx, repo, _, svc := setupSvc(t)
@@ -222,14 +223,20 @@ func TestRemoveByProjectAndDevice_GivenTheDefaultDevice_ThenTheDefaultIsCleared(
 		rec := &recordingSync{}
 		sync_svc.SetDefault(rec)
 		t.Cleanup(func() { sync_svc.SetDefault(nil) })
-		repo.EXPECT().FindByProjectAndDevice(ctx, int64(1), "7").Return(
-			&project_location_entity.ProjectLocation{ID: 42, DeviceFingerprint: "sha256:fp-7"}, nil,
-		)
-		repo.EXPECT().Delete(ctx, int64(42)).Return(nil)
-		projects.EXPECT().Find(ctx, int64(1)).Return(&project_entity.Project{
+		stored := &project_entity.Project{
 			ID: 1, DefaultDeviceFingerprint: "sha256:fp-7", SyncMeta: syncmeta_entity.SyncMeta{SyncID: "proj-1"},
-		}, nil)
-		projects.EXPECT().SetDefaultDevice(ctx, int64(1), devicefp.Carrier("")).Return(nil)
+		}
+		repo.EXPECT().FindByProjectAndDevice(ctx, int64(1), "7").Return(
+			&project_location_entity.ProjectLocation{ID: 42, ProjectID: 1, DeviceFingerprint: "sha256:fp-7"}, nil,
+		)
+		repo.EXPECT().Delete(ctx, int64(42)).DoAndReturn(func(context.Context, int64) error {
+			stored.DefaultDeviceFingerprint = "" // 真实 repo.Delete 在同一事务里清掉默认设备
+			return nil
+		})
+		projects.EXPECT().Find(ctx, int64(1)).DoAndReturn(func(context.Context, int64) (*project_entity.Project, error) {
+			cp := *stored
+			return &cp, nil
+		}).AnyTimes()
 
 		So(svc.RemoveByProjectAndDevice(ctx, 1, "7"), ShouldBeNil)
 		var projectUpdates int
@@ -239,6 +246,7 @@ func TestRemoveByProjectAndDevice_GivenTheDefaultDevice_ThenTheDefaultIsCleared(
 			}
 		}
 		So(projectUpdates, ShouldEqual, 1)
+		So(stored.DefaultDeviceFingerprint, ShouldEqual, devicefp.Carrier(""))
 	})
 }
 

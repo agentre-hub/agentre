@@ -48,13 +48,8 @@ func (a *App) UpdateDeviceLabels(req *UpdateDeviceLabelsRequest) error {
 	return codedError(device_pref_svc.Default().UpdateLabels(a.ctx, req.DeviceFingerprint, req.Labels))
 }
 
-// GetDeviceLocalFirst 「在这台电脑上，本机始终排第一」；只存本机，默认开。
-func (a *App) GetDeviceLocalFirst() (bool, error) {
-	on, err := device_pref_svc.Default().GetLocalFirst(a.ctx)
-	return on, codedError(err)
-}
-
-// SetDeviceLocalFirst 写上面的开关。
+// SetDeviceLocalFirst 写「在这台电脑上，本机始终排第一」（只存本机，默认开）；读走
+// ListDevices 的 localFirst。
 func (a *App) SetDeviceLocalFirst(on bool) error {
 	return codedError(device_pref_svc.Default().SetLocalFirst(a.ctx, on))
 }

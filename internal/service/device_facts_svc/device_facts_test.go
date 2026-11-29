@@ -296,6 +296,33 @@ func TestDeviceFactsSvc_ServerMerge(t *testing.T) {
 			So(views[2].Facts, ShouldBeNil)
 		})
 
+		Convey("Given 已配对且直连读过的 agentred When 解除配对后再巡检 Then 不再标为够得着,改用 server 那份", func() {
+			svc.Sync(ctx)
+			devices.paired = nil
+			svc.Sync(ctx)
+			views, _ := svc.List(ctx)
+			So(views, ShouldHaveLength, 3)
+			var a *device_facts_svc.DeviceFactsView
+			for _, v := range views {
+				if v.Fingerprint == boxA {
+					a = v
+				}
+			}
+			So(a, ShouldNotBeNil)
+			So(a.Reachable, ShouldBeFalse)
+			So(a.Facts.CollectedAt, ShouldEqual, 999)
+		})
+
+		Convey("Given 只在局域网配对、账号里没有的 agentred When 解除配对后再巡检 Then 它从列表里消失", func() {
+			plain := device_facts_svc.New(device_facts_svc.WithSelf(selfFacts), device_facts_svc.WithDevices(devices))
+			plain.Sync(ctx)
+			devices.paired = nil
+			plain.Sync(ctx)
+			views, _ := plain.List(ctx)
+			So(views, ShouldHaveLength, 1)
+			So(views[0].IsSelf, ShouldBeTrue)
+		})
+
 		Convey("没装配 server 时 Sync 照常只读 agentred", func() {
 			plain := device_facts_svc.New(device_facts_svc.WithSelf(selfFacts), device_facts_svc.WithDevices(devices))
 			plain.Sync(ctx)

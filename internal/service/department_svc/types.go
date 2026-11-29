@@ -56,7 +56,7 @@ type AgentItem struct {
 	// EngineProfileID 成员自己引用的引擎配置；0 = 跟随部门。
 	EngineProfileID int64 `json:"engineProfileId"`
 	// EffectiveEngine 成员生效的引擎配置（成员 › 所在部门 › 上级部门 › 账号默认，与
-	// ResolveMemberEngine 同一条链）；无处可用时为 nil。组织索引行尾读它。
+	// agent_svc.EffectiveEngine 同一条链）；无处可用时为 nil。组织索引行尾读它。
 	EffectiveEngine *EffectiveEngineView `json:"effectiveEngine"`
 	Createtime      int64                `json:"createtime"`
 	Updatetime      int64                `json:"updatetime"`

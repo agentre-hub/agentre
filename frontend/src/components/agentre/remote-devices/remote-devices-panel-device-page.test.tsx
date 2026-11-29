@@ -647,6 +647,75 @@ describe("RemoteDevicesPanel device page", () => {
     );
   });
 
+  it("Given two overlapping reloads, When the older reads of facts and project locations land last, Then the page keeps the newer ones", async () => {
+    const user = userEvent.setup();
+    fn(ProjectListTree).mockResolvedValue([
+      { project: project(5, "p-agentre", "agentre"), children: [] },
+    ]);
+    const loc = (path: string) => [
+      {
+        id: 1,
+        projectId: 5,
+        deviceId: "1",
+        deviceFingerprint: "fp-a",
+        path,
+        deviceName: "box-a",
+        online: true,
+      },
+    ];
+    const factsWith = (version: string) => ({
+      ...FACTS_A,
+      facts: {
+        ...FACTS_A.facts,
+        runtimes: [{ ...FACTS_A.facts.runtimes[0], version }],
+      },
+    });
+    let releaseLocs: () => void = () => {};
+    let releaseFacts: () => void = () => {};
+    fn(ProjectLocationList).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseLocs = () => resolve(loc("/srv/old"));
+        }),
+    );
+    fn(ListDeviceFacts).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseFacts = () => resolve([factsWith("1.0.0")]);
+        }),
+    );
+    fn(ProjectLocationList).mockResolvedValue(loc("/srv/new"));
+    fn(ListDeviceFacts).mockResolvedValue([factsWith("2.1.0")]);
+    renderPanel();
+    await waitFor(() => expect(ProjectLocationList).toHaveBeenCalledTimes(1));
+
+    fireEvent.focus(window);
+    await waitFor(() =>
+      expect(fn(ProjectLocationList).mock.calls.length).toBeGreaterThan(1),
+    );
+    await waitFor(() =>
+      expect(fn(ListDeviceFacts).mock.calls.length).toBeGreaterThan(1),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Expand box-a" }),
+    );
+    expect(
+      await within(rowOf("fp-a")).findByRole("textbox", {
+        name: "agentre path",
+      }),
+    ).toHaveValue("/srv/new");
+
+    releaseLocs();
+    releaseFacts();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(
+      within(rowOf("fp-a")).getByRole("textbox", { name: "agentre path" }),
+    ).toHaveValue("/srv/new");
+    expect(
+      within(rowOf("fp-a")).getByTestId("device-runtime-claudecode"),
+    ).toHaveTextContent("2.1.0");
+  });
+
   it("opens with the device the engine profile editor asked for expanded", async () => {
     useDeviceFocusStore.getState().request("fp-b");
     renderPanel();

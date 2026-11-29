@@ -88,7 +88,7 @@ func (s *service) ListLostChanges(ctx context.Context) ([]*LostChangeView, error
 			EntityType:   row.EntityType,
 			EntitySyncID: row.EntitySyncID,
 			Reason:       row.Reason,
-			PayloadJSON:  row.PayloadJSON,
+			PayloadJSON:  withoutProviderKey(row.EntityType, row.PayloadJSON),
 			OriginDevice: row.OriginDevice,
 			BaseVersion:  row.BaseVersion,
 			OccurredAt:   row.OccurredAt,
@@ -125,6 +125,9 @@ func (s *service) RestoreLostChange(ctx context.Context, id int64) (*RestoreOutc
 	}
 
 	in := inboundOfLostChange(row, row.EntitySyncID)
+	if err := withCurrentProviderKey(ctx, in, row.EntitySyncID); err != nil {
+		return nil, err
+	}
 	if err := s.applyLocally(ctx, ad, in); err != nil {
 		return nil, err
 	}
@@ -171,6 +174,9 @@ func (s *service) RecreateFromLostChange(ctx context.Context, id int64) error {
 		return ErrLostChangeNotFound
 	}
 	in := inboundOfLostChange(row, syncmeta_entity.NewSyncID())
+	if err := withCurrentProviderKey(ctx, in, row.EntitySyncID); err != nil {
+		return err
+	}
 	if err := s.applyLocally(ctx, ad, in); err != nil {
 		return err
 	}

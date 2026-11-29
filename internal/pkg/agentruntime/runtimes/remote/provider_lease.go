@@ -9,14 +9,16 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // ProviderLeaseSource hands out this desktop's own credential for providers, as
 // short leases attached to a run it sends over a direct connection
 // (规格「凭据 › agentred：按需租用」:直连派发时桌面端随这一轮附带一份租约). Providers it
-// cannot hand out are simply absent from the result.
+// cannot hand out — including those the target agentred (device) cannot reach —
+// are simply absent from the result.
 type ProviderLeaseSource interface {
-	ProviderLeases(ctx context.Context, providerKeys []string) []*agentrewire.ProviderLease
+	ProviderLeases(ctx context.Context, device devicefp.Carrier, providerKeys []string) []*agentrewire.ProviderLease
 }
 
 // WithProviderLeases installs the lease source used for direct runs. Without it
@@ -47,7 +49,7 @@ func (r *Runtime) buildRunRequest(ctx context.Context, params wire.RunParams) (*
 		return request, nil
 	}
 	if keys := runProviderKeys(request); len(keys) > 0 {
-		request.ProviderLeases = r.leaseSource.ProviderLeases(ctx, keys)
+		request.ProviderLeases = r.leaseSource.ProviderLeases(ctx, r.fingerprint(), keys)
 	}
 	return request, nil
 }

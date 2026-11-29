@@ -145,6 +145,7 @@ function renderHost(
     onManualDevice: vi.fn(),
     onUseEngineProfile: vi.fn(),
     onTarget: vi.fn(),
+    onPending: vi.fn(),
     ...over,
   };
   const view = render(
@@ -312,6 +313,72 @@ describe("NewSessionDeviceHost", () => {
 
     await user.click(within(panel).getByRole("button", { name: "Sign in" }));
     expect(useDeviceFocusStore.getState().consume()).toBe(BOX.fingerprint);
+  });
+
+  it("Given a plan chose another desktop, When the user picks a different device and the new plan is still on its way, Then the host reports pending and never reports the old target for the new pick", async () => {
+    let release: (p: Plan) => void = () => {};
+    stub((req) =>
+      req.manualDevice === SELF.fingerprint
+        ? (new Promise<Plan>((resolve) => {
+            release = resolve;
+          }) as unknown as Plan)
+        : plan({ chosen: PEER.fingerprint }),
+    );
+    const onTarget = vi.fn();
+    const onPending = vi.fn();
+    const { rerender, props } = renderHost({ onTarget, onPending });
+    await waitFor(() =>
+      expect(onTarget).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          kind: "desktop",
+          deviceId: PEER.fingerprint,
+        }),
+      ),
+    );
+    const reported = onTarget.mock.calls.length;
+
+    rerender(
+      <MemoryRouter>
+        <NewSessionDeviceHost {...props} manualDevice={SELF.fingerprint} />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(onPending).toHaveBeenLastCalledWith(true));
+    expect(onTarget.mock.calls.length).toBe(reported);
+
+    await act(async () => {
+      release(plan({ chosen: SELF.fingerprint, chosenBy: "manual" }));
+    });
+    await waitFor(() =>
+      expect(onTarget).toHaveBeenLastCalledWith(
+        expect.objectContaining({ kind: "local", deviceId: "" }),
+      ),
+    );
+    expect(onPending).toHaveBeenLastCalledWith(false);
+  });
+
+  it("Given a plan was reported, When the plan for a new pick fails, Then the old target is withdrawn (backend dispatch decides) and nothing stays pending", async () => {
+    stub((req) => {
+      if (req.manualDevice === BOX.fingerprint) throw new Error("boom");
+      return plan({ chosen: PEER.fingerprint });
+    });
+    const onTarget = vi.fn();
+    const onPending = vi.fn();
+    const { rerender, props } = renderHost({ onTarget, onPending });
+    await waitFor(() =>
+      expect(onTarget).toHaveBeenLastCalledWith(
+        expect.objectContaining({ kind: "desktop" }),
+      ),
+    );
+    rerender(
+      <MemoryRouter>
+        <NewSessionDeviceHost {...props} manualDevice={BOX.fingerprint} />
+      </MemoryRouter>,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Retry" }),
+    ).toBeInTheDocument();
+    expect(onTarget).toHaveBeenLastCalledWith(undefined);
+    expect(onPending).toHaveBeenLastCalledWith(false);
   });
 
   it("Given the plan cannot be computed, When it fails, Then the composer is not blocked and a retry asks again", async () => {

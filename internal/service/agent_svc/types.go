@@ -150,13 +150,3 @@ type MemberEngineView struct {
 	Inherited          *department_svc.EffectiveEngineView `json:"inherited"`
 	Effective          *department_svc.EffectiveEngineView `json:"effective"`
 }
-
-// ResolveMemberEngineRequest 解析成员生效的引擎配置。
-type ResolveMemberEngineRequest struct {
-	AgentID int64 `json:"agentId" binding:"required"`
-}
-
-// ResolveMemberEngineResponse 生效的引擎配置及它从哪一级继承来；无处可用时 Effective 为 nil。
-type ResolveMemberEngineResponse struct {
-	Effective *department_svc.EffectiveEngineView `json:"effective"`
-}

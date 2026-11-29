@@ -3,9 +3,11 @@ package handlers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
+	"github.com/agentre-hub/agentre/internal/daemon/state"
 	"github.com/agentre-hub/agentre/internal/pkg/cliprober"
 	"github.com/agentre-hub/agentre/internal/pkg/llmurl"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
@@ -234,24 +236,38 @@ func (h stateProviders) provider(ctx context.Context, key, purpose string) (llmu
 	if !ok {
 		return llmurl.Provider{}, errProviderNotConfigured
 	}
-	apiKey, baseURL := entry.APIKey, entry.BaseURL
-	if !entry.Local {
-		if h.credentials == nil {
-			return llmurl.Provider{}, rpcerror.ErrProviderLeaseUnavailable
-		}
-		credential, err := h.credentials.ProviderCredential(ctx, key, purpose)
-		if err != nil {
-			return llmurl.Provider{}, err
-		}
-		apiKey = credential.APIKey
-		if credential.BaseURL != "" {
-			baseURL = credential.BaseURL
-		}
+	credential, err := ResolveProviderCredential(ctx, key, entry, purpose, h.credentials)
+	if err != nil {
+		return llmurl.Provider{}, err
 	}
-	if strings.TrimSpace(apiKey) == "" {
+	if strings.TrimSpace(credential.APIKey) == "" {
 		return llmurl.Provider{}, errProviderNotConfigured
 	}
-	return llmurl.Provider{Type: entry.Type, BaseURL: baseURL, APIKey: apiKey}, nil
+	return llmurl.Provider{Type: entry.Type, BaseURL: credential.BaseURL, APIKey: credential.APIKey}, nil
+}
+
+// ResolveProviderCredential is the one place agentred decides which key and
+// endpoint a provider it found runs with: a provider added on this machine
+// carries its own key; an account provider's comes from a lease (whose endpoint,
+// when it names one, overrides the metadata's). The API key may come back empty
+// for a local provider added without one — callers decide what that means. It
+// fails with an error wrapping rpcerror.ErrProviderLeaseUnavailable when a lease
+// cannot be had (credentials nil included).
+func ResolveProviderCredential(ctx context.Context, key string, entry state.ProviderEntry, purpose string, credentials ProviderCredentialPort) (ProviderCredential, error) {
+	if entry.Local {
+		return ProviderCredential{APIKey: entry.APIKey, BaseURL: entry.BaseURL}, nil
+	}
+	if credentials == nil {
+		return ProviderCredential{}, fmt.Errorf("provider %q: %w", key, rpcerror.ErrProviderLeaseUnavailable)
+	}
+	credential, err := credentials.ProviderCredential(ctx, key, purpose)
+	if err != nil {
+		return ProviderCredential{}, err
+	}
+	if credential.BaseURL == "" {
+		credential.BaseURL = entry.BaseURL
+	}
+	return credential, nil
 }
 
 func (h stateProviders) ProviderAndModel(ctx context.Context, providerKey, modelKey string) (llmurl.Provider, string, bool) {

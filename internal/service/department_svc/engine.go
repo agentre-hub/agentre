@@ -196,7 +196,8 @@ func newEngineChain(active []*agent_backend_entity.EngineProfile, departments ma
 	c := engineChain{profiles: make(map[int64]*agent_backend_entity.EngineProfile, len(active)), departments: departments}
 	for _, p := range active {
 		c.profiles[p.ID] = p
-		if p.IsAccountDefault {
+		// 多份账号默认并存时取 id 最小的一份,与 FindAccountDefault 同一判据。
+		if p.IsAccountDefault && (c.accountDefault == nil || p.ID < c.accountDefault.ID) {
 			c.accountDefault = p
 		}
 	}

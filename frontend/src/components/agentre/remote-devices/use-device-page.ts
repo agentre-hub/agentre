@@ -87,7 +87,10 @@ async function orNull<T>(read: () => Promise<T>): Promise<T | null> {
 
 export function useDevicePage() {
   const [state, setState] = useState<DevicePageState>(EMPTY);
+  // 每个读各有一格序号：聚焦重读、写后重读会让同一份读重叠，先发的晚回不能盖住新的。
   const sequence = useRef(0);
+  const factsSequence = useRef(0);
+  const heldPathsSequence = useRef(0);
 
   const loadPrefs = useCallback(async () => {
     const seq = ++sequence.current;
@@ -105,8 +108,10 @@ export function useDevicePage() {
   }, []);
 
   const loadFacts = useCallback(async () => {
+    const seq = ++factsSequence.current;
     try {
       const facts = (await ListDeviceFacts()) ?? [];
+      if (seq !== factsSequence.current) return;
       setState((s) => ({ ...s, facts }));
     } catch {
       // 读不到就保留上一份：设备离线后界面仍显示最后一次上报。
@@ -129,6 +134,7 @@ export function useDevicePage() {
   // 项目位置表只能按项目读：每个项目读一次，按设备指纹归拢。读不到的项目就少那几行。
   const loadHeldPaths = useCallback(
     async (projects: ReadonlyMap<string, DevicePageProject>) => {
+      const seq = ++heldPathsSequence.current;
       const held = new Map<string, DevicePageHeldPath[]>();
       await Promise.all(
         [...projects].map(async ([syncId, p]) => {
@@ -141,6 +147,7 @@ export function useDevicePage() {
           }
         }),
       );
+      if (seq !== heldPathsSequence.current) return;
       setState((s) => ({ ...s, heldPaths: held }));
     },
     [],

@@ -174,9 +174,6 @@ func blockReasonForBackend(
 			// 激活但类型不匹配的 provider 仍不能启动该 CLI 后端，不能误报为 gateway 缺失。
 			return false, BlockReasonBackendRequiresProvider, i18n.T(ctx, code.ChatBackendHintProviderTypeMismatch)
 		}
-		if remoteProviderKnownMissing(ctx, be) {
-			return false, BlockReasonRemoteProviderMissing, i18n.T(ctx, code.ChatBackendHintRemoteProviderMissing)
-		}
 		if backendTargetsRemote(be) {
 			return true, "", ""
 		}
@@ -203,31 +200,4 @@ func blockReasonForBackend(
 	default:
 		return false, BlockReasonUnknownBackend, i18n.T(ctx, code.ChatBackendHintUnknownType)
 	}
-}
-
-// remoteProviderKnownMissing 只在 watcher 缓存里记着那台远端设备的供应商清单、且清单里
-// 没有这个后端的供应商时为 true。nil 清单表示「还没有心跳数据」，交给运行时去试、报出
-// daemon 的权威错误。
-func remoteProviderKnownMissing(ctx context.Context, be *agent_backend_entity.AgentBackend) bool {
-	if !backendTargetsRemote(be) || strings.TrimSpace(be.LLMProviderKey) == "" {
-		return false
-	}
-	deviceID, ok := localPairedDeviceID(ctx, be.DeviceFingerprint)
-	if !ok {
-		return false
-	}
-	rds := remote_device_svc.Default()
-	if rds == nil {
-		return false
-	}
-	providers := rds.ListDeviceProviders(deviceID)
-	if providers == nil {
-		return false
-	}
-	for _, p := range providers {
-		if p.Key == be.LLMProviderKey {
-			return false
-		}
-	}
-	return true
 }
