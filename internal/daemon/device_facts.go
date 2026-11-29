@@ -8,14 +8,25 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// newDeviceFactsReporter 组装这台 agentred 的设备情况:运行时按本机 PATH 探;账号引擎
+// agentredRuntimeProbe 按运行时探本机 CLI:账号给这台设备设了 CLI 路径覆盖时探覆盖指向
+// 的那个(与 runtime.run 实际会跑的一致,规格决策 13),否则按 PATH 找。resolve 是引擎快照
+// 的 ResolveCLIPath。
+func agentredRuntimeProbe(resolve func(runtime string) (string, bool)) func(context.Context) []syncwire.RuntimeFact {
+	return devicefacts.DefaultRuntimeProbe(func(runtime string) string {
+		path, _ := resolve(runtime)
+		return path
+	}).Probe
+}
+
+// newDeviceFactsReporter 组装这台 agentred 的设备情况:运行时按本机 PATH 探(账号设的 CLI
+// 路径覆盖优先);账号引擎
 // 来自引擎快照(未登录时为空);Hermes / OpenClaw 凭据看 state.json 里的槽位在不在;
 // agentred 没有本机项目路径。登录了账号才向 server 上报,未登录时只供已配对桌面端
 // 经 device.facts 直读。
 func (d *Daemon) newDeviceFactsReporter() *devicefacts.Reporter {
 	runtimes := d.opts.DeviceFactsRuntimes
 	if runtimes == nil {
-		runtimes = devicefacts.DefaultRuntimeProbe(nil).Probe
+		runtimes = agentredRuntimeProbe(d.engineSnapshot.ResolveCLIPath)
 	}
 	sources := devicefacts.Sources{
 		Runtimes: runtimes,

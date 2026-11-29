@@ -74,6 +74,10 @@ type agentBackendSvc struct {
 
 	openClawProbe openClawProbeFunc
 
+	// testDevice 挑「测试连接」在哪台设备上跑(派发服务给出,见 RegisterTestDevicePicker);
+	// nil = 本机。
+	testDevice TestDevicePicker
+
 	// remoteCLI 用于 device 非空场景拨远端 daemon 调 cli.* RPC。
 	// nil → 走 realRemoteCLI 默认实现（dial → call → close）；单测注入 fake。
 	remoteCLI remoteCLIPort
@@ -103,6 +107,16 @@ func RegisterGateway(g httpgateway.TokenIssuer) {
 	}
 }
 
+// TestDevicePicker 给出一份引擎配置(可以是草稿)的「测试连接」在哪台设备上跑:空即本机。
+type TestDevicePicker func(ctx context.Context, profile *agent_backend_entity.EngineProfile) (devicefp.Carrier, error)
+
+// RegisterTestDevicePicker 由 bootstrap 接上派发服务(本包不 import dispatch_svc)。
+func RegisterTestDevicePicker(p TestDevicePicker) {
+	if s, ok := defaultAgentBackend.(*agentBackendSvc); ok {
+		s.testDevice = p
+	}
+}
+
 // AgentBackend 取默认服务单例。
 func AgentBackend() AgentBackendSvc { return defaultAgentBackend }
 
@@ -117,6 +131,18 @@ func (s *agentBackendSvc) test(ctx context.Context, req *TestBackendRequest, tra
 	entity, err := s.resolveBackendForTest(ctx, req)
 	if err != nil {
 		return nil, err
+	}
+	// 规格「引擎配置」:测试在一台能运行它的设备上执行 —— 本机优先,本机不能运行时用派发
+	// 规则选出的第一台。草稿点名了设备就照办。
+	if strings.TrimSpace(req.DeviceID) == "" && s.testDevice != nil {
+		fp, err := s.testDevice(ctx, &agent_backend_entity.EngineProfile{
+			Type: entity.Type, Name: entity.Name, LLMProviderKey: entity.LLMProviderKey,
+			LLMModelKey: entity.LLMModelKey, Status: consts.ACTIVE,
+		})
+		if err != nil {
+			return nil, err
+		}
+		entity.DeviceFingerprint = fp
 	}
 	return s.testResolved(ctx, req, entity, transientToken, requireOpenClaw)
 }

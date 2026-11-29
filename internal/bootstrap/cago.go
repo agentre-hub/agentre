@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/agentre-hub/agentre/internal/buildinfo"
+	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/app_setting_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/claudecode"
@@ -59,6 +60,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/subagent_svc"
 	"github.com/agentre-hub/agentre/internal/service/workspace_fs_svc"
 	"github.com/agentre-hub/agentre/migrations"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 
 	"github.com/cago-frame/cago"
@@ -167,6 +169,10 @@ func Init(ctx context.Context) (*Runtime, error) {
 	chat_svc.RegisterCwdResolver(project_svc.Default().ResolveSessionCwd)
 	// 派发服务：共享派发函数 + 本机的设备、设备情况、设备偏好；本机会话 cwd 规则来自 project_svc。
 	dispatch_svc.RegisterDispatch(dispatch_svc.New(dispatch_svc.DefaultDeps(project_svc.Default().ResolveSessionCwd)))
+	// 引擎配置「测试连接」在哪台设备上跑:本机优先,本机不能运行时用派发规则选出的第一台。
+	agent_backend_svc.RegisterTestDevicePicker(func(ctx context.Context, p *agent_backend_entity.EngineProfile) (devicefp.Carrier, error) {
+		return dispatch_svc.Dispatch().TestDevice(ctx, p)
+	})
 	// 会话还没钉住时的只读口（会话头、工具审批投递等）取成员此刻生效的引擎配置。
 	sessionengine.RegisterEffective(memberEffectiveEngine)
 	// 一批成员各自生效的配置（侧栏成员列表、活跃统计）一次解析，与组织页同一条继承链。

@@ -71,8 +71,9 @@ var enUS = map[int]string{
 	ProjectDefaultDeviceNoPath:     "The default device must be a device that has a path in this project",
 	LLMProviderReachInvalid:        "Invalid \"who can reach\" setting: pick any device, or at least one device",
 	LLMProviderKeychainUnavailable: "Unable to write to the system keychain: API keys are only stored in the keychain, please check keychain access and try again",
+	LLMProviderUnreachableHere:     "%s can't be reached from this device: its \"who can reach\" setting doesn't include this computer",
 
-	DeviceFactsDeviceNotFound:    "Device not found: only this device or a paired device can be refreshed",
+	DeviceFactsDeviceNotFound:    "Device not found: it is neither this device, a paired device, nor a device of this account",
 	DeviceFactsDeviceUnreachable: "This device cannot be reached right now, so its status could not be read",
 
 	DispatchNoEligibleDevice:        "No device can run this member right now",

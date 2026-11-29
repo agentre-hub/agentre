@@ -19,11 +19,49 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
 	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
+	"github.com/agentre-hub/agentre/internal/service/device_facts_svc"
 	"github.com/agentre-hub/agentre/internal/service/project_svc"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
+
+// desktopSelfFacts 把 device_facts_svc 的本机那一行交给 device.facts 的 handler。装配时
+// device_facts_svc 可能还没注入,所以每次调用时才取。
+type desktopSelfFacts struct{}
+
+var errSelfFactsUnavailable = errors.New("this desktop's device facts are not available")
+
+func (desktopSelfFacts) Current(ctx context.Context) (syncwire.DeviceFactsReport, error) {
+	svc := device_facts_svc.Default()
+	if svc == nil {
+		return syncwire.DeviceFactsReport{}, errSelfFactsUnavailable
+	}
+	views, err := svc.List(ctx)
+	if err != nil {
+		return syncwire.DeviceFactsReport{}, err
+	}
+	if len(views) == 0 || !views[0].IsSelf || views[0].Facts == nil {
+		return syncwire.DeviceFactsReport{}, errSelfFactsUnavailable
+	}
+	return *views[0].Facts, nil
+}
+
+func (desktopSelfFacts) Refresh(ctx context.Context) (syncwire.DeviceFactsReport, error) {
+	svc := device_facts_svc.Default()
+	if svc == nil {
+		return syncwire.DeviceFactsReport{}, errSelfFactsUnavailable
+	}
+	view, err := svc.Refresh(ctx, "")
+	if err != nil {
+		return syncwire.DeviceFactsReport{}, err
+	}
+	if view == nil || view.Facts == nil {
+		return syncwire.DeviceFactsReport{}, errSelfFactsUnavailable
+	}
+	return *view.Facts, nil
+}
 
 // portForward 由调用方传进来而不是在这里建:声明族挂 daemon 级注册面、流族挂每条
 // 连接的注册面,两边问的必须是同一张声明表、同一个闸门。各建一份不会立刻出错,但那时
@@ -33,6 +71,8 @@ func productionProtobufInboundDeps(portForward *portforward.Handlers) ProtobufIn
 	return ProtobufInboundDeps{
 		// H1/决策 8:入站对端的身份从 server 已核验的凭据取,而不是它自己说的那个。
 		VerifyAccountCredential: verifyInboundAccountCredential,
+		// 设备页「刷新」:另一台桌面端经中继让这台电脑立即重探并上报。
+		DeviceFacts: desktopSelfFacts{},
 		// 只答「这台机器上这个 backend 的能力矩阵是什么」。折成线格式那一步与
 		// agentred 逐字相同,已经收进 wireinbound —— 这里不再手抄一份。
 		Capabilities: func(_ context.Context, params remotewire.CapabilitiesParams) (remotewire.CapabilitiesResult, error) {

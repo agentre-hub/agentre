@@ -14,6 +14,7 @@ import (
 
 	"go.uber.org/zap"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/svcerr"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -29,6 +30,10 @@ type DispatchSvc interface {
 	// 「各设备上」）：不带成员（没有「在哪跑」约束）、不带项目，其余检查与派发同一份判定。
 	// 配置不存在或已删除报 EngineProfileNotFound。
 	EngineProfileAvailability(ctx context.Context, engineProfileID int64) (*Plan, error)
+	// TestDevice 引擎配置「测试连接」在哪台设备上跑（规格「引擎配置」）：本机能跑就是本机，
+	// 否则按派发顺序第一台能跑、本机测得到的设备（已配对的 agentred）；都不行时仍是本机，
+	// 由本机的测试报出原因。profile 可以是尚未保存的草稿。返回空即本机。
+	TestDevice(ctx context.Context, profile *agent_backend_entity.EngineProfile) (devicefp.Carrier, error)
 	// ValidateManual 校验手动指定的设备此刻能不能跑这名成员（带项目时含项目路径）。
 	ValidateManual(ctx context.Context, req *PlanRequest) error
 	// ResolveLocalCommandScope 已有会话或尚未保存的 agent/项目目标的命令执行设备与 cwd。

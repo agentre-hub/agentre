@@ -304,3 +304,76 @@ func TestDeviceFactsSvc_ServerMerge(t *testing.T) {
 		})
 	})
 }
+
+// fakeRelay 是经账号中继向一台设备要情况的替身。
+type fakeRelay struct {
+	mu    sync.Mutex
+	calls []string
+	facts map[devicefp.Carrier]syncwire.DeviceFactsReport
+	err   error
+}
+
+func (f *fakeRelay) ReadRelayFacts(_ context.Context, fp devicefp.Carrier, kind string, refresh bool) (syncwire.DeviceFactsReport, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, string(fp)+"/"+kind+"/"+map[bool]string{true: "refresh", false: "read"}[refresh])
+	if f.err != nil {
+		return syncwire.DeviceFactsReport{}, f.err
+	}
+	return f.facts[fp], nil
+}
+
+// 规格「设备页」:展开一行有「刷新」,点它这台设备立即重探并上报 —— 只在账号里出现的设备
+// (其它桌面端、本机没配对的账号 agentred)也一样,经账号中继让那台设备自己重探。
+func TestDeviceFactsSvc_RefreshAccountOnlyDevice(t *testing.T) {
+	const otherDesktop devicefp.Carrier = "sha256:otherdesk"
+	const accountBox devicefp.Carrier = "sha256:accountbox"
+	Convey("刷新只在账号里出现的设备", t, func() {
+		ctx := context.Background()
+		devices := &fakeDevices{failing: map[int64]bool{}}
+		server := &fakeServer{list: syncwire.DeviceFactsList{Devices: []syncwire.DeviceFactsEntry{
+			entry(otherDesktop, "desktop", 400, 1400),
+			entry(accountBox, "agentred", 500, 1500),
+		}}}
+		relay := &fakeRelay{facts: map[devicefp.Carrier]syncwire.DeviceFactsReport{
+			otherDesktop: factsWith("3.0.0", 900),
+			accountBox:   factsWith("0.50.0", 950),
+		}}
+		svc := device_facts_svc.New(device_facts_svc.WithSelf(&fakeSelf{current: factsWith("2.1.0", 100)}),
+			device_facts_svc.WithDevices(devices), device_facts_svc.WithServer(server), device_facts_svc.WithRelay(relay))
+		svc.Sync(ctx)
+
+		Convey("Given 另一台桌面端 When 刷新它 Then 经中继要它重探,交回并记下新情况", func() {
+			view, err := svc.Refresh(ctx, otherDesktop)
+			So(err, ShouldBeNil)
+			So(relay.calls, ShouldResemble, []string{"sha256:otherdesk/desktop/refresh"})
+			So(view.Facts.CollectedAt, ShouldEqual, 900)
+			So(view.Reachable, ShouldBeTrue)
+			views, _ := svc.List(ctx)
+			So(views[2].Fingerprint, ShouldEqual, otherDesktop)
+			So(views[2].Facts.CollectedAt, ShouldEqual, 900)
+		})
+
+		Convey("Given 本机没配对的账号 agentred When 刷新它 Then 同样经中继", func() {
+			view, err := svc.Refresh(ctx, accountBox)
+			So(err, ShouldBeNil)
+			So(relay.calls, ShouldResemble, []string{"sha256:accountbox/agentred/refresh"})
+			So(view.Facts.CollectedAt, ShouldEqual, 950)
+		})
+
+		Convey("Given 那台设备此刻连不上 Then 报连不上,缓存的情况不动", func() {
+			relay.err = errors.New("offline")
+			_, err := svc.Refresh(ctx, otherDesktop)
+			So(errCode(err), ShouldEqual, code.DeviceFactsDeviceUnreachable)
+			views, _ := svc.List(ctx)
+			So(views[2].Fingerprint, ShouldEqual, otherDesktop)
+			So(views[2].Facts.CollectedAt, ShouldEqual, 400)
+		})
+
+		Convey("Given 账号里没有这台设备 Then 报设备不存在", func() {
+			_, err := svc.Refresh(ctx, "sha256:nobody")
+			So(errCode(err), ShouldEqual, code.DeviceFactsDeviceNotFound)
+			So(relay.calls, ShouldBeEmpty)
+		})
+	})
+}

@@ -585,3 +585,52 @@ func TestResolveCLIPath_GivenCanonicalFingerprint_UsesLocalPairedRowAtDispatch(t
 	assert.True(t, resp.Found)
 	assert.Equal(t, int64(7), fake.resolveDeviceID)
 }
+
+// 规格「引擎配置」:「测试连接」在一台能运行它的设备上执行:桌面端优先本机,本机不能运行时
+// 用派发规则选出的第一台。草稿没说在哪台设备上试时,按测试设备挑选口的结果路由。
+func TestTestBackend_GivenNoDevice_ThenRunsOnThePickedTestDevice(t *testing.T) {
+	convey.Convey("测试连接在哪台设备上跑", t, func() {
+		ctx, _, proberMock, svc := setupSvcTest(t)
+		ctrl := gomock.NewController(t)
+		t.Cleanup(ctrl.Finish)
+		rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
+		rds.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).AnyTimes()
+		rds.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
+		prevSvc := remote_device_svc.Default()
+		remote_device_svc.SetDefault(rds)
+		t.Cleanup(func() { remote_device_svc.SetDefault(prevSvc) })
+
+		var asked []string
+		convey.Convey("Given 挑出的是另一台设备 Then 不在本机测,而是去那台设备(这里没配对,报远端设备不存在)", func() {
+			svc.testDevice = func(_ context.Context, p *agent_backend_entity.EngineProfile) (devicefp.Carrier, error) {
+				asked = append(asked, p.Type)
+				return "sha256:box", nil
+			}
+			res, err := svc.Test(ctx, &TestBackendRequest{Type: string(agent_backend_entity.TypeClaudeCode), Name: "claude"})
+			assert.NoError(t, err)
+			assert.False(t, res.OK)
+			assert.Equal(t, []string{"claudecode"}, asked)
+		})
+
+		convey.Convey("Given 挑出的是本机 Then 本机 prober 跑", func() {
+			svc.testDevice = func(context.Context, *agent_backend_entity.EngineProfile) (devicefp.Carrier, error) {
+				return "", nil
+			}
+			proberMock.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).Return("pong", nil)
+			res, err := svc.Test(ctx, &TestBackendRequest{Type: string(agent_backend_entity.TypeClaudeCode), Name: "claude"})
+			assert.NoError(t, err)
+			assert.True(t, res.OK)
+		})
+
+		convey.Convey("Given 草稿点名了设备 Then 不再挑", func() {
+			svc.testDevice = func(context.Context, *agent_backend_entity.EngineProfile) (devicefp.Carrier, error) {
+				t.Fatal("picker must not be consulted when the draft names a device")
+				return "", nil
+			}
+			proberMock.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).Return("pong", nil)
+			res, err := svc.Test(ctx, &TestBackendRequest{Type: string(agent_backend_entity.TypeClaudeCode), Name: "claude", DeviceID: "sha256:self"})
+			assert.NoError(t, err)
+			assert.True(t, res.OK)
+		})
+	})
+}

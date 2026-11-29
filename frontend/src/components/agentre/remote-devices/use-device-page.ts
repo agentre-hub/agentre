@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   GetDeviceCLIPath,
+  Info,
   ListDeviceFacts,
   ListDevicePrefs,
   ListEngineProfiles,
@@ -17,6 +18,7 @@ import {
   SetDeviceLocalFirst,
   UpdateDeviceLabels,
 } from "../../../../wailsjs/go/app/App";
+import { Environment } from "../../../../wailsjs/runtime/runtime";
 import type {
   app,
   device_facts_svc,
@@ -34,6 +36,11 @@ export type DevicePageState = {
   engineNames: ReadonlyMap<string, string>;
   /** 项目 sync_id → 这台电脑上的项目。 */
   projects: ReadonlyMap<string, DevicePageProject>;
+  /**
+   * 这台桌面端自己的版本与系统（未登录账号时本机那一行没有账号清单可读）。系统写成
+   * GOOS/GOARCH，与登录时自报给 server 的同一种写法；读不出时为空串。
+   */
+  self: { version: string; platform: string };
 };
 
 const EMPTY: DevicePageState = {
@@ -42,6 +49,7 @@ const EMPTY: DevicePageState = {
   facts: [],
   engineNames: new Map(),
   projects: new Map(),
+  self: { version: "", platform: "" },
 };
 
 function indexProjects(
@@ -55,6 +63,14 @@ function indexProjects(
     indexProjects(n.children, out);
   }
   return out;
+}
+
+async function orNull<T>(read: () => Promise<T>): Promise<T | null> {
+  try {
+    return await read();
+  } catch {
+    return null;
+  }
 }
 
 export function useDevicePage() {
@@ -107,6 +123,18 @@ export function useDevicePage() {
     }
   }, []);
 
+  const loadSelf = useCallback(async () => {
+    // 浏览器预览没有 Wails runtime：读不出就只是少了版本与系统那两格。
+    const [info, env] = await Promise.all([
+      orNull(() => Info()),
+      orNull(() => Environment()),
+    ]);
+    const version = info?.version?.trim() ?? "";
+    const platform =
+      env?.platform && env.arch ? `${env.platform}/${env.arch}` : "";
+    setState((s) => ({ ...s, self: { version, platform } }));
+  }, []);
+
   const reload = useCallback(async () => {
     await Promise.all([
       loadPrefs(),
@@ -115,6 +143,11 @@ export function useDevicePage() {
       loadProjects(),
     ]);
   }, [loadPrefs, loadFacts, loadEngineNames, loadProjects]);
+
+  // 版本与系统在这次运行里不会变，取一次就够。
+  useEffect(() => {
+    void loadSelf();
+  }, [loadSelf]);
 
   useEffect(() => {
     void reload();

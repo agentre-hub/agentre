@@ -11,6 +11,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
+	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -132,6 +133,27 @@ func (s *projectLocationImpl) RemoveByProjectAndDevice(ctx context.Context, proj
 		return err
 	}
 	sync_svc.NotifyDelete(ctx, syncwire.KindProjectLocation, row.ID, row.SyncMeta)
+	return clearDefaultWithoutPath(ctx, projectID, row.DeviceFingerprint)
+}
+
+// clearDefaultWithoutPath 规格「项目」:默认设备只能是有路径的设备 —— 刚被移除路径的那台
+// 若是项目默认设备,一并清除,并让项目那一行随同步上行。
+func clearDefaultWithoutPath(ctx context.Context, projectID int64, fingerprint devicefp.Carrier) error {
+	if fingerprint == "" {
+		return nil
+	}
+	project, err := project_repo.Project().Find(ctx, projectID)
+	if err != nil {
+		return err
+	}
+	if project == nil || project.DefaultDeviceFingerprint != fingerprint {
+		return nil
+	}
+	if err := project_repo.Project().SetDefaultDevice(ctx, projectID, ""); err != nil {
+		return err
+	}
+	sync_svc.NotifyUpdate(ctx, syncwire.KindProject, project.ID, project.SyncMeta)
+	sync_svc.NotifyConfigChanged(syncwire.KindProject)
 	return nil
 }
 

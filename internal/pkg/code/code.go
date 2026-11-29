@@ -112,11 +112,12 @@ const (
 	ProjectDefaultDeviceNoPath                    // 项目默认设备必须是在这个项目里有路径的设备
 	LLMProviderReachInvalid                       // 供应商「谁能连到」取值不合法
 	LLMProviderKeychainUnavailable                // 无法写入系统钥匙串（供应商 key 只存钥匙串，不落明文）
+	LLMProviderUnreachableHere                    // 供应商的「谁能连到」不含这台设备，不从这里测试
 )
 
 // 设备情况 12070~（同一份 spec「设备与设备情况上报」）：设备页读取 / 刷新设备上报的情况。
 const (
-	DeviceFactsDeviceNotFound    = iota + 12070 // 要刷新的设备不是本机，也不是已配对的设备
+	DeviceFactsDeviceNotFound    = iota + 12070 // 要刷新的设备不是本机、已配对的设备，也不在账号里
 	DeviceFactsDeviceUnreachable                // 已配对的设备此刻连不上，读不到它的情况
 )
 

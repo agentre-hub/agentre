@@ -44,15 +44,18 @@ vi.mock("../../../../wailsjs/go/app/App", () => ({
   ProjectListTree: vi.fn(),
   ProjectSetLocalPath: vi.fn(),
   ProjectClearLocalPath: vi.fn(),
+  Info: vi.fn(),
 }));
 
 vi.mock("../../../../wailsjs/runtime/runtime", () => ({
   EventsOn: vi.fn(() => vi.fn()),
   BrowserOpenURL: vi.fn(),
+  Environment: vi.fn(),
 }));
 
 import {
   GetDeviceCLIPath,
+  Info,
   ListDeviceFacts,
   ListDevicePrefs,
   ListEngineProfiles,
@@ -71,6 +74,7 @@ import {
   SetDeviceLocalFirst,
   UpdateDeviceLabels,
 } from "../../../../wailsjs/go/app/App";
+import { Environment } from "../../../../wailsjs/runtime/runtime";
 import { useDeviceFocusStore } from "../settings/device-focus";
 import { RemoteDevicesPanel } from "./remote-devices-panel";
 
@@ -198,9 +202,17 @@ beforeEach(() => {
     ProjectListTree,
     ProjectSetLocalPath,
     ProjectClearLocalPath,
+    Info,
+    Environment,
   ]) {
     fn(m).mockReset();
   }
+  fn(Info).mockResolvedValue({ name: "Agentre", version: "1.4.2" });
+  fn(Environment).mockResolvedValue({
+    buildType: "production",
+    platform: "darwin",
+    arch: "arm64",
+  });
   useDeviceFocusStore.setState({ fingerprint: null });
   fn(RemoteDeviceList).mockResolvedValue([
     lan(1, "fp-a", "box-a"),
@@ -280,6 +292,17 @@ describe("RemoteDevicesPanel device page", () => {
       within(rowOf("fp-a")).getByRole("button", { name: "Reorder box-a" }),
     ).toBeInTheDocument();
     expect(within(rowOf("fp-a")).getByText("gpu")).toBeInTheDocument();
+  });
+
+  // spec「设备页」：每行显示类型与版本、系统。未登录账号时没有账号清单那一行，本机的版本与
+  // 系统取自这台桌面端自己（与登录时自报给 server 的同一种写法：GOOS/GOARCH）。
+  it("shows this computer's version and OS while logged out", async () => {
+    renderPanel();
+
+    await waitFor(() =>
+      expect(within(rowOf(SELF)).getByText("1.4.2")).toBeInTheDocument(),
+    );
+    expect(within(rowOf(SELF)).getByText("darwin/arm64")).toBeInTheDocument();
   });
 
   // 本机优先开着时页面送的是它**显示**的顺序（本机在最前）；本机在账号顺序里的位置由
@@ -392,7 +415,7 @@ describe("RemoteDevicesPanel device page", () => {
     });
   });
 
-  it("lists other desktops of the account in the account order, draggable and editable like the rest but without Refresh, and leaves cli devices out", async () => {
+  it("lists other desktops of the account in the account order, draggable, editable and refreshable like the rest, and leaves cli devices out", async () => {
     const user = userEvent.setup();
     fn(ServerGetState).mockResolvedValue(LOGGED_IN);
     fn(ServerListDevices).mockResolvedValue([
@@ -466,10 +489,11 @@ describe("RemoteDevicesPanel device page", () => {
       deviceFingerprint: "fp-studio",
       cliPath: "C:/codex.exe",
     });
-    // 只有这台电脑与已配对的 agentred 能被叫来重探；别的桌面端的情况从 server 读。
-    expect(
-      detail.queryByRole("button", { name: "Refresh" }),
-    ).not.toBeInTheDocument();
+    // 规格「设备页」：展开一行有「刷新」——别的桌面端也一样，经账号中继让它立即重探并上报。
+    await user.click(detail.getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(RefreshDeviceFacts).toHaveBeenCalledWith("fp-studio"),
+    );
   });
 
   it("names this computer's project paths and edits them through the project's own local path; empty clears it", async () => {

@@ -158,6 +158,44 @@ func TestManager_GivenRenewalFails_WhenTheOldLeaseIsStillValid_ThenItKeepsServin
 	require.ErrorIs(t, err, rpcerror.ErrProviderLeaseUnavailable)
 }
 
+// Given 一份仍在使用的租约,When 续租时 server 明确拒绝(设备被移除 401/404、不在「谁能连到」
+// 内或设备不被允许 403),Then 立即丢弃旧租约、这一次就报拿不到租约 —— 拒绝续租即失效,不靠
+// 吊销信号送达;一时的 408/429 与 5xx 仍按连不上处理,旧租约照用。
+func TestManager_GivenRenewalIsRefused_WhenTheOldLeaseIsStillValid_ThenItIsDroppedAtOnce(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound} {
+		clock := newClock()
+		ls := newLeaseServer(t, clock)
+		m := newTestManager(ls, clock)
+		_, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+		require.NoError(t, err)
+
+		ls.fail.Store(true)
+		ls.status = status
+		clock.Advance(25 * time.Minute)
+		_, err = m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+		require.ErrorIs(t, err, rpcerror.ErrProviderLeaseUnavailable, "status %d", status)
+
+		ls.fail.Store(false)
+		fresh, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+		require.NoError(t, err, "status %d", status)
+		assert.Equal(t, "lease-2", fresh.APIKey, "the refused lease must be gone, status %d", status)
+	}
+	for _, status := range []int{http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusBadGateway} {
+		clock := newClock()
+		ls := newLeaseServer(t, clock)
+		m := newTestManager(ls, clock)
+		_, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+		require.NoError(t, err)
+
+		ls.fail.Store(true)
+		ls.status = status
+		clock.Advance(25 * time.Minute)
+		lease, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+		require.NoError(t, err, "status %d", status)
+		assert.Equal(t, "lease-1", lease.APIKey, "status %d", status)
+	}
+}
+
 // 拿不到租约的每一种原因 —— server 还不提供这个端点(404)、拒绝(403)、连不上、没登录 ——
 // 对调用方都是同一句「凭据租约过期，账号服务器连不上」。
 func TestManager_GivenTheServerCannotIssue_WhenNeeded_ThenFailsWithLeaseUnavailable(t *testing.T) {

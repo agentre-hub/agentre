@@ -9,11 +9,17 @@ import (
 	"go.uber.org/mock/gomock"
 	"gorm.io/gorm"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo/mock_project_location_repo"
+	"github.com/agentre-hub/agentre/internal/repository/project_repo"
+	"github.com/agentre-hub/agentre/internal/repository/project_repo/mock_project_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	mockRD "github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
+	"github.com/agentre-hub/agentre/internal/service/sync_svc"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -196,11 +202,59 @@ func TestViewCarriesFingerprintSoHostsCanMatchAgents(t *testing.T) {
 func TestRemoveByProjectAndDevice(t *testing.T) {
 	Convey("RemoveByProjectAndDevice → repo.Delete", t, func() {
 		ctx, repo, _, svc := setupSvc(t)
+		projects := registerProjects(t)
 		repo.EXPECT().FindByProjectAndDevice(ctx, int64(1), "7").Return(
-			&project_location_entity.ProjectLocation{ID: 42}, nil,
+			&project_location_entity.ProjectLocation{ID: 42, DeviceFingerprint: "sha256:fp-7"}, nil,
 		)
 		repo.EXPECT().Delete(ctx, int64(42)).Return(nil)
+		projects.EXPECT().Find(ctx, int64(1)).Return(&project_entity.Project{ID: 1, DefaultDeviceFingerprint: "sha256:other"}, nil)
 		err := svc.RemoveByProjectAndDevice(ctx, 1, "7")
 		So(err, ShouldBeNil)
 	})
+}
+
+// 规格「项目」:默认设备只能是有路径的设备;移除默认设备的路径时一并清除默认设置,且这一改
+// 随项目载荷排进上行。
+func TestRemoveByProjectAndDevice_GivenTheDefaultDevice_ThenTheDefaultIsCleared(t *testing.T) {
+	Convey("Given 项目默认设备是 fp-7 When 移除 fp-7 的路径 Then 默认设备清空并排进上行", t, func() {
+		ctx, repo, _, svc := setupSvc(t)
+		projects := registerProjects(t)
+		rec := &recordingSync{}
+		sync_svc.SetDefault(rec)
+		t.Cleanup(func() { sync_svc.SetDefault(nil) })
+		repo.EXPECT().FindByProjectAndDevice(ctx, int64(1), "7").Return(
+			&project_location_entity.ProjectLocation{ID: 42, DeviceFingerprint: "sha256:fp-7"}, nil,
+		)
+		repo.EXPECT().Delete(ctx, int64(42)).Return(nil)
+		projects.EXPECT().Find(ctx, int64(1)).Return(&project_entity.Project{
+			ID: 1, DefaultDeviceFingerprint: "sha256:fp-7", SyncMeta: syncmeta_entity.SyncMeta{SyncID: "proj-1"},
+		}, nil)
+		projects.EXPECT().SetDefaultDevice(ctx, int64(1), devicefp.Carrier("")).Return(nil)
+
+		So(svc.RemoveByProjectAndDevice(ctx, 1, "7"), ShouldBeNil)
+		var projectUpdates int
+		for _, ch := range rec.changes {
+			if ch.Kind == syncwire.KindProject && ch.Op == sync_svc.OpUpdate && ch.Meta.SyncID == "proj-1" {
+				projectUpdates++
+			}
+		}
+		So(projectUpdates, ShouldEqual, 1)
+	})
+}
+
+func registerProjects(t *testing.T) *mock_project_repo.MockProjectRepo {
+	t.Helper()
+	m := mock_project_repo.NewMockProjectRepo(gomock.NewController(t))
+	project_repo.RegisterProject(m)
+	return m
+}
+
+// recordingSync 记下交给同步层的每一条本地改动。
+type recordingSync struct {
+	sync_svc.SyncSvc
+	changes []sync_svc.LocalChange
+}
+
+func (r *recordingSync) NotifyLocalChange(_ context.Context, ch sync_svc.LocalChange) {
+	r.changes = append(r.changes, ch)
 }

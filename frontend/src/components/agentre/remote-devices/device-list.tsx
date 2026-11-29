@@ -68,8 +68,8 @@ export function DeviceList({
   const order = entries.filter((e) => e.reorderable).map((e) => e.fingerprint);
   const sortableIDs = order.filter((fp) => fp !== pinnedFP);
 
-  // 账号设备顺序里的设备都有偏好与覆盖可写；能被叫来重探的只有这台电脑与已配对的
-  // agentred（别的设备的情况从 server 读）；项目路径只有这台电脑的能在这里改——别的设备的
+  // 账号设备顺序里的设备都有偏好与覆盖可写；每台都能叫来重探（这台电脑就地重探，已配对的
+  // agentred 经配对连接，其余经账号中继）；项目路径只有这台电脑的能在这里改——别的设备的
   // 本机路径存在它自己那里。
   const portsFor = (entry: DeviceEntry): DeviceDetailPorts => {
     const fp = entry.fingerprint;
@@ -77,11 +77,7 @@ export function DeviceList({
       engineName: (syncId) => page.engineNames.get(syncId),
       projectName: (syncId) => page.projects.get(syncId)?.name,
     };
-    const probeable =
-      fp !== "" &&
-      (entry.type === "self" ||
-        (entry.type === "agentred" && entry.row.lan !== undefined));
-    if (probeable) ports.refresh = () => refreshFacts(fp);
+    if (fp !== "") ports.refresh = () => refreshFacts(fp);
     if (entry.type === "self" && fp !== "") {
       ports.projectPaths = {
         set: (projectSyncId, path) => setProjectPath(fp, projectSyncId, path),
@@ -148,7 +144,7 @@ export function DeviceList({
         <DesktopDeviceRow device={entry.account} {...common} />
       ) : (
         <DesktopDeviceRow
-          device={selfDevice(entry.fingerprint, entry.account, t)}
+          device={selfDevice(entry.fingerprint, entry.account, page.self, t)}
           pinned={fp === pinnedFP}
           {...common}
         />
@@ -197,10 +193,14 @@ export function DeviceList({
   );
 }
 
-/** 本机那一行：账号清单里有就用它（名字、版本、系统），未登录账号时叫「本机」。 */
+/**
+ * 本机那一行：账号清单里有就用它（名字、版本、系统）；未登录账号时叫「本机」，版本与系统
+ * 取自这台桌面端自己。
+ */
 function selfDevice(
   fingerprint: string,
   account: server_svc.Device | undefined,
+  self: DevicePage["self"],
   t: (key: string) => string,
 ): server_svc.Device {
   if (account) return { ...account, isThisDevice: true };
@@ -208,8 +208,8 @@ function selfDevice(
     id: 0,
     name: t("remoteDevices.thisDevice"),
     kind: "desktop",
-    platform: "",
-    version: "",
+    platform: self.platform,
+    version: self.version,
     fingerprint,
     lastSeenAt: 0,
     status: 0,

@@ -89,6 +89,30 @@ func (s *dispatchSvc) EngineProfileAvailability(ctx context.Context, engineProfi
 	return s.evaluate(ctx, PlanRequest{EngineProfileID: engineProfileID}, nil, profile, nil)
 }
 
+func (s *dispatchSvc) TestDevice(ctx context.Context, profile *agent_backend_entity.EngineProfile) (devicefp.Carrier, error) {
+	if profile == nil {
+		return "", i18n.NewError(ctx, code.InvalidParameter)
+	}
+	p, err := s.evaluate(ctx, PlanRequest{}, nil, profile, nil)
+	if err != nil {
+		return "", err
+	}
+	var first devicefp.Carrier
+	for _, d := range p.Devices {
+		if !d.Eligible {
+			continue
+		}
+		if d.IsSelf {
+			return "", nil
+		}
+		// 本机只拨得到已配对的 agentred（测试走配对连接）；其它桌面端测不到。
+		if first == "" && d.PairedID() > 0 {
+			first = d.Fingerprint
+		}
+	}
+	return first, nil
+}
+
 // evaluate 拼出 dispatch.Input 并调共享判定。agent 为 nil 时没有「在哪跑」约束，project
 // 为 nil 时不检查项目路径——引擎配置「各设备上」就是这种只看配置本身的判定。
 func (s *dispatchSvc) evaluate(

@@ -71,8 +71,9 @@ var zhCN = map[int]string{
 	ProjectDefaultDeviceNoPath:     "默认设备必须是在这个项目里配了路径的设备",
 	LLMProviderReachInvalid:        "「谁能连到」设置不合法：请选择任意设备，或至少一台设备",
 	LLMProviderKeychainUnavailable: "「无法写入系统钥匙串」：API Key 只保存在系统钥匙串中，请检查钥匙串权限后重试",
+	LLMProviderUnreachableHere:     "%s 连不到这台设备：它的「谁能连到」不包括这台电脑",
 
-	DeviceFactsDeviceNotFound:    "设备不存在：只能刷新本机或已配对的设备",
+	DeviceFactsDeviceNotFound:    "设备不存在：本机、已配对的设备与账号里都没有这台设备",
 	DeviceFactsDeviceUnreachable: "连不上这台设备，暂时读不到它的情况",
 
 	DispatchNoEligibleDevice:        "现在没有能跑这名成员的设备",

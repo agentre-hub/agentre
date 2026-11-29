@@ -147,8 +147,14 @@ func (m *Manager) Get(ctx context.Context, providerKey, purpose string) (Lease, 
 		m.mu.Unlock()
 		return fresh, nil
 	}
-	if held {
-		// 续租没成功,旧租约还没到期:照用,下一次使用再续。
+	if held && errors.Is(err, errRefused) {
+		// server 明确拒绝续租(设备被移除、不在「谁能连到」内……):旧租约就此作废,
+		// 不等吊销信号送达。
+		m.mu.Lock()
+		delete(m.server, providerKey)
+		m.mu.Unlock()
+	} else if held {
+		// 续租没成功(server 一时连不上),旧租约还没到期:照用,下一次使用再续。
 		return current, nil
 	}
 	return Lease{}, fmt.Errorf("provider %q: %w: %w", providerKey, rpcerror.ErrProviderLeaseUnavailable, err)
@@ -266,6 +272,18 @@ func (m *Manager) requestGate(providerKey string) *sync.Mutex {
 	return gate
 }
 
+// errRefused marks a lease request the account server answered and refused —
+// the device is removed or not allowed, or the provider is out of its reach or
+// gone. Unlike an outage it ends a held lease at once.
+var errRefused = errors.New("lease refused by the account server")
+
+// refusedStatus reports whether the server's answer is a refusal rather than a
+// passing failure (timeouts, rate limits and server errors are passing).
+func refusedStatus(code int) bool {
+	return code >= http.StatusBadRequest && code < http.StatusInternalServerError &&
+		code != http.StatusRequestTimeout && code != http.StatusTooManyRequests
+}
+
 // request asks the account server for a lease. Any failure — not logged in, the
 // server unreachable, an endpoint it does not serve yet (404), a refusal, or an
 // unusable answer — is an error; the caller maps all of them to "no lease".
@@ -300,6 +318,9 @@ func (m *Manager) request(ctx context.Context, providerKey, purpose string) (Lea
 		return Lease{}, fmt.Errorf("read lease response: %w", err)
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		if refusedStatus(resp.StatusCode) {
+			return Lease{}, fmt.Errorf("lease endpoint returned %s: %w", resp.Status, errRefused)
+		}
 		return Lease{}, fmt.Errorf("lease endpoint returned %s", resp.Status)
 	}
 	var response syncwire.LeaseResponse

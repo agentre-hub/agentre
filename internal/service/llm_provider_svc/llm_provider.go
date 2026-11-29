@@ -31,6 +31,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/llmcatalog"
 	"github.com/agentre-hub/agentre/internal/pkg/llmurl"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -74,6 +75,8 @@ type LLMProviderSvc interface {
 type llmProviderSvc struct {
 	http httpDoer
 	now  func() int64
+	// self 本机设备指纹(「谁能连到」按它判);nil = 读 remote_device_svc。
+	self func() (devicefp.Carrier, error)
 }
 
 var defaultLLMProvider LLMProviderSvc = &llmProviderSvc{
@@ -757,6 +760,10 @@ func (s *llmProviderSvc) TestConnection(ctx context.Context, req *TestConnection
 	if err != nil {
 		return nil, err
 	}
+	// 规格决策 14:供应商测试遵守「谁能连到」——这台桌面端不在范围内就不从这里发请求。
+	if self := s.selfFingerprint(); self != "" && !p.ReachableFrom(self) {
+		return &TestConnectionResponse{OK: false, Message: i18n.NewError(ctx, code.LLMProviderUnreachableHere, p.Name).Error()}, nil
+	}
 	if err := s.sendTestMessage(ctx, p, modelID); err != nil {
 		// 测试连通性时上游错误属于"用户可读结果"，不上抛 i18n error，让前端
 		// 拿 message 展示。nilerr 的 lint 由此豁免。
@@ -768,6 +775,23 @@ func (s *llmProviderSvc) TestConnection(ctx context.Context, req *TestConnection
 		zap.String("modelId", modelID),
 		zap.String("maskedApiKey", p.MaskedAPIKey()))
 	return &TestConnectionResponse{OK: true, Message: "模型调用成功"}, nil
+}
+
+// selfFingerprint 本机设备指纹;读不出(钥匙串缺失、服务未就绪)时为空,不做可达判定。
+func (s *llmProviderSvc) selfFingerprint() devicefp.Carrier {
+	self := s.self
+	if self == nil {
+		rds := remote_device_svc.Default()
+		if rds == nil {
+			return ""
+		}
+		self = rds.DeviceFingerprint
+	}
+	fp, err := self()
+	if err != nil {
+		return ""
+	}
+	return fp
 }
 
 // providerForTest 解析 TestConnection 的目标 Provider + ModelID。已保存路径按 ModelKey

@@ -385,6 +385,8 @@ func (s *projectSvc) ClearLocalPath(ctx context.Context, id int64) (*project_ent
 				return nil, err
 			}
 			existing.DefaultDeviceFingerprint = ""
+			// 默认设备是项目同步载荷的一部分(本机路径不是):清掉的默认设备要上行。
+			sync_svc.NotifyUpdate(ctx, syncwire.KindProject, existing.ID, existing.SyncMeta)
 		}
 	}
 	sync_svc.NotifyConfigChanged(syncwire.KindProject)

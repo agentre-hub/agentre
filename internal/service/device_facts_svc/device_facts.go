@@ -36,8 +36,9 @@ type DeviceFactsSvc interface {
 	// List 参与派发的设备的情况:本机在前,已配对的 agentred 其次,再是只在账号里出现的
 	// 设备。每台交出缓存里最后一份情况与它的上报时间(没有则 Facts 为空);不做任何网络请求。
 	List(ctx context.Context) ([]*DeviceFactsView, error)
-	// Refresh 让一台设备(本机或已配对的 agentred)立即重探并交回新情况(也记进缓存);
-	// 本机的新情况同时报给 server,agentred 的由它自己报。fingerprint 为空即本机。
+	// Refresh 让一台设备立即重探并交回新情况(也记进缓存):本机就地重探并报给 server;
+	// 已配对的 agentred 经配对连接、只在账号里出现的设备(其它桌面端、本机没配对的账号
+	// agentred)经账号中继调 device.facts,由它自己重探并上报。fingerprint 为空即本机。
 	Refresh(ctx context.Context, fingerprint devicefp.Carrier) (*DeviceFactsView, error)
 	// Sync 巡检一次:并行读每台已配对 agentred 的情况,再从账号 server 读各设备最后一次
 	// 上报并并入缓存(本机与直连够得着的 agentred 不被 server 覆盖)。读不到的设备与
@@ -97,6 +98,12 @@ type ServerFacts interface {
 	ListDeviceFacts(ctx context.Context) (syncwire.DeviceFactsList, error)
 }
 
+// Relay 经账号中继向一台只在账号里出现的设备要情况(kind 是 desktop 或 agentred,决定
+// 拨哪一类目标)。生产实现走 server_svc 的 DialDesktopRelay / DialDaemonRelay。
+type Relay interface {
+	ReadRelayFacts(ctx context.Context, fingerprint devicefp.Carrier, kind string, refresh bool) (syncwire.DeviceFactsReport, error)
+}
+
 // cacheEntry 是缓存里一台非本机设备:最后一份情况、它的上报时间,以及来源。
 type cacheEntry struct {
 	name, kind string
@@ -110,6 +117,7 @@ type deviceFactsSvc struct {
 	self    SelfFacts
 	devices Devices
 	server  ServerFacts
+	relay   Relay
 
 	mu    sync.Mutex
 	cache map[devicefp.Carrier]*cacheEntry
@@ -126,6 +134,9 @@ func WithDevices(d Devices) Option { return func(svc *deviceFactsSvc) { svc.devi
 
 // WithServer 注入账号 server 的设备情况读口;不注入就只有本机与已配对的 agentred。
 func WithServer(r ServerFacts) Option { return func(svc *deviceFactsSvc) { svc.server = r } }
+
+// WithRelay 注入账号中继读口;不注入就刷新不了只在账号里出现的设备。
+func WithRelay(r Relay) Option { return func(svc *deviceFactsSvc) { svc.relay = r } }
 
 // New 构造实现。生产由 bootstrap 用 WithSelf(NewSelfReporter(...)) 装配。
 func New(opts ...Option) DeviceFactsSvc {
@@ -292,7 +303,38 @@ func (s *deviceFactsSvc) Refresh(ctx context.Context, fingerprint devicefp.Carri
 		}
 		return view, nil
 	}
-	return nil, i18n.NewError(ctx, code.DeviceFactsDeviceNotFound)
+	return s.refreshViaRelay(ctx, fingerprint)
+}
+
+// refreshViaRelay 刷新一台只在账号里出现的设备(缓存里有它的身份,来自 server 的列表)。
+// 读不到时缓存不动、报连不上。
+func (s *deviceFactsSvc) refreshViaRelay(ctx context.Context, fingerprint devicefp.Carrier) (*DeviceFactsView, error) {
+	s.mu.Lock()
+	e := s.cache[fingerprint]
+	var name, kind string
+	if e != nil {
+		name, kind = e.name, e.kind
+	}
+	s.mu.Unlock()
+	if e == nil || s.relay == nil {
+		return nil, i18n.NewError(ctx, code.DeviceFactsDeviceNotFound)
+	}
+	readCtx, cancel := context.WithTimeout(ctx, remoteReadTimeout)
+	defer cancel()
+	report, err := s.relay.ReadRelayFacts(readCtx, fingerprint, kind, true)
+	if err != nil {
+		logger.Ctx(ctx).Info("device_facts_svc.refreshViaRelay: device unreachable over the account relay",
+			zap.String("fingerprint", string(fingerprint)), zap.String("kind", kind), zap.Error(err))
+		return nil, i18n.NewError(ctx, code.DeviceFactsDeviceUnreachable)
+	}
+	s.mu.Lock()
+	if cur := s.cache[fingerprint]; cur != nil {
+		cur.report, cur.reportedAt = &report, report.CollectedAt
+	}
+	view := s.cachedView(fingerprint, name, kind)
+	s.mu.Unlock()
+	view.Reachable = true
+	return view, nil
 }
 
 func (s *deviceFactsSvc) AccountChannelConnected(ctx context.Context) {
