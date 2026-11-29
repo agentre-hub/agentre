@@ -276,6 +276,44 @@ describe("AgentBackendsPanel · engine profile editor", () => {
     ).toBeInTheDocument();
   });
 
+  // 派发结果里本机没有账号名时 name 为空（dispatch_svc.DeviceResult 的约定），界面写「本机」；
+  // 有账号名时写名字，另挂「这台电脑」标记，与设备页一致。
+  it("Given this computer has no account name, When 'On each device' renders, Then its row reads as this computer instead of a bare icon", async () => {
+    const { ports } = setup({
+      devices: [
+        {
+          fingerprint: "fp-self",
+          name: "",
+          kind: "desktop",
+          isSelf: true,
+          version: "2.1.332",
+          eligible: true,
+        },
+      ],
+    });
+    const { dialog } = await openEditor(ports);
+
+    const section = await within(dialog).findByRole("region", {
+      name: "On each device",
+    });
+    const [row] = within(section).getAllByRole("button");
+    expect(row).toHaveAccessibleName(/^This computer/);
+    expect(within(row).getAllByText("This computer")).toHaveLength(1);
+  });
+
+  it("Given this computer carries its account name, When 'On each device' renders, Then the row shows that name plus a this-computer badge", async () => {
+    const { ports } = setup();
+    const { dialog } = await openEditor(ports);
+
+    const section = await within(dialog).findByRole("region", {
+      name: "On each device",
+    });
+    const rows = within(section).getAllByRole("button");
+    expect(within(rows[0]).getByText("My Mac")).toBeInTheDocument();
+    expect(within(rows[0]).getByText("This computer")).toBeInTheDocument();
+    expect(within(rows[1]).queryByText("This computer")).toBeNull();
+  });
+
   it("Given a profile bound to a provider, When it is runnable on a device, Then the verdict names the provider", async () => {
     const { ports } = setup({
       backends: [

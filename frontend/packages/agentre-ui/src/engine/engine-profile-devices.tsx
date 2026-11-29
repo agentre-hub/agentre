@@ -101,6 +101,10 @@ function DeviceRow({
 }) {
   const { t } = useTranslation();
   const Icon = device.kind === "agentred" ? Server : Monitor;
+  // 派发结果里本机没有账号名时 name 为空：写「本机」；有名字时另挂「这台电脑」标记（同设备页）。
+  const selfLabel = t("newSessionDevice.self");
+  const displayName = device.name || (device.isSelf ? selfLabel : "");
+  const showSelfBadge = device.isSelf && displayName !== selfLabel;
   const verdict = device.eligible
     ? providerName
       ? t("agentBackends.profile.devices.runnableProvider", {
@@ -120,13 +124,20 @@ function DeviceRow({
         aria-hidden="true"
       />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span
-          className={cn(
-            "truncate text-xs font-medium",
-            !device.eligible && "text-muted-foreground",
-          )}
-        >
-          {device.name}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span
+            className={cn(
+              "truncate text-xs font-medium",
+              !device.eligible && "text-muted-foreground",
+            )}
+          >
+            {displayName}
+          </span>
+          {showSelfBadge ? (
+            <span className="shrink-0 rounded-sm bg-primary-soft px-1.5 py-0.5 text-2xs font-semibold text-primary-text">
+              {t("devices.row.thisDevice")}
+            </span>
+          ) : null}
         </span>
         {device.version ? (
           <span className="truncate font-mono text-2xs text-muted-foreground">
