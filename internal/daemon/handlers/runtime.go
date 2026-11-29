@@ -88,8 +88,9 @@ type RuntimeDeps struct {
 	// the profile without receiving ACPArgs (arbitrary argv, potentially
 	// credentials) over a browser API.
 	EngineProfileForSyncID func(syncID string) (profile enginesnapshot.Profile, authoritative bool)
-	// RunLeases holds the provider leases a desktop attached to a run for exactly
-	// that run (in memory only). nil = attached leases are ignored.
+	// RunLeases holds the provider leases a desktop attached to a run (in memory
+	// only) for as long as that session's process lives here — see
+	// holdRunLeases. nil = attached leases are ignored.
 	RunLeases RunLeasePort
 	// LoggedInAccountID returns the daemon account authorized to target a
 	// non-caller origin peer in control requests.
@@ -123,7 +124,8 @@ type RuntimeGenerationRegistry interface {
 // runtime Close/Abort call. Snapshots and state claims happen under h.mu; all
 // potentially blocking work happens after it is released.
 // RunLeasePort keeps the provider leases a desktop attached to one run (holder
-// names it) usable until the returned release is called (*leases.Manager).
+// names its session) usable until the returned release is called
+// (*leases.Manager).
 type RunLeasePort interface {
 	Attach(holder string, leases []leases.Lease) (release func())
 }
@@ -131,11 +133,13 @@ type RunLeasePort interface {
 type RuntimeHandlers struct {
 	deps RuntimeDeps
 
-	// runLeases 是各次 Run 附带租约的 release,按会话键;认领它的 fanout 收尾时只调自己
-	// 那一份(见 holdRunLeases / claimRunLeases)。
+	// runLeases 是各次 Run 附带租约的 release,按会话键:认领它的 fanout 在跑时归那一轮,
+	// 收尾后留给这条会话的进程(见 holdRunLeases / endTurnLeases)。sessionProcs 是各会话
+	// 此刻活着的会话进程订阅数(见 startAutonomousFanout)。
 	runLeasesMu  sync.Mutex
 	runLeases    map[int64][]*runLeaseHold
 	runLeaseSeqs uint64
+	sessionProcs map[int64]int
 
 	mu sync.RWMutex
 	// sessions 的键是**按对端隔离过的 backend 会话键**(runtimeSessionID),不是客户端
@@ -479,8 +483,10 @@ func (h *RuntimeHandlers) cleanupConnectionPiGenerations() error {
 // ── Run-scoped leases ───────────────────────────────────────────────────────
 
 // attachRunLeases hands the leases a desktop attached to this run to the lease
-// cache and returns their release (nil when nothing was attached).
-func (h *RuntimeHandlers) attachRunLeases(rid int64, attached []*agentrewire.ProviderLease) func() {
+// cache and returns their release (nil when nothing was attached). Each lease
+// names the connection that attached it (attachedBy, the paired desktop's
+// fingerprint), so removing that pairing drops them wherever they are held.
+func (h *RuntimeHandlers) attachRunLeases(rid int64, attachedBy devicefp.Initiator, attached []*agentrewire.ProviderLease) func() {
 	if h.deps.RunLeases == nil || len(attached) == 0 {
 		return nil
 	}
@@ -489,6 +495,7 @@ func (h *RuntimeHandlers) attachRunLeases(rid int64, attached []*agentrewire.Pro
 		converted = append(converted, leases.Lease{
 			ProviderKey: lease.GetProviderKey(), APIKey: lease.GetApiKey(), BaseURL: lease.GetBaseUrl(),
 			ExpiresAt: time.UnixMilli(lease.GetExpiresAt()), Provider: attachedProviderMeta(lease),
+			AttachedBy: string(attachedBy),
 		})
 	}
 	return h.deps.RunLeases.Attach(strconv.FormatInt(rid, 10), converted)
@@ -513,18 +520,28 @@ func attachedProviderMeta(lease *agentrewire.ProviderLease) *state.LLMProviderMe
 	}
 }
 
-// runLeaseHold is one Run's lease release; claimed once a fanout owns it.
+// runLeaseHold is one Run's lease release: claimed once a fanout owns it, parked
+// once that turn ended while the session's process lives on.
 type runLeaseHold struct {
 	token   uint64
 	release func()
 	claimed bool
+	parked  bool
 }
 
-// holdRunLeases keeps a run's lease release until the fanout that claims it ends,
-// and returns the token that names it. Releases still held for the session that
-// no fanout claimed (an earlier call of a Pi generation) are superseded — the
-// newer attach under the same holder replaced their leases — and dropped now.
-// A release a running fanout claimed stays: it is that fanout's to drop.
+// holdRunLeases keeps a run's lease release and returns the token that names it.
+// The leases live with the session's process on this device, not with the turn
+// (规格「agentred：按需租用」): background tasks, subagents and autonomous turns
+// keep calling the provider through the gateway after the turn's result. So the
+// release runs when the claiming turn ends only if no session process outlives
+// it, otherwise when that process ends (endTurnLeases / sessionProcessEnded).
+// The lease's own expires_at (24h at most) and a lease-revoked signal end it
+// earlier in the lease cache; a newer attach for the same provider under this
+// session replaces it there.
+//
+// Releases still held for the session that no fanout claimed (an earlier call of
+// a Pi generation) are superseded — the newer attach under the same holder
+// replaced their leases — and dropped now. A claimed or parked release stays.
 func (h *RuntimeHandlers) holdRunLeases(rid int64, release func()) uint64 {
 	h.runLeasesMu.Lock()
 	if h.runLeases == nil {
@@ -563,13 +580,46 @@ func (h *RuntimeHandlers) claimRunLeases(rid int64) uint64 {
 	return 0
 }
 
-// releaseRunLeases drops exactly the release token names: a turn that ended late
-// never takes the leases the next turn of the same session attached.
+// releaseRunLeases drops exactly the release token names (a run that failed to
+// start): it never takes the leases another turn of the same session attached.
 func (h *RuntimeHandlers) releaseRunLeases(rid int64, token uint64) {
 	if token == 0 {
 		return
 	}
 	h.runLeasesMu.Lock()
+	release := h.takeRunLeaseLocked(rid, token)
+	h.runLeasesMu.Unlock()
+	if release != nil {
+		release()
+	}
+}
+
+// endTurnLeases is the claiming turn's end: with a session process still alive
+// the release is parked for that process; with none it runs now.
+func (h *RuntimeHandlers) endTurnLeases(rid int64, token uint64) {
+	if token == 0 {
+		return
+	}
+	h.runLeasesMu.Lock()
+	var release func()
+	if h.sessionProcs[rid] > 0 {
+		for _, hold := range h.runLeases[rid] {
+			if hold.token == token {
+				hold.parked = true
+			}
+		}
+	} else {
+		release = h.takeRunLeaseLocked(rid, token)
+	}
+	h.runLeasesMu.Unlock()
+	if release != nil {
+		release()
+	}
+}
+
+// takeRunLeaseLocked removes the hold token names and returns its release (nil
+// when it is not held). Caller holds runLeasesMu.
+func (h *RuntimeHandlers) takeRunLeaseLocked(rid int64, token uint64) func() {
 	var release func()
 	holds := h.runLeases[rid]
 	for i, hold := range holds {
@@ -584,9 +634,47 @@ func (h *RuntimeHandlers) releaseRunLeases(rid int64, token uint64) {
 	} else {
 		h.runLeases[rid] = holds
 	}
+	return release
+}
+
+// sessionProcessStarted records a live session process (its autonomous-turn
+// subscription) for rid.
+func (h *RuntimeHandlers) sessionProcessStarted(rid int64) {
+	h.runLeasesMu.Lock()
+	defer h.runLeasesMu.Unlock()
+	if h.sessionProcs == nil {
+		h.sessionProcs = map[int64]int{}
+	}
+	h.sessionProcs[rid]++
+}
+
+// sessionProcessEnded is the session process exiting (evicted, closed, killed):
+// the leases its ended turns left parked go with it. A turn still running keeps
+// its own; it decides at its end.
+func (h *RuntimeHandlers) sessionProcessEnded(rid int64) {
+	h.runLeasesMu.Lock()
+	var drops []func()
+	if h.sessionProcs[rid] > 1 {
+		h.sessionProcs[rid]--
+	} else {
+		delete(h.sessionProcs, rid)
+		var kept []*runLeaseHold
+		for _, hold := range h.runLeases[rid] {
+			if hold.parked {
+				drops = append(drops, hold.release)
+			} else {
+				kept = append(kept, hold)
+			}
+		}
+		if len(kept) == 0 {
+			delete(h.runLeases, rid)
+		} else {
+			h.runLeases[rid] = kept
+		}
+	}
 	h.runLeasesMu.Unlock()
-	if release != nil {
-		release()
+	for _, drop := range drops {
+		drop()
 	}
 }
 
@@ -716,9 +804,10 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	}, request.GetDesktopCtlToken() != "")
 
 	// 直连派发时桌面端随这一轮附带的租约:只放内存,在解析供应商之前交给租约缓存,这一轮
-	// 开起来就留到它收尾(fanout 结束),没开起来就当场丢掉。放在「会话正在跑」的拒绝之后:
-	// 被拒的那次不能顶掉在跑那一轮的租约。先登记再起 fanout,收尾才一定拿得到它。
-	if releaseLeases := h.attachRunLeases(em.rid, request.GetProviderLeases()); releaseLeases != nil {
+	// 开起来就跟着这条会话在本机的进程走(见 holdRunLeases),没开起来就当场丢掉。放在
+	// 「会话正在跑」的拒绝之后:被拒的那次不能顶掉在跑那一轮的租约。先登记再起 fanout,
+	// 收尾才一定拿得到它。
+	if releaseLeases := h.attachRunLeases(em.rid, peerFingerprint(ctx), request.GetProviderLeases()); releaseLeases != nil {
 		token := h.holdRunLeases(em.rid, releaseLeases)
 		defer func() {
 			if err != nil {
@@ -894,17 +983,19 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	// turnStarted 之后(用户那一帧要排在开轮帧后面,与本轮之前的帧序一字不差)。
 	scribe, userMessageMinSeq, userMessageSeq := h.beginTranscript(em, request.GetUserText(), userBlocks, userSourceFor(request))
 	ack.UserMessageMinSeq, ack.UserMessageSeq = userMessageMinSeq, userMessageSeq
-	// 这一轮(连同它续出来的残留插话轮)收尾:桌面端随它附带的租约随之丢掉。
-	leaseToken := h.claimRunLeases(em.rid)
-	go func() {
-		defer h.releaseRunLeases(em.rid, leaseToken)
-		h.fanout(em, owner, events, result, scribe, &turnOrigin{rt: rt, req: req})
-	}()
 	// 真实 runtime 若支持自主续轮(claudecode),起每会话一个转发 goroutine 把
 	// AutonomousTurns(sid) 推到 client。session 已 spawn,此刻订阅才拿得到 channel。
+	// 它先于 fanout 起:会话进程活着这件事要在这一轮收尾之前就记下(见 endTurnLeases)。
 	if src, ok := rt.(agentruntime.AutonomousTurnSource); ok {
 		h.startAutonomousFanout(em, src)
 	}
+	// 这一轮(连同它续出来的残留插话轮)收尾:会话进程还在时,桌面端随它附带的租约留给
+	// 进程,否则随之丢掉。
+	leaseToken := h.claimRunLeases(em.rid)
+	go func() {
+		defer h.endTurnLeases(em.rid, leaseToken)
+		h.fanout(em, owner, events, result, scribe, &turnOrigin{rt: rt, req: req})
+	}()
 	return ack, nil
 }
 
@@ -1080,7 +1171,7 @@ func (h *RuntimeHandlers) startPreparedPi(
 	ack.UserMessageMinSeq, ack.UserMessageSeq = userMessageMinSeq, userMessageSeq
 	leaseToken := h.claimRunLeases(em.rid)
 	go func() {
-		defer h.releaseRunLeases(em.rid, leaseToken)
+		defer h.endTurnLeases(em.rid, leaseToken)
 		h.fanout(em, owner, events, result, scribe, nil)
 	}()
 	return ack, nil
@@ -1529,8 +1620,13 @@ func (h *RuntimeHandlers) startAutonomousFanout(em *sessionEmitter, src agentrun
 	if _, loaded := h.autoSubs.LoadOrStore(rid, struct{}{}); loaded {
 		return
 	}
+	// 订阅活着 = 这条会话的进程活着:桌面端附带的租约留到它退出(见 holdRunLeases)。
+	h.sessionProcessStarted(rid)
 	go func() {
-		defer h.autoSubs.Delete(rid)
+		defer func() {
+			h.autoSubs.Delete(rid)
+			h.sessionProcessEnded(rid)
+		}()
 		for at := range src.AutonomousTurns(rid) {
 			h.forwardAutonomousTurn(em, at)
 		}

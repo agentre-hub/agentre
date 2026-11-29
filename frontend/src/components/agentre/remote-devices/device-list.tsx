@@ -7,6 +7,8 @@ import { useTranslation } from "react-i18next";
 
 import {
   DeviceLocalFirstSwitch,
+  DeviceSortableList,
+  SortableDevice,
   moveDeviceOrder,
   useUiTranslation,
   type DeviceDetailPorts,
@@ -18,7 +20,6 @@ import type { server_svc } from "../../../../wailsjs/go/models";
 import { DesktopDeviceRow } from "./desktop-device-row";
 import type { DeviceEntry } from "./device-entries";
 import { DeviceRow, type DeviceRowActions } from "./device-row";
-import { DeviceSortableList, SortableDevice } from "./device-sortable-list";
 import type { useDevicePage } from "./use-device-page";
 import type { DeviceRowModel } from "./use-remote-devices";
 

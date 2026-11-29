@@ -215,10 +215,6 @@ const HOST_CONSUMER_KEYS = [
   // frontend/src/components/agentre/session-index/index-group-row.tsx:
   //   uiT("sessionIndex.machine.empty")
   "sessionIndex.machine.empty",
-  // frontend/src/components/agentre/org/exec-target-list.tsx:
-  //   uiT("org.agent.execTargets.localMachine") / uiT("org.agent.execTargets.reasons.unpaired")
-  "org.agent.execTargets.localMachine",
-  "org.agent.execTargets.reasons.unpaired",
   // frontend/src/components/agentre/remote-devices/device-list.tsx:
   //   uiT("devices.order.moved")
   "devices.order.moved",

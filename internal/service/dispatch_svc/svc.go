@@ -16,6 +16,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/svcerr"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -111,16 +112,9 @@ func (d *DeviceResult) SkillPacks() (packs []string, known bool) {
 	return d.skillPacks, d.skillPacksKnown
 }
 
-// ReasonView 是 dispatch.Reason 的界面投影：码加参数，LastSeen 为 Unix 毫秒。
-type ReasonView struct {
-	Code     string   `json:"code"`
-	LastSeen int64    `json:"lastSeen"`
-	Runtime  string   `json:"runtime"`
-	Labels   []string `json:"labels"`
-	Project  string   `json:"project"`
-	Provider string   `json:"provider"`
-	Engine   string   `json:"engine"`
-}
+// ReasonView 是 dispatch.Reason 的界面投影（码加参数，LastSeen 为 Unix 毫秒），与
+// agentre-server 共用 dispatch.ReasonView 这一份。
+type ReasonView = dispatch.ReasonView
 
 // ScopeRequest 接受且只接受一种目标：已有 SessionID，或尚未保存的 AgentID + ProjectID
 // （ProjectID=0 即自由会话）。

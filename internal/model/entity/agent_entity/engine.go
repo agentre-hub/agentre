@@ -8,15 +8,16 @@ import (
 	"github.com/cago-frame/cago/pkg/i18n"
 
 	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// ExecConstraintMode 成员「在哪跑」约束的三种取值（spec 2026-11-25 决策 4）。约束只做
-// 过滤，不做排序——顺序属于用户和项目。
+// ExecConstraintMode 成员「在哪跑」约束的三种取值（spec 2026-11-25 决策 4），即同步
+// 载荷的那三个字面量。约束只做过滤，不做排序——顺序属于用户和项目。
 const (
-	ExecConstraintAny     = "any"     // 任意设备（默认）
-	ExecConstraintLabels  = "labels"  // 设备须带全部所选标签
-	ExecConstraintDevices = "devices" // 只在这几台设备上
+	ExecConstraintAny     = syncwire.ExecConstraintAny     // 任意设备（默认）
+	ExecConstraintLabels  = syncwire.ExecConstraintLabels  // 设备须带全部所选标签
+	ExecConstraintDevices = syncwire.ExecConstraintDevices // 只在这几台设备上
 )
 
 // ExecConstraint 成员「在哪跑」约束。Labels 只在 labels 模式下有值，Devices 只在 devices
@@ -59,40 +60,23 @@ func (a *Agent) SetExecConstraint(ctx context.Context, c ExecConstraint) error {
 	return nil
 }
 
-func normalizeExecConstraint(c ExecConstraint) (ExecConstraint, bool) {
-	switch c.Mode {
-	case "", ExecConstraintAny:
-		return ExecConstraint{Mode: ExecConstraintAny}, true
-	case ExecConstraintLabels:
-		labels := dedupeTrimmed(c.Labels)
-		return ExecConstraint{Mode: ExecConstraintLabels, Labels: labels}, len(labels) > 0
-	case ExecConstraintDevices:
-		raw := make([]string, 0, len(c.Devices))
-		for _, d := range c.Devices {
-			raw = append(raw, string(d))
-		}
-		var devices []devicefp.Carrier
-		for _, d := range dedupeTrimmed(raw) {
-			devices = append(devices, devicefp.Carrier(d))
-		}
-		return ExecConstraint{Mode: ExecConstraintDevices, Devices: devices}, len(devices) > 0
-	default:
-		return ExecConstraint{}, false
-	}
-}
-
-func dedupeTrimmed(in []string) []string {
-	var out []string
-	seen := make(map[string]bool, len(in))
-	for _, v := range in {
-		v = strings.TrimSpace(v)
-		if v == "" || seen[v] {
-			continue
-		}
-		seen[v] = true
-		out = append(out, v)
+// Payload 是这份约束的同步载荷形状（设备指纹换成字符串）。
+func (c ExecConstraint) Payload() syncwire.ExecConstraintPayload {
+	out := syncwire.ExecConstraintPayload{Mode: c.Mode, Labels: c.Labels}
+	for _, d := range c.Devices {
+		out.Devices = append(out.Devices, string(d))
 	}
 	return out
+}
+
+// normalizeExecConstraint 走同步载荷那一份规范化（与 agentre-server 同一套规则）。
+func normalizeExecConstraint(c ExecConstraint) (ExecConstraint, bool) {
+	n, ok := c.Payload().Normalize()
+	out := ExecConstraint{Mode: n.Mode, Labels: n.Labels}
+	for _, d := range n.Devices {
+		out.Devices = append(out.Devices, devicefp.Carrier(d))
+	}
+	return out, ok
 }
 
 // GetSkillGrants 读技能授权（继承 / 强制开 / 强制关三态：不在列表里 = 继承）。坏 JSON

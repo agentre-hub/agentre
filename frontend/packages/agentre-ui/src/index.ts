@@ -123,6 +123,10 @@ export { DeviceFactsDetail } from "./device/device-facts-detail";
 export { DeviceLocalFirstSwitch } from "./device/device-local-first-switch";
 export { moveDeviceOrder } from "./device/device-order";
 export {
+  DeviceSortableList,
+  SortableDevice,
+} from "./device/device-sortable-list";
+export {
   DEVICE_KNOWN_RUNTIMES,
   deviceRuntimeLabel,
   deviceRuntimeSummary,
@@ -849,6 +853,17 @@ export { BoardFilterBar } from "./board/board-filter-bar";
 export { activeConditions } from "./board/query-conditions";
 export { TaskFormShell } from "./board/task-form";
 export type { BoardAgentOption, ExecPillContext } from "./board/exec-ports";
+// 执行段的引擎配置与设备两颗：呈现在包里，候选（引擎配置清单、派发结果）由宿主算好递进来。
+export { BoardEnginePill } from "./board/board-engine-pill";
+export type {
+  BoardEngineOption,
+  BoardEnginePillProps,
+} from "./board/board-engine-pill";
+export { BoardDevicePill } from "./board/board-device-pill";
+export type {
+  BoardDeviceOption,
+  BoardDevicePillProps,
+} from "./board/board-device-pill";
 export { initialTaskFormValue } from "./board/use-task-form";
 export { LabelManagerPanel } from "./board/label-manager";
 export { ALL_PROJECTS_SCOPE, EMPTY_BOARD_QUERY } from "./board/query-types";

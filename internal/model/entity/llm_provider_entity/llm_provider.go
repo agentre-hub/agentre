@@ -21,6 +21,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -137,10 +138,10 @@ func (p *LLMProvider) MaskedAPIKey() string {
 	return key[:4] + strings.Repeat("•", 6) + key[len(key)-4:]
 }
 
-// 「谁能连到」的取值。
+// 「谁能连到」的取值，即同步载荷的那两个字面量。
 const (
-	ReachAny     = "any"     // 任何设备（默认）
-	ReachDevices = "devices" // 只有 ReachDevicesJSON 里列出的设备
+	ReachAny     = syncwire.ReachAny     // 任何设备（默认）
+	ReachDevices = syncwire.ReachDevices // 只有 ReachDevicesJSON 里列出的设备
 )
 
 // Reach 解出「谁能连到」；没设过（空串）与读不出列表都按任何设备。

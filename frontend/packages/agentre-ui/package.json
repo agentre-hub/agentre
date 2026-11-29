@@ -50,6 +50,8 @@
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.14.0",
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
     "@iconify/react": "^6.0.2",
     "@iconify/types": "^2.0.0",
     "@xterm/addon-fit": "^0.11.0",

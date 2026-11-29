@@ -416,3 +416,34 @@ func TestManager_GivenARevokeWhileARequestIsInFlight_ThenTheStaleAnswerIsDiscard
 	assert.Equal(t, "lease-2", again.APIKey)
 	assert.Equal(t, int32(2), ls.requests.Load())
 }
+
+// 解除配对的那台桌面端附带的租约全部丢掉(不论被哪条会话持着),别的桌面端附带的照旧;
+// 之后持有者的 release 迟到也不出错。
+func TestManager_GivenLeasesAttachedByTwoDesktops_WhenOneIsUnpaired_ThenOnlyItsKeysStopBeingServed(t *testing.T) {
+	clock := newClock()
+	ls := newLeaseServer(t, clock)
+	ls.fail.Store(true)
+	m := newTestManager(ls, clock)
+	const key2 = "provider-2"
+	releaseA1 := m.Attach("session-1", []Lease{{ProviderKey: key1, APIKey: "a-key-1", ExpiresAt: clock.Now().Add(time.Hour), AttachedBy: "desk-a"}})
+	releaseA2 := m.Attach("session-2", []Lease{{ProviderKey: key2, APIKey: "a-key-2", ExpiresAt: clock.Now().Add(time.Hour), AttachedBy: "desk-a"}})
+	releaseB := m.Attach("session-3", []Lease{{ProviderKey: key1, APIKey: "b-key-1", ExpiresAt: clock.Now().Add(30 * time.Minute), AttachedBy: "desk-b"}})
+
+	m.RevokeAttachedBy("desk-a")
+
+	lease, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+	require.NoError(t, err)
+	assert.Equal(t, "b-key-1", lease.APIKey, "the other desktop's lease is untouched")
+	_, err = m.Get(context.Background(), key2, syncwire.LeasePurposeTurn)
+	require.ErrorIs(t, err, rpcerror.ErrProviderLeaseUnavailable, "the unpaired desktop's key is no longer served")
+	assert.Empty(t, m.AttachedProviders()[key2])
+
+	releaseA1()
+	releaseA2()
+	lease, err = m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+	require.NoError(t, err)
+	assert.Equal(t, "b-key-1", lease.APIKey)
+	releaseB()
+
+	m.RevokeAttachedBy("") // 没有身份的租约(账号签发的)不按空身份成批丢
+}

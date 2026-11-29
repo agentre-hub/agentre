@@ -13,8 +13,10 @@ vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
 import { BoardDevicePill } from "../device-pill";
 import { BoardEnginePill } from "../engine-pill";
 
-// 看板任务的「引擎配置」与「设备」两项（规格 2026-11-25「看板任务」）：都可选；从任务开会话
-// 时分别作本会话的引擎配置与手动指定的设备，规则同新会话。
+// 看板任务的「引擎配置」与「设备」两项的桌面端接线（规格 2026-11-25「看板任务」）：呈现与
+// 「删掉的引擎配置退回跟随成员」由共享包自己的测试钉住（agentre-ui
+// src/board/board-exec-pickers.test.tsx）；这里钉的是本地 id 的数字 ↔ 字符串换算、派发函数
+// 的入参与派发结果（本机、路径、原因）怎样换成包的候选。
 
 const PROFILES = [
   { id: 1, name: "Standard", type: "claudecode", llmProviderName: "Anthropic" },
@@ -57,30 +59,6 @@ describe("BoardEnginePill", () => {
     expect(screen.getByTestId("board-engine-pill")).toHaveTextContent("Review");
     await user.click(await screen.findByTestId("board-engine-row-follow"));
     expect(onChange).toHaveBeenCalledWith(null);
-  });
-
-  it("Given the task's profile was deleted, When the list loads, Then the choice is dropped; Given the list never loaded, Then it is left alone", async () => {
-    const onChange = vi.fn();
-    const { rerender } = render(
-      <BoardEnginePill
-        className="pill"
-        profiles={[]}
-        loaded={false}
-        value={9}
-        onChange={onChange}
-      />,
-    );
-    expect(onChange).not.toHaveBeenCalled();
-    rerender(
-      <BoardEnginePill
-        className="pill"
-        profiles={PROFILES}
-        loaded
-        value={9}
-        onChange={onChange}
-      />,
-    );
-    await waitFor(() => expect(onChange).toHaveBeenCalledWith(null));
   });
 });
 

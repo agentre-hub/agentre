@@ -173,6 +173,15 @@
     "titleDisabled": "Permission mode · {{label}}\nCannot switch while generating"
   },
   "board": {
+    "exec": {
+      "followMember": "Follow the member",
+      "engineAria": "Choose the engine profile this task uses",
+      "enginePickerTitle": "Which engine profile",
+      "deviceAuto": "Pick automatically",
+      "deviceAria": "Choose the device this task runs on",
+      "devicePickerTitle": "Which device to run on",
+      "thisComputer": "This computer"
+    },
     "aria": "Board",
     "cardMenu": "Task actions",
     "startSession": "Start session",

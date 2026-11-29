@@ -265,7 +265,7 @@ func (s *dispatchSvc) input(
 		LocalFirst:      localFirst,
 		SelfFingerprint: string(self),
 		ManualDevice:    string(req.ManualDevice),
-		Constraint:      constraintOf(agent.GetExecConstraint()),
+		Constraint:      dispatch.ConstraintFrom(agent.GetExecConstraint().Payload()),
 	}
 	if project != nil {
 		in.ProjectID = strconv.FormatInt(project.ID, 10)
@@ -276,7 +276,7 @@ func (s *dispatchSvc) input(
 		fp := devicefp.Carrier(c.device.Fingerprint)
 		c.device.Labels = labels[fp]
 		c.facts = reports[fp]
-		applyFacts(&c.device, c.facts)
+		c.device = dispatch.DeviceFromFacts(c.device, c.facts)
 		in.Devices = append(in.Devices, c.device)
 	}
 
@@ -306,28 +306,6 @@ func (s *dispatchSvc) input(
 		}
 	}
 	return in, engine, nil
-}
-
-// applyFacts 把设备上报的情况摊进判定用的 Device；没有上报时运行时一项也没有（判没装）。
-func applyFacts(d *dispatch.Device, r *syncwire.DeviceFactsReport) {
-	if r == nil {
-		return
-	}
-	d.Runtimes = make(map[string]dispatch.RuntimeFact, len(r.Runtimes))
-	for _, rt := range r.Runtimes {
-		d.Runtimes[rt.Runtime] = dispatch.RuntimeFact{
-			Found: rt.Found, Version: rt.Version, BelowMinimum: rt.BelowMinimum,
-			NativeLogin: dispatch.NativeLogin(rt.NativeLogin),
-		}
-	}
-	d.ACPResolvable = make(map[string]bool, len(r.ACPEngines))
-	for _, e := range r.ACPEngines {
-		d.ACPResolvable[e.EngineSyncID] = e.Resolvable
-	}
-	d.Credentials = make(map[string]bool, len(r.ServiceEngines))
-	for _, e := range r.ServiceEngines {
-		d.Credentials[e.EngineSyncID] = e.CredentialPresent
-	}
 }
 
 // projectPaths 项目在每台设备上的路径：本机看项目自己的路径（判据是 LocalPathMissing 状态
@@ -385,7 +363,8 @@ func (s *dispatchSvc) view(
 			out.Version = runtimeVersion(c.facts, profile.Type)
 		}
 		if !d.Eligible {
-			out.Reason = reasonView(d.Reason)
+			view := d.Reason.View()
+			out.Reason = &view
 		}
 		p.Devices = append(p.Devices, out)
 	}
@@ -415,30 +394,4 @@ func skillPacksFor(r *syncwire.DeviceFactsReport, runtime string) ([]string, boo
 		}
 	}
 	return []string{}, true
-}
-
-func reasonView(r dispatch.Reason) *ReasonView {
-	v := &ReasonView{
-		Code: string(r.Code), Runtime: r.Runtime, Labels: r.Labels,
-		Project: r.Project, Provider: r.Provider, Engine: r.Engine,
-	}
-	if !r.LastSeen.IsZero() {
-		v.LastSeen = r.LastSeen.UnixMilli()
-	}
-	return v
-}
-
-func constraintOf(c agent_entity.ExecConstraint) dispatch.Constraint {
-	switch c.Mode {
-	case agent_entity.ExecConstraintLabels:
-		return dispatch.Constraint{Kind: dispatch.ConstraintLabels, Labels: c.Labels}
-	case agent_entity.ExecConstraintDevices:
-		out := dispatch.Constraint{Kind: dispatch.ConstraintDevices}
-		for _, d := range c.Devices {
-			out.Devices = append(out.Devices, string(d))
-		}
-		return out
-	default:
-		return dispatch.Constraint{}
-	}
 }

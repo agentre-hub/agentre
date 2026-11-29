@@ -10,10 +10,14 @@
 //     lease for. A lease still in use is renewed when one third of its lifetime
 //     remains (on the next use — every gateway request of a running turn is one);
 //   - the desktop, which attaches leases to a run it sends over a direct
-//     connection. Those are scoped to that run: preferred while it lasts, dropped
-//     when it ends.
+//     connection. Those are preferred while their holder keeps them: the runtime
+//     handlers hold them for that session's process on this device (background
+//     work and autonomous turns run after the turn's result), never past the
+//     lease's own expires_at, and a newer attach for the same provider and holder
+//     replaces the older one.
 //
-// The account channel's lease-revoked signal drops both kinds at once.
+// The account channel's lease-revoked signal drops both kinds at once; removing
+// a desktop's pairing drops every lease that desktop attached.
 package leases
 
 import (
@@ -58,6 +62,10 @@ type Lease struct {
 	// lease (an agentred paired without logging in has no snapshot to read it
 	// from). Nil for account-issued leases.
 	Provider *state.LLMProviderMeta
+	// AttachedBy is the device fingerprint of the connection that attached the
+	// lease (the paired desktop). Unpairing that desktop drops every lease it
+	// attached (RevokeAttachedBy). Empty for account-issued leases.
+	AttachedBy string
 }
 
 type attachedLease struct {
@@ -206,9 +214,11 @@ func (m *Manager) revocationGenLocked(providerKey string) uint64 {
 	return m.revokedGen[providerKey] + m.revokeAllGen
 }
 
-// Attach records the leases a desktop attached to one run (holder names it) and
-// returns the function that drops them when the run ends. Calling it again is a
-// no-op. A second Attach under the same holder replaces that holder's leases.
+// Attach records the leases a desktop attached to one run (holder names its
+// session) and returns the function that drops them when the holder lets go.
+// Calling it again is a no-op. A second Attach under the same holder replaces
+// that holder's lease of each provider it carries; a late release of the first
+// never drops the second.
 func (m *Manager) Attach(holder string, leases []Lease) (release func()) {
 	now := m.now()
 	m.mu.Lock()
@@ -247,7 +257,7 @@ func (m *Manager) Attach(holder string, leases []Lease) (release func()) {
 }
 
 // AttachedProviders returns, by provider key, the metadata desktops attached
-// with still-valid leases to the runs in flight.
+// with still-valid leases that are still held.
 func (m *Manager) AttachedProviders() map[string]state.LLMProviderMeta {
 	now := m.now()
 	m.mu.Lock()
@@ -280,6 +290,29 @@ func (m *Manager) Revoke(providerKeys ...string) {
 		m.revokedGen[key]++
 		delete(m.server, key)
 		delete(m.attached, key)
+	}
+}
+
+// RevokeAttachedBy drops every desktop-attached lease the connection with this
+// device fingerprint attached, whichever holder keeps it — the pairing that
+// vouched for it is gone (unpaired, or its token replaced). The holders' later
+// releases are no-ops. An empty fingerprint drops nothing.
+func (m *Manager) RevokeAttachedBy(fingerprint string) {
+	fingerprint = strings.TrimSpace(fingerprint)
+	if fingerprint == "" {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for key, holders := range m.attached {
+		for holder, lease := range holders {
+			if lease.AttachedBy == fingerprint {
+				delete(holders, holder)
+			}
+		}
+		if len(holders) == 0 {
+			delete(m.attached, key)
+		}
 	}
 }
 

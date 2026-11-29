@@ -1,9 +1,13 @@
 // Package dispatch 是「会话该跑在哪台设备」的共享判定:一个纯函数 Evaluate,桌面端
 // 派发服务与 agentre-server(控制台、agrctl 账号模式)调用同一份。
 //
-// 它刻意只依赖标准库(所在 module 零外部依赖),也不带任何界面文案:对每台设备返回
-// 稳定的原因码 ReasonCode 与参数(上次在线时间、运行时名、标签、项目名、供应商名、
-// 引擎配置名),各宿主自行渲染本地化文本。
+// 它刻意只依赖标准库与同 module 的 syncwire 载荷类型(所在 module 零外部依赖),也不带
+// 任何界面文案:对每台设备返回稳定的原因码 ReasonCode 与参数(上次在线时间、运行时名、
+// 标签、项目名、供应商名、引擎配置名),各宿主自行渲染本地化文本(Reason.View 是两端
+// 共用的界面投影)。
+//
+// 输入里由同步载荷换来的两项也只有一份换法:设备上报的情况用 DeviceFromFacts 摊进
+// Device,成员约束用 ConstraintFrom 规范化后读出。
 //
 // 用法:填 Input(设备情况、账号设备顺序、本机优先开关与本机指纹、成员约束、生效的
 // 引擎配置、供应商可达范围、项目 id/名称与默认设备、手动指定设备),调 Evaluate 得
@@ -27,7 +31,11 @@
 // 路径。技能包是否装齐不参与判定。
 package dispatch
 
-import "time"
+import (
+	"time"
+
+	"github.com/agentre-hub/agentre/pkg/syncwire"
+)
 
 // DeviceKind 是设备类型。只有 KindDesktop 与 KindAgentred 参与派发,其它值(cli、web、
 // mobile ...)在 Evaluate 中被忽略。
@@ -351,4 +359,71 @@ func contains(xs []string, x string) bool {
 		}
 	}
 	return false
+}
+
+// DeviceFromFacts 把设备上报的情况摊进判定用的 Device:base 的身份、在线态、标签与项目
+// 路径原样保留,运行时、ACP 可解析与服务型凭据换成上报里的那一份。没有上报(r 为 nil)
+// 时 base 原样返回 —— 运行时一项也没有,Evaluate 判没装。
+func DeviceFromFacts(base Device, r *syncwire.DeviceFactsReport) Device {
+	if r == nil {
+		return base
+	}
+	base.Runtimes = make(map[string]RuntimeFact, len(r.Runtimes))
+	for _, rt := range r.Runtimes {
+		base.Runtimes[rt.Runtime] = RuntimeFact{
+			Found: rt.Found, Version: rt.Version, BelowMinimum: rt.BelowMinimum,
+			NativeLogin: NativeLogin(rt.NativeLogin),
+		}
+	}
+	base.ACPResolvable = make(map[string]bool, len(r.ACPEngines))
+	for _, e := range r.ACPEngines {
+		base.ACPResolvable[e.EngineSyncID] = e.Resolvable
+	}
+	base.Credentials = make(map[string]bool, len(r.ServiceEngines))
+	for _, e := range r.ServiceEngines {
+		base.Credentials[e.EngineSyncID] = e.CredentialPresent
+	}
+	return base
+}
+
+// ConstraintFrom 读成员的「在哪跑」约束:先按 ExecConstraintPayload.Normalize 规范化,
+// 不合法(labels / devices 清单为空、模式不认识)读作任意设备 —— 一份坏约束不能把成员
+// 判成「哪台设备都不行」。
+func ConstraintFrom(c syncwire.ExecConstraintPayload) Constraint {
+	n, ok := c.Normalize()
+	if !ok {
+		return Constraint{}
+	}
+	switch n.Mode {
+	case syncwire.ExecConstraintLabels:
+		return Constraint{Kind: ConstraintLabels, Labels: n.Labels}
+	case syncwire.ExecConstraintDevices:
+		return Constraint{Kind: ConstraintDevices, Devices: n.Devices}
+	default:
+		return Constraint{}
+	}
+}
+
+// ReasonView 是 Reason 的界面投影:码加参数,LastSeen 为 Unix 毫秒(没有时为 0)。宿主
+// 把它原样交给界面,本地化文本由界面按码渲染。
+type ReasonView struct {
+	Code     string   `json:"code"`
+	LastSeen int64    `json:"lastSeen"`
+	Runtime  string   `json:"runtime"`
+	Labels   []string `json:"labels"`
+	Project  string   `json:"project"`
+	Provider string   `json:"provider"`
+	Engine   string   `json:"engine"`
+}
+
+// View 是这条原因的界面投影。
+func (r Reason) View() ReasonView {
+	v := ReasonView{
+		Code: string(r.Code), Runtime: r.Runtime, Labels: r.Labels,
+		Project: r.Project, Provider: r.Provider, Engine: r.Engine,
+	}
+	if !r.LastSeen.IsZero() {
+		v.LastSeen = r.LastSeen.UnixMilli()
+	}
+	return v
 }

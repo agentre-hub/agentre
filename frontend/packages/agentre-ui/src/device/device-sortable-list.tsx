@@ -1,6 +1,6 @@
-// 设备页的拖动排序（账号设备顺序）：dnd-kit 的传感器与 useSortable 都在宿主，共享包的
-// DeviceListRow 只收算好的 DeviceRowDragBinding。拖动与拖动柄上的方向键最终都落到同一个
-// onMove（内部是共享包的 moveDeviceOrder）。
+// 设备页的拖动排序（账号设备顺序），桌面端与控制台共用：dnd-kit 的传感器与 useSortable 在
+// 这里，DeviceListRow 只收算好的 DeviceRowDragBinding。拖动与拖动柄上的方向键最终都落到宿主
+// 的同一个 onMove（宿主内部用 moveDeviceOrder）。
 import type * as React from "react";
 import {
   DndContext,
@@ -17,7 +17,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 
-import type { DeviceRowDragBinding } from "@agentre-hub/agentre-ui";
+import type { DeviceRowDragBinding } from "./types";
 
 export function DeviceSortableList({
   ids,

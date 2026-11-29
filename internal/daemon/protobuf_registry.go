@@ -83,6 +83,8 @@ func (d *Daemon) registerProtobufMethods() {
 			if err != nil {
 				return nil, protobufError(err)
 			}
+			// 重新配对换掉了这台桌面端的设备 token:旧配对担保的、它随各轮附带的租约一并作废。
+			d.leases.RevokeAttachedBy(request.DeviceFingerprint)
 			if conn := protorpc.ConnFromContext(ctx); conn != nil {
 				conn.SetAuth(protorpc.AuthState{Authenticated: true, DeviceFingerprint: request.DeviceFingerprint, DeviceName: request.DeviceName})
 				d.conns.add(conn, notifier.NewProtobuf(conn))
@@ -171,7 +173,11 @@ func (d *Daemon) registerProtobufMethods() {
 			if err := requireProtobufAuth(ctx); err != nil {
 				return nil, err
 			}
-			if err := d.auth.HandleRevoke(ctx, request.DeviceFingerprint); err != nil {
+			err := d.auth.HandleRevoke(ctx, request.DeviceFingerprint)
+			// 配对没了:这台桌面端随各轮附带的租约立即作废,不论此刻被哪条会话进程持着。
+			// 先于错误返回:写盘失败时内存里的配对已经删了,租约不能比它活得久。
+			d.leases.RevokeAttachedBy(request.DeviceFingerprint)
+			if err != nil {
 				return nil, protobufError(err)
 			}
 			return &agentrewire.AuthRevokeResponse{Ok: true}, nil

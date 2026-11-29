@@ -2,9 +2,9 @@
 
 Desktop host of 设置 › 设备 (spec 2026-11-25「设备页」): this computer, the account's other
 desktops and agentred in one list (no `cli` devices), in account device order. Each row is the
-shared `DeviceListRow` from `@agentre-hub/agentre-ui` (`src/device/`); this directory supplies
-the desktop-only parts — LAN pairing, row actions, peer sessions, drag sensors and the Wails
-data sources.
+shared `DeviceListRow` from `@agentre-hub/agentre-ui` (`src/device/`, which also owns the drag
+sensors in `DeviceSortableList` / `SortableDevice`); this directory supplies the desktop-only
+parts — LAN pairing, row actions, peer sessions and the Wails data sources.
 
 ## Components
 
@@ -13,7 +13,6 @@ data sources.
 | `remote-devices-panel.tsx` | 设置 › 设备 主面板，挂载 hook、调度对话框、接「各设备上」的聚焦请求（`settings/device-focus.ts`） |
 | `device-entries.ts` | 行序：账号设备顺序（本机、其它桌面端、账号与已配对的 agentred，可拖）→ 未进顺序的 agentred 行 → 未进顺序的其它桌面端；不含 cli |
 | `device-list.tsx` | 设备列表：本机优先开关、拖动 / 方向键排序（送显示顺序，本机的账号位置由后端保住）、每行的展开区写入口（刷新：本机与已配对 agentred；标签、CLI 路径：顺序里的设备；项目路径：只有本机） |
-| `device-sortable-list.tsx` | dnd-kit 传感器与 `useSortable` → 共享包的 `DeviceRowDragBinding` |
 | `use-device-page.ts` | hook：ListDevicePrefs / ReorderDevices / SetDeviceLocalFirst / UpdateDeviceLabels / Get·SetDeviceCLIPath / ListDeviceFacts / RefreshDeviceFacts / ListEngineProfiles（端点名）/ ProjectListTree（项目名）/ ProjectSetLocalPath·ProjectClearLocalPath（本机项目路径）/ ProjectLocationList·ProjectLocationUpsert·ProjectLocationRemove（已配对 agentred 的项目路径，存在本机的项目位置表里） |
 | `device-row.tsx` | 单台 agentred 行：共享行 + TLS 徽标、直连地址、可达路径、版本 / 升级、端口转发与行菜单 |
 | `device-row-version.tsx` | 副行的版本呈现：版本文字（决策 5 开发构建）、可升级/协议不匹配徽标（决策 17）、协议不匹配的强提示与命令卡（决策 18） |

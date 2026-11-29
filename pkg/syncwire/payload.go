@@ -3,6 +3,7 @@ package syncwire
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 )
 
 // 同步载荷的形状:一个 kind 一个类型,整个工作区只有这一份定义。
@@ -147,12 +148,53 @@ type AgentEnginePayload struct {
 	SkillGrantsJSON     string                `json:"skill_grants_json,omitempty"`
 }
 
-// ExecConstraintPayload 是成员「在哪跑」的约束:Mode 取 any / labels / devices。Labels
+// 成员「在哪跑」约束的模式(ExecConstraintPayload.Mode)。约束只做过滤,不做排序 ——
+// 顺序属于用户和项目。
+const (
+	ExecConstraintAny     = "any"     // 任意设备(默认)
+	ExecConstraintLabels  = "labels"  // 设备须带全部所选标签
+	ExecConstraintDevices = "devices" // 只在这几台设备上
+)
+
+// ExecConstraintPayload 是成员「在哪跑」的约束:Mode 取 ExecConstraint* 之一。Labels
 // 只在 labels 模式有值,Devices(设备指纹)只在 devices 模式有值。
 type ExecConstraintPayload struct {
 	Mode    string   `json:"mode"`
 	Labels  []string `json:"labels,omitempty"`
 	Devices []string `json:"devices,omitempty"`
+}
+
+// Normalize 是约束唯一的一套规范化,桌面端读写库与 server 写入核对、派发读取共用:
+// 标签 / 设备去空白、去重;空模式读作任意设备,任意设备丢掉残留的清单。第二个返回值
+// 为 false 即不合法:labels 模式没有标签、devices 模式没有设备、模式不认识。
+func (c ExecConstraintPayload) Normalize() (ExecConstraintPayload, bool) {
+	switch c.Mode {
+	case "", ExecConstraintAny:
+		return ExecConstraintPayload{Mode: ExecConstraintAny}, true
+	case ExecConstraintLabels:
+		labels := dedupeTrimmed(c.Labels)
+		return ExecConstraintPayload{Mode: ExecConstraintLabels, Labels: labels}, len(labels) > 0
+	case ExecConstraintDevices:
+		devices := dedupeTrimmed(c.Devices)
+		return ExecConstraintPayload{Mode: ExecConstraintDevices, Devices: devices}, len(devices) > 0
+	default:
+		return ExecConstraintPayload{}, false
+	}
+}
+
+// dedupeTrimmed 去掉每项首尾空白,丢掉空串与重复项,保留首次出现的顺序。
+func dedupeTrimmed(in []string) []string {
+	var out []string
+	seen := make(map[string]bool, len(in))
+	for _, v := range in {
+		v = strings.TrimSpace(v)
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out
 }
 
 // AgentBackendConfig 是引擎配置**单类型独占设置**的唯一键表:桌面端 engine_profiles.config_json
@@ -245,8 +287,14 @@ type LLMProviderPayload struct {
 	Reach *LLMProviderReach `json:"reach,omitempty"`
 }
 
-// LLMProviderReach 是供应商的可达范围:Mode 取 any(任何设备)/ devices(只有 Devices
-// 里的设备指纹)。
+// 供应商「谁能连到」的模式(LLMProviderReach.Mode)。
+const (
+	ReachAny     = "any"     // 任何设备(默认)
+	ReachDevices = "devices" // 只有 Devices 里列出的设备
+)
+
+// LLMProviderReach 是供应商的可达范围:Mode 取 ReachAny(任何设备)/ ReachDevices(只有
+// Devices 里的设备指纹)。
 type LLMProviderReach struct {
 	Mode    string   `json:"mode"`
 	Devices []string `json:"devices,omitempty"`

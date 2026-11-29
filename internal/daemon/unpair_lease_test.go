@@ -1,0 +1,100 @@
+package daemon
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/agentre-hub/agentre/internal/daemon/leases"
+	"github.com/agentre-hub/agentre/internal/daemon/state"
+	"github.com/agentre-hub/agentre/internal/pkg/relaypeer"
+	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
+	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
+)
+
+// unpairFixture 是一台没登录账号的 agentred(向 server 申请租约必然失败)、两台已配对
+// 桌面端,以及一条以 caller 身份认证过、跑着这台 daemon 真实 RPC 表的连接。
+func unpairFixture(t *testing.T, caller string) (*Daemon, *protorpc.Conn) {
+	t.Helper()
+	d, err := New(Options{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(d.db) })
+	d.state.Mutate(func(s *state.State) {
+		s.PairedPeers["desk-a"] = state.PairedPeer{DeviceName: "A", DeviceToken: "tok-a"}
+		s.PairedPeers["desk-b"] = state.PairedPeer{DeviceName: "B", DeviceToken: "tok-b"}
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	clientSide, serverSide := relaypeer.Pipe()
+	server := protorpc.NewConn(protorpc.NewPayloadFrameConn(serverSide), d.protobufRegistry.Clone())
+	if caller != "" {
+		server.SetAuth(protorpc.AuthState{Authenticated: true, DeviceFingerprint: caller})
+	}
+	go server.Serve(ctx)
+	client := protorpc.NewConn(protorpc.NewPayloadFrameConn(clientSide), protorpc.NewRegistry())
+	go client.Serve(ctx)
+	return d, client
+}
+
+func attachFrom(d *Daemon, holder, desktop, apiKey string) {
+	d.leases.Attach(holder, []leases.Lease{{
+		ProviderKey: "pk-" + desktop, APIKey: apiKey, ExpiresAt: time.Now().Add(24 * time.Hour), AttachedBy: desktop,
+	}})
+}
+
+func servedKey(d *Daemon, providerKey string) (string, error) {
+	lease, err := d.leases.Get(context.Background(), providerKey, syncwire.LeasePurposeTurn)
+	return lease.APIKey, err
+}
+
+// Given desk-a 附带的租约还被会话持着,When 经 auth.revoke 解除 desk-a 的配对,Then 它
+// 附带的 key 不再提供,desk-b 的照旧。
+func TestDaemon_GivenLeasesAttachedByADesktop_WhenItIsUnpaired_ThenItsKeysAreNoLongerServed(t *testing.T) {
+	d, client := unpairFixture(t, "desk-b")
+	attachFrom(d, "session-1", "desk-a", "a-key")
+	attachFrom(d, "session-2", "desk-b", "b-key")
+	key, err := servedKey(d, "pk-desk-a")
+	require.NoError(t, err)
+	require.Equal(t, "a-key", key)
+
+	_, err = protorpc.CallMethod(context.Background(), client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_REVOKE),
+		&agentrewire.AuthRevokeRequest{DeviceFingerprint: "desk-a"},
+		func() *agentrewire.AuthRevokeResponse { return &agentrewire.AuthRevokeResponse{} })
+	require.NoError(t, err)
+
+	_, err = servedKey(d, "pk-desk-a")
+	assert.ErrorIs(t, err, rpcerror.ErrProviderLeaseUnavailable)
+	key, err = servedKey(d, "pk-desk-b")
+	require.NoError(t, err)
+	assert.Equal(t, "b-key", key)
+	assert.NotContains(t, d.state.Snapshot().PairedPeers, "desk-a")
+}
+
+// Given desk-a 附带的租约还被会话持着,When desk-a 重新配对(旧的设备 token 作废),Then
+// 旧配对担保的那些 key 一并作废。
+func TestDaemon_GivenLeasesAttachedByADesktop_WhenItPairsAgain_ThenTheOldPairingsKeysAreDropped(t *testing.T) {
+	d, client := unpairFixture(t, "")
+	attachFrom(d, "session-1", "desk-a", "a-key")
+	attachFrom(d, "session-2", "desk-b", "b-key")
+	code, err := d.pairing.Generate()
+	require.NoError(t, err)
+
+	_, err = protorpc.CallMethod(context.Background(), client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_PAIR),
+		&agentrewire.AuthPairRequest{
+			Code: code, DeviceName: "A", DeviceFingerprint: "desk-a",
+			ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+		},
+		func() *agentrewire.AuthPairResponse { return &agentrewire.AuthPairResponse{} })
+	require.NoError(t, err)
+
+	_, err = servedKey(d, "pk-desk-a")
+	assert.ErrorIs(t, err, rpcerror.ErrProviderLeaseUnavailable)
+	_, err = servedKey(d, "pk-desk-b")
+	assert.NoError(t, err)
+}

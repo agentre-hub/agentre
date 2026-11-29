@@ -55,12 +55,6 @@
       },
       "skills": {
         "title": "技能"
-      },
-      "execTargets": {
-        "localMachine": "本机",
-        "reasons": {
-          "unpaired": "这台电脑未配对它"
-        }
       }
     },
     "engine": {

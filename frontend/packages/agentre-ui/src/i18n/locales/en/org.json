@@ -55,12 +55,6 @@
       },
       "skills": {
         "title": "Skills"
-      },
-      "execTargets": {
-        "localMachine": "Local machine",
-        "reasons": {
-          "unpaired": "This computer isn't paired with it"
-        }
       }
     },
     "engine": {

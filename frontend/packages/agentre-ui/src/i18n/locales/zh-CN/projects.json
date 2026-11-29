@@ -173,6 +173,15 @@
     "titleDisabled": "权限模式 · {{label}}\n生成中不可切换"
   },
   "board": {
+    "exec": {
+      "followMember": "跟随成员",
+      "engineAria": "选择这条任务用的引擎配置",
+      "enginePickerTitle": "用哪份引擎配置",
+      "deviceAuto": "自动选设备",
+      "deviceAria": "选择这条任务在哪台设备上跑",
+      "devicePickerTitle": "在哪台设备上跑",
+      "thisComputer": "本机"
+    },
     "aria": "看板",
     "cardMenu": "任务操作",
     "startSession": "开始会话",
