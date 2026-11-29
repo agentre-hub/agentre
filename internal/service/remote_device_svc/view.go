@@ -36,5 +36,6 @@ func (s *service) toView(p *paired_agentred_entity.PairedAgentred) *DeviceView {
 		DaemonVersion:          version,
 		DaemonCommit:           commit,
 		DaemonOS:               s.deviceOS(p.ID),
+		RevokesOnRemove:        hasLANPairing(p),
 	}
 }

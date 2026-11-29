@@ -67,6 +67,10 @@ type DeviceView struct {
 	// platform 同一种写法)。未登录账号时设备行没有账号清单可读,系统只能从这里来;同为
 	// 进程内缓存。旧 daemon 不报时为空。
 	DaemonOS string `json:"daemonOS,omitempty"`
+	// RevokesOnRemove 说明「解除配对」会不会先请这台 agentred 解除对本机的配对
+	// (auth.revoke)。只有 LAN 配对的行才会;收编来的纯中转行与来自账号的直连行不会,
+	// 解除只清本机的 token 与信任。与 Remove 共用 hasLANPairing 一处判定,前端据此选对话框文案。
+	RevokesOnRemove bool `json:"revokesOnRemove"`
 }
 
 // RemoveResult 是解除配对的结果。AgentredStillPaired 为 true:本机已经删了,但没能请那台

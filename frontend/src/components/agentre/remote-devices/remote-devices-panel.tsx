@@ -435,9 +435,12 @@ export function RemoteDevicesPanel({
           </DialogHeader>
           <DialogBody className="flex flex-col gap-3">
             <p className="text-sm text-muted-foreground">
-              {t("remoteDevices.actions.removeConfirm", {
-                name: removeFor?.name ?? "",
-              })}
+              {t(
+                removeFor?.revokesOnRemove
+                  ? "remoteDevices.actions.removeConfirm"
+                  : "remoteDevices.actions.removeConfirmLocalOnly",
+                { name: removeFor?.name ?? "" },
+              )}
             </p>
             {removeWrite.error ? (
               <FailureCallout

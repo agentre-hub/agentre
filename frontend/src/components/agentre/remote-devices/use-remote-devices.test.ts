@@ -66,6 +66,7 @@ const lanDevice = (over: Partial<DeviceView> = {}): DeviceView => ({
   lastSeenAt: 1_700_000_000_000,
   lastError: "",
   online: true,
+  revokesOnRemove: true,
   ...over,
 });
 

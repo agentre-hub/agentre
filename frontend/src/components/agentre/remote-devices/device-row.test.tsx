@@ -51,6 +51,7 @@ const baseLan: DeviceView = {
   lastSeenAt: 0,
   lastError: "",
   online: false,
+  revokesOnRemove: true,
 };
 
 const baseDevice: DeviceRowModel = {

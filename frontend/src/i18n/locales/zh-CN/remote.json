@@ -32,6 +32,7 @@
       "refreshStatus": "刷新状态",
       "removeAgentredStillPaired": "已在这台电脑上解除与 \"{{name}}\" 的配对，但没能请它一并解除（连不上或被拒绝）：那台 agentred 仍保留这台电脑的配对，直到在那台机器上解除。",
       "removeConfirm": "解除配对 \"{{name}}\"？会先请它解除对这台电脑的配对（这台电脑随对话附带给它的供应商租约随之作废），再清掉本机保存的 token 与证书信任。",
+      "removeConfirmLocalOnly": "解除配对 \"{{name}}\"？只会清掉本机保存的 token 与证书信任；不会请它那边做任何事。",
       "removeFailed": "没能解除这台设备的配对",
       "removePairing": "解除配对",
       "rename": "重命名",

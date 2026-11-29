@@ -32,6 +32,7 @@
       "refreshStatus": "Refresh Status",
       "removeAgentredStillPaired": "Unpaired \"{{name}}\" on this computer, but couldn't get it to drop the pairing (unreachable or refused): that agentred still holds this computer's pairing until it is unpaired there.",
       "removeConfirm": "Unpair \"{{name}}\"? This desktop first asks it to drop this computer's pairing (the provider leases this computer attached to its conversations are dropped with it), then clears the token and certificate trust stored here.",
+      "removeConfirmLocalOnly": "Unpair \"{{name}}\"? This only clears the token and certificate trust stored here; nothing is asked of it on its side.",
       "removeFailed": "Couldn't unpair this device",
       "removePairing": "Unpair",
       "rename": "Rename",

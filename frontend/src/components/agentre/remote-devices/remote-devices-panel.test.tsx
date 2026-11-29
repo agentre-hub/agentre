@@ -974,6 +974,7 @@ describe("RemoteDevicesPanel", () => {
       tlsMode: "default",
       online: true,
       lastSeenAt: Date.now(),
+      revokesOnRemove: true,
     } as Partial<DeviceView>;
 
     beforeEach(() => {
@@ -1006,6 +1007,29 @@ describe("RemoteDevicesPanel", () => {
       ).not.toBeInTheDocument();
       expect(mockRemove).not.toHaveBeenCalled();
     });
+
+    it.each([
+      ["relay-only (taken over from the account)", { url: "" }],
+      ["account-direct", { url: "wss://h1:7456/rpc", revokesOnRemove: false }],
+    ])(
+      "a %s row's Unpair confirm does not promise an agentred-side revoke",
+      async (_kind, patch) => {
+        mockList.mockReset();
+        mockList.mockResolvedValueOnce([
+          { ...device, revokesOnRemove: false, ...patch },
+        ] as Partial<DeviceView>[]);
+        const user = userEvent.setup();
+        await renderOneRow(user);
+        await user.click(await screen.findByText("Unpair"));
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        expect(
+          screen.queryByText(/first asks it to drop this computer's pairing/),
+        ).not.toBeInTheDocument();
+        expect(
+          screen.getByText(/only clears the token and certificate trust/),
+        ).toBeInTheDocument();
+      },
+    );
 
     it("confirming the Unpair dialog removes the device", async () => {
       const user = userEvent.setup();
