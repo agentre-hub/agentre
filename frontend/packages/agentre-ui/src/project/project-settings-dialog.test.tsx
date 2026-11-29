@@ -1,3 +1,4 @@
+import "@testing-library/jest-dom/vitest";
 import {
   fireEvent,
   render,
@@ -102,6 +103,7 @@ type Over = {
   ports?: Partial<ProjectSettingsPorts>;
   project?: ProjectSettingsView;
   focus?: "members" | "paths";
+  focusDevice?: string;
 };
 
 function open(over: Over = {}) {
@@ -118,6 +120,7 @@ function open(over: Over = {}) {
       ]}
       ports={p}
       focus={over.focus}
+      focusDevice={over.focusDevice}
       onChanged={onChanged}
     />,
   );
@@ -678,6 +681,53 @@ describe("机器口径：只列相关的", () => {
     fireEvent.click(await screen.findByTestId("project-paths-add-spare"));
     // 挑完那台还没有路径；不留住它，用户挑完一台机器版面上什么都没发生。
     expect(await screen.findByTestId("project-path-row-spare")).toBeTruthy();
+  });
+
+  it("Given 「添加路径」 for a device hidden behind ＋, When the dialog opens focused on that device, Then its row is listed, the paths section is the focused one and its path input has focus", async () => {
+    const spare = { ...SPARE, fingerprint: "fp-spare" };
+    open({
+      focusDevice: "fp-spare",
+      ports: { listMachines: vi.fn(async () => [...MACHINES, spare]) },
+    });
+    const row = await screen.findByTestId("project-path-row-spare");
+    expect(screen.getByTestId("project-section-paths").dataset.focused).toBe(
+      "true",
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("project-path-input-spare")).toHaveFocus(),
+    );
+    expect(row.dataset.focused).toBe("true");
+  });
+
+  it("Given a focused device that already has a row, When the dialog opens, Then that row's input has focus and no other row is marked", async () => {
+    open({
+      focusDevice: "fp-farm",
+      ports: {
+        listMachines: vi.fn(async () =>
+          MACHINES.map((m) =>
+            m.id === "farm" ? { ...m, fingerprint: "fp-farm" } : m,
+          ),
+        ),
+      },
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("project-path-input-farm")).toHaveFocus(),
+    );
+    expect(
+      screen.getByTestId("project-path-row-self").dataset.focused,
+    ).toBeUndefined();
+  });
+
+  it("Given a focused device the host does not list, When the dialog opens, Then it falls back to the paths section without hiding anything", async () => {
+    open({
+      focusDevice: "fp-gone",
+      ports: { listMachines: vi.fn(async () => [...MACHINES, SPARE]) },
+    });
+    await screen.findByTestId("project-path-row-self");
+    expect(screen.getByTestId("project-section-paths").dataset.focused).toBe(
+      "true",
+    );
+    expect(screen.queryByTestId("project-path-row-spare")).toBeNull();
   });
 
   it("「＋」菜单里离线的机器用离线图标顶替机器图标，不写「离线」", async () => {

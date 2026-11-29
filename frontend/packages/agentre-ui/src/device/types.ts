@@ -105,8 +105,22 @@ export type DeviceDetailPorts = {
    */
   projectPaths?: {
     set: (projectSyncId: string, path: string) => Promise<void>;
+    /**
+     * 宿主自己持有、不来自这台设备上报的路径（桌面端：配对的 agentred 的路径住在这台
+     * 桌面端的项目位置表里，agentred 不上报路径）。与上报的路径按项目合并，同一个项目
+     * 以这一份为准——它就是 `set` 写的那一份。
+     */
+    rows?: readonly DeviceLocalPathDTO[];
+    /**
+     * 能在这台设备上配路径的项目；还没有路径的那些出现在「添加项目路径」里。缺席 = 不画
+     * 添加入口。
+     */
+    projects?: readonly DeviceProjectOptionView[];
   };
 };
+
+/** 「添加项目路径」里的一个项目。 */
+export type DeviceProjectOptionView = { syncId: string; name: string };
 
 /** 拖动排序的宿主缝：传感器与 useSortable 都在宿主，包里没有 dnd-kit。 */
 export type DeviceRowDragBinding = {

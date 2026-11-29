@@ -4,7 +4,7 @@
  * 呈现住在共享包（`NewSessionDeviceLine`，控制台同一份）；这里只做桌面端的事：经
  * `ListNewSessionCandidates` 拿派发方案（带本会话换用的引擎配置与手动指定的设备），设备
  * 上下线推送（`remote.device.state`）时重算，读写项目默认设备，就地修复（项目设置聚焦
- * 路径、设置 › 设备展开那台、成员的「在哪跑」），以及无处可跑时找一份能跑的引擎配置。
+ * 那台设备的路径、设置 › 设备展开那台、成员的「在哪跑」），以及无处可跑时找一份能跑的引擎配置。
  *
  * 选中的设备与所用引擎配置经 `onTarget` 报给父级：首发时据此决定走本地 Send 还是派到
  * 另一台桌面端（PeerRunFresh），模型胶囊也据此跟随引擎配置。`null` = 所有设备都不通过，
@@ -147,7 +147,8 @@ export function NewSessionDeviceHost({
   const [projectDefault, setProjectDefault] = React.useState("");
   const [alternative, setAlternative] =
     React.useState<NewSessionAlternativeEngine | null>(null);
-  const [pathsOpen, setPathsOpen] = React.useState(false);
+  // 「添加路径」那台设备的指纹；空 = 项目设置没开。
+  const [pathsDevice, setPathsDevice] = React.useState("");
   // 成员生效的那份：没换引擎配置时算出来的那一次记下，换了之后「成员默认」仍指得出来。
   const memberEngineRef = React.useRef(0);
   // 只有最新一次请求可以写状态：设备推送与参数变化会让多次请求重叠，先发的晚回不能盖住
@@ -288,15 +289,15 @@ export function NewSessionDeviceHost({
           agentId={agentId}
           alternative={alternative}
           onUseAlternative={(id) => onUseEngineProfile(Number(id))}
-          onAddPath={() => setPathsOpen(true)}
+          onAddPath={(device) => setPathsDevice(device.fingerprint)}
         />
       ) : (
         <NewSessionDeviceLine {...common} />
       )}
       <ProjectSettingsDrawer
-        projectID={pathsOpen ? projectId : 0}
-        focus="paths"
-        onClose={() => setPathsOpen(false)}
+        projectID={pathsDevice ? projectId : 0}
+        focusDevice={pathsDevice}
+        onClose={() => setPathsDevice("")}
         onChanged={() => void reload()}
       />
     </>
@@ -313,13 +314,13 @@ function NoDeviceWithFixes({
   ...props
 }: React.ComponentProps<typeof NewSessionDeviceLine> & {
   agentId: number;
-  onAddPath: () => void;
+  onAddPath: (device: NewSessionDeviceView) => void;
 }) {
   const navigate = useNavigate();
   const onFix = (device: NewSessionDeviceView, fix: NewSessionDeviceFix) => {
     switch (fix) {
       case "addPath":
-        onAddPath();
+        onAddPath(device);
         return;
       case "login":
       case "install":

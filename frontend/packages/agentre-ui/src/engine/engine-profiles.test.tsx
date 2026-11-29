@@ -343,6 +343,34 @@ describe("AgentBackendsPanel · engine profile editor", () => {
       within(dialog).queryByRole("region", { name: "On each device" }),
     ).toBeNull();
   });
+
+  it("Given creating a profile, When the dialog opens without touching the type, Then the name already reads the initial runtime's name", async () => {
+    const { ports } = setup({ backends: [] });
+    const user = userEvent.setup();
+    render(<AgentBackendsPanel ports={ports} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Add First Profile" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+
+    // 没开 canCreateBuiltin 的宿主，初始类型是 Claude Code（规格：默认名为运行时名）。
+    expect(within(dialog).getByLabelText("Name")).toHaveValue(
+      "Claude Code CLI",
+    );
+  });
+
+  it("Given creating a profile on a host that allows the built-in agent, When the dialog opens, Then the name reads the built-in runtime's name", async () => {
+    const { ports } = setup({ backends: [] });
+    (ports as { canCreateBuiltin?: boolean }).canCreateBuiltin = true;
+    const user = userEvent.setup();
+    render(<AgentBackendsPanel ports={ports} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Add First Profile" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+
+    expect(within(dialog).getByLabelText("Name")).toHaveValue("Built-in Agent");
+  });
 });
 
 describe("AgentBackendsPanel · engine profile OpenClaw token and CLI catalog", () => {

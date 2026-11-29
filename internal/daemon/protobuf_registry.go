@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	goruntime "runtime"
 
 	"github.com/cago-frame/cago/configs"
 	"github.com/cago-frame/cago/pkg/logger"
@@ -484,6 +485,8 @@ func protobufHealthPingResponse(result *handlers.HealthPingResult) *agentrewire.
 		Capabilities: append([]string(nil), result.Capabilities...), DbSizeBytes: result.DBSizeBytes,
 		DaemonVersion: configs.Version,
 		DaemonCommit:  buildinfo.ShortCommitID(),
+		// 与桌面端登录时报给 server 的 platform 同一种写法(server_svc.runtimePlatform)。
+		Os: goruntime.GOOS + "/" + goruntime.GOARCH,
 	}
 	for _, provider := range result.Providers {
 		out := &agentrewire.HealthProvider{Key: provider.Key, Name: provider.Name, Type: provider.Type, DefaultModelKey: provider.DefaultModelKey}

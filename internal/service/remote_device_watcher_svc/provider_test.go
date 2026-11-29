@@ -57,6 +57,8 @@ func (s *spyRecorder) RecordDeviceBuild(deviceID int64, version, commit string) 
 	s.builds = append(s.builds, recordBuildCall{deviceID: deviceID, version: version, commit: commit})
 }
 
+func (s *spyRecorder) RecordDeviceOS(int64, string) {}
+
 func (s *spyRecorder) snapshot() []recordCall {
 	s.mu.Lock()
 	defer s.mu.Unlock()

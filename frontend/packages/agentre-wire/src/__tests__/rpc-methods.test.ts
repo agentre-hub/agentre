@@ -51,7 +51,36 @@ describe("typed protobuf RPC methods", () => {
       77,
       78,
       79,
+      83,
     ]);
+  });
+
+  // 规格「设备页」：控制台展开一台设备点「刷新」，经中继叫它立即重探（refresh）并交回新情况。
+  it("Given the console refreshes a device, When encoding device.facts, Then refresh and the reported runtimes round-trip", () => {
+    expect(rpcMethods.deviceFacts.id).toBe(RpcMethod.DEVICE_FACTS);
+    const request = encodeRpcMethodRequest(9n, rpcMethods.deviceFacts, {
+      refresh: true,
+    });
+    expect(ProtobufRpcCodec.decode(request).body).toMatchObject({
+      case: "typedMethodRequest",
+      methodId: RpcMethod.DEVICE_FACTS,
+      method: "deviceFacts",
+      value: { refresh: true },
+    });
+    const response = ProtobufRpcCodec.encodeTypedMethodResponse(
+      9n,
+      rpcMethods.deviceFacts,
+      {
+        collectedAtMs: 1_800_000_000_000n,
+        runtimes: [{ runtime: "codex", found: true, version: "0.46.0" }],
+      },
+    );
+    expect(
+      decodeRpcMethodResponse(response, rpcMethods.deviceFacts),
+    ).toMatchObject({
+      collectedAtMs: 1_800_000_000_000n,
+      runtimes: [{ runtime: "codex", found: true, version: "0.46.0" }],
+    });
   });
 
   it("Given a device query, When encoding CLI models, Then device config and model identities round-trip including an empty catalog", () => {
@@ -429,6 +458,19 @@ describe("typed protobuf RPC methods", () => {
     expect(
       decodeRpcMethodResponse(account, rpcMethods.authAccount),
     ).toMatchObject({ daemonVersion: "0.4.2", daemonCommit: "a1b2c3d" });
+  });
+
+  // 规格「设备页」每行显示系统：未登录账号时已配对 agentred 的系统只能从心跳里来，写法与
+  // 桌面端报给 server 的 platform 一致（GOOS/GOARCH）。
+  it("carries the daemon's OS as GOOS/GOARCH on the heartbeat", () => {
+    const ping = ProtobufRpcCodec.encodeTypedMethodResponse(
+      4n,
+      rpcMethods.healthPing,
+      { os: "linux/amd64" },
+    );
+    expect(decodeRpcMethodResponse(ping, rpcMethods.healthPing)).toMatchObject({
+      os: "linux/amd64",
+    });
   });
 
   // 决策 5 的协议前提:未注入 commit 的本地构建照报版本号(它自称 1.0.0),短 commit

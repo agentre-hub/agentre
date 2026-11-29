@@ -163,6 +163,52 @@ describe("NewSessionDeviceLine", () => {
     expect(screen.queryByText("Make it the project default")).toBeNull();
   });
 
+  it("Given the user picked the project-default device by hand, When rendered, Then the chip still carries the project mark (the icon follows the device, not how it was chosen)", () => {
+    render(
+      <NewSessionDeviceLine
+        state={ready({ ...PLAN, chosen: "fp-build", chosenBy: "manual" })}
+        agentName="Frontend"
+        projectName="demo-app"
+        projectDefault="fp-build"
+        onPickDevice={vi.fn()}
+        onSetProjectDefault={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("new-session-device-chip")).toHaveAttribute(
+      "data-project-default",
+      "true",
+    );
+  });
+
+  it("Given the plan says project_default but the chosen device is not the current project default, When rendered, Then the chip shows the device icon", () => {
+    render(
+      <NewSessionDeviceLine
+        state={ready({ ...PLAN, chosenBy: "project_default" })}
+        agentName="Frontend"
+        projectName="demo-app"
+        projectDefault="fp-build"
+        onPickDevice={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("new-session-device-chip")).not.toHaveAttribute(
+      "data-project-default",
+    );
+  });
+
+  it("Given no project default, When rendered, Then the chip shows the device icon", () => {
+    render(
+      <NewSessionDeviceLine
+        state={ready()}
+        agentName="Frontend"
+        projectName="demo-app"
+        onPickDevice={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("new-session-device-chip")).not.toHaveAttribute(
+      "data-project-default",
+    );
+  });
+
   it("Given no device passes, When rendered, Then it lists each device's reason with in-place fixes and offers another engine profile that can run", async () => {
     const user = userEvent.setup();
     const onFix = vi.fn();

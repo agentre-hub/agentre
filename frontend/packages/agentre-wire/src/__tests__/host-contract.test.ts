@@ -44,6 +44,12 @@ describe("host answered methods", () => {
   // 引擎探测曾经对 kind=desktop 的机器全线打不通(调用点经 executionDevice() 放行了
   // desktop,桌面端却没注册)。修好之后 engineScan 两侧都答得出,而 engineDiscover
   // 的调用点经 onlineAgentred() 收窄,只有 agentred 那一侧 —— 两者必须分得开。
+  // 规格「设备页」：控制台对任何一台设备都能点「刷新」，两种执行端都答 device.facts。
+  it("lists device.facts as answered by both hosts so the console can refresh any device", () => {
+    expect(desktopAnsweredMethods).toContain("deviceFacts");
+    expect(agentredAnsweredMethods).toContain("deviceFacts");
+  });
+
   it("keeps the engine probes that reach a desktop apart from the agentred-only one", () => {
     expect(desktopAnsweredMethods).toContain("engineScan");
     expect(agentredAnsweredMethods).toContain("engineScan");

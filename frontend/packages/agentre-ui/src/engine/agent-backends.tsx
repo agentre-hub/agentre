@@ -628,7 +628,10 @@ function BackendEditor({
       : (firstSupportedType ?? "claudecode"));
 
   const [type, setType] = React.useState<BackendType>(initialType);
-  const [name, setName] = React.useState(editing?.name ?? "");
+  // 新建时默认名就是运行时名（规格「引擎配置」）；切换类型时 handleTypeChange 同样跟着走。
+  const [name, setName] = React.useState(
+    () => editing?.name ?? t(`agentBackends.backendType.${initialType}.label`),
+  );
   const [llmProviderKey, setLlmProviderKey] = React.useState<string>(
     () =>
       (editing as unknown as { llmProviderKey?: string } | null)

@@ -424,6 +424,12 @@ export const rpcMethods = {
     pb.HealthPingRequestSchema,
     pb.HealthPingResponseSchema,
   ),
+  deviceFacts: method(
+    "deviceFacts",
+    83,
+    pb.DeviceFactsRequestSchema,
+    pb.DeviceFactsResponseSchema,
+  ),
   claudeCodeUsage: method(
     "claudeCodeUsage",
     50,

@@ -44,6 +44,9 @@ vi.mock("../../../../wailsjs/go/app/App", () => ({
   ProjectListTree: vi.fn(),
   ProjectSetLocalPath: vi.fn(),
   ProjectClearLocalPath: vi.fn(),
+  ProjectLocationList: vi.fn(),
+  ProjectLocationUpsert: vi.fn(),
+  ProjectLocationRemove: vi.fn(),
   Info: vi.fn(),
 }));
 
@@ -62,6 +65,9 @@ import {
   PeerListSessions,
   ProjectClearLocalPath,
   ProjectListTree,
+  ProjectLocationList,
+  ProjectLocationRemove,
+  ProjectLocationUpsert,
   ProjectSetLocalPath,
   RefreshDeviceFacts,
   RemoteDeviceList,
@@ -202,6 +208,9 @@ beforeEach(() => {
     ProjectListTree,
     ProjectSetLocalPath,
     ProjectClearLocalPath,
+    ProjectLocationList,
+    ProjectLocationUpsert,
+    ProjectLocationRemove,
     Info,
     Environment,
   ]) {
@@ -237,6 +246,9 @@ beforeEach(() => {
   fn(ProjectListTree).mockResolvedValue([]);
   fn(ProjectSetLocalPath).mockResolvedValue({ id: 5 });
   fn(ProjectClearLocalPath).mockResolvedValue({ id: 5 });
+  fn(ProjectLocationList).mockResolvedValue([]);
+  fn(ProjectLocationUpsert).mockResolvedValue({});
+  fn(ProjectLocationRemove).mockResolvedValue(undefined);
 });
 
 function project(id: number, syncId: string, name: string) {
@@ -569,6 +581,70 @@ describe("RemoteDevicesPanel device page", () => {
     expect(projects).toHaveTextContent("agentre");
     expect(projects).toHaveTextContent("D:/agentre");
     expect(within(projects).queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("Given a paired agentred, When its row is expanded, Then its project paths come from this desktop's project locations (not its report) and are edited, cleared and added through them", async () => {
+    const user = userEvent.setup();
+    fn(ProjectListTree).mockResolvedValue([
+      { project: project(5, "p-agentre", "agentre"), children: [] },
+      { project: project(6, "p-docs", "docs"), children: [] },
+    ]);
+    fn(ProjectLocationList).mockImplementation(async (projectID: number) =>
+      projectID === 5
+        ? [
+            {
+              id: 1,
+              projectId: 5,
+              deviceId: "1",
+              deviceFingerprint: "fp-a",
+              path: "/srv/agentre",
+              deviceName: "box-a",
+              online: true,
+            },
+          ]
+        : [],
+    );
+    renderPanel();
+
+    await waitFor(() => expect(rowOf("fp-a")).toBeInTheDocument());
+    await user.click(
+      within(rowOf("fp-a")).getByRole("button", { name: "Expand box-a" }),
+    );
+    const field = await within(rowOf("fp-a")).findByRole("textbox", {
+      name: "agentre path",
+    });
+    expect(field).toHaveValue("/srv/agentre");
+
+    await user.clear(field);
+    await user.type(field, "/srv/agentre-2");
+    await user.tab();
+    expect(ProjectLocationUpsert).toHaveBeenCalledWith(
+      5,
+      "1",
+      "/srv/agentre-2",
+    );
+
+    await user.click(
+      within(rowOf("fp-a")).getByRole("combobox", {
+        name: "Add a project path",
+      }),
+    );
+    await user.click(await screen.findByRole("option", { name: "docs" }));
+    const added = await within(rowOf("fp-a")).findByRole("textbox", {
+      name: "docs path",
+    });
+    await user.type(added, "/srv/docs");
+    await user.tab();
+    expect(ProjectLocationUpsert).toHaveBeenCalledWith(6, "1", "/srv/docs");
+
+    const again = await within(rowOf("fp-a")).findByRole("textbox", {
+      name: "agentre path",
+    });
+    await user.clear(again);
+    await user.tab();
+    await waitFor(() =>
+      expect(ProjectLocationRemove).toHaveBeenCalledWith(5, "1"),
+    );
   });
 
   it("opens with the device the engine profile editor asked for expanded", async () => {

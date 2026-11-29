@@ -134,6 +134,7 @@ export type {
   DeviceKind,
   DeviceListItemView,
   DeviceLocalPathDTO,
+  DeviceProjectOptionView,
   DeviceRowDragBinding,
   DeviceRuntimeFactDTO,
   DeviceServiceEngineFactDTO,

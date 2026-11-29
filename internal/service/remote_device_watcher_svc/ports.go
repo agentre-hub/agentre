@@ -101,4 +101,7 @@ type ProviderRecorder interface {
 	// RecordDeviceBuild 记下 daemon 自报的版本号与短 commit（决策 4），设备行据此
 	// 显示真版本、判定要不要出「可升级」弱徽标。commit 为空串 = 非发布构建（决策 5）。
 	RecordDeviceBuild(deviceID int64, version, commit string)
+	// RecordDeviceOS 记下 daemon 自报的系统(GOOS/GOARCH);未登录账号时设备行据此显示
+	// 系统。旧 daemon 不报 = 空串,照记不误(不留着上一次的值)。
+	RecordDeviceOS(deviceID int64, os string)
 }

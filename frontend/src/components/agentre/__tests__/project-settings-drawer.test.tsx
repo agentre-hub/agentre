@@ -548,6 +548,48 @@ describe("远端设备那几行", () => {
   });
 });
 
+describe("「添加路径」聚焦那台设备（规格 2026-11-25「会话」）", () => {
+  it("Given a paired agentred without a path, When the drawer opens focused on its fingerprint, Then its row is listed and its path input has focus", async () => {
+    mockProject();
+    appMocks.RemoteDeviceList.mockResolvedValue([
+      {
+        id: 42,
+        name: "build-01",
+        online: false,
+        daemonFingerprint: "sha256:fp-42",
+      },
+    ]);
+
+    render(
+      <ProjectSettingsDrawer
+        projectID={1}
+        focusDevice="sha256:fp-42"
+        onClose={() => {}}
+        onChanged={vi.fn()}
+      />,
+    );
+
+    const input = await screen.findByTestId("project-path-input-42");
+    await waitFor(() => expect(document.activeElement).toBe(input));
+  });
+
+  it("Given this computer, When the drawer opens focused on its fingerprint, Then this computer's path input has focus", async () => {
+    mockProject({ path: "" });
+
+    render(
+      <ProjectSettingsDrawer
+        projectID={1}
+        focusDevice="sha256:self"
+        onClose={() => {}}
+        onChanged={vi.fn()}
+      />,
+    );
+
+    const input = await screen.findByTestId("project-path-input-");
+    await waitFor(() => expect(document.activeElement).toBe(input));
+  });
+});
+
 describe("默认设备（规格 2026-11-25「项目」）", () => {
   it("Given the project default is a paired agentred, When the paths load, Then that row carries the default mark keyed by its fingerprint and this computer offers 设为默认", async () => {
     mockProject();

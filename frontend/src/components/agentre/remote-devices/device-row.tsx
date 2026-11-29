@@ -229,7 +229,8 @@ export function DeviceRow({
     lastSeenAt: device.lastSeenAt,
     labels: labels ?? [],
     version: version || device.account?.version || undefined,
-    platform: device.account?.platform || undefined,
+    // 账号清单那一行优先；未登录账号时取它心跳里自报的系统（同一种 GOOS/GOARCH 写法）。
+    platform: device.account?.platform || lan?.daemonOS || undefined,
     facts: facts?.facts ?? null,
     reportedAt: facts?.reportedAt ?? 0,
   };

@@ -135,6 +135,10 @@ func (a *providerRecorderAdapter) RecordDeviceBuild(deviceID int64, version, com
 	a.inner.RecordDeviceBuild(deviceID, version, commit)
 }
 
+func (a *providerRecorderAdapter) RecordDeviceOS(deviceID int64, os string) {
+	a.inner.RecordDeviceOS(deviceID, os)
+}
+
 // InitRemoteDeviceWatcher 必须在 InitRemoteDevice 之后调。注入 watcher,
 // 顺带把 watcher 反向挂到 remote_device_svc。emit 必须非 nil(调用方强契约)。
 func InitRemoteDeviceWatcher(_ context.Context, emit watcher.Emitter) {

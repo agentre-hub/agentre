@@ -64,6 +64,7 @@
       "noProjects": "No project paths",
       "projectPathAria": "{{project}} path",
       "projectPathSaveFailed": "Couldn't save the project path",
+      "addProjectPath": "Add a project path",
       "skillPacks": "Skill packs",
       "noSkillPacks": "No skill packs",
       "reportedAt": "Reported {{time}}",

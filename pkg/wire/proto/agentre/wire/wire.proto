@@ -432,6 +432,12 @@ message HealthPingResponse {
   // injected commit. See AuthAccountResponse.daemon_commit — same value, same
   // meaning, and the same "never upgradable when empty" rule.
   string daemon_commit = 7;
+  // The operating system and architecture the daemon runs on, written GOOS/GOARCH
+  // (e.g. "linux/amd64") — the same form a desktop reports to the account
+  // server as its platform. A desktop that is not logged in has no account
+  // device list to read a paired agentred's system from, so the heartbeat
+  // carries it. Empty from a daemon that predates the field.
+  string os = 8;
 }
 
 // device.facts reads this machine's device facts: which known runtimes are

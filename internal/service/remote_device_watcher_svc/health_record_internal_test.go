@@ -22,6 +22,8 @@ type recordSpy struct {
 	version  string
 	commit   string
 	builds   int
+	os       string
+	oses     int
 	provider []ProviderSummary
 }
 
@@ -42,6 +44,13 @@ func (s *recordSpy) RecordDeviceBuild(_ int64, version, commit string) {
 	defer s.mu.Unlock()
 	s.version, s.commit = version, commit
 	s.builds++
+}
+
+func (s *recordSpy) RecordDeviceOS(_ int64, os string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.os = os
+	s.oses++
 }
 
 // 设备行显示的版本必须是远端此刻真在跑的那一个,来源只有 health.ping 的自报字段
@@ -80,6 +89,24 @@ func TestRecordHealth_GivenSelfReportedBuild_WhenRecording_ThenBothFieldsReachTh
 
 			So(spy.builds, ShouldEqual, 1)
 			So(spy.version, ShouldEqual, "")
+		})
+
+		Convey("daemon 报了系统(GOOS/GOARCH):原样记下,未登录时设备行据此显示系统", func() {
+			spy := &recordSpy{}
+
+			recordHealth(spy, 7, &agentrewire.HealthPingResponse{Os: "linux/amd64"})
+
+			So(spy.oses, ShouldEqual, 1)
+			So(spy.os, ShouldEqual, "linux/amd64")
+		})
+
+		Convey("旧 daemon 不报系统:记成空,而不是留着上一台的值", func() {
+			spy := &recordSpy{os: "stale"}
+
+			recordHealth(spy, 7, &agentrewire.HealthPingResponse{})
+
+			So(spy.oses, ShouldEqual, 1)
+			So(spy.os, ShouldEqual, "")
 		})
 
 		Convey("没有 recorder(单测里不关心缓存)不炸", func() {

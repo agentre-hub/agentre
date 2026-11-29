@@ -85,6 +85,13 @@ export interface ProjectSettingsDialogProps {
    * 「机器与路径」那件事，点它该直接到那里。
    */
   focus?: "members" | "paths";
+  /**
+   * 直落到某一台设备（设备指纹，对 `ProjectMachineView.fingerprint`）：新会话「无处
+   * 可跑」里那台设备的「添加路径」（规格 2026-11-25「会话」）。落到「机器与路径」那一节，
+   * 那台机器即便收在「＋」后面也直接列出来，并把光标放进它的路径框。宿主不认识这台
+   * 设备时只落到那一节。给了它就不必再给 `focus`。
+   */
+  focusDevice?: string;
   /** 机器一台都没有时给的那条出路（宿主自己的路由）。不给就只留那句说明。 */
   devicesLink?: React.ReactNode;
   /**
@@ -104,6 +111,7 @@ export function ProjectSettingsDialog({
   parentOptions,
   ports,
   focus,
+  focusDevice,
   devicesLink,
   memory,
   onChanged,
@@ -273,9 +281,17 @@ export function ProjectSettingsDialog({
     onOpenChange(next);
   };
 
+  const isFocusedMachine = (m: ProjectMachineView) =>
+    !!focusDevice && m.fingerprint === focusDevice;
   const relevant = machines.filter(
-    (m) => m.isSelf || m.path || m.hasMember || revealed.has(m.id),
+    (m) =>
+      m.isSelf ||
+      m.path ||
+      m.hasMember ||
+      revealed.has(m.id) ||
+      isFocusedMachine(m),
   );
+  const section = focusDevice ? "paths" : focus;
   /**
    * 一台都不相关时把全集摊开。
    *
@@ -345,8 +361,8 @@ export function ProjectSettingsDialog({
             id="members"
             title={t("projectSettings.sections.members")}
             count={project.members.length}
-            focused={focus === "members"}
-            focusRef={focus === "members" ? focusRef : undefined}
+            focused={section === "members"}
+            focusRef={section === "members" ? focusRef : undefined}
             actions={
               <AddMemberPopover
                 candidates={project.candidates}
@@ -369,8 +385,8 @@ export function ProjectSettingsDialog({
           <Section
             id="paths"
             title={t("projectSettings.sections.paths")}
-            focused={focus === "paths"}
-            focusRef={focus === "paths" ? focusRef : undefined}
+            focused={section === "paths"}
+            focusRef={section === "paths" ? focusRef : undefined}
             right={
               machinesState === "ready" ? (
                 <span className="flex items-center gap-2">
@@ -398,6 +414,7 @@ export function ProjectSettingsDialog({
               writing={writing}
               hasNativePicker={!!ports.pickLocalDirectory}
               devicesLink={devicesLink}
+              isFocused={isFocusedMachine}
               onReload={reloadMachines}
               onReveal={(machine) =>
                 setRevealed((prev) => new Set(prev).add(machine.id))
@@ -732,6 +749,7 @@ function MachinesSection({
   writing,
   hasNativePicker,
   devicesLink,
+  isFocused,
   onReload,
   onReveal,
   onCommitPath,
@@ -745,6 +763,7 @@ function MachinesSection({
   writing: boolean;
   hasNativePicker: boolean;
   devicesLink?: React.ReactNode;
+  isFocused: (machine: ProjectMachineView) => boolean;
   onReload: () => void;
   onReveal: (machine: ProjectMachineView) => void;
   onCommitPath: (machine: ProjectMachineView, path: string) => void;
@@ -760,6 +779,7 @@ function MachinesSection({
         <MachineRow
           key={m.id}
           machine={m}
+          focused={isFocused(m)}
           writing={writing}
           hasNativePicker={hasNativePicker}
           onCommitPath={onCommitPath}
@@ -940,6 +960,7 @@ function MachineIcon({
  */
 function MachineRow({
   machine,
+  focused,
   writing,
   hasNativePicker,
   onCommitPath,
@@ -948,6 +969,8 @@ function MachineRow({
   onSetDefault,
 }: {
   machine: ProjectMachineView;
+  /** 「添加路径」直落到的那台：挂上就把光标放进路径框。 */
+  focused: boolean;
   writing: boolean;
   hasNativePicker: boolean;
   onCommitPath: (machine: ProjectMachineView, path: string) => void;
@@ -967,6 +990,13 @@ function MachineRow({
   const [path, setPath] = React.useState(machine.path);
   // 重取回来的值要盖掉本地草稿，否则写成功后这一行还显示着旧值。
   React.useEffect(() => setPath(machine.path), [machine.path]);
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  // 行要等机器清单读回来才挂上，此时弹窗自己的初始焦点早已落定，这里再接过来。
+  React.useEffect(() => {
+    if (!focused) return;
+    inputRef.current?.scrollIntoView({ block: "center" });
+    inputRef.current?.focus();
+  }, [focused]);
 
   /** 改得动吗：要那台机器在线的那一档才看在线（`writeNeedsOnline` 的注释写明了为什么）。 */
   const writable = !machine.writeNeedsOnline || machine.online;
@@ -976,6 +1006,7 @@ function MachineRow({
   return (
     <li
       data-testid={`project-path-row-${machine.id}`}
+      data-focused={focused ? "true" : undefined}
       className="space-y-1.5 rounded-md bg-secondary/50 px-2.5 py-2"
     >
       <div className="flex items-center gap-2 text-xs">
@@ -1032,6 +1063,7 @@ function MachineRow({
       </div>
       <div className="flex items-center gap-2">
         <Input
+          ref={inputRef}
           data-testid={`project-path-input-${machine.id}`}
           aria-label={t("projectSettings.paths.path", { machine: displayName })}
           value={path}

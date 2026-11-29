@@ -57,6 +57,7 @@ export function DeviceList({
     getCLIPath,
     setCLIPath,
     setProjectPath,
+    setHeldProjectPath,
     reorder,
   } = page;
 
@@ -69,8 +70,9 @@ export function DeviceList({
   const sortableIDs = order.filter((fp) => fp !== pinnedFP);
 
   // 账号设备顺序里的设备都有偏好与覆盖可写；每台都能叫来重探（这台电脑就地重探，已配对的
-  // agentred 经配对连接，其余经账号中继）；项目路径只有这台电脑的能在这里改——别的设备的
-  // 本机路径存在它自己那里。
+  // agentred 经配对连接，其余经账号中继）。项目路径能在这里改的：这台电脑的（projects.path），
+  // 与已配对 agentred 的（这台桌面端的项目位置表，agentred 不上报路径）；别的桌面端的本机
+  // 路径存在它自己那里。
   const portsFor = (entry: DeviceEntry): DeviceDetailPorts => {
     const fp = entry.fingerprint;
     const ports: DeviceDetailPorts = {
@@ -81,6 +83,18 @@ export function DeviceList({
     if (entry.type === "self" && fp !== "") {
       ports.projectPaths = {
         set: (projectSyncId, path) => setProjectPath(fp, projectSyncId, path),
+      };
+    }
+    if (entry.type === "agentred" && entry.row.lan && fp !== "") {
+      const pairedId = entry.row.lan.id;
+      ports.projectPaths = {
+        set: (projectSyncId, path) =>
+          setHeldProjectPath(pairedId, projectSyncId, path),
+        rows: page.heldPaths.get(fp) ?? [],
+        projects: [...page.projects].map(([syncId, p]) => ({
+          syncId,
+          name: p.name,
+        })),
       };
     }
     if (!entry.reorderable) return ports;

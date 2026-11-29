@@ -92,6 +92,8 @@ export type ProjectSettingsDrawerProps = {
   projectID: number;
   /** 直落到哪一节；组头菜单的「成员…」「机器与路径…」与「未配置」角标经它进来。 */
   focus?: "members" | "paths";
+  /** 直落到这台设备的路径框（设备指纹）；新会话「添加路径」经它进来。 */
+  focusDevice?: string;
   onClose: () => void;
   onChanged: () => void;
 };
@@ -120,6 +122,7 @@ async function attempt(
 function ProjectSettingsDrawer({
   projectID,
   focus,
+  focusDevice,
   onClose,
   onChanged,
 }: ProjectSettingsDrawerProps) {
@@ -247,6 +250,7 @@ function ProjectSettingsDrawer({
             path: project.path,
             removable: !!project.path,
             isDefault: isDefault(SELF_ID),
+            fingerprint: selfFingerprint || undefined,
           },
           ...(devices ?? []).map((d): ProjectMachineView => {
             const id = String(d.id);
@@ -261,6 +265,7 @@ function ProjectSettingsDrawer({
               path: byDevice.get(id)?.path ?? "",
               removable: byDevice.has(id),
               isDefault: isDefault(id),
+              fingerprint: d.daemonFingerprint || undefined,
             };
           }),
         ];
@@ -362,6 +367,7 @@ function ProjectSettingsDrawer({
       parentOptions={tree}
       ports={ports}
       focus={focus}
+      focusDevice={focusDevice || undefined}
       memory={
         memoryEntry
           ? { count: memoryEntry.count, onOpen: memoryEntry.open }

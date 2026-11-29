@@ -70,3 +70,35 @@ func TestRemoteDeviceSvc_BuildCache_ProjectsDaemonVersionAndCommit(t *testing.T)
 		})
 	})
 }
+
+// 未登录账号时，已配对 agentred 那一行的系统只能取自它心跳里自报的 GOOS/GOARCH
+// (规格「设备页」每行显示系统)。与构建标识同类:进程内缓存、不落库。
+func TestRemoteDeviceSvc_OSCache_ProjectsTheDaemonOS(t *testing.T) {
+	Convey("daemon 系统的进程内缓存", t, func() {
+		repo, _, _, _, svc := setupSvc(t)
+		rows := []*paired_agentred_entity.PairedAgentred{
+			{ID: 7, Name: "lab", URL: "ws://lab/rpc", TLSMode: "default"},
+			{ID: 8, Name: "other", URL: "ws://other/rpc", TLSMode: "default"},
+		}
+
+		Convey("还没探过:系统为空", func() {
+			repo.EXPECT().List(gomock.Any()).Return(rows, nil)
+
+			got, err := svc.List(context.Background())
+
+			So(err, ShouldBeNil)
+			So(got[0].DaemonOS, ShouldEqual, "")
+		})
+
+		Convey("记下之后:那一台投影出它的系统,别的设备不受影响", func() {
+			repo.EXPECT().List(gomock.Any()).Return(rows, nil)
+			svc.RecordDeviceOS(7, "linux/amd64")
+
+			got, err := svc.List(context.Background())
+
+			So(err, ShouldBeNil)
+			So(got[0].DaemonOS, ShouldEqual, "linux/amd64")
+			So(got[1].DaemonOS, ShouldEqual, "")
+		})
+	})
+}

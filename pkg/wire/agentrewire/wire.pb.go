@@ -3446,7 +3446,13 @@ type HealthPingResponse struct {
 	// The short commit the daemon was built from; empty for a build with no
 	// injected commit. See AuthAccountResponse.daemon_commit — same value, same
 	// meaning, and the same "never upgradable when empty" rule.
-	DaemonCommit  string `protobuf:"bytes,7,opt,name=daemon_commit,json=daemonCommit,proto3" json:"daemon_commit,omitempty"`
+	DaemonCommit string `protobuf:"bytes,7,opt,name=daemon_commit,json=daemonCommit,proto3" json:"daemon_commit,omitempty"`
+	// The operating system and architecture the daemon runs on, written GOOS/GOARCH
+	// (e.g. "linux/amd64") — the same form a desktop reports to the account
+	// server as its platform. A desktop that is not logged in has no account
+	// device list to read a paired agentred's system from, so the heartbeat
+	// carries it. Empty from a daemon that predates the field.
+	Os            string `protobuf:"bytes,8,opt,name=os,proto3" json:"os,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3526,6 +3532,13 @@ func (x *HealthPingResponse) GetDaemonVersion() string {
 func (x *HealthPingResponse) GetDaemonCommit() string {
 	if x != nil {
 		return x.DaemonCommit
+	}
+	return ""
+}
+
+func (x *HealthPingResponse) GetOs() string {
+	if x != nil {
+		return x.Os
 	}
 	return ""
 }
@@ -20796,7 +20809,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
 	"\x04type\x18\x03 \x01(\tR\x04type\x12*\n" +
 	"\x11default_model_key\x18\x04 \x01(\tR\x0fdefaultModelKey\x121\n" +
-	"\x06models\x18\x05 \x03(\v2\x19.agentre.wire.HealthModelR\x06models\"\xaf\x02\n" +
+	"\x06models\x18\x05 \x03(\v2\x19.agentre.wire.HealthModelR\x06models\"\xbf\x02\n" +
 	"\x12HealthPingResponse\x12#\n" +
 	"\rinstance_uuid\x18\x01 \x01(\tR\finstanceUuid\x12$\n" +
 	"\x0eserver_time_ms\x18\x02 \x01(\x03R\fserverTimeMs\x12:\n" +
@@ -20804,7 +20817,8 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\fcapabilities\x18\x04 \x03(\tR\fcapabilities\x12\"\n" +
 	"\rdb_size_bytes\x18\x05 \x01(\x03R\vdbSizeBytes\x12%\n" +
 	"\x0edaemon_version\x18\x06 \x01(\tR\rdaemonVersion\x12#\n" +
-	"\rdaemon_commit\x18\a \x01(\tR\fdaemonCommit\".\n" +
+	"\rdaemon_commit\x18\a \x01(\tR\fdaemonCommit\x12\x0e\n" +
+	"\x02os\x18\b \x01(\tR\x02os\".\n" +
 	"\x12DeviceFactsRequest\x12\x18\n" +
 	"\arefresh\x18\x01 \x01(\bR\arefresh\"\xcf\x02\n" +
 	"\x13DeviceFactsResponse\x12&\n" +

@@ -25,12 +25,18 @@ vi.mock("../project-settings-drawer", () => ({
   ProjectSettingsDrawer: ({
     projectID,
     focus,
+    focusDevice,
   }: {
     projectID: number;
     focus?: string;
+    focusDevice?: string;
   }) =>
     projectID > 0 ? (
-      <div data-testid="project-settings-drawer" data-focus={focus} />
+      <div
+        data-testid="project-settings-drawer"
+        data-focus={focus}
+        data-focus-device={focusDevice}
+      />
     ) : null,
 }));
 
@@ -298,9 +304,10 @@ describe("NewSessionDeviceHost", () => {
     expect(onUseEngineProfile).toHaveBeenCalledWith(2);
 
     await user.click(within(panel).getByRole("button", { name: "Add path" }));
+    // 「添加路径」打开项目设置并聚焦那台设备（规格「会话」），不只是落到那一节。
     expect(screen.getByTestId("project-settings-drawer")).toHaveAttribute(
-      "data-focus",
-      "paths",
+      "data-focus-device",
+      SELF.fingerprint,
     );
 
     await user.click(within(panel).getByRole("button", { name: "Sign in" }));

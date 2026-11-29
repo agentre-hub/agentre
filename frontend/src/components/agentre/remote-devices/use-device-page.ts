@@ -11,6 +11,9 @@ import {
   ListEngineProfiles,
   ProjectClearLocalPath,
   ProjectListTree,
+  ProjectLocationList,
+  ProjectLocationRemove,
+  ProjectLocationUpsert,
   ProjectSetLocalPath,
   RefreshDeviceFacts,
   ReorderDevices,
@@ -28,6 +31,12 @@ import type {
 /** 设备上报的项目路径按 project_sync_id 认回这台电脑上的项目。 */
 export type DevicePageProject = { id: number; name: string };
 
+/**
+ * 这台桌面端为某台配对 agentred 记下的项目路径（project_locations，与项目设置里同一份）。
+ * agentred 不上报路径，所以设备页上它的路径只能从这里来。
+ */
+export type DevicePageHeldPath = { project_sync_id: string; path: string };
+
 export type DevicePageState = {
   /** 账号设备顺序；null = 没读到（不能拖、不画开关）。 */
   prefs: device_pref_svc.DeviceItem[] | null;
@@ -36,6 +45,8 @@ export type DevicePageState = {
   engineNames: ReadonlyMap<string, string>;
   /** 项目 sync_id → 这台电脑上的项目。 */
   projects: ReadonlyMap<string, DevicePageProject>;
+  /** 设备指纹 → 这台桌面端为它记下的项目路径（只有配对的 agentred 有）。 */
+  heldPaths: ReadonlyMap<string, readonly DevicePageHeldPath[]>;
   /**
    * 这台桌面端自己的版本与系统（未登录账号时本机那一行没有账号清单可读）。系统写成
    * GOOS/GOARCH，与登录时自报给 server 的同一种写法；读不出时为空串。
@@ -49,6 +60,7 @@ const EMPTY: DevicePageState = {
   facts: [],
   engineNames: new Map(),
   projects: new Map(),
+  heldPaths: new Map(),
   self: { version: "", platform: "" },
 };
 
@@ -114,14 +126,35 @@ export function useDevicePage() {
     }
   }, []);
 
+  // 项目位置表只能按项目读：每个项目读一次，按设备指纹归拢。读不到的项目就少那几行。
+  const loadHeldPaths = useCallback(
+    async (projects: ReadonlyMap<string, DevicePageProject>) => {
+      const held = new Map<string, DevicePageHeldPath[]>();
+      await Promise.all(
+        [...projects].map(async ([syncId, p]) => {
+          const locs = await orNull(() => ProjectLocationList(p.id));
+          for (const l of locs ?? []) {
+            if (!l.deviceFingerprint || !l.path) continue;
+            const rows = held.get(l.deviceFingerprint) ?? [];
+            rows.push({ project_sync_id: syncId, path: l.path });
+            held.set(l.deviceFingerprint, rows);
+          }
+        }),
+      );
+      setState((s) => ({ ...s, heldPaths: held }));
+    },
+    [],
+  );
+
   const loadProjects = useCallback(async () => {
     try {
       const projects = indexProjects(await ProjectListTree(), new Map());
       setState((s) => ({ ...s, projects }));
+      await loadHeldPaths(projects);
     } catch {
       // 认不出的项目只显示路径，不阻塞设备页。
     }
-  }, []);
+  }, [loadHeldPaths]);
 
   const loadSelf = useCallback(async () => {
     // 浏览器预览没有 Wails runtime：读不出就只是少了版本与系统那两格。
@@ -244,8 +277,23 @@ export function useDevicePage() {
     [state.projects, refreshFacts],
   );
 
+  // 配对 agentred 的项目路径写进这台桌面端的项目位置表（项目设置里同一份）：pairedId 是
+  // 配对行的数字 id；空串 = 去掉。写完重读那一份，不等 agentred 上报（它不报路径）。
+  const setHeldProjectPath = useCallback(
+    async (pairedId: number, projectSyncId: string, path: string) => {
+      const project = state.projects.get(projectSyncId);
+      if (!project) throw new Error(`unknown project ${projectSyncId}`);
+      if (path === "")
+        await ProjectLocationRemove(project.id, String(pairedId));
+      else await ProjectLocationUpsert(project.id, String(pairedId), path);
+      await loadHeldPaths(state.projects);
+    },
+    [state.projects, loadHeldPaths],
+  );
+
   return {
     ...state,
+    setHeldProjectPath,
     reload,
     reorder,
     setLocalFirst,

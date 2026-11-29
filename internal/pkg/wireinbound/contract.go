@@ -190,9 +190,9 @@ func Contract() []Requirement {
 		{agentrewire.RpcMethod_RPC_METHOD_CLAUDE_CODE_USAGE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "internal/app/cc_usage.go:60"},
 		// 设备情况:未登录(或要即时答案)的桌面端直接问一台已配对的 agentred;设备页点「刷新」
 		// 一台只在账号里出现的设备(其它桌面端、本机没配对的账号 agentred)时经账号中继问它,
-		// 让它立即重探并上报。
-		{agentrewire.RpcMethod_RPC_METHOD_DEVICE_FACTS, []Caller{CallerDesktopToAgentred, CallerDesktopToDesktop}, []HostKind{HostAgentred, HostDesktop},
-			"device_facts_svc/remote.go:42;bootstrap/device_facts.go relayDeviceFacts"},
+		// 让它立即重探并上报。控制台设备页的「刷新」同样按设备指纹拨号、不筛 kind。
+		{agentrewire.RpcMethod_RPC_METHOD_DEVICE_FACTS, []Caller{CallerDesktopToAgentred, CallerDesktopToDesktop, CallerConsole}, []HostKind{HostAgentred, HostDesktop},
+			"device_facts_svc/remote.go:42;bootstrap/device_facts.go relayDeviceFacts;控制台设备页「刷新」经 rpcMethods.deviceFacts"},
 		{agentrewire.RpcMethod_RPC_METHOD_SKILLS_LIST, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "agent_backend_svc/remote_skills.go:49"},
 		{agentrewire.RpcMethod_RPC_METHOD_CLI_PROBE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "agent_backend_svc/remote_cli.go:81"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SET_CLI_MODEL, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote.Runtime.SetCLIModel:已附着会话的即时切换"},

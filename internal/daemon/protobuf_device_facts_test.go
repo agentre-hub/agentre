@@ -69,6 +69,19 @@ func TestDeviceFacts_GivenPairedDesktop_WhenReadingFacts_ThenTheDaemonAnswersAnd
 	require.Equal(t, int32(2), probes.Load())
 }
 
+// 规格「设备页」:控制台展开一台 agentred 点「刷新」,浏览器经账号中继(relay_client 凭据,
+// 握手后与账号同等信任)调 device.facts 要求重探 —— agentred 照答、重新探测。
+func TestDeviceFacts_GivenConsoleRelayCaller_WhenRefreshing_ThenTheDaemonReprobes(t *testing.T) {
+	var probes atomic.Int32
+	d := deviceFactsDaemon(t, &probes)
+	console := protorpc.AuthState{Authenticated: true, Kind: "relay_client", DeviceFingerprint: "sha256:browser"}
+
+	refreshed, err := callDeviceFacts(t, d, console, true)
+	require.NoError(t, err)
+	require.Len(t, refreshed.Runtimes, 1)
+	require.Equal(t, int32(1), probes.Load())
+}
+
 // 没有通过握手的连接读不到设备情况。
 func TestDeviceFacts_GivenUnauthenticatedConnection_ThenRefused(t *testing.T) {
 	var probes atomic.Int32

@@ -35,5 +35,6 @@ func (s *service) toView(p *paired_agentred_entity.PairedAgentred) *DeviceView {
 		SupportsLLMModelTarget: s.SupportsLLMModelTarget(p.ID),
 		DaemonVersion:          version,
 		DaemonCommit:           commit,
+		DaemonOS:               s.deviceOS(p.ID),
 	}
 }

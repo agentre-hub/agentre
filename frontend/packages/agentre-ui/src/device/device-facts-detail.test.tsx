@@ -410,3 +410,133 @@ describe("DeviceFactsDetail project paths", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+// 项目路径由宿主自己持有的设备（桌面端：配对的 agentred，路径在这台桌面端的
+// project_locations 里，agentred 不上报）：宿主给出那几行，并能给还没有路径的项目添一条
+// ——与项目设置同一份数据，不冒充上报。
+describe("DeviceFactsDetail host-held project paths", () => {
+  const PROJECTS = [
+    { syncId: "proj-1", name: "Agentre" },
+    { syncId: "proj-2", name: "Docs" },
+  ];
+
+  it("Given host-held rows for a device that reports none, Then they are listed and editable", async () => {
+    const set = vi.fn().mockResolvedValue(undefined);
+    renderDetail(
+      {
+        ...NAMES,
+        projectPaths: {
+          set,
+          rows: [{ project_sync_id: "proj-1", path: "/srv/agentre" }],
+          projects: PROJECTS,
+        },
+      },
+      { facts: { ...FACTS, local_paths: [] } },
+    );
+
+    const field = screen.getByRole("textbox", { name: "Agentre path" });
+    expect(field).toHaveValue("/srv/agentre");
+    await userEvent.clear(field);
+    await userEvent.type(field, "/srv/agentre-2");
+    await userEvent.tab();
+    expect(set).toHaveBeenCalledWith("proj-1", "/srv/agentre-2");
+    expect(
+      within(screen.getByTestId("device-projects")).queryByText(
+        "No project paths",
+      ),
+    ).toBeNull();
+  });
+
+  it("Given a project without a path on this device, When it is picked under Add a project path and a path typed, Then the host writes it", async () => {
+    const set = vi.fn().mockResolvedValue(undefined);
+    renderDetail(
+      {
+        ...NAMES,
+        projectName: (id) => PROJECTS.find((p) => p.syncId === id)?.name,
+        projectPaths: {
+          set,
+          rows: [{ project_sync_id: "proj-1", path: "/srv/agentre" }],
+          projects: PROJECTS,
+        },
+      },
+      { facts: { ...FACTS, local_paths: [] } },
+    );
+
+    await userEvent.click(
+      screen.getByRole("combobox", { name: "Add a project path" }),
+    );
+    // 已经有路径的项目不再出现在可添加的里面。
+    expect(screen.queryByRole("option", { name: "Agentre" })).toBeNull();
+    await userEvent.click(screen.getByRole("option", { name: "Docs" }));
+
+    const field = screen.getByRole("textbox", { name: "Docs path" });
+    expect(field).toHaveValue("");
+    await userEvent.type(field, "/srv/docs");
+    await userEvent.tab();
+    expect(set).toHaveBeenCalledWith("proj-2", "/srv/docs");
+  });
+
+  it("Given a picked project left empty, When the field loses focus, Then nothing is written", async () => {
+    const set = vi.fn().mockResolvedValue(undefined);
+    renderDetail(
+      {
+        ...NAMES,
+        projectName: (id) => PROJECTS.find((p) => p.syncId === id)?.name,
+        projectPaths: { set, rows: [], projects: PROJECTS },
+      },
+      { facts: { ...FACTS, local_paths: [] } },
+    );
+
+    await userEvent.click(
+      screen.getByRole("combobox", { name: "Add a project path" }),
+    );
+    await userEvent.click(screen.getByRole("option", { name: "Docs" }));
+    screen.getByRole("textbox", { name: "Docs path" }).focus();
+    await userEvent.tab();
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it("Given a device that never reported, When the host holds its paths, Then the project paths are still shown and addable", () => {
+    renderDetail(
+      {
+        ...NAMES,
+        projectPaths: {
+          set: vi.fn(),
+          rows: [{ project_sync_id: "proj-1", path: "/srv/agentre" }],
+          projects: PROJECTS,
+        },
+      },
+      { facts: null, reportedAt: 0 },
+    );
+
+    expect(
+      screen.getByText("Nothing reported by this device yet"),
+    ).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Agentre path" })).toHaveValue(
+      "/srv/agentre",
+    );
+    expect(
+      screen.getByRole("combobox", { name: "Add a project path" }),
+    ).toBeInTheDocument();
+  });
+
+  it("Given every project already has a path, Then there is nothing to add", () => {
+    renderDetail(
+      {
+        ...NAMES,
+        projectPaths: {
+          set: vi.fn(),
+          rows: [
+            { project_sync_id: "proj-1", path: "/srv/agentre" },
+            { project_sync_id: "proj-2", path: "/srv/docs" },
+          ],
+          projects: PROJECTS,
+        },
+      },
+      { facts: { ...FACTS, local_paths: [] } },
+    );
+    expect(
+      screen.queryByRole("combobox", { name: "Add a project path" }),
+    ).toBeNull();
+  });
+});

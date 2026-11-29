@@ -64,6 +64,7 @@
       "noProjects": "没有项目路径",
       "projectPathAria": "{{project}} 的路径",
       "projectPathSaveFailed": "项目路径没能保存",
+      "addProjectPath": "添加项目路径",
       "skillPacks": "技能包",
       "noSkillPacks": "没装技能包",
       "reportedAt": "上报于 {{time}}",

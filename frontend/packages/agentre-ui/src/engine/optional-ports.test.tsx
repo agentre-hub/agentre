@@ -436,6 +436,8 @@ describe("engine settings refreshSignal", () => {
     ));
 
     const dialog = await openCreateDialog(user);
+    // 新建时名称预填运行时名；先清掉再敲，钉的是「敲过的名字不被刷新冲掉」。
+    await user.clear(within(dialog).getByLabelText(/name/i));
     await user.type(within(dialog).getByLabelText(/name/i), "Half typed");
     expect(ports.listBackends).toHaveBeenCalledTimes(1);
 

@@ -224,6 +224,38 @@ describe("DeviceRow", () => {
     });
   });
 
+  // spec「设备页」每行显示系统：未登录账号时没有账号清单那一行，已配对 agentred 的系统取自
+  // 它心跳里自报的 GOOS/GOARCH。
+  it("shows a paired agentred's self-reported OS while logged out", () => {
+    renderRow({
+      ...baseDevice,
+      signedOut: true,
+      lan: { ...baseLan, daemonOS: "linux/amd64" },
+    });
+    expect(screen.getByText("linux/amd64")).toBeInTheDocument();
+  });
+
+  it("prefers the account device list's platform when there is one", () => {
+    renderRow({
+      ...baseDevice,
+      lan: { ...baseLan, daemonOS: "linux/amd64" },
+      account: {
+        id: 10,
+        name: "linux-srv",
+        kind: "agentred",
+        platform: "linux/arm64",
+        version: "0.3.0",
+        fingerprint: "fp",
+        lastSeenAt: 1,
+        status: 1,
+        online: true,
+        isThisDevice: false,
+      },
+    });
+    expect(screen.getByText("linux/arm64")).toBeInTheDocument();
+    expect(screen.queryByText("linux/amd64")).not.toBeInTheDocument();
+  });
+
   // ── R15 可达路径 chips ─────────────────────────────────────────────────────
   it("renders the in-use LAN path highlighted and the relay path available", () => {
     const d: DeviceRowModel = {

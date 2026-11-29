@@ -63,6 +63,10 @@ type DeviceView struct {
 	// 缺了这道闸就会把本地构建的机器判成最新、把正式版判成过期。
 	DaemonVersion string `json:"daemonVersion,omitempty"`
 	DaemonCommit  string `json:"daemonCommit,omitempty"`
+	// DaemonOS 是远端 agentred 心跳自报的系统,写成 GOOS/GOARCH(与桌面端报给 server 的
+	// platform 同一种写法)。未登录账号时设备行没有账号清单可读,系统只能从这里来;同为
+	// 进程内缓存。旧 daemon 不报时为空。
+	DaemonOS string `json:"daemonOS,omitempty"`
 }
 
 // RemoteDeviceSvc 单例接口。
@@ -136,6 +140,9 @@ type RemoteDeviceSvc interface {
 	// DeviceBuild returns the cached build identity for deviceID.
 	// 未探过 → 两个空串（界面据此什么都不说,而不是编一个版本）。
 	DeviceBuild(deviceID int64) (version, commit string)
+	// RecordDeviceOS overwrites the in-memory OS (GOOS/GOARCH) the daemon reported
+	// on its last heartbeat; empty from a daemon that predates the field.
+	RecordDeviceOS(deviceID int64, os string)
 	// Upgrade triggers the remote one-click upgrade RPC on deviceID(spec「远程
 	// 一键升级」)。渠道不再由调用方传入,而是取桌面端自己的构建渠道
 	// (paths.CurrentChannel,决策 10:设置删除后这是唯一的渠道来源):正式版 /

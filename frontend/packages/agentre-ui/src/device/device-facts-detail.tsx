@@ -8,6 +8,13 @@ import { cn } from "../lib/utils";
 import { formatRelativeTime } from "../lib/relative-time";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../ui/select";
 
 import {
   DEVICE_KNOWN_RUNTIMES,
@@ -17,6 +24,7 @@ import {
 import type {
   DeviceDetailPorts,
   DeviceListItemView,
+  DeviceLocalPathDTO,
   DeviceRuntimeFactDTO,
 } from "./types";
 
@@ -47,23 +55,7 @@ export function DeviceFactsDetail({
         <>
           <RuntimesSection facts={facts.runtimes ?? []} ports={ports} />
           <EndpointsSection device={device} ports={ports} />
-          <Section title={t("devices.facts.projects")}>
-            <div data-testid="device-projects" className="flex flex-col gap-1">
-              {(facts.local_paths ?? []).length === 0 ? (
-                <Muted>{t("devices.facts.noProjects")}</Muted>
-              ) : (
-                (facts.local_paths ?? []).map((p) => (
-                  <ProjectPathLine
-                    key={`${p.project_sync_id}:${p.path}`}
-                    projectSyncId={p.project_sync_id}
-                    path={p.path}
-                    name={ports.projectName?.(p.project_sync_id)}
-                    projectPaths={ports.projectPaths}
-                  />
-                ))
-              )}
-            </div>
-          </Section>
+          <ProjectsSection reported={facts.local_paths ?? []} ports={ports} />
           <Section title={t("devices.facts.skillPacks")}>
             <div
               data-testid="device-skill-packs"
@@ -96,6 +88,10 @@ export function DeviceFactsDetail({
           {/* 没上报过也照样能写这台设备的 CLI 路径覆盖；此时不对「装没装」下结论。 */}
           {ports.cliPaths ? (
             <RuntimesSection facts={null} ports={ports} />
+          ) : null}
+          {/* 路径由宿主自己持有时（不靠上报），没上报过也照样列出、照样能添。 */}
+          {ports.projectPaths?.rows || ports.projectPaths?.projects ? (
+            <ProjectsSection reported={[]} ports={ports} />
           ) : null}
         </>
       )}
@@ -409,6 +405,84 @@ function CLIPathField({
 }
 
 /**
+ * 项目路径一节：上报的路径与宿主自己持有的路径按项目合并（同一项目以宿主那份为准），
+ * 宿主给了可配的项目时末尾是「添加项目路径」——挑一个还没路径的项目，就地出现一行空的
+ * 路径框，失焦写入。
+ */
+function ProjectsSection({
+  reported,
+  ports,
+}: {
+  reported: readonly DeviceLocalPathDTO[];
+  ports: DeviceDetailPorts;
+}) {
+  const { t } = useUiTranslation();
+  const projectPaths = ports.projectPaths;
+  const held = projectPaths?.rows ?? [];
+  const heldIds = new Set(held.map((p) => p.project_sync_id));
+  const rows = [
+    ...held,
+    ...reported.filter((p) => !heldIds.has(p.project_sync_id)),
+  ];
+  const withPath = new Set(rows.map((p) => p.project_sync_id));
+  // 刚从「添加项目路径」里挑出来、还没写进去的那个项目；写成后它出现在 rows 里。
+  const [adding, setAdding] = React.useState<string | null>(null);
+  const pending = adding !== null && !withPath.has(adding) ? adding : null;
+  const addable = (projectPaths?.projects ?? []).filter(
+    (p) => !withPath.has(p.syncId) && p.syncId !== pending,
+  );
+  const nameOf = (syncId: string) =>
+    ports.projectName?.(syncId) ??
+    projectPaths?.projects?.find((p) => p.syncId === syncId)?.name;
+
+  return (
+    <Section title={t("devices.facts.projects")}>
+      <div data-testid="device-projects" className="flex flex-col gap-1">
+        {rows.length === 0 && pending === null ? (
+          <Muted>{t("devices.facts.noProjects")}</Muted>
+        ) : null}
+        {rows.map((p) => (
+          <ProjectPathLine
+            key={`${p.project_sync_id}:${p.path}`}
+            projectSyncId={p.project_sync_id}
+            path={p.path}
+            name={nameOf(p.project_sync_id)}
+            projectPaths={projectPaths}
+          />
+        ))}
+        {pending !== null ? (
+          <ProjectPathLine
+            key={`pending:${pending}`}
+            projectSyncId={pending}
+            path=""
+            name={nameOf(pending)}
+            projectPaths={projectPaths}
+            autoFocus
+          />
+        ) : null}
+        {projectPaths?.projects && addable.length > 0 ? (
+          <Select value="" onValueChange={(syncId) => setAdding(syncId)}>
+            <SelectTrigger
+              aria-label={t("devices.facts.addProjectPath")}
+              className="h-7 w-fit text-2xs"
+            >
+              <SelectValue placeholder={t("devices.facts.addProjectPath")} />
+            </SelectTrigger>
+            <SelectContent>
+              {addable.map((p) => (
+                <SelectItem key={p.syncId} value={p.syncId}>
+                  {p.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
+      </div>
+    </Section>
+  );
+}
+
+/**
  * 项目路径的一行：认得出的项目写名字；宿主给了写入口时路径是输入框，失焦或回车保存，
  * 没变不写，失败就地说明并留着用户敲的值。
  */
@@ -417,11 +491,14 @@ function ProjectPathLine({
   path,
   name,
   projectPaths,
+  autoFocus,
 }: {
   projectSyncId: string;
   path: string;
   name?: string;
   projectPaths?: DeviceDetailPorts["projectPaths"];
+  /** 刚从「添加项目路径」挑出来的那一行：直接把光标放进去。 */
+  autoFocus?: boolean;
 }) {
   const { t } = useUiTranslation();
   const [value, setValue] = React.useState(path);
@@ -458,6 +535,7 @@ function ProjectPathLine({
               }
             }}
             aria-label={t("devices.facts.projectPathAria", { project: name })}
+            autoFocus={autoFocus}
             className="h-7 min-w-0 flex-1 font-mono text-2xs"
           />
         ) : (

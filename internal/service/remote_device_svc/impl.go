@@ -28,6 +28,10 @@ type service struct {
 	// 同为进程内缓存:daemon 换了版本,下一次心跳直接覆盖。
 	buildsMu sync.RWMutex
 	builds   map[int64]daemonBuild
+
+	// osesMu / oses 是 watcher 从 health.ping 记下的系统(GOOS/GOARCH)。同为进程内缓存。
+	osesMu sync.RWMutex
+	oses   map[int64]string
 }
 
 // daemonBuild 是远端 agentred 自报的一对构建标识。Commit 为空串是有意义的取值
@@ -48,6 +52,7 @@ func New(repo remote_device_repo.PairedAgentredRepo, dial DaemonDialPort, kc Key
 		providerCache: make(map[int64][]ProviderSummary),
 		capabilities:  make(map[int64][]string),
 		builds:        make(map[int64]daemonBuild),
+		oses:          make(map[int64]string),
 	}
 	// pool 由 bootstrap 先于 service 构造完成（NewConnPool 在 New 之前调用），
 	// 账号握手下发内容（D3/D4,task 9）的落地端口就是 service 自己——用一次性
@@ -92,6 +97,20 @@ func (s *service) DeviceBuild(deviceID int64) (string, string) {
 	b := s.builds[deviceID]
 	s.buildsMu.RUnlock()
 	return b.version, b.commit
+}
+
+// RecordDeviceOS overwrites the cached OS for deviceID.
+func (s *service) RecordDeviceOS(deviceID int64, os string) {
+	s.osesMu.Lock()
+	s.oses[deviceID] = os
+	s.osesMu.Unlock()
+}
+
+// deviceOS returns the cached OS for deviceID; 未探过 → 空串。
+func (s *service) deviceOS(deviceID int64) string {
+	s.osesMu.RLock()
+	defer s.osesMu.RUnlock()
+	return s.oses[deviceID]
 }
 
 // SupportsLLMModelTarget reports whether deviceID's daemon advertises the

@@ -1606,6 +1606,13 @@ public nonisolated struct Agentre_Wire_HealthPingResponse: Sendable {
   /// meaning, and the same "never upgradable when empty" rule.
   public var daemonCommit: String = String()
 
+  /// The operating system and architecture the daemon runs on, written GOOS/GOARCH
+  /// (e.g. "linux/amd64") — the same form a desktop reports to the account
+  /// server as its platform. A desktop that is not logged in has no account
+  /// device list to read a paired agentred's system from, so the heartbeat
+  /// carries it. Empty from a daemon that predates the field.
+  public var os: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -9493,7 +9500,7 @@ nonisolated extension Agentre_Wire_HealthProvider: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Agentre_Wire_HealthPingResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".HealthPingResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_uuid\0\u{3}server_time_ms\0\u{1}providers\0\u{1}capabilities\0\u{3}db_size_bytes\0\u{3}daemon_version\0\u{3}daemon_commit\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_uuid\0\u{3}server_time_ms\0\u{1}providers\0\u{1}capabilities\0\u{3}db_size_bytes\0\u{3}daemon_version\0\u{3}daemon_commit\0\u{1}os\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9508,6 +9515,7 @@ nonisolated extension Agentre_Wire_HealthPingResponse: SwiftProtobuf.Message, Sw
       case 5: try { try decoder.decodeSingularInt64Field(value: &self.dbSizeBytes) }()
       case 6: try { try decoder.decodeSingularStringField(value: &self.daemonVersion) }()
       case 7: try { try decoder.decodeSingularStringField(value: &self.daemonCommit) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.os) }()
       default: break
       }
     }
@@ -9535,6 +9543,9 @@ nonisolated extension Agentre_Wire_HealthPingResponse: SwiftProtobuf.Message, Sw
     if !self.daemonCommit.isEmpty {
       try visitor.visitSingularStringField(value: self.daemonCommit, fieldNumber: 7)
     }
+    if !self.os.isEmpty {
+      try visitor.visitSingularStringField(value: self.os, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -9546,6 +9557,7 @@ nonisolated extension Agentre_Wire_HealthPingResponse: SwiftProtobuf.Message, Sw
     if lhs.dbSizeBytes != rhs.dbSizeBytes {return false}
     if lhs.daemonVersion != rhs.daemonVersion {return false}
     if lhs.daemonCommit != rhs.daemonCommit {return false}
+    if lhs.os != rhs.os {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

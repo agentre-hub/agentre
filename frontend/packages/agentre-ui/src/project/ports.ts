@@ -215,6 +215,12 @@ export interface ProjectMachineView {
    * 宿主挂了 `setDefaultMachine` 才有意义。
    */
   isDefault?: boolean;
+  /**
+   * 这台机器的设备指纹。宿主给了，`focusDevice`（「添加路径」直落到这台设备）才对得上
+   * 它；行 id 在两端不同源（桌面端是配对表数字 id / 本机哨兵，server 是指纹），所以
+   * 不拿 id 当指纹用。
+   */
+  fingerprint?: string;
 }
 
 export interface ProjectMemberView {

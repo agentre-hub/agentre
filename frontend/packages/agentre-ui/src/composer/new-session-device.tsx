@@ -167,7 +167,10 @@ function DeviceLine({
   const nameOf = useDeviceName();
   const [open, setOpen] = React.useState(false);
   const titleId = React.useId();
-  const byProjectDefault = plan.chosenBy === "project_default";
+  // 芯片的项目图标跟着设备走，不跟着「怎么选中的」走：手动选中项目默认设备、或刚把它
+  // 设为项目默认，芯片同样是项目图标（规格「会话」）。
+  const byProjectDefault =
+    Boolean(projectDefault) && chosen.fingerprint === projectDefault;
   const source = plan.engine.providerName
     ? t("newSessionDevice.viaProvider", {
         provider: plan.engine.providerName,

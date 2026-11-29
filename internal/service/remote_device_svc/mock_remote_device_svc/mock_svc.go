@@ -276,6 +276,18 @@ func (mr *MockRemoteDeviceSvcMockRecorder) RecordDeviceCapabilities(deviceID, ca
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordDeviceCapabilities", reflect.TypeOf((*MockRemoteDeviceSvc)(nil).RecordDeviceCapabilities), deviceID, caps)
 }
 
+// RecordDeviceOS mocks base method.
+func (m *MockRemoteDeviceSvc) RecordDeviceOS(deviceID int64, os string) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "RecordDeviceOS", deviceID, os)
+}
+
+// RecordDeviceOS indicates an expected call of RecordDeviceOS.
+func (mr *MockRemoteDeviceSvcMockRecorder) RecordDeviceOS(deviceID, os any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordDeviceOS", reflect.TypeOf((*MockRemoteDeviceSvc)(nil).RecordDeviceOS), deviceID, os)
+}
+
 // RecordDeviceProviders mocks base method.
 func (m *MockRemoteDeviceSvc) RecordDeviceProviders(deviceID int64, ps []remote_device_svc.ProviderSummary) {
 	m.ctrl.T.Helper()

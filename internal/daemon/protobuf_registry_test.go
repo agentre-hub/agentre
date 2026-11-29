@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"sync"
 	"testing"
 
@@ -77,6 +78,14 @@ func TestProtobufHealthPingResponseCarriesInjectedBuildVersionAndCommit(t *testi
 	require.Equal(t, configs.Version, response.GetDaemonVersion())
 	require.Equal(t, buildinfo.ShortCommitID(), response.GetDaemonCommit())
 	require.Equal(t, "abcdef1", response.GetDaemonCommit())
+}
+
+// 规格「设备页」每行显示系统:未登录账号的桌面端没有账号设备清单可读,已配对 agentred 的
+// 系统只能从心跳里来,写法与桌面端报给 server 的 platform 一致(GOOS/GOARCH)。
+func TestProtobufHealthPingResponseCarriesTheDaemonOS(t *testing.T) {
+	response := protobufHealthPingResponse(&handlers.HealthPingResult{InstanceUUID: "daemon-instance"})
+
+	require.Equal(t, goruntime.GOOS+"/"+goruntime.GOARCH, response.GetOs())
 }
 
 func TestProtobufHealthPingResponseReportsEmptyCommitForNonReleaseBuild(t *testing.T) {
