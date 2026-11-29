@@ -2,16 +2,23 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
+	"github.com/agentre-hub/agentre/internal/daemon/client"
 	"github.com/agentre-hub/agentre/internal/daemon/leases"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
+	"github.com/agentre-hub/agentre/internal/model/entity/paired_agentred_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/relaypeer"
 	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
+	"github.com/agentre-hub/agentre/internal/repository/remote_device_repo/mock_remote_device_repo"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
@@ -97,4 +104,61 @@ func TestDaemon_GivenLeasesAttachedByADesktop_WhenItPairsAgain_ThenTheOldPairing
 	assert.ErrorIs(t, err, rpcerror.ErrProviderLeaseUnavailable)
 	_, err = servedKey(d, "pk-desk-b")
 	assert.NoError(t, err)
+}
+
+// desktopPool 是桌面端那一侧的连接池替身:借出的就是已以 self 身份认证、连着这台 daemon
+// 真实 RPC 表的那条连接。
+type desktopPool struct {
+	conn *protorpc.Conn
+	self string
+}
+
+func (p desktopPool) Borrow(context.Context, int64) (remote_device_svc.Lease, error) {
+	return desktopLease(p), nil
+}
+func (desktopPool) Close() error { return nil }
+
+type desktopLease desktopPool
+
+func (l desktopLease) Client() client.ProtobufConnection { return desktopConn(l) }
+func (desktopLease) SelfUpdate(context.Context, *agentrewire.AgentredSelfUpdateRequest) (*agentrewire.AgentredSelfUpdateResponse, error) {
+	return nil, errors.New("not used")
+}
+func (desktopLease) Closed() <-chan struct{} { return nil }
+func (desktopLease) Release()                {}
+
+type desktopConn desktopPool
+
+func (c desktopConn) Conn() *protorpc.Conn    { return c.conn }
+func (desktopConn) Closed() <-chan struct{}   { return nil }
+func (desktopConn) Close() error              { return nil }
+func (c desktopConn) SelfFingerprint() string { return c.self }
+
+// Given desk-a 附带的租约还被会话持着,When desk-a 在自己的设置 › 设备里解除与这台 agentred
+// 的配对,Then 这台 agentred 上 desk-a 的配对没了、它附带的 key 不再提供,desk-b 的照旧。
+func TestDaemon_GivenLeasesAttachedByADesktop_WhenThatDesktopUnpairsThisAgentred_ThenItsKeysAreNoLongerServed(t *testing.T) {
+	d, conn := unpairFixture(t, "desk-a")
+	attachFrom(d, "session-1", "desk-a", "a-key")
+	attachFrom(d, "session-2", "desk-b", "b-key")
+
+	ctrl := gomock.NewController(t)
+	repo := mock_remote_device_repo.NewMockPairedAgentredRepo(ctrl)
+	repo.EXPECT().Get(gomock.Any(), int64(1)).
+		Return(&paired_agentred_entity.PairedAgentred{ID: 1, Origin: "manual", URL: "ws://agentred:7456/rpc"}, nil).AnyTimes()
+	repo.EXPECT().Delete(gomock.Any(), int64(1)).Return(nil)
+	kc := mock_remote_device_svc.NewMockKeychainPort(ctrl)
+	kc.EXPECT().Delete(gomock.Any()).Return(nil)
+	desktop := remote_device_svc.New(repo, mock_remote_device_svc.NewMockDaemonDialPort(ctrl), kc,
+		desktopPool{conn: conn, self: "desk-a"})
+
+	res, err := desktop.Remove(context.Background(), 1)
+	require.NoError(t, err)
+	assert.False(t, res.AgentredStillPaired)
+
+	assert.NotContains(t, d.state.Snapshot().PairedPeers, "desk-a")
+	_, err = servedKey(d, "pk-desk-a")
+	assert.ErrorIs(t, err, rpcerror.ErrProviderLeaseUnavailable)
+	key, err := servedKey(d, "pk-desk-b")
+	require.NoError(t, err)
+	assert.Equal(t, "b-key", key)
 }

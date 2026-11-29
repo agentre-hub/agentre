@@ -71,11 +71,16 @@ type AccountChannelObserver interface {
 	OnAccountChannelConnected(fn func(ctx context.Context))
 }
 
-// LocalPathSnapshotter 交出「本机为哪些项目配了路径」的整份快照,本包的引擎实现满足
-// 它。设备情况上报带上这份快照(规格「上报的内容」末项),用的是与本机路径上报同一条
-// 换账号边界(R13a)与同一套过滤,不另写一份。未登录时为空。
+// LocalPathSnapshotter 交出「本机为哪些项目配了路径」,本包的引擎实现满足它。两份清单
+// 用的是与本机路径上报同一套过滤,不另写一份:
+//
+//   - LocalPathSnapshot 是**上报给 server** 的那份(规格「上报的内容」末项):与本机路径
+//     上报同一条换账号边界(R13a),未登录时为空;
+//   - ThisComputerLocalPaths 是这台电脑**显示自己**的那份(设备页「项目路径」):登录时与
+//     上面同一份,未登录时没有账号可越界,本机全部配了路径的项目都在。
 type LocalPathSnapshotter interface {
 	LocalPathSnapshot(ctx context.Context) ([]syncwire.LocalPathItem, error)
+	ThisComputerLocalPaths(ctx context.Context) ([]syncwire.LocalPathItem, error)
 }
 
 // LocalChange 是一次本地增删改的同步侧描述。域服务在改动**落库成功之后**交出它，

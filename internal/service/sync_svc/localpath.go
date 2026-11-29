@@ -12,6 +12,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/app_setting_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/repository/app_setting_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -69,6 +70,12 @@ func (s *service) saveLocalPathReportState(ctx context.Context, st localPathRepo
 // 重——快照带的是那台机器上的绝对路径，隐私一节写明「一台共用机器上换账号登录，
 // 不应把上一个账号的项目名、Agent 与路径发到新账号下」。
 func (s *service) buildLocalPathSnapshot(ctx context.Context, accountID int64) ([]syncwire.LocalPathItem, error) {
+	return listLocalPaths(ctx, func(p *project_entity.Project) bool { return p.EligibleForSync(accountID) })
+}
+
+// listLocalPaths 列出本机配了路径的项目,include 决定一行属不属于这份清单。路径丢失、
+// 没有路径或还没有同步标识的行一律不在:没有同步标识的行在设备页与 server 上都无从对应。
+func listLocalPaths(ctx context.Context, include func(*project_entity.Project) bool) ([]syncwire.LocalPathItem, error) {
 	rows, err := project_repo.Project().List(ctx)
 	if err != nil {
 		return nil, err
@@ -78,7 +85,7 @@ func (s *service) buildLocalPathSnapshot(ctx context.Context, accountID int64) (
 		if p == nil || p.LocalPathMissing || p.SyncID == "" {
 			continue
 		}
-		if !p.EligibleForSync(accountID) {
+		if !include(p) {
 			continue
 		}
 		path := strings.TrimSpace(p.Path)
@@ -113,6 +120,15 @@ func (s *service) LocalPathSnapshot(ctx context.Context) ([]syncwire.LocalPathIt
 		return []syncwire.LocalPathItem{}, nil
 	}
 	return s.buildLocalPathSnapshot(ctx, accountID)
+}
+
+// ThisComputerLocalPaths 见 LocalPathSnapshotter:登录时与 LocalPathSnapshot 同一份(同一条
+// 换账号边界);未登录时没有账号可越界,本机全部配了路径的项目都在。
+func (s *service) ThisComputerLocalPaths(ctx context.Context) ([]syncwire.LocalPathItem, error) {
+	if accountID, _, _, _, ok := s.account(ctx); ok {
+		return s.buildLocalPathSnapshot(ctx, accountID)
+	}
+	return listLocalPaths(ctx, func(*project_entity.Project) bool { return true })
 }
 
 // ReportLocalPathsNow 见 SyncSvc 接口注释（规格 2026-08-21 决策 4）。

@@ -18,20 +18,10 @@ import (
 )
 
 // initDeviceFacts 装配设备情况(spec 2026-11-25「设备情况上报」):本机情况经 server_svc
-// 上报、带上 sync_svc 的本机路径快照,并挂到「连上账号中继」上 —— 每一次(重)连上就
-// 整份报一次。两个窄口都是可选的:出入口不认识它们(测试替身)时只是不报。
+// 上报,并挂到「连上账号中继」上 —— 每一次(重)连上就整份报一次。项目路径取 sync_svc
+// 的两份:这台电脑显示自己的那份未登录时也在,上报换上账号那一份。两个窄口都是可选的:出入口不认识它们(测试替身)时只是不报。
 func initDeviceFacts(server server_svc.ServerSvc, syncSvc sync_svc.SyncSvc) {
-	deps := device_facts_svc.SelfDeps{
-		Fingerprint: func() (devicefp.Carrier, error) { return remote_device_svc.Default().DeviceFingerprint() },
-		CanUpload:   func() bool { return server.AccessToken() != "" },
-	}
-	if reporter, ok := server.(server_svc.DeviceFactsReporter); ok {
-		deps.Upload = reporter.ReportDeviceFacts
-	}
-	if snapshotter, ok := syncSvc.(sync_svc.LocalPathSnapshotter); ok {
-		deps.LocalPaths = snapshotter.LocalPathSnapshot
-	}
-	opts := []device_facts_svc.Option{device_facts_svc.WithSelf(device_facts_svc.NewSelfReporter(deps))}
+	opts := []device_facts_svc.Option{device_facts_svc.WithSelf(device_facts_svc.NewSelfReporter(selfDeps(server, syncSvc)))}
 	if reader, ok := server.(server_svc.DeviceFactsReader); ok {
 		opts = append(opts, device_facts_svc.WithServer(reader))
 	}
@@ -41,6 +31,22 @@ func initDeviceFacts(server server_svc.ServerSvc, syncSvc sync_svc.SyncSvc) {
 	if observer, ok := syncSvc.(sync_svc.AccountChannelObserver); ok {
 		observer.OnAccountChannelConnected(facts.AccountChannelConnected)
 	}
+}
+
+// selfDeps 是本机情况要从 server 出入口与同步引擎取的东西。
+func selfDeps(server server_svc.ServerSvc, syncSvc sync_svc.SyncSvc) device_facts_svc.SelfDeps {
+	deps := device_facts_svc.SelfDeps{
+		Fingerprint: func() (devicefp.Carrier, error) { return remote_device_svc.Default().DeviceFingerprint() },
+		CanUpload:   func() bool { return server.AccessToken() != "" },
+	}
+	if reporter, ok := server.(server_svc.DeviceFactsReporter); ok {
+		deps.Upload = reporter.ReportDeviceFacts
+	}
+	if snapshotter, ok := syncSvc.(sync_svc.LocalPathSnapshotter); ok {
+		deps.LocalPaths = snapshotter.ThisComputerLocalPaths
+		deps.UploadLocalPaths = snapshotter.LocalPathSnapshot
+	}
+	return deps
 }
 
 // relayDeviceFacts 经账号中继调一台设备的 device.facts(设备页「刷新」只在账号里出现的

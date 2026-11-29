@@ -69,6 +69,13 @@ type DeviceView struct {
 	DaemonOS string `json:"daemonOS,omitempty"`
 }
 
+// RemoveResult 是解除配对的结果。AgentredStillPaired 为 true:本机已经删了,但没能请那台
+// agentred 解除对这台桌面端的配对(连不上或被拒),它那边的配对与这台桌面端随各轮附带的
+// 租约要在那台机器上解除才会作废。
+type RemoveResult struct {
+	AgentredStillPaired bool `json:"agentredStillPaired"`
+}
+
 // RemoteDeviceSvc 单例接口。
 type RemoteDeviceSvc interface {
 	List(ctx context.Context) ([]*DeviceView, error)
@@ -103,7 +110,9 @@ type RemoteDeviceSvc interface {
 	// 地址、证书与钥匙串里的本地直连凭据一并清掉，行本身留着，此后按 IsRelayOnly
 	// 的收编行处理。返回本次清掉的台数。见 clear_account_direct.go。
 	ClearAccountDirect(ctx context.Context) (int, error)
-	Remove(ctx context.Context, id int64) error
+	// Remove 解除本机与一台 agentred 的配对(见 remove.go)。本机一定删;RemoveResult 说明
+	// 那台 agentred 上这台桌面端的配对是不是还在。
+	Remove(ctx context.Context, id int64) (*RemoveResult, error)
 	// ListRemoved 按指纹列出本机的移除记录（D15），每台机器一条。见 restore.go。
 	ListRemoved(ctx context.Context) ([]RemovedDevice, error)
 	// Restore 删掉一台机器的全部移除记录，让收编把仍在账号里的它请回来（D15）。见 restore.go。

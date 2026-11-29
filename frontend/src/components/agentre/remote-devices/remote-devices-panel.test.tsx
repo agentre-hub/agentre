@@ -997,21 +997,49 @@ describe("RemoteDevicesPanel", () => {
       await user.click(await screen.findByText("Unpair"));
       expect(screen.getByRole("dialog")).toBeInTheDocument();
       expect(screen.getByText("linux-srv")).toBeInTheDocument();
+      // 解除配对会先请那台 agentred 解除对这台电脑的配对,确认文案不再说它那边不会清理。
       expect(
-        screen.getByText(
-          /This desktop will clear the token and fingerprint pin/,
-        ),
+        screen.getByText(/first asks it to drop this computer's pairing/),
       ).toBeInTheDocument();
+      expect(
+        screen.queryByText(/will not be cleaned up automatically/),
+      ).not.toBeInTheDocument();
       expect(mockRemove).not.toHaveBeenCalled();
     });
 
     it("confirming the Unpair dialog removes the device", async () => {
       const user = userEvent.setup();
-      mockRemove.mockResolvedValue(undefined);
+      mockRemove.mockResolvedValue({ agentredStillPaired: false });
       await renderOneRow(user);
       await user.click(await screen.findByText("Unpair"));
       await user.click(screen.getByRole("button", { name: "Unpair" }));
       expect(mockRemove).toHaveBeenCalledWith(1);
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      expect(
+        screen.queryByText(/still holds this computer's pairing/),
+      ).not.toBeInTheDocument();
+    });
+
+    it("Given the agentred could not be reached, When unpair completes, Then the page says it still holds the pairing until it is unpaired there", async () => {
+      const user = userEvent.setup();
+      mockRemove.mockResolvedValue({ agentredStillPaired: true });
+      await renderOneRow(user);
+      await user.click(await screen.findByText("Unpair"));
+      await user.click(screen.getByRole("button", { name: "Unpair" }));
+
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      const notice = await screen.findByText(
+        /still holds this computer's pairing/,
+      );
+      expect(notice).toHaveTextContent("linux-srv");
+      await user.click(screen.getByRole("button", { name: "Close" }));
+      expect(
+        screen.queryByText(/still holds this computer's pairing/),
+      ).not.toBeInTheDocument();
     });
 
     it("cancelling the Unpair dialog does not remove the device", async () => {
@@ -1044,10 +1072,10 @@ describe("RemoteDevicesPanel", () => {
     });
 
     // B4：确认键进行态，成功才关窗；失败留窗，事实句 + 默认折叠的详情。
-    function deferred() {
-      let resolve!: () => void;
+    function deferred<T = void>() {
+      let resolve!: (v: T) => void;
       let reject!: (e: unknown) => void;
-      const promise = new Promise<void>((res, rej) => {
+      const promise = new Promise<T>((res, rej) => {
         resolve = res;
         reject = rej;
       });
@@ -1056,7 +1084,7 @@ describe("RemoteDevicesPanel", () => {
 
     it("Given unpair is in flight, Then the confirm key is pending and the dialog stays until it succeeds", async () => {
       const user = userEvent.setup();
-      const pending = deferred();
+      const pending = deferred<{ agentredStillPaired: boolean }>();
       mockRemove.mockReturnValue(pending.promise);
       await renderOneRow(user);
       await user.click(await screen.findByText("Unpair"));
@@ -1069,7 +1097,7 @@ describe("RemoteDevicesPanel", () => {
       fireEvent.click(screen.getByRole("button", { name: "Unpair" }));
       expect(mockRemove).toHaveBeenCalledTimes(1);
 
-      pending.resolve();
+      pending.resolve({ agentredStillPaired: false });
       await waitFor(() =>
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
       );

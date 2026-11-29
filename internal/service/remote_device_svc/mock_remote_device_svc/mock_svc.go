@@ -330,11 +330,12 @@ func (mr *MockRemoteDeviceSvcMockRecorder) Refresh(ctx, id any) *gomock.Call {
 }
 
 // Remove mocks base method.
-func (m *MockRemoteDeviceSvc) Remove(ctx context.Context, id int64) error {
+func (m *MockRemoteDeviceSvc) Remove(ctx context.Context, id int64) (*remote_device_svc.RemoveResult, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Remove", ctx, id)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(*remote_device_svc.RemoveResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // Remove indicates an expected call of Remove.

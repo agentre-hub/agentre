@@ -22,7 +22,7 @@ func TestRemove(t *testing.T) {
 		repo, _, _, _, svc := setupSvc(t)
 		repo.EXPECT().Get(gomock.Any(), int64(1)).Return(manualRow, nil).AnyTimes()
 		repo.EXPECT().Delete(gomock.Any(), int64(1)).Return(errors.New("db"))
-		err := svc.Remove(context.Background(), 1)
+		_, err := svc.Remove(context.Background(), 1)
 		So(err, ShouldNotBeNil)
 	})
 	Convey("happy path deletes row + token", t, func() {
@@ -31,7 +31,7 @@ func TestRemove(t *testing.T) {
 		repo.EXPECT().Delete(gomock.Any(), int64(1)).Return(nil)
 		kc.EXPECT().Delete("agentre-daemon-token-1").Return(nil)
 		w.EXPECT().Stop(int64(1))
-		err := svc.Remove(context.Background(), 1)
+		_, err := svc.Remove(context.Background(), 1)
 		So(err, ShouldBeNil)
 	})
 	// 移除不会让 watcher 报一次离线(它只是被停掉):池子必须被单独告知,否则这台设备
@@ -42,10 +42,13 @@ func TestRemove(t *testing.T) {
 		kc := mock_remote_device_svc.NewMockKeychainPort(ctrl)
 		w := mock_remote_device_svc.NewMockWatcherPort(ctrl)
 		sink := mock_remote_device_svc.NewMockDeviceOnlineSink(ctrl)
+		// 解除配对先经池子请那台 agentred 解除(remove_revoke_test.go);这里它连不上。
+		pool := mock_remote_device_svc.NewMockConnPool(ctrl)
+		pool.EXPECT().Borrow(gomock.Any(), int64(1)).Return(nil, errors.New("unreachable"))
 		svc := remote_device_svc.New(repo, mock_remote_device_svc.NewMockDaemonDialPort(ctrl), kc, struct {
 			remote_device_svc.ConnPool
 			remote_device_svc.DeviceOnlineSink
-		}{DeviceOnlineSink: sink})
+		}{ConnPool: pool, DeviceOnlineSink: sink})
 		svc.SetWatcher(w)
 		repo.EXPECT().Get(gomock.Any(), int64(1)).Return(manualRow, nil).AnyTimes()
 		repo.EXPECT().Delete(gomock.Any(), int64(1)).Return(nil)
@@ -53,7 +56,8 @@ func TestRemove(t *testing.T) {
 		w.EXPECT().Stop(int64(1))
 		sink.EXPECT().SetDeviceOnline(int64(1), false)
 
-		So(svc.Remove(context.Background(), 1), ShouldBeNil)
+		_, err := svc.Remove(context.Background(), 1)
+		So(err, ShouldBeNil)
 	})
 	Convey("keychain delete failure does not error (logged)", t, func() {
 		repo, _, kc, w, svc := setupSvc(t)
@@ -61,7 +65,7 @@ func TestRemove(t *testing.T) {
 		repo.EXPECT().Delete(gomock.Any(), int64(1)).Return(nil)
 		kc.EXPECT().Delete("agentre-daemon-token-1").Return(errors.New("kc down"))
 		w.EXPECT().Stop(int64(1))
-		err := svc.Remove(context.Background(), 1)
+		_, err := svc.Remove(context.Background(), 1)
 		So(err, ShouldBeNil)
 	})
 
@@ -81,7 +85,7 @@ func TestRemove(t *testing.T) {
 		kc.EXPECT().Delete("agentre-daemon-token-3").Return(nil)
 		w.EXPECT().Stop(int64(3))
 
-		err := svc.Remove(context.Background(), 3)
+		_, err := svc.Remove(context.Background(), 3)
 		So(err, ShouldBeNil)
 	})
 
@@ -93,7 +97,7 @@ func TestRemove(t *testing.T) {
 		repo.EXPECT().ClearAccountDirect(gomock.Any(), int64(3)).Return(errors.New("db"))
 		// 没有 Delete EXPECT：清不掉就不留一块带着地址与证书的墓碑。
 
-		err := svc.Remove(context.Background(), 3)
+		_, err := svc.Remove(context.Background(), 3)
 		So(err, ShouldNotBeNil)
 	})
 
@@ -101,7 +105,7 @@ func TestRemove(t *testing.T) {
 		repo, _, _, _, svc := setupSvc(t)
 		repo.EXPECT().Get(gomock.Any(), int64(3)).Return(nil, errors.New("db"))
 
-		err := svc.Remove(context.Background(), 3)
+		_, err := svc.Remove(context.Background(), 3)
 		So(err, ShouldNotBeNil)
 	})
 }

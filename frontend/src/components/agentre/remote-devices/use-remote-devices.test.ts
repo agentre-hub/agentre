@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
 
 vi.mock("../../../../wailsjs/go/app/App", () => ({
@@ -636,5 +636,81 @@ describe("useRemoteDevices", () => {
     });
     expect(result.current.devices).toHaveLength(1);
     expect(result.current.devices[0].lan?.id).toBe(1);
+  });
+});
+
+// 账号设备集合在别处变化(一台已配对的 agentred 登录到同一个账号)时没有事件到前端:
+// 设备页开着、账号清单已知时按间隔重拉,不必等用户切走窗口再切回。
+describe("useRemoteDevices account list refresh while the page is open", () => {
+  const setVisibility = (state: DocumentVisibilityState) => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => state,
+    });
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    setVisibility("visible");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    setVisibility("visible");
+  });
+
+  it("Given a paired agentred not yet in the account list, When it logs into the account, Then its row stops saying signed out without a focus event", async () => {
+    mockList.mockResolvedValue([lanDevice()]);
+    mockServerList.mockReset();
+    mockServerList.mockResolvedValueOnce([]);
+    mockServerList.mockResolvedValue([accountDevice()]);
+
+    const { result } = renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(result.current.loadState).toBe("ready"));
+    expect(result.current.devices[0].signedOut).toBe(true);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    await waitFor(() =>
+      expect(result.current.devices[0].signedOut).toBe(false),
+    );
+  });
+
+  it("Given the window is hidden, Then it does not poll, and becoming visible again reloads", async () => {
+    mockList.mockResolvedValue([lanDevice()]);
+    mockServerList.mockReset();
+    mockServerList.mockResolvedValue([]);
+
+    const { result } = renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(result.current.loadState).toBe("ready"));
+    const calls = mockServerList.mock.calls.length;
+
+    setVisibility("hidden");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(90_000);
+    });
+    expect(mockServerList).toHaveBeenCalledTimes(calls);
+
+    setVisibility("visible");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() =>
+      expect(mockServerList).toHaveBeenCalledTimes(calls + 1),
+    );
+  });
+
+  it("Given the account list is unknown (not logged in), Then it does not poll", async () => {
+    mockList.mockResolvedValue([lanDevice()]);
+
+    const { result } = renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(result.current.loadState).toBe("ready"));
+    const calls = mockServerList.mock.calls.length;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(90_000);
+    });
+    expect(mockServerList).toHaveBeenCalledTimes(calls);
   });
 });

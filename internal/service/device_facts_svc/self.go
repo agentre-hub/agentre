@@ -19,8 +19,12 @@ import (
 type SelfDeps struct {
 	// Fingerprint 本机设备指纹(CLI 路径覆盖按它取)。
 	Fingerprint func() (devicefp.Carrier, error)
-	// LocalPaths 本机项目路径快照(sync_svc.LocalPathSnapshotter);nil = 不报。
+	// LocalPaths 这台电脑显示自己的项目路径(sync_svc.LocalPathSnapshotter 的
+	// ThisComputerLocalPaths,未登录时也在);nil = 不带。
 	LocalPaths func(ctx context.Context) ([]syncwire.LocalPathItem, error)
+	// UploadLocalPaths 报给 server 的那份项目路径(LocalPathSnapshot:账号的换账号边界,
+	// 未登录时为空)。上报一律换上这一份,nil = 上报不带任何路径。
+	UploadLocalPaths func(ctx context.Context) ([]syncwire.LocalPathItem, error)
 	// Upload 把情况报给账号 server(server_svc.DeviceFactsReporter);nil = 不报。
 	Upload func(ctx context.Context, report *syncwire.DeviceFactsReport) error
 	// CanUpload 此刻登录了账号、报得了;nil = 总是报得了。
@@ -53,9 +57,33 @@ func NewSelfReporter(deps SelfDeps) *devicefacts.Reporter {
 		func(ctx context.Context) (syncwire.DeviceFactsReport, error) {
 			return devicefacts.Collect(ctx, sources)
 		},
-		deps.Upload,
+		accountScopedUpload(deps.Upload, deps.UploadLocalPaths),
 		devicefacts.WithUploadGate(deps.CanUpload),
 	)
+}
+
+// accountScopedUpload 让报给 server 的那份情况只带账号那一份项目路径:显示用的那份未登录
+// 时也有本机全部路径,登录那一刻采到的旧情况若原样上报,上一个账号的路径就进了新账号。
+// 换路径就在上报这一处,不靠采集与上报之间不发生登录。upload 为 nil 时仍是不上报。
+func accountScopedUpload(
+	upload func(ctx context.Context, report *syncwire.DeviceFactsReport) error,
+	uploadPaths func(ctx context.Context) ([]syncwire.LocalPathItem, error),
+) func(ctx context.Context, report *syncwire.DeviceFactsReport) error {
+	if upload == nil {
+		return nil
+	}
+	return func(ctx context.Context, report *syncwire.DeviceFactsReport) error {
+		out := *report
+		out.LocalPaths = []syncwire.LocalPathItem{}
+		if uploadPaths != nil {
+			paths, err := uploadPaths(ctx)
+			if err != nil {
+				return err
+			}
+			out.LocalPaths = append(out.LocalPaths, paths...)
+		}
+		return upload(ctx, &out)
+	}
 }
 
 // selfEngines 账号下的活引擎配置。还没有同步标识的配置在别的设备与 server 上无从对应,

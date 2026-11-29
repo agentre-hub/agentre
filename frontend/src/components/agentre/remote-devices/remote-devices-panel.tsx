@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, CircleCheck, Plus } from "lucide-react";
+import { ArrowRight, CircleCheck, Plus, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -153,6 +153,8 @@ export function RemoteDevicesPanel({
     id: number;
     draft: string;
   } | null>(null);
+  // 解除配对没能连上那台 agentred 时,记下它的名字,在页上说清它那边还留着配对。
+  const [stillPairedName, setStillPairedName] = useState<string | null>(null);
   const removeWrite = useDialogWrite();
   const renameWrite = useDialogWrite();
   const openRemove = (device: DeviceView) => {
@@ -171,8 +173,12 @@ export function RemoteDevicesPanel({
   };
   const confirmRemove = async () => {
     if (!removeFor) return;
-    const { id } = removeFor;
-    if (await removeWrite.run(() => remove(id))) setRemoveFor(null);
+    const { id, name } = removeFor;
+    const removed = await removeWrite.run(async () => {
+      const { agentredStillPaired } = await remove(id);
+      setStillPairedName(agentredStillPaired ? name : null);
+    });
+    if (removed) setRemoveFor(null);
   };
   const confirmRename = async () => {
     if (!renameFor) return;
@@ -376,6 +382,27 @@ export function RemoteDevicesPanel({
             <Button type="button" size="sm" onClick={onOpenAgentBackends}>
               {t("remoteDevices.onboarding.complete.action")}
               <ArrowRight data-icon="inline-end" aria-hidden="true" />
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {stillPairedName !== null ? (
+        <Alert>
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+            <span>
+              {t("remoteDevices.actions.removeAgentredStillPaired", {
+                name: stillPairedName,
+              })}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setStillPairedName(null)}
+            >
+              {t("common.close")}
             </Button>
           </AlertDescription>
         </Alert>

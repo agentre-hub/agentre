@@ -164,9 +164,9 @@ type stubRemoteDeviceSvc struct {
 	removed int64
 }
 
-func (s *stubRemoteDeviceSvc) Remove(_ context.Context, id int64) error {
+func (s *stubRemoteDeviceSvc) Remove(_ context.Context, id int64) (*remote_device_svc.RemoveResult, error) {
 	s.removed = id
-	return nil
+	return &remote_device_svc.RemoveResult{}, nil
 }
 
 // Given 一台设备上的转发正开着, When 用户把这台设备**解除配对**, Then 它那条专属
@@ -190,7 +190,8 @@ func TestRemoteDeviceRemoveClosesThatDevicesForwardListeners(t *testing.T) {
 	kept, err := a.PortForwardOpen("8", "21")
 	require.NoError(t, err)
 
-	require.NoError(t, a.RemoteDeviceRemove(7))
+	_, err = a.RemoteDeviceRemove(7)
+	require.NoError(t, err)
 
 	requireListenerGone(t, doomed)
 	assert.True(t, listenerAlive(t, kept),

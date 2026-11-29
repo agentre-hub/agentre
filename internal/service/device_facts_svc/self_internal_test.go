@@ -16,6 +16,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo/mock_device_pref_repo"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -77,6 +78,43 @@ func TestSelfCLIOverrides(t *testing.T) {
 		Convey("Given 读不出覆盖, Then 按没有覆盖走 PATH", func() {
 			repo.EXPECT().List(gomock.Any()).Return(nil, errors.New("db down"))
 			So(selfCLIOverrides(ctx, self), ShouldBeEmpty)
+		})
+	})
+}
+
+func TestAccountScopedUpload(t *testing.T) {
+	Convey("上报给 server 的项目路径只取账号那一份,不论这一份情况里显示的是什么", t, func() {
+		ctx := context.Background()
+		var sent *syncwire.DeviceFactsReport
+		upload := func(_ context.Context, r *syncwire.DeviceFactsReport) error { sent = r; return nil }
+		shown := syncwire.DeviceFactsReport{LocalPaths: []syncwire.LocalPathItem{
+			{ProjectSyncID: "mine", Path: "/Users/me/mine"},
+			{ProjectSyncID: "earlier-account", Path: "/Users/me/earlier"},
+		}}
+
+		Convey("Given 账号那一份只有本账号的行, Then 只报它们,显示用的那份不被改动", func() {
+			scoped := accountScopedUpload(upload, func(context.Context) ([]syncwire.LocalPathItem, error) {
+				return []syncwire.LocalPathItem{{ProjectSyncID: "mine", Path: "/Users/me/mine"}}, nil
+			})
+			So(scoped(ctx, &shown), ShouldBeNil)
+			So(sent.LocalPaths, ShouldResemble, []syncwire.LocalPathItem{{ProjectSyncID: "mine", Path: "/Users/me/mine"}})
+			So(shown.LocalPaths, ShouldHaveLength, 2)
+		})
+		Convey("Given 没有账号那一份的来源, Then 一条路径都不报", func() {
+			So(accountScopedUpload(upload, nil)(ctx, &shown), ShouldBeNil)
+			So(sent.LocalPaths, ShouldBeEmpty)
+			So(sent.LocalPaths, ShouldNotBeNil)
+		})
+		Convey("Given 读不出账号那一份, Then 不报并交回错误", func() {
+			sent = nil
+			err := accountScopedUpload(upload, func(context.Context) ([]syncwire.LocalPathItem, error) {
+				return nil, errors.New("db down")
+			})(ctx, &shown)
+			So(err, ShouldNotBeNil)
+			So(sent, ShouldBeNil)
+		})
+		Convey("Given 宿主不上报, Then 仍是不上报", func() {
+			So(accountScopedUpload(nil, nil), ShouldBeNil)
 		})
 	})
 }

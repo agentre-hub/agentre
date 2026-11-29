@@ -183,6 +183,13 @@ type StateEvent = {
 
 const EVENT_NAME = "remote.device.state";
 
+/**
+ * 账号清单已知、窗口可见时重拉一次的间隔。账号设备集合在别处变化(一台已配对的 agentred
+ * 登录到同一个账号、上线)时桌面端没有事件交到前端,不重拉的话那一行会一直停在「未登录
+ * 账号」,直到用户切走窗口再切回。
+ */
+export const ACCOUNT_LIST_POLL_MS = 20_000;
+
 export type RemoteDevicesLoadState = "loading" | "error" | "ready";
 
 export function useRemoteDevices() {
@@ -290,11 +297,27 @@ export function useRemoteDevices() {
       void reload().catch(() => {});
     };
     window.addEventListener("focus", onFocus);
+    // 切回可见与聚焦是同一件事:窗口被盖住期间错过的变化,一露面就补上。
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void reload().catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       off?.();
       window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [reload]);
+
+  // 未登录(清单未知)时账号那一侧没有可变的东西,不轮询;窗口不可见时也不轮询。
+  useEffect(() => {
+    if (!account.known) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void reload().catch(() => {});
+    }, ACCOUNT_LIST_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [account.known, reload]);
 
   return {
     devices,
@@ -306,9 +329,14 @@ export function useRemoteDevices() {
       await RemoteDeviceAdd(req);
       await reload();
     },
+    /**
+     * 解除配对。本机一定删;交回的 agentredStillPaired 说明那台 agentred 连不上或拒绝了,
+     * 它那边仍留着这台电脑的配对。
+     */
     remove: async (id: number) => {
-      await RemoteDeviceRemove(id);
+      const result = await RemoteDeviceRemove(id);
       await reload();
+      return { agentredStillPaired: result?.agentredStillPaired ?? false };
     },
     restore: async (fingerprint: string) => {
       await RemoteDeviceRestore(fingerprint);
