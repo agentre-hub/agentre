@@ -1045,7 +1045,8 @@ func TestPrompt_PermissionClientSilentDeniesOnCancel(t *testing.T) {
 		t.Fatalf("cancel: %v", err)
 	}
 	select {
-	case <-done:
+	case err := <-done:
+		_ = err
 	case <-time.After(3 * time.Second):
 		t.Fatal("prompt hung after cancel with a silent permission client")
 	}

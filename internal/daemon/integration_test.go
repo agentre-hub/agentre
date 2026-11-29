@@ -126,7 +126,8 @@ const daemonStopWait = 30 * time.Second
 func awaitDaemonStopped(t *testing.T, stopped <-chan error) {
 	t.Helper()
 	select {
-	case <-stopped:
+	case err := <-stopped:
+		_ = err
 	case <-time.After(daemonStopWait):
 		t.Errorf("daemon 在 %s 内没有退出:它会活着进入后面的用例,那里的失败与它们自己无关", daemonStopWait)
 	}

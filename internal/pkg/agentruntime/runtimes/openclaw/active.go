@@ -117,7 +117,8 @@ func (a *activeTurn) consume() {
 			a.reconcileApprovals()
 			a.reconcileQuestions()
 			a.reconcile(reconcileFramesLost)
-		case <-a.client.Errors():
+		case err := <-a.client.Errors():
+			_ = err
 			// A transport error is not terminal. Client reconnects; Ready then
 			// triggers agent.wait. Never resubmit the user message here.
 		case <-abortRequested:

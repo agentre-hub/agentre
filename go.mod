@@ -1,6 +1,6 @@
 module github.com/agentre-hub/agentre
 
-go 1.26.0
+go 1.27.4
 
 require (
 	github.com/DATA-DOG/go-sqlmock v1.5.2

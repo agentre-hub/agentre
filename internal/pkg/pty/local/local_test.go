@@ -196,7 +196,8 @@ func TestLocalBackend_GivenShellWaitsForStubbornChild_WhenHandleCloses_ThenProce
 		_ = syscall.Kill(childPID, syscall.SIGKILL)
 		_ = syscall.Kill(shellPID, syscall.SIGKILL)
 		select {
-		case <-closeReturned:
+		case err := <-closeReturned:
+			_ = err
 		case <-time.After(time.Second):
 		}
 		t.Fatal("Close did not return within one second while the shell waited for its child")

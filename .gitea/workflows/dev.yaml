@@ -28,8 +28,8 @@ env:
   DEPLOY_PORT: ${{ secrets.DEV_SSH_PORT && secrets.DEV_SSH_PORT || '22' }}
   DEPLOY_DIR: ${{ secrets.DEV_AGENTRED_DIR && secrets.DEV_AGENTRED_DIR || '/srv/agentred-dev' }}
   # 目标机拉不到 docker.io（实测 registry-1.docker.io 直接 EOF），走可达的镜像源。
-  # Dockerfile 里的默认值保持上游正确，这个覆盖只属于本网络
-  RUNTIME_IMAGE: ${{ secrets.RUNTIME_IMAGE && secrets.RUNTIME_IMAGE || 'docker.m.daocloud.io/library/node:24-bookworm-slim' }}
+  # Dockerfile 里的默认值保持上游正确，这个覆盖只属于本网络；版本跟随 Dockerfile 的 RUNTIME_IMAGE 默认值
+  RUNTIME_IMAGE: ${{ secrets.RUNTIME_IMAGE && secrets.RUNTIME_IMAGE || 'docker.m.daocloud.io/library/node:26-bookworm-slim' }}
 
 jobs:
   deploy:
@@ -40,7 +40,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.26'
+          go-version-file: go.mod
           cache-dependency-path: go.sum
 
       - name: Set outputs

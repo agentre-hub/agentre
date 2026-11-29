@@ -11,10 +11,10 @@
 # CLI 的二进制来自镜像，CLI 的配置来自挂载(见 docker-compose.yml)。升级 CLI 靠改
 # 这里的默认版本重新发版，不靠改宿主——同一个 commit 两次构建出的环境要一样。
 
-ARG GO_IMAGE=golang:1.26-alpine
+ARG GO_IMAGE=golang:1.27-alpine
 # 运行段必须是 glibc：claude 不是 npm 包，是动态链接 /lib64/ld-linux-x86-64.so.2
 # 的原生 ELF，musl 的 alpine 上跑不起来。node 则是 codex/pi 的运行时。
-ARG RUNTIME_IMAGE=node:24-bookworm-slim
+ARG RUNTIME_IMAGE=node:26-bookworm-slim
 
 # ── 运行底座：三个 CLI 与运行期依赖 ────────────────────────────────────
 # 单独成段，让「从源码构建」和「拿现成二进制打」共用同一批层。版本 arg 不变时

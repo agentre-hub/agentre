@@ -3518,7 +3518,8 @@ func TestRuntime_PiAbortBoundsWaitForClaimedTerminalNotification(t *testing.T) {
 			"terminal delivery already owns finalization, but Abort must still have an internal bound")
 	case <-time.After(3 * time.Second):
 		close(notif.allow)
-		<-abortErrC
+		err := <-abortErrC
+		_ = err
 		t.Fatal("Abort waited without an internal bound for the claimed terminal notification")
 	}
 	close(notif.allow)
