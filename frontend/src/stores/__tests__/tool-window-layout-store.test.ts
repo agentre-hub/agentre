@@ -305,6 +305,16 @@ describe("tool-window-layout-store", () => {
       expect(shownWindows()).toEqual([]);
     });
 
+    it("Given 全新安装、没动过布局只切过「变更」的显示方式, When 重启读回, Then 仍是默认布局，不当成从旧侧栏升级", async () => {
+      // 偏好与旧侧栏共用一个持久化键；这时布局键还没写过。
+      useChatSidebarStore.getState().setChangesView("list");
+      expect(localStorage.getItem(LEGACY_KEY)).not.toBeNull();
+      expect(localStorage.getItem(TOOL_WINDOW_LAYOUT_KEY)).toBeNull();
+
+      await rehydrate();
+      expect(shownWindows()).toEqual(["changes", "directory"]);
+    });
+
     it("Given 已有新布局, When 读回, Then 旧侧栏状态被忽略", async () => {
       persistLayout({
         slotOf: DEFAULT_TOOL_WINDOW_SLOTS,
