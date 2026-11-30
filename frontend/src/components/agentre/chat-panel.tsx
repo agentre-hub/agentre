@@ -475,17 +475,6 @@ function ChatPanel({
   const activeDeviceName =
     session?.deviceName ??
     (newSessionTarget ? newSessionTarget.deviceName : "");
-  // 新会话的设备要等设备芯片算出来才知道：在那之前不取配额，免得把本机配额画到一个
-  // 实际会派到远端的新会话上。
-  const newSessionDeviceUnknown =
-    sessionId === 0 && !session && newSessionTarget === undefined;
-  const quotaDeviceKey =
-    activeBackendType === "claudecode" && !newSessionDeviceUnknown
-      ? activeDeviceID
-        ? `remote:${activeDeviceID}`
-        : "local"
-      : "";
-  const quotaUsage = useCCUsage(quotaDeviceKey);
   const quotaDeviceLabel = activeDeviceID
     ? activeDeviceName || `device #${activeDeviceID}`
     : t("chatPanel.localDevice");
@@ -920,7 +909,8 @@ function ChatPanel({
   // 看板「开始会话」的种子：输入框预填一次（不发送），模型目标在生效后端落定后预选
   // 一次——后端落定前预选会被 pill 随后端类型变化的重置抹掉。
   const seedTextAppliedRef = React.useRef<NewSessionSeed | null>(null);
-  const seedModelAppliedRef = React.useRef<NewSessionSeed | null>(null);
+  const [seedModelApplied, setSeedModelApplied] =
+    React.useState<NewSessionSeed | null>(null);
   const setProviderTarget = providerPill.setTarget;
   React.useEffect(() => {
     if (!newSessionSeed || sessionId > 0) return;
@@ -929,19 +919,50 @@ function ChatPanel({
       if (newSessionSeed.text)
         composerRef.current?.appendDraft(newSessionSeed.text);
     }
-    if (seedModelAppliedRef.current === newSessionSeed) return;
-    if (!newSessionSeed.providerKey) {
-      seedModelAppliedRef.current = newSessionSeed;
+    if (seedModelApplied === newSessionSeed || !newSessionSeed.providerKey) {
       return;
     }
     // 派发结果（所用引擎配置的运行时）落定后再预选，否则会被 pill 随后端类型变化的重置抹掉。
     if (!newSessionTarget) return;
-    seedModelAppliedRef.current = newSessionSeed;
+    setSeedModelApplied(newSessionSeed);
     setProviderTarget({
       providerKey: newSessionSeed.providerKey,
       modelKey: newSessionSeed.modelKey ?? "",
     });
-  }, [newSessionSeed, sessionId, newSessionTarget, setProviderTarget]);
+  }, [
+    newSessionSeed,
+    seedModelApplied,
+    sessionId,
+    newSessionTarget,
+    setProviderTarget,
+  ]);
+
+  // Claude 配额只描述下一轮会用 Claude 账号登录的那次运行：claudecode 且没有供应商。
+  // 供应商取 providerPill 已经算好的 effectiveKey（会话 override > 引擎绑定，新会话再
+  // 叠加瞬态选择），这里不另写一套优先级。轮中改供应商只影响下一轮
+  // （SetChatSessionModelTarget），所以跟用户眼前选中的那一项走。
+  const newSessionRouteUnknown =
+    sessionId === 0 &&
+    (newSessionTarget === undefined ||
+      newSessionTarget === null ||
+      newSessionTargetPending);
+  // 看板种子点名了供应商：pill 还没把种子应用上时，不能先按 CLI 登录取一次配额。
+  const seedProviderPending =
+    sessionId === 0 &&
+    Boolean(newSessionSeed?.providerKey) &&
+    seedModelApplied !== newSessionSeed;
+  const quotaRouteKnown =
+    sessionId > 0 ? Boolean(session) : !newSessionRouteUnknown;
+  const quotaDeviceKey =
+    quotaRouteKnown &&
+    !seedProviderPending &&
+    activeBackendType === "claudecode" &&
+    providerPill.effectiveKey === ""
+      ? activeDeviceID
+        ? `remote:${activeDeviceID}`
+        : "local"
+      : "";
+  const quotaUsage = useCCUsage(quotaDeviceKey);
   const stableProviderPill = useShallowStable(providerPill);
   const stableReasoningEffortPill = useShallowStable(reasoningEffortPill);
   const queuedItems = currentQueued ?? EMPTY_QUEUED;
@@ -996,7 +1017,9 @@ function ChatPanel({
   const composerTrailingControls = React.useMemo(
     () => (
       <>
-        <QuotaMeter data={quotaUsage} deviceLabel={quotaDeviceLabel} />
+        {quotaDeviceKey ? (
+          <QuotaMeter data={quotaUsage} deviceLabel={quotaDeviceLabel} />
+        ) : null}
         {composerContextUsage && composerContextUsage.max > 0 ? (
           <ContextMeter
             used={composerContextUsage.used}
@@ -1013,6 +1036,7 @@ function ChatPanel({
     ),
     [
       composerContextUsage,
+      quotaDeviceKey,
       quotaDeviceLabel,
       quotaUsage,
       stableReasoningEffortPill,

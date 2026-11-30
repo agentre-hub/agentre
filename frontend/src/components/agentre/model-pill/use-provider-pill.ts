@@ -293,10 +293,21 @@ export function useProviderPill({
   // 会话切换（sessionId 变化）、agent 切换（backendType 变化，新建会话场景）、或
   // 持久化选择被外部改写（切换成功回填 / 另一处 reload）时，把显示值同步回 DB 当前
   // 值：新建会话固定是空串；已有会话取 persistedProviderKey/persistedModelKey。
-  React.useEffect(() => {
+  //
+  // 在渲染时就同步，不放进 effect：effect 晚一次提交，那一帧画的还是上一条会话的供应商
+  // （Claude 配额也会跟着闪一下）。
+  const source = JSON.stringify([
+    sessionId,
+    backendType,
+    persistedProviderKey ?? "",
+    persistedModelKey ?? "",
+  ]);
+  const [syncedSource, setSyncedSource] = React.useState(source);
+  if (syncedSource !== source) {
+    setSyncedSource(source);
     setProviderKeyState(persistedProviderKey ?? "");
     setModelKeyState(persistedModelKey ?? "");
-  }, [sessionId, backendType, persistedProviderKey, persistedModelKey]);
+  }
   // 换了会话 / 后端，上一处的切换失败不再相干。
   React.useEffect(() => {
     setSwitchError(null);

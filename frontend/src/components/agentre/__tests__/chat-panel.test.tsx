@@ -227,14 +227,21 @@ vi.mock("@/hooks/use-chat-session", () => ({
 // 派给了 ChatComposer。返回值固定 undefined(未首探), 测试只关心 key 路由。
 const ccUsageMock = vi.hoisted(() => ({
   calls: [] as string[],
+  committed: [] as string[],
 }));
 
-vi.mock("@/hooks/use-cc-usage", () => ({
-  useCCUsage: (deviceKey: string) => {
-    ccUsageMock.calls.push(deviceKey);
-    return undefined;
-  },
-}));
+vi.mock("@/hooks/use-cc-usage", async () => {
+  const React = await import("react");
+  return {
+    useCCUsage: (deviceKey: string) => {
+      ccUsageMock.calls.push(deviceKey);
+      React.useLayoutEffect(() => {
+        ccUsageMock.committed.push(deviceKey);
+      });
+      return undefined;
+    },
+  };
+});
 
 // ── child component mocks ──────────────────────────────────────────────────
 
@@ -545,6 +552,7 @@ function resetStore() {
   componentMocks.cycleMode.mockClear();
   componentMocks.setMode.mockClear();
   ccUsageMock.calls.length = 0;
+  ccUsageMock.committed.length = 0;
   appMocks.SendChatMessage.mockReset();
   appMocks.PeerRunFresh.mockReset();
   appMocks.ListLLMModels.mockReset();
@@ -3475,6 +3483,351 @@ describe("ChatPanel · 新对话 QuotaMeter 路由", () => {
       />,
     );
     expect(ccUsageMock.calls).toContain("local");
+  });
+});
+
+// Claude 配额只在这次运行使用 Claude 账号登录（claudecode 且没有供应商）时出现。
+describe("ChatPanel · Claude 配额只跟随 Claude 账号登录", () => {
+  const PROVIDER = {
+    id: 11,
+    providerKey: "acme-anthropic",
+    name: "Acme Claude",
+    type: "anthropic",
+    enabled: true,
+    defaultModelKey: "",
+    model: "claude-sonnet-4-5",
+  };
+
+  function renderExisting(overrides: Record<string, unknown>) {
+    resetStore();
+    mockSessionStore.session = makeSession({
+      id: 42,
+      backendType: "claudecode",
+      ...overrides,
+    });
+    return render(<ChatPanel sessionId={42} />);
+  }
+
+  function renderNew(
+    target: Record<string, unknown> | null,
+    agent: Record<string, unknown> = {},
+  ) {
+    resetStore();
+    mockSessionStore.session = null;
+    componentMocks.effectiveExecTarget = target as never;
+    appMocks.ListLLMProviders.mockResolvedValue({ items: [PROVIDER] });
+    return render(
+      <ChatPanel
+        sessionId={0}
+        newSessionAgent={
+          {
+            id: 7,
+            name: "Eng",
+            agentBackendId: 1,
+            backendType: "claudecode",
+            llmProviderKey: "",
+            ...agent,
+          } as never
+        }
+      />,
+    );
+  }
+
+  function lastQuotaKey() {
+    return ccUsageMock.calls.at(-1);
+  }
+
+  /** 真正提交上屏的那些 key：渲染途中就被丢掉、没有提交的不算。 */
+  function committedQuotaKeys() {
+    return ccUsageMock.committed;
+  }
+
+  it("Given 已有 claudecode 会话没有供应商, When 面板渲染, Then 取该设备的 Claude 配额", async () => {
+    renderExisting({ agentProviderKey: "", providerKey: "" });
+    await waitFor(() => expect(lastQuotaKey()).toBe("local"));
+    expect(screen.getByTestId("quota-meter")).toBeInTheDocument();
+  });
+
+  it("Given 上一条会话用账号登录, When 切到用供应商的会话, Then 一帧都不按账号登录画", async () => {
+    appMocks.ListLLMProviders.mockResolvedValue({ items: [PROVIDER] });
+    const view = renderExisting({ agentProviderKey: "", providerKey: "" });
+    expect(await screen.findByTestId("quota-meter")).toBeInTheDocument();
+
+    ccUsageMock.committed.length = 0;
+    mockSessionStore.session = makeSession({
+      id: 43,
+      backendType: "claudecode",
+      agentProviderKey: "",
+      providerKey: "acme-anthropic",
+    });
+    view.rerender(<ChatPanel sessionId={43} />);
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+    expect(committedQuotaKeys().length).toBeGreaterThan(0);
+    expect(committedQuotaKeys()).not.toContain("local");
+  });
+
+  it("Given 会话还没加载, When 加载出来发现用供应商, Then 一帧都不按账号登录画", async () => {
+    appMocks.ListLLMProviders.mockResolvedValue({ items: [PROVIDER] });
+    resetStore();
+    mockSessionStore.session = null;
+    const view = render(<ChatPanel sessionId={42} />);
+    ccUsageMock.committed.length = 0;
+    mockSessionStore.session = makeSession({
+      id: 42,
+      backendType: "claudecode",
+      agentProviderKey: "",
+      providerKey: "acme-anthropic",
+    });
+    view.rerender(<ChatPanel sessionId={42} />);
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+    expect(committedQuotaKeys()).not.toContain("local");
+  });
+
+  it("Given 草稿刚变成会话、会话还没加载, When 面板渲染, Then 不拿草稿的后端当成账号登录", async () => {
+    resetStore();
+    mockSessionStore.session = null;
+    render(
+      <ChatPanel
+        sessionId={42}
+        newSessionAgent={
+          { id: 7, name: "Eng", backendType: "claudecode" } as never
+        }
+      />,
+    );
+    await screen.findByTestId("provider-pill");
+    expect(committedQuotaKeys()).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+  });
+
+  it("Given 引擎绑定了供应商, When 面板渲染, Then 不显示也不取配额", async () => {
+    appMocks.ListLLMProviders.mockResolvedValue({ items: [PROVIDER] });
+    renderExisting({ agentProviderKey: "acme-anthropic", providerKey: "" });
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-pill")).toHaveTextContent(
+        "Acme Claude",
+      ),
+    );
+    expect(ccUsageMock.calls).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+    expect(ccUsageMock.calls.every((key) => key === "")).toBe(true);
+  });
+
+  it("Given 会话自己选了供应商, When 面板渲染, Then 不显示也不取配额", async () => {
+    appMocks.ListLLMProviders.mockResolvedValue({ items: [PROVIDER] });
+    renderExisting({ agentProviderKey: "", providerKey: "acme-anthropic" });
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-pill")).toHaveTextContent(
+        "Acme Claude",
+      ),
+    );
+    expect(ccUsageMock.calls).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+  });
+
+  it("Given 新会话的引擎配置绑定供应商, When 面板渲染, Then 不显示也不取配额", async () => {
+    const view = renderNew({
+      kind: "local",
+      deviceId: "",
+      deviceName: "",
+      backendType: "claudecode",
+      llmProviderKey: "acme-anthropic",
+      engineProfileId: 1,
+      memberEngineProfileId: 1,
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-pill")).toHaveTextContent(
+        "Acme Claude",
+      ),
+    );
+    expect(ccUsageMock.calls).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+    view.unmount();
+  });
+
+  it("Given 非 claudecode 会话没有供应商, When 面板渲染, Then 不显示也不取配额", async () => {
+    renderExisting({
+      backendType: "codex",
+      agentProviderKey: "",
+      providerKey: "",
+    });
+    await screen.findByTestId("provider-pill");
+    expect(ccUsageMock.calls).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+    expect(ccUsageMock.calls.every((key) => key === "")).toBe(true);
+  });
+
+  it("Given 新会话的设备还没算出来, When 面板渲染, Then 不显示也不取配额", async () => {
+    renderNew(null);
+    await screen.findByTestId("provider-pill");
+    expect(ccUsageMock.calls).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+    expect(ccUsageMock.calls.every((key) => key === "")).toBe(true);
+  });
+
+  it("Given 新会话还没选中任何设备, When 面板渲染, Then 不显示也不取配额", async () => {
+    resetStore();
+    mockSessionStore.session = null;
+    componentMocks.newSessionNoDevice = true;
+    render(
+      <ChatPanel
+        sessionId={0}
+        newSessionAgent={
+          { id: 7, name: "Eng", backendType: "claudecode" } as never
+        }
+      />,
+    );
+    await screen.findByTestId("provider-pill");
+    expect(ccUsageMock.calls).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+  });
+
+  it("Given 看板种子点名了供应商, When 新会话打开, Then 首次渲染就不取 Claude 配额", async () => {
+    resetStore();
+    mockSessionStore.session = null;
+    componentMocks.effectiveExecTarget = {
+      kind: "local",
+      deviceId: "",
+      deviceName: "",
+      backendType: "claudecode",
+      llmProviderKey: "",
+      engineProfileId: 1,
+      memberEngineProfileId: 1,
+    };
+    appMocks.ListLLMProviders.mockResolvedValue({ items: [PROVIDER] });
+    render(
+      <ChatPanel
+        sessionId={0}
+        newSessionAgent={
+          {
+            id: 7,
+            name: "Eng",
+            agentBackendId: 1,
+            backendType: "claudecode",
+            llmProviderKey: "",
+          } as never
+        }
+        newSessionSeed={
+          {
+            text: "t",
+            providerKey: "acme-anthropic",
+            modelKey: "claude-sonnet-4-5",
+          } as never
+        }
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-pill")).not.toHaveTextContent(
+        "CLI login state",
+      ),
+    );
+    expect(ccUsageMock.calls).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+  });
+
+  it("Given 账号登录的会话选了供应商, When 切换完成, Then 配额隐藏", async () => {
+    appMocks.ListLLMProviders.mockResolvedValue({ items: [PROVIDER] });
+    renderExisting({ agentProviderKey: "", providerKey: "" });
+    await waitFor(() => expect(lastQuotaKey()).toBe("local"));
+
+    const pill = await screen.findByTestId("provider-pill");
+    await waitFor(() => expect(pill).not.toBeDisabled());
+    const user = userEvent.setup();
+    await user.click(pill);
+    await user.click(
+      within(screen.getByRole("listbox")).getByRole("option", {
+        name: /Follow this provider's default/,
+      }),
+    );
+    await waitFor(() => expect(lastQuotaKey()).toBe(""));
+    await waitFor(() => expect(pill).not.toBeDisabled());
+  });
+
+  it("Given 会话本来选了供应商, When 改回 CLI 登录, Then 配额立即出现", async () => {
+    appMocks.ListLLMProviders.mockResolvedValue({ items: [PROVIDER] });
+    renderExisting({ agentProviderKey: "", providerKey: "acme-anthropic" });
+    const pill = await screen.findByTestId("provider-pill");
+    await waitFor(() => expect(pill).not.toBeDisabled());
+    expect(ccUsageMock.calls).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(pill);
+    await user.click(
+      within(screen.getByRole("listbox")).getByRole("option", {
+        name: /Follow agent binding/i,
+      }),
+    );
+    await waitFor(() => expect(lastQuotaKey()).toBe("local"));
+  });
+
+  it("Given 新会话换了设备、引擎或供应商, When 派发结果变化, Then 配额立即换成新选择且不残留旧设备", async () => {
+    renderNew({
+      kind: "local",
+      deviceId: "",
+      deviceName: "",
+      backendType: "claudecode",
+      llmProviderKey: "",
+      engineProfileId: 1,
+      memberEngineProfileId: 1,
+    });
+    await waitFor(() => expect(lastQuotaKey()).toBe("local"));
+    await waitFor(() =>
+      expect(componentMocks.deviceHostProps.length).toBeGreaterThan(0),
+    );
+    const host = () =>
+      componentMocks.deviceHostProps.at(-1) as {
+        onTarget: (target: unknown) => void;
+        onPending: (pending: boolean) => void;
+      };
+    const target = (overrides: Record<string, unknown>) => ({
+      kind: "local",
+      deviceId: "",
+      deviceName: "",
+      backendType: "claudecode",
+      llmProviderKey: "",
+      engineProfileId: 1,
+      memberEngineProfileId: 1,
+      ...overrides,
+    });
+
+    act(() =>
+      host().onTarget(
+        target({ kind: "daemon", deviceId: "5", deviceName: "box" }),
+      ),
+    );
+    await waitFor(() => expect(lastQuotaKey()).toBe("remote:5"));
+
+    act(() => host().onTarget(target({ backendType: "codex" })));
+    await waitFor(() => expect(lastQuotaKey()).toBe(""));
+
+    act(() => host().onTarget(target({ llmProviderKey: "acme-anthropic" })));
+    await waitFor(() => expect(lastQuotaKey()).toBe(""));
+
+    act(() => host().onTarget(target({})));
+    await waitFor(() => expect(lastQuotaKey()).toBe("local"));
+  });
+
+  it("Given 新会话换了参数而新派发结果还没回来, When 等待中, Then 不显示也不取配额", async () => {
+    renderNew({
+      kind: "local",
+      deviceId: "",
+      deviceName: "",
+      backendType: "claudecode",
+      llmProviderKey: "",
+      engineProfileId: 1,
+      memberEngineProfileId: 1,
+    });
+    await waitFor(() => expect(lastQuotaKey()).toBe("local"));
+    await waitFor(() =>
+      expect(componentMocks.deviceHostProps.length).toBeGreaterThan(0),
+    );
+    const host = componentMocks.deviceHostProps.at(-1) as {
+      onPending: (pending: boolean) => void;
+    };
+    act(() => host.onPending(true));
+    await waitFor(() => expect(lastQuotaKey()).toBe(""));
+    act(() => host.onPending(false));
+    await waitFor(() => expect(lastQuotaKey()).toBe("local"));
   });
 });
 
@@ -6745,7 +7098,7 @@ describe("ChatPanel · 会话级思考力度控件（trailing 侧，决策 6/9�
 
     render(<ChatPanel sessionId={42} />);
 
-    await screen.findByTestId("quota-meter");
+    await screen.findByTestId("provider-pill");
     expect(
       screen.queryByTestId("reasoning-effort-pill"),
     ).not.toBeInTheDocument();
