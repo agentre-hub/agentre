@@ -415,6 +415,23 @@ func (n *recordingOutbound) waitFramesUntil(t *testing.T, done func([]notifyFram
 	return n.snapshot()
 }
 
+// waitTurnsDone 等到第 want 轮的终态帧。接着要再开一轮的用例必须等它：会话在终态帧之前才
+// 落回空闲，按帧数等可能停在上一轮还没收尾的时候，下一轮就会被拒（ErrSessionRunning）。
+func (n *recordingOutbound) waitTurnsDone(t *testing.T, want int) {
+	t.Helper()
+	count := func() int {
+		done := 0
+		for _, frame := range n.snapshot() {
+			if frame.method == wire.NotifyRunResultDone {
+				done++
+			}
+		}
+		return done
+	}
+	n.waitFor(t, func() bool { return count() >= want },
+		func() string { return fmt.Sprintf("%d finished turns; got %d", want, count()) })
+}
+
 func (n *recordingOutbound) waitFor(t *testing.T, done func() bool, describe func() string) {
 	t.Helper()
 	deadline := time.After(2 * time.Second)
@@ -2457,13 +2474,13 @@ func TestRuntime_Run_ContinuationResolvesStoredProviderSessionID(t *testing.T) {
 	// 第一轮:daemon 从 result 收回 providerSessionID 并落库。
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 7, Cwd: "/work"})
 	require.NoError(t, err)
-	notif.waitFrames(t, 2)
+	notif.waitTurnsDone(t, 1)
 	require.Len(t, rt.runReqs, 1)
 
 	// 第二轮:调用方不再提供 providerSessionID(决策 8)。
 	_, err = h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 7, Cwd: "/work"})
 	require.NoError(t, err)
-	notif.waitFrames(t, 2)
+	notif.waitTurnsDone(t, 2)
 	require.Len(t, rt.runReqs, 2)
 	assert.Equal(t, "claude-abc123", rt.runReqs[1].req.ProviderSessionID,
 		"续话不需要调用方提供 providerSessionID,daemon 拿自己落库的那份续上")
@@ -2488,13 +2505,13 @@ func TestRuntime_Run_FreshSessionSkipsStoredProviderSessionID(t *testing.T) {
 	// 第一轮:daemon 从 result 收回 providerSessionID 并落库。
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 7, Cwd: "/work"})
 	require.NoError(t, err)
-	notif.waitFrames(t, 2)
+	notif.waitTurnsDone(t, 1)
 	require.Len(t, rt.runReqs, 1)
 
 	// 第二轮:调用方显式声明 freshSession —— 落库已有旧 id,也必须起全新会话。
 	_, err = h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 7, Cwd: "/work", FreshSession: true})
 	require.NoError(t, err)
-	notif.waitFrames(t, 2)
+	notif.waitTurnsDone(t, 2)
 	require.Len(t, rt.runReqs, 2)
 	assert.Equal(t, "", rt.runReqs[1].req.ProviderSessionID,
 		"freshSession=true 时 daemon 不得用落库的 provider_session_id 续话,必须保持为空起全新会话")
