@@ -259,7 +259,6 @@ describe("「变更」页只有工作区未提交这一份清单", () => {
     await screen.findByText("a.go");
     expect(gitChangesMock).toHaveBeenCalledWith(7, "uncommitted", "");
     expect(screen.queryByRole("tablist", { name: "Change scope" })).toBeNull();
-    expect(screen.queryByRole("tab")).toBeNull();
     expect(screen.queryAllByTestId("change-row")).toHaveLength(0);
     // Bash / python 写出来的文件与 Edit 改的文件一样在列。
     expect(changeRow("scripts/gen.py")).toBeInTheDocument();

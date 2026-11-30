@@ -392,6 +392,7 @@ describe("扁平列表的键盘模型", () => {
   function renderGit() {
     return render(
       <GitView
+        view="list"
         sessionId={1}
         cwd={CWD}
         remote={false}

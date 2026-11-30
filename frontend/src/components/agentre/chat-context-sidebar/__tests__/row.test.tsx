@@ -68,6 +68,7 @@ function setupUser() {
 function renderChanges(props: { remote?: boolean }) {
   return render(
     <GitView
+      view="list"
       sessionId={1}
       cwd={CWD}
       remote={props.remote ?? false}
@@ -85,6 +86,7 @@ function renderChanges(props: { remote?: boolean }) {
 function renderGit(props: Partial<React.ComponentProps<typeof GitView>>) {
   return render(
     <GitView
+      view="list"
       sessionId={1}
       cwd={CWD}
       remote={false}

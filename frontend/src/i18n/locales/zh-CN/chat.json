@@ -108,6 +108,9 @@
     },
     "changes": {
       "label": "变更",
+      "viewLabel": "显示方式",
+      "viewTree": "按目录显示",
+      "viewList": "按列表显示",
       "notARepo": "这个目录不是 git 仓库，无法列出改动"
     },
     "row": {
