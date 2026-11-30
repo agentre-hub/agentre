@@ -64,7 +64,7 @@ describe("Settings sync nav guard (task 14, R12)", () => {
     useSettingsDialogStore.setState({ open: false, page: "appearance" });
     appMocks.SyncListLostChanges.mockResolvedValue([]);
     useChatAgentsStore.getState().__reset();
-    vi.spyOn(useChatAgentsStore.getState(), "reload").mockResolvedValue();
+    vi.spyOn(useChatAgentsStore.getState(), "load").mockResolvedValue();
   });
 
   it("does not render the Sync nav item when signed out", async () => {

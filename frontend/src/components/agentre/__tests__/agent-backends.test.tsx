@@ -780,7 +780,7 @@ describe("AgentBackendsPanel", () => {
     expect(summary).toHaveTextContent(/CLI login state/);
     // 校验通过时给一条正向结论行，而不是一个"可保存"小徽标。
     expect(summary).toHaveTextContent(/Ready to save · all checks passed/i);
-    expect(summary).toHaveTextContent(/0 agents/);
+    expect(summary).toHaveTextContent(/No members use it directly/);
 
     await user.click(
       within(dialog).getByRole("button", { name: "Model binding" }),

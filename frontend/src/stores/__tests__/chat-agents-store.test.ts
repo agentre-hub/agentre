@@ -489,7 +489,7 @@ describe("chat-agents-store: reload 期间又收到刷新", () => {
     expect(useChatAgentsStore.getState().agents[0].name).toBe("fresh");
   });
 
-  it("Given a follow-up is queued, When a caller reloads right after the first load ends, Then it joins the follow-up instead of reading in parallel", async () => {
+  it("Given a follow-up is queued, When a caller reloads or mounts right after the first load ends, Then it joins the follow-up instead of reading in parallel", async () => {
     let running = 0;
     let mostRunning = 0;
     const answers: Deferred<{ agents: unknown[] }>[] = [];
@@ -504,8 +504,9 @@ describe("chat-agents-store: reload 期间又收到刷新", () => {
         running -= 1;
       }
     });
-    const { reload } = useChatAgentsStore.getState();
+    const { load, reload } = useChatAgentsStore.getState();
     const first = reload();
+    const mounted = first.then(() => load());
     const again = first.then(() => reload());
     const queued = reload();
 
@@ -515,10 +516,30 @@ describe("chat-agents-store: reload 期间又收到刷新", () => {
     answers
       .slice(1)
       .forEach((a) => a.resolve({ agents: [agentNamed("after")] }));
-    await Promise.all([again, queued]);
+    await Promise.all([mounted, again, queued]);
 
     expect(mostRunning).toBe(1);
     expect(listChatAgents).toHaveBeenCalledTimes(2);
+  });
+
+  it("Given a load is running or queued, When components mount and call load(), Then they join it instead of reading again", async () => {
+    const first = deferred<{ agents: unknown[] }>();
+    const follow = deferred<{ agents: unknown[] }>();
+    listChatAgents
+      .mockReturnValueOnce(first.promise)
+      .mockReturnValueOnce(follow.promise);
+    const { load, reload } = useChatAgentsStore.getState();
+    const mounts = [load(), load()];
+    const changed = reload();
+    const lateMount = load();
+
+    first.resolve({ agents: [agentNamed("before")] });
+    await Promise.all(mounts);
+    follow.resolve({ agents: [agentNamed("after")] });
+    await Promise.all([changed, lateMount]);
+
+    expect(listChatAgents).toHaveBeenCalledTimes(2);
+    expect(useChatAgentsStore.getState().agents[0].name).toBe("after");
   });
 
   it("Given a follow-up is queued, When the store is reset, Then it never runs", async () => {

@@ -839,7 +839,7 @@ describe("OrgChartPage 深链落地「待配置」", () => {
       createAgent: vi.fn(),
     });
     useChatAgentsStore.getState().__reset();
-    vi.spyOn(useChatAgentsStore.getState(), "reload").mockResolvedValue();
+    vi.spyOn(useChatAgentsStore.getState(), "load").mockResolvedValue();
     useChatAgentsStore.setState({
       agents: [
         { id: 2, name: "Eva", chattable: true, blockReason: "" },

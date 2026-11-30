@@ -178,9 +178,9 @@ function ChatEmptyState() {
 
   // ChatPanelHost 在非 /chat 路由 (projects / settings / org) 也保持挂载,
   // 此时 sidebar (ChatPage) 未挂载、不会帮我们拉 agents —— 空态自己补一次
-  // reload (store 内并发去重, 已 in-flight 时复用), 保证两档判定数据新鲜。
+  // load (已有一轮在读时并上去), 保证两档判定数据新鲜。
   React.useEffect(() => {
-    void useChatAgentsStore.getState().reload();
+    void useChatAgentsStore.getState().load();
   }, []);
 
   const hasChattable = agents.some((a) => a.chattable);

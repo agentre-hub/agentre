@@ -71,7 +71,7 @@ describe("Settings setup guidance (task 7)", () => {
   beforeEach(() => {
     useSettingsDialogStore.setState({ open: false, page: "appearance" });
     useChatAgentsStore.getState().__reset();
-    vi.spyOn(useChatAgentsStore.getState(), "reload").mockResolvedValue();
+    vi.spyOn(useChatAgentsStore.getState(), "load").mockResolvedValue();
   });
 
   describe("nav warning dots", () => {

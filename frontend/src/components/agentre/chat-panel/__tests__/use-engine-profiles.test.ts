@@ -14,11 +14,11 @@ vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
   },
 }));
 
-vi.mock("../../../../wailsjs/go/app/App", () => ({
+vi.mock("../../../../../wailsjs/go/app/App", () => ({
   ListEngineProfiles: vi.fn(),
 }));
 
-import { ListEngineProfiles } from "../../../../wailsjs/go/app/App";
+import { ListEngineProfiles } from "../../../../../wailsjs/go/app/App";
 import { useEngineProfiles } from "../use-engine-profiles";
 
 const listEngineProfiles = ListEngineProfiles as ReturnType<typeof vi.fn>;

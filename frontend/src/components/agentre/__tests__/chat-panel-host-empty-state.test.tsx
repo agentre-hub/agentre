@@ -99,7 +99,7 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
     useSettingsDialogStore.setState({ open: false, page: "appearance" });
     useChatTabsStore.setState({ tabs: [], activeTabId: null });
     useChatAgentsStore.getState().__reset();
-    vi.spyOn(useChatAgentsStore.getState(), "reload").mockResolvedValue();
+    vi.spyOn(useChatAgentsStore.getState(), "load").mockResolvedValue();
   });
 
   it("1B: with no backend configured, the checklist marks the backend step current and the rest waiting", () => {

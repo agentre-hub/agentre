@@ -12,6 +12,7 @@
 // reload 串行化: 同一时刻只跑一个 ListChatAgents。在飞的那一轮读的是「发起这一刻」
 // 的数据, 所以期间再来的 reload() 不能只把在飞的 promise 还回去 —— 刚写完配置的页面
 // 会一直停在旧快照上; 它排一轮后续读取, 期间的任意多次调用都并到那一轮上。
+// 组件挂载没有「刚变了什么」, 用 load(): 并到已有的那一轮, 同时挂载只读一次。
 
 import { create } from "zustand";
 
@@ -54,6 +55,9 @@ type State = {
 };
 
 type Actions = {
+  // 组件挂载时用: 已有一轮在读或在排就并上去, 几处同时挂载只读一次。
+  load: () => Promise<void>;
+  // 数据变了之后用: 交回的一定是这次调用之后读到的。
   reload: () => Promise<void>;
   // 测试隔离用, 生产代码不该调。
   __reset: () => void;
@@ -213,6 +217,7 @@ export const useChatAgentsStore = create<State & Actions>((set) => {
     agents: [],
     loading: true,
     error: null,
+    load: () => followUp ?? inflight ?? start(),
     reload: () => {
       // 已经排了一轮、还没开始读: 并到它上面。要先看它 —— 上一轮刚结束、它还没开始的
       // 那一刻 inflight 已经是空的, 直接读就会与它并行。
