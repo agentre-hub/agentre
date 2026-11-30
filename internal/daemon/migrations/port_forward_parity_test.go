@@ -11,7 +11,7 @@ import (
 // 2026-09-06「设备端口转发」)。它由**同一份** internal/model/entity/port_forward_entity
 // 与 internal/repository/port_forward_repo 代码读写,但落在两个进程的两个 SQLite
 // 库上:桌面端由顶层 migrations/ 建,agentred 由 internal/daemon/migrations/ 手抄
-// 一份建(migration202609080201 的注释写着「逐字取自」)。手抄没有编译器把关——
+// 一份建(202612010102 的注释写着「逐字取自」)。手抄没有编译器把关——
 // 漂一格,桌面端全绿,只在 agentred 上运行时炸,或者反过来。这条守卫就是那个把关人。
 //
 // 复用 transcript_parity_test.go 里的 migrated / readTableShape / diffTableShapes:

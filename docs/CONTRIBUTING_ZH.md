@@ -78,7 +78,7 @@ Agentre 采用标准的 GitHub fork 协作模式：
 3. **保持 diff 聚焦。** 只改任务需要的文件。不顺手重构、不批量改名、不跑格式化、不做无关清理——它们会掩盖真正的改动并破坏 `git bisect`。
 4. **遵守分层。** 依赖单向流动：`internal/app → service → repository → model/entity`。service 只依赖 repository **接口**；新 repository 测试用 sqlmock，新 service 测试用 mockgen repository mock——都不连真实数据库（遗留的 service sqlmock 测试不是先例）。
 5. **前端可见文案必须走 i18n。** 新增可见文本用 `t(...)`，并同时更新 `zh-CN` 和 `en` 两份语言文件；表单控件统一用 `@agentre-hub/agentre-ui` 导出的 shadcn 基础组件。
-6. **迁移只追加。** 新迁移加到 `migrationList()` 末尾；禁止修改已有迁移。唯一的例外是首发前一次性把旧链合并成七份基线（`20261201*`）；首发之后恢复只追加。
+6. **迁移只追加。** 新迁移加到 `migrationList()` 末尾；禁止修改已有迁移。唯一的例外是首发前一次性合并旧链：桌面端把 36 份合并成七份基线（`20261201*`），agentred 把 6 份合并成两份（`202612010101` 会话与转录、`202612010102` 端口转发）；首发之后恢复只追加。
 
 如果你的任务和这些规则冲突，请停下来在 Issue 或 PR 里提出，不要自行绕过。
 

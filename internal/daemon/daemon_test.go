@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	dbpkg "github.com/cago-frame/cago/database/db"
+	"github.com/glebarez/sqlite"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -2708,6 +2710,263 @@ WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'migrations'`).Sca
 				"primary key is not AUTOINCREMENT; DDL:\n%s", table.SQL)
 		})
 	}
+}
+
+// agentredBaselineMigrationIDs 是 agentred 首发基线的两份迁移编号(规格 2026-11-30
+// 「迁移基线」):会话与转录、端口转发。
+//
+// 编号全部是新取的:gormigrate 只按编号跳过已执行过的迁移,沿用旧链编号的基线会在旧库上
+// 被静默跳过,于是「旧库在第一条语句失败」这条边界根本不会被触发。
+var agentredBaselineMigrationIDs = []string{"202612010101", "202612010102"}
+
+// assertAgentredLedgerStartsWithBaseline 只固定开头两条:基线之后照常在末尾追加迁移。
+func assertAgentredLedgerStartsWithBaseline(t *testing.T, ids []string) {
+	t.Helper()
+	n := len(agentredBaselineMigrationIDs)
+	require.GreaterOrEqual(t, len(ids), n, "migrations ledger = %v, want it to start with %v", ids, agentredBaselineMigrationIDs)
+	assert.Equal(t, agentredBaselineMigrationIDs, ids[:n],
+		"migrations ledger = %v, want it to start with %v", ids, agentredBaselineMigrationIDs)
+}
+
+// TestDaemon_BaselineMigrationsAreTwoFixedIDs 钉死首发基线的编号清单:全新库的迁移记录必须
+// 以这两条开头,少一条、换了编号或中间插一条都会失败。
+func TestDaemon_BaselineMigrationsAreTwoFixedIDs(t *testing.T) {
+	d, err := New(Options{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(d.db) })
+
+	var ids []string
+	require.NoError(t, d.db.Raw("SELECT id FROM migrations ORDER BY id").Scan(&ids).Error)
+	assertAgentredLedgerStartsWithBaseline(t, ids)
+}
+
+// TestDaemon_SecondStartAddsNoRecordsOrSchemaChanges 钉死真实启动路径上的幂等:同一份数据
+// 目录起两次,迁移记录、表结构和任何一张表的任何一行都没变。
+func TestDaemon_SecondStartAddsNoRecordsOrSchemaChanges(t *testing.T) {
+	dir := t.TempDir()
+	first, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(first.db) })
+	before := snapshotAgentredDB(t, first.db)
+
+	var firstIDs []string
+	require.NoError(t, first.db.Raw("SELECT id FROM migrations ORDER BY id").Scan(&firstIDs).Error)
+
+	second, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(second.db) })
+	after := snapshotAgentredDB(t, second.db)
+
+	var secondIDs []string
+	require.NoError(t, second.db.Raw("SELECT id FROM migrations ORDER BY id").Scan(&secondIDs).Error)
+	assertAgentredLedgerStartsWithBaseline(t, secondIDs)
+	assert.Equal(t, firstIDs, secondIDs, "second start added or removed migration records")
+	for _, line := range diffAgentredDBSnapshots(before, after) {
+		t.Errorf("second start changed the database: %s", line)
+	}
+}
+
+// seedExistingAgentredDatabase 造一份「旧库」:已经有 daemon_sessions(含一行数据)和一条
+// 旧迁移记录。基线第一条语句就撞上它。
+func seedExistingAgentredDatabase(t *testing.T, path string) {
+	t.Helper()
+	gormDB, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite %s: %v", path, err)
+	}
+	sqlDB, err := gormDB.DB()
+	if err != nil {
+		t.Fatalf("DB() on %s: %v", path, err)
+	}
+	defer func() {
+		if err := sqlDB.Close(); err != nil {
+			t.Fatalf("close sqlite %s: %v", path, err)
+		}
+	}()
+
+	for _, stmt := range []string{
+		`CREATE TABLE migrations (id TEXT, PRIMARY KEY (id))`,
+		`INSERT INTO migrations (id) VALUES ('202609040101')`,
+		`CREATE TABLE daemon_sessions (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	conversation_id TEXT NOT NULL,
+	peer_fingerprint TEXT NOT NULL,
+	title TEXT NOT NULL DEFAULT ''
+)`,
+		`INSERT INTO daemon_sessions (conversation_id, peer_fingerprint, title)
+VALUES ('kept-conversation', 'sha256:kept', 'kept')`,
+	} {
+		if err := gormDB.Exec(stmt).Error; err != nil {
+			t.Fatalf("seed existing database: %v\n%s", err, stmt)
+		}
+	}
+}
+
+// TestDaemon_RefusesADatabaseThatAlreadyHasDaemonSessions 钉死旧库的边界:库里已经有
+// daemon_sessions(带一行数据)和一条旧迁移记录时,启动在第一条建表语句失败;失败后表结构、
+// 数据和迁移记录一格都不变(整轮迁移连同迁移记录一起回滚)。
+func TestDaemon_RefusesADatabaseThatAlreadyHasDaemonSessions(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "agentred.db")
+	seedExistingAgentredDatabase(t, dbPath)
+	before := snapshotAgentredDBFile(t, dbPath)
+
+	_, err := New(Options{DataDir: dir})
+	require.Error(t, err, "New() succeeded on a database that already has daemon_sessions")
+	assert.Contains(t, err.Error(), "table daemon_sessions already exists",
+		"New() error = %v, want the first baseline statement to fail", err)
+
+	// 重新打开同一份文件既是「再读一遍」也是「句柄已释放」:失败路径上 daemon.go 会关库。
+	after := snapshotAgentredDBFile(t, dbPath)
+	for _, line := range diffAgentredDBSnapshots(before, after) {
+		t.Errorf("failed startup changed the existing database: %s", line)
+	}
+
+	// WAL 的 -wal / -shm 随最后一个连接关闭一起消失;它们还留着说明失败路径漏了一个句柄。
+	for _, suffix := range []string{"-wal", "-shm"} {
+		_, statErr := os.Stat(dbPath + suffix)
+		assert.True(t, os.IsNotExist(statErr), "sidecar %s still exists after a failed New(): %v", suffix, statErr)
+	}
+}
+
+// TestDaemon_BaselineFailureRollsBackTheWholeChain 钉死「整轮迁移是一个事务」:只预先建出
+// 第二份迁移的表,第一份会完整跑完并写下记录,到第二份才撞车。此时第一份建的表、索引和
+// 迁移记录(包括 migrations 表本身)都必须回滚 —— 只让第一条语句失败测不出这一点,
+// 因为那时有没有事务结果都一样。
+func TestDaemon_BaselineFailureRollsBackTheWholeChain(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "agentred.db")
+	gormDB, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, gormDB.Exec(`CREATE TABLE port_forwards (id INTEGER PRIMARY KEY AUTOINCREMENT)`).Error)
+	closeDB(gormDB)
+	before := snapshotAgentredDBFile(t, dbPath)
+
+	_, err = New(Options{DataDir: dir})
+	require.Error(t, err, "New() succeeded with port_forwards already present")
+	assert.Contains(t, err.Error(), "table port_forwards already exists")
+
+	for _, line := range diffAgentredDBSnapshots(before, snapshotAgentredDBFile(t, dbPath)) {
+		t.Errorf("a failed migration left changes behind: %s", line)
+	}
+}
+
+// agentredDBSnapshot 是一份库的快照:schema 对象(表 / 索引的建法)与每张表的全部行(按
+// rowid 排序)。用来断言「失败或重复启动之后什么都没变」。
+type agentredDBSnapshot struct {
+	schema []string
+	rows   map[string][]string
+}
+
+func snapshotAgentredDBFile(t *testing.T, path string) agentredDBSnapshot {
+	t.Helper()
+	gormDB, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite %s: %v", path, err)
+	}
+	sqlDB, err := gormDB.DB()
+	if err != nil {
+		t.Fatalf("DB() on %s: %v", path, err)
+	}
+	defer func() { _ = sqlDB.Close() }()
+	return snapshotAgentredDB(t, gormDB)
+}
+
+func snapshotAgentredDB(t *testing.T, gormDB *gorm.DB) agentredDBSnapshot {
+	t.Helper()
+	var objects []struct {
+		Type string `gorm:"column:type"`
+		Name string `gorm:"column:name"`
+		SQL  string `gorm:"column:sql"`
+	}
+	if err := gormDB.Raw(`SELECT type, name, COALESCE(sql, '') AS sql FROM sqlite_master
+WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name`).Scan(&objects).Error; err != nil {
+		t.Fatalf("read sqlite_master: %v", err)
+	}
+	snap := agentredDBSnapshot{rows: map[string][]string{}}
+	for _, object := range objects {
+		snap.schema = append(snap.schema, object.Type+" "+object.Name+": "+object.SQL)
+		if object.Type == "table" {
+			snap.rows[object.Name] = selectAllRowsForSnapshot(t, gormDB, object.Name)
+		}
+	}
+	return snap
+}
+
+func selectAllRowsForSnapshot(t *testing.T, gormDB *gorm.DB, table string) []string {
+	t.Helper()
+	rows, err := gormDB.Raw(`SELECT * FROM "` + table + `" ORDER BY rowid`).Rows()
+	if err != nil {
+		t.Fatalf("select %s: %v", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+	columns, err := rows.Columns()
+	if err != nil {
+		t.Fatalf("columns of %s: %v", table, err)
+	}
+	var out []string
+	for rows.Next() {
+		values := make([]any, len(columns))
+		targets := make([]any, len(columns))
+		for i := range values {
+			targets[i] = &values[i]
+		}
+		if err := rows.Scan(targets...); err != nil {
+			t.Fatalf("scan %s: %v", table, err)
+		}
+		cells := make([]string, len(columns))
+		for i, value := range values {
+			switch v := value.(type) {
+			case nil:
+				cells[i] = "<null>"
+			case []byte:
+				cells[i] = string(v)
+			default:
+				cells[i] = fmt.Sprint(v)
+			}
+		}
+		out = append(out, strings.Join(cells, "|"))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate %s: %v", table, err)
+	}
+	return out
+}
+
+func diffAgentredDBSnapshots(before, after agentredDBSnapshot) []string {
+	var out []string
+	if len(before.schema) != len(after.schema) {
+		out = append(out, fmt.Sprintf("schema object count %d -> %d", len(before.schema), len(after.schema)))
+	}
+	for i := 0; i < len(before.schema) && i < len(after.schema); i++ {
+		if before.schema[i] != after.schema[i] {
+			out = append(out, fmt.Sprintf("schema %q -> %q", before.schema[i], after.schema[i]))
+		}
+	}
+	names := make([]string, 0, len(before.rows)+len(after.rows))
+	seen := map[string]struct{}{}
+	for name := range before.rows {
+		seen[name] = struct{}{}
+		names = append(names, name)
+	}
+	for name := range after.rows {
+		if _, ok := seen[name]; !ok {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		want, wantOK := before.rows[name]
+		got, gotOK := after.rows[name]
+		if !wantOK || !gotOK {
+			out = append(out, fmt.Sprintf("table %s present %t -> %t", name, wantOK, gotOK))
+			continue
+		}
+		if strings.Join(want, "\n") != strings.Join(got, "\n") {
+			out = append(out, fmt.Sprintf("table %s rows %v -> %v", name, want, got))
+		}
+	}
+	return out
 }
 
 // ---- Task 7: direct-credential reconciliation (D12/D13) ----
