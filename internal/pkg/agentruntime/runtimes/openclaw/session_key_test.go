@@ -58,14 +58,15 @@ func runtimeTurnSessionKeys(t *testing.T, conn *websocket.Conn) (raw, canonical 
 // When 同一台桌面端在第一轮保存 key 之前重试,Then 重试仍得到同一个 key。
 func TestRuntimeDerivesSessionKeyFromConversationID(t *testing.T) {
 	type result struct {
-		raw       string
-		canonical string
+		connection int
+		raw        string
+		canonical  string
 	}
 	results := make(chan result, 3)
 	gatewayURL := runtimeGateway(t, func(conn *websocket.Conn, connection int) {
 		runtimeHandshake(t, conn, connection)
 		raw, canonical := runtimeTurnSessionKeys(t, conn)
-		results <- result{raw: raw, canonical: canonical}
+		results <- result{connection: connection, raw: raw, canonical: canonical}
 	})
 	runtime := New(runtimeResolver(t, gatewayURL))
 	conversationA := "01900000-0000-7000-8000-00000000000a"
@@ -85,7 +86,12 @@ func TestRuntimeDerivesSessionKeyFromConversationID(t *testing.T) {
 	second := run(conversationB)
 	retry := run(conversationA)
 
-	got := []result{<-results, <-results, <-results}
+	// 网关那边在一轮结束之后才交出结果，先后不等于轮次的先后：按连接编号对上是哪一轮。
+	got := make([]result, 3)
+	for range got {
+		r := <-results
+		got[r.connection-1] = r
+	}
 	assert.Equal(t, "agentre:"+conversationA, got[0].raw)
 	assert.Equal(t, "agentre:"+conversationB, got[1].raw)
 	assert.Equal(t, "agentre:"+conversationA, got[2].raw, "a retry before the key is saved must reuse the same key")
