@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/cago-frame/cago/pkg/gogo"
 	"go.uber.org/mock/gomock"
@@ -68,7 +69,7 @@ func accountDirectOpenArgs(credential string) watcher.OpenArgs {
 // 同时发起;直连赢了就把地址记成设备面板上的最近地址。
 func TestWatcherDialAdapter_GivenAccountDirectRow_ThenRacesAuthDirectAgainstTheRelayAndRecordsTheWinningAddress(t *testing.T) {
 	dial := &recordingDial{directAddress: "wss://192.168.1.9:7456/rpc"}
-	relay := &recordingRelay{returnErr: errors.New("server unreachable")}
+	relay := &recordingRelay{returnErr: errors.New("server unreachable"), opened: make(chan struct{})}
 	recorder := &spyDirectSuccess{}
 	a := &dialAdapter{inner: dial, relay: relay, recorder: recorder}
 
@@ -89,7 +90,10 @@ func TestWatcherDialAdapter_GivenAccountDirectRow_ThenRacesAuthDirectAgainstTheR
 	if !dial.directCalled || !reflect.DeepEqual(dial.directArgs, want) {
 		t.Fatalf("OpenDirect args = %+v, want %+v", dial.directArgs, want)
 	}
-	if !relay.called {
+	// 直连瞬间成功时 Open 不等中转拨号跑完就返回,所以等中转替身的信号,不直接读 called。
+	select {
+	case <-relay.opened:
+	case <-time.After(5 * time.Second):
 		t.Fatal("the relay must be raced alongside the direct path")
 	}
 	if recorder.calls != 1 || recorder.deviceID != 7 || recorder.address != "wss://192.168.1.9:7456/rpc" {
@@ -154,11 +158,16 @@ type recordingRelay struct {
 	daemonFP  devicefp.Carrier
 	peerFP    devicefp.Initiator
 	returnErr error
+	// opened 可空:中转拨号被调用后关闭,供在另一个 goroutine 里断言的用例等待。
+	opened chan struct{}
 }
 
 func (r *recordingRelay) Open(_ context.Context, daemonFingerprint devicefp.Carrier, peerFingerprint devicefp.Initiator) (client.ProtobufConnection, error) {
 	r.called = true
 	r.daemonFP, r.peerFP = daemonFingerprint, peerFingerprint
+	if r.opened != nil {
+		close(r.opened)
+	}
 	if r.returnErr != nil {
 		return nil, r.returnErr
 	}
