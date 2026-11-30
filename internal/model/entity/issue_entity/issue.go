@@ -27,7 +27,7 @@ const (
 	SourceManual = "manual"
 )
 
-// IsKnownStage 空串视为 todo 合法（迁移默认 / 旧行兜底）。
+// IsKnownStage 空串视为 todo 合法（没写 stage 的调用方 / 列的默认值都是 todo）。
 func IsKnownStage(s string) bool {
 	switch s {
 	case "", StageTodo, StageDoing, StageReview, StageDone:

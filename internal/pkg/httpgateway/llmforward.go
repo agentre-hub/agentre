@@ -254,7 +254,7 @@ func (f *Forwarder) resolveProvider(
 //     必须本轮解析当前默认，不能沿用旧快照）；
 //   - 解析不到/模型停用 → error（网关 502，不静默降级）。
 //
-// 无 ModelLookup 能力的 lookup（旧 daemon）返回空串（不重写 body，由 CLI --model 兜底）。
+// lookup 没实现 ModelLookup 时返回空串：不重写 body，由 CLI --model 兜底。
 func (f *Forwarder) resolveModelID(ctx context.Context, provider *llm_provider_entity.LLMProvider, target TokenTarget) (string, error) {
 	ml, ok := f.lookup.(ModelLookup)
 	if !ok {

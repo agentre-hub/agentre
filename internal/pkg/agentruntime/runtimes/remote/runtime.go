@@ -172,7 +172,7 @@ type Runtime struct {
 	// originMu / origins 记录每条**对话**的发起对端 —— sessionSummaries 从清单里学到的
 	// SessionSummary.PeerFingerprint(R12 桌面侧)。已登录 daemon 上同账号客户端要操作
 	// 别的对端发起的会话,attach / pull / pendingWaiters / 控制请求必须把 origin 原样
-	// 带过去;空 = 自己对端(未登录 daemon 恒空),省略该字段即向后兼容。
+	// 带过去;空 = 自己对端(未登录 daemon 恒空),这时省略该字段。
 	//
 	// 键是 conversation_id 而不是裸会话号:同一个号在两个对端上是两条毫不相干的对话,
 	// 按号索引会让别的对端那条把自己的顶掉(那正是本轮由构造消灭掉的那类并轨)。
@@ -874,9 +874,8 @@ func (r *Runtime) handleEvent(ctx context.Context, params any) (any, error) {
 	}
 	r.mu.RUnlock()
 	if sess == nil && frame.Seq <= 0 {
-		// Legacy/live frames without a replay sequence cannot belong to a catch-up
-		// turn. Drop them before decoding, while logging only bounded metadata from
-		// the untrusted payload.
+		// 帧上没有重放序号(seq <= 0)就不属于任何补齐轮:发它的对端没给这一格。解码
+		// 前丢掉,只记有序的元数据,不把不可信载荷写进日志。
 		fields := make([]zap.Field, 0, 4)
 		fields = append(fields,
 			zap.Int64("frameSid", sid),

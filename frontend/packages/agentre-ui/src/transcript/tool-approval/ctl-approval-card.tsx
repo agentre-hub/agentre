@@ -103,9 +103,9 @@ function isCtlApprovalChange(value: unknown): value is CtlApprovalChange {
   return true;
 }
 
-// parseCtlApprovalInput 校验并还原 CtlApprovalInput;拿到旧格式/损坏数据时返回
-// null,调用方(ToolApprovalCard 路由)据此兜底回旧 JSON 卡——不让一条读不懂的
-// 审批卡变成白屏。
+// parseCtlApprovalInput 校验并还原 CtlApprovalInput;拿到损坏、或形状不是这份载荷
+// 的输入时返回 null,调用方(ToolApprovalCard 路由)据此兜底回纯 JSON 卡——不让一条
+// 读不懂的审批卡变成白屏。
 export function parseCtlApprovalInput(
   toolInput: Record<string, unknown> | undefined,
 ): CtlApprovalInput | null {

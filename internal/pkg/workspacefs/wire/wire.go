@@ -5,9 +5,7 @@
 // 与 internal/pkg/remotefs/wire 是刻意分开的独立方法族(spec 设计决策 5):
 // remotefs.* 面向"浏览远端机器任意绝对路径"(带 $HOME 兜底与路径黑名单);
 // workspacefs.* 面向"浏览某个会话已解析出的工作目录"(root 由调用方传入,
-// relPath 相对 root)。给 remotefs.* 加字段的话,旧 daemon 会静默忽略新字段
-// 并按旧语义应答,版本偏斜就不可见了;新方法族在旧 daemon 上直接回
-// -32601(method not found),能明确提示需要升级 daemon。
+// relPath 相对 root)。两族能访问的范围和校验都不同,不共用方法。
 //
 // 命名约定与 internal/pkg/remotefs/wire 一致:
 //   - 方法在 "workspacefs.*" 命名空间下

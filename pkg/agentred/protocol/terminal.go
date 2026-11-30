@@ -1,7 +1,8 @@
 package protocol
 
-// TerminalOpenParams is the terminal.open RPC request. TerminalID is optional
-// for legacy clients; when supplied, the daemon claims and returns that identity.
+// TerminalOpenParams is the terminal.open RPC request. TerminalID 是客户端自己选的
+// 身份(事件按它订阅):带上就由 daemon 认领这一格并原样返回;不带就由 daemon 现铸
+// 一个,客户端按返回结果订阅。
 type TerminalOpenParams struct {
 	TerminalID string   `json:"terminalId,omitempty"`
 	SessionID  int64    `json:"sessionId"`

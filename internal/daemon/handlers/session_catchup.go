@@ -70,7 +70,7 @@ func NewSessionCatchupHandlers(deps SessionCatchupDeps) *SessionCatchupHandlers 
 // 每条会话的「最新 seq」取自帧编号台账(见 DurableFrameReaderPort.LatestSeqs),且只对
 // **这一页**求(要求 8)。会话一帧持久帧都还没有时报 0。「是否正在等待输入」现算,见
 // waitingForInput。标题 / Agent 同步标识 /
-// provider_session_id(R7 + 决策 8)原样回传;老会话缺这些字段时保持空串、如实留空。
+// provider_session_id(R7 + 决策 8)原样回传;行上这几格为空时如实留空。
 func (h *SessionCatchupHandlers) List(ctx context.Context, request *agentrewire.SessionListRequest) (*agentrewire.SessionListResponse, error) {
 	peer := peerFingerprint(ctx)
 	accountWide := hasLoggedInAccount(ctx, h.deps.LoggedInAccountID)

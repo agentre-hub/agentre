@@ -8,9 +8,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 )
 
-// 供应商的 API Key 在桌面端只存钥匙串(迁移 202611280104 起 SQLite 列恒为空)。「没能
-// 同步的改动」落在 SQLite、并原样交给界面展示,所以 kind=llm_provider 的那一版记下时
-// 去掉 api_key;恢复 / 按它新建时补上这个供应商现在的 key,而不是把钥匙串里的清掉。
+// 供应商的 API Key 在桌面端只存钥匙串,不落 SQLite。「没能同步的改动」落在 SQLite、
+// 并原样交给界面展示,所以 kind=llm_provider 的那一版记下时去掉 api_key;恢复 / 按它
+// 新建时补上这个供应商现在的 key,而不是把钥匙串里的清掉。
 
 const llmProviderAPIKeyField = "api_key"
 

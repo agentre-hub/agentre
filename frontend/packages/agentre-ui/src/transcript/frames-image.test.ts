@@ -23,9 +23,8 @@ import { reduceFrames, type TranscriptFrame } from "./frames";
  *     画成两个气泡。
  *  2. **只贴图那一档要起一条新的。** 没有文本就没有 `user_message` 帧,image 帧
  *     是这条消息的首帧;沿用「并进当前那条」会把它挂到上一条提问上。
- *  3. **老形态与新形态同落点。** `session.pull` 原样重放 agentred 日志里**当时**
- *     那一份,而那份日志永久保存 —— 升级前发的图永远是 `unrecognized_block`
- *     形态。不认它,那些图就永远停在 notice,不是「等大家升级就好了」。
+ *  3. **认不出 image 块时仍是 notice。** 图有自己的判别值,载荷里写着 `image` 却
+ *     走 `unrecognized_block` 的帧一律按 R8 落成 notice —— 不猜它的载荷形状。
  */
 
 const SID = 7;
@@ -40,15 +39,6 @@ function frame(event: Record<string, unknown>): TranscriptFrame {
 /** 新形态:宿主投影 image 块发出来的那一帧。 */
 function imageFrame(inline = PNG_B64, mediaType = "image/png") {
   return frame({ kind: EventImage, mediaType, source: { inline } });
-}
-
-/** 老形态:认不出 image 块时 R8 兜底发出来的那一帧(载荷是块的原始 JSON)。 */
-function legacyImageFrame(inline = PNG_B64, mediaType = "image/png") {
-  return frame({
-    kind: EventUnrecognizedBlock,
-    blockType: "image",
-    data: { media_type: mediaType, source: { inline } },
-  });
 }
 
 describe("一张图归约到哪", () => {
@@ -88,12 +78,24 @@ describe("一张图归约到哪", () => {
     ]);
   });
 
-  it("老形态的 unrecognized_block 与新事件落同一处,画出同一张图", () => {
-    const fresh = reduceFrames([imageFrame()], SID);
-    const legacy = reduceFrames([legacyImageFrame()], SID);
+  it("blockType 为 image 的 unrecognized_block 不猜载荷形状,仍落助手名下的 notice", () => {
+    const messages = reduceFrames(
+      [
+        frame({
+          kind: EventUnrecognizedBlock,
+          blockType: "image",
+          data: {
+            media_type: "image/png",
+            source: { inline: PNG_B64 },
+          },
+        }),
+      ],
+      SID,
+    );
 
-    expect(legacy[0].role).toBe("user");
-    expect(legacy[0].blocks).toEqual(fresh[0].blocks);
+    expect(messages[0].role).toBe("assistant");
+    expect(messages[0].blocks[0].type).toBe("notice");
+    expect(messages[0].blocks[0].text).toContain("image");
   });
 
   it("blockType 不是 image 的 unrecognized_block 一字不改,仍落助手名下的 notice", () => {
@@ -144,22 +146,5 @@ describe("一张图归约到哪", () => {
     expect(messages[0].blocks[0].type).toBe("notice");
     expect(messages[0].blocks[0].text).toContain("image");
     expect(messages[0].blocks[0].text).toContain("image/png");
-  });
-
-  it("老形态两格都空时同样落 notice,与新事件同一处", () => {
-    const messages = reduceFrames(
-      [
-        frame({
-          kind: EventUnrecognizedBlock,
-          blockType: "image",
-          data: { media_type: "image/jpeg", source: {} },
-        }),
-      ],
-      SID,
-    );
-
-    expect(messages[0].role).toBe("user");
-    expect(messages[0].blocks[0].type).toBe("notice");
-    expect(messages[0].blocks[0].text).toContain("image/jpeg");
   });
 });

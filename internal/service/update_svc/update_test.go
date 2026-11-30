@@ -66,13 +66,9 @@ func TestCompareVersions(t *testing.T) {
 
 func TestIsNightlyVersion(t *testing.T) {
 	convey.Convey("nightly 版本判断", t, func() {
-		convey.Convey("新格式（语义化）", func() {
+		convey.Convey("nightly 号带 nightly 段", func() {
 			assert.True(t, isNightlyVersion("v1.0.0-nightly.20260325"))
 			assert.True(t, isNightlyVersion("1.0.0-beta.1.nightly.20260325"))
-		})
-
-		convey.Convey("旧格式", func() {
-			assert.True(t, isNightlyVersion("nightly-20260325-abc1234"))
 		})
 
 		convey.Convey("非 nightly", func() {
@@ -124,12 +120,7 @@ func TestHasUpdate(t *testing.T) {
 				assert.True(t, hasUpdate(ChannelNightly, "v1.0.0", "v1.0.0-nightly.20260325"))
 			})
 
-			convey.Convey("旧格式 nightly 字符串比较", func() {
-				assert.True(t, hasUpdate(ChannelNightly, "nightly-20260324-abc", "nightly-20260325-def"))
-				assert.False(t, hasUpdate(ChannelNightly, "nightly-20260325-abc", "nightly-20260325-abc"))
-			})
-
-			convey.Convey("新格式 nightly 语义化比较", func() {
+			convey.Convey("同一通道的两个 nightly 号按语义化版本比", func() {
 				assert.True(t, hasUpdate(ChannelNightly, "v1.0.0-nightly.20260324", "v1.0.0-nightly.20260325"))
 				assert.False(t, hasUpdate(ChannelNightly, "v1.0.0-nightly.20260325", "v1.0.0-nightly.20260325"))
 				assert.False(t, hasUpdate(ChannelNightly, "v1.0.0-nightly.20260326", "v1.0.0-nightly.20260325"))

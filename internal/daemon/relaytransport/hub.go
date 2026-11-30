@@ -124,10 +124,9 @@ type HubLinkOptions struct {
 	OnDisconnect func(error)
 
 	// RefreshCredential lets the daemon attempt one credential refresh when a
-	// dial is rejected with HTTP 401 (P2, upgrade behavior: 升级后首次出示旧
-	// access token 被拒时先刷新重试,只有刷新本身被拒才进入今天的永久状态). Without
-	// it (nil, the zero value), a 401 behaves exactly as before: it is
-	// immediately the permanent "needs re-login" state.
+	// dial is rejected with HTTP 401: 登录期间过期的 access token 先刷新再重试,
+	// 只有刷新本身被拒才进入永久状态(needs re-login). Without it (nil, the zero
+	// value), a 401 goes straight to that permanent state.
 	//
 	// Run calls it at most once per rejection episode — a fresh attempt is
 	// made again only after a physical connection has succeeded in between,
@@ -141,9 +140,9 @@ type HubLinkOptions struct {
 	// counting it as a failure or waiting for backoff (AccessTokenProvider
 	// must read the rotated token, not a value captured earlier). An error
 	// that wraps ErrRelayCredentialRejected means the refresh itself was
-	// rejected by the server: Run falls into today's permanent state exactly
-	// as an unrefreshed 401 would. Any other error is treated as transient
-	// (network blip, 5xx) — Run neither claims the permanent state nor stops
+	// rejected by the server: Run falls into the permanent needs-re-login
+	// state exactly as an unrefreshed 401 would. Any other error is treated as
+	// transient (network blip, 5xx) — Run neither claims the permanent state nor stops
 	// attempting a refresh on the next 401, it simply retries with backoff
 	// like an ordinary dial failure.
 	RefreshCredential func(context.Context) error

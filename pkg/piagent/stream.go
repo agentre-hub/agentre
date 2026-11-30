@@ -798,9 +798,9 @@ func (s *Stream) recordAssistantMessage(msg *assistantMessage) {
 	}
 	s.mu.Unlock()
 	if hasUsage {
-		// Keep the standalone event for older desktop consumers, then carry the
-		// same denominator atomically on usage for current clients. Both repeat at
-		// each API-call boundary so a later snapshot repairs an earlier Wails miss.
+		// The standalone event becomes the runtime's ContextWindowUpdated; usage carries
+		// the same denominator atomically. Both repeat at each API-call boundary so a
+		// later snapshot repairs an earlier Wails miss.
 		if contextWindow > 0 {
 			s.emit(Event{Kind: EventContextWindow, ContextWindow: contextWindow})
 		}

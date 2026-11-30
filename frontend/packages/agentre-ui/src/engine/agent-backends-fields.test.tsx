@@ -351,3 +351,60 @@ describe("开发者参数名的人话标签（F22）", () => {
     ).toBeInTheDocument();
   });
 });
+
+// 供应商绑定只按 providerKey 认(编辑器的唯一来路是 llm_provider_key,存的就是
+// provider.providerKey)。本地自增行号不是身份:拿它去匹配,一条已经失效的绑定会被
+// 当成有效,「原供应商已停用/类型不匹配」的提示就不出现了。
+describe("供应商绑定按 providerKey 认", () => {
+  const providers = [
+    {
+      id: 7,
+      providerKey: "pk-anthropic",
+      name: "Anthropic",
+      type: "anthropic",
+      baseUrl: "https://api.anthropic.com",
+      hasApiKey: true,
+      enabled: true,
+      defaultModelKey: "model-1",
+    },
+  ];
+  const base = {
+    type: "claudecode" as const,
+    providers,
+    modelKey: "",
+    onTargetChange: vi.fn(),
+    invalid: false,
+    piAgentModelMissing: false,
+    editing: true,
+    catalog: [],
+    catalogLoading: false,
+    catalogError: false,
+    routes: {
+      OPUS: { providerKey: "", modelKey: "" },
+      SONNET: { providerKey: "", modelKey: "" },
+      HAIKU: { providerKey: "", modelKey: "" },
+    },
+    onRoutesChange: vi.fn(),
+    customModel: "",
+    onCustomModelChange: vi.fn(),
+    resolvedMainTarget: {
+      mode: "native" as const,
+      providerName: "",
+      providerType: "",
+      modelLabel: "",
+    },
+    openPickerOnMount: false,
+  };
+  const STALE =
+    "The original LLM provider is disabled or does not match this type";
+
+  it("Given the saved value is a providerKey, When editing, Then no stale warning", () => {
+    render(<ModelBindingSection {...base} value="pk-anthropic" />);
+    expect(screen.queryByText(STALE)).not.toBeInTheDocument();
+  });
+
+  it("Given the saved value is a local row id, When editing, Then the stale warning shows", () => {
+    render(<ModelBindingSection {...base} value="7" />);
+    expect(screen.getByText(STALE)).toBeInTheDocument();
+  });
+});

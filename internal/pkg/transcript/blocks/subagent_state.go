@@ -10,7 +10,7 @@ import (
 // ParentToolCallID 对应 Task 工具的 ToolCallID;NestedToolCallIDs 反向索引该 subagent
 // 派遣下属于它的所有 NestedToolUseBlock.ID,replay 时按这个数组把内层卡片归集到父
 // AgentSpawnCard。Mode/Runs 是 normalized Pi 全量快照：事件携带 Runs 时整片替换，
-// 省略时保留旧值，兼容 legacy Claude/local_bash 数据。
+// 省略时保留已落库的值（Claude Code / local_bash 的卡没有 runs 这一档）。
 type SubagentStateBlock struct {
 	ParentToolCallID  string                     `json:"parent_tool_call_id"`
 	TaskID            string                     `json:"task_id,omitempty"`

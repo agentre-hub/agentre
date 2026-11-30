@@ -652,12 +652,8 @@ function openUserMessage(st: State, sessionId: number): TranscriptMessage {
 /**
  * 把一个图片块摆进当前这条用户消息。
  *
- * 两条来路共用它:新的 image 事件,以及**老形态** —— 升级前的 agentred 认不出
- * image 块,发的是 `unrecognized_block`。`session.pull` 原样重放日志里当时那一份,
- * 而那份日志永久保存,所以老形态不是过渡期现象,是永久的。
- *
- * `dataUrl` 在这里拼:块里存的是媒体类型加 base64 两段,而 `ImageBlockView` 读的是
- * 一个可以直接塞进 `<img src>` 的串。
+ * 只有 `image` 事件会走到这里:块里存的是媒体类型加 base64 两段,而 `ImageBlockView`
+ * 读的是一个可以直接塞进 `<img src>` 的串,`dataUrl` 在这里拼。
  *
  * 两格都空是合法的坏数据,这时**不留一个没有 dataUrl 的 image 块**:`ImageBlockView`
  * 读不到 dataUrl 就 `return null`,那样的块在屏幕上什么都不是 —— 转录里照样凭空少
@@ -1144,22 +1140,6 @@ function applyFrame(
         blockType: str(ev, "blockType") ?? "",
         data: obj(ev)?.data,
       };
-      // 老形态的图走与新事件同一个落点:升级前的宿主认不出 image 块,发的就是这个,
-      // 而 session.pull 原样重放日志里当时那一份 —— 不接它,那些图永远停在 notice。
-      // 载荷是块的**原始 JSON**,所以键名是蛇形(media_type / source.inline)。
-      if (raw.blockType === "image") {
-        const data = obj(raw.data) ?? {};
-        const source = obj(data.source) ?? {};
-        pushImageBlock(
-          st,
-          sessionId,
-          typeof data.media_type === "string" ? data.media_type : "",
-          typeof source.inline === "string" ? source.inline : "",
-          typeof source.url === "string" ? source.url : "",
-          raw.data,
-        );
-        return;
-      }
       // 持久 notice(会话设置切换 / 供应商回退 / 实际模型偏离)的结构化负载在块的
       // text 里:宿主折帧只认 Hermes 那一种,其余原件过来。解回桌面端同一份 DTO,
       // 否则负载 JSON 会原样印进正文。

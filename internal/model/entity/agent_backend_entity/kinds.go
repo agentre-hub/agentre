@@ -378,7 +378,7 @@ func isEmptyJSONObject(s string) bool {
 // ModelRouteTarget 是 Claude Tier 路由的结构化目标（spec 决策 14）。
 // 同一 TEXT 列存 JSON `{"OPUS":{"providerKey":"..","modelKey":".."}}`；
 // alias 缺失表示 inherit-main（不写进 JSON）。ModelKey 空 = provider-default。
-// 生产 parser 只接受这个对象形状（旧字符串已由任务 1 的 patch migration 转换）。
+// 生产 parser 只接受这个对象形状：别的形状（例如一个纯字符串）一律解析失败。
 type ModelRouteTarget struct {
 	ProviderKey string `json:"providerKey"`
 	ModelKey    string `json:"modelKey"`

@@ -356,7 +356,7 @@ export function buildRenderItems({
           if (!item.toolBlock?.cwd && b.cwd) item.cwd = b.cwd;
           if (b.toolUseId) pendingToolIndexes.delete(b.toolUseId);
         }
-        // 孤儿 tool_result:没有配对 tool_use(AskUserQuestion 历史数据 / 后端漏过滤
+        // 孤儿 tool_result:没有配对 tool_use(AskUserQuestion 的结果块 / 后端漏过滤
         // 的 PostToolUse 等都会走到这里),直接丢,不要 push 一条没有 toolBlock 的
         // 幽灵 tool 卡(toolName 会回退到默认 "tool" 把答案文本暴露出来)。
         break;
@@ -404,8 +404,8 @@ export function buildRenderItems({
         break;
       case "notice":
         // 持久 notice（含供应商回退等）走 transcript-row-view 的 notice 分支：
-        // 结构化 providerKey 由后端投影填充（走 t() 文案）；旧数据/其它来源的
-        // 非结构化 notice 同分支回退到 Text 原样渲染。
+        // 结构化 providerKey 由后端投影填充（走 t() 文案）；自由文本 / 非结构化的
+        // notice 同分支回退到 Text 原样渲染。
         items.push({ block: b, type: "notice" });
         break;
       default:

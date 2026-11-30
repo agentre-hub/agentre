@@ -71,7 +71,7 @@ const (
 const DefaultProxyListenHost = "127.0.0.1"
 
 // DefaultProxyListenPort 缺省监听端口。
-// 选 52401 是为了避开常见服务端口段，新装实例与残留 seed='0' 的旧数据会被迁移到这里。
+// 选 52401 是为了避开常见服务端口段。
 const DefaultProxyListenPort = 52401
 
 // AppSetting 一行 key-value 设置项记录。

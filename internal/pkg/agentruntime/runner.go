@@ -120,10 +120,11 @@ const (
 )
 
 // SubagentInfo 是 runtime 层的 backend-neutral subagent 快照，由 EventSubagent*
-// 事件以及外层 Agent 工具的 ToolUseEvent 携带。legacy 字段镜像
-// claudecode.SubagentMeta；Mode/Runs 承载 Pi 的 normalized 单/并行/链式运行模型。
-// Runs 是全量快照：消费者在非 nil 时整片替换，nil 表示 legacy 事件省略、不得清空
-// 已有 runs。Status 是所有 runs 的 aggregate 状态，单个 run 状态保存在 Runs[i]。
+// 事件以及外层 Agent 工具的 ToolUseEvent 携带。TaskID / SubagentType / Summary 这几格
+// 镜像 claudecode.SubagentMeta；Mode/Runs 承载 Pi 的 normalized 单/并行/链式运行模型。
+// Runs 是全量快照：消费者在非 nil 时整片替换，nil 表示这一档没有 runs（claudecode /
+// local_bash 的卡就是这样）、不得清空已有 runs。Status 是所有 runs 的 aggregate 状态，
+// 单个 run 状态保存在 Runs[i]。
 type SubagentInfo struct {
 	TaskID          string        `json:"taskId,omitempty"`
 	SubagentType    string        `json:"subagentType,omitempty"`
@@ -177,7 +178,7 @@ const (
 const SubagentOriginAgrctl = "agrctl"
 
 // SubagentRun is one normalized child execution scoped by the outer tool call.
-// Legacy Claude producers may leave SubagentInfo.Runs empty.
+// Claude Code producers leave SubagentInfo.Runs empty: that runtime has no runs.
 type SubagentRun struct {
 	ID             string `json:"id"`
 	Index          int    `json:"index"`
@@ -654,7 +655,7 @@ type BackgroundTaskStopper interface {
 //
 // 这是「活着的子进程此刻真能停什么」的第一手来源 —— claudecode 由 CLI 的
 // system{subtype:"task_started"} 帧(同时带 tool_use_id 与 task_id)填出这张表,比持久化
-// 的 subagent_state overlay 权威:overlay 可能压根没写(帧丢了 / 老会话),也可能留着上一个
+// 的 subagent_state overlay 权威:overlay 可能压根没写(帧丢了 / 会话没走过派遣卡),也可能留着上一个
 // 子进程的旧值。chat_svc.StopBackgroundTask 先问这里,拿不到才退回 overlay。
 //
 // 声明成独立的窄接口(ISP)而不是塞进 BackgroundTaskStopper:能停任务与能反查 tool_use

@@ -1426,9 +1426,8 @@ func (r *credentialRefresher) run(ctx context.Context, stopRelay context.CancelF
 		credential := r.state.Snapshot().Credential
 		now := r.now()
 		if credential.RefreshToken == "" {
-			// Legacy/edge credential with nothing to refresh. Leave the hub alone
-			// (it keeps using whatever access token it has) rather than tearing
-			// down a link that may still work.
+			// 凭据里没有刷新令牌（可选字段）：没有可续期的东西。不动中继——
+			// 它继续用手上那个 access token，一条还能用的链路不值得拆掉。
 			r.logf("daemon.refresh: no refresh token; relay renewal disabled")
 			return
 		}

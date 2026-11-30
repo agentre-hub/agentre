@@ -371,9 +371,8 @@ function ModelTargetField({
   // claudecode / codex / piagent 允许「不关联」走 CLI 自身登录；builtin /
   // antigravity 必填。
   const optional = !requiresAgentreProvider(type);
-  // Match by providerKey (preferred) or fall back to string id for legacy data.
-  const matchesProvider = (p: Provider) =>
-    (p.providerKey && p.providerKey === value) || String(p.id) === value;
+  // 绑定存的是 provider.providerKey（llm_provider_key 列），按它认。
+  const matchesProvider = (p: Provider) => p.providerKey === value;
   const stale = editing && value !== "" && !providers.some(matchesProvider);
   const empty = providers.length === 0;
   const selected = { providerKey: value, modelKey };

@@ -34,8 +34,8 @@ export const ToolApprovalCard: React.FC<{
   const [error, setError] = React.useState<string | null>(null);
 
   // toolKey="ctl" 分派给方案 B「变更清单卡」(spec 2026-09-22 决策 6)。
-  // 解析不出合法 CtlApprovalInput(旧格式/损坏数据)时穿透到下面的旧 JSON
-  // 卡渲染——控制台升级卡片组件之前也能降级显示,不炸不空白。
+  // 解析不出合法 CtlApprovalInput(损坏、或载荷不是这个形状)时穿透到下面的
+  // 纯 JSON 卡渲染——照样看得见内容,不炸不空白。
   const ctlInput =
     approval.toolKey === "ctl"
       ? parseCtlApprovalInput(approval.toolInput)

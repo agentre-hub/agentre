@@ -737,22 +737,6 @@ describe("App", () => {
     );
   });
 
-  it("Given a stored /projects path, When the app starts, Then it lands on the merged index instead of a dead route", () => {
-    // 「项目」不再是一个导航项 —— 它退化成会话索引的一个分组维度（规格决策 1）。
-    // 老用户 localStorage 里存着 /projects，重定向必须把他们带到 /chat。
-    localStorage.setItem(lastPathStorageKey, "/projects");
-
-    render(<App />);
-
-    expect(screen.getByRole("button", { name: "Chat" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(
-      screen.queryByRole("button", { name: "Projects" }),
-    ).not.toBeInTheDocument();
-  });
-
   it("falls back to the chat page when the stored last path is unknown", async () => {
     localStorage.setItem(lastPathStorageKey, "/does-not-exist");
 

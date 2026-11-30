@@ -320,8 +320,8 @@ export interface TranscriptBlock {
   parentToolUseId?: string;
   subagentRunId?: string;
   // 工具卡（tool_use / tool_result）上产生它时 AI 所在的目录（spec
-  // 2026-11-24-chat-right-toolwindows 决策 17）。缺省 = 没有这项记录（旧消息 /
-  // 旧 agentred），消费方回落到会话工作目录。
+  // 2026-11-24-chat-right-toolwindows 决策 17）。缺省 = 没有这项记录，消费方回落
+  // 到会话工作目录。
   cwd?: string;
   // 仅 tool_use 卡：这次调用跑完之后 AI 所在的目录（结果的记录）。派生视图只取
   // tool_use、不取 tool_result，靠它推出加载窗口之前 AI 最后在哪。缺省 = 没有记录。
@@ -357,8 +357,8 @@ export interface TranscriptMessage {
   sourceDevice?: string;
   sourceDeviceName?: string;
   /**
-   * 这条 assistant 消息所属的那一轮是被什么起的:缺省 = 用户发起(也含本字段存在
-   * 之前的历史消息);"background_task" / "catch_up" / "external"。
+   * 这条 assistant 消息所属的那一轮是被什么起的:缺省 = 用户发起;
+   * "background_task" / "catch_up" / "external"。
    *
    * 「是不是用户发起的」看结构就够(这条 assistant 前面有没有 user 消息),但
    * 「为什么」判不出来 —— 非用户发起的轮不止一种,而它们在转录里长得一模一样,

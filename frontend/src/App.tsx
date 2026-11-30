@@ -405,24 +405,12 @@ function AppLayout() {
   );
 }
 
-/**
- * `/projects` 的重定向。用组件而不是 `<Navigate to="/chat" />`：后者会把 query
- * 丢掉，而 `?focus=<id>`（会话设置页点「项目」进来）正是靠 query 传项目 id 的。
- */
-
-function RedirectToChat() {
-  const location = useLocation();
-  return (
-    <Navigate to={{ pathname: "/chat", search: location.search }} replace />
-  );
-}
-
 function App() {
   return (
     // 主题挂在最外层：<html> 上那次 class 写入要早于任何页面渲染，晚一帧就是一次白闪。
     <ThemeProvider>
       <MemoryRouter initialEntries={[getInitialPath()]}>
-        {/* 跨路由长存的流式订阅器:用户切到 /projects 等页面时,/chat 整棵会
+        {/* 跨路由长存的流式订阅器:用户切到别的页面时,/chat 整棵会
           unmount,但这里继续维持 Wails EventsOn,把 chunk/tool 事件累到全局
           store,切回来时 ChatPanel 能从 store 还原完整流式状态。*/}
         <ChatStreamsHost />
@@ -440,10 +428,6 @@ function App() {
         <Routes>
           <Route element={<AppLayout />}>
             <Route path="/chat" element={<SessionIndexPage />} />
-            {/* 决策 1：「项目」不再是一个导航项，它退化成索引的一个分组维度。
-              保留重定向是因为会话设置页的「项目」入口发的是 /projects?focus=<id>，
-              query 必须原样带过去 —— 索引那边靠它打开项目设置抽屉。 */}
-            <Route path="/projects" element={<RedirectToChat />} />
             <Route path="/issues" element={<IssuesPage />} />
             <Route path="/hooks" element={<HooksPage />} />
             <Route path="/memory" element={<MemoryPage />} />

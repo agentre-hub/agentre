@@ -1105,7 +1105,7 @@ func summaryFromProto(value *agentrewire.SessionSummary) wire.SessionSummary {
 
 // rememberOrigin 记下清单里学到的会话发起对端(R12 桌面侧)。下游的 attach / pull /
 // pendingWaiters / 控制请求都要按它把 PeerFingerprint 原样带过去,daemon 据此解析到
-// 发起对端;记到空值 = 未登录 daemon / 自己对端,请求省略该字段(向后兼容)。
+// 发起对端;记到空值 = 未登录 daemon / 自己对端,请求省略该字段(daemon 把缺省读成调用方自己)。
 func (r *Runtime) rememberOrigin(conversationID string, fp devicefp.Initiator) {
 	if conversationID == "" {
 		return
@@ -1117,7 +1117,7 @@ func (r *Runtime) rememberOrigin(conversationID string, fp devicefp.Initiator) {
 
 // originFor 交出这条会话学到的发起对端;没学过(本地 Run 起的会话、清单还没含它)返
 // 空串,调用方据此省略 PeerFingerprint —— 空 origin 在 daemon 侧解析为调用方自己对端,
-// 正好是自己发的会话,天然向后兼容。
+// 正好是自己发的会话。
 func (r *Runtime) originFor(sid int64) devicefp.Initiator {
 	return r.originForConversation(r.conversationID(sid))
 }

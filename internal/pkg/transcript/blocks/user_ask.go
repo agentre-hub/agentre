@@ -14,7 +14,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
 
-// UserAskBlock (旧名 AskUserQuestionBlock) 持久化 user.ask 交互全态:问题 + 答案 + 跳过。
+// UserAskBlock 持久化 user.ask 交互全态:问题 + 答案 + 跳过。
 //
 // ToolCallID 关联到同 turn 内 raw ToolUseBlock.ID;race 情况下(control_request 比
 // tool_use 先到)可能为空,前端按 RequestID 占位、等 tool_use 帧到了 merge。
