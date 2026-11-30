@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/cago-frame/cago/pkg/consts"
+	"github.com/cago-frame/cago/pkg/utils/httputils"
 	. "github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -15,6 +16,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/device_pref_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/paired_agentred_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
@@ -373,43 +377,142 @@ func TestApplyImport_DevicePrefsAndCLIPaths(t *testing.T) {
 	})
 }
 
-// TestApplyImport_GivenBundleFromBeforeEngineProfiles_ThenOldKeysAreIgnored 本轮之前导出的
-// 包还带着 agent-backends 范围、items.agentBackends 与成员的 execTargets。项目未发布，
-// 不做兼容转换：这些键原样忽略，包照常解析，其余内容（这里是成员）照常导入。
-func TestApplyImport_GivenBundleFromBeforeEngineProfiles_ThenOldKeysAreIgnored(t *testing.T) {
+// TestImport_GivenAFileThisVersionDoesNotWrite_ThenNothingIsImported 版本号相同但不是本版
+// 导出的形状（范围不认识，或任何一层多出不认识的字段）：预览与导入都整份拒绝，一行不写，事务也不开。
+// 只导入认识的部分会悄悄丢掉其余内容（成员没了引擎、供应商没了模型）。
+func TestImport_GivenAFileThisVersionDoesNotWrite_ThenNothingIsImported(t *testing.T) {
+	for name, tc := range map[string]struct {
+		scopes, items string
+		want          int
+	}{
+		"unknown scope": {
+			`["agent-backends", "llm-providers"]`,
+			`{"agentBackends": [{"exportKey": "ab-1", "name": "Local"}], "llmProviders": [{"providerKey": "p", "name": "P"}]}`,
+			code.DataBundleScopeUnknown,
+		},
+		"unknown item group": {
+			`["organization"]`,
+			`{"agentBackends": [{"exportKey": "ab-1"}], "departments": [{"exportKey": "d-1", "name": "Eng"}]}`,
+			code.DataBundleFormatInvalid,
+		},
+		"unknown agent field": {
+			`["organization"]`,
+			`{"departments": [{"exportKey": "d-1", "name": "Eng"}],
+			  "agents": [{"exportKey": "ag-1", "name": "Solo", "execTargets": [{"backendKey": "ab-1"}]}]}`,
+			code.DataBundleFormatInvalid,
+		},
+		"unknown provider field after a valid provider": {
+			`["llm-providers"]`,
+			`{"llmProviders": [{"providerKey": "ok", "name": "Valid", "models": []},
+			  {"providerKey": "p", "name": "P", "apiKey": "sk-made-up", "model": "claude", "maxOutput": 8192}]}`,
+			code.DataBundleFormatInvalid,
+		},
+		"unknown engine setting": {
+			`["engine-profiles"]`,
+			`{"engineProfiles": [{"exportKey": "ep-1", "type": "codex", "name": "Codex", "config": {"deviceId": "7"}}]}`,
+			code.DataBundleFormatInvalid,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// 只放行读：没有任何写入与事务的期望，写一次用例就失败。
+			m := setupDataSvcTest(t)
+			allowEmptyReads(m, setupEngineMocks(t))
+			raw := []byte(`{"format": "agentre-data-bundle", "version": 1, "scopes": ` + tc.scopes + `, "items": ` + tc.items + `}`)
+
+			_, err := m.svc.PreviewImport(m.ctx, raw)
+			requireBundleError(t, err, tc.want)
+
+			_, err = m.svc.ApplyImport(m.ctx, &data_svc.ApplyImportRequest{Raw: raw, FallbackStrategy: data_svc.ActionCreate})
+			requireBundleError(t, err, tc.want)
+			require.NoError(t, m.dbMock.ExpectationsWereMet())
+		})
+	}
+}
+
+// allowEmptyReads 让预览读到的本地数据全是空的。
+func allowEmptyReads(m *dataSvcMocks, e *engineMocks) {
+	m.providers.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
+	m.devices.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
+	m.depts.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
+	e.profiles.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
+	e.prefs.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
+	e.paths.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
+}
+
+func requireBundleError(t *testing.T, err error, want int) {
+	t.Helper()
+	var httpErr *httputils.Error
+	require.ErrorAs(t, err, &httpErr)
+	require.Equal(t, want, httpErr.Code)
+	require.NotContains(t, err.Error(), "sk-made-up")
+}
+
+// TestImport_GivenAnotherVersionWithUnknownFields_ThenTheVersionIsReported 别的版本号优先
+// 按版本报：新版文件多出来的字段不能让人以为选错了文件。
+func TestImport_GivenAnotherVersionWithUnknownFields_ThenTheVersionIsReported(t *testing.T) {
 	m := setupDataSvcTest(t)
-	setupEngineMocks(t)
-	// 预览两次（PreviewImport 一次、ApplyImport 内重跑一次）+ 应用各读一次。
-	m.providers.EXPECT().List(gomock.Any()).Return(nil, nil).Times(3)
-	m.devices.EXPECT().List(gomock.Any()).Return(nil, nil).Times(3)
-	m.depts.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
-	m.agents.EXPECT().ListByDepartment(gomock.Any(), int64(0)).Return(nil, nil)
-	m.agents.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, a *agent_entity.Agent) error { a.ID = 200; return nil })
-	m.dbMock.ExpectBegin()
-	m.dbMock.ExpectCommit()
+	_, err := m.svc.PreviewImport(m.ctx, []byte(
+		`{"format": "agentre-data-bundle", "version": 2, "scopes": ["llm-providers"], "items": {"somethingNew": []}}`))
+	requireBundleError(t, err, code.DataBundleVersionUnsupported)
+}
 
-	raw := []byte(`{
-	  "format": "agentre-data-bundle", "version": 1,
-	  "scopes": ["agent-backends", "organization"],
-	  "items": {
-	    "agentBackends": [{"exportKey": "ab-1", "type": "claudecode", "name": "Local", "deviceId": "", "cliPath": "/opt/claude"}],
-	    "agents": [{"exportKey": "ag-1", "name": "Solo",
-	      "execTargets": [{"backendKey": "ab-1", "sortOrder": 0, "skillsJSON": "[]"}]}]
-	  }
-	}`)
+// TestExportImport_GivenEveryScopeWithSecrets_ThenTheWholeFileIsAccepted 本版导出的文件
+// （全部范围、带密钥、可选字段有值）能被导入端读回：形状检查不会拒绝自己写的字段，密钥也在。
+func TestExportImport_GivenEveryScopeWithSecrets_ThenTheWholeFileIsAccepted(t *testing.T) {
+	m := setupDataSvcTest(t)
+	e := setupEngineMocks(t)
+	provider := &llm_provider_entity.LLMProvider{
+		ID: 1, ProviderKey: "p1", Type: "anthropic", Name: "P", BaseURL: "https://api.example",
+		APIKey: "sk-made-up", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "m1",
+	}
+	require.NoError(t, provider.SetReach(m.ctx, llm_provider_entity.ReachDevices, []devicefp.Carrier{"sha256:a"}))
+	m.providers.EXPECT().List(gomock.Any()).Return([]*llm_provider_entity.LLMProvider{provider}, nil)
+	m.providers.EXPECT().ListModels(gomock.Any(), int64(1)).Return([]*llm_provider_model_entity.LLMProviderModel{{
+		ModelKey: "m1", ModelID: "claude", Name: "Claude", ContextWindow: 200000, MaxOutput: 8192,
+		Enabled: llm_provider_model_entity.EnabledOn,
+	}}, nil)
+	m.devices.EXPECT().List(gomock.Any()).Return([]*paired_agentred_entity.PairedAgentred{{
+		InstanceUUID: "u1", Name: "Box", URL: "wss://box", DaemonFingerprint: "sha256:a",
+		TLSMode: "pin", TLSCertPEM: "PEM", PairedAt: 5,
+	}}, nil)
+	e.profiles.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.EngineProfile{{
+		ID: 30, Type: "codex", Name: "Codex", LLMProviderKey: "p1", LLMModelKey: "m1", EnvJSON: `{"A":"1"}`,
+		ReasoningEffort: "high", IsAccountDefault: true,
+		ModelRoutes: `{"OPUS":{"providerKey":"p1","modelKey":"m1"}}`, Sandbox: "read-only", Approval: "never",
+	}}, nil)
+	e.prefs.EXPECT().List(gomock.Any()).Return([]*device_pref_entity.DevicePref{{DeviceFingerprint: "sha256:a", LabelsJSON: `["gpu"]`, SortOrder: 2}}, nil)
+	e.paths.EXPECT().List(gomock.Any()).Return([]*device_pref_entity.CLIPathOverride{{RuntimeType: "codex", DeviceFingerprint: "sha256:a", CLIPath: "/opt/codex"}}, nil)
+	m.depts.EXPECT().List(gomock.Any()).Return([]*department_entity.Department{
+		{ID: 10, Name: "Eng", Description: "d", Icon: "i", AccentColor: "c", SortOrder: 1, LeadAgentID: 20, DefaultEngineProfileID: 30},
+		{ID: 11, Name: "Sub", ParentID: 10},
+	}, nil)
+	lead := &agent_entity.Agent{
+		ID: 20, Name: "Lead", Description: "d", AvatarColor: "c", AvatarIcon: "i", AvatarDataURL: "data:,x", SystemBadge: "b",
+		DepartmentID: 10, SortOrder: 1, PromptJSON: "{}", EngineProfileID: 30, SkillGrantsRuntime: "codex",
+		SkillGrantsJSON: `[{"id":"a@b","enabled":true}]`,
+	}
+	require.NoError(t, lead.SetExecConstraint(m.ctx, agent_entity.ExecConstraint{
+		Mode: agent_entity.ExecConstraintDevices, Devices: []devicefp.Carrier{"sha256:a"},
+	}))
+	m.agents.EXPECT().List(gomock.Any()).Return([]*agent_entity.Agent{lead, {ID: 21, Name: "Dev", DepartmentID: 11, ParentAgentID: 20}}, nil)
 
-	Convey("旧包：预览只列出认识的条目，导入照常完成", t, func() {
-		pv, err := m.svc.PreviewImport(m.ctx, raw)
-		So(err, ShouldBeNil)
-		So(pv.Items, ShouldHaveLength, 1)
-		So(pv.Items[0].Scope, ShouldEqual, string(data_svc.ScopeOrganization))
-		So(pv.Items[0].Dangling, ShouldBeFalse)
+	exported, err := m.svc.Export(m.ctx, &data_svc.ExportRequest{IncludeSecrets: true, Scopes: []string{
+		string(data_svc.ScopeLLMProviders), string(data_svc.ScopeRemoteDevices), string(data_svc.ScopeEngineProfiles),
+		string(data_svc.ScopeDevicePrefs), string(data_svc.ScopeOrganization),
+	}})
+	require.NoError(t, err)
 
-		res, err := m.svc.ApplyImport(m.ctx, &data_svc.ApplyImportRequest{Raw: raw, FallbackStrategy: data_svc.ActionCreate})
-		So(err, ShouldBeNil)
-		So(res.Counts["created"], ShouldEqual, 1)
-	})
+	target := setupDataSvcTest(t)
+	allowEmptyReads(target, setupEngineMocks(t))
+
+	preview, err := target.svc.PreviewImport(target.ctx, exported.JSON)
+	require.NoError(t, err)
+	require.True(t, preview.SecretsIncluded)
+	require.Len(t, preview.Items, 9, "provider, device, two departments, two agents, engine, device pref, CLI path")
+	var bundle data_svc.BundleV1
+	require.NoError(t, json.Unmarshal(exported.JSON, &bundle))
+	require.Equal(t, "sk-made-up", bundle.Items.LLMProviders[0].APIKey)
+	require.Equal(t, "PEM", bundle.Items.RemoteDevices[0].TLSCertPEM)
 }
 
 // TestExportImport_EngineProfileRoundTrip_KeepsModelTargetAndStructuredRoutes 引擎配置的
@@ -505,15 +608,5 @@ func TestApplyImport_AgentOverwrite_WritesRowThenEngineSettingsThroughTheNarrowS
 		So(settings.EngineProfileID, ShouldEqual, 55)
 		So(settings.SkillGrantsRuntime, ShouldEqual, "codex")
 		So(settings.SkillGrantsJSON, ShouldEqual, `[{"id":"a@b","enabled":true}]`)
-	})
-}
-
-// TestExport_GivenRetiredAgentBackendsScope_ThenRejected 导出不再有 agent-backends 范围：
-// 只有导入旧包时才放过它。
-func TestExport_GivenRetiredAgentBackendsScope_ThenRejected(t *testing.T) {
-	m := setupDataSvcTest(t)
-	Convey("导出请求 agent-backends 报未知范围", t, func() {
-		_, err := m.svc.Export(m.ctx, &data_svc.ExportRequest{Scopes: []string{"agent-backends"}})
-		So(err, ShouldNotBeNil)
 	})
 }

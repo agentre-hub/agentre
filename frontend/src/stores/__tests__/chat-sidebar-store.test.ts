@@ -8,20 +8,6 @@ describe("chat-sidebar-store", () => {
     useChatSidebarStore.setState({ showIgnored: false });
   });
 
-  it("no longer carries the sidebar open flag or top-level tab (moved to the tool-window layout)", async () => {
-    localStorage.setItem(
-      "chat-sidebar-state",
-      JSON.stringify({
-        state: { open: false, activeTab: "changes" },
-        version: 0,
-      }),
-    );
-    await useChatSidebarStore.persist.rehydrate();
-    const state = useChatSidebarStore.getState() as Record<string, unknown>;
-    expect(state.open).toBeUndefined();
-    expect(state.activeTab).toBeUndefined();
-  });
-
   it("defaults showIgnored to false and persists a toggle", () => {
     expect(useChatSidebarStore.getState().showIgnored).toBe(false);
     useChatSidebarStore.getState().setShowIgnored(true);
@@ -31,54 +17,30 @@ describe("chat-sidebar-store", () => {
     );
   });
 
-  it("drops a persisted changes scope: the Changes window no longer has tiers", async () => {
-    // 「本次会话 / 未提交」两档已去掉，只剩未提交一份清单：旧版本存下的档位读回来无处
-    // 安放，也不会被再写回 localStorage。
+  it("keeps the preference and ignores unknown persisted fields, without writing them back", async () => {
     localStorage.setItem(
       "chat-sidebar-state",
       JSON.stringify({
-        state: { changesScope: "uncommitted", showIgnored: true },
+        state: { somethingElse: "x", showIgnored: true },
         version: 0,
       }),
     );
     await useChatSidebarStore.persist.rehydrate();
 
     const state = useChatSidebarStore.getState() as Record<string, unknown>;
-    expect(state.changesScope).toBeUndefined();
-    expect(state.setChangesScope).toBeUndefined();
+    expect(state.somethingElse).toBeUndefined();
     expect(useChatSidebarStore.getState().showIgnored).toBe(true);
     useChatSidebarStore.getState().setShowIgnored(false);
     expect(localStorage.getItem("chat-sidebar-state")).not.toContain(
-      "changesScope",
+      "somethingElse",
     );
-  });
-
-  it("drops the removed filesMode and gitBaselineBySession values instead of restoring them", async () => {
-    // 决策 13：「文件」页的两档模式与「本分支」档的基线记录整个废弃，不写兼容层。
-    localStorage.setItem(
-      "chat-sidebar-state",
-      JSON.stringify({
-        state: {
-          open: true,
-          activeTab: "changes",
-          filesMode: "directory",
-          gitBaselineBySession: { 7: "origin/main" },
-        },
-        version: 0,
-      }),
-    );
-    await useChatSidebarStore.persist.rehydrate();
-
-    const state = useChatSidebarStore.getState() as Record<string, unknown>;
-    expect(state.filesMode).toBeUndefined();
-    expect(state.gitBaselineBySession).toBeUndefined();
   });
 
   it("falls back to hiding ignored entries when the persisted state has no flag", async () => {
     localStorage.setItem(
       "chat-sidebar-state",
       JSON.stringify({
-        state: { open: true, activeTab: "changes" },
+        state: {},
         version: 0,
       }),
     );
@@ -90,7 +52,7 @@ describe("chat-sidebar-store", () => {
     localStorage.setItem(
       "chat-sidebar-state",
       JSON.stringify({
-        state: { open: true, activeTab: "changes", showIgnored: "yes" },
+        state: { showIgnored: "yes" },
         version: 0,
       }),
     );

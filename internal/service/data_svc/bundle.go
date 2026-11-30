@@ -41,10 +41,9 @@ type BundleItems struct {
 	DeviceCLIPaths []BundleDeviceCLIPath `json:"deviceCLIPaths,omitempty"`
 }
 
-// BundleLLMProvider 一条 LLM 供应商记录（新 1→N 形状）。
+// BundleLLMProvider 一条 LLM 供应商记录：连接配置加它的全部模型。
 //
-// Provider 层不带单模型投影（Model / MaxOutput / ContextWindow），
-// 改由 Models 子列表逐条携带稳定 ModelKey、ModelID 与 token 元数据；DefaultModelKey
+// Models 逐条携带稳定 ModelKey、ModelID 与 token 元数据；DefaultModelKey
 // 指回 Provider 默认启用的子模型。APIKey 只在 includeSecrets 时写入。
 type BundleLLMProvider struct {
 	ProviderKey     string                   `json:"providerKey"`

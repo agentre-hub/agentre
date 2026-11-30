@@ -133,8 +133,7 @@ func (s *dataSvc) Export(ctx context.Context, req *ExportRequest) (*ExportResult
 	return &ExportResult{JSON: raw, Summary: summary}, nil
 }
 
-// toBundleProvider 把 Provider 行 + 其全部子模型合成为新 1→N bundle 形状。
-// 单模型投影(provider.Model/MaxOutput/ContextWindow)已移除:连接配置留在
+// toBundleProvider 把 Provider 行 + 其全部子模型合成一条 bundle 记录:连接配置留在
 // Provider 层,稳定 ModelKey/ModelID 与 token 元数据逐条落到 Models,defaultModelKey
 // 指回默认启用模型。APIKey 只在 includeSecrets 时带出。
 func toBundleProvider(ctx context.Context, p *llm_provider_entity.LLMProvider, secrets bool) (BundleLLMProvider, error) {

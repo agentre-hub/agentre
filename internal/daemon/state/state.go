@@ -29,6 +29,8 @@ func newInstanceUUID() (string, error) {
 // Load reads <dir>/state.json. When absent, a fresh default state is written and
 // returned. When schemaVersion does not match CurrentSchemaVersion the call
 // returns an error containing "schemaVersion" rather than silently migrating.
+// An existing file is never written here; fields this version does not know are
+// ignored and go away with the next write.
 func Load(dir string) (*State, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("mkdir state dir: %w", err)
@@ -69,32 +71,7 @@ func Load(dir string) (*State, error) {
 	}
 	st.dir = dir
 	st.mu = &sync.RWMutex{}
-	// 升级前的快照与「同步到设备」把账号供应商连同 key 写在 llmProviders 里。新结构没有
-	// 那一格,解出来就已经不带 key;只有盘上真有旧 key 时才重写一次把它们清掉。
-	if legacyProviderKeysOnDisk(b) {
-		if err := st.Save(); err != nil {
-			return nil, fmt.Errorf("purge legacy provider keys from state.json: %w", err)
-		}
-	}
 	return &st, nil
-}
-
-// legacyProviderKeysOnDisk 报告 state.json 的 llmProviders 里是否还有非空的 apiKey。
-func legacyProviderKeysOnDisk(raw []byte) bool {
-	var legacy struct {
-		LLMProviders map[string]struct {
-			APIKey string `json:"apiKey"`
-		} `json:"llmProviders"`
-	}
-	if err := json.Unmarshal(raw, &legacy); err != nil {
-		return false
-	}
-	for _, provider := range legacy.LLMProviders {
-		if provider.APIKey != "" {
-			return true
-		}
-	}
-	return false
 }
 
 // Mutate calls fn while holding the write lock. fn must not panic (panics leave
@@ -173,7 +150,7 @@ func (s *State) Login(accountID string, credential AccountCredential) {
 // 字段时，**新加的账号绑定字段默认被留下**，而那正是本方法两次漏掉东西的原因：
 // accountServerURL（登录时由 login 写入，logout 从没清过，于是 run 的持久化回退会把
 // 一台已经离开账号的机器又指回旧 server）与 llmProviders（enginesnapshot 从账号
-// 拉下来的整份供应商配置，含 API key）。倒过来写之后，往 State 上加字段的默认
+// 拉下来的整份供应商元数据）。倒过来写之后，往 State 上加字段的默认
 // 结局是「跟着登录一起走」，要留下必须在这里明写并说明理由。
 //
 // 留下的只有与账号无关的本机状态：结构版本、这台机器的身份、监听配置、LAN 配对

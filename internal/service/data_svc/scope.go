@@ -40,23 +40,6 @@ func ValidateScopes(ctx context.Context, scopes []string) error {
 	return nil
 }
 
-// retiredScopes 是旧版导出包里还会出现、本版已不再导入的范围（引擎配置取代了
-// agent-backends）。导出不接受它们；导入包声明了它们照常解析，对应的旧键原样忽略。
-var retiredScopes = map[Scope]struct{}{
-	"agent-backends": {},
-}
-
-// validateBundleScopes 校验导入包声明的 scope：退场的范围放过，其余同 ValidateScopes。
-func validateBundleScopes(ctx context.Context, scopes []string) error {
-	current := make([]string, 0, len(scopes))
-	for _, s := range scopes {
-		if _, retired := retiredScopes[Scope(s)]; !retired {
-			current = append(current, s)
-		}
-	}
-	return ValidateScopes(ctx, current)
-}
-
 // scopeSet 把字符串 slice 转 set。
 func scopeSet(scopes []string) map[Scope]struct{} {
 	out := make(map[Scope]struct{}, len(scopes))

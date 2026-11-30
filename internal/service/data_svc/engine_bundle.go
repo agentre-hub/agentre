@@ -19,7 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// 引擎配置、设备偏好与 CLI 覆盖这批新结构的导出 / 预览 / 导入。引用沿用 bundle 的
+// 引擎配置、设备偏好与 CLI 覆盖的导出 / 预览 / 导入。引用沿用 bundle 的
 // exportKey 约定；写入一律经窄写口（整行写口跳过这些列）。
 
 const engineExportKeyPrefix = "ep-"

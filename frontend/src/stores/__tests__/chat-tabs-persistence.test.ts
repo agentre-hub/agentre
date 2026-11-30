@@ -77,7 +77,7 @@ describe("chat-tabs-persistence · read", () => {
   });
 });
 
-describe("chat-tabs-persistence · v2 升级", () => {
+describe("chat-tabs-persistence · 往返", () => {
   it("terminal tab 往返持久化不被丢弃", () => {
     const tab: ChatTab = {
       id: "t1",

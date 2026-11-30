@@ -15,21 +15,14 @@ import {
   resolvePresentation,
   selectRegionState,
   useToolWindowLayout,
-  type SlotId,
   type ToolWindowId,
 } from "../tool-window-layout-store";
-
-const LEGACY_KEY = "chat-sidebar-state";
 
 function persistLayout(state: unknown) {
   localStorage.setItem(
     TOOL_WINDOW_LAYOUT_KEY,
     JSON.stringify({ state, version: 0 }),
   );
-}
-
-function persistLegacy(state: unknown) {
-  localStorage.setItem(LEGACY_KEY, JSON.stringify({ state, version: 0 }));
 }
 
 function shownWindows(): ToolWindowId[] {
@@ -96,7 +89,7 @@ describe("tool-window-layout-store", () => {
       expect(inBottomRight).toEqual([]);
     });
 
-    it("Given 全新安装（本机既没有布局也没有旧侧栏状态）, When 读回, Then 布局是默认值、右上显示变更、右下显示目录", async () => {
+    it("Given 全新安装（本机没有存过布局）, When 读回, Then 布局是默认值、右上显示变更、右下显示目录", async () => {
       useToolWindowLayout.setState({
         shown: {
           rightTop: null,
@@ -263,49 +256,47 @@ describe("tool-window-layout-store", () => {
     });
   });
 
-  describe("从旧侧栏升级", () => {
-    it.each<[string, ToolWindowId, SlotId]>([
-      ["outline", "outline", "rightTop"],
-      ["changes", "changes", "rightTop"],
-      ["directory", "directory", "rightBottom"],
+  it("Given 已存值不是合法 JSON, When 读回, Then 不报错、保持现有布局，也不覆盖已存的内容", async () => {
+    localStorage.setItem(TOOL_WINDOW_LAYOUT_KEY, "{broken");
+    await expect(rehydrate()).resolves.toBeUndefined();
+    expect(shownWindows()).toEqual(["outline"]);
+    expect(localStorage.getItem(TOOL_WINDOW_LAYOUT_KEY)).toBe("{broken");
+  });
+
+  describe("与 chat-sidebar-store 互不影响", () => {
+    // 布局只认自己的键。chat-sidebar-state 归 chat-sidebar-store，用户只要改过一次
+    // 「显示忽略项」它就存在，那时布局键往往还没写过。
+    it.each<[string, Record<string, unknown>]>([
+      ["只有「显示忽略项」", { showIgnored: true }],
+      [
+        "还带着不认识的字段",
+        { open: false, activeTab: "outline", showIgnored: true },
+      ],
     ])(
-      "Given 旧侧栏打开、一级 tab 是 %s, When 首次读回, Then 只显示对应的工具窗",
-      async (tab, id, slot) => {
-        persistLegacy({ open: true, activeTab: tab });
+      "Given 没存过布局、chat-sidebar-state 里%s, When 读回, Then 布局是默认值、不因读回落盘，偏好原样保留",
+      async (_name, state) => {
+        const sidebar = JSON.stringify({ state, version: 0 });
+        localStorage.setItem("chat-sidebar-state", sidebar);
+
         await rehydrate();
-        const { shown } = useToolWindowLayout.getState();
-        expect(shown[slot]).toBe(id);
-        expect(shownWindows()).toEqual([id]);
+
+        expect(shownWindows()).toEqual(["changes", "directory"]);
+        expect(useToolWindowLayout.getState().slotOf).toEqual(
+          DEFAULT_TOOL_WINDOW_SLOTS,
+        );
+        expect(localStorage.getItem(TOOL_WINDOW_LAYOUT_KEY)).toBeNull();
+        expect(localStorage.getItem("chat-sidebar-state")).toBe(sidebar);
+        await useChatSidebarStore.persist.rehydrate();
+        expect(useChatSidebarStore.getState().showIgnored).toBe(true);
       },
     );
 
-    it("Given 旧侧栏是关闭的, When 首次读回, Then 不显示任何工具窗", async () => {
-      persistLegacy({ open: false, activeTab: "changes" });
-      await rehydrate();
-      expect(shownWindows()).toEqual([]);
-      expect(useToolWindowLayout.getState().slotOf).toEqual(
-        DEFAULT_TOOL_WINDOW_SLOTS,
-      );
-    });
-
-    it("Given 旧侧栏打开但一级 tab 是已废弃的值, When 首次读回, Then 显示大纲（旧侧栏当时的回落）", async () => {
-      persistLegacy({ open: true, activeTab: "git" });
-      await rehydrate();
-      expect(shownWindows()).toEqual(["outline"]);
-    });
-
-    it("Given 迁移完成, Then 新布局立刻落盘，旧键之后被改写也不会再迁一次", async () => {
-      persistLegacy({ open: false, activeTab: "outline" });
-      await rehydrate();
-      expect(localStorage.getItem(TOOL_WINDOW_LAYOUT_KEY)).not.toBeNull();
-
-      // 旧键被侧栏 store 改写成只剩偏好之后，再读回仍是迁移出来的「全不显示」。
-      persistLegacy({ changesScope: "session", showIgnored: false });
-      await rehydrate();
-      expect(shownWindows()).toEqual([]);
-    });
-
-    it("Given 已有新布局, When 读回, Then 旧侧栏状态被忽略", async () => {
+    it("Given 用户存过布局, When 读回并改动, Then 只写布局键", async () => {
+      const sidebar = JSON.stringify({
+        state: { showIgnored: true },
+        version: 0,
+      });
+      localStorage.setItem("chat-sidebar-state", sidebar);
       persistLayout({
         slotOf: DEFAULT_TOOL_WINDOW_SLOTS,
         shown: {
@@ -315,25 +306,14 @@ describe("tool-window-layout-store", () => {
           bottomRight: null,
         },
       });
-      persistLegacy({ open: true, activeTab: "changes" });
+
       await rehydrate();
       expect(shownWindows()).toEqual(["directory"]);
-    });
 
-    it("Given 旧侧栏存着「变更」档位与「显示忽略项」, When 升级, Then「显示忽略项」保留、已去掉的档位不读回", async () => {
-      persistLegacy({
-        open: true,
-        activeTab: "changes",
-        changesScope: "uncommitted",
-        showIgnored: true,
-      });
+      useToolWindowLayout.getState().toggle("outline");
       await rehydrate();
-      await useChatSidebarStore.persist.rehydrate();
-      expect(
-        (useChatSidebarStore.getState() as Record<string, unknown>)
-          .changesScope,
-      ).toBeUndefined();
-      expect(useChatSidebarStore.getState().showIgnored).toBe(true);
+      expect(shownWindows()).toEqual(["outline", "directory"]);
+      expect(localStorage.getItem("chat-sidebar-state")).toBe(sidebar);
     });
   });
 
@@ -494,7 +474,7 @@ describe("tool-window-layout-store", () => {
       },
     );
 
-    it("Given 已存列宽 420 与旧版的右侧比例, When 读回, Then 用 420、旧比例丢弃", async () => {
+    it("Given 已存列宽 420、比例里多了一条不认识的分隔条, When 读回, Then 用 420、多出的那条丢弃", async () => {
       persistLayout({ rightWidth: 420, ratios: { right: 0.4 } });
       await rehydrate();
       const s = useToolWindowLayout.getState();
@@ -814,7 +794,7 @@ describe("tool-window-layout-store", () => {
     });
   });
 
-  describe("新字段读回：非法或缺失时逐项回落", () => {
+  describe("其余字段读回：非法或缺失时逐项回落", () => {
     it("Given 已存的模式、比例、浮动位置、会话列表收起, When 读回, Then 原样恢复", async () => {
       persistLayout({
         slotOf: DEFAULT_TOOL_WINDOW_SLOTS,
@@ -889,7 +869,7 @@ describe("tool-window-layout-store", () => {
       expect(useToolWindowLayout.getState().sessionListCollapsed).toBe(false);
     });
 
-    it("Given 旧版布局（只有槽位与显示）, When 读回, Then 新字段全部取默认", async () => {
+    it("Given 已存的布局只有槽位与显示, When 读回, Then 其余字段全部取默认", async () => {
       persistLayout({
         slotOf: DEFAULT_TOOL_WINDOW_SLOTS,
         shown: {

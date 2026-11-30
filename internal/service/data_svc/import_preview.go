@@ -1,6 +1,7 @@
 package data_svc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"strconv"
@@ -25,8 +26,15 @@ func (s *dataSvc) PreviewImport(ctx context.Context, raw []byte) (*ImportPreview
 	if b.Version != BundleVersion {
 		return nil, i18n.NewError(ctx, code.DataBundleVersionUnsupported)
 	}
-	if err := validateBundleScopes(ctx, b.Scopes); err != nil {
+	if err := ValidateScopes(ctx, b.Scopes); err != nil {
 		return nil, err
+	}
+	// 版本号相同也可能不是本版导出的形状：多出任何一个不认识的字段就整份拒绝，
+	// 只导入认识的部分会悄悄丢掉其余内容。
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&BundleV1{}); err != nil {
+		return nil, i18n.NewError(ctx, code.DataBundleFormatInvalid)
 	}
 
 	// 一次性 load 本地全量,后续在内存里比对

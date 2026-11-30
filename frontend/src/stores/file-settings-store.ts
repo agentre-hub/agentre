@@ -29,7 +29,7 @@ async function readRaw(key: string): Promise<string | null> {
 }
 
 // 只认得 "external" 这一个非默认取值：键没被设置过、或存进去的是别的东西时都按
-// 默认的内置预览处理（spec 决策 3——升级不得静默改变任何人的单击语义）。
+// 默认的内置预览处理（spec 决策 3）。
 function parseOpenAction(raw: string | null): FileOpenAction {
   return raw === "external" ? "external" : DEFAULT_FILE_SETTINGS.openAction;
 }

@@ -239,7 +239,8 @@ The channel is a build-time identity, not a run mode. `internal/pkg/paths` reads
 - **No agent subprocess receives a real provider key.** CLI backends, Pi included, get the session gateway token and gateway URL (Pi's provider config refers only to `AGENTRE_GATEWAY_TOKEN`); `internal/pkg/httpgateway` swaps the real key in when it forwards.
 - **cago runtime config** → in-memory source (`configs.WithSource(...)`), **not persisted to `config.json`**.
 - **Frontend experience preferences (theme, window size, etc.)** → browser localStorage. Existing keys include `agentre.theme`, `agentre.windowSize`, `agentre.lastPath`.
-- **agentred** uses a separate directory `agentred`, which can be overridden with `AGENTRED_DATA_DIR`.
+- **agentred** uses a separate directory `agentred`, which can be overridden with `AGENTRED_DATA_DIR`. `state.Load` reads `state.json` in its current form only and never writes an existing file: unknown fields are ignored and go away with the next write, and a file it cannot use is an error that leaves the file as it is. Data from builds before the first release is not converted or cleaned up; the [agentred README](../cmd/agentred/README.md#before-installing-the-first-release) says what to do with it before installing.
+- **Data export / import** (`internal/service/data_svc`) → one JSON file. `PreviewImport` rejects the whole file if its format, version or a scope is not supported, or if it contains any field this version does not know. `ApplyImport` runs the same check before it opens its transaction, so such a file is never partly imported. An older app with the same format version therefore also rejects a file that uses a newly added field.
 
 Environment variables:
 

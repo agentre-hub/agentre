@@ -2,12 +2,13 @@ package state
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/assert"
@@ -192,44 +193,98 @@ func TestStateLoadSave(t *testing.T) {
 	})
 }
 
-// H6:升级前的 state.json 还带着本地验签时代的公钥集与吊销列表。升级后的 daemon 必须
-// 照常读它 —— 已登录的机器不用重新登录 —— 并在下一次写盘时丢掉这些再没有人读的字段。
-func TestState_GivenPreUpgradeStateWithVerificationAndRevocationFields_WhenLoadedAndSaved_ThenKeepsTheLoginAndDropsThem(t *testing.T) {
-	dir := t.TempDir()
-	legacy := `{"schemaVersion":1,"daemonInstanceUUID":"uuid-1","accountServerURL":"https://a.example",` +
-		`"listen":{"lanHost":"0.0.0.0","lanPort":7456},"pairedPeers":{},"llmProviders":{},"preferences":{},` +
-		`"accountId":"42","verificationPublicKeyPEM":"pem","verificationCurrentKID":"kid-1",` +
-		`"verificationPublicKeys":{"kid-1":"pem"},"maxTokenLifetimeSeconds":900,` +
-		`"credential":{"deviceId":7,"accessToken":"at","refreshToken":"rt"},` +
-		`"revokedJTIs":["jti-1"],"revocationsAsOf":1700}`
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "state.json"), []byte(legacy), 0o600))
+// 本版不认识的字段(手改、别的工具写的、旧文件带来的)不影响读取,也不进内存:Load 不为
+// 它们写盘,磁盘上的内容原样留着,等到下一次写盘才随整份重写消失。账号供应商条目里的
+// apiKey 也只是这样一个字段:读不进来,自然也用不了、给不出去。
+func TestLoad_GivenUnknownFields_WhenLoaded_ThenTheyAreIgnoredAndLeaveTheDiskOnlyWithTheNextSave(t *testing.T) {
+	dir := setupStateTest(t)
+	path := filepath.Join(dir, "state.json")
+	const accountKey = "sk-made-up-account-key"
+	original := `{"schemaVersion":1,"daemonInstanceUUID":"uuid-1","accountServerURL":"https://a.example",` +
+		`"listen":{"lanHost":"127.0.0.1","lanPort":7001},"pairedPeers":{"sha256:desk":{"deviceName":"mac","deviceToken":"t"}},` +
+		`"llmProviders":{"p1":{"name":"Anthropic","type":"anthropic","baseURL":"https://api.example",` +
+		`"apiKey":"` + accountKey + `","defaultModelKey":"m1","updatedAt":1}},` +
+		`"localLlmProviders":{"local-1":{"name":"Ollama","apiKey":"local-key"}},"preferences":{"logLevel":"warn"},` +
+		`"accountId":"42","credential":{"deviceId":7,"accessToken":"at","refreshToken":"rt"},` +
+		`"unknownList":["x"],"unknownNumber":1700}`
+	require.NoError(t, os.WriteFile(path, []byte(original), 0o600))
 
 	st, err := Load(dir)
 	require.NoError(t, err)
-	snap := st.Snapshot()
-	assert.Equal(t, "42", snap.AccountID, "an upgraded daemon stays logged in")
-	assert.Equal(t, "at", snap.Credential.AccessToken)
-	require.NoError(t, st.Save())
 
-	raw, err := os.ReadFile(filepath.Join(dir, "state.json")) //nolint:gosec // G304: dir is this test's t.TempDir.
+	assert.Equal(t, original, readStateFile(t, dir), "Load must not rewrite an existing state.json")
+	snap := st.Snapshot()
+	inMemory, err := json.Marshal(snap)
 	require.NoError(t, err)
+	assert.NotContains(t, string(inMemory), accountKey)
+	entry, ok := snap.LookupProvider("p1")
+	require.True(t, ok)
+	assert.Equal(t, ProviderEntry{LLMProviderMeta: LLMProviderMeta{
+		Name: "Anthropic", Type: "anthropic", BaseURL: "https://api.example", DefaultModelKey: "m1", UpdatedAt: 1,
+	}}, entry)
+
+	require.NoError(t, st.Save())
+	saved := readStateFile(t, dir)
 	var onDisk map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(raw, &onDisk))
-	for _, stale := range []string{
-		"verificationPublicKeyPEM", "verificationCurrentKID", "verificationPublicKeys",
-		"maxTokenLifetimeSeconds", "revokedJTIs", "revocationsAsOf",
+	require.NoError(t, json.Unmarshal([]byte(saved), &onDisk))
+	assert.NotContains(t, onDisk, "unknownList")
+	assert.NotContains(t, onDisk, "unknownNumber")
+	assert.NotContains(t, saved, accountKey)
+
+	reloaded, err := Load(dir)
+	require.NoError(t, err)
+	assert.Equal(t, snap, reloaded.Snapshot(), "known fields survive the rewrite")
+	assert.Equal(t, "local-key", reloaded.Snapshot().LocalLLMProviders["local-1"].APIKey)
+	assert.Equal(t, "at", reloaded.Snapshot().Credential.AccessToken)
+	assert.Equal(t, 7001, reloaded.Snapshot().Listen.LanPort)
+}
+
+// 读不懂的 state.json 报错返回,不覆盖也不删:里面可能还有用户要抢救的内容。报错里不带
+// 文件内容。
+func TestLoad_GivenAnUnusableStateFile_WhenLoaded_ThenItFailsWithoutTouchingTheFile(t *testing.T) {
+	for name, content := range map[string]string{
+		"truncated":      `{"schemaVersion":1,"llmProviders":{"p1":{"apiKey":"sk-made-up-account-key"`,
+		"wrong type":     `{"schemaVersion":1,"llmProviders":"sk-made-up-account-key"}`,
+		"another schema": `{"schemaVersion":99,"llmProviders":{"p1":{"apiKey":"sk-made-up-account-key"}}}`,
+		"empty file":     ``,
 	} {
-		assert.NotContains(t, onDisk, stale, "state.json must no longer carry %s", stale)
+		t.Run(name, func(t *testing.T) {
+			dir := setupStateTest(t)
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "state.json"), []byte(content), 0o600))
+
+			_, err := Load(dir)
+
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), "sk-made-up-account-key")
+			assert.Equal(t, content, readStateFile(t, dir))
+		})
 	}
-	assert.Contains(t, onDisk, "accountId")
-	assert.Contains(t, onDisk, "credential")
+}
+
+// 手改时删掉的表读回来也要能直接写入:调用方(配对、账号快照)不先判空。
+func TestLoad_GivenTheMapsAreMissing_WhenLoaded_ThenTheyCanBeWritten(t *testing.T) {
+	dir := setupStateTest(t)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "state.json"), []byte(`{"schemaVersion":1,"pairedPeers":null}`), 0o600))
+
+	st, err := Load(dir)
+
+	require.NoError(t, err)
+	assert.NotNil(t, st.PairedPeers)
+	assert.NotNil(t, st.LLMProviders)
+}
+
+func readStateFile(t *testing.T, dir string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "state.json")) //nolint:gosec // G304: dir 是用例自己的临时目录。
+	require.NoError(t, err)
+	return string(b)
 }
 
 // ── Logout 的语义：留下什么，而不是删掉什么 ────────────────────────────────
 //
 // 老写法逐个列举要清的字段，于是**新加的账号绑定字段默认被留下**——accountServerURL
 // 就是这么漏掉的（登录时由 login 写入，logout 从没清过），llmProviders 也是
-// （enginesnapshot 从账号拉下来的整份供应商配置，含 API key）。
+// （enginesnapshot 从账号拉下来的整份供应商元数据）。
 //
 // 这个用例把判据倒过来：只有下面这份「与账号无关的本机状态」允许存活，其余一律
 // 归零。往 State 上加字段时，它会逼着你在这里表态——默认答案是「跟着登录一起走」。
@@ -527,46 +582,64 @@ func TestState_Snapshot_GivenBackendCredentials_WhenTheSnapshotIsMutated_ThenThe
 
 // ── 供应商 key 不落盘:快照只有元数据,本地添加的供应商自成一节 ───────────────
 
-// Given 升级前的 state.json 里账号供应商带着 apiKey(旧快照与「同步到设备」都写这里),
-// When 新版本第一次 Load,Then 盘上那份 key 被清掉、元数据保留 —— 之后的 key 一律走租约。
-func TestLoad_GivenLegacyProviderKeysOnDisk_WhenLoaded_ThenTheyArePurgedFromStateJSON(t *testing.T) {
+// 账号供应商的 key 不落盘:写进 state.json 的账号供应商条目(连同它的模型)只有下面这些
+// 非敏感字段。给这两个结构加字段时,这里会逼着你确认它不是 key。
+func TestReplaceLLMProviders_GivenEveryFieldIsSet_WhenPersisted_ThenEntriesCarryOnlyMetadataFields(t *testing.T) {
 	dir := setupStateTest(t)
-	legacy := `{"schemaVersion":1,"daemonInstanceUUID":"uuid-legacy","listen":{"lanHost":"0.0.0.0","lanPort":7456},` +
-		`"pairedPeers":{},"llmProviders":{"p1":{"name":"Anthropic","type":"anthropic","baseURL":"https://api.example",` +
-		`"apiKey":"sk-legacy-secret","model":"","modelRoutes":null,"defaultModelKey":"m1","updatedAt":1}},"preferences":{}}`
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "state.json"), []byte(legacy), 0o600))
-
 	st, err := Load(dir)
 	require.NoError(t, err)
+	var provider LLMProviderMeta
+	var model LLMModelMeta
+	fillFields(t, &model)
+	fillFields(t, &provider)
+	provider.Models = []LLMModelMeta{model}
+	require.NoError(t, st.ReplaceLLMProviders(st.AccountConnection(), map[string]LLMProviderMeta{"p1": provider}))
 
-	onDisk, err := os.ReadFile(filepath.Join(dir, "state.json")) //nolint:gosec // G304: the path is this test's own temp dir
-	require.NoError(t, err)
-	assert.NotContains(t, string(onDisk), "sk-legacy-secret")
-	assert.Equal(t, "uuid-legacy", st.InstanceUUID(), "the purge must not change the daemon identity")
-	require.Contains(t, st.Snapshot().LLMProviders, "p1")
-	assert.Equal(t, "m1", st.Snapshot().LLMProviders["p1"].DefaultModelKey)
+	var onDisk struct {
+		LLMProviders map[string]map[string]any `json:"llmProviders"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(readStateFile(t, dir)), &onDisk))
+	entry := onDisk.LLMProviders["p1"]
+	assert.ElementsMatch(t, []string{
+		"name", "type", "baseURL", "model", "modelRoutes", "defaultModelKey", "models", "updatedAt",
+	}, slices.Collect(maps.Keys(entry)), "an account provider on disk carries metadata only, never a key")
+	models, ok := entry["models"].([]any)
+	require.True(t, ok)
+	require.Len(t, models, 1)
+	modelEntry, ok := models[0].(map[string]any)
+	require.True(t, ok)
+	assert.ElementsMatch(t, []string{
+		"modelKey", "modelId", "name", "enabled", "contextWindow", "maxOutput",
+	}, slices.Collect(maps.Keys(modelEntry)), "an account model on disk carries metadata only, never a key")
 }
 
-// 没有旧 key 的 state.json 不必重写:Load 只在真有东西要清时才落盘。
-func TestLoad_GivenNoLegacyKeys_WhenLoaded_ThenStateJSONIsNotRewritten(t *testing.T) {
-	dir := setupStateTest(t)
-	_, err := Load(dir)
-	require.NoError(t, err)
-	path := filepath.Join(dir, "state.json")
-	past := time.Unix(1_600_000_000, 0)
-	require.NoError(t, os.Chtimes(path, past, past))
-
-	_, err = Load(dir)
-	require.NoError(t, err)
-	info, err := os.Stat(path)
-	require.NoError(t, err)
-	assert.True(t, info.ModTime().Equal(past), "state.json without legacy keys must not be rewritten")
-}
-
-// 账号供应商的元数据结构里根本没有 key 这一格:就算有人往里塞,state.json 里也写不出来。
-func TestLLMProviderMeta_HasNoAPIKeyField(t *testing.T) {
-	_, ok := reflect.TypeOf(LLMProviderMeta{}).FieldByName("APIKey")
-	assert.False(t, ok)
+// fillFields 把结构体的每个导出字段都填成非零值,让 omitempty 藏不住任何一个。
+func fillFields(t *testing.T, target any) {
+	t.Helper()
+	value := reflect.ValueOf(target).Elem()
+	for i := range value.NumField() {
+		field := value.Field(i)
+		if !field.CanSet() {
+			continue
+		}
+		switch field.Kind() {
+		case reflect.String:
+			field.SetString("set")
+		case reflect.Bool:
+			field.SetBool(true)
+		case reflect.Int, reflect.Int64:
+			field.SetInt(1)
+		case reflect.Pointer:
+			field.Set(reflect.New(field.Type().Elem()))
+		case reflect.Map:
+			field.Set(reflect.MakeMap(field.Type()))
+			field.SetMapIndex(reflect.ValueOf("set"), reflect.ValueOf("set"))
+		case reflect.Slice:
+			field.Set(reflect.MakeSlice(field.Type(), 1, 1))
+		default:
+			t.Fatalf("fillFields: teach it about %s (%s)", value.Type().Field(i).Name, field.Kind())
+		}
+	}
 }
 
 // 本地添加的供应商带着自己的 key 落盘、重启后还在;快照整份替换账号供应商时不碰它。

@@ -38,7 +38,8 @@ func (s *dataSvc) ApplyImport(ctx context.Context, req *ApplyImportRequest) (*Ap
 		return nil, i18n.NewError(ctx, code.DataBundleVersionUnsupported)
 	}
 
-	// 重跑 PreviewImport 拿 items + 默认 action,然后用 req.Actions 覆盖
+	// 重跑 PreviewImport:它校验范围与文件形状(此时还没有写入),并给出 items + 默认 action,
+	// 然后用 req.Actions 覆盖
 	preview, err := s.PreviewImport(ctx, req.Raw)
 	if err != nil {
 		return nil, err
@@ -212,7 +213,7 @@ func assignProviderFields(local *llm_provider_entity.LLMProvider, p BundleLLMPro
 
 // upsertProviderModels 覆盖一个已有 Provider 时同步其子模型:bundle 里的模型按稳定
 // ModelKey 做 upsert——本地已有则更新可编辑字段(token 元数据 / ModelID / enabled),缺失则
-// 新建并挂到该 Provider。本地多出的模型保留不删(预发布 bundle 的安全默认,不触碰被引用模型)。
+// 新建并挂到该 Provider。本地多出的模型保留不删(它们可能正被引用)。
 func upsertProviderModels(ctx context.Context, providerID int64, models []BundleLLMProviderModel, now int64) error {
 	for _, m := range models {
 		row, err := llm_provider_repo.LLMProvider().FindModelByKey(ctx, m.ModelKey)

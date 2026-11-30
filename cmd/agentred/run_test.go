@@ -555,6 +555,59 @@ func TestGivenPersistedAdvertiseAddressWhenRunHasNoOverridesThenItIsRestored(t *
 	assert.Equal(t, "203.0.113.7:9443", got.AdvertiseAddr)
 }
 
+// Given state.json 的账号供应商条目里带着 apiKey(本版不认识这个字段)，When run 启动，
+// Then 这把 key 不进日志与输出；不带覆盖项时 state.json 一个字节都不动，带覆盖项时的那次
+// 写盘把它一起丢掉。run 自己不为它写盘。
+func TestGivenAccountProviderKeyInStateFileWhenRunStartsThenItIsNeverLoggedAndOnlyAWriteRemovesIt(t *testing.T) {
+	const accountKey = "sk-made-up-account-key"
+	for name, tc := range map[string]struct {
+		args          []string
+		leavesTheDisk bool
+	}{
+		"no overrides":                 {args: []string{"--log-level", "debug"}},
+		"an override is persisted":     {args: []string{"--log-level", "debug", "--port", "7002"}, leavesTheDisk: true},
+		"the configuration is refused": {args: []string{"--log-level", "debug", "--server", "https://b.example"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clearRunEnvironment(t)
+			dir := t.TempDir()
+			path := filepath.Join(dir, "state.json")
+			original := `{"schemaVersion":1,"daemonInstanceUUID":"uuid-1","accountServerURL":"https://a.example",` +
+				`"listen":{"lanHost":"127.0.0.1","lanPort":7001},"pairedPeers":{},` +
+				`"llmProviders":{"p1":{"name":"Anthropic","type":"anthropic","apiKey":"` + accountKey + `"}},` +
+				`"preferences":{},"accountId":"42","credential":{"deviceId":7,"accessToken":"at","refreshToken":"rt"}}`
+			require.NoError(t, os.WriteFile(path, []byte(original), 0o600))
+
+			var output bytes.Buffer
+			cmd := newRunCmdWithDeps(runDeps{
+				dataDir:   func() (string, error) { return dir, nil },
+				newDaemon: func(daemon.Options) (runDaemon, error) { return fakeRunDaemon{}, nil },
+			})
+			cmd.SetOut(&output)
+			cmd.SetErr(&output)
+			cmd.SetArgs(tc.args)
+			err := cmd.Execute()
+
+			logged, readErr := os.ReadFile(filepath.Join(dir, "logs", "agentred.log")) //nolint:gosec // G304: dir is this test's t.TempDir, not untrusted input.
+			if err == nil {
+				require.NoError(t, readErr)
+				require.Contains(t, string(logged), "agentred.run: resolved configuration")
+			} else {
+				assert.NotContains(t, err.Error(), accountKey)
+			}
+			assert.NotContains(t, string(logged), accountKey)
+			assert.NotContains(t, output.String(), accountKey)
+			onDisk, readErr := os.ReadFile(path) //nolint:gosec // G304: path is under this test's t.TempDir.
+			require.NoError(t, readErr)
+			if tc.leavesTheDisk {
+				assert.NotContains(t, string(onDisk), accountKey)
+				return
+			}
+			assert.Equal(t, original, string(onDisk))
+		})
+	}
+}
+
 // 一个别的机器够不着的地址是配错了,不是「先跑起来再说」:直连会被静默丢掉,现场只剩
 // 「这台就是连不上直连」。启动时就拒。
 func TestGivenUnreachableAdvertiseAddressWhenRunStartsThenItReturnsUsageErrorWithoutStartingDaemon(t *testing.T) {
