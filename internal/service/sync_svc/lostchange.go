@@ -6,6 +6,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncqueue_entity"
+	localsync "github.com/agentre-hub/agentre/internal/pkg/syncwire"
 	"github.com/agentre-hub/agentre/internal/repository/syncqueue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -68,7 +69,25 @@ func (s *service) Status(ctx context.Context) (*Status, error) {
 		LastError:       s.getLastErr(),
 
 		BoardJoinNoticePending: boardNotice,
+		VersionMismatch:        s.versionMismatchView(),
 	}, nil
+}
+
+// versionMismatchView 把网络出入口上的版本状态映射成界面用的那一份；入口没有这个
+// 能力（单机 / 测试替身）或没暂停时是 nil。这是唯一一处映射，界面不解析 LastError。
+func (s *service) versionMismatchView() *SyncVersionMismatchView {
+	gate, ok := s.getTransport().(SyncVersionGate)
+	if !ok {
+		return nil
+	}
+	mismatch := gate.SyncVersionMismatch()
+	if mismatch == nil {
+		return nil
+	}
+	return &SyncVersionMismatchView{
+		ServerVersion: mismatch.ServerVersion,
+		ClientVersion: mismatch.ClientVersion,
+	}
 }
 
 // ListLostChanges 「没能同步的改动」列表（R5）：三种原因共用一份，只列当前账号的
@@ -224,7 +243,7 @@ func (s *service) applyLocally(ctx context.Context, ad adapter, in *inbound) err
 	if err != nil {
 		return err
 	}
-	return ad.apply(ctx, in, resolved)
+	return localsync.VersionMismatchUserError(ctx, ad.apply(ctx, in, resolved))
 }
 
 func (s *service) findLostChange(

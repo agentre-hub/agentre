@@ -20,6 +20,10 @@ const appMocks = vi.hoisted(() => ({
 
 vi.mock("../../../../wailsjs/go/app/App", () => appMocks);
 
+vi.mock("../../../../wailsjs/runtime/runtime", () => ({
+  EventsOn: vi.fn(() => () => {}),
+}));
+
 import { SettingsPage } from "../settings";
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 import {

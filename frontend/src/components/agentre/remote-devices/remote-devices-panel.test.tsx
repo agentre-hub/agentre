@@ -41,6 +41,7 @@ vi.mock("../../../../wailsjs/go/app/App", () => ({
   ServerCancelLogin: vi.fn(),
   ServerLogout: vi.fn(),
   ServerOffline: vi.fn().mockResolvedValue(false),
+  SyncStatus: vi.fn().mockResolvedValue({ enabled: false }),
   // 账号清单里 kind=desktop 的行(R19)展开时才会调它;这里只为让模块解析得到。
   PeerListSessions: vi.fn().mockResolvedValue({ sessions: [] }),
   // 设备页的账号设备顺序与设备情况(spec 2026-11-25「设备页」)由
@@ -79,8 +80,11 @@ import {
   ServerPollLoginToken,
   ServerLogout,
   ServerOffline,
+  SyncStatus,
 } from "../../../../wailsjs/go/app/App";
 import { INITIAL_UPDATE_STATE, useUpdateStore } from "@/stores/update-store";
+import i18n from "@/i18n";
+
 import { RemoteDevicesPanel } from "./remote-devices-panel";
 import type { DeviceView } from "./use-remote-devices";
 
@@ -101,6 +105,7 @@ const mockPollLoginToken = ServerPollLoginToken as unknown as ReturnType<
 >;
 const mockLogout = ServerLogout as unknown as ReturnType<typeof vi.fn>;
 const mockOffline = ServerOffline as unknown as ReturnType<typeof vi.fn>;
+const mockSyncStatus = SyncStatus as unknown as ReturnType<typeof vi.fn>;
 
 describe("RemoteDevicesPanel", () => {
   beforeEach(() => {
@@ -119,6 +124,8 @@ describe("RemoteDevicesPanel", () => {
     mockLogout.mockResolvedValue(undefined);
     mockOffline.mockReset();
     mockOffline.mockResolvedValue(false);
+    mockSyncStatus.mockReset();
+    mockSyncStatus.mockResolvedValue({ enabled: false });
     mockListRemoved.mockReset();
     mockListRemoved.mockResolvedValue([]);
     mockRestore.mockReset();
@@ -158,6 +165,50 @@ describe("RemoteDevicesPanel", () => {
       await screen.findByRole("heading", { name: "Install agentred" }),
     ).toBeInTheDocument();
     expect(mockList).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the sync version mismatch in the signed-in account area", async () => {
+    mockGetState.mockResolvedValue(LOGGED_IN_SERVER_STATE);
+    // 版本不一致不是断网：即使离线标记还挂着，也不把「连不上」摆到用户面前。
+    mockOffline.mockResolvedValue(true);
+    mockSyncStatus.mockResolvedValue({
+      enabled: true,
+      pendingCount: 0,
+      versionMismatch: { serverVersion: "0.2.0", clientVersion: "0.1.0" },
+    });
+
+    render(<RemoteDevicesPanel />);
+
+    expect(
+      await screen.findByText("Signed in to hub.example.com"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The server uses 0.2.0; this computer uses 0.1.0. Both sides must use the same version.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Server offline")).not.toBeInTheDocument();
+  });
+
+  it("shows the account-area mismatch in Chinese from the real locale file", async () => {
+    await i18n.changeLanguage("zh-CN");
+    mockGetState.mockResolvedValue(LOGGED_IN_SERVER_STATE);
+    mockSyncStatus.mockResolvedValue({
+      enabled: true,
+      pendingCount: 0,
+      versionMismatch: { serverVersion: "0.2.0", clientVersion: "0.1.0" },
+    });
+
+    render(<RemoteDevicesPanel />);
+
+    expect(
+      await screen.findByText("已登录 hub.example.com"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "服务端版本 0.2.0，本机版本 0.1.0。两端需要使用同一版本。",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("shows the three-step agentred onboarding when the ready device list is empty", async () => {

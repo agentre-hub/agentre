@@ -238,6 +238,8 @@ var enUS = map[int]string{
 	ServerLoginDenied:         "user denied authorization",
 	ServerRefreshFailed:       "failed to refresh Server credentials, please log in again",
 	ServerKeychainUnavailable: "system keychain unavailable",
+	ServerSyncVersionMismatch: "the server and this desktop use different sync versions: the server uses %s, this desktop uses %s. Both sides must use the same version.",
+	ServerSyncVersionMissing:  "the server did not report a sync version; this desktop uses %s. Both sides must use the same version.",
 
 	// Remote Runner / cross-device approval
 	RemoteRunnerDialFailed:      "Could not connect to remote agentred",

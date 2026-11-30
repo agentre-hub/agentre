@@ -87,7 +87,7 @@ The canonical automated check remains `make e2e`; passing only a focused fake or
 | `accountpeer/` | Headless agrctl account-peer smoke: fake account server + relay + scripted fake agentred and the agrctl process driver. |
 | `fakepeer/`, `cmd/fake-peer/` | Loopback remote binary Protobuf RPC/WebSocket peer and executable; it answers `device.facts` with an installed, logged-in claudecode so dispatch treats it as able to run the seeded engine profiles. |
 | `lib/run-context.mjs` | Random run allocation, dynamic ports, process ownership, run-scoped evidence, artifact sanitization. |
-| `lib/fake-sync-server.mjs` | Loopback sync protocol fake and recorder. |
+| `lib/fake-sync-server.mjs` | Loopback sync protocol fake and recorder; speaks the `pkg/syncwire` contract version (healthz `sync_version`, the 426/30506 gate before reading a gated request body, and a control route to switch the version for tests). |
 | `lib/app-overlay.mjs` | Run-local deterministic failure directive for the E2E runtime source. |
 | `playwright.config.ts` | Single serial Playwright configuration and exact committed spec list. |
 | `run-e2e.mjs` | Single automated orchestrator. |

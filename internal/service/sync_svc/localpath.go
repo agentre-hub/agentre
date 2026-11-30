@@ -131,6 +131,22 @@ func (s *service) ThisComputerLocalPaths(ctx context.Context) ([]syncwire.LocalP
 	return listLocalPaths(ctx, func(*project_entity.Project) bool { return true })
 }
 
+func (s *service) localPathSemaphore() chan struct{} {
+	s.localPathOnce.Do(func() { s.localPathGate = make(chan struct{}, 1) })
+	return s.localPathGate
+}
+
+// acquireLocalPathReport 取得本机路径上报的串行权；ctx 结束就放弃等待。
+func (s *service) acquireLocalPathReport(ctx context.Context) (func(), error) {
+	gate := s.localPathSemaphore()
+	select {
+	case gate <- struct{}{}:
+		return func() { <-gate }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 // ReportLocalPathsNow 见 SyncSvc 接口注释（规格 2026-08-21 决策 4）。
 //
 // 它就是 reportLocalPathsOnce，只是从轮询之外多开了一个调用点：内容指纹、跳过
@@ -148,6 +164,12 @@ func (s *service) ReportLocalPathsNow(ctx context.Context) error {
 // 跳过。上报失败时不推进已保存的指纹：下一轮（30 秒后）内容指纹依旧不同，自然
 // 重试，服务端保留的是它上一次成功收到的那份清单，不受影响。
 func (s *service) reportLocalPathsOnce(ctx context.Context) error {
+	release, err := s.acquireLocalPathReport(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+
 	accountID, _, _, _, ok := s.account(ctx)
 	transport := s.getTransport()
 	if !ok || transport == nil {

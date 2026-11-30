@@ -176,7 +176,9 @@ func (a *agentAdapter) load(ctx context.Context, syncID string) (*outbound, erro
 	}
 	hash := avatarHash(row.AvatarDataURL)
 	if hash != "" {
-		a.putAvatarBestEffort(ctx, syncID, hash, row.AvatarDataURL)
+		if err := a.putAvatarBestEffort(ctx, syncID, hash, row.AvatarDataURL); err != nil {
+			return nil, err
+		}
 	}
 	engine, err := agentEnginePayload(ctx, row)
 	if err != nil {
@@ -211,20 +213,26 @@ func (a *agentAdapter) load(ctx context.Context, syncID string) (*outbound, erro
 // putAvatarBestEffort 把本机持有的头像正文按内容哈希推给对端（server）。上传
 // 失败不影响 Agent 本身照常同步——load 仍然返回一份带 AvatarHash 的合法载荷，
 // 失败只记日志（R16a：头像取不到或传输失败时该 Agent 照常同步）。
-func (a *agentAdapter) putAvatarBestEffort(ctx context.Context, syncID, hash, dataURL string) {
+func (a *agentAdapter) putAvatarBestEffort(ctx context.Context, syncID, hash, dataURL string) error {
 	if a.avatar == nil {
-		return
+		return nil
 	}
 	// 同一份正文只推一次（R16a）：对端已经持有这个哈希，再推一遍只是白白重发几 MB。
 	if a.uploaded.mark(hash) {
-		return
+		return nil
 	}
 	if err := a.avatar.PutAvatar(ctx, hash, avatarContentType(dataURL), dataURL); err != nil {
 		// 没推成功就不算推过：撤销标记，下一轮同步再试（不阻塞本次 Agent 上行）。
 		a.uploaded.forget(hash)
+		if isVersionMismatch(err) {
+			// 版本不一致不是「这张图这次没传上去」：这一轮必须停在这里，不能把 Agent
+			// 载荷推上去、也不能把它的版本推进到最新，否则那张头像再也不会被下载。
+			return err
+		}
 		logger.Ctx(ctx).Debug("sync_svc.agentAdapter: avatar upload failed, agent still syncs",
 			zap.String("syncId", syncID), zap.Error(err))
 	}
+	return nil
 }
 
 func (*agentAdapter) refs(in *inbound) []ref {
@@ -249,7 +257,11 @@ func (a *agentAdapter) apply(ctx context.Context, in *inbound, resolved map[stri
 	}
 	row.Name, row.Description = p.Name, p.Description
 	row.AvatarColor, row.AvatarIcon, row.SystemBadge = p.AvatarColor, p.AvatarIcon, p.SystemBadge
-	row.AvatarDataURL = a.resolveAvatarDataURL(ctx, in.SyncID, row.AvatarDataURL, p.AvatarHash)
+	avatarDataURL, err := a.resolveAvatarDataURL(ctx, in.SyncID, row.AvatarDataURL, p.AvatarHash)
+	if err != nil {
+		return err
+	}
+	row.AvatarDataURL = avatarDataURL
 	row.DepartmentID = resolvedID(resolved, ref{Kind: syncwire.KindDepartment, SyncID: p.DepartmentSyncID})
 	row.ParentAgentID = resolvedID(resolved, ref{Kind: syncwire.KindAgent, SyncID: p.ParentAgentSyncID})
 	row.SortOrder, row.PromptJSON, row.ToolsJSON, row.Pinned = p.SortOrder, p.PromptJSON, p.ToolsJSON, p.Pinned
@@ -331,29 +343,39 @@ func applyAgentEngine(ctx context.Context, row *agent_entity.Agent, e syncwire.A
 //
 // 取不到时保留旧图而不是抹空：抹空是净损失（本机那张图是好的），而且 apply 成功后
 // SaveMeta 会把版本推到最新，这一条再也不会重投，用户从此看到占位字母头像。
-func (a *agentAdapter) resolveAvatarDataURL(ctx context.Context, syncID, existing, hash string) string {
+func (a *agentAdapter) resolveAvatarDataURL(ctx context.Context, syncID, existing, hash string) (string, error) {
 	if hash == "" {
-		return ""
+		return "", nil
 	}
 	if existing != "" && avatarHash(existing) == hash {
-		return existing
+		return existing, nil
 	}
 	if a.avatar == nil {
-		return existing
+		return existing, nil
 	}
 	content, _, err := a.avatar.GetAvatar(ctx, hash)
-	if err != nil || content == "" {
+	if err != nil {
+		if isVersionMismatch(err) {
+			// 版本不一致必须整行停下：写下去就等于把版本推到最新，这个头像再也
+			// 不会重投；调用方也不能把它当成一条普通失败去暂缓或推进游标。
+			return "", err
+		}
 		logger.Ctx(ctx).Debug("sync_svc.agentAdapter: avatar fetch failed, keeping the avatar already held",
 			zap.String("syncId", syncID), zap.Error(err))
-		return existing
+		return existing, nil
+	}
+	if content == "" {
+		logger.Ctx(ctx).Debug("sync_svc.agentAdapter: avatar fetch returned no content, keeping the avatar already held",
+			zap.String("syncId", syncID))
+		return existing, nil
 	}
 	// 内容寻址的正文必须验哈希：不验就等于让服务端决定这个 Agent 的头像是什么。
 	if avatarHash(content) != hash {
 		logger.Ctx(ctx).Warn("sync_svc.agentAdapter: avatar content does not match its hash, discarded",
 			zap.String("syncId", syncID))
-		return existing
+		return existing, nil
 	}
-	return content
+	return content, nil
 }
 
 func (*agentAdapter) remove(ctx context.Context, in *inbound) error {

@@ -167,6 +167,16 @@ describe("friendlyLoginError (login error surfacing)", () => {
   });
   it("falls back to the raw message for unknown errors", () => {
     expect(friendlyLoginError(new Error("boom"), t)).toBe("boom");
+    expect(
+      friendlyLoginError(
+        new Error(
+          "agentre-code:20308 服务端与桌面端的同步版本不一致：服务端使用 0.2.0，本机使用 0.1.0。两端需要使用同一版本。",
+        ),
+        t,
+      ),
+    ).toBe(
+      "服务端与桌面端的同步版本不一致：服务端使用 0.2.0，本机使用 0.1.0。两端需要使用同一版本。",
+    );
   });
   it("falls back to a generic message when there is no message at all", () => {
     expect(friendlyLoginError({}, t)).toBe("登录失败。");

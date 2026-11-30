@@ -344,7 +344,8 @@
       "badge": {
         "pending": "{{count}} pending",
         "unreachable": "Unreachable",
-        "upToDate": "Up to date"
+        "upToDate": "Up to date",
+        "versionMismatch": "Version mismatch"
       },
       "description": "Changes reach your other desktops within 30 seconds.",
       "errorTitle": "Sync failed",
@@ -355,7 +356,10 @@
       "retrying": "Retrying…",
       "title": "Sync status",
       "unreachableDetail": "Local changes are saved as usual and will catch up once reconnected. Retrying with backoff.",
-      "unreachableTitle": "Can't reach the account server"
+      "unreachableTitle": "Can't reach the account server",
+      "versionMismatchDetail": "The server uses {{serverVersion}}; this computer uses {{clientVersion}}. Both sides must use the same version.",
+      "versionMismatchTitle": "Sync version mismatch",
+      "versionMissingDetail": "The server did not report a version; this computer uses {{clientVersion}}. Both sides must use the same version."
     },
     "title": "Sync"
   }

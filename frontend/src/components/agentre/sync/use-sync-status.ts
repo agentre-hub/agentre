@@ -8,7 +8,9 @@ import {
   SyncRestoreLostChange,
   SyncStatus,
 } from "../../../../wailsjs/go/app/App";
+import { EventsOn } from "../../../../wailsjs/runtime/runtime";
 import type { sync_svc } from "../../../../wailsjs/go/models";
+import { SERVER_STATE_EVENT } from "../remote-devices/use-server-login";
 
 export type SyncStatusView = sync_svc.Status;
 export type LostChangeView = sync_svc.LostChangeView;
@@ -45,6 +47,13 @@ export function useSyncStatus() {
 
   useEffect(() => {
     void reload().finally(() => setLoading(false));
+  }, [reload]);
+
+  // 与 server 的同步版本变得不一致或恢复一致时(以及登录、登出时)当场重读:这两件事在
+  // 后台发生,只等窗口重新聚焦的话,卡片会一直停在旧状态。
+  useEffect(() => {
+    const off = EventsOn(SERVER_STATE_EVENT, () => void reload());
+    return () => off?.();
   }, [reload]);
 
   useEffect(() => {

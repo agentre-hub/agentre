@@ -1,6 +1,22 @@
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 
+// 与 pkg/syncwire/version.go 的契约**逐字相同**：这里没有 Go 的 import 通道，e2e
+// 假服务器只扮演线上对端，所以这几个字面量由 fake-sync-server.test.mjs 钉住。
+const CONTRACT_VERSION = "0.1.0";
+const CONTRACT_HEADER = "x-agentre-sync-version";
+const CODE_VERSION_MISMATCH = 30506;
+
+// 受同步契约版本约束的请求；健康检查、登录、设备清单、设备情况读取与中继都不在此列。
+function isGatedRequest(method, path) {
+  if (path === "/v1/sync/push") return method === "POST";
+  if (path === "/v1/sync/pull") return method === "GET";
+  if (path === "/v1/sync/local-paths") return method === "POST";
+  if (path === "/v1/sync/avatars") return method === "GET" || method === "POST";
+  if (path === "/v1/devices/facts") return method === "POST";
+  return false;
+}
+
 function json(response, status, body) {
   response.writeHead(status, { "content-type": "application/json" });
   response.end(`${JSON.stringify(body)}\n`);
@@ -40,8 +56,21 @@ export async function startFakeSyncServer({ controlToken, identity }) {
   let nextRefresh = 1;
   let nextVersion = 1;
   let pullItems = [];
+  let syncVersion = CONTRACT_VERSION;
   let faults = { push401: 0, invalidPush: 0, invalidPull: 0 };
   const requests = [];
+
+  const record = (request, path, url, body) => {
+    const entry = {
+      method: request.method,
+      path,
+      query: Object.fromEntries(url.searchParams),
+      body: path === "/v1/oauth/token/refresh" ? { refresh_token: "[REDACTED]" } : body,
+      identity: bearer(request) === accessToken ? publicIdentity(identity) : null,
+    };
+    requests.push(entry);
+    return entry;
+  };
 
   const server = createServer(async (request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
@@ -85,19 +114,52 @@ export async function startFakeSyncServer({ controlToken, identity }) {
           json(response, 200, { faults });
           return;
         }
+        if (request.method === "POST" && path === "/__control/sync-version") {
+          const body = await readJSON(request);
+          syncVersion = String(body.version ?? CONTRACT_VERSION);
+          json(response, 200, { syncVersion });
+          return;
+        }
         json(response, 404, envelope({}, 404, "not found"));
         return;
       }
 
+      if (request.method === "GET" && path === "/v1/healthz") {
+        record(request, path, url, undefined);
+        json(
+          response,
+          200,
+          envelope({
+            status: "ok",
+            db_ping: true,
+            redis: true,
+            version: "e2e-product-version",
+            sync_version: syncVersion,
+          }),
+        );
+        return;
+      }
+
+      if (isGatedRequest(request.method, path)) {
+        const clientVersion = request.headers[CONTRACT_HEADER] ?? "";
+        if (clientVersion !== syncVersion) {
+          // 在读取请求体之前拒绝：一个版本不对的请求体连解析都不该发生。
+          record(request, path, url, null);
+          json(
+            response,
+            426,
+            envelope(
+              { server_version: syncVersion, client_version: clientVersion },
+              CODE_VERSION_MISMATCH,
+              "sync contract version mismatch",
+            ),
+          );
+          return;
+        }
+      }
+
       const body = request.method === "GET" ? undefined : await readJSON(request);
-      const record = {
-        method: request.method,
-        path,
-        query: Object.fromEntries(url.searchParams),
-        body: path === "/v1/oauth/token/refresh" ? { refresh_token: "[REDACTED]" } : body,
-        identity: bearer(request) === accessToken ? publicIdentity(identity) : null,
-      };
-      requests.push(record);
+      record(request, path, url, body);
 
       if (request.method === "POST" && path === "/v1/oauth/token/refresh") {
         if (body?.refresh_token !== currentRefreshToken) {
@@ -200,7 +262,7 @@ export async function startFakeSyncServer({ controlToken, identity }) {
   return {
     url: `http://127.0.0.1:${address.port}`,
     accessToken,
-    snapshot: () => ({ requests, pendingPullItems: pullItems, faults }),
+    snapshot: () => ({ requests, pendingPullItems: pullItems, faults, syncVersion }),
     close: () => new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
   };
 }

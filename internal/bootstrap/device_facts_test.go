@@ -32,7 +32,12 @@ func (o *observingSync) ThisComputerLocalPaths(context.Context) ([]syncwire.Loca
 
 type reportingServer struct {
 	server_svc.ServerSvc
+	mismatch *syncwire.VersionMismatch
 }
+
+func (reportingServer) AccessToken() string { return "token" }
+
+func (s reportingServer) SyncVersionMismatch() *syncwire.VersionMismatch { return s.mismatch }
 
 func (reportingServer) ReportDeviceFacts(context.Context, *syncwire.DeviceFactsReport) error {
 	return nil
@@ -80,5 +85,17 @@ func TestSelfDeps_GivenLoggedOutWithLocalProjects_ThenShownPathsAreThisComputers
 	uploaded, _ := deps.UploadLocalPaths(context.Background())
 	if len(uploaded) != 0 {
 		t.Fatalf("uploaded paths = %+v, want the (empty) account snapshot", uploaded)
+	}
+}
+
+// Given 登录着但与 server 的同步版本不一致,When 问此刻报不报得了,Then 报不了 —— 周期检查
+// 因此连探测都不做(没人收的探测是白起一批子进程);恢复一致后又报得了。
+func TestSelfDeps_GivenASyncVersionMismatch_ThenFactsAreNotUploadedUntilItIsResolved(t *testing.T) {
+	paused := selfDeps(reportingServer{mismatch: &syncwire.VersionMismatch{ServerVersion: "0.2.0"}}, &observingSync{})
+	if paused.CanUpload() {
+		t.Fatal("facts must not be collected for upload while the sync versions differ")
+	}
+	if !selfDeps(reportingServer{}, &observingSync{}).CanUpload() {
+		t.Fatal("facts must be uploadable once the versions match")
 	}
 }

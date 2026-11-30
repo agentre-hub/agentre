@@ -71,6 +71,14 @@ type AccountChannelObserver interface {
 	OnAccountChannelConnected(fn func(ctx context.Context))
 }
 
+// SyncVersionGate 是同步出入口的**可选**版本状态口（server_svc 实现它）。引擎只在
+// 已暂停时用它做恢复：先问 healthz，一致就清掉暂停并照常跑这一轮。出入口没有它
+// （单机构建、测试替身）就没有版本暂停。
+type SyncVersionGate interface {
+	SyncVersionMismatch() *syncwire.VersionMismatch
+	CheckSyncVersion(ctx context.Context) (*syncwire.VersionMismatch, error)
+}
+
 // LocalPathSnapshotter 交出「本机为哪些项目配了路径」,本包的引擎实现满足它。两份清单
 // 用的是与本机路径上报同一套过滤,不另写一份:
 //
@@ -97,6 +105,13 @@ type LocalChange struct {
 	Meta syncmeta_entity.SyncMeta
 }
 
+// SyncVersionMismatchView 是版本不一致在界面上的那一份数据：server 报告的版本与
+// 这台电脑自己的版本。server 没报告时 ServerVersion 为空。
+type SyncVersionMismatchView struct {
+	ServerVersion string `json:"serverVersion"`
+	ClientVersion string `json:"clientVersion"`
+}
+
 // Status 是设置里同步区要展示的状态（R5 的列表另有读口）。
 type Status struct {
 	// Enabled 为 false 时同步区整个不存在（R12：未登录）。
@@ -117,6 +132,9 @@ type Status struct {
 	// BoardJoinNoticePending 看板首次并入同步组的那条一次性说明还欠着没给：界面
 	// 据此弹一次说明，随后调 AcknowledgeBoardJoinNotice 把它销掉。
 	BoardJoinNoticePending bool `json:"boardJoinNoticePending"`
+	// VersionMismatch 非 nil = 与 server 的同步契约版本不一致，同步与上报已暂停。
+	// 界面只读这个字段，不从 LastError 里猜。
+	VersionMismatch *SyncVersionMismatchView `json:"versionMismatch,omitempty"`
 }
 
 // LostChangeView 是「没能同步的改动」列表的一行（R5）。

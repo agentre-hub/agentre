@@ -60,32 +60,63 @@ func (s *service) pullFrom(ctx context.Context, accountID, cursor int64) error {
 	if transport == nil {
 		return nil
 	}
-	var losses []*mergeLoss
 	// 这一轮到底改变了本机什么。收工时交给 emitter —— 界面没有别的办法知道另一台
 	// 设备刚建了个项目（项目树没有推送通道）。
+	//
+	// 中途被打断也要交：已经落地的行下次会被版本守卫当成重复投递跳过，不会再通知一次。
+	// 放在 defer 里，迟到重放（replayDeferred）落地的那些行也算这一轮的收获。
 	landed := appliedKinds{}
+	defer func() { s.announce(ctx, landed) }()
+
+	losses, err := s.pullPages(ctx, transport, accountID, cursor, landed)
+	if err == nil {
+		err = s.replayDeferred(ctx, accountID, landed)
+	}
+	// 被打断也要判：已删掉的那一行下次不会再经过 captureMergeLoss，这是唯一的机会。
+	if lerr := s.recordMergeLosses(ctx, accountID, losses); lerr != nil {
+		err = errors.Join(err, lerr)
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.gcDeferred(ctx, accountID); err != nil {
+		return err
+	}
+	return s.gcLostChanges(ctx, accountID)
+}
+
+// pullPages 逐页落地。出错时也交回已经留证的合并落败（见 recordMergeLosses）。
+func (s *service) pullPages(
+	ctx context.Context, transport Transport, accountID, cursor int64, landed appliedKinds,
+) ([]*mergeLoss, error) {
+	var losses []*mergeLoss
 	for page := 0; page < maxPullPages; page++ {
 		p, err := transport.SyncPull(ctx, cursor, pullLimit)
 		if err != nil {
-			return err
+			return losses, err
 		}
 		for i := range p.Items {
 			in := inboundOf(p.Items[i])
 			loss, err := s.captureMergeLoss(ctx, in)
 			if err != nil {
-				return err
+				return losses, err
 			}
 			applied, err := s.applyInbound(ctx, accountID, in)
 			if applied {
 				landed[in.Kind] = struct{}{}
 			}
 			if err != nil {
+				if isVersionMismatch(err) {
+					// 版本不一致不是这一条的失败：不能暂缓、不能推进游标。恢复后
+					// 从同一页重新拉，已落地的行由版本守卫跳过。
+					return losses, err
+				}
 				// 单条隔离：一行落不了地不该把整页连同游标一起卡住，否则下一轮
 				// 从同一个游标拉回同一页、在同一行再断一次，那台机器从此收不到
 				// 任何下行。留进暂缓队列：下一轮照常重试，30 天等不到就按 R2a
 				// 进「没能同步的改动」，一行也不会被悄悄丢掉。
 				if derr := s.deferFailed(ctx, accountID, in, err); derr != nil {
-					return derr
+					return losses, derr
 				}
 				continue
 			}
@@ -97,7 +128,7 @@ func (s *service) pullFrom(ctx context.Context, accountID, cursor int64) error {
 		if err := s.saveCursor(ctx, cursorState{
 			AccountID: accountID, Cursor: cursor, LastSuccessAt: s.now(),
 		}); err != nil {
-			return err
+			return losses, err
 		}
 		// 拉到**空页**才收工，而不是拉到 HasMore=false 就收工（R6a）。
 		//
@@ -114,21 +145,7 @@ func (s *service) pullFrom(ctx context.Context, accountID, cursor int64) error {
 			break
 		}
 	}
-	if err := s.replayDeferred(ctx, accountID, landed); err != nil {
-		return err
-	}
-	if err := s.recordMergeLosses(ctx, accountID, losses); err != nil {
-		return err
-	}
-	if err := s.gcDeferred(ctx, accountID); err != nil {
-		return err
-	}
-	if err := s.gcLostChanges(ctx, accountID); err != nil {
-		return err
-	}
-	// 放在最后：迟到重放（replayDeferred）落地的那些行也算这一轮的收获。
-	s.announce(ctx, landed)
-	return nil
+	return losses, nil
 }
 
 // naturalKeyed 是「账号内除同步标识之外还有一个自然键」的对象类型——今天只有
@@ -404,6 +421,10 @@ func (s *service) replayDeferred(ctx context.Context, accountID int64, landed ap
 				landed[in.Kind] = struct{}{}
 			}
 			if aerr != nil {
+				if isVersionMismatch(aerr) {
+					// 重放里遇到版本不一致：行原样留在队列，整轮停下等恢复。
+					return aerr
+				}
 				logger.Ctx(ctx).Error("sync_svc.replayDeferred: row still cannot land, keeping it queued",
 					zap.String("kind", in.Kind), zap.String("syncId", in.SyncID), zap.Error(aerr))
 				continue
@@ -609,7 +630,7 @@ func (s *service) consumeAccountSignals(ctx context.Context, signals <-chan loca
 // syncOnceForSignal 跑一次通道触发的同步。失败只记日志：轮询会照常再试，通道上的
 // 一次失败没有资格打断这条常连。
 func (s *service) syncOnceForSignal(ctx context.Context, cause string) {
-	if err := s.SyncOnce(ctx); err != nil {
+	if err := s.syncOnce(ctx, false); err != nil {
 		logger.Ctx(ctx).Debug("sync_svc.watchAccountChannel: triggered sync failed",
 			zap.String("cause", cause), zap.Error(err))
 	}

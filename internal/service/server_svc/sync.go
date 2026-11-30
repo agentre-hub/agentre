@@ -46,7 +46,7 @@ func (s *service) SyncPush(ctx context.Context, items []syncwire.PushItem) ([]sy
 	var out []syncwire.PushResult
 	err := s.withAuth(ctx, func(ctx context.Context) error {
 		var env envelope[syncPushResp]
-		_, doErr := s.getClient().do(ctx, http.MethodPost, "/v1/sync/push", req, &env)
+		_, doErr := s.getClient().doGated(ctx, http.MethodPost, "/v1/sync/push", req, &env)
 		if env.Code == syncwire.CodeResyncRequired {
 			return localsync.ErrResyncRequired
 		}
@@ -84,7 +84,7 @@ func (s *service) SyncPull(ctx context.Context, cursor int64, limit int) (*syncw
 	page := &syncwire.PullPage{}
 	err := s.withAuth(ctx, func(ctx context.Context) error {
 		var env envelope[syncwire.PullPage]
-		_, doErr := s.getClient().do(ctx, http.MethodGet, path, nil, &env)
+		_, doErr := s.getClient().doGated(ctx, http.MethodGet, path, nil, &env)
 		if env.Code == syncwire.CodeCursorUnknown {
 			return localsync.ErrCursorUnknown
 		}
@@ -122,7 +122,7 @@ func (s *service) ReportLocalPaths(ctx context.Context, items []syncwire.LocalPa
 	req := reportLocalPathsReq{Items: items}
 	return s.withAuth(ctx, func(ctx context.Context) error {
 		var env envelope[struct{}]
-		_, doErr := s.getClient().do(ctx, http.MethodPost, "/v1/sync/local-paths", req, &env)
+		_, doErr := s.getClient().doGated(ctx, http.MethodPost, "/v1/sync/local-paths", req, &env)
 		if doErr != nil {
 			return doErr
 		}
@@ -153,7 +153,7 @@ func (s *service) ReportDeviceFacts(ctx context.Context, report *syncwire.Device
 	}
 	return s.withAuth(ctx, func(ctx context.Context) error {
 		var env envelope[struct{}]
-		_, doErr := s.getClient().do(ctx, http.MethodPost, syncwire.PathDeviceFacts, report, &env)
+		_, doErr := s.getClient().doGated(ctx, http.MethodPost, syncwire.PathDeviceFacts, report, &env)
 		if doErr != nil {
 			return doErr
 		}
@@ -210,7 +210,7 @@ func (s *service) PutAvatar(ctx context.Context, contentHash, contentType, conte
 	}
 	return s.withAuth(ctx, func(ctx context.Context) error {
 		var env envelope[struct{}]
-		_, doErr := s.getClient().do(ctx, http.MethodPost, "/v1/sync/avatars",
+		_, doErr := s.getClient().doGated(ctx, http.MethodPost, "/v1/sync/avatars",
 			putAvatarReq{ContentHash: contentHash, ContentType: contentType, Content: content}, &env)
 		if doErr != nil {
 			return doErr
@@ -238,7 +238,7 @@ func (s *service) GetAvatar(ctx context.Context, contentHash string) (string, st
 	err := s.withAuth(ctx, func(ctx context.Context) error {
 		var env envelope[getAvatarResp]
 		path := "/v1/sync/avatars?content_hash=" + url.QueryEscape(contentHash)
-		_, doErr := s.getClient().do(ctx, http.MethodGet, path, nil, &env)
+		_, doErr := s.getClient().doGated(ctx, http.MethodGet, path, nil, &env)
 		if doErr != nil {
 			return doErr
 		}

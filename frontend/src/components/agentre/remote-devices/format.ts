@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 
 import { PROTOCOL_VERSION } from "@agentre-hub/agentre-wire";
+import { parseCodedError } from "@/lib/app-error";
 
 // frontend/src/components/agentre/remote-devices/format.ts
 
@@ -79,7 +80,11 @@ export function friendlyLoginError(e: unknown, t: TFunction): string {
       return t("remoteDevices.login.errors.expired");
     case "server: login already in progress":
       return t("remoteDevices.login.errors.inProgress");
-    default:
-      return msg || t("remoteDevices.login.errors.generic");
+    default: {
+      // server_svc 的登录错误可能带 `agentre-code:<码> ` 前缀（codedError 过桥）；
+      // 前缀是内部记号，不上面。业务文案本身已经按界面语言渲染好了。
+      const coded = parseCodedError(msg);
+      return coded?.message || msg || t("remoteDevices.login.errors.generic");
+    }
   }
 }

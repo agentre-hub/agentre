@@ -19,7 +19,7 @@ func TestHealthcheck_OK(t *testing.T) {
 				return
 			}
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"status":"ok","db_ping":true,"redis":true,"version":"v0.1.0"}}`))
+			_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"status":"ok","db_ping":true,"redis":true,"version":"v0.1.0","sync_version":"0.1.0"}}`))
 		}))
 		defer srv.Close()
 

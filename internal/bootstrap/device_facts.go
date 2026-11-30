@@ -37,7 +37,8 @@ func initDeviceFacts(server server_svc.ServerSvc, syncSvc sync_svc.SyncSvc) {
 func selfDeps(server server_svc.ServerSvc, syncSvc sync_svc.SyncSvc) device_facts_svc.SelfDeps {
 	deps := device_facts_svc.SelfDeps{
 		Fingerprint: func() (devicefp.Carrier, error) { return remote_device_svc.Default().DeviceFingerprint() },
-		CanUpload:   func() bool { return server.AccessToken() != "" },
+		// 同步版本不一致时 server 不收，和没登录一样不必采集；恢复后下一次周期检查会补报。
+		CanUpload: func() bool { return server.AccessToken() != "" && server.SyncVersionMismatch() == nil },
 	}
 	if reporter, ok := server.(server_svc.DeviceFactsReporter); ok {
 		deps.Upload = reporter.ReportDeviceFacts

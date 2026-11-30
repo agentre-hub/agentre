@@ -110,8 +110,12 @@ func (s *service) pushBatch(
 	if err != nil {
 		if allowResync && errors.Is(err, localsync.ErrResyncRequired) {
 			logger.Ctx(ctx).Info("sync_svc.pushBatch: resync required, pulling full snapshot")
+			before, verr := s.rowVersions(ctx, kept)
+			if verr != nil {
+				return verr
+			}
 			if rerr := s.resync(ctx, accountID); rerr != nil {
-				return rerr
+				return errors.Join(rerr, s.keepOverwritten(ctx, accountID, kept, items, before))
 			}
 			// items 是**重同步之前**建好的那一份，必须原样传进去：快照刚刚把本地
 			// 行覆盖成了 server 的内容，此刻再去读本地行拿到的是覆盖它的那一份。
@@ -344,6 +348,47 @@ func (s *service) reevaluateAfterResync(
 		}
 	}
 	return survivors, nil
+}
+
+// rowVersion 是一行此刻在本机的版本，found 为 false 表示本机没有它。
+type rowVersion struct {
+	version int64
+	found   bool
+}
+
+func (s *service) rowVersions(ctx context.Context, batch []*pending) ([]rowVersion, error) {
+	out := make([]rowVersion, len(batch))
+	for i, p := range batch {
+		version, _, found, err := syncstate_repo.SyncState().FindVersion(ctx, p.kind, p.syncID)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = rowVersion{version: version, found: found}
+	}
+	return out, nil
+}
+
+// keepOverwritten 处理全量快照只落了一半就被打断的情况（版本不一致、断网）。
+//
+// 已经被快照盖掉的行，用户那一版只剩内存里的 items：留在队列里的话，下一轮读到的就是
+// 盖过来的内容，它会被当成用户的改动。所以这些行现在就按 R6a 判去留；快照还没轮到的行
+// （版本没变）本机内容完好，原样留在队列里。
+func (s *service) keepOverwritten(
+	ctx context.Context, accountID int64, batch []*pending, items []syncwire.PushItem, before []rowVersion,
+) error {
+	after, err := s.rowVersions(ctx, batch)
+	if err != nil {
+		return err
+	}
+	var landed []*pending
+	var landedItems []syncwire.PushItem
+	for i, p := range batch {
+		if after[i] != before[i] {
+			landed, landedItems = append(landed, p), append(landedItems, items[i])
+		}
+	}
+	_, err = s.reevaluateAfterResync(ctx, accountID, landed, landedItems)
+	return err
 }
 
 // resync 拉一份全量快照并以之为准（R6a）。

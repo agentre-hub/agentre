@@ -344,7 +344,8 @@
       "badge": {
         "pending": "{{count}} 项待同步",
         "unreachable": "连不上",
-        "upToDate": "已是最新"
+        "upToDate": "已是最新",
+        "versionMismatch": "版本不一致"
       },
       "description": "改动会在 30 秒内送到你的其他桌面端。",
       "errorTitle": "同步失败",
@@ -355,7 +356,10 @@
       "retrying": "重试中…",
       "title": "同步状态",
       "unreachableDetail": "本地改动照常保存，连上后会自动补上去。正在按退避重试。",
-      "unreachableTitle": "连不上账号服务器"
+      "unreachableTitle": "连不上账号服务器",
+      "versionMismatchDetail": "服务端版本 {{serverVersion}}，本机版本 {{clientVersion}}。两端需要使用同一版本。",
+      "versionMismatchTitle": "同步版本不一致",
+      "versionMissingDetail": "服务端没有报告版本，本机版本 {{clientVersion}}。两端需要使用同一版本。"
     },
     "title": "同步"
   }

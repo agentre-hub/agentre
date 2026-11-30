@@ -21,7 +21,8 @@ func (a *App) ServerGetState() (*server_state_entity.ServerState, error) {
 // the server-reported version on success; the UI uses the absence of an error as
 // the "healthy" signal.
 func (a *App) ServerCheckURL(serverURL string) (string, error) {
-	return server_svc.Server().CheckURL(a.ctx, serverURL)
+	version, err := server_svc.Server().CheckURL(a.ctx, serverURL)
+	return version, codedError(err)
 }
 
 // ServerStartLogin kicks off the device flow. On success it opens the user's
@@ -29,7 +30,7 @@ func (a *App) ServerCheckURL(serverURL string) (string, error) {
 func (a *App) ServerStartLogin(serverURL string) (*server_svc.StartLoginResult, error) {
 	res, err := server_svc.Server().StartLogin(a.ctx, serverURL)
 	if err != nil {
-		return nil, err
+		return nil, codedError(err)
 	}
 	if res != nil && res.VerificationURIComplete != "" {
 		wailsruntime.BrowserOpenURL(a.ctx, res.VerificationURIComplete)

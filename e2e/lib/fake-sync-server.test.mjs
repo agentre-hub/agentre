@@ -28,6 +28,7 @@ async function api(server, path, init = {}) {
     headers: {
       authorization: `Bearer ${server.accessToken}`,
       "content-type": "application/json",
+      "X-Agentre-Sync-Version": "0.1.0",
       ...init.headers,
     },
   });
@@ -156,4 +157,58 @@ test("Given runner control authorization and configured protocol faults, when an
   });
   assert.equal(invalid.status, 200);
   assert.rejects(() => invalid.json(), SyntaxError);
+});
+
+
+test("Given the fake speaks the current sync contract, when healthz, a gated request, and a version switch are exercised, then the version is reported and a mismatched request is rejected before its body is read", async (t) => {
+  const server = await startFakeSyncServer({ controlToken, identity });
+  t.after(() => server.close());
+
+  const health = await fetch(`${server.url}/v1/healthz`);
+  assert.equal(health.status, 200);
+  assert.equal((await health.json()).data.sync_version, "0.1.0");
+
+  const switched = await control(server, "/sync-version", {
+    method: "POST",
+    body: JSON.stringify({ version: "0.2.0" }),
+  });
+  assert.equal(switched.status, 200);
+  assert.equal((await switched.json()).syncVersion, "0.2.0");
+
+  // 版本不符时必须在读请求体之前拒绝：这份请求体甚至不是 JSON。
+  const gated = await api(server, "/v1/sync/push", {
+    method: "POST",
+    body: "{not-json",
+  });
+  assert.equal(gated.status, 426);
+  const rejected = await gated.json();
+  assert.equal(rejected.code, 30506);
+  assert.equal(rejected.data.server_version, "0.2.0");
+  assert.equal(rejected.data.client_version, "0.1.0");
+  assert.equal((await fetch(`${server.url}/v1/healthz`)).status, 200);
+
+  // 切回一致之后同一个端点恢复读取请求体（坏 JSON 得到 400，而不是 426）。
+  await control(server, "/sync-version", {
+    method: "POST",
+    body: JSON.stringify({ version: "0.1.0" }),
+  });
+  const readable = await api(server, "/v1/sync/push", {
+    method: "POST",
+    body: "{not-json",
+  });
+  assert.equal(readable.status, 400);
+});
+
+test("Given a gated request without the contract header, when it arrives, then the fake refuses it with 426 and the missing client version", async (t) => {
+  const server = await startFakeSyncServer({ controlToken, identity });
+  t.after(() => server.close());
+
+  const response = await fetch(`${server.url}/v1/sync/pull?cursor=0`, {
+    headers: { authorization: `Bearer ${server.accessToken}` },
+  });
+  assert.equal(response.status, 426);
+  const body = await response.json();
+  assert.equal(body.code, 30506);
+  assert.equal(body.data.server_version, "0.1.0");
+  assert.equal(body.data.client_version, "");
 });

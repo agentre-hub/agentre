@@ -31,6 +31,7 @@ vi.mock("../../../../wailsjs/go/app/App", () => ({
   ServerCancelLogin: vi.fn(),
   ServerLogout: vi.fn(),
   ServerOffline: vi.fn(),
+  SyncStatus: vi.fn().mockResolvedValue({ enabled: false }),
   PeerListSessions: vi.fn(),
   ListDevicePrefs: vi.fn(),
   ReorderDevices: vi.fn(),

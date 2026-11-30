@@ -521,7 +521,11 @@ export const IssueDeleteLabel = windowBackedMock("IssueDeleteLabel", () =>
 
 // 看板并入同步组的那条一次性说明：默认「不欠着」，要它出现的用例自己改返回。
 export const SyncStatus = windowBackedMock("SyncStatus", () =>
-  Promise.resolve({ enabled: false, boardJoinNoticePending: false }),
+  Promise.resolve({
+    enabled: false,
+    boardJoinNoticePending: false,
+    versionMismatch: null,
+  }),
 );
 export const SyncAcknowledgeBoardJoinNotice = windowBackedMock(
   "SyncAcknowledgeBoardJoinNotice",

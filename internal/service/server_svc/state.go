@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/server_state_entity"
+	localsync "github.com/agentre-hub/agentre/internal/pkg/syncwire"
 	"github.com/agentre-hub/agentre/internal/repository/server_state_repo"
 )
 
@@ -26,5 +27,9 @@ func (s *service) GetState(ctx context.Context) (*server_state_entity.ServerStat
 // access-token / base URL.
 func (s *service) CheckURL(ctx context.Context, serverURL string) (string, error) {
 	c := NewHTTPClient(serverURL, "")
-	return c.Healthcheck(ctx)
+	version, err := c.Healthcheck(ctx)
+	if err != nil {
+		return "", localsync.VersionMismatchUserError(ctx, err)
+	}
+	return version, nil
 }

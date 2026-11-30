@@ -1,5 +1,6 @@
 // Package syncwire 承载桌面端**本端**对工作区同步协议的那几样东西：业务码的客户端
-// 表达（ErrResyncRequired / ErrCursorUnknown）与账号级实时通道的解码。
+// 表达（ErrResyncRequired / ErrCursorUnknown）、版本不一致的本地化文案与账号级实时
+// 通道的解码。
 //
 // 协议本身——线上结构、对象类型词表、状态字面量、上限、载荷守卫与载荷类型——归共享
 // module github.com/agentre-hub/agentre/pkg/syncwire 所有，桌面端与 agentre-server

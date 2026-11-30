@@ -38,6 +38,10 @@ import {
   type DeviceView,
 } from "./use-remote-devices";
 import { useServerLogin } from "./use-server-login";
+import {
+  syncVersionMismatchText,
+  type SyncVersionMismatch,
+} from "../sync/version-mismatch";
 
 // 规格「界面与交互 › 登录」: entry point for the standard device-authorization
 // flow, and the signed-in identity + sign-out affordance once connected. The
@@ -47,6 +51,7 @@ function AccountStatus({
   loading,
   loggedIn,
   serverOffline,
+  syncVersionMismatch,
   serverURL,
   onSignIn,
   onSignOut,
@@ -54,6 +59,7 @@ function AccountStatus({
   loading: boolean;
   loggedIn: boolean;
   serverOffline: boolean;
+  syncVersionMismatch: SyncVersionMismatch | null;
   serverURL: string;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -71,25 +77,33 @@ function AccountStatus({
   }
 
   return (
-    <div className="flex items-center gap-2 text-sm text-muted-foreground">
-      <span>
-        {t("remoteDevices.login.status.signedIn", {
-          server: hostOf(serverURL),
-        })}
-      </span>
-      {/* 服务端够不着:登录还在,后端在退避重试。说清是服务端的事,别让用户去重登。 */}
-      {serverOffline && (
-        <Badge
-          variant="outline"
-          className="text-status-waiting-text"
-          title={t("remoteDevices.login.status.serverOfflineHint")}
-        >
-          {t("remoteDevices.login.status.serverOffline")}
-        </Badge>
-      )}
-      <Button variant="ghost" size="sm" onClick={onSignOut}>
-        {t("remoteDevices.login.actions.signOut")}
-      </Button>
+    <div className="flex flex-col items-end gap-1">
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <span>
+          {t("remoteDevices.login.status.signedIn", {
+            server: hostOf(serverURL),
+          })}
+        </span>
+        {/* 服务端够不着:登录还在,后端在退避重试。说清是服务端的事,别让用户去重登。
+            版本不一致不是断网,此时只展示两端版本,不摆「连不上」。 */}
+        {serverOffline && !syncVersionMismatch && (
+          <Badge
+            variant="outline"
+            className="text-status-waiting-text"
+            title={t("remoteDevices.login.status.serverOfflineHint")}
+          >
+            {t("remoteDevices.login.status.serverOffline")}
+          </Badge>
+        )}
+        <Button variant="ghost" size="sm" onClick={onSignOut}>
+          {t("remoteDevices.login.actions.signOut")}
+        </Button>
+      </div>
+      {syncVersionMismatch ? (
+        <p className="max-w-md text-right text-xs leading-relaxed text-status-waiting-text">
+          {syncVersionMismatchText(syncVersionMismatch, t)}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -336,6 +350,7 @@ export function RemoteDevicesPanel({
             loading={serverLogin.loading}
             loggedIn={serverLogin.loggedIn}
             serverOffline={serverLogin.serverOffline}
+            syncVersionMismatch={serverLogin.syncVersionMismatch}
             serverURL={serverLogin.state?.ServerURL ?? ""}
             onSignIn={() => setLoginOpen(true)}
             onSignOut={() => {
