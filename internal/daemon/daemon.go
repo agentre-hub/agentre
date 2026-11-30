@@ -1252,6 +1252,11 @@ func (d *Daemon) startEngineSnapshotPulls(ctx context.Context) {
 	// any outage. Pull asynchronously so snapshot latency/failure cannot block
 	// relay registration or an in-flight round.
 	d.hub.AddLifecycleListener(func() {
+		// Revoke signals sent while disconnected are lost, so everything leased
+		// from the server goes first: this runs before the link reads its first
+		// frame, and the server subscribes to the signals before it accepts the
+		// connection, so none is missed after it.
+		d.leases.DropServerIssued()
 		// While paused for a version mismatch this pull rechecks the version; the
 		// facts are then neither collected nor reported here — recovery reports them.
 		paused := d.syncGate.Refusal() != nil

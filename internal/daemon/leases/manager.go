@@ -17,7 +17,8 @@
 //     replaces the older one.
 //
 // The account channel's lease-revoked signal drops both kinds at once; removing
-// a desktop's pairing drops every lease that desktop attached.
+// a desktop's pairing drops every lease that desktop attached. Every relay
+// (re)connection drops the account-issued ones (DropServerIssued).
 //
 // While this agentred and the account server use different sync versions
 // (syncgate), account-issued leases are neither used nor requested, and one
@@ -341,6 +342,16 @@ func (m *Manager) Revoke(providerKeys ...string) {
 		delete(m.server, key)
 		delete(m.attached, key)
 	}
+}
+
+// DropServerIssued drops every account-issued lease, including answers still in
+// flight, and keeps the desktop-attached ones: after a disconnection the revoke
+// signals sent meanwhile are lost, so nothing leased before it can be trusted.
+func (m *Manager) DropServerIssued() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.revokeAllGen++
+	m.server = map[string]serverLease{}
 }
 
 // RevokeAttachedBy drops every desktop-attached lease the connection with this

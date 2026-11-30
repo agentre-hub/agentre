@@ -585,3 +585,80 @@ func TestManager_GivenAStuckRequest_WhenPaused_ThenANewNeedFailsWithoutWaiting(t
 	close(release)
 	require.NotNil(t, rpcerror.AsSyncVersionMismatch(<-stuck))
 }
+
+// Given 手上有 server 租约与桌面端附带的租约，When 重连后丢弃 server 租约，Then 前者要重新申请、
+// 连不上时也不拿旧的顶上；后者照用、不申请。
+func TestManager_DropServerIssued_DropsOnlyTheServersLeases(t *testing.T) {
+	clock := newClock()
+	ls := newLeaseServer(t, clock)
+	m := newTestManager(ls, clock)
+	_, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+	require.NoError(t, err)
+	m.Attach("run-1", []Lease{{ProviderKey: "pk-attached", APIKey: "desk-key", ExpiresAt: clock.Now().Add(time.Hour), AttachedBy: "desk-a"}})
+
+	m.DropServerIssued()
+
+	attached, err := m.Get(context.Background(), "pk-attached", syncwire.LeasePurposeTurn)
+	require.NoError(t, err)
+	require.Equal(t, "desk-key", attached.APIKey)
+	ls.fail.Store(true)
+	_, err = m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+	require.ErrorIs(t, err, rpcerror.ErrProviderLeaseUnavailable)
+	ls.fail.Store(false)
+	lease, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+	require.NoError(t, err)
+	require.Equal(t, "lease-2", lease.APIKey)
+}
+
+// 丢弃时还在路上的申请与续租不算数：答复作废、重新申请一次；续租失败也不拿旧的顶上。
+func TestManager_DropServerIssued_GivenARequestInFlight_ThenItsAnswerAndTheOldLeaseAreNotUsed(t *testing.T) {
+	for name, tc := range map[string]struct {
+		renewal, fails bool
+		want           string // 空 = 失败
+	}{
+		"a first request":       {false, false, "lease-2"},
+		"a renewal":             {true, false, "lease-3"},
+		"a renewal that failed": {true, true, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clock := newClock()
+			ls := newLeaseServer(t, clock)
+			inner := HTTPDoer(ls.server.Client())
+			var m *Manager
+			dropping := false
+			m = New(Options{
+				ServerURL: func() string { return ls.server.URL }, AccessToken: func() string { return testToken }, Now: clock.Now,
+				HTTPClient: doerFunc(func(r *http.Request) (*http.Response, error) {
+					resp, err := inner.Do(r)
+					if dropping {
+						dropping = false
+						m.DropServerIssued()
+						if tc.fails {
+							_ = resp.Body.Close()
+							return nil, errors.New("connection reset")
+						}
+					}
+					return resp, err
+				}),
+			})
+			if tc.renewal {
+				_, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+				require.NoError(t, err)
+				clock.Advance(25 * time.Minute)
+			}
+			dropping = true
+
+			lease, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+
+			require.Equal(t, tc.want, lease.APIKey)
+			if tc.want == "" {
+				require.ErrorIs(t, err, rpcerror.ErrProviderLeaseUnavailable)
+				return
+			}
+			require.NoError(t, err)
+			again, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, again.APIKey)
+		})
+	}
+}
