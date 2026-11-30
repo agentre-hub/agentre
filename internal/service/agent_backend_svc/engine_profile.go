@@ -194,6 +194,7 @@ func (s *engineProfileSvc) create(ctx context.Context, req *CreateEngineProfileR
 		}
 	}
 	sync_svc.NotifyCreate(ctx, syncwire.KindEngineProfile, p.ID, p.SyncMeta)
+	sync_svc.NotifyConfigChanged(syncwire.KindEngineProfile)
 	return &CreateEngineProfileResponse{Item: s.item(ctx, p)}, nil
 }
 
@@ -247,6 +248,7 @@ func (s *engineProfileSvc) update(ctx context.Context, req *UpdateEngineProfileR
 		}
 	}
 	sync_svc.NotifyUpdate(ctx, syncwire.KindEngineProfile, p.ID, p.SyncMeta)
+	sync_svc.NotifyConfigChanged(syncwire.KindEngineProfile)
 	return &UpdateEngineProfileResponse{Item: s.item(ctx, p)}, nil
 }
 
@@ -338,6 +340,15 @@ func (s *engineProfileSvc) Delete(ctx context.Context, req *DeleteEngineProfileR
 	for _, d := range depts {
 		sync_svc.NotifyUpdate(ctx, syncwire.KindDepartment, d.ID, d.SyncMeta)
 	}
+	// 一次删除只刷一次界面；回落了的成员与部门只在真的变了时才带上。
+	kinds := []string{syncwire.KindEngineProfile}
+	if len(agents) > 0 {
+		kinds = append(kinds, syncwire.KindAgent)
+	}
+	if len(depts) > 0 {
+		kinds = append(kinds, syncwire.KindDepartment)
+	}
+	sync_svc.NotifyConfigChanged(kinds...)
 	return &DeleteEngineProfileResponse{References: *refs}, nil
 }
 
@@ -365,6 +376,8 @@ func (s *engineProfileSvc) SetAccountDefault(ctx context.Context, req *SetAccoun
 	if previous != nil && previous.ID != p.ID {
 		sync_svc.NotifyUpdate(ctx, syncwire.KindEngineProfile, previous.ID, previous.SyncMeta)
 	}
+	// 两次上行、一条通知：界面按次重拉，不按行数刷两遍。
+	sync_svc.NotifyConfigChanged(syncwire.KindEngineProfile)
 	return &SetAccountDefaultEngineProfileResponse{Item: s.item(ctx, p)}, nil
 }
 

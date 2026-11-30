@@ -9,8 +9,9 @@
 // hook 的组件」根本没办法触发刷新 (这是新建会话不进左栏的根因)。改成 store
 // 之后 ChatPanelHost 直接 useChatAgentsStore.getState().reload() 即可。
 //
-// reload 并发去重: 同一时刻只跑一个 ListChatAgents in-flight; 后续 reload 调用
-// 复用同一个 promise, 避免 sidebar 拉一遍、命令面板紧接着又拉一遍。
+// reload 串行化: 同一时刻只跑一个 ListChatAgents。在飞的那一轮读的是「发起这一刻」
+// 的数据, 所以期间再来的 reload() 不能只把在飞的 promise 还回去 —— 刚写完配置的页面
+// 会一直停在旧快照上; 它排一轮后续读取, 期间的任意多次调用都并到那一轮上。
 
 import { create } from "zustand";
 
@@ -58,8 +59,9 @@ type Actions = {
   __reset: () => void;
 };
 
-// in-flight reload promise: 并发调用 reload() 时复用, 避免重复 RPC。
+// 在飞的读取; 以及「在飞期间又来了一次 reload」排好的那一轮后续读取(只有一份)。
 let inflight: Promise<void> | null = null;
+let followUp: Promise<void> | null = null;
 
 function listKnownSessions(a: chat_svc.ChatAgentItem) {
   const out: chat_svc.ChatSessionLite[] = [];
@@ -86,17 +88,14 @@ function listSessionIds(a: AgentSlim | chat_svc.ChatAgentItem) {
 
 // 初始 loading=true: 反映「还没拉过, 别把空 agents 当成最终态」, 与原 hook 行为对齐
 // (原 useState(true))。这样命令面板在 useChatAgents 首次 mount 的那一帧不会闪「无结果」。
-export const useChatAgentsStore = create<State & Actions>((set) => ({
-  agents: [],
-  loading: true,
-  error: null,
-  reload: () => {
-    if (inflight) return inflight;
+export const useChatAgentsStore = create<State & Actions>((set) => {
+  // 读一轮快照。
+  const start = (): Promise<void> => {
     // 这里刻意不写 loading=true。loading 的语义是「首屏还没拉过, 别把空 agents 当成
     // 最终态」(初值就是 true), 不是「有个请求在飞」—— 侧栏每轮对话起手 / 落定各刷一次,
     // 把它翻上去再翻回来会拖着所有订阅者(索引页 / 命令面板三个 source / 空态)白走两趟
     // 渲染。error 同理: 留着上一次的直到新结果落定, 不在重拉开始时先抹掉。
-    inflight = (async () => {
+    const p = (async () => {
       try {
         const resp = await ListChatAgents();
         const agents = resp.agents ?? [];
@@ -201,14 +200,38 @@ export const useChatAgentsStore = create<State & Actions>((set) => ({
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : String(e);
         set({ loading: false, error: msg });
-      } finally {
-        inflight = null;
       }
     })();
-    return inflight;
-  },
-  __reset: () => {
-    inflight = null;
-    set({ agents: [], loading: true, error: null });
-  },
-}));
+    inflight = p;
+    void p.finally(() => {
+      if (inflight === p) inflight = null;
+    });
+    return p;
+  };
+
+  return {
+    agents: [],
+    loading: true,
+    error: null,
+    reload: () => {
+      // 已经排了一轮、还没开始读: 并到它上面。要先看它 —— 上一轮刚结束、它还没开始的
+      // 那一刻 inflight 已经是空的, 直接读就会与它并行。
+      if (followUp) return followUp;
+      if (!inflight) return start();
+      // 在飞的那一轮读的是这次调用之前的数据, 所以排一轮后续读取。
+      const queued: Promise<void> = inflight.then(next, next);
+      function next(): Promise<void> | undefined {
+        if (followUp !== queued) return undefined; // __reset 过
+        followUp = null;
+        return start();
+      }
+      followUp = queued;
+      return queued;
+    },
+    __reset: () => {
+      inflight = null;
+      followUp = null;
+      set({ agents: [], loading: true, error: null });
+    },
+  };
+});

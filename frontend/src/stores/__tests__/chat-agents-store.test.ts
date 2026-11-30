@@ -73,18 +73,20 @@ describe("chat-agents-store", () => {
     expect(state.loading).toBe(false);
   });
 
-  it("并发 reload dedupe: 只触发一次 ListChatAgents", async () => {
+  it("并发 reload 不并行读: 在飞期间只排一轮后续读取", async () => {
     let resolveFn: ((v: { agents: unknown[] }) => void) | null = null;
     listChatAgents.mockReturnValueOnce(
       new Promise((res) => {
         resolveFn = res;
       }),
     );
+    listChatAgents.mockResolvedValueOnce({ agents: [] });
     const a = useChatAgentsStore.getState().reload();
     const b = useChatAgentsStore.getState().reload();
     expect(listChatAgents).toHaveBeenCalledTimes(1);
     resolveFn!({ agents: [] });
     await Promise.all([a, b]);
+    expect(listChatAgents).toHaveBeenCalledTimes(2);
     expect(useChatAgentsStore.getState().loading).toBe(false);
   });
 
@@ -370,5 +372,165 @@ describe("chat-agents-store", () => {
     const meta = useSessionMetaStore.getState().metas.get(1);
     expect(meta?.projectId).toBe(7); // 关键: 没被清掉
     expect(meta?.lastMessageAt).toBe(200); // reload 带来的新值仍然生效
+  });
+});
+
+// ── 刷新不丢：读的是「调用之前」的数据时，必须再读一次 ─────────────────────
+// config:changed 到达时往往正好有一轮 reload 在飞，而它读的快照可能早于这次写入。
+// 只把在飞的那个 promise 返回来，已打开的页面就会一直停在旧数据上。
+
+function agentNamed(name: string) {
+  return { id: 1, name, pinned: false, chattable: true, sessions: [] };
+}
+
+type Deferred<T> = {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (reason: unknown) => void;
+};
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+describe("chat-agents-store: reload 期间又收到刷新", () => {
+  beforeEach(() => {
+    listChatAgents.mockReset();
+    useChatAgentsStore.getState().__reset();
+    useSessionMetaStore.getState().__reset();
+    useSessionStatusStore.getState().__reset();
+    useChatStreamsStore.setState({ streams: new Map() });
+  });
+
+  it("Given a load is still running, When reload() is called again, Then one more load runs after it and the caller sees the snapshot read after its call", async () => {
+    const first = deferred<{ agents: unknown[] }>();
+    listChatAgents.mockReturnValueOnce(first.promise);
+    const firstCall = useChatAgentsStore.getState().reload();
+
+    const second = deferred<{ agents: unknown[] }>();
+    listChatAgents.mockReturnValueOnce(second.promise);
+    const secondCall = useChatAgentsStore.getState().reload();
+    expect(listChatAgents).toHaveBeenCalledTimes(1); // 不并行读
+
+    first.resolve({ agents: [agentNamed("before")] });
+    await firstCall;
+    expect(listChatAgents).toHaveBeenCalledTimes(2);
+
+    second.resolve({ agents: [agentNamed("after")] });
+    await secondCall;
+
+    expect(useChatAgentsStore.getState().agents[0].name).toBe("after");
+  });
+
+  it("Given many reload() calls arrive while one load is running, When that load finishes, Then they merge into a single follow-up load", async () => {
+    const first = deferred<{ agents: unknown[] }>();
+    listChatAgents.mockReturnValueOnce(first.promise);
+    const firstCall = useChatAgentsStore.getState().reload();
+    const calls = [
+      useChatAgentsStore.getState().reload(),
+      useChatAgentsStore.getState().reload(),
+      useChatAgentsStore.getState().reload(),
+    ];
+
+    const follow = deferred<{ agents: unknown[] }>();
+    listChatAgents.mockReturnValueOnce(follow.promise);
+    first.resolve({ agents: [agentNamed("before")] });
+    await firstCall;
+    expect(listChatAgents).toHaveBeenCalledTimes(2);
+
+    follow.resolve({ agents: [agentNamed("after")] });
+    await Promise.all(calls);
+
+    expect(listChatAgents).toHaveBeenCalledTimes(2);
+    expect(useChatAgentsStore.getState().agents[0].name).toBe("after");
+  });
+
+  it("Given the running load fails, When a reload was requested meanwhile, Then the follow-up load still runs and ends with no error", async () => {
+    const first = deferred<{ agents: unknown[] }>();
+    listChatAgents.mockReturnValueOnce(first.promise);
+    const firstCall = useChatAgentsStore.getState().reload();
+
+    const follow = deferred<{ agents: unknown[] }>();
+    listChatAgents.mockReturnValueOnce(follow.promise);
+    const secondCall = useChatAgentsStore.getState().reload();
+
+    first.reject(new Error("boom"));
+    await firstCall;
+    expect(useChatAgentsStore.getState().error).toBe("boom");
+
+    follow.resolve({ agents: [agentNamed("after")] });
+    await secondCall;
+
+    expect(useChatAgentsStore.getState().error).toBeNull();
+    expect(useChatAgentsStore.getState().loading).toBe(false);
+    expect(useChatAgentsStore.getState().agents[0].name).toBe("after");
+  });
+
+  it("Given a second read was requested while the first was running, When the first answer arrives late, Then the newer answer is the one that stays", async () => {
+    const first = deferred<{ agents: unknown[] }>();
+    listChatAgents.mockReturnValueOnce(first.promise);
+    const firstCall = useChatAgentsStore.getState().reload();
+    const secondCall = useChatAgentsStore.getState().reload();
+
+    const follow = deferred<{ agents: unknown[] }>();
+    listChatAgents.mockReturnValueOnce(follow.promise);
+    first.resolve({ agents: [agentNamed("stale")] });
+    await firstCall;
+
+    follow.resolve({ agents: [agentNamed("fresh")] });
+    await secondCall;
+
+    expect(useChatAgentsStore.getState().agents[0].name).toBe("fresh");
+  });
+
+  it("Given a follow-up is queued, When a caller reloads right after the first load ends, Then it joins the follow-up instead of reading in parallel", async () => {
+    let running = 0;
+    let mostRunning = 0;
+    const answers: Deferred<{ agents: unknown[] }>[] = [];
+    listChatAgents.mockImplementation(async () => {
+      running += 1;
+      mostRunning = Math.max(mostRunning, running);
+      const answer = deferred<{ agents: unknown[] }>();
+      answers.push(answer);
+      try {
+        return await answer.promise;
+      } finally {
+        running -= 1;
+      }
+    });
+    const { reload } = useChatAgentsStore.getState();
+    const first = reload();
+    const again = first.then(() => reload());
+    const queued = reload();
+
+    answers[0].resolve({ agents: [agentNamed("before")] });
+    await first;
+    await vi.waitFor(() => expect(answers.length).toBeGreaterThan(1));
+    answers
+      .slice(1)
+      .forEach((a) => a.resolve({ agents: [agentNamed("after")] }));
+    await Promise.all([again, queued]);
+
+    expect(mostRunning).toBe(1);
+    expect(listChatAgents).toHaveBeenCalledTimes(2);
+  });
+
+  it("Given a follow-up is queued, When the store is reset, Then it never runs", async () => {
+    const first = deferred<{ agents: unknown[] }>();
+    listChatAgents.mockReturnValueOnce(first.promise);
+    const firstCall = useChatAgentsStore.getState().reload();
+    const queued = useChatAgentsStore.getState().reload();
+    useChatAgentsStore.getState().__reset();
+
+    first.resolve({ agents: [] });
+    await Promise.all([firstCall, queued]);
+
+    expect(listChatAgents).toHaveBeenCalledTimes(1);
   });
 });

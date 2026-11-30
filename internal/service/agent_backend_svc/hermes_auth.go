@@ -246,6 +246,7 @@ func (s *agentBackendSvc) clearHermesIdentity(ctx context.Context, p *agent_back
 		return err
 	}
 	sync_svc.NotifyUpdate(ctx, syncwire.KindEngineProfile, p.ID, p.SyncMeta)
+	sync_svc.NotifyConfigChanged(syncwire.KindEngineProfile)
 	return nil
 }
 
