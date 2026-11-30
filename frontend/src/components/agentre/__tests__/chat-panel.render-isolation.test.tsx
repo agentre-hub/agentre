@@ -69,6 +69,10 @@ const appMocks = vi.hoisted(() => ({
   ]),
   WorkspaceFsGitState: vi.fn().mockResolvedValue({ notARepo: true }),
   WorkspaceFsGitChanges: vi.fn().mockResolvedValue({ notARepo: true }),
+  // 默认布局右下显示「目录」，对话页一打开就列根目录。
+  WorkspaceFsListDir: vi
+    .fn()
+    .mockResolvedValue({ path: "", entries: [], truncated: false }),
   ProjectListTree: vi.fn().mockResolvedValue([]),
 }));
 
