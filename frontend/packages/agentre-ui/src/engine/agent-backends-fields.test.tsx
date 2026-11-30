@@ -31,7 +31,6 @@ describe("Claude CLI model binding", () => {
     catalogLoading: false,
     catalogError: false,
     executionLocation: "",
-    supportsFixedModel: true,
     routes: {
       OPUS: { providerKey: "", modelKey: "" },
       SONNET: { providerKey: "", modelKey: "" },

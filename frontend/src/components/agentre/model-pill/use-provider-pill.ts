@@ -2,14 +2,11 @@ import * as React from "react";
 
 import {
   ListLLMProviders,
-  RemoteDeviceFingerprint,
-  RemoteDeviceList,
   SetChatSessionModelTarget,
 } from "../../../../wailsjs/go/app/App";
 import { llm_provider_svc } from "../../../../wailsjs/go/models";
 import i18n from "@/i18n";
 import { AGENTRE_UI_NAMESPACE } from "@agentre-hub/agentre-ui/i18n";
-import { resolveExecutionDevice } from "@agentre-hub/agentre-ui";
 
 import {
   providerCompatibleForBackend,
@@ -32,16 +29,6 @@ import {
   pillLastSwitchFailedText,
   toastPillSwitchFailed,
 } from "./pill-switch-failure";
-
-// DeviceView — local shim matching the remote_device_svc DTO
-//（wailsjs/go/models 是构建期生成，此处按 agent-backends 同款做法本地声明）。
-type DeviceView = {
-  id: number;
-  name: string;
-  online: boolean;
-  daemonFingerprint?: string;
-  supportsLLMModelTarget?: boolean;
-};
 
 /**
  * 供应商选择器可渲染的后端集合（规格决策 4/5）：openclaw / hermes 不消费 agentre
@@ -125,10 +112,8 @@ export interface UseProviderPillOptions {
    */
   onSwitched?: () => void;
   /**
-   * 目标执行位置：空串 = 本机；非空数字串 = 远端设备 id（spec「Remote execution」）。
-   * 非空时以目标 daemon 目录为可运行事实源（task 6 决策 12）：daemon 上不存在的
-   * Provider/Model 禁用并标注需同步，旧 daemon（无 llm-model-target-v1 能力位）禁用
-   * 全部 fixed-model，绝不静默降级；daemon 离线/目录为空 → 未验证的 fixed-model 无法选。
+   * 目标执行位置：空串 = 本机；非空 = 远端设备（最近使用按它隔离）。
+   * 设备目录不参与 gating：直连运行由桌面端随这一轮附带供应商租约。
    */
   executionLocation?: string;
 }
@@ -163,8 +148,6 @@ export interface UseProviderPillReturn {
   backendType: string;
   /** Picker 目录（provider-default + fixed-model），由共享 useModelTargetCatalog 组装。 */
   catalog: PickerProvider[];
-  /** 目标执行设备是否公布 llm-model-target-v1 能力位；本机恒 true（不限制）。 */
-  supportsFixedModel: boolean;
   /** 目标执行位置（透传自选项，供 ProviderPill 传给共享 Picker）。 */
   executionLocation: string;
   /** 远端执行时 CLI 段弹层顶部的设备说明；本机或供应商模式为 undefined。 */
@@ -512,55 +495,6 @@ export function useProviderPill({
         )
       : null;
 
-  // ── 远端能力（gap 1）：目标执行设备是远端时，只看它公布的 fixed-model 能力位。──────
-  // 不再读那台设备的供应商目录做门控：直连运行由桌面端随这一轮附带供应商租约（任务 12），
-  // 派到另一台桌面端时由对端按它自己的配置复核，「这台设备上还没有这个供应商」已不成立。
-  // executionLocation 可以是 canonical fingerprint，也兼容遗留 paired-row 数字 ID；
-  // 只有调用本地 RemoteDevice* RPC 时才翻成本安装的 paired row。
-  const [localFingerprint, setLocalFingerprint] = React.useState("");
-  const [remoteDevices, setRemoteDevices] = React.useState<DeviceView[]>([]);
-  const executionDevice = React.useMemo(
-    () =>
-      resolveExecutionDevice(
-        executionLocation,
-        localFingerprint,
-        remoteDevices,
-      ),
-    [executionLocation, localFingerprint, remoteDevices],
-  );
-  const remoteDeviceID = executionDevice.pairedDeviceId;
-  // 换目标后旧一轮的迟到结果直接丢弃，否则上一台机器的能力位会盖住当前目标的。
-  const remoteRequestRef = React.useRef(0);
-  const fetchRemote = React.useCallback(async () => {
-    const request = ++remoteRequestRef.current;
-    if (executionLocation === "") {
-      setLocalFingerprint("");
-      setRemoteDevices([]);
-      return;
-    }
-    // 两个 RPC 各自结算：配对目录拉取失败不该连带丢掉已经读到的本机指纹，否则本机
-    // 自身的 canonical fingerprint 会被当成另一台机器（resolveExecutionDevice 的
-    // 「未定」分支只在指纹真的未知时才该出现）。
-    const [fingerprint, dvRows] = await Promise.all([
-      RemoteDeviceFingerprint().catch(() => ""),
-      RemoteDeviceList().catch(() => null),
-    ]);
-    if (remoteRequestRef.current !== request) return;
-    setLocalFingerprint(fingerprint ?? "");
-    setRemoteDevices((dvRows ?? []) as unknown as DeviceView[]);
-  }, [executionLocation]);
-  React.useEffect(() => {
-    void fetchRemote();
-  }, [fetchRemote]);
-
-  const supportsFixedModel = React.useMemo(() => {
-    if (!executionDevice.remote) return true; // 本机：不设能力位限制。
-    if (remoteDeviceID <= 0) return false; // 未配对 fingerprint：远端能力未知，严格禁用。
-    const dv = remoteDevices.find((d) => d.id === remoteDeviceID);
-    // 设备离线 / 能力位未知 → false：远端 fixed-model 一律禁用（绝不静默降级）。
-    return dv?.supportsLLMModelTarget ?? false;
-  }, [executionDevice.remote, remoteDevices, remoteDeviceID]);
-
   // 挂起中的切换同时交给弹层：标出本轮在用的那行，并在底部说清何时换上新模型。
   const cliModels = React.useMemo<CliModelPickerState | undefined>(
     () =>
@@ -612,6 +546,5 @@ export function useProviderPill({
     disabledReason,
     executionLocation,
     deviceLabel: cliAvailable && executionLocation ? deviceLabel : undefined,
-    supportsFixedModel,
   };
 }

@@ -179,8 +179,8 @@ var (
 	// ErrProtocolUnsupported: 那台机器上的 agentred 根本不说 agentre 的
 	// Protobuf 子协议(WebSocket 升级被 426 挡回)。
 	ErrProtocolUnsupported = errors.New("remote agentred speaks no agentre protobuf protocol")
-	// ErrProtocolVersionMismatch: 它说这套协议,但版本与本桌面对不上——包括
-	// 「压根没报版本」的更老 agentred。
+	// ErrProtocolVersionMismatch: 它说这套协议,但版本与本桌面对不上——版本缺失
+	// 同样按对不上处理。
 	ErrProtocolVersionMismatch = errors.New("remote agentred speaks another agentre protocol version")
 )
 

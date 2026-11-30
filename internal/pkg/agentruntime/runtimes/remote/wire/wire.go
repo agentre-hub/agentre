@@ -15,7 +15,6 @@ package wire
 import (
 	"encoding/json"
 	"errors"
-	"slices"
 
 	"github.com/cago-frame/agents/agent/blocks"
 
@@ -270,11 +269,6 @@ func CodeForSentinel(err error) (int, bool) {
 // fixed-model 的旧 daemon 上的固定模型选项 —— 旧 daemon 即使收到 ModelKey 也会
 // 静默按 provider-default 执行，正是规格禁止的降级，所以必须先查能力位再允许选择。
 const CapLLMModelTargetV1 = "llm-model-target-v1"
-
-// HasCapability 判断 capability 列表是否包含指定能力位。
-func HasCapability(caps []string, name string) bool {
-	return slices.Contains(caps, name)
-}
 
 // ModelSummary describes a single model configured for a daemon provider.
 // Non-sensitive：只含稳定 key / 实际 model id / 展示名 / 启用态，绝不含凭证。

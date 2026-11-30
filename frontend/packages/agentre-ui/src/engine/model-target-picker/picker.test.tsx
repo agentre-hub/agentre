@@ -1168,35 +1168,6 @@ describe("ModelTargetPicker", () => {
 });
 
 describe("ModelTargetPicker remote execution", () => {
-  it("旧 daemon（不支持 fixed-model）禁用所有 fixed-model，provider-default 仍可选", async () => {
-    const user = userEvent.setup();
-    const onChange = vi.fn();
-    render(
-      <ModelTargetPicker
-        scenario="backend"
-        aria-label="LLM Provider"
-        backendType="claudecode"
-        selected={null}
-        onChange={onChange}
-        catalog={catalog()}
-        executionLocation="7"
-        supportsFixedModel={false}
-      />,
-    );
-
-    await user.click(screen.getByRole("button", { name: "LLM Provider" }));
-    const list = await screen.findByRole("listbox", { name: "LLM Provider" });
-    const options = within(list).getAllByRole("option");
-    // provider-default（Anthropic）可选；所有 fixed-model（包括当前默认模型）被禁用。
-    expect(options[1]).not.toHaveAttribute("aria-disabled", "true");
-    expect(options[2]).toHaveAttribute("aria-disabled", "true");
-    expect(options[3]).toHaveAttribute("aria-disabled", "true");
-    expect(options[3]).toHaveAttribute("title");
-    expect(options[3]).toHaveTextContent(
-      "This device does not support fixed models",
-    );
-  });
-
   it("Given remote execution on a device that supports fixed models, When the picker opens, Then every fixed model and fixed recent stays selectable — the device's own provider catalog is not a gate", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
@@ -1213,7 +1184,6 @@ describe("ModelTargetPicker remote execution", () => {
         onChange={onChange}
         catalog={catalog()}
         executionLocation="7"
-        supportsFixedModel
       />,
     );
 
@@ -1240,7 +1210,6 @@ describe("ModelTargetPicker remote execution", () => {
         onChange={vi.fn()}
         catalog={catalog()}
         executionLocation="7"
-        supportsFixedModel
         deviceLabel="build-01"
       />,
     );
@@ -1261,7 +1230,6 @@ describe("ModelTargetPicker remote execution", () => {
         onChange={vi.fn()}
         catalog={catalog()}
         executionLocation="7"
-        supportsFixedModel
       />,
     );
     await user.click(screen.getByRole("button", { name: "LLM Provider" }));
@@ -1269,37 +1237,6 @@ describe("ModelTargetPicker remote execution", () => {
     expect(
       screen.queryByTestId("remote-device-header"),
     ).not.toBeInTheDocument();
-  });
-
-  it("Given remote execution without a device provider catalog, When the device lacks fixed-model support, Then fixed models and fixed recents are disabled while every provider default stays selectable", async () => {
-    const user = userEvent.setup();
-    const onChange = vi.fn();
-    recordRecentTarget("chat", "7", {
-      providerKey: "k-anthropic",
-      modelKey: "mk-opus",
-    });
-    render(
-      <ModelTargetPicker
-        scenario="chat"
-        aria-label="LLM Provider"
-        backendType="claudecode"
-        selected={null}
-        onChange={onChange}
-        catalog={catalog()}
-        executionLocation="7"
-        supportsFixedModel={false}
-      />,
-    );
-
-    await user.click(screen.getByRole("button", { name: "LLM Provider" }));
-    const list = await screen.findByRole("listbox", { name: "LLM Provider" });
-    const options = within(list).getAllByRole("option");
-    expect(options[1]).not.toHaveAttribute("aria-disabled", "true");
-    expect(options[2]).toHaveAttribute("aria-disabled", "true");
-    expect(options[3]).toHaveTextContent(
-      "This device does not support fixed models",
-    );
-    expect(screen.getByRole("button", { name: "Opus" })).toBeDisabled();
   });
 
   it("本机 fixed-model 照常可选，不受门控影响", async () => {
@@ -1338,7 +1275,6 @@ describe("ModelTargetPicker remote execution", () => {
         onChange={vi.fn()}
         catalog={catalog()}
         executionLocation="7"
-        supportsFixedModel
       />,
     );
     await user.click(screen.getByRole("button", { name: "LLM Provider" }));
@@ -1349,6 +1285,8 @@ describe("ModelTargetPicker remote execution", () => {
 
   it("禁用项收敛成两行：行内原因取代模型标识副行，不在 modelId 之下再叠第三行", async () => {
     const user = userEvent.setup();
+    const disabledOpus = catalog();
+    disabledOpus[0].models[1].enabled = false;
     render(
       <ModelTargetPicker
         scenario="backend"
@@ -1356,9 +1294,7 @@ describe("ModelTargetPicker remote execution", () => {
         backendType="claudecode"
         selected={null}
         onChange={vi.fn()}
-        catalog={catalog()}
-        executionLocation="7"
-        supportsFixedModel={false}
+        catalog={disabledOpus}
       />,
     );
 
@@ -1367,9 +1303,7 @@ describe("ModelTargetPicker remote execution", () => {
     const options = within(list).getAllByRole("option");
     // mockup 的停用行是「模型名 / 原因」两行 —— 原因取代 modelId 副行。
     expect(options[3]).toHaveTextContent("Opus");
-    expect(options[3]).toHaveTextContent(
-      "This device does not support fixed models",
-    );
+    expect(options[3]).toHaveTextContent("This model is disabled");
     expect(
       within(options[3] as HTMLElement).queryByText("claude-opus-4-8"),
     ).not.toBeInTheDocument();

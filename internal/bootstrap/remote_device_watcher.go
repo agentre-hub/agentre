@@ -127,10 +127,6 @@ func (a *providerRecorderAdapter) RecordDeviceProviders(deviceID int64, ps []wat
 	a.inner.RecordDeviceProviders(deviceID, translated)
 }
 
-func (a *providerRecorderAdapter) RecordDeviceCapabilities(deviceID int64, caps []string) {
-	a.inner.RecordDeviceCapabilities(deviceID, caps)
-}
-
 func (a *providerRecorderAdapter) RecordDeviceBuild(deviceID int64, version, commit string) {
 	a.inner.RecordDeviceBuild(deviceID, version, commit)
 }

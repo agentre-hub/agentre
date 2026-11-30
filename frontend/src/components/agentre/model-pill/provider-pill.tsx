@@ -44,7 +44,6 @@ export function ProviderPill({
   disabledReason,
   executionLocation = "",
   deviceLabel,
-  supportsFixedModel = true,
 }: ProviderPillProps) {
   const { t } = useTranslation();
 
@@ -108,7 +107,6 @@ export function ProviderPill({
         invalid={invalid}
         specialSublabel={specialSublabel}
         engineSection={engineSection}
-        supportsFixedModel={supportsFixedModel}
         triggerLabel={<ProviderPillTrigger state={pillState} />}
         title={disabledTitle ?? undefined}
         footer={t("providerPill.switchNote")}

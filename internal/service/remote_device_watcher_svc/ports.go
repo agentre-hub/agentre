@@ -90,18 +90,15 @@ type ModelSummary struct {
 }
 
 // ProviderRecorder is the narrow interface watcher calls after each successful
-// health.ping to stash the daemon's provider list and capability bits.
+// health.ping to stash the daemon's provider list and build identity.
 // Production implementation is remote_device_svc.RemoteDeviceSvc; tests may
 // inject a spy or nil (no-op).
 type ProviderRecorder interface {
 	RecordDeviceProviders(deviceID int64, ps []ProviderSummary)
-	// RecordDeviceCapabilities 记下 daemon 公布的 llm-model-target-v1 能力位（决策 11），
-	// 桌面端据此决定是否允许选择远端 fixed-model。
-	RecordDeviceCapabilities(deviceID int64, caps []string)
 	// RecordDeviceBuild 记下 daemon 自报的版本号与短 commit（决策 4），设备行据此
 	// 显示真版本、判定要不要出「可升级」弱徽标。commit 为空串 = 非发布构建（决策 5）。
 	RecordDeviceBuild(deviceID int64, version, commit string)
 	// RecordDeviceOS 记下 daemon 自报的系统(GOOS/GOARCH);未登录账号时设备行据此显示
-	// 系统。旧 daemon 不报 = 空串,照记不误(不留着上一次的值)。
+	// 系统。没报 = 空串,照记不误(不留着上一次的值)。
 	RecordDeviceOS(deviceID int64, os string)
 }

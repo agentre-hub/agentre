@@ -213,8 +213,8 @@ func TestGetSessionGitState_RemoteBackend_FetchesRealGitState(t *testing.T) {
 }
 
 // TestGetSessionGitState_RemoteBackend_CallErrorDegradesToNotARepo 覆盖 RPC 调用
-// 本身失败的情形（含旧 daemon 报"方法不存在" -32601）：session git chip 是纯
-// 展示区域，不应该因为设备暂时不可达 / daemon 版本过旧而把错误甩给前端，一律
+// 本身失败的情形（含远端 RPC 答 -32601）：session git chip 是纯展示区域，不应该
+// 因为设备暂时不可达 / 远端调用失败而把错误甩给前端，一律
 // 降级为 notARepo=true，与本机分支 cwd 解析失败时的容错约定一致。
 func TestGetSessionGitState_RemoteBackend_CallErrorDegradesToNotARepo(t *testing.T) {
 	Convey("Given a remote-backend session whose daemon call fails", t, func() {

@@ -50,12 +50,8 @@ type DeviceView struct {
 	LastSeenAt        int64            `json:"lastSeenAt"`
 	LastError         string           `json:"lastError"`
 	Online            bool             `json:"online"`
-	// SupportsLLMModelTarget 说明这台 daemon 是否公布 llm-model-target-v1 能力位
-	// （决策 11）：不支持时远端 Picker 必须禁用 fixed-model，避免旧 daemon 静默降级。
-	// 来自 watcher 最近一次 health.ping 的能力位,进程内缓存,不落库。
-	SupportsLLMModelTarget bool `json:"supportsLLMModelTarget,omitempty"`
 	// DaemonVersion / DaemonCommit 是远端 agentred 自报的构建标识,来自 watcher 最近
-	// 一次 health.ping(与能力位同一条路:进程内缓存,不落库 —— 它描述的是当前那个
+	// 一次 health.ping(与供应商目录同一条路:进程内缓存,不落库 —— 它描述的是当前那个
 	// daemon 进程,机器换了版本下一次心跳就覆盖)。
 	//
 	// 两者分开而不是一个展示串(决策 4):版本号要能比较,短 commit 为空才是「非发布
@@ -65,7 +61,7 @@ type DeviceView struct {
 	DaemonCommit  string `json:"daemonCommit,omitempty"`
 	// DaemonOS 是远端 agentred 心跳自报的系统,写成 GOOS/GOARCH(与桌面端报给 server 的
 	// platform 同一种写法)。未登录账号时设备行没有账号清单可读,系统只能从这里来;同为
-	// 进程内缓存。旧 daemon 不报时为空。
+	// 进程内缓存。还没心跳 / 没报时为空。
 	DaemonOS string `json:"daemonOS,omitempty"`
 	// RevokesOnRemove 说明「解除配对」会不会先请这台 agentred 解除对本机的配对
 	// (auth.revoke)。只有 LAN 配对的行才会;收编来的纯中转行与来自账号的直连行不会,
@@ -140,12 +136,6 @@ type RemoteDeviceSvc interface {
 	// ListDeviceProviders returns the cached provider list for deviceID.
 	// Returns nil if no data has been recorded yet. Safe for concurrent use.
 	ListDeviceProviders(deviceID int64) []ProviderSummary
-	// RecordDeviceCapabilities overwrites the in-memory daemon capability list for
-	// deviceID（决策 11）。Called by the watcher on each successful health.ping.
-	RecordDeviceCapabilities(deviceID int64, caps []string)
-	// SupportsLLMModelTarget reports whether deviceID's daemon advertises the
-	// llm-model-target-v1 capability（fixed-model 可被安全选择）。未探过 → false。
-	SupportsLLMModelTarget(deviceID int64) bool
 	// RecordDeviceBuild overwrites the in-memory build identity for deviceID
 	// （版本号 + 短 commit,来自 health.ping）。Called by the watcher on each
 	// successful heartbeat. commit 为空串是有意义的取值(非发布构建),不当成缺失。
@@ -154,7 +144,7 @@ type RemoteDeviceSvc interface {
 	// 未探过 → 两个空串（界面据此什么都不说,而不是编一个版本）。
 	DeviceBuild(deviceID int64) (version, commit string)
 	// RecordDeviceOS overwrites the in-memory OS (GOOS/GOARCH) the daemon reported
-	// on its last heartbeat; empty from a daemon that predates the field.
+	// on its last heartbeat; empty before the first heartbeat / when it is not reported.
 	RecordDeviceOS(deviceID int64, os string)
 	// Upgrade triggers the remote one-click upgrade RPC on deviceID(spec「远程
 	// 一键升级」)。渠道不再由调用方传入,而是取桌面端自己的构建渠道

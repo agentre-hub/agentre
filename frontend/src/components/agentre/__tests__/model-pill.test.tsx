@@ -163,7 +163,6 @@ function device(overrides: Record<string, unknown> = {}) {
     id: 7,
     name: "Build box",
     online: true,
-    supportsLLMModelTarget: true,
     ...overrides,
   };
 }
@@ -1144,7 +1143,7 @@ describe("ProviderPill · 远端执行（直连运行带租约后不再按设备
     ).not.toBeInTheDocument();
   });
 
-  it("Given a canonical remote fingerprint, When the Composer picker loads target capabilities, Then it resolves the local paired row and keeps remote fixed-model gating", async () => {
+  it("Given a canonical remote fingerprint, When the Composer picker loads, Then fixed models are selectable without probing a daemon capability", async () => {
     appMocks.ListLLMProviders.mockResolvedValue({
       items: [ANTHROPIC_PROVIDER],
     });
@@ -1154,13 +1153,6 @@ describe("ProviderPill · 远端执行（直连运行带租约后不再按设备
         model("mk-opus", "claude-opus-4-5"),
       ],
     });
-    appMocks.RemoteDeviceList.mockResolvedValue([
-      device({
-        id: 7,
-        daemonFingerprint: "sha256:remote-daemon",
-        supportsLLMModelTarget: false,
-      }),
-    ]);
     render(
       <Harness
         backendType="builtin"
@@ -1170,6 +1162,8 @@ describe("ProviderPill · 远端执行（直连运行带租约后不再按设备
 
     const pill = await waitFor(() => screen.getByTestId("provider-pill"));
     await waitFor(() => expect(pill).not.toBeDisabled());
+    expect(appMocks.RemoteDeviceList).not.toHaveBeenCalled();
+
     const user = userEvent.setup();
     await user.click(pill);
 
@@ -1178,7 +1172,7 @@ describe("ProviderPill · 远端执行（直连运行带租约后不再按设备
         within(screen.getByRole("listbox")).getByRole("option", {
           name: /claude-opus-4-5/,
         }),
-      ).toHaveAttribute("aria-disabled", "true"),
+      ).not.toHaveAttribute("aria-disabled", "true"),
     );
   });
 
@@ -1219,7 +1213,7 @@ describe("ProviderPill · 远端执行（直连运行带租约后不再按设备
     expect(appMocks.RemoteDeviceListProviders).not.toHaveBeenCalled();
   });
 
-  it("远端 daemon 无 llm-model-target-v1 能力位（旧/离线）→ 全部 fixed-model 禁用，provider-default 仍可选", async () => {
+  it("远端 daemon 没有任何能力位标记 → fixed-model 照常可选，也不再去探设备能力位", async () => {
     appMocks.ListLLMProviders.mockResolvedValue({
       items: [ANTHROPIC_PROVIDER],
     });
@@ -1229,29 +1223,22 @@ describe("ProviderPill · 远端执行（直连运行带租约后不再按设备
         model("mk-opus", "claude-opus-4-5"),
       ],
     });
-    appMocks.RemoteDeviceList.mockResolvedValue([
-      device({ id: 7, supportsLLMModelTarget: false }),
-    ]);
+    appMocks.RemoteDeviceList.mockResolvedValue([device({ id: 7 })]);
     render(<Harness backendType="builtin" executionLocation="7" />);
 
     const pill = await waitFor(() => screen.getByTestId("provider-pill"));
     await waitFor(() => expect(pill).not.toBeDisabled());
+    expect(appMocks.RemoteDeviceList).not.toHaveBeenCalled();
 
     const user = userEvent.setup();
     await user.click(pill);
 
     const listbox = screen.getByRole("listbox");
-    // provider-default 仍可选（目录里存在且能力位只影响 fixed-model）。
     expect(providerDefaultOption(listbox)).not.toBeDisabled();
-    // fixed-model 一律禁用：daemon 不支持，绝不静默降级。
     const opus = within(listbox).getByRole("option", {
       name: /claude-opus-4-5/,
     });
-    expect(opus).toHaveAttribute("aria-disabled", "true");
-    expect(opus).toHaveAttribute(
-      "title",
-      "This device does not support fixed models — upgrade agentred",
-    );
+    expect(opus).not.toHaveAttribute("aria-disabled", "true");
   });
 
   it("Given a remote session whose selected provider is not in the device catalog, When the picker opens, Then no missing-provider notice is shown", async () => {

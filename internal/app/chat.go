@@ -72,8 +72,8 @@ func (a *App) GetChatLaunchCommand(req *chat_svc.LaunchCommandRequest) (*chat_sv
 // GetSessionGitState 拉某 session 对应 cwd 的 git 状态快照, 供右侧上下文侧栏的
 // branch / worktree / dirty / ahead·behind 几个 chip 用。本地与远端(agentred)
 // backend 都取真实快照(远端经 workspacefs.gitState RPC);设备未配对 / cwd
-// 解析不出 / 调用失败(含旧 daemon 的方法不存在)一律降级为 notARepo=true,
-// 让前端折叠 chip 区,而不是把异常暴露给这个纯展示区域。
+// 解析不出 / 调用失败一律降级为 notARepo=true,让前端折叠 chip 区,而不是把
+// 异常暴露给这个纯展示区域。
 func (a *App) GetSessionGitState(req *chat_svc.GetSessionGitStateRequest) (*chat_svc.GetSessionGitStateResponse, error) {
 	return chat_svc.Chat().GetSessionGitState(a.ctx, req)
 }

@@ -410,7 +410,7 @@ func writtenDirCandidates(call agentruntime.ToolCall, anchor func() string) []st
 
 // worktreeAddOfCall 取一次 shell 调用里 `git worktree add` 的路径:pi / builtin / ACP 的执行侧
 // 已把它放进入参的 shellloc.WorktreeAddKey(按命令执行前的目录解析);其余后端(Claude Code
-// 的 Bash、Codex 的 command_execution,以及不打标记的旧 agentred)从入参的 command 文本
+// 的 Bash 与 Codex 的 command_execution)从入参的 command 文本
 // 识别,相对路径按入参报的 cwd(Codex),没有时按调用报的目录,再没有按 AI 当前位置。
 func worktreeAddOfCall(call agentruntime.ToolCall, anchor func() string) string {
 	// 先做一次字节级预筛:写文件的入参动辄几百 KB,不为找一个键整份解析。

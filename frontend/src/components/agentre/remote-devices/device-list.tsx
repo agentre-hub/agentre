@@ -122,7 +122,7 @@ export function DeviceList({
 
   const renderEntry = (entry: DeviceEntry, drag?: DeviceRowDragBinding) => {
     const fp = entry.fingerprint;
-    // 没有指纹的配对行（旧 daemon）只能按行键区分展开态。
+    // 还没握过手的配对行没有指纹，只能按行键区分展开态。
     const rowKey =
       entry.type === "agentred" ? entry.row.key : `${entry.type}:${fp}`;
     const expandKey = fp || rowKey;

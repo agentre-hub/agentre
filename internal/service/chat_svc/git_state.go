@@ -48,9 +48,9 @@ func (s *chatSvc) GetSessionGitState(ctx context.Context, req *GetSessionGitStat
 //     RPC,daemon 侧调的是同一份叶子包实现(硬不变量 5:本地会话与远端 agentred
 //     会话行为一致)。
 //
-// 两条路径都遵循同一条容错约定:cwd 解析不出 / 设备未配对 / RPC 调用失败(含
-// 旧 daemon 报「方法不存在」)一律降级为 notARepo=true 让前端折叠 chip 区,不
-// 冒泡 error —— session git chip 是纯展示区域,不应该因为这些情形而挂掉。
+// 两条路径都遵循同一条容错约定:cwd 解析不出 / 设备未配对 / RPC 调用失败一律
+// 降级为 notARepo=true 让前端折叠 chip 区,不冒泡 error —— session git chip 是
+// 纯展示区域,不应该因为这些情形而挂掉。
 func (s *chatSvc) getSessionGitStateForSession(ctx context.Context, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend) (*GetSessionGitStateResponse, error) {
 	if backendTargetsRemote(be) {
 		return s.getSessionGitStateRemote(ctx, sess, be), nil
@@ -64,8 +64,8 @@ func (s *chatSvc) getSessionGitStateForSession(ctx context.Context, sess *chat_e
 }
 
 // getSessionGitStateRemote 走 workspacefs.gitState RPC 取远端机器上 cwd 的只读
-// git 状态快照。租约借不到(未配对/离线)、cwd 解析失败、RPC 调用失败(含旧
-// daemon 报「方法不存在」)一律降级为 notARepo,与本机分支的容错约定一致。
+// git 状态快照。租约借不到(未配对/离线)、cwd 解析失败、RPC 调用失败一律降级
+// 为 notARepo,与本机分支的容错约定一致。
 func (s *chatSvc) getSessionGitStateRemote(ctx context.Context, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend) *GetSessionGitStateResponse {
 	deviceID, ok := localPairedDeviceID(ctx, be.DeviceFingerprint)
 	if !ok {

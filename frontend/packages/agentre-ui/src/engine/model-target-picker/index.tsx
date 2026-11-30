@@ -78,10 +78,6 @@ export type ModelTargetPickerProps = {
   openOnMount?: boolean;
   // invalid：当前选中的 target 在目录里解析不出来（Provider/Model 缺失/停用/被删）。
   invalid?: boolean;
-  // supportsFixedModel：目标执行设备是否公布 llm-model-target-v1 能力位（task 6 决策 11）。
-  // 远端且为 false 时禁用所有 fixed-model 选项，避免旧 daemon 静默降级为默认模型；
-  // 本机 / 未传 → 默认 true（不限制）。
-  supportsFixedModel?: boolean;
   // deviceLabel：目标执行设备的人读名字。传了以后弹层顶部说明「在该设备上执行、以该设备
   // 的配置为准」；未传（本机 / 消费方还没解析出名字）时整块不渲染。
   deviceLabel?: string;
@@ -134,7 +130,6 @@ export function ModelTargetPicker({
   disabled = false,
   openOnMount = false,
   invalid = false,
-  supportsFixedModel = true,
   deviceLabel,
   specialSublabel,
   specialIcon,
@@ -165,7 +160,6 @@ export function ModelTargetPicker({
     onChange,
     catalog,
     invalid,
-    supportsFixedModel,
     specialSublabel,
     openOnMount,
     focusSearchOnOpen: presentation !== "sheet",

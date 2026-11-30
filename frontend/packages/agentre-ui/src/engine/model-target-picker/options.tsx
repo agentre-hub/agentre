@@ -31,7 +31,7 @@ export type Option = {
   disabled: boolean;
   group?: string;
   groupType?: string;
-  // disabledHint 不可选项的行内原因：模型停用 / 供应商停用 / 远端需同步 / 不支持固定模型。
+  // disabledHint 不可选项的行内原因：模型停用 / 供应商停用。
   // 有原因时它取代副行（mockup 的停用行是「模型名 / 原因」两行，不叠第三行）。
   disabledHint?: string;
   // fixed 行专属：contextWindow/maxOutput 供右侧展示（品牌标识由 sticky 组头承载，
@@ -77,20 +77,16 @@ export function buildRecentChips(args: {
   scenario: PickerScenario;
   executionLocation: string;
   compatible: PickerProvider[];
-  supportsFixedModel: boolean;
   disabledProviderHint: string;
   disabledModelHint: string;
-  remoteFixedHint: string;
   defaultLabel: string;
 }): RecentChip[] {
   const {
     scenario,
     executionLocation,
     compatible,
-    supportsFixedModel,
     disabledProviderHint,
     disabledModelHint,
-    remoteFixedHint,
     defaultLabel,
   } = args;
   const all = readRecentTargets(scenario, executionLocation);
@@ -109,9 +105,6 @@ export function buildRecentChips(args: {
       providerKey: r.providerKey,
       modelKey: r.modelKey,
     };
-    // 设备不支持 fixed-model 是能力位（直连运行带租约，不看设备上的供应商目录）。
-    const fixedUnsupported =
-      executionLocation !== "" && !supportsFixedModel && target.modelKey !== "";
     const dedupeKey = `${target.providerKey}\u0000${target.modelKey}`;
     if (seen.has(dedupeKey)) continue;
     seen.add(dedupeKey);
@@ -131,16 +124,14 @@ export function buildRecentChips(args: {
       providerType: p.type,
       providerName: p.name,
       target,
-      disabled: !p.enabled || !modelOk || fixedUnsupported,
+      disabled: !p.enabled || !modelOk,
       title: !p.enabled
         ? disabledProviderHint
         : !modelOk
           ? disabledModelHint
-          : fixedUnsupported
-            ? remoteFixedHint
-            : target.modelKey
-              ? undefined
-              : defaultLabel,
+          : target.modelKey
+            ? undefined
+            : defaultLabel,
     });
   }
   return out.slice(0, 5);
@@ -149,22 +140,16 @@ export function buildRecentChips(args: {
 // 目录选项（provider-default 首项，再 fixed-model 列表）。
 export function buildCatalogOptions(args: {
   compatible: PickerProvider[];
-  executionLocation: string;
-  supportsFixedModel: boolean;
   followDefaultLabel: string;
   noDefaultModelLabel: string;
-  remoteFixedHint: string;
   disabledProviderHint: string;
   disabledModelHint: string;
   defaultCurrentPrefix: string;
 }): Option[] {
   const {
     compatible,
-    executionLocation,
-    supportsFixedModel,
     followDefaultLabel,
     noDefaultModelLabel,
-    remoteFixedHint,
     disabledProviderHint,
     disabledModelHint,
     defaultCurrentPrefix,
@@ -193,9 +178,6 @@ export function buildCatalogOptions(args: {
     for (const m of p.models) {
       // 当前默认模型仍需作为 fixed-model 候选保留：provider-default 表达动态跟随，
       // 而选择这里的同一 ModelKey 表达锁定当前模型、以后不随 Provider 默认变化。
-      // 目标设备不支持 fixed-model（旧协议）→ 一律禁用，绝不静默降级。能力位门控只看
-      // 执行位置与能力位（直连运行带租约，不看设备上的供应商目录）。
-      const fixedUnsupported = executionLocation !== "" && !supportsFixedModel;
       out.push({
         key: `fixed-${p.providerKey}-${m.modelKey}`,
         kind: "fixed",
@@ -207,14 +189,12 @@ export function buildCatalogOptions(args: {
         contextWindow: m.contextWindow,
         maxOutput: m.maxOutput,
         target: { providerKey: p.providerKey, modelKey: m.modelKey },
-        disabled: !p.enabled || !m.enabled || fixedUnsupported,
-        disabledHint: fixedUnsupported
-          ? remoteFixedHint
-          : !p.enabled
-            ? disabledProviderHint
-            : !m.enabled
-              ? disabledModelHint
-              : undefined,
+        disabled: !p.enabled || !m.enabled,
+        disabledHint: !p.enabled
+          ? disabledProviderHint
+          : !m.enabled
+            ? disabledModelHint
+            : undefined,
       });
     }
   }

@@ -127,13 +127,8 @@ func (h *SessionCatchupHandlers) List(ctx context.Context, request *agentrewire.
 	if err != nil {
 		return nil, fmt.Errorf("read latest seq: %w", err)
 	}
-	// 这台 daemon 认识 R7 / 决策 8 的那几列(它就是落库方),如实声明 —— 未升级的
-	// agentred 不认识这个字段,客户端解出来是 false,据此说明该机器需要升级。
 	out := &agentrewire.SessionListResponse{
 		Sessions: make([]*agentrewire.SessionSummary, 0, len(rows)),
-		// 这台 daemon 落库并回传会话级 ModelTarget(它就是落库方),如实声明 ——
-		// 未升级的 agentred 不认识这个字段,客户端解出来是 false,据此说明这台机器
-		// 记不住模型选择,而不是把每条对话都显示成「跟随 Agent 绑定」。
 	}
 	for _, row := range rows {
 		conversationID := row.PeerSessionID

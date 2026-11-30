@@ -350,7 +350,7 @@ type ChatBlock struct {
 	SubagentRunID string `json:"subagentRunId,omitempty"`
 	// Cwd 仅工具卡(tool_use / tool_result)上填:产生它时 AI 所在的目录,由执行侧
 	// 产生、随工具事件传来并落库(spec 2026-11-24-chat-right-toolwindows 决策 17)。
-	// 空 = 没有这项记录(旧消息 / 旧 agentred),消费方回落到会话工作目录。
+	// 空 = 没有这项记录(执行侧没有给出位置),消费方回落到会话工作目录。
 	Cwd string `json:"cwd,omitempty"`
 	// ResultCwd 仅外层 tool_use 卡上填:这次调用跑完之后 AI 所在的目录(结果的记录)。
 	// 派生视图按类型只取 tool_use、不取 tool_result,前端靠它推出加载窗口之前 AI 最后

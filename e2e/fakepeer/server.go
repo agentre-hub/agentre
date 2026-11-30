@@ -229,7 +229,7 @@ func (s *Server) register(conn *protorpc.Conn, registry *protorpc.Registry, conn
 			return nil, err
 		}
 		s.record(connectionID, "health.ping", req)
-		return &agentrewire.HealthPingResponse{InstanceUuid: s.opts.InstanceUUID, ServerTimeMs: time.Now().UnixMilli(), Capabilities: []string{wire.CapLLMModelTargetV1}}, nil
+		return &agentrewire.HealthPingResponse{InstanceUuid: s.opts.InstanceUUID, ServerTimeMs: time.Now().UnixMilli()}, nil
 	})
 	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CAPABILITIES), func() *agentrewire.RuntimeCapabilitiesRequest { return &agentrewire.RuntimeCapabilitiesRequest{} }, func(ctx context.Context, req *agentrewire.RuntimeCapabilitiesRequest) (*agentrewire.RuntimeCapabilitiesResponse, error) {
 		if err := auth(ctx); err != nil {

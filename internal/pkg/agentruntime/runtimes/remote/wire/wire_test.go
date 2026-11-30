@@ -450,14 +450,6 @@ func TestGoalParams_LLMTargetKeysRoundTrip(t *testing.T) {
 	assert.Equal(t, "model-7", out.LLMModelKey)
 }
 
-// TestCapLLMModelTargetV1_Stable 钉死决策 11 的能力位常量与辅助函数。
-func TestCapLLMModelTargetV1_Stable(t *testing.T) {
-	assert.Equal(t, "llm-model-target-v1", CapLLMModelTargetV1)
-	assert.True(t, HasCapability([]string{"a", CapLLMModelTargetV1}, CapLLMModelTargetV1))
-	assert.False(t, HasCapability([]string{"a"}, CapLLMModelTargetV1))
-	assert.False(t, HasCapability(nil, CapLLMModelTargetV1))
-}
-
 // TestProviderSummary_ModelSummaries 钉死「远端目录只含非敏感摘要」:Provider/Model
 // 稳定 key + 实际 model id + 启用态可过线,但 wire 形状里不存在 APIKey / BaseURL 字段。
 func TestProviderSummary_ModelSummaries(t *testing.T) {

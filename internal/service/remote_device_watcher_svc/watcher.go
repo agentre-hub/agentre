@@ -251,7 +251,7 @@ func (w *Watcher) heartbeat(ctx context.Context, c client.ProtobufConnection, ro
 	}
 }
 
-// recordHealth 把一次成功心跳的应答翻成缓存里的四样东西:provider 目录、能力位,
+// recordHealth 把一次成功心跳的应答翻成缓存里的三样东西:provider 目录、
 // daemon 自报的构建标识(决策 4 的版本号 + 短 commit),以及它跑在什么系统上。recorder 为 nil 时是
 // no-op —— 单测里不关心缓存的用例就传 nil。
 func recordHealth(recorder ProviderRecorder, deviceID int64, res *agentrewire.HealthPingResponse) {
@@ -267,7 +267,6 @@ func recordHealth(recorder ProviderRecorder, deviceID int64, res *agentrewire.He
 		providers = append(providers, ProviderSummary{Key: provider.GetKey(), Name: provider.GetName(), Type: provider.GetType(), DefaultModelKey: provider.GetDefaultModelKey(), Models: models})
 	}
 	recorder.RecordDeviceProviders(deviceID, providers)
-	recorder.RecordDeviceCapabilities(deviceID, res.GetCapabilities())
 	// 短 commit 为空串是有意义的取值(非发布构建),照记不误:漏掉它,本地构建的机器
 	// 会被当成发布构建劝升(决策 5)。
 	recorder.RecordDeviceBuild(deviceID, res.GetDaemonVersion(), res.GetDaemonCommit())

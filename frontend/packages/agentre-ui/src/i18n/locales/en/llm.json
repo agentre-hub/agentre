@@ -391,7 +391,6 @@
     "invalidCurrent": "Current selection · no longer valid",
     "invalidChip": "Invalid",
     "noDefaultModel": "No default model set",
-    "fixedModelUnsupported": "This device does not support fixed models — upgrade agentred",
     "remoteDeviceHeader": "Runs on {{device}} — that device's own configuration applies",
     "engine": {
       "title": "Engine profile",

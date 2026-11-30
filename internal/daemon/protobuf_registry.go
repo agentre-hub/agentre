@@ -488,7 +488,7 @@ func protobufAgentredSelfUpdateResponse(result *handlers.SelfUpdateResult) *agen
 func protobufHealthPingResponse(result *handlers.HealthPingResult) *agentrewire.HealthPingResponse {
 	response := &agentrewire.HealthPingResponse{
 		InstanceUuid: result.InstanceUUID, ServerTimeMs: result.ServerTimeMs,
-		Capabilities: append([]string(nil), result.Capabilities...), DbSizeBytes: result.DBSizeBytes,
+		DbSizeBytes:   result.DBSizeBytes,
 		DaemonVersion: configs.Version,
 		DaemonCommit:  buildinfo.ShortCommitID(),
 		// 与桌面端登录时报给 server 的 platform 同一种写法(server_svc.runtimePlatform)。

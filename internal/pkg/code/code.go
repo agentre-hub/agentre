@@ -372,7 +372,7 @@ const (
 	RemoteCLIProbeFailed         // 远端 cli.probe 返回错（CLI 子进程失败 / 验证失败等）
 	// RemoteDeviceProtocolUnsupported 远端根本不说 agentre 的 Protobuf 子协议
 	RemoteDeviceProtocolUnsupported
-	// RemoteDeviceProtocolVersionMismatch 远端说这套协议但版本对不上（含「没报版本」的更老 agentred）
+	// RemoteDeviceProtocolVersionMismatch 远端说这套协议但版本对不上（版本缺失同样算对不上）
 	RemoteDeviceProtocolVersionMismatch
 	// RemoteDeviceAuthOpFailed 绑定设备上的凭据操作失败（对端回了个说不出所以然的错）。
 	// 名字里刻意不带 credential/token 字样：gosec G101 会把带这些词的常量连同它的

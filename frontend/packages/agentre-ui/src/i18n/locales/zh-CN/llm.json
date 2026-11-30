@@ -391,7 +391,6 @@
     "invalidCurrent": "当前选择 · 已失效",
     "invalidChip": "失效",
     "noDefaultModel": "未设置默认模型",
-    "fixedModelUnsupported": "该设备不支持固定模型，请升级 agentred",
     "remoteDeviceHeader": "在 {{device}} 上执行 —— 以该设备的配置为准",
     "engine": {
       "title": "引擎配置",

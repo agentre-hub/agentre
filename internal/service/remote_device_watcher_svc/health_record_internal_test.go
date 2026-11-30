@@ -18,7 +18,6 @@ import (
 // 比为它撑起一条真连接更贴近它自己的失败模式。
 type recordSpy struct {
 	mu       sync.Mutex
-	caps     []string
 	version  string
 	commit   string
 	builds   int
@@ -31,12 +30,6 @@ func (s *recordSpy) RecordDeviceProviders(_ int64, ps []ProviderSummary) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.provider = ps
-}
-
-func (s *recordSpy) RecordDeviceCapabilities(_ int64, caps []string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.caps = caps
 }
 
 func (s *recordSpy) RecordDeviceBuild(_ int64, version, commit string) {
@@ -64,12 +57,10 @@ func TestRecordHealth_GivenSelfReportedBuild_WhenRecording_ThenBothFieldsReachTh
 			recordHealth(spy, 7, &agentrewire.HealthPingResponse{
 				DaemonVersion: "0.5.2",
 				DaemonCommit:  "a1b2c3d",
-				Capabilities:  []string{"llm-model-target-v1"},
 			})
 
 			So(spy.version, ShouldEqual, "0.5.2")
 			So(spy.commit, ShouldEqual, "a1b2c3d")
-			So(spy.caps, ShouldResemble, []string{"llm-model-target-v1"})
 		})
 
 		Convey("非发布构建:短 commit 是空串,照样记 —— 它正是「开发构建」的判据", func() {
@@ -82,7 +73,7 @@ func TestRecordHealth_GivenSelfReportedBuild_WhenRecording_ThenBothFieldsReachTh
 			So(spy.commit, ShouldEqual, "")
 		})
 
-		Convey("旧 daemon 不报这两个字段:记成空,界面据此什么都不说", func() {
+		Convey("没报这两个字段:记成空,界面据此什么都不说", func() {
 			spy := &recordSpy{}
 
 			recordHealth(spy, 7, &agentrewire.HealthPingResponse{})
@@ -100,7 +91,7 @@ func TestRecordHealth_GivenSelfReportedBuild_WhenRecording_ThenBothFieldsReachTh
 			So(spy.os, ShouldEqual, "linux/amd64")
 		})
 
-		Convey("旧 daemon 不报系统:记成空,而不是留着上一台的值", func() {
+		Convey("没报系统:记成空,而不是留着上一台的值", func() {
 			spy := &recordSpy{os: "stale"}
 
 			recordHealth(spy, 7, &agentrewire.HealthPingResponse{})

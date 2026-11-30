@@ -3684,7 +3684,6 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
         name: "Peer Desktop",
         daemonFingerprint: "sha256:peer-desktop",
         online: true,
-        supportsLLMModelTarget: true,
       },
     ]);
     appMocks.ListLLMModels.mockResolvedValue({
@@ -5948,7 +5947,7 @@ describe("ChatPanel · 新会话 tab 不再读成员的 chattable", () => {
   });
 });
 
-describe("ChatPanel · 远端 ModelTarget Picker 门控（gap 1：ProviderPill 接收 daemon 目录/能力）", () => {
+describe("ChatPanel · 远端 ModelTarget Picker（ProviderPill 不按设备目录 / 能力位门控）", () => {
   it("Given the effective new-session backend has a different binding from the Agent primary backend, When the Composer loads, Then follow-binding resolves from the effective backend", async () => {
     resetStore();
     mockSessionStore.session = null;
@@ -6001,7 +6000,7 @@ describe("ChatPanel · 远端 ModelTarget Picker 门控（gap 1：ProviderPill �
     );
   });
 
-  it("Given a new chat dispatched to another remote target than the Agent's, When the Composer loads, Then the capability lookup uses the chosen target", async () => {
+  it("Given a new chat dispatched to another remote target than the Agent's, When the Composer loads, Then the pill does not probe the device capability", async () => {
     resetStore();
     mockSessionStore.session = null;
     componentMocks.effectiveExecTarget = {
@@ -6015,7 +6014,6 @@ describe("ChatPanel · 远端 ModelTarget Picker 门控（gap 1：ProviderPill �
         name: "Target B",
         daemonFingerprint: "sha256:target-b",
         online: true,
-        supportsLLMModelTarget: false,
       },
     ]);
     appMocks.RemoteDeviceListProviders.mockResolvedValue([]);
@@ -6036,15 +6034,15 @@ describe("ChatPanel · 远端 ModelTarget Picker 门控（gap 1：ProviderPill �
     );
 
     const pill = await screen.findByTestId("provider-pill");
-    await waitFor(() => expect(appMocks.RemoteDeviceList).toHaveBeenCalled());
     await waitFor(() =>
       expect(componentMocks.chatComposerProps.at(-1)?.disabled).toBeFalsy(),
     );
     expect(pill).toBeInTheDocument();
+    expect(appMocks.RemoteDeviceList).not.toHaveBeenCalled();
     expect(appMocks.RemoteDeviceListProviders).not.toHaveBeenCalled();
   });
 
-  it("Given 会话绑定了远端设备, When 渲染 composer, Then ProviderPill 按该设备取能力位、不再读它的供应商目录", async () => {
+  it("Given 会话绑定了远端设备, When 渲染 composer, Then ProviderPill 既不探能力位、也不读它的供应商目录", async () => {
     resetStore();
     mockSessionStore.session = makeSession({
       id: 42,
@@ -6052,15 +6050,16 @@ describe("ChatPanel · 远端 ModelTarget Picker 门控（gap 1：ProviderPill �
       backendType: "claudecode",
     });
     appMocks.RemoteDeviceList.mockResolvedValue([
-      { id: 7, name: "Build box", online: true, supportsLLMModelTarget: false },
+      { id: 7, name: "Build box", online: true },
     ]);
     appMocks.RemoteDeviceListProviders.mockResolvedValue([]);
 
     render(<ChatPanel sessionId={42} />);
 
     await waitFor(() => {
-      expect(appMocks.RemoteDeviceList).toHaveBeenCalled();
+      expect(componentMocks.chatComposerProps.length).toBeGreaterThan(0);
     });
+    expect(appMocks.RemoteDeviceList).not.toHaveBeenCalled();
     expect(appMocks.RemoteDeviceListProviders).not.toHaveBeenCalled();
   });
 

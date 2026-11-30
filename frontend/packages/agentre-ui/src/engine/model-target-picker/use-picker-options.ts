@@ -40,7 +40,6 @@ export interface UsePickerOptionsArgs {
   onChange: (target: ModelTarget) => void;
   catalog: PickerProvider[];
   invalid: boolean;
-  supportsFixedModel: boolean;
   specialSublabel: React.ReactNode;
   openOnMount: boolean;
   hideSpecial?: boolean;
@@ -57,7 +56,6 @@ export function usePickerOptions({
   onChange,
   catalog,
   invalid,
-  supportsFixedModel,
   specialSublabel,
   openOnMount,
   hideSpecial = false,
@@ -95,7 +93,6 @@ export function usePickerOptions({
   );
 
   // 行内禁用原因文案（t 派生）。
-  const remoteFixedHint = t("modelTargetPicker.fixedModelUnsupported");
   const disabledModelHint = t("modelTargetPicker.disabledModel");
   const disabledProviderHint = t("modelTargetPicker.disabledProvider");
   const followDefaultLabel = t("modelTargetPicker.followDefault");
@@ -109,10 +106,8 @@ export function usePickerOptions({
       scenario,
       executionLocation,
       compatible,
-      supportsFixedModel,
       disabledProviderHint,
       disabledModelHint,
-      remoteFixedHint,
       defaultLabel: t("modelTargetPicker.defaultLabel"),
     });
   }, [
@@ -122,8 +117,6 @@ export function usePickerOptions({
     recentTick,
     disabledProviderHint,
     disabledModelHint,
-    supportsFixedModel,
-    remoteFixedHint,
     t,
   ]);
 
@@ -131,22 +124,16 @@ export function usePickerOptions({
     () =>
       buildCatalogOptions({
         compatible,
-        executionLocation,
-        supportsFixedModel,
         followDefaultLabel,
         noDefaultModelLabel,
-        remoteFixedHint,
         disabledProviderHint,
         disabledModelHint,
         defaultCurrentPrefix: t("modelTargetPicker.defaultCurrentPrefix"),
       }),
     [
       compatible,
-      executionLocation,
-      supportsFixedModel,
       followDefaultLabel,
       noDefaultModelLabel,
-      remoteFixedHint,
       disabledProviderHint,
       disabledModelHint,
       t,

@@ -98,7 +98,7 @@ export function latestKnownVersion(
  * 已是最新 / 可升级 / 开发构建 / 协议不匹配 / 拿不到最新版信息。
  */
 export type AgentredVersionState =
-  /** 还没读到版本（没连上过 / 旧 daemon 不自报）：什么都不说。 */
+  /** 还没读到版本（没连上过 / 没自报）：什么都不说。 */
   | { kind: "unknown" }
   /** 短 commit 为空 = 非发布构建：如实显示，永不劝升（决策 5）。 */
   | { kind: "dev-build" }
@@ -127,9 +127,9 @@ export type AgentredVersionInput = {
  * lastError 取值一致。
  *
  * 两个取值都要认：`protocol_mismatch` 是「版本对不上」，`protocol_unsupported` 是
- * 「这台 daemon 老到根本不认这套 protobuf 协议」——后者更旧，而处置完全一样（只能
- * 重装那台 agentred）。只认前一个的话，最该拿到命令卡的那些机器一张都拿不到，反而会
- * 被当成普通的可升级机器劝去点一个握手都过不去的按钮。
+ * 「这台 daemon 根本不认这套 protobuf 协议」。两者的处置完全一样（只能重装那台
+ * agentred）；只认前一个的话，最该拿到命令卡的那些机器一张都拿不到，反而会被当成
+ * 普通的可升级机器劝去点一个握手都过不去的按钮。
  */
 const PROTOCOL_REFUSALS = ["protocol_mismatch", "protocol_unsupported"];
 

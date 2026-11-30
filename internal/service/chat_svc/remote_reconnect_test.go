@@ -737,14 +737,13 @@ func TestLoadSession_DoesNotRememberConnStateWithoutActiveTurn(t *testing.T) {
 		"上一轮遗留的重连态泄漏到下一轮 = 一条连接正常的 turn 全程顶着断连指示器")
 }
 
-// Given 某台配对设备上的 daemon 版本过旧(补齐族 RPC 一律 method-not-found),
-// When 桌面端在它上面开一轮 —— 开轮前的能力探测因此落空,
-// Then 这个结论要记到该配对设备上(R18:「且配对设备状态里说明该 daemon 版本过旧」),
-// 而不是只在日志里留一行 Warn。
+// Given 开轮前的高水位探测失败了(session.list 答 method-not-found),
+// When 桌面端在它上面开一轮,
+// Then 这一轮照常开跑 —— 探测只用来给本轮在 seq 时间线上定位,失败时退化成不设下限,
+// 不该把一轮吊死。
 //
-// 这条用例连着钉住整条通路:runtime 的探测 → chat_svc 注入的观察端口 → 设备状态。
-// 少了 remoteRuntimeForDevice 里那行注入,探测结果就永远出不了 internal/pkg。
-func TestRemoteRuntime_OldDaemon_MarksPairedDeviceOutdated(t *testing.T) {
+// 同版本对端一定会答 session.list;这条守的是探测失败时的降级路径,不是版本兼容。
+func TestRemoteRuntime_GivenSessionListProbeFails_WhenRunStarts_ThenTheTurnStillStarts(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
 
