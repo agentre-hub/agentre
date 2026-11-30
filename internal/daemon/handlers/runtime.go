@@ -1974,17 +1974,19 @@ func (h *RuntimeHandlers) Steer(ctx context.Context, req *agentrewire.RuntimeSte
 	if err != nil {
 		return nil, err
 	}
-	if err := s.Steer(ctx, rid, req.GetQueuedId(), req.GetText()); err != nil {
-		return nil, err
-	}
 	// R17:记下这条 steer 的**提交方**(调用连接自己的对端 —— 他端接管别人的会话时,
 	// 提交方 ≠ 会话发起方,而来源标识要标的是「谁发的」)。等 backend 把这条 steer
 	// 消费掉、SteerConsumed 事件经 fanout 流出时,盖回 ConsumedSteer.SourcePeer。
+	// 要在交给 backend **之前**记:它可能在 Steer 返回之前就已经消费。没交出去就清掉。
 	if req.GetQueuedId() != "" {
 		h.deps.SteerSource.Record(req.GetQueuedId(), SteerSourceEntry{
 			Peer: peerFingerprint(ctx),
 			Name: peerName(ctx),
 		})
+	}
+	if err := s.Steer(ctx, rid, req.GetQueuedId(), req.GetText()); err != nil {
+		h.deps.SteerSource.Forget(req.GetQueuedId())
+		return nil, err
 	}
 	// 句柄原样回显:这一路把调用方给的号直接交给了 runner,SteerConsumed 里回来的
 	// 也是它。撤不撤得掉问 runner 自己 —— 与 chat_svc 入队时的判据同一个。

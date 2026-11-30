@@ -67,7 +67,9 @@ type fullRT struct {
 	// autoFn 提供 AutonomousTurns(sid) 的返回 channel;nil → 立即 close(不转发)。
 	autoFn func(sid int64) <-chan agentruntime.AutonomousTurn
 
-	steerErr   error
+	steerErr error
+	// steerFn 在 Steer 返回之前跑:模拟 backend 当场消费这条插话。
+	steerFn    func(queuedID string)
 	steerCalls []steerCall
 
 	cancelSteerFn   func(int64, string) ([]string, error)
@@ -184,6 +186,9 @@ func (r *fullRT) Steer(_ context.Context, sid int64, queuedID, text string) erro
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.steerCalls = append(r.steerCalls, steerCall{sid, queuedID, text})
+	if r.steerFn != nil {
+		r.steerFn(queuedID)
+	}
 	return r.steerErr
 }
 
@@ -1950,6 +1955,35 @@ func TestRuntime_Steer_Success(t *testing.T) {
 	_, err := h.Steer(ctx, &agentrewire.RuntimeSteerRequest{ConversationId: convID(9), QueuedId: "q-1", Text: "stop"})
 	require.NoError(t, err)
 	assert.Equal(t, []steerCall{{sid: handlers.RuntimeSessionKey(convID(9)), queuedID: "q-1", text: "stop"}}, rt.steerCalls)
+}
+
+// backend 可能在 Steer 返回之前就消费这条插话(SteerConsumed 由另一条 goroutine 盖来源):
+// 来源必须在交给 backend 之前记好。
+func TestRuntime_Steer_GivenTheBackendConsumesItAtOnce_ThenTheSubmitterIsAlreadyRecorded(t *testing.T) {
+	src := newFakeSteerSource()
+	var recorded bool
+	rt := &fullRT{steerFn: func(id string) { _, recorded = src.Consume(id) }}
+	ctx, _, h, live := newRuntimeHandlersOnWithSource(t, rt, src)
+	defer close(live)
+
+	_, err := h.Steer(ctx, &agentrewire.RuntimeSteerRequest{ConversationId: convID(2), QueuedId: "q-1", Text: "more"})
+	require.NoError(t, err)
+	assert.True(t, recorded, "the submitter must be recorded before the backend gets the steer")
+	_, left := src.Consume("q-1")
+	assert.False(t, left, "a consumed steer must not be recorded again")
+}
+
+// 没交出去的插话不会再被消费:不留下它的来源。
+func TestRuntime_Steer_GivenTheBackendRefuses_ThenNoSubmitterIsLeft(t *testing.T) {
+	src := newFakeSteerSource()
+	rt := &fullRT{steerErr: errors.New("refused")}
+	ctx, _, h, live := newRuntimeHandlersOnWithSource(t, rt, src)
+	defer close(live)
+
+	_, err := h.Steer(ctx, &agentrewire.RuntimeSteerRequest{ConversationId: convID(2), QueuedId: "q-1", Text: "more"})
+	require.EqualError(t, err, "refused")
+	_, left := src.Consume("q-1")
+	assert.False(t, left)
 }
 
 // steerOnlyRT 实现 Runtime + Steerer,但**没有** SteerCanceler —— codex 与 piagent
