@@ -33,6 +33,7 @@ const (
 	LLMProviderModelConfirmRequired                // 修改被引用模型的 model_id 需要二次确认
 	LLMProviderDefaultModelInvalid                 // 供应商未配置可用的默认模型
 	LLMProviderModelTargetInvalid                  // 固定模型目标已失效（Provider/模型缺失/停用/不兼容）
+	LLMProviderCreateEnabled                       // 创建供应商时不能启用（还没有模型）
 )
 
 // Agent 后端 12000~12999

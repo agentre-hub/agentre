@@ -2,11 +2,13 @@ package ctlcmd
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/agentre-hub/agentre/internal/pkg/ctlendpoint"
@@ -403,6 +405,92 @@ func TestModel_GivenKeyFlagThenUsageErrorAndNoWrite(t *testing.T) {
 	}
 	if f.writeCount() != 0 {
 		t.Fatal("no write must be sent")
+	}
+}
+
+// 新建的供应商还没有模型，启用不可能成功：带 --enable 在审批前以参数错误退出，什么都不写。
+func TestProvider_GivenCreateWithEnableThenUsageErrorBeforeApprovalAndHint(t *testing.T) {
+	f, srv := newFakeExecutor(t, tok)
+	const secret = "sk-MUST-NOT-LEAK" //nolint:gosec // 测试用假密钥，断言它不会出现在错误里。
+	for _, args := range [][]string{
+		{"create", "provider", "--type", "openai-chat", "--name", "my provider", "--enable", "--api-key=" + secret},
+		{"create", "provider", "--type", "openai-chat", "--name", "my provider", "--enable=true", "--api-key=" + secret},
+		{"create", "provider", "--type", "openai-chat", "--name", "my provider", "--enable=false", "--api-key=" + secret},
+	} {
+		r := runWith(args, envFor(srv, tok), term{})
+		wantCode(t, r, 2)
+		if !strings.Contains(strings.ToLower(r.stderr), "create a model first") {
+			t.Fatalf("%v: stderr = %q, want the create-a-model-first hint", args, r.stderr)
+		}
+		if !strings.Contains(r.stderr, "agrctl update provider 'my provider' --enable") {
+			t.Fatalf("%v: stderr = %q, want a copyable update-provider command with the quoted name", args, r.stderr)
+		}
+		if strings.Contains(r.stdout+r.stderr, secret) {
+			t.Fatalf("%v: the API key was echoed: %q", args, r.stderr)
+		}
+	}
+	noName := runWith([]string{"create", "provider", "--type", "openai-chat", "--enable"}, envFor(srv, tok), term{})
+	wantCode(t, noName, 2)
+	if !strings.Contains(noName.stderr, "agrctl update provider <name> --enable") {
+		t.Fatalf("stderr = %q, want a placeholder when --name was not given", noName.stderr)
+	}
+	if f.writeCount() != 0 {
+		t.Fatal("no write must be sent")
+	}
+}
+
+// 会话、桌面与账号 server 三个执行者都在 agrctl 侧被同一道检查拦下：连请求都不发。
+func TestProvider_GivenCreateWithEnableThenNoExecutorIsContacted(t *testing.T) {
+	t.Run("session and desktop", func(t *testing.T) {
+		var hits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			hits.Add(1)
+			http.Error(w, "unexpected request", http.StatusInternalServerError)
+		}))
+		t.Cleanup(srv.Close)
+		args := []string{"create", "provider", "--type", "openai-chat", "--name", "p", "--enable"}
+
+		session := runWith(args, envMap("AGENTRE_CTL_ENDPOINT", srv.URL, "AGENTRE_CTL_TOKEN", tok), term{})
+		wantCode(t, session, 2)
+
+		desktop := runWith(args, handshakeEnv(t, srv), term{})
+		wantCode(t, desktop, 2)
+
+		if hits.Load() != 0 {
+			t.Fatalf("executor received %d requests; the usage error must be decided before connecting", hits.Load())
+		}
+	})
+	t.Run("account", func(t *testing.T) {
+		dir := accountDirs(t)
+		f := newFakeServer(t)
+		f.saveLogin(t, dir)
+		r := runWith([]string{"create", "provider", "--type", "openai-chat", "--name", "p", "--enable"}, envMap(), human)
+		wantCode(t, r, 2)
+		if f.serverHits() != 0 || f.exec.writeCount() != 0 {
+			t.Fatalf("account server hits = %d, writes = %d; nothing may be sent", f.serverHits(), f.exec.writeCount())
+		}
+	})
+}
+
+// update 仍然可以启用：先建模型，再用这条命令。
+func TestProvider_GivenUpdateWithEnableThenSendsEnabled(t *testing.T) {
+	f, srv := newFakeExecutor(t, tok)
+	r := runWith([]string{"update", "provider", "openrouter", "--enable"}, envFor(srv, tok), term{})
+	wantCode(t, r, 0)
+	w := f.onlyWrite(t)
+	if !slices.Contains(w.GetFields(), "enabled") || !w.GetResource().GetProvider().GetEnabled() {
+		t.Fatalf("write = %v, want enabled=true", w)
+	}
+}
+
+// --disable 在 create 上继续可用（新供应商本来就是停用的），脚本照旧不被打断。
+func TestProvider_GivenCreateWithDisableThenCreatesDisabled(t *testing.T) {
+	f, srv := newFakeExecutor(t, tok)
+	r := runWith([]string{"create", "provider", "--type", "openai-chat", "--name", "p2", "--api-key=sk-x", "--disable"}, envFor(srv, tok), term{})
+	wantCode(t, r, 0)
+	w := f.onlyWrite(t)
+	if w.GetResource().GetProvider().GetEnabled() {
+		t.Fatalf("provider enabled = true, want the new provider disabled: %v", w)
 	}
 }
 
@@ -810,6 +898,21 @@ func TestConnection_GivenUnreachableExecutorThenExit1(t *testing.T) {
 }
 
 // ─── help ──────────────────────────────────────────────────────────────
+
+func TestHelp_GivenProviderThenEnableIsUpdateOnly(t *testing.T) {
+	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
+	r := runWith([]string{"help", "provider"}, noEnv, term{})
+	wantCode(t, r, 0)
+	for _, line := range strings.Split(r.stdout, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "--enable") {
+			if !strings.Contains(line, "update only") {
+				t.Fatalf("--enable line = %q, want (update only)", line)
+			}
+			return
+		}
+	}
+	t.Fatalf("stdout has no --enable line:\n%s", r.stdout)
+}
 
 func TestHelp_GivenResourceThenFlagsAndSecretsWithoutConnecting(t *testing.T) {
 	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())

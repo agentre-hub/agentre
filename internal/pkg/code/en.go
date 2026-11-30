@@ -27,6 +27,7 @@ var enUS = map[int]string{
 	LLMProviderModelConfirmRequired: "This model is referenced; changing its Model ID requires explicit confirmation",
 	LLMProviderDefaultModelInvalid:  "This provider has no valid enabled default model",
 	LLMProviderModelTargetInvalid:   "Fixed model target is invalid (provider/model missing, disabled, or incompatible); fix the config or pick another target",
+	LLMProviderCreateEnabled:        "A provider cannot be enabled when it is created: it has no model yet. Create a model first, then run agrctl update provider <name> --enable",
 
 	AgentBackendNotFound:            "Agent backend not found",
 	AgentBackendInvalidType:         "Invalid agent backend type",

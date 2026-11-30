@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/logger"
 	"github.com/google/uuid"
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
+	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
@@ -100,6 +102,10 @@ func (h *ctlHandler) planWrite(ctx context.Context, req *agentrewire.CtlWriteReq
 	}
 	for _, f := range fields {
 		plan.write.Fields[f] = true
+	}
+	// 新供应商还没有模型，创建时不可能启用：在出审批之前就拒绝，别的调用方也不能绕过。
+	if op == agentrewire.CtlOp_CTL_OP_CREATE && kind == agentrewire.CtlKind_CTL_KIND_PROVIDER && next.GetProvider().GetEnabled() {
+		return nil, errBadRequest(i18n.T(ctx, code.LLMProviderCreateEnabled))
 	}
 	plan.write.Next = next
 	change.Fields, err = nm.fieldChanges(kind, plan.write.Cur, next, fields)

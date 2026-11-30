@@ -27,6 +27,7 @@ var zhCN = map[int]string{
 	LLMProviderModelConfirmRequired: "该模型已被引用，修改 Model ID 需要二次确认",
 	LLMProviderDefaultModelInvalid:  "该供应商未配置可用的默认模型",
 	LLMProviderModelTargetInvalid:   "固定模型目标已失效（Provider/模型缺失、停用或类型不兼容），请修复配置或改选其它目标",
+	LLMProviderCreateEnabled:        "创建供应商时不能直接启用：新建的供应商还没有模型。请先创建模型，再用 agrctl update provider <名称> --enable 启用",
 
 	AgentBackendNotFound:            "Agent 后端不存在",
 	AgentBackendInvalidType:         "Agent 后端类型不合法",

@@ -220,17 +220,15 @@ func TestProviderWriter(t *testing.T) {
 		m.providers.EXPECT().Delete(gomock.Any(), &llm_provider_svc.DeleteProviderRequest{ID: 1, ConfirmReference: true}).Return(&llm_provider_svc.DeleteProviderResponse{}, nil)
 		require.NoError(t, providerWriter{m.ports}.Delete(ctx, Write{Cur: providerRes(cur), Force: true}))
 	})
-	t.Run("create --enable → 创建后交给服务层判能否启用", func(t *testing.T) {
+	t.Run("create 只在服务层创建，不再补启用（创建时 --enable 已被拒）", func(t *testing.T) {
 		m := newMockPorts(t)
 		m.providers.EXPECT().Create(gomock.Any(), &llm_provider_svc.CreateProviderRequest{Type: "anthropic", Name: "a2", APIKey: "sk-x"}).
 			Return(&llm_provider_svc.CreateProviderResponse{Item: &llm_provider_svc.ProviderItem{ID: 3}}, nil)
-		m.providers.EXPECT().SetProviderEnabled(gomock.Any(), &llm_provider_svc.SetProviderEnabledRequest{ID: 3, Enabled: true}).
-			Return(nil, errors.New("需要先设置默认模型"))
 		id, err := providerWriter{m.ports}.Create(ctx, Write{
 			Next: providerRes(&agentrewire.CtlProvider{Type: "anthropic", Name: "a2", ApiKey: "sk-x", Enabled: true}), Fields: fieldSet("type", "name", "apiKey", "enabled"),
 		})
+		require.NoError(t, err)
 		assert.Equal(t, int64(3), id)
-		assert.EqualError(t, err, "需要先设置默认模型")
 	})
 }
 

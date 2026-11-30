@@ -105,6 +105,9 @@ department 临时小组 deleted
 ```
 
 - `update` sends only the flags given; everything else stays as it is.
+- `create provider` always creates it disabled: a new provider has no model yet, so
+  `--enable` is a usage error (exit `2`). Create a model first, then run
+  `update provider <name> --enable`; `--disable` is still accepted on create.
 - An API key cannot be emptied: `--api-key=""` is a usage error (exit `2`). Omit the flag to
   keep the current key.
 - Flags that set the same field cannot be combined (`--enable` with `--disable`,

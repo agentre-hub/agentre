@@ -17,6 +17,8 @@ type kindSpec struct {
 	// createFlags / updateFlags 是写入 flag；它们的 field 进 CtlWriteRequest.fields。
 	createFlags []*flagDef
 	updateFlags []*flagDef
+	// createRejects 只在 create 时解析，用来给出比「unknown flag」更具体的用法错误（不进 help）。
+	createRejects []*flagDef
 	// required 是 create 必须给出的 flag。
 	required []string
 	// deleteFlags 是 delete 接受的 flag（--cascade / --force）。
@@ -213,7 +215,17 @@ func initProviderFlags() {
 			return err
 		}}
 	typeFlag := strField("type", "<type>", "type", "anthropic | openai-chat | openai-response | gemini (create only)", func(w *writeCtx, v string) { p(w).Type = v })
-	kindProvider.createFlags = append([]*flagDef{typeFlag}, common...)
+	// 新供应商还没有模型，创建时不能启用；--enable 只留给 update。--disable 继续接受，
+	// 新供应商本来就是停用的。
+	createFlags := make([]*flagDef, 0, len(common))
+	for _, d := range common {
+		if d.name == "enable" {
+			kindProvider.createRejects = []*flagDef{d}
+			continue
+		}
+		createFlags = append(createFlags, d)
+	}
+	kindProvider.createFlags = append([]*flagDef{typeFlag}, createFlags...)
 	kindProvider.updateFlags = append(append([]*flagDef{}, common...), defaultModel)
 	kindProvider.required = []string{"name", "type"}
 	kindProvider.deleteFlags = []*flagDef{forceFlag("provider")}

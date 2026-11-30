@@ -106,6 +106,16 @@ func agentDoc(a *agentrewire.CtlAgent) *agentrewire.CtlResource {
 	return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Agent{Agent: a}}
 }
 
+// createProviderEnableError：新建供应商不能启用（还没有模型），给出可复制的下一步命令。
+func createProviderEnableError(name string) error {
+	target := "<name>"
+	if name != "" {
+		target = shellQuote(name)
+	}
+	return usageErrorf("--enable cannot be used when creating a provider: a new provider has no model yet. "+
+		"Create a model first, then run: agrctl update provider %s --enable", target)
+}
+
 // runWrite 处理 create / update / delete。args 含动词本身，用于还原命令行。
 func runWrite(verb string, args []string, s *sys) error {
 	rest := args[1:]
@@ -124,7 +134,7 @@ func runWrite(verb string, args []string, s *sys) error {
 	defs := spec.deleteFlags
 	switch op {
 	case agentrewire.CtlOp_CTL_OP_CREATE:
-		defs = spec.createFlags
+		defs = append(append([]*flagDef{}, spec.createFlags...), spec.createRejects...)
 	case agentrewire.CtlOp_CTL_OP_UPDATE:
 		defs = spec.updateFlags
 	}
@@ -144,6 +154,13 @@ func runWrite(verb string, args []string, s *sys) error {
 		return usageErrorf("%s %s needs exactly one <id|name> (got %d arguments)", verb, spec.name, len(p.positional))
 	}
 	if op == agentrewire.CtlOp_CTL_OP_CREATE {
+		for _, o := range p.flags {
+			for _, rejected := range spec.createRejects {
+				if o.def == rejected {
+					return createProviderEnableError(last(p, "name"))
+				}
+			}
+		}
 		for _, r := range spec.required {
 			if !p.has(r) {
 				return usageErrorf("create %s: --%s is required", spec.name, r)

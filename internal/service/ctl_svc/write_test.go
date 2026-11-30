@@ -576,6 +576,76 @@ func TestWrite_RequestErrors(t *testing.T) {
 	})
 }
 
+// 新建供应商时要求启用：审批之前就拒绝，任何调用方都不写、不出卡、不入队。
+func TestWrite_GivenCreateProviderEnabledThenRefusedBeforeApproval(t *testing.T) {
+	for _, caller := range []agentrewire.CtlCaller{
+		agentrewire.CtlCaller_CTL_CALLER_HUMAN,
+		agentrewire.CtlCaller_CTL_CALLER_SESSION,
+		agentrewire.CtlCaller_CTL_CALLER_EXTERNAL,
+	} {
+		f := newWriteFixture()
+		yes := true
+		f.session.answer = &yes
+		f.desktop.autoAnswer = &yes
+		token := testToken
+		if caller == agentrewire.CtlCaller_CTL_CALLER_SESSION {
+			token = f.signer.MintToken(7, 42)
+		}
+		rec := postResources(t, f.h, token, writeBody(t, &agentrewire.CtlWriteRequest{
+			Op: agentrewire.CtlOp_CTL_OP_CREATE, Kind: agentrewire.CtlKind_CTL_KIND_PROVIDER, Caller: caller,
+			Command:  "agrctl create provider --type anthropic --name p2 --enable",
+			Resource: providerRes(&agentrewire.CtlProvider{Type: "anthropic", Name: "p2", ApiKey: "sk-x", Enabled: true}),
+			Fields:   []string{"type", "name", "apiKey", "enabled"},
+		}))
+		assert.Equal(t, http.StatusBadRequest, rec.Code, caller.String())
+		assert.Contains(t, rec.Body.String(), "agrctl update provider", caller.String())
+		assert.Zero(t, f.writer(agentrewire.CtlKind_CTL_KIND_PROVIDER).count(), caller.String())
+		_, begun, _ := f.session.snapshot()
+		assert.Empty(t, begun, "%s: no approval card", caller.String())
+		assert.Empty(t, f.desktop.queuedItems(), "%s: no desktop approval", caller.String())
+	}
+}
+
+// 只管创建：更新已有供应商时照常可以启用。
+func TestWrite_GivenUpdateProviderEnabledThenWrites(t *testing.T) {
+	f := newWriteFixture()
+	rec := postResources(t, f.h, testToken, writeBody(t, &agentrewire.CtlWriteRequest{
+		Op: agentrewire.CtlOp_CTL_OP_UPDATE, Kind: agentrewire.CtlKind_CTL_KIND_PROVIDER, Id: 1,
+		Caller:   agentrewire.CtlCaller_CTL_CALLER_HUMAN,
+		Resource: providerRes(&agentrewire.CtlProvider{Enabled: true}),
+		Fields:   []string{"enabled"},
+	}))
+	assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.True(t, f.writer(agentrewire.CtlKind_CTL_KIND_PROVIDER).onlyWrite(t, "update").Next.GetProvider().GetEnabled())
+}
+
+// enabled=false，或字段里根本没有 enabled：照常创建，新供应商保持停用。
+func TestWrite_GivenCreateProviderWithoutEnablingThenCreates(t *testing.T) {
+	cases := map[string]*agentrewire.CtlWriteRequest{
+		"enabled false": {
+			Op: agentrewire.CtlOp_CTL_OP_CREATE, Kind: agentrewire.CtlKind_CTL_KIND_PROVIDER,
+			Caller:   agentrewire.CtlCaller_CTL_CALLER_HUMAN,
+			Resource: providerRes(&agentrewire.CtlProvider{Type: "anthropic", Name: "p2", ApiKey: "sk-x", Enabled: false}),
+			Fields:   []string{"type", "name", "apiKey", "enabled"},
+		},
+		"enabled not in fields": {
+			Op: agentrewire.CtlOp_CTL_OP_CREATE, Kind: agentrewire.CtlKind_CTL_KIND_PROVIDER,
+			Caller:   agentrewire.CtlCaller_CTL_CALLER_HUMAN,
+			Resource: providerRes(&agentrewire.CtlProvider{Type: "anthropic", Name: "p2", ApiKey: "sk-x", Enabled: true}),
+			Fields:   []string{"type", "name", "apiKey"},
+		},
+	}
+	for name, req := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newWriteFixture()
+			rec := postResources(t, f.h, testToken, writeBody(t, req))
+			assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			w := f.writer(agentrewire.CtlKind_CTL_KIND_PROVIDER).onlyWrite(t, "create")
+			assert.False(t, w.Next.GetProvider().GetEnabled(), "a new provider stays disabled")
+		})
+	}
+}
+
 // ---- 会话调用：在该会话里出一张 ctl 审批卡 ----
 
 func sessionWrite(t *testing.T) string {

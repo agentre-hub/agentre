@@ -232,12 +232,7 @@ func (w providerWriter) Create(ctx context.Context, wr Write) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	// 服务层以停用态创建（还没有默认模型）；显式 --enable 交给它去判能不能启用。
-	if wr.Fields["enabled"] && p.GetEnabled() {
-		if _, err := w.p.providers().SetProviderEnabled(ctx, &llm_provider_svc.SetProviderEnabledRequest{ID: resp.Item.ID, Enabled: true}); err != nil {
-			return resp.Item.ID, err
-		}
-	}
+	// 服务层以停用态创建（还没有默认模型）；创建时要求启用已在 planWrite 里拒绝。
 	return resp.Item.ID, nil
 }
 
