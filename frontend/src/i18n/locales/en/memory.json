@@ -66,9 +66,8 @@
       }
     },
     "restricted": {
-      "label": "Execution targets that carry limited memory",
-      "unsupportedBackend": "{{target}}: carries no memory (this backend doesn't support it)",
-      "builtinSummaries": "{{target}}: reads summaries only, cannot write"
+      "unsupportedBackend": "{{engine}}: carries no memory (this backend doesn't support it)",
+      "builtinSummaries": "{{engine}}: reads summaries only, cannot write"
     }
   }
 }

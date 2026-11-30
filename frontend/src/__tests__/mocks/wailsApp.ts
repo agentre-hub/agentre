@@ -418,9 +418,9 @@ export const MemoryGet = windowBackedMock("MemoryGet", () =>
 export const MemoryUndoWrite = windowBackedMock("MemoryUndoWrite", () =>
   missingWailsBinding("MemoryUndoWrite"),
 );
-export const MemoryRestrictedTargets = windowBackedMock(
-  "MemoryRestrictedTargets",
-  () => Promise.resolve([]),
+export const MemoryEngineRestriction = windowBackedMock(
+  "MemoryEngineRestriction",
+  () => Promise.resolve(null),
 );
 export const SetAgentMemoryEnabled = windowBackedMock(
   "SetAgentMemoryEnabled",

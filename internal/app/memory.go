@@ -131,31 +131,31 @@ func (a *App) MemoryVisible(agentID, projectID int64) (*memory_svc.VisibleMemory
 	return res, codedError(err)
 }
 
-// MemoryRestrictedTargets 记忆页 agent 头部：这个 agent 生效的引擎配置是否不带记忆或只能读
-// 摘要，以及原因。完整支持（或没有生效的引擎配置）时返回空列表。
-func (a *App) MemoryRestrictedTargets(agentID int64) ([]memory_svc.RestrictedTarget, error) {
-	advisor := memory_svc.NewTargetAdvisor(newMemoryTargetSource(), memoryTier)
-	res, err := advisor.Restricted(a.ctx, agentID)
+// MemoryEngineRestriction 记忆页 agent 头部：这个 agent 生效的引擎配置是否不带记忆或只能读
+// 摘要，以及原因。完整支持（或没有生效的引擎配置）时返回 null。
+func (a *App) MemoryEngineRestriction(agentID int64) (*memory_svc.EngineRestriction, error) {
+	advisor := memory_svc.NewEngineAdvisor(newMemoryEngineSource(), memoryTier)
+	res, err := advisor.Restriction(a.ctx, agentID)
 	return res, codedError(err)
 }
 
 // memoryTier 把 chat_svc.MemoryTier 接给 memory_svc：memory_svc 不能 import chat_svc
 // （chat_svc 依赖 memory_svc），判档规则只有 chat_svc 这一份。
-func memoryTier(caps capability.Capabilities, backendType string) string {
-	return string(chat_svc.MemoryTier(caps, backendType))
+func memoryTier(caps capability.Capabilities, runtimeType string) string {
+	return string(chat_svc.MemoryTier(caps, runtimeType))
 }
 
-// memoryTargetSource 是 memory_svc.TargetSource 的宿主实现：判档看成员生效的引擎配置
+// memoryEngineSource 是 memory_svc.EngineSource 的宿主实现：判档看成员生效的引擎配置
 // （成员 › 部门链 › 账号默认）的运行时能力 —— 执行位置由派发决定，记忆带多少只看用什么
 // 运行时，不再逐档看执行目标。
-type memoryTargetSource struct {
+type memoryEngineSource struct {
 	effective func(ctx context.Context, agentID int64) (*agent_backend_entity.EngineProfile, error)
 	// caps 运行时类型的能力集；ok=false 表示本机没有这种运行时（不下结论）。
 	caps func(runtimeType string) (capability.Capabilities, bool)
 }
 
-func newMemoryTargetSource() *memoryTargetSource {
-	return &memoryTargetSource{
+func newMemoryEngineSource() *memoryEngineSource {
+	return &memoryEngineSource{
 		effective: func(ctx context.Context, agentID int64) (*agent_backend_entity.EngineProfile, error) {
 			eff, err := agent_svc.Agent().EffectiveEngine(ctx, agentID)
 			if err != nil || eff == nil {
@@ -173,7 +173,7 @@ func newMemoryTargetSource() *memoryTargetSource {
 	}
 }
 
-func (s *memoryTargetSource) ExecTargets(ctx context.Context, agentID int64) ([]memory_svc.ExecTarget, error) {
+func (s *memoryEngineSource) EffectiveEngine(ctx context.Context, agentID int64) (*memory_svc.EffectiveEngine, error) {
 	p, err := s.effective(ctx, agentID)
 	if err != nil {
 		return nil, err
@@ -185,8 +185,7 @@ func (s *memoryTargetSource) ExecTargets(ctx context.Context, agentID int64) ([]
 	if !known {
 		return nil, nil
 	}
-	return []memory_svc.ExecTarget{{
-		BackendID: p.ID, BackendName: p.Name, BackendType: p.Type,
-		Caps: caps,
-	}}, nil
+	return &memory_svc.EffectiveEngine{
+		ID: p.ID, Name: p.Name, RuntimeType: p.Type, Caps: caps,
+	}, nil
 }

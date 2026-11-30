@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -18,15 +19,19 @@ func memoryCaps() capability.Capabilities {
 }
 
 // 记忆页头部：判档看成员生效的引擎配置的运行时能力，不再逐档看执行目标。
-func TestMemoryTargetSource_ExecTargets(t *testing.T) {
+func TestMemoryEngineSource_EffectiveEngine(t *testing.T) {
 	ctx := context.Background()
+	boom := errors.New("boom")
 	profiles := map[int64]*agent_backend_entity.EngineProfile{
 		5: {ID: 21, Name: "Claude", Type: string(agent_backend_entity.TypeClaudeCode)},
 		6: {ID: 22, Name: "Hermes", Type: string(agent_backend_entity.TypeHermes)},
 		7: {ID: 23, Name: "Mystery", Type: "mystery"},
 	}
-	src := &memoryTargetSource{
+	src := &memoryEngineSource{
 		effective: func(_ context.Context, agentID int64) (*agent_backend_entity.EngineProfile, error) {
+			if agentID == 9 {
+				return nil, boom
+			}
 			return profiles[agentID], nil
 		},
 		caps: func(runtimeType string) (capability.Capabilities, bool) {
@@ -40,25 +45,28 @@ func TestMemoryTargetSource_ExecTargets(t *testing.T) {
 		},
 	}
 
-	got, err := src.ExecTargets(ctx, 5)
+	got, err := src.EffectiveEngine(ctx, 5)
 	require.NoError(t, err)
-	require.Len(t, got, 1, "一名成员只有一份生效的引擎配置")
-	assert.Equal(t, memory_svc.ExecTarget{
-		BackendID: 21, BackendName: "Claude", BackendType: "claudecode", Caps: memoryCaps(),
-	}, got[0])
+	assert.Equal(t, &memory_svc.EffectiveEngine{
+		ID: 21, Name: "Claude", RuntimeType: "claudecode", Caps: memoryCaps(),
+	}, got, "一名成员只有一份生效的引擎配置")
 
-	got, err = src.ExecTargets(ctx, 6)
+	got, err = src.EffectiveEngine(ctx, 6)
 	require.NoError(t, err)
-	require.Len(t, got, 1)
-	assert.False(t, got[0].Caps.Has(capability.CapMemory))
+	require.NotNil(t, got)
+	assert.False(t, got.Caps.Has(capability.CapMemory))
 
-	got, err = src.ExecTargets(ctx, 7)
+	got, err = src.EffectiveEngine(ctx, 7)
 	require.NoError(t, err)
-	assert.Empty(t, got, "能力未知的运行时不下结论")
+	assert.Nil(t, got, "能力未知的运行时不下结论")
 
-	got, err = src.ExecTargets(ctx, 8)
+	got, err = src.EffectiveEngine(ctx, 8)
 	require.NoError(t, err)
-	assert.Empty(t, got, "没有生效的引擎配置：什么都不列")
+	assert.Nil(t, got, "没有生效的引擎配置：什么都不列")
+
+	got, err = src.EffectiveEngine(ctx, 9)
+	require.ErrorIs(t, err, boom)
+	assert.Nil(t, got)
 }
 
 // 注入给 memory_svc 的判档就是 chat_svc.MemoryTier，不另写一套规则。

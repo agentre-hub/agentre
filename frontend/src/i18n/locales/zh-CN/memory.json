@@ -66,9 +66,8 @@
       }
     },
     "restricted": {
-      "label": "带不全记忆的执行目标",
-      "unsupportedBackend": "{{target}}：不带记忆（这个后端不支持）",
-      "builtinSummaries": "{{target}}：只能读摘要，不能写"
+      "unsupportedBackend": "{{engine}}：不带记忆（这个后端不支持）",
+      "builtinSummaries": "{{engine}}：只能读摘要，不能写"
     }
   }
 }
