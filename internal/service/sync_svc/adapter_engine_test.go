@@ -392,9 +392,7 @@ func TestLLMProviderAdapter_RoundTripsReach(t *testing.T) {
 	assert.NoError(t, syncwire.GuardPayload(syncwire.KindLLMProvider, out.Payload))
 
 	providers2 := mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl)
-	providers2.EXPECT().UpsertFromSync(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
-	providers2.EXPECT().FindByKey(gomock.Any(), "pk").Return(&llm_provider_entity.LLMProvider{ID: 8, ProviderKey: "pk"}, nil)
-	providers2.EXPECT().UpdateReach(gomock.Any(), int64(8), "devices", `["sha256:dev-a"]`).Return(nil)
+	providers2.EXPECT().UpsertFromSync(gomock.Any(), gomock.Any(), gomock.Any(), "devices", `["sha256:dev-a"]`).Return(nil)
 	llm_provider_repo.RegisterLLMProvider(providers2)
 	require.NoError(t, llmProviderAdapter{}.apply(context.Background(), &inbound{
 		Kind: syncwire.KindLLMProvider, SyncID: "pk", Payload: out.Payload}, nil))
@@ -461,10 +459,7 @@ func TestLLMProviderAdapter_GivenDevicesReachWithoutDevices_ThenApplyFailsBefore
 func TestLLMProviderAdapter_GivenExplicitAnyReach_ThenItClearsTheLocalDeviceList(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	providers := mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl)
-	providers.EXPECT().UpsertFromSync(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
-	providers.EXPECT().FindByKey(gomock.Any(), "pk").Return(
-		&llm_provider_entity.LLMProvider{ID: 8, ProviderKey: "pk"}, nil)
-	providers.EXPECT().UpdateReach(gomock.Any(), int64(8), "any", "[]").Return(nil)
+	providers.EXPECT().UpsertFromSync(gomock.Any(), gomock.Any(), gomock.Any(), "any", "[]").Return(nil)
 	llm_provider_repo.RegisterLLMProvider(providers)
 	require.NoError(t, llmProviderAdapter{}.apply(context.Background(), &inbound{
 		Kind: syncwire.KindLLMProvider, SyncID: "pk",

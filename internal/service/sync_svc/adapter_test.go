@@ -139,8 +139,8 @@ func TestLLMProviderAdapter_LoadCarriesCredentialAndNestedModels(t *testing.T) {
 func TestLLMProviderAdapter_ApplySplitsNestedModels(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	providers := mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl)
-	providers.EXPECT().UpsertFromSync(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, provider *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel) error {
+	providers.EXPECT().UpsertFromSync(gomock.Any(), gomock.Any(), gomock.Any(), "any", "[]").DoAndReturn(
+		func(_ context.Context, provider *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel, _, _ string) error {
 			assert.Equal(t, "provider-1", provider.ProviderKey)
 			assert.Equal(t, "sk-secret", provider.APIKey)
 			require.Len(t, models, 1)
@@ -148,13 +148,28 @@ func TestLLMProviderAdapter_ApplySplitsNestedModels(t *testing.T) {
 			assert.Equal(t, "claude-sonnet", models[0].ModelID)
 			return nil
 		})
-	providers.EXPECT().FindByKey(gomock.Any(), "provider-1").Return(
-		&llm_provider_entity.LLMProvider{ID: 9, ProviderKey: "provider-1"}, nil)
-	providers.EXPECT().UpdateReach(gomock.Any(), int64(9), "any", "[]").Return(nil)
 	llm_provider_repo.RegisterLLMProvider(providers)
 
 	err := llmProviderAdapter{}.apply(context.Background(), &inbound{Kind: syncwire.KindLLMProvider, SyncID: "provider-1",
 		Payload: []byte(`{"name":"Primary","type":"anthropic","base_url":"https://api.example","api_key":"sk-secret","default_model_key":"model-1","enabled":true,"models":[{"model_key":"model-1","model_id":"claude-sonnet","enabled":true}],"reach":{"mode":"any"}}`)}, nil)
+	require.NoError(t, err)
+}
+
+// 对端停用的供应商与模型下行后仍停用，校验过的 reach 和它们一起交给同一个事务写口。
+func TestLLMProviderAdapter_ApplyKeepsDisabledProviderAndModelsDisabled(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	providers := mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl)
+	providers.EXPECT().UpsertFromSync(gomock.Any(), gomock.Any(), gomock.Any(), "devices", `["sha256:a"]`).DoAndReturn(
+		func(_ context.Context, provider *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel, _, _ string) error {
+			assert.Equal(t, llm_provider_entity.EnabledOff, provider.Enabled)
+			require.Len(t, models, 1)
+			assert.Equal(t, llm_provider_model_entity.EnabledOff, models[0].Enabled)
+			return nil
+		})
+	llm_provider_repo.RegisterLLMProvider(providers)
+
+	err := llmProviderAdapter{}.apply(context.Background(), &inbound{Kind: syncwire.KindLLMProvider, SyncID: "provider-1",
+		Payload: []byte(`{"name":"Primary","type":"anthropic","base_url":"https://api.example","api_key":"","default_model_key":"","enabled":false,"models":[{"model_key":"model-1","model_id":"claude-sonnet","enabled":false}],"reach":{"mode":"devices","devices":["sha256:a"]}}`)}, nil)
 	require.NoError(t, err)
 }
 

@@ -56,17 +56,19 @@ const (
 // Enabled 独立于 Status（软删除）表示可运行状态；DefaultModelKey 指向属于本 Provider
 // 的一个启用 Model（llm_provider_model_entity.LLMProviderModel.ModelKey）。
 type LLMProvider struct {
-	ID              int64  `gorm:"column:id;primaryKey;autoIncrement"`
-	ProviderKey     string `gorm:"column:provider_key;type:text;not null;uniqueIndex:uniq_llm_providers_provider_key;default:''" json:"providerKey"`
-	Type            string `gorm:"column:type;type:text;not null"`
-	Name            string `gorm:"column:name;type:text;not null"`
-	APIKey          string `gorm:"-"` // 只在内存里：SQLite 没有这一列，值存在钥匙串
-	BaseURL         string `gorm:"column:base_url;type:text;not null;default:''"`
-	Enabled         int    `gorm:"column:enabled;type:int;not null;default:1"`
+	ID          int64  `gorm:"column:id;primaryKey;autoIncrement"`
+	ProviderKey string `gorm:"column:provider_key;type:text;not null;uniqueIndex:uniq_llm_providers_provider_key;default:''" json:"providerKey"`
+	Type        string `gorm:"column:type;type:text;not null"`
+	Name        string `gorm:"column:name;type:text;not null"`
+	APIKey      string `gorm:"-"` // 只在内存里：SQLite 没有这一列，值存在钥匙串
+	BaseURL     string `gorm:"column:base_url;type:text;not null;default:''"`
+	// 不带 default 标注：gorm 会把零值当成未填并用默认值写回，EnabledOff 会被写成 1。
+	// 库上的 DEFAULT 1 仍留给 INSERT 省略这一列时使用。
+	Enabled         int    `gorm:"column:enabled;type:int;not null"`
 	DefaultModelKey string `gorm:"column:default_model_key;type:text;not null;default:''"`
 	// ReachMode / ReachDevicesJSON 是「谁能连到」（spec 2026-11-25 决策 14）：任何设备
-	// （默认）或只有这些设备（本地端点只在特定机器上可达）。这两列只由 SetReach 经窄写口
-	// 改，整行回写不碰它们。
+	// （默认）或只有这些设备（本地端点只在特定机器上可达）。本地整行回写不碰它们；
+	// 下行由 UpsertFromSync 把校验过的值随整行写在同一事务里。
 	ReachMode        string `gorm:"column:reach_mode;type:text;not null;default:'any'"`
 	ReachDevicesJSON string `gorm:"column:reach_devices_json;type:text;not null;default:'[]'"`
 	Status           int    `gorm:"column:status;type:int;not null;default:1"`

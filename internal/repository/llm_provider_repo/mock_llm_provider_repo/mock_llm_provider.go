@@ -351,15 +351,15 @@ func (mr *MockLLMProviderRepoMockRecorder) UpdateReach(ctx, id, mode, devicesJSO
 }
 
 // UpsertFromSync mocks base method.
-func (m *MockLLMProviderRepo) UpsertFromSync(ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel) error {
+func (m *MockLLMProviderRepo) UpsertFromSync(ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel, reachMode, reachDevicesJSON string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpsertFromSync", ctx, p, models)
+	ret := m.ctrl.Call(m, "UpsertFromSync", ctx, p, models, reachMode, reachDevicesJSON)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // UpsertFromSync indicates an expected call of UpsertFromSync.
-func (mr *MockLLMProviderRepoMockRecorder) UpsertFromSync(ctx, p, models any) *gomock.Call {
+func (mr *MockLLMProviderRepoMockRecorder) UpsertFromSync(ctx, p, models, reachMode, reachDevicesJSON any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertFromSync", reflect.TypeOf((*MockLLMProviderRepo)(nil).UpsertFromSync), ctx, p, models)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertFromSync", reflect.TypeOf((*MockLLMProviderRepo)(nil).UpsertFromSync), ctx, p, models, reachMode, reachDevicesJSON)
 }

@@ -3,7 +3,6 @@ package sync_svc
 import (
 	"context"
 	"encoding/json"
-	"errors"
 
 	"github.com/cago-frame/cago/pkg/consts"
 
@@ -70,8 +69,8 @@ func (llmProviderAdapter) apply(ctx context.Context, in *inbound, _ map[string]i
 	if err := json.Unmarshal(in.Payload, &payload); err != nil {
 		return err
 	}
-	// 「谁能连到」先在内存里校验归一，过不了的载荷不落库；真正的写在 upsert 之后经
-	// 窄写口（UpsertFromSync 的整行写口跳过这两列）。
+	// 「谁能连到」先在内存里校验归一，过不了的载荷不落库；校验过的值随整行、模型
+	// 在 UpsertFromSync 的同一个事务里落地。
 	devices := make([]devicefp.Carrier, 0, len(payload.Reach.Devices))
 	for _, d := range payload.Reach.Devices {
 		devices = append(devices, devicefp.Carrier(d))
@@ -102,20 +101,8 @@ func (llmProviderAdapter) apply(ctx context.Context, in *inbound, _ map[string]i
 		}
 		models = append(models, entry)
 	}
-	if err := llm_provider_repo.LLMProvider().UpsertFromSync(ctx, row, models); err != nil {
-		return err
-	}
-	saved, err := llm_provider_repo.LLMProvider().FindByKey(ctx, in.SyncID)
-	if err != nil {
-		return err
-	}
-	if saved == nil {
-		return errProviderVanished
-	}
-	return llm_provider_repo.LLMProvider().UpdateReach(ctx, saved.ID, reach.ReachMode, reach.ReachDevicesJSON)
+	return llm_provider_repo.LLMProvider().UpsertFromSync(ctx, row, models, reach.ReachMode, reach.ReachDevicesJSON)
 }
-
-var errProviderVanished = errors.New("sync: provider row missing right after upsert")
 
 func (llmProviderAdapter) remove(ctx context.Context, in *inbound) error {
 	row, err := llm_provider_repo.LLMProvider().FindByKey(ctx, in.SyncID)

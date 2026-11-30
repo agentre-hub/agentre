@@ -32,10 +32,11 @@ type LLMProviderModel struct {
 	Name          string `gorm:"column:name;type:text;not null;default:''"`
 	ContextWindow int    `gorm:"column:context_window;type:int;not null;default:0"`
 	MaxOutput     int    `gorm:"column:max_output;type:int;not null;default:0"`
-	Enabled       int    `gorm:"column:enabled;type:int;not null;default:1"`
-	Status        int    `gorm:"column:status;type:int;not null;default:1"`
-	Createtime    int64  `gorm:"column:createtime;type:bigint;not null;default:0"`
-	Updatetime    int64  `gorm:"column:updatetime;type:bigint;not null;default:0"`
+	// 不带 default 标注：gorm 会把零值当成未填并用默认值写回，EnabledOff 会被写成 1。
+	Enabled    int   `gorm:"column:enabled;type:int;not null"`
+	Status     int   `gorm:"column:status;type:int;not null;default:1"`
+	Createtime int64 `gorm:"column:createtime;type:bigint;not null;default:0"`
+	Updatetime int64 `gorm:"column:updatetime;type:bigint;not null;default:0"`
 }
 
 // TableName 绑定表名。

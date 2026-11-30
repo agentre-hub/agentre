@@ -28,15 +28,16 @@ type Hook struct {
 	EnvJSON         string `gorm:"column:env_json;type:text;not null;default:'[]'"`
 	StateJSON       string `gorm:"column:state_json;type:text;not null;default:'{}'"`
 	NextRunAt       int64  `gorm:"column:next_run_at;type:bigint;not null;default:0"`
-	Enabled         int    `gorm:"column:enabled;type:int;not null;default:1"`
-	LastRunAt       int64  `gorm:"column:last_run_at;type:bigint;not null;default:0"`
-	LastStatus      string `gorm:"column:last_status;type:text;not null;default:''"`
-	LastError       string `gorm:"column:last_error;type:text;not null;default:''"`
-	LastDurationMs  int64  `gorm:"column:last_duration_ms;type:bigint;not null;default:0"`
-	TotalCount      int64  `gorm:"column:total_count;type:bigint;not null;default:0"`
-	Status          int    `gorm:"column:status;type:int;not null;default:1"`
-	Createtime      int64
-	Updatetime      int64
+	// 不带 default 标注：gorm 会把零值当成未填并用默认值写回，停用的 hook 会被写成启用。
+	Enabled        int    `gorm:"column:enabled;type:int;not null"`
+	LastRunAt      int64  `gorm:"column:last_run_at;type:bigint;not null;default:0"`
+	LastStatus     string `gorm:"column:last_status;type:text;not null;default:''"`
+	LastError      string `gorm:"column:last_error;type:text;not null;default:''"`
+	LastDurationMs int64  `gorm:"column:last_duration_ms;type:bigint;not null;default:0"`
+	TotalCount     int64  `gorm:"column:total_count;type:bigint;not null;default:0"`
+	Status         int    `gorm:"column:status;type:int;not null;default:1"`
+	Createtime     int64
+	Updatetime     int64
 }
 
 func (*Hook) TableName() string { return "hooks" }

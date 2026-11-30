@@ -276,13 +276,6 @@ func (a *agentAdapter) apply(ctx context.Context, in *inbound, resolved map[stri
 		if err := agent_repo.Agent().Create(ctx, row); err != nil {
 			return err
 		}
-		// MemoryEnabled 列带 default:1，gorm 建行时会把 false 当「没填」写成默认的开；
-		// 对端关着记忆的 agent 要在这里再落一次开关。
-		if !p.MemoryEnabled {
-			if err := agent_repo.Agent().SetMemoryEnabled(ctx, row.ID, false); err != nil {
-				return err
-			}
-		}
 	} else if err := agent_repo.Agent().UpdateRow(ctx, row); err != nil {
 		return err
 	}

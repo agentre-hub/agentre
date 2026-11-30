@@ -54,8 +54,11 @@ type Agent struct {
 	syncmeta_entity.SyncMeta `gorm:"embedded"`
 
 	// MemoryEnabled 该 Agent 的会话是否带上记忆、能否写记忆。默认开（决策 17），迁移
-	// 也把已有的 Agent 一并设为开；零值的新行靠列默认值落成开。
-	MemoryEnabled bool `gorm:"column:memory_enabled;type:boolean;not null;default:1"`
+	// 也把已有的 Agent 一并设为开。
+	//
+	// 不带 default 标注：gorm 会把零值当成未填并用默认值写回，关掉记忆会被写成开。
+	// 新建入口要开记忆时由调用方写明 true；库上的 DEFAULT 1 仍留给省略这一列的 INSERT。
+	MemoryEnabled bool `gorm:"column:memory_enabled;type:boolean;not null"`
 
 	// EngineProfileID 成员引用的引擎配置（engine_profiles.id，spec 2026-11-25 决策 3）；
 	// 0 = 跟随所在部门的成员默认引擎，沿上级部门向上，最后是账号默认。

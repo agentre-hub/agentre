@@ -44,8 +44,8 @@ type ModelRefCounts = RefCounts
 type LLMProviderRepo interface {
 	// ── Provider CRUD ──
 	Update(ctx context.Context, p *llm_provider_entity.LLMProvider) error
-	// UpdateReach 只写「谁能连到」两列。它们不走 Update / UpsertFromSync：整行回写一份读得早
-	// 或同步下行出来的实体，会把它们拍回旧值 / 默认。
+	// UpdateReach 只写「谁能连到」两列。它们不走本地整行回写 Update：回写一份读得早的
+	// 实体会把它们拍回旧值；下行 UpsertFromSync 则把校验过的 reach 和整行写在同一事务里。
 	UpdateReach(ctx context.Context, id int64, mode, devicesJSON string) error
 	Find(ctx context.Context, id int64) (*llm_provider_entity.LLMProvider, error)
 	FindByKey(ctx context.Context, key string) (*llm_provider_entity.LLMProvider, error)
@@ -59,10 +59,10 @@ type LLMProviderRepo interface {
 	// DeleteWithModels 在同一事务内软删除一个 Provider 及其全部 Models（spec 决策 17：
 	// 无引用 Provider 的删除事务同时移除其 Models，任一步失败整体回滚，不留半批）。
 	DeleteWithModels(ctx context.Context, id int64) error
-	// UpsertFromSync replaces one provider's account payload and nested model
-	// catalog atomically. provider_key is its sync identity; missing local models
-	// are soft-deleted rather than left as stale entries.
-	UpsertFromSync(ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel) error
+	// UpsertFromSync replaces one provider's account payload, its validated reach
+	// and nested model catalog atomically. provider_key is its sync identity;
+	// missing local models are soft-deleted rather than left as stale entries.
+	UpsertFromSync(ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel, reachMode, reachDevicesJSON string) error
 
 	// ── Provider + Models 原子操作（成功或失败，不留半批） ──
 	// CreateWithModels 在同一事务内写 Provider、其全部 Models 并落 default_model_key。
@@ -146,17 +146,12 @@ func (r *llmProviderRepo) hydrate(p *llm_provider_entity.LLMProvider) error {
 	if p == nil {
 		return nil
 	}
-	account := keychain.LLMProviderAPIKeyAccount(p.ProviderKey)
-	kc := r.store()
-	if account == "" || kc == nil {
-		return nil
+	v, found, err := r.loadKey(p.ProviderKey)
+	if err != nil {
+		return err
 	}
-	v, err := kc.Get(account)
-	switch {
-	case err == nil:
+	if found {
 		p.APIKey = v
-	case !errors.Is(err, keychain.ErrNotFound):
-		return fmt.Errorf("%w: %v", ErrKeychainUnavailable, err)
 	}
 	return nil
 }
@@ -196,7 +191,7 @@ func (r *llmProviderRepo) Update(ctx context.Context, p *llm_provider_entity.LLM
 	return db.Ctx(ctx).Omit(reachColumns...).Save(p).Error
 }
 
-// reachColumns 是只由 UpdateReach 写的列。
+// reachColumns 是本地整行回写（Update）跳过的列：它们只由 UpdateReach 或下行事务写。
 var reachColumns = []string{"reach_mode", "reach_devices_json"}
 
 func (r *llmProviderRepo) UpdateReach(ctx context.Context, id int64, mode, devicesJSON string) error {
@@ -362,14 +357,25 @@ func (r *llmProviderRepo) CreateWithModels(ctx context.Context, p *llm_provider_
 // which the lost-change restore path relies on as the next upload's base
 // version) and only gets a fresh updatetime; a brand-new row gets both stamps
 // set to this landing time and starts with zero sync metadata (Problem 4).
-func (r *llmProviderRepo) UpsertFromSync(ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel) error {
+func (r *llmProviderRepo) UpsertFromSync(ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel, reachMode, reachDevicesJSON string) error {
 	p.SyncID = p.ProviderKey
-	// 下行收到的 key 只进钥匙串，SQLite 列恒为空。
-	if err := r.saveKey(p.ProviderKey, p.APIKey); err != nil {
+	p.ReachMode, p.ReachDevicesJSON = reachMode, reachDevicesJSON
+
+	// 钥匙串与 SQLite 不能共用事务：先读旧 key，数据库全部写完、提交前删掉它，
+	// 提交成功后再写新 key。这样新 key 不会在旧（可能更宽的）reach 下短暂可用；
+	// 提交成功但写新 key 失败时，供应商手上没有任何 key（不会拿旧 key 请求新地址），
+	// apply 的错误会把它交给现有的暂缓重试。数据库失败则恢复旧 key。
+	oldKey, hadOldKey, err := r.loadKey(p.ProviderKey)
+	if err != nil {
 		return err
 	}
+	if p.APIKey != "" && r.store() == nil {
+		return ErrKeychainUnavailable
+	}
+
 	now := time.Now().UnixMilli()
-	return db.Ctx(ctx).Transaction(func(tx *gorm.DB) error {
+	cleared := false
+	err = db.Ctx(ctx).Transaction(func(tx *gorm.DB) error {
 		var existing llm_provider_entity.LLMProvider
 		err := tx.Where("provider_key = ?", p.ProviderKey).First(&existing).Error
 		switch {
@@ -390,7 +396,7 @@ func (r *llmProviderRepo) UpsertFromSync(ctx context.Context, p *llm_provider_en
 			// 相等，这里重新赋值只是不把这份不变式的成立与否交给「这一行的历史是否
 			// 干净」去赌。
 			p.SyncID = p.ProviderKey
-			if err := tx.Omit(reachColumns...).Save(p).Error; err != nil {
+			if err := tx.Save(p).Error; err != nil {
 				return err
 			}
 		}
@@ -426,8 +432,45 @@ func (r *llmProviderRepo) UpsertFromSync(ctx context.Context, p *llm_provider_en
 		if len(keys) > 0 {
 			missing = missing.Where("model_key NOT IN ?", keys)
 		}
-		return missing.Update("status", consts.DELETE).Error
+		if err := missing.Update("status", consts.DELETE).Error; err != nil {
+			return err
+		}
+		// 提交前清掉旧 key：之后任何失败都不会让旧 key 搭配新设置。
+		if err := r.saveKey(p.ProviderKey, ""); err != nil {
+			return err
+		}
+		cleared = true
+		return nil
 	})
+	if err != nil {
+		// 只恢复自己删掉的：没删过时，读到的旧 key 可能已经过时，写回会盖掉用户刚换的 key。
+		if cleared && hadOldKey {
+			err = errors.Join(err, r.saveKey(p.ProviderKey, oldKey))
+		}
+		return err
+	}
+	if p.APIKey == "" {
+		return nil
+	}
+	return r.saveKey(p.ProviderKey, p.APIKey)
+}
+
+// loadKey 读钥匙串里的旧 key；没有槽位/没有钥匙串时 had=false。读取失败按钥匙串不可用处理。
+func (r *llmProviderRepo) loadKey(providerKey string) (string, bool, error) {
+	account := keychain.LLMProviderAPIKeyAccount(providerKey)
+	kc := r.store()
+	if account == "" || kc == nil {
+		return "", false, nil
+	}
+	v, err := kc.Get(account)
+	switch {
+	case err == nil:
+		return v, true, nil
+	case errors.Is(err, keychain.ErrNotFound):
+		return "", false, nil
+	default:
+		return "", false, fmt.Errorf("%w: %v", ErrKeychainUnavailable, err)
+	}
 }
 
 // ImportModels 原子导入：updates（已存在行补齐，Omit model_key 保留稳定 key）+ inserts

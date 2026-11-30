@@ -306,6 +306,41 @@ func TestApplyImport_Providers_Create(t *testing.T) {
 	})
 }
 
+// 导入的停用供应商与模型不能被 gorm 的 default:1 改写；创建入口按 bundle 的值写明。
+func TestApplyImport_Providers_CreateDisabledStaysDisabled(t *testing.T) {
+	m := setupDataSvcTest(t)
+	m.providers.EXPECT().List(gomock.Any()).Return([]*llm_provider_entity.LLMProvider{}, nil).Times(2)
+	m.devices.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
+	m.depts.EXPECT().List(gomock.Any()).Return(nil, nil)
+
+	m.providers.EXPECT().CreateWithModels(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel, _ string) error {
+			So(p.Enabled, ShouldEqual, llm_provider_entity.EnabledOff)
+			So(models, ShouldHaveLength, 1)
+			So(models[0].Enabled, ShouldEqual, llm_provider_model_entity.EnabledOff)
+			p.ID = 100
+			return nil
+		})
+	m.dbMock.ExpectBegin()
+	m.dbMock.ExpectCommit()
+
+	raw, _ := json.Marshal(data_svc.BundleV1{
+		Format: data_svc.BundleFormat, Version: 1,
+		Scopes: []string{string(data_svc.ScopeLLMProviders)},
+		Items: data_svc.BundleItems{LLMProviders: []data_svc.BundleLLMProvider{{
+			ProviderKey: "k-off", Name: "Off", Type: "anthropic", Enabled: false,
+			Models: []data_svc.BundleLLMProviderModel{{ModelKey: "mk-off", ModelID: "m", Enabled: false}},
+		}}},
+	})
+	Convey("导入停用的供应商与模型", t, func() {
+		res, err := m.svc.ApplyImport(m.ctx, &data_svc.ApplyImportRequest{
+			Raw: raw, FallbackStrategy: data_svc.ActionCreate,
+		})
+		So(err, ShouldBeNil)
+		So(res.Counts["created"], ShouldEqual, 1)
+	})
+}
+
 func TestApplyImport_Providers_SkipConflict(t *testing.T) {
 	m := setupDataSvcTest(t)
 	existing := []*llm_provider_entity.LLMProvider{{ID: 5, ProviderKey: "k1", Name: "P1"}}
@@ -485,10 +520,12 @@ func TestApplyImport_Org_TwoPassBackfill(t *testing.T) {
 				a.ID = 200
 				So(a.DepartmentID, ShouldEqual, 100)
 				So(a.ParentAgentID, ShouldEqual, 0) // 第一遍尚未回填
+				So(a.MemoryEnabled, ShouldBeTrue)
 			case "IC":
 				a.ID = 201
 				So(a.DepartmentID, ShouldEqual, 101)
 				So(a.ParentAgentID, ShouldEqual, 0) // 第一遍尚未回填
+				So(a.MemoryEnabled, ShouldBeTrue)
 			}
 			return nil
 		}).Times(2)
@@ -1044,6 +1081,42 @@ func TestApplyImport_Provider_Duplicate(t *testing.T) {
 	Convey("duplicate 走 uniqueName 加 (copy) 后缀", t, func() {
 		res, err := m.svc.ApplyImport(m.ctx, &data_svc.ApplyImportRequest{
 			Raw: raw, FallbackStrategy: data_svc.ActionDuplicate,
+		})
+		So(err, ShouldBeNil)
+		So(res.Counts["duplicated"], ShouldEqual, 1)
+	})
+}
+
+// 导入的成员不携带记忆开关；新建副本必须显式打开记忆，不能依赖 gorm 的 default:1。
+func TestApplyImport_Agent_DuplicateKeepsMemoryOn(t *testing.T) {
+	m := setupDataSvcTest(t)
+	m.providers.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
+	m.devices.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
+	m.depts.EXPECT().List(gomock.Any()).Return(nil, nil).Times(1)
+	m.agents.EXPECT().ListByDepartment(gomock.Any(), int64(0)).
+		Return([]*agent_entity.Agent{{ID: 20, Name: "Solo"}}, nil)
+	m.agents.EXPECT().Create(gomock.Any(), gomock.AssignableToTypeOf(&agent_entity.Agent{})).
+		DoAndReturn(func(_ context.Context, a *agent_entity.Agent) error {
+			So(a.Name, ShouldEqual, "Solo (copy)")
+			So(a.MemoryEnabled, ShouldBeTrue)
+			a.ID = 201
+			return nil
+		})
+	m.dbMock.ExpectBegin()
+	m.dbMock.ExpectCommit()
+
+	raw, _ := json.Marshal(data_svc.BundleV1{
+		Format: data_svc.BundleFormat, Version: 1,
+		Scopes: []string{string(data_svc.ScopeOrganization)},
+		Items:  data_svc.BundleItems{Agents: []data_svc.BundleAgent{{ExportKey: "ag-1", Name: "Solo"}}},
+	})
+	Convey("导入成员时选 duplicate，副本保留默认开启的记忆", t, func() {
+		res, err := m.svc.ApplyImport(m.ctx, &data_svc.ApplyImportRequest{
+			Raw: raw,
+			Actions: map[string]data_svc.ItemAction{
+				"organization:ag-1": data_svc.ActionDuplicate,
+			},
+			FallbackStrategy: data_svc.ActionCreate,
 		})
 		So(err, ShouldBeNil)
 		So(res.Counts["duplicated"], ShouldEqual, 1)

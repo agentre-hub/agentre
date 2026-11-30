@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 )
 
@@ -191,5 +192,26 @@ func TestAgentSetMemoryEnabled(t *testing.T) {
 	mock.ExpectCommit()
 
 	require.NoError(t, repo.SetMemoryEnabled(ctx, 42, false))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestAgentRepo_Create_GivenMemoryDisabled_ThenInsertKeepsZero(t *testing.T) {
+	ctx, mock, repo := setupRepo(t)
+	mock.ExpectBegin()
+	mock.ExpectExec("INSERT INTO `agents`").WithArgs(
+		"Memory off", "d", "", "", "", "", int64(1), int64(0), 0, "[]", "[]",
+		consts.ACTIVE, false, int64(1000), int64(2000),
+		"agent-memory-off", int64(0), int64(0), int64(0), "", int64(0),
+		false, int64(0), "{}", "", "[]",
+	).WillReturnResult(sqlmock.NewResult(42, 1))
+	mock.ExpectCommit()
+
+	err := repo.Create(ctx, &agent_entity.Agent{
+		Name: "Memory off", Description: "d", DepartmentID: 1, PromptJSON: "[]", ToolsJSON: "[]",
+		Status: consts.ACTIVE, Createtime: 1000, Updatetime: 2000,
+		SyncMeta:      syncmeta_entity.SyncMeta{SyncID: "agent-memory-off"},
+		MemoryEnabled: false, ExecConstraintJSON: "{}", SkillGrantsJSON: "[]",
+	})
+	require.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
@@ -102,7 +103,7 @@ func TestLLMProviderRepo_APIKeyInKeychain(t *testing.T) {
 			mock.ExpectExec("UPDATE `llm_provider_models` SET `status`").WillReturnResult(sqlmock.NewResult(0, 0))
 			mock.ExpectCommit()
 			p := &llm_provider_entity.LLMProvider{ProviderKey: "pk-1", Name: "c", APIKey: "sk-synced", Status: consts.ACTIVE}
-			require.NoError(t, repo.UpsertFromSync(ctx, p, []*llm_provider_model_entity.LLMProviderModel{}))
+			require.NoError(t, repo.UpsertFromSync(ctx, p, []*llm_provider_model_entity.LLMProviderModel{}, "any", "[]"))
 			got, err := kc.Get(slot)
 			require.NoError(t, err)
 			assert.Equal(t, "sk-synced", got)
@@ -150,7 +151,7 @@ func TestLLMProviderRepo_KeychainUnavailable(t *testing.T) {
 			assert.NoError(t, mock.ExpectationsWereMet())
 		})
 		convey.Convey("UpsertFromSync", func() {
-			err := repo.UpsertFromSync(ctx, &llm_provider_entity.LLMProvider{ProviderKey: "pk-1", APIKey: "sk"}, nil)
+			err := repo.UpsertFromSync(ctx, &llm_provider_entity.LLMProvider{ProviderKey: "pk-1", APIKey: "sk"}, nil, "any", "[]")
 			assert.ErrorIs(t, err, llm_provider_repo.ErrKeychainUnavailable)
 			assert.NoError(t, mock.ExpectationsWereMet())
 		})
@@ -158,6 +159,212 @@ func TestLLMProviderRepo_KeychainUnavailable(t *testing.T) {
 			keychain.SetDefault(nil)
 			err := llm_provider_repo.NewLLMProvider().Update(ctx, &llm_provider_entity.LLMProvider{ID: 1, ProviderKey: "pk-1", APIKey: "sk"})
 			assert.ErrorIs(t, err, llm_provider_repo.ErrKeychainUnavailable)
+			// 同步下行要在动数据库之前就拒绝，不能留下一家有新设置、没有 key 的供应商。
+			err = llm_provider_repo.NewLLMProvider().UpsertFromSync(ctx, &llm_provider_entity.LLMProvider{ProviderKey: "pk-1", APIKey: "sk"}, nil, "any", "[]")
+			assert.ErrorIs(t, err, llm_provider_repo.ErrKeychainUnavailable)
+			assert.NoError(t, mock.ExpectationsWereMet())
 		})
 	})
+}
+
+type toggleKeychain struct {
+	keychain.Keychain
+	failSet    bool
+	failDelete bool
+	writes     int
+}
+
+func (k *toggleKeychain) Set(account, secret string) error {
+	k.writes++
+	if k.failSet {
+		return errors.New("set failed")
+	}
+	return k.Keychain.Set(account, secret)
+}
+
+func (k *toggleKeychain) Delete(account string) error {
+	k.writes++
+	if k.failDelete {
+		return errors.New("delete failed")
+	}
+	return k.Keychain.Delete(account)
+}
+
+func existingProviderRow(key string) *sqlmock.Rows {
+	return sqlmock.NewRows([]string{
+		"id", "provider_key", "type", "name", "base_url", "enabled",
+		"default_model_key", "status", "createtime", "updatetime",
+		"sync_id", "sync_account_id", "sync_version", "sync_updated_at",
+		"sync_origin_fingerprint", "sync_deleted_at",
+	}).AddRow(
+		int64(5), key, "anthropic", "old", "", llm_provider_entity.EnabledOn,
+		"", consts.ACTIVE, int64(1), int64(1),
+		key, int64(0), int64(0), int64(0), "", int64(0),
+	)
+}
+
+// 数据库任一步失败时，旧 key 必须还在钥匙串里；新 key 一律不落地。
+func TestLLMProviderRepo_UpsertFromSync_GivenDatabaseFailure_ThenOldKeyStays(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(sqlmock.Sqlmock)
+		// 没删过旧 key 就一次也不碰钥匙串：开头读到的那份可能已经过时，写回去会盖掉
+		// 用户刚在设置里换的 key。提交失败时才有一次删、一次恢复。
+		wantWrites int
+	}{
+		{
+			name: "row write",
+			setup: func(mock sqlmock.Sqlmock) {
+				mock.ExpectExec("UPDATE `llm_providers` SET").WillReturnError(errors.New("write failed"))
+			},
+		},
+		{
+			name: "model write",
+			setup: func(mock sqlmock.Sqlmock) {
+				mock.ExpectExec("UPDATE `llm_providers` SET").WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectQuery("SELECT \\* FROM `llm_provider_models` WHERE model_key = \\?").
+					WillReturnError(gorm.ErrRecordNotFound)
+				mock.ExpectExec("INSERT INTO `llm_provider_models`").WillReturnError(errors.New("model failed"))
+			},
+		},
+		{
+			name: "commit",
+			setup: func(mock sqlmock.Sqlmock) {
+				mock.ExpectExec("UPDATE `llm_providers` SET").WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectExec("UPDATE `llm_provider_models` SET `status`=\\?").WillReturnResult(sqlmock.NewResult(0, 0))
+				mock.ExpectCommit().WillReturnError(errors.New("commit failed"))
+			},
+			wantWrites: 2,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, _, mock := testutils.Database(t)
+			kc := &toggleKeychain{Keychain: keychain.NewMemory()}
+			slot := keychain.LLMProviderAPIKeyAccount("pk-1")
+			require.NoError(t, kc.Keychain.Set(slot, "sk-old"))
+			repo := llm_provider_repo.NewLLMProviderWithKeychain(kc)
+
+			mock.ExpectBegin()
+			mock.ExpectQuery("SELECT \\* FROM `llm_providers` WHERE provider_key = \\?").
+				WithArgs("pk-1", 1).WillReturnRows(existingProviderRow("pk-1"))
+			tc.setup(mock)
+			if tc.name != "commit" {
+				mock.ExpectRollback()
+			}
+
+			models := []*llm_provider_model_entity.LLMProviderModel{}
+			if tc.name == "model write" {
+				models = append(models, &llm_provider_model_entity.LLMProviderModel{
+					ModelKey: "mk-new", ModelID: "m", Enabled: llm_provider_model_entity.EnabledOn, Status: consts.ACTIVE,
+				})
+			}
+			err := repo.UpsertFromSync(ctx, &llm_provider_entity.LLMProvider{
+				ProviderKey: "pk-1", Type: "anthropic", Name: "new", APIKey: "sk-new", Status: consts.ACTIVE,
+			}, models, "devices", `["sha256:a"]`)
+			require.Error(t, err)
+
+			got, err := kc.Get(slot)
+			require.NoError(t, err, "数据库失败后旧 key 必须原样保留")
+			assert.Equal(t, "sk-old", got)
+			assert.Equal(t, tc.wantWrites, kc.writes)
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
+// 提交失败后连旧 key 也恢复不了：两个错误都要报出来，不能只剩提交失败。
+func TestLLMProviderRepo_UpsertFromSync_GivenRestoreFails_ThenBothErrorsAreReported(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	inner := keychain.NewMemory()
+	require.NoError(t, inner.Set(keychain.LLMProviderAPIKeyAccount("pk-1"), "sk-old"))
+	repo := llm_provider_repo.NewLLMProviderWithKeychain(&toggleKeychain{Keychain: inner, failSet: true})
+
+	commitErr := errors.New("commit failed")
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT \\* FROM `llm_providers` WHERE provider_key = \\?").
+		WithArgs("pk-1", 1).WillReturnRows(existingProviderRow("pk-1"))
+	mock.ExpectExec("UPDATE `llm_providers` SET").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("UPDATE `llm_provider_models` SET `status`=\\?").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit().WillReturnError(commitErr)
+
+	err := repo.UpsertFromSync(ctx, &llm_provider_entity.LLMProvider{
+		ProviderKey: "pk-1", Type: "anthropic", Name: "new", APIKey: "sk-new", Status: consts.ACTIVE,
+	}, nil, "any", "[]")
+	assert.ErrorIs(t, err, commitErr)
+	assert.ErrorIs(t, err, llm_provider_repo.ErrKeychainUnavailable)
+}
+
+// 事务内清旧 key 失败：整个数据库事务回滚，旧 key 不变；不会先换成新 key。
+func TestLLMProviderRepo_UpsertFromSync_GivenDeleteOldKeyFails_ThenRollsBack(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	inner := keychain.NewMemory()
+	slot := keychain.LLMProviderAPIKeyAccount("pk-1")
+	require.NoError(t, inner.Set(slot, "sk-old"))
+	kc := &toggleKeychain{Keychain: inner, failDelete: true}
+	repo := llm_provider_repo.NewLLMProviderWithKeychain(kc)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT \\* FROM `llm_providers` WHERE provider_key = \\?").
+		WithArgs("pk-1", 1).WillReturnRows(existingProviderRow("pk-1"))
+	mock.ExpectExec("UPDATE `llm_providers` SET").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("UPDATE `llm_provider_models` SET `status`=\\?").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectRollback()
+
+	err := repo.UpsertFromSync(ctx, &llm_provider_entity.LLMProvider{
+		ProviderKey: "pk-1", Type: "anthropic", Name: "new", APIKey: "sk-new", Status: consts.ACTIVE,
+	}, nil, "devices", `["sha256:a"]`)
+	require.ErrorIs(t, err, llm_provider_repo.ErrKeychainUnavailable)
+	got, err := inner.Get(slot)
+	require.NoError(t, err)
+	assert.Equal(t, "sk-old", got)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// 提交成功后写新 key 失败：数据库已是新设置，但旧 key 已在提交前删掉，供应商没有任何
+// 可用的 key——不会拿旧 key 去请求新地址。apply 返回错误，现有暂缓重试会再落地。
+func TestLLMProviderRepo_UpsertFromSync_GivenSetNewKeyFails_ThenNoKeyIsLeft(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	inner := keychain.NewMemory()
+	slot := keychain.LLMProviderAPIKeyAccount("pk-1")
+	require.NoError(t, inner.Set(slot, "sk-old"))
+	kc := &toggleKeychain{Keychain: inner, failSet: true}
+	repo := llm_provider_repo.NewLLMProviderWithKeychain(kc)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT \\* FROM `llm_providers` WHERE provider_key = \\?").
+		WithArgs("pk-1", 1).WillReturnRows(existingProviderRow("pk-1"))
+	mock.ExpectExec("UPDATE `llm_providers` SET").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("UPDATE `llm_provider_models` SET `status`=\\?").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+
+	err := repo.UpsertFromSync(ctx, &llm_provider_entity.LLMProvider{
+		ProviderKey: "pk-1", Type: "anthropic", Name: "new", APIKey: "sk-new", Status: consts.ACTIVE,
+	}, nil, "devices", `["sha256:a"]`)
+	require.ErrorIs(t, err, llm_provider_repo.ErrKeychainUnavailable)
+	_, err = inner.Get(slot)
+	assert.ErrorIs(t, err, keychain.ErrNotFound, "旧 key 已删、新 key 没写上，供应商不可用而不是用旧 key")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// 空 key 与今天一致：成功后清掉槽位。
+func TestLLMProviderRepo_UpsertFromSync_GivenEmptyKey_ThenClearsSlot(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	kc := keychain.NewMemory()
+	slot := keychain.LLMProviderAPIKeyAccount("pk-1")
+	require.NoError(t, kc.Set(slot, "sk-old"))
+	repo := llm_provider_repo.NewLLMProviderWithKeychain(kc)
+
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT \\* FROM `llm_providers` WHERE provider_key = \\?").
+		WithArgs("pk-1", 1).WillReturnRows(existingProviderRow("pk-1"))
+	mock.ExpectExec("UPDATE `llm_providers` SET").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("UPDATE `llm_provider_models` SET `status`=\\?").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+
+	require.NoError(t, repo.UpsertFromSync(ctx, &llm_provider_entity.LLMProvider{
+		ProviderKey: "pk-1", Type: "anthropic", Name: "new", Status: consts.ACTIVE,
+	}, nil, "any", "[]"))
+	_, err := kc.Get(slot)
+	assert.ErrorIs(t, err, keychain.ErrNotFound)
+	assert.NoError(t, mock.ExpectationsWereMet())
 }

@@ -30,8 +30,9 @@ type capturingLLMProviderRepo struct {
 
 func (c *capturingLLMProviderRepo) UpsertFromSync(
 	ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel,
+	reachMode, reachDevicesJSON string,
 ) error {
-	err := c.LLMProviderRepo.UpsertFromSync(ctx, p, models)
+	err := c.LLMProviderRepo.UpsertFromSync(ctx, p, models, reachMode, reachDevicesJSON)
 	cp := *p
 	c.lastProvider = &cp
 	return err
@@ -98,23 +99,6 @@ func TestRestoreLostChange_GivenExistingProvider_UploadsWithPreRestoreVersionAsB
 	mock.ExpectExec("UPDATE `llm_provider_models` SET `status`=\\?").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectCommit()
-	mock.ExpectQuery("SELECT \\* FROM `llm_providers` WHERE provider_key = \\?").
-		WithArgs("provider-1", 1).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "provider_key", "type", "name", "api_key", "base_url", "enabled",
-			"default_model_key", "status", "createtime", "updatetime",
-			"sync_id", "sync_account_id", "sync_version", "sync_updated_at",
-			"sync_origin_fingerprint", "sync_deleted_at",
-		}).AddRow(
-			int64(5), "provider-1", string(llm_provider_entity.TypeAnthropic), "claude-restored", "sk-old", "",
-			llm_provider_entity.EnabledOn, "", consts.ACTIVE, int64(1000), int64(1000),
-			"provider-1", int64(7), int64(42), int64(2000), "device-a", int64(0),
-		))
-	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE `llm_providers` SET").
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectCommit()
-
 	payload, err := json.Marshal(syncwire.LLMProviderPayload{
 		Name: "claude-restored", Type: string(llm_provider_entity.TypeAnthropic), Enabled: true,
 		Reach: syncwire.LLMProviderReach{Mode: syncwire.ReachAny},
