@@ -680,30 +680,16 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 		}
 	}
 
-	final := chatMessageForEvent(t.sess, t.assistantMsg)
 	t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{
-		Kind: StreamSessionStatus,
-		SessionStatus: &ChatSessionStatusPatch{
-			AgentStatus:    t.sess.AgentStatus,
-			NeedsAttention: t.sess.NeedsAttention,
-			BgRunning:      t.svc.bgRunningActive(t.sess.ID),
-		},
+		Kind: StreamSessionStatus, SessionStatus: t.svc.turnEndStatus(t.sess),
 	})
+	end := ChatStreamEvent{Kind: StreamDone}
 	if stopErr != nil {
-		t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{
-			Kind: StreamError, Error: stopErr.Error(), Message: final,
-		})
-	} else {
-		t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{Kind: StreamDone, Message: final})
+		end = ChatStreamEvent{Kind: StreamError, Error: stopErr.Error()}
 	}
+	terminal := end
+	terminal.Message = chatMessageForEvent(t.sess, t.assistantMsg)
+	t.svc.emitter.Emit(finalCtx, t.stream, terminal)
 	t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{Kind: StreamClosed})
-	// 会话级流补发终态兜底:StreamAutonomousStarted 是前端拿 per-turn 流名的唯一入口,
-	// 前端收到才 openStream、ChatStreamsHost 才在下一 render EventsOn 订阅。若本轮很短,
-	// 上面的 per-turn StreamDone 可能赶在订阅注册前发完 → 前端漏终态 → 该
-	// LiveStream 永远留在 store → streaming 卡死。会话级流由 ChatPanel 挂载即订阅、常驻,
-	// 先于本轮,补一发让前端据 LaunchMessageID 兜底 finishStream(幂等)。见 StreamAutonomousFinished。
-	t.svc.emitter.Emit(finalCtx, AutonomousStreamName(t.sessionID), ChatStreamEvent{
-		Kind:            StreamAutonomousFinished,
-		LaunchMessageID: t.assistantMsg.ID,
-	})
+	t.svc.announceTurnEnd(finalCtx, t.sess, t.assistantMsg, t.stream, end)
 }

@@ -29,6 +29,10 @@ The single reusable entry point is `reloadSidebarSources()` in `frontend/src/sto
 
 Any future out-of-band session-creation path — a remote daemon creating a session, issue/hook dispatch — should reuse `reloadSidebarSources` from its frontend event handler instead of re-implementing the reload, so the sidebar stays correct without each producer hand-rolling it.
 
+### When A Turn Ends
+
+A turn can fail before the UI has subscribed to its stream, and Wails never replays events. So every turn's end is also sent on the app-wide `chat:turn-end` event (`chat_svc.TurnEndEvent`, whose comment owns the payload); `ChatStreamsHost` is always subscribed, and `chat-streams-store.endTurn` settles each turn once, whatever order the events arrive in. A turn started without a viewer (`agrctl`, sub-agents, account peers) also announces its start, with the user message, on `chat:autonomous:<id>`. If it cannot start and nothing is saved, for example because the pin failed or no device can run it, `announceTurnRefused` sends the message and the reason, and the UI keeps them only in memory. A request that is merely rejected, or a session that is running another turn, sends nothing.
+
 ### Issue And Hook Dispatch
 
 Issue and hook features that need to start agent work should call `chat_svc.EnsureSession` instead of writing `chat_sessions` themselves. Add a new `SessionPurpose` only when the identity and reuse key are different from an existing purpose.

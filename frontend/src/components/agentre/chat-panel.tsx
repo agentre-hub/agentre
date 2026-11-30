@@ -70,6 +70,7 @@ import { ChatPanelConfirmDialogs } from "./chat-panel/confirm-dialogs";
 import type { ChatPanelNotice } from "./chat-panel/notice";
 import { ChatPanelNoticeAlert } from "./chat-panel/notice-alert";
 import { SessionLoadError } from "./chat-panel/session-load-error";
+import { UnsavedTurnNotice } from "./chat-panel/unsaved-turn-notice";
 import { toLinkRoots } from "./transcript-ports-desktop";
 import { liveContentByMessageId } from "./chat-panel/stream-view";
 import { useAutonomousTurnEvents } from "./chat-panel/use-autonomous-turn-events";
@@ -1442,6 +1443,7 @@ function ChatPanel({
                         onDismiss={() => setNotice(null)}
                       />
                     ) : null}
+                    <UnsavedTurnNotice sessionId={sessionId} />
 
                     {/* 会话所在机器离线（R15b）：钉住的档在远端且当前离线，续轮不会改派——
                   给一条走得通的路，而不是让用户对着卡死的输入框干等。 */}

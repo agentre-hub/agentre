@@ -86,31 +86,26 @@ const (
 	// StreamRuntimeStatus runtime 中间状态通知（如 compacting）。
 	// 前端 chat-streams-host 据此切 typing indicator 样式。
 	StreamRuntimeStatus ChatStreamEventKind = "runtime_status"
-	// StreamAutonomousStarted 经会话级流 AutonomousStreamName(sessionID) 推送：CLI 在
-	// run_in_background 任务完成后**自主**跑的一轮(无用户输入)被捕获时,通知前端有一条
-	// 非用户发起的 assistant 轮开始。携带 AssistantMessage(前端据此插入新行)+ Stream
-	// (该自主轮的 per-turn 事件名,前端 openStream 后续 chunk/done 走它实时渲染)。
-	// Trigger="background_task"。前端渲染 AutoTriggerBanner +「自动」badge。
+	// StreamAutonomousStarted 经会话级流 AutonomousStreamName(sessionID) 推送：有一轮不是由看着
+	// 这条会话的界面发起的 —— CLI 自己跑的一轮(run_in_background 任务完成等),或 agrctl / 子
+	// agent / 账号对端发起的一轮(SendRequest.EmitTurnStartedBypass)。携带 AssistantMessage
+	// (前端据此插入新行)、UserMessages(这一轮有用户消息时)与 Stream(这一轮的 per-turn 事件
+	// 名,前端 openStream 后续 chunk/done 走它实时渲染)。自主轮另带 Trigger。
 	StreamAutonomousStarted ChatStreamEventKind = "autonomous_started"
 	// StreamSubagentActivityStarted:后台 subagent 在空闲态开始产出内部活动。前端据此对
 	// 发起消息(LaunchMessageID)重开 per-turn 流(Stream),把活动块嵌套渲染回 AgentSpawnCard。
 	// 与 StreamAutonomousStarted 不同:不插入新 assistant 行(发起消息已存在)。
 	StreamSubagentActivityStarted ChatStreamEventKind = "subagent_activity_started"
-	// StreamAutonomousFinished 是自主轮 / 后台 subagent 活动轮收尾时,在**会话级**流
-	// AutonomousStreamName(sessionID) 上补发的终态兜底。
+	// StreamAutonomousFinished 是后台活动(空闲态的 subagent 活动、写回 agrctl 卡)收尾时,在
+	// **会话级**流 AutonomousStreamName(sessionID) 上补发的收尾兜底。
 	//
-	// 为什么需要它:这两类"非用户发起"的轮子,前端拿到 per-turn 流名的唯一入口是
-	// StreamAutonomousStarted / StreamSubagentActivityStarted —— 前端收到后才 openStream,
-	// ChatStreamsHost 也要等下一次 render 才 EventsOn 订阅该 per-turn 流。而后端可能在这个
-	// "openStream→EventsOn" 窗口内就把 per-turn StreamDone/StreamClosed 发完了(典型:零子块
-	// 的活动轮 started→done 背靠背)。fire-and-forget 事件对迟到的订阅者不重放 → 前端漏掉
-	// 终态 → LiveStream 永远留在 store → streaming 卡死(输入框被逼走 Enqueue 发不出、
-	// 自主轮那条空 assistant 行也不再 reload 回填内容)。用户轮没这个病:Send 的 RPC 响应
-	// 同步给出流名,订阅早于任何帧。
+	// 前端拿到活动流名的唯一入口是 StreamSubagentActivityStarted,收到后才 openStream,
+	// ChatStreamsHost 也要等下一次 render 才 EventsOn 订阅。后端可能在这个窗口内就把
+	// StreamDone 发完了(典型:零子块的活动 started→done 背靠背),而 Wails 事件不对迟到的
+	// 订阅者重放 —— 漏掉收尾,那条 LiveStream 就永远留在 store。会话级流由 ChatPanel 挂载即
+	// 订阅,不存在这个竞态;前端据 LaunchMessageID 兜底 finishStream(幂等)。
 	//
-	// AutonomousStreamName 这条会话级流由 ChatPanel 挂载即订阅、常驻,先于任何 bypass 轮,
-	// 不存在 subscribe-after-emit race。收尾在此补一发,前端据 LaunchMessageID 兜底
-	// finishStream(幂等:per-turn 已收到 done 时该流已不在,直接 no-op)。
+	// 后台活动不是一轮:它不动会话状态。一轮的终态有同样的竞态,走应用级的 TurnEndEvent。
 	StreamAutonomousFinished ChatStreamEventKind = "autonomous_finished"
 
 	// StreamConnectionState 会话与执行它那台远端 daemon 之间的**通道**状态
@@ -216,8 +211,8 @@ type ChatStreamEvent struct {
 	// StreamSubagentActivityStarted 事件填充：LaunchMessageID 是后台 subagent 所属的
 	// 发起消息 ID,前端据此定位 AgentSpawnCard 并重开 per-turn 流(Stream 字段)。
 	// ToolCallID 复用上方字段,标识具体的 subagent tool_use block。
-	// StreamAutonomousFinished 复用 LaunchMessageID 携带该收尾的 assistant / 发起消息
-	// ID,前端据此定位并兜底 finishStream 那条 per-turn 流。
+	// StreamAutonomousFinished 复用 LaunchMessageID 携带发起消息 ID,前端据此定位并兜底
+	// finishStream 那条 per-turn 流;TurnEndEvent 复用它携带收尾的 assistant 行 ID。
 	LaunchMessageID int64 `json:"launchMessageId,omitempty"`
 
 	// StreamAutonomousStarted 时,若该自主轮由后台命令完成触发,带上完成任务身份,
@@ -999,11 +994,12 @@ type SendRequest struct {
 	// 否则 Send 报错——非法值不落库，也不留给下游 runtime 静默丢弃。已有会话忽略
 	// 这个字段：改档位走 SetChatSessionReasoningEffort（自下一轮生效 + 转录留痕）。
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
-	// EmitTurnStartedBypass 表示本轮由"非查看者"发起(子 agent 调用经 subagent_svc
-	// 阻塞起轮),需经会话级旁路 chat:autonomous:<sessionId> 把 per-turn 流名推给该会话
-	// 已打开(可能在后台)的 ChatPanel, 让它翻 running + openStream —— 否则只有发起者
-	// (前端 Send 响应)能拿到流名。
-	// 前端 Send 默认 false: 发起者自己已从响应拿到流名, 重复推会双开流。子 agent 调用用; 普通会话空。
+	// EmitTurnStartedBypass 表示本轮由"非查看者"发起:没有界面从响应里拿到它。
+	//   - 起轮时经会话级旁路 chat:autonomous:<sessionId> 把用户消息与 per-turn 流名推给该会话
+	//     已打开(可能在后台)的 ChatPanel,让它画出提问、翻 running、openStream;
+	//   - 没能开跑、什么都没保存时,经 TurnEndEvent 通知(见 announceTurnRefused)。
+	// 前端 Send 为 false:发起者自己从响应拿到流名或错误,重复推会双开流。无头运行方由
+	// HeadlessRunnerSvcGateway 统一设为 true,账号对端由 RunPeerSession 设。
 	EmitTurnStartedBypass bool `json:"-"`
 	// peerSource is populated only by the account-peer adapter. Keeping it out
 	// of Wails JSON prevents a local caller from forging a source pill.

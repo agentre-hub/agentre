@@ -11,7 +11,8 @@ import type { ChatMessage } from "@/hooks/use-chat-session";
 import type { Actions } from "@/stores/chat-streams/types";
 
 import {
-  markSessionRunning,
+  beginTurn,
+  mergeTurnRows,
   optimisticAssistantPlaceholder,
   optimisticUser,
 } from "./optimistic";
@@ -33,23 +34,13 @@ export function usePlanActionStarted({
   ) {
     if (!resp.stream || !resp.sessionId || !resp.assistantMessageId) return;
     followTranscriptBottom();
-    setMessages((prev) => {
-      const next = [...prev];
-      if (!next.some((m) => m.id === resp.userMessageId)) {
-        next.push(optimisticUser(resp.userMessageId, resp.sessionId, userText));
-      }
-      if (!next.some((m) => m.id === resp.assistantMessageId)) {
-        next.push(
-          optimisticAssistantPlaceholder(
-            resp.assistantMessageId,
-            resp.sessionId,
-          ),
-        );
-      }
-      return next;
-    });
-    markSessionRunning(resp.sessionId);
-    openStream({
+    setMessages((prev) =>
+      mergeTurnRows(prev, [
+        optimisticUser(resp.userMessageId, resp.sessionId, userText),
+        optimisticAssistantPlaceholder(resp.assistantMessageId, resp.sessionId),
+      ]),
+    );
+    beginTurn(openStream, {
       name: resp.stream,
       sessionId: resp.sessionId,
       assistantMessageId: resp.assistantMessageId,

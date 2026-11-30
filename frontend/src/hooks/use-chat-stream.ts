@@ -169,7 +169,8 @@ export type ChatStreamEvent = {
 
   // autonomous_started / subagent_activity_started: 经会话级旁路事件
   // "chat:autonomous:<sessionId>" 推上来。
-  // autonomous_started — CLI run_in_background 任务完成后自主跑的一轮;
+  // autonomous_started — 不是由看着这条会话的界面发起的一轮:CLI 自己跑的,或 agrctl /
+  //   子 agent / 账号对端发起的(userMessages 是它的用户消息);
   //   assistantMessage 是新 assistant 行;stream 是该轮 per-turn 事件名。
   //   completedTask: 触发本轮的后台任务身份;前端把对应 tool_use.subagent.status
   //   翻成终态。summary 为退出码摘要文本。
@@ -177,9 +178,9 @@ export type ChatStreamEvent = {
   //   subagent 的 per-turn 事件名;launchMessageId 是发起此 subagent 的 assistant
   //   消息 id（已在 transcript 中）;toolUseId 是对应的外层 Agent tool_use id。
   //   前端只调 openStream 把活动流绑到发起消息，不插入新消息行，不翻 running。
-  // autonomous_finished — 自主轮 / 后台 subagent 活动轮收尾时经会话级流补发的终态兜底;
-  //   launchMessageId 是该轮收尾的 assistant / 发起消息 id。会话级流常驻订阅、无
-  //   subscribe-after-emit race,前端据此兜底 finishStream 漏掉 per-turn done 的 orphan 流。
+  // autonomous_finished — 后台 subagent 活动收尾时经会话级流补发的收尾兜底;launchMessageId
+  //   是发起消息 id。会话级流常驻订阅、无 subscribe-after-emit race,前端据此兜底 finishStream
+  //   漏掉 done 的 orphan 流。一轮的终态走应用级的 TURN_END_EVENT。
   stream?: string;
   trigger?: string;
   completedTask?: { toolUseId: string; status: string; summary?: string };
@@ -201,6 +202,17 @@ export type ChatStreamEvent = {
   caughtUpCount?: number;
   pendingDecisions?: number;
 };
+
+/**
+ * TurnEndEvent 镜像后端 chat_svc.ChatTurnEnd，经应用级事件 TURN_END_EVENT 推上来
+ * （后端 turn_end_event.go 有完整说明）：
+ *   - 带 launchMessageId：那一轮结束了，kind 是它的终态（done / error / aborted）。
+ *   - 不带：一轮没能开跑、什么都没保存，userMessages 是没存下来的那条消息。
+ */
+export type TurnEndEvent = ChatStreamEvent & { sessionId: number };
+
+/** 与后端 chat_svc.TurnEndEvent 同名。 */
+export const TURN_END_EVENT = "chat:turn-end";
 
 export function useChatStream(
   stream: string | null,

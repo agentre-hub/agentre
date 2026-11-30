@@ -168,7 +168,7 @@ func TestSessionSettingNotice_GivenMidTurnSwitch_WhenTurnFails_ThenNoticeIsRelea
 	_, _ = deps.svc.publishPeerMessageFrames(ctx, 41, failing, false)
 
 	running := sess
-	deps.svc.failTurn(ctx, &running, failing, StreamName(41, failing.ID), assert.AnError)
+	deps.svc.failTurn(ctx, &running, nil, failing, StreamName(41, failing.ID), assert.AnError)
 
 	want := []string{"user:first", "thinking", "tool", "notice", "done"}
 	var got []string

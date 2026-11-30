@@ -1,6 +1,11 @@
 import * as React from "react";
 import { useShallow } from "zustand/react/shallow";
 
+import {
+  TURN_END_EVENT,
+  type ChatStreamEvent,
+  type TurnEndEvent,
+} from "@/hooks/use-chat-stream";
 import { clientLog } from "@/lib/client-log";
 import {
   streamForMessage,
@@ -8,13 +13,14 @@ import {
 } from "@/stores/chat-streams-store";
 import { useSessionConnStore } from "@/stores/session-conn-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
+import { reloadSidebarSources } from "@/stores/sidebar-reload";
 
 import { isResolvedAskState } from "./ask-event-state";
+import { textOfChatMessage } from "./chat-panel/optimistic";
 import { openCatchUpWindow, recordCatchUp } from "./chat-panel-catchup-state";
 import { StreamSubscriber } from "./stream-subscriber";
 
 import type { chat_svc } from "../../../wailsjs/go/models";
-import type { ChatStreamEvent } from "@/hooks/use-chat-stream";
 import type { AgentStatus } from "@/stores/types";
 
 // ChatStreamsHost 是「无 DOM 的全局订阅器」。挂在 App 顶层、Routes 同级,
@@ -416,8 +422,32 @@ export function ChatStreamsHost(): React.ReactElement | null {
       {liveSessionIds.map((sessionId) => (
         <SessionConnSubscriber key={sessionId} sessionId={sessionId} />
       ))}
+      <StreamSubscriber
+        streamName={TURN_END_EVENT}
+        onEvent={(ev) => onTurnEnd(ev as TurnEndEvent)}
+      />
     </>
   );
+}
+
+// onTurnEnd 处理应用级终态（后端 turn_end_event.go）。它常驻订阅、先于任何一轮，所以是终态的
+// 可靠通道：一轮自己的流要等拿到流名、渲染之后才订阅得上，一开始就失败的一轮在那之前已经发完。
+function onTurnEnd(ev: TurnEndEvent): void {
+  if (!ev.sessionId) return;
+  if (ev.launchMessageId) {
+    useChatStreamsStore.getState().endTurn(ev);
+  } else if (ev.kind === "error" && ev.error) {
+    // 没能开跑、什么都没保存：只记在内存里。
+    const message = ev.userMessages?.[0];
+    useSessionStatusStore.getState().noteUnsavedTurn(ev.sessionId, {
+      text: message ? textOfChatMessage(message) : "",
+      imageCount: (message?.blocks ?? []).filter((b) => b.type === "image")
+        .length,
+      error: ev.error,
+    });
+  }
+  // 出错的会话可能没有打开、也可能是别处刚建的，列表里还没有它。
+  if (ev.kind === "error") reloadSidebarSources();
 }
 
 // SessionConnSubscriber 订阅一个会话的连接态流 "chat:conn:<sessionId>"

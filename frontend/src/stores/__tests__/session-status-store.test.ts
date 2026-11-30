@@ -277,4 +277,20 @@ describe("session-status-store", () => {
     expect(ref2).not.toBe(ref1);
     expect(ref2?.bgRunning).toBe(true);
   });
+
+  it("Given an unsaved turn is shown, When the row changes to waiting and the notice is dismissed, Then the row's current status is shown, not the one from before", () => {
+    const s = useSessionStatusStore.getState();
+    s.upsert(5, { agentStatus: "idle", needsAttention: false });
+    s.noteUnsavedTurn(5, { text: "hi", imageCount: 0, error: "no device" });
+    expect(useSessionStatusStore.getState().statuses.get(5)?.agentStatus).toBe(
+      "error",
+    );
+
+    s.upsert(5, { agentStatus: "waiting", needsAttention: true });
+    s.clearUnsavedTurn(5);
+
+    expect(useSessionStatusStore.getState().statuses.get(5)?.agentStatus).toBe(
+      "waiting",
+    );
+  });
 });

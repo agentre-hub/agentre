@@ -974,6 +974,8 @@ func (s *chatSvc) GetLaunchCommand(ctx context.Context, req *LaunchCommandReques
 
 type sendOptions struct {
 	allowPlanWaiting bool
+	// checkBackend 在解析出已有会话这一轮的后端之后、占用轮次之前再核对一次;交回错误则不起轮。
+	checkBackend func(ctx context.Context, be *agent_backend_entity.AgentBackend) error
 }
 
 func (s *chatSvc) Send(ctx context.Context, req *SendRequest) (*SendResponse, error) {
@@ -1050,7 +1052,7 @@ type chatGoalHost struct{ s *chatSvc }
 // 编译期确认适配器满足端口。
 var _ goal.Host = chatGoalHost{}
 
-func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) (*SendResponse, error) {
+func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) (_ *SendResponse, err error) {
 	if req == nil {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -1074,10 +1076,25 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 
 	var (
 		sess          *chat_entity.Session
+		gate          *sessionTurnGate
 		targetAgentID = req.AgentID
+		userBlocks    = userBlocksForSend(text, imageBlocks)
+		extras        = turnExtras{peerSource: req.peerSource, emitTurnStartedBypass: req.EmitTurnStartedBypass}
 	)
+	// 交给 startTurn 之后,没能开跑的通知与轮次锁都归它。
+	handedOver := false
+	defer func() {
+		if handedOver {
+			return
+		}
+		if err != nil {
+			s.announceTurnRefused(ctx, sess, userBlocks, extras, err)
+		}
+		if gate != nil {
+			gate.lock.Unlock()
+		}
+	}()
 	if req.SessionID > 0 {
-		var err error
 		sess, err = chat_repo.Session().Find(ctx, req.SessionID)
 		if err != nil {
 			return nil, operationFailedWithCause(ctx, err)
@@ -1101,10 +1118,12 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 		a    *agent_entity.Agent
 		be   *agent_backend_entity.AgentBackend
 		prov *llm_provider_entity.LLMProvider
-		pin  *turnPin
 	)
 	if sess != nil {
-		a, be, prov, pin, err = s.resolveTurn(ctx, sess, targetAgentID, pickProjectID, turnPick{})
+		a, be, prov, extras.pin, err = s.resolveTurn(ctx, sess, targetAgentID, pickProjectID, turnPick{})
+		if err == nil && opts.checkBackend != nil {
+			err = opts.checkBackend(ctx, be)
+		}
 	} else {
 		// 新会话第一轮的手动选择（设备、「这次改用」的引擎配置）只在这里起作用；钉住随下面
 		// 建会话行一起写入。
@@ -1112,27 +1131,16 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 		if perr != nil {
 			return nil, perr
 		}
-		a, be, prov, pin, err = s.resolveTurn(ctx, nil, targetAgentID, pickProjectID, pick)
+		a, be, prov, extras.pin, err = s.resolveTurn(ctx, nil, targetAgentID, pickProjectID, pick)
 	}
 	if err != nil {
 		return nil, err
 	}
-	var (
-		gate       *sessionTurnGate
-		permission requestedPermission
-	)
-	gateOwned := false
 	if req.SessionID > 0 {
 		gate, err = s.acquireTurnGate(ctx, sess, be)
 		if err != nil {
 			return nil, err
 		}
-		gateOwned = true
-		defer func() {
-			if gateOwned {
-				gate.lock.Unlock()
-			}
-		}()
 	}
 	// 指向本机指纹的档（R13 认领后本机 backend 的 DeviceID == 本机指纹）按本机处理：
 	// 图片能力校验同样适用于它——它跑在本地 runtime 上，缺 CapImageInput 时也该早退
@@ -1203,7 +1211,7 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 			// 对端铸的号(R17)原样落库;本地发起时为空,由 chat_repo.Create 铸一个新的。
 			ConversationID: req.conversationID,
 		}
-		if err := s.createPinnedSession(ctx, sess, pin); err != nil {
+		if err := s.createPinnedSession(ctx, sess, extras.pin); err != nil {
 			return nil, err
 		}
 	} else {
@@ -1211,17 +1219,15 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 		if err != nil {
 			return nil, err
 		}
-		permission = requestedPermission{mode: req.PermissionMode, allowWaiting: planWaiting}
+		extras.permission = requestedPermission{mode: req.PermissionMode, allowWaiting: planWaiting}
 	}
 
 	// 已有会话：会话 provider_key 优先于 agent 绑定解析（决策 3）；所选供应商缺失/停用/
 	// 不兼容 → 回退 agent 绑定并追加一条持久 notice（决策 8）。新建会话已在校验后落库,
 	// 无需再走覆盖。
 	// 远端 backend 不走这里：会话 provider 随 wire 透传由 daemon 自解（决策 9, task 2）。
-	var providerFallbackNotice *blocks.NoticeBlock
 	if req.SessionID > 0 {
-		var err error
-		prov, providerFallbackNotice, err = s.resolveSessionProvider(ctx, sess, be, prov)
+		prov, extras.providerFallbackNotice, err = s.resolveSessionProvider(ctx, sess, be, prov)
 		if err != nil {
 			return nil, err
 		}
@@ -1230,15 +1236,9 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 	var prelocked *trylockMutex
 	if gate != nil {
 		prelocked = gate.lock
-		gateOwned = false
 	}
-	return s.startTurn(ctx, sess, a, be, prov, userBlocksForSend(text, imageBlocks), nil /*preTxHook*/, nil /*replacement*/, "" /*forkAnchor*/, turnExtras{
-		peerSource:             req.peerSource,
-		emitTurnStartedBypass:  req.EmitTurnStartedBypass,
-		providerFallbackNotice: providerFallbackNotice,
-		pin:                    pin,
-		permission:             permission,
-	}, prelocked)
+	handedOver = true
+	return s.startTurn(ctx, sess, a, be, prov, userBlocks, nil /*preTxHook*/, nil /*replacement*/, "" /*forkAnchor*/, extras, prelocked)
 }
 
 // sendTurnPick 把新会话请求里的手动选择（设备 / 这次改用的引擎配置）翻成 turnPick。
@@ -2296,26 +2296,21 @@ func (s *chatSvc) startTurn(
 		extras:      extras,
 		lock:        lock,
 	}
-	if err := ts.buildMessages(ctx); err != nil {
-		return nil, err
-	}
-	if err := ts.settleSession(ctx); err != nil {
-		return nil, err
-	}
-	if err := ts.piPreflight(ctx); err != nil {
-		return nil, err
-	}
-	if err := ts.persistTurnMessages(ctx); err != nil {
-		return nil, err
-	}
-	if err := ts.startPreparedRun(ctx); err != nil {
+	if err := ts.open(ctx); err != nil {
+		s.announceTurnRefused(ctx, sess, userBlocks, extras, err)
+		lock.Unlock()
 		return nil, err
 	}
 	stream := StreamName(ts.sess.ID, ts.assistantMsg.ID)
 
 	ts.emitTurnStarted(ctx, stream)
 
-	ts.dispatchTurn(ctx, stream)
+	if ts.savedFailure != nil {
+		s.failTurn(ctx, sess, ts.userMsg, ts.assistantMsg, stream, ts.savedFailure)
+		lock.Unlock()
+	} else {
+		ts.dispatchTurn(ctx, stream)
+	}
 
 	return &SendResponse{
 		SessionID:          ts.sess.ID,
@@ -2907,10 +2902,10 @@ func (s *chatSvc) runTurn(
 		prepared, err = s.prepareTurnRun(ctx, sess, a, be, prov, userMsg, assistantMsg, forkAnchor, compact, false)
 		if err != nil {
 			if errors.Is(err, errTurnAbortedBeforeStream) {
-				s.abortTurnBeforeStream(ctx, sess, assistantMsg, stream)
+				s.abortTurnBeforeStream(ctx, sess, userMsg, assistantMsg, stream)
 				return
 			}
-			s.failTurn(ctx, sess, assistantMsg, stream, err)
+			s.failTurn(ctx, sess, userMsg, assistantMsg, stream, err)
 			return
 		}
 	}

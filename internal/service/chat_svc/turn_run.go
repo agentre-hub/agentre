@@ -678,7 +678,7 @@ func (t *turnRun) finalize(ctx context.Context) {
 			}
 			if _, ok := t.runner.(agentruntime.CLIModelSetter); ok {
 				if err := refreshCLIModelChoice(finalCtx, t.sess); err != nil {
-					t.svc.failTurn(finalCtx, t.sess, nextAssistant, t.stream, err)
+					t.svc.failTurn(finalCtx, t.sess, nil, nextAssistant, t.stream, err)
 					return
 				}
 				base := t.prov
@@ -687,7 +687,7 @@ func (t *turnRun) finalize(ctx context.Context) {
 				}
 				nextProv, notice, err := t.svc.resolveSessionProvider(finalCtx, t.sess, t.be, base)
 				if err != nil {
-					t.svc.failTurn(finalCtx, t.sess, nextAssistant, t.stream, err)
+					t.svc.failTurn(finalCtx, t.sess, nil, nextAssistant, t.stream, err)
 					return
 				}
 				t.prov, t.extras.providerFallbackNotice = nextProv, notice
@@ -741,25 +741,17 @@ func (t *turnRun) finalize(ctx context.Context) {
 		})
 	}
 
-	final := chatMessageForEvent(t.sess, t.assistantMsg)
+	end := ChatStreamEvent{Kind: StreamDone}
 	switch {
-	case anchorPersistErr != nil:
-		t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{
-			Kind:    StreamError,
-			Error:   stopErr.Error(),
-			Message: final,
-		})
-	case aborted:
-		t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{Kind: StreamAborted, Message: final})
+	case aborted && anchorPersistErr == nil:
+		end.Kind = StreamAborted
 	case stopErr != nil:
-		t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{
-			Kind:    StreamError,
-			Error:   stopErr.Error(),
-			Message: final,
-		})
-	default:
-		t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{Kind: StreamDone, Message: final})
+		end.Kind, end.Error = StreamError, stopErr.Error()
 	}
+	terminal := end
+	terminal.Message = chatMessageForEvent(t.sess, t.assistantMsg)
+	t.svc.emitter.Emit(finalCtx, t.stream, terminal)
+	t.svc.announceTurnEnd(finalCtx, t.sess, t.assistantMsg, t.stream, end)
 	// turn 正常收尾(含 abort)的唯一终态回灌点。错误路径走 failTurn 后 return,
 	// 自动接续路径在递归 runTurn 的 finalize 回灌(本帧 len(pending)>0 已提前 return)。
 	t.svc.publishTurnResult(t.sess.ID, TurnResult{

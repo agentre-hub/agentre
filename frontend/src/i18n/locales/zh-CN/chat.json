@@ -329,6 +329,12 @@
       "retry": "重试发送",
       "discard": "放弃草稿"
     },
+    "unsavedTurn": {
+      "text": "别处发来的一条消息没有保存，这一轮没有开始：{{msg}}",
+      "images": "{{count}} 张图片",
+      "images_one": "{{count}} 张图片",
+      "images_other": "{{count}} 张图片"
+    },
     "loading": {
       "aria": "正在加载会话…"
     },

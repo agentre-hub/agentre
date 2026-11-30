@@ -17,7 +17,8 @@ import {
 } from "./commands";
 import type { SetChatPanelNotice } from "./notice";
 import {
-  markSessionRunning,
+  beginTurn,
+  mergeTurnRows,
   optimisticAssistantPlaceholder,
   optimisticUser,
 } from "./optimistic";
@@ -276,16 +277,19 @@ function useChatActions({
         recordDraftTarget();
         onSessionCreated?.(resp.sessionId, agentId);
       }
-      setMessages((prev) => [
-        ...prev,
-        optimisticUser(resp.userMessageId, resp.sessionId, text, images),
-        optimisticAssistantPlaceholder(resp.assistantMessageId, resp.sessionId),
-      ]);
+      setMessages((prev) =>
+        mergeTurnRows(prev, [
+          optimisticUser(resp.userMessageId, resp.sessionId, text, images),
+          optimisticAssistantPlaceholder(
+            resp.assistantMessageId,
+            resp.sessionId,
+          ),
+        ]),
+      );
       // 乐观写 running: 后端 Send 已把 sess.AgentStatus="running" 落库, 但 turn
       // 起手没 emit session_status 事件, tab / 详情 toolbar 单纯读 store 会停在
       // 上一轮的 idle。这里同步翻成 running, 让所有订阅者一帧内看到运行态。
-      markSessionRunning(resp.sessionId);
-      openStream({
+      beginTurn(openStream, {
         name: resp.stream,
         sessionId: resp.sessionId,
         assistantMessageId: resp.assistantMessageId,
@@ -334,18 +338,15 @@ function useChatActions({
     try {
       followTranscriptBottom();
       const resp = await CompactChatSession({ sessionId: sid });
-      setMessages((prev) => {
-        if (prev.some((m) => m.id === resp.assistantMessageId)) return prev;
-        return [
-          ...prev,
+      setMessages((prev) =>
+        mergeTurnRows(prev, [
           optimisticAssistantPlaceholder(
             resp.assistantMessageId,
             resp.sessionId,
           ),
-        ];
-      });
-      markSessionRunning(resp.sessionId);
-      openStream({
+        ]),
+      );
+      beginTurn(openStream, {
         name: resp.stream,
         sessionId: resp.sessionId,
         assistantMessageId: resp.assistantMessageId,

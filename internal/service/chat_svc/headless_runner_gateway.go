@@ -21,9 +21,28 @@ type HeadlessRunnerGateway interface {
 	SessionProjectID(ctx context.Context, sessionID int64) (int64, error)
 }
 
+// headlessRunner 是交给无头运行方的实现:它们起的轮没有界面在看 —— 界面只能从会话级旁路拿到
+// 这一轮(见 SendRequest.EmitTurnStartedBypass)。这件事由端口决定,不看调用方怎么填。
+type headlessRunner struct{ ChatSvc }
+
+func (r headlessRunner) Send(ctx context.Context, req *SendRequest) (*SendResponse, error) {
+	if req != nil {
+		out := *req
+		out.EmitTurnStartedBypass = true
+		req = &out
+	}
+	return r.ChatSvc.Send(ctx, req)
+}
+
 // HeadlessRunnerSvcGateway 生产用无头运行端口实现(供 ctl_svc / subagent_svc bootstrap
-// 接线)。Chat() 直接满足这套方法集,所以这里只是取当前单例。
+// 接线),取的是当前单例。
 //
-// 调用方必须把接线放在 RegisterChat 之后(app.go registerChatService):RegisterChat
-// 之前 Chat() 为 nil,拿到的端口会在调用时 panic。
-func HeadlessRunnerSvcGateway() HeadlessRunnerGateway { return Chat() }
+// 调用方必须把接线放在 RegisterChat 之后(app.go registerChatService):在那之前 Chat() 为
+// nil,交回的端口也是 nil。
+func HeadlessRunnerSvcGateway() HeadlessRunnerGateway {
+	chat := Chat()
+	if chat == nil {
+		return nil
+	}
+	return headlessRunner{ChatSvc: chat}
+}

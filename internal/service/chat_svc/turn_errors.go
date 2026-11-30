@@ -216,7 +216,10 @@ func persistUnstreamedAssistant(ctx context.Context, msg *chat_entity.Message) e
 	return transcript_repo.Message().UpsertBlocks(ctx, msg, nil, -1)
 }
 
-func (s *chatSvc) failTurn(ctx context.Context, sess *chat_entity.Session, msg *chat_entity.Message, stream string, err error) {
+// userMsg 见 emitUnstreamedTurnEnd。
+func (s *chatSvc) failTurn(
+	ctx context.Context, sess *chat_entity.Session, userMsg, msg *chat_entity.Message, stream string, err error,
+) {
 	// 一次落地点收所有 turn 级别错误(selectRunner / sessionCwd / runner.Run /
 	// stream loop streamStopErr 等),给运维保留安全分类与定位 ID；完整错误仅继续走
 	// 既有前端 StreamError 与持久化 ErrorText 边界。
@@ -248,9 +251,6 @@ func (s *chatSvc) failTurn(ctx context.Context, sess *chat_entity.Session, msg *
 	// 行已落成 error,终态帧随后发出。
 	s.peerTurnSettled(finalCtx, sess.ID, stream)
 	s.publishPeerTurnEnded(sess.ID, msg, err)
-	// session_status 必须先于 StreamError emit:前端 chat-streams-host 收到 error
-	// 立刻 finishStream 删 LiveStream entry → StreamSubscriber 紧接着 unmount,后到
-	// 的 session_status 永远收不到。后台 session 出错时只靠 bumpDone 不会翻 tab 红点。
 	logger.Ctx(finalCtx).Info("chat_svc: session_status emit",
 		zap.Int64("sessionId", sess.ID),
 		zap.Int64("assistantMsgId", msg.ID),
@@ -258,19 +258,7 @@ func (s *chatSvc) failTurn(ctx context.Context, sess *chat_entity.Session, msg *
 		zap.String("agentStatus", sess.AgentStatus),
 		zap.Bool("needsAttention", sess.NeedsAttention),
 		zap.String("source", "failTurn"))
-	s.emitter.Emit(finalCtx, stream, ChatStreamEvent{
-		Kind: StreamSessionStatus,
-		SessionStatus: &ChatSessionStatusPatch{
-			AgentStatus:    sess.AgentStatus,
-			NeedsAttention: sess.NeedsAttention,
-			BgRunning:      s.bgRunningActive(sess.ID),
-		},
-	})
-	s.emitter.Emit(finalCtx, stream, ChatStreamEvent{
-		Kind:    StreamError,
-		Error:   err.Error(),
-		Message: chatMessageForEvent(sess, msg),
-	})
+	s.emitUnstreamedTurnEnd(finalCtx, sess, userMsg, msg, stream, ChatStreamEvent{Kind: StreamError, Error: err.Error()})
 	// 错误路径的唯一终态回灌点。failTurn 直线到此(无内部 early return),尾端单点
 	// publish 即覆盖全部退出路径;与 finalize 互斥(调用方 failTurn 后立即 return)。
 	s.publishTurnResult(sess.ID, TurnResult{
@@ -303,7 +291,9 @@ func (s *chatSvc) turnAbortedByUser(sessionID int64, err error) bool {
 // 还没注册 activeTurn(OpenClaw 要先跟网关握手),既没有流也没有产出,但会话已经是
 // running —— 必须在这里落回 idle,否则侧栏一直转圈、且只有重启 app 才洗得掉。
 // 与流式中途 abort 对齐:发 StreamAborted 而不是 StreamError,不写 ErrorText。
-func (s *chatSvc) abortTurnBeforeStream(ctx context.Context, sess *chat_entity.Session, msg *chat_entity.Message, stream string) {
+func (s *chatSvc) abortTurnBeforeStream(
+	ctx context.Context, sess *chat_entity.Session, userMsg, msg *chat_entity.Message, stream string,
+) {
 	finalCtx := context.WithoutCancel(ctx)
 	logger.Ctx(finalCtx).Info("chat_svc: turn aborted before stream started",
 		zap.Int64("sessionId", sess.ID),
@@ -321,18 +311,7 @@ func (s *chatSvc) abortTurnBeforeStream(ctx context.Context, sess *chat_entity.S
 	}
 	s.peerTurnSettled(finalCtx, sess.ID, stream)
 	s.publishPeerTurnEnded(sess.ID, msg, agentruntime.ErrAborted)
-	s.emitter.Emit(finalCtx, stream, ChatStreamEvent{
-		Kind: StreamSessionStatus,
-		SessionStatus: &ChatSessionStatusPatch{
-			AgentStatus:    sess.AgentStatus,
-			NeedsAttention: sess.NeedsAttention,
-			BgRunning:      s.bgRunningActive(sess.ID),
-		},
-	})
-	s.emitter.Emit(finalCtx, stream, ChatStreamEvent{
-		Kind:    StreamAborted,
-		Message: chatMessageForEvent(sess, msg),
-	})
+	s.emitUnstreamedTurnEnd(finalCtx, sess, userMsg, msg, stream, ChatStreamEvent{Kind: StreamAborted})
 	s.publishTurnResult(sess.ID, TurnResult{
 		SessionID:          sess.ID,
 		AssistantMessageID: msg.ID,

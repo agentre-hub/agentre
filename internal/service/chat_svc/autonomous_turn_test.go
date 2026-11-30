@@ -225,30 +225,24 @@ func TestDriveAutonomousTurn_PersistsPureAssistantTurn(t *testing.T) {
 			assert.Less(t, idleIdx, doneIdx, "自主轮 idle 必须先于 StreamDone")
 		})
 
-		convey.Convey("会话级流补发 StreamAutonomousFinished 兜底(带收尾 assistant 消息 id)", func() {
-			var (
-				finIdx, closedIdx = -1, -1
-				finLaunch         int64
-				finName           string
-			)
+		convey.Convey("per-turn 终态之后补一条应用级终态(带收尾 assistant 消息 id 与会话状态)", func() {
+			endIdx, closedIdx := -1, -1
 			for i, ev := range m.events {
-				p, ok := ev.Payload.(chat_svc.ChatStreamEvent)
-				if !ok {
-					continue
+				if ev.Name == "chat:turn-end" {
+					endIdx = i
 				}
-				if p.Kind == chat_svc.StreamAutonomousFinished {
-					finIdx = i
-					finLaunch = p.LaunchMessageID
-					finName = ev.Name
-				}
-				if p.Kind == chat_svc.StreamClosed {
+				if p, ok := ev.Payload.(chat_svc.ChatStreamEvent); ok && p.Kind == chat_svc.StreamClosed {
 					closedIdx = i
 				}
 			}
-			require.GreaterOrEqual(t, finIdx, 0, "自主轮收尾缺 StreamAutonomousFinished")
-			assert.Equal(t, chat_svc.AutonomousStreamName(100), finName, "兜底终态必须走会话级流")
-			assert.Equal(t, int64(2001), finLaunch, "应携带收尾 assistant 消息 id")
-			assert.Greater(t, finIdx, closedIdx, "兜底终态在 per-turn StreamClosed 之后补发")
+			assert.Greater(t, endIdx, closedIdx, "应用级终态在 per-turn StreamClosed 之后")
+			ends := turnEnds(t, m)
+			require.Len(t, ends, 1)
+			assert.Equal(t, "done", ends[0]["kind"])
+			assert.EqualValues(t, 100, ends[0]["sessionId"])
+			assert.EqualValues(t, 2001, ends[0]["launchMessageId"])
+			assert.Equal(t, chat_svc.StreamName(100, 2001), ends[0]["stream"])
+			assert.Equal(t, "idle", ends[0]["sessionStatus"].(map[string]any)["agentStatus"])
 		})
 	})
 }
@@ -375,6 +369,14 @@ func TestDriveAutonomousTurn_TruncatedTurn_PersistsTerminatedNotCompleted(t *tes
 			}
 			assert.True(t, sawErr, "被打断的自主轮收尾必须 emit StreamError")
 			assert.False(t, sawDone, "被打断的一轮不是正常完成,不得 emit StreamDone")
+		})
+
+		convey.Convey("应用级终态同样是出错,不是 done", func() {
+			ends := turnEnds(t, m)
+			require.Len(t, ends, 1)
+			assert.Equal(t, "error", ends[0]["kind"])
+			assert.Equal(t, final.ErrorText, ends[0]["error"])
+			assert.Equal(t, "error", ends[0]["sessionStatus"].(map[string]any)["agentStatus"])
 		})
 	})
 }
@@ -1803,6 +1805,7 @@ func TestDriveAutonomousTurn_GivenCatchUpFramesOnlyRewritingAnEarlierAgrctlCard_
 	for _, fin := range c.events(chat_svc.StreamAutonomousFinished) {
 		assert.Equal(t, int64(6300), fin.LaunchMessageID, "只有原消息里那张卡的活动收尾,没有别的回合")
 	}
+	assert.Empty(t, turnEnds(t, c.m), "没有开过一轮,也就没有一轮的终态")
 }
 
 // Given 同一场景,When 卡片改写帧之后又来了一段真正属于这一轮的正文,

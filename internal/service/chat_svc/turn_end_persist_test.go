@@ -343,10 +343,10 @@ func TestFailAndAbortBeforeStream_WriteMetadataOnly(t *testing.T) {
 		run  func(s *chatSvc, ctx context.Context, sess *chat_entity.Session, msg *chat_entity.Message)
 	}{
 		{"failTurn", func(s *chatSvc, ctx context.Context, sess *chat_entity.Session, msg *chat_entity.Message) {
-			s.failTurn(ctx, sess, msg, "chat:100:9001", errors.New("boom"))
+			s.failTurn(ctx, sess, nil, msg, "chat:100:9001", errors.New("boom"))
 		}},
 		{"abortTurnBeforeStream", func(s *chatSvc, ctx context.Context, sess *chat_entity.Session, msg *chat_entity.Message) {
-			s.abortTurnBeforeStream(ctx, sess, msg, "chat:100:9001")
+			s.abortTurnBeforeStream(ctx, sess, nil, msg, "chat:100:9001")
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -375,11 +375,11 @@ func TestFailAndAbortBeforeStream_GivenPersistFails_ThenLogsErrorWithSessionAndA
 	}{
 		{"failTurn", "chat_svc.failTurn: persist error text failed",
 			func(s *chatSvc, ctx context.Context, sess *chat_entity.Session, msg *chat_entity.Message) {
-				s.failTurn(ctx, sess, msg, "chat:100:9001", errors.New("boom"))
+				s.failTurn(ctx, sess, nil, msg, "chat:100:9001", errors.New("boom"))
 			}},
 		{"abortTurnBeforeStream", "chat_svc.abortTurnBeforeStream: persist message failed",
 			func(s *chatSvc, ctx context.Context, sess *chat_entity.Session, msg *chat_entity.Message) {
-				s.abortTurnBeforeStream(ctx, sess, msg, "chat:100:9001")
+				s.abortTurnBeforeStream(ctx, sess, nil, msg, "chat:100:9001")
 			}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

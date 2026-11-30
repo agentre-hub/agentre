@@ -110,15 +110,6 @@ func (s *chatSvc) RunPeerSession(ctx context.Context, params wire.RunParams, sou
 	if session == nil {
 		return s.runFreshPeerSession(ctx, params, source, userBlocks)
 	}
-	_, backend, _, err := s.resolveAgentBackend(ctx, session, session.AgentID, session.ProjectID)
-	if err != nil {
-		return nil, err
-	}
-	if backendTargetsRemote(backend) {
-		if err := s.preflightPeerRemoteExecution(ctx, backend); err != nil {
-			return nil, err
-		}
-	}
 	return s.send(ctx, &SendRequest{
 		SessionID:             session.ID,
 		Text:                  params.UserText,
@@ -126,7 +117,7 @@ func (s *chatSvc) RunPeerSession(ctx context.Context, params wire.RunParams, sou
 		EmitTurnStartedBypass: true,
 		peerSource:            source.messageSource(),
 		peerBlocks:            userBlocks,
-	}, sendOptions{})
+	}, sendOptions{checkBackend: s.preflightPeerRemoteExecution})
 }
 
 // runFreshPeerSession 在桌面端上为远端对端新建一条会话并跑首轮（R17）。对端只携带
@@ -205,7 +196,11 @@ func resolvePeerProjectID(ctx context.Context, cwd string) (int64, error) {
 	return 0, fmt.Errorf("%w: project cwd %q", ErrPeerProjectNotFound, cwd)
 }
 
+// preflightPeerRemoteExecution 在对端续轮之前确认远端执行设备连得上;在本机跑的不用看。
 func (s *chatSvc) preflightPeerRemoteExecution(ctx context.Context, backend *agent_backend_entity.AgentBackend) error {
+	if !backendTargetsRemote(backend) {
+		return nil
+	}
 	_, release, err := s.probeRunner(ctx, backend)
 	if err == nil {
 		release()
@@ -213,7 +208,7 @@ func (s *chatSvc) preflightPeerRemoteExecution(ctx context.Context, backend *age
 	}
 	var httpErr *httputils.Error
 	if errors.As(err, &httpErr) && (httpErr.Code == code.RemoteRunnerDialFailed || httpErr.Code == code.AgentBackendInvalidDevice) {
-		return fmt.Errorf("%w: %v", ErrPeerExecutionUnavailable, err)
+		return fmt.Errorf("%w: %w", ErrPeerExecutionUnavailable, err)
 	}
 	return err
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
@@ -153,6 +154,8 @@ type sessionPinEnv struct {
 	messages []*chat_entity.Message
 	// pinErrs / createErrs 依次让接下来的 PinSession / Create 失败；用完即恢复正常。
 	pinErrs, createErrs []error
+	// createMessageErr 让写消息行失败。
+	createMessageErr error
 	// beforePin 在下一次 PinSession 落到「库」之前跑一次（持锁），模拟并发的另一个写入方。
 	beforePin func()
 	// created 是每次建行那一刻的会话实体；pinned 是走到 PinSession 的写入（含失败的）。
@@ -353,6 +356,9 @@ func (env *sessionPinEnv) stubMessages() {
 	repo.Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, msg *chat_entity.Message) error {
 		env.mu.Lock()
 		defer env.mu.Unlock()
+		if env.createMessageErr != nil {
+			return env.createMessageErr
+		}
 		env.nextID++
 		msg.ID = env.nextID
 		cp := *msg
@@ -376,7 +382,17 @@ func (env *sessionPinEnv) stubMessages() {
 	repo.List(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
 	repo.FillBlocks(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 	repo.Update(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-	repo.UpsertBlocks(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	repo.UpsertBlocks(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, msg *chat_entity.Message, _ []*transcript_entity.MessageBlock, _ int) error {
+			env.mu.Lock()
+			defer env.mu.Unlock()
+			for _, row := range env.messages {
+				if row.ID == msg.ID {
+					row.ErrorText = msg.ErrorText
+				}
+			}
+			return nil
+		}).AnyTimes()
 	repo.LatestAssistant(gomock.Any(), gomock.Any()).DoAndReturn(func(context.Context, int64) (*chat_entity.Message, error) {
 		return env.latest, nil
 	}).AnyTimes()
@@ -474,6 +490,12 @@ func requirePinFailed(t *testing.T, err error) {
 // requireNothingLeft 断言没钉上的那一次什么都没留下：会话行与 before 一字不差，没有消息、
 // 没删历史、没进过 runtime、没借过远端连接、没发事件，也没有占着的轮次锁与取消入口。
 func (env *sessionPinEnv) requireNothingLeft(before chat_entity.Session) {
+	env.t.Helper()
+	env.requireNothingLeftBut(before, nil)
+}
+
+// requireNothingLeftBut 同上，但允许发过这几条事件（别处发起的一轮没能开跑时的那一条通知）。
+func (env *sessionPinEnv) requireNothingLeftBut(before chat_entity.Session, events []string) {
 	t := env.t
 	t.Helper()
 	env.wait()
@@ -489,7 +511,7 @@ func (env *sessionPinEnv) requireNothingLeft(before chat_entity.Session) {
 	assert.Zero(t, env.deleted)
 	assert.Empty(t, env.borrowed, "没钉上就不借远端连接")
 	assert.Empty(t, env.execWrites)
-	assert.Empty(t, env.events)
+	assert.Equal(t, events, env.events)
 	_, active := env.svc.activeCancels.Load(before.ID)
 	assert.False(t, active)
 	lock := env.svc.lockFor(before.ID)
@@ -505,7 +527,9 @@ type turnEntry struct {
 	method string
 	// codex 为 true 时成员生效的是一份 Codex 配置。
 	codex bool
-	start func(env *sessionPinEnv) error
+	// announced 是没能开跑时发出去的事件：没有界面在看的发起方才有。
+	announced []string
+	start     func(env *sessionPinEnv) error
 }
 
 func existingSessionEntries() []turnEntry {
@@ -531,7 +555,7 @@ func existingSessionEntries() []turnEntry {
 			_, err := env.svc.SetGoal(env.ctx, &SetGoalRequest{SessionID: 900, Objective: &objective})
 			return err
 		}},
-		{name: "RunPeerSession", method: "Run", start: func(env *sessionPinEnv) error {
+		{name: "RunPeerSession", method: "Run", announced: []string{"chat:turn-end"}, start: func(env *sessionPinEnv) error {
 			_, err := env.svc.RunPeerSession(env.ctx, wire.RunParams{ConversationID: convID(900), UserText: "hi"},
 				PeerSessionSource{Device: "fp-web"})
 			return err
@@ -559,7 +583,7 @@ func TestFirstTurn_GivenThePinWriteFails_ThenNothingRunsAndARetryPinsFirst(t *te
 			env.pinErrs = []error{errPinWrite}
 
 			requirePinFailed(t, entry.start(env))
-			env.requireNothingLeft(before)
+			env.requireNothingLeftBut(before, entry.announced)
 			dispatched := len(env.dispatch.reqs)
 
 			require.NoError(t, entry.start(env))
@@ -676,7 +700,7 @@ func TestFirstTurn_GivenAConcurrentFirstTurnPinnedAnotherTarget_ThenTheLoserDoes
 			env.beforePin = func() { env.rows[900].EngineProfileID = 77 }
 
 			requirePinFailed(t, entry.start(env))
-			env.requireNothingLeft(won)
+			env.requireNothingLeftBut(won, entry.announced)
 			dispatched := len(env.dispatch.reqs)
 
 			require.NoError(t, entry.start(env))

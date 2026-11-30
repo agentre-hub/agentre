@@ -11,7 +11,13 @@
  * ListAgentSkillCommands，转录区换成按会话计数的桩。
  */
 
-import { act, fireEvent, render, renderHook } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -37,6 +43,7 @@ const appMocks = vi.hoisted(() => ({
   OpenSessionProcessPort: vi.fn(),
   GetChatGoal: vi.fn(),
   ListAgentSkillCommands: vi.fn().mockResolvedValue({ commands: [] }),
+  ListChatAgents: vi.fn().mockResolvedValue({ agents: [] }),
   ListLLMProviders: vi.fn().mockResolvedValue({ items: [] }),
   ListLLMModels: vi.fn().mockResolvedValue({ items: [] }),
   LoadChatSession: vi.fn().mockResolvedValue({}),
@@ -161,6 +168,7 @@ const EMPTY_TREE = vi.hoisted(() => ({
 }));
 vi.mock("@/hooks/use-project-tree", () => ({
   useProjectTree: () => EMPTY_TREE,
+  isProjectTreeCacheLoaded: () => false,
 }));
 
 vi.mock("@/hooks/use-cc-usage", () => ({
@@ -238,6 +246,7 @@ import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useChatStreamsStore } from "@/stores/chat-streams-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
 
+import { ChatStreamsHost } from "../../chat-streams-host";
 import { desktopLocalCommandsAccess } from "../../local-commands-access-desktop";
 import { desktopTerminalTransport } from "../../terminal/terminal-transport-desktop";
 import { ChatPanelHost } from "../chat-panel-host";
@@ -426,5 +435,124 @@ describe("ChatPanelHost 恢复 tab 按需挂载", () => {
       "running",
     );
     expect(useChatStreamsStore.getState().streams.get(B)?.has(3201)).toBe(true);
+  });
+});
+
+// 开跑前就失败的一轮（spec 2026-11-30）：落在 tab 上的那一半。转录与状态的竞态在
+// chat-panel/__tests__/turn-end.test.tsx。
+describe("ChatPanelHost 开跑前就失败的一轮", () => {
+  const A = 41;
+  const B = 42;
+
+  const initialStreams = useChatStreamsStore.getState();
+  beforeEach(() => {
+    probes.handlers.clear();
+    useChatStreamsStore.setState(initialStreams, true);
+    useSessionStatusStore.getState().__reset();
+  });
+
+  function renderHost() {
+    return render(
+      <>
+        <ChatPanelHost />
+        <ChatStreamsHost />
+      </>,
+      { wrapper: Host },
+    );
+  }
+
+  function refuse(sid: number) {
+    emit("chat:turn-end", {
+      sessionId: sid,
+      kind: "error",
+      error: "The session could not be saved\nsecond line",
+      userMessages: [
+        {
+          id: 0,
+          sessionId: sid,
+          role: "user",
+          blocks: [
+            { type: "text", text: "ship the release" },
+            { type: "image", image: { dataUrl: "data:image/png;base64,AA==" } },
+          ],
+        },
+      ],
+    });
+  }
+
+  it("Given 未挂载的后台 tab When 别处发起的一轮在前端订阅上之前就失败 Then tab 条显示出错，流已收口", async () => {
+    restoreTabs([A, B], A);
+    renderHost();
+    await settle();
+    const { result } = renderHook(() => useTabsView(), { wrapper: Host });
+
+    act(() => {
+      emit(`chat:autonomous:${B}`, {
+        kind: "autonomous_started",
+        stream: `chat:event:${B}:4201`,
+        assistantMessage: { id: 4201, sessionId: B, role: "assistant" },
+      });
+      emit("chat:turn-end", {
+        sessionId: B,
+        kind: "error",
+        error: "cannot start",
+        stream: `chat:event:${B}:4201`,
+        launchMessageId: 4201,
+        sessionStatus: { agentStatus: "error", needsAttention: false },
+      });
+    });
+    await settle();
+
+    expect(result.current.find((v) => v.sessionId === B)?.status).toBe("error");
+    expect(useChatStreamsStore.getState().streams.has(B)).toBe(false);
+  });
+
+  it("Given 打开着的会话 When 别处发起的一轮没能开跑（通知来两遍） Then 那句话与原因各显示一次、tab 为出错；关掉提示后 tab 回到空闲", async () => {
+    restoreTabs([A], A);
+    renderHost();
+    await settle();
+    const { result } = renderHook(() => useTabsView(), { wrapper: Host });
+
+    act(() => {
+      refuse(A);
+      refuse(A);
+    });
+    await settle();
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("The session could not be saved");
+    expect(alert).toHaveTextContent("second line");
+    expect(alert).toHaveTextContent("ship the release");
+    expect(alert).toHaveTextContent("1 image");
+    expect(screen.getAllByText(/ship the release/)).toHaveLength(1);
+    expect(result.current[0]?.status).toBe("error");
+
+    fireEvent.click(screen.getByRole("button", { name: "Close notice" }));
+    await settle();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(result.current[0]?.status).toBe("idle");
+  });
+
+  it("Given 未挂载的后台 tab 上有没能开跑的一轮 When 打开它 Then 显示同一条提示；页面重新加载之后就没有了", async () => {
+    restoreTabs([A, B], A);
+    const { unmount } = renderHost();
+    await settle();
+    act(() => refuse(B));
+    await settle();
+    expect(screen.queryByText(/ship the release/)).toBeNull();
+
+    act(() => useChatTabsStore.getState().setActive(`tab-${B}`));
+    await settle();
+    expect(screen.getAllByText(/ship the release/)).toHaveLength(1);
+
+    // 重新加载：内存里的 store 全部从头来，tab 从 localStorage 恢复。
+    unmount();
+    useChatStreamsStore.setState(initialStreams, true);
+    useSessionStatusStore.getState().__reset();
+    restoreTabs([A, B], B);
+    renderHost();
+    await settle();
+    expect(screen.queryByText(/ship the release/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

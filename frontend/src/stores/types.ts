@@ -35,6 +35,15 @@ export type SessionMetaSnapshot = {
   permissionModeAtLaunch?: string;
 };
 
+// UnsavedTurn: 别处发起、没能开跑、什么都没保存的一轮。只在内存里，页面重新加载就没有了。
+export type UnsavedTurn = {
+  text: string;
+  imageCount: number;
+  error: string;
+  /** 会话行此刻真正的状态：它没有因为这一轮变过，关掉提示后回到这里。 */
+  savedStatus: AgentStatus;
+};
+
 // SessionStatusPatch: session-status-store upsert 接受的入参类型。
 // 与 session-status-store.ts 的 SessionStatusPatch 对齐（不含 doneTick/lastDoneEvent）。
 export type SessionStatusPatch = {

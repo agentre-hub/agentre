@@ -329,6 +329,12 @@
       "retry": "Retry send",
       "discard": "Discard draft"
     },
+    "unsavedTurn": {
+      "text": "A message sent from elsewhere wasn't saved, and its turn didn't start: {{msg}}",
+      "images": "{{count}} images",
+      "images_one": "{{count}} image",
+      "images_other": "{{count}} images"
+    },
     "loading": {
       "aria": "Loading session…"
     },

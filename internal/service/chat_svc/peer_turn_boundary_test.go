@@ -131,7 +131,7 @@ func TestFailTurn_GivenAttachedPeer_ThenPeerSeesFailedTerminalFrameAfterTheRowSe
 
 	running := sess
 	failing := &chat_entity.Message{ID: 71, SessionID: 41, Role: "assistant", Seq: 2, BlocksJSON: "[]"}
-	deps.svc.failTurn(ctx, &running, failing, StreamName(41, failing.ID), errors.New("backend exploded"))
+	deps.svc.failTurn(ctx, &running, nil, failing, StreamName(41, failing.ID), errors.New("backend exploded"))
 
 	require.Eventually(t, func() bool { return len(notificationsOf(sub, wire.NotifyRunResultDone)) == 1 }, time.Second, time.Millisecond)
 	frame := notificationsOf(sub, wire.NotifyRunResultDone)[0].params.(wire.RunResultDoneFrame)
@@ -154,7 +154,7 @@ func TestAbortTurnBeforeStream_GivenAttachedPeer_ThenPeerSeesInterruptedTerminal
 
 	running := sess
 	msg := &chat_entity.Message{ID: 71, SessionID: 41, Role: "assistant", Seq: 2, BlocksJSON: "[]"}
-	deps.svc.abortTurnBeforeStream(ctx, &running, msg, StreamName(41, msg.ID))
+	deps.svc.abortTurnBeforeStream(ctx, &running, nil, msg, StreamName(41, msg.ID))
 
 	require.Eventually(t, func() bool { return len(notificationsOf(sub, wire.NotifyRunResultDone)) == 1 }, time.Second, time.Millisecond)
 	frame := notificationsOf(sub, wire.NotifyRunResultDone)[0].params.(wire.RunResultDoneFrame)
