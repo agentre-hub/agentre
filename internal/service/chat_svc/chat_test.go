@@ -19,6 +19,7 @@ import (
 	"github.com/cago-frame/agents/provider/providertest"
 	"github.com/cago-frame/cago/database/db"
 	"github.com/cago-frame/cago/pkg/consts"
+	"github.com/cago-frame/cago/pkg/gogo"
 	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/logger"
 	"github.com/cago-frame/cago/pkg/utils/httputils"
@@ -130,10 +131,31 @@ func (f *fakeChatGateway) URL() string {
 
 func (f *fakeChatGateway) Status() httpgateway.GatewayStatus { return f.status }
 
+// waitForBackgroundWork 等本用例启动的后台工作（整轮对话）全部收尾。
+//
+// 仓储是全局注册的：留到用例结束之后的那一轮会用到后面用例的 mock。那个用例若也刚好结束，
+// gomock 的 Fatalf 先把整个包标成失败再 panic，而 gogo.WithIgnorePanic 接住了它——结果是
+// 整个包 FAIL，却没有一条用例失败。所以每条用例都必须等自己的轮次跑完；超时就在这里点名。
+func waitForBackgroundWork(t *testing.T) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		gogo.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Error("this test left background work running (a turn that never finishes?)")
+	}
+}
+
 func setupChatTest(t *testing.T) *chatMocks {
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
+	// 登记在 ctrl.Finish 之后，因此先于它执行；用例自己登记的清理（放行卡住的 runner 等）更早。
+	t.Cleanup(func() { waitForBackgroundWork(t) })
 
 	dbCtx, _, dbMock := testutils.Database(t)
 	chat_svc.ResetFixtureEnginesForTest()
