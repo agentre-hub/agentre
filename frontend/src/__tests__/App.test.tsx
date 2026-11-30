@@ -14,6 +14,16 @@ import App from "../App";
 import { useSettingsDialogStore } from "@/stores/settings-dialog-store";
 import { useToolWindowLayout } from "@/stores/tool-window-layout-store";
 
+// 这些视图在 App 里按需加载。测试里第一次加载要现场转换一整片模块,机器忙时会超过
+// findBy 默认等的 1 秒。在这里静态导入,让转换发生在收集阶段,用例里只剩一次已缓存的
+// import()。按需加载本身由 app-lazy-load.test.tsx 测。
+import "@/components/agentre/command-palette/command-palette";
+import "@/components/agentre/hooks-page";
+import "@/components/agentre/issues-page";
+import "@/components/agentre/memory-page";
+import "@/components/agentre/org-chart-page";
+import "@/components/agentre/settings/page";
+
 // App 渲染 <TurnCompleteNotifier/>，它在 mount 时通过 wailsjs runtime 订阅
 // "notification:click"。这些 App 用例不关心该订阅、也不一定设置 window.runtime，
 // 故把 Events* 桩成安全 no-op；Window*/Environment 仍走真实实现委托到 window.runtime。
