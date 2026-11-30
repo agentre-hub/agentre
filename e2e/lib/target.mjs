@@ -213,6 +213,15 @@ export function launchEnv(target, parentEnv = process.env) {
   };
 }
 
+/**
+ * 启动 wails dev 的参数。-nosyncgomod 与 -m 一起保证它不写 go.mod / go.sum:默认它会把
+ * go.mod 里的 wails 改成本机 CLI 的版本,再跑一次 go mod tidy。不写就不需要退出时还原,
+ * 启动失败、被中断、被强杀都一样,用户没提交的改动也原样留着。
+ */
+export function wailsDevArgs(target) {
+  return ["dev", "-m", "-nosyncgomod", "-devserver", `localhost:${target.devserverPort}`];
+}
+
 export function portListening(port, host = "127.0.0.1", timeoutMs = 1500) {
   return new Promise((done) => {
     const socket = connect({ host, port });
