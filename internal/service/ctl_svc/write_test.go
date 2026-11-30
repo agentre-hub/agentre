@@ -443,13 +443,13 @@ func TestWrite_GivenEngineFieldsItDoesNotHaveThenBadRequest(t *testing.T) {
 	}
 }
 
-// 后端这类资源已不存在（类型号 6 在协议 0.10.0 起 reserved）：写它与不认识的资源类型同样 400，
-// 任何写网关都不会被调用——即便某个宿主仍为它挂着一个写网关。
-func TestWrite_GivenTheRetiredBackendKindThenRejectedAsUnknownKind(t *testing.T) {
-	const retiredBackendKind = agentrewire.CtlKind(6)
+// 不认识的资源类型号（8 当前没有类型占用）写它与不认识的类型名同样 400，任何写网关
+// 都不会被调用——即便某个宿主仍为它挂着一个写网关。
+func TestWrite_GivenAnUnusedKindNumberThenRejectedAsUnknownKind(t *testing.T) {
+	const unusedKind = agentrewire.CtlKind(8)
 	for _, op := range []agentrewire.CtlOp{agentrewire.CtlOp_CTL_OP_CREATE, agentrewire.CtlOp_CTL_OP_UPDATE, agentrewire.CtlOp_CTL_OP_DELETE} {
 		f := newWriteFixture()
-		req := &agentrewire.CtlWriteRequest{Op: op, Kind: retiredBackendKind, Caller: agentrewire.CtlCaller_CTL_CALLER_HUMAN}
+		req := &agentrewire.CtlWriteRequest{Op: op, Kind: unusedKind, Caller: agentrewire.CtlCaller_CTL_CALLER_HUMAN}
 		if op != agentrewire.CtlOp_CTL_OP_CREATE {
 			req.Id = 5
 		}
@@ -459,15 +459,15 @@ func TestWrite_GivenTheRetiredBackendKindThenRejectedAsUnknownKind(t *testing.T)
 		}
 		rec := postResources(t, f.h, testToken, writeBody(t, req))
 		assert.Equal(t, http.StatusBadRequest, rec.Code, op.String())
-		assert.Contains(t, rec.Body.String(), "unknown resource kind 6", op.String())
+		assert.Contains(t, rec.Body.String(), "unknown resource kind 8", op.String())
 		for kind := range f.writers {
 			assert.Zero(t, f.writer(kind).count(), "%s: %s", op, kind)
 		}
 	}
 }
 
-// 执行目标随旧执行模型取消，协议 0.10.0 起 CtlAgent 上也没有 backendIds 这一格了；生效的引擎
-// 配置（engineId / engineFollows）是只读的。写请求点名它们与点名任何不可写字段一样 400，
+// CtlAgent 上没有 backendIds 这一格；生效的引擎配置（engineId / engineFollows）是只读的。
+// 写请求点名它们与点名任何不可写字段一样 400，
 // 什么都不写——不再悄悄忽略（同一批升级之后，带着它的请求只可能是写错了）。
 func TestWrite_GivenRetiredOrReadOnlyAgentFieldsThenRejected(t *testing.T) {
 	for _, field := range []string{"backendIds", "engineId", "engineFollows"} {

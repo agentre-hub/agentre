@@ -73,7 +73,7 @@ func TestProtobufInboundRegistryAuthenticatesAndReusesPeripheralAdapters(t *test
 	require.Equal(t, int32(-32001), unauthorized.Code)
 
 	auth, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT),
-		&agentrewire.AuthAccountRequest{Credential: "credential", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported}, func() *agentrewire.AuthAccountResponse { return &agentrewire.AuthAccountResponse{} })
+		&agentrewire.AuthAccountRequest{Credential: "credential", ProtocolVersion: wireversion.Protocol}, func() *agentrewire.AuthAccountResponse { return &agentrewire.AuthAccountResponse{} })
 	require.NoError(t, err)
 	require.True(t, auth.Ok)
 	// 身份来自验证器交出的那个值(请求体里已经没有可自报的字段),并原样回写给调用方。
@@ -101,7 +101,7 @@ func TestProtobufInboundRegistryRejectsIncompleteAccountAuth(t *testing.T) {
 	go server.Serve(ctx)
 
 	_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT),
-		&agentrewire.AuthAccountRequest{ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported}, func() *agentrewire.AuthAccountResponse { return &agentrewire.AuthAccountResponse{} })
+		&agentrewire.AuthAccountRequest{ProtocolVersion: wireversion.Protocol}, func() *agentrewire.AuthAccountResponse { return &agentrewire.AuthAccountResponse{} })
 	var rpcErr *protorpc.Error
 	require.ErrorAs(t, err, &rpcErr)
 	require.Equal(t, protorpc.CodeInvalidParams, rpcErr.Code)
@@ -381,7 +381,7 @@ func TestProtobufInboundRegistry_GivenAnUnverifiableCredential_ThenRejectsTheHan
 	go server.Serve(ctx)
 
 	_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT),
-		&agentrewire.AuthAccountRequest{Credential: "not-a-real-credential", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported}, //nolint:gosec // G101: 这就是本用例的主角——一个编出来的凭据。
+		&agentrewire.AuthAccountRequest{Credential: "not-a-real-credential", ProtocolVersion: wireversion.Protocol}, //nolint:gosec // G101: 这就是本用例的主角——一个编出来的凭据。
 		func() *agentrewire.AuthAccountResponse { return &agentrewire.AuthAccountResponse{} })
 
 	var rpcErr *protorpc.Error
@@ -408,7 +408,7 @@ func TestProtobufInboundRegistry_GivenAVerifierThatRejects_ThenRefusesTheHandsha
 	go server.Serve(ctx)
 
 	_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT),
-		&agentrewire.AuthAccountRequest{Credential: "forged", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported},
+		&agentrewire.AuthAccountRequest{Credential: "forged", ProtocolVersion: wireversion.Protocol},
 		func() *agentrewire.AuthAccountResponse { return &agentrewire.AuthAccountResponse{} })
 
 	var rpcErr *protorpc.Error
@@ -437,7 +437,7 @@ func TestProtobufInboundRegistry_GivenTheAccountServerIsUnreachable_ThenRejectsW
 	go server.Serve(ctx)
 
 	_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT),
-		&agentrewire.AuthAccountRequest{Credential: "credential", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported},
+		&agentrewire.AuthAccountRequest{Credential: "credential", ProtocolVersion: wireversion.Protocol},
 		func() *agentrewire.AuthAccountResponse { return &agentrewire.AuthAccountResponse{} })
 
 	var rpcErr *protorpc.Error
@@ -489,13 +489,11 @@ func TestProtobufInbound_Run_GivenHostNumberedTheUserMessage_ThenResponseCarries
 	}
 }
 
-// Given 一台还停在上一代(0.9.x,引擎配置 / 设备解耦之前)的桌面端,
+// Given 一台跑另一个协议版本的桌面端,
 // When  它向这台桌面端发起账号握手(桌面端 ↔ 桌面端),
-// Then  先于凭据核验以协议版本码拒绝,原话带上两个号;连接不留身份 —— 上一代派来的一轮
-//
-//	不带引擎配置,这一代读不出它要跑什么。
-func TestProtobufInboundRegistry_GivenADesktopFromThePreviousGeneration_ThenRefusesTheHandshakeWithTheProtocolVersionCode(t *testing.T) {
-	const previousGeneration = "0.9.0"
+// Then  先于凭据核验以协议版本码拒绝,原话带上两个号与「需要使用同一版本」;连接不留身份。
+func TestProtobufInboundRegistry_GivenADesktopOnAnotherProtocolVersion_ThenRefusesTheHandshakeWithTheProtocolVersionCode(t *testing.T) {
+	const otherVersion = "0.0.9"
 	registry := NewProtobufInboundRegistry(ProtobufInboundDeps{})
 	clientTransport, serverTransport := peerProtoPipePair()
 	client := protorpc.NewConn(clientTransport, protorpc.NewRegistry())
@@ -506,13 +504,14 @@ func TestProtobufInboundRegistry_GivenADesktopFromThePreviousGeneration_ThenRefu
 	go server.Serve(ctx)
 
 	_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT),
-		&agentrewire.AuthAccountRequest{Credential: "credential", ProtocolVersion: previousGeneration, MinSupportedProtocolVersion: previousGeneration},
+		&agentrewire.AuthAccountRequest{Credential: "credential", ProtocolVersion: otherVersion},
 		func() *agentrewire.AuthAccountResponse { return &agentrewire.AuthAccountResponse{} })
 
 	var rpcErr *protorpc.Error
 	require.ErrorAs(t, err, &rpcErr)
 	require.Equal(t, rpcerror.CodeProtocolVersion, rpcErr.Code)
-	require.Contains(t, rpcErr.Message, previousGeneration)
+	require.Contains(t, rpcErr.Message, otherVersion)
 	require.Contains(t, rpcErr.Message, wireversion.Protocol)
+	require.Contains(t, rpcErr.Message, "same version")
 	require.False(t, server.Auth().Authenticated)
 }

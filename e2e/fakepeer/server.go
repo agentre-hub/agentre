@@ -221,7 +221,7 @@ func (s *Server) register(conn *protorpc.Conn, registry *protorpc.Registry, conn
 		protorpc.ConnFromContext(ctx).SetAuth(protorpc.AuthState{Authenticated: true, DeviceFingerprint: req.DeviceFingerprint})
 		return &agentrewire.AuthConnectResponse{
 			Ok: true, InstanceUuid: s.opts.InstanceUUID,
-			ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+			ProtocolVersion: wireversion.Protocol,
 		}, nil
 	})
 	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_HEALTH_PING), func() *agentrewire.HealthPingRequest { return &agentrewire.HealthPingRequest{} }, func(ctx context.Context, req *agentrewire.HealthPingRequest) (*agentrewire.HealthPingResponse, error) {

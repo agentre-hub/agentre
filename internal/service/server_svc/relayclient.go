@@ -388,9 +388,8 @@ func authAccountOverChannel(ctx context.Context, channel relaytransport.PayloadC
 		return err
 	}
 	request := &agentrewire.AuthAccountRequest{
-		Credential:                  credential,
-		ProtocolVersion:             wireversion.Protocol,
-		MinSupportedProtocolVersion: wireversion.MinSupported,
+		Credential:      credential,
+		ProtocolVersion: wireversion.Protocol,
 	}
 	payload, err := proto.Marshal(request)
 	if err != nil {

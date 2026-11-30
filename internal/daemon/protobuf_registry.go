@@ -42,15 +42,14 @@ func protobufError(err error) error {
 //
 // It runs first on purpose: a version-skewed peer that fails on "device
 // fingerprint required" or "unauthorized" sends the operator after credentials
-// when the real answer is `make agentred-deploy`.
-func requireProtocolVersion(ctx context.Context, peerProtocol, peerMinSupported string) error {
+// when the real problem is that the two sides run different versions.
+func requireProtocolVersion(ctx context.Context, peerProtocol string) error {
 	reason := wireversion.Reject(peerProtocol)
 	if reason == "" {
 		return nil
 	}
 	logger.Ctx(ctx).Warn("daemon.requireProtocolVersion: rejected handshake",
-		zap.String("peerProtocolVersion", peerProtocol), zap.String("peerMinSupportedProtocolVersion", peerMinSupported),
-		zap.String("daemonProtocolVersion", wireversion.Protocol), zap.String("daemonMinSupportedProtocolVersion", wireversion.MinSupported))
+		zap.String("peerProtocolVersion", peerProtocol), zap.String("daemonProtocolVersion", wireversion.Protocol))
 	return &protorpc.Error{Code: rpcerror.CodeProtocolVersion, Message: reason}
 }
 
@@ -71,7 +70,7 @@ func (d *Daemon) registerProtobufMethods() {
 	protorpc.RegisterMethod(d.protobufRegistry, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_PAIR),
 		func() *agentrewire.AuthPairRequest { return &agentrewire.AuthPairRequest{} },
 		func(ctx context.Context, request *agentrewire.AuthPairRequest) (*agentrewire.AuthPairResponse, error) {
-			if err := requireProtocolVersion(ctx, request.ProtocolVersion, request.MinSupportedProtocolVersion); err != nil {
+			if err := requireProtocolVersion(ctx, request.ProtocolVersion); err != nil {
 				return nil, err
 			}
 			if request.DeviceFingerprint == "" {
@@ -92,14 +91,13 @@ func (d *Daemon) registerProtobufMethods() {
 			return &agentrewire.AuthPairResponse{
 				DeviceToken: result.DeviceToken, DaemonFingerprint: result.DaemonFingerprint,
 				InstanceUuid: result.InstanceUUID, ProtocolVersion: wireversion.Protocol,
-				MinSupportedProtocolVersion: wireversion.MinSupported,
 			}, nil
 		})
 
 	protorpc.RegisterMethod(d.protobufRegistry, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_CONNECT),
 		func() *agentrewire.AuthConnectRequest { return &agentrewire.AuthConnectRequest{} },
 		func(ctx context.Context, request *agentrewire.AuthConnectRequest) (*agentrewire.AuthConnectResponse, error) {
-			if err := requireProtocolVersion(ctx, request.ProtocolVersion, request.MinSupportedProtocolVersion); err != nil {
+			if err := requireProtocolVersion(ctx, request.ProtocolVersion); err != nil {
 				return nil, err
 			}
 			if request.DeviceFingerprint == "" {
@@ -117,13 +115,13 @@ func (d *Daemon) registerProtobufMethods() {
 				conn.SetAuth(protorpc.AuthState{Authenticated: true, DeviceFingerprint: request.DeviceFingerprint, DeviceName: peer.DeviceName})
 				d.conns.add(conn, notifier.NewProtobuf(conn))
 			}
-			return &agentrewire.AuthConnectResponse{Ok: result.OK, InstanceUuid: result.InstanceUUID, ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported}, nil
+			return &agentrewire.AuthConnectResponse{Ok: result.OK, InstanceUuid: result.InstanceUUID, ProtocolVersion: wireversion.Protocol}, nil
 		})
 
 	protorpc.RegisterMethod(d.protobufRegistry, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT),
 		func() *agentrewire.AuthAccountRequest { return &agentrewire.AuthAccountRequest{} },
 		func(ctx context.Context, request *agentrewire.AuthAccountRequest) (*agentrewire.AuthAccountResponse, error) {
-			if err := requireProtocolVersion(ctx, request.ProtocolVersion, request.MinSupportedProtocolVersion); err != nil {
+			if err := requireProtocolVersion(ctx, request.ProtocolVersion); err != nil {
 				return nil, err
 			}
 			// 对端身份不从请求体读(决策 8):HandleAccount 经 server 在线核验后交出
@@ -153,7 +151,7 @@ func (d *Daemon) registerProtobufMethods() {
 	protorpc.RegisterMethod(d.protobufRegistry, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_DIRECT),
 		func() *agentrewire.AuthDirectRequest { return &agentrewire.AuthDirectRequest{} },
 		func(ctx context.Context, request *agentrewire.AuthDirectRequest) (*agentrewire.AuthDirectResponse, error) {
-			if err := requireProtocolVersion(ctx, request.ProtocolVersion, request.MinSupportedProtocolVersion); err != nil {
+			if err := requireProtocolVersion(ctx, request.ProtocolVersion); err != nil {
 				return nil, err
 			}
 			result, err := d.auth.HandleDirect(ctx, auth.DirectParams{Credential: request.Credential})
@@ -163,7 +161,7 @@ func (d *Daemon) registerProtobufMethods() {
 			d.authenticateAccountConn(ctx, protorpc.AuthState{DeviceFingerprint: result.PeerFingerprint})
 			return &agentrewire.AuthDirectResponse{
 				Ok: result.OK, InstanceUuid: result.InstanceUUID, PeerFingerprint: result.PeerFingerprint,
-				ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+				ProtocolVersion: wireversion.Protocol,
 			}, nil
 		})
 
@@ -443,11 +441,10 @@ func (d *Daemon) answerToolApproval(ctx context.Context, request *agentrewire.To
 func protobufAuthAccountResponse(result *auth.AccountResult) *agentrewire.AuthAccountResponse {
 	response := &agentrewire.AuthAccountResponse{
 		Ok: result.OK, InstanceUuid: result.InstanceUUID,
-		PeerFingerprint:             result.PeerFingerprint,
-		ProtocolVersion:             wireversion.Protocol,
-		MinSupportedProtocolVersion: wireversion.MinSupported,
-		DaemonVersion:               configs.Version,
-		DaemonCommit:                buildinfo.ShortCommitID(),
+		PeerFingerprint: result.PeerFingerprint,
+		ProtocolVersion: wireversion.Protocol,
+		DaemonVersion:   configs.Version,
+		DaemonCommit:    buildinfo.ShortCommitID(),
 	}
 	if result.Direct != nil {
 		response.DirectUrls = result.Direct.URLs

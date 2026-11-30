@@ -154,7 +154,7 @@ func (w *Watcher) Run(ctx context.Context) {
 			logger.Default().Debug("remote_device_watcher_svc.Watcher: transient failure, will retry",
 				zap.Int64("deviceId", w.deviceID), zap.Error(err))
 			// 走 classifyMessage 而不是直接拼 "dial_failed:":协议层的拒绝要保住
-			// 自己的代号,设备面板据它给出「升级远端 agentred」而不是「查网络与端口」。
+			// 自己的代号,设备面板据它给出「两端版本不一致」而不是「查网络与端口」。
 			w.emitError(row, classifyMessage(err))
 			if !w.clock.Sleep(ctx, w.backoff.Next()) {
 				return
@@ -360,8 +360,8 @@ func classifyMessage(err error) string {
 	case strings.Contains(err.Error(), "tofu mismatch"):
 		return "tofu_mismatch"
 	// 心跳与重连是 lastError 的常驻写者:把协议层的拒绝折进 "dial_failed:" 会
-	// 盖掉 refresh.go 刚落下的 protocol_mismatch,设备面板于是把「这台 agentred
-	// 太旧」说成一次普通的连接失败,把用户指去查网络与端口。
+	// 盖掉 refresh.go 刚落下的 protocol_mismatch,设备面板于是把「两端版本不一致」
+	// 说成一次普通的连接失败,把用户指去查网络与端口。
 	case strings.Contains(err.Error(), msgProtocolMismatch):
 		return "protocol_mismatch"
 	case strings.Contains(err.Error(), msgProtocolUnsupported):

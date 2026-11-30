@@ -1,5 +1,7 @@
 import type { TFunction } from "i18next";
 
+import { PROTOCOL_VERSION } from "@agentre-hub/agentre-wire";
+
 // frontend/src/components/agentre/remote-devices/format.ts
 
 const IP_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
@@ -30,11 +32,12 @@ export function friendlyLastError(le: string, t: TFunction): string {
   if (!le) return "";
   if (le === "tofu_mismatch") return t("remoteDevices.errors.tofuMismatch");
   if (le === "unauthorized") return t("remoteDevices.errors.unauthorized");
-  // agentred 是用 `make agentred-deploy` 单独推到远端机器的,版本歪斜是常态。
-  // 「不认识这套协议」与「版本对不上」的处置一样(重装远端 agentred),但原因
-  // 不同,所以各说各的。
+  // 落库的 lastError 只有这两个 token、没有版本号,所以只说「两端需要使用同一版本」,
+  // 不判断哪一端更旧。对端根本不认这套协议时它没报版本,只摆出桌面端自己的。
   if (le === "protocol_unsupported")
-    return t("remoteDevices.errors.protocolUnsupported");
+    return t("remoteDevices.errors.protocolUnsupported", {
+      version: PROTOCOL_VERSION,
+    });
   if (le === "protocol_mismatch")
     return t("remoteDevices.errors.protocolMismatch");
   if (le.startsWith("dial_failed:"))

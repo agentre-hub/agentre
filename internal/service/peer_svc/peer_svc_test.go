@@ -66,7 +66,7 @@ func (d directDialer) DialDesktopRelay(_ context.Context, desktopFingerprint dev
 	if err != nil {
 		return nil, err
 	}
-	_, err = protorpc.CallMethod(ctx, conn.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT), &agentrewire.AuthAccountRequest{Credential: "test", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported}, func() *agentrewire.AuthAccountResponse { return &agentrewire.AuthAccountResponse{} })
+	_, err = protorpc.CallMethod(ctx, conn.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT), &agentrewire.AuthAccountRequest{Credential: "test", ProtocolVersion: wireversion.Protocol}, func() *agentrewire.AuthAccountResponse { return &agentrewire.AuthAccountResponse{} })
 	if err != nil {
 		_ = conn.Close()
 		return nil, err

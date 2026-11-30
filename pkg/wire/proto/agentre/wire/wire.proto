@@ -16,7 +16,7 @@ option go_package = "github.com/agentre-hub/agentre/pkg/wire/agentrewire;agentre
 // 映射就这样上过线)。
 //
 // 写在这里之后,两侧都从 descriptor 读同一格,手抄消失。它是**纯 schema 注解**:
-// 不占字段号、不进任何一条 wire 上的字节,老版本消费方读到的帧一字不变。
+// 不占字段号、不进任何一条 wire 上的字节。
 extend google.protobuf.FieldOptions {
   string event_kind = 60001;
 }
@@ -33,8 +33,7 @@ extend google.protobuf.FieldOptions {
 // 拿到了版本号,不必再解析任何文件。
 //
 // 它与 event_kind 一样是**纯 schema 注解**:不占字段号、不进任何一条 wire 上的字节。
-// 版本号真正上线的路径仍是握手消息里的 protocol_version / min_supported_protocol_version
-// 字段,那两格由宿主填上本 build 的号。
+// 版本号真正上线的路径是握手消息里的 protocol_version 字段,那一格由宿主填上本 build 的号。
 //
 // 兼容判据是**相等**:两端的 protocol_version 逐字相同才握得上手,没有区间可谈。判定
 // 本身是宿主的事,留在各自的 wireversion 包里(Match / Reject)。
@@ -42,14 +41,9 @@ extend google.protobuf.FileOptions {
   string protocol_version = 60002;
 }
 
-option (agentre.wire.protocol_version) = "0.10.0";
+option (agentre.wire.protocol_version) = "0.1.0";
 
 enum RpcMethod {
-  // 41 was llm.upsert (pushing a provider and its key to an agentred), retired
-  // when provider keys moved to account-issued credential leases (spec
-  // 2026-11-25 decouple-member-engine-device).
-  reserved 41;
-  reserved "RPC_METHOD_LLM_UPSERT";
   RPC_METHOD_UNSPECIFIED = 0;
   RPC_METHOD_AUTH_ACCOUNT = 1;
   RPC_METHOD_SESSION_LIST = 2;
@@ -91,48 +85,48 @@ enum RpcMethod {
   RPC_METHOD_AUTH_PAIR = 38;
   RPC_METHOD_AUTH_CONNECT = 39;
   RPC_METHOD_AUTH_REVOKE = 40;
-  RPC_METHOD_LLM_DELETE = 42;
-  RPC_METHOD_LLM_LIST = 43;
-  RPC_METHOD_ENGINE_TEST = 44;
-  RPC_METHOD_ENGINE_DISCOVER = 45;
-  RPC_METHOD_ENGINE_SCAN = 46;
-  RPC_METHOD_CLI_RESOLVE_PATH = 47;
-  RPC_METHOD_CLI_PROBE = 48;
-  RPC_METHOD_HEALTH_PING = 49;
-  RPC_METHOD_CLAUDE_CODE_USAGE = 50;
-  RPC_METHOD_SKILLS_LIST = 51;
-  RPC_METHOD_TRANSCRIPT_IMPORT_SCAN = 52;
-  RPC_METHOD_TRANSCRIPT_IMPORT_OPEN = 53;
-  RPC_METHOD_TRANSCRIPT_IMPORT_TURNS = 54;
-  RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE = 55;
-  RPC_METHOD_ACTIVITY_ROLLUP = 56;
-  RPC_METHOD_SET_SESSION_REASONING_EFFORT = 57;
-  RPC_METHOD_AGENTRED_SELF_UPDATE = 58;
-  RPC_METHOD_SESSION_COUNTS = 59;
-  RPC_METHOD_SKILLS_COMMANDS = 60;
-  RPC_METHOD_PORT_FORWARD_LIST = 61;
-  RPC_METHOD_PORT_FORWARD_CREATE = 62;
-  RPC_METHOD_PORT_FORWARD_SET_ENABLED = 63;
-  RPC_METHOD_PORT_FORWARD_DELETE = 64;
-  RPC_METHOD_PORT_FORWARD_OPEN = 65;
-  RPC_METHOD_PORT_FORWARD_WRITE = 66;
-  RPC_METHOD_PORT_FORWARD_CLOSE = 67;
-  RPC_METHOD_PORT_FORWARD_ACK = 68;
-  RPC_METHOD_AUTH_DIRECT = 69;
-  RPC_METHOD_BACKEND_CREDENTIAL_STATUS = 70;
-  RPC_METHOD_OPENCLAW_TOKEN_SET = 71;
-  RPC_METHOD_HERMES_AUTH_PROVIDERS = 72;
-  RPC_METHOD_HERMES_LOGIN = 73;
-  RPC_METHOD_HERMES_LOGOUT = 74;
-  RPC_METHOD_BACKEND_CONNECTION_TEST = 75;
-  RPC_METHOD_TOOL_APPROVAL_ANSWER = 76;
-  RPC_METHOD_CLI_MODELS_LIST = 77;
-  RPC_METHOD_RUNTIME_SET_CLI_MODEL = 78;
-  RPC_METHOD_SET_SESSION_CLI_MODEL = 79;
-  RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS = 80;
-  RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES = 81;
-  RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS = 82;
-  RPC_METHOD_DEVICE_FACTS = 83;
+  RPC_METHOD_LLM_DELETE = 41;
+  RPC_METHOD_LLM_LIST = 42;
+  RPC_METHOD_ENGINE_TEST = 43;
+  RPC_METHOD_ENGINE_DISCOVER = 44;
+  RPC_METHOD_ENGINE_SCAN = 45;
+  RPC_METHOD_CLI_RESOLVE_PATH = 46;
+  RPC_METHOD_CLI_PROBE = 47;
+  RPC_METHOD_HEALTH_PING = 48;
+  RPC_METHOD_CLAUDE_CODE_USAGE = 49;
+  RPC_METHOD_SKILLS_LIST = 50;
+  RPC_METHOD_TRANSCRIPT_IMPORT_SCAN = 51;
+  RPC_METHOD_TRANSCRIPT_IMPORT_OPEN = 52;
+  RPC_METHOD_TRANSCRIPT_IMPORT_TURNS = 53;
+  RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE = 54;
+  RPC_METHOD_ACTIVITY_ROLLUP = 55;
+  RPC_METHOD_SET_SESSION_REASONING_EFFORT = 56;
+  RPC_METHOD_AGENTRED_SELF_UPDATE = 57;
+  RPC_METHOD_SESSION_COUNTS = 58;
+  RPC_METHOD_SKILLS_COMMANDS = 59;
+  RPC_METHOD_PORT_FORWARD_LIST = 60;
+  RPC_METHOD_PORT_FORWARD_CREATE = 61;
+  RPC_METHOD_PORT_FORWARD_SET_ENABLED = 62;
+  RPC_METHOD_PORT_FORWARD_DELETE = 63;
+  RPC_METHOD_PORT_FORWARD_OPEN = 64;
+  RPC_METHOD_PORT_FORWARD_WRITE = 65;
+  RPC_METHOD_PORT_FORWARD_CLOSE = 66;
+  RPC_METHOD_PORT_FORWARD_ACK = 67;
+  RPC_METHOD_AUTH_DIRECT = 68;
+  RPC_METHOD_BACKEND_CREDENTIAL_STATUS = 69;
+  RPC_METHOD_OPENCLAW_TOKEN_SET = 70;
+  RPC_METHOD_HERMES_AUTH_PROVIDERS = 71;
+  RPC_METHOD_HERMES_LOGIN = 72;
+  RPC_METHOD_HERMES_LOGOUT = 73;
+  RPC_METHOD_BACKEND_CONNECTION_TEST = 74;
+  RPC_METHOD_TOOL_APPROVAL_ANSWER = 75;
+  RPC_METHOD_CLI_MODELS_LIST = 76;
+  RPC_METHOD_RUNTIME_SET_CLI_MODEL = 77;
+  RPC_METHOD_SET_SESSION_CLI_MODEL = 78;
+  RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS = 79;
+  RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES = 80;
+  RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS = 81;
+  RPC_METHOD_DEVICE_FACTS = 82;
 }
 
 message WireFrame {
@@ -219,11 +213,7 @@ message AuthAccountRequest {
   string credential = 1;
   // The wire protocol version the caller speaks — the (agentre.wire
   // .protocol_version) file option this schema declares above.
-  string protocol_version = 3;
-  // The oldest wire protocol version the caller still accepts from the peer.
-  // Compatibility is exact equality of protocol_version, so a host fills this
-  // with its own version and no receiver reads it to reach a verdict.
-  string min_supported_protocol_version = 4;
+  string protocol_version = 2;
 }
 
 message AuthAccountResponse {
@@ -231,8 +221,6 @@ message AuthAccountResponse {
   string instance_uuid = 2;
   // The wire protocol version the daemon speaks.
   string protocol_version = 3;
-  // The oldest wire protocol version the daemon still accepts from the peer.
-  string min_supported_protocol_version = 4;
   // The identity the responder assigned to the caller, read out of the caller's
   // verified credential. The caller records it as its own identity on this
   // connection: it is the value the responder files the caller's sessions
@@ -240,7 +228,7 @@ message AuthAccountResponse {
   // not re-derive it by parsing its own credential — that assumes both ends
   // read the claim identically forever, and a divergence would make
   // conversation_id silently wrong.
-  string peer_fingerprint = 5;
+  string peer_fingerprint = 4;
   // The daemon's own build version, e.g. "0.4.2". It rides as its own field
   // rather than folded into a display string ("version (commit)"): consumers
   // compare it against the latest release, and parsing a display string would
@@ -248,12 +236,12 @@ message AuthAccountResponse {
   // HealthPingResponse — this is the copy the server reads when it opens a
   // mirror connection, so "which build is this machine running right now"
   // never has to be inferred from what it reported when it first paired.
-  string daemon_version = 6;
+  string daemon_version = 5;
   // The short commit the daemon was built from. Empty means no commit was
   // injected at build time — a development build, which consumers must never
   // judge upgradable no matter what daemon_version claims (such builds call
   // themselves 1.0.0).
-  string daemon_commit = 7;
+  string daemon_commit = 6;
   // The daemon's currently reachable wss:// addresses — the same address set
   // AdvertiseURLs computes for the LAN listener, filtered to routable
   // interfaces, and only ever wss (never ws): auto direct is TLS-pinned or
@@ -265,14 +253,14 @@ message AuthAccountResponse {
   // Present only when the caller authenticated as an account device of kind
   // "desktop"; a browser relay ticket, a server-issued credential, or any
   // other device kind never receives it, per D3.
-  repeated string direct_urls = 8;
+  repeated string direct_urls = 7;
   // The PEM-encoded certificate the daemon's LAN listener presents on the
   // addresses above. The caller pins against this exact value during the TLS
   // handshake before it ever sends direct_credential (D7) — it is the
   // "already-verified account connection" delivery path D13 in the spec's
   // safety section relies on instead of the daemon ever publishing this
   // through server storage or an API.
-  string tls_cert_pem = 9;
+  string tls_cert_pem = 8;
   // The local direct credential the daemon issued (or, on a repeat handshake
   // from the same desktop, already holds — D4 never reissues one while the
   // existing one is still on file) for this caller. The caller presents it
@@ -281,7 +269,7 @@ message AuthAccountResponse {
   // it (D8). Opaque to the caller — it carries no parseable claims, matching
   // the opaque-token posture the rest of this round applies to every
   // credential.
-  string direct_credential = 10;
+  string direct_credential = 9;
 }
 
 message AuthPairRequest {
@@ -290,8 +278,6 @@ message AuthPairRequest {
   string device_fingerprint = 3;
   // The wire protocol version the caller speaks.
   string protocol_version = 4;
-  // The oldest wire protocol version the caller still accepts from the peer.
-  string min_supported_protocol_version = 5;
 }
 
 message AuthPairResponse {
@@ -300,8 +286,6 @@ message AuthPairResponse {
   string instance_uuid = 3;
   // The wire protocol version the daemon speaks.
   string protocol_version = 4;
-  // The oldest wire protocol version the daemon still accepts from the peer.
-  string min_supported_protocol_version = 5;
 }
 
 message AuthConnectRequest {
@@ -310,8 +294,6 @@ message AuthConnectRequest {
   string expected_daemon_fingerprint = 3;
   // The wire protocol version the caller speaks.
   string protocol_version = 4;
-  // The oldest wire protocol version the caller still accepts from the peer.
-  string min_supported_protocol_version = 5;
 }
 
 message AuthConnectResponse {
@@ -319,8 +301,6 @@ message AuthConnectResponse {
   string instance_uuid = 2;
   // The wire protocol version the daemon speaks.
   string protocol_version = 3;
-  // The oldest wire protocol version the daemon still accepts from the peer.
-  string min_supported_protocol_version = 4;
 }
 
 message AuthRevokeRequest { string device_fingerprint = 1; }
@@ -340,8 +320,6 @@ message AuthDirectRequest {
   string credential = 1;
   // The wire protocol version the caller speaks.
   string protocol_version = 2;
-  // The oldest wire protocol version the caller still accepts from the peer.
-  string min_supported_protocol_version = 3;
 }
 
 // AuthDirectResponse mirrors the identity fields of AuthAccountResponse: a
@@ -357,14 +335,12 @@ message AuthDirectResponse {
   string instance_uuid = 2;
   // The wire protocol version the daemon speaks.
   string protocol_version = 3;
-  // The oldest wire protocol version the daemon still accepts from the peer.
-  string min_supported_protocol_version = 4;
   // The identity the responder assigned to the caller, read off the verified
   // local direct credential. Same meaning and same value a relayed
   // AuthAccount would have produced for this same caller — see
   // AuthAccountResponse.peer_fingerprint for why the caller must not
   // re-derive it.
-  string peer_fingerprint = 5;
+  string peer_fingerprint = 4;
 }
 
 message LLMModel {
@@ -421,23 +397,22 @@ message HealthPingResponse {
   string instance_uuid = 1;
   int64 server_time_ms = 2;
   repeated HealthProvider providers = 3;
-  repeated string capabilities = 4;
-  int64 db_size_bytes = 5;
+  int64 db_size_bytes = 4;
   // The daemon's own build version, e.g. "0.4.2". Every heartbeat carries it,
   // so a consumer reads the build the machine runs *now* rather than the one
   // it announced when it paired. It is its own field rather than part of a
   // display string for the reason given on AuthAccountResponse.daemon_version.
-  string daemon_version = 6;
+  string daemon_version = 5;
   // The short commit the daemon was built from; empty for a build with no
   // injected commit. See AuthAccountResponse.daemon_commit — same value, same
   // meaning, and the same "never upgradable when empty" rule.
-  string daemon_commit = 7;
+  string daemon_commit = 6;
   // The operating system and architecture the daemon runs on, written GOOS/GOARCH
   // (e.g. "linux/amd64") — the same form a desktop reports to the account
   // server as its platform. A desktop that is not logged in has no account
   // device list to read a paired agentred's system from, so the heartbeat
-  // carries it. Empty from a daemon that predates the field.
-  string os = 8;
+  // carries it. Empty when the daemon did not report one.
+  string os = 7;
 }
 
 // device.facts reads this machine's device facts: which known runtimes are
@@ -557,8 +532,7 @@ message ClaudeCodeRateLimits {
   double weekly_percent = 2;
   optional int64 five_hour_resets_at_ms = 3;
   optional int64 weekly_resets_at_ms = 4;
-  // Superseded by model_weekly: no longer set. Kept only because the baseline
-  // forbids deleting fields.
+  // Deprecated: superseded by model_weekly and no longer set.
   optional double sonnet_weekly_percent = 5 [deprecated = true];
   optional int64 sonnet_weekly_resets_at_ms = 6 [deprecated = true];
   optional double opus_weekly_percent = 7 [deprecated = true];
@@ -662,7 +636,7 @@ message SessionSummary {
   // fixed 时交给 CLI 的原始 Value（别名、模型 ID 或 provider/id）。
   string cli_model = 18;
   // carrier_fingerprint 是实际执行这条会话的 agentred 的承载者指纹；只有远端执行的
-  // 会话才有，本机执行的会话留空（空 = 没有执行端，不是「未知」）。老对端不发，解出来是空串。
+  // 会话才有，本机执行的会话留空（空 = 没有执行端，不是「未知」）。
   string carrier_fingerprint = 19;
 }
 
@@ -854,7 +828,7 @@ message RuntimeSteerRequest { string conversation_id = 1; string peer_fingerprin
 //
 // 调用方据此管理自己那份排队清单:此前这个应答是 Empty,浏览器只能拿自己造的号去
 // 对 SteerConsumed.queued_id —— 桌面端托管的会话上那两个号根本不是同一个。
-// queued_id 为空 = 对端还没升级到这一版(应答仍是 Empty),不按版本号猜。
+// queued_id 为空 = 应答里没有这个号,不按版本号猜。
 message RuntimeSteerResponse { string queued_id = 1; bool cancellable = 2; }
 message RuntimeCancelSteerRequest { string conversation_id = 1; string peer_fingerprint = 2; string queued_id = 3; }
 message RuntimeCancelSteerResponse { repeated string removed = 1; }
@@ -979,33 +953,28 @@ message MCPServer {
 // next turn (announced with autonomousTurn.started, trigger "steer"); callers
 // no longer drain and resend them.
 message RuntimeRunRequest {
-  // 1 was the legacy AgentBackend row (a device-bound backend); a turn now runs
-  // on engine_profile (+ cli_path), and the account-level profile is named by
-  // engine_profile_sync_id.
-  reserved 1;
-  reserved "backend";
-  int64 agent_id = 2;
-  string conversation_id = 3;
-  string peer_fingerprint = 4;
-  string cwd = 5;
-  string title = 6;
-  string agent_sync_id = 7;
-  string system_prompt = 8;
-  string provider_session_id = 9;
-  bool fresh_session = 10;
-  string user_text = 11;
-  repeated StoredBlock user_blocks = 12;
-  repeated HistoryMessage history = 13;
-  bool compact = 14;
-  string fork_anchor = 15;
-  string permission_mode = 16;
-  string collaboration_mode = 17;
-  repeated MCPServer mcp_servers = 18;
-  map<string, bool> enabled_plugins = 19;
-  string llm_provider_key = 20;
-  string llm_model_key = 21;
-  string source_device = 22;
-  string source_device_name = 23;
+  int64 agent_id = 1;
+  string conversation_id = 2;
+  string peer_fingerprint = 3;
+  string cwd = 4;
+  string title = 5;
+  string agent_sync_id = 6;
+  string system_prompt = 7;
+  string provider_session_id = 8;
+  bool fresh_session = 9;
+  string user_text = 10;
+  repeated StoredBlock user_blocks = 11;
+  repeated HistoryMessage history = 12;
+  bool compact = 13;
+  string fork_anchor = 14;
+  string permission_mode = 15;
+  string collaboration_mode = 16;
+  repeated MCPServer mcp_servers = 17;
+  map<string, bool> enabled_plugins = 18;
+  string llm_provider_key = 19;
+  string llm_model_key = 20;
+  string source_device = 21;
+  string source_device_name = 22;
   // project_sync_id is the account-level sync id of the project this session
   // belongs to. The originator reports it at start; the daemon overwrites it
   // idempotently every turn, alongside title and agent_sync_id.
@@ -1013,8 +982,8 @@ message RuntimeRunRequest {
   // It is reported rather than derived because the daily activity rollup groups
   // by project while carrying no paths at all — deriving the project from cwd is
   // not available on that channel. Empty means the originator did not report one
-  // (no project, or an older client), not "unknown, derive it".
-  string project_sync_id = 24;
+  // (no project), not "unknown, derive it".
+  string project_sync_id = 23;
   // reasoning_effort is this turn's effective thinking effort, carried as its
   // own run parameter next to llm_provider_key / llm_model_key rather than
   // inside the engine_profile payload: a browser dispatch sends a stub profile
@@ -1022,7 +991,7 @@ message RuntimeRunRequest {
   // there. Empty means the caller stated nothing — the executor then falls back
   // to the profile's own effort instead of reading it as "the user chose the
   // default".
-  string reasoning_effort = 25;
+  string reasoning_effort = 24;
   // desktop_ctl_token is the desktop's session-scoped agrctl token for this
   // turn, bound to (agent, desktop session) and signed with the desktop's
   // per-process key. agentred never verifies it: its ctl proxy forwards an
@@ -1031,15 +1000,15 @@ message RuntimeRunRequest {
   // Empty = the originator is not a desktop that issues ctl tokens (browser /
   // console dispatch, or a desktop without a ctl service): the session is not
   // desktop-owned for agrctl routing.
-  string desktop_ctl_token = 26;
+  string desktop_ctl_token = 25;
   // desktop_session_id is the originating desktop's local chat session id the
   // token above is bound to. Sent together with desktop_ctl_token; 0 when the
   // token is empty.
-  int64 desktop_session_id = 27;
+  int64 desktop_session_id = 26;
   // 本轮会话选择原样透传：空 = 跟随 engine_profile.default_model，cli-default = 不下发，
   // fixed = 下发 cli_model。与会话摘要同名，不能传成已解析模型而丢掉选择语义。
-  string cli_model_mode = 28;
-  string cli_model = 29;
+  string cli_model_mode = 27;
+  string cli_model = 28;
   // engine_profile is the engine profile this turn runs with; the executor
   // builds the turn from it plus cli_path. A desktop sends the full profile with
   // the turn's effective settings. An account-side dispatch (console, agrctl in
@@ -1047,12 +1016,12 @@ message RuntimeRunRequest {
   // (and sync_id when known); the executor then fills the settings from its
   // account snapshot entry for engine_profile_sync_id / sync_id. Absent = no
   // runtime type, and the executor refuses the turn.
-  EngineProfile engine_profile = 30;
+  EngineProfile engine_profile = 29;
   // cli_path is the CLI path override on the executing device for the engine
   // profile's runtime type (per runtime type and device, not per backend).
   // Empty = resolve the CLI from PATH. Read together with engine_profile; an
   // executor with an authoritative account snapshot still replaces it.
-  string cli_path = 31;
+  string cli_path = 30;
   // engine_profile_sync_id names the engine profile a desktop-to-desktop first
   // turn should run on ("run on this profile instead"), by its account-level sync
   // id because local profile ids differ between machines. Distinct from
@@ -1060,14 +1029,14 @@ message RuntimeRunRequest {
   // turn from. The receiving desktop re-validates that it passes dispatch for the
   // member + this profile + project and then runs exactly that profile pinned to
   // itself; it never re-picks. Empty = the member's effective profile.
-  string engine_profile_sync_id = 32;
+  string engine_profile_sync_id = 31;
   // provider_leases are the provider credential leases a desktop attaches to a
   // turn it sends over a direct (LAN) connection, one per provider the turn may
   // route to. The executing agentred keeps them in memory only, prefers them over
   // a lease it would request from the account server itself, and drops them when
   // this run ends. Secrets — never log or persist them. Empty = the caller attached
   // none (relay dispatch, console, agrctl); the agentred leases on its own.
-  repeated ProviderLease provider_leases = 33;
+  repeated ProviderLease provider_leases = 32;
 }
 
 // ProviderLease is one provider's credential for a bounded time: the key, the
@@ -1094,7 +1063,7 @@ message RuntimeRunResponse {
   // 本轮用户消息的**最高持久帧号**。发起方据它把游标推进到「我已经持有的内容」,
   // 补齐于是不会再把这条它自己写下的用户消息交回来(spec 2026-09-07 决策 1)。
   // 一条用户消息可能不止一个块,所以约定是最高的那个号,不是第一个。
-  // 0 = 宿主没给(拒绝该轮、落库前失败,或对端是不认这一格的旧构建)——
+  // 0 = 宿主没给(拒绝该轮、落库前失败)——
   // 发起方此时不推进游标。
   int64 user_message_seq = 5;
   // 本轮用户消息的**最低持久帧号**。带附件的一条用户消息占不止一帧,只有最高号
@@ -1112,27 +1081,24 @@ message RuntimeGoalRequest {
   string peer_fingerprint = 2;
   int64 agent_id = 3;
   string provider_session_id = 4;
-  // 5 was the legacy AgentBackend row; see engine_profile / cli_path.
-  reserved 5;
-  reserved "backend";
-  string cwd = 6;
-  optional string objective = 7;
-  optional string status = 8;
-  optional int32 token_budget = 9;
-  string llm_provider_key = 10;
-  string llm_model_key = 11;
+  string cwd = 5;
+  optional string objective = 6;
+  optional string status = 7;
+  optional int32 token_budget = 8;
+  string llm_provider_key = 9;
+  string llm_model_key = 10;
   // The agent's account-level sync id, same meaning as on RuntimeRunRequest. It
   // is what the responder names the agent's fallback working directory after
   // when cwd is empty. agent_id above is the *originator's* local primary key —
   // two desktops both count from 1, so on a shared daemon the same number is two
   // different agents; the caller therefore sends this instead whenever it has one.
-  string agent_sync_id = 12;
+  string agent_sync_id = 11;
   // engine_profile / cli_path have the same meaning as on RuntimeRunRequest:
   // the profile the session's CLI runs with and the CLI path override on the
   // executing device. Absent engine_profile = address the live session's runtime
   // only (no CLI is started for the request).
-  EngineProfile engine_profile = 13;
-  string cli_path = 14;
+  EngineProfile engine_profile = 12;
+  string cli_path = 13;
 }
 message Goal {
   string thread_id = 1;
@@ -1212,10 +1178,9 @@ message WorkspaceFsGitStateRequest { string root = 1; }
 message WorkspaceFsGitStateResponse { bool not_a_repo = 1; string branch = 2; string worktree = 3; int32 dirty = 4; int32 ahead = 5; int32 behind = 6; bool has_upstream = 7; string common_dir = 8; }
 
 // transcriptimport.* — reading a CLI's on-disk sessions back from a paired
-// device. A new method family rather than fields on an existing one: an old
-// agentred answers -32601 here, which the host shows as "unsupported", while
-// extra fields on an existing family would be silently ignored and version
-// skew would look exactly like "this machine has no sessions".
+// device. A new method family rather than fields on an existing one: extra
+// fields on an existing family would be silently ignored, so "this machine has
+// no sessions" could not be told apart from "the device cannot answer".
 //
 // Timestamps are unix milliseconds; 0 means "not on disk", never "now".
 message TranscriptImportFilter {
@@ -1530,7 +1495,7 @@ message ToolCall {
   string subagent_run_id = 6;
   // The directory the AI was in when the executing side (local process or
   // agentred) produced this call. Empty means the producer did not know it
-  // (older agentred, or a backend that does not report it yet); consumers fall
+  // (a backend that does not report it yet); consumers fall
   // back to the session's working directory.
   string cwd = 7;
 }
@@ -1701,8 +1666,7 @@ message PortForwardListRequest {}
 message PortForwardListResponse { repeated PortForwardMapping mappings = 1; }
 
 message PortForwardCreateRequest {
-  // port 是这个字段被 target(下方)取代前的旧写法,保留只是因为 buf breaking
-  // 不许删字段/改编号——设备侧的 Create 不再读它,新老客户端都改填 target。
+  // port 不参与建映射:设备侧的 Create 按 target 解析,调用方填 target。
   uint32 port = 1;
   string name = 2;
   // target 接受三种写法:纯端口(环回简写)、host:port、http(s)://host[:port]。
@@ -1729,8 +1693,7 @@ message PortForwardOpenRequest {
   // stream_id 由调用方生成,在这条连接内唯一。此后 write / close / ack 与三条通知
   // 都按它认流。
   string stream_id = 1;
-  // port 是 0.3.0 之前按端口定位时的旧写法,保留只是因为 buf breaking 不许删字段
-  // /改编号——设备不再读它,调用方改填 mapping_id。
+  // port 不参与定位:设备只按 mapping_id 找声明,调用方填 mapping_id。
   uint32 port = 2;
   string method = 3;
   // path 是已经剥掉宿主前缀的路径,含查询串。Host 由设备改写成目标的 host[:port],
@@ -1836,8 +1799,7 @@ message PortForwardClosedNotification {
 // id。端口不再是一条映射的身份(两条映射可以指向不同主机的同一个端口),按端口认
 // 会把别人的映射一起撤掉。
 message PortForwardRevokedNotification {
-  // port 是 0.3.0 之前按端口认人时的旧写法,保留只是因为 buf breaking 不许删字段
-  // /改编号——设备不再填它,宿主改读 mapping_id。
+  // port 不参与认人:设备不填它,宿主按 mapping_id 找声明。
   uint32 port = 1;
   // reason 与 PortForwardClosedNotification 取同一套 token(mapping_disabled /
   // mapping_removed):同一件事在两条通知上不该有两套词汇。消费者按 token 分支。
@@ -1975,9 +1937,6 @@ message BackendConnectionTestResponse {
 
 // CtlKind 是 agrctl 能管理的资源类型。
 enum CtlKind {
-  // 6 是旧执行模型的后端（按设备绑定），由 CTL_KIND_ENGINE 取代（spec 2026-11-25 决策 15）。
-  reserved 6;
-  reserved "CTL_KIND_BACKEND";
   CTL_KIND_UNSPECIFIED = 0;
   CTL_KIND_AGENT = 1;
   CTL_KIND_DEPARTMENT = 2;
@@ -1987,9 +1946,9 @@ enum CtlKind {
   CTL_KIND_MODEL = 5;
   // 记忆（spec 2026-11-11「Agent 读写记忆」）：只对会话级 token 开放；读只见本会话可见的
   // 正常条目，写入不出审批卡、以该会话的 agent 身份进行，delete 是归档。
-  CTL_KIND_MEMORY = 7;
+  CTL_KIND_MEMORY = 6;
   // 引擎配置（spec 2026-11-25 决策 15）：没有设备字段与按设备的 CLI 路径。
-  CTL_KIND_ENGINE = 8;
+  CTL_KIND_ENGINE = 7;
 }
 
 // CtlOp 是写操作的种类。
@@ -2022,21 +1981,18 @@ message CtlAgent {
   string description = 3;
   // 0 = 不属于任何部门。
   int64 department_id = 4;
-  // 5 是旧执行模型的执行目标（按顺序的后端 id），随执行目标一并取消。
-  reserved 5;
-  reserved "backend_ids";
-  bool pinned = 6;
-  string avatar_color = 7;
-  string avatar_icon = 8;
+  bool pinned = 5;
+  string avatar_color = 6;
+  string avatar_icon = 7;
   // 只读：非空表示系统 Agent。
-  string system_badge = 9;
+  string system_badge = 8;
   // 只读：Agent 的账号级同步标识；账号执行者据它向 server 取派发计划、在执行端开会话。
-  string sync_id = 10;
+  string sync_id = 9;
   // 只读：这位 Agent 生效的引擎配置（CtlEngine.id）——成员自己指定的，否则沿部门链的
   // 成员默认引擎，再否则账号默认；0 = 哪一级都没有。
-  int64 engine_id = 11;
+  int64 engine_id = 10;
   // 只读：true = engine_id 是继承来的（部门链或账号默认），成员自己没有指定。
-  bool engine_follows = 12;
+  bool engine_follows = 11;
 }
 
 // CtlDepartment 是一个部门；名字只在同一父部门下唯一。
@@ -2155,17 +2111,14 @@ message CtlMemory {
 
 // CtlResource 是任意一类资源的文档。
 message CtlResource {
-  // 6 是旧执行模型的 CtlBackend，由 engine（8）取代。
-  reserved 6;
-  reserved "backend";
   oneof doc {
     CtlAgent agent = 1;
     CtlDepartment department = 2;
     CtlProject project = 3;
     CtlProvider provider = 4;
     CtlModel model = 5;
-    CtlMemory memory = 7;
-    CtlEngine engine = 8;
+    CtlMemory memory = 6;
+    CtlEngine engine = 7;
   }
 }
 

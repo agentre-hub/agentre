@@ -208,14 +208,6 @@ export const NotifyAutonomousTurnEvent = "runtime.autonomousTurn.event";
 
 export const NotifyAutonomousTurnDone = "runtime.autonomousTurn.done";
 
-/**
- * CapLLMModelTargetV1 是 daemon 在 health.ping 里公布的能力位：本 daemon 支持
- * 按 ModelKey 解析 fixed-model（决策 11）。桌面端据此在 Picker 里禁用不支持
- * fixed-model 的旧 daemon 上的固定模型选项 —— 旧 daemon 即使收到 ModelKey 也会
- * 静默按 provider-default 执行，正是规格禁止的降级，所以必须先查能力位再允许选择。
- */
-export const CapLLMModelTargetV1 = "llm-model-target-v1";
-
 export const SessionLifecycleRunning = "running";
 
 export const SessionLifecycleIdle = "idle";

@@ -79,7 +79,7 @@ func (r *scopeRig) as(t *testing.T, kind string, scopes ...string) *scopeRig {
 	verdict["kind"] = kind
 	r.verdict.Store(verdict)
 	err := r.call(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT, &agentrewire.AuthAccountRequest{
-		Credential: "credential-" + kind, ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+		Credential: "credential-" + kind, ProtocolVersion: wireversion.Protocol,
 	}, &agentrewire.AuthAccountResponse{})
 	require.NoError(t, err)
 	return r
@@ -121,7 +121,7 @@ func TestDaemonScope_GivenAPersonalTokenHandshake_ThenTheConnectionRecordsKindSc
 
 	response := &agentrewire.AuthAccountResponse{}
 	err := rig.call(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT, &agentrewire.AuthAccountRequest{
-		Credential: "pat-secret", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+		Credential: "pat-secret", ProtocolVersion: wireversion.Protocol,
 	}, response)
 
 	require.NoError(t, err)
@@ -131,14 +131,14 @@ func TestDaemonScope_GivenAPersonalTokenHandshake_ThenTheConnectionRecordsKindSc
 	}, rig.server.Auth())
 }
 
-// Given a personal token presented by a peer that does not speak the
-// scope-checking protocol, Then the handshake fails on the protocol version
-// before the credential is ever introspected.
-func TestDaemonScope_GivenAPersonalTokenFromAnOlderPeer_ThenRefusedOnProtocolBeforeIntrospection(t *testing.T) {
+// Given a personal token presented by a peer on another protocol version,
+// Then the handshake fails on the protocol version before the credential is
+// ever introspected.
+func TestDaemonScope_GivenAPersonalTokenFromAnotherProtocolVersion_ThenRefusedOnProtocolBeforeIntrospection(t *testing.T) {
 	rig := newScopeRig(t, patIntrospection("read", "chat"))
 
 	err := rig.call(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT, &agentrewire.AuthAccountRequest{
-		Credential: "pat-secret", ProtocolVersion: "0.8.0", MinSupportedProtocolVersion: "0.8.0",
+		Credential: "pat-secret", ProtocolVersion: "0.0.9",
 	}, &agentrewire.AuthAccountResponse{})
 
 	requireCode(t, err, rpcerror.CodeProtocolVersion, "")

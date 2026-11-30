@@ -16,12 +16,12 @@ const CONVERSATION_ID = "00000000-0000-7000-8000-000000000042";
 
 describe("typed protobuf RPC methods", () => {
   it("registers every stable production method ID exactly once", () => {
-    // ID 是 proto 枚举里的全局稳定值,不是本表的下标:52–56(转录导入四条 + 活动
+    // ID 是 proto 枚举里的全局稳定值,不是本表的下标:51–55(转录导入四条 + 活动
     // 汇总)至今只有桌面↔daemon 在走,浏览器侧没有调用方,所以这里是一段连号加上
-    // 会话思考力度那条(57)与 agentred 自更新那条(58)。
+    // 会话思考力度那条(56)与 agentred 自更新那条(57)。
     //
-    // 61–64 是端口转发的**声明族**(列举/新增/启停/删除):控制台的设备卡要列它、
-    // 改它,所以浏览器侧有调用方。同族的**流族**(65–68:open/write/close/ack)
+    // 60–63 是端口转发的**声明族**(列举/新增/启停/删除):控制台的设备卡要列它、
+    // 改它,所以浏览器侧有调用方。同族的**流族**(64–67:open/write/close/ack)
     // 刻意不在这张表里 —— 转发流由服务端那侧的 Go 代理与设备对接,浏览器发出的是
     // 普通 HTTP 请求,它一个字节都不经这条 RPC 通道。
     expect(
@@ -29,10 +29,8 @@ describe("typed protobuf RPC methods", () => {
         .map((method) => method.id)
         .sort((a, b) => a - b),
     ).toEqual([
-      // 41 (llm.upsert) is reserved since protocol 0.10.0.
-      ...Array.from({ length: 51 }, (_, index) => index + 1).filter(
-        (id) => id !== 41,
-      ),
+      ...Array.from({ length: 50 }, (_, index) => index + 1),
+      56,
       57,
       58,
       59,
@@ -40,7 +38,7 @@ describe("typed protobuf RPC methods", () => {
       61,
       62,
       63,
-      64,
+      69,
       70,
       71,
       72,
@@ -50,8 +48,7 @@ describe("typed protobuf RPC methods", () => {
       76,
       77,
       78,
-      79,
-      83,
+      82,
     ]);
   });
 
@@ -194,7 +191,7 @@ describe("typed protobuf RPC methods", () => {
     }
   });
 
-  // 76(toolApproval.answer):控制台按 (对话, requestId) 答任意 toolKey 的工具审批卡。
+  // 75(toolApproval.answer):控制台按 (对话, requestId) 答任意 toolKey 的工具审批卡。
   it("pairs the tool approval answer descriptor with its generated proto ID", () => {
     expect(rpcMethods.toolApprovalAnswer.id).toBe(
       RpcMethod.TOOL_APPROVAL_ANSWER,
@@ -216,7 +213,7 @@ describe("typed protobuf RPC methods", () => {
     });
   });
 
-  // 设备本地后端凭据一族(70–75):控制台对绑定设备发这六个操作。69(auth.direct)不在
+  // 设备本地后端凭据一族(69–74):控制台对绑定设备发这六个操作。68(auth.direct)不在
   // 表里,只有桌面端的 Go 连接池发它。
   it("pairs every backend credential descriptor with its generated proto ID", () => {
     expect(rpcMethods.backendCredentialStatus.id).toBe(

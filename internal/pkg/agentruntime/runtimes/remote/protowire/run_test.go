@@ -89,7 +89,7 @@ func TestRunParamsProtobufCarriesEngineProfile(t *testing.T) {
 	require.Zero(t, be.ID)
 }
 
-// Given 协议 0.10.0 之后 runtime.run 只剩引擎配置一条路（旧的 backend 那一格已删），
+// Given runtime.run 只剩引擎配置一条路（没有别的执行目标字段），
 // When  发起端的这一轮带着后端视图却没点名配置 ID，
 // Then  照样以引擎配置过线（ID 为 0），而不是什么都不带、让执行端读不出要跑什么。
 func TestRunParamsProtobufSendsTheViewAsAnEngineProfileWithoutAnID(t *testing.T) {

@@ -68,48 +68,48 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
   case authPair // = 38
   case authConnect // = 39
   case authRevoke // = 40
-  case llmDelete // = 42
-  case llmList // = 43
-  case engineTest // = 44
-  case engineDiscover // = 45
-  case engineScan // = 46
-  case cliResolvePath // = 47
-  case cliProbe // = 48
-  case healthPing // = 49
-  case claudeCodeUsage // = 50
-  case skillsList // = 51
-  case transcriptImportScan // = 52
-  case transcriptImportOpen // = 53
-  case transcriptImportTurns // = 54
-  case transcriptImportExecute // = 55
-  case activityRollup // = 56
-  case setSessionReasoningEffort // = 57
-  case agentredSelfUpdate // = 58
-  case sessionCounts // = 59
-  case skillsCommands // = 60
-  case portForwardList // = 61
-  case portForwardCreate // = 62
-  case portForwardSetEnabled // = 63
-  case portForwardDelete // = 64
-  case portForwardOpen // = 65
-  case portForwardWrite // = 66
-  case portForwardClose // = 67
-  case portForwardAck // = 68
-  case authDirect // = 69
-  case backendCredentialStatus // = 70
-  case openclawTokenSet // = 71
-  case hermesAuthProviders // = 72
-  case hermesLogin // = 73
-  case hermesLogout // = 74
-  case backendConnectionTest // = 75
-  case toolApprovalAnswer // = 76
-  case cliModelsList // = 77
-  case runtimeSetCliModel // = 78
-  case setSessionCliModel // = 79
-  case runtimeInjectSubagentEvents // = 80
-  case runtimeListSessionProcesses // = 81
-  case runtimeKillSessionProcess // = 82
-  case deviceFacts // = 83
+  case llmDelete // = 41
+  case llmList // = 42
+  case engineTest // = 43
+  case engineDiscover // = 44
+  case engineScan // = 45
+  case cliResolvePath // = 46
+  case cliProbe // = 47
+  case healthPing // = 48
+  case claudeCodeUsage // = 49
+  case skillsList // = 50
+  case transcriptImportScan // = 51
+  case transcriptImportOpen // = 52
+  case transcriptImportTurns // = 53
+  case transcriptImportExecute // = 54
+  case activityRollup // = 55
+  case setSessionReasoningEffort // = 56
+  case agentredSelfUpdate // = 57
+  case sessionCounts // = 58
+  case skillsCommands // = 59
+  case portForwardList // = 60
+  case portForwardCreate // = 61
+  case portForwardSetEnabled // = 62
+  case portForwardDelete // = 63
+  case portForwardOpen // = 64
+  case portForwardWrite // = 65
+  case portForwardClose // = 66
+  case portForwardAck // = 67
+  case authDirect // = 68
+  case backendCredentialStatus // = 69
+  case openclawTokenSet // = 70
+  case hermesAuthProviders // = 71
+  case hermesLogin // = 72
+  case hermesLogout // = 73
+  case backendConnectionTest // = 74
+  case toolApprovalAnswer // = 75
+  case cliModelsList // = 76
+  case runtimeSetCliModel // = 77
+  case setSessionCliModel // = 78
+  case runtimeInjectSubagentEvents // = 79
+  case runtimeListSessionProcesses // = 80
+  case runtimeKillSessionProcess // = 81
+  case deviceFacts // = 82
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -159,48 +159,48 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
     case 38: self = .authPair
     case 39: self = .authConnect
     case 40: self = .authRevoke
-    case 42: self = .llmDelete
-    case 43: self = .llmList
-    case 44: self = .engineTest
-    case 45: self = .engineDiscover
-    case 46: self = .engineScan
-    case 47: self = .cliResolvePath
-    case 48: self = .cliProbe
-    case 49: self = .healthPing
-    case 50: self = .claudeCodeUsage
-    case 51: self = .skillsList
-    case 52: self = .transcriptImportScan
-    case 53: self = .transcriptImportOpen
-    case 54: self = .transcriptImportTurns
-    case 55: self = .transcriptImportExecute
-    case 56: self = .activityRollup
-    case 57: self = .setSessionReasoningEffort
-    case 58: self = .agentredSelfUpdate
-    case 59: self = .sessionCounts
-    case 60: self = .skillsCommands
-    case 61: self = .portForwardList
-    case 62: self = .portForwardCreate
-    case 63: self = .portForwardSetEnabled
-    case 64: self = .portForwardDelete
-    case 65: self = .portForwardOpen
-    case 66: self = .portForwardWrite
-    case 67: self = .portForwardClose
-    case 68: self = .portForwardAck
-    case 69: self = .authDirect
-    case 70: self = .backendCredentialStatus
-    case 71: self = .openclawTokenSet
-    case 72: self = .hermesAuthProviders
-    case 73: self = .hermesLogin
-    case 74: self = .hermesLogout
-    case 75: self = .backendConnectionTest
-    case 76: self = .toolApprovalAnswer
-    case 77: self = .cliModelsList
-    case 78: self = .runtimeSetCliModel
-    case 79: self = .setSessionCliModel
-    case 80: self = .runtimeInjectSubagentEvents
-    case 81: self = .runtimeListSessionProcesses
-    case 82: self = .runtimeKillSessionProcess
-    case 83: self = .deviceFacts
+    case 41: self = .llmDelete
+    case 42: self = .llmList
+    case 43: self = .engineTest
+    case 44: self = .engineDiscover
+    case 45: self = .engineScan
+    case 46: self = .cliResolvePath
+    case 47: self = .cliProbe
+    case 48: self = .healthPing
+    case 49: self = .claudeCodeUsage
+    case 50: self = .skillsList
+    case 51: self = .transcriptImportScan
+    case 52: self = .transcriptImportOpen
+    case 53: self = .transcriptImportTurns
+    case 54: self = .transcriptImportExecute
+    case 55: self = .activityRollup
+    case 56: self = .setSessionReasoningEffort
+    case 57: self = .agentredSelfUpdate
+    case 58: self = .sessionCounts
+    case 59: self = .skillsCommands
+    case 60: self = .portForwardList
+    case 61: self = .portForwardCreate
+    case 62: self = .portForwardSetEnabled
+    case 63: self = .portForwardDelete
+    case 64: self = .portForwardOpen
+    case 65: self = .portForwardWrite
+    case 66: self = .portForwardClose
+    case 67: self = .portForwardAck
+    case 68: self = .authDirect
+    case 69: self = .backendCredentialStatus
+    case 70: self = .openclawTokenSet
+    case 71: self = .hermesAuthProviders
+    case 72: self = .hermesLogin
+    case 73: self = .hermesLogout
+    case 74: self = .backendConnectionTest
+    case 75: self = .toolApprovalAnswer
+    case 76: self = .cliModelsList
+    case 77: self = .runtimeSetCliModel
+    case 78: self = .setSessionCliModel
+    case 79: self = .runtimeInjectSubagentEvents
+    case 80: self = .runtimeListSessionProcesses
+    case 81: self = .runtimeKillSessionProcess
+    case 82: self = .deviceFacts
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -248,48 +248,48 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
     case .authPair: return 38
     case .authConnect: return 39
     case .authRevoke: return 40
-    case .llmDelete: return 42
-    case .llmList: return 43
-    case .engineTest: return 44
-    case .engineDiscover: return 45
-    case .engineScan: return 46
-    case .cliResolvePath: return 47
-    case .cliProbe: return 48
-    case .healthPing: return 49
-    case .claudeCodeUsage: return 50
-    case .skillsList: return 51
-    case .transcriptImportScan: return 52
-    case .transcriptImportOpen: return 53
-    case .transcriptImportTurns: return 54
-    case .transcriptImportExecute: return 55
-    case .activityRollup: return 56
-    case .setSessionReasoningEffort: return 57
-    case .agentredSelfUpdate: return 58
-    case .sessionCounts: return 59
-    case .skillsCommands: return 60
-    case .portForwardList: return 61
-    case .portForwardCreate: return 62
-    case .portForwardSetEnabled: return 63
-    case .portForwardDelete: return 64
-    case .portForwardOpen: return 65
-    case .portForwardWrite: return 66
-    case .portForwardClose: return 67
-    case .portForwardAck: return 68
-    case .authDirect: return 69
-    case .backendCredentialStatus: return 70
-    case .openclawTokenSet: return 71
-    case .hermesAuthProviders: return 72
-    case .hermesLogin: return 73
-    case .hermesLogout: return 74
-    case .backendConnectionTest: return 75
-    case .toolApprovalAnswer: return 76
-    case .cliModelsList: return 77
-    case .runtimeSetCliModel: return 78
-    case .setSessionCliModel: return 79
-    case .runtimeInjectSubagentEvents: return 80
-    case .runtimeListSessionProcesses: return 81
-    case .runtimeKillSessionProcess: return 82
-    case .deviceFacts: return 83
+    case .llmDelete: return 41
+    case .llmList: return 42
+    case .engineTest: return 43
+    case .engineDiscover: return 44
+    case .engineScan: return 45
+    case .cliResolvePath: return 46
+    case .cliProbe: return 47
+    case .healthPing: return 48
+    case .claudeCodeUsage: return 49
+    case .skillsList: return 50
+    case .transcriptImportScan: return 51
+    case .transcriptImportOpen: return 52
+    case .transcriptImportTurns: return 53
+    case .transcriptImportExecute: return 54
+    case .activityRollup: return 55
+    case .setSessionReasoningEffort: return 56
+    case .agentredSelfUpdate: return 57
+    case .sessionCounts: return 58
+    case .skillsCommands: return 59
+    case .portForwardList: return 60
+    case .portForwardCreate: return 61
+    case .portForwardSetEnabled: return 62
+    case .portForwardDelete: return 63
+    case .portForwardOpen: return 64
+    case .portForwardWrite: return 65
+    case .portForwardClose: return 66
+    case .portForwardAck: return 67
+    case .authDirect: return 68
+    case .backendCredentialStatus: return 69
+    case .openclawTokenSet: return 70
+    case .hermesAuthProviders: return 71
+    case .hermesLogin: return 72
+    case .hermesLogout: return 73
+    case .backendConnectionTest: return 74
+    case .toolApprovalAnswer: return 75
+    case .cliModelsList: return 76
+    case .runtimeSetCliModel: return 77
+    case .setSessionCliModel: return 78
+    case .runtimeInjectSubagentEvents: return 79
+    case .runtimeListSessionProcesses: return 80
+    case .runtimeKillSessionProcess: return 81
+    case .deviceFacts: return 82
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -462,10 +462,10 @@ public nonisolated enum Agentre_Wire_CtlKind: SwiftProtobuf.Enum, Swift.CaseIter
 
   /// 记忆（spec 2026-11-11「Agent 读写记忆」）：只对会话级 token 开放；读只见本会话可见的
   /// 正常条目，写入不出审批卡、以该会话的 agent 身份进行，delete 是归档。
-  case memory // = 7
+  case memory // = 6
 
   /// 引擎配置（spec 2026-11-25 决策 15）：没有设备字段与按设备的 CLI 路径。
-  case engine // = 8
+  case engine // = 7
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -480,8 +480,8 @@ public nonisolated enum Agentre_Wire_CtlKind: SwiftProtobuf.Enum, Swift.CaseIter
     case 3: self = .project
     case 4: self = .provider
     case 5: self = .model
-    case 7: self = .memory
-    case 8: self = .engine
+    case 6: self = .memory
+    case 7: self = .engine
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -494,8 +494,8 @@ public nonisolated enum Agentre_Wire_CtlKind: SwiftProtobuf.Enum, Swift.CaseIter
     case .project: return 3
     case .provider: return 4
     case .model: return 5
-    case .memory: return 7
-    case .engine: return 8
+    case .memory: return 6
+    case .engine: return 7
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -986,11 +986,6 @@ public nonisolated struct Agentre_Wire_AuthAccountRequest: Sendable {
   /// .protocol_version) file option this schema declares above.
   public var protocolVersion: String = String()
 
-  /// The oldest wire protocol version the caller still accepts from the peer.
-  /// Compatibility is exact equality of protocol_version, so a host fills this
-  /// with its own version and no receiver reads it to reach a verdict.
-  public var minSupportedProtocolVersion: String = String()
-
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1007,9 +1002,6 @@ public nonisolated struct Agentre_Wire_AuthAccountResponse: Sendable {
 
   /// The wire protocol version the daemon speaks.
   public var protocolVersion: String = String()
-
-  /// The oldest wire protocol version the daemon still accepts from the peer.
-  public var minSupportedProtocolVersion: String = String()
 
   /// The identity the responder assigned to the caller, read out of the caller's
   /// verified credential. The caller records it as its own identity on this
@@ -1085,9 +1077,6 @@ public nonisolated struct Agentre_Wire_AuthPairRequest: Sendable {
   /// The wire protocol version the caller speaks.
   public var protocolVersion: String = String()
 
-  /// The oldest wire protocol version the caller still accepts from the peer.
-  public var minSupportedProtocolVersion: String = String()
-
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1106,9 +1095,6 @@ public nonisolated struct Agentre_Wire_AuthPairResponse: Sendable {
 
   /// The wire protocol version the daemon speaks.
   public var protocolVersion: String = String()
-
-  /// The oldest wire protocol version the daemon still accepts from the peer.
-  public var minSupportedProtocolVersion: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -1129,9 +1115,6 @@ public nonisolated struct Agentre_Wire_AuthConnectRequest: Sendable {
   /// The wire protocol version the caller speaks.
   public var protocolVersion: String = String()
 
-  /// The oldest wire protocol version the caller still accepts from the peer.
-  public var minSupportedProtocolVersion: String = String()
-
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1148,9 +1131,6 @@ public nonisolated struct Agentre_Wire_AuthConnectResponse: Sendable {
 
   /// The wire protocol version the daemon speaks.
   public var protocolVersion: String = String()
-
-  /// The oldest wire protocol version the daemon still accepts from the peer.
-  public var minSupportedProtocolVersion: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -1201,9 +1181,6 @@ public nonisolated struct Agentre_Wire_AuthDirectRequest: Sendable {
   /// The wire protocol version the caller speaks.
   public var protocolVersion: String = String()
 
-  /// The oldest wire protocol version the caller still accepts from the peer.
-  public var minSupportedProtocolVersion: String = String()
-
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -1228,9 +1205,6 @@ public nonisolated struct Agentre_Wire_AuthDirectResponse: Sendable {
 
   /// The wire protocol version the daemon speaks.
   public var protocolVersion: String = String()
-
-  /// The oldest wire protocol version the daemon still accepts from the peer.
-  public var minSupportedProtocolVersion: String = String()
 
   /// The identity the responder assigned to the caller, read off the verified
   /// local direct credential. Same meaning and same value a relayed
@@ -1591,8 +1565,6 @@ public nonisolated struct Agentre_Wire_HealthPingResponse: Sendable {
 
   public var providers: [Agentre_Wire_HealthProvider] = []
 
-  public var capabilities: [String] = []
-
   public var dbSizeBytes: Int64 = 0
 
   /// The daemon's own build version, e.g. "0.4.2". Every heartbeat carries it,
@@ -1610,7 +1582,7 @@ public nonisolated struct Agentre_Wire_HealthPingResponse: Sendable {
   /// (e.g. "linux/amd64") — the same form a desktop reports to the account
   /// server as its platform. A desktop that is not logged in has no account
   /// device list to read a paired agentred's system from, so the heartbeat
-  /// carries it. Empty from a daemon that predates the field.
+  /// carries it. Empty when the daemon did not report one.
   public var os: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
@@ -1838,8 +1810,7 @@ public nonisolated struct Agentre_Wire_ClaudeCodeRateLimits: Sendable {
   /// Clears the value of `weeklyResetsAtMs`. Subsequent reads from it will return its default value.
   public mutating func clearWeeklyResetsAtMs() {self._weeklyResetsAtMs = nil}
 
-  /// Superseded by model_weekly: no longer set. Kept only because the baseline
-  /// forbids deleting fields.
+  /// Deprecated: superseded by model_weekly and no longer set.
   ///
   /// NOTE: This field was marked as deprecated in the .proto file.
   public var sonnetWeeklyPercent: Double {
@@ -2198,7 +2169,7 @@ public nonisolated struct Agentre_Wire_SessionSummary: @unchecked Sendable {
   }
 
   /// carrier_fingerprint 是实际执行这条会话的 agentred 的承载者指纹；只有远端执行的
-  /// 会话才有，本机执行的会话留空（空 = 没有执行端，不是「未知」）。老对端不发，解出来是空串。
+  /// 会话才有，本机执行的会话留空（空 = 没有执行端，不是「未知」）。
   public var carrierFingerprint: String {
     get {_storage._carrierFingerprint}
     set {_uniqueStorage()._carrierFingerprint = newValue}
@@ -2699,7 +2670,7 @@ public nonisolated struct Agentre_Wire_RuntimeSteerRequest: Sendable {
 ///
 /// 调用方据此管理自己那份排队清单:此前这个应答是 Empty,浏览器只能拿自己造的号去
 /// 对 SteerConsumed.queued_id —— 桌面端托管的会话上那两个号根本不是同一个。
-/// queued_id 为空 = 对端还没升级到这一版(应答仍是 Empty),不按版本号猜。
+/// queued_id 为空 = 应答里没有这个号,不按版本号猜。
 public nonisolated struct Agentre_Wire_RuntimeSteerResponse: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
@@ -3253,7 +3224,7 @@ public nonisolated struct Agentre_Wire_RuntimeRunRequest: @unchecked Sendable {
   /// It is reported rather than derived because the daily activity rollup groups
   /// by project while carrying no paths at all — deriving the project from cwd is
   /// not available on that channel. Empty means the originator did not report one
-  /// (no project, or an older client), not "unknown, derive it".
+  /// (no project), not "unknown, derive it".
   public var projectSyncID: String {
     get {_storage._projectSyncID}
     set {_uniqueStorage()._projectSyncID = newValue}
@@ -3407,7 +3378,7 @@ public nonisolated struct Agentre_Wire_RuntimeRunResponse: Sendable {
   /// 本轮用户消息的**最高持久帧号**。发起方据它把游标推进到「我已经持有的内容」,
   /// 补齐于是不会再把这条它自己写下的用户消息交回来(spec 2026-09-07 决策 1)。
   /// 一条用户消息可能不止一个块,所以约定是最高的那个号,不是第一个。
-  /// 0 = 宿主没给(拒绝该轮、落库前失败,或对端是不认这一格的旧构建)——
+  /// 0 = 宿主没给(拒绝该轮、落库前失败)——
   /// 发起方此时不推进游标。
   public var userMessageSeq: Int64 = 0
 
@@ -4291,10 +4262,9 @@ public nonisolated struct Agentre_Wire_WorkspaceFsGitStateResponse: Sendable {
 }
 
 /// transcriptimport.* — reading a CLI's on-disk sessions back from a paired
-/// device. A new method family rather than fields on an existing one: an old
-/// agentred answers -32601 here, which the host shows as "unsupported", while
-/// extra fields on an existing family would be silently ignored and version
-/// skew would look exactly like "this machine has no sessions".
+/// device. A new method family rather than fields on an existing one: extra
+/// fields on an existing family would be silently ignored, so "this machine has
+/// no sessions" could not be told apart from "the device cannot answer".
 ///
 /// Timestamps are unix milliseconds; 0 means "not on disk", never "now".
 public nonisolated struct Agentre_Wire_TranscriptImportFilter: Sendable {
@@ -5313,7 +5283,7 @@ public nonisolated struct Agentre_Wire_ToolCall: Sendable {
 
   /// The directory the AI was in when the executing side (local process or
   /// agentred) produced this call. Empty means the producer did not know it
-  /// (older agentred, or a backend that does not report it yet); consumers fall
+  /// (a backend that does not report it yet); consumers fall
   /// back to the session's working directory.
   public var cwd: String = String()
 
@@ -6088,8 +6058,7 @@ public nonisolated struct Agentre_Wire_PortForwardCreateRequest: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// port 是这个字段被 target(下方)取代前的旧写法,保留只是因为 buf breaking
-  /// 不许删字段/改编号——设备侧的 Create 不再读它,新老客户端都改填 target。
+  /// port 不参与建映射:设备侧的 Create 按 target 解析,调用方填 target。
   public var port: UInt32 = 0
 
   public var name: String = String()
@@ -6198,8 +6167,7 @@ public nonisolated struct Agentre_Wire_PortForwardOpenRequest: Sendable {
   /// 都按它认流。
   public var streamID: String = String()
 
-  /// port 是 0.3.0 之前按端口定位时的旧写法,保留只是因为 buf breaking 不许删字段
-  /// /改编号——设备不再读它,调用方改填 mapping_id。
+  /// port 不参与定位:设备只按 mapping_id 找声明,调用方填 mapping_id。
   public var port: UInt32 = 0
 
   public var method: String = String()
@@ -6390,8 +6358,7 @@ public nonisolated struct Agentre_Wire_PortForwardRevokedNotification: Sendable 
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// port 是 0.3.0 之前按端口认人时的旧写法,保留只是因为 buf breaking 不许删字段
-  /// /改编号——设备不再填它,宿主改读 mapping_id。
+  /// port 不参与认人:设备不填它,宿主按 mapping_id 找声明。
   public var port: UInt32 = 0
 
   /// reason 与 PortForwardClosedNotification 取同一套 token(mapping_disabled /
@@ -7509,7 +7476,7 @@ public nonisolated let Agentre_Wire_Extensions_protocol_version = SwiftProtobuf.
 fileprivate nonisolated let _protobuf_package = "agentre.wire"
 
 nonisolated extension Agentre_Wire_RpcMethod: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0RPC_METHOD_UNSPECIFIED\0\u{1}RPC_METHOD_AUTH_ACCOUNT\0\u{1}RPC_METHOD_SESSION_LIST\0\u{1}RPC_METHOD_SESSION_ATTACH\0\u{1}RPC_METHOD_SESSION_PULL\0\u{1}RPC_METHOD_SESSION_PENDING_WAITERS\0\u{1}RPC_METHOD_SESSION_DELETE\0\u{1}RPC_METHOD_SET_MODEL_TARGET\0\u{1}RPC_METHOD_RUNTIME_CAPABILITIES\0\u{1}RPC_METHOD_RUNTIME_STEER\0\u{1}RPC_METHOD_RUNTIME_CANCEL_STEER\0\u{1}RPC_METHOD_RUNTIME_DRAIN_PENDING\0\u{1}RPC_METHOD_RUNTIME_ABORT\0\u{1}RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK\0\u{1}RPC_METHOD_RUNTIME_SET_PERMISSION_MODE\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_ANSWER\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_TOOL_PERMISSION\0\u{1}RPC_METHOD_RUNTIME_RUN\0\u{1}RPC_METHOD_RUNTIME_GOAL_GET\0\u{1}RPC_METHOD_RUNTIME_GOAL_SET\0\u{1}RPC_METHOD_RUNTIME_GOAL_CLEAR\0\u{1}RPC_METHOD_TERMINAL_OPEN\0\u{1}RPC_METHOD_TERMINAL_WRITE\0\u{1}RPC_METHOD_TERMINAL_RESIZE\0\u{1}RPC_METHOD_TERMINAL_CLOSE\0\u{1}RPC_METHOD_MCP_PROXY\0\u{1}RPC_METHOD_PROJECT_SET_LOCAL_PATH\0\u{1}RPC_METHOD_PROJECT_CLEAR_LOCAL_PATH\0\u{1}RPC_METHOD_SKILLS_CATALOG\0\u{1}RPC_METHOD_REMOTE_FS_LIST_DIR\0\u{1}RPC_METHOD_REMOTE_FS_MKDIR\0\u{1}RPC_METHOD_WORKSPACE_FS_LIST_DIR\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_CHANGES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_BRANCHES\0\u{1}RPC_METHOD_WORKSPACE_FS_READ_FILE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_CONTENT\0\u{1}RPC_METHOD_WORKSPACE_FS_SEARCH_FILES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_STATE\0\u{1}RPC_METHOD_AUTH_PAIR\0\u{1}RPC_METHOD_AUTH_CONNECT\0\u{1}RPC_METHOD_AUTH_REVOKE\0\u{2}\u{2}RPC_METHOD_LLM_DELETE\0\u{1}RPC_METHOD_LLM_LIST\0\u{1}RPC_METHOD_ENGINE_TEST\0\u{1}RPC_METHOD_ENGINE_DISCOVER\0\u{1}RPC_METHOD_ENGINE_SCAN\0\u{1}RPC_METHOD_CLI_RESOLVE_PATH\0\u{1}RPC_METHOD_CLI_PROBE\0\u{1}RPC_METHOD_HEALTH_PING\0\u{1}RPC_METHOD_CLAUDE_CODE_USAGE\0\u{1}RPC_METHOD_SKILLS_LIST\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_SCAN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_OPEN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_TURNS\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE\0\u{1}RPC_METHOD_ACTIVITY_ROLLUP\0\u{1}RPC_METHOD_SET_SESSION_REASONING_EFFORT\0\u{1}RPC_METHOD_AGENTRED_SELF_UPDATE\0\u{1}RPC_METHOD_SESSION_COUNTS\0\u{1}RPC_METHOD_SKILLS_COMMANDS\0\u{1}RPC_METHOD_PORT_FORWARD_LIST\0\u{1}RPC_METHOD_PORT_FORWARD_CREATE\0\u{1}RPC_METHOD_PORT_FORWARD_SET_ENABLED\0\u{1}RPC_METHOD_PORT_FORWARD_DELETE\0\u{1}RPC_METHOD_PORT_FORWARD_OPEN\0\u{1}RPC_METHOD_PORT_FORWARD_WRITE\0\u{1}RPC_METHOD_PORT_FORWARD_CLOSE\0\u{1}RPC_METHOD_PORT_FORWARD_ACK\0\u{1}RPC_METHOD_AUTH_DIRECT\0\u{1}RPC_METHOD_BACKEND_CREDENTIAL_STATUS\0\u{1}RPC_METHOD_OPENCLAW_TOKEN_SET\0\u{1}RPC_METHOD_HERMES_AUTH_PROVIDERS\0\u{1}RPC_METHOD_HERMES_LOGIN\0\u{1}RPC_METHOD_HERMES_LOGOUT\0\u{1}RPC_METHOD_BACKEND_CONNECTION_TEST\0\u{1}RPC_METHOD_TOOL_APPROVAL_ANSWER\0\u{1}RPC_METHOD_CLI_MODELS_LIST\0\u{1}RPC_METHOD_RUNTIME_SET_CLI_MODEL\0\u{1}RPC_METHOD_SET_SESSION_CLI_MODEL\0\u{1}RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS\0\u{1}RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES\0\u{1}RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS\0\u{1}RPC_METHOD_DEVICE_FACTS\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0RPC_METHOD_UNSPECIFIED\0\u{1}RPC_METHOD_AUTH_ACCOUNT\0\u{1}RPC_METHOD_SESSION_LIST\0\u{1}RPC_METHOD_SESSION_ATTACH\0\u{1}RPC_METHOD_SESSION_PULL\0\u{1}RPC_METHOD_SESSION_PENDING_WAITERS\0\u{1}RPC_METHOD_SESSION_DELETE\0\u{1}RPC_METHOD_SET_MODEL_TARGET\0\u{1}RPC_METHOD_RUNTIME_CAPABILITIES\0\u{1}RPC_METHOD_RUNTIME_STEER\0\u{1}RPC_METHOD_RUNTIME_CANCEL_STEER\0\u{1}RPC_METHOD_RUNTIME_DRAIN_PENDING\0\u{1}RPC_METHOD_RUNTIME_ABORT\0\u{1}RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK\0\u{1}RPC_METHOD_RUNTIME_SET_PERMISSION_MODE\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_ANSWER\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_TOOL_PERMISSION\0\u{1}RPC_METHOD_RUNTIME_RUN\0\u{1}RPC_METHOD_RUNTIME_GOAL_GET\0\u{1}RPC_METHOD_RUNTIME_GOAL_SET\0\u{1}RPC_METHOD_RUNTIME_GOAL_CLEAR\0\u{1}RPC_METHOD_TERMINAL_OPEN\0\u{1}RPC_METHOD_TERMINAL_WRITE\0\u{1}RPC_METHOD_TERMINAL_RESIZE\0\u{1}RPC_METHOD_TERMINAL_CLOSE\0\u{1}RPC_METHOD_MCP_PROXY\0\u{1}RPC_METHOD_PROJECT_SET_LOCAL_PATH\0\u{1}RPC_METHOD_PROJECT_CLEAR_LOCAL_PATH\0\u{1}RPC_METHOD_SKILLS_CATALOG\0\u{1}RPC_METHOD_REMOTE_FS_LIST_DIR\0\u{1}RPC_METHOD_REMOTE_FS_MKDIR\0\u{1}RPC_METHOD_WORKSPACE_FS_LIST_DIR\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_CHANGES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_BRANCHES\0\u{1}RPC_METHOD_WORKSPACE_FS_READ_FILE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_CONTENT\0\u{1}RPC_METHOD_WORKSPACE_FS_SEARCH_FILES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_STATE\0\u{1}RPC_METHOD_AUTH_PAIR\0\u{1}RPC_METHOD_AUTH_CONNECT\0\u{1}RPC_METHOD_AUTH_REVOKE\0\u{1}RPC_METHOD_LLM_DELETE\0\u{1}RPC_METHOD_LLM_LIST\0\u{1}RPC_METHOD_ENGINE_TEST\0\u{1}RPC_METHOD_ENGINE_DISCOVER\0\u{1}RPC_METHOD_ENGINE_SCAN\0\u{1}RPC_METHOD_CLI_RESOLVE_PATH\0\u{1}RPC_METHOD_CLI_PROBE\0\u{1}RPC_METHOD_HEALTH_PING\0\u{1}RPC_METHOD_CLAUDE_CODE_USAGE\0\u{1}RPC_METHOD_SKILLS_LIST\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_SCAN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_OPEN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_TURNS\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE\0\u{1}RPC_METHOD_ACTIVITY_ROLLUP\0\u{1}RPC_METHOD_SET_SESSION_REASONING_EFFORT\0\u{1}RPC_METHOD_AGENTRED_SELF_UPDATE\0\u{1}RPC_METHOD_SESSION_COUNTS\0\u{1}RPC_METHOD_SKILLS_COMMANDS\0\u{1}RPC_METHOD_PORT_FORWARD_LIST\0\u{1}RPC_METHOD_PORT_FORWARD_CREATE\0\u{1}RPC_METHOD_PORT_FORWARD_SET_ENABLED\0\u{1}RPC_METHOD_PORT_FORWARD_DELETE\0\u{1}RPC_METHOD_PORT_FORWARD_OPEN\0\u{1}RPC_METHOD_PORT_FORWARD_WRITE\0\u{1}RPC_METHOD_PORT_FORWARD_CLOSE\0\u{1}RPC_METHOD_PORT_FORWARD_ACK\0\u{1}RPC_METHOD_AUTH_DIRECT\0\u{1}RPC_METHOD_BACKEND_CREDENTIAL_STATUS\0\u{1}RPC_METHOD_OPENCLAW_TOKEN_SET\0\u{1}RPC_METHOD_HERMES_AUTH_PROVIDERS\0\u{1}RPC_METHOD_HERMES_LOGIN\0\u{1}RPC_METHOD_HERMES_LOGOUT\0\u{1}RPC_METHOD_BACKEND_CONNECTION_TEST\0\u{1}RPC_METHOD_TOOL_APPROVAL_ANSWER\0\u{1}RPC_METHOD_CLI_MODELS_LIST\0\u{1}RPC_METHOD_RUNTIME_SET_CLI_MODEL\0\u{1}RPC_METHOD_SET_SESSION_CLI_MODEL\0\u{1}RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS\0\u{1}RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES\0\u{1}RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS\0\u{1}RPC_METHOD_DEVICE_FACTS\0")
 }
 
 nonisolated extension Agentre_Wire_AgentredSelfUpdateRejectReason: SwiftProtobuf._ProtoNameProviding {
@@ -7517,7 +7484,7 @@ nonisolated extension Agentre_Wire_AgentredSelfUpdateRejectReason: SwiftProtobuf
 }
 
 nonisolated extension Agentre_Wire_CtlKind: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CTL_KIND_UNSPECIFIED\0\u{1}CTL_KIND_AGENT\0\u{1}CTL_KIND_DEPARTMENT\0\u{1}CTL_KIND_PROJECT\0\u{1}CTL_KIND_PROVIDER\0\u{1}CTL_KIND_MODEL\0\u{2}\u{2}CTL_KIND_MEMORY\0\u{1}CTL_KIND_ENGINE\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0CTL_KIND_UNSPECIFIED\0\u{1}CTL_KIND_AGENT\0\u{1}CTL_KIND_DEPARTMENT\0\u{1}CTL_KIND_PROJECT\0\u{1}CTL_KIND_PROVIDER\0\u{1}CTL_KIND_MODEL\0\u{1}CTL_KIND_MEMORY\0\u{1}CTL_KIND_ENGINE\0")
 }
 
 nonisolated extension Agentre_Wire_CtlOp: SwiftProtobuf._ProtoNameProviding {
@@ -8275,7 +8242,7 @@ nonisolated extension Agentre_Wire_AccountLeaseRevoked: SwiftProtobuf.Message, S
 
 nonisolated extension Agentre_Wire_AuthAccountRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AuthAccountRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}credential\0\u{4}\u{2}protocol_version\0\u{3}min_supported_protocol_version\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}credential\0\u{3}protocol_version\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8284,8 +8251,7 @@ nonisolated extension Agentre_Wire_AuthAccountRequest: SwiftProtobuf.Message, Sw
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.credential) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.protocolVersion) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.minSupportedProtocolVersion) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.protocolVersion) }()
       default: break
       }
     }
@@ -8296,10 +8262,7 @@ nonisolated extension Agentre_Wire_AuthAccountRequest: SwiftProtobuf.Message, Sw
       try visitor.visitSingularStringField(value: self.credential, fieldNumber: 1)
     }
     if !self.protocolVersion.isEmpty {
-      try visitor.visitSingularStringField(value: self.protocolVersion, fieldNumber: 3)
-    }
-    if !self.minSupportedProtocolVersion.isEmpty {
-      try visitor.visitSingularStringField(value: self.minSupportedProtocolVersion, fieldNumber: 4)
+      try visitor.visitSingularStringField(value: self.protocolVersion, fieldNumber: 2)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -8307,7 +8270,6 @@ nonisolated extension Agentre_Wire_AuthAccountRequest: SwiftProtobuf.Message, Sw
   public static func ==(lhs: Agentre_Wire_AuthAccountRequest, rhs: Agentre_Wire_AuthAccountRequest) -> Bool {
     if lhs.credential != rhs.credential {return false}
     if lhs.protocolVersion != rhs.protocolVersion {return false}
-    if lhs.minSupportedProtocolVersion != rhs.minSupportedProtocolVersion {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -8315,7 +8277,7 @@ nonisolated extension Agentre_Wire_AuthAccountRequest: SwiftProtobuf.Message, Sw
 
 nonisolated extension Agentre_Wire_AuthAccountResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AuthAccountResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ok\0\u{3}instance_uuid\0\u{3}protocol_version\0\u{3}min_supported_protocol_version\0\u{3}peer_fingerprint\0\u{3}daemon_version\0\u{3}daemon_commit\0\u{3}direct_urls\0\u{3}tls_cert_pem\0\u{3}direct_credential\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ok\0\u{3}instance_uuid\0\u{3}protocol_version\0\u{3}peer_fingerprint\0\u{3}daemon_version\0\u{3}daemon_commit\0\u{3}direct_urls\0\u{3}tls_cert_pem\0\u{3}direct_credential\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8326,13 +8288,12 @@ nonisolated extension Agentre_Wire_AuthAccountResponse: SwiftProtobuf.Message, S
       case 1: try { try decoder.decodeSingularBoolField(value: &self.ok) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.instanceUuid) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.protocolVersion) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.minSupportedProtocolVersion) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.peerFingerprint) }()
-      case 6: try { try decoder.decodeSingularStringField(value: &self.daemonVersion) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self.daemonCommit) }()
-      case 8: try { try decoder.decodeRepeatedStringField(value: &self.directUrls) }()
-      case 9: try { try decoder.decodeSingularStringField(value: &self.tlsCertPem) }()
-      case 10: try { try decoder.decodeSingularStringField(value: &self.directCredential) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.peerFingerprint) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.daemonVersion) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.daemonCommit) }()
+      case 7: try { try decoder.decodeRepeatedStringField(value: &self.directUrls) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.tlsCertPem) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.directCredential) }()
       default: break
       }
     }
@@ -8348,26 +8309,23 @@ nonisolated extension Agentre_Wire_AuthAccountResponse: SwiftProtobuf.Message, S
     if !self.protocolVersion.isEmpty {
       try visitor.visitSingularStringField(value: self.protocolVersion, fieldNumber: 3)
     }
-    if !self.minSupportedProtocolVersion.isEmpty {
-      try visitor.visitSingularStringField(value: self.minSupportedProtocolVersion, fieldNumber: 4)
-    }
     if !self.peerFingerprint.isEmpty {
-      try visitor.visitSingularStringField(value: self.peerFingerprint, fieldNumber: 5)
+      try visitor.visitSingularStringField(value: self.peerFingerprint, fieldNumber: 4)
     }
     if !self.daemonVersion.isEmpty {
-      try visitor.visitSingularStringField(value: self.daemonVersion, fieldNumber: 6)
+      try visitor.visitSingularStringField(value: self.daemonVersion, fieldNumber: 5)
     }
     if !self.daemonCommit.isEmpty {
-      try visitor.visitSingularStringField(value: self.daemonCommit, fieldNumber: 7)
+      try visitor.visitSingularStringField(value: self.daemonCommit, fieldNumber: 6)
     }
     if !self.directUrls.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.directUrls, fieldNumber: 8)
+      try visitor.visitRepeatedStringField(value: self.directUrls, fieldNumber: 7)
     }
     if !self.tlsCertPem.isEmpty {
-      try visitor.visitSingularStringField(value: self.tlsCertPem, fieldNumber: 9)
+      try visitor.visitSingularStringField(value: self.tlsCertPem, fieldNumber: 8)
     }
     if !self.directCredential.isEmpty {
-      try visitor.visitSingularStringField(value: self.directCredential, fieldNumber: 10)
+      try visitor.visitSingularStringField(value: self.directCredential, fieldNumber: 9)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -8376,7 +8334,6 @@ nonisolated extension Agentre_Wire_AuthAccountResponse: SwiftProtobuf.Message, S
     if lhs.ok != rhs.ok {return false}
     if lhs.instanceUuid != rhs.instanceUuid {return false}
     if lhs.protocolVersion != rhs.protocolVersion {return false}
-    if lhs.minSupportedProtocolVersion != rhs.minSupportedProtocolVersion {return false}
     if lhs.peerFingerprint != rhs.peerFingerprint {return false}
     if lhs.daemonVersion != rhs.daemonVersion {return false}
     if lhs.daemonCommit != rhs.daemonCommit {return false}
@@ -8390,7 +8347,7 @@ nonisolated extension Agentre_Wire_AuthAccountResponse: SwiftProtobuf.Message, S
 
 nonisolated extension Agentre_Wire_AuthPairRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AuthPairRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}code\0\u{3}device_name\0\u{3}device_fingerprint\0\u{3}protocol_version\0\u{3}min_supported_protocol_version\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}code\0\u{3}device_name\0\u{3}device_fingerprint\0\u{3}protocol_version\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8402,7 +8359,6 @@ nonisolated extension Agentre_Wire_AuthPairRequest: SwiftProtobuf.Message, Swift
       case 2: try { try decoder.decodeSingularStringField(value: &self.deviceName) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.deviceFingerprint) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.protocolVersion) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.minSupportedProtocolVersion) }()
       default: break
       }
     }
@@ -8421,9 +8377,6 @@ nonisolated extension Agentre_Wire_AuthPairRequest: SwiftProtobuf.Message, Swift
     if !self.protocolVersion.isEmpty {
       try visitor.visitSingularStringField(value: self.protocolVersion, fieldNumber: 4)
     }
-    if !self.minSupportedProtocolVersion.isEmpty {
-      try visitor.visitSingularStringField(value: self.minSupportedProtocolVersion, fieldNumber: 5)
-    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -8432,7 +8385,6 @@ nonisolated extension Agentre_Wire_AuthPairRequest: SwiftProtobuf.Message, Swift
     if lhs.deviceName != rhs.deviceName {return false}
     if lhs.deviceFingerprint != rhs.deviceFingerprint {return false}
     if lhs.protocolVersion != rhs.protocolVersion {return false}
-    if lhs.minSupportedProtocolVersion != rhs.minSupportedProtocolVersion {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -8440,7 +8392,7 @@ nonisolated extension Agentre_Wire_AuthPairRequest: SwiftProtobuf.Message, Swift
 
 nonisolated extension Agentre_Wire_AuthPairResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AuthPairResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_token\0\u{3}daemon_fingerprint\0\u{3}instance_uuid\0\u{3}protocol_version\0\u{3}min_supported_protocol_version\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_token\0\u{3}daemon_fingerprint\0\u{3}instance_uuid\0\u{3}protocol_version\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8452,7 +8404,6 @@ nonisolated extension Agentre_Wire_AuthPairResponse: SwiftProtobuf.Message, Swif
       case 2: try { try decoder.decodeSingularStringField(value: &self.daemonFingerprint) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.instanceUuid) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.protocolVersion) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.minSupportedProtocolVersion) }()
       default: break
       }
     }
@@ -8471,9 +8422,6 @@ nonisolated extension Agentre_Wire_AuthPairResponse: SwiftProtobuf.Message, Swif
     if !self.protocolVersion.isEmpty {
       try visitor.visitSingularStringField(value: self.protocolVersion, fieldNumber: 4)
     }
-    if !self.minSupportedProtocolVersion.isEmpty {
-      try visitor.visitSingularStringField(value: self.minSupportedProtocolVersion, fieldNumber: 5)
-    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -8482,7 +8430,6 @@ nonisolated extension Agentre_Wire_AuthPairResponse: SwiftProtobuf.Message, Swif
     if lhs.daemonFingerprint != rhs.daemonFingerprint {return false}
     if lhs.instanceUuid != rhs.instanceUuid {return false}
     if lhs.protocolVersion != rhs.protocolVersion {return false}
-    if lhs.minSupportedProtocolVersion != rhs.minSupportedProtocolVersion {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -8490,7 +8437,7 @@ nonisolated extension Agentre_Wire_AuthPairResponse: SwiftProtobuf.Message, Swif
 
 nonisolated extension Agentre_Wire_AuthConnectRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AuthConnectRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_fingerprint\0\u{3}device_token\0\u{3}expected_daemon_fingerprint\0\u{3}protocol_version\0\u{3}min_supported_protocol_version\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}device_fingerprint\0\u{3}device_token\0\u{3}expected_daemon_fingerprint\0\u{3}protocol_version\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8502,7 +8449,6 @@ nonisolated extension Agentre_Wire_AuthConnectRequest: SwiftProtobuf.Message, Sw
       case 2: try { try decoder.decodeSingularStringField(value: &self.deviceToken) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.expectedDaemonFingerprint) }()
       case 4: try { try decoder.decodeSingularStringField(value: &self.protocolVersion) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.minSupportedProtocolVersion) }()
       default: break
       }
     }
@@ -8521,9 +8467,6 @@ nonisolated extension Agentre_Wire_AuthConnectRequest: SwiftProtobuf.Message, Sw
     if !self.protocolVersion.isEmpty {
       try visitor.visitSingularStringField(value: self.protocolVersion, fieldNumber: 4)
     }
-    if !self.minSupportedProtocolVersion.isEmpty {
-      try visitor.visitSingularStringField(value: self.minSupportedProtocolVersion, fieldNumber: 5)
-    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -8532,7 +8475,6 @@ nonisolated extension Agentre_Wire_AuthConnectRequest: SwiftProtobuf.Message, Sw
     if lhs.deviceToken != rhs.deviceToken {return false}
     if lhs.expectedDaemonFingerprint != rhs.expectedDaemonFingerprint {return false}
     if lhs.protocolVersion != rhs.protocolVersion {return false}
-    if lhs.minSupportedProtocolVersion != rhs.minSupportedProtocolVersion {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -8540,7 +8482,7 @@ nonisolated extension Agentre_Wire_AuthConnectRequest: SwiftProtobuf.Message, Sw
 
 nonisolated extension Agentre_Wire_AuthConnectResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AuthConnectResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ok\0\u{3}instance_uuid\0\u{3}protocol_version\0\u{3}min_supported_protocol_version\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ok\0\u{3}instance_uuid\0\u{3}protocol_version\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8551,7 +8493,6 @@ nonisolated extension Agentre_Wire_AuthConnectResponse: SwiftProtobuf.Message, S
       case 1: try { try decoder.decodeSingularBoolField(value: &self.ok) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.instanceUuid) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.protocolVersion) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.minSupportedProtocolVersion) }()
       default: break
       }
     }
@@ -8567,9 +8508,6 @@ nonisolated extension Agentre_Wire_AuthConnectResponse: SwiftProtobuf.Message, S
     if !self.protocolVersion.isEmpty {
       try visitor.visitSingularStringField(value: self.protocolVersion, fieldNumber: 3)
     }
-    if !self.minSupportedProtocolVersion.isEmpty {
-      try visitor.visitSingularStringField(value: self.minSupportedProtocolVersion, fieldNumber: 4)
-    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -8577,7 +8515,6 @@ nonisolated extension Agentre_Wire_AuthConnectResponse: SwiftProtobuf.Message, S
     if lhs.ok != rhs.ok {return false}
     if lhs.instanceUuid != rhs.instanceUuid {return false}
     if lhs.protocolVersion != rhs.protocolVersion {return false}
-    if lhs.minSupportedProtocolVersion != rhs.minSupportedProtocolVersion {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -8645,7 +8582,7 @@ nonisolated extension Agentre_Wire_AuthRevokeResponse: SwiftProtobuf.Message, Sw
 
 nonisolated extension Agentre_Wire_AuthDirectRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AuthDirectRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}credential\0\u{3}protocol_version\0\u{3}min_supported_protocol_version\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}credential\0\u{3}protocol_version\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8655,7 +8592,6 @@ nonisolated extension Agentre_Wire_AuthDirectRequest: SwiftProtobuf.Message, Swi
       switch fieldNumber {
       case 1: try { try decoder.decodeSingularStringField(value: &self.credential) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.protocolVersion) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.minSupportedProtocolVersion) }()
       default: break
       }
     }
@@ -8668,16 +8604,12 @@ nonisolated extension Agentre_Wire_AuthDirectRequest: SwiftProtobuf.Message, Swi
     if !self.protocolVersion.isEmpty {
       try visitor.visitSingularStringField(value: self.protocolVersion, fieldNumber: 2)
     }
-    if !self.minSupportedProtocolVersion.isEmpty {
-      try visitor.visitSingularStringField(value: self.minSupportedProtocolVersion, fieldNumber: 3)
-    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Agentre_Wire_AuthDirectRequest, rhs: Agentre_Wire_AuthDirectRequest) -> Bool {
     if lhs.credential != rhs.credential {return false}
     if lhs.protocolVersion != rhs.protocolVersion {return false}
-    if lhs.minSupportedProtocolVersion != rhs.minSupportedProtocolVersion {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }
@@ -8685,7 +8617,7 @@ nonisolated extension Agentre_Wire_AuthDirectRequest: SwiftProtobuf.Message, Swi
 
 nonisolated extension Agentre_Wire_AuthDirectResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".AuthDirectResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ok\0\u{3}instance_uuid\0\u{3}protocol_version\0\u{3}min_supported_protocol_version\0\u{3}peer_fingerprint\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}ok\0\u{3}instance_uuid\0\u{3}protocol_version\0\u{3}peer_fingerprint\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -8696,8 +8628,7 @@ nonisolated extension Agentre_Wire_AuthDirectResponse: SwiftProtobuf.Message, Sw
       case 1: try { try decoder.decodeSingularBoolField(value: &self.ok) }()
       case 2: try { try decoder.decodeSingularStringField(value: &self.instanceUuid) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.protocolVersion) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.minSupportedProtocolVersion) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.peerFingerprint) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.peerFingerprint) }()
       default: break
       }
     }
@@ -8713,11 +8644,8 @@ nonisolated extension Agentre_Wire_AuthDirectResponse: SwiftProtobuf.Message, Sw
     if !self.protocolVersion.isEmpty {
       try visitor.visitSingularStringField(value: self.protocolVersion, fieldNumber: 3)
     }
-    if !self.minSupportedProtocolVersion.isEmpty {
-      try visitor.visitSingularStringField(value: self.minSupportedProtocolVersion, fieldNumber: 4)
-    }
     if !self.peerFingerprint.isEmpty {
-      try visitor.visitSingularStringField(value: self.peerFingerprint, fieldNumber: 5)
+      try visitor.visitSingularStringField(value: self.peerFingerprint, fieldNumber: 4)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -8726,7 +8654,6 @@ nonisolated extension Agentre_Wire_AuthDirectResponse: SwiftProtobuf.Message, Sw
     if lhs.ok != rhs.ok {return false}
     if lhs.instanceUuid != rhs.instanceUuid {return false}
     if lhs.protocolVersion != rhs.protocolVersion {return false}
-    if lhs.minSupportedProtocolVersion != rhs.minSupportedProtocolVersion {return false}
     if lhs.peerFingerprint != rhs.peerFingerprint {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
@@ -9500,7 +9427,7 @@ nonisolated extension Agentre_Wire_HealthProvider: SwiftProtobuf.Message, SwiftP
 
 nonisolated extension Agentre_Wire_HealthPingResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".HealthPingResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_uuid\0\u{3}server_time_ms\0\u{1}providers\0\u{1}capabilities\0\u{3}db_size_bytes\0\u{3}daemon_version\0\u{3}daemon_commit\0\u{1}os\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}instance_uuid\0\u{3}server_time_ms\0\u{1}providers\0\u{3}db_size_bytes\0\u{3}daemon_version\0\u{3}daemon_commit\0\u{1}os\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -9511,11 +9438,10 @@ nonisolated extension Agentre_Wire_HealthPingResponse: SwiftProtobuf.Message, Sw
       case 1: try { try decoder.decodeSingularStringField(value: &self.instanceUuid) }()
       case 2: try { try decoder.decodeSingularInt64Field(value: &self.serverTimeMs) }()
       case 3: try { try decoder.decodeRepeatedMessageField(value: &self.providers) }()
-      case 4: try { try decoder.decodeRepeatedStringField(value: &self.capabilities) }()
-      case 5: try { try decoder.decodeSingularInt64Field(value: &self.dbSizeBytes) }()
-      case 6: try { try decoder.decodeSingularStringField(value: &self.daemonVersion) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self.daemonCommit) }()
-      case 8: try { try decoder.decodeSingularStringField(value: &self.os) }()
+      case 4: try { try decoder.decodeSingularInt64Field(value: &self.dbSizeBytes) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.daemonVersion) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.daemonCommit) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.os) }()
       default: break
       }
     }
@@ -9531,20 +9457,17 @@ nonisolated extension Agentre_Wire_HealthPingResponse: SwiftProtobuf.Message, Sw
     if !self.providers.isEmpty {
       try visitor.visitRepeatedMessageField(value: self.providers, fieldNumber: 3)
     }
-    if !self.capabilities.isEmpty {
-      try visitor.visitRepeatedStringField(value: self.capabilities, fieldNumber: 4)
-    }
     if self.dbSizeBytes != 0 {
-      try visitor.visitSingularInt64Field(value: self.dbSizeBytes, fieldNumber: 5)
+      try visitor.visitSingularInt64Field(value: self.dbSizeBytes, fieldNumber: 4)
     }
     if !self.daemonVersion.isEmpty {
-      try visitor.visitSingularStringField(value: self.daemonVersion, fieldNumber: 6)
+      try visitor.visitSingularStringField(value: self.daemonVersion, fieldNumber: 5)
     }
     if !self.daemonCommit.isEmpty {
-      try visitor.visitSingularStringField(value: self.daemonCommit, fieldNumber: 7)
+      try visitor.visitSingularStringField(value: self.daemonCommit, fieldNumber: 6)
     }
     if !self.os.isEmpty {
-      try visitor.visitSingularStringField(value: self.os, fieldNumber: 8)
+      try visitor.visitSingularStringField(value: self.os, fieldNumber: 7)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -9553,7 +9476,6 @@ nonisolated extension Agentre_Wire_HealthPingResponse: SwiftProtobuf.Message, Sw
     if lhs.instanceUuid != rhs.instanceUuid {return false}
     if lhs.serverTimeMs != rhs.serverTimeMs {return false}
     if lhs.providers != rhs.providers {return false}
-    if lhs.capabilities != rhs.capabilities {return false}
     if lhs.dbSizeBytes != rhs.dbSizeBytes {return false}
     if lhs.daemonVersion != rhs.daemonVersion {return false}
     if lhs.daemonCommit != rhs.daemonCommit {return false}
@@ -12555,7 +12477,7 @@ nonisolated extension Agentre_Wire_MCPServer: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RuntimeRunRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{4}\u{2}agent_id\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{1}cwd\0\u{1}title\0\u{3}agent_sync_id\0\u{3}system_prompt\0\u{3}provider_session_id\0\u{3}fresh_session\0\u{3}user_text\0\u{3}user_blocks\0\u{1}history\0\u{1}compact\0\u{3}fork_anchor\0\u{3}permission_mode\0\u{3}collaboration_mode\0\u{3}mcp_servers\0\u{3}enabled_plugins\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}source_device\0\u{3}source_device_name\0\u{3}project_sync_id\0\u{3}reasoning_effort\0\u{3}desktop_ctl_token\0\u{3}desktop_session_id\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}engine_profile\0\u{3}cli_path\0\u{3}engine_profile_sync_id\0\u{3}provider_leases\0\u{b}backend\0\u{c}\u{1}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}agent_id\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{1}cwd\0\u{1}title\0\u{3}agent_sync_id\0\u{3}system_prompt\0\u{3}provider_session_id\0\u{3}fresh_session\0\u{3}user_text\0\u{3}user_blocks\0\u{1}history\0\u{1}compact\0\u{3}fork_anchor\0\u{3}permission_mode\0\u{3}collaboration_mode\0\u{3}mcp_servers\0\u{3}enabled_plugins\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}source_device\0\u{3}source_device_name\0\u{3}project_sync_id\0\u{3}reasoning_effort\0\u{3}desktop_ctl_token\0\u{3}desktop_session_id\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}engine_profile\0\u{3}cli_path\0\u{3}engine_profile_sync_id\0\u{3}provider_leases\0")
 
   fileprivate class _StorageClass {
     var _agentID: Int64 = 0
@@ -12650,38 +12572,38 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
         // allocates stack space for every case branch when no optimizations are
         // enabled. https://github.com/apple/swift-protobuf/issues/1034
         switch fieldNumber {
-        case 2: try { try decoder.decodeSingularInt64Field(value: &_storage._agentID) }()
-        case 3: try { try decoder.decodeSingularStringField(value: &_storage._conversationID) }()
-        case 4: try { try decoder.decodeSingularStringField(value: &_storage._peerFingerprint) }()
-        case 5: try { try decoder.decodeSingularStringField(value: &_storage._cwd) }()
-        case 6: try { try decoder.decodeSingularStringField(value: &_storage._title) }()
-        case 7: try { try decoder.decodeSingularStringField(value: &_storage._agentSyncID) }()
-        case 8: try { try decoder.decodeSingularStringField(value: &_storage._systemPrompt) }()
-        case 9: try { try decoder.decodeSingularStringField(value: &_storage._providerSessionID) }()
-        case 10: try { try decoder.decodeSingularBoolField(value: &_storage._freshSession) }()
-        case 11: try { try decoder.decodeSingularStringField(value: &_storage._userText) }()
-        case 12: try { try decoder.decodeRepeatedMessageField(value: &_storage._userBlocks) }()
-        case 13: try { try decoder.decodeRepeatedMessageField(value: &_storage._history) }()
-        case 14: try { try decoder.decodeSingularBoolField(value: &_storage._compact) }()
-        case 15: try { try decoder.decodeSingularStringField(value: &_storage._forkAnchor) }()
-        case 16: try { try decoder.decodeSingularStringField(value: &_storage._permissionMode) }()
-        case 17: try { try decoder.decodeSingularStringField(value: &_storage._collaborationMode) }()
-        case 18: try { try decoder.decodeRepeatedMessageField(value: &_storage._mcpServers) }()
-        case 19: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufBool>.self, value: &_storage._enabledPlugins) }()
-        case 20: try { try decoder.decodeSingularStringField(value: &_storage._llmProviderKey) }()
-        case 21: try { try decoder.decodeSingularStringField(value: &_storage._llmModelKey) }()
-        case 22: try { try decoder.decodeSingularStringField(value: &_storage._sourceDevice) }()
-        case 23: try { try decoder.decodeSingularStringField(value: &_storage._sourceDeviceName) }()
-        case 24: try { try decoder.decodeSingularStringField(value: &_storage._projectSyncID) }()
-        case 25: try { try decoder.decodeSingularStringField(value: &_storage._reasoningEffort) }()
-        case 26: try { try decoder.decodeSingularStringField(value: &_storage._desktopCtlToken) }()
-        case 27: try { try decoder.decodeSingularInt64Field(value: &_storage._desktopSessionID) }()
-        case 28: try { try decoder.decodeSingularStringField(value: &_storage._cliModelMode) }()
-        case 29: try { try decoder.decodeSingularStringField(value: &_storage._cliModel) }()
-        case 30: try { try decoder.decodeSingularMessageField(value: &_storage._engineProfile) }()
-        case 31: try { try decoder.decodeSingularStringField(value: &_storage._cliPath) }()
-        case 32: try { try decoder.decodeSingularStringField(value: &_storage._engineProfileSyncID) }()
-        case 33: try { try decoder.decodeRepeatedMessageField(value: &_storage._providerLeases) }()
+        case 1: try { try decoder.decodeSingularInt64Field(value: &_storage._agentID) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._conversationID) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._peerFingerprint) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._cwd) }()
+        case 5: try { try decoder.decodeSingularStringField(value: &_storage._title) }()
+        case 6: try { try decoder.decodeSingularStringField(value: &_storage._agentSyncID) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._systemPrompt) }()
+        case 8: try { try decoder.decodeSingularStringField(value: &_storage._providerSessionID) }()
+        case 9: try { try decoder.decodeSingularBoolField(value: &_storage._freshSession) }()
+        case 10: try { try decoder.decodeSingularStringField(value: &_storage._userText) }()
+        case 11: try { try decoder.decodeRepeatedMessageField(value: &_storage._userBlocks) }()
+        case 12: try { try decoder.decodeRepeatedMessageField(value: &_storage._history) }()
+        case 13: try { try decoder.decodeSingularBoolField(value: &_storage._compact) }()
+        case 14: try { try decoder.decodeSingularStringField(value: &_storage._forkAnchor) }()
+        case 15: try { try decoder.decodeSingularStringField(value: &_storage._permissionMode) }()
+        case 16: try { try decoder.decodeSingularStringField(value: &_storage._collaborationMode) }()
+        case 17: try { try decoder.decodeRepeatedMessageField(value: &_storage._mcpServers) }()
+        case 18: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufBool>.self, value: &_storage._enabledPlugins) }()
+        case 19: try { try decoder.decodeSingularStringField(value: &_storage._llmProviderKey) }()
+        case 20: try { try decoder.decodeSingularStringField(value: &_storage._llmModelKey) }()
+        case 21: try { try decoder.decodeSingularStringField(value: &_storage._sourceDevice) }()
+        case 22: try { try decoder.decodeSingularStringField(value: &_storage._sourceDeviceName) }()
+        case 23: try { try decoder.decodeSingularStringField(value: &_storage._projectSyncID) }()
+        case 24: try { try decoder.decodeSingularStringField(value: &_storage._reasoningEffort) }()
+        case 25: try { try decoder.decodeSingularStringField(value: &_storage._desktopCtlToken) }()
+        case 26: try { try decoder.decodeSingularInt64Field(value: &_storage._desktopSessionID) }()
+        case 27: try { try decoder.decodeSingularStringField(value: &_storage._cliModelMode) }()
+        case 28: try { try decoder.decodeSingularStringField(value: &_storage._cliModel) }()
+        case 29: try { try decoder.decodeSingularMessageField(value: &_storage._engineProfile) }()
+        case 30: try { try decoder.decodeSingularStringField(value: &_storage._cliPath) }()
+        case 31: try { try decoder.decodeSingularStringField(value: &_storage._engineProfileSyncID) }()
+        case 32: try { try decoder.decodeRepeatedMessageField(value: &_storage._providerLeases) }()
         default: break
         }
       }
@@ -12695,100 +12617,100 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
       // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
       // https://github.com/apple/swift-protobuf/issues/1182
       if _storage._agentID != 0 {
-        try visitor.visitSingularInt64Field(value: _storage._agentID, fieldNumber: 2)
+        try visitor.visitSingularInt64Field(value: _storage._agentID, fieldNumber: 1)
       }
       if !_storage._conversationID.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._conversationID, fieldNumber: 3)
+        try visitor.visitSingularStringField(value: _storage._conversationID, fieldNumber: 2)
       }
       if !_storage._peerFingerprint.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._peerFingerprint, fieldNumber: 4)
+        try visitor.visitSingularStringField(value: _storage._peerFingerprint, fieldNumber: 3)
       }
       if !_storage._cwd.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._cwd, fieldNumber: 5)
+        try visitor.visitSingularStringField(value: _storage._cwd, fieldNumber: 4)
       }
       if !_storage._title.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._title, fieldNumber: 6)
+        try visitor.visitSingularStringField(value: _storage._title, fieldNumber: 5)
       }
       if !_storage._agentSyncID.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._agentSyncID, fieldNumber: 7)
+        try visitor.visitSingularStringField(value: _storage._agentSyncID, fieldNumber: 6)
       }
       if !_storage._systemPrompt.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._systemPrompt, fieldNumber: 8)
+        try visitor.visitSingularStringField(value: _storage._systemPrompt, fieldNumber: 7)
       }
       if !_storage._providerSessionID.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._providerSessionID, fieldNumber: 9)
+        try visitor.visitSingularStringField(value: _storage._providerSessionID, fieldNumber: 8)
       }
       if _storage._freshSession != false {
-        try visitor.visitSingularBoolField(value: _storage._freshSession, fieldNumber: 10)
+        try visitor.visitSingularBoolField(value: _storage._freshSession, fieldNumber: 9)
       }
       if !_storage._userText.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._userText, fieldNumber: 11)
+        try visitor.visitSingularStringField(value: _storage._userText, fieldNumber: 10)
       }
       if !_storage._userBlocks.isEmpty {
-        try visitor.visitRepeatedMessageField(value: _storage._userBlocks, fieldNumber: 12)
+        try visitor.visitRepeatedMessageField(value: _storage._userBlocks, fieldNumber: 11)
       }
       if !_storage._history.isEmpty {
-        try visitor.visitRepeatedMessageField(value: _storage._history, fieldNumber: 13)
+        try visitor.visitRepeatedMessageField(value: _storage._history, fieldNumber: 12)
       }
       if _storage._compact != false {
-        try visitor.visitSingularBoolField(value: _storage._compact, fieldNumber: 14)
+        try visitor.visitSingularBoolField(value: _storage._compact, fieldNumber: 13)
       }
       if !_storage._forkAnchor.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._forkAnchor, fieldNumber: 15)
+        try visitor.visitSingularStringField(value: _storage._forkAnchor, fieldNumber: 14)
       }
       if !_storage._permissionMode.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._permissionMode, fieldNumber: 16)
+        try visitor.visitSingularStringField(value: _storage._permissionMode, fieldNumber: 15)
       }
       if !_storage._collaborationMode.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._collaborationMode, fieldNumber: 17)
+        try visitor.visitSingularStringField(value: _storage._collaborationMode, fieldNumber: 16)
       }
       if !_storage._mcpServers.isEmpty {
-        try visitor.visitRepeatedMessageField(value: _storage._mcpServers, fieldNumber: 18)
+        try visitor.visitRepeatedMessageField(value: _storage._mcpServers, fieldNumber: 17)
       }
       if !_storage._enabledPlugins.isEmpty {
-        try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufBool>.self, value: _storage._enabledPlugins, fieldNumber: 19)
+        try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufBool>.self, value: _storage._enabledPlugins, fieldNumber: 18)
       }
       if !_storage._llmProviderKey.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._llmProviderKey, fieldNumber: 20)
+        try visitor.visitSingularStringField(value: _storage._llmProviderKey, fieldNumber: 19)
       }
       if !_storage._llmModelKey.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._llmModelKey, fieldNumber: 21)
+        try visitor.visitSingularStringField(value: _storage._llmModelKey, fieldNumber: 20)
       }
       if !_storage._sourceDevice.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._sourceDevice, fieldNumber: 22)
+        try visitor.visitSingularStringField(value: _storage._sourceDevice, fieldNumber: 21)
       }
       if !_storage._sourceDeviceName.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._sourceDeviceName, fieldNumber: 23)
+        try visitor.visitSingularStringField(value: _storage._sourceDeviceName, fieldNumber: 22)
       }
       if !_storage._projectSyncID.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._projectSyncID, fieldNumber: 24)
+        try visitor.visitSingularStringField(value: _storage._projectSyncID, fieldNumber: 23)
       }
       if !_storage._reasoningEffort.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._reasoningEffort, fieldNumber: 25)
+        try visitor.visitSingularStringField(value: _storage._reasoningEffort, fieldNumber: 24)
       }
       if !_storage._desktopCtlToken.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._desktopCtlToken, fieldNumber: 26)
+        try visitor.visitSingularStringField(value: _storage._desktopCtlToken, fieldNumber: 25)
       }
       if _storage._desktopSessionID != 0 {
-        try visitor.visitSingularInt64Field(value: _storage._desktopSessionID, fieldNumber: 27)
+        try visitor.visitSingularInt64Field(value: _storage._desktopSessionID, fieldNumber: 26)
       }
       if !_storage._cliModelMode.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._cliModelMode, fieldNumber: 28)
+        try visitor.visitSingularStringField(value: _storage._cliModelMode, fieldNumber: 27)
       }
       if !_storage._cliModel.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._cliModel, fieldNumber: 29)
+        try visitor.visitSingularStringField(value: _storage._cliModel, fieldNumber: 28)
       }
       try { if let v = _storage._engineProfile {
-        try visitor.visitSingularMessageField(value: v, fieldNumber: 30)
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 29)
       } }()
       if !_storage._cliPath.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._cliPath, fieldNumber: 31)
+        try visitor.visitSingularStringField(value: _storage._cliPath, fieldNumber: 30)
       }
       if !_storage._engineProfileSyncID.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._engineProfileSyncID, fieldNumber: 32)
+        try visitor.visitSingularStringField(value: _storage._engineProfileSyncID, fieldNumber: 31)
       }
       if !_storage._providerLeases.isEmpty {
-        try visitor.visitRepeatedMessageField(value: _storage._providerLeases, fieldNumber: 33)
+        try visitor.visitRepeatedMessageField(value: _storage._providerLeases, fieldNumber: 32)
       }
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -12962,7 +12884,7 @@ nonisolated extension Agentre_Wire_RuntimeRunResponse: SwiftProtobuf.Message, Sw
 
 nonisolated extension Agentre_Wire_RuntimeGoalRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RuntimeGoalRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}agent_id\0\u{3}provider_session_id\0\u{2}\u{2}cwd\0\u{1}objective\0\u{1}status\0\u{3}token_budget\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}agent_sync_id\0\u{3}engine_profile\0\u{3}cli_path\0\u{b}backend\0\u{c}\u{5}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{3}agent_id\0\u{3}provider_session_id\0\u{1}cwd\0\u{1}objective\0\u{1}status\0\u{3}token_budget\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}agent_sync_id\0\u{3}engine_profile\0\u{3}cli_path\0")
 
   fileprivate class _StorageClass {
     var _conversationID: String = String()
@@ -13023,15 +12945,15 @@ nonisolated extension Agentre_Wire_RuntimeGoalRequest: SwiftProtobuf.Message, Sw
         case 2: try { try decoder.decodeSingularStringField(value: &_storage._peerFingerprint) }()
         case 3: try { try decoder.decodeSingularInt64Field(value: &_storage._agentID) }()
         case 4: try { try decoder.decodeSingularStringField(value: &_storage._providerSessionID) }()
-        case 6: try { try decoder.decodeSingularStringField(value: &_storage._cwd) }()
-        case 7: try { try decoder.decodeSingularStringField(value: &_storage._objective) }()
-        case 8: try { try decoder.decodeSingularStringField(value: &_storage._status) }()
-        case 9: try { try decoder.decodeSingularInt32Field(value: &_storage._tokenBudget) }()
-        case 10: try { try decoder.decodeSingularStringField(value: &_storage._llmProviderKey) }()
-        case 11: try { try decoder.decodeSingularStringField(value: &_storage._llmModelKey) }()
-        case 12: try { try decoder.decodeSingularStringField(value: &_storage._agentSyncID) }()
-        case 13: try { try decoder.decodeSingularMessageField(value: &_storage._engineProfile) }()
-        case 14: try { try decoder.decodeSingularStringField(value: &_storage._cliPath) }()
+        case 5: try { try decoder.decodeSingularStringField(value: &_storage._cwd) }()
+        case 6: try { try decoder.decodeSingularStringField(value: &_storage._objective) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._status) }()
+        case 8: try { try decoder.decodeSingularInt32Field(value: &_storage._tokenBudget) }()
+        case 9: try { try decoder.decodeSingularStringField(value: &_storage._llmProviderKey) }()
+        case 10: try { try decoder.decodeSingularStringField(value: &_storage._llmModelKey) }()
+        case 11: try { try decoder.decodeSingularStringField(value: &_storage._agentSyncID) }()
+        case 12: try { try decoder.decodeSingularMessageField(value: &_storage._engineProfile) }()
+        case 13: try { try decoder.decodeSingularStringField(value: &_storage._cliPath) }()
         default: break
         }
       }
@@ -13057,31 +12979,31 @@ nonisolated extension Agentre_Wire_RuntimeGoalRequest: SwiftProtobuf.Message, Sw
         try visitor.visitSingularStringField(value: _storage._providerSessionID, fieldNumber: 4)
       }
       if !_storage._cwd.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._cwd, fieldNumber: 6)
+        try visitor.visitSingularStringField(value: _storage._cwd, fieldNumber: 5)
       }
       try { if let v = _storage._objective {
-        try visitor.visitSingularStringField(value: v, fieldNumber: 7)
+        try visitor.visitSingularStringField(value: v, fieldNumber: 6)
       } }()
       try { if let v = _storage._status {
-        try visitor.visitSingularStringField(value: v, fieldNumber: 8)
+        try visitor.visitSingularStringField(value: v, fieldNumber: 7)
       } }()
       try { if let v = _storage._tokenBudget {
-        try visitor.visitSingularInt32Field(value: v, fieldNumber: 9)
+        try visitor.visitSingularInt32Field(value: v, fieldNumber: 8)
       } }()
       if !_storage._llmProviderKey.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._llmProviderKey, fieldNumber: 10)
+        try visitor.visitSingularStringField(value: _storage._llmProviderKey, fieldNumber: 9)
       }
       if !_storage._llmModelKey.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._llmModelKey, fieldNumber: 11)
+        try visitor.visitSingularStringField(value: _storage._llmModelKey, fieldNumber: 10)
       }
       if !_storage._agentSyncID.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._agentSyncID, fieldNumber: 12)
+        try visitor.visitSingularStringField(value: _storage._agentSyncID, fieldNumber: 11)
       }
       try { if let v = _storage._engineProfile {
-        try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
       } }()
       if !_storage._cliPath.isEmpty {
-        try visitor.visitSingularStringField(value: _storage._cliPath, fieldNumber: 14)
+        try visitor.visitSingularStringField(value: _storage._cliPath, fieldNumber: 13)
       }
     }
     try unknownFields.traverse(visitor: &visitor)
@@ -19778,7 +19700,7 @@ nonisolated extension Agentre_Wire_BackendConnectionTestResponse: SwiftProtobuf.
 
 nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlAgent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}description\0\u{3}department_id\0\u{2}\u{2}pinned\0\u{3}avatar_color\0\u{3}avatar_icon\0\u{3}system_badge\0\u{3}sync_id\0\u{3}engine_id\0\u{3}engine_follows\0\u{b}backend_ids\0\u{c}\u{5}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}description\0\u{3}department_id\0\u{1}pinned\0\u{3}avatar_color\0\u{3}avatar_icon\0\u{3}system_badge\0\u{3}sync_id\0\u{3}engine_id\0\u{3}engine_follows\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -19790,13 +19712,13 @@ nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobu
       case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.description_p) }()
       case 4: try { try decoder.decodeSingularInt64Field(value: &self.departmentID) }()
-      case 6: try { try decoder.decodeSingularBoolField(value: &self.pinned) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self.avatarColor) }()
-      case 8: try { try decoder.decodeSingularStringField(value: &self.avatarIcon) }()
-      case 9: try { try decoder.decodeSingularStringField(value: &self.systemBadge) }()
-      case 10: try { try decoder.decodeSingularStringField(value: &self.syncID) }()
-      case 11: try { try decoder.decodeSingularInt64Field(value: &self.engineID) }()
-      case 12: try { try decoder.decodeSingularBoolField(value: &self.engineFollows) }()
+      case 5: try { try decoder.decodeSingularBoolField(value: &self.pinned) }()
+      case 6: try { try decoder.decodeSingularStringField(value: &self.avatarColor) }()
+      case 7: try { try decoder.decodeSingularStringField(value: &self.avatarIcon) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.systemBadge) }()
+      case 9: try { try decoder.decodeSingularStringField(value: &self.syncID) }()
+      case 10: try { try decoder.decodeSingularInt64Field(value: &self.engineID) }()
+      case 11: try { try decoder.decodeSingularBoolField(value: &self.engineFollows) }()
       default: break
       }
     }
@@ -19816,25 +19738,25 @@ nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobu
       try visitor.visitSingularInt64Field(value: self.departmentID, fieldNumber: 4)
     }
     if self.pinned != false {
-      try visitor.visitSingularBoolField(value: self.pinned, fieldNumber: 6)
+      try visitor.visitSingularBoolField(value: self.pinned, fieldNumber: 5)
     }
     if !self.avatarColor.isEmpty {
-      try visitor.visitSingularStringField(value: self.avatarColor, fieldNumber: 7)
+      try visitor.visitSingularStringField(value: self.avatarColor, fieldNumber: 6)
     }
     if !self.avatarIcon.isEmpty {
-      try visitor.visitSingularStringField(value: self.avatarIcon, fieldNumber: 8)
+      try visitor.visitSingularStringField(value: self.avatarIcon, fieldNumber: 7)
     }
     if !self.systemBadge.isEmpty {
-      try visitor.visitSingularStringField(value: self.systemBadge, fieldNumber: 9)
+      try visitor.visitSingularStringField(value: self.systemBadge, fieldNumber: 8)
     }
     if !self.syncID.isEmpty {
-      try visitor.visitSingularStringField(value: self.syncID, fieldNumber: 10)
+      try visitor.visitSingularStringField(value: self.syncID, fieldNumber: 9)
     }
     if self.engineID != 0 {
-      try visitor.visitSingularInt64Field(value: self.engineID, fieldNumber: 11)
+      try visitor.visitSingularInt64Field(value: self.engineID, fieldNumber: 10)
     }
     if self.engineFollows != false {
-      try visitor.visitSingularBoolField(value: self.engineFollows, fieldNumber: 12)
+      try visitor.visitSingularBoolField(value: self.engineFollows, fieldNumber: 11)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -20318,7 +20240,7 @@ nonisolated extension Agentre_Wire_CtlMemory: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Agentre_Wire_CtlResource: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlResource"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}agent\0\u{1}department\0\u{1}project\0\u{1}provider\0\u{1}model\0\u{2}\u{2}memory\0\u{1}engine\0\u{b}backend\0\u{c}\u{6}\u{1}")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}agent\0\u{1}department\0\u{1}project\0\u{1}provider\0\u{1}model\0\u{1}memory\0\u{1}engine\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -20391,7 +20313,7 @@ nonisolated extension Agentre_Wire_CtlResource: SwiftProtobuf.Message, SwiftProt
           self.doc = .model(v)
         }
       }()
-      case 7: try {
+      case 6: try {
         var v: Agentre_Wire_CtlMemory?
         var hadOneofValue = false
         if let current = self.doc {
@@ -20404,7 +20326,7 @@ nonisolated extension Agentre_Wire_CtlResource: SwiftProtobuf.Message, SwiftProt
           self.doc = .memory(v)
         }
       }()
-      case 8: try {
+      case 7: try {
         var v: Agentre_Wire_CtlEngine?
         var hadOneofValue = false
         if let current = self.doc {
@@ -20450,11 +20372,11 @@ nonisolated extension Agentre_Wire_CtlResource: SwiftProtobuf.Message, SwiftProt
     }()
     case .memory?: try {
       guard case .memory(let v)? = self.doc else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 6)
     }()
     case .engine?: try {
       guard case .engine(let v)? = self.doc else { preconditionFailure() }
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 8)
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 7)
     }()
     case nil: break
     }

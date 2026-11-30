@@ -52,20 +52,8 @@ var (
 	// ErrTargetForbidden: the target exists but cannot be addressed by this account.
 	ErrTargetForbidden = errors.New("relaypeer: the target cannot be addressed")
 	// ErrPeerVersionMismatch: the machine speaks another wire protocol version.
-	// The error is a *VersionMismatchError, which says which end is older.
+	// The error is a *VersionMismatchError, which carries both versions.
 	ErrPeerVersionMismatch = errors.New("relaypeer: the target machine runs another wire protocol version")
-)
-
-// Stale names the end of a version mismatch that has to be upgraded: the older one.
-type Stale string
-
-const (
-	// StaleDevice: the machine runs the older release.
-	StaleDevice Stale = "device"
-	// StaleSelf: this build is the older one.
-	StaleSelf Stale = "self"
-	// StaleUnknown: the machine's version is not known or has no order.
-	StaleUnknown Stale = ""
 )
 
 // VersionMismatchError is ErrPeerVersionMismatch with both versions: Self is this
@@ -77,24 +65,14 @@ type VersionMismatchError struct {
 
 func (e *VersionMismatchError) Error() string {
 	if e.Device == "" {
-		return fmt.Sprintf("%v: this build speaks wire protocol version %q", ErrPeerVersionMismatch, e.Self)
+		return fmt.Sprintf("%v: this build speaks wire protocol version %q; both sides must use the same version",
+			ErrPeerVersionMismatch, e.Self)
 	}
-	return fmt.Sprintf("%v: the device speaks wire protocol version %q, this build speaks %q", ErrPeerVersionMismatch, e.Device, e.Self)
+	return fmt.Sprintf("%v: the device speaks wire protocol version %q, this build speaks %q; both sides must use the same version",
+		ErrPeerVersionMismatch, e.Device, e.Self)
 }
 
 func (e *VersionMismatchError) Is(target error) bool { return target == ErrPeerVersionMismatch }
-
-// Stale is the end to upgrade — the older of the two releases.
-func (e *VersionMismatchError) Stale() Stale {
-	switch order, ok := wireversion.Compare(e.Device, e.Self); {
-	case !ok || order == 0:
-		return StaleUnknown
-	case order < 0:
-		return StaleDevice
-	default:
-		return StaleSelf
-	}
-}
 
 // Channel-level failure codes the account relay answers on a channel it
 // cannot route (relay_svc.ChannelCode*). They collide numerically with the
@@ -302,7 +280,7 @@ func authAccount(ctx context.Context, channel relaytransport.PayloadChannel, cre
 		return err
 	}
 	payload, err := proto.Marshal(&agentrewire.AuthAccountRequest{
-		Credential: credential, ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+		Credential: credential, ProtocolVersion: wireversion.Protocol,
 	})
 	if err != nil {
 		return nil, err

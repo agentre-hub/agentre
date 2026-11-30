@@ -172,17 +172,17 @@ func TestResources_NeverEchoSecrets(t *testing.T) {
 	assert.Equal(t, "en-31", e.GetSyncId())
 }
 
-// 旧执行模型（Agent 后端）随 spec 2026-11-25 一并取消，类型号 6 在协议 0.10.0 起 reserved：
-// 按号读它与不认识的资源类型同样 400（按名字 CTL_KIND_BACKEND 读，protojson 已认不出这个名字）。
-func TestResources_GivenTheRetiredBackendKindThenRejectedAsUnknownKind(t *testing.T) {
+// 不认识的资源类型号与不认识的类型名一样 400。号 8 当前没有类型占用（CtlKind 取值是
+// 0–7），按号读它就是「不认识的资源类型」。
+func TestResources_GivenAnUnusedKindNumberThenRejectedAsUnknownKind(t *testing.T) {
 	h := newResourceHandler(fakeResources())
 	for _, body := range []string{
-		`{"list":{"kind":6}}`,
-		`{"get":{"kind":6,"id":"5"}}`,
+		`{"list":{"kind":8}}`,
+		`{"get":{"kind":8,"id":"5"}}`,
 	} {
 		rec := postResources(t, h, testToken, body)
 		assert.Equal(t, http.StatusBadRequest, rec.Code, body)
-		assert.Contains(t, rec.Body.String(), "unknown resource kind 6", body)
+		assert.Contains(t, rec.Body.String(), "unknown resource kind 8", body)
 	}
 }
 

@@ -38,6 +38,22 @@ var (
 	ErrPeerProtocolVersionMismatch = errors.New("protocol: peer speaks a different agentre wire protocol version")
 )
 
+// ProtocolVersionMismatchError is ErrPeerProtocolVersionMismatch with both
+// versions, always from this build's side: Peer is the other end's ("" when it
+// did not report one), Self is ours.
+type ProtocolVersionMismatchError struct {
+	Peer string
+	Self string
+}
+
+func (e *ProtocolVersionMismatchError) Error() string {
+	return fmt.Sprintf("%v: %s", ErrPeerProtocolVersionMismatch, wireversion.Rejection(e.Peer, e.Self))
+}
+
+func (e *ProtocolVersionMismatchError) Is(target error) bool {
+	return target == ErrPeerProtocolVersionMismatch
+}
+
 func closeHandshakeBody(resp *http.Response) {
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
@@ -47,7 +63,7 @@ func closeHandshakeBody(resp *http.Response) {
 // classifyDialError names the one WebSocket handshake rejection that is about
 // the protocol itself rather than about the network: 426 means the peer serves
 // this endpoint but refuses the agentre-protobuf subprotocol, which is what an
-// agentred too old to speak Protobuf looks like from here.
+// agentred that does not speak Protobuf looks like from here.
 func classifyDialError(err error, resp *http.Response) error {
 	if resp == nil || !errors.Is(err, websocket.ErrBadHandshake) {
 		return err
@@ -63,17 +79,16 @@ func classifyDialError(err error, resp *http.Response) error {
 // The empty string is not a pass: proto3 gives an absent field the same zero
 // value as an explicitly empty one, so an agentred that never filled the field
 // in is named as a version mismatch — "could not reach agentred" would send the
-// user hunting the network instead of running `make agentred-deploy`.
+// user hunting the network instead of checking the two versions.
 //
 // 它是导出的,因为并非每一次握手都走本包:server_svc 的中继客户端在一条虚拟通道上
 // 手工收发 auth.account(要拿到通道级错误码),它同样必须过这个窗口。窗口的判法只
 // 该有一处定义 —— 复制一份就是让两条握手路各有各的「算不算兼容」。
 func PeerProtocolVersionError(peerProtocol string) error {
-	reason := wireversion.Reject(peerProtocol)
-	if reason == "" {
+	if wireversion.Match(peerProtocol) {
 		return nil
 	}
-	return fmt.Errorf("%w: %s", ErrPeerProtocolVersionMismatch, reason)
+	return &ProtocolVersionMismatchError{Peer: peerProtocol, Self: wireversion.Protocol}
 }
 
 // ClassifyHandshakeError folds the peer's own version rejection back into the
@@ -85,7 +100,10 @@ func PeerProtocolVersionError(peerProtocol string) error {
 func ClassifyHandshakeError(err error) error {
 	var rpcErr *rpcerror.Error
 	if errors.As(err, &rpcErr) && rpcErr.Code == rpcerror.CodeProtocolVersion {
-		return fmt.Errorf("%w: %s (this build speaks wire protocol version %s)", ErrPeerProtocolVersionMismatch, rpcErr.Message, wireversion.Protocol)
+		// The daemon's sentence is written from its own side ("peer" = us), so it
+		// is read for the daemon's version, not echoed.
+		_, peer, _ := wireversion.ParseRejection(rpcErr.Message)
+		return &ProtocolVersionMismatchError{Peer: peer, Self: wireversion.Protocol}
 	}
 	return err
 }
@@ -251,7 +269,6 @@ func newProtobufClient(ctx context.Context, ws *websocket.Conn) *ProtobufClient 
 // advertise would look exactly like a pre-versioning peer to the daemon.
 func (c *ProtobufClient) AuthAccount(ctx context.Context, request *agentrewire.AuthAccountRequest) (*agentrewire.AuthAccountResponse, error) {
 	request.ProtocolVersion = wireversion.Protocol
-	request.MinSupportedProtocolVersion = wireversion.MinSupported
 	response, err := wirecall.AuthAccount(ctx, wirecall.On(c.conn), request)
 	if err != nil {
 		return nil, ClassifyHandshakeError(err)
@@ -276,7 +293,6 @@ func (c *ProtobufClient) AuthAccount(ctx context.Context, request *agentrewire.A
 // this connection's own identity is the one the responder states.
 func (c *ProtobufClient) AuthDirect(ctx context.Context, request *agentrewire.AuthDirectRequest) (*agentrewire.AuthDirectResponse, error) {
 	request.ProtocolVersion = wireversion.Protocol
-	request.MinSupportedProtocolVersion = wireversion.MinSupported
 	response, err := wirecall.AuthDirect(ctx, wirecall.On(c.conn), request)
 	if err != nil {
 		return nil, ClassifyHandshakeError(err)
@@ -291,7 +307,6 @@ func (c *ProtobufClient) AuthDirect(ctx context.Context, request *agentrewire.Au
 func (c *ProtobufClient) AuthPair(ctx context.Context, request *agentrewire.AuthPairRequest) (*agentrewire.AuthPairResponse, error) {
 	c.selfFP = request.GetDeviceFingerprint()
 	request.ProtocolVersion = wireversion.Protocol
-	request.MinSupportedProtocolVersion = wireversion.MinSupported
 	response, err := wirecall.AuthPair(ctx, wirecall.On(c.conn), request)
 	if err != nil {
 		return nil, ClassifyHandshakeError(err)
@@ -305,7 +320,6 @@ func (c *ProtobufClient) AuthPair(ctx context.Context, request *agentrewire.Auth
 func (c *ProtobufClient) AuthConnect(ctx context.Context, request *agentrewire.AuthConnectRequest) (*agentrewire.AuthConnectResponse, error) {
 	c.selfFP = request.GetDeviceFingerprint()
 	request.ProtocolVersion = wireversion.Protocol
-	request.MinSupportedProtocolVersion = wireversion.MinSupported
 	response, err := wirecall.AuthConnect(ctx, wirecall.On(c.conn), request)
 	if err != nil {
 		return nil, ClassifyHandshakeError(err)

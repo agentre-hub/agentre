@@ -887,10 +887,9 @@ func rigtProtobufConnect(t *testing.T, d *Daemon, token string) client.ProtobufC
 	callCtx, callCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer callCancel()
 	res, err := protorpc.CallMethod(callCtx, clientConn, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_CONNECT), &agentrewire.AuthConnectRequest{
-		ProtocolVersion:             wireversion.Protocol,
-		MinSupportedProtocolVersion: wireversion.MinSupported,
-		DeviceFingerprint:           string(rigDeviceFingerprint),
-		DeviceToken:                 token,
+		ProtocolVersion:   wireversion.Protocol,
+		DeviceFingerprint: string(rigDeviceFingerprint),
+		DeviceToken:       token,
 	}, func() *agentrewire.AuthConnectResponse { return &agentrewire.AuthConnectResponse{} })
 	require.NoError(t, err)
 	require.True(t, res.GetOk(), "second protobuf connection of the same device must authenticate")
@@ -2175,7 +2174,7 @@ func callRig(t *testing.T, cli client.ProtobufConnection, method string, params,
 		if err != nil {
 			return err
 		}
-		response, err := protorpc.CallMethod(ctx, cli.Conn(), 17, request, func() *agentrewire.RuntimeRunResponse { return &agentrewire.RuntimeRunResponse{} })
+		response, err := protorpc.CallMethod(ctx, cli.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RUN), request, func() *agentrewire.RuntimeRunResponse { return &agentrewire.RuntimeRunResponse{} })
 		if err != nil {
 			return err
 		}
@@ -2184,7 +2183,7 @@ func callRig(t *testing.T, cli client.ProtobufConnection, method string, params,
 	}
 	if method == "workspacefs.readFile" {
 		value := params.(workspacefswire.ReadFileReq)
-		response, err := protorpc.CallMethod(ctx, cli.Conn(), 34, &agentrewire.WorkspaceFsReadFileRequest{Root: value.Root, RelPath: value.RelPath}, func() *agentrewire.WorkspaceFsReadFileResponse { return &agentrewire.WorkspaceFsReadFileResponse{} })
+		response, err := protorpc.CallMethod(ctx, cli.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_READ_FILE), &agentrewire.WorkspaceFsReadFileRequest{Root: value.Root, RelPath: value.RelPath}, func() *agentrewire.WorkspaceFsReadFileResponse { return &agentrewire.WorkspaceFsReadFileResponse{} })
 		if err != nil {
 			return err
 		}
@@ -2193,7 +2192,7 @@ func callRig(t *testing.T, cli client.ProtobufConnection, method string, params,
 	}
 	if method == "workspacefs.listDir" {
 		value := params.(workspacefswire.ListDirReq)
-		response, err := protorpc.CallMethod(ctx, cli.Conn(), 31, &agentrewire.WorkspaceFsListDirRequest{Root: value.Root, RelPath: value.RelPath}, func() *agentrewire.WorkspaceFsListDirResponse { return &agentrewire.WorkspaceFsListDirResponse{} })
+		response, err := protorpc.CallMethod(ctx, cli.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_LIST_DIR), &agentrewire.WorkspaceFsListDirRequest{Root: value.Root, RelPath: value.RelPath}, func() *agentrewire.WorkspaceFsListDirResponse { return &agentrewire.WorkspaceFsListDirResponse{} })
 		if err != nil {
 			return err
 		}
@@ -2206,7 +2205,7 @@ func callRig(t *testing.T, cli client.ProtobufConnection, method string, params,
 	}
 	if method == wire.MethodSessionPull {
 		value := params.(wire.SessionPullParams)
-		response, err := protorpc.CallMethod(ctx, cli.Conn(), 4, &agentrewire.SessionPullRequest{ConversationId: value.ConversationID, PeerFingerprint: string(value.PeerFingerprint), Cursor: value.Cursor, Limit: int32(value.Limit)}, func() *agentrewire.SessionPullResponse { return &agentrewire.SessionPullResponse{} })
+		response, err := protorpc.CallMethod(ctx, cli.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_PULL), &agentrewire.SessionPullRequest{ConversationId: value.ConversationID, PeerFingerprint: string(value.PeerFingerprint), Cursor: value.Cursor, Limit: int32(value.Limit)}, func() *agentrewire.SessionPullResponse { return &agentrewire.SessionPullResponse{} })
 		if err != nil {
 			return err
 		}
@@ -2291,31 +2290,31 @@ func normalizeProtoJSONNumbers(data []byte) []byte {
 func integrationProtoMethod(method string) (uint32, proto.Message, proto.Message, bool) {
 	switch method {
 	case wire.MethodRun:
-		return 17, &agentrewire.RuntimeRunRequest{}, &agentrewire.RuntimeRunResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RUN), &agentrewire.RuntimeRunRequest{}, &agentrewire.RuntimeRunResponse{}, true
 	case wire.MethodAbort:
-		return 12, &agentrewire.RuntimeAbortRequest{}, &agentrewire.RuntimeAbortResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_ABORT), &agentrewire.RuntimeAbortRequest{}, &agentrewire.RuntimeAbortResponse{}, true
 	case wire.MethodSubmitToolPermission:
-		return 16, &agentrewire.RuntimeSubmitToolPermissionRequest{}, &agentrewire.PeerSessionControlResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SUBMIT_TOOL_PERMISSION), &agentrewire.RuntimeSubmitToolPermissionRequest{}, &agentrewire.PeerSessionControlResponse{}, true
 	case wire.MethodSessionList:
-		return 2, &agentrewire.SessionListRequest{}, &agentrewire.SessionListResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_LIST), &agentrewire.SessionListRequest{}, &agentrewire.SessionListResponse{}, true
 	case wire.MethodSessionAttach:
-		return 3, &agentrewire.SessionAttachRequest{}, &agentrewire.SessionAttachResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_ATTACH), &agentrewire.SessionAttachRequest{}, &agentrewire.SessionAttachResponse{}, true
 	case wire.MethodSessionPull:
-		return 4, &agentrewire.SessionPullRequest{}, &agentrewire.SessionPullResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_PULL), &agentrewire.SessionPullRequest{}, &agentrewire.SessionPullResponse{}, true
 	case wire.MethodSessionPendingWaiters:
-		return 5, &agentrewire.SessionPendingWaitersRequest{}, &agentrewire.SessionPendingWaitersResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_PENDING_WAITERS), &agentrewire.SessionPendingWaitersRequest{}, &agentrewire.SessionPendingWaitersResponse{}, true
 	case wire.MethodSessionDelete:
-		return 6, &agentrewire.SessionDeleteRequest{}, &agentrewire.SessionDeleteResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_DELETE), &agentrewire.SessionDeleteRequest{}, &agentrewire.SessionDeleteResponse{}, true
 	case "workspacefs.listDir":
-		return 31, &agentrewire.WorkspaceFsListDirRequest{}, &agentrewire.WorkspaceFsListDirResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_LIST_DIR), &agentrewire.WorkspaceFsListDirRequest{}, &agentrewire.WorkspaceFsListDirResponse{}, true
 	case "workspacefs.readFile":
-		return 34, &agentrewire.WorkspaceFsReadFileRequest{}, &agentrewire.WorkspaceFsReadFileResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_READ_FILE), &agentrewire.WorkspaceFsReadFileRequest{}, &agentrewire.WorkspaceFsReadFileResponse{}, true
 	case "workspacefs.searchFiles":
-		return 36, &agentrewire.WorkspaceFsSearchFilesRequest{}, &agentrewire.WorkspaceFsSearchFilesResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_SEARCH_FILES), &agentrewire.WorkspaceFsSearchFilesRequest{}, &agentrewire.WorkspaceFsSearchFilesResponse{}, true
 	case wire.MethodSkillsCatalog:
-		return 28, &agentrewire.SkillCatalogRequest{}, &agentrewire.SkillCatalogResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_SKILLS_CATALOG), &agentrewire.SkillCatalogRequest{}, &agentrewire.SkillCatalogResponse{}, true
 	case "skills.list":
-		return 51, &agentrewire.SkillsListRequest{}, &agentrewire.SkillsListResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_SKILLS_LIST), &agentrewire.SkillsListRequest{}, &agentrewire.SkillsListResponse{}, true
 	default:
 		return 0, nil, nil, false
 	}
@@ -2688,17 +2687,24 @@ func TestIntegration_AutoDirect_GivenTheDaemonLoggedOutAndThenIntoAnotherAccount
 }
 
 // auth.direct 与另外几种握手过同一道协议版本闸门,先于任何凭据判定。
-func TestAuthDirect_GivenCallerOmitsTheProtocolVersion_WhenAuthenticating_ThenRefusedAsTooOld(t *testing.T) {
-	client, _, ctx := protobufHandshakeConns(t)
+func TestAuthDirect_GivenCallerOnAnotherProtocolVersion_WhenAuthenticating_ThenRefusedWithProtocolVersionCode(t *testing.T) {
+	for _, peer := range notThisBuild {
+		t.Run("peer="+peer, func(t *testing.T) {
+			client, _, ctx := protobufHandshakeConns(t)
 
-	_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_DIRECT),
-		&agentrewire.AuthDirectRequest{Credential: "token"},
-		func() *agentrewire.AuthDirectResponse { return &agentrewire.AuthDirectResponse{} })
+			_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_DIRECT),
+				&agentrewire.AuthDirectRequest{Credential: "token", ProtocolVersion: peer},
+				func() *agentrewire.AuthDirectResponse { return &agentrewire.AuthDirectResponse{} })
 
-	var rpcErr *protorpc.Error
-	require.ErrorAs(t, err, &rpcErr)
-	require.Equal(t, rpcerror.CodeProtocolVersion, rpcErr.Code)
-	require.Contains(t, rpcErr.Message, wireversion.MinSupported)
+			var rpcErr *protorpc.Error
+			require.ErrorAs(t, err, &rpcErr)
+			require.Equal(t, rpcerror.CodeProtocolVersion, rpcErr.Code)
+			require.Contains(t, rpcErr.Message, wireversion.Protocol)
+			if peer != "" {
+				require.Contains(t, rpcErr.Message, peer)
+			}
+		})
+	}
 }
 
 // TestIntegration_AccountHandshake_GivenTheDaemonsOwnTokenIsRejected_WhenRefreshSucceeds_ThenRetriesOnceAndAuthenticates
@@ -2862,7 +2868,7 @@ func TestIntegration_RelayInitiatedChannelServesAccountRuntimeAndCleansUp(t *tes
 
 	channelID := "relay-client-1"
 	authResult := &agentrewire.AuthAccountResponse{}
-	relayProtoRequest(t, relayConn, channelID, 1, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT), &agentrewire.AuthAccountRequest{Credential: credential, ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported}, authResult)
+	relayProtoRequest(t, relayConn, channelID, 1, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT), &agentrewire.AuthAccountRequest{Credential: credential, ProtocolVersion: wireversion.Protocol}, authResult)
 	assert.True(t, authResult.GetOk())
 	// 中转这条路上同样:身份来自 server 的核验结论,daemon 把它认定的那个值回写。
 	assert.Equal(t, "sha256:relay-client", authResult.GetPeerFingerprint())

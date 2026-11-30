@@ -642,7 +642,6 @@ func relayRequest(t *testing.T, conn *websocket.Conn, channelID string, request 
 	// stamped afterwards — the same thing client.AuthAccount does in production.
 	if authRequest, ok := requestMessage.(*agentrewire.AuthAccountRequest); ok {
 		authRequest.ProtocolVersion = wireversion.Protocol
-		authRequest.MinSupportedProtocolVersion = wireversion.MinSupported
 	}
 	encodedRequest, err := proto.Marshal(requestMessage)
 	require.NoError(t, err)

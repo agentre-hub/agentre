@@ -57,7 +57,7 @@ func (s *service) Refresh(ctx context.Context, id int64) (*DeviceView, error) {
 		row.LastError = "unauthorized"
 		return s.toView(row), nil
 	// 协议层的不一致必须与网络失败分开落库：设备面板只读 LastError，
-	// 混进 "dial_failed:" 会把「升级远端 agentred」说成「检查网络与端口」。
+	// 混进 "dial_failed:" 会把「两端需要使用同一版本」说成「检查网络与端口」。
 	case errors.Is(err, ErrProtocolUnsupported):
 		_ = s.repo.UpdateLastSeen(ctx, id, row.LastSeenAt, "protocol_unsupported")
 		row.LastError = "protocol_unsupported"

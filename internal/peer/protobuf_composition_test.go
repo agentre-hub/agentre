@@ -26,7 +26,7 @@ func TestProductionInboundRejectsMalformedBinaryAndContinuesWithProtobuf(t *test
 	// 是「拒绝」——生产装配下没有登录、验不了凭据,一个编出来的凭据当然不该握手成功
 	// (决策 8);它同样证明连接没被那一帧带走。
 	_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT),
-		&agentrewire.AuthAccountRequest{Credential: "credential", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported},
+		&agentrewire.AuthAccountRequest{Credential: "credential", ProtocolVersion: wireversion.Protocol},
 		func() *agentrewire.AuthAccountResponse { return &agentrewire.AuthAccountResponse{} })
 	var rpcErr *protorpc.Error
 	require.ErrorAs(t, err, &rpcErr)

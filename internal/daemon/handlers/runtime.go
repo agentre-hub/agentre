@@ -698,7 +698,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		return nil, err
 	}
 	// 按请求带的引擎配置建这一轮（加单列的 CLI 路径）。不带引擎配置的请求说不出要跑哪种运行时，
-	// 在边界上拒掉 —— 协议 0.10.0 起这是唯一一条路，没有旧的 backend 那一格可退。
+	// 在边界上拒掉 —— 这是唯一一条路，没有别的字段可退。
 	backend := protowire.RunBackendFromProto(request)
 	if backend == nil {
 		return nil, &rpcerror.Error{Code: rpcerror.CodeInvalidParams, Message: "runtime.run needs an engine profile"}
@@ -721,11 +721,9 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	// backend 副本**上(决策 3),下游 launchIdentity 与各 runtime 的 session 构造
 	// 一字不改就同时拿到它。
 	//
-	// 缺省**不**视为「用户选了默认」(硬不变量 6)。受众不是「老桌面端」:方法集变更
-	// 已按 wireversion 的既有守卫把协议窗口收成单点(MinSupported == Protocol),跨代对端在握手期就被拒,
-	// 根本走不到这里。留空的是**同代**调用方 —— 没有会话级覆盖的那些轮次(绝大多数),
-	// 以及尚未接线该字段的浏览器派发;把它们的缺省读成空档,等于让这些轮次集体丢掉
-	// 后端配置。
+	// 缺省**不**视为「用户选了默认」(硬不变量 6)。留空的是没有会话级覆盖的那些轮次
+	// (绝大多数),以及尚未接线该字段的浏览器派发;把它们的缺省读成空档,等于让这些
+	// 轮次集体丢掉后端配置。
 	if effort := strings.TrimSpace(request.GetReasoningEffort()); effort != "" {
 		be.ReasoningEffort = effort
 	}

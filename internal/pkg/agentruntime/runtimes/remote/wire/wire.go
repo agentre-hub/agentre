@@ -264,12 +264,6 @@ func CodeForSentinel(err error) (int, bool) {
 
 // ── RPC types ───────────────────────────────────────────────────────────────
 
-// CapLLMModelTargetV1 是 daemon 在 health.ping 里公布的能力位：本 daemon 支持
-// 按 ModelKey 解析 fixed-model（决策 11）。桌面端据此在 Picker 里禁用不支持
-// fixed-model 的旧 daemon 上的固定模型选项 —— 旧 daemon 即使收到 ModelKey 也会
-// 静默按 provider-default 执行，正是规格禁止的降级，所以必须先查能力位再允许选择。
-const CapLLMModelTargetV1 = "llm-model-target-v1"
-
 // ModelSummary describes a single model configured for a daemon provider.
 // Non-sensitive：只含稳定 key / 实际 model id / 展示名 / 启用态，绝不含凭证。
 type ModelSummary struct {
@@ -421,10 +415,9 @@ type RunParams struct {
 	// 路径上恒为空(spec 2026-09-01 决策 4)。
 	//
 	// 空串在这里是「调用方什么都没说」,**不是**「用户选了默认档」:执行侧取值时
-	// run 参数非空优先、为空回落 backend 负载里的力度(硬不变量 6)。留空的是**同代**
-	// 调用方 —— 没有会话级覆盖的轮次,以及尚未接线该字段的浏览器派发;跨代对端不在
-	// 此列:方法集变更已把协议窗口收成单点(MinSupported == Protocol),握手期即被拒。会话真的改回
-	// 「跟随后端配置」时,发起端合成出来的仍是后端配置那个值,两者不冲突。
+	// run 参数非空优先、为空回落 backend 负载里的力度(硬不变量 6)。留空的是没有会话级
+	// 覆盖的轮次,以及尚未接线该字段的浏览器派发。会话真的改回「跟随后端配置」时,
+	// 发起端合成出来的仍是后端配置那个值,两者不冲突。
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
 	// CLIModelMode/CLIModel 原样承载会话三态；空值表示跟随 Agent，不补后端默认。
 	CLIModelMode string `json:"cliModelMode,omitempty"`

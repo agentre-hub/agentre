@@ -13,7 +13,7 @@ import (
 
 // 设备面板只读 lastError,而 watcher 每隔几秒就重写一次它 —— 拨号被对端以
 // 「协议版本对不上」拒掉时若照样落 "dial_failed:…",refresh.go 刚写下的
-// protocol_mismatch 活不过一个退避周期,「版本太旧,连不上」那条强提示于是
+// protocol_mismatch 活不过一个退避周期,「两端版本不一致」那条强提示于是
 // 永远出不来,用户看到的是一句泛泛的连接失败。
 func TestWatcher_GivenTheDaemonSpeaksAnotherProtocolVersion_WhenDialing_ThenReportsTheProtocolCode(t *testing.T) {
 	Convey("拨号被协议版本拒绝:落 protocol_mismatch", t, func() {

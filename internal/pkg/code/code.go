@@ -372,7 +372,7 @@ const (
 	RemoteCLIProbeFailed         // 远端 cli.probe 返回错（CLI 子进程失败 / 验证失败等）
 	// RemoteDeviceProtocolUnsupported 远端根本不说 agentre 的 Protobuf 子协议
 	RemoteDeviceProtocolUnsupported
-	// RemoteDeviceProtocolVersionMismatch 远端说这套协议但版本对不上（版本缺失同样算对不上）
+	// RemoteDeviceProtocolVersionMismatch 远端说这套协议但版本对不上（没报版本用 RemoteDeviceProtocolVersionMissing）
 	RemoteDeviceProtocolVersionMismatch
 	// RemoteDeviceAuthOpFailed 绑定设备上的凭据操作失败（对端回了个说不出所以然的错）。
 	// 名字里刻意不带 credential/token 字样：gosec G101 会把带这些词的常量连同它的
@@ -381,6 +381,8 @@ const (
 	// RemoteDeviceUpgradeUnavailable 本机是 Dev 构建（没有发布可升级到）或构建渠道
 	// 标记非法，不提供远端 agentred 一键升级（决策 9/10）
 	RemoteDeviceUpgradeUnavailable
+	// RemoteDeviceProtocolVersionMissing 远端说这套协议但没有报告版本
+	RemoteDeviceProtocolVersionMissing
 )
 
 // Remote Runner / 跨端审批 20500~

@@ -217,7 +217,9 @@ describe("DeviceRow", () => {
           latestVersion="0.6.0"
         />,
       );
-      expect(screen.getByText("Too old to connect")).toBeInTheDocument();
+      expect(
+        screen.getByText("The two sides run different versions"),
+      ).toBeInTheDocument();
       expect(screen.getByText("agentred update")).toBeInTheDocument();
       expect(
         screen.getByRole("button", { name: /Copy Run on that machine/ }),

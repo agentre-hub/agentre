@@ -108,8 +108,8 @@ func TestRecordHealth_GivenSelfReportedBuild_WhenRecording_ThenBothFieldsReachTh
 
 // 心跳与重连是设备行 lastError 的常驻写者:refresh.go 把握手被拒落成
 // protocol_mismatch,下一次心跳若把它盖成 "dial_failed:…",设备面板上那条
-// 「版本太旧,连不上」的强提示活不过几秒 —— 用户看到的是一句泛泛的连接失败,
-// 被指去查网络与端口,而真正要做的是升级那台机器上的 agentred。
+// 「两端版本不一致」的强提示活不过几秒 —— 用户看到的是一句泛泛的连接失败,
+// 被指去查网络与端口,而真正要做的是让两端使用同一版本。
 func TestClassifyMessage_GivenAProtocolRejection_ThenKeepsItsOwnCode(t *testing.T) {
 	Convey("协议层的拒绝不折进 dial_failed", t, func() {
 		Convey("版本对不上", func() {

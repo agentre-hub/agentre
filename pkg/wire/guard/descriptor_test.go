@@ -50,7 +50,6 @@ func TestDescriptorMatchesImportPath(t *testing.T) {
 //
 // 字段来自 docs/specs/2026-08-27-schema-overhaul.md 决策 16:会话「最后活动时刻」叫
 // last_message_at(不叫 updated_at ——那个名字会被 GORM 当成行更新时刻自动改写)。
-// 决策 10/14 钉的两个字段在 AgentBackend 上,随该消息在协议 0.10.0 一并删除。
 func TestRenamedFieldsCarryTheAlignedNames(t *testing.T) {
 	t.Parallel()
 

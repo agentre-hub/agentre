@@ -109,6 +109,24 @@ SwiftPM 解析一次依赖,需要网络)。改了 schema 之后重新生成向�
 WIRE_VECTORS_WRITE=1 go test -C pkg/wire ./goldenvectors/ -run TestWriteVectors
 ```
 
+## 改了 schema 之后的重新生成顺序
+
+`proto/baseline.binpb` 是 `buf breaking` 的基线,它也是一份**产物**:schema 变了就要跟着重建,
+否则下一次 `proto:check` 是在拿新 schema 与旧基线比。完整顺序(都在本 module 或调用方包里跑):
+
+```
+cd frontend/packages/agentre-wire && pnpm run proto:generate   # Go + TS + Swift 三侧产物
+cd frontend/packages/agentre-wire && pnpm run proto:baseline   # 兼容性基线(buf build -o proto/baseline.binpb)
+WIRE_VECTORS_WRITE=1 go test -C pkg/wire ./goldenvectors/ -run TestWriteVectors
+WIRE_TS_WRITE=1 go test ./internal/pkg/agentruntime/runtimes/remote/wire/ -run TestWriteTSCodec
+WIRE_GOLDEN_WRITE=1 go test ./internal/pkg/agentruntime/runtimes/remote/wire/ -run TestWriteGoldenSamples
+```
+
+基线要用**本包锁定的 buf**重建(PATH 上另装一个版本时,它内嵌的 `descriptor.proto` 与
+基线里的那一份可能不是同一版,`buf breaking` 会对着 well-known types 报一片假差异),
+所以有了 `proto:baseline` 这条脚本 —— 它和 `proto:generate` 一样走 `node_modules/.bin`。
+`buf` 已经是本包锁定的那一个时,`cd pkg/wire && buf build -o proto/baseline.binpb` 等价。
+
 既有的 `frontend/packages/agentre-wire/fixtures/` 那 23 份 JSON **不是**这一层的判据:
 它们是 `internal/.../remote/wire` 那层**手写 JSON 领域结构**的金样本(与 `src/codec.gen.ts`
 由同一个 Go 生成器产出),而中继上跑的是二进制 protobuf,原生端不经过那一层。
@@ -134,11 +152,10 @@ TS 走 `src/protocol-version.ts` —— 谁 import 这个 module 谁就拿到了
 
 抬版本就是改 `.proto` 上那一格再重新生成。`package.json` 的 `version` 仍要跟着改
 (它是个真的 npm 包,消费方按它 pin),但它现在是**复述**,由
-`src/__tests__/protocol-version.test.ts` 钉住;各宿主 `wireversion.MinSupported`
-(本 build 填进握手那一格的号)跟着抬到同一个新号。
+`src/__tests__/protocol-version.test.ts` 钉住。
 
-**兼容判据是相等**:两端的 `protocol_version` 逐字相同才握得上手,没有区间可谈。判定本身
-不在这里,在各宿主自己的 `wireversion` 包里(`Match` / `Reject`)。
+**兼容判据是相等**:两端的 `protocol_version` 逐字相同才握得上手,没有区间可谈,也没有
+「最低支持版本」。判定本身不在这里,在各宿主自己的 `wireversion` 包里(`Match` / `Reject`)。
 
 跨仓库升级的顺序是固定的:**先在本仓改完、验证、推送**,消费方才能钉到那个不可变
 revision。绝不能在共享包的 revision 可用之前先删掉消费方那份能跑的实现。

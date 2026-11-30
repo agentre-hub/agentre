@@ -79,37 +79,34 @@ func TestPeer_GivenAnUnreachableTarget_ThenTheChannelFailureIsTyped(t *testing.T
 	assert.True(t, errors.Is(err, ErrTargetOffline), "err = %v", err)
 }
 
-func TestPeer_GivenAMachineOnAnotherRelease_ThenOpenSaysWhichEndIsOlder(t *testing.T) {
+func TestPeer_GivenAMachineOnAnotherRelease_ThenOpenNamesBothVersionsWithoutBlamingASide(t *testing.T) {
 	for name, c := range map[string]struct {
-		m     *relaypeertest.Machine
-		stale Stale
+		machine    *relaypeertest.Machine
+		wantDevice string
 	}{
-		"an older machine refuses us": {&relaypeertest.Machine{Fingerprint: "sha256:old", RejectVersion: true, Protocol: "0.0.1"}, StaleDevice},
-		"a newer machine refuses us":  {&relaypeertest.Machine{Fingerprint: "sha256:old", RejectVersion: true, Protocol: "99.0.0"}, StaleSelf},
-		"we refuse an older machine":  {&relaypeertest.Machine{Fingerprint: "sha256:old", Protocol: "0.0.1"}, StaleDevice},
-		"we refuse a newer machine":   {&relaypeertest.Machine{Fingerprint: "sha256:old", Protocol: "99.0.0"}, StaleSelf},
-		"a refusal we cannot read":    {&relaypeertest.Machine{Fingerprint: "sha256:old", RejectVersion: true, Protocol: "not-a-version"}, StaleUnknown},
-		// 引擎配置 / 设备解耦之前的上一代(spec 2026-11-25:MinSupported == Protocol,跨代对端
-		// 在握手期被拒,提示升级较旧的一端)。
-		"the previous generation refuses us": {&relaypeertest.Machine{Fingerprint: "sha256:old", RejectVersion: true, Protocol: "0.9.0"}, StaleDevice},
-		"we refuse the previous generation":  {&relaypeertest.Machine{Fingerprint: "sha256:old", Protocol: "0.9.0"}, StaleDevice},
+		"the machine refuses us":         {&relaypeertest.Machine{Fingerprint: "sha256:other", RejectVersion: true, Protocol: "0.1.1"}, "0.1.1"},
+		"we refuse the machine":          {&relaypeertest.Machine{Fingerprint: "sha256:other", Protocol: "0.1.1"}, "0.1.1"},
+		"a peer that reports no version": {&relaypeertest.Machine{Fingerprint: "sha256:other", OmitProtocol: true}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			relay, srv := relayWith(t, "tok")
-			relay.AddMachine(c.m)
+			relay.AddMachine(c.machine)
 			p := New(Options{ServerURL: srv.URL, Token: staticToken("tok")})
 			t.Cleanup(p.Close)
-			_, err := p.Open(context.Background(), MachineTarget("sha256:old"))
+			_, err := p.Open(context.Background(), MachineTarget("sha256:other"))
 			assert.True(t, errors.Is(err, ErrPeerVersionMismatch), "err = %v", err)
 			var vm *VersionMismatchError
 			require.True(t, errors.As(err, &vm), "err = %v", err)
-			assert.Equal(t, c.stale, vm.Stale(), "the older end is the one to upgrade")
 			assert.Equal(t, wireversion.Protocol, vm.Self)
-			if c.stale != StaleUnknown {
-				assert.Equal(t, c.m.Protocol, vm.Device, "the device's own version is named when it is known")
-			}
+			assert.Equal(t, c.wantDevice, vm.Device, "the device's own version is named when it is known")
 			assert.Contains(t, err.Error(), wireversion.Protocol, "the message names this build's version")
-			assert.NotContains(t, err.Error(), "peer speaks", "no text written from the other side's perspective")
+			assert.Contains(t, err.Error(), "same version", "the message asks for the same version")
+			if c.wantDevice != "" {
+				assert.Contains(t, err.Error(), c.wantDevice, "both versions are named when the peer reported one")
+			}
+			for _, blame := range []string{"peer speaks", "upgrade", "older", "newer", "too old"} {
+				assert.NotContains(t, err.Error(), blame, "no side is blamed: %q", blame)
+			}
 		})
 	}
 }

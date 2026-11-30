@@ -144,7 +144,7 @@ func TestProtobufRegistryPairsAndAuthenticatesConnection(t *testing.T) {
 		go server.Serve(ctx)
 
 		response, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_PAIR), &agentrewire.AuthPairRequest{
-			Code: code, DeviceName: "desktop", DeviceFingerprint: "device-1", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+			Code: code, DeviceName: "desktop", DeviceFingerprint: "device-1", ProtocolVersion: wireversion.Protocol,
 		}, func() *agentrewire.AuthPairResponse { return &agentrewire.AuthPairResponse{} })
 		require.NoError(t, err)
 		require.NotEmpty(t, response.DeviceToken)
@@ -168,7 +168,7 @@ func TestProtobufRegistryPairsAndAuthenticatesConnection(t *testing.T) {
 		go server.Serve(ctx)
 
 		_, err = protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_PAIR),
-			&agentrewire.AuthPairRequest{Code: "123456", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported}, func() *agentrewire.AuthPairResponse { return &agentrewire.AuthPairResponse{} })
+			&agentrewire.AuthPairRequest{Code: "123456", ProtocolVersion: wireversion.Protocol}, func() *agentrewire.AuthPairResponse { return &agentrewire.AuthPairResponse{} })
 		var rpcErr *protorpc.Error
 		require.ErrorAs(t, err, &rpcErr)
 		require.Equal(t, protorpc.CodeInvalidParams, rpcErr.Code)
@@ -207,10 +207,9 @@ func TestProtobufRegistryRequiresAuthAndListsMaskedProviders(t *testing.T) {
 	require.Equal(t, "...alue", response.Providers[0].MaskedTail)
 }
 
-// Given 一个已配对的对端,When 它调已退役的方法号 41(llm.upsert,「同步到设备」,协议 0.10.0
-// 起 reserved),Then agentred 答「没有这个方法」,盘上什么都不落 —— 账号供应商的 key 只经
-// 租约在内存里拿。
-func TestProtobufRegistry_GivenTheRetiredLLMUpsertNumber_ThenItIsNotAnsweredAndNothingIsWritten(t *testing.T) {
+// Given 一个已配对的对端,When 它调一个真正未占用的方法号,Then agentred 答「没有这个方法」,
+// 盘上什么都不落。
+func TestProtobufRegistry_GivenAnUnusedMethodNumber_ThenItIsNotAnsweredAndNothingIsWritten(t *testing.T) {
 	daemon, err := New(Options{DataDir: t.TempDir()})
 	require.NoError(t, err)
 	t.Cleanup(func() { closeDB(daemon.db) })
@@ -223,8 +222,10 @@ func TestProtobufRegistry_GivenTheRetiredLLMUpsertNumber_ThenItIsNotAnsweredAndN
 	go client.Serve(ctx)
 	go server.Serve(ctx)
 
-	const retiredLLMUpsert = 41
-	_, err = protorpc.CallMethod(ctx, client, retiredLLMUpsert,
+	// 83 是当前 RpcMethod 最大值(DEVICE_FACTS=82)之后的第一个空号 —— 41 现在是
+	// LLM_DELETE,不再是「没有这个方法」的例子。
+	const unusedMethod = 83
+	_, err = protorpc.CallMethod(ctx, client, unusedMethod,
 		&agentrewire.LLMProvider{ProviderKey: "provider-1", Name: "P", Type: "anthropic", MaskedTail: "pushed-secret"},
 		func() *agentrewire.Empty { return &agentrewire.Empty{} })
 	var rpcErr *protorpc.Error

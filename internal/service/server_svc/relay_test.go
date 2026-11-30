@@ -56,10 +56,9 @@ func unwrapRelayEnvelope(t *testing.T, envelope []byte) (string, []byte) {
 type relayClientTarget struct {
 	// channelCode 非零时,这条通道以该通道级错误码失败(决策 10)。
 	channelCode int32
-	// protocolVersion / minSupportedProtocolVersion 非空时覆盖 auth.account 应答里
-	// 的版本窗口,用来构造一个本端不接受的对端。空则按本端自己的窗口作答(兼容)。
-	protocolVersion             string
-	minSupportedProtocolVersion string
+	// protocolVersion 非空时覆盖 auth.account 应答里的版本号,用来构造一个本端不
+	// 接受的对端。空则按本端自己的版本作答。
+	protocolVersion string
 	// stall 为 true 时通道开得起来,但服务端永远不答 auth.account 那一帧 —— 用来
 	// 构造「握手挂着不动」这个状态。
 	stall bool
@@ -125,17 +124,14 @@ func relayClientEndpointServer(t *testing.T, bearer string, respond func(target 
 			if proto.Unmarshal(inner, &frame) != nil {
 				continue
 			}
-			peerProtocol, peerMinSupported := outcome.protocolVersion, outcome.minSupportedProtocolVersion
+			peerProtocol := outcome.protocolVersion
 			if peerProtocol == "" {
 				peerProtocol = wireversion.Protocol
 			}
-			if peerMinSupported == "" {
-				peerMinSupported = wireversion.MinSupported
-			}
 			response, _ := proto.Marshal(&agentrewire.AuthAccountResponse{
 				Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: peerProtocol,
-				MinSupportedProtocolVersion: peerMinSupported, PeerFingerprint: "sha256:desktop",
-				DirectUrls: outcome.directURLs, TlsCertPem: outcome.tlsCertPEM, DirectCredential: outcome.directCredential,
+				PeerFingerprint: "sha256:desktop",
+				DirectUrls:      outcome.directURLs, TlsCertPem: outcome.tlsCertPEM, DirectCredential: outcome.directCredential,
 			})
 			respFrame, _ := proto.Marshal(&agentrewire.RpcFrame{Id: frame.GetId(), Body: &agentrewire.RpcFrame_Response{
 				Response: &agentrewire.Response{MethodId: frame.GetRequest().GetMethodId(), EncodedPayload: response},
@@ -383,13 +379,13 @@ func TestDialDaemonRelay_GivenTheResponseCarriesAutomaticDirectDelivery_ThenTheC
 // When 桌面端在常驻连接的一条虚拟通道上完成 auth.account,Then 握手必须以
 // client.ErrPeerProtocolVersionMismatch 拒绝。
 //
-// 直连与 LAN 的三处握手(client.AuthAccount / AuthPair / AuthDevice)一直是这么做的;
+// 直连与 LAN 的三处握手(client.AuthAccount / AuthPair / AuthDirect)一直是这么做的;
 // 中继客户端这一条在决策 13 改成手工发帧之后漏掉了这一步:版本不合的对端会被当成
-// 握手成功,直到后面某个字段解不出来才炸,报出来的是一句与「该升级了」毫无关系的话。
+// 握手成功,直到后面某个字段解不出来才炸,报出来的是另一件事的错误。
 func TestDialDaemonRelay_GivenTheTargetAnswersWithAnIncompatibleProtocolVersion_ThenTheHandshakeIsRejected(t *testing.T) {
 	Convey("中继通道上的 auth.account 也要过版本窗口", t, func() {
 		srv, _ := relayClientEndpointServer(t, "tok-9", func(string) relayClientTarget {
-			return relayClientTarget{protocolVersion: "99.0.0", minSupportedProtocolVersion: "99.0.0"}
+			return relayClientTarget{protocolVersion: "99.0.0"}
 		})
 		defer srv.Close()
 

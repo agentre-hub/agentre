@@ -227,7 +227,6 @@ func tsConstDecls() []tsConstDecl {
 		{"NotifyTurnStarted", NotifyTurnStarted},
 		{"NotifyAutonomousTurnEvent", NotifyAutonomousTurnEvent},
 		{"NotifyAutonomousTurnDone", NotifyAutonomousTurnDone},
-		{"CapLLMModelTargetV1", CapLLMModelTargetV1},
 		{"SessionLifecycleRunning", SessionLifecycleRunning},
 		{"SessionLifecycleIdle", SessionLifecycleIdle},
 		{"SessionLifecycleFailed", SessionLifecycleFailed},
@@ -1332,8 +1331,11 @@ func rpcMethodConstName(t *testing.T, expr ast.Expr) string {
 //
 //	engineScan: method(
 //	  "engineScan",
-//	  46,
-var rpcMethodDescriptorRe = regexp.MustCompile(`(?m)^  (\w+): method\(\n    "(\w+)",\n    (\d+),`)
+//	  pb.RpcMethod.ENGINE_SCAN,
+var rpcMethodDescriptorRe = regexp.MustCompile(`(?m)^  (\w+): method\(\n    "(\w+)",\n    ([^,\n]+),`)
+
+// rpcMethodEnumPrefix 是 TS 侧引用生成枚举的写法;编号只能这样写,不许手写数字。
+const rpcMethodEnumPrefix = "pb.RpcMethod."
 
 // parseRpcMethodDescriptors 从 rpc-methods.ts 读出「键名 → method ID」。
 //
@@ -1353,10 +1355,12 @@ func parseRpcMethodDescriptors(t *testing.T) map[string]int32 {
 		key, name, raw := m[1], m[2], m[3]
 		require.Equalf(t, key, name,
 			"%s 里键名 %s 与它 descriptor 的 name %q 不一致,产物没法确定该导出哪一个", rpcMethodsTSRel, key, name)
-		id, err := strconv.ParseInt(raw, 10, 32)
-		require.NoError(t, err, "%s 里 %s 的 method ID %q 不是数字", rpcMethodsTSRel, key, raw)
+		enumName, ok := strings.CutPrefix(raw, rpcMethodEnumPrefix)
+		require.Truef(t, ok, "%s 里 %s 的编号要写成 %s…,不能是 %q", rpcMethodsTSRel, key, rpcMethodEnumPrefix, raw)
+		id, ok := agentrewire.RpcMethod_value["RPC_METHOD_"+enumName]
+		require.Truef(t, ok, "%s 里 %s 用了 schema 里没有的枚举值 %s", rpcMethodsTSRel, key, enumName)
 		require.NotContainsf(t, out, key, "%s 里 %s 出现了两次", rpcMethodsTSRel, key)
-		out[key] = int32(id)
+		out[key] = id
 	}
 	return out
 }

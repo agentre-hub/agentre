@@ -137,9 +137,7 @@ func NewProtobufInboundRegistry(deps ProtobufInboundDeps) *protorpc.Registry {
 			if reason := wireversion.Reject(request.ProtocolVersion); reason != "" {
 				logger.Ctx(ctx).Warn("peer.authAccount: rejected handshake",
 					zap.String("peerProtocolVersion", request.ProtocolVersion),
-					zap.String("peerMinSupportedProtocolVersion", request.MinSupportedProtocolVersion),
-					zap.String("localProtocolVersion", wireversion.Protocol),
-					zap.String("localMinSupportedProtocolVersion", wireversion.MinSupported))
+					zap.String("localProtocolVersion", wireversion.Protocol))
 				return nil, &protorpc.Error{Code: rpcerror.CodeProtocolVersion, Message: reason}
 			}
 			if request.Credential == "" {
@@ -173,7 +171,7 @@ func NewProtobufInboundRegistry(deps ProtobufInboundDeps) *protorpc.Registry {
 			// 的身份(conversation_id 的派生输入)只能由这里说了算。
 			return &agentrewire.AuthAccountResponse{
 				Ok: true, PeerFingerprint: verified.PeerFingerprint,
-				ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+				ProtocolVersion: wireversion.Protocol,
 			}, nil
 		})
 	wireinbound.RegisterPeripheralMethods(registry, deps.Peripheral)

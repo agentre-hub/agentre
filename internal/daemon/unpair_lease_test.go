@@ -95,7 +95,7 @@ func TestDaemon_GivenLeasesAttachedByADesktop_WhenItPairsAgain_ThenTheOldPairing
 	_, err = protorpc.CallMethod(context.Background(), client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_PAIR),
 		&agentrewire.AuthPairRequest{
 			Code: code, DeviceName: "A", DeviceFingerprint: "desk-a",
-			ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+			ProtocolVersion: wireversion.Protocol,
 		},
 		func() *agentrewire.AuthPairResponse { return &agentrewire.AuthPairResponse{} })
 	require.NoError(t, err)

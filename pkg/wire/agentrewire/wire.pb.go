@@ -66,48 +66,48 @@ const (
 	RpcMethod_RPC_METHOD_AUTH_PAIR                      RpcMethod = 38
 	RpcMethod_RPC_METHOD_AUTH_CONNECT                   RpcMethod = 39
 	RpcMethod_RPC_METHOD_AUTH_REVOKE                    RpcMethod = 40
-	RpcMethod_RPC_METHOD_LLM_DELETE                     RpcMethod = 42
-	RpcMethod_RPC_METHOD_LLM_LIST                       RpcMethod = 43
-	RpcMethod_RPC_METHOD_ENGINE_TEST                    RpcMethod = 44
-	RpcMethod_RPC_METHOD_ENGINE_DISCOVER                RpcMethod = 45
-	RpcMethod_RPC_METHOD_ENGINE_SCAN                    RpcMethod = 46
-	RpcMethod_RPC_METHOD_CLI_RESOLVE_PATH               RpcMethod = 47
-	RpcMethod_RPC_METHOD_CLI_PROBE                      RpcMethod = 48
-	RpcMethod_RPC_METHOD_HEALTH_PING                    RpcMethod = 49
-	RpcMethod_RPC_METHOD_CLAUDE_CODE_USAGE              RpcMethod = 50
-	RpcMethod_RPC_METHOD_SKILLS_LIST                    RpcMethod = 51
-	RpcMethod_RPC_METHOD_TRANSCRIPT_IMPORT_SCAN         RpcMethod = 52
-	RpcMethod_RPC_METHOD_TRANSCRIPT_IMPORT_OPEN         RpcMethod = 53
-	RpcMethod_RPC_METHOD_TRANSCRIPT_IMPORT_TURNS        RpcMethod = 54
-	RpcMethod_RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE      RpcMethod = 55
-	RpcMethod_RPC_METHOD_ACTIVITY_ROLLUP                RpcMethod = 56
-	RpcMethod_RPC_METHOD_SET_SESSION_REASONING_EFFORT   RpcMethod = 57
-	RpcMethod_RPC_METHOD_AGENTRED_SELF_UPDATE           RpcMethod = 58
-	RpcMethod_RPC_METHOD_SESSION_COUNTS                 RpcMethod = 59
-	RpcMethod_RPC_METHOD_SKILLS_COMMANDS                RpcMethod = 60
-	RpcMethod_RPC_METHOD_PORT_FORWARD_LIST              RpcMethod = 61
-	RpcMethod_RPC_METHOD_PORT_FORWARD_CREATE            RpcMethod = 62
-	RpcMethod_RPC_METHOD_PORT_FORWARD_SET_ENABLED       RpcMethod = 63
-	RpcMethod_RPC_METHOD_PORT_FORWARD_DELETE            RpcMethod = 64
-	RpcMethod_RPC_METHOD_PORT_FORWARD_OPEN              RpcMethod = 65
-	RpcMethod_RPC_METHOD_PORT_FORWARD_WRITE             RpcMethod = 66
-	RpcMethod_RPC_METHOD_PORT_FORWARD_CLOSE             RpcMethod = 67
-	RpcMethod_RPC_METHOD_PORT_FORWARD_ACK               RpcMethod = 68
-	RpcMethod_RPC_METHOD_AUTH_DIRECT                    RpcMethod = 69
-	RpcMethod_RPC_METHOD_BACKEND_CREDENTIAL_STATUS      RpcMethod = 70
-	RpcMethod_RPC_METHOD_OPENCLAW_TOKEN_SET             RpcMethod = 71
-	RpcMethod_RPC_METHOD_HERMES_AUTH_PROVIDERS          RpcMethod = 72
-	RpcMethod_RPC_METHOD_HERMES_LOGIN                   RpcMethod = 73
-	RpcMethod_RPC_METHOD_HERMES_LOGOUT                  RpcMethod = 74
-	RpcMethod_RPC_METHOD_BACKEND_CONNECTION_TEST        RpcMethod = 75
-	RpcMethod_RPC_METHOD_TOOL_APPROVAL_ANSWER           RpcMethod = 76
-	RpcMethod_RPC_METHOD_CLI_MODELS_LIST                RpcMethod = 77
-	RpcMethod_RPC_METHOD_RUNTIME_SET_CLI_MODEL          RpcMethod = 78
-	RpcMethod_RPC_METHOD_SET_SESSION_CLI_MODEL          RpcMethod = 79
-	RpcMethod_RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS RpcMethod = 80
-	RpcMethod_RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES RpcMethod = 81
-	RpcMethod_RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS   RpcMethod = 82
-	RpcMethod_RPC_METHOD_DEVICE_FACTS                   RpcMethod = 83
+	RpcMethod_RPC_METHOD_LLM_DELETE                     RpcMethod = 41
+	RpcMethod_RPC_METHOD_LLM_LIST                       RpcMethod = 42
+	RpcMethod_RPC_METHOD_ENGINE_TEST                    RpcMethod = 43
+	RpcMethod_RPC_METHOD_ENGINE_DISCOVER                RpcMethod = 44
+	RpcMethod_RPC_METHOD_ENGINE_SCAN                    RpcMethod = 45
+	RpcMethod_RPC_METHOD_CLI_RESOLVE_PATH               RpcMethod = 46
+	RpcMethod_RPC_METHOD_CLI_PROBE                      RpcMethod = 47
+	RpcMethod_RPC_METHOD_HEALTH_PING                    RpcMethod = 48
+	RpcMethod_RPC_METHOD_CLAUDE_CODE_USAGE              RpcMethod = 49
+	RpcMethod_RPC_METHOD_SKILLS_LIST                    RpcMethod = 50
+	RpcMethod_RPC_METHOD_TRANSCRIPT_IMPORT_SCAN         RpcMethod = 51
+	RpcMethod_RPC_METHOD_TRANSCRIPT_IMPORT_OPEN         RpcMethod = 52
+	RpcMethod_RPC_METHOD_TRANSCRIPT_IMPORT_TURNS        RpcMethod = 53
+	RpcMethod_RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE      RpcMethod = 54
+	RpcMethod_RPC_METHOD_ACTIVITY_ROLLUP                RpcMethod = 55
+	RpcMethod_RPC_METHOD_SET_SESSION_REASONING_EFFORT   RpcMethod = 56
+	RpcMethod_RPC_METHOD_AGENTRED_SELF_UPDATE           RpcMethod = 57
+	RpcMethod_RPC_METHOD_SESSION_COUNTS                 RpcMethod = 58
+	RpcMethod_RPC_METHOD_SKILLS_COMMANDS                RpcMethod = 59
+	RpcMethod_RPC_METHOD_PORT_FORWARD_LIST              RpcMethod = 60
+	RpcMethod_RPC_METHOD_PORT_FORWARD_CREATE            RpcMethod = 61
+	RpcMethod_RPC_METHOD_PORT_FORWARD_SET_ENABLED       RpcMethod = 62
+	RpcMethod_RPC_METHOD_PORT_FORWARD_DELETE            RpcMethod = 63
+	RpcMethod_RPC_METHOD_PORT_FORWARD_OPEN              RpcMethod = 64
+	RpcMethod_RPC_METHOD_PORT_FORWARD_WRITE             RpcMethod = 65
+	RpcMethod_RPC_METHOD_PORT_FORWARD_CLOSE             RpcMethod = 66
+	RpcMethod_RPC_METHOD_PORT_FORWARD_ACK               RpcMethod = 67
+	RpcMethod_RPC_METHOD_AUTH_DIRECT                    RpcMethod = 68
+	RpcMethod_RPC_METHOD_BACKEND_CREDENTIAL_STATUS      RpcMethod = 69
+	RpcMethod_RPC_METHOD_OPENCLAW_TOKEN_SET             RpcMethod = 70
+	RpcMethod_RPC_METHOD_HERMES_AUTH_PROVIDERS          RpcMethod = 71
+	RpcMethod_RPC_METHOD_HERMES_LOGIN                   RpcMethod = 72
+	RpcMethod_RPC_METHOD_HERMES_LOGOUT                  RpcMethod = 73
+	RpcMethod_RPC_METHOD_BACKEND_CONNECTION_TEST        RpcMethod = 74
+	RpcMethod_RPC_METHOD_TOOL_APPROVAL_ANSWER           RpcMethod = 75
+	RpcMethod_RPC_METHOD_CLI_MODELS_LIST                RpcMethod = 76
+	RpcMethod_RPC_METHOD_RUNTIME_SET_CLI_MODEL          RpcMethod = 77
+	RpcMethod_RPC_METHOD_SET_SESSION_CLI_MODEL          RpcMethod = 78
+	RpcMethod_RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS RpcMethod = 79
+	RpcMethod_RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES RpcMethod = 80
+	RpcMethod_RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS   RpcMethod = 81
+	RpcMethod_RPC_METHOD_DEVICE_FACTS                   RpcMethod = 82
 )
 
 // Enum value maps for RpcMethod.
@@ -154,48 +154,48 @@ var (
 		38: "RPC_METHOD_AUTH_PAIR",
 		39: "RPC_METHOD_AUTH_CONNECT",
 		40: "RPC_METHOD_AUTH_REVOKE",
-		42: "RPC_METHOD_LLM_DELETE",
-		43: "RPC_METHOD_LLM_LIST",
-		44: "RPC_METHOD_ENGINE_TEST",
-		45: "RPC_METHOD_ENGINE_DISCOVER",
-		46: "RPC_METHOD_ENGINE_SCAN",
-		47: "RPC_METHOD_CLI_RESOLVE_PATH",
-		48: "RPC_METHOD_CLI_PROBE",
-		49: "RPC_METHOD_HEALTH_PING",
-		50: "RPC_METHOD_CLAUDE_CODE_USAGE",
-		51: "RPC_METHOD_SKILLS_LIST",
-		52: "RPC_METHOD_TRANSCRIPT_IMPORT_SCAN",
-		53: "RPC_METHOD_TRANSCRIPT_IMPORT_OPEN",
-		54: "RPC_METHOD_TRANSCRIPT_IMPORT_TURNS",
-		55: "RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE",
-		56: "RPC_METHOD_ACTIVITY_ROLLUP",
-		57: "RPC_METHOD_SET_SESSION_REASONING_EFFORT",
-		58: "RPC_METHOD_AGENTRED_SELF_UPDATE",
-		59: "RPC_METHOD_SESSION_COUNTS",
-		60: "RPC_METHOD_SKILLS_COMMANDS",
-		61: "RPC_METHOD_PORT_FORWARD_LIST",
-		62: "RPC_METHOD_PORT_FORWARD_CREATE",
-		63: "RPC_METHOD_PORT_FORWARD_SET_ENABLED",
-		64: "RPC_METHOD_PORT_FORWARD_DELETE",
-		65: "RPC_METHOD_PORT_FORWARD_OPEN",
-		66: "RPC_METHOD_PORT_FORWARD_WRITE",
-		67: "RPC_METHOD_PORT_FORWARD_CLOSE",
-		68: "RPC_METHOD_PORT_FORWARD_ACK",
-		69: "RPC_METHOD_AUTH_DIRECT",
-		70: "RPC_METHOD_BACKEND_CREDENTIAL_STATUS",
-		71: "RPC_METHOD_OPENCLAW_TOKEN_SET",
-		72: "RPC_METHOD_HERMES_AUTH_PROVIDERS",
-		73: "RPC_METHOD_HERMES_LOGIN",
-		74: "RPC_METHOD_HERMES_LOGOUT",
-		75: "RPC_METHOD_BACKEND_CONNECTION_TEST",
-		76: "RPC_METHOD_TOOL_APPROVAL_ANSWER",
-		77: "RPC_METHOD_CLI_MODELS_LIST",
-		78: "RPC_METHOD_RUNTIME_SET_CLI_MODEL",
-		79: "RPC_METHOD_SET_SESSION_CLI_MODEL",
-		80: "RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS",
-		81: "RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES",
-		82: "RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS",
-		83: "RPC_METHOD_DEVICE_FACTS",
+		41: "RPC_METHOD_LLM_DELETE",
+		42: "RPC_METHOD_LLM_LIST",
+		43: "RPC_METHOD_ENGINE_TEST",
+		44: "RPC_METHOD_ENGINE_DISCOVER",
+		45: "RPC_METHOD_ENGINE_SCAN",
+		46: "RPC_METHOD_CLI_RESOLVE_PATH",
+		47: "RPC_METHOD_CLI_PROBE",
+		48: "RPC_METHOD_HEALTH_PING",
+		49: "RPC_METHOD_CLAUDE_CODE_USAGE",
+		50: "RPC_METHOD_SKILLS_LIST",
+		51: "RPC_METHOD_TRANSCRIPT_IMPORT_SCAN",
+		52: "RPC_METHOD_TRANSCRIPT_IMPORT_OPEN",
+		53: "RPC_METHOD_TRANSCRIPT_IMPORT_TURNS",
+		54: "RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE",
+		55: "RPC_METHOD_ACTIVITY_ROLLUP",
+		56: "RPC_METHOD_SET_SESSION_REASONING_EFFORT",
+		57: "RPC_METHOD_AGENTRED_SELF_UPDATE",
+		58: "RPC_METHOD_SESSION_COUNTS",
+		59: "RPC_METHOD_SKILLS_COMMANDS",
+		60: "RPC_METHOD_PORT_FORWARD_LIST",
+		61: "RPC_METHOD_PORT_FORWARD_CREATE",
+		62: "RPC_METHOD_PORT_FORWARD_SET_ENABLED",
+		63: "RPC_METHOD_PORT_FORWARD_DELETE",
+		64: "RPC_METHOD_PORT_FORWARD_OPEN",
+		65: "RPC_METHOD_PORT_FORWARD_WRITE",
+		66: "RPC_METHOD_PORT_FORWARD_CLOSE",
+		67: "RPC_METHOD_PORT_FORWARD_ACK",
+		68: "RPC_METHOD_AUTH_DIRECT",
+		69: "RPC_METHOD_BACKEND_CREDENTIAL_STATUS",
+		70: "RPC_METHOD_OPENCLAW_TOKEN_SET",
+		71: "RPC_METHOD_HERMES_AUTH_PROVIDERS",
+		72: "RPC_METHOD_HERMES_LOGIN",
+		73: "RPC_METHOD_HERMES_LOGOUT",
+		74: "RPC_METHOD_BACKEND_CONNECTION_TEST",
+		75: "RPC_METHOD_TOOL_APPROVAL_ANSWER",
+		76: "RPC_METHOD_CLI_MODELS_LIST",
+		77: "RPC_METHOD_RUNTIME_SET_CLI_MODEL",
+		78: "RPC_METHOD_SET_SESSION_CLI_MODEL",
+		79: "RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS",
+		80: "RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES",
+		81: "RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS",
+		82: "RPC_METHOD_DEVICE_FACTS",
 	}
 	RpcMethod_value = map[string]int32{
 		"RPC_METHOD_UNSPECIFIED":                    0,
@@ -239,48 +239,48 @@ var (
 		"RPC_METHOD_AUTH_PAIR":                      38,
 		"RPC_METHOD_AUTH_CONNECT":                   39,
 		"RPC_METHOD_AUTH_REVOKE":                    40,
-		"RPC_METHOD_LLM_DELETE":                     42,
-		"RPC_METHOD_LLM_LIST":                       43,
-		"RPC_METHOD_ENGINE_TEST":                    44,
-		"RPC_METHOD_ENGINE_DISCOVER":                45,
-		"RPC_METHOD_ENGINE_SCAN":                    46,
-		"RPC_METHOD_CLI_RESOLVE_PATH":               47,
-		"RPC_METHOD_CLI_PROBE":                      48,
-		"RPC_METHOD_HEALTH_PING":                    49,
-		"RPC_METHOD_CLAUDE_CODE_USAGE":              50,
-		"RPC_METHOD_SKILLS_LIST":                    51,
-		"RPC_METHOD_TRANSCRIPT_IMPORT_SCAN":         52,
-		"RPC_METHOD_TRANSCRIPT_IMPORT_OPEN":         53,
-		"RPC_METHOD_TRANSCRIPT_IMPORT_TURNS":        54,
-		"RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE":      55,
-		"RPC_METHOD_ACTIVITY_ROLLUP":                56,
-		"RPC_METHOD_SET_SESSION_REASONING_EFFORT":   57,
-		"RPC_METHOD_AGENTRED_SELF_UPDATE":           58,
-		"RPC_METHOD_SESSION_COUNTS":                 59,
-		"RPC_METHOD_SKILLS_COMMANDS":                60,
-		"RPC_METHOD_PORT_FORWARD_LIST":              61,
-		"RPC_METHOD_PORT_FORWARD_CREATE":            62,
-		"RPC_METHOD_PORT_FORWARD_SET_ENABLED":       63,
-		"RPC_METHOD_PORT_FORWARD_DELETE":            64,
-		"RPC_METHOD_PORT_FORWARD_OPEN":              65,
-		"RPC_METHOD_PORT_FORWARD_WRITE":             66,
-		"RPC_METHOD_PORT_FORWARD_CLOSE":             67,
-		"RPC_METHOD_PORT_FORWARD_ACK":               68,
-		"RPC_METHOD_AUTH_DIRECT":                    69,
-		"RPC_METHOD_BACKEND_CREDENTIAL_STATUS":      70,
-		"RPC_METHOD_OPENCLAW_TOKEN_SET":             71,
-		"RPC_METHOD_HERMES_AUTH_PROVIDERS":          72,
-		"RPC_METHOD_HERMES_LOGIN":                   73,
-		"RPC_METHOD_HERMES_LOGOUT":                  74,
-		"RPC_METHOD_BACKEND_CONNECTION_TEST":        75,
-		"RPC_METHOD_TOOL_APPROVAL_ANSWER":           76,
-		"RPC_METHOD_CLI_MODELS_LIST":                77,
-		"RPC_METHOD_RUNTIME_SET_CLI_MODEL":          78,
-		"RPC_METHOD_SET_SESSION_CLI_MODEL":          79,
-		"RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS": 80,
-		"RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES": 81,
-		"RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS":   82,
-		"RPC_METHOD_DEVICE_FACTS":                   83,
+		"RPC_METHOD_LLM_DELETE":                     41,
+		"RPC_METHOD_LLM_LIST":                       42,
+		"RPC_METHOD_ENGINE_TEST":                    43,
+		"RPC_METHOD_ENGINE_DISCOVER":                44,
+		"RPC_METHOD_ENGINE_SCAN":                    45,
+		"RPC_METHOD_CLI_RESOLVE_PATH":               46,
+		"RPC_METHOD_CLI_PROBE":                      47,
+		"RPC_METHOD_HEALTH_PING":                    48,
+		"RPC_METHOD_CLAUDE_CODE_USAGE":              49,
+		"RPC_METHOD_SKILLS_LIST":                    50,
+		"RPC_METHOD_TRANSCRIPT_IMPORT_SCAN":         51,
+		"RPC_METHOD_TRANSCRIPT_IMPORT_OPEN":         52,
+		"RPC_METHOD_TRANSCRIPT_IMPORT_TURNS":        53,
+		"RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE":      54,
+		"RPC_METHOD_ACTIVITY_ROLLUP":                55,
+		"RPC_METHOD_SET_SESSION_REASONING_EFFORT":   56,
+		"RPC_METHOD_AGENTRED_SELF_UPDATE":           57,
+		"RPC_METHOD_SESSION_COUNTS":                 58,
+		"RPC_METHOD_SKILLS_COMMANDS":                59,
+		"RPC_METHOD_PORT_FORWARD_LIST":              60,
+		"RPC_METHOD_PORT_FORWARD_CREATE":            61,
+		"RPC_METHOD_PORT_FORWARD_SET_ENABLED":       62,
+		"RPC_METHOD_PORT_FORWARD_DELETE":            63,
+		"RPC_METHOD_PORT_FORWARD_OPEN":              64,
+		"RPC_METHOD_PORT_FORWARD_WRITE":             65,
+		"RPC_METHOD_PORT_FORWARD_CLOSE":             66,
+		"RPC_METHOD_PORT_FORWARD_ACK":               67,
+		"RPC_METHOD_AUTH_DIRECT":                    68,
+		"RPC_METHOD_BACKEND_CREDENTIAL_STATUS":      69,
+		"RPC_METHOD_OPENCLAW_TOKEN_SET":             70,
+		"RPC_METHOD_HERMES_AUTH_PROVIDERS":          71,
+		"RPC_METHOD_HERMES_LOGIN":                   72,
+		"RPC_METHOD_HERMES_LOGOUT":                  73,
+		"RPC_METHOD_BACKEND_CONNECTION_TEST":        74,
+		"RPC_METHOD_TOOL_APPROVAL_ANSWER":           75,
+		"RPC_METHOD_CLI_MODELS_LIST":                76,
+		"RPC_METHOD_RUNTIME_SET_CLI_MODEL":          77,
+		"RPC_METHOD_SET_SESSION_CLI_MODEL":          78,
+		"RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS": 79,
+		"RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES": 80,
+		"RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS":   81,
+		"RPC_METHOD_DEVICE_FACTS":                   82,
 	}
 )
 
@@ -392,9 +392,9 @@ const (
 	CtlKind_CTL_KIND_MODEL CtlKind = 5
 	// 记忆（spec 2026-11-11「Agent 读写记忆」）：只对会话级 token 开放；读只见本会话可见的
 	// 正常条目，写入不出审批卡、以该会话的 agent 身份进行，delete 是归档。
-	CtlKind_CTL_KIND_MEMORY CtlKind = 7
+	CtlKind_CTL_KIND_MEMORY CtlKind = 6
 	// 引擎配置（spec 2026-11-25 决策 15）：没有设备字段与按设备的 CLI 路径。
-	CtlKind_CTL_KIND_ENGINE CtlKind = 8
+	CtlKind_CTL_KIND_ENGINE CtlKind = 7
 )
 
 // Enum value maps for CtlKind.
@@ -406,8 +406,8 @@ var (
 		3: "CTL_KIND_PROJECT",
 		4: "CTL_KIND_PROVIDER",
 		5: "CTL_KIND_MODEL",
-		7: "CTL_KIND_MEMORY",
-		8: "CTL_KIND_ENGINE",
+		6: "CTL_KIND_MEMORY",
+		7: "CTL_KIND_ENGINE",
 	}
 	CtlKind_value = map[string]int32{
 		"CTL_KIND_UNSPECIFIED": 0,
@@ -416,8 +416,8 @@ var (
 		"CTL_KIND_PROJECT":     3,
 		"CTL_KIND_PROVIDER":    4,
 		"CTL_KIND_MODEL":       5,
-		"CTL_KIND_MEMORY":      7,
-		"CTL_KIND_ENGINE":      8,
+		"CTL_KIND_MEMORY":      6,
+		"CTL_KIND_ENGINE":      7,
 	}
 )
 
@@ -1499,13 +1499,9 @@ type AuthAccountRequest struct {
 	Credential string                 `protobuf:"bytes,1,opt,name=credential,proto3" json:"credential,omitempty"`
 	// The wire protocol version the caller speaks — the (agentre.wire
 	// .protocol_version) file option this schema declares above.
-	ProtocolVersion string `protobuf:"bytes,3,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
-	// The oldest wire protocol version the caller still accepts from the peer.
-	// Compatibility is exact equality of protocol_version, so a host fills this
-	// with its own version and no receiver reads it to reach a verdict.
-	MinSupportedProtocolVersion string `protobuf:"bytes,4,opt,name=min_supported_protocol_version,json=minSupportedProtocolVersion,proto3" json:"min_supported_protocol_version,omitempty"`
-	unknownFields               protoimpl.UnknownFields
-	sizeCache                   protoimpl.SizeCache
+	ProtocolVersion string `protobuf:"bytes,2,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *AuthAccountRequest) Reset() {
@@ -1552,21 +1548,12 @@ func (x *AuthAccountRequest) GetProtocolVersion() string {
 	return ""
 }
 
-func (x *AuthAccountRequest) GetMinSupportedProtocolVersion() string {
-	if x != nil {
-		return x.MinSupportedProtocolVersion
-	}
-	return ""
-}
-
 type AuthAccountResponse struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Ok           bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
 	InstanceUuid string                 `protobuf:"bytes,2,opt,name=instance_uuid,json=instanceUuid,proto3" json:"instance_uuid,omitempty"`
 	// The wire protocol version the daemon speaks.
 	ProtocolVersion string `protobuf:"bytes,3,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
-	// The oldest wire protocol version the daemon still accepts from the peer.
-	MinSupportedProtocolVersion string `protobuf:"bytes,4,opt,name=min_supported_protocol_version,json=minSupportedProtocolVersion,proto3" json:"min_supported_protocol_version,omitempty"`
 	// The identity the responder assigned to the caller, read out of the caller's
 	// verified credential. The caller records it as its own identity on this
 	// connection: it is the value the responder files the caller's sessions
@@ -1574,7 +1561,7 @@ type AuthAccountResponse struct {
 	// not re-derive it by parsing its own credential — that assumes both ends
 	// read the claim identically forever, and a divergence would make
 	// conversation_id silently wrong.
-	PeerFingerprint string `protobuf:"bytes,5,opt,name=peer_fingerprint,json=peerFingerprint,proto3" json:"peer_fingerprint,omitempty"`
+	PeerFingerprint string `protobuf:"bytes,4,opt,name=peer_fingerprint,json=peerFingerprint,proto3" json:"peer_fingerprint,omitempty"`
 	// The daemon's own build version, e.g. "0.4.2". It rides as its own field
 	// rather than folded into a display string ("version (commit)"): consumers
 	// compare it against the latest release, and parsing a display string would
@@ -1582,12 +1569,12 @@ type AuthAccountResponse struct {
 	// HealthPingResponse — this is the copy the server reads when it opens a
 	// mirror connection, so "which build is this machine running right now"
 	// never has to be inferred from what it reported when it first paired.
-	DaemonVersion string `protobuf:"bytes,6,opt,name=daemon_version,json=daemonVersion,proto3" json:"daemon_version,omitempty"`
+	DaemonVersion string `protobuf:"bytes,5,opt,name=daemon_version,json=daemonVersion,proto3" json:"daemon_version,omitempty"`
 	// The short commit the daemon was built from. Empty means no commit was
 	// injected at build time — a development build, which consumers must never
 	// judge upgradable no matter what daemon_version claims (such builds call
 	// themselves 1.0.0).
-	DaemonCommit string `protobuf:"bytes,7,opt,name=daemon_commit,json=daemonCommit,proto3" json:"daemon_commit,omitempty"`
+	DaemonCommit string `protobuf:"bytes,6,opt,name=daemon_commit,json=daemonCommit,proto3" json:"daemon_commit,omitempty"`
 	// The daemon's currently reachable wss:// addresses — the same address set
 	// AdvertiseURLs computes for the LAN listener, filtered to routable
 	// interfaces, and only ever wss (never ws): auto direct is TLS-pinned or
@@ -1599,14 +1586,14 @@ type AuthAccountResponse struct {
 	// Present only when the caller authenticated as an account device of kind
 	// "desktop"; a browser relay ticket, a server-issued credential, or any
 	// other device kind never receives it, per D3.
-	DirectUrls []string `protobuf:"bytes,8,rep,name=direct_urls,json=directUrls,proto3" json:"direct_urls,omitempty"`
+	DirectUrls []string `protobuf:"bytes,7,rep,name=direct_urls,json=directUrls,proto3" json:"direct_urls,omitempty"`
 	// The PEM-encoded certificate the daemon's LAN listener presents on the
 	// addresses above. The caller pins against this exact value during the TLS
 	// handshake before it ever sends direct_credential (D7) — it is the
 	// "already-verified account connection" delivery path D13 in the spec's
 	// safety section relies on instead of the daemon ever publishing this
 	// through server storage or an API.
-	TlsCertPem string `protobuf:"bytes,9,opt,name=tls_cert_pem,json=tlsCertPem,proto3" json:"tls_cert_pem,omitempty"`
+	TlsCertPem string `protobuf:"bytes,8,opt,name=tls_cert_pem,json=tlsCertPem,proto3" json:"tls_cert_pem,omitempty"`
 	// The local direct credential the daemon issued (or, on a repeat handshake
 	// from the same desktop, already holds — D4 never reissues one while the
 	// existing one is still on file) for this caller. The caller presents it
@@ -1615,7 +1602,7 @@ type AuthAccountResponse struct {
 	// it (D8). Opaque to the caller — it carries no parseable claims, matching
 	// the opaque-token posture the rest of this round applies to every
 	// credential.
-	DirectCredential string `protobuf:"bytes,10,opt,name=direct_credential,json=directCredential,proto3" json:"direct_credential,omitempty"`
+	DirectCredential string `protobuf:"bytes,9,opt,name=direct_credential,json=directCredential,proto3" json:"direct_credential,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -1671,13 +1658,6 @@ func (x *AuthAccountResponse) GetProtocolVersion() string {
 	return ""
 }
 
-func (x *AuthAccountResponse) GetMinSupportedProtocolVersion() string {
-	if x != nil {
-		return x.MinSupportedProtocolVersion
-	}
-	return ""
-}
-
 func (x *AuthAccountResponse) GetPeerFingerprint() string {
 	if x != nil {
 		return x.PeerFingerprint
@@ -1727,10 +1707,8 @@ type AuthPairRequest struct {
 	DeviceFingerprint string                 `protobuf:"bytes,3,opt,name=device_fingerprint,json=deviceFingerprint,proto3" json:"device_fingerprint,omitempty"`
 	// The wire protocol version the caller speaks.
 	ProtocolVersion string `protobuf:"bytes,4,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
-	// The oldest wire protocol version the caller still accepts from the peer.
-	MinSupportedProtocolVersion string `protobuf:"bytes,5,opt,name=min_supported_protocol_version,json=minSupportedProtocolVersion,proto3" json:"min_supported_protocol_version,omitempty"`
-	unknownFields               protoimpl.UnknownFields
-	sizeCache                   protoimpl.SizeCache
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *AuthPairRequest) Reset() {
@@ -1791,13 +1769,6 @@ func (x *AuthPairRequest) GetProtocolVersion() string {
 	return ""
 }
 
-func (x *AuthPairRequest) GetMinSupportedProtocolVersion() string {
-	if x != nil {
-		return x.MinSupportedProtocolVersion
-	}
-	return ""
-}
-
 type AuthPairResponse struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	DeviceToken       string                 `protobuf:"bytes,1,opt,name=device_token,json=deviceToken,proto3" json:"device_token,omitempty"`
@@ -1805,10 +1776,8 @@ type AuthPairResponse struct {
 	InstanceUuid      string                 `protobuf:"bytes,3,opt,name=instance_uuid,json=instanceUuid,proto3" json:"instance_uuid,omitempty"`
 	// The wire protocol version the daemon speaks.
 	ProtocolVersion string `protobuf:"bytes,4,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
-	// The oldest wire protocol version the daemon still accepts from the peer.
-	MinSupportedProtocolVersion string `protobuf:"bytes,5,opt,name=min_supported_protocol_version,json=minSupportedProtocolVersion,proto3" json:"min_supported_protocol_version,omitempty"`
-	unknownFields               protoimpl.UnknownFields
-	sizeCache                   protoimpl.SizeCache
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *AuthPairResponse) Reset() {
@@ -1869,13 +1838,6 @@ func (x *AuthPairResponse) GetProtocolVersion() string {
 	return ""
 }
 
-func (x *AuthPairResponse) GetMinSupportedProtocolVersion() string {
-	if x != nil {
-		return x.MinSupportedProtocolVersion
-	}
-	return ""
-}
-
 type AuthConnectRequest struct {
 	state                     protoimpl.MessageState `protogen:"open.v1"`
 	DeviceFingerprint         string                 `protobuf:"bytes,1,opt,name=device_fingerprint,json=deviceFingerprint,proto3" json:"device_fingerprint,omitempty"`
@@ -1883,10 +1845,8 @@ type AuthConnectRequest struct {
 	ExpectedDaemonFingerprint string                 `protobuf:"bytes,3,opt,name=expected_daemon_fingerprint,json=expectedDaemonFingerprint,proto3" json:"expected_daemon_fingerprint,omitempty"`
 	// The wire protocol version the caller speaks.
 	ProtocolVersion string `protobuf:"bytes,4,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
-	// The oldest wire protocol version the caller still accepts from the peer.
-	MinSupportedProtocolVersion string `protobuf:"bytes,5,opt,name=min_supported_protocol_version,json=minSupportedProtocolVersion,proto3" json:"min_supported_protocol_version,omitempty"`
-	unknownFields               protoimpl.UnknownFields
-	sizeCache                   protoimpl.SizeCache
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *AuthConnectRequest) Reset() {
@@ -1947,23 +1907,14 @@ func (x *AuthConnectRequest) GetProtocolVersion() string {
 	return ""
 }
 
-func (x *AuthConnectRequest) GetMinSupportedProtocolVersion() string {
-	if x != nil {
-		return x.MinSupportedProtocolVersion
-	}
-	return ""
-}
-
 type AuthConnectResponse struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Ok           bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
 	InstanceUuid string                 `protobuf:"bytes,2,opt,name=instance_uuid,json=instanceUuid,proto3" json:"instance_uuid,omitempty"`
 	// The wire protocol version the daemon speaks.
 	ProtocolVersion string `protobuf:"bytes,3,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
-	// The oldest wire protocol version the daemon still accepts from the peer.
-	MinSupportedProtocolVersion string `protobuf:"bytes,4,opt,name=min_supported_protocol_version,json=minSupportedProtocolVersion,proto3" json:"min_supported_protocol_version,omitempty"`
-	unknownFields               protoimpl.UnknownFields
-	sizeCache                   protoimpl.SizeCache
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *AuthConnectResponse) Reset() {
@@ -2013,13 +1964,6 @@ func (x *AuthConnectResponse) GetInstanceUuid() string {
 func (x *AuthConnectResponse) GetProtocolVersion() string {
 	if x != nil {
 		return x.ProtocolVersion
-	}
-	return ""
-}
-
-func (x *AuthConnectResponse) GetMinSupportedProtocolVersion() string {
-	if x != nil {
-		return x.MinSupportedProtocolVersion
 	}
 	return ""
 }
@@ -2127,10 +2071,8 @@ type AuthDirectRequest struct {
 	Credential string `protobuf:"bytes,1,opt,name=credential,proto3" json:"credential,omitempty"`
 	// The wire protocol version the caller speaks.
 	ProtocolVersion string `protobuf:"bytes,2,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
-	// The oldest wire protocol version the caller still accepts from the peer.
-	MinSupportedProtocolVersion string `protobuf:"bytes,3,opt,name=min_supported_protocol_version,json=minSupportedProtocolVersion,proto3" json:"min_supported_protocol_version,omitempty"`
-	unknownFields               protoimpl.UnknownFields
-	sizeCache                   protoimpl.SizeCache
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *AuthDirectRequest) Reset() {
@@ -2177,13 +2119,6 @@ func (x *AuthDirectRequest) GetProtocolVersion() string {
 	return ""
 }
 
-func (x *AuthDirectRequest) GetMinSupportedProtocolVersion() string {
-	if x != nil {
-		return x.MinSupportedProtocolVersion
-	}
-	return ""
-}
-
 // AuthDirectResponse mirrors the identity fields of AuthAccountResponse: a
 // successful direct handshake must hand the caller the same account identity
 // and peer fingerprint a relayed AuthAccount would have (D8), so the caller's
@@ -2198,14 +2133,12 @@ type AuthDirectResponse struct {
 	InstanceUuid string                 `protobuf:"bytes,2,opt,name=instance_uuid,json=instanceUuid,proto3" json:"instance_uuid,omitempty"`
 	// The wire protocol version the daemon speaks.
 	ProtocolVersion string `protobuf:"bytes,3,opt,name=protocol_version,json=protocolVersion,proto3" json:"protocol_version,omitempty"`
-	// The oldest wire protocol version the daemon still accepts from the peer.
-	MinSupportedProtocolVersion string `protobuf:"bytes,4,opt,name=min_supported_protocol_version,json=minSupportedProtocolVersion,proto3" json:"min_supported_protocol_version,omitempty"`
 	// The identity the responder assigned to the caller, read off the verified
 	// local direct credential. Same meaning and same value a relayed
 	// AuthAccount would have produced for this same caller — see
 	// AuthAccountResponse.peer_fingerprint for why the caller must not
 	// re-derive it.
-	PeerFingerprint string `protobuf:"bytes,5,opt,name=peer_fingerprint,json=peerFingerprint,proto3" json:"peer_fingerprint,omitempty"`
+	PeerFingerprint string `protobuf:"bytes,4,opt,name=peer_fingerprint,json=peerFingerprint,proto3" json:"peer_fingerprint,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -2257,13 +2190,6 @@ func (x *AuthDirectResponse) GetInstanceUuid() string {
 func (x *AuthDirectResponse) GetProtocolVersion() string {
 	if x != nil {
 		return x.ProtocolVersion
-	}
-	return ""
-}
-
-func (x *AuthDirectResponse) GetMinSupportedProtocolVersion() string {
-	if x != nil {
-		return x.MinSupportedProtocolVersion
 	}
 	return ""
 }
@@ -3436,23 +3362,22 @@ type HealthPingResponse struct {
 	InstanceUuid string                 `protobuf:"bytes,1,opt,name=instance_uuid,json=instanceUuid,proto3" json:"instance_uuid,omitempty"`
 	ServerTimeMs int64                  `protobuf:"varint,2,opt,name=server_time_ms,json=serverTimeMs,proto3" json:"server_time_ms,omitempty"`
 	Providers    []*HealthProvider      `protobuf:"bytes,3,rep,name=providers,proto3" json:"providers,omitempty"`
-	Capabilities []string               `protobuf:"bytes,4,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
-	DbSizeBytes  int64                  `protobuf:"varint,5,opt,name=db_size_bytes,json=dbSizeBytes,proto3" json:"db_size_bytes,omitempty"`
+	DbSizeBytes  int64                  `protobuf:"varint,4,opt,name=db_size_bytes,json=dbSizeBytes,proto3" json:"db_size_bytes,omitempty"`
 	// The daemon's own build version, e.g. "0.4.2". Every heartbeat carries it,
 	// so a consumer reads the build the machine runs *now* rather than the one
 	// it announced when it paired. It is its own field rather than part of a
 	// display string for the reason given on AuthAccountResponse.daemon_version.
-	DaemonVersion string `protobuf:"bytes,6,opt,name=daemon_version,json=daemonVersion,proto3" json:"daemon_version,omitempty"`
+	DaemonVersion string `protobuf:"bytes,5,opt,name=daemon_version,json=daemonVersion,proto3" json:"daemon_version,omitempty"`
 	// The short commit the daemon was built from; empty for a build with no
 	// injected commit. See AuthAccountResponse.daemon_commit — same value, same
 	// meaning, and the same "never upgradable when empty" rule.
-	DaemonCommit string `protobuf:"bytes,7,opt,name=daemon_commit,json=daemonCommit,proto3" json:"daemon_commit,omitempty"`
+	DaemonCommit string `protobuf:"bytes,6,opt,name=daemon_commit,json=daemonCommit,proto3" json:"daemon_commit,omitempty"`
 	// The operating system and architecture the daemon runs on, written GOOS/GOARCH
 	// (e.g. "linux/amd64") — the same form a desktop reports to the account
 	// server as its platform. A desktop that is not logged in has no account
 	// device list to read a paired agentred's system from, so the heartbeat
-	// carries it. Empty from a daemon that predates the field.
-	Os            string `protobuf:"bytes,8,opt,name=os,proto3" json:"os,omitempty"`
+	// carries it. Empty when the daemon did not report one.
+	Os            string `protobuf:"bytes,7,opt,name=os,proto3" json:"os,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3504,13 +3429,6 @@ func (x *HealthPingResponse) GetServerTimeMs() int64 {
 func (x *HealthPingResponse) GetProviders() []*HealthProvider {
 	if x != nil {
 		return x.Providers
-	}
-	return nil
-}
-
-func (x *HealthPingResponse) GetCapabilities() []string {
-	if x != nil {
-		return x.Capabilities
 	}
 	return nil
 }
@@ -4156,8 +4074,7 @@ type ClaudeCodeRateLimits struct {
 	WeeklyPercent      float64                `protobuf:"fixed64,2,opt,name=weekly_percent,json=weeklyPercent,proto3" json:"weekly_percent,omitempty"`
 	FiveHourResetsAtMs *int64                 `protobuf:"varint,3,opt,name=five_hour_resets_at_ms,json=fiveHourResetsAtMs,proto3,oneof" json:"five_hour_resets_at_ms,omitempty"`
 	WeeklyResetsAtMs   *int64                 `protobuf:"varint,4,opt,name=weekly_resets_at_ms,json=weeklyResetsAtMs,proto3,oneof" json:"weekly_resets_at_ms,omitempty"`
-	// Superseded by model_weekly: no longer set. Kept only because the baseline
-	// forbids deleting fields.
+	// Deprecated: superseded by model_weekly and no longer set.
 	//
 	// Deprecated: Marked as deprecated in agentre/wire/wire.proto.
 	SonnetWeeklyPercent *float64 `protobuf:"fixed64,5,opt,name=sonnet_weekly_percent,json=sonnetWeeklyPercent,proto3,oneof" json:"sonnet_weekly_percent,omitempty"`
@@ -4881,7 +4798,7 @@ type SessionSummary struct {
 	// fixed 时交给 CLI 的原始 Value（别名、模型 ID 或 provider/id）。
 	CliModel string `protobuf:"bytes,18,opt,name=cli_model,json=cliModel,proto3" json:"cli_model,omitempty"`
 	// carrier_fingerprint 是实际执行这条会话的 agentred 的承载者指纹；只有远端执行的
-	// 会话才有，本机执行的会话留空（空 = 没有执行端，不是「未知」）。老对端不发，解出来是空串。
+	// 会话才有，本机执行的会话留空（空 = 没有执行端，不是「未知」）。
 	CarrierFingerprint string `protobuf:"bytes,19,opt,name=carrier_fingerprint,json=carrierFingerprint,proto3" json:"carrier_fingerprint,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
@@ -6642,7 +6559,7 @@ func (x *RuntimeSteerRequest) GetText() string {
 //
 // 调用方据此管理自己那份排队清单:此前这个应答是 Empty,浏览器只能拿自己造的号去
 // 对 SteerConsumed.queued_id —— 桌面端托管的会话上那两个号根本不是同一个。
-// queued_id 为空 = 对端还没升级到这一版(应答仍是 Empty),不按版本号猜。
+// queued_id 为空 = 应答里没有这个号,不按版本号猜。
 type RuntimeSteerResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	QueuedId      string                 `protobuf:"bytes,1,opt,name=queued_id,json=queuedId,proto3" json:"queued_id,omitempty"`
@@ -8162,28 +8079,28 @@ func (x *MCPServer) GetTools() []string {
 // no longer drain and resend them.
 type RuntimeRunRequest struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
-	AgentId           int64                  `protobuf:"varint,2,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
-	ConversationId    string                 `protobuf:"bytes,3,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
-	PeerFingerprint   string                 `protobuf:"bytes,4,opt,name=peer_fingerprint,json=peerFingerprint,proto3" json:"peer_fingerprint,omitempty"`
-	Cwd               string                 `protobuf:"bytes,5,opt,name=cwd,proto3" json:"cwd,omitempty"`
-	Title             string                 `protobuf:"bytes,6,opt,name=title,proto3" json:"title,omitempty"`
-	AgentSyncId       string                 `protobuf:"bytes,7,opt,name=agent_sync_id,json=agentSyncId,proto3" json:"agent_sync_id,omitempty"`
-	SystemPrompt      string                 `protobuf:"bytes,8,opt,name=system_prompt,json=systemPrompt,proto3" json:"system_prompt,omitempty"`
-	ProviderSessionId string                 `protobuf:"bytes,9,opt,name=provider_session_id,json=providerSessionId,proto3" json:"provider_session_id,omitempty"`
-	FreshSession      bool                   `protobuf:"varint,10,opt,name=fresh_session,json=freshSession,proto3" json:"fresh_session,omitempty"`
-	UserText          string                 `protobuf:"bytes,11,opt,name=user_text,json=userText,proto3" json:"user_text,omitempty"`
-	UserBlocks        []*StoredBlock         `protobuf:"bytes,12,rep,name=user_blocks,json=userBlocks,proto3" json:"user_blocks,omitempty"`
-	History           []*HistoryMessage      `protobuf:"bytes,13,rep,name=history,proto3" json:"history,omitempty"`
-	Compact           bool                   `protobuf:"varint,14,opt,name=compact,proto3" json:"compact,omitempty"`
-	ForkAnchor        string                 `protobuf:"bytes,15,opt,name=fork_anchor,json=forkAnchor,proto3" json:"fork_anchor,omitempty"`
-	PermissionMode    string                 `protobuf:"bytes,16,opt,name=permission_mode,json=permissionMode,proto3" json:"permission_mode,omitempty"`
-	CollaborationMode string                 `protobuf:"bytes,17,opt,name=collaboration_mode,json=collaborationMode,proto3" json:"collaboration_mode,omitempty"`
-	McpServers        []*MCPServer           `protobuf:"bytes,18,rep,name=mcp_servers,json=mcpServers,proto3" json:"mcp_servers,omitempty"`
-	EnabledPlugins    map[string]bool        `protobuf:"bytes,19,rep,name=enabled_plugins,json=enabledPlugins,proto3" json:"enabled_plugins,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
-	LlmProviderKey    string                 `protobuf:"bytes,20,opt,name=llm_provider_key,json=llmProviderKey,proto3" json:"llm_provider_key,omitempty"`
-	LlmModelKey       string                 `protobuf:"bytes,21,opt,name=llm_model_key,json=llmModelKey,proto3" json:"llm_model_key,omitempty"`
-	SourceDevice      string                 `protobuf:"bytes,22,opt,name=source_device,json=sourceDevice,proto3" json:"source_device,omitempty"`
-	SourceDeviceName  string                 `protobuf:"bytes,23,opt,name=source_device_name,json=sourceDeviceName,proto3" json:"source_device_name,omitempty"`
+	AgentId           int64                  `protobuf:"varint,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
+	ConversationId    string                 `protobuf:"bytes,2,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
+	PeerFingerprint   string                 `protobuf:"bytes,3,opt,name=peer_fingerprint,json=peerFingerprint,proto3" json:"peer_fingerprint,omitempty"`
+	Cwd               string                 `protobuf:"bytes,4,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	Title             string                 `protobuf:"bytes,5,opt,name=title,proto3" json:"title,omitempty"`
+	AgentSyncId       string                 `protobuf:"bytes,6,opt,name=agent_sync_id,json=agentSyncId,proto3" json:"agent_sync_id,omitempty"`
+	SystemPrompt      string                 `protobuf:"bytes,7,opt,name=system_prompt,json=systemPrompt,proto3" json:"system_prompt,omitempty"`
+	ProviderSessionId string                 `protobuf:"bytes,8,opt,name=provider_session_id,json=providerSessionId,proto3" json:"provider_session_id,omitempty"`
+	FreshSession      bool                   `protobuf:"varint,9,opt,name=fresh_session,json=freshSession,proto3" json:"fresh_session,omitempty"`
+	UserText          string                 `protobuf:"bytes,10,opt,name=user_text,json=userText,proto3" json:"user_text,omitempty"`
+	UserBlocks        []*StoredBlock         `protobuf:"bytes,11,rep,name=user_blocks,json=userBlocks,proto3" json:"user_blocks,omitempty"`
+	History           []*HistoryMessage      `protobuf:"bytes,12,rep,name=history,proto3" json:"history,omitempty"`
+	Compact           bool                   `protobuf:"varint,13,opt,name=compact,proto3" json:"compact,omitempty"`
+	ForkAnchor        string                 `protobuf:"bytes,14,opt,name=fork_anchor,json=forkAnchor,proto3" json:"fork_anchor,omitempty"`
+	PermissionMode    string                 `protobuf:"bytes,15,opt,name=permission_mode,json=permissionMode,proto3" json:"permission_mode,omitempty"`
+	CollaborationMode string                 `protobuf:"bytes,16,opt,name=collaboration_mode,json=collaborationMode,proto3" json:"collaboration_mode,omitempty"`
+	McpServers        []*MCPServer           `protobuf:"bytes,17,rep,name=mcp_servers,json=mcpServers,proto3" json:"mcp_servers,omitempty"`
+	EnabledPlugins    map[string]bool        `protobuf:"bytes,18,rep,name=enabled_plugins,json=enabledPlugins,proto3" json:"enabled_plugins,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	LlmProviderKey    string                 `protobuf:"bytes,19,opt,name=llm_provider_key,json=llmProviderKey,proto3" json:"llm_provider_key,omitempty"`
+	LlmModelKey       string                 `protobuf:"bytes,20,opt,name=llm_model_key,json=llmModelKey,proto3" json:"llm_model_key,omitempty"`
+	SourceDevice      string                 `protobuf:"bytes,21,opt,name=source_device,json=sourceDevice,proto3" json:"source_device,omitempty"`
+	SourceDeviceName  string                 `protobuf:"bytes,22,opt,name=source_device_name,json=sourceDeviceName,proto3" json:"source_device_name,omitempty"`
 	// project_sync_id is the account-level sync id of the project this session
 	// belongs to. The originator reports it at start; the daemon overwrites it
 	// idempotently every turn, alongside title and agent_sync_id.
@@ -8191,8 +8108,8 @@ type RuntimeRunRequest struct {
 	// It is reported rather than derived because the daily activity rollup groups
 	// by project while carrying no paths at all — deriving the project from cwd is
 	// not available on that channel. Empty means the originator did not report one
-	// (no project, or an older client), not "unknown, derive it".
-	ProjectSyncId string `protobuf:"bytes,24,opt,name=project_sync_id,json=projectSyncId,proto3" json:"project_sync_id,omitempty"`
+	// (no project), not "unknown, derive it".
+	ProjectSyncId string `protobuf:"bytes,23,opt,name=project_sync_id,json=projectSyncId,proto3" json:"project_sync_id,omitempty"`
 	// reasoning_effort is this turn's effective thinking effort, carried as its
 	// own run parameter next to llm_provider_key / llm_model_key rather than
 	// inside the engine_profile payload: a browser dispatch sends a stub profile
@@ -8200,7 +8117,7 @@ type RuntimeRunRequest struct {
 	// there. Empty means the caller stated nothing — the executor then falls back
 	// to the profile's own effort instead of reading it as "the user chose the
 	// default".
-	ReasoningEffort string `protobuf:"bytes,25,opt,name=reasoning_effort,json=reasoningEffort,proto3" json:"reasoning_effort,omitempty"`
+	ReasoningEffort string `protobuf:"bytes,24,opt,name=reasoning_effort,json=reasoningEffort,proto3" json:"reasoning_effort,omitempty"`
 	// desktop_ctl_token is the desktop's session-scoped agrctl token for this
 	// turn, bound to (agent, desktop session) and signed with the desktop's
 	// per-process key. agentred never verifies it: its ctl proxy forwards an
@@ -8209,15 +8126,15 @@ type RuntimeRunRequest struct {
 	// Empty = the originator is not a desktop that issues ctl tokens (browser /
 	// console dispatch, or a desktop without a ctl service): the session is not
 	// desktop-owned for agrctl routing.
-	DesktopCtlToken string `protobuf:"bytes,26,opt,name=desktop_ctl_token,json=desktopCtlToken,proto3" json:"desktop_ctl_token,omitempty"`
+	DesktopCtlToken string `protobuf:"bytes,25,opt,name=desktop_ctl_token,json=desktopCtlToken,proto3" json:"desktop_ctl_token,omitempty"`
 	// desktop_session_id is the originating desktop's local chat session id the
 	// token above is bound to. Sent together with desktop_ctl_token; 0 when the
 	// token is empty.
-	DesktopSessionId int64 `protobuf:"varint,27,opt,name=desktop_session_id,json=desktopSessionId,proto3" json:"desktop_session_id,omitempty"`
+	DesktopSessionId int64 `protobuf:"varint,26,opt,name=desktop_session_id,json=desktopSessionId,proto3" json:"desktop_session_id,omitempty"`
 	// 本轮会话选择原样透传：空 = 跟随 engine_profile.default_model，cli-default = 不下发，
 	// fixed = 下发 cli_model。与会话摘要同名，不能传成已解析模型而丢掉选择语义。
-	CliModelMode string `protobuf:"bytes,28,opt,name=cli_model_mode,json=cliModelMode,proto3" json:"cli_model_mode,omitempty"`
-	CliModel     string `protobuf:"bytes,29,opt,name=cli_model,json=cliModel,proto3" json:"cli_model,omitempty"`
+	CliModelMode string `protobuf:"bytes,27,opt,name=cli_model_mode,json=cliModelMode,proto3" json:"cli_model_mode,omitempty"`
+	CliModel     string `protobuf:"bytes,28,opt,name=cli_model,json=cliModel,proto3" json:"cli_model,omitempty"`
 	// engine_profile is the engine profile this turn runs with; the executor
 	// builds the turn from it plus cli_path. A desktop sends the full profile with
 	// the turn's effective settings. An account-side dispatch (console, agrctl in
@@ -8225,12 +8142,12 @@ type RuntimeRunRequest struct {
 	// (and sync_id when known); the executor then fills the settings from its
 	// account snapshot entry for engine_profile_sync_id / sync_id. Absent = no
 	// runtime type, and the executor refuses the turn.
-	EngineProfile *EngineProfile `protobuf:"bytes,30,opt,name=engine_profile,json=engineProfile,proto3" json:"engine_profile,omitempty"`
+	EngineProfile *EngineProfile `protobuf:"bytes,29,opt,name=engine_profile,json=engineProfile,proto3" json:"engine_profile,omitempty"`
 	// cli_path is the CLI path override on the executing device for the engine
 	// profile's runtime type (per runtime type and device, not per backend).
 	// Empty = resolve the CLI from PATH. Read together with engine_profile; an
 	// executor with an authoritative account snapshot still replaces it.
-	CliPath string `protobuf:"bytes,31,opt,name=cli_path,json=cliPath,proto3" json:"cli_path,omitempty"`
+	CliPath string `protobuf:"bytes,30,opt,name=cli_path,json=cliPath,proto3" json:"cli_path,omitempty"`
 	// engine_profile_sync_id names the engine profile a desktop-to-desktop first
 	// turn should run on ("run on this profile instead"), by its account-level sync
 	// id because local profile ids differ between machines. Distinct from
@@ -8238,14 +8155,14 @@ type RuntimeRunRequest struct {
 	// turn from. The receiving desktop re-validates that it passes dispatch for the
 	// member + this profile + project and then runs exactly that profile pinned to
 	// itself; it never re-picks. Empty = the member's effective profile.
-	EngineProfileSyncId string `protobuf:"bytes,32,opt,name=engine_profile_sync_id,json=engineProfileSyncId,proto3" json:"engine_profile_sync_id,omitempty"`
+	EngineProfileSyncId string `protobuf:"bytes,31,opt,name=engine_profile_sync_id,json=engineProfileSyncId,proto3" json:"engine_profile_sync_id,omitempty"`
 	// provider_leases are the provider credential leases a desktop attaches to a
 	// turn it sends over a direct (LAN) connection, one per provider the turn may
 	// route to. The executing agentred keeps them in memory only, prefers them over
 	// a lease it would request from the account server itself, and drops them when
 	// this run ends. Secrets — never log or persist them. Empty = the caller attached
 	// none (relay dispatch, console, agrctl); the agentred leases on its own.
-	ProviderLeases []*ProviderLease `protobuf:"bytes,33,rep,name=provider_leases,json=providerLeases,proto3" json:"provider_leases,omitempty"`
+	ProviderLeases []*ProviderLease `protobuf:"bytes,32,rep,name=provider_leases,json=providerLeases,proto3" json:"provider_leases,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -8619,7 +8536,7 @@ type RuntimeRunResponse struct {
 	// 本轮用户消息的**最高持久帧号**。发起方据它把游标推进到「我已经持有的内容」,
 	// 补齐于是不会再把这条它自己写下的用户消息交回来(spec 2026-09-07 决策 1)。
 	// 一条用户消息可能不止一个块,所以约定是最高的那个号,不是第一个。
-	// 0 = 宿主没给(拒绝该轮、落库前失败,或对端是不认这一格的旧构建)——
+	// 0 = 宿主没给(拒绝该轮、落库前失败)——
 	// 发起方此时不推进游标。
 	UserMessageSeq int64 `protobuf:"varint,5,opt,name=user_message_seq,json=userMessageSeq,proto3" json:"user_message_seq,omitempty"`
 	// 本轮用户消息的**最低持久帧号**。带附件的一条用户消息占不止一帧,只有最高号
@@ -8712,24 +8629,24 @@ type RuntimeGoalRequest struct {
 	PeerFingerprint   string                 `protobuf:"bytes,2,opt,name=peer_fingerprint,json=peerFingerprint,proto3" json:"peer_fingerprint,omitempty"`
 	AgentId           int64                  `protobuf:"varint,3,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	ProviderSessionId string                 `protobuf:"bytes,4,opt,name=provider_session_id,json=providerSessionId,proto3" json:"provider_session_id,omitempty"`
-	Cwd               string                 `protobuf:"bytes,6,opt,name=cwd,proto3" json:"cwd,omitempty"`
-	Objective         *string                `protobuf:"bytes,7,opt,name=objective,proto3,oneof" json:"objective,omitempty"`
-	Status            *string                `protobuf:"bytes,8,opt,name=status,proto3,oneof" json:"status,omitempty"`
-	TokenBudget       *int32                 `protobuf:"varint,9,opt,name=token_budget,json=tokenBudget,proto3,oneof" json:"token_budget,omitempty"`
-	LlmProviderKey    string                 `protobuf:"bytes,10,opt,name=llm_provider_key,json=llmProviderKey,proto3" json:"llm_provider_key,omitempty"`
-	LlmModelKey       string                 `protobuf:"bytes,11,opt,name=llm_model_key,json=llmModelKey,proto3" json:"llm_model_key,omitempty"`
+	Cwd               string                 `protobuf:"bytes,5,opt,name=cwd,proto3" json:"cwd,omitempty"`
+	Objective         *string                `protobuf:"bytes,6,opt,name=objective,proto3,oneof" json:"objective,omitempty"`
+	Status            *string                `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	TokenBudget       *int32                 `protobuf:"varint,8,opt,name=token_budget,json=tokenBudget,proto3,oneof" json:"token_budget,omitempty"`
+	LlmProviderKey    string                 `protobuf:"bytes,9,opt,name=llm_provider_key,json=llmProviderKey,proto3" json:"llm_provider_key,omitempty"`
+	LlmModelKey       string                 `protobuf:"bytes,10,opt,name=llm_model_key,json=llmModelKey,proto3" json:"llm_model_key,omitempty"`
 	// The agent's account-level sync id, same meaning as on RuntimeRunRequest. It
 	// is what the responder names the agent's fallback working directory after
 	// when cwd is empty. agent_id above is the *originator's* local primary key —
 	// two desktops both count from 1, so on a shared daemon the same number is two
 	// different agents; the caller therefore sends this instead whenever it has one.
-	AgentSyncId string `protobuf:"bytes,12,opt,name=agent_sync_id,json=agentSyncId,proto3" json:"agent_sync_id,omitempty"`
+	AgentSyncId string `protobuf:"bytes,11,opt,name=agent_sync_id,json=agentSyncId,proto3" json:"agent_sync_id,omitempty"`
 	// engine_profile / cli_path have the same meaning as on RuntimeRunRequest:
 	// the profile the session's CLI runs with and the CLI path override on the
 	// executing device. Absent engine_profile = address the live session's runtime
 	// only (no CLI is started for the request).
-	EngineProfile *EngineProfile `protobuf:"bytes,13,opt,name=engine_profile,json=engineProfile,proto3" json:"engine_profile,omitempty"`
-	CliPath       string         `protobuf:"bytes,14,opt,name=cli_path,json=cliPath,proto3" json:"cli_path,omitempty"`
+	EngineProfile *EngineProfile `protobuf:"bytes,12,opt,name=engine_profile,json=engineProfile,proto3" json:"engine_profile,omitempty"`
+	CliPath       string         `protobuf:"bytes,13,opt,name=cli_path,json=cliPath,proto3" json:"cli_path,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -11619,10 +11536,9 @@ func (x *WorkspaceFsGitStateResponse) GetCommonDir() string {
 }
 
 // transcriptimport.* — reading a CLI's on-disk sessions back from a paired
-// device. A new method family rather than fields on an existing one: an old
-// agentred answers -32601 here, which the host shows as "unsupported", while
-// extra fields on an existing family would be silently ignored and version
-// skew would look exactly like "this machine has no sessions".
+// device. A new method family rather than fields on an existing one: extra
+// fields on an existing family would be silently ignored, so "this machine has
+// no sessions" could not be told apart from "the device cannot answer".
 //
 // Timestamps are unix milliseconds; 0 means "not on disk", never "now".
 type TranscriptImportFilter struct {
@@ -14337,7 +14253,7 @@ type ToolCall struct {
 	SubagentRunId    string                 `protobuf:"bytes,6,opt,name=subagent_run_id,json=subagentRunId,proto3" json:"subagent_run_id,omitempty"`
 	// The directory the AI was in when the executing side (local process or
 	// agentred) produced this call. Empty means the producer did not know it
-	// (older agentred, or a backend that does not report it yet); consumers fall
+	// (a backend that does not report it yet); consumers fall
 	// back to the session's working directory.
 	Cwd           string `protobuf:"bytes,7,opt,name=cwd,proto3" json:"cwd,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -16591,8 +16507,7 @@ func (x *PortForwardListResponse) GetMappings() []*PortForwardMapping {
 
 type PortForwardCreateRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// port 是这个字段被 target(下方)取代前的旧写法,保留只是因为 buf breaking
-	// 不许删字段/改编号——设备侧的 Create 不再读它,新老客户端都改填 target。
+	// port 不参与建映射:设备侧的 Create 按 target 解析,调用方填 target。
 	Port uint32 `protobuf:"varint,1,opt,name=port,proto3" json:"port,omitempty"`
 	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
 	// target 接受三种写法:纯端口(环回简写)、host:port、http(s)://host[:port]。
@@ -16898,8 +16813,7 @@ type PortForwardOpenRequest struct {
 	// stream_id 由调用方生成,在这条连接内唯一。此后 write / close / ack 与三条通知
 	// 都按它认流。
 	StreamId string `protobuf:"bytes,1,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`
-	// port 是 0.3.0 之前按端口定位时的旧写法,保留只是因为 buf breaking 不许删字段
-	// /改编号——设备不再读它,调用方改填 mapping_id。
+	// port 不参与定位:设备只按 mapping_id 找声明,调用方填 mapping_id。
 	Port   uint32 `protobuf:"varint,2,opt,name=port,proto3" json:"port,omitempty"`
 	Method string `protobuf:"bytes,3,opt,name=method,proto3" json:"method,omitempty"`
 	// path 是已经剥掉宿主前缀的路径,含查询串。Host 由设备改写成目标的 host[:port],
@@ -17449,8 +17363,7 @@ func (x *PortForwardClosedNotification) GetMessage() string {
 // 会把别人的映射一起撤掉。
 type PortForwardRevokedNotification struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// port 是 0.3.0 之前按端口认人时的旧写法,保留只是因为 buf breaking 不许删字段
-	// /改编号——设备不再填它,宿主改读 mapping_id。
+	// port 不参与认人:设备不填它,宿主按 mapping_id 找声明。
 	Port uint32 `protobuf:"varint,1,opt,name=port,proto3" json:"port,omitempty"`
 	// reason 与 PortForwardClosedNotification 取同一套 token(mapping_disabled /
 	// mapping_removed):同一件事在两条通知上不该有两套词汇。消费者按 token 分支。
@@ -18501,18 +18414,18 @@ type CtlAgent struct {
 	Description string                 `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
 	// 0 = 不属于任何部门。
 	DepartmentId int64  `protobuf:"varint,4,opt,name=department_id,json=departmentId,proto3" json:"department_id,omitempty"`
-	Pinned       bool   `protobuf:"varint,6,opt,name=pinned,proto3" json:"pinned,omitempty"`
-	AvatarColor  string `protobuf:"bytes,7,opt,name=avatar_color,json=avatarColor,proto3" json:"avatar_color,omitempty"`
-	AvatarIcon   string `protobuf:"bytes,8,opt,name=avatar_icon,json=avatarIcon,proto3" json:"avatar_icon,omitempty"`
+	Pinned       bool   `protobuf:"varint,5,opt,name=pinned,proto3" json:"pinned,omitempty"`
+	AvatarColor  string `protobuf:"bytes,6,opt,name=avatar_color,json=avatarColor,proto3" json:"avatar_color,omitempty"`
+	AvatarIcon   string `protobuf:"bytes,7,opt,name=avatar_icon,json=avatarIcon,proto3" json:"avatar_icon,omitempty"`
 	// 只读：非空表示系统 Agent。
-	SystemBadge string `protobuf:"bytes,9,opt,name=system_badge,json=systemBadge,proto3" json:"system_badge,omitempty"`
+	SystemBadge string `protobuf:"bytes,8,opt,name=system_badge,json=systemBadge,proto3" json:"system_badge,omitempty"`
 	// 只读：Agent 的账号级同步标识；账号执行者据它向 server 取派发计划、在执行端开会话。
-	SyncId string `protobuf:"bytes,10,opt,name=sync_id,json=syncId,proto3" json:"sync_id,omitempty"`
+	SyncId string `protobuf:"bytes,9,opt,name=sync_id,json=syncId,proto3" json:"sync_id,omitempty"`
 	// 只读：这位 Agent 生效的引擎配置（CtlEngine.id）——成员自己指定的，否则沿部门链的
 	// 成员默认引擎，再否则账号默认；0 = 哪一级都没有。
-	EngineId int64 `protobuf:"varint,11,opt,name=engine_id,json=engineId,proto3" json:"engine_id,omitempty"`
+	EngineId int64 `protobuf:"varint,10,opt,name=engine_id,json=engineId,proto3" json:"engine_id,omitempty"`
 	// 只读：true = engine_id 是继承来的（部门链或账号默认），成员自己没有指定。
-	EngineFollows bool `protobuf:"varint,12,opt,name=engine_follows,json=engineFollows,proto3" json:"engine_follows,omitempty"`
+	EngineFollows bool `protobuf:"varint,11,opt,name=engine_follows,json=engineFollows,proto3" json:"engine_follows,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -19510,11 +19423,11 @@ type CtlResource_Model struct {
 }
 
 type CtlResource_Memory struct {
-	Memory *CtlMemory `protobuf:"bytes,7,opt,name=memory,proto3,oneof"`
+	Memory *CtlMemory `protobuf:"bytes,6,opt,name=memory,proto3,oneof"`
 }
 
 type CtlResource_Engine struct {
-	Engine *CtlEngine `protobuf:"bytes,8,opt,name=engine,proto3,oneof"`
+	Engine *CtlEngine `protobuf:"bytes,7,opt,name=engine,proto3,oneof"`
 }
 
 func (*CtlResource_Agent) isCtlResource_Doc() {}
@@ -20667,67 +20580,58 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x14AccountMirrorChanged\"\x17\n" +
 	"\x15AccountDevicePresence\":\n" +
 	"\x13AccountLeaseRevoked\x12#\n" +
-	"\rprovider_keys\x18\x01 \x03(\tR\fproviderKeys\"\xa4\x01\n" +
+	"\rprovider_keys\x18\x01 \x03(\tR\fproviderKeys\"_\n" +
 	"\x12AuthAccountRequest\x12\x1e\n" +
 	"\n" +
 	"credential\x18\x01 \x01(\tR\n" +
 	"credential\x12)\n" +
-	"\x10protocol_version\x18\x03 \x01(\tR\x0fprotocolVersion\x12C\n" +
-	"\x1emin_supported_protocol_version\x18\x04 \x01(\tR\x1bminSupportedProtocolVersion\"\xa1\x03\n" +
+	"\x10protocol_version\x18\x02 \x01(\tR\x0fprotocolVersion\"\xdc\x02\n" +
 	"\x13AuthAccountResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12#\n" +
 	"\rinstance_uuid\x18\x02 \x01(\tR\finstanceUuid\x12)\n" +
-	"\x10protocol_version\x18\x03 \x01(\tR\x0fprotocolVersion\x12C\n" +
-	"\x1emin_supported_protocol_version\x18\x04 \x01(\tR\x1bminSupportedProtocolVersion\x12)\n" +
-	"\x10peer_fingerprint\x18\x05 \x01(\tR\x0fpeerFingerprint\x12%\n" +
-	"\x0edaemon_version\x18\x06 \x01(\tR\rdaemonVersion\x12#\n" +
-	"\rdaemon_commit\x18\a \x01(\tR\fdaemonCommit\x12\x1f\n" +
-	"\vdirect_urls\x18\b \x03(\tR\n" +
+	"\x10protocol_version\x18\x03 \x01(\tR\x0fprotocolVersion\x12)\n" +
+	"\x10peer_fingerprint\x18\x04 \x01(\tR\x0fpeerFingerprint\x12%\n" +
+	"\x0edaemon_version\x18\x05 \x01(\tR\rdaemonVersion\x12#\n" +
+	"\rdaemon_commit\x18\x06 \x01(\tR\fdaemonCommit\x12\x1f\n" +
+	"\vdirect_urls\x18\a \x03(\tR\n" +
 	"directUrls\x12 \n" +
-	"\ftls_cert_pem\x18\t \x01(\tR\n" +
+	"\ftls_cert_pem\x18\b \x01(\tR\n" +
 	"tlsCertPem\x12+\n" +
-	"\x11direct_credential\x18\n" +
-	" \x01(\tR\x10directCredential\"\xe5\x01\n" +
+	"\x11direct_credential\x18\t \x01(\tR\x10directCredential\"\xa0\x01\n" +
 	"\x0fAuthPairRequest\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x1f\n" +
 	"\vdevice_name\x18\x02 \x01(\tR\n" +
 	"deviceName\x12-\n" +
 	"\x12device_fingerprint\x18\x03 \x01(\tR\x11deviceFingerprint\x12)\n" +
-	"\x10protocol_version\x18\x04 \x01(\tR\x0fprotocolVersion\x12C\n" +
-	"\x1emin_supported_protocol_version\x18\x05 \x01(\tR\x1bminSupportedProtocolVersion\"\xf9\x01\n" +
+	"\x10protocol_version\x18\x04 \x01(\tR\x0fprotocolVersion\"\xb4\x01\n" +
 	"\x10AuthPairResponse\x12!\n" +
 	"\fdevice_token\x18\x01 \x01(\tR\vdeviceToken\x12-\n" +
 	"\x12daemon_fingerprint\x18\x02 \x01(\tR\x11daemonFingerprint\x12#\n" +
 	"\rinstance_uuid\x18\x03 \x01(\tR\finstanceUuid\x12)\n" +
-	"\x10protocol_version\x18\x04 \x01(\tR\x0fprotocolVersion\x12C\n" +
-	"\x1emin_supported_protocol_version\x18\x05 \x01(\tR\x1bminSupportedProtocolVersion\"\x96\x02\n" +
+	"\x10protocol_version\x18\x04 \x01(\tR\x0fprotocolVersion\"\xd1\x01\n" +
 	"\x12AuthConnectRequest\x12-\n" +
 	"\x12device_fingerprint\x18\x01 \x01(\tR\x11deviceFingerprint\x12!\n" +
 	"\fdevice_token\x18\x02 \x01(\tR\vdeviceToken\x12>\n" +
 	"\x1bexpected_daemon_fingerprint\x18\x03 \x01(\tR\x19expectedDaemonFingerprint\x12)\n" +
-	"\x10protocol_version\x18\x04 \x01(\tR\x0fprotocolVersion\x12C\n" +
-	"\x1emin_supported_protocol_version\x18\x05 \x01(\tR\x1bminSupportedProtocolVersion\"\xba\x01\n" +
+	"\x10protocol_version\x18\x04 \x01(\tR\x0fprotocolVersion\"u\n" +
 	"\x13AuthConnectResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12#\n" +
 	"\rinstance_uuid\x18\x02 \x01(\tR\finstanceUuid\x12)\n" +
-	"\x10protocol_version\x18\x03 \x01(\tR\x0fprotocolVersion\x12C\n" +
-	"\x1emin_supported_protocol_version\x18\x04 \x01(\tR\x1bminSupportedProtocolVersion\"B\n" +
+	"\x10protocol_version\x18\x03 \x01(\tR\x0fprotocolVersion\"B\n" +
 	"\x11AuthRevokeRequest\x12-\n" +
 	"\x12device_fingerprint\x18\x01 \x01(\tR\x11deviceFingerprint\"$\n" +
 	"\x12AuthRevokeResponse\x12\x0e\n" +
-	"\x02ok\x18\x01 \x01(\bR\x02ok\"\xa3\x01\n" +
+	"\x02ok\x18\x01 \x01(\bR\x02ok\"^\n" +
 	"\x11AuthDirectRequest\x12\x1e\n" +
 	"\n" +
 	"credential\x18\x01 \x01(\tR\n" +
 	"credential\x12)\n" +
-	"\x10protocol_version\x18\x02 \x01(\tR\x0fprotocolVersion\x12C\n" +
-	"\x1emin_supported_protocol_version\x18\x03 \x01(\tR\x1bminSupportedProtocolVersion\"\xe4\x01\n" +
+	"\x10protocol_version\x18\x02 \x01(\tR\x0fprotocolVersion\"\x9f\x01\n" +
 	"\x12AuthDirectResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12#\n" +
 	"\rinstance_uuid\x18\x02 \x01(\tR\finstanceUuid\x12)\n" +
-	"\x10protocol_version\x18\x03 \x01(\tR\x0fprotocolVersion\x12C\n" +
-	"\x1emin_supported_protocol_version\x18\x04 \x01(\tR\x1bminSupportedProtocolVersion\x12)\n" +
-	"\x10peer_fingerprint\x18\x05 \x01(\tR\x0fpeerFingerprint\"\xe2\x01\n" +
+	"\x10protocol_version\x18\x03 \x01(\tR\x0fprotocolVersion\x12)\n" +
+	"\x10peer_fingerprint\x18\x04 \x01(\tR\x0fpeerFingerprint\"\xe2\x01\n" +
 	"\bLLMModel\x12\x1b\n" +
 	"\tmodel_key\x18\x01 \x01(\tR\bmodelKey\x12\x19\n" +
 	"\bmodel_id\x18\x02 \x01(\tR\amodelId\x12\x12\n" +
@@ -20809,16 +20713,15 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
 	"\x04type\x18\x03 \x01(\tR\x04type\x12*\n" +
 	"\x11default_model_key\x18\x04 \x01(\tR\x0fdefaultModelKey\x121\n" +
-	"\x06models\x18\x05 \x03(\v2\x19.agentre.wire.HealthModelR\x06models\"\xbf\x02\n" +
+	"\x06models\x18\x05 \x03(\v2\x19.agentre.wire.HealthModelR\x06models\"\x9b\x02\n" +
 	"\x12HealthPingResponse\x12#\n" +
 	"\rinstance_uuid\x18\x01 \x01(\tR\finstanceUuid\x12$\n" +
 	"\x0eserver_time_ms\x18\x02 \x01(\x03R\fserverTimeMs\x12:\n" +
 	"\tproviders\x18\x03 \x03(\v2\x1c.agentre.wire.HealthProviderR\tproviders\x12\"\n" +
-	"\fcapabilities\x18\x04 \x03(\tR\fcapabilities\x12\"\n" +
-	"\rdb_size_bytes\x18\x05 \x01(\x03R\vdbSizeBytes\x12%\n" +
-	"\x0edaemon_version\x18\x06 \x01(\tR\rdaemonVersion\x12#\n" +
-	"\rdaemon_commit\x18\a \x01(\tR\fdaemonCommit\x12\x0e\n" +
-	"\x02os\x18\b \x01(\tR\x02os\".\n" +
+	"\rdb_size_bytes\x18\x04 \x01(\x03R\vdbSizeBytes\x12%\n" +
+	"\x0edaemon_version\x18\x05 \x01(\tR\rdaemonVersion\x12#\n" +
+	"\rdaemon_commit\x18\x06 \x01(\tR\fdaemonCommit\x12\x0e\n" +
+	"\x02os\x18\a \x01(\tR\x02os\".\n" +
 	"\x12DeviceFactsRequest\x12\x18\n" +
 	"\arefresh\x18\x01 \x01(\bR\arefresh\"\xcf\x02\n" +
 	"\x13DeviceFactsResponse\x12&\n" +
@@ -21157,47 +21060,47 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x05tools\x18\x04 \x03(\tR\x05tools\x1a:\n" +
 	"\fHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc1\v\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb2\v\n" +
 	"\x11RuntimeRunRequest\x12\x19\n" +
-	"\bagent_id\x18\x02 \x01(\x03R\aagentId\x12'\n" +
-	"\x0fconversation_id\x18\x03 \x01(\tR\x0econversationId\x12)\n" +
-	"\x10peer_fingerprint\x18\x04 \x01(\tR\x0fpeerFingerprint\x12\x10\n" +
-	"\x03cwd\x18\x05 \x01(\tR\x03cwd\x12\x14\n" +
-	"\x05title\x18\x06 \x01(\tR\x05title\x12\"\n" +
-	"\ragent_sync_id\x18\a \x01(\tR\vagentSyncId\x12#\n" +
-	"\rsystem_prompt\x18\b \x01(\tR\fsystemPrompt\x12.\n" +
-	"\x13provider_session_id\x18\t \x01(\tR\x11providerSessionId\x12#\n" +
-	"\rfresh_session\x18\n" +
-	" \x01(\bR\ffreshSession\x12\x1b\n" +
-	"\tuser_text\x18\v \x01(\tR\buserText\x12:\n" +
-	"\vuser_blocks\x18\f \x03(\v2\x19.agentre.wire.StoredBlockR\n" +
+	"\bagent_id\x18\x01 \x01(\x03R\aagentId\x12'\n" +
+	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\x12)\n" +
+	"\x10peer_fingerprint\x18\x03 \x01(\tR\x0fpeerFingerprint\x12\x10\n" +
+	"\x03cwd\x18\x04 \x01(\tR\x03cwd\x12\x14\n" +
+	"\x05title\x18\x05 \x01(\tR\x05title\x12\"\n" +
+	"\ragent_sync_id\x18\x06 \x01(\tR\vagentSyncId\x12#\n" +
+	"\rsystem_prompt\x18\a \x01(\tR\fsystemPrompt\x12.\n" +
+	"\x13provider_session_id\x18\b \x01(\tR\x11providerSessionId\x12#\n" +
+	"\rfresh_session\x18\t \x01(\bR\ffreshSession\x12\x1b\n" +
+	"\tuser_text\x18\n" +
+	" \x01(\tR\buserText\x12:\n" +
+	"\vuser_blocks\x18\v \x03(\v2\x19.agentre.wire.StoredBlockR\n" +
 	"userBlocks\x126\n" +
-	"\ahistory\x18\r \x03(\v2\x1c.agentre.wire.HistoryMessageR\ahistory\x12\x18\n" +
-	"\acompact\x18\x0e \x01(\bR\acompact\x12\x1f\n" +
-	"\vfork_anchor\x18\x0f \x01(\tR\n" +
+	"\ahistory\x18\f \x03(\v2\x1c.agentre.wire.HistoryMessageR\ahistory\x12\x18\n" +
+	"\acompact\x18\r \x01(\bR\acompact\x12\x1f\n" +
+	"\vfork_anchor\x18\x0e \x01(\tR\n" +
 	"forkAnchor\x12'\n" +
-	"\x0fpermission_mode\x18\x10 \x01(\tR\x0epermissionMode\x12-\n" +
-	"\x12collaboration_mode\x18\x11 \x01(\tR\x11collaborationMode\x128\n" +
-	"\vmcp_servers\x18\x12 \x03(\v2\x17.agentre.wire.MCPServerR\n" +
+	"\x0fpermission_mode\x18\x0f \x01(\tR\x0epermissionMode\x12-\n" +
+	"\x12collaboration_mode\x18\x10 \x01(\tR\x11collaborationMode\x128\n" +
+	"\vmcp_servers\x18\x11 \x03(\v2\x17.agentre.wire.MCPServerR\n" +
 	"mcpServers\x12\\\n" +
-	"\x0fenabled_plugins\x18\x13 \x03(\v23.agentre.wire.RuntimeRunRequest.EnabledPluginsEntryR\x0eenabledPlugins\x12(\n" +
-	"\x10llm_provider_key\x18\x14 \x01(\tR\x0ellmProviderKey\x12\"\n" +
-	"\rllm_model_key\x18\x15 \x01(\tR\vllmModelKey\x12#\n" +
-	"\rsource_device\x18\x16 \x01(\tR\fsourceDevice\x12,\n" +
-	"\x12source_device_name\x18\x17 \x01(\tR\x10sourceDeviceName\x12&\n" +
-	"\x0fproject_sync_id\x18\x18 \x01(\tR\rprojectSyncId\x12)\n" +
-	"\x10reasoning_effort\x18\x19 \x01(\tR\x0freasoningEffort\x12*\n" +
-	"\x11desktop_ctl_token\x18\x1a \x01(\tR\x0fdesktopCtlToken\x12,\n" +
-	"\x12desktop_session_id\x18\x1b \x01(\x03R\x10desktopSessionId\x12$\n" +
-	"\x0ecli_model_mode\x18\x1c \x01(\tR\fcliModelMode\x12\x1b\n" +
-	"\tcli_model\x18\x1d \x01(\tR\bcliModel\x12B\n" +
-	"\x0eengine_profile\x18\x1e \x01(\v2\x1b.agentre.wire.EngineProfileR\rengineProfile\x12\x19\n" +
-	"\bcli_path\x18\x1f \x01(\tR\acliPath\x123\n" +
-	"\x16engine_profile_sync_id\x18  \x01(\tR\x13engineProfileSyncId\x12D\n" +
-	"\x0fprovider_leases\x18! \x03(\v2\x1b.agentre.wire.ProviderLeaseR\x0eproviderLeases\x1aA\n" +
+	"\x0fenabled_plugins\x18\x12 \x03(\v23.agentre.wire.RuntimeRunRequest.EnabledPluginsEntryR\x0eenabledPlugins\x12(\n" +
+	"\x10llm_provider_key\x18\x13 \x01(\tR\x0ellmProviderKey\x12\"\n" +
+	"\rllm_model_key\x18\x14 \x01(\tR\vllmModelKey\x12#\n" +
+	"\rsource_device\x18\x15 \x01(\tR\fsourceDevice\x12,\n" +
+	"\x12source_device_name\x18\x16 \x01(\tR\x10sourceDeviceName\x12&\n" +
+	"\x0fproject_sync_id\x18\x17 \x01(\tR\rprojectSyncId\x12)\n" +
+	"\x10reasoning_effort\x18\x18 \x01(\tR\x0freasoningEffort\x12*\n" +
+	"\x11desktop_ctl_token\x18\x19 \x01(\tR\x0fdesktopCtlToken\x12,\n" +
+	"\x12desktop_session_id\x18\x1a \x01(\x03R\x10desktopSessionId\x12$\n" +
+	"\x0ecli_model_mode\x18\x1b \x01(\tR\fcliModelMode\x12\x1b\n" +
+	"\tcli_model\x18\x1c \x01(\tR\bcliModel\x12B\n" +
+	"\x0eengine_profile\x18\x1d \x01(\v2\x1b.agentre.wire.EngineProfileR\rengineProfile\x12\x19\n" +
+	"\bcli_path\x18\x1e \x01(\tR\acliPath\x123\n" +
+	"\x16engine_profile_sync_id\x18\x1f \x01(\tR\x13engineProfileSyncId\x12D\n" +
+	"\x0fprovider_leases\x18  \x03(\v2\x1b.agentre.wire.ProviderLeaseR\x0eproviderLeases\x1aA\n" +
 	"\x13EnabledPluginsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\bR\x05value:\x028\x01J\x04\b\x01\x10\x02R\abackend\"\x89\x02\n" +
+	"\x05value\x18\x02 \x01(\bR\x05value:\x028\x01\"\x89\x02\n" +
 	"\rProviderLease\x12!\n" +
 	"\fprovider_key\x18\x01 \x01(\tR\vproviderKey\x12\x17\n" +
 	"\aapi_key\x18\x02 \x01(\tR\x06apiKey\x12\x19\n" +
@@ -21214,26 +21117,26 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x16launch_permission_mode\x18\x03 \x01(\tR\x14launchPermissionMode\x122\n" +
 	"\x15provider_fallback_key\x18\x04 \x01(\tR\x13providerFallbackKey\x12(\n" +
 	"\x10user_message_seq\x18\x05 \x01(\x03R\x0euserMessageSeq\x12/\n" +
-	"\x14user_message_min_seq\x18\x06 \x01(\x03R\x11userMessageMinSeq\"\xb7\x04\n" +
+	"\x14user_message_min_seq\x18\x06 \x01(\x03R\x11userMessageMinSeq\"\xa8\x04\n" +
 	"\x12RuntimeGoalRequest\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12)\n" +
 	"\x10peer_fingerprint\x18\x02 \x01(\tR\x0fpeerFingerprint\x12\x19\n" +
 	"\bagent_id\x18\x03 \x01(\x03R\aagentId\x12.\n" +
 	"\x13provider_session_id\x18\x04 \x01(\tR\x11providerSessionId\x12\x10\n" +
-	"\x03cwd\x18\x06 \x01(\tR\x03cwd\x12!\n" +
-	"\tobjective\x18\a \x01(\tH\x00R\tobjective\x88\x01\x01\x12\x1b\n" +
-	"\x06status\x18\b \x01(\tH\x01R\x06status\x88\x01\x01\x12&\n" +
-	"\ftoken_budget\x18\t \x01(\x05H\x02R\vtokenBudget\x88\x01\x01\x12(\n" +
-	"\x10llm_provider_key\x18\n" +
-	" \x01(\tR\x0ellmProviderKey\x12\"\n" +
-	"\rllm_model_key\x18\v \x01(\tR\vllmModelKey\x12\"\n" +
-	"\ragent_sync_id\x18\f \x01(\tR\vagentSyncId\x12B\n" +
-	"\x0eengine_profile\x18\r \x01(\v2\x1b.agentre.wire.EngineProfileR\rengineProfile\x12\x19\n" +
-	"\bcli_path\x18\x0e \x01(\tR\acliPathB\f\n" +
+	"\x03cwd\x18\x05 \x01(\tR\x03cwd\x12!\n" +
+	"\tobjective\x18\x06 \x01(\tH\x00R\tobjective\x88\x01\x01\x12\x1b\n" +
+	"\x06status\x18\a \x01(\tH\x01R\x06status\x88\x01\x01\x12&\n" +
+	"\ftoken_budget\x18\b \x01(\x05H\x02R\vtokenBudget\x88\x01\x01\x12(\n" +
+	"\x10llm_provider_key\x18\t \x01(\tR\x0ellmProviderKey\x12\"\n" +
+	"\rllm_model_key\x18\n" +
+	" \x01(\tR\vllmModelKey\x12\"\n" +
+	"\ragent_sync_id\x18\v \x01(\tR\vagentSyncId\x12B\n" +
+	"\x0eengine_profile\x18\f \x01(\v2\x1b.agentre.wire.EngineProfileR\rengineProfile\x12\x19\n" +
+	"\bcli_path\x18\r \x01(\tR\acliPathB\f\n" +
 	"\n" +
 	"_objectiveB\t\n" +
 	"\a_statusB\x0f\n" +
-	"\r_token_budgetJ\x04\b\x05\x10\x06R\abackend\"\x9d\x02\n" +
+	"\r_token_budget\"\x9d\x02\n" +
 	"\x04Goal\x12\x1b\n" +
 	"\tthread_id\x18\x01 \x01(\tR\bthreadId\x12\x1c\n" +
 	"\tobjective\x18\x02 \x01(\tR\tobjective\x12\x16\n" +
@@ -22005,21 +21908,21 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x06events\x18\t \x03(\tR\x06events\x12J\n" +
 	"\x0fopenclaw_agents\x18\n" +
 	" \x03(\v2!.agentre.wire.OpenClawAgentOptionR\x0eopenclawAgents\x12J\n" +
-	"\x0fopenclaw_models\x18\v \x03(\v2!.agentre.wire.OpenClawModelOptionR\x0eopenclawModels\"\xe4\x02\n" +
+	"\x0fopenclaw_models\x18\v \x03(\v2!.agentre.wire.OpenClawModelOptionR\x0eopenclawModels\"\xd1\x02\n" +
 	"\bCtlAgent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12#\n" +
 	"\rdepartment_id\x18\x04 \x01(\x03R\fdepartmentId\x12\x16\n" +
-	"\x06pinned\x18\x06 \x01(\bR\x06pinned\x12!\n" +
-	"\favatar_color\x18\a \x01(\tR\vavatarColor\x12\x1f\n" +
-	"\vavatar_icon\x18\b \x01(\tR\n" +
+	"\x06pinned\x18\x05 \x01(\bR\x06pinned\x12!\n" +
+	"\favatar_color\x18\x06 \x01(\tR\vavatarColor\x12\x1f\n" +
+	"\vavatar_icon\x18\a \x01(\tR\n" +
 	"avatarIcon\x12!\n" +
-	"\fsystem_badge\x18\t \x01(\tR\vsystemBadge\x12\x17\n" +
-	"\async_id\x18\n" +
-	" \x01(\tR\x06syncId\x12\x1b\n" +
-	"\tengine_id\x18\v \x01(\x03R\bengineId\x12%\n" +
-	"\x0eengine_follows\x18\f \x01(\bR\rengineFollowsJ\x04\b\x05\x10\x06R\vbackend_ids\"\xcd\x01\n" +
+	"\fsystem_badge\x18\b \x01(\tR\vsystemBadge\x12\x17\n" +
+	"\async_id\x18\t \x01(\tR\x06syncId\x12\x1b\n" +
+	"\tengine_id\x18\n" +
+	" \x01(\x03R\bengineId\x12%\n" +
+	"\x0eengine_follows\x18\v \x01(\bR\rengineFollows\"\xcd\x01\n" +
 	"\rCtlDepartment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -22098,7 +22001,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\vover_budget\x18\a \x01(\bR\n" +
 	"overBudget\x12\x1d\n" +
 	"\n" +
-	"changed_at\x18\b \x01(\x03R\tchangedAt\"\x97\x03\n" +
+	"changed_at\x18\b \x01(\x03R\tchangedAt\"\x88\x03\n" +
 	"\vCtlResource\x12.\n" +
 	"\x05agent\x18\x01 \x01(\v2\x16.agentre.wire.CtlAgentH\x00R\x05agent\x12=\n" +
 	"\n" +
@@ -22107,9 +22010,9 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\aproject\x18\x03 \x01(\v2\x18.agentre.wire.CtlProjectH\x00R\aproject\x127\n" +
 	"\bprovider\x18\x04 \x01(\v2\x19.agentre.wire.CtlProviderH\x00R\bprovider\x12.\n" +
 	"\x05model\x18\x05 \x01(\v2\x16.agentre.wire.CtlModelH\x00R\x05model\x121\n" +
-	"\x06memory\x18\a \x01(\v2\x17.agentre.wire.CtlMemoryH\x00R\x06memory\x121\n" +
-	"\x06engine\x18\b \x01(\v2\x17.agentre.wire.CtlEngineH\x00R\x06engineB\x05\n" +
-	"\x03docJ\x04\b\x06\x10\aR\abackend\";\n" +
+	"\x06memory\x18\x06 \x01(\v2\x17.agentre.wire.CtlMemoryH\x00R\x06memory\x121\n" +
+	"\x06engine\x18\a \x01(\v2\x17.agentre.wire.CtlEngineH\x00R\x06engineB\x05\n" +
+	"\x03doc\";\n" +
 	"\x0eCtlListRequest\x12)\n" +
 	"\x04kind\x18\x01 \x01(\x0e2\x15.agentre.wire.CtlKindR\x04kind\"B\n" +
 	"\x0fCtlListResponse\x12/\n" +
@@ -22185,7 +22088,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x15CLIModelsListResponse\x12.\n" +
 	"\x06models\x18\x01 \x03(\v2\x16.agentre.wire.CLIModelR\x06models\x12'\n" +
 	"\x0feffective_value\x18\x02 \x01(\tR\x0eeffectiveValue\x12,\n" +
-	"\x12effective_model_id\x18\x03 \x01(\tR\x10effectiveModelId*\xf0\x16\n" +
+	"\x12effective_model_id\x18\x03 \x01(\tR\x10effectiveModelId*\xd3\x16\n" +
 	"\tRpcMethod\x12\x1a\n" +
 	"\x16RPC_METHOD_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17RPC_METHOD_AUTH_ACCOUNT\x10\x01\x12\x1b\n" +
@@ -22229,55 +22132,55 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x14RPC_METHOD_AUTH_PAIR\x10&\x12\x1b\n" +
 	"\x17RPC_METHOD_AUTH_CONNECT\x10'\x12\x1a\n" +
 	"\x16RPC_METHOD_AUTH_REVOKE\x10(\x12\x19\n" +
-	"\x15RPC_METHOD_LLM_DELETE\x10*\x12\x17\n" +
-	"\x13RPC_METHOD_LLM_LIST\x10+\x12\x1a\n" +
-	"\x16RPC_METHOD_ENGINE_TEST\x10,\x12\x1e\n" +
-	"\x1aRPC_METHOD_ENGINE_DISCOVER\x10-\x12\x1a\n" +
-	"\x16RPC_METHOD_ENGINE_SCAN\x10.\x12\x1f\n" +
-	"\x1bRPC_METHOD_CLI_RESOLVE_PATH\x10/\x12\x18\n" +
-	"\x14RPC_METHOD_CLI_PROBE\x100\x12\x1a\n" +
-	"\x16RPC_METHOD_HEALTH_PING\x101\x12 \n" +
-	"\x1cRPC_METHOD_CLAUDE_CODE_USAGE\x102\x12\x1a\n" +
-	"\x16RPC_METHOD_SKILLS_LIST\x103\x12%\n" +
-	"!RPC_METHOD_TRANSCRIPT_IMPORT_SCAN\x104\x12%\n" +
-	"!RPC_METHOD_TRANSCRIPT_IMPORT_OPEN\x105\x12&\n" +
-	"\"RPC_METHOD_TRANSCRIPT_IMPORT_TURNS\x106\x12(\n" +
-	"$RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE\x107\x12\x1e\n" +
-	"\x1aRPC_METHOD_ACTIVITY_ROLLUP\x108\x12+\n" +
-	"'RPC_METHOD_SET_SESSION_REASONING_EFFORT\x109\x12#\n" +
-	"\x1fRPC_METHOD_AGENTRED_SELF_UPDATE\x10:\x12\x1d\n" +
-	"\x19RPC_METHOD_SESSION_COUNTS\x10;\x12\x1e\n" +
-	"\x1aRPC_METHOD_SKILLS_COMMANDS\x10<\x12 \n" +
-	"\x1cRPC_METHOD_PORT_FORWARD_LIST\x10=\x12\"\n" +
-	"\x1eRPC_METHOD_PORT_FORWARD_CREATE\x10>\x12'\n" +
-	"#RPC_METHOD_PORT_FORWARD_SET_ENABLED\x10?\x12\"\n" +
-	"\x1eRPC_METHOD_PORT_FORWARD_DELETE\x10@\x12 \n" +
-	"\x1cRPC_METHOD_PORT_FORWARD_OPEN\x10A\x12!\n" +
-	"\x1dRPC_METHOD_PORT_FORWARD_WRITE\x10B\x12!\n" +
-	"\x1dRPC_METHOD_PORT_FORWARD_CLOSE\x10C\x12\x1f\n" +
-	"\x1bRPC_METHOD_PORT_FORWARD_ACK\x10D\x12\x1a\n" +
-	"\x16RPC_METHOD_AUTH_DIRECT\x10E\x12(\n" +
-	"$RPC_METHOD_BACKEND_CREDENTIAL_STATUS\x10F\x12!\n" +
-	"\x1dRPC_METHOD_OPENCLAW_TOKEN_SET\x10G\x12$\n" +
-	" RPC_METHOD_HERMES_AUTH_PROVIDERS\x10H\x12\x1b\n" +
-	"\x17RPC_METHOD_HERMES_LOGIN\x10I\x12\x1c\n" +
-	"\x18RPC_METHOD_HERMES_LOGOUT\x10J\x12&\n" +
-	"\"RPC_METHOD_BACKEND_CONNECTION_TEST\x10K\x12#\n" +
-	"\x1fRPC_METHOD_TOOL_APPROVAL_ANSWER\x10L\x12\x1e\n" +
-	"\x1aRPC_METHOD_CLI_MODELS_LIST\x10M\x12$\n" +
-	" RPC_METHOD_RUNTIME_SET_CLI_MODEL\x10N\x12$\n" +
-	" RPC_METHOD_SET_SESSION_CLI_MODEL\x10O\x12-\n" +
-	")RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS\x10P\x12-\n" +
-	")RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES\x10Q\x12+\n" +
-	"'RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS\x10R\x12\x1b\n" +
-	"\x17RPC_METHOD_DEVICE_FACTS\x10S\"\x04\b)\x10)*\x15RPC_METHOD_LLM_UPSERT*\xe1\x02\n" +
+	"\x15RPC_METHOD_LLM_DELETE\x10)\x12\x17\n" +
+	"\x13RPC_METHOD_LLM_LIST\x10*\x12\x1a\n" +
+	"\x16RPC_METHOD_ENGINE_TEST\x10+\x12\x1e\n" +
+	"\x1aRPC_METHOD_ENGINE_DISCOVER\x10,\x12\x1a\n" +
+	"\x16RPC_METHOD_ENGINE_SCAN\x10-\x12\x1f\n" +
+	"\x1bRPC_METHOD_CLI_RESOLVE_PATH\x10.\x12\x18\n" +
+	"\x14RPC_METHOD_CLI_PROBE\x10/\x12\x1a\n" +
+	"\x16RPC_METHOD_HEALTH_PING\x100\x12 \n" +
+	"\x1cRPC_METHOD_CLAUDE_CODE_USAGE\x101\x12\x1a\n" +
+	"\x16RPC_METHOD_SKILLS_LIST\x102\x12%\n" +
+	"!RPC_METHOD_TRANSCRIPT_IMPORT_SCAN\x103\x12%\n" +
+	"!RPC_METHOD_TRANSCRIPT_IMPORT_OPEN\x104\x12&\n" +
+	"\"RPC_METHOD_TRANSCRIPT_IMPORT_TURNS\x105\x12(\n" +
+	"$RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE\x106\x12\x1e\n" +
+	"\x1aRPC_METHOD_ACTIVITY_ROLLUP\x107\x12+\n" +
+	"'RPC_METHOD_SET_SESSION_REASONING_EFFORT\x108\x12#\n" +
+	"\x1fRPC_METHOD_AGENTRED_SELF_UPDATE\x109\x12\x1d\n" +
+	"\x19RPC_METHOD_SESSION_COUNTS\x10:\x12\x1e\n" +
+	"\x1aRPC_METHOD_SKILLS_COMMANDS\x10;\x12 \n" +
+	"\x1cRPC_METHOD_PORT_FORWARD_LIST\x10<\x12\"\n" +
+	"\x1eRPC_METHOD_PORT_FORWARD_CREATE\x10=\x12'\n" +
+	"#RPC_METHOD_PORT_FORWARD_SET_ENABLED\x10>\x12\"\n" +
+	"\x1eRPC_METHOD_PORT_FORWARD_DELETE\x10?\x12 \n" +
+	"\x1cRPC_METHOD_PORT_FORWARD_OPEN\x10@\x12!\n" +
+	"\x1dRPC_METHOD_PORT_FORWARD_WRITE\x10A\x12!\n" +
+	"\x1dRPC_METHOD_PORT_FORWARD_CLOSE\x10B\x12\x1f\n" +
+	"\x1bRPC_METHOD_PORT_FORWARD_ACK\x10C\x12\x1a\n" +
+	"\x16RPC_METHOD_AUTH_DIRECT\x10D\x12(\n" +
+	"$RPC_METHOD_BACKEND_CREDENTIAL_STATUS\x10E\x12!\n" +
+	"\x1dRPC_METHOD_OPENCLAW_TOKEN_SET\x10F\x12$\n" +
+	" RPC_METHOD_HERMES_AUTH_PROVIDERS\x10G\x12\x1b\n" +
+	"\x17RPC_METHOD_HERMES_LOGIN\x10H\x12\x1c\n" +
+	"\x18RPC_METHOD_HERMES_LOGOUT\x10I\x12&\n" +
+	"\"RPC_METHOD_BACKEND_CONNECTION_TEST\x10J\x12#\n" +
+	"\x1fRPC_METHOD_TOOL_APPROVAL_ANSWER\x10K\x12\x1e\n" +
+	"\x1aRPC_METHOD_CLI_MODELS_LIST\x10L\x12$\n" +
+	" RPC_METHOD_RUNTIME_SET_CLI_MODEL\x10M\x12$\n" +
+	" RPC_METHOD_SET_SESSION_CLI_MODEL\x10N\x12-\n" +
+	")RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS\x10O\x12-\n" +
+	")RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES\x10P\x12+\n" +
+	"'RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS\x10Q\x12\x1b\n" +
+	"\x17RPC_METHOD_DEVICE_FACTS\x10R*\xe1\x02\n" +
 	"\x1eAgentredSelfUpdateRejectReason\x122\n" +
 	".AGENTRED_SELF_UPDATE_REJECT_REASON_UNSPECIFIED\x10\x00\x123\n" +
 	"/AGENTRED_SELF_UPDATE_REJECT_REASON_ACTIVE_TURNS\x10\x01\x122\n" +
 	".AGENTRED_SELF_UPDATE_REJECT_REASON_IN_PROGRESS\x10\x02\x123\n" +
 	"/AGENTRED_SELF_UPDATE_REJECT_REASON_NOT_WRITABLE\x10\x03\x125\n" +
 	"1AGENTRED_SELF_UPDATE_REJECT_REASON_ALREADY_LATEST\x10\x04\x126\n" +
-	"2AGENTRED_SELF_UPDATE_REJECT_REASON_DOWNLOAD_FAILED\x10\x05*\xd3\x01\n" +
+	"2AGENTRED_SELF_UPDATE_REJECT_REASON_DOWNLOAD_FAILED\x10\x05*\xbb\x01\n" +
 	"\aCtlKind\x12\x18\n" +
 	"\x14CTL_KIND_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eCTL_KIND_AGENT\x10\x01\x12\x17\n" +
@@ -22285,8 +22188,8 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x10CTL_KIND_PROJECT\x10\x03\x12\x15\n" +
 	"\x11CTL_KIND_PROVIDER\x10\x04\x12\x12\n" +
 	"\x0eCTL_KIND_MODEL\x10\x05\x12\x13\n" +
-	"\x0fCTL_KIND_MEMORY\x10\a\x12\x13\n" +
-	"\x0fCTL_KIND_ENGINE\x10\b\"\x04\b\x06\x10\x06*\x10CTL_KIND_BACKEND*X\n" +
+	"\x0fCTL_KIND_MEMORY\x10\x06\x12\x13\n" +
+	"\x0fCTL_KIND_ENGINE\x10\a*X\n" +
 	"\x05CtlOp\x12\x16\n" +
 	"\x12CTL_OP_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rCTL_OP_CREATE\x10\x01\x12\x11\n" +
@@ -22299,7 +22202,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x10CTL_CALLER_HUMAN\x10\x03:>\n" +
 	"\n" +
 	"event_kind\x12\x1d.google.protobuf.FieldOptions\x18\xe1\xd4\x03 \x01(\tR\teventKind:I\n" +
-	"\x10protocol_version\x12\x1c.google.protobuf.FileOptions\x18\xe2\xd4\x03 \x01(\tR\x0fprotocolVersionBK\x92\xa6\x1d\x060.10.0Z?github.com/agentre-hub/agentre/pkg/wire/agentrewire;agentrewireb\x06proto3"
+	"\x10protocol_version\x12\x1c.google.protobuf.FileOptions\x18\xe2\xd4\x03 \x01(\tR\x0fprotocolVersionBJ\x92\xa6\x1d\x050.1.0Z?github.com/agentre-hub/agentre/pkg/wire/agentrewire;agentrewireb\x06proto3"
 
 var (
 	file_agentre_wire_wire_proto_rawDescOnce sync.Once

@@ -181,18 +181,13 @@ func (a *Client) ReachErr(err error, device, session string) error {
 	return err
 }
 
-// versionMismatchErr 说该升级哪一端（失败与恢复「版本」）：旧的那一端；说不出先后时两个版本都摆出来。
+// versionMismatchErr 只摆出两端的版本与「需要使用同一版本」：哪一端更旧、该升级哪一端
+// 不由这一侧判断。对端没报版本时只说本机这个。
 func versionMismatchErr(what string, e *relaypeer.VersionMismatchError) error {
-	switch e.Stale() {
-	case relaypeer.StaleDevice:
-		return fmt.Errorf("%s needs to be upgraded: it speaks wire protocol version %q, this agrctl speaks %q", what, e.Device, e.Self)
-	case relaypeer.StaleSelf:
-		return fmt.Errorf("this agrctl needs to be upgraded to reach %s: the device speaks wire protocol version %q, this agrctl speaks %q", what, e.Device, e.Self)
-	}
 	if e.Device == "" {
-		return fmt.Errorf("%s and this agrctl run different releases (this agrctl speaks wire protocol version %q); upgrade the older one", what, e.Self)
+		return fmt.Errorf("%s did not report a wire protocol version (this agrctl speaks %q); both sides must use the same version", what, e.Self)
 	}
-	return fmt.Errorf("%s and this agrctl run different releases (the device speaks wire protocol version %q, this agrctl speaks %q); upgrade the older one", what, e.Device, e.Self)
+	return fmt.Errorf("%s and this agrctl speak different wire protocol versions (the device speaks %q, this agrctl speaks %q); both sides must use the same version", what, e.Device, e.Self)
 }
 
 // transient 报告一次失败值不值得重连再试：执行端或 server 明确的拒绝不重试。

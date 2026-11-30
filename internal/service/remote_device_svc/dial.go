@@ -197,16 +197,17 @@ func verifyDaemonIdentity(actual, expected devicefp.Carrier) error {
 	return nil
 }
 
-// translateProtocolError 把 client 层的协议哨兵折成 svc 自己的一套。
+// translateProtocolError 把 client 层的协议哨兵折成 svc 自己的一套;版本不符时保留原错误,
+// 里面的两端版本号要显示给用户。
 //
 // 单独一层是因为它与凭据无关:握手在协议这一层就没谈成,后面的 -32001 / -32004
-// 根本不会发生;而设备面板对这两类的处置也不同(升级远端 agentred vs 重新配对)。
+// 根本不会发生;而设备面板对这两类的处置也不同(让两端使用同一版本 vs 重新配对)。
 func translateProtocolError(err error) error {
 	switch {
 	case errors.Is(err, client.ErrPeerProtocolUnsupported):
 		return ErrProtocolUnsupported
 	case errors.Is(err, client.ErrPeerProtocolVersionMismatch):
-		return ErrProtocolVersionMismatch
+		return fmt.Errorf("%w: %w", ErrProtocolVersionMismatch, err)
 	}
 	return err
 }

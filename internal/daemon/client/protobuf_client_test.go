@@ -46,7 +46,7 @@ func TestDialProtobuf_GivenBinaryDaemon_WhenCallingTypedMethod_ThenNegotiatesPro
 			return
 		}
 		gotRequest <- request
-		encodedResponse, err := proto.Marshal(&agentrewire.AuthAccountResponse{Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported})
+		encodedResponse, err := proto.Marshal(&agentrewire.AuthAccountResponse{Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: wireversion.Protocol})
 		if err != nil {
 			return
 		}
@@ -243,7 +243,7 @@ func TestAuthAccount_GivenResponderStatesTheCallerIdentity_ThenSelfFingerprintCo
 			return
 		}
 		encodedResponse, err := proto.Marshal(&agentrewire.AuthAccountResponse{
-			Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+			Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: wireversion.Protocol,
 			PeerFingerprint: "sha256:as-the-peer-sees-me",
 		})
 		if err != nil {
@@ -289,7 +289,7 @@ func TestAuthAccount_GivenTheResponseCarriesAutomaticDirectDelivery_ThenTheConne
 			return
 		}
 		encodedResponse, err := proto.Marshal(&agentrewire.AuthAccountResponse{
-			Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+			Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: wireversion.Protocol,
 			DirectUrls:       []string{"wss://10.0.0.5:7456/rpc", "wss://192.168.1.9:7456/rpc"},
 			TlsCertPem:       "-----BEGIN CERTIFICATE-----\nstub\n-----END CERTIFICATE-----",
 			DirectCredential: "direct-cred-1",
@@ -340,7 +340,7 @@ func TestAuthAccount_GivenTheResponseCarriesNoDelivery_ThenAccountDirectDelivery
 			return
 		}
 		encodedResponse, err := proto.Marshal(&agentrewire.AuthAccountResponse{
-			Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+			Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: wireversion.Protocol,
 		})
 		if err != nil {
 			return

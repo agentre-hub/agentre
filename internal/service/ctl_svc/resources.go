@@ -208,7 +208,7 @@ func (h *ctlHandler) listResources(ctx context.Context, kind agentrewire.CtlKind
 		}
 		return out, err
 	default:
-		// 含已 reserved 的 6（旧执行模型的后端）。
+		// 不认识的资源类型。
 		return nil, errUnknownKind(kind)
 	}
 }

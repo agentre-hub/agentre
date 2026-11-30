@@ -22,7 +22,7 @@ import { useUpdateStore } from "@/stores/update-store";
 import { agentredVersionState, isProtocolRefusal } from "./agentred-version";
 import { DeviceActionMenu } from "./device-action-menu";
 import {
-  ProtocolTooOld,
+  ProtocolMismatch,
   VersionBadge,
   versionLabel,
 } from "./device-row-version";
@@ -289,7 +289,7 @@ export function DeviceRow({
     >
       {device.signedOut ? <SignedOutNote t={t} /> : null}
       {versionState.kind === "protocol-mismatch" ? (
-        <ProtocolTooOld t={t} />
+        <ProtocolMismatch t={t} />
       ) : upgradeOwnsFeedback(upgrade.phase) ? (
         <UpgradeStatus phase={upgrade.phase} deviceId={lan?.id ?? 0} t={t} />
       ) : friendlyErr ? (

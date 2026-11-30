@@ -854,7 +854,7 @@ func TestRuntime_Run_GivenEngineProfile_WhenExecuting_ThenBuildsTheTurnFromIt(t 
 	assert.Equal(t, "/engine/claude", got.CLIPath)
 }
 
-// Given 协议 0.10.0 起 runtime.run 只有引擎配置这一条路(旧的 backend 那一格已删),
+// Given runtime.run 只有引擎配置这一条路(没有别的执行目标字段),
 // When 一条请求不带引擎配置,Then 执行端读不出运行时类型,拒绝这一轮,不开任何 runtime。
 func TestRuntime_Run_GivenNoEngineProfile_WhenExecuting_ThenRefusedWithoutStartingATurn(t *testing.T) {
 	rt := &fullRT{}

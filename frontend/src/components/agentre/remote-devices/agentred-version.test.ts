@@ -119,10 +119,9 @@ describe("agentredVersionState", () => {
     ).toEqual({ kind: "protocol-mismatch", version: "" });
   });
 
-  // remote_device_svc 落的另一个协议层拒绝：这台 daemon 老到根本不认这套 protobuf
-  // 协议（refresh.go / watcher.go 的 protocol_unsupported）。它比版本对不上更旧，
-  // 处置完全一样（只能重装那台 agentred），因此必须落进同一个强提示 —— 否则最该
-  // 拿到命令卡的那些机器恰恰一张都拿不到。
+  // remote_device_svc 落的另一个协议层拒绝：这台 daemon 根本不认这套 protobuf 协议
+  // （refresh.go / watcher.go 的 protocol_unsupported）。处置与版本对不上一样
+  // （让两端使用同一版本），因此必须落进同一个强提示。
   it("treats a daemon that speaks no protobuf protocol as the same strong state", () => {
     expect(
       agentredVersionState({
