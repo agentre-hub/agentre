@@ -173,6 +173,10 @@ func (a *Client) ReachErr(err error, device, session string) error {
 		return fmt.Errorf("lost the connection to %s", what)
 	case isSessionRunning(err):
 		return ErrSessionBusy
+	case rpcCode(err) == rpcerror.CodeRuntimeEngineProfileUnavailable:
+		// 只点名配置的续聊在这台设备上解不出配置:执行端按规则拒绝,不按默认设置跑。
+		// 用户要做的是回桌面端继续 —— 换参数重试没有用。
+		return fmt.Errorf("%s does not have this session's engine profile; continue it from the desktop app", what)
 	}
 	var rpcErr *rpcerror.Error
 	if errors.As(err, &rpcErr) {

@@ -1,0 +1,231 @@
+package handlers
+
+// engine_profile.go 决定「这一轮按哪份账号引擎配置跑」,并把**空壳**派发与**完整**
+// 派发分开处理(spec 2026-11-25 决策 10:会话建立时钉住引擎配置,此后不换)。
+//
+// 为什么必须钉住:控制台与 agrctl 的账号模式派发只点名一份配置(同步身份 + 运行时
+// 类型),续聊与 compact 更是只带 {type}。这些请求自己说不出沙盒、审批、环境变量、
+// ACP 命令、供应商与模型 —— 一旦按「请求上有什么就用什么」执行,一份只读的 Codex
+// 会话就会落回 Codex 自己的 workspace-write 默认,是权限放宽。所以:
+//
+//   - 空壳请求按会话钉住的那份配置跑;解不出来就**拒绝这一轮**,绝不按默认设置跑。
+//   - 桌面端交来的完整配置照旧(它就是配置本体),不受影响。
+
+import (
+	"context"
+	"strings"
+
+	"github.com/cago-frame/cago/pkg/logger"
+	"go.uber.org/zap"
+
+	"github.com/agentre-hub/agentre/internal/daemon/enginesnapshot"
+	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
+	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
+)
+
+// turnEngineProfile 是这一轮用哪份账号引擎配置。
+type turnEngineProfile struct {
+	// syncID 是要落到会话行上的钉住值(空 = 这一轮没点名任何账号配置)。
+	syncID string
+	// profile 是账号快照里那份配置;只有 overlay 为真时有意义。
+	profile enginesnapshot.Profile
+	// overlay 为真：整份替换请求上的独占设置（设置、供应商与模型、思考力度、环境变量）。
+	overlay bool
+	// stub 为真：请求只点名配置、不带设置，profile 就是这一轮的全部设置。
+	stub bool
+}
+
+// engineProfileCarriesSettings 报这份引擎配置是**完整配置**还是「空壳」，只看有没有名称。
+//
+// 完整配置一定有名称：它必经 AgentBackend.Check，空名称在那里就报 InvalidParameter。所以
+// 设置全是默认值的完整配置不会被当成空壳。反过来不能看设置：会话级的思考力度是 run 的参数，
+// Run 在这之前已经把它写到 be 上，控制台与 agrctl 续聊都会带它；拿「有一格设置」当完整配置，
+// 这类续聊就会绕过钉住的配置、按默认沙盒跑。没有名称却夹带了设置的也是空壳，夹带的一律不用
+// （见 applyTurnEngineProfile）。
+//
+// 也不看调用方身份、连接类型或附带租约：桌面端直连与账号侧派发可能来自同一条连接。
+func engineProfileCarriesSettings(be *agent_backend_entity.AgentBackend) bool {
+	return be != nil && strings.TrimSpace(be.Name) != ""
+}
+
+// resolveTurnEngineProfile 决定这一轮用哪份账号引擎配置。run 与 goal 共用这一份,
+// 不另写第二份。
+//
+// cached/hasCached 是 Pi 同一轮三次调用（register / prepare / start）第一次解出的结果:
+// 快照可能在三次之间到达或删掉这份配置,三次必须按同一份跑。它只给同一种请求用：登记时是
+// 完整配置（照请求跑）、之后却只带类型的，要重新解析，不能按默认设置跑。
+func (h *RuntimeHandlers) resolveTurnEngineProfile(
+	ctx context.Context,
+	peer devicefp.Initiator,
+	conversationID string,
+	be *agent_backend_entity.AgentBackend,
+	requestSyncID string,
+	cached turnEngineProfile,
+	hasCached bool,
+) (turnEngineProfile, error) {
+	if be == nil {
+		return turnEngineProfile{}, nil
+	}
+	stub := !engineProfileCarriesSettings(be)
+	if hasCached && cached.stub == stub {
+		return cached, nil
+	}
+	requested := strings.TrimSpace(requestSyncID)
+	if requested == "" {
+		requested = strings.TrimSpace(be.SyncID)
+	}
+	if !stub {
+		// 完整配置：照旧按请求跑，不看会话行；账号快照里有这份就整份覆盖（同一份同步数据的
+		// 权威副本）。
+		out := turnEngineProfile{syncID: requested}
+		if requested != "" && h.deps.EngineProfileForSyncID != nil {
+			if account, authoritative := h.deps.EngineProfileForSyncID(requested); authoritative {
+				out.profile, out.overlay = account, true
+			}
+		}
+		return out, nil
+	}
+	pinned, visible, err := h.pinnedEngineProfileSyncID(ctx, peer, conversationID)
+	if err != nil {
+		// 读不出会话行是这一轮的内部错误：既不能当作「没钉住」，也不能说成「没有引擎配置」。
+		logEngineProfileRefusal(ctx, conversationID, requested, "session-read", err)
+		return turnEngineProfile{}, rpcerror.ErrInternal
+	}
+	if !visible {
+		// 会话挂在别的对端名下：不是新会话，但这个对端看不到它。答复与「解不出来」相同，
+		// 不说出它存在、也不说出它钉的是什么。
+		return turnEngineProfile{}, h.refuseEngineProfileUnavailable(ctx, conversationID, requested, "other-peer")
+	}
+	// 空壳:一条会话从不换配置,钉住值与请求点名的必须一致。
+	if pinned != "" && requested != "" && pinned != requested {
+		return turnEngineProfile{}, h.refuseEngineProfileInvalid(ctx, conversationID, requested,
+			"pinned-mismatch", "runtime.run: a session keeps the engine profile it was started with")
+	}
+	target := pinned
+	if target == "" {
+		target = requested
+	}
+	if target == "" {
+		return turnEngineProfile{}, h.refuseEngineProfileUnavailable(ctx, conversationID, "", "no-id")
+	}
+	// 已钉住的会话才能读到「被删配置的最后一份副本」(只服务它,新会话拿不到)。
+	profile, ok := h.lookupEngineProfile(target, pinned != "")
+	if !ok {
+		return turnEngineProfile{}, h.refuseEngineProfileUnavailable(ctx, conversationID, target, "not-found")
+	}
+	if want := strings.TrimSpace(be.Type); want != "" && profile.Type != "" && profile.Type != want {
+		return turnEngineProfile{}, h.refuseEngineProfileInvalid(ctx, conversationID, target,
+			"type-mismatch", "runtime.run: the engine profile is a different runtime than the request")
+	}
+	return turnEngineProfile{syncID: target, profile: profile, overlay: true, stub: true}, nil
+}
+
+// lookupEngineProfile 先看当前账号快照;allowLastKnown 为真时再让到「被删配置的最后
+// 一份副本」(只经 enginesnapshot 的钉住解析路交出来,件件都在内存里)。
+func (h *RuntimeHandlers) lookupEngineProfile(syncID string, allowLastKnown bool) (enginesnapshot.Profile, bool) {
+	if allowLastKnown && h.deps.PinnedEngineProfileForSyncID != nil {
+		return h.deps.PinnedEngineProfileForSyncID(syncID)
+	}
+	if h.deps.EngineProfileForSyncID == nil {
+		return enginesnapshot.Profile{}, false
+	}
+	return h.deps.EngineProfileForSyncID(syncID)
+}
+
+// pinnedEngineProfileSyncID 按**对端的权限**读这条会话钉住的配置同步 ID。visible=false
+// 表示会话存在、但挂在别的对端名下；没有这条会话（第一轮）是空串且 visible=true。读失败是
+// 这一轮的错误，绝不当作「没钉住」。
+func (h *RuntimeHandlers) pinnedEngineProfileSyncID(
+	ctx context.Context, peer devicefp.Initiator, conversationID string,
+) (syncID string, visible bool, err error) {
+	if h.deps.SessionQuery == nil {
+		return "", true, nil
+	}
+	row, err := h.deps.SessionQuery.Find(ctx, peer, conversationID)
+	if err != nil {
+		return "", false, err
+	}
+	if row != nil {
+		return strings.TrimSpace(row.EngineProfileSyncID), true, nil
+	}
+	if h.deps.ConversationExists == nil {
+		return "", true, nil
+	}
+	exists, err := h.deps.ConversationExists(ctx, conversationID)
+	return "", !exists, err
+}
+
+// cachedPiEngineProfile 取这条 Pi generation 已经解出的那份配置(第一次进入 Run 时
+// 落在属主上)。属主不在或还是接管占位行时没有缓存 —— 占位行背后没有一轮。
+func (h *RuntimeHandlers) cachedPiEngineProfile(owner *runtimeSession) (turnEngineProfile, bool) {
+	if owner == nil || owner.adopted {
+		return turnEngineProfile{}, false
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return owner.engineProfile, owner.engineProfileSet
+}
+
+// refuseEngineProfileUnavailable 拒绝这一轮:这台设备上解不出这份账号配置。日志只记
+// 会话、配置同步 ID 与短原因词 —— 绝不记设置 / 环境变量 / argv。
+func (h *RuntimeHandlers) refuseEngineProfileUnavailable(
+	ctx context.Context, conversationID, syncID, reason string,
+) error {
+	logEngineProfileRefusal(ctx, conversationID, syncID, reason, nil)
+	// 需要「配置解不出来」这一稳定语义的调用方按 sentinel 分支;码是同一件事的过线形态
+	// (wire.ToRPCError 把 sentinel 翻成码,消息不含任何设置)。
+	return wire.ErrEngineProfileUnavailable
+}
+
+// refuseEngineProfileInvalid 拒绝这一轮:请求本身把配置写错了(两份配置不一致 / 类型
+// 对不上)。它是一次可以就地改正的调用方错误,所以码是 invalid params。
+func (h *RuntimeHandlers) refuseEngineProfileInvalid(
+	ctx context.Context, conversationID, syncID, reason, message string,
+) error {
+	logEngineProfileRefusal(ctx, conversationID, syncID, reason, nil)
+	return &rpcerror.Error{Code: rpcerror.CodeInvalidParams, Message: message}
+}
+
+func logEngineProfileRefusal(ctx context.Context, conversationID, syncID, reason string, cause error) {
+	logger.Ctx(ctx).Warn("handlers.RuntimeHandlers.Run: refused the turn, engine profile unavailable",
+		zap.String("conversationId", conversationID),
+		zap.String("engineProfileSyncId", syncID),
+		zap.String("reason", reason),
+		zap.Error(cause))
+}
+
+// applyTurnEngineProfile 把解出的账号配置整份盖到这一轮的后端副本上。只改**本轮**
+// 的副本(be 是 Run 里的局部变量),请求里的那份不动。
+func applyTurnEngineProfile(be *agent_backend_entity.AgentBackend, eng turnEngineProfile) {
+	if be == nil || !eng.overlay {
+		return
+	}
+	account := eng.profile
+	be.SetConfig(account.AgentBackendConfig)
+	if be.SyncID == "" {
+		be.SyncID = eng.syncID
+	}
+	if eng.stub {
+		// 空壳自己没有设置，夹带的也不用，供应商、模型与环境变量同样整份来自账号配置。会话级
+		// 的供应商、模型与力度是 run 的参数，不在这里：前两样之后由 resolveTarget 处理，力度
+		// 由 Run 在这之后写回。
+		be.LLMProviderKey, be.LLMModelKey = account.ProviderKey, account.ModelKey
+		be.EnvJSON = account.EnvJSON
+		be.ReasoningEffort = account.ReasoningEffort
+		return
+	}
+	// 绑定的供应商与固定模型同属账号配置：账号侧派发不带它们，「跟随配置」的一轮要跑的
+	// 供应商 / 模型只能从这里来。桌面端交来的整份配置带了绑定就不动。
+	if be.LLMProviderKey == "" && be.LLMModelKey == "" {
+		be.LLMProviderKey, be.LLMModelKey = account.ProviderKey, account.ModelKey
+	}
+	// 配置自己的思考力度与透传环境变量同理;会话级力度(请求上那一格)非空就不被盖掉。
+	if be.ReasoningEffort == "" {
+		be.ReasoningEffort = account.ReasoningEffort
+	}
+	if be.EnvJSON == "" {
+		be.EnvJSON = account.EnvJSON
+	}
+}

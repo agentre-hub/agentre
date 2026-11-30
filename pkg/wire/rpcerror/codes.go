@@ -12,7 +12,7 @@ package rpcerror
 // 的连续码:
 //
 //	-32001..-32007   daemon 会话 / 鉴权(见 error.go)
-//	-32010..-32016   runtime.*
+//	-32010..-32017   runtime.*
 //	-32030..-32035   remotefs.*
 //	-32040..-32043   workspacefs.*
 //	-32050..-32052   project.*
@@ -57,6 +57,14 @@ const (
 	// 当前这一轮里加话走 runtime.steer,当前轮没送进去的插话由 agentred 自己在下一轮
 	// 补发。调用方据它提示「会话运行中」,而不是把它当成一次普通失败。
 	CodeRuntimeSessionRunning = -32016
+	// CodeRuntimeEngineProfileUnavailable:这次请求只点名了引擎配置(同步身份 + 运行时
+	// 类型,不带任何设置),而这台设备上找不到它 —— 当前账号快照里没有、没登录、还没有
+	// 第一份快照,或者它已被删且 daemon 重启过。执行端因此拒绝这一轮,绝不退回运行时
+	// 自己的默认设置:一份只读的 Codex 会话会因此跑成 workspace-write。
+	//
+	// 与 CodeInvalidParams 分开:那是调用方把请求写错了(点名的两份配置不一致),这一条
+	// 是设备这一侧解不出配置,用户要做的事也不同(从桌面端继续,而不是改参数)。
+	CodeRuntimeEngineProfileUnavailable = -32017
 
 	// ── remotefs.* ─────────────────────────────────────────────────────────
 	//

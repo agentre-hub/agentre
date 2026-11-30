@@ -1166,6 +1166,25 @@ func TestMapTurnError_RemoteProviderLeaseUnavailable(t *testing.T) {
 	assert.Contains(t, err.Error(), "凭据租约过期，账号服务器连不上")
 }
 
+// Given 远端 agentred 报「这台设备上没有这条会话的引擎配置」(只点名配置的续聊解不出来),
+// When 这一轮失败,Then 用户看到一句能照做的事:从桌面端继续 —— 而不是一条裸 RPC 错误,
+// 也不是「远端未配置该供应商」。
+func TestMapTurnError_RemoteEngineProfileUnavailable(t *testing.T) {
+	svc := &chatSvc{}
+	for _, src := range []error{
+		wire.ErrEngineProfileUnavailable,
+		fmt.Errorf("runtime.run: %w: the engine profile is unavailable on this device", wire.ErrEngineProfileUnavailable),
+		&rpcerror.Error{Code: rpcerror.CodeRuntimeEngineProfileUnavailable, Message: "runtime.run: the engine profile is unavailable on this device"},
+	} {
+		err := svc.mapTurnError(context.Background(), nil, &agent_backend_entity.AgentBackend{}, src)
+
+		var httpErr *httputils.Error
+		require.ErrorAs(t, err, &httpErr)
+		assert.Equal(t, code.ChatRemoteEngineProfileUnavailable, httpErr.Code)
+		assert.Equal(t, "这台设备上没有这个会话的引擎配置，请从桌面端继续", err.Error())
+	}
+}
+
 // TestSelectRunner_LocalReturnsRegistry verifies local backend → agentruntime.For.
 func TestSelectRunner_LocalReturnsRegistry(t *testing.T) {
 	svc := &chatSvc{}

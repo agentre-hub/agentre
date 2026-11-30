@@ -124,6 +124,17 @@ func (s *State) IsLoggedIn() bool {
 	return s.AccountID != ""
 }
 
+// AccountKey 认定这台 daemon 此刻所属的账号,只用来比较是否同一个;空串 = 未登录。
+// AccountID 是各 server 自己的用户编号,两台 server 上可能相同,所以连 server 一起认。
+func (s *State) AccountKey() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.AccountID == "" {
+		return ""
+	}
+	return s.AccountServerURL + "\n" + s.AccountID
+}
+
 // Login records the opaque account identity and the refreshable credential
 // obtained from the device flow.
 func (s *State) Login(accountID string, credential AccountCredential) {

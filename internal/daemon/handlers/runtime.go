@@ -88,6 +88,17 @@ type RuntimeDeps struct {
 	// the profile without receiving ACPArgs (arbitrary argv, potentially
 	// credentials) over a browser API.
 	EngineProfileForSyncID func(syncID string) (profile enginesnapshot.Profile, authoritative bool)
+	// PinnedEngineProfileForSyncID is the same lookup widened to a profile that
+	// was deleted from the account: for sessions already pinned to it, the last
+	// copy seen while this daemon was running (memory only) keeps them going.
+	// A new session can never reach it, and it never enters Engines()/device
+	// facts. nil = only the current snapshot is available.
+	PinnedEngineProfileForSyncID func(syncID string) (profile enginesnapshot.Profile, ok bool)
+	// ConversationExists reports whether this device has the conversation under
+	// any peer. A stub turn that finds no row under its own peer uses it to tell a
+	// new conversation from one it cannot see; only the latter is refused. nil =
+	// not checked.
+	ConversationExists func(ctx context.Context, conversationID string) (bool, error)
 	// RunLeases holds the provider leases a desktop attached to a run (in memory
 	// only) for as long as that session's process lives here — see
 	// holdRunLeases. nil = attached leases are ignored.
@@ -187,14 +198,19 @@ type runtimeSession struct {
 	prepared          piagentrt.PreparedRun
 	providerSessionID string
 	generationToken   string
-	preparing         bool
-	starting          bool
-	started           bool
-	cancelRequested   bool
-	disconnected      bool
-	terminalClaimed   bool
-	finalizing        bool
-	aborting          bool
+	// engineProfile 是这条 Pi generation 第一次进入 Run 时解出的账号引擎配置:
+	// register / prepare / start 三次调用必须按同一份跑(快照可能在三次之间到达或删掉
+	// 这份配置)。只在这个属主的内存里,不落库、不进日志。
+	engineProfile    turnEngineProfile
+	engineProfileSet bool
+	preparing        bool
+	starting         bool
+	started          bool
+	cancelRequested  bool
+	disconnected     bool
+	terminalClaimed  bool
+	finalizing       bool
+	aborting         bool
 	// stop 记「这一轮被 runtime.abort 要求停止」(非 Pi 后端;Pi 走 cancelRequested),见
 	// turnStop。只有真在跑一轮的属主(newTurnOwner)才有;占位行(adopted)与 Pi 属主为 nil。
 	// 随属主走:下一轮是另一个属主,不继承。
@@ -716,48 +732,8 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	if bt == agent_backend_entity.TypeHermes {
 		return nil, errors.New("hermes backend not supported in agentred")
 	}
-	// 本轮有效思考力度作为**独立 run 参数**过线(规格决策 4):浏览器发的是空壳
-	// 引擎配置,塞进负载里那条路上恒为空。非空即胜过负载上那一格,合成结果落在**本轮
-	// backend 副本**上(决策 3),下游 launchIdentity 与各 runtime 的 session 构造
-	// 一字不改就同时拿到它。
-	//
-	// 缺省**不**视为「用户选了默认」(硬不变量 6)。留空的是没有会话级覆盖的那些轮次
-	// (绝大多数),以及尚未接线该字段的浏览器派发;把它们的缺省读成空档,等于让这些
-	// 轮次集体丢掉后端配置。
-	if effort := strings.TrimSpace(request.GetReasoningEffort()); effort != "" {
-		be.ReasoningEffort = effort
-	}
-	// 账号级引擎配置:快照里有这份配置的条目时,它才是权威账号配置,整份替换独占设置。
-	// 账号侧派发(控制台 / agrctl)只点名引擎配置(engine_profile_sync_id),引擎配置那格只有
-	// 类型;浏览器派发带 {type, sync_id}。ACPArgs 是任意 argv(可能含凭据),绝不能经浏览器
-	// API 下发,由 daemon 侧从设备凭据快照补全。没有被点名的配置(直接桌面调用、尚未同步的
-	// 配置)保持线上原值,不因快照缺项被清空。
-	profileSyncID := strings.TrimSpace(request.GetEngineProfileSyncId())
-	if profileSyncID == "" {
-		profileSyncID = be.SyncID
-	}
-	if h.deps.EngineProfileForSyncID != nil {
-		if account, authoritative := h.deps.EngineProfileForSyncID(profileSyncID); authoritative {
-			be.SetConfig(account.AgentBackendConfig)
-			if be.SyncID == "" {
-				be.SyncID = profileSyncID
-			}
-			// 绑定的供应商与固定模型同属账号配置:账号侧派发不带它们,「跟随配置」的一轮
-			// 要跑的供应商 / 模型只能从这里来(见 resolveTarget)。桌面端交来的是它自己的
-			// 整份配置(同一份同步数据),带了绑定就不动。
-			if be.LLMProviderKey == "" && be.LLMModelKey == "" {
-				be.LLMProviderKey, be.LLMModelKey = account.ProviderKey, account.ModelKey
-			}
-			// 配置自己的思考力度与透传环境变量同理:空壳派发没有它们,这一轮跟随配置。
-			// 会话级力度(上面的 run 参数)已落在 be 上,非空就不被这里盖掉。
-			if be.ReasoningEffort == "" {
-				be.ReasoningEffort = account.ReasoningEffort
-			}
-			if be.EnvJSON == "" {
-				be.EnvJSON = account.EnvJSON
-			}
-		}
-	}
+	// 账号级引擎配置在 ResolveSessionPeer 之后再解析(见 resolveTurnEngineProfile):
+	// 会话钉住的同步 ID 必须按对端的权限读那一行,而且要赶在任何副作用之前决定拒绝。
 	if h.deps.CLIPathForRuntime != nil {
 		if cliPath, authoritative := h.deps.CLIPathForRuntime(be.Type); authoritative {
 			// Account snapshots own this device's per-runtime CLI path override. An
@@ -795,6 +771,40 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 			zap.String("callerFingerprint", string(peerFingerprint(ctx))))
 		return nil, wire.ErrSessionRunning
 	}
+	// 这一轮按哪份账号引擎配置跑。空壳派发(控制台 / agrctl / 续聊 / compact 只带
+	// {type},或 {type, sync_id})按会话钉住的那份跑,解不出来就拒绝 —— 绝不按运行时
+	// 自己的默认设置跑。桌面端交来的整份配置照旧。拒绝必须在任何副作用之前:Ctl
+	// 会话表、附带租约、会话行、CLI 子进程、gateway token 都还没碰。
+	//
+	// Pi 的同一个 generation 分三次走进来(register / prepare / start):第一次解出的
+	// 那份随属主缓存,三次按同一份跑 —— 快照可能在三次之间到达或删掉这份配置。
+	var piOwner *runtimeSession
+	if be.IsPiAgent() {
+		if _, ok := rt.(piagentrt.RunPreparer); ok {
+			piOwner = h.lookupSession(em.rid)
+		}
+	}
+	cachedProfile, hasCachedProfile := turnEngineProfile{}, false
+	if piOwner != nil && !piOwner.adopted {
+		cachedProfile, hasCachedProfile = h.cachedPiEngineProfile(piOwner)
+	}
+	engineProfile, err := h.resolveTurnEngineProfile(ctx, runPeer, em.conversationID, &be,
+		request.GetEngineProfileSyncId(), cachedProfile, hasCachedProfile)
+	if err != nil {
+		return nil, err
+	}
+	applyTurnEngineProfile(&be, engineProfile)
+	// 本轮有效思考力度作为**独立 run 参数**过线(规格决策 4):浏览器发的是空壳
+	// 引擎配置,塞进负载里那条路上恒为空。非空即胜过负载上那一格,合成结果落在**本轮
+	// backend 副本**上(决策 3),下游 launchIdentity 与各 runtime 的 session 构造
+	// 一字不改就同时拿到它。
+	//
+	// 缺省**不**视为「用户选了默认」(硬不变量 6)。留空的是没有会话级覆盖的那些轮次
+	// (绝大多数),以及尚未接线该字段的浏览器派发;把它们的缺省读成空档,等于让这些
+	// 轮次集体丢掉后端配置。
+	if effort := strings.TrimSpace(request.GetReasoningEffort()); effort != "" {
+		be.ReasoningEffort = effort
+	}
 	// 桌面端交来的 agrctl 会话 token 登记进 Daemon 级的会话表(跨轮、跨连接保留;不带
 	// token 的一轮不抹掉已有归属,见 CtlSessions.bind)。
 	h.deps.Ctl.bind(em.rid, em.peer, em.conversationID, DesktopCtlSession{
@@ -814,18 +824,14 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		}()
 	}
 
-	var (
-		piPreparer piagentrt.RunPreparer
-		piOwner    *runtimeSession
-	)
+	var piPreparer piagentrt.RunPreparer
 	if be.IsPiAgent() {
 		if preparer, ok := rt.(piagentrt.RunPreparer); ok {
 			piPreparer = preparer
-			piOwner = h.lookupSession(em.rid)
 			// 占位行不是一轮:重连接管只是把这条会话认到这条连接名下,新一轮照常从
 			// 注册 generation 开始(注册时把占位行顶掉)。
 			if piOwner == nil || piOwner.adopted {
-				return h.registerPiGeneration(ctx, em, request, &be)
+				return h.registerPiGeneration(ctx, em, request, &be, engineProfile)
 			}
 			ownsGeneration := piOwner.generationToken == strings.TrimSpace(request.GetPermissionMode())
 			ownsConnection := piOwner.connection == nil || piOwner.connection == connection.FromContext(ctx)
@@ -916,7 +922,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		prepared := h.sessions[em.rid] == piOwner && piOwner.prepared != nil
 		h.mu.RUnlock()
 		if prepared {
-			return h.startPreparedPi(em, request, &be, piOwner, bt, providerFallbackKey)
+			return h.startPreparedPi(em, request, &be, piOwner, bt, providerFallbackKey, engineProfile)
 		}
 		return h.preparePi(em, request, &be, piOwner, piPreparer, req)
 	}
@@ -965,7 +971,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		zap.Int64("agentId", request.GetAgentId()),
 		zap.String("peerFingerprint", string(runPeer)),
 		zap.Int("userTextBytes", len(request.GetUserText())))
-	h.startSession(em, request, bt, providerSessionIDOf(result))
+	h.startSession(em, request, bt, providerSessionIDOf(result), engineProfile.syncID)
 	// 「这一轮开始了」照自主续轮那一路的次序发:startSession 先把会话行标成 running,
 	// 这一帧才出去 —— 收到它的一方立刻去查清单必须已经看到 running。
 	//
@@ -1002,6 +1008,7 @@ func (h *RuntimeHandlers) registerPiGeneration(
 	em *sessionEmitter,
 	request *agentrewire.RuntimeRunRequest,
 	be *agent_backend_entity.AgentBackend,
+	engineProfile turnEngineProfile,
 ) (*agentrewire.RuntimeRunResponse, error) {
 	generationToken := strings.TrimSpace(request.GetPermissionMode())
 	if generationToken == "" {
@@ -1012,12 +1019,14 @@ func (h *RuntimeHandlers) registerPiGeneration(
 	// giving the generation its own lifecycle.
 	generationCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	owner := &runtimeSession{
-		backendType:     agent_backend_entity.TypePiAgent,
-		ctx:             generationCtx,
-		cancel:          cancel,
-		connection:      connection.FromContext(ctx),
-		generationToken: generationToken,
-		terminalDone:    make(chan struct{}),
+		backendType:      agent_backend_entity.TypePiAgent,
+		ctx:              generationCtx,
+		cancel:           cancel,
+		connection:       connection.FromContext(ctx),
+		generationToken:  generationToken,
+		terminalDone:     make(chan struct{}),
+		engineProfile:    engineProfile,
+		engineProfileSet: true,
 	}
 	if !h.registerPiIfAbsent(em.rid, owner) {
 		cancel()
@@ -1099,6 +1108,7 @@ func (h *RuntimeHandlers) startPreparedPi(
 	owner *runtimeSession,
 	bt agent_backend_entity.BackendType,
 	providerFallbackKey string,
+	engineProfile turnEngineProfile,
 ) (*agentrewire.RuntimeRunResponse, error) {
 	h.mu.Lock()
 	providerSessionID := owner.providerSessionID
@@ -1155,7 +1165,7 @@ func (h *RuntimeHandlers) startPreparedPi(
 		zap.Int64("runtimeSessionId", em.rid),
 		zap.String("backendType", be.Type),
 		zap.String("peerFingerprint", string(em.peer)))
-	h.startSession(em, request, bt, providerSessionID)
+	h.startSession(em, request, bt, providerSessionID, engineProfile.syncID)
 	h.markStreaming(owner)
 	// 与非 Pi 那一路同一条纪律:转录起手留在同步段,用户那一行的最高持久帧号随应答
 	// 交回发起方(spec 2026-09-07 决策 1)。
@@ -1189,7 +1199,7 @@ func drainRuntimeEvents(events <-chan agentruntime.Event) {
 // startSession 在一轮起手时建行并置 running。providerSessionID 是 daemon 这一轮从
 // result 收回的 provider 原生会话身份(决策 8):首轮新建后落库,后续轮续用;空串 =
 // runtime 还没给出身份(这一轮就是新建)。标题与 Agent 同步标识(R7)随 p 携带、幂等覆盖。
-func (h *RuntimeHandlers) startSession(em *sessionEmitter, request *agentrewire.RuntimeRunRequest, bt agent_backend_entity.BackendType, providerSessionID string) {
+func (h *RuntimeHandlers) startSession(em *sessionEmitter, request *agentrewire.RuntimeRunRequest, bt agent_backend_entity.BackendType, providerSessionID, engineProfileSyncID string) {
 	err := h.deps.Sessions.Start(em.ctx, SessionRecord{
 		PeerFingerprint:   em.peer,
 		PeerSessionID:     em.peerSessionID,
@@ -1201,6 +1211,8 @@ func (h *RuntimeHandlers) startSession(em *sessionEmitter, request *agentrewire.
 		AgentSyncID:       request.GetAgentSyncId(),
 		ProjectSyncID:     request.GetProjectSyncId(),
 		ProviderSessionID: providerSessionID,
+		// 引擎配置只落同步身份;设置本体从不进库(见 session_repo.Upsert 的先到先得)。
+		EngineProfileSyncID: engineProfileSyncID,
 	})
 	if err != nil {
 		logger.Ctx(em.ctx).Error("handlers.RuntimeHandlers.startSession: record session failed",
@@ -2253,10 +2265,19 @@ func (h *RuntimeHandlers) resolveGoalController(ctx context.Context, p *agentrew
 	if err := ErrInvalidConversationID(p.GetConversationId()); err != nil {
 		return nil, agentruntime.GoalRequest{}, func() {}, err
 	}
-	if _, err := ResolveSessionPeer(ctx, devicefp.Initiator(p.GetPeerFingerprint()), h.deps.LoggedInAccountID); err != nil {
+	peer, err := ResolveSessionPeer(ctx, devicefp.Initiator(p.GetPeerFingerprint()), h.deps.LoggedInAccountID)
+	if err != nil {
 		return nil, agentruntime.GoalRequest{}, func() {}, err
 	}
 	if req.Backend != nil {
+		// goal 与 run 共用同一个解析器:空壳 goal 同样按会话钉住的配置跑,解不出来就
+		// 拒绝这一轮目标操作(绝不按默认设置开一个目标线程)。goal 本身不建会话行,
+		// 因此这里只读钉住值、不回写。
+		engineProfile, rerr := h.resolveTurnEngineProfile(ctx, peer, p.GetConversationId(), req.Backend, "", turnEngineProfile{}, false)
+		if rerr != nil {
+			return nil, agentruntime.GoalRequest{}, func() {}, rerr
+		}
+		applyTurnEngineProfile(req.Backend, engineProfile)
 		release, err := h.hydrateGoalTarget(ctx, &req, p.GetLlmProviderKey(), p.GetLlmModelKey())
 		if err != nil {
 			return nil, agentruntime.GoalRequest{}, func() {}, err

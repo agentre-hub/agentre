@@ -58,6 +58,7 @@ func migration202612010101() *gormigrate.Migration {
 	title TEXT NOT NULL DEFAULT '',
 	agent_sync_id TEXT NOT NULL DEFAULT '',
 	provider_session_id TEXT NOT NULL DEFAULT '',
+	engine_profile_sync_id TEXT NOT NULL DEFAULT '',
 	provider_key TEXT NOT NULL DEFAULT '',
 	model_key TEXT NOT NULL DEFAULT '',
 	reasoning_effort TEXT NOT NULL DEFAULT '',

@@ -776,13 +776,27 @@ func newRuntimeHandlersOn(rt agentruntime.Runtime, sess *recordingSessions, noti
 
 // engineProfileProto 把一份后端视图翻成线上的引擎配置(与桌面端发起时同一条转换);CLI 路径
 // 不在其中,由调用方单列在 cli_path 上。
+//
+// 桌面端交来的永远是**完整配置**:它的后端视图来自库里那一行,名称经实体校验不会为空
+// (见 handlers.engineProfileCarriesSettings)。用例只关心某一格设置时名称可以省,这里补上
+// 类型名 —— 不补的话它就成了一条「只点名、不带设置」的空壳,而空壳必须能解析出账号配置
+// (见 resolveTurnEngineProfile)。要造空壳用 engineProfileStub。
 func engineProfileProto(t *testing.T, be agent_backend_entity.AgentBackend) *agentrewire.EngineProfile {
 	t.Helper()
+	if strings.TrimSpace(be.Name) == "" {
+		be.Name = be.Type
+	}
 	raw, err := json.Marshal(be)
 	require.NoError(t, err)
 	request, err := protowire.RunRequestToProto(wire.RunParams{Backend: raw})
 	require.NoError(t, err)
 	return request.GetEngineProfile()
+}
+
+// engineProfileStub 是账号侧派发的形状:只有运行时类型与已知的同步身份,没有任何设置
+// (控制台 / agrctl 的新会话派发、以及只带 {type} 的续聊 / compact)。
+func engineProfileStub(typ, syncID string) *agentrewire.EngineProfile {
+	return &agentrewire.EngineProfile{Type: typ, SyncId: syncID}
 }
 
 // ── Capabilities ────────────────────────────────────────────────────────────
@@ -834,7 +848,7 @@ func TestRuntime_Run_GivenEngineProfile_WhenExecuting_ThenBuildsTheTurnFromIt(t 
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
 		EngineProfile: &agentrewire.EngineProfile{
-			Id: 31, SyncId: "profile-31", Type: string(agent_backend_entity.TypeClaudeCode),
+			Id: 31, SyncId: "profile-31", Type: string(agent_backend_entity.TypeClaudeCode), Name: "desktop claude",
 			LlmModelKey: "model-x", DefaultPermissionMode: "acceptEdits",
 		},
 		CliPath:        "/engine/claude",
@@ -4052,10 +4066,7 @@ func TestRuntime_Run_GivenAccountDispatchWithoutModelTarget_WhenSnapshotBindsAFi
 	lookup.EXPECT().ResolveModel(ctx, "pk", "model-fixed").Return(
 		handlers.EffectiveModel{ModelKey: "model-fixed", ModelID: "claude-sonnet-5-5"}, nil)
 	gw.EXPECT().URL().Return("").AnyTimes()
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
-	be.SyncID = "be-cc"
-
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(43)})
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileStub(string(agent_backend_entity.TypeClaudeCode), "be-cc"), ConversationId: convID(43)})
 	require.NoError(t, err)
 	require.Len(t, rt.runReqs, 1)
 	req := rt.runReqs[0].req
@@ -4072,13 +4083,14 @@ func TestRuntime_Run_GivenAccountDispatch_WhenSnapshotCarriesEffortAndEnv_ThenTh
 	account := enginesnapshot.Profile{ReasoningEffort: "high", EnvJSON: `{"HTTPS_PROXY":"http://127.0.0.1:7890"}`}
 	cases := []struct {
 		name                string
+		stub                bool
 		payload             agent_backend_entity.AgentBackend
 		runEffort           string
 		wantEffort, wantEnv string
 	}{
-		{"empty shell follows the backend", agent_backend_entity.AgentBackend{}, "", "high", account.EnvJSON},
-		{"session effort overrides", agent_backend_entity.AgentBackend{}, "low", "low", account.EnvJSON},
-		{"desktop payload keeps its own", agent_backend_entity.AgentBackend{ReasoningEffort: "medium", EnvJSON: `{"B":"2"}`}, "", "medium", `{"B":"2"}`},
+		{"empty shell follows the backend", true, agent_backend_entity.AgentBackend{}, "", "high", account.EnvJSON},
+		{"session effort overrides", true, agent_backend_entity.AgentBackend{}, "low", "low", account.EnvJSON},
+		{"desktop payload keeps its own", false, agent_backend_entity.AgentBackend{ReasoningEffort: "medium", EnvJSON: `{"B":"2"}`}, "", "medium", `{"B":"2"}`},
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -4090,11 +4102,18 @@ func TestRuntime_Run_GivenAccountDispatch_WhenSnapshotCarriesEffortAndEnv_ThenTh
 			}
 			ctx, gw, _, h := setupRuntimeTestWithAccountBackend(t, rt, account)
 			gw.EXPECT().URL().Return("").AnyTimes()
-			be := tc.payload
-			be.Type = string(agent_backend_entity.TypeClaudeCode)
-			be.SyncID = "be-cc"
+			typ := string(agent_backend_entity.TypeClaudeCode)
+			var profile *agentrewire.EngineProfile
+			if tc.stub {
+				profile = engineProfileStub(typ, "be-cc")
+			} else {
+				be := tc.payload
+				be.Type = typ
+				profile = engineProfileProto(t, be)
+				profile.SyncId = "be-cc"
+			}
 
-			_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(int64(60 + i)), ReasoningEffort: tc.runEffort})
+			_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: profile, ConversationId: convID(int64(60 + i)), ReasoningEffort: tc.runEffort})
 			require.NoError(t, err)
 			require.Len(t, rt.runReqs, 1)
 			require.NotNil(t, rt.runReqs[0].req.Backend)

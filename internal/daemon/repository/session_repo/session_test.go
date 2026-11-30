@@ -757,3 +757,35 @@ func TestSessionRepo_ListCreatedSince_ZeroFloorReadsWholeTable(t *testing.T) {
 	require.Len(t, got, 1)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
+
+// TestSessionRepo_Upsert_PinsTheEngineProfileSyncIDFirstWriteWins 钉住「引擎配置只钉一次」。
+//
+// 一条会话建立时按哪份账号配置跑,此后就一直是那份。Upsert 每轮起手都跑,携带的是当轮
+// 请求点名的配置:它只能把空值补上,不能改写已有的值,也不能把空值写下去。
+// 真正的语义(库上的 ON CONFLICT 表达式)由 daemon_test.go 的真库用例守着 —— 这里是
+// SQL 形状的守卫:空值那一轮**根本不碰**这一列。
+func TestSessionRepo_Upsert_PinsTheEngineProfileSyncIDFirstWriteWins(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	repo := session_repo.NewSession()
+
+	mock.ExpectBegin()
+	mock.ExpectExec("ON DUPLICATE KEY UPDATE.*`engine_profile_sync_id`=CASE WHEN engine_profile_sync_id = '' THEN excluded.engine_profile_sync_id ELSE engine_profile_sync_id END$").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	require.NoError(t, repo.Upsert(ctx, &session_repo.DaemonSession{
+		PeerFingerprint: "peerA", ConversationID: "s1", BackendType: "codex",
+		LifecycleState: "running", EngineProfileSyncID: "eng-readonly",
+	}))
+
+	// 空值:赋值列里没有 engine_profile_sync_id,库里那份保持不动。
+	mock.ExpectBegin()
+	mock.ExpectExec("ON DUPLICATE KEY UPDATE `agent_id`=VALUES\\(`agent_id`\\),.*`last_message_at`=VALUES\\(`last_message_at`\\)$").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	require.NoError(t, repo.Upsert(ctx, &session_repo.DaemonSession{
+		PeerFingerprint: "peerA", ConversationID: "s1", BackendType: "codex",
+		LifecycleState: "running",
+	}))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}

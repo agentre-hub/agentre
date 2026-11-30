@@ -1889,6 +1889,13 @@ func (d *Daemon) newRuntimeHandlers() *handlers.RuntimeHandlers {
 		// 账号级引擎配置与这台设备按运行时的 CLI 覆盖是两条路:前者整份替换独占设置
 		// (账号侧派发只点名引擎配置),后者只改可执行文件路径。
 		EngineProfileForSyncID: d.engineSnapshot.ResolveEngineProfile,
+		// 「被删配置的最后一份副本」只经这条钉住解析路交出去:已钉住它的会话按最后的
+		// 设置继续,新会话拿不到(见 enginesnapshot.ResolvePinnedEngineProfile)。
+		PinnedEngineProfileForSyncID: d.engineSnapshot.ResolvePinnedEngineProfile,
+		ConversationExists: func(ctx context.Context, conversationID string) (bool, error) {
+			_, found, err := d.sessionStore.OwnerOf(ctx, conversationID)
+			return found, err
+		},
 		// 桌面端经直连随一轮附带的租约,只在这一轮里有效。
 		RunLeases: d.leases,
 	})
@@ -2428,16 +2435,17 @@ var (
 // 名还没跟着改,是本轮之外的一笔命名欠账。
 func (s daemonSessionStore) Start(ctx context.Context, rec handlers.SessionRecord) error {
 	return session_repo.Session().Upsert(dbpkg.WithContextDB(ctx, s.db), &session_repo.DaemonSession{
-		ConversationID:    rec.PeerSessionID,
-		PeerFingerprint:   rec.PeerFingerprint,
-		AgentID:           rec.AgentID,
-		Cwd:               rec.Cwd,
-		BackendType:       rec.BackendType,
-		LifecycleState:    rec.LifecycleState,
-		Title:             rec.Title,
-		AgentSyncID:       rec.AgentSyncID,
-		ProjectSyncID:     rec.ProjectSyncID,
-		ProviderSessionID: rec.ProviderSessionID,
+		ConversationID:      rec.PeerSessionID,
+		PeerFingerprint:     rec.PeerFingerprint,
+		AgentID:             rec.AgentID,
+		Cwd:                 rec.Cwd,
+		BackendType:         rec.BackendType,
+		LifecycleState:      rec.LifecycleState,
+		Title:               rec.Title,
+		AgentSyncID:         rec.AgentSyncID,
+		ProjectSyncID:       rec.ProjectSyncID,
+		ProviderSessionID:   rec.ProviderSessionID,
+		EngineProfileSyncID: rec.EngineProfileSyncID,
 	})
 }
 
@@ -2591,23 +2599,24 @@ func (s daemonSessionStore) SetReasoningEffort(
 
 func sessionRecordOf(row *session_repo.DaemonSession) handlers.SessionRecord {
 	return handlers.SessionRecord{
-		PeerFingerprint:   row.PeerFingerprint,
-		PeerSessionID:     row.ConversationID,
-		AgentID:           row.AgentID,
-		Cwd:               row.Cwd,
-		BackendType:       row.BackendType,
-		LifecycleState:    row.LifecycleState,
-		Title:             row.Title,
-		AgentSyncID:       row.AgentSyncID,
-		ProjectSyncID:     row.ProjectSyncID,
-		ProviderSessionID: row.ProviderSessionID,
-		LastMessageAt:     row.LastMessageAt,
-		Createtime:        row.Createtime,
-		ProviderKey:       row.ProviderKey,
-		ModelKey:          row.ModelKey,
-		ReasoningEffort:   row.ReasoningEffort,
-		CLIModelMode:      row.CLIModelMode,
-		CLIModel:          row.CLIModel,
+		PeerFingerprint:     row.PeerFingerprint,
+		PeerSessionID:       row.ConversationID,
+		AgentID:             row.AgentID,
+		Cwd:                 row.Cwd,
+		BackendType:         row.BackendType,
+		LifecycleState:      row.LifecycleState,
+		Title:               row.Title,
+		AgentSyncID:         row.AgentSyncID,
+		ProjectSyncID:       row.ProjectSyncID,
+		ProviderSessionID:   row.ProviderSessionID,
+		EngineProfileSyncID: row.EngineProfileSyncID,
+		LastMessageAt:       row.LastMessageAt,
+		Createtime:          row.Createtime,
+		ProviderKey:         row.ProviderKey,
+		ModelKey:            row.ModelKey,
+		ReasoningEffort:     row.ReasoningEffort,
+		CLIModelMode:        row.CLIModelMode,
+		CLIModel:            row.CLIModel,
 	}
 }
 

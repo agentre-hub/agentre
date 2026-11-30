@@ -271,6 +271,7 @@ func tsRPCErrorDecls() []tsRPCErrorDecl {
 			rpcerror.CodeRuntimePeerExecutionUnavailable,
 		},
 		{"ErrCodeSessionRunning", "CodeRuntimeSessionRunning", rpcerror.CodeRuntimeSessionRunning},
+		{"ErrCodeEngineProfileUnavailable", "CodeRuntimeEngineProfileUnavailable", rpcerror.CodeRuntimeEngineProfileUnavailable},
 
 		// ── remotefs.*(-32030..-32035)──
 		{"ErrCodeRemoteFSPathRefused", "CodeRemoteFSPathRefused", rpcerror.CodeRemoteFSPathRefused},

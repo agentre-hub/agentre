@@ -18,6 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote"
+	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
@@ -157,6 +158,12 @@ func (s *chatSvc) mapTurnError(ctx context.Context, sess *chat_entity.Session, b
 	if providerSessionNotFound(src) {
 		return s.mapProviderSessionError(ctx, sess, src)
 	}
+	// 这台设备上没有这条会话的引擎配置:执行端拒绝按默认设置续跑。用户要做的是回桌面端
+	// 继续,所以它既不是「远端未配置该供应商」,也不是一条可以重试的普通失败。
+	if errors.Is(src, remotewire.ErrEngineProfileUnavailable) ||
+		(rpcCodeOf(src) == rpcerror.CodeRuntimeEngineProfileUnavailable) {
+		return i18n.NewError(ctx, code.ChatRemoteEngineProfileUnavailable)
+	}
 	var rpcErr *rpcerror.Error
 	if errors.As(src, &rpcErr) && rpcErr.Code == rpcerror.CodeProviderLeaseUnavailable {
 		return i18n.NewError(ctx, code.ChatRemoteProviderLeaseUnavailable)
@@ -169,6 +176,15 @@ func (s *chatSvc) mapTurnError(ctx context.Context, sess *chat_entity.Session, b
 		return remoteProviderNotConfiguredError(ctx, key)
 	}
 	return src
+}
+
+// rpcCodeOf 取过线的领域码;不是 *rpcerror.Error 时为 0。
+func rpcCodeOf(err error) int32 {
+	var rpcErr *rpcerror.Error
+	if errors.As(err, &rpcErr) {
+		return rpcErr.Code
+	}
+	return 0
 }
 
 func chatRuntimeErrorLogFields(err error) []zap.Field {

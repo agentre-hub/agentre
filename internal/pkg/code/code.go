@@ -235,6 +235,7 @@ const (
 	_                                                 // 已随旧执行模型删除（编号保留，后面的码不改号）
 	_                                                 // 已随旧执行模型删除（编号保留，后面的码不改号）
 	ChatBackendRemoteHermesUnavailable                // hermes 后端绑到了远端设备，但 hermes 不能派发到 agentred
+	ChatRemoteEngineProfileUnavailable                // 远端 agentred 上没有这条会话的引擎配置（配置已删且 daemon 重启过 / 不是当前账号）
 )
 
 // Chat 排队消息（Enqueue / Steer / Cancel）17050~ 留段

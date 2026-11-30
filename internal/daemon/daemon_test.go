@@ -162,6 +162,28 @@ func TestDaemon_SessionUpsertStaysIdempotentOnTheNewKey(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 1, "同一条对话只能有一行")
 	assert.Equal(t, "第二轮", rows[0].Title, "冲突分支必须真的更新了那一行")
+
+	// 引擎配置同步 ID 在**真库**上先到先得:第一条非空值落下后,之后每轮起手的
+	// Upsert(哪怕带着另一个值、或带着空值)都不能改写或清空它 —— 一条会话从不换配置。
+	require.NoError(t, d.sessionStore.Start(ctx, handlers.SessionRecord{
+		PeerFingerprint: "peerA", PeerSessionID: conversationID,
+		BackendType: "claudecode", LifecycleState: wire.SessionLifecycleRunning,
+		EngineProfileSyncID: "eng-first",
+	}))
+	require.NoError(t, d.sessionStore.Start(ctx, handlers.SessionRecord{
+		PeerFingerprint: "peerA", PeerSessionID: conversationID,
+		BackendType: "claudecode", LifecycleState: wire.SessionLifecycleRunning,
+		EngineProfileSyncID: "eng-second",
+	}))
+	require.NoError(t, d.sessionStore.Start(ctx, handlers.SessionRecord{
+		PeerFingerprint: "peerA", PeerSessionID: conversationID,
+		BackendType: "claudecode", LifecycleState: wire.SessionLifecycleRunning,
+	}))
+	rows, err = d.sessionStore.List(ctx, "peerA", handlers.SessionListFilter{}, 0, 0)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "eng-first", rows[0].EngineProfileSyncID,
+		"先落下的引擎配置同步 ID 是这条会话的钉住值,后续 Upsert 既不能改写也不能清空它")
 }
 
 // TestDaemon_DatabaseUsesWALSoCatchUpReadsDoNotStallTheStreamingWriter 钉死开库方式的

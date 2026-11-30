@@ -29,6 +29,7 @@ func TestToFromRPCError_RoundTrip(t *testing.T) {
 		{"aborted", agentruntime.ErrAborted, ErrCodeAborted},
 		{"session not found", agentruntime.ErrSessionNotFound, ErrCodeSessionNotFound},
 		{"session running", ErrSessionRunning, ErrCodeSessionRunning},
+		{"engine profile unavailable", ErrEngineProfileUnavailable, ErrCodeEngineProfileUnavailable},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

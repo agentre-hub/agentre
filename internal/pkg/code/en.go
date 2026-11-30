@@ -163,6 +163,7 @@ var enUS = map[int]string{
 	ChatAgentNoBackend:                 "This agent does not have a backend configured. Please select an Agent backend on the org chart page first.",
 	ChatRemoteRunInterrupted:           "This turn was interrupted here: the remote agentred restarted and the session was cut short — it did not fail. Everything above is kept; send a message to start a new turn.",
 	ChatRemoteDaemonUnreachable:        "This turn stops here: the remote agentred is unreachable and every reconnect attempt failed — it did not fail. Everything above is kept; you can continue once it is back.",
+	ChatRemoteEngineProfileUnavailable: "This session's engine profile is not on that device. Continue it from the desktop app.",
 
 	ChatExecTargetDeviceLocal:           "this computer",
 	ChatBackendHintActivateProvider:     "Please activate the LLM provider bound to this Agent backend in Settings → LLM providers",

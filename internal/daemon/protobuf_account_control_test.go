@@ -202,7 +202,7 @@ func sendAndHangUp(t *testing.T, rig *scopeRig, rt *waitingRT, credential string
 	conv := convID(n)
 	conn := openAs(t, rig, credential)
 	_, err := wirecall.RuntimeRun(rig.ctx, conn, &agentrewire.RuntimeRunRequest{
-		ConversationId: conv, Cwd: t.TempDir(), UserText: "ask me a flavor", EngineProfile: &agentrewire.EngineProfile{Type: "claudecode"},
+		ConversationId: conv, Cwd: t.TempDir(), UserText: "ask me a flavor", EngineProfile: &agentrewire.EngineProfile{Type: "claudecode", Name: "claudecode"},
 	})
 	require.NoError(t, err)
 	select {
@@ -319,7 +319,7 @@ func TestDaemonAccountControl_GivenAPersonalTokensOwnTurn_WhenItActsFromNewConne
 	conv := convID(6)
 	conn := openAs(t, rig, "pat-credential")
 	_, err := wirecall.RuntimeRun(rig.ctx, conn, &agentrewire.RuntimeRunRequest{
-		ConversationId: conv, Cwd: t.TempDir(), UserText: "ask me", EngineProfile: &agentrewire.EngineProfile{Type: "claudecode"},
+		ConversationId: conv, Cwd: t.TempDir(), UserText: "ask me", EngineProfile: &agentrewire.EngineProfile{Type: "claudecode", Name: "claudecode"},
 	})
 	require.NoError(t, err)
 	<-rt.started

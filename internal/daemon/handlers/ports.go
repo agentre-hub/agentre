@@ -167,6 +167,9 @@ type SessionRecord struct {
 	// 由调用方随 RunParams 携带、幂等覆盖。空串 = 发起方没报,不是「未知待推导」。
 	ProjectSyncID     string
 	ProviderSessionID string
+	// EngineProfileSyncID 是这条会话建立时钉住的账号级引擎配置(同步身份);只有 ID,
+	// 设置本体从不落库。每轮起手随 Upsert 携带,库上先到先得(见 session_repo.Upsert)。
+	EngineProfileSyncID string
 	// LastMessageAt 是这条会话最后一次活动的时刻(Unix 毫秒),R5 的「最后活动时间」。
 	LastMessageAt int64
 	// Createtime 是这条会话建立的时刻(Unix 毫秒)。它在起手那一次落下,此后每轮

@@ -163,6 +163,7 @@ var zhCN = map[int]string{
 	ChatAgentNoBackend:                 "该 Agent 还没配置后端，请先在组织架构页选择一个 Agent 后端",
 	ChatRemoteRunInterrupted:           "本轮在这里被打断了：远端 agentred 重启，这条会话已中断，不是运行失败。以上内容已保留，直接发消息即可开始新的一轮",
 	ChatRemoteDaemonUnreachable:        "本轮到此为止：连不上远端 agentred 了，多次重连都没成功，不是运行失败。以上内容已保留，等它恢复后可以继续",
+	ChatRemoteEngineProfileUnavailable: "这台设备上没有这个会话的引擎配置，请从桌面端继续",
 
 	ChatExecTargetDeviceLocal:           "本机",
 	ChatBackendHintActivateProvider:     "请先在设置 → LLM 供应商激活该 Agent 后端关联的供应商",

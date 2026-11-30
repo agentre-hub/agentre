@@ -59,11 +59,18 @@ type Manager struct {
 	pullMu sync.Mutex
 	mu     sync.RWMutex
 	ready  bool
+	// account 是**这份快照属于哪个账号**(state.AccountKey)。state 的账号变了(重新认领)或登出之后,
+	// 快照里的任何东西都不再交出去 —— 上一账号的配置与凭证不能漏到新账号里。
+	account string
 	// paths 是这台设备按运行时类型的 CLI 路径覆盖。
 	paths map[string]string
 	// profiles 是账号级引擎配置,按 sync ID 存放。它只在内存里 —— config 可能带任意
 	// argv(含凭据),落盘会把执行期秘密写进 state.json。
 	profiles map[string]Profile
+	// removed 是**当前快照里已经没有**的配置的最后一份副本,同样只在内存里。它只服务
+	// 已钉住它的会话(spec 2026-11-25「被删的按最后的设置继续」),从不被列出、也不
+	// 提供给新会话;daemon 重启后自然消失。
+	removed map[string]Profile
 }
 
 // Profile 是快照里一份账号级引擎配置:类型、独占设置(整份 syncwire.AgentBackendConfig)
@@ -96,7 +103,7 @@ func New(opts Options) *Manager {
 	return &Manager{
 		state: opts.State, serverURL: opts.ServerURL, accessToken: opts.AccessToken,
 		httpClient: client, logf: logf, onApplied: opts.OnApplied, paths: map[string]string{},
-		profiles: map[string]Profile{},
+		profiles: map[string]Profile{}, removed: map[string]Profile{},
 	}
 }
 
@@ -109,6 +116,8 @@ func (m *Manager) Pull(ctx context.Context) error {
 	if m.state == nil || !m.state.IsLoggedIn() {
 		return errors.New("engine snapshot unavailable: daemon is not logged in")
 	}
+	// 先认账号、再取地址与凭据,落地之前再认一次:中途换了账号,这份应答就不知道属于谁。
+	account := m.state.AccountKey()
 	baseURL, token := m.credentials()
 	if baseURL == "" || token == "" {
 		return errors.New("engine snapshot unavailable: account endpoint or credential missing")
@@ -172,12 +181,30 @@ func (m *Manager) Pull(ctx context.Context) error {
 		}
 	}
 
+	if account == "" || m.state.AccountKey() != account {
+		return errors.New("engine snapshot dropped: the daemon's account changed during the request")
+	}
 	if err := m.state.ReplaceLLMProviders(providers); err != nil {
 		return fmt.Errorf("persist engine snapshot: %w", err)
 	}
 	m.mu.Lock()
+	// 账号换了就换一整套:上一账号的现有配置与最后副本都不能留给这一份快照。
+	previousProfiles, removed := m.profiles, m.removed
+	if account != m.account {
+		previousProfiles, removed = nil, map[string]Profile{}
+	}
+	for key, previous := range previousProfiles {
+		if _, present := profiles[key]; present {
+			// 配置回来了:当前这份说了算,旧副本作废。
+			delete(removed, key)
+			continue
+		}
+		removed[key] = previous
+	}
 	m.paths = paths
 	m.profiles = profiles
+	m.removed = removed
+	m.account = account
 	m.ready = true
 	m.mu.Unlock()
 	if m.onApplied != nil {
@@ -200,7 +227,7 @@ func optionalInt(v int) *int64 {
 func (m *Manager) ResolveCLIPath(runtimeType string) (string, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if !m.ready {
+	if !m.ready || !m.currentAccountLocked() {
 		return "", false
 	}
 	return m.paths[strings.TrimSpace(runtimeType)], true
@@ -208,10 +235,11 @@ func (m *Manager) ResolveCLIPath(runtimeType string) (string, bool) {
 
 // ResolveEngineProfile returns the authoritative account engine profile for a
 // sync ID and whether the latest successful snapshot carries that entry. An
-// absent entry (or an empty sync ID, or before the first successful snapshot)
-// returns false — callers must keep a directly-supplied profile rather than
-// clearing it, because a paired desktop request is not necessarily an
-// account-scoped browser/cloud shell request.
+// absent entry (or an empty sync ID, or before the first successful snapshot,
+// or a snapshot that belongs to an account this daemon has since left) returns
+// false — callers must keep a directly-supplied profile rather than clearing it,
+// because a paired desktop request is not necessarily an account-scoped
+// browser/cloud shell request.
 //
 // The returned profile is a defensive copy: the snapshot is shared across turns,
 // so a caller mutating slices or RawMessage must not reach the stored copy.
@@ -222,6 +250,9 @@ func (m *Manager) ResolveEngineProfile(syncID string) (Profile, bool) {
 	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	if !m.currentAccountLocked() {
+		return Profile{}, false
+	}
 	p, ok := m.profiles[key]
 	if !ok {
 		return Profile{}, false
@@ -230,12 +261,50 @@ func (m *Manager) ResolveEngineProfile(syncID string) (Profile, bool) {
 	return p, true
 }
 
+// ResolvePinnedEngineProfile 是「已钉住这份配置的会话」专用的解析路:当前快照里有就用
+// 当前这份,没有就用这台 daemon 运行时见过的最后一份副本(配置被从账号里删掉)。副本只在
+// 内存里、只经这一条路交出去 —— 新会话拿不到它,设备情况也不上报它。重启后副本消失,
+// 已钉住的会话因此被拒(规则:重启后不再按旧设置跑)。
+func (m *Manager) ResolvePinnedEngineProfile(syncID string) (Profile, bool) {
+	key := strings.TrimSpace(syncID)
+	if key == "" {
+		return Profile{}, false
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if !m.currentAccountLocked() {
+		return Profile{}, false
+	}
+	p, ok := m.profiles[key]
+	if !ok {
+		p, ok = m.removed[key]
+	}
+	if !ok {
+		return Profile{}, false
+	}
+	p.AgentBackendConfig = cloneBackendConfig(p.AgentBackendConfig)
+	return p, true
+}
+
+// currentAccountLocked 报这份快照是否还属于 daemon 此刻的账号。登出、重新认领到别的
+// 账号之后,内存里的旧快照一律不再作数 —— 下一份成功快照落地才恢复。调用方持 m.mu。
+func (m *Manager) currentAccountLocked() bool {
+	if !m.ready || m.state == nil {
+		return false
+	}
+	account := m.state.AccountKey()
+	return account != "" && account == m.account
+}
+
 // Engines lists the account engine profiles that carry device facts — ACP,
 // Hermes and OpenClaw — keyed by the profile's sync ID and sorted by it. The
 // profile's own type decides; empty before the first successful snapshot.
 func (m *Manager) Engines() []devicefacts.Engine {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+	if !m.currentAccountLocked() {
+		return nil
+	}
 	out := make([]devicefacts.Engine, 0, len(m.profiles))
 	for syncID, p := range m.profiles {
 		switch p.Type {

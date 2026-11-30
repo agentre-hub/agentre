@@ -164,6 +164,9 @@ const (
 	ErrCodeSessionNotFound = rpcerror.CodeRuntimeSessionNotFound
 	// ErrCodeSessionRunning:会话正在跑一轮,runtime.run 被拒(见 ErrSessionRunning)。
 	ErrCodeSessionRunning = rpcerror.CodeRuntimeSessionRunning
+	// ErrCodeEngineProfileUnavailable:只点名引擎配置的请求在这台设备上解不出它
+	// (见 ErrEngineProfileUnavailable)。执行端拒绝这一轮,不按默认设置跑。
+	ErrCodeEngineProfileUnavailable = rpcerror.CodeRuntimeEngineProfileUnavailable
 	// ErrCodeSessionProcessNotOwned:要结束的进程已不属于这条会话(见 agentruntime.ErrSessionProcessNotOwned)。
 	ErrCodeSessionProcessNotOwned = rpcerror.CodeSessionProcessNotOwned
 	// ErrCodePeerExecutionUnavailable:会话钉住的执行目标(agentred)当前不可用。
@@ -193,6 +196,12 @@ const (
 // agentruntime 的错误 —— 「一条会话同时只有一轮」是执行端对所有对端的承诺,本机
 // runtime 那一层没有这个概念。要往当前这一轮里加话走 runtime.steer。
 var ErrSessionRunning = errors.New("runtime: conversation is running a turn")
+
+// ErrEngineProfileUnavailable 是「这台设备上没有这一轮要的引擎配置」:请求只点名了
+// 配置(同步身份 + 运行时类型),而设备这一侧既没有当前账号快照里的那一份,也没有一条
+// 已钉住它的会话所保留的最后副本。执行端必须拒绝这一轮,绝不能退回运行时自己的默认
+// 设置 —— 那会把一份只读的 Codex 会话放宽成 CLI 配置里的 workspace-write。
+var ErrEngineProfileUnavailable = errors.New("runtime: engine profile is unavailable on this device")
 
 // ToRPCError 把 agentruntime 的 sentinel 包成 *rpcerror.Error,daemon 端返回。
 // 非 sentinel 错误返 nil,调用方应自己包装(ErrInternal 之类)。
@@ -236,6 +245,8 @@ func SentinelFromCode(code int) error {
 		return agentruntime.ErrSessionProcessNotOwned
 	case ErrCodeSessionRunning:
 		return ErrSessionRunning
+	case ErrCodeEngineProfileUnavailable:
+		return ErrEngineProfileUnavailable
 	}
 	return nil
 }
@@ -258,6 +269,8 @@ func CodeForSentinel(err error) (int, bool) {
 		return ErrCodeSessionProcessNotOwned, true
 	case errors.Is(err, ErrSessionRunning):
 		return ErrCodeSessionRunning, true
+	case errors.Is(err, ErrEngineProfileUnavailable):
+		return ErrCodeEngineProfileUnavailable, true
 	}
 	return 0, false
 }

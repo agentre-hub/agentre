@@ -338,3 +338,180 @@ func TestManager_GivenFailedPull_ThenApplyIsNotAnnounced(t *testing.T) {
 	require.Error(t, manager.Pull(context.Background()))
 	assert.Equal(t, int32(0), applied.Load())
 }
+
+// Given 快照里有一份引擎配置(带只读沙盒)，When 下一份快照里它被删了，
+// Then 已钉住它的会话仍能读到**最后一份**设置（内存里，不落盘），而当前快照解析不到
+// 它、设备情况也不上报它 —— 新建的会话不能选到一份已删的配置。
+func TestManager_GivenAProfileDeletedFromTheSnapshot_WhenResolvingItForAPinnedSession_ThenTheLastCopySurvivesInMemoryOnly(t *testing.T) {
+	st := loggedInState(t)
+	current := atomic.Bool{}
+	current.Store(true)
+	server := serve(t, func() string {
+		if !current.Load() {
+			return encodeSnapshot(syncwire.EngineSnapshot{})
+		}
+		return encodeSnapshot(syncwire.EngineSnapshot{EngineProfiles: []syncwire.SnapshotEngineProfile{
+			profile("eng-readonly", "codex", syncwire.AgentBackendConfig{Sandbox: "read-only"}),
+			profile("eng-acp", "acp", syncwire.AgentBackendConfig{ACPCommand: "npx"}),
+		}})
+	})
+	manager := newManager(st, server)
+	require.NoError(t, manager.Pull(context.Background()))
+	require.Equal(t, []devicefacts.Engine{{SyncID: "eng-acp", Runtime: "acp", ACPCommand: "npx"}}, manager.Engines())
+
+	current.Store(false)
+	require.NoError(t, manager.Pull(context.Background()))
+
+	_, authoritative := manager.ResolveEngineProfile("eng-readonly")
+	assert.False(t, authoritative, "一份已删的配置不是当前账号配置")
+
+	last, ok := manager.ResolvePinnedEngineProfile("eng-readonly")
+	require.True(t, ok, "已钉住它的会话按最后的设置继续")
+	assert.Equal(t, "read-only", last.Sandbox)
+	assert.Equal(t, "codex", last.Type)
+	acp, ok := manager.ResolvePinnedEngineProfile("eng-acp")
+	require.True(t, ok)
+	assert.Equal(t, "npx", acp.ACPCommand)
+	assert.Empty(t, manager.Engines(), "已删的配置不能出现在设备情况里")
+
+	onDisk, err := os.ReadFile(filepath.Join(st.Dir(), "state.json"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(onDisk), "read-only", "最后已知副本只在内存里")
+	assert.NotContains(t, string(onDisk), "eng-readonly")
+}
+
+// Given 一份被删的配置又回来了（设置也改了），When 已钉住的会话再解析它，
+// Then 当前这份说了算，旧副本不再被交出去。
+func TestManager_GivenADeletedProfileComesBack_WhenResolvingForAPinnedSession_ThenTheCurrentSnapshotWins(t *testing.T) {
+	st := loggedInState(t)
+	step := atomic.Int32{}
+	server := serve(t, func() string {
+		switch step.Load() {
+		case 0:
+			return encodeSnapshot(syncwire.EngineSnapshot{EngineProfiles: []syncwire.SnapshotEngineProfile{
+				profile("eng-x", "codex", syncwire.AgentBackendConfig{Sandbox: "read-only"}),
+			}})
+		case 1:
+			return encodeSnapshot(syncwire.EngineSnapshot{})
+		default:
+			return encodeSnapshot(syncwire.EngineSnapshot{EngineProfiles: []syncwire.SnapshotEngineProfile{
+				profile("eng-x", "codex", syncwire.AgentBackendConfig{Sandbox: "workspace-write"}),
+			}})
+		}
+	})
+	manager := newManager(st, server)
+	require.NoError(t, manager.Pull(context.Background()))
+	step.Store(1)
+	require.NoError(t, manager.Pull(context.Background()))
+	step.Store(2)
+	require.NoError(t, manager.Pull(context.Background()))
+
+	got, ok := manager.ResolvePinnedEngineProfile("eng-x")
+	require.True(t, ok)
+	assert.Equal(t, "workspace-write", got.Sandbox)
+}
+
+// Given 一台 daemon 换了账号（或登出），When 已钉住的会话再解析上一账号的配置，
+// Then 上一账号的当前配置与最后已知副本一律不交出去。
+func TestManager_GivenTheDaemonChangesAccountOrLogsOut_WhenResolving_ThenNeverUsesThePreviousAccountsCopies(t *testing.T) {
+	st := loggedInState(t)
+	server := serve(t, func() string {
+		return encodeSnapshot(syncwire.EngineSnapshot{EngineProfiles: []syncwire.SnapshotEngineProfile{
+			profile("eng-x", "codex", syncwire.AgentBackendConfig{Sandbox: "read-only"}),
+		}})
+	})
+	manager := newManager(st, server)
+	require.NoError(t, manager.Pull(context.Background()))
+	_, ok := manager.ResolveEngineProfile("eng-x")
+	require.True(t, ok)
+
+	// 登出:内存里的快照还在,但它已不属于当前账号。
+	st.Logout()
+	_, authoritative := manager.ResolveEngineProfile("eng-x")
+	assert.False(t, authoritative)
+	_, pinned := manager.ResolvePinnedEngineProfile("eng-x")
+	assert.False(t, pinned)
+	assert.Empty(t, manager.Engines())
+	_, authoritative = manager.ResolveCLIPath("codex")
+	assert.False(t, authoritative, "登出后不拿上一账号的设备设置")
+
+	// 重新登录到另一个账号:下一份快照落地前,上一账号的副本仍然不能用。
+	st.Login("account-2", state.AccountCredential{AccessToken: testAccessToken})
+	_, authoritative = manager.ResolveEngineProfile("eng-x")
+	assert.False(t, authoritative)
+	_, pinned = manager.ResolvePinnedEngineProfile("eng-x")
+	assert.False(t, pinned)
+}
+
+// 换到另一个账号（账号 id 或 server 任一不同）并拉到新快照之后，上一账号的配置——当时
+// 还在快照里的与已经被删的——都不能经「最后副本」交出去。账号 id 是各 server 自己的
+// 用户编号，两台 server 上都可能是 1。
+func TestManager_GivenANewAccountsSnapshot_ThenThePreviousAccountsProfilesAreGone(t *testing.T) {
+	for name, next := range map[string]struct{ account, serverURL string }{
+		"another account":                       {"account-2", "https://one.example"},
+		"the same account id on another server": {"account-1", "https://two.example"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := loggedInState(t)
+			login := func(account, serverURL string) {
+				st.Login(account, state.AccountCredential{AccessToken: testAccessToken})
+				st.Mutate(func(s *state.State) { s.AccountServerURL = serverURL })
+			}
+			login("account-1", "https://one.example")
+			step := atomic.Int32{}
+			server := serve(t, func() string {
+				switch step.Load() {
+				case 0:
+					return encodeSnapshot(syncwire.EngineSnapshot{EngineProfiles: []syncwire.SnapshotEngineProfile{
+						profile("eng-current", "codex", syncwire.AgentBackendConfig{Sandbox: "read-only"}),
+						profile("eng-deleted", "codex", syncwire.AgentBackendConfig{Sandbox: "read-only"}),
+					}})
+				case 1:
+					return encodeSnapshot(syncwire.EngineSnapshot{EngineProfiles: []syncwire.SnapshotEngineProfile{
+						profile("eng-current", "codex", syncwire.AgentBackendConfig{Sandbox: "read-only"}),
+					}})
+				default:
+					return encodeSnapshot(syncwire.EngineSnapshot{})
+				}
+			})
+			manager := newManager(st, server)
+			require.NoError(t, manager.Pull(context.Background()))
+			step.Store(1)
+			require.NoError(t, manager.Pull(context.Background()))
+			_, ok := manager.ResolvePinnedEngineProfile("eng-deleted")
+			require.True(t, ok)
+
+			login(next.account, next.serverURL)
+			for _, id := range []string{"eng-current", "eng-deleted"} {
+				_, ok := manager.ResolvePinnedEngineProfile(id)
+				assert.False(t, ok, "%s before the new snapshot", id)
+			}
+			step.Store(2)
+			require.NoError(t, manager.Pull(context.Background()))
+			for _, id := range []string{"eng-current", "eng-deleted"} {
+				_, ok := manager.ResolvePinnedEngineProfile(id)
+				assert.False(t, ok, "%s after the new snapshot", id)
+			}
+		})
+	}
+}
+
+// 请求还在路上账号就换了：这份应答属于上一个账号，内存和 state 里一样都不能写。
+func TestManager_GivenTheAccountChangesWhileAPullIsInFlight_ThenItsAnswerIsDropped(t *testing.T) {
+	st := loggedInState(t)
+	server := serve(t, func() string {
+		st.Login("account-2", state.AccountCredential{AccessToken: testAccessToken})
+		return encodeSnapshot(syncwire.EngineSnapshot{
+			Providers:      []syncwire.SnapshotProvider{{ProviderKey: "pk-old", Name: "Old account"}},
+			EngineProfiles: []syncwire.SnapshotEngineProfile{profile("eng-old", "codex", syncwire.AgentBackendConfig{})},
+		})
+	})
+	manager := newManager(st, server)
+
+	require.Error(t, manager.Pull(context.Background()))
+	_, ok := manager.ResolveEngineProfile("eng-old")
+	assert.False(t, ok)
+	_, ok = manager.ResolvePinnedEngineProfile("eng-old")
+	assert.False(t, ok)
+	assert.NotContains(t, st.Snapshot().LLMProviders, "pk-old")
+}
