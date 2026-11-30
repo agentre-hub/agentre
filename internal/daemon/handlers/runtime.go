@@ -299,9 +299,12 @@ func (t *turnStopTable) begin(sid int64) *turnStop {
 	return s
 }
 
-// turnOriginTable 记着每条会话最近一次开轮用的 runtime 与请求。自主续轮不是谁要来的,
-// 手里没有请求;它收尾时要把残留插话续成下一轮,就照最近那一轮的来。作用域同
-// turnStopTable:转发自主续轮的与最近开轮的不一定是同一条连接。
+// turnOriginTable 记着每条会话最近一次开轮用的 runtime 与请求。两处用它:
+//   - 自主续轮不是谁要来的,手里没有请求;它收尾时要把残留插话续成下一轮,就照最近
+//     那一轮的来。
+//   - 一轮收场后撤回插话(CancelSteer):会话已经不在表里,队列还在它的 runtime 手里。
+//
+// 作用域同 turnStopTable:用它的与最近开轮的不一定是同一条连接。
 type turnOriginTable struct {
 	mu     sync.Mutex
 	latest map[int64]*turnOrigin
@@ -840,6 +843,7 @@ func (h *RuntimeHandlers) preparePi(
 	owner.origin = origin
 	generationCtx := owner.ctx
 	h.mu.Unlock()
+	latestTurnOrigins.record(em.rid, origin)
 
 	prepared, err := preparer.PrepareRun(generationCtx, origin.req)
 	if err != nil {
@@ -1813,6 +1817,15 @@ func (h *RuntimeHandlers) Steer(ctx context.Context, req *agentrewire.RuntimeSte
 
 func (h *RuntimeHandlers) CancelSteer(ctx context.Context, req *agentrewire.RuntimeCancelSteerRequest) (*agentrewire.RuntimeCancelSteerResponse, error) {
 	c, rid, err := resolveSessionCapability[agentruntime.SteerCanceler](ctx, h, req.GetConversationId(), devicefp.Initiator(req.GetPeerFingerprint()))
+	// 一轮收场就离开会话表,没送达的插话却还在 backend 的队列里(故障收场时留给下一轮):
+	// 照最近那一轮的 runtime 去撤。走到 ErrNoActiveTurn 时归属已经验过。
+	if errors.Is(err, agentruntime.ErrNoActiveTurn) {
+		if origin := latestTurnOrigins.get(rid); origin != nil {
+			if canceler, ok := origin.rt.(agentruntime.SteerCanceler); ok {
+				c, err = canceler, nil
+			}
+		}
+	}
 	if err != nil {
 		return nil, err
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -298,4 +299,54 @@ func TestRuntime_Steer_CancellableFollowsTheMessage(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, want, res.GetCancellable(), id)
 	}
+}
+
+// Given 一轮以故障收场、backend 的队列里还留着没送达的插话(下一轮照常带上), When 用户
+// 领回原文、界面随之撤回, Then 撤得掉 —— 这一轮已经不在会话表里,但那份队列还在。
+func TestRuntime_CancelSteer_GivenTheTurnAlreadyEnded_ThenItStillReachesTheQueue(t *testing.T) {
+	turns := newScriptedTurns(1)
+	turns.turns[0].result.StopErr = errors.New("upstream exploded")
+	rt := &fullRT{
+		runFn:         turns.run,
+		cancelSteerFn: func(_ int64, id string) ([]string, error) { return []string{id}, nil },
+	}
+	ctx, notif, _, h := setupRuntimeTestWithSessions(t, rt)
+	cid := convID(89)
+	runWithRT(t, h, ctx, cid)
+	close(turns.turns[0].events)
+	waitDone(t, notif, wire.NotifyRunResultDone, 1, "the turn to end")
+
+	res, err := h.CancelSteer(ctx, &agentrewire.RuntimeCancelSteerRequest{ConversationId: cid, QueuedId: "q1"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"q1"}, res.GetRemoved())
+
+	_, err = h.CancelSteer(ctx, &agentrewire.RuntimeCancelSteerRequest{ConversationId: convID(90), QueuedId: "q1"})
+	assert.ErrorIs(t, err, agentruntime.ErrNoActiveTurn, "a conversation that never ran here has no queue")
+}
+
+// Pi 的 generation 同样在收场时离开会话表,它扣着的插话也撤得掉。
+func TestRuntime_CancelSteer_GivenAPiTurnAlreadyEnded_ThenItStillReachesTheQueue(t *testing.T) {
+	rt := &cancelablePiRT{leftoverPiRT: leftoverPiRT{
+		scriptedPreparedPiRT: newScriptedPreparedPiRT("pi-1"),
+		drain:                drainBatches(),
+	}}
+	ctx, notif, _, h := setupRuntimeTestWithSessions(t, rt)
+	cid := convID(91)
+	startPiTurn(t, h, cid, "generation-91")
+	rt.prepared[0].result.StopErr = errors.New("pi exploded")
+	rt.prepared[0].finish()
+	waitDone(t, notif, wire.NotifyRunResultDone, 1, "the turn to end")
+
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		res, err := h.CancelSteer(ctx, &agentrewire.RuntimeCancelSteerRequest{ConversationId: cid, QueuedId: "q1"})
+		if assert.NoError(c, err) {
+			assert.Equal(c, []string{"q1"}, res.GetRemoved())
+		}
+	}, 2*time.Second, 5*time.Millisecond)
+}
+
+type cancelablePiRT struct{ leftoverPiRT }
+
+func (*cancelablePiRT) CancelSteer(_ context.Context, _ int64, id string) ([]string, error) {
+	return []string{id}, nil
 }
