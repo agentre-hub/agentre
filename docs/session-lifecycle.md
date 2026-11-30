@@ -70,7 +70,7 @@ Replayed content has no live turn to flow into after a restart, so `remote.Runti
 
 When a runtime has its own provider-side session identity, the AgentRE `chat_sessions` row remains the UI/history source of truth and stores only the provider mapping in `ProviderSessionID`. A runtime must not replace AgentRE message history with provider history during ordinary resume.
 
-The OpenClaw backend uses the deterministic key `agentre:<engineProfileID>:<chatSessionID>` (the engine profile the session is pinned to) when `ProviderSessionID` is empty, returns that key through `RunResult.ProviderSessionID`, and reuses the persisted value on later turns. Reconnect reconciles the active Gateway run; it does not import or overwrite chat history.
+The OpenClaw backend uses the deterministic key `agentre:<conversation id>` (the conversation's global identity) when `ProviderSessionID` is empty, returns the Gateway-canonical key through `RunResult.ProviderSessionID`, and reuses a persisted value as is on later turns (including a key saved by an earlier format). A new session without a conversation id is refused rather than falling back to local engine-profile/session ids. Reconnect reconciles the active Gateway run; it does not import or overwrite chat history.
 
 ## Memory Snapshot
 

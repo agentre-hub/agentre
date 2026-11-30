@@ -62,7 +62,7 @@ func TestRun_ApprovalListErrorDoesNotAbortTurn(t *testing.T) {
 			case "agent":
 				return map[string]any{
 					"type": "res", "id": req.ID, "ok": true,
-					"payload": map[string]any{"runId": "run-1", "status": "accepted", "sessionKey": "agent:main:agentre:7:1"},
+					"payload": map[string]any{"runId": "run-1", "status": "accepted", "sessionKey": runtimeAdoptedSessionKey(1)},
 				}
 			default:
 				return map[string]any{"type": "res", "id": req.ID, "ok": true, "payload": map[string]any{}}
@@ -72,13 +72,13 @@ func TestRun_ApprovalListErrorDoesNotAbortTurn(t *testing.T) {
 
 	rt := New(runtimeResolver(t, gatewayURL))
 	events, result, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		SessionID: 1, Backend: startupBackend(), EngineProfileID: 7, UserText: "hello",
+		SessionID: 1, ConversationID: runtimeConversationID(1), Backend: startupBackend(), EngineProfileID: 7, UserText: "hello",
 	})
 
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.NotNil(t, events)
-	assert.Equal(t, "agentre:7:1", result.ProviderSessionID)
+	assert.Equal(t, runtimeSessionKey(1), result.ProviderSessionID)
 }
 
 // 用户在握手/开轮 RPC 还没回来时点停止:runtime 必须回 ErrAborted,让 chat_svc 走
@@ -98,7 +98,7 @@ func TestRun_CancelDuringStartupReturnsErrAborted(t *testing.T) {
 	}()
 
 	_, _, err := rt.Run(ctx, agentruntime.RunRequest{
-		SessionID: 2, Backend: startupBackend(), EngineProfileID: 7, UserText: "hello",
+		SessionID: 2, ConversationID: runtimeConversationID(2), Backend: startupBackend(), EngineProfileID: 7, UserText: "hello",
 	})
 
 	assert.True(t, errors.Is(err, agentruntime.ErrAborted), "want ErrAborted, got %v", err)
@@ -168,7 +168,7 @@ func TestReconcileApprovals_KeepsPendingUnlessGatewayConfirmsGone(t *testing.T) 
 				ctx:        context.Background(),
 				client:     client,
 				sessionID:  1,
-				sessionKey: "agent:main:agentre:7:1",
+				sessionKey: runtimeAdoptedSessionKey(1),
 				out:        make(chan agentruntime.Event, 8),
 				approvals:  map[string]*approvalState{},
 			}

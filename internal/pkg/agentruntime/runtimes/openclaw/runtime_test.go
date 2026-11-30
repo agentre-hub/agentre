@@ -201,8 +201,23 @@ func runtimeResolver(t *testing.T, gatewayURL string) ConfigResolver {
 	})
 }
 
-// runtimeEngineProfileID 是测试轮次钉住的引擎配置 id:请求的网关会话 key 由它推导。
+// runtimeEngineProfileID 是测试轮次钉住的引擎配置 id。
 const runtimeEngineProfileID int64 = 12
+
+// runtimeConversationID 给测试里的本地会话一个全局对话标识(UUID 形状)。
+func runtimeConversationID(sessionID int64) string {
+	return fmt.Sprintf("01900000-0000-7000-8000-%012d", sessionID)
+}
+
+// runtimeSessionKey 是本轮向网关请求的会话 key 形状。
+func runtimeSessionKey(sessionID int64) string {
+	return "agentre:" + runtimeConversationID(sessionID)
+}
+
+// runtimeAdoptedSessionKey 是网关规范化后的 key 形状(agent:<agentId>:<key>)。
+func runtimeAdoptedSessionKey(sessionID int64) string {
+	return "agent:main:" + runtimeSessionKey(sessionID)
+}
 
 // runtimeBackend 是引擎配置摊成的后端视图:与运行时实际收到的一样,没有后端 ID。
 func runtimeBackend() *agent_backend_entity.AgentBackend {
@@ -272,7 +287,7 @@ func TestRuntimeRunsSelfFingerprintBackendLocally(t *testing.T) {
 	selfBackend := runtimeBackend()
 	selfBackend.DeviceFingerprint = "sha256:self"
 	events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: selfBackend, EngineProfileID: runtimeEngineProfileID, SessionID: 44, UserText: "run locally",
+		Backend: selfBackend, EngineProfileID: runtimeEngineProfileID, SessionID: 44, ConversationID: runtimeConversationID(44), UserText: "run locally",
 	})
 	require.NoError(t, err, "self-fingerprint OpenClaw backend must dial the local gateway, not be rejected as remote")
 	_ = collectRuntimeEvents(t, events)
@@ -307,7 +322,7 @@ func TestRuntimeOmitsModelOverrideWithoutAdminScope(t *testing.T) {
 
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 44, UserText: "inherit the configured model",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 44, ConversationID: runtimeConversationID(44), UserText: "inherit the configured model",
 		})
 		require.NoError(t, err)
 		_ = collectRuntimeEvents(t, events)
@@ -320,7 +335,7 @@ func TestRuntimeOmitsModelOverrideWithoutAdminScope(t *testing.T) {
 
 func TestRuntimeAdoptsCanonicalSessionKeyFromAcceptedResponse(t *testing.T) {
 	t.Run("Given the Gateway canonicalizes a new session key, when accepted events arrive, then the canonical key is persisted and streamed", func(t *testing.T) {
-		const canonicalSessionKey = "agent:main:agentre:12:45"
+		canonicalSessionKey := runtimeAdoptedSessionKey(45)
 		gatewayURL := runtimeGateway(t, func(conn *websocket.Conn, connection int) {
 			runtimeHandshake(t, conn, connection)
 			request := runtimeReadTurnRequest(t, conn)
@@ -357,7 +372,7 @@ func TestRuntimeAdoptsCanonicalSessionKeyFromAcceptedResponse(t *testing.T) {
 		defer cancel()
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(ctx, agentruntime.RunRequest{
-			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 45, UserText: "canonicalize this session",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 45, ConversationID: runtimeConversationID(45), UserText: "canonicalize this session",
 		})
 		require.NoError(t, err)
 		assert.Equal(t, canonicalSessionKey, result.ProviderSessionID)
@@ -413,7 +428,7 @@ func TestRuntimeExecApprovalUsesGatewayDecisionsAndDoesNotFinishTheExec(t *testi
 
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 39, UserText: "run a command",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 39, ConversationID: runtimeConversationID(39), UserText: "run a command",
 	})
 	require.NoError(t, err)
 	<-approvalSent
@@ -463,7 +478,7 @@ func TestRuntimeExecApprovalTreatsExpiredAndRacingResolutionsAsIdempotentTermina
 					"request": map[string]any{
 						"command": "date", "allowedDecisions": []string{"deny"},
 						// 真实网关的审批记录一律用规范化 key。
-						"sessionKey": "agent:main:agentre:12:40",
+						"sessionKey": runtimeAdoptedSessionKey(40),
 					},
 				}},
 			})
@@ -478,7 +493,7 @@ func TestRuntimeExecApprovalTreatsExpiredAndRacingResolutionsAsIdempotentTermina
 			})
 		})
 		runtime := New(runtimeResolver(t, gatewayURL))
-		events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 40, UserText: "expired"})
+		events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 40, ConversationID: runtimeConversationID(40), UserText: "expired"})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)
 		require.Len(t, collected, 2)
@@ -517,7 +532,7 @@ func TestRuntimeExecApprovalTreatsExpiredAndRacingResolutionsAsIdempotentTermina
 			})
 		})
 		runtime := New(runtimeResolver(t, gatewayURL))
-		events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 41, UserText: "race"})
+		events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 41, ConversationID: runtimeConversationID(41), UserText: "race"})
 		require.NoError(t, err)
 		<-approvalSent
 		_, ok := (<-events).(agentruntime.ExecApprovalRequested)
@@ -559,7 +574,7 @@ func TestRuntimeExecApprovalExpiresWhileGatewayRemainsConnected(t *testing.T) {
 
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 43, UserText: "wait for approval expiry",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 43, ConversationID: runtimeConversationID(43), UserText: "wait for approval expiry",
 	})
 	require.NoError(t, err)
 	requested, ok := (<-events).(agentruntime.ExecApprovalRequested)
@@ -626,7 +641,7 @@ func TestRuntimeExecApprovalReconnectListRestoresPendingWithoutReplayingTurn(t *
 		})
 	})
 	runtime := New(runtimeResolver(t, gatewayURL))
-	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 42, UserText: "reconnect approval"})
+	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 42, ConversationID: runtimeConversationID(42), UserText: "reconnect approval"})
 	require.NoError(t, err)
 	collected := collectRuntimeEvents(t, events)
 	require.Len(t, collected, 3)
@@ -665,7 +680,7 @@ func TestRuntimeRunsEngineProfileViewWithoutBackendID(t *testing.T) {
 	}))
 
 	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: view, EngineProfileID: runtimeEngineProfileID, SessionID: 35, AgentID: 8, UserText: "hello",
+		Backend: view, EngineProfileID: runtimeEngineProfileID, SessionID: 35, ConversationID: runtimeConversationID(35), AgentID: 8, UserText: "hello",
 	})
 	require.NoError(t, err)
 	collectRuntimeEvents(t, events)
@@ -673,11 +688,11 @@ func TestRuntimeRunsEngineProfileViewWithoutBackendID(t *testing.T) {
 	assert.Equal(t, "profile-openclaw", resolved.SyncID)
 }
 
-// Given 一轮用的是引擎配置摊成的后端视图（ID 恒为零），且会话还没有持久化的网关会话 key，
-// When 同一个会话 id 分别钉在两份引擎配置上起轮，Then 请求的会话 key 按引擎配置 id 区分
-// （agentre:<engineProfileID>:<sessionID>），不会都落成 agentre:0:<sessionID> 撞进同一个
-// 网关会话。已有网关会话的会话不走这条推导：它们带着持久化的 provider_session_id 续上。
-func TestRuntimeDerivesSessionKeyFromEngineProfileID(t *testing.T) {
+// Given 一轮用的是引擎配置摊成的后端视图（ID 恒为零），且这条对话还没有保存的网关会话 key，
+// When 它分别钉在两份引擎配置上起轮，Then 请求的会话 key 只由对话的全局标识决定，
+// 本地引擎配置 id 不进入 key；已有网关会话的会话不走这条推导，带着持久化的
+// provider_session_id 续上。
+func TestRuntimeSessionKeyDoesNotDependOnEngineProfileID(t *testing.T) {
 	keys := make(chan string, 2)
 	gatewayURL := runtimeGateway(t, func(conn *websocket.Conn, connection int) {
 		runtimeHandshake(t, conn, connection)
@@ -695,14 +710,14 @@ func TestRuntimeDerivesSessionKeyFromEngineProfileID(t *testing.T) {
 		view.ID = 0
 		view.SyncID = fmt.Sprintf("profile-%d", profileID)
 		events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: view, EngineProfileID: profileID, SessionID: 35, AgentID: 8, UserText: "hello",
+			Backend: view, EngineProfileID: profileID, SessionID: 35, ConversationID: runtimeConversationID(35), AgentID: 8, UserText: "hello",
 		})
 		require.NoError(t, err)
 		collectRuntimeEvents(t, events)
 	}
 	// chat.send 带的是订阅应答里规范化后的 key(agent:<agentId>:<请求 key>)。
-	assert.Equal(t, "agent:main:agentre:21:35", <-keys)
-	assert.Equal(t, "agent:main:agentre:22:35", <-keys)
+	assert.Equal(t, runtimeAdoptedSessionKey(35), <-keys)
+	assert.Equal(t, runtimeAdoptedSessionKey(35), <-keys)
 }
 
 func TestRuntimeStreamsTurnAndCreatesStableSessionMapping(t *testing.T) {
@@ -733,13 +748,13 @@ func TestRuntimeStreamsTurnAndCreatesStableSessionMapping(t *testing.T) {
 
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 34, AgentID: 8, UserText: "hello",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 34, ConversationID: runtimeConversationID(34), AgentID: 8, UserText: "hello",
 	})
 	require.NoError(t, err)
 	collected := collectRuntimeEvents(t, events)
 
 	params := <-paramsSeen
-	assert.Equal(t, "agentre:12:34", params.SessionKey)
+	assert.Equal(t, runtimeSessionKey(34), params.SessionKey)
 	assert.Equal(t, "hello", params.Message)
 	assert.Equal(t, "main", params.AgentID)
 	assert.Equal(t, "anthropic/claude-sonnet-4-6", params.Model)
@@ -765,7 +780,7 @@ func TestRuntimeStreamsTurnAndCreatesStableSessionMapping(t *testing.T) {
 	assert.Equal(t, 13, usage.TotalInputTokens)
 	_, ok = collected[5].(agentruntime.Done)
 	assert.True(t, ok)
-	assert.Equal(t, "agentre:12:34", result.ProviderSessionID)
+	assert.Equal(t, runtimeSessionKey(34), result.ProviderSessionID)
 	assert.Equal(t, "anthropic/claude-sonnet-4-6", result.Model)
 	require.NotNil(t, result.Usage)
 	assert.Equal(t, 17, result.Usage.TotalTokens)
@@ -827,7 +842,7 @@ func TestRuntimeAbortIsIdempotentAndDistinctFromCompletion(t *testing.T) {
 	})
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 36, UserText: "long task",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 36, ConversationID: runtimeConversationID(36), UserText: "long task",
 	})
 	require.NoError(t, err)
 	_, abortErr := runtime.Abort(context.Background(), 36, 0)
@@ -882,7 +897,7 @@ func TestRuntimeReconcilesAfterDisconnectWithoutResubmittingUserMessage(t *testi
 	})
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 37, UserText: "submit once",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 37, ConversationID: runtimeConversationID(37), UserText: "submit once",
 	})
 	require.NoError(t, err)
 	collected := collectRuntimeEvents(t, events)
@@ -908,7 +923,7 @@ func TestRuntimeSurfacesTerminalGatewayError(t *testing.T) {
 	})
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 38, UserText: "fail",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 38, ConversationID: runtimeConversationID(38), UserText: "fail",
 	})
 	require.NoError(t, err)
 	collected := collectRuntimeEvents(t, events)

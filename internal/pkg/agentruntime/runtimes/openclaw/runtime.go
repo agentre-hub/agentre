@@ -86,6 +86,17 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 	if req.SessionID <= 0 {
 		return nil, nil, fmt.Errorf("openclaw runtime: chat session ID is required")
 	}
+	// 已有网关会话的会话带着持久化的 key 续上,保存的值原样使用(规范形式、旧格式都
+	// 不转换)。新会话的 key 来自这条对话的全局身份:引擎配置 id 与会话 id 都是本地
+	// 编号,两台桌面端会重号,不能拿来命名网关会话。
+	sessionKey := strings.TrimSpace(req.ProviderSessionID)
+	if sessionKey == "" {
+		conversationID := strings.TrimSpace(req.ConversationID)
+		if conversationID == "" {
+			return nil, nil, fmt.Errorf("openclaw runtime: conversation id is required to create a session key")
+		}
+		sessionKey = "agentre:" + conversationID
+	}
 	r.resolverMu.RLock()
 	resolver := r.resolver
 	r.resolverMu.RUnlock()
@@ -140,13 +151,6 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 	default:
 	}
 
-	// 已有网关会话的会话带着持久化的 key 续上;只有头一轮才推导。推导用这一轮钉住的引擎
-	// 配置 id:引擎配置摊成的后端视图 ID 恒为零,按它推导会让同一会话 id 在不同配置上
-	// 撞成同一个 key。
-	sessionKey := strings.TrimSpace(req.ProviderSessionID)
-	if sessionKey == "" {
-		sessionKey = fmt.Sprintf("agentre:%d:%d", req.EngineProfileID, req.SessionID)
-	}
 	runID := uuid.NewString()
 	agentID := strings.TrimSpace(req.Backend.OpenClawAgentID)
 	// 开轮默认走 chat.send:网关只在这条路径上把「发起该轮的设备」记成审批 reviewer

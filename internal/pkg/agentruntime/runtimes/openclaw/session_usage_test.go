@@ -20,7 +20,7 @@ func realSessionDescribePayload(endedAt int64) map[string]any {
 	return map[string]any{
 		"session": map[string]any{
 			"endedAt":          endedAt,
-			"key":              "agent:main:agentre:12:70",
+			"key":              runtimeAdoptedSessionKey(70),
 			"inputTokens":      17399,
 			"outputTokens":     259,
 			"totalTokens":      27127,
@@ -72,7 +72,7 @@ func TestRunPublishesSessionUsageWhenGatewayOmitsUsageFrames(t *testing.T) {
 					Key string `json:"key"`
 				}
 				require.NoError(t, json.Unmarshal(req.Params, &describeParams))
-				assert.Equal(t, "agent:main:agentre:12:70", describeParams.Key)
+				assert.Equal(t, runtimeAdoptedSessionKey(70), describeParams.Key)
 				// 第一次是开轮基线(旧记录),收轮那次才是刷新后的。
 				endedAt := int64(1000)
 				if describeCalls.Add(1) >= 2 {
@@ -89,7 +89,7 @@ func TestRunPublishesSessionUsageWhenGatewayOmitsUsageFrames(t *testing.T) {
 		defer cancel()
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(ctx, agentruntime.RunRequest{
-			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 70, UserText: "how many tokens?",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 70, ConversationID: runtimeConversationID(70), UserText: "how many tokens?",
 		})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)
@@ -144,7 +144,7 @@ func TestRunSkipsSessionUsageWhenGatewayDoesNotAdvertiseIt(t *testing.T) {
 		defer cancel()
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(ctx, agentruntime.RunRequest{
-			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 71, UserText: "no describe here",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 71, ConversationID: runtimeConversationID(71), UserText: "no describe here",
 		})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)
@@ -195,7 +195,7 @@ func TestRunKeepsTurnHealthyWhenSessionDescribeFails(t *testing.T) {
 		defer cancel()
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(ctx, agentruntime.RunRequest{
-			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 72, UserText: "describe fails",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 72, ConversationID: runtimeConversationID(72), UserText: "describe fails",
 		})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)
@@ -228,12 +228,12 @@ func TestSessionUsageWaitsForFreshRecord(t *testing.T) {
 					return map[string]any{"type": "res", "id": req.ID, "ok": true, "payload": []any{}}
 				case "sessions.messages.subscribe":
 					return map[string]any{"type": "res", "id": req.ID, "ok": true,
-						"payload": map[string]any{"subscribed": true, "key": "agent:main:agentre:12:90"}}
+						"payload": map[string]any{"subscribed": true, "key": runtimeAdoptedSessionKey(90)}}
 				case "sessions.describe":
 					call := describeCalls.Add(1)
 					// 第 1 次是开轮基线,第 2 次仍是旧记录,第 3 次才刷新。
 					session := map[string]any{
-						"key": "agent:main:agentre:12:90", "endedAt": 1000,
+						"key": runtimeAdoptedSessionKey(90), "endedAt": 1000,
 						"inputTokens": 111, "outputTokens": 1,
 						"modelProvider": "huu", "model": "gpt-5.6-sol",
 					}
@@ -249,7 +249,7 @@ func TestSessionUsageWaitsForFreshRecord(t *testing.T) {
 					runtimeWrite(t, conn, map[string]any{
 						"type": "event", "event": "agent", "seq": 2,
 						"payload": map[string]any{
-							"runId": "run-fresh", "sessionKey": "agent:main:agentre:12:90",
+							"runId": "run-fresh", "sessionKey": runtimeAdoptedSessionKey(90),
 							"seq": 1, "stream": "lifecycle", "ts": 1,
 							"data": map[string]any{"phase": "end"},
 						},
@@ -264,7 +264,7 @@ func TestSessionUsageWaitsForFreshRecord(t *testing.T) {
 
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 90, UserText: "fresh usage please",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 90, ConversationID: runtimeConversationID(90), UserText: "fresh usage please",
 		})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)

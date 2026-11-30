@@ -77,7 +77,7 @@ func TestRuntimeQuestionBecomesCardAndAnswerSendsPerQuestionArrays(t *testing.T)
 		runID, sessionKey := startQuestionTurn(t, conn, connection)
 		runtimeWrite(t, conn, map[string]any{
 			"type": "event", "event": "question.requested", "seq": 2,
-			"payload": questionRecord("question-other-session", "agent:main:agentre:12:999",
+			"payload": questionRecord("question-other-session", runtimeAdoptedSessionKey(999),
 				map[string]any{"questionId": "x", "header": "X", "question": "Not ours?", "options": []any{}}),
 		})
 		runtimeWrite(t, conn, map[string]any{
@@ -115,7 +115,7 @@ func TestRuntimeQuestionBecomesCardAndAnswerSendsPerQuestionArrays(t *testing.T)
 
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 81, UserText: "deploy it",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 81, ConversationID: runtimeConversationID(81), UserText: "deploy it",
 	})
 	require.NoError(t, err)
 	<-questionSent
@@ -203,7 +203,7 @@ func TestRuntimeQuestionSkipSendsCancel(t *testing.T) {
 	})
 
 	runtime := New(runtimeResolver(t, gatewayURL))
-	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 82, UserText: "ask me"})
+	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 82, ConversationID: runtimeConversationID(82), UserText: "ask me"})
 	require.NoError(t, err)
 	<-questionSent
 	_, ok := nextRuntimeEvent(t, events).(agentruntime.UserAskRequest)
@@ -252,7 +252,7 @@ func TestRuntimeQuestionWithdrawnExpiredAnsweredElsewhereAndTurnEnd(t *testing.T
 	})
 
 	runtime := New(runtimeResolver(t, gatewayURL))
-	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 83, UserText: "ask me"})
+	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 83, ConversationID: runtimeConversationID(83), UserText: "ask me"})
 	require.NoError(t, err)
 	<-questionsSent
 	for range 4 {
@@ -310,7 +310,7 @@ func TestRuntimeQuestionAnswerRacingGatewayTerminalConverges(t *testing.T) {
 	})
 
 	runtime := New(runtimeResolver(t, gatewayURL))
-	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 84, UserText: "ask me"})
+	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 84, ConversationID: runtimeConversationID(84), UserText: "ask me"})
 	require.NoError(t, err)
 	<-questionSent
 	_, ok := nextRuntimeEvent(t, events).(agentruntime.UserAskRequest)
@@ -355,7 +355,7 @@ func TestRuntimeReconnectReconcilesQuestions(t *testing.T) {
 			"payload": map[string]any{"questions": []any{
 				questionRecord("question-restored", sessionKey,
 					map[string]any{"questionId": "why", "header": "Why", "question": "Why?", "options": []any{}}),
-				questionRecord("question-foreign", "agent:main:agentre:12:999",
+				questionRecord("question-foreign", runtimeAdoptedSessionKey(999),
 					map[string]any{"questionId": "why", "header": "Why", "question": "Why?", "options": []any{}}),
 			}},
 		})
@@ -374,7 +374,7 @@ func TestRuntimeReconnectReconcilesQuestions(t *testing.T) {
 	})
 
 	runtime := New(runtimeResolver(t, gatewayURL))
-	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 85, UserText: "reconnect questions"})
+	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 85, ConversationID: runtimeConversationID(85), UserText: "reconnect questions"})
 	require.NoError(t, err)
 	collected := collectRuntimeEvents(t, events)
 	require.Len(t, collected, 5)

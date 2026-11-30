@@ -40,7 +40,7 @@ func TestRunStartsTurnThroughChatSend(t *testing.T) {
 			runtimeWrite(t, conn, map[string]any{
 				"type": "event", "event": "agent", "seq": 2,
 				"payload": map[string]any{
-					"runId": "run-chat-send", "sessionKey": "agent:main:agentre:12:80",
+					"runId": "run-chat-send", "sessionKey": runtimeAdoptedSessionKey(80),
 					"seq": 1, "stream": "lifecycle", "ts": 1,
 					"data": map[string]any{"phase": "end"},
 				},
@@ -55,7 +55,7 @@ func TestRunStartsTurnThroughChatSend(t *testing.T) {
 
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 80, UserText: "start me through chat.send",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 80, ConversationID: runtimeConversationID(80), UserText: "start me through chat.send",
 		})
 		require.NoError(t, err)
 		_ = collectRuntimeEvents(t, events)
@@ -67,12 +67,12 @@ func TestRunStartsTurnThroughChatSend(t *testing.T) {
 		assert.Equal(t, "start me through chat.send", params.Message)
 		// 订阅应答里的规范化 key 直接用于 chat.send:带 agentId 时非规范 key 会被
 		// 网关判成冲突(agentId "main" does not match session key ...)。
-		assert.Equal(t, "agent:main:agentre:12:80", params.SessionKey)
+		assert.Equal(t, runtimeAdoptedSessionKey(80), params.SessionKey)
 		assert.Equal(t, "main", params.AgentID)
 		assert.False(t, params.Deliver)
 		assert.NotEmpty(t, params.IdempotencyKey)
 		assert.Empty(t, params.Model, "chat.send has no model parameter")
-		assert.Equal(t, "agent:main:agentre:12:80", result.ProviderSessionID)
+		assert.Equal(t, runtimeAdoptedSessionKey(80), result.ProviderSessionID)
 	})
 
 	// chat.send 的应答只有 {runId,status},不像 agent 会回 sessionKey —— 规范化后的
@@ -88,7 +88,7 @@ func TestRunStartsTurnThroughChatSend(t *testing.T) {
 			runtimeWrite(t, conn, map[string]any{
 				"type": "event", "event": "agent", "seq": 2,
 				"payload": map[string]any{
-					"runId": "run-adopt", "sessionKey": "agent:main:agentre:12:81",
+					"runId": "run-adopt", "sessionKey": runtimeAdoptedSessionKey(81),
 					"seq": 1, "stream": "assistant", "ts": 1,
 					"data": map[string]any{"text": "adopted", "delta": "adopted"},
 				},
@@ -96,7 +96,7 @@ func TestRunStartsTurnThroughChatSend(t *testing.T) {
 			runtimeWrite(t, conn, map[string]any{
 				"type": "event", "event": "agent", "seq": 3,
 				"payload": map[string]any{
-					"runId": "run-adopt", "sessionKey": "agent:main:agentre:12:81",
+					"runId": "run-adopt", "sessionKey": runtimeAdoptedSessionKey(81),
 					"seq": 2, "stream": "lifecycle", "ts": 2,
 					"data": map[string]any{"phase": "end"},
 				},
@@ -111,7 +111,7 @@ func TestRunStartsTurnThroughChatSend(t *testing.T) {
 
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 81, UserText: "adopt the canonical key",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 81, ConversationID: runtimeConversationID(81), UserText: "adopt the canonical key",
 		})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)
@@ -120,7 +120,7 @@ func TestRunStartsTurnThroughChatSend(t *testing.T) {
 		delta, ok := collected[0].(agentruntime.TextDelta)
 		require.True(t, ok, "want the assistant delta to survive the unknown canonical key, got %#v", collected[0])
 		assert.Equal(t, "adopted", delta.Text)
-		assert.Equal(t, "agent:main:agentre:12:81", result.ProviderSessionID)
+		assert.Equal(t, runtimeAdoptedSessionKey(81), result.ProviderSessionID)
 	})
 
 	// 审批事件可能先于任何 agent/chat 帧到达 —— 那时 canonical key 还没认领,
@@ -138,7 +138,7 @@ func TestRunStartsTurnThroughChatSend(t *testing.T) {
 				"payload": map[string]any{
 					"id": "appr-early", "createdAtMs": 1, "expiresAtMs": 0,
 					"request": map[string]any{
-						"command": "echo hi", "sessionKey": "agent:main:agentre:12:82",
+						"command": "echo hi", "sessionKey": runtimeAdoptedSessionKey(82),
 						"agentId": "main", "allowedDecisions": []string{"allow-once", "deny"},
 					},
 				},
@@ -146,7 +146,7 @@ func TestRunStartsTurnThroughChatSend(t *testing.T) {
 			runtimeWrite(t, conn, map[string]any{
 				"type": "event", "event": "agent", "seq": 3,
 				"payload": map[string]any{
-					"runId": "run-approval-first", "sessionKey": "agent:main:agentre:12:82",
+					"runId": "run-approval-first", "sessionKey": runtimeAdoptedSessionKey(82),
 					"seq": 1, "stream": "lifecycle", "ts": 1,
 					"data": map[string]any{"phase": "end"},
 				},
@@ -161,7 +161,7 @@ func TestRunStartsTurnThroughChatSend(t *testing.T) {
 
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 82, UserText: "approval first",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 82, ConversationID: runtimeConversationID(82), UserText: "approval first",
 		})
 		require.NoError(t, err)
 		collected := collectRuntimeEvents(t, events)
@@ -188,12 +188,12 @@ func TestRunStartsTurnThroughChatSend(t *testing.T) {
 			seen <- request
 			runtimeWrite(t, conn, map[string]any{
 				"type": "res", "id": request.ID, "ok": true,
-				"payload": map[string]any{"runId": "run-admin", "status": "accepted", "sessionKey": "agent:main:agentre:12:83"},
+				"payload": map[string]any{"runId": "run-admin", "status": "accepted", "sessionKey": runtimeAdoptedSessionKey(83)},
 			})
 			runtimeWrite(t, conn, map[string]any{
 				"type": "event", "event": "agent", "seq": 2,
 				"payload": map[string]any{
-					"runId": "run-admin", "sessionKey": "agent:main:agentre:12:83",
+					"runId": "run-admin", "sessionKey": runtimeAdoptedSessionKey(83),
 					"seq": 1, "stream": "lifecycle", "ts": 1,
 					"data": map[string]any{"phase": "end"},
 				},
@@ -210,7 +210,7 @@ func TestRunStartsTurnThroughChatSend(t *testing.T) {
 		defer cancel()
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, result, err := runtime.Run(ctx, agentruntime.RunRequest{
-			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 83, UserText: "admin model override",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 83, ConversationID: runtimeConversationID(83), UserText: "admin model override",
 		})
 		require.NoError(t, err)
 		_ = collectRuntimeEvents(t, events)
@@ -242,7 +242,7 @@ func TestRunSubscribesBeforeChatSend(t *testing.T) {
 			subscribeParams <- subscribe.Params
 			runtimeWrite(t, conn, map[string]any{
 				"type": "res", "id": subscribe.ID, "ok": true,
-				"payload": map[string]any{"subscribed": true, "key": "agent:main:agentre:12:84"},
+				"payload": map[string]any{"subscribed": true, "key": runtimeAdoptedSessionKey(84)},
 			})
 			send := runtimeReadRequest(t, conn)
 			methods <- send.Method
@@ -254,7 +254,7 @@ func TestRunSubscribesBeforeChatSend(t *testing.T) {
 			runtimeWrite(t, conn, map[string]any{
 				"type": "event", "event": "agent", "seq": 2,
 				"payload": map[string]any{
-					"runId": "run-sub", "sessionKey": "agent:main:agentre:12:84",
+					"runId": "run-sub", "sessionKey": runtimeAdoptedSessionKey(84),
 					"seq": 1, "stream": "lifecycle", "ts": 1,
 					"data": map[string]any{"phase": "end"},
 				},
@@ -266,7 +266,7 @@ func TestRunSubscribesBeforeChatSend(t *testing.T) {
 
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 84, UserText: "subscribe first",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 84, ConversationID: runtimeConversationID(84), UserText: "subscribe first",
 		})
 		require.NoError(t, err)
 		_ = collectRuntimeEvents(t, events)
@@ -278,11 +278,11 @@ func TestRunSubscribesBeforeChatSend(t *testing.T) {
 			AgentID string `json:"agentId"`
 		}
 		require.NoError(t, json.Unmarshal(<-subscribeParams, &params))
-		assert.Equal(t, "agentre:12:84", params.Key)
+		assert.Equal(t, runtimeSessionKey(84), params.Key)
 		assert.Equal(t, "main", params.AgentID)
 		var send chatSendParams
 		require.NoError(t, json.Unmarshal(<-sendParams, &send))
-		assert.Equal(t, "agent:main:agentre:12:84", send.SessionKey,
+		assert.Equal(t, runtimeAdoptedSessionKey(84), send.SessionKey,
 			"chat.send 必须用订阅应答回报的规范化 key")
 	})
 
@@ -296,12 +296,12 @@ func TestRunSubscribesBeforeChatSend(t *testing.T) {
 			seen <- request
 			runtimeWrite(t, conn, map[string]any{
 				"type": "res", "id": request.ID, "ok": true,
-				"payload": map[string]any{"runId": "run-legacy", "status": "accepted", "sessionKey": "agent:main:agentre:12:85"},
+				"payload": map[string]any{"runId": "run-legacy", "status": "accepted", "sessionKey": runtimeAdoptedSessionKey(85)},
 			})
 			runtimeWrite(t, conn, map[string]any{
 				"type": "event", "event": "agent", "seq": 2,
 				"payload": map[string]any{
-					"runId": "run-legacy", "sessionKey": "agent:main:agentre:12:85",
+					"runId": "run-legacy", "sessionKey": runtimeAdoptedSessionKey(85),
 					"seq": 1, "stream": "lifecycle", "ts": 1,
 					"data": map[string]any{"phase": "end"},
 				},
@@ -313,7 +313,7 @@ func TestRunSubscribesBeforeChatSend(t *testing.T) {
 
 		runtime := New(runtimeResolver(t, gatewayURL))
 		events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 85, UserText: "legacy gateway",
+			Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 85, ConversationID: runtimeConversationID(85), UserText: "legacy gateway",
 		})
 		require.NoError(t, err)
 		_ = collectRuntimeEvents(t, events)
