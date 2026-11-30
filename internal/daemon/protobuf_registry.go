@@ -171,6 +171,12 @@ func (d *Daemon) registerProtobufMethods() {
 			if err := requireProtobufAuth(ctx); err != nil {
 				return nil, err
 			}
+			// 只能解除自己的配对;拒绝时配对与租约都不动。
+			if self := protorpc.ConnFromContext(ctx).Auth().DeviceFingerprint; self == "" || request.DeviceFingerprint != self {
+				logger.Ctx(ctx).Warn("daemon.authRevoke: refused, a device may only revoke its own pairing",
+					zap.String("peerFingerprint", self), zap.String("targetFingerprint", request.DeviceFingerprint))
+				return nil, protobufError(auth.ErrRevokeNotSelf)
+			}
 			err := d.auth.HandleRevoke(ctx, request.DeviceFingerprint)
 			// 配对没了:这台桌面端随各轮附带的租约立即作废,不论此刻被哪条会话进程持着。
 			// 先于错误返回:写盘失败时内存里的配对已经删了,租约不能比它活得久。
