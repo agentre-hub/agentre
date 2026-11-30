@@ -23,8 +23,11 @@ import { OrgDepartmentEngine } from "./org-department-engine";
 import type { DepartmentEngineWrite } from "./member-engine";
 import { writeFailureOf, type WriteFailure } from "./write-failure-line";
 
-/** 某个部门连同它所有后代部门的 id。 */
-function departmentSubtreeIds(
+/**
+ * 某个部门连同它所有后代部门的 id，按**原始**父链算，与后端级联删除会带走的一致：父链
+ * 成环时环上的其它部门也在内。显示用的 buildDepartmentTree 会断开环，数在这里就少了。
+ */
+export function departmentSubtreeIds(
   all: OrgDepartment[],
   rootId: number,
 ): Set<number> {

@@ -157,6 +157,29 @@ describe("buildOrgIndex 部门轴", () => {
 
     expect(model.topRows.map((r) => r.agent.name).sort()).toEqual(["L", "R"]);
   });
+
+  it("部门父链成环时每个部门只出现一次，环里的部门当根露出来", () => {
+    const cycle = [
+      dept({ id: 1, parentId: 2, sortOrder: 1 }),
+      dept({ id: 2, parentId: 1, sortOrder: 1 }),
+      dept({ id: 3, parentId: 1, sortOrder: 2 }),
+      dept({ id: 4 }),
+    ];
+
+    const model = buildOrgIndex({
+      agents: [ceo],
+      departments: cycle,
+      filters: EMPTY_FILTERS,
+    });
+
+    // 接在环上的 3 仍挂在 1 下面，与详情路径、记忆目录同一棵树。
+    expect(model.groups.map((g) => [g.department.id, g.depth])).toEqual([
+      [4, 0],
+      [1, 0],
+      [3, 1],
+      [2, 0],
+    ]);
+  });
 });
 
 describe("buildOrgIndex 筛选", () => {

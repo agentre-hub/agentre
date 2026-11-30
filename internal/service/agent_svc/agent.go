@@ -435,11 +435,17 @@ func hasAgentCycle(all []*agent_entity.Agent, startParentID, selfID int64) bool 
 	for _, a := range all {
 		index[a.ID] = a
 	}
+	// 现有数据里可能已经有环（同步来的），环又不经过 selfID：走到重复的就停。
+	seen := make(map[int64]struct{}, len(all))
 	cur := startParentID
 	for cur > 0 {
 		if cur == selfID {
 			return true
 		}
+		if _, ok := seen[cur]; ok {
+			return false
+		}
+		seen[cur] = struct{}{}
 		next, ok := index[cur]
 		if !ok {
 			return false

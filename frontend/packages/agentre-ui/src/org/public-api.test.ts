@@ -19,6 +19,9 @@ describe("组织索引与详情的对外契约", () => {
     const missing = [
       // 索引投影 + 落点判据（纯函数）
       "buildOrgIndex",
+      "buildDepartmentTree",
+      "departmentPath",
+      "departmentChainReaches",
       "buildOrgReportsToOptions",
       "resolveOrgReportTo",
       "isValidOrgDrop",

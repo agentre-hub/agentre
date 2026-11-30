@@ -7,7 +7,7 @@ import { FolderPlus, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router-dom";
 
-import { Button } from "@agentre-hub/agentre-ui";
+import { Button, buildDepartmentTree } from "@agentre-hub/agentre-ui";
 import { useChatAgents } from "@/hooks/use-chat-agents";
 import { readOrgLinkState } from "@/lib/agent-setup-link";
 import { useNewAgentIntentStore } from "@/stores/new-agent-intent-store";
@@ -120,7 +120,9 @@ export function OrgChartPage() {
   );
 
   const summaryText = React.useMemo(() => {
-    const top = departments.filter((d) => d.parentId === 0).length;
+    // 父链成环时没有 parentId == 0 的部门，顶层数也得按修好的树算，否则整页写着
+    // 「0 部门 · 6 子部门」。
+    const top = buildDepartmentTree(departments).roots.length;
     return t("org.chart.summary", {
       agents: agents.length,
       departments: top,

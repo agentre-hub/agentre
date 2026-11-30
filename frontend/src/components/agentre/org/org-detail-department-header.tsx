@@ -6,6 +6,8 @@ import {
   Button,
   IdentityFields,
   cn,
+  buildDepartmentTree,
+  departmentPath,
   type IdentityFieldsProps,
 } from "@agentre-hub/agentre-ui";
 
@@ -27,7 +29,8 @@ export function OrgDetailDepartmentHeader({
   onClose: () => void;
 }) {
   const { t } = useTranslation();
-  const path = buildPath(department, allDepartments);
+  // 部门父链可以成环（同步下来的脏数据），路径由 department-tree 统一修好再走。
+  const path = departmentPath(buildDepartmentTree(allDepartments), department);
 
   return (
     <header className="flex shrink-0 items-start gap-3 px-5 py-4">
@@ -86,15 +89,4 @@ export function OrgDetailDepartmentHeader({
       </div>
     </header>
   );
-}
-
-function buildPath(dept: OrgDepartment, all: OrgDepartment[]): OrgDepartment[] {
-  const byId = new Map(all.map((d) => [d.id, d]));
-  const out: OrgDepartment[] = [dept];
-  let cur: OrgDepartment | undefined = byId.get(dept.parentId);
-  while (cur) {
-    out.unshift(cur);
-    cur = byId.get(cur.parentId);
-  }
-  return out;
 }

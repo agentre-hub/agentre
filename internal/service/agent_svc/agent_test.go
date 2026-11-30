@@ -248,6 +248,10 @@ func TestHasAgentCycle(t *testing.T) {
 		{ID: 3, ParentAgentID: 2},
 	}
 	assert.False(t, hasAgentCycle(all, 0, 1))
+	// 现有数据里已经有环、又不经过要移动的那个：必须结束。
+	looped := []*agent_entity.Agent{{ID: 1, ParentAgentID: 2}, {ID: 2, ParentAgentID: 1}, {ID: 3, ParentAgentID: 1}}
+	assert.False(t, hasAgentCycle(looped, 1, 99))
+	assert.True(t, hasAgentCycle(looped, 3, 1))
 	assert.True(t, hasAgentCycle(all, 2, 1))
 	assert.True(t, hasAgentCycle(all, 3, 1))
 	assert.False(t, hasAgentCycle(all, 1, 3))

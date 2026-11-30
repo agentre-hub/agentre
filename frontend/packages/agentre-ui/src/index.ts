@@ -697,6 +697,12 @@ export type {
 // 组件」。所以进来的是**只吃 props** 的那一层：索引投影、落点判据、行与组头、
 // 归属下拉、工具清单、执行目标行。留在宿主的是取数、拖拽传感器与它们的 DnD 装配、
 // store，以及身份怎么画（头像 / 图标注册表，经 slot 注入）。
+export {
+  buildDepartmentTree,
+  departmentChainReaches,
+  departmentPath,
+} from "./org/department-tree";
+export type { DepartmentNode, DepartmentTree } from "./org/department-tree";
 export { buildOrgIndex, buildOrgReportsToOptions } from "./org/org-index-model";
 export type { OrgIndexGroup, OrgIndexRow } from "./org/org-index-model";
 export { resolveOrgReportTo } from "./org/reporting";

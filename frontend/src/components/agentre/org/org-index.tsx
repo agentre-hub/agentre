@@ -13,6 +13,7 @@ import {
   Input,
   buildOrgIndex,
   buildOrgReportsToOptions,
+  buildDepartmentTree,
   type OrgIndexGroup,
 } from "@agentre-hub/agentre-ui";
 
@@ -441,13 +442,14 @@ function ancestorsInIndex(
   model: ReturnType<typeof buildOrgIndex>,
   departments: OrgDepartment[],
 ): number[] | null {
-  const parentOf = new Map(departments.map((d) => [d.id, d.parentId]));
+  const tree = buildDepartmentTree(departments);
   const chainAbove = (departmentId: number) => {
+    // 树的上级链已经把环断开了，走到根就停。
     const out: number[] = [];
-    let parent = parentOf.get(departmentId) ?? 0;
-    while (parent > 0 && !out.includes(parent)) {
+    let parent = tree.parentOf.get(departmentId) ?? 0;
+    while (parent > 0) {
       out.push(parent);
-      parent = parentOf.get(parent) ?? 0;
+      parent = tree.parentOf.get(parent) ?? 0;
     }
     return out;
   };

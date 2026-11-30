@@ -7,6 +7,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
+  departmentChainReaches,
 } from "@agentre-hub/agentre-ui";
 
 import { AgentAvatar } from "../primitives";
@@ -37,10 +38,12 @@ export function OrgDetailDepartmentStructure({
   engineField?: React.ReactNode;
 }) {
   const { t } = useTranslation();
+  // 候选里去掉自己和「选上去就成环」的部门；判据走原始父链，所以现有环里的另一个
+  // 部门也不会被再选一次（后端同样会拒）。
   const parentOptions = allDepartments.filter(
     (d) =>
       d.id !== department.id &&
-      !isDescendant(d.id, department.id, allDepartments),
+      !departmentChainReaches(allDepartments, d.id, department.id),
   );
   const selectedParent =
     parentId > 0
@@ -195,18 +198,4 @@ function LeaderSelectPreview({ agent }: { agent: OrgAgent }) {
       <LeadBadge color={color} />
     </div>
   );
-}
-
-function isDescendant(
-  candidateId: number,
-  ancestorId: number,
-  all: OrgDepartment[],
-): boolean {
-  const byId = new Map(all.map((d) => [d.id, d]));
-  let cur: number | undefined = candidateId;
-  while (cur && cur > 0) {
-    if (cur === ancestorId) return true;
-    cur = byId.get(cur)?.parentId;
-  }
-  return false;
 }
