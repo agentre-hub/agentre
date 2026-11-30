@@ -302,7 +302,7 @@ async function startProjectSession(page: Page, repo: Repo) {
 }
 
 test.describe("right tool windows", () => {
-  test("Given a session in a git project, when the Changes and Directory tool windows are opened from the icon strip, then each renders its content", async ({ page }) => {
+  test("Given a session in a git project, when it opens with the default layout, then Changes and Directory are docked together with content and the icon strip hides and shows them", async ({ page }) => {
     const repo = makeRepo("open");
     await startProjectSession(page, repo);
     await send(page, `tool-window-open-${runID}`);
@@ -310,22 +310,27 @@ test.describe("right tool windows", () => {
 
     const strip = page.getByRole("toolbar", { name: "Tool windows" });
     const changesButton = strip.getByRole("button", { name: "Changes", exact: true });
-    await changesButton.click();
-    await expect(changesButton).toHaveAttribute("aria-pressed", "true");
-    // 「变更」只列 git 未提交；刚提交过的仓库是干净的。
-    await expect(
-      page.getByRole("region", { name: "Changes" }).getByText("The working tree is clean, nothing uncommitted"),
-    ).toBeVisible();
-
     const directoryButton = strip.getByRole("button", { name: "Directory", exact: true });
-    await directoryButton.click();
-    await expect(directoryButton).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("region", { name: "Directory" }).getByText(repo.fileName)).toBeVisible();
+    const changes = page.getByRole("region", { name: "Changes" });
+    const directory = page.getByRole("region", { name: "Directory" });
 
-    // 再点一次收起：图标条是显隐开关，不只是打开。
+    // 默认布局：不用点图标，右上「变更」与右下「目录」同时停靠显示。
+    await expect(changesButton).toHaveAttribute("aria-pressed", "true");
+    await expect(directoryButton).toHaveAttribute("aria-pressed", "true");
+    await expect(changes).toHaveAttribute("data-floating", "false");
+    await expect(directory).toHaveAttribute("data-floating", "false");
+    // 「变更」只列 git 未提交；刚提交过的仓库是干净的。
+    await expect(changes.getByText("The working tree is clean, nothing uncommitted")).toBeVisible();
+    await expect(directory.getByText(repo.fileName)).toBeVisible();
+
+    // 图标条是显隐开关：点一次收起目录（变更不受影响），再点一次重新显示内容。
     await directoryButton.click();
     await expect(directoryButton).toHaveAttribute("aria-pressed", "false");
-    await expect(page.getByRole("region", { name: "Directory" })).toHaveCount(0);
+    await expect(directory).toHaveCount(0);
+    await expect(changes).toBeVisible();
+    await directoryButton.click();
+    await expect(directoryButton).toHaveAttribute("aria-pressed", "true");
+    await expect(directory.getByText(repo.fileName)).toBeVisible();
   });
 
   test("Given a file link in an assistant reply, when it is clicked, then the file opens in the editor split next to the conversation", async ({ page }) => {

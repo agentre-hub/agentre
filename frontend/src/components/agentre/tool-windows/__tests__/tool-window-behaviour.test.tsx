@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@agentre-hub/agentre-ui";
 import {
   DEFAULT_DIVIDER_RATIOS,
+  DEFAULT_RIGHT_WIDTH,
   DEFAULT_TOOL_WINDOW_MODES,
   DEFAULT_TOOL_WINDOW_SLOTS,
   useToolWindowLayout,
@@ -116,10 +117,10 @@ describe("工具窗行为", () => {
       mode: { ...DEFAULT_TOOL_WINDOW_MODES },
       floatRect: {},
       ratios: { ...DEFAULT_DIVIDER_RATIOS },
+      rightWidth: DEFAULT_RIGHT_WIDTH,
       sessionListCollapsed: false,
       focusSnapshot: null,
       maximized: null,
-      narrowCollapsed: {},
     });
   });
 
@@ -370,150 +371,75 @@ describe("工具窗行为", () => {
     });
   });
 
-  describe("窄窗口", () => {
-    it("Given 可用宽度 1000px 且右上的大纲停靠显示、焦点在输入框里, When 工具窗区域出现（新建会话发出首条消息）, Then 没有工具窗盖在编辑区上方", () => {
+  describe("窄宽度下照常停靠（2026-11-28 去掉窄窗口规则）", () => {
+    function showBothRight() {
+      act(() => layout().show("directory"));
+    }
+
+    it("Given 可用宽度 1000px 且右上大纲、右下目录停靠显示, When 启动, Then 两个都停靠在右侧上下分屏、没有收起、没有盖在对话上", () => {
       stubWidth(1000);
-      const { rerender } = renderLayout({ hidden: true });
-      act(() => screen.getByRole("textbox", { name: "Message" }).focus());
+      showBothRight();
+      renderLayout();
 
-      rerender(layoutTree());
-
-      expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
-
+      const right = screen.getByRole("complementary", {
+        name: "Right tool windows",
+      });
+      for (const name of ["Outline", "Directory"]) {
+        const el = within(right).getByRole("region", { name });
+        expect(el).toHaveAttribute("data-floating", "false");
+        expect(el).toHaveAttribute("data-auto-hide", "false");
+        expect(stripButton(name)).toHaveAttribute("aria-pressed", "true");
+      }
       expect(
         within(screen.getByTestId("tool-window-overlay-layer")).queryByRole(
           "region",
         ),
       ).toBeNull();
-      expect(screen.queryByRole("region", { name: "Outline" })).toBeNull();
     });
 
-    it("Given 可用宽度 1000px, When 启动时右上的大纲是停靠显示, Then 它收起而不盖住对话，保存的显示状态与模式不变", () => {
-      stubWidth(1000);
-      renderLayout();
-
-      expect(screen.queryByRole("region", { name: "Outline" })).toBeNull();
-      expect(stripButton("Outline")).toHaveAttribute("aria-pressed", "false");
-      expect(layout().shown.rightTop).toBe("outline");
-      expect(layout().mode.outline).toBe("pinned");
-    });
-
-    it("Given 可用宽度 1000px 且大纲已收起, When 点图标条上的大纲, Then 它以浮动 + 失焦自动收起盖在对话上方并获得焦点", async () => {
+    it("Given 可用宽度 1000px 且右上右下都是「停靠·固定」, When 先点进大纲、再点进目录、再点编辑区, Then 两个都还在", async () => {
       const user = userEvent.setup();
       stubWidth(1000);
+      showBothRight();
       renderLayout();
 
-      await user.click(stripButton("Outline"));
-
-      const outline = region("Outline");
-      expect(outline).toHaveFocus();
-      expect(outline).toHaveAttribute("data-floating", "true");
-      expect(outline).toHaveAttribute("data-auto-hide", "true");
-      expect(stripButton("Outline")).toHaveAttribute("aria-pressed", "true");
-      expect(layout().mode.outline).toBe("pinned");
-    });
-
-    it("Given 可用宽度 1000px 且大纲已收起, When 按 ⌃1, Then 它盖上来并获得焦点", () => {
-      stubWidth(1000);
-      renderLayout();
-
-      fireEvent.keyDown(window, { key: "1", code: "Digit1", ctrlKey: true });
-
-      expect(region("Outline")).toHaveFocus();
-    });
-
-    it("Given 窄窗口下大纲盖在对话上方且有焦点, When 焦点移到编辑区, Then 它收起，保存的显示状态与模式不变", async () => {
-      const user = userEvent.setup();
-      stubWidth(1000);
-      renderLayout();
-      await user.click(stripButton("Outline"));
-
-      await user.click(screen.getByRole("button", { name: "editor action" }));
-
-      expect(screen.queryByRole("region", { name: "Outline" })).toBeNull();
-      expect(stripButton("Outline")).toHaveAttribute("aria-pressed", "false");
-      expect(layout().shown.rightTop).toBe("outline");
-      expect(layout().mode.outline).toBe("pinned");
-    });
-
-    it("Given 窄窗口下大纲盖在对话上方且有焦点, When 按 Esc, Then 焦点回到输入框、大纲随之收起", async () => {
-      const user = userEvent.setup();
-      stubWidth(1000);
-      renderLayout();
-      await user.click(stripButton("Outline"));
-
-      await user.keyboard("{Escape}");
-
-      expect(screen.getByRole("textbox", { name: "Message" })).toHaveFocus();
-      expect(screen.queryByRole("region", { name: "Outline" })).toBeNull();
-    });
-
-    it("Given 窄窗口下大纲被收起, When 窗口恢复到 1400px, Then 它照用户原来的样子停靠并显示", async () => {
-      const user = userEvent.setup();
-      vi.stubGlobal("ResizeObserver", undefined);
-      try {
-        stubWidth(1000);
-        renderLayout();
-        await user.click(stripButton("Outline"));
-        await user.click(screen.getByRole("button", { name: "editor action" }));
-        expect(screen.queryByRole("region", { name: "Outline" })).toBeNull();
-
-        stubWidth(1400);
-        act(() => {
-          window.dispatchEvent(new Event("resize"));
-        });
-
-        const outline = region("Outline");
-        expect(outline).toHaveAttribute("data-floating", "false");
-        expect(stripButton("Outline")).toHaveAttribute("aria-pressed", "true");
-        expect(layout().mode.outline).toBe("pinned");
-      } finally {
-        vi.unstubAllGlobals();
-      }
-    });
-
-    it("Given 可用宽度 1000px 且大纲是用户选的浮动, When 焦点移到编辑区, Then 浮动窗不收起", async () => {
-      const user = userEvent.setup();
-      stubWidth(1000);
-      act(() => layout().setMode("outline", "float"));
-      renderLayout();
-
-      expect(region("Outline")).toHaveAttribute("data-auto-hide", "false");
       await user.click(screen.getByRole("button", { name: "outline item" }));
+      await user.click(screen.getByRole("button", { name: "directory item" }));
       await user.click(screen.getByRole("button", { name: "editor action" }));
 
       expect(region("Outline")).toBeInTheDocument();
-      expect(layout().mode.outline).toBe("float");
+      expect(region("Directory")).toBeInTheDocument();
     });
 
-    it("Given 可用宽度 1400px, Then 大纲照常停靠", () => {
-      stubWidth(1400);
-      renderLayout();
-      expect(region("Outline")).toHaveAttribute("data-floating", "false");
-    });
-
-    it("Given 可用宽度 1000px, Then 底部槽位里的工具窗照常停靠", () => {
+    it("Given 可用宽度 1000px 且目录是「停靠·失焦自动收起」, When 焦点移到编辑区, Then 只有目录收起，固定的大纲留下", async () => {
+      const user = userEvent.setup();
       stubWidth(1000);
-      act(() => layout().show("terminal"));
+      showBothRight();
+      act(() => layout().setMode("directory", "autoHide"));
       renderLayout();
-      expect(region("Terminal")).toHaveAttribute("data-floating", "false");
+
+      await user.click(screen.getByRole("button", { name: "directory item" }));
+      await user.click(screen.getByRole("button", { name: "editor action" }));
+
+      expect(screen.queryByRole("region", { name: "Directory" })).toBeNull();
+      expect(region("Outline")).toHaveAttribute("data-floating", "false");
     });
   });
 
   describe("分隔条", () => {
-    it("Given 右侧有工具窗, When 聚焦编辑区与右侧之间的分隔条按 ⌃⇧←, Then 右侧变宽且比例记进布局", async () => {
+    it("Given 右侧有工具窗, When 聚焦编辑区与右侧之间的分隔条按 ⌃⇧←, Then 右侧变宽 16px 且记进布局", async () => {
       const user = userEvent.setup();
       renderLayout();
 
       const sep = screen.getByRole("separator", {
         name: "Resize right tool windows",
       });
-      expect(sep).toHaveAttribute("aria-valuenow", "25");
+      expect(sep).toHaveAttribute("aria-valuenow", "300");
       sep.focus();
       await user.keyboard("{Control>}{Shift>}{ArrowLeft}{/Shift}{/Control}");
 
-      expect(layout().ratios.right).toBeCloseTo(0.27);
-      expect(sep).toHaveAttribute("aria-valuenow", "27");
+      expect(layout().rightWidth).toBe(316);
+      expect(sep).toHaveAttribute("aria-valuenow", "316");
     });
 
     it("Given 右上右下都有工具窗, Then 两者之间有分隔条，⌃⇧↓ 让右上变高", async () => {
@@ -552,7 +478,7 @@ describe("工具窗行为", () => {
       expect(layout().ratios.bottomSplit).toBeCloseTo(0.52);
     });
 
-    it("Given 宽 1600px 的工具窗区域, When 把右侧分隔条拖到 x=1120, Then 右侧比例为 0.3", () => {
+    it("Given 宽 1600px 的工具窗区域, When 把右侧分隔条拖到 x=1120, Then 右侧列宽 480px", () => {
       stubWidth(1600);
       renderLayout();
 
@@ -563,7 +489,44 @@ describe("工具窗行为", () => {
       fireEvent.pointerMove(document, { pointerId: 1, clientX: 1120 });
       fireEvent.pointerUp(document, { pointerId: 1, clientX: 1120 });
 
-      expect(layout().ratios.right).toBeCloseTo(0.3);
+      expect(layout().rightWidth).toBe(480);
+    });
+
+    // 默认窗口 1024px 带会话列表时，工具窗区域约 610px：保存的 300px 实际只画得下
+    // 250px（对话保住 360px）。拖动与键盘都从看得见的宽度起算，没有按了不动的死区。
+    it("Given 区域宽 610px、列宽 300 被挤成 250, When 按一次 →, Then 立刻变窄到 234px；再按 ← 则变宽到 250px", () => {
+      stubWidth(610);
+      renderLayout();
+      const sep = screen.getByRole("separator", {
+        name: "Resize right tool windows",
+      });
+
+      fireEvent.keyDown(sep, { key: "ArrowRight" });
+      expect(layout().rightWidth).toBe(234);
+      fireEvent.keyDown(sep, { key: "ArrowLeft" });
+      expect(layout().rightWidth).toBe(250);
+    });
+
+    it("Given 已经挤到最宽, When 再按 ←, Then 不改写保存的 300px（窗口变宽后照旧恢复）", () => {
+      stubWidth(610);
+      renderLayout();
+      fireEvent.keyDown(
+        screen.getByRole("separator", { name: "Resize right tool windows" }),
+        { key: "ArrowLeft" },
+      );
+      expect(layout().rightWidth).toBe(300);
+    });
+
+    it("Given 区域宽 610px, When 把分隔条拖过对话的下限, Then 列宽停在 250px", () => {
+      stubWidth(610);
+      renderLayout();
+      const sep = screen.getByRole("separator", {
+        name: "Resize right tool windows",
+      });
+      fireEvent.pointerDown(sep, { button: 0, pointerId: 1, clientX: 360 });
+      fireEvent.pointerMove(document, { pointerId: 1, clientX: 100 });
+      fireEvent.pointerUp(document, { pointerId: 1, clientX: 100 });
+      expect(layout().rightWidth).toBe(250);
     });
   });
 
@@ -882,17 +845,6 @@ describe("工具窗行为", () => {
       act(() => layout().setMode("outline", "float"));
       renderLayout();
       const el = region("Outline");
-      expect(el).toHaveClass("shadow-overlay", "rounded-xl");
-      expect(el).not.toHaveClass("shadow-[var(--sheet-shadow)]");
-    });
-
-    it("Given 窄窗口里盖在对话上的大纲, Then 圆角与对话卡相同、保持浮层阴影、不用 --sheet-shadow", async () => {
-      const user = userEvent.setup();
-      stubWidth(1000);
-      renderLayout();
-      await user.click(stripButton("Outline"));
-      const el = region("Outline");
-      expect(el).toHaveAttribute("data-auto-hide", "true");
       expect(el).toHaveClass("shadow-overlay", "rounded-xl");
       expect(el).not.toHaveClass("shadow-[var(--sheet-shadow)]");
     });

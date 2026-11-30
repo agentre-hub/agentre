@@ -3,12 +3,15 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { useChatSidebarStore } from "../chat-sidebar-store";
 import {
   DEFAULT_DIVIDER_RATIOS,
+  DEFAULT_RIGHT_WIDTH,
   DEFAULT_TOOL_WINDOW_MODES,
   DEFAULT_TOOL_WINDOW_SLOTS,
   DIVIDER_LIMITS,
   MIN_FLOAT_SIZE,
+  RIGHT_WIDTH_LIMITS,
   TOOL_WINDOW_IDS,
   TOOL_WINDOW_LAYOUT_KEY,
+  fitRightWidth,
   resolvePresentation,
   selectRegionState,
   useToolWindowLayout,
@@ -51,6 +54,7 @@ function resetToDefaults() {
     mode: { ...DEFAULT_TOOL_WINDOW_MODES },
     floatRect: {},
     ratios: { ...DEFAULT_DIVIDER_RATIOS },
+    rightWidth: DEFAULT_RIGHT_WIDTH,
     sessionListCollapsed: false,
     focusSnapshot: null,
     regionMemory: {
@@ -60,7 +64,6 @@ function resetToDefaults() {
       bottomRight: null,
     },
     maximized: null,
-    narrowCollapsed: {},
   });
 }
 
@@ -93,7 +96,7 @@ describe("tool-window-layout-store", () => {
       expect(inBottomRight).toEqual([]);
     });
 
-    it("Given 全新安装（本机既没有布局也没有旧侧栏状态）, When 读回, Then 布局是默认值、只显示大纲", async () => {
+    it("Given 全新安装（本机既没有布局也没有旧侧栏状态）, When 读回, Then 布局是默认值、右上显示变更、右下显示目录", async () => {
       useToolWindowLayout.setState({
         shown: {
           rightTop: null,
@@ -107,7 +110,12 @@ describe("tool-window-layout-store", () => {
       expect(useToolWindowLayout.getState().slotOf).toEqual(
         DEFAULT_TOOL_WINDOW_SLOTS,
       );
-      expect(shownWindows()).toEqual(["outline"]);
+      expect(useToolWindowLayout.getState().shown).toEqual({
+        rightTop: "changes",
+        rightBottom: "directory",
+        bottomLeft: null,
+        bottomRight: null,
+      });
     });
   });
 
@@ -210,7 +218,7 @@ describe("tool-window-layout-store", () => {
       });
       await rehydrate();
       expect(useToolWindowLayout.getState().shown).toEqual({
-        rightTop: "outline",
+        rightTop: "changes",
         rightBottom: "directory",
         bottomLeft: null,
         bottomRight: null,
@@ -235,14 +243,15 @@ describe("tool-window-layout-store", () => {
 
     it("Given 已存布局缺了 shown 整项, When 读回, Then 显示状态回落到默认、槽位照用已存的", async () => {
       persistLayout({
-        slotOf: { ...DEFAULT_TOOL_WINDOW_SLOTS, outline: "rightBottom" },
+        slotOf: { ...DEFAULT_TOOL_WINDOW_SLOTS, changes: "rightBottom" },
       });
       await rehydrate();
       const { slotOf, shown } = useToolWindowLayout.getState();
-      expect(slotOf.outline).toBe("rightBottom");
-      // 默认显示的大纲已被挪走，右上的默认值与它住的槽位对不上 → 不显示。
+      expect(slotOf.changes).toBe("rightBottom");
+      // 默认显示的变更已被挪走，右上的默认值与它住的槽位对不上 → 不显示；
+      // 右下默认的目录仍住在右下 → 显示。
       expect(shown.rightTop).toBeNull();
-      expect(shown.rightBottom).toBeNull();
+      expect(shown.rightBottom).toBe("directory");
     });
 
     it("Given 已存值不是对象（被手改坏了）, When 读回, Then 整体回落到默认", async () => {
@@ -250,7 +259,7 @@ describe("tool-window-layout-store", () => {
       await rehydrate();
       const s = useToolWindowLayout.getState();
       expect(s.slotOf).toEqual(DEFAULT_TOOL_WINDOW_SLOTS);
-      expect(shownWindows()).toEqual(["outline"]);
+      expect(shownWindows()).toEqual(["changes", "directory"]);
     });
   });
 
@@ -344,39 +353,17 @@ describe("tool-window-layout-store", () => {
     });
   });
 
-  describe("窄窗口覆盖（不改写保存的模式）", () => {
-    it("Given 可用宽度不足, When 解析右侧槽位里停靠的工具窗, Then 以浮动 + 失焦自动收起呈现", () => {
-      expect(resolvePresentation("pinned", "rightTop", true)).toEqual({
-        floating: true,
-        autoHide: true,
-      });
-      expect(resolvePresentation("autoHide", "rightBottom", true)).toEqual({
-        floating: true,
-        autoHide: true,
-      });
-    });
-
-    it("Given 可用宽度不足, Then 底部槽位与浮动窗照旧", () => {
-      expect(resolvePresentation("pinned", "bottomLeft", true)).toEqual({
+  describe("呈现（不看窗口宽度）", () => {
+    it("Given 三种模式, Then 停靠·固定 不浮动不收起、停靠·失焦自动收起 只收起、浮动 只浮动", () => {
+      expect(resolvePresentation("pinned")).toEqual({
         floating: false,
         autoHide: false,
       });
-      expect(resolvePresentation("float", "rightTop", true)).toEqual({
-        floating: true,
-        autoHide: false,
-      });
-    });
-
-    it("Given 宽度足够, Then 三种模式按保存的呈现", () => {
-      expect(resolvePresentation("pinned", "rightTop", false)).toEqual({
-        floating: false,
-        autoHide: false,
-      });
-      expect(resolvePresentation("autoHide", "rightTop", false)).toEqual({
+      expect(resolvePresentation("autoHide")).toEqual({
         floating: false,
         autoHide: true,
       });
-      expect(resolvePresentation("float", "bottomLeft", false)).toEqual({
+      expect(resolvePresentation("float")).toEqual({
         floating: true,
         autoHide: false,
       });
@@ -442,19 +429,19 @@ describe("tool-window-layout-store", () => {
   });
 
   describe("分隔比例", () => {
-    it("Given 全新布局, Then 四条分隔条都是默认比例", () => {
+    it("Given 全新布局, Then 三条按比例的分隔条都是默认比例", () => {
       expect(useToolWindowLayout.getState().ratios).toEqual(
         DEFAULT_DIVIDER_RATIOS,
       );
     });
 
-    it("Given 拖动右侧分隔条, When 设比例, Then 只改这一条并写进本机布局", () => {
-      useToolWindowLayout.getState().setRatio("right", 0.4);
+    it("Given 拖动底部分隔条, When 设比例, Then 只改这一条并写进本机布局", () => {
+      useToolWindowLayout.getState().setRatio("bottom", 0.4);
       const { ratios } = useToolWindowLayout.getState();
-      expect(ratios.right).toBe(0.4);
-      expect(ratios.bottom).toBe(DEFAULT_DIVIDER_RATIOS.bottom);
+      expect(ratios.bottom).toBe(0.4);
+      expect(ratios.rightSplit).toBe(DEFAULT_DIVIDER_RATIOS.rightSplit);
       const raw = localStorage.getItem(TOOL_WINDOW_LAYOUT_KEY) ?? "";
-      expect(raw).toContain('"right":0.4');
+      expect(raw).toContain('"bottom":0.4');
     });
 
     it("Given 拖过了头, Then 比例收在这条分隔条的上下限内", () => {
@@ -463,6 +450,56 @@ describe("tool-window-layout-store", () => {
       const { ratios } = useToolWindowLayout.getState();
       expect(ratios.rightSplit).toBe(DIVIDER_LIMITS.rightSplit.max);
       expect(ratios.bottom).toBe(DIVIDER_LIMITS.bottom.min);
+    });
+  });
+
+  describe("右侧列宽（像素）", () => {
+    it("Given 全新布局, Then 右侧列宽 300px；改成 420 后写进本机布局", () => {
+      expect(DEFAULT_RIGHT_WIDTH).toBe(300);
+      expect(useToolWindowLayout.getState().rightWidth).toBe(300);
+      useToolWindowLayout.getState().setRightWidth(420);
+      expect(useToolWindowLayout.getState().rightWidth).toBe(420);
+      const raw = localStorage.getItem(TOOL_WINDOW_LAYOUT_KEY) ?? "";
+      expect(raw).toContain('"rightWidth":420');
+    });
+
+    it("Given 设得过小或过大, Then 收在上下限内", () => {
+      useToolWindowLayout.getState().setRightWidth(10);
+      expect(useToolWindowLayout.getState().rightWidth).toBe(
+        RIGHT_WIDTH_LIMITS.min,
+      );
+      useToolWindowLayout.getState().setRightWidth(99999);
+      expect(useToolWindowLayout.getState().rightWidth).toBe(
+        RIGHT_WIDTH_LIMITS.max,
+      );
+    });
+
+    it.each([
+      ["放得下", 300, 1026, 300],
+      ["默认窗口带会话列表：先让右侧列变窄，对话保住 360px", 300, 610, 250],
+      ["再窄：右侧列停在下限 220px", 300, 446, 220],
+      ["还没布局（宽 0）：按保存的宽度", 300, 0, 300],
+    ])("Given %s, Then 实际列宽正确", (_name, saved, area, expected) => {
+      expect(fitRightWidth(saved, area)).toBe(expected);
+    });
+
+    it.each([["wide"], [5], [99999], [null]])(
+      "Given 读回的列宽是 %s, Then 回落到默认",
+      async (rightWidth) => {
+        persistLayout({ rightWidth });
+        await rehydrate();
+        expect(useToolWindowLayout.getState().rightWidth).toBe(
+          DEFAULT_RIGHT_WIDTH,
+        );
+      },
+    );
+
+    it("Given 已存列宽 420 与旧版的右侧比例, When 读回, Then 用 420、旧比例丢弃", async () => {
+      persistLayout({ rightWidth: 420, ratios: { right: 0.4 } });
+      await rehydrate();
+      const s = useToolWindowLayout.getState();
+      expect(s.rightWidth).toBe(420);
+      expect(s.ratios).toEqual(DEFAULT_DIVIDER_RATIOS);
     });
   });
 
@@ -491,22 +528,6 @@ describe("tool-window-layout-store", () => {
       expect(shownWindows()).toEqual([]);
       useToolWindowLayout.getState().toggleFocusMode();
       expect(shownWindows()).toEqual(["changes"]);
-    });
-
-    // 窄窗口下失焦收起的工具窗在保存的布局里仍是「显示」：专注把它藏起再恢复时，
-    // 恢复就是让它重新出现（与点图标显示同一口径），不能仍旧收着——否则两次按键都
-    // 看不到任何变化。
-    it("Given 窄窗口下大纲已失焦收起, When 进入专注再退出, Then 大纲重新出现（不再收着）", () => {
-      useToolWindowLayout.getState().collapseNarrow("outline");
-      expect(useToolWindowLayout.getState().narrowCollapsed.outline).toBe(true);
-
-      useToolWindowLayout.getState().toggleFocusMode();
-      useToolWindowLayout.getState().toggleFocusMode();
-
-      expect(shownWindows()).toEqual(["outline"]);
-      expect(
-        useToolWindowLayout.getState().narrowCollapsed.outline,
-      ).toBeUndefined();
     });
 
     it("Given 在专注里重启, When 读回后再按专注, Then 恢复进入专注之前的显示", async () => {
@@ -580,7 +601,8 @@ describe("tool-window-layout-store", () => {
       const s = useToolWindowLayout.getState();
       s.moveTo("outline", "bottomLeft");
       s.setMode("changes", "float");
-      s.setRatio("right", 0.5);
+      s.setRatio("bottom", 0.5);
+      s.setRightWidth(500);
       s.setFloatRect("changes", { x: 1, y: 2, width: 300, height: 300 });
       s.toggleSessionList();
 
@@ -589,8 +611,14 @@ describe("tool-window-layout-store", () => {
       expect(after.slotOf).toEqual(DEFAULT_TOOL_WINDOW_SLOTS);
       expect(after.mode).toEqual(DEFAULT_TOOL_WINDOW_MODES);
       expect(after.ratios).toEqual(DEFAULT_DIVIDER_RATIOS);
+      expect(after.rightWidth).toBe(DEFAULT_RIGHT_WIDTH);
       expect(after.floatRect).toEqual({});
-      expect(shownWindows()).toEqual(["outline"]);
+      expect(after.shown).toEqual({
+        rightTop: "changes",
+        rightBottom: "directory",
+        bottomLeft: null,
+        bottomRight: null,
+      });
       expect(after.sessionListCollapsed).toBe(true);
     });
   });
@@ -701,7 +729,7 @@ describe("tool-window-layout-store", () => {
 
     it("Given 读数不变, Then 选择器返回同一个对象（直接给 useStore 用不会反复渲染）", () => {
       const a = regionState("right");
-      useToolWindowLayout.getState().setRatio("right", 0.4);
+      useToolWindowLayout.getState().setRightWidth(420);
       expect(regionState("right")).toBe(a);
     });
 
@@ -764,33 +792,7 @@ describe("tool-window-layout-store", () => {
 
       useToolWindowLayout.getState().toggleRegion("right");
       useToolWindowLayout.getState().toggleRegion("right");
-      expect(shownWindows()).toEqual(["outline"]);
-    });
-
-    it("Given 窄窗口规则把右侧大纲收起了, Then 右侧读为未显示；When 点右侧, Then 按窄窗口规则重新盖上来并拿焦点，保存的布局不变", () => {
-      useToolWindowLayout.getState().show("changes");
-      useToolWindowLayout.getState().collapseNarrow("changes");
-      expect(regionState("right").shown).toBe(false);
-
-      useToolWindowLayout.getState().toggleRegion("right");
-      const s = useToolWindowLayout.getState();
-      expect(s.narrowCollapsed).toEqual({});
-      expect(s.focusRequest).toBe("changes");
-      expect(s.shown.rightTop).toBe("changes");
-      expect(regionState("right").shown).toBe(true);
-    });
-
-    it("Given 窄窗口下右上盖着、右下被收起, Then 右侧读为显示；When 点右侧, Then 两个都隐藏并被记住", () => {
-      useToolWindowLayout.getState().show("directory");
-      useToolWindowLayout.getState().collapseNarrow("directory");
-      expect(regionState("right").shown).toBe(true);
-
-      useToolWindowLayout.getState().toggleRegion("right");
-      const s = useToolWindowLayout.getState();
-      expect(shownWindows()).toEqual([]);
-      expect(s.narrowCollapsed).toEqual({});
-      expect(s.regionMemory.rightTop).toBe("outline");
-      expect(s.regionMemory.rightBottom).toBe("directory");
+      expect(shownWindows()).toEqual(["changes", "directory"]);
     });
 
     it("Given 处于专注, Then 底部、右侧都读为未显示；When 点右侧, Then 与在图标条上打开工具窗相同：显示并退出专注", () => {
@@ -823,7 +825,7 @@ describe("tool-window-layout-store", () => {
           bottomRight: null,
         },
         mode: { ...DEFAULT_TOOL_WINDOW_MODES, directory: "autoHide" },
-        ratios: { right: 0.3, bottom: 0.4, rightSplit: 0.6, bottomSplit: 0.3 },
+        ratios: { bottom: 0.4, rightSplit: 0.6, bottomSplit: 0.3 },
         floatRect: { changes: { x: 10, y: 20, width: 300, height: 360 } },
         sessionListCollapsed: true,
       });
@@ -831,7 +833,6 @@ describe("tool-window-layout-store", () => {
       const s = useToolWindowLayout.getState();
       expect(s.mode.directory).toBe("autoHide");
       expect(s.ratios).toEqual({
-        right: 0.3,
         bottom: 0.4,
         rightSplit: 0.6,
         bottomSplit: 0.3,
@@ -856,13 +857,12 @@ describe("tool-window-layout-store", () => {
       expect(mode.directory).toBe("pinned");
     });
 
-    it("Given 一条比例越界、一条不是数字、一条缺失, When 读回, Then 只有这三条回落到默认", async () => {
+    it("Given 一条比例越界、一条不是数字, When 读回, Then 只有这两条回落到默认", async () => {
       persistLayout({
-        ratios: { right: 5, bottom: "wide", bottomSplit: 0.3 },
+        ratios: { rightSplit: 5, bottom: "wide", bottomSplit: 0.3 },
       });
       await rehydrate();
       expect(useToolWindowLayout.getState().ratios).toEqual({
-        right: DEFAULT_DIVIDER_RATIOS.right,
         bottom: DEFAULT_DIVIDER_RATIOS.bottom,
         rightSplit: DEFAULT_DIVIDER_RATIOS.rightSplit,
         bottomSplit: 0.3,
