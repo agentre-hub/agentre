@@ -170,6 +170,26 @@ describe("queued-messages-store", () => {
     ).toBeFalsy();
   });
 
+  it("Given dropped items, When the AI takes some of them after all, Then only the rest stay dropped", () => {
+    const store = useQueuedMessagesStore.getState();
+    store.append(1, { id: "a", text: "1", cancellable: true });
+    store.append(1, { id: "b", text: "2", cancellable: true });
+    store.markDropped(1);
+
+    store.consume(2, ["a"]);
+    expect(
+      useQueuedMessagesStore.getState().dropped?.items.map((q) => q.id),
+    ).toEqual(["a", "b"]);
+
+    store.consume(1, ["a"]);
+    expect(
+      useQueuedMessagesStore.getState().dropped?.items.map((q) => q.id),
+    ).toEqual(["b"]);
+
+    store.consume(1, ["b"]);
+    expect(useQueuedMessagesStore.getState().dropped).toBeNull();
+  });
+
   it("takeDroppedDraft / dismissDropped with nothing dropped are referential no-ops", () => {
     const before = useQueuedMessagesStore.getState().queuedBySession;
     expect(useQueuedMessagesStore.getState().takeDroppedDraft()).toBe("");

@@ -128,10 +128,6 @@ const EMPTY_PERMISSION_MODE_META = {
   order: [] as string[],
 };
 
-function dismissDroppedQueue() {
-  useQueuedMessagesStore.getState().dismissDropped();
-}
-
 // ── composer 的 props 身份 ───────────────────────────────────────────────────
 // ChatPanel 订阅本会话的流,随每个文字 delta 重渲染(转录区要它)。composer 是 memo
 // 的,只要递给它的 props 身份不变,它和里面的编辑器就不跟着重渲染。下面两个小工具
@@ -793,6 +789,7 @@ function ChatPanel({
     stopping,
     doCancelQueued,
     doWithdrawQueued,
+    doSettleDropped,
     handleCopyLaunchCommand,
     handleComposerSubmit,
   } = useChatActions({
@@ -859,10 +856,12 @@ function ChatPanel({
     (id: string) => void doWithdrawQueued(sessionId, id),
   );
   // 「恢复为草稿」：这一轮已经结束，文字交给输入框接住（接在现有草稿后面）。
-  const handleRestoreDropped = useLatestCallback(() => {
-    const draft = useQueuedMessagesStore.getState().takeDroppedDraft();
-    if (draft) composerRef.current?.appendDraft(draft);
-  });
+  const handleRestoreDropped = useLatestCallback(
+    () => void doSettleDropped(true),
+  );
+  const handleDiscardDropped = useLatestCallback(
+    () => void doSettleDropped(false),
+  );
   const composerEditing = activeEditing !== null;
   // 看板「开始会话」的种子：输入框预填一次（不发送），模型目标在生效后端落定后预选
   // 一次——后端落定前预选会被 pill 随后端类型变化的重置抹掉。
@@ -1023,7 +1022,7 @@ function ChatPanel({
           onClearAll={handleClearQueued}
           dropped={droppedItems}
           onRestoreDropped={handleRestoreDropped}
-          onDiscardDropped={dismissDroppedQueue}
+          onDiscardDropped={handleDiscardDropped}
         />
       </>
     ),
@@ -1032,6 +1031,7 @@ function ChatPanel({
       droppedItems,
       handleCancelQueued,
       handleClearQueued,
+      handleDiscardDropped,
       handleRestoreDropped,
       handleWithdrawQueued,
       queuedItems,

@@ -11,6 +11,19 @@ function isChatSteerNoActiveError(msg: string): boolean {
   );
 }
 
+// isNothingToWithdrawError 认「后端那边没有这一条可撤」的三种答复：已被取走或不存在、
+// 没有在跑的对话（进程已经收掉，队列随它作废）、后端不支持撤回（没有队列）。识别方式同上。
+function isNothingToWithdrawError(msg: string): boolean {
+  return (
+    isChatSteerNoActiveError(msg) ||
+    (["zh-CN", "en"] as const).some(
+      (lng) =>
+        msg.includes(i18n.t("chatPanel.errors.cancelNotFound", { lng })) ||
+        msg.includes(i18n.t("chatPanel.errors.cancelUnsupported", { lng })),
+    )
+  );
+}
+
 // isChatStopNoActiveError 同上：后端 ChatStopNoActive 错误码的中英文文案。
 // Stop 与 turn 自然完成发生 race 时（用户点击之后、后端已自清 activeCancels）
 // 会返这条；属于无害的「太晚了」，UI 不弹错。
@@ -61,6 +74,7 @@ export {
   isChatSteerNoActiveError,
   isChatStopNoActiveError,
   isExactCompactCommand,
+  isNothingToWithdrawError,
   isExactNewCommand,
   parseGoalCommand,
 };

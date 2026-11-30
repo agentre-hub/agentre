@@ -45,7 +45,8 @@ type State = {
 
 type Actions = {
   append: (sessionId: number, msg: QueuedMessage) => void;
-  // consume 移除指定 ids（不传则取出全部并清空）。返回被移除的条目（供 doCancelQueued 使用）。
+  // consume 移除指定 ids（不传则取出全部并清空），已经挪进 dropped 的也一并摘掉。
+  // 返回从队列里移除的条目（供 doCancelQueued 使用）。
   consume: (sessionId: number, ids?: string[]) => QueuedMessage[];
   // clear 清空指定 session 的所有排队条目。
   clear: (sessionId: number) => void;
@@ -63,6 +64,21 @@ type Actions = {
   // 测试隔离用，生产代码不该调。
   __reset: () => void;
 };
+
+/**
+ * 从「未送达」里摘掉已经有了着落的条目（摘空了就收起横幅）。后端那一份可能稍后才被
+ * AI 取走：这时还留在横幅上，恢复重发就成了两份。
+ */
+function withoutDropped(
+  dropped: DroppedQueue,
+  sessionId: number,
+  ids: ReadonlySet<string>,
+): DroppedQueue {
+  if (!dropped || dropped.sessionId !== sessionId) return dropped;
+  const items = dropped.items.filter((item) => !ids.has(item.id));
+  if (items.length === dropped.items.length) return dropped;
+  return items.length > 0 ? { ...dropped, items } : null;
+}
 
 /** 这条会话此刻的队列；没有就是空的那一份。 */
 function queueOf(state: State, sessionId: number): SteerQueueState {
@@ -128,6 +144,7 @@ export const useQueuedMessagesStore = create<State & Actions>((set, get) => ({
           ids.map((id) => ({ queuedId: id })),
         ),
       ),
+      dropped: withoutDropped(state.dropped, sessionId, idSet),
     }));
     return removed;
   },

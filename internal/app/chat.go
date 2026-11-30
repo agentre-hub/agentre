@@ -127,8 +127,8 @@ func (a *App) EnqueueChatMessage(req *chat_svc.EnqueueRequest) (*chat_svc.Enqueu
 }
 
 // CancelQueuedChatMessage 撤回 Enqueue 投递但尚未被 AI 消费的排队消息。
-// QueuedID 为空表示清空整条队列。codex 后端不支持撤回（turn/steer 一发即弃），
-// 返回 ChatCancelUnsupported。
+// QueuedID 为空表示清空整条队列。codex / pi 已经送进 CLI 的撤不回来，返回
+// ChatCancelNotFound；没有排队能力的后端返回 ChatCancelUnsupported。
 func (a *App) CancelQueuedChatMessage(req *chat_svc.CancelQueuedRequest) (*chat_svc.CancelQueuedResponse, error) {
 	return chat_svc.Chat().CancelQueued(a.ctx, req)
 }
