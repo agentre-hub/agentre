@@ -27,7 +27,7 @@ func TestEngineSnapshot_GivenAFullSnapshot_WhenEncoded_ThenItCarriesMetadataButN
 			ProviderKey: "pk-1", Name: "Anthropic", Type: "anthropic", BaseURL: "https://api.anthropic.com",
 			DefaultModelKey: "mk-1",
 			Models:          []syncwire.LLMProviderModel{{ModelKey: "mk-1", ModelID: "claude-opus", Name: "Opus", Enabled: true, ContextWindow: 200000}},
-			Reach:           &syncwire.LLMProviderReach{Mode: "devices", Devices: []string{"fp-a"}},
+			Reach:           syncwire.LLMProviderReach{Mode: "devices", Devices: []string{"fp-a"}},
 		}},
 		EngineProfiles: []syncwire.SnapshotEngineProfile{{
 			SyncID: "eng-1",

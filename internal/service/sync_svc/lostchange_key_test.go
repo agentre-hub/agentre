@@ -27,7 +27,7 @@ func llmProviderHarness(t *testing.T) (*harness, *fakeAdapter) {
 	providers := newFakeAdapter(syncwire.KindLLMProvider)
 	providers.rows["prov-1"] = "Mine"
 	providers.loadFn = func(syncID string) (*outbound, error) {
-		return &outbound{SyncID: syncID, UpdatedAt: 1, Payload: []byte(`{"name":"Mine","api_key":"sk-mine-secret"}`)}, nil
+		return &outbound{SyncID: syncID, UpdatedAt: 1, Payload: []byte(`{"name":"Mine","api_key":"sk-mine-secret","reach":{"mode":"any"}}`)}, nil
 	}
 	h.svc.adapters[syncwire.KindLLMProvider] = providers
 	return h, providers
@@ -86,7 +86,7 @@ func TestRestoreLostChange_GivenProviderRecordWithoutKey_ThenItKeepsTheCurrentKe
 	}
 	h.lost.rows = []*syncqueue_entity.LostChange{{
 		ID: 1, SyncAccountID: 7, EntityType: syncwire.KindLLMProvider, EntitySyncID: "prov-1",
-		Reason: syncqueue_entity.ReasonOverwritten, PayloadJSON: `{"name":"Theirs"}`,
+		Reason: syncqueue_entity.ReasonOverwritten, PayloadJSON: `{"name":"Theirs","reach":{"mode":"any"}}`,
 	}}
 
 	outcome, err := h.svc.RestoreLostChange(context.Background(), 1)

@@ -145,7 +145,7 @@ func TestStart_GivenDuplicateAndOutOfOrderSignals_PullsFromTheLocalCursor(t *tes
 	h := newHarness(t, true)
 	h.transport.pages = []*syncwire.PullPage{{
 		Items: []syncwire.PullItem{{
-			Kind: "project", SyncID: "p-1", Version: 11, Payload: []byte(`{"name":"A"}`),
+			Kind: "project", SyncID: "p-1", Version: 11, Payload: []byte(`{"name":"A","default_device_fingerprint":""}`),
 		}},
 		NextCursor: 11,
 	}}

@@ -139,7 +139,6 @@ func (issueAdapter) load(ctx context.Context, syncID string) (*outbound, error) 
 			engineSyncID = syncIDOf(profile.SyncMeta)
 		}
 	}
-	device := string(row.DeviceFingerprint)
 	payload, err := json.Marshal(syncwire.IssuePayload{
 		Title:               row.Title,
 		Description:         row.Body,
@@ -151,8 +150,7 @@ func (issueAdapter) load(ctx context.Context, syncID string) (*outbound, error) 
 		LLMProviderKey:      row.LLMProviderKey,
 		LLMModelKey:         row.LLMModelKey,
 		ClosedAt:            row.ClosedAt,
-		// 总是带上键（空串 = 不指定）：接收端据此区分「清除」与「旧版本不认识这个字段」。
-		DeviceFingerprint: &device,
+		DeviceFingerprint:   string(row.DeviceFingerprint),
 	})
 	if err != nil {
 		return nil, err
@@ -194,10 +192,7 @@ func (issueAdapter) apply(ctx context.Context, in *inbound, resolved map[string]
 	row.EngineProfileID = resolvedID(resolved,
 		ref{Kind: syncwire.KindEngineProfile, SyncID: p.EngineProfileSyncID})
 	row.LLMProviderKey, row.LLMModelKey = p.LLMProviderKey, p.LLMModelKey
-	// 键不在 = 对端是不认识指定设备的旧版本：保持本机已存的，不当成清除。
-	if p.DeviceFingerprint != nil {
-		row.DeviceFingerprint = devicefp.Carrier(*p.DeviceFingerprint)
-	}
+	row.DeviceFingerprint = devicefp.Carrier(p.DeviceFingerprint)
 	// 状态轴消失之后 state 只是 stage 的投影，两端各自推导即可，不进载荷。
 	row.State = issue_entity.StateOpen
 	if p.Stage == issue_entity.StageDone {

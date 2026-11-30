@@ -48,7 +48,7 @@ func (llmProviderAdapter) load(ctx context.Context, syncID string) (*outbound, e
 		})
 	}
 	reachMode, reachDevices := row.Reach()
-	reach := &syncwire.LLMProviderReach{Mode: reachMode}
+	reach := syncwire.LLMProviderReach{Mode: reachMode}
 	for _, d := range reachDevices {
 		reach.Devices = append(reach.Devices, string(d))
 	}
@@ -71,17 +71,14 @@ func (llmProviderAdapter) apply(ctx context.Context, in *inbound, _ map[string]i
 		return err
 	}
 	// 「谁能连到」先在内存里校验归一，过不了的载荷不落库；真正的写在 upsert 之后经
-	// 窄写口（UpsertFromSync 的整行写口跳过这两列）。键不在 = 旧版本对端，保持本机现状。
-	var reach *llm_provider_entity.LLMProvider
-	if payload.Reach != nil {
-		devices := make([]devicefp.Carrier, 0, len(payload.Reach.Devices))
-		for _, d := range payload.Reach.Devices {
-			devices = append(devices, devicefp.Carrier(d))
-		}
-		reach = &llm_provider_entity.LLMProvider{}
-		if err := reach.SetReach(ctx, payload.Reach.Mode, devices); err != nil {
-			return err
-		}
+	// 窄写口（UpsertFromSync 的整行写口跳过这两列）。
+	devices := make([]devicefp.Carrier, 0, len(payload.Reach.Devices))
+	for _, d := range payload.Reach.Devices {
+		devices = append(devices, devicefp.Carrier(d))
+	}
+	reach := &llm_provider_entity.LLMProvider{}
+	if err := reach.SetReach(ctx, payload.Reach.Mode, devices); err != nil {
+		return err
 	}
 	row := &llm_provider_entity.LLMProvider{
 		ProviderKey: in.SyncID, Name: payload.Name, Type: payload.Type, APIKey: payload.APIKey,
@@ -107,9 +104,6 @@ func (llmProviderAdapter) apply(ctx context.Context, in *inbound, _ map[string]i
 	}
 	if err := llm_provider_repo.LLMProvider().UpsertFromSync(ctx, row, models); err != nil {
 		return err
-	}
-	if reach == nil {
-		return nil
 	}
 	saved, err := llm_provider_repo.LLMProvider().FindByKey(ctx, in.SyncID)
 	if err != nil {

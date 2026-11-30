@@ -72,7 +72,7 @@ type SnapshotProvider struct {
 	BaseURL         string             `json:"base_url"`
 	DefaultModelKey string             `json:"default_model_key"`
 	Models          []LLMProviderModel `json:"models"`
-	Reach           *LLMProviderReach  `json:"reach,omitempty"`
+	Reach           LLMProviderReach   `json:"reach"`
 }
 
 // SnapshotEngineProfile 是一份引擎配置:同步标识加上 engine_profile 同步载荷的全部字段

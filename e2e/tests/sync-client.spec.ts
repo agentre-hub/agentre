@@ -81,7 +81,11 @@ test.describe.serial("sync client smoke", () => {
     expect(localPush.item.sync_id).not.toBe("");
     expect(localPush.item.base_version).toBe(0);
     expect(localPush.item.updated_at).toBeGreaterThan(0);
-    expect(localPush.item.payload).toMatchObject({ name: localName, sort_order: expect.any(Number) });
+    expect(localPush.item.payload).toMatchObject({
+      name: localName,
+      sort_order: expect.any(Number),
+      default_device_fingerprint: "",
+    });
     expect(localPush.item.payload).not.toHaveProperty("path");
 
     const remoteSyncID = `remote-project-${runID}`;
@@ -96,6 +100,7 @@ test.describe.serial("sync client smoke", () => {
           color: "agent-2",
           description: "remote peer",
           sort_order: 9,
+          default_device_fingerprint: "",
         },
       },
     ]);

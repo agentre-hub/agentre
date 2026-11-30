@@ -288,8 +288,7 @@ func TestAgentAdapter_LoadCarriesTheMemoryToggle(t *testing.T) {
 		require.NoError(t, err)
 		var p syncwire.AgentPayload
 		require.NoError(t, json.Unmarshal(out.Payload, &p))
-		require.NotNil(t, p.MemoryEnabled)
-		assert.Equal(t, enabled, *p.MemoryEnabled)
+		assert.Equal(t, enabled, p.MemoryEnabled)
 	}
 }
 
@@ -303,22 +302,19 @@ func TestAgentAdapter_ApplyUpdatesTheMemoryToggleOnAnExistingAgent(t *testing.T)
 				SyncMeta: syncmeta_entity.SyncMeta{SyncID: "agent-1"},
 			}
 			return true, nil
-		}).Times(2)
+		})
 	syncstate_repo.RegisterSyncState(state)
 	agents := mock_agent_repo.NewMockAgentRepo(ctrl)
-	var saved []*agent_entity.Agent
+	var saved *agent_entity.Agent
 	agents.EXPECT().UpdateRow(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, a *agent_entity.Agent) error { saved = append(saved, a); return nil }).Times(2)
+		func(_ context.Context, a *agent_entity.Agent) error { saved = a; return nil })
+	agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).Return(nil)
 	agent_repo.RegisterAgent(agents)
 
-	ad := &agentAdapter{}
-	require.NoError(t, ad.apply(context.Background(), &inbound{SyncID: "agent-1",
-		Payload: []byte(`{"name":"Ava","memory_enabled":false}`)}, map[string]int64{}))
-	assert.False(t, saved[0].MemoryEnabled)
-	// 旧版本对端的载荷没有这个键：保持本机现状，不当成「关」。
-	require.NoError(t, ad.apply(context.Background(), &inbound{SyncID: "agent-1",
-		Payload: []byte(`{"name":"Ava"}`)}, map[string]int64{}))
-	assert.True(t, saved[1].MemoryEnabled)
+	require.NoError(t, (&agentAdapter{}).apply(context.Background(), &inbound{SyncID: "agent-1",
+		Payload: []byte(`{"name":"Ava","memory_enabled":false,"engine":{"exec_constraint":{"mode":"any"}}}`)}, map[string]int64{}))
+	require.NotNil(t, saved)
+	assert.False(t, saved.MemoryEnabled)
 }
 
 // 新落地的 agent 关着记忆：gorm 对带 default:1 的 bool 零值会用库默认（开），所以创建后
@@ -332,10 +328,11 @@ func TestAgentAdapter_ApplyCreatesAnAgentWithMemoryOff(t *testing.T) {
 	agents.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, a *agent_entity.Agent) error { a.ID = 8; return nil })
 	agents.EXPECT().SetMemoryEnabled(gomock.Any(), int64(8), false).Return(nil)
+	agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).Return(nil)
 	agent_repo.RegisterAgent(agents)
 
 	require.NoError(t, (&agentAdapter{}).apply(context.Background(), &inbound{SyncID: "agent-1",
-		Payload: []byte(`{"name":"Ava","memory_enabled":false}`)}, map[string]int64{}))
+		Payload: []byte(`{"name":"Ava","memory_enabled":false,"engine":{"exec_constraint":{"mode":"any"}}}`)}, map[string]int64{}))
 }
 
 func mustJSON(t *testing.T, v any) []byte {

@@ -37,9 +37,9 @@ func TestPull_GivenOneRowFailsToApply_KeepsGoingAndAdvancesCursor(t *testing.T) 
 	}
 	h.transport.pages = []*syncwire.PullPage{{
 		Items: []syncwire.PullItem{
-			{Kind: "project", SyncID: "p-1", Version: 1, Payload: []byte(`{"name":"A"}`)},
-			{Kind: "project", SyncID: "p-poison", Version: 2, Payload: []byte(`{"name":"B"}`)},
-			{Kind: "project", SyncID: "p-2", Version: 3, Payload: []byte(`{"name":"C"}`)},
+			{Kind: "project", SyncID: "p-1", Version: 1, Payload: []byte(`{"name":"A","default_device_fingerprint":""}`)},
+			{Kind: "project", SyncID: "p-poison", Version: 2, Payload: []byte(`{"name":"B","default_device_fingerprint":""}`)},
+			{Kind: "project", SyncID: "p-2", Version: 3, Payload: []byte(`{"name":"C","default_device_fingerprint":""}`)},
 		},
 		NextCursor: 3,
 	}}
@@ -66,8 +66,8 @@ func TestReplayDeferred_GivenOneRowFails_StillReplaysTheRest(t *testing.T) {
 		return nil
 	}
 	for _, in := range []*inbound{
-		{Kind: "project", SyncID: "p-poison", Version: 1, Payload: json.RawMessage(`{"name":"B"}`)},
-		{Kind: "project", SyncID: "p-ok", Version: 2, Payload: json.RawMessage(`{"name":"C"}`)},
+		{Kind: "project", SyncID: "p-poison", Version: 1, Payload: json.RawMessage(`{"name":"B","default_device_fingerprint":""}`)},
+		{Kind: "project", SyncID: "p-ok", Version: 2, Payload: json.RawMessage(`{"name":"C","default_device_fingerprint":""}`)},
 	} {
 		body, err := json.Marshal(in)
 		require.NoError(t, err)
@@ -96,14 +96,14 @@ func TestReplayDeferred_GivenNewerVersionAlreadyApplied_DoesNotRegress(t *testin
 
 	// v5 到达时引用目标还没到 → 暂缓。
 	require.NoError(t, applyErr(h.svc.applyInbound(ctx, 7, &inbound{
-		Kind: "project", SyncID: "p-1", Version: 5, Payload: json.RawMessage(`{"name":"旧"}`),
+		Kind: "project", SyncID: "p-1", Version: 5, Payload: json.RawMessage(`{"name":"旧","default_device_fingerprint":""}`),
 	})))
 	require.Len(t, h.inbound.rows, 1)
 
 	// 随后 v9 落地（引用目标此时已到）。
 	h.state.ids["project:parent"] = 1
 	require.NoError(t, applyErr(h.svc.applyInbound(ctx, 7, &inbound{
-		Kind: "project", SyncID: "p-1", Version: 9, Payload: json.RawMessage(`{"name":"新"}`),
+		Kind: "project", SyncID: "p-1", Version: 9, Payload: json.RawMessage(`{"name":"新","default_device_fingerprint":""}`),
 	})))
 	require.Equal(t, "新", h.adapter.rows["p-1"])
 
@@ -128,7 +128,7 @@ func TestApplyInbound_GivenTombstoneAfterDeferredOlderVersion_DoesNotResurrect(t
 
 	// v5 到达时引用目标还没到 → 暂缓。
 	require.NoError(t, applyErr(h.svc.applyInbound(ctx, 7, &inbound{
-		Kind: "project", SyncID: "t-1", Version: 5, Payload: json.RawMessage(`{"name":"旧"}`),
+		Kind: "project", SyncID: "t-1", Version: 5, Payload: json.RawMessage(`{"name":"旧","default_device_fingerprint":""}`),
 	})))
 	require.Len(t, h.inbound.rows, 1)
 
@@ -186,7 +186,7 @@ func TestFlush_GivenResyncRequired_LostChangeKeepsTheContentTheUserPushed(t *tes
 	}
 	h.transport.pages = []*syncwire.PullPage{{
 		Items: []syncwire.PullItem{{
-			Kind: "project", SyncID: "p-old", Version: 9, Payload: []byte(`{"name":"别人那一版"}`),
+			Kind: "project", SyncID: "p-old", Version: 9, Payload: []byte(`{"name":"别人那一版","default_device_fingerprint":""}`),
 		}},
 		NextCursor: 9,
 	}, {NextCursor: 9}}
@@ -196,7 +196,7 @@ func TestFlush_GivenResyncRequired_LostChangeKeepsTheContentTheUserPushed(t *tes
 	})
 
 	require.Len(t, h.lost.rows, 1)
-	assert.JSONEq(t, `{"name":"我改的那一版"}`, h.lost.rows[0].PayloadJSON)
+	assert.JSONEq(t, `{"name":"我改的那一版","default_device_fingerprint":""}`, h.lost.rows[0].PayloadJSON)
 	assert.Equal(t, "别人那一版", h.adapter.rows["p-old"], "本地以快照为准")
 }
 
@@ -241,5 +241,5 @@ func TestFlush_GivenItemRejectedAsInvalid_DequeuesAndRecordsLostChange(t *testin
 	require.Len(t, h.lost.rows, 1)
 	assert.Equal(t, "p-1", h.lost.rows[0].EntitySyncID)
 	assert.Equal(t, syncqueue_entity.ReasonRejected, h.lost.rows[0].Reason)
-	assert.JSONEq(t, `{"name":"我的"}`, h.lost.rows[0].PayloadJSON)
+	assert.JSONEq(t, `{"name":"我的","default_device_fingerprint":""}`, h.lost.rows[0].PayloadJSON)
 }

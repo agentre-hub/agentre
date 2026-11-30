@@ -186,6 +186,7 @@ func TestAgentAdapter_ApplyFetchesAvatarWhenNotHeld(t *testing.T) {
 	var created *agent_entity.Agent
 	agents.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, a *agent_entity.Agent) error { created = a; return nil })
+	agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).Return(nil)
 	agent_repo.RegisterAgent(agents)
 
 	hash := avatarHash(testAvatarDataURL)
@@ -193,7 +194,7 @@ func TestAgentAdapter_ApplyFetchesAvatarWhenNotHeld(t *testing.T) {
 
 	err := (&agentAdapter{avatar: avatar}).apply(context.Background(), &inbound{
 		Kind: syncwire.KindAgent, SyncID: "agent-1", Version: 1,
-		Payload: []byte(`{"name":"Landed","avatar_hash":"` + hash + `"}`),
+		Payload: []byte(`{"name":"Landed","avatar_hash":"` + hash + `","memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`),
 	}, map[string]int64{})
 
 	require.NoError(t, err)
@@ -225,12 +226,13 @@ func TestAgentAdapter_ApplySkipsFetchWhenAlreadyHoldingSameHash(t *testing.T) {
 	var updated *agent_entity.Agent
 	agents.EXPECT().UpdateRow(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, a *agent_entity.Agent) error { updated = a; return nil })
+	agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).Return(nil)
 	agent_repo.RegisterAgent(agents)
 
 	avatar := &stubAvatarTransport{}
 	err := (&agentAdapter{avatar: avatar}).apply(context.Background(), &inbound{
 		Kind: syncwire.KindAgent, SyncID: "agent-1", Version: 2,
-		Payload: []byte(`{"name":"Renamed","avatar_hash":"` + hash + `"}`),
+		Payload: []byte(`{"name":"Renamed","avatar_hash":"` + hash + `","memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`),
 	}, map[string]int64{})
 
 	require.NoError(t, err)
@@ -251,6 +253,7 @@ func TestAgentAdapter_ApplyFallsBackToInitialsWhenFetchFails(t *testing.T) {
 	var created *agent_entity.Agent
 	agents.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, a *agent_entity.Agent) error { created = a; return nil })
+	agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).Return(nil)
 	agent_repo.RegisterAgent(agents)
 
 	hash := avatarHash(testAvatarDataURL)
@@ -258,7 +261,7 @@ func TestAgentAdapter_ApplyFallsBackToInitialsWhenFetchFails(t *testing.T) {
 
 	err := (&agentAdapter{avatar: avatar}).apply(context.Background(), &inbound{
 		Kind: syncwire.KindAgent, SyncID: "agent-1", Version: 1,
-		Payload: []byte(`{"name":"Landed","avatar_hash":"` + hash + `"}`),
+		Payload: []byte(`{"name":"Landed","avatar_hash":"` + hash + `","memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`),
 	}, map[string]int64{})
 
 	require.NoError(t, err, "取头像失败不该阻塞这个 Agent 落地")
@@ -283,6 +286,7 @@ func applyOntoExistingAgent(t *testing.T, existing *agent_entity.Agent, avatar a
 	var updated *agent_entity.Agent
 	agents.EXPECT().UpdateRow(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, a *agent_entity.Agent) error { updated = a; return nil })
+	agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).Return(nil)
 	agent_repo.RegisterAgent(agents)
 
 	require.NoError(t, (&agentAdapter{avatar: avatar}).apply(context.Background(), &inbound{
@@ -305,7 +309,7 @@ func TestAgentAdapter_ApplyGivenFetchFails_KeepsTheAvatarAlreadyHeld(t *testing.
 
 	updated := applyOntoExistingAgent(t, existing,
 		&stubAvatarTransport{getErr: errors.New("timeout")},
-		`{"name":"Ava","avatar_hash":"`+newHash+`"}`)
+		`{"name":"Ava","avatar_hash":"`+newHash+`","memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`)
 
 	assert.Equal(t, testAvatarDataURL, updated.AvatarDataURL,
 		"取不到新正文时保留本机已有的头像，而不是抹成空")
@@ -323,7 +327,7 @@ func TestAgentAdapter_ApplyGivenContentHashMismatch_RejectsTheContent(t *testing
 
 	updated := applyOntoExistingAgent(t, existing,
 		&stubAvatarTransport{getContent: "data:image/png;base64,ZXZpbA=="},
-		`{"name":"Ava","avatar_hash":"`+askedHash+`"}`)
+		`{"name":"Ava","avatar_hash":"`+askedHash+`","memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`)
 
 	assert.Empty(t, updated.AvatarDataURL, "正文哈希对不上就不落库")
 }
@@ -348,12 +352,13 @@ func TestAgentAdapter_ApplyClearsAvatarWhenHashEmpty(t *testing.T) {
 	var updated *agent_entity.Agent
 	agents.EXPECT().UpdateRow(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, a *agent_entity.Agent) error { updated = a; return nil })
+	agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).Return(nil)
 	agent_repo.RegisterAgent(agents)
 
 	avatar := &stubAvatarTransport{}
 	err := (&agentAdapter{avatar: avatar}).apply(context.Background(), &inbound{
 		Kind: syncwire.KindAgent, SyncID: "agent-1", Version: 2,
-		Payload: []byte(`{"name":"Renamed"}`),
+		Payload: []byte(`{"name":"Renamed","memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`),
 	}, map[string]int64{})
 
 	require.NoError(t, err)
@@ -375,12 +380,13 @@ func TestAgentAdapter_ApplyGivenNilAvatarTransport_FallsBackGracefully(t *testin
 	var created *agent_entity.Agent
 	agents.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, a *agent_entity.Agent) error { created = a; return nil })
+	agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).Return(nil)
 	agent_repo.RegisterAgent(agents)
 
 	hash := avatarHash(testAvatarDataURL)
 	err := (&agentAdapter{}).apply(context.Background(), &inbound{
 		Kind: syncwire.KindAgent, SyncID: "agent-1", Version: 1,
-		Payload: []byte(`{"name":"Landed","avatar_hash":"` + hash + `"}`),
+		Payload: []byte(`{"name":"Landed","avatar_hash":"` + hash + `","memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`),
 	}, map[string]int64{})
 
 	require.NoError(t, err)

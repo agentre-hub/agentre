@@ -15,6 +15,7 @@ import (
 	localsync "github.com/agentre-hub/agentre/internal/pkg/syncwire"
 	"github.com/agentre-hub/agentre/internal/repository/syncqueue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -305,6 +306,11 @@ func (s *service) land(ctx context.Context, accountID int64, in *inbound) (landi
 			return landingUnchanged, "", err
 		}
 		return landingApplied, "", s.saveInboundMeta(ctx, accountID, in)
+	}
+
+	// 必填字段与上行同一份规则：缺一个就不落库，走这一页的失败处理（暂缓 + 重试）。
+	if err := syncwire.RequirePayloadFields(in.Kind, in.Payload); err != nil {
+		return landingUnchanged, "", err
 	}
 
 	resolved, missing, err := resolveRefs(ctx, ad.refs(in))

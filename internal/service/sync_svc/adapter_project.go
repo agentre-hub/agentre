@@ -42,7 +42,6 @@ func (projectAdapter) load(ctx context.Context, syncID string) (*outbound, error
 			parentSyncID = syncIDOf(parent.SyncMeta)
 		}
 	}
-	defaultDevice := string(row.DefaultDeviceFingerprint)
 	payload, err := json.Marshal(syncwire.ProjectPayload{
 		Name:                     row.Name,
 		Icon:                     row.Icon,
@@ -50,7 +49,7 @@ func (projectAdapter) load(ctx context.Context, syncID string) (*outbound, error
 		Description:              row.Description,
 		ParentSyncID:             parentSyncID,
 		SortOrder:                row.SortOrder,
-		DefaultDeviceFingerprint: &defaultDevice,
+		DefaultDeviceFingerprint: string(row.DefaultDeviceFingerprint),
 	})
 	if err != nil {
 		return nil, err
@@ -93,11 +92,8 @@ func (projectAdapter) apply(ctx context.Context, in *inbound, resolved map[strin
 		// 已有的行：path / local_path_missing 是本机独有状态，一律不动。
 		return err
 	}
-	// 默认设备不在整行写口里：经窄写口落地。键不在 = 旧版本对端，保持本机现状。
-	if p.DefaultDeviceFingerprint != nil {
-		return project_repo.Project().SetDefaultDevice(ctx, row.ID, devicefp.Carrier(*p.DefaultDeviceFingerprint))
-	}
-	return nil
+	// 默认设备不在整行写口里：经窄写口落地。空串是明确的「没有默认设备」。
+	return project_repo.Project().SetDefaultDevice(ctx, row.ID, devicefp.Carrier(p.DefaultDeviceFingerprint))
 }
 
 func (projectAdapter) remove(ctx context.Context, in *inbound) error {

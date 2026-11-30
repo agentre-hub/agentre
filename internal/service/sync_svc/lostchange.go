@@ -8,6 +8,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/syncqueue_entity"
 	"github.com/agentre-hub/agentre/internal/repository/syncqueue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -216,6 +217,9 @@ func inboundOfLostChange(row *syncqueue_entity.LostChange, syncID string) *inbou
 // applyLocally 把一份留存的正文落成本地行。引用目标缺失时明确失败——恢复是一次
 // 用户主动的动作，不该悄悄变成一条暂缓落地的行。
 func (s *service) applyLocally(ctx context.Context, ad adapter, in *inbound) error {
+	if err := syncwire.RequirePayloadFields(in.Kind, in.Payload); err != nil {
+		return err
+	}
 	resolved, _, err := resolveRefs(ctx, ad.refs(in))
 	if err != nil {
 		return err

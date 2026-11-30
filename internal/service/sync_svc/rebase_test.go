@@ -103,7 +103,7 @@ func TestRebase_GivenSnapshotVersionsBelowLocalOnes_StillLands(t *testing.T) {
 	h.transport.pullErrs = []error{localsync.ErrCursorUnknown}
 	h.transport.pages = []*syncwire.PullPage{{
 		Items: []syncwire.PullItem{
-			{Kind: "project", SyncID: "p-1", Version: 3, Payload: []byte(`{"name":"新库这一份"}`)},
+			{Kind: "project", SyncID: "p-1", Version: 3, Payload: []byte(`{"name":"新库这一份","default_device_fingerprint":""}`)},
 		},
 		NextCursor: 3,
 	}, {NextCursor: 3}}
@@ -284,7 +284,7 @@ func TestSyncOnce_GivenTheCurrentAccountHasItsOwnSystemAgent_DoesNotClaimTheOldO
 	h.transport.pages = []*syncwire.PullPage{{
 		Items: []syncwire.PullItem{{
 			Kind: syncwire.KindAgent, SyncID: agent_entity.DefaultAgentSyncID,
-			Payload: []byte(`{"name":"新账号的 CEO 助手"}`), Version: 3, UpdatedAt: 1,
+			Payload: []byte(`{"name":"新账号的 CEO 助手","memory_enabled":false,"engine":{"exec_constraint":{"mode":"any"}}}`), Version: 3, UpdatedAt: 1,
 		}},
 		NextCursor: 3,
 	}}

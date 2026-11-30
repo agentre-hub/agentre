@@ -1,9 +1,11 @@
 package syncwire_test
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
@@ -57,7 +59,7 @@ func TestGuardPayload_RejectsCredentialsAndProviderRows(t *testing.T) {
 // provider 自己的 API Key 随账号同步，同一个键在别的任何 kind 上都是禁的；
 // engine_profile 的 cli_path 同理，那是本机路径。
 func TestGuardPayload_GivenProviderKind_AllowsAPIKey(t *testing.T) {
-	assert.NoError(t, syncwire.GuardPayload(syncwire.KindLLMProvider, []byte(`{"api_key":"sk-provider"}`)))
+	assert.NoError(t, syncwire.GuardPayload(syncwire.KindLLMProvider, []byte(`{"api_key":"sk-provider","reach":{"mode":"any"}}`)))
 	assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindEngineProfile, []byte(`{"cli_path":"/usr/local/bin/claude"}`)), syncwire.ErrPayloadCredential)
 }
 
@@ -123,7 +125,8 @@ func TestGuardPayload_GivenTheBoardPayloads_PassesEveryOne(t *testing.T) {
 		syncwire.KindLabel: `{"name":"bug","tone":"red","status":1}`,
 		syncwire.KindIssue: `{"title":"t","description":"d","stage":"doing","position":1.5,` +
 			`"project_sync_id":"p","agent_sync_id":"a","engine_profile_sync_id":"e",` +
-			`"llm_provider_key":"anthropic-main","llm_model_key":"opus","closed_at":0}`,
+			`"llm_provider_key":"anthropic-main","llm_model_key":"opus","closed_at":0,` +
+			`"device_fingerprint":""}`,
 		syncwire.KindIssueLabel: `{"issue_sync_id":"i","label_sync_id":"l"}`,
 	} {
 		assert.NoError(t, syncwire.GuardPayload(kind, []byte(payload)), kind)
@@ -159,11 +162,154 @@ func TestGuardPayload_GivenTheEngineAndDevicePayloads_PassesOnlyWithoutKeysOrLoc
 	assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindDevicePref, []byte(`{"api_key":"sk-x"}`)), syncwire.ErrPayloadCredential)
 
 	assert.NoError(t, syncwire.GuardPayload(syncwire.KindAgent,
-		[]byte(`{"engine":{"engine_profile_sync_id":"e","exec_constraint":{"mode":"devices","devices":["sha256:a"]}}}`)))
+		[]byte(`{"memory_enabled":false,"engine":{"engine_profile_sync_id":"e","exec_constraint":{"mode":"devices","devices":["sha256:a"]}}}`)))
 	assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindAgent,
-		[]byte(`{"engine":{"engine_profile_id":7}}`)), syncwire.ErrPayloadLocalID)
+		[]byte(`{"memory_enabled":false,"engine":{"engine_profile_id":7}}`)), syncwire.ErrPayloadLocalID)
 	assert.NoError(t, syncwire.GuardPayload(syncwire.KindLLMProvider,
 		[]byte(`{"api_key":"sk","reach":{"mode":"devices","devices":["sha256:a"]}}`)))
 	assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindAgent,
 		[]byte(`{"engine":{"api_key":"sk"}}`)), syncwire.ErrPayloadCredential)
+}
+
+// requiredPayloadFieldCases 是「哪些字段是必填」的唯一测试表：每个 kind 一份所有
+// 必填字段明确为空的最小载荷，以及一份带真实取值的载荷。缺失、JSON null、明确空值、
+// 有值四种情形由同一张表驱动。
+type requiredPayloadFieldCase struct {
+	kind   string
+	empty  map[string]any
+	values map[string]any
+}
+
+func requiredPayloadFieldCases() []requiredPayloadFieldCase {
+	return []requiredPayloadFieldCase{
+		{
+			kind:   syncwire.KindProject,
+			empty:  map[string]any{"default_device_fingerprint": ""},
+			values: map[string]any{"default_device_fingerprint": "sha256:dev-a"},
+		},
+		{
+			kind:   syncwire.KindDepartment,
+			empty:  map[string]any{"default_engine_profile_sync_id": ""},
+			values: map[string]any{"default_engine_profile_sync_id": "engine-1"},
+		},
+		{
+			kind: syncwire.KindAgent,
+			empty: map[string]any{
+				"memory_enabled": false,
+				"engine":         map[string]any{"exec_constraint": map[string]any{"mode": "any"}},
+			},
+			values: map[string]any{
+				"memory_enabled": true,
+				"engine": map[string]any{
+					"engine_profile_sync_id": "engine-1",
+					"exec_constraint":        map[string]any{"mode": "any"},
+				},
+			},
+		},
+		{
+			kind:   syncwire.KindIssue,
+			empty:  map[string]any{"device_fingerprint": ""},
+			values: map[string]any{"device_fingerprint": "sha256:dev-a"},
+		},
+		{
+			kind:   syncwire.KindLLMProvider,
+			empty:  map[string]any{"reach": map[string]any{"mode": "any"}},
+			values: map[string]any{"reach": map[string]any{"mode": "devices", "devices": []string{"sha256:dev-a"}}},
+		},
+	}
+}
+
+func marshalPayloadCase(t *testing.T, v map[string]any) []byte {
+	t.Helper()
+	encoded, err := json.Marshal(v)
+	require.NoError(t, err)
+	return encoded
+}
+
+func clonePayloadCase(in map[string]any) map[string]any {
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+// TestGuardPayload_GivenARequiredField_ThenOnlyAnExplicitValuePasses 必填字段按原始
+// JSON 的键判断：缺失与 JSON null 都算没带，明确空串 / false 是合法的取值。
+// 错误必须点名 kind 与字段，且不带载荷里的任何值。
+func TestGuardPayload_GivenARequiredField_ThenOnlyAnExplicitValuePasses(t *testing.T) {
+	for _, c := range requiredPayloadFieldCases() {
+		for field := range c.empty {
+			t.Run(c.kind+"/"+field+"/missing", func(t *testing.T) {
+				payload := clonePayloadCase(c.empty)
+				delete(payload, field)
+				err := syncwire.GuardPayload(c.kind, marshalPayloadCase(t, payload))
+				assertRequiredFieldError(t, err, c.kind, field)
+			})
+			t.Run(c.kind+"/"+field+"/null", func(t *testing.T) {
+				payload := clonePayloadCase(c.empty)
+				payload[field] = nil
+				err := syncwire.GuardPayload(c.kind, marshalPayloadCase(t, payload))
+				assertRequiredFieldError(t, err, c.kind, field)
+			})
+			t.Run(c.kind+"/"+field+"/explicit-empty", func(t *testing.T) {
+				assert.NoError(t, syncwire.GuardPayload(c.kind, marshalPayloadCase(t, c.empty)))
+			})
+		}
+		t.Run(c.kind+"/explicit-value", func(t *testing.T) {
+			payload := clonePayloadCase(c.empty)
+			for k, v := range c.values {
+				payload[k] = v
+			}
+			assert.NoError(t, syncwire.GuardPayload(c.kind, marshalPayloadCase(t, payload)))
+		})
+	}
+}
+
+func assertRequiredFieldError(t *testing.T, err error, kind, field string) {
+	t.Helper()
+	var missing *syncwire.MissingPayloadFieldError
+	require.ErrorAs(t, err, &missing)
+	assert.Equal(t, kind, missing.Kind)
+	assert.Equal(t, field, missing.Field)
+	assert.ErrorIs(t, err, syncwire.ErrPayloadMissingField)
+	assert.Contains(t, err.Error(), kind)
+	assert.Contains(t, err.Error(), field)
+	assert.NotContains(t, err.Error(), "sha256")
+	assert.NotContains(t, err.Error(), "engine-1")
+}
+
+// 嵌套的模式键决定放不放宽：缺了会被读成零值，所以与顶层字段一样必须在场。
+func TestGuardPayload_GivenAMissingNestedMode_ThenRejected(t *testing.T) {
+	for _, tc := range []struct{ name, kind, payload, field string }{
+		{"empty reach", syncwire.KindLLMProvider, `{"reach":{}}`, "reach.mode"},
+		{"reach without mode", syncwire.KindLLMProvider, `{"reach":{"devices":["sha256:a"]}}`, "reach.mode"},
+		{"null reach mode", syncwire.KindLLMProvider, `{"reach":{"mode":null}}`, "reach.mode"},
+		{"reach is not an object", syncwire.KindLLMProvider, `{"reach":"any"}`, "reach.mode"},
+		{"empty engine", syncwire.KindAgent, `{"memory_enabled":true,"engine":{}}`, "engine.exec_constraint.mode"},
+		{"empty constraint", syncwire.KindAgent, `{"memory_enabled":true,"engine":{"exec_constraint":{}}}`, "engine.exec_constraint.mode"},
+		{"null constraint", syncwire.KindAgent, `{"memory_enabled":true,"engine":{"exec_constraint":null}}`, "engine.exec_constraint.mode"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assertRequiredFieldError(t, syncwire.GuardPayload(tc.kind, []byte(tc.payload)), tc.kind, tc.field)
+			assertRequiredFieldError(t, syncwire.RequirePayloadFields(tc.kind, []byte(tc.payload)), tc.kind, tc.field)
+		})
+	}
+}
+
+// 有效条目（非墓碑）没有正文 = 必填字段全缺；没有必填字段的 kind 不受影响。
+func TestRequirePayloadFields_GivenAnEmptyLivePayload_ThenRequiredFieldsAreMissing(t *testing.T) {
+	for _, c := range requiredPayloadFieldCases() {
+		var missing *syncwire.MissingPayloadFieldError
+		require.ErrorAs(t, syncwire.RequirePayloadFields(c.kind, nil), &missing, c.kind)
+		assert.Equal(t, c.kind, missing.Kind)
+	}
+	assert.NoError(t, syncwire.RequirePayloadFields(syncwire.KindLabel, nil))
+}
+
+// 键名黑名单只管上行：落地前只问必填字段在不在。
+func TestRequirePayloadFields_DoesNotApplyTheUplinkDenyList(t *testing.T) {
+	payload := []byte(`{"default_device_fingerprint":"","api_key":"sk"}`)
+	assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindProject, payload), syncwire.ErrPayloadCredential)
+	assert.NoError(t, syncwire.RequirePayloadFields(syncwire.KindProject, payload))
 }

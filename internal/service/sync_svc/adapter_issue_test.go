@@ -300,7 +300,7 @@ func TestIssueAdapter_ApplyGivenTheDoneStage_ClosesTheTask(t *testing.T) {
 
 	require.NoError(t, issueAdapter{}.apply(context.Background(), &inbound{
 		Kind: syncwire.KindIssue, SyncID: "issue-2",
-		Payload: []byte(`{"title":"done","stage":"done","closed_at":1699}`),
+		Payload: []byte(`{"title":"done","stage":"done","closed_at":1699,"device_fingerprint":""}`),
 	}, map[string]int64{}))
 
 	require.NotNil(t, created)
@@ -308,17 +308,15 @@ func TestIssueAdapter_ApplyGivenTheDoneStage_ClosesTheTask(t *testing.T) {
 	assert.Equal(t, int64(1699), created.ClosedAt)
 }
 
-// TestIssueAdapter_ApplyGivenThePayloadOmitsTheDevice_KeepsTheLocalOne 旧版本对端不认识
-// device_fingerprint：它发来的载荷里没有这个键，接收端保持本机已存的指定设备，而不是当成
-// 「清除」。键在、值为空串才是真的清除。
-func TestIssueAdapter_ApplyGivenThePayloadOmitsTheDevice_KeepsTheLocalOne(t *testing.T) {
+// TestIssueAdapter_ApplyGivenTheDevice_ThenTheExplicitValueWins 指定设备只有一个含义：
+// 载荷里的值。空串是明确的「清除」，有值就是覆盖。
+func TestIssueAdapter_ApplyGivenTheDevice_ThenTheExplicitValueWins(t *testing.T) {
 	for name, tc := range map[string]struct {
 		payload string
 		want    devicefp.Carrier
 	}{
-		"键不在 = 旧版本，保持本机": {`{"title":"t","stage":"todo"}`, "sha256:laptop"},
-		"键在且为空 = 清除":     {`{"title":"t","stage":"todo","device_fingerprint":""}`, ""},
-		"键在且有值 = 覆盖":     {`{"title":"t","stage":"todo","device_fingerprint":"sha256:desk"}`, "sha256:desk"},
+		"空串 = 清除": {`{"title":"t","stage":"todo","device_fingerprint":""}`, ""},
+		"有值 = 覆盖": {`{"title":"t","stage":"todo","device_fingerprint":"sha256:desk"}`, "sha256:desk"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
@@ -526,7 +524,7 @@ func TestIssueLabelAdapter_RemoveDeletesBySyncID(t *testing.T) {
 //
 // 规格 2026-09-04 之后，本端发起的删除**会**把关联行的墓碑一起下发（任务走
 // issueAdapter.children，标签走 issue_svc.DeleteLabel 的删前快照），所以孤儿不再从
-// 这里产生。但它仍然会到达：旧版本客户端推上来的、以及那之前就留在账号里的存量。
+// 这里产生。但它仍然可能到达：删除与关联行乱序，或者引用目标缺失的损坏数据。
 // 落不了地时必须被**跳过**——一条落不了地的行如果让整轮下行报错，一个孤儿就能把此后
 // 每一轮、每一种对象类型全部卡死，正是表名白名单那一类的故障形状。
 //
@@ -538,12 +536,12 @@ func TestPull_GivenAnIssueLabelPointingAtNothing_StillCompletesTheRound(t *testi
 	h.svc.adapters[syncwire.KindIssueLabel] = issueLabelAdapter{}
 	h.transport.pages = []*syncwire.PullPage{{
 		Items: []syncwire.PullItem{
-			{Kind: "project", SyncID: "p-1", Version: 1, Payload: []byte(`{"name":"A"}`)},
+			{Kind: "project", SyncID: "p-1", Version: 1, Payload: []byte(`{"name":"A","default_device_fingerprint":""}`)},
 			{
 				Kind: syncwire.KindIssueLabel, SyncID: "link-orphan", Version: 2,
 				Payload: []byte(`{"issue_sync_id":"issue-gone","label_sync_id":"label-gone"}`),
 			},
-			{Kind: "project", SyncID: "p-2", Version: 3, Payload: []byte(`{"name":"C"}`)},
+			{Kind: "project", SyncID: "p-2", Version: 3, Payload: []byte(`{"name":"C","default_device_fingerprint":""}`)},
 		},
 		NextCursor: 3,
 	}}

@@ -79,11 +79,12 @@ func TestProjectAdapter_ApplyLandsAsLocalPathMissing(t *testing.T) {
 	var created *project_entity.Project
 	projects.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, p *project_entity.Project) error { created = p; return nil })
+	projects.EXPECT().SetDefaultDevice(gomock.Any(), gomock.Any(), devicefp.Carrier("")).Return(nil)
 	project_repo.RegisterProject(projects)
 
 	err := projectAdapter{}.apply(context.Background(), &inbound{
 		Kind: syncwire.KindProject, SyncID: "proj-1", Version: 3,
-		Payload: []byte(`{"name":"Landed","sort_order":1}`),
+		Payload: []byte(`{"name":"Landed","sort_order":1,"default_device_fingerprint":""}`),
 	}, map[string]int64{})
 
 	require.NoError(t, err)
@@ -146,10 +147,13 @@ func TestLLMProviderAdapter_ApplySplitsNestedModels(t *testing.T) {
 			assert.Equal(t, "claude-sonnet", models[0].ModelID)
 			return nil
 		})
+	providers.EXPECT().FindByKey(gomock.Any(), "provider-1").Return(
+		&llm_provider_entity.LLMProvider{ID: 9, ProviderKey: "provider-1"}, nil)
+	providers.EXPECT().UpdateReach(gomock.Any(), int64(9), "any", "[]").Return(nil)
 	llm_provider_repo.RegisterLLMProvider(providers)
 
 	err := llmProviderAdapter{}.apply(context.Background(), &inbound{Kind: syncwire.KindLLMProvider, SyncID: "provider-1",
-		Payload: []byte(`{"name":"Primary","type":"anthropic","base_url":"https://api.example","api_key":"sk-secret","default_model_key":"model-1","enabled":true,"models":[{"model_key":"model-1","model_id":"claude-sonnet","enabled":true}]}`)}, nil)
+		Payload: []byte(`{"name":"Primary","type":"anthropic","base_url":"https://api.example","api_key":"sk-secret","default_model_key":"model-1","enabled":true,"models":[{"model_key":"model-1","model_id":"claude-sonnet","enabled":true}],"reach":{"mode":"any"}}`)}, nil)
 	require.NoError(t, err)
 }
 

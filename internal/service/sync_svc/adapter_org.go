@@ -57,7 +57,7 @@ func (departmentAdapter) load(ctx context.Context, syncID string) (*outbound, er
 		ParentSyncID:               parentSyncID,
 		LeadAgentSyncID:            leadSyncID,
 		SortOrder:                  row.SortOrder,
-		DefaultEngineProfileSyncID: &engineSyncID,
+		DefaultEngineProfileSyncID: engineSyncID,
 	})
 	if err != nil {
 		return nil, err
@@ -82,11 +82,10 @@ func (departmentAdapter) load(ctx context.Context, syncID string) (*outbound, er
 func (departmentAdapter) refs(in *inbound) []ref {
 	var p syncwire.DepartmentPayload
 	_ = json.Unmarshal(in.Payload, &p)
-	refs := []ref{{Kind: syncwire.KindDepartment, SyncID: p.ParentSyncID}}
-	if p.DefaultEngineProfileSyncID != nil {
-		refs = append(refs, ref{Kind: syncwire.KindEngineProfile, SyncID: *p.DefaultEngineProfileSyncID})
+	return []ref{
+		{Kind: syncwire.KindDepartment, SyncID: p.ParentSyncID},
+		{Kind: syncwire.KindEngineProfile, SyncID: p.DefaultEngineProfileSyncID},
 	}
-	return refs
 }
 
 func (departmentAdapter) apply(ctx context.Context, in *inbound, resolved map[string]int64) error {
@@ -119,12 +118,10 @@ func (departmentAdapter) apply(ctx context.Context, in *inbound, resolved map[st
 	} else if err := department_repo.Department().Update(ctx, row); err != nil {
 		return err
 	}
-	// 成员默认引擎不在整行写口里：经窄写口落地。键不在 = 旧版本对端，保持本机现状。
-	if p.DefaultEngineProfileSyncID != nil {
-		engineID := resolvedID(resolved, ref{Kind: syncwire.KindEngineProfile, SyncID: *p.DefaultEngineProfileSyncID})
-		if err := department_repo.Department().UpdateDefaultEngineProfile(ctx, row.ID, engineID); err != nil {
-			return err
-		}
+	// 成员默认引擎不在整行写口里：经窄写口落地。空串是明确的「跟随上级」。
+	engineID := resolvedID(resolved, ref{Kind: syncwire.KindEngineProfile, SyncID: p.DefaultEngineProfileSyncID})
+	if err := department_repo.Department().UpdateDefaultEngineProfile(ctx, row.ID, engineID); err != nil {
+		return err
 	}
 	if p.LeadAgentSyncID != "" && leadID == 0 {
 		// 部门已经落地（环就此打破，负责人那一行这一轮即可落地），但 lead_agent_id
@@ -198,7 +195,7 @@ func (a *agentAdapter) load(ctx context.Context, syncID string) (*outbound, erro
 		PromptJSON:        row.PromptJSON,
 		ToolsJSON:         row.ToolsJSON,
 		Pinned:            row.Pinned,
-		MemoryEnabled:     &row.MemoryEnabled,
+		MemoryEnabled:     row.MemoryEnabled,
 		Engine:            engine,
 	})
 	if err != nil {
@@ -233,14 +230,11 @@ func (a *agentAdapter) putAvatarBestEffort(ctx context.Context, syncID, hash, da
 func (*agentAdapter) refs(in *inbound) []ref {
 	var p syncwire.AgentPayload
 	_ = json.Unmarshal(in.Payload, &p)
-	refs := []ref{
+	return []ref{
 		{Kind: syncwire.KindDepartment, SyncID: p.DepartmentSyncID},
 		{Kind: syncwire.KindAgent, SyncID: p.ParentAgentSyncID},
+		{Kind: syncwire.KindEngineProfile, SyncID: p.Engine.EngineProfileSyncID},
 	}
-	if p.Engine != nil {
-		refs = append(refs, ref{Kind: syncwire.KindEngineProfile, SyncID: p.Engine.EngineProfileSyncID})
-	}
-	return refs
 }
 
 func (a *agentAdapter) apply(ctx context.Context, in *inbound, resolved map[string]int64) error {
@@ -260,16 +254,10 @@ func (a *agentAdapter) apply(ctx context.Context, in *inbound, resolved map[stri
 	row.ParentAgentID = resolvedID(resolved, ref{Kind: syncwire.KindAgent, SyncID: p.ParentAgentSyncID})
 	row.SortOrder, row.PromptJSON, row.ToolsJSON, row.Pinned = p.SortOrder, p.PromptJSON, p.ToolsJSON, p.Pinned
 	row.Status = consts.ACTIVE
-	// 缺这个键 = 对端是不认识它的旧版本：保持本机现状（新行取库默认「开」）。
-	if p.MemoryEnabled != nil {
-		row.MemoryEnabled = *p.MemoryEnabled
-	}
+	row.MemoryEnabled = p.MemoryEnabled
 	// 执行设置先在内存里校验、落进行实体，真正的写在下面经窄写口：整行写口跳过这四列。
-	// 键不在 = 旧版本对端，保持本机现状。
-	if p.Engine != nil {
-		if err := applyAgentEngine(ctx, row, p.Engine, resolved); err != nil {
-			return err
-		}
+	if err := applyAgentEngine(ctx, row, p.Engine, resolved); err != nil {
+		return err
 	}
 	if !found {
 		row.SyncID = in.SyncID
@@ -278,7 +266,7 @@ func (a *agentAdapter) apply(ctx context.Context, in *inbound, resolved map[stri
 		}
 		// MemoryEnabled 列带 default:1，gorm 建行时会把 false 当「没填」写成默认的开；
 		// 对端关着记忆的 agent 要在这里再落一次开关。
-		if p.MemoryEnabled != nil && !*p.MemoryEnabled {
+		if !p.MemoryEnabled {
 			if err := agent_repo.Agent().SetMemoryEnabled(ctx, row.ID, false); err != nil {
 				return err
 			}
@@ -286,18 +274,15 @@ func (a *agentAdapter) apply(ctx context.Context, in *inbound, resolved map[stri
 	} else if err := agent_repo.Agent().UpdateRow(ctx, row); err != nil {
 		return err
 	}
-	if p.Engine != nil {
-		return agent_repo.Agent().UpdateEngineSettings(ctx, row)
-	}
-	return nil
+	return agent_repo.Agent().UpdateEngineSettings(ctx, row)
 }
 
 // agentEnginePayload 把成员的执行设置翻成载荷：引擎配置按同步标识引用，约束里的
 // 设备是指纹字符串，技能授权正文原样搬运。
-func agentEnginePayload(ctx context.Context, row *agent_entity.Agent) (*syncwire.AgentEnginePayload, error) {
+func agentEnginePayload(ctx context.Context, row *agent_entity.Agent) (syncwire.AgentEnginePayload, error) {
 	profileSyncID, err := engineProfileSyncIDOf(ctx, row.EngineProfileID)
 	if err != nil {
-		return nil, err
+		return syncwire.AgentEnginePayload{}, err
 	}
 	c := row.GetExecConstraint()
 	devices := make([]string, 0, len(c.Devices))
@@ -307,7 +292,7 @@ func agentEnginePayload(ctx context.Context, row *agent_entity.Agent) (*syncwire
 	if len(devices) == 0 {
 		devices = nil
 	}
-	return &syncwire.AgentEnginePayload{
+	return syncwire.AgentEnginePayload{
 		EngineProfileSyncID: profileSyncID,
 		ExecConstraint:      syncwire.ExecConstraintPayload{Mode: c.Mode, Labels: c.Labels, Devices: devices},
 		SkillGrantsRuntime:  row.SkillGrantsRuntime,
@@ -317,7 +302,7 @@ func agentEnginePayload(ctx context.Context, row *agent_entity.Agent) (*syncwire
 
 // applyAgentEngine 把下行的执行设置落进行实体（不写库）。约束过不了实体校验的载荷
 // 不落地，本地原值不变。
-func applyAgentEngine(ctx context.Context, row *agent_entity.Agent, e *syncwire.AgentEnginePayload, resolved map[string]int64) error {
+func applyAgentEngine(ctx context.Context, row *agent_entity.Agent, e syncwire.AgentEnginePayload, resolved map[string]int64) error {
 	devices := make([]devicefp.Carrier, 0, len(e.ExecConstraint.Devices))
 	for _, d := range e.ExecConstraint.Devices {
 		devices = append(devices, devicefp.Carrier(d))

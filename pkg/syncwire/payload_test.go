@@ -71,9 +71,10 @@ func payloadCases() []payloadCase {
 			full: syncwire.ProjectPayload{
 				Name: "Atlas", Icon: "rocket", Color: "blue", Description: "the one",
 				ParentSyncID: "proj-parent", SortOrder: 7,
-				DefaultDeviceFingerprint: strPtr("sha256:dev-a"),
+				DefaultDeviceFingerprint: "sha256:dev-a",
 			},
-			zeroJSON: `{"name":"","icon":"","color":"","description":"","sort_order":0}`,
+			zeroJSON: `{"name":"","icon":"","color":"","description":"","sort_order":0,` +
+				`"default_device_fingerprint":""}`,
 			fullJSON: `{"name":"Atlas","icon":"rocket","color":"blue","description":"the one",` +
 				`"parent_sync_id":"proj-parent","sort_order":7,"default_device_fingerprint":"sha256:dev-a"}`,
 		},
@@ -82,9 +83,10 @@ func payloadCases() []payloadCase {
 			full: syncwire.DepartmentPayload{
 				Name: "Ops", Description: "keeps it up", Icon: "users", AccentColor: "amber",
 				ParentSyncID: "dept-parent", LeadAgentSyncID: "agent-lead", SortOrder: 3,
-				DefaultEngineProfileSyncID: strPtr("engine-1"),
+				DefaultEngineProfileSyncID: "engine-1",
 			},
-			zeroJSON: `{"name":"","description":"","icon":"","accent_color":"","sort_order":0}`,
+			zeroJSON: `{"name":"","description":"","icon":"","accent_color":"","sort_order":0,` +
+				`"default_engine_profile_sync_id":""}`,
 			fullJSON: `{"name":"Ops","description":"keeps it up","icon":"users","accent_color":"amber",` +
 				`"parent_sync_id":"dept-parent","lead_agent_sync_id":"agent-lead","sort_order":3,` +
 				`"default_engine_profile_sync_id":"engine-1"}`,
@@ -96,8 +98,8 @@ func payloadCases() []payloadCase {
 				AvatarHash: "9f86d081884c7d65", SystemBadge: "system",
 				DepartmentSyncID: "dept-1", ParentAgentSyncID: "agent-parent",
 				SortOrder: 2, PromptJSON: `{"role":"dev"}`, ToolsJSON: `["bash"]`, Pinned: true,
-				MemoryEnabled: boolPtr(false),
-				Engine: &syncwire.AgentEnginePayload{
+				MemoryEnabled: false,
+				Engine: syncwire.AgentEnginePayload{
 					EngineProfileSyncID: "engine-1",
 					ExecConstraint: syncwire.ExecConstraintPayload{
 						Mode: "labels", Labels: []string{"gpu"}, Devices: []string{"sha256:dev-a"},
@@ -106,7 +108,8 @@ func payloadCases() []payloadCase {
 				},
 			},
 			zeroJSON: `{"name":"","description":"","avatar_color":"","avatar_icon":"",` +
-				`"system_badge":"","sort_order":0,"prompt_json":"","tools_json":"","pinned":false}`,
+				`"system_badge":"","sort_order":0,"prompt_json":"","tools_json":"","pinned":false,` +
+				`"memory_enabled":false,"engine":{"exec_constraint":{"mode":""}}}`,
 			fullJSON: `{"name":"Nova","description":"ships it","avatar_color":"violet","avatar_icon":"bot",` +
 				`"avatar_hash":"9f86d081884c7d65","system_badge":"system","department_sync_id":"dept-1",` +
 				`"parent_agent_sync_id":"agent-parent","sort_order":2,"prompt_json":"{\"role\":\"dev\"}",` +
@@ -138,10 +141,10 @@ func payloadCases() []payloadCase {
 					ModelKey: "opus", ModelID: "claude-opus-5", Name: "Opus 5",
 					Enabled: true, ContextWindow: 200000, MaxOutput: 64000,
 				}},
-				Reach: &syncwire.LLMProviderReach{Mode: "devices", Devices: []string{"sha256:dev-a"}},
+				Reach: syncwire.LLMProviderReach{Mode: "devices", Devices: []string{"sha256:dev-a"}},
 			},
 			zeroJSON: `{"name":"","type":"","base_url":"","api_key":"","default_model_key":"",` +
-				`"enabled":false,"models":null}`,
+				`"enabled":false,"models":null,"reach":{"mode":""}}`,
 			fullJSON: `{"name":"Anthropic","type":"anthropic","base_url":"https://api.anthropic.com",` +
 				`"api_key":"` + apiKeyUnderTest + `","default_model_key":"opus","enabled":true,` +
 				`"models":[{"model_key":"opus","model_id":"claude-opus-5","name":"Opus 5",` +
@@ -185,10 +188,10 @@ func payloadCases() []payloadCase {
 				Title: "Ship it", Description: "why", Stage: "doing", Position: 2.5,
 				ProjectSyncID: "proj-1", AgentSyncID: "agent-1", EngineProfileSyncID: "engine-1",
 				LLMProviderKey: "anthropic-main", LLMModelKey: "opus", ClosedAt: 1788748996601,
-				DeviceFingerprint: strPtr("sha256:laptop"),
+				DeviceFingerprint: "sha256:laptop",
 			},
 			zeroJSON: `{"title":"","description":"","stage":"","position":0,` +
-				`"llm_provider_key":"","llm_model_key":"","closed_at":0}`,
+				`"llm_provider_key":"","llm_model_key":"","closed_at":0,"device_fingerprint":""}`,
 			fullJSON: `{"title":"Ship it","description":"why","stage":"doing","position":2.5,` +
 				`"project_sync_id":"proj-1","agent_sync_id":"agent-1","engine_profile_sync_id":"engine-1",` +
 				`"llm_provider_key":"anthropic-main","llm_model_key":"opus","closed_at":1788748996601,` +
@@ -352,7 +355,3 @@ func TestPayloadFor_GivenThePayloadTypes_ThenTheyMatchTheVocabularyExactly(t *te
 			"PayloadFor(%s) 与用例里的类型必须是同一个", c.kind)
 	}
 }
-
-func boolPtr(b bool) *bool { return &b }
-
-func strPtr(s string) *string { return &s }

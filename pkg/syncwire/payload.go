@@ -59,9 +59,9 @@ type ProjectPayload struct {
 	ParentSyncID string `json:"parent_sync_id,omitempty"`
 	// SortOrder 是同一层内的手工排序位次。
 	SortOrder int `json:"sort_order"`
-	// DefaultDeviceFingerprint 是项目的默认设备(设备指纹字符串,空串 = 没有)。指针:
-	// 键不在 = 对端是不认识这个字段的旧版本,接收端保持本机现状,而不是当成「清除」。
-	DefaultDeviceFingerprint *string `json:"default_device_fingerprint,omitempty"`
+	// DefaultDeviceFingerprint 是项目的默认设备(设备指纹字符串,空串 = 没有)。必填:
+	// 空串是明确的「没有」,键不在是损坏的载荷。
+	DefaultDeviceFingerprint string `json:"default_device_fingerprint"`
 }
 
 // ProjectAgentPayload 是 kind=project_agent 的载荷:项目 ↔ Agent 的成员关系。
@@ -101,8 +101,8 @@ type DepartmentPayload struct {
 	LeadAgentSyncID string `json:"lead_agent_sync_id,omitempty"`
 	SortOrder       int    `json:"sort_order"`
 	// DefaultEngineProfileSyncID 是部门的成员默认引擎(引擎配置的同步标识,空串 = 跟随
-	// 上级)。指针:键不在 = 旧版本对端,接收端保持本机现状。
-	DefaultEngineProfileSyncID *string `json:"default_engine_profile_sync_id,omitempty"`
+	// 上级)。必填:空串是明确的「跟随上级」,键不在是损坏的载荷。
+	DefaultEngineProfileSyncID string `json:"default_engine_profile_sync_id"`
 }
 
 // AgentPayload 是 kind=agent 的载荷。
@@ -130,12 +130,11 @@ type AgentPayload struct {
 	PromptJSON string `json:"prompt_json"`
 	ToolsJSON  string `json:"tools_json"`
 	Pinned     bool   `json:"pinned"`
-	// MemoryEnabled 是 Agent 的记忆开关。指针：键不在 = 对端是不认识这个字段的旧版本，
-	// 接收端保持本机现状，而不是把它当成「关」。
-	MemoryEnabled *bool `json:"memory_enabled,omitempty"`
-	// Engine 是成员的执行设置:引擎配置引用、「在哪跑」约束与技能授权。指针:键不在 =
-	// 对端是不认识执行设置的旧版本,接收端保持本机现状(而不是把它当成「全清空」)。
-	Engine *AgentEnginePayload `json:"engine,omitempty"`
+	// MemoryEnabled 是 Agent 的记忆开关。必填:false 是明确的「关」,键不在是损坏的载荷。
+	MemoryEnabled bool `json:"memory_enabled"`
+	// Engine 是成员的执行设置:引擎配置引用、「在哪跑」约束与技能授权。必填,
+	// 其中 exec_constraint.mode 也必填:键不在是损坏的载荷,不能当成「任意设备」。
+	Engine AgentEnginePayload `json:"engine"`
 }
 
 // AgentEnginePayload 是 Agent 的执行设置。引用走同步标识;技能授权的正文形状归桌面端
@@ -283,8 +282,9 @@ type LLMProviderPayload struct {
 	DefaultModelKey string             `json:"default_model_key"`
 	Enabled         bool               `json:"enabled"`
 	Models          []LLMProviderModel `json:"models"`
-	// Reach 是「谁能连到」。指针:键不在 = 旧版本对端,接收端保持本机现状。
-	Reach *LLMProviderReach `json:"reach,omitempty"`
+	// Reach 是「谁能连到」。必填,其中 mode 也必填:键不在是损坏的载荷,不能当成
+	// 「任何设备」。
+	Reach LLMProviderReach `json:"reach"`
 }
 
 // 供应商「谁能连到」的模式(LLMProviderReach.Mode)。
@@ -352,9 +352,9 @@ type IssuePayload struct {
 	// ClosedAt 是完成时刻(Unix 毫秒),0 = 未完成。
 	ClosedAt int64 `json:"closed_at"`
 	// DeviceFingerprint 是任务指定的设备(承载者指纹,空串 = 不指定,从任务开会话时按派发
-	// 规则自动选)。指针:键不在 = 对端是不认识这个字段的旧版本,接收端保持本机现状,而
-	// 不是当成「清除」(与 ProjectPayload.DefaultDeviceFingerprint 同一口径)。
-	DeviceFingerprint *string `json:"device_fingerprint,omitempty"`
+	// 规则自动选)。必填:空串是明确的「清除」(与 ProjectPayload.DefaultDeviceFingerprint
+	// 同一口径),键不在是损坏的载荷。
+	DeviceFingerprint string `json:"device_fingerprint"`
 }
 
 // IssueLabelPayload 是 kind=issue_label 的载荷:任务 ↔ 标签的关联。

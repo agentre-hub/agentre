@@ -62,7 +62,7 @@ test("Given a loopback fake, when refresh, multi-item push, pull, and local-path
       base_version: 0,
       updated_at: 12,
       deleted_at: 0,
-      payload: { name: "sync-smoke-local", sort_order: 0 },
+      payload: { name: "sync-smoke-local", sort_order: 0, default_device_fingerprint: "" },
     },
   ];
   const push = await api(server, "/v1/sync/push", {
@@ -86,6 +86,7 @@ test("Given a loopback fake, when refresh, multi-item push, pull, and local-path
       color: "agent-2",
       description: "from peer",
       sort_order: 3,
+      default_device_fingerprint: "",
     },
     origin_fingerprint: "fp-peer-7202",
   };

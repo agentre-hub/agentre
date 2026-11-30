@@ -182,7 +182,6 @@ func TestAgentAdapter_LoadCarriesEngineSettingsByProfileSyncID(t *testing.T) {
 	require.NoError(t, err)
 	var payload syncwire.AgentPayload
 	require.NoError(t, json.Unmarshal(out.Payload, &payload))
-	require.NotNil(t, payload.Engine)
 	assert.Equal(t, "ep-1", payload.Engine.EngineProfileSyncID, "引用走同步标识，不是本地 id")
 	assert.Equal(t, syncwire.ExecConstraintPayload{Mode: "devices", Devices: []string{"sha256:dev-a"}}, payload.Engine.ExecConstraint)
 	assert.Equal(t, "claudecode", payload.Engine.SkillGrantsRuntime)
@@ -191,7 +190,7 @@ func TestAgentAdapter_LoadCarriesEngineSettingsByProfileSyncID(t *testing.T) {
 }
 
 func TestAgentAdapter_RefsIncludeTheEngineProfile(t *testing.T) {
-	refs := (&agentAdapter{}).refs(&inbound{Payload: []byte(`{"engine":{"engine_profile_sync_id":"ep-1","exec_constraint":{"mode":"any"}}}`)})
+	refs := (&agentAdapter{}).refs(&inbound{Payload: []byte(`{"memory_enabled":false,"engine":{"engine_profile_sync_id":"ep-1","exec_constraint":{"mode":"any"}}}`)})
 	assert.Contains(t, refs, ref{Kind: syncwire.KindEngineProfile, SyncID: "ep-1"})
 }
 
@@ -211,7 +210,7 @@ func TestAgentAdapter_ApplyWritesEngineSettingsThroughTheNarrowSetter(t *testing
 
 	err := (&agentAdapter{}).apply(context.Background(), &inbound{
 		Kind: syncwire.KindAgent, SyncID: "ag-1",
-		Payload: []byte(`{"name":"Nova","engine":{"engine_profile_sync_id":"ep-1",` +
+		Payload: []byte(`{"name":"Nova","memory_enabled":false,"engine":{"engine_profile_sync_id":"ep-1",` +
 			`"exec_constraint":{"mode":"labels","labels":["gpu"]},"skill_grants_runtime":"codex","skill_grants_json":"[]"}}`),
 	}, map[string]int64{"engine_profile:ep-1": 3})
 	require.NoError(t, err)
@@ -221,20 +220,32 @@ func TestAgentAdapter_ApplyWritesEngineSettingsThroughTheNarrowSetter(t *testing
 	assert.Equal(t, "codex", settings.SkillGrantsRuntime)
 }
 
-func TestAgentAdapter_GivenPayloadWithoutEngine_ThenLocalEngineSettingsAreLeftAlone(t *testing.T) {
+func TestAgentAdapter_GivenExplicitEmptyEngine_ThenItClearsTheLocalSettings(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
 	stateFinds(state, syncwire.KindAgent, "ag-1", func(dest any) {
-		*dest.(*agent_entity.Agent) = agent_entity.Agent{ID: 4, EngineProfileID: 3, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ag-1"}}
+		*dest.(*agent_entity.Agent) = agent_entity.Agent{
+			ID: 4, EngineProfileID: 3, ExecConstraintJSON: `{"mode":"devices","devices":["sha256:dev-a"]}`,
+			SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ag-1"},
+		}
 	})
 	syncstate_repo.RegisterSyncState(state)
 	agents := mock_agent_repo.NewMockAgentRepo(ctrl)
-	agents.EXPECT().UpdateRow(gomock.Any(), gomock.Any()).Return(nil) // 没有 UpdateEngineSettings 期望
+	agents.EXPECT().UpdateRow(gomock.Any(), gomock.Any()).Return(nil)
+	var settings *agent_entity.Agent
+	agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, a *agent_entity.Agent) error { settings = a; return nil })
 	agent_repo.RegisterAgent(agents)
 
 	require.NoError(t, (&agentAdapter{}).apply(context.Background(), &inbound{
-		Kind: syncwire.KindAgent, SyncID: "ag-1", Payload: []byte(`{"name":"Nova"}`),
+		Kind: syncwire.KindAgent, SyncID: "ag-1",
+		Payload: []byte(`{"name":"Nova","memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`),
 	}, map[string]int64{}))
+	require.NotNil(t, settings)
+	assert.Zero(t, settings.EngineProfileID, "{} 是明确的「没有指定引擎配置」")
+	assert.Equal(t, agent_entity.ExecConstraint{Mode: agent_entity.ExecConstraintAny}, settings.GetExecConstraint())
+	assert.Empty(t, settings.SkillGrantsRuntime)
+	assert.Equal(t, "[]", settings.SkillGrantsJSON)
 }
 
 func TestAgentAdapter_GivenInvalidConstraint_ThenApplyFailsBeforeAnyWrite(t *testing.T) {
@@ -248,7 +259,7 @@ func TestAgentAdapter_GivenInvalidConstraint_ThenApplyFailsBeforeAnyWrite(t *tes
 
 	err := (&agentAdapter{}).apply(context.Background(), &inbound{
 		Kind: syncwire.KindAgent, SyncID: "ag-1",
-		Payload: []byte(`{"name":"Nova","engine":{"exec_constraint":{"mode":"labels"}}}`),
+		Payload: []byte(`{"name":"Nova","memory_enabled":false,"engine":{"exec_constraint":{"mode":"labels"}}}`),
 	}, map[string]int64{})
 	assert.Error(t, err, "labels 模式至少一个标签")
 }
@@ -274,8 +285,7 @@ func TestDepartmentAdapter_RoundTripsDefaultEngineProfile(t *testing.T) {
 	require.NoError(t, err)
 	var payload syncwire.DepartmentPayload
 	require.NoError(t, json.Unmarshal(out.Payload, &payload))
-	require.NotNil(t, payload.DefaultEngineProfileSyncID)
-	assert.Equal(t, "ep-1", *payload.DefaultEngineProfileSyncID)
+	assert.Equal(t, "ep-1", payload.DefaultEngineProfileSyncID)
 
 	assert.Contains(t, departmentAdapter{}.refs(&inbound{Payload: out.Payload}),
 		ref{Kind: syncwire.KindEngineProfile, SyncID: "ep-1"})
@@ -329,8 +339,7 @@ func TestProjectAdapter_RoundTripsDefaultDevice(t *testing.T) {
 	require.NoError(t, err)
 	var payload syncwire.ProjectPayload
 	require.NoError(t, json.Unmarshal(out.Payload, &payload))
-	require.NotNil(t, payload.DefaultDeviceFingerprint)
-	assert.Equal(t, "sha256:dev-a", *payload.DefaultDeviceFingerprint)
+	assert.Equal(t, "sha256:dev-a", payload.DefaultDeviceFingerprint)
 
 	state2 := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
 	stateFinds(state2, syncwire.KindProject, "p-1", func(dest any) {
@@ -345,7 +354,7 @@ func TestProjectAdapter_RoundTripsDefaultDevice(t *testing.T) {
 		Kind: syncwire.KindProject, SyncID: "p-1", Payload: out.Payload}, map[string]int64{}))
 }
 
-func TestProjectAdapter_GivenPayloadWithoutDefaultDevice_ThenLocalOneIsKept(t *testing.T) {
+func TestProjectAdapter_GivenExplicitEmptyDefaultDevice_ThenItClearsTheLocalOne(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
 	stateFinds(state, syncwire.KindProject, "p-1", func(dest any) {
@@ -354,9 +363,11 @@ func TestProjectAdapter_GivenPayloadWithoutDefaultDevice_ThenLocalOneIsKept(t *t
 	syncstate_repo.RegisterSyncState(state)
 	projects := mock_project_repo.NewMockProjectRepo(ctrl)
 	projects.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
+	projects.EXPECT().SetDefaultDevice(gomock.Any(), int64(5), devicefp.Carrier("")).Return(nil)
 	project_repo.RegisterProject(projects)
 	require.NoError(t, projectAdapter{}.apply(context.Background(), &inbound{
-		Kind: syncwire.KindProject, SyncID: "p-1", Payload: []byte(`{"name":"x"}`)}, map[string]int64{}))
+		Kind: syncwire.KindProject, SyncID: "p-1",
+		Payload: []byte(`{"name":"x","default_device_fingerprint":""}`)}, map[string]int64{}))
 }
 
 func TestLLMProviderAdapter_RoundTripsReach(t *testing.T) {
@@ -377,7 +388,7 @@ func TestLLMProviderAdapter_RoundTripsReach(t *testing.T) {
 	require.NoError(t, err)
 	var payload syncwire.LLMProviderPayload
 	require.NoError(t, json.Unmarshal(out.Payload, &payload))
-	assert.Equal(t, &syncwire.LLMProviderReach{Mode: "devices", Devices: []string{"sha256:dev-a"}}, payload.Reach)
+	assert.Equal(t, syncwire.LLMProviderReach{Mode: "devices", Devices: []string{"sha256:dev-a"}}, payload.Reach)
 	assert.NoError(t, syncwire.GuardPayload(syncwire.KindLLMProvider, out.Payload))
 
 	providers2 := mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl)
@@ -398,13 +409,17 @@ func TestLLMProviderAdapter_GivenDevicesReachWithoutDevices_ThenApplyFailsBefore
 	assert.Error(t, err)
 }
 
-func TestLLMProviderAdapter_GivenPayloadWithoutReach_ThenLocalReachIsKept(t *testing.T) {
+func TestLLMProviderAdapter_GivenExplicitAnyReach_ThenItClearsTheLocalDeviceList(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	providers := mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl)
 	providers.EXPECT().UpsertFromSync(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+	providers.EXPECT().FindByKey(gomock.Any(), "pk").Return(
+		&llm_provider_entity.LLMProvider{ID: 8, ProviderKey: "pk"}, nil)
+	providers.EXPECT().UpdateReach(gomock.Any(), int64(8), "any", "[]").Return(nil)
 	llm_provider_repo.RegisterLLMProvider(providers)
 	require.NoError(t, llmProviderAdapter{}.apply(context.Background(), &inbound{
-		Kind: syncwire.KindLLMProvider, SyncID: "pk", Payload: []byte(`{"name":"n"}`)}, nil))
+		Kind: syncwire.KindLLMProvider, SyncID: "pk",
+		Payload: []byte(`{"name":"n","reach":{"mode":"any"}}`)}, nil))
 }
 
 // ── device_pref / device_cli_path ───────────────────────────────────────────
@@ -551,7 +566,7 @@ func TestAgentAdapter_ApplyNewRowWritesEngineSettingsAfterCreate(t *testing.T) {
 
 	require.NoError(t, (&agentAdapter{}).apply(context.Background(), &inbound{
 		Kind: syncwire.KindAgent, SyncID: "ag-new",
-		Payload: []byte(`{"name":"Nova","engine":{"engine_profile_sync_id":"ep-1","exec_constraint":{"mode":"any"}}}`),
+		Payload: []byte(`{"name":"Nova","memory_enabled":true,"engine":{"engine_profile_sync_id":"ep-1","exec_constraint":{"mode":"any"}}}`),
 	}, map[string]int64{"engine_profile:ep-1": 3}))
 }
 
