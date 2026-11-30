@@ -3,9 +3,9 @@ package sync_svc
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
-	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 // 供应商的 API Key 在桌面端只存钥匙串(迁移 202611280104 起 SQLite 列恒为空)。「没能
@@ -14,20 +14,27 @@ import (
 
 const llmProviderAPIKeyField = "api_key"
 
-// withoutProviderKey 去掉供应商载荷里的 api_key;别的 kind 原样返回。解不开的供应商载荷
+// withoutProviderKey 去掉载荷每一层的 api_key,键名按 GuardPayload 同一套归一(apiKey /
+// API-KEY 也算);不看 kind,没有这个键就原样返回。带密钥的 kind 解不开、或不是一个对象时
 // 整份丢掉 —— 它可能仍带着 key,留着它比丢掉一份展示用的正文更糟。
 func withoutProviderKey(kind, payload string) string {
-	if kind != syncwire.KindLLMProvider || payload == "" {
+	opaque := payload
+	if carriesKey(kind) {
+		opaque = ""
+	}
+	// Valid 管的是整段文本:Decoder 只读第一个值,后面再跟一段就看不见了。
+	if !json.Valid([]byte(payload)) {
+		return opaque
+	}
+	dec := json.NewDecoder(strings.NewReader(payload))
+	dec.UseNumber()
+	var fields map[string]any
+	if err := dec.Decode(&fields); err != nil {
+		return opaque
+	}
+	if !dropAPIKeys(fields) {
 		return payload
 	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(payload), &fields); err != nil {
-		return ""
-	}
-	if _, ok := fields[llmProviderAPIKeyField]; !ok {
-		return payload
-	}
-	delete(fields, llmProviderAPIKeyField)
 	out, err := json.Marshal(fields)
 	if err != nil {
 		return ""
@@ -35,10 +42,33 @@ func withoutProviderKey(kind, payload string) string {
 	return string(out)
 }
 
+// dropAPIKeys 就地删掉每一层的 api_key,报告删没删到。
+func dropAPIKeys(node any) bool {
+	dropped := false
+	switch t := node.(type) {
+	case map[string]any:
+		for name, value := range t {
+			if apiKeyName.Replace(strings.ToLower(name)) == "apikey" {
+				delete(t, name)
+				dropped = true
+				continue
+			}
+			dropped = dropAPIKeys(value) || dropped
+		}
+	case []any:
+		for _, value := range t {
+			dropped = dropAPIKeys(value) || dropped
+		}
+	}
+	return dropped
+}
+
+var apiKeyName = strings.NewReplacer("_", "", "-", "", " ", "")
+
 // withCurrentProviderKey 给一份要落地的供应商载荷换上 providerKey 现在的 key(钥匙串里
 // 的;那个供应商已不在时为空)。别的 kind 不动。
 func withCurrentProviderKey(ctx context.Context, in *inbound, providerKey string) error {
-	if in.Kind != syncwire.KindLLMProvider {
+	if !carriesKey(in.Kind) {
 		return nil
 	}
 	fields := map[string]json.RawMessage{}

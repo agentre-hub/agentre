@@ -2,6 +2,7 @@ package sync_svc
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -126,6 +127,12 @@ func (f *fakeInboundQueue) Create(_ context.Context, row *syncqueue_entity.Inbou
 
 func (f *fakeInboundQueue) ListByAccount(_ context.Context, accountID int64) ([]*syncqueue_entity.InboundQueueItem, error) {
 	return f.list(func(row *syncqueue_entity.InboundQueueItem) bool { return row.SyncAccountID == accountID }), nil
+}
+
+func (f *fakeInboundQueue) ListByTypes(_ context.Context, accountID int64, entityTypes []string) ([]*syncqueue_entity.InboundQueueItem, error) {
+	return f.list(func(row *syncqueue_entity.InboundQueueItem) bool {
+		return row.SyncAccountID == accountID && slices.Contains(entityTypes, row.EntityType)
+	}), nil
 }
 
 func (f *fakeInboundQueue) ListExpired(_ context.Context, accountID, cutoff int64) ([]*syncqueue_entity.InboundQueueItem, error) {

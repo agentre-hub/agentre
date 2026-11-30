@@ -58,6 +58,9 @@ func (s *service) beginRebase(ctx context.Context, accountID int64) error {
 	if err := s.forgetServerVersions(ctx); err != nil {
 		return err
 	}
+	if err := s.forgetHeldVersions(ctx, accountID); err != nil {
+		return err
+	}
 	if err := s.forgetLocalPathReport(ctx, accountID); err != nil {
 		return err
 	}
@@ -70,11 +73,11 @@ func (s *service) beginRebase(ctx context.Context, accountID int64) error {
 // finishRebase 把快照拉完，再重推 server 不认识的本地行。标记最后才清：清了它就等于说
 // 这次重建已经做完，没推出去的本地行不会再有人补。
 func (s *service) finishRebase(ctx context.Context, accountID int64) error {
-	err := s.pull(ctx, accountID)
+	_, err := s.pull(ctx, accountID)
 	if errors.Is(err, localsync.ErrCursorUnknown) {
 		// 打断期间 server 的历史又换了一次。
 		if err = s.beginRebase(ctx, accountID); err == nil {
-			err = s.pull(ctx, accountID)
+			_, err = s.pull(ctx, accountID)
 		}
 	}
 	if err != nil {

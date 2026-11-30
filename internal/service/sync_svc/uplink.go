@@ -10,6 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncqueue_entity"
 	localsync "github.com/agentre-hub/agentre/internal/pkg/syncwire"
+	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncqueue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -34,6 +35,13 @@ type pending struct {
 // 承载者身份在调用点换了一次角色(svc.go 的 devicefp.LastWriter(fingerprint))。
 // 同一个值,回答的是两个不同的问题,所以那次转换要写出来。
 func (s *service) flush(ctx context.Context, accountID int64, originFingerprint devicefp.LastWriter) error {
+	return s.flushConfirmed(ctx, accountID, originFingerprint, nil)
+}
+
+// flushConfirmed 同 flush，另外放行 keyless 里那些行（见 confirmKeyless）：它们没有 key 也可以上行。
+func (s *service) flushConfirmed(
+	ctx context.Context, accountID int64, originFingerprint devicefp.LastWriter, keyless map[string]bool,
+) error {
 	rows, err := syncqueue_repo.OutboundQueue().ListByAccount(ctx, accountID)
 	if err != nil {
 		return err
@@ -48,7 +56,7 @@ func (s *service) flush(ctx context.Context, accountID int64, originFingerprint 
 		if end > len(items) {
 			end = len(items)
 		}
-		if err := s.pushBatch(ctx, accountID, originFingerprint, items[start:end], true); err != nil {
+		if err := s.pushBatch(ctx, accountID, originFingerprint, items[start:end], keyless, true); err != nil {
 			return err
 		}
 	}
@@ -61,7 +69,7 @@ func collapseQueue(rows []*syncqueue_entity.OutboundQueueItem) []*pending {
 	index := make(map[string]*pending, len(rows))
 	order := make([]*pending, 0, len(rows))
 	for _, row := range rows {
-		key := row.EntityType + ":" + row.EntitySyncID
+		key := rowKey(row.EntityType, row.EntitySyncID)
 		p := index[key]
 		if p == nil {
 			p = &pending{
@@ -79,21 +87,47 @@ func collapseQueue(rows []*syncqueue_entity.OutboundQueueItem) []*pending {
 
 // pushBatch 推一批并落实应答。allowResync 为 true 时，遇上「超窗口」先做一次全量
 // 重同步再重试（R6a）；重试那一次不再允许递归重同步。
+//
+// 带密钥的行留在队列里、这一次不发的三种情况见 keyed.go：账号那一版还没落地、钥匙串读不了、
+// 没有 key 又不在 keyless 里。墓碑不在此列。
 func (s *service) pushBatch(
-	ctx context.Context, accountID int64, originFingerprint devicefp.LastWriter, batch []*pending, allowResync bool,
+	ctx context.Context, accountID int64, originFingerprint devicefp.LastWriter,
+	batch []*pending, keyless map[string]bool, allowResync bool,
 ) error {
+	held, err := s.heldUploads(ctx, accountID, batch)
+	if err != nil {
+		return err
+	}
+	st, err := s.loadCursor(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	// 离线超过墓碑窗口只有上行那一刻认得出来（R6a），随后的下行就会刷新窗口：这时钥匙串读不了
+	// 不能跳过这一条，否则它下一轮当成普通改动上行，可能把已回收的删除推回去。
+	pastWindow := st.LastSuccessAt > 0 && s.now()-st.LastSuccessAt > TombstoneWindow.Milliseconds()
 	items := make([]syncwire.PushItem, 0, len(batch))
 	kept := make([]*pending, 0, len(batch))
 	var doneQueueIDs []int64
 
 	for _, p := range batch {
+		if held[rowKey(p.kind, p.syncID)] {
+			continue
+		}
 		item, ok, err := s.buildPushItem(ctx, p)
+		if errors.Is(err, llm_provider_repo.ErrKeychainUnavailable) && !pastWindow {
+			logger.Ctx(ctx).Debug("sync_svc.pushBatch: key store unavailable, the edit stays queued",
+				zap.String("kind", p.kind), zap.String("syncId", p.syncID), zap.Error(err))
+			continue
+		}
 		if err != nil {
 			return err
 		}
 		if !ok {
 			// 本机已经没有这一行、或它翻不成一份能过机的载荷：出队，不上行。
 			doneQueueIDs = append(doneQueueIDs, p.queueIDs...)
+			continue
+		}
+		if lacksKey(item) && !keyless[rowKey(p.kind, p.syncID)] {
 			continue
 		}
 		items = append(items, *item)
@@ -126,7 +160,8 @@ func (s *service) pushBatch(
 			if len(survivors) == 0 {
 				return nil
 			}
-			return s.pushBatch(ctx, accountID, originFingerprint, survivors, false)
+			// 快照刚换过本机这些行，之前确认过的「可以不带 key」不再作数。
+			return s.pushBatch(ctx, accountID, originFingerprint, survivors, nil, false)
 		}
 		return err
 	}
@@ -148,6 +183,30 @@ func (s *service) pushBatch(
 		}
 	}
 	return nil
+}
+
+// heldUploads 是这一批里账号那一版还没落地、因此不上行的带密钥的行。批里没有这类增改时
+// 不读队列。
+func (s *service) heldUploads(ctx context.Context, accountID int64, batch []*pending) (map[string]bool, error) {
+	uploads := map[string]bool{}
+	for _, p := range batch {
+		if carriesKey(p.kind) && p.op != OpDelete {
+			uploads[rowKey(p.kind, p.syncID)] = true
+		}
+	}
+	if len(uploads) == 0 {
+		return nil, nil
+	}
+	held, err := s.heldSet(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	for key := range uploads {
+		if !held[key] {
+			delete(uploads, key)
+		}
+	}
+	return uploads, nil
 }
 
 // buildPushItem 把一条待上行改动翻成上行项。第二个返回值为 false 表示这一条不该发。
@@ -307,6 +366,7 @@ func (s *service) acceptRemoteTombstone(
 //   - 基版本非空且与快照里该行的当前版本不符 → 拦下，以「超时未上传」进 R5 列表。
 //   - 基版本非空但该同步标识在快照里已不存在（墓碑都回收了）→ 同上。这一条正是
 //     复活风险本身。
+//   - 已经不在出站队列里 → 快照落地时 setAsideEdits 记过了，不再记一遍。
 //
 // items 与 batch 同序，是**重同步之前**就建好的那一批上行项；被拦下的那一条要留住
 // 的正是它——用户自己那一版。重同步刚刚把本地行覆盖成了 server 的内容，此刻再去读
@@ -315,8 +375,19 @@ func (s *service) acceptRemoteTombstone(
 func (s *service) reevaluateAfterResync(
 	ctx context.Context, accountID int64, batch []*pending, items []syncwire.PushItem,
 ) ([]*pending, error) {
+	rows, err := syncqueue_repo.OutboundQueue().ListByAccount(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	queued := make(map[int64]bool, len(rows))
+	for _, row := range rows {
+		queued[row.ID] = true
+	}
 	survivors := make([]*pending, 0, len(batch))
 	for i, p := range batch {
+		if !queued[p.queueIDs[0]] {
+			continue
+		}
 		if p.baseVersion == 0 {
 			survivors = append(survivors, p)
 			continue
@@ -393,7 +464,8 @@ func (s *service) keepOverwritten(
 
 // resync 拉一份全量快照并以之为准（R6a）。
 func (s *service) resync(ctx context.Context, accountID int64) error {
-	return s.pullFrom(ctx, accountID, 0)
+	_, err := s.pullFrom(ctx, accountID, 0)
+	return err
 }
 
 func (s *service) dropQueueRows(ctx context.Context, ids []int64) error {

@@ -64,6 +64,10 @@ type LLMProviderRepo interface {
 	// missing local models are soft-deleted rather than left as stale entries.
 	UpsertFromSync(ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel, reachMode, reachDevicesJSON string) error
 
+	// CheckKeyStore 报告这家供应商的 key 现在读不读得了；读不了就是 ErrKeychainUnavailable，
+	// 没有 key 不算错。UpsertFromSync 的第一步就是这次读取，同步据此避免无用的补取。
+	CheckKeyStore(ctx context.Context, providerKey string) error
+
 	// ── Provider + Models 原子操作（成功或失败，不留半批） ──
 	// CreateWithModels 在同一事务内写 Provider、其全部 Models 并落 default_model_key。
 	CreateWithModels(ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel, defaultModelKey string) error
@@ -363,8 +367,9 @@ func (r *llmProviderRepo) UpsertFromSync(ctx context.Context, p *llm_provider_en
 
 	// 钥匙串与 SQLite 不能共用事务：先读旧 key，数据库全部写完、提交前删掉它，
 	// 提交成功后再写新 key。这样新 key 不会在旧（可能更宽的）reach 下短暂可用；
-	// 提交成功但写新 key 失败时，供应商手上没有任何 key（不会拿旧 key 请求新地址），
-	// apply 的错误会把它交给现有的暂缓重试。数据库失败则恢复旧 key。
+	// 提交成功但写新 key 失败（或应用停在这中间）时，供应商手上没有任何 key（不会拿旧 key
+	// 请求新地址）。同步调用前留下的标记会挡住它上行，并从账号重新取完整的一版来落地。
+	// 数据库失败则恢复旧 key。
 	oldKey, hadOldKey, err := r.loadKey(p.ProviderKey)
 	if err != nil {
 		return err
@@ -453,6 +458,11 @@ func (r *llmProviderRepo) UpsertFromSync(ctx context.Context, p *llm_provider_en
 		return nil
 	}
 	return r.saveKey(p.ProviderKey, p.APIKey)
+}
+
+func (r *llmProviderRepo) CheckKeyStore(_ context.Context, providerKey string) error {
+	_, _, err := r.loadKey(providerKey)
+	return err
 }
 
 // loadKey 读钥匙串里的旧 key；没有槽位/没有钥匙串时 had=false。读取失败按钥匙串不可用处理。

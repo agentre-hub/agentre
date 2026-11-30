@@ -189,6 +189,10 @@ func (noopInboundQueue) ListByAccount(context.Context, int64) ([]*syncqueue_enti
 func (noopInboundQueue) DiscardToLostChanges(context.Context, []int64, []*syncqueue_entity.LostChange) error {
 	return nil
 }
+func (noopInboundQueue) ListByTypes(context.Context, int64, []string) ([]*syncqueue_entity.InboundQueueItem, error) {
+	return nil, nil
+}
+
 func (noopInboundQueue) ListExpired(context.Context, int64, int64) ([]*syncqueue_entity.InboundQueueItem, error) {
 	return nil, nil
 }

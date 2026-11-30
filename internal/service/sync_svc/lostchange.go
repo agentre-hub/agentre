@@ -145,10 +145,7 @@ func (s *service) RestoreLostChange(ctx context.Context, id int64) (*RestoreOutc
 	}
 
 	in := inboundOfLostChange(row, row.EntitySyncID)
-	if err := withCurrentProviderKey(ctx, in, row.EntitySyncID); err != nil {
-		return nil, err
-	}
-	if err := s.applyLocally(ctx, ad, in); err != nil {
+	if err := s.applyLostChange(ctx, accountID, ad, in, row.EntitySyncID); err != nil {
 		return nil, err
 	}
 
@@ -194,10 +191,7 @@ func (s *service) RecreateFromLostChange(ctx context.Context, id int64) error {
 		return ErrLostChangeNotFound
 	}
 	in := inboundOfLostChange(row, syncmeta_entity.NewSyncID())
-	if err := withCurrentProviderKey(ctx, in, row.EntitySyncID); err != nil {
-		return err
-	}
-	if err := s.applyLocally(ctx, ad, in); err != nil {
+	if err := s.applyLostChange(ctx, accountID, ad, in, row.EntitySyncID); err != nil {
 		return err
 	}
 	s.NotifyLocalChange(ctx, LocalChange{
@@ -231,6 +225,50 @@ func inboundOfLostChange(row *syncqueue_entity.LostChange, syncID string) *inbou
 		AgentredFingerprint: row.AgentredFingerprint,
 		Payload:             json.RawMessage(row.PayloadJSON),
 	}
+}
+
+// applyLostChange 把一份留存的正文落成 in.SyncID 那一行。
+//
+// 带密钥的对象补上 providerKey 现在的 key，写入同样会中途失败或停下，把本机那把 key 弄丢，
+// 所以与下行同一条规矩（见 keyed.go）：占着同步锁、先留标记、成功才撤。没成时标记还在，
+// 下一轮从账号重新落地当前版本，这条记录也还在，可以再恢复一次。本机没有的行（按记录新建）
+// 账号也没见过，不留标记。账号那一版还没落地的行不恢复：手上的 key 不是账号现在那把，恢复的
+// 内容也会随即被那一版盖掉。
+func (s *service) applyLostChange(
+	ctx context.Context, accountID int64, ad adapter, in *inbound, providerKey string,
+) error {
+	if !carriesKey(in.Kind) {
+		return s.applyLocally(ctx, ad, in)
+	}
+	s.syncing.Lock()
+	defer s.syncing.Unlock()
+	held, err := s.heldSet(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if held[rowKey(in.Kind, in.SyncID)] {
+		return ErrAccountVersionPending
+	}
+	if err := withCurrentProviderKey(ctx, in, providerKey); err != nil {
+		return err
+	}
+	// 行在、版本号却是 0：重建清过它，账号里可能有，标记按 versionUnknown 留。
+	version, _, found, err := syncstate_repo.SyncState().FindVersion(ctx, in.Kind, in.SyncID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return s.applyLocally(ctx, ad, in)
+	}
+	if err := s.enqueueInbound(ctx, accountID, &inbound{
+		Kind: in.Kind, SyncID: in.SyncID, Version: version,
+	}); err != nil {
+		return err
+	}
+	if err := s.applyLocally(ctx, ad, in); err != nil {
+		return err
+	}
+	return s.release(ctx, accountID, in)
 }
 
 // applyLocally 把一份留存的正文落成本地行。引用目标缺失时明确失败——恢复是一次

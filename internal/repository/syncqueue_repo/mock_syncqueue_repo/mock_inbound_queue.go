@@ -98,6 +98,21 @@ func (mr *MockInboundQueueRepoMockRecorder) ListByAccount(ctx, accountID any) *g
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByAccount", reflect.TypeOf((*MockInboundQueueRepo)(nil).ListByAccount), ctx, accountID)
 }
 
+// ListByTypes mocks base method.
+func (m *MockInboundQueueRepo) ListByTypes(ctx context.Context, accountID int64, entityTypes []string) ([]*syncqueue_entity.InboundQueueItem, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListByTypes", ctx, accountID, entityTypes)
+	ret0, _ := ret[0].([]*syncqueue_entity.InboundQueueItem)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListByTypes indicates an expected call of ListByTypes.
+func (mr *MockInboundQueueRepoMockRecorder) ListByTypes(ctx, accountID, entityTypes any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByTypes", reflect.TypeOf((*MockInboundQueueRepo)(nil).ListByTypes), ctx, accountID, entityTypes)
+}
+
 // ListExpired mocks base method.
 func (m *MockInboundQueueRepo) ListExpired(ctx context.Context, accountID, cutoff int64) ([]*syncqueue_entity.InboundQueueItem, error) {
 	m.ctrl.T.Helper()

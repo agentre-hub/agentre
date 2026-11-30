@@ -172,7 +172,7 @@ type outbound struct {
 	Payload             json.RawMessage
 }
 
-// inbound 是一条下行项在落地前的样子；暂缓落地时整个被存进入站队列（R2a）。
+// inbound 是一条下行项在落地前的样子；暂缓落地时存进入站队列（R2a，见 enqueueInbound）。
 type inbound struct {
 	Kind                string           `json:"kind"`
 	SyncID              string           `json:"sync_id"`
@@ -185,6 +185,9 @@ type inbound struct {
 	OriginFingerprint devicefp.LastWriter `json:"origin_fingerprint"`
 	// DeletedAt 非零 = 墓碑，值是删除时刻（决策 20）。
 	DeletedAt int64 `json:"deleted_at"`
+	// Refetched 表示这一份是为了补落地专门重取的：本机同一版可能只落地了一半，版本守卫
+	// 因此放行同版本，只挡更旧的。
+	Refetched bool `json:"-"`
 }
 
 // IsTombstone 说这一行是不是墓碑。判据是删除时刻非零（决策 20）。
@@ -219,4 +222,6 @@ var (
 	ErrNotLoggedIn = errors.New("sync: not logged in")
 	// ErrLostChangeNotFound 「没能同步的改动」里没有这一条（可能刚被别处清掉）。
 	ErrLostChangeNotFound = errors.New("sync: lost change not found")
+	// ErrAccountVersionPending 账号里这一行的当前版本还没在本机落地，此刻不能恢复它。
+	ErrAccountVersionPending = errors.New("sync: the account's current version has not been applied on this device yet")
 )

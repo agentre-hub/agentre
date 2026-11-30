@@ -167,6 +167,20 @@ func TestLLMProviderRepo_KeychainUnavailable(t *testing.T) {
 	})
 }
 
+// 同步用它决定要不要去补取：有 key、没有 key 都算能用，读不了才算不能。
+func TestLLMProviderRepo_CheckKeyStore(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	kc := keychain.NewMemory()
+	repo := llm_provider_repo.NewLLMProviderWithKeychain(kc)
+	require.NoError(t, repo.CheckKeyStore(ctx, "pk-1"))
+	require.NoError(t, kc.Set(keychain.LLMProviderAPIKeyAccount("pk-1"), "sk"))
+	require.NoError(t, repo.CheckKeyStore(ctx, "pk-1"))
+
+	err := llm_provider_repo.NewLLMProviderWithKeychain(brokenKeychain{}).CheckKeyStore(ctx, "pk-1")
+	require.ErrorIs(t, err, llm_provider_repo.ErrKeychainUnavailable)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
 type toggleKeychain struct {
 	keychain.Keychain
 	failSet    bool

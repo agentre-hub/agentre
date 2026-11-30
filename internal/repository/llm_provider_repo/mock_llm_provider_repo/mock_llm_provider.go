@@ -73,6 +73,20 @@ func (mr *MockLLMProviderRepoMockRecorder) BatchFindModelsByKey(ctx, keys any) *
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BatchFindModelsByKey", reflect.TypeOf((*MockLLMProviderRepo)(nil).BatchFindModelsByKey), ctx, keys)
 }
 
+// CheckKeyStore mocks base method.
+func (m *MockLLMProviderRepo) CheckKeyStore(ctx context.Context, providerKey string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CheckKeyStore", ctx, providerKey)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CheckKeyStore indicates an expected call of CheckKeyStore.
+func (mr *MockLLMProviderRepoMockRecorder) CheckKeyStore(ctx, providerKey any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckKeyStore", reflect.TypeOf((*MockLLMProviderRepo)(nil).CheckKeyStore), ctx, providerKey)
+}
+
 // CountModelReferences mocks base method.
 func (m *MockLLMProviderRepo) CountModelReferences(ctx context.Context, modelKey string) (llm_provider_repo.ModelRefCounts, error) {
 	m.ctrl.T.Helper()

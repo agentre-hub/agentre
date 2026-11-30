@@ -146,6 +146,8 @@ type service struct {
 	doneCh chan struct{}
 	// syncing 串行化上行/下行：轮询与「编辑当场上行」可能同时发生。
 	syncing sync.Mutex
+	// lookupOff 是 lookUpMoved 没翻完时的退让，由 syncing 保护。
+	lookupOff backoff
 	// 本机路径上报的整段（读路径 → 发送 → 保存指纹）必须串行：30 秒轮询与
 	// ReportLocalPathsNow 会重叠，晚到的旧快照不能覆盖较新的那份。用 channel 而不是
 	// sync.Mutex，等待才尊重 ctx；它不碰 syncing / mu，网络请求期间不持有任何锁。
@@ -390,7 +392,7 @@ func (s *service) SyncOnce(ctx context.Context) error {
 
 // syncOnce 的 recheckVersion 只在轮询与用户「立即重试」时为 true：版本不一致而暂停时，
 // 先问一次 healthz。本地编辑与账号通道的信号传 false，暂停时直接返回，否则每改一次、每来
-// 一条信号都是一次请求。
+// 一条信号都是一次请求。没落地的带密钥的行（settleKeyed）按同一条规矩重试。
 func (s *service) syncOnce(ctx context.Context, recheckVersion bool) error {
 	started := time.Now()
 	s.syncing.Lock()
@@ -439,7 +441,11 @@ func (s *service) syncOnce(ctx context.Context, recheckVersion bool) error {
 		s.setLastErr(err)
 		return err
 	}
-	if err := s.pull(ctx, accountID); err != nil {
+	caughtUp, err := s.pull(ctx, accountID)
+	if err == nil && caughtUp {
+		err = s.settleKeyed(ctx, accountID, devicefp.LastWriter(fingerprint), recheckVersion)
+	}
+	if err != nil {
 		// server 不认识本端的游标：它的历史被重建过（或换了一套自建服务端）。这不是
 		// 一次可重试的失败——同一个游标下一轮还是死的——而是要求本端重建整份历史，
 		// 并把 server 不认识的本地行重新上行（rebase.go）。重推排在 rebase 之后而不是

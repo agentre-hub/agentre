@@ -42,11 +42,11 @@ func (s *service) announce(ctx context.Context, landed appliedKinds) {
 	emit(kinds)
 }
 
-// pull 按本端游标增量下行（R3：30 秒一轮）。
-func (s *service) pull(ctx context.Context, accountID int64) error {
+// pull 按本端游标增量下行（R3：30 秒一轮）。返回值见 pullFrom。
+func (s *service) pull(ctx context.Context, accountID int64) (bool, error) {
 	st, err := s.loadCursor(ctx, accountID)
 	if err != nil {
-		return err
+		return false, err
 	}
 	return s.pullFrom(ctx, accountID, st.Cursor)
 }
@@ -55,10 +55,12 @@ func (s *service) pull(ctx context.Context, accountID int64) error {
 //
 // 每一页落地完就推进游标：中途失败下次从这里继续，已经落地的行不会再来一遍
 // （即便来了也被版本守卫挡掉）。
-func (s *service) pullFrom(ctx context.Context, accountID, cursor int64) error {
+//
+// 返回值是「拉到头了没有」：只有看见空页才算，翻页到上限的那种不算。
+func (s *service) pullFrom(ctx context.Context, accountID, cursor int64) (bool, error) {
 	transport := s.getTransport()
 	if transport == nil {
-		return nil
+		return false, nil
 	}
 	// 这一轮到底改变了本机什么。收工时交给 emitter —— 界面没有别的办法知道另一台
 	// 设备刚建了个项目（项目树没有推送通道）。
@@ -68,7 +70,7 @@ func (s *service) pullFrom(ctx context.Context, accountID, cursor int64) error {
 	landed := appliedKinds{}
 	defer func() { s.announce(ctx, landed) }()
 
-	losses, err := s.pullPages(ctx, transport, accountID, cursor, landed)
+	caughtUp, losses, err := s.pullPages(ctx, transport, accountID, cursor, landed)
 	if err == nil {
 		err = s.replayDeferred(ctx, accountID, landed)
 	}
@@ -77,29 +79,30 @@ func (s *service) pullFrom(ctx context.Context, accountID, cursor int64) error {
 		err = errors.Join(err, lerr)
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	if err := s.gcDeferred(ctx, accountID); err != nil {
-		return err
+		return false, err
 	}
-	return s.gcLostChanges(ctx, accountID)
+	return caughtUp, s.gcLostChanges(ctx, accountID)
 }
 
-// pullPages 逐页落地。出错时也交回已经留证的合并落败（见 recordMergeLosses）。
+// pullPages 逐页落地，并报告有没有拉到空页。出错时也交回已经留证的合并落败
+// （见 recordMergeLosses）。
 func (s *service) pullPages(
 	ctx context.Context, transport Transport, accountID, cursor int64, landed appliedKinds,
-) ([]*mergeLoss, error) {
+) (bool, []*mergeLoss, error) {
 	var losses []*mergeLoss
 	for page := 0; page < maxPullPages; page++ {
 		p, err := transport.SyncPull(ctx, cursor, pullLimit)
 		if err != nil {
-			return losses, err
+			return false, losses, err
 		}
 		for i := range p.Items {
 			in := inboundOf(p.Items[i])
 			loss, err := s.captureMergeLoss(ctx, in)
 			if err != nil {
-				return losses, err
+				return false, losses, err
 			}
 			applied, err := s.applyInbound(ctx, accountID, in)
 			if applied {
@@ -109,14 +112,14 @@ func (s *service) pullPages(
 				if isVersionMismatch(err) {
 					// 版本不一致不是这一条的失败：不能暂缓、不能推进游标。恢复后
 					// 从同一页重新拉，已落地的行由版本守卫跳过。
-					return losses, err
+					return false, losses, err
 				}
 				// 单条隔离：一行落不了地不该把整页连同游标一起卡住，否则下一轮
 				// 从同一个游标拉回同一页、在同一行再断一次，那台机器从此收不到
 				// 任何下行。留进暂缓队列：下一轮照常重试，30 天等不到就按 R2a
-				// 进「没能同步的改动」，一行也不会被悄悄丢掉。
+				// 进「没能同步的改动」，一行也不会被悄悄丢掉（带密钥的行另有规矩，见 keyed.go）。
 				if derr := s.deferFailed(ctx, accountID, in, err); derr != nil {
-					return losses, derr
+					return false, losses, derr
 				}
 				continue
 			}
@@ -128,7 +131,7 @@ func (s *service) pullPages(
 		if err := s.saveCursor(ctx, cursorState{
 			AccountID: accountID, Cursor: cursor, LastSuccessAt: s.now(),
 		}); err != nil {
-			return losses, err
+			return false, losses, err
 		}
 		// 拉到**空页**才收工，而不是拉到 HasMore=false 就收工（R6a）。
 		//
@@ -142,10 +145,10 @@ func (s *service) pullPages(
 		// 代价是每次真有增量的下行多一次往返（返回空页那一次）；空转的那些周期
 		// 第一页就是空的，不受影响。翻页上限 maxPullPages 仍是兜底。
 		if !p.HasMore && len(p.Items) == 0 {
-			break
+			return true, losses, nil
 		}
 	}
-	return losses, nil
+	return false, losses, nil
 }
 
 // naturalKeyed 是「账号内除同步标识之外还有一个自然键」的对象类型——今天只有
@@ -294,35 +297,11 @@ func (s *service) land(ctx context.Context, accountID int64, in *inbound) (landi
 	if err != nil {
 		return landingUnchanged, "", err
 	}
-	if found && version >= in.Version {
+	if found && (version > in.Version || version == in.Version && !in.Refetched) {
 		return landingUnchanged, "", nil
 	}
 	if in.IsTombstone() {
-		// 墓碑一到，同一个同步标识压在暂缓队列里的旧副本立刻作废。
-		//
-		// 少了这一步就有一条永久的复活路径：成员关系、路径记录这类是硬删，行没了之后
-		// SaveMeta 那条 `UPDATE … WHERE sync_id = ?` 命中 0 行，同步元数据落不下去，
-		// 版本守卫对它们失忆；此后重放那份旧副本会把删掉的行原样建回来，而游标早已
-		// 越过这两版，谁也不会再纠正它（R6：删除不被复活）。
-		if err := syncqueue_repo.InboundQueue().DeleteByEntity(ctx, accountID, in.Kind, in.SyncID); err != nil {
-			return landingUnchanged, "", err
-		}
-	}
-	if in.IsTombstone() && !found {
-		// 本机从来没有这一行：墓碑没有可删的东西，也不必为它等引用目标到达
-		// ——把删除挂进暂缓队列只会白等 30 天（R2a/R6）。
-		return landingUnchanged, "", nil
-	}
-
-	if in.IsTombstone() {
-		// 删除不过引用守卫：adapter.remove 只按同步标识找本机那一行，一个引用也
-		// 不写（resolved 它根本不收）。让它等引用目标到达，等于本机没配对那台
-		// agentred 时一条 backend 的墓碑要在暂缓队列里空等 30 天再被当成「引用
-		// 丢失」丢掉——那一行在本机永远删不掉，而 R6 说删除必须到达各端。
-		if err := ad.remove(ctx, in); err != nil {
-			return landingUnchanged, "", err
-		}
-		return landingApplied, "", s.saveInboundMeta(ctx, accountID, in)
+		return s.landTombstone(ctx, accountID, ad, in, found)
 	}
 
 	// 必填字段与上行同一份规则：缺一个就不落库，走这一页的失败处理（暂缓 + 重试）。
@@ -338,6 +317,9 @@ func (s *service) land(ctx context.Context, accountID int64, in *inbound) (landi
 		return landingUnchanged, "", err
 	}
 
+	if carriesKey(in.Kind) {
+		return s.applyKeyed(ctx, accountID, ad, in, resolved)
+	}
 	if err := ad.apply(ctx, in, resolved); err != nil {
 		if errors.Is(err, errRefMissing) {
 			return landingDeferred, "", nil
@@ -345,6 +327,41 @@ func (s *service) land(ctx context.Context, accountID int64, in *inbound) (landi
 		return landingUnchanged, "", err
 	}
 	return landingApplied, "", s.saveInboundMeta(ctx, accountID, in)
+}
+
+// landTombstone 落地一条删除，然后让同一个同步标识压在暂缓队列里的旧副本作废。
+//
+// 少了作废这一步就有一条永久的复活路径：成员关系、路径记录这类是硬删，行没了之后
+// SaveMeta 那条 `UPDATE … WHERE sync_id = ?` 命中 0 行，同步元数据落不下去，
+// 版本守卫对它们失忆；此后重放那份旧副本会把删掉的行原样建回来，而游标早已
+// 越过这两版，谁也不会再纠正它（R6：删除不被复活）。
+//
+// 作废排在删除成功**之后**：重放里的墓碑自己就躺在队列里，先作废再删，删失败时这条
+// 删除就没了。下行里删失败的那一条由 deferFailed 换掉旧副本，旧副本同样留不下来。
+func (s *service) landTombstone(
+	ctx context.Context, accountID int64, ad adapter, in *inbound, found bool,
+) (landing, string, error) {
+	if !found {
+		// 本机从来没有这一行：墓碑没有可删的东西，也不必为它等引用目标到达
+		// ——把删除挂进暂缓队列只会白等 30 天（R2a/R6）。
+		return landingUnchanged, "", s.release(ctx, accountID, in)
+	}
+	if carriesKey(in.Kind) {
+		if _, err := s.setAsideEdits(ctx, accountID, in, syncqueue_entity.ReasonRejected); err != nil {
+			return landingUnchanged, "", err
+		}
+	}
+	// 删除不过引用守卫：adapter.remove 只按同步标识找本机那一行，一个引用也
+	// 不写（resolved 它根本不收）。让它等引用目标到达，等于本机没配对那台
+	// agentred 时一条 backend 的墓碑要在暂缓队列里空等 30 天再被当成「引用
+	// 丢失」丢掉——那一行在本机永远删不掉，而 R6 说删除必须到达各端。
+	if err := ad.remove(ctx, in); err != nil {
+		return landingUnchanged, "", err
+	}
+	if err := s.saveInboundMeta(ctx, accountID, in); err != nil {
+		return landingApplied, "", err
+	}
+	return landingApplied, "", s.release(ctx, accountID, in)
 }
 
 // saveInboundMeta 记下这一行已经消费到哪一版（版本守卫下一次靠它）。
@@ -366,20 +383,10 @@ func (s *service) saveInboundMeta(ctx context.Context, accountID int64, in *inbo
 // 开始算（ReplaceForEntity 在同一个事务里完成这三件事）。
 // missing identifies the deferred reference for debug logging; replay retries all rows.
 func (s *service) defer_(ctx context.Context, accountID int64, in *inbound, missing string) error {
-	body, err := json.Marshal(in)
-	if err != nil {
-		return err
-	}
 	logger.Ctx(ctx).Debug("sync_svc.defer: reference has not arrived, holding row",
 		zap.String("kind", in.Kind), zap.String("syncId", in.SyncID),
 		zap.String("missingRef", missing))
-	return syncqueue_repo.InboundQueue().ReplaceForEntity(ctx, &syncqueue_entity.InboundQueueItem{
-		SyncAccountID: accountID,
-		EntityType:    in.Kind,
-		EntitySyncID:  in.SyncID,
-		PayloadJSON:   string(body),
-		ReceivedAt:    s.now(),
-	})
+	return s.enqueueInbound(ctx, accountID, in)
 }
 
 // replayDeferred 重试暂缓落地的行：引用目标可能刚刚随这一轮下行到达。一轮里只要
@@ -405,7 +412,12 @@ func (s *service) replayDeferred(ctx context.Context, accountID int64, landed ap
 		done := make([]int64, 0, len(rows))
 		for _, row := range rows {
 			in := &inbound{}
-			if err := json.Unmarshal([]byte(row.PayloadJSON), in); err != nil {
+			err := json.Unmarshal([]byte(row.PayloadJSON), in)
+			if carriesKey(row.EntityType) && (err != nil || !in.IsTombstone()) {
+				// 带密钥的行只留着标记，没有正文可重放：由 retryHeld 从账号重新取。
+				continue
+			}
+			if err != nil {
 				// 存坏了的行没有重试价值，直接丢。
 				done = append(done, row.ID)
 				continue
@@ -450,7 +462,8 @@ func (s *service) replayDeferred(ctx context.Context, accountID int64, landed ap
 // deferFailed 把一条落不了地的下行行留进暂缓队列，让整页的其余部分继续。
 //
 // 不是「丢掉」：下一轮 replayDeferred 照常重试，30 天还落不了地就按 R2a 进
-// 「没能同步的改动」——用户看得见，一行也没有被悄悄吞掉。
+// 「没能同步的改动」——用户看得见，一行也没有被悄悄吞掉。带密钥的行只留标记、由
+// retryHeld 重新取正文，也不按 30 天回收（见 keyed.go）。
 func (s *service) deferFailed(ctx context.Context, accountID int64, in *inbound, cause error) error {
 	logger.Ctx(ctx).Error("sync_svc.pullFrom: row failed to land, holding it and continuing the page",
 		zap.String("kind", in.Kind), zap.String("syncId", in.SyncID),
@@ -476,6 +489,9 @@ func (s *service) gcDeferred(ctx context.Context, accountID int64) error {
 	ids := make([]int64, 0, len(rows))
 	discarded := make([]*syncqueue_entity.LostChange, 0, len(rows))
 	for _, row := range rows {
+		if carriesKey(row.EntityType) {
+			continue // 不回收，见 keyed.go。
+		}
 		lost := &syncqueue_entity.LostChange{
 			EntityType:   row.EntityType,
 			EntitySyncID: row.EntitySyncID,
@@ -500,7 +516,7 @@ func (s *service) gcDeferred(ctx context.Context, accountID int64) error {
 	if err := syncqueue_repo.InboundQueue().DiscardToLostChanges(ctx, ids, discarded); err != nil {
 		return err
 	}
-	for _, row := range rows {
+	for _, row := range discarded {
 		logger.Ctx(ctx).Info("sync_svc.gcDeferred: deferred row expired",
 			zap.String("kind", row.EntityType), zap.String("syncId", row.EntitySyncID))
 	}

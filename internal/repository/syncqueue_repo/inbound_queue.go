@@ -16,6 +16,8 @@ import (
 // 到达而暂缓落地的行。
 type InboundQueueRepo interface {
 	ListByAccount(ctx context.Context, accountID int64) ([]*syncqueue_entity.InboundQueueItem, error)
+	// ListByTypes 只取这些对象类型的行：每一轮都要查的少数几行不必把整个队列读回来。
+	ListByTypes(ctx context.Context, accountID int64, entityTypes []string) ([]*syncqueue_entity.InboundQueueItem, error)
 	// ListExpired 只取收到时间不晚于 cutoff 的行（30 天回收）：未到期的一行都不读回来。
 	ListExpired(ctx context.Context, accountID, cutoff int64) ([]*syncqueue_entity.InboundQueueItem, error)
 	// ReplaceForEntity 在一个事务里把同一个同步标识的旧行换成 row，并把 row.ReceivedAt
@@ -49,6 +51,16 @@ func (r *inboundQueueRepo) ListByAccount(ctx context.Context, accountID int64) (
 	var rows []*syncqueue_entity.InboundQueueItem
 	err := db.Ctx(ctx).
 		Where("sync_account_id = ?", accountID).
+		Order("received_at ASC, id ASC").
+		Find(&rows).Error
+	return rows, err
+}
+
+func (r *inboundQueueRepo) ListByTypes(ctx context.Context, accountID int64, entityTypes []string) ([]*syncqueue_entity.InboundQueueItem, error) {
+	var rows []*syncqueue_entity.InboundQueueItem
+	err := db.Ctx(ctx).
+		Where("sync_account_id = ?", accountID).
+		Where("entity_type IN ?", entityTypes).
 		Order("received_at ASC, id ASC").
 		Find(&rows).Error
 	return rows, err
