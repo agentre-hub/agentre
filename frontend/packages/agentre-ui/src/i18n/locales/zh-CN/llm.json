@@ -627,9 +627,9 @@
     "proxy": {
       "notRunning": "本地 HTTP 代理未启动",
       "openSettings": "前往设置",
-      "running": "通过本地 HTTP 代理 ({{url}}) 转发请求，密钥不出 App",
+      "running": "通过本地 HTTP 代理 ({{url}}) 转发请求；CLI 进程只拿到 App 颁发的 token，拿不到供应商密钥",
       "stopped": "{{label}}{{reasonSuffix}}",
-      "unlinked": "未关联供应商，将直接使用 CLI 自身的 login 状态，密钥不经 App。"
+      "unlinked": "未关联供应商，将直接使用 CLI 自身的 login 状态，此时没有供应商密钥。"
     },
     "reasoning": {
       "label": "思考力度",
@@ -647,7 +647,7 @@
       "agentCount_one": "{{count}} 个 Agent 使用中",
       "agentCount_other": "{{count}} 个 Agent 使用中",
       "needsAction": "需处理",
-      "unused": "暂未被 Agent 使用",
+      "noDirectReferences": "没有成员直接引用",
       "bindingCliLogin": "走 CLI 自身登录态",
       "bindingHermes": "Hermes 自带模型配置",
       "bindingInvalid": "模型绑定已失效",

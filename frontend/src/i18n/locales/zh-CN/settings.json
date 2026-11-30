@@ -123,7 +123,7 @@
       }
     },
     "localProxy": {
-      "description": "给 App 内置的 LLM Gateway。claudecode / codex 子进程把所有 HTTP 请求打到这里，App 用临时 token 鉴权后转发到真实 LLM 供应商，密钥不出 App。",
+      "description": "给 App 内置的 LLM Gateway。claudecode / codex 子进程把所有 HTTP 请求打到这里，用 App 颁发的 token 鉴权后转发到真实 LLM 供应商；CLI 进程拿不到供应商密钥。会话在 agentred 上运行时，密钥以租约形式临时交给它，只保存在内存里。",
       "title": "本地 HTTP 代理"
     },
     "llmProvider": {
@@ -255,8 +255,8 @@
       "title": "路由暴露"
     },
     "security": {
-      "description": "LLM 供应商的真实密钥只在主进程内存里，CLI 子进程拿到的是 App 颁发的临时 token；token 仅 60 秒有效、测试结束后立即撤销，绝不写到 .env / config / 进程参数。",
-      "title": "密钥不出 App"
+      "description": "桌面端把供应商密钥保存在系统钥匙串里。CLI 子进程拿不到供应商密钥，只拿到 App 颁发的 token；本地网关转发请求时才换成真实密钥。连接测试的 token 60 秒后失效，测试结束立即撤销。",
+      "title": "密钥与令牌"
     },
     "status": {
       "notStarted": "未启动",

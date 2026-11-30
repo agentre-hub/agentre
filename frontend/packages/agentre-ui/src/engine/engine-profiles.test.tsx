@@ -230,15 +230,34 @@ describe("AgentBackendsPanel · engine profile editor", () => {
   async function openEditor(
     ports: EngineSettingsPorts,
     onOpenDevice = vi.fn(),
+    name = "Claude Code",
   ) {
     const user = userEvent.setup();
     render(<AgentBackendsPanel ports={ports} onOpenDevice={onOpenDevice} />);
     await user.click(
-      await screen.findByRole("button", { name: "Edit Claude Code" }),
+      await screen.findByRole("button", { name: `Edit ${name}` }),
     );
     const dialog = await screen.findByRole("dialog");
     return { user, dialog, onOpenDevice };
   }
+
+  it("Given a profile no member references directly, When the editor opens, Then the summary says so", async () => {
+    const { ports } = setup();
+    const { dialog } = await openEditor(ports, vi.fn(), "Codex");
+
+    const summary = within(dialog).getByTestId("effective-config-summary");
+    expect(summary).toHaveTextContent("No members use it directly");
+    expect(summary).not.toHaveTextContent("0 agents");
+  });
+
+  it("Given a profile with direct references, When the editor opens, Then the summary still shows the count", async () => {
+    const { ports } = setup();
+    const { dialog } = await openEditor(ports);
+
+    const summary = within(dialog).getByTestId("effective-config-summary");
+    expect(summary).toHaveTextContent("3 agents");
+    expect(summary).not.toHaveTextContent("No members use it directly");
+  });
 
   it("Given engine-profile ports, When the editor opens, Then there is no Runtime Device or CLI Path field", async () => {
     const { ports } = setup();

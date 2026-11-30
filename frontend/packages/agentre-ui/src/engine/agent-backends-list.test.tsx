@@ -170,4 +170,12 @@ describe("BackendRow · 触屏排法", () => {
       "1 agent in use",
     );
   });
+
+  it("Given no member references a profile directly, When the row renders, Then it says so instead of calling the profile unused", () => {
+    renderTouchRow({ agentCount: 0 } as Partial<Backend>);
+
+    const place = screen.getByTestId("backend-place");
+    expect(place).toHaveTextContent("No members use it directly");
+    expect(place).not.toHaveTextContent(/unused/i);
+  });
 });

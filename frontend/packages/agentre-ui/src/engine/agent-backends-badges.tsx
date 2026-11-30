@@ -335,7 +335,11 @@ export function EffectiveConfigSummary({
           {t("agentBackends.summary.references")}
         </dt>
         <dd>
-          {t("agentBackends.summary.referenceCount", { count: referenceCount })}
+          {referenceCount > 0
+            ? t("agentBackends.summary.referenceCount", {
+                count: referenceCount,
+              })
+            : t("agentBackends.row.noDirectReferences")}
         </dd>
       </dl>
       {/* 校验结论独立成一整行:通过时给正向确认，不通过时把原因说完整。 */}

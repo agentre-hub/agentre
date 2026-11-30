@@ -627,9 +627,9 @@
     "proxy": {
       "notRunning": "Local HTTP proxy is not running",
       "openSettings": "Open Settings",
-      "running": "Requests route through the local HTTP proxy ({{url}}). Secrets stay inside the app.",
+      "running": "Requests route through the local HTTP proxy ({{url}}). The CLI process gets a token issued by the app, not the provider key.",
       "stopped": "{{label}}{{reasonSuffix}}",
-      "unlinked": "No provider is linked. The CLI uses its own login state, and secrets do not pass through the app."
+      "unlinked": "No provider is linked. The CLI uses its own login state, so there is no provider key involved."
     },
     "reasoning": {
       "label": "Reasoning Effort",
@@ -647,7 +647,7 @@
       "agentCount_one": "{{count}} agent in use",
       "agentCount_other": "{{count}} agents in use",
       "needsAction": "Needs action",
-      "unused": "Not used by any agent",
+      "noDirectReferences": "No members use it directly",
       "bindingCliLogin": "Use CLI login state",
       "bindingHermes": "Hermes owns its model config",
       "bindingInvalid": "Model binding is invalid",

@@ -272,7 +272,7 @@ export function BackendRow({
     ...(locationPart ? [locationPart] : []),
     backend.agentCount > 0
       ? t("agentBackends.row.agentCount", { count: backend.agentCount })
-      : t("agentBackends.row.unused"),
+      : t("agentBackends.row.noDirectReferences"),
   ];
 
   const canChangeBinding = !openClaw && typ !== "hermes";
