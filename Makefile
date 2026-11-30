@@ -194,10 +194,16 @@ test: test-backend test-frontend
 # pkg/wire 的那一行同时驱动 Swift 侧的跨语言对拍(goldenvectors 包在 PATH 上有
 # swift 时会去跑 pkg/wire/swift 的测试,没有则跳过并说明),因此它在装了 Xcode 的
 # 机器上比另外两行慢,首次还要 SwiftPM 解析一次依赖。
+# 三段都经 e2e/gotest 转发 go test -json：失败时在日志末尾补上包名、测试名与进程退出
+# 的原因，退出码仍是 go test 的；信号发给整个进程组时它也不跟着死。gotest 用普通
+# go build 建在一次性临时目录里（不能用 go run：它会把 go test 的退出码换掉），跑完
+# （含失败）删掉；任何一段失败都让 make 停下。临时目录与 trap 的写法跟 dev/build 一致（git bash 里有 mktemp）。
 test-backend:
-	go test $(BACKEND_PKGS)
-	go test -C pkg/wire ./...
-	go test -C pkg/syncwire ./...
+	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT INT TERM HUP && \
+	  go build -o "$$tmp/gotest$(EXE)" ./e2e/gotest && \
+	  "$$tmp/gotest$(EXE)" $(BACKEND_PKGS) && \
+	  "$$tmp/gotest$(EXE)" -C pkg/wire ./... && \
+	  "$$tmp/gotest$(EXE)" -C pkg/syncwire ./...
 
 # 只跑 wire 协议的 Swift 侧:金向量对拍 + 产物守卫。
 # 中继上载的是二进制 protobuf,原生端直接消费 protobuf 结构,这一条因此是 iOS 端
@@ -238,9 +244,11 @@ verify-status:
 verify-down:
 	cd e2e && node verify.mjs down $(VERIFY_FLAGS)
 
-# 测试覆盖率
+# 测试覆盖率（同样经 e2e/gotest，失败时先给摘要再停下，不会去生成报告）
 test-cover:
-	go test -coverprofile=coverage.out $(BACKEND_PKGS)
+	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT INT TERM HUP && \
+	  go build -o "$$tmp/gotest$(EXE)" ./e2e/gotest && \
+	  "$$tmp/gotest$(EXE)" -coverprofile=coverage.out $(BACKEND_PKGS)
 	go tool cover -html=coverage.out -o coverage.html
 	@echo "覆盖率报告已生成: coverage.html"
 
