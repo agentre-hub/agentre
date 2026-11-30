@@ -182,7 +182,7 @@ const (
 	ChatSteerNoActive             = iota + 17050 // 没有进行中的对话可以插入消息
 	ChatSteerUnsupported                         // 当前后端不支持插入消息
 	ChatSteerInternal                            // 插入消息写入失败
-	ChatCancelUnsupported                        // 当前后端不支持撤回排队消息（codex turn/steer 一发即弃）
+	ChatCancelUnsupported                        // 当前后端不支持撤回排队消息
 	ChatCancelNotFound                           // 排队消息已被 AI 取走或本身不存在
 	ChatStopNoActive                             // 没有正在进行的对话可停止
 	ChatStopInternal                             // 中止当前对话时内部错误

@@ -1,0 +1,199 @@
+package chat_svc
+
+import (
+	"context"
+
+	"github.com/cago-frame/cago/database/db"
+	"github.com/cago-frame/cago/pkg/gogo"
+	"github.com/cago-frame/cago/pkg/logger"
+	"go.uber.org/zap"
+
+	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
+	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
+)
+
+// leftoverTurn 是一轮收尾时取走的一批残留插话,以及把它跑成下一轮所需的东西。用户轮与
+// 自主续轮的收尾共用它:先 begin(落行 + 告诉前端「已取走」),再 run。
+//
+// 一批要么是若干条普通消息(合并成一段提示),要么是单独一条压缩命令(见
+// agentruntime.SteerDrainer)。
+type leftoverTurn struct {
+	svc      *chatSvc
+	sess     *chat_entity.Session
+	a        *agent_entity.Agent
+	be       *agent_backend_entity.AgentBackend
+	prov     *llm_provider_entity.LLMProvider
+	runner   agentruntime.Runtime
+	previous *chat_entity.Message // 刚收尾的那条 assistant
+	stream   string               // 沿用的流名
+	pending  []agentruntime.ConsumedSteer
+	extras   turnExtras
+
+	nextUser      *chat_entity.Message // 压缩轮没有用户那一行
+	nextAssistant *chat_entity.Message
+}
+
+// takeLeftover 取走 runner 里的下一批残留插话。
+func takeLeftover(ctx context.Context, runner agentruntime.Runtime, sessionID int64) []agentruntime.ConsumedSteer {
+	drainer, ok := runner.(agentruntime.SteerDrainer)
+	if !ok {
+		return nil
+	}
+	return nonEmptyConsumedSteers(drainer.DrainPending(ctx, sessionID))
+}
+
+// compacts 报告这一批是不是要走后端的压缩调用。claudecode 的 CLI 自己认这条命令(不声明
+// CapCompact),当普通提示发给它就行。
+func (l *leftoverTurn) compacts() bool {
+	return len(l.pending) == 1 &&
+		agentruntime.IsCompactCommand(l.be.Type, l.pending[0].Text) &&
+		l.runner.Capabilities().Has(capability.CapCompact)
+}
+
+// begin 落下一轮的消息行并 emit StreamSteerConsumed。交回 false 表示没落成:会话已经按
+// idle 收场,调用方照常发这一轮自己的终态事件。
+func (l *leftoverTurn) begin(ctx context.Context) bool {
+	nextUser, nextAssistant, payload, err := l.svc.persistAutoContinueTurn(
+		ctx, l.sess, l.be, l.previous, l.previous.Model, l.stream, l.pending, l.compacts())
+	if err == nil {
+		l.nextUser, l.nextAssistant = nextUser, nextAssistant
+		l.svc.emitter.Emit(ctx, l.stream, *payload)
+		return true
+	}
+	// 写新轮失败 → pending 已经从队列里取走，无法回滚，只能丢。
+	// 至少 (a) 落日志 + sessionID 方便排查；(b) emit 一个只带 QueuedIDs
+	// 的 StreamSteerConsumed 让前端清掉 chip，否则用户看到 chip 永远不消失
+	// 但消息没被任何 turn 处理。补 idle 让 list UI 状态回正。
+	logger.Default().Error("chat_svc: persist auto-continue turn failed; pending messages lost",
+		zap.Int64("sessionId", l.sess.ID),
+		zap.Int("pendingCount", len(l.pending)),
+		zap.Error(err),
+	)
+	l.svc.emitter.Emit(ctx, l.stream, ChatStreamEvent{
+		Kind:      StreamSteerConsumed,
+		QueuedIDs: consumedSteerIDs(l.pending),
+	})
+	l.sess.AgentStatus = "idle"
+	l.sess.NeedsAttention = false
+	_ = l.svc.persistSessionStatus(ctx, l.sess)
+	// 接续的两行若已落库,那一轮已被记为在跑(persistAutoContinueTurn),它不会再跑了。
+	l.svc.peerTurnSettled(ctx, l.sess.ID, l.stream)
+	// 上一轮因为还要接续而没发终态帧;接续没开起来,就在这里收场。
+	l.svc.publishPeerTurnEnded(l.sess.ID, l.previous, nil)
+	// 收尾时那条 "agent_status finalized" 打的是自动接续的中间态(仍 running)。这条
+	// 恢复分支刚把它改成 idle 并落库,不补一条的话,这次会话在日志里的**最后**一条
+	// 终态记录与库里的值正好相反 —— 排「卡 running」时按日志对时间线会看反。
+	logger.Ctx(ctx).Info("chat_svc: agent_status finalized",
+		zap.Int64("sessionId", l.sess.ID),
+		zap.Int64("assistantMsgId", l.previous.ID),
+		zap.String("agentStatus", l.sess.AgentStatus),
+		zap.Bool("needsAttention", l.sess.NeedsAttention),
+		zap.Bool("aborted", false),
+		zap.Int("pending", 0))
+	l.svc.emitter.Emit(ctx, l.stream, ChatStreamEvent{
+		Kind: StreamSessionStatus,
+		SessionStatus: &ChatSessionStatusPatch{
+			AgentStatus:    l.sess.AgentStatus,
+			NeedsAttention: l.sess.NeedsAttention,
+			BgRunning:      l.svc.bgRunningActive(l.sess.ID),
+		},
+	})
+	return false
+}
+
+// run 跑 begin 落下的那一轮,直到它(以及它收尾时再续的)结束。ctx 是这一轮的取消域,
+// finalCtx 只带 DB 句柄、不受取消影响。
+func (l *leftoverTurn) run(ctx, finalCtx context.Context) {
+	s := l.svc
+	if l.be.IsClaudeCode() || l.be.IsCodex() || l.be.IsPiAgent() {
+		s.permissionModes().RefreshForAutoContinue(finalCtx, l.sess)
+	}
+	if _, ok := l.runner.(agentruntime.CLIModelSetter); ok {
+		if err := refreshCLIModelChoice(finalCtx, l.sess); err != nil {
+			s.failTurn(finalCtx, l.sess, l.nextAssistant, l.stream, err)
+			return
+		}
+		base := l.prov
+		if l.be.LLMProviderKey == "" {
+			base = nil
+		}
+		nextProv, notice, err := s.resolveSessionProvider(finalCtx, l.sess, l.be, base)
+		if err != nil {
+			s.failTurn(finalCtx, l.sess, l.nextAssistant, l.stream, err)
+			return
+		}
+		l.prov, l.extras.providerFallbackNotice = nextProv, notice
+	}
+	// 同 goroutine + 同锁 + 同 stream 名跑下一轮：runTurn 内部
+	// chatMessageForEvent / StreamDone 会以 nextAssistant 为目标 emit，
+	// 前端 store 通过 StreamSteerConsumed.AssistantMessage 已经把活动
+	// assistant 切到 nextAssistant。
+	// 自动续轮沿用本轮 extras(如 providerFallbackNotice):它们需要在同一会话的
+	// 整个续轮链上保持,而非只在首轮生效。
+	s.runTurn(ctx, l.sess, l.a, l.be, l.prov, l.nextUser, l.nextAssistant, l.stream, "", l.compacts(), nil, l.extras)
+}
+
+// claimLeftover 在自主续轮正常收尾时取走残留插话,并占住会话的轮次锁(由 runLeftover
+// 那一轮释放)。没有可续的交回 nil。
+//
+// 自主续轮不持轮次锁:锁在别人手里说明用户自己的一轮已经在跑或正排在后面,插话留给它
+// 收尾。远端会话由 agentred 自己补发(见 remote.Runtime),这里不碰。
+func (t *autonomousTurnRun) claimLeftover(ctx context.Context) (*leftoverTurn, *trylockMutex) {
+	if exec_target_svc.BackendTargetsRemote(t.be) {
+		return nil, nil
+	}
+	runner, err := t.svc.selectRunner(ctx, t.be, t.sessionID)
+	if err != nil {
+		return nil, nil
+	}
+	lock := t.svc.lockFor(t.sessionID)
+	if !lock.TryLock() {
+		return nil, nil
+	}
+	pending := takeLeftover(ctx, runner, t.sessionID)
+	if len(pending) == 0 {
+		lock.Unlock()
+		return nil, nil
+	}
+	return &leftoverTurn{
+		svc: t.svc, sess: t.sess, be: t.be, runner: runner,
+		previous: t.assistantMsg, stream: t.stream, pending: pending,
+	}, lock
+}
+
+// runLeftover 在自己的 goroutine 里跑 begin 落下的那一轮:watcher 要接着收下一轮自主
+// 续轮,不能被它占住。
+func (t *autonomousTurnRun) runLeftover(ctx context.Context, next *leftoverTurn, lock *trylockMutex) {
+	s, sid, assistantID := t.svc, t.sessionID, next.nextAssistant.ID
+	s.markStreamRunningForTest(assistantID)
+	runCtx := db.WithContextDB(context.Background(), db.Ctx(ctx))
+	turnCtx, cancel := context.WithCancel(runCtx)
+	control := &activeTurnControl{cancel: cancel}
+	s.activeCancels.Store(sid, control)
+	gogo.Go(func() error {
+		defer lock.Unlock()
+		defer s.markStreamDoneForTest(assistantID)
+		defer func() {
+			s.activeCancels.CompareAndDelete(sid, control)
+			cancel()
+		}()
+		// 自主续轮只带着 watcher 启动时那份后端;真要开一轮,Agent 与供应商按现在的来。
+		a, be, prov, err := s.resolveAgentBackend(runCtx, next.sess, next.sess.AgentID, next.sess.ProjectID)
+		if err != nil {
+			s.failTurn(runCtx, next.sess, next.nextAssistant, next.stream, err)
+			return nil
+		}
+		if prov, next.extras.providerFallbackNotice, err = s.resolveSessionProvider(runCtx, next.sess, be, prov); err != nil {
+			s.failTurn(runCtx, next.sess, next.nextAssistant, next.stream, err)
+			return nil
+		}
+		next.a, next.be, next.prov = a, be, prov
+		next.run(turnCtx, runCtx)
+		return nil
+	}, gogo.WithIgnorePanic())
+}

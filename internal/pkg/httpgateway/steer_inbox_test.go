@@ -5,6 +5,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestSteerInbox_PushDrainBasic(t *testing.T) {
@@ -219,5 +221,45 @@ func TestSteerInbox_WithdrawAllDoesNotNotifySubscribers(t *testing.T) {
 	case batch := <-ch:
 		t.Fatalf("subscriber notified of a withdrawal: %v", batch)
 	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// Given 队列里排着一条要单独执行的命令, When hook 在工具边界来取, Then 只交出它前面的;
+// 命令与它后面的消息留在队列里等轮末。
+func TestSteerInbox_HookDrainStopsAtSoloItem(t *testing.T) {
+	ib := NewSteerInbox()
+	ib.Push("s", "1", "先说这句")
+	ib.PushSolo("s", "2", "/compact")
+	ib.Push("s", "3", "压缩完再说")
+
+	assert.Equal(t, []SteerItem{{ID: "1", Text: "先说这句"}}, ib.Drain("s"))
+	assert.Empty(t, ib.Drain("s"), "命令挡在最前面时 hook 什么都取不到")
+	assert.True(t, ib.Remove("s", "3"), "挡在后面的仍可撤回")
+}
+
+// Given 一轮结束, When 取下一批, Then 命令单独成批,而且不会被当成「AI 已取走」广播出去。
+func TestSteerInbox_TakeNextTurnReturnsOneBatchSilently(t *testing.T) {
+	ib := NewSteerInbox()
+	sub, cancel := ib.SubscribeDrain("s")
+	defer cancel()
+	ib.Push("s", "1", "a")
+	ib.PushSolo("s", "2", "/compact")
+	ib.Push("s", "3", "b")
+
+	ids := func(items []SteerItem) []string {
+		out := make([]string, 0, len(items))
+		for _, it := range items {
+			out = append(out, it.ID)
+		}
+		return out
+	}
+	assert.Equal(t, []string{"1"}, ids(ib.TakeNextTurn("s")))
+	assert.Equal(t, []string{"2"}, ids(ib.TakeNextTurn("s")))
+	assert.Equal(t, []string{"3"}, ids(ib.TakeNextTurn("s")))
+	assert.Empty(t, ib.TakeNextTurn("s"))
+	select {
+	case got := <-sub:
+		t.Fatalf("轮末取走不该通知订阅者: %+v", got)
+	default:
 	}
 }

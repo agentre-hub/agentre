@@ -44,6 +44,7 @@ type codexActive struct {
 	userInput   cxUserInputStream
 	approval    cxApprovalStream
 	pending     []agentruntime.ConsumedSteer
+	compact     bool // 这一轮是压缩:期间的插话不送进 codex。登记前写定,之后只读。
 	askWaiters  map[string]codexAskWaiter
 	permWaiters map[string]codexPermWaiter
 	pool        *agentruntime.CLISessionPool
@@ -74,7 +75,10 @@ type Runtime struct {
 	// queryModels 是短命查询进程的测试缝，不接入会话池。
 	queryModels func(context.Context, *codex.Client) (codex.ModelCatalog, error)
 	active      map[int64]*codexActive
-	pool        *agentruntime.CLISessionPool
+	// held 是扣着留给下一轮的排队消息(见 next_turn_steer.go),与 active 同受 mu 保护:
+	// 判「有没有在飞的一轮」与扣下消息必须原子。
+	held *agentruntime.NextTurnSteers
+	pool *agentruntime.CLISessionPool
 	// cliModelRecords 是每会话的 CLI 模型账（见 cli_model.go）：记住本进程最后一次显式
 	// 下发的 turn/start 模型与会话语义的选择值，由 cliModelMu 守。
 	cliModelMu      sync.Mutex
@@ -112,6 +116,7 @@ func NewWithPool(pool *agentruntime.CLISessionPool) *Runtime {
 	return &Runtime{
 		active:          map[int64]*codexActive{},
 		pool:            pool,
+		held:            agentruntime.NewNextTurnSteers(agent_backend_entity.TypeCodex),
 		cliModelRecords: map[int64]*codexCLIRecord{},
 	}
 }
@@ -119,8 +124,8 @@ func NewWithPool(pool *agentruntime.CLISessionPool) *Runtime {
 // Capabilities 返回 codex runtime 的能力矩阵。
 //
 // 与 claudecode 的差异:
-//   - CapCancelSteer = false(codex turn/steer fire-and-forget,无 withdraw verb)
-//   - CapDrainSteer = false(无 hook 队列)
+//   - CapCancelSteer / CapDrainSteer 只管扣在 agentre 这边、留给下一轮的那些;送进
+//     turn/steer 的撤不回来(逐条问 SteerCancellable)
 //   - CapToolPermission = true(codex app-server requestApproval 协议)
 //   - CapForkSession = true(走 thread/turns/list + thread/revert)
 //   - CapReportContextWindow = true(thread/tokenUsage/updated 推 modelContextWindow)
@@ -129,6 +134,8 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 	return capability.Capabilities{
 		Set: map[capability.Capability]bool{
 			capability.CapSteer:               true,
+			capability.CapCancelSteer:         true,
+			capability.CapDrainSteer:          true,
 			capability.CapAbort:               true,
 			capability.CapImageInput:          true,
 			capability.CapSetPermission:       true,
@@ -280,6 +287,7 @@ func (r *Runtime) register(sessionID int64, a *codexActive) error {
 		return fmt.Errorf("agentruntime/runtimes/codex: session %d already has an active turn", sessionID)
 	}
 	r.active[sessionID] = a
+	r.held.EndHandoff(sessionID)
 	return nil
 }
 
@@ -322,7 +330,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 			zap.Int64("sessionID", req.SessionID), zap.Error(err))
 		return nil, nil, err
 	}
-	active := &codexActive{}
+	active := &codexActive{compact: req.Compact}
 	if err := r.register(req.SessionID, active); err != nil {
 		return nil, nil, err
 	}
@@ -518,6 +526,9 @@ func (r *Runtime) CloseSession(_ context.Context, sessionID int64) {
 		return
 	}
 	r.forgetCLIModel(sessionID)
+	r.mu.Lock()
+	r.held.Forget(sessionID)
+	r.mu.Unlock()
 	r.pool.Remove(sessionKey(sessionID))
 }
 
@@ -526,6 +537,9 @@ func (r *Runtime) CloseAllSessions(_ context.Context) {
 	clear(r.cliModelRecords)
 	r.cliModelMu.Unlock()
 	r.modelFailures.Clear()
+	r.mu.Lock()
+	r.held.Clear()
+	r.mu.Unlock()
 	r.pool.RemoveAll()
 }
 
@@ -542,6 +556,10 @@ func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) 
 	if turnToken != 0 && a.turnToken.Load() != turnToken {
 		return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindNone}, nil
 	}
+	// 停止连同还扣着的排队消息一起丢:留着的话,下一轮收尾会替用户把它们跑起来。
+	r.mu.Lock()
+	r.held.Withdraw(sessionID, "")
+	r.mu.Unlock()
 	a.mu.Lock()
 	a.pending = nil
 	intr := a.interrupter
@@ -556,8 +574,12 @@ func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) 
 }
 
 // Steer 把 text dispatch 给 active codex.Stream(turn/steer JSON-RPC)。
-// queuedID 仅作本地配对用 —— codex 协议 fire-and-forget。
+// queuedID 仅作本地配对用 —— codex 协议 fire-and-forget。不能进当前这一轮的留给下一轮
+// (见 holdSteer)。
 func (r *Runtime) Steer(ctx context.Context, sessionID int64, queuedID string, text string) error {
+	if r.holdSteer(ctx, sessionID, queuedID, text) {
+		return nil
+	}
 	r.mu.Lock()
 	a := r.active[sessionID]
 	r.mu.Unlock()

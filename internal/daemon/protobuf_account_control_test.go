@@ -108,7 +108,7 @@ func (w *waitingRT) Steer(_ context.Context, _ int64, _, text string) error {
 	return nil
 }
 
-func (*waitingRT) DrainPending(context.Context, int64) []agentruntime.ConsumedSteer { return nil }
+func (*waitingRT) CancelSteer(context.Context, int64, string) ([]string, error) { return nil, nil }
 
 func (w *waitingRT) Abort(_ context.Context, sid int64, _ uint64) (agentruntime.AbortOutcome, error) {
 	w.mu.Lock()
