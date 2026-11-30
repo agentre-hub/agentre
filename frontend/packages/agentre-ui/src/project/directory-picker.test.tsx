@@ -102,6 +102,57 @@ describe("目录选择器的机器那一栏", () => {
     expect(buttons[2]).toBeDisabled();
   });
 
+  it("Given the whole machine list has the same name, Then the rail and the title use the same kind and fingerprint label", async () => {
+    renderPicker({
+      machines: [
+        {
+          id: "m1",
+          name: "box",
+          kind: "agentred",
+          online: true,
+          fingerprint: "sha256:aaaaaa1111",
+        },
+        {
+          id: "m2",
+          name: "box",
+          kind: "agentred",
+          online: true,
+          fingerprint: "sha256:bbbbbb2222",
+        },
+      ],
+      initialMachineId: "m1",
+    });
+    await screen.findByText("atlas");
+
+    const buttons = within(rail()).getAllByRole("button");
+    expect(buttons[0]).toHaveTextContent("box (agentred · aaaaaa)");
+    expect(buttons[1]).toHaveTextContent("box (agentred · bbbbbb)");
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "box (agentred · aaaaaa)",
+    );
+  });
+
+  it("Given a local machine without a fingerprint and an agentred with the same name, Then the rail and title add only their kind in separate elements", async () => {
+    renderPicker({
+      machines: [
+        { id: "m0", name: "box", kind: "desktop", online: true },
+        { id: "m1", name: "box", kind: "agentred", online: true },
+      ],
+      initialMachineId: "m0",
+    });
+    await screen.findByText("atlas");
+
+    const buttons = within(rail()).getAllByRole("button");
+    expect(buttons[0]).toHaveTextContent("box (Desktop)");
+    expect(buttons[1]).toHaveTextContent("box (agentred)");
+    const desktop = within(buttons[0]).getByText("(Desktop)");
+    expect(desktop).toHaveClass("shrink-0");
+    expect(desktop).not.toHaveClass("truncate");
+    expect(
+      within(screen.getByRole("dialog")).queryByText(/undefined/),
+    ).toBeNull();
+  });
+
   it("只有一台机器时整个机器栏不画", async () => {
     // 一个只有一个选项的选择器不是选择器，只是占掉 172px。
     // 与「只有一个成员就直接开对话」同一条。

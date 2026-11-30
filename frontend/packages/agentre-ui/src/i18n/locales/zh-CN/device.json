@@ -18,6 +18,11 @@
       "reorder": "排序 {{name}}",
       "pinned": "固定在第一位"
     },
+    "label": {
+      "kind": "（{{kind}}）",
+      "kindAndFingerprint": "（{{kind}} · {{fingerprint}}）",
+      "fingerprint": "（{{fingerprint}}）"
+    },
     "localFirst": {
       "label": "在这台电脑上，本机始终排第一",
       "hint": "只影响这台电脑。开着时本机固定在第一位、不可拖动。"

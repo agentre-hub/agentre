@@ -1,5 +1,6 @@
 import type * as React from "react";
 
+import { DeviceLabel, type DeviceLabelParts } from "../device/device-label";
 import { cn } from "../lib/utils";
 import type { AgentStatus } from "../transcript/agent-status";
 
@@ -22,6 +23,8 @@ import { IndexGroupHeader } from "./group-header";
  */
 export type MachineGroupHeaderProps = {
   machine: { name: string; online: boolean };
+  /** 整份机器名单算出的名字；缺席时只显示 `machine.name`。 */
+  label?: DeviceLabelParts;
   expanded: boolean;
   onToggle: () => void;
   attentionCount: number;
@@ -33,6 +36,7 @@ export type MachineGroupHeaderProps = {
 
 export function MachineGroupHeader({
   machine,
+  label,
   expanded,
   onToggle,
   attentionCount,
@@ -65,7 +69,14 @@ export function MachineGroupHeader({
           />
         </span>
       )}
-      label={machine.name}
+      label={
+        label ? (
+          <DeviceLabel parts={label} className="min-w-0 flex-1" />
+        ) : (
+          machine.name
+        )
+      }
+      labelTruncate={!label}
       labelMuted={!machine.online}
       attentionCount={attentionCount}
       attentionTone={attentionTone}

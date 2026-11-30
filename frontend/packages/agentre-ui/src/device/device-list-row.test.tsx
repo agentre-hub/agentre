@@ -1,5 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
+import i18n from "i18next";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -145,6 +146,25 @@ describe("DeviceListRow", () => {
     );
   });
 
+  it("Given a row without a fingerprint and a disambiguating label, Then its own name and the suffix are separate elements", () => {
+    renderRow({
+      device: device({
+        fingerprint: "",
+        name: "box",
+        kind: "desktop",
+        labels: [],
+      }),
+      label: { name: "box", kind: "desktop", fingerprint: "" },
+    });
+
+    const name = screen.getByText("box");
+    const suffix = screen.getByText("(Desktop)");
+    expect(name).toHaveClass("truncate");
+    expect(suffix).toHaveClass("shrink-0");
+    expect(suffix).not.toHaveClass("truncate");
+    expect(screen.queryByText(/undefined/)).toBeNull();
+  });
+
   it("When the expand toggle is pressed, Then the host is asked to open the row", async () => {
     const { onExpandedChange } = renderRow();
 
@@ -188,6 +208,52 @@ describe("DeviceListRow", () => {
       screen.queryByRole("button", { name: /Reorder/ }),
     ).not.toBeInTheDocument();
     expect(screen.getByLabelText("Pinned first")).toBeInTheDocument();
+  });
+
+  it("Given a label that was computed with another name, Then the row still shows its own name and only takes the suffix", () => {
+    renderRow({
+      label: { name: "other-box", kind: "agentred", fingerprint: "" },
+    });
+
+    expect(screen.getByText("gpu-box")).toBeInTheDocument();
+    expect(screen.getByText("(agentred)")).toBeInTheDocument();
+    expect(screen.queryByText("other-box")).toBeNull();
+  });
+
+  it("Given the list says this name is shared, Then the row keeps the name and adds the kind and fingerprint, and its buttons use the same full label", () => {
+    renderRow({
+      label: {
+        name: "gpu-box",
+        kind: "desktop",
+        fingerprint: "aaaaaa",
+      },
+    });
+
+    expect(screen.getByText("gpu-box")).toBeInTheDocument();
+    expect(screen.getByText(/Desktop · aaaaaa/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Expand gpu-box (Desktop · aaaaaa)",
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("Given Chinese, Then the same shared name adds the Chinese kind word and the fingerprint", async () => {
+    await i18n.changeLanguage("zh-CN");
+    renderRow({
+      label: {
+        name: "gpu-box",
+        kind: "agentred",
+        fingerprint: "bbbbbb",
+      },
+    });
+
+    expect(screen.getByText(/agentred · bbbbbb/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "展开 gpu-box（agentred · bbbbbb）",
+      }),
+    ).toBeInTheDocument();
   });
 
   it("Given host slots, Then the badges, meta, menu and extra content render inside the row", () => {

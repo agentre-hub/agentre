@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@agentre-hub/agentre-ui";
+import { Button, DeviceLabel, deviceLabels } from "@agentre-hub/agentre-ui";
 
 import type { RemovedDeviceView } from "./use-remote-devices";
 
@@ -35,6 +35,12 @@ export function RemovedDevices({ devices, onRestore }: RemovedDevicesProps) {
   };
 
   const Chevron = open ? ChevronDown : ChevronRight;
+  const labels = deviceLabels(devices, (device) => ({
+    fingerprint: device.fingerprint,
+    name: device.name,
+    // 移除记录来自本机的 agentred 配对行。
+    kind: "agentred",
+  }));
 
   return (
     <div className="flex flex-col gap-2">
@@ -55,7 +61,11 @@ export function RemovedDevices({ devices, onRestore }: RemovedDevicesProps) {
               key={d.fingerprint}
               className="flex items-center justify-between gap-3 rounded-lg bg-field-fill px-4 py-2"
             >
-              <span className="min-w-0 truncate text-sm">{d.name}</span>
+              <DeviceLabel
+                parts={labels(d)}
+                className="text-sm"
+                suffixClassName="text-muted-foreground"
+              />
               <div className="flex shrink-0 items-center gap-2">
                 {failed === d.fingerprint ? (
                   <span className="text-xs text-destructive-text">

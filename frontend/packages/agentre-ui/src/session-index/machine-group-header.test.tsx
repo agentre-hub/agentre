@@ -25,6 +25,28 @@ describe("MachineGroupHeader", () => {
     );
   });
 
+  it("Given a label with no fingerprint, Then the suffix is its own non-truncating element", () => {
+    render(
+      <MachineGroupHeader
+        machine={online}
+        label={{ name: "本机", kind: "desktop", fingerprint: "" }}
+        expanded
+        onToggle={vi.fn()}
+        attentionCount={0}
+        attentionTone={null}
+      />,
+    );
+
+    expect(screen.getByText("本机")).toHaveClass("truncate");
+    const suffix = screen.getByText("(Desktop)");
+    expect(suffix).toHaveClass("shrink-0");
+    expect(suffix).not.toHaveClass("truncate");
+    expect(screen.queryByText(/undefined/)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /本机 \(Desktop\)/ }),
+    ).toBeInTheDocument();
+  });
+
   it("状态点那一格与项目组头的字形同尺寸 —— 几种组头的名字起始 x 要对齐", () => {
     render(
       <MachineGroupHeader

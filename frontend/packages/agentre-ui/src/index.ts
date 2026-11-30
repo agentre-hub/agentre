@@ -119,6 +119,18 @@ export { resolveExecutionDevice } from "./engine/device-identity";
 // 传感器、设备来源与写入都在宿主，经插槽 / DeviceDetailPorts 进来）。
 export { DeviceListRow } from "./device/device-list-row";
 export type { DeviceListRowProps } from "./device/device-list-row";
+export {
+  DeviceLabel,
+  deviceLabelSuffix,
+  deviceLabels,
+  deviceLabelText,
+} from "./device/device-label";
+export type {
+  DeviceLabelEntry,
+  DeviceLabelParts,
+  DeviceLabelProps,
+  DeviceLabelTranslate,
+} from "./device/device-label";
 export { DeviceFactsDetail } from "./device/device-facts-detail";
 export { DeviceLocalFirstSwitch } from "./device/device-local-first-switch";
 export { moveDeviceOrder } from "./device/device-order";

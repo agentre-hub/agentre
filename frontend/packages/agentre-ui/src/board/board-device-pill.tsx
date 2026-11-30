@@ -1,5 +1,10 @@
 import { Monitor, Server } from "lucide-react";
 
+import {
+  DeviceLabel,
+  deviceLabels,
+  type DeviceLabelParts,
+} from "../device/device-label";
 import { engineDeviceReasonText } from "../engine/engine-device-reason";
 import type { EngineDeviceReasonView } from "../engine/ports";
 import { useUiTranslation } from "../i18n";
@@ -62,9 +67,17 @@ export function BoardDevicePill({
   const [open, setOpen] = usePickerOpen(openProp, onOpenChange);
   const nameOf = (d: BoardDeviceOption) =>
     d.isSelf ? t("board.exec.thisComputer") : d.name || d.fingerprint;
+  const labels = deviceLabels(devices, (device) => ({
+    fingerprint: device.fingerprint,
+    name: nameOf(device),
+    kind: device.kind,
+  }));
+  const partsOf = (device: BoardDeviceOption): DeviceLabelParts =>
+    labels(device);
   const selected = value
     ? devices.find((d) => d.fingerprint === value)
     : undefined;
+  const selectedParts = selected ? partsOf(selected) : undefined;
 
   const pick = (fingerprint: string) => {
     onChange(fingerprint);
@@ -82,9 +95,13 @@ export function BoardDevicePill({
           aria-label={t("board.exec.deviceAria")}
         >
           {selected ? <DeviceIcon kind={selected.kind} /> : null}
-          <span className={cn("truncate", !value && "text-muted-foreground")}>
-            {selected ? nameOf(selected) : value || t("board.exec.deviceAuto")}
-          </span>
+          {selected && selectedParts ? (
+            <DeviceLabel parts={selectedParts} className="gap-0" />
+          ) : (
+            <span className={cn("truncate", !value && "text-muted-foreground")}>
+              {value || t("board.exec.deviceAuto")}
+            </span>
+          )}
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-72 p-0">
@@ -122,9 +139,11 @@ export function BoardDevicePill({
                 <DeviceIcon kind={d.kind} />
               </span>
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="truncate text-xs font-semibold">
-                  {nameOf(d)}
-                </span>
+                <DeviceLabel
+                  parts={partsOf(d)}
+                  nameClassName="text-xs font-semibold"
+                  suffixClassName="text-xs font-semibold text-muted-foreground"
+                />
                 {d.projectPath ? (
                   <span
                     title={d.projectPath}

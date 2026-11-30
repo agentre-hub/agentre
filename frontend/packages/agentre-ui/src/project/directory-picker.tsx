@@ -14,6 +14,11 @@ import {
 } from "lucide-react";
 
 import { useUiTranslation } from "../i18n";
+import {
+  DeviceLabel,
+  deviceLabels,
+  deviceLabelText,
+} from "../device/device-label";
 import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -89,8 +94,15 @@ export function DirectoryPicker({
   const [createError, setCreateError] = React.useState<string | null>(null);
   const [createBusy, setCreateBusy] = React.useState(false);
 
-  const machineName =
-    machines.find((m) => m.id === machineId)?.name ?? machineId;
+  const labels = deviceLabels(machines, (machine) => ({
+    fingerprint: machine.fingerprint,
+    name: machine.name,
+    kind: machine.kind,
+  }));
+  const selectedMachine = machines.find((m) => m.id === machineId);
+  const machineName = selectedMachine
+    ? deviceLabelText(labels(selectedMachine), t)
+    : machineId;
 
   React.useEffect(() => {
     if (!open || !machineId) return;
@@ -229,7 +241,11 @@ export function DirectoryPicker({
                       )}
                     />
                     <MachineIcon kind={m.kind} />
-                    <span className="min-w-0 flex-1 truncate">{m.name}</span>
+                    <DeviceLabel
+                      parts={labels(m)}
+                      className="flex-1"
+                      suffixClassName="text-muted-foreground"
+                    />
                   </button>
                 </li>
               ))}

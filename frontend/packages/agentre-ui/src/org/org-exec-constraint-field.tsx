@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Plus, X } from "lucide-react";
 
+import { DeviceLabel, deviceLabels } from "../device/device-label";
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
@@ -28,6 +29,7 @@ export type OrgConstraintDevice = {
   fingerprint: string;
   /** 设备名；本机没有账号名时为空，写「本机」。 */
   name: string;
+  kind?: string;
   isSelf?: boolean;
 };
 
@@ -78,6 +80,13 @@ export function OrgExecConstraintField({
     setDraft(next);
     if (isComplete(next) && !sameConstraint(next, value)) onChange(next);
   };
+
+  const selfLabel = t("org.execConstraint.self");
+  const labels = deviceLabels(devices, (device) => ({
+    fingerprint: device.fingerprint,
+    name: device.name || selfLabel,
+    kind: device.kind,
+  }));
 
   const remainingLabels = [...new Set(labelCandidates)].filter(
     (l) => l.trim() !== "" && !draft.labels.includes(l),
@@ -218,9 +227,10 @@ export function OrgExecConstraintField({
                         : "bg-button-fill text-muted-foreground hover:bg-button-fill-hover",
                     )}
                   >
-                    <span className="min-w-0 truncate">
-                      {d.name || t("org.execConstraint.self")}
-                    </span>
+                    <DeviceLabel
+                      parts={labels(d)}
+                      suffixClassName="text-muted-foreground"
+                    />
                   </button>
                 );
               })}

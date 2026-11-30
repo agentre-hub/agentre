@@ -143,6 +143,7 @@ export function OrgDetailAgentExecution({
         devices={exec.devices.map((d) => ({
           fingerprint: d.fingerprint,
           name: d.name,
+          kind: d.kind,
           isSelf: d.isSelf,
         }))}
         onChange={setConstraint}

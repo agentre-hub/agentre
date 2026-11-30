@@ -20,6 +20,11 @@ import { cn } from "../lib/utils";
 import { formatRelativeTime } from "../lib/relative-time";
 
 import { DeviceFactsDetail } from "./device-facts-detail";
+import {
+  DeviceLabel,
+  deviceLabelText,
+  type DeviceLabelParts,
+} from "./device-label";
 import { deviceRuntimeSummary } from "./device-runtimes";
 import type {
   DeviceDetailPorts,
@@ -29,6 +34,8 @@ import type {
 
 export type DeviceListRowProps = {
   device: DeviceListItemView;
+  /** 整份列表算出的标签；缺席时只显示原来的名字。 */
+  label?: DeviceLabelParts;
   now: number;
   expanded: boolean;
   onExpandedChange: (expanded: boolean) => void;
@@ -62,6 +69,14 @@ export function DeviceListRow(props: DeviceListRowProps) {
   const { device, now, drag } = props;
   const reorderable = Boolean(props.onMoveUp || props.onMoveDown);
   const Icon = device.kind === "agentred" ? Server : Monitor;
+  // 名字始终是这一行自己的；标签只给它补后缀。
+  const label: DeviceLabelParts = {
+    kind: "",
+    fingerprint: "",
+    ...props.label,
+    name: device.name,
+  };
+  const fullLabel = deviceLabelText(label, t);
 
   // 柄聚焦后直接按 ↑/↓ 就移动这一行；空格提起后的方向键走宿主的 KeyboardSensor。
   const onHandleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
@@ -89,8 +104,8 @@ export function DeviceListRow(props: DeviceListRowProps) {
         : t("devices.row.offline");
 
   const toggleLabel = props.expanded
-    ? t("devices.row.collapse", { name: device.name })
-    : t("devices.row.expand", { name: device.name });
+    ? t("devices.row.collapse", { name: fullLabel })
+    : t("devices.row.expand", { name: fullLabel });
 
   return (
     <div
@@ -108,7 +123,7 @@ export function DeviceListRow(props: DeviceListRowProps) {
           <button
             type="button"
             ref={drag?.handle?.ref}
-            aria-label={t("devices.row.reorder", { name: device.name })}
+            aria-label={t("devices.row.reorder", { name: fullLabel })}
             {...(drag?.handle?.attributes ?? {})}
             {...(drag?.handle?.listeners ?? {})}
             onKeyDown={onHandleKeyDown}
@@ -144,7 +159,11 @@ export function DeviceListRow(props: DeviceListRowProps) {
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-            <span className="truncate font-medium">{device.name}</span>
+            <DeviceLabel
+              parts={label}
+              nameClassName="font-medium"
+              suffixClassName="font-medium text-muted-foreground"
+            />
             {device.isSelf ? (
               <span className="rounded-sm bg-primary-soft px-1.5 py-0.5 text-2xs font-semibold text-primary-text">
                 {t("devices.row.thisDevice")}

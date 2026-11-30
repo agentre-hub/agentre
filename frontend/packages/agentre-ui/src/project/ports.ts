@@ -15,6 +15,8 @@ export interface PickerMachine {
   /** 只影响图标与文案，不影响能不能选。 */
   kind: "agentred" | "desktop";
   online: boolean;
+  /** 同名设备靠它再分一次；宿主给不出时不加这一截。 */
+  fingerprint?: string;
 }
 
 /** 目录里的一条。`size` / `mtime` 本轮没有呈现件用得上，故不进这个契约。 */

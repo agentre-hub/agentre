@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -210,6 +210,75 @@ describe("BoardDevicePill", () => {
     expect(screen.getByTestId("board-device-pill")).toHaveTextContent(
       /^fp-gone$/,
     );
+  });
+
+  it("Given two devices share a name, Then the closed pill and each row use the same kind plus fingerprint label", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const devices: BoardDeviceOption[] = [
+      {
+        fingerprint: "sha256:aaaaaa1111",
+        name: "build-server",
+        kind: "agentred",
+        eligible: true,
+      },
+      {
+        fingerprint: "sha256:bbbbbb2222",
+        name: "build-server",
+        kind: "agentred",
+        eligible: true,
+      },
+    ];
+    render(
+      <BoardDevicePill
+        className="pill"
+        devices={devices}
+        value="sha256:aaaaaa1111"
+        onChange={() => {}}
+      />,
+    );
+
+    expect(screen.getByTestId("board-device-pill")).toHaveTextContent(
+      "build-server (agentred · aaaaaa)",
+    );
+    await user.click(screen.getByTestId("board-device-pill"));
+    expect(
+      screen.getByTestId("board-device-row-sha256:aaaaaa1111"),
+    ).toHaveTextContent("build-server (agentred · aaaaaa)");
+    expect(
+      screen.getByTestId("board-device-row-sha256:bbbbbb2222"),
+    ).toHaveTextContent("build-server (agentred · bbbbbb)");
+  });
+
+  it("Given a local device without a fingerprint and an agentred with the same name, Then the pill and rows add only their kind", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const devices: BoardDeviceOption[] = [
+      { fingerprint: "", name: "box", kind: "desktop", eligible: true },
+      {
+        fingerprint: "sha256:aaaaaa1111",
+        name: "box",
+        kind: "agentred",
+        eligible: true,
+      },
+    ];
+    render(
+      <BoardDevicePill
+        className="pill"
+        devices={devices}
+        value="sha256:aaaaaa1111"
+        onChange={() => {}}
+      />,
+    );
+
+    expect(screen.getByTestId("board-device-pill")).toHaveTextContent(
+      "box (agentred)",
+    );
+    await user.click(screen.getByTestId("board-device-pill"));
+    const localRow = screen.getByTestId("board-device-row-");
+    expect(localRow).toHaveTextContent("box (Desktop)");
+    const suffix = within(localRow).getByText("(Desktop)");
+    expect(suffix).toHaveClass("shrink-0");
+    expect(suffix).not.toHaveClass("truncate");
+    expect(screen.queryByText(/undefined/)).toBeNull();
   });
 
   it("Given an eligible device, When it is picked, Then the host gets its fingerprint", async () => {

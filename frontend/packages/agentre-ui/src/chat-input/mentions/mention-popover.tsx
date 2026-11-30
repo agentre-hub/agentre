@@ -2,6 +2,7 @@ import * as React from "react";
 
 import { useUiTranslation } from "../../i18n";
 import { tokenToCssColor } from "../../lib/agent-color";
+import { DeviceLabel } from "../../device/device-label";
 import { cn } from "../../lib/utils";
 import { StatusMark } from "../../ui/status-mark";
 
@@ -102,9 +103,16 @@ export function MentionPopover({
                   className="size-2 shrink-0 rounded-full"
                   style={{ backgroundColor: css }}
                 />
-                <span className="min-w-0 flex-1 truncate font-medium">
-                  {item.label}
-                </span>
+                <DeviceLabel
+                  parts={
+                    item.displayParts ?? {
+                      name: item.label,
+                      kind: "",
+                      fingerprint: "",
+                    }
+                  }
+                  className="flex-1 font-medium"
+                />
                 {item.kind === "project" && item.path ? (
                   <span className="ml-auto max-w-[40%] shrink-0 truncate text-muted-foreground">
                     {item.path}

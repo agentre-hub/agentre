@@ -100,6 +100,9 @@ export interface ImportDeviceView {
   online: boolean;
   /** 本机那一台。名单里恒有且恒在最前。 */
   local: boolean;
+  /** 同名设备靠这两格分得开；宿主给不出时保持原来的名字。 */
+  kind?: "agentred" | "desktop";
+  fingerprint?: string;
 }
 
 /** 续跑要绑的 agent —— 它带出 backend / provider / model（决策 15）。 */

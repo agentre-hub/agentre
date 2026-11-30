@@ -44,6 +44,47 @@ describe("buildMentionSources", () => {
     ]);
   });
 
+  it("keeps the inserted label and the picker display parts as two different fields", () => {
+    const out = buildMentionSources(
+      [],
+      [],
+      [
+        {
+          fp: "sha256:ab12",
+          name: "NAS",
+          displayParts: {
+            name: "NAS",
+            kind: "agentred",
+            fingerprint: "abc123",
+          },
+        },
+      ],
+    );
+    expect(out.devices[0]).toMatchObject({
+      label: "NAS",
+      displayParts: {
+        name: "NAS",
+        kind: "agentred",
+        fingerprint: "abc123",
+      },
+    });
+  });
+
+  it("keeps the plain label when a device has no fingerprint to distinguish it", () => {
+    const out = buildMentionSources(
+      [],
+      [],
+      [
+        {
+          fp: "",
+          name: "NAS",
+          displayParts: { name: "NAS", kind: "", fingerprint: "" },
+        },
+      ],
+    );
+    expect(out.devices[0]).toMatchObject({ label: "NAS", fp: "" });
+  });
+
   // 离线设备照样可 @(它是合法的讨论对象),所以 online 必须如实带出来而不是被过滤掉。
   it("keeps an offline device and reports it as offline", () => {
     const out = buildMentionSources([], [], [{ fp: "sha256:cd", name: "NAS" }]);

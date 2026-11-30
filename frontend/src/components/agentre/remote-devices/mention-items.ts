@@ -1,8 +1,17 @@
+import type { DeviceLabelParts } from "@agentre-hub/agentre-ui";
+
 import type { server_svc } from "../../../../wailsjs/go/models";
 import type { DeviceRowModel } from "./use-remote-devices";
 
 /** 交给 `@` 菜单的一台机器。形状与 agentre-ui 的 `buildMentionSources` 第三个入参一致。 */
-export type DeviceMentionItem = { fp: string; name: string; online: boolean };
+export type DeviceMentionItem = {
+  fp: string;
+  name: string;
+  online: boolean;
+  kind: "desktop" | "agentred";
+  /** 只给选择器看的识别后缀；写进正文的仍是 name。 */
+  displayParts?: DeviceLabelParts;
+};
 
 /** 一行设备的指纹:LAN 配对行与账号行各有一份,同一台机器上是同一个值。 */
 function rowFingerprint(row: DeviceRowModel): string {
@@ -48,11 +57,17 @@ export function buildDeviceMentionItems({
       fp: selfFingerprint,
       name: self?.name || selfFallbackName,
       online: true,
+      kind: "desktop",
     });
   }
 
   for (const row of rows) {
-    add({ fp: rowFingerprint(row), name: row.name, online: row.online });
+    add({
+      fp: rowFingerprint(row),
+      name: row.name,
+      online: row.online,
+      kind: "agentred",
+    });
   }
 
   for (const device of accountDevices) {
@@ -61,6 +76,7 @@ export function buildDeviceMentionItems({
       fp: device.fingerprint,
       name: device.name || device.fingerprint,
       online: device.online,
+      kind: "desktop",
     });
   }
 

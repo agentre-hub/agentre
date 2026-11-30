@@ -12,6 +12,7 @@ import {
   ProjectSessionGroup,
   RowLeadingSlot,
   RowSecondaryLine,
+  deviceLabelText,
   useUiTranslation,
   type ImportDialogPrefill,
   type ProjectGlyphInfo,
@@ -366,16 +367,20 @@ export function IndexGroupRow({
     toggle: () => void;
   }): React.ReactNode => {
     if (group.kind === "machine" && machine) {
+      const machineName = machine.label
+        ? deviceLabelText(machine.label, uiT)
+        : machine.name;
       return (
         <MachineGroupHeader
           machine={machine}
+          label={machine.label}
           expanded={expanded}
           onToggle={toggle}
           attentionCount={attentionCount}
           attentionTone={attentionTone}
           actions={
             <ImportLocalSessionMenu
-              label={machine.name}
+              label={machineName}
               testId={`import-menu-machine-${machine.deviceId}`}
               onImport={
                 handlers.onImportLocalSession
@@ -383,7 +388,7 @@ export function IndexGroupRow({
                     // 导完续跑也在那台机器上。
                     () =>
                       handlers.onImportLocalSession?.({
-                        scopeLabel: machine.name,
+                        scopeLabel: machineName,
                         deviceId: String(machine.deviceId),
                       })
                   : undefined

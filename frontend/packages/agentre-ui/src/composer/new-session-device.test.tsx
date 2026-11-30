@@ -92,6 +92,140 @@ describe("NewSessionDeviceLine", () => {
     expect(screen.queryByTestId("new-session-device-picker")).toBeNull();
   });
 
+  it("Given two devices share a name, Then the chip and the picker rows use the same kind plus fingerprint label", async () => {
+    const user = userEvent.setup();
+    const plan: NewSessionPlanView = {
+      ...PLAN,
+      chosen: "sha256:aaaaaa1111",
+      devices: [
+        {
+          fingerprint: "sha256:aaaaaa1111",
+          name: "build-box",
+          kind: "agentred",
+          eligible: true,
+          chosen: true,
+        },
+        {
+          fingerprint: "sha256:bbbbbb2222",
+          name: "build-box",
+          kind: "agentred",
+          eligible: true,
+        },
+      ],
+    };
+    render(
+      <NewSessionDeviceLine
+        state={ready(plan)}
+        agentName="Frontend"
+        onPickDevice={vi.fn()}
+      />,
+    );
+
+    const chip = screen.getByTestId("new-session-device-chip");
+    expect(chip).toHaveTextContent("build-box (agentred · aaaaaa)");
+    expect(chip).toHaveAccessibleName(
+      "Where this session runs: build-box (agentred · aaaaaa)",
+    );
+    await user.click(chip);
+    const radios = within(
+      await screen.findByTestId("new-session-device-picker"),
+    ).getAllByRole("radio");
+    expect(radios[0]).toHaveTextContent("build-box (agentred · aaaaaa)");
+    expect(radios[1]).toHaveTextContent("build-box (agentred · bbbbbb)");
+  });
+
+  it("Given a local device without a fingerprint and an agentred with the same name, Then the chip and picker rows add only their kind", async () => {
+    const user = userEvent.setup();
+    const plan: NewSessionPlanView = {
+      ...PLAN,
+      found: true,
+      chosen: "",
+      devices: [
+        {
+          fingerprint: "",
+          name: "",
+          kind: "desktop",
+          isSelf: true,
+          eligible: true,
+        },
+        {
+          fingerprint: "sha256:aaaaaa1111",
+          name: "This computer",
+          kind: "agentred",
+          eligible: true,
+        },
+      ],
+    };
+    render(
+      <NewSessionDeviceLine
+        state={ready(plan)}
+        agentName="Frontend"
+        onPickDevice={vi.fn()}
+      />,
+    );
+
+    const chip = screen.getByTestId("new-session-device-chip");
+    expect(chip).toHaveTextContent("This computer (Desktop)");
+    expect(chip).toHaveAccessibleName(
+      "Where this session runs: This computer (Desktop)",
+    );
+    const chipSuffix = within(chip).getByText("(Desktop)");
+    expect(chipSuffix).toHaveClass("shrink-0");
+    expect(chipSuffix).not.toHaveClass("truncate");
+
+    await user.click(chip);
+    const radios = within(
+      await screen.findByTestId("new-session-device-picker"),
+    ).getAllByRole("radio");
+    expect(radios[0]).toHaveTextContent("This computer (Desktop)");
+    expect(radios[1]).toHaveTextContent("This computer (agentred)");
+    expect(screen.queryByText(/undefined/)).toBeNull();
+  });
+
+  it("Given a long name and suffix in the no-device panel, Then the name column grows within a limit and the reason still truncates", async () => {
+    const plan: NewSessionPlanView = {
+      found: false,
+      chosen: "",
+      chosenBy: "",
+      engine: { name: "Review", providerName: "" },
+      devices: [
+        {
+          fingerprint: "",
+          name: "a-very-long-local-device-name",
+          kind: "desktop",
+          eligible: false,
+          reason: { code: "offline", lastSeen: 0 },
+        },
+        {
+          fingerprint: "sha256:aaaaaa1111",
+          name: "a-very-long-local-device-name",
+          kind: "agentred",
+          eligible: false,
+          reason: { code: "offline", lastSeen: 0 },
+        },
+      ],
+    };
+    render(
+      <NewSessionDeviceLine
+        state={ready(plan)}
+        agentName="Reviewer"
+        onPickDevice={vi.fn()}
+      />,
+    );
+
+    const panel = screen.getByTestId("new-session-no-device");
+    const rows = within(panel).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("a-very-long-local-device-name");
+    const name = within(rows[0]).getByText("a-very-long-local-device-name");
+    const label = name.parentElement!;
+    expect(label).toHaveClass("min-w-28", "max-w-[60%]");
+    expect(label).not.toHaveClass("w-28");
+    const suffix = within(rows[0]).getByText("(Desktop)");
+    expect(suffix).toHaveClass("shrink-0");
+    expect(suffix).not.toHaveClass("truncate");
+    expect(within(rows[0]).getByText(/Offline/)).toHaveClass("truncate");
+  });
+
   it("Given no project, When the popover opens, Then eligible rows show the model source and there is no project-default footer", async () => {
     const user = userEvent.setup();
     const plan: NewSessionPlanView = {

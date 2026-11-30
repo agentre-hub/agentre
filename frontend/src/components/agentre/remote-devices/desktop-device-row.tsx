@@ -16,6 +16,7 @@ import {
   lifecycleToAgentStatus,
   SessionLifecycle,
   type DeviceDetailPorts,
+  type DeviceLabelParts,
   type DeviceListItemView,
   type DeviceRowDragBinding,
 } from "@agentre-hub/agentre-ui";
@@ -32,6 +33,8 @@ import { splitErrorDetail } from "@/lib/error-detail";
 
 type Props = {
   device: server_svc.Device;
+  /** 整份设备列表算出的标签。 */
+  label?: DeviceLabelParts;
   now: number;
   /** 账号设备顺序里这台设备的标签。 */
   labels?: string[];
@@ -59,6 +62,7 @@ export const DESKTOP_SESSIONS_PAGE_SIZE = 20;
 
 export function DesktopDeviceRow({
   device,
+  label,
   now,
   labels,
   facts,
@@ -146,6 +150,7 @@ export function DesktopDeviceRow({
     <DeviceListRow
       testId="desktop-device-row"
       device={view}
+      label={label}
       now={now}
       expanded={open}
       onExpandedChange={(next) => {

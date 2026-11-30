@@ -18,6 +18,11 @@
       "reorder": "Reorder {{name}}",
       "pinned": "Pinned first"
     },
+    "label": {
+      "kind": " ({{kind}})",
+      "kindAndFingerprint": " ({{kind}} · {{fingerprint}})",
+      "fingerprint": " ({{fingerprint}})"
+    },
     "localFirst": {
       "label": "On this computer, always put this computer first",
       "hint": "Only affects this computer. While on, this computer stays at the top and can't be dragged."

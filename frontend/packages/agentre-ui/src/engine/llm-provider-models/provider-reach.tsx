@@ -16,6 +16,12 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "../../ui/segmented-control";
+import {
+  DeviceLabel,
+  deviceLabels,
+  deviceLabelText,
+  type DeviceLabelParts,
+} from "../../device/device-label";
 import type {
   EngineID,
   ProviderReachMode,
@@ -89,9 +95,23 @@ export function ProviderReach({ providerId }: { providerId: EngineID }) {
     draftMode === null &&
     saved?.mode === "devices" &&
     saved.devices.length === 0;
+  const labels = deviceLabels(devices, (device) => ({
+    fingerprint: device.fingerprint,
+    name: device.name,
+    kind: device.kind,
+  }));
+  const partsOf = (fingerprint: string): DeviceLabelParts => {
+    const device = devices.find((row) => row.fingerprint === fingerprint);
+    return device
+      ? labels(device)
+      : {
+          name: t("llmProviders.reach.unknownDevice"),
+          kind: "",
+          fingerprint: "",
+        };
+  };
   const nameOf = (fingerprint: string) =>
-    devices.find((device) => device.fingerprint === fingerprint)?.name ??
-    t("llmProviders.reach.unknownDevice");
+    deviceLabelText(partsOf(fingerprint), t);
   const addable = devices.filter(
     (device) => !selected.includes(device.fingerprint),
   );
@@ -152,10 +172,10 @@ export function ProviderReach({ providerId }: { providerId: EngineID }) {
             {selected.map((fingerprint) => (
               <span
                 key={fingerprint}
-                className="inline-flex items-center gap-1 rounded-md bg-primary-soft px-2 py-1 font-mono text-2xs text-primary-text"
+                className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-md bg-primary-soft px-2 py-1 font-mono text-2xs text-primary-text"
               >
                 <Server className="size-3" aria-hidden="true" />
-                {nameOf(fingerprint)}
+                <DeviceLabel parts={partsOf(fingerprint)} />
                 {canRemove ? (
                   <button
                     type="button"
@@ -201,7 +221,7 @@ export function ProviderReach({ providerId }: { providerId: EngineID }) {
                       })
                     }
                   >
-                    {device.name}
+                    {deviceLabelText(labels(device), t)}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>

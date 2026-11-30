@@ -13,6 +13,10 @@ describe("设备页的对外契约", () => {
       "moveDeviceOrder",
       "deviceRuntimeSummary",
       "DEVICE_KNOWN_RUNTIMES",
+      "deviceLabels",
+      "DeviceLabel",
+      "deviceLabelSuffix",
+      "deviceLabelText",
     ].filter((name) => !(name in pkg));
 
     expect(missing).toEqual([]);

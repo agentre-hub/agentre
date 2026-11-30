@@ -10,6 +10,7 @@ import {
   DeviceListRow,
   formatRelativeTime,
   type DeviceDetailPorts,
+  type DeviceLabelParts,
   type DeviceListItemView,
   type DeviceRowDragBinding,
 } from "@agentre-hub/agentre-ui";
@@ -52,6 +53,8 @@ export type DeviceRowActions = {
 
 type Props = {
   device: DeviceRowModel;
+  /** 整份设备列表算出的标签。 */
+  label?: DeviceLabelParts;
   now: number;
   /** 账号独有的行没有配对行,这组动作无处落脚 —— 不传就不画菜单。 */
   actions?: DeviceRowActions;
@@ -169,6 +172,7 @@ function SignedOutNote({ t }: { t: TFunction }) {
 
 export function DeviceRow({
   device,
+  label,
   now,
   actions,
   latestVersion,
@@ -239,6 +243,7 @@ export function DeviceRow({
     <DeviceListRow
       testId="device-row"
       device={view}
+      label={label}
       now={now}
       expanded={isExpanded}
       onExpandedChange={(open) => {

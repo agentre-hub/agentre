@@ -54,6 +54,12 @@ import {
 import { Input } from "../ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { StatusMark } from "../ui/status-mark";
+import {
+  DeviceLabel,
+  deviceLabels,
+  deviceLabelText,
+  type DeviceLabelParts,
+} from "../device/device-label";
 import { DirectoryPicker } from "./directory-picker";
 import { useFailureText } from "./failure-text";
 import { ParentSelect } from "./parent-select";
@@ -302,6 +308,12 @@ export function ProjectSettingsDialog({
   const listed = relevant.length > 0 ? relevant : machines;
   const hidden = machines.filter((m) => !listed.includes(m));
   const unconfigured = listed.filter((m) => !m.path).length;
+  const selfLabel = t("projectSettings.paths.thisMachine");
+  const machineLabels = deviceLabels(machines, (machine) => ({
+    fingerprint: machine.fingerprint,
+    name: machine.name || (machine.isSelf ? selfLabel : ""),
+    kind: machine.kind,
+  }));
 
   return (
     <>
@@ -410,6 +422,7 @@ export function ProjectSettingsDialog({
             <MachinesSection
               machines={listed}
               hidden={hidden}
+              labels={machineLabels}
               state={machinesState}
               writing={writing}
               hasNativePicker={!!ports.pickLocalDirectory}
@@ -499,6 +512,7 @@ function toPickerMachine(
     name: m.name || (m.isSelf ? selfLabel : ""),
     kind: m.kind,
     online: m.online,
+    fingerprint: m.fingerprint,
   };
 }
 
@@ -745,6 +759,7 @@ function MembersSection({
 function MachinesSection({
   machines,
   hidden,
+  labels,
   state,
   writing,
   hasNativePicker,
@@ -759,6 +774,7 @@ function MachinesSection({
 }: {
   machines: ProjectMachineView[];
   hidden: ProjectMachineView[];
+  labels: (machine: ProjectMachineView) => DeviceLabelParts;
   state: "loading" | "ready" | "failed";
   writing: boolean;
   hasNativePicker: boolean;
@@ -779,6 +795,7 @@ function MachinesSection({
         <MachineRow
           key={m.id}
           machine={m}
+          label={labels(m)}
           focused={isFocused(m)}
           writing={writing}
           hasNativePicker={hasNativePicker}
@@ -820,7 +837,11 @@ function MachinesSection({
       ) : null}
       {state === "ready" && hidden.length > 0 ? (
         <li>
-          <AddMachinePopover machines={hidden} onReveal={onReveal} />
+          <AddMachinePopover
+            machines={hidden}
+            labels={labels}
+            onReveal={onReveal}
+          />
         </li>
       ) : null}
     </ul>
@@ -836,9 +857,11 @@ function MachinesSection({
  */
 function AddMachinePopover({
   machines,
+  labels,
   onReveal,
 }: {
   machines: ProjectMachineView[];
+  labels: (machine: ProjectMachineView) => DeviceLabelParts;
   onReveal: (machine: ProjectMachineView) => void;
 }) {
   const { t } = useUiTranslation();
@@ -895,7 +918,11 @@ function AddMachinePopover({
               >
                 <MachineDot online={m.online} />
                 <MachineIcon kind={m.kind} online={m.online} />
-                <span className="min-w-0 flex-1 truncate">{m.name}</span>
+                <MachineName
+                  machine={m}
+                  label={labels(m)}
+                  selfLabel={t("projectSettings.paths.thisMachine")}
+                />
               </button>
             </li>
           ))}
@@ -910,6 +937,26 @@ function AddMachinePopover({
         </p>
       </PopoverContent>
     </Popover>
+  );
+}
+
+function MachineName({
+  machine,
+  label,
+  selfLabel,
+}: {
+  machine: ProjectMachineView;
+  label: DeviceLabelParts;
+  selfLabel: string;
+}) {
+  const name = machine.name || (machine.isSelf ? selfLabel : "");
+  const shown = label.name ? label : { ...label, name };
+  return (
+    <DeviceLabel
+      parts={shown}
+      className="min-w-0 flex-1"
+      suffixClassName="text-muted-foreground"
+    />
   );
 }
 
@@ -960,6 +1007,7 @@ function MachineIcon({
  */
 function MachineRow({
   machine,
+  label,
   focused,
   writing,
   hasNativePicker,
@@ -969,6 +1017,7 @@ function MachineRow({
   onSetDefault,
 }: {
   machine: ProjectMachineView;
+  label?: DeviceLabelParts;
   /** 「添加路径」直落到的那台：挂上就把光标放进路径框。 */
   focused: boolean;
   writing: boolean;
@@ -986,6 +1035,12 @@ function MachineRow({
    */
   const selfLabel = t("projectSettings.paths.thisMachine");
   const displayName = machine.name || (machine.isSelf ? selfLabel : "");
+  const shown = label ?? {
+    name: displayName,
+    kind: "" as const,
+    fingerprint: "",
+  };
+  const fullLabel = deviceLabelText(shown, t);
   const showSelfBadge = machine.isSelf && displayName !== selfLabel;
   const [path, setPath] = React.useState(machine.path);
   // 重取回来的值要盖掉本地草稿，否则写成功后这一行还显示着旧值。
@@ -1012,9 +1067,12 @@ function MachineRow({
       <div className="flex items-center gap-2 text-xs">
         <MachineDot online={machine.online} />
         <MachineIcon kind={machine.kind} online={machine.online} />
-        <span className="min-w-0 truncate font-medium" title={displayName}>
-          {displayName}
-        </span>
+        <DeviceLabel
+          parts={shown}
+          className="font-medium"
+          title={fullLabel}
+          suffixClassName="font-normal text-muted-foreground"
+        />
         {showSelfBadge ? (
           <span className="shrink-0 rounded-sm bg-secondary px-1.5 py-0.5 text-2xs text-muted-foreground">
             {selfLabel}

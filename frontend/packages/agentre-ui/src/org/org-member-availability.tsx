@@ -1,6 +1,11 @@
 import * as React from "react";
 import { Loader2, Monitor, Server } from "lucide-react";
 
+import {
+  DeviceLabel,
+  deviceLabels,
+  type DeviceLabelParts,
+} from "../device/device-label";
 import { engineDeviceReasonText } from "../engine/engine-device-reason";
 import type { EngineDeviceStatusView } from "../engine/ports";
 import { useUiTranslation } from "../i18n";
@@ -46,6 +51,15 @@ export function OrgMemberAvailability({
   const source = providerName
     ? t("org.availability.viaProvider", { provider: providerName })
     : t("org.availability.native");
+  const selfLabel = t("org.availability.self");
+  const labels =
+    state.kind === "ready"
+      ? deviceLabels(state.devices, (device) => ({
+          fingerprint: device.fingerprint,
+          name: device.name || selfLabel,
+          kind: device.kind,
+        }))
+      : undefined;
 
   return (
     <section
@@ -96,6 +110,7 @@ export function OrgMemberAvailability({
             <AvailabilityRow
               key={device.fingerprint}
               device={device}
+              label={labels?.(device)}
               isDefault={device.fingerprint === defaultFingerprint}
               source={source}
               onOpen={
@@ -113,11 +128,13 @@ export function OrgMemberAvailability({
 
 function AvailabilityRow({
   device,
+  label,
   isDefault,
   source,
   onOpen,
 }: {
   device: EngineDeviceStatusView;
+  label?: DeviceLabelParts;
   isDefault: boolean;
   source: string;
   onOpen?: () => void;
@@ -125,6 +142,7 @@ function AvailabilityRow({
   const { t } = useUiTranslation();
   const Icon = device.kind === "agentred" ? Server : Monitor;
   const name = device.name || t("org.availability.self");
+  const shown = label ?? { name, kind: "" as const, fingerprint: "" };
   const verdict = device.eligible
     ? source
     : device.reason
@@ -133,9 +151,11 @@ function AvailabilityRow({
   const body = (
     <>
       <Icon className="size-3.5 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 flex-1 truncate text-xs font-medium">
-        {name}
-      </span>
+      <DeviceLabel
+        parts={shown}
+        className="flex-1 text-xs font-medium"
+        suffixClassName="text-muted-foreground"
+      />
       {isDefault && (
         <span className="shrink-0 rounded-sm bg-primary-soft px-1.5 text-2xs font-semibold text-primary-text">
           {t("org.availability.default")}

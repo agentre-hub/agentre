@@ -9,6 +9,7 @@ import {
   DeviceLocalFirstSwitch,
   DeviceSortableList,
   SortableDevice,
+  deviceLabels,
   moveDeviceOrder,
   useUiTranslation,
   type DeviceDetailPorts,
@@ -109,6 +110,21 @@ export function DeviceList({
     };
   };
 
+  const labels = deviceLabels(entries, (entry) => {
+    const name =
+      entry.type === "agentred"
+        ? entry.row.name
+        : entry.type === "self"
+          ? selfDevice(entry.fingerprint, entry.account, page.self, t).name ||
+            entry.fingerprint
+          : entry.account.name || entry.account.fingerprint;
+    return {
+      fingerprint: entry.fingerprint,
+      name,
+      kind: entry.type === "agentred" ? "agentred" : "desktop",
+    };
+  });
+
   const move = (from: number, to: number) => {
     const next = moveDeviceOrder(order, from, to, pinnedFP);
     if (next === order) return;
@@ -140,6 +156,7 @@ export function DeviceList({
         : {};
     const common = {
       now,
+      label: labels(entry),
       labels: entry.labels,
       facts: entry.facts,
       expanded: expanded.has(expandKey),

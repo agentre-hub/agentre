@@ -307,6 +307,35 @@ describe("RemoteDevicesPanel device page", () => {
     expect(within(rowOf("fp-a")).getByText("gpu")).toBeInTheDocument();
   });
 
+  it("tells same-name agentreds apart from the whole list by their kind and fingerprint", async () => {
+    fn(RemoteDeviceList).mockResolvedValue([
+      lan(1, "sha256:aaaaaa1111", "box"),
+      lan(2, "sha256:bbbbbb2222", "box"),
+    ]);
+    fn(ListDevicePrefs).mockResolvedValue(
+      prefs(true, [
+        { fp: SELF },
+        { fp: "sha256:aaaaaa1111" },
+        { fp: "sha256:bbbbbb2222" },
+      ]),
+    );
+    fn(ListDeviceFacts).mockResolvedValue([]);
+    renderPanel();
+
+    await waitFor(() => expect(rowOf("sha256:aaaaaa1111")).toBeInTheDocument());
+    expect(rowOf("sha256:aaaaaa1111")).toHaveTextContent(
+      "box (agentred · aaaaaa)",
+    );
+    expect(rowOf("sha256:bbbbbb2222")).toHaveTextContent(
+      "box (agentred · bbbbbb)",
+    );
+    expect(
+      within(rowOf("sha256:aaaaaa1111")).getByRole("button", {
+        name: "Reorder box (agentred · aaaaaa)",
+      }),
+    ).toBeInTheDocument();
+  });
+
   // spec「设备页」：每行显示类型与版本、系统。未登录账号时没有账号清单那一行，本机的版本与
   // 系统取自这台桌面端自己（与登录时自报给 server 的同一种写法：GOOS/GOARCH）。
   it("shows this computer's version and OS while logged out", async () => {

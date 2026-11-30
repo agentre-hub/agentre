@@ -7,6 +7,11 @@ import { Loader2, Monitor, Server } from "lucide-react";
 import { useUiTranslation as useTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 
+import {
+  DeviceLabel,
+  deviceLabels,
+  type DeviceLabelParts,
+} from "../device/device-label";
 import { engineDeviceReasonText } from "./engine-device-reason";
 import type { EngineDeviceStatusView, EngineID } from "./ports";
 import { useEngineSettingsPorts } from "./ports-context";
@@ -52,6 +57,16 @@ export function EngineProfileDevices({
 
   if (!deviceStatus) return null;
 
+  const selfLabel = t("newSessionDevice.self");
+  const labels =
+    state.kind === "ready"
+      ? deviceLabels(state.devices, (device) => ({
+          fingerprint: device.fingerprint,
+          name: device.name || (device.isSelf ? selfLabel : ""),
+          kind: device.kind,
+        }))
+      : undefined;
+
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
       <span id={headingId} className="text-xs font-medium">
@@ -76,6 +91,7 @@ export function EngineProfileDevices({
             <DeviceRow
               key={device.fingerprint}
               device={device}
+              label={labels?.(device)}
               providerName={providerName}
               onOpen={
                 onOpenDevice
@@ -92,10 +108,12 @@ export function EngineProfileDevices({
 
 function DeviceRow({
   device,
+  label,
   providerName,
   onOpen,
 }: {
   device: EngineDeviceStatusView;
+  label?: DeviceLabelParts;
   providerName?: string;
   onOpen?: () => void;
 }) {
@@ -104,6 +122,11 @@ function DeviceRow({
   // 派发结果里本机没有账号名时 name 为空：写「本机」；有名字时另挂「这台电脑」标记（同设备页）。
   const selfLabel = t("newSessionDevice.self");
   const displayName = device.name || (device.isSelf ? selfLabel : "");
+  const shown = label ?? {
+    name: displayName,
+    kind: "" as const,
+    fingerprint: "",
+  };
   const showSelfBadge = device.isSelf && displayName !== selfLabel;
   const verdict = device.eligible
     ? providerName
@@ -125,14 +148,14 @@ function DeviceRow({
       />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span
-            className={cn(
-              "truncate text-xs font-medium",
+          <DeviceLabel
+            parts={shown}
+            nameClassName={cn(
+              "text-xs font-medium",
               !device.eligible && "text-muted-foreground",
             )}
-          >
-            {displayName}
-          </span>
+            suffixClassName="text-xs font-medium text-muted-foreground"
+          />
           {showSelfBadge ? (
             <span className="shrink-0 rounded-sm bg-primary-soft px-1.5 py-0.5 text-2xs font-semibold text-primary-text">
               {t("devices.row.thisDevice")}

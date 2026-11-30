@@ -117,6 +117,27 @@ describe("IndexGroupRow regressions", () => {
     ).toBeInTheDocument();
   });
 
+  it("Given a machine without a fingerprint, Then its group header keeps its name and shows the suffix separately", () => {
+    renderRow({
+      group: group({ key: "machine:3", kind: "machine", refID: 3 }),
+      axis: "machine",
+      machine: {
+        deviceId: 3,
+        name: "box",
+        online: true,
+        kind: "agentred",
+        label: { name: "box", kind: "agentred", fingerprint: "" },
+      },
+    });
+
+    const toggle = screen.getByRole("button", { name: /box \(agentred\)/ });
+    expect(toggle).toHaveTextContent("box (agentred)");
+    const suffix = screen.getByText("(agentred)");
+    expect(suffix).toHaveClass("shrink-0");
+    expect(suffix).not.toHaveClass("truncate");
+    expect(screen.queryByText(/device:/)).toBeNull();
+  });
+
   it("Given a project group, When it first renders, Then it is expanded — a tree of closed folders on first launch is a regression from the old project page", () => {
     seed(1, { projectId: 1, lastMessageAt: 100 });
 

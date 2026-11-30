@@ -667,6 +667,67 @@ describe("机器口径：只列相关的", () => {
     removable: false,
   };
 
+  it("Given the whole machine list has the same name, Then the listed row and the filtered ＋ picker keep the same kind and fingerprint label", async () => {
+    const twins: ProjectMachineView[] = [
+      {
+        ...MACHINES[0],
+        name: "box",
+        fingerprint: "sha256:aaaaaa1111",
+      },
+      {
+        ...MACHINES[1],
+        name: "box",
+        fingerprint: "sha256:bbbbbb2222",
+      },
+      {
+        ...MACHINES[2],
+        name: "box",
+        fingerprint: "sha256:cccccc3333",
+      },
+      {
+        ...SPARE,
+        name: "box",
+        fingerprint: "sha256:dddddd4444",
+      },
+    ];
+    open({ ports: { listMachines: vi.fn(async () => twins) } });
+
+    expect(
+      await screen.findByTestId("project-path-row-self"),
+    ).toHaveTextContent("box (Desktop · aaaaaa)");
+    expect(screen.getByTestId("project-path-row-farm")).toHaveTextContent(
+      "box (agentred · cccccc)",
+    );
+
+    fireEvent.click(screen.getByTestId("project-paths-add-open"));
+    fireEvent.change(screen.getByTestId("project-paths-machine-search"), {
+      target: { value: "box" },
+    });
+    expect(
+      await screen.findByTestId("project-paths-add-spare"),
+    ).toHaveTextContent("box (agentred · dddddd)");
+  });
+
+  it("Given a local machine without a fingerprint and an agentred with the same name, Then each keeps its own name and adds only its kind", async () => {
+    const machines: ProjectMachineView[] = [
+      { ...MACHINES[0], name: "box", fingerprint: undefined },
+      { ...MACHINES[2], name: "box", fingerprint: undefined },
+    ];
+    open({ ports: { listMachines: vi.fn(async () => machines) } });
+
+    const selfRow = await screen.findByTestId("project-path-row-self");
+    const farmRow = screen.getByTestId("project-path-row-farm");
+    const selfName = within(selfRow).getByText("box");
+    const selfSuffix = within(selfRow).getByText("(Desktop)");
+    const farmSuffix = within(farmRow).getByText("(agentred)");
+    expect(selfName).toHaveClass("truncate");
+    for (const suffix of [selfSuffix, farmSuffix]) {
+      expect(suffix).toHaveClass("shrink-0");
+      expect(suffix).not.toHaveClass("truncate");
+    }
+    expect(screen.queryByText(/undefined/)).toBeNull();
+  });
+
   it("没路径、没成员、又不是本机的机器不直接列出来", async () => {
     open({ ports: { listMachines: vi.fn(async () => [...MACHINES, SPARE]) } });
     await screen.findByTestId("project-path-row-self");

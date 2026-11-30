@@ -1,6 +1,11 @@
 import * as React from "react";
 import { ChevronDown, FolderOpen, Monitor, Server } from "lucide-react";
 
+import {
+  DeviceLabel,
+  deviceLabels,
+  deviceLabelText,
+} from "../device/device-label";
 import { AgentBackendLogo } from "../engine/ai-brand-logo";
 import { engineDeviceReasonText } from "../engine/engine-device-reason";
 import type {
@@ -139,6 +144,26 @@ function useDeviceName() {
   );
 }
 
+function useDeviceLabels(devices: readonly NewSessionDeviceView[]) {
+  const { t } = useUiTranslation();
+  const nameOf = useDeviceName();
+  const labels = React.useMemo(
+    () =>
+      deviceLabels(devices, (device) => ({
+        fingerprint: device.fingerprint,
+        name: nameOf(device),
+        kind: device.kind,
+      })),
+    [devices, nameOf],
+  );
+  return {
+    t,
+    partsOf: labels,
+    fullNameOf: (device: NewSessionDeviceView) =>
+      deviceLabelText(labels(device), t),
+  };
+}
+
 function DeviceIcon({
   device,
   className,
@@ -164,7 +189,7 @@ function DeviceLine({
   chosen: NewSessionDeviceView;
 }) {
   const { t } = useUiTranslation();
-  const nameOf = useDeviceName();
+  const { partsOf, fullNameOf } = useDeviceLabels(plan.devices);
   const [open, setOpen] = React.useState(false);
   const titleId = React.useId();
   // 芯片的项目图标跟着设备走，不跟着「怎么选中的」走：手动选中项目默认设备、或刚把它
@@ -200,7 +225,7 @@ function DeviceLine({
             data-testid="new-session-device-chip"
             data-project-default={byProjectDefault ? "true" : undefined}
             aria-label={t("newSessionDevice.chipAria", {
-              device: nameOf(chosen),
+              device: fullNameOf(chosen),
             })}
             className={cn(
               "inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-2xs font-medium transition-colors underline-offset-2 hover:underline focus-visible:focus-outline",
@@ -214,7 +239,7 @@ function DeviceLine({
             ) : (
               <DeviceIcon device={chosen} />
             )}
-            <span>{nameOf(chosen)}</span>
+            <DeviceLabel parts={partsOf(chosen)} className="gap-0" />
             <ChevronDown className="size-3 opacity-60" aria-hidden="true" />
           </button>
         </PopoverTrigger>
@@ -264,9 +289,12 @@ function DeviceLine({
                       aria-hidden="true"
                     />
                     <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span className="flex items-center gap-1 text-xs font-semibold">
+                      <span className="flex min-w-0 items-center gap-1 text-xs font-semibold">
                         <DeviceIcon device={d} />
-                        <span className="truncate">{nameOf(d)}</span>
+                        <DeviceLabel
+                          parts={partsOf(d)}
+                          suffixClassName="font-normal text-muted-foreground"
+                        />
                         {projectDefault && d.fingerprint === projectDefault ? (
                           <span className="shrink-0 font-normal text-muted-foreground">
                             · {t("newSessionDevice.projectDefaultMark")}
@@ -327,7 +355,7 @@ function NoDevicePanel({
   onUseAlternative,
 }: NewSessionDeviceLineProps & { plan: NewSessionPlanView }) {
   const { t } = useUiTranslation();
-  const nameOf = useDeviceName();
+  const { partsOf } = useDeviceLabels(plan.devices);
   return (
     <div
       data-testid="new-session-no-device"
@@ -345,9 +373,11 @@ function NoDevicePanel({
               className="flex min-w-0 items-center gap-2 text-2xs"
             >
               <DeviceIcon device={d} className="text-muted-foreground" />
-              <span className="w-28 shrink-0 truncate font-medium">
-                {nameOf(d)}
-              </span>
+              <DeviceLabel
+                parts={partsOf(d)}
+                className="min-w-28 max-w-[60%] shrink-0 font-medium"
+                suffixClassName="text-muted-foreground"
+              />
               <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
                 {d.reason
                   ? engineDeviceReasonText(d.reason, t)

@@ -94,10 +94,10 @@ describe("buildDeviceMentionItems", () => {
         selfFallbackName: "本机",
       }),
     ).toEqual([
-      { fp: "sha256:self", name: "MacBook", online: true },
-      { fp: "sha256:lan", name: "linux-srv", online: true },
-      { fp: "sha256:nas", name: "NAS", online: false },
-      { fp: "sha256:peer", name: "Studio", online: true },
+      { fp: "sha256:self", name: "MacBook", online: true, kind: "desktop" },
+      { fp: "sha256:lan", name: "linux-srv", online: true, kind: "agentred" },
+      { fp: "sha256:nas", name: "NAS", online: false, kind: "agentred" },
+      { fp: "sha256:peer", name: "Studio", online: true, kind: "desktop" },
     ]);
   });
 
@@ -111,8 +111,8 @@ describe("buildDeviceMentionItems", () => {
         selfFallbackName: "本机",
       }),
     ).toEqual([
-      { fp: "sha256:self", name: "本机", online: true },
-      { fp: "sha256:lan", name: "linux-srv", online: true },
+      { fp: "sha256:self", name: "本机", online: true, kind: "desktop" },
+      { fp: "sha256:lan", name: "linux-srv", online: true, kind: "agentred" },
     ]);
   });
 

@@ -61,7 +61,8 @@ describe("MentionPopover", () => {
     );
 
     const label = screen.getByText("Desktop");
-    expect(label).toHaveClass("min-w-0", "flex-1");
+    expect(label).toHaveClass("min-w-0", "truncate");
+    expect(label.parentElement).toHaveClass("min-w-0", "flex-1");
     expect(label.closest("button")).toHaveStyle({ paddingLeft: "32px" });
     expect(screen.getByText("/platform/desktop")).toHaveClass(
       "max-w-[40%]",
@@ -109,6 +110,61 @@ describe("MentionPopover", () => {
       offlineMark,
     );
     expect(screen.getAllByRole("img", { name: "Offline" })).toHaveLength(1);
+  });
+
+  it("Given picker-only display parts, Then the row shows name and suffix separately while picking keeps the plain inserted label", () => {
+    const onPick = vi.fn();
+    const device: MentionItem = {
+      kind: "device",
+      refId: 0,
+      label: "NAS",
+      displayParts: { name: "NAS", kind: "agentred", fingerprint: "abc123" },
+      fp: "sha256:ab12cd",
+      online: true,
+    };
+    render(
+      <MentionPopover
+        state={{ ...state, items: [device] }}
+        onPick={onPick}
+        onHover={vi.fn()}
+      />,
+    );
+
+    const name = screen.getByText("NAS");
+    const suffix = screen.getByText(/agentred · abc123/);
+    expect(name).toHaveClass("truncate");
+    expect(suffix).toHaveClass("shrink-0");
+    expect(suffix).not.toHaveClass("truncate");
+    const row = name.closest("button")!;
+    row.dispatchEvent(
+      new MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+    );
+    expect(onPick).toHaveBeenCalledWith(device);
+    expect(device.label).toBe("NAS");
+  });
+
+  it("Given a device without a fingerprint, Then the row still shows its own name and a separate suffix", () => {
+    const device: MentionItem = {
+      kind: "device",
+      refId: 0,
+      label: "NAS",
+      displayParts: { name: "NAS", kind: "agentred", fingerprint: "" },
+      fp: "",
+      online: true,
+    };
+    render(
+      <MentionPopover
+        state={{ ...state, items: [device] }}
+        onPick={vi.fn()}
+        onHover={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("NAS")).toHaveClass("truncate");
+    const suffix = screen.getByText("(agentred)");
+    expect(suffix).toHaveClass("shrink-0");
+    expect(suffix).not.toHaveClass("truncate");
+    expect(screen.queryByText(/undefined/)).toBeNull();
   });
 
   it("calls onPick on mousedown", () => {
