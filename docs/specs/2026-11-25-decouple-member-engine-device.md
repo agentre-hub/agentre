@@ -3,6 +3,7 @@
 > Status: Approved
 > Owner: desktop app、agentred、agentre-server 维护者（同步契约 `pkg/syncwire` 与协议 `pkg/wire` 成对交付）
 > Last updated: 2026-11-28（修订：设备情况与租约走 syncwire HTTP/JSON）
+> Amended by: [2026-11-30-first-release-baseline.md](2026-11-30-first-release-baseline.md)（迁移、协议版本、同步载荷、派发输入与凭据，冲突时以它为准）
 
 **Objective:** 组织成员只描述「是谁、用什么引擎干活」，不再写死「在哪台机器上跑」；新会话在哪台设备上跑，由建会话时根据项目、设备自己上报的情况和用户偏好算出来，并钉在会话上；LLM 供应商的 API key 不再常驻在 agentred 上。
 
