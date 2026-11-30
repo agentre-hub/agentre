@@ -243,6 +243,7 @@ var enUS = map[int]string{
 	ServerKeychainUnavailable: "system keychain unavailable",
 	ServerSyncVersionMismatch: "the server and this desktop use different sync versions: the server uses %s, this desktop uses %s. Both sides must use the same version.",
 	ServerSyncVersionMissing:  "the server did not report a sync version; this desktop uses %s. Both sides must use the same version.",
+	ServerOfficialInTestEnv:   "A test instance (AGENTRE_ENV=test) can't sign in to the official server. Use a custom address instead.",
 
 	// Remote Runner / cross-device approval
 	RemoteRunnerDialFailed:      "Could not connect to remote agentred",

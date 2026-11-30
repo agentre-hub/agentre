@@ -74,6 +74,9 @@ type meResp struct {
 
 // StartLogin handshakes / authorizes / persists URL + fingerprint.
 func (s *service) StartLogin(ctx context.Context, serverURL string) (*StartLoginResult, error) {
+	if err := refuseOfficialInTestEnv(ctx, serverURL); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	if s.loginInFlight {
 		s.mu.Unlock()

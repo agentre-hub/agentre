@@ -243,6 +243,7 @@ var zhCN = map[int]string{
 	ServerKeychainUnavailable: "系统 keychain 不可用",
 	ServerSyncVersionMismatch: "服务端与桌面端的同步版本不一致：服务端使用 %s，本机使用 %s。两端需要使用同一版本。",
 	ServerSyncVersionMissing:  "服务端没有报告同步版本，本机使用 %s。两端需要使用同一版本。",
+	ServerOfficialInTestEnv:   "测试实例（AGENTRE_ENV=test）不能登录官方 server，请改用自定义地址",
 
 	// Remote Runner / 跨端审批
 	RemoteRunnerDialFailed:      "无法连接到远端 agentred",

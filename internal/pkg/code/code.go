@@ -359,6 +359,7 @@ const (
 	ServerKeychainUnavailable // 系统 keychain 不可用
 	ServerSyncVersionMismatch // server 报告的同步契约版本与本机不同
 	ServerSyncVersionMissing  // server 没报告同步契约版本
+	ServerOfficialInTestEnv   // AGENTRE_ENV=test 的实例不能登录官方 server
 )
 
 // 远程设备（agentred LAN）20400~20499

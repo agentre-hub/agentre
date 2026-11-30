@@ -26,6 +26,9 @@ func (s *service) GetState(ctx context.Context) (*server_state_entity.ServerStat
 // It builds a throwaway serverClient so it doesn't perturb the singleton's
 // access-token / base URL.
 func (s *service) CheckURL(ctx context.Context, serverURL string) (string, error) {
+	if err := refuseOfficialInTestEnv(ctx, serverURL); err != nil {
+		return "", err
+	}
 	c := NewHTTPClient(serverURL, "")
 	version, err := c.Healthcheck(ctx)
 	if err != nil {
