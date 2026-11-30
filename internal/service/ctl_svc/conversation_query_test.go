@@ -12,6 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
@@ -368,4 +369,17 @@ func TestSessionToken_ReadsButCannotAnswer(t *testing.T) {
 	assert.Nil(t, rig.chat.answerPermissionReq)
 	rec = do(t, rig.h, http.MethodPost, "/ctl/v1/answer", testToken, `{"conversationId":"`+convA+`","requestId":"p1","decision":"allow"}`)
 	assert.Equal(t, http.StatusOK, rec.Code, "the desktop handshake token (human or external) can answer")
+}
+
+// Given 两台同名设备 When list sessions --device 用这个名字 Then 桌面端按用法错误回答 422（agrctl
+// 退出码 2），不是 500。
+func TestConversations_ListGivenAnAmbiguousDeviceThenUsageError(t *testing.T) {
+	convs := newFakeConversations()
+	convs.listErr = ctlaccount.Usagef(`device "build-box" is ambiguous — 2 matches: build-box (sha256:aa), build-box (sha256:bb); use a full fingerprint`)
+	rig := newConvRig(t, convs)
+	rec := do(t, rig.h, http.MethodPost, "/ctl/v1/conversations", testToken, `{"device":"build-box"}`)
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "ambiguous")
+	assert.Contains(t, rec.Body.String(), "sha256:aa")
+	assert.Contains(t, rec.Body.String(), "sha256:bb")
 }

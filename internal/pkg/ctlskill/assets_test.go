@@ -120,3 +120,15 @@ func TestAssets_SkillAdvisesBackgroundShellForLongWait(t *testing.T) {
 		}
 	}
 }
+
+// 同名设备：`--device` 的名字对上多台时列出手指让用户改用指纹，技能文档说清这一点。
+func TestAssets_DeviceNameSharedByMoreThanOneDevice(t *testing.T) {
+	for name, source := range map[string]string{"SKILL.md": assetSkillMD(), "commands.md": assetCommandsMD()} {
+		if !strings.Contains(source, "shared by more than one device") {
+			t.Fatalf("%s does not describe a device name shared by more than one device", name)
+		}
+		if !strings.Contains(source, "fingerprint") {
+			t.Fatalf("%s does not say to use a fingerprint", name)
+		}
+	}
+}

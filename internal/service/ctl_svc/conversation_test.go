@@ -70,6 +70,7 @@ type fakeConversations struct {
 
 	list             []*chat_svc.CtlConversation
 	listFilter       chat_svc.CtlListFilter
+	listErr          error
 	detail           *chat_svc.CtlConversationDetail
 	messages         *chat_svc.CtlMessagesPage
 	messagesSession  int64
@@ -158,7 +159,7 @@ func (f *fakeConversations) CtlDispatchPlan(_ context.Context, _, _, engineProfi
 	}
 	if f.plan == nil { // 没布置方案的用例:本机通过、自动选中
 		return &chat_svc.CtlDispatch{Found: true, Chosen: "sha256:self", Devices: []chat_svc.CtlDevice{
-			{Name: "this desktop", Refs: []string{"local"}, Fingerprint: "sha256:self", Eligible: true, Chosen: true},
+			{Name: "this desktop", Reserved: []string{"local"}, Fingerprint: "sha256:self", Eligible: true, Chosen: true},
 		}}, nil
 	}
 	return f.plan, nil
@@ -222,7 +223,7 @@ func (f *fakeConversations) ListCtlConversations(_ context.Context, flt chat_svc
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.listFilter = flt
-	return f.list, nil
+	return f.list, f.listErr
 }
 
 func (f *fakeConversations) DetailCtlConversation(_ context.Context, sessionID int64) (*chat_svc.CtlConversationDetail, error) {
@@ -694,10 +695,10 @@ func plannerPlan() *chat_svc.CtlDispatch {
 	return &chat_svc.CtlDispatch{
 		Found: true, EngineProfileID: 31, Chosen: "sha256:bb",
 		Devices: []chat_svc.CtlDevice{
-			{Name: "this desktop", Refs: []string{"this desktop", "本机", "local", "sha256:self"}, Fingerprint: "sha256:self",
+			{Name: "this desktop", Reserved: []string{"this desktop", "本机", "local"}, Fingerprint: "sha256:self",
 				Reason: &dispatch_svc.ReasonView{Code: "runtime_missing", Runtime: "codex"}},
-			{Name: "build-box", Refs: []string{"build-box", "sha256:bb"}, Fingerprint: "sha256:bb", Eligible: true, Chosen: true},
-			{Name: "gpu-box", Refs: []string{"gpu-box", "sha256:gpu"}, Fingerprint: "sha256:gpu",
+			{Name: "build-box", Names: []string{"build-box"}, Fingerprint: "sha256:bb", Eligible: true, Chosen: true},
+			{Name: "gpu-box", Names: []string{"gpu-box"}, Fingerprint: "sha256:gpu",
 				Reason: &dispatch_svc.ReasonView{Code: "offline"}},
 		},
 	}
@@ -890,4 +891,62 @@ func TestSend_NoEligibleDeviceListsEveryReason(t *testing.T) {
 		assert.Contains(t, rec.Body.String(), m)
 	}
 	assert.Nil(t, rig.chat.lastEnsure)
+}
+
+// Given 两台同名设备（第一台不可用）When send --device 用这个名字 Then 422（agrctl 退出码 2），
+// 列出两台与完整指纹，不钉住、不起轮；用完整指纹时选中那一台。本机的保留写法总指本机，即使
+// 另一台设备也叫 local。
+func TestSend_GivenTwoDevicesWithTheSameNameThenTheNameIsAmbiguous(t *testing.T) {
+	convs := newFakeConversations(conv(100, convA, chat_svc.CtlStatusIdle))
+	convs.plan = &chat_svc.CtlDispatch{Found: true, EngineProfileID: 31, Chosen: "sha256:bb", Devices: []chat_svc.CtlDevice{
+		{Name: "build-box", Names: []string{"build-box"}, Fingerprint: "sha256:aa",
+			Reason: &dispatch_svc.ReasonView{Code: "offline"}},
+		{Name: "build-box", Names: []string{"build-box"}, Fingerprint: "sha256:bb", Eligible: true, Chosen: true},
+	}}
+	rig := newConvRig(t, convs)
+
+	rec := do(t, rig.h, http.MethodPost, "/ctl/v1/send", testToken, `{"agent":"planner","text":"go","device":"build-box"}`)
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "ambiguous")
+	assert.Contains(t, rec.Body.String(), "sha256:aa")
+	assert.Contains(t, rec.Body.String(), "sha256:bb")
+	assert.Empty(t, convs.pinned, "nothing is pinned")
+	assert.Nil(t, rig.chat.lastSend, "nothing starts")
+
+	rec = do(t, rig.h, http.MethodPost, "/ctl/v1/send", testToken, `{"agent":"planner","text":"go","device":"sha256:bb"}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, pinnedDispatch{31, "sha256:bb"}, convs.pinned[100])
+	require.NotNil(t, rig.chat.lastSend)
+}
+
+func TestSend_GivenAnotherDeviceNamedLocalThenTheLocalWordStillMeansThisDesktop(t *testing.T) {
+	convs := newFakeConversations(conv(100, convA, chat_svc.CtlStatusIdle))
+	convs.plan = &chat_svc.CtlDispatch{Found: true, EngineProfileID: 31, Chosen: "sha256:other", Devices: []chat_svc.CtlDevice{
+		{Name: "this desktop", Reserved: []string{"this desktop", "本机", "local"},
+			Fingerprint: "sha256:self", Reason: &dispatch_svc.ReasonView{Code: "runtime_missing", Runtime: "codex"}},
+		{Name: "local", Names: []string{"local"}, Fingerprint: "sha256:other", Eligible: true, Chosen: true},
+	}}
+	rig := newConvRig(t, convs)
+
+	rec := do(t, rig.h, http.MethodPost, "/ctl/v1/send", testToken, `{"agent":"planner","text":"go","device":"local"}`)
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "this desktop")
+	assert.Contains(t, rec.Body.String(), "codex is not installed")
+	assert.Empty(t, convs.pinned)
+	assert.Nil(t, rig.chat.lastSend)
+}
+
+// Given 本机没有读到指纹、有一台远端设备与它同名且排在前面，When send --device local，Then 选中的是
+// 本机，不是那台同名的设备。
+func TestSend_GivenThisDesktopHasNoFingerprintThenTheLocalWordNeverPicksARemoteTwin(t *testing.T) {
+	convs := newFakeConversations(conv(100, convA, chat_svc.CtlStatusIdle))
+	convs.plan = &chat_svc.CtlDispatch{Found: true, EngineProfileID: 31, Chosen: "sha256:remote", Devices: []chat_svc.CtlDevice{
+		{Name: "studio", Names: []string{"studio"}, Fingerprint: "sha256:remote", Eligible: true, Chosen: true},
+		{Name: "studio", Names: []string{"studio"}, Reserved: []string{"local"}, Eligible: true},
+	}}
+	rig := newConvRig(t, convs)
+
+	rec := do(t, rig.h, http.MethodPost, "/ctl/v1/send", testToken, `{"agent":"planner","text":"go","device":"local"}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Equal(t, pinnedDispatch{31, ""}, convs.pinned[100])
 }

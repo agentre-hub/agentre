@@ -461,3 +461,68 @@ func TestAccountSend_GivenTheSessionsDeviceIsOfflineThenItFailsNamingIt(t *testi
 		assert.Contains(t, r.stderr, "offline")
 	}
 }
+
+// Given 一台设备在账号里有备注名，When send --device 用备注名，Then 选中它。
+func TestAccountSend_GivenADisplayNameThenItPicksThatDevice(t *testing.T) {
+	w := newWorld(t)
+	const box2FP = "sha256:box2"
+	box2 := newFakeAgentred()
+	w.relay.AddMachine(&relaypeertest.Machine{Fingerprint: box2FP, Registry: box2.registry(), Identify: identify})
+	w.extraDevices = []map[string]any{{"id": 3, "name": "host-3", "display_name": "gpu room", "kind": "agentred", "fingerprint": box2FP, "online": true}}
+	w.enginePlans["AG-12"].devices = []devSpec{
+		{deviceName: "build-box", fingerprint: boxFP, kind: "agentred", deviceID: 2},
+		{deviceName: "gpu", fingerprint: box2FP, kind: "agentred", deviceID: 3},
+	}
+	for i, ref := range []string{"gpu room", "host-3", "gpu"} {
+		r := runWith([]string{"send", "--agent", "reviewer", "--device", ref, "go"}, envMap(), human)
+		require.Equal(t, exitOK, r.code, r.stderr)
+		assert.Len(t, box2.runRequests(), i+1, ref)
+	}
+	assert.Empty(t, w.box.runRequests())
+}
+
+// Given 两台同名设备（都可用，或第一台不可用）When send --device 用这个名字 Then 用法错误（退出码
+// 2），列出两台设备与完整指纹，什么都不起；用完整指纹时选中的是那一台。
+func TestAccountSend_GivenTwoDevicesWithTheSameNameThenTheNameIsAmbiguous(t *testing.T) {
+	const box2FP = "sha256:box2"
+	cases := []struct {
+		name  string
+		first devSpec
+	}{
+		{"both eligible", devSpec{deviceName: "twin", fingerprint: box2FP, kind: "agentred", deviceID: 3}},
+		{"the first is ineligible", devSpec{deviceName: "twin", fingerprint: laptopFP, kind: "desktop", reasonCode: "offline", deviceID: 1}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			box2 := newFakeAgentred()
+			w.relay.AddMachine(&relaypeertest.Machine{Fingerprint: box2FP, Registry: box2.registry(), Identify: identify})
+			second := devSpec{deviceName: "twin", fingerprint: boxFP, kind: "agentred", deviceID: 2}
+			w.enginePlans["AG-12"].devices = []devSpec{c.first, second}
+
+			r := runWith([]string{"send", "--agent", "reviewer", "--device", "twin", "go"}, envMap(), human)
+			assert.Equal(t, exitUsage, r.code, r.stderr)
+			assert.Contains(t, r.stderr, "ambiguous")
+			assert.Contains(t, r.stderr, c.first.fingerprint)
+			assert.Contains(t, r.stderr, second.fingerprint)
+			assert.Empty(t, w.box.runRequests(), "nothing ran")
+			assert.Empty(t, box2.runRequests(), "nothing ran")
+			assert.Empty(t, w.savedBodies(), "nothing was saved")
+
+			r = runWith([]string{"send", "--agent", "reviewer", "--device", second.fingerprint, "go"}, envMap(), human)
+			require.Equal(t, exitOK, r.code, r.stderr)
+			assert.Len(t, w.box.runRequests(), 1, "the named device of the two ran")
+
+			r = runWith([]string{"send", "--agent", "reviewer", "--device", c.first.fingerprint, "go"}, envMap(), human)
+			if c.first.reasonCode != "" {
+				assert.Equal(t, exitFailed, r.code, r.stderr)
+				assert.Contains(t, r.stderr, "cannot run on the requested device")
+				assert.Contains(t, r.stderr, "offline")
+				assert.Len(t, w.box.runRequests(), 1, "it does not run on another device instead")
+				return
+			}
+			require.Equal(t, exitOK, r.code, r.stderr)
+			assert.Len(t, box2.runRequests(), 1, "the named device of the two ran")
+		})
+	}
+}

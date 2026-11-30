@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -333,20 +332,25 @@ func (h *ctlHandler) pickDispatch(w http.ResponseWriter, r *http.Request, req se
 	target := dispatchTarget{engineProfileID: plan.EngineProfileID, device: plan.Chosen}
 	if ref := strings.TrimSpace(req.Device); ref != "" {
 		var options []string
-		var chosen *chat_svc.CtlDevice
-		for i := range plan.Devices {
-			d := &plan.Devices[i]
+		candidates := make([]ctlaccount.DeviceRef, len(plan.Devices))
+		for i, d := range plan.Devices {
 			options = append(options, d.Name)
-			if chosen == nil && slices.Contains(d.Refs, ref) {
-				chosen = d
+			candidates[i] = ctlaccount.DeviceRef{
+				Fingerprint: string(d.Fingerprint), Label: d.Name, Names: d.Names, Reserved: d.Reserved,
 			}
 		}
-		if chosen == nil {
+		i, err := ctlaccount.ResolveDevice(candidates, ref)
+		if err != nil {
+			writeErr(w, http.StatusUnprocessableEntity, err.Error())
+			return dispatchTarget{}, false
+		}
+		if i < 0 {
 			writeErr(w, http.StatusUnprocessableEntity, ctlaccount.UnknownDeviceMessage(ref, a.Name, options))
 			return dispatchTarget{}, false
 		}
+		chosen := plan.Devices[i]
 		if !chosen.Eligible {
-			writeErr(w, http.StatusConflict, ctlaccount.RequestedDeviceMessage(a.Name, verdictOf(*chosen)))
+			writeErr(w, http.StatusConflict, ctlaccount.RequestedDeviceMessage(a.Name, verdictOf(chosen)))
 			return dispatchTarget{}, false
 		}
 		target.device = chosen.Fingerprint

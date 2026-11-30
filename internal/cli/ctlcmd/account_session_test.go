@@ -84,6 +84,8 @@ func TestAccountListSessions_GivenFiltersThenOnlyMatchingRowsRemain(t *testing.T
 		{"status", []string{"--status", "running"}, envMap(), sessB + "," + sessC},
 		{"agent", []string{"--agent", "reviewer"}, envMap(), sessA + "," + sessC + "," + sessP},
 		{"device", []string{"--device", "laptop"}, envMap(), sessC},
+		{"a cli device with the machine's name does not count", []string{"--device", "build-box"}, envMap(), sessA + "," + sessB + "," + sessP},
+		{"a blank device is no filter", []string{"--device", "  "}, envMap(), sessA + "," + sessB + "," + sessC + "," + sessP},
 		{"limit", []string{"--limit", "2"}, envMap(), sessA + "," + sessB},
 	}
 	for _, c := range cases {
@@ -528,4 +530,39 @@ func TestAccountAnswer_GivenAPersonalTokenOnAForeignSessionThenTheRefusalIsPasse
 	assert.Equal(t, exitFailed, r.code)
 	assert.Contains(t, r.stderr, "token may only act on sessions it started")
 	assert.Empty(t, w.box.answered().permissions)
+}
+
+// Given 账号索引里有一条没有设备的会话，以及一台没有指纹的设备，When 按设备筛选，Then 都不会把那条
+// 会话选出来；When 用已从账号移走的设备的指纹，Then 选中它的会话。
+func TestAccountListSessions_GivenSessionsWithoutAKnownDeviceThenOnlyAFingerprintSelectsThem(t *testing.T) {
+	w := listWorld(t)
+	w.extraDevices = []map[string]any{{"id": 3, "name": "no-fp", "kind": "agentred", "fingerprint": "", "online": false}}
+	w.indexRow("conv-no-device", ownFP, "", "no device", "idle", 1)
+	w.indexRow("conv-removed", ownFP, "sha256:removed", "removed device", "idle", 2)
+	for ref, want := range map[string]string{"no-fp": "", "laptop": sessC, "sha256:removed": "conv-removed"} {
+		r := runWith([]string{"list", "sessions", "--device", ref, "-o", "json"}, envMap(), term{})
+		require.Equal(t, exitOK, r.code, r.stderr)
+		assert.Equal(t, want, rowIDs(decodeRows(r.stdout)), ref)
+	}
+}
+
+// Given 账号里两台同名设备（只有一台有会话）When list sessions --device 用这个名字 Then 用法错误
+// （退出码 2），列出两台与完整指纹，即使另一台没有会话；用完整指纹时只留下那一台的会话。
+func TestAccountListSessions_GivenTwoDevicesWithTheSameNameThenTheNameIsAmbiguous(t *testing.T) {
+	const box2FP = "sha256:box2"
+	w := listWorld(t)
+	w.extraDevices = []map[string]any{{"id": 3, "name": "build-box", "kind": "agentred", "fingerprint": box2FP, "online": true}}
+
+	r := runWith([]string{"list", "sessions", "--device", "build-box", "-o", "json"}, envMap(), term{})
+	assert.Equal(t, exitUsage, r.code, r.stderr)
+	assert.Contains(t, r.stderr, "ambiguous")
+	assert.Contains(t, r.stderr, `2 devices match: build-box (`+boxFP+`), build-box (`+box2FP+`)`, "the cli device with the same name is not a choice")
+	assert.Empty(t, r.stdout, "nothing is listed")
+
+	r = runWith([]string{"list", "sessions", "--device", boxFP, "-o", "json"}, envMap(), term{})
+	require.Equal(t, exitOK, r.code, r.stderr)
+	assert.Equal(t, sessA+","+sessB+","+sessP, rowIDs(decodeRows(r.stdout)), "only the named device's sessions")
+
+	r = runWith([]string{"list", "sessions", "--device", "  build-box  ", "-o", "json"}, envMap(), term{})
+	assert.Equal(t, exitUsage, r.code, "spaces around the reference are ignored and it is still ambiguous")
 }

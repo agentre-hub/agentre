@@ -211,3 +211,31 @@ func TestProviderProbes_Desktop_DeviceFlagNeedsAnAccount(t *testing.T) {
 		assert.True(t, strings.Contains(r.stderr, "--device needs an account"), r.stderr)
 	}
 }
+
+// Given 账号里两台同名 agentred When 测试连接 / 发现模型 / 导入模型用这个名字 Then 用法错误（退出码
+// 2），列出两台与完整指纹，不联系任何设备也不写入；用完整指纹时选中那一台。
+func TestProviderProbes_Account_GivenTwoDevicesWithTheSameNameThenTheNameIsAmbiguous(t *testing.T) {
+	const box2FP = "sha256:box2"
+	w := newWorld(t)
+	w.extraDevices = []map[string]any{{"id": 3, "name": "build-box", "kind": "agentred", "fingerprint": box2FP, "online": true}}
+	w.box.engineDiscover = discovered("openai/new-a")
+
+	for _, args := range [][]string{
+		{"test", "provider", "openrouter", "--device", "build-box"},
+		{"discover", "models", "openrouter", "--device", "build-box"},
+		{"import", "models", "openrouter", "--all", "--device", "build-box"},
+	} {
+		r := runWith(args, envMap(), human)
+		assert.Equal(t, exitUsage, r.code, "%v: %s", args, r.stderr)
+		assert.Contains(t, r.stderr, "ambiguous", "%v", args)
+		assert.Contains(t, r.stderr, boxFP, "%v", args)
+		assert.Contains(t, r.stderr, box2FP, "%v", args)
+	}
+	assert.Empty(t, w.box.engineCalls(), "nothing was dialed")
+	assert.Empty(t, w.laptop.engineCalls(), "nothing was dialed")
+	assert.Equal(t, 0, w.srv.exec.writeCount(), "nothing was written")
+
+	r := runWith([]string{"test", "provider", "openrouter", "--device", boxFP}, envMap(), term{})
+	require.Equal(t, exitOK, r.code, r.stderr)
+	assert.Len(t, w.box.engineCalls(), 1, "the named device of the two ran it")
+}

@@ -3,7 +3,6 @@ package chat_svc
 import (
 	"context"
 	"math"
-	"slices"
 	"strings"
 
 	cagoblocks "github.com/cago-frame/agents/agent/blocks"
@@ -17,6 +16,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // CtlListFilter 是 agrctl list sessions 的收窄条件;零值 = 不收窄。
@@ -42,9 +42,6 @@ const (
 	ctlLastTextRunes = 500
 )
 
-// ctlLocalDeviceRefs 是 --device 里指本机桌面的写法。
-var ctlLocalDeviceRefs = []string{CtlLocalDevice, "local"}
-
 func (s *chatSvc) ListCtlConversations(ctx context.Context, f CtlListFilter) ([]*CtlConversation, error) {
 	limit := f.Limit
 	if limit <= 0 {
@@ -61,6 +58,15 @@ func (s *chatSvc) ListCtlConversations(ctx context.Context, f CtlListFilter) ([]
 	agentNames := map[int64]string{}
 	var labels ctlDeviceLabels
 	self := dispatch_svc.SelfOnce() // 整份列表只读一次钥匙串与配对表，不为任何一行派发
+	// --device 在本机与全部已配对设备上解析（不只看当前页有会话的设备）：同名多台时整条
+	// 命令失败，哪怕其中只有一台、或一台都没有会话。
+	var onDevice func(devicefp.Carrier) bool
+	if strings.TrimSpace(f.Device) != "" {
+		var err error
+		if onDevice, err = labels.onDevice(ctx, f.Device, self); err != nil {
+			return nil, err
+		}
+	}
 	var out []*CtlConversation
 	for offset := 0; len(out) < limit; offset += ctlListPage {
 		page, err := chat_repo.Session().ListIndexPaged(ctx, filter, offset, ctlListPage)
@@ -87,14 +93,8 @@ func (s *chatSvc) ListCtlConversations(ctx context.Context, f CtlListFilter) ([]
 					return nil, err
 				}
 			}
-			if !decided && strings.TrimSpace(f.Device) != "" {
-				continue // 还没定的会话不在任何一台设备上
-			}
-			name := c.Device
-			if device == "" {
-				name = "" // ctlDeviceMatches 用空名表示本机
-			}
-			if !ctlDeviceMatches(f.Device, name, string(device)) {
+			// 还没定的会话不在任何一台设备上
+			if onDevice != nil && (!decided || !onDevice(device)) {
 				continue
 			}
 			agentName, ok := agentNames[sess.AgentID]
@@ -119,19 +119,6 @@ func (s *chatSvc) ListCtlConversations(ctx context.Context, f CtlListFilter) ([]
 		}
 	}
 	return out, nil
-}
-
-// ctlDeviceMatches 判断一条会话(设备名 device,空 = 本机;指纹 fp)是否落在 --device want 上。
-func ctlDeviceMatches(want, device, fp string) bool {
-	want = strings.TrimSpace(want)
-	switch {
-	case want == "":
-		return true
-	case device == "":
-		return slices.Contains(ctlLocalDeviceRefs, want)
-	default:
-		return want == device || (fp != "" && want == fp)
-	}
 }
 
 // CtlConversationDetail 是 agrctl get session 的详情:会话行之外再带后端、模型、累计用量与

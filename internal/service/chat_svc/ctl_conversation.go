@@ -1,6 +1,7 @@
 package chat_svc
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
+	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
@@ -145,12 +147,15 @@ func (e *CtlEngineNotFoundError) Error() string {
 	return fmt.Sprintf("--engine %q is not an engine profile (one of: %s)", e.Ref, strings.Join(e.Options, ", "))
 }
 
-// CtlDevice 是共享派发函数对一台设备的结果，加上 --device 能选中它的全部写法。
+// CtlDevice 是共享派发函数对一台设备的结果，加上 --device 能选中它的名字（规则见
+// ctlaccount.ResolveDevice；指纹总能选中）。
 type CtlDevice struct {
 	// Name 是展示名（本机没有账号名时为 "this desktop"）。
 	Name string
-	// Refs 是 --device 能选中它的写法：名字、指纹；本机另有「本机」「local」与主机名。
-	Refs        []string
+	// Names 是普通名字，可能与别的设备相同；本机的主机名也在其中。
+	Names []string
+	// Reserved 是只指本机的写法，只有本机有。
+	Reserved    []string
 	Fingerprint devicefp.Carrier
 	Eligible    bool
 	Chosen      bool
@@ -322,33 +327,91 @@ const (
 	CtlDeviceUndecided = "not decided yet"
 )
 
-// ctlDeviceLabels 把设备换成展示名；配对表最多读一次，读不出来时报错。零值可用。
-type ctlDeviceLabels struct{ names map[devicefp.Carrier]string }
+// ctlDeviceLabels 把设备换成展示名，也交出 --device 的候选；配对表最多读一次，读不出来时报错。
+// 零值可用。
+type ctlDeviceLabels struct {
+	names  map[devicefp.Carrier]string
+	paired []*remote_device_svc.DeviceView
+}
+
+// load 读一次配对表（没有配对服务时为空），之后复用。
+func (l *ctlDeviceLabels) load(ctx context.Context) ([]*remote_device_svc.DeviceView, error) {
+	if l.names != nil {
+		return l.paired, nil
+	}
+	names := map[devicefp.Carrier]string{}
+	if rds := remote_device_svc.Default(); rds != nil {
+		views, err := rds.List(ctx)
+		if err != nil {
+			return nil, operationFailedWithCause(ctx, err)
+		}
+		l.paired = views
+		for _, v := range views {
+			if v != nil {
+				names[v.DaemonFingerprint] = strings.TrimSpace(v.Name)
+			}
+		}
+	}
+	l.names = names
+	return l.paired, nil
+}
 
 // of 空 = 本机；没有配对、或没有名字的设备写它的指纹。
 func (l *ctlDeviceLabels) of(ctx context.Context, device devicefp.Carrier) (string, error) {
 	if device == "" {
 		return CtlLocalDevice, nil
 	}
-	if l.names == nil {
-		names := map[devicefp.Carrier]string{}
-		if rds := remote_device_svc.Default(); rds != nil {
-			views, err := rds.List(ctx)
-			if err != nil {
-				return "", operationFailedWithCause(ctx, err)
-			}
-			for _, v := range views {
-				if v != nil {
-					names[v.DaemonFingerprint] = strings.TrimSpace(v.Name)
-				}
-			}
-		}
-		l.names = names
+	if _, err := l.load(ctx); err != nil {
+		return "", err
 	}
 	if name := l.names[device]; name != "" {
 		return name, nil
 	}
 	return string(device), nil
+}
+
+// onDevice 把 list sessions 的 --device 变成对会话所在设备（空 = 本机）的判断：在本机与全部已配对
+// 的设备里找，不只看有会话的那些。没对上时仍当成完整指纹，已经不再配对的设备照样选得中。
+func (l *ctlDeviceLabels) onDevice(
+	ctx context.Context, ref string, self func() devicefp.Carrier,
+) (func(device devicefp.Carrier) bool, error) {
+	views, err := l.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	own := string(self())
+	candidates := []ctlaccount.DeviceRef{{
+		Fingerprint: own, Label: CtlLocalDevice, Names: ctlHostName(), Reserved: []string{CtlLocalDevice, "local"},
+	}}
+	for _, v := range views {
+		if v != nil {
+			candidates = append(candidates, ctlaccount.DeviceRef{
+				Fingerprint: string(v.DaemonFingerprint), Label: v.Name, Names: []string{v.Name},
+			})
+		}
+	}
+	i, err := ctlaccount.ResolveDevice(candidates, ref)
+	if err != nil {
+		return nil, err
+	}
+	want := strings.TrimSpace(ref)
+	if i >= 0 {
+		want = candidates[i].Fingerprint
+	}
+	if i == 0 || (i > 0 && want != "" && want == own) {
+		return func(device devicefp.Carrier) bool { return device == "" }, nil
+	}
+	// 没有指纹的设备上不会有会话；空串是本机，不能拿来比。
+	return func(device devicefp.Carrier) bool { return want != "" && string(device) == want }, nil
+}
+
+// ctlHostName 是本机的主机名，它只是本机的一个普通名字。
+func ctlHostName() []string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		return nil
+	}
+	return []string{host}
 }
 
 func (s *chatSvc) CheckCtlOverrides(ctx context.Context, agentID, engineProfileID, sessionID int64, o CtlOverrides) error {
@@ -680,37 +743,22 @@ func (s *chatSvc) CtlDispatchPlan(ctx context.Context, agentID, projectID, engin
 		if d == nil {
 			continue
 		}
-		name, refs := ctlDeviceNames(d)
-		out.Devices = append(out.Devices, CtlDevice{
-			Name: name, Refs: refs, Fingerprint: d.Fingerprint, Eligible: d.Eligible, Chosen: d.Chosen, Reason: d.Reason,
-		})
+		device := CtlDevice{
+			Name: strings.TrimSpace(d.Name), Fingerprint: d.Fingerprint,
+			Eligible: d.Eligible, Chosen: d.Chosen, Reason: d.Reason,
+		}
+		if device.Name != "" {
+			device.Names = []string{device.Name}
+		}
+		if d.IsSelf {
+			device.Name = cmp.Or(device.Name, CtlLocalDevice)
+			device.Names = append(device.Names, ctlHostName()...)
+			device.Reserved = []string{CtlLocalDevice, "本机", "local"}
+		}
+		device.Name = cmp.Or(device.Name, string(d.Fingerprint))
+		out.Devices = append(out.Devices, device)
 	}
 	return out, nil
-}
-
-// ctlDeviceNames 是一台参与派发的设备的展示名，以及 --device 能选中它的全部写法。
-func ctlDeviceNames(d *dispatch_svc.DeviceResult) (string, []string) {
-	name := strings.TrimSpace(d.Name)
-	var refs []string
-	if name != "" {
-		refs = append(refs, name)
-	}
-	if d.IsSelf {
-		if name == "" {
-			name = CtlLocalDevice
-		}
-		refs = append(refs, CtlLocalDevice, "本机", "local")
-		if host, err := os.Hostname(); err == nil && host != "" {
-			refs = append(refs, host)
-		}
-	}
-	if name == "" {
-		name = string(d.Fingerprint)
-	}
-	if d.Fingerprint != "" {
-		refs = append(refs, string(d.Fingerprint))
-	}
-	return name, slices.Compact(refs)
 }
 
 // PinCtlDispatch 见 CtlConversationGateway。与桌面端第一轮同一个写入（pinTurn）；钉成同一份

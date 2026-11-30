@@ -273,6 +273,16 @@ func (a *Client) ListSessions(ctx context.Context, f SessionFilter) ([]SessionRo
 	if err != nil {
 		return nil, err
 	}
+	// --device 在账号里能跑会话的全部设备上解析（不只看有会话的那些）：同名多台时整条命令
+	// 失败，哪怕其中只有一台、或一台都没有会话。读不到设备清单就是那个错误，不当成没匹配。
+	onDevice := strings.TrimSpace(f.Device)
+	filterDevice := onDevice != ""
+	candidates := runners(devices)
+	if i, err := ResolveDevice(accountDeviceRefs(candidates, false), onDevice); err != nil {
+		return nil, err
+	} else if i >= 0 {
+		onDevice = candidates[i].Fingerprint
+	} // 没对上时仍当成完整指纹：已从账号移走的设备上的会话照样选得中
 	saved, err := a.savedIndex(ctx)
 	if err != nil {
 		return nil, err
@@ -334,7 +344,7 @@ func (a *Client) ListSessions(ctx context.Context, f SessionFilter) ([]SessionRo
 			f.Mine && e.peer != self,
 			agentSync != "" && e.agent != agentSync,
 			projectSync != "" && e.project != projectSync,
-			f.Device != "" && !deviceRefMatches(devices, e.deviceFP, e.row.Device, f.Device):
+			filterDevice && (e.deviceFP == "" || e.deviceFP != onDevice):
 			continue
 		}
 		entries = append(entries, e)
@@ -348,18 +358,6 @@ func (a *Client) ListSessions(ctx context.Context, f SessionFilter) ([]SessionRo
 		rows = append(rows, e.row)
 	}
 	return rows, nil
-}
-
-func deviceRefMatches(devices []accountDevice, fp, label, ref string) bool {
-	if fp == ref || label == ref {
-		return true
-	}
-	for _, d := range devices {
-		if d.Fingerprint == fp && (d.Name == ref || d.DisplayName == ref) {
-			return true
-		}
-	}
-	return false
 }
 
 func (a *Client) filterRefs(f SessionFilter) (agentSync, projectSync string, err error) {

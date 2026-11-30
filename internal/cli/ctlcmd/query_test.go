@@ -299,6 +299,8 @@ func TestSessionResourceHelp(t *testing.T) {
 	r := runWith([]string{"list", "sessions", "--help"}, noEnv, term{})
 	assert.Equal(t, 0, r.code)
 	assert.Contains(t, r.stdout, "--status running|idle|waiting|failed")
+	assert.Contains(t, r.stdout, "shared by more than one device")
+	assert.Contains(t, r.stdout, "full fingerprints")
 	r = runWith([]string{"get", "session", "-h"}, noEnv, term{})
 	assert.Equal(t, 0, r.code)
 	assert.Contains(t, r.stdout, "agrctl get session")

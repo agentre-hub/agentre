@@ -1,10 +1,12 @@
 package chat_svc_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/cago/pkg/consts"
+	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -12,8 +14,13 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 func ctlSession(id int64, conv, status string, agentID int64) *chat_entity.Session {
@@ -213,4 +220,133 @@ func TestCtlDetail_BackendModelTokensAndLastText(t *testing.T) {
 	assert.Equal(t, 10, d.OutputTokens)
 	assert.Equal(t, "the answer", d.LastText)
 	assert.Equal(t, "planner", d.AgentName)
+}
+
+// pairNamedChatTestDevices 把带名字的几台机器登记成本机配对表的全部内容。
+func pairNamedChatTestDevices(t *testing.T, rows ...*remote_device_svc.DeviceView) {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
+	rds.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).AnyTimes()
+	rds.EXPECT().List(gomock.Any()).Return(rows, nil).AnyTimes()
+	rds.EXPECT().Get(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+	rds.EXPECT().ListDeviceProviders(gomock.Any()).Return(nil).AnyTimes()
+	prev := remote_device_svc.Default()
+	remote_device_svc.SetDefault(rds)
+	t.Cleanup(func() { remote_device_svc.SetDefault(prev) })
+}
+
+// Given 两台同名设备 When list sessions --device 用这个名字 Then 用法错误（退出码 2），列出两台
+// 与完整指纹，哪怕其中只有一台、或一台都没有会话；用完整指纹时只留下那一台；不再配对的会话
+// 仍按指纹选中。
+func TestCtlList_GivenTwoDevicesWithTheSameNameThenTheNameIsAmbiguous(t *testing.T) {
+	setup := func(t *testing.T, sessions ...*chat_entity.Session) *chatMocks {
+		m := setupChatTest(t)
+		pairNamedChatTestDevices(t,
+			&remote_device_svc.DeviceView{ID: 9, Name: "build-box", DaemonFingerprint: "sha256:device-9"},
+			&remote_device_svc.DeviceView{ID: 10, Name: "build-box", DaemonFingerprint: "sha256:device-10"},
+		)
+		m.session.EXPECT().ListIndexPaged(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ any, _ chat_repo.SessionIndexFilter, offset, _ int) ([]*chat_entity.Session, error) {
+				if offset > 0 {
+					return nil, nil
+				}
+				return sessions, nil
+			}).AnyTimes()
+		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{ID: 7, Name: "planner"}, nil).AnyTimes()
+		return m
+	}
+
+	t.Run("only one of them has sessions", func(t *testing.T) {
+		onNine := pinned(ctlSession(3, "c3", "idle", 7))
+		onNine.ExecDeviceID, onNine.ExecDeviceFingerprint = 9, "sha256:device-9"
+		m := setup(t, onNine)
+
+		_, err := ctlConversations(t, m).ListCtlConversations(m.ctx, chat_svc.CtlListFilter{Device: "build-box"})
+		var usage *ctlaccount.UsageError
+		require.ErrorAs(t, err, &usage)
+		assert.Contains(t, usage.Msg, "ambiguous")
+		assert.Contains(t, usage.Msg, "sha256:device-9")
+		assert.Contains(t, usage.Msg, "sha256:device-10")
+
+		got, err := ctlConversations(t, m).ListCtlConversations(m.ctx, chat_svc.CtlListFilter{Device: "sha256:device-9"})
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, "c3", got[0].ConversationID)
+	})
+
+	t.Run("neither has sessions", func(t *testing.T) {
+		m := setup(t, pinned(ctlSession(1, "c1", "idle", 7)))
+		_, err := ctlConversations(t, m).ListCtlConversations(m.ctx, chat_svc.CtlListFilter{Device: "build-box"})
+		var usage *ctlaccount.UsageError
+		require.ErrorAs(t, err, &usage)
+	})
+
+	t.Run("a session whose device is no longer paired still matches by fingerprint", func(t *testing.T) {
+		gone := pinned(ctlSession(5, "c5", "idle", 7))
+		gone.ExecDeviceID, gone.ExecDeviceFingerprint = 55, "sha256:gone"
+		m := setup(t, gone)
+		got, err := ctlConversations(t, m).ListCtlConversations(m.ctx, chat_svc.CtlListFilter{Device: "sha256:gone"})
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, "c5", got[0].ConversationID)
+	})
+}
+
+// Given 配对表读不出来，When 按设备筛选，Then 报读取失败，不当成没有匹配，也不去读会话。
+func TestCtlList_GivenThePairedDevicesCannotBeReadThenTheDeviceFilterFails(t *testing.T) {
+	m := setupChatTest(t)
+	rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(gomock.NewController(t))
+	rds.EXPECT().List(gomock.Any()).Return(nil, errors.New("database is locked")).Times(1)
+	rds.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).AnyTimes()
+	prev := remote_device_svc.Default()
+	remote_device_svc.SetDefault(rds)
+	t.Cleanup(func() { remote_device_svc.SetDefault(prev) })
+
+	_, err := ctlConversations(t, m).ListCtlConversations(m.ctx, chat_svc.CtlListFilter{Device: "build-box"})
+	var appErr *httputils.Error
+	require.ErrorAs(t, err, &appErr)
+	assert.Equal(t, code.OperationFailed, appErr.Code)
+}
+
+// Given 配对表里有一台没有指纹的设备，也有本机自己，When 按名字筛选，Then 没有指纹的那台不会把本机的
+// 会话选出来；本机自己那一项就是本机。
+func TestCtlList_GivenPairedRowsWithoutAFingerprintOrForThisComputer(t *testing.T) {
+	for name, c := range map[string]struct {
+		device string
+		want   []string
+	}{
+		"a row without a fingerprint selects nothing":  {device: "no-fp", want: []string{}},
+		"this computer's own row is this computer":     {device: "my-row", want: []string{"c1"}},
+		"this computer's own fingerprint":              {device: "sha256:self", want: []string{"c1"}},
+		"the reserved word beats a device named local": {device: "local", want: []string{"c1"}},
+		"a device named local, by fingerprint":         {device: "sha256:device-9", want: []string{"c3"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := setupChatTest(t)
+			pairNamedChatTestDevices(t,
+				&remote_device_svc.DeviceView{ID: 8, Name: "no-fp"},
+				&remote_device_svc.DeviceView{ID: 7, Name: "my-row", DaemonFingerprint: "sha256:self"},
+				&remote_device_svc.DeviceView{ID: 9, Name: "local", DaemonFingerprint: "sha256:device-9"},
+			)
+			here, there := pinned(ctlSession(1, "c1", "idle", 7)), pinned(ctlSession(3, "c3", "idle", 7))
+			there.ExecDeviceID, there.ExecDeviceFingerprint = 9, "sha256:device-9"
+			m.session.EXPECT().ListIndexPaged(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+				Return([]*chat_entity.Session{here, there}, nil).AnyTimes()
+			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{ID: 7, Name: "planner"}, nil).AnyTimes()
+
+			got, err := ctlConversations(t, m).ListCtlConversations(m.ctx, chat_svc.CtlListFilter{Device: c.device})
+			require.NoError(t, err)
+			ids := make([]string, 0, len(got))
+			for _, conv := range got {
+				ids = append(ids, conv.ConversationID)
+			}
+			assert.Equal(t, c.want, ids)
+		})
+	}
+}
+
+func pinned(sess *chat_entity.Session) *chat_entity.Session {
+	sess.EngineProfileID = 31
+	return sess
 }

@@ -92,9 +92,11 @@ steers not yet delivered when the turn ends go out, in order, at the start of th
 Without --device / --engine a new session runs with the agent's own engine profile on the device
 the dispatch rule picks (manual choice, then the project's default device, then the account's device
 order — the same answer as the console). --device names a device (name or fingerprint; "本机" or
-"local" is this desktop): one that is not a dispatchable device fails with the choices listed
-(exit 2); one the rule rejects — offline, the runtime missing or too old, no path for the project —
-fails with its reason (exit 1). --engine runs this new session with another engine profile (name
+"local" is this desktop): a name shared by more than one device is a usage error (exit 2) listing
+the devices and their full fingerprints — use a fingerprint; one that is not a dispatchable device
+fails with the choices listed (exit 2); one the rule rejects — offline, the runtime missing or too
+old, no path for the project — fails with its reason (exit 1). --engine runs this new session with
+another engine profile (name
 or id; see agrctl list engines) and cannot be combined with --session (exit 2). When no device can
 run the agent, every device's reason is listed (exit 1).
 An unsupported --model / --cli-model / --effort / --permission-mode value fails with the
@@ -143,8 +145,9 @@ Lists the sessions of this desktop (including the ones it runs on remote devices
 active first. The first column is the full session id every other session command takes.
 --mine needs an account and is refused on the desktop (exit 2). Against the account it merges the
 saved sessions with the ones running on online devices (an offline device's saved sessions keep
-their last known status and are marked offline). -o json prints an array of
-{id, title, agent, device, status, lastActivityAt}.`
+their last known status and are marked offline). A --device name shared by more than one device is
+a usage error (exit 2) listing the devices and their full fingerprints; use a fingerprint. -o json
+prints an array of {id, title, agent, device, status, lastActivityAt}.`
 
 const getSessionUsage = `agrctl get session <session>
 

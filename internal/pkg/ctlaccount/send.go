@@ -276,40 +276,36 @@ func (a *Client) engineChoices() []string {
 }
 
 // pickDevice 把 --device（设备名、账号里的备注名或指纹）对到派发计划里的一台设备：不是参与
-// 派发的设备是用法错误（列出可选的）；是但派发规则不通过，报它的原因（退出码 1）。
-// 交回它的指纹，之后带着它再问一次计划拿 cwd。
+// 派发的设备是用法错误（列出可选的）；是但派发规则不通过，报它的原因（退出码 1）。名字对上
+// 多台时也是用法错误（列出每台的完整指纹），不取第一台。交回它的指纹，之后带着它再问一次
+// 计划拿 cwd。
 func (a *Client) pickDevice(ctx context.Context, agent string, p *dispatchPlan, ref string) (string, error) {
 	devices, err := a.devices(ctx)
 	if err != nil {
 		return "", err
 	}
 	var options []string
-	for _, d := range p.Devices {
+	candidates := make([]DeviceRef, len(p.Devices))
+	for i, d := range p.Devices {
 		if d.DeviceName != "" && !slices.Contains(options, d.DeviceName) {
 			options = append(options, d.DeviceName)
 		}
-		if !deviceMatches(devices, d, ref) {
-			continue
-		}
-		if !d.Eligible {
-			return "", errors.New(RequestedDeviceMessage(agent, DeviceVerdict{Name: d.DeviceName, Reason: d.Reason}))
-		}
-		return d.DeviceFingerprint, nil
-	}
-	return "", Usagef("%s", UnknownDeviceMessage(ref, agent, options))
-}
-
-// deviceMatches：--device 是这台设备的名字、账号里的备注名或指纹。
-func deviceMatches(devices []accountDevice, t dispatchDev, ref string) bool {
-	if t.DeviceName == ref || t.DeviceFingerprint == ref {
-		return true
-	}
-	for _, d := range devices {
-		if d.ID == t.DeviceID && (d.Fingerprint == ref || d.Name == ref || d.DisplayName == ref) {
-			return true
+		candidates[i] = DeviceRef{Fingerprint: d.DeviceFingerprint, Label: d.DeviceName, Names: []string{d.DeviceName}}
+		if j := slices.IndexFunc(devices, func(ad accountDevice) bool { return ad.ID == d.DeviceID }); j >= 0 {
+			candidates[i].Names = append(candidates[i].Names, devices[j].Name, devices[j].DisplayName)
 		}
 	}
-	return false
+	i, err := ResolveDevice(candidates, ref)
+	if err != nil {
+		return "", err
+	}
+	if i < 0 {
+		return "", Usagef("%s", UnknownDeviceMessage(ref, agent, options))
+	}
+	if d := p.Devices[i]; !d.Eligible {
+		return "", errors.New(RequestedDeviceMessage(agent, DeviceVerdict{Name: d.DeviceName, Reason: d.Reason}))
+	}
+	return p.Devices[i].DeviceFingerprint, nil
 }
 
 // unavailable：没有任何设备通过派发规则时，逐台说出原因。

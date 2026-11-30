@@ -1,6 +1,7 @@
 package chat_svc
 
 import (
+	"os"
 	"testing"
 
 	"github.com/cago-frame/cago/pkg/consts"
@@ -47,15 +48,18 @@ func TestCtlDispatchPlan_ReturnsEngineChosenDeviceAndEveryDevicesVerdict(t *test
 
 	self, box := got.Devices[0], got.Devices[1]
 	assert.Equal(t, "this desktop", self.Name)
-	assert.Contains(t, self.Refs, "本机")
-	assert.Contains(t, self.Refs, "local")
-	assert.Contains(t, self.Refs, "sha256:self")
+	assert.Equal(t, []string{"this desktop", "本机", "local"}, self.Reserved)
+	host, err := os.Hostname()
+	require.NoError(t, err)
+	assert.Equal(t, []string{host}, self.Names, "主机名是普通名字，可能与别的设备相同")
+	assert.Equal(t, devicefp.Carrier("sha256:self"), self.Fingerprint)
 	assert.False(t, self.Eligible)
 	require.NotNil(t, self.Reason)
 	assert.Equal(t, "runtime_missing", self.Reason.Code)
 
 	assert.Equal(t, "build-box", box.Name)
-	assert.ElementsMatch(t, []string{"build-box", "sha256:box"}, box.Refs)
+	assert.Equal(t, []string{"build-box"}, box.Names)
+	assert.Empty(t, box.Reserved)
 	assert.True(t, box.Eligible)
 	assert.True(t, box.Chosen)
 }

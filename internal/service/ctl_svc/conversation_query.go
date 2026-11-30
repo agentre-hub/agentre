@@ -3,6 +3,7 @@ package ctl_svc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
@@ -92,6 +94,11 @@ func (h *ctlHandler) serveConversations(w http.ResponseWriter, r *http.Request) 
 	}
 	list, err := h.conversations.ListCtlConversations(r.Context(), filter)
 	if err != nil {
+		var usage *ctlaccount.UsageError
+		if errors.As(err, &usage) {
+			writeErr(w, http.StatusUnprocessableEntity, usage.Msg)
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}

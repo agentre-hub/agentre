@@ -238,11 +238,12 @@ when it contains spaces.
   {{AGRCTL_PATH}} send --agent reviewer --engine codex-main "second opinion on the diff"
   ```
 
-  `--device` takes a device name or fingerprint (`local` is this desktop); `--engine` runs this
-  one session with another engine profile (name or id from `list engines`). A device the agent
-  cannot be dispatched to, or an unknown engine profile, is a usage error (exit `2`); a device the
-  rule rejects — offline, the runtime missing or too old, no path for the project — fails with
-  its reason (exit `1`).
+  `--device` takes a device name or fingerprint (`local` is this desktop); a name shared by more
+  than one device is a usage error (exit `2`) that lists the devices and their full fingerprints —
+  use a fingerprint. `--engine` runs this one session with another engine profile (name or id from
+  `list engines`). A device the agent cannot be dispatched to, or an unknown engine profile, is a
+  usage error (exit `2`); a device the rule rejects — offline, the runtime missing or too old, no
+  path for the project — fails with its reason (exit `1`).
 
 - Change a setting for this session (from the next turn on):
 
@@ -311,14 +312,17 @@ from inside an Agentre session.
 
 `list sessions` shows this desktop's sessions (including the ones it runs on remote devices),
 most recently active first; the first column is the full session id. `--device local` means this
-desktop; `--limit` defaults to 50. `--mine` is refused on the desktop (exit `2`). `-o json` prints
-`[{id, title, agent, device, status, lastActivityAt}]`.
+desktop; a name shared by more than one device is a usage error (exit `2`) that lists the devices
+and their full fingerprints — use a fingerprint. `--limit` defaults to 50. `--mine` is refused on
+the desktop (exit `2`). `-o json` prints `[{id, title, agent, device, status, lastActivityAt}]`.
 
 `get session` prints one JSON object: `id`, `title`, `agent`, `project`, `device`, `backend`,
 `model`, `status`, `initiator` (who started the session) with `initiatorKind` (`desktop`,
 `console`, `cli`, ...), `createdAt`, `lastActivityAt`, `usage {input, output}`, `pending` (how many items
 await an answer) and `lastText` (the last turn's final text, shortened). A field that cannot be
-determined is omitted, not guessed. On the desktop `initiator` is `desktop` (it does not record
+determined is omitted, not guessed. On the desktop, a session that has not run yet shows the device its
+first turn would run on; when that cannot be decided, `device` is `not decided yet` and `deviceError` says
+why. No `--device` value selects such a session in `list sessions`. On the desktop `initiator` is `desktop` (it does not record
 which agrctl started a session). Against the account it is `this agrctl (<device>)` for
 your own sessions, another device's name, or `console`; when the initiator cannot be named `initiator` is
 left out, and `initiatorKind` too unless its kind is known.

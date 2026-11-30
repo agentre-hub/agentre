@@ -26,7 +26,9 @@ version, and a * on the device this agrctl is logged in as. Needs agrctl login.`
 
 Prints one device as JSON, including what the device reported: its runtimes (version, path, login),
 the endpoints of Hermes / OpenClaw engines (credential present or not, last connection) and its
-project paths. <device> is an id or a name. A device that never reported prints "reported": false.
+project paths. <device> is an id, a full fingerprint or a name; a name shared by more than one
+device is a usage error listing the matches and their fingerprints. A device that never reported
+prints "reported": false.
 Needs agrctl login.`
 	deviceUpdateUsage = `agrctl update device <device> --name <name>
 

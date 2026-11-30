@@ -434,7 +434,7 @@ func TestHelp_DocumentsConversationVerbs(t *testing.T) {
 		assert.Contains(t, r.stdout, want)
 	}
 	for verb, wants := range map[string][]string{
-		"send": {"--session <id>", "--steer", "--image <file>", "--model <provider>/<model>", "--cli-model", "--effort", "--permission-mode", "--title", "--timeout", "-o json", "shell"},
+		"send": {"--session <id>", "--steer", "--image <file>", "--model <provider>/<model>", "--cli-model", "--effort", "--permission-mode", "--title", "--timeout", "-o json", "shell", "full fingerprints"},
 		"wait": {"--timeout", "exit 4", "exit 5", "as a background shell command"},
 		"tail": {"--from <cursor>", "--until-idle", "NDJSON"},
 		"stop": {"steer"},
@@ -478,6 +478,7 @@ func TestSend_DeviceAndEngineForANewSession(t *testing.T) {
 		code   int
 	}{
 		{"not a dispatchable device", 422, `--device "nowhere" is not a device agent planner can be dispatched to (one of: this desktop, build-box)`, 2},
+		{"ambiguous device", 422, `device "build-box" is ambiguous — 2 matches: build-box (sha256:aa), build-box (sha256:bb); use a full fingerprint`, 2},
 		{"unknown engine", 422, `--engine "nope" is not an engine profile (one of: claude-main, codex-main)`, 2},
 		{"rule rejects the device", 409, "agent planner cannot run on the requested device — gpu-box: offline", 1},
 	}

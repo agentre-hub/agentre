@@ -144,7 +144,7 @@ into the conversation** — tell them to run that exact command in their own ter
 | `--agent <name>` | target agent by name (or numeric id), as printed by `list agents` |
 | `--agent-id <id>` | target agent by numeric id; overrides `--agent` |
 | `--project <ref>` | project to run in: name, `parent/child` path or id from `list projects`; omitted means a free session |
-| `--device <device>` | new session: run on that device (name or fingerprint; `local` is this desktop) |
+| `--device <device>` | new session: run on that device (name or fingerprint; `local` is this desktop; a name shared by more than one device is an error listing their fingerprints) |
 | `--engine <ref>` | new session: run with this engine profile (name or id from `list engines`) instead of the agent's own; this session only |
 | `--title <title>` | title of the new session |
 | `--session <id>` | continue that session instead of starting one (no `--agent` / `--device` / `--engine` / `--project` / `--isolated` / `--title`) |
@@ -157,10 +157,11 @@ into the conversation** — tell them to run that exact command in their own ter
 
 Without `--device` / `--engine` a new session runs with the agent's own engine profile on the
 device the dispatch rule picks (the project's default device, then the account's device order).
-A device the agent cannot be dispatched to, or an engine profile that does not exist, fails with
-the choices listed (exit `2`); a device the rule rejects — offline, the runtime missing or too
-old, no path for the project — fails with its reason (exit `1`). When no device can run the
-agent, every device's reason is listed (exit `1`).
+A device name shared by more than one device is an error (exit `2`) that lists the devices and
+their full fingerprints — use a fingerprint. A device the agent cannot be dispatched to, or an
+engine profile that does not exist, fails with the choices listed (exit `2`); a device the rule
+rejects — offline, the runtime missing or too old, no path for the project — fails with its reason
+(exit `1`). When no device can run the agent, every device's reason is listed (exit `1`).
 
 `--agent` (or `--agent-id`) or `--session` is required, and so is the text. Without `--wait`
 the command returns as soon as the task is dispatched and prints the **session id** — a full
