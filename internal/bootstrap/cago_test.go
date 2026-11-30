@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -16,11 +17,14 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/session_dispatch_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/workspace_fs_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/claudecode"
+	"github.com/agentre-hub/agentre/internal/pkg/deviceidentity"
+	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/pkg/paths"
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
@@ -28,6 +32,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo"
 	"github.com/agentre-hub/agentre/internal/repository/workspace_fs_repo"
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc"
+	"github.com/agentre-hub/agentre/internal/service/device_pref_svc"
 	"github.com/agentre-hub/agentre/migrations"
 )
 
@@ -478,7 +483,7 @@ func TestSeedCEOAgent(t *testing.T) {
 		t.Fatalf("departments count = %d, want 0 (no default seed)", deptCount)
 	}
 
-	// 回归 Problem 20 / 决策 26:202609040104 的 CEO agent 种子用
+	// 回归 Problem 20 / 决策 26:202612010102 的 CEO agent 种子用
 	// strftime('%s','now')（秒），全仓其余时间戳统一 UnixMilli——那一行的
 	// createtime/updatetime 曾被解释成 1970 年附近。追加的补丁迁移把
 	// < 1e11 的种子时间戳换算成毫秒；在全新库上跑完整条迁移链后，这一行应当
@@ -1036,4 +1041,613 @@ func TestInitLetsAnEngineProfileBeTheAccountDefault(t *testing.T) {
 	if marked != 1 {
 		t.Fatalf("rows marked account default = %d, want 1", marked)
 	}
+}
+
+// baselineMigrationIDs 是首发基线的七份迁移编号（spec 2026-11-30「迁移基线」）：
+// 引擎、组织、设备、项目与看板、会话、账号与同步、应用。
+//
+// 编号全部是新取的：gormigrate 只按编号跳过已执行过的迁移，任何沿用旧链编号的基线
+// 都会在旧库上被静默跳过，于是「旧库在第一条语句失败」这条边界根本不会被触发。
+var baselineMigrationIDs = []string{
+	"202612010101",
+	"202612010102",
+	"202612010103",
+	"202612010104",
+	"202612010105",
+	"202612010106",
+	"202612010107",
+}
+
+// baselineFreshRowCounts 是全新库跑完基线后**唯一**允许有数据的表及其行数：
+// CEO 助手、五个内置标签、两条代理设置、server_state 单行。
+var baselineFreshRowCounts = map[string]int64{
+	"agents":       1,
+	"labels":       5,
+	"app_settings": 2,
+	"server_state": 1,
+}
+
+// assertLedgerStartsWithBaseline 只固定开头七条：基线之后照常在末尾追加迁移。
+func assertLedgerStartsWithBaseline(t *testing.T, ids []string) {
+	t.Helper()
+	n := len(baselineMigrationIDs)
+	if len(ids) < n || strings.Join(ids[:n], ",") != strings.Join(baselineMigrationIDs, ",") {
+		t.Fatalf("migrations ledger = %v, want it to start with %v", ids, baselineMigrationIDs)
+	}
+}
+
+// TestBaselineMigrationsAreSevenFixedIDs 钉死首发基线的编号清单：全新库的迁移记录
+// 必须以这七条开头，少一条、换了编号或中间插一条都会失败。
+func TestBaselineMigrationsAreSevenFixedIDs(t *testing.T) {
+	gormDB := openMigratedSQLite(t, "baseline-ids.db")
+
+	var ids []string
+	if err := gormDB.Raw("SELECT id FROM migrations ORDER BY id").Scan(&ids).Error; err != nil {
+		t.Fatalf("read migrations ledger: %v", err)
+	}
+	assertLedgerStartsWithBaseline(t, ids)
+}
+
+// TestBaselineMigrationsSecondRunChangesNothing 钉死「重复启动不再执行」：第二次跑
+// 迁移既不能新增迁移记录，也不能改写任何一行默认数据。
+func TestBaselineMigrationsSecondRunChangesNothing(t *testing.T) {
+	gormDB, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "second-run.db")), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	sqlDB, err := gormDB.DB()
+	if err != nil {
+		t.Fatalf("DB(): %v", err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+
+	if err := migrations.RunMigrations(gormDB); err != nil {
+		t.Fatalf("first RunMigrations() error = %v", err)
+	}
+	before := snapshotCurrentSQLite(t, gormDB)
+	if err := migrations.RunMigrations(gormDB); err != nil {
+		t.Fatalf("second RunMigrations() error = %v", err)
+	}
+	after := snapshotCurrentSQLite(t, gormDB)
+
+	for _, line := range diffSQLiteSnapshots(before, after) {
+		t.Errorf("second migration run changed the database: %s", line)
+	}
+}
+
+// TestBaselineMigrationsSeedExactlyTheFreshInstallRows 钉死全新库的默认数据与合并前
+// 完全一致：只有这四张表有行，且每一格都对得上；其余业务表一览为空（含 device_prefs：
+// 旧链的补写行是回填，不是全新安装该有的数据）。
+func TestBaselineMigrationsSeedExactlyTheFreshInstallRows(t *testing.T) {
+	gormDB := openMigratedSQLite(t, "baseline-rows.db")
+
+	var tableNames []string
+	if err := gormDB.Raw(`SELECT name FROM sqlite_master
+WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'migrations' ORDER BY name`).
+		Scan(&tableNames).Error; err != nil {
+		t.Fatalf("list tables: %v", err)
+	}
+	for _, table := range tableNames {
+		var count int64
+		if err := gormDB.Table(table).Count(&count).Error; err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		want := baselineFreshRowCounts[table]
+		if count != want {
+			t.Errorf("%s row count = %d, want %d", table, count, want)
+		}
+	}
+	for table := range baselineFreshRowCounts {
+		found := false
+		for _, name := range tableNames {
+			if name == table {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("table %s is missing from the fresh baseline", table)
+		}
+	}
+
+	assertFreshInstallCEORow(t, gormDB)
+	assertFreshInstallLabelRows(t, gormDB)
+	assertFreshInstallAppSettings(t, gormDB)
+	assertFreshInstallServerState(t, gormDB)
+}
+
+type freshCEORow struct {
+	ID                    int64  `gorm:"column:id"`
+	Name                  string `gorm:"column:name"`
+	Description           string `gorm:"column:description"`
+	AvatarColor           string `gorm:"column:avatar_color"`
+	AvatarIcon            string `gorm:"column:avatar_icon"`
+	AvatarDataURL         string `gorm:"column:avatar_data_url"`
+	SystemBadge           string `gorm:"column:system_badge"`
+	DepartmentID          int64  `gorm:"column:department_id"`
+	ParentAgentID         int64  `gorm:"column:parent_agent_id"`
+	SortOrder             int64  `gorm:"column:sort_order"`
+	PromptJSON            string `gorm:"column:prompt_json"`
+	ToolsJSON             string `gorm:"column:tools_json"`
+	Pinned                int    `gorm:"column:pinned"`
+	Status                int    `gorm:"column:status"`
+	Createtime            int64  `gorm:"column:createtime"`
+	Updatetime            int64  `gorm:"column:updatetime"`
+	SyncID                string `gorm:"column:sync_id"`
+	SyncAccountID         int64  `gorm:"column:sync_account_id"`
+	SyncVersion           int64  `gorm:"column:sync_version"`
+	SyncUpdatedAt         int64  `gorm:"column:sync_updated_at"`
+	SyncOriginFingerprint string `gorm:"column:sync_origin_fingerprint"`
+	SyncDeletedAt         int64  `gorm:"column:sync_deleted_at"`
+	MemoryEnabled         int    `gorm:"column:memory_enabled"`
+	EngineProfileID       int64  `gorm:"column:engine_profile_id"`
+	ExecConstraintJSON    string `gorm:"column:exec_constraint_json"`
+	SkillGrantsRuntime    string `gorm:"column:skill_grants_runtime"`
+	SkillGrantsJSON       string `gorm:"column:skill_grants_json"`
+}
+
+func assertFreshInstallCEORow(t *testing.T, gormDB *gorm.DB) {
+	t.Helper()
+	var rows []freshCEORow
+	if err := gormDB.Table("agents").Find(&rows).Error; err != nil {
+		t.Fatalf("read agents: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("agents = %d rows, want exactly the CEO seed", len(rows))
+	}
+	got := rows[0]
+	const millisecondFloor = 100_000_000_000
+	want := freshCEORow{
+		ID: 1, Name: "CEO 助手", Description: "默认入口 · 不可删除", AvatarColor: "agent-1",
+		SystemBadge: "DEFAULT", PromptJSON: "[]", ToolsJSON: `[{"key":"org","enabled":true}]`,
+		Status: 1, Createtime: got.Createtime, Updatetime: got.Createtime,
+		SyncID: agent_entity.DefaultAgentSyncID, MemoryEnabled: 1,
+		ExecConstraintJSON: "{}", SkillGrantsJSON: "[]",
+	}
+	if got.Createtime < millisecondFloor || got.Updatetime != got.Createtime {
+		t.Fatalf("CEO timestamps = %d/%d, want one millisecond epoch (> %d) for both",
+			got.Createtime, got.Updatetime, millisecondFloor)
+	}
+	got.Createtime, got.Updatetime = want.Createtime, want.Updatetime
+	if got != want {
+		t.Fatalf("CEO row = %+v, want %+v", got, want)
+	}
+}
+
+type freshLabelRow struct {
+	ID                    int64  `gorm:"column:id"`
+	Name                  string `gorm:"column:name"`
+	Tone                  string `gorm:"column:tone"`
+	SortOrder             int64  `gorm:"column:sort_order"`
+	Status                int    `gorm:"column:status"`
+	Createtime            int64  `gorm:"column:createtime"`
+	Updatetime            int64  `gorm:"column:updatetime"`
+	SyncID                string `gorm:"column:sync_id"`
+	SyncAccountID         int64  `gorm:"column:sync_account_id"`
+	SyncVersion           int64  `gorm:"column:sync_version"`
+	SyncUpdatedAt         int64  `gorm:"column:sync_updated_at"`
+	SyncOriginFingerprint string `gorm:"column:sync_origin_fingerprint"`
+	SyncDeletedAt         int64  `gorm:"column:sync_deleted_at"`
+}
+
+func assertFreshInstallLabelRows(t *testing.T, gormDB *gorm.DB) {
+	t.Helper()
+	var rows []freshLabelRow
+	if err := gormDB.Table("labels").Order("sort_order ASC, id ASC").Find(&rows).Error; err != nil {
+		t.Fatalf("read labels: %v", err)
+	}
+	want := []struct {
+		name string
+		tone string
+		ord  int64
+	}{
+		{"bug", "red", 1},
+		{"critical", "red_solid", 2},
+		{"docs", "gray", 3},
+		{"feature", "green", 4},
+		{"refactor", "steel", 5},
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("labels = %d rows, want %d", len(rows), len(want))
+	}
+	for i, w := range want {
+		got := rows[i]
+		if got.ID != int64(i+1) || got.Name != w.name || got.Tone != w.tone || got.SortOrder != w.ord ||
+			got.Status != 1 || got.SyncID != issue_entity.SeedLabelSyncID(w.name) ||
+			got.SyncAccountID != 0 || got.SyncVersion != 0 || got.SyncUpdatedAt != 0 ||
+			got.SyncOriginFingerprint != "" || got.SyncDeletedAt != 0 {
+			t.Errorf("label #%d = %+v, want name=%s tone=%s sort_order=%d sync_id=%s status=1 and empty sync meta",
+				i+1, got, w.name, w.tone, w.ord, issue_entity.SeedLabelSyncID(w.name))
+		}
+		if got.Createtime == 0 || got.Updatetime != got.Createtime {
+			t.Errorf("label %s timestamps = %d/%d, want one non-zero value", w.name, got.Createtime, got.Updatetime)
+		}
+	}
+}
+
+func assertFreshInstallAppSettings(t *testing.T, gormDB *gorm.DB) {
+	t.Helper()
+	var rows []struct {
+		ID         int64  `gorm:"column:id"`
+		Key        string `gorm:"column:key"`
+		Value      string `gorm:"column:value"`
+		Updatetime int64  `gorm:"column:updatetime"`
+	}
+	if err := gormDB.Table("app_settings").Order("id ASC").Find(&rows).Error; err != nil {
+		t.Fatalf("read app_settings: %v", err)
+	}
+	want := []struct {
+		key   string
+		value string
+	}{
+		{"proxy.listen_host", "127.0.0.1"},
+		{"proxy.listen_port", "52401"},
+	}
+	if len(rows) != len(want) {
+		t.Fatalf("app_settings = %+v, want exactly the two proxy seeds", rows)
+	}
+	for i, w := range want {
+		if rows[i].ID != int64(i+1) || rows[i].Key != w.key || rows[i].Value != w.value || rows[i].Updatetime != 0 {
+			t.Errorf("app_settings #%d = %+v, want id=%d key=%s value=%s updatetime=0", i+1, rows[i], i+1, w.key, w.value)
+		}
+	}
+}
+
+func assertFreshInstallServerState(t *testing.T, gormDB *gorm.DB) {
+	t.Helper()
+	var rows []struct {
+		ID                int64  `gorm:"column:id"`
+		Singleton         int    `gorm:"column:singleton"`
+		ServerURL         string `gorm:"column:server_url"`
+		DeviceID          int64  `gorm:"column:device_id"`
+		DeviceFingerprint string `gorm:"column:device_fingerprint"`
+		ServerUserID      int64  `gorm:"column:server_user_id"`
+		KeychainAccount   string `gorm:"column:keychain_account"`
+		Updatetime        int64  `gorm:"column:updatetime"`
+	}
+	if err := gormDB.Table("server_state").Find(&rows).Error; err != nil {
+		t.Fatalf("read server_state: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("server_state = %d rows, want the single id=1 row", len(rows))
+	}
+	if got := rows[0]; got.ID != 1 || got.Singleton != 1 || got.ServerURL != "" || got.DeviceID != 0 ||
+		got.DeviceFingerprint != "" || got.ServerUserID != 0 || got.KeychainAccount != "" || got.Updatetime != 0 {
+		t.Fatalf("server_state row = %+v, want id=1 singleton=1 and every other column at its default", got)
+	}
+}
+
+// TestInitDoesNotWriteADevicePrefSelfRow 钉死设备偏好表里没有「本机」那一行：本机指纹
+// 已经在钥匙串里也不写。旧链的 202611280103 回填会写这一行，而它只是旧数据的补齐——
+// 全新安装没有它也要照常工作，所以这里同时走一遍设备页的读取路径。
+func TestInitDoesNotWriteADevicePrefSelfRow(t *testing.T) {
+	dataDir := t.TempDir()
+	kcDir := filepath.Join(t.TempDir(), "kc")
+	if err := os.MkdirAll(kcDir, 0o700); err != nil {
+		t.Fatalf("create keychain dir: %v", err)
+	}
+	prevKC := keychain.Default()
+	t.Cleanup(func() { keychain.SetDefault(prevKC) })
+	t.Setenv("AGENTRE_DATA_DIR", dataDir)
+	t.Setenv("AGENTRE_ENV", "test")
+	t.Setenv(KeychainDirEnv, kcDir)
+	t.Setenv("AGENTRE_PROXY_PORT", "0")
+
+	fingerprint := "sha256:" + strings.Repeat("d0", 32)
+	if err := keychain.NewFile(kcDir).Set(deviceidentity.KeychainAccount, fingerprint); err != nil {
+		t.Fatalf("seed keychain fingerprint: %v", err)
+	}
+
+	runtime, err := Init(context.Background())
+	if err != nil {
+		t.Fatalf("Init() error = %v", err)
+	}
+	t.Cleanup(runtime.Close)
+
+	// 指纹真的被读到过（否则这条用例证明不了「钥匙串里已有指纹也不写」）。
+	got, err := keychain.Default().Get(deviceidentity.KeychainAccount)
+	if err != nil || got != fingerprint {
+		t.Fatalf("keychain fingerprint = %q, %v; want the seeded %q", got, err, fingerprint)
+	}
+
+	gdb := db.Default()
+	for _, table := range []string{"device_prefs", "device_cli_paths"} {
+		var count int64
+		if err := gdb.Table(table).Count(&count).Error; err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		if count != 0 {
+			t.Errorf("%s row count = %d, want 0: the self row was a backfill, not fresh-install data", table, count)
+		}
+	}
+
+	// 没有偏好行，设备页也要能列出本机（缺失行按「没有位置、没有标签」处理）。
+	resp, err := device_pref_svc.Default().ListDevices(context.Background())
+	if err != nil {
+		t.Fatalf("ListDevices() error = %v; the device page must work without a device_prefs row", err)
+	}
+	if len(resp.Items) != 1 {
+		t.Fatalf("ListDevices() items = %+v, want just the local device", resp.Items)
+	}
+	self := resp.Items[0]
+	if !self.IsSelf || string(self.Fingerprint) != fingerprint {
+		t.Fatalf("ListDevices() local item = %+v, want the seeded fingerprint marked as self", self)
+	}
+	if len(self.Labels) != 0 {
+		t.Errorf("local device labels = %v, want empty", self.Labels)
+	}
+	if !resp.LocalFirst {
+		t.Error("LocalFirst = false, want the default true")
+	}
+}
+
+// TestInitRefusesADatabaseWithAnExistingSchema 钉死旧库的边界：库里已经有
+// llm_providers（带一行数据）和一条旧迁移记录时，启动在第一条建表语句失败；失败后
+// 表结构、数据和迁移记录一格都不变（整轮迁移连同迁移记录一起回滚）。
+func TestInitRefusesADatabaseWithAnExistingSchema(t *testing.T) {
+	dataDir := t.TempDir()
+	kcDir := filepath.Join(t.TempDir(), "kc")
+	if err := os.MkdirAll(kcDir, 0o700); err != nil {
+		t.Fatalf("create keychain dir: %v", err)
+	}
+	prevKC := keychain.Default()
+	t.Cleanup(func() { keychain.SetDefault(prevKC) })
+	t.Setenv("AGENTRE_DATA_DIR", dataDir)
+	t.Setenv("AGENTRE_ENV", "test")
+	t.Setenv(KeychainDirEnv, kcDir)
+	t.Setenv("AGENTRE_PROXY_PORT", "0")
+
+	dbPath := filepath.Join(dataDir, "agentre.db")
+	seedExistingDesktopDatabase(t, dbPath)
+	before := snapshotSQLiteFile(t, dbPath)
+
+	runtime, err := Init(context.Background())
+	if err == nil {
+		runtime.Close()
+		t.Fatal("Init() succeeded on a database that already has llm_providers, want failure on the first baseline statement")
+	}
+	if !strings.Contains(err.Error(), "llm_providers") {
+		t.Fatalf("Init() error = %q, want it to name the first baseline table llm_providers", err)
+	}
+
+	after := snapshotSQLiteFile(t, dbPath)
+	for _, line := range diffSQLiteSnapshots(before, after) {
+		t.Errorf("failed startup changed the existing database: %s", line)
+	}
+}
+
+// TestInitSecondStartAddsNoRecordsOrRows 钉死真实启动路径上的幂等：同一份数据目录起
+// 两次，迁移记录不变，任何一张表的任何一行都没变。
+func TestInitSecondStartAddsNoRecordsOrRows(t *testing.T) {
+	dataDir := t.TempDir()
+	kcDir := filepath.Join(t.TempDir(), "kc")
+	if err := os.MkdirAll(kcDir, 0o700); err != nil {
+		t.Fatalf("create keychain dir: %v", err)
+	}
+	prevKC := keychain.Default()
+	t.Cleanup(func() { keychain.SetDefault(prevKC) })
+	t.Setenv("AGENTRE_DATA_DIR", dataDir)
+	t.Setenv("AGENTRE_ENV", "test")
+	t.Setenv(KeychainDirEnv, kcDir)
+	t.Setenv("AGENTRE_PROXY_PORT", "0")
+
+	first, err := Init(context.Background())
+	if err != nil {
+		t.Fatalf("first Init() error = %v", err)
+	}
+	t.Cleanup(first.Close)
+	before := snapshotCurrentSQLite(t, db.Default())
+
+	second, err := Init(context.Background())
+	if err != nil {
+		t.Fatalf("second Init() error = %v", err)
+	}
+	t.Cleanup(second.Close)
+	after := snapshotCurrentSQLite(t, db.Default())
+
+	var ids []string
+	if err := db.Default().Raw("SELECT id FROM migrations ORDER BY id").Scan(&ids).Error; err != nil {
+		t.Fatalf("read migrations ledger: %v", err)
+	}
+	assertLedgerStartsWithBaseline(t, ids)
+	for _, line := range diffSQLiteSnapshots(before, after) {
+		t.Errorf("second start changed the database: %s", line)
+	}
+}
+
+// TestBaselineFailureRollsBackTheWholeChain 钉死「整轮迁移是一个事务」：让第一份
+// 迁移（引擎域）建到一半撞上已存在的表，此时它前面建好的表、索引与迁移记录都必须一起
+// 回滚 —— 库里只剩启动前那张表，连 gormigrate 的 migrations 表都不该留下。
+func TestBaselineFailureRollsBackTheWholeChain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mid-chain-failure.db")
+	gormDB, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	sqlDB, err := gormDB.DB()
+	if err != nil {
+		t.Fatalf("DB(): %v", err)
+	}
+	// 只预先建出第一份迁移的第二张表：llm_providers 会先被建成功，随后这张表撞车。
+	if err := gormDB.Exec(`CREATE TABLE llm_provider_models (id INTEGER PRIMARY KEY AUTOINCREMENT)`).Error; err != nil {
+		t.Fatalf("seed table: %v", err)
+	}
+	before := snapshotCurrentSQLite(t, gormDB)
+
+	err = migrations.RunMigrations(gormDB)
+	if err == nil {
+		t.Fatal("RunMigrations() succeeded with llm_provider_models already present, want failure")
+	}
+	if !strings.Contains(err.Error(), "llm_provider_models") {
+		t.Fatalf("RunMigrations() error = %q, want it to name the conflicting table llm_provider_models", err)
+	}
+
+	after := snapshotCurrentSQLite(t, gormDB)
+	if err := sqlDB.Close(); err != nil {
+		t.Fatalf("close sqlite: %v", err)
+	}
+	for _, line := range diffSQLiteSnapshots(before, after) {
+		t.Errorf("a failed migration left changes behind: %s", line)
+	}
+}
+
+// seedExistingDesktopDatabase 造一份「旧库」：已经有 llm_providers（含一行数据）和一条
+// 旧迁移记录，另有一张与本表无关的表。基线第一条语句就撞上它。
+func seedExistingDesktopDatabase(t *testing.T, path string) {
+	t.Helper()
+	gormDB, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite %s: %v", path, err)
+	}
+	sqlDB, err := gormDB.DB()
+	if err != nil {
+		t.Fatalf("DB() on %s: %v", path, err)
+	}
+	defer func() {
+		if err := sqlDB.Close(); err != nil {
+			t.Fatalf("close sqlite %s: %v", path, err)
+		}
+	}()
+
+	for _, stmt := range []string{
+		`CREATE TABLE migrations (id TEXT, PRIMARY KEY (id))`,
+		`INSERT INTO migrations (id) VALUES ('202609040101')`,
+		`CREATE TABLE llm_providers (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	type TEXT NOT NULL,
+	name TEXT NOT NULL,
+	api_key TEXT NOT NULL DEFAULT '',
+	base_url TEXT NOT NULL DEFAULT '',
+	provider_key TEXT NOT NULL DEFAULT '',
+	enabled INTEGER NOT NULL DEFAULT 1,
+	default_model_key TEXT NOT NULL DEFAULT '',
+	status INTEGER NOT NULL DEFAULT 1,
+	createtime INTEGER NOT NULL DEFAULT 0,
+	updatetime INTEGER NOT NULL DEFAULT 0
+)`,
+		`INSERT INTO llm_providers (type, name, api_key, provider_key)
+VALUES ('anthropic', 'kept', 'old-plaintext', 'pk-kept')`,
+		`CREATE TABLE agents (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)`,
+	} {
+		if err := gormDB.Exec(stmt).Error; err != nil {
+			t.Fatalf("seed existing database: %v\n%s", err, stmt)
+		}
+	}
+}
+
+// sqliteSnapshot 是一份库的快照：schema 对象（表 / 索引 / 视图的建法）与每张表的全部行
+// （按 rowid 排序）。用来断言「失败或重复启动之后什么都没变」。
+type sqliteSnapshot struct {
+	schema []string
+	rows   map[string][]string
+}
+
+func snapshotSQLiteFile(t *testing.T, path string) sqliteSnapshot {
+	t.Helper()
+	gormDB, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite %s: %v", path, err)
+	}
+	sqlDB, err := gormDB.DB()
+	if err != nil {
+		t.Fatalf("DB() on %s: %v", path, err)
+	}
+	defer func() { _ = sqlDB.Close() }()
+	return snapshotCurrentSQLite(t, gormDB)
+}
+
+func snapshotCurrentSQLite(t *testing.T, gormDB *gorm.DB) sqliteSnapshot {
+	t.Helper()
+	var objects []struct {
+		Type string `gorm:"column:type"`
+		Name string `gorm:"column:name"`
+		SQL  string `gorm:"column:sql"`
+	}
+	if err := gormDB.Raw(`SELECT type, name, COALESCE(sql, '') AS sql FROM sqlite_master
+WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name`).Scan(&objects).Error; err != nil {
+		t.Fatalf("read sqlite_master: %v", err)
+	}
+	snap := sqliteSnapshot{rows: map[string][]string{}}
+	for _, object := range objects {
+		snap.schema = append(snap.schema, object.Type+" "+object.Name+": "+object.SQL)
+		if object.Type == "table" {
+			snap.rows[object.Name] = selectAllRows(t, gormDB, object.Name)
+		}
+	}
+	return snap
+}
+
+func selectAllRows(t *testing.T, gormDB *gorm.DB, table string) []string {
+	t.Helper()
+	rows, err := gormDB.Raw(`SELECT * FROM "` + table + `" ORDER BY rowid`).Rows()
+	if err != nil {
+		t.Fatalf("select %s: %v", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+	columns, err := rows.Columns()
+	if err != nil {
+		t.Fatalf("columns of %s: %v", table, err)
+	}
+	var out []string
+	for rows.Next() {
+		values := make([]any, len(columns))
+		targets := make([]any, len(columns))
+		for i := range values {
+			targets[i] = &values[i]
+		}
+		if err := rows.Scan(targets...); err != nil {
+			t.Fatalf("scan %s: %v", table, err)
+		}
+		cells := make([]string, len(columns))
+		for i, value := range values {
+			switch v := value.(type) {
+			case nil:
+				cells[i] = "<null>"
+			case []byte:
+				cells[i] = string(v)
+			default:
+				cells[i] = fmt.Sprint(v)
+			}
+		}
+		out = append(out, strings.Join(cells, "|"))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate %s: %v", table, err)
+	}
+	return out
+}
+
+func diffSQLiteSnapshots(before, after sqliteSnapshot) []string {
+	var out []string
+	if len(before.schema) != len(after.schema) {
+		out = append(out, fmt.Sprintf("schema object count %d -> %d", len(before.schema), len(after.schema)))
+	}
+	for i := 0; i < len(before.schema) && i < len(after.schema); i++ {
+		if before.schema[i] != after.schema[i] {
+			out = append(out, fmt.Sprintf("schema %q -> %q", before.schema[i], after.schema[i]))
+		}
+	}
+	names := make([]string, 0, len(before.rows)+len(after.rows))
+	seen := map[string]struct{}{}
+	for name := range before.rows {
+		seen[name] = struct{}{}
+		names = append(names, name)
+	}
+	for name := range after.rows {
+		if _, ok := seen[name]; !ok {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		want, wantOK := before.rows[name]
+		got, gotOK := after.rows[name]
+		if !wantOK || !gotOK {
+			out = append(out, fmt.Sprintf("table %s present %t -> %t", name, wantOK, gotOK))
+			continue
+		}
+		if strings.Join(want, "\n") != strings.Join(got, "\n") {
+			out = append(out, fmt.Sprintf("table %s rows %v -> %v", name, want, got))
+		}
+	}
+	return out
 }

@@ -62,7 +62,7 @@ jq -c 'select(.sessionId == 42)' "$LOG"
 | `engine_profiles` | Engine profiles: runtime type (builtin/claudecode/codex/piagent/openclaw/hermes/acp/antigravity), model source, effort, env, type-specific `config_json`, `is_account_default`; soft-deleted rows still serve the sessions pinned to them |
 | `device_prefs`, `device_cli_paths` | Per-device labels and account device order; CLI path override per (`runtime_type`, `device_fingerprint`) |
 | `chat_sessions`, `chat_messages`, `chat_message_blocks` | Conversations, their messages, and each message's blocks (text, tool calls, thinking); a session's pinned profile and device are `engine_profile_id` / `exec_device_fingerprint` |
-| `llm_providers` | Provider configs (OpenAI/Anthropic/etc.) and `reach_mode` / `reach_devices_json`; `api_key` is empty — the key lives in the OS keychain |
+| `llm_providers` | Provider configs (OpenAI/Anthropic/etc.) and `reach_mode` / `reach_devices_json`; there is no `api_key` column — the key lives only in the OS keychain |
 | `hooks`, `hook_events` | Script-driven hook definitions, schedule/run state, output events, and failure records |
 | `app_settings` | UI/runtime prefs persisted by the app |
 | `departments` | Org structure for the org-chart UI; `default_engine_profile_id` (`0` = follow the parent) |

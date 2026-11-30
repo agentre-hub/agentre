@@ -59,7 +59,7 @@ type LLMProvider struct {
 	ProviderKey     string `gorm:"column:provider_key;type:text;not null;uniqueIndex:uniq_llm_providers_provider_key;default:''" json:"providerKey"`
 	Type            string `gorm:"column:type;type:text;not null"`
 	Name            string `gorm:"column:name;type:text;not null"`
-	APIKey          string `gorm:"column:api_key;type:text;not null;default:''"`
+	APIKey          string `gorm:"-"` // 只在内存里：SQLite 没有这一列，值存在钥匙串
 	BaseURL         string `gorm:"column:base_url;type:text;not null;default:''"`
 	Enabled         int    `gorm:"column:enabled;type:int;not null;default:1"`
 	DefaultModelKey string `gorm:"column:default_model_key;type:text;not null;default:''"`

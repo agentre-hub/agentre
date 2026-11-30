@@ -139,8 +139,9 @@ func (r *llmProviderRepo) saveKey(providerKey, apiKey string) error {
 	return nil
 }
 
-// hydrate 把钥匙串里的 key 回填到实体（SQLite 列恒为空）。槽位里没有就保持列值不动
-// （尚未被迁移搬走的旧明文行仍可用）。读路径所有出口都经过它，调用方不感知 key 的住处。
+// hydrate 把钥匙串里的 key 回填到实体。供应商 key 在 SQLite 里没有列（首发基线起
+// llm_providers 只有钥匙串槽位这一个住处），槽位里没有就保持空串。读路径所有出口都
+// 经过它，调用方不感知 key 的住处。
 func (r *llmProviderRepo) hydrate(p *llm_provider_entity.LLMProvider) error {
 	if p == nil {
 		return nil
@@ -192,7 +193,7 @@ func (r *llmProviderRepo) Update(ctx context.Context, p *llm_provider_entity.LLM
 	if err := r.saveKey(p.ProviderKey, p.APIKey); err != nil {
 		return err
 	}
-	return db.Ctx(ctx).Omit(append([]string{"api_key"}, reachColumns...)...).Save(p).Error
+	return db.Ctx(ctx).Omit(reachColumns...).Save(p).Error
 }
 
 // reachColumns 是只由 UpdateReach 写的列。
@@ -329,7 +330,7 @@ func (r *llmProviderRepo) CreateWithModels(ctx context.Context, p *llm_provider_
 	}
 	err := db.Ctx(ctx).Transaction(func(tx *gorm.DB) error {
 		ctx = db.WithContextDB(ctx, tx)
-		if err := db.Ctx(ctx).Omit("api_key").Create(p).Error; err != nil {
+		if err := db.Ctx(ctx).Create(p).Error; err != nil {
 			return err
 		}
 		for _, m := range models {
@@ -374,7 +375,7 @@ func (r *llmProviderRepo) UpsertFromSync(ctx context.Context, p *llm_provider_en
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			p.Createtime, p.Updatetime = now, now
-			if err := tx.Omit("api_key").Create(p).Error; err != nil {
+			if err := tx.Create(p).Error; err != nil {
 				return err
 			}
 		case err != nil:
@@ -389,7 +390,7 @@ func (r *llmProviderRepo) UpsertFromSync(ctx context.Context, p *llm_provider_en
 			// 相等，这里重新赋值只是不把这份不变式的成立与否交给「这一行的历史是否
 			// 干净」去赌。
 			p.SyncID = p.ProviderKey
-			if err := tx.Omit(append([]string{"api_key"}, reachColumns...)...).Save(p).Error; err != nil {
+			if err := tx.Omit(reachColumns...).Save(p).Error; err != nil {
 				return err
 			}
 		}

@@ -2,9 +2,12 @@
 //
 // 规范：
 //   - 文件名前缀 = 时间戳排序键（YYYYMMDDNNNN），调用顺序按时间升序。
-//   - 每个迁移返回一个 *gormigrate.Migration，包含 Migrate 与可选的 Rollback。
-//   - 一次迁移只做一件事；新增表、加列、加索引各自独立成文件，方便回滚和 git bisect。
+//   - 每个迁移返回一个 *gormigrate.Migration，包含 Migrate。
+//   - 一次迁移只做一件事；新增表、加列、加索引各自独立成文件，方便 git bisect。
 //   - DDL 优先使用原生 SQL，避免依赖 GORM AutoMigrate 的隐式行为。
+//   - 迁移只追加：新增迁移追加到 migrationList 末尾，已发布过的迁移不再修改。
+//     2026-11-30 的首个版本基线是这条规则唯一的一次例外（首发前把旧链合并成七份，
+//     见 docs/architecture.md「Database and migrations」）。
 package migrations
 
 import (
@@ -13,49 +16,30 @@ import (
 )
 
 // RunMigrations 执行全部迁移。新增迁移时把构造函数追加到 migrationList 末尾。
+//
+// 整轮迁移（含每一份迁移在 migrations 表里的记录）跑在同一个事务里：gormigrate 的
+// DefaultOptions 默认 UseTransaction=false，一旦中途失败就会留下半套表 / 列和缺半截的
+// 迁移记录，下次启动再跑同一句 DDL 直接撞「已经存在」，永远起不来。SQLite 的 DDL 可以
+// 进事务，所以这里显式打开；失败时表结构、数据与迁移记录一起回滚。
 func RunMigrations(db *gorm.DB) error {
-	m := gormigrate.New(db, gormigrate.DefaultOptions, migrationList())
+	options := *gormigrate.DefaultOptions
+	options.UseTransaction = true
+	m := gormigrate.New(db, &options, migrationList())
 	return m.Migrate()
 }
 
 // migrationList 按时间升序列出全部迁移构造函数。新增迁移取当天日期编号,追加在末尾。
+//
+// 首个版本基线（七份，按领域划分）：引擎、组织、设备、项目与看板、会话、账号与同步、应用。
+// 它们用全新编号，旧库的迁移记录里一个都找不到，于是旧库启动时会在第一条建表语句失败。
 func migrationList() []*gormigrate.Migration {
 	return []*gormigrate.Migration{
-		migration202609040101(),
-		migration202609040102(),
-		migration202609040103(),
-		migration202609040104(),
-		migration202609040105(),
-		migration202609040106(),
-		migration202609040107(),
-		migration202609040108(),
-		migration202609040109(),
-		migration202609040110(),
-		migration202609040111(),
-		migration202609040112(),
-		migration202609040113(),
-		migration202609060101(),
-		migration202609080201(),
-		migration202609110101(),
-		migration202609110102(),
-		migration202609210101(),
-		migration202610260101(),
-		migration202611110101(),
-		migration202611110102(),
-		migration202611110103(),
-		migration202611110104(),
-		migration202611130101(),
-		migration202611240101(),
-		migration202611250101(),
-		migration202611250102(),
-		migration202611260101(),
-		migration202611280101(),
-		migration202611280102(),
-		migration202611280103(),
-		migration202611280104(),
-		migration202611290101(),
-		migration202611290201(),
-		migration202611290202(),
-		migration202611290301(),
+		migration202612010101(),
+		migration202612010102(),
+		migration202612010103(),
+		migration202612010104(),
+		migration202612010105(),
+		migration202612010106(),
+		migration202612010107(),
 	}
 }

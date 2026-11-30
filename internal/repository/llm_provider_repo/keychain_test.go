@@ -28,7 +28,7 @@ func (brokenKeychain) Set(string, string) error   { return errors.New("locked") 
 func (brokenKeychain) Delete(string) error        { return errors.New("locked") }
 
 func TestLLMProviderRepo_APIKeyInKeychain(t *testing.T) {
-	convey.Convey("API Key 住在钥匙串，SQLite 列恒为空", t, func() {
+	convey.Convey("API Key 只住在钥匙串，SQLite 没有这一列", t, func() {
 		ctx, _, mock := testutils.Database(t)
 		kc := keychain.NewMemory()
 		repo := llm_provider_repo.NewLLMProviderWithKeychain(kc)
@@ -62,7 +62,7 @@ func TestLLMProviderRepo_APIKeyInKeychain(t *testing.T) {
 		convey.Convey("读路径从钥匙串回填 key（Find / FindByKey / List / BatchFindByKey / ListByKeysAnyStatus / FindByName）", func() {
 			require.NoError(t, kc.Set(slot, "sk-kc"))
 			row := func() *sqlmock.Rows {
-				return providerRows().AddRow(1, "anthropic", "c", "", "", llm_provider_entity.EnabledOn, "mk", "pk-1", consts.ACTIVE, int64(0), int64(0))
+				return providerRows().AddRow(1, "anthropic", "c", "", llm_provider_entity.EnabledOn, "mk", "pk-1", consts.ACTIVE, int64(0), int64(0))
 			}
 			mock.ExpectQuery("SELECT \\* FROM `llm_providers`").WillReturnRows(row())
 			p, err := repo.Find(ctx, 1)
