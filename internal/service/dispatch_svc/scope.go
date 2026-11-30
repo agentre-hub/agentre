@@ -2,7 +2,6 @@ package dispatch_svc
 
 import (
 	"context"
-	"strings"
 	"time"
 
 	"github.com/cago-frame/cago/pkg/i18n"
@@ -25,22 +24,22 @@ func (s *dispatchSvc) ResolveLocalCommandScope(ctx context.Context, req *ScopeRe
 	if err != nil {
 		return nil, err
 	}
-	place, err := s.sessionPlace(ctx, sess)
+	place, err := s.SessionPlace(ctx, sess)
 	if err != nil {
 		return nil, err
 	}
-	if place.remote && place.pairedID <= 0 {
+	pairedID, err := s.pairedID(ctx, place.Device)
+	if err != nil {
+		return nil, err
+	}
+	if place.Device != "" && pairedID <= 0 {
 		return nil, i18n.NewError(ctx, code.AgentBackendInvalidDevice)
 	}
-	cwd, err := s.sessionCwd(ctx, sess, place)
+	cwd, err := s.SessionCwd(ctx, sess, place.Device)
 	if err != nil {
 		return nil, err
 	}
-	scope := &CommandScope{Cwd: cwd}
-	if place.remote {
-		scope.DeviceID = place.fingerprint
-	}
-	return scope, nil
+	return &CommandScope{DeviceID: place.Device, Cwd: cwd}, nil
 }
 
 func (s *dispatchSvc) ResolveSessionWorkspace(ctx context.Context, sessionID int64) (int64, string, error) {
@@ -51,19 +50,23 @@ func (s *dispatchSvc) ResolveSessionWorkspace(ctx context.Context, sessionID int
 	if err != nil {
 		return 0, "", err
 	}
-	place, err := s.sessionPlace(ctx, sess)
+	place, err := s.SessionPlace(ctx, sess)
+	if err != nil {
+		return 0, "", err
+	}
+	pairedID, err := s.pairedID(ctx, place.Device)
 	if err != nil {
 		return 0, "", err
 	}
 	// 远端会话没在本机配对时直接报错，不回落本机 —— 那会拿远端机器上的路径去列本机文件。
-	if place.remote && place.pairedID <= 0 {
+	if place.Device != "" && pairedID <= 0 {
 		return 0, "", i18n.NewError(ctx, code.RemoteDeviceNotFound)
 	}
-	cwd, err := s.sessionCwd(ctx, sess, place)
+	cwd, err := s.SessionCwd(ctx, sess, place.Device)
 	if err != nil {
 		return 0, "", err
 	}
-	return place.pairedID, cwd, nil
+	return pairedID, cwd, nil
 }
 
 // scopeSession 已有会话取库里那一行；预会话只构造值对象，不建会话。
@@ -94,71 +97,19 @@ func (s *dispatchSvc) findSession(ctx context.Context, id int64) (*chat_entity.S
 	return sess, nil
 }
 
-// place 一条会话落在哪台设备：remote=false 即本机。
-type place struct {
-	remote      bool
-	fingerprint devicefp.Carrier
-	pairedID    int64
-}
-
-// sessionPlace 会话在哪台设备。钉住了就用钉住的（决策 10：会话不能换设备）：
-//   - exec_device_fingerprint 非空：那台设备（本机指纹即本机）；
-//   - 只钉了引擎配置：本机（远端执行总会带上设备指纹）；
-//
-// 都没钉（预会话、首轮前）时按派发规则现算：成员 + 项目，取选中的那台；无处可跑报错。
-func (s *dispatchSvc) sessionPlace(ctx context.Context, sess *chat_entity.Session) (place, error) {
-	var fp devicefp.Carrier
-	switch {
-	case sess.ExecDeviceFingerprint != "":
-		fp = sess.ExecDeviceFingerprint
-	case sess.EngineProfileID > 0:
-	default:
-		p, err := s.Plan(ctx, &PlanRequest{AgentID: sess.AgentID, ProjectID: sess.ProjectID})
-		if err != nil {
-			return place{}, err
-		}
-		if !p.Found {
-			return place{}, i18n.NewError(ctx, code.DispatchNoEligibleDevice)
-		}
-		fp = p.Chosen
+// pairedID 交回 device 在本机配对表里的行号；本机、没配对都是 0，读不出配对表报错。
+func (s *dispatchSvc) pairedID(ctx context.Context, device devicefp.Carrier) (int64, error) {
+	if device == "" {
+		return 0, nil
 	}
-	if fp == "" || fp == s.self() {
-		return place{}, nil
-	}
-	pl := place{remote: true, fingerprint: fp}
 	paired, err := s.Devices.Paired(ctx)
 	if err != nil {
-		return place{}, operationFailed(ctx, err)
+		return 0, operationFailed(ctx, err)
 	}
 	for _, d := range paired {
-		if d.Fingerprint == fp {
-			pl.pairedID = d.ID
-			break
+		if d.Fingerprint == device {
+			return d.ID, nil
 		}
 	}
-	return pl, nil
-}
-
-// sessionCwd 会话自己钉了工作目录（导入的会话）先认它；本机走本机规则（项目路径 / Agent
-// 默认目录）；远端自由会话交空串由那台设备兜底，远端项目会话取那台设备上的项目路径。
-func (s *dispatchSvc) sessionCwd(ctx context.Context, sess *chat_entity.Session, pl place) (string, error) {
-	if sess.Cwd != "" {
-		return sess.Cwd, nil
-	}
-	if !pl.remote {
-		return s.Projects.SelfCwd(ctx, sess)
-	}
-	if sess.ProjectID == 0 {
-		return "", nil
-	}
-	locs, err := s.Projects.Locations(ctx, sess.ProjectID)
-	if err != nil {
-		return "", operationFailed(ctx, err, zap.Int64("projectId", sess.ProjectID))
-	}
-	for _, l := range locs {
-		if l != nil && l.IsActive() && l.DeviceFingerprint == pl.fingerprint && strings.TrimSpace(l.Path) != "" {
-			return l.Path, nil
-		}
-	}
-	return "", i18n.NewError(ctx, code.ProjectLocationMissing)
+	return 0, nil
 }

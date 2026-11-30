@@ -140,7 +140,7 @@ func (h chatGoalHost) EffectiveLLM(
 func (h chatGoalHost) ResolveSessionCwd(
 	ctx context.Context, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend,
 ) (string, error) {
-	return resolveSessionCwd(ctx, sess, be)
+	return sessionCwd(ctx, sess, be.DeviceFingerprint)
 }
 
 func (h chatGoalHost) RemoteLeaseFor(ctx context.Context, be *agent_backend_entity.AgentBackend) (int64, bool) {

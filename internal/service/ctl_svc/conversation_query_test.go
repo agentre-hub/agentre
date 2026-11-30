@@ -5,11 +5,13 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
@@ -101,6 +103,32 @@ func TestConversation_GetOmitsWhatIsUnknown(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 	rec = do(t, rig.h, http.MethodPost, "/ctl/v1/conversation", testToken, `{"conversationId":"42"}`)
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+// Given 一条没有设备能跑的会话 When get session Then 详情照常给出，设备写明「还没定」并带上原因；
+// 答得出设备时没有这个字段。
+func TestConversation_GetStillWorksWhenNoDeviceCanRunIt(t *testing.T) {
+	c := listed(100, convA, chat_svc.CtlStatusIdle)
+	c.Device, c.Pinned = chat_svc.CtlDeviceUndecided, false
+	convs := newFakeConversations(c)
+	convs.detail = &chat_svc.CtlConversationDetail{
+		Backend: "claude-local", LastText: "all done", DeviceErr: i18n.NewError(t.Context(), code.DispatchNoEligibleDevice),
+	}
+	rig := newConvRig(t, convs)
+	get := func() map[string]any {
+		rec := do(t, rig.h, http.MethodPost, "/ctl/v1/conversation", testToken, `{"conversationId":"`+convA+`"}`)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		return decode(t, rec)
+	}
+
+	out := get()
+	assert.Equal(t, chat_svc.CtlDeviceUndecided, out["device"])
+	assert.Equal(t, convs.detail.DeviceErr.Error(), out["deviceError"])
+	assert.Equal(t, "claude-local", out["backend"])
+	assert.Equal(t, "all done", out["lastText"])
+
+	convs.detail.DeviceErr = nil
+	assert.NotContains(t, get(), "deviceError")
 }
 
 // Given 会话钉的模型 key 在提供方目录里已经找不到（或目录读不到）When get session Then model

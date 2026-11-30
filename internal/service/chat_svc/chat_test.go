@@ -7477,6 +7477,7 @@ func TestPiRestart_RemotePreparationPersistsForkIdentityBeforePromptStart(t *tes
 
 	sess := &chat_entity.Session{
 		ID: 100, ConversationID: convID(100), AgentID: 7, ProviderSessionID: "pi-session-old",
+		ExecDeviceID: 7, ExecDeviceFingerprint: "sha256:device-7", // 那条 Pi 会话在 7 号设备上
 		AgentStatus: "idle", Status: consts.ACTIVE,
 	}
 	// AnyTimes:远端 runtime 出线前还要读一次这一行,问它的 conversation_id

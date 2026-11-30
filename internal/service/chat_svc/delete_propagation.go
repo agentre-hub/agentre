@@ -37,11 +37,11 @@ type deletePropagation struct {
 
 // propagateDelete 在本机那一份已经删掉之后调用。它从不返回错误：别处删不掉不改变本机
 // 已删的结果，只多一笔待删除。
-func (s *chatSvc) propagateDelete(ctx context.Context, sess *chat_entity.Session) deletePropagation {
-	var out deletePropagation
-	if sess.ExecDeviceID > 0 {
-		out.carrierFingerprint = sess.ExecDeviceFingerprint
-	}
+func (s *chatSvc) propagateDelete(
+	ctx context.Context, sess *chat_entity.Session, self func() devicefp.Carrier,
+) deletePropagation {
+	carrier, pairedID := remoteCopy(sess, self)
+	out := deletePropagation{carrierFingerprint: carrier}
 	log := logger.Ctx(ctx).With(
 		zap.String("conversationId", sess.ConversationID),
 		zap.String("machineFingerprint", string(out.carrierFingerprint)))
@@ -68,23 +68,23 @@ func (s *chatSvc) propagateDelete(ctx context.Context, sess *chat_entity.Session
 		return out
 	}
 
-	// 没登录：本机执行的对话没有别的副本可删。
-	if sess.ExecDeviceID <= 0 {
+	// 没登录：本机执行的对话没有别的副本可删；那台设备没有配对行时也没有连接可走。
+	if pairedID <= 0 {
 		return out
 	}
-	if err := s.deleteOnAgentred(ctx, sess.ExecDeviceID, sess.ConversationID); err != nil {
+	if err := s.deleteOnAgentred(ctx, pairedID, sess.ConversationID); err != nil {
 		log.Warn("chat_svc.propagateDelete: agentred delete failed, recording pending delete",
-			zap.Int64("deviceId", sess.ExecDeviceID), zap.Error(err))
+			zap.Int64("deviceId", pairedID), zap.Error(err))
 		s.recordPendingDelete(ctx, &chat_entity.PendingDelete{
 			ConversationID:     sess.ConversationID,
 			Target:             chat_entity.PendingDeleteTargetAgentred,
 			MachineFingerprint: string(out.carrierFingerprint),
-			DeviceID:           sess.ExecDeviceID,
+			DeviceID:           pairedID,
 		})
 		out.carrierOffline = true
 		return out
 	}
-	log.Info("chat_svc.propagateDelete: agentred deleted its copy", zap.Int64("deviceId", sess.ExecDeviceID))
+	log.Info("chat_svc.propagateDelete: agentred deleted its copy", zap.Int64("deviceId", pairedID))
 	return out
 }
 

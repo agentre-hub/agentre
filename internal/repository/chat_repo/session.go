@@ -149,12 +149,17 @@ type SessionRepo interface {
 	// saved=false 表示这条会话早已有快照(或已不存在),调用方应改用库里那份。快照两列
 	// 不在 sessionUpdateWhitelist 里,整行回写碰不到它们。
 	SaveMemorySnapshot(ctx context.Context, sessionID int64, snapshot string) (saved bool, err error)
-	// UpdateExecDaemon 记录执行该会话的配对 daemon(paired_agentreds.id)及其实例标识
-	// (sha256:<hex>)。deviceID=0 + 空标识表示回到本机执行。两列同一条语句一并写入、
-	// 都不在 Update 的白名单里，不拆成两个写入点——这是已经踩过的坑(见 session.go
-	// Update 上的注释)。实例标识变了(改绑到别的 daemon / 改回本机)时,event_cursor 在
-	// 同一条语句里归零 —— 游标只在签发它的那个 daemon 实例里有意义,不能跟着会话漂到
-	// 另一台 daemon 上。标识不变则原样保留游标。
+	// UpdateExecDaemon 更新一条**已经钉住**的会话此刻所在的配对行(paired_agentreds.id)与 daemon
+	// 实例标识(sha256:<hex>)。两列同一条语句一并写入、都不在 Update 的白名单里,不拆成两个写入点
+	// ——这是已经踩过的坑(见 session.go Update 上的注释)。实例标识变了时,event_cursor 在同一条
+	// 语句里归零 —— 游标只在签发它的那个 daemon 实例里有意义。标识不变则原样保留游标。
+	//
+	// 条件在同一条语句的 WHERE 里,不靠先查再写:
+	//   - 没钉住(engine_profile_id = 0)的会话不动:钉住只由 PinSession / 建行的 INSERT 写,只补
+	//     设备就是只钉一半;
+	//   - 已钉住的会话只在「同一个配对行」(daemon 重装后的新实例)或「同一个实例标识」(重新配对
+	//     后的新行)时更新,不会被换到另一台设备。配对行号自增、不复用。
+	// 一行都不符合不算错误。
 	UpdateExecDaemon(ctx context.Context, sessionID int64, deviceID int64, daemonFingerprint devicefp.Carrier) error
 	// UpdateEventCursor 记录桌面端已消费到的 daemon 通知 seq。只碰这一列,执行位置与
 	// 实例标识由 UpdateExecDaemon 负责。daemonFingerprint 是签发这个 seq 的
@@ -777,7 +782,8 @@ func (r *sessionRepo) SaveMemorySnapshot(ctx context.Context, sessionID int64, s
 
 func (r *sessionRepo) UpdateExecDaemon(ctx context.Context, sessionID int64, deviceID int64, daemonFingerprint devicefp.Carrier) error {
 	return db.Ctx(ctx).Model(&chat_entity.Session{}).
-		Where("id = ? AND status = ?", sessionID, consts.ACTIVE).
+		Where("id = ? AND status = ? AND engine_profile_id > ?", sessionID, consts.ACTIVE, 0).
+		Where("exec_device_id = ? OR exec_device_fingerprint = ?", deviceID, daemonFingerprint).
 		Updates(map[string]any{
 			"exec_device_id":          deviceID,
 			"exec_device_fingerprint": daemonFingerprint,
@@ -819,8 +825,8 @@ func (r *sessionRepo) ListRemoteExecSessions(ctx context.Context) ([]*chat_entit
 
 func (r *sessionRepo) PinSession(ctx context.Context, sessionID int64, pin SessionPin) (SessionPinResult, error) {
 	res := db.Ctx(ctx).Model(&chat_entity.Session{}).
-		// 设备列可能在第一轮之前就有值(借过远端连接就会记下执行设备):会话不能换设备,只有
-		// 还没有设备、或就是这台时才写。
+		// 设备列可能在第一轮之前就有值(从别的设备导入的会话):会话不能换设备,只有还没有设备、
+		// 或就是这台时才写。
 		Where("id = ? AND status = ? AND engine_profile_id = ? AND exec_device_fingerprint IN ?",
 			sessionID, consts.ACTIVE, 0, []devicefp.Carrier{"", pin.ExecDeviceFingerprint}).
 		Updates(map[string]any{

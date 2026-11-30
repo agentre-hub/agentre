@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cago-frame/agents/agent/blocks"
@@ -297,6 +298,8 @@ type chatSvc struct {
 	// (chan agentruntime.Event)。远端执行的预览帧从 *remote.Runtime 的读循环进来,
 	// 由本轮的 turnRun 消费(见 preview_stream.go)。
 	previewStreams sync.Map
+	// selfFingerprint 是读成功过的本机指纹，见 ownFingerprint。
+	selfFingerprint atomic.Pointer[devicefp.Carrier]
 	// ctlSendWatches: 子会话 sessionID(int64) → 它的 `agrctl send --wait` 登记
 	// (*ctlSendWatch,见 ctl_subagent.go)。子会话的事件循环经 mirrorCtlSendChild 查它。
 	ctlSendWatches sync.Map
@@ -763,15 +766,25 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 		// 查询失败一律不阻塞加载会话本身。
 		var prov *llm_provider_entity.LLMProvider
 		var be *agent_backend_entity.AgentBackend
-		// 展示口径与执行口径同一份：会话钉住的引擎配置（在钉住的那台设备上），还没钉住时
-		// 是成员此刻生效的那份（sessionengine.ForSession，只读、不派发）。读不出时整组后端
-		// 字段留空，不让 LoadSession 整体失败。
-		be, _ = sessionengine.ForSession(ctx, sess, a)
+		// 展示口径与执行口径同一份：会话钉住的引擎配置，还没钉住时是成员此刻生效的那份。
+		// 读不出时整组后端字段留空，不让 LoadSession 整体失败。引擎与「在哪」分开取：没有设备
+		// 能跑这条会话时，模型等引擎字段照常显示。
+		if profile, err := sessionengine.ForSession(ctx, sess, a); err == nil && profile != nil {
+			be = sessionengine.View(profile, "")
+		}
+		place, placeErr := sessionPlace(ctx, sess)
+		if placeErr != nil {
+			logger.Ctx(ctx).Debug("chat_svc.LoadSession: place unresolved",
+				zap.Int64("sessionID", sess.ID), zap.Error(placeErr))
+		}
 		if be != nil {
+			if place != nil {
+				be.DeviceFingerprint = place.Device
+			}
 			resp.Session.BackendType = be.Type
 			// 钉了引擎配置时 be 就是那份配置摊成的视图（sessionengine.Pinned），同步标识随它
 			// 来；没钉时 be 是成员此刻生效的那份，不是这条会话的钉住，不报。
-			if sess.EngineProfileID > 0 {
+			if sess.Pinned() {
 				resp.Session.EngineProfileSyncID = be.SyncID
 			}
 			// 展示口径（spec 2026-08-10）：按 effective provider（会话 provider_key >
@@ -797,16 +810,14 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 		resp.Session.ContextWindow = resolveContextWindowWithRuntime(sess, cfg, msgs)
 
 		// Device + cwd 信息: 给前端 chat header 渲染"远端运行 · /home/me/proj"小字使用。
-		// be 解析失败 / device 离线 / cwd 查询失败时容忍降级 (字段留空,不让 LoadSession 整体失败);
-		// 降级路径都补 debug log,给排查 blank DeviceName / missing Cwd 留信号。
-		if be != nil {
-			// 展示口径的设备标识：本机档（空 DeviceID / R13 认领后的本机指纹）一律空
-			// 串，见 remote_device_svc.ExternalDeviceID。本机指纹拿去配对表里查永远查
-			// 不到（不会和自己配对），照远端解析会把本机会话渲染成一台没名字的离线远
-			// 端机；device 字段整组只对真正的远端档才有意义。
+		// device 离线 / cwd 查询失败时容忍降级 (字段留空,不让 LoadSession 整体失败);降级路径都补
+		// debug log,给排查 blank DeviceName / missing Cwd 留信号。答不出在哪(无处可跑、读取失败)
+		// 时整组留空:DeviceID 为空且 ExecTargetCount 为 0,聊天头不显示机器,不会写成「本机」。
+		if be != nil && place != nil {
+			// place.Device 已把本机自己的指纹收成空串：device 字段整组只对另一台机器才有意义。
 			// pairedDeviceID 供远端会话的 CLI 模型账复用这一次设备查询，不再查第二遍。
 			var pairedDeviceID int64
-			if deviceID := remote_device_svc.ExternalDeviceID(be.DeviceFingerprint); deviceID != "" {
+			if deviceID := place.Device; deviceID != "" {
 				resp.Session.DeviceID = deviceID
 				if dv := localPairedDeviceView(ctx, deviceID); dv != nil {
 					resp.Session.DeviceName = dv.Name
@@ -820,7 +831,12 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 			}
 			// ExecTargetCount 给前端聊天头 chip 守卫用：远端会话总显示机器 chip；本机会话在这名
 			// 成员还能派到别的设备时也显示 —— 会话钉在哪台才有意义。
-			if resp.Session.DeviceID == "" {
+			// 刚为它现算过派发时直接数那份方案，不再派发第二遍。
+			switch {
+			case place.Device != "":
+			case place.Plan != nil:
+				resp.Session.ExecTargetCount = len(place.Plan.Devices)
+			default:
 				resp.Session.ExecTargetCount = dispatchableDeviceCount(ctx, sess.AgentID)
 			}
 			if reader := s.cliModelStateReader(ctx, be, sess.ID, pairedDeviceID); reader != nil {
@@ -828,7 +844,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 				resp.Session.ActualCLIModel, resp.Session.CLIModelError = state.ModelID, state.Error
 				resp.Session.CLIModelPending = cliModelPending(state, sess, be)
 			}
-			if cwd, cerr := resolveSessionCwd(ctx, sess, be); cerr == nil {
+			if cwd, cerr := sessionCwd(ctx, sess, place.Device); cerr == nil {
 				resp.Session.Cwd = cwd
 			} else {
 				resp.Session.CwdUnavailableReason = cwdUnavailableReasonFor(cerr)
@@ -889,7 +905,7 @@ func (s *chatSvc) GetLaunchCommand(ctx context.Context, req *LaunchCommandReques
 	}
 	// 钉住的那份优先（决策 10）：启动命令要跟这条会话续轮实际用的那份引擎配置一致，否则
 	// 复制出去的是另一份的供应商 / 模型 / 网关口令。
-	be, err := sessionengine.ForSession(ctx, sess, a)
+	be, err := sessionExecBackend(ctx, sess, a)
 	if err != nil {
 		return nil, err
 	}
@@ -931,7 +947,7 @@ func (s *chatSvc) GetLaunchCommand(ctx context.Context, req *LaunchCommandReques
 		}
 	}
 
-	cwd, err := resolveSessionCwd(ctx, sess, be)
+	cwd, err := sessionCwd(ctx, sess, be.DeviceFingerprint)
 	if err != nil {
 		return nil, err
 	}
@@ -1338,8 +1354,8 @@ func (s *chatSvc) isAgentInProjectChain(ctx context.Context, agentID int64, p *p
 // resolveAgentBackend 查 agent → 这一轮的后端 → provider 并做完整的"可对话"校验，是
 // 会话钉住（spec 2026-11-25 决策 10）的唯一解析点：
 //
-//   - 已钉住（sessionengine.Pinned：钉了引擎配置）：直接用钉住的那份、在钉住的那台设备
-//     上，不重新派发 —— 包括迁移时从旧后端换成引擎配置的老会话（同一台设备、同一份模型 /
+//   - 已钉住：直接用钉住的那份（sessionengine.Pinned）、在钉住的那台设备上（sessionPlace），
+//     不重新派发 —— 包括迁移时从旧后端换成引擎配置的老会话（同一台设备、同一份模型 /
 //     力度 / 权限设置）。
 //   - 还没钉（第一轮，或从没跑过的老会话）：按派发方案选设备与引擎配置（resolveTurn）。
 //
@@ -1383,15 +1399,22 @@ func (s *chatSvc) resolveTurn(
 	if a == nil {
 		return nil, nil, nil, nil, i18n.NewError(ctx, code.NotFound)
 	}
-	be, ok, err := sessionengine.Pinned(ctx, sess)
+	profile, pinned, err := sessionengine.Pinned(ctx, sess)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	var pin *turnPin
-	if !ok {
-		if be, pin, err = s.planTurn(ctx, sess, a, projectID, pick); err != nil {
+	var (
+		be  *agent_backend_entity.AgentBackend
+		pin *turnPin
+	)
+	if pinned {
+		place, err := sessionPlace(ctx, sess)
+		if err != nil {
 			return nil, nil, nil, nil, err
 		}
+		be = sessionengine.View(profile, place.Device)
+	} else if be, pin, err = s.planTurn(ctx, sess, a, projectID, pick); err != nil {
+		return nil, nil, nil, nil, err
 	}
 	prov, err := s.validateTurnBackend(ctx, be)
 	if err != nil {
@@ -1401,7 +1424,7 @@ func (s *chatSvc) resolveTurn(
 }
 
 // planTurn 为还没钉住的会话派发第一轮：引擎配置取「这次改用」的那份，否则成员生效的那份；
-// 设备取派发方案选中的那台。会话的设备列已经有值（只差引擎配置没钉）时设备不再变 ——
+// 设备取派发方案选中的那台。会话已经定了设备（导入的会话，只差引擎配置没钉）时设备不再变 ——
 // 会话不能换设备。所有设备都不通过时报 *NoEligibleDeviceError，带上每台设备的原因。
 func (s *chatSvc) planTurn(
 	ctx context.Context, sess *chat_entity.Session, a *agent_entity.Agent, projectID int64, pick turnPick,
@@ -1410,33 +1433,26 @@ func (s *chatSvc) planTurn(
 	if err != nil {
 		return nil, nil, err
 	}
-	dispatcher := dispatch_svc.Dispatch()
-	if dispatcher == nil {
-		return nil, nil, operationFailedWithCause(ctx, errors.New("dispatch service unavailable"), zap.Int64("agentId", a.ID))
+	d, err := dispatcher(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
-	lockedDevice := devicefp.Carrier("")
-	if sess != nil {
-		lockedDevice = sess.ExecDeviceFingerprint
-	}
+	device, locked := dispatch_svc.ReadRecordedPlace(sess, dispatch_svc.SelfOnce()).Device()
 	manual := pick.device
-	if lockedDevice != "" {
-		manual = lockedDevice
+	if locked {
+		manual = device
 	}
-	plan, err := dispatcher.Plan(ctx, &dispatch_svc.PlanRequest{
+	plan, err := d.Plan(ctx, &dispatch_svc.PlanRequest{
 		AgentID: a.ID, ProjectID: projectID, EngineProfileID: profile.ID, ManualDevice: manual,
 	})
 	if err != nil {
 		return nil, nil, err
 	}
-	device := lockedDevice
-	if device == "" {
+	if !locked {
 		if !plan.Found {
 			return nil, nil, newNoEligibleDeviceError(ctx, plan)
 		}
-		device = plan.Chosen
-	}
-	if !remote_device_svc.TargetsAnotherMachine(device) {
-		device = ""
+		device = remote_device_svc.ExternalDeviceID(plan.Chosen)
 	}
 	return sessionengine.View(profile, device), &turnPin{engineProfileID: profile.ID, device: device}, nil
 }
@@ -1530,7 +1546,7 @@ func (s *chatSvc) pinTurn(ctx context.Context, sess *chat_entity.Session, pin *t
 		zap.Int64("sessionId", sess.ID), zap.Int64("engineProfileId", pin.engineProfileID),
 		zap.String("deviceFingerprint", string(pin.device)),
 	}
-	if sess.EngineProfileID > 0 {
+	if sess.Pinned() {
 		if sess.EngineProfileID == pin.engineProfileID && sess.ExecDeviceFingerprint == pin.device {
 			return nil
 		}
@@ -1842,12 +1858,11 @@ func (s *chatSvc) permissionModes() *ipc.PermissionModeController {
 type chatRunnerSource struct{ s *chatSvc }
 
 // SelectRunner 已钉住的会话照常借到自己名下。还没钉住的会话（第一轮之前改权限模式，例如
-// agrctl send --session --permission-mode）只临时占一下：借到名下会先写上设备列，而引擎配置
-// 还没有。
+// agrctl send --session --permission-mode）没有一轮会来归还，只临时占一下。
 func (r chatRunnerSource) SelectRunner(
 	ctx context.Context, be *agent_backend_entity.AgentBackend, sess *chat_entity.Session,
 ) (agentruntime.Runtime, func(), error) {
-	if sess.EngineProfileID <= 0 {
+	if !sess.Pinned() {
 		return r.s.probeRunner(ctx, be)
 	}
 	runner, err := r.s.selectRunner(ctx, be, sess.ID)
@@ -2686,7 +2701,7 @@ func (s *chatSvc) buildRunRequest(
 	compact bool,
 	runner agentruntime.Runtime,
 ) (agentruntime.RunRequest, error) {
-	cwd, err := resolveSessionCwd(ctx, sess, be)
+	cwd, err := sessionCwd(ctx, sess, be.DeviceFingerprint)
 	if err != nil {
 		return agentruntime.RunRequest{}, err
 	}
@@ -3337,7 +3352,7 @@ func (s *chatSvc) selectRunner(ctx context.Context, be *agent_backend_entity.Age
 }
 
 // probeRunner 取 runner 只为看它能不能用、有什么能力，不起轮：远端占一个不属于任何会话的引用，
-// 因此不写会话的执行设备列 —— 还没钉住的会话在钉住之前不能先有设备、没有引擎配置。err 为
+// 不碰会话行，用完即还。err 为
 // nil 时调用方用完必须调 release。
 func (s *chatSvc) probeRunner(
 	ctx context.Context, be *agent_backend_entity.AgentBackend,

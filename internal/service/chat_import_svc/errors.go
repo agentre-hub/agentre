@@ -15,6 +15,9 @@ import (
 // errInvalidDevice 是设备 id 本身不合法(负数)。
 var errInvalidDevice = errors.New("chat_import_svc: invalid device id")
 
+// errNoDeviceService 是配对设备服务还没装配。
+var errNoDeviceService = errors.New("chat_import_svc: remote device service is not initialized")
+
 // ErrAgentNotFound 是调用方点名的 AgentSyncID 在本机解不出本地 Agent(同步还没落地 /
 // 该 Agent 已删除)。
 //

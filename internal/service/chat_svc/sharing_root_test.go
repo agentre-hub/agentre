@@ -58,8 +58,12 @@ func newSharingRig(t *testing.T) *sharingRig {
 }
 
 func liveSession(id, agentID, device int64, status string) *chat_entity.Session {
-	return &chat_entity.Session{ID: id, AgentID: agentID, Title: "session-" + string(rune('0'+id)),
-		AgentStatus: status, ExecDeviceID: device, Status: consts.ACTIVE}
+	sess := &chat_entity.Session{ID: id, AgentID: agentID, Title: "session-" + string(rune('0'+id)),
+		AgentStatus: status, EngineProfileID: 31, Status: consts.ACTIVE}
+	if device > 0 {
+		sess.ExecDeviceID, sess.ExecDeviceFingerprint = device, testDeviceFingerprint(device)
+	}
+	return sess
 }
 
 // rootsAt 造一份认领集合:主根 /repo、worktree /repo/wt,AI 在 aiAt 那个根里。
@@ -109,6 +113,41 @@ func TestListSessionsSharingRoot_ExcludesOtherDevice(t *testing.T) {
 	rig := newSharingRig(t)
 	rig.self("/repo")
 	rig.active(liveSession(8, 80, 3, "running"))
+
+	got, err := rig.svc.ListSessionsSharingRoot(context.Background(), 7)
+
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
+// Given 两个会话钉在同一台设备上、行上的配对行号一新一旧(中间重新配对过), When 汇总, Then 仍算同一台;
+// 行上还没有定设备的不算在任何一台上,也不为它派发或查工作根。
+func TestListSessionsSharingRoot_ComparesTheDeviceNotThePairingRow(t *testing.T) {
+	rig := newSharingRig(t)
+	selfSess, other := liveSession(7, 70, 3, "running"), liveSession(8, 80, 3, "running")
+	other.ExecDeviceID = 9
+	undecided := liveSession(9, 90, 0, "running")
+	undecided.EngineProfileID = 0
+	rig.sessions.EXPECT().Find(gomock.Any(), int64(7)).Return(selfSess, nil)
+	rig.port.EXPECT().WorkRoots(gomock.Any(), int64(7)).Return(rootsAt("/repo"), nil)
+	rig.active(other, undecided)
+	rig.port.EXPECT().WorkRoots(gomock.Any(), int64(8)).Return(rootsAt("/repo"), nil)
+	rig.agent(80, "Reviewer")
+
+	got, err := rig.svc.ListSessionsSharingRoot(context.Background(), 7)
+
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.EqualValues(t, 8, got[0].SessionID)
+}
+
+// Given 本会话在本机、另一条在跑的会话还没定设备, When 汇总, Then 不把「还没定」当成同在本机。
+func TestListSessionsSharingRoot_AnUndecidedSessionIsNotOnThisComputer(t *testing.T) {
+	rig := newSharingRig(t)
+	rig.self("/repo")
+	undecided := liveSession(8, 80, 0, "running")
+	undecided.EngineProfileID = 0
+	rig.active(undecided)
 
 	got, err := rig.svc.ListSessionsSharingRoot(context.Background(), 7)
 

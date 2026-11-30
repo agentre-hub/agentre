@@ -666,7 +666,7 @@ type ChatSessionDetail struct {
 	// DeviceName 来自 paired_agentreds.display_name;Online 由 LastSeenAt 推算;
 	// 本机档两者都留零值(前端按空 DeviceID 走本机分支,不读它们)。
 	// Cwd 是该 session 真正的工作目录:本地 = project.path (或 AgentCwd 兜底);
-	// 远端 = project_locations.path (resolveSessionCwd 已经做完路由)。
+	// 远端 = project_locations.path (规则见 dispatch_svc.SessionCwd)。
 	DeviceID   devicefp.Carrier `json:"deviceID"`
 	DeviceName string           `json:"deviceName"`
 	Online     bool             `json:"online"`
@@ -681,7 +681,7 @@ type ChatSessionDetail struct {
 	// CwdUnavailableReason 在 Cwd 为空时给出结构化原因（R10）：Wails 边界只过
 	// Error() 字符串，没有结构化通道，前端因此没法从一个失败的 RPC 反推出"是本机
 	// 未配置路径,还是远端没配,还是自由会话压根没有 cwd"——这个字段把
-	// resolveSessionCwd 的错误分类透出来，供会话文件面板据此展示 R10 专用的
+	// sessionCwd 的错误分类透出来，供会话文件面板据此展示 R10 专用的
 	// 空态文案而不是一律笼统的"没有工作目录"。取值：""(Cwd 非空，或没有可归类的
 	// 原因) / "local-path-missing"（本机未配置路径，ProjectLocalPathMissing）/
 	// "location-missing"（远端机器未配置路径，ProjectLocationMissing）。

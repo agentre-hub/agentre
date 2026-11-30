@@ -29,15 +29,22 @@ func ctlMsg(id int64, seq int, role string, bs ...blocks.ContentBlock) *chat_ent
 	return m
 }
 
-// Given 三条会话(本机 idle、本机 running、跑在远端设备上的 waiting) When 按 status / device / limit
-// 列出 Then 只留下命中的,按最近活动顺序,agent 名与设备名带齐;agent 与项目收窄下推给仓储。
+// Given 四条会话(本机 idle、本机 running、跑在远端设备上的 waiting、还没定设备的 idle) When 按
+// status / device / limit 列出 Then 只留下命中的,按最近活动顺序,agent 名与设备名带齐;agent 与项目收窄下推给仓储。
 func TestCtlList_FiltersStatusDeviceAndLimit(t *testing.T) {
 	setup := func(t *testing.T) (*chatMocks, *[]chat_repo.SessionIndexFilter) {
 		m := setupChatTest(t)
+		pairChatTestDevices(t, 9)
 		var seen []chat_repo.SessionIndexFilter
-		remote := ctlSession(3, "c3", "waiting", 7)
-		remote.ExecDeviceID = 9
-		all := []*chat_entity.Session{ctlSession(1, "c1", "idle", 7), ctlSession(2, "c2", "running", 7), remote}
+		pinned := func(sess *chat_entity.Session) *chat_entity.Session {
+			sess.EngineProfileID = 31
+			return sess
+		}
+		remote := pinned(ctlSession(3, "c3", "waiting", 7))
+		remote.ExecDeviceID, remote.ExecDeviceFingerprint = 5, "sha256:device-9" // 重新配对之前的行号
+		all := []*chat_entity.Session{
+			pinned(ctlSession(1, "c1", "idle", 7)), pinned(ctlSession(2, "c2", "running", 7)), remote, ctlSession(4, "c4", "idle", 7),
+		}
 		m.session.EXPECT().ListIndexPaged(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 			DoAndReturn(func(_ any, f chat_repo.SessionIndexFilter, offset, _ int) ([]*chat_entity.Session, error) {
 				seen = append(seen, f)
@@ -67,14 +74,32 @@ func TestCtlList_FiltersStatusDeviceAndLimit(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, got, 2)
 		assert.Equal(t, []string{"c1", "c2"}, []string{got[0].ConversationID, got[1].ConversationID})
+		assert.Equal(t, chat_svc.CtlLocalDevice, got[0].Device)
+		assert.True(t, got[0].Pinned)
 	})
-	t.Run("device name of a remote device", func(t *testing.T) {
+	t.Run("a remote device, matched by its fingerprint and not by an old row", func(t *testing.T) {
 		m, _ := setup(t)
-		got, err := ctlConversations(t, m).ListCtlConversations(m.ctx, chat_svc.CtlListFilter{Device: "device #9"})
+		got, err := ctlConversations(t, m).ListCtlConversations(m.ctx, chat_svc.CtlListFilter{Device: "sha256:device-9"})
 		require.NoError(t, err)
 		require.Len(t, got, 1)
 		assert.Equal(t, "c3", got[0].ConversationID)
-		assert.Equal(t, "device #9", got[0].Device)
+		assert.Equal(t, "sha256:device-9", got[0].Device, "a device without a name shows its fingerprint")
+	})
+	t.Run("a session not on any device yet is listed as such, and no --device selects it", func(t *testing.T) {
+		m, _ := setup(t)
+		got, err := ctlConversations(t, m).ListCtlConversations(m.ctx, chat_svc.CtlListFilter{})
+		require.NoError(t, err)
+		require.Len(t, got, 4)
+		assert.Equal(t, "c4", got[3].ConversationID)
+		assert.Equal(t, chat_svc.CtlDeviceUndecided, got[3].Device)
+		assert.False(t, got[3].Pinned)
+		for _, want := range []string{"this desktop", chat_svc.CtlDeviceUndecided} {
+			got, err = ctlConversations(t, m).ListCtlConversations(m.ctx, chat_svc.CtlListFilter{Device: want})
+			require.NoError(t, err)
+			for _, c := range got {
+				assert.NotEqual(t, "c4", c.ConversationID, "--device %q", want)
+			}
+		}
 	})
 	t.Run("limit and agent / project push down", func(t *testing.T) {
 		m, seen := setup(t)

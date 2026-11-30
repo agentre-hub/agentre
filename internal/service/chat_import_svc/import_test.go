@@ -3,6 +3,7 @@ package chat_import_svc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -19,6 +20,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 const (
@@ -476,40 +480,101 @@ func TestImport_UnknownRequestIDIsNotAnError(t *testing.T) {
 	assert.False(t, resp.Canceled)
 }
 
-// TestImport_PinsExecDeviceWhenResumable 钉住 spec「续跑」:目录存在时,导入的会话
-// 写入 provider_session_id **与执行设备** —— 从另一台机器导进来的会话,下一轮要回到
-// 那台机器上跑;记成本机就等于拿着一个本机根本没有的 provider session id 去 resume。
-func TestImport_PinsExecDeviceWhenResumable(t *testing.T) {
+// importFromDevice5 导入一条来自 5 号配对设备、可续跑的转录；paired 是那一刻本机的配对设备。
+// 交回落库的会话（没走到建行时为 nil）。
+func importFromDevice5(t *testing.T, paired []*remote_device_svc.DeviceView, listErr error) (*repoMocks, *chat_entity.Session, error) {
+	t.Helper()
 	m := withMocks(t, testCwd)
 	claudeAgentAndBackend(m)
-	tr := twoTurnTranscript()
-	installSource(t, &fakeSource{backend: agent_backend_entity.TypeClaudeCode, transcript: tr})
-	// 远端设备的读取器由 sources 解析器给出:这里只关心落库那一列,读取器仍用 fake。
-	m.svc.sources = func(_ context.Context, _ int64) ([]transcriptimport.Source, error) {
+	installSource(t, &fakeSource{backend: agent_backend_entity.TypeClaudeCode, transcript: twoTurnTranscript()})
+	// 远端设备的读取器由 sources 解析器给出:这里只关心落库的设备,读取器仍用 fake。
+	m.svc.sources = func(context.Context, int64) ([]transcriptimport.Source, error) {
 		return transcriptimport.Sources(), nil
 	}
-	ctx := context.Background()
+	rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(gomock.NewController(t))
+	rds.EXPECT().List(gomock.Any()).Return(paired, listErr).AnyTimes()
+	// Get 不看状态,已移除的设备也查得到:它答得出不代表还配着。
+	rds.EXPECT().Get(gomock.Any(), int64(5)).
+		Return(&remote_device_svc.DeviceView{ID: 5, DaemonFingerprint: "sha256:box-5"}, nil).AnyTimes()
+	prev := remote_device_svc.Default()
+	remote_device_svc.SetDefault(rds)
+	t.Cleanup(func() { remote_device_svc.SetDefault(prev) })
 
-	m.session.EXPECT().ListIDsByProviderSessions(gomock.Any(), []string{testSession}).
-		Return(map[string]int64{}, nil)
+	m.session.EXPECT().ListIDsByProviderSessions(gomock.Any(), []string{testSession}).Return(map[string]int64{}, nil)
 	var created *chat_entity.Session
-	m.session.EXPECT().Create(gomock.Any(), gomock.Any()).
-		DoAndReturn(func(_ context.Context, s *chat_entity.Session) error {
-			created = s
-			s.ID = 55
-			return nil
-		})
-	m.message.EXPECT().Create(gomock.Any(), gomock.Any()).AnyTimes().Return(nil)
-	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
+	m.session.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, s *chat_entity.Session) error {
+		cp := *s
+		created = &cp
+		s.ID = 55
+		return nil
+	}).AnyTimes()
+	m.message.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 
 	req := importReq()
 	req.DeviceID = 5
-	resp, err := m.svc.Import(ctx, req, nil)
+	_, err := m.svc.Import(context.Background(), req, nil)
+	return m, created, err
+}
+
+// Given 从一台配对设备导入可续跑的会话，Then 它的 provider 会话、配对行号与设备指纹在建行时一起
+// 写入 —— 那条 provider 会话只存在于那台机器上，设备由指纹认定；还没有引擎配置，即还没钉住。
+func TestImport_GivenAPairedDevice_ThenSavesTheRowIDAndTheFingerprintTogether(t *testing.T) {
+	_, created, err := importFromDevice5(t, []*remote_device_svc.DeviceView{
+		{ID: 4, DaemonFingerprint: "sha256:box-4"}, {ID: 5, DaemonFingerprint: "sha256:box-5"},
+	}, nil)
 	require.NoError(t, err)
-	assert.False(t, resp.ReadOnly)
 	require.NotNil(t, created)
 	assert.Equal(t, testSession, created.ProviderSessionID)
-	assert.Equal(t, int64(5), created.ExecDeviceID, "执行设备要跟着转录来的那台机器")
+	assert.Equal(t, int64(5), created.ExecDeviceID)
+	assert.Equal(t, devicefp.Carrier("sha256:box-5"), created.ExecDeviceFingerprint)
+	assert.Zero(t, created.EngineProfileID, "第一轮之前不钉住")
+}
+
+// Given 那台设备认不出来（已移除、没有指纹、配对表读不出），Then 导入失败，什么都不写 ——
+// 只写行号会让会话之后派发到别的设备上。
+func TestImport_GivenTheDeviceCannotBeResolved_ThenNothingIsWritten(t *testing.T) {
+	for name, c := range map[string]struct {
+		paired  []*remote_device_svc.DeviceView
+		listErr error
+		want    int
+	}{
+		"removed while importing": {paired: []*remote_device_svc.DeviceView{{ID: 4, DaemonFingerprint: "sha256:box-4"}}, want: code.RemoteDeviceNotFound},
+		"no fingerprint":          {paired: []*remote_device_svc.DeviceView{nil, {ID: 5}}, want: code.RemoteDeviceNotFound},
+		"lookup failed":           {listErr: errors.New("database is locked"), want: code.OperationFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, created, err := importFromDevice5(t, c.paired, c.listErr)
+			requireImportCode(t, err, c.want)
+			assert.Nil(t, created)
+			assert.Zero(t, m.tx.ran, "连事务都不开")
+		})
+	}
+}
+
+// Given 导入本机的会话，Then 不查配对设备、也不写设备列：它的 provider 会话与目录就在本机。
+func TestImport_GivenALocalTranscript_ThenNoDeviceIsLookedUpOrSaved(t *testing.T) {
+	m := withMocks(t, testCwd)
+	claudeAgentAndBackend(m)
+	installSource(t, &fakeSource{backend: agent_backend_entity.TypeClaudeCode, transcript: twoTurnTranscript()})
+	prev := remote_device_svc.Default()
+	remote_device_svc.SetDefault(mock_remote_device_svc.NewMockRemoteDeviceSvc(gomock.NewController(t)))
+	t.Cleanup(func() { remote_device_svc.SetDefault(prev) })
+	m.session.EXPECT().ListIDsByProviderSessions(gomock.Any(), []string{testSession}).Return(map[string]int64{}, nil)
+	var created chat_entity.Session
+	m.session.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, s *chat_entity.Session) error {
+		created = *s
+		return nil
+	})
+	m.message.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
+
+	_, err := m.svc.Import(context.Background(), importReq(), nil)
+	require.NoError(t, err)
+	assert.Equal(t, testSession, created.ProviderSessionID)
+	assert.Equal(t, testCwd, created.Cwd)
+	assert.Zero(t, created.ExecDeviceID)
+	assert.Empty(t, created.ExecDeviceFingerprint)
 }
 
 // TestImport_AdoptsPickedCwd 钉死 spec「续跑」里那条出口:目录不存在时降级为只读,

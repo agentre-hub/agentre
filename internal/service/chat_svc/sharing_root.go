@@ -11,6 +11,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
+	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/internal/service/workspace_fs_svc"
 )
 
@@ -64,9 +65,18 @@ func (s *chatSvc) ListSessionsSharingRoot(ctx context.Context, sessionID int64) 
 		return nil, err
 	}
 	out := []*SharingRootSession{}
+	if len(candidates) == 0 {
+		return out, nil
+	}
+	place, err := sessionPlace(ctx, self)
+	if err != nil {
+		return nil, err
+	}
+	selfFP := dispatch_svc.SelfOnce()
 	var selfFiles map[string]struct{} // 惰性:没有同根的会话时不读转录
 	for _, other := range candidates {
-		if other.ExecDeviceID != self.ExecDeviceID {
+		// 逐行只看记着的设备，不派发；在跑的会话都已经钉住，还没定设备的不算在同一台上。
+		if device, decided := dispatch_svc.ReadRecordedPlace(other, selfFP).Device(); !decided || device != place.Device {
 			continue
 		}
 		roots, err := s.workRootsPort().WorkRoots(ctx, other.ID)

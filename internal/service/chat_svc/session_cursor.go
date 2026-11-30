@@ -30,7 +30,7 @@ func (sessionCursorPort) LoadCursor(ctx context.Context, sessionID int64, daemon
 		return 0, false, nil
 	}
 	if !sess.CursorValidFor(daemonFingerprint) {
-		if sess.RanOnDaemon() {
+		if sess.ExecDeviceFingerprint != "" {
 			logger.Ctx(ctx).Warn("chat_svc.LoadCursor: daemon instance changed, cursor invalidated",
 				zap.Int64("sessionId", sessionID),
 				zap.String("recordedDaemon", string(sess.ExecDeviceFingerprint)),

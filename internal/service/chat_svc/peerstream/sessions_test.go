@@ -175,20 +175,25 @@ func TestListPeerSessions_GivenRemoteExecutedSession_ThenCarriesExecutorFingerpr
 	deps.session.EXPECT().ListIndexPaged(ctx, peerListFilter(""), 0, math.MaxInt).
 		Return([]*chat_entity.Session{
 			{ID: 41, ConversationID: convID(41), AgentID: 7, Title: "Remote", AgentStatus: "idle", Status: consts.ACTIVE,
-				ExecDeviceID: 9, ExecDeviceFingerprint: devicefp.Carrier("sha256:agentred-9")},
+				EngineProfileID: 11, ExecDeviceID: 9, ExecDeviceFingerprint: devicefp.Carrier("sha256:agentred-9")},
 			{ID: 42, ConversationID: convID(42), AgentID: 7, Title: "Local", AgentStatus: "idle", Status: consts.ACTIVE},
-			// A stale fingerprint without an executor device must not leak out.
-			{ID: 43, ConversationID: convID(43), AgentID: 7, Title: "Stale", AgentStatus: "idle", Status: consts.ACTIVE,
-				ExecDeviceFingerprint: devicefp.Carrier("sha256:stale")},
+			// Imported from an agentred but never run there: no device executes it yet.
+			{ID: 43, ConversationID: convID(43), AgentID: 7, Title: "Imported", AgentStatus: "idle", Status: consts.ACTIVE,
+				ExecDeviceID: 9, ExecDeviceFingerprint: devicefp.Carrier("sha256:agentred-9")},
+			// Pinned to a device that is no longer paired here: that device still executed it.
+			{ID: 44, ConversationID: convID(44), AgentID: 7, Title: "Unpaired", AgentStatus: "idle", Status: consts.ACTIVE,
+				EngineProfileID: 11, ExecDeviceFingerprint: devicefp.Carrier("sha256:unpaired")},
 		}, nil)
+	deps.engine.EXPECT().FindAnyStatus(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
 	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{})
 	require.NoError(t, err)
-	require.Len(t, got.Sessions, 3)
+	require.Len(t, got.Sessions, 4)
 	assert.Equal(t, devicefp.Carrier("sha256:agentred-9"), got.Sessions[0].CarrierFingerprint)
 	assert.Empty(t, got.Sessions[1].CarrierFingerprint)
 	assert.Empty(t, got.Sessions[2].CarrierFingerprint)
+	assert.Equal(t, devicefp.Carrier("sha256:unpaired"), got.Sessions[3].CarrierFingerprint)
 }
 
 // Given 一条已钉住引擎配置的会话（钉住的那份已被删）与一条还没钉的，When 账号对端要会话清单，

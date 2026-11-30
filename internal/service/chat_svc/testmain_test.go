@@ -7,9 +7,13 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/device_pref_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
+	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
@@ -73,6 +77,44 @@ func (fixtureDispatch) ValidateManual(context.Context, *dispatch_svc.PlanRequest
 func (f fixtureDispatch) Availability(ctx context.Context, agentID int64) (*dispatch_svc.Plan, error) {
 	return f.Plan(ctx, &dispatch_svc.PlanRequest{AgentID: agentID})
 }
+
+func (f fixtureDispatch) SessionPlace(ctx context.Context, sess *chat_entity.Session) (*dispatch_svc.SessionPlace, error) {
+	return fixturePlaces(f.Plan).SessionPlace(ctx, sess)
+}
+
+func (f fixtureDispatch) SessionCwd(ctx context.Context, sess *chat_entity.Session, device devicefp.Carrier) (string, error) {
+	return fixturePlaces(f.Plan).SessionCwd(ctx, sess, device)
+}
+
+// fixturePlaces 是生产那份会话位置规则（dispatch_svc.SessionPlaces），只换掉派发与本机目录的来源。
+func fixturePlaces(plan func(context.Context, *dispatch_svc.PlanRequest) (*dispatch_svc.Plan, error)) dispatch_svc.SessionPlaces {
+	return dispatch_svc.SessionPlaces{Self: dispatch_svc.SelfOnce(), Plan: plan, Projects: fixtureProjects{}}
+}
+
+// fixtureProjects 从用例注册的仓储读项目路径，本机目录由 RegisterCwdResolver 指定。
+type fixtureProjects struct{ dispatch_svc.Projects }
+
+func (fixtureProjects) Locations(ctx context.Context, projectID int64) ([]*project_location_entity.ProjectLocation, error) {
+	return project_location_repo.ProjectLocation().ListByProject(ctx, projectID)
+}
+
+func (fixtureProjects) SelfCwd(ctx context.Context, sess *chat_entity.Session) (string, error) {
+	if fixtureCwd != nil {
+		return fixtureCwd(ctx, sess)
+	}
+	return agentruntime.AgentCwd(sess.AgentID)
+}
+
+// CwdResolver 是本机会话工作目录的来源（生产里是 project_svc，由 bootstrap 交给 dispatch_svc）。
+type CwdResolver func(ctx context.Context, sess *chat_entity.Session) (string, error)
+
+var fixtureCwd CwdResolver
+
+// RegisterCwdResolver 指定本机目录的来源；nil 时用 Agent 默认目录。
+func RegisterCwdResolver(fn CwdResolver) { fixtureCwd = fn }
+
+// CurrentCwdResolver 供用例保存并还原。
+func CurrentCwdResolver() CwdResolver { return fixtureCwd }
 
 func (fixtureDispatch) Plan(_ context.Context, req *dispatch_svc.PlanRequest) (*dispatch_svc.Plan, error) {
 	device := fixtureDevices[req.EngineProfileID]

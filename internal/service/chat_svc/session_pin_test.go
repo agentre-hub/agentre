@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -157,10 +158,12 @@ type sessionPinEnv struct {
 	// created 是每次建行那一刻的会话实体；pinned 是走到 PinSession 的写入（含失败的）。
 	created []chat_entity.Session
 	pinned  []chat_repo.SessionPin
-	// execWrites 是 UpdateExecDaemon 写过的设备；borrowed 是每次借远端连接那一刻库里的行。
-	execWrites []devicefp.Carrier
-	borrowed   []chat_entity.Session
-	deleted    int
+	// execWrites 是 UpdateExecDaemon 真正写进行里的设备，execAttempts 是走到它的次数（含按条件没写
+	// 的）；borrowed 是每次借远端连接那一刻库里的行。
+	execWrites   []devicefp.Carrier
+	execAttempts int
+	borrowed     []chat_entity.Session
+	deleted      int
 	// latest 是最近一条 assistant 消息。
 	latest *chat_entity.Message
 	events []string
@@ -307,10 +310,14 @@ func (env *sessionPinEnv) stubSessions() {
 		func(_ context.Context, id, deviceID int64, fp devicefp.Carrier) error {
 			env.mu.Lock()
 			defer env.mu.Unlock()
-			env.execWrites = append(env.execWrites, fp)
-			if row := env.rows[id]; row != nil {
-				row.ExecDeviceID, row.ExecDeviceFingerprint = deviceID, fp
+			env.execAttempts++
+			// 与仓储同一条规则：没钉住的不动，已钉住的只在同一台设备上更新。
+			row := env.rows[id]
+			if row == nil || row.EngineProfileID <= 0 || (row.ExecDeviceID != deviceID && row.ExecDeviceFingerprint != fp) {
+				return nil
 			}
+			row.ExecDeviceID, row.ExecDeviceFingerprint = deviceID, fp
+			env.execWrites = append(env.execWrites, fp)
 			return nil
 		}).AnyTimes()
 	repo.SaveMemorySnapshot(gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil).AnyTimes()
@@ -375,7 +382,25 @@ func (env *sessionPinEnv) stubMessages() {
 	}).AnyTimes()
 }
 
-// unpinned 摆一条还没钉住的空闲会话 900（导入的会话也是这个形态：有 cwd 与 provider 会话、没有钉住）。
+// dispatched 摆一条还没跑过、也没记着任何只存在于某台机器上的东西的会话 900：第一轮在哪由派发定。
+func (env *sessionPinEnv) dispatched() *chat_entity.Session {
+	sess := env.unpinned()
+	env.mu.Lock()
+	defer env.mu.Unlock()
+	sess.Cwd, sess.ProviderSessionID = "", ""
+	return sess
+}
+
+// importedFrom 摆一条从 device 导入、还没钉住的会话 900；rowID 是导入那一刻的配对行号。
+func (env *sessionPinEnv) importedFrom(device devicefp.Carrier, rowID int64) *chat_entity.Session {
+	sess := env.unpinned()
+	env.mu.Lock()
+	defer env.mu.Unlock()
+	sess.ExecDeviceID, sess.ExecDeviceFingerprint = rowID, device
+	return sess
+}
+
+// unpinned 摆一条从本机导入、还没钉住的空闲会话 900（有 cwd 与 provider 会话，它们就在本机）。
 func (env *sessionPinEnv) unpinned() *chat_entity.Session {
 	env.mu.Lock()
 	defer env.mu.Unlock()
@@ -562,25 +587,36 @@ func TestFirstTurn_GivenARemoteDevice_ThenThePinIsSavedBeforeAnyConnectionIsBorr
 		if entry.name == "Compact" || entry.name == "RunPeerSession" {
 			continue // 这两个入口先看远端能不能跑（借连接但不动会话行），见下面的专门用例。
 		}
-		t.Run(entry.name, func(t *testing.T) {
-			env := entry.setup(t)
-			before := *env.unpinned()
-			fp := env.remoteDevice()
-			env.pinErrs = []error{errPinWrite}
-
-			requirePinFailed(t, entry.start(env))
-			env.requireNothingLeft(before)
-
-			_ = entry.start(env) // 那台设备拨不通，这一次的结果不是这里要看的
-			env.wait()
-			want := chat_repo.SessionPin{EngineProfileID: 31, ExecDeviceID: 7, ExecDeviceFingerprint: fp}
-			require.Equal(t, []chat_repo.SessionPin{want, want}, env.pinsWritten(), "失败一次、成功一次")
-			require.NotEmpty(t, env.borrowed)
-			for _, row := range env.borrowed {
-				assert.Equal(t, int64(31), row.EngineProfileID, "借连接时引擎配置已经钉住")
-				assert.Equal(t, fp, row.ExecDeviceFingerprint, "借连接时设备已经钉住")
+		for _, imported := range []bool{false, true} {
+			if entry.codex && !imported {
+				continue // 目标要有 provider 会话：没跑过的会话里只有导入的才有。
 			}
-		})
+			t.Run(fmt.Sprintf("%s/imported=%v", entry.name, imported), func(t *testing.T) {
+				env := entry.setup(t)
+				fp := env.remoteDevice()
+				var before chat_entity.Session
+				if imported {
+					env.dispatch.plan = chosenOn("", true) // 派发此刻选本机，也不换设备
+					before = *env.importedFrom(fp, 5)      // 行号是重新配对之前的
+				} else {
+					before = *env.dispatched()
+				}
+				env.pinErrs = []error{errPinWrite}
+
+				requirePinFailed(t, entry.start(env))
+				env.requireNothingLeft(before)
+
+				_ = entry.start(env) // 那台设备拨不通，这一次的结果不是这里要看的
+				env.wait()
+				want := chat_repo.SessionPin{EngineProfileID: 31, ExecDeviceID: 7, ExecDeviceFingerprint: fp}
+				require.Equal(t, []chat_repo.SessionPin{want, want}, env.pinsWritten(), "失败一次、成功一次")
+				require.NotEmpty(t, env.borrowed)
+				for _, row := range env.borrowed {
+					assert.Equal(t, int64(31), row.EngineProfileID, "借连接时引擎配置已经钉住")
+					assert.Equal(t, fp, row.ExecDeviceFingerprint, "借连接时设备已经钉住")
+				}
+			})
+		}
 	}
 }
 
@@ -588,7 +624,7 @@ func TestFirstTurn_GivenARemoteDevice_ThenThePinIsSavedBeforeAnyConnectionIsBorr
 // 的错误、什么都不写；配对表恢复后再来一次，行号是对的。
 func TestFirstTurn_GivenThePairedDeviceLookupFails_ThenNothingIsPinned(t *testing.T) {
 	env := setupSessionPinEnv(t)
-	before := *env.unpinned()
+	before := *env.dispatched()
 	fp := env.pairedLookupFails(1)
 
 	_, err := env.svc.Send(env.ctx, &SendRequest{SessionID: 900, Text: "hi"})
@@ -846,7 +882,7 @@ func TestRemotePreflight_GivenAnUnpinnedSession_ThenTheCheckDoesNotWriteTheDevic
 		}
 		t.Run(entry.name, func(t *testing.T) {
 			env := entry.setup(t)
-			before := *env.unpinned()
+			before := *env.dispatched()
 			client := newRecordingDaemonClient()
 			client.expect(wire.MethodCapabilities, func(_, result any) error {
 				*(result.(*wire.CapabilitiesResult)) = wire.CapabilitiesResult{Capabilities: env.rt.Capabilities()}
@@ -857,6 +893,7 @@ func TestRemotePreflight_GivenAnUnpinnedSession_ThenTheCheckDoesNotWriteTheDevic
 
 			requirePinFailed(t, entry.start(env))
 			env.wait()
+			assert.Positive(t, client.count(wire.MethodCapabilities), "确实去看了那台设备")
 			assert.Equal(t, before, *env.row(900))
 			assert.Empty(t, env.execWrites)
 			assert.Empty(t, env.messages)
@@ -978,7 +1015,7 @@ func TestPinCtlDispatch_GivenTheWriteFails_ThenARetryPinsAndSendRunsOnIt(t *test
 // 上没有只写一半的钉住。
 func TestApplyCtlOverrides_GivenAnUnpinnedRemoteSession_ThenNoDeviceIsWrittenBeforeThePin(t *testing.T) {
 	env := setupSessionPinEnv(t)
-	before := *env.unpinned()
+	before := *env.dispatched()
 	before.PermissionMode = "plan"
 	env.daemon(newRecordingDaemonClient())
 	env.pinErrs = []error{errPinWrite}
@@ -1024,4 +1061,127 @@ func TestGoal_GivenAnUnpinnedSession_ThenGetAndClearDoNotPin(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, env.pinsWritten())
 	assert.Zero(t, env.row(900).EngineProfileID)
+}
+
+// Given 还没钉住、下一轮在一台拨得通的远端设备上的会话，When 停止、插话、撤回插话、读目标或清目标
+// 为它借了那台设备的连接，Then 钉住的三列一字不变：没有记着设备的不写设备（只有设备、没有引擎
+// 配置就是只钉一半，之后的第一轮再也派发不到别处），从那台设备导入的也不改行号。
+func TestRemoteControl_GivenAnUnpinnedSession_ThenNothingIsWritten(t *testing.T) {
+	ops := []struct {
+		name string
+		// imported：从那台设备导入的会话（有 provider 会话），配对行号是导入时的旧行号。
+		imported, codex, running bool
+		run                      func(env *sessionPinEnv)
+	}{
+		{name: "Stop", running: true, run: func(env *sessionPinEnv) {
+			_, _ = env.svc.Stop(env.ctx, &StopRequest{SessionID: 900})
+		}},
+		{name: "Enqueue", run: func(env *sessionPinEnv) {
+			_, _ = env.svc.Enqueue(env.ctx, &EnqueueRequest{SessionID: 900, Text: "more"})
+		}},
+		{name: "CancelQueued", run: func(env *sessionPinEnv) {
+			_, _ = env.svc.CancelQueued(env.ctx, &CancelQueuedRequest{SessionID: 900, QueuedID: "q-1"})
+		}},
+		{name: "GetGoal", imported: true, codex: true, run: func(env *sessionPinEnv) {
+			_, _ = env.svc.GetGoal(env.ctx, &GoalRequest{SessionID: 900})
+		}},
+		{name: "ClearGoal", imported: true, codex: true, run: func(env *sessionPinEnv) {
+			_, _ = env.svc.ClearGoal(env.ctx, &ClearGoalRequest{SessionID: 900})
+		}},
+	}
+	for _, op := range ops {
+		t.Run(op.name, func(t *testing.T) {
+			env := turnEntry{codex: op.codex}.setup(t)
+			fp := env.daemon(newRecordingDaemonClient())
+			var sess *chat_entity.Session
+			if op.imported {
+				sess = env.importedFrom(fp, 5)
+			} else {
+				sess = env.dispatched()
+			}
+			if op.running {
+				sess.AgentStatus = "running"
+			}
+			before := *sess
+
+			op.run(env) // 那边没有在跑的一轮，这里不看它的结果
+			env.wait()
+			assert.Positive(t, env.execAttempts, "这条路确实借了那台设备的连接")
+			assert.Empty(t, env.execWrites)
+			after := env.row(900)
+			assert.Equal(t, before.EngineProfileID, after.EngineProfileID)
+			assert.Equal(t, before.ExecDeviceID, after.ExecDeviceID)
+			assert.Equal(t, before.ExecDeviceFingerprint, after.ExecDeviceFingerprint)
+		})
+	}
+}
+
+// Given 从一台设备导入、还没跑过的会话，When 第一轮开始时那台设备已经不再配对，Then 仍钉在它上面
+// （没有配对行，行号 0）、不换到派发此刻选中的本机；那台设备够不着，这一轮在那里失败。
+func TestFirstTurn_GivenAnImportedSessionWhoseDeviceWasRemoved_ThenItStaysOnThatDevice(t *testing.T) {
+	env := setupSessionPinEnv(t)
+	installPairedDevice(t, env.ctrl, 8) // 只剩别的设备
+	env.dispatch.plan = chosenOn("", true)
+	gone := testDeviceFingerprint(7)
+	env.importedFrom(gone, 7)
+
+	_, err := env.svc.Send(env.ctx, &SendRequest{SessionID: 900, Text: "hi"})
+	require.NoError(t, err)
+	env.wait()
+	assert.Equal(t, []chat_repo.SessionPin{{EngineProfileID: 31, ExecDeviceFingerprint: gone}}, env.pinsWritten())
+	assert.Equal(t, gone, env.row(900).ExecDeviceFingerprint)
+	assert.Empty(t, env.rt.methods(), "没有在本机跑")
+}
+
+// Given 从本机导入、还没跑过的会话，When 派发此刻会选一台远端设备，Then 第一轮仍在本机 —— 它的
+// provider 会话与目录只在本机。
+func TestFirstTurn_GivenASessionImportedHere_ThenItStaysOnThisComputer(t *testing.T) {
+	env := setupSessionPinEnv(t)
+	env.remoteDevice()
+	env.unpinned()
+
+	_, err := env.svc.Send(env.ctx, &SendRequest{SessionID: 900, Text: "hi"})
+	require.NoError(t, err)
+	env.wait()
+	assert.Equal(t, []chat_repo.SessionPin{{EngineProfileID: 31}}, env.pinsWritten())
+	assert.Contains(t, env.rt.methods(), "Run")
+	assert.Empty(t, env.borrowed)
+}
+
+// Given 已经钉住的会话，When 为它借连接那一刻那台设备换了 daemon 实例、或重新配对成了新的行，
+// Then 照常更新；When 算出来的是另一台设备（例如并发的第一轮刚把它钉到别处），Then 不换过去。
+func TestRecordExecDaemon_GivenAPinnedSession_ThenItFollowsItsDeviceButNeverMoves(t *testing.T) {
+	for name, c := range map[string]struct {
+		deviceID int64
+		fp       devicefp.Carrier
+		wantID   int64
+		wantFP   devicefp.Carrier
+	}{
+		"new instance on the same pairing": {7, "sha256:reinstalled", 7, "sha256:reinstalled"},
+		"re-paired as a new row":           {9, "sha256:box", 9, "sha256:box"},
+		"another device":                   {8, "sha256:other", 7, "sha256:box"},
+		"no pairing row":                   {0, "sha256:other", 7, "sha256:box"},
+		"no instance identity":             {7, "", 7, "sha256:box"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := setupSessionPinEnv(t)
+			sess := env.importedFrom("sha256:box", 7)
+			sess.EngineProfileID = 31
+
+			env.svc.recordExecDaemon(env.ctx, 900, c.deviceID, c.fp)
+			assert.Equal(t, c.wantID, env.row(900).ExecDeviceID)
+			assert.Equal(t, c.wantFP, env.row(900).ExecDeviceFingerprint)
+		})
+	}
+}
+
+// Given 钉在本机的会话（没有配对行），When 没有行号的写入到来，Then 连仓储都不碰 —— 行号 0 会与
+// 「本机没有配对行」的 0 相等。
+func TestRecordExecDaemon_GivenNoPairingRow_ThenTheRepositoryIsNotCalled(t *testing.T) {
+	env := setupSessionPinEnv(t)
+	env.dispatched().EngineProfileID = 31
+
+	env.svc.recordExecDaemon(env.ctx, 900, 0, "sha256:other")
+	assert.Zero(t, env.execAttempts)
+	assert.Empty(t, env.row(900).ExecDeviceFingerprint)
 }

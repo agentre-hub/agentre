@@ -13,7 +13,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
-	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
 )
 
@@ -81,9 +80,13 @@ func (s *chatSvc) AnswerUserQuestion(ctx context.Context, req *AnswerUserQuestio
 	}
 
 	sess, err := chat_repo.Session().Find(ctx, req.SessionID)
-	if err != nil || sess == nil {
+	if err != nil {
+		return nil, operationFailedWithCause(ctx, err,
+			zap.Int64("sessionId", req.SessionID), zap.String("requestId", req.RequestID))
+	}
+	if sess == nil {
 		logger.Ctx(ctx).Warn("chat_svc.AnswerUserQuestion: session not found",
-			zap.Int64("sessionId", req.SessionID), zap.String("requestId", req.RequestID), zap.Error(err))
+			zap.Int64("sessionId", req.SessionID), zap.String("requestId", req.RequestID))
 		return nil, i18n.NewError(ctx, code.ChatSessionNotFound)
 	}
 
@@ -95,7 +98,7 @@ func (s *chatSvc) AnswerUserQuestion(ctx context.Context, req *AnswerUserQuestio
 	}
 	// 会话钉住的引擎配置与设备（决策 10）—— 正在等待应答的这一轮已经跑在那里,答案必须
 	// 投回同一个 runner,不能按成员当前生效的配置重新解析（那可能已经换成别的了）。
-	be, err := sessionengine.ForSession(ctx, sess, a)
+	be, err := sessionExecBackend(ctx, sess, a)
 	if err != nil {
 		logger.Ctx(ctx).Warn("chat_svc.AnswerUserQuestion: session backend unresolved",
 			zap.Int64("sessionId", req.SessionID), zap.String("requestId", req.RequestID), zap.Error(err))
@@ -111,7 +114,7 @@ func (s *chatSvc) AnswerUserQuestion(ctx context.Context, req *AnswerUserQuestio
 	if err != nil {
 		logger.Ctx(ctx).Warn("chat_svc.AnswerUserQuestion: selectRunner failed",
 			zap.Int64("sessionId", req.SessionID), zap.String("requestId", req.RequestID), zap.Error(err))
-		return nil, i18n.NewError(ctx, code.AgentBackendTypeUnsupported)
+		return nil, runnerUnavailable(ctx, err)
 	}
 	sink, ok := runner.(agentruntime.AskAnswerSink)
 	if !ok {

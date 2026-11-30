@@ -28,9 +28,9 @@ import (
 type Host interface {
 	// ConnPool 返回当前生效的 daemon 连接池(测试注入点留在宿主侧)。
 	ConnPool() remote_device_svc.ConnPool
-	// PairedDeviceID 把 backend 持久化的 DeviceID(指纹或历史数值行 ID)解析成本机
-	// paired_agentreds 的行 ID;解析不出 → (0,false),调用方报「不可派发」。
-	PairedDeviceID(ctx context.Context, deviceRef devicefp.Carrier) (int64, bool)
+	// PairedDeviceID 把设备指纹解析成本机 paired_agentreds 的行 ID;没配对 → ErrInvalidDevice,
+	// 配对表读不出来 → 读取错误(不当成没配对)。
+	PairedDeviceID(ctx context.Context, deviceRef devicefp.Carrier) (int64, error)
 	// DaemonFingerprint 取该设备此刻的 daemon 实例标识;取不到返回空串。
 	DaemonFingerprint(ctx context.Context, deviceID int64) devicefp.Carrier
 	// RecordExecDaemon 把「这条会话跑在哪台 daemon 的哪个实例上」落库。
@@ -96,9 +96,9 @@ func (p *Pool) Borrow(
 func (p *Pool) BorrowForTurn(
 	ctx context.Context, deviceRef devicefp.Carrier, sessionID int64,
 ) (*remote.Runtime, func(), error) {
-	deviceID, ok := p.host.PairedDeviceID(ctx, deviceRef)
-	if !ok {
-		return nil, func() {}, ErrInvalidDevice
+	deviceID, err := p.host.PairedDeviceID(ctx, deviceRef)
+	if err != nil {
+		return nil, func() {}, err
 	}
 	generation := &Generation{}
 	rt, err := p.borrowOwned(ctx, deviceRef, sessionID, generation)
@@ -116,9 +116,9 @@ func (p *Pool) BorrowForTurn(
 // 没有自己的会话键,借用同一个会话键会顶掉那一轮自己的引用。键取负数,不会与会话 ID 相撞;
 // 也不写 RecordExecDaemon:这不是一次会话的执行位置。
 func (p *Pool) Hold(ctx context.Context, deviceRef devicefp.Carrier) (*remote.Runtime, func(), error) {
-	deviceID, ok := p.host.PairedDeviceID(ctx, deviceRef)
-	if !ok {
-		return nil, func() {}, ErrInvalidDevice
+	deviceID, err := p.host.PairedDeviceID(ctx, deviceRef)
+	if err != nil {
+		return nil, func() {}, err
 	}
 	key := p.holdSeq.Add(-1)
 	generation := &Generation{}
@@ -133,9 +133,9 @@ func (p *Pool) Hold(ctx context.Context, deviceRef devicefp.Carrier) (*remote.Ru
 func (p *Pool) borrowOwned(
 	ctx context.Context, deviceRef devicefp.Carrier, sessionID int64, generation *Generation,
 ) (*remote.Runtime, error) {
-	deviceID, ok := p.host.PairedDeviceID(ctx, deviceRef)
-	if !ok {
-		return nil, ErrInvalidDevice
+	deviceID, err := p.host.PairedDeviceID(ctx, deviceRef)
+	if err != nil {
+		return nil, err
 	}
 	rt, fp, err := p.ForDevice(ctx, deviceID, []int64{sessionID}, generation)
 	if err != nil {

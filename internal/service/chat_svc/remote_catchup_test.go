@@ -24,6 +24,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // scriptedDaemonClient 是一条可脚本化的 daemon 连接:按 method 应答,并记下调用顺序。
@@ -115,6 +116,8 @@ func TestCatchUpRemoteSessions_ConnectsByExecDeviceAndRunsThreeSteps(t *testing.
 	pool.EXPECT().Borrow(gomock.Any(), deviceID).Return(lease, nil).Times(1)
 
 	rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
+	// 本机指纹每读一次都要进系统钥匙串：一台设备上不论多少条会话最多读一次。
+	rds.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).MaxTimes(1)
 	rds.EXPECT().Get(gomock.Any(), deviceID).
 		Return(&remote_device_svc.DeviceView{ID: deviceID, DaemonFingerprint: fp}, nil).AnyTimes()
 	// 补齐三步的第一步是 session.list;这台答得出来,于是补齐照常进行。
@@ -123,8 +126,8 @@ func TestCatchUpRemoteSessions_ConnectsByExecDeviceAndRunsThreeSteps(t *testing.
 	t.Cleanup(func() { remote_device_svc.SetDefault(prevSvc) })
 
 	rows := []*chat_entity.Session{
-		{ID: behind, ConversationID: execConvID(behind), AgentID: 9, Status: consts.ACTIVE, ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 17},
-		{ID: caughtUp, ConversationID: execConvID(caughtUp), AgentID: 9, Status: consts.ACTIVE, ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5},
+		{ID: behind, ConversationID: execConvID(behind), AgentID: 9, Status: consts.ACTIVE, EngineProfileID: 3, ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 17},
+		{ID: caughtUp, ConversationID: execConvID(caughtUp), AgentID: 9, Status: consts.ACTIVE, EngineProfileID: 3, ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5},
 	}
 	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
 	sessRepo.EXPECT().ListRemoteExecSessions(gomock.Any()).Return(rows, nil)
@@ -143,7 +146,7 @@ func TestCatchUpRemoteSessions_ConnectsByExecDeviceAndRunsThreeSteps(t *testing.
 		Return(&agent_entity.Agent{ID: 9, EngineProfileID: 3}, nil).AnyTimes()
 	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
 	// 会话行上的 exec_device_fingerprint 就是它落在的那台设备;引擎配置是成员生效的那份。
-	profiles.EXPECT().Find(gomock.Any(), int64(3)).Return(&agent_backend_entity.EngineProfile{
+	profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(3)).Return(&agent_backend_entity.EngineProfile{
 		ID: 3, Type: string(agent_backend_entity.TypeClaudeCode),
 	}, nil).AnyTimes()
 
@@ -224,6 +227,8 @@ func TestCatchUpRemoteSessions_OnlyFailsSessionsTheDaemonIsNotRunning(t *testing
 	pool.EXPECT().Borrow(gomock.Any(), deviceID).Return(lease, nil).Times(1)
 
 	rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
+	// 本机指纹每读一次都要进系统钥匙串：一台设备上不论多少条会话最多读一次。
+	rds.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).MaxTimes(1)
 	rds.EXPECT().Get(gomock.Any(), deviceID).
 		Return(&remote_device_svc.DeviceView{ID: deviceID, DaemonFingerprint: fp}, nil).AnyTimes()
 	prevSvc := remote_device_svc.Default()
@@ -232,9 +237,9 @@ func TestCatchUpRemoteSessions_OnlyFailsSessionsTheDaemonIsNotRunning(t *testing
 
 	rows := []*chat_entity.Session{
 		{ID: stillRun, ConversationID: execConvID(stillRun), AgentID: 9, AgentStatus: "running", Status: consts.ACTIVE,
-			ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5},
+			EngineProfileID: 3, ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5},
 		{ID: longDone, ConversationID: execConvID(longDone), AgentID: 9, AgentStatus: "running", Status: consts.ACTIVE,
-			ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5},
+			EngineProfileID: 3, ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5},
 	}
 	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
 	sessRepo.EXPECT().ListRemoteExecSessions(gomock.Any()).Return(rows, nil)
@@ -249,7 +254,7 @@ func TestCatchUpRemoteSessions_OnlyFailsSessionsTheDaemonIsNotRunning(t *testing
 		Return(&agent_entity.Agent{ID: 9, EngineProfileID: 3}, nil).AnyTimes()
 	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
 	// 会话行上的 exec_device_fingerprint 就是它落在的那台设备;引擎配置是成员生效的那份。
-	profiles.EXPECT().Find(gomock.Any(), int64(3)).Return(&agent_backend_entity.EngineProfile{
+	profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(3)).Return(&agent_backend_entity.EngineProfile{
 		ID: 3, Type: string(agent_backend_entity.TypeClaudeCode),
 	}, nil).AnyTimes()
 
@@ -308,6 +313,8 @@ func TestCatchUpRemoteSessions_DialFailureDoesNotJudgeSessions(t *testing.T) {
 	pool.EXPECT().Borrow(gomock.Any(), online).Return(lease, nil).Times(1)
 
 	rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
+	// 本机指纹每读一次都要进系统钥匙串：一台设备上不论多少条会话最多读一次。
+	rds.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).MaxTimes(1)
 	rds.EXPECT().Get(gomock.Any(), gomock.Any()).
 		Return(&remote_device_svc.DeviceView{ID: online, DaemonFingerprint: fp}, nil).AnyTimes()
 	prevSvc := remote_device_svc.Default()
@@ -316,9 +323,9 @@ func TestCatchUpRemoteSessions_DialFailureDoesNotJudgeSessions(t *testing.T) {
 
 	rows := []*chat_entity.Session{
 		{ID: 100, ConversationID: execConvID(100), AgentID: 9, AgentStatus: "running", Status: consts.ACTIVE,
-			ExecDeviceID: offline, ExecDeviceFingerprint: "sha256:beef", EventCursor: 5},
+			EngineProfileID: 3, ExecDeviceID: offline, ExecDeviceFingerprint: "sha256:beef", EventCursor: 5},
 		{ID: 200, ConversationID: execConvID(200), AgentID: 9, AgentStatus: "running", Status: consts.ACTIVE,
-			ExecDeviceID: online, ExecDeviceFingerprint: fp, EventCursor: 5},
+			EngineProfileID: 3, ExecDeviceID: online, ExecDeviceFingerprint: fp, EventCursor: 5},
 	}
 	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
 	sessRepo.EXPECT().ListRemoteExecSessions(gomock.Any()).Return(rows, nil)
@@ -335,7 +342,7 @@ func TestCatchUpRemoteSessions_DialFailureDoesNotJudgeSessions(t *testing.T) {
 		Return(&agent_entity.Agent{ID: 9, EngineProfileID: 3}, nil).AnyTimes()
 	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
 	// 会话行上的 exec_device_fingerprint 就是它落在的那台设备;引擎配置是成员生效的那份。
-	profiles.EXPECT().Find(gomock.Any(), int64(3)).Return(&agent_backend_entity.EngineProfile{
+	profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(3)).Return(&agent_backend_entity.EngineProfile{
 		ID: 3, Type: string(agent_backend_entity.TypeClaudeCode),
 	}, nil).AnyTimes()
 
@@ -403,6 +410,8 @@ func TestCatchUpRemoteSessions_ReturnsPooledConnWhenNothingIsLive(t *testing.T) 
 	pool.EXPECT().Borrow(gomock.Any(), deviceID).Return(lease, nil).Times(1)
 
 	rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
+	// 本机指纹每读一次都要进系统钥匙串：一台设备上不论多少条会话最多读一次。
+	rds.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).MaxTimes(1)
 	rds.EXPECT().Get(gomock.Any(), deviceID).
 		Return(&remote_device_svc.DeviceView{ID: deviceID, DaemonFingerprint: fp}, nil).AnyTimes()
 	prevSvc := remote_device_svc.Default()
@@ -411,9 +420,9 @@ func TestCatchUpRemoteSessions_ReturnsPooledConnWhenNothingIsLive(t *testing.T) 
 
 	rows := []*chat_entity.Session{
 		{ID: behind, ConversationID: execConvID(behind), AgentID: 9, AgentStatus: "running", Status: consts.ACTIVE,
-			ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 17},
+			EngineProfileID: 3, ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 17},
 		{ID: caughtUp, ConversationID: execConvID(caughtUp), AgentID: 9, AgentStatus: "running", Status: consts.ACTIVE,
-			ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5},
+			EngineProfileID: 3, ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5},
 	}
 	registerCatchUpRepos(t, ctrl, rows, func(sessRepo *mock_chat_repo.MockSessionRepo) {
 		sessRepo.EXPECT().ResetActiveSessionsByIDs(gomock.Any(), []int64{behind, caughtUp}).
@@ -470,6 +479,8 @@ func TestCatchUpRemoteSessions_KeepsPooledConnForSessionStillRunning(t *testing.
 	pool.EXPECT().Borrow(gomock.Any(), deviceID).Return(lease, nil).Times(1)
 
 	rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
+	// 本机指纹每读一次都要进系统钥匙串：一台设备上不论多少条会话最多读一次。
+	rds.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).MaxTimes(1)
 	rds.EXPECT().Get(gomock.Any(), deviceID).
 		Return(&remote_device_svc.DeviceView{ID: deviceID, DaemonFingerprint: fp}, nil).AnyTimes()
 	prevSvc := remote_device_svc.Default()
@@ -478,9 +489,9 @@ func TestCatchUpRemoteSessions_KeepsPooledConnForSessionStillRunning(t *testing.
 
 	rows := []*chat_entity.Session{
 		{ID: stillRun, ConversationID: execConvID(stillRun), AgentID: 9, AgentStatus: "running", Status: consts.ACTIVE,
-			ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5},
+			EngineProfileID: 3, ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5},
 		{ID: longDone, ConversationID: execConvID(longDone), AgentID: 9, AgentStatus: "running", Status: consts.ACTIVE,
-			ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5},
+			EngineProfileID: 3, ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5},
 	}
 	registerCatchUpRepos(t, ctrl, rows, func(sessRepo *mock_chat_repo.MockSessionRepo) {
 		sessRepo.EXPECT().ResetActiveSessionsByIDs(gomock.Any(), []int64{longDone}).
@@ -516,7 +527,7 @@ func registerCatchUpRepos(
 		Return(&agent_entity.Agent{ID: 9, EngineProfileID: 3}, nil).AnyTimes()
 	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
 	// 会话行上的 exec_device_fingerprint 就是它落在的那台设备;引擎配置是成员生效的那份。
-	profiles.EXPECT().Find(gomock.Any(), int64(3)).Return(&agent_backend_entity.EngineProfile{
+	profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(3)).Return(&agent_backend_entity.EngineProfile{
 		ID: 3, Type: string(agent_backend_entity.TypeClaudeCode),
 	}, nil).AnyTimes()
 
@@ -560,6 +571,8 @@ func TestCatchUpRemoteSessions_UnresolvedBackendSessionIsNotJudged(t *testing.T)
 	pool.EXPECT().Borrow(gomock.Any(), deviceID).Return(lease, nil).Times(1)
 
 	rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
+	// 本机指纹每读一次都要进系统钥匙串：一台设备上不论多少条会话最多读一次。
+	rds.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).MaxTimes(1)
 	rds.EXPECT().Get(gomock.Any(), deviceID).
 		Return(&remote_device_svc.DeviceView{ID: deviceID, DaemonFingerprint: fp}, nil).AnyTimes()
 	prevSvc := remote_device_svc.Default()
@@ -567,7 +580,7 @@ func TestCatchUpRemoteSessions_UnresolvedBackendSessionIsNotJudged(t *testing.T)
 	t.Cleanup(func() { remote_device_svc.SetDefault(prevSvc) })
 
 	row := &chat_entity.Session{ID: 100, ConversationID: execConvID(100), AgentID: 9, AgentStatus: "running", Status: consts.ACTIVE,
-		ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5}
+		EngineProfileID: 3, ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5}
 	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
 	sessRepo.EXPECT().ListRemoteExecSessions(gomock.Any()).Return([]*chat_entity.Session{row}, nil)
 	sessRepo.EXPECT().Find(gomock.Any(), row.ID).Return(row, nil).AnyTimes()
@@ -627,6 +640,8 @@ func TestCatchUpRemoteDevice_RetriesWhenDeviceComesBackOnline(t *testing.T) {
 	)
 
 	rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
+	// 本机指纹每读一次都要进系统钥匙串：一台设备上不论多少条会话最多读一次。
+	rds.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).MaxTimes(1)
 	rds.EXPECT().Get(gomock.Any(), deviceID).
 		Return(&remote_device_svc.DeviceView{ID: deviceID, DaemonFingerprint: fp}, nil).AnyTimes()
 	prevSvc := remote_device_svc.Default()
@@ -634,7 +649,7 @@ func TestCatchUpRemoteDevice_RetriesWhenDeviceComesBackOnline(t *testing.T) {
 	t.Cleanup(func() { remote_device_svc.SetDefault(prevSvc) })
 
 	row := &chat_entity.Session{ID: 100, ConversationID: execConvID(100), AgentID: 9, AgentStatus: "running", Status: consts.ACTIVE,
-		ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5}
+		EngineProfileID: 3, ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5}
 	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
 	// 启动那次一遍,设备回来那次一遍;补成之后的第三次不再读库。
 	sessRepo.EXPECT().ListRemoteExecSessions(gomock.Any()).
@@ -648,7 +663,7 @@ func TestCatchUpRemoteDevice_RetriesWhenDeviceComesBackOnline(t *testing.T) {
 		Return(&agent_entity.Agent{ID: 9, EngineProfileID: 3}, nil).AnyTimes()
 	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
 	// 会话行上的 exec_device_fingerprint 就是它落在的那台设备;引擎配置是成员生效的那份。
-	profiles.EXPECT().Find(gomock.Any(), int64(3)).Return(&agent_backend_entity.EngineProfile{
+	profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(3)).Return(&agent_backend_entity.EngineProfile{
 		ID: 3, Type: string(agent_backend_entity.TypeClaudeCode),
 	}, nil).AnyTimes()
 
@@ -684,3 +699,23 @@ type dialErr string
 func (e dialErr) Error() string { return string(e) }
 
 const assertDialErr = dialErr("daemon offline")
+
+// Given 从一台设备导入、还没跑过的会话（记着那台设备，没有钉住），When 启动补齐，Then 不连那台
+// 设备、不判它的状态：那台 daemon 上没有它的记录。
+func TestCatchUpRemoteSessions_GivenAnImportedSessionThatNeverRan_ThenItIsSkipped(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
+	sessRepo.EXPECT().ListRemoteExecSessions(gomock.Any()).Return([]*chat_entity.Session{{
+		ID: 100, AgentID: 9, AgentStatus: "idle", Status: consts.ACTIVE, ProviderSessionID: "imported-1",
+		ExecDeviceID: 7, ExecDeviceFingerprint: testDeviceFingerprint(7),
+	}}, nil).Times(2)
+	prev := chat_repo.Session()
+	chat_repo.RegisterSession(sessRepo)
+	t.Cleanup(func() { chat_repo.RegisterSession(prev) })
+
+	svc := NewChat(NoopEmitter{}).(*chatSvc)
+	svc.setConnPoolForTest(mock_remote_device_svc.NewMockConnPool(ctrl)) // 没有期望：借一次就红
+	require.NoError(t, svc.CatchUpRemoteSessions(context.Background()))
+	svc.catchUpPending.Store(int64(7), struct{}{})
+	require.NoError(t, svc.CatchUpRemoteDevice(context.Background(), 7))
+}

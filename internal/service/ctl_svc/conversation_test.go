@@ -255,8 +255,12 @@ func (f *fakeConversations) TailCtlConversation(_ context.Context, sessionID, fr
 	return f.tail, f.tailErr
 }
 
+// conv 是一条已经钉在本机的会话。
 func conv(sessionID int64, id string, status chat_svc.CtlConversationStatus) *chat_svc.CtlConversation {
-	return &chat_svc.CtlConversation{SessionID: sessionID, ConversationID: id, AgentID: 11, AgentName: "planner", Status: status}
+	return &chat_svc.CtlConversation{
+		SessionID: sessionID, ConversationID: id, AgentID: 11, AgentName: "planner", Status: status,
+		Device: chat_svc.CtlLocalDevice, Pinned: true,
+	}
 }
 
 type convRig struct {
@@ -701,6 +705,55 @@ func plannerPlan() *chat_svc.CtlDispatch {
 
 func plannerEngines() []chat_svc.CtlEngine {
 	return []chat_svc.CtlEngine{{ID: 31, Name: "claude-main"}, {ID: 32, Name: "codex-main"}}
+}
+
+// Given 发起时会话还没钉住（新建的，或 --session 指向一条没跑过的），When 起轮成功，Then 响应报的是
+// 起轮之后它所在的设备；重读不出来时写「还没定」—— 空值会被 agrctl 打成本机。已钉住的不重读。
+func TestSend_ReportsTheDeviceTheTurnRunsOn(t *testing.T) {
+	undecided := conv(100, convA, chat_svc.CtlStatusIdle)
+	undecided.Device, undecided.Pinned = chat_svc.CtlDeviceUndecided, false
+	onBox := conv(100, convA, chat_svc.CtlStatusRunning)
+	onBox.Device, onBox.AgentName = "build-box", ""
+
+	for name, body := range map[string]string{
+		"new session":      `{"agent":"planner","text":"go"}`,
+		"existing session": `{"conversationId":"` + convA + `","text":"go"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			convs := newFakeConversations(undecided)
+			rig := newConvRig(t, convs)
+			convs.describe = func(int, int64) *chat_svc.CtlConversation {
+				cp := *undecided
+				if rig.chat.lastSend != nil {
+					cp = *onBox
+				}
+				return &cp
+			}
+			rec := do(t, rig.h, http.MethodPost, "/ctl/v1/send", testToken, body)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			out := decode(t, rec)
+			assert.Equal(t, "build-box", out["device"])
+			assert.Equal(t, "planner", out["agent"])
+		})
+	}
+
+	t.Run("the reread fails", func(t *testing.T) {
+		convs := newFakeConversations(undecided)
+		rig := newConvRig(t, convs)
+		convs.describe = func(int, int64) *chat_svc.CtlConversation { return nil }
+		rec := do(t, rig.h, http.MethodPost, "/ctl/v1/send", testToken, `{"conversationId":"`+convA+`","text":"go"}`)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Equal(t, chat_svc.CtlDeviceUndecided, decode(t, rec)["device"])
+	})
+
+	t.Run("already pinned", func(t *testing.T) {
+		convs := newFakeConversations(conv(100, convA, chat_svc.CtlStatusIdle))
+		rig := newConvRig(t, convs)
+		rec := do(t, rig.h, http.MethodPost, "/ctl/v1/send", testToken, `{"conversationId":"`+convA+`","text":"go"}`)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		assert.Equal(t, chat_svc.CtlLocalDevice, decode(t, rec)["device"])
+		assert.Zero(t, convs.calls)
+	})
 }
 
 func TestSend_NewSessionPinsTheDispatchedDeviceAndEngine(t *testing.T) {

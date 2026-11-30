@@ -29,13 +29,13 @@ func (f capAgents) Find(context.Context, int64) (*agent_entity.Agent, error) { r
 
 // capEngines 记下收到的会话与成员，答 be / err。
 type capEngines struct {
-	be        *agent_backend_entity.AgentBackend
+	be        *agent_backend_entity.EngineProfile
 	err       error
 	gotSess   *chat_entity.Session
 	gotMember *agent_entity.Agent
 }
 
-func (f *capEngines) ForSession(_ context.Context, sess *chat_entity.Session, a *agent_entity.Agent) (*agent_backend_entity.AgentBackend, error) {
+func (f *capEngines) ForSession(_ context.Context, sess *chat_entity.Session, a *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
 	f.gotSess, f.gotMember = sess, a
 	return f.be, f.err
 }
@@ -53,7 +53,7 @@ func withCapabilityPorts(t *testing.T, engines *capEngines) (*chat_entity.Sessio
 // Given 会话钉住的引擎配置是 Codex（成员身上不再有后端），When 取会话能力，Then 按那份配置的
 // 运行时给出能力矩阵，且把会话与成员原样交给 SessionEnginePort。
 func TestGetSessionCapabilities_GivenSessionEngine_ThenCapabilitiesFollowItsRuntime(t *testing.T) {
-	engines := &capEngines{be: &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex)}}
+	engines := &capEngines{be: &agent_backend_entity.EngineProfile{Type: string(agent_backend_entity.TypeCodex)}}
 	sess, member := withCapabilityPorts(t, engines)
 
 	resp, err := GetSessionCapabilities(context.Background(), &GetSessionCapabilitiesRequest{SessionID: 100})
@@ -64,7 +64,7 @@ func TestGetSessionCapabilities_GivenSessionEngine_ThenCapabilitiesFollowItsRunt
 	assert.Same(t, sess, engines.gotSess)
 	assert.Same(t, member, engines.gotMember)
 
-	engines.be = &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
+	engines.be = &agent_backend_entity.EngineProfile{Type: string(agent_backend_entity.TypeClaudeCode)}
 	resp, err = GetSessionCapabilities(context.Background(), &GetSessionCapabilitiesRequest{SessionID: 100})
 	require.NoError(t, err)
 	assert.Contains(t, resp.Capabilities, string(capability.CapSetPermission))

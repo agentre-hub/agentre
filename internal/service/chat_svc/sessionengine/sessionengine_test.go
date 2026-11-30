@@ -69,7 +69,6 @@ func TestPinned_GivenMigratedSessionOnDeviceD_ThenResumesOnDWithSameSettings(t *
 	be, ok, err := sessionengine.Pinned(ctx, sess)
 	require.NoError(t, err)
 	require.True(t, ok)
-	assert.Equal(t, deviceD, be.DeviceFingerprint, "设备不变")
 	assert.Equal(t, string(agent_backend_entity.TypeCodex), be.Type)
 	assert.Equal(t, "prov-x", be.LLMProviderKey)
 	assert.Equal(t, "model-x", be.LLMModelKey)
@@ -88,7 +87,6 @@ func TestPinned_GivenDeletedProfile_ThenKeepsLastSettings(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok)
 	assert.Equal(t, "model-x", be.LLMModelKey)
-	assert.Empty(t, be.DeviceFingerprint, "只钉了配置、没有设备 = 本机")
 }
 
 // Given 钉住的配置那一行已不存在，Then 报 EngineProfileNotFound，而不是悄悄换一份。
@@ -119,23 +117,15 @@ func TestForSession_GivenUnpinnedSession_ThenMemberEffectiveEngine(t *testing.T)
 	require.NoError(t, err)
 	require.NotNil(t, be)
 	assert.Equal(t, "model-x", be.LLMModelKey)
-	assert.Empty(t, be.DeviceFingerprint)
-	assert.Zero(t, be.ID, "视图不是 agent_backends 的一行")
+	assert.Equal(t, int64(31), be.ID)
 }
 
-// Given 钉住引擎配置但设备列为空的会话（第一轮落在本机），Then 视图在本机；FindAnyStatus 出错时
-// 报出错而不是当成没钉。
-func TestPinned_GivenProfileWithoutDeviceColumn_ThenLocal_AndRepoErrorSurfaces(t *testing.T) {
+// Given FindAnyStatus 出错，Then 报出错而不是当成没钉。
+func TestPinned_GivenARepoError_ThenItSurfaces(t *testing.T) {
 	r := setup(t)
 	ctx := context.Background()
-	r.profiles.EXPECT().FindAnyStatus(ctx, int64(31)).Return(codexProfile(consts.ACTIVE), nil)
-	be, ok, err := sessionengine.Pinned(ctx, &chat_entity.Session{ID: 8, EngineProfileID: 31})
-	require.NoError(t, err)
-	require.True(t, ok)
-	assert.Empty(t, be.DeviceFingerprint)
-
 	r.profiles.EXPECT().FindAnyStatus(ctx, int64(32)).Return(nil, assert.AnError)
-	_, ok, err = sessionengine.Pinned(ctx, &chat_entity.Session{ID: 9, EngineProfileID: 32})
+	_, ok, err := sessionengine.Pinned(ctx, &chat_entity.Session{ID: 9, EngineProfileID: 32})
 	require.Error(t, err)
 	assert.False(t, ok)
 }
@@ -152,23 +142,8 @@ func TestPinned_GivenNoEngineProfile_ThenNotPinned(t *testing.T) {
 	}
 }
 
-// Device 就是会话的设备列，空 = 本机。
-func TestDevice_IsTheSessionDeviceColumn(t *testing.T) {
-	ctx := context.Background()
-	got, err := sessionengine.Device(ctx, &chat_entity.Session{ExecDeviceFingerprint: deviceD})
-	require.NoError(t, err)
-	assert.Equal(t, deviceD, got)
-	got, err = sessionengine.Device(ctx, &chat_entity.Session{})
-	require.NoError(t, err)
-	assert.Empty(t, got)
-	got, err = sessionengine.Device(ctx, nil)
-	require.NoError(t, err)
-	assert.Empty(t, got)
-}
-
-// Given 已钉住的会话，When 只读读者要它的后端，Then 是钉住的那份在钉住的设备上，不看成员此刻
-// 生效的配置。
-func TestForSession_GivenPinnedSession_ThenPinnedProfileOnPinnedDevice(t *testing.T) {
+// Given 已钉住的会话，When 只读读者要它的引擎配置，Then 是钉住的那份，不看成员此刻生效的配置。
+func TestForSession_GivenPinnedSession_ThenPinnedProfile(t *testing.T) {
 	r := setup(t)
 	ctx := context.Background()
 	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
@@ -180,12 +155,11 @@ func TestForSession_GivenPinnedSession_ThenPinnedProfileOnPinnedDevice(t *testin
 	be, err := sessionengine.ForSession(ctx, &chat_entity.Session{ID: 14, EngineProfileID: 31, ExecDeviceFingerprint: deviceD}, &agent_entity.Agent{ID: 5})
 	require.NoError(t, err)
 	assert.Equal(t, "model-x", be.LLMModelKey)
-	assert.Equal(t, deviceD, be.DeviceFingerprint)
 }
 
-// Given 设备列已有值、引擎配置还没钉的会话，Then 成员生效的配置落在那台设备上；生效解析出错时
-// 原样报出。
-func TestForSession_GivenUnpinnedSessionWithDeviceColumn_ThenEffectiveOnThatDevice(t *testing.T) {
+// Given 设备列已有值、引擎配置还没钉的会话（从别的设备导入），Then 仍是成员生效的配置 —— 只有
+// 设备不算钉住；生效解析出错时原样报出。
+func TestForSession_GivenUnpinnedSessionWithDeviceColumn_ThenEffective(t *testing.T) {
 	setup(t)
 	ctx := context.Background()
 	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
@@ -193,7 +167,7 @@ func TestForSession_GivenUnpinnedSessionWithDeviceColumn_ThenEffectiveOnThatDevi
 	})
 	be, err := sessionengine.ForSession(ctx, &chat_entity.Session{ID: 15, ExecDeviceFingerprint: deviceD}, &agent_entity.Agent{ID: 5})
 	require.NoError(t, err)
-	assert.Equal(t, deviceD, be.DeviceFingerprint)
+	assert.Equal(t, int64(31), be.ID)
 
 	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
 		return nil, assert.AnError

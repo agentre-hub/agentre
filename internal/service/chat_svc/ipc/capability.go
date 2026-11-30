@@ -60,15 +60,15 @@ func GetSessionCapabilities(ctx context.Context, req *GetSessionCapabilitiesRequ
 	if err != nil || a == nil {
 		return nil, i18n.NewError(ctx, code.AgentNotFound)
 	}
-	be, err := capabilityEngines.ForSession(ctx, sess, a)
+	profile, err := capabilityEngines.ForSession(ctx, sess, a)
 	if err != nil {
 		return nil, err
 	}
-	if be == nil {
+	if profile == nil {
 		return nil, i18n.NewError(ctx, code.ChatAgentNoBackend)
 	}
 
-	caps := capabilitiesFor(agent_backend_entity.BackendType(be.Type))
+	caps := capabilitiesFor(agent_backend_entity.BackendType(profile.Type))
 
 	return &GetSessionCapabilitiesResponse{
 		Capabilities: capListToStrings(caps),

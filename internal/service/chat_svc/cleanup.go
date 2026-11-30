@@ -10,8 +10,10 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
+	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // cleanup.go 是设置里「清理对话历史」的桌面端后端（spec 2026-11-12「批量清理」）：
@@ -87,8 +89,8 @@ func (s *chatSvc) PreviewCleanup(ctx context.Context, req *PreviewCleanupRequest
 		}
 		resp.Count++
 		resp.SessionIDs = append(resp.SessionIDs, sess.ID)
-		if sess.ExecDeviceID > 0 {
-			perDevice[sess.ExecDeviceID]++
+		if sess.ExecDeviceID > 0 && sess.Pinned() {
+			perDevice[sess.ExecDeviceID]++ // 没钉住的从没跑过，那台设备上没有副本
 		}
 	}
 	for _, sess := range subs {
@@ -122,6 +124,8 @@ func (s *chatSvc) PreviewCleanup(ctx context.Context, req *PreviewCleanupRequest
 // cleanupRun 是一次执行里各个并发 worker 共享的「哪些对端已经证明够不着」。
 type cleanupRun struct {
 	env cleanupEnv
+	// self 本机指纹：整次执行只读一次钥匙串。
+	self func() devicefp.Carrier
 
 	mu          sync.Mutex
 	serverDown  bool
@@ -169,10 +173,8 @@ func (r *cleanupRun) machineName(sess *chat_entity.Session) (string, bool) {
 // propagateForCleanup 是 DeleteByUser 里 propagateDelete 那一步的批量版：同样的传播与待删除语义，
 // 只是对已经知道够不着的对端（server 刚失败过 / 机器离线）不再重复拨号，直接记待删除。
 func (s *chatSvc) propagateForCleanup(ctx context.Context, run *cleanupRun, sess *chat_entity.Session) deletePropagation {
-	out := deletePropagation{}
-	if sess.ExecDeviceID > 0 {
-		out.carrierFingerprint = sess.ExecDeviceFingerprint
-	}
+	carrier, pairedID := remoteCopy(sess, run.self)
+	out := deletePropagation{carrierFingerprint: carrier}
 	switch {
 	case run.env.loggedIn && run.isServerDown() && sess.ConversationID != "":
 		s.recordPendingDelete(ctx, &chat_entity.PendingDelete{
@@ -181,21 +183,21 @@ func (s *chatSvc) propagateForCleanup(ctx context.Context, run *cleanupRun, sess
 			MachineFingerprint: string(out.carrierFingerprint),
 		})
 		out.serverPending = true
-	case !run.env.loggedIn && sess.ExecDeviceID > 0 && sess.ConversationID != "" && run.deviceKnownOffline(sess.ExecDeviceID):
+	case !run.env.loggedIn && pairedID > 0 && sess.ConversationID != "" && run.deviceKnownOffline(pairedID):
 		s.recordPendingDelete(ctx, &chat_entity.PendingDelete{
 			ConversationID:     sess.ConversationID,
 			Target:             chat_entity.PendingDeleteTargetAgentred,
 			MachineFingerprint: string(out.carrierFingerprint),
-			DeviceID:           sess.ExecDeviceID,
+			DeviceID:           pairedID,
 		})
 		out.carrierOffline = true
 	default:
-		out = s.propagateDelete(ctx, sess)
+		out = s.propagateDelete(ctx, sess, run.self)
 		if out.serverPending {
 			run.markServerDown()
 		}
-		if !run.env.loggedIn && out.carrierOffline && sess.ExecDeviceID > 0 {
-			run.markDeviceDown(sess.ExecDeviceID)
+		if !run.env.loggedIn && out.carrierOffline && pairedID > 0 {
+			run.markDeviceDown(pairedID)
 		}
 	}
 	return out
@@ -242,7 +244,10 @@ func (s *chatSvc) ExecuteCleanup(ctx context.Context, req *ExecuteCleanupRequest
 	if req == nil {
 		req = &ExecuteCleanupRequest{}
 	}
-	run := &cleanupRun{env: s.cleanupEnv(ctx), deviceDown: map[int64]bool{}, pending: map[string]*CleanupPending{}}
+	run := &cleanupRun{
+		env: s.cleanupEnv(ctx), self: dispatch_svc.SelfOnce(),
+		deviceDown: map[int64]bool{}, pending: map[string]*CleanupPending{},
+	}
 
 	type job struct {
 		id    int64

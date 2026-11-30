@@ -118,8 +118,9 @@ type Session struct {
 	// 普通 Session Save 必须不碰这一列，否则轮中切好的档位会被轮次开始时读出的旧实体
 	// 冲掉（sessionUpdateWhitelist 是白名单，不列它即不写）。
 	ReasoningEffort string `gorm:"column:reasoning_effort;type:text;not null;default:''"`
-	// ExecDeviceID 执行该会话的配对 daemon(paired_agentreds.id)。0 = 本机执行 ——
-	// 也是老数据的默认值，语义与远端执行落地前完全一致。
+	// ExecDeviceID 是下面那台设备在本机配对表里的行号(paired_agentreds.id)，只用来寻址(借哪条
+	// 连接、补齐按哪台分组)。0 = 没有配对行：在本机，或那台设备没在本机配对。它回答不了「会话在
+	// 哪台设备上」。
 	ExecDeviceID int64 `gorm:"column:exec_device_id;type:bigint;not null;default:0"`
 	// ExecDeviceFingerprint 是上面那台 daemon 的实例标识：daemon 由自己的 instance
 	// uuid 派生出的 "sha256:<hex>"(见 internal/daemon/identity.DaemonFingerprint)，与
@@ -178,8 +179,9 @@ func (s *Session) SetProviderSession(id string) {
 	s.ProviderSessionID = id
 }
 
-// RanOnDaemon 会话是否记录了远端执行位置。ExecDeviceID 为 0 表示本机执行(含老数据)。
-func (s *Session) RanOnDaemon() bool { return s != nil && s.ExecDeviceID > 0 }
+// Pinned 报告会话是否已经钉住（spec 2026-11-25 决策 10）：引擎配置与设备在第一轮开跑前一起写入，
+// 所以看引擎配置这一列。会话在哪台设备上由 dispatch_svc 的会话位置规则回答，不要直接看设备列。
+func (s *Session) Pinned() bool { return s != nil && s.EngineProfileID > 0 }
 
 // CursorValidFor 判断 EventCursor 相对当前连上的这台 daemon 是否仍然有效。
 // daemonFingerprint 是本次连接上的 daemon 实例标识；与会话记录的不一致(daemon 重装、

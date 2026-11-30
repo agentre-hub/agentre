@@ -56,6 +56,15 @@ func (f *fakeDispatch) Plan(_ context.Context, req *dispatch_svc.PlanRequest) (*
 	return f.plan, f.err
 }
 
+// SessionPlace / SessionCwd 走生产那份规则，还没定设备时用这里的 Plan。
+func (f *fakeDispatch) SessionPlace(ctx context.Context, sess *chat_entity.Session) (*dispatch_svc.SessionPlace, error) {
+	return fixturePlaces(f.Plan).SessionPlace(ctx, sess)
+}
+
+func (f *fakeDispatch) SessionCwd(ctx context.Context, sess *chat_entity.Session, device devicefp.Carrier) (string, error) {
+	return fixturePlaces(f.Plan).SessionCwd(ctx, sess, device)
+}
+
 // Availability 与 Plan 同一份应答（不带项目的派发方案）。
 func (f *fakeDispatch) Availability(ctx context.Context, agentID int64) (*dispatch_svc.Plan, error) {
 	return f.Plan(ctx, &dispatch_svc.PlanRequest{AgentID: agentID})
@@ -233,6 +242,21 @@ func TestResolveTurn_GivenNoEffectiveEngine_ThenEngineProfileRequired(t *testing
 	requireEngineCode(t, err, code.EngineProfileRequired)
 }
 
+// Given 钉在本机自己指纹上的会话，When 解析这一轮，Then 后端视图在本机（空设备）：它会写到消息的
+// 设备列、也用来查这台设备的 CLI 路径，本机在那里一律是空。
+func TestResolveAgentBackend_GivenTheSessionIsPinnedToThisComputersOwnFingerprint_ThenTheDeviceIsEmpty(t *testing.T) {
+	ctx, m, svc := setupEnginePinTest(t)
+	installPairedDevice(t, gomock.NewController(t), 7) // 本机指纹是 sha256:self
+	sess := &chat_entity.Session{ID: 905, AgentID: 401, EngineProfileID: 31, ExecDeviceFingerprint: "sha256:self"}
+	m.agent.EXPECT().Find(ctx, int64(401)).Return(&agent_entity.Agent{ID: 401}, nil)
+	m.profiles.EXPECT().FindAnyStatus(ctx, int64(31)).Return(claudeProfile(31), nil)
+
+	_, be, _, err := svc.resolveAgentBackend(ctx, sess, sess.AgentID, 0)
+	require.NoError(t, err)
+	assert.Empty(t, be.DeviceFingerprint)
+	assert.Empty(t, m.dispatch.reqs, "已钉住的不派发")
+}
+
 // ── 无处可跑 ────────────────────────────────────────────────────────────────
 
 // Given 所有设备都不通过，When 解析第一轮，Then 报 *NoEligibleDeviceError：码是
@@ -322,7 +346,7 @@ func TestResolveAgentBackend_GivenMigratedSessionPinnedOnDeviceD_ThenResumesOnDW
 	assert.Equal(t, deviceD, req.Backend.DeviceFingerprint)
 }
 
-// Given 设备列已经有值、只差引擎配置没钉的会话（第一轮之前借过那台设备的连接），When 解析，
+// Given 设备列已经有值、只差引擎配置没钉的会话（从那台设备导入），When 解析，
 // Then 设备不变（会话不能换设备），钉住时写的仍是这台设备。
 func TestResolveAgentBackend_GivenDeviceAlreadyPinned_ThenKeepsTheDevice(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)

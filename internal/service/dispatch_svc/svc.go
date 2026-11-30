@@ -15,6 +15,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/svcerr"
 	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -42,6 +43,10 @@ type DispatchSvc interface {
 	// ResolveSessionWorkspace 把会话解析成 {deviceID, cwd}：deviceID 是本机配对表的行 ID，
 	// 0 即本机。实现 workspace_fs_svc 的 SessionWorkspaceResolver 窄接口。
 	ResolveSessionWorkspace(ctx context.Context, sessionID int64) (deviceID int64, cwd string, err error)
+	// SessionPlace / SessionCwd 会话在哪台设备、哪个目录（规则见 session_place.go）。列表里
+	// 每一行都要问时改用 ReadRecordedPlace，不为每一行派发。
+	SessionPlace(ctx context.Context, sess *chat_entity.Session) (*SessionPlace, error)
+	SessionCwd(ctx context.Context, sess *chat_entity.Session, device devicefp.Carrier) (string, error)
 }
 
 // PlanRequest 一次派发的输入。

@@ -336,11 +336,12 @@ func localWaiterLister(backend *agent_backend_entity.AgentBackend) agentruntime.
 	return lister
 }
 
-// peerSessionExecBackend 解出这条会话此刻实际执行所在的那一档 backend。
+// peerSessionExecBackend 解出这条会话的待决策该去哪一档 backend 上读。
 //
-// 解析与写侧 AnswerToolPermission 逐字一致（会话钉住哪份引擎配置、哪台设备就用哪份）：读出来的
-// waiter 与提交答案的目标必须是同一个 runner，否则浏览器会照着一份别处的 requestID
-// 去答一个这里没有的问题。
+// 待决策只挂在跑起来的一轮上，那一轮的会话已经钉住：读到的与写侧 AnswerToolPermission 投递的是
+// 同一个 runner，否则浏览器会照着一份别处的 requestID 去答一个这里没有的问题。这里逐条会话轮询
+// （agrctl pending），所以只看会话行上记着的设备、不派发。还没定设备的会话从没跑过，哪台设备上都
+// 没有它的待决策；这时只看本进程内存里登记的（查一张表，不联系任何设备），并不是说它在本机。
 func (s *chatSvc) peerSessionExecBackend(
 	ctx context.Context, session *chat_entity.Session,
 ) (*agent_backend_entity.AgentBackend, error) {
@@ -351,14 +352,14 @@ func (s *chatSvc) peerSessionExecBackend(
 	if agent == nil {
 		return nil, fmt.Errorf("%w: agent %d", ErrPeerSessionNotFound, session.AgentID)
 	}
-	backend, err := sessionengine.ForSession(ctx, session, agent)
+	profile, err := sessionengine.ForSession(ctx, session, agent)
 	if err != nil {
 		return nil, err
 	}
-	if backend == nil {
+	if profile == nil {
 		return nil, fmt.Errorf("%w: session %d has no agent backend", ErrPeerSessionMetadata, session.ID)
 	}
-	return backend, nil
+	return sessionengine.View(profile, recordedRemoteDevice(session, s.ownFingerprint)), nil
 }
 
 func (s *chatSvc) AnswerPeerUserQuestion(ctx context.Context, params wire.SubmitAnswerParams) (PeerSessionControlResult, error) {

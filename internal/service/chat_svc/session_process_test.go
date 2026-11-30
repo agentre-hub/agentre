@@ -20,6 +20,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/procscan"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -275,19 +277,34 @@ func TestSessionExecDevice(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, int64(0), deviceID)
 	})
-	convey.Convey("Given 远程会话且记录了执行设备,When 询问,Then 交回该设备", t, func() {
+	convey.Convey("Given 远程会话,When 询问,Then 按指纹现查配对行,不用会话行上重新配对之前的旧行号", t, func() {
 		m := setupChatTest(t)
+		pairChatTestDevices(t, 7)
 		svc := sessionProcessSvc(t, m, &fakeProcScanner{})
-		expectSessionOnDevice(m, 43, "other-fp", 7)
+		expectSessionOnDevice(m, 43, "sha256:device-7", 5)
 		deviceID, err := svc.SessionExecDevice(m.ctx, 43)
 		require.NoError(t, err)
 		assert.Equal(t, int64(7), deviceID)
 	})
-	convey.Convey("Given 远程会话但没有记录执行设备,When 询问,Then RemoteDeviceNotFound,而不是交回设备 0 当本机", t, func() {
+	convey.Convey("Given 远程会话的设备已不在本机配对,When 询问,Then RemoteDeviceNotFound,而不是交回旧行号或设备 0 当本机", t, func() {
 		m := setupChatTest(t)
+		pairChatTestDevices(t, 7)
 		svc := sessionProcessSvc(t, m, &fakeProcScanner{})
-		expectSessionOnDevice(m, 44, "other-fp", 0)
+		expectSessionOnDevice(m, 44, "sha256:gone", 7)
 		_, err := svc.SessionExecDevice(m.ctx, 44)
 		assert.Equal(t, code.RemoteDeviceNotFound, codeOf(t, err))
+	})
+	convey.Convey("Given 远程会话但配对表读不出来,When 询问,Then 报读取失败,而不是当成没配对或本机", t, func() {
+		m := setupChatTest(t)
+		rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(gomock.NewController(t))
+		rds.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).AnyTimes()
+		rds.EXPECT().List(gomock.Any()).Return(nil, errors.New("database is locked")).AnyTimes()
+		prev := remote_device_svc.Default()
+		remote_device_svc.SetDefault(rds)
+		defer remote_device_svc.SetDefault(prev)
+		svc := sessionProcessSvc(t, m, &fakeProcScanner{})
+		expectSessionOnDevice(m, 45, "sha256:device-7", 7)
+		_, err := svc.SessionExecDevice(m.ctx, 45)
+		assert.Equal(t, code.OperationFailed, codeOf(t, err))
 	})
 }

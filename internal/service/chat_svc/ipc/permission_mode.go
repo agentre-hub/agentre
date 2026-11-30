@@ -9,6 +9,7 @@ import (
 	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/logger"
+	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
@@ -244,6 +245,11 @@ func (c *PermissionModeController) Persist(
 	// 历史是按 backendType==ClaudeCode 显式 if,改成 runner type-assert 后行为不变。
 	runner, release, rerr := c.runners.SelectRunner(ctx, be, sess)
 	if rerr != nil {
+		// 没读出来（例如配对表读取失败）不等于不支持。
+		var appErr *httputils.Error
+		if errors.As(rerr, &appErr) && appErr.Code == code.OperationFailed {
+			return rerr
+		}
 		return i18n.NewError(ctx, code.ChatPermissionModeUnsupported)
 	}
 	defer release()

@@ -192,7 +192,7 @@ type sendImage struct {
 type sendDTO struct {
 	ConversationID     string `json:"conversationId"`
 	Agent              string `json:"agent,omitempty"`
-	Device             string `json:"device,omitempty"` // 执行设备名;空 = 本机桌面
+	Device             string `json:"device,omitempty"` // 这一轮所在设备的展示名,见 chat_svc.CtlConversation.Device
 	AssistantMessageID int64  `json:"assistantMessageId,omitempty"`
 	Stream             string `json:"stream,omitempty"`
 	Steered            bool   `json:"steered,omitempty"`
@@ -430,6 +430,22 @@ func (h *ctlHandler) steer(w http.ResponseWriter, r *http.Request, req sendReque
 	return true
 }
 
+// afterFirstTurn 让响应报出这一轮真正所在的设备:派发前读到的会话还没钉住时,起轮已经把它钉住,
+// 重读一次。重读失败不影响已经起来的这一轮,仍报原来那份(最多写成「还没定」,不会写成本机)。
+func (h *ctlHandler) afterFirstTurn(ctx context.Context, target *chat_svc.CtlConversation) *chat_svc.CtlConversation {
+	if target.Pinned {
+		return target
+	}
+	fresh, err := h.conversations.DescribeCtlConversation(ctx, target.SessionID)
+	if err != nil || fresh == nil {
+		logger.Ctx(ctx).Warn("ctl_svc.serveSend: reread after the first turn failed",
+			zap.Int64("sessionId", target.SessionID), zap.Error(err))
+		return target
+	}
+	fresh.AgentName = target.AgentName
+	return fresh
+}
+
 // dispatch 在 target 上起一轮,按 req.Wait 立即返回或等到结果。
 func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred credential, req sendRequest, target *chat_svc.CtlConversation) {
 	sessionID := target.SessionID
@@ -478,6 +494,7 @@ func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred crede
 		return
 	}
 	dispatch.started(r.Context())
+	target = h.afterFirstTurn(r.Context(), target)
 	logger.Ctx(r.Context()).Info("ctl_svc.serveSend: dispatched",
 		zap.Int64("agentId", target.AgentID),
 		zap.Int64("sessionId", sessionID),

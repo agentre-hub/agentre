@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/cago-frame/cago/pkg/i18n"
+	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
@@ -11,7 +12,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
-	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
 )
 
@@ -95,7 +95,10 @@ func (s *chatSvc) AnswerToolPermission(ctx context.Context, req *AnswerToolPermi
 	}
 
 	sess, err := chat_repo.Session().Find(ctx, req.SessionID)
-	if err != nil || sess == nil {
+	if err != nil {
+		return nil, operationFailedWithCause(ctx, err, zap.Int64("sessionId", req.SessionID))
+	}
+	if sess == nil {
 		return nil, i18n.NewError(ctx, code.ChatSessionNotFound)
 	}
 
@@ -104,7 +107,7 @@ func (s *chatSvc) AnswerToolPermission(ctx context.Context, req *AnswerToolPermi
 		return nil, i18n.NewError(ctx, code.AgentNotFound)
 	}
 	// 投回这一轮正在跑的那个 runner：会话钉住的引擎配置、钉住的那台设备（决策 10）。
-	be, err := sessionengine.ForSession(ctx, sess, a)
+	be, err := sessionExecBackend(ctx, sess, a)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +117,7 @@ func (s *chatSvc) AnswerToolPermission(ctx context.Context, req *AnswerToolPermi
 
 	runner, err := s.selectRunner(ctx, be, sess.ID)
 	if err != nil {
-		return nil, i18n.NewError(ctx, code.AgentBackendTypeUnsupported)
+		return nil, runnerUnavailable(ctx, err)
 	}
 	sink, ok := runner.(agentruntime.ToolPermissionSink)
 	if !ok {

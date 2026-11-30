@@ -8,14 +8,16 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/cago-frame/cago/pkg/consts"
 	. "github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
+	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo/mock_project_location_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
@@ -95,7 +97,7 @@ func TestGetSessionGitState_LocalBackend(t *testing.T) {
 
 		sess := &chat_entity.Session{ID: 42, ProjectID: 0}
 		be := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeBuiltin)}
-		// 用 stub 把 resolveSessionCwd 绕到 dir
+		// 用 stub 把本机目录指到 dir
 		RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
 			return dir, nil
 		})
@@ -103,7 +105,7 @@ func TestGetSessionGitState_LocalBackend(t *testing.T) {
 
 		Convey("When GetSessionGitState is called", func() {
 			s := &chatSvc{}
-			resp, err := s.getSessionGitStateForSession(context.Background(), sess, be)
+			resp, err := s.gitStateOn(context.Background(), sess, be.DeviceFingerprint)
 			So(err, ShouldBeNil)
 			So(resp.State.Branch, ShouldEqual, "main")
 			So(resp.State.NotARepo, ShouldBeFalse)
@@ -111,9 +113,8 @@ func TestGetSessionGitState_LocalBackend(t *testing.T) {
 	})
 }
 
-// TestGetSessionGitState_SelfBackend_ReportsRepoState R13 认领后本机 backend 的
-// DeviceID 是本机指纹：git 状态必须按本机档解析 cwd 并如实报告仓库状态，而不是像远端
-// 档那样直接降级成 notARepo。
+// TestGetSessionGitState_SelfBackend_ReportsRepoState 会话钉着本机自己的指纹：git 状态必须按
+// 本机解析 cwd 并如实报告仓库状态，而不是像远端那样直接降级成 notARepo。
 func TestGetSessionGitState_SelfBackend_ReportsRepoState(t *testing.T) {
 	Convey("Given a self-fingerprint backend session whose cwd resolves to a real git repo", t, func() {
 		dir := t.TempDir()
@@ -132,8 +133,12 @@ func TestGetSessionGitState_SelfBackend_ReportsRepoState(t *testing.T) {
 			ctrl.Finish()
 		})
 
-		sess := &chat_entity.Session{ID: 42, ProjectID: 0}
-		be := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "sha256:self"}
+		sessions := mock_chat_repo.NewMockSessionRepo(ctrl)
+		prevSessions := chat_repo.Session()
+		chat_repo.RegisterSession(sessions)
+		t.Cleanup(func() { chat_repo.RegisterSession(prevSessions) })
+		sessions.EXPECT().Find(gomock.Any(), int64(42)).Return(
+			&chat_entity.Session{ID: 42, EngineProfileID: 31, ExecDeviceFingerprint: "sha256:self"}, nil).AnyTimes()
 		RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
 			return dir, nil
 		})
@@ -141,7 +146,7 @@ func TestGetSessionGitState_SelfBackend_ReportsRepoState(t *testing.T) {
 
 		Convey("When GetSessionGitState is called", func() {
 			s := &chatSvc{}
-			resp, err := s.getSessionGitStateForSession(context.Background(), sess, be)
+			resp, err := s.GetSessionGitState(context.Background(), &GetSessionGitStateRequest{SessionID: 42})
 			So(err, ShouldBeNil)
 			So(resp.State.Branch, ShouldEqual, "main")
 		})
@@ -157,7 +162,7 @@ func TestGetSessionGitState_RemoteBackend_UnpairedDegradesToNotARepo(t *testing.
 		be := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "dev-1"}
 		Convey("Then service returns notARepo=true without erroring", func() {
 			s := &chatSvc{}
-			resp, err := s.getSessionGitStateForSession(context.Background(), sess, be)
+			resp, err := s.gitStateOn(context.Background(), sess, be.DeviceFingerprint)
 			So(err, ShouldBeNil)
 			So(resp.State.NotARepo, ShouldBeTrue)
 		})
@@ -180,8 +185,9 @@ func TestGetSessionGitState_RemoteBackend_FetchesRealGitState(t *testing.T) {
 
 		sess := &chat_entity.Session{ID: 42, ProjectID: 9}
 		be := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: testDeviceFingerprint(7)}
-		locRepo.EXPECT().FindByProjectAndFingerprint(gomock.Any(), int64(9), testDeviceFingerprint(7)).
-			Return(&project_location_entity.ProjectLocation{Path: "/remote/work"}, nil)
+		locRepo.EXPECT().ListByProject(gomock.Any(), int64(9)).Return([]*project_location_entity.ProjectLocation{
+			{DeviceFingerprint: testDeviceFingerprint(7), Path: "/remote/work", Status: consts.ACTIVE},
+		}, nil)
 
 		pool := mock_remote_device_svc.NewMockConnPool(ctrl)
 		lease := mock_remote_device_svc.NewMockLease(ctrl)
@@ -200,7 +206,7 @@ func TestGetSessionGitState_RemoteBackend_FetchesRealGitState(t *testing.T) {
 		t.Cleanup(func() { s.setConnPoolForTest(nil) })
 
 		Convey("When GetSessionGitState is called", func() {
-			resp, err := s.getSessionGitStateForSession(context.Background(), sess, be)
+			resp, err := s.gitStateOn(context.Background(), sess, be.DeviceFingerprint)
 			So(err, ShouldBeNil)
 			So(resp.State.NotARepo, ShouldBeFalse)
 			So(resp.State.Branch, ShouldEqual, "main")
@@ -228,8 +234,9 @@ func TestGetSessionGitState_RemoteBackend_CallErrorDegradesToNotARepo(t *testing
 
 		sess := &chat_entity.Session{ID: 42, ProjectID: 9}
 		be := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: testDeviceFingerprint(7)}
-		locRepo.EXPECT().FindByProjectAndFingerprint(gomock.Any(), int64(9), testDeviceFingerprint(7)).
-			Return(&project_location_entity.ProjectLocation{Path: "/remote/work"}, nil)
+		locRepo.EXPECT().ListByProject(gomock.Any(), int64(9)).Return([]*project_location_entity.ProjectLocation{
+			{DeviceFingerprint: testDeviceFingerprint(7), Path: "/remote/work", Status: consts.ACTIVE},
+		}, nil)
 
 		pool := mock_remote_device_svc.NewMockConnPool(ctrl)
 		lease := mock_remote_device_svc.NewMockLease(ctrl)
@@ -248,7 +255,7 @@ func TestGetSessionGitState_RemoteBackend_CallErrorDegradesToNotARepo(t *testing
 		t.Cleanup(func() { s.setConnPoolForTest(nil) })
 
 		Convey("When GetSessionGitState is called", func() {
-			resp, err := s.getSessionGitStateForSession(context.Background(), sess, be)
+			resp, err := s.gitStateOn(context.Background(), sess, be.DeviceFingerprint)
 			So(err, ShouldBeNil)
 			So(resp.State.NotARepo, ShouldBeTrue)
 		})
@@ -257,7 +264,7 @@ func TestGetSessionGitState_RemoteBackend_CallErrorDegradesToNotARepo(t *testing
 
 // Given 一条会话第一轮钉在一台远端设备（本机没配对）上，而成员此刻生效的配置在本机解析得出
 // 一个真仓库，When 经入口取 git 状态，Then 按钉住的那台设备走远端分支（未配对 → notARepo），
-// 不按成员此刻的配置在本机读。没钉住的会话按成员生效的那份在本机读出仓库状态。
+// 不按成员此刻的配置在本机读。没钉住的会话在派发选中的那台上读（这里是本机）。
 func TestGetSessionGitState_ResolvesThePlaceTheSessionIsPinnedTo(t *testing.T) {
 	dir := t.TempDir()
 	runGit(t, dir, "init", "-q", "-b", "main")
@@ -268,12 +275,11 @@ func TestGetSessionGitState_ResolvesThePlaceTheSessionIsPinnedTo(t *testing.T) {
 
 	ctx, m, svc := setupEnginePinTest(t)
 	memberEffective(t, claudeProfile(31))
-	m.agent.EXPECT().Find(ctx, int64(401)).Return(&agent_entity.Agent{ID: 401}, nil).Times(2)
+	m.dispatch.plan = chosenOn("", true)
 
 	m.session.EXPECT().Find(ctx, int64(900)).Return(&chat_entity.Session{
 		ID: 900, AgentID: 401, EngineProfileID: 32, ExecDeviceFingerprint: "sha256:unpaired-box",
 	}, nil)
-	m.profiles.EXPECT().FindAnyStatus(ctx, int64(32)).Return(claudeProfile(32), nil)
 	resp, err := svc.GetSessionGitState(ctx, &GetSessionGitStateRequest{SessionID: 900})
 	require.NoError(t, err)
 	require.True(t, resp.State.NotARepo, "钉在远端设备上的会话不读本机的目录")

@@ -37,8 +37,15 @@ type remotePoolHost struct{ s *chatSvc }
 
 func (h remotePoolHost) ConnPool() remote_device_svc.ConnPool { return h.s.pool() }
 
-func (h remotePoolHost) PairedDeviceID(ctx context.Context, deviceRef devicefp.Carrier) (int64, bool) {
-	return localPairedDeviceID(ctx, deviceRef)
+func (h remotePoolHost) PairedDeviceID(ctx context.Context, deviceRef devicefp.Carrier) (int64, error) {
+	view, err := lookupPairedDevice(ctx, deviceRef)
+	if err != nil {
+		return 0, operationFailedWithCause(ctx, err, zap.String("deviceFingerprint", string(deviceRef)))
+	}
+	if view == nil {
+		return 0, remotepool.ErrInvalidDevice
+	}
+	return view.ID, nil
 }
 
 func (h remotePoolHost) DaemonFingerprint(ctx context.Context, deviceID int64) devicefp.Carrier {

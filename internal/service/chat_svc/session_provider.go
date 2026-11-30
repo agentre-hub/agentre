@@ -20,6 +20,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
+	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 )
 
 // 会话级 LLM 供应商：切换入口 + 有效供应商解析的唯一口径。
@@ -296,7 +297,9 @@ func (s *chatSvc) validateSessionModelTarget(ctx context.Context, be *agent_back
 }
 
 // sessionProviderBackend 解析这条会话「下一轮用哪份引擎配置」的后端视图：钉住的那份优先
-// （决策 10），还没钉的会话是成员此刻生效的那份（sessionengine.ForSession，只读、不派发）——
+// （决策 10），还没钉的会话是成员此刻生效的那份（sessionengine.ForSession）。设备只取会话行上
+// 已经记着的：改设置看的是引擎配置，没有设备能跑时也要能改，所以这里不派发；还没定设备的会话从没
+// 跑过、哪台设备上都没有它的进程，设置只落库、留给第一轮 ——
 // 与会话头 / 工具审批取的是同一份，切换校验因此对的是用户真正会跑的那个后端 kind。只读仓储，
 // 无副作用。
 func sessionProviderBackend(ctx context.Context, sess *chat_entity.Session) (*agent_backend_entity.AgentBackend, error) {
@@ -307,14 +310,14 @@ func sessionProviderBackend(ctx context.Context, sess *chat_entity.Session) (*ag
 	if a == nil {
 		return nil, i18n.NewError(ctx, code.AgentNotFound)
 	}
-	be, err := sessionengine.ForSession(ctx, sess, a)
+	profile, err := sessionengine.ForSession(ctx, sess, a)
 	if err != nil {
 		return nil, err
 	}
-	if be == nil {
+	if profile == nil {
 		return nil, i18n.NewError(ctx, code.ChatAgentNoBackend)
 	}
-	return be, nil
+	return sessionengine.View(profile, recordedRemoteDevice(sess, dispatch_svc.SelfOnce())), nil
 }
 
 // appendProviderSwitchNotice 在 transcript 追加一条持久 notice，标出「从这里起换了

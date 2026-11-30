@@ -70,7 +70,7 @@ func (s *chatSvc) driveAutonomousTurn(ctx context.Context, sessionID int64, be *
 	// 来源),要另开一条通道接住并呈现,见 preview_stream.go。登记必须赶在读首条
 	// 事件之前:预览帧与持久帧走同一条读循环,晚一步登记就会漏掉开头那几个 token。
 	var previews <-chan agentruntime.Event
-	if sess.ExecDeviceID != 0 {
+	if recordedRemoteDevice(sess, s.ownFingerprint) != "" {
 		ch, unregister := s.registerPreviewStream(sessionID)
 		defer unregister()
 		previews = ch

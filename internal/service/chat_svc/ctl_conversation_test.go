@@ -56,7 +56,8 @@ func TestCtlConversation_LookupMapsStatusAndLastTurn(t *testing.T) {
 			assert.Equal(t, c.want, got.Status)
 			assert.Equal(t, int64(201), got.LastAssistantMessageID)
 			assert.Equal(t, "boom", got.LastError)
-			assert.Empty(t, got.Device, "a session executed on this desktop names no device")
+			assert.Equal(t, chat_svc.CtlDeviceUndecided, got.Device, "a session that never ran is not on this desktop yet")
+			assert.False(t, got.Pinned)
 		})
 	}
 }

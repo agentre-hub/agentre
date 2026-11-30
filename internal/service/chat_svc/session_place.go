@@ -7,20 +7,20 @@ import (
 
 	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/utils/httputils"
-	"gorm.io/gorm"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
-	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
+	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// 本文件回答「这一轮的后端视图落在哪台设备上、在哪个目录里」：后端视图（sessionengine.View）
-// 的 DeviceFingerprint 是会话钉住的设备（空 = 本机）。
+// 本文件是 chat_svc 到会话位置规则（dispatch_svc/session_place.go）的唯一入口，外加后端视图
+// （sessionengine.View）的设备怎么寻址：它的 DeviceFingerprint 空 = 本机。
 
 // backendTargetsRemote 报告一个后端视图是否要派到「别的机器」上跑。判据本身住在
 // remote_device_svc.TargetsAnotherMachine（单一事实来源）；这里只补 nil 语义——nil be 与
@@ -75,7 +75,7 @@ func localPairedDeviceID(ctx context.Context, deviceID devicefp.Carrier) (int64,
 	return view.ID, true
 }
 
-// cwdUnavailableReasonFor 把 resolveSessionCwd 的错误分类成结构化字符串（R10），供
+// cwdUnavailableReasonFor 把 sessionCwd 的错误分类成结构化字符串（R10），供
 // LoadSession 填充 ChatSessionDetail.CwdUnavailableReason——Wails 边界只过 Error() 字符串，
 // 这是唯一能让前端区分「本机未配置路径 / 远端未配置路径 / 压根没有 cwd」三种情形的通道。
 // err 不携带这两个已知码时返回空串，前端按既有的笼统提示兜底。
@@ -94,57 +94,88 @@ func cwdUnavailableReasonFor(err error) string {
 	}
 }
 
-// CwdResolver session → 本机 cwd 解析器；bootstrap 注入 project_svc 的实现，未注入时回退到
-// agentruntime.AgentCwd（Agent 级老行为）。引入回调而不是直接 import project_svc，是因为
-// project_svc 已经依赖 chat_repo，反向再 import 会成环。
-type CwdResolver func(ctx context.Context, session *chat_entity.Session) (string, error)
+// dispatcher 取派发服务；没装配时报错，不当成本机。
+func dispatcher(ctx context.Context) (dispatch_svc.DispatchSvc, error) {
+	if d := dispatch_svc.Dispatch(); d != nil {
+		return d, nil
+	}
+	return nil, operationFailedWithCause(ctx, errors.New("dispatch service unavailable"))
+}
 
-var resolveCwdFn CwdResolver
-
-// RegisterCwdResolver 由 bootstrap 注入 project-aware 实现。
-func RegisterCwdResolver(fn CwdResolver) { resolveCwdFn = fn }
-
-// CurrentCwdResolver 是 RegisterCwdResolver 配对的读口（全仓 Register/accessor 约定）：单测
-// 据此保存并还原这个进程级注入点，而不是一律还原成 nil。
-func CurrentCwdResolver() CwdResolver { return resolveCwdFn }
-
-// resolveSessionCwd 按后端视图落在的设备走本机 / 远端两条路径：
-//   - 本机（be 为 nil / 空设备 / 本机指纹）：CwdResolver 回调（project.Path / AgentCwd）。
-//   - 远端 + ProjectID > 0：查 project_locations(project_id, device_fingerprint) 拿远端
-//     机器上的 path；找不到 → ProjectLocationMissing（前端引导用户去项目设置配置）。
-//   - 远端 + ProjectID = 0（自由会话）：返回空 cwd，由远端 daemon 的 runtime 落到那台
-//     机器的 <AppDataDir>/agents/<agent_id>/。
-//
-// 会话自己钉了工作目录（chat_sessions.cwd 非空，导入的会话）时**先认它**，本地与远端两条
-// 路都是：claude 的 --resume 按 cwd 定位 project 目录，现算的目录里没有那条 provider session。
-func resolveSessionCwd(ctx context.Context, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend) (string, error) {
-	if sess == nil {
-		return "", nil
-	}
-	if sess.Cwd != "" {
-		return sess.Cwd, nil
-	}
-	if !backendTargetsRemote(be) {
-		if resolveCwdFn != nil {
-			return resolveCwdFn(ctx, sess)
-		}
-		return agentruntime.AgentCwd(sess.AgentID)
-	}
-	if sess.ProjectID == 0 {
-		return "", nil
-	}
-	repo := project_location_repo.ProjectLocation()
-	if repo == nil {
-		return "", errors.New("project_location_repo not registered")
-	}
-	loc, err := repo.FindByProjectAndFingerprint(ctx, sess.ProjectID, be.DeviceFingerprint)
+// sessionPlace 会话在哪台设备上、钉没钉住（dispatch_svc 的唯一规则）。还没定设备的会话会现算
+// 一次派发：列表与轮询里逐行要答的地方用 dispatch_svc.ReadRecordedPlace。
+func sessionPlace(ctx context.Context, sess *chat_entity.Session) (*dispatch_svc.SessionPlace, error) {
+	d, err := dispatcher(ctx)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return "", i18n.NewError(ctx, code.ProjectLocationMissing)
-		}
+		return nil, err
+	}
+	return d.SessionPlace(ctx, sess)
+}
+
+// sessionCwd 会话在 device 上的工作目录（同一份规则）。
+func sessionCwd(ctx context.Context, sess *chat_entity.Session, device devicefp.Carrier) (string, error) {
+	d, err := dispatcher(ctx)
+	if err != nil {
 		return "", err
 	}
-	return loc.Path, nil
+	return d.SessionCwd(ctx, sess, device)
+}
+
+// recordedRemoteDevice 已经记在会话行上的那台别的设备；在本机或还没定时为空。
+func recordedRemoteDevice(sess *chat_entity.Session, self func() devicefp.Carrier) devicefp.Carrier {
+	device, _ := dispatch_svc.ReadRecordedPlace(sess, self).Device()
+	return device
+}
+
+// ownFingerprint 给反复被问到的地方（agrctl 的等待与 tail、待决策）：本机指纹读成功一次就留在进程
+// 里，读失败的不留。它第一次生成之后不再改变，而每读一次都要进系统钥匙串。
+func (s *chatSvc) ownFingerprint() devicefp.Carrier {
+	if cached := s.selfFingerprint.Load(); cached != nil {
+		return *cached
+	}
+	fp := dispatch_svc.SelfOnce()()
+	if fp != "" {
+		s.selfFingerprint.Store(&fp)
+	}
+	return fp
+}
+
+// sessionExecBackend 会话此刻的后端视图：它的引擎配置（sessionengine）落在它所在的设备上。审批与
+// 提问都按它投递 —— 在等答复的这一轮已经钉住，派发结果之后变了也不影响投到哪台。没有引擎配置
+// 时为 nil。
+func sessionExecBackend(
+	ctx context.Context, sess *chat_entity.Session, a *agent_entity.Agent,
+) (*agent_backend_entity.AgentBackend, error) {
+	place, err := sessionPlace(ctx, sess)
+	if err != nil {
+		return nil, err
+	}
+	profile, err := sessionengine.ForSession(ctx, sess, a)
+	if err != nil || profile == nil {
+		return nil, err
+	}
+	return sessionengine.View(profile, place.Device), nil
+}
+
+// runnerUnavailable 是审批与提问取不到 runner 时报的错：没读出来（例如配对表读取失败）照报读取
+// 失败，其余（没配对、拨不通、类型不支持）沿用原来的「后端不支持」。
+func runnerUnavailable(ctx context.Context, err error) error {
+	var appErr *httputils.Error
+	if errors.As(err, &appErr) && appErr.Code == code.OperationFailed {
+		return err
+	}
+	return i18n.NewError(ctx, code.AgentBackendTypeUnsupported)
+}
+
+// remoteCopy 会话在别的设备上留下的那一份：设备指纹与寻址用的配对行号。只有钉在那台设备上的
+// 会话才有；导入后还没跑过的会话记着设备，但那台设备上没有它的记录。批量清理逐条问它，self
+// 由调用方给，整批共用一个 dispatch_svc.SelfOnce()。
+func remoteCopy(sess *chat_entity.Session, self func() devicefp.Carrier) (carrier devicefp.Carrier, pairedID int64) {
+	place := dispatch_svc.ReadRecordedPlace(sess, self)
+	if carrier, _ = place.Device(); !place.Pinned() || carrier == "" {
+		return "", 0
+	}
+	return carrier, sess.ExecDeviceID
 }
 
 // blockReasonForBackend 判定一份后端视图此刻能否对话（ListAgents 的 chattable /

@@ -79,17 +79,22 @@ func (s *chatSvc) loadSessionTarget(ctx context.Context, sessionID int64) (*chat
 }
 
 func (s *chatSvc) SessionExecDevice(ctx context.Context, sessionID int64) (int64, error) {
-	sess, _, remote, err := s.loadSessionTarget(ctx, sessionID)
+	sess, be, remote, err := s.loadSessionTarget(ctx, sessionID)
 	if err != nil {
 		return 0, err
 	}
 	if !remote {
 		return 0, nil
 	}
-	if !sess.RanOnDaemon() {
+	// 配对行号按指纹现查：会话行上的那个在重新配对之后是旧的。
+	view, err := lookupPairedDevice(ctx, be.DeviceFingerprint)
+	if err != nil {
+		return 0, operationFailedWithCause(ctx, err, zap.Int64("sessionId", sess.ID))
+	}
+	if view == nil {
 		return 0, i18n.NewError(ctx, code.RemoteDeviceNotFound)
 	}
-	return sess.ExecDeviceID, nil
+	return view.ID, nil
 }
 
 // ListSessionProcesses 列出会话留下的存活进程及其监听端口。任何扫描失败都按「没有可列的」

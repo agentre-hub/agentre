@@ -217,7 +217,7 @@ func persistUnstreamedAssistant(ctx context.Context, msg *chat_entity.Message) e
 }
 
 func (s *chatSvc) failTurn(ctx context.Context, sess *chat_entity.Session, msg *chat_entity.Message, stream string, err error) {
-	// 一次落地点收所有 turn 级别错误(selectRunner / resolveSessionCwd / runner.Run /
+	// 一次落地点收所有 turn 级别错误(selectRunner / sessionCwd / runner.Run /
 	// stream loop streamStopErr 等),给运维保留安全分类与定位 ID；完整错误仅继续走
 	// 既有前端 StreamError 与持久化 ErrorText 边界。
 	fields := make([]zap.Field, 0, 7)

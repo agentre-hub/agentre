@@ -1412,10 +1412,11 @@ func TestDriveAutonomousTurn_RemotePreviewFramesStillRenderPerToken(t *testing.T
 		m := setupChatTest(t)
 		ctx := m.ctx
 
-		// ExecDeviceID 非 0 = 这条会话跑在一台配对的 agentred 上,两级帧因此成立。
+		// 这条会话钉在另一台设备上,两级帧因此成立。没有配对行号(那台设备钉住时没在本机配对)
+		// 也一样:在哪台由指纹认定。
 		sess := &chat_entity.Session{
 			ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc",
-			ExecDeviceID: 3, ExecDeviceFingerprint: "sha256:remote",
+			EngineProfileID: 12, ExecDeviceFingerprint: "sha256:remote",
 		}
 		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
 

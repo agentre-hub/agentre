@@ -142,14 +142,15 @@ func (s *chatSvc) daemonFingerprint(ctx context.Context, deviceID int64) devicef
 	return view.DaemonFingerprint
 }
 
-// recordExecDaemon 把「这条会话跑在哪台 daemon 的哪个实例上」写进会话行(引擎配置由第一轮的
-// pinTurn 钉在自己那一列)。
+// recordExecDaemon 把一条已钉住的会话此刻所在的配对行与 daemon 实例更新到会话行。没钉住的会话、
+// 以及钉在别的设备上的会话都不动,条件在仓储那条 UPDATE 里(UpdateExecDaemon),所以借连接时不必
+// 先看会话钉没钉住。
 //
 // 游标的读写守卫全靠这一对 (设备, 实例标识):不写,LoadCursor 永远判失效,断连补齐
 // 就退化回「断连即终止」。标识为空说明这台设备还没配对出实例标识,此时没有可记录的
 // 身份,写进去等于给游标伪造一个来路不明的归属。
 func (s *chatSvc) recordExecDaemon(ctx context.Context, sessionID, deviceID int64, fingerprint devicefp.Carrier) {
-	if fingerprint == "" || sessionID <= 0 {
+	if fingerprint == "" || sessionID <= 0 || deviceID <= 0 {
 		return
 	}
 	if err := chat_repo.Session().UpdateExecDaemon(ctx, sessionID, deviceID, fingerprint); err != nil {

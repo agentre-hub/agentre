@@ -14,7 +14,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // Import 把一条磁盘会话落成一条 agentre 会话 + 逐轮消息。
@@ -96,8 +98,12 @@ func (s *chatImportSvc) Import(ctx context.Context, req *ImportRequest, onProgre
 	}
 	if resumable {
 		sess.ProviderSessionID = meta.ProviderSessionID
-		// 执行设备跟着转录来的那台机器:从别的机器导进来的会话,下一轮要回到
-		// 那台机器上跑 —— 记成本机等于拿一个本机根本没有的 id 去 resume。
+		// 从别的机器导进来的会话,下一轮要回到那台机器上跑(那条 provider session 只在
+		// 那里有):设备由指纹认定,行号只是寻址方式,两列一起写。认不出那台设备就不
+		// 导入 —— 只写行号,会话之后会被派发到别处。引擎配置留给第一轮去钉。
+		if sess.ExecDeviceFingerprint, err = pairedFingerprint(ctx, req.DeviceID); err != nil {
+			return nil, err
+		}
 		sess.ExecDeviceID = req.DeviceID
 	}
 
@@ -208,6 +214,28 @@ func (s *chatImportSvc) resolveAgentID(ctx context.Context, req *ImportRequest) 
 		return 0, fmt.Errorf("%w: %s", ErrAgentNotFound, syncID)
 	}
 	return id, nil
+}
+
+// pairedFingerprint 交回这台设备此刻在本机配对表里的指纹;本机(0)没有配对行,为空。
+// 走 List:它只列还配着的设备,而按 id 取也会取到已经移除的那一行。
+func pairedFingerprint(ctx context.Context, deviceID int64) (devicefp.Carrier, error) {
+	if deviceID == 0 {
+		return "", nil
+	}
+	devices := remote_device_svc.Default()
+	if devices == nil {
+		return "", failed(ctx, code.OperationFailed, errNoDeviceService, zap.Int64("deviceId", deviceID))
+	}
+	rows, err := devices.List(ctx)
+	if err != nil {
+		return "", failed(ctx, code.OperationFailed, err, zap.Int64("deviceId", deviceID))
+	}
+	for _, row := range rows {
+		if row != nil && row.ID == deviceID && row.DaemonFingerprint != "" {
+			return row.DaemonFingerprint, nil
+		}
+	}
+	return "", failed(ctx, code.RemoteDeviceNotFound, nil, zap.Int64("deviceId", deviceID))
 }
 
 // alreadyImported 组装判重命中那一档的应答。库里那条读不出来时只退化标题与身份,

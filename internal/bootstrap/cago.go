@@ -164,10 +164,8 @@ func Init(ctx context.Context) (*Runtime, error) {
 	session_issue_link_repo.RegisterSessionIssueLink(session_issue_link_repo.NewSessionIssueLink())
 	// 上次运行留下的未收尾派发:跟踪它们的 goroutine 随上个进程没了,收成「已停止」。
 	chat_svc.Dispatch().ReconcileAfterRestart(ctx)
-	// 把 project_svc 的 cwd 解析注入 chat_svc —— chat_svc 不直接 import project_svc，
-	// 避免 project_svc → chat_repo 与 chat_svc → project_svc 形成环。
-	chat_svc.RegisterCwdResolver(project_svc.Default().ResolveSessionCwd)
-	// 派发服务：共享派发函数 + 本机的设备、设备情况、设备偏好；本机会话 cwd 规则来自 project_svc。
+	// 派发服务：共享派发函数 + 本机的设备、设备情况、设备偏好；会话在哪台设备、哪个目录也由它
+	// 回答，本机会话 cwd 规则来自 project_svc。
 	dispatch_svc.RegisterDispatch(dispatch_svc.New(dispatch_svc.DefaultDeps(project_svc.Default().ResolveSessionCwd)))
 	// 引擎配置「测试连接」在哪台设备上跑:本机优先,本机不能运行时用派发规则选出的第一台。
 	agent_backend_svc.RegisterTestDevicePicker(func(ctx context.Context, p *agent_backend_entity.EngineProfile) (devicefp.Carrier, error) {

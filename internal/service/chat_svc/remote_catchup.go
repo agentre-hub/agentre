@@ -12,12 +12,14 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
+	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // CatchUpRemoteSessions 是桌面 App 启动后的远端补齐入口:把「这段时间远端上发生的
 // 全部内容」接回来。
 //
-// 它是 exec_device_id 的**唯一读方**。在此之前那一列只写不读:remote.Runtime 的补齐
+// 它按 exec_device_id 寻址(该连哪条连接)。在此之前那一列只写不读:remote.Runtime 的补齐
 // 只覆盖本进程内在飞的轮次,而 App 刚启动时那个集合必然是空的 —— 一条会话都不会被
 // 补齐,重放上来的内容也没有落点。于是「合上笔记本、关掉 App,回来看到这段时间的
 // 全部内容」这条用户故事整个不成立。
@@ -31,6 +33,7 @@ func (s *chatSvc) CatchUpRemoteSessions(ctx context.Context) error {
 		logger.Ctx(ctx).Warn("chat_svc.CatchUpRemoteSessions: list remote sessions failed", zap.Error(err))
 		return err
 	}
+	sessions = ranSessions(sessions)
 	if len(sessions) == 0 {
 		return nil
 	}
@@ -70,7 +73,7 @@ func (s *chatSvc) CatchUpRemoteDevice(ctx context.Context, deviceID int64) error
 		return err
 	}
 	mine := make([]*chat_entity.Session, 0, len(sessions))
-	for _, sess := range sessions {
+	for _, sess := range ranSessions(sessions) {
 		if sess.ExecDeviceID == deviceID {
 			mine = append(mine, sess)
 		}
@@ -84,6 +87,18 @@ func (s *chatSvc) CatchUpRemoteDevice(ctx context.Context, deviceID int64) error
 		zap.Int64("deviceId", deviceID), zap.Int("sessions", len(mine)))
 	s.catchUpDevice(ctx, deviceID, mine)
 	return nil
+}
+
+// ranSessions 留下已经钉住的会话。没钉住的从没跑过（例如刚从那台设备导入），那台 daemon 上没有
+// 它的记录可补；给它接上轮次消费方还会把此刻的引擎配置留到它钉住之后。
+func ranSessions(sessions []*chat_entity.Session) []*chat_entity.Session {
+	out := make([]*chat_entity.Session, 0, len(sessions))
+	for _, sess := range sessions {
+		if sess.Pinned() {
+			out = append(out, sess)
+		}
+	}
+	return out
 }
 
 // catchUpDevice 补齐一台 daemon 上的会话。
@@ -112,8 +127,9 @@ func (s *chatSvc) catchUpDevice(ctx context.Context, deviceID int64, sessions []
 	// user 行的 assistant —— 而这一路里,若本地还留着派发那一轮时建下的在飞 assistant
 	// 行,补齐续写它而不是另起一行。
 	ready := make([]int64, 0, len(sessions))
+	self := dispatch_svc.SelfOnce() // 一台设备上可能有上百条会话，钥匙串只读一次
 	for _, sess := range sessions {
-		if !s.watchCatchUpTurns(ctx, sess, rt) {
+		if !s.watchCatchUpTurns(ctx, sess, rt, self) {
 			continue
 		}
 		ready = append(ready, sess.ID)
@@ -209,8 +225,10 @@ func (s *chatSvc) failSessionsNotLiveOnDaemon(ctx context.Context, all, live []i
 //
 // 解析不出后端就跳过这条会话:没有后端就没法落库,补齐它只会把内容重放进一个没人收的
 // channel。
-func (s *chatSvc) watchCatchUpTurns(ctx context.Context, sess *chat_entity.Session, src agentruntime.AutonomousTurnSource) bool {
-	be := s.sessionBackend(ctx, sess)
+func (s *chatSvc) watchCatchUpTurns(
+	ctx context.Context, sess *chat_entity.Session, src agentruntime.AutonomousTurnSource, self func() devicefp.Carrier,
+) bool {
+	be := pinnedBackend(ctx, sess, self)
 	if be == nil {
 		logger.Ctx(ctx).Warn("chat_svc.watchCatchUpTurns: backend unresolved, skipping session",
 			zap.Int64("sessionId", sess.ID), zap.Int64("agentId", sess.AgentID))
@@ -220,9 +238,11 @@ func (s *chatSvc) watchCatchUpTurns(ctx context.Context, sess *chat_entity.Sessi
 	return true
 }
 
-// sessionBackend 解析某会话此刻用的后端：钉住的引擎配置（在钉住的设备上），还没钉住时成员
-// 此刻生效的那份（sessionengine.ForSession）。解析不出返回 nil。
-func (s *chatSvc) sessionBackend(ctx context.Context, sess *chat_entity.Session) *agent_backend_entity.AgentBackend {
+// pinnedBackend 解析一条已钉住会话的后端：钉住的引擎配置，在钉住的设备上。成员不在了、没钉住或
+// 读不出时返回 nil。self 由调用方给，一批会话共用一个。
+func pinnedBackend(
+	ctx context.Context, sess *chat_entity.Session, self func() devicefp.Carrier,
+) *agent_backend_entity.AgentBackend {
 	if sess == nil {
 		return nil
 	}
@@ -230,9 +250,10 @@ func (s *chatSvc) sessionBackend(ctx context.Context, sess *chat_entity.Session)
 	if err != nil || a == nil {
 		return nil
 	}
-	be, err := sessionengine.ForSession(ctx, sess, a)
-	if err != nil {
+	profile, pinned, err := sessionengine.Pinned(ctx, sess)
+	if err != nil || !pinned {
 		return nil
 	}
-	return be
+	device, _ := dispatch_svc.ReadRecordedPlace(sess, self).Device() // 已钉住的一定定了设备
+	return sessionengine.View(profile, device)
 }

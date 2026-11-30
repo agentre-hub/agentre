@@ -621,21 +621,41 @@ func TestSessionRepo_UpdateContextWindow(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestSessionRepo_UpdateExecDaemon 钉死「这条会话跑在哪台 daemon 上」的写入 SQL(R12)。关键不变式:(实例标识, 游标) 必须始终是同一个 daemon 实例上
-// 的一对 —— 改绑到另一台 daemon 时,老游标指的是老 daemon 帧编号里的位置,必须在同一
-// 条语句里归零;换成两次写(先改绑再清游标)会留下一个「游标看起来对新 daemon 有效」
-// 的崩溃窗口。
+// TestSessionRepo_UpdateExecDaemon 钉死「这条会话跑在哪台 daemon 上」的写入 SQL(R12)。两条不变式
+// 都在**同一条**语句里:
+//   - (实例标识, 游标) 始终是同一个 daemon 实例上的一对:实例标识变了,老游标指的是老实例
+//     帧编号里的位置,必须归零;拆成两次写会留下一个「游标看起来对新 daemon 有效」的崩溃窗口。
+//   - 只更新已经钉住、且仍是这台设备的会话(同一个配对行,或同一个实例标识):没钉住的会话只
+//     写设备就成了只钉一半,已钉住的会话不能换设备。先查再写挡不住中间的并发写入,所以在 WHERE 里。
 func TestSessionRepo_UpdateExecDaemon(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := chat_repo.NewSession()
 
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE `chat_sessions` SET `event_cursor`=CASE WHEN exec_device_fingerprint = \\? THEN event_cursor ELSE 0 END,`exec_device_fingerprint`=\\?,`exec_device_id`=\\?,`updatetime`=\\? WHERE id = \\? AND status = \\?").
-		WithArgs("sha256:beef", "sha256:beef", int64(3), sqlmock.AnyArg(), int64(42), consts.ACTIVE).
+	mock.ExpectExec("^UPDATE `chat_sessions` SET `event_cursor`=CASE WHEN exec_device_fingerprint = \\? THEN event_cursor ELSE 0 END,`exec_device_fingerprint`=\\?,`exec_device_id`=\\?,`updatetime`=\\? "+
+		"WHERE \\(id = \\? AND status = \\? AND engine_profile_id > \\?\\) AND \\(exec_device_id = \\? OR exec_device_fingerprint = \\?\\)$").
+		WithArgs("sha256:beef", "sha256:beef", int64(3), sqlmock.AnyArg(), int64(42), consts.ACTIVE, 0, int64(3), "sha256:beef").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
 	require.NoError(t, repo.UpdateExecDaemon(ctx, 42, 3, "sha256:beef"))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// 没有一行符合(没钉住 / 已钉在别的设备 / 已软删)不是错误:那条会话本来就不该动。写库失败照常报出。
+func TestSessionRepo_UpdateExecDaemon_GivenNoMatchingRowOrAFailure(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	repo := chat_repo.NewSession()
+
+	mock.ExpectBegin()
+	mock.ExpectExec("^UPDATE `chat_sessions`").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+	require.NoError(t, repo.UpdateExecDaemon(ctx, 42, 3, "sha256:beef"))
+
+	mock.ExpectBegin()
+	mock.ExpectExec("^UPDATE `chat_sessions`").WillReturnError(errors.New("disk I/O error"))
+	mock.ExpectRollback()
+	require.Error(t, repo.UpdateExecDaemon(ctx, 42, 3, "sha256:beef"))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 

@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
-	"gorm.io/gorm"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
@@ -49,34 +48,37 @@ func installProjectLocations(t *testing.T) *mock_project_location_repo.MockProje
 	return repo
 }
 
-// Given 本机会话（含 nil 视图），Then 工作目录交给注入的 CwdResolver。
-func TestResolveSessionCwd_GivenLocalOrNilBackend_ThenUsesCwdResolver(t *testing.T) {
+// Given 本机会话（空设备，或本机自己的指纹），Then 工作目录走本机规则。
+func TestSessionCwd_GivenThisComputer_ThenUsesTheLocalRule(t *testing.T) {
 	swapCwdResolver(t, func(context.Context, *chat_entity.Session) (string, error) { return "/Users/me/proj", nil })
+	installPairedDevice(t, gomock.NewController(t), 7) // 本机指纹是 sha256:self
 	sess := &chat_entity.Session{ID: 1, ProjectID: 10, AgentID: 7}
 
-	cwd, err := resolveSessionCwd(context.Background(), sess, &agent_backend_entity.AgentBackend{})
+	cwd, err := sessionCwd(context.Background(), sess, "")
 	require.NoError(t, err)
 	assert.Equal(t, "/Users/me/proj", cwd)
 
-	cwd, err = resolveSessionCwd(context.Background(), sess, nil)
+	cwd, err = sessionCwd(context.Background(), sess, "sha256:self")
 	require.NoError(t, err)
 	assert.Equal(t, "/Users/me/proj", cwd)
 }
 
 // Given 落在远端设备上的项目会话，Then 工作目录是那台设备上登记的项目路径；没登记时报
 // ProjectLocationMissing。
-func TestResolveSessionCwd_GivenRemoteProjectSession_ThenUsesThatDevicesProjectLocation(t *testing.T) {
+func TestSessionCwd_GivenRemoteProjectSession_ThenUsesThatDevicesProjectLocation(t *testing.T) {
 	repo := installProjectLocations(t)
-	remote := &agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)}
-	repo.EXPECT().FindByProjectAndFingerprint(gomock.Any(), int64(10), testDeviceFingerprint(7)).Return(
-		&project_location_entity.ProjectLocation{ID: 42, ProjectID: 10, DeviceID: string(testDeviceFingerprint(7)), Path: "/home/me/proj"}, nil)
+	remote := testDeviceFingerprint(7)
+	repo.EXPECT().ListByProject(gomock.Any(), int64(10)).Return([]*project_location_entity.ProjectLocation{
+		{ID: 41, ProjectID: 10, DeviceFingerprint: testDeviceFingerprint(8), Path: "/other/proj", Status: consts.ACTIVE},
+		{ID: 42, ProjectID: 10, DeviceFingerprint: remote, Path: "/home/me/proj", Status: consts.ACTIVE},
+	}, nil)
 
-	cwd, err := resolveSessionCwd(context.Background(), &chat_entity.Session{ID: 1, ProjectID: 10}, remote)
+	cwd, err := sessionCwd(context.Background(), &chat_entity.Session{ID: 1, ProjectID: 10}, remote)
 	require.NoError(t, err)
 	assert.Equal(t, "/home/me/proj", cwd)
 
-	repo.EXPECT().FindByProjectAndFingerprint(gomock.Any(), int64(11), testDeviceFingerprint(7)).Return(nil, gorm.ErrRecordNotFound)
-	_, err = resolveSessionCwd(context.Background(), &chat_entity.Session{ID: 2, ProjectID: 11}, remote)
+	repo.EXPECT().ListByProject(gomock.Any(), int64(11)).Return(nil, nil)
+	_, err = sessionCwd(context.Background(), &chat_entity.Session{ID: 2, ProjectID: 11}, remote)
 	var httpErr *httputils.Error
 	require.ErrorAs(t, err, &httpErr)
 	assert.Equal(t, code.ProjectLocationMissing, httpErr.Code)
@@ -84,20 +86,19 @@ func TestResolveSessionCwd_GivenRemoteProjectSession_ThenUsesThatDevicesProjectL
 
 // Given 远端的自由会话（ProjectID=0），Then 交回空串、把兜底交给远端 runtime，不查项目路径
 // （mock 没有期望，查了就红）。
-func TestResolveSessionCwd_GivenRemoteFreeSession_ThenEmptyWithoutLookup(t *testing.T) {
+func TestSessionCwd_GivenRemoteFreeSession_ThenEmptyWithoutLookup(t *testing.T) {
 	installProjectLocations(t)
-	cwd, err := resolveSessionCwd(context.Background(), &chat_entity.Session{ID: 1, AgentID: 7},
-		&agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)})
+	cwd, err := sessionCwd(context.Background(), &chat_entity.Session{ID: 1, AgentID: 7}, testDeviceFingerprint(7))
 	require.NoError(t, err)
 	assert.Empty(t, cwd)
 }
 
 // Given 本机未配置项目路径，Then CwdResolver 的确定错误原样透出，不折叠成别的「没有 cwd」。
-func TestResolveSessionCwd_GivenLocalPathMissing_ThenPropagatesThatError(t *testing.T) {
+func TestSessionCwd_GivenLocalPathMissing_ThenPropagatesThatError(t *testing.T) {
 	swapCwdResolver(t, func(ctx context.Context, _ *chat_entity.Session) (string, error) {
 		return "", i18n.NewError(ctx, code.ProjectLocalPathMissing)
 	})
-	cwd, err := resolveSessionCwd(context.Background(), &chat_entity.Session{ID: 1, ProjectID: 10}, nil)
+	cwd, err := sessionCwd(context.Background(), &chat_entity.Session{ID: 1, ProjectID: 10}, "")
 	assert.Empty(t, cwd)
 	var httpErr *httputils.Error
 	require.ErrorAs(t, err, &httpErr)
@@ -105,15 +106,14 @@ func TestResolveSessionCwd_GivenLocalPathMissing_ThenPropagatesThatError(t *test
 }
 
 // Given 会话行上存着工作目录（导入的磁盘转录记下的 cwd），Then 本机与远端两条路都先认这一列。
-func TestResolveSessionCwd_GivenStoredCwd_ThenPrefersItOnBothPaths(t *testing.T) {
+func TestSessionCwd_GivenStoredCwd_ThenPrefersItOnBothPaths(t *testing.T) {
 	swapCwdResolver(t, func(context.Context, *chat_entity.Session) (string, error) { return "/from/resolver", nil })
 
-	cwd, err := resolveSessionCwd(context.Background(), &chat_entity.Session{ID: 1, Cwd: "/disk/transcript/cwd"}, nil)
+	cwd, err := sessionCwd(context.Background(), &chat_entity.Session{ID: 1, Cwd: "/disk/transcript/cwd"}, "")
 	require.NoError(t, err)
 	assert.Equal(t, "/disk/transcript/cwd", cwd)
 
-	cwd, err = resolveSessionCwd(context.Background(), &chat_entity.Session{ID: 2, Cwd: "/box/repo"},
-		&agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(4)})
+	cwd, err = sessionCwd(context.Background(), &chat_entity.Session{ID: 2, Cwd: "/box/repo"}, testDeviceFingerprint(4))
 	require.NoError(t, err)
 	assert.Equal(t, "/box/repo", cwd)
 }

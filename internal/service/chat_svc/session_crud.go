@@ -25,6 +25,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/ipc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
+	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 )
 
 // sessionTitleFromFirstMessage 从首条用户消息派生会话标题。
@@ -200,7 +201,7 @@ func (s *chatSvc) DeleteByUser(ctx context.Context, req *DeleteRequest) (*Delete
 		return nil, err
 	}
 	if sess != nil {
-		s.propagateDelete(ctx, sess)
+		s.propagateDelete(ctx, sess, dispatch_svc.SelfOnce())
 	}
 	return resp, nil
 }

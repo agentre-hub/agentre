@@ -59,8 +59,11 @@ type CtlConversation struct {
 	ConversationID string
 	AgentID        int64
 	AgentName      string
-	// Device 是执行这条会话的配对设备名;空 = 本机桌面。
+	// Device 是会话所在设备的展示名，总是写明的：CtlLocalDevice 是本机桌面，CtlDeviceUndecided 是
+	// 还没定（第一轮派发时才定），其余是设备名（没有名字时是它的指纹）。
 	Device string
+	// Pinned 会话已经钉住设备与引擎配置。
+	Pinned bool
 	Status CtlConversationStatus
 	// LastAssistantMessageID / LastError 是最近一条 assistant 消息与它落库的错误文本(没有 = 0 / "")。
 	LastAssistantMessageID int64
@@ -281,8 +284,13 @@ func (s *chatSvc) describeCtlConversation(ctx context.Context, sess *chat_entity
 	if last != nil {
 		out.LastAssistantMessageID, out.LastError = last.ID, last.ErrorText
 	}
-	if sess.RanOnDaemon() {
-		out.Device = ctlDeviceName(ctx, sess.ExecDeviceID)
+	// 等待与 tail 会反复读它：只看会话行上记着的位置，不派发。
+	place := dispatch_svc.ReadRecordedPlace(sess, s.ownFingerprint)
+	out.Pinned, out.Device = place.Pinned(), CtlDeviceUndecided
+	if device, decided := place.Device(); decided {
+		if out.Device, err = new(ctlDeviceLabels).of(ctx, device); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -307,25 +315,40 @@ func (s *chatSvc) ctlStatus(sess *chat_entity.Session) CtlConversationStatus {
 	return CtlStatusIdle
 }
 
-// ctlDeviceName 是执行这条会话的配对设备的展示名;查不到时退回它的编号。
-func ctlDeviceName(ctx context.Context, deviceID int64) string {
-	fallback := fmt.Sprintf("device #%d", deviceID)
-	rds := remote_device_svc.Default()
-	if rds == nil {
-		return fallback
+const (
+	// CtlLocalDevice 是本机桌面在 agrctl 里的展示名。
+	CtlLocalDevice = "this desktop"
+	// CtlDeviceUndecided 是还没定设备的会话在 agrctl 里的写法。它不是本机，--device 也选不中。
+	CtlDeviceUndecided = "not decided yet"
+)
+
+// ctlDeviceLabels 把设备换成展示名；配对表最多读一次，读不出来时报错。零值可用。
+type ctlDeviceLabels struct{ names map[devicefp.Carrier]string }
+
+// of 空 = 本机；没有配对、或没有名字的设备写它的指纹。
+func (l *ctlDeviceLabels) of(ctx context.Context, device devicefp.Carrier) (string, error) {
+	if device == "" {
+		return CtlLocalDevice, nil
 	}
-	views, err := rds.List(ctx)
-	if err != nil {
-		logger.Ctx(ctx).Warn("chat_svc.ctlDeviceName: list paired devices failed",
-			zap.Int64("deviceId", deviceID), zap.Error(err))
-		return fallback
-	}
-	for _, v := range views {
-		if v != nil && v.ID == deviceID && strings.TrimSpace(v.Name) != "" {
-			return v.Name
+	if l.names == nil {
+		names := map[devicefp.Carrier]string{}
+		if rds := remote_device_svc.Default(); rds != nil {
+			views, err := rds.List(ctx)
+			if err != nil {
+				return "", operationFailedWithCause(ctx, err)
+			}
+			for _, v := range views {
+				if v != nil {
+					names[v.DaemonFingerprint] = strings.TrimSpace(v.Name)
+				}
+			}
 		}
+		l.names = names
 	}
-	return fallback
+	if name := l.names[device]; name != "" {
+		return name, nil
+	}
+	return string(device), nil
 }
 
 func (s *chatSvc) CheckCtlOverrides(ctx context.Context, agentID, engineProfileID, sessionID int64, o CtlOverrides) error {
@@ -622,9 +645,6 @@ func ctlNotificationSeq(params any) int64 {
 	return 0
 }
 
-// ctlLocalDevice 是本机桌面在 --device 里的展示名。
-const ctlLocalDevice = "this desktop"
-
 // ResolveCtlEngine 见 CtlConversationGateway。
 func (s *chatSvc) ResolveCtlEngine(ctx context.Context, ref string) (*CtlEngine, error) {
 	ref = strings.TrimSpace(ref)
@@ -677,9 +697,9 @@ func ctlDeviceNames(d *dispatch_svc.DeviceResult) (string, []string) {
 	}
 	if d.IsSelf {
 		if name == "" {
-			name = ctlLocalDevice
+			name = CtlLocalDevice
 		}
-		refs = append(refs, ctlLocalDevice, "本机", "local")
+		refs = append(refs, CtlLocalDevice, "本机", "local")
 		if host, err := os.Hostname(); err == nil && host != "" {
 			refs = append(refs, host)
 		}

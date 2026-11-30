@@ -1,5 +1,6 @@
-// Package sessionengine 回答「一条已有会话用哪份引擎配置、在哪台设备上」的只读那一半
-// （spec 2026-11-25 决策 10：会话第一轮钉住设备与引擎配置，此后不再改变）。
+// Package sessionengine 回答「一条已有会话用哪份引擎配置」的只读那一半（spec 2026-11-25
+// 决策 10：会话第一轮钉住设备与引擎配置，此后不再改变）。会话在哪台设备、哪个目录不归它管，
+// 由 dispatch_svc 的 SessionPlace / SessionCwd 回答。
 //
 // 单开一个叶子包而不是留在 chat_svc：chat_svc 的轮次入口、它的只读读者（工具审批、提问
 // 应答、ctl 详情、会话头）与 chat_svc/peerstream 交给账号对端的会话摘要要同一份口径，
@@ -87,56 +88,29 @@ func View(p *agent_backend_entity.EngineProfile, device devicefp.Carrier) *agent
 	return be
 }
 
-// Pinned 已钉住的会话此刻用的后端视图；ok=false 表示还没钉（第一轮由派发决定）。
-// 钉了引擎配置（engine_profile_id，含迁移时从旧执行档换过来的老会话）时，是那份配置按它的
-// 当前设置（被删的按最后的设置）摊成的视图，设备是会话钉住的那台（见 Device）。
-func Pinned(ctx context.Context, sess *chat_entity.Session) (*agent_backend_entity.AgentBackend, bool, error) {
-	if sess == nil {
+// Pinned 已钉住的会话用的引擎配置；ok=false 表示还没钉（第一轮由派发决定）。钉住的是那份配置
+// 此刻的设置，被删的按最后的设置。
+func Pinned(ctx context.Context, sess *chat_entity.Session) (*agent_backend_entity.EngineProfile, bool, error) {
+	if !sess.Pinned() {
 		return nil, false, nil
 	}
-	if sess.EngineProfileID > 0 {
-		profile, err := agent_backend_repo.EngineProfile().FindAnyStatus(ctx, sess.EngineProfileID)
-		if err != nil {
-			return nil, false, operationFailedWithCause(ctx, err,
-				zap.Int64("sessionId", sess.ID), zap.Int64("engineProfileId", sess.EngineProfileID))
-		}
-		if profile == nil {
-			return nil, false, i18n.NewError(ctx, code.EngineProfileNotFound)
-		}
-		device, err := Device(ctx, sess)
-		if err != nil {
-			return nil, false, err
-		}
-		return View(profile, device), true, nil
+	profile, err := agent_backend_repo.EngineProfile().FindAnyStatus(ctx, sess.EngineProfileID)
+	if err != nil {
+		return nil, false, operationFailedWithCause(ctx, err,
+			zap.Int64("sessionId", sess.ID), zap.Int64("engineProfileId", sess.EngineProfileID))
 	}
-	return nil, false, nil
+	if profile == nil {
+		return nil, false, i18n.NewError(ctx, code.EngineProfileNotFound)
+	}
+	return profile, true, nil
 }
 
-// Device 已钉会话落在的设备，与 dispatch_svc 的会话作用域同一口径：exec_device_fingerprint，
-// 空即本机。
-func Device(_ context.Context, sess *chat_entity.Session) (devicefp.Carrier, error) {
-	if sess == nil {
-		return "", nil
-	}
-	return sess.ExecDeviceFingerprint, nil
-}
-
-// ForSession 会话的后端视图，给只读的读者（会话头、工具审批 / 提问应答投递、ctl 详情、
-// 账号对端的会话摘要）：已钉住就是钉住的那份；还没钉（建好还没跑过第一轮的会话）时是成员
-// 此刻生效的引擎配置在本机的视图 —— 只读口不派发、不写库。都没有时为 nil。
-func ForSession(ctx context.Context, sess *chat_entity.Session, a *agent_entity.Agent) (*agent_backend_entity.AgentBackend, error) {
-	be, ok, err := Pinned(ctx, sess)
+// ForSession 会话的引擎配置，给只读的读者：已钉住就是钉住的那份；还没钉（建好还没跑过第一轮
+// 的会话）时是成员此刻生效的那份。都没有时为 nil。
+func ForSession(ctx context.Context, sess *chat_entity.Session, a *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+	profile, ok, err := Pinned(ctx, sess)
 	if err != nil || ok {
-		return be, err
+		return profile, err
 	}
-	profile, err := Effective(ctx, a)
-	if err != nil || profile == nil {
-		return nil, err
-	}
-	// 没钉住引擎配置：设备只可能来自设备列本身。
-	device := devicefp.Carrier("")
-	if sess != nil {
-		device = sess.ExecDeviceFingerprint
-	}
-	return View(profile, device), nil
+	return Effective(ctx, a)
 }
