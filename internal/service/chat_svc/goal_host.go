@@ -88,19 +88,26 @@ func (s *chatSvc) ClearGoal(ctx context.Context, req *ClearGoalRequest) (*ClearG
 
 func (h chatGoalHost) ResolveAgentBackend(
 	ctx context.Context, sess *chat_entity.Session, agentID, projectID int64,
-) (*agent_entity.Agent, *agent_backend_entity.AgentBackend, *llm_provider_entity.LLMProvider, error) {
-	return h.s.resolveAgentBackend(ctx, sess, agentID, projectID)
+) (*agent_entity.Agent, *agent_backend_entity.AgentBackend, *llm_provider_entity.LLMProvider,
+	func(context.Context) error, error) {
+	a, be, prov, pin, err := h.s.resolveTurn(ctx, sess, agentID, projectID, turnPick{})
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	return a, be, prov, func(ctx context.Context) error { return h.s.pinTurn(ctx, sess, pin) }, nil
 }
 
 func (h chatGoalHost) ResolveNewSessionBackend(
 	ctx context.Context, agentID, projectID int64,
 ) (*agent_entity.Agent, *agent_backend_entity.AgentBackend, *llm_provider_entity.LLMProvider,
-	func(context.Context, *chat_entity.Session), error) {
+	func(context.Context, *chat_entity.Session) error, error) {
 	a, be, prov, pin, err := h.s.resolveTurn(ctx, nil, agentID, projectID, turnPick{})
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
-	return a, be, prov, func(ctx context.Context, sess *chat_entity.Session) { h.s.pinTurn(ctx, sess, pin) }, nil
+	return a, be, prov, func(ctx context.Context, sess *chat_entity.Session) error {
+		return h.s.createPinnedSession(ctx, sess, pin)
+	}, nil
 }
 
 func (h chatGoalHost) ResolveSessionProvider(

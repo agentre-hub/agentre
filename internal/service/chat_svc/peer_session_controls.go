@@ -115,7 +115,7 @@ func (s *chatSvc) RunPeerSession(ctx context.Context, params wire.RunParams, sou
 		return nil, err
 	}
 	if backendTargetsRemote(backend) {
-		if err := s.preflightPeerRemoteExecution(ctx, backend, session.ID); err != nil {
+		if err := s.preflightPeerRemoteExecution(ctx, backend); err != nil {
 			return nil, err
 		}
 	}
@@ -205,12 +205,10 @@ func resolvePeerProjectID(ctx context.Context, cwd string) (int64, error) {
 	return 0, fmt.Errorf("%w: project cwd %q", ErrPeerProjectNotFound, cwd)
 }
 
-func (s *chatSvc) preflightPeerRemoteExecution(ctx context.Context, backend *agent_backend_entity.AgentBackend, sessionID int64) error {
-	_, err := s.selectRunner(ctx, backend, sessionID)
+func (s *chatSvc) preflightPeerRemoteExecution(ctx context.Context, backend *agent_backend_entity.AgentBackend) error {
+	_, release, err := s.probeRunner(ctx, backend)
 	if err == nil {
-		if deviceID, ok := localPairedDeviceID(ctx, backend.DeviceFingerprint); ok {
-			s.releaseRemoteRuntime(deviceID, sessionID)
-		}
+		release()
 		return nil
 	}
 	var httpErr *httputils.Error

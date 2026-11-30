@@ -11,6 +11,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -92,31 +93,25 @@ func TestResolveCtlEngine_ByNameOrIDOrListsTheOptions(t *testing.T) {
 	}
 }
 
-// Given 方案选中远端设备与引擎配置 When 首轮之前钉住 Then 先写设备（连配对行号）再写引擎配置；
-// 选中本机时只写引擎配置。
-func TestPinCtlDispatch_PinsDeviceThenEngine(t *testing.T) {
+// Given 方案选中远端设备与引擎配置 When 首轮之前钉住 Then 设备（连配对行号）与引擎配置一次写入；
+// 选中本机时设备列写成空。写不成时的行为见 session_pin_test.go。
+func TestPinCtlDispatch_PinsDeviceAndEngineTogether(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	installPairedDevice(t, gomock.NewController(t), 7)
 	remoteFP := testDeviceFingerprint(7)
-	m.session.EXPECT().Find(ctx, int64(900)).Return(&chat_entity.Session{ID: 900, AgentID: 401}, nil)
-	gomock.InOrder(
-		m.session.EXPECT().UpdateExecDaemon(ctx, int64(900), int64(7), remoteFP).Return(nil),
-		m.session.EXPECT().UpdateEngineProfile(ctx, int64(900), int64(31)).Return(nil),
-	)
-	require.NoError(t, svc.PinCtlDispatch(ctx, 900, 31, remoteFP))
-
-	m.session.EXPECT().Find(ctx, int64(901)).Return(&chat_entity.Session{ID: 901, AgentID: 401}, nil)
-	m.session.EXPECT().UpdateEngineProfile(ctx, int64(901), int64(31)).Return(nil)
-	require.NoError(t, svc.PinCtlDispatch(ctx, 901, 31, "sha256:self"), "本机指纹 = 不写设备列")
-}
-
-// Given 钉不上（写库失败，pinTurn 只记日志）When 钉住 Then 报错而不是让会话悄悄落到别处。
-func TestPinCtlDispatch_GivenTheWriteFailsThenReturnsAnError(t *testing.T) {
-	ctx, m, svc := setupEnginePinTest(t)
-	installPairedDevice(t, gomock.NewController(t), 7)
-	m.session.EXPECT().Find(ctx, int64(902)).Return(&chat_entity.Session{ID: 902, AgentID: 401}, nil)
-	m.session.EXPECT().UpdateEngineProfile(ctx, int64(902), int64(31)).Return(assert.AnError)
-	require.Error(t, svc.PinCtlDispatch(ctx, 902, 31, "sha256:self"))
+	for _, tc := range []struct {
+		sessionID int64
+		device    devicefp.Carrier
+		want      chat_repo.SessionPin
+	}{
+		{900, remoteFP, chat_repo.SessionPin{EngineProfileID: 31, ExecDeviceID: 7, ExecDeviceFingerprint: remoteFP}},
+		{901, "sha256:self", chat_repo.SessionPin{EngineProfileID: 31}},
+	} {
+		m.session.EXPECT().Find(ctx, tc.sessionID).Return(&chat_entity.Session{ID: tc.sessionID, AgentID: 401}, nil)
+		m.session.EXPECT().PinSession(ctx, tc.sessionID, tc.want).
+			Return(chat_repo.SessionPinResult{Outcome: chat_repo.SessionPinSaved, Stored: tc.want}, nil)
+		require.NoError(t, svc.PinCtlDispatch(ctx, tc.sessionID, 31, tc.device))
+	}
 }
 
 // Given 新会话 --engine 选了 Codex 配置 When 校验 --permission-mode Then 按 Codex 的权限模式
@@ -144,5 +139,3 @@ func TestCheckCtlOverrides_AgainstThePinnedEngineOfAnExistingSession(t *testing.
 	m.agent.EXPECT().Find(ctx, int64(7)).Return(&agent_entity.Agent{ID: 7}, nil).AnyTimes()
 	require.NoError(t, svc.CheckCtlOverrides(ctx, 0, 0, 100, CtlOverrides{PermissionMode: "plan", Effort: "high"}))
 }
-
-var _ devicefp.Carrier

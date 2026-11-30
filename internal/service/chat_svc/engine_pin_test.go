@@ -30,8 +30,9 @@ import (
 )
 
 // 本文件锁住 spec 2026-11-25 决策 10「会话钉住」：第一轮按派发方案钉住设备与引擎配置（含
-// 手动指定的设备与「这次改用」的配置），远端钉住一定写设备指纹；已钉住的会话（含迁移前钉在
-// 某台设备某一档上的老会话）续轮不再派发；无处可跑时带上每台设备的原因、不发出。
+// 手动指定的设备与「这次改用」的配置），两者一次写入（写不成时的行为见 session_pin_test.go）；
+// 已钉住的会话（含迁移前钉在某台设备某一档上的老会话）续轮不再派发；无处可跑时带上每台设备的
+// 原因、不发出。
 
 // fakeDispatch 只答 Plan，记下收到的请求；碰到别的方法当场 panic。
 type fakeDispatch struct {
@@ -126,9 +127,9 @@ func requireEngineCode(t *testing.T, err error, want int) {
 // ── 第一轮钉住 ──────────────────────────────────────────────────────────────
 
 // Given 还没钉住的已落库会话，When 第一轮派发选中一台已配对的远端设备，Then 这一轮在那台
-// 设备上跑成员生效的那份配置；钉住时先写设备指纹（连同配对行号）再写引擎配置 —— 只写配置
+// 设备上跑成员生效的那份配置；钉住时设备指纹（连同配对行号）与引擎配置一次写入 —— 只写配置
 // 不写设备的远端钉住会被派发作用域当成本机会话。
-func TestResolveTurn_GivenUnpinnedSession_WhenPlanChoosesRemoteDevice_ThenPinsDeviceThenProfile(t *testing.T) {
+func TestResolveTurn_GivenUnpinnedSession_WhenPlanChoosesRemoteDevice_ThenPinsDeviceAndProfileTogether(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	installPairedDevice(t, gomock.NewController(t), 7)
 	remoteFP := testDeviceFingerprint(7)
@@ -146,41 +147,31 @@ func TestResolveTurn_GivenUnpinnedSession_WhenPlanChoosesRemoteDevice_ThenPinsDe
 	assert.Equal(t, dispatch_svc.PlanRequest{AgentID: 401, ProjectID: 3, EngineProfileID: 31}, m.dispatch.reqs[0])
 	require.Equal(t, &turnPin{engineProfileID: 31, device: remoteFP}, pin)
 
-	gomock.InOrder(
-		m.session.EXPECT().UpdateExecDaemon(ctx, int64(900), int64(7), remoteFP).Return(nil),
-		m.session.EXPECT().UpdateEngineProfile(ctx, int64(900), int64(31)).Return(nil),
-	)
-	svc.pinTurn(ctx, sess, pin)
+	want := chat_repo.SessionPin{EngineProfileID: 31, ExecDeviceID: 7, ExecDeviceFingerprint: remoteFP}
+	m.session.EXPECT().PinSession(ctx, int64(900), want).
+		Return(chat_repo.SessionPinResult{Outcome: chat_repo.SessionPinSaved, Stored: want}, nil)
+	require.NoError(t, svc.pinTurn(ctx, sess, pin))
 	assert.Equal(t, int64(31), sess.EngineProfileID, "写库成功后内存实体同步")
 	assert.Equal(t, remoteFP, sess.ExecDeviceFingerprint)
 	assert.Equal(t, int64(7), sess.ExecDeviceID)
 
-	// 已经钉住：自动续轮带着同一份钉住再来一次也不再写（这里没有更多期望）。
-	svc.pinTurn(ctx, sess, pin)
+	// 已经钉住：带着同一份钉住再来一次也不再写（这里没有更多期望）。
+	require.NoError(t, svc.pinTurn(ctx, sess, pin))
 }
 
-// Given 还没钉住的会话，When 派发选中本机，Then 只钉引擎配置、不写设备列（本机即空）。
-func TestPinTurn_GivenLocalDevice_ThenPinsProfileOnly(t *testing.T) {
+// Given 还没钉住的会话，When 派发选中本机，Then 引擎配置与「本机」（设备列为空）一次写入；导入时
+// 记下的配对行号也一并归零 —— 钉在本机的会话不能还指着另一台设备。
+func TestPinTurn_GivenLocalDevice_ThenPinsProfileAndLocalDeviceTogether(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
-	sess := &chat_entity.Session{ID: 901, AgentID: 401}
-	m.session.EXPECT().UpdateEngineProfile(ctx, int64(901), int64(31)).Return(nil)
+	sess := &chat_entity.Session{ID: 901, AgentID: 401, ExecDeviceID: 7}
+	want := chat_repo.SessionPin{EngineProfileID: 31}
+	m.session.EXPECT().PinSession(ctx, int64(901), want).
+		Return(chat_repo.SessionPinResult{Outcome: chat_repo.SessionPinSaved, Stored: want}, nil)
 
-	svc.pinTurn(ctx, sess, &turnPin{engineProfileID: 31})
+	require.NoError(t, svc.pinTurn(ctx, sess, &turnPin{engineProfileID: 31}))
 	assert.Equal(t, int64(31), sess.EngineProfileID)
 	assert.Empty(t, sess.ExecDeviceFingerprint)
-}
-
-// Given 写设备指纹失败，Then 不再写引擎配置（否则会留下「有配置、没设备」被当成本机的行），
-// 这一轮不被阻断，下一轮仍落在「没钉」分支重试。
-func TestPinTurn_GivenDeviceWriteFails_ThenDoesNotPinTheProfile(t *testing.T) {
-	ctx, m, svc := setupEnginePinTest(t)
-	sess := &chat_entity.Session{ID: 902, AgentID: 401}
-	m.session.EXPECT().UpdateExecDaemon(ctx, int64(902), int64(0), devicefp.Carrier("sha256:box")).
-		Return(assert.AnError)
-
-	svc.pinTurn(ctx, sess, &turnPin{engineProfileID: 31, device: "sha256:box"})
-	assert.Zero(t, sess.EngineProfileID)
-	assert.Empty(t, sess.ExecDeviceFingerprint)
+	assert.Zero(t, sess.ExecDeviceID)
 }
 
 // Given 还没钉住的会话，When 只读入口（停止、查进程、对端控制）解析它的后端，Then 照样拿到
@@ -331,8 +322,8 @@ func TestResolveAgentBackend_GivenMigratedSessionPinnedOnDeviceD_ThenResumesOnDW
 	assert.Equal(t, deviceD, req.Backend.DeviceFingerprint)
 }
 
-// Given 设备列已经有值、只差引擎配置没钉的会话（一次写库半途失败），When 解析，Then 设备不变
-// （会话不能换设备），只补钉引擎配置。
+// Given 设备列已经有值、只差引擎配置没钉的会话（第一轮之前借过那台设备的连接），When 解析，
+// Then 设备不变（会话不能换设备），钉住时写的仍是这台设备。
 func TestResolveAgentBackend_GivenDeviceAlreadyPinned_ThenKeepsTheDevice(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	deviceD := testDeviceFingerprint(7)
@@ -347,9 +338,13 @@ func TestResolveAgentBackend_GivenDeviceAlreadyPinned_ThenKeepsTheDevice(t *test
 	require.Len(t, m.dispatch.reqs, 1)
 	assert.Equal(t, deviceD, m.dispatch.reqs[0].ManualDevice)
 
-	m.session.EXPECT().UpdateEngineProfile(ctx, int64(906), int64(31)).Return(nil)
-	svc.pinTurn(ctx, sess, pin)
+	installPairedDevice(t, gomock.NewController(t), 7)
+	want := chat_repo.SessionPin{EngineProfileID: 31, ExecDeviceID: 7, ExecDeviceFingerprint: deviceD}
+	m.session.EXPECT().PinSession(ctx, int64(906), want).
+		Return(chat_repo.SessionPinResult{Outcome: chat_repo.SessionPinSaved, Stored: want}, nil)
+	require.NoError(t, svc.pinTurn(ctx, sess, pin))
 	assert.Equal(t, int64(31), sess.EngineProfileID)
+	assert.Equal(t, deviceD, sess.ExecDeviceFingerprint)
 }
 
 // Given 新会话请求，When 翻成第一轮的手动选择，Then 手动选的设备与「这次改用」的引擎配置原样

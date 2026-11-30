@@ -136,11 +136,11 @@ func CreatePermissionMode(
 }
 
 // RunnerSource 是状态机对宿主的窄端口:把 mode 下发给正在跑的 runtime 之前要先拿到
-// 它(本地注册表 / 远端租约由宿主决定)。
+// 它(本地注册表 / 远端租约由宿主决定)。err 为 nil 时调用方用完必须调 release。
 type RunnerSource interface {
 	SelectRunner(
-		ctx context.Context, be *agent_backend_entity.AgentBackend, sessionID int64,
-	) (agentruntime.Runtime, error)
+		ctx context.Context, be *agent_backend_entity.AgentBackend, sess *chat_entity.Session,
+	) (runner agentruntime.Runtime, release func(), err error)
 }
 
 // PlanProbe 是状态机对宿主的第二个窄端口:plan 块的持久化形态属于转录投影,
@@ -173,16 +173,17 @@ func NewPermissionModeController(
 	}
 }
 
-// ApplyRequested 把随一轮请求带上来的 mode 应用到会话(空串 = 不带,直接返回)。
-func (c *PermissionModeController) ApplyRequested(
+// CheckRequested 校验随一轮请求带上来的 mode,交回要应用的那个(空串 = 不带)。只校验、没有
+// 副作用;落库与下发由调用方随后调 Persist。
+func (c *PermissionModeController) CheckRequested(
 	ctx context.Context,
 	sess *chat_entity.Session,
 	be *agent_backend_entity.AgentBackend,
 	raw string,
 	allowWaiting bool,
-) error {
+) (string, error) {
 	if sess == nil || be == nil || strings.TrimSpace(raw) == "" {
-		return nil
+		return "", nil
 	}
 	backendType := agent_backend_entity.BackendType(be.Type)
 	// 不支持运行时切 mode 的 runtime(meta.SwitchableDuringTurn=false,目前 codex)
@@ -190,13 +191,9 @@ func (c *PermissionModeController) ApplyRequested(
 	// pending steer/answer 等状态不能丢。
 	if meta, ok := PermissionModeMetaFor(backendType); ok && !meta.SwitchableDuringTurn &&
 		(sess.AgentStatus == "running" || (sess.AgentStatus == "waiting" && !allowWaiting)) {
-		return i18n.NewError(ctx, code.ChatSendInFlight)
+		return "", i18n.NewError(ctx, code.ChatSendInFlight)
 	}
-	mode, err := ValidateRequestedPermissionMode(ctx, backendType, raw)
-	if err != nil {
-		return err
-	}
-	return c.Persist(ctx, sess, be, mode)
+	return ValidateRequestedPermissionMode(ctx, backendType, raw)
 }
 
 // CanContinuePlanWaiting 判定一条停在 waiting 的 codex 会话能不能靠「继续」推进:
@@ -245,10 +242,11 @@ func (c *PermissionModeController) Persist(
 	// runtime 是否能在运行时下发(setter)由"是否实现 PermissionModeSetter 接口"决定 —
 	// 现状:claudecode 实现,codex 未实现(也不需要,collaborationMode 是 per-turn)。
 	// 历史是按 backendType==ClaudeCode 显式 if,改成 runner type-assert 后行为不变。
-	runner, rerr := c.runners.SelectRunner(ctx, be, sess.ID)
+	runner, release, rerr := c.runners.SelectRunner(ctx, be, sess)
 	if rerr != nil {
 		return i18n.NewError(ctx, code.ChatPermissionModeUnsupported)
 	}
+	defer release()
 	setter, _ := runner.(agentruntime.PermissionModeSetter)
 
 	sess.PermissionMode = mode

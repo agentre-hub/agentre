@@ -31,21 +31,31 @@ func backendTargetsRemote(be *agent_backend_entity.AgentBackend) bool {
 }
 
 // localPairedDeviceView 按指纹在本机配对表里找一台 LAN 配对的 agentred。查不到返回 nil
-// （未配对是正常状态之一，不当异常）。
+// （未配对是正常状态之一，不当异常）；读配对表失败也按查不到处理 —— 要把结果写进库的调用方
+// 改用 lookupPairedDevice。
 func localPairedDeviceView(ctx context.Context, fingerprint devicefp.Carrier) *remote_device_svc.DeviceView {
-	if fingerprint == "" || remote_device_svc.Default() == nil {
-		return nil
-	}
-	rows, err := remote_device_svc.Default().List(ctx)
+	view, err := lookupPairedDevice(ctx, fingerprint)
 	if err != nil {
 		return nil
 	}
+	return view
+}
+
+// lookupPairedDevice 同上，但把「读配对表失败」与「没有配对行」（nil, nil）分开。
+func lookupPairedDevice(ctx context.Context, fingerprint devicefp.Carrier) (*remote_device_svc.DeviceView, error) {
+	if fingerprint == "" || remote_device_svc.Default() == nil {
+		return nil, nil
+	}
+	rows, err := remote_device_svc.Default().List(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, row := range rows {
 		if row != nil && row.DaemonFingerprint == fingerprint {
-			return row
+			return row, nil
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // localPairedDeviceID 在本地派发边界把会话钉住的设备（规范指纹 sha256:…）解析成本机

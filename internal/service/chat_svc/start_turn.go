@@ -57,12 +57,8 @@ type turnStart struct {
 	startupCancelRegistered bool
 }
 
-// buildMessages 钉住这一轮派发出来的设备与引擎配置,并组出 user / assistant 两行(此时
-// 尚未落库)。
+// buildMessages 组出 user / assistant 两行(此时尚未落库)并解析本轮执行侧配置;只读不写。
 func (ts *turnStart) buildMessages(ctx context.Context) error {
-	// 第一轮发出时钉住(spec 2026-11-25 决策 10):会话已经钉住时 extras.pin 为 nil、no-op。
-	ts.svc.pinTurn(ctx, ts.sess, ts.extras.pin)
-
 	ts.userMsg = &chat_entity.Message{SessionID: ts.sess.ID, Role: "user", DeviceFingerprint: ts.be.DeviceFingerprint}
 	_ = ts.userMsg.SetBlocks(ts.userBlocks)
 	if err := persistPeerMessageSource(ts.userMsg, ts.extras.peerSource); err != nil {
@@ -93,6 +89,24 @@ func (ts *turnStart) buildMessages(ctx context.Context) error {
 		Model:             model,
 	}
 	return nil
+}
+
+// settleSession 在这一轮产生任何副作用之前钉住会话(spec 2026-11-25 决策 10;早已钉住的会话是
+// no-op),再应用这一轮请求的权限模式。顺序不能换:应用权限模式要取 runner,远端会话因此借连接
+// 并写执行设备列。权限模式先校验再钉住 —— 一轮必然被拒的请求不该把会话定下来。
+func (ts *turnStart) settleSession(ctx context.Context) error {
+	modes, requested := ts.svc.permissionModes(), ts.extras.permission
+	mode, err := modes.CheckRequested(ctx, ts.sess, ts.be, requested.mode, requested.allowWaiting)
+	if err == nil {
+		err = ts.svc.pinTurn(ctx, ts.sess, ts.extras.pin)
+	}
+	if err == nil && mode != "" {
+		err = modes.Persist(ctx, ts.sess, ts.be, mode)
+	}
+	if err != nil {
+		ts.lock.Unlock()
+	}
+	return err
 }
 
 func (ts *turnStart) clearSynchronousTurn() {

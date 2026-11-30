@@ -31,14 +31,16 @@ import (
 // 会话表、runtime 注册表、i18n 错误码本包自己会用,不必经宿主。
 type Host interface {
 	// ResolveAgentBackend 解析这条已落库的会话该用哪个 Agent / 后端（钉住的那份；没钉住时
-	// 按派发方案现选，不写库）/ 供应商。
+	// 按派发方案现选，不写库）/ 供应商。pin 把现选的设备与引擎配置写进会话行（早已钉住时是
+	// no-op）；会让会话开跑的操作必须先调它，返回错误时不能继续。
 	ResolveAgentBackend(ctx context.Context, sess *chat_entity.Session, agentID, projectID int64) (
-		*agent_entity.Agent, *agent_backend_entity.AgentBackend, *llm_provider_entity.LLMProvider, error)
-	// ResolveNewSessionBackend 与 ResolveAgentBackend 同一解析，给尚未落库的新会话：第一轮
-	// 派发出来的设备与引擎配置随 pin 交回，会话行建好之后由调用方调 pin 写进去。
+		_ *agent_entity.Agent, _ *agent_backend_entity.AgentBackend, _ *llm_provider_entity.LLMProvider,
+		pin func(context.Context) error, _ error)
+	// ResolveNewSessionBackend 与 ResolveAgentBackend 同一解析，给尚未落库的新会话：create 建
+	// 会话行，派发出来的设备与引擎配置在同一条写入里；返回错误时没有会话行，不能继续。
 	ResolveNewSessionBackend(ctx context.Context, agentID, projectID int64) (
-		*agent_entity.Agent, *agent_backend_entity.AgentBackend, *llm_provider_entity.LLMProvider,
-		func(context.Context, *chat_entity.Session), error)
+		_ *agent_entity.Agent, _ *agent_backend_entity.AgentBackend, _ *llm_provider_entity.LLMProvider,
+		create func(context.Context, *chat_entity.Session) error, _ error)
 	// ResolveSessionProvider 把 agent 绑定的供应商按会话覆盖/回退解析成本轮真正生效的那家。
 	ResolveSessionProvider(
 		ctx context.Context, sess *chat_entity.Session,
@@ -116,8 +118,12 @@ func (c *Controller) Get(ctx context.Context, sessionID int64) (*agentruntime.Go
 
 // Set 写入/更新该会话的目标。
 func (c *Controller) Set(ctx context.Context, sessionID int64, patch Patch) (*agentruntime.Goal, error) {
-	sess, a, be, prov, err := c.sessionContext(ctx, sessionID)
+	sess, a, be, prov, pin, err := c.sessionContext(ctx, sessionID)
 	if err != nil {
+		return nil, err
+	}
+	// 设置目标会让会话开跑：还没钉住的会话（例如导入的）先钉住，钉不上就不碰 runtime。
+	if err := pin(ctx); err != nil {
 		return nil, err
 	}
 	goal, release, err := c.setOnSession(ctx, sess, a, be, prov, patch)
@@ -142,13 +148,13 @@ func (c *Controller) Clear(ctx context.Context, sessionID int64) (bool, error) {
 	return cleared, nil
 }
 
-// Start 以一个目标开一条新会话:建会话行 → 下发目标 → 把 codex 交回的 threadID
+// Start 以一个目标开一条新会话:建会话行(连同钉住) → 下发目标 → 把 codex 交回的 threadID
 // 记成 provider session。threadID 为空视为失败(会话没有可续的 provider 侧身份)。
 func (c *Controller) Start(ctx context.Context, in StartInput) (int64, *agentruntime.Goal, error) {
 	// 全新会话，还没有钉住什么；projectID 用请求原始值 —— ResolveProjectContext 的默认 /
 	// 成员校验发生在下面，这里只用来喂派发的「那台设备上有没有这个项目的路径」判据，两边
 	// 算的是同一个 project id。
-	a, be, prov, pin, err := c.host.ResolveNewSessionBackend(ctx, in.AgentID, in.ProjectID)
+	a, be, prov, create, err := c.host.ResolveNewSessionBackend(ctx, in.AgentID, in.ProjectID)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -189,11 +195,10 @@ func (c *Controller) Start(ctx context.Context, in StartInput) (int64, *agentrun
 		AgentStatus:            "idle",
 		Status:                 consts.ACTIVE,
 	}
-	if err := chat_repo.Session().Create(ctx, sess); err != nil {
-		return 0, nil, c.host.Fail(ctx, err)
+	// 会话行与第一轮派发出来的设备、引擎配置（spec 2026-11-25 决策 10）一次写入。
+	if err := create(ctx, sess); err != nil {
+		return 0, nil, err
 	}
-	// 第一轮派发出来的设备与引擎配置（spec 2026-11-25 决策 10）：会话行已存在，钉住它。
-	pin(ctx, sess)
 	patch := in.Patch
 	patch.Objective = &objective
 	goal, release, err := c.setOnSession(ctx, sess, a, be, prov, patch)
@@ -214,27 +219,29 @@ func (c *Controller) Start(ctx context.Context, in StartInput) (int64, *agentrun
 	return sess.ID, goal, nil
 }
 
-// sessionContext 解析目标链路要的四样东西,并做两道前置门禁:会话必须已有 provider
-// session(否则没有可下发目标的 codex 线程),后端必须是 codex。
+// sessionContext 解析目标链路要的四样东西与写钉住的 pin(见 Host.ResolveAgentBackend),并做
+// 两道前置门禁:会话必须已有 provider session(否则没有可下发目标的 codex 线程),后端必须是
+// codex。
 func (c *Controller) sessionContext(ctx context.Context, sessionID int64) (
-	*chat_entity.Session, *agent_entity.Agent, *agent_backend_entity.AgentBackend, *llm_provider_entity.LLMProvider, error,
+	*chat_entity.Session, *agent_entity.Agent, *agent_backend_entity.AgentBackend, *llm_provider_entity.LLMProvider,
+	func(context.Context) error, error,
 ) {
 	sess, err := chat_repo.Session().Find(ctx, sessionID)
 	if err != nil {
-		return nil, nil, nil, nil, c.host.Fail(ctx, err)
+		return nil, nil, nil, nil, nil, c.host.Fail(ctx, err)
 	}
 	if sess == nil {
-		return nil, nil, nil, nil, i18n.NewError(ctx, code.ChatSessionNotFound)
+		return nil, nil, nil, nil, nil, i18n.NewError(ctx, code.ChatSessionNotFound)
 	}
 	if strings.TrimSpace(sess.ProviderSessionID) == "" {
-		return nil, nil, nil, nil, i18n.NewError(ctx, code.ChatGoalNoSession)
+		return nil, nil, nil, nil, nil, i18n.NewError(ctx, code.ChatGoalNoSession)
 	}
-	a, be, prov, err := c.host.ResolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
+	a, be, prov, pin, err := c.host.ResolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 	if !be.IsCodex() {
-		return nil, nil, nil, nil, i18n.NewError(ctx, code.ChatGoalUnsupported)
+		return nil, nil, nil, nil, nil, i18n.NewError(ctx, code.ChatGoalUnsupported)
 	}
 	// goal 与 turn 共用同一个 codex app-server 会话池,所以供应商必须同一口径解析
 	// (会话 provider_key > agent 绑定,spec 2026-08-10)。各读各的会让 acquireSession
@@ -244,15 +251,15 @@ func (c *Controller) sessionContext(ctx context.Context, sessionID int64) (
 	// 由真正跑轮的那条路径产出。fixed-model 目标失效 → 严格阻止（决策 7）。
 	prov, _, err = c.host.ResolveSessionProvider(ctx, sess, be, prov)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
-	return sess, a, be, prov, nil
+	return sess, a, be, prov, pin, nil
 }
 
 func (c *Controller) controller(ctx context.Context, sessionID int64) (
 	agentruntime.GoalController, agentruntime.GoalRequest, func(), error,
 ) {
-	sess, a, be, prov, err := c.sessionContext(ctx, sessionID)
+	sess, a, be, prov, _, err := c.sessionContext(ctx, sessionID)
 	if err != nil {
 		return nil, agentruntime.GoalRequest{}, func() {}, err
 	}

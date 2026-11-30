@@ -975,7 +975,7 @@ func (s *chatSvc) Compact(ctx context.Context, req *CompactRequest) (*CompactRes
 	if sess == nil {
 		return nil, i18n.NewError(ctx, code.ChatSessionNotFound)
 	}
-	a, be, prov, err := s.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
+	a, be, prov, pin, err := s.resolveTurn(ctx, sess, sess.AgentID, sess.ProjectID, turnPick{})
 	if err != nil {
 		return nil, err
 	}
@@ -1005,7 +1005,7 @@ func (s *chatSvc) Compact(ctx context.Context, req *CompactRequest) (*CompactRes
 	if compactRequiresProviderSession(be) && strings.TrimSpace(sess.ProviderSessionID) == "" {
 		return nil, i18n.NewError(ctx, code.ChatCompactNoSession)
 	}
-	runner, err := s.selectRunner(ctx, be, sess.ID)
+	runner, release, err := s.probeRunner(ctx, be)
 	if err != nil {
 		logger.Ctx(ctx).Warn("chat_svc.Compact: selectRunner failed",
 			zap.Int64("sessionId", sess.ID),
@@ -1013,23 +1013,15 @@ func (s *chatSvc) Compact(ctx context.Context, req *CompactRequest) (*CompactRes
 			zap.Error(err))
 		return nil, i18n.NewError(ctx, code.ChatCompactUnsupported)
 	}
-	releasePreflight := func() {}
-	if backendTargetsRemote(be) {
-		if deviceID, ok := localPairedDeviceID(ctx, be.DeviceFingerprint); ok {
-			releasePreflight = func() { s.releaseRemoteRuntime(deviceID, sess.ID) }
-		}
-	}
+	defer release()
 	if !runner.Capabilities().Has(capability.CapCompact) {
-		releasePreflight()
 		return nil, i18n.NewError(ctx, code.ChatCompactUnsupported)
 	}
 	gateOwned = false
-	resp, err := s.startCompactTurn(ctx, sess, a, be, prov, turnExtras{providerFallbackNotice: providerFallbackNotice}, gate.lock)
-	if err != nil {
-		releasePreflight()
-		return nil, err
-	}
-	return resp, nil
+	return s.startCompactTurn(ctx, sess, a, be, prov, turnExtras{
+		providerFallbackNotice: providerFallbackNotice,
+		pin:                    pin,
+	}, gate.lock)
 }
 
 func compactRequiresProviderSession(be *agent_backend_entity.AgentBackend) bool {
@@ -1098,8 +1090,8 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 	if sess != nil {
 		a, be, prov, pin, err = s.resolveTurn(ctx, sess, targetAgentID, pickProjectID, turnPick{})
 	} else {
-		// 新会话第一轮的手动选择（设备、「这次改用」的引擎配置）只在这里起作用。钉住随
-		// turnExtras 交给 startTurn，在下面建好会话行、建出这一轮的消息时写进去。
+		// 新会话第一轮的手动选择（设备、「这次改用」的引擎配置）只在这里起作用；钉住随下面
+		// 建会话行一起写入。
 		pick, perr := s.sendTurnPick(ctx, req)
 		if perr != nil {
 			return nil, perr
@@ -1109,7 +1101,10 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 	if err != nil {
 		return nil, err
 	}
-	var gate *sessionTurnGate
+	var (
+		gate       *sessionTurnGate
+		permission requestedPermission
+	)
 	gateOwned := false
 	if req.SessionID > 0 {
 		gate, err = s.acquireTurnGate(ctx, sess, be)
@@ -1192,17 +1187,15 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 			// 对端铸的号(R17)原样落库;本地发起时为空,由 chat_repo.Create 铸一个新的。
 			ConversationID: req.conversationID,
 		}
-		if err := chat_repo.Session().Create(ctx, sess); err != nil {
-			return nil, operationFailedWithCause(ctx, err)
+		if err := s.createPinnedSession(ctx, sess, pin); err != nil {
+			return nil, err
 		}
 	} else {
 		planWaiting, err := s.permissionModes().CanContinuePlanWaiting(ctx, sess, be, opts.allowPlanWaiting)
 		if err != nil {
 			return nil, err
 		}
-		if err := s.permissionModes().ApplyRequested(ctx, sess, be, req.PermissionMode, planWaiting); err != nil {
-			return nil, err
-		}
+		permission = requestedPermission{mode: req.PermissionMode, allowWaiting: planWaiting}
 	}
 
 	// 已有会话：会话 provider_key 优先于 agent 绑定解析（决策 3）；所选供应商缺失/停用/
@@ -1228,6 +1221,7 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 		emitTurnStartedBypass:  req.EmitTurnStartedBypass,
 		providerFallbackNotice: providerFallbackNotice,
 		pin:                    pin,
+		permission:             permission,
 	}, prelocked)
 }
 
@@ -1349,8 +1343,8 @@ func (s *chatSvc) isAgentInProjectChain(ctx context.Context, agentID int64, p *p
 //     力度 / 权限设置）。
 //   - 还没钉（第一轮，或从没跑过的老会话）：按派发方案选设备与引擎配置（resolveTurn）。
 //
-// 本函数只读不写。真正起一轮的入口（Send / Regenerate / Edit）改调 resolveTurn，把交回
-// 的钉住随 turnExtras 交给 startTurn，在建出这一轮的消息时写进会话行（pinTurn）——
+// 本函数只读不写。真正起一轮的入口（Send / Regenerate / Edit / Compact / 设置目标）改调
+// resolveTurn，在开跑之前把交回的钉住写进会话行（pinTurn；新会话是 createPinnedSession）——
 // 「第一轮发出时」钉住，停止、查进程这类只读入口不会提前钉。
 func (s *chatSvc) resolveAgentBackend(ctx context.Context, sess *chat_entity.Session, agentID, projectID int64) (
 	*agent_entity.Agent,
@@ -1471,33 +1465,100 @@ func (s *chatSvc) turnEngineProfile(
 	return p, nil
 }
 
-// pinTurn 把第一轮派发出来的设备与引擎配置写进已落库的会话（决策 10：此后不再改变）；
-// 已经钉了引擎配置的会话不再写（自动续轮会带着同一份 turnExtras 再来一次）。
-// 远端设备先写设备指纹（连同本机配对表里的行号），再写引擎配置：反过来时一次半途失败会
-// 留下「有配置、没设备」的行，下一轮就被当成本机会话（dispatch_svc 的作用域同一判据）。
-// 写库失败只记日志、不阻断这一轮 —— 下一轮仍落在「没钉」分支、重新派发并重试写回。
-func (s *chatSvc) pinTurn(ctx context.Context, sess *chat_entity.Session, pin *turnPin) {
-	if pin == nil || sess == nil || sess.ID <= 0 || sess.EngineProfileID > 0 {
-		return
+// sessionPinFor 把派发出来的 turnPin 补成要写进会话行的全部列：远端设备还要它在本机配对表里
+// 的行号。没有配对行是正常的（行号记 0）；配对表没读出来则报错，不能当成没有配对行去写。
+// 没有引擎配置的钉住只有一半，拒绝。
+func sessionPinFor(ctx context.Context, pin *turnPin) (chat_repo.SessionPin, error) {
+	if pin.engineProfileID <= 0 {
+		return chat_repo.SessionPin{}, errors.New("the pin has no engine profile")
 	}
-	if pin.device != "" && sess.ExecDeviceFingerprint != pin.device {
-		deviceID, _ := localPairedDeviceID(ctx, pin.device)
-		if err := chat_repo.Session().UpdateExecDaemon(ctx, sess.ID, deviceID, pin.device); err != nil {
-			logger.Ctx(ctx).Warn("chat_svc.pinTurn: persist pinned device failed",
-				zap.Int64("sessionId", sess.ID), zap.String("deviceFingerprint", string(pin.device)), zap.Error(err))
-			return
-		}
-		sess.ExecDeviceID, sess.ExecDeviceFingerprint = deviceID, pin.device
+	out := chat_repo.SessionPin{EngineProfileID: pin.engineProfileID, ExecDeviceFingerprint: pin.device}
+	view, err := lookupPairedDevice(ctx, pin.device)
+	if err != nil {
+		return chat_repo.SessionPin{}, fmt.Errorf("look up the paired device: %w", err)
 	}
-	if err := chat_repo.Session().UpdateEngineProfile(ctx, sess.ID, pin.engineProfileID); err != nil {
-		logger.Ctx(ctx).Warn("chat_svc.pinTurn: persist pinned engine profile failed",
-			zap.Int64("sessionId", sess.ID), zap.Int64("engineProfileId", pin.engineProfileID), zap.Error(err))
-		return
+	if view != nil {
+		out.ExecDeviceID = view.ID
 	}
-	sess.EngineProfileID = pin.engineProfileID
-	logger.Ctx(ctx).Info("chat_svc.pinTurn: session pinned",
+	return out, nil
+}
+
+func applySessionPin(sess *chat_entity.Session, pin chat_repo.SessionPin) {
+	sess.EngineProfileID = pin.EngineProfileID
+	sess.ExecDeviceID, sess.ExecDeviceFingerprint = pin.ExecDeviceID, pin.ExecDeviceFingerprint
+}
+
+// createPinnedSession 建一条新会话：会话行与第一轮的钉住在同一条 INSERT 里。没保存成功就没有
+// 会话行，重试从派发开始重来 —— 手动选的设备与「这次改用」的配置只在请求里，留下一条没钉住
+// 的会话会让重试把它们丢掉。
+func (s *chatSvc) createPinnedSession(ctx context.Context, sess *chat_entity.Session, pin *turnPin) error {
+	fields := []zap.Field{
+		zap.Int64("agentId", sess.AgentID), zap.Int64("engineProfileId", pin.engineProfileID),
+		zap.String("deviceFingerprint", string(pin.device)),
+	}
+	values, err := sessionPinFor(ctx, pin)
+	if err != nil {
+		return sessionPinFailed(ctx, err, fields...)
+	}
+	applySessionPin(sess, values)
+	if err := chat_repo.Session().Create(ctx, sess); err != nil {
+		return sessionPinFailed(ctx, err, fields...)
+	}
+	logger.Ctx(ctx).Info("chat_svc.createPinnedSession: session created and pinned",
+		zap.Int64("sessionId", sess.ID), zap.Int64("engineProfileId", values.EngineProfileID),
+		zap.String("deviceFingerprint", string(values.ExecDeviceFingerprint)))
+	return nil
+}
+
+// pinTurn 在第一轮开跑之前把派发出来的设备与引擎配置一次写进已落库的会话（决策 10：此后不再
+// 改变）。返回错误时这一轮不能开跑：会话行与内存里的 sess 都没有变，再发一次会重新派发，或
+// 直接用已经钉住的那份。
+//
+//   - pin 为 nil：会话早已钉住，什么都不做。
+//   - 已经钉成同一份（并发的另一个第一轮、重试、重放 turnExtras）：照常跑，不再写。
+//   - 已经钉在别的配置或设备上：派发结果已过时，拒绝 —— 绝不在与会话不同的地方跑。这一轮的
+//     后端、供应商与权限模式都是按过时的结果解析的，不在这里改派，留给重试从头解析。
+//   - 会话在派发之后被删除：报会话不存在，重发也没用。
+func (s *chatSvc) pinTurn(ctx context.Context, sess *chat_entity.Session, pin *turnPin) error {
+	if pin == nil {
+		return nil
+	}
+	if sess == nil || sess.ID <= 0 {
+		return sessionPinFailed(ctx, errors.New("the session is not saved yet"))
+	}
+	fields := []zap.Field{
 		zap.Int64("sessionId", sess.ID), zap.Int64("engineProfileId", pin.engineProfileID),
-		zap.String("deviceFingerprint", string(pin.device)))
+		zap.String("deviceFingerprint", string(pin.device)),
+	}
+	if sess.EngineProfileID > 0 {
+		if sess.EngineProfileID == pin.engineProfileID && sess.ExecDeviceFingerprint == pin.device {
+			return nil
+		}
+		return sessionPinConflict(ctx, chat_repo.SessionPin{
+			EngineProfileID: sess.EngineProfileID, ExecDeviceFingerprint: sess.ExecDeviceFingerprint,
+		}, fields...)
+	}
+	values, err := sessionPinFor(ctx, pin)
+	if err != nil {
+		return sessionPinFailed(ctx, err, fields...)
+	}
+	res, err := chat_repo.Session().PinSession(ctx, sess.ID, values)
+	if err != nil {
+		return sessionPinFailed(ctx, err, fields...)
+	}
+	switch res.Outcome {
+	case chat_repo.SessionPinSaved, chat_repo.SessionPinUnchanged:
+		applySessionPin(sess, res.Stored)
+		logger.Ctx(ctx).Info("chat_svc.pinTurn: session pinned",
+			append(fields, zap.Bool("alreadyStored", res.Outcome == chat_repo.SessionPinUnchanged))...)
+		return nil
+	case chat_repo.SessionPinConflict:
+		return sessionPinConflict(ctx, res.Stored, fields...)
+	case chat_repo.SessionPinMissing:
+		return i18n.NewError(ctx, code.ChatSessionNotFound)
+	default:
+		return sessionPinFailed(ctx, fmt.Errorf("unknown pin outcome %d", res.Outcome), fields...)
+	}
 }
 
 // validateTurnBackend 是「这一轮的后端能不能对话」的校验：供应商存在、启用、与后端类型
@@ -1780,10 +1841,17 @@ func (s *chatSvc) permissionModes() *ipc.PermissionModeController {
 // chatRunnerSource / planBlockProbe 把 chatSvc 适配成 ipc 侧声明的两个窄端口。
 type chatRunnerSource struct{ s *chatSvc }
 
+// SelectRunner 已钉住的会话照常借到自己名下。还没钉住的会话（第一轮之前改权限模式，例如
+// agrctl send --session --permission-mode）只临时占一下：借到名下会先写上设备列，而引擎配置
+// 还没有。
 func (r chatRunnerSource) SelectRunner(
-	ctx context.Context, be *agent_backend_entity.AgentBackend, sessionID int64,
-) (agentruntime.Runtime, error) {
-	return r.s.selectRunner(ctx, be, sessionID)
+	ctx context.Context, be *agent_backend_entity.AgentBackend, sess *chat_entity.Session,
+) (agentruntime.Runtime, func(), error) {
+	if sess.EngineProfileID <= 0 {
+		return r.s.probeRunner(ctx, be)
+	}
+	runner, err := r.s.selectRunner(ctx, be, sess.ID)
+	return runner, func() {}, err
 }
 
 type planBlockProbe struct{}
@@ -1974,10 +2042,6 @@ func (s *chatSvc) Regenerate(ctx context.Context, req *RegenerateRequest) (*Send
 		return nil, ferr
 	}
 
-	if err := s.permissionModes().ApplyRequested(ctx, sess, be, req.PermissionMode, false); err != nil {
-		return nil, err
-	}
-
 	// preTx 在同一事务里先截掉 user 锚点（含）开始的全部历史，
 	// 然后 startTurn 的标准路径会以新的 NextSeq 写回 user + assistant。
 	anchorSeq := userAnchor.Seq
@@ -2001,6 +2065,7 @@ func (s *chatSvc) Regenerate(ctx context.Context, req *RegenerateRequest) (*Send
 	return s.startTurn(ctx, sess, a, be, prov, userBlocks, preTx, replacement, forkAnchor, turnExtras{
 		providerFallbackNotice: providerFallbackNotice,
 		pin:                    pin,
+		permission:             requestedPermission{mode: req.PermissionMode},
 	}, gate.lock)
 }
 
@@ -2081,10 +2146,6 @@ func (s *chatSvc) Edit(ctx context.Context, req *EditRequest) (*SendResponse, er
 		return nil, ferr
 	}
 
-	if err := s.permissionModes().ApplyRequested(ctx, sess, be, req.PermissionMode, false); err != nil {
-		return nil, err
-	}
-
 	anchorSeq := target.Seq
 	var replacement *transcriptfork.Lifecycle
 	preTx := func(txCtx context.Context) error {
@@ -2113,7 +2174,11 @@ func (s *chatSvc) Edit(ctx context.Context, req *EditRequest) (*SendResponse, er
 		preTx,
 		replacement,
 		forkAnchor,
-		turnExtras{providerFallbackNotice: providerFallbackNotice, pin: pin},
+		turnExtras{
+			providerFallbackNotice: providerFallbackNotice,
+			pin:                    pin,
+			permission:             requestedPermission{mode: req.PermissionMode},
+		},
 		gate.lock,
 	)
 }
@@ -2144,9 +2209,18 @@ type turnExtras struct {
 	// agent 绑定(spec 决策 8)时由 send 填充;runTurn 把它追加成一条持久 transcript notice。
 	// 随自动续轮一路携带 —— 回退期间每轮都提示,与 #26 偏离提示"每次发生都提示"先例一致。
 	providerFallbackNotice *blocks.NoticeBlock
-	// pin 是这一轮派发出来、还没写进会话行的设备与引擎配置（会话已钉住时为 nil）；startTurn
-	// 建出这一轮的消息时写进去（pinTurn）。
+	// pin 是这一轮派发出来的设备与引擎配置（会话早已钉住时为 nil）；startTurn /
+	// startCompactTurn 在这一轮产生任何副作用之前写进会话行（pinTurn），同一份再来一次不再写。
 	pin *turnPin
+	// permission 是随这一轮请求带上来的权限模式，startTurn 在钉住之后应用；自动续轮不再看它。
+	permission requestedPermission
+}
+
+// requestedPermission 是随一轮请求带上来的权限模式（mode 空 = 不带）。allowWaiting 放行停在
+// 等待中的计划会话继续。
+type requestedPermission struct {
+	mode         string
+	allowWaiting bool
 }
 
 type sessionTurnGate struct {
@@ -2208,6 +2282,9 @@ func (s *chatSvc) startTurn(
 		lock:        lock,
 	}
 	if err := ts.buildMessages(ctx); err != nil {
+		return nil, err
+	}
+	if err := ts.settleSession(ctx); err != nil {
 		return nil, err
 	}
 	if err := ts.piPreflight(ctx); err != nil {
@@ -2295,6 +2372,10 @@ func (s *chatSvc) startCompactTurn(
 		Role:              "assistant",
 		BlocksJSON:        "[]",
 		Model:             model,
+	}
+	if err := s.pinTurn(ctx, sess, extras.pin); err != nil {
+		lock.Unlock()
+		return nil, err
 	}
 
 	if err := db.Ctx(ctx).Transaction(func(tx *gorm.DB) error {
@@ -3253,4 +3334,17 @@ func (s *chatSvc) selectRunner(ctx context.Context, be *agent_backend_entity.Age
 		return r, nil
 	}
 	return s.borrowRemoteRuntime(ctx, be, sessionID)
+}
+
+// probeRunner 取 runner 只为看它能不能用、有什么能力，不起轮：远端占一个不属于任何会话的引用，
+// 因此不写会话的执行设备列 —— 还没钉住的会话在钉住之前不能先有设备、没有引擎配置。err 为
+// nil 时调用方用完必须调 release。
+func (s *chatSvc) probeRunner(
+	ctx context.Context, be *agent_backend_entity.AgentBackend,
+) (agentruntime.Runtime, func(), error) {
+	if backendTargetsRemote(be) {
+		return s.holdRemoteRuntime(ctx, be)
+	}
+	runner, err := s.selectRunner(ctx, be, 0)
+	return runner, func() {}, err
 }

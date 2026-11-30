@@ -188,15 +188,16 @@ func setupChatTest(t *testing.T) *chatMocks {
 	session_issue_link_repo.RegisterSessionIssueLink(m.issueLinks)
 	// pi 恢复标记落在 app_settings,用真实现走同一份 sqlmock,标记 SQL 才进得了断言。
 	app_setting_repo.RegisterAppSetting(app_setting_repo.NewAppSetting())
-	// 默认宽松桩：第一轮把派发出来的设备钉进会话行（spec 2026-11-25 决策 10）对这批既有测试
-	// 是一个无关副作用——它们都不关心"钉在哪台设备"这件事本身。gomock 按注册顺序匹配,
-	// 这条 AnyTimes() 注册在最前会拦掉这个方法的全部调用,因此不要在具体测试里
-	// 对同一方法再叠加精确期望(永远匹配不到);真正要验证写回参数的用例改用
-	// engine_pin_test.go 里独立搭建、不含这条宽松桩的专用 mock 环境。
+	// 默认宽松桩：第一轮把派发出来的设备与引擎配置钉进会话行（spec 2026-11-25 决策 10），以及
+	// 借到远端连接后记下执行设备，对这批既有测试都是无关副作用。gomock 按注册顺序匹配,
+	// AnyTimes() 注册在最前会拦掉这两个方法的全部调用,因此不要在具体测试里对同一方法再叠加
+	// 精确期望(永远匹配不到);验证钉住本身的用例在 engine_pin_test.go / session_pin_test.go
+	// 里用不含这两条宽松桩的专用环境。
 	m.session.EXPECT().UpdateExecDaemon(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-	// 同一理由:第一轮把派发出来的引擎配置钉进会话行(spec 2026-11-25 决策 10)。钉住本身的
-	// 行为在 engine_pin_test.go 里用不含这条宽松桩的专用环境覆盖。
-	m.session.EXPECT().UpdateEngineProfile(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	m.session.EXPECT().PinSession(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ int64, pin chat_repo.SessionPin) (chat_repo.SessionPinResult, error) {
+			return chat_repo.SessionPinResult{Outcome: chat_repo.SessionPinSaved, Stored: pin}, nil
+		}).AnyTimes()
 	// 默认宽松桩:首个回合把记忆快照存到会话行上(spec 2026-11-11 决策 11)。这批用例的
 	// agent 记忆开关是零值(关),存下的是空快照;快照本身的行为在
 	// memory_snapshot_internal_test.go 里用专门搭的环境覆盖。

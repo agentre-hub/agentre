@@ -13,9 +13,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -24,6 +26,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc/mock_session_dispatch"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -52,6 +55,7 @@ type fakeConversations struct {
 	engines     []chat_svc.CtlEngine
 	planned     []int64
 	pinned      map[int64]pinnedDispatch
+	pinErr      error
 	checked     []chat_svc.CtlOverrides
 	applied     map[int64]chat_svc.CtlOverrides
 	steered     []string
@@ -168,6 +172,9 @@ type pinnedDispatch struct {
 func (f *fakeConversations) PinCtlDispatch(_ context.Context, sessionID, engineProfileID int64, device devicefp.Carrier) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.pinErr != nil {
+		return f.pinErr
+	}
 	if f.pinned == nil {
 		f.pinned = map[int64]pinnedDispatch{}
 	}
@@ -725,6 +732,32 @@ func TestSend_NewSessionPinsTheDispatchedDeviceAndEngine(t *testing.T) {
 			require.NotNil(t, rig.chat.lastSend)
 		})
 	}
+}
+
+// Given 新会话首轮之前钉不上，Then 以 500（agrctl 退出码 1）报出钉住的错误，不写覆盖、不登记派发、
+// 不起轮；用 --session 指向这条已建好的会话重试时不再建第二条，正常起轮。
+func TestSend_GivenPinningFails_ThenNothingStartsAndTheSameSessionCanBeRetried(t *testing.T) {
+	convs := newFakeConversations(conv(100, convA, chat_svc.CtlStatusIdle))
+	convs.plan, convs.engines = plannerPlan(), plannerEngines()
+	convs.pinErr = i18n.NewError(t.Context(), code.ChatSessionPinFailed)
+	rig := newConvRig(t, convs)
+	rig.h.dispatches = mock_session_dispatch.NewMockDispatchRecorder(gomock.NewController(t)) // 没有任何 EXPECT：登记即失败
+
+	token := rig.signer.MintToken(7, 42) // 会话 token 才会登记派发
+
+	rec := do(t, rig.h, http.MethodPost, "/ctl/v1/send", token, `{"agent":"planner","text":"go","effort":"high"}`)
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
+	assert.Contains(t, rec.Body.String(), convs.pinErr.Error())
+	assert.Nil(t, rig.chat.lastSend, "没钉上就不起轮")
+	assert.Empty(t, convs.applied)
+	require.NotNil(t, rig.chat.lastEnsure)
+
+	convs.pinErr, rig.chat.lastEnsure, rig.h.dispatches = nil, nil, nil
+	rec = do(t, rig.h, http.MethodPost, "/ctl/v1/send", testToken, `{"conversationId":"`+convA+`","text":"go"}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.Nil(t, rig.chat.lastEnsure, "继续同一条会话，不建第二条")
+	require.NotNil(t, rig.chat.lastSend)
+	assert.Equal(t, int64(100), rig.chat.lastSend.SessionID)
 }
 
 func TestSend_TheLocalDesktopIsADeviceUnderEveryName(t *testing.T) {

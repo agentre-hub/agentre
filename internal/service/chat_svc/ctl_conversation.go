@@ -693,8 +693,8 @@ func ctlDeviceNames(d *dispatch_svc.DeviceResult) (string, []string) {
 	return name, slices.Compact(refs)
 }
 
-// PinCtlDispatch 见 CtlConversationGateway。借 pinTurn 写（先设备后引擎配置、本机不写设备
-// 列），它写库失败只记日志，所以这里回读实体确认真的钉上了。
+// PinCtlDispatch 见 CtlConversationGateway。与桌面端第一轮同一个写入（pinTurn）；钉成同一份
+// 再来一次是安全的重试。
 func (s *chatSvc) PinCtlDispatch(ctx context.Context, sessionID, engineProfileID int64, device devicefp.Carrier) error {
 	sess, err := chat_repo.Session().Find(ctx, sessionID)
 	if err != nil {
@@ -706,10 +706,5 @@ func (s *chatSvc) PinCtlDispatch(ctx context.Context, sessionID, engineProfileID
 	if !remote_device_svc.TargetsAnotherMachine(device) {
 		device = ""
 	}
-	s.pinTurn(ctx, sess, &turnPin{engineProfileID: engineProfileID, device: device})
-	if sess.EngineProfileID != engineProfileID {
-		return operationFailedWithCause(ctx, errors.New("pin the dispatched engine profile failed"),
-			zap.Int64("sessionId", sessionID), zap.Int64("engineProfileId", engineProfileID))
-	}
-	return nil
+	return s.pinTurn(ctx, sess, &turnPin{engineProfileID: engineProfileID, device: device})
 }
