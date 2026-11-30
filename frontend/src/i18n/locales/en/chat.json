@@ -108,6 +108,9 @@
     },
     "changes": {
       "label": "Changes",
+      "viewLabel": "View as",
+      "viewTree": "View as tree",
+      "viewList": "View as list",
       "notARepo": "This folder isn't a git repository, so changes can't be listed"
     },
     "row": {

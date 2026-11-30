@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { countSubtreeChanges, deriveGitRows } from "../git-rows";
+import {
+  countSubtreeChanges,
+  deriveGitRows,
+  deriveGitTree,
+  type GitTreeLevel,
+} from "../git-rows";
 
 import type { workspace_fs_svc } from "@/../wailsjs/go/models";
 
@@ -116,5 +121,94 @@ describe("countSubtreeChanges", () => {
       "internal/service/chat_svc/cwd.go",
     ];
     expect(countSubtreeChanges(paths, "internal/service/chat_svc")).toBe(2);
+  });
+});
+
+describe("deriveGitRows · 未跟踪的嵌套仓库", () => {
+  it("Given git 把嵌套仓库报成以 / 结尾的一条, When 拆行, Then 名字是那个目录名而不是空串，路径原样保留", () => {
+    const [row] = deriveGitRows([
+      change({ path: "tools/nested/", status: "untracked" }),
+    ]);
+
+    expect([row.name, row.dir, row.path]).toEqual([
+      "nested",
+      "tools",
+      "tools/nested/",
+    ]);
+  });
+});
+
+/** 把树压成「缩进 + 名字 (文件数)」的行，按渲染顺序断言。 */
+function outline(level: GitTreeLevel, depth = 0): string[] {
+  const pad = "  ".repeat(depth);
+  return [
+    ...level.dirs.flatMap((dir) => [
+      `${pad}${dir.names.join("/")} (${dir.count})`,
+      ...outline(dir.level, depth + 1),
+    ]),
+    ...level.files.map((file) => `${pad}${file.name}`),
+  ];
+}
+
+const treeOf = (...paths: string[]) =>
+  deriveGitTree(deriveGitRows(paths.map((path) => change({ path }))));
+
+describe("deriveGitTree", () => {
+  it("Given 没有变动, When 建树, Then 是空的一层", () => {
+    expect(deriveGitTree([])).toEqual({ dirs: [], files: [] });
+  });
+
+  it("Given 跨目录的变动与根文件, When 建树, Then 目录在前、文件在后、各自按名字排，目录带子树文件数", () => {
+    expect(
+      outline(
+        treeOf(
+          "README.md",
+          "src/main.ts",
+          "src/hooks/b.ts",
+          "src/hooks/a.ts",
+          "docs/guide.md",
+          "app.ts",
+        ),
+      ),
+    ).toEqual([
+      "docs (1)",
+      "  guide.md",
+      "src (3)",
+      "  hooks (2)",
+      "    a.ts",
+      "    b.ts",
+      "  main.ts",
+      "app.ts",
+      "README.md",
+    ]);
+  });
+
+  it("Given 一串只有单个子目录的目录, When 建树, Then 合并成一行，含文件或有多个子目录处断开", () => {
+    expect(
+      outline(
+        treeOf(
+          "internal/service/theme/theme.go",
+          "internal/service/theme/mock/mock.go",
+          "web/a/x.ts",
+          "web/b/y.ts",
+        ),
+      ),
+    ).toEqual([
+      "internal/service/theme (2)",
+      "  mock (1)",
+      "    mock.go",
+      "  theme.go",
+      "web (2)",
+      "  a (1)",
+      "    x.ts",
+      "  b (1)",
+      "    y.ts",
+    ]);
+  });
+
+  it("Given 合并成一行的目录链, When 取它的两个路径, Then 身份是链首、指向的目录是链尾", () => {
+    const [dir] = treeOf("internal/service/theme/theme.go").dirs;
+
+    expect([dir.key, dir.path]).toEqual(["internal", "internal/service/theme"]);
   });
 });

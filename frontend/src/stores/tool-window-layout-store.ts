@@ -413,6 +413,9 @@ function layoutFromLegacySidebar(
     return null;
   }
   const state = asRecord(asRecord(parsed).state);
+  // 同一个键现在还存着侧栏 store 的偏好（显示忽略项、「变更」的显示方式）：没动过
+  // 布局的新用户也会有它，只有带旧侧栏自己字段的才是升级。
+  if (!("open" in state) && !("activeTab" in state)) return null;
   const open = typeof state.open === "boolean" ? state.open : true;
   const shown: Record<SlotId, ToolWindowId | null> = { ...EMPTY_SHOWN };
   if (open) {
@@ -427,7 +430,7 @@ function layoutFromLegacySidebar(
 
 /**
  * 布局键还不存在时从旧侧栏迁移一次，并**立刻**把结果写成新键：旧键之后会被侧栏
- * store 改写成只剩「变更」档位与「显示忽略项」两项偏好，迁移只能发生在那之前，
+ * store 改写成只剩它自己的偏好，迁移只能发生在那之前，
  * 且只发生一次。迁移放在存储层而不是 merge 里，是因为 merge 不会触发落盘。
  */
 const layoutStorage: StateStorage = {

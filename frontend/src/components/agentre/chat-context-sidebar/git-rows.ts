@@ -2,12 +2,13 @@ import type { TFunction } from "i18next";
 
 import type { workspace_fs_svc } from "@/../wailsjs/go/models";
 
+import { collapseDirChain } from "./derive";
+
 export type Change = workspace_fs_svc.ChangeView;
 
 /**
- * GitRow 是 Git 模式一行的显示模型。Git 变动天然跨目录且路径深，所以这里是扁平
- * 列表而不是树（设计决策 11）：`name` 主显、永不截断，`dir` 是右侧灰色的目录
- * 后缀、从头截断，根目录下的文件后缀为空串。
+ * GitRow 是「变更」里一个文件的显示模型，树与列表两种视图共用。`dir` 在列表里是
+ * 名字右侧灰色的目录后缀（根目录下的文件为空串），在树里决定它挂在哪个目录下。
  */
 export type GitRow = {
   /** 完整相对路径，行的 key 与「打开文件」的入参。 */
@@ -32,11 +33,14 @@ export function deriveGitRows(changes: Change[] | null | undefined): GitRow[] {
   if (!changes) return [];
   return changes
     .map((change) => {
-      const cut = change.path.lastIndexOf("/");
+      // git 把未跟踪的嵌套仓库报成一条以 / 结尾的路径（`tools/nested/`），按原样拆
+      // 会得到一个没有名字的行。
+      const path = change.path.replace(/\/$/, "");
+      const cut = path.lastIndexOf("/");
       return {
         path: change.path,
-        name: cut < 0 ? change.path : change.path.slice(cut + 1),
-        dir: cut < 0 ? "" : change.path.slice(0, cut),
+        name: path.slice(cut + 1),
+        dir: cut < 0 ? "" : path.slice(0, cut),
         status: change.status,
         oldPath: change.oldPath ?? "",
         added: change.added ?? 0,
@@ -45,6 +49,74 @@ export function deriveGitRows(changes: Change[] | null | undefined): GitRow[] {
       };
     })
     .sort((a, b) => a.path.localeCompare(b.path));
+}
+
+export type GitTreeDir = {
+  /** 链首的路径：这一行的稳定身份，收起状态与键盘落点按它记。 */
+  key: string;
+  /** 链尾的路径：这一行指向的目录。 */
+  path: string;
+  /** 合并进这一行的各段目录名；没有合并时只有一段。 */
+  names: string[];
+  /** 子树里的变动文件数。 */
+  count: number;
+  level: GitTreeLevel;
+};
+
+/** 树的一层：目录在前、文件在后。 */
+export type GitTreeLevel = { dirs: GitTreeDir[]; files: GitRow[] };
+
+type RawDir = { path: string; dirs: Map<string, RawDir>; files: GitRow[] };
+
+/**
+ * deriveGitTree 把文件行按目录组织成树。单子目录链的合并与「目录」工具窗是同一条
+ * 规则（collapseDirChain）：两棵树默认上下并排，同一条路径不能合并成两种样子。
+ *
+ * 目录按名字排；同一层的文件沿用 rows 的顺序——deriveGitRows 已按完整路径排过。
+ */
+export function deriveGitTree(rows: GitRow[]): GitTreeLevel {
+  const root: RawDir = { path: "", dirs: new Map(), files: [] };
+  for (const row of rows) {
+    let dir = root;
+    for (const name of row.dir === "" ? [] : row.dir.split("/")) {
+      let next = dir.dirs.get(name);
+      if (next === undefined) {
+        next = {
+          path: dir.path === "" ? name : `${dir.path}/${name}`,
+          dirs: new Map(),
+          files: [],
+        };
+        dir.dirs.set(name, next);
+      }
+      dir = next;
+    }
+    dir.files.push(row);
+  }
+  return toLevel(root);
+}
+
+function toLevel(raw: RawDir): GitTreeLevel {
+  const dirs = [...raw.dirs]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([name, dir]) => {
+      const chain = collapseDirChain(name, dir, rawChildren);
+      const level = toLevel(chain.cursor);
+      return {
+        key: dir.path,
+        path: chain.cursor.path,
+        names: chain.names,
+        count: level.dirs.reduce((n, d) => n + d.count, level.files.length),
+        level,
+      };
+    });
+  return { dirs, files: raw.files };
+}
+
+function rawChildren(raw: RawDir) {
+  return [
+    ...[...raw.dirs].map(([name, cursor]) => ({ name, isDir: true, cursor })),
+    ...raw.files.map(({ name }) => ({ name, isDir: false, cursor: raw })),
+  ];
 }
 
 export type GitStatusMeta = { letter: string; className: string };

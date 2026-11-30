@@ -179,6 +179,7 @@ describe("EditorSplit · 分屏", () => {
     appMocks.gitFileContent.mockReturnValue(new Promise(() => {}));
     render(
       <GitView
+        view="list"
         sessionId={1}
         cwd={CWD}
         remote={false}

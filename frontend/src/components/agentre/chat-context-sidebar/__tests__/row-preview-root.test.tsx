@@ -85,6 +85,7 @@ describe("sidebar row · 预览标签绑定打开时的工作根", () => {
     seedRoots(WT);
     render(
       <GitView
+        view="list"
         sessionId={1}
         cwd={WT}
         remote={false}
@@ -114,6 +115,7 @@ describe("sidebar row · 预览标签绑定打开时的工作根", () => {
       .openPreview(1, { root: "", path: "src/a.ts" }, "git");
     render(
       <GitView
+        view="list"
         sessionId={1}
         cwd={CWD}
         remote={false}

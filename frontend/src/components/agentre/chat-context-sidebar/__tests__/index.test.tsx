@@ -497,7 +497,7 @@ describe("ChatContextToolWindows · three tool windows", () => {
     expect(screen.queryAllByRole("tablist")).toHaveLength(0);
   });
 
-  it("gives the changes window no chrome row under its title: there is only one list", async () => {
+  it("gives the changes window no chrome row under its title: its view switch sits in the title bar", async () => {
     showOnly("changes");
     render(
       <ChatContextToolWindows
@@ -512,8 +512,11 @@ describe("ChatContextToolWindows · three tool windows", () => {
     expect(
       await screen.findByText(/the working tree is clean/i),
     ).toBeInTheDocument();
-    expect(screen.queryAllByRole("tablist")).toHaveLength(0);
-    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+    for (const tablist of screen.getAllByRole("tablist")) {
+      expect(
+        tablist.closest("[data-tool-window-title-bar]"),
+      ).toBeInTheDocument();
+    }
   });
 
   it("gives the directory window one chrome row under its title as well", async () => {

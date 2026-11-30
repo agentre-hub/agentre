@@ -8,17 +8,23 @@ import { persist } from "zustand/middleware";
 type ChatSidebarState = {
   showIgnored: boolean;
   setShowIgnored: (showIgnored: boolean) => void;
+  /** 「变更」按目录树还是扁平列表显示；所有会话共用。 */
+  changesView: ChangesView;
+  setChangesView: (changesView: ChangesView) => void;
 };
 
-// 「显示忽略项」是用户偏好；持久化值可能来自更早的版本或被手改过的 localStorage，
-// 非法或缺失时一律回落到隐藏。已废弃的 changesScope（「本次会话 / 未提交」两档已
+export type ChangesView = "tree" | "list";
+
+// 「显示忽略项」与「变更」的显示方式是用户偏好；持久化值可能来自更早的版本或被手改
+// 过的 localStorage，非法或缺失时一律回落到默认（隐藏忽略项、树）。已废弃的 changesScope（「本次会话 / 未提交」两档已
 // 去掉）/ filesMode / gitBaselineBySession 不再是本 store 的字段，读回来也无处安放
 // （不为旧的持久化形态写兼容层）；旧侧栏的 open / activeTab 由工具窗布局在首次读回
 // 时迁走（tool-window-layout-store）。
 function sanitize(state: ChatSidebarState): ChatSidebarState {
   const showIgnored =
     typeof state.showIgnored === "boolean" ? state.showIgnored : false;
-  return { ...state, showIgnored };
+  const changesView = state.changesView === "list" ? "list" : "tree";
+  return { ...state, showIgnored, changesView };
 }
 
 export const useChatSidebarStore = create<ChatSidebarState>()(
@@ -26,6 +32,8 @@ export const useChatSidebarStore = create<ChatSidebarState>()(
     (set) => ({
       showIgnored: false,
       setShowIgnored: (showIgnored) => set({ showIgnored }),
+      changesView: "tree",
+      setChangesView: (changesView) => set({ changesView }),
     }),
     {
       name: "chat-sidebar-state",
@@ -39,6 +47,7 @@ export const useChatSidebarStore = create<ChatSidebarState>()(
         return sanitize({
           ...current,
           showIgnored: saved.showIgnored as boolean,
+          changesView: saved.changesView as ChangesView,
         });
       },
     },
