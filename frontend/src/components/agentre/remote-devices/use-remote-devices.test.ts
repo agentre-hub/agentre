@@ -715,3 +715,132 @@ describe("useRemoteDevices account list refresh while the page is open", () => {
     expect(mockServerList).toHaveBeenCalledTimes(calls);
   });
 });
+
+// server 的设备上线通知、以及账号通道每次（重）连成功，都要求在打开的设备页上立刻
+// 重读一次。连续几条通知只重读一次；重读期间又来一条，要在那次之后再来一次（正在读
+// 的可能是旧数据）。窗口不可见时什么都不做——重新可见本身就会重读。
+describe("useRemoteDevices device list changed event", () => {
+  const EVENT = "remote.devices.changed";
+  const setVisibility = (state: DocumentVisibilityState) => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => state,
+    });
+  };
+  let handlers: Record<string, (payload?: unknown) => void>;
+  let offs: Record<string, ReturnType<typeof vi.fn>>;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    setVisibility("visible");
+    handlers = {};
+    offs = {};
+    mockEventsOn.mockImplementation(
+      (name: string, fn: (payload?: unknown) => void) => {
+        handlers[name] = fn;
+        offs[name] = vi.fn();
+        return offs[name];
+      },
+    );
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    setVisibility("visible");
+  });
+
+  it("Given several events close together, Then it reloads once after a short delay", async () => {
+    mockList.mockResolvedValue([lanDevice()]);
+    renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(1));
+    const before = mockList.mock.calls.length;
+
+    act(() => {
+      handlers[EVENT]();
+      handlers[EVENT]();
+      handlers[EVENT]();
+    });
+    expect(mockList).toHaveBeenCalledTimes(before);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(before + 1));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(mockList).toHaveBeenCalledTimes(before + 1);
+  });
+
+  it("Given an event while a reload is running, Then it reloads once more after it", async () => {
+    mockList.mockResolvedValue([lanDevice()]);
+    renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(1));
+    const before = mockList.mock.calls.length;
+
+    let resolveRunning!: (devices: DeviceView[]) => void;
+    mockList.mockImplementationOnce(
+      () =>
+        new Promise<DeviceView[]>((resolve) => {
+          resolveRunning = resolve;
+        }),
+    );
+
+    act(() => {
+      handlers[EVENT]();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(mockList).toHaveBeenCalledTimes(before + 1);
+
+    // 加载还挂着时又来一条：不能并行，也不能丢。
+    act(() => {
+      handlers[EVENT]();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(mockList).toHaveBeenCalledTimes(before + 1);
+
+    await act(async () => {
+      resolveRunning([lanDevice()]);
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(before + 2));
+  });
+
+  it("Given the page is hidden, Then it does nothing until it is visible again", async () => {
+    mockList.mockResolvedValue([lanDevice()]);
+    renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(1));
+    const before = mockList.mock.calls.length;
+
+    setVisibility("hidden");
+    act(() => {
+      handlers[EVENT]();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(mockList).toHaveBeenCalledTimes(before);
+  });
+
+  it("Given a pending event when the page unmounts, Then it clears the timer and unsubscribes", async () => {
+    mockList.mockResolvedValue([lanDevice()]);
+    const { unmount } = renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(1));
+    const before = mockList.mock.calls.length;
+
+    act(() => {
+      handlers[EVENT]();
+    });
+    unmount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(mockList).toHaveBeenCalledTimes(before);
+    expect(offs[EVENT]).toHaveBeenCalledTimes(1);
+  });
+});

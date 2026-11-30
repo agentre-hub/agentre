@@ -40,9 +40,14 @@ var ErrCursorUnknown = errors.New("sync: server does not recognize this cursor")
 
 // ── 账号级实时通道 ─────────────────────────────────────────────────────────
 
-// AccountChannelSyncVersion 是账号级实时通道上目前唯一的一种信号：这个账号的
-// 同步版本推进到了 AccountChannelFrame.Version。
+// AccountChannelSyncVersion 是「这个账号的同步版本推进到了
+// AccountChannelFrame.Version」的信号。
 const AccountChannelSyncVersion = "sync_version"
+
+// AccountChannelDevicePresence 是「账号里有设备上线了」的信号：它不带数据，也不带
+// 版本，只说明桌面端该重读一次设备清单。server 只通知上线、不通知离线，离线仍靠
+// 设备页可见时的 20 秒轮询发现。
+const AccountChannelDevicePresence = "device_presence"
 
 // AccountChannelFrame 是账号级实时通道交给同步引擎的业务信号。线上由统一
 // Protobuf Codec 承载，transport 与业务结构不直接依赖线上表示。
@@ -50,8 +55,8 @@ const AccountChannelSyncVersion = "sync_version"
 // 通道**只送信号，不送对象内容**：收到之后照常走 Pull。因此漏帧、乱序、重复都
 // 无害，通道断了也只退化成 30 秒轮询（规格「账号级实时通道 · 失败处理」）。
 type AccountChannelFrame struct {
-	// Type 是信号种类，取值见 AccountChannelSyncVersion。不认识的种类一律忽略：
-	// 通道日后会承载别的通知，旧客户端不该因此断连。
+	// Type 是信号种类，取值见 AccountChannelSyncVersion / AccountChannelDevicePresence。
+	// 不认识的种类一律忽略：通道日后会承载别的通知，旧客户端不该因此断连。
 	Type string `json:"type"`
 	// Version 是该账号同步版本序列推进到的位置。它**只**用于「该拉了」的判断——
 	// 拉哪些由本端自己的游标决定，绝不拿它当游标用，否则乱序信号就会跳过变更。
@@ -68,6 +73,9 @@ func DecodeAccountChannelFrame(payload []byte) (frame AccountChannelFrame, known
 	notification := envelope.GetNotification()
 	if notification == nil {
 		return frame, false, nil
+	}
+	if notification.GetAccountDevicePresence() != nil {
+		return AccountChannelFrame{Type: AccountChannelDevicePresence}, true, nil
 	}
 	syncVersion := notification.GetAccountSyncVersion()
 	if syncVersion == nil {

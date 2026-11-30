@@ -140,6 +140,8 @@ type service struct {
 	// connectListeners 是账号级实时通道每次拨号成功时要通知的旁听者
 	// (AccountChannelObserver)。
 	connectListeners []func(ctx context.Context)
+	// presenceListeners 是账号里有设备上线时要通知的旁听者 (DevicePresenceObserver)。
+	presenceListeners []func()
 	// doneCh 在轮询循环（连同它带起来的实时通道）真的退出之后关闭。Stop 等它：
 	// 一个「已经返回、后台却还在写」的 Stop 是句空话，测试也就无从在停机之后
 	// 如实读状态。

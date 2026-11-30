@@ -559,9 +559,11 @@ func (s *service) watchAccountChannel(ctx context.Context) {
 			}
 			continue
 		}
+		requestSync, finishSyncs := s.startSignalSyncs()
 		s.notifyChannelConnected(ctx)
-		s.syncOnceForSignal(ctx, "connected")
-		s.consumeAccountSignals(dialCtx, signals)
+		requestSync(ctx, "connected")
+		s.consumeAccountSignals(dialCtx, signals, requestSync)
+		finishSyncs()
 		cancel()
 		if !s.waitBeforeRedial(ctx) {
 			return
@@ -584,6 +586,23 @@ func (s *service) notifyChannelConnected(ctx context.Context) {
 	s.mu.Unlock()
 	for _, fn := range listeners {
 		go fn(ctx)
+	}
+}
+
+// OnDevicePresence 见 DevicePresenceObserver。
+func (s *service) OnDevicePresence(fn func()) {
+	s.mu.Lock()
+	s.presenceListeners = append(s.presenceListeners, fn)
+	s.mu.Unlock()
+}
+
+// notifyDevicePresence 在后台通知每一个旁听者:它们不能拖住这条通道的下行。
+func (s *service) notifyDevicePresence() {
+	s.mu.Lock()
+	listeners := append([]func(){}, s.presenceListeners...)
+	s.mu.Unlock()
+	for _, fn := range listeners {
+		s.background(fn)
 	}
 }
 
@@ -622,8 +641,12 @@ func (s *service) takeRedialNow() bool {
 	return now
 }
 
-// consumeAccountSignals 消费一条已经建起来的信号流，直到它断开或收工。
-func (s *service) consumeAccountSignals(ctx context.Context, signals <-chan localsync.AccountChannelFrame) {
+// consumeAccountSignals 消费一条已经建起来的信号流，直到它断开或收工。两种信号各走各的：
+// 上线通知只告诉旁听者；sync_version 才要求同步，而且不等它跑完（见 startSignalSyncs）。
+func (s *service) consumeAccountSignals(
+	ctx context.Context, signals <-chan localsync.AccountChannelFrame,
+	requestSync func(ctx context.Context, cause string),
+) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -633,13 +656,44 @@ func (s *service) consumeAccountSignals(ctx context.Context, signals <-chan loca
 				// 断开。回到外层重连，重连成功会再主动 Pull 一次补齐这段空窗。
 				return
 			}
-			if frame.Type != localsync.AccountChannelSyncVersion {
+			switch frame.Type {
+			case localsync.AccountChannelDevicePresence:
+				s.notifyDevicePresence()
+			case localsync.AccountChannelSyncVersion:
+				requestSync(ctx, "signal")
+			default:
 				// 通道日后会承载别的通知，帧上带类型标记正是为此：不认识的种类忽略，
 				// 但**不断连**——旧客户端不该被一条新通知踢下线。
-				continue
 			}
-			s.syncOnceForSignal(ctx, "signal")
 		}
+	}
+}
+
+// startSignalSyncs 给一条连接起后台同步：一次慢的下行不能挡住信号流。最多一次在跑、一次在
+// 等——等着的那次从当时的游标拉起，看得到之前的全部变化，再多几条信号也不用多跑。finish
+// 等两者都结束才返回，Stop 之后因此不会还有后台写入。
+func (s *service) startSignalSyncs() (request func(ctx context.Context, cause string), finish func()) {
+	waiting := make(chan func(), 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for run := range waiting {
+			run()
+		}
+	}()
+	request = func(ctx context.Context, cause string) {
+		select {
+		case waiting <- func() {
+			if ctx.Err() == nil {
+				s.syncOnceForSignal(ctx, cause)
+			}
+		}:
+		default:
+		}
+	}
+	return request, func() {
+		close(waiting)
+		<-done
 	}
 }
 

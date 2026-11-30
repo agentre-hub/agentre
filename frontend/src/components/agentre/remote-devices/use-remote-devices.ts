@@ -184,6 +184,15 @@ type StateEvent = {
 const EVENT_NAME = "remote.device.state";
 
 /**
+ * 「设备清单可能变了」，不带 payload：心跳带回新的版本或系统、账号里有设备上线、账号通道
+ * （重）连上。名字与 Go 侧 remote_device_svc.DevicesChangedEvent 一字不差。
+ */
+export const DEVICE_LIST_CHANGED_EVENT = "remote.devices.changed";
+
+/** 连续几条通知合并成一次重读的尾随延迟。 */
+const DEVICE_LIST_RELOAD_DELAY_MS = 150;
+
+/**
  * 账号清单已知、窗口可见时重拉一次的间隔。账号设备集合在别处变化(一台已配对的 agentred
  * 登录到同一个账号、上线)时桌面端没有事件交到前端,不重拉的话那一行会一直停在「未登录
  * 账号」,直到用户切走窗口再切回。
@@ -306,6 +315,65 @@ export function useRemoteDevices() {
       off?.();
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [reload]);
+
+  // 设备清单可能变了（见 DEVICE_LIST_CHANGED_EVENT）：重读一次。几条通知挨在一起
+  // 合并成一次；重读期间又来一条，就在这次之后再来一次——正在读的可能是旧数据。
+  // 窗口不可见时什么都不做：重新可见本身就会重读。
+  useEffect(() => {
+    let timer: number | undefined;
+    let running = false;
+    let pending = false;
+    let stopped = false;
+
+    const clearTimer = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+
+    const run = () => {
+      if (stopped) return;
+      running = true;
+      pending = false;
+      void reload()
+        .catch(() => {})
+        .finally(() => {
+          running = false;
+          if (stopped) return;
+          if (pending) {
+            pending = false;
+            schedule();
+          }
+        });
+    };
+
+    const schedule = () => {
+      if (stopped) return;
+      clearTimer();
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        if (stopped) return;
+        if (document.visibilityState !== "visible") {
+          pending = false;
+          return;
+        }
+        if (running) {
+          pending = true;
+          return;
+        }
+        run();
+      }, DEVICE_LIST_RELOAD_DELAY_MS);
+    };
+
+    const off = EventsOn(DEVICE_LIST_CHANGED_EVENT, schedule);
+
+    return () => {
+      stopped = true;
+      clearTimer();
+      off?.();
     };
   }, [reload]);
 

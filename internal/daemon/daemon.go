@@ -1855,7 +1855,12 @@ func (d *Daemon) serveAccountSignal(ctx context.Context, channel relaytransport.
 			d.leases.Revoke(providerKeys...)
 			continue
 		}
-		if _, known, err := localsync.DecodeAccountChannelFrame(payload); err != nil || !known {
+		frame, known, err := localsync.DecodeAccountChannelFrame(payload)
+		if err != nil || !known {
+			continue
+		}
+		// 设备上线通知只让桌面端重读设备清单；只有 sync_version 说明账号快照变了。
+		if frame.Type != localsync.AccountChannelSyncVersion {
 			continue
 		}
 		d.engineSnapshot.PullAsync(ctx, "account_signal")

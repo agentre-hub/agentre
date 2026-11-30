@@ -639,3 +639,37 @@ func TestSyncVersion_UnderConcurrentUse_ThenTheLastStateGoverns(t *testing.T) {
 	r.pull()
 	r.assertRunning()
 }
+
+// accountDevicePresenceFrame 编一帧设备上线通知（不带数据），与 server 广播、
+// internal/pkg/syncwire.DecodeAccountChannelFrame 解码的是同一份 WireFrame 编码。
+func accountDevicePresenceFrame(t *testing.T) []byte {
+	t.Helper()
+	payload, err := proto.Marshal(&agentrewire.WireFrame{
+		Body: &agentrewire.WireFrame_Notification{Notification: &agentrewire.Notification{
+			Payload: &agentrewire.Notification_AccountDevicePresence{
+				AccountDevicePresence: &agentrewire.AccountDevicePresence{},
+			},
+		}},
+	})
+	require.NoError(t, err)
+	return payload
+}
+
+// Given 账号通道上来了设备上线通知，When agentred 消费它，Then 不拉引擎快照：
+// 那个通知只让桌面端重读设备清单。只有 sync_version 才意味着账号快照变了。
+func TestServeAccountSignal_GivenDevicePresence_ThenItDoesNotPullTheEngineSnapshot(t *testing.T) {
+	r := newVersionRig(t)
+	r.pull()
+	r.server.take()
+
+	channel := &signalChannel{frames: make(chan []byte, 2), done: make(chan struct{})}
+	channel.frames <- accountDevicePresenceFrame(t)
+	channel.frames <- accountSyncVersionFrame(t, 1)
+	close(channel.frames)
+	r.daemon.serveAccountSignal(r.ctx, channel)
+
+	require.Eventually(t, func() bool { return r.server.count(syncwire.PathEngineSnapshot) >= 1 },
+		5*time.Second, time.Millisecond, "sync_version 那一帧仍要拉快照")
+	assert.Never(t, func() bool { return r.server.count(syncwire.PathEngineSnapshot) > 1 },
+		100*time.Millisecond, 5*time.Millisecond, "设备上线通知不该拉快照")
+}

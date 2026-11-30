@@ -68,11 +68,17 @@ func (s *service) RecordDeviceProviders(deviceID int64, ps []ProviderSummary) {
 	s.providerCacheMu.Unlock()
 }
 
-// RecordDeviceBuild overwrites the cached build identity for deviceID.
+// RecordDeviceBuild overwrites the cached build identity for deviceID and, when
+// it changed, tells the open device page to read the list again.
 func (s *service) RecordDeviceBuild(deviceID int64, version, commit string) {
+	build := daemonBuild{version: version, commit: commit}
 	s.buildsMu.Lock()
-	s.builds[deviceID] = daemonBuild{version: version, commit: commit}
+	changed := s.builds[deviceID] != build
+	s.builds[deviceID] = build
 	s.buildsMu.Unlock()
+	if changed {
+		NotifyDevicesChanged()
+	}
 }
 
 // DeviceBuild returns the cached build identity for deviceID; 未探过 → 两个空串。
@@ -83,11 +89,16 @@ func (s *service) DeviceBuild(deviceID int64) (string, string) {
 	return b.version, b.commit
 }
 
-// RecordDeviceOS overwrites the cached OS for deviceID.
+// RecordDeviceOS overwrites the cached OS for deviceID, announcing a change like
+// RecordDeviceBuild.
 func (s *service) RecordDeviceOS(deviceID int64, os string) {
 	s.osesMu.Lock()
+	changed := s.oses[deviceID] != os
 	s.oses[deviceID] = os
 	s.osesMu.Unlock()
+	if changed {
+		NotifyDevicesChanged()
+	}
 }
 
 // deviceOS returns the cached OS for deviceID; 未探过 → 空串。

@@ -71,6 +71,12 @@ type AccountChannelObserver interface {
 	OnAccountChannelConnected(fn func(ctx context.Context))
 }
 
+// DevicePresenceObserver 是 sync_svc 的可选能力：账号里有设备上线时（server 的
+// device_presence 信号）通知旁听者。它不代表同步版本变了，不触发下行。
+type DevicePresenceObserver interface {
+	OnDevicePresence(fn func())
+}
+
 // SyncVersionGate 是同步出入口的**可选**版本状态口（server_svc 实现它）。引擎只在
 // 已暂停时用它做恢复：先问 healthz，一致就清掉暂停并照常跑这一轮。出入口没有它
 // （单机构建、测试替身）就没有版本暂停。
