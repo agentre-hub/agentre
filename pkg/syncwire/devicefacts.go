@@ -56,8 +56,8 @@ type DeviceFactsList struct {
 	Devices []DeviceFactsEntry `json:"devices"`
 }
 
-// Claude Code 与 Codex 的原生登录态。取值与 dispatch.NativeLogin 逐字相同,设备报上来
-// 的值原样交给派发函数。
+// Claude Code 与 Codex 的原生登录态。取值只在这里定义:设备报上来的值原样交给派发函数与
+// 界面,agentre-ui 的那份由 dispatch/vocabulary_test.go 生成。
 const (
 	NativeLoginLoggedIn  = "loggedIn"
 	NativeLoginLoggedOut = "loggedOut"

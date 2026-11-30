@@ -19,6 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/memory_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
 
 const (
@@ -41,11 +42,13 @@ type DepartmentSvc interface {
 	GetDepartmentEngine(ctx context.Context, req *GetDepartmentEngineRequest) (*DepartmentEngineView, error)
 	// SetDepartmentEngine 设部门的成员默认引擎；0 = 跟随上级（顶层跟随账号默认）。
 	SetDepartmentEngine(ctx context.Context, req *SetDepartmentEngineRequest) (*DepartmentEngineView, error)
-	// ResolveDepartmentEngine 从 departmentID 起沿上级部门找第一份成员默认引擎，最后是账号
-	// 默认；departmentID 为 0 直接取账号默认。都没有时为 nil。见 engine.go。
-	ResolveDepartmentEngine(ctx context.Context, departmentID int64) (*EffectiveEngine, error)
-	// EffectiveEngines 一批成员各自生效的引擎配置（成员 › 部门链 › 账号默认，与 Load 同一条
-	// 继承链），按成员 id 索引；无处可用的成员不在结果里。读取次数与成员数无关。
+	// ResolveEngine 按共享规则（dispatch.ResolveEngine）解析一名成员生效的引擎配置及其来源，
+	// 都没有时为 nil。只填部门即「跟随」会落到的那份。
+	ResolveEngine(ctx context.Context, refs dispatch.MemberRefs[int64]) (*EffectiveEngine, error)
+	// ResolveEngineWithInherited 另外给出「跟随」会落到的那份，两份共用读到的数据。
+	ResolveEngineWithInherited(ctx context.Context, refs dispatch.MemberRefs[int64]) (effective, inherited *EffectiveEngine, err error)
+	// EffectiveEngines 一批成员各自生效的引擎配置（与 ResolveEngine 同一条规则），按成员 id
+	// 索引；无处可用的成员不在结果里。读取次数与成员数无关。
 	EffectiveEngines(ctx context.Context, agents []*agent_entity.Agent) (map[int64]*agent_backend_entity.EngineProfile, error)
 }
 
@@ -88,7 +91,7 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 	for _, d := range depts {
 		deptByID[d.ID] = d
 	}
-	engines := newEngineChain(profiles, deptByID)
+	engines := newOrgEngines(profiles, depts)
 	agentByID := make(map[int64]*agent_entity.Agent)
 	agentsByParent := make(map[int64][]*agent_entity.Agent)
 	directAgents := make(map[int64]int)

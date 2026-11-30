@@ -50,9 +50,10 @@ func toBundleEngineProfile(p *agent_backend_entity.EngineProfile, exportKey stri
 	}
 }
 
+// toBundleReach 只有明确的任何设备才省略：缺席在导入端就是任何设备，坏掉的值不能这样带过去。
 func toBundleReach(p *llm_provider_entity.LLMProvider) *BundleReach {
 	mode, devices := p.Reach()
-	if mode != llm_provider_entity.ReachDevices {
+	if mode == llm_provider_entity.ReachAny {
 		return nil
 	}
 	out := &BundleReach{Mode: mode}

@@ -3,6 +3,12 @@
 import * as React from "react";
 import { Loader2, RotateCw, X } from "lucide-react";
 
+import {
+  NATIVE_LOGIN_METHODS,
+  NATIVE_LOGIN_STATES,
+  type NativeLoginMethod,
+  type NativeLoginState,
+} from "../engine/dispatch-vocabulary.gen";
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 import { formatRelativeTime } from "../lib/relative-time";
@@ -237,11 +243,16 @@ function RuntimesSection({
   );
 }
 
-/** 「已登录 · <方式>」里认得出的方式；别的值（更新的设备报来的新词）答 undefined。 */
-function loginMethodText(
-  method: string | undefined,
-  t: Translate,
-): string | undefined {
+function includes<T extends string>(
+  values: readonly T[],
+  value: string | undefined,
+): value is T {
+  return (values as readonly (string | undefined)[]).includes(value);
+}
+
+// 登录方式与状态的取值由 Go 生成。下面两个函数都没有 default：词表多出一个值而这里没写，
+// 类型检查会报错。
+function loginMethodText(method: NativeLoginMethod, t: Translate): string {
   switch (method) {
     case "claudeAccount":
       return t("devices.facts.login.method.claudeAccount");
@@ -250,22 +261,33 @@ function loginMethodText(
     case "apiKey":
       return t("devices.facts.login.method.apiKey");
   }
-  return undefined;
 }
 
-function loginText(fact: DeviceRuntimeFactDTO, t: Translate): string {
-  switch (fact.native_login) {
-    case "loggedIn": {
-      const method = loginMethodText(fact.native_login_method, t);
-      return method
-        ? t("devices.facts.login.loggedInVia", { method })
+function loginStateText(
+  state: NativeLoginState,
+  method: string | undefined,
+  t: Translate,
+): string {
+  switch (state) {
+    case "loggedIn":
+      return includes(NATIVE_LOGIN_METHODS, method)
+        ? t("devices.facts.login.loggedInVia", {
+            method: loginMethodText(method, t),
+          })
         : t("devices.facts.login.loggedIn");
-    }
     case "loggedOut":
       return t("devices.facts.login.loggedOut");
-    default:
+    case "unknown":
       return t("devices.facts.login.unknown");
   }
+}
+
+/** 没有状态、或状态不认识时按未知显示。 */
+function loginText(fact: DeviceRuntimeFactDTO, t: Translate): string {
+  const state = includes(NATIVE_LOGIN_STATES, fact.native_login)
+    ? fact.native_login
+    : "unknown";
+  return loginStateText(state, fact.native_login_method, t);
 }
 
 function RuntimeLine({

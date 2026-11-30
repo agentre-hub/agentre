@@ -12,13 +12,14 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
 
-// 生效引擎配置的来源（spec 2026-11-25 决策 3：成员 › 所在部门 › 上级部门 › 账号默认）。
+// 生效引擎配置的来源。取值与规则都在共享的 dispatch 包里，这里只换成视图用的字符串。
 const (
-	EngineSourceMember         = "member"
-	EngineSourceDepartment     = "department"
-	EngineSourceAccountDefault = "account_default"
+	EngineSourceMember         = string(dispatch.EngineSourceMember)
+	EngineSourceDepartment     = string(dispatch.EngineSourceDepartment)
+	EngineSourceAccountDefault = string(dispatch.EngineSourceAccountDefault)
 )
 
 // EffectiveEngine 一次继承链解析的结果：生效的配置，以及它是从哪一级来的。
@@ -47,24 +48,21 @@ func (e *EffectiveEngine) View() *EffectiveEngineView {
 	return v
 }
 
-func (s *departmentSvc) ResolveDepartmentEngine(ctx context.Context, departmentID int64) (*EffectiveEngine, error) {
-	visited := map[int64]bool{}
-	for id := departmentID; id > 0 && !visited[id]; {
-		visited[id] = true
-		d, err := department_repo.Department().Find(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		if d == nil {
-			break
-		}
-		own, err := s.ownEngine(ctx, d)
-		if err != nil || own != nil {
-			return own, err
-		}
-		id = d.ParentID
+func (s *departmentSvc) ResolveEngine(ctx context.Context, refs dispatch.MemberRefs[int64]) (*EffectiveEngine, error) {
+	return s.newEngineLookup(ctx).resolve(refs)
+}
+
+func (s *departmentSvc) ResolveEngineWithInherited(
+	ctx context.Context, refs dispatch.MemberRefs[int64],
+) (effective, inherited *EffectiveEngine, err error) {
+	lookup := s.newEngineLookup(ctx)
+	if inherited, err = lookup.resolve(dispatch.MemberRefs[int64]{Department: refs.Department}); err != nil {
+		return nil, nil, err
 	}
-	return s.accountDefaultEngine(ctx)
+	if effective, err = lookup.resolve(refs); err != nil {
+		return nil, nil, err
+	}
+	return effective, inherited, nil
 }
 
 func (s *departmentSvc) GetDepartmentEngine(ctx context.Context, req *GetDepartmentEngineRequest) (*DepartmentEngineView, error) {
@@ -117,16 +115,20 @@ func (s *departmentSvc) requireDepartment(ctx context.Context, id int64) (*depar
 // engineView：Inherited 是「跟随上级」那一项会落到的配置（顶层部门即账号默认），
 // Effective 是部门自己的设置生效时的那份，否则就是 Inherited。
 func (s *departmentSvc) engineView(ctx context.Context, d *department_entity.Department) (*DepartmentEngineView, error) {
-	inherited, err := s.ResolveDepartmentEngine(ctx, d.ParentID)
+	lookup := s.newEngineLookup(ctx)
+	// 「跟随」就是这个部门自己没设。仍从它自己走起：部门循环引用时它也只算一次，不会绕回来
+	// 把它自己的设置当成上级的。
+	following := *d
+	following.DefaultEngineProfileID = 0
+	lookup.departments[d.ID] = &following
+	inherited, err := lookup.resolve(dispatch.MemberRefs[int64]{Department: d.ID})
 	if err != nil {
 		return nil, err
 	}
-	effective, err := s.ownEngine(ctx, d)
+	lookup.departments[d.ID] = d
+	effective, err := lookup.resolve(dispatch.MemberRefs[int64]{Department: d.ID})
 	if err != nil {
 		return nil, err
-	}
-	if effective == nil {
-		effective = inherited
 	}
 	return &DepartmentEngineView{
 		DepartmentID:    d.ID,
@@ -136,34 +138,88 @@ func (s *departmentSvc) engineView(ctx context.Context, d *department_entity.Dep
 	}, nil
 }
 
-// ownEngine 部门自己设的成员默认引擎；没设、或指向的配置已不在（被删后引用会被清掉，
-// 这里只是不让一条迟到的引用挡住回落）时为 nil，调用方回落到下一级。
-func (s *departmentSvc) ownEngine(ctx context.Context, d *department_entity.Department) (*EffectiveEngine, error) {
-	if d.DefaultEngineProfileID <= 0 {
+// engineLookup 给共享的生效引擎规则逐条查库；同一个 lookup 读过的不再读，一次请求里连着
+// 解析两次（生效的与跟随会落到的）因此不会重复查。
+type engineLookup struct {
+	ctx            context.Context
+	svc            *departmentSvc
+	profiles       map[int64]*agent_backend_entity.EngineProfile
+	departments    map[int64]*department_entity.Department
+	accountDefault *agent_backend_entity.EngineProfile
+	defaultRead    bool
+}
+
+var _ dispatch.EngineLookup[int64, agent_backend_entity.EngineProfile] = (*engineLookup)(nil)
+
+func (s *departmentSvc) newEngineLookup(ctx context.Context) *engineLookup {
+	return &engineLookup{
+		ctx: ctx, svc: s,
+		profiles:    map[int64]*agent_backend_entity.EngineProfile{},
+		departments: map[int64]*department_entity.Department{},
+	}
+}
+
+func (l *engineLookup) resolve(refs dispatch.MemberRefs[int64]) (*EffectiveEngine, error) {
+	eff, err := dispatch.ResolveEngine(l, refs)
+	if err != nil {
+		return nil, err
+	}
+	return newEffectiveEngine(eff, l.departments), nil
+}
+
+func (l *engineLookup) Profile(id int64) (*agent_backend_entity.EngineProfile, error) {
+	if p, read := l.profiles[id]; read {
+		return p, nil
+	}
+	p, err := l.svc.engineProfiles.Find(l.ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	l.profiles[id] = p
+	return p, nil
+}
+
+func (l *engineLookup) Department(id int64) (*dispatch.DepartmentRefs[int64], error) {
+	d, read := l.departments[id]
+	if !read {
+		var err error
+		if d, err = department_repo.Department().Find(l.ctx, id); err != nil {
+			return nil, err
+		}
+		l.departments[id] = d
+	}
+	if d == nil {
 		return nil, nil
 	}
-	p, err := s.engineProfiles.Find(ctx, d.DefaultEngineProfileID)
-	if err != nil || p == nil {
-		return nil, err
-	}
-	return &EffectiveEngine{Profile: p, Source: EngineSourceDepartment, Department: d}, nil
+	refs := departmentRefs(d)
+	return &refs, nil
 }
 
-func (s *departmentSvc) accountDefaultEngine(ctx context.Context) (*EffectiveEngine, error) {
-	p, err := s.engineProfiles.FindAccountDefault(ctx)
-	if err != nil || p == nil {
+func (l *engineLookup) AccountDefault() (*agent_backend_entity.EngineProfile, error) {
+	if l.defaultRead {
+		return l.accountDefault, nil
+	}
+	p, err := l.svc.engineProfiles.FindAccountDefault(l.ctx)
+	if err != nil {
 		return nil, err
 	}
-	return &EffectiveEngine{Profile: p, Source: EngineSourceAccountDefault}, nil
+	l.accountDefault, l.defaultRead = p, true
+	return p, nil
 }
 
-// engineChain 在一次已读出的部门与活引擎配置上解析继承链，给 LoadOrg 一次算出全部成员
-// 的生效配置而不逐成员查库。链与 ResolveDepartmentEngine / agent_svc.EffectiveEngine 相同：
-// 成员自己引用的活配置 › 所在部门 › 上级部门 › 账号默认；引用已失效的一级视为没设。
-type engineChain struct {
-	profiles       map[int64]*agent_backend_entity.EngineProfile
-	accountDefault *agent_backend_entity.EngineProfile
-	departments    map[int64]*department_entity.Department
+func departmentRefs(d *department_entity.Department) dispatch.DepartmentRefs[int64] {
+	return dispatch.DepartmentRefs[int64]{Parent: d.ParentID, Profile: d.DefaultEngineProfileID}
+}
+
+// newEffectiveEngine 给共享规则的结果补上部门实体（视图要写部门名）；哪一级都没有时为 nil。
+func newEffectiveEngine(
+	eff dispatch.EffectiveEngine[int64, agent_backend_entity.EngineProfile],
+	departments map[int64]*department_entity.Department,
+) *EffectiveEngine {
+	if eff.Source == dispatch.EngineSourceNone {
+		return nil
+	}
+	return &EffectiveEngine{Profile: eff.Profile, Source: string(eff.Source), Department: departments[eff.Department]}
 }
 
 func (s *departmentSvc) EffectiveEngines(ctx context.Context, agents []*agent_entity.Agent) (map[int64]*agent_backend_entity.EngineProfile, error) {
@@ -179,53 +235,44 @@ func (s *departmentSvc) EffectiveEngines(ctx context.Context, agents []*agent_en
 	if err != nil {
 		return nil, err
 	}
-	deptByID := make(map[int64]*department_entity.Department, len(depts))
-	for _, d := range depts {
-		deptByID[d.ID] = d
-	}
-	chain := newEngineChain(profiles, deptByID)
+	engines := newOrgEngines(profiles, depts)
 	for _, a := range agents {
-		if eff := chain.member(a); eff != nil && eff.Profile != nil {
+		if eff := engines.member(a); eff != nil {
 			out[a.ID] = eff.Profile
 		}
 	}
 	return out, nil
 }
 
-func newEngineChain(active []*agent_backend_entity.EngineProfile, departments map[int64]*department_entity.Department) engineChain {
-	c := engineChain{profiles: make(map[int64]*agent_backend_entity.EngineProfile, len(active)), departments: departments}
+// orgEngines 是一次读出的部门与活引擎配置，给一批成员解析生效的配置而不逐成员查库。
+type orgEngines struct {
+	account     dispatch.AccountEngines[int64, agent_backend_entity.EngineProfile]
+	departments map[int64]*department_entity.Department
+}
+
+func newOrgEngines(active []*agent_backend_entity.EngineProfile, departments []*department_entity.Department) orgEngines {
+	e := orgEngines{
+		account: dispatch.AccountEngines[int64, agent_backend_entity.EngineProfile]{
+			Profiles:    make(map[int64]*agent_backend_entity.EngineProfile, len(active)),
+			Departments: make(map[int64]dispatch.DepartmentRefs[int64], len(departments)),
+		},
+		departments: make(map[int64]*department_entity.Department, len(departments)),
+	}
 	for _, p := range active {
-		c.profiles[p.ID] = p
+		e.account.Profiles[p.ID] = p
 		// 多份账号默认并存时取 id 最小的一份,与 FindAccountDefault 同一判据。
-		if p.IsAccountDefault && (c.accountDefault == nil || p.ID < c.accountDefault.ID) {
-			c.accountDefault = p
+		if p.IsAccountDefault && (e.account.Default == nil || p.ID < e.account.Default.ID) {
+			e.account.Default = p
 		}
 	}
-	return c
+	for _, d := range departments {
+		e.departments[d.ID] = d
+		e.account.Departments[d.ID] = departmentRefs(d)
+	}
+	return e
 }
 
-func (c engineChain) member(a *agent_entity.Agent) *EffectiveEngine {
-	if p := c.profiles[a.EngineProfileID]; a.EngineProfileID > 0 && p != nil {
-		return &EffectiveEngine{Profile: p, Source: EngineSourceMember}
-	}
-	return c.department(a.DepartmentID)
-}
-
-func (c engineChain) department(departmentID int64) *EffectiveEngine {
-	visited := map[int64]bool{}
-	for id := departmentID; id > 0 && !visited[id]; {
-		visited[id] = true
-		d := c.departments[id]
-		if d == nil {
-			break
-		}
-		if p := c.profiles[d.DefaultEngineProfileID]; d.DefaultEngineProfileID > 0 && p != nil {
-			return &EffectiveEngine{Profile: p, Source: EngineSourceDepartment, Department: d}
-		}
-		id = d.ParentID
-	}
-	if c.accountDefault == nil {
-		return nil
-	}
-	return &EffectiveEngine{Profile: c.accountDefault, Source: EngineSourceAccountDefault}
+func (e orgEngines) member(a *agent_entity.Agent) *EffectiveEngine {
+	eff := e.account.Resolve(dispatch.MemberRefs[int64]{Profile: a.EngineProfileID, Department: a.DepartmentID})
+	return newEffectiveEngine(eff, e.departments)
 }

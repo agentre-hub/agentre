@@ -25,7 +25,7 @@ type DevicePref struct {
 	ID                int64            `gorm:"column:id;primaryKey;autoIncrement"`
 	DeviceFingerprint devicefp.Carrier `gorm:"column:device_fingerprint;type:text;not null;default:''"`
 	LabelsJSON        string           `gorm:"column:labels_json;type:text;not null;default:'[]'"`
-	// SortOrder 账号设备顺序里的位置（升序，0 起）；同值按 id 稳定排序。
+	// SortOrder 账号设备顺序里的位置（升序，0 起）；同值按设备指纹排（dispatch.OrderDevices）。
 	SortOrder                int   `gorm:"column:sort_order;type:int;not null;default:0"`
 	Status                   int   `gorm:"column:status;type:int;not null;default:1"`
 	Createtime               int64 `gorm:"column:createtime;type:bigint;not null;default:0"`

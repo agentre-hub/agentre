@@ -92,6 +92,8 @@ var enUS = map[int]string{
 	DispatchReasonRuntimeMissing:      "%s is not installed",
 	DispatchReasonRuntimeTooOld:       "%s version is too old",
 	DispatchReasonNotLoggedIn:         "%s is not logged in",
+	DispatchReasonProviderNotFound:    "Provider %s not found",
+	DispatchReasonProviderDisabled:    "%s is disabled",
 	DispatchReasonProviderUnreachable: "%s can't be reached from this device",
 	DispatchReasonEngineKeyMissing:    "This device has no credential for %s",
 	DispatchReasonNoProjectPath:       "No path for %s",

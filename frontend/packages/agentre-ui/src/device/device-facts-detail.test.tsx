@@ -3,6 +3,11 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import {
+  NATIVE_LOGIN_METHODS,
+  NATIVE_LOGIN_STATES,
+} from "../engine/dispatch-vocabulary.gen";
+import { agentreUiResources } from "../i18n";
 import { DeviceFactsDetail } from "./device-facts-detail";
 import type {
   DeviceDetailPorts,
@@ -354,6 +359,24 @@ describe("DeviceFactsDetail sign-in method", () => {
     expect(line).toHaveTextContent("Not signed in");
     expect(line).not.toHaveTextContent("ChatGPT");
   });
+});
+
+// 词表由 Go 常量生成（dispatch-vocabulary.gen.ts），文案不能少一个值，也不能多出没有值会
+// 用到的。
+describe("native login copy", () => {
+  it.each(["zh-CN", "en"] as const)(
+    "%s has exactly one entry per login state and method",
+    (language) => {
+      const { method, ...states } =
+        agentreUiResources[language].devices.facts.login;
+      expect(Object.keys(states).sort()).toEqual(
+        [...NATIVE_LOGIN_STATES, "loggedInVia"].sort(),
+      );
+      expect(Object.keys(method).sort()).toEqual(
+        [...NATIVE_LOGIN_METHODS].sort(),
+      );
+    },
+  );
 });
 
 describe("DeviceFactsDetail project paths", () => {

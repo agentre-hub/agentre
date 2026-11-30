@@ -673,12 +673,29 @@ func TestProviderReach(t *testing.T) {
 	convey.Convey("供应商「谁能连到」", t, func() {
 		ctx, mockRepo, _, svc := setupSvcTest(t)
 
-		convey.Convey("没设过：读出来是任何设备", func() {
-			mockRepo.EXPECT().Find(gomock.Any(), int64(3)).Return(&llm_provider_entity.LLMProvider{ID: 3, Status: consts.ACTIVE}, nil)
+		convey.Convey("任何设备", func() {
+			mockRepo.EXPECT().Find(gomock.Any(), int64(3)).Return(&llm_provider_entity.LLMProvider{ID: 3, Status: consts.ACTIVE, ReachMode: llm_provider_entity.ReachAny}, nil)
 			res, err := svc.GetProviderReach(ctx, &GetProviderReachRequest{ID: 3})
 			assert.NoError(t, err)
 			assert.Equal(t, llm_provider_entity.ReachAny, res.Mode)
 			assert.Empty(t, res.Devices)
+		})
+
+		convey.Convey("空的或不认识的模式：照原样读出，不说成任何设备；重新设置就能修好", func() {
+			for _, mode := range []string{"", "nearby"} {
+				mockRepo.EXPECT().Find(gomock.Any(), int64(3)).Return(&llm_provider_entity.LLMProvider{
+					ID: 3, Status: consts.ACTIVE, ReachMode: mode, ReachDevicesJSON: `["sha256:a"]`,
+				}, nil).Times(2)
+				res, err := svc.GetProviderReach(ctx, &GetProviderReachRequest{ID: 3})
+				assert.NoError(t, err)
+				assert.Equal(t, mode, res.Mode)
+				assert.Equal(t, []devicefp.Carrier{}, res.Devices)
+
+				mockRepo.EXPECT().UpdateReach(gomock.Any(), int64(3), llm_provider_entity.ReachAny, "[]").Return(nil)
+				res, err = svc.SetProviderReach(ctx, &SetProviderReachRequest{ID: 3, Mode: llm_provider_entity.ReachAny})
+				assert.NoError(t, err)
+				assert.Equal(t, llm_provider_entity.ReachAny, res.Mode)
+			}
 		})
 
 		convey.Convey("设成只有这些设备：归一后只写 reach 两列", func() {

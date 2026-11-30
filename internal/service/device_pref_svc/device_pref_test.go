@@ -169,14 +169,39 @@ func TestListDevices(t *testing.T) {
 			h.localFirst(true)
 			res, err := h.svc.ListDevices(h.ctx)
 			require.NoError(t, err)
-			assert.Equal(t, []devicefp.Carrier{self, desk, boxA, "sha256:old", boxB}, fingerprints(res.Items))
+			assert.Equal(t, []devicefp.Carrier{self, boxA, boxB, desk, "sha256:old"}, fingerprints(res.Items))
 			kinds := make([]string, 0, len(res.Items))
 			for _, it := range res.Items {
 				kinds = append(kinds, it.Kind)
 			}
-			assert.Equal(t, []string{"desktop", "desktop", "agentred", "agentred", "agentred"}, kinds)
-			assert.Equal(t, "office", res.Items[1].Name)
-			assert.Equal(t, "acct-a", res.Items[2].Name)
+			assert.Equal(t, []string{"desktop", "agentred", "agentred", "desktop", "agentred"}, kinds)
+			assert.Equal(t, "acct-a", res.Items[1].Name)
+			assert.Equal(t, "office", res.Items[3].Name)
+		})
+
+		convey.Convey("Given devices at the same position When listed Then the fingerprint decides, not the row id or the order the rows are read in", func() {
+			h := setup(t, boxB, boxA)
+			h.prefs.EXPECT().List(h.ctx).Return([]*device_pref_entity.DevicePref{
+				{ID: 1, DeviceFingerprint: boxB, SortOrder: 0, LabelsJSON: `["b"]`, Status: consts.ACTIVE},
+				{ID: 2, DeviceFingerprint: boxA, SortOrder: 0, LabelsJSON: `["a"]`, Status: consts.ACTIVE},
+				{ID: 3, DeviceFingerprint: self, SortOrder: 1, LabelsJSON: `[]`, Status: consts.ACTIVE},
+			}, nil)
+			h.localFirst(false)
+			res, err := h.svc.ListDevices(h.ctx)
+			require.NoError(t, err)
+			assert.Equal(t, []devicefp.Carrier{boxA, boxB, self}, fingerprints(res.Items))
+			assert.Equal(t, []string{"a"}, res.Items[0].Labels)
+		})
+
+		convey.Convey("Given several devices without a row When listed Then they follow the stored ones in fingerprint order, whatever order they were paired or registered in", func() {
+			h := setupAccount(t, []device_pref_svc.AccountDevice{
+				{Fingerprint: "sha256:zeta", Kind: "agentred"}, {Fingerprint: desk, Kind: "desktop"},
+			}, boxB, boxA)
+			h.prefs.EXPECT().List(h.ctx).Return([]*device_pref_entity.DevicePref{pref(self, 0, `[]`)}, nil)
+			h.localFirst(false)
+			res, err := h.svc.ListDevices(h.ctx)
+			require.NoError(t, err)
+			assert.Equal(t, []devicefp.Carrier{self, boxA, boxB, desk, "sha256:zeta"}, fingerprints(res.Items))
 		})
 
 		convey.Convey("Given another desktop with a stored row When listed with local-first off Then it takes its stored place with its labels", func() {

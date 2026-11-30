@@ -12,6 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -19,9 +20,9 @@ import (
 // 跟随部门链）、「在哪跑」约束、按运行时校验的技能授权。三块各自自动保存，各有一个写口，
 // 都落到 agent_repo.UpdateEngineSettings 这一个窄写上。
 
-// EffectiveEngine 解析成员生效的引擎配置：成员自己引用的活配置 › 所在部门的成员默认引擎
-// › 上级部门 › 账号默认。没有部门的成员（CEO、挂在上级成员下的成员）直接跟随账号默认。
-// 都没有时为 nil。给派发等 Go 侧调用方用；界面走 GetMemberEngine。
+// EffectiveEngine 解析成员生效的引擎配置（规则见 dispatch.ResolveEngine）。没有部门的成员
+// （CEO、挂在上级成员下的成员）直接跟随账号默认。都没有时为 nil。给派发等 Go 侧调用方用；
+// 界面走 GetMemberEngine。
 func (s *agentSvc) EffectiveEngine(ctx context.Context, agentID int64) (*department_svc.EffectiveEngine, error) {
 	a, err := s.requireAgent(ctx, agentID)
 	if err != nil {
@@ -121,41 +122,17 @@ func (s *agentSvc) requireAgent(ctx context.Context, id int64) (*agent_entity.Ag
 }
 
 func (s *agentSvc) effectiveEngine(ctx context.Context, a *agent_entity.Agent) (*department_svc.EffectiveEngine, error) {
-	own, err := s.ownEngine(ctx, a)
-	if err != nil || own != nil {
-		return own, err
-	}
-	return s.inheritedEngine(ctx, a)
+	return department_svc.Department().ResolveEngine(ctx, engineRefs(a))
 }
 
-// ownEngine 成员自己引用的活配置；没引用、或引用已失效时为 nil（回落到下一级）。
-func (s *agentSvc) ownEngine(ctx context.Context, a *agent_entity.Agent) (*department_svc.EffectiveEngine, error) {
-	if a.EngineProfileID <= 0 {
-		return nil, nil
-	}
-	p, err := agent_backend_repo.EngineProfile().Find(ctx, a.EngineProfileID)
-	if err != nil || p == nil {
-		return nil, err
-	}
-	return &department_svc.EffectiveEngine{Profile: p, Source: department_svc.EngineSourceMember}, nil
-}
-
-// inheritedEngine 成员「跟随」时会落到的配置：所在部门链，没有部门时账号默认。
-func (s *agentSvc) inheritedEngine(ctx context.Context, a *agent_entity.Agent) (*department_svc.EffectiveEngine, error) {
-	return department_svc.Department().ResolveDepartmentEngine(ctx, a.DepartmentID)
+func engineRefs(a *agent_entity.Agent) dispatch.MemberRefs[int64] {
+	return dispatch.MemberRefs[int64]{Profile: a.EngineProfileID, Department: a.DepartmentID}
 }
 
 func (s *agentSvc) memberEngineView(ctx context.Context, a *agent_entity.Agent) (*MemberEngineView, error) {
-	inherited, err := s.inheritedEngine(ctx, a)
+	effective, inherited, err := department_svc.Department().ResolveEngineWithInherited(ctx, engineRefs(a))
 	if err != nil {
 		return nil, err
-	}
-	effective, err := s.ownEngine(ctx, a)
-	if err != nil {
-		return nil, err
-	}
-	if effective == nil {
-		effective = inherited
 	}
 	var valid, invalid []agent_entity.AgentSkillItem
 	if effective != nil {

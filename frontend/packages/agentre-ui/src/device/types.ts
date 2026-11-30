@@ -16,9 +16,9 @@ export type DeviceRuntimeFactDTO = {
   path?: string;
   minimum_version?: string;
   below_minimum: boolean;
-  /** loggedIn / loggedOut / unknown；只有 Claude Code 与 Codex 报。 */
+  /** NATIVE_LOGIN_STATES 之一；只有 Claude Code 与 Codex 报。 */
   native_login?: string;
-  /** 已登录时用的哪种账号：claudeAccount / chatgpt / apiKey；分不清时没有。 */
+  /** 已登录时用的哪种账号：NATIVE_LOGIN_METHODS 之一；分不清时没有。 */
   native_login_method?: string;
 };
 

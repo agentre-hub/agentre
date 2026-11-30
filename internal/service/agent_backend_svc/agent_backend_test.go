@@ -612,6 +612,21 @@ func TestTestBackend_GivenNoDevice_ThenRunsOnThePickedTestDevice(t *testing.T) {
 			assert.Equal(t, []string{"claudecode"}, asked)
 		})
 
+		convey.Convey("Given 草稿配了模型分级路由 Then 挑设备时一并带上,路由用到的供应商才查得到", func() {
+			var routes string
+			svc.testDevice = func(_ context.Context, p *agent_backend_entity.EngineProfile) (devicefp.Carrier, error) {
+				routes = p.ModelRoutes
+				return "", nil
+			}
+			proberMock.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).Return("pong", nil)
+			_, err := svc.Test(ctx, &TestBackendRequest{
+				Type: string(agent_backend_entity.TypeClaudeCode), Name: "claude",
+				ModelRoutes: map[string]RouteTarget{"HAIKU": {ProviderKey: "pk-haiku"}},
+			})
+			assert.NoError(t, err)
+			assert.Contains(t, routes, "pk-haiku")
+		})
+
 		convey.Convey("Given 挑出的是本机 Then 本机 prober 跑", func() {
 			svc.testDevice = func(context.Context, *agent_backend_entity.EngineProfile) (devicefp.Carrier, error) {
 				return "", nil

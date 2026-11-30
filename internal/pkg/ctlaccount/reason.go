@@ -4,12 +4,15 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
 
 // Reason 是共享派发函数对一台设备「为什么不能跑」的回答：稳定的原因码加与该码相关的参数
 // （server 的 dispatch-target 应答原样给出，字段与 pkg/syncwire/dispatch.Reason 对应）。
 // 码是契约，措辞由各宿主自己写 —— 这里是命令行的措辞。
 type Reason struct {
+	// Code 是 dispatch.ReasonCode 之一。
 	Code string `json:"code"`
 	// LastSeen 是设备上次在线的 Unix 毫秒；不知道为 0。
 	LastSeen int64    `json:"last_seen"`
@@ -22,35 +25,39 @@ type Reason struct {
 
 // Text 是给人看的一句话；没有原因码（设备通过）时为空，没见过的码原样给出。
 func (r Reason) Text() string {
-	switch r.Code {
-	case "":
+	switch dispatch.ReasonCode(r.Code) {
+	case dispatch.ReasonNone:
 		return ""
-	case "offline":
+	case dispatch.ReasonOffline:
 		if r.LastSeen > 0 {
 			return "offline (last seen " + time.UnixMilli(r.LastSeen).Local().Format("2006-01-02 15:04") + ")"
 		}
 		return "offline"
-	case "app_not_running":
+	case dispatch.ReasonAppNotRunning:
 		return "Agentre is not running on that computer"
-	case "not_paired":
+	case dispatch.ReasonNotPaired:
 		return "this computer is not paired with it"
-	case "label_missing":
+	case dispatch.ReasonLabelMissing:
 		return "lacks the label " + strings.Join(r.Labels, ", ")
-	case "not_in_devices":
+	case dispatch.ReasonNotInDevices:
 		return "not one of the devices the agent is pinned to"
-	case "runtime_desktop_only":
+	case dispatch.ReasonRuntimeDesktopOnly:
 		return r.Runtime + " only runs on a desktop"
-	case "runtime_missing":
+	case dispatch.ReasonRuntimeMissing:
 		return r.Runtime + " is not installed"
-	case "runtime_too_old":
+	case dispatch.ReasonRuntimeTooOld:
 		return r.Runtime + " is too old"
-	case "not_logged_in":
+	case dispatch.ReasonNotLoggedIn:
 		return r.Runtime + " is not logged in"
-	case "provider_unreachable":
+	case dispatch.ReasonProviderNotFound:
+		return "provider " + r.Provider + " was not found"
+	case dispatch.ReasonProviderDisabled:
+		return "provider " + r.Provider + " is disabled"
+	case dispatch.ReasonProviderUnreachable:
 		return "provider " + r.Provider + " cannot be reached from that device"
-	case "no_credential":
+	case dispatch.ReasonNoCredential:
 		return "no credential for " + r.Engine + " on that device"
-	case "no_project_path":
+	case dispatch.ReasonNoProjectPath:
 		return "no path for project " + r.Project
 	default:
 		return r.Code

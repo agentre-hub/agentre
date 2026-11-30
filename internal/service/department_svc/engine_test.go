@@ -2,6 +2,7 @@ package department_svc
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/cago-frame/cago/pkg/consts"
@@ -17,6 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo/mock_department_repo"
 	"github.com/agentre-hub/agentre/internal/service/department_svc/mock_deps"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
 
 func setupEngineTest(t *testing.T) (context.Context, *mock_department_repo.MockDepartmentRepo, *mock_deps.MockEngineProfilePort, *departmentSvc) {
@@ -42,7 +44,7 @@ func requireDeptCode(t *testing.T, err error, want int) {
 	assert.Equal(t, want, httpErr.Code)
 }
 
-func TestResolveDepartmentEngine(t *testing.T) {
+func TestResolveEngine(t *testing.T) {
 	convey.Convey("部门的生效引擎", t, func() {
 		ctx, deptMock, profiles, svc := setupEngineTest(t)
 
@@ -50,7 +52,7 @@ func TestResolveDepartmentEngine(t *testing.T) {
 			deptMock.EXPECT().Find(gomock.Any(), int64(3)).Return(dept(3, 1, 9, "后端组"), nil)
 			profiles.EXPECT().Find(gomock.Any(), int64(9)).Return(profile(9, "Codex", "codex"), nil)
 
-			got, err := svc.ResolveDepartmentEngine(ctx, 3)
+			got, err := svc.ResolveEngine(ctx, dispatch.MemberRefs[int64]{Department: 3})
 			require.NoError(t, err)
 			require.NotNil(t, got)
 			assert.Equal(t, int64(9), got.Profile.ID)
@@ -63,7 +65,7 @@ func TestResolveDepartmentEngine(t *testing.T) {
 			deptMock.EXPECT().Find(gomock.Any(), int64(1)).Return(dept(1, 0, 8, "工程部"), nil)
 			profiles.EXPECT().Find(gomock.Any(), int64(8)).Return(profile(8, "Claude Code", "claudecode"), nil)
 
-			got, err := svc.ResolveDepartmentEngine(ctx, 3)
+			got, err := svc.ResolveEngine(ctx, dispatch.MemberRefs[int64]{Department: 3})
 			require.NoError(t, err)
 			assert.Equal(t, int64(8), got.Profile.ID)
 			assert.Equal(t, EngineSourceDepartment, got.Source)
@@ -75,7 +77,7 @@ func TestResolveDepartmentEngine(t *testing.T) {
 			deptMock.EXPECT().Find(gomock.Any(), int64(1)).Return(dept(1, 0, 0, "工程部"), nil)
 			profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(profile(1, "Default", "claudecode"), nil)
 
-			got, err := svc.ResolveDepartmentEngine(ctx, 3)
+			got, err := svc.ResolveEngine(ctx, dispatch.MemberRefs[int64]{Department: 3})
 			require.NoError(t, err)
 			assert.Equal(t, int64(1), got.Profile.ID)
 			assert.Equal(t, EngineSourceAccountDefault, got.Source)
@@ -87,7 +89,7 @@ func TestResolveDepartmentEngine(t *testing.T) {
 			profiles.EXPECT().Find(gomock.Any(), int64(9)).Return(nil, nil)
 			profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(profile(1, "Default", "claudecode"), nil)
 
-			got, err := svc.ResolveDepartmentEngine(ctx, 3)
+			got, err := svc.ResolveEngine(ctx, dispatch.MemberRefs[int64]{Department: 3})
 			require.NoError(t, err)
 			assert.Equal(t, EngineSourceAccountDefault, got.Source)
 		})
@@ -97,7 +99,7 @@ func TestResolveDepartmentEngine(t *testing.T) {
 			deptMock.EXPECT().Find(gomock.Any(), int64(4)).Return(dept(4, 3, 0, "B"), nil)
 			profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(profile(1, "Default", "claudecode"), nil)
 
-			got, err := svc.ResolveDepartmentEngine(ctx, 3)
+			got, err := svc.ResolveEngine(ctx, dispatch.MemberRefs[int64]{Department: 3})
 			require.NoError(t, err)
 			assert.Equal(t, EngineSourceAccountDefault, got.Source)
 		})
@@ -105,7 +107,7 @@ func TestResolveDepartmentEngine(t *testing.T) {
 		convey.Convey("Given nothing anywhere When resolved Then there is no effective engine", func() {
 			profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(nil, nil)
 
-			got, err := svc.ResolveDepartmentEngine(ctx, 0)
+			got, err := svc.ResolveEngine(ctx, dispatch.MemberRefs[int64]{Department: 0})
 			require.NoError(t, err)
 			assert.Nil(t, got)
 		})
@@ -127,6 +129,21 @@ func TestDepartmentEngine_GetAndSet(t *testing.T) {
 			assert.Equal(t, EngineSourceAccountDefault, view.Inherited.Source)
 			assert.Equal(t, "Default", view.Inherited.EngineProfileName)
 			assert.Equal(t, view.Inherited, view.Effective)
+		})
+
+		// A（设了 8）→ B（没设）→ A：「跟随上级」只能落到账号默认，不能绕回 A 自己的设置。
+		convey.Convey("Given a parent cycle When a department in it is read Then its own setting is not shown as inherited and each department is read once", func() {
+			deptMock.EXPECT().Find(gomock.Any(), int64(3)).Return(dept(3, 4, 8, "A"), nil)
+			deptMock.EXPECT().Find(gomock.Any(), int64(4)).Return(dept(4, 3, 0, "B"), nil)
+			profiles.EXPECT().Find(gomock.Any(), int64(8)).Return(profile(8, "Codex", "codex"), nil)
+			profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(profile(1, "Default", "claudecode"), nil)
+
+			view, err := svc.GetDepartmentEngine(ctx, &GetDepartmentEngineRequest{DepartmentID: 3})
+			require.NoError(t, err)
+			require.NotNil(t, view.Inherited)
+			assert.Equal(t, EngineSourceAccountDefault, view.Inherited.Source)
+			assert.Equal(t, EngineSourceDepartment, view.Effective.Source)
+			assert.Equal(t, int64(3), view.Effective.SourceDepartmentID)
 		})
 
 		convey.Convey("Given an active profile When set as the department default Then only that column is written and it becomes effective", func() {
@@ -157,6 +174,58 @@ func TestDepartmentEngine_GetAndSet(t *testing.T) {
 
 			_, err := svc.GetDepartmentEngine(ctx, &GetDepartmentEngineRequest{DepartmentID: 3})
 			requireDeptCode(t, err, code.DepartmentNotFound)
+		})
+	})
+}
+
+// 生效的与「跟随」会落到的一起取：自己引用的配置已删除时两份都走部门链，链上每样只读一次。
+func TestResolveEngineWithInherited(t *testing.T) {
+	convey.Convey("一次取生效的与跟随会落到的", t, func() {
+		ctx, deptMock, profiles, svc := setupEngineTest(t)
+
+		convey.Convey("Given the member's own profile When resolved Then it is effective and the department's is what it would inherit", func() {
+			deptMock.EXPECT().Find(gomock.Any(), int64(3)).Times(1).Return(dept(3, 0, 8, "后端组"), nil)
+			profiles.EXPECT().Find(gomock.Any(), int64(8)).Times(1).Return(profile(8, "Codex", "codex"), nil)
+			profiles.EXPECT().Find(gomock.Any(), int64(9)).Times(1).Return(profile(9, "Pi", "piagent"), nil)
+
+			effective, inherited, err := svc.ResolveEngineWithInherited(ctx, dispatch.MemberRefs[int64]{Profile: 9, Department: 3})
+			require.NoError(t, err)
+			assert.Equal(t, EngineSourceMember, effective.Source)
+			assert.Equal(t, int64(9), effective.Profile.ID)
+			assert.Nil(t, effective.Department)
+			assert.Equal(t, EngineSourceDepartment, inherited.Source)
+			assert.Equal(t, int64(3), inherited.Department.ID)
+		})
+
+		convey.Convey("Given the member's own profile was deleted When resolved Then both follow the chain and nothing is read twice", func() {
+			profiles.EXPECT().Find(gomock.Any(), int64(9)).Times(1).Return(nil, nil)
+			deptMock.EXPECT().Find(gomock.Any(), int64(3)).Times(1).Return(dept(3, 4, 0, "A"), nil)
+			deptMock.EXPECT().Find(gomock.Any(), int64(4)).Times(1).Return(nil, nil)
+			profiles.EXPECT().FindAccountDefault(gomock.Any()).Times(1).Return(profile(1, "Default", "claudecode"), nil)
+
+			effective, inherited, err := svc.ResolveEngineWithInherited(ctx, dispatch.MemberRefs[int64]{Profile: 9, Department: 3})
+			require.NoError(t, err)
+			assert.Equal(t, EngineSourceAccountDefault, effective.Source)
+			assert.Equal(t, effective, inherited)
+		})
+
+		convey.Convey("Given the member's own profile was deleted and its department sets one When resolved Then the department's is used for both and read once", func() {
+			profiles.EXPECT().Find(gomock.Any(), int64(9)).Times(1).Return(nil, nil)
+			deptMock.EXPECT().Find(gomock.Any(), int64(3)).Times(1).Return(dept(3, 0, 8, "后端组"), nil)
+			profiles.EXPECT().Find(gomock.Any(), int64(8)).Times(1).Return(profile(8, "Codex", "codex"), nil)
+
+			effective, inherited, err := svc.ResolveEngineWithInherited(ctx, dispatch.MemberRefs[int64]{Profile: 9, Department: 3})
+			require.NoError(t, err)
+			assert.Equal(t, int64(8), effective.Profile.ID)
+			assert.Equal(t, EngineSourceDepartment, effective.Source)
+			assert.Equal(t, effective, inherited)
+		})
+
+		convey.Convey("Given a read fails When resolved Then the error is returned instead of the next level", func() {
+			deptMock.EXPECT().Find(gomock.Any(), int64(3)).Return(nil, errors.New("db down"))
+
+			_, _, err := svc.ResolveEngineWithInherited(ctx, dispatch.MemberRefs[int64]{Profile: 9, Department: 3})
+			assert.EqualError(t, err, "db down")
 		})
 	})
 }

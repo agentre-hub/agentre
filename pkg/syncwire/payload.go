@@ -294,7 +294,8 @@ const (
 )
 
 // LLMProviderReach 是供应商的可达范围:Mode 取 ReachAny(任何设备)/ ReachDevices(只有
-// Devices 里的设备指纹)。
+// Devices 里的设备指纹)。空的或不认识的 Mode 是坏数据,不是「任何设备」;判断一律用
+// dispatch.Reachable / dispatch.CheckProvider。
 type LLMProviderReach struct {
 	Mode    string   `json:"mode"`
 	Devices []string `json:"devices,omitempty"`

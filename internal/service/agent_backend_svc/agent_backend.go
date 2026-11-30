@@ -27,6 +27,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 
+	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -133,11 +135,11 @@ func (s *agentBackendSvc) test(ctx context.Context, req *TestBackendRequest, tra
 		return nil, err
 	}
 	// 规格「引擎配置」:测试在一台能运行它的设备上执行 —— 本机优先,本机不能运行时用派发
-	// 规则选出的第一台。草稿点名了设备就照办。
+	// 规则选出的第一台。草稿点名了设备就照办。分级路由要带上:它用到的供应商也要判。
 	if strings.TrimSpace(req.DeviceID) == "" && s.testDevice != nil {
 		fp, err := s.testDevice(ctx, &agent_backend_entity.EngineProfile{
 			Type: entity.Type, Name: entity.Name, LLMProviderKey: entity.LLMProviderKey,
-			LLMModelKey: entity.LLMModelKey, Status: consts.ACTIVE,
+			LLMModelKey: entity.LLMModelKey, ModelRoutes: entity.ModelRoutes, Status: consts.ACTIVE,
 		})
 		if err != nil {
 			return nil, err
@@ -208,6 +210,13 @@ func (s *agentBackendSvc) testResolved(
 			return nil, err
 		}
 		matchedProvider = p
+	}
+
+	// 哪台设备都跑不了时也会落到本机测,所以在发请求前再判一次。
+	if msg, err := localProviderProblem(ctx, entity); err != nil {
+		return nil, err
+	} else if msg != "" {
+		return &TestBackendResponse{OK: false, Message: msg}, nil
 	}
 
 	// 单元测试用 s.prober 注入 fake 跳过 LLM；正常路径按 type 查询注册表。
@@ -857,6 +866,37 @@ func effectiveModelName(b *agent_backend_entity.AgentBackend, p *llm_provider_en
 		return ""
 	}
 	return m.DisplayName()
+}
+
+// localProviderProblem 用派发的同一条规则判本机能不能用这份配置会用到的每一家供应商,用途是
+// 测试(停用的照样能测);能用时返回空串。读不出本机指纹时不判,与供应商自己的测试连接相同。
+func localProviderProblem(ctx context.Context, b *agent_backend_entity.AgentBackend) (string, error) {
+	keys := dispatch.EngineFrom(b.SyncID, syncwire.EngineProfilePayload{
+		Type: b.Type, Name: b.Name, ProviderKey: b.LLMProviderKey, Config: b.Config(),
+	}).ProviderKeys
+	rds := remote_device_svc.Default()
+	if len(keys) == 0 || rds == nil {
+		return "", nil
+	}
+	self, err := rds.DeviceFingerprint()
+	if err != nil || self == "" {
+		return "", nil //nolint:nilerr // 没有本机指纹就判不了,测试照常进行
+	}
+	rows, err := llm_provider_repo.LLMProvider().ListByKeysAnyStatus(ctx, keys)
+	if err != nil {
+		return "", err
+	}
+	r := dispatch.CheckProviders(keys, llm_provider_entity.AllForDispatch(rows), string(self), syncwire.LeasePurposeTest)
+	switch r.Code {
+	case dispatch.ReasonNone:
+		return "", nil
+	case dispatch.ReasonProviderNotFound:
+		return i18n.T(ctx, code.DispatchReasonProviderNotFound, r.Provider), nil
+	case dispatch.ReasonProviderDisabled:
+		return i18n.T(ctx, code.DispatchReasonProviderDisabled, r.Provider), nil
+	default:
+		return i18n.T(ctx, code.LLMProviderUnreachableHere, r.Provider), nil
+	}
 }
 
 func (s *agentBackendSvc) secretStore() keychain.Keychain {

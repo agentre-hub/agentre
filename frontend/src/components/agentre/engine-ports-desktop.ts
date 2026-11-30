@@ -231,9 +231,11 @@ async function engineProfileDeviceStatus(
   return (plan.devices ?? []).map(deviceStatusView);
 }
 
+// 只有明确的 any 才是任何设备。空的或不认识的模式是坏数据，派发当作没有设备连得到，
+// 这里也这样显示，用户重新选一次就能修好。
 function reachView(response: llm_provider_svc.ProviderReachResponse) {
   return {
-    mode: response.mode === "devices" ? ("devices" as const) : ("any" as const),
+    mode: response.mode === "any" ? ("any" as const) : ("devices" as const),
     devices: response.devices ?? [],
   };
 }

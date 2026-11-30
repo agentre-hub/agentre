@@ -109,17 +109,17 @@ func TestLoad_EffectiveEngine(t *testing.T) {
 	})
 }
 
-// 同步后可能同时有两份账号默认(两台离线桌面端各建了第一份配置)。一次读清单的链与逐级
-// 查库的 ResolveDepartmentEngine(FindAccountDefault 取 id 最小的一份)必须选同一份,
+// 同步后可能同时有两份账号默认(两台离线桌面端各建了第一份配置)。一次读清单的批量解析与
+// 逐级查库的 ResolveEngine(FindAccountDefault 取 id 最小的一份)必须选同一份,
 // 否则组织索引显示的生效配置与实际派发用的不一样。
-func TestEngineChain_GivenTwoAccountDefaults_ThenPicksTheSameOneAsFindAccountDefault(t *testing.T) {
+func TestOrgEngines_GivenTwoAccountDefaults_ThenPicksTheSameOneAsFindAccountDefault(t *testing.T) {
 	first := profile(1, "默认 Claude", "claudecode")
 	first.IsAccountDefault = true
 	second := profile(4, "另一份默认", "codex")
 	second.IsAccountDefault = true
-	chain := newEngineChain([]*agent_backend_entity.EngineProfile{first, second}, nil)
+	engines := newOrgEngines([]*agent_backend_entity.EngineProfile{first, second}, nil)
 
-	eff := chain.member(&agent_entity.Agent{ID: 13})
+	eff := engines.member(&agent_entity.Agent{ID: 13})
 	require.NotNil(t, eff)
 	assert.Equal(t, int64(1), eff.Profile.ID)
 	assert.Equal(t, EngineSourceAccountDefault, eff.Source)

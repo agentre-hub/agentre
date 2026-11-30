@@ -22,7 +22,7 @@ func TestTestDevice(t *testing.T) {
 
 		Convey("Given 本机能跑 When 本机优先关着、agentred 排在前面 Then 仍在本机测", func() {
 			w.localFirst = false
-			w.order = []dispatch_svc.DevicePref{{Fingerprint: boxFP}, {Fingerprint: selfFP}}
+			w.order = []dispatch_svc.DevicePref{{Fingerprint: selfFP, SortOrder: 1}, {Fingerprint: boxFP, SortOrder: 0}}
 			fp, err := w.svc(t).TestDevice(ctx, draft)
 			So(err, ShouldBeNil)
 			So(fp, ShouldEqual, devicefp.Carrier(""))

@@ -34,6 +34,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -760,9 +761,13 @@ func (s *llmProviderSvc) TestConnection(ctx context.Context, req *TestConnection
 	if err != nil {
 		return nil, err
 	}
-	// 规格决策 14:供应商测试遵守「谁能连到」——这台桌面端不在范围内就不从这里发请求。
-	if self := s.selfFingerprint(); self != "" && !p.ReachableFrom(self) {
-		return &TestConnectionResponse{OK: false, Message: i18n.NewError(ctx, code.LLMProviderUnreachableHere, p.Name).Error()}, nil
+	// 与派发同一条可用性规则,用途是测试:停用的供应商照样能测,这台桌面端连不到的不从这里
+	// 发请求。查不到供应商在 providerForTest 里已经报错,这里剩下的原因只有连不到。
+	if self := s.selfFingerprint(); self != "" {
+		r := dispatch.CheckProvider(p.ProviderKey, p.ForDispatch(), string(self), syncwire.LeasePurposeTest)
+		if r.Code != dispatch.ReasonNone {
+			return &TestConnectionResponse{OK: false, Message: i18n.NewError(ctx, code.LLMProviderUnreachableHere, r.Provider).Error()}, nil
+		}
 	}
 	if err := s.sendTestMessage(ctx, p, modelID); err != nil {
 		// 测试连通性时上游错误属于"用户可读结果"，不上抛 i18n error，让前端
@@ -827,7 +832,8 @@ func (s *llmProviderSvc) providerForTest(ctx context.Context, req *TestConnectio
 }
 
 func mergeProviderDraft(saved *llm_provider_entity.LLMProvider, typ, apiKey, baseURL string) *llm_provider_entity.LLMProvider {
-	out := &llm_provider_entity.LLMProvider{}
+	// 没保存过的草稿与新建的供应商一样:在用、任何设备都连得到。
+	out := &llm_provider_entity.LLMProvider{Status: consts.ACTIVE, ReachMode: llm_provider_entity.ReachAny}
 	if saved != nil {
 		*out = *saved
 	}

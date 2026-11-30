@@ -22,6 +22,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -144,13 +145,18 @@ const (
 	ReachDevices = syncwire.ReachDevices // 只有 ReachDevicesJSON 里列出的设备
 )
 
-// Reach 解出「谁能连到」；没设过（空串）与读不出列表都按任何设备。
+// Reach 按存的样子解出「谁能连到」。空的或不认识的模式是坏数据，原样交出，不换成任何设备：
+// 同步、导出与设置页照这个值走，就不会把限定了设备的供应商放开。设备列表只在 ReachDevices
+// 时有，读不出时为空，即没有设备。
 func (p *LLMProvider) Reach() (mode string, devices []devicefp.Carrier) {
-	if p == nil || p.ReachMode != ReachDevices {
-		return ReachAny, nil
+	if p == nil {
+		return "", nil
+	}
+	if p.ReachMode != ReachDevices {
+		return p.ReachMode, nil
 	}
 	if err := json.Unmarshal([]byte(p.ReachDevicesJSON), &devices); err != nil {
-		return ReachAny, nil
+		return ReachDevices, nil
 	}
 	return ReachDevices, devices
 }
@@ -181,8 +187,25 @@ func (p *LLMProvider) SetReach(ctx context.Context, mode string, devices []devic
 	}
 }
 
-// ReachableFrom 报告供应商从这台设备上连不连得到。
-func (p *LLMProvider) ReachableFrom(device devicefp.Carrier) bool {
+// ForDispatch 换成共享可用性规则（dispatch.CheckProvider）要看的几项。查不到（nil）与已
+// 软删的都是不存在，后者保留名称。
+func (p *LLMProvider) ForDispatch() dispatch.Provider {
+	if p == nil {
+		return dispatch.Provider{}
+	}
 	mode, devices := p.Reach()
-	return mode == ReachAny || slices.Contains(devices, device)
+	reach := syncwire.LLMProviderReach{Mode: mode}
+	for _, d := range devices {
+		reach.Devices = append(reach.Devices, string(d))
+	}
+	return dispatch.Provider{Found: p.IsActive(), Name: p.Name, Enabled: p.IsEnabled(), Reach: reach}
+}
+
+// AllForDispatch 把按 key 索引的供应商逐家换成 ForDispatch 的结果。
+func AllForDispatch(rows map[string]*LLMProvider) map[string]dispatch.Provider {
+	out := make(map[string]dispatch.Provider, len(rows))
+	for key, row := range rows {
+		out[key] = row.ForDispatch()
+	}
+	return out
 }

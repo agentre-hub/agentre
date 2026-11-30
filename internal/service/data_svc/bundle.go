@@ -55,7 +55,7 @@ type BundleLLMProvider struct {
 	DefaultModelKey string                   `json:"defaultModelKey"`
 	APIKey          string                   `json:"apiKey"`
 	Models          []BundleLLMProviderModel `json:"models"`
-	// Reach 「谁能连到」：只在限定设备时带出，缺席 = 任何设备。
+	// Reach 「谁能连到」：不是任何设备时带出，缺席 = 任何设备。
 	Reach *BundleReach `json:"reach,omitempty"`
 }
 

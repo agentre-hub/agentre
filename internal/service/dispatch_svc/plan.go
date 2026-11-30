@@ -75,7 +75,7 @@ func (s *dispatchSvc) plan(ctx context.Context, req PlanRequest) (*Plan, error) 
 		}
 	}
 
-	return s.evaluate(ctx, req, agent, profile, project)
+	return s.evaluate(ctx, req, syncwire.LeasePurposeTurn, agent, profile, project)
 }
 
 func (s *dispatchSvc) EngineProfileAvailability(ctx context.Context, engineProfileID int64) (*Plan, error) {
@@ -86,14 +86,14 @@ func (s *dispatchSvc) EngineProfileAvailability(ctx context.Context, engineProfi
 	if err != nil {
 		return nil, err
 	}
-	return s.evaluate(ctx, PlanRequest{EngineProfileID: engineProfileID}, nil, profile, nil)
+	return s.evaluate(ctx, PlanRequest{EngineProfileID: engineProfileID}, syncwire.LeasePurposeTurn, nil, profile, nil)
 }
 
 func (s *dispatchSvc) TestDevice(ctx context.Context, profile *agent_backend_entity.EngineProfile) (devicefp.Carrier, error) {
 	if profile == nil {
 		return "", i18n.NewError(ctx, code.InvalidParameter)
 	}
-	p, err := s.evaluate(ctx, PlanRequest{}, nil, profile, nil)
+	p, err := s.evaluate(ctx, PlanRequest{}, syncwire.LeasePurposeTest, nil, profile, nil)
 	if err != nil {
 		return "", err
 	}
@@ -114,9 +114,10 @@ func (s *dispatchSvc) TestDevice(ctx context.Context, profile *agent_backend_ent
 }
 
 // evaluate 拼出 dispatch.Input 并调共享判定。agent 为 nil 时没有「在哪跑」约束，project
-// 为 nil 时不检查项目路径——引擎配置「各设备上」就是这种只看配置本身的判定。
+// 为 nil 时不检查项目路径——引擎配置「各设备上」就是这种只看配置本身的判定。purpose 是
+// syncwire.LeasePurpose* 之一，决定停用的供应商算不算可用。
 func (s *dispatchSvc) evaluate(
-	ctx context.Context, req PlanRequest, agent *agent_entity.Agent,
+	ctx context.Context, req PlanRequest, purpose string, agent *agent_entity.Agent,
 	profile *agent_backend_entity.EngineProfile, project *project_entity.Project,
 ) (*Plan, error) {
 	self := s.self()
@@ -128,6 +129,7 @@ func (s *dispatchSvc) evaluate(
 	if err != nil {
 		return nil, err
 	}
+	in.Purpose = purpose
 	paths, err := s.projectPaths(ctx, project, self)
 	if err != nil {
 		return nil, err
@@ -253,10 +255,10 @@ func (s *dispatchSvc) input(
 		return dispatch.Input{}, EngineView{}, operationFailed(ctx, err)
 	}
 	labels := make(map[devicefp.Carrier][]string, len(prefs))
-	order := make([]string, 0, len(prefs))
+	order := make([]dispatch.DevicePlace, 0, len(prefs))
 	for _, p := range prefs {
 		labels[p.Fingerprint] = p.Labels
-		order = append(order, string(p.Fingerprint))
+		order = append(order, dispatch.DevicePlace{Fingerprint: string(p.Fingerprint), SortOrder: p.SortOrder})
 	}
 	reports := s.Facts.Reports(ctx)
 
@@ -280,30 +282,22 @@ func (s *dispatchSvc) input(
 		in.Devices = append(in.Devices, c.device)
 	}
 
+	in.Engine = dispatch.EngineFrom(profile.SyncID, syncwire.EngineProfilePayload{
+		Type: profile.Type, Name: profile.Name, ProviderKey: profile.LLMProviderKey,
+		Config: profile.AsBackend().Config(),
+	})
 	engine := EngineView{
 		ID: profile.ID, Name: profile.Name, Runtime: profile.Type,
-		ModelSource: string(dispatch.ModelNative), ProviderKey: profile.LLMProviderKey, ModelKey: profile.LLMModelKey,
+		ModelSource: string(in.Engine.ModelSource), ProviderKey: profile.LLMProviderKey, ModelKey: profile.LLMModelKey,
 	}
-	in.Engine = dispatch.EngineProfile{
-		SyncID: profile.SyncID, Name: profile.Name, Runtime: profile.Type, ModelSource: dispatch.ModelNative,
-	}
-	if key := strings.TrimSpace(profile.LLMProviderKey); key != "" {
-		engine.ModelSource = string(dispatch.ModelProvider)
-		in.Engine.ModelSource, in.Engine.ProviderKey = dispatch.ModelProvider, key
-		prov, err := s.Providers.FindByKey(ctx, key)
+	if len(in.Engine.ProviderKeys) > 0 {
+		rows, err := s.Providers.ListByKeysAnyStatus(ctx, in.Engine.ProviderKeys)
 		if err != nil {
-			return dispatch.Input{}, EngineView{}, operationFailed(ctx, err, zap.String("providerKey", key))
+			return dispatch.Input{}, EngineView{}, operationFailed(ctx, err, zap.Strings("providerKeys", in.Engine.ProviderKeys))
 		}
-		if prov != nil {
-			engine.ProviderName, in.Engine.ProviderName = prov.Name, prov.Name
-			if mode, devices := prov.Reach(); mode == llm_provider_entity.ReachDevices {
-				reach := dispatch.ProviderReach{}
-				for _, d := range devices {
-					reach.Devices = append(reach.Devices, string(d))
-				}
-				in.Providers = map[string]dispatch.ProviderReach{key: reach}
-			}
-		}
+		in.Providers = llm_provider_entity.AllForDispatch(rows)
+		// 主供应商排在最前。
+		engine.ProviderName = in.Providers[in.Engine.ProviderKeys[0]].Name
 	}
 	return in, engine, nil
 }

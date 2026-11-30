@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
 
@@ -16,7 +17,7 @@ func okDevice(fp string) dispatch.Device {
 	return dispatch.Device{
 		Fingerprint: fp, Kind: dispatch.KindDesktop, Online: true, AppRunning: true, Paired: true,
 		Runtimes: map[string]dispatch.RuntimeFact{
-			"claude-code": {Found: true, NativeLogin: dispatch.LoginLoggedIn},
+			"claude-code": {Found: true, NativeLogin: syncwire.NativeLoginLoggedIn},
 		},
 		ProjectPaths: map[string]bool{"p1": true},
 	}
@@ -85,21 +86,31 @@ func TestEvaluate_Checks(t *testing.T) {
 			d.Runtimes = map[string]dispatch.RuntimeFact{"claude-code": {Found: false}}
 		}, dispatch.Reason{Code: dispatch.ReasonRuntimeMissing, Runtime: "claude-code"}},
 		{"runtime too old", func(_ *dispatch.Input, d *dispatch.Device) {
-			d.Runtimes = map[string]dispatch.RuntimeFact{"claude-code": {Found: true, BelowMinimum: true, NativeLogin: dispatch.LoginLoggedIn}}
+			d.Runtimes = map[string]dispatch.RuntimeFact{"claude-code": {Found: true, BelowMinimum: true, NativeLogin: syncwire.NativeLoginLoggedIn}}
 		}, dispatch.Reason{Code: dispatch.ReasonRuntimeTooOld, Runtime: "claude-code"}},
 		{"acp command unresolved", func(in *dispatch.Input, d *dispatch.Device) {
 			in.Engine.Runtime = "acp"
 			d.ACPResolvable = map[string]bool{"e1": false}
 		}, dispatch.Reason{Code: dispatch.ReasonRuntimeMissing, Runtime: "acp"}},
 		{"native logged out", func(_ *dispatch.Input, d *dispatch.Device) {
-			d.Runtimes = map[string]dispatch.RuntimeFact{"claude-code": {Found: true, NativeLogin: dispatch.LoginLoggedOut}}
+			d.Runtimes = map[string]dispatch.RuntimeFact{"claude-code": {Found: true, NativeLogin: syncwire.NativeLoginLoggedOut}}
 		}, dispatch.Reason{Code: dispatch.ReasonNotLoggedIn, Runtime: "claude-code"}},
 		{"provider unreachable", func(in *dispatch.Input, _ *dispatch.Device) {
 			in.Engine.ModelSource = dispatch.ModelProvider
-			in.Engine.ProviderKey = "ollama"
-			in.Engine.ProviderName = "Ollama"
-			in.Providers = map[string]dispatch.ProviderReach{"ollama": {Devices: []string{"other"}}}
+			in.Engine.ProviderKeys = []string{"ollama"}
+			in.Providers = map[string]dispatch.Provider{"ollama": {
+				Found: true, Name: "Ollama", Enabled: true,
+				Reach: syncwire.LLMProviderReach{Mode: syncwire.ReachDevices, Devices: []string{"other"}},
+			}}
 		}, dispatch.Reason{Code: dispatch.ReasonProviderUnreachable, Provider: "Ollama"}},
+		{"provider not in the input", func(in *dispatch.Input, _ *dispatch.Device) {
+			in.Engine.ModelSource = dispatch.ModelProvider
+			in.Engine.ProviderKeys = []string{"ollama"}
+		}, dispatch.Reason{Code: dispatch.ReasonProviderNotFound, Provider: "ollama"}},
+		// 供应商来源却一家都没列:宿主漏填了,不能当成「没有要查的」放行。
+		{"provider source without any provider", func(in *dispatch.Input, _ *dispatch.Device) {
+			in.Engine.ModelSource = dispatch.ModelProvider
+		}, dispatch.Reason{Code: dispatch.ReasonProviderNotFound}},
 		{"hermes credential missing", func(in *dispatch.Input, _ *dispatch.Device) {
 			in.Engine.Runtime = "hermes"
 		}, dispatch.Reason{Code: dispatch.ReasonNoCredential, Engine: "main"}},
@@ -128,7 +139,7 @@ func TestEvaluate_Checks(t *testing.T) {
 func TestEvaluate_PassingVariants(t *testing.T) {
 	t.Run("unknown native login counts as available", func(t *testing.T) {
 		d := okDevice("a")
-		d.Runtimes = map[string]dispatch.RuntimeFact{"claude-code": {Found: true, NativeLogin: dispatch.LoginUnknown}}
+		d.Runtimes = map[string]dispatch.RuntimeFact{"claude-code": {Found: true, NativeLogin: syncwire.NativeLoginUnknown}}
 		got := dispatch.Evaluate(baseInput(d))
 		assert.True(t, got.Found)
 		assert.Equal(t, "a", got.Chosen)
@@ -144,16 +155,18 @@ func TestEvaluate_PassingVariants(t *testing.T) {
 		d := okDevice("a")
 		in := baseInput(d)
 		in.Engine.ModelSource = dispatch.ModelProvider
-		in.Engine.ProviderKey = "p"
-		in.Providers = map[string]dispatch.ProviderReach{"p": {Any: true}}
+		in.Engine.ProviderKeys = []string{"p"}
+		in.Providers = map[string]dispatch.Provider{"p": {Found: true, Enabled: true, Reach: anyReach()}}
 		assert.Equal(t, "a", dispatch.Evaluate(in).Chosen)
 	})
 	t.Run("provider reach lists device", func(t *testing.T) {
 		d := okDevice("a")
 		in := baseInput(d)
 		in.Engine.ModelSource = dispatch.ModelProvider
-		in.Engine.ProviderKey = "p"
-		in.Providers = map[string]dispatch.ProviderReach{"p": {Devices: []string{"a"}}}
+		in.Engine.ProviderKeys = []string{"p"}
+		in.Providers = map[string]dispatch.Provider{"p": {
+			Found: true, Enabled: true, Reach: syncwire.LLMProviderReach{Mode: syncwire.ReachDevices, Devices: []string{"a"}},
+		}}
 		assert.Equal(t, "a", dispatch.Evaluate(in).Chosen)
 	})
 	t.Run("hermes with credential on desktop", func(t *testing.T) {
@@ -199,7 +212,7 @@ func TestEvaluate_ExcludesNonParticipatingKinds(t *testing.T) {
 	cli, web, mobile := okDevice("cli"), okDevice("web"), okDevice("mobile")
 	cli.Kind, web.Kind, mobile.Kind = "cli", "web", "mobile"
 	in := baseInput(cli, web, mobile, okDevice("a"))
-	in.AccountOrder = []string{"cli", "web", "mobile", "a"}
+	in.AccountOrder = places("cli", "web", "mobile", "a")
 	in.ManualDevice = "cli"
 	got := dispatch.Evaluate(in)
 	assert.Equal(t, "a", got.Chosen)
@@ -217,20 +230,27 @@ func TestEvaluate_Ordering(t *testing.T) {
 	}
 	t.Run("account order", func(t *testing.T) {
 		in := baseInput(devs()...)
-		in.AccountOrder = []string{"c", "a", "b"}
+		in.AccountOrder = places("c", "a", "b")
 		got := dispatch.Evaluate(in)
 		assert.Equal(t, []string{"c", "a", "b"}, order(got))
 		assert.Equal(t, "c", got.Chosen)
 		assert.Equal(t, dispatch.ByAccountOrder, got.ChosenBy)
 	})
-	t.Run("devices missing from account order go last in input order", func(t *testing.T) {
-		in := baseInput(devs()...)
-		in.AccountOrder = []string{"b"}
+	t.Run("devices missing from account order go last, by fingerprint", func(t *testing.T) {
+		in := baseInput(okDevice("c"), okDevice("a"), okDevice("b"))
+		in.AccountOrder = places("b")
 		assert.Equal(t, []string{"b", "a", "c"}, order(dispatch.Evaluate(in)))
+	})
+	t.Run("a tie in account order goes by fingerprint", func(t *testing.T) {
+		in := baseInput(okDevice("c"), okDevice("b"), okDevice("a"))
+		in.AccountOrder = []dispatch.DevicePlace{{Fingerprint: "c"}, {Fingerprint: "b"}, {Fingerprint: "a", SortOrder: 1}}
+		got := dispatch.Evaluate(in)
+		assert.Equal(t, []string{"b", "c", "a"}, order(got))
+		assert.Equal(t, "b", got.Chosen)
 	})
 	t.Run("local first lifts self ahead of account order", func(t *testing.T) {
 		in := baseInput(devs()...)
-		in.AccountOrder = []string{"c", "a", "b"}
+		in.AccountOrder = places("c", "a", "b")
 		in.LocalFirst, in.SelfFingerprint = true, "b"
 		got := dispatch.Evaluate(in)
 		assert.Equal(t, []string{"b", "c", "a"}, order(got))
@@ -238,13 +258,13 @@ func TestEvaluate_Ordering(t *testing.T) {
 	})
 	t.Run("local first off keeps account order", func(t *testing.T) {
 		in := baseInput(devs()...)
-		in.AccountOrder = []string{"c", "a", "b"}
+		in.AccountOrder = places("c", "a", "b")
 		in.SelfFingerprint = "b"
 		assert.Equal(t, "c", dispatch.Evaluate(in).Chosen)
 	})
 	t.Run("project default beats account order and local first", func(t *testing.T) {
 		in := baseInput(devs()...)
-		in.AccountOrder = []string{"c", "a", "b"}
+		in.AccountOrder = places("c", "a", "b")
 		in.LocalFirst, in.SelfFingerprint = true, "b"
 		in.ProjectDefaultDevice = "a"
 		got := dispatch.Evaluate(in)
@@ -277,7 +297,7 @@ func TestEvaluate_Ordering(t *testing.T) {
 		ds[1].AppRunning = false
 		in := baseInput(ds...)
 		in.ProjectDefaultDevice = "b"
-		in.AccountOrder = []string{"c", "a", "b"}
+		in.AccountOrder = places("c", "a", "b")
 		got := dispatch.Evaluate(in)
 		assert.Equal(t, "c", got.Chosen)
 		assert.Equal(t, dispatch.ByAccountOrder, got.ChosenBy)

@@ -329,6 +329,7 @@
       "addShort": "设备",
       "remove": "移除 {{name}}",
       "unknownDevice": "已移除的设备",
+      "noDevice": "没有设备能连到这家供应商：请添加设备，或改为任何设备",
       "saveFailed": "保存「谁能连到」失败",
       "loadFailed": "读取「谁能连到」失败"
     }
@@ -730,6 +731,8 @@
         "runtime_missing": "没装 {{runtime}}",
         "runtime_too_old": "{{runtime}} 版本过低",
         "not_logged_in": "{{runtime}} 未登录",
+        "provider_not_found": "找不到供应商 {{provider}}",
+        "provider_disabled": "{{provider}} 已停用",
         "provider_unreachable": "{{provider}} 连不到这台设备",
         "no_credential": "这台设备没有 {{engine}} 的凭据",
         "no_project_path": "没有 {{project}} 的路径",

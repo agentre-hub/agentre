@@ -7,6 +7,7 @@ import (
 
 	"github.com/cago-frame/cago/pkg/consts"
 	. "github.com/smartystreets/goconvey/convey"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
@@ -117,6 +118,53 @@ func TestExport_LLMProviders_CarryReachOnlyWhenRestricted(t *testing.T) {
 		So(b.Items.LLMProviders[0].Reach, ShouldResemble, &data_svc.BundleReach{Mode: "devices", Devices: []string{"sha256:dev-a"}})
 		So(b.Items.LLMProviders[1].Reach, ShouldBeNil)
 	})
+}
+
+// 那两列坏了时导出照原样带出去；缺席在导入端是「任何设备」，省掉就等于放开。
+func TestExport_LLMProviders_GivenCorruptReach_ThenItIsNotDropped(t *testing.T) {
+	m := setupDataSvcTest(t)
+	m.providers.EXPECT().List(gomock.Any()).Return([]*llm_provider_entity.LLMProvider{
+		{ID: 1, ProviderKey: "empty", ReachMode: "", ReachDevicesJSON: `["sha256:dev-a"]`},
+		{ID: 2, ProviderKey: "unknown", ReachMode: "nearby", ReachDevicesJSON: `["sha256:dev-a"]`},
+		{ID: 3, ProviderKey: "unreadable", ReachMode: llm_provider_entity.ReachDevices, ReachDevicesJSON: `["sha256:dev-a"`},
+	}, nil)
+	m.providers.EXPECT().ListModels(gomock.Any(), gomock.Any()).Return(nil, nil).Times(3)
+
+	Convey("可达范围坏了：照原样导出，不当作任何设备", t, func() {
+		res, err := m.svc.Export(m.ctx, &data_svc.ExportRequest{Scopes: []string{string(data_svc.ScopeLLMProviders)}})
+		So(err, ShouldBeNil)
+		var b data_svc.BundleV1
+		So(json.Unmarshal(res.JSON, &b), ShouldBeNil)
+		So(b.Items.LLMProviders[0].Reach, ShouldResemble, &data_svc.BundleReach{Mode: ""})
+		So(b.Items.LLMProviders[1].Reach, ShouldResemble, &data_svc.BundleReach{Mode: "nearby"})
+		So(b.Items.LLMProviders[2].Reach, ShouldResemble, &data_svc.BundleReach{Mode: "devices"})
+	})
+}
+
+// 这样的 bundle 导入时整份拒绝，不会建出一家任何设备都能用的供应商。
+func TestApplyImport_GivenInvalidReachMode_ThenTheImportIsRolledBack(t *testing.T) {
+	for _, mode := range []string{"", "nearby"} {
+		t.Run("mode "+mode, func(t *testing.T) {
+			m := setupDataSvcTest(t)
+			m.providers.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
+			m.devices.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
+			m.depts.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
+			m.providers.EXPECT().CreateWithModels(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+			m.dbMock.ExpectBegin()
+			m.dbMock.ExpectRollback()
+
+			raw, _ := json.Marshal(data_svc.BundleV1{
+				Format: data_svc.BundleFormat, Version: 1, Scopes: []string{string(data_svc.ScopeLLMProviders)},
+				Items: data_svc.BundleItems{LLMProviders: []data_svc.BundleLLMProvider{{
+					ProviderKey: "local", Name: "Local", Type: "openai", Enabled: true,
+					Reach: &data_svc.BundleReach{Mode: mode, Devices: []string{"sha256:dev-a"}},
+				}}},
+			})
+			_, err := m.svc.ApplyImport(m.ctx, &data_svc.ApplyImportRequest{Raw: raw, FallbackStrategy: data_svc.ActionCreate})
+			require.Error(t, err)
+			require.NoError(t, m.dbMock.ExpectationsWereMet())
+		})
+	}
 }
 
 func TestExport_DevicePrefs_CarryLabelsOrderAndCLIPaths(t *testing.T) {

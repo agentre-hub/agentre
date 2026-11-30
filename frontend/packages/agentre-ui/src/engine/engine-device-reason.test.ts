@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { agentreUiResources } from "../i18n";
 import type { Translate } from "./agent-backends-shared";
+import { DISPATCH_REASON_CODES } from "./dispatch-vocabulary.gen";
 import { engineDeviceReasonText } from "./engine-device-reason";
 
 // 派发原因码 → 文案（规格「派发规则」表的原因措辞）。t 在这里是插值回显，
@@ -45,14 +47,15 @@ describe("engineDeviceReasonText", () => {
             : fakeT(key, options)) as unknown as Translate),
       ).toBe(`${base}.${code}|${JSON.stringify({ runtime: "Codex" })}`);
     }
-    expect(
-      engineDeviceReasonText(
-        { code: "provider_unreachable", provider: "Ollama" },
-        t,
-      ),
-    ).toBe(
-      `${base}.provider_unreachable|${JSON.stringify({ provider: "Ollama" })}`,
-    );
+    for (const code of [
+      "provider_not_found",
+      "provider_disabled",
+      "provider_unreachable",
+    ]) {
+      expect(engineDeviceReasonText({ code, provider: "Ollama" }, t)).toBe(
+        `${base}.${code}|${JSON.stringify({ provider: "Ollama" })}`,
+      );
+    }
     expect(
       engineDeviceReasonText(
         { code: "no_credential", engine: "OpenClaw prod" },
@@ -85,5 +88,34 @@ describe("engineDeviceReasonText", () => {
     expect(engineDeviceReasonText({ code: "something_new" }, t)).toBe(
       "agentBackends.profile.reason.unknown",
     );
+  });
+});
+
+// 词表由 Go 常量生成（dispatch-vocabulary.gen.ts）。文案两边都要对上：每个码都有自己的
+// 一句，也不留没有码会用到的文案。
+describe("dispatch reason copy", () => {
+  it("every reason code maps to its own copy", () => {
+    for (const code of DISPATCH_REASON_CODES) {
+      expect(engineDeviceReasonText({ code }, t), code).not.toBe(
+        "agentBackends.profile.reason.unknown",
+      );
+    }
+  });
+
+  it.each(["zh-CN", "en"] as const)(
+    "%s has exactly one entry per reason code, plus the two fallbacks",
+    (language) => {
+      const { reason } = agentreUiResources[language].agentBackends.profile;
+      expect(Object.keys(reason).sort()).toEqual(
+        [...DISPATCH_REASON_CODES, "offlineNever", "unknown"].sort(),
+      );
+    },
+  );
+
+  it("names the provider in the wording the spec gives", () => {
+    const { reason } = agentreUiResources["zh-CN"].agentBackends.profile;
+    expect(reason.provider_not_found).toBe("找不到供应商 {{provider}}");
+    expect(reason.provider_disabled).toBe("{{provider}} 已停用");
+    expect(reason.provider_unreachable).toBe("{{provider}} 连不到这台设备");
   });
 });

@@ -225,11 +225,9 @@ export type EngineReferencesView = {
 };
 
 /**
- * Why a device cannot run an engine profile. `code` is the dispatch reason code
- * (offline, app_not_running, not_paired, label_missing, not_in_devices,
- * runtime_desktop_only, runtime_missing, runtime_too_old, not_logged_in,
- * provider_unreachable, no_credential, no_project_path); the other fields are
- * the values its copy interpolates. The shared package owns the wording.
+ * Why a device cannot run an engine profile. `code` is a dispatch reason code
+ * (`DISPATCH_REASON_CODES`); the other fields are the values its copy
+ * interpolates. The shared package owns the wording.
  */
 export type EngineDeviceReasonView = {
   code: string;
@@ -277,7 +275,11 @@ export type ProviderReachMode = "any" | "devices";
 
 export type ProviderReachView = {
   mode: ProviderReachMode;
-  /** Device fingerprints; only meaningful when mode is "devices". */
+  /**
+   * Device fingerprints; only meaningful when mode is "devices". Empty means no
+   * device can reach the provider. A host maps a stored mode it does not know
+   * to that, never to "any".
+   */
   devices: string[];
 };
 

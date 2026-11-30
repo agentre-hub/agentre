@@ -24,7 +24,7 @@ func TestPlan_DeviceOrderAndChoice(t *testing.T) {
 		w := newWorld()
 
 		Convey("本机优先开着：本机排第一并被选中，每台设备都有结果", func() {
-			w.order = []dispatch_svc.DevicePref{{Fingerprint: boxFP}, {Fingerprint: selfFP}}
+			w.order = []dispatch_svc.DevicePref{{Fingerprint: selfFP, SortOrder: 1}, {Fingerprint: boxFP, SortOrder: 0}}
 			p, err := w.svc(t).Plan(ctx, &dispatch_svc.PlanRequest{AgentID: 1})
 			So(err, ShouldBeNil)
 			So(p.Found, ShouldBeTrue)
@@ -43,7 +43,7 @@ func TestPlan_DeviceOrderAndChoice(t *testing.T) {
 
 		Convey("本机优先关着：按账号设备顺序，agentred 在前就派给它", func() {
 			w.localFirst = false
-			w.order = []dispatch_svc.DevicePref{{Fingerprint: boxFP}, {Fingerprint: selfFP}}
+			w.order = []dispatch_svc.DevicePref{{Fingerprint: selfFP, SortOrder: 1}, {Fingerprint: boxFP, SortOrder: 0}}
 			p, err := w.svc(t).Plan(ctx, &dispatch_svc.PlanRequest{AgentID: 1})
 			So(err, ShouldBeNil)
 			So(p.Chosen, ShouldEqual, boxFP)
@@ -204,7 +204,7 @@ func TestPlan_EngineAndConstraint(t *testing.T) {
 			a := &agent_entity.Agent{ID: 1}
 			So(a.SetExecConstraint(ctx, agent_entity.ExecConstraint{Mode: agent_entity.ExecConstraintLabels, Labels: []string{"gpu"}}), ShouldBeNil)
 			w.agents[1] = a
-			w.order = []dispatch_svc.DevicePref{{Fingerprint: selfFP}, {Fingerprint: boxFP, Labels: []string{"gpu"}}}
+			w.order = []dispatch_svc.DevicePref{{Fingerprint: selfFP}, {Fingerprint: boxFP, SortOrder: 1, Labels: []string{"gpu"}}}
 			p, err := w.svc(t).Plan(ctx, &dispatch_svc.PlanRequest{AgentID: 1})
 			So(err, ShouldBeNil)
 			So(p.Chosen, ShouldEqual, boxFP)
@@ -214,7 +214,7 @@ func TestPlan_EngineAndConstraint(t *testing.T) {
 
 		Convey("引擎配置走只有 agentred 连得到的供应商：本机写连不到", func() {
 			w.effective[1] = profile(11, "Claude", "claudecode", "ollama")
-			prov := &llm_provider_entity.LLMProvider{ProviderKey: "ollama", Name: "本地 Ollama"}
+			prov := enabledProvider("ollama", "本地 Ollama")
 			So(prov.SetReach(ctx, llm_provider_entity.ReachDevices, []devicefp.Carrier{boxFP}), ShouldBeNil)
 			w.providers["ollama"] = prov
 			p, err := w.svc(t).Plan(ctx, &dispatch_svc.PlanRequest{AgentID: 1})

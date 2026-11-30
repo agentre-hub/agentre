@@ -48,7 +48,7 @@ func TestEngineProfileAvailability(t *testing.T) {
 
 		Convey("Given 供应商只让本机连到 When 配置经这家供应商 Then agentred 写出供应商连不到并带供应商名", func() {
 			w.profiles[21] = profile(21, "Claude", "claudecode", "ollama")
-			prov := &llm_provider_entity.LLMProvider{ProviderKey: "ollama", Name: "本地 Ollama"}
+			prov := enabledProvider("ollama", "本地 Ollama")
 			So(prov.SetReach(ctx, llm_provider_entity.ReachDevices, []devicefp.Carrier{selfFP}), ShouldBeNil)
 			w.providers["ollama"] = prov
 			p, err := w.svc(t).EngineProfileAvailability(ctx, 21)

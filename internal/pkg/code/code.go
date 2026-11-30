@@ -150,6 +150,8 @@ const (
 	DispatchReasonEngineKeyMissing                   // 这台设备没有引擎配置的凭据
 	DispatchReasonNoProjectPath                      // 没有项目的路径
 	DispatchReasonUnknown                            // 没见过的原因码
+	DispatchReasonProviderNotFound                   // 找不到供应商
+	DispatchReasonProviderDisabled                   // 供应商已停用
 )
 
 // App 设置 15000~15999

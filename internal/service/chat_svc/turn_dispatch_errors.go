@@ -99,6 +99,10 @@ func reasonText(ctx context.Context, r *dispatch_svc.ReasonView) string {
 		return i18n.T(ctx, code.DispatchReasonRuntimeTooOld, runtime)
 	case dispatch.ReasonNotLoggedIn:
 		return i18n.T(ctx, code.DispatchReasonNotLoggedIn, runtime)
+	case dispatch.ReasonProviderNotFound:
+		return i18n.T(ctx, code.DispatchReasonProviderNotFound, r.Provider)
+	case dispatch.ReasonProviderDisabled:
+		return i18n.T(ctx, code.DispatchReasonProviderDisabled, r.Provider)
 	case dispatch.ReasonProviderUnreachable:
 		return i18n.T(ctx, code.DispatchReasonProviderUnreachable, r.Provider)
 	case dispatch.ReasonNoCredential:

@@ -84,6 +84,11 @@ export function ProviderReach({ providerId }: { providerId: EngineID }) {
 
   const mode: ProviderReachMode = draftMode ?? saved?.mode ?? "any";
   const selected = mode === "devices" ? (saved?.devices ?? []) : [];
+  // 已保存的值一台设备都不含（设置坏了也是这样）：现在没有设备能用它，说清楚并留着控件改。
+  const reachesNothing =
+    draftMode === null &&
+    saved?.mode === "devices" &&
+    saved.devices.length === 0;
   const nameOf = (fingerprint: string) =>
     devices.find((device) => device.fingerprint === fingerprint)?.name ??
     t("llmProviders.reach.unknownDevice");
@@ -204,6 +209,11 @@ export function ProviderReach({ providerId }: { providerId: EngineID }) {
           </>
         ) : null}
       </div>
+      {reachesNothing ? (
+        <p role="alert" className="text-2xs text-destructive-text">
+          {t("llmProviders.reach.noDevice")}
+        </p>
+      ) : null}
       {error === "save" ? (
         <p role="alert" className="text-2xs text-destructive-text">
           {t("llmProviders.reach.saveFailed")}

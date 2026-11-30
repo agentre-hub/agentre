@@ -27,14 +27,16 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // DevicePrefSvc 设备偏好应用服务。
 type DevicePrefSvc interface {
-	// ListDevices 参与派发的设备，按「有效顺序」：账号设备顺序，开着「本机始终排第一」
-	// 时本机固定第一位。没有偏好行的设备（新配对的）排在已有顺序之后。
+	// ListDevices 参与派发的设备，按「有效顺序」（dispatch.OrderDevices）：账号设备顺序，
+	// 位次相同按指纹；没有偏好行的设备（新配对的）排在最后；开着「本机始终排第一」时本机
+	// 固定第一位。
 	ListDevices(ctx context.Context) (*ListDevicesResponse, error)
 	// Reorder 按给出的顺序排前，没列出的设备保持原相对顺序排在后面。order 是页面**显示**
 	// 的顺序：开着「本机始终排第一」时本机只是在这台电脑上钉在最前，它在 order 里的位置
@@ -80,13 +82,13 @@ type AccountDevice struct {
 	Kind        string
 }
 
-// DeviceSource 是本服务眼中「有哪些设备」的窄端口（ISP）：本机指纹与按配对时间排好的
-// 已配对设备。生产实现读 remote_device_svc。
+// DeviceSource 是本服务眼中「有哪些设备」的窄端口（ISP）。生产实现读 remote_device_svc 与
+// 账号设备清单，先后不限。
 type DeviceSource interface {
 	Self() (devicefp.Carrier, error)
 	// Account 账号设备清单；未登录或拉不到时 ok=false（只剩本机与已配对的 agentred）。
 	Account(ctx context.Context) (devices []AccountDevice, ok bool)
-	// Paired 已配对设备，按配对时间升序。
+	// Paired 已配对设备。
 	Paired(ctx context.Context) ([]PairedDevice, error)
 }
 
@@ -130,15 +132,6 @@ func (remoteDeviceSource) Paired(ctx context.Context) ([]PairedDevice, error) {
 	if err != nil {
 		return nil, err
 	}
-	slices.SortStableFunc(rows, func(a, b *remote_device_svc.DeviceView) int {
-		switch {
-		case a.PairedAt < b.PairedAt:
-			return -1
-		case a.PairedAt > b.PairedAt:
-			return 1
-		}
-		return int(a.ID - b.ID)
-	})
 	out := make([]PairedDevice, 0, len(rows))
 	for _, r := range rows {
 		if r != nil && r.DaemonFingerprint != "" {
@@ -193,9 +186,8 @@ func accountKind(kind string) string {
 	return ""
 }
 
-// known 参与派发的设备，顺序同派发函数：本机在前，账号里的桌面端与 agentred 按 server
-// 给的顺序，再是本机配对表里（账号清单里没有的）agentred 按配对时间。每台只出现一次；
-// 名字先取账号清单的，没有再取配对表的。
+// known 参与派发的设备：本机、账号里的桌面端与 agentred、本机配对表里的 agentred，先后
+// 没有意义。每台只出现一次；名字先取账号清单的，没有再取配对表的。
 func (s *devicePrefSvc) known(ctx context.Context) (self devicefp.Carrier, items []*DeviceItem, err error) {
 	self, err = s.devices.Self()
 	if err != nil {
@@ -241,46 +233,57 @@ func (s *devicePrefSvc) known(ctx context.Context) (self devicefp.Carrier, items
 	return self, items, nil
 }
 
-// storedOrder 已知设备按账号设备顺序排好（不含本机优先）：有偏好行的按位置，没有的
-// 追加在后（保持 known 的顺序）。同时把标签带进条目。
-func (s *devicePrefSvc) storedOrder(ctx context.Context) (self devicefp.Carrier, ordered []*DeviceItem, rows map[devicefp.Carrier]*device_pref_entity.DevicePref, err error) {
-	self, all, err := s.known(ctx)
+// storedDevices 是参与派发的设备（标签已带进条目）与它们的偏好行。
+type storedDevices struct {
+	self  devicefp.Carrier
+	items []*DeviceItem
+	rows  map[devicefp.Carrier]*device_pref_entity.DevicePref
+}
+
+func (s *devicePrefSvc) stored(ctx context.Context) (*storedDevices, error) {
+	self, items, err := s.known(ctx)
 	if err != nil {
-		return "", nil, nil, err
+		return nil, err
 	}
 	prefs, err := device_pref_repo.DevicePref().List(ctx)
 	if err != nil {
-		return "", nil, nil, err
+		return nil, err
 	}
-	rows = make(map[devicefp.Carrier]*device_pref_entity.DevicePref, len(prefs))
+	d := &storedDevices{self: self, items: items, rows: make(map[devicefp.Carrier]*device_pref_entity.DevicePref, len(prefs))}
 	for _, p := range prefs {
-		rows[p.DeviceFingerprint] = p
+		d.rows[p.DeviceFingerprint] = p
 	}
-	byFP := make(map[devicefp.Carrier]*DeviceItem, len(all))
-	for _, it := range all {
-		byFP[it.Fingerprint] = it
-		if p := rows[it.Fingerprint]; p != nil {
+	for _, it := range items {
+		if p := d.rows[it.Fingerprint]; p != nil {
 			it.Labels = p.Labels()
 		}
 	}
-	for _, p := range prefs { // List 已按位置排好
-		if it := byFP[p.DeviceFingerprint]; it != nil {
-			ordered = append(ordered, it)
-			delete(byFP, p.DeviceFingerprint)
-		}
+	return d, nil
+}
+
+// ordered 按派发用的同一条规则排好；first 是要固定在最前的设备，空即纯账号设备顺序。
+func (d *storedDevices) ordered(first devicefp.Carrier) []*DeviceItem {
+	fingerprints := make([]string, 0, len(d.items))
+	byFP := make(map[string]*DeviceItem, len(d.items))
+	places := make([]dispatch.DevicePlace, 0, len(d.rows))
+	for _, it := range d.items {
+		fingerprints = append(fingerprints, string(it.Fingerprint))
+		byFP[string(it.Fingerprint)] = it
 	}
-	for _, it := range all {
-		if _, left := byFP[it.Fingerprint]; left {
-			ordered = append(ordered, it)
-		}
+	for fp, p := range d.rows {
+		places = append(places, dispatch.DevicePlace{Fingerprint: string(fp), SortOrder: p.SortOrder})
 	}
-	return self, ordered, rows, nil
+	out := make([]*DeviceItem, 0, len(d.items))
+	for _, fp := range dispatch.OrderDevices(fingerprints, places, string(first)) {
+		out = append(out, byFP[fp])
+	}
+	return out
 }
 
 func nowMillis() int64 { return time.Now().UnixMilli() }
 
 func (s *devicePrefSvc) ListDevices(ctx context.Context) (*ListDevicesResponse, error) {
-	_, ordered, _, err := s.storedOrder(ctx)
+	devices, err := s.stored(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -288,13 +291,11 @@ func (s *devicePrefSvc) ListDevices(ctx context.Context) (*ListDevicesResponse, 
 	if err != nil {
 		return nil, err
 	}
+	var first devicefp.Carrier
 	if localFirst {
-		if i := slices.IndexFunc(ordered, func(it *DeviceItem) bool { return it.IsSelf }); i > 0 {
-			self := ordered[i]
-			ordered = append([]*DeviceItem{self}, slices.Delete(slices.Clone(ordered), i, i+1)...)
-		}
+		first = devices.self
 	}
-	return &ListDevicesResponse{Items: ordered, LocalFirst: localFirst}, nil
+	return &ListDevicesResponse{Items: devices.ordered(first), LocalFirst: localFirst}, nil
 }
 
 func (s *devicePrefSvc) Reorder(ctx context.Context, order []devicefp.Carrier) error {
@@ -308,10 +309,11 @@ func (s *devicePrefSvc) Reorder(ctx context.Context, order []devicefp.Carrier) e
 		}
 		seen[fp] = struct{}{}
 	}
-	self, current, rows, err := s.storedOrder(ctx)
+	devices, err := s.stored(ctx)
 	if err != nil {
 		return err
 	}
+	current := devices.ordered("")
 	isKnown := make(map[devicefp.Carrier]struct{}, len(current))
 	for _, it := range current {
 		isKnown[it.Fingerprint] = struct{}{}
@@ -325,13 +327,13 @@ func (s *devicePrefSvc) Reorder(ctx context.Context, order []devicefp.Carrier) e
 	if err != nil {
 		return err
 	}
-	final := reorderedAccountOrder(current, order, self, localFirst)
+	final := reorderedAccountOrder(current, order, devices.self, localFirst)
 	// 同步通知等整笔事务提交之后再发：回滚的写入不该上行。只发位置真的变了的行与新建的行。
 	var changes []sync_svc.LocalChange
 	err = s.tx.RunInTx(ctx, func(ctx context.Context) error {
 		changes = changes[:0]
 		for i, fp := range final {
-			ch, err := s.place(ctx, fp, i, rows[fp])
+			ch, err := s.place(ctx, fp, i, devices.rows[fp])
 			if err != nil {
 				return err
 			}
@@ -408,11 +410,12 @@ func (s *devicePrefSvc) createRow(ctx context.Context, fp devicefp.Carrier, posi
 }
 
 func (s *devicePrefSvc) UpdateLabels(ctx context.Context, fingerprint devicefp.Carrier, labels []string) error {
-	_, ordered, rows, err := s.storedOrder(ctx)
+	devices, err := s.stored(ctx)
 	if err != nil {
 		return err
 	}
-	position := slices.IndexFunc(ordered, func(it *DeviceItem) bool { return it.Fingerprint == fingerprint })
+	rows := devices.rows
+	position := slices.IndexFunc(devices.ordered(""), func(it *DeviceItem) bool { return it.Fingerprint == fingerprint })
 	if position < 0 {
 		return i18n.NewError(ctx, code.DevicePrefInvalidDevice)
 	}

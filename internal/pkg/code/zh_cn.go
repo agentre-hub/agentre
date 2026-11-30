@@ -92,6 +92,8 @@ var zhCN = map[int]string{
 	DispatchReasonRuntimeMissing:      "没装 %s",
 	DispatchReasonRuntimeTooOld:       "%s 版本过低",
 	DispatchReasonNotLoggedIn:         "%s 未登录",
+	DispatchReasonProviderNotFound:    "找不到供应商 %s",
+	DispatchReasonProviderDisabled:    "%s 已停用",
 	DispatchReasonProviderUnreachable: "%s 连不到这台设备",
 	DispatchReasonEngineKeyMissing:    "这台设备没有 %s 的凭据",
 	DispatchReasonNoProjectPath:       "没有 %s 的路径",

@@ -45,6 +45,9 @@ type world struct {
 	effective map[int64]*agent_backend_entity.EngineProfile
 	profiles  map[int64]*agent_backend_entity.EngineProfile
 	providers map[string]*llm_provider_entity.LLMProvider
+	// providerReads 记下每次读供应商要了哪几家；providersErr 让读取失败。
+	providerReads [][]string
+	providersErr  error
 
 	projects  map[int64]*project_entity.Project
 	locations map[int64][]*project_location_entity.ProjectLocation
@@ -132,8 +135,15 @@ func (w *world) svc(t *testing.T) dispatch_svc.DispatchSvc {
 	}).AnyTimes()
 
 	providers := mock_dispatch_svc.NewMockProviders(ctrl)
-	providers.EXPECT().FindByKey(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, key string) (*llm_provider_entity.LLMProvider, error) {
-		return w.providers[key], nil
+	providers.EXPECT().ListByKeysAnyStatus(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, keys []string) (map[string]*llm_provider_entity.LLMProvider, error) {
+		w.providerReads = append(w.providerReads, keys)
+		out := map[string]*llm_provider_entity.LLMProvider{}
+		for _, key := range keys {
+			if p := w.providers[key]; p != nil {
+				out[key] = p
+			}
+		}
+		return out, w.providersErr
 	}).AnyTimes()
 
 	projects := mock_dispatch_svc.NewMockProjects(ctrl)

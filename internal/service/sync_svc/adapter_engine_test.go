@@ -400,6 +400,55 @@ func TestLLMProviderAdapter_RoundTripsReach(t *testing.T) {
 		Kind: syncwire.KindLLMProvider, SyncID: "pk", Payload: out.Payload}, nil))
 }
 
+// 本机那两列坏了时,上行照原样带出去:换成「任何设备」会把一家限定设备的供应商放开给
+// 整个账号。对端落地时会拒绝它(见下一条),派发与租约也当作连不到。
+func TestLLMProviderAdapter_GivenCorruptReach_ThenUplinkDoesNotWidenIt(t *testing.T) {
+	cases := []struct {
+		name      string
+		mode, raw string
+		want      syncwire.LLMProviderReach
+	}{
+		{"empty mode", "", `["sha256:dev-a"]`, syncwire.LLMProviderReach{Mode: ""}},
+		{"unknown mode", "nearby", `["sha256:dev-a"]`, syncwire.LLMProviderReach{Mode: "nearby"}},
+		{"unreadable device list", "devices", `["sha256:dev-a"`, syncwire.LLMProviderReach{Mode: "devices"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
+			stateFinds(state, syncwire.KindLLMProvider, "pk", func(dest any) {
+				*dest.(*llm_provider_entity.LLMProvider) = llm_provider_entity.LLMProvider{
+					ID: 8, ProviderKey: "pk", ReachMode: tc.mode, ReachDevicesJSON: tc.raw,
+				}
+			})
+			syncstate_repo.RegisterSyncState(state)
+			providers := mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl)
+			providers.EXPECT().FindByKey(gomock.Any(), gomock.Any()).Return(nil, nil)
+			providers.EXPECT().ListModels(gomock.Any(), int64(8)).Return(nil, nil)
+			llm_provider_repo.RegisterLLMProvider(providers)
+
+			out, err := llmProviderAdapter{}.load(context.Background(), "pk")
+			require.NoError(t, err)
+			var payload syncwire.LLMProviderPayload
+			require.NoError(t, json.Unmarshal(out.Payload, &payload))
+			assert.Equal(t, tc.want, payload.Reach)
+		})
+	}
+}
+
+// 收到空的或不认识的模式时不落库,本机原来的值不动。
+func TestLLMProviderAdapter_GivenInvalidReachMode_ThenApplyFailsBeforeUpsert(t *testing.T) {
+	for _, mode := range []string{"", "nearby"} {
+		t.Run("mode "+mode, func(t *testing.T) {
+			llm_provider_repo.RegisterLLMProvider(mock_llm_provider_repo.NewMockLLMProviderRepo(gomock.NewController(t)))
+			err := llmProviderAdapter{}.apply(context.Background(), &inbound{
+				Kind: syncwire.KindLLMProvider, SyncID: "pk",
+				Payload: []byte(`{"name":"n","reach":{"mode":"` + mode + `","devices":["sha256:dev-a"]}}`)}, nil)
+			assert.Error(t, err)
+		})
+	}
+}
+
 func TestLLMProviderAdapter_GivenDevicesReachWithoutDevices_ThenApplyFailsBeforeUpsert(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	llm_provider_repo.RegisterLLMProvider(mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl))

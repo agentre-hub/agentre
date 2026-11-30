@@ -129,7 +129,7 @@ func (prefsSource) Order(ctx context.Context) ([]DevicePref, error) {
 	}
 	out := make([]DevicePref, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, DevicePref{Fingerprint: r.DeviceFingerprint, Labels: r.Labels()})
+		out = append(out, DevicePref{Fingerprint: r.DeviceFingerprint, SortOrder: r.SortOrder, Labels: r.Labels()})
 	}
 	return out, nil
 }
@@ -158,8 +158,8 @@ func (enginesSource) Profile(ctx context.Context, id int64) (*agent_backend_enti
 
 type providersSource struct{}
 
-func (providersSource) FindByKey(ctx context.Context, key string) (*llm_provider_entity.LLMProvider, error) {
-	return llm_provider_repo.LLMProvider().FindByKey(ctx, key)
+func (providersSource) ListByKeysAnyStatus(ctx context.Context, keys []string) (map[string]*llm_provider_entity.LLMProvider, error) {
+	return llm_provider_repo.LLMProvider().ListByKeysAnyStatus(ctx, keys)
 }
 
 type projectsSource struct{ selfCwd SelfCwdFunc }

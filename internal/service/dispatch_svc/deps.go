@@ -53,13 +53,15 @@ type Facts interface {
 	Reports(ctx context.Context) map[devicefp.Carrier]*syncwire.DeviceFactsReport
 }
 
-// DevicePref 账号设备顺序里的一项及其标签。
+// DevicePref 一台设备在账号设备顺序里的位次及其标签。
 type DevicePref struct {
 	Fingerprint devicefp.Carrier
+	SortOrder   int
 	Labels      []string
 }
 
-// Prefs 设备偏好：账号设备顺序（按位置排好）与本机优先本地开关。
+// Prefs 设备偏好：账号设备顺序的位次（先后不限，由 dispatch.OrderDevices 排）与本机优先
+// 本地开关。
 type Prefs interface {
 	Order(ctx context.Context) ([]DevicePref, error)
 	LocalFirst(ctx context.Context) (bool, error)
@@ -75,9 +77,11 @@ type Engines interface {
 	Profile(ctx context.Context, id int64) (*agent_backend_entity.EngineProfile, error)
 }
 
-// Providers LLM 供应商（取「谁能连到」与名称）。
+// Providers LLM 供应商。
 type Providers interface {
-	FindByKey(ctx context.Context, key string) (*llm_provider_entity.LLMProvider, error)
+	// ListByKeysAnyStatus 一次取出几家供应商，按 key 索引。已删除的也在内（原因里要写它的
+	// 名称），不存在的不在内。
+	ListByKeysAnyStatus(ctx context.Context, keys []string) (map[string]*llm_provider_entity.LLMProvider, error)
 }
 
 // Projects 项目、项目在其它设备上的路径，以及本机会话的工作目录规则。

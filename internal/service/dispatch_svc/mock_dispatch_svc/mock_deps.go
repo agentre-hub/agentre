@@ -279,19 +279,19 @@ func (m *MockProviders) EXPECT() *MockProvidersMockRecorder {
 	return m.recorder
 }
 
-// FindByKey mocks base method.
-func (m *MockProviders) FindByKey(ctx context.Context, key string) (*llm_provider_entity.LLMProvider, error) {
+// ListByKeysAnyStatus mocks base method.
+func (m *MockProviders) ListByKeysAnyStatus(ctx context.Context, keys []string) (map[string]*llm_provider_entity.LLMProvider, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "FindByKey", ctx, key)
-	ret0, _ := ret[0].(*llm_provider_entity.LLMProvider)
+	ret := m.ctrl.Call(m, "ListByKeysAnyStatus", ctx, keys)
+	ret0, _ := ret[0].(map[string]*llm_provider_entity.LLMProvider)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// FindByKey indicates an expected call of FindByKey.
-func (mr *MockProvidersMockRecorder) FindByKey(ctx, key any) *gomock.Call {
+// ListByKeysAnyStatus indicates an expected call of ListByKeysAnyStatus.
+func (mr *MockProvidersMockRecorder) ListByKeysAnyStatus(ctx, keys any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindByKey", reflect.TypeOf((*MockProviders)(nil).FindByKey), ctx, key)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByKeysAnyStatus", reflect.TypeOf((*MockProviders)(nil).ListByKeysAnyStatus), ctx, keys)
 }
 
 // MockProjects is a mock of Projects interface.

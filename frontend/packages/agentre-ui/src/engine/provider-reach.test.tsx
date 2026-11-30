@@ -145,6 +145,36 @@ describe("Provider reach control", () => {
     );
   });
 
+  it("Given a saved value that reaches no device, When the detail renders, Then it says so and can be changed", async () => {
+    const { ports, reach } = setup({ mode: "devices", devices: [] });
+    const user = userEvent.setup();
+    const group = await renderDetail(ports);
+
+    expect(await within(group).findByRole("alert")).toHaveTextContent(
+      "No device can reach this provider",
+    );
+    expect(
+      within(group).getByRole("tab", { name: "Only these devices" }),
+    ).toHaveAttribute("aria-selected", "true");
+
+    await user.click(within(group).getByRole("tab", { name: "Any device" }));
+    await waitFor(() =>
+      expect(reach.set).toHaveBeenCalledWith(8, { mode: "any", devices: [] }),
+    );
+    await waitFor(() => expect(within(group).queryByRole("alert")).toBeNull());
+  });
+
+  it("Given 'any', When 'Only these devices' is only a draft, Then it does not claim that no device can reach it", async () => {
+    const { ports } = setup({ mode: "any", devices: [] });
+    const user = userEvent.setup();
+    const group = await renderDetail(ports);
+
+    await user.click(
+      within(group).getByRole("tab", { name: "Only these devices" }),
+    );
+    expect(within(group).queryByRole("alert")).toBeNull();
+  });
+
   it("Given the save fails, When switching to 'Any device', Then the control goes back to the saved value and says so", async () => {
     const { ports } = setup(
       { mode: "devices", devices: ["fp-box"] },

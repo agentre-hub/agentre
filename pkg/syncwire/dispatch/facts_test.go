@@ -30,8 +30,8 @@ func TestDeviceFromFacts_GivenAReport_ThenFactsAreSpreadIntoTheDevice(t *testing
 	assert.True(t, got.Online)
 	assert.Equal(t, []string{"gpu"}, got.Labels)
 	assert.Equal(t, map[string]dispatch.RuntimeFact{
-		"claudecode": {Found: true, Version: "2.1.0", NativeLogin: dispatch.LoginLoggedIn},
-		"codex":      {Found: true, Version: "0.1", BelowMinimum: true, NativeLogin: dispatch.LoginLoggedOut},
+		"claudecode": {Found: true, Version: "2.1.0", NativeLogin: syncwire.NativeLoginLoggedIn},
+		"codex":      {Found: true, Version: "0.1", BelowMinimum: true, NativeLogin: syncwire.NativeLoginLoggedOut},
 	}, got.Runtimes)
 	assert.Equal(t, map[string]bool{"acp-1": true, "acp-2": false}, got.ACPResolvable)
 	assert.Equal(t, map[string]bool{"her-1": true}, got.Credentials)

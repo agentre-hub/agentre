@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/pkg/syncwire"
-	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
 
 // Given 一台设备探到的全部情况,When 编成上报给 server 的 JSON,
@@ -64,12 +63,11 @@ func TestDeviceFactsReport_LastConnectionVocabulary(t *testing.T) {
 	assert.Equal(t, "never", syncwire.ConnectionNever)
 }
 
-// 登录态的三个取值与共享派发函数读的是同一套词:设备报上来的值原样交给 dispatch,
-// 不经过任何翻译表。
-func TestDeviceFactsReport_NativeLoginVocabularyMatchesDispatch(t *testing.T) {
-	assert.Equal(t, string(dispatch.LoginLoggedIn), syncwire.NativeLoginLoggedIn)
-	assert.Equal(t, string(dispatch.LoginLoggedOut), syncwire.NativeLoginLoggedOut)
-	assert.Equal(t, string(dispatch.LoginUnknown), syncwire.NativeLoginUnknown)
+// 登录态的三个取值是契约里的字面量:设备报上来的值原样交给派发函数与界面。
+func TestDeviceFactsReport_NativeLoginVocabulary(t *testing.T) {
+	assert.Equal(t, "loggedIn", syncwire.NativeLoginLoggedIn)
+	assert.Equal(t, "loggedOut", syncwire.NativeLoginLoggedOut)
+	assert.Equal(t, "unknown", syncwire.NativeLoginUnknown)
 }
 
 // 「已登录 · <方式>」的方式是封闭的一套词:server 原样存、两个宿主按它出文案。它说的是

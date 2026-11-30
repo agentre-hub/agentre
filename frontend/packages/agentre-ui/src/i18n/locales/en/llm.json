@@ -329,6 +329,7 @@
       "addShort": "Device",
       "remove": "Remove {{name}}",
       "unknownDevice": "Removed device",
+      "noDevice": "No device can reach this provider. Add a device, or choose any device.",
       "saveFailed": "Couldn't save who can reach this provider",
       "loadFailed": "Couldn't load who can reach this provider"
     }
@@ -730,6 +731,8 @@
         "runtime_missing": "{{runtime}} is not installed",
         "runtime_too_old": "{{runtime}} version is too old",
         "not_logged_in": "{{runtime}} is not logged in",
+        "provider_not_found": "Provider {{provider}} not found",
+        "provider_disabled": "{{provider}} is disabled",
         "provider_unreachable": "{{provider}} can't be reached from this device",
         "no_credential": "This device has no credential for {{engine}}",
         "no_project_path": "No path for {{project}}",

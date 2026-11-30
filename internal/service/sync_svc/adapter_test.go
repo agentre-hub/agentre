@@ -107,6 +107,7 @@ func TestLLMProviderAdapter_LoadCarriesCredentialAndNestedModels(t *testing.T) {
 				ID: 8, ProviderKey: "provider-1", Name: "Primary", Type: "anthropic",
 				BaseURL: "https://api.example", Enabled: llm_provider_entity.EnabledOn,
 				DefaultModelKey: "model-1", SyncMeta: syncmeta_entity.SyncMeta{SyncID: "provider-1"},
+				ReachMode: llm_provider_entity.ReachAny, ReachDevicesJSON: "[]",
 			}
 			return true, nil
 		})

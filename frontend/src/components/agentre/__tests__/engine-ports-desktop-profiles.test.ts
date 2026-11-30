@@ -440,4 +440,14 @@ describe("desktop 供应商「谁能连到」端口", () => {
       { fingerprint: "fp-a", name: "Mac", kind: "desktop" },
     ]);
   });
+
+  it.each([[""], ["nearby"]])(
+    "存的模式是 %j（坏数据）：当作一台设备都没有，不显示成任何设备",
+    async (mode) => {
+      mocks.getReach.mockResolvedValue({ mode, devices: [] });
+      const reach = createDesktopEngineSettingsPorts().providerReach!;
+
+      expect(await reach.get(9)).toEqual({ mode: "devices", devices: [] });
+    },
+  );
 });
