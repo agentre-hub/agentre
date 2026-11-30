@@ -18,6 +18,8 @@ UNAME_S := $(shell uname -s 2>$(NULLDEV) || echo unknown)
 WAILS ?= $(shell command -v wails 2>$(NULLDEV) || printf "%s/bin/wails" "$$(go env GOPATH)")
 EXE :=
 endif
+# wails generate module 与 wails build 都会启动一次应用来生成绑定：用一次性的数据目录与钥匙串。
+WAILS_ISOLATED = bash scripts/wails-isolated.sh "$(WAILS)"
 COMMIT_ID := $(shell git rev-parse --short HEAD 2>$(NULLDEV) || echo unknown)
 VERSION_PKG := github.com/cago-frame/cago/configs
 BUILDINFO_PKG := github.com/agentre-hub/agentre/internal/buildinfo
@@ -86,7 +88,7 @@ build:
 	@backup="$$(mktemp)" && cp wails.json "$$backup" && \
 	trap 'if [ -f "$$backup" ]; then cp "$$backup" wails.json; rm -f "$$backup"; fi' EXIT INT TERM HUP && \
 	bash $(CHANNEL_IDENTITY) $(BUILD_CHANNEL) wails-json wails.json && \
-	"$(WAILS)" build -ldflags="$(APP_LDFLAGS)" $(if $(strip $(WAILS_PLATFORM)),-platform "$(WAILS_PLATFORM)") $(WAILS_BUILD_FLAGS)
+	$(WAILS_ISOLATED) build -ldflags="$(APP_LDFLAGS)" $(if $(strip $(WAILS_PLATFORM)),-platform "$(WAILS_PLATFORM)") $(WAILS_BUILD_FLAGS)
 ifeq ($(UNAME_S),Darwin)
 	go build -ldflags="$(APP_LDFLAGS)" -o "build/bin/$(APP_NAME).app/Contents/MacOS/agrctl" ./cmd/agrctl
 	bash $(CHANNEL_IDENTITY) $(BUILD_CHANNEL) macos-bundle "build/bin/$(APP_NAME).app"
@@ -142,9 +144,9 @@ agentred-deploy-restart:
 	opsctl exec "$(AGENTRED_TARGET)" -- "$(AGENTRED_RESTART_CMD)"
 	@echo "已重启 $(AGENTRED_TARGET) 上的 agentred ($(AGENTRED_RESTART_CMD))"
 
-# 生成 Wails 前端绑定
+# 生成 Wails 前端绑定（会启动一次应用，所以走 WAILS_ISOLATED）
 generate:
-	"$(WAILS)" generate module
+	$(WAILS_ISOLATED) generate module
 
 # 直接启动应用(生产构建,不监听文件变动)
 run: build
