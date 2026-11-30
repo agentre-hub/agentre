@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@agentre-hub/agentre-ui";
 import {
   DEFAULT_DIVIDER_RATIOS,
+  DEFAULT_RIGHT_WIDTH,
   DEFAULT_TOOL_WINDOW_MODES,
   DEFAULT_TOOL_WINDOW_SLOTS,
   useToolWindowLayout,
@@ -116,6 +117,7 @@ describe("工具窗行为", () => {
       mode: { ...DEFAULT_TOOL_WINDOW_MODES },
       floatRect: {},
       ratios: { ...DEFAULT_DIVIDER_RATIOS },
+      rightWidth: DEFAULT_RIGHT_WIDTH,
       sessionListCollapsed: false,
       focusSnapshot: null,
       maximized: null,
@@ -425,19 +427,19 @@ describe("工具窗行为", () => {
   });
 
   describe("分隔条", () => {
-    it("Given 右侧有工具窗, When 聚焦编辑区与右侧之间的分隔条按 ⌃⇧←, Then 右侧变宽且比例记进布局", async () => {
+    it("Given 右侧有工具窗, When 聚焦编辑区与右侧之间的分隔条按 ⌃⇧←, Then 右侧变宽 16px 且记进布局", async () => {
       const user = userEvent.setup();
       renderLayout();
 
       const sep = screen.getByRole("separator", {
         name: "Resize right tool windows",
       });
-      expect(sep).toHaveAttribute("aria-valuenow", "25");
+      expect(sep).toHaveAttribute("aria-valuenow", "300");
       sep.focus();
       await user.keyboard("{Control>}{Shift>}{ArrowLeft}{/Shift}{/Control}");
 
-      expect(layout().ratios.right).toBeCloseTo(0.27);
-      expect(sep).toHaveAttribute("aria-valuenow", "27");
+      expect(layout().rightWidth).toBe(316);
+      expect(sep).toHaveAttribute("aria-valuenow", "316");
     });
 
     it("Given 右上右下都有工具窗, Then 两者之间有分隔条，⌃⇧↓ 让右上变高", async () => {
@@ -476,7 +478,7 @@ describe("工具窗行为", () => {
       expect(layout().ratios.bottomSplit).toBeCloseTo(0.52);
     });
 
-    it("Given 宽 1600px 的工具窗区域, When 把右侧分隔条拖到 x=1120, Then 右侧比例为 0.3", () => {
+    it("Given 宽 1600px 的工具窗区域, When 把右侧分隔条拖到 x=1120, Then 右侧列宽 480px", () => {
       stubWidth(1600);
       renderLayout();
 
@@ -487,7 +489,44 @@ describe("工具窗行为", () => {
       fireEvent.pointerMove(document, { pointerId: 1, clientX: 1120 });
       fireEvent.pointerUp(document, { pointerId: 1, clientX: 1120 });
 
-      expect(layout().ratios.right).toBeCloseTo(0.3);
+      expect(layout().rightWidth).toBe(480);
+    });
+
+    // 默认窗口 1024px 带会话列表时，工具窗区域约 610px：保存的 300px 实际只画得下
+    // 250px（对话保住 360px）。拖动与键盘都从看得见的宽度起算，没有按了不动的死区。
+    it("Given 区域宽 610px、列宽 300 被挤成 250, When 按一次 →, Then 立刻变窄到 234px；再按 ← 则变宽到 250px", () => {
+      stubWidth(610);
+      renderLayout();
+      const sep = screen.getByRole("separator", {
+        name: "Resize right tool windows",
+      });
+
+      fireEvent.keyDown(sep, { key: "ArrowRight" });
+      expect(layout().rightWidth).toBe(234);
+      fireEvent.keyDown(sep, { key: "ArrowLeft" });
+      expect(layout().rightWidth).toBe(250);
+    });
+
+    it("Given 已经挤到最宽, When 再按 ←, Then 不改写保存的 300px（窗口变宽后照旧恢复）", () => {
+      stubWidth(610);
+      renderLayout();
+      fireEvent.keyDown(
+        screen.getByRole("separator", { name: "Resize right tool windows" }),
+        { key: "ArrowLeft" },
+      );
+      expect(layout().rightWidth).toBe(300);
+    });
+
+    it("Given 区域宽 610px, When 把分隔条拖过对话的下限, Then 列宽停在 250px", () => {
+      stubWidth(610);
+      renderLayout();
+      const sep = screen.getByRole("separator", {
+        name: "Resize right tool windows",
+      });
+      fireEvent.pointerDown(sep, { button: 0, pointerId: 1, clientX: 360 });
+      fireEvent.pointerMove(document, { pointerId: 1, clientX: 100 });
+      fireEvent.pointerUp(document, { pointerId: 1, clientX: 100 });
+      expect(layout().rightWidth).toBe(250);
     });
   });
 

@@ -455,7 +455,6 @@ import {
 } from "@/stores/chat-streams-store";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import {
-  DEFAULT_DIVIDER_RATIOS,
   DEFAULT_TOOL_WINDOW_SLOTS,
   TOOL_WINDOW_LAYOUT_KEY,
   useToolWindowLayout,
@@ -7119,17 +7118,15 @@ describe("ChatPanel · 工具窗渲染在聊天内容页之外", () => {
     expect(toggle).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("Given 布局里右侧比例为 0.3, When 渲染并拖动编辑区与右侧之间的分隔条, Then 右侧列按布局比例占宽，新比例写回全局布局", () => {
+  it("Given 布局里右侧列宽 480px, When 渲染并拖动编辑区与右侧之间的分隔条, Then 分隔条报布局里的列宽，新列宽写回全局布局", () => {
     resetStore();
     showOutlineOnly();
-    const prevRatios = useToolWindowLayout.getState().ratios;
-    useToolWindowLayout.setState({
-      ratios: { ...DEFAULT_DIVIDER_RATIOS, right: 0.3 },
-    });
+    const prevWidth = useToolWindowLayout.getState().rightWidth;
+    useToolWindowLayout.setState({ rightWidth: 480 });
     onTestFinished(() => {
-      useToolWindowLayout.setState({ ratios: prevRatios });
+      useToolWindowLayout.setState({ rightWidth: prevWidth });
     });
-    // 工具窗区域宽 1600px（够宽，不触发窄窗口浮动），比例按它换算。
+    // 工具窗区域宽 1600px，列宽按它的右边缘换算。
     const rect = vi
       .spyOn(HTMLElement.prototype, "getBoundingClientRect")
       .mockReturnValue({
@@ -7151,23 +7148,23 @@ describe("ChatPanel · 工具窗渲染在聊天内容页之外", () => {
     const aside = screen.getByRole("complementary", {
       name: "Right tool windows",
     });
-    // 列宽按 splitAreaBasis 换算（calc()，happy-dom 读不到），这里看分隔条报的比例。
+    // 列宽按 rightWidthCss 换算（happy-dom 读不到），这里看分隔条报的列宽。
     const handle = within(aside).getByRole("separator", {
       name: "Resize right tool windows",
     });
-    expect(handle).toHaveAttribute("aria-valuenow", "30");
+    expect(handle).toHaveAttribute("aria-valuenow", "480");
 
-    // 分隔条压在右侧列左边缘：拖到 x=1200，右侧占 (1600-1200)/1600 = 25%。
+    // 分隔条压在右侧列左边缘：拖到 x=1200，右侧宽 1600-1200 = 400px。
     fireEvent.pointerDown(handle, { button: 0, clientX: 1120 });
     fireEvent.pointerMove(document, { clientX: 1200 });
     fireEvent.pointerUp(document, { clientX: 1200 });
 
-    expect(useToolWindowLayout.getState().ratios.right).toBeCloseTo(0.25);
-    expect(handle).toHaveAttribute("aria-valuenow", "25");
+    expect(useToolWindowLayout.getState().rightWidth).toBe(400);
+    expect(handle).toHaveAttribute("aria-valuenow", "400");
     const saved = JSON.parse(
       localStorage.getItem(TOOL_WINDOW_LAYOUT_KEY) ?? "{}",
-    ) as { state?: { ratios?: { right?: number } } };
-    expect(saved.state?.ratios?.right).toBeCloseTo(0.25);
+    ) as { state?: { rightWidth?: number } };
+    expect(saved.state?.rightWidth).toBe(400);
   });
 
   it("Given 新建会话尚未首发, When 渲染, Then 内容页照样在位、没有图标条也没有工具窗", () => {

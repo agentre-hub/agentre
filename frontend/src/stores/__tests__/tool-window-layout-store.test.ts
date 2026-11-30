@@ -3,12 +3,15 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { useChatSidebarStore } from "../chat-sidebar-store";
 import {
   DEFAULT_DIVIDER_RATIOS,
+  DEFAULT_RIGHT_WIDTH,
   DEFAULT_TOOL_WINDOW_MODES,
   DEFAULT_TOOL_WINDOW_SLOTS,
   DIVIDER_LIMITS,
   MIN_FLOAT_SIZE,
+  RIGHT_WIDTH_LIMITS,
   TOOL_WINDOW_IDS,
   TOOL_WINDOW_LAYOUT_KEY,
+  fitRightWidth,
   resolvePresentation,
   selectRegionState,
   useToolWindowLayout,
@@ -51,6 +54,7 @@ function resetToDefaults() {
     mode: { ...DEFAULT_TOOL_WINDOW_MODES },
     floatRect: {},
     ratios: { ...DEFAULT_DIVIDER_RATIOS },
+    rightWidth: DEFAULT_RIGHT_WIDTH,
     sessionListCollapsed: false,
     focusSnapshot: null,
     regionMemory: {
@@ -425,19 +429,19 @@ describe("tool-window-layout-store", () => {
   });
 
   describe("分隔比例", () => {
-    it("Given 全新布局, Then 四条分隔条都是默认比例", () => {
+    it("Given 全新布局, Then 三条按比例的分隔条都是默认比例", () => {
       expect(useToolWindowLayout.getState().ratios).toEqual(
         DEFAULT_DIVIDER_RATIOS,
       );
     });
 
-    it("Given 拖动右侧分隔条, When 设比例, Then 只改这一条并写进本机布局", () => {
-      useToolWindowLayout.getState().setRatio("right", 0.4);
+    it("Given 拖动底部分隔条, When 设比例, Then 只改这一条并写进本机布局", () => {
+      useToolWindowLayout.getState().setRatio("bottom", 0.4);
       const { ratios } = useToolWindowLayout.getState();
-      expect(ratios.right).toBe(0.4);
-      expect(ratios.bottom).toBe(DEFAULT_DIVIDER_RATIOS.bottom);
+      expect(ratios.bottom).toBe(0.4);
+      expect(ratios.rightSplit).toBe(DEFAULT_DIVIDER_RATIOS.rightSplit);
       const raw = localStorage.getItem(TOOL_WINDOW_LAYOUT_KEY) ?? "";
-      expect(raw).toContain('"right":0.4');
+      expect(raw).toContain('"bottom":0.4');
     });
 
     it("Given 拖过了头, Then 比例收在这条分隔条的上下限内", () => {
@@ -446,6 +450,56 @@ describe("tool-window-layout-store", () => {
       const { ratios } = useToolWindowLayout.getState();
       expect(ratios.rightSplit).toBe(DIVIDER_LIMITS.rightSplit.max);
       expect(ratios.bottom).toBe(DIVIDER_LIMITS.bottom.min);
+    });
+  });
+
+  describe("右侧列宽（像素）", () => {
+    it("Given 全新布局, Then 右侧列宽 300px；改成 420 后写进本机布局", () => {
+      expect(DEFAULT_RIGHT_WIDTH).toBe(300);
+      expect(useToolWindowLayout.getState().rightWidth).toBe(300);
+      useToolWindowLayout.getState().setRightWidth(420);
+      expect(useToolWindowLayout.getState().rightWidth).toBe(420);
+      const raw = localStorage.getItem(TOOL_WINDOW_LAYOUT_KEY) ?? "";
+      expect(raw).toContain('"rightWidth":420');
+    });
+
+    it("Given 设得过小或过大, Then 收在上下限内", () => {
+      useToolWindowLayout.getState().setRightWidth(10);
+      expect(useToolWindowLayout.getState().rightWidth).toBe(
+        RIGHT_WIDTH_LIMITS.min,
+      );
+      useToolWindowLayout.getState().setRightWidth(99999);
+      expect(useToolWindowLayout.getState().rightWidth).toBe(
+        RIGHT_WIDTH_LIMITS.max,
+      );
+    });
+
+    it.each([
+      ["放得下", 300, 1026, 300],
+      ["默认窗口带会话列表：先让右侧列变窄，对话保住 360px", 300, 610, 250],
+      ["再窄：右侧列停在下限 220px", 300, 446, 220],
+      ["还没布局（宽 0）：按保存的宽度", 300, 0, 300],
+    ])("Given %s, Then 实际列宽正确", (_name, saved, area, expected) => {
+      expect(fitRightWidth(saved, area)).toBe(expected);
+    });
+
+    it.each([["wide"], [5], [99999], [null]])(
+      "Given 读回的列宽是 %s, Then 回落到默认",
+      async (rightWidth) => {
+        persistLayout({ rightWidth });
+        await rehydrate();
+        expect(useToolWindowLayout.getState().rightWidth).toBe(
+          DEFAULT_RIGHT_WIDTH,
+        );
+      },
+    );
+
+    it("Given 已存列宽 420 与旧版的右侧比例, When 读回, Then 用 420、旧比例丢弃", async () => {
+      persistLayout({ rightWidth: 420, ratios: { right: 0.4 } });
+      await rehydrate();
+      const s = useToolWindowLayout.getState();
+      expect(s.rightWidth).toBe(420);
+      expect(s.ratios).toEqual(DEFAULT_DIVIDER_RATIOS);
     });
   });
 
@@ -547,7 +601,8 @@ describe("tool-window-layout-store", () => {
       const s = useToolWindowLayout.getState();
       s.moveTo("outline", "bottomLeft");
       s.setMode("changes", "float");
-      s.setRatio("right", 0.5);
+      s.setRatio("bottom", 0.5);
+      s.setRightWidth(500);
       s.setFloatRect("changes", { x: 1, y: 2, width: 300, height: 300 });
       s.toggleSessionList();
 
@@ -556,6 +611,7 @@ describe("tool-window-layout-store", () => {
       expect(after.slotOf).toEqual(DEFAULT_TOOL_WINDOW_SLOTS);
       expect(after.mode).toEqual(DEFAULT_TOOL_WINDOW_MODES);
       expect(after.ratios).toEqual(DEFAULT_DIVIDER_RATIOS);
+      expect(after.rightWidth).toBe(DEFAULT_RIGHT_WIDTH);
       expect(after.floatRect).toEqual({});
       expect(after.shown).toEqual({
         rightTop: "changes",
@@ -673,7 +729,7 @@ describe("tool-window-layout-store", () => {
 
     it("Given 读数不变, Then 选择器返回同一个对象（直接给 useStore 用不会反复渲染）", () => {
       const a = regionState("right");
-      useToolWindowLayout.getState().setRatio("right", 0.4);
+      useToolWindowLayout.getState().setRightWidth(420);
       expect(regionState("right")).toBe(a);
     });
 
@@ -769,7 +825,7 @@ describe("tool-window-layout-store", () => {
           bottomRight: null,
         },
         mode: { ...DEFAULT_TOOL_WINDOW_MODES, directory: "autoHide" },
-        ratios: { right: 0.3, bottom: 0.4, rightSplit: 0.6, bottomSplit: 0.3 },
+        ratios: { bottom: 0.4, rightSplit: 0.6, bottomSplit: 0.3 },
         floatRect: { changes: { x: 10, y: 20, width: 300, height: 360 } },
         sessionListCollapsed: true,
       });
@@ -777,7 +833,6 @@ describe("tool-window-layout-store", () => {
       const s = useToolWindowLayout.getState();
       expect(s.mode.directory).toBe("autoHide");
       expect(s.ratios).toEqual({
-        right: 0.3,
         bottom: 0.4,
         rightSplit: 0.6,
         bottomSplit: 0.3,
@@ -802,13 +857,12 @@ describe("tool-window-layout-store", () => {
       expect(mode.directory).toBe("pinned");
     });
 
-    it("Given 一条比例越界、一条不是数字、一条缺失, When 读回, Then 只有这三条回落到默认", async () => {
+    it("Given 一条比例越界、一条不是数字, When 读回, Then 只有这两条回落到默认", async () => {
       persistLayout({
-        ratios: { right: 5, bottom: "wide", bottomSplit: 0.3 },
+        ratios: { rightSplit: 5, bottom: "wide", bottomSplit: 0.3 },
       });
       await rehydrate();
       expect(useToolWindowLayout.getState().ratios).toEqual({
-        right: DEFAULT_DIVIDER_RATIOS.right,
         bottom: DEFAULT_DIVIDER_RATIOS.bottom,
         rightSplit: DEFAULT_DIVIDER_RATIOS.rightSplit,
         bottomSplit: 0.3,

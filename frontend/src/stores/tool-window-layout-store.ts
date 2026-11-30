@@ -96,34 +96,56 @@ export type FloatRect = { x: number; y: number; width: number; height: number };
 export const MIN_FLOAT_SIZE = { width: 220, height: 140 } as const;
 
 /**
- * 四条可拖的分隔条：编辑区 | 右侧（right = 右侧列占的宽度比例）、编辑区 / 底部
- * （bottom = 底部行占的高度比例）、右上 / 右下（rightSplit = 右上占右侧列的比例）、
- * 底部左 | 底部右（bottomSplit = 底部左占底部行的比例）。
+ * 按比例的三条分隔条：编辑区 / 底部（bottom = 底部行占的高度比例）、右上 / 右下
+ * （rightSplit = 右上占右侧列的比例）、底部左 | 底部右（bottomSplit = 底部左占底部行
+ * 的比例）。
  */
-export const DIVIDER_IDS = [
-  "right",
+export const RATIO_DIVIDER_IDS = [
   "bottom",
   "rightSplit",
   "bottomSplit",
 ] as const;
 
-export type DividerId = (typeof DIVIDER_IDS)[number];
+export type RatioDividerId = (typeof RATIO_DIVIDER_IDS)[number];
 
-export const DEFAULT_DIVIDER_RATIOS: Readonly<Record<DividerId, number>> = {
-  right: 0.25,
-  bottom: 0.32,
-  rightSplit: 0.5,
-  bottomSplit: 0.5,
-};
+/** 四条可拖的分隔条：编辑区 | 右侧（right）调的是像素列宽，其余三条调比例。 */
+export type DividerId = "right" | RatioDividerId;
+
+export const DEFAULT_DIVIDER_RATIOS: Readonly<Record<RatioDividerId, number>> =
+  {
+    bottom: 0.32,
+    rightSplit: 0.5,
+    bottomSplit: 0.5,
+  };
 
 export const DIVIDER_LIMITS: Readonly<
-  Record<DividerId, { min: number; max: number }>
+  Record<RatioDividerId, { min: number; max: number }>
 > = {
-  right: { min: 0.12, max: 0.6 },
   bottom: { min: 0.12, max: 0.75 },
   rightSplit: { min: 0.15, max: 0.85 },
   bottomSplit: { min: 0.15, max: 0.85 },
 };
+
+/** 右侧列的默认宽度与上下限（px）。 */
+export const DEFAULT_RIGHT_WIDTH = 300;
+
+export const RIGHT_WIDTH_LIMITS = { min: 220, max: 1600 } as const;
+
+/** 右侧列停靠时给对话（编辑区）留的最小宽度（px）。 */
+export const MIN_EDITOR_WIDTH = 360;
+
+/**
+ * 保存的列宽在宽 areaWidth 的工具窗区域（不含图标条）里实际画多宽：放不下时先让
+ * 右侧列变窄、保住对话的最小宽度，右侧列最窄到自己的下限。保存的值不变，窗口变宽
+ * 后照旧恢复。还没布局（宽 0）时按保存的宽度。
+ */
+export function fitRightWidth(width: number, areaWidth: number): number {
+  if (areaWidth <= 0) return width;
+  return Math.max(
+    RIGHT_WIDTH_LIMITS.min,
+    Math.min(width, areaWidth - MIN_EDITOR_WIDTH),
+  );
+}
 
 /**
  * 一个工具窗怎么呈现，只看用户选的模式、与窗口宽度无关：停靠·固定在任何宽度下
@@ -150,8 +172,10 @@ type PersistedLayout = {
   mode: Record<ToolWindowId, ToolWindowMode>;
   /** 浮动窗被拖过 / 改过大小后的位置与大小；没有的用默认位置。 */
   floatRect: Partial<Record<ToolWindowId, FloatRect>>;
-  /** 四条分隔条的比例。 */
-  ratios: Record<DividerId, number>;
+  /** 三条按比例的分隔条。 */
+  ratios: Record<RatioDividerId, number>;
+  /** 右侧列的宽度（px）；放不下时实际画多宽见 fitRightWidth。 */
+  rightWidth: number;
   /** 对话页左侧的会话列表是否收起（spec 决策 8：它只能收起 / 展开）。 */
   sessionListCollapsed: boolean;
   /**
@@ -194,7 +218,9 @@ type ToolWindowLayoutState = PersistedLayout & {
   moveTo: (id: ToolWindowId, slot: SlotId) => void;
   setFloatRect: (id: ToolWindowId, rect: FloatRect) => void;
   /** 设分隔比例；超出这条分隔条的上下限时收在边界上。 */
-  setRatio: (divider: DividerId, ratio: number) => void;
+  setRatio: (divider: RatioDividerId, ratio: number) => void;
+  /** 设右侧列宽（px）；超出上下限时收在边界上。 */
+  setRightWidth: (width: number) => void;
   /** 专注：隐藏全部工具窗；再来一次恢复之前的显示。 */
   toggleFocusMode: () => void;
   /** 最大化 / 还原一个正在显示的工具窗。 */
@@ -267,8 +293,8 @@ function sanitizeLayout(raw: unknown): PersistedLayout {
     if (rect !== null) floatRect[id] = rect;
   }
   const savedRatios = asRecord(saved.ratios);
-  const ratios = {} as Record<DividerId, number>;
-  for (const d of DIVIDER_IDS) {
+  const ratios = {} as Record<RatioDividerId, number>;
+  for (const d of RATIO_DIVIDER_IDS) {
     const v = savedRatios[d];
     const { min, max } = DIVIDER_LIMITS[d];
     ratios[d] =
@@ -276,6 +302,12 @@ function sanitizeLayout(raw: unknown): PersistedLayout {
         ? v
         : DEFAULT_DIVIDER_RATIOS[d];
   }
+  const rightWidth =
+    isFiniteNumber(saved.rightWidth) &&
+    saved.rightWidth >= RIGHT_WIDTH_LIMITS.min &&
+    saved.rightWidth <= RIGHT_WIDTH_LIMITS.max
+      ? saved.rightWidth
+      : DEFAULT_RIGHT_WIDTH;
   const sessionListCollapsed =
     typeof saved.sessionListCollapsed === "boolean"
       ? saved.sessionListCollapsed
@@ -286,6 +318,7 @@ function sanitizeLayout(raw: unknown): PersistedLayout {
     mode,
     floatRect,
     ratios,
+    rightWidth,
     sessionListCollapsed,
     focusSnapshot,
     regionMemory,
@@ -352,6 +385,7 @@ function defaultLayoutParts(): Omit<
     mode: { ...DEFAULT_TOOL_WINDOW_MODES },
     floatRect: {},
     ratios: { ...DEFAULT_DIVIDER_RATIOS },
+    rightWidth: DEFAULT_RIGHT_WIDTH,
     regionMemory: { ...EMPTY_SHOWN },
   };
 }
@@ -504,6 +538,14 @@ export const useToolWindowLayout = create<ToolWindowLayoutState>()(
             ? s
             : { ratios: { ...s.ratios, [divider]: next } };
         }),
+      setRightWidth: (width) =>
+        set({
+          rightWidth: clamp(
+            width,
+            RIGHT_WIDTH_LIMITS.min,
+            RIGHT_WIDTH_LIMITS.max,
+          ),
+        }),
       toggleFocusMode: () =>
         set((s) => {
           if (s.focusSnapshot !== null) {
@@ -555,6 +597,7 @@ export const useToolWindowLayout = create<ToolWindowLayoutState>()(
         mode: s.mode,
         floatRect: s.floatRect,
         ratios: s.ratios,
+        rightWidth: s.rightWidth,
         sessionListCollapsed: s.sessionListCollapsed,
         focusSnapshot: s.focusSnapshot,
         regionMemory: s.regionMemory,

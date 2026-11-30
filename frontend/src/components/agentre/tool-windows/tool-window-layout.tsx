@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 
 import { cn } from "@agentre-hub/agentre-ui";
 import {
+  MIN_EDITOR_WIDTH,
+  RIGHT_WIDTH_LIMITS,
   SLOT_IDS,
   resolvePresentation,
   useToolWindowLayout,
@@ -171,27 +173,27 @@ function usePlacedWindows(windows: ToolWindowDefinition[]): Placed[] {
   }, [windows, shown, mode, maximized]);
 }
 
-/**
- * 同侧两个槽位：右侧（上下分）或底部（左右分），与编辑区之间、两个槽位之间各有
- * 一条可拖的分隔条。
- */
 /** 图标条的宽度（tool-window-strip 的 w-[38px]，覆盖层的 right-[38px]）。 */
 const STRIP_WIDTH_PX = 38;
 
 /**
- * 区域的 flex-basis。比例相对的是拖它的分隔条换算用的容器（outerRef）：底部区域就在
- * 那个容器里；右侧区域与图标条同在一行、百分比按整行算，要扣掉图标条那 38px，
- * 列边才跟着指针走（按整行算会多出 ratio×38px）。
+ * 右侧列宽的 CSS，与 fitRightWidth 同一个规则（交给 CSS 算，窗口缩放时不用重渲染）。
+ * 百分比按所在容器算：停靠列与图标条同在一行（row），要多扣图标条那 38px；拖动高亮
+ * 画在不含图标条的工具窗区域里（workArea）。
  */
-export function splitAreaBasis(
-  kind: "right" | "bottom",
-  ratio: number,
+export function rightWidthCss(
+  width: number,
+  container: "row" | "workArea",
 ): string {
-  return kind === "right"
-    ? `calc(${ratio} * (100% - ${STRIP_WIDTH_PX}px))`
-    : `${ratio * 100}%`;
+  const reserved =
+    MIN_EDITOR_WIDTH + (container === "row" ? STRIP_WIDTH_PX : 0);
+  return `max(${RIGHT_WIDTH_LIMITS.min}px, min(${width}px, 100% - ${reserved}px))`;
 }
 
+/**
+ * 同侧两个槽位：右侧（上下分）或底部（左右分），与编辑区之间、两个槽位之间各有
+ * 一条可拖的分隔条。
+ */
 function SplitArea({
   kind,
   label,
@@ -203,10 +205,14 @@ function SplitArea({
   label: string;
   first: Placed | null;
   second: Placed | null;
-  /** 外层分隔条（编辑区 | 右侧、编辑区 / 底部）比例相对的容器。 */
+  /** 外层分隔条（编辑区 | 右侧、编辑区 / 底部）换算用的容器。 */
   outerRef: React.RefObject<HTMLDivElement | null>;
 }) {
-  const ratio = useToolWindowLayout((s) => s.ratios[kind]);
+  const basis = useToolWindowLayout((s) =>
+    kind === "right"
+      ? rightWidthCss(s.rightWidth, "row")
+      : `${s.ratios.bottom * 100}%`,
+  );
   const split = useToolWindowLayout(
     (s) => s.ratios[kind === "right" ? "rightSplit" : "bottomSplit"],
   );
@@ -218,11 +224,10 @@ function SplitArea({
     <aside
       ref={innerRef}
       aria-label={label}
-      style={{ flexBasis: splitAreaBasis(kind, ratio) }}
+      style={{ flexBasis: basis }}
       className={cn(
         "relative flex min-h-0 min-w-0 shrink-0 grow-0 bg-chrome pb-2",
-        // 右侧列不随比例缩到装不下内容：窄窗口下也停靠，宽度至少 280px。
-        right ? "min-w-[280px] flex-col" : "min-h-24 pr-2",
+        right ? "flex-col" : "min-h-24 pr-2",
       )}
     >
       {/* 与编辑区之间的分隔条压在边缘上，不额外占位。 */}
@@ -278,31 +283,33 @@ const SLOT_LABEL_KEYS: Record<SlotId, string> = {
 function SlotHighlight({ slot }: { slot: SlotId }) {
   const { t } = useTranslation();
   const ratios = useToolWindowLayout((s) => s.ratios);
-  const right = ratios.right * 100;
-  const editor = 100 - right;
+  const right = useToolWindowLayout((s) =>
+    rightWidthCss(s.rightWidth, "workArea"),
+  );
+  const editorShare = (share: number) => `calc((100% - ${right}) * ${share})`;
   const geometry: Record<SlotId, React.CSSProperties> = {
     rightTop: {
       top: 0,
       right: 0,
-      width: `${right}%`,
+      width: right,
       height: `${ratios.rightSplit * 100}%`,
     },
     rightBottom: {
       bottom: 0,
       right: 0,
-      width: `${right}%`,
+      width: right,
       height: `${(1 - ratios.rightSplit) * 100}%`,
     },
     bottomLeft: {
       bottom: 0,
       left: 0,
-      width: `${editor * ratios.bottomSplit}%`,
+      width: editorShare(ratios.bottomSplit),
       height: `${ratios.bottom * 100}%`,
     },
     bottomRight: {
       bottom: 0,
-      left: `${editor * ratios.bottomSplit}%`,
-      width: `${editor * (1 - ratios.bottomSplit)}%`,
+      left: editorShare(ratios.bottomSplit),
+      width: editorShare(1 - ratios.bottomSplit),
       height: `${ratios.bottom * 100}%`,
     },
   };

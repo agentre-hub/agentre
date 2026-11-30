@@ -4,12 +4,18 @@ import { useTranslation } from "react-i18next";
 import { cn } from "@agentre-hub/agentre-ui";
 import {
   DIVIDER_LIMITS,
+  RIGHT_WIDTH_LIMITS,
+  fitRightWidth,
   useToolWindowLayout,
   type DividerId,
+  type RatioDividerId,
 } from "@/stores/tool-window-layout-store";
 
 /** 键盘每按一下改变的比例。 */
 const KEY_STEP = 0.02;
+
+/** 键盘每按一下改变的右侧列宽（px）。 */
+const KEY_STEP_PX = 16;
 
 const LABEL_KEYS: Record<DividerId, string> = {
   right: "toolWindows.dividers.right",
@@ -20,7 +26,8 @@ const LABEL_KEYS: Record<DividerId, string> = {
 
 /**
  * 分隔条把左右两块分开时是竖条（aria-orientation=vertical），上下分开时是横条。
- * 比例永远是「被调整的那一块」占容器的份额：右侧列宽、底部行高、右上高、底部左宽。
+ * 调的永远是「被调整的那一块」：右侧列的像素宽，底部行高、右上高、底部左宽占容器
+ * 的份额。
  */
 const VERTICAL: Record<DividerId, boolean> = {
   right: true,
@@ -30,10 +37,13 @@ const VERTICAL: Record<DividerId, boolean> = {
 };
 
 /** 指针位置 → 比例。 */
-function ratioAt(id: DividerId, rect: DOMRect, x: number, y: number): number {
+function ratioAt(
+  id: RatioDividerId,
+  rect: DOMRect,
+  x: number,
+  y: number,
+): number {
   switch (id) {
-    case "right":
-      return (rect.right - x) / rect.width;
     case "bottom":
       return (rect.bottom - y) / rect.height;
     case "rightSplit":
@@ -64,22 +74,30 @@ function keyDelta(id: DividerId, key: string): number {
 
 type Props = {
   id: DividerId;
-  /** 比例相对的容器（指针拖动时按它的矩形换算）。 */
+  /** 比例 / 列宽相对的容器（按它的矩形换算）；right 的是不含图标条的工具窗区域。 */
   containerRef: React.RefObject<HTMLElement | null>;
   className?: string;
 };
 
 /**
  * 槽位之间、编辑区与槽位之间的可拖分隔条（spec「槽位与默认」「无障碍」）：指针拖，
- * 或获得焦点后用 ⌃⇧方向键（也接受不带修饰键的方向键）调整；比例记进全局布局。
+ * 或获得焦点后用 ⌃⇧方向键（也接受不带修饰键的方向键）调整；结果记进全局布局。
+ * 右侧列放不下保存的宽度时，拖动与键盘都从实际画出来的宽度起算。
  */
 export function ToolWindowDivider({ id, containerRef, className }: Props) {
   const { t } = useTranslation();
-  const ratio = useToolWindowLayout((s) => s.ratios[id]);
-  const setRatio = useToolWindowLayout((s) => s.setRatio);
+  const value = useToolWindowLayout((s) =>
+    id === "right" ? s.rightWidth : s.ratios[id] * 100,
+  );
   const [dragging, setDragging] = React.useState(false);
   const vertical = VERTICAL[id];
-  const { min, max } = DIVIDER_LIMITS[id];
+  const { min, max } =
+    id === "right"
+      ? RIGHT_WIDTH_LIMITS
+      : {
+          min: DIVIDER_LIMITS[id].min * 100,
+          max: DIVIDER_LIMITS[id].max * 100,
+        };
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -88,7 +106,12 @@ export function ToolWindowDivider({ id, containerRef, className }: Props) {
     e.preventDefault();
     e.currentTarget.focus({ preventScroll: true });
     const onMove = (ev: PointerEvent) => {
-      setRatio(id, ratioAt(id, rect, ev.clientX, ev.clientY));
+      const s = useToolWindowLayout.getState();
+      if (id === "right") {
+        s.setRightWidth(fitRightWidth(rect.right - ev.clientX, rect.width));
+      } else {
+        s.setRatio(id, ratioAt(id, rect, ev.clientX, ev.clientY));
+      }
     };
     const onUp = () => {
       document.removeEventListener("pointermove", onMove);
@@ -111,7 +134,16 @@ export function ToolWindowDivider({ id, containerRef, className }: Props) {
     const delta = keyDelta(id, e.key);
     if (delta === 0) return;
     e.preventDefault();
-    setRatio(id, ratio + delta * KEY_STEP);
+    const s = useToolWindowLayout.getState();
+    if (id !== "right") {
+      s.setRatio(id, s.ratios[id] + delta * KEY_STEP);
+      return;
+    }
+    const area = containerRef.current?.getBoundingClientRect().width ?? 0;
+    const current = fitRightWidth(s.rightWidth, area);
+    const next = fitRightWidth(current + delta * KEY_STEP_PX, area);
+    // 已经到头、画面不会变时，不拿挤窄后的宽度覆盖用户保存的宽度。
+    if (next !== current) s.setRightWidth(next);
   };
 
   return (
@@ -120,9 +152,9 @@ export function ToolWindowDivider({ id, containerRef, className }: Props) {
       tabIndex={0}
       aria-orientation={vertical ? "vertical" : "horizontal"}
       aria-label={t(LABEL_KEYS[id])}
-      aria-valuemin={Math.round(min * 100)}
-      aria-valuemax={Math.round(max * 100)}
-      aria-valuenow={Math.round(ratio * 100)}
+      aria-valuemin={Math.round(min)}
+      aria-valuemax={Math.round(max)}
+      aria-valuenow={Math.round(value)}
       data-dragging={dragging || undefined}
       onPointerDown={onPointerDown}
       onKeyDown={onKeyDown}

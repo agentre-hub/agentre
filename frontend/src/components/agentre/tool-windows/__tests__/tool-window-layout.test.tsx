@@ -10,7 +10,7 @@ import {
 } from "@/stores/tool-window-layout-store";
 
 import { PanelShownContext } from "../../chat-panel/panel-shown";
-import { ToolWindowLayout, splitAreaBasis } from "../tool-window-layout";
+import { ToolWindowLayout, rightWidthCss } from "../tool-window-layout";
 import type { ToolWindowDefinition } from "../types";
 
 function windows(changesCount: number | null = 3): ToolWindowDefinition[] {
@@ -73,11 +73,15 @@ describe("ToolWindowLayout", () => {
   });
 
   describe("区域宽度", () => {
-    // happy-dom 不解析 calc()，DOM 上读不到这个值，只能按换算函数断言。
-    // 右侧比例与拖它的分隔条按同一个容器换算：图标条之外的工具窗区域。
-    it("Given 右侧比例 0.5, Then 右侧区域是图标条之外区域的一半；底部区域按编辑区列", () => {
-      expect(splitAreaBasis("right", 0.5)).toBe("calc(0.5 * (100% - 38px))");
-      expect(splitAreaBasis("bottom", 0.3)).toBe("30%");
+    // happy-dom 不解析 max() / min()，DOM 上读不到这个值，只能按换算函数断言；
+    // 它与 fitRightWidth 是同一个规则（真实列宽由实机验证核对）。
+    it("Given 列宽 300, Then 停靠列按整行算要扣掉图标条与对话下限，拖动高亮的容器不含图标条", () => {
+      expect(rightWidthCss(300, "row")).toBe(
+        "max(220px, min(300px, 100% - 398px))",
+      );
+      expect(rightWidthCss(300, "workArea")).toBe(
+        "max(220px, min(300px, 100% - 360px))",
+      );
     });
   });
 
