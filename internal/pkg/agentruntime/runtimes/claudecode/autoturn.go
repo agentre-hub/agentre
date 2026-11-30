@@ -75,14 +75,15 @@ func (r *Runtime) AutonomousTurns(sessionID int64) <-chan agentruntime.Autonomou
 			} else {
 				close(steerDone)
 			}
+			// 本轮占着 Session 活跃槽位:期间起的 user turn 收不到任何帧,子进程是忙而不是
+			// 卡死(见 claudeActive.outOfBand)。必须先标记再交出:consumer 一拿到这一轮,
+			// 会话就显示为在跑、用户就能插话,晚一步 Steer 会报「没有在跑的轮次」。
+			a.enterOutOfBand()
 			// 先把这一轮交给 consumer(它并发 drain evOut),随后 inline 翻译填 evOut。
 			// inline(非 goroutine)保证多个自主轮之间顺序处理、不重叠。
 			token := a.nextTurnToken(agentruntime.TurnKindAutonomous)
 			out <- agentruntime.AutonomousTurn{Events: evOut, Result: result, Trigger: at.Trigger, CompletedTask: completed, TurnToken: token}
 			stream := &ccChanStream{ch: at.Events, sidFn: func() string { return at.SessionID }}
-			// 本轮占着 Session 活跃槽位:期间起的 user turn 收不到任何帧,子进程是忙而不是
-			// 卡死(见 claudeActive.outOfBand)。
-			a.enterOutOfBand()
 			drainStream(stream, evOut, result, a)
 			a.leaveOutOfBand()
 			// 先退订、等投递 goroutine 收工,再 close(evOut) —— 否则它可能往已关闭的
@@ -140,14 +141,14 @@ func (r *Runtime) SubagentActivity(sessionID int64) <-chan agentruntime.Subagent
 		for sa := range src {
 			evOut := make(chan agentruntime.Event, 32)
 			result := &agentruntime.RunResult{ProviderSessionID: sa.SessionID}
+			// 与自主续轮同理:本轮占着 Session 活跃槽位,期间起的 user turn 收不到帧,所以也先
+			// 标记再交出。但它**不占主线** —— 主线空闲时用户新消息该起新一轮而不是插进子
+			// agent 的上下文,故走 enterSubagentActivity 而非 enterOutOfBand(见 mainThreadBusy)。
+			a.enterSubagentActivity()
 			// 先把这一轮活动交给 consumer(它并发 drain evOut),随后 inline 翻译填 evOut。
 			// inline(非 goroutine)保证多个活动轮之间顺序处理、不重叠。
 			out <- agentruntime.SubagentActivity{ToolCallID: sa.ToolUseID, Events: evOut, TurnToken: a.nextTurnToken(agentruntime.TurnKindSubagentActivity)}
 			stream := &ccChanStream{ch: sa.Events, sidFn: func() string { return sa.SessionID }}
-			// 与自主续轮同理:本轮占着 Session 活跃槽位,期间起的 user turn 收不到帧。
-			// 但它**不占主线** —— 主线空闲时用户新消息该起新一轮而不是插进子 agent
-			// 的上下文,故走 enterSubagentActivity 而非 enterOutOfBand(见 mainThreadBusy)。
-			a.enterSubagentActivity()
 			drainStream(stream, evOut, result, a)
 			a.leaveSubagentActivity()
 			close(evOut)
