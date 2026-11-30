@@ -105,13 +105,16 @@ func (a *Client) onDevice(ctx context.Context, in ProbeInput, call func(*relaype
 			return "", fmt.Errorf("device %s is offline", d.Label())
 		}
 		err = a.callOn(ctx, d, call)
-		if rpcCode(err) == rpcerror.CodeProviderMissing {
+		switch rpcCode(err) {
+		case rpcerror.CodeProviderMissing:
 			return "", &NotSyncedError{Device: d.Label()}
+		case rpcerror.CodeSyncVersionMismatch:
+			return "", a.ReachErr(err, d.Label(), "")
 		}
 		return d.Label(), err
 	}
 	var candidates, missing int
-	var lastErr error
+	var lastErr, versionErr error
 	for _, d := range devices {
 		if !d.Online || (d.Kind != "agentred" && d.Kind != "desktop") {
 			continue
@@ -123,6 +126,8 @@ func (a *Client) onDevice(ctx context.Context, in ProbeInput, call func(*relaype
 			return d.Label(), nil
 		case rpcCode(err) == rpcerror.CodeProviderMissing:
 			missing++
+		case rpcCode(err) == rpcerror.CodeSyncVersionMismatch:
+			versionErr = a.ReachErr(err, d.Label(), "")
 		case errors.Is(err, context.Canceled):
 			return "", err
 		default:
@@ -132,6 +137,8 @@ func (a *Client) onDevice(ctx context.Context, in ProbeInput, call func(*relaype
 	switch {
 	case candidates == 0:
 		return "", errors.New("no online device to run this on — start agentred or the desktop, or name a device with --device")
+	case versionErr != nil: // 稍后再试没有用，先说它
+		return "", versionErr
 	case lastErr != nil && missing == 0:
 		return "", lastErr
 	default:

@@ -50,6 +50,7 @@ func TestDomainCodes_GivenReleasedPeers_WhenTheyBranchOnTheNumber_ThenTheValuesN
 		{"CodeSessionProcessNotOwned", rpcerror.CodeSessionProcessNotOwned, -32080},
 
 		{"CodeProviderLeaseUnavailable", rpcerror.CodeProviderLeaseUnavailable, -32008},
+		{"CodeSyncVersionMismatch", rpcerror.CodeSyncVersionMismatch, -32009},
 	} {
 		require.Equalf(t, c.want, c.got, "%s 是过线的稳定值,改它就是协议破坏", c.name)
 	}

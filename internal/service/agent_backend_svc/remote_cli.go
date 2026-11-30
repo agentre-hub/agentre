@@ -99,7 +99,12 @@ func (s *agentBackendSvc) probeRemote(ctx context.Context, b *agent_backend_enti
 	latency := time.Since(start).Milliseconds()
 	if err != nil {
 		var msg string
+		versionErr := code.RemoteSyncVersionError(ctx, err)
 		switch {
+		case versionErr != nil:
+			logger.Ctx(ctx).Warn("remote cli.probe refused: agentred and the account server use different sync versions",
+				zap.Int64("deviceID", deviceID))
+			msg = versionErr.Error()
 		case errors.Is(err, ErrRemoteDeviceNotFound):
 			msg = i18n.NewError(ctx, code.RemoteDeviceNotFound).Error()
 		case errors.Is(err, ErrRemoteDialFailed):

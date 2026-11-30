@@ -84,7 +84,7 @@ func TestLLMDelete(t *testing.T) {
 	ctx, st, h := setupLLMTest(t)
 	_, err := h.Upsert(ctx, handlers.LLMUpsertParams{ProviderKey: testProviderKey, Name: "x", APIKey: "k"})
 	require.NoError(t, err)
-	require.NoError(t, st.ReplaceLLMProviders(map[string]state.LLMProviderMeta{"account-1": {Name: "acct"}}))
+	require.NoError(t, st.ReplaceLLMProviders(st.AccountConnection(), map[string]state.LLMProviderMeta{"account-1": {Name: "acct"}}))
 
 	res, err := h.Delete(ctx, handlers.LLMDeleteParams{ProviderKey: testProviderKey})
 	require.NoError(t, err)
@@ -102,7 +102,7 @@ func TestLLMList(t *testing.T) {
 	ctx, st, h := setupLLMTest(t)
 	_, err := h.Upsert(ctx, handlers.LLMUpsertParams{ProviderKey: testProviderKey, Name: "a", BaseURL: "u", APIKey: "fixture-test-key", Model: "claude-sonnet-4-6", UpdatedAt: 100})
 	require.NoError(t, err)
-	require.NoError(t, st.ReplaceLLMProviders(map[string]state.LLMProviderMeta{"another-uuid-key": {Name: "b", UpdatedAt: 200}}))
+	require.NoError(t, st.ReplaceLLMProviders(st.AccountConnection(), map[string]state.LLMProviderMeta{"another-uuid-key": {Name: "b", UpdatedAt: 200}}))
 	res, err := h.List(ctx)
 	require.NoError(t, err)
 	assert.Len(t, res.Providers, 2)

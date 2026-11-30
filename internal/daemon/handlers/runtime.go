@@ -99,6 +99,9 @@ type RuntimeDeps struct {
 	// new conversation from one it cannot see; only the latter is refused. nil =
 	// not checked.
 	ConversationExists func(ctx context.Context, conversationID string) (bool, error)
+	// AccountData tells whether data from the account snapshot may be used (the
+	// sync versions match) and since when. nil = always.
+	AccountData AccountDataPort
 	// RunLeases holds the provider leases a desktop attached to a run (in memory
 	// only) for as long as that session's process lives here — see
 	// holdRunLeases. nil = attached leases are ignored.
@@ -116,6 +119,16 @@ type RuntimeDeps struct {
 	// Ctl 是 Daemon 级的 agrctl 会话表(见 CtlSessions):runtime.run 在交给 backend 之前
 	// 把会话与它的归属登记进去,CLI 子进程拿到的会话级 token 才解得出来。nil = 不接 ctl。
 	Ctl *CtlSessions
+}
+
+// AccountDataPort is the account connection's sync version state
+// (*syncgate.Gate).
+type AccountDataPort interface {
+	// Epoch changes whenever account data obtained earlier stops being usable:
+	// another account connection, or a version pause starting or ending.
+	Epoch() uint64
+	// Refusal is the rpcerror.CodeSyncVersionMismatch error while paused, else nil.
+	Refusal() error
 }
 
 // RuntimeGenerationRegistry owns the cross-connection reservation for a Pi
@@ -500,12 +513,17 @@ func (h *RuntimeHandlers) cleanupConnectionPiGenerations() error {
 
 // attachRunLeases hands the leases a desktop attached to this run to the lease
 // cache and returns their release (nil when nothing was attached). Each lease
-// names the connection that attached it (attachedBy, the paired desktop's
+// names the connection that attached it (AttachedBy, the paired desktop's
 // fingerprint), so removing that pairing drops them wherever they are held.
-func (h *RuntimeHandlers) attachRunLeases(rid int64, attachedBy devicefp.Initiator, attached []*agentrewire.ProviderLease) func() {
+func (h *RuntimeHandlers) attachRunLeases(rid int64, attached []leases.Lease) func() {
 	if h.deps.RunLeases == nil || len(attached) == 0 {
 		return nil
 	}
+	return h.deps.RunLeases.Attach(strconv.FormatInt(rid, 10), attached)
+}
+
+// runLeasesFromProto converts the leases attached to a run request.
+func runLeasesFromProto(attachedBy devicefp.Initiator, attached []*agentrewire.ProviderLease) []leases.Lease {
 	converted := make([]leases.Lease, 0, len(attached))
 	for _, lease := range attached {
 		converted = append(converted, leases.Lease{
@@ -514,7 +532,7 @@ func (h *RuntimeHandlers) attachRunLeases(rid int64, attachedBy devicefp.Initiat
 			AttachedBy: string(attachedBy),
 		})
 	}
-	return h.deps.RunLeases.Attach(strconv.FormatInt(rid, 10), converted)
+	return converted
 }
 
 // attachedProviderMeta is the provider metadata a desktop attached with a lease
@@ -794,6 +812,11 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		return nil, err
 	}
 	applyTurnEngineProfile(&be, engineProfile)
+	attached := runLeasesFromProto(peerFingerprint(ctx), request.GetProviderLeases())
+	if err := h.refuseUnsuppliedAccountProvider(ctx, em.conversationID,
+		effectiveProviderKey(request.GetLlmProviderKey(), &be), attached); err != nil {
+		return nil, err
+	}
 	// 本轮有效思考力度作为**独立 run 参数**过线(规格决策 4):浏览器发的是空壳
 	// 引擎配置,塞进负载里那条路上恒为空。非空即胜过负载上那一格,合成结果落在**本轮
 	// backend 副本**上(决策 3),下游 launchIdentity 与各 runtime 的 session 构造
@@ -815,7 +838,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	// 开起来就跟着这条会话在本机的进程走(见 holdRunLeases),没开起来就当场丢掉。放在
 	// 「会话正在跑」的拒绝之后:被拒的那次不能顶掉在跑那一轮的租约。先登记再起 fanout,
 	// 收尾才一定拿得到它。
-	if releaseLeases := h.attachRunLeases(em.rid, peerFingerprint(ctx), request.GetProviderLeases()); releaseLeases != nil {
+	if releaseLeases := h.attachRunLeases(em.rid, attached); releaseLeases != nil {
 		token := h.holdRunLeases(em.rid, releaseLeases)
 		defer func() {
 			if err != nil {
@@ -998,7 +1021,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	leaseToken := h.claimRunLeases(em.rid)
 	go func() {
 		defer h.endTurnLeases(em.rid, leaseToken)
-		h.fanout(em, owner, events, result, scribe, &turnOrigin{rt: rt, req: req})
+		h.fanout(em, owner, events, result, scribe, &turnOrigin{rt: rt, req: req, engineProfile: engineProfile})
 	}()
 	return ack, nil
 }
@@ -1437,6 +1460,8 @@ type turnOrigin struct {
 	rt     agentruntime.Runtime
 	req    agentruntime.RunRequest
 	replay bool
+	// engineProfile 是 req 里的设置按哪份账号配置来的。
+	engineProfile turnEngineProfile
 }
 
 func (o *turnOrigin) eventMethod() string {
@@ -1471,6 +1496,12 @@ type steerReplay struct {
 // (succeed),续跑那一轮开起来的途中到达的 abort 记在它身上。
 func (h *RuntimeHandlers) replayLeftoverSteers(em *sessionEmitter, origin *turnOrigin, owner *runtimeSession, result *agentruntime.RunResult, frame wire.RunResultDoneFrame) ([]agentruntime.ConsumedSteer, *steerReplay) {
 	if origin == nil || frame.StopErrMsg != "" {
+		return nil, nil
+	}
+	if h.accountDataGone(origin.engineProfile) {
+		// 续跑会拿已经不能再用的账号配置开新的一轮:插话留在 backend 里,等下一轮带上。
+		logger.Ctx(em.ctx).Warn("handlers.RuntimeHandlers.replayLeftoverSteers: account data is no longer usable; leftover steers wait for the next turn",
+			zap.String("conversationId", em.conversationID))
 		return nil, nil
 	}
 	stop, ok := liveTurnStops.succeed(em.rid, owner.stop)
@@ -1535,7 +1566,7 @@ func (h *RuntimeHandlers) openSteerReplay(em *sessionEmitter, origin *turnOrigin
 		zap.String("peerFingerprint", string(em.peer)),
 		zap.Int("steerCount", len(steers)))
 	replay := &steerReplay{
-		origin: &turnOrigin{rt: origin.rt, req: req, replay: true},
+		origin: &turnOrigin{rt: origin.rt, req: req, replay: true, engineProfile: origin.engineProfile},
 		owner:  newTurnOwner(agent_backend_entity.BackendType(req.Backend.Type), stop),
 		events: events,
 		result: nextResult,
@@ -2371,6 +2402,15 @@ func (h *RuntimeHandlers) resolveSession(sid int64) (agentruntime.Runtime, error
 	return rt, nil
 }
 
+// effectiveProviderKey 是本轮要用的供应商：会话级的优先，否则是引擎配置绑定的；空 = CLI
+// 自身登录态。
+func effectiveProviderKey(wireProviderKey string, be *agent_backend_entity.AgentBackend) string {
+	if key := strings.TrimSpace(wireProviderKey); key != "" || be == nil {
+		return key
+	}
+	return be.LLMProviderKey
+}
+
 // resolveTarget 解析本轮执行目标（provider + 执行侧配置），决策 9/11。
 //
 // wireProviderKey / wireModelKey 是桌面端透传的 effective target（会话
@@ -2386,10 +2426,7 @@ func (h *RuntimeHandlers) resolveSession(sid int64) (agentruntime.Runtime, error
 func (h *RuntimeHandlers) resolveTarget(
 	ctx context.Context, wireProviderKey, wireModelKey string, be *agent_backend_entity.AgentBackend,
 ) (*llm_provider_entity.LLMProvider, *agentruntime.EffectiveLLMConfig, string, error) {
-	effectiveKey := strings.TrimSpace(wireProviderKey)
-	if effectiveKey == "" && be != nil {
-		effectiveKey = be.LLMProviderKey
-	}
+	effectiveKey := effectiveProviderKey(wireProviderKey, be)
 	// wire 的 model key 是桌面端按 sessionModelKeyFor 解析好的结果：会话钉了 provider 时
 	// 用会话 ModelKey（空 = provider-default），未钉（inherit-agent）时桌面端已回落
 	// backend 固定模型透传过来。会话是否钉住只有桌面端知道，daemon 不得再自行派生
@@ -2407,9 +2444,8 @@ func (h *RuntimeHandlers) resolveTarget(
 		return nil, nil, "", nil
 	}
 	pv, err := h.deps.Lookup.FindByKey(ctx, effectiveKey)
-	if errors.Is(err, rpcerror.ErrProviderLeaseUnavailable) {
-		// 供应商在,只是拿不到它的 key:不降级、不回退到别的供应商,原样报给发起方。
-		return nil, nil, "", rpcerror.ErrProviderLeaseUnavailable
+	if refusal := providerKeyRefusal(err); refusal != nil {
+		return nil, nil, "", refusal
 	}
 	if err == nil && pv != nil && pv.IsActive() {
 		eff, merr := h.resolveEffectiveModel(ctx, pv, modelKey)
@@ -2429,8 +2465,8 @@ func (h *RuntimeHandlers) resolveTarget(
 	providerFallbackKey := effectiveKey
 	if be != nil && be.LLMProviderKey != "" && effectiveKey != be.LLMProviderKey {
 		bpv, berr := h.deps.Lookup.FindByKey(ctx, be.LLMProviderKey)
-		if errors.Is(berr, rpcerror.ErrProviderLeaseUnavailable) {
-			return nil, nil, "", rpcerror.ErrProviderLeaseUnavailable
+		if refusal := providerKeyRefusal(berr); refusal != nil {
+			return nil, nil, "", refusal
 		}
 		if berr != nil {
 			return nil, nil, "", &rpcerror.Error{

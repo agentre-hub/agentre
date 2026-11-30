@@ -81,6 +81,8 @@ var zhCN = map[int]string{
 	DispatchDeviceReasonLine:        "%s：%s",
 
 	ChatRemoteProviderLeaseUnavailable: "凭据租约过期，账号服务器连不上",
+	ChatRemoteSyncVersionMismatch:      "agentred 与 server 版本不一致：server 使用 %s，agentred 使用 %s。两端需要使用同一版本。",
+	ChatRemoteSyncVersionMissing:       "agentred 与 server 版本不一致：server 没有报告版本，agentred 使用 %s。两端需要使用同一版本。",
 
 	DispatchReasonOffline:             "离线 · 上次在线 %s",
 	DispatchReasonOfflineNever:        "离线",

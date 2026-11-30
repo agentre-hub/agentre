@@ -119,8 +119,9 @@ func (h *LLMHandlers) Delete(_ context.Context, p LLMDeleteParams) (OK, error) {
 // masked key tail, account ones with metadata only. Raw keys are never returned.
 func (h *LLMHandlers) List(_ context.Context) (LLMListResult, error) {
 	snap := h.st.Snapshot()
-	out := make([]LLMProviderRow, 0, len(snap.LLMProviders)+len(snap.LocalLLMProviders))
-	for key, m := range snap.LLMProviders {
+	account := snap.AccountProviders()
+	out := make([]LLMProviderRow, 0, len(account)+len(snap.LocalLLMProviders))
+	for key, m := range account {
 		if _, local := snap.LocalLLMProviders[key]; local {
 			continue
 		}

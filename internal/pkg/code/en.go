@@ -81,6 +81,8 @@ var enUS = map[int]string{
 	DispatchDeviceReasonLine:        "%s: %s",
 
 	ChatRemoteProviderLeaseUnavailable: "The credential lease has expired and the account server cannot be reached",
+	ChatRemoteSyncVersionMismatch:      "agentred and the server use different versions: the server uses %s, agentred uses %s. Both sides must use the same version.",
+	ChatRemoteSyncVersionMissing:       "agentred and the server use different versions: the server did not report one, agentred uses %s. Both sides must use the same version.",
 
 	DispatchReasonOffline:             "Offline · last seen %s",
 	DispatchReasonOfflineNever:        "Offline",

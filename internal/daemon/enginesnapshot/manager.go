@@ -7,15 +7,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agentre-hub/agentre/internal/daemon/state"
+	"github.com/agentre-hub/agentre/internal/daemon/syncgate"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/devicefacts"
 	"github.com/agentre-hub/agentre/internal/pkg/cagoenvelope"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -38,9 +39,16 @@ type Options struct {
 	AccessToken func() string
 	HTTPClient  HTTPDoer
 	Logf        func(format string, args ...any)
+	// Gate is the sync-contract version state shared with the lease manager and
+	// the device facts report; nil gives this manager one of its own.
+	Gate *syncgate.Gate
 	// OnApplied runs after every successfully applied snapshot (the account's
 	// engines may have changed, so device facts re-check). Nil means no-op.
 	OnApplied func()
+	// OnRecovered runs instead of OnApplied when applying the snapshot ended a
+	// version pause: whatever was held back meanwhile has to be caught up. Nil
+	// falls back to OnApplied.
+	OnRecovered func()
 }
 
 // Manager owns the latest successful account snapshot. Provider metadata is
@@ -54,13 +62,18 @@ type Manager struct {
 	accessToken func() string
 	httpClient  HTTPDoer
 	logf        func(format string, args ...any)
+	gate        *syncgate.Gate
 	onApplied   func()
+	onRecovered func()
 
 	pullMu sync.Mutex
-	mu     sync.RWMutex
-	ready  bool
-	// account 是**这份快照属于哪个账号**(state.AccountKey)。state 的账号变了(重新认领)或登出之后,
-	// 快照里的任何东西都不再交出去 —— 上一账号的配置与凭证不能漏到新账号里。
+	// rechecks 数已经开始的版本核对:排队期间别人已经核对过的,不再各核对一次。
+	rechecks atomic.Uint64
+	mu       sync.RWMutex
+	// epoch 是**这份快照属于哪一段**(见 syncgate.Gate.Current;0 = 还没有快照)。换了账号
+	// 连接、登出或版本不一致之后,快照里的任何东西都不再交出去,直到重新拉到一份。
+	epoch uint64
+	// account 是这份快照属于哪个账号(state.AccountKey),只用来决定最后副本能不能留下。
 	account string
 	// paths 是这台设备按运行时类型的 CLI 路径覆盖。
 	paths map[string]string
@@ -100,9 +113,18 @@ func New(opts Options) *Manager {
 	if logf == nil {
 		logf = log.Printf
 	}
+	gate := opts.Gate
+	if gate == nil {
+		var connection func() state.AccountConnection
+		if opts.State != nil {
+			connection = opts.State.AccountConnection
+		}
+		gate = syncgate.New(connection)
+	}
 	return &Manager{
 		state: opts.State, serverURL: opts.ServerURL, accessToken: opts.AccessToken,
-		httpClient: client, logf: logf, onApplied: opts.OnApplied, paths: map[string]string{},
+		httpClient: client, logf: logf, gate: gate,
+		onApplied: opts.OnApplied, onRecovered: opts.OnRecovered, paths: map[string]string{},
 		profiles: map[string]Profile{}, removed: map[string]Profile{},
 	}
 }
@@ -110,17 +132,40 @@ func New(opts Options) *Manager {
 // Pull fetches and atomically applies one complete snapshot. Any fetch, decode,
 // validation, or persistence failure leaves provider metadata, CLI paths and
 // engine profiles at the previous successful version.
+//
+// While the account connection is paused for a version mismatch, a pull asks
+// healthz first and pulls only when the versions are equal again; applying that
+// snapshot is what ends the pause. Callers queued behind a recheck that started
+// after they arrived take its outcome instead of asking again.
 func (m *Manager) Pull(ctx context.Context) error {
+	return m.pull(ctx, m.rechecks.Load())
+}
+
+func (m *Manager) pull(ctx context.Context, arrived uint64) error {
 	m.pullMu.Lock()
 	defer m.pullMu.Unlock()
 	if m.state == nil || !m.state.IsLoggedIn() {
 		return errors.New("engine snapshot unavailable: daemon is not logged in")
 	}
-	// 先认账号、再取地址与凭据,落地之前再认一次:中途换了账号,这份应答就不知道属于谁。
-	account := m.state.AccountKey()
+	// 先认账号连接、再取地址与凭据,落地那一刻再认一次(gate.Commit):中途换了账号,这份
+	// 应答就不知道属于谁。
+	request, paused := m.gate.Begin()
+	connection, account := m.state.AccountConnection(), m.state.AccountKey()
 	baseURL, token := m.credentials()
 	if baseURL == "" || token == "" {
 		return errors.New("engine snapshot unavailable: account endpoint or credential missing")
+	}
+	if paused != nil {
+		if m.rechecks.Load() != arrived {
+			return paused
+		}
+		m.rechecks.Add(1)
+		var err error
+		if request, err = m.gate.Recheck(ctx, request, func(ctx context.Context) error {
+			return syncgate.CheckServer(ctx, m.httpClient, baseURL)
+		}); err != nil {
+			return fmt.Errorf("recheck sync version: %w", err)
+		}
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, appendEndpoint(baseURL, syncwire.PathEngineSnapshot), nil)
@@ -128,20 +173,15 @@ func (m *Manager) Pull(ctx context.Context) error {
 		return fmt.Errorf("build engine snapshot request: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := m.httpClient.Do(req)
+	resp, err := m.gate.Do(m.httpClient, request, req, maxResponseBytes)
 	if err != nil {
 		return fmt.Errorf("engine snapshot request: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	payload, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
-	if err != nil {
-		return fmt.Errorf("read engine snapshot response: %w", err)
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return fmt.Errorf("engine snapshot endpoint returned %s", resp.Status)
 	}
 	var snapshot syncwire.EngineSnapshot
-	if err := cagoenvelope.Decode(payload, &snapshot); err != nil {
+	if err := cagoenvelope.Decode(resp.Body, &snapshot); err != nil {
 		return fmt.Errorf("parse engine snapshot response: %w", err)
 	}
 
@@ -181,13 +221,29 @@ func (m *Manager) Pull(ctx context.Context) error {
 		}
 	}
 
-	if account == "" || m.state.AccountKey() != account {
-		return errors.New("engine snapshot dropped: the daemon's account changed during the request")
+	recovered, err := m.gate.Commit(ctx, request, func(epoch uint64) error {
+		if err := m.state.ReplaceLLMProviders(connection, providers); err != nil {
+			return fmt.Errorf("persist: %w", err)
+		}
+		m.replace(epoch, account, paths, profiles)
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("apply engine snapshot: %w", err)
 	}
-	if err := m.state.ReplaceLLMProviders(providers); err != nil {
-		return fmt.Errorf("persist engine snapshot: %w", err)
+	switch {
+	case recovered && m.onRecovered != nil:
+		m.onRecovered()
+	case m.onApplied != nil:
+		m.onApplied()
 	}
+	return nil
+}
+
+// replace 换上一份新快照,并留下仍属同一账号、却已不在快照里的配置的最后副本。
+func (m *Manager) replace(epoch uint64, account string, paths map[string]string, profiles map[string]Profile) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	// 账号换了就换一整套:上一账号的现有配置与最后副本都不能留给这一份快照。
 	previousProfiles, removed := m.profiles, m.removed
 	if account != m.account {
@@ -205,12 +261,7 @@ func (m *Manager) Pull(ctx context.Context) error {
 	m.profiles = profiles
 	m.removed = removed
 	m.account = account
-	m.ready = true
-	m.mu.Unlock()
-	if m.onApplied != nil {
-		m.onApplied()
-	}
-	return nil
+	m.epoch = epoch
 }
 
 func optionalInt(v int) *int64 {
@@ -225,9 +276,10 @@ func optionalInt(v int) *int64 {
 // The boolean is false until a claimed daemon has applied its first snapshot;
 // after that, a missing runtime authoritatively means PATH and returns ("", true).
 func (m *Manager) ResolveCLIPath(runtimeType string) (string, bool) {
+	epoch, usable := m.usableEpoch()
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if !m.ready || !m.currentAccountLocked() {
+	if !usable || m.epoch != epoch {
 		return "", false
 	}
 	return m.paths[strings.TrimSpace(runtimeType)], true
@@ -248,9 +300,10 @@ func (m *Manager) ResolveEngineProfile(syncID string) (Profile, bool) {
 	if key == "" {
 		return Profile{}, false
 	}
+	epoch, usable := m.usableEpoch()
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if !m.currentAccountLocked() {
+	if !usable || m.epoch != epoch {
 		return Profile{}, false
 	}
 	p, ok := m.profiles[key]
@@ -270,9 +323,10 @@ func (m *Manager) ResolvePinnedEngineProfile(syncID string) (Profile, bool) {
 	if key == "" {
 		return Profile{}, false
 	}
+	epoch, usable := m.usableEpoch()
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if !m.currentAccountLocked() {
+	if !usable || m.epoch != epoch {
 		return Profile{}, false
 	}
 	p, ok := m.profiles[key]
@@ -286,23 +340,25 @@ func (m *Manager) ResolvePinnedEngineProfile(syncID string) (Profile, bool) {
 	return p, true
 }
 
-// currentAccountLocked 报这份快照是否还属于 daemon 此刻的账号。登出、重新认领到别的
-// 账号之后,内存里的旧快照一律不再作数 —— 下一份成功快照落地才恢复。调用方持 m.mu。
-func (m *Manager) currentAccountLocked() bool {
-	if !m.ready || m.state == nil {
-		return false
+// usableEpoch 交回此刻能用的是哪一段的快照。没登录、或账号连接因版本不一致暂停时没有
+// 能用的;换账号、重新登录、暂停过之后段号都变了,内存里的旧快照一律不再作数,下一份成功
+// 快照落地才恢复。要在拿 m.mu 之前问:Commit 是先拿 gate 的锁、再拿 m.mu。
+func (m *Manager) usableEpoch() (uint64, bool) {
+	if m.state == nil || !m.state.IsLoggedIn() {
+		return 0, false
 	}
-	account := m.state.AccountKey()
-	return account != "" && account == m.account
+	epoch, paused := m.gate.Current()
+	return epoch, paused == nil
 }
 
 // Engines lists the account engine profiles that carry device facts — ACP,
 // Hermes and OpenClaw — keyed by the profile's sync ID and sorted by it. The
 // profile's own type decides; empty before the first successful snapshot.
 func (m *Manager) Engines() []devicefacts.Engine {
+	epoch, usable := m.usableEpoch()
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if !m.currentAccountLocked() {
+	if !usable || m.epoch != epoch {
 		return nil
 	}
 	out := make([]devicefacts.Engine, 0, len(m.profiles))
@@ -333,9 +389,16 @@ func cloneBackendConfig(cfg syncwire.AgentBackendConfig) syncwire.AgentBackendCo
 }
 
 // PullAsync isolates a trigger failure from relay handling and running rounds.
+// Triggers that arrive while the connection is paused share one recheck (see Pull).
 func (m *Manager) PullAsync(ctx context.Context, cause string) {
+	arrived := m.rechecks.Load()
 	go func() {
-		if err := m.Pull(ctx); err != nil && ctx.Err() == nil {
+		err := m.pull(ctx, arrived)
+		var mismatch *syncwire.VersionMismatchError
+		if errors.As(err, &mismatch) {
+			return // 开始暂停与版本变化由 syncgate 各记一次,不按每次触发重复记。
+		}
+		if err != nil && ctx.Err() == nil {
 			m.logf("enginesnapshot.Manager.Pull: pull failed; keeping previous snapshot cause=%s err=%v", cause, err)
 		}
 	}()

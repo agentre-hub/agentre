@@ -460,6 +460,17 @@ export const ErrCodeAccountServerUnreachable = -32007;
  */
 export const ErrCodeProviderLeaseUnavailable = -32008;
 
+/**
+ * CodeSyncVersionMismatch is returned by an agentred whose sync contract
+ * version differs from the account server's. It then uses neither the
+ * account snapshot nor account leases, so it refuses a turn that names only
+ * an account engine profile, and a turn, provider test or model discovery
+ * that needs an account provider's key. Distinct from
+ * CodeProviderLeaseUnavailable: retrying succeeds only after both sides run
+ * the same version. Details carries both versions (see SyncVersions).
+ */
+export const ErrCodeSyncVersionMismatch = -32009;
+
 export const ErrCodeMethodNotFound = -32601;
 
 export const ErrCodeInvalidParams = -32602;

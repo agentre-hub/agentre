@@ -17,7 +17,11 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/identity"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
+
+// healthyServer 是与本机同步契约版本相同的 server 的 healthz 应答。
+const healthyServer = `{"code":0,"msg":"ok","data":{"status":"ok","sync_version":"` + syncwire.ContractVersion + `"}}`
 
 func TestLoginCompletesDeviceFlowAndPersistsOpaqueAccountState(t *testing.T) {
 	dir := t.TempDir()
@@ -30,6 +34,8 @@ func TestLoginCompletesDeviceFlowAndPersistsOpaqueAccountState(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/v1/healthz":
+			_, _ = io.WriteString(w, healthyServer)
 		case "/v1/oauth/device/authorize":
 			assert.Equal(t, http.MethodPost, r.Method)
 			var body map[string]any
@@ -128,6 +134,8 @@ func TestLogin_GivenEngineSnapshotFailure_WhenLoginSucceeds_ThenKeepsPreviousPro
 		status := http.StatusOK
 		body := ""
 		switch r.URL.Path {
+		case "/v1/healthz":
+			body = healthyServer
 		case "/v1/oauth/device/authorize":
 			body = `{"device_code":"code-1","user_code":"ABCD","verification_uri":"https://verify.example/device","verification_uri_complete":"https://verify.example/device?user_code=ABCD","interval":1,"expires_in":60}`
 		case "/v1/oauth/device/token":
@@ -170,6 +178,10 @@ func TestGivenInjectedBuildIdentityWhenLoginAuthorizesThenRegistersSameIdentity(
 	t.Setenv("AGENTRED_DATA_DIR", dir)
 	var registeredVersion string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/healthz" {
+			_, _ = io.WriteString(w, healthyServer)
+			return
+		}
 		require.Equal(t, "/v1/oauth/device/authorize", r.URL.Path)
 		var body map[string]any
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
@@ -289,6 +301,8 @@ func TestLogin_GivenTheAccountServerCannotIdentifyTheAccount_WhenLoginFinishes_T
 				status := http.StatusOK
 				body := ""
 				switch r.URL.Path {
+				case "/v1/healthz":
+					body = healthyServer
 				case "/v1/oauth/device/authorize":
 					body = `{"device_code":"code-1","user_code":"ABCD","verification_uri":"https://verify.example/device","verification_uri_complete":"https://verify.example/device?user_code=ABCD","interval":1,"expires_in":60}`
 				case "/v1/oauth/device/token":

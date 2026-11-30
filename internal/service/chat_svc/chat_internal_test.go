@@ -1185,6 +1185,34 @@ func TestMapTurnError_RemoteEngineProfileUnavailable(t *testing.T) {
 	}
 }
 
+// Given 远端 agentred 报与 server 的同步版本不一致,When 这一轮失败,Then 用户看到两端的版本与
+// 「两端需要使用同一版本」,不是「凭据租约过期」「没有引擎配置」,也不判断该升级哪一端。
+func TestMapTurnError_RemoteSyncVersionMismatch(t *testing.T) {
+	svc := &chatSvc{}
+	for name, tc := range map[string]struct {
+		src  error
+		code int
+		want string
+	}{
+		"both versions": {
+			fmt.Errorf("runtime.run: %w", rpcerror.SyncVersionMismatch("0.2.0", "0.1.0")), code.ChatRemoteSyncVersionMismatch,
+			"agentred 与 server 版本不一致：server 使用 0.2.0，agentred 使用 0.1.0。两端需要使用同一版本。",
+		},
+		"the server reported none": {
+			rpcerror.SyncVersionMismatch("", "0.1.0"), code.ChatRemoteSyncVersionMissing,
+			"agentred 与 server 版本不一致：server 没有报告版本，agentred 使用 0.1.0。两端需要使用同一版本。",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := svc.mapTurnError(context.Background(), nil, &agent_backend_entity.AgentBackend{}, tc.src)
+			var httpErr *httputils.Error
+			require.ErrorAs(t, err, &httpErr)
+			assert.Equal(t, tc.code, httpErr.Code)
+			assert.Equal(t, tc.want, err.Error())
+		})
+	}
+}
+
 // TestSelectRunner_LocalReturnsRegistry verifies local backend → agentruntime.For.
 func TestSelectRunner_LocalReturnsRegistry(t *testing.T) {
 	svc := &chatSvc{}

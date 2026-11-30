@@ -164,6 +164,9 @@ func (s *chatSvc) mapTurnError(ctx context.Context, sess *chat_entity.Session, b
 		(rpcCodeOf(src) == rpcerror.CodeRuntimeEngineProfileUnavailable) {
 		return i18n.NewError(ctx, code.ChatRemoteEngineProfileUnavailable)
 	}
+	if mapped := code.RemoteSyncVersionError(ctx, src); mapped != nil {
+		return mapped
+	}
 	var rpcErr *rpcerror.Error
 	if errors.As(src, &rpcErr) && rpcErr.Code == rpcerror.CodeProviderLeaseUnavailable {
 		return i18n.NewError(ctx, code.ChatRemoteProviderLeaseUnavailable)

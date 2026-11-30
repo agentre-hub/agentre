@@ -129,10 +129,31 @@ func (s *State) IsLoggedIn() bool {
 func (s *State) AccountKey() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
+	return s.accountKeyLocked()
+}
+
+func (s *State) accountKeyLocked() string {
 	if s.AccountID == "" {
 		return ""
 	}
 	return s.AccountServerURL + "\n" + s.AccountID
+}
+
+// AccountConnection 交回此刻的账号连接(见类型注释)。刷新凭据不换连接。
+func (s *State) AccountConnection() AccountConnection {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.accountConnectionLocked()
+}
+
+func (s *State) accountConnectionLocked() AccountConnection {
+	return AccountConnection{key: s.accountKeyLocked(), logins: s.logins}
+}
+
+// GateAccountProviders 装上「账号供应商元数据此刻能不能用」的判断。判断为否时,之后的
+// Snapshot 一律查不到账号供应商(内存与盘上的内容都不动),本机添加的不受影响。
+func (s *State) GateAccountProviders(usable func() bool) {
+	s.Mutate(func(st *State) { st.accountDataUsable = usable })
 }
 
 // Login records the opaque account identity and the refreshable credential
@@ -141,6 +162,7 @@ func (s *State) Login(accountID string, credential AccountCredential) {
 	s.Mutate(func(st *State) {
 		st.AccountID = accountID
 		st.Credential = credential
+		st.logins++
 	})
 }
 
@@ -170,6 +192,10 @@ func (s *State) Logout() {
 			// 锁必须是同一个指针：Mutate 正持着它，换掉就解不开了。
 			mu:  st.mu,
 			dir: st.dir,
+			// 这两个归这个进程,不随账号走:登录次数继续往上数,判断账号数据能不能用的
+			// 那一个由 daemon 只装一次。
+			logins:            st.logins,
+			accountDataUsable: st.accountDataUsable,
 		}
 		if kept.PairedPeers == nil {
 			kept.PairedPeers = map[string]PairedPeer{}
@@ -234,6 +260,7 @@ func (s *State) AdoptLoginFromDisk() (bool, error) {
 		st.AccountID = onDisk.AccountID
 		st.AccountServerURL = onDisk.AccountServerURL
 		st.Credential = onDisk.Credential
+		st.logins++
 		adopted = true
 	})
 	return adopted, nil
@@ -243,9 +270,16 @@ func (s *State) AdoptLoginFromDisk() (bool, error) {
 // value's internal mutex is nil; calling Mutate or Save on a snapshot will
 // panic by design (snapshots are read-only).
 func (s *State) Snapshot() State {
+	// 先问能不能用再拿锁:判断那一侧会反过来读 state。
+	s.mu.RLock()
+	usable := s.accountDataUsable
+	s.mu.RUnlock()
+	hidden := usable != nil && !usable()
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := *s
+	out.accountProvidersHidden = hidden
 	// Drop the lock pointer on the copy so the snapshot cannot share the
 	// live state's mutex. Snapshots are strictly read-only data bags.
 	out.mu = nil
@@ -430,17 +464,26 @@ func (s State) LookupProvider(key string) (ProviderEntry, bool) {
 	if local, ok := s.LocalLLMProviders[key]; ok {
 		return ProviderEntry{LLMProviderMeta: local.LLMProviderMeta, APIKey: local.APIKey, Local: true}, true
 	}
-	if meta, ok := s.LLMProviders[key]; ok {
+	if meta, ok := s.AccountProviders()[key]; ok {
 		return ProviderEntry{LLMProviderMeta: meta}, true
 	}
 	return ProviderEntry{}, false
+}
+
+// AccountProviders 是此刻能用的账号供应商元数据;账号数据暂停时为空(见
+// GateAccountProviders)。只读快照上调用,读账号供应商都走它。
+func (s State) AccountProviders() map[string]LLMProviderMeta {
+	if s.accountProvidersHidden {
+		return nil
+	}
+	return s.LLMProviders
 }
 
 // ProviderCatalog 是这台 agentred 知道的全部供应商元数据(本机添加的与账号快照里的,
 // 同 key 时本机的优先)。不带任何 key。只读快照上调用。
 func (s State) ProviderCatalog() map[string]LLMProviderMeta {
 	out := make(map[string]LLMProviderMeta, len(s.LLMProviders)+len(s.LocalLLMProviders))
-	for key, meta := range s.LLMProviders {
+	for key, meta := range s.AccountProviders() {
 		out[key] = meta
 	}
 	for key, local := range s.LocalLLMProviders {
@@ -485,15 +528,23 @@ func cloneStrings(in map[string]string) map[string]string {
 	return out
 }
 
+// ErrAccountChanged 是要写的账号数据不属于此刻的账号连接。
+var ErrAccountChanged = errors.New("state: the account connection changed")
+
 // ReplaceLLMProviders atomically replaces the complete account provider
 // metadata in memory and on disk; LocalLLMProviders are never touched. If persistence fails, the live map is left untouched.
-func (s *State) ReplaceLLMProviders(providers map[string]LLMProviderMeta) error {
+// connection is the account connection the metadata was fetched for; the write
+// fails with ErrAccountChanged when that is no longer the current one.
+func (s *State) ReplaceLLMProviders(connection AccountConnection, providers map[string]LLMProviderMeta) error {
 	if s.dir == "" {
 		return errors.New("state: dir not bound; load via Load(dir) first")
 	}
 	replacement := cloneLLMProviders(providers)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.accountConnectionLocked() != connection {
+		return ErrAccountChanged
+	}
 
 	next := *s
 	next.LLMProviders = replacement

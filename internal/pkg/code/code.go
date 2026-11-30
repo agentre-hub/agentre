@@ -131,6 +131,8 @@ const (
 // 凭据租约 12090~(同一份 spec「凭据 › agentred：按需租用」)。
 const (
 	ChatRemoteProviderLeaseUnavailable = iota + 12090 // 远端 agentred 拿不到供应商的凭据租约(过期且连不上账号服务器)
+	ChatRemoteSyncVersionMismatch                     // 远端 agentred 与账号 server 的同步版本不一致，带两端版本
+	ChatRemoteSyncVersionMissing                      // 同上，但 server 没有报告版本，只带 agentred 的
 )
 
 // 派发原因 12100~（同一份 spec「派发规则」）：「无处可跑」报错里每台设备那一行的原因正文，

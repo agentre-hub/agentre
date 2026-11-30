@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/daemon/state"
+	"github.com/agentre-hub/agentre/internal/daemon/syncgate"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
@@ -446,4 +447,141 @@ func TestManager_GivenLeasesAttachedByTwoDesktops_WhenOneIsUnpaired_ThenOnlyItsK
 	releaseB()
 
 	m.RevokeAttachedBy("") // 没有身份的租约(账号签发的)不按空身份成批丢
+}
+
+// 只有 426 加 30506 才是版本不一致；反代自己的 426 仍按「拿不到租约」报，也不暂停。
+func TestManager_GivenA426_ThenOnlyTheVersionRefusalReportsTheVersions(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body     string
+		mismatch bool
+	}{
+		"version refusal": {`{"code":30506,"data":{"server_version":"0.2.0"}}`, true},
+		"a proxy's 426":   {`<html></html>`, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				assert.Equal(t, syncwire.ContractVersion, r.Header.Get(syncwire.HeaderContractVersion))
+				w.WriteHeader(http.StatusUpgradeRequired)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(server.Close)
+			m := New(Options{ServerURL: func() string { return server.URL }, AccessToken: func() string { return testToken }, HTTPClient: server.Client()})
+			for range 2 {
+				_, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+				_, _, isMismatch := rpcerror.SyncVersions(err)
+				assert.Equal(t, tc.mismatch, isMismatch)
+				assert.Equal(t, !tc.mismatch, errors.Is(err, rpcerror.ErrProviderLeaseUnavailable))
+			}
+			want := int32(2)
+			if tc.mismatch {
+				want = 1 // 暂停之后不再申请
+			}
+			assert.Equal(t, want, requests.Load())
+		})
+	}
+}
+
+// Given 一份还没到期、但该续租的租约，When 续租期间别的请求发现版本不一致（续租本身只是连不
+// 上），Then 不能照旧用旧租约顶上。
+func TestManager_GivenAPauseDuringAFailedRenewal_ThenTheOldLeaseIsNotServed(t *testing.T) {
+	clock := newClock()
+	ls := newLeaseServer(t, clock)
+	gate := syncgate.New(nil)
+	inner := HTTPDoer(ls.server.Client())
+	var during func()
+	m := New(Options{
+		ServerURL: func() string { return ls.server.URL }, AccessToken: func() string { return testToken }, Now: clock.Now, Gate: gate,
+		HTTPClient: doerFunc(func(r *http.Request) (*http.Response, error) {
+			if during != nil {
+				during()
+				return nil, errors.New("connection reset")
+			}
+			return inner.Do(r)
+		}),
+	})
+	_, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+	require.NoError(t, err)
+	clock.Advance(25 * time.Minute)
+	blocked, err := gate.Begin()
+	require.NoError(t, err)
+	during = func() {
+		_, err := gate.Recheck(context.Background(), blocked, func(context.Context) error {
+			return syncwire.CheckVersion("0.2.0", syncwire.ContractVersion)
+		})
+		require.Error(t, err)
+	}
+
+	_, err = m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+	require.NotNil(t, rpcerror.AsSyncVersionMismatch(err), "%v", err)
+}
+
+// Given 一份还没到期、但该续租的租约，When 续租期间换了账号（续租本身只是连不上），Then 上一个
+// 账号的 key 不能顶上。
+func TestManager_GivenAnotherAccountDuringAFailedRenewal_ThenTheOldLeaseIsNotServed(t *testing.T) {
+	clock := newClock()
+	ls := newLeaseServer(t, clock)
+	st, err := state.Load(t.TempDir())
+	require.NoError(t, err)
+	st.Login("42", state.AccountCredential{AccessToken: testToken})
+	inner := HTTPDoer(ls.server.Client())
+	offline := false
+	m := New(Options{
+		ServerURL: func() string { return ls.server.URL }, AccessToken: func() string { return testToken }, Now: clock.Now,
+		Gate: syncgate.New(st.AccountConnection),
+		HTTPClient: doerFunc(func(r *http.Request) (*http.Response, error) {
+			if offline {
+				st.Login("43", state.AccountCredential{AccessToken: testToken})
+				return nil, errors.New("connection reset")
+			}
+			return inner.Do(r)
+		}),
+	})
+	_, err = m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+	require.NoError(t, err)
+	clock.Advance(25 * time.Minute)
+	offline = true
+
+	lease, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+	require.ErrorIs(t, err, rpcerror.ErrProviderLeaseUnavailable)
+	require.Empty(t, lease.APIKey)
+}
+
+type doerFunc func(*http.Request) (*http.Response, error)
+
+func (f doerFunc) Do(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Given 一次申请卡在路上，When 已经暂停，Then 新来的请求立刻失败，不排在它后面等。
+func TestManager_GivenAStuckRequest_WhenPaused_ThenANewNeedFailsWithoutWaiting(t *testing.T) {
+	gate := syncgate.New(nil)
+	sent, release := make(chan struct{}), make(chan struct{})
+	m := New(Options{
+		ServerURL: func() string { return "https://account.example" }, AccessToken: func() string { return testToken }, Gate: gate,
+		HTTPClient: doerFunc(func(*http.Request) (*http.Response, error) {
+			close(sent)
+			<-release
+			return nil, errors.New("connection reset")
+		}),
+	})
+	stuck := make(chan error, 1)
+	go func() { _, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn); stuck <- err }()
+	<-sent
+	request, err := gate.Begin()
+	require.NoError(t, err)
+	_, err = gate.Recheck(context.Background(), request, func(context.Context) error {
+		return syncwire.CheckVersion("0.2.0", syncwire.ContractVersion)
+	})
+	require.Error(t, err)
+
+	answered := make(chan error, 1)
+	go func() { _, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn); answered <- err }()
+	select {
+	case err = <-answered:
+		require.NotNil(t, rpcerror.AsSyncVersionMismatch(err), "%v", err)
+	case <-time.After(5 * time.Second):
+		t.Error("a paused need waited for the stuck request")
+	}
+	close(release)
+	require.NotNil(t, rpcerror.AsSyncVersionMismatch(<-stuck))
 }

@@ -32,7 +32,7 @@ func protobufError(err error) error {
 	}
 	var rpcErr *rpcerror.Error
 	if errors.As(err, &rpcErr) {
-		return &protorpc.Error{Code: int32(rpcErr.Code), Message: rpcErr.Message}
+		return &protorpc.Error{Code: int32(rpcErr.Code), Message: rpcErr.Message, Details: rpcErr.Details}
 	}
 	return &protorpc.Error{Code: protorpc.CodeInternal, Message: err.Error()}
 }
@@ -215,8 +215,10 @@ func (d *Daemon) registerProtobufMethods() {
 			return response, nil
 		})
 
-	engineHandlers := handlers.NewEngineHandlers(handlers.EngineDeps{State: d.state, Credentials: leaseCredentials{leases: d.leases}})
-	cliHandlers := handlers.NewCLIHandlers(d.gateway, NewProviderLookup(d.state, d.leases).ForPurpose(syncwire.LeasePurposeTest))
+	engineHandlers := handlers.NewEngineHandlers(handlers.EngineDeps{
+		State: d.state, Credentials: leaseCredentials{leases: d.leases}, AccountRefusal: d.syncGate.Refusal,
+	})
+	cliHandlers := handlers.NewCLIHandlers(d.gateway, d.providerLookup().ForPurpose(syncwire.LeasePurposeTest))
 	// 引擎探测一族走共用注册面(wireinbound):方法号↔类型的配对因此只有一处,
 	// 两种执行端不会再一边有、一边没有 —— 这正是控制台对桌面机器空转过的那一族。
 	//

@@ -42,6 +42,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/repository/session_repo"
 	"github.com/agentre-hub/agentre/internal/daemon/sessions"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
+	"github.com/agentre-hub/agentre/internal/daemon/syncgate"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/devicefacts"
@@ -122,9 +123,12 @@ type Daemon struct {
 	// leases 是账号供应商 key 的内存租约(向账号服务器申请的,与桌面端随一轮附带的),
 	// 从不落盘;重启即空,第一次用时重新申请。
 	leases *leases.Manager
+	// syncGate 是与账号 server 的同步契约版本状态,只在内存里:引擎快照、租约与设备情况
+	// 上报共用这一份,state 里的账号供应商元数据能不能用也由它决定。
+	syncGate *syncgate.Gate
 	// deviceFacts 是这台机器的设备情况:device.facts 读它,连上中继 / 快照变化 /
 	// 周期检查时它决定要不要报给账号 server。
-	deviceFacts *devicefacts.Reporter
+	deviceFacts *accountDeviceFacts
 
 	// db is agentred's own SQLite handle (session durability: daemon_sessions
 	// + the transcript tables chat_messages / chat_message_blocks /
@@ -959,14 +963,19 @@ func New(opts Options) (*Daemon, error) {
 	hubOpts.RefreshCredential = d.credRefresher.refreshNow
 	d.hub = relaytransport.NewHubLink(hubOpts)
 	d.mux = relaytransport.NewMultiplexer(d.hub)
+	d.syncGate = syncgate.New(d.state.AccountConnection)
+	d.state.GateAccountProviders(func() bool { return d.syncGate.Refusal() == nil })
 	d.engineSnapshot = enginesnapshot.New(enginesnapshot.Options{
 		State:       d.state,
 		ServerURL:   d.relayServerURL,
 		AccessToken: d.currentAccessToken,
+		Gate:        d.syncGate,
 		// 账号引擎可能变了:ACP 命令能否解析、服务型引擎有没有凭据要重新核对。
 		OnApplied: func() { go func() { _ = d.deviceFacts.CheckForChange(context.Background()) }() },
+		// 暂停期间连上中继也没有上报,恢复后补报整份。
+		OnRecovered: func() { go func() { _ = d.deviceFacts.Connected(context.Background()) }() },
 	})
-	d.leases = leases.New(leases.Options{ServerURL: d.relayServerURL, AccessToken: d.currentAccessToken})
+	d.leases = leases.New(leases.Options{ServerURL: d.relayServerURL, AccessToken: d.currentAccessToken, Gate: d.syncGate})
 	d.deviceFacts = d.newDeviceFactsReporter()
 	d.catchup = handlers.NewSessionCatchupHandlers(handlers.SessionCatchupDeps{
 		Sessions:          d.sessionStore,
@@ -997,7 +1006,7 @@ func New(opts Options) (*Daemon, error) {
 		Transcript:        transcriptPurger{db: gormDB, backlog: backlog},
 		LoggedInAccountID: d.loggedInAccountID,
 	})
-	d.gateway = httpgateway.New("127.0.0.1", 0, NewProviderLookup(st, d.leases))
+	d.gateway = httpgateway.New("127.0.0.1", 0, d.providerLookup())
 	// 内置工具 MCP(org/subagent/group/workflow)隧道:daemon 上 CLI 子进程把请求打到
 	// 本机 gateway 的 /mcp/*(URL 已由 runtime.Run 改写成 daemon base),这里捕获后反向
 	// 请求回 desktop 执行(真 handler 在 desktop)。仅一条 catch-all,serveMCP 最长前缀
@@ -1243,6 +1252,9 @@ func (d *Daemon) startEngineSnapshotPulls(ctx context.Context) {
 	// any outage. Pull asynchronously so snapshot latency/failure cannot block
 	// relay registration or an in-flight round.
 	d.hub.AddLifecycleListener(func() {
+		// While paused for a version mismatch this pull rechecks the version; the
+		// facts are then neither collected nor reported here — recovery reports them.
+		paused := d.syncGate.Refusal() != nil
 		d.engineSnapshot.PullAsync(ctx, "relay_connected")
 		// D12: reconcile local direct credentials immediately on every
 		// (re)connect, not just on the next one-minute tick — a desktop
@@ -1253,10 +1265,16 @@ func (d *Daemon) startEngineSnapshotPulls(ctx context.Context) {
 		go d.directReconciler.reconcileOnce(ctx)
 		// 连上账号中继就整份报一次设备情况(规格「上报时机」)。失败只记日志,由
 		// 下一次触发重试 —— server 可能还没有这个端点。
-		go func() { _ = d.deviceFacts.Connected(ctx) }()
+		if !paused {
+			go func() { _ = d.deviceFacts.Connected(ctx) }()
+		}
 	}, nil)
 	// 本机探测结果变了(装了 / 升级了 CLI、登录态变化)就报一次;内容没变不发请求。
-	go d.deviceFacts.Run(ctx, devicefacts.ChangeCheckInterval)
+	go func() {
+		ticker := time.NewTicker(devicefacts.ChangeCheckInterval)
+		defer ticker.Stop()
+		d.runAccountChecks(ctx, ticker.C)
+	}()
 	// 账号信号(决策 13)不再是一条独立连接:它现在是同一条中继连接上的保留通道,
 	// 由 serveRelayChannels → serveAccountSignal 消费,天然只在 auth.account 握手
 	// 成功之后才可能出现——不需要再像旧的 /v1/account/channel 那样额外等
@@ -1881,8 +1899,9 @@ func (d *Daemon) newRuntimeHandlers() *handlers.RuntimeHandlers {
 		// 「这个 handler 从没拥有过这条会话」(见 idempotentSubmitResult)。
 		SessionQuery:       d.sessionStore,
 		Gateway:            d.gateway,
-		Lookup:             NewProviderLookup(d.state, d.leases),
+		Lookup:             d.providerLookup(),
 		LoggedInAccountID:  d.loggedInAccountID,
+		AccountData:        d.syncGate,
 		GenerationRegistry: d.generations,
 		Ctl:                d.ctl,
 		CLIPathForRuntime:  d.engineSnapshot.ResolveCLIPath,

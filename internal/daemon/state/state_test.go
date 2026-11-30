@@ -102,7 +102,7 @@ func TestStateLoadSave(t *testing.T) {
 					Models:          []LLMModelMeta{{ModelKey: "model-1", ModelID: "claude-1", Name: "Claude", Enabled: true}},
 				},
 			}
-			require.NoError(t, st.ReplaceLLMProviders(replacement))
+			require.NoError(t, st.ReplaceLLMProviders(st.AccountConnection(), replacement))
 
 			assert.Equal(t, replacement, st.Snapshot().LLMProviders)
 			reloaded, err := Load(dir)
@@ -118,7 +118,7 @@ func TestStateLoadSave(t *testing.T) {
 			require.NoError(t, st.Save())
 			require.NoError(t, os.Mkdir(filepath.Join(dir, "state.json.tmp"), 0o700))
 
-			err := st.ReplaceLLMProviders(map[string]LLMProviderMeta{"provider-new": {Name: "New"}})
+			err := st.ReplaceLLMProviders(st.AccountConnection(), map[string]LLMProviderMeta{"provider-new": {Name: "New"}})
 			require.Error(t, err)
 			assert.Equal(t, previous, st.Snapshot().LLMProviders)
 
@@ -576,7 +576,7 @@ func TestLocalLLMProviders_GivenAnUpsert_WhenReloadedAndSnapshotReplaced_ThenThe
 	require.NoError(t, err)
 	local := LocalLLMProvider{LLMProviderMeta: LLMProviderMeta{Name: "Ollama", Type: "openai-chat", BaseURL: "http://127.0.0.1:11434"}, APIKey: "local-key"}
 	require.NoError(t, st.UpsertLocalLLMProvider("local-1", local))
-	require.NoError(t, st.ReplaceLLMProviders(map[string]LLMProviderMeta{"p1": {Name: "Anthropic"}}))
+	require.NoError(t, st.ReplaceLLMProviders(st.AccountConnection(), map[string]LLMProviderMeta{"p1": {Name: "Anthropic"}}))
 
 	reloaded, err := Load(dir)
 	require.NoError(t, err)
@@ -595,7 +595,7 @@ func TestLookupProvider_GivenLocalAndAccountProviders_ThenLocalCarriesItsKeyAndA
 	st, err := Load(setupStateTest(t))
 	require.NoError(t, err)
 	require.NoError(t, st.UpsertLocalLLMProvider("local-1", LocalLLMProvider{LLMProviderMeta: LLMProviderMeta{Name: "Ollama"}, APIKey: "local-key"}))
-	require.NoError(t, st.ReplaceLLMProviders(map[string]LLMProviderMeta{"p1": {Name: "Anthropic"}}))
+	require.NoError(t, st.ReplaceLLMProviders(st.AccountConnection(), map[string]LLMProviderMeta{"p1": {Name: "Anthropic"}}))
 	snap := st.Snapshot()
 
 	local, ok := snap.LookupProvider("local-1")
@@ -611,4 +611,116 @@ func TestLookupProvider_GivenLocalAndAccountProviders_ThenLocalCarriesItsKeyAndA
 
 	_, ok = snap.LookupProvider("absent")
 	assert.False(t, ok)
+}
+
+// ── 账号连接与账号供应商元数据 ───────────────────────────────────────────────
+
+// 账号连接随登出、登录（哪怕同一个账号）、换 server 与采纳盘上的登录而变；刷新凭据、写盘不变。
+func TestState_AccountConnection_ChangesWithTheLoginNotWithTheCredential(t *testing.T) {
+	dir := setupStateTest(t)
+	st, err := Load(dir)
+	require.NoError(t, err)
+	seen := map[AccountConnection]string{st.AccountConnection(): "logged out"}
+	for _, step := range []struct {
+		name string
+		do   func()
+	}{
+		{"login", func() { st.Login("42", AccountCredential{AccessToken: "a"}) }},
+		{"another server", func() { st.Mutate(func(s *State) { s.AccountServerURL = "https://two.example" }) }},
+		{"login again", func() { st.Login("42", AccountCredential{AccessToken: "a"}) }},
+		{"logout", st.Logout},
+		{"adopted from disk", func() {
+			other, err := Load(dir)
+			require.NoError(t, err)
+			other.Login("42", AccountCredential{AccessToken: "a"})
+			require.NoError(t, other.Save())
+			adopted, err := st.AdoptLoginFromDisk()
+			require.NoError(t, err)
+			require.True(t, adopted)
+		}},
+	} {
+		step.do()
+		connection := st.AccountConnection()
+		assert.Empty(t, seen[connection], "%s must be another connection", step.name)
+		seen[connection] = step.name
+	}
+
+	connection := st.AccountConnection()
+	st.Mutate(func(s *State) { s.Credential = AccountCredential{AccessToken: "rotated"} })
+	require.NoError(t, st.Save())
+	require.NoError(t, st.SetBackendCredential("slot", "secret"))
+	require.NoError(t, st.ReplaceLLMProviders(st.AccountConnection(), map[string]LLMProviderMeta{"p": {}}))
+	assert.Equal(t, connection, st.AccountConnection())
+}
+
+// 判断为否时，快照上的每个读取口都查不到账号供应商，本机添加的照常；内存与盘上的内容不动。
+// 登出之后判断仍在。
+func TestState_GateAccountProviders_HidesOnlyAccountProvidersFromEveryReader(t *testing.T) {
+	st := fullyPopulatedState(t)
+	require.NoError(t, st.Save())
+	usable := false
+	st.GateAccountProviders(func() bool { _ = st.AccountConnection(); return usable })
+
+	hidden := st.Snapshot()
+	assert.Empty(t, hidden.AccountProviders())
+	assert.Len(t, hidden.ProviderCatalog(), 1)
+	_, ok := hidden.LookupProvider("p")
+	assert.False(t, ok)
+	local, ok := hidden.LookupProvider("local")
+	require.True(t, ok)
+	assert.Equal(t, "local-key", local.APIKey)
+	require.NoError(t, st.Save())
+	reloaded, err := Load(st.Dir())
+	require.NoError(t, err)
+	assert.Contains(t, reloaded.LLMProviders, "p", "hiding never changes what is stored")
+
+	usable = true
+	_, ok = st.Snapshot().LookupProvider("p")
+	assert.True(t, ok)
+
+	usable = false
+	st.Logout()
+	st.Login("next", AccountCredential{})
+	require.NoError(t, st.ReplaceLLMProviders(st.AccountConnection(), map[string]LLMProviderMeta{"p": {}}))
+	_, ok = st.Snapshot().LookupProvider("p")
+	assert.False(t, ok)
+}
+
+// 登录、登出、再从盘上采纳同一个账号：是另一个连接，尽管账号与 server 都没变。
+func TestState_AccountConnection_GivenTheSameAccountIsAdoptedAgain_ThenItIsAnotherConnection(t *testing.T) {
+	st, err := Load(setupStateTest(t))
+	require.NoError(t, err)
+	st.Login("42", AccountCredential{AccessToken: "a"})
+	require.NoError(t, st.Save())
+	first := st.AccountConnection()
+	st.Logout()
+	adopted, err := st.AdoptLoginFromDisk()
+	require.NoError(t, err)
+	require.True(t, adopted)
+	assert.NotEqual(t, first, st.AccountConnection())
+}
+
+// 写盘与认账号在同一把锁里：判断之后、写入之前换了连接（包括登出），旧账号的元数据也落不到
+// 内存和盘上。
+func TestState_ReplaceLLMProviders_GivenAnotherConnection_ThenNothingChanges(t *testing.T) {
+	for name, change := range map[string]func(*State){
+		"logged in again": func(s *State) { s.Login("42", AccountCredential{AccessToken: "a"}) },
+		"logged out":      func(s *State) { s.Logout() },
+		"another server":  func(s *State) { s.Mutate(func(st *State) { st.AccountServerURL = "https://two.example" }) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			st, err := Load(setupStateTest(t))
+			require.NoError(t, err)
+			st.Login("42", AccountCredential{AccessToken: "a"})
+			require.NoError(t, st.Save())
+			connection := st.AccountConnection()
+			change(st)
+
+			require.ErrorIs(t, st.ReplaceLLMProviders(connection, map[string]LLMProviderMeta{"old": {Name: "Old account"}}), ErrAccountChanged)
+			assert.NotContains(t, st.Snapshot().LLMProviders, "old")
+			reloaded, err := Load(st.Dir())
+			require.NoError(t, err)
+			assert.NotContains(t, reloaded.LLMProviders, "old")
+		})
+	}
 }

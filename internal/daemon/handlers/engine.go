@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/agentre-hub/agentre/internal/daemon/state"
+	"github.com/agentre-hub/agentre/internal/daemon/syncgate"
 	"github.com/agentre-hub/agentre/internal/pkg/cliprober"
 	"github.com/agentre-hub/agentre/internal/pkg/llmurl"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
@@ -50,6 +51,9 @@ type EngineDeps struct {
 	// Credentials 给 state 里账号供应商的 key(租约);本机添加的供应商自带 key 不经它。
 	// nil = 账号供应商一律拿不到 key。
 	Credentials ProviderCredentialPort
+	// AccountRefusal 交回「与 server 的同步版本不一致」这条稳定错误,没有就是 nil。那时
+	// state 里查不到账号供应商,答「没配好」会让人去查配置。nil = 从不拒绝。
+	AccountRefusal func() error
 	// Providers 不给时按 State 兜底(agentred 的装配),与 ScanAllCLIs 同一条规矩。
 	Providers   EngineProviderPort
 	HTTPClient  llmurl.HTTPDoer
@@ -75,7 +79,7 @@ func NewEngineHandlers(deps EngineDeps) *EngineHandlers {
 	if scan == nil {
 		scan = cliprober.ScanAllCLIs
 	}
-	fallback := stateProviders{state: deps.State, credentials: deps.Credentials}
+	fallback := stateProviders{state: deps.State, credentials: deps.Credentials, refusal: deps.AccountRefusal}
 	providers := deps.Providers
 	stateBacked := providers == nil
 	if providers == nil {
@@ -135,15 +139,19 @@ type EngineScanResult struct {
 // state. Provider and model keys are inputs only and never occur in the result.
 func (h *EngineHandlers) Test(ctx context.Context, params EngineTestParams) (EngineTestResult, error) {
 	if h.stateBacked {
-		// 账号供应商只差一份租约时,与「没配好」分开报:稍后账号服务器连上就好了。
-		if _, err := h.stateSource.provider(ctx, params.ProviderKey, syncwire.LeasePurposeTest); errors.Is(err, rpcerror.ErrProviderLeaseUnavailable) {
-			return EngineTestResult{}, rpcerror.ErrProviderLeaseUnavailable
+		// 账号供应商只差一份租约时,与「没配好」分开报:稍后账号服务器连上就好了;版本不一致
+		// 再另外报。
+		_, err := h.stateSource.provider(ctx, params.ProviderKey, syncwire.LeasePurposeTest)
+		if refusal := providerKeyRefusal(err); refusal != nil {
+			return EngineTestResult{}, refusal
 		}
 	}
 	provider, modelID, ok := h.providers.ProviderAndModel(withPurpose(ctx, syncwire.LeasePurposeTest), params.ProviderKey, params.ModelKey)
 	if !ok {
-		if h.stateBacked && !h.inSnapshot(params.ProviderKey) {
-			return EngineTestResult{}, rpcerror.ErrProviderMissing
+		if h.stateBacked {
+			if _, err := h.stateSource.lookup(params.ProviderKey); err != nil {
+				return EngineTestResult{}, missingProvider(err)
+			}
 		}
 		return EngineTestResult{OK: false, Message: "provider or model is not configured"}, nil
 	}
@@ -164,11 +172,11 @@ func (h *EngineHandlers) Test(ctx context.Context, params EngineTestParams) (Eng
 func (h *EngineHandlers) Discover(ctx context.Context, params EngineDiscoverParams) (EngineDiscoverResult, error) {
 	provider, err := h.stateSource.provider(ctx, params.ProviderKey, syncwire.LeasePurposeDiscover)
 	if err != nil {
-		if !h.inSnapshot(params.ProviderKey) {
-			return EngineDiscoverResult{}, rpcerror.ErrProviderMissing
+		if refusal := providerKeyRefusal(err); refusal != nil {
+			return EngineDiscoverResult{}, refusal
 		}
-		if errors.Is(err, rpcerror.ErrProviderLeaseUnavailable) {
-			return EngineDiscoverResult{}, rpcerror.ErrProviderLeaseUnavailable
+		if _, err := h.stateSource.lookup(params.ProviderKey); err != nil {
+			return EngineDiscoverResult{}, missingProvider(err)
 		}
 		return EngineDiscoverResult{}, errors.New("provider is not configured")
 	}
@@ -194,14 +202,25 @@ func (h *EngineHandlers) Scan(context.Context) (EngineScanResult, error) {
 	return EngineScanResult{Items: items}, nil
 }
 
-// inSnapshot 报告 daemon 这里有没有这个供应商(账号快照或本机添加)——「还没同步到这台
-// 设备」与「配置不完整」在调用方眼里是两件事,前者稍后重试即可。
-func (h *EngineHandlers) inSnapshot(key string) bool {
-	if h.state == nil {
-		return false
+// missingProvider 把「查不到这个供应商」换成过线的错误:版本不一致时原样报它,否则是「还没
+// 同步到这台设备」—— 与「配置不完整」在调用方眼里是两件事,前者稍后重试即可。
+func missingProvider(err error) error {
+	if refusal := providerKeyRefusal(err); refusal != nil {
+		return refusal
 	}
-	_, ok := h.state.Snapshot().LookupProvider(strings.TrimSpace(key))
-	return ok
+	return rpcerror.ErrProviderMissing
+}
+
+// providerKeyRefusal 从错误链里取出「供应商在,只是此刻拿不到 key」的两条稳定错误:租约不可用、
+// 同步版本不一致。都不是就是 nil。遇到它们不降级、不回退到别的供应商,原样报给发起方。
+func providerKeyRefusal(err error) error {
+	if mismatch := rpcerror.AsSyncVersionMismatch(err); mismatch != nil {
+		return mismatch
+	}
+	if errors.Is(err, rpcerror.ErrProviderLeaseUnavailable) {
+		return rpcerror.ErrProviderLeaseUnavailable
+	}
+	return nil
 }
 
 // purposeKey 把申请租约的用途带过 EngineProviderPort(它的签名不认用途)。
@@ -223,18 +242,31 @@ func purposeFrom(ctx context.Context) string {
 type stateProviders struct {
 	state       StatePort
 	credentials ProviderCredentialPort
+	refusal     func() error
 }
 
 var errProviderNotConfigured = errors.New("provider is not configured")
 
-func (h stateProviders) provider(ctx context.Context, key, purpose string) (llmurl.Provider, error) {
+// lookup 查一个供应商的元数据(账号快照或本机添加)。
+func (h stateProviders) lookup(key string) (state.ProviderEntry, error) {
 	key = strings.TrimSpace(key)
 	if key == "" || h.state == nil {
-		return llmurl.Provider{}, errProviderNotConfigured
+		return state.ProviderEntry{}, errProviderNotConfigured
 	}
-	entry, ok := h.state.Snapshot().LookupProvider(key)
-	if !ok {
-		return llmurl.Provider{}, errProviderNotConfigured
+	entry, found, err := syncgate.Find(h.refusal, func() (state.ProviderEntry, bool) {
+		return h.state.Snapshot().LookupProvider(key)
+	})
+	if err == nil && !found {
+		err = errProviderNotConfigured
+	}
+	return entry, err
+}
+
+func (h stateProviders) provider(ctx context.Context, key, purpose string) (llmurl.Provider, error) {
+	key = strings.TrimSpace(key)
+	entry, err := h.lookup(key)
+	if err != nil {
+		return llmurl.Provider{}, err
 	}
 	credential, err := ResolveProviderCredential(ctx, key, entry, purpose, h.credentials)
 	if err != nil {
@@ -275,7 +307,10 @@ func (h stateProviders) ProviderAndModel(ctx context.Context, providerKey, model
 	if err != nil {
 		return llmurl.Provider{}, "", false
 	}
-	entry, _ := h.state.Snapshot().LookupProvider(strings.TrimSpace(providerKey))
+	entry, err := h.lookup(providerKey)
+	if err != nil {
+		return llmurl.Provider{}, "", false
+	}
 	meta := entry.LLMProviderMeta
 	modelKey = strings.TrimSpace(modelKey)
 	if modelKey == "" {

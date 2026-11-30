@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -20,8 +21,10 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/enginesnapshot"
 	"github.com/agentre-hub/agentre/internal/daemon/identity"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
+	"github.com/agentre-hub/agentre/internal/daemon/syncgate"
 	"github.com/agentre-hub/agentre/internal/pkg/cagoenvelope"
 	"github.com/agentre-hub/agentre/internal/pkg/paths"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 const (
@@ -125,6 +128,11 @@ func newLoginCmdWithDeps(deps loginDeps) *cobra.Command {
 }
 
 func login(cmd *cobra.Command, deps loginDeps, st *state.State, serverURL string) error {
+	// 版本不同(或没有报告)时,登录之后这台 daemon 也用不了账号的任何东西:在申请设备码
+	// 之前就停下。
+	if err := syncgate.CheckServer(cmd.Context(), deps.http, serverURL); err != nil {
+		return fmt.Errorf("check account server: %w", err)
+	}
 	authorize := deviceAuthorizeResponse{}
 	// 主机名取不到不影响登录：空串上报，服务端回退到指纹缩写。
 	name := ""
@@ -231,10 +239,13 @@ func login(cmd *cobra.Command, deps loginDeps, st *state.State, serverURL string
 		},
 		HTTPClient: deps.http,
 	})
-	if err := engineSnapshot.Pull(cmd.Context()); err != nil {
-		// The account claim is already durable. Engine configuration is a
-		// best-effort post-login refresh and must not turn a successful device
-		// authorization into a failed login; relay/channel triggers retry it.
+	// The account claim is already durable. Engine configuration is a
+	// best-effort post-login refresh and must not turn a successful device
+	// authorization into a failed login; relay/channel triggers retry it.
+	var mismatch *syncwire.VersionMismatchError
+	if err := engineSnapshot.Pull(cmd.Context()); errors.As(err, &mismatch) {
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Warning: engine snapshot could not be refreshed: %v\n", mismatch)
+	} else if err != nil {
 		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "Warning: engine snapshot could not be refreshed; the daemon will retry after it connects.")
 	}
 	_, _ = fmt.Fprintln(out, "Logged in. This daemon now belongs to the account.")

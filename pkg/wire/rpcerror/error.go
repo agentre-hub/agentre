@@ -37,6 +37,14 @@ const (
 	// caller attached none. Distinct from CodeProviderMissing — the provider is
 	// configured; retrying once the account server is reachable succeeds.
 	CodeProviderLeaseUnavailable int32 = -32008
+	// CodeSyncVersionMismatch is returned by an agentred whose sync contract
+	// version differs from the account server's. It then uses neither the
+	// account snapshot nor account leases, so it refuses a turn that names only
+	// an account engine profile, and a turn, provider test or model discovery
+	// that needs an account provider's key. Distinct from
+	// CodeProviderLeaseUnavailable: retrying succeeds only after both sides run
+	// the same version. Details carries both versions (see SyncVersions).
+	CodeSyncVersionMismatch int32 = -32009
 )
 
 // Error is the stable failure shape shared by binary Protobuf RPC adapters.

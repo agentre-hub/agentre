@@ -305,3 +305,24 @@ func TestProviderLookup_FindModelByKey(t *testing.T) {
 func TestProviderLookup_ImplementsGatewayModelLookup(t *testing.T) {
 	var _ httpgateway.ModelLookup = (*ProviderLookup)(nil)
 }
+
+// Given 暂停，附带租约供得上供应商、但它的元数据里没有这一轮要的模型（只在账号目录里有），
+// Then 网关报版本不一致，不是「模型不存在」；附带与本机的模型照常查得到。
+func TestProviderLookup_GivenAMismatch_WhenTheModelIsOnlyInTheAccountCatalog_ThenItIsTheMismatch(t *testing.T) {
+	st, _ := state.Load(t.TempDir())
+	require.NoError(t, st.UpsertLocalLLMProvider("local-1", state.LocalLLMProvider{
+		LLMProviderMeta: state.LLMProviderMeta{Models: []state.LLMModelMeta{{ModelKey: "mk-local", Enabled: true}}},
+	}))
+	lookup := NewProviderLookup(st, &fakeLeases{attached: map[string]state.LLMProviderMeta{
+		"pk": {Models: []state.LLMModelMeta{{ModelKey: "mk-desk", Enabled: true}}},
+	}})
+	lookup.refusal = func() error { return rpcerror.SyncVersionMismatch("0.2.0", "0.1.0") }
+
+	_, err := lookup.FindModelByKey(context.Background(), "mk-account")
+	require.NotNil(t, rpcerror.AsSyncVersionMismatch(err), "%v", err)
+	for _, key := range []string{"mk-desk", "mk-local"} {
+		model, err := lookup.FindModelByKey(context.Background(), key)
+		require.NoError(t, err)
+		require.NotNil(t, model)
+	}
+}

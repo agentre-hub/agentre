@@ -12,6 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/leases"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
+	"github.com/agentre-hub/agentre/internal/daemon/syncgate"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -35,12 +36,23 @@ type ProviderLookup struct {
 	state   *state.State
 	leases  LeaseSource
 	purpose string
+	// refusal is the sync version mismatch in force, if any (syncgate): account
+	// metadata is hidden then, and a provider or model found nowhere else is
+	// refused with it — "not configured" would let a turn fall back. Nil = never.
+	refusal func() error
 }
 
 // NewProviderLookup constructs a ProviderLookup backed by state and the lease
 // source (nil = no account leases: account providers fail as lease-unavailable).
 func NewProviderLookup(s *state.State, leaseSource LeaseSource) *ProviderLookup {
 	return &ProviderLookup{state: s, leases: leaseSource, purpose: syncwire.LeasePurposeTurn}
+}
+
+// providerLookup is this daemon's lookup over its state, leases and version state.
+func (d *Daemon) providerLookup() *ProviderLookup {
+	lookup := NewProviderLookup(d.state, d.leases)
+	lookup.refusal = d.syncGate.Refusal
+	return lookup
 }
 
 // ForPurpose returns a lookup that leases for another purpose (a CLI probe is a
@@ -53,15 +65,21 @@ func (l *ProviderLookup) ForPurpose(purpose string) *ProviderLookup {
 
 // lookup finds a provider's metadata: this machine's state first (local and
 // account snapshot), then the metadata a desktop attached to a run in flight.
-func (l *ProviderLookup) lookup(key string) (state.ProviderEntry, bool) {
-	if entry, ok := l.state.Snapshot().LookupProvider(key); ok {
-		return entry, true
+func (l *ProviderLookup) lookup(key string) (state.ProviderEntry, error) {
+	entry, found, err := syncgate.Find(l.refusal, func() (state.ProviderEntry, bool) {
+		if entry, ok := l.state.Snapshot().LookupProvider(key); ok {
+			return entry, true
+		}
+		if l.leases == nil {
+			return state.ProviderEntry{}, false
+		}
+		meta, ok := l.leases.AttachedProviders()[key]
+		return state.ProviderEntry{LLMProviderMeta: meta}, ok
+	})
+	if err == nil && !found {
+		err = fmt.Errorf("provider %q not configured", key)
 	}
-	if l.leases == nil {
-		return state.ProviderEntry{}, false
-	}
-	meta, ok := l.leases.AttachedProviders()[key]
-	return state.ProviderEntry{LLMProviderMeta: meta}, ok
+	return entry, err
 }
 
 // catalog is every provider's metadata this lookup can see (see lookup).
@@ -95,11 +113,11 @@ func (c leaseCredentials) ProviderCredential(ctx context.Context, providerKey, p
 // FindByKey satisfies httpgateway.ProviderLookup and handlers.LLMProviderLookupPort.
 // It errors when the key is unknown, and with an error wrapping
 // rpcerror.ErrProviderLeaseUnavailable when an account provider's lease cannot
-// be had.
+// be had, or rpcerror.CodeSyncVersionMismatch while the sync versions differ.
 func (l *ProviderLookup) FindByKey(ctx context.Context, key string) (*llm_provider_entity.LLMProvider, error) {
-	entry, ok := l.lookup(key)
-	if !ok {
-		return nil, fmt.Errorf("provider %q not configured", key)
+	entry, err := l.lookup(key)
+	if err != nil {
+		return nil, err
 	}
 	var credentials handlers.ProviderCredentialPort
 	if l.leases != nil {
@@ -129,6 +147,14 @@ func (l *ProviderLookup) FindByKey(ctx context.Context, key string) (*llm_provid
 // 找不到返回 (nil, nil)（与桌面仓储一致，由网关报 model not found）；停用的模型照实
 // 返回，由网关按 IsEnabled 拒绝。
 func (l *ProviderLookup) FindModelByKey(_ context.Context, modelKey string) (*llm_provider_model_entity.LLMProviderModel, error) {
+	model, _, err := syncgate.Find(l.refusal, func() (*llm_provider_model_entity.LLMProviderModel, bool) {
+		model := l.findModel(modelKey)
+		return model, model != nil
+	})
+	return model, err
+}
+
+func (l *ProviderLookup) findModel(modelKey string) *llm_provider_model_entity.LLMProviderModel {
 	for _, meta := range l.catalog() {
 		for _, m := range meta.Models {
 			if m.ModelKey != modelKey {
@@ -146,10 +172,10 @@ func (l *ProviderLookup) FindModelByKey(_ context.Context, modelKey string) (*ll
 				MaxOutput:     intFromPtr(m.MaxOutput),
 				Enabled:       enabled,
 				Status:        consts.ACTIVE,
-			}, nil
+			}
 		}
 	}
-	return nil, nil
+	return nil
 }
 
 // ResolveModel satisfies handlers.LLMProviderLookupPort: resolve the provider's
@@ -162,11 +188,11 @@ func (l *ProviderLookup) FindModelByKey(_ context.Context, modelKey string) (*ll
 //   - modelKey 非空 → fixed-model：精确查 Models 里启用模型，缺失/停用返回 error，
 //     由调用方严格阻止本轮 —— 绝不静默降级为默认模型。
 func (l *ProviderLookup) ResolveModel(ctx context.Context, providerKey, modelKey string) (handlers.EffectiveModel, error) {
-	entry, ok := l.lookup(providerKey)
-	meta := entry.LLMProviderMeta
-	if !ok {
-		return handlers.EffectiveModel{}, fmt.Errorf("provider %q not configured", providerKey)
+	entry, err := l.lookup(providerKey)
+	if err != nil {
+		return handlers.EffectiveModel{}, err
 	}
+	meta := entry.LLMProviderMeta
 	if modelKey == "" {
 		// provider-default：只认默认模型精确命中且启用。其余一律配置损坏 → 报错阻止，
 		// 不沿用旧单模型字段 Model 的宽松 CLI 默认行为。

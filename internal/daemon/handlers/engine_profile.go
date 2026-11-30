@@ -14,11 +14,14 @@ package handlers
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/daemon/enginesnapshot"
+	"github.com/agentre-hub/agentre/internal/daemon/leases"
+	"github.com/agentre-hub/agentre/internal/daemon/syncgate"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -35,6 +38,29 @@ type turnEngineProfile struct {
 	overlay bool
 	// stub 为真：请求只点名配置、不带设置，profile 就是这一轮的全部设置。
 	stub bool
+	// epoch 是解出这份配置时账号数据所在的段（见 AccountDataPort）。段变了，profile 就不能
+	// 再用：它来自换掉的账号连接，或者中间因版本不一致暂停过。
+	epoch uint64
+}
+
+// accountDataGone 报这一轮用的账号配置是否已经不能再用；没用账号配置的一轮不受影响。
+func (h *RuntimeHandlers) accountDataGone(eng turnEngineProfile) bool {
+	return eng.overlay && eng.epoch != h.accountEpoch()
+}
+
+func (h *RuntimeHandlers) accountEpoch() uint64 {
+	if h.deps.AccountData == nil {
+		return 0
+	}
+	return h.deps.AccountData.Epoch()
+}
+
+// accountRefusal 是「与 server 的同步版本不一致」那条稳定错误；没有暂停时是 nil。
+func (h *RuntimeHandlers) accountRefusal() error {
+	if h.deps.AccountData == nil {
+		return nil
+	}
+	return h.deps.AccountData.Refusal()
 }
 
 // engineProfileCarriesSettings 报这份引擎配置是**完整配置**还是「空壳」，只看有没有名称。
@@ -55,7 +81,8 @@ func engineProfileCarriesSettings(be *agent_backend_entity.AgentBackend) bool {
 //
 // cached/hasCached 是 Pi 同一轮三次调用（register / prepare / start）第一次解出的结果:
 // 快照可能在三次之间到达或删掉这份配置,三次必须按同一份跑。它只给同一种请求用：登记时是
-// 完整配置（照请求跑）、之后却只带类型的，要重新解析，不能按默认设置跑。
+// 完整配置（照请求跑）、之后却只带类型的，要重新解析，不能按默认设置跑。账号数据在三次
+// 之间不能再用了（accountDataGone）也重新解析：空壳会被拒绝，完整配置按它自己的设置跑。
 func (h *RuntimeHandlers) resolveTurnEngineProfile(
 	ctx context.Context,
 	peer devicefp.Initiator,
@@ -69,9 +96,10 @@ func (h *RuntimeHandlers) resolveTurnEngineProfile(
 		return turnEngineProfile{}, nil
 	}
 	stub := !engineProfileCarriesSettings(be)
-	if hasCached && cached.stub == stub {
+	if hasCached && cached.stub == stub && !h.accountDataGone(cached) {
 		return cached, nil
 	}
+	epoch := h.accountEpoch()
 	requested := strings.TrimSpace(requestSyncID)
 	if requested == "" {
 		requested = strings.TrimSpace(be.SyncID)
@@ -79,7 +107,7 @@ func (h *RuntimeHandlers) resolveTurnEngineProfile(
 	if !stub {
 		// 完整配置：照旧按请求跑，不看会话行；账号快照里有这份就整份覆盖（同一份同步数据的
 		// 权威副本）。
-		out := turnEngineProfile{syncID: requested}
+		out := turnEngineProfile{syncID: requested, epoch: epoch}
 		if requested != "" && h.deps.EngineProfileForSyncID != nil {
 			if account, authoritative := h.deps.EngineProfileForSyncID(requested); authoritative {
 				out.profile, out.overlay = account, true
@@ -111,7 +139,14 @@ func (h *RuntimeHandlers) resolveTurnEngineProfile(
 		return turnEngineProfile{}, h.refuseEngineProfileUnavailable(ctx, conversationID, "", "no-id")
 	}
 	// 已钉住的会话才能读到「被删配置的最后一份副本」(只服务它,新会话拿不到)。
-	profile, ok := h.lookupEngineProfile(target, pinned != "")
+	profile, ok, refusal := syncgate.Find(h.accountRefusal, func() (enginesnapshot.Profile, bool) {
+		return h.lookupEngineProfile(target, pinned != "")
+	})
+	if refusal != nil {
+		// 版本不一致时快照整份不用，要等恢复后重新拉取；「没有引擎配置」是另一回事。
+		logEngineProfileRefusal(ctx, conversationID, target, "sync-version", nil)
+		return turnEngineProfile{}, refusal
+	}
 	if !ok {
 		return turnEngineProfile{}, h.refuseEngineProfileUnavailable(ctx, conversationID, target, "not-found")
 	}
@@ -119,7 +154,35 @@ func (h *RuntimeHandlers) resolveTurnEngineProfile(
 		return turnEngineProfile{}, h.refuseEngineProfileInvalid(ctx, conversationID, target,
 			"type-mismatch", "runtime.run: the engine profile is a different runtime than the request")
 	}
-	return turnEngineProfile{syncID: target, profile: profile, overlay: true, stub: true}, nil
+	return turnEngineProfile{syncID: target, profile: profile, overlay: true, stub: true, epoch: epoch}, nil
+}
+
+// refuseUnsuppliedAccountProvider 在任何副作用之前拒绝一轮：版本不一致，而它要的供应商既不是
+// 本机添加的，也没有桌面端附带的有效租约（连同供应商元数据）。没有暂停时什么都不查 —— 平时
+// 拿不拿得到 key 由 resolveTarget 判断。
+func (h *RuntimeHandlers) refuseUnsuppliedAccountProvider(
+	ctx context.Context, conversationID, providerKey string, attached []leases.Lease,
+) error {
+	if providerKey == "" || h.deps.Lookup == nil || h.accountRefusal() == nil {
+		return nil
+	}
+	now := time.Now()
+	for _, lease := range attached {
+		if strings.TrimSpace(lease.ProviderKey) == providerKey && lease.Provider != nil &&
+			lease.APIKey != "" && now.Before(lease.ExpiresAt) {
+			return nil
+		}
+	}
+	_, err := h.deps.Lookup.FindByKey(ctx, providerKey)
+	mismatch := rpcerror.AsSyncVersionMismatch(err)
+	if mismatch == nil {
+		return nil
+	}
+	logger.Ctx(ctx).Warn("handlers.RuntimeHandlers.Run: refused the turn, account provider unavailable",
+		zap.String("conversationId", conversationID),
+		zap.String("providerKey", providerKey),
+		zap.String("reason", "sync-version"))
+	return mismatch
 }
 
 // lookupEngineProfile 先看当前账号快照;allowLastKnown 为真时再让到「被删配置的最后

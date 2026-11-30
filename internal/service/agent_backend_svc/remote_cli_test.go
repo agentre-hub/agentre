@@ -3,6 +3,7 @@ package agent_backend_svc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/cago-frame/cago/pkg/utils/httputils"
@@ -17,6 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
+	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
 const remoteTestFingerprint = "sha256:remote-test-device"
@@ -243,4 +245,11 @@ func TestTest_RemoteInvalidDeviceID_ReturnsInvalidParameter(t *testing.T) {
 		require.Error(t, err)
 		assert.Equal(t, 0, fake.probeCalls)
 	})
+}
+
+// Given 远端 agentred 报与 server 的同步版本不一致,When 测试连接,Then 软失败并写出两端版本,
+// 不套「远端测试连接失败」的模板。
+func TestTest_RemoteSyncVersionMismatch_ReturnsSoftFailWithBothVersions(t *testing.T) {
+	assertRemoteProbeSoftFail(t, fmt.Errorf("rpc cli.probe: %w", rpcerror.SyncVersionMismatch("0.2.0", "0.1.0")),
+		"agentred 与 server 版本不一致：server 使用 0.2.0，agentred 使用 0.1.0。两端需要使用同一版本。")
 }

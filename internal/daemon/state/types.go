@@ -36,6 +36,19 @@ type State struct {
 
 	mu  *sync.RWMutex `json:"-"`
 	dir string        `json:"-"`
+	// logins 数这个进程里登录(含采纳盘上的登录)过几次(见 AccountConnection),只在内存里。
+	logins uint64 `json:"-"`
+	// accountDataUsable 回答账号快照里的供应商元数据此刻能不能用(见 GateAccountProviders)。
+	accountDataUsable func() bool `json:"-"`
+	// accountProvidersHidden 是 Snapshot 那一刻的答案:为真时 LLMProviders 不算数。
+	accountProvidersHidden bool `json:"-"`
+}
+
+// AccountConnection 认定一次账号登录,只用来比较。账号与 server 都相同、但登出后又登录过的
+// 也是另一个连接。
+type AccountConnection struct {
+	key    string
+	logins uint64
 }
 
 type ListenPrefs struct {

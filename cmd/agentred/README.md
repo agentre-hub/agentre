@@ -100,7 +100,7 @@ listen or account-server settings.
 | `agentred run [flags]` | Boot the daemon in the foreground. |
 | `agentred status` | Query daemon state over local IPC (Unix socket or current-user Windows named pipe). |
 | `agentred pair` | Mint a one-shot pairing code and advertise listen URLs. |
-| `agentred login --server=<url>` | Claim the daemon through the account device flow and persist the server URL. |
+| `agentred login --server=<url>` | Claim the daemon through the account device flow and persist the server URL. Refused before any device code if the server's sync version is missing or different; both sides must use the same version. |
 | `agentred logout` | Log this daemon out of its account. |
 | `agentred service <action>` | Manage the user-level background service. |
 | `agentred update [--check] [--channel=<name>] [--force]` | Download, verify and install the latest release, then restart the registered service. |

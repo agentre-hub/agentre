@@ -178,11 +178,23 @@ func (a *Client) ReachErr(err error, device, session string) error {
 		// 用户要做的是回桌面端继续 —— 换参数重试没有用。
 		return fmt.Errorf("%s does not have this session's engine profile; continue it from the desktop app", what)
 	}
+	if server, agentred, ok := rpcerror.SyncVersions(err); ok {
+		return syncVersionErr(what, server, agentred)
+	}
 	var rpcErr *rpcerror.Error
 	if errors.As(err, &rpcErr) {
 		return errors.New(rpcErr.Message)
 	}
 	return err
+}
+
+// syncVersionErr 是那台 agentred 与账号 server 的同步版本不一致；与 versionMismatchErr 一样
+// 只摆出两端的版本。
+func syncVersionErr(what, server, agentred string) error {
+	if server == "" {
+		return fmt.Errorf("the account server did not report a sync version (agentred on %s uses %q); both sides must use the same version", what, agentred)
+	}
+	return fmt.Errorf("agentred on %s and the account server use different sync versions (the server uses %q, agentred uses %q); both sides must use the same version", what, server, agentred)
 }
 
 // versionMismatchErr 只摆出两端的版本与「需要使用同一版本」：哪一端更旧、该升级哪一端
