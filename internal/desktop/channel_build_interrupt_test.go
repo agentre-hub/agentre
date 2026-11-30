@@ -74,10 +74,13 @@ func TestMakeChannelRewriteIsRestoredWhenInterrupted(t *testing.T) {
 			if end < wailsAt {
 				end = len(recipe)
 			}
-			line := strings.ReplaceAll(recipe[start:end], "scripts/channel-identity.sh", filepath.Join(root, "scripts", "channel-identity.sh"))
+			// The recipe runs in a temp dir, so its repo-relative scripts need absolute paths.
+			line := strings.ReplaceAll(recipe[start:end], "bash scripts/", "bash "+filepath.Join(root, "scripts")+"/")
 
 			run := exec.Command(dash, "-c", line) //nolint:gosec // G204: recipe printed by make -n
 			run.Dir = work
+			wailsTemp := t.TempDir()
+			run.Env = append(withoutEnv(os.Environ(), "TMPDIR"), "TMPDIR="+wailsTemp)
 			run.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 			done := make(chan []byte, 1)
 			go func() {
@@ -104,6 +107,10 @@ func TestMakeChannelRewriteIsRestoredWhenInterrupted(t *testing.T) {
 			}
 			if !bytes.Equal(got, original) {
 				t.Fatalf("%s left rewritten after Ctrl-C:\n%s\nrecipe output:\n%s", tc.file, got, runOut)
+			}
+			left, err := filepath.Glob(filepath.Join(wailsTemp, "agentre-wails.*"))
+			if err != nil || len(left) != 0 {
+				t.Fatalf("throwaway wails dirs left after Ctrl-C: %v (%v)", left, err)
 			}
 		})
 	}
