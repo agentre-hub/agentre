@@ -2,7 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
-import { afterEach } from "vitest";
+import { afterEach, vi } from "vitest";
 
 import { AGENTRE_UI_NAMESPACE, agentreUiResources } from "./src/i18n";
 
@@ -17,8 +17,14 @@ import { AGENTRE_UI_NAMESPACE, agentreUiResources } from "./src/i18n";
  * localStorage 垫片等宿主专属的东西，包按定义不依赖它们
  * （由 src/boundary.test.ts 机械保证）。
  */
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // Radix 的 FocusScope 在卸载时用 setTimeout(0) 还原焦点；落到下一个用例里，会把刚打开的
+  // 浮层当成「焦点跑到外面」关掉。同样延时的定时器按先后执行，所以等自己这一个就够了；
+  // 它跑完再清 localStorage，它写下的东西也不会留给下一个用例。
+  if (!vi.isFakeTimers()) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
   localStorage.clear();
 });
 
@@ -84,6 +90,8 @@ void i18n.use(initReactI18next).init({
   lng: "en",
   resources: {
     en: { [AGENTRE_UI_NAMESPACE]: agentreUiResources.en },
+    // 中文用例要真的切到 zh-CN：只挂 en 时 changeLanguage("zh-CN") 会回退到英文。
+    "zh-CN": { [AGENTRE_UI_NAMESPACE]: agentreUiResources["zh-CN"] },
   },
   react: { useSuspense: false },
 });

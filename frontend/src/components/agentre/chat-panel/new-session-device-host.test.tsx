@@ -404,8 +404,9 @@ describe("NewSessionDeviceHost", () => {
     expect(
       await screen.findByRole("button", { name: "Retry" }),
     ).toBeInTheDocument();
-    expect(onTarget).toHaveBeenLastCalledWith(undefined);
-    expect(onPending).toHaveBeenLastCalledWith(false);
+    // 撤回旧目标与清掉 pending 都在失败状态之后的那次 effect 里，等它跑完再断言。
+    await waitFor(() => expect(onTarget).toHaveBeenLastCalledWith(undefined));
+    await waitFor(() => expect(onPending).toHaveBeenLastCalledWith(false));
   });
 
   it("Given the plan cannot be computed, When it fails, Then the composer is not blocked and a retry asks again", async () => {
