@@ -403,7 +403,7 @@ func TestAccountStop_GivenARunningTurnThenUndeliveredSteersAreDroppedAndCounted(
 	r := runWith([]string{"stop", sessA}, envMap(), human)
 	require.Equal(t, exitOK, r.code, r.stderr)
 	assert.Contains(t, r.stdout, "dropped 2 undelivered steer message(s)")
-	assert.Equal(t, []string{"drain", "abort:sha256:desk"}, w.box.callLog(),
+	assert.Equal(t, []string{"withdraw", "abort:sha256:desk"}, w.box.callLog(),
 		"steers are dropped before the turn ends, so agentred has none left to replay")
 
 	idle := runWith([]string{"stop", sessA, "-o", "json"}, envMap(), human)

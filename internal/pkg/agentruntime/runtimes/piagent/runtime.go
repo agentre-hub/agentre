@@ -32,6 +32,8 @@ type activeSession struct {
 	interrupter    interruptable
 	pending        []agentruntime.ConsumedSteer
 	abortRequested bool
+	// compact 标记这一轮是压缩:期间的插话不送进 pi。登记前写定,之后只读。
+	compact bool
 	// reportedModel 是 pi 这一轮在 usage 帧上报的模型(不含占位),轮末记进 CLI 模型账。
 	reportedModel string
 	// turnToken 本会话当前活跃轮的 per-turn token(决策 1):每轮入口递增,值随
@@ -48,7 +50,7 @@ type Runtime struct {
 	prepared    map[int64]*preparedRun
 	// held 按会话扣着留给下一轮的排队消息（见 next_turn_steer.go），与 active/prepared
 	// 同受 mu 保护：判「有没有在飞的一轮」与扣下消息必须原子。
-	held map[int64]*heldSteers
+	held *agentruntime.NextTurnSteers
 	// pool 让 RPC 会话跨轮活着。pi 的启动参数(--session/--append-system-prompt/
 	// --model/--thinking/--extension)在 spawn 时烤死且逐轮不变,每轮重起付的是进程
 	// 启动 + 扩展加载的钱,买到的是一模一样的东西。
@@ -105,7 +107,7 @@ func NewWithPool(pool *agentruntime.CLISessionPool) *Runtime {
 	return &Runtime{
 		active:     map[int64]*activeSession{},
 		prepared:   map[int64]*preparedRun{},
-		held:       map[int64]*heldSteers{},
+		held:       agentruntime.NewNextTurnSteers(engine_profile_entity.TypePiAgent),
 		pool:       pool,
 		cliRecords: map[int64]*piCLIRecord{},
 		// Pi 的 bash 工具每条命令都在会话工作目录新起一个进程:cd 只作用于它所在的那次调用。
@@ -203,6 +205,8 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 			capability.CapMCPTools:            true,
 			// 留给下一轮的排队消息扣在 agentre 这边，轮末交回（见 next_turn_steer.go）。
 			capability.CapDrainSteer: true,
+			// 只管还扣在 agentre 这边的那些;已经送进 pi 的撤不回来(逐条问 SteerCancellable)。
+			capability.CapCancelSteer: true,
 			// 力度经 --thinking 下发。
 			capability.CapReasoningEffort: true,
 			// 会话里能跑 agrctl 的记忆命令,带完整记忆段落。
@@ -382,7 +386,7 @@ func (p *preparedRun) Start(ctx context.Context) (<-chan agentruntime.Event, *ag
 		_ = p.Close(context.Background())
 		return nil, nil, mapSessionError(err)
 	}
-	active := &activeSession{stream: p.sess.ActiveStream(), interrupter: p.sess.ActiveInterruptor()}
+	active := &activeSession{stream: p.sess.ActiveStream(), interrupter: p.sess.ActiveInterruptor(), compact: p.req.Compact}
 	p.runtime.register(p.req.SessionID, active)
 
 	out := make(chan agentruntime.Event, 32)
@@ -493,11 +497,16 @@ func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) 
 	r.mu.Lock()
 	a := r.active[sessionID]
 	r.mu.Unlock()
+	if a != nil && turnToken != 0 && a.turnToken.Load() != turnToken {
+		return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindNone}, nil
+	}
+	// 停止连同还扣着的排队消息一起丢:留着的话,下一轮收尾会替用户把它们跑起来。这一轮
+	// 还在准备(尚未登记成活跃轮)时也一样 —— 压缩从准备阶段就开始扣消息。
+	r.mu.Lock()
+	r.held.Withdraw(sessionID, "")
+	r.mu.Unlock()
 	if a == nil || a.interrupter == nil {
 		return agentruntime.AbortOutcome{}, agentruntime.ErrNoActiveTurn
-	}
-	if turnToken != 0 && a.turnToken.Load() != turnToken {
-		return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindNone}, nil
 	}
 	a.setAbortRequested(true)
 	if err := a.interrupter.Interrupt(ctx); err != nil {
@@ -509,16 +518,18 @@ func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) 
 
 func (r *Runtime) Steer(ctx context.Context, sessionID int64, queuedID string, text string) error {
 	r.mu.Lock()
-	a := r.active[sessionID]
-	if a == nil || a.stream == nil {
-		held := r.steerDuringHandoffLocked(sessionID, queuedID, text)
+	if r.holdsForNextTurnLocked(sessionID, text) {
+		r.held.Hold(sessionID, queuedID, text)
 		r.mu.Unlock()
-		if held {
-			return nil
-		}
+		logger.Ctx(ctx).Debug("piagent.Runtime.Steer: steer held for next turn",
+			zap.Int64("sessionId", sessionID), zap.String("queuedId", queuedID))
+		return nil
+	}
+	a := r.active[sessionID]
+	r.mu.Unlock()
+	if a == nil || a.stream == nil {
 		return agentruntime.ErrNoActiveTurn
 	}
-	r.mu.Unlock()
 	a.addPending(queuedID, text)
 	if err := a.stream.Steer(ctx, text); err != nil {
 		a.removePending(queuedID)
@@ -557,7 +568,7 @@ func (r *Runtime) CloseSession(ctx context.Context, sessionID int64) {
 	r.locations.Forget(sessionID)
 	r.mu.Lock()
 	owner := r.prepared[sessionID]
-	delete(r.held, sessionID)
+	r.held.Forget(sessionID)
 	r.mu.Unlock()
 	if owner != nil {
 		if err := owner.Close(ctx); err != nil {
@@ -582,7 +593,7 @@ func (r *Runtime) CloseAllSessions(ctx context.Context) {
 	clear(r.cliRecords)
 	r.cliModelMu.Unlock()
 	r.mu.Lock()
-	clear(r.held)
+	r.held.Clear()
 	owners := make([]*preparedRun, 0, len(r.prepared))
 	for _, owner := range r.prepared {
 		owners = append(owners, owner)
@@ -608,7 +619,7 @@ func (r *Runtime) registerPrepared(sessionID int64, owner *preparedRun) bool {
 		return false
 	}
 	r.prepared[sessionID] = owner
-	r.endHandoffLocked(sessionID)
+	r.held.EndHandoff(sessionID)
 	return true
 }
 

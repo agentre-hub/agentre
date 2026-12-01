@@ -11,6 +11,7 @@ import {
   isChatSteerNoActiveError,
   isChatStopNoActiveError,
   isExactCompactCommand,
+  isNothingToWithdrawError,
   isExactNewCommand,
   parseGoalCommand,
   type GoalCommand,
@@ -123,6 +124,8 @@ type ChatActions = {
   stopping: boolean;
   doCancelQueued: (sid: number, queuedId: string) => Promise<void>;
   doWithdrawQueued: (sid: number, queuedId: string) => Promise<void>;
+  /** 处理「未送达」的排队消息：恢复为草稿（restore）或丢弃。 */
+  doSettleDropped: (restore: boolean) => Promise<void>;
   handleCopyLaunchCommand: (sid: number) => Promise<void>;
   handleComposerSubmit: (message: ChatComposerSubmit | string) => void;
 };
@@ -177,6 +180,7 @@ function useChatActions({
   React.useEffect(() => {
     if (!canStop) setStoppingSessionId(null);
   }, [canStop]);
+  const settlingDroppedRef = React.useRef(false);
   const stopping =
     canStop && stoppingSessionId !== null && stoppingSessionId === sessionId;
 
@@ -464,14 +468,14 @@ function useChatActions({
     });
   }
 
-  function notifyCompactWaitForTurn() {
-    setNotice({ kind: "info", text: t("chatPanel.compact.waitForTurn") });
-  }
-
   // doEnqueue：streaming 中按回车走这里。把新消息推到当前 turn 的排队队列，
   // 等 AI 跑到下一个安全点（claudecode PreToolUse hook / codex turn/steer RPC 即刻 /
-  // builtin cago safe-point）才注入。
-  async function doEnqueue(sid: number, agentId: number, text: string) {
+  // builtin cago safe-point）才注入。onNoActiveTurn 是这一轮恰好已经结束时改走的路。
+  async function doEnqueue(
+    sid: number,
+    text: string,
+    onNoActiveTurn: () => Promise<void>,
+  ) {
     try {
       const resp = await EnqueueChatMessage({ sessionId: sid, text });
       useQueuedMessagesStore.getState().append(sid, {
@@ -482,11 +486,13 @@ function useChatActions({
     } catch (e: unknown) {
       const { msg, detail } = splitErrorDetail(e);
       if (isChatSteerNoActiveError(msg)) {
-        // turn 已结束（done/closed 事件即将到 / 已到），按普通 send 重新起一轮。
-        await doSend(sid, agentId, { text });
+        // turn 已结束（done/closed 事件即将到 / 已到），重新起一轮。
+        await onNoActiveTurn();
         return;
       }
       console.error("[chat] enqueue failed", e);
+      // 提交时输入框已经清空，没排上就把文字还回去（接在此刻的草稿后面）。
+      composerRef.current?.appendDraft(text);
       setNotice({
         kind: "error",
         text: t("chatPanel.errors.enqueue", { msg }),
@@ -537,6 +543,48 @@ function useChatActions({
         text: t("chatPanel.errors.cancelQueued", { msg }),
         detail,
       });
+    }
+  }
+
+  // doSettleDropped 处理这条会话「未送达」的排队消息。后端可能还留着一份（例如一轮以
+  // 故障收场），不先撤掉，恢复重发会送两遍，丢弃之后还会送达。撤不成就留着横幅，让用户
+  // 稍后再试；撤回期间被 AI 取走的那几条由 consume 从横幅摘掉，不再恢复。
+  async function doSettleDropped(restore: boolean) {
+    const pending = useQueuedMessagesStore.getState().dropped;
+    if (
+      !pending ||
+      pending.sessionId !== sessionId ||
+      settlingDroppedRef.current
+    ) {
+      return;
+    }
+    settlingDroppedRef.current = true;
+    try {
+      for (const item of pending.items) {
+        try {
+          await CancelQueuedChatMessage({
+            sessionId: pending.sessionId,
+            queuedId: item.id,
+          });
+        } catch (e: unknown) {
+          const { msg, detail } = splitErrorDetail(e);
+          if (isNothingToWithdrawError(msg)) continue;
+          console.error("[chat] withdraw undelivered message failed", e);
+          setNotice({
+            kind: "error",
+            text: t("chatPanel.errors.cancelQueued", { msg }),
+            detail,
+          });
+          return;
+        }
+      }
+      // at 认的是同一批：撤回期间可能又有另一批未送达的顶了上来。
+      const store = useQueuedMessagesStore.getState();
+      if (store.dropped?.at !== pending.at) return;
+      const draft = store.takeDroppedDraft();
+      if (restore && draft) composerRef.current?.appendDraft(draft);
+    } finally {
+      settlingDroppedRef.current = false;
     }
   }
 
@@ -660,15 +708,16 @@ function useChatActions({
         notifyCompactNeedsSession();
         return;
       }
-      if (streaming) {
-        notifyCompactWaitForTurn();
-        return;
-      }
       if (images.length > 0) {
         setNotice({
           kind: "error",
           text: t("chatPanel.compact.imageUnsupported"),
         });
+        return;
+      }
+      if (streaming && canSteer) {
+        // 排到这一轮结束后单独压缩，排在它后面的等压缩完再发（顺序由后端保证）。
+        void doEnqueue(sessionId, text, () => doCompact(sessionId));
         return;
       }
       void doCompact(sessionId);
@@ -698,7 +747,9 @@ function useChatActions({
         return;
       }
       // streaming 中：按回车走 Enqueue，把消息排队等下一个安全点注入。
-      void doEnqueue(sessionId, session?.agentId ?? 0, text);
+      void doEnqueue(sessionId, text, () =>
+        doSend(sessionId, session?.agentId ?? 0, { text }),
+      );
       return;
     }
     void doSend(sessionId, session?.agentId ?? 0, submit);
@@ -710,6 +761,7 @@ function useChatActions({
     stopping,
     doCancelQueued,
     doWithdrawQueued,
+    doSettleDropped,
     handleCopyLaunchCommand,
     handleComposerSubmit,
   };

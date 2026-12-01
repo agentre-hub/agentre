@@ -107,6 +107,9 @@
     },
     "changes": {
       "label": "Changes",
+      "viewLabel": "View as",
+      "viewTree": "View as tree",
+      "viewList": "View as list",
       "notARepo": "This folder isn't a git repository, so changes can't be listed"
     },
     "row": {
@@ -178,8 +181,7 @@
     },
     "compact": {
       "imageUnsupported": "/compact cannot be sent with images",
-      "needsSession": "Send one message first so the Codex session starts before compacting",
-      "waitForTurn": "Compact after the current response finishes"
+      "needsSession": "Send one message first so the Codex session starts before compacting"
     },
     "deleteDialog": {
       "description": "Deleting this session also removes all of its messages and cannot be undone.",
@@ -190,6 +192,8 @@
     },
     "errors": {
       "cancelQueued": "Failed to cancel queued message: {{msg}}",
+      "cancelNotFound": "Queued message is already processed or does not exist",
+      "cancelUnsupported": "This backend does not support canceling queued messages",
       "compact": "Failed to compact context: {{msg}}",
       "copyLaunchCommand": "Failed to copy launch command: {{msg}}",
       "edit": "Edit failed: {{msg}}",

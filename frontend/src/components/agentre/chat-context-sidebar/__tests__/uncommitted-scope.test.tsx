@@ -54,6 +54,7 @@ import {
   selectActivePreviewTab,
   useFilePreviewTabsStore,
 } from "@/stores/file-preview-tabs-store";
+import { useChatSidebarStore } from "@/stores/chat-sidebar-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
 
 import { ChatContextToolWindows } from "../index";
@@ -132,6 +133,7 @@ function changesBadge(): string | null {
 beforeEach(() => {
   localStorage.clear();
   showOnly("changes");
+  useChatSidebarStore.setState({ changesView: "tree" });
   useFilePreviewTabsStore.setState({ previewTabsBySession: {} });
   useSessionStatusStore.getState().__reset();
   openPathMock.mockReset();
@@ -144,7 +146,8 @@ beforeEach(() => {
 });
 
 describe("「变更」页 · 未提交的文件", () => {
-  it("asks for the uncommitted scope on entering the tab and renders flat rows", async () => {
+  it("asks for the uncommitted scope on entering the tab and renders flat rows in the list view", async () => {
+    useChatSidebarStore.setState({ changesView: "list" });
     gitChangesMock.mockResolvedValue(
       changesView([
         {

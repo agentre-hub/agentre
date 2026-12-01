@@ -590,9 +590,7 @@ func (t *turnRun) finalize(ctx context.Context) {
 	// abort 路径：跳过自动接续，让用户自己决定要不要再发。
 	var pending []agentruntime.ConsumedSteer
 	if stopErr == nil && !aborted {
-		if drainer, ok := t.runner.(agentruntime.SteerDrainer); ok {
-			pending = nonEmptyConsumedSteers(drainer.DrainPending(finalCtx, t.sess.ID))
-		}
+		pending = takeLeftover(finalCtx, t.runner, t.sess.ID)
 	}
 
 	t.sess.LastMessageAt = time.Now().UnixMilli()
@@ -670,75 +668,14 @@ func (t *turnRun) finalize(ctx context.Context) {
 	}
 
 	if len(pending) > 0 {
-		nextUser, nextAssistant, payload, perr := t.svc.persistAutoContinueTurn(finalCtx, t.sess, t.be, t.assistantMsg, t.assistantMsg.Model, t.stream, pending)
-		if perr == nil {
-			t.svc.emitter.Emit(finalCtx, t.stream, *payload)
-			if t.be.IsClaudeCode() || t.be.IsCodex() || t.be.IsPiAgent() {
-				t.svc.permissionModes().RefreshForAutoContinue(finalCtx, t.sess)
-			}
-			if _, ok := t.runner.(agentruntime.CLIModelSetter); ok {
-				if err := refreshCLIModelChoice(finalCtx, t.sess); err != nil {
-					t.svc.failTurn(finalCtx, t.sess, nil, nextAssistant, t.stream, err)
-					return
-				}
-				base := t.prov
-				if t.be.LLMProviderKey == "" {
-					base = nil
-				}
-				nextProv, notice, err := t.svc.resolveSessionProvider(finalCtx, t.sess, t.be, base)
-				if err != nil {
-					t.svc.failTurn(finalCtx, t.sess, nil, nextAssistant, t.stream, err)
-					return
-				}
-				t.prov, t.extras.providerFallbackNotice = nextProv, notice
-			}
-			// 同 goroutine + 同锁 + 同 stream 名递归跑下一轮：runTurn 内部
-			// chatMessageForEvent / StreamDone 会以 nextAssistant 为目标 emit，
-			// 前端 store 通过 StreamSteerConsumed.AssistantMessage 已经把活动
-			// assistant 切到 nextAssistant。
-			// 自动续轮沿用本轮 extras(如 providerFallbackNotice):它们需要在同一会话的
-			// 整个续轮链上保持,而非只在首轮生效。
-			t.svc.runTurn(ctx, t.sess, t.a, t.be, t.prov, nextUser, nextAssistant, t.stream, "", false, nil, t.extras)
+		next := &leftoverTurn{
+			svc: t.svc, sess: t.sess, a: t.a, be: t.be, prov: t.prov, runner: t.runner,
+			previous: t.assistantMsg, stream: t.stream, pending: pending, extras: t.extras,
+		}
+		if next.begin(finalCtx) {
+			next.run(ctx, finalCtx)
 			return
 		}
-		// 写新轮失败 → pending 已经从 SteerInbox drain 走，无法回滚，只能丢。
-		// 至少 (a) 落日志 + sessionID 方便排查；(b) emit 一个只带 QueuedIDs
-		// 的 StreamSteerConsumed 让前端清掉 chip，否则用户看到 chip 永远不消失
-		// 但消息没被任何 turn 处理。补 idle 让 list UI 状态回正。
-		logger.Default().Error("chat_svc: persist auto-continue turn failed; pending messages lost",
-			zap.Int64("sessionId", t.sess.ID),
-			zap.Int("pendingCount", len(pending)),
-			zap.Error(perr),
-		)
-		t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{
-			Kind:      StreamSteerConsumed,
-			QueuedIDs: consumedSteerIDs(pending),
-		})
-		t.sess.AgentStatus = "idle"
-		t.sess.NeedsAttention = false
-		_ = t.svc.persistSessionStatus(finalCtx, t.sess)
-		// 接续的两行若已落库,那一轮已被记为在跑(persistAutoContinueTurn),它不会再跑了。
-		t.svc.peerTurnSettled(finalCtx, t.sess.ID, t.stream)
-		// 上面因为还要接续而没发终态帧;接续没开起来,这一轮就在这里收场。
-		t.svc.publishPeerTurnEnded(t.sess.ID, t.assistantMsg, nil)
-		// 上面那条 "agent_status finalized" 打的是自动接续的中间态(仍 running)。这条
-		// 恢复分支刚把它改成 idle 并落库,不补一条的话,这次会话在日志里的**最后**一条
-		// 终态记录与库里的值正好相反 —— 排「卡 running」时按日志对时间线会看反。
-		logger.Ctx(finalCtx).Info("chat_svc: agent_status finalized",
-			zap.Int64("sessionId", t.sess.ID),
-			zap.Int64("assistantMsgId", t.assistantMsg.ID),
-			zap.String("agentStatus", t.sess.AgentStatus),
-			zap.Bool("needsAttention", t.sess.NeedsAttention),
-			zap.Bool("aborted", aborted),
-			zap.Int("pending", 0))
-		t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{
-			Kind: StreamSessionStatus,
-			SessionStatus: &ChatSessionStatusPatch{
-				AgentStatus:    t.sess.AgentStatus,
-				NeedsAttention: t.sess.NeedsAttention,
-				BgRunning:      t.svc.bgRunningActive(t.sess.ID),
-			},
-		})
 	}
 
 	end := ChatStreamEvent{Kind: StreamDone}

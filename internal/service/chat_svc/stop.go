@@ -18,8 +18,8 @@ import (
 )
 
 // CancelQueued 撤回 Enqueue 投递但尚未被 AI 消费的排队消息。QueuedID 为空
-// 表示清空整条队列。codex 后端 runner 不实现 SteerCanceler，会返
-// ChatCancelUnsupported 让前端把 chip 的 X 渲染为锁图标。
+// 表示清空整条队列。codex / pi 只撤得回还扣在 agentre 这边、留给下一轮的；已经送进
+// CLI 的返 ChatCancelNotFound（入队应答的 Cancellable 已经逐条说过撤不撤得掉）。
 //
 // 返回错误码：
 //   - ChatSessionNotFound / InvalidParameter

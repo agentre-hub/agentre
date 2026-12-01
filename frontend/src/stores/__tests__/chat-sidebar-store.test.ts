@@ -5,7 +5,7 @@ import { useChatSidebarStore } from "../chat-sidebar-store";
 describe("chat-sidebar-store", () => {
   beforeEach(() => {
     localStorage.clear();
-    useChatSidebarStore.setState({ showIgnored: false });
+    useChatSidebarStore.setState({ showIgnored: false, changesView: "tree" });
   });
 
   it("defaults showIgnored to false and persists a toggle", () => {
@@ -58,5 +58,27 @@ describe("chat-sidebar-store", () => {
     );
     await useChatSidebarStore.persist.rehydrate();
     expect(useChatSidebarStore.getState().showIgnored).toBe(false);
+  });
+
+  it("Given 从没选过, When 读「变更」的显示方式, Then 是树；选了列表就记住", async () => {
+    localStorage.setItem(
+      "chat-sidebar-state",
+      JSON.stringify({ state: { showIgnored: true }, version: 0 }),
+    );
+    await useChatSidebarStore.persist.rehydrate();
+    expect(useChatSidebarStore.getState().changesView).toBe("tree");
+
+    useChatSidebarStore.getState().setChangesView("list");
+    await useChatSidebarStore.persist.rehydrate();
+    expect(useChatSidebarStore.getState().changesView).toBe("list");
+  });
+
+  it("falls back to the tree when the persisted changes view is not a known one", async () => {
+    localStorage.setItem(
+      "chat-sidebar-state",
+      JSON.stringify({ state: { changesView: "grid" }, version: 0 }),
+    );
+    await useChatSidebarStore.persist.rehydrate();
+    expect(useChatSidebarStore.getState().changesView).toBe("tree");
   });
 });

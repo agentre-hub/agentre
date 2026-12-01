@@ -649,9 +649,21 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 	}
 	t.svc.publishPeerTurnDone(finalCtx, t.sessionID, t.stream, t.assistantMsg)
 
+	// 这一轮里排的消息,最后一次主线工具调用之后就再没有 hook 来取,只能由收尾送出去。
+	// 故障之后不续,理由同用户轮的收尾。取到了就已经占住会话:状态不落回 idle,免得
+	// 「落回 idle」与「下一轮开起来」之间又塞进一轮。
+	var next *leftoverTurn
+	var nextLock *trylockMutex
+	if stopErr == nil {
+		next, nextLock = t.claimLeftover(finalCtx)
+	}
+
 	t.sess.AgentStatus = "idle"
-	if stopErr != nil {
+	switch {
+	case stopErr != nil:
 		t.sess.AgentStatus = "error"
+	case next != nil:
+		t.sess.AgentStatus = "running"
 	}
 	t.sess.NeedsAttention = false
 	t.sess.LastMessageAt = time.Now().UnixMilli()
@@ -678,6 +690,17 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 				zap.String("toolUseId", t.completedRef.ToolCallID),
 				zap.Error(err))
 		}
+	}
+
+	if next != nil {
+		// 对端看到的是两轮:自主续轮到此为止,插话开了新的一轮。本机前端不发这一轮的终态
+		// 事件 —— 收场会让它把还排着的消息标成「未送达」,而它们正要作为同一条流的下一段跑。
+		t.svc.publishPeerTurnStarted(t.sessionID)
+		if next.begin(finalCtx) {
+			t.runLeftover(finalCtx, next, nextLock)
+			return
+		}
+		nextLock.Unlock()
 	}
 
 	t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{

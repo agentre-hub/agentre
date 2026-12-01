@@ -107,6 +107,9 @@
     },
     "changes": {
       "label": "变更",
+      "viewLabel": "显示方式",
+      "viewTree": "按目录显示",
+      "viewList": "按列表显示",
       "notARepo": "这个目录不是 git 仓库，无法列出改动"
     },
     "row": {
@@ -178,8 +181,7 @@
     },
     "compact": {
       "imageUnsupported": "/compact 不能和图片一起发送",
-      "needsSession": "请先发送一条消息让 Codex 会话启动后再压缩",
-      "waitForTurn": "当前回复结束后再压缩"
+      "needsSession": "请先发送一条消息让 Codex 会话启动后再压缩"
     },
     "deleteDialog": {
       "description": "删除后此会话的所有消息会被一并清除，且无法恢复。",
@@ -190,6 +192,8 @@
     },
     "errors": {
       "cancelQueued": "撤回失败：{{msg}}",
+      "cancelNotFound": "排队消息已被处理或不存在",
+      "cancelUnsupported": "当前后端不支持撤回排队消息",
       "compact": "压缩上下文失败：{{msg}}",
       "copyLaunchCommand": "复制启动命令失败：{{msg}}",
       "edit": "编辑失败：{{msg}}",

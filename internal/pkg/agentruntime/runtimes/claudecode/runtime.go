@@ -165,7 +165,12 @@ func (r *Runtime) Steer(ctx context.Context, sessionID int64, queuedID, text str
 	if r.steer == nil {
 		return errors.New("agentruntime/runtimes/claudecode: steer inbox not configured")
 	}
-	r.steer.Push(a.sessionUUID, queuedID, text)
+	if agentruntime.IsCompactCommand(string(engine_profile_entity.TypeClaudeCode), text) {
+		// hook 只会把文字塞给模型,执行不了命令:压缩要自己占一轮,排在它后面的等它压完。
+		r.steer.PushSolo(a.sessionUUID, queuedID, text)
+	} else {
+		r.steer.Push(a.sessionUUID, queuedID, text)
+	}
 	// 诊断 steer 投递路径: 消息 push 进 inbox 的 key(inboxKey)。要和
 	// httpgateway.serveHookInbox 的 sid 完全一致, hook 才能在工具边界 drain 到。
 	// 不一致 → mid-turn 永远 drain 不到 → 只能等 turn 末 DrainPending。
@@ -214,8 +219,11 @@ func (r *Runtime) markIdle(sessionID int64) {
 	r.cache.MarkIdle(key)
 }
 
-// DrainPending 取走未消费的排队消息并清空,返非空时把 inTurn 重新置为 true
+// DrainPending 取走未消费的排队消息里的下一批,返非空时把 inTurn 重新置为 true
 // (关 markIdle→acquireSession 之间的 race 窗口)。语义同顶层 DrainPending。
+//
+// 主线上正跑着自主续轮时一条都不取:调用方会拿它起新一轮,而往正在跑轮的 CLI 里写
+// user 帧会被并进当前那一轮(sess-3321)。留在 inbox 里,由那一轮的 hook 或它的收尾取走。
 func (r *Runtime) DrainPending(ctx context.Context, sessionID int64) []agentruntime.ConsumedSteer {
 	if sessionID <= 0 || r.steer == nil {
 		return nil
@@ -228,7 +236,10 @@ func (r *Runtime) DrainPending(ctx context.Context, sessionID int64) []agentrunt
 	if a.sessionUUID == "" {
 		return nil
 	}
-	out := consumedSteersFromInbox(r.steer.Drain(a.sessionUUID))
+	if a.mainThreadOutOfBand.Load() > 0 {
+		return nil
+	}
+	out := consumedSteersFromInbox(r.steer.TakeNextTurn(a.sessionUUID))
 	if len(out) > 0 {
 		a.inTurn.Store(true)
 		// 诊断 steer "等整轮才发出去" 的烟枪: 走到这里 = 消息整轮都没被 PostToolUse
@@ -264,7 +275,8 @@ func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) 
 		return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindNone}, nil
 	}
 	if r.steer != nil && a.sessionUUID != "" {
-		_ = r.steer.Drain(a.sessionUUID)
+		// 停止是撤回,不是消费:不能走 Drain,理由同 CancelSteer。
+		_ = r.steer.WithdrawAll(a.sessionUUID)
 	}
 	if a.handle != nil {
 		if err := a.handle.Interrupt(ctx); err != nil {

@@ -882,8 +882,9 @@ type StopReply struct {
 	DroppedSteers int  `json:"droppedSteers"`
 }
 
-// Stop 停止正在运行的一轮并丢弃还没送达的插话。先取走插话、再中止：反过来的话，这一轮
-// 收尾时 agentred 会把残留插话当下一轮补发出去。
+// Stop 停止正在运行的一轮并丢弃还没送达的插话。先撤回插话、再中止：反过来的话，这一轮
+// 收尾时 agentred 会把残留插话当下一轮补发出去。撤回走 CancelSteer（空编号 = 整条队列）
+// 而不是 DrainPending：后者是给补发用的，一次只交出一批。
 func (a *Client) Stop(ctx context.Context, id string) (StopReply, error) {
 	h, err := a.openSession(ctx, id)
 	if err != nil {
@@ -895,17 +896,17 @@ func (a *Client) Stop(ctx context.Context, id string) (StopReply, error) {
 	if err := h.attach(ctx); err != nil {
 		return StopReply{}, a.ReachErr(err, h.device, id)
 	}
-	drained, err := wirecall.RuntimeDrainPending(ctx, h.conn, &agentrewire.RuntimeDrainPendingRequest{ConversationId: id, PeerFingerprint: h.origin()})
+	withdrawn, err := wirecall.RuntimeCancelSteer(ctx, h.conn, &agentrewire.RuntimeCancelSteerRequest{ConversationId: id, PeerFingerprint: h.origin()})
 	if err != nil {
 		return StopReply{}, a.ReachErr(err, h.device, id)
 	}
 	if _, err := wirecall.RuntimeAbort(ctx, h.conn, &agentrewire.RuntimeAbortRequest{ConversationId: id, PeerFingerprint: h.origin()}); err != nil {
 		if rpcCode(err) == rpcerror.CodeRuntimeNoActiveTurn {
-			return StopReply{DroppedSteers: len(drained.GetSteers())}, nil
+			return StopReply{DroppedSteers: len(withdrawn.GetRemoved())}, nil
 		}
 		return StopReply{}, a.ReachErr(err, h.device, id)
 	}
-	return StopReply{Stopped: true, Running: true, DroppedSteers: len(drained.GetSteers())}, nil
+	return StopReply{Stopped: true, Running: true, DroppedSteers: len(withdrawn.GetRemoved())}, nil
 }
 
 // ─── 小工具 ───

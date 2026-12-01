@@ -291,6 +291,16 @@ describe("tool-window-layout-store", () => {
       },
     );
 
+    it("Given 全新安装、没动过布局只切过「变更」的显示方式, When 重启读回, Then 仍是默认布局", async () => {
+      // 这项偏好归 chat-sidebar-store；这时布局键还没写过。
+      useChatSidebarStore.getState().setChangesView("list");
+      expect(localStorage.getItem("chat-sidebar-state")).not.toBeNull();
+      expect(localStorage.getItem(TOOL_WINDOW_LAYOUT_KEY)).toBeNull();
+
+      await rehydrate();
+      expect(shownWindows()).toEqual(["changes", "directory"]);
+    });
+
     it("Given 用户存过布局, When 读回并改动, Then 只写布局键", async () => {
       const sidebar = JSON.stringify({
         state: { showIgnored: true },

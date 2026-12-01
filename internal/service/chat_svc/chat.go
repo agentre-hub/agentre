@@ -1795,7 +1795,7 @@ func (s *chatSvc) BackendHasCapability(ctx context.Context, agentID int64, wantC
 // 不会创建 chat_messages 行 —— Enqueue 的语义是「下一条 AI 应该看到的指令」，
 // 不是历史消息。如果模型最终响应并写回文本，会落到已存在的 assistant 流里。
 //
-// 返回 Cancellable=true 当且仅当后端 runner 实现 SteerCanceler。前端按此
+// 返回 Cancellable=true 当且仅当这一条还撤得回来(agentruntime.CanCancelSteer)。前端按此
 // 决定 chip 上的 X 按钮是真撤回还是替换为锁图标。
 //
 // 返回错误码：
@@ -1856,7 +1856,7 @@ func (s *chatSvc) enqueue(ctx context.Context, req *EnqueueRequest) (*EnqueueRes
 	if req.peerSource.Device != "" {
 		s.peerSteerSources.Store(queuedID, req.peerSource)
 	}
-	_, cancellable := runner.(agentruntime.SteerCanceler)
+	cancellable := agentruntime.CanCancelSteer(runner, sess.ID, queuedID)
 	return &EnqueueResponse{
 		SessionID:   sess.ID,
 		Queued:      true,
@@ -3018,7 +3018,8 @@ func shouldCheckpointAssistantAfterEvent(ev agentruntime.Event) bool {
 
 // persistAutoContinueTurn 把 turn 结束时 DrainPending 取到的排队消息合并成一条
 // user msg + 一条空 assistant msg，落 DB 并构造 StreamSteerConsumed 事件。
-// 调用方负责 emit 事件并递归调 runTurn 跑下一轮。
+// 调用方负责 emit 事件并调 runTurn 跑下一轮。compact 为 true 时这一批是压缩命令:
+// 与手动压缩同形,只落 assistant 那一行。
 //
 // previousAssistant 是刚收尾的 assistant（已 Update 过）；payload 里把它放在
 // PreviousAssistantMessage —— 前端 applySteerConsumed 会把它定位到现有位置，
@@ -3034,19 +3035,14 @@ func (s *chatSvc) persistAutoContinueTurn(
 	model string,
 	stream string,
 	pending []agentruntime.ConsumedSteer,
+	compact bool,
 ) (*chat_entity.Message, *chat_entity.Message, *ChatStreamEvent, error) {
 	pending = s.withPeerSteerSources(pending)
-	merged := joinSteerTexts(pending)
-	newUser := &chat_entity.Message{SessionID: sess.ID, Role: "user", DeviceFingerprint: be.DeviceFingerprint}
-	if err := newUser.SetBlocks([]blocks.ContentBlock{&blocks.TextBlock{Text: merged}}); err != nil {
-		return nil, nil, nil, fmt.Errorf("set merged user blocks: %w", err)
-	}
-	for _, steer := range pending {
-		if steer.SourcePeer != "" {
-			if err := persistPeerMessageSource(newUser, peerMessageSource{Device: steer.SourcePeer, Name: steer.SourceName}); err != nil {
-				return nil, nil, nil, err
-			}
-			break
+	var newUser *chat_entity.Message
+	if !compact {
+		var err error
+		if newUser, err = mergedSteerUserMessage(sess, be, pending); err != nil {
+			return nil, nil, nil, err
 		}
 	}
 	newAssistant := &chat_entity.Message{
@@ -3063,11 +3059,14 @@ func (s *chatSvc) persistAutoContinueTurn(
 		if err != nil {
 			return err
 		}
-		newUser.Seq = nextSeq
-		if err := transcript_repo.Message().Create(txCtx, newUser); err != nil {
-			return err
+		if newUser != nil {
+			newUser.Seq = nextSeq
+			if err := transcript_repo.Message().Create(txCtx, newUser); err != nil {
+				return err
+			}
+			nextSeq++
 		}
-		newAssistant.Seq = nextSeq + 1
+		newAssistant.Seq = nextSeq
 		if err := transcript_repo.Message().Create(txCtx, newAssistant); err != nil {
 			return err
 		}
@@ -3077,8 +3076,18 @@ func (s *chatSvc) persistAutoContinueTurn(
 		return nil, nil, nil, fmt.Errorf("persist auto-continue: %w", err)
 	}
 
-	// 接续轮插进来的 user 消息也在此刻取号,理由同 persistConsumedSteers。
 	s.peerTurnOpened(sess.ID, stream)
+	payload := &ChatStreamEvent{
+		Kind:                     StreamSteerConsumed,
+		QueuedIDs:                consumedSteerIDs(pending),
+		PreviousAssistantMessage: chatMessageForEvent(sess, previousAssistant),
+		AssistantMessage:         chatMessageForEvent(sess, newAssistant),
+	}
+	if newUser == nil {
+		return nil, newAssistant, payload, nil
+	}
+
+	// 接续轮插进来的 user 消息也在此刻取号,理由同 persistConsumedSteers。
 	_, _ = s.publishPeerMessageFrames(ctx, sess.ID, newUser, true)
 
 	userEvent, err := toChatMessage(newUser)
@@ -3096,14 +3105,28 @@ func (s *chatSvc) persistAutoContinueTurn(
 		}
 	}
 
-	payload := &ChatStreamEvent{
-		Kind:                     StreamSteerConsumed,
-		QueuedIDs:                consumedSteerIDs(pending),
-		PreviousAssistantMessage: chatMessageForEvent(sess, previousAssistant),
-		UserMessages:             []ChatMessage{userEvent},
-		AssistantMessage:         chatMessageForEvent(sess, newAssistant),
-	}
+	payload.UserMessages = []ChatMessage{userEvent}
 	return newUser, newAssistant, payload, nil
+}
+
+// mergedSteerUserMessage 把一批排队消息合并成一条还没落库的 user 消息,来源标识取
+// 第一条非空的。
+func mergedSteerUserMessage(
+	sess *chat_entity.Session, be *engine_profile_entity.Backend, pending []agentruntime.ConsumedSteer,
+) (*chat_entity.Message, error) {
+	msg := &chat_entity.Message{SessionID: sess.ID, Role: "user", DeviceFingerprint: be.DeviceFingerprint}
+	if err := msg.SetBlocks([]blocks.ContentBlock{&blocks.TextBlock{Text: joinSteerTexts(pending)}}); err != nil {
+		return nil, fmt.Errorf("set merged user blocks: %w", err)
+	}
+	for _, steer := range pending {
+		if steer.SourcePeer != "" {
+			if err := persistPeerMessageSource(msg, peerMessageSource{Device: steer.SourcePeer, Name: steer.SourceName}); err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
+	return msg, nil
 }
 
 // joinSteerTexts 把多条排队消息合并成一段（用 "\n\n" 分隔，模型常见的段落分隔

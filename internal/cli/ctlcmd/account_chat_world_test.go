@@ -463,10 +463,34 @@ func (f *fakeAgentred) registry() *protorpc.Registry {
 			}
 			f.mu.Lock()
 			defer f.mu.Unlock()
-			out := s.queued
-			s.queued = nil
+			// agentred 按批交出(压缩命令自己成一批):一次取不完,拿它清空队列会漏。
+			out := s.queued[:min(1, len(s.queued))]
+			s.queued = s.queued[len(out):]
 			f.calls = append(f.calls, "drain")
 			return &agentrewire.RuntimeDrainPendingResponse{Steers: out}, nil
+		})
+	protorpc.RegisterMethod(reg, m(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CANCEL_STEER),
+		func() *agentrewire.RuntimeCancelSteerRequest { return &agentrewire.RuntimeCancelSteerRequest{} },
+		func(ctx context.Context, req *agentrewire.RuntimeCancelSteerRequest) (*agentrewire.RuntimeCancelSteerResponse, error) {
+			s := f.session(req.GetConversationId())
+			if err := f.guard(ctx, s); err != nil {
+				return nil, err
+			}
+			if err := f.control(ctx, req.GetConversationId()); err != nil {
+				return nil, err
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if req.GetQueuedId() != "" {
+				return nil, &rpcerror.Error{Code: rpcerror.CodeInvalidParams, Message: "only clearing the whole queue is expected"}
+			}
+			removed := make([]string, 0, len(s.queued))
+			for _, st := range s.queued {
+				removed = append(removed, st.GetQueuedId())
+			}
+			s.queued = nil
+			f.calls = append(f.calls, "withdraw")
+			return &agentrewire.RuntimeCancelSteerResponse{Removed: removed}, nil
 		})
 	protorpc.RegisterMethod(reg, m(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_ABORT),
 		func() *agentrewire.RuntimeAbortRequest { return &agentrewire.RuntimeAbortRequest{} },

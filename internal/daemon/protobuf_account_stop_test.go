@@ -19,7 +19,7 @@ import (
 )
 
 // protobuf_account_stop_test.go 钉住 F4:账号模式下 `agrctl send`(异步,发起的那条连接随即关掉)
-// 之后再 `agrctl stop`(一条新连接:先 attach,再 DrainPending + Abort),这一轮按用户停止落 idle,
+// 之后再 `agrctl stop`(一条新连接:先 attach,再 CancelSteer + Abort),这一轮按用户停止落 idle,
 // 而不是 failed —— agrctl get session / list sessions 与 agentred 的会话生命周期都是。
 // backend 被中断时像 Claude CLI 那样收场:一条不带停止 sentinel 的诊断(码 0)。没有 stop 的同样
 // 收场仍是故障。整条链是真的 agentred handler 栈 + 真的 ctlaccount.Client,只有 backend 是假的。
@@ -75,7 +75,7 @@ func (r *interruptRT) Abort(_ context.Context, sid int64, _ uint64) (agentruntim
 	return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKindUser}, nil
 }
 
-func (r *interruptRT) DrainPending(context.Context, int64) []agentruntime.ConsumedSteer { return nil }
+func (r *interruptRT) CancelSteer(context.Context, int64, string) ([]string, error) { return nil, nil }
 
 // stopServer is the account server for these runs: the agentred stop-box is
 // online and nothing is saved in the account index.

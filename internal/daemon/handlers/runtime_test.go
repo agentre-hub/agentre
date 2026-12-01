@@ -2129,8 +2129,8 @@ func TestRuntime_Steer_GivenTheBackendRefuses_ThenNoSubmitterIsLeft(t *testing.T
 	assert.False(t, left)
 }
 
-// steerOnlyRT 实现 Runtime + Steerer,但**没有** SteerCanceler —— codex 与 piagent
-// 就是这一档(CapCancelSteer=false)。用来验应答里的 cancellable 说的是「这个 runner
+// steerOnlyRT 实现 Runtime + Steerer,但**没有** SteerCanceler
+// (CapCancelSteer=false)。用来验应答里的 cancellable 说的是「这个 runner
 // 撤不撤得掉」,而不是「插话成功了没有」。
 type steerOnlyRT struct{ bareRT }
 

@@ -811,14 +811,17 @@ describe("ChatPanel · 排队消息撤回到输入框", () => {
     ).toBeEnabled();
   });
 
-  it("Given messages were not sent when the turn ended, When restored as draft, Then they are appended to the composer in order with a blank line between and nothing is re-queued", () => {
+  it("Given messages were not sent when the turn ended, When restored as draft, Then they are appended to the composer in order with a blank line between and nothing is re-queued", async () => {
     queue({ id: "q1", text: "first" }, { id: "q2", text: "second" });
     useQueuedMessagesStore.getState().markDropped(42);
+    appMocks.CancelQueuedChatMessage.mockResolvedValue({ removed: [] });
 
     render(<ChatPanel active sessionId={42} />);
     fireEvent.click(screen.getByRole("button", { name: "Restore as draft" }));
 
-    expect(componentMocks.composerHandle.appendDraft).toHaveBeenCalledOnce();
+    await waitFor(() =>
+      expect(componentMocks.composerHandle.appendDraft).toHaveBeenCalledOnce(),
+    );
     expect(componentMocks.composerHandle.appendDraft).toHaveBeenCalledWith(
       "first\n\nsecond",
     );
@@ -4645,7 +4648,7 @@ describe("ChatPanel · Codex collaboration mode", () => {
     ).toBeInTheDocument();
   });
 
-  it("exact /compact is rejected while the Codex turn is streaming", async () => {
+  it("exact /compact is queued while the Codex turn is streaming", async () => {
     resetStore();
     componentMocks.capsSwitchableDuringTurn = false;
     componentMocks.capsAllowedModes = ["default", "plan"];
@@ -4672,10 +4675,14 @@ describe("ChatPanel · Codex collaboration mode", () => {
       submit?.("/compact");
     });
 
-    await new Promise((r) => setTimeout(r, 0));
+    await waitFor(() =>
+      expect(appMocks.EnqueueChatMessage).toHaveBeenCalledWith({
+        sessionId: 42,
+        text: "/compact",
+      }),
+    );
     expect(appMocks.CompactChatSession).not.toHaveBeenCalled();
     expect(appMocks.SendChatMessage).not.toHaveBeenCalled();
-    expect(appMocks.EnqueueChatMessage).not.toHaveBeenCalled();
   });
 
   it("exact /compact in a new Codex chat asks for an existing thread", async () => {

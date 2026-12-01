@@ -19,15 +19,15 @@ import (
 )
 
 // TestCodexCapabilities 钉死 codex runtime 的能力矩阵 + permission mode 元数据。
-// 与 claudecode 的关键差异:CapCancelSteer/CapDrainSteer=false;
+// 与 claudecode 的关键差异:
 // CapReportContextWindow=true;PermissionModeMeta 仅 default/plan,SwitchableDuringTurn=false。
 func TestCodexCapabilities(t *testing.T) {
 	Convey("codex Capabilities 矩阵", t, func() {
 		r := NewWithPool(nil)
 		caps := r.Capabilities()
 		So(caps.Has(capability.CapSteer), ShouldBeTrue)
-		So(caps.Has(capability.CapCancelSteer), ShouldBeFalse) // codex fire-and-forget
-		So(caps.Has(capability.CapDrainSteer), ShouldBeFalse)  // 无 hook 队列
+		So(caps.Has(capability.CapCancelSteer), ShouldBeTrue) // 只管还没送进 codex 的那些
+		So(caps.Has(capability.CapDrainSteer), ShouldBeTrue)
 		So(caps.Has(capability.CapAbort), ShouldBeTrue)
 		So(caps.Has(capability.CapImageInput), ShouldBeTrue)
 		So(caps.Has(capability.CapSetPermission), ShouldBeTrue)
