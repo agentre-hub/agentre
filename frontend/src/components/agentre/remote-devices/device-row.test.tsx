@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { PROTOCOL_VERSION } from "@agentre-hub/agentre-wire";
+
 vi.mock("../../../../wailsjs/go/app/App", () => ({
   RemoteDeviceUpgrade: vi.fn(),
   RemoteDeviceGet: vi.fn(),
@@ -210,7 +212,7 @@ describe("DeviceRow", () => {
         <DeviceRow
           device={{
             ...baseDevice,
-            lan: { ...baseLan, lastError: "protocol_mismatch" },
+            lan: { ...baseLan, lastError: "protocol_mismatch:0.2.0" },
           }}
           now={1_000_000}
           actions={noopActions}
@@ -219,6 +221,11 @@ describe("DeviceRow", () => {
       );
       expect(
         screen.getByText("The two sides run different versions"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          `agentred on that machine uses protocol version 0.2.0 and this desktop uses ${PROTOCOL_VERSION}. Both sides must use the same version.`,
+        ),
       ).toBeInTheDocument();
       expect(screen.getByText("agentred update")).toBeInTheDocument();
       expect(

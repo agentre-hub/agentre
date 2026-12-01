@@ -71,7 +71,8 @@
     },
     "errors": {
       "dialFailed": "连接失败：{{message}}",
-      "protocolMismatch": "这台机器上的 agentred 与桌面端的通信协议版本不一致。两端需要使用同一版本。",
+      "protocolMismatch": "这台机器上的 agentred 使用协议版本 {{agentred}}，桌面端使用 {{desktop}}。两端需要使用同一版本。",
+      "protocolMissing": "这台机器上的 agentred 没有报告协议版本，桌面端使用 {{version}}。两端需要使用同一版本。",
       "protocolUnsupported": "这台机器上的 agentred 不认识桌面端的通信协议。桌面端使用协议版本 {{version}}。两端需要使用同一版本。",
       "tofuMismatch": "服务端身份指纹已变化，请确认安全后重新配对",
       "unauthorized": "凭据已失效，请重新配对"
@@ -251,7 +252,7 @@
       "badge": "可升级 {{version}}",
       "blocked": {
         "badge": "版本不一致",
-        "body": "两端需要使用同一版本。可以更换桌面端的版本，也可以在那台机器上重新安装 agentred。",
+        "body": "可以更换桌面端的版本，也可以在那台机器上重新安装 agentred。",
         "title": "两端版本不一致"
       },
       "command": "agentred update",

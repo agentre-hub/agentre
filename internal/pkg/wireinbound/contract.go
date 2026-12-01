@@ -132,7 +132,7 @@ func Contract() []Requirement {
 
 		// ── 外围族 ──
 		{agentrewire.RpcMethod_RPC_METHOD_SKILLS_CATALOG, []Caller{CallerConsole}, both,
-			"skillCatalog.ts:109,执行目标档的设备不筛 kind(dispatch.ts:44)"},
+			"skillCatalog.ts 按控制台所选的设备查询,不筛 kind"},
 		{agentrewire.RpcMethod_RPC_METHOD_SKILLS_COMMANDS, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
 			"skillCatalog.ts:214,fingerprint 来自会话目标机,不筛 kind"},
 		{agentrewire.RpcMethod_RPC_METHOD_REMOTE_FS_LIST_DIR, []Caller{CallerConsole, CallerDesktopToAgentred}, both,

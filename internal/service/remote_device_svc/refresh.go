@@ -6,6 +6,8 @@ import (
 
 	"github.com/cago-frame/cago/pkg/i18n"
 
+	"github.com/agentre-hub/agentre/internal/daemon/client"
+	"github.com/agentre-hub/agentre/internal/model/entity/paired_agentred_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/deviceidentity"
 )
@@ -63,8 +65,13 @@ func (s *service) Refresh(ctx context.Context, id int64) (*DeviceView, error) {
 		row.LastError = "protocol_unsupported"
 		return s.toView(row), nil
 	case errors.Is(err, ErrProtocolVersionMismatch):
-		_ = s.repo.UpdateLastSeen(ctx, id, row.LastSeenAt, "protocol_mismatch")
-		row.LastError = "protocol_mismatch"
+		var mismatch *client.ProtocolVersionMismatchError
+		peer := ""
+		if errors.As(err, &mismatch) {
+			peer = mismatch.Peer
+		}
+		row.LastError = paired_agentred_entity.LastErrorProtocolMismatch(peer)
+		_ = s.repo.UpdateLastSeen(ctx, id, row.LastSeenAt, row.LastError)
 		return s.toView(row), nil
 	default:
 		msg := "dial_failed:" + err.Error()

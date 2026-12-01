@@ -64,7 +64,7 @@ type AccountChannelFrame struct {
 }
 
 // DecodeAccountChannelFrame 解账号通知。未知通知返回 known=false，调用方应忽略
-// 该帧但保持连接。Protobuf 未知字段由运行时忽略，以允许新端向旧端追加字段。
+// 该帧但保持连接。
 func DecodeAccountChannelFrame(payload []byte) (frame AccountChannelFrame, known bool, err error) {
 	var envelope agentrewire.WireFrame
 	if err := proto.Unmarshal(payload, &envelope); err != nil {

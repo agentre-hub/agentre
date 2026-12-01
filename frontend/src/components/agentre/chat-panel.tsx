@@ -480,7 +480,7 @@ function ChatPanel({
   // 已有 session 走 GetSessionCapabilities;新对话(sessionId<=0)按
   // newSessionBackendType 走 GetBackendCapabilities — 这样 PermissionModePill
   // 在新对话首发前就能正确渲染并落定 backend 预设的 defaultPermissionMode。改选
-  // 执行目标后 newSessionBackendType 跟随实际后端，caps 也随之更新。
+  // 设备或引擎配置后 newSessionBackendType 跟随实际后端，caps 也随之更新。
   const { caps: sessionCaps } = useSessionCapabilities(
     sessionId > 0 ? sessionId : undefined,
   );

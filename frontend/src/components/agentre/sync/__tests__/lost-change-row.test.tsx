@@ -46,25 +46,18 @@ function renderRow(row: LostChangeView) {
 /**
  * 覆盖方是**服务端**时的呈现(规格 2026-08-18「server 端的组织管理面」)。
  *
- * server 的组织管理面让浏览器直接建 / 改 / 删组织架构,那些行的 SourceDeviceID
- * 记 0,冲突应答因此回传 0。这一格在 JavaScript 里是**字符串** `"0"` —— 它是真值,
- * 会照常走进「来自「{{device}}」」那一支,把覆盖方说成不存在的「设备 0」。
- * 落库过的旧行同样留着 `"0"`(source_device_id 建列时 DEFAULT 0 且没有回填),
- * 所以这两种写法都要译成同一句话。
+ * server 的组织管理面让浏览器直接建 / 改 / 删组织架构,后端把这样的覆盖方记成
+ * 哨兵 `server`;界面不能把它原样说成一台名叫「server」的设备。
  */
 describe("LostChangeRow 的覆盖来源", () => {
-  it.each(["0", "server"])(
-    "把来源 %s 说成「服务端(浏览器)」,不是设备 0 也不是空白",
-    (origin) => {
-      renderRow(overwrittenRow(origin));
+  it("把来源 server 说成「服务端(浏览器)」", () => {
+    renderRow(overwrittenRow("server"));
 
-      expect(
-        screen.getByText(/from "the server \(browser\)"/),
-      ).toBeInTheDocument();
-      expect(screen.queryByText(/from "0"/)).not.toBeInTheDocument();
-      expect(screen.queryByText(/from "server"/)).not.toBeInTheDocument();
-    },
-  );
+    expect(
+      screen.getByText(/from "the server \(browser\)"/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/from "server"/)).not.toBeInTheDocument();
+  });
 
   it("真的来自某台设备时照旧显示那台设备", () => {
     renderRow(overwrittenRow("Work Mac mini"));
@@ -72,12 +65,12 @@ describe("LostChangeRow 的覆盖来源", () => {
     expect(screen.getByText(/from "Work Mac mini"/)).toBeInTheDocument();
   });
 
-  // 「已被删除」那一支复用同一个来源格:恢复被拒之后的说明里同样不能出现设备 0。
+  // 「已被删除」那一支复用同一个来源格:恢复被拒之后的说明里同样要说成服务端。
   it("恢复被拒后的说明里同样译成「服务端(浏览器)」", async () => {
     const user = userEvent.setup();
     render(
       <LostChangeRow
-        row={overwrittenRow("0")}
+        row={overwrittenRow("server")}
         expanded
         onToggleExpand={() => {}}
         onRestore={() =>

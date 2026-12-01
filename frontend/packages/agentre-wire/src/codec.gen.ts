@@ -107,8 +107,8 @@ export function encodeOK(v: OK): string {
 
 /**
  * PeerSessionControlResult reports that another endpoint won the race to answer
- * a pending ask or tool permission. Older peers return an empty object, whose
- * zero value preserves the original successful outcome.
+ * a pending ask or tool permission. The zero value means this answer was the
+ * one that took effect.
  */
 export interface PeerSessionControlResult extends WireObject {
   alreadyHandled?: boolean;
@@ -627,7 +627,7 @@ export function encodeSteerParams(v: SteerParams): string {
  * 两个号根本不是同一个。
  *
  * Cancellable 说的是这条链路上撤不撤得掉(runner 实现了 SteerCanceler 没有),界面
- * 据此决定摆撤回键还是锁。空 QueuedID = 对端还没升级到这一版(应答仍是 OK)。
+ * 据此决定摆撤回键还是锁。
  */
 export interface SteerResult extends WireObject {
   queuedId?: string;
@@ -1577,8 +1577,8 @@ export function encodeSessionDeleteResult(v: SessionDeleteResult): string {
 }
 
 /**
- * SkillAuthorization 是这一档执行目标上的一条技能授权(桌面端 agent_exec_targets
- * 那一行的 skills_json 里的一项,字段名逐字相同,好让调用方原样搬运)。
+ * SkillAuthorization 是成员的一条技能授权(桌面端 agents.skill_grants_json 里的一项,字段名
+ * 逐字相同,好让调用方原样搬运)。
  */
 export interface SkillAuthorization extends WireObject {
   id: string;
@@ -1599,9 +1599,8 @@ export function encodeSkillAuthorization(v: SkillAuthorization): string {
 /**
  * SkillCatalogParams 是 MethodSkillsCatalog 的请求。
  *
- * 请求里没有 agentId / execTargetId:执行端上没有组织架构库,那两个号码在它这里
- * 什么都指不到。要答的那一档由**调用方**限定 —— 它连的这台机器 + 它带上来的这份
- * 授权集,合起来就是「一档」。
+ * 请求里没有 agentId:执行端上没有组织架构库,它在那里什么都指不到。要答的范围由
+ * **调用方**限定:它连的这台机器 + 这里的运行时 + 它带上来的这份授权集。
  */
 export interface SkillCatalogParams extends WireObject {
   /** BackendType 决定用哪个发现器、以及推荐包那半边取哪一张表。 */

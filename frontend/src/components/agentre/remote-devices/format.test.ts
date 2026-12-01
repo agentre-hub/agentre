@@ -29,8 +29,8 @@ const t = ((key: string, params?: Record<string, unknown>) => {
     "remoteDevices.errors.unauthorized": "凭据已失效，请重新配对",
     "remoteDevices.errors.dialFailed": `连接失败：${params?.message}`,
     "remoteDevices.errors.protocolUnsupported": `agentred 不认识桌面端的通信协议，桌面端使用 ${params?.version}`,
-    "remoteDevices.errors.protocolMismatch":
-      "agentred 与桌面端的协议版本不一致",
+    "remoteDevices.errors.protocolMismatch": `agentred 使用 ${params?.agentred}，桌面端使用 ${params?.desktop}`,
+    "remoteDevices.errors.protocolMissing": `agentred 没有报告协议版本，桌面端使用 ${params?.version}`,
     "remoteDevices.login.errors.unreachable":
       "无法连接服务器，请检查地址后重试。",
     "remoteDevices.login.errors.accessDenied": "登录已被拒绝。",
@@ -41,25 +41,33 @@ const t = ((key: string, params?: Record<string, unknown>) => {
   return values[key] ?? key;
 }) as TFunction;
 
-// 落库的 lastError 没有版本号，这几句因此只说「两端需要使用同一版本」，
-// 不暗示哪一端更旧、该改哪一端。直接读真实文案：替身文案测不出这里写错。
+// 这几句都写明版本并说「两端需要使用同一版本」，不暗示哪一端更旧、该改哪一端；
+// 接在后面的那句出路同样不偏向哪一端。直接读真实文案：替身文案测不出这里写错。
 describe.each([
   ["zh-CN", zhRemote, "两端需要使用同一版本"],
   ["en", enRemote, "Both sides must use the same version"],
 ])("protocol mismatch copy (%s)", (_locale, bundle, sameVersion) => {
   const { errors, upgrade } = bundle.remoteDevices;
+  const picksASide =
+    /升级|太旧|更旧|与桌面端相同的版本|upgrade|older|too old|at this desktop's version/i;
+
   it.each([
     ["errors.protocolMismatch", errors.protocolMismatch],
+    ["errors.protocolMissing", errors.protocolMissing],
     ["errors.protocolUnsupported", errors.protocolUnsupported],
-    ["upgrade.blocked.body", upgrade.blocked.body],
   ])("%s asks for the same version without picking a side", (_key, text) => {
     expect(text).toContain(sameVersion);
-    expect(text).not.toMatch(
-      /升级|太旧|更旧|与桌面端相同的版本|upgrade|older|too old|at this desktop's version/i,
-    );
+    expect(text).not.toMatch(picksASide);
   });
 
-  it("names this desktop's version when the peer does not speak the protocol", () => {
+  it("offers both ways out without picking a side", () => {
+    expect(upgrade.blocked.body).not.toMatch(picksASide);
+  });
+
+  it("names every version that is known", () => {
+    expect(errors.protocolMismatch).toContain("{{agentred}}");
+    expect(errors.protocolMismatch).toContain("{{desktop}}");
+    expect(errors.protocolMissing).toContain("{{version}}");
     expect(errors.protocolUnsupported).toContain("{{version}}");
   });
 });
@@ -111,12 +119,14 @@ describe("friendlyLastError", () => {
     expect(friendlyLastError("protocol_unsupported", t)).toContain(
       PROTOCOL_VERSION,
     );
-    expect(friendlyLastError("protocol_mismatch", t)).toContain("agentred");
-    expect(friendlyLastError("protocol_unsupported", t)).not.toBe(
-      "protocol_unsupported",
+  });
+  // 后端把对端报来的版本接在冒号后面；没报版本时没有后半段。
+  it("shows both versions of a protocol mismatch", () => {
+    expect(friendlyLastError("protocol_mismatch:0.2.0", t)).toBe(
+      `agentred 使用 0.2.0，桌面端使用 ${PROTOCOL_VERSION}`,
     );
-    expect(friendlyLastError("protocol_mismatch", t)).not.toBe(
-      "protocol_mismatch",
+    expect(friendlyLastError("protocol_mismatch", t)).toBe(
+      `agentred 没有报告协议版本，桌面端使用 ${PROTOCOL_VERSION}`,
     );
   });
 });

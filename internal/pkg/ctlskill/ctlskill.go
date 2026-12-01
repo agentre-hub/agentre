@@ -157,7 +157,7 @@ func installPlugin(home string, opts Options) error {
 }
 
 // Uninstall 删掉两棵已铺的树，并从三份注册文件里只摘掉本插件/本 marketplace 的键。
-// 用户已有的逐档授权（agents 的 skills_json）不由这里处理。
+// 用户已有的成员授权（agents 的 skill_grants_json）不由这里处理。
 func Uninstall(home string) error {
 	home = strings.TrimSpace(home)
 	if home == "" {

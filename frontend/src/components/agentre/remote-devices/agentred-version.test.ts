@@ -102,7 +102,7 @@ describe("agentredVersionState", () => {
     expect(
       agentredVersionState({
         ...release,
-        lastError: "protocol_mismatch",
+        lastError: "protocol_mismatch:0.2.0",
         latest: "0.6.0",
       }),
     ).toEqual({ kind: "protocol-mismatch", version: "0.5.2" });

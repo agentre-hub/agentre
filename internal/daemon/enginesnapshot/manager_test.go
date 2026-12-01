@@ -22,9 +22,9 @@ import (
 const (
 	testAccessToken = "device-access-token"
 	testCLIPath     = "/private/bin/claude"
-	// leakedKey 是一份「不该出现」的 key:老 server 仍在快照里下发 api_key 时,它绝不能
+	// leakedKey 是一份「不该出现」的 key:快照里即使带了 api_key,它也绝不能
 	// 落进 state.json。
-	leakedKey = "sk-leaked-from-an-old-server"
+	leakedKey = "sk-leaked-in-a-snapshot"
 )
 
 func loggedInState(t *testing.T) *state.State {
@@ -124,9 +124,9 @@ func TestManager_GivenSuccessfulSnapshot_WhenPulling_ThenReplacesProviderMetadat
 	assert.NotContains(t, string(onDisk), testCLIPath, "absolute CLI paths are execution-only and must not enter state.json")
 }
 
-// Given 一个仍在快照里下发 api_key 的老 server,When 拉取并应用,Then state.json 里没有
+// Given 一份带着 api_key 的快照,When 拉取并应用,Then state.json 里没有
 // 那份 key 的任何字节 —— 快照只带元数据,key 从不落盘。
-func TestManager_GivenASnapshotThatStillCarriesAKey_WhenPulling_ThenNoKeyBytesReachStateJSON(t *testing.T) {
+func TestManager_GivenASnapshotThatCarriesAKey_WhenPulling_ThenNoKeyBytesReachStateJSON(t *testing.T) {
 	st := loggedInState(t)
 	server := serve(t, func() string {
 		encoded, _ := json.Marshal(map[string]any{"data": map[string]any{

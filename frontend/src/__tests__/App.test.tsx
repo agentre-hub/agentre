@@ -784,8 +784,8 @@ describe("App", () => {
     expect(localStorage.getItem(lastPathStorageKey)).toBe("/issues");
   });
 
-  it("Given an older build stored lastPath=/settings, When the app starts, Then it lands on chat with settings closed", async () => {
-    // 规格「路由与恢复」：/settings 不再是页面，旧值按未知路径落到默认页；不迁移、不删 key。
+  it("Given lastPath holds a path that is not a page, When the app starts, Then it lands on chat with settings closed", async () => {
+    // 规格「路由与恢复」：设置是弹窗不是页面，/settings 按未知路径落到默认页。
     localStorage.setItem(lastPathStorageKey, "/settings");
 
     render(<App />);
@@ -1243,12 +1243,8 @@ describe("App", () => {
     expect(descInput).toBeInTheDocument();
   });
 
-  // 画布与列表两个视图收敛成一套索引后，`agentre.orgView.mode` 作废：存量里的旧值
-  // 只应被忽略 —— 既不报错、不改变渲染，也不顺手清掉其他状态。
-  it("ignores the retired organization view-mode value and keeps the detail in the main area", async () => {
+  it("keeps the organization index beside the detail in the main area", async () => {
     const user = userEvent.setup();
-    localStorage.setItem("agentre.orgView.mode", "list");
-    localStorage.setItem("agentre.orgTree.collapse", '{"1":true}');
     mockOrgData();
     const { container } = render(<App />);
 
@@ -1280,13 +1276,7 @@ describe("App", () => {
       ),
     ).toBeInTheDocument();
 
-    // 旧值不影响渲染：只有一套索引，没有视图切换开关
-    expect(screen.queryByRole("button", { name: "List view" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Tree view" })).toBeNull();
     expect(container.querySelector('[data-slot="org-index"]')).not.toBeNull();
-    // 也没有被顺手抹掉，更没有连累同期存下来的选中态
-    expect(localStorage.getItem("agentre.orgView.mode")).toBe("list");
-    expect(localStorage.getItem("agentre.orgTree.collapse")).toBe('{"1":true}');
 
     const evaRow = screen.getByText("Eva").closest("button");
     if (!evaRow) throw new Error("Eva row not found");

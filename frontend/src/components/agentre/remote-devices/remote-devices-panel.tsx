@@ -380,7 +380,7 @@ export function RemoteDevicesPanel({
           onSubmit={async (request) => {
             await add(request);
             setGuideRequested(false);
-            // 决策 7:每一台配对成功都衔接到 Agent 后端,不只有第一台。
+            // 决策 7:每一台配对成功都衔接到引擎配置,不只有第一台。
             setShowBackendGuide(true);
           }}
         />

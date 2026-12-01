@@ -252,7 +252,7 @@ func buildGoldenFrames(t *testing.T) []goldenFrame {
 				},
 			},
 		},
-		// 技能目录:一档执行目标问「这台机器上有什么技能包」。三条样本各钉一种
+		// 技能目录:问「这台机器上有什么技能包」。三条样本各钉一种
 		// discovery —— 空目录必须能被区分开,这正是本方法存在的理由。
 		{
 			name: "skill-catalog-params",

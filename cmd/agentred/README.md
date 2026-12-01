@@ -27,16 +27,19 @@ agentred on the old data.
    `agentred service uninstall` (on Windows, do this before moving the
    directory, because the launcher script is in it). Also stop any agentred that
    was started by hand or runs in a container. `agentred status` must no longer
-   reach a daemon.
+   reach a daemon. Do this on every machine before installing on any of them:
+   builds from 13–20 September 2026 also report protocol 0.1.0, so the version
+   check does not reject them, but they are not the first release.
 3. **Ask the owner of the data to confirm, then move away or clear the whole
    data directory.** Moving keeps a way back; clearing cannot be undone. The new
    agentred then starts without the old sessions and transcripts, pairings, account
    login, `agentred llm add` providers, and OpenClaw and Hermes credentials. Do
    not copy `state.json`, or any other file, back into the new directory.
-4. **Install the new agentred, then pair and log in again.** Run
-   `agentred login` while agentred is stopped. `agentred pair` needs it running;
-   see [Pair with Agentre](#pair-with-agentre). The new agentred is a new
-   device, so also remove the old one from **Settings → Remote devices** in the
+4. **Install the new agentred, then pair and log in again.** On every machine,
+   check that the commit printed by `agentred --version` is the one you are
+   installing. Run `agentred login` while agentred is stopped. `agentred pair`
+   needs it running; see [Pair with Agentre](#pair-with-agentre). The new
+   agentred is a new device, so also remove the old one from **Settings → Devices** in the
    desktop app and from the account's device list. Removing it from the account
    revokes its login there.
 
@@ -111,7 +114,7 @@ agentred pair
 # Expires in 300 seconds.
 ```
 
-Enter the code in **Settings → Remote devices** in the desktop app. Use
+Enter the code in **Settings → Devices** in the desktop app. Use
 `agentred status` or `agentred service status` to inspect the running daemon,
 including its build version, listen URLs, active sessions, and database size.
 

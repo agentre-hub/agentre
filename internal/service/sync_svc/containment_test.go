@@ -114,9 +114,9 @@ func TestReplayDeferred_GivenNewerVersionAlreadyApplied_DoesNotRegress(t *testin
 	assert.Empty(t, h.inbound.rows, "已被更新版本取代的暂缓行直接出队")
 }
 
-// 硬删的两类（成员关系、执行目标）没有 status 列，行删掉之后同步元数据也跟着没了
+// 硬删的成员关系没有 status 列，行删掉之后同步元数据也跟着没了
 // ——真仓储的 SaveMeta 是 `UPDATE … WHERE sync_id = ?`，命中 0 行。于是版本守卫对
-// 它们失忆：一份还压在暂缓队列里的旧版本会在墓碑之后被重放，把删掉的行原样建回来，
+// 它失忆：一份还压在暂缓队列里的旧版本会在墓碑之后被重放，把删掉的行原样建回来，
 // 而且游标早已越过那两版，谁也不会再纠正它。
 //
 // 墓碑落地时必须把同一个同步标识的暂缓行一并清掉——那是旧副本唯一的藏身处。

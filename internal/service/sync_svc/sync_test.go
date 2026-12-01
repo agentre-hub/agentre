@@ -1204,19 +1204,17 @@ func TestPull_AdvancesCursorAcrossRuns(t *testing.T) {
 	assert.Equal(t, h.nowMs, st.LastSuccessAt)
 }
 
-// TestPull_GivenItemsOfKindsThisBuildNoLongerKnows_DropsThemAndKeepsPulling 在 server
-// 换钉之前，旧版 server 还会下发本端已删掉的对象类型（agent_backend /
-// agent_backend_cli / agent_exec_target）。它们落不了地，也不该进暂缓队列或「没能
-// 同步的改动」——那只会每一轮重试、30 天后再报一次失败；游标照常越过它们，同一页
-// 里认识的行照常落地。
-func TestPull_GivenItemsOfKindsThisBuildNoLongerKnows_DropsThemAndKeepsPulling(t *testing.T) {
+// TestPull_GivenItemsOfUnknownKinds_DropsThemAndKeepsPulling 不认识的对象类型落不了地，
+// 也不该进暂缓队列或「没能同步的改动」——那只会每一轮重试、30 天后再报一次失败；游标
+// 照常越过它们（不论是改动还是删除），同一页里认识的行照常落地。
+func TestPull_GivenItemsOfUnknownKinds_DropsThemAndKeepsPulling(t *testing.T) {
 	h := newHarness(t, true)
 	h.transport.pages = []*syncwire.PullPage{{
 		Items: []syncwire.PullItem{
-			{Kind: "agent_backend", SyncID: "be-1", Version: 8, Payload: []byte(`{"type":"codex","name":"Old"}`)},
-			{Kind: "agent_backend_cli", SyncID: "ov-1", Version: 9, ScopeSyncID: "be-1",
-				AgentredFingerprint: "fp-1", Payload: []byte(`{"cli_path":"/opt/codex"}`)},
-			{Kind: "agent_exec_target", SyncID: "tgt-1", Version: 10, DeletedAt: 1},
+			{Kind: "unknown_kind", SyncID: "u-1", Version: 8, Payload: []byte(`{"name":"A"}`)},
+			{Kind: "unknown_scoped_kind", SyncID: "u-2", Version: 9, ScopeSyncID: "u-1",
+				AgentredFingerprint: "fp-1", Payload: []byte(`{"name":"B"}`)},
+			{Kind: "unknown_kind", SyncID: "u-3", Version: 10, DeletedAt: 1},
 			{Kind: "project", SyncID: "p-1", Version: 11, Payload: []byte(`{"name":"A","default_device_fingerprint":""}`)},
 		},
 		NextCursor: 11,

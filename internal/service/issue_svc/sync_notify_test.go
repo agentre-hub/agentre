@@ -274,8 +274,7 @@ func TestIssueUpdate_KeepsSurvivingLabelLinksSilent(t *testing.T) {
 // 从任务上摘掉的每一条关联行各自落墓碑并上行（R6）。
 //
 // 这一半**不能**走同步层的 children：DeleteLabel 先硬删关联行、再交出标签的删除，
-// 等 children 去取的时候那些行已经不在库里了。所以快照必须在硬删**之前**取，与
-// agent_svc 处理被挤掉的执行目标是同一个做法。
+// 等 children 去取的时候那些行已经不在库里了。所以快照必须在硬删**之前**取。
 func TestIssueDeleteLabel_NotifiesEachLinkTombstone(t *testing.T) {
 	ctx, _, ml, mil, svc := setupIssueSvc(t)
 	rec := registerRecordingSync(t)

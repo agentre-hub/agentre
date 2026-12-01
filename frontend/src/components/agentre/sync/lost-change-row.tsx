@@ -33,14 +33,11 @@ type LostChangeRowProps = {
 type Busy = "restore" | "recreate" | "discard" | null;
 
 /**
- * server 直写(浏览器在控制台上建 / 改 / 删组织架构)的行,来源设备记 `0`
- * (规格 2026-08-18「server 端的组织管理面」决策 21);后端把它记成哨兵 `server`,
- * 而这个字段落在本地库里,本次改动之前写下的行仍是 `"0"`。两种写法说的是同一件事。
- *
- * **必须显式认出它们**:`"0"` 在 JavaScript 里是真值,不认就照常走进
- * 「来自「{{device}}」」那一支,把覆盖方说成一台并不存在的「设备 0」。
+ * server 直写(浏览器在控制台上建 / 改 / 删组织架构)的行没有来源设备,后端把它记成
+ * 这个哨兵(sync_svc.OriginDeviceServer)。不认出它就会照常走进「来自「{{device}}」」
+ * 那一支,把覆盖方说成一台名叫「server」的设备。
  */
-const SERVER_ORIGIN_DEVICES = new Set(["server", "0"]);
+const SERVER_ORIGIN_DEVICE = "server";
 
 /**
  * 「没能同步的改动」列表的一行(R5)。默认给「恢复为我的版本」;点击恢复后
@@ -66,9 +63,10 @@ export function LostChangeRow({
   const time = formatRelativeTime(row.occurredAt, now, t);
   const reason = reasonLabel(row.reason, t);
 
-  const originDevice = SERVER_ORIGIN_DEVICES.has(row.originDevice)
-    ? t("sync.lostChanges.originServer")
-    : row.originDevice;
+  const originDevice =
+    row.originDevice === SERVER_ORIGIN_DEVICE
+      ? t("sync.lostChanges.originServer")
+      : row.originDevice;
 
   const subtitleParts = [time, reason];
   if (row.reason === "overwritten" && originDevice) {

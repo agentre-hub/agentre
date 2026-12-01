@@ -47,20 +47,6 @@ describe("steer queue", () => {
     ]);
   });
 
-  it("给定应答没带句柄，当认领，则这条留在降级档：本地句柄、锁住", () => {
-    // 应答里没有句柄（steer 只是转发、不铸号）。它照样排进去了，字不能凭空消失；
-    // 但我们没有它认的号，撤不掉，也只能靠文本去抵消消费。
-    const state = adoptSteerHandle(
-      enqueueSteer(emptySteerQueue, { id: "local-1", text: "等一下" }),
-      "local-1",
-      { queuedId: "", cancellable: true },
-    );
-
-    expect(state.items).toEqual([
-      { id: "local-1", text: "等一下", cancellable: false, pending: true },
-    ]);
-  });
-
   it("给定消费事件先于应答到达，当认领那个已被消费的句柄，则这条不复活", () => {
     // 对端取得快时事件会插到应答前面。不记这一笔的话，认领会把一条已经进了转录的
     // 消息重新挂回队列，而此后再没有任何东西能把它清掉。
@@ -99,7 +85,7 @@ describe("steer queue", () => {
     expect(state.items[0].id).toBe("desktop-42");
   });
 
-  it("给定降级档的两条同文本，当消费到达，则只抵消最早那一条", () => {
+  it("给定没落定的两条同文本，当消费到达，则只抵消最早那一条", () => {
     const two = enqueueSteer(
       enqueueSteer(emptySteerQueue, { id: "local-1", text: "等一下" }),
       { id: "local-2", text: "等一下" },

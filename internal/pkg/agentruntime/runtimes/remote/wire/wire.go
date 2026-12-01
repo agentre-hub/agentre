@@ -81,20 +81,19 @@ const (
 	//
 	MethodSessionDelete = "runtime.session.delete"
 
-	// MethodSkillsCatalog 列出**这台机器上**某一档执行目标的技能目录:已装包(含全局
-	// 启用态)并上 agentre 的推荐包,逐行标注这一档授权了没有。它替掉浏览器控制台里
+	// MethodSkillsCatalog 列出**这台机器上**某一类运行时的技能目录:已装包(含全局
+	// 启用态)并上 agentre 的推荐包,逐行标注这个成员授权了没有。它替掉浏览器控制台里
 	// 「手打 skill id」——浏览器此前没有任何办法知道那台机器上到底装了什么。
 	//
 	// 它**不在** runtime.* 下:技能装在机器上,与任何一轮执行无关,问它不需要、也不该
 	// 需要一条会话。
 	//
 	// 授权集由**调用方随请求带上**(SkillCatalogParams.Authorized),而不是执行端自己去
-	// 查:执行目标与它的技能授权(R15e「一档一块」)存在组织架构库里,agentred 上没有
-	// 那个库 —— 让它猜等于让它拿别的档、或者干脆拿空授权来答。谁掌握那一档的授权谁
-	// 就得说出来,这样「一档一块」在协议上就是显式的,不靠两边默契。
+	// 查:技能授权是成员的设置,存在组织架构库里,agentred 上没有那个库 —— 让它猜等于
+	// 让它拿别的成员的、或者干脆拿空授权来答。谁掌握这份授权谁就得说出来。
 	MethodSkillsCatalog = "skills.catalog"
 
-	// MethodSkillsCommands 列出**这台机器上**某一档执行目标此刻叫得动的 skill 命令。
+	// MethodSkillsCommands 列出**这台机器上**某一类运行时此刻叫得动的 skill 命令。
 	//
 	// 它与 skills.catalog 是两件事,不是同一件事的两种粒度:catalog 答的是**可配置的
 	// plugin 包**(组织架构页拿它画那张授权表),commands 答的是**输入框里打得出来的
@@ -303,8 +302,8 @@ type ProviderSummary struct {
 type OK struct{}
 
 // PeerSessionControlResult reports that another endpoint won the race to answer
-// a pending ask or tool permission. Older peers return an empty object, whose
-// zero value preserves the original successful outcome.
+// a pending ask or tool permission. The zero value means this answer was the
+// one that took effect.
 type PeerSessionControlResult struct {
 	AlreadyHandled bool `json:"alreadyHandled,omitempty"`
 }
@@ -534,7 +533,7 @@ type SteerParams struct {
 // 两个号根本不是同一个。
 //
 // Cancellable 说的是这条链路上撤不撤得掉(runner 实现了 SteerCanceler 没有),界面
-// 据此决定摆撤回键还是锁。空 QueuedID = 对端还没升级到这一版(应答仍是 OK)。
+// 据此决定摆撤回键还是锁。
 type SteerResult struct {
 	QueuedID    string `json:"queuedId,omitempty"`
 	Cancellable bool   `json:"cancellable,omitempty"`
@@ -1017,8 +1016,8 @@ const (
 	SkillDiscoveryUnsupported = "unsupported"
 )
 
-// SkillAuthorization 是这一档执行目标上的一条技能授权(桌面端 agent_exec_targets
-// 那一行的 skills_json 里的一项,字段名逐字相同,好让调用方原样搬运)。
+// SkillAuthorization 是成员的一条技能授权(桌面端 agents.skill_grants_json 里的一项,字段名
+// 逐字相同,好让调用方原样搬运)。
 type SkillAuthorization struct {
 	ID      string `json:"id"`
 	Enabled bool   `json:"enabled"`
@@ -1026,9 +1025,8 @@ type SkillAuthorization struct {
 
 // SkillCatalogParams 是 MethodSkillsCatalog 的请求。
 //
-// 请求里没有 agentId / execTargetId:执行端上没有组织架构库,那两个号码在它这里
-// 什么都指不到。要答的那一档由**调用方**限定 —— 它连的这台机器 + 它带上来的这份
-// 授权集,合起来就是「一档」。
+// 请求里没有 agentId:执行端上没有组织架构库,它在那里什么都指不到。要答的范围由
+// **调用方**限定:它连的这台机器 + 这里的运行时 + 它带上来的这份授权集。
 type SkillCatalogParams struct {
 	// BackendType 决定用哪个发现器、以及推荐包那半边取哪一张表。
 	BackendType string `json:"backendType"`

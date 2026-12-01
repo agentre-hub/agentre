@@ -71,7 +71,8 @@
     },
     "errors": {
       "dialFailed": "Connection failed: {{message}}",
-      "protocolMismatch": "agentred on that machine and this desktop use different protocol versions. Both sides must use the same version.",
+      "protocolMismatch": "agentred on that machine uses protocol version {{agentred}} and this desktop uses {{desktop}}. Both sides must use the same version.",
+      "protocolMissing": "agentred on that machine did not report a protocol version. This desktop uses {{version}}. Both sides must use the same version.",
       "protocolUnsupported": "agentred on that machine does not speak this desktop's protocol. This desktop uses protocol version {{version}}. Both sides must use the same version.",
       "tofuMismatch": "The server identity fingerprint changed. Verify it is safe, then pair again.",
       "unauthorized": "Credentials expired. Pair again."
@@ -251,7 +252,7 @@
       "badge": "Upgradable to {{version}}",
       "blocked": {
         "badge": "Version mismatch",
-        "body": "Both sides must use the same version. You can change this desktop's version or reinstall agentred on that machine.",
+        "body": "You can change this desktop's version or reinstall agentred on that machine.",
         "title": "The two sides run different versions"
       },
       "command": "agentred update",

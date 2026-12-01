@@ -59,7 +59,7 @@ func markRunningSubagentsCancelled(finalBlocks []cagoblocks.ContentBlock, cancel
 //     (真实 CLI 实测:后台 Agent 根本不带此入参);
 //   - local_bash(Bash):默认前台,只有显式 run_in_background==true 才是后台。
 //
-// 其它 kind(含空 kind 的旧帧)一律按前台处理。
+// 其它 kind(含空 kind)一律按前台处理。
 //
 // agrctl 绑定的卡(Origin = agrctl)例外:它的子任务不随父轮结束,前台卡由注入方用子轮结果
 // 收尾、后台卡由 CLI 收尾(spec「agrctl send 子代理卡」Card lifecycle「前台与后台」)。父轮

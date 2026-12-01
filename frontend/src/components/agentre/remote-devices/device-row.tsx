@@ -294,7 +294,7 @@ export function DeviceRow({
     >
       {device.signedOut ? <SignedOutNote t={t} /> : null}
       {versionState.kind === "protocol-mismatch" ? (
-        <ProtocolMismatch t={t} />
+        <ProtocolMismatch detail={friendlyErr} t={t} />
       ) : upgradeOwnsFeedback(upgrade.phase) ? (
         <UpgradeStatus phase={upgrade.phase} deviceId={lan?.id ?? 0} t={t} />
       ) : friendlyErr ? (

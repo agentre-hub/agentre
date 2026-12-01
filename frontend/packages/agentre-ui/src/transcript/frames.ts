@@ -493,7 +493,7 @@ function findSubagentHost(
  * 前端 background-tasks/derive.ts 同源，读的都是发起它的 tool_use 入参）：
  *   - local_agent（Agent）：默认后台，只有显式 run_in_background===false 才是前台；
  *   - local_bash（Bash）：默认前台，只有显式 run_in_background===true 才是后台。
- * 其它 kind（含空 kind 的旧帧）一律按前台处理。
+ * 其它 kind（含空 kind）一律按前台处理。
  */
 /**
  * 给 toolCallId 那条 tool_use 挂上 subagent overlay，并把 info 里的累计并进去。

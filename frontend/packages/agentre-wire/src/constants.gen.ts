@@ -121,22 +121,21 @@ export const MethodSessionAttach = "runtime.session.attach";
 export const MethodSessionDelete = "runtime.session.delete";
 
 /**
- * MethodSkillsCatalog 列出**这台机器上**某一档执行目标的技能目录:已装包(含全局
- * 启用态)并上 agentre 的推荐包,逐行标注这一档授权了没有。它替掉浏览器控制台里
+ * MethodSkillsCatalog 列出**这台机器上**某一类运行时的技能目录:已装包(含全局
+ * 启用态)并上 agentre 的推荐包,逐行标注这个成员授权了没有。它替掉浏览器控制台里
  * 「手打 skill id」——浏览器此前没有任何办法知道那台机器上到底装了什么。
  *
  * 它**不在** runtime.* 下:技能装在机器上,与任何一轮执行无关,问它不需要、也不该
  * 需要一条会话。
  *
  * 授权集由**调用方随请求带上**(SkillCatalogParams.Authorized),而不是执行端自己去
- * 查:执行目标与它的技能授权(R15e「一档一块」)存在组织架构库里,agentred 上没有
- * 那个库 —— 让它猜等于让它拿别的档、或者干脆拿空授权来答。谁掌握那一档的授权谁
- * 就得说出来,这样「一档一块」在协议上就是显式的,不靠两边默契。
+ * 查:技能授权是成员的设置,存在组织架构库里,agentred 上没有那个库 —— 让它猜等于
+ * 让它拿别的成员的、或者干脆拿空授权来答。谁掌握这份授权谁就得说出来。
  */
 export const MethodSkillsCatalog = "skills.catalog";
 
 /**
- * MethodSkillsCommands 列出**这台机器上**某一档执行目标此刻叫得动的 skill 命令。
+ * MethodSkillsCommands 列出**这台机器上**某一类运行时此刻叫得动的 skill 命令。
  *
  * 它与 skills.catalog 是两件事,不是同一件事的两种粒度:catalog 答的是**可配置的
  * plugin 包**(组织架构页拿它画那张授权表),commands 答的是**输入框里打得出来的

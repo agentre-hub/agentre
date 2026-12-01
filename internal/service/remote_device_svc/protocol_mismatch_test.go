@@ -34,20 +34,27 @@ func TestRefresh_GivenProtocolDisagreement_WhenRefreshing_ThenRecordsItsOwnLastE
 		So(got.Online, ShouldBeFalse)
 	})
 
-	Convey("远端说这套协议但版本对不上:落 protocol_mismatch", t, func() {
-		repo, dial, kc, _, svc := setupSvc(t)
-		repo.EXPECT().Get(gomock.Any(), int64(1)).Return(storedRow(), nil)
-		kc.EXPECT().Get("agentre-daemon-token-1").Return("tok", nil)
-		kc.EXPECT().Get("agentre-device-fingerprint").Return("fp", nil)
-		dial.EXPECT().Connect(gomock.Any(), gomock.Any()).
-			Return(remote_device_svc.ConnectResult{}, remote_device_svc.ErrProtocolVersionMismatch)
-		repo.EXPECT().UpdateLastSeen(gomock.Any(), int64(1), int64(0), "protocol_mismatch").Return(nil)
+	// 经真实的翻译走一遍:设备面板要显示两端的版本,对端报来的那个版本必须跟着落库。
+	for _, tc := range []struct{ name, peer, want string }{
+		{"远端说这套协议但版本对不上:连同对端版本落库", "0.2.0", "protocol_mismatch:0.2.0"},
+		{"远端没报版本:只落 protocol_mismatch", "", "protocol_mismatch"},
+	} {
+		Convey(tc.name, t, func() {
+			repo, dial, kc, _, svc := setupSvc(t)
+			repo.EXPECT().Get(gomock.Any(), int64(1)).Return(storedRow(), nil)
+			kc.EXPECT().Get("agentre-daemon-token-1").Return("tok", nil)
+			kc.EXPECT().Get("agentre-device-fingerprint").Return("fp", nil)
+			dial.EXPECT().Connect(gomock.Any(), gomock.Any()).
+				Return(remote_device_svc.ConnectResult{},
+					remote_device_svc.TranslatePairRPCErrorForTest(client.PeerProtocolVersionError(tc.peer)))
+			repo.EXPECT().UpdateLastSeen(gomock.Any(), int64(1), int64(0), tc.want).Return(nil)
 
-		got, err := svc.Refresh(context.Background(), 1)
+			got, err := svc.Refresh(context.Background(), 1)
 
-		So(err, ShouldBeNil)
-		So(got.LastError, ShouldEqual, "protocol_mismatch")
-	})
+			So(err, ShouldBeNil)
+			So(got.LastError, ShouldEqual, tc.want)
+		})
+	}
 }
 
 // Pairing is where a freshly deployed agentred is met for the first time, so the

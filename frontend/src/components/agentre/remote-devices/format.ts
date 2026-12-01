@@ -3,6 +3,8 @@ import type { TFunction } from "i18next";
 import { PROTOCOL_VERSION } from "@agentre-hub/agentre-wire";
 import { parseCodedError } from "@/lib/app-error";
 
+import { protocolMismatchPeer } from "./agentred-version";
+
 // frontend/src/components/agentre/remote-devices/format.ts
 
 const IP_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
@@ -33,14 +35,22 @@ export function friendlyLastError(le: string, t: TFunction): string {
   if (!le) return "";
   if (le === "tofu_mismatch") return t("remoteDevices.errors.tofuMismatch");
   if (le === "unauthorized") return t("remoteDevices.errors.unauthorized");
-  // 落库的 lastError 只有这两个 token、没有版本号,所以只说「两端需要使用同一版本」,
-  // 不判断哪一端更旧。对端根本不认这套协议时它没报版本,只摆出桌面端自己的。
+  // 协议层的拒绝写明两端的版本,不判断哪一端更旧。对端没报版本、或根本不认这套协议时,
+  // 只摆得出桌面端自己的。
   if (le === "protocol_unsupported")
     return t("remoteDevices.errors.protocolUnsupported", {
       version: PROTOCOL_VERSION,
     });
-  if (le === "protocol_mismatch")
-    return t("remoteDevices.errors.protocolMismatch");
+  const peer = protocolMismatchPeer(le);
+  if (peer)
+    return t("remoteDevices.errors.protocolMismatch", {
+      agentred: peer,
+      desktop: PROTOCOL_VERSION,
+    });
+  if (peer === "")
+    return t("remoteDevices.errors.protocolMissing", {
+      version: PROTOCOL_VERSION,
+    });
   if (le.startsWith("dial_failed:"))
     return t("remoteDevices.errors.dialFailed", {
       message: le.slice("dial_failed:".length),

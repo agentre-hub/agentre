@@ -59,7 +59,7 @@ GHCR 上新建的 package 默认 private，第一次推完要手动改成 public
 3. **用新镜像重新登录，再启动容器并配对。** 登录要在容器没有运行时做：
    `docker compose run --rm agentred login --server=<账号服务器地址>`。启动容器后用
    `docker compose exec agentred agentred pair` 取配对码。新的 agentred 是一台新设备，
-   还要在桌面端的远端设备页和账号的设备列表里移除旧的那台。在账号里移除会吊销它的
+   还要在桌面端的设备页和账号的设备列表里移除旧的那台。在账号里移除会吊销它的
    登录凭据。
 
 **移走的目录和所有备份里可能有明文的供应商 key**，还有账号、配对、OpenClaw 与 Hermes

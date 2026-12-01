@@ -41,6 +41,18 @@ type PairedAgentred struct {
 	Updatetime     int64  `gorm:"column:updatetime;type:bigint;not null;default:0"`
 }
 
+// lastErrorProtocolMismatch 是 LastError 里「协议版本不一致」的取值。
+const lastErrorProtocolMismatch = "protocol_mismatch"
+
+// LastErrorProtocolMismatch 给出「协议版本不一致」要落库的 LastError。设备面板要显示两端的
+// 版本，而它只读得到这一列，所以对端报来的版本跟在冒号后面；对端没报时没有后半段。
+func LastErrorProtocolMismatch(peerVersion string) string {
+	if peerVersion == "" {
+		return lastErrorProtocolMismatch
+	}
+	return lastErrorProtocolMismatch + ":" + peerVersion
+}
+
 // TableName 绑定表名。
 func (*PairedAgentred) TableName() string { return "paired_agentreds" }
 

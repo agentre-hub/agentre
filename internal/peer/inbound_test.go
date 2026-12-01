@@ -176,8 +176,7 @@ func TestInbound_GivenRelayReconnectAndShutdown_WhenAuthorizedPeerCallsCapabilit
 	require.Nil(t, capabilities.Error)
 	assert.NotEmpty(t, capabilities.Result, "the existing runtime method must reach the desktop peer registry")
 
-	// 技能目录:一档执行目标的 backend 认领了本机指纹时(R13),浏览器连到的是这台
-	// **桌面**而不是 agentred —— 两种执行端必须答同一个方法、同一个形状,不然浏览器
+	// 技能目录:派发选中这台桌面端时,浏览器连到的是**桌面**而不是 agentred —— 两种执行端必须答同一个方法、同一个形状,不然浏览器
 	// 得先猜对面是哪一种。未鉴权照样先被挡下。
 	catalog := relayRequest(t, ws, "desktop-peer", relayTestFrame{
 		ID: json.RawMessage(`61`), Method: wire.MethodSkillsCatalog,

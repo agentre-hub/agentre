@@ -181,7 +181,7 @@ export type UseSlashCommandsOptions = {
   /** 当前会话的 backend。空 = 还不知道,菜单不列任何东西。 */
   backendType?: string;
   /**
-   * 这一档执行目标此刻叫得动的 Skill 目录。取数归宿主(桌面端经 Wails 或中继、
+   * 会话所在的机器此刻叫得动的 Skill 目录。取数归宿主(桌面端经 Wails 或中继、
    * 浏览器经中继),因为「问哪台机器」是宿主才知道的事。
    */
   skills?: SkillCommandSource[];

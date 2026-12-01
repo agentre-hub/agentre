@@ -47,8 +47,8 @@ function DisabledPill({ testId, label }: { testId: string; label: string }) {
 /**
  * 「谁在哪台机器上用什么模型做它」。
  *
- * 三者有**由接口本身决定的依赖顺序**：执行目标要 `(agentId, projectId)` 才算得出
- * 候选，模型要用生效档的 backendType 过兼容判据。所以未选 Agent 时后两颗是禁用态，
+ * 三者有**由接口本身决定的依赖顺序**：设备要 `(agentId, projectId)` 才算得出
+ * 候选，模型要用生效引擎的 backendType 过兼容判据。所以未选 Agent 时后两颗是禁用态，
  * 端口**根本不被调用** —— 让宿主拿着 `agentId: null` 去解析一遍再自己发现解不出来，
  * 等于把这条顺序在两端各写一遍。
  */

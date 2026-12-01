@@ -123,19 +123,26 @@ export type AgentredVersionInput = {
 };
 
 /**
- * 握手被拒于协议这一层的判据，与 remote_device_svc / remote_device_watcher_svc 落的
- * lastError 取值一致。
- *
- * 两个取值都要认：`protocol_mismatch` 是「版本对不上」，`protocol_unsupported` 是
- * 「这台 daemon 根本不认这套 protobuf 协议」。两者的处置完全一样（只能重装那台
- * agentred）；只认前一个的话，最该拿到命令卡的那些机器一张都拿不到，反而会被当成
- * 普通的可升级机器劝去点一个握手都过不去的按钮。
+ * lastError 是「协议版本不一致」时，对端报来的版本（没报是空串）；不是这一类时为 null。
+ * 写法与后端的 paired_agentred_entity.LastErrorProtocolMismatch 一致。
  */
-const PROTOCOL_REFUSALS = ["protocol_mismatch", "protocol_unsupported"];
+export function protocolMismatchPeer(lastError: string): string | null {
+  const [token, ...peer] = lastError.split(":");
+  return token === "protocol_mismatch" ? peer.join(":") : null;
+}
 
-/** 这条 lastError 是不是「握手在协议这一层就被拒了」。 */
+/**
+ * 这条 lastError 是不是「握手在协议这一层就被拒了」。
+ *
+ * 两类都要认：版本不一致，以及 `protocol_unsupported`（这台 daemon 根本不认这套
+ * protobuf 协议）。两者的处置一样（让两端使用同一版本）；漏掉一类，那些机器就会被当成
+ * 普通的可升级机器，劝用户去点一个握手都过不去的按钮。
+ */
 export function isProtocolRefusal(lastError: string): boolean {
-  return PROTOCOL_REFUSALS.includes(lastError);
+  return (
+    lastError === "protocol_unsupported" ||
+    protocolMismatchPeer(lastError) !== null
+  );
 }
 
 export function agentredVersionState(

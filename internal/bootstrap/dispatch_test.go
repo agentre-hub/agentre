@@ -26,7 +26,7 @@ func (s stubDispatch) ResolveSessionWorkspace(context.Context, int64) (int64, st
 }
 
 // TestInitWiresWorkspaceFilesThroughDispatch 证明 Init 装好派发服务，且工作区文件的会话
-// 解析经它走（不再经执行目标服务）。
+// 解析经它走。
 func TestInitWiresWorkspaceFilesThroughDispatch(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Setenv("AGENTRE_DATA_DIR", dataDir)

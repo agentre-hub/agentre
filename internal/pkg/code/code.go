@@ -285,7 +285,7 @@ const (
 // 必须两份语言都有。
 const (
 	_                         = iota + 17120 // 已删除（编号保留，后面的码不改号）
-	ChatExecTargetDeviceLocal                // 逐档原因里指代「当前这台桌面端」的机器名
+	ChatExecTargetDeviceLocal                // 派发原因里指代「当前这台桌面端」的机器名
 )
 
 // Project 18000~18999

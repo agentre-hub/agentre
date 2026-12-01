@@ -324,8 +324,7 @@ func TestClaimForAccount_GivenMoreRowsThanOneBatch_ClaimsTheTailInASecondUpdate(
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestClaimForAccount_GivenTableWithoutStatus_SkipsStatusFilter 成员关系与执行目标是
-// 硬删，没有 status 列——认领时不能把一个不存在的列拼进 SQL。
+// TestClaimForAccount_GivenTableWithoutStatus_SkipsStatusFilter 成员关系是硬删，没有 status 列——认领时不能把一个不存在的列拼进 SQL。
 func TestClaimForAccount_GivenTableWithoutStatus_SkipsStatusFilter(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := NewSyncState()

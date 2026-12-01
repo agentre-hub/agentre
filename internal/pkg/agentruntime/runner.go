@@ -128,7 +128,7 @@ const (
 type SubagentInfo struct {
 	TaskID          string        `json:"taskId,omitempty"`
 	SubagentType    string        `json:"subagentType,omitempty"`
-	Kind            string        `json:"kind,omitempty"` // local_bash | local_agent | agrctl_send（区分后台 bash、subagent 与前台 agrctl send 卡；空=未知/旧帧）
+	Kind            string        `json:"kind,omitempty"` // local_bash | local_agent | agrctl_send（区分后台 bash、subagent 与前台 agrctl send 卡；空=未知）
 	TaskDescription string        `json:"taskDescription,omitempty"`
 	Prompt          string        `json:"prompt,omitempty"`
 	LastToolName    string        `json:"lastToolName,omitempty"`

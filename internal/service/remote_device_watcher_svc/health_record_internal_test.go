@@ -8,6 +8,7 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
+	"github.com/agentre-hub/agentre/internal/daemon/client"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
@@ -112,10 +113,18 @@ func TestRecordHealth_GivenSelfReportedBuild_WhenRecording_ThenBothFieldsReachTh
 // 被指去查网络与端口,而真正要做的是让两端使用同一版本。
 func TestClassifyMessage_GivenAProtocolRejection_ThenKeepsItsOwnCode(t *testing.T) {
 	Convey("协议层的拒绝不折进 dial_failed", t, func() {
-		Convey("版本对不上", func() {
-			err := errors.New("remote agentred speaks another agentre protocol version")
+		Convey("版本对不上:带上对端报来的版本", func() {
+			So(classifyMessage(client.PeerProtocolVersionError("0.2.0")), ShouldEqual, "protocol_mismatch:0.2.0")
+		})
 
-			So(classifyMessage(err), ShouldEqual, "protocol_mismatch")
+		Convey("对端没报版本", func() {
+			So(classifyMessage(client.PeerProtocolVersionError("")), ShouldEqual, "protocol_mismatch")
+		})
+
+		Convey("直连与中转都失败时,版本不一致那一条不被网络错误盖掉", func() {
+			err := errors.Join(errors.New("connection refused"), client.PeerProtocolVersionError("0.2.0"))
+
+			So(classifyMessage(err), ShouldEqual, "protocol_mismatch:0.2.0")
 		})
 
 		Convey("压根不认识这套协议", func() {
@@ -125,10 +134,9 @@ func TestClassifyMessage_GivenAProtocolRejection_ThenKeepsItsOwnCode(t *testing.
 		})
 
 		Convey("包着一层上下文也认得出来", func() {
-			err := fmt.Errorf("open ws://lab/rpc: %w",
-				errors.New("remote agentred speaks another agentre protocol version"))
+			err := fmt.Errorf("open ws://lab/rpc: %w", client.PeerProtocolVersionError("0.2.0"))
 
-			So(classifyMessage(err), ShouldEqual, "protocol_mismatch")
+			So(classifyMessage(err), ShouldEqual, "protocol_mismatch:0.2.0")
 		})
 
 		Convey("真的网络失败仍旧是 dial_failed", func() {

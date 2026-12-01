@@ -711,7 +711,7 @@ func TestMarkRunningForegroundSubagentsCancelled(t *testing.T) {
 		bgBash := &blocks.SubagentStateBlock{
 			ParentToolCallID: "bash-bg", Kind: "local_bash", Status: "running",
 		}
-		// kind 未知的旧帧:判不出后台,按前台处理(宁可翻 canceled 也不让卡片永远转)。
+		// kind 未知:判不出后台,按前台处理(宁可翻 canceled 也不让卡片永远转)。
 		unknown := &blocks.SubagentStateBlock{
 			ParentToolCallID: "legacy", Kind: "", Status: "running",
 		}
@@ -863,7 +863,7 @@ func TestSubagentStarted_GivenADifferentTaskID_KeepsASeparateOverlay(t *testing.
 	})
 }
 
-// task_id 为空的旧帧/其它后端不参与归一 —— 否则所有无 id 的 overlay 会互相吞并。
+// task_id 为空的帧不参与归一 —— 否则所有无 id 的 overlay 会互相吞并。
 func TestSubagentStarted_GivenNoTaskID_KeepsASeparateOverlay(t *testing.T) {
 	Convey("Given 一个不带 task_id 的 overlay", t, func() {
 		ctx := context.Background()

@@ -476,7 +476,7 @@ type ChatBlockToolApproval struct {
 // task_notification 给 status + 最终 usage。所有字段对老数据自动为零值，向前兼容。
 type ChatBlockSubagent struct {
 	TaskID          string                     `json:"taskId,omitempty"`
-	Kind            string                     `json:"kind,omitempty"` // local_bash | local_agent（区分后台 bash 与 subagent；空=未知/旧帧）
+	Kind            string                     `json:"kind,omitempty"` // local_bash | local_agent（区分后台 bash 与 subagent；空=未知）
 	SubagentType    string                     `json:"subagentType,omitempty"`
 	TaskDescription string                     `json:"taskDescription,omitempty"`
 	Prompt          string                     `json:"prompt,omitempty"`

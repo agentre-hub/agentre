@@ -21,7 +21,7 @@ type CommandsQuery struct {
 	Cwd string
 	// Installed 是这台机器上已装的包(枚举结果)。
 	Installed []SkillPack
-	// Authorized 是这一档执行目标对各个包的显式授权。
+	// Authorized 是这个成员对各个包的显式授权。
 	Authorized []agent_entity.AgentSkillItem
 }
 
