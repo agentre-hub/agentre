@@ -57,7 +57,9 @@ export async function startFakeSyncServer({ controlToken, identity }) {
   let nextVersion = 1;
   let pullItems = [];
   let syncVersion = CONTRACT_VERSION;
-  let faults = { push401: 0, invalidPush: 0, invalidPull: 0 };
+  // 故障一直有效，直到控制端改掉或清掉，不按次数消耗：客户端发几次请求由它自己决定
+  // （401 会刷新凭据再试，30 秒轮询也会再推一次），按次数算会在测试检查之前就用完。
+  let faults = { push401: false, invalidPush: false, invalidPull: false };
   const requests = [];
 
   const record = (request, path, url, body) => {
@@ -107,9 +109,9 @@ export async function startFakeSyncServer({ controlToken, identity }) {
         if (request.method === "POST" && path === "/__control/faults") {
           const body = await readJSON(request);
           faults = {
-            push401: Number(body.push401 ?? 0),
-            invalidPush: Number(body.invalidPush ?? 0),
-            invalidPull: Number(body.invalidPull ?? 0),
+            push401: body.push401 === true,
+            invalidPush: body.invalidPush === true,
+            invalidPull: body.invalidPull === true,
           };
           json(response, 200, { faults });
           return;
@@ -187,13 +189,11 @@ export async function startFakeSyncServer({ controlToken, identity }) {
       }
 
       if (request.method === "POST" && path === "/v1/sync/push") {
-        if (faults.push401 > 0) {
-          faults.push401 -= 1;
+        if (faults.push401) {
           json(response, 401, envelope({}, 401, "unauthorized"));
           return;
         }
-        if (faults.invalidPush > 0) {
-          faults.invalidPush -= 1;
+        if (faults.invalidPush) {
           response.writeHead(200, { "content-type": "application/json" });
           response.end("{invalid-json");
           return;
@@ -216,8 +216,7 @@ export async function startFakeSyncServer({ controlToken, identity }) {
       }
 
       if (request.method === "GET" && path === "/v1/sync/pull") {
-        if (faults.invalidPull > 0) {
-          faults.invalidPull -= 1;
+        if (faults.invalidPull) {
           response.writeHead(200, { "content-type": "application/json" });
           response.end("{invalid-json");
           return;

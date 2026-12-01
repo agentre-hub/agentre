@@ -57,6 +57,8 @@ type WailsWindow = {
 };
 
 test.describe.serial("sync client smoke", () => {
+  test.afterEach(() => configureSyncFaults({}));
+
   test("Given a logged-in isolated identity, when a project is created and a peer project is queued, then real push/pull carries identity, version/cursor, payload and converges in UI plus SQLite", async ({ page }) => {
     await page.goto("/");
     const initialStatus = await syncStatus(page);
@@ -121,20 +123,24 @@ test.describe.serial("sync client smoke", () => {
   test("Given auth rejection or invalid sync responses, when local projects are created, then the existing object remains, queued work is retained, and the existing sync error contract is observable", async ({ page }) => {
     await page.goto("/");
 
-    await configureSyncFaults({ push401: 2 });
+    await configureSyncFaults({ push401: true });
     await createProject(page, rejectedName);
     const rejected = await expect.poll(() => projectByName(rejectedName)).not.toBeUndefined();
     void rejected;
     const rejectedRow = projectByName(rejectedName)!;
-    await expect.poll(() => outboundQueueCountForSyncID(rejectedRow.sync_id)).toBeGreaterThan(0);
+    // 先等到错误：它说明这次上行已经被拒绝，之后看到的队列才是「被拒绝后仍保留」。
     await expect.poll(async () => (await syncStatus(page)).lastError).not.toBe("");
+    const rejectedError = (await syncStatus(page)).lastError;
+    await expect.poll(() => outboundQueueCountForSyncID(rejectedRow.sync_id)).toBeGreaterThan(0);
     expect(projectByName(rejectedName)?.name).toBe(rejectedName);
 
-    await configureSyncFaults({ invalidPush: 1 });
+    await configureSyncFaults({ invalidPush: true });
     await createProject(page, invalidName);
     const invalidRow = await expect.poll(() => projectByName(invalidName)).not.toBeUndefined();
     void invalidRow;
     const invalid = projectByName(invalidName)!;
+    // 错误换成了无效响应的那一条，不再是上一步留下的 401。
+    await expect.poll(async () => (await syncStatus(page)).lastError).not.toBe(rejectedError);
     await expect.poll(() => outboundQueueCountForSyncID(invalid.sync_id)).toBeGreaterThan(0);
     const failedStatus = await expect.poll(async () => syncStatus(page)).toMatchObject({
       enabled: true,

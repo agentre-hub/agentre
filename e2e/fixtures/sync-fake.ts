@@ -59,10 +59,11 @@ export async function queueRemoteSyncItems(items: FakePullItem[]): Promise<void>
   if (!response.ok) throw new Error(`fake sync queue returned HTTP ${response.status}`);
 }
 
+/** 整体替换当前故障；设上的故障一直有效，直到再次调用，传 `{}` 全部清掉。 */
 export async function configureSyncFaults(faults: {
-  push401?: number;
-  invalidPush?: number;
-  invalidPull?: number;
+  push401?: boolean;
+  invalidPush?: boolean;
+  invalidPull?: boolean;
 }): Promise<void> {
   const response = await control("/faults", {
     method: "POST",

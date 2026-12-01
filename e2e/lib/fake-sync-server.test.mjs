@@ -128,35 +128,44 @@ test("Given a loopback fake, when refresh, multi-item push, pull, and local-path
   );
 });
 
-test("Given runner control authorization and configured protocol faults, when an unknown caller or sync client acts, then control is denied and two 401s or invalid JSON remain observable", async (t) => {
+test("Given runner control authorization and configured protocol faults, when an unknown caller or sync client acts, then control is denied and every matching request fails until the fault is changed or cleared", async (t) => {
   const server = await startFakeSyncServer({ controlToken, identity });
   t.after(() => server.close());
 
   const denied = await fetch(`${server.url}/__control/requests`);
   assert.equal(denied.status, 401);
 
-  await control(server, "/faults", {
-    method: "POST",
-    body: JSON.stringify({ push401: 2 }),
-  });
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const response = await api(server, "/v1/sync/push", {
+  const configure = (faults) =>
+    control(server, "/faults", { method: "POST", body: JSON.stringify(faults) });
+  const push = () =>
+    api(server, "/v1/sync/push", {
       method: "POST",
       body: JSON.stringify({ items: [{ kind: "project", sync_id: "queued" }] }),
     });
-    assert.equal(response.status, 401);
+
+  // 客户端试几次由它自己决定（401 会刷新凭据再试，30 秒轮询也会再推），故障不能被用完。
+  await configure({ push401: true });
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    assert.equal((await push()).status, 401, `push ${attempt}`);
   }
 
-  await control(server, "/faults", {
-    method: "POST",
-    body: JSON.stringify({ invalidPush: 1 }),
-  });
-  const invalid = await api(server, "/v1/sync/push", {
-    method: "POST",
-    body: JSON.stringify({ items: [{ kind: "project", sync_id: "still-queued" }] }),
-  });
-  assert.equal(invalid.status, 200);
-  assert.rejects(() => invalid.json(), SyntaxError);
+  await configure({ invalidPush: true });
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const invalid = await push();
+    assert.equal(invalid.status, 200, `push ${attempt}`);
+    await assert.rejects(() => invalid.json(), SyntaxError);
+  }
+
+  await configure({ invalidPull: true });
+  assert.equal((await (await push()).json()).data.results[0].status, "accepted");
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const invalid = await api(server, "/v1/sync/pull?cursor=0");
+    assert.equal(invalid.status, 200, `pull ${attempt}`);
+    await assert.rejects(() => invalid.json(), SyntaxError);
+  }
+
+  await configure({});
+  assert.equal((await (await api(server, "/v1/sync/pull?cursor=0")).json()).code, 0);
 });
 
 
