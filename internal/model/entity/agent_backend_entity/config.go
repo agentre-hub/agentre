@@ -12,6 +12,9 @@ import (
 // syncwire.AgentBackendConfig —— 键表只在契约里定义一份，本机的列、同步载荷的
 // config 对象与 web API 是同一组 camelCase 键。
 //
+// 这些字段与收放它们的四个方法都长在 EngineProfile 上：设置只有这一份，执行视图按值
+// 嵌入它，视图上的调用就是提升来的同一个方法。
+//
 // 为什么它们合成一列而不是各占一列：engine_profiles 是所有运行时类型共用的一张表，
 // 而这些格里没有一格被两种类型同时认领 —— model_routes / default_permission_mode /
 // default_model 只有 claudecode 认，sandbox / approval 只有 codex 认，四个 openclaw_*
@@ -31,83 +34,83 @@ const emptyModelRoutes = "{}"
 
 // Config 把 Go 字段上的独占设置收成同步契约的形状。空路由不留键：否则每一行
 // 非 claudecode 后端都平白带一个 {"modelRoutes":{}}。
-func (b *AgentBackend) Config() syncwire.AgentBackendConfig {
+func (p *EngineProfile) Config() syncwire.AgentBackendConfig {
 	cfg := syncwire.AgentBackendConfig{
-		Sandbox:               b.Sandbox,
-		Approval:              b.Approval,
-		DefaultPermissionMode: b.DefaultPermissionMode,
-		DefaultModel:          b.DefaultModel,
-		OpenClawGatewayURL:    b.OpenClawGatewayURL,
-		OpenClawAgentID:       b.OpenClawAgentID,
-		OpenClawDefaultModel:  b.OpenClawDefaultModel,
-		OpenClawSessionMode:   b.OpenClawSessionMode,
-		HermesURL:             b.HermesURL,
-		HermesAuthProvider:    b.HermesAuthProvider,
-		HermesUserID:          b.HermesUserID,
-		ACPCommand:            b.ACPCommand,
-		ACPArgs:               b.ACPArgs,
+		Sandbox:               p.Sandbox,
+		Approval:              p.Approval,
+		DefaultPermissionMode: p.DefaultPermissionMode,
+		DefaultModel:          p.DefaultModel,
+		OpenClawGatewayURL:    p.OpenClawGatewayURL,
+		OpenClawAgentID:       p.OpenClawAgentID,
+		OpenClawDefaultModel:  p.OpenClawDefaultModel,
+		OpenClawSessionMode:   p.OpenClawSessionMode,
+		HermesURL:             p.HermesURL,
+		HermesAuthProvider:    p.HermesAuthProvider,
+		HermesUserID:          p.HermesUserID,
+		ACPCommand:            p.ACPCommand,
+		ACPArgs:               p.ACPArgs,
 	}
-	if routes := strings.TrimSpace(b.ModelRoutes); !isEmptyJSONObject(routes) {
+	if routes := strings.TrimSpace(p.ModelRoutes); !isEmptyJSONObject(routes) {
 		cfg.ModelRoutes = json.RawMessage(routes)
 	}
 	return cfg
 }
 
 // SetConfig 用 cfg **整体替换**全部独占设置：cfg 里缺席的键一律变空，不沿用旧值。
-func (b *AgentBackend) SetConfig(cfg syncwire.AgentBackendConfig) {
-	b.ModelRoutes = emptyModelRoutes
+func (p *EngineProfile) SetConfig(cfg syncwire.AgentBackendConfig) {
+	p.ModelRoutes = emptyModelRoutes
 	if len(cfg.ModelRoutes) > 0 {
-		b.ModelRoutes = string(cfg.ModelRoutes)
+		p.ModelRoutes = string(cfg.ModelRoutes)
 	}
-	b.Sandbox = cfg.Sandbox
-	b.Approval = cfg.Approval
-	b.DefaultPermissionMode = cfg.DefaultPermissionMode
-	b.DefaultModel = cfg.DefaultModel
-	b.OpenClawGatewayURL = cfg.OpenClawGatewayURL
-	b.OpenClawAgentID = cfg.OpenClawAgentID
-	b.OpenClawDefaultModel = cfg.OpenClawDefaultModel
-	b.OpenClawSessionMode = cfg.OpenClawSessionMode
-	b.HermesURL = cfg.HermesURL
-	b.HermesAuthProvider = cfg.HermesAuthProvider
-	b.HermesUserID = cfg.HermesUserID
-	b.ACPCommand = cfg.ACPCommand
-	b.ACPArgs = cfg.ACPArgs
+	p.Sandbox = cfg.Sandbox
+	p.Approval = cfg.Approval
+	p.DefaultPermissionMode = cfg.DefaultPermissionMode
+	p.DefaultModel = cfg.DefaultModel
+	p.OpenClawGatewayURL = cfg.OpenClawGatewayURL
+	p.OpenClawAgentID = cfg.OpenClawAgentID
+	p.OpenClawDefaultModel = cfg.OpenClawDefaultModel
+	p.OpenClawSessionMode = cfg.OpenClawSessionMode
+	p.HermesURL = cfg.HermesURL
+	p.HermesAuthProvider = cfg.HermesAuthProvider
+	p.HermesUserID = cfg.HermesUserID
+	p.ACPCommand = cfg.ACPCommand
+	p.ACPArgs = cfg.ACPArgs
 }
 
-// MarshalConfig 把独占字段收进 b.ConfigJSON。写库前调用（见
+// MarshalConfig 把独占字段收进 p.ConfigJSON。写库前调用（见
 // agent_backend_repo 的 Create / Update）。
 //
 // 全空时给出 "{}" 而不是 "null"：列是 NOT NULL DEFAULT '{}'，而 "null" 会让下一次
 // UnmarshalConfig 解出一个 nil 配置。
-func (b *AgentBackend) MarshalConfig() error {
-	if b == nil {
+func (p *EngineProfile) MarshalConfig() error {
+	if p == nil {
 		return nil
 	}
 	// json.Marshal 会校验 RawMessage 的内容，坏路由在这里就报出来而不是写进库。
-	out, err := json.Marshal(b.Config())
+	out, err := json.Marshal(p.Config())
 	if err != nil {
 		return fmt.Errorf("marshal agent backend config: %w", err)
 	}
-	b.ConfigJSON = string(out)
+	p.ConfigJSON = string(out)
 	return nil
 }
 
-// UnmarshalConfig 把 b.ConfigJSON 摊回独占字段。读库后调用（见
+// UnmarshalConfig 把 p.ConfigJSON 摊回独占字段。读库后调用（见
 // agent_backend_repo 的 hydrateConfig）；绕过仓储裸读行的路径（同步上行的
 // FindRow）同样要调它，否则拿到的是一排零值。
 //
 // 坏 JSON 报错而不是静默清零：这些格的零值都是**合法取值**（空 sandbox = 走 CLI
 // 默认，空网关地址 = 还没配），清零之后没有任何一处会觉得不对。
-func (b *AgentBackend) UnmarshalConfig() error {
-	if b == nil {
+func (p *EngineProfile) UnmarshalConfig() error {
+	if p == nil {
 		return nil
 	}
 	var cfg syncwire.AgentBackendConfig
-	if raw := strings.TrimSpace(b.ConfigJSON); raw != "" && raw != emptyModelRoutes {
+	if raw := strings.TrimSpace(p.ConfigJSON); raw != "" && raw != emptyModelRoutes {
 		if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
 			return fmt.Errorf("unmarshal agent backend config: %w", err)
 		}
 	}
-	b.SetConfig(cfg)
+	p.SetConfig(cfg)
 	return nil
 }

@@ -38,22 +38,61 @@ func TestACPKind(t *testing.T) {
 		Convey("When validating a clean acp backend Then it is accepted", func() {
 			ctx := context.Background()
 			So(kind.ValidateExtra(ctx, &AgentBackend{
-				Type:       string(TypeACP),
-				Name:       "acp",
-				ACPCommand: "hermes",
-				ACPArgs:    []string{"acp"},
+				EngineProfile: EngineProfile{
+					Type:       string(TypeACP),
+					Name:       "acp",
+					ACPCommand: "hermes",
+					ACPArgs:    []string{"acp"},
+				},
 			}), ShouldBeNil)
 		})
 
 		Convey("When the command is missing or malformed Then validation rejects it", func() {
 			ctx := context.Background()
 			for _, b := range []*AgentBackend{
-				{Type: string(TypeACP), Name: "a"},
-				{Type: string(TypeACP), Name: "a", ACPCommand: "   "},
-				{Type: string(TypeACP), Name: "a", ACPCommand: "hermes\n--acp"},
-				{Type: string(TypeACP), Name: "a", ACPCommand: "her\x00mes"},
-				{Type: string(TypeACP), Name: "a", ACPCommand: "hermes", ACPArgs: []string{"acp\n"}},
-				{Type: string(TypeACP), Name: "a", ACPCommand: "hermes", ACPArgs: []string{"a", "b\x00c"}},
+				{
+					EngineProfile: EngineProfile{
+						Type: string(TypeACP),
+						Name: "a",
+					},
+				},
+				{
+					EngineProfile: EngineProfile{
+						Type:       string(TypeACP),
+						Name:       "a",
+						ACPCommand: "   ",
+					},
+				},
+				{
+					EngineProfile: EngineProfile{
+						Type:       string(TypeACP),
+						Name:       "a",
+						ACPCommand: "hermes\n--acp",
+					},
+				},
+				{
+					EngineProfile: EngineProfile{
+						Type:       string(TypeACP),
+						Name:       "a",
+						ACPCommand: "her\x00mes",
+					},
+				},
+				{
+					EngineProfile: EngineProfile{
+						Type:       string(TypeACP),
+						Name:       "a",
+						ACPCommand: "hermes",
+						ACPArgs:    []string{"acp\n"},
+					},
+				},
+				{
+					EngineProfile: EngineProfile{
+						Type:       string(TypeACP),
+						Name:       "a",
+						ACPCommand: "hermes",
+						ACPArgs:    []string{"a", "b\x00c"},
+					},
+				},
 			} {
 				assert.Error(t, kind.ValidateExtra(ctx, b), "command %q args %v must be rejected", b.ACPCommand, b.ACPArgs)
 			}
@@ -62,11 +101,46 @@ func TestACPKind(t *testing.T) {
 		Convey("When another type's field is set Then validation rejects it", func() {
 			ctx := context.Background()
 			cases := []*AgentBackend{
-				{Type: string(TypeACP), Name: "a", ACPCommand: "hermes", ModelRoutes: `{"OPUS":{"providerKey":"key-1"}}`},
-				{Type: string(TypeACP), Name: "a", ACPCommand: "hermes", Sandbox: "read-only"},
-				{Type: string(TypeACP), Name: "a", ACPCommand: "hermes", Approval: "never"},
-				{Type: string(TypeACP), Name: "a", ACPCommand: "hermes", DefaultPermissionMode: "plan"},
-				{Type: string(TypeACP), Name: "a", ACPCommand: "hermes", DefaultModel: "gpt-5"},
+				{
+					EngineProfile: EngineProfile{
+						Type:        string(TypeACP),
+						Name:        "a",
+						ACPCommand:  "hermes",
+						ModelRoutes: `{"OPUS":{"providerKey":"key-1"}}`,
+					},
+				},
+				{
+					EngineProfile: EngineProfile{
+						Type:       string(TypeACP),
+						Name:       "a",
+						ACPCommand: "hermes",
+						Sandbox:    "read-only",
+					},
+				},
+				{
+					EngineProfile: EngineProfile{
+						Type:       string(TypeACP),
+						Name:       "a",
+						ACPCommand: "hermes",
+						Approval:   "never",
+					},
+				},
+				{
+					EngineProfile: EngineProfile{
+						Type:                  string(TypeACP),
+						Name:                  "a",
+						ACPCommand:            "hermes",
+						DefaultPermissionMode: "plan",
+					},
+				},
+				{
+					EngineProfile: EngineProfile{
+						Type:         string(TypeACP),
+						Name:         "a",
+						ACPCommand:   "hermes",
+						DefaultModel: "gpt-5",
+					},
+				},
 			}
 			for i, b := range cases {
 				assert.Error(t, kind.ValidateExtra(ctx, b), "case %d must be rejected", i)
@@ -78,10 +152,12 @@ func TestACPKind(t *testing.T) {
 			// 语义由 ProviderTypeMatch 恒 false 表达。
 			ctx := context.Background()
 			So(kind.ValidateExtra(ctx, &AgentBackend{
-				Type:           string(TypeACP),
-				Name:           "a",
-				ACPCommand:     "hermes",
-				LLMProviderKey: "key-1",
+				EngineProfile: EngineProfile{
+					Type:           string(TypeACP),
+					Name:           "a",
+					ACPCommand:     "hermes",
+					LLMProviderKey: "key-1",
+				},
 			}), ShouldBeNil)
 		})
 	})
@@ -94,55 +170,111 @@ func TestACPBackendCheck(t *testing.T) {
 
 	t.Run("clean acp backend passes Check", func(t *testing.T) {
 		b := &AgentBackend{
-			Type:       string(TypeACP),
-			Name:       "acp",
-			EnvJSON:    "{}",
-			ACPCommand: "hermes",
-			ACPArgs:    []string{"acp"},
+			EngineProfile: EngineProfile{
+				Type:       string(TypeACP),
+				Name:       "acp",
+				EnvJSON:    "{}",
+				ACPCommand: "hermes",
+				ACPArgs:    []string{"acp"},
+			},
 		}
 		require.NoError(t, b.Check(ctx))
 	})
 
 	t.Run("acp backend without a command is rejected", func(t *testing.T) {
-		b := &AgentBackend{Type: string(TypeACP), Name: "acp", EnvJSON: "{}"}
+		b := &AgentBackend{
+			EngineProfile: EngineProfile{
+				Type:    string(TypeACP),
+				Name:    "acp",
+				EnvJSON: "{}",
+			},
+		}
 		require.Error(t, b.Check(ctx))
 	})
 
 	t.Run("command with a newline is rejected", func(t *testing.T) {
-		b := &AgentBackend{Type: string(TypeACP), Name: "acp", EnvJSON: "{}", ACPCommand: "her\nmes"}
+		b := &AgentBackend{
+			EngineProfile: EngineProfile{
+				Type:       string(TypeACP),
+				Name:       "acp",
+				EnvJSON:    "{}",
+				ACPCommand: "her\nmes",
+			},
+		}
 		require.Error(t, b.Check(ctx))
 	})
 
 	t.Run("arg element with a newline is rejected", func(t *testing.T) {
-		b := &AgentBackend{Type: string(TypeACP), Name: "acp", EnvJSON: "{}", ACPCommand: "npx", ACPArgs: []string{"-y", "bad\narg"}}
+		b := &AgentBackend{
+			EngineProfile: EngineProfile{
+				Type:       string(TypeACP),
+				Name:       "acp",
+				EnvJSON:    "{}",
+				ACPCommand: "npx",
+				ACPArgs:    []string{"-y", "bad\narg"},
+			},
+		}
 		require.Error(t, b.Check(ctx))
 	})
 
 	t.Run("non-empty model_routes is rejected", func(t *testing.T) {
 		b := &AgentBackend{
-			Type: string(TypeACP), Name: "acp", EnvJSON: "{}", ACPCommand: "hermes",
-			ModelRoutes: `{"OPUS":{"providerKey":"key-1"}}`,
+			EngineProfile: EngineProfile{
+				Type:        string(TypeACP),
+				Name:        "acp",
+				EnvJSON:     "{}",
+				ACPCommand:  "hermes",
+				ModelRoutes: `{"OPUS":{"providerKey":"key-1"}}`,
+			},
 		}
 		require.Error(t, b.Check(ctx))
 	})
 
 	t.Run("cli path on acp is rejected", func(t *testing.T) {
-		b := &AgentBackend{Type: string(TypeACP), Name: "acp", EnvJSON: "{}", ACPCommand: "hermes", CLIPath: "/usr/bin/hermes"}
+		b := &AgentBackend{
+			EngineProfile: EngineProfile{
+				Type:       string(TypeACP),
+				Name:       "acp",
+				EnvJSON:    "{}",
+				ACPCommand: "hermes",
+			},
+			CLIPath: "/usr/bin/hermes",
+		}
 		require.Error(t, b.Check(ctx))
 	})
 
 	t.Run("unknown type still fails Check", func(t *testing.T) {
-		b := &AgentBackend{Type: "nosuch", Name: "x", EnvJSON: "{}"}
+		b := &AgentBackend{
+			EngineProfile: EngineProfile{
+				Type:    "nosuch",
+				Name:    "x",
+				EnvJSON: "{}",
+			},
+		}
 		require.Error(t, b.Check(ctx))
 	})
 
 	t.Run("empty name is rejected", func(t *testing.T) {
-		b := &AgentBackend{Type: string(TypeACP), Name: " ", EnvJSON: "{}", ACPCommand: "hermes"}
+		b := &AgentBackend{
+			EngineProfile: EngineProfile{
+				Type:       string(TypeACP),
+				Name:       " ",
+				EnvJSON:    "{}",
+				ACPCommand: "hermes",
+			},
+		}
 		require.Error(t, b.Check(ctx))
 	})
 
 	t.Run("acp config on another type is rejected", func(t *testing.T) {
-		b := &AgentBackend{Type: string(TypePiAgent), Name: "pi", EnvJSON: "{}", ACPCommand: "hermes"}
+		b := &AgentBackend{
+			EngineProfile: EngineProfile{
+				Type:       string(TypePiAgent),
+				Name:       "pi",
+				EnvJSON:    "{}",
+				ACPCommand: "hermes",
+			},
+		}
 		require.Error(t, b.Check(ctx))
 	})
 }
@@ -153,29 +285,48 @@ func TestACPBackendCheck(t *testing.T) {
 func TestACPConfigRoundTrip(t *testing.T) {
 	t.Run("command and args round-trip", func(t *testing.T) {
 		original := &AgentBackend{
-			ACPCommand: "npx",
-			ACPArgs:    []string{"-y", "@agentclientprotocol/codex-acp"},
+			EngineProfile: EngineProfile{
+				ACPCommand: "npx",
+				ACPArgs:    []string{"-y", "@agentclientprotocol/codex-acp"},
+			},
 		}
 		require.NoError(t, original.MarshalConfig())
 
-		restored := &AgentBackend{ConfigJSON: original.ConfigJSON}
+		restored := &AgentBackend{
+			EngineProfile: EngineProfile{
+				ConfigJSON: original.ConfigJSON,
+			},
+		}
 		require.NoError(t, restored.UnmarshalConfig())
 		assert.Equal(t, original.ACPCommand, restored.ACPCommand)
 		assert.Equal(t, original.ACPArgs, restored.ACPArgs)
 	})
 
 	t.Run("nil args round-trip to nil-or-empty", func(t *testing.T) {
-		original := &AgentBackend{ACPCommand: "gemini"}
+		original := &AgentBackend{
+			EngineProfile: EngineProfile{
+				ACPCommand: "gemini",
+			},
+		}
 		require.NoError(t, original.MarshalConfig())
 
-		restored := &AgentBackend{ConfigJSON: original.ConfigJSON}
+		restored := &AgentBackend{
+			EngineProfile: EngineProfile{
+				ConfigJSON: original.ConfigJSON,
+			},
+		}
 		require.NoError(t, restored.UnmarshalConfig())
 		assert.Equal(t, "gemini", restored.ACPCommand)
 		assert.LessOrEqual(t, len(restored.ACPArgs), 0)
 	})
 
 	t.Run("empty args do not leave a key behind", func(t *testing.T) {
-		b := &AgentBackend{ACPCommand: "gemini", ACPArgs: []string{}}
+		b := &AgentBackend{
+			EngineProfile: EngineProfile{
+				ACPCommand: "gemini",
+				ACPArgs:    []string{},
+			},
+		}
 		require.NoError(t, b.MarshalConfig())
 		assert.NotContains(t, b.ConfigJSON, "acpArgs")
 	})

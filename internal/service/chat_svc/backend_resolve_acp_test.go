@@ -51,7 +51,12 @@ func TestResolveAgentBackend_GivenRemoteACP_ThenResolvesForAgentredDispatch(t *t
 
 func TestSelectRunner_GivenLocalACP_ThenReturnsRegisteredRuntime(t *testing.T) {
 	ctx, _, svc := setupEnginePinTest(t)
-	be := &agent_backend_entity.AgentBackend{ID: 863, Type: string(agent_backend_entity.TypeACP)}
+	be := &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:   863,
+			Type: string(agent_backend_entity.TypeACP),
+		},
+	}
 
 	runner, err := svc.selectRunner(ctx, be, 1)
 	require.NoError(t, err)

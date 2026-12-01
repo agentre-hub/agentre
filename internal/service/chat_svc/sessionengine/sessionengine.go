@@ -21,7 +21,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/svcerr"
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 var sessionEngineErrors = svcerr.Reporter{LogMessage: "chat_svc.sessionengine: operation failed", CallerSkip: 1}
@@ -74,18 +73,6 @@ func EffectiveAll(ctx context.Context, agents []*agent_entity.Agent) (map[int64]
 		}
 	}
 	return out, nil
-}
-
-// View 把一份引擎配置摊成这一轮执行用的后端视图：设置全取自配置，设备是会话落在的那台
-// （空 = 本机）。视图不是哪张表的一行（ID 为零），CLI 路径属于设备设置，由执行
-// 入口按（运行时, 设备）另行补上。
-func View(p *agent_backend_entity.EngineProfile, device devicefp.Carrier) *agent_backend_entity.AgentBackend {
-	be := p.AsBackend()
-	if be == nil {
-		return nil
-	}
-	be.DeviceFingerprint = device
-	return be
 }
 
 // Pinned 已钉住的会话用的引擎配置；ok=false 表示还没钉（第一轮由派发决定）。钉住的是那份配置

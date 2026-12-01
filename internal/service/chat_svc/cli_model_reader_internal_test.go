@@ -27,7 +27,12 @@ func TestCLIModelStateReader_GivenRemoteTurnReleased_ThenStillReadsCachedRuntime
 	t.Cleanup(ctrl.Finish)
 
 	backend := &agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: testDeviceFingerprint(7), Status: consts.ACTIVE,
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:     12,
+			Type:   string(agent_backend_entity.TypeClaudeCode),
+			Status: consts.ACTIVE,
+		},
+		DeviceFingerprint: testDeviceFingerprint(7),
 	}
 	installPairedDevice(t, ctrl, 7)
 	installExecDaemonRecorder(t, ctrl)

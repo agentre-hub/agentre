@@ -459,7 +459,11 @@ func (s *agentBackendSvc) resolveBackendForTest(_ context.Context, req *TestBack
 
 // applyTestDraft 把草稿叠在保存的设置上（saved 为 nil 即全新草稿），不改 saved 本身。
 func applyTestDraft(saved *agent_backend_entity.AgentBackend, req *TestBackendRequest) (*agent_backend_entity.AgentBackend, error) {
-	out := &agent_backend_entity.AgentBackend{Status: consts.ACTIVE}
+	out := &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Status: consts.ACTIVE,
+		},
+	}
 	if saved != nil {
 		*out = *saved
 	}
@@ -517,24 +521,24 @@ func applyTestDraft(saved *agent_backend_entity.AgentBackend, req *TestBackendRe
 }
 
 // normalizeTypeSettings 规范化类型专属的地址（OpenClaw Gateway / Hermes serve）并补齐
-// OpenClaw 会话模式默认值。后端与引擎配置的新建 / 更新共用这一处。
-func normalizeTypeSettings(ctx context.Context, b *agent_backend_entity.AgentBackend) error {
-	if b.IsOpenClaw() {
-		normalized, err := agent_backend_entity.NormalizeOpenClawGatewayURL(b.OpenClawGatewayURL)
+// OpenClaw 会话模式默认值。引擎配置的新建 / 更新只改设置本身，因此收的是配置。
+func normalizeTypeSettings(ctx context.Context, p *agent_backend_entity.EngineProfile) error {
+	if p.IsOpenClaw() {
+		normalized, err := agent_backend_entity.NormalizeOpenClawGatewayURL(p.OpenClawGatewayURL)
 		if err != nil {
 			return wrapOpenClawGatewayURLErr(err)
 		}
-		b.OpenClawGatewayURL = normalized
-		if b.OpenClawSessionMode == "" {
-			b.OpenClawSessionMode = agent_backend_entity.OpenClawSessionPerAgentRESession
+		p.OpenClawGatewayURL = normalized
+		if p.OpenClawSessionMode == "" {
+			p.OpenClawSessionMode = agent_backend_entity.OpenClawSessionPerAgentRESession
 		}
 	}
-	if b.IsHermes() {
-		normalized, err := agent_backend_entity.NormalizeHermesURL(b.HermesURL)
+	if p.IsHermes() {
+		normalized, err := agent_backend_entity.NormalizeHermesURL(p.HermesURL)
 		if err != nil {
 			return i18n.NewError(ctx, code.InvalidParameter)
 		}
-		b.HermesURL = normalized
+		p.HermesURL = normalized
 	}
 	return nil
 }

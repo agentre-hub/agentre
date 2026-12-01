@@ -325,7 +325,13 @@ func newReconnectRigWithBackoff(t *testing.T, backoff []time.Duration) *reconnec
 	t.Cleanup(func() { _ = rig.rt.Close() })
 
 	events, result, err := rig.rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "x"},
+		Backend: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "x",
+			},
+		},
 		SessionID: rigSessionID,
 		UserText:  "hi",
 	})
@@ -885,7 +891,13 @@ func TestGapFill_ReplayedEndedTurns_LandInCatchUpTurns_NotTheCurrentOne(t *testi
 	t.Cleanup(func() { _ = rt.Close() })
 
 	events, result, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "x"},
+		Backend: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "x",
+			},
+		},
 		SessionID: rigSessionID,
 		UserText:  "新一轮",
 	})
@@ -1520,7 +1532,13 @@ func TestReconnect_PortAbandons_InjectsDisconnectedImmediately(t *testing.T) {
 func startProbeTurn(t *testing.T, rt *Runtime) {
 	t.Helper()
 	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "x"},
+		Backend: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "x",
+			},
+		},
 		SessionID: rigSessionID,
 		UserText:  "hi",
 	})
@@ -1585,7 +1603,13 @@ func TestTurnStartFloor_SecondTurnOnSameConn_DoesNotRelist(t *testing.T) {
 
 	startProbeTurn(t, rt)
 	events, result, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "x"},
+		Backend: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "x",
+			},
+		},
 		SessionID: rigSessionID,
 		UserText:  "第二轮",
 	})
@@ -1711,7 +1735,13 @@ func TestRun_GivenAckCarriesUserMessageSeq_ThenCursorAdvancesOnlyWhenItIsTheVery
 			t.Cleanup(func() { _ = rt.Close() })
 
 			_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "x"},
+				Backend: &agent_backend_entity.AgentBackend{
+					EngineProfile: agent_backend_entity.EngineProfile{
+						Type: string(agent_backend_entity.TypeClaudeCode),
+						ID:   1,
+						Name: "x",
+					},
+				},
 				SessionID: rigSessionID,
 				UserText:  "hi",
 			})
@@ -1753,7 +1783,13 @@ func TestRun_GivenAckCarriesUserMessageSeq_ThenTheCursorIsPersistedBeforeTheDebo
 	t.Cleanup(func() { _ = rt.Close() })
 
 	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "x"},
+		Backend: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "x",
+			},
+		},
 		SessionID: rigSessionID,
 		UserText:  "hi",
 	})
@@ -1801,7 +1837,13 @@ func TestRun_GivenTheUserFrameArrivesBeforeTheAck_ThenTheCursorIsStillPersisted(
 	t.Cleanup(func() { _ = rt.Close() })
 
 	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "x"},
+		Backend: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "x",
+			},
+		},
 		SessionID: rigSessionID,
 		UserText:  "hi",
 	})

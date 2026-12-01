@@ -41,8 +41,10 @@ func startupServe(conn *websocket.Conn, reply func(runtimeRequestFrame) map[stri
 
 func startupBackend() *agent_backend_entity.AgentBackend {
 	return &agent_backend_entity.AgentBackend{
-		Type:                string(agent_backend_entity.TypeOpenClaw),
-		OpenClawSessionMode: agent_backend_entity.OpenClawSessionPerAgentRESession,
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:                string(agent_backend_entity.TypeOpenClaw),
+			OpenClawSessionMode: agent_backend_entity.OpenClawSessionPerAgentRESession,
+		},
 	}
 }
 

@@ -153,35 +153,54 @@ func TestValidateTurnBackend_GivenRequirementsThatAreNotProviderAvailability(t *
 
 	svc := &chatSvc{gateway: newRecordingGateway()}
 	_, err := svc.validateTurnBackend(ctx, &agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypeAntigravity), LLMProviderKey: "gem",
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:           string(agent_backend_entity.TypeAntigravity),
+			LLMProviderKey: "gem",
+		},
 	})
 	require.NoError(t, err)
 
 	_, err = svc.validateTurnBackend(ctx, &agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypeAntigravity), LLMProviderKey: "anth",
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:           string(agent_backend_entity.TypeAntigravity),
+			LLMProviderKey: "anth",
+		},
 	})
 	requireCode(t, err, code.ChatAgentNotChattable)
 
-	unbound := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeAntigravity)}
+	unbound := &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type: string(agent_backend_entity.TypeAntigravity),
+		},
+	}
 	_, err = svc.validateTurnBackend(ctx, unbound)
 	requireCode(t, err, code.ChatAgentNotChattable)
 
 	svc.gateway = newStoppedGateway()
 	_, err = svc.validateTurnBackend(ctx, &agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "anth",
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:           string(agent_backend_entity.TypeClaudeCode),
+			LLMProviderKey: "anth",
+		},
 	})
 	requireCode(t, err, code.ChatBackendGatewayUnavailable)
 
 	// 远端设备不需要本机网关。
 	_, err = svc.validateTurnBackend(ctx, &agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "anth",
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:           string(agent_backend_entity.TypeClaudeCode),
+			LLMProviderKey: "anth",
+		},
 		DeviceFingerprint: testDeviceFingerprint(97),
 	})
 	require.NoError(t, err)
 
 	// Hermes 不能派到远端的运行要求也还在。
 	_, err = svc.validateTurnBackend(ctx, &agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypeHermes), DeviceFingerprint: testDeviceFingerprint(97),
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type: string(agent_backend_entity.TypeHermes),
+		},
+		DeviceFingerprint: testDeviceFingerprint(97),
 	})
 	requireCode(t, err, code.ChatBackendRemoteHermesUnavailable)
 }
@@ -213,7 +232,10 @@ func TestRemoteTurn_GivenAPairedAgentredWithNoProvidersOfItsOwn_ThenTheDesktopLe
 	t.Cleanup(func() { llm_provider_repo.RegisterLLMProvider(prevProviders) })
 
 	be := &agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "pk-desk",
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:           string(agent_backend_entity.TypeClaudeCode),
+			LLMProviderKey: "pk-desk",
+		},
 		DeviceFingerprint: testDeviceFingerprint(97),
 	}
 	ctx := context.Background()

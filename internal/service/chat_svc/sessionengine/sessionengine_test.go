@@ -176,17 +176,6 @@ func TestForSession_GivenUnpinnedSessionWithDeviceColumn_ThenEffective(t *testin
 	assert.ErrorIs(t, err, assert.AnError)
 }
 
-// View 把配置的设置原样摊成视图，设备取传进来的那台；nil 配置得 nil。
-func TestView_CopiesProfileSettingsAndSetsDevice(t *testing.T) {
-	be := sessionengine.View(codexProfile(consts.ACTIVE), deviceD)
-	require.NotNil(t, be)
-	assert.Zero(t, be.ID)
-	assert.Equal(t, deviceD, be.DeviceFingerprint)
-	assert.Equal(t, "prov-x", be.LLMProviderKey)
-	assert.Equal(t, "on-request", be.Approval)
-	assert.Nil(t, sessionengine.View(nil, deviceD))
-}
-
 // Given 接了批量口，When EffectiveAll，Then 一次调用交回整批（与成员数无关），不逐个走 Effective。
 func TestEffectiveAll_GivenBatchRegistered_ThenSingleBatchCall(t *testing.T) {
 	setup(t)

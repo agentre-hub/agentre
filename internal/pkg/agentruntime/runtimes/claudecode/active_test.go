@@ -75,7 +75,11 @@ func TestAcquireSession_InlineJSON_NoFilesWritten(t *testing.T) {
 		r := New()
 		ctx := context.Background()
 		events, _, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+			Backend: &agent_backend_entity.AgentBackend{
+				EngineProfile: agent_backend_entity.EngineProfile{
+					Type: string(agent_backend_entity.TypeClaudeCode),
+				},
+			},
 			SessionID: 99,
 			Cwd:       t.TempDir(),
 			UserText:  "hi",

@@ -128,7 +128,13 @@ func TestPrepareRun_SlowConsumerKeepsItsTurnAndLosesNoEvents(t *testing.T) {
 		})
 
 	events, runResult, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: "claudecode", ID: 1, Name: "x"},
+		Backend: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: "claudecode",
+				ID:   1,
+				Name: "x",
+			},
+		},
 		SessionID: sid,
 		UserText:  "hello",
 	})

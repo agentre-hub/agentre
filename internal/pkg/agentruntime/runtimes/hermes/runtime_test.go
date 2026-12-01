@@ -147,10 +147,12 @@ type fakeAnswer struct {
 
 func testBackend() *agent_backend_entity.AgentBackend {
 	return &agent_backend_entity.AgentBackend{
-		Type:      string(agent_backend_entity.TypeHermes),
-		Name:      "hermes",
-		HermesURL: "http://127.0.0.1:9119",
-		EnvJSON:   "{}",
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:      string(agent_backend_entity.TypeHermes),
+			Name:      "hermes",
+			HermesURL: "http://127.0.0.1:9119",
+			EnvJSON:   "{}",
+		},
 	}
 }
 

@@ -15,7 +15,13 @@ import (
 func TestAntigravityKind(t *testing.T) {
 	ctx := context.Background()
 	valid := func() *AgentBackend {
-		return &AgentBackend{Type: string(TypeAntigravity), Name: "agy", LLMProviderKey: "gem"}
+		return &AgentBackend{
+			EngineProfile: EngineProfile{
+				Type:           string(TypeAntigravity),
+				Name:           "agy",
+				LLMProviderKey: "gem",
+			},
+		}
 	}
 
 	t.Run("kind metadata", func(t *testing.T) {
@@ -73,8 +79,15 @@ func TestAntigravityKind(t *testing.T) {
 	})
 
 	t.Run("generic acp keeps GEMINI_API_KEY in env_json", func(t *testing.T) {
-		b := &AgentBackend{Type: string(TypeACP), Name: "g", ACPCommand: "gemini", ACPArgs: []string{"--acp"},
-			EnvJSON: `{"GEMINI_API_KEY":"x"}`}
+		b := &AgentBackend{
+			EngineProfile: EngineProfile{
+				Type:       string(TypeACP),
+				Name:       "g",
+				ACPCommand: "gemini",
+				ACPArgs:    []string{"--acp"},
+				EnvJSON:    `{"GEMINI_API_KEY":"x"}`,
+			},
+		}
 		assert.NoError(t, b.Check(ctx))
 		assert.False(t, IsReservedEnvKey("GEMINI_API_KEY"))
 	})

@@ -39,9 +39,11 @@ func TestHermesKind(t *testing.T) {
 		Convey("When validating a clean hermes backend Then its Server URL is required and accepted", func() {
 			ctx := context.Background()
 			So(kind.ValidateExtra(ctx, &AgentBackend{
-				Type:      string(TypeHermes),
-				Name:      "hermes",
-				HermesURL: "http://127.0.0.1:9119",
+				EngineProfile: EngineProfile{
+					Type:      string(TypeHermes),
+					Name:      "hermes",
+					HermesURL: "http://127.0.0.1:9119",
+				},
 			}), ShouldBeNil)
 		})
 
@@ -49,9 +51,11 @@ func TestHermesKind(t *testing.T) {
 			ctx := context.Background()
 			for _, raw := range []string{"", "127.0.0.1:9119", "http://127.0.0.1", "ftp://127.0.0.1:9119"} {
 				err := kind.ValidateExtra(ctx, &AgentBackend{
-					Type:      string(TypeHermes),
-					Name:      "hermes",
-					HermesURL: raw,
+					EngineProfile: EngineProfile{
+						Type:      string(TypeHermes),
+						Name:      "hermes",
+						HermesURL: raw,
+					},
 				})
 				So(err, ShouldNotBeNil)
 			}
@@ -60,15 +64,78 @@ func TestHermesKind(t *testing.T) {
 		Convey("When a CLI path or another type's field is set Then validation rejects it", func() {
 			ctx := context.Background()
 			cases := []*AgentBackend{
-				{Type: string(TypeHermes), Name: "h", HermesURL: "http://127.0.0.1:9119", CLIPath: "/opt/hermes/venv/bin/python"},
-				{Type: string(TypeHermes), Name: "h", HermesURL: "http://127.0.0.1:9119", LLMProviderKey: "key-1"},
-				{Type: string(TypeHermes), Name: "h", HermesURL: "http://127.0.0.1:9119", LLMModelKey: "mk-1"},
-				{Type: string(TypeHermes), Name: "h", HermesURL: "http://127.0.0.1:9119", ModelRoutes: `{"OPUS":{"providerKey":"key-1"}}`},
-				{Type: string(TypeHermes), Name: "h", HermesURL: "http://127.0.0.1:9119", Sandbox: "read-only"},
-				{Type: string(TypeHermes), Name: "h", HermesURL: "http://127.0.0.1:9119", Approval: "never"},
-				{Type: string(TypeHermes), Name: "h", HermesURL: "http://127.0.0.1:9119", DefaultPermissionMode: "plan"},
-				{Type: string(TypeHermes), Name: "h", HermesURL: "http://127.0.0.1:9119", DefaultModel: "gpt-5"},
-				{Type: string(TypeHermes), Name: "h", HermesURL: "http://127.0.0.1:9119", ReasoningEffort: "high"},
+				{
+					EngineProfile: EngineProfile{
+						Type:      string(TypeHermes),
+						Name:      "h",
+						HermesURL: "http://127.0.0.1:9119",
+					},
+					CLIPath: "/opt/hermes/venv/bin/python",
+				},
+				{
+					EngineProfile: EngineProfile{
+						Type:           string(TypeHermes),
+						Name:           "h",
+						HermesURL:      "http://127.0.0.1:9119",
+						LLMProviderKey: "key-1",
+					},
+				},
+				{
+					EngineProfile: EngineProfile{
+						Type:        string(TypeHermes),
+						Name:        "h",
+						HermesURL:   "http://127.0.0.1:9119",
+						LLMModelKey: "mk-1",
+					},
+				},
+				{
+					EngineProfile: EngineProfile{
+						Type:        string(TypeHermes),
+						Name:        "h",
+						HermesURL:   "http://127.0.0.1:9119",
+						ModelRoutes: `{"OPUS":{"providerKey":"key-1"}}`,
+					},
+				},
+				{
+					EngineProfile: EngineProfile{
+						Type:      string(TypeHermes),
+						Name:      "h",
+						HermesURL: "http://127.0.0.1:9119",
+						Sandbox:   "read-only",
+					},
+				},
+				{
+					EngineProfile: EngineProfile{
+						Type:      string(TypeHermes),
+						Name:      "h",
+						HermesURL: "http://127.0.0.1:9119",
+						Approval:  "never",
+					},
+				},
+				{
+					EngineProfile: EngineProfile{
+						Type:                  string(TypeHermes),
+						Name:                  "h",
+						HermesURL:             "http://127.0.0.1:9119",
+						DefaultPermissionMode: "plan",
+					},
+				},
+				{
+					EngineProfile: EngineProfile{
+						Type:         string(TypeHermes),
+						Name:         "h",
+						HermesURL:    "http://127.0.0.1:9119",
+						DefaultModel: "gpt-5",
+					},
+				},
+				{
+					EngineProfile: EngineProfile{
+						Type:            string(TypeHermes),
+						Name:            "h",
+						HermesURL:       "http://127.0.0.1:9119",
+						ReasoningEffort: "high",
+					},
+				},
 			}
 			for i, b := range cases {
 				assert.Error(t, kind.ValidateExtra(ctx, b), "case %d must be rejected", i)
@@ -84,44 +151,70 @@ func TestHermesBackendCheck(t *testing.T) {
 
 	t.Run("clean hermes backend passes Check", func(t *testing.T) {
 		b := &AgentBackend{
-			Type:      string(TypeHermes),
-			Name:      "hermes",
-			EnvJSON:   "{}",
-			HermesURL: "http://127.0.0.1:9119",
+			EngineProfile: EngineProfile{
+				Type:      string(TypeHermes),
+				Name:      "hermes",
+				EnvJSON:   "{}",
+				HermesURL: "http://127.0.0.1:9119",
+			},
 		}
 		require.NoError(t, b.Check(ctx))
 	})
 
 	t.Run("hermes backend without a Server URL is rejected", func(t *testing.T) {
-		b := &AgentBackend{Type: string(TypeHermes), Name: "hermes", EnvJSON: "{}"}
+		b := &AgentBackend{
+			EngineProfile: EngineProfile{
+				Type:    string(TypeHermes),
+				Name:    "hermes",
+				EnvJSON: "{}",
+			},
+		}
 		require.Error(t, b.Check(ctx))
 	})
 
 	t.Run("cli path on hermes is rejected", func(t *testing.T) {
 		b := &AgentBackend{
-			Type:      string(TypeHermes),
-			Name:      "hermes",
-			EnvJSON:   "{}",
-			HermesURL: "http://127.0.0.1:9119",
-			CLIPath:   "/opt/hermes/venv/bin/python",
+			EngineProfile: EngineProfile{
+				Type:      string(TypeHermes),
+				Name:      "hermes",
+				EnvJSON:   "{}",
+				HermesURL: "http://127.0.0.1:9119",
+			},
+			CLIPath: "/opt/hermes/venv/bin/python",
 		}
 		require.Error(t, b.Check(ctx))
 	})
 
 	t.Run("hermes url on another type is rejected", func(t *testing.T) {
 		b := &AgentBackend{
-			Type:      string(TypePiAgent),
-			Name:      "pi",
-			EnvJSON:   "{}",
-			HermesURL: "http://127.0.0.1:9119",
+			EngineProfile: EngineProfile{
+				Type:      string(TypePiAgent),
+				Name:      "pi",
+				EnvJSON:   "{}",
+				HermesURL: "http://127.0.0.1:9119",
+			},
 		}
 		require.Error(t, b.Check(ctx))
 	})
 
 	t.Run("hermes auth display fields on another type are rejected", func(t *testing.T) {
 		for _, b := range []*AgentBackend{
-			{Type: string(TypePiAgent), Name: "pi", EnvJSON: "{}", HermesAuthProvider: "basic"},
-			{Type: string(TypePiAgent), Name: "pi", EnvJSON: "{}", HermesUserID: "user-7"},
+			{
+				EngineProfile: EngineProfile{
+					Type:               string(TypePiAgent),
+					Name:               "pi",
+					EnvJSON:            "{}",
+					HermesAuthProvider: "basic",
+				},
+			},
+			{
+				EngineProfile: EngineProfile{
+					Type:         string(TypePiAgent),
+					Name:         "pi",
+					EnvJSON:      "{}",
+					HermesUserID: "user-7",
+				},
+			},
 		} {
 			require.Error(t, b.Check(ctx))
 		}
@@ -129,20 +222,32 @@ func TestHermesBackendCheck(t *testing.T) {
 
 	t.Run("hermes backend carrying auth display fields passes Check", func(t *testing.T) {
 		b := &AgentBackend{
-			Type: string(TypeHermes), Name: "hermes", EnvJSON: "{}",
-			HermesURL: "http://10.0.0.8:9119", HermesAuthProvider: "basic", HermesUserID: "user-7",
+			EngineProfile: EngineProfile{
+				Type:               string(TypeHermes),
+				Name:               "hermes",
+				EnvJSON:            "{}",
+				HermesURL:          "http://10.0.0.8:9119",
+				HermesAuthProvider: "basic",
+				HermesUserID:       "user-7",
+			},
 		}
 		require.NoError(t, b.Check(ctx))
 	})
 
 	t.Run("hermes config round-trips through config_json", func(t *testing.T) {
 		original := &AgentBackend{
-			Type:      string(TypeHermes),
-			HermesURL: "https://hermes.example.com:443",
+			EngineProfile: EngineProfile{
+				Type:      string(TypeHermes),
+				HermesURL: "https://hermes.example.com:443",
+			},
 		}
 		require.NoError(t, original.MarshalConfig())
 
-		restored := &AgentBackend{ConfigJSON: original.ConfigJSON}
+		restored := &AgentBackend{
+			EngineProfile: EngineProfile{
+				ConfigJSON: original.ConfigJSON,
+			},
+		}
 		require.NoError(t, restored.UnmarshalConfig())
 		assert.Equal(t, original.HermesURL, restored.HermesURL)
 	})

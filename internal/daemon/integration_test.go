@@ -906,7 +906,11 @@ func (r *pairedTestRig) startRun(t *testing.T, sid int64) (<-chan agentruntime.E
 	t.Cleanup(cancel)
 	events, result, err := r.runner.Run(ctx, agentruntime.RunRequest{
 		Backend: &agent_backend_entity.AgentBackend{
-			Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "test-backend",
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "test-backend",
+			},
 		},
 		AgentID: 1, SessionID: sid, Cwd: r.dir, UserText: "hi",
 	})
@@ -1378,7 +1382,11 @@ func bootKeyedApprovalRig(t *testing.T, r *keyedApprovalRunner) *pairedTestRig {
 func startRunAs(t *testing.T, cli client.ProtobufConnection, dir string, sid int64, userText string) {
 	t.Helper()
 	be, err := json.Marshal(agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "test-backend",
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type: string(agent_backend_entity.TypeClaudeCode),
+			ID:   1,
+			Name: "test-backend",
+		},
 	})
 	require.NoError(t, err)
 	var ack wire.RunAck
@@ -3011,7 +3019,11 @@ func TestIntegration_MultiClientVisibility_GatesAllPeerAccessByLoggedInAccount(t
 
 		// peerA 在 peerB 那条会话上开新一轮,点名 origin。
 		be, err := json.Marshal(agent_backend_entity.AgentBackend{
-			Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "test-backend",
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "test-backend",
+			},
 		})
 		require.NoError(t, err)
 		var ack wire.RunAck
@@ -3932,7 +3944,11 @@ func (r *pairedTestRig) startRunOn(t *testing.T, rt *remote.Runtime, sid int64) 
 	t.Cleanup(cancel)
 	events, result, err := rt.Run(ctx, agentruntime.RunRequest{
 		Backend: &agent_backend_entity.AgentBackend{
-			Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "test-backend",
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "test-backend",
+			},
 		},
 		AgentID: 1, SessionID: sid, Cwd: r.dir, UserText: "hi",
 	})
@@ -4539,7 +4555,11 @@ func TestIntegration_RunWithUserBlocks_LandsAttachmentsInTheUserMessage(t *testi
 	t.Cleanup(cancel)
 	events, result, err := rig.runner.Run(ctx, agentruntime.RunRequest{
 		Backend: &agent_backend_entity.AgentBackend{
-			Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "test-backend",
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "test-backend",
+			},
 		},
 		AgentID: 1, SessionID: 780, Cwd: rig.dir, UserText: "look at this",
 		UserBlocks: []blocks.ContentBlock{
@@ -4766,7 +4786,11 @@ func TestIntegration_RunWithUserBlocksCarryingTheText_DoesNotLandTheTextTwice(t 
 	t.Cleanup(cancel)
 	events, result, err := rig.runner.Run(ctx, agentruntime.RunRequest{
 		Backend: &agent_backend_entity.AgentBackend{
-			Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "test-backend",
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "test-backend",
+			},
 		},
 		AgentID: 1, SessionID: 781, Cwd: rig.dir, UserText: "look at this",
 		UserBlocks: []blocks.ContentBlock{

@@ -162,7 +162,12 @@ func startApprovalTurnWith(t *testing.T, opts approvalTurnOpts) *approvalTurnRig
 			}
 		}()
 		deps.svc.runTurn(ctx, sess, &agent_entity.Agent{ID: 7, EngineProfileID: 11},
-			&agent_backend_entity.AgentBackend{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil,
+			&agent_backend_entity.AgentBackend{
+				EngineProfile: agent_backend_entity.EngineProfile{
+					ID:   11,
+					Type: string(agent_backend_entity.TypeClaudeCode),
+				},
+			}, nil,
 			userMsg, assistant, StreamName(approvalSessionID, 9001), "", false, prepared, turnExtras{})
 	}()
 	return rig

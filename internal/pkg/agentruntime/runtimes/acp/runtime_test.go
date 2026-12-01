@@ -59,10 +59,12 @@ func TestACPCapabilities(t *testing.T) {
 
 func acpTestBackend() *agent_backend_entity.AgentBackend {
 	return &agent_backend_entity.AgentBackend{
-		Type:       string(agent_backend_entity.TypeACP),
-		Name:       "acp",
-		ACPCommand: "fake-agent",
-		EnvJSON:    "{}",
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:       string(agent_backend_entity.TypeACP),
+			Name:       "acp",
+			ACPCommand: "fake-agent",
+			EnvJSON:    "{}",
+		},
 	}
 }
 

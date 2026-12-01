@@ -67,7 +67,11 @@ func newPlanWaitingController(messages MessagePort) *PermissionModeController {
 
 var (
 	waitingCodexSession = &chat_entity.Session{ID: 100, AgentStatus: "waiting"}
-	codexBackend        = &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex)}
+	codexBackend        = &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type: string(agent_backend_entity.TypeCodex),
+		},
+	}
 )
 
 func TestCanContinuePlanWaiting_JudgesTheLatestAssistant(t *testing.T) {

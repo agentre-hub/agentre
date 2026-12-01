@@ -37,7 +37,13 @@ func runEmitTurn(t *testing.T) (*recordingOutbound, []notifyFrame) {
 		return ch, &agentruntime.RunResult{ProviderSessionID: "psid-1"}, nil
 	}
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
+	be := agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:   1,
+			Type: string(agent_backend_entity.TypeClaudeCode),
+			Name: "x",
+		},
+	}
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(42), AgentId: 7, Cwd: "/tmp"})
 	require.NoError(t, err)
 	return notif, notif.waitFrames(t, 4)

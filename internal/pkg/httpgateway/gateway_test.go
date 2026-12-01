@@ -85,12 +85,22 @@ func TestGateway_TokenLifecycle(t *testing.T) {
 	g := New("127.0.0.1", 0, newFakeLookup())
 	// State=stopped 时 IssueToken 直接拒绝
 	_, err := g.IssueToken(context.Background(),
-		&agent_backend_entity.AgentBackend{ID: 1, LLMProviderKey: "key-1"}, time.Minute)
+		&agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:             1,
+				LLMProviderKey: "key-1",
+			},
+		}, time.Minute)
 	assert.ErrorIs(t, err, errGatewayNotRunning)
 
 	assert.NoError(t, g.Start(context.Background()))
 	tok, err := g.IssueToken(context.Background(),
-		&agent_backend_entity.AgentBackend{ID: 1, LLMProviderKey: "key-1"}, time.Minute)
+		&agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:             1,
+				LLMProviderKey: "key-1",
+			},
+		}, time.Minute)
 	assert.NoError(t, err)
 	assert.NotEmpty(t, tok)
 	assert.Equal(t, 1, g.tokens.size())
@@ -105,7 +115,12 @@ func TestGateway_TokenLifecycle(t *testing.T) {
 // gateway 没跑时 IssueTokenFor 与 IssueToken 一样软失败。
 func TestGateway_IssueTokenForAndSetTokenTarget(t *testing.T) {
 	g := New("127.0.0.1", 0, newFakeLookup())
-	be := &agent_backend_entity.AgentBackend{ID: 1, LLMProviderKey: "agent-bound"}
+	be := &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:             1,
+			LLMProviderKey: "agent-bound",
+		},
+	}
 
 	_, err := g.IssueTokenFor(context.Background(), be, "session-picked", "", 0)
 	assert.ErrorIs(t, err, errGatewayNotRunning)
@@ -222,7 +237,13 @@ func TestGateway_ServesAnthropicRouteEndToEnd(t *testing.T) {
 	defer func() { _ = g.Stop(context.Background()) }()
 
 	tok, err := g.IssueToken(context.Background(),
-		&agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-1"},
+		&agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:             1,
+				Type:           string(agent_backend_entity.TypeClaudeCode),
+				LLMProviderKey: "key-1",
+			},
+		},
 		time.Minute,
 	)
 	assert.NoError(t, err)
@@ -243,7 +264,13 @@ var _ = httptest.NewRecorder
 
 func TestServeHookInbox(t *testing.T) {
 	g := New("127.0.0.1", 0, newFakeLookup())
-	backend := &agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-99"}
+	backend := &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:             1,
+			Type:           string(agent_backend_entity.TypeClaudeCode),
+			LLMProviderKey: "key-99",
+		},
+	}
 	tok, err := g.tokens.Issue(backend, backend.LLMProviderKey, "", time.Minute)
 	assert.NoError(t, err)
 
@@ -323,7 +350,13 @@ func TestServeHookInbox(t *testing.T) {
 // PostToolUse hook 输入的 cwd 覆盖 Bash `cd`)。
 func TestServeHookInbox_RecordsToolLocation(t *testing.T) {
 	g := New("127.0.0.1", 0, newFakeLookup())
-	backend := &agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-99"}
+	backend := &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:             1,
+			Type:           string(agent_backend_entity.TypeClaudeCode),
+			LLMProviderKey: "key-99",
+		},
+	}
 	tok, err := g.tokens.Issue(backend, backend.LLMProviderKey, "", time.Minute)
 	assert.NoError(t, err)
 	get := func(query string) []string {

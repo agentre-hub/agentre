@@ -19,9 +19,11 @@ var agyAuthMethods = []string{"oauth-personal", "oauth-business", "gemini-api-ke
 
 func antigravityTestBackend() *agent_backend_entity.AgentBackend {
 	return &agent_backend_entity.AgentBackend{
-		Type:    string(agent_backend_entity.TypeAntigravity),
-		Name:    "antigravity",
-		EnvJSON: "{}",
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:    string(agent_backend_entity.TypeAntigravity),
+			Name:    "antigravity",
+			EnvJSON: "{}",
+		},
 	}
 }
 
@@ -222,7 +224,13 @@ func TestBinaryNotFound_MessageIsChosenByProfile(t *testing.T) {
 	})
 	t.Run("generic acp keeps its wording", func(t *testing.T) {
 		req := agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeACP), ACPCommand: "/nonexistent/acp-agent", EnvJSON: "{}"},
+			Backend: &agent_backend_entity.AgentBackend{
+				EngineProfile: agent_backend_entity.EngineProfile{
+					Type:       string(agent_backend_entity.TypeACP),
+					ACPCommand: "/nonexistent/acp-agent",
+					EnvJSON:    "{}",
+				},
+			},
 			SessionID: 71, UserText: "hi", Cwd: t.TempDir(),
 		}
 		_, _, err := newRuntime(nil, acpProfile).Run(context.Background(), req)

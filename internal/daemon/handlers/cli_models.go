@@ -29,8 +29,13 @@ func (h *CLIModelsHandlers) List(ctx context.Context, req *agentrewire.CLIModels
 		return nil, fmt.Errorf("CLI model discovery is not supported for backend %q", req.GetBackendType())
 	}
 	catalog, err := q.QueryCLIModels(ctx, agentruntime.CLIModelQueryRequest{Backend: &agent_backend_entity.AgentBackend{
-		Type: req.GetBackendType(), CLIPath: req.GetCliPath(), EnvJSON: req.GetEnvJson(),
-		DefaultPermissionMode: req.GetDefaultPermissionMode(), ReasoningEffort: req.GetReasoningEffort(),
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:                  req.GetBackendType(),
+			EnvJSON:               req.GetEnvJson(),
+			DefaultPermissionMode: req.GetDefaultPermissionMode(),
+			ReasoningEffort:       req.GetReasoningEffort(),
+		},
+		CLIPath: req.GetCliPath(),
 	}})
 	if err != nil {
 		return nil, err

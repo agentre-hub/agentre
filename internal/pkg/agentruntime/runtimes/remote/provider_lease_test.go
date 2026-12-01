@@ -38,8 +38,11 @@ func (directConn) DirectRoute() bool { return true }
 func leaseRunParams(t *testing.T) wire.RunParams {
 	t.Helper()
 	backend, err := json.Marshal(&agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "pk-bound",
-		ModelRoutes: `{"OPUS":{"providerKey":"pk-route","modelKey":"mk"},"HAIKU":{"providerKey":"pk-bound"}}`,
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:           string(agent_backend_entity.TypeClaudeCode),
+			LLMProviderKey: "pk-bound",
+			ModelRoutes:    `{"OPUS":{"providerKey":"pk-route","modelKey":"mk"},"HAIKU":{"providerKey":"pk-bound"}}`,
+		},
 	})
 	require.NoError(t, err)
 	return wire.RunParams{Backend: backend, ConversationID: "c-1", LLMProviderKey: "pk-session"}
@@ -79,7 +82,11 @@ func TestBuildRunRequest_GivenARelayedConnection_ThenNoLeaseIsAttached(t *testin
 func TestBuildRunRequest_GivenATurnWithoutProviders_ThenNothingIsAsked(t *testing.T) {
 	source := &recordingLeaseSource{}
 	r := New(directConn{newFakeConn()}, WithProviderLeases(source))
-	backend, err := json.Marshal(&agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)})
+	backend, err := json.Marshal(&agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type: string(agent_backend_entity.TypeClaudeCode),
+		},
+	})
 	require.NoError(t, err)
 
 	request, err := r.buildRunRequest(context.Background(), wire.RunParams{Backend: backend, ConversationID: "c-2"})

@@ -45,7 +45,7 @@ func toBundleEngineProfile(p *agent_backend_entity.EngineProfile, exportKey stri
 		ExportKey: exportKey, Type: p.Type, Name: p.Name,
 		LLMProviderKey: p.LLMProviderKey, LLMModelKey: p.LLMModelKey,
 		EnvJSON: p.EnvJSON, ReasoningEffort: p.ReasoningEffort,
-		Config:         p.AsBackend().Config(),
+		Config:         p.Config(),
 		AccountDefault: p.IsAccountDefault,
 	}
 }
@@ -189,8 +189,8 @@ func engineProfileFromBundle(ctx context.Context, row *agent_backend_entity.Engi
 	row.Type, row.Name = bp.Type, bp.Name
 	row.LLMProviderKey, row.LLMModelKey = bp.LLMProviderKey, bp.LLMModelKey
 	row.EnvJSON, row.ReasoningEffort = bp.EnvJSON, bp.ReasoningEffort
-	// 类型专属设置整份替换：经 AgentBackend 的同一份 SetConfig 转换，规则只写一份。
-	cfg := &agent_backend_entity.AgentBackend{}
+	// 类型专属设置整份替换：收放规则只在 EngineProfile 上写一份。
+	cfg := &agent_backend_entity.EngineProfile{}
 	cfg.SetConfig(bp.Config)
 	if err := cfg.MarshalConfig(); err != nil {
 		return i18n.NewError(ctx, code.DataBundleFormatInvalid)

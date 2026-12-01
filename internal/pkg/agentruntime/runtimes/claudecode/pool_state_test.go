@@ -27,7 +27,11 @@ func newIdleClaudeSession(t *testing.T, h ccSessionHandle) (*Runtime, *agentrunt
 	pool := agentruntime.NewCLISessionPool(8)
 	r := NewWithPool(pool)
 	req := agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+		Backend: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+			},
+		},
 		SessionID: 71, Cwd: t.TempDir(), UserText: "hi",
 	}
 	events, _, err := r.Run(context.Background(), req)

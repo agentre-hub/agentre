@@ -90,7 +90,11 @@ func newSessionLeaseFixture(t *testing.T, rt agentruntime.Runtime) *sessionLease
 func (f *sessionLeaseFixture) run(t *testing.T, conversation int64, apiKey string) {
 	t.Helper()
 	_, err := f.h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
-		EngineProfile:  engineProfileProto(t, agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}),
+		EngineProfile: engineProfileProto(t, agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+			},
+		}),
 		ConversationId: convID(conversation),
 		ProviderLeases: []*agentrewire.ProviderLease{{
 			ProviderKey: "pk-1", ApiKey: apiKey, BaseUrl: "https://desk.example",

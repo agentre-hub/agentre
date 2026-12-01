@@ -222,10 +222,14 @@ func runtimeAdoptedSessionKey(sessionID int64) string {
 // runtimeBackend 是引擎配置摊成的后端视图:与运行时实际收到的一样,没有后端 ID。
 func runtimeBackend() *agent_backend_entity.AgentBackend {
 	return &agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypeOpenClaw), Name: "OpenClaw",
-		OpenClawGatewayURL: "ws://127.0.0.1:18789", OpenClawAgentID: "main",
-		OpenClawDefaultModel: "anthropic/claude-sonnet-4-6",
-		OpenClawSessionMode:  agent_backend_entity.OpenClawSessionPerAgentRESession,
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:                 string(agent_backend_entity.TypeOpenClaw),
+			Name:                 "OpenClaw",
+			OpenClawGatewayURL:   "ws://127.0.0.1:18789",
+			OpenClawAgentID:      "main",
+			OpenClawDefaultModel: "anthropic/claude-sonnet-4-6",
+			OpenClawSessionMode:  agent_backend_entity.OpenClawSessionPerAgentRESession,
+		},
 	}
 }
 

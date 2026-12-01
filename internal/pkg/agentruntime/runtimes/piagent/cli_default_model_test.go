@@ -36,9 +36,11 @@ func launchModelOf(t *testing.T, req agentruntime.RunRequest) string {
 
 func piBackend(defaultModel string) *agent_backend_entity.AgentBackend {
 	return &agent_backend_entity.AgentBackend{
-		Type:         string(agent_backend_entity.TypePiAgent),
-		EnvJSON:      "{}",
-		DefaultModel: defaultModel,
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:         string(agent_backend_entity.TypePiAgent),
+			EnvJSON:      "{}",
+			DefaultModel: defaultModel,
+		},
 	}
 }
 
@@ -130,9 +132,11 @@ func TestPiLaunchArgsCLIModel(t *testing.T) {
 			binary := writeFakePiRPC(t, dir)
 			sess, err := sessionFactory(agentruntime.RunRequest{
 				Backend: &agent_backend_entity.AgentBackend{
-					Type:         string(agent_backend_entity.TypePiAgent),
-					CLIPath:      binary,
-					DefaultModel: tc.defaultMode,
+					EngineProfile: agent_backend_entity.EngineProfile{
+						Type:         string(agent_backend_entity.TypePiAgent),
+						DefaultModel: tc.defaultMode,
+					},
+					CLIPath: binary,
 				},
 				SessionID: 78,
 			}, map[string]string{

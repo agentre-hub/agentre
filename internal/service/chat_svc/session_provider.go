@@ -383,7 +383,7 @@ func sessionProviderBackend(ctx context.Context, sess *chat_entity.Session) (*ag
 	if profile == nil {
 		return nil, i18n.NewError(ctx, code.ChatAgentNoBackend)
 	}
-	return sessionengine.View(profile, recordedRemoteDevice(sess, dispatch_svc.SelfOnce())), nil
+	return agent_backend_entity.NewAgentBackend(profile, recordedRemoteDevice(sess, dispatch_svc.SelfOnce())), nil
 }
 
 // appendProviderSwitchNotice 在 transcript 追加一条持久 notice，标出「从这里起换了

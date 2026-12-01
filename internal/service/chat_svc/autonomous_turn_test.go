@@ -126,7 +126,12 @@ func TestDriveAutonomousTurn_PersistsPureAssistantTurn(t *testing.T) {
 		ctx := m.ctx
 
 		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 
@@ -265,7 +270,12 @@ func TestDriveAutonomousTurn_PersistsTurnTriggerOnTheAssistantRow(t *testing.T) 
 		ctx := m.ctx
 
 		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 
@@ -306,7 +316,12 @@ func TestDriveAutonomousTurn_TruncatedTurn_PersistsTerminatedNotCompleted(t *tes
 		ctx := m.ctx
 
 		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 
@@ -392,7 +407,12 @@ func TestDriveAutonomousTurn_BrowserInitiatedRound_PersistsUserMessageWithSource
 		ctx := m.ctx
 
 		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 
@@ -501,7 +521,12 @@ func TestDriveAutonomousTurn_BrowserInitiatedRound_NameMissing_FallsBackWithoutB
 		ctx := m.ctx
 
 		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 
@@ -577,7 +602,12 @@ func TestDriveAutonomousTurn_LocalInitiatedRound_PersistsUserMessageWithoutSourc
 		ctx := m.ctx
 
 		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 
@@ -659,7 +689,12 @@ func TestDriveAutonomousTurn_PersistFailure_FlipsErrorEmitsAndInterrupts(t *test
 		ctx := m.ctx
 
 		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: string(agent_backend_entity.TypeClaudeCode)}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: string(agent_backend_entity.TypeClaudeCode),
+			},
+		}
 
 		runner := &abortRecordingRunner{}
 		restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner)
@@ -736,7 +771,12 @@ func TestDriveAutonomousTurn_PersistFailure_InterruptFailureDoesNotAffectOtherRe
 		ctx := m.ctx
 
 		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: string(agent_backend_entity.TypeClaudeCode)}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: string(agent_backend_entity.TypeClaudeCode),
+			},
+		}
 
 		runner := &abortRecordingRunner{abortErr: errors.New("subprocess already gone")}
 		restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner)
@@ -828,7 +868,12 @@ func TestDriveAutonomousTurn_PersistFailure_InterruptDoesNotBlockWatcher(t *test
 		ctx := m.ctx
 
 		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: string(agent_backend_entity.TypeClaudeCode)}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: string(agent_backend_entity.TypeClaudeCode),
+			},
+		}
 
 		giveUp := make(chan struct{})
 		var giveUpOnce sync.Once
@@ -901,7 +946,12 @@ func TestDriveAutonomousTurn_BackgroundTaskCompletionFlipsAndEmits(t *testing.T)
 		ctx := m.ctx
 
 		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 
@@ -970,7 +1020,12 @@ func TestDriveAutonomousTurn_CompletionOfAResumedTask_FlipsTheOriginalCard(t *te
 		ctx := m.ctx
 
 		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 		m.dbMock.ExpectBegin()
@@ -1021,7 +1076,12 @@ func TestDriveAutonomousTurn_CancelsInFlightSubagent(t *testing.T) {
 		ctx := m.ctx
 
 		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 
@@ -1082,7 +1142,12 @@ func TestDriveAutonomousTurn_KeepsBackgroundSubagentRunning(t *testing.T) {
 		ctx := m.ctx
 
 		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 
@@ -1140,7 +1205,12 @@ func TestDriveAutonomousTurn_TruncatedTurn_CancelsBackgroundSubagent(t *testing.
 		ctx := m.ctx
 
 		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 
@@ -1222,7 +1292,12 @@ func TestStartAutonomousWatcher_DedupesAndExitsOnClose(t *testing.T) {
 		t.Cleanup(ctrl.Finish)
 
 		src := mock_agentruntime.NewMockAutonomousTurnSource(ctrl)
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		ch := make(chan *agentruntime.AutonomousTurn) // 不带值,保持 open
 		called := make(chan struct{})
@@ -1318,7 +1393,12 @@ func TestDriveAutonomousTurn_SteerConsumedSegmentsTheTurn(t *testing.T) {
 		ctx := m.ctx
 
 		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 
@@ -1420,7 +1500,12 @@ func TestDriveAutonomousTurn_RemotePreviewFramesStillRenderPerToken(t *testing.T
 			ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc",
 			EngineProfileID: 12, ExecDeviceFingerprint: "sha256:remote",
 		}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 		m.dbMock.ExpectBegin()
@@ -1529,7 +1614,12 @@ func TestDriveAutonomousTurn_CatchUpReplay_ReusesTheLocalInFlightAssistantRow(t 
 			m := setupChatTest(t)
 			ctx := m.ctx
 			sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
-			be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+			be := &agent_backend_entity.AgentBackend{
+				EngineProfile: agent_backend_entity.EngineProfile{
+					ID:   12,
+					Type: "claudecode",
+				},
+			}
 			m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 			m.session.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 			m.message.EXPECT().LatestAssistant(gomock.Any(), int64(100)).Return(tc.latest, nil).AnyTimes()
@@ -1592,7 +1682,12 @@ func TestDriveAutonomousTurn_PreviewSteerConsumedRendersButDoesNotPersist(t *tes
 			ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc",
 			ExecDeviceID: 3, ExecDeviceFingerprint: "sha256:remote",
 		}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 		// 两个事务都配成**会成功**:自主轮自己那条 assistant,以及分段那一次。
@@ -1760,7 +1855,12 @@ func (c *catchUpTurnMocks) driveEndingWith(result *agentruntime.RunResult, frame
 		evs <- f
 	}
 	close(evs)
-	chat_svc.DriveAutonomousTurnForTest(c.m.ctx, c.m.svc, 100, &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"},
+	chat_svc.DriveAutonomousTurnForTest(c.m.ctx, c.m.svc, 100, &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:   12,
+			Type: "claudecode",
+		},
+	},
 		agentruntime.AutonomousTurn{Events: evs, Result: result, Trigger: remote.TriggerCatchUp})
 }
 
@@ -1846,7 +1946,12 @@ func TestDriveAutonomousTurn_GivenCatchUpPreviewBeforeAnyDurableContent_ThenTheR
 		chat_svc.DeliverRemotePreviewForTest(c.m.svc, 100, agentruntime.TextDelta{Text: "live-token"})
 		close(evs)
 	}()
-	chat_svc.DriveAutonomousTurnForTest(c.m.ctx, c.m.svc, 100, &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"},
+	chat_svc.DriveAutonomousTurnForTest(c.m.ctx, c.m.svc, 100, &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:   12,
+			Type: "claudecode",
+		},
+	},
 		agentruntime.AutonomousTurn{Events: evs, Result: &agentruntime.RunResult{}, Trigger: remote.TriggerCatchUp})
 
 	require.Len(t, c.created, 1)
@@ -1931,7 +2036,12 @@ func TestDriveAutonomousTurn_GivenFinalPersistFails_ThenLogsError(t *testing.T) 
 
 	m := setupChatTest(t)
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle"}
-	be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+	be := &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:   12,
+			Type: "claudecode",
+		},
+	}
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 	m.dbMock.ExpectBegin()

@@ -232,8 +232,14 @@ func TestLogoutHermes_ClearsKeychainForTheServe(t *testing.T) {
 func TestBuildItem_CarriesHermesAuthDisplayFields(t *testing.T) {
 	svc := newServiceWithHermesKeychain(keychain.NewMemory())
 	row := &agent_backend_entity.AgentBackend{
-		ID: 9, Type: string(agent_backend_entity.TypeHermes), Name: "h",
-		HermesURL: "http://127.0.0.1:9119", HermesAuthProvider: "basic", HermesUserID: "user-7",
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:                 9,
+			Type:               string(agent_backend_entity.TypeHermes),
+			Name:               "h",
+			HermesURL:          "http://127.0.0.1:9119",
+			HermesAuthProvider: "basic",
+			HermesUserID:       "user-7",
+		},
 	}
 	item := svc.buildItem(row, nil, backendItemLookup{})
 	assert.Equal(t, "basic", item.HermesAuthProvider)
@@ -245,8 +251,13 @@ func TestBuildItem_CarriesHermesAuthDisplayFields(t *testing.T) {
 func TestBuildItem_CarriesACPCommand(t *testing.T) {
 	svc := newServiceWithHermesKeychain(keychain.NewMemory())
 	row := &agent_backend_entity.AgentBackend{
-		ID: 9, Type: string(agent_backend_entity.TypeACP), Name: "a",
-		ACPCommand: "/usr/local/bin/gemini", ACPArgs: []string{"--acp"},
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:         9,
+			Type:       string(agent_backend_entity.TypeACP),
+			Name:       "a",
+			ACPCommand: "/usr/local/bin/gemini",
+			ACPArgs:    []string{"--acp"},
+		},
 	}
 	item := svc.buildItem(row, nil, backendItemLookup{})
 	assert.Equal(t, "/usr/local/bin/gemini", item.ACPCommand)

@@ -778,7 +778,12 @@ func TestRemoteRuntime_GivenSessionListProbeFails_WhenRunStarts_ThenTheTurnStill
 	installExecDaemonRecorder(t, ctrl)
 
 	be := &agent_backend_entity.AgentBackend{
-		DeviceFingerprint: "sha256:beef", Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "x",
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type: string(agent_backend_entity.TypeClaudeCode),
+			ID:   1,
+			Name: "x",
+		},
+		DeviceFingerprint: "sha256:beef",
 	}
 	rt, err := svc.borrowRemoteRuntime(context.Background(), be, 100)
 	require.NoError(t, err)

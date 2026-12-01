@@ -24,7 +24,12 @@ func TestRun_EchoesPromptThenDone(t *testing.T) {
 
 	r := New()
 	events, result, err := r.Run(ctx, agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode)},
+		Backend: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   1,
+				Type: string(agent_backend_entity.TypeClaudeCode),
+			},
+		},
 		SessionID: 42,
 		UserText:  "ping",
 	})

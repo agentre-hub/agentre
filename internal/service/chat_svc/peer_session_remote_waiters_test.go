@@ -23,7 +23,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
-	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 )
 
@@ -74,7 +73,7 @@ func remoteWaiterProfile() *agent_backend_entity.EngineProfile {
 
 // remoteWaiterBackend 是那一轮的后端视图:钉住的配置跑在**另一台机器**上(非本机指纹)。
 func remoteWaiterBackend() *agent_backend_entity.AgentBackend {
-	return sessionengine.View(remoteWaiterProfile(), testDeviceFingerprint(7))
+	return agent_backend_entity.NewAgentBackend(remoteWaiterProfile(), testDeviceFingerprint(7))
 }
 
 // Given 一条跑在远端 agentred 上的会话此刻正卡在工具审批 / 提问上(那一轮还在飞,

@@ -31,9 +31,14 @@ func TestTurnRun_PreviewSteerConsumed_ClearsTheChipWithoutSegmenting(t *testing.
 	svc := &chatSvc{emitter: emitter}
 	assistant := &chat_entity.Message{ID: 9001, SessionID: 100, Role: "assistant", BlocksJSON: "[]"}
 	tr := &turnRun{
-		svc:          svc,
-		sess:         &chat_entity.Session{ID: 100},
-		be:           &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"},
+		svc:  svc,
+		sess: &chat_entity.Session{ID: 100},
+		be: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		},
 		assistantMsg: assistant,
 		acc:          turn.New(),
 		turnCtx:      &turn.TurnContext{Waits: turn.NewWaitTracker()},

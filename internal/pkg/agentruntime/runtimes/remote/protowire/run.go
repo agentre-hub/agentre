@@ -47,7 +47,25 @@ func backendFromEngineProfile(engine *agentrewire.EngineProfile, cliPath string)
 	if engine == nil {
 		return nil
 	}
-	return &agent_backend_entity.AgentBackend{Type: engine.GetType(), Name: engine.GetName(), LLMProviderKey: engine.GetLlmProviderKey(), LLMModelKey: engine.GetLlmModelKey(), CLIPath: cliPath, ModelRoutes: engine.GetModelRoutes(), Sandbox: engine.GetSandbox(), Approval: engine.GetApproval(), EnvJSON: engine.GetEnvJson(), ReasoningEffort: engine.GetReasoningEffort(), DefaultPermissionMode: engine.GetDefaultPermissionMode(), DefaultModel: engine.GetDefaultModel(), ACPCommand: engine.GetAcpCommand(), ACPArgs: engine.GetAcpArgs(), SyncMeta: syncmeta_entity.SyncMeta{SyncID: engine.GetSyncId()}}
+	return &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:                  engine.GetType(),
+			Name:                  engine.GetName(),
+			LLMProviderKey:        engine.GetLlmProviderKey(),
+			LLMModelKey:           engine.GetLlmModelKey(),
+			ModelRoutes:           engine.GetModelRoutes(),
+			Sandbox:               engine.GetSandbox(),
+			Approval:              engine.GetApproval(),
+			EnvJSON:               engine.GetEnvJson(),
+			ReasoningEffort:       engine.GetReasoningEffort(),
+			DefaultPermissionMode: engine.GetDefaultPermissionMode(),
+			DefaultModel:          engine.GetDefaultModel(),
+			ACPCommand:            engine.GetAcpCommand(),
+			ACPArgs:               engine.GetAcpArgs(),
+			SyncMeta:              syncmeta_entity.SyncMeta{SyncID: engine.GetSyncId()},
+		},
+		CLIPath: cliPath,
+	}
 }
 
 // RunBackendFromProto 是执行端建这一轮后端的唯一入口：按请求带的引擎配置（加单列的 CLI 路径）

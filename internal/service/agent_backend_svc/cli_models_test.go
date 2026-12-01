@@ -48,6 +48,7 @@ func TestListEngineProfileCLIModels(t *testing.T) {
 		querier.EXPECT().QueryCLIModels(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, req agentruntime.CLIModelQueryRequest) (agentruntime.CLIModelCatalog, error) {
 			require.Equal(t, "/dev/claude", req.Backend.CLIPath)
 			require.Equal(t, "claudecode", req.Backend.Type)
+			require.Equal(t, int64(31), req.Backend.ID, "the cache key and the logs use the profile id")
 			return agentruntime.CLIModelCatalog{Models: []agentruntime.CLIModel{{Value: "sonnet"}}, EffectiveValue: "sonnet"}, nil
 		})
 		withSelfDevice(t)
@@ -141,4 +142,74 @@ func withSelfDevice(t *testing.T) {
 	rd.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).AnyTimes()
 	remote_device_svc.SetDefault(rd)
 	t.Cleanup(func() { remote_device_svc.SetDefault(prev) })
+}
+
+// TestListEngineProfileCLIModels_CacheFingerprint 钉住 CLI 目录缓存的指纹口径：同一份配置
+// 命中；改任何一格设置、换设备、换那台设备上的 CLI 路径都会重查；账号默认这类不影响查询的
+// 标记不会让它多查一次。
+func TestListEngineProfileCLIModels_CacheFingerprint(t *testing.T) {
+	profile := &agent_backend_entity.EngineProfile{ID: 31, Type: "claudecode", Status: consts.ACTIVE, EnvJSON: "{}", Name: "Claude Code"}
+	ctx, _, _, svc := setupSvcTest(t)
+	ctrl := gomock.NewController(t)
+	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+	paths := mock_device_pref_repo.NewMockCLIPathRepo(ctrl)
+	prevProfiles, prevPaths := agent_backend_repo.EngineProfile(), device_pref_repo.CLIPath()
+	agent_backend_repo.RegisterEngineProfile(profiles)
+	device_pref_repo.RegisterCLIPath(paths)
+	t.Cleanup(func() {
+		agent_backend_repo.RegisterEngineProfile(prevProfiles)
+		device_pref_repo.RegisterCLIPath(prevPaths)
+	})
+	withSelfDevice(t)
+
+	current := *profile
+	profiles.EXPECT().FindAnyStatus(ctx, int64(31)).DoAndReturn(func(context.Context, int64) (*agent_backend_entity.EngineProfile, error) {
+		p := current
+		return &p, nil
+	}).AnyTimes()
+	cliPath := ""
+	paths.EXPECT().Find(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(func(context.Context, string, devicefp.Carrier) (*device_pref_entity.CLIPathOverride, error) {
+		if cliPath == "" {
+			return nil, nil
+		}
+		return &device_pref_entity.CLIPathOverride{CLIPath: cliPath}, nil
+	}).AnyTimes()
+
+	calls := 0
+	querier := mock_agentruntime.NewMockCLIModelQuerier(ctrl)
+	querier.EXPECT().QueryCLIModels(gomock.Any(), gomock.Any()).DoAndReturn(func(context.Context, agentruntime.CLIModelQueryRequest) (agentruntime.CLIModelCatalog, error) {
+		calls++
+		return agentruntime.CLIModelCatalog{Models: []agentruntime.CLIModel{{Value: "sonnet"}}}, nil
+	}).AnyTimes()
+	svc.cliModelQuerier = querier
+	svc.remoteCLIModelQuerier = querier
+
+	query := func(device devicefp.Carrier) {
+		t.Helper()
+		_, err := svc.ListEngineProfileCLIModels(ctx, &ListEngineProfileCLIModelsRequest{EngineProfileID: 31, Device: device})
+		require.NoError(t, err)
+	}
+
+	query("")
+	require.Equal(t, 1, calls, "the first query of a profile reaches the CLI")
+	query("")
+	require.Equal(t, 1, calls, "the same profile hits the cache")
+
+	current.IsAccountDefault = true
+	query("")
+	require.Equal(t, 1, calls, "the account-default flag is not part of the query, so it must not miss")
+
+	current.EnvJSON = `{"K":"V"}`
+	query("")
+	require.Equal(t, 2, calls, "a changed setting must miss")
+
+	cliPath = "/other/claude"
+	query("")
+	require.Equal(t, 3, calls, "a changed CLI path must miss")
+
+	query("sha256:self")
+	require.Equal(t, 4, calls, "another device must miss")
+
+	query("sha256:self")
+	require.Equal(t, 4, calls, "the same device and settings hit again")
 }

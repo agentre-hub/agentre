@@ -57,9 +57,9 @@ func (s *agentBackendSvc) ListEngineProfileCLIModels(ctx context.Context, req *L
 	if profile == nil {
 		return nil, i18n.NewError(ctx, code.EngineProfileNotFound)
 	}
-	backend := *profile.AsBackend()
+	backend := *agent_backend_entity.NewAgentBackend(profile, req.Device)
+	// 视图把行身份清零了；缓存键与日志按这条配置自己的 id。
 	backend.ID = profile.ID
-	backend.DeviceFingerprint = req.Device
 	pathDevice := req.Device
 	if pathDevice == "" {
 		if rds := remote_device_svc.Default(); rds != nil {

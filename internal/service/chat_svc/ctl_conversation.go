@@ -33,7 +33,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/ipc"
-	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -442,7 +441,7 @@ func (s *chatSvc) CheckCtlOverrides(ctx context.Context, agentID, engineProfileI
 		if err != nil {
 			return err
 		}
-		be = sessionengine.View(profile, "")
+		be = agent_backend_entity.NewAgentBackend(profile, "")
 	}
 	_, err := s.resolveCtlOverrides(ctx, be, o)
 	return err

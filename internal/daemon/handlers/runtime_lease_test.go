@@ -88,7 +88,11 @@ func TestRuntime_Run_GivenAttachedLeases_WhenTheRunEnds_ThenTheyAreHeldForTheRun
 	expires := time.Now().Add(24 * time.Hour).UnixMilli()
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		EngineProfile:  engineProfileProto(t, agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}),
+		EngineProfile: engineProfileProto(t, agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+			},
+		}),
 		ConversationId: convID(301),
 		ProviderLeases: []*agentrewire.ProviderLease{{
 			ProviderKey: "pk-1", ApiKey: "desk-key", BaseUrl: "https://desk.example", ExpiresAt: expires,
@@ -120,7 +124,11 @@ func TestRuntime_Run_GivenAttachedLeases_WhenTheRunFailsToStart_ThenTheyAreDropp
 	lookup.EXPECT().FindByKey(gomock.Any(), "pk-1").Return(nil, fmt.Errorf("provider %q not configured", "pk-1"))
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		EngineProfile:  engineProfileProto(t, agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}),
+		EngineProfile: engineProfileProto(t, agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+			},
+		}),
 		ConversationId: convID(302), LlmProviderKey: "pk-1", LlmModelKey: "mk-1",
 		ProviderLeases: []*agentrewire.ProviderLease{{ProviderKey: "pk-1", ApiKey: "desk-key", ExpiresAt: time.Now().Add(time.Hour).UnixMilli()}},
 	})
@@ -135,7 +143,12 @@ func TestRuntime_Run_GivenNoLease_WhenStarting_ThenFailsWithLeaseUnavailable(t *
 	rt := &fullRT{}
 	ctx, _, _, lookup, h := setupRuntimeLeaseTest(t, rt, nil)
 	lookup.EXPECT().FindByKey(gomock.Any(), "pk-session").Return(nil, fmt.Errorf("provider %q: %w", "pk-session", rpcerror.ErrProviderLeaseUnavailable))
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "pk-bound"}
+	be := agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:           string(agent_backend_entity.TypeClaudeCode),
+			LLMProviderKey: "pk-bound",
+		},
+	}
 
 	for i, modelKey := range []string{"mk-fixed", ""} {
 		_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
@@ -274,7 +287,11 @@ func TestRuntime_Run_GivenTheNextTurnAttachesBeforeThePreviousFanoutExits_ThenIt
 	})
 	run := func() error {
 		_, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
-			EngineProfile:  engineProfileProto(t, agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}),
+			EngineProfile: engineProfileProto(t, agent_backend_entity.AgentBackend{
+				EngineProfile: agent_backend_entity.EngineProfile{
+					Type: string(agent_backend_entity.TypeClaudeCode),
+				},
+			}),
 			ConversationId: convID(310),
 			ProviderLeases: []*agentrewire.ProviderLease{{ProviderKey: "pk-1", ApiKey: "desk-key", ExpiresAt: time.Now().Add(time.Hour).UnixMilli()}},
 		})

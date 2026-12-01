@@ -38,7 +38,11 @@ func TestRuntime_SessionLeases_GivenTheAttachingDesktopIsUnpaired_ThenItsKeyIsNo
 	go client.Serve(ctx)
 
 	_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RUN), &agentrewire.RuntimeRunRequest{
-		EngineProfile:  engineProfileProto(t, agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}),
+		EngineProfile: engineProfileProto(t, agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+			},
+		}),
 		ConversationId: convID(406),
 		ProviderLeases: []*agentrewire.ProviderLease{{
 			ProviderKey: "pk-1", ApiKey: "desk-key", ExpiresAt: f.clock.Now().Add(24 * time.Hour).UnixMilli(),

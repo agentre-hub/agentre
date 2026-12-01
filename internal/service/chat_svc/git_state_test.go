@@ -96,7 +96,11 @@ func TestGetSessionGitState_LocalBackend(t *testing.T) {
 		runGit(t, dir, "commit", "--allow-empty", "-m", "init")
 
 		sess := &chat_entity.Session{ID: 42, ProjectID: 0}
-		be := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeBuiltin)}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeBuiltin),
+			},
+		}
 		// 用 stub 把本机目录指到 dir
 		RegisterCwdResolver(func(_ context.Context, _ *chat_entity.Session) (string, error) {
 			return dir, nil
@@ -159,7 +163,12 @@ func TestGetSessionGitState_SelfBackend_ReportsRepoState(t *testing.T) {
 func TestGetSessionGitState_RemoteBackend_UnpairedDegradesToNotARepo(t *testing.T) {
 	Convey("Given a remote backend session whose DeviceID cannot be resolved to a paired device", t, func() {
 		sess := &chat_entity.Session{ID: 42, ProjectID: 1}
-		be := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: "dev-1"}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+			},
+			DeviceFingerprint: "dev-1",
+		}
 		Convey("Then service returns notARepo=true without erroring", func() {
 			s := &chatSvc{}
 			resp, err := s.gitStateOn(context.Background(), sess, be.DeviceFingerprint)
@@ -184,7 +193,12 @@ func TestGetSessionGitState_RemoteBackend_FetchesRealGitState(t *testing.T) {
 		t.Cleanup(func() { project_location_repo.RegisterProjectLocation(prevLoc) })
 
 		sess := &chat_entity.Session{ID: 42, ProjectID: 9}
-		be := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: testDeviceFingerprint(7)}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+			},
+			DeviceFingerprint: testDeviceFingerprint(7),
+		}
 		locRepo.EXPECT().ListByProject(gomock.Any(), int64(9)).Return([]*project_location_entity.ProjectLocation{
 			{DeviceFingerprint: testDeviceFingerprint(7), Path: "/remote/work", Status: consts.ACTIVE},
 		}, nil)
@@ -233,7 +247,12 @@ func TestGetSessionGitState_RemoteBackend_CallErrorDegradesToNotARepo(t *testing
 		t.Cleanup(func() { project_location_repo.RegisterProjectLocation(prevLoc) })
 
 		sess := &chat_entity.Session{ID: 42, ProjectID: 9}
-		be := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: testDeviceFingerprint(7)}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeClaudeCode),
+			},
+			DeviceFingerprint: testDeviceFingerprint(7),
+		}
 		locRepo.EXPECT().ListByProject(gomock.Any(), int64(9)).Return([]*project_location_entity.ProjectLocation{
 			{DeviceFingerprint: testDeviceFingerprint(7), Path: "/remote/work", Status: consts.ACTIVE},
 		}, nil)

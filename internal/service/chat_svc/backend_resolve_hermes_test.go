@@ -53,7 +53,12 @@ func TestResolveAgentBackend_GivenRemoteHermes_ThenRejectsWithRemoteHermesError(
 
 func TestSelectRunner_GivenLocalHermes_ThenReturnsRegisteredRuntimeWithAbortOnly(t *testing.T) {
 	ctx, _, svc := setupEnginePinTest(t)
-	be := &agent_backend_entity.AgentBackend{ID: 853, Type: string(agent_backend_entity.TypeHermes)}
+	be := &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:   853,
+			Type: string(agent_backend_entity.TypeHermes),
+		},
+	}
 
 	runner, err := svc.selectRunner(ctx, be, 1)
 	require.NoError(t, err)

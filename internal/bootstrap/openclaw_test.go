@@ -21,9 +21,13 @@ func TestOpenClawRuntimeConfig_ResolvesFromTheBackendView(t *testing.T) {
 		t.Fatal(err)
 	}
 	view := &agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypeOpenClaw), Name: "OpenClaw",
-		OpenClawGatewayURL: "ws://127.0.0.1:18789", OpenClawAgentID: "main",
-		OpenClawSessionMode: agent_backend_entity.OpenClawSessionPerAgentRESession,
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:                string(agent_backend_entity.TypeOpenClaw),
+			Name:                "OpenClaw",
+			OpenClawGatewayURL:  "ws://127.0.0.1:18789",
+			OpenClawAgentID:     "main",
+			OpenClawSessionMode: agent_backend_entity.OpenClawSessionPerAgentRESession,
+		},
 	}
 	view.SyncID = "profile-oc"
 
@@ -38,7 +42,11 @@ func TestOpenClawRuntimeConfig_ResolvesFromTheBackendView(t *testing.T) {
 
 // Given 不是 OpenClaw 的后端，Then 报错而不是拿一份不相干的配置去连 Gateway。
 func TestOpenClawRuntimeConfig_RejectsOtherBackends(t *testing.T) {
-	if _, err := openClawRuntimeConfig(context.Background(), &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex)}); err == nil {
+	if _, err := openClawRuntimeConfig(context.Background(), &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type: string(agent_backend_entity.TypeCodex),
+		},
+	}); err == nil {
 		t.Fatal("openClawRuntimeConfig() error = nil for a codex backend")
 	}
 	if _, err := openClawRuntimeConfig(context.Background(), nil); err == nil {

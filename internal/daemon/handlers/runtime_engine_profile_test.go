@@ -80,13 +80,34 @@ func pinSession(t *testing.T, sess *recordingSessions, conversationID, syncID st
 // Then 只看名称：有名称就是完整配置，没有就是空壳 —— 不看调用方，也不看设置是不是默认值。
 func TestEngineProfileCarriesSettings_GivenStubAndFullProfiles_ThenOnlyABareStubCarriesNothing(t *testing.T) {
 	assert.False(t, handlers.EngineProfileCarriesSettings(nil))
-	assert.False(t, handlers.EngineProfileCarriesSettings(&agent_backend_entity.AgentBackend{Type: "codex", SyncID: "eng-1"}),
-		"a stub is nothing but type and sync_id")
-	assert.True(t, handlers.EngineProfileCarriesSettings(&agent_backend_entity.AgentBackend{Type: "codex", SyncID: "eng-1", Name: "codex"}),
-		"a full profile always has a name, so an all-defaults full profile is never a stub")
-	assert.False(t, handlers.EngineProfileCarriesSettings(&agent_backend_entity.AgentBackend{Type: "codex", Name: "  "}))
 	assert.False(t, handlers.EngineProfileCarriesSettings(&agent_backend_entity.AgentBackend{
-		Type: "codex", Sandbox: "danger-full-access", ReasoningEffort: "high", EnvJSON: `{"A":"b"}`,
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:   "codex",
+			SyncID: "eng-1",
+		},
+	}),
+		"a stub is nothing but type and sync_id")
+	assert.True(t, handlers.EngineProfileCarriesSettings(&agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:   "codex",
+			SyncID: "eng-1",
+			Name:   "codex",
+		},
+	}),
+		"a full profile always has a name, so an all-defaults full profile is never a stub")
+	assert.False(t, handlers.EngineProfileCarriesSettings(&agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type: "codex",
+			Name: "  ",
+		},
+	}))
+	assert.False(t, handlers.EngineProfileCarriesSettings(&agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:            "codex",
+			Sandbox:         "danger-full-access",
+			ReasoningEffort: "high",
+			EnvJSON:         `{"A":"b"}`,
+		},
 	}), "without a name it is not a full profile, whatever settings it carries")
 }
 

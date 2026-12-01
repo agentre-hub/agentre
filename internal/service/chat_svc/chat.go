@@ -443,13 +443,12 @@ func (s *chatSvc) ListAgents(ctx context.Context, _ *ListAgentsRequest) (*ListAg
 			SessionIDs:    ids,
 		}
 		if p := profiles[a.ID]; p != nil {
-			be := p.AsBackend()
-			item.BackendType = be.Type
-			item.AgentCLIModel = be.DefaultModel
-			item.LLMProviderKey = be.LLMProviderKey
-			if agent_backend_entity.BackendType(be.Type) == agent_backend_entity.TypeClaudeCode {
+			item.BackendType = p.Type
+			item.AgentCLIModel = p.DefaultModel
+			item.LLMProviderKey = p.LLMProviderKey
+			if agent_backend_entity.BackendType(p.Type) == agent_backend_entity.TypeClaudeCode {
 				// 仅 claudecode 透出；entity.Check 限定其它后端为空串。
-				item.DefaultPermissionMode = be.DefaultPermissionMode
+				item.DefaultPermissionMode = p.DefaultPermissionMode
 			}
 			// 只要有生效的引擎配置就能选这名成员新建会话；实际能不能跑只由派发结果决定
 			// （spec 2026-11-30「能否对话」）。
@@ -761,7 +760,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 		// 读不出时整组后端字段留空，不让 LoadSession 整体失败。引擎与「在哪」分开取：没有设备
 		// 能跑这条会话时，模型等引擎字段照常显示。
 		if profile, err := sessionengine.ForSession(ctx, sess, a); err == nil && profile != nil {
-			be = sessionengine.View(profile, "")
+			be = agent_backend_entity.NewAgentBackend(profile, "")
 		}
 		place, placeErr := sessionPlace(ctx, sess)
 		if placeErr != nil {
@@ -1403,7 +1402,7 @@ func (s *chatSvc) resolveTurn(
 		if err != nil {
 			return nil, nil, nil, nil, err
 		}
-		be = sessionengine.View(profile, place.Device)
+		be = agent_backend_entity.NewAgentBackend(profile, place.Device)
 	} else if be, pin, err = s.planTurn(ctx, sess, a, projectID, pick); err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -1445,7 +1444,7 @@ func (s *chatSvc) planTurn(
 		}
 		device = remote_device_svc.ExternalDeviceID(plan.Chosen)
 	}
-	return sessionengine.View(profile, device), &turnPin{engineProfileID: profile.ID, device: device}, nil
+	return agent_backend_entity.NewAgentBackend(profile, device), &turnPin{engineProfileID: profile.ID, device: device}, nil
 }
 
 // turnEngineProfile 第一轮用的引擎配置：「这次改用」的那份（须是活的），否则成员生效的那份。

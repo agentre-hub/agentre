@@ -171,7 +171,13 @@ func newInjectHandlers(t *testing.T, store *cardTranscript, notif *recordingOutb
 
 func runRequest(t *testing.T, conv string) *agentrewire.RuntimeRunRequest {
 	t.Helper()
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
+	be := agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:   1,
+			Type: string(agent_backend_entity.TypeClaudeCode),
+			Name: "x",
+		},
+	}
 	return &agentrewire.RuntimeRunRequest{
 		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: conv, AgentId: 7, Cwd: "/tmp", UserText: "跑 agrctl send",
 	}

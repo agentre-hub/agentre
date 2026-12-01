@@ -37,7 +37,9 @@ func TestSessionFactoryUsesPiNativeSessionIdentity(t *testing.T) {
 			binary := writeFakePiRPC(t, dir)
 			sess, err := sessionFactory(agentruntime.RunRequest{
 				Backend: &agent_backend_entity.AgentBackend{
-					Type:    string(agent_backend_entity.TypePiAgent),
+					EngineProfile: agent_backend_entity.EngineProfile{
+						Type: string(agent_backend_entity.TypePiAgent),
+					},
 					CLIPath: binary,
 				},
 				SessionID:         77,
@@ -87,7 +89,9 @@ exit 1
 `), 0o755))
 	sess, err := sessionFactory(agentruntime.RunRequest{
 		Backend: &agent_backend_entity.AgentBackend{
-			Type:    string(agent_backend_entity.TypePiAgent),
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypePiAgent),
+			},
 			CLIPath: binary,
 		},
 		ProviderSessionID: "pi-native-gone",

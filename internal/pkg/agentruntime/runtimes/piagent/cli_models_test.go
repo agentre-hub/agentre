@@ -17,11 +17,13 @@ import (
 func TestQueryCLIModels(t *testing.T) {
 	Convey("Given a pi software backend with a supplier binding and custom environment", t, func() {
 		backend := &agent_backend_entity.AgentBackend{
-			Type:           string(agent_backend_entity.TypePiAgent),
-			CLIPath:        "/fake/pi",
-			DefaultModel:   "zhipu/glm-5.3",
-			LLMProviderKey: "ignored-provider",
-			EnvJSON:        `{"PI_CODING_AGENT_DIR":"/tmp/pi-home"}`,
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type:           string(agent_backend_entity.TypePiAgent),
+				DefaultModel:   "zhipu/glm-5.3",
+				LLMProviderKey: "ignored-provider",
+				EnvJSON:        `{"PI_CODING_AGENT_DIR":"/tmp/pi-home"}`,
+			},
+			CLIPath: "/fake/pi",
 		}
 		var seen *pkgpiagent.Client
 		r := NewWithPool(nil)
@@ -72,7 +74,11 @@ func TestQueryCLIModels(t *testing.T) {
 		}
 
 		got, err := r.QueryCLIModels(context.Background(), agentruntime.CLIModelQueryRequest{
-			Backend: &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)},
+			Backend: &agent_backend_entity.AgentBackend{
+				EngineProfile: agent_backend_entity.EngineProfile{
+					Type: string(agent_backend_entity.TypePiAgent),
+				},
+			},
 		})
 
 		Convey("Then no effective model is guessed from the list", func() {
@@ -90,7 +96,11 @@ func TestQueryCLIModels(t *testing.T) {
 		}
 
 		_, err := r.QueryCLIModels(context.Background(), agentruntime.CLIModelQueryRequest{
-			Backend: &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)},
+			Backend: &agent_backend_entity.AgentBackend{
+				EngineProfile: agent_backend_entity.EngineProfile{
+					Type: string(agent_backend_entity.TypePiAgent),
+				},
+			},
 		})
 
 		So(err, ShouldNotBeNil)
@@ -112,7 +122,11 @@ func TestQueryCLIModels(t *testing.T) {
 		}
 
 		_, err := r.QueryCLIModels(context.Background(), agentruntime.CLIModelQueryRequest{
-			Backend: &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)},
+			Backend: &agent_backend_entity.AgentBackend{
+				EngineProfile: agent_backend_entity.EngineProfile{
+					Type: string(agent_backend_entity.TypePiAgent),
+				},
+			},
 		})
 
 		Convey("Then the query process runs under a bounded context, so a hung pi never holds the session switch lock forever", func() {

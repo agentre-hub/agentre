@@ -23,7 +23,12 @@ func TestSetGoal_GivenConversationID_ThenSessionFactoryRequestCarriesIt(t *testi
 
 		objective := "ship"
 		_, err := NewWithPool(nil).SetGoal(context.Background(), agentruntime.GoalRequest{
-			Backend:        &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}"},
+			Backend: &agent_backend_entity.AgentBackend{
+				EngineProfile: agent_backend_entity.EngineProfile{
+					Type:    string(agent_backend_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
+			},
 			AgentID:        7,
 			SessionID:      42,
 			ConversationID: "conv-goal-1",

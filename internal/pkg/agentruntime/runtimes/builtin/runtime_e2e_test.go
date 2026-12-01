@@ -42,7 +42,13 @@ func TestRun_HappyPath_EmitsTextDelta(t *testing.T) {
 
 	r := New()
 	events, result, err := r.Run(ctx, agentruntime.RunRequest{
-		Backend:      &agent_backend_entity.AgentBackend{ID: 7, Type: "builtin", LLMProviderKey: "key-11"},
+		Backend: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:             7,
+				Type:           "builtin",
+				LLMProviderKey: "key-11",
+			},
+		},
 		Provider:     &llm_provider_entity.LLMProvider{ID: 11, Type: string(llm_provider_entity.TypeAnthropic)},
 		Effective:    &agentruntime.EffectiveLLMConfig{ProviderKey: "key-11", ProviderType: string(llm_provider_entity.TypeAnthropic), ModelID: "claude-test"},
 		AgentID:      99,
@@ -105,7 +111,13 @@ func TestRun_BatchesConsecutiveSteerConsumed(t *testing.T) {
 
 	r := New()
 	events, _, err := r.Run(ctx, agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{ID: 7, Type: "builtin", LLMProviderKey: "key-11"},
+		Backend: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:             7,
+				Type:           "builtin",
+				LLMProviderKey: "key-11",
+			},
+		},
 		Provider:  &llm_provider_entity.LLMProvider{ID: 11, Type: string(llm_provider_entity.TypeAnthropic)},
 		Effective: &agentruntime.EffectiveLLMConfig{ProviderKey: "key-11", ProviderType: string(llm_provider_entity.TypeAnthropic), ModelID: "m"},
 		AgentID:   99,
@@ -216,7 +228,13 @@ func TestRun_UsesProviderModel(t *testing.T) {
 
 	r := New()
 	events, result, err := r.Run(ctx, agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{ID: 7, Type: "builtin", LLMProviderKey: "key-11"},
+		Backend: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:             7,
+				Type:           "builtin",
+				LLMProviderKey: "key-11",
+			},
+		},
 		Provider:  &llm_provider_entity.LLMProvider{ID: 11, Type: string(llm_provider_entity.TypeAnthropic)},
 		Effective: &agentruntime.EffectiveLLMConfig{ProviderKey: "key-11", ProviderType: string(llm_provider_entity.TypeAnthropic), ModelID: "claude-test"},
 		AgentID:   99,
@@ -270,7 +288,13 @@ func TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID(t *testing.T) {
 	defer cancel()
 
 	events, _, err := New().Run(ctx, agentruntime.RunRequest{
-		Backend:     &agent_backend_entity.AgentBackend{ID: 7, Type: "builtin", LLMProviderKey: "key-11"},
+		Backend: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:             7,
+				Type:           "builtin",
+				LLMProviderKey: "key-11",
+			},
+		},
 		Provider:    &llm_provider_entity.LLMProvider{ID: 11, Type: string(llm_provider_entity.TypeAnthropic)},
 		Effective:   &agentruntime.EffectiveLLMConfig{ProviderKey: "key-11", ProviderType: string(llm_provider_entity.TypeAnthropic), ModelID: "claude-test"},
 		AgentID:     0,

@@ -10,7 +10,11 @@ import (
 
 func TestCLIModelChoiceValue(t *testing.T) {
 	Convey("Given the three session choices, When resolving the value handed to the CLI, Then fixed uses its value, cli-default is empty and follow-agent uses the trimmed backend default", t, func() {
-		backend := &agent_backend_entity.AgentBackend{DefaultModel: " opus "}
+		backend := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				DefaultModel: " opus ",
+			},
+		}
 		for _, tc := range []struct {
 			mode, value, want string
 			backend           *agent_backend_entity.AgentBackend

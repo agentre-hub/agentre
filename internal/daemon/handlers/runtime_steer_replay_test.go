@@ -120,7 +120,11 @@ func isMethod(method string) func(notifyFrame) bool {
 
 func claudeRunRequest(t *testing.T, conversationID string) *agentrewire.RuntimeRunRequest {
 	t.Helper()
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
+	be := agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type: string(agent_backend_entity.TypeClaudeCode),
+		},
+	}
 	return &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: conversationID}
 }
 

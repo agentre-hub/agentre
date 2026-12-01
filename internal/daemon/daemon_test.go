@@ -2416,7 +2416,10 @@ func connectDaemonClient(t *testing.T, d *Daemon, fingerprint string, pair *agen
 func daemonPiRunParams(t *testing.T, conversationID string, generation string) wire.RunParams {
 	t.Helper()
 	backend, err := json.Marshal(agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypePiAgent), Name: "pi",
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type: string(agent_backend_entity.TypePiAgent),
+			Name: "pi",
+		},
 	})
 	require.NoError(t, err)
 	return wire.RunParams{

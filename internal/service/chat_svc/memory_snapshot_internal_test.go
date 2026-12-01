@@ -372,7 +372,13 @@ func (env *memoryTurnEnv) local(bt agent_backend_entity.BackendType, caps capabi
 	env.t.Helper()
 	installPairedDevice(env.t, env.ctrl, 7)
 	env.t.Cleanup(agentruntime.SwapRuntimeForTest(bt, memoryRuntime{caps: caps}))
-	return &agent_backend_entity.AgentBackend{ID: 12, Type: string(bt), DeviceFingerprint: "sha256:self"}
+	return &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:   12,
+			Type: string(bt),
+		},
+		DeviceFingerprint: "sha256:self",
+	}
 }
 
 // remote 让 Claude Code 在 7 号配对设备上执行;那台设备上报的能力集为 caps
@@ -392,7 +398,13 @@ func (env *memoryTurnEnv) remote(caps capability.Capabilities) *agent_backend_en
 	lease.EXPECT().Release().AnyTimes()
 	env.svc.setConnPoolForTest(pool)
 	installPairedDevice(env.t, env.ctrl, 7)
-	return &agent_backend_entity.AgentBackend{ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: testDeviceFingerprint(7)}
+	return &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:   12,
+			Type: string(agent_backend_entity.TypeClaudeCode),
+		},
+		DeviceFingerprint: testDeviceFingerprint(7),
+	}
 }
 
 // reload 读回会话行(含已存下的快照),模拟下一轮从库里取会话。
@@ -604,8 +616,20 @@ func TestBuildRunRequest_MemorySnapshot_RemoteDeviceWithTwoBackendsUsesThisTurns
 	lease.EXPECT().Release().AnyTimes()
 	env.svc.setConnPoolForTest(pool)
 	installPairedDevice(env.t, env.ctrl, 7)
-	acp := &agent_backend_entity.AgentBackend{ID: 13, Type: string(agent_backend_entity.TypeACP), DeviceFingerprint: testDeviceFingerprint(7)}
-	cc := &agent_backend_entity.AgentBackend{ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: testDeviceFingerprint(7)}
+	acp := &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:   13,
+			Type: string(agent_backend_entity.TypeACP),
+		},
+		DeviceFingerprint: testDeviceFingerprint(7),
+	}
+	cc := &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:   12,
+			Type: string(agent_backend_entity.TypeClaudeCode),
+		},
+		DeviceFingerprint: testDeviceFingerprint(7),
+	}
 
 	_, err := env.turn(&chat_entity.Session{ID: 400, AgentID: 7}, memoryAgent(7, true), acp, "")
 	require.NoError(t, err)

@@ -17,7 +17,15 @@ import (
 func TestRunParamsProtobufDomainRoundTrip(t *testing.T) {
 	// Backend 是引擎配置摊成的视图：线上只有引擎配置 + 单列的 CLI 路径，所以往返的是视图带得
 	// 动的那些格（没有行号、同步版本与设备）。
-	backend := agent_backend_entity.AgentBackend{Type: "claudecode", Name: "remote", CLIPath: "/bin/claude", EnvJSON: `{"A":"B"}`, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "sync-backend"}}
+	backend := agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:     "claudecode",
+			Name:     "remote",
+			EnvJSON:  `{"A":"B"}`,
+			SyncMeta: syncmeta_entity.SyncMeta{SyncID: "sync-backend"},
+		},
+		CLIPath: "/bin/claude",
+	}
 	backendJSON, err := json.Marshal(backend)
 	require.NoError(t, err)
 	want := wire.RunParams{ //nolint:gosec // G101: DesktopCtlToken is a credential-shaped round-trip fixture, not a real token.
@@ -49,10 +57,20 @@ func TestRunParamsProtobufDomainRoundTrip(t *testing.T) {
 // 配置自己的同步身份，不带设备）与单列的 cli_path；翻回来 EngineProfileID 不丢。
 func TestRunParamsProtobufCarriesEngineProfile(t *testing.T) {
 	view := agent_backend_entity.AgentBackend{
-		Type: "codex", Name: "Codex", LLMProviderKey: "prov-x", LLMModelKey: "model-x",
-		ReasoningEffort: "high", Sandbox: "workspace-write", Approval: "on-request", EnvJSON: `{"A":"B"}`,
-		DefaultModel: "gpt-x", DeviceFingerprint: "sha256:device-d", CLIPath: "/opt/codex",
-		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "profile-31"},
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:            "codex",
+			Name:            "Codex",
+			LLMProviderKey:  "prov-x",
+			LLMModelKey:     "model-x",
+			ReasoningEffort: "high",
+			Sandbox:         "workspace-write",
+			Approval:        "on-request",
+			EnvJSON:         `{"A":"B"}`,
+			DefaultModel:    "gpt-x",
+			SyncMeta:        syncmeta_entity.SyncMeta{SyncID: "profile-31"},
+		},
+		DeviceFingerprint: "sha256:device-d",
+		CLIPath:           "/opt/codex",
 	}
 	backendJSON, err := json.Marshal(view)
 	require.NoError(t, err)
@@ -93,7 +111,13 @@ func TestRunParamsProtobufCarriesEngineProfile(t *testing.T) {
 // When  发起端的这一轮带着后端视图却没点名配置 ID，
 // Then  照样以引擎配置过线（ID 为 0），而不是什么都不带、让执行端读不出要跑什么。
 func TestRunParamsProtobufSendsTheViewAsAnEngineProfileWithoutAnID(t *testing.T) {
-	backendJSON, err := json.Marshal(agent_backend_entity.AgentBackend{Type: "claudecode", CLIPath: "/bin/claude", SyncMeta: syncmeta_entity.SyncMeta{SyncID: "sync-p"}})
+	backendJSON, err := json.Marshal(agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:     "claudecode",
+			SyncMeta: syncmeta_entity.SyncMeta{SyncID: "sync-p"},
+		},
+		CLIPath: "/bin/claude",
+	})
 	require.NoError(t, err)
 	pb, err := RunRequestToProto(wire.RunParams{Backend: backendJSON, ConversationID: convID(42)})
 	require.NoError(t, err)
@@ -150,14 +174,23 @@ func TestGoalParamsProtobufCarriesAgentSyncID(t *testing.T) {
 // 非 acp 配置往返后仍是零值，不凭空造出空 argv。
 func TestEngineProfileRoundTripPreservesACPLaunchFields(t *testing.T) {
 	landed := RunBackendFromProto(runRequestOf(t, agent_backend_entity.AgentBackend{
-		Type: "acp", Name: "remote gemini",
-		ACPCommand: "npx", ACPArgs: []string{"-y", "@agentclientprotocol/codex-acp"},
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:       "acp",
+			Name:       "remote gemini",
+			ACPCommand: "npx",
+			ACPArgs:    []string{"-y", "@agentclientprotocol/codex-acp"},
+		},
 	}))
 	require.NotNil(t, landed)
 	require.Equal(t, "npx", landed.ACPCommand)
 	require.Equal(t, []string{"-y", "@agentclientprotocol/codex-acp"}, landed.ACPArgs)
 
-	zeroed := RunBackendFromProto(runRequestOf(t, agent_backend_entity.AgentBackend{Type: "claudecode", Name: "no acp"}))
+	zeroed := RunBackendFromProto(runRequestOf(t, agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type: "claudecode",
+			Name: "no acp",
+		},
+	}))
 	require.NotNil(t, zeroed)
 	require.Empty(t, zeroed.ACPCommand)
 	require.Empty(t, zeroed.ACPArgs)
@@ -178,7 +211,16 @@ func runRequestOf(t *testing.T, view agent_backend_entity.AgentBackend) *agentre
 //
 //	同样的后端；不带视图的请求（只寻址活着的会话）翻过来仍没有后端。
 func TestGoalRequestProtobufCarriesTheEngineProfile(t *testing.T) {
-	backendJSON, err := json.Marshal(agent_backend_entity.AgentBackend{Type: "codex", Name: "Codex", LLMProviderKey: "prov-x", CLIPath: "/opt/codex", ACPArgs: nil, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "profile-31"}})
+	backendJSON, err := json.Marshal(agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:           "codex",
+			Name:           "Codex",
+			LLMProviderKey: "prov-x",
+			ACPArgs:        nil,
+			SyncMeta:       syncmeta_entity.SyncMeta{SyncID: "profile-31"},
+		},
+		CLIPath: "/opt/codex",
+	})
 	require.NoError(t, err)
 	pb, err := GoalRequestToProto(wire.GoalParams{ConversationID: convID(42), Backend: backendJSON})
 	require.NoError(t, err)
@@ -218,4 +260,52 @@ func TestRunParamsProtobufCarriesEngineProfileSyncID(t *testing.T) {
 	pb, err = RunRequestToProto(wire.RunParams{ConversationID: convID(42)})
 	require.NoError(t, err)
 	require.Empty(t, pb.GetEngineProfileSyncId())
+}
+
+// Given 一份后端视图把线上引擎配置带得动的每一格都填上, When 经引擎配置 protobuf 往返,
+// Then 一格不丢（设备不在线上，它由执行端当作本机；行号由请求单列）。
+func TestEngineProfileProtoRoundTripKeepsEveryCarriedSetting(t *testing.T) {
+	backend := agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:                  "acp",
+			Name:                  "remote-acp",
+			LLMProviderKey:        "prov-x",
+			LLMModelKey:           "model-x",
+			ModelRoutes:           `{"OPUS":{"providerKey":"p","modelKey":"m"}}`,
+			Sandbox:               "workspace-write",
+			Approval:              "on-request",
+			EnvJSON:               `{"A":"B"}`,
+			ReasoningEffort:       "high",
+			DefaultPermissionMode: "plan",
+			DefaultModel:          "gpt-x",
+			ACPCommand:            "npx",
+			ACPArgs:               []string{"-y", "@agentclientprotocol/codex-acp"},
+			SyncMeta:              syncmeta_entity.SyncMeta{SyncID: "profile-acp"},
+		},
+		CLIPath: "/opt/acp",
+	}
+	backendJSON, err := json.Marshal(backend)
+	require.NoError(t, err)
+	pb, err := RunRequestToProto(wire.RunParams{Backend: backendJSON, EngineProfileID: 31})
+	require.NoError(t, err)
+
+	be := RunBackendFromProto(pb)
+	require.NotNil(t, be)
+	require.Equal(t, "profile-acp", be.SyncID)
+	require.Equal(t, "acp", be.Type)
+	require.Equal(t, "remote-acp", be.Name)
+	require.Equal(t, "prov-x", be.LLMProviderKey)
+	require.Equal(t, "model-x", be.LLMModelKey)
+	require.Equal(t, `{"OPUS":{"providerKey":"p","modelKey":"m"}}`, be.ModelRoutes)
+	require.Equal(t, "workspace-write", be.Sandbox)
+	require.Equal(t, "on-request", be.Approval)
+	require.Equal(t, `{"A":"B"}`, be.EnvJSON)
+	require.Equal(t, "high", be.ReasoningEffort)
+	require.Equal(t, "plan", be.DefaultPermissionMode)
+	require.Equal(t, "gpt-x", be.DefaultModel)
+	require.Equal(t, "npx", be.ACPCommand)
+	require.Equal(t, []string{"-y", "@agentclientprotocol/codex-acp"}, be.ACPArgs)
+	require.Equal(t, "/opt/acp", be.CLIPath)
+	require.Empty(t, be.DeviceFingerprint)
+	require.Zero(t, be.ID)
 }

@@ -211,7 +211,13 @@ func runBackgroundAgentLaunchTurn(t *testing.T) *backgroundCardRig {
 		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 	})
 	t.Cleanup(func() { close(rig.autoCh) }) // 先收掉自主续轮的来源，h 才等得到转发退出
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
+	be := agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:   1,
+			Type: string(agent_backend_entity.TypeClaudeCode),
+			Name: "x",
+		},
+	}
 	_, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
 		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(42), AgentId: 7, Cwd: "/tmp", UserText: "派个后台子代理",
 	})

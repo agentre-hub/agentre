@@ -75,7 +75,13 @@ func assertOpenAIForwarded(
 	f := NewForwarder(tokens, lookup)
 
 	w := issueAndRequest(t, handler(f), tokens,
-		&agent_backend_entity.AgentBackend{ID: backendID, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: provider.ProviderKey},
+		&agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:             backendID,
+				Type:           string(agent_backend_entity.TypeCodex),
+				LLMProviderKey: provider.ProviderKey,
+			},
+		},
 		path,
 		body,
 	)
@@ -165,7 +171,13 @@ func TestForwarder_AnthropicHappyPath(t *testing.T) {
 	f := NewForwarder(tokens, lookup)
 
 	w := issueAndRequest(t, f.AnthropicHandler(), tokens,
-		&agent_backend_entity.AgentBackend{ID: 5, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-1"},
+		&agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:             5,
+				Type:           string(agent_backend_entity.TypeClaudeCode),
+				LLMProviderKey: "key-1",
+			},
+		},
 		"/v1/messages",
 		`{"model":"opus","messages":[{"role":"user","content":"hi"}]}`,
 	)
@@ -193,7 +205,13 @@ func TestForwarder_ProviderDefaultFollowsCurrentDefault(t *testing.T) {
 
 	tokens := NewTokenRegistry()
 	f := NewForwarder(tokens, lookup)
-	be := &agent_backend_entity.AgentBackend{ID: 5, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-1"}
+	be := &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:             5,
+			Type:           string(agent_backend_entity.TypeClaudeCode),
+			LLMProviderKey: "key-1",
+		},
+	}
 	tok, err := tokens.Issue(be, "key-1", "", 0)
 	assert.NoError(t, err)
 
@@ -228,7 +246,13 @@ func TestForwarder_FixedModelRoutesToSpecifiedModel(t *testing.T) {
 
 	tokens := NewTokenRegistry()
 	f := NewForwarder(tokens, lookup)
-	be := &agent_backend_entity.AgentBackend{ID: 5, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-1"}
+	be := &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:             5,
+			Type:           string(agent_backend_entity.TypeClaudeCode),
+			LLMProviderKey: "key-1",
+		},
+	}
 	// 主目标 = fixed-model（providerKey + modelKey），与 provider 默认模型（mk-a）不同。
 	tok, err := tokens.Issue(be, "key-1", "mk-b", 0)
 	assert.NoError(t, err)
@@ -261,8 +285,12 @@ func TestForwarder_AliasRoutingPicksTierProvider(t *testing.T) {
 
 	w := issueAndRequest(t, f.AnthropicHandler(), tokens,
 		&agent_backend_entity.AgentBackend{
-			ID: 5, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-1",
-			ModelRoutes: `{"OPUS":{"providerKey":"key-2"}}`,
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:             5,
+				Type:           string(agent_backend_entity.TypeClaudeCode),
+				LLMProviderKey: "key-1",
+				ModelRoutes:    `{"OPUS":{"providerKey":"key-2"}}`,
+			},
 		},
 		"/v1/messages",
 		`{"model":"opus","messages":[]}`,
@@ -344,7 +372,13 @@ func TestForwarder_EmptyBaseURLForwardsToTypeDefault(t *testing.T) {
 			f.transport = transport
 
 			w := issueAndRequest(t, tc.handler(f), tokens,
-				&agent_backend_entity.AgentBackend{ID: 9, Type: string(tc.backend), LLMProviderKey: "key-1"},
+				&agent_backend_entity.AgentBackend{
+					EngineProfile: agent_backend_entity.EngineProfile{
+						ID:             9,
+						Type:           string(tc.backend),
+						LLMProviderKey: "key-1",
+					},
+				},
 				tc.path, `{"model":"x"}`,
 			)
 
@@ -362,7 +396,13 @@ func TestForwarder_RejectsProviderTypeMismatch(t *testing.T) {
 	f := NewForwarder(tokens, lookup)
 
 	w := issueAndRequest(t, f.AnthropicHandler(), tokens,
-		&agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-1"},
+		&agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:             1,
+				Type:           string(agent_backend_entity.TypeClaudeCode),
+				LLMProviderKey: "key-1",
+			},
+		},
 		"/v1/messages",
 		`{"model":"opus"}`,
 	)
@@ -390,7 +430,11 @@ func TestForwarder_SwitchedProviderRoutesSameTokenToNewUpstream(t *testing.T) {
 	lookup.withModel(newModel("mk-key-new-default", "claude-new"))
 	f := NewForwarder(tokens, lookup)
 	be := &agent_backend_entity.AgentBackend{
-		ID: 5, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-old",
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:             5,
+			Type:           string(agent_backend_entity.TypeClaudeCode),
+			LLMProviderKey: "key-old",
+		},
 	}
 	tok, err := tokens.Issue(be, "key-old", "", 0)
 	assert.NoError(t, err)
@@ -428,7 +472,12 @@ func TestForwarder_SwitchedToMissingProviderKeeps502(t *testing.T) {
 	f := NewForwarder(tokens, newFakeLookup(newAnthropicProvider("key-old", upstream.URL)))
 
 	tok, err := tokens.Issue(
-		&agent_backend_entity.AgentBackend{ID: 5, Type: string(agent_backend_entity.TypeClaudeCode)},
+		&agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   5,
+				Type: string(agent_backend_entity.TypeClaudeCode),
+			},
+		},
 		"key-old", "", 0)
 	assert.NoError(t, err)
 	_, ok := tokens.SetTokenTarget(tok, "key-gone", "")
@@ -474,7 +523,13 @@ func TestForwarder_ProviderDefaultMissingModelKeeps502(t *testing.T) {
 	f := NewForwarder(tokens, newFakeLookup(provider))
 
 	tok, err := tokens.Issue(
-		&agent_backend_entity.AgentBackend{ID: 5, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-1"},
+		&agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:             5,
+				Type:           string(agent_backend_entity.TypeClaudeCode),
+				LLMProviderKey: "key-1",
+			},
+		},
 		"key-1", "", 0)
 	assert.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"opus"}`))
@@ -586,7 +641,13 @@ func TestForwarder_GivenNoLease_WhenForwarding_ThenAnswers503NamingTheLease(t *t
 	_ = upstream
 	tokens := NewTokenRegistry()
 	f := NewForwarder(tokens, leaseUnavailableLookup{})
-	be := &agent_backend_entity.AgentBackend{ID: 9, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "pk-1"}
+	be := &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:             9,
+			Type:           string(agent_backend_entity.TypeClaudeCode),
+			LLMProviderKey: "pk-1",
+		},
+	}
 
 	resp := issueAndRequest(t, f.AnthropicHandler(), tokens, be, "/v1/messages", `{"model":"x"}`)
 	assert.Equal(t, http.StatusServiceUnavailable, resp.Code)

@@ -30,7 +30,12 @@ func newGeminiProvider(key, baseURL string) *llm_provider_entity.LLMProvider {
 
 func issueGeminiToken(t *testing.T, tokens *TokenRegistry, providerKey string) string {
 	t.Helper()
-	tok, err := tokens.Issue(&agent_backend_entity.AgentBackend{ID: 9, LLMProviderKey: providerKey}, providerKey, "", time.Minute)
+	tok, err := tokens.Issue(&agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:             9,
+			LLMProviderKey: providerKey,
+		},
+	}, providerKey, "", time.Minute)
 	require.NoError(t, err)
 	return tok
 }

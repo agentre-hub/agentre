@@ -111,8 +111,12 @@ func TestEffectiveLLMForNonRemoteTurn_GivenSelfFingerprintBackend_ThenResolvesPr
 	registerProviderMockForTurn(t, "pk-local", "", "")
 
 	be := &agent_backend_entity.AgentBackend{
-		ID: 234, Type: string(agent_backend_entity.TypeClaudeCode),
-		DeviceFingerprint: "sha256:self", LLMProviderKey: "pk-local",
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:             234,
+			Type:           string(agent_backend_entity.TypeClaudeCode),
+			LLMProviderKey: "pk-local",
+		},
+		DeviceFingerprint: "sha256:self",
 	}
 	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "pk-local", Type: string(llm_provider_entity.TypeAnthropic),

@@ -465,12 +465,14 @@ func (p *LocalBackendCredentials) testOpenClaw(
 		return &agentrewire.BackendConnectionTestResponse{Code: backendcred.OpenClawURLCode(err)}, nil
 	}
 	backend := &agent_backend_entity.AgentBackend{
-		SyncMeta:             syncmeta_entity.SyncMeta{SyncID: request.GetSyncId()},
-		Type:                 string(agent_backend_entity.TypeOpenClaw),
-		OpenClawGatewayURL:   gatewayURL,
-		OpenClawAgentID:      request.GetOpenclawAgentId(),
-		OpenClawDefaultModel: request.GetOpenclawDefaultModel(),
-		OpenClawSessionMode:  agent_backend_entity.OpenClawSessionPerAgentRESession,
+		EngineProfile: agent_backend_entity.EngineProfile{
+			SyncMeta:             syncmeta_entity.SyncMeta{SyncID: request.GetSyncId()},
+			Type:                 string(agent_backend_entity.TypeOpenClaw),
+			OpenClawGatewayURL:   gatewayURL,
+			OpenClawAgentID:      request.GetOpenclawAgentId(),
+			OpenClawDefaultModel: request.GetOpenclawDefaultModel(),
+			OpenClawSessionMode:  agent_backend_entity.OpenClawSessionPerAgentRESession,
+		},
 	}
 	result, err := p.svc.testOpenClaw(ctx, &TestBackendRequest{}, backend, request.GetOpenclawToken())
 	if err != nil {

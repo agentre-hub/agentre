@@ -19,8 +19,16 @@ import (
 )
 
 var (
-	codexBackend = &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex)}
-	piBackend    = &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)}
+	codexBackend = &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type: string(agent_backend_entity.TypeCodex),
+		},
+	}
+	piBackend = &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type: string(agent_backend_entity.TypePiAgent),
+		},
+	}
 )
 
 func registerMessages(t *testing.T) *mock_transcript_repo.MockMessageRepo {

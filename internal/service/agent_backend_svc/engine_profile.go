@@ -94,7 +94,7 @@ func (s *engineProfileSvc) List(ctx context.Context, _ *ListEngineProfilesReques
 	providerKeys := map[string]struct{}{}
 	for _, p := range rows {
 		ids = append(ids, p.ID)
-		views = append(views, p.AsBackend())
+		views = append(views, agent_backend_entity.NewAgentBackend(p, ""))
 		if p.LLMProviderKey != "" {
 			providerKeys[p.LLMProviderKey] = struct{}{}
 		}
@@ -266,7 +266,7 @@ func (s *engineProfileSvc) TestOpenClaw(ctx context.Context, engineProfileID int
 			return nil, i18n.NewError(ctx, code.EngineProfileNotFound)
 		}
 		// 配置的执行视图带着它自己的 sync_id，token 槽位就从这里来；没有设备即本机。
-		saved = p.AsBackend()
+		saved = agent_backend_entity.NewAgentBackend(p, "")
 		saved.ID = p.ID
 	}
 	// 编辑框里的草稿叠在保存的设置上（没保存过时整份来自草稿）。
@@ -415,14 +415,14 @@ func toEngineProfileReferences(agents []*agent_entity.Agent, depts []*department
 // validate 走与后端同一套保存规则：地址规范化、实体校验、供应商 / 固定模型 / 分级路由。
 // 规范化写回配置本身，校验在执行视图上做（规则只有 AgentBackend 那一份）。
 func (s *engineProfileSvc) validate(ctx context.Context, p *agent_backend_entity.EngineProfile) error {
-	view := p.AsBackend()
-	if err := normalizeTypeSettings(ctx, view); err != nil {
+	// 规范化直接改配置本身（它只动设置），再用配置的视图做供应商 / 路由校验。
+	if err := normalizeTypeSettings(ctx, p); err != nil {
 		return err
 	}
-	p.OpenClawGatewayURL, p.OpenClawSessionMode, p.HermesURL = view.OpenClawGatewayURL, view.OpenClawSessionMode, view.HermesURL
 	if err := p.Check(ctx); err != nil {
 		return err
 	}
+	view := agent_backend_entity.NewAgentBackend(p, "")
 	if _, err := s.backends.resolveProviderForSave(ctx, view); err != nil {
 		return err
 	}
@@ -430,7 +430,7 @@ func (s *engineProfileSvc) validate(ctx context.Context, p *agent_backend_entity
 }
 
 func (s *engineProfileSvc) item(ctx context.Context, p *agent_backend_entity.EngineProfile) *EngineProfileItem {
-	view := p.AsBackend()
+	view := agent_backend_entity.NewAgentBackend(p, "")
 	var provider *llm_provider_entity.LLMProvider
 	if p.LLMProviderKey != "" {
 		// 展示口径尽力而为：查不到只让供应商摘要留空。

@@ -106,13 +106,15 @@ func (h *CLIHandlers) Probe(ctx context.Context, p CLIProbeParams) (CLIProbeResu
 	}
 
 	be := &agent_backend_entity.AgentBackend{
-		Type:           bt,
-		LLMProviderKey: p.LLMProviderKey,
-		CLIPath:        p.CLIPath,
-		Sandbox:        p.Sandbox,
-		Approval:       p.Approval,
-		// ModelRoutes / EnvJSON / ReasoningEffort 等 daemon 侧不持有,
-		// 留空默认即可,env builder 内部对空值有 fallback。
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type:           bt,
+			LLMProviderKey: p.LLMProviderKey,
+			Sandbox:        p.Sandbox,
+			Approval:       p.Approval,
+			// ModelRoutes / EnvJSON / ReasoningEffort 等 daemon 侧不持有,
+			// 留空默认即可,env builder 内部对空值有 fallback。
+		},
+		CLIPath: p.CLIPath,
 	}
 
 	deps := agentruntime.CLIDeps{}

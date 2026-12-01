@@ -354,7 +354,7 @@ func (s *chatSvc) peerSessionExecBackend(
 	if profile == nil {
 		return nil, fmt.Errorf("%w: session %d has no agent backend", ErrPeerSessionMetadata, session.ID)
 	}
-	return sessionengine.View(profile, recordedRemoteDevice(session, s.ownFingerprint)), nil
+	return agent_backend_entity.NewAgentBackend(profile, recordedRemoteDevice(session, s.ownFingerprint)), nil
 }
 
 func (s *chatSvc) AnswerPeerUserQuestion(ctx context.Context, params wire.SubmitAnswerParams) (PeerSessionControlResult, error) {

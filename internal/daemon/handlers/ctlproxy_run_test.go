@@ -65,7 +65,13 @@ func TestRuntime_Run_GivenCtlSessions_ThenCLIGetsASessionTokenThatRoutesByOwners
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Ctl: ctl,
 		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 	})
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
+	be := agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:   1,
+			Type: string(agent_backend_entity.TypeClaudeCode),
+			Name: "x",
+		},
+	}
 
 	// 与生产同形：带 agent sync id 的跨主机派发不带本地 agent id（remote.crossHostAgentID
 	// 把它置 0，浏览器派发同样是 0）。

@@ -91,8 +91,12 @@ func TestResolveSessionProvider_GivenRemoteTurn_ThenTheSharedRuleIsCheckedForTha
 			installPairedDevice(t, gomock.NewController(t), deviceID)
 			registerProviders(t, tc.providers...)
 			be := &agent_backend_entity.AgentBackend{
-				Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: tc.engineKey,
-				ModelRoutes: tc.routes, DeviceFingerprint: device,
+				EngineProfile: agent_backend_entity.EngineProfile{
+					Type:           string(agent_backend_entity.TypeClaudeCode),
+					LLMProviderKey: tc.engineKey,
+					ModelRoutes:    tc.routes,
+				},
+				DeviceFingerprint: device,
 			}
 			base := &llm_provider_entity.LLMProvider{ProviderKey: "passed-through"}
 
@@ -128,7 +132,10 @@ func TestResolveSessionProvider_GivenLocalTurn_ThenReachIsCheckedForThisComputer
 			}
 			registerProviders(t, base)
 			be := &agent_backend_entity.AgentBackend{
-				Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "base",
+				EngineProfile: agent_backend_entity.EngineProfile{
+					Type:           string(agent_backend_entity.TypeClaudeCode),
+					LLMProviderKey: "base",
+				},
 			}
 
 			prov, _, err := (&chatSvc{}).resolveSessionProvider(context.Background(), &chat_entity.Session{}, be, base)
@@ -183,7 +190,10 @@ func TestResolveSessionProvider_GivenAProviderCannotBeRead_ThenTheTurnStops(t *t
 			llm_provider_repo.RegisterLLMProvider(repo)
 			t.Cleanup(func() { llm_provider_repo.RegisterLLMProvider(prev) })
 			be := &agent_backend_entity.AgentBackend{
-				Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "base",
+				EngineProfile: agent_backend_entity.EngineProfile{
+					Type:           string(agent_backend_entity.TypeClaudeCode),
+					LLMProviderKey: "base",
+				},
 			}
 			if tc.remote {
 				be.DeviceFingerprint = testDeviceFingerprint(deviceID)
@@ -206,7 +216,9 @@ func TestValidateTurnBackend_GivenBuiltinWithoutAProvider_ThenTheTurnIsRefused(t
 	registerProviders(t)
 
 	_, err := (&chatSvc{}).validateTurnBackend(context.Background(), &agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypeBuiltin),
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type: string(agent_backend_entity.TypeBuiltin),
+		},
 	})
 
 	var httpErr *httputils.Error

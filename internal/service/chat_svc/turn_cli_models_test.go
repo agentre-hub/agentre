@@ -32,7 +32,12 @@ func TestTurnCLIModels_GivenEngineProfileTurn_ThenCatalogIsLookedUpByProfileAndD
 	src := &fakeCLIModels{resp: &agent_backend_svc.ListCLIModelsResponse{Models: []agentruntime.CLIModel{{Value: "sonnet"}}}}
 	run := &turnRun{
 		svc: &chatSvc{cliModels: src},
-		be:  &agent_backend_entity.AgentBackend{Type: "claudecode", DeviceFingerprint: devicefp.Carrier("sha256:box")},
+		be: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: "claudecode",
+			},
+			DeviceFingerprint: devicefp.Carrier("sha256:box"),
+		},
 		req: agentruntime.RunRequest{EngineProfileID: 31},
 	}
 
@@ -49,7 +54,11 @@ func TestTurnCLIModels_GivenEngineProfileTurn_ThenCatalogIsLookedUpByProfileAndD
 // 视图没有可查的身份，不能拿零值去问。
 func TestTurnCLIModels_GivenTurnWithoutEngineProfile_ThenCatalogIsUnknownWithoutLookup(t *testing.T) {
 	src := &fakeCLIModels{resp: &agent_backend_svc.ListCLIModelsResponse{Models: []agentruntime.CLIModel{{Value: "opus"}}}}
-	run := &turnRun{svc: &chatSvc{cliModels: src}, be: &agent_backend_entity.AgentBackend{Type: "claudecode"}}
+	run := &turnRun{svc: &chatSvc{cliModels: src}, be: &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			Type: "claudecode",
+		},
+	}}
 
 	models, known := run.cliModelCatalog(context.Background())
 

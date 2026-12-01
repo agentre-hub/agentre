@@ -56,7 +56,12 @@ func newCtlChildTurn(svc *chatSvc, model string) *turnRun {
 	child := &turnRun{
 		svc:  svc,
 		sess: &chat_entity.Session{ID: ctlChildSessionID, AgentID: 8},
-		be:   &agent_backend_entity.AgentBackend{ID: 12, Type: string(agent_backend_entity.TypeClaudeCode)},
+		be: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: string(agent_backend_entity.TypeClaudeCode),
+			},
+		},
 		assistantMsg: &chat_entity.Message{
 			ID: 9901, SessionID: ctlChildSessionID, Role: "assistant", Model: model, BlocksJSON: "[]",
 		},

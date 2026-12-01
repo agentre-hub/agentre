@@ -50,7 +50,11 @@ func TestControllerForSession_GivenConversationID_ThenGoalRequestCarriesIt(t *te
 	sess := &chat_entity.Session{ID: 5, ConversationID: "conv-goal-1"}
 
 	_, req, release, err := c.controllerForSession(context.Background(), sess,
-		&agent_entity.Agent{ID: 7}, &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex)}, nil)
+		&agent_entity.Agent{ID: 7}, &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: string(agent_backend_entity.TypeCodex),
+			},
+		}, nil)
 	require.NoError(t, err)
 	defer release()
 	assert.Equal(t, "conv-goal-1", req.ConversationID)

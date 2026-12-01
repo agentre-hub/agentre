@@ -43,7 +43,13 @@ func TestRuntime_AdoptDoesNotSilenceTheTurnAlreadyStreaming(t *testing.T) {
 		return events, &agentruntime.RunResult{ProviderSessionID: "psid-adopt"}, nil
 	}
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
+	be := agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:   1,
+			Type: string(agent_backend_entity.TypeClaudeCode),
+			Name: "x",
+		},
+	}
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
 		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,

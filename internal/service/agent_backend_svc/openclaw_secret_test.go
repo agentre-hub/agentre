@@ -48,7 +48,7 @@ func TestOpenClawTokenIsNotPartOfWailsDTOs(t *testing.T) {
 func openClawView(syncID string) *agent_backend_entity.AgentBackend {
 	p := savedOpenClawProfile(83)
 	p.SyncID = syncID
-	return p.AsBackend()
+	return agent_backend_entity.NewAgentBackend(p, "")
 }
 
 func TestOpenClawTokenSlot_IsKeyedBySyncID(t *testing.T) {

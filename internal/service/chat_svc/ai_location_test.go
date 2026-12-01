@@ -335,9 +335,14 @@ func TestTurnRunApplyLive_ToolCallMovesLocationMidTurn(t *testing.T) {
 	port.EXPECT().Claim(gomock.Any(), int64(7), []string{locWT}).Return([]workspace_fs_svc.WorkRootView{wtRoot}, nil)
 	port.EXPECT().WorkRoots(gomock.Any(), int64(7)).Return([]workspace_fs_svc.WorkRootView{primaryRoot, withAIHere(wtRoot)}, nil)
 	tr := &turnRun{
-		svc:          svc,
-		sess:         &chat_entity.Session{ID: 7},
-		be:           &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"},
+		svc:  svc,
+		sess: &chat_entity.Session{ID: 7},
+		be: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		},
 		assistantMsg: &chat_entity.Message{ID: 9001, SessionID: 7, Role: "assistant", BlocksJSON: "[]"},
 		acc:          turn.New(),
 		turnCtx:      &turn.TurnContext{Waits: turn.NewWaitTracker()},

@@ -43,7 +43,10 @@ func TestConnectionTests_RecordTheLastConnectionOutcome(t *testing.T) {
 	t.Run("the backend Test of a Hermes backend records a failure", func(t *testing.T) {
 		stubHermes(t, errors.New("gateway refused"))
 		_, err := hermesProber{}.Run(context.Background(), &agent_backend_entity.AgentBackend{
-			Type: string(agent_backend_entity.TypeHermes), HermesURL: "http://10.9.0.1:9119",
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type:      string(agent_backend_entity.TypeHermes),
+				HermesURL: "http://10.9.0.1:9119",
+			},
 		}, ProbeDeps{})
 		require.Error(t, err)
 		assert.Equal(t, syncwire.ConnectionFailed, last(devicefacts.Engine{Runtime: "hermes", HermesURL: "http://10.9.0.1:9119/"}))

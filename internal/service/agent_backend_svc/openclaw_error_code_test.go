@@ -56,10 +56,12 @@ func TestOpenClawProbeErrorCode_MapsGatewayAuthFailures(t *testing.T) {
 func TestOpenClawDraftIssue_ReturnsStructuredCodes(t *testing.T) {
 	base := func() *agent_backend_entity.AgentBackend {
 		return &agent_backend_entity.AgentBackend{
-			Type:                string(agent_backend_entity.TypeOpenClaw),
-			Name:                "OpenClaw",
-			OpenClawGatewayURL:  "ws://127.0.0.1:18789",
-			OpenClawSessionMode: agent_backend_entity.OpenClawSessionPerAgentRESession,
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type:                string(agent_backend_entity.TypeOpenClaw),
+				Name:                "OpenClaw",
+				OpenClawGatewayURL:  "ws://127.0.0.1:18789",
+				OpenClawSessionMode: agent_backend_entity.OpenClawSessionPerAgentRESession,
+			},
 		}
 	}
 	cases := []struct {

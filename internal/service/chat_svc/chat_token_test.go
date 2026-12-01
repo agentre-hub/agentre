@@ -112,7 +112,12 @@ func (g *recordingGateway) Status() httpgateway.GatewayStatus {
 }
 
 func claudeBackendFixture() *agent_backend_entity.AgentBackend {
-	return &agent_backend_entity.AgentBackend{ID: 7, Type: string(agent_backend_entity.TypeClaudeCode)}
+	return &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:   7,
+			Type: string(agent_backend_entity.TypeClaudeCode),
+		},
+	}
 }
 
 // registerProviderMockForTurn 给 prepareTurnRun 链路注册 provider repo mock：
@@ -324,7 +329,11 @@ func TestPrepareTurnRun_LocalTokenRoutesToTurnProvider(t *testing.T) {
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, ProviderKey: "session-picked"}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
 	be := &agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "agent-bound",
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:             12,
+			Type:           string(agent_backend_entity.TypeClaudeCode),
+			LLMProviderKey: "agent-bound",
+		},
 	}
 	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "session-picked", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
@@ -362,7 +371,12 @@ func TestPrepareTurnRun_SessionProviderNeedsRunningGateway(t *testing.T) {
 			&chat_entity.Session{ID: 100, AgentID: 7},
 			&agent_entity.Agent{ID: 7, EngineProfileID: 12},
 			// 登录态：agent 这一档没绑任何供应商。
-			&agent_backend_entity.AgentBackend{ID: 12, Type: string(agent_backend_entity.TypeClaudeCode)}
+			&agent_backend_entity.AgentBackend{
+				EngineProfile: agent_backend_entity.EngineProfile{
+					ID:   12,
+					Type: string(agent_backend_entity.TypeClaudeCode),
+				},
+			}
 	}
 
 	t.Run("会话选了供应商但网关没在跑 → 报错而不是退回 CLI 登录态", func(t *testing.T) {
@@ -407,7 +421,12 @@ func TestPrepareTurnRun_PiAgentSessionProviderNeedsRunningGateway(t *testing.T) 
 	// 登录态 pi 后端（这一档没绑供应商）+ 会话自己选了一个 agentre 供应商。
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, ProviderKey: "session-picked"}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
-	be := &agent_backend_entity.AgentBackend{ID: 12, Type: string(agent_backend_entity.TypePiAgent)}
+	be := &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:   12,
+			Type: string(agent_backend_entity.TypePiAgent),
+		},
+	}
 	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "session-picked", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 	}
@@ -437,8 +456,13 @@ func TestPrepareTurnRun_BackendFixedModelResolvesSpecificChild(t *testing.T) {
 	sess := &chat_entity.Session{ID: 100, AgentID: 7}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
 	be := &agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "key-1", LLMModelKey: "mk-fixed", Status: consts.ACTIVE,
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:             12,
+			Type:           string(agent_backend_entity.TypeClaudeCode),
+			LLMProviderKey: "key-1",
+			LLMModelKey:    "mk-fixed",
+			Status:         consts.ACTIVE,
+		},
 	}
 	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "key-1", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
@@ -472,8 +496,12 @@ func TestPrepareTurnRun_BackendProviderDefaultFollowsCurrentDefault(t *testing.T
 	sess := &chat_entity.Session{ID: 100, AgentID: 7}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
 	be := &agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "key-1", Status: consts.ACTIVE,
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:             12,
+			Type:           string(agent_backend_entity.TypeClaudeCode),
+			LLMProviderKey: "key-1",
+			Status:         consts.ACTIVE,
+		},
 	}
 	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "key-1", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
@@ -496,8 +524,13 @@ func TestEffectiveLLMForTurn_SessionOverridesProviderSkipsBackendFixedModel(t *t
 	registerProviderMockForTurn(t, "session-picked", "", "")
 	s := &chatSvc{}
 	be := &agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "agent-bound", LLMModelKey: "mk-fixed", Status: consts.ACTIVE,
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:             12,
+			Type:           string(agent_backend_entity.TypeClaudeCode),
+			LLMProviderKey: "agent-bound",
+			LLMModelKey:    "mk-fixed",
+			Status:         consts.ACTIVE,
+		},
 	}
 	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "session-picked", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,

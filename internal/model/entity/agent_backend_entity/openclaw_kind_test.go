@@ -13,14 +13,16 @@ import (
 
 func validOpenClawBackend() *AgentBackend {
 	return &AgentBackend{
-		Type:                 string(TypeOpenClaw),
-		Name:                 "Local OpenClaw",
-		ModelRoutes:          "{}",
-		EnvJSON:              "{}",
-		OpenClawGatewayURL:   "ws://127.0.0.1:18789",
-		OpenClawAgentID:      "main",
-		OpenClawDefaultModel: "anthropic/claude-sonnet-4-6",
-		OpenClawSessionMode:  OpenClawSessionPerAgentRESession,
+		EngineProfile: EngineProfile{
+			Type:                 string(TypeOpenClaw),
+			Name:                 "Local OpenClaw",
+			ModelRoutes:          "{}",
+			EnvJSON:              "{}",
+			OpenClawGatewayURL:   "ws://127.0.0.1:18789",
+			OpenClawAgentID:      "main",
+			OpenClawDefaultModel: "anthropic/claude-sonnet-4-6",
+			OpenClawSessionMode:  OpenClawSessionPerAgentRESession,
+		},
 	}
 }
 
@@ -82,13 +84,20 @@ func TestOpenClawBackendKind(t *testing.T) {
 	}
 
 	t.Run("Given an OpenClaw backend when marshaled then no secret field can leak", func(t *testing.T) {
-		typ := reflect.TypeOf(AgentBackend{})
-		for i := 0; i < typ.NumField(); i++ {
-			field := typ.Field(i)
-			name := strings.ToLower(field.Name + " " + field.Tag.Get("json") + " " + field.Tag.Get("gorm"))
-			require.NotContains(t, name, "token", "token material must not be modeled in AgentBackend")
-			require.NotContains(t, name, "secret", "secret material must not be modeled in AgentBackend")
+		// 视图按值嵌入引擎配置：设置的那一格也要查，不能只看外面三格。
+		var check func(typ reflect.Type)
+		check = func(typ reflect.Type) {
+			for i := 0; i < typ.NumField(); i++ {
+				field := typ.Field(i)
+				name := strings.ToLower(field.Name + " " + field.Tag.Get("json") + " " + field.Tag.Get("gorm"))
+				require.NotContains(t, name, "token", "token material must not be modeled in AgentBackend")
+				require.NotContains(t, name, "secret", "secret material must not be modeled in AgentBackend")
+				if field.Anonymous && field.Type.Kind() == reflect.Struct {
+					check(field.Type)
+				}
+			}
 		}
+		check(reflect.TypeOf(AgentBackend{}))
 		raw, err := json.Marshal(validOpenClawBackend())
 		require.NoError(t, err)
 		assert.NotContains(t, strings.ToLower(string(raw)), "token")

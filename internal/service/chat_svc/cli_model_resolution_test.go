@@ -62,7 +62,11 @@ func TestCLIModelDeviationWhenCLIReportsTheChosenValue(t *testing.T) {
 
 func TestSessionCLIModelTurnResolution(t *testing.T) {
 	Convey("Given three session choices, When validating a draft and building a turn, Then malformed or conflicting choices fail and valid choices reach the runtime", t, func() {
-		be := &agent_backend_entity.AgentBackend{Type: "claudecode"}
+		be := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		}
 		for _, tc := range []struct {
 			mode, value, provider string
 			valid                 bool

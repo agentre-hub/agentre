@@ -13,7 +13,13 @@ import (
 // 这里挡的是包级位置漂移：函数搬到 agentruntime 后仍按预期工作。
 func TestBuildClaudeCodeEnv_Basic(t *testing.T) {
 	t.Run("有 gateway + effective provider 时同时注入 ANTHROPIC_* 和 AGENTRE_GATEWAY_*", func(t *testing.T) {
-		b := &agent_backend_entity.AgentBackend{LLMProviderKey: "key-7", ModelRoutes: `{"SONNET":{"providerKey":"key-1"}}`, EnvJSON: `{"X":"y"}`}
+		b := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				LLMProviderKey: "key-7",
+				ModelRoutes:    `{"SONNET":{"providerKey":"key-1"}}`,
+				EnvJSON:        `{"X":"y"}`,
+			},
+		}
 		env, err := BuildClaudeCodeEnv(b, CLIDeps{Token: "tok", GatewayURL: "http://127.0.0.1:60080", ProviderKey: "key-7"})
 		require.NoError(t, err)
 		assert.Equal(t, "http://127.0.0.1:60080", env["ANTHROPIC_BASE_URL"])
@@ -29,7 +35,11 @@ func TestBuildClaudeCodeEnv_Basic(t *testing.T) {
 		// 这是修复「mid-turn chip 不消除」的核心契约：CLI 登录模式下我们
 		// 仍要让 hook 子进程能访问 /hook/v1/inbox，但不能让 claude CLI 用
 		// Bearer 覆盖 OAuth 走 LLM 转发（gateway 没 provider，会直接挂）。
-		b := &agent_backend_entity.AgentBackend{LLMProviderKey: ""}
+		b := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				LLMProviderKey: "",
+			},
+		}
 		env, err := BuildClaudeCodeEnv(b, CLIDeps{Token: "hook-tok", GatewayURL: "http://127.0.0.1:60080"})
 		require.NoError(t, err)
 		assert.Equal(t, "http://127.0.0.1:60080", env["AGENTRE_GATEWAY_URL"])
@@ -43,7 +53,11 @@ func TestBuildClaudeCodeEnv_Basic(t *testing.T) {
 		// spec 2026-08-10 决策 6/问题 3：CLI 登录态后端上，会话级 provider_key 也要
 		// 能接管网关路由 —— 门控必须看本轮 effective provider（deps.ProviderKey），
 		// 不能再看 backend 绑定（b.LLMProviderKey）。
-		b := &agent_backend_entity.AgentBackend{LLMProviderKey: ""}
+		b := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				LLMProviderKey: "",
+			},
+		}
 		env, err := BuildClaudeCodeEnv(b, CLIDeps{Token: "tok", GatewayURL: "http://127.0.0.1:60080", ProviderKey: "session-picked"})
 		require.NoError(t, err)
 		assert.Equal(t, "http://127.0.0.1:60080", env["ANTHROPIC_BASE_URL"], "会话选了供应商就该走网关,即便 backend 未绑定")
@@ -54,14 +68,22 @@ func TestBuildClaudeCodeEnv_Basic(t *testing.T) {
 		// 覆盖概念，只按 backend 自身绑定探测，历来直接传 CLIDeps{Token,GatewayURL}、
 		// 不填 ProviderKey —— 门控必须回落 b.LLMProviderKey，否则这两个既有调用点会
 		// 静默停止走网关（回归成探测 CLI 自身登录态而非目标 provider）。
-		b := &agent_backend_entity.AgentBackend{LLMProviderKey: "key-7"}
+		b := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				LLMProviderKey: "key-7",
+			},
+		}
 		env, err := BuildClaudeCodeEnv(b, CLIDeps{Token: "tok", GatewayURL: "http://127.0.0.1:60080"})
 		require.NoError(t, err)
 		assert.Equal(t, "http://127.0.0.1:60080", env["ANTHROPIC_BASE_URL"])
 		assert.Equal(t, "tok", env["ANTHROPIC_AUTH_TOKEN"])
 	})
 	t.Run("无 gateway 时既不写 ANTHROPIC_* 也不写 AGENTRE_GATEWAY_*", func(t *testing.T) {
-		env, err := BuildClaudeCodeEnv(&agent_backend_entity.AgentBackend{LLMProviderKey: "key-1"}, CLIDeps{ProviderKey: "key-1"})
+		env, err := BuildClaudeCodeEnv(&agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				LLMProviderKey: "key-1",
+			},
+		}, CLIDeps{ProviderKey: "key-1"})
 		require.NoError(t, err)
 		_, has := env["ANTHROPIC_BASE_URL"]
 		assert.False(t, has)
@@ -90,7 +112,11 @@ func TestBuildClaudeCodeEnv_ContextWindow(t *testing.T) {
 		assert.False(t, has)
 	})
 	t.Run("用户 env_json 显式写了同名变量 → 用户值优先", func(t *testing.T) {
-		b := &agent_backend_entity.AgentBackend{EnvJSON: `{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"300000"}`}
+		b := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				EnvJSON: `{"CLAUDE_CODE_MAX_CONTEXT_TOKENS":"300000"}`,
+			},
+		}
 		env, err := BuildClaudeCodeEnv(b, CLIDeps{ContextWindow: 400000})
 		require.NoError(t, err)
 		assert.Equal(t, "300000", env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"])
@@ -99,7 +125,11 @@ func TestBuildClaudeCodeEnv_ContextWindow(t *testing.T) {
 
 func TestBuildCodexEnv_Basic(t *testing.T) {
 	t.Run("有 gateway 时只注入 OPENAI_API_KEY", func(t *testing.T) {
-		b := &agent_backend_entity.AgentBackend{EnvJSON: `{"Z":"q"}`}
+		b := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				EnvJSON: `{"Z":"q"}`,
+			},
+		}
 		env, err := BuildCodexEnv(b, CLIDeps{Token: "tok", GatewayURL: "http://127.0.0.1:60080"})
 		require.NoError(t, err)
 		assert.Equal(t, "tok", env["OPENAI_API_KEY"])
@@ -160,7 +190,11 @@ func TestBuildCodexConfig_Basic(t *testing.T) {
 // prober 与 chat 路径共用这一份，避免两处漂移。
 func TestBuildACPEnv(t *testing.T) {
 	t.Run("仅透传 env_json，不注入网关变量", func(t *testing.T) {
-		b := &agent_backend_entity.AgentBackend{EnvJSON: `{"MY_TOOL_FLAGS":"--verbose"}`}
+		b := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				EnvJSON: `{"MY_TOOL_FLAGS":"--verbose"}`,
+			},
+		}
 		env, err := BuildACPEnv(b, CLIDeps{})
 		require.NoError(t, err)
 		assert.Equal(t, map[string]string{"MY_TOOL_FLAGS": "--verbose"}, env)
@@ -171,7 +205,11 @@ func TestBuildACPEnv(t *testing.T) {
 		assert.Empty(t, env)
 	})
 	t.Run("坏 env_json 报错", func(t *testing.T) {
-		_, err := BuildACPEnv(&agent_backend_entity.AgentBackend{EnvJSON: `{"broken"`}, CLIDeps{})
+		_, err := BuildACPEnv(&agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				EnvJSON: `{"broken"`,
+			},
+		}, CLIDeps{})
 		assert.Error(t, err)
 	})
 }
@@ -191,7 +229,11 @@ func TestBuildAntigravityEnv(t *testing.T) {
 		}, env)
 	})
 	t.Run("env_json 在网关变量之后写入", func(t *testing.T) {
-		b := &agent_backend_entity.AgentBackend{EnvJSON: `{"AGY_CLI_DISABLE_AUTO_UPDATE":"0","MY_FLAG":"x"}`}
+		b := &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				EnvJSON: `{"AGY_CLI_DISABLE_AUTO_UPDATE":"0","MY_FLAG":"x"}`,
+			},
+		}
 		env, err := BuildAntigravityEnv(b, deps)
 		require.NoError(t, err)
 		assert.Equal(t, "0", env["AGY_CLI_DISABLE_AUTO_UPDATE"])
@@ -206,7 +248,11 @@ func TestBuildAntigravityEnv(t *testing.T) {
 		}
 	})
 	t.Run("坏 env_json 报错", func(t *testing.T) {
-		_, err := BuildAntigravityEnv(&agent_backend_entity.AgentBackend{EnvJSON: `{"broken"`}, deps)
+		_, err := BuildAntigravityEnv(&agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				EnvJSON: `{"broken"`,
+			},
+		}, deps)
 		assert.Error(t, err)
 	})
 }
@@ -266,7 +312,11 @@ func TestCLIEnv_InjectsSessionCtlCredentials(t *testing.T) {
 			assert.False(t, hasToken)
 		})
 		t.Run(name+"：env_json 里同名键盖不掉会话身份", func(t *testing.T) {
-			b := &agent_backend_entity.AgentBackend{EnvJSON: `{"AGENTRE_CTL_TOKEN":"forged","AGENTRE_CTL_ENDPOINT":"http://evil"}`}
+			b := &agent_backend_entity.AgentBackend{
+				EngineProfile: agent_backend_entity.EngineProfile{
+					EnvJSON: `{"AGENTRE_CTL_TOKEN":"forged","AGENTRE_CTL_ENDPOINT":"http://evil"}`,
+				},
+			}
 			env, err := build(b, CLIDeps{Ctl: ctl})
 			require.NoError(t, err)
 			assert.Equal(t, "sess-tok", env[CtlTokenEnv])
@@ -324,7 +374,11 @@ func TestCLIEnv_InjectsSessionMarker(t *testing.T) {
 			assert.False(t, has)
 		})
 		t.Run(name+"：env_json 同名键盖不掉", func(t *testing.T) {
-			b := &agent_backend_entity.AgentBackend{EnvJSON: `{"AGENTRE_SESSION":"forged"}`}
+			b := &agent_backend_entity.AgentBackend{
+				EngineProfile: agent_backend_entity.EngineProfile{
+					EnvJSON: `{"AGENTRE_SESSION":"forged"}`,
+				},
+			}
 			env, err := build(b, CLIDeps{Session: "conv-1"})
 			require.NoError(t, err)
 			assert.Equal(t, "conv-1", env["AGENTRE_SESSION"])

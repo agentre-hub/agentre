@@ -143,9 +143,14 @@ func newTurnEndRig(t *testing.T) *turnEndRig {
 	assistant := &chat_entity.Message{ID: 9001, SessionID: 100, Role: "assistant", BlocksJSON: "[]"}
 	sess := &chat_entity.Session{ID: 100, AgentStatus: "running"}
 	tr := &turnRun{
-		svc:          svc,
-		sess:         sess,
-		be:           &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"},
+		svc:  svc,
+		sess: sess,
+		be: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		},
 		assistantMsg: assistant,
 		acc:          turn.New(),
 		segmentStart: time.Now(),

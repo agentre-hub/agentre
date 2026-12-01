@@ -38,7 +38,7 @@ func (engineProfileAdapter) load(ctx context.Context, syncID string) (*outbound,
 		ModelKey:        row.LLMModelKey,
 		EnvJSON:         row.EnvJSON,
 		ReasoningEffort: row.ReasoningEffort,
-		Config:          row.AsBackend().Config(),
+		Config:          row.Config(),
 		AccountDefault:  row.IsAccountDefault,
 	})
 	if err != nil {
@@ -62,9 +62,8 @@ func (engineProfileAdapter) apply(ctx context.Context, in *inbound, _ map[string
 	}
 	row.Type, row.Name, row.LLMProviderKey, row.LLMModelKey = p.Type, p.Name, p.ProviderKey, p.ModelKey
 	row.EnvJSON, row.ReasoningEffort = p.EnvJSON, p.ReasoningEffort
-	// config 整体替换本地那一份：缺席的键变空。经 AgentBackend 的同一份 SetConfig 转换，
-	// 规则只写一份。
-	cfg := &agent_backend_entity.AgentBackend{}
+	// config 整体替换本地那一份：缺席的键变空。收放规则只在 EngineProfile 上写一份。
+	cfg := &agent_backend_entity.EngineProfile{}
 	cfg.SetConfig(p.Config)
 	if err := cfg.MarshalConfig(); err != nil {
 		return err

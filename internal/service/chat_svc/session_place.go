@@ -19,7 +19,7 @@ import (
 )
 
 // 本文件是 chat_svc 到会话位置规则（dispatch_svc/session_place.go）的唯一入口，外加后端视图
-// （sessionengine.View）的设备怎么寻址：它的 DeviceFingerprint 空 = 本机。
+// （agent_backend_entity.NewAgentBackend）的设备怎么寻址：它的 DeviceFingerprint 空 = 本机。
 
 // backendTargetsRemote 报告一个后端视图是否要派到「别的机器」上跑。判据本身住在
 // remote_device_svc.TargetsAnotherMachine（单一事实来源）；这里只补 nil 语义——nil be 与
@@ -169,7 +169,7 @@ func sessionExecBackend(
 	if err != nil || profile == nil {
 		return nil, err
 	}
-	return sessionengine.View(profile, place.Device), nil
+	return agent_backend_entity.NewAgentBackend(profile, place.Device), nil
 }
 
 // runnerUnavailable 是审批与提问取不到 runner 时报的错：没读出来（例如配对表读取失败）照报读取

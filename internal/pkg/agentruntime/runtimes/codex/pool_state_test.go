@@ -40,7 +40,12 @@ func newCodexPoolFixture(t *testing.T, sess *trackedSession) (*Runtime, *agentru
 	}))
 	pool := agentruntime.NewCLISessionPool(8)
 	return NewWithPool(pool), pool, agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}"},
+		Backend: &agent_backend_entity.AgentBackend{
+			EngineProfile: agent_backend_entity.EngineProfile{
+				Type:    string(agent_backend_entity.TypeCodex),
+				EnvJSON: "{}",
+			},
+		},
 		SessionID: 72, Cwd: t.TempDir(), UserText: "hi",
 	}
 }

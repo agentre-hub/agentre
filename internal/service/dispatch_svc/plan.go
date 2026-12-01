@@ -284,7 +284,7 @@ func (s *dispatchSvc) input(
 
 	in.Engine = dispatch.EngineFrom(profile.SyncID, syncwire.EngineProfilePayload{
 		Type: profile.Type, Name: profile.Name, ProviderKey: profile.LLMProviderKey,
-		Config: profile.AsBackend().Config(),
+		Config: profile.Config(),
 	})
 	engine := EngineView{
 		ID: profile.ID, Name: profile.Name, Runtime: profile.Type,

@@ -255,5 +255,5 @@ func pinnedBackend(
 		return nil
 	}
 	device, _ := dispatch_svc.ReadRecordedPlace(sess, self).Device() // 已钉住的一定定了设备
-	return sessionengine.View(profile, device)
+	return agent_backend_entity.NewAgentBackend(profile, device)
 }

@@ -39,7 +39,12 @@ func TestListRemoteSessionProcesses_GivenNoCachedRuntime_ThenDoesNotCreateOne(t 
 	svc.setConnPoolForTest(pool)
 
 	be := &agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: testDeviceFingerprint(7), Status: consts.ACTIVE,
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID:     12,
+			Type:   string(agent_backend_entity.TypeClaudeCode),
+			Status: consts.ACTIVE,
+		},
+		DeviceFingerprint: testDeviceFingerprint(7),
 	}
 	sess := &chat_entity.Session{ID: 42, ConversationID: convID(42)}
 

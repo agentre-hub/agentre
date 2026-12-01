@@ -95,7 +95,11 @@ func newTestCache(r SessionTokenRouter) *SessionTokenCache {
 func TestSessionTokenCache_IssuesOncePerSessionAndReusesAcrossTurns(t *testing.T) {
 	r := &fakeTokenRouter{nextTok: "sess-token", previous: "pk"}
 	c := newTestCache(r)
-	be := &agent_backend_entity.AgentBackend{ID: 3}
+	be := &agent_backend_entity.AgentBackend{
+		EngineProfile: agent_backend_entity.EngineProfile{
+			ID: 3,
+		},
+	}
 
 	first, err := c.EnsureToken(context.Background(), 42, be, "pk", "")
 	require.NoError(t, err)

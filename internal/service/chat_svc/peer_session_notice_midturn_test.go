@@ -198,7 +198,7 @@ func TestSessionSettingNotice_GivenMidAutonomousTurnSwitch_ThenPublishedAfterThe
 		ID: 11, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE,
 	}
 	deps.engine.EXPECT().Find(gomock.Any(), int64(11)).Return(profile, nil).AnyTimes()
-	be := profile.AsBackend()
+	be := agent_backend_entity.NewAgentBackend(profile, "")
 	deps.message.EXPECT().List(gomock.Any(), int64(41)).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().CreateAtNextSeq(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, msgs ...*chat_entity.Message) error {
@@ -284,7 +284,7 @@ func TestSessionSettingNotice_GivenOverlappingTurns_WhenOneSettles_ThenNoticeWai
 		ID: 11, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE,
 	}
 	deps.engine.EXPECT().Find(gomock.Any(), int64(11)).Return(profile, nil).AnyTimes()
-	be := profile.AsBackend()
+	be := agent_backend_entity.NewAgentBackend(profile, "")
 	deps.message.EXPECT().List(gomock.Any(), int64(41)).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().CreateAtNextSeq(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, msgs ...*chat_entity.Message) error {
