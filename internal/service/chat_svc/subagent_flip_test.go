@@ -155,3 +155,81 @@ func TestSubagentFlipperAdapter_NoSessionNoOp(t *testing.T) {
 			FlipSubagentStatus(context.Background(), "toolu-x", "", "completed", ""), ShouldBeNil)
 	})
 }
+
+// TestSubagentFlipperAdapter_Resume_PersistsAndMirrors 是 sess-5258 的回归:跨轮恢复把更早
+// 那张卡推回运行态,界面与 bgRunning 也得跟着回来。完成时这两样都收掉了,恢复只改库的话,
+// 已打开的界面一直显示「已完成」,会话也不再算作有后台任务。
+func TestSubagentFlipperAdapter_Resume_PersistsAndMirrors(t *testing.T) {
+	Convey("Given 原卡 toolu-A(task T)已完成、不在 bgRunning 里", t, func() {
+		msgRepo, rec, svc := setupFlipperTest(t)
+		sess := &chat_entity.Session{}
+		sess.ID = 42
+		sess.AgentStatus = "running"
+		a := subagentFlipperAdapter{svc: svc, sess: sess, stream: "chat:event:42:99"}
+
+		Convey("When 后一轮恢复它,仓储找回原卡", func() {
+			msgRepo.EXPECT().
+				ResumeSubagentByTaskID(gomock.Any(), int64(42), "T", "running").
+				Return("toolu-A", nil)
+			owner, err := a.ResumeSubagentByTaskID(context.Background(), "T", "running")
+
+			Convey("Then 会话级流报原卡运行中,原卡回到 bgRunning,会话状态随之刷新", func() {
+				So(err, ShouldBeNil)
+				So(owner, ShouldEqual, "toolu-A")
+
+				var mirror, status *streamedEvent
+				for i := range rec.events {
+					switch rec.events[i].ev.Kind {
+					case StreamSubagentStarted:
+						mirror = &rec.events[i]
+					case StreamSessionStatus:
+						status = &rec.events[i]
+					}
+				}
+				So(mirror, ShouldNotBeNil)
+				So(mirror.stream, ShouldEqual, AutonomousStreamName(42))
+				So(mirror.ev.ToolCallID, ShouldEqual, "toolu-A")
+				So(mirror.ev.Subagent, ShouldNotBeNil)
+				So(mirror.ev.Subagent.Status, ShouldEqual, "running")
+
+				So(svc.bgRunningActive(42), ShouldBeTrue)
+				So(status, ShouldNotBeNil)
+				So(status.ev.SessionStatus.BgRunning, ShouldBeTrue)
+			})
+
+			Convey("And 恢复的那一段完成后,原卡再次退出 bgRunning", func() {
+				msgRepo.EXPECT().
+					FlipSubagentStatus(gomock.Any(), int64(42), "toolu-B", "T", "completed", "报告").
+					Return("toolu-A", nil)
+				So(a.FlipSubagentStatus(context.Background(), "toolu-B", "T", "completed", "报告"), ShouldBeNil)
+				So(svc.bgRunningActive(42), ShouldBeFalse)
+			})
+		})
+	})
+}
+
+// TestSubagentFlipperAdapter_Resume_NothingReopened 边界:没有卡被推回运行态(找不到 / 落库
+// 失败)时,不得告诉界面它在跑,也不得记进 bgRunning —— 没有谁会来把它移走。
+func TestSubagentFlipperAdapter_Resume_NothingReopened(t *testing.T) {
+	for name, tc := range map[string]struct{ err error }{
+		"仓储找不到这个 task 的卡": {},
+		"落库失败":            {err: errors.New("db is locked")},
+	} {
+		Convey(name+" → 不镜像、不进 bgRunning", t, func() {
+			msgRepo, rec, svc := setupFlipperTest(t)
+			sess := &chat_entity.Session{}
+			sess.ID = 42
+			msgRepo.EXPECT().
+				ResumeSubagentByTaskID(gomock.Any(), int64(42), "T", "running").
+				Return("", tc.err)
+
+			owner, err := subagentFlipperAdapter{svc: svc, sess: sess, stream: "chat:event:42:99"}.
+				ResumeSubagentByTaskID(context.Background(), "T", "running")
+
+			So(err, ShouldEqual, tc.err)
+			So(owner, ShouldBeEmpty)
+			So(rec.events, ShouldBeEmpty)
+			So(svc.bgRunningActive(42), ShouldBeFalse)
+		})
+	}
+}
