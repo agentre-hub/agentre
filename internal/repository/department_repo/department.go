@@ -56,7 +56,7 @@ func (r *departmentRepo) Create(ctx context.Context, d *department_entity.Depart
 }
 
 func (r *departmentRepo) Update(ctx context.Context, d *department_entity.Department) error {
-	// 迁移前已存在、还没有标识的历史行在下一次落库时补齐（JIT），已有标识的行
+	// 还没有标识的行在下一次落库时补齐（JIT），已有标识的行
 	// 原样保留（R1：终身不变）。
 	d.EnsureSyncID()
 	// 成员默认引擎只由 UpdateDefaultEngineProfile 写，整行回写不碰它。

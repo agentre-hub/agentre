@@ -2,7 +2,7 @@
 //
 // 连接关闭 → 会话转入重连态(会话不关闭、事件 channel 不关闭)→ 退避重连 → 连上后
 // 校验 daemon 实例标识 → 补齐三步(attach → pull → pendingWaiters)→ 回到实时。
-// 重连尝试超上限、daemon 不支持补齐族 RPC、或游标失效时,才走今天的老路:注入
+// 重连尝试超上限、重连端口宣告放弃、或这条会话的游标失效时,才走今天的老路:注入
 // ErrDaemonDisconnected 并 close events。
 //
 // 补齐的通知**喂回与实时同一套 handler**(notifyHandlers 是唯一注册来源),所以
@@ -37,7 +37,7 @@ const (
 	ConnStateConnected ConnState = "connected"
 	// ConnStateReconnecting 通道断了,远端仍在跑,客户端正在退避重连。
 	ConnStateReconnecting ConnState = "reconnecting"
-	// ConnStateLost 重连放弃(超上限 / daemon 不支持补齐 / 游标失效),会话已按
+	// ConnStateLost 重连放弃(超上限 / 端口宣告放弃 / 游标失效),会话已按
 	// 今天的语义收尾(注入 ErrDaemonDisconnected 并 close events)。
 	ConnStateLost ConnState = "lost"
 )
@@ -414,7 +414,7 @@ func (r *Runtime) pullUntilCaughtUp(ctx context.Context, sid int64, ss *sessionS
 // 与实时帧不同的只有页规则 —— 页里跳过的号不触发补洞,见 dispatchPulled。
 //
 // 补齐页里的 payload **不含 seq**(seq 是另记的一格),直接喂进去每一帧都解出
-// seq=0,闸门会当成「老 daemon 不盖 seq」放行却不推进游标 —— 补齐看似成功,游标
+// seq=0,闸门会当成「对端没盖 seq」放行却不推进游标 —— 补齐看似成功,游标
 // 却原地不动,下一条实时帧立刻判成跳号,把刚补的这段再重放一遍(重复投递)。
 // 所以必须按 method 解成对应的帧、盖上 seq、再重新序列化。
 func (r *Runtime) replay(ctx context.Context, sid int64, ss *sessionSync, n wire.DurableNotification) (bool, error) {
@@ -855,8 +855,7 @@ func (r *Runtime) dropCursorAboveHighWater(ctx context.Context, sid int64, ss *s
 // 接着补,并留一条 Warn 让「这段转录已经不在 daemon 那边了」在日志里看得见。
 //
 // 只在游标真的落在下界之下时动它:正常补齐里 oldest == 游标+1(甚至更小),一动就是把
-// 已经交付过的通知再重放一遍。oldest 为 0 表示 daemon 没报(老 daemon / 读不出来),
-// 一律不动。
+// 已经交付过的通知再重放一遍。oldest 为 0 表示这次没读到下界,一律不动。
 func (r *Runtime) dropCursorBelowOldest(ctx context.Context, sid int64, ss *sessionSync, oldest int64) {
 	if oldest <= 0 {
 		return
@@ -1023,7 +1022,7 @@ func (r *Runtime) sessionIDsLocked(withTracked bool) []int64 {
 	return out
 }
 
-// ── 开轮定位 + 能力探测(R18)───────────────────────────────────────────────
+// ── 开轮定位 ────────────────────────────────────────────────────────────────
 
 // turnStartFloor 在开轮前读一眼这条会话此刻在 daemon 上的帧高水位,交给
 // remoteSession.startSeq 当作**本轮**在 seq 时间线上的位置:凡是不比它新的通知,
@@ -1034,12 +1033,10 @@ func (r *Runtime) sessionIDsLocked(withTracked bool) []int64 {
 // 别的办法把「我刚起的这一轮」与「还没读到的那些旧持久帧」排出先后,而补齐回放的
 // 区间里恰恰可能整段夹着上一轮的终态帧(见 handleRunResultDone)。
 //
-// 顺带完成 R18 的能力探测:runtime.session.list 规格明写无副作用,是补齐族里唯一能拿来
-// 探测与读高水位的入口(attach 会改推送目标、pull 会推游标)。探测放在开轮前而不是断连
-// 时,是因为断连时连接已经死了,那时候探不出任何东西 —— 会话会被吊在退避重连里,而对
-// 老 daemon 正确的行为是立刻按今天的语义收尾。
+// 为什么用 runtime.session.list:规格明写它无副作用,而补齐族里另外两个入口都有作用
+// —— attach 会改推送目标、pull 会推游标。
 //
-// 读不到就返 0(老 daemon / 这一次没拨通):守卫退化成今天的行为,绝不会因为读不到就把
+// 读不到就返 0(这一次没拨通):守卫退化成今天的行为,绝不会因为读不到就把
 // 一轮吊死 —— 高水位只可能偏小,永远不会把本轮自己的终态帧挡在外面。没装重连端口时连
 // 调用都不发:那些调用方没有重连,凭空给每一轮加一次 RPC 只是纯开销。
 //

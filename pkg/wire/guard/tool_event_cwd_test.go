@@ -10,9 +10,9 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
-// 「AI 当时所在目录」只作为现有 ToolCall / ToolResult 消息上的一个新字段过线
+// 「AI 当时所在目录」是 ToolCall / ToolResult 上的一个普通字段
 // (spec 2026-11-24-chat-right-toolwindows 决策 18):不新增事件类型。
-// 字段号 7 是两条消息当前最大字段号之后的第一个空号。
+// 两条消息里它都是第 7 号字段。
 
 // cwdField 取出消息上的 cwd 字段描述;缺失或形状不对当场判红。
 func cwdField(t *testing.T, message proto.Message) protoreflect.FieldDescriptor {

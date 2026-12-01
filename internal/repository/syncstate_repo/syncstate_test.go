@@ -104,7 +104,7 @@ func TestSaveMeta(t *testing.T) {
 }
 
 // TestClaimForAccount_GivenUnownedRows R12a：登录前已有的行归入当前账号；没有同步
-// 标识的历史行就地补一个。只认领**存活**的行——本机已经软删的行不该被当成一次新建
+// 标识的行就地补一个。只认领**存活**的行——本机已经软删的行不该被当成一次新建
 // 推上账号（R6）。未归属的行版本号本来就是 0，认领不动它。
 func TestClaimForAccount_GivenUnownedRows(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
@@ -116,7 +116,7 @@ func TestClaimForAccount_GivenUnownedRows(t *testing.T) {
 			AddRow(int64(2), "", int64(0), int64(0)))
 	// 整批一个事务：认领了却没能入队的半截状态此后没有任何取数会看见（见
 	// TestClaimForAccount_GivenOneUpdateFails_RollsBackTheWholeBatch）。已有 sync_id
-	// 的行按集合 UPDATE 归户；没有 sync_id 的历史行现铸一个标识，只能逐行处理。
+	// 的行按集合 UPDATE 归户；没有 sync_id 的行现铸一个标识，只能逐行处理。
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE `projects` SET `sync_account_id`=\\? WHERE id IN \\(\\?\\)").
 		WithArgs(int64(7), int64(1)).WillReturnResult(sqlmock.NewResult(0, 1))
@@ -129,7 +129,7 @@ func TestClaimForAccount_GivenUnownedRows(t *testing.T) {
 	require.Len(t, rows, 2)
 	assert.Equal(t, "p-known", rows[0].SyncID)
 	assert.Zero(t, rows[0].Version, "未归属的行从没拿过版本号")
-	assert.NotEmpty(t, rows[1].SyncID, "历史行就地补一个标识")
+	assert.NotEmpty(t, rows[1].SyncID, "没有标识的行就地补一个")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -165,7 +165,7 @@ func TestClaimForAccount_GivenDriverReportsTheRowidUnderItsDeclaredName(t *testi
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
 	assert.Equal(t, "p-known", rows[0].SyncID, "行序不动：两条 UPDATE 发的正是这两行的主键")
-	assert.NotEmpty(t, rows[1].SyncID, "历史行就地补一个标识")
+	assert.NotEmpty(t, rows[1].SyncID, "没有标识的行就地补一个")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 

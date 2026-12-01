@@ -50,7 +50,7 @@ describe("deriveComposerCapabilities", () => {
 
   // caps 还没到时不能凭空断言「不支持」：compact 沿用既有回落（codex / piagent
   // 走自家压缩通路），steer 也不拦（确知不支持才拦），其余控件保守关闭。
-  it("Given capabilities have not loaded yet, Then compact keeps the legacy codex/piagent fallback", () => {
+  it("Given capabilities have not loaded yet, Then compact keeps the codex/piagent fallback", () => {
     expect(deriveComposerCapabilities(null, "codex").supportsCompact).toBe(
       true,
     );

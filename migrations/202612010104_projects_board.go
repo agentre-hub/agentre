@@ -10,8 +10,8 @@ import (
 // migration202612010104 是首发基线的第四份：项目与看板 —— 项目、项目成员、项目位置、
 // 看板任务、标签与任务标签。
 //
-// 建完后 seed 五个内置标签（与合并前的 202609040110 同一份目录与同一套确定性同步标识）；
-// 项目、任务本身都不 seed。
+// 建完后 seed 五个内置标签（issue_entity.BuiltinLabelNames 那一份目录与它那套确定性
+// 同步标识）；项目、任务本身都不 seed。
 func migration202612010104() *gormigrate.Migration {
 	return &gormigrate.Migration{
 		ID: "202612010104",

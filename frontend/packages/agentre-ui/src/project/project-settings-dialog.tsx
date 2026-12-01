@@ -656,7 +656,6 @@ function AddMemberPopover({
                 <AgentAvatar
                   name={a.name}
                   color={a.color}
-                  icon={a.avatarIcon}
                   iconKey={a.avatarIconKey}
                   avatarDataUrl={a.avatarDataUrl}
                   size="xs"
@@ -711,7 +710,6 @@ function MembersSection({
           <AgentAvatar
             name={m.name}
             color={m.color}
-            icon={m.avatarIcon}
             iconKey={m.avatarIconKey}
             avatarDataUrl={m.avatarDataUrl}
             size="xs"

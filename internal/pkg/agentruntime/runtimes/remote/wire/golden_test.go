@@ -57,8 +57,8 @@ func mustJSON(t *testing.T, v any) json.RawMessage {
 	return b
 }
 
-// injectUnknown 把既有帧(marshal 成 map)加上未知字段,模拟老版本 agentred /
-// 未来扩展在帧里多带了 TS codec 不认识的键 —— 验证「未知字段不丢弃」。
+// injectUnknown 把既有帧(marshal 成 map)加上未知字段,模拟帧里多带了 TS codec
+// 不认识的键 —— 验证「未知字段不丢弃」。
 func injectUnknown(t *testing.T, name string, body any, extra map[string]any) goldenFrame {
 	t.Helper()
 	b, err := json.Marshal(body)
@@ -103,7 +103,7 @@ func buildGoldenFrames(t *testing.T) []goldenFrame {
 		LastMessageAt:     1754800000000,
 		// 执行端记下的会话思考力度,随清单回传给浏览器端显示。
 		ReasoningEffort: "high",
-		// 远端执行的会话带执行端承载者指纹(新增字段 19,向后兼容)。
+		// 远端执行的会话带执行端承载者指纹(新增字段 19)。
 		CarrierFingerprint: "sha256:agentred-exec",
 	}
 	// 一条还没跑过第一轮的会话:标题 / Agent 标识 / provider_session_id 如实留空

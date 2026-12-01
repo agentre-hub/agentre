@@ -418,7 +418,7 @@ func TestSubagentDoneHandler_ZeroTotalTokensAndToolUsesDoesNotClobber(t *testing
 // 再来 SubagentDone，外层累计态和 normalized runs 的 waiting/running 都必须落为
 // canceled；已经 terminal 的证据保持不动。
 func TestSubagentLifecycle_NormalizedSnapshotsReplaceAtomically(t *testing.T) {
-	Convey("Given a normalized two-run snapshot, When progress and done snapshots arrive, Then runs replace as whole snapshots and omitted legacy runs do not clear them", t, func() {
+	Convey("Given a normalized two-run snapshot, When progress and done snapshots arrive, Then runs replace as whole snapshots and a snapshot that omits Runs does not clear them", t, func() {
 		acc := turn.New()
 		startedRuns := []agentruntime.SubagentRun{
 			{ID: "run-0", Index: 0, Task: "inspect", Status: "running"},

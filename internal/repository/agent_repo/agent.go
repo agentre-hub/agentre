@@ -63,7 +63,7 @@ func (r *agentRepo) Create(ctx context.Context, a *agent_entity.Agent) error {
 	return db.Ctx(ctx).Create(a).Error
 }
 
-// UpdateRow 见 AgentRepo 接口注释。迁移前已存在、还没有标识的历史行在下一次落库时
+// UpdateRow 见 AgentRepo 接口注释。还没有标识的行在下一次落库时
 // 补齐（JIT），已有标识的行原样保留（R1：终身不变）。
 func (r *agentRepo) UpdateRow(ctx context.Context, a *agent_entity.Agent) error {
 	a.EnsureSyncID()

@@ -17,7 +17,8 @@ import { scoreSuggestion as scoreItem } from "@agentre-hub/agentre-ui";
 import type { CommandSource, OnSelectCtx } from "../types";
 
 // 命令面板的 "New chat with <agent>" 命令源 —— 自由会话版。
-// 仅在非 /projects 路由激活（项目路由用 newProjectChatSource，命令名 "New project chat with"）。
+// 仅在命令面板没有项目上下文时激活（有项目上下文时用 newProjectChatSource，
+// 命令名 "New project chat with"）。
 // 不读 useNewChatContextStore：即便残留 projectContext 也忽略，
 // 该 source 的语义就是"不带项目作用域的新会话"。
 export type NewChatItem = {

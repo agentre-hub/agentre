@@ -426,7 +426,7 @@ func TestRunParams_LLMTargetKeysRoundTrip(t *testing.T) {
 	assert.Equal(t, "prov-1", out.LLMProviderKey)
 	assert.Equal(t, "model-7", out.LLMModelKey)
 
-	// provider-default:model key 空 → 字段不出现在字节流,旧 daemon 解码不受影响。
+	// provider-default:model key 空 → 字段不出现在字节流,对面解码不受影响。
 	none, err := json.Marshal(RunParams{ConversationID: convID(1), LLMProviderKey: "prov-1"})
 	require.NoError(t, err)
 	assert.NotContains(t, string(none), "llmModelKey")

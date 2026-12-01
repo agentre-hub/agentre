@@ -260,8 +260,8 @@ const rigFingerprint devicefp.Carrier = "sha256:daemon-a"
 
 const rigSessionID int64 = 42
 
-// newReconnectRig 构造 rig 并跑起一轮会话。supported 决定能力探测(runtime.session.list)
-// 是回正常结果还是回 method-not-found。
+// newReconnectRig 构造 rig 并跑起一轮会话。runtime.session.list 在这里正常应答(空清单),
+// 开轮位置因此落 0。
 // previewRecorder 是预览帧的呈现出口:预览帧不进事件流(它不是转录),用例靠它证明
 // 「呈现得到、但没进转录」这两件事同时成立。
 type previewRecorder struct {

@@ -74,7 +74,7 @@ func TestACPKind(t *testing.T) {
 		})
 
 		Convey("When a provider key is bound Then it is tolerated without a type whitelist", func() {
-			// ACP Agent 自带登录态，但历史行可能带着 provider 绑定；kind 不加白名单，
+			// ACP Agent 自带登录态，但换过类型的行可能还留着 provider 绑定；kind 不加白名单，
 			// 语义由 ProviderTypeMatch 恒 false 表达。
 			ctx := context.Background()
 			So(kind.ValidateExtra(ctx, &AgentBackend{

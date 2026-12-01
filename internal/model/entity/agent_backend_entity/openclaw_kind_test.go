@@ -71,7 +71,7 @@ func TestOpenClawBackendKind(t *testing.T) {
 		{name: "environment", apply: func(b *AgentBackend) { b.EnvJSON = `{"TOKEN":"secret"}` }},
 		{name: "reasoning effort", apply: func(b *AgentBackend) { b.ReasoningEffort = "high" }},
 		{name: "permission mode", apply: func(b *AgentBackend) { b.DefaultPermissionMode = "default" }},
-		{name: "legacy default model", apply: func(b *AgentBackend) { b.DefaultModel = "wrong-field" }},
+		{name: "former default model field", apply: func(b *AgentBackend) { b.DefaultModel = "wrong-field" }},
 	}
 	for _, tc := range mutuallyExclusive {
 		t.Run("Given OpenClaw with mutually exclusive "+tc.name+" when checked then it is rejected", func(t *testing.T) {

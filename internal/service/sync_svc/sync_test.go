@@ -247,8 +247,8 @@ func newHarness(t *testing.T, loggedIn bool) *harness {
 	server_state_repo.RegisterServerState(stateRepo)
 
 	app_setting_repo.RegisterAppSetting(newFakeSettings())
-	// 账号键的替身。播成 (serverA, 7) → 7，与迁移 202608080013 的播种同构：存量行
-	// 盖着的就是那个数，所有既有用例里的账号 7 因此原样继续成立。
+	// 账号键的替身。播成 (serverA, 7) → 7，登录后就该有这一行：所有用例里的账号 7
+	// 因此原样成立。
 	accounts := newFakeSyncAccounts()
 	accounts.keys[serverA+"|7"] = 7
 	accounts.next = 7

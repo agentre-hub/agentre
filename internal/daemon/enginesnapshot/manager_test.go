@@ -224,7 +224,7 @@ func TestManager_GivenProfileWithMutableFields_WhenResolving_ThenReturnsDefensiv
 	assert.JSONEq(t, `{"OPUS":{"providerKey":"p","modelKey":"m"}}`, string(second.ModelRoutes))
 }
 
-// 新服务端加字段而旧 daemon 未升级时,整份快照不能被一个不认识的键打挂,已知键照常落地。
+// 快照里多出本端不认识的键时,整份快照不能被打挂,已知键照常落地。
 func TestManager_GivenSnapshotWithUnknownKeys_WhenPulling_ThenIgnoresThemAndKeepsKnownFields(t *testing.T) {
 	st := loggedInState(t)
 	server := serve(t, func() string {

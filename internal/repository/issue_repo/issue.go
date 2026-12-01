@@ -88,7 +88,7 @@ func (r *issueRepo) Create(ctx context.Context, i *issue_entity.Issue) error {
 
 func (r *issueRepo) Update(ctx context.Context, i *issue_entity.Issue) error {
 	i.Updatetime = time.Now().UnixMilli()
-	// 还没有标识的历史行在下一次落库时补齐（JIT），已有标识的行原样保留（R1）。
+	// 还没有标识的行在下一次落库时补齐（JIT），已有标识的行原样保留（R1）。
 	i.EnsureSyncID()
 	return db.Ctx(ctx).Model(&issue_entity.Issue{}).
 		Where("id = ? AND status = ?", i.ID, consts.ACTIVE).
@@ -183,8 +183,8 @@ func (r *issueRepo) scoped(ctx context.Context, filter ListFilter) *gorm.DB {
 		q = q.Where("createtime <= ?", filter.CreatedTo)
 	}
 	if filter.DoneAfter > 0 {
-		// 只裁剪已完成的卡片。历史行可能没记下关闭时间（closed_at = 0），退回
-		// updatetime —— 否则保留窗口会把它们静默吞掉。
+		// 只裁剪已完成的卡片。没记下关闭时间的（closed_at = 0）退回 updatetime ——
+		// 否则保留窗口会把它们静默吞掉。
 		q = q.Where("stage <> ? OR (CASE WHEN closed_at > 0 THEN closed_at ELSE updatetime END) >= ?",
 			issue_entity.StageDone, filter.DoneAfter)
 	}

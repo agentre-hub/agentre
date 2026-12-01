@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -2697,10 +2696,10 @@ func TestDaemon_PayloadBudgetMatchesTheRelayServer(t *testing.T) {
 // chat_svc 经 remote.WithConversationIDResolver 注入),而这里没有那张表,所以 rig
 // 把这个函数原样注入给 remote.Runtime,用例断言的就是它。
 //
-// 取值形态无所谓,只要是个合法且逐会话唯一的 uuid;连接注册表那几个用例只要一个
+// 取值后 12 位随会话号递增(按 id 排序即按会话号排序),连接注册表那几个用例只要一个
 // 合法 uuid,用它同样合适。
 func convID(n int64) string {
-	return conversationid.Derive(conversationid.Namespace, string(rigDeviceFingerprint), strconv.FormatInt(n, 10))
+	return fmt.Sprintf("018f4c1a-0000-7000-8000-%012x", n)
 }
 
 // TestDaemon_EveryTableHasAutoIncrementIDPrimaryKey 钉死 agentred 库的行身份约定：迁移

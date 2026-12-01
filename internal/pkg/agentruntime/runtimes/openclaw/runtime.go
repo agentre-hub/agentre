@@ -86,8 +86,8 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 	if req.SessionID <= 0 {
 		return nil, nil, fmt.Errorf("openclaw runtime: chat session ID is required")
 	}
-	// 已有网关会话的会话带着持久化的 key 续上,保存的值原样使用(规范形式、旧格式都
-	// 不转换)。新会话的 key 来自这条对话的全局身份:引擎配置 id 与会话 id 都是本地
+	// 已有网关会话的会话带着持久化的 key 续上,存的是什么值就原样用什么。新会话的 key
+	// 来自这条对话的全局身份:引擎配置 id 与会话 id 都是本地
 	// 编号,两台桌面端会重号,不能拿来命名网关会话。
 	sessionKey := strings.TrimSpace(req.ProviderSessionID)
 	if sessionKey == "" {

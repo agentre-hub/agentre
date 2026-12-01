@@ -52,7 +52,7 @@ type MutableAgentSpawnChildBlocks = Omit<AgentSpawnChildBlocks, "byRun"> & {
 // `cwd`(正文 / 计划 / 工具 / 工具权限项):这一项产生时 AI 所在的目录(spec
 // 2026-11-24-chat-right-toolwindows「AI 当时所在目录」)。工具项取自己的记录;其余取
 // 同一轮里它之前最近一个工具块的记录,再没有就是这一轮开始时的位置。缺省 = 没有
-// 记录(旧消息 / 旧 agentred),链接回落到会话工作目录。
+// 记录,链接回落到会话工作目录。
 export type RenderItem =
   // streaming=true 标记这是「流式途中正在生长」的文本项 —— 用 StreamingMarkdown
   // 增量渲染(已定稿 block memo 跳过、只重解析活跃尾巴);持久化文本仍走整段 MarkdownText。

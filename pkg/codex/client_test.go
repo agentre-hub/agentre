@@ -1058,7 +1058,7 @@ type fakeAppServerRunner struct {
 }
 
 func TestClientStream_DoesNotBlockTurnStartResponseBehindNotificationBurst(t *testing.T) {
-	// Given app-server emits more notifications than the legacy incoming buffer
+	// Given app-server emits more notifications than the incoming buffer holds
 	// before its turn/start response, when a turn starts, then the response must
 	// still be routed and the queued notifications must remain consumable.
 	runner := &fakeAppServerRunner{t: t}

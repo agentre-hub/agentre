@@ -53,7 +53,7 @@ func (r *labelRepo) Create(ctx context.Context, l *issue_entity.Label) error {
 
 func (r *labelRepo) Update(ctx context.Context, l *issue_entity.Label) error {
 	l.Updatetime = time.Now().UnixMilli()
-	// 还没有标识的历史行在下一次落库时补齐（JIT），已有标识的行原样保留（R1）。
+	// 还没有标识的行在下一次落库时补齐（JIT），已有标识的行原样保留（R1）。
 	l.EnsureSyncID()
 	return db.Ctx(ctx).Model(&issue_entity.Label{}).
 		Where("id = ? AND status = ?", l.ID, consts.ACTIVE).

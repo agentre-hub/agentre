@@ -3,8 +3,8 @@ package peerstream
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
-	"strconv"
 	"testing"
 	"time"
 
@@ -19,7 +19,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
-	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
@@ -592,7 +591,7 @@ func TestListPeerSessions_ContinuesFromTheCursor(t *testing.T) {
 	assert.Empty(t, got.Cursor, "最后一页不该再给游标")
 }
 
-// Given 老客户端不带 limit，When 它要清单，Then 照旧拿整份，且不为总数多查一次库。
+// Given 请求不带 limit，When 它要清单，Then 照旧拿整份，且不为总数多查一次库。
 func TestListPeerSessions_UnpagedStillAnswersEverything(t *testing.T) {
 	deps := setupPeerSessionTest(t)
 	ctx := context.Background()
@@ -683,11 +682,11 @@ func TestCountPeerSessions_AnswersWithCountsNotAList(t *testing.T) {
 	assert.Equal(t, int64(1), got.Waiting)
 }
 
-// convID 是这些用例里本机第 n 条会话**落库的那个** conversation_id。取值形态无所谓
-// (库里存什么就是什么),这里沿用一个确定性派生,只是为了让「同一条会话」在用例的
-// 多处写出同一个字面值。
+// convID 是这些用例里本机第 n 条会话**落库的那个** conversation_id。生产上它是建档时
+// 铸的 uuidv7,库里存什么就是什么;这里按会话号造一个同样形态的合法值(后 12 位随会话号
+// 递增),让「同一条会话」在用例的多处写出同一个字面值。
 const testDesktopFingerprint devicefp.Carrier = "sha256:desktop"
 
 func convID(n int64) string {
-	return conversationid.Derive(conversationid.Namespace, string(testDesktopFingerprint), strconv.FormatInt(n, 10))
+	return fmt.Sprintf("018f4c1a-0000-7000-8000-%012x", n)
 }

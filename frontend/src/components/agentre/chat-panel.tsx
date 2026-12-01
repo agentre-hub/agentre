@@ -248,8 +248,8 @@ function ChatPanel({
 }: ChatPanelProps) {
   const { t } = useTranslation();
   // 流式状态(streams / queuedBySession / liveBlocks ...)全部托管在跨路由长存的
-  // zustand store 里。ChatPanel 只做「读 + 派发」,不再持有状态副本,这样切到 /projects
-  // 等其它路由再切回来时,store 里累积的 liveDelta / liveBlocks / queued 都能直接还原。
+  // zustand store 里。ChatPanel 只做「读 + 派发」,不再持有状态副本,这样切到其它路由
+  // 再切回来时,store 里累积的 liveDelta / liveBlocks / queued 都能直接还原。
   const openStream = useChatStreamsStore((s) => s.openStream);
   // 本会话的全部在流(用户轮 / 自主续轮 / 后台 subagent 活动轮),按 assistantMessageId
   // 索引。引用只在本会话有流增删 / 内容变动时才变,别的会话在流不会触发本 panel 重渲染;
@@ -1236,7 +1236,6 @@ function ChatPanel({
             file={
               <FilePreviewPanel
                 sessionId={session?.id ?? 0}
-                messages={messages}
                 cwd={session?.cwd ?? ""}
                 actions={
                   <EditorSplitFileActions sessionId={session?.id ?? 0} />

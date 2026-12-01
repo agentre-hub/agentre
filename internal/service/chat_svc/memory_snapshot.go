@@ -39,7 +39,7 @@ const (
 
 // MemoryTier 按执行目标的能力集与后端类型判定它的会话带多少记忆。caps 取自本轮选中的
 // runtime：本机是注册的实现，远程是那台设备上报的能力集 —— 设备上报 CapMemory 即
-// 「随它发布的 agrctl 认识记忆命令」，旧设备不报就不带。内置后端不走 agrctl，没有
+// 「随它的构建发布的 agrctl 认识记忆命令」，不报就不带。内置后端不走 agrctl，没有
 // 对应能力可声明，按类型认出它只带摘要。
 func MemoryTier(caps capability.Capabilities, backendType string) MemoryLevel {
 	if caps.Has(capability.CapMemory) {

@@ -2,28 +2,27 @@ package chat_svc_test
 
 import (
 	"context"
-	"strconv"
+	"fmt"
 	"testing"
 
 	"github.com/cago-frame/cago/pkg/consts"
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
-	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-// peerTestFingerprint 是这些用例里那台桌面端的设备指纹 —— 对话身份派生的第一个输入。
+// peerTestFingerprint 是这些用例里那台桌面端的设备指纹。
 const peerTestFingerprint devicefp.Carrier = "sha256:self"
 
-// convID 是这些用例里第 n 条本机会话落库的那个 conversation_id。取值形态无所谓
-// (库里存什么就是什么),这里沿用一个确定性派生,只是为了让用例里「同一条会话」
-// 在多处写出同一个字面值。
+// convID 是这些用例里第 n 条本机会话落库的那个 conversation_id。生产上它是建档时铸的
+// uuidv7,库里存什么就是什么;这里按会话号造一个同样形态的合法值(后 12 位随会话号递增),
+// 让用例里「同一条会话」在多处写出同一个字面值。
 func convID(n int64) string {
-	return conversationid.Derive(conversationid.Namespace, string(peerTestFingerprint), strconv.FormatInt(n, 10))
+	return fmt.Sprintf("018f4c1a-0000-7000-8000-%012x", n)
 }
 
 // peerSessionRow 是一条带对话身份的本机会话行 —— 落列之后,任何要被对端寻址的

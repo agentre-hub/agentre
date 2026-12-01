@@ -74,7 +74,7 @@ describe("loadShortcutsState", () => {
     });
   });
 
-  it("ignores legacy behavior fields silently", () => {
+  it("ignores unknown stored fields silently", () => {
     localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({
@@ -89,7 +89,7 @@ describe("loadShortcutsState", () => {
       mod: "primary",
       key: "K",
     });
-    // No behavior on the returned state — the legacy field is dropped.
+    // No behavior on the returned state — the field is not read.
     expect("behavior" in state).toBe(false);
   });
 

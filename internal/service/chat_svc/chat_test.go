@@ -10555,7 +10555,7 @@ func TestStopBackgroundTask_AlreadyTerminalIsIdempotent(t *testing.T) {
 }
 
 func TestStopBackgroundTask_NoTaskIDReturnsUnknown(t *testing.T) {
-	convey.Convey("running 但缺 task_id(老会话)且 runner 反查不出 → ChatStopBgTaskUnknown", t, func() {
+	convey.Convey("running 但缺 task_id 且 runner 反查不出 → ChatStopBgTaskUnknown", t, func() {
 		m := setupChatTest(t)
 		// 不实现 BackgroundTaskResolver 的 runner:定位只剩 overlay,而 overlay 没记 task_id。
 		restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, &stopBgRunner{})

@@ -56,8 +56,6 @@ export interface ProjectHeaderMember {
   id: string;
   name: string;
   color?: string;
-  /** 宿主图标插槽保持兼容；持久化 key 通过新字段传入。 */
-  avatarIcon?: React.ReactNode;
   avatarIconKey?: string;
   avatarDataUrl?: string;
   /**
@@ -451,7 +449,6 @@ export function ProjectHeaderActions(props: ProjectHeaderActionsProps) {
                     <AgentAvatar
                       name={m.name}
                       color={m.color}
-                      icon={m.avatarIcon}
                       iconKey={m.avatarIconKey}
                       avatarDataUrl={m.avatarDataUrl}
                       size="xs"

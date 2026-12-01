@@ -663,7 +663,7 @@ func (s *service) consumeAccountSignals(
 				requestSync(ctx, "signal")
 			default:
 				// 通道日后会承载别的通知，帧上带类型标记正是为此：不认识的种类忽略，
-				// 但**不断连**——旧客户端不该被一条新通知踢下线。
+				// 但**不断连**——多出别的通知不该把这条连接踢下线。
 			}
 		}
 	}

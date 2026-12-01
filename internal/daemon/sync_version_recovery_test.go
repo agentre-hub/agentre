@@ -633,7 +633,7 @@ func TestSyncVersion_UnderConcurrentUse_ThenTheLastStateGoverns(t *testing.T) {
 	require.Error(t, r.daemon.engineSnapshot.Pull(r.ctx))
 	r.assertPaused()
 	r.server.setVersion(syncwire.ContractVersion)
-	// 上报一次只有一个：等发给旧版本 server 的那个答完。它迟到的 426 会让这次核对不算数。
+	// 上报一次只有一个：等发给版本不一致的 server 的那个答完。它迟到的 426 会让这次核对不算数。
 	_, err := r.daemon.deviceFacts.Refresh(r.ctx)
 	require.NoError(t, err)
 	r.pull()

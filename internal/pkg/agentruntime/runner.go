@@ -206,8 +206,8 @@ type SubagentRun struct {
 type ConsumedSteer struct {
 	QueuedID string
 	Text     string
-	// 新增字段走 lowerCamelCase(现有 QueuedID/Text 无 tag、线上是 PascalCase,不能改:
-	// 老桌面端按字段名解,改名会让老客户端把 QueuedID/Text 解成空)。
+	// 新增字段走 lowerCamelCase(QueuedID/Text 无 tag,线上就是 PascalCase;给它们补
+	// tag 会改掉这两个字段的线上名)。
 	SourcePeer devicefp.Initiator `json:"sourcePeer,omitempty"`
 	SourceName string             `json:"sourceName,omitempty"`
 }

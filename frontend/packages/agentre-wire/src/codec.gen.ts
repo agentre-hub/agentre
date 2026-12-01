@@ -303,8 +303,8 @@ export interface RunParams extends WireObject {
    * 由 daemon 幂等覆盖。
    *
    * 之所以要发起端报而不是让服务端从 cwd 推:日活跃统计按项目分组,而那条通道只
-   * 上行计数、不上行任何路径 —— 推不出来。空串 = 这一轮不属于任何项目(或调用方
-   * 是老版本),不是「未知待推导」。
+   * 上行计数、不上行任何路径 —— 推不出来。空串 = 这一轮不属于任何项目,不是
+   * 「未知待推导」。
    */
   projectSyncId?: string;
   systemPrompt?: string;
@@ -351,7 +351,7 @@ export interface RunParams extends WireObject {
   /**
    * LLMModelKey 是执行侧目标的稳定 ModelKey（决策 11）：空 = provider-default
    * （daemon 解析该 Provider 当前默认模型），非空 = fixed-model（daemon 精确解析
-   * 该模型，缺失/停用/旧 daemon 一律严格拒绝，绝不静默降级为默认模型）。
+   * 该模型，缺失或停用一律严格拒绝，绝不静默降级为默认模型）。
    */
   llmModelKey?: string;
 
@@ -1126,7 +1126,7 @@ export interface SessionSummary extends WireObject {
 
   /**
    * CarrierFingerprint 是实际执行这条会话的 agentred 的承载者指纹。只有桌面端上报
-   * 远端执行的会话时才填;本机执行的会话留空。老对端不发,解出来是空串。
+   * 远端执行的会话时才填;本机执行的会话留空。
    */
   carrierFingerprint?: string;
 }
@@ -1183,8 +1183,7 @@ export function encodeSessionSummary(v: SessionSummary): string {
 /**
  * SessionListParams 是 MethodSessionList 的请求:一页会话。
  *
- * 三个字段都可以缺省,缺省即「整份、从头、不收窄」—— 那是分页出现之前的形态,也是
- * 不带这些字段的老客户端拿到的形态。
+ * 三个字段都可以缺省,缺省即「整份、从头、不收窄」—— 不传这几个字段要的就是这个形态。
  */
 export interface SessionListParams extends WireObject {
   /** Keyword 按标题的大小写不敏感子串收窄(宿主可以再宽一格,见 proto 的注释)。 */

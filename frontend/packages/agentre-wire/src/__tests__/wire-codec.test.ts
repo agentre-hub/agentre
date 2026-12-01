@@ -726,7 +726,7 @@ describe("wire 编解码:与 Go 侧黄金样本逐字段同构", () => {
     expect(a.providerFallbackKey).toBe("key-fallback");
   });
 
-  it("SessionSummary 解出 R7 新列;老会话如实留空(键缺失)", () => {
+  it("SessionSummary 解出新列;键缺失时如实留空", () => {
     const s = assertRoundTrip(
       decodeSessionSummary,
       (v) => JSON.stringify(v),

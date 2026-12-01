@@ -1317,8 +1317,8 @@ func assertFreshInstallServerState(t *testing.T, gormDB *gorm.DB) {
 }
 
 // TestInitDoesNotWriteADevicePrefSelfRow 钉死设备偏好表里没有「本机」那一行：本机指纹
-// 已经在钥匙串里也不写。旧链的 202611280103 回填会写这一行，而它只是旧数据的补齐——
-// 全新安装没有它也要照常工作，所以这里同时走一遍设备页的读取路径。
+// 已经在钥匙串里也不写——设备偏好是用户自己设的，安装时没有可写的值。全新安装没有
+// 这一行也要照常工作，所以这里同时走一遍设备页的读取路径。
 func TestInitDoesNotWriteADevicePrefSelfRow(t *testing.T) {
 	dataDir := t.TempDir()
 	kcDir := filepath.Join(t.TempDir(), "kc")

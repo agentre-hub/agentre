@@ -11772,9 +11772,7 @@ func (x *TranscriptImportCandidate) GetLocator() string {
 
 // status is "ok" or "unavailable" and is never empty: an empty candidate list
 // has to carry its reason, because "asked and there are none" and "this
-// machine cannot answer" are two different sentences in the UI. The third
-// state, "unsupported", is device-level and is the host's reading of -32601 —
-// a daemon that knows this method can never answer it.
+// machine cannot answer" are two different sentences in the UI.
 type TranscriptImportBackendResult struct {
 	state         protoimpl.MessageState       `protogen:"open.v1"`
 	Backend       string                       `protobuf:"bytes,1,opt,name=backend,proto3" json:"backend,omitempty"`

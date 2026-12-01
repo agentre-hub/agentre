@@ -13,8 +13,8 @@ import { loadMonaco } from "@/lib/file-preview/monaco-loader";
  * 兜底。单测把 `@/lib/file-preview/monaco-loader` 换成 fake（见 file-preview-panel
  * 的用例）。
  *
- * `enabled` 是懒加载闸门：当前这个标签的内容根本不经 Monaco 渲染（工具 diff /
- * 图片）时传 false，那个几 MB 的 chunk 就一次都不拉。
+ * `enabled` 是懒加载闸门：当前这个标签的内容根本不经 Monaco 渲染（图片）时传
+ * false，那个几 MB 的 chunk 就一次都不拉。
  */
 export function useMonaco(enabled = true): MonacoNS | null {
   const [ns, setNs] = React.useState<MonacoNS | null>(null);

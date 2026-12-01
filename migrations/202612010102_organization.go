@@ -9,8 +9,8 @@ import (
 
 // migration202612010102 是首发基线的第二份：组织域 —— 部门、成员、记忆。
 //
-// 建完后 seed 一条 CEO 助手（与合并前的 202609040104 同一行：固定同步身份、默认入口、
-// org 工具）。它是全新安装唯一自动创建的成员，部门与记忆都不 seed。
+// 建完后 seed 一条 CEO 助手（固定同步身份、默认入口、org 工具）。它是全新安装唯一
+// 自动创建的成员，部门与记忆都不 seed。
 func migration202612010102() *gormigrate.Migration {
 	return &gormigrate.Migration{
 		ID: "202612010102",

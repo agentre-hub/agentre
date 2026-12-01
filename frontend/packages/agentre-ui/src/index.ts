@@ -111,10 +111,6 @@ export type {
 } from "./engine/ports";
 // 派发原因码 → 文案：「各设备上」与设备页共用同一份措辞。
 export { engineDeviceReasonText } from "./engine/engine-device-reason";
-// 引擎设置面的公共零件：执行设备判据、后端 flash 文本截断。桌面此前各留一份逐行
-// 同构的副本，收敛后两端同取包里这一份（见 src/components/agentre/__tests__/
-// shared-package-single-source.test.ts）。
-export { resolveExecutionDevice } from "./engine/device-identity";
 // 设置 › 设备页：行、展开的设备情况、本机优先开关与排序辅助（桌面端与控制台共用；拖动
 // 传感器、设备来源与写入都在宿主，经插槽 / DeviceDetailPorts 进来）。
 export { DeviceListRow } from "./device/device-list-row";
@@ -598,9 +594,8 @@ export { shortenModelName } from "./transcript/canonical-tool/agent-spawn/card";
 // agrctl send --wait 升级出的子代理卡的来源标记(overlay.origin):宿主的 store 认它决定
 // 能否原地升级一条还没有 overlay 的 shell 块,不另写一份字面量。
 export { AGRCTL_ORIGIN } from "./transcript/canonical-tool/agrctl";
-// 「本次会话」的工具 diff：把同一个文件的每一次工具调用重放成一个连续 diff。
-// 纯函数（挑调用 + 重放）与呈现件都在包里，两端不各写一份（AGENTS.md 约束 6）。
-export { pathBasename, resolveToolPathInRoot } from "./lib/work-root-path";
+// 工作根的显示名：该行、浮窗与预览标签共用一份（AGENTS.md 约束 6）。
+export { pathBasename } from "./lib/work-root-path";
 export type { PlanActionStream } from "./transcript/canonical-tool/props";
 // 消息行装配:把行模型装成带外壳(头像/名字/时间戳/元信息)的一条消息。
 // 这是 agentre-server 拿到「完整消息」而不只是正文块的那一层。

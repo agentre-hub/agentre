@@ -372,7 +372,7 @@ describe("newProjectChatSource.onSelect — 项目作用域分发", () => {
     expect(ctx.navigate).toHaveBeenCalledWith("/chat");
   });
 
-  it("nested project route /projects/42/foo also dispatches as projects", () => {
+  it("Given a registered selection handler, When an item is picked, Then the project context goes to it", () => {
     const handler = vi.fn();
     useNewChatContextStore.getState().setContext({
       projectID: 42,

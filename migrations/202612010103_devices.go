@@ -8,8 +8,8 @@ import (
 // migration202612010103 是首发基线的第三份：设备域 —— 已配对的 agentred、设备偏好、
 // 按运行时的 CLI 路径覆盖、端口转发。
 //
-// 只建结构，不写任何「本机」行：合并前 202611280103 回填的设备顺序 / CLI 路径只是旧数据
-// 的补齐，全新安装没有这些数据。设备页在缺行时按「没有位置、没有标签」处理。
+// 只建结构，不写任何「本机」行：设备顺序与 CLI 路径都是用户在这台机器上自己设的，
+// 安装时没有可写的值。设备页在缺行时按「没有位置、没有标签」处理。
 //
 // port_forwards 与 agentred 一侧（internal/daemon/migrations）逐列同形，由
 // internal/daemon/migrations/port_forward_parity_test.go 钉住。

@@ -45,7 +45,7 @@ There is no lint rule pinning this boundary — review new logging sites deliber
 
 - **Message: lowercase, with a `package.Method:` prefix**, so the emitting site is greppable.
 - **Dynamic values go into structured `zap.Xxx(...)` fields — never `fmt.Sprintf` into the message.** Concatenated, they cannot be filtered or aggregated.
-- **Field names are camelCase.** New or modified fields follow this rule. A few existing `hook_svc` sites still use the legacy `hook_id`; they are known exceptions, not a pattern to copy.
+- **Field names are camelCase.** New or modified fields follow this rule. A few existing `hook_svc` sites still use snake_case `hook_id`; they are known exceptions, not a pattern to copy.
 
 ```go
 // ✅ real usage, lifted from internal/service/chat_svc/stop.go

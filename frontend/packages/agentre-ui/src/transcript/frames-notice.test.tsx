@@ -146,7 +146,7 @@ describe("落库的会话设置切换 notice 经帧归约成桌面端同一个�
     });
   });
 
-  it("供应商回退（旧数据，无 kind 只有 providerKey）：仍是结构化块", () => {
+  it("供应商回退（空 kind，只有 providerKey）：仍是结构化块", () => {
     const block = onlyBlock([
       storedNoticeFrame(JSON.stringify({ providerKey: "gone" })),
     ]);

@@ -339,7 +339,7 @@ func TestIssueList_TimeRanges(t *testing.T) {
 }
 
 // TestIssueList_DoneRetention 「已完成保留多久」只裁剪已完成那一列，未完成的卡片
-// 一张都不能因为它消失；已完成但没记下关闭时间的历史行退回 updatetime，不然会被
+// 一张都不能因为它消失；已完成但没记下关闭时间的退回 updatetime，不然会被
 // 保留窗口静默吞掉。
 func TestIssueList_DoneRetention(t *testing.T) {
 	ctx, mock, repo := setupIssueRepo(t)

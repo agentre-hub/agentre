@@ -245,7 +245,7 @@ func (s *chatSvc) requestRuntimeAbort(ctx context.Context, be *agent_backend_ent
 //  3. 定位 CLI task_id:**先问 runtime**(BackgroundTaskResolver,活着的子进程报过的
 //     task_started 绑定),拿不到才退回 overlay 里那一个;
 //  4. 两边都定位不到 → ChatStopBgTaskUnknown。这里**不能**返回 Stopped:true —— overlay
-//     没写(帧丢了 / 老会话:sess-3797 有 20 个 tool_use 完全没有 overlay)不等于任务已停,
+//     没写(帧丢了:sess-3797 有 20 个 tool_use 完全没有 overlay)不等于任务已停,
 //     谎报成功会让子任务照跑而按钮变灰;
 //  5. 下发 stop_task;子进程已 evict(ErrNoActiveTurn)→ 任务随之消失,幂等成功;
 //  6. 成功后主动把块 flip 成 "canceled" —— 前端 reload 立即显示「已停止」;CLI 停任务后

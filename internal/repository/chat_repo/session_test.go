@@ -828,7 +828,7 @@ func TestSessionRepo_SaveMemorySnapshot(t *testing.T) {
 // TestSessionRepo_UpdateEventCursor 钉死游标推进的写入 SQL:只动 event_cursor,
 // 不能把执行位置或实例标识一起改掉(否则游标与 daemon 的绑定关系就断了);
 // 且 WHERE 必须带上实例标识 —— 会话已改绑到别的 daemon 后,老连接上迟到的一条
-// 通知不得把老 daemon 的 seq 写到新 daemon 的记录上。
+// 通知不得把先前那个 daemon 实例的 seq 写到新实例的记录上。
 func TestSessionRepo_UpdateEventCursor(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := chat_repo.NewSession()
@@ -1221,7 +1221,7 @@ func applySetClause(row map[string]any, sql string, vars []any) {
 // 取材还必须**有界**:补齐会为每条会话装一个消费方、加一份池连接引用、开一条自主轮
 // 监视,而这条查询原本返回「历史上曾远端执行过的每一条」会话 —— 用得久了就是几千条。
 // 界只有条数(catchUpLimit),没有时间截止:agentred 不回收转录(规格决策 8)——
-// 一条本地停在 idle、远端却由后台任务续过轮的老会话,转录还在,
+// 一条本地停在 idle、远端却由后台任务续过轮的会话,转录还在,
 // 不该因为「上次本地写它是 40 天前」就永远补不回来。
 //
 // 因此这里连**带不带** updatetime 截止一起钉:多出那半个条件就是把还能补的内容挡在

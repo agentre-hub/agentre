@@ -346,7 +346,7 @@ func TestToChatMessage_NoticeBlockProjection(t *testing.T) {
 	require.Len(t, cm.Blocks, 1)
 	assert.Equal(t, "notice", cm.Blocks[0].Type)
 	assert.Equal(t, "info", cm.Blocks[0].Level)
-	// 非结构化文本(旧数据 / 其它来源的 notice)原样渲染 Text,不带供应商字段。
+	// 非结构化文本(其它来源的 notice)原样渲染 Text,不带供应商字段。
 	assert.Equal(t, "hi", cm.Blocks[0].Text)
 	assert.Empty(t, cm.Blocks[0].ProviderKey)
 }
@@ -405,8 +405,8 @@ func TestToChatMessage_NoticeBlockProjectionDecodesProviderSwitch(t *testing.T) 
 	}
 }
 
-// TestToChatMessage_NoticeBlockProjectionKeepsFallbackKindEmpty 既有回退 notice(含全部
-// 旧数据)不带 kind:前端按空 kind 走回退文案,这一路不能被切换 notice 的新字段带偏。
+// TestToChatMessage_NoticeBlockProjectionKeepsFallbackKindEmpty 回退 notice 不带 kind:
+// 前端按空 kind 走回退文案,这一路不能被切换 notice 的新字段带偏。
 func TestToChatMessage_NoticeBlockProjectionKeepsFallbackKindEmpty(t *testing.T) {
 	m := &chat_entity.Message{ID: 1, SessionID: 9, Role: "assistant"}
 	require.NoError(t, m.SetBlocks([]blocks.ContentBlock{

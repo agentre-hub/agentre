@@ -44,7 +44,7 @@ export type AgentGroupHeaderProps = {
   attentionTone: AgentStatus | null;
   /**
    * 与这个 Agent 开一条新对话。**可以不给**：没有这条通路的宿主不摆——不摆一个点了
-   * 没反应的按钮；没有 Agent 身份的那一组（老会话）同理，那儿没有「哪个 Agent」可谈。
+   * 没反应的按钮；没有 Agent 身份的那一组同理，那儿没有「哪个 Agent」可谈。
    *
    * 与「随手对话」那颗常驻的 ＋ 不同，这一颗**hover 才现身**（窄屏照常驻，触摸屏
    * 没有 hover）：随手对话全列只有一组，而 Agent 轴上每一组都是一个 Agent，N 颗常驻

@@ -255,7 +255,7 @@ func TestToolHandlers_RecordTheCwdOfEachToolCall(t *testing.T) {
 		So(final[2], ShouldResemble, &blocks.ToolCwdBlock{ToolCallID: "tu-1", ResultCwd: "/repo/wt"})
 	})
 
-	Convey("没有 Cwd(旧 agentred / 尚未产出目录的后端)→ 块序列与今天逐块相同", t, func() {
+	Convey("没有 Cwd(事件里没带目录)→ 块序列与不带目录时逐块相同", t, func() {
 		acc := turn.New()
 		_ = ToolCallHandler{}.Apply(context.Background(),
 			agentruntime.ToolCall{ID: "tu-1", Name: "Bash"}, acc, nil, nil)

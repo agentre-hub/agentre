@@ -56,7 +56,7 @@ const AccountChannelDevicePresence = "device_presence"
 // 无害，通道断了也只退化成 30 秒轮询（规格「账号级实时通道 · 失败处理」）。
 type AccountChannelFrame struct {
 	// Type 是信号种类，取值见 AccountChannelSyncVersion / AccountChannelDevicePresence。
-	// 不认识的种类一律忽略：通道日后会承载别的通知，旧客户端不该因此断连。
+	// 不认识的种类一律忽略：通道日后会承载别的通知，多出别的种类不该让连接断开。
 	Type string `json:"type"`
 	// Version 是该账号同步版本序列推进到的位置。它**只**用于「该拉了」的判断——
 	// 拉哪些由本端自己的游标决定，绝不拿它当游标用，否则乱序信号就会跳过变更。

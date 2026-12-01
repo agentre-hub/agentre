@@ -18,7 +18,7 @@ const (
 //
 // 形状(Claude Code 2.1.326):EnterWorktree {worktreePath, worktreeBranch?, message};
 // ExitWorktree {action:"keep"|"remove", originalCwd, worktreePath, restoredCwd?, …} ——
-// restoredCwd 是会话实际回到的目录(originalCwd 不在了时是回落目录),老版本不报时用
+// restoredCwd 是会话实际回到的目录(originalCwd 不在了时是回落目录);没报它时用
 // originalCwd。
 func WorktreeToolResultLocation(name string, meta json.RawMessage) (cwd, revoke string) {
 	if len(meta) == 0 || (name != ToolEnterWorktree && name != ToolExitWorktree) {

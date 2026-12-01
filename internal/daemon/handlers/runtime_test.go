@@ -4366,8 +4366,8 @@ func TestRuntime_Run_ReasoningEffortRunParamWinsOverBackendPayload(t *testing.T)
 }
 
 // TestRuntime_Run_ReasoningEffortFallsBackToBackendPayload 钉死同一条决策的另一半
-// (硬不变量 6):run 参数**缺省不等于「用户选了默认」**。老桌面端根本不带这个字段,
-// 把缺省读成空档会让它们的后端配置在升级 agentred 之后集体失效。
+// (硬不变量 6):run 参数**缺省不等于「用户选了默认」**。缺省(空串 / 全空白)时回落
+// backend 负载上那一格,不能把这一轮拍成空档。
 func TestRuntime_Run_ReasoningEffortFallsBackToBackendPayload(t *testing.T) {
 	for _, runParam := range []string{"", "   "} {
 		t.Run("runParam="+runParam, func(t *testing.T) {

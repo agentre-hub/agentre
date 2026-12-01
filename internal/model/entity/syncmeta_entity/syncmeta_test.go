@@ -24,7 +24,7 @@ func TestEnsureSyncID_GivenExisting_NeverOverwrites(t *testing.T) {
 	assert.Equal(t, "01ARZ3NDEKTSV4RRFFQ69G5FAV", m.SyncID)
 }
 
-// TestNewSyncID_DoesNotCollideAcrossManyCalls 多行空 sync_id 迁移前互不相干，
+// TestNewSyncID_DoesNotCollideAcrossManyCalls 多行空 sync_id 彼此互不相干，
 // 但一旦生成就必须两两不同——否则新生成的标识自己就会撞部分唯一索引。
 func TestNewSyncID_DoesNotCollideAcrossManyCalls(t *testing.T) {
 	seen := make(map[string]struct{}, 1000)

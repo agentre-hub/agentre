@@ -70,9 +70,9 @@ func TestSubagentStateFromBlockData(t *testing.T) {
 		assert.Equal(t, "running", status)
 	})
 
-	t.Run("旧块无 task_id:taskID 空但 status 仍读得出", func(t *testing.T) {
-		const legacy = `{"parent_tool_call_id":"tu1","kind":"local_bash","status":"running"}`
-		taskID, status, err := transcript_repo.SubagentStateFromBlockData([]byte(legacy))
+	t.Run("块里没有 task_id:taskID 空但 status 仍读得出", func(t *testing.T) {
+		const withoutTaskID = `{"parent_tool_call_id":"tu1","kind":"local_bash","status":"running"}`
+		taskID, status, err := transcript_repo.SubagentStateFromBlockData([]byte(withoutTaskID))
 		require.NoError(t, err)
 		assert.Equal(t, "", taskID)
 		assert.Equal(t, "running", status)

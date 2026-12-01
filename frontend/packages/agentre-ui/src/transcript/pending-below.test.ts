@@ -18,12 +18,12 @@ const ask = (requestId: string, answered: boolean): TranscriptBlock =>
       userAsk: { requestId, questions: [], answered },
     },
   }) as unknown as TranscriptBlock;
-const legacyPerm = (requestId: string, resolved: boolean): TranscriptBlock =>
+const blockPerm = (requestId: string, resolved: boolean): TranscriptBlock =>
   ({
     type: "tool_use",
     toolPermission: { requestId, resolved },
   }) as unknown as TranscriptBlock;
-const legacyAsk = (requestId: string, o: object): TranscriptBlock =>
+const blockAsk = (requestId: string, o: object): TranscriptBlock =>
   ({
     type: "ask_user_question",
     askUserQuestion: { requestId, ...o },
@@ -48,15 +48,15 @@ describe("pendingDecisionId", () => {
     expect(pendingDecisionId(ask("q", false))).toBe("q");
     expect(pendingDecisionId(ask("q", true))).toBeNull();
   });
-  it("旧形态 toolPermission", () => {
-    expect(pendingDecisionId(legacyPerm("p", false))).toBe("p");
-    expect(pendingDecisionId(legacyPerm("p", true))).toBeNull();
+  it("块级 toolPermission", () => {
+    expect(pendingDecisionId(blockPerm("p", false))).toBe("p");
+    expect(pendingDecisionId(blockPerm("p", true))).toBeNull();
   });
-  it("旧形态 askUserQuestion: answered / skipped / expired 都算已决", () => {
-    expect(pendingDecisionId(legacyAsk("q", {}))).toBe("q");
-    expect(pendingDecisionId(legacyAsk("q", { answered: true }))).toBeNull();
-    expect(pendingDecisionId(legacyAsk("q", { skipped: true }))).toBeNull();
-    expect(pendingDecisionId(legacyAsk("q", { expired: true }))).toBeNull();
+  it("块级 askUserQuestion: answered / skipped / expired 都算已决", () => {
+    expect(pendingDecisionId(blockAsk("q", {}))).toBe("q");
+    expect(pendingDecisionId(blockAsk("q", { answered: true }))).toBeNull();
+    expect(pendingDecisionId(blockAsk("q", { skipped: true }))).toBeNull();
+    expect(pendingDecisionId(blockAsk("q", { expired: true }))).toBeNull();
   });
   it("toolApproval: 仅 pending 计", () => {
     expect(pendingDecisionId(toolApproval("t", "pending"))).toBe("t");
@@ -80,8 +80,8 @@ describe("countPendingBelow", () => {
       m(2, [
         perm("a", false),
         ask("b", false),
-        legacyPerm("c", false),
-        legacyAsk("d", {}),
+        blockPerm("c", false),
+        blockAsk("d", {}),
         toolApproval("e", "pending"),
         exec("f", "pending"),
       ]),

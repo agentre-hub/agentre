@@ -134,7 +134,7 @@ func TestProviderLookup_FindByKey_StateMiss(t *testing.T) {
 // TestProviderLookup_ResolveModel 钉死决策 11 的 daemon 侧模型解析（task 6 多模型目录）：
 // fixed-model 精确匹配（缺失/停用拒绝）；provider-default 必须解析出当前启用的默认模型，
 // Provider 存在但无合法启用默认模型（无默认 / 默认缺失 / 默认停用）一律按配置损坏严格阻止，
-// 绝不回落到旧单模型字段或空值静默执行。只有 Provider 本身缺失/停用才走 resolveTarget 的
+// 绝不回落到单模型字段 Model 或空值静默执行。只有 Provider 本身缺失/停用才走 resolveTarget 的
 // 回退语义（见 runtime_test）。
 func TestProviderLookup_ResolveModel(t *testing.T) {
 	const key = "prov-uuid-1"
@@ -143,7 +143,7 @@ func TestProviderLookup_ResolveModel(t *testing.T) {
 		s.LLMProviders[key] = state.LLMProviderMeta{
 			Name:            "anthropic-main",
 			Type:            "anthropic",
-			Model:           "claude-sonnet-legacy", // 旧单模型字段
+			Model:           "claude-sonnet-legacy", // ResolveModel 不看这个单模型字段
 			DefaultModelKey: "model-default",
 			Models: []state.LLMModelMeta{
 				{ModelKey: "model-default", ModelID: "claude-sonnet-4-6", Enabled: true,
@@ -211,14 +211,14 @@ func TestProviderLookup_ResolveModel(t *testing.T) {
 		assert.Equal(t, "claude-sonnet-4-6", eff.ModelID)
 	})
 
-	t.Run("provider-default legacy single-model-only state blocks (config corruption)", func(t *testing.T) {
-		legacyKey := "prov-legacy"
+	t.Run("provider-default single-model-only state blocks (config corruption)", func(t *testing.T) {
+		singleModelKey := "prov-single-model"
 		st.Mutate(func(s *state.State) {
-			s.LLMProviders[legacyKey] = state.LLMProviderMeta{
+			s.LLMProviders[singleModelKey] = state.LLMProviderMeta{
 				Name: "old", Type: "anthropic", Model: "claude-opus-4",
 			}
 		})
-		_, err := lookup.ResolveModel(ctx, legacyKey, "")
+		_, err := lookup.ResolveModel(ctx, singleModelKey, "")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "no legal enabled default model")
 	})

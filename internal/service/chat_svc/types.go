@@ -311,10 +311,10 @@ type ChatBlock struct {
 	// ModelName 是 ModelKey 对应模型的展示名（后端产出 notice 时已解析到的实体），查不
 	// 到时留空；前端渲染时优先用它，空则回退到 ModelKey。
 	ModelName string `json:"modelName,omitempty"`
-	// NoticeKind 区分 notice 的来源:""=供应商回退提示(含全部旧数据),"switch"=用户
+	// NoticeKind 区分 notice 的来源:""=供应商回退提示(不写 kind),"switch"=用户
 	// 切换了会话供应商,"reasoning_effort"=用户切换了会话思考力度(2026-09-01 决策 7)。
 	// 前端据它选 t() 文案 —— 切回「跟随 agent 绑定」/「跟随后端配置」时 ProviderKey /
-	// ReasoningEffort 都为空,只有这个字段能把它与「无结构化负载的旧 notice」区分开。
+	// ReasoningEffort 都为空,只有这个字段能把它与「没有 kind 的 notice」区分开。
 	NoticeKind string `json:"noticeKind,omitempty"`
 	// NoticePurpose 仅 noticeKind="hermes_unsupported_request" 时有值(spec
 	// 2026-09-17):Hermes 反向请求的只读用途分类(agentruntime.UnsupportedRequestPurpose
@@ -492,7 +492,7 @@ type ChatBlockSubagent struct {
 	// blocks.SubagentStateBlock.Resumes；长度即恢复次数,空=从未中断过。
 	Resumes []blocks.SubagentInterruption `json:"resumes,omitempty"`
 	// Model 是子代理内部 assistant 帧解析出的实际模型(R2),first-wins(R3)。镜像
-	// blocks.SubagentStateBlock.Model；空值表示尚未有内部帧到达 / 老会话数据。
+	// blocks.SubagentStateBlock.Model；空值表示尚未有内部帧到达。
 	Model string `json:"model,omitempty"`
 	// Origin / ChildSessionID / Isolated / FinalText 镜像 blocks.SubagentStateBlock 同名字段：
 	// Origin 非空(agentruntime.SubagentOriginAgrctl)表示这张卡由 `agrctl send --wait` 升级而来，
@@ -651,7 +651,7 @@ type ChatSessionDetail struct {
 	PermissionMode string `json:"permissionMode"`
 	// PermissionModeAtLaunch 是 claudecode CLI 子进程 spawn 时下发的 mode 快照；
 	// runtime Shift+Tab 切换不动它。前端 pill 用它判定 bypass 选项是否还可点。
-	// 空串表示「还没 spawn 过 / 老会话」。
+	// 空串表示「还没 spawn 过」。
 	PermissionModeAtLaunch string `json:"permissionModeAtLaunch"`
 	// 远端 device 归属 + 远端 cwd, 给前端 chat header 渲染"远端运行"小字使用。
 	// 空 DeviceID = 本机 —— 含 R13 认领后 DeviceID 是本机指纹的档,它们在这里一律

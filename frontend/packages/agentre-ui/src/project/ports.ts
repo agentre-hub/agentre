@@ -231,8 +231,6 @@ export interface ProjectMemberView {
   name: string;
   /** 颜色 token，画身份方块用。 */
   color?: string;
-  /** 宿主提供的图标节点，保留旧消费者的插槽契约。 */
-  avatarIcon?: React.ReactNode;
   /** 图标或预设的持久化 key。 */
   avatarIconKey?: string;
   avatarDataUrl?: string;
@@ -246,8 +244,6 @@ export interface ProjectCandidateView {
   id: string;
   name: string;
   color?: string;
-  /** 宿主提供的图标节点，保留旧消费者的插槽契约。 */
-  avatarIcon?: React.ReactNode;
   /** 图标或预设的持久化 key。 */
   avatarIconKey?: string;
   avatarDataUrl?: string;

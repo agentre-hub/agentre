@@ -189,8 +189,7 @@ export const desktopTranscriptPorts = {
   // 设置变化重建。
   //
   // 入口模式是 "directory":转录里点一条路径要看的是「这个文件**现在**长什么样」
-  // (spec「入口与可用性」),面板据此走 readFile 读工作区正文。不能是 "session"
-  // ——那是侧栏「本次会话」档的工具 diff,一次取数都不打。
+  // (spec「入口与可用性」),面板据此走 readFile 读工作区正文。
   //
   // `force`:用户在浮窗 / 失败提示里明确选了「预览」,设置不拦它。
   //
@@ -283,8 +282,8 @@ export function useDesktopTranscriptPorts(): TranscriptPorts {
         openMention: (ref: MentionRef) => {
           if (ref.kind === "agent") return navigate("/org");
           // 项目的去处是索引里那一组本身（`?reveal=` 由索引页消费：展开祖先、
-          // 滚到位、亮一下）。`/projects` 那一页早已并进索引，只剩一条回 `/chat`
-          // 的重定向 —— 人就在 `/chat` 上，去那儿等于没动。
+          // 滚到位、亮一下）。索引页就挂在 `/chat` 上，所以这是一次同页展开，
+          // 不是换页。
           if (ref.kind === "project") {
             return navigate(`/chat?reveal=${ref.refId}`);
           }

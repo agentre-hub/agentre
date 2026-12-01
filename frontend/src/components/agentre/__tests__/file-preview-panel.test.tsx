@@ -340,6 +340,8 @@ describe("FilePreviewPanel", () => {
     });
     const img = await within(panel).findByAltText("logo.png");
     expect(img).toHaveAttribute("src", "data:image/png;base64,aGVsbG8=");
+    // 图片不经 Monaco 渲染，那个几 MB 的懒加载 chunk 一次都不该拉。
+    expect(loaderMocks.loadMonaco).not.toHaveBeenCalled();
     // 图片没有视图分段。
     expect(within(panel).queryByRole("button", { name: "Render" })).toBeNull();
     expect(within(panel).queryByRole("button", { name: "Text" })).toBeNull();

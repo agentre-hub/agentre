@@ -26,7 +26,6 @@ vi.mock("@/lib/file-preview/monaco-loader", () => ({
   })),
 }));
 
-import type { chat_svc } from "@/../wailsjs/go/models";
 import { useFilePreviewTabsStore } from "@/stores/file-preview-tabs-store";
 import { useSessionRootStore } from "@/stores/session-root-store";
 import { useSessionStatusStore } from "@/stores/session-status-store";
@@ -72,7 +71,7 @@ beforeEach(() => {
 const open = (
   root: string,
   path: string,
-  mode: "directory" | "session" = "directory",
+  mode: "directory" | "git" = "directory",
 ) =>
   useFilePreviewTabsStore
     .getState()
@@ -212,52 +211,5 @@ describe("FilePreviewPanel · 标签绑定工作根", () => {
     });
     expect(within(tabs[1]).queryByTestId("preview-tab-removed")).toBeNull();
     expect(appMocks.readFile).toHaveBeenCalledWith(7, "/repo-gone", "b.ts");
-  });
-
-  // Given 已移除根下的「本次会话」标签,
-  // Then Diff 仍按对话记录显示（归属判定用标签自己的根）。
-  it("still shows the transcript Diff for a removed root's session tab", async () => {
-    const messages = [
-      {
-        id: 1,
-        role: "assistant",
-        blocks: [
-          {
-            type: "tool_use",
-            canonical: {
-              kind: "file.edit",
-              fileEdit: {
-                files: [
-                  {
-                    path: "/repo-gone/b.ts",
-                    kind: "modified",
-                    hunks: [
-                      {
-                        oldStart: 1,
-                        oldLines: 1,
-                        newStart: 1,
-                        newLines: 2,
-                        lines: [
-                          { op: " ", text: "keep" },
-                          { op: "+", new: 2, text: "from-transcript" },
-                        ],
-                      },
-                    ],
-                    plus: 1,
-                    minus: 0,
-                  },
-                ],
-              },
-            },
-          },
-        ],
-      },
-    ] as unknown as chat_svc.ChatMessage[];
-    open("/repo-gone", "b.ts", "session");
-    render(<FilePreviewPanel sessionId={7} cwd={CWD} messages={messages} />);
-
-    const diff = await screen.findByTestId("replayed-file-diff");
-    expect(within(diff).getByText("from-transcript")).toBeInTheDocument();
-    expect(appMocks.readFile).not.toHaveBeenCalled();
   });
 });

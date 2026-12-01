@@ -1509,7 +1509,7 @@ func peerFingerprintOf(t *testing.T, method string, params any) devicefp.Initiat
 
 // Given 已登录 daemon 上同账号客户端要操作另一对端发起的会话,When 桌面端提交一条控制
 // 请求,Then 请求把清单里学到的 PeerFingerprint 原样带过去 —— daemon 据此解析到发起对端
-// (R12);本客户端自己的会话(origin 空)则省略该字段(向后兼容)。
+// (R12);本客户端自己的会话(origin 空)则省略该字段。
 func TestControlRequests_CarryPeerOrigin(t *testing.T) {
 	conn, rt := peerOriginRig(t)
 

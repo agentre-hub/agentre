@@ -242,9 +242,10 @@ func FindReplacementRecoveryForSession(ctx context.Context, sessionID int64) (*R
 	return recovery, nil
 }
 
-// EnsureReplacementActiveTailOwned rejects a legacy hybrid transcript before
-// restoration. FromSeq and the two active row IDs are persisted in the marker;
-// no content, timestamp, or inferred ordering is used.
+// EnsureReplacementActiveTailOwned rejects a transcript whose active tail no
+// longer matches the marker before restoration. FromSeq and the two active row
+// IDs are persisted in the marker; no content, timestamp, or inferred ordering
+// is used.
 func EnsureReplacementActiveTailOwned(ctx context.Context, recovery *ReplacementRecovery) error {
 	if recovery == nil || recovery.SessionID <= 0 || recovery.FromSeq < 0 ||
 		recovery.UserMessageID <= 0 || recovery.AssistantMessageID <= 0 {

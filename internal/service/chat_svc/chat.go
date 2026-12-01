@@ -1347,9 +1347,8 @@ func (s *chatSvc) isAgentInProjectChain(ctx context.Context, agentID int64, p *p
 // 会话钉住（spec 2026-11-25 决策 10）的唯一解析点：
 //
 //   - 已钉住：直接用钉住的那份（sessionengine.Pinned）、在钉住的那台设备上（sessionPlace），
-//     不重新派发 —— 包括迁移时从旧后端换成引擎配置的老会话（同一台设备、同一份模型 /
-//     力度 / 权限设置）。
-//   - 还没钉（第一轮，或从没跑过的老会话）：按派发方案选设备与引擎配置（resolveTurn）。
+//     不重新派发（同一台设备、同一份模型 / 力度 / 权限设置）。
+//   - 还没钉（第一轮，或从没跑过的会话）：按派发方案选设备与引擎配置（resolveTurn）。
 //
 // 本函数只读不写。真正起一轮的入口（Send / Regenerate / Edit / Compact / 设置目标）改调
 // resolveTurn，在开跑之前把交回的钉住写进会话行（pinTurn；新会话是 createPinnedSession）——

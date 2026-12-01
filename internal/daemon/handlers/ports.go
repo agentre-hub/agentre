@@ -210,7 +210,7 @@ type SessionLifecyclePort interface {
 }
 
 // SessionListFilter 是会话清单的收窄条件。零值 = 不收窄,那是协议里「整份」那一档
-// (不带任何收窄字段的老客户端拿到的形态)。
+// (不带任何收窄字段时就是这个形态)。
 //
 // 两格合成一个结构体而不是各占一个参数:清单与它的 COUNT 必须收**同一份**条件,
 // 否则「查看全部 N」下面挂着的是另一批行。一个值传两处,两者天然对得上;拆成并列
@@ -232,8 +232,8 @@ type SessionQueryPort interface {
 	// 内存里过一遍 —— 对端要的往往只是其中几条,整份取出来再筛既白读一遍库,
 	// 也没省下任何东西。
 	//
-	// offset / limit 同理下推。limit<=0 = 不分页,那是协议里「老客户端不带 limit」
-	// 那一档要保留的行为(见 wire.ClampSessionListLimit),不是「一条都不要」。
+	// offset / limit 同理下推。limit<=0 = 不分页(见 wire.ClampSessionListLimit),
+	// 不是「一条都不要」—— 不传 limit 就是这个形态。
 	List(ctx context.Context, peerFingerprint devicefp.Initiator, filter SessionListFilter, offset, limit int) ([]SessionRecord, error)
 	// Count 是 List 在**同一个 filter** 下的总数,供应答里的「一共 N 条」。分页之后
 	// 清单只剩一页,N 就只有它数得出;两者收的条件必须一个字不差。

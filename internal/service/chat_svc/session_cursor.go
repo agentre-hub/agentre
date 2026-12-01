@@ -42,7 +42,8 @@ func (sessionCursorPort) LoadCursor(ctx context.Context, sessionID int64, daemon
 }
 
 // SaveCursor 推进会话的通知消费游标。身份一路带到仓储的 WHERE 守卫:会话已改绑到
-// 别的 daemon 时,老连接上迟到的这次写入落空,不会把老 daemon 的 seq 记到新 daemon 名下。
+// 别的 daemon 时,上一代连接上迟到的这次写入落空,不会把上一台 daemon 的 seq 记到新
+// daemon 名下。
 func (sessionCursorPort) SaveCursor(ctx context.Context, sessionID int64, daemonFingerprint devicefp.Carrier, seq int64) error {
 	return chat_repo.Session().UpdateEventCursor(ctx, sessionID, daemonFingerprint, seq)
 }

@@ -4339,9 +4339,7 @@ public nonisolated struct Agentre_Wire_TranscriptImportCandidate: Sendable {
 
 /// status is "ok" or "unavailable" and is never empty: an empty candidate list
 /// has to carry its reason, because "asked and there are none" and "this
-/// machine cannot answer" are two different sentences in the UI. The third
-/// state, "unsupported", is device-level and is the host's reading of -32601 —
-/// a daemon that knows this method can never answer it.
+/// machine cannot answer" are two different sentences in the UI.
 public nonisolated struct Agentre_Wire_TranscriptImportBackendResult: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for

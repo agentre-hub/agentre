@@ -16,7 +16,6 @@ import {
   WorkspaceFsGitFileContent,
   WorkspaceFsReadFile,
 } from "@/../wailsjs/go/app/App";
-import type { chat_svc } from "@/../wailsjs/go/models";
 import {
   selectActivePreviewTab,
   useFilePreviewTabsStore,
@@ -31,11 +30,6 @@ import { useMonaco } from "./use-monaco";
 
 type Props = {
   sessionId: number;
-  /**
-   * 本会话的消息。只有「本次会话」档的工具 diff 用它：那一档的内容全部来自消息里
-   * 的 canonical 块，一次后端调用都不打（spec「与『有没有提交』无关」）。
-   */
-  messages?: chat_svc.ChatMessage[];
   /**
    * 会话工作目录（主根的绝对路径）。标签自己绑定工作根（`tab.root`，空串 = 这个
    * 主根），**不**跟随侧栏当前选中的根。
@@ -79,12 +73,7 @@ function renderFileIcon(path: string, slot: "tab" | "overflow" | "header") {
  * 对话记录显示。轮次结束（doneTick）是「文件可能变了」的唯一强信号，接成包那侧的
  * `refreshToken`。
  */
-export function FilePreviewPanel({
-  sessionId,
-  messages,
-  cwd = "",
-  actions,
-}: Props) {
+export function FilePreviewPanel({ sessionId, cwd = "", actions }: Props) {
   const { t: uiT } = useUiTranslation();
   const entry = useFilePreviewTabsStore(
     (s) => s.previewTabsBySession[sessionId],
@@ -142,7 +131,7 @@ export function FilePreviewPanel({
       (tab) => tab.root === tabRoot && tab.path === activeTab?.path,
     )?.removed === true;
 
-  // 工具 diff 与图片两档永远不碰 Monaco，不为它们把那个懒加载 chunk 拉下来。
+  // 图片不碰 Monaco，不为它把那个懒加载 chunk 拉下来。
   const monaco = useMonaco(previewNeedsMonaco(activeTab));
 
   // 与侧栏行菜单「用系统默认应用打开」同一份路径解析与失败提示。远端会话同样
@@ -256,8 +245,6 @@ export function FilePreviewPanel({
         sourceKey={`${sessionId}\n${rootArg}\n${activeRemoved}`}
         refreshToken={doneTick}
         monaco={monaco}
-        messages={messages}
-        root={root}
         renderFileIcon={renderFileIcon}
         onSegmentChange={(segment) => setPreviewSegment(sessionId, segment)}
         onActivate={(path, tabRoot = "") =>

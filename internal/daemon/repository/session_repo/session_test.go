@@ -87,7 +87,7 @@ func TestSessionRepo_ListByPeer_ScopedToCaller(t *testing.T) {
 	assert.Equal(t, "fix the bug", got[0].Title)
 	assert.Equal(t, "01HXsync000000000000000000", got[0].AgentSyncID)
 	assert.Equal(t, "claude-abc123", got[0].ProviderSessionID)
-	assert.Empty(t, got[1].Title, "老会话缺这些字段时如实留空")
+	assert.Empty(t, got[1].Title, "调用方没报这些字段时如实留空")
 	assert.Empty(t, got[1].AgentSyncID)
 	assert.Empty(t, got[1].ProviderSessionID)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -134,7 +134,7 @@ func TestSessionRepo_ListByPeer_PagesWithLimitAndOffset(t *testing.T) {
 }
 
 // TestSessionRepo_ListByPeer_UnpagedWhenNoLimit 覆盖 limit<=0 的那一档:协议允许
-// 「不分页」(老客户端不带 limit),那一档不该退化成 LIMIT 0 把清单筛空。
+// 「不分页」(不带 limit),那一档不该退化成 LIMIT 0 把清单筛空。
 func TestSessionRepo_ListByPeer_UnpagedWhenNoLimit(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := session_repo.NewSession()
@@ -721,8 +721,8 @@ func TestSessionRepo_Upsert_LeavesTheSessionReasoningEffortAlone(t *testing.T) {
 // (handlers.ActivityHandlers.ActivityRollup 是唯一调用方,取回的行只喂进
 // activityrollup.Aggregate 按天/维度计数,从不依赖行的返回顺序)。
 //
-// 迁移前 EXPLAIN 显示这条查询在 SCAN 之外还带一次 TEMP B-TREE 排序(要求 21);排序
-// 结果没有任何消费者读它,ORDER BY 因此整段去掉,而不是补一支索引去满足一个不存在的
+// 带上 ORDER BY 的话,EXPLAIN 在 SCAN 之外还多一次 TEMP B-TREE 排序(要求 21),而
+// 排序结果没有任何消费者读它,所以不写 ORDER BY,也不补一支索引去满足一个不存在的
 // 契约。
 func TestSessionRepo_ListCreatedSince_HasNoOrderBy(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)

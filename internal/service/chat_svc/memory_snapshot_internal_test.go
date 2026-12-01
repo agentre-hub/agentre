@@ -530,10 +530,10 @@ func TestBuildRunRequest_MemorySnapshot_CarriesNothing(t *testing.T) {
 		assert.Equal(t, 0, env.memory.callCount())
 	})
 
-	t.Run("Given a session that started before the upgrade, When it runs a turn, Then it carries nothing and nothing is re-taken", func(t *testing.T) {
+	t.Run("Given a session whose snapshot was taken while it had no memory, When it runs a turn, Then it carries nothing and nothing is re-taken", func(t *testing.T) {
 		env := newMemoryTurnEnv(t)
 		be := env.local(agent_backend_entity.TypeClaudeCode, fullMemoryCaps)
-		// 迁移 202611110104 把已有消息的老会话标成「已取过、空快照」。
+		// 取快照那一刻开关是关的：已取过、空快照。
 		sess := &chat_entity.Session{ID: 312, AgentID: 7, MemorySnapshotTaken: true}
 
 		req, err := env.turn(sess, memoryAgent(7, true), be, "")

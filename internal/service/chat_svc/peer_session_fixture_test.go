@@ -2,7 +2,7 @@ package chat_svc
 
 import (
 	"context"
-	"strconv"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -12,7 +12,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
-	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
@@ -166,13 +165,13 @@ func setupPeerSessionTest(t *testing.T) *peerSessionTestDeps {
 	return deps
 }
 
-// convID 是这些用例里本机第 n 条会话**落库的那个** conversation_id。取值形态无所谓
-// (库里存什么就是什么),这里沿用一个确定性派生,只是为了让「同一条会话」在用例的
-// 多处写出同一个字面值。
+// convID 是这些用例里本机第 n 条会话**落库的那个** conversation_id。生产上它是建档时
+// 铸的 uuidv7,库里存什么就是什么;这里按会话号造一个同样形态的合法值(后 12 位随会话号
+// 递增),让「同一条会话」在用例的多处写出同一个字面值。
 const testDesktopFingerprint devicefp.Carrier = "sha256:desktop"
 
 func convID(n int64) string {
-	return conversationid.Derive(conversationid.Namespace, string(testDesktopFingerprint), strconv.FormatInt(n, 10))
+	return fmt.Sprintf("018f4c1a-0000-7000-8000-%012x", n)
 }
 
 func agentForPeerSession() *agent_entity.Agent {

@@ -102,7 +102,7 @@ func (s *Publisher) ListPeerSessions(ctx context.Context, params wire.SessionLis
 		Keyword:         params.Keyword,
 		ConversationIDs: params.ConversationIDs,
 	}
-	// limit<=0 是协议里「不分页」那一档(老客户端不带 limit):照旧整份交出去。
+	// limit<=0 是协议里「不分页」那一档(显式空值):整份交出去。
 	pageSize := limit
 	if pageSize <= 0 {
 		pageSize = math.MaxInt

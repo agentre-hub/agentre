@@ -43,7 +43,7 @@ frontend/                      (React 19 + TS + Vite + Tailwind; wailsjs/ is wai
   packages/agentre-ui/         (@agentre-hub/agentre-ui —— the shared frontend layer, also consumed by agentre-server;
                                 design tokens + transcript renderer + data contract. See below and frontend.md)
   packages/agentre-wire/       (@agentre-hub/agentre-wire —— the wire protocol's TS side: Protobuf messages from pkg/wire/proto;
-                                legacy domain codecs + golden samples from remote/wire. See frontend.md)
+                                generated domain codecs + golden samples from remote/wire. See frontend.md)
 e2e/                           (independent hermetic Wails app/composition + one Playwright runner/config;
                                 formal agentre/agentred dependency graphs do not import it)
 ```
@@ -216,7 +216,7 @@ All desktop persistence is centralized in **AppDataDir**, which is `<platform co
 | Platform | AppDataDir (stable channel)                             |
 | ------- | ------------------------------------------------------- |
 | macOS   | `~/Library/Application Support/agentre/`                |
-| Windows | `%LOCALAPPDATA%\agentre\`                               |
+| Windows | `%APPDATA%\agentre\`                                    |
 | Linux   | `~/.config/agentre/`                                    |
 
 The channel is a build-time identity, not a run mode. `internal/pkg/paths` reads it from the linker flag `-X github.com/agentre-hub/agentre/internal/pkg/paths.buildChannel=<stable|beta|nightly|dev>`; a build without the flag is **Dev**, so a bare `wails dev` or `go run` lands in `agentre-dev/`, and only an explicit `stable` build touches `agentre/`. `make dev|build|run|install` (and `make agrctl`) take `CHANNEL=stable|beta|nightly|dev`, default `dev`, inject the flag into the app and its bundled `agrctl`, and fail before building on any other value. Beta and Nightly use `agentre-beta/` and `agentre-nightly/`. Any other flag value makes `paths.AppDataDir` fail with the bad value and the allowed values, so `bootstrap.Init` refuses to start instead of reading some channel's data. `AGENTRE_DATA_DIR` has highest precedence and only replaces the data directory; it changes no other part of the channel identity.

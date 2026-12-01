@@ -65,7 +65,7 @@ type remoteSession struct {
 	// 不在那条时间线上(RunAck 不带 seq,持久帧载荷里也没有轮次身份),少了它就分不出
 	// 补齐回放上来的一条终态帧到底是谁的。见 handleRunResultDone 与 turnStartFloor。
 	//
-	// 0 表示未知(没装重连端口 / 老 daemon / 这一次没读到),此时守卫退化成今天的行为。
+	// 0 表示未知(没装重连端口 / 这一次没读到),此时守卫退化成今天的行为。
 	// 发布进 r.sessions 之前赋值,之后不再改写;读方一律在 r.mu 下。
 	startSeq int64
 
@@ -141,8 +141,8 @@ type Runtime struct {
 	backoff      []time.Duration
 	cursorFlush  time.Duration
 
-	// connMu 只保护「当前这条连接」相关的三个字段:client / daemonFP / 能力探测
-	// 结果。它与 mu 分开,是因为重连期间要在不持有会话表锁的前提下换连接。
+	// connMu 只保护「当前这条连接」相关的三个字段:client / daemonFP / connGen。
+	// 它与 mu 分开,是因为重连期间要在不持有会话表锁的前提下换连接。
 	connMu   sync.Mutex
 	daemonFP devicefp.Carrier
 	// connGen 是「第几条连接」的代号,adoptConn 每换一条连接 +1。开轮位置的探测结果
@@ -584,7 +584,7 @@ func (r *Runtime) runDirect(ctx context.Context, req agentruntime.RunRequest) (<
 		return nil, nil, err
 	}
 	generationCtx, cancel := context.WithCancel(ctx)
-	// 开轮前读一眼帧高水位(顺带完成 R18 的能力探测),把这一轮钉在 seq 时间线上:
+	// 开轮前读一眼帧高水位,把这一轮钉在 seq 时间线上:
 	// 不比它新的终态帧都属于已经结束的轮次。见 turnStartFloor。
 	floor := r.turnStartFloor(ctx, req.SessionID)
 	sess := &remoteSession{
@@ -898,7 +898,7 @@ func (r *Runtime) handleEvent(ctx context.Context, params any) (any, error) {
 	if sess == nil {
 		// 带 seq 的事件必定来自认得补齐族的 daemon:它要么是重放上来的历史,要么是
 		// 一条本进程还没有轮次去接的实时通知(App 刚重启)。两种都是用户没见过的
-		// 转录内容,交给补齐轮落成一轮,而不是像老 daemon 那样丢掉。
+		// 转录内容,交给补齐轮落成一轮,不丢掉。
 		if frame.Seq > 0 && r.deliverToCatchUpTurn(ctx, sid, ev) {
 			return nil, nil
 		}

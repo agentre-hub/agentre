@@ -24,8 +24,9 @@ const (
 	defaultReclaimMaxBatches = 64
 	// 批间让出时间,让排队的写事务拿到锁。
 	defaultReclaimYield = 20 * time.Millisecond
-	// 空闲定时回收的间隔:低频兜底,主要覆盖升级后遗留的历史空闲页和未触发的删除。
-	// 到点时应用不空闲(Busy)就跳过,等下一次。
+	// 空闲定时回收的间隔:低频兜底,主要覆盖删除正忙时没触发成的那一次回收(空闲页
+	// 会一直留在文件里,直到某个触发或定时回收跑到)。到点时应用不空闲(Busy)就跳过,
+	// 等下一次。
 	defaultReclaimInterval = 15 * time.Minute
 )
 

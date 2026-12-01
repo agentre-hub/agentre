@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 import {
   FilePreviewPanel,
+  previewNeedsMonaco,
   type FilePreviewPanelProps,
 } from "./file-preview-panel";
 import type { MonacoNS } from "./monaco";
@@ -159,20 +160,39 @@ describe("FilePreviewPanel reveal target", () => {
     await within(view).findByText("title");
     expect(fakeMonaco.editor.create).not.toHaveBeenCalled();
   });
+});
 
-  it("Given the session tool-diff segment, when a reveal target is present, then it is ignored", async () => {
-    renderPanel({
-      activePath: "main.go",
-      sourceMode: "session",
-      revealTarget: { line: 12, nonce: 1 },
-    });
-
-    await panel();
-    expect(fakeMonaco.editor.create).not.toHaveBeenCalled();
+// 宿主拿它决定要不要下载几 MB 的 Monaco：答错一边是白下载，另一边是代码画不出来。
+describe("previewNeedsMonaco", () => {
+  it.each([
+    ["nothing is open", null, false],
+    ["an image is open", { path: "shots/logo.PNG" }, false],
+    ["a code file is open", { path: "src/main.go" }, true],
+    ["markdown is open", { path: "README.md" }, true],
+    ["an HTML file is open", { path: "index.html" }, true],
+  ])("Given %s, then it answers accordingly", (_name, tab, needed) => {
+    expect(previewNeedsMonaco(tab)).toBe(needed);
   });
 });
 
 describe("FilePreviewPanel", () => {
+  it("shows the loading state until the read settles, then the content", async () => {
+    let settle: (view: ReturnType<typeof textView>) => void = () => {};
+    readFile.mockReturnValue(
+      new Promise((resolve) => {
+        settle = resolve;
+      }),
+    );
+    renderPanel({ activePath: "src/main.go" });
+
+    const loading = await screen.findByText("Reading file…");
+    expect(fakeMonaco.editor.create).not.toHaveBeenCalled();
+
+    settle(textView("package main\n"));
+    await waitFor(() => expect(fakeMonaco.editor.create).toHaveBeenCalled());
+    expect(loading).not.toBeInTheDocument();
+  });
+
   it("renders nothing and reads nothing while no file is active", () => {
     const { container } = renderPanel({ tabs: [], activePath: null });
 
@@ -621,39 +641,6 @@ describe("FilePreviewPanel HTML", () => {
     await waitFor(() =>
       expect(lastEditor().revealLineInCenter).toHaveBeenCalledWith(5),
     );
-  });
-
-  it("Given an HTML file from the session entry, then only the tool diff shows and there are no segments", async () => {
-    renderPanel({ activePath: "out/report.html", sourceMode: "session" });
-
-    const view = await panel();
-    await within(view).findByText(
-      "No tool call in this session changed this file",
-    );
-    expect(within(view).queryByRole("button", { name: "Render" })).toBeNull();
-    expect(frame(view)).toBeNull();
-  });
-
-  it("Given an HTML file from the session entry and a host that can open files in the system, then the header still offers Open in browser", async () => {
-    const openPath = vi.fn().mockResolvedValue(undefined);
-    renderPanel({
-      activePath: "out/report.html",
-      sourceMode: "session",
-      ports: {
-        readFile: (p: string) => readFile(p),
-        gitFileContent: (p: string) => gitFileContent(p),
-        openPath,
-      },
-    });
-
-    const view = await panel();
-    await userEvent.click(
-      await within(view).findByRole("button", { name: "Open in browser" }),
-    );
-    expect(openPath).toHaveBeenCalledWith("out/report.html");
-    expect(
-      within(view).queryByRole("button", { name: "Re-render" }),
-    ).toBeNull();
   });
 });
 

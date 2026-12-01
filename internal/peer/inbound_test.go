@@ -5,9 +5,9 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -31,7 +31,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
-	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
 	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
@@ -737,11 +736,12 @@ func mustJSON(t *testing.T, value any) []byte {
 
 // convID 是**这台桌面端**为它本机第 n 条会话交出去的对话身份。
 //
-// 与生产的派生同输入同算法(本机设备指纹 + 本地会话 id):对端拿着它回来寻址时,
-// 桌面端要靠同一条派生把它翻回本地主键 —— 用一个随手编的 uuid,这些用例就只在
-// 测试自己的世界里成立。
+// 生产上这个值就存在 chat_sessions.conversation_id 那一列(建档时铸的 uuidv7);用例
+// 没有那张表,所以按会话号造一个同样形态的合法值,后 12 位随会话号递增(按 id 排序即
+// 按会话号排序,期望值照会话号写就成立)。对端拿着它回来寻址时,桌面端要靠被注入的
+// 那条翻译把它翻回本地主键。
 func convID(n int64) string {
-	return conversationid.Derive(conversationid.Namespace, "sha256:desktop", strconv.FormatInt(n, 10))
+	return fmt.Sprintf("018f4c1a-0000-7000-8000-%012x", n)
 }
 
 // TestInbound_GivenTheServerOpensTheReservedSignalChannel_WhenAFrameArrivesOnIt_ThenTheDesktopNeverAnswersOnThatChannel

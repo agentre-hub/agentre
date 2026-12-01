@@ -136,7 +136,7 @@ func (a *App) StopChatMessage(req *chat_svc.StopRequest) (*chat_svc.StopResponse
 
 // StopBackgroundTask 停掉某个后台任务 / 子 agent(run_in_background bash / subagent),
 // 而非中断整个 turn。走 CLI control_request{stop_task}。仅 claudecode 后端支持(按
-// capability 门控前端按钮);缺 task_id 的老会话返 ChatStopBgTaskUnknown。
+// capability 门控前端按钮);缺 task_id 时返 ChatStopBgTaskUnknown。
 func (a *App) StopBackgroundTask(req *chat_svc.StopBackgroundTaskRequest) (*chat_svc.StopBackgroundTaskResponse, error) {
 	return chat_svc.Chat().StopBackgroundTask(a.ctx, req)
 }

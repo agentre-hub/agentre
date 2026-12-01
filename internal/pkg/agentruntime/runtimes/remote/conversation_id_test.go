@@ -1,7 +1,7 @@
 package remote
 
 import (
-	"strconv"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,7 +15,7 @@ import (
 // chat_sessions.conversation_id 的翻译(见 chat_svc/remote_pool.go)。取值形态无所谓,
 // 只要是个合法且逐会话唯一的 uuid;用例断言的是**出线的就是注入进来的那一个**。
 func convOf(sid int64) string {
-	return conversationid.Derive(conversationid.Namespace, "", strconv.FormatInt(sid, 10))
+	return fmt.Sprintf("018f4c1a-0000-7000-8000-%012x", sid)
 }
 
 // Given 一条本进程从没登记过的会话号,When 问它的对话身份,Then 得到装配方交给它
@@ -65,8 +65,8 @@ func TestConversationID_GivenAMintedIdentity_ThenReportsItVerbatim(t *testing.T)
 	t.Cleanup(func() { _ = rt.Close() })
 
 	assert.Equal(t, minted, rt.conversationID(42))
-	assert.NotEqual(t, conversationid.Derive(conversationid.Namespace, "", "42"), minted,
-		"这个用例只有在铸出来的值与派生值不同的时候才证明了什么")
+	assert.NotEqual(t, convOf(42), minted,
+		"这个用例只有在铸出来的值与按会话号造出来的值不同的时候才证明了什么")
 	assert.Equal(t, int64(42), rt.localSessionID(minted), "反向也必须落回同一条会话")
 }
 

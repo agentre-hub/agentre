@@ -182,7 +182,7 @@ type SessionRepo interface {
 	//
 	// 取材是**有界**的(见 catchUpLimit):补齐会为每条会话装一个轮次消费方、加一份池
 	// 连接引用、开一条自主轮监视,所以它不能返回「历史上曾远端执行过的每一条」。界是
-	// 条数,不是时间 —— 一条本地停在 idle、远端却由后台任务续过轮的老会话,日志今天还
+	// 条数,不是时间 —— 一条本地停在 idle、远端却由后台任务续过轮的会话,日志今天还
 	// 在(agentred 不再回收),按时间挡掉它就是永远补不回来。落在界外的会话不会被补齐、
 	// 也不会被判定(一行都不碰),下次用户在它上面发消息时照常走 borrow → attach,该拉
 	// 的日志一条不少。
@@ -793,8 +793,9 @@ func (r *sessionRepo) UpdateExecDaemon(ctx context.Context, sessionID int64, dev
 }
 
 // cursorKeptFor 是改写执行设备时 event_cursor 的取值:换了一台 daemon 实例(含改回本机的空
-// 标识)就在同一条语句里归零 —— 老游标指的是老 daemon 实例上的位置,留着会被下次 LoadCursor
-// 当成对新 daemon 有效。SQL 的 SET 右值一律读改写前的行值,所以这里比的是老标识。
+// 标识)就在同一条语句里归零 —— 记下的游标指的是上一台 daemon 实例上的位置,留着会被下次
+// LoadCursor 当成对新 daemon 有效。SQL 的 SET 右值一律读改写前的行值,所以这里比的是改写
+// 前的标识。
 func cursorKeptFor(fingerprint devicefp.Carrier) clause.Expr {
 	return gorm.Expr("CASE WHEN exec_device_fingerprint = ? THEN event_cursor ELSE 0 END", fingerprint)
 }

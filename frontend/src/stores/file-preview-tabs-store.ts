@@ -14,10 +14,9 @@ import i18n from "@/i18n";
 export type FilePreviewSegment = "render" | "text" | "split";
 
 /**
- * 打开预览的行来自哪里：目录页 / 「未提交」档 / 「本次会话」档。首视图由它决定
- * （spec 决策 9）。
+ * 打开预览的行来自哪里：目录页 / 「未提交」档。首视图由它决定（spec 决策 9）。
  */
-export type PreviewSourceMode = "directory" | "git" | "session";
+export type PreviewSourceMode = "directory" | "git";
 
 /**
  * 一个预览标签。path 是会话级 relPath，也是标签在会话内的唯一键（同一文件至多一个
@@ -180,7 +179,6 @@ const VALID_PREVIEW_SEGMENTS: ReadonlySet<FilePreviewSegment> = new Set([
 const VALID_SOURCE_MODES: ReadonlySet<PreviewSourceMode> = new Set([
   "directory",
   "git",
-  "session",
 ]);
 
 // sanitizeTab 校验单个持久化标签：任一字段非法或缺失就返回 null，调用方据此丢弃它所在

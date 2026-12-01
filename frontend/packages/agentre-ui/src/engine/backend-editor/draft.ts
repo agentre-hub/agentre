@@ -134,12 +134,6 @@ export function referencedProviderKeys(draft: BackendDraft): string[] {
   return Array.from(keys);
 }
 
-export function providerLabel(key: string, providers: Provider[]): string {
-  const p = providers.find((item) => item.providerKey === key);
-  if (!p) return key;
-  return p.name;
-}
-
 export function openClawProbeErrorMessage(
   code: string,
   fallback: string,

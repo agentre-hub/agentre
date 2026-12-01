@@ -33,7 +33,7 @@ import (
 // DaemonSession 对应 daemon_sessions 的一行。主键 (ConversationID)。
 //
 // Title / AgentSyncID 是 R7 的新列:会话标题与所属 Agent 的账号级同步标识,每轮由调用
-// 方携带、幂等覆盖;老会话缺字段时保持空串。ProviderSessionID 是决策 8 的新列:daemon
+// 方携带、幂等覆盖;调用方没报时保持空串。ProviderSessionID 是决策 8 的新列:daemon
 // 每轮从 RunAck 路径收回并落库,续话不再需要调用方提供。
 type DaemonSession struct {
 	// ID 是这条对话在**本机**的数字主键,与全局标识 ConversationID 是两件事
@@ -60,7 +60,7 @@ type DaemonSession struct {
 	// 决策 12)。反推那条路要求 cwd 上行,而日活跃统计走的是一条不带任何路径的纯计数
 	// 通道 —— 项目因此必须在发起那一刻就记下来,而不是事后从路径猜。
 	//
-	// 空串 = 发起方没报(老会话,或那条会话本来就不属于任何项目),不是「未知待推导」。
+	// 空串 = 发起方没报(那条会话本来就不属于任何项目),不是「未知待推导」。
 	ProjectSyncID     string `gorm:"column:project_sync_id"`
 	ProviderSessionID string `gorm:"column:provider_session_id"`
 	// EngineProfileSyncID 是这条会话**建立时**钉住的账号级引擎配置(同步身份)。

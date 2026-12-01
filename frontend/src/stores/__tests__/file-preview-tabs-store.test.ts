@@ -64,11 +64,11 @@ describe("file-preview-tabs-store", () => {
   it("resets the segment when the temporary tab is replaced from another mode", () => {
     store().openPreview(7, "a.md", "directory");
     store().setPreviewSegment(7, "split");
-    store().openPreview(7, "b.md", "session");
+    store().openPreview(7, "b.md", "git");
 
     expect(tabAt(7, "b.md")).toMatchObject({
       segment: null,
-      sourceMode: "session",
+      sourceMode: "git",
     });
   });
 
@@ -87,7 +87,7 @@ describe("file-preview-tabs-store", () => {
   // "directory")与从侧栏点开同一个文件必须落在同一个标签——两个入口共用同一批
   // 标签、同一套临时/常驻语义(spec「两端的入口」「决策 9」),不是转录另开一份。
   it("reuses the tab a sidebar row already opened when the transcript opens the same relPath", () => {
-    store().openPreview(7, "src/foo.go", "session");
+    store().openPreview(7, "src/foo.go", "git");
 
     // 转录的 previewFile 分流复用同一个 store 动作,入口模式是 directory。
     store().openPreview(7, "src/foo.go", "directory");
@@ -382,7 +382,7 @@ describe("file-preview-tabs-store", () => {
   it("keeps tabs per session and persists them across a restart", async () => {
     store().openPreviewInNewTab(7, "a.md", "directory");
     store().openPreview(7, "b.go", "git");
-    store().openPreview(8, "c.md", "session");
+    store().openPreview(8, "c.md", "git");
 
     expect(paths(7)).toEqual(["a.md", "b.go"]);
     expect(paths(8)).toEqual(["c.md"]);

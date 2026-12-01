@@ -204,7 +204,7 @@ describe("chat-agents-store", () => {
     expect(useChatAgentsStore.getState().agents).toEqual([]);
   });
 
-  it("reload 后 agents[i].sessionIds 合并 sessions 与 attentionSessions, 避免运行中老会话被 reconcile 清掉", async () => {
+  it("reload 后 agents[i].sessionIds 合并 sessions 与 attentionSessions, 避免运行中的会话被 reconcile 清掉", async () => {
     listChatAgents.mockResolvedValueOnce({
       agents: [
         {

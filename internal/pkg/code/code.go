@@ -281,7 +281,7 @@ const (
 // Chat stop background task 17110~
 const (
 	ChatStopBgUnsupported = iota + 17110 // 当前后端不支持停止后台任务
-	ChatStopBgTaskUnknown                // 该后台任务缺少 CLI task_id（老会话）/ 已不在运行,无法停止
+	ChatStopBgTaskUnknown                // 该后台任务缺少 CLI task_id（没记下）/ 已不在运行,无法停止
 )
 
 // Chat 派发说明 17120~

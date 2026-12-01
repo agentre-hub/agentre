@@ -148,7 +148,7 @@ func TestCatchUpSessions_PeerOrigin_CarriedIntoRequests(t *testing.T) {
 		assert.Equal(t, convOf(peerSession), peerSid)
 		assert.Equal(t, convOf(ownSession), ownSid)
 		assert.Equal(t, devicefp.Initiator("peer-A"), peerFP, "%s 必须把对端 origin 原样带进请求", method)
-		assert.Empty(t, ownFP, "%s 对空 origin 的会话必须省略该字段(向后兼容)", method)
+		assert.Empty(t, ownFP, "%s 对空 origin 的会话必须省略该字段(空 origin = 自己对端)", method)
 	}
 }
 
@@ -183,7 +183,7 @@ func TestSessionSummaries_GivenTwoPeersOnTheSameDaemon_ThenNeitherConversationDi
 
 // Given 一条 agentred 回传的会话摘要带着它记下的思考力度,When 客户端解清单,Then 那一格
 // 原样落在 wire.SessionSummary 上 —— 浏览器端在列表与重开时显示的就是这一格(spec
-// 2026-09-01「跨宿主」)。老 agentred 不发这个字段,解出来是空串(= 跟随后端配置)。
+// 2026-09-01「跨宿主」)。字段没带时解出来是空串(= 跟随后端配置)。
 func TestSummaryFromProto_CarriesReasoningEffort(t *testing.T) {
 	got := summaryFromProto(&agentrewire.SessionSummary{
 		ConversationId:  "018f4c1a-0000-7000-8000-0000000000b0",
@@ -192,11 +192,11 @@ func TestSummaryFromProto_CarriesReasoningEffort(t *testing.T) {
 	})
 	assert.Equal(t, "xhigh", got.ReasoningEffort)
 
-	legacy := summaryFromProto(&agentrewire.SessionSummary{
+	withoutEffort := summaryFromProto(&agentrewire.SessionSummary{
 		ConversationId: "018f4c1a-0000-7000-8000-0000000000b1",
 		LifecycleState: wire.SessionLifecycleIdle,
 	})
-	assert.Empty(t, legacy.ReasoningEffort)
+	assert.Empty(t, withoutEffort.ReasoningEffort)
 }
 
 // Given 同上的清单,When 为自己那条会话跑补齐三步,Then attach / pull / pendingWaiters
@@ -343,7 +343,7 @@ func TestCatchUpSessions_StillRunningSession_KeepsTrackingForReconnect(t *testin
 // When 跑补齐,Then 只有真正落下内容的那条才发起 attach + pull。
 //
 // 清单交回的 SessionSummary 在此之前被整个丢掉。它的用处正是这个:重启后本地可能有
-// 几十条老会话记着同一台 daemon,逐条 attach + pull 是几十次白跑的往返,而清单一次
+// 几十条会话记着同一台 daemon,逐条 attach + pull 是几十次白跑的往返,而清单一次
 // 就把「谁落下了内容」问清楚了;不在清单里的那条更是连 attach 都不该发 —— 它要么
 // 已被 daemon 的重启清扫掉,要么压根属于别的对端。
 func TestCatchUpSessions_SessionListDecidesWhoNeedsPulling(t *testing.T) {

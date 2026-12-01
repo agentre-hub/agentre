@@ -56,8 +56,8 @@ func (s *chatImportSvc) ListCandidates(ctx context.Context, req *ListCandidatesR
 			// 日志与 issue 一起只记一次,且只记后端、设备与失败原因 ——
 			// 不记转录内容(spec「隐私」)。
 			if status, isDevice := deviceScanStatus(scanErr); isDevice {
-				// 设备级的一句话只说一遍:整台设备拨不通 / daemon 太旧时,三个
-				// 后端会给出同一个答案,按后端重复三遍只是噪声。
+				// 设备级的一句话只说一遍:整台设备拨不通时,三个后端会给出同一个答案,
+				// 按后端重复三遍只是噪声。
 				if !deviceIssue {
 					logger.Ctx(ctx).Warn("chat_import_svc.ListCandidates: device cannot answer",
 						zap.Int64("deviceId", req.DeviceID), zap.String("status", status), zap.Error(scanErr))

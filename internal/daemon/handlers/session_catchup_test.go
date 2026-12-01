@@ -246,7 +246,7 @@ func TestSessionCatchup_List_AccountWide_ComputesLatestSeqsOnlyForThePage(t *tes
 
 // TestSessionCatchup_List_ReturnsTitleAgentSyncIDAndProviderSessionID 覆盖 R7 + 决策 8
 // 的回传:daemon 落库的标题、Agent 同步标识与 provider_session_id 随 session.list 回到
-// 客户端;老会话缺这些字段时如实留空(空串,不猜、不填占位名)。
+// 客户端;字段没报时如实留空(空串,不猜、不填占位名)。
 func TestSessionCatchup_List_ReturnsTitleAgentSyncIDAndProviderSessionID(t *testing.T) {
 	ctx, sessions, durable, h := setupCatchupTest(t, bareRT{})
 	sessions.EXPECT().List(gomock.Any(), devicefp.Initiator(""), handlers.SessionListFilter{}, 0, 0).Return([]handlers.SessionRecord{
@@ -256,7 +256,7 @@ func TestSessionCatchup_List_ReturnsTitleAgentSyncIDAndProviderSessionID(t *test
 			AgentSyncID:       "01HXsync000000000000000000",
 			ProviderSessionID: "claude-abc123",
 		},
-		// 老会话:这三个字段从没落过库,如实留空。
+		// 这三个字段从没落过库:如实留空。
 		{PeerSessionID: convID(2), AgentID: 8, Cwd: "/other", BackendType: "codex", LifecycleState: wire.SessionLifecycleIdle},
 	}, nil)
 	durable.EXPECT().LatestSeqs(gomock.Any(), gomock.Any()).Return(nil, nil)
@@ -269,9 +269,9 @@ func TestSessionCatchup_List_ReturnsTitleAgentSyncIDAndProviderSessionID(t *test
 	assert.Equal(t, "01HXsync000000000000000000", got.Sessions[0].AgentSyncId)
 	assert.Equal(t, "claude-abc123", got.Sessions[0].ProviderSessionId)
 
-	assert.Empty(t, got.Sessions[1].Title, "老会话缺标题时 session.list 如实留空")
-	assert.Empty(t, got.Sessions[1].AgentSyncId, "老会话缺 Agent 同步标识时 session.list 如实留空")
-	assert.Empty(t, got.Sessions[1].ProviderSessionId, "老会话缺 provider_session_id 时 session.list 如实留空")
+	assert.Empty(t, got.Sessions[1].Title, "没报标题时 session.list 如实留空")
+	assert.Empty(t, got.Sessions[1].AgentSyncId, "没报 Agent 同步标识时 session.list 如实留空")
+	assert.Empty(t, got.Sessions[1].ProviderSessionId, "没报 provider_session_id 时 session.list 如实留空")
 }
 
 // TestSessionCatchup_List_ReportsLastActivity 覆盖 R5 的「最后活动时间」:会话行的
@@ -282,7 +282,7 @@ func TestSessionCatchup_List_ReportsLastActivity(t *testing.T) {
 	sessions.EXPECT().List(gomock.Any(), devicefp.Initiator(""), handlers.SessionListFilter{}, 0, 0).Return([]handlers.SessionRecord{
 		{PeerSessionID: convID(1), BackendType: "claudecode", LifecycleState: wire.SessionLifecycleRunning,
 			LastMessageAt: 1754800000000},
-		// 老会话:daemon 没记过活动时间,如实留 0,由客户端表达为「未知」而不是猜一个。
+		// daemon 没记过活动时间:如实留 0,由客户端表达为「未知」而不是猜一个。
 		{PeerSessionID: convID(2), BackendType: "codex", LifecycleState: wire.SessionLifecycleIdle},
 	}, nil)
 	durable.EXPECT().LatestSeqs(gomock.Any(), gomock.Any()).Return(nil, nil)
@@ -393,7 +393,7 @@ func TestSessionCatchup_List_ContinuesFromTheCursor(t *testing.T) {
 	assert.Empty(t, got.Cursor, "最后一页不该再给游标")
 }
 
-// TestSessionCatchup_List_UnpagedStillAnswersEverything 覆盖老客户端那一档:不带
+// TestSessionCatchup_List_UnpagedStillAnswersEverything 覆盖不分页那一档:不带
 // limit 的调用照旧拿整份,总数就是这一份的条数,且**不多发一次 COUNT** —— 整份已经
 // 在手里,再数一遍库是白读。
 func TestSessionCatchup_List_UnpagedStillAnswersEverything(t *testing.T) {
@@ -777,7 +777,7 @@ func TestSessionCatchup_Attach_InterruptedSession_CannotBeResumed(t *testing.T) 
 // provider 非空 + model 空 = 供应商默认,两者非空 = 固定模型),与桌面端 chat_sessions
 // 的那两列逐字同义。
 //
-// 老会话这两格本来就是空的 —— 空在契约里**有含义**(跟随绑定)。
+// 这两格本来就是空的 —— 空在契约里**有含义**(跟随绑定)。
 func TestSessionCatchup_List_ReportsSessionModelTarget(t *testing.T) {
 	ctx, sessions, durable, h := setupCatchupTest(t, bareRT{})
 	sessions.EXPECT().List(gomock.Any(), devicefp.Initiator(""), handlers.SessionListFilter{}, 0, 0).Return([]handlers.SessionRecord{
@@ -812,7 +812,7 @@ func TestSessionCatchup_List_ReportsSessionModelTarget(t *testing.T) {
 // 行任何路径的纯计数通道,反推那条路在那里用不了。项目因此在发起时就落了库,这里
 // 守它确实回得去 —— 落了库却不回传,等于没落。
 //
-// 老会话没落过这一列,如实留空:空 = 发起方没报,不是「未知待推导」。
+// 没落过这一列时如实留空:空 = 发起方没报,不是「未知待推导」。
 func TestSessionCatchup_List_ReturnsProjectSyncID(t *testing.T) {
 	ctx, sessions, durable, h := setupCatchupTest(t, bareRT{})
 	sessions.EXPECT().List(gomock.Any(), devicefp.Initiator(""), handlers.SessionListFilter{}, 0, 0).Return([]handlers.SessionRecord{
@@ -829,7 +829,7 @@ func TestSessionCatchup_List_ReturnsProjectSyncID(t *testing.T) {
 	require.Len(t, got.Sessions, 2)
 
 	assert.Equal(t, "01HXproj00000000000000000", got.Sessions[0].ProjectSyncId)
-	assert.Empty(t, got.Sessions[1].ProjectSyncId, "老会话缺项目标识时如实留空")
+	assert.Empty(t, got.Sessions[1].ProjectSyncId, "没报项目标识时如实留空")
 }
 
 // ── 清单的关键词收窄 ────────────────────────────────────────────────────────

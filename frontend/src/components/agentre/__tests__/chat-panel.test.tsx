@@ -1861,10 +1861,10 @@ describe("ChatPanel · local command scope and execution", () => {
     expect(appMocks.EnsureChatSession).not.toHaveBeenCalled();
   });
 
-  it("Given a running legacy card has no runtime controller, When Stop is clicked, Then the missing authority is reported without issuing an unowned duplicate close", async () => {
+  it("Given a running card this panel has no controller for, When Stop is clicked, Then the missing authority is reported without issuing an unowned duplicate close", async () => {
     resetStore();
     mockSessionStore.session = makeSession({ id: 42 });
-    const terminalId = "legacy-running-terminal";
+    const terminalId = "unowned-running-terminal";
     useLocalCommandsStore.getState().start({
       id: terminalId,
       sessionId: 42,

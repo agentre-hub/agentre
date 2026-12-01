@@ -119,9 +119,8 @@ func TestToChatMessage_ToolCwdSurvivesSaveAndReload(t *testing.T) {
 	}, got)
 }
 
-// Given 本轮之前落库、没有目录记录的旧消息;When 重新加载;Then 工具卡的 Cwd 为空,
-// 投影与今天逐卡相同。
-func TestToChatMessage_OldMessageWithoutToolCwdHasEmptyCwd(t *testing.T) {
+// Given 落库的块没有目录记录;When 重新加载;Then 工具卡的 Cwd 为空,投影逐卡相同。
+func TestToChatMessage_MessageWithoutToolCwdHasEmptyCwd(t *testing.T) {
 	m := &chat_entity.Message{ID: 1, SessionID: 9, Role: "assistant", BlocksJSON: `[` +
 		`{"type":"tool_use","data":{"id":"t1","name":"Bash","input":{"command":"ls"}}},` +
 		`{"type":"tool_result","data":{"tool_use_id":"t1","content":[{"type":"text","data":{"text":"ok"}}]}}]`}

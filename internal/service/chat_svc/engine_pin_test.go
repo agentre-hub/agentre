@@ -31,7 +31,7 @@ import (
 
 // 本文件锁住 spec 2026-11-25 决策 10「会话钉住」：第一轮按派发方案钉住设备与引擎配置（含
 // 手动指定的设备与「这次改用」的配置），两者一次写入（写不成时的行为见 session_pin_test.go）；
-// 已钉住的会话（含迁移前钉在某台设备某一档上的老会话）续轮不再派发；无处可跑时带上每台设备的
+// 已钉住的会话续轮不再派发；无处可跑时带上每台设备的
 // 原因、不发出。
 
 // fakeDispatch 只答 Plan，记下收到的请求；碰到别的方法当场 panic。
@@ -306,13 +306,13 @@ func TestSend_GivenNewSessionWithNoEligibleDevice_ThenFailsBeforeCreatingTheSess
 
 // ── 已钉住的会话续轮 ────────────────────────────────────────────────────────
 
-// Given 迁移前钉在设备 D 上 backend X 的会话（迁移把 X 换成它所在组的引擎配置，设备列不动），
-// When 续轮，Then 不派发、不写库，仍在 D 上，用 X 那份模型 / 力度 / 权限设置；远端一轮的
+// Given 已钉在设备 D 上引擎配置 31 的会话（Agent 自己绑的是另一份），When 续轮，
+// Then 不派发、不写库，仍在 D 上，用 31 那份模型 / 力度 / 权限设置；远端一轮的
 // RunRequest 也带上这份引擎配置。
-func TestResolveAgentBackend_GivenMigratedSessionPinnedOnDeviceD_ThenResumesOnDWithSameSettings(t *testing.T) {
+func TestResolveAgentBackend_GivenSessionPinnedOnDeviceD_ThenResumesOnDWithSameSettings(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	deviceD := testDeviceFingerprint(7)
-	migrated := &agent_backend_entity.EngineProfile{
+	pinned := &agent_backend_entity.EngineProfile{
 		ID: 31, Type: string(agent_backend_entity.TypeClaudeCode), Name: "Claude on D",
 		LLMModelKey: "model-x", ReasoningEffort: "max", DefaultPermissionMode: "acceptEdits", DefaultModel: "opus",
 		Status: consts.ACTIVE,
@@ -322,7 +322,7 @@ func TestResolveAgentBackend_GivenMigratedSessionPinnedOnDeviceD_ThenResumesOnDW
 		ExecDeviceFingerprint: deviceD, ProviderSessionID: "claude-session-1", PermissionMode: "acceptEdits",
 	}
 	m.agent.EXPECT().Find(ctx, int64(401)).Return(&agent_entity.Agent{ID: 401, EngineProfileID: 99}, nil)
-	m.profiles.EXPECT().FindAnyStatus(ctx, int64(31)).Return(migrated, nil)
+	m.profiles.EXPECT().FindAnyStatus(ctx, int64(31)).Return(pinned, nil)
 
 	_, be, _, err := svc.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	require.NoError(t, err)

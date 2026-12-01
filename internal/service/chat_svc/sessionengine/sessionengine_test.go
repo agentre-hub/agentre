@@ -58,9 +58,9 @@ func requireCode(t *testing.T, err error, want int) {
 	assert.Equal(t, want, httpErr.Code)
 }
 
-// Given 迁移前钉在设备 D 上 backend X 的会话（迁移把 X 换成它所在组的引擎配置，设备列不动），
-// When 续接，Then 仍在 D 上、用同一份模型 / 力度 / 权限设置跑。
-func TestPinned_GivenMigratedSessionOnDeviceD_ThenResumesOnDWithSameSettings(t *testing.T) {
+// Given 已钉在设备 D 上引擎配置 31 的会话，When 续接，Then 仍在 D 上、用同一份
+// 模型 / 力度 / 权限设置跑。
+func TestPinned_GivenSessionPinnedOnDeviceD_ThenResumesOnDWithSameSettings(t *testing.T) {
 	r := setup(t)
 	ctx := context.Background()
 	sess := &chat_entity.Session{ID: 7, EngineProfileID: 31, ExecDeviceID: 4, ExecDeviceFingerprint: deviceD}

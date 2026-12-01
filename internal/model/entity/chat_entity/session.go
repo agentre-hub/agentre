@@ -35,9 +35,8 @@ const SessionPurposeSubagent = "subagent_call"
 type Session struct {
 	ID int64 `gorm:"column:id;primaryKey;autoIncrement"`
 	// ConversationID 是这条对话的**全局身份**(uuid 字符串):同一条对话在桌面端、
-	// agentred 与 server 三套库以及线格式上都用这一个值指称。新对话在建档那一刻由
-	// chat_repo.Session().Create 铸 UUIDv7,存量行由迁移按 UUIDv5 确定性回填
-	// (spec 2026-08-31 决策 1/2)。
+	// agentred 与 server 三套库以及线格式上都用这一个值指称。它在建档那一刻由
+	// chat_repo.Session().Create 铸成 UUIDv7(spec 2026-08-31 决策 1/2)。
 	//
 	// 它与 ID 是两件事,不合并(决策 12):ID 是被 chat_messages 等表引用的本地主键,
 	// 只在本进程/本库内有意义;桌面端因此永久存在一层「conversation_id ↔ 本地主键」
@@ -137,8 +136,8 @@ type Session struct {
 	EngineProfileID int64 `gorm:"column:engine_profile_id;type:bigint;not null;default:0"`
 	// MemorySnapshot 是会话首个回合取下的记忆段落(spec 2026-11-11 决策 11),此后每个
 	// 回合原样接在 agent 提示词之后 —— 回退、重新生成、编辑重发、进程与应用重启都不重取。
-	// 空串 + MemorySnapshotTaken = 这条会话不带记忆(开关为关、后端不支持、设备太旧,
-	// 或升级前就已开始)。两列只由 chat_repo.SaveMemorySnapshot 写一次,不在整行回写
+	// 空串 + MemorySnapshotTaken = 这条会话不带记忆(开关为关、后端不报 CapMemory)。
+	// 两列只由 chat_repo.SaveMemorySnapshot 写一次,不在整行回写
 	// 的白名单里;只存本机,不同步(决策 15)。
 	MemorySnapshot      string `gorm:"column:memory_snapshot;type:text;not null;default:''"`
 	MemorySnapshotTaken bool   `gorm:"column:memory_snapshot_taken;type:boolean;not null;default:0"`
