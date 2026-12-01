@@ -2,6 +2,7 @@ package piagent
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"strings"
@@ -163,19 +164,21 @@ func TestPrepareRun_GivenSessionReleasedWhilePreparing_ThenThePreparedStreamIsCl
 	assert.True(t, turn.closed.Load(), "释放时还没登记的流没有人收")
 }
 
-// hookedIDSession 在开轮的固定位置插进一次动作:PrepareRun 第 1 次读 ID 在「从池里取出会话、
-// 还没标成在用」之间,第 2 次在「已标成在用、还没登记」之间。
+// hookedIDSession 在开轮的固定位置插进一次动作:复用会话时,PrepareRun 第 1 次读 ID 在刚从
+// 池里取出它之后,第 2 次在登记之前。
 type hookedIDSession struct {
 	fakeSession
 	calls    int
 	at       int
 	hook     func()
 	switches int
+	// switchErr 非 nil 时模型切换失败。
+	switchErr error
 }
 
 func (s *hookedIDSession) SetModel(_ context.Context, value string) (string, error) {
 	s.switches++
-	return value, nil
+	return value, s.switchErr
 }
 
 func (s *hookedIDSession) ID() string {
@@ -192,8 +195,8 @@ func (s *hookedIDSession) ID() string {
 func (s *hookedIDSession) arm(at int, hook func()) { s.calls, s.at, s.hook = 0, at, hook }
 
 const (
-	beforeMarkActive = 1
-	beforeRegister   = 2
+	afterTaking    = 1
+	beforeRegister = 2
 )
 
 type ownershipFixture struct {
@@ -232,32 +235,58 @@ func drain(events <-chan agentruntime.Event) {
 	}
 }
 
-// Given 会话闲置在池里、还挂着一次模型切换, When 下一轮刚取出它、还没标成在用,闲置清扫就把它
-// 收掉, Then 这一轮换一个新会话跑:切换不发给它,也不跑在一个已经出池、正在关闭的会话上。
-func TestRun_GivenIdleSweepBetweenTakingAndClaiming_ThenTheTurnRunsOnAPooledSession(t *testing.T) {
+// Given 会话闲置在池里、还挂着一次模型切换, When 下一轮刚取出它就来了一次闲置清扫, Then 清扫
+// 不碰它,这一轮(连同切换)就跑在它上面。
+func TestRun_GivenIdleSweepRightAfterTaking_ThenTheTurnKeepsTheSession(t *testing.T) {
 	f := newOwnershipFixture(t)
 	drain(f.run(t))
 	require.Equal(t, 1, f.pool.IdleLen())
-	swept := 0
-	f.created[0].arm(beforeMarkActive, func() { swept = f.pool.PruneIdleOlderThan(0) })
+	swept := -1
+	f.created[0].arm(afterTaking, func() { swept = f.pool.PruneIdleOlderThan(0) })
 	f.req.CLIModelMode, f.req.CLIModel = agentruntime.CLIModelModeFixed, "zhipu/glm-5.4"
 
 	prepared, err := f.r.PrepareRun(context.Background(), f.req)
 	require.NoError(t, err)
-	require.Equal(t, 1, swept)
 
-	require.Len(t, f.created, 2, "被清扫的会话不能再用,要另开一个")
-	assert.Same(t, f.created[1], prepared.(*preparedRun).sess)
-	assert.Zero(t, f.created[0].switches, "模型切换发给了正在关闭的会话")
-	assert.Equal(t, 1, f.pool.Len(), "在飞那一轮的会话必须在池里")
+	assert.Zero(t, swept, "正要开轮的会话被闲置清扫关掉了")
+	require.Len(t, f.created, 1)
+	assert.Same(t, f.created[0], prepared.(*preparedRun).sess)
+	assert.Equal(t, 1, f.created[0].switches)
 	require.NoError(t, prepared.Close(context.Background()))
 	assert.False(t, f.r.turnInFlight(f.req.SessionID))
+}
+
+// Given 取出会话后模型切换失败, When 这一轮没能开始, Then 会话还给池;但上一代还在飞时会话
+// 归它用,不能被这次失败标成闲置。
+func TestPrepareRun_WhenTheModelSwitchFails_ThenOnlyAnUnownedSessionIsReturned(t *testing.T) {
+	for name, inFlight := range map[string]bool{"no turn in flight": false, "older turn in flight": true} {
+		t.Run(name, func(t *testing.T) {
+			f := newOwnershipFixture(t)
+			if inFlight {
+				_, err := f.r.PrepareRun(context.Background(), f.req)
+				require.NoError(t, err)
+			} else {
+				drain(f.run(t))
+			}
+			f.created[0].switchErr = errors.New("model not found")
+			f.req.CLIModelMode, f.req.CLIModel = agentruntime.CLIModelModeFixed, "bad"
+
+			_, err := f.r.PrepareRun(context.Background(), f.req)
+
+			require.ErrorContains(t, err, "model not found")
+			want := 1
+			if inFlight {
+				want = 0
+			}
+			assert.Equal(t, want, f.pool.IdleLen())
+		})
+	}
 }
 
 // Given 上一代还登记着, When 新一代已经取出同一个会话、还没登记,上一代才收尾, Then 新一代
 // 换一个新会话,不能拿着上一代刚关掉的那个。
 func TestPrepareRun_GivenOlderGenerationClosesBeforeRegistration_ThenTheNewerOneTakesAnotherSession(t *testing.T) {
-	for name, at := range map[string]int{"before mark active": beforeMarkActive, "before register": beforeRegister} {
+	for name, at := range map[string]int{"after taking": afterTaking, "before register": beforeRegister} {
 		t.Run(name, func(t *testing.T) {
 			f := newOwnershipFixture(t)
 			stale, err := f.r.PrepareRun(context.Background(), f.req)

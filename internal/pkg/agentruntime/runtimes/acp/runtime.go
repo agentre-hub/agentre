@@ -367,8 +367,8 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 		if v, ok := r.cache.GetWithIdentity(key, identity); ok {
 			s := v.(*agentSession)
 			if !s.dead() {
-				r.cache.MarkActive(key)
 				if err := s.ensureACPSession(ctx, req, spec.cwd); err != nil {
+					r.finishTurnBookkeeping(req.SessionID)
 					return nil, err
 				}
 				return s, nil
@@ -384,7 +384,6 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 	if req.SessionID > 0 {
 		s.attachPool(r.cache, key)
 		r.cache.PutWithIdentity(key, identity, s)
-		r.cache.MarkActive(key)
 	}
 	if err := s.ensureACPSession(ctx, req, spec.cwd); err != nil {
 		if req.SessionID > 0 {

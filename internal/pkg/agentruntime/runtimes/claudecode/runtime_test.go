@@ -1504,7 +1504,7 @@ func TestRun_WebInitiatedFreeSessionWithSystemAgentResolvesCwd(t *testing.T) {
 }
 
 // TestAutonomousTurns_GivenTurnInFlight_WhenIdleSweeperRuns_ThenSessionIsNotReleased
-// 钉死 sess-3244:CLI 自主跑的那一轮不经过 acquireSession,池里没人替它 MarkActive
+// 钉死 sess-3244:CLI 自主跑的那一轮不经过 acquireSession,池里没人替它标成在用
 // —— 条目整轮都停在上一个用户轮结束时标下的 idle,idleFor 接着涨。生产里自主轮跑到
 // 第 15 分钟时被空闲清扫关掉 stdin:子进程照常跑完(拿到测试结果、提交了代码),
 // 宿主却从此一帧都收不到,界面永远停在最后一个没有 tool_result 的 tool_use,而且

@@ -83,7 +83,6 @@ func TestCLISessionPool_PrunesOnlyIdleSessions(t *testing.T) {
 		waiting := newFakeSession("waiting")
 
 		p.Put("claudecode:active", active)
-		p.MarkActive("claudecode:active")
 		p.Put("codex:waiting", waiting)
 		p.MarkWaiting("codex:waiting")
 
@@ -101,7 +100,6 @@ func TestCLISessionPool_PrunesOnlyIdleSessions(t *testing.T) {
 		newIdle := newFakeSession("new-idle")
 
 		p.Put("claudecode:active", active)
-		p.MarkActive("claudecode:active")
 		p.Put("codex:old-idle", oldIdle)
 		p.MarkIdle("codex:old-idle")
 		p.Put("codex:new-idle", newIdle)
@@ -383,7 +381,7 @@ func (b *busyFakeSession) Busy() bool { return b.busy.Load() }
 // Given 一条状态为 idle、闲置时刻早已过期,但自报正忙的会话(带外轮在飞),
 // When 按时间清扫跑过, Then 它一个都不能动。
 //
-// 钉死 sess-3244:自主续轮不走 acquireSession,池里没人替它 MarkActive,条目整轮
+// 钉死 sess-3244:自主续轮不走 acquireSession,池里没人替它标成在用,条目整轮
 // 都是 idle 且 idleFor 从上一个用户轮结束时刻接着涨。15 分钟到点时清扫把 stdin 关了,
 // 子进程继续跑完(甚至提交了代码),但宿主再也收不到一帧 —— 界面永远停在最后一个
 // 没有 tool_result 的 tool_use,还不报错。
@@ -540,4 +538,95 @@ func TestGetWithIdentity_GivenEvictedEntry_WhenKeyIsReused_ThenTheOldIdentityIsG
 
 	assert.False(t, ok, "老身份不该在条目被淘汰后继续替新条目背书")
 	third.WaitClosed(t)
+}
+
+// Given 一条闲置的会话, When 一轮把它取出来, Then 取出的那一刻它就算在用。
+//
+// 取出与标记分两步时,中间有一格:claudecode 甚至会在这一格里等 CLI 切换模型(最长 5 秒),
+// 这期间别的会话归还(数量上限)或闲置清扫都能把这一轮手上的会话关掉。
+func TestGetWithIdentity_GivenIdleEntry_WhenTaken_ThenItIsInUseAtOnce(t *testing.T) {
+	p := NewCLISessionPool(1)
+	s := newFakeSession("taken")
+	p.PutWithIdentity("claudecode:1", "model-a", s)
+	p.MarkIdle("claudecode:1")
+
+	_, ok := p.GetWithIdentity("claudecode:1", "model-a")
+
+	require.True(t, ok)
+	assert.Zero(t, p.PruneIdleOlderThan(0), "取出来的会话被闲置清扫关掉了")
+	info := p.Snapshot()
+	require.Len(t, info, 1)
+	assert.Equal(t, CLISessionActive, info[0].State)
+	assert.True(t, info[0].IdleSince.IsZero())
+}
+
+// Given 调用方手上的会话, When 它要继续占用, Then 只有池里那条仍是它才占得到;别人的条目
+// 状态不变,否则那一条再也没人标回闲置。
+func TestClaim_GivenPooledEntry_WhenClaiming_ThenOnlyTheSameSessionIsMarkedActive(t *testing.T) {
+	p := NewCLISessionPool(8)
+	mine, other := newFakeSession("mine"), newFakeSession("other")
+	assert.False(t, p.Claim("piagent:1", mine), "已经出池的会话不能再占用")
+
+	p.Put("piagent:1", other)
+	p.MarkIdle("piagent:1")
+	assert.False(t, p.Claim("piagent:1", mine))
+	assert.Equal(t, 1, p.IdleLen(), "别人的会话被标成了在用")
+
+	assert.True(t, p.Claim("piagent:1", other))
+	assert.Zero(t, p.IdleLen())
+	assert.Zero(t, p.PruneIdleOlderThan(0))
+}
+
+// Given 一条会话在等用户回答, When 回答送达, Then 它回到等待之前的状态;不在等待中的会话
+// 不受影响。迟到或重复的回答、轮外(CLI 自己续的一轮)的回答都没有人会再把它标回闲置,
+// 一律标成在用的话它就永远收不掉。
+func TestMarkAnswered_WhenAnAnswerArrives_ThenOnlyAWaitingEntryReturnsToItsPreviousState(t *testing.T) {
+	const key = "claudecode:1"
+	for _, tc := range []struct {
+		name  string
+		setup func(*CLISessionPool)
+		want  CLISessionState
+	}{
+		{"late answer on an idle session", func(p *CLISessionPool) { p.MarkIdle(key) }, CLISessionIdle},
+		{"in a turn", func(p *CLISessionPool) { p.MarkWaiting(key) }, CLISessionActive},
+		{"outside a turn", func(p *CLISessionPool) { p.MarkIdle(key); p.MarkWaiting(key) }, CLISessionIdle},
+		{"second request while waiting outside a turn", func(p *CLISessionPool) { p.MarkIdle(key); p.MarkWaiting(key); p.MarkWaiting(key) }, CLISessionIdle},
+		{"a new turn took it while it was waiting", func(p *CLISessionPool) {
+			p.MarkIdle(key)
+			p.MarkWaiting(key)
+			_, ok := p.GetWithIdentity(key, "id")
+			require.True(t, ok)
+		}, CLISessionActive},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := NewCLISessionPool(8)
+			p.PutWithIdentity(key, "id", newFakeSession("s"))
+			tc.setup(p)
+
+			p.MarkAnswered(key)
+
+			info := p.Snapshot()
+			require.Len(t, info, 1)
+			assert.Equal(t, tc.want, info[0].State)
+			assert.Equal(t, tc.want == CLISessionIdle, !info[0].IdleSince.IsZero())
+		})
+	}
+	NewCLISessionPool(8).MarkAnswered("missing") // 不存在则 no-op
+}
+
+// Given 闲置条数已到上限, When 一条轮外等待中的会话因回答而回到闲置, Then 上限照样生效。
+func TestMarkAnswered_GivenTheIdleCapIsReached_WhenAnEntryReturnsToIdle_ThenTheOldestIdleIsEvicted(t *testing.T) {
+	p := NewCLISessionPool(1)
+	waiting, idle := newFakeSession("waiting"), newFakeSession("idle")
+	p.Put("claudecode:1", waiting)
+	p.MarkIdle("claudecode:1")
+	p.MarkWaiting("claudecode:1")
+	p.Put("codex:2", idle)
+	p.MarkIdle("codex:2")
+
+	p.MarkAnswered("claudecode:1")
+
+	require.Equal(t, 1, p.Len())
+	idle.WaitClosed(t)
+	assert.False(t, waiting.IsClosed())
 }

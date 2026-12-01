@@ -580,13 +580,14 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 				cur.modelMu.Lock()
 				cur.modelState.Error = err.Error()
 				cur.modelMu.Unlock()
+				// 这一轮没能开始:会话(连同 inTurn 标记)还回去。
+				r.markIdle(req.SessionID)
 				return nil, "", err
 			}
 		}
 		// 复用现有 CLI 子进程:不重新 spawn,因此本轮没有新的 --permission-mode
 		// 下发。回吐当前缓存的 mode 让 chat_svc 写库幂等(值不变即 noop)。
 		cur.inTurn.Store(true)
-		r.cache.MarkActive(key)
 		return cur, cur.permissionModeSnapshot(), nil
 	}
 
@@ -676,7 +677,6 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 	}
 	if req.SessionID > 0 {
 		r.cache.PutWithIdentity(key, identity, cur)
-		r.cache.MarkActive(key)
 	}
 	cur.inTurn.Store(true)
 	return cur, resolvedLaunchMode, nil

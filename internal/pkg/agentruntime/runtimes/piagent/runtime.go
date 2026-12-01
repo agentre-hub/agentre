@@ -169,7 +169,7 @@ func (r *Runtime) acquireSession(req agentruntime.RunRequest, env map[string]str
 			// 会话被换到了另一条原生 session(重生 / 外部改绑):池里那个进程是用
 			// --session 钉在旧的那条上的,复用它等于往错的会话里写。
 			r.pool.Remove(key)
-		} else if r.claimPooled(key, sess) {
+		} else {
 			return sess, key, nil
 		}
 	}
@@ -178,16 +178,17 @@ func (r *Runtime) acquireSession(req agentruntime.RunRequest, env map[string]str
 		return nil, "", err
 	}
 	r.pool.PutWithIdentity(key, identity, sess)
-	r.pool.MarkActive(key)
 	return sess, key, nil
 }
 
-// claimPooled 把会话标成在用,并确认池里那一条仍是它:从取出到标记之间,它可能已经被闲置
-// 清扫或上一代的收尾摘走、正在关闭。返回 false 时调用方另取一个。
-func (r *Runtime) claimPooled(key string, sess sessionHandle) bool {
-	r.pool.MarkActive(key)
-	v, ok := r.pool.Get(key)
-	return ok && v == sess
+// returnUnstarted 归还一条取出后没能开轮的会话;上一代还登记着时会话归它用,不动。判断与
+// 归还在同一把锁里,见 registerPrepared。
+func (r *Runtime) returnUnstarted(sessionID int64, poolKey string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if poolKey != "" && r.prepared[sessionID] == nil {
+		r.pool.MarkIdle(poolKey)
+	}
 }
 
 func (r *Runtime) Capabilities() capability.Capabilities {
@@ -268,9 +269,7 @@ func (r *Runtime) PrepareRun(ctx context.Context, req agentruntime.RunRequest) (
 		if err := r.applyPendingCLIModel(ctx, req, sess); err != nil {
 			// 进程本身没坏(还在旧模型上),留在池里;这一轮不开始。
 			r.modelFailures.Store(req.SessionID, err.Error())
-			if poolKey != "" {
-				r.pool.MarkIdle(poolKey)
-			}
+			r.returnUnstarted(req.SessionID, poolKey)
 			return nil, err
 		}
 		candidate := &preparedRun{
@@ -605,7 +604,7 @@ func (r *Runtime) registerPrepared(sessionID int64, owner *preparedRun) bool {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if owner.poolKey != "" && !r.claimPooled(owner.poolKey, owner.sess) {
+	if owner.poolKey != "" && !r.pool.Claim(owner.poolKey, owner.sess) {
 		return false
 	}
 	r.prepared[sessionID] = owner

@@ -68,7 +68,7 @@ type permDecision struct {
 	optionID acpsdk.PermissionOptionId
 }
 
-// attachPool 在入池后由 Runtime 注入池句柄(MarkWaiting/MarkActive 用)。
+// attachPool 在入池后由 Runtime 注入池句柄(MarkWaiting/MarkAnswered 用)。
 func (s *agentSession) attachPool(pool *agentruntime.CLISessionPool, key string) {
 	s.pool = pool
 	s.poolKey = key
@@ -244,7 +244,7 @@ func (s *agentSession) takePermWaiter(id string) *permWaiter {
 	idle := len(s.permWaiters) == 0
 	s.mu.Unlock()
 	if s.pool != nil && s.poolKey != "" && idle {
-		s.pool.MarkActive(s.poolKey)
+		s.pool.MarkAnswered(s.poolKey)
 	}
 	return w
 }
@@ -272,7 +272,7 @@ func (s *agentSession) cancelPendingPermissions() {
 		s.emitTo(w.out, agentruntime.ToolPermissionResolved{RequestID: ids[i], Allowed: false})
 	}
 	if s.pool != nil && s.poolKey != "" && len(waiters) > 0 {
-		s.pool.MarkActive(s.poolKey)
+		s.pool.MarkAnswered(s.poolKey)
 	}
 }
 

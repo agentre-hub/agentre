@@ -203,13 +203,13 @@ func (r *Runtime) releaseGoalSession(sessionID int64) {
 	if sessionID <= 0 {
 		return
 	}
+	// 判断与归还在同一把锁里:新一轮先登记再取会话,它要么已经登记、会话归它,要么在归还
+	// 之后才取走会话并标成在用。
 	r.mu.Lock()
-	active := r.active[sessionID] != nil
-	r.mu.Unlock()
-	if active {
-		return
+	defer r.mu.Unlock()
+	if r.active[sessionID] == nil {
+		r.pool.MarkIdle(sessionKey(sessionID))
 	}
-	r.pool.MarkIdle(sessionKey(sessionID))
 }
 
 func (r *Runtime) goalSession(ctx context.Context, req agentruntime.GoalRequest, requireProviderSession bool) (cxSessionHandle, error) {
@@ -343,7 +343,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 
 	if strings.TrimSpace(req.ForkAnchor) != "" {
 		if _, err := sess.RewindTo(ctx, req.ForkAnchor); err != nil {
-			closeEphemeralSession(req, sess)
+			r.abandonSession(req, sess, false) // 线程回退到哪一步说不准
 			logger.Ctx(ctx).Error("codex runtime: RewindTo failed",
 				zap.Int64("sessionID", req.SessionID),
 				zap.String("forkAnchor", req.ForkAnchor), zap.Error(err))
@@ -361,9 +361,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		if err != nil {
 			// 解析不出「回到 CLI 默认」该下发的模型：这一轮不开跑，别静默沿用旧模型。
 			r.modelFailures.Store(req.SessionID, err.Error())
-			if req.SessionID > 0 {
-				r.pool.Remove(sessionKey(req.SessionID))
-			}
+			r.abandonSession(req, sess, false)
 			logger.Ctx(ctx).Error("codex.Runtime: resolve CLI model failed",
 				zap.Int64("sessionId", req.SessionID), zap.Error(err))
 			return nil, nil, err
@@ -376,7 +374,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 	} else if len(req.UserBlocks) > 0 {
 		inputs, cleanup, ierr := userInputsFromBlocks(req.UserBlocks)
 		if ierr != nil {
-			closeEphemeralSession(req, sess)
+			r.abandonSession(req, sess, true)
 			return nil, nil, ierr
 		}
 		cleanupInputs = cleanup
@@ -390,11 +388,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		if cliModelInPlay && req.CLIModelMode != "" {
 			r.modelFailures.Store(req.SessionID, err.Error())
 		}
-		if requiresEphemeralSession(req) {
-			closeEphemeralSession(req, sess)
-		} else if req.SessionID > 0 {
-			r.pool.Remove(sessionKey(req.SessionID))
-		}
+		r.abandonSession(req, sess, false)
 		logger.Ctx(ctx).Error("codex.Runtime: sessionRun failed",
 			zap.Int64("sessionId", req.SessionID),
 			zap.Bool("compact", req.Compact),
@@ -486,7 +480,6 @@ func (r *Runtime) acquireSession(req agentruntime.RunRequest, env map[string]str
 		// 启动身份未变才复用池内 app-server;变了(含池里那条从没记过身份)由池当场
 		// 驱逐,见 CLISessionPool.GetWithIdentity。
 		if v, ok := r.pool.GetWithIdentity(key, identity); ok {
-			r.pool.MarkActive(key)
 			return v.(cxSessionHandle), nil
 		}
 	}
@@ -495,18 +488,22 @@ func (r *Runtime) acquireSession(req agentruntime.RunRequest, env map[string]str
 		return nil, err
 	}
 	if req.SessionID > 0 {
-		key := sessionKey(req.SessionID)
-		r.pool.PutWithIdentity(key, identity, sess)
-		r.pool.MarkActive(key)
+		r.pool.PutWithIdentity(sessionKey(req.SessionID), identity, sess)
 	}
 	return sess, nil
 }
 
-func closeEphemeralSession(req agentruntime.RunRequest, sess cxSessionHandle) {
-	if !requiresEphemeralSession(req) || sess == nil {
-		return
+// abandonSession 收尾一条取出后没能开轮的会话。不在池里的(一次性会话、没有会话 id 的)
+// 没有别人会收,当场关掉;池里的:还没对它做过什么(untouched)就归还,否则摘掉重开。
+func (r *Runtime) abandonSession(req agentruntime.RunRequest, sess cxSessionHandle, untouched bool) {
+	switch {
+	case req.SessionID <= 0 || requiresEphemeralSession(req):
+		_ = sess.Close(context.Background())
+	case untouched:
+		r.pool.MarkIdle(sessionKey(req.SessionID))
+	default:
+		r.pool.Remove(sessionKey(req.SessionID))
 	}
-	_ = sess.Close(context.Background())
 }
 
 func requiresEphemeralSession(req agentruntime.RunRequest) bool {
@@ -811,7 +808,7 @@ func (a *codexActive) removePermWaiter(requestID string) {
 	waiting := len(a.permWaiters) > 0 || len(a.askWaiters) > 0
 	a.mu.Unlock()
 	if !waiting && a.pool != nil && a.poolKey != "" {
-		a.pool.MarkActive(a.poolKey)
+		a.pool.MarkAnswered(a.poolKey)
 	}
 }
 
@@ -897,7 +894,7 @@ func (a *codexActive) removeAskWaiter(requestID string) {
 	waiting := len(a.askWaiters) > 0 || len(a.permWaiters) > 0
 	a.mu.Unlock()
 	if !waiting && a.pool != nil && a.poolKey != "" {
-		a.pool.MarkActive(a.poolKey)
+		a.pool.MarkAnswered(a.poolKey)
 	}
 }
 

@@ -57,6 +57,8 @@ type cliSessionEntry struct {
 	key   string
 	val   ctxCloser
 	state CLISessionState
+	// beforeWaiting 是转入 waiting 之前的状态,回答送达后回到它(见 MarkAnswered)。
+	beforeWaiting CLISessionState
 	// identity 是这条会话被 spawn 时的启动身份串,identitySet 记它到底有没有被记过。
 	// 由 PutWithIdentity 写入、GetWithIdentity 比对;条目一被摘掉,身份跟着一起没。
 	identity    string
@@ -114,8 +116,11 @@ func (p *CLISessionPool) put(key string, v ctxCloser, identity string, identityS
 	p.mu.Unlock()
 }
 
-// GetWithIdentity 取出这条会话,但只在它的启动身份与 identity 一致时才交出来;不一致
-// (含从未记过身份)则当场驱逐并关掉它,返回 (nil, false),由调用方重新 spawn。
+// GetWithIdentity 为新一轮取出这条会话,但只在它的启动身份与 identity 一致时才交出来;
+// 不一致(含从未记过身份)则当场驱逐并关掉它,返回 (nil, false),由调用方重新 spawn。
+//
+// 取出与标成在用是一步:中间没有一格能让闲置清扫或数量上限把它关掉。这一轮要是没能开始,
+// 由调用方用 MarkIdle 归还或用 Remove 收掉,否则它一直算在用,再也不会被回收。
 //
 // 「启动身份」指那些在 spawn 时烤进子进程、运行时改不掉的参数(--model / --effort /
 // 供应商 base_url 之类)。哪些字段算身份由各后端自己决定 —— pi 关心 cwd/thinking/
@@ -141,30 +146,69 @@ func (p *CLISessionPool) GetWithIdentity(key, identity string) (ctxCloser, bool)
 		return nil, false
 	}
 	p.ll.MoveToFront(el)
+	ent.setState(CLISessionActive)
 	p.mu.Unlock()
 	return ent.val, true
 }
 
-func (p *CLISessionPool) MarkActive(key string)  { p.mark(key, CLISessionActive, false) }
-func (p *CLISessionPool) MarkWaiting(key string) { p.mark(key, CLISessionWaiting, false) }
-func (p *CLISessionPool) MarkIdle(key string)    { p.mark(key, CLISessionIdle, true) }
+// Claim 在池里那一条仍是 v 时把它标成在用;已经出池、或这个键下换成了别的会话时什么都
+// 不动,返回 false。
+func (p *CLISessionPool) Claim(key string, v ctxCloser) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	el, ok := p.index[key]
+	if !ok || el.Value.(*cliSessionEntry).val != v {
+		return false
+	}
+	p.ll.MoveToFront(el)
+	el.Value.(*cliSessionEntry).setState(CLISessionActive)
+	return true
+}
 
-func (p *CLISessionPool) mark(key string, state CLISessionState, prune bool) {
-	var closing []ctxCloser
+// MarkWaiting 标记会话在等用户回答。
+func (p *CLISessionPool) MarkWaiting(key string) {
+	p.update(key, func(ent *cliSessionEntry) {
+		if ent.state != CLISessionWaiting {
+			ent.beforeWaiting = ent.state
+		}
+		ent.setState(CLISessionWaiting)
+	})
+}
+
+// MarkAnswered 在回答送达后让会话回到等待之前的状态;不在等待中的会话不受影响。
+//
+// 不能一律标成在用:回答可能迟到(那一轮已经收尾),也可能属于 CLI 自己续的一轮 —— 两种
+// 情况都没有人会再把它标回闲置,它的进程就再也不会被回收。
+func (p *CLISessionPool) MarkAnswered(key string) {
+	p.update(key, func(ent *cliSessionEntry) {
+		if ent.state == CLISessionWaiting {
+			ent.setState(ent.beforeWaiting)
+		}
+	})
+}
+
+// MarkIdle 把会话还给池。
+func (p *CLISessionPool) MarkIdle(key string) {
+	p.update(key, func(ent *cliSessionEntry) { ent.setState(CLISessionIdle) })
+}
+
+// setState 换状态;转入 idle 时重新起算闲置时长。
+func (e *cliSessionEntry) setState(state CLISessionState) {
+	e.state = state
+	e.idleAt = time.Time{}
+	if state == CLISessionIdle {
+		e.idleAt = time.Now()
+	}
+}
+
+// update 在锁内改一条会话的状态,再按上限淘汰多出来的闲置会话。
+func (p *CLISessionPool) update(key string, change func(*cliSessionEntry)) {
 	p.mu.Lock()
 	if el, ok := p.index[key]; ok {
-		ent := el.Value.(*cliSessionEntry)
-		ent.state = state
-		if state == CLISessionIdle {
-			ent.idleAt = time.Now()
-		} else {
-			ent.idleAt = time.Time{}
-		}
+		change(el.Value.(*cliSessionEntry))
 		p.ll.MoveToFront(el)
 	}
-	if prune {
-		closing = p.pruneLocked()
-	}
+	closing := p.pruneLocked()
 	p.mu.Unlock()
 	for _, old := range closing {
 		go p.closeWithTimeout(old)
@@ -245,7 +289,7 @@ type sessionPIDProvider interface {
 
 // sessionBusyReporter 是缓存条目可选实现的「此刻在不在跑」口,补池自己的 state 覆盖
 // 不到的那一块:CLI 自己发起的带外轮(后台任务完成后的自主续轮 / 后台 subagent 活动
-// 轮)不经过 acquireSession,没有任何人替它 MarkActive —— 条目整轮停在上一个用户轮
+// 轮)不经过 acquireSession,没有任何人替它标成在用 —— 条目整轮停在上一个用户轮
 // 结束时标下的 idle,闲置计时接着涨。清扫只看 state 就会在这种轮子中途把 stdin 关掉
 // (sess-3244:子进程照常跑完,宿主再也收不到一帧,界面永远停在最后一个 tool_use)。
 type sessionBusyReporter interface {
@@ -268,7 +312,7 @@ const DefaultIdleSessionTTL = 15 * time.Minute
 // PruneIdleOlderThan 关掉闲置超过 ttl 的会话,返回清掉的条数。
 // 只看 idle 条目:正在跑一轮(active)和正在等审批(waiting)的一个都不动;自报正忙的
 // (sessionBusyReporter:带外轮在飞,或挂着后台任务)不但不动,还就地把 idleAt 重新打点
-// —— 它们的 state 停在 idle 只是因为没人替它们 MarkActive,闲置计时也就一直从上一个
+// —— 它们的 state 停在 idle 只是因为没人替它们标成在用,闲置计时也就一直从上一个
 // 用户轮结束时刻往上涨。只做「在飞豁免」不够:忙一结束,条目立刻带着那份超龄闲置时长落进
 // 下一次 tick 的射程(sess-3321)。打点也不能只给已超龄的条目打:没超龄就跳过的话,
 // 早先某次 tick 打下的起点会一直留着,忙完之后剩下的寿命只有零头(sess-4629,6 分半)。
