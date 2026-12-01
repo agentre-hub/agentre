@@ -418,10 +418,11 @@ func TestConsumeAccountSignals_GivenABurstDuringASlowSync_ThenOnlyOneMoreSyncRun
 	tr := h.withAccountChannel(openChannel(signals))
 	bt := &blockingChannelTransport{channelTransport: tr, entered: make(chan struct{}), gate: make(chan struct{})}
 	h.svc.transport = bt
-	done := make(chan struct{})
+	requestSync, finishSyncs := h.svc.startSignalSyncs()
+	consumed := make(chan struct{})
 	go func() {
-		defer close(done)
-		h.consume(context.Background(), signals)
+		defer close(consumed)
+		h.svc.consumeAccountSignals(context.Background(), signals, requestSync)
 	}()
 
 	send := func() {
@@ -432,9 +433,12 @@ func TestConsumeAccountSignals_GivenABurstDuringASlowSync_ThenOnlyOneMoreSyncRun
 	for range 20 {
 		send()
 	}
-	close(bt.gate)
+	// 通道无缓冲：发送返回只说明最后一条已被收到。等循环退出、每条都处理完再放行，否则最后
+	// 一条可能落在第二次同步开始之后，那时本来就该再跑一次。
 	close(signals)
-	<-done // 收工时在跑和在等的都已结束
+	<-consumed
+	close(bt.gate)
+	finishSyncs() // 在跑和在等的都已结束
 
 	assert.Len(t, tr.pulls, 2)
 }
