@@ -169,8 +169,7 @@ func (r *Runtime) acquireSession(req agentruntime.RunRequest, env map[string]str
 			// 会话被换到了另一条原生 session(重生 / 外部改绑):池里那个进程是用
 			// --session 钉在旧的那条上的,复用它等于往错的会话里写。
 			r.pool.Remove(key)
-		} else {
-			r.pool.MarkActive(key)
+		} else if r.claimPooled(key, sess) {
 			return sess, key, nil
 		}
 	}
@@ -181,6 +180,14 @@ func (r *Runtime) acquireSession(req agentruntime.RunRequest, env map[string]str
 	r.pool.PutWithIdentity(key, identity, sess)
 	r.pool.MarkActive(key)
 	return sess, key, nil
+}
+
+// claimPooled 把会话标成在用,并确认池里那一条仍是它:从取出到标记之间,它可能已经被闲置
+// 清扫或上一代的收尾摘走、正在关闭。返回 false 时调用方另取一个。
+func (r *Runtime) claimPooled(key string, sess sessionHandle) bool {
+	r.pool.MarkActive(key)
+	v, ok := r.pool.Get(key)
+	return ok && v == sess
 }
 
 func (r *Runtime) Capabilities() capability.Capabilities {
@@ -249,33 +256,39 @@ func (r *Runtime) PrepareRun(ctx context.Context, req agentruntime.RunRequest) (
 		lk.Lock()
 		defer lk.Unlock()
 	}
-	sess, poolKey, err := r.acquireSession(req, env, cwd)
-	if err != nil {
-		r.noteCLIModelFailure(req, err)
-		logger.Ctx(ctx).Error("piagent runtime: session factory failed", zap.Int64("sessionID", req.SessionID), zap.String("cwd", cwd), providerKeyField(req), zap.Error(err))
-		return nil, err
-	}
-	if err := r.applyPendingCLIModel(ctx, req, sess); err != nil {
-		// 进程本身没坏(还在旧模型上),留在池里;这一轮不开始。
-		r.modelFailures.Store(req.SessionID, err.Error())
-		if poolKey != "" {
-			r.pool.MarkIdle(poolKey)
-		}
-		return nil, err
-	}
 	modelID := piResultModelPlaceholder(req)
-	prepared := &preparedRun{
-		runtime:           r,
-		req:               req,
-		sess:              sess,
-		poolKey:           poolKey,
-		cwd:               cwd,
-		modelID:           modelID,
-		providerSessionID: strings.TrimSpace(sess.ID()),
+	var prepared *preparedRun
+	for prepared == nil {
+		sess, poolKey, err := r.acquireSession(req, env, cwd)
+		if err != nil {
+			r.noteCLIModelFailure(req, err)
+			logger.Ctx(ctx).Error("piagent runtime: session factory failed", zap.Int64("sessionID", req.SessionID), zap.String("cwd", cwd), providerKeyField(req), zap.Error(err))
+			return nil, err
+		}
+		if err := r.applyPendingCLIModel(ctx, req, sess); err != nil {
+			// 进程本身没坏(还在旧模型上),留在池里;这一轮不开始。
+			r.modelFailures.Store(req.SessionID, err.Error())
+			if poolKey != "" {
+				r.pool.MarkIdle(poolKey)
+			}
+			return nil, err
+		}
+		candidate := &preparedRun{
+			runtime:           r,
+			req:               req,
+			sess:              sess,
+			poolKey:           poolKey,
+			cwd:               cwd,
+			modelID:           modelID,
+			providerSessionID: strings.TrimSpace(sess.ID()),
+		}
+		// 登记不上说明会话在取出之后被上一代的收尾或释放摘出了池(池会关掉它),另取一个。
+		if r.registerPrepared(req.SessionID, candidate) {
+			prepared = candidate
+		}
 	}
-	r.registerPrepared(req.SessionID, prepared)
 	if !req.Compact {
-		if preparer, ok := sess.(turnStreamPreparer); ok {
+		if preparer, ok := prepared.sess.(turnStreamPreparer); ok {
 			preparedStream, err := preparer.PrepareStreamTurn(
 				ctx,
 				req.UserText,
@@ -288,7 +301,9 @@ func (r *Runtime) PrepareRun(ctx context.Context, req agentruntime.RunRequest) (
 				_ = prepared.Close(context.Background())
 				return nil, mapSessionError(err)
 			}
-			prepared.prepared = preparedStream
+			if !prepared.attachStream(preparedStream) {
+				return nil, errPreparedRunClosed
+			}
 			prepared.providerSessionID = strings.TrimSpace(preparedStream.SessionID())
 			if prepared.providerSessionID == "" {
 				_ = prepared.Close(context.Background())
@@ -308,6 +323,24 @@ func (r *Runtime) noteCLIModelFailure(req agentruntime.RunRequest, err error) {
 	}
 }
 
+// errPreparedRunClosed 表示这一轮在开始之前就被收掉了(会话被删除 / 宿主关机)。
+var errPreparedRunClosed = errors.New("piagent runtime: prepared run closed")
+
+// attachStream 把准备好的流交给这一轮。登记之后这一轮随时可能被别的 goroutine 收掉:收尾
+// 没看到的流由这里收掉,并返回 false。
+func (p *preparedRun) attachStream(prepared preparedTurnStream) bool {
+	p.startMu.Lock()
+	closed := p.closed
+	if !closed {
+		p.prepared = prepared
+	}
+	p.startMu.Unlock()
+	if closed {
+		_ = prepared.Close(context.Background())
+	}
+	return !closed
+}
+
 func (p *preparedRun) ProviderSessionID() string {
 	if p == nil {
 		return ""
@@ -319,7 +352,7 @@ func (p *preparedRun) Start(ctx context.Context) (<-chan agentruntime.Event, *ag
 	p.startMu.Lock()
 	if p.closed {
 		p.startMu.Unlock()
-		return nil, nil, errors.New("piagent runtime: prepared run closed")
+		return nil, nil, errPreparedRunClosed
 	}
 	if p.started {
 		p.startMu.Unlock()
@@ -393,9 +426,7 @@ func (p *preparedRun) release(result *agentruntime.RunResult, active *activeSess
 			active.mu.Unlock()
 			p.runtime.noteTurnModel(p.req.SessionID, p.sess, reported)
 		}
-		if p.closeTurn(context.Background()) {
-			p.runtime.pool.MarkIdle(p.poolKey)
-		}
+		p.closeTurn(context.Background())
 		return
 	}
 	_ = p.Close(context.Background())
@@ -417,20 +448,17 @@ func (p *preparedRun) reusable(result *agentruntime.RunResult, active *activeSes
 	return true
 }
 
-// closeTurn 只收这一轮:关掉本轮的 stream,注销 prepared 登记,RPC 进程留给池。
-// 返回值表示收尾时这一代**仍然是**这条会话的属主 —— 陈旧的收尾不得动池里的条目。
-func (p *preparedRun) closeTurn(ctx context.Context) bool {
+// closeTurn 只收这一轮:关掉本轮的 stream,注销 prepared 登记并把 RPC 会话还给池。
+func (p *preparedRun) closeTurn(ctx context.Context) {
 	p.startMu.Lock()
 	p.closed = true
 	p.startMu.Unlock()
-	owns := false
 	p.close.Do(func() {
 		if p.prepared != nil {
 			_ = p.prepared.Close(ctx)
 		}
-		owns = p.runtime.unregisterPrepared(p.req.SessionID, p)
+		p.runtime.unregisterPrepared(p.req.SessionID, p, p.runtime.pool.MarkIdle)
 	})
-	return owns
 }
 
 func (p *preparedRun) Close(ctx context.Context) error {
@@ -448,13 +476,10 @@ func (p *preparedRun) Close(ctx context.Context) error {
 		// 归属守卫:一条会话上可能有一代已经被更新的一代顶掉(重连 / 抢跑),而池里那个
 		// 条目此刻属于**新的**那一代。陈旧的收尾只收自己那一轮的 stream,绝不能把还在
 		// 用的会话连同它的 RPC 进程和 MCP 配置一起收掉。
-		if !p.runtime.unregisterPrepared(p.req.SessionID, p) {
+		// 注销的同时把条目从池里摘掉,免得下一轮捡到一个正在被收尾的会话。池自己也会关它
+		// (带「优雅关闭 → 超时硬杀」的升级),但那是异步的。
+		if !p.runtime.unregisterPrepared(p.req.SessionID, p, p.runtime.pool.Remove) {
 			return
-		}
-		if p.poolKey != "" {
-			// 先把条目从池里摘掉,免得下一轮捡到一个正在被收尾的会话。池自己也会关它
-			// (带「优雅关闭 → 超时硬杀」的升级),但那是异步的。
-			p.runtime.pool.Remove(p.poolKey)
 		}
 		// 同步再关一次:失败路径要的是确定性的收尾,调用方返回时进程就该没了。
 		// Close 是幂等的。
@@ -571,17 +596,25 @@ func (r *Runtime) CloseAllSessions(ctx context.Context) {
 	}
 }
 
-func (r *Runtime) registerPrepared(sessionID int64, owner *preparedRun) {
+// registerPrepared 让这一代成为会话的属主,前提是它手上的会话仍在池里;不在则不登记并返回
+// false。这里与 unregisterPrepared 都在 r.mu 下改池的状态:注销与归还(或摘除)是一步,
+// 上一代的收尾要么整个在登记之前,要么发现自己已不是属主。
+func (r *Runtime) registerPrepared(sessionID int64, owner *preparedRun) bool {
 	if sessionID <= 0 || owner == nil {
-		return
+		return true
 	}
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	if owner.poolKey != "" && !r.claimPooled(owner.poolKey, owner.sess) {
+		return false
+	}
 	r.prepared[sessionID] = owner
 	r.endHandoffLocked(sessionID)
-	r.mu.Unlock()
+	return true
 }
 
-func (r *Runtime) unregisterPrepared(sessionID int64, owner *preparedRun) bool {
+// unregisterPrepared 在这一代仍是属主时注销它,并用 settle 归还或摘除它的池条目。
+func (r *Runtime) unregisterPrepared(sessionID int64, owner *preparedRun, settle func(poolKey string)) bool {
 	if sessionID <= 0 || owner == nil {
 		return false
 	}
@@ -591,6 +624,9 @@ func (r *Runtime) unregisterPrepared(sessionID int64, owner *preparedRun) bool {
 		return false
 	}
 	delete(r.prepared, sessionID)
+	if owner.poolKey != "" {
+		settle(owner.poolKey)
+	}
 	return true
 }
 

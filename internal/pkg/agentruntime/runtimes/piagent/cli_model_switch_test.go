@@ -72,7 +72,7 @@ func TestPiCLIModelSwitch(t *testing.T) {
 			require.NoError(t, run(next))
 			So(spawns, ShouldEqual, 1)
 			So(sess.models, ShouldResemble, []string{"zhipu/glm-5.4"})
-			So(sess.closed, ShouldBeFalse)
+			So(sess.closed.Load(), ShouldBeFalse)
 		})
 
 		Convey("When pi 拒绝 Then 返回 pi 原文且会话状态不变", func() {

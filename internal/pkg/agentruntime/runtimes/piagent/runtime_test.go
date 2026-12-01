@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -424,7 +425,7 @@ func TestRun_MapsMissingNativeSession(t *testing.T) {
 			So(result, ShouldBeNil)
 			So(errors.Is(err, agentruntime.ErrSessionNotFound), ShouldBeTrue)
 			So(sess.gotForkAnchor, ShouldEqual, "fork-user")
-			So(sess.closed, ShouldBeTrue)
+			So(sess.closed.Load(), ShouldBeTrue)
 		})
 	})
 }
@@ -453,7 +454,7 @@ func TestRun_GivenDrainedTurn_WhenItEnds_ThenTheSessionSurvivesOnlyIfTheTurnWasC
 			for range events {
 			}
 
-			So(sess.closed, ShouldBeFalse)
+			So(sess.closed.Load(), ShouldBeFalse)
 			So(pool.IdleLen(), ShouldEqual, 1)
 		})
 
@@ -589,13 +590,13 @@ func TestPreparedRun_GivenStaleGeneration_WhenItCloses_ThenTheNewerGenerationKee
 
 	require.NoError(t, stalePrepared.Close(context.Background()))
 
-	assert.False(t, shared.closed, "陈旧一代不得关掉新一代还在用的会话")
+	assert.False(t, shared.closed.Load(), "陈旧一代不得关掉新一代还在用的会话")
 	assert.Equal(t, 1, pool.Len(), "陈旧一代不得把新一代的池条目摘掉")
 	_, err = os.Stat(configPath)
 	require.NoError(t, err, "陈旧一代不得删掉新一代的 MCP 配置")
 
 	require.NoError(t, currentPrepared.Close(context.Background()))
-	assert.True(t, shared.closed, "属主一代收尾时会话才该被关掉")
+	assert.True(t, shared.closed.Load(), "属主一代收尾时会话才该被关掉")
 	assert.Equal(t, 0, pool.Len())
 }
 
@@ -663,7 +664,7 @@ func TestRun_ClosesOutputAfterSessionClose(t *testing.T) {
 			close(allowClose)
 			for range events {
 			}
-			So(sess.closed, ShouldBeTrue)
+			So(sess.closed.Load(), ShouldBeTrue)
 		})
 	})
 }
@@ -1257,14 +1258,14 @@ type fakeSession struct {
 	gotForkAnchor    string
 	streamCall       int
 	streamErr        error
-	closed           bool
+	closed           atomic.Bool
 	closeStarted     chan struct{}
 	closeStartedOnce sync.Once
 	allowClose       <-chan struct{}
 }
 
-// Close 幂等:真适配器的 Close 也是(失败路径同步关一次、池的收尾又异步关一次),
-// 替身不跟上就会在第二次调用时 panic。
+// Close 幂等且可并发:真适配器的 Close 也是(失败路径同步关一次、池的收尾又异步关一次,
+// 两次在不同的 goroutine 上),替身不跟上就会 panic 或报数据竞争。
 func (s *fakeSession) Close(context.Context) error {
 	if s.closeStarted != nil {
 		s.closeStartedOnce.Do(func() { close(s.closeStarted) })
@@ -1272,7 +1273,7 @@ func (s *fakeSession) Close(context.Context) error {
 	if s.allowClose != nil {
 		<-s.allowClose
 	}
-	s.closed = true
+	s.closed.Store(true)
 	return nil
 }
 func (s *fakeSession) ID() string { return s.sid }
@@ -1533,7 +1534,7 @@ func TestCloseAllSessions_GivenInFlightRun_WhenHostShutsDown_ThenTheRPCProcessIs
 
 		Convey("When 宿主关机 Then 它的 RPC 进程被收掉", func() {
 			r.CloseAllSessions(context.Background())
-			So(sess.closed, ShouldBeTrue)
+			So(sess.closed.Load(), ShouldBeTrue)
 		})
 	})
 }
@@ -1564,8 +1565,8 @@ func TestCloseSession_GivenDeletedSession_WhenReleasing_ThenOnlyThatSessionIsRel
 
 		Convey("When 只删掉其中一条 Then 只有它被放掉", func() {
 			r.CloseSession(context.Background(), 21)
-			So(sessions[21].closed, ShouldBeTrue)
-			So(sessions[22].closed, ShouldBeFalse)
+			So(sessions[21].closed.Load(), ShouldBeTrue)
+			So(sessions[22].closed.Load(), ShouldBeFalse)
 		})
 	})
 }

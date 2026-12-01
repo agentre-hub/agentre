@@ -58,18 +58,27 @@ type clientAdapter struct {
 
 	sessionMu sync.Mutex
 	session   *piagent.Session
+	// closed 与 session 同受 sessionMu 保护:关闭只做一次,之后才开出来的进程没有人会收。
+	closed    bool
 	closeOnce sync.Once
 
 	streamMu sync.Mutex
 	stream   *piagent.Stream
 }
 
+// errSessionClosed 表示这条会话已经关掉,不再为它开 RPC 进程。
+var errSessionClosed = errors.New("piagent runtime: session closed")
+
 func (a *clientAdapter) ID() string { return a.sid }
 
-// ensureSession 惰性开出常驻 RPC 会话:进程在这里起一次,之后每轮都在它上面开。
+// ensureSession 惰性开出常驻 RPC 会话:进程在这里起一次,之后每轮都在它上面开;会话关掉
+// 之后不再开。
 func (a *clientAdapter) ensureSession(ctx context.Context) (*piagent.Session, error) {
 	a.sessionMu.Lock()
 	defer a.sessionMu.Unlock()
+	if a.closed {
+		return nil, errSessionClosed
+	}
 	if a.session != nil {
 		return a.session, nil
 	}
@@ -101,6 +110,7 @@ func (a *clientAdapter) shutdown(ctx context.Context) error {
 	a.sessionMu.Lock()
 	session := a.session
 	a.session = nil
+	a.closed = true
 	a.sessionMu.Unlock()
 	if session != nil {
 		if err := session.Close(ctx); closeErr == nil && err != nil {
