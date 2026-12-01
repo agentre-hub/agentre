@@ -745,7 +745,7 @@ function NeedsSetupHost(
       needsSetupReasons={
         new Map([
           [5, "No agent backend configured"],
-          [6, "LLM provider not active"],
+          [6, "No engine profile yet"],
         ])
       }
       needsSetup={needsSetup}
@@ -784,7 +784,7 @@ describe("OrgIndex 「待配置」筛选", () => {
       /, No agent backend configured$/,
     );
     expect(screen.getByTestId("org-row-select-6")).toHaveAccessibleName(
-      /, LLM provider not active$/,
+      /, No engine profile yet$/,
     );
 
     const okRow = screen.getByTestId("org-row-2");
@@ -848,7 +848,7 @@ describe("OrgChartPage 深链落地「待配置」", () => {
           id: 6,
           name: "Ann",
           chattable: false,
-          blockReason: "provider-inactive",
+          blockReason: "no-backend",
         },
       ] as never,
       loading: false,
@@ -888,7 +888,7 @@ describe("OrgChartPage 深链落地「待配置」", () => {
       /, No engine profile yet$/,
     );
     expect(screen.getByTestId("org-row-select-6")).toHaveAccessibleName(
-      /, LLM provider not active$/,
+      /, No engine profile yet$/,
     );
     expect(screen.getByTestId("org-row-select-2")).not.toHaveAttribute(
       "aria-label",

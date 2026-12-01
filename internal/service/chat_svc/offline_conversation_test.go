@@ -55,7 +55,7 @@ func TestSend_GivenNoLoggedInAccount_ThenCreatesAndRunsAConversationWithoutAnyNe
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: "builtin", LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21",
 		ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 	}, nil).AnyTimes()

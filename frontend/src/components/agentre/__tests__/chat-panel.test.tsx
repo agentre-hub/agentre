@@ -6287,7 +6287,6 @@ describe("ChatPanel · 新会话 tab 不再读成员的 chattable", () => {
               name: "CEO 助手",
               backendType: "builtin",
               chattable: false,
-              chattableHint: "",
               blockReason: "no-backend",
             } as never
           }

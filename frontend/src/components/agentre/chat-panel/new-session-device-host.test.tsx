@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ORG_SELECTED_STORAGE_KEY } from "@/lib/agent-setup-link";
+
 import { useDeviceFocusStore } from "../settings/device-focus";
 import {
   NewSessionDeviceHost,
@@ -313,6 +315,31 @@ describe("NewSessionDeviceHost", () => {
 
     await user.click(within(panel).getByRole("button", { name: "Sign in" }));
     expect(useDeviceFocusStore.getState().consume()).toBe(BOX.fingerprint);
+  });
+
+  it("Given a device is ruled out by where the member may run, When the user picks the fix, Then it opens that member's settings", async () => {
+    const user = userEvent.setup();
+    localStorage.removeItem(ORG_SELECTED_STORAGE_KEY);
+    stub(() =>
+      plan({
+        found: false,
+        chosen: "",
+        chosenBy: "",
+        devices: [
+          { ...BOX, eligible: false, reason: { code: "not_in_devices" } },
+        ],
+      }),
+    );
+    renderHost();
+
+    const panel = await screen.findByTestId("new-session-no-device");
+    await user.click(
+      within(panel).getByRole("button", { name: "Change where it runs" }),
+    );
+
+    expect(localStorage.getItem(ORG_SELECTED_STORAGE_KEY)).toBe(
+      JSON.stringify({ kind: "agent", id: 7 }),
+    );
   });
 
   it("Given a plan chose another desktop, When the user picks a different device and the new plan is still on its way, Then the host reports pending and never reports the old target for the new pick", async () => {

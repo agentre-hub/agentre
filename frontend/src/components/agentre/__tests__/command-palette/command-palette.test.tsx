@@ -36,7 +36,6 @@ const MOCK_AGENTS = [
     backendType: "",
     chattable: true,
     pinned: true,
-    chattableHint: "",
     activeCount: 1,
     recentCount: 2,
     totalSessions: 2,

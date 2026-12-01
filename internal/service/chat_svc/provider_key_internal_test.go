@@ -121,7 +121,7 @@ func TestRunTurn_ProviderFallbackAppendsPersistentNotice(t *testing.T) {
 	be := &agent_backend_entity.AgentBackend{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}
-	prov := &llm_provider_entity.LLMProvider{
+	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "key-21", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21",
 	}
@@ -195,7 +195,7 @@ func TestRunTurn_NoModelDeviationNotice(t *testing.T) {
 	be := &agent_backend_entity.AgentBackend{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-99", Status: consts.ACTIVE,
 	}
-	prov := &llm_provider_entity.LLMProvider{
+	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "key-99", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-99",
 	}
@@ -247,7 +247,7 @@ func TestRunTurn_RemoteFallbackSignalAppendsPersistentNotice(t *testing.T) {
 	be := &agent_backend_entity.AgentBackend{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}
-	prov := &llm_provider_entity.LLMProvider{
+	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "key-21", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21",
 	}
@@ -294,7 +294,7 @@ func TestSessionProviderOverride_FallbackNoticeCarriesProviderName(t *testing.T)
 	be := &agent_backend_entity.AgentBackend{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 	}
-	m.provider.EXPECT().FindByKey(ctx, "stale-key").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(ctx, "stale-key").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "stale-key", Name: "中转 · GLM 5.2",
 		Type: string(llm_provider_entity.TypeAnthropic), Status: consts.DELETE,
 	}, nil)

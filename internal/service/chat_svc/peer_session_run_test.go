@@ -80,11 +80,11 @@ func TestRunPeerSession_GivenUnknownSession_ThenCreatesFreshDesktopSessionAndRun
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: "builtin", LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 21, ProviderKey: "key-21", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", Status: consts.ACTIVE,
 	}, nil).AnyTimes()
-	m.provider.EXPECT().FindByKey(gomock.Any(), "session-provider").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(gomock.Any(), "session-provider").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 22, ProviderKey: "session-provider", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-session-default", Status: consts.ACTIVE,
 	}, nil).AnyTimes()
@@ -256,7 +256,7 @@ func TestRunPeerSession_GivenExistingSession_ThenContinuesThatSession(t *testing
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil).AnyTimes()
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 21, ProviderKey: "key-21", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", Status: consts.ACTIVE,
 	}, nil).AnyTimes()
@@ -474,7 +474,7 @@ func assertPeerRunLandsTheAttachment(t *testing.T, sent []blocks.ContentBlock) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: "builtin", LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 21, ProviderKey: "key-21", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", Status: consts.ACTIVE,
 	}, nil).AnyTimes()

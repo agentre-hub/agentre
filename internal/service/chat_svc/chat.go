@@ -67,6 +67,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/workspace_fs_svc"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
 
 const (
@@ -395,12 +396,6 @@ func (s *chatSvc) ListAgents(ctx context.Context, _ *ListAgentsRequest) (*ListAg
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}
-	providers, err := llm_provider_repo.LLMProvider().BatchFindByKey(ctx, uniqueProviderKeys(profiles))
-	if err != nil {
-		return nil, operationFailedWithCause(ctx, err)
-	}
-	gatewayRunning := s.gateway != nil && s.gateway.Status().State == "running"
-
 	agentIDs := make([]int64, 0, len(agents))
 	for _, a := range agents {
 		agentIDs = append(agentIDs, a.ID)
@@ -442,11 +437,10 @@ func (s *chatSvc) ListAgents(ctx context.Context, _ *ListAgentsRequest) (*ListAg
 			AvatarDataURL: a.AvatarDataURL,
 			// 置顶完全由 DB 的 pinned 列承载（含系统 Agent/CEO）：系统 Agent 不再被
 			// IsSystem() 强制浮顶，用户置顶/取消后这里透传 DB 值（R: ceo-unpin）。
-			Pinned:           a.Pinned,
-			HasBackendTarget: profiles[a.ID] != nil,
-			ActiveCount:      counts[a.ID],
-			TotalSessions:    totals[a.ID],
-			SessionIDs:       ids,
+			Pinned:        a.Pinned,
+			ActiveCount:   counts[a.ID],
+			TotalSessions: totals[a.ID],
+			SessionIDs:    ids,
 		}
 		if p := profiles[a.ID]; p != nil {
 			be := p.AsBackend()
@@ -457,14 +451,11 @@ func (s *chatSvc) ListAgents(ctx context.Context, _ *ListAgentsRequest) (*ListAg
 				// 仅 claudecode 透出；entity.Check 限定其它后端为空串。
 				item.DefaultPermissionMode = be.DefaultPermissionMode
 			}
-			item.Chattable, item.BlockReason, item.ChattableHint =
-				blockReasonForBackend(ctx, be, providers[be.LLMProviderKey], gatewayRunning)
-		} else if a.IsSystem() {
-			item.BlockReason = BlockReasonNoBackend
-			item.ChattableHint = i18n.T(ctx, code.ChatSystemAgentNoBackendHint)
+			// 只要有生效的引擎配置就能选这名成员新建会话；实际能不能跑只由派发结果决定
+			// （spec 2026-11-30「能否对话」）。
+			item.Chattable = true
 		} else {
 			item.BlockReason = BlockReasonNoBackend
-			item.ChattableHint = i18n.T(ctx, code.ChatAgentNoBackendHint)
 		}
 
 		sessions := recentByAgent[a.ID]
@@ -1003,8 +994,8 @@ func (s *chatSvc) Compact(ctx context.Context, req *CompactRequest) (*CompactRes
 	// 会话级模型覆盖，override 移除后这里必须补上同款解析，否则带 provider_key 的会话
 	// 在 compact 轮会悄悄退回 agent 绑定。provider-default 所选供应商缺失/停用/禁用/不兼容
 	// → 回退 agent 绑定并追加一条持久 notice（决策 8，随 turnExtras 携带）；fixed-model
-	// 目标失效 → 严格阻止本轮（决策 7）。远端 backend 不走这里——会话 provider 随 wire
-	// 透传由 daemon 自解（决策 9）。
+	// 目标失效 → 严格阻止本轮（决策 7）。远端 backend 在这里只检查可用性——用哪家由
+	// daemon 按透传的 key 自解（决策 9）。
 	prov, providerFallbackNotice, err := s.resolveSessionProvider(ctx, sess, be, prov)
 	if err != nil {
 		return nil, err
@@ -1176,7 +1167,7 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 			return nil, i18n.NewError(ctx, code.AgentBackendInvalidReasoningEffort)
 		}
 		if providerKey != "" || modelKey != "" {
-			sessionProv, _, perr := s.validateSessionModelTarget(ctx, be, providerKey, modelKey)
+			sessionProv, perr := s.validateNewSessionTarget(ctx, be, providerKey, modelKey)
 			if perr != nil {
 				return nil, perr
 			}
@@ -1226,7 +1217,7 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 	// 已有会话：会话 provider_key 优先于 agent 绑定解析（决策 3）；所选供应商缺失/停用/
 	// 不兼容 → 回退 agent 绑定并追加一条持久 notice（决策 8）。新建会话已在校验后落库,
 	// 无需再走覆盖。
-	// 远端 backend 不走这里：会话 provider 随 wire 透传由 daemon 自解（决策 9, task 2）。
+	// 远端 backend 在这里只检查可用性：用哪家由 daemon 按透传的 key 自解（决策 9, task 2）。
 	if req.SessionID > 0 {
 		prov, extras.providerFallbackNotice, err = s.resolveSessionProvider(ctx, sess, be, prov)
 		if err != nil {
@@ -1578,8 +1569,9 @@ func (s *chatSvc) pinTurn(ctx context.Context, sess *chat_entity.Session, pin *t
 	}
 }
 
-// validateTurnBackend 是「这一轮的后端能不能对话」的校验：供应商存在、启用、与后端类型
-// 兼容，本机经网关取 LLM 的后端要求网关在跑；不能远端执行的类型在远端设备上直接拒绝。
+// validateTurnBackend 检查开跑的硬性要求：必须绑供应商的类型绑了、供应商类型与后端兼容、
+// 本机经网关取 LLM 的后端要求网关在跑、不能远端执行的类型在远端设备上直接拒绝。供应商可不
+// 可用（存在 / 启用 / 连得到）不在这里判，见 resolveSessionProvider。
 func (s *chatSvc) validateTurnBackend(
 	ctx context.Context, be *agent_backend_entity.AgentBackend,
 ) (*llm_provider_entity.LLMProvider, error) {
@@ -1597,12 +1589,13 @@ func (s *chatSvc) validateTurnBackend(
 	)
 	switch agent_backend_entity.BackendType(be.Type) {
 	case agent_backend_entity.TypeBuiltin:
+		// 内置引擎没有 CLI 登录可退：必须绑供应商。
+		if be.LLMProviderKey == "" {
+			return nil, i18n.NewError(ctx, code.ChatAgentNotChattable)
+		}
 		prov, err = llm_provider_repo.LLMProvider().FindByKey(ctx, be.LLMProviderKey)
 		if err != nil {
 			return nil, operationFailedWithCause(ctx, err)
-		}
-		if prov == nil || !prov.IsActive() {
-			return nil, i18n.NewError(ctx, code.ChatAgentNotChattable)
 		}
 	case agent_backend_entity.TypeClaudeCode, agent_backend_entity.TypeCodex, agent_backend_entity.TypePiAgent,
 		agent_backend_entity.TypeAntigravity:
@@ -1615,8 +1608,7 @@ func (s *chatSvc) validateTurnBackend(
 			if err != nil {
 				return nil, operationFailedWithCause(ctx, err)
 			}
-			if prov == nil || !prov.IsActive() ||
-				!kind.ProviderTypeMatch(llm_provider_entity.ProviderType(prov.Type)) {
+			if prov != nil && !kind.ProviderTypeMatch(llm_provider_entity.ProviderType(prov.Type)) {
 				return nil, i18n.NewError(ctx, code.ChatAgentNotChattable)
 			}
 			if backendTargetsRemote(be) {
@@ -1651,8 +1643,8 @@ func (s *chatSvc) validateTurnBackend(
 }
 
 // validateNewSessionProvider 校验新建会话所选供应商（spec 决策 2）：非空时供应商必须
-// 存在、IsActive 且与后端 kind 兼容（ProviderTypeMatch），否则 Send 直接报错（复用不可
-// 对话的错误语义，不在落库后才发现）。返回该校验通过的供应商供本轮 prov 使用。
+// 可用（共享规则）且与后端 kind 兼容（ProviderTypeMatch），否则 Send 直接报错，不在落库后
+// 才发现。返回该校验通过的供应商供本轮 prov 使用。
 func (s *chatSvc) validateNewSessionProvider(ctx context.Context, be *agent_backend_entity.AgentBackend, providerKey string) (*llm_provider_entity.LLMProvider, error) {
 	key := strings.TrimSpace(providerKey)
 	if key == "" {
@@ -1666,8 +1658,8 @@ func (s *chatSvc) validateNewSessionProvider(ctx context.Context, be *agent_back
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}
-	if prov == nil || !prov.IsActive() {
-		return nil, i18n.NewError(ctx, code.ChatAgentNotChattable)
+	if reason := providerBlock(key, prov, be); reason.Code != dispatch.ReasonNone {
+		return nil, providerBlockedError(ctx, reason)
 	}
 	if !kind.ProviderTypeMatch(llm_provider_entity.ProviderType(prov.Type)) {
 		return nil, i18n.NewError(ctx, code.ChatAgentNotChattable)
@@ -1677,22 +1669,48 @@ func (s *chatSvc) validateNewSessionProvider(ctx context.Context, be *agent_back
 
 // resolveSessionProvider 把「会话 provider_key > agent 绑定」应用到已有会话的 turn 入口
 // （send / Regenerate / Edit / Compact，决策 3）：本地后端按会话 provider_key 解析 prov，
-// provider-default 的所选供应商缺失/停用/禁用/不兼容时回退 agent 绑定并返回一条持久
-// notice（决策 8）；fixed-model 目标失效时返回 error，由调用方严格阻止本轮（决策 7，绝不
-// 回退）。远端后端不走这里——会话 provider 随 wire 透传给 daemon 自解（决策 9，
-// prepareTurnRun 里按 effectiveProviderKey 取 key），本地 provider 表反映不了 daemon 配置，
-// 不得据此发 notice。
+// provider-default 的所选供应商不可用/不兼容时回退 agent 绑定并返回一条持久 notice
+// （决策 8）；fixed-model 目标失效时返回 error，由调用方严格阻止本轮（决策 7，绝不回退）。
+// 远端后端用哪家由 daemon 按透传的 key 自己解析、回退提示也由它回传（决策 9），这里原样
+// 交回 prov。
+//
+// 已钉住的会话不再派发，所以本机与远端都在这里用共享规则判断这一轮要用的供应商，按它所在
+// 的那台设备算（spec 2026-11-30「供应商可用」）；不可用时报共享原因，这一轮不开跑。
 func (s *chatSvc) resolveSessionProvider(
 	ctx context.Context,
 	sess *chat_entity.Session,
 	be *agent_backend_entity.AgentBackend,
 	prov *llm_provider_entity.LLMProvider,
 ) (*llm_provider_entity.LLMProvider, *blocks.NoticeBlock, error) {
-	if sess == nil || strings.TrimSpace(sess.ProviderKey) == "" || be == nil ||
-		backendTargetsRemote(be) {
+	if be == nil {
 		return prov, nil, nil
 	}
-	return s.sessionProviderOverride(ctx, be, sess.ProviderKey, sess.ModelKey, prov)
+	if backendTargetsRemote(be) {
+		key, err := remoteRunProviderKey(ctx, sess, be)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := requireProvidersAvailable(ctx, be, key); err != nil {
+			return nil, nil, err
+		}
+		return prov, nil, nil
+	}
+	effective, notice := prov, (*blocks.NoticeBlock)(nil)
+	if sess != nil {
+		var err error
+		effective, notice, err = s.sessionProviderOverride(ctx, be, sess.ProviderKey, sess.ModelKey, prov)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	key := providerKeyOf(effective)
+	if key == "" {
+		key = be.LLMProviderKey // 绑了却查不到：由共享规则报「找不到供应商」
+	}
+	if err := requireProvidersAvailable(ctx, be, key); err != nil {
+		return nil, nil, err
+	}
+	return effective, notice, nil
 }
 
 // sessionProviderOverride 应用「会话 provider_key > agent 绑定」的供应商优先级
@@ -1716,19 +1734,26 @@ func (s *chatSvc) sessionProviderOverride(
 		return baseProv, nil, nil
 	}
 	prov, err := llm_provider_repo.LLMProvider().FindByKey(ctx, key)
+	if err != nil {
+		return nil, nil, operationFailedWithCause(ctx, err, zap.String("providerKey", key))
+	}
 	kind := be.Kind()
-	if err == nil && prov != nil && prov.IsActive() && prov.IsEnabled() && kind != nil &&
+	reason := providerBlock(key, prov, be)
+	// 展示名(决策 2):实体查到了(只是停用/类型不兼容)就带上它的名字;实体本身不存在
+	// (供应商已删)则留空,notice 保持只显示 key。
+	name := ""
+	if prov != nil {
+		name = prov.Name
+	}
+	if reason.Code == dispatch.ReasonNone && kind != nil &&
 		kind.ProviderTypeMatch(llm_provider_entity.ProviderType(prov.Type)) {
 		return prov, nil, nil
 	}
-	// 展示名(决策 2):实体查到了(只是停用/类型不兼容)就带上它的名字;查询失败或
-	// 实体本身不存在(供应商已删)则留空,notice 保持只显示 key。
-	name := ""
-	if err == nil && prov != nil {
-		name = prov.Name
-	}
 	// fixed-model：严格阻止下一轮，绝不回退（spec 2026-08-11 决策 7 / Failure）。
 	if strings.TrimSpace(sessModelKey) != "" {
+		if reason.Code != dispatch.ReasonNone {
+			return nil, nil, providerBlockedError(ctx, reason)
+		}
 		return nil, nil, i18n.NewError(ctx, code.LLMProviderModelTargetInvalid)
 	}
 	return baseProv, &blocks.NoticeBlock{
@@ -3298,22 +3323,6 @@ func resolveContextWindowWithRuntime(sess *chat_entity.Session, cfg *agentruntim
 		}
 	}
 	return 0
-}
-
-func uniqueProviderKeys(profiles map[int64]*agent_backend_entity.EngineProfile) []string {
-	seen := make(map[string]struct{}, len(profiles))
-	out := make([]string, 0, len(profiles))
-	for _, b := range profiles {
-		if b == nil || b.LLMProviderKey == "" {
-			continue
-		}
-		if _, ok := seen[b.LLMProviderKey]; ok {
-			continue
-		}
-		seen[b.LLMProviderKey] = struct{}{}
-		out = append(out, b.LLMProviderKey)
-	}
-	return out
 }
 
 // ── RemoteRuntime cache (Pool-backed) ────────────────────────────────────────

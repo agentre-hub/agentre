@@ -17,7 +17,6 @@ import { type OrgAgent, type OrgDepartment } from "./org/types";
 import { OrgIndex } from "./org/org-index";
 import { useOrgData } from "./org/use-org-data";
 import { useOrgIndexView } from "./org/use-org-index-view";
-import { blockReasonToCta } from "./not-chattable/mapping";
 import { toastFailure } from "./failure-toast";
 
 import { renderDetail } from "./org-chart/detail";
@@ -65,7 +64,7 @@ export function OrgChartPage() {
   }, [location.state, setSelected, setNeedsSetup]);
 
   // 「待配置」= 现在不能对话的 Agent；与对话侧同一份 ListChatAgents，不另开 RPC。
-  // 原因用「暂不能对话」弹窗那一档 blockReason 的短文案：缺哪一环就说哪一环。
+  // 原因只有一种（没有生效的引擎配置），用「暂不能对话」弹窗的短文案。
   const { agents: chatAgents } = useChatAgents();
   const needsSetupReasons = React.useMemo(
     () =>
@@ -74,7 +73,7 @@ export function OrgChartPage() {
           .filter((a) => !a.chattable)
           .map((a) => [
             a.id,
-            t(`${blockReasonToCta(a.blockReason).copyKey}.short`),
+            t("chatPage.notChattable.reasons.noBackend.short"),
           ]),
       ),
     [chatAgents, t],

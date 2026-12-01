@@ -169,15 +169,7 @@ var enUS = map[int]string{
 	ChatRemoteEngineProfileUnavailable: "This session's engine profile is not on that device. Continue it from the desktop app.",
 	ChatSessionPinFailed:               "The session could not be saved, so this turn did not start. Please send it again.",
 
-	ChatExecTargetDeviceLocal:           "this computer",
-	ChatBackendHintActivateProvider:     "Please activate the LLM provider bound to this Agent backend in Settings → LLM providers",
-	ChatBackendHintProviderTypeMismatch: "Please pick an LLM provider whose type matches this Agent backend in Settings → LLM providers",
-	ChatBackendHintGatewayNotRunning:    "The local gateway is not running, so CLI backends are unavailable",
-	ChatBackendHintRemoteOpenClaw:       "Remote OpenClaw is unavailable: agentred has no secure secret enrollment/reference yet",
-	ChatBackendHintUnknownType:          "Unknown Agent backend type",
-	ChatAgentNoBackendHint:              "This agent has no backend configured yet. Pick an Agent backend on the org chart page.",
-	ChatSystemAgentNoBackendHint:        "The CEO assistant has no backend configured yet. Pick an Agent backend on the org chart page.",
-	ChatBackendHintRemoteHermes:         "Remote Hermes is unavailable: Hermes backends run on an Agentre desktop, not on agentred",
+	ChatExecTargetDeviceLocal: "this computer",
 
 	ChatSteerNoActive:     "No in-flight conversation to enqueue into",
 	ChatSteerUnsupported:  "This backend does not support enqueueing during a turn",

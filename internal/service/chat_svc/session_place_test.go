@@ -130,83 +130,60 @@ func TestCwdUnavailableReasonFor(t *testing.T) {
 
 // ── 能不能对话 ──────────────────────────────────────────────────────────────
 
-// acp 跑的是本机 / 远端 agentred 上的 CLI 子进程，自带凭证：不查供应商、不要网关。
-func TestBlockReasonForBackend_GivenACP_ThenChattableLocalAndRemote(t *testing.T) {
-	installPairedDevice(t, gomock.NewController(t), 98)
-	ctx := context.Background()
-	inactive := &llm_provider_entity.LLMProvider{ProviderKey: "pk", Status: 2}
-
-	ok, reason, hint := blockReasonForBackend(ctx, &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeACP)}, inactive, false)
-	assert.True(t, ok)
-	assert.Empty(t, reason)
-	assert.Empty(t, hint)
-
-	ok, reason, _ = blockReasonForBackend(ctx, &agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypeACP), DeviceFingerprint: testDeviceFingerprint(98),
-	}, nil, false)
-	assert.True(t, ok, "acp 可派发给 agentred")
-	assert.Empty(t, reason)
-}
-
-// antigravity 与 claudecode/codex 同档（经网关取 LLM），但必须绑 gemini 供应商。
-func TestBlockReasonForBackend_GivenAntigravity(t *testing.T) {
+// 开跑前的「运行要求」仍在这里拦：类型必须匹配、antigravity 必须绑供应商、本机经网关的
+// CLI 后端要求网关在跑。供应商存在 / 启用 / 连得到不在这里判（共享规则负责）。
+func TestValidateTurnBackend_GivenRequirementsThatAreNotProviderAvailability(t *testing.T) {
 	installPairedDevice(t, gomock.NewController(t), 97)
 	ctx := context.Background()
-	gemini := &llm_provider_entity.LLMProvider{ID: 1, ProviderKey: "gem", Type: string(llm_provider_entity.TypeGemini), Status: 1}
-	be := func(remote bool) *agent_backend_entity.AgentBackend {
-		b := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeAntigravity), LLMProviderKey: "gem"}
-		if remote {
-			b.DeviceFingerprint = testDeviceFingerprint(97)
-		}
-		return b
+	gemini := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ID: 1, ProviderKey: "gem", Type: string(llm_provider_entity.TypeGemini), Status: consts.ACTIVE}
+	anthropic := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ID: 2, ProviderKey: "anth", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}
+	providers := mock_llm_provider_repo.NewMockLLMProviderRepo(gomock.NewController(t))
+	providers.EXPECT().FindByKey(gomock.Any(), "gem").Return(gemini, nil).AnyTimes()
+	providers.EXPECT().FindByKey(gomock.Any(), "anth").Return(anthropic, nil).AnyTimes()
+	prevProviders := llm_provider_repo.LLMProvider()
+	llm_provider_repo.RegisterLLMProvider(providers)
+	t.Cleanup(func() { llm_provider_repo.RegisterLLMProvider(prevProviders) })
+
+	requireCode := func(t *testing.T, err error, want int) {
+		t.Helper()
+		var httpErr *httputils.Error
+		require.ErrorAs(t, err, &httpErr)
+		assert.Equal(t, want, httpErr.Code)
 	}
 
-	ok, reason, _ := blockReasonForBackend(ctx, be(false), gemini, true)
-	assert.True(t, ok, "本机 + 网关在跑")
-	assert.Empty(t, reason)
+	svc := &chatSvc{gateway: newRecordingGateway()}
+	_, err := svc.validateTurnBackend(ctx, &agent_backend_entity.AgentBackend{
+		Type: string(agent_backend_entity.TypeAntigravity), LLMProviderKey: "gem",
+	})
+	require.NoError(t, err)
 
-	ok, reason, _ = blockReasonForBackend(ctx, be(false), gemini, false)
-	assert.False(t, ok)
-	assert.Equal(t, BlockReasonGatewayNotRunning, reason)
+	_, err = svc.validateTurnBackend(ctx, &agent_backend_entity.AgentBackend{
+		Type: string(agent_backend_entity.TypeAntigravity), LLMProviderKey: "anth",
+	})
+	requireCode(t, err, code.ChatAgentNotChattable)
 
-	ok, reason, _ = blockReasonForBackend(ctx, be(true), gemini, false)
-	assert.True(t, ok, "远端不要本机网关")
-	assert.Empty(t, reason)
+	unbound := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeAntigravity)}
+	_, err = svc.validateTurnBackend(ctx, unbound)
+	requireCode(t, err, code.ChatAgentNotChattable)
 
-	_, reason, _ = blockReasonForBackend(ctx, be(false), nil, true)
-	assert.Equal(t, BlockReasonBackendRequiresProvider, reason, "找不到供应商")
+	svc.gateway = newStoppedGateway()
+	_, err = svc.validateTurnBackend(ctx, &agent_backend_entity.AgentBackend{
+		Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "anth",
+	})
+	requireCode(t, err, code.ChatBackendGatewayUnavailable)
 
-	unbound := be(false)
-	unbound.LLMProviderKey = ""
-	_, reason, _ = blockReasonForBackend(ctx, unbound, nil, true)
-	assert.Equal(t, BlockReasonBackendRequiresProvider, reason, "不绑供应商不能退回 CLI 自身登录")
+	// 远端设备不需要本机网关。
+	_, err = svc.validateTurnBackend(ctx, &agent_backend_entity.AgentBackend{
+		Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "anth",
+		DeviceFingerprint: testDeviceFingerprint(97),
+	})
+	require.NoError(t, err)
 
-	anthropic := &llm_provider_entity.LLMProvider{ID: 2, ProviderKey: "gem", Type: string(llm_provider_entity.TypeAnthropic), Status: 1}
-	_, reason, _ = blockReasonForBackend(ctx, be(false), anthropic, true)
-	assert.Equal(t, BlockReasonBackendRequiresProvider, reason, "非 gemini 供应商是类型不匹配")
-}
-
-// hermes 只在本机工作：本机不看供应商与网关；远端明确拒绝，给 hermes 自己的、走语言包的文案。
-func TestBlockReasonForBackend_GivenHermes(t *testing.T) {
-	installPairedDevice(t, gomock.NewController(t), 88)
-	ctx := context.Background()
-	inactive := &llm_provider_entity.LLMProvider{ProviderKey: "pk", Status: 2}
-
-	ok, reason, hint := blockReasonForBackend(ctx, &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeHermes)}, inactive, false)
-	assert.True(t, ok)
-	assert.Empty(t, reason)
-	assert.Empty(t, hint)
-
-	remote := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeHermes), DeviceFingerprint: testDeviceFingerprint(88)}
-	zhCtx, enCtx := i18n.WithLanguage(ctx, "zh-cn"), i18n.WithLanguage(ctx, "en")
-	ok, reason, zhHint := blockReasonForBackend(zhCtx, remote, nil, false)
-	require.False(t, ok)
-	assert.Equal(t, BlockReasonRemoteHermesUnavailable, reason)
-	assert.Equal(t, i18n.T(zhCtx, code.ChatBackendHintRemoteHermes), zhHint)
-	assert.NotEqual(t, i18n.T(zhCtx, code.ChatBackendHintRemoteOpenClaw), zhHint, "不能复用 openclaw 的文案")
-	_, _, enHint := blockReasonForBackend(enCtx, remote, nil, false)
-	assert.Equal(t, i18n.T(enCtx, code.ChatBackendHintRemoteHermes), enHint)
-	assert.NotEqual(t, zhHint, enHint)
+	// Hermes 不能派到远端的运行要求也还在。
+	_, err = svc.validateTurnBackend(ctx, &agent_backend_entity.AgentBackend{
+		Type: string(agent_backend_entity.TypeHermes), DeviceFingerprint: testDeviceFingerprint(97),
+	})
+	requireCode(t, err, code.ChatBackendRemoteHermesUnavailable)
 }
 
 // Given 一台局域网配对、没登录账号、自己也没加过供应商的 agentred（心跳报来的供应商清单
@@ -225,7 +202,7 @@ func TestRemoteTurn_GivenAPairedAgentredWithNoProvidersOfItsOwn_ThenTheDesktopLe
 	remote_device_svc.SetDefault(rds)
 	t.Cleanup(func() { remote_device_svc.SetDefault(prev) })
 
-	prov := &llm_provider_entity.LLMProvider{
+	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 3, ProviderKey: "pk-desk", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, Status: consts.ACTIVE,
 	}
@@ -241,10 +218,6 @@ func TestRemoteTurn_GivenAPairedAgentredWithNoProvidersOfItsOwn_ThenTheDesktopLe
 	}
 	ctx := context.Background()
 
-	ok, reason, _ := blockReasonForBackend(ctx, be, prov, false)
-	assert.True(t, ok, "成员列表不该把它标成不能对话")
-	assert.Empty(t, reason)
-
-	_, err := (&chatSvc{}).validateTurnBackend(ctx, be)
-	assert.NoError(t, err, "开这一轮不该被按心跳清单拦下")
+	_, err := (&chatSvc{gateway: newStoppedGateway()}).validateTurnBackend(ctx, be)
+	assert.NoError(t, err, "远端一轮不该被本机心跳清单或本机网关拦下")
 }

@@ -30,7 +30,7 @@ func newBuiltinAgent(id, backendID int64) *agent_entity.Agent {
 // 一条启用默认模型的 DefaultModelKey（EffectiveLLMConfig v1 seam 的 ResolveTarget
 // 前置条件）。
 func newActiveProvider(key, ptype string) *llm_provider_entity.LLMProvider {
-	return &llm_provider_entity.LLMProvider{
+	return &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: key, Type: ptype, Status: consts.ACTIVE,
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-" + key,
 	}
@@ -124,7 +124,7 @@ func TestSend_NewSession_PersistsAndValidatesProviderKey(t *testing.T) {
 		provider *llm_provider_entity.LLMProvider
 	}{
 		{"missing provider is rejected", nil},
-		{"inactive provider is rejected", &llm_provider_entity.LLMProvider{
+		{"inactive provider is rejected", &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 			ProviderKey: "key-99", Type: string(llm_provider_entity.TypeAnthropic), Status: 0,
 		}},
 		{"kind-incompatible provider is rejected", newActiveProvider("key-99", string(llm_provider_entity.TypeOpenAIResponse))},
@@ -503,7 +503,7 @@ func TestSend_ExistingSession_DisabledProviderDefaultsFallsBack(t *testing.T) {
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(newActiveProvider("key-21", string(llm_provider_entity.TypeAnthropic)), nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
-	m.provider.EXPECT().FindByKey(gomock.Any(), "disabled-provider").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(gomock.Any(), "disabled-provider").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "disabled-provider", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOff, Status: consts.ACTIVE,
 	}, nil).AnyTimes()

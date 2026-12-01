@@ -294,7 +294,7 @@ func assertLoadSessionContextWindow(
 	message string,
 ) {
 	t.Helper()
-	expectLoadSessionBackend(m, ctx, sessionID, agentID, backendID, agent_backend_entity.TypeClaudeCode, &llm_provider_entity.LLMProvider{
+	expectLoadSessionBackend(m, ctx, sessionID, agentID, backendID, agent_backend_entity.TypeClaudeCode, &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID:              providerID,
 		ProviderKey:     providerKey,
 		Type:            string(llm_provider_entity.TypeAnthropic),
@@ -335,7 +335,7 @@ func TestLoadSession_ContextWindowUsesSessionFixedModel(t *testing.T) {
 	m.engine.EXPECT().Find(ctx, int64(44)).Return(&agent_backend_entity.EngineProfile{
 		ID: 44, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-49", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(ctx, "key-49").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(ctx, "key-49").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "key-49", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-49-default", ID: 49,
 		Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 	}, nil).AnyTimes()
@@ -468,9 +468,6 @@ func TestRegisterGatewayBeforeNewChatMakesCLIBackendsChattable(t *testing.T) {
 	expectEffectiveEngines(t, map[int64]*agent_backend_entity.EngineProfile{
 		7: {ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "key-21", Status: consts.ACTIVE},
 	})
-	m.provider.EXPECT().BatchFindByKey(ctx, []string{"key-21"}).Return(map[string]*llm_provider_entity.LLMProvider{
-		"key-21": {ID: 21, Type: string(llm_provider_entity.TypeOpenAIResponse), Status: consts.ACTIVE},
-	}, nil)
 	m.session.EXPECT().CountRunningByAgents(ctx, []int64{7}).Return(map[int64]int{}, nil)
 	m.session.EXPECT().CountByAgents(ctx, []int64{7}).Return(map[int64]int64{}, nil)
 	m.session.EXPECT().ListIDsByAgents(ctx, []int64{7}).Return(map[int64][]int64{}, nil)
@@ -481,7 +478,6 @@ func TestRegisterGatewayBeforeNewChatMakesCLIBackendsChattable(t *testing.T) {
 	assert.NoError(t, err)
 	if assert.Len(t, resp.Agents, 1) {
 		assert.True(t, resp.Agents[0].Chattable)
-		assert.Empty(t, resp.Agents[0].ChattableHint)
 	}
 }
 
@@ -495,7 +491,6 @@ func TestListAgentsOpenClawAvailability(t *testing.T) {
 	expectEffectiveEngines(t, map[int64]*agent_backend_entity.EngineProfile{
 		31: {ID: 41, Type: string(agent_backend_entity.TypeOpenClaw), OpenClawGatewayURL: "ws://127.0.0.1:18789", Status: consts.ACTIVE},
 	})
-	m.provider.EXPECT().BatchFindByKey(ctx, []string{}).Return(map[string]*llm_provider_entity.LLMProvider{}, nil)
 	m.session.EXPECT().CountRunningByAgents(ctx, []int64{31}).Return(map[int64]int{}, nil)
 	m.session.EXPECT().CountByAgents(ctx, []int64{31}).Return(map[int64]int64{}, nil)
 	m.session.EXPECT().ListIDsByAgents(ctx, []int64{31}).Return(map[int64][]int64{}, nil)
@@ -506,29 +501,22 @@ func TestListAgentsOpenClawAvailability(t *testing.T) {
 	assert.NoError(t, err)
 	if assert.Len(t, response.Agents, 1) {
 		assert.True(t, response.Agents[0].Chattable)
-		assert.Empty(t, response.Agents[0].ChattableHint)
 	}
 }
 
 // listSingleAgentItem 跑单 Agent 的 ListAgents 场景（mockgen），成员生效的引擎配置是 profile
-// （nil = 没有），返回该 Agent 的 ChatAgentItem，省去每个 blockReason 分支重复铺会话 mock。
+// （nil = 没有），返回该 Agent 的 ChatAgentItem，省去每个分支重复铺会话 mock。
 func listSingleAgentItem(
 	t *testing.T,
 	m *chatMocks,
 	a *agent_entity.Agent,
 	profile *agent_backend_entity.EngineProfile,
-	providers map[string]*llm_provider_entity.LLMProvider,
 ) *chat_svc.ChatAgentItem {
 	t.Helper()
 	ctx := context.Background()
 
-	keys := []string{}
-	if profile != nil && profile.LLMProviderKey != "" {
-		keys = []string{profile.LLMProviderKey}
-	}
 	m.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{a}, nil)
 	expectEffectiveEngines(t, map[int64]*agent_backend_entity.EngineProfile{a.ID: profile})
-	m.provider.EXPECT().BatchFindByKey(ctx, keys).Return(providers, nil)
 	m.session.EXPECT().CountRunningByAgents(ctx, []int64{a.ID}).Return(map[int64]int{}, nil)
 	m.session.EXPECT().CountByAgents(ctx, []int64{a.ID}).Return(map[int64]int64{}, nil)
 	m.session.EXPECT().ListIDsByAgents(ctx, []int64{a.ID}).Return(map[int64][]int64{}, nil)
@@ -541,129 +529,59 @@ func listSingleAgentItem(
 	return &resp.Agents[0]
 }
 
-func TestListAgents_BlockReason(t *testing.T) {
-	convey.Convey("ListAgents 为每个不可对话分支设置结构化 blockReason（空串=可对话）", t, func() {
-		// 本机指纹桩：每个视图都要答一次「是不是另一台机器」（成员的视图没有设备，恒为本机）。
-		ctrl := gomock.NewController(t)
-		t.Cleanup(ctrl.Finish)
-		mockRDS := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
-		mockRDS.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).AnyTimes()
-		remote_device_svc.SetDefault(mockRDS)
-		t.Cleanup(func() { remote_device_svc.SetDefault(nil) })
+// TestListAgents_ChattableIsOnlyAboutAnEffectiveEngine 钉死 spec「能否对话」：只要有生效的
+// 引擎配置就能选这名成员新建会话，供应商缺 / 停用 / 连不到、网关没起、远端跑不了都只由派发
+// 在开跑时决定。ListAgents 因此不再读供应商（读一次 gomock 就会让用例失败）。
+func TestListAgents_ChattableIsOnlyAboutAnEffectiveEngine(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+	mockRDS := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
+	mockRDS.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).AnyTimes()
+	remote_device_svc.SetDefault(mockRDS)
+	t.Cleanup(func() { remote_device_svc.SetDefault(nil) })
 
-		convey.Convey("可对话（builtin + 激活供应商）→ blockReason 为空串", func() {
+	withEngine := []struct {
+		name    string
+		profile *agent_backend_entity.EngineProfile
+	}{
+		{"内置引擎缺供应商", &agent_backend_entity.EngineProfile{ID: 10, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "missing-key", Status: consts.ACTIVE}},
+		{"供应商已停用", &agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "off-key", Status: consts.ACTIVE}},
+		{"供应商连不到这台设备", &agent_backend_entity.EngineProfile{ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "remote-key", Status: consts.ACTIVE}},
+		{"网关未启动", &agent_backend_entity.EngineProfile{ID: 13, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "key-4", Status: consts.ACTIVE}},
+		{"供应商类型不匹配", &agent_backend_entity.EngineProfile{ID: 14, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-5", Status: consts.ACTIVE}},
+		{"Hermes", &agent_backend_entity.EngineProfile{ID: 15, Type: string(agent_backend_entity.TypeHermes), Status: consts.ACTIVE}},
+		{"OpenClaw", &agent_backend_entity.EngineProfile{ID: 16, Type: string(agent_backend_entity.TypeOpenClaw), OpenClawGatewayURL: "ws://127.0.0.1:18789", Status: consts.ACTIVE}},
+		{"未知运行时", &agent_backend_entity.EngineProfile{ID: 17, Type: "weird", Status: consts.ACTIVE}},
+		{"CLI 自身登录", &agent_backend_entity.EngineProfile{ID: 18, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE}},
+	}
+	for _, tc := range withEngine {
+		t.Run("有生效引擎就一定能选："+tc.name, func(t *testing.T) {
 			m := setupChatTest(t)
 			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 1, Name: "A", EngineProfileID: 10, Status: consts.ACTIVE},
-				&agent_backend_entity.EngineProfile{ID: 10, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-1", Status: consts.ACTIVE},
-				map[string]*llm_provider_entity.LLMProvider{"key-1": {ID: 1, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}},
+				&agent_entity.Agent{ID: 1, Name: "A", EngineProfileID: tc.profile.ID, Status: consts.ACTIVE},
+				tc.profile,
 			)
 			assert.True(t, item.Chattable)
 			assert.Empty(t, item.BlockReason)
-			assert.Empty(t, item.ChattableHint)
-			assert.True(t, item.HasBackendTarget, "有生效的引擎配置")
 		})
+	}
 
-		convey.Convey("可对话（CLI 后端走自身 login）→ blockReason 为空串", func() {
+	withoutEngine := []struct {
+		name string
+		a    *agent_entity.Agent
+	}{
+		{"普通成员没有引擎", &agent_entity.Agent{ID: 2, Name: "B", EngineProfileID: 0, Status: consts.ACTIVE}},
+		{"引用的配置已不在（部门链与账号默认也没有）", &agent_entity.Agent{ID: 3, Name: "C", EngineProfileID: 99, Status: consts.ACTIVE}},
+		{"CEO 没有引擎", &agent_entity.Agent{ID: 4, Name: "CEO", SystemBadge: agent_entity.SystemBadgeDefault, EngineProfileID: 0, Status: consts.ACTIVE}},
+	}
+	for _, tc := range withoutEngine {
+		t.Run("没有生效引擎才不能对话："+tc.name, func(t *testing.T) {
 			m := setupChatTest(t)
-			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 2, Name: "B", EngineProfileID: 11, Status: consts.ACTIVE},
-				&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "", Status: consts.ACTIVE},
-				map[string]*llm_provider_entity.LLMProvider{},
-			)
-			assert.True(t, item.Chattable)
-			assert.Empty(t, item.BlockReason)
-		})
-
-		convey.Convey("no-backend（CEO 无后端）", func() {
-			m := setupChatTest(t)
-			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 3, Name: "CEO 助手", SystemBadge: agent_entity.SystemBadgeDefault, EngineProfileID: 0, Status: consts.ACTIVE},
-				nil,
-				map[string]*llm_provider_entity.LLMProvider{},
-			)
+			item := listSingleAgentItem(t, m, tc.a, nil)
 			assert.False(t, item.Chattable)
 			assert.Equal(t, chat_svc.BlockReasonNoBackend, item.BlockReason)
 		})
-
-		convey.Convey("no-backend（普通 Agent 无后端）", func() {
-			m := setupChatTest(t)
-			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 4, Name: "C", EngineProfileID: 0, Status: consts.ACTIVE},
-				nil,
-				map[string]*llm_provider_entity.LLMProvider{},
-			)
-			assert.False(t, item.Chattable)
-			assert.Equal(t, chat_svc.BlockReasonNoBackend, item.BlockReason)
-		})
-
-		convey.Convey("成员引用的配置已不在、部门链与账号默认也没有 → 没有生效的引擎配置，不报目标存在", func() {
-			m := setupChatTest(t)
-			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 40, Name: "Deleted engine", EngineProfileID: 99, Status: consts.ACTIVE},
-				nil,
-				map[string]*llm_provider_entity.LLMProvider{},
-			)
-			assert.False(t, item.Chattable)
-			assert.Equal(t, chat_svc.BlockReasonNoBackend, item.BlockReason)
-			assert.False(t, item.HasBackendTarget, "目标存在 = 有生效的引擎配置")
-		})
-
-		convey.Convey("backend-requires-provider（内置后端找不到绑定的供应商）", func() {
-			m := setupChatTest(t)
-			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 5, Name: "D", EngineProfileID: 12, Status: consts.ACTIVE},
-				&agent_backend_entity.EngineProfile{ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "missing-key", Status: consts.ACTIVE},
-				map[string]*llm_provider_entity.LLMProvider{},
-			)
-			assert.False(t, item.Chattable)
-			assert.Equal(t, chat_svc.BlockReasonBackendRequiresProvider, item.BlockReason)
-		})
-
-		convey.Convey("provider-inactive（后端绑的供应商存在但未激活）", func() {
-			m := setupChatTest(t)
-			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 6, Name: "E", EngineProfileID: 13, Status: consts.ACTIVE},
-				&agent_backend_entity.EngineProfile{ID: 13, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-2", Status: consts.ACTIVE},
-				map[string]*llm_provider_entity.LLMProvider{"key-2": {ID: 2, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.BAN}},
-			)
-			assert.False(t, item.Chattable)
-			assert.Equal(t, chat_svc.BlockReasonProviderInactive, item.BlockReason)
-		})
-
-		convey.Convey("backend-requires-provider（CLI 后端绑定了不匹配的供应商）", func() {
-			m := setupChatTest(t)
-			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 18, Name: "J", EngineProfileID: 19, Status: consts.ACTIVE},
-				&agent_backend_entity.EngineProfile{ID: 19, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-5", Status: consts.ACTIVE},
-				map[string]*llm_provider_entity.LLMProvider{"key-5": {ID: 5, Type: string(llm_provider_entity.TypeOpenAIResponse), Status: consts.ACTIVE}},
-			)
-			assert.False(t, item.Chattable)
-			assert.Equal(t, chat_svc.BlockReasonBackendRequiresProvider, item.BlockReason)
-		})
-
-		convey.Convey("gateway-not-running（本地 CLI 后端 + 网关未启动）", func() {
-			m := setupChatTest(t)
-			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 8, Name: "G", EngineProfileID: 15, Status: consts.ACTIVE},
-				&agent_backend_entity.EngineProfile{ID: 15, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "key-4", Status: consts.ACTIVE},
-				map[string]*llm_provider_entity.LLMProvider{"key-4": {ID: 4, Type: string(llm_provider_entity.TypeOpenAIResponse), Status: consts.ACTIVE}},
-			)
-			assert.False(t, item.Chattable)
-			assert.Equal(t, chat_svc.BlockReasonGatewayNotRunning, item.BlockReason)
-		})
-
-		convey.Convey("unknown-backend（未知 Agent 后端类型）", func() {
-			m := setupChatTest(t)
-			item := listSingleAgentItem(t, m,
-				&agent_entity.Agent{ID: 10, Name: "I", EngineProfileID: 17, Status: consts.ACTIVE},
-				&agent_backend_entity.EngineProfile{ID: 17, Type: "weird", Status: consts.ACTIVE},
-				map[string]*llm_provider_entity.LLMProvider{},
-			)
-			assert.False(t, item.Chattable)
-			assert.Equal(t, chat_svc.BlockReasonUnknownBackend, item.BlockReason)
-		})
-	})
+	}
 }
 
 func TestListAgents(t *testing.T) {
@@ -686,7 +604,6 @@ func TestListAgents(t *testing.T) {
 					Status:                consts.ACTIVE,
 				},
 			})
-			m.provider.EXPECT().BatchFindByKey(ctx, []string{}).Return(map[string]*llm_provider_entity.LLMProvider{}, nil)
 			m.session.EXPECT().CountRunningByAgents(ctx, []int64{3}).Return(map[int64]int{}, nil)
 			m.session.EXPECT().CountByAgents(ctx, []int64{3}).Return(map[int64]int64{}, nil)
 			m.session.EXPECT().ListIDsByAgents(ctx, []int64{3}).Return(map[int64][]int64{}, nil)
@@ -698,7 +615,6 @@ func TestListAgents(t *testing.T) {
 			if assert.Len(t, resp.Agents, 1) {
 				assert.Equal(t, "plan", resp.Agents[0].DefaultPermissionMode)
 				assert.Equal(t, string(agent_backend_entity.TypeClaudeCode), resp.Agents[0].BackendType)
-				assert.True(t, resp.Agents[0].HasBackendTarget)
 			}
 		})
 
@@ -714,7 +630,6 @@ func TestListAgents(t *testing.T) {
 					Status:         consts.ACTIVE,
 				},
 			})
-			m.provider.EXPECT().BatchFindByKey(ctx, []string{}).Return(map[string]*llm_provider_entity.LLMProvider{}, nil)
 			m.session.EXPECT().CountRunningByAgents(ctx, []int64{4}).Return(map[int64]int{}, nil)
 			m.session.EXPECT().CountByAgents(ctx, []int64{4}).Return(map[int64]int64{}, nil)
 			m.session.EXPECT().ListIDsByAgents(ctx, []int64{4}).Return(map[int64][]int64{}, nil)
@@ -736,9 +651,6 @@ func TestListAgents(t *testing.T) {
 			expectEffectiveEngines(t, map[int64]*agent_backend_entity.EngineProfile{
 				2: {ID: 7, Type: "builtin", LLMProviderKey: "key-11", Status: consts.ACTIVE},
 			})
-			m.provider.EXPECT().BatchFindByKey(ctx, []string{"key-11"}).Return(map[string]*llm_provider_entity.LLMProvider{
-				"key-11": {ID: 11, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE},
-			}, nil)
 			m.session.EXPECT().CountRunningByAgents(ctx, []int64{1, 2}).Return(map[int64]int{1: 0, 2: 3}, nil)
 			m.session.EXPECT().CountByAgents(ctx, []int64{1, 2}).Return(map[int64]int64{1: 0, 2: 12}, nil)
 			m.session.EXPECT().ListIDsByAgents(ctx, []int64{1, 2}).Return(map[int64][]int64{
@@ -774,7 +686,6 @@ func TestListAgents(t *testing.T) {
 			expectEffectiveEngines(t, map[int64]*agent_backend_entity.EngineProfile{
 				9: {ID: 19, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE},
 			})
-			m.provider.EXPECT().BatchFindByKey(ctx, []string{}).Return(map[string]*llm_provider_entity.LLMProvider{}, nil)
 			m.session.EXPECT().CountRunningByAgents(ctx, []int64{9}).Return(map[int64]int{}, nil)
 			m.session.EXPECT().CountByAgents(ctx, []int64{9}).Return(map[int64]int64{9: 6}, nil)
 			m.session.EXPECT().ListIDsByAgents(ctx, []int64{9}).Return(map[int64][]int64{
@@ -824,9 +735,6 @@ func TestListAgents_BatchesRecentAndAttentionAcrossAgents(t *testing.T) {
 		102: {ID: 2, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-a", Status: consts.ACTIVE},
 		103: {ID: 3, Type: string(agent_backend_entity.TypeCodex), DefaultModel: "gpt-5", Status: consts.ACTIVE},
 	})
-	m.provider.EXPECT().BatchFindByKey(ctx, []string{"key-a"}).Return(map[string]*llm_provider_entity.LLMProvider{
-		"key-a": {ID: 1, ProviderKey: "key-a", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE},
-	}, nil)
 	ids := []int64{101, 102, 103}
 	m.session.EXPECT().CountRunningByAgents(ctx, ids).Return(map[int64]int{}, nil)
 	m.session.EXPECT().CountByAgents(ctx, ids).Return(map[int64]int64{}, nil)
@@ -899,7 +807,7 @@ func TestLoadSession(t *testing.T) {
 
 		convey.Convey("LLMProviderType 透传到 detail（前端按它判定 Usage 字段语义）", func() {
 			convey.Convey("builtin + anthropic provider → llmProviderType=anthropic", func() {
-				expectLoadSessionBackend(m, ctx, 20, 60, 70, agent_backend_entity.TypeBuiltin, &llm_provider_entity.LLMProvider{
+				expectLoadSessionBackend(m, ctx, 20, 60, 70, agent_backend_entity.TypeBuiltin, &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 					ID: 80, ProviderKey: "key-80", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 				})
 
@@ -909,7 +817,7 @@ func TestLoadSession(t *testing.T) {
 			})
 
 			convey.Convey("builtin + openai-chat provider → llmProviderType=openai-chat", func() {
-				expectLoadSessionBackend(m, ctx, 21, 61, 71, agent_backend_entity.TypeBuiltin, &llm_provider_entity.LLMProvider{
+				expectLoadSessionBackend(m, ctx, 21, 61, 71, agent_backend_entity.TypeBuiltin, &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 					ID: 81, ProviderKey: "key-81", Type: string(llm_provider_entity.TypeOpenAIChat), Status: consts.ACTIVE,
 				})
 
@@ -943,7 +851,7 @@ func TestLoadSession(t *testing.T) {
 			m.engine.EXPECT().Find(ctx, int64(33)).Return(&agent_backend_entity.EngineProfile{
 				ID: 33, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-44", Status: consts.ACTIVE,
 			}, nil)
-			m.provider.EXPECT().FindByKey(ctx, "key-44").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-44", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-44", ID: 44, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+			m.provider.EXPECT().FindByKey(ctx, "key-44").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-44", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-44", ID: 44, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 			// 解析出的模型显式配了 200k（EffectiveLLMConfig v1 seam：ContextWindow 来自模型，不再读 Provider 行）。
 			m.provider.EXPECT().FindModelByKey(ctx, "mk-key-44").Return(
 				&llm_provider_model_entity.LLMProviderModel{ModelKey: "mk-key-44", ModelID: "claude-sonnet-4-6", ContextWindow: 200000, Enabled: llm_provider_model_entity.EnabledOn, Status: consts.ACTIVE},
@@ -967,7 +875,7 @@ func TestLoadSession(t *testing.T) {
 				ID: 34, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-45", Status: consts.ACTIVE,
 			}, nil)
 			// ContextWindow 留 0；Model 取 cago 内置 catalog 已知的 claude-sonnet-4-6
-			m.provider.EXPECT().FindByKey(ctx, "key-45").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-45", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-45", ID: 45, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+			m.provider.EXPECT().FindByKey(ctx, "key-45").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-45", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-45", ID: 45, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 			m.provider.EXPECT().FindModelByKey(ctx, "mk-key-45").Return(
 				&llm_provider_model_entity.LLMProviderModel{ModelKey: "mk-key-45", ModelID: "claude-sonnet-4-6", Enabled: llm_provider_model_entity.EnabledOn, Status: consts.ACTIVE},
 				nil).AnyTimes()
@@ -1042,7 +950,7 @@ func TestLoadSession(t *testing.T) {
 			m.engine.EXPECT().Find(ctx, int64(43)).Return(&agent_backend_entity.EngineProfile{
 				ID: 43, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "key-48", Status: consts.ACTIVE,
 			}, nil)
-			m.provider.EXPECT().FindByKey(ctx, "key-48").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-48", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-48", ID: 48, Type: string(llm_provider_entity.TypeOpenAIResponse), Status: consts.ACTIVE}, nil).AnyTimes()
+			m.provider.EXPECT().FindByKey(ctx, "key-48").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-48", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-48", ID: 48, Type: string(llm_provider_entity.TypeOpenAIResponse), Status: consts.ACTIVE}, nil).AnyTimes()
 			expectProviderResolvable(m, "key-48")
 			expectTranscriptWindowFilled(m)
 			m.message.EXPECT().ListMeta(ctx, int64(10)).Return([]*chat_entity.Message{
@@ -1384,7 +1292,7 @@ func TestGetLaunchCommand(t *testing.T) {
 		ctx := context.Background()
 
 		convey.Convey("claudecode + provider → 单行命令含 BASE_URL、永久 token、model、--resume", func() {
-			expectLaunchCommandBackend(m, ctx, 3, 7, 22, agent_backend_entity.TypeClaudeCode, "sess-uuid", &llm_provider_entity.LLMProvider{
+			expectLaunchCommandBackend(m, ctx, 3, 7, 22, agent_backend_entity.TypeClaudeCode, "sess-uuid", &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 				ID: 33, ProviderKey: "key-33", Type: string(llm_provider_entity.TypeAnthropic),
 				Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-33", Status: consts.ACTIVE,
 			})
@@ -1403,7 +1311,7 @@ func TestGetLaunchCommand(t *testing.T) {
 		})
 
 		convey.Convey("codex + provider session → 单行命令用 resume 子命令带 session id", func() {
-			expectLaunchCommandBackend(m, ctx, 6, 8, 23, agent_backend_entity.TypeCodex, "codex-thread-123", &llm_provider_entity.LLMProvider{
+			expectLaunchCommandBackend(m, ctx, 6, 8, 23, agent_backend_entity.TypeCodex, "codex-thread-123", &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 				ID: 34, ProviderKey: "key-34", Type: string(llm_provider_entity.TypeOpenAIResponse),
 				Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-34", Status: consts.ACTIVE,
 			})
@@ -1557,7 +1465,7 @@ func TestSend_ImageInput(t *testing.T) {
 				Status:         consts.ACTIVE,
 			}
 			agent := &agent_entity.Agent{ID: 7, Name: "Builtin", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`}
-			provider := &llm_provider_entity.LLMProvider{
+			provider := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 				ProviderKey: "key-11", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 				Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-11",
 			}
@@ -2519,7 +2427,7 @@ func TestSend_NewSession(t *testing.T) {
 		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: "builtin", LLMProviderKey: "key-21", Status: consts.ACTIVE,
 		}, nil)
-		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 		expectProviderResolvable(m, "key-21")
 
 		fp := providertest.New().
@@ -2622,7 +2530,7 @@ func TestSend_ExistingSessionUsesSessionAgentBackend(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
 
@@ -3339,7 +3247,7 @@ func TestGoal_UsesSessionEffectiveProvider(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: "", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "session-picked").Return(&llm_provider_entity.LLMProvider{ProviderKey: "session-picked", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-session-picked", ID: 34, Type: string(llm_provider_entity.TypeOpenAIResponse), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "session-picked").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "session-picked", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-session-picked", ID: 34, Type: string(llm_provider_entity.TypeOpenAIResponse), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "session-picked")
 
 	_, err := m.svc.GetGoal(ctx, &chat_svc.GoalRequest{SessionID: 100})
@@ -3753,7 +3661,7 @@ func TestSend_ClaudeCodeRemoteSkipsClientGatewayDeps(t *testing.T) {
 		LLMProviderKey: "key-5", Status: consts.ACTIVE,
 	}, nil)
 	chat_svc.DispatchProfileToForTest(t, 12, "sha256:device-7")
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-5").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-5", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-5", ID: 5, Type: string(llm_provider_entity.TypeAnthropic), Name: "huu-glm",
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-5").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-5", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-5", ID: 5, Type: string(llm_provider_entity.TypeAnthropic), Name: "huu-glm",
 		APIKey:  "secret-key-should-not-cross-the-wire",
 		BaseURL: "https://huu.dqy.ink", Status: consts.ACTIVE,
 	}, nil).AnyTimes()
@@ -4281,7 +4189,7 @@ func TestSend_TerminalDaemonDisconnectLandsErrorStatus(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 
 	var sessionUpdates []*chat_entity.Session
@@ -4362,7 +4270,7 @@ func runStopErrTurnErrorText(t *testing.T, stop error) string {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 
@@ -4679,7 +4587,7 @@ func TestSend_RuntimeErrorsStayVisibleAndPersistedWithoutEnteringLogs(t *testing
 			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 			}, nil)
-			m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+			m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 			expectProviderResolvable(m, "key-21")
 			m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
 
@@ -4801,7 +4709,7 @@ func TestSend_StreamErrorEventCarriesFinalAssistantMessage(t *testing.T) {
 			}
 			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(backend, nil)
 			if tt.backendType == agent_backend_entity.TypeBuiltin {
-				m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+				m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 				expectProviderResolvable(m, "key-21")
 			}
 			m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -4874,7 +4782,7 @@ func TestSend_StreamErrorAlsoEmitsSessionStatusError(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
 
@@ -4941,7 +4849,7 @@ func TestSend_StreamErrorFollowedByProgressDoesNotFailTurn(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 
 	m.dbMock.ExpectBegin()
@@ -5017,7 +4925,7 @@ func TestSend_StreamErrorFollowedOnlyByMetadataStillFailsTurn(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 
 	m.dbMock.ExpectBegin()
@@ -5081,7 +4989,7 @@ func TestSend_FailTurnEmitsSessionStatusError(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
 
@@ -5147,7 +5055,7 @@ func TestSend_StreamRetryEventIsForwardedWithoutFailingTurn(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
 
@@ -5232,7 +5140,7 @@ func TestSend_StreamUsageEventsAreForwardedAndPersisted(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
 
@@ -5458,7 +5366,7 @@ func TestSend_ErrorSessionMarksRunningAtTurnStart(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 
 	m.dbMock.ExpectBegin()
@@ -5511,7 +5419,7 @@ func TestSend_PersistFailureDoesNotPersistRunning(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 
 	m.dbMock.ExpectBegin()
@@ -5534,7 +5442,7 @@ func TestSend_NewSessionCreatesIdleNotRunning(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 
 	var created chat_entity.Session
@@ -5580,7 +5488,7 @@ func TestRegenerate_PersistFailureDoesNotPersistRunning(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 
 	m.dbMock.ExpectBegin()
@@ -5810,7 +5718,7 @@ func TestSend_CheckpointsAssistantWhenToolResultArrives(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 
 	m.dbMock.ExpectBegin()
@@ -5967,7 +5875,7 @@ func TestSend_SteerConsumedSplitsMessages(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
 
@@ -6110,7 +6018,7 @@ func TestSend_AutoContinuesWhenSteerInboxNonEmpty(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
 	m.message.EXPECT().List(gomock.Any(), int64(100)).Return(nil, nil).AnyTimes()
@@ -6218,7 +6126,7 @@ func TestSend_AutoContinuesMultipleLevels(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
 	m.message.EXPECT().List(gomock.Any(), int64(100)).Return(nil, nil).AnyTimes()
@@ -6343,7 +6251,7 @@ func TestSend_AutoContinuePersistFailure_FinalAgentStatusLogMatchesPersistedStat
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 
 	var statusMu sync.Mutex
@@ -6422,7 +6330,7 @@ func TestSend_Errors(t *testing.T) {
 			m.engine.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
 				ID: 12, Type: "claudecode", LLMProviderKey: "key-21", Status: consts.ACTIVE,
 			}, nil)
-			m.provider.EXPECT().FindByKey(ctx, "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+			m.provider.EXPECT().FindByKey(ctx, "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 			expectProviderResolvable(m, "key-21")
 			// chat_svc 默认无 gateway → 当 LLMProviderKey != "" 时按 unavailable 拒掉。
 			_, err := m.svc.Send(ctx, &chat_svc.SendRequest{AgentID: 7, Text: "hi"})
@@ -6565,7 +6473,7 @@ func TestSend_Errors(t *testing.T) {
 			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(profile, nil).AnyTimes()
 			// 第一轮把配置钉进了同一个会话实体:第二次 Send 读的是钉住的那份。
 			m.engine.EXPECT().FindAnyStatus(gomock.Any(), int64(12)).Return(profile, nil).AnyTimes()
-			m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+			m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 			expectProviderResolvable(m, "key-21")
 			m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(&chat_entity.Session{
 				ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
@@ -6777,7 +6685,7 @@ func startBlockingBuiltinTurn(
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: "builtin", LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil).AnyTimes()
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(&chat_entity.Session{
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
@@ -6902,7 +6810,7 @@ func TestRegenerate_BuiltinTruncatesAndRestartsTurn(t *testing.T) {
 		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 		}, nil)
-		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 		expectProviderResolvable(m, "key-21")
 		m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
 
@@ -6970,7 +6878,7 @@ func TestRegenerate_BuiltinWithProviderSessionStillRestartsTurn(t *testing.T) {
 		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 		}, nil)
-		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 		expectProviderResolvable(m, "key-21")
 		m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
 
@@ -7374,7 +7282,7 @@ func TestSend_NonPiUserAnchorPersistenceFailureKeepsCompletedTurn(t *testing.T) 
 			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(backend, nil)
 			if backendType == agent_backend_entity.TypeBuiltin {
 				backend.LLMProviderKey = "provider-key"
-				m.provider.EXPECT().FindByKey(gomock.Any(), "provider-key").Return(&llm_provider_entity.LLMProvider{ProviderKey: "provider-key", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-provider-key", ID: 11, Type: string(llm_provider_entity.TypeOpenAIChat), Status: consts.ACTIVE}, nil).AnyTimes()
+				m.provider.EXPECT().FindByKey(gomock.Any(), "provider-key").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "provider-key", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-provider-key", ID: 11, Type: string(llm_provider_entity.TypeOpenAIChat), Status: consts.ACTIVE}, nil).AnyTimes()
 				expectProviderResolvable(m, "provider-key")
 				m.message.EXPECT().List(gomock.Any(), int64(100)).Return(nil, nil).AnyTimes()
 			}
@@ -9675,7 +9583,7 @@ func TestEdit_BuiltinTruncatesAndReplaysNewText(t *testing.T) {
 		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 		}, nil)
-		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 		expectProviderResolvable(m, "key-21")
 		m.message.EXPECT().List(gomock.Any(), int64(100)).Return([]*chat_entity.Message{}, nil).AnyTimes()
 		m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
@@ -9961,7 +9869,7 @@ func TestEnqueue_RoutesToSteerer(t *testing.T) {
 		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 		}, nil)
-		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 		expectProviderResolvable(m, "key-21")
 
 		resp, err := m.svc.Enqueue(ctx, &chat_svc.EnqueueRequest{SessionID: 100, Text: "wait"})
@@ -9999,7 +9907,7 @@ func TestEnqueue_CancellableTrueWhenRunnerImplementsSteerCanceler(t *testing.T) 
 		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 		}, nil)
-		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 		expectProviderResolvable(m, "key-21")
 
 		resp, err := m.svc.Enqueue(ctx, &chat_svc.EnqueueRequest{SessionID: 100, Text: "wait"})
@@ -10031,7 +9939,7 @@ func TestEnqueue_NoActiveTurn(t *testing.T) {
 		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 		}, nil)
-		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 		expectProviderResolvable(m, "key-21")
 
 		_, err := m.svc.Enqueue(ctx, &chat_svc.EnqueueRequest{SessionID: 100, Text: "wait"})
@@ -10058,7 +9966,7 @@ func TestEnqueue_BackendNotSteerer(t *testing.T) {
 		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 			ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 		}, nil)
-		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+		m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 		expectProviderResolvable(m, "key-21")
 
 		_, err := m.svc.Enqueue(ctx, &chat_svc.EnqueueRequest{SessionID: 100, Text: "wait"})
@@ -10108,7 +10016,7 @@ func cancelQueuedFixture(t *testing.T) (m *chatMocks, ctx context.Context) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 	return m, ctx
 }
@@ -10787,7 +10695,7 @@ func setPermissionModeFixture(t *testing.T) (*chatMocks, *chat_entity.Session) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 	return m, sess
 }
@@ -11366,7 +11274,7 @@ func TestSend_StreamToolUseCarriesCanonical(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21", ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}, nil).AnyTimes()
 	expectProviderResolvable(m, "key-21")
 
 	m.dbMock.ExpectBegin()
@@ -11508,7 +11416,7 @@ func TestSend_CoalescedStreamPreservesTextAndOrdering(t *testing.T) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "key-21", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21",
 		ID: 21, Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 	}, nil).AnyTimes()

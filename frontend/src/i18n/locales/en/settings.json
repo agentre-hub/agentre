@@ -128,16 +128,6 @@
     },
     "llmProvider": {
       "description": "Configure available model sources. After saving, Agentre can fetch the models available under the account and fill in each model's capabilities automatically.",
-      "gapList": {
-        "configure": "Configure",
-        "configureAria": "Configure {{name}}",
-        "heading": "Needs setup · {{count}}",
-        "reasons": {
-          "providerInactive": "Provider not activated",
-          "backendRequiresProvider": "Engine profile has no provider"
-        },
-        "title": "Needs setup"
-      },
       "title": "LLM Providers"
     },
     "notifications": {
@@ -192,9 +182,6 @@
       "keyboardShortcuts": "Keyboard Shortcuts",
       "localProxy": "Local HTTP Proxy",
       "llmProvider": "LLM Providers",
-      "llmProviderGap": "{{label}}, {{count}} agent needs an activated LLM provider",
-      "llmProviderGap_one": "{{label}}, {{count}} agent needs an activated LLM provider",
-      "llmProviderGap_other": "{{label}}, {{count}} agents need an activated LLM provider",
       "mcpServers": "MCP Servers",
       "memory": "Memory",
       "notifications": "Notifications",

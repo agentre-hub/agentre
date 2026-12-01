@@ -21,6 +21,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
 
 // 会话级 LLM 供应商：切换入口 + 有效供应商解析的唯一口径。
@@ -251,7 +253,7 @@ func (s *chatSvc) SetChatSessionReasoningEffort(ctx context.Context, req *SetCha
 // validateSessionModelTarget 校验一个将要持久化的会话 ModelTarget（新建随首条消息落库、
 // 已有会话经 SetChatSessionModelTarget），spec 2026-08-11 决策 2/3：
 //   - 双空（inherit-agent）→ 不校验，返回 (nil, nil, nil)；
-//   - providerKey 非空 → provider 必须存在、IsActive、IsEnabled 且与后端 kind 兼容；
+//   - providerKey 非空 → provider 必须可用（共享规则）且与后端 kind 兼容；
 //   - 双非空（fixed-model）→ 再校验 model 存在、IsEnabled 且归属该 provider。
 //
 // 返回解析出的 provider 与 model（仅 fixed-model 时有值），供 notice 展示名使用 —— 校验
@@ -271,12 +273,6 @@ func (s *chatSvc) validateSessionModelTarget(ctx context.Context, be *agent_back
 	if err != nil {
 		return nil, nil, err
 	}
-	// provider-default / fixed-model 都要在下一轮经 ResolveTarget 解析：那里看的是
-	// IsEnabled（独立于 status 软删除），切换时就把停用的供应商拦下，避免写进去但下一轮
-	// 必然失败。
-	if !prov.IsEnabled() {
-		return nil, nil, i18n.NewError(ctx, code.ChatAgentNotChattable)
-	}
 	if mk == "" {
 		return prov, nil, nil
 	}
@@ -294,6 +290,76 @@ func (s *chatSvc) validateSessionModelTarget(ctx context.Context, be *agent_back
 		return nil, nil, i18n.NewError(ctx, code.LLMProviderModelNotOwned)
 	}
 	return prov, m, nil
+}
+
+// validateNewSessionTarget 在 validateSessionModelTarget 之上再检查所选供应商会用到的路由
+// 供应商：引擎自己没绑供应商时派发不看路由，选了供应商之后请求经网关、路由才生效。
+func (s *chatSvc) validateNewSessionTarget(
+	ctx context.Context, be *agent_backend_entity.AgentBackend, providerKey, modelKey string,
+) (*llm_provider_entity.LLMProvider, error) {
+	prov, _, err := s.validateSessionModelTarget(ctx, be, providerKey, modelKey)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireProvidersAvailable(ctx, be, providerKeyOf(prov)); err != nil {
+		return nil, err
+	}
+	return prov, nil
+}
+
+// providerBlock 用派发、租约共用的规则判断 be 所在的设备（空 = 本机）能不能用这家供应商，
+// 可用时是零值。
+func providerBlock(
+	key string, prov *llm_provider_entity.LLMProvider, be *agent_backend_entity.AgentBackend,
+) dispatch.Reason {
+	device := be.DeviceFingerprint
+	if device == "" {
+		device = dispatch_svc.SelfOnce()()
+	}
+	return dispatch.CheckProvider(key, prov.ForDispatch(), string(device), syncwire.LeasePurposeTurn)
+}
+
+// requireProvidersAvailable 要求主供应商 providerKey 与模型分级路由用到的全部供应商都可用，
+// 否则报第一个共享原因。providerKey 为空（CLI 自身登录）时没有要检查的。
+func requireProvidersAvailable(
+	ctx context.Context, be *agent_backend_entity.AgentBackend, providerKey string,
+) error {
+	engine := dispatch.EngineFrom(be.SyncID, syncwire.EngineProfilePayload{
+		Type: be.Type, Name: be.Name, ProviderKey: providerKey, Config: be.Config(),
+	})
+	for _, key := range engine.ProviderKeys {
+		prov, err := llm_provider_repo.LLMProvider().FindByKey(ctx, key)
+		if err != nil {
+			return operationFailedWithCause(ctx, err, zap.String("providerKey", key))
+		}
+		if reason := providerBlock(key, prov, be); reason.Code != dispatch.ReasonNone {
+			return providerBlockedError(ctx, reason)
+		}
+	}
+	return nil
+}
+
+// remoteRunProviderKey 是远端这一轮会用的主供应商：会话选的优先，否则引擎绑定的。与 daemon
+// 的解析一致：会话没固定模型、所选那家又不存在时，它会回退到引擎绑定的那家；停用或连不到
+// 不会回退，只会在申请租约时失败。
+func remoteRunProviderKey(
+	ctx context.Context, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend,
+) (string, error) {
+	if sess == nil || strings.TrimSpace(sess.ProviderKey) == "" {
+		return be.LLMProviderKey, nil
+	}
+	key := strings.TrimSpace(sess.ProviderKey)
+	if strings.TrimSpace(sess.ModelKey) != "" {
+		return key, nil
+	}
+	prov, err := llm_provider_repo.LLMProvider().FindByKey(ctx, key)
+	if err != nil {
+		return "", operationFailedWithCause(ctx, err, zap.String("providerKey", key))
+	}
+	if !prov.IsActive() {
+		return be.LLMProviderKey, nil
+	}
+	return key, nil
 }
 
 // sessionProviderBackend 解析这条会话「下一轮用哪份引擎配置」的后端视图：钉住的那份优先

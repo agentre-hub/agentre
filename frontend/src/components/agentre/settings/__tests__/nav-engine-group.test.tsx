@@ -47,7 +47,6 @@ describe("settings nav engine group", () => {
       <SettingsNav
         activePage="appearance"
         backendGap={0}
-        providerGap={0}
         onPageChange={vi.fn()}
         syncEnabled={false}
       />,

@@ -284,29 +284,13 @@ const (
 	ChatStopBgTaskUnknown                // 该后台任务缺少 CLI task_id（老会话）/ 已不在运行,无法停止
 )
 
-// Chat 可对话 / 派发说明 17120~
+// Chat 派发说明 17120~
 //
-// 这一段是**用户可见的正文**，不是错误码：它经 ListAgents 落进 ChattableHint、经派发的
-// 逐设备原因透到前端。因此和其它文案一样必须两份语言都有。
+// 这是**用户可见的正文**，不是错误码：它经派发的逐设备原因透到前端。因此和其它文案一样
+// 必须两份语言都有。
 const (
-	_                                   = iota + 17120 // 已随旧执行模型删除（编号保留，后面的码不改号）
-	ChatExecTargetDeviceLocal                          // 逐档原因里指代「当前这台桌面端」的机器名
-	_                                                  // 已随旧执行模型删除（编号保留，后面的码不改号）
-	_                                                  // 已随旧执行模型删除（编号保留，后面的码不改号）
-	_                                                  // 已随旧执行模型删除（编号保留，后面的码不改号）
-	_                                                  // 已随旧执行模型删除（编号保留，后面的码不改号）
-	_                                                  // 已随旧执行模型删除（编号保留，后面的码不改号）
-	_                                                  // 已随旧执行模型删除（编号保留，后面的码不改号）
-	_                                                  // 已随旧执行模型删除（编号保留，后面的码不改号）
-	ChatBackendHintActivateProvider                    // 后端关联的 LLM 供应商缺失 / 未激活
-	ChatBackendHintProviderTypeMismatch                // 后端类型与激活的供应商类型不匹配
-	_                                                  // 已随旧执行模型删除（编号保留，后面的码不改号）
-	ChatBackendHintGatewayNotRunning                   // 本地网关未启动，CLI 后端暂不可用
-	ChatBackendHintRemoteOpenClaw                      // 远端 OpenClaw 暂不可用
-	ChatBackendHintUnknownType                         // 未知 Agent 后端类型
-	ChatAgentNoBackendHint                             // 这个 Agent 还没有任何执行目标
-	ChatSystemAgentNoBackendHint                       // CEO 助手还没有任何执行目标
-	ChatBackendHintRemoteHermes                        // 远端 Hermes 暂不可用：Hermes 后端不能在 agentred 上运行
+	_                         = iota + 17120 // 已删除（编号保留，后面的码不改号）
+	ChatExecTargetDeviceLocal                // 逐档原因里指代「当前这台桌面端」的机器名
 )
 
 // Project 18000~18999
@@ -448,8 +432,7 @@ const (
 	ChatImportTranscriptEmpty                       // 这条转录解不出任何一轮
 	ChatImportAgentNoBackend                        // 这个 Agent 还没配置后端
 	// 下面五条是**转录内的就地说明块**文案(不是错误):思维链 / 子代理内部过程 /
-	// 截断 / 未闭合工具调用 / 坏行。走 i18n.T 落进 NoticeBlock 的正文,同
-	// ChatBackendHint* 的用法。
+	// 截断 / 未闭合工具调用 / 坏行。走 i18n.T 落进 NoticeBlock 的正文。
 	ChatImportGapThinking
 	ChatImportGapSubagentInternals
 	ChatImportGapTruncated

@@ -10,8 +10,7 @@
     "unpin": "Unpin {{name}}",
     "running": "Running",
     "runningAria": "{{name}} has running sessions",
-    "backendNotConfigured": "No engine configured",
-    "notConfigured": "Not configured"
+    "backendNotConfigured": "No engine configured"
   },
   "modelTargetPicker": {
     "special": {

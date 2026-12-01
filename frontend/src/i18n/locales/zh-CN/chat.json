@@ -149,22 +149,15 @@
     "notChattable": {
       "actions": {
         "backendSettings": "去引擎配置设置",
-        "configureBackend": "去配置引擎",
-        "configureProvider": "去配置 LLM 供应商",
-        "configureRemoteDevice": "去配置远端设备",
-        "startGateway": "去启动本地网关"
+        "configureBackend": "去配置引擎"
       },
       "chain": {
         "aria": "对话配置链条",
         "backend": "引擎配置",
         "provider": "LLM 供应商",
         "states": {
-          "configured": "已配置",
-          "inactive": "未激活",
           "missing": "未配置",
-          "possible": "可能需要",
-          "unknown": "未知",
-          "unavailable": "暂不可用"
+          "possible": "可能需要"
         }
       },
       "info": {
@@ -175,36 +168,6 @@
           "title": "{{name}} 暂时不能对话",
           "description": "这个 Agent 还没有可用的引擎配置。选好一份引擎配置后，就可以开始对话了。",
           "short": "还没配置引擎"
-        },
-        "backendRequiresProvider": {
-          "title": "需要先配置 LLM 供应商",
-          "description": "内置引擎需要一个已激活的 LLM 供应商才能执行任务。",
-          "short": "需要配置 LLM 供应商"
-        },
-        "providerInactive": {
-          "title": "需要先激活 LLM 供应商",
-          "description": "当前绑定的 LLM 供应商还没有激活，可能缺少 API Key 或尚未启用。",
-          "short": "LLM 供应商未激活"
-        },
-        "gatewayNotRunning": {
-          "title": "本地网关尚未启动",
-          "description": "当前 CLI 引擎依赖本地网关转发请求，启动网关后才能开始对话。",
-          "short": "本地网关未启动"
-        },
-        "remoteOpenclawUnavailable": {
-          "title": "远端 OpenClaw 暂不可用",
-          "description": "当前 Agent 的远端 OpenClaw 网关暂不可用，请检查远端设备连接和配置。",
-          "short": "远端 OpenClaw 不可用"
-        },
-        "remoteHermesUnavailable": {
-          "title": "远端 Hermes 暂不可用",
-          "description": "Hermes 运行在 Agentre 桌面端，无法派发到远端 agentred。请把这份引擎配置指向本机运行的 `hermes serve`。",
-          "short": "远端 Hermes 不可用"
-        },
-        "unknownBackend": {
-          "title": "引擎暂不可用",
-          "description": "当前 Agent 使用了无法识别的运行时类型，请检查它的引擎配置。",
-          "short": "运行时类型未知"
         }
       }
     }
@@ -367,23 +330,15 @@
         "description": "Agentre 只连接你自己启动的服务，不代你拉起任何东西。",
         "backend": {
           "title": "准备一份引擎配置",
-          "description": "还没有 Agent 用上引擎配置",
-          "descriptionDone": "已有 Agent 用上引擎配置"
-        },
-        "provider": {
-          "title": "选择 LLM 供应商",
-          "description": "这一步决定用哪个模型回答",
-          "descriptionDone": "已选好供应商"
+          "description": "还没有 Agent 用上引擎配置"
         },
         "start": {
           "title": "发出第一轮对话",
-          "description": "前两步完成后就能开始"
+          "description": "完成上一步后就能开始"
         },
         "actions": {
           "configure": "去配置",
-          "view": "查看",
-          "waiting": "等待前置",
-          "start": "开始对话"
+          "waiting": "等待前置"
         }
       },
       "unconfigured": {

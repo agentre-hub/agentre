@@ -27,7 +27,6 @@ type SeedAgent = {
   name: string;
   chattable: boolean;
   blockReason?: string;
-  hasBackendTarget?: boolean;
 };
 
 function seedAgents(agents: SeedAgent[]) {
@@ -39,7 +38,6 @@ function seedAgents(agents: SeedAgent[]) {
       backendType: "builtin",
       chattable: a.chattable,
       blockReason: a.blockReason ?? "",
-      hasBackendTarget: a.hasBackendTarget ?? false,
       pinned: false,
       sessions: [],
       attentionSessions: [],
@@ -87,64 +85,6 @@ describe("Settings setup guidance (task 7)", () => {
           nav.querySelector('[data-gap-dot="agent-backend"]'),
         ).not.toBeNull();
         expect(nav.querySelector('[data-gap-dot="llm-providers"]')).toBeNull();
-      });
-    });
-
-    it("Given an Agent target references a deleted backend, When settings renders, Then the hidden backend does not keep the warning dot lit", async () => {
-      seedAgents([
-        {
-          id: 1,
-          name: "CEO",
-          chattable: false,
-          blockReason: "no-backend",
-          hasBackendTarget: true,
-        },
-      ]);
-      renderSettings();
-
-      await waitFor(() => {
-        expect(
-          settingsNav().querySelector('[data-gap-dot="agent-backend"]'),
-        ).toBeNull();
-      });
-    });
-
-    it("LLM 供应商 shows a dot when some agent is bound to an inactive provider; Agent 后端 shows none", async () => {
-      seedAgents([
-        {
-          id: 1,
-          name: "Eng",
-          chattable: false,
-          blockReason: "provider-inactive",
-        },
-      ]);
-      renderSettings();
-
-      await waitFor(() => {
-        const nav = settingsNav();
-        expect(nav.querySelector('[data-gap-dot="agent-backend"]')).toBeNull();
-        expect(
-          nav.querySelector('[data-gap-dot="llm-providers"]'),
-        ).not.toBeNull();
-      });
-    });
-
-    it("LLM 供应商 dot also covers backend-requires-provider agents", async () => {
-      seedAgents([
-        {
-          id: 1,
-          name: "Eng",
-          chattable: false,
-          blockReason: "backend-requires-provider",
-        },
-      ]);
-      renderSettings();
-
-      await waitFor(() => {
-        const nav = settingsNav();
-        expect(
-          nav.querySelector('[data-gap-dot="llm-providers"]'),
-        ).not.toBeNull();
       });
     });
 
@@ -259,84 +199,6 @@ describe("Settings setup guidance (task 7)", () => {
       expect(
         await screen.findByRole("heading", { name: "Engine Profiles" }),
       ).toBeInTheDocument();
-    });
-  });
-
-  describe("LLM provider page gap list", () => {
-    it("lists each agent missing a provider link, and 去配置 deep-links to that agent", async () => {
-      const user = userEvent.setup();
-      useSettingsDialogStore.setState({ open: true });
-      seedAgents([
-        {
-          id: 1,
-          name: "Eng",
-          chattable: false,
-          blockReason: "provider-inactive",
-        },
-        {
-          id: 2,
-          name: "Doc",
-          chattable: false,
-          blockReason: "backend-requires-provider",
-        },
-        // 缺的是后端不是供应商：不归这一页管
-        { id: 3, name: "CEO", chattable: false, blockReason: "no-backend" },
-        { id: 4, name: "Ops", chattable: true },
-      ]);
-      renderSettings();
-
-      await user.click(
-        within(settingsNav()).getByTestId("settings-nav-llm-providers"),
-      );
-
-      const list = await screen.findByRole("list", { name: "Needs setup" });
-      // 不再是一条解释性横幅
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-      expect(
-        screen.getByRole("heading", { name: "Needs setup · 2" }),
-      ).toBeInTheDocument();
-      const rows = within(list).getAllByRole("listitem");
-      expect(rows).toHaveLength(2);
-      expect(within(rows[0]).getByRole("img", { name: "Eng" })).toBeVisible();
-      expect(within(rows[0]).getByText("Eng")).toBeInTheDocument();
-      expect(
-        within(rows[0]).getByText("Provider not activated"),
-      ).toBeInTheDocument();
-      expect(within(rows[1]).getByText("Doc")).toBeInTheDocument();
-      expect(
-        within(rows[1]).getByText("Engine profile has no provider"),
-      ).toBeInTheDocument();
-      expect(within(list).queryByText("CEO")).not.toBeInTheDocument();
-
-      await user.click(
-        within(rows[1]).getByRole("button", { name: "Configure Doc" }),
-      );
-
-      expect(screen.getByTestId("location")).toHaveTextContent("/org");
-      // 落点就是这个 Agent：组织页记住的选中键已写好
-      expect(localStorage.getItem("agentre.orgTree.selected")).toBe(
-        JSON.stringify({ kind: "agent", id: 2 }),
-      );
-      // 先关设置再跳转：对话框不能带着自己落到组织页上。
-      expect(useSettingsDialogStore.getState().open).toBe(false);
-    });
-
-    it("hides the list when no agent lacks a provider", async () => {
-      const user = userEvent.setup();
-      seedAgents([
-        { id: 1, name: "CEO", chattable: true },
-        { id: 2, name: "Ops", chattable: false, blockReason: "no-backend" },
-      ]);
-      renderSettings();
-
-      await user.click(
-        within(settingsNav()).getByRole("button", { name: "LLM Providers" }),
-      );
-
-      await screen.findByText("No LLM providers configured");
-      expect(
-        screen.queryByRole("list", { name: "Needs setup" }),
-      ).not.toBeInTheDocument();
     });
   });
 });

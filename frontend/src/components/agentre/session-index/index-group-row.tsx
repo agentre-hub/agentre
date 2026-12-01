@@ -308,7 +308,6 @@ export function IndexGroupRow({
         avatarDataUrl={agent.avatarDataUrl || ""}
         activeCount={attentionCount}
         notChattable={!agent.chattable}
-        blockReason={agent.blockReason}
         pinned={agent.pinned}
         pinToggleLabel={t(agent.pinned ? "agentList.unpin" : "agentList.pin", {
           name: agent.name,

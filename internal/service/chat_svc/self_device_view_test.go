@@ -46,8 +46,6 @@ func registerSelfDeviceMocks(t *testing.T) {
 	provMock := mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl)
 	prevProvider := llm_provider_repo.LLMProvider()
 	llm_provider_repo.RegisterLLMProvider(provMock)
-	provMock.EXPECT().BatchFindByKey(gomock.Any(), gomock.Any()).
-		Return(map[string]*llm_provider_entity.LLMProvider{}, nil).AnyTimes()
 
 	rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
 	prevRDS := remote_device_svc.Default()
@@ -116,7 +114,7 @@ func TestEffectiveLLMForNonRemoteTurn_GivenSelfFingerprintBackend_ThenResolvesPr
 		ID: 234, Type: string(agent_backend_entity.TypeClaudeCode),
 		DeviceFingerprint: "sha256:self", LLMProviderKey: "pk-local",
 	}
-	prov := &llm_provider_entity.LLMProvider{
+	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "pk-local", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-pk-local", Status: 1,
 	}

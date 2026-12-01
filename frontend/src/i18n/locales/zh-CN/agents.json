@@ -10,8 +10,7 @@
     "unpin": "取消置顶 {{name}}",
     "running": "运行中",
     "runningAria": "{{name}} 有运行中的会话",
-    "backendNotConfigured": "未配置引擎",
-    "notConfigured": "未配置"
+    "backendNotConfigured": "未配置引擎"
   },
   "modelTargetPicker": {
     "special": {

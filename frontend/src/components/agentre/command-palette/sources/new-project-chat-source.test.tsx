@@ -25,7 +25,6 @@ function mkAgent(over: Partial<AgentSlim> = {}): AgentSlim {
     backendType: "claudecode",
     chattable: true,
     pinned: false,
-    chattableHint: "",
     activeCount: 0,
     recentCount: 0,
     totalSessions: 0,
@@ -68,7 +67,6 @@ describe("flattenAgents (NewProjectChatSource · 项目分组)", () => {
         id: 2,
         name: "No",
         chattable: false,
-        chattableHint: "未绑后端",
       }),
     ];
     const items = flattenAgents(agents, null);

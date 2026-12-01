@@ -149,22 +149,15 @@
     "notChattable": {
       "actions": {
         "backendSettings": "Go to engine profile settings",
-        "configureBackend": "Configure an engine profile",
-        "configureProvider": "Configure LLM provider",
-        "configureRemoteDevice": "Configure remote device",
-        "startGateway": "Start local gateway"
+        "configureBackend": "Configure an engine profile"
       },
       "chain": {
         "aria": "Chat configuration chain",
         "backend": "Engine profile",
         "provider": "LLM provider",
         "states": {
-          "configured": "Configured",
-          "inactive": "Inactive",
           "missing": "Not configured",
-          "possible": "May be needed",
-          "unknown": "Unknown",
-          "unavailable": "Unavailable"
+          "possible": "May be needed"
         }
       },
       "info": {
@@ -175,36 +168,6 @@
           "title": "{{name}} cannot chat yet",
           "description": "This Agent has no engine profile yet. Pick one to start chatting.",
           "short": "No engine profile yet"
-        },
-        "backendRequiresProvider": {
-          "title": "Configure an LLM provider first",
-          "description": "The built-in engine needs an active LLM provider to run tasks.",
-          "short": "An LLM provider is required"
-        },
-        "providerInactive": {
-          "title": "Activate the LLM provider first",
-          "description": "The LLM provider bound to this Agent is inactive, possibly because its API key is missing or it is disabled.",
-          "short": "LLM provider not active"
-        },
-        "gatewayNotRunning": {
-          "title": "The local gateway is not running",
-          "description": "This CLI engine uses the local gateway to forward requests. Start it before chatting.",
-          "short": "Local gateway not running"
-        },
-        "remoteOpenclawUnavailable": {
-          "title": "Remote OpenClaw is unavailable",
-          "description": "The remote OpenClaw gateway for this Agent is unavailable. Check the remote device connection and configuration.",
-          "short": "Remote OpenClaw unavailable"
-        },
-        "remoteHermesUnavailable": {
-          "title": "Remote Hermes is unavailable",
-          "description": "Hermes runs on an Agentre desktop and cannot be dispatched to a remote agentred. Point this engine profile at a Hermes server running on this computer.",
-          "short": "Remote Hermes unavailable"
-        },
-        "unknownBackend": {
-          "title": "The engine is unavailable",
-          "description": "This Agent uses an unrecognized runtime type. Check its engine profile.",
-          "short": "Unknown runtime type"
         }
       }
     }
@@ -367,23 +330,15 @@
         "description": "Agentre only connects to services you run yourself — it never starts them for you.",
         "backend": {
           "title": "Set up an engine profile",
-          "description": "No Agent has an engine profile yet",
-          "descriptionDone": "An Agent has an engine profile"
-        },
-        "provider": {
-          "title": "Choose an LLM provider",
-          "description": "This step decides which model answers",
-          "descriptionDone": "A provider is selected"
+          "description": "No Agent has an engine profile yet"
         },
         "start": {
           "title": "Send your first message",
-          "description": "Available once the first two steps are done"
+          "description": "Available once the step above is done"
         },
         "actions": {
           "configure": "Configure",
-          "view": "View",
-          "waiting": "Waiting",
-          "start": "Start"
+          "waiting": "Waiting"
         }
       },
       "unconfigured": {

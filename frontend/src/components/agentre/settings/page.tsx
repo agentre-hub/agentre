@@ -29,7 +29,6 @@ import {
   CtlSkillSettings,
   LlmProviderSettings,
   SettingsUnderConstruction,
-  isProviderGap,
 } from "./sections";
 
 export type SettingsPageProps = {
@@ -53,16 +52,12 @@ export function SettingsPage({
   const activePage = useSettingsDialogStore((s) => s.page);
   const setActivePage = useSettingsDialogStore((s) => s.setPage);
 
-  // 设置导航打点 + LLM 供应商页「待补齐」清单的数据源：一次共享的 ListChatAgents
-  // (useChatAgents)。gap 是缺口 Agent 的个数，0 = 没有缺口：Agent 后端页缺「有
-  // Agent 没绑后端」，LLM 供应商页缺「有后端绑了未激活/缺失的供应商」(= blockReason
-  // provider-inactive / backend-requires-provider)。
+  // 设置导航打点：一次共享的 ListChatAgents (useChatAgents)。gap 是没有生效引擎
+  // 配置的 Agent 个数，0 = 没有缺口。
   const { agents } = useChatAgents();
   const backendGap = agents.filter(
-    (a) => a.blockReason === "no-backend" && !a.hasBackendTarget,
+    (a) => a.blockReason === "no-backend",
   ).length;
-  const providerGapAgents = agents.filter((a) => isProviderGap(a.blockReason));
-  const providerGap = providerGapAgents.length;
 
   // R12:未登录时「同步」这一项整个不存在——不是灰掉、不是点进去提示先登录。
   // `Status()` 未登录时返回 `{enabled:false}` 而不是抛错,`status` 初始为
@@ -82,7 +77,6 @@ export function SettingsPage({
         activePage={activePage}
         backendGap={backendGap}
         onPageChange={setActivePage}
-        providerGap={providerGap}
         syncEnabled={syncEnabled}
         titleAs={titleAs}
       />
@@ -111,7 +105,6 @@ export function SettingsPage({
           ) : activePage === "llm-providers" ? (
             <LlmProviderSettings
               onOpenAgentBackends={() => setActivePage("agent-backend")}
-              providerGapAgents={providerGapAgents}
             />
           ) : activePage === "local-proxy" ? (
             <LocalProxySettings />

@@ -23,6 +23,8 @@ import {
   type NewSessionPlanState,
 } from "@agentre-hub/agentre-ui";
 
+import { openAgentSetup } from "@/lib/agent-setup-link";
+
 import {
   GetProjectDefaultDevice,
   ListNewSessionCandidates,
@@ -32,7 +34,6 @@ import type { dispatch_svc } from "../../../../wailsjs/go/models";
 import { EventsOn } from "../../../../wailsjs/runtime/runtime";
 
 import { deviceStatusView } from "../engine-ports-desktop";
-import { navigateToTarget } from "../not-chattable";
 import { ProjectSettingsDrawer } from "../project-settings-drawer";
 import { openDeviceInSettings } from "../settings/device-focus";
 
@@ -347,7 +348,7 @@ function NoDeviceWithFixes({
         openDeviceInSettings(device.fingerprint);
         return;
       case "constraint":
-        navigateToTarget(navigate, "org-agent:<id>", agentId);
+        openAgentSetup(navigate, agentId);
         return;
     }
   };

@@ -96,7 +96,7 @@ func TestSetChatSessionModelTarget_PersistsAndAppendsNotice(t *testing.T) {
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "running", Status: consts.ACTIVE}
 	expectSwitchBackend(m, ctx, sess, agent_backend_entity.TypeClaudeCode, "agent-bound")
-	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 33, ProviderKey: "session-key", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, Status: consts.ACTIVE,
 	}, nil)
@@ -124,7 +124,7 @@ func TestSetChatSessionModelTarget_FixedModelPersistsAndAppendsNotice(t *testing
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "running", Status: consts.ACTIVE}
 	expectSwitchBackend(m, ctx, sess, agent_backend_entity.TypeClaudeCode, "agent-bound")
-	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 33, ProviderKey: "session-key", Name: "中转 · GLM 5.2", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, Status: consts.ACTIVE,
 	}, nil)
@@ -193,7 +193,7 @@ func TestSetChatSessionModelTarget_NoOpComparesCompletePair(t *testing.T) {
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, Status: consts.ACTIVE, ProviderKey: "session-key", ModelKey: "mk-haiku"}
 	expectSwitchBackend(m, ctx, sess, agent_backend_entity.TypeClaudeCode, "agent-bound")
-	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 33, ProviderKey: "session-key", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, Status: consts.ACTIVE,
 	}, nil)
@@ -221,7 +221,7 @@ func TestSetChatSessionModelTarget_RejectsUnusableProvider(t *testing.T) {
 		{
 			name:    "供应商已停用",
 			backend: agent_backend_entity.TypeClaudeCode,
-			provider: &llm_provider_entity.LLMProvider{
+			provider: &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 				ID: 33, ProviderKey: "session-key", Type: string(llm_provider_entity.TypeAnthropic),
 				Status: consts.DELETE,
 			},
@@ -229,7 +229,7 @@ func TestSetChatSessionModelTarget_RejectsUnusableProvider(t *testing.T) {
 		{
 			name:    "供应商类型与后端 kind 不兼容",
 			backend: agent_backend_entity.TypeClaudeCode,
-			provider: &llm_provider_entity.LLMProvider{
+			provider: &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 				ID: 34, ProviderKey: "session-key", Type: string(llm_provider_entity.TypeOpenAIResponse),
 				Status: consts.ACTIVE,
 			},
@@ -237,7 +237,7 @@ func TestSetChatSessionModelTarget_RejectsUnusableProvider(t *testing.T) {
 		{
 			name:    "供应商已禁用(Enabled=Off)",
 			backend: agent_backend_entity.TypeClaudeCode,
-			provider: &llm_provider_entity.LLMProvider{
+			provider: &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 				ID: 35, ProviderKey: "session-key", Type: string(llm_provider_entity.TypeAnthropic),
 				Enabled: llm_provider_entity.EnabledOff, Status: consts.ACTIVE,
 			},
@@ -292,7 +292,7 @@ func TestSetChatSessionModelTarget_RejectsUnusableModel(t *testing.T) {
 
 			sess := &chat_entity.Session{ID: 100, AgentID: 7, Status: consts.ACTIVE}
 			expectSwitchBackend(m, ctx, sess, agent_backend_entity.TypeClaudeCode, "agent-bound")
-			m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{
+			m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 				ID: 33, ProviderKey: "session-key", Type: string(llm_provider_entity.TypeAnthropic),
 				Enabled: llm_provider_entity.EnabledOn, Status: consts.ACTIVE,
 			}, nil)
@@ -351,14 +351,14 @@ func TestLoadSession_DisplaysEffectiveProvider(t *testing.T) {
 	m.engine.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "agent-bound", LLMModelKey: "mk-agent-bound", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(ctx, "agent-bound").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(ctx, "agent-bound").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 33, ProviderKey: "agent-bound", Type: string(llm_provider_entity.TypeOpenAIChat),
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-agent-bound", Status: consts.ACTIVE,
 	}, nil).AnyTimes()
 	m.provider.EXPECT().FindModelByKey(ctx, "mk-agent-bound").Return(
 		&llm_provider_model_entity.LLMProviderModel{ModelKey: "mk-agent-bound", ModelID: "gpt-5", ContextWindow: 111_000, Enabled: llm_provider_model_entity.EnabledOn, Status: consts.ACTIVE},
 		nil).AnyTimes()
-	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 34, ProviderKey: "session-key", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-session-key", Status: consts.ACTIVE,
 	}, nil).AnyTimes()
@@ -386,7 +386,7 @@ func TestLoadSession_FallsBackToAgentBindingForDisplay(t *testing.T) {
 	ctx := context.Background()
 
 	expectLoadSessionBackend(m, ctx, 100, 7, 12, agent_backend_entity.TypeClaudeCode,
-		&llm_provider_entity.LLMProvider{
+		&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 			ID: 33, ProviderKey: "agent-bound", Type: string(llm_provider_entity.TypeAnthropic),
 			Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-agent-bound", Status: consts.ACTIVE,
 		})
@@ -423,14 +423,14 @@ func TestGetLaunchCommand_UsesEffectiveProvider(t *testing.T) {
 	m.engine.EXPECT().Find(ctx, int64(22)).Return(&agent_backend_entity.EngineProfile{
 		ID: 22, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "agent-bound", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(ctx, "agent-bound").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(ctx, "agent-bound").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 33, ProviderKey: "agent-bound", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-agent-bound", Status: consts.ACTIVE,
 	}, nil).AnyTimes()
 	m.provider.EXPECT().FindModelByKey(ctx, "mk-agent-bound").Return(
 		&llm_provider_model_entity.LLMProviderModel{ModelKey: "mk-agent-bound", ModelID: "claude-opus-4-1", Enabled: llm_provider_model_entity.EnabledOn, Status: consts.ACTIVE},
 		nil).AnyTimes()
-	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 34, ProviderKey: "session-key", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-session-key", Status: consts.ACTIVE,
 	}, nil).AnyTimes()

@@ -31,7 +31,6 @@ function mkAgent(
     backendType: "claudecode",
     chattable: true,
     pinned: false,
-    chattableHint: "",
     activeCount: 0,
     recentCount: 0,
     totalSessions: 0,
@@ -91,7 +90,6 @@ describe("CommandPalette — ⌘N opens command mode and lists agents (BDD)", ()
           id: 3,
           name: "未绑后端",
           chattable: false,
-          chattableHint: "请在组织页绑定后端",
           blockReason: "no-backend",
         }),
       ],
@@ -1436,7 +1434,6 @@ describe("CommandPalette — 非可对话 agent：需要先配置 分组 + 选�
           name: "未绑后端",
           chattable: false,
           blockReason: "no-backend",
-          chattableHint: "请在组织页绑定后端",
         }),
       ],
     });

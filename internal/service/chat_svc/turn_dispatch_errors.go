@@ -59,6 +59,13 @@ func newNoEligibleDeviceError(ctx context.Context, plan *dispatch_svc.Plan) *NoE
 	}
 }
 
+// providerBlockedError 把共享的供应商原因渲染成这一轮的错误：用户看到的与派发同一句
+// 话（找不到供应商 / 已停用 / 连不到这台设备），不是笼统的「不能对话」。
+func providerBlockedError(ctx context.Context, reason dispatch.Reason) error {
+	view := reason.View()
+	return &httputils.Error{Status: http.StatusBadRequest, Code: code.ChatAgentNotChattable, Msg: reasonText(ctx, &view)}
+}
+
 // deviceLabel 设备的显示名：有名字用名字；本机没有账号名时写「本机」；都没有时用指纹。
 func deviceLabel(ctx context.Context, d *dispatch_svc.DeviceResult) string {
 	if name := strings.TrimSpace(d.Name); name != "" {

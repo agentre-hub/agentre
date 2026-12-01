@@ -228,11 +228,6 @@ function AgentRow({ item }: AgentRowProps) {
           </span>
           <span className="font-medium">{a.name}</span>
         </div>
-        {a.chattableHint && item.isMember ? (
-          <div className="truncate text-2xs text-muted-foreground">
-            {a.chattableHint}
-          </div>
-        ) : null}
       </div>
       {!item.isMember ? (
         <span className="rounded-sm bg-muted px-2 py-0.5 text-2xs text-muted-foreground">

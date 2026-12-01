@@ -10,7 +10,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
-	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
@@ -30,7 +29,6 @@ func TestListAgents_PinnedDerivation(t *testing.T) {
 	}, nil)
 	builtin := &agent_backend_entity.EngineProfile{ID: 9, Type: string(agent_backend_entity.TypeBuiltin), Status: consts.ACTIVE}
 	expectEffectiveEngines(t, map[int64]*agent_backend_entity.EngineProfile{1: builtin, 2: builtin, 3: builtin, 4: builtin})
-	m.provider.EXPECT().BatchFindByKey(ctx, []string{}).Return(map[string]*llm_provider_entity.LLMProvider{}, nil)
 	ids := []int64{1, 2, 3, 4}
 	m.session.EXPECT().CountRunningByAgents(ctx, ids).Return(map[int64]int{}, nil)
 	m.session.EXPECT().CountByAgents(ctx, ids).Return(map[int64]int64{}, nil)

@@ -7,12 +7,11 @@ import i18n from "@/i18n";
 
 import { SettingsNav } from "../nav";
 
-function renderNav(backendGap: number, providerGap: number) {
+function renderNav(backendGap: number) {
   return render(
     <SettingsNav
       activePage="appearance"
       backendGap={backendGap}
-      providerGap={providerGap}
       onPageChange={vi.fn()}
       syncEnabled={false}
     />,
@@ -21,15 +20,10 @@ function renderNav(backendGap: number, providerGap: number) {
 
 describe("settings nav gap", () => {
   it("缺口（含几个 Agent）并入按钮可读名（点本身仍 aria-hidden）", () => {
-    const { container } = renderNav(2, 1);
+    const { container } = renderNav(2);
     expect(
       screen.getByRole("button", {
         name: "Engine Profiles, 2 agents have no engine profile yet",
-      }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", {
-        name: "LLM Providers, 1 agent needs an activated LLM provider",
       }),
     ).toBeInTheDocument();
     expect(
@@ -49,7 +43,7 @@ describe("settings nav gap", () => {
   });
 
   it("没缺口：可读名就是标签", () => {
-    renderNav(0, 0);
+    renderNav(0);
     expect(
       screen.getByRole("button", { name: "Engine Profiles" }),
     ).toBeInTheDocument();

@@ -131,7 +131,7 @@ func registerProviderMockForTurn(t *testing.T, key, modelKey, ptype string) *moc
 	if typ == "" {
 		typ = string(llm_provider_entity.TypeAnthropic)
 	}
-	m.EXPECT().FindByKey(gomock.Any(), key).Return(&llm_provider_entity.LLMProvider{
+	m.EXPECT().FindByKey(gomock.Any(), key).Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: key, Type: typ,
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-" + key,
 		Status: consts.ACTIVE,
@@ -326,7 +326,7 @@ func TestPrepareTurnRun_LocalTokenRoutesToTurnProvider(t *testing.T) {
 	be := &agent_backend_entity.AgentBackend{
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "agent-bound",
 	}
-	prov := &llm_provider_entity.LLMProvider{
+	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "session-picked", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 	}
 
@@ -367,7 +367,7 @@ func TestPrepareTurnRun_SessionProviderNeedsRunningGateway(t *testing.T) {
 
 	t.Run("会话选了供应商但网关没在跑 → 报错而不是退回 CLI 登录态", func(t *testing.T) {
 		registerProviderMockForTurn(t, "session-picked", "", "")
-		prov := &llm_provider_entity.LLMProvider{
+		prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 			ProviderKey: "session-picked", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 		}
 		s, sess, a, be := newTurn(t)
@@ -408,7 +408,7 @@ func TestPrepareTurnRun_PiAgentSessionProviderNeedsRunningGateway(t *testing.T) 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, ProviderKey: "session-picked"}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
 	be := &agent_backend_entity.AgentBackend{ID: 12, Type: string(agent_backend_entity.TypePiAgent)}
-	prov := &llm_provider_entity.LLMProvider{
+	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "session-picked", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 	}
 
@@ -440,7 +440,7 @@ func TestPrepareTurnRun_BackendFixedModelResolvesSpecificChild(t *testing.T) {
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode),
 		LLMProviderKey: "key-1", LLMModelKey: "mk-fixed", Status: consts.ACTIVE,
 	}
-	prov := &llm_provider_entity.LLMProvider{
+	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "key-1", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 	}
 
@@ -475,7 +475,7 @@ func TestPrepareTurnRun_BackendProviderDefaultFollowsCurrentDefault(t *testing.T
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode),
 		LLMProviderKey: "key-1", Status: consts.ACTIVE,
 	}
-	prov := &llm_provider_entity.LLMProvider{
+	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "key-1", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 	}
 
@@ -499,7 +499,7 @@ func TestEffectiveLLMForTurn_SessionOverridesProviderSkipsBackendFixedModel(t *t
 		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode),
 		LLMProviderKey: "agent-bound", LLMModelKey: "mk-fixed", Status: consts.ACTIVE,
 	}
-	prov := &llm_provider_entity.LLMProvider{
+	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "session-picked", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 	}
 

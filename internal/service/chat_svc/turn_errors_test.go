@@ -37,7 +37,7 @@ func TestResolveAgentBackend_Antigravity(t *testing.T) {
 		llm_provider_repo.RegisterLLMProvider(pm)
 		t.Cleanup(func() { llm_provider_repo.RegisterLLMProvider(prev) })
 		if providerKey != "" {
-			pm.EXPECT().FindByKey(gomock.Any(), providerKey).Return(&llm_provider_entity.LLMProvider{
+			pm.EXPECT().FindByKey(gomock.Any(), providerKey).Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 				ProviderKey: providerKey, Type: string(provType), Status: consts.ACTIVE,
 			}, nil)
 		}

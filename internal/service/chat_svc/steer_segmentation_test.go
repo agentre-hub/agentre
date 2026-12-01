@@ -76,7 +76,7 @@ func expectSteerSegmentationTurn(t *testing.T, m *chatMocks) {
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
 		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 21, ProviderKey: "key-21", Type: string(llm_provider_entity.TypeAnthropic),
 		Status: consts.ACTIVE, Enabled: llm_provider_entity.EnabledOn,
 		DefaultModelKey: "mk-key-21",

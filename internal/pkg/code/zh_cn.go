@@ -169,15 +169,7 @@ var zhCN = map[int]string{
 	ChatRemoteEngineProfileUnavailable: "这台设备上没有这个会话的引擎配置，请从桌面端继续",
 	ChatSessionPinFailed:               "会话没有保存成功，这一轮没有开始，请重新发送",
 
-	ChatExecTargetDeviceLocal:           "本机",
-	ChatBackendHintActivateProvider:     "请先在设置 → LLM 供应商激活该 Agent 后端关联的供应商",
-	ChatBackendHintProviderTypeMismatch: "请先在设置 → LLM 供应商选择与该 Agent 后端匹配的类型",
-	ChatBackendHintGatewayNotRunning:    "本地网关未启动，CLI 后端暂不可用",
-	ChatBackendHintRemoteOpenClaw:       "远端 OpenClaw 暂不可用：agentred 尚无安全的 secret enrollment/reference",
-	ChatBackendHintUnknownType:          "未知 Agent 后端类型",
-	ChatAgentNoBackendHint:              "该 Agent 还没配置后端，请在组织架构页选择一个 Agent 后端",
-	ChatSystemAgentNoBackendHint:        "CEO 助手还没配置后端，请在组织架构页选择一个 Agent 后端",
-	ChatBackendHintRemoteHermes:         "远端 Hermes 暂不可用：Hermes 后端运行在 Agentre 桌面端，不能在 agentred 上运行",
+	ChatExecTargetDeviceLocal: "本机",
 
 	ChatSteerNoActive:     "没有进行中的对话可以插入消息",
 	ChatSteerUnsupported:  "当前后端不支持在 AI 回答时插入消息",

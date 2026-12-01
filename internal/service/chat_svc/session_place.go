@@ -11,7 +11,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
-	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
@@ -192,69 +191,4 @@ func remoteCopy(sess *chat_entity.Session, self func() devicefp.Carrier) (carrie
 		return "", 0
 	}
 	return carrier, sess.ExecDeviceID
-}
-
-// blockReasonForBackend 判定一份后端视图此刻能否对话（ListAgents 的 chattable /
-// blockReason / chattableHint）。prov 是 be.LLMProviderKey 对应的供应商（找不到传 nil）；
-// gatewayRunning 只影响本地 CLI 类后端。
-//
-// 空 LLMProviderKey（CLI 走自身 login 态）在 ClaudeCode/Codex/PiAgent 分支第一条就短路
-// 判可用，不做任何可达性预探测。hint 是用户可见正文，走 internal/pkg/code 的语言包。
-func blockReasonForBackend(
-	ctx context.Context,
-	be *agent_backend_entity.AgentBackend, prov *llm_provider_entity.LLMProvider, gatewayRunning bool,
-) (chattable bool, reason BlockReason, hint string) {
-	switch agent_backend_entity.BackendType(be.Type) {
-	case agent_backend_entity.TypeBuiltin:
-		switch {
-		case prov != nil && prov.IsActive():
-			return true, "", ""
-		case prov == nil:
-			return false, BlockReasonBackendRequiresProvider, i18n.T(ctx, code.ChatBackendHintActivateProvider)
-		default:
-			return false, BlockReasonProviderInactive, i18n.T(ctx, code.ChatBackendHintActivateProvider)
-		}
-	case agent_backend_entity.TypeClaudeCode, agent_backend_entity.TypeCodex, agent_backend_entity.TypePiAgent,
-		agent_backend_entity.TypeAntigravity:
-		// antigravity 与 claudecode/codex 同档（LLM 流量经网关），但没有 CLI 自身登录态
-		// 可退：不绑供应商就落到下面的 prov == nil。
-		if be.LLMProviderKey == "" && !be.IsAntigravity() {
-			return true, "", ""
-		}
-		if prov == nil {
-			return false, BlockReasonBackendRequiresProvider, i18n.T(ctx, code.ChatBackendHintActivateProvider)
-		}
-		if !prov.IsActive() {
-			return false, BlockReasonProviderInactive, i18n.T(ctx, code.ChatBackendHintActivateProvider)
-		}
-		if kind := be.Kind(); kind == nil || !kind.ProviderTypeMatch(llm_provider_entity.ProviderType(prov.Type)) {
-			// 激活但类型不匹配的 provider 仍不能启动该 CLI 后端，不能误报为 gateway 缺失。
-			return false, BlockReasonBackendRequiresProvider, i18n.T(ctx, code.ChatBackendHintProviderTypeMismatch)
-		}
-		if backendTargetsRemote(be) {
-			return true, "", ""
-		}
-		if !gatewayRunning {
-			return false, BlockReasonGatewayNotRunning, i18n.T(ctx, code.ChatBackendHintGatewayNotRunning)
-		}
-		return true, "", ""
-	case agent_backend_entity.TypeOpenClaw:
-		if backendTargetsRemote(be) {
-			return false, BlockReasonRemoteOpenClawUnavailable, i18n.T(ctx, code.ChatBackendHintRemoteOpenClaw)
-		}
-		return true, "", ""
-	case agent_backend_entity.TypeHermes:
-		// Hermes 只在运行 `hermes serve` 的那台桌面端本机工作，没有派发到 agentred 的执行
-		// 通道，所以远端明确拒绝。
-		if backendTargetsRemote(be) {
-			return false, BlockReasonRemoteHermesUnavailable, i18n.T(ctx, code.ChatBackendHintRemoteHermes)
-		}
-		return true, "", ""
-	case agent_backend_entity.TypeACP:
-		// acp 跑的是本机 / 远端 agentred 上的 CLI 子进程，ACP Agent 自带凭证；可达性由子进程
-		// 握手在轮次启动时如实报出，这里不预探测。
-		return true, "", ""
-	default:
-		return false, BlockReasonUnknownBackend, i18n.T(ctx, code.ChatBackendHintUnknownType)
-	}
 }

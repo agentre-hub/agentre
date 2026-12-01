@@ -701,27 +701,13 @@ type ChatSessionDetail struct {
 }
 
 // BlockReason 是不可对话 Agent 的结构化原因枚举；空串 = 可对话（与 Chattable=true 一致）。
-// 由 ListAgents 在与 Chattable/ChattableHint 相同的判定点位设置（blockReasonForBackend 是
-// 唯一判定点）。前端（spec docs/specs/2026-08-08-setup-guidance.md 决策表）按它映射引导文案
-// 与主按钮跳转；ChattableHint 保留为兜底展示字段。
+// 唯一的原因是「没有生效的引擎配置」：有配置就一定能选来新建会话，实际能不能跑只由派发
+// 结果决定（spec 2026-11-30「能否对话」）。
 type BlockReason string
 
 const (
 	// BlockReasonNoBackend 该 Agent 没有生效的引擎配置（含 CEO）。
 	BlockReasonNoBackend BlockReason = "no-backend"
-	// BlockReasonBackendRequiresProvider 引擎配置需要但找不到绑定的 LLM 供应商。
-	BlockReasonBackendRequiresProvider BlockReason = "backend-requires-provider"
-	// BlockReasonProviderInactive 引擎配置绑的供应商存在但未激活/缺 Key。
-	BlockReasonProviderInactive BlockReason = "provider-inactive"
-	// BlockReasonGatewayNotRunning 本地网关未启动，CLI 后端暂不可用。
-	BlockReasonGatewayNotRunning BlockReason = "gateway-not-running"
-	// BlockReasonRemoteOpenClawUnavailable 远端 OpenClaw 暂不可用。
-	BlockReasonRemoteOpenClawUnavailable BlockReason = "remote-openclaw-unavailable"
-	// BlockReasonRemoteHermesUnavailable 远端 Hermes 暂不可用：Hermes 只在运行
-	// `hermes serve` 的那台桌面端本机工作，没有派发到 agentred 的执行通道。
-	BlockReasonRemoteHermesUnavailable BlockReason = "remote-hermes-unavailable"
-	// BlockReasonUnknownBackend 未知 Agent 后端类型。
-	BlockReasonUnknownBackend BlockReason = "unknown-backend"
 )
 
 type ChatAgentItem struct {
@@ -744,14 +730,9 @@ type ChatAgentItem struct {
 	LLMProviderKey string `json:"llmProviderKey"`
 	Chattable      bool   `json:"chattable"`
 	Pinned         bool   `json:"pinned"`
-	ChattableHint  string `json:"chattableHint"`
 	// BlockReason 是结构化不可对话原因；空串 = 可对话。取值见 BlockReason 常量，
 	// 由 ListAgents 与 Chattable 同一判定点位设置，保持二者一致。
-	BlockReason BlockReason `json:"blockReason"`
-	// HasBackendTarget 表示 Agent 有生效的引擎配置（成员 › 部门链 › 账号默认）。有生效
-	// 配置但 BlockReason 仍是 no-backend 时，设置导航不应把它当成一个可操作的
-	// “尚未配置”缺口。
-	HasBackendTarget  bool              `json:"hasBackendTarget"`
+	BlockReason       BlockReason       `json:"blockReason"`
 	ActiveCount       int               `json:"activeCount"`
 	RecentCount       int               `json:"recentCount"`
 	TotalSessions     int64             `json:"totalSessions"`

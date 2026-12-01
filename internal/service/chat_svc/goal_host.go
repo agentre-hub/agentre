@@ -120,8 +120,7 @@ func (h chatGoalHost) ResolveSessionProvider(
 func (h chatGoalHost) ValidateSessionModelTarget(
 	ctx context.Context, be *agent_backend_entity.AgentBackend, providerKey, modelKey string,
 ) (*llm_provider_entity.LLMProvider, error) {
-	prov, _, err := h.s.validateSessionModelTarget(ctx, be, providerKey, modelKey)
-	return prov, err
+	return h.s.validateNewSessionTarget(ctx, be, providerKey, modelKey)
 }
 
 func (h chatGoalHost) SelectRunner(
