@@ -179,7 +179,7 @@ func runnerUnavailable(ctx context.Context, err error) error {
 	if errors.As(err, &appErr) && appErr.Code == code.OperationFailed {
 		return err
 	}
-	return i18n.NewError(ctx, code.AgentBackendTypeUnsupported)
+	return i18n.NewError(ctx, code.EngineProfileTypeUnsupported)
 }
 
 // remoteCopy 会话在别的设备上留下的那一份：设备指纹与寻址用的配对行号。只有钉在那台设备上的

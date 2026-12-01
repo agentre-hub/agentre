@@ -67,10 +67,10 @@ func (s *chatImportSvc) Preview(ctx context.Context, req *PreviewRequest) (*Prev
 		return nil
 	})
 	if replayErr != nil && !errors.Is(replayErr, errPreviewEnough) {
-		return nil, failed(ctx, code.ChatImportTranscriptReplayFailed, replayErr, zap.String("backend", req.Backend))
+		return nil, failed(ctx, code.ChatImportTranscriptReplayFailed, replayErr, zap.String("backendType", req.Backend))
 	}
 	if out.PreviewedTurns == 0 {
-		return nil, failed(ctx, code.ChatImportTranscriptEmpty, nil, zap.String("backend", req.Backend))
+		return nil, failed(ctx, code.ChatImportTranscriptEmpty, nil, zap.String("backendType", req.Backend))
 	}
 
 	imported, err := s.importedSessionIDs(ctx, []string{meta.ProviderSessionID})

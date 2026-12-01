@@ -23,7 +23,7 @@ import {
   UploadAgentAvatar,
 } from "../../../../wailsjs/go/app/App";
 import type {
-  agent_backend_svc,
+  engine_profile_svc,
   agent_svc,
   department_svc,
 } from "../../../../wailsjs/go/models";
@@ -48,7 +48,7 @@ type State = {
   departments: OrgDepartment[];
   agents: OrgAgent[];
   /** 引擎配置清单：成员 / 部门的引擎选择弹层与索引的按引擎配置筛选用。 */
-  engineProfiles: agent_backend_svc.EngineProfileItem[];
+  engineProfiles: engine_profile_svc.EngineProfileItem[];
   availableTools: string[];
 };
 

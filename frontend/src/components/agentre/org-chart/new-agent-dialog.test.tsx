@@ -133,7 +133,7 @@ describe("NewAgentDialog settings entry", () => {
     useSettingsDialogStore.setState({ open: false, page: "appearance" });
   });
 
-  it("closes itself first, then opens the settings dialog on the agent-backend page", () => {
+  it("closes itself first, then opens the settings dialog on the engine-profile page", () => {
     let settingsOpenWhenClosed: boolean | null = null;
     const onClose = vi.fn(() => {
       settingsOpenWhenClosed = useSettingsDialogStore.getState().open;
@@ -146,7 +146,7 @@ describe("NewAgentDialog settings entry", () => {
     expect(settingsOpenWhenClosed).toBe(false);
     expect(useSettingsDialogStore.getState()).toMatchObject({
       open: true,
-      page: "agent-backend",
+      page: "engine-profile",
     });
   });
 });

@@ -80,7 +80,7 @@ func (s *chatSvc) Stop(ctx context.Context, req *StopRequest) (*StopResponse, er
 	// through the global runtime after its active control has been removed.
 	if !gracefulAbort {
 		if sess, err := chat_repo.Session().Find(ctx, req.SessionID); err == nil && sess != nil {
-			if _, be, _, berr := s.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID); berr == nil && be != nil {
+			if _, be, _, berr := s.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID); berr == nil && be != nil {
 				// 中断没下发下去不致命(前面已 cancel turnCtx 兜底),布尔判据这里
 				// 无人可报;失败的留底由 requestRuntimeAbort 自己记。
 				_, _ = s.requestRuntimeAbort(ctx, be, req.SessionID, 0)
@@ -180,7 +180,7 @@ func (s *chatSvc) reconcileSessionToIdle(ctx context.Context, sess *chat_entity.
 // 自己收尾,subagent 活动轮则由 Stop 接管翻 idle(决策 3)。turnToken 固定传 0(中断
 // 当前活跃的带外轮,等价旧行为)。
 func (s *chatSvc) abortOutOfBandTurn(ctx context.Context, sess *chat_entity.Session) (agentruntime.AbortOutcome, bool) {
-	_, be, _, err := s.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
+	_, be, _, err := s.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	if err != nil || be == nil {
 		logger.Ctx(ctx).Warn("chat_svc.Stop: cannot resolve backend to interrupt out-of-band turn",
 			zap.Int64("sessionId", sess.ID), zap.Error(err))
@@ -271,7 +271,7 @@ func (s *chatSvc) StopBackgroundTask(ctx context.Context, req *StopBackgroundTas
 		return &StopBackgroundTaskResponse{Stopped: true}, nil
 	}
 
-	_, be, _, berr := s.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
+	_, be, _, berr := s.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	if berr != nil {
 		return nil, berr
 	}

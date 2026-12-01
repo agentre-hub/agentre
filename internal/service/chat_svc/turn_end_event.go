@@ -120,7 +120,7 @@ func turnRequestRejected(err error) bool {
 		return false
 	}
 	switch appErr.Code {
-	case code.ChatSendInFlight, code.ChatSessionNotFound, code.InvalidParameter, code.AgentBackendTypeUnsupported,
+	case code.ChatSendInFlight, code.ChatSessionNotFound, code.InvalidParameter, code.EngineProfileTypeUnsupported,
 		code.ChatPermissionModeInvalid, code.ChatPermissionModeUnsupported:
 		return true
 	}

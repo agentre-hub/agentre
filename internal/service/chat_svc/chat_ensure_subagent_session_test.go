@@ -20,9 +20,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
-// registerAgentBackendForSubagentSession 让 createSubagentSession 的创建分支能解析出会话的
+// registerEngineProfileForSubagentSession 让 createSubagentSession 的创建分支能解析出会话的
 // 默认权限模式。用 AnyTimes 容忍创建路径调用一次、早退路径零次。
-func registerAgentBackendForSubagentSession(t *testing.T, ctrl *gomock.Controller, agentID int64, defaultMode string) {
+func registerEngineProfileForSubagentSession(t *testing.T, ctrl *gomock.Controller, agentID int64, defaultMode string) {
 	t.Helper()
 	agentRepo := mock_agent_repo.NewMockAgentRepo(ctrl)
 	prevA := agent_repo.Agent()
@@ -54,7 +54,7 @@ func TestEnsureSession_SubagentCall(t *testing.T) {
 		prev := chat_repo.Session()
 		chat_repo.RegisterSession(sessRepo)
 		t.Cleanup(func() { chat_repo.RegisterSession(prev) })
-		registerAgentBackendForSubagentSession(t, ctrl, int64(7), "acceptEdits")
+		registerEngineProfileForSubagentSession(t, ctrl, int64(7), "acceptEdits")
 
 		ctx := context.Background()
 

@@ -95,7 +95,7 @@ function NotChattableDialog({
           <Button
             type="button"
             variant="outline"
-            onClick={() => closeThen(() => openSettings("agent-backend"))}
+            onClick={() => closeThen(() => openSettings("engine-profile"))}
           >
             {t("chatPage.notChattable.actions.backendSettings")}
           </Button>

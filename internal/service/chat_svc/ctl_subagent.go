@@ -1095,7 +1095,7 @@ func (s *chatSvc) remoteBackendOf(ctx context.Context, sessionID int64) (*engine
 	if err != nil || sess == nil {
 		return nil, err
 	}
-	_, be, _, err := s.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
+	_, be, _, err := s.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	if err != nil {
 		return nil, err
 	}

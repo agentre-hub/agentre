@@ -77,11 +77,11 @@ func (s *projectLocationImpl) Upsert(ctx context.Context, projectID int64, devic
 	if deviceID != "" {
 		id, ok := parseDeviceID(deviceID)
 		if !ok {
-			return nil, i18n.NewError(ctx, code.AgentBackendInvalidDevice)
+			return nil, i18n.NewError(ctx, code.EngineProfileInvalidDevice)
 		}
 		got, err := remote_device_svc.Default().Get(ctx, id)
 		if err != nil || got == nil {
-			return nil, i18n.NewError(ctx, code.AgentBackendInvalidDevice)
+			return nil, i18n.NewError(ctx, code.EngineProfileInvalidDevice)
 		}
 		dv = got
 		fingerprint = dv.DaemonFingerprint

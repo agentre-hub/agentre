@@ -207,7 +207,7 @@ func (s *chatSvc) preflightPeerRemoteExecution(ctx context.Context, backend *eng
 		return nil
 	}
 	var httpErr *httputils.Error
-	if errors.As(err, &httpErr) && (httpErr.Code == code.RemoteRunnerDialFailed || httpErr.Code == code.AgentBackendInvalidDevice) {
+	if errors.As(err, &httpErr) && (httpErr.Code == code.RemoteRunnerDialFailed || httpErr.Code == code.EngineProfileInvalidDevice) {
 		return fmt.Errorf("%w: %w", ErrPeerExecutionUnavailable, err)
 	}
 	return err
@@ -352,7 +352,7 @@ func (s *chatSvc) peerSessionExecBackend(
 		return nil, err
 	}
 	if profile == nil {
-		return nil, fmt.Errorf("%w: session %d has no agent backend", ErrPeerSessionMetadata, session.ID)
+		return nil, fmt.Errorf("%w: session %d has no engine profile", ErrPeerSessionMetadata, session.ID)
 	}
 	return engine_profile_entity.NewBackend(profile, recordedRemoteDevice(session, s.ownFingerprint)), nil
 }

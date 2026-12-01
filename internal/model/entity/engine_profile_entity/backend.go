@@ -167,20 +167,20 @@ func (b *Backend) Kind() BackendKind {
 // Check 校验通用字段 + 通过 BackendKind 分派类型独有校验。
 //
 // 规则：
-//   - nil receiver → AgentBackendNotFound
+//   - nil receiver → EngineProfileNotFound
 //   - 空 name → InvalidParameter
-//   - 未知 type → AgentBackendInvalidType
-//   - env_json 反序列化失败 → AgentBackendInvalidEnvJSON
-//   - env_json 含保留键 → AgentBackendReservedEnvKey
-//   - model_routes 反序列化失败 / 含未知 alias → AgentBackendUnknownAlias
-//   - cli_path 在不允许该字段的 kind 上非空 → AgentBackendCLIPathNotAllowed
+//   - 未知 type → EngineProfileInvalidType
+//   - env_json 反序列化失败 → EngineProfileInvalidEnvJSON
+//   - env_json 含保留键 → EngineProfileReservedEnvKey
+//   - model_routes 反序列化失败 / 含未知 alias → EngineProfileUnknownAlias
+//   - cli_path 在不允许该字段的 kind 上非空 → EngineProfileCLIPathNotAllowed
 //   - 其它 kind 独有字段（sandbox / approval / llm_provider_key）由 ValidateExtra 抛
 //
 // 只看设置的规则在 EngineProfile.checkSettings 里；这里多出来的是设备相关的 CLI 路径那一条
 // （配置上没有 CLI 路径，所以规则天然只属于视图），以及它的先后位置。
 func (b *Backend) Check(ctx context.Context) error {
 	if b == nil {
-		return i18n.NewError(ctx, code.AgentBackendNotFound)
+		return i18n.NewError(ctx, code.EngineProfileNotFound)
 	}
 	kind, err := b.checkSettings(ctx)
 	if err != nil {
@@ -189,7 +189,7 @@ func (b *Backend) Check(ctx context.Context) error {
 
 	// cli_path：kind 决定能否非空。
 	if !kind.AllowsCLIPath() && strings.TrimSpace(b.CLIPath) != "" {
-		return i18n.NewError(ctx, code.AgentBackendCLIPathNotAllowed)
+		return i18n.NewError(ctx, code.EngineProfileCLIPathNotAllowed)
 	}
 
 	if err := b.checkEffort(ctx); err != nil {

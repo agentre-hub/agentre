@@ -229,29 +229,29 @@ export const SetLLMProviderReach = windowBackedMock("SetLLMProviderReach", () =>
 export const ListDeviceFacts = windowBackedMock("ListDeviceFacts", () =>
   Promise.resolve([]),
 );
-export const TestAgentBackend = windowBackedMock("TestAgentBackend", () =>
+export const TestEngineProfile = windowBackedMock("TestEngineProfile", () =>
   Promise.resolve({ ok: true, latencyMs: 0, message: "" }),
 );
-export const CancelTestAgentBackend = windowBackedMock(
-  "CancelTestAgentBackend",
+export const CancelTestEngineProfile = windowBackedMock(
+  "CancelTestEngineProfile",
   () => Promise.resolve({ canceled: true }),
 );
-export const ResolveAgentBackendCLIPath = windowBackedMock(
-  "ResolveAgentBackendCLIPath",
+export const ResolveEngineProfileCLIPath = windowBackedMock(
+  "ResolveEngineProfileCLIPath",
   () => Promise.resolve({ path: "", found: false }),
 );
 export const ListHermesAuthProviders = windowBackedMock(
   "ListHermesAuthProviders",
   () => Promise.resolve({ providers: [] }),
 );
-export const LoginHermesBackend = windowBackedMock("LoginHermesBackend", () =>
+export const LoginHermes = windowBackedMock("LoginHermes", () =>
   Promise.resolve({ provider: "", userId: "" }),
 );
-export const LogoutHermesBackend = windowBackedMock("LogoutHermesBackend", () =>
+export const LogoutHermes = windowBackedMock("LogoutHermes", () =>
   Promise.resolve({}),
 );
-export const GetBackendCredentialStatus = windowBackedMock(
-  "GetBackendCredentialStatus",
+export const GetEngineProfileCredentialStatus = windowBackedMock(
+  "GetEngineProfileCredentialStatus",
   () =>
     Promise.resolve({
       openClawTokenSaved: false,

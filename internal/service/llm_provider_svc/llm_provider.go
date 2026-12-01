@@ -321,7 +321,7 @@ func (s *llmProviderSvc) Delete(ctx context.Context, req *DeleteProviderRequest)
 	logger.Ctx(ctx).Info("llmProviderSvc.Delete: provider deleted",
 		zap.Int64("id", p.ID),
 		zap.String("providerKey", p.ProviderKey),
-		zap.Int64("refBackends", refs.Backends),
+		zap.Int64("refEngineProfiles", refs.Backends),
 		zap.Int64("refSessions", refs.Sessions),
 		zap.Int64("refRoutes", refs.Routes))
 	return &DeleteProviderResponse{}, nil
@@ -630,7 +630,7 @@ func (s *llmProviderSvc) DeleteModel(ctx context.Context, req *DeleteModelReques
 	logger.Ctx(ctx).Info("llmProviderSvc.DeleteModel: model deleted",
 		zap.Int64("id", m.ID),
 		zap.String("modelKey", m.ModelKey),
-		zap.Int64("refBackends", refs.Backends),
+		zap.Int64("refEngineProfiles", refs.Backends),
 		zap.Int64("refSessions", refs.Sessions),
 		zap.Int64("refRoutes", refs.Routes))
 	return &DeleteModelResponse{}, nil

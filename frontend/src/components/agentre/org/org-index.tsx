@@ -17,7 +17,7 @@ import {
   type OrgIndexGroup,
 } from "@agentre-hub/agentre-ui";
 
-import type { agent_backend_svc } from "../../../../wailsjs/go/models";
+import type { engine_profile_svc } from "../../../../wailsjs/go/models";
 import { type OrgAgent, type OrgDepartment, type OrgSelection } from "./types";
 import { type DragState } from "./org-index-units";
 import { useOrgIndexDrag } from "./use-org-index-drag";
@@ -31,7 +31,7 @@ export type OrgIndexProps = {
   departments: OrgDepartment[];
   agents: OrgAgent[];
   /** 引擎配置清单：「按引擎配置筛选」那一维的选项。 */
-  engineProfiles: agent_backend_svc.EngineProfileItem[];
+  engineProfiles: engine_profile_svc.EngineProfileItem[];
   selected: OrgSelection;
   onSelect: (sel: OrgSelection) => void;
   onMoveAgent: (

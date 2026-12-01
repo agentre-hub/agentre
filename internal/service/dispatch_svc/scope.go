@@ -33,7 +33,7 @@ func (s *dispatchSvc) ResolveLocalCommandScope(ctx context.Context, req *ScopeRe
 		return nil, err
 	}
 	if place.Device != "" && pairedID <= 0 {
-		return nil, i18n.NewError(ctx, code.AgentBackendInvalidDevice)
+		return nil, i18n.NewError(ctx, code.EngineProfileInvalidDevice)
 	}
 	cwd, err := s.SessionCwd(ctx, sess, place.Device)
 	if err != nil {

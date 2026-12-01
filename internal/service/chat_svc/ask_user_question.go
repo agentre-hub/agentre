@@ -105,9 +105,9 @@ func (s *chatSvc) AnswerUserQuestion(ctx context.Context, req *AnswerUserQuestio
 		return nil, err
 	}
 	if be == nil {
-		logger.Ctx(ctx).Warn("chat_svc.AnswerUserQuestion: agent backend required",
+		logger.Ctx(ctx).Warn("chat_svc.AnswerUserQuestion: engine profile required",
 			zap.Int64("sessionId", req.SessionID), zap.String("requestId", req.RequestID))
-		return nil, i18n.NewError(ctx, code.AgentBackendRequired)
+		return nil, i18n.NewError(ctx, code.EngineProfileRequired)
 	}
 
 	runner, err := s.selectRunner(ctx, be, sess.ID)
@@ -120,7 +120,7 @@ func (s *chatSvc) AnswerUserQuestion(ctx context.Context, req *AnswerUserQuestio
 	if !ok {
 		logger.Ctx(ctx).Warn("chat_svc.AnswerUserQuestion: runner does not implement AskAnswerSink",
 			zap.Int64("sessionId", req.SessionID), zap.String("requestId", req.RequestID))
-		return nil, i18n.NewError(ctx, code.AgentBackendTypeUnsupported)
+		return nil, i18n.NewError(ctx, code.EngineProfileTypeUnsupported)
 	}
 
 	rtAnswers := blocks.AnswersToRuntime(req.Answers)

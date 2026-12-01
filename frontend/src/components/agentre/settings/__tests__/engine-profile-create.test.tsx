@@ -40,7 +40,7 @@ describe("openEngineProfileCreate", () => {
 
     expect(useSettingsDialogStore.getState()).toMatchObject({
       open: true,
-      page: "agent-backend",
+      page: "engine-profile",
     });
     expect(useEngineProfileCreateStore.getState().consume()).not.toBeNull();
     expect(useEngineProfileCreateStore.getState().consume()).toBeNull();

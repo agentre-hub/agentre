@@ -19,7 +19,7 @@ import (
 //   - 远端 acp 同样可解析 —— 它是本机 CLI 子进程，和 claudecode/codex/piagent
 //     同档可派发给 agentred，不是 hermes/openclaw 那种明确拒绝的形状。
 //   - selectRunner 真能拿到已注册的 acp runtime（blank import 缺了它就是 nil）。
-func TestResolveAgentBackend_GivenLocalACP_ThenResolvesWithoutProviderOrGateway(t *testing.T) {
+func TestResolveBackend_GivenLocalACP_ThenResolvesWithoutProviderOrGateway(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	sess := &chat_entity.Session{ID: 960, AgentID: 460, EngineProfileID: 861}
 	m.agent.EXPECT().Find(ctx, int64(460)).Return(&agent_entity.Agent{ID: 460}, nil)
@@ -27,14 +27,14 @@ func TestResolveAgentBackend_GivenLocalACP_ThenResolvesWithoutProviderOrGateway(
 		ID: 861, Type: string(engine_profile_entity.TypeACP),
 	}, nil)
 
-	a, be, prov, err := svc.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
+	a, be, prov, err := svc.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	require.NoError(t, err)
 	assert.Equal(t, int64(460), a.ID)
 	assert.Equal(t, string(engine_profile_entity.TypeACP), be.Type)
 	assert.Nil(t, prov, "acp 自带模型配置，不解析 Agentre LLMProvider")
 }
 
-func TestResolveAgentBackend_GivenRemoteACP_ThenResolvesForAgentredDispatch(t *testing.T) {
+func TestResolveBackend_GivenRemoteACP_ThenResolvesForAgentredDispatch(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	sess := &chat_entity.Session{ID: 961, AgentID: 461, EngineProfileID: 862, ExecDeviceFingerprint: "sha256:remote-box"}
 	m.agent.EXPECT().Find(ctx, int64(461)).Return(&agent_entity.Agent{ID: 461}, nil)
@@ -42,7 +42,7 @@ func TestResolveAgentBackend_GivenRemoteACP_ThenResolvesForAgentredDispatch(t *t
 		ID: 862, Type: string(engine_profile_entity.TypeACP),
 	}, nil)
 
-	a, be, _, err := svc.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
+	a, be, _, err := svc.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	require.NoError(t, err, "远端 acp 可派发到 agentred，不能被解析层拒绝")
 	assert.Equal(t, devicefp.Carrier("sha256:remote-box"), be.DeviceFingerprint, "钉住的那台远端设备")
 	assert.Equal(t, int64(461), a.ID)

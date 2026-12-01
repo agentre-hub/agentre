@@ -32,11 +32,11 @@ describe("useSettingsDialogStore", () => {
 
   it("Given settings is already open, When an entry with a page fires, Then it switches page and stays open", () => {
     openSettings("appearance");
-    openSettings("agent-backend");
+    openSettings("engine-profile");
 
     expect(useSettingsDialogStore.getState()).toMatchObject({
       open: true,
-      page: "agent-backend",
+      page: "engine-profile",
     });
   });
 

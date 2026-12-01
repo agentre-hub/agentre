@@ -112,7 +112,7 @@ func (s *chatSvc) AnswerToolPermission(ctx context.Context, req *AnswerToolPermi
 		return nil, err
 	}
 	if be == nil {
-		return nil, i18n.NewError(ctx, code.AgentBackendRequired)
+		return nil, i18n.NewError(ctx, code.EngineProfileRequired)
 	}
 
 	runner, err := s.selectRunner(ctx, be, sess.ID)
@@ -121,7 +121,7 @@ func (s *chatSvc) AnswerToolPermission(ctx context.Context, req *AnswerToolPermi
 	}
 	sink, ok := runner.(agentruntime.ToolPermissionSink)
 	if !ok {
-		return nil, i18n.NewError(ctx, code.AgentBackendTypeUnsupported)
+		return nil, i18n.NewError(ctx, code.EngineProfileTypeUnsupported)
 	}
 
 	if err := sink.SubmitToolPermission(ctx, req.SessionID, req.RequestID, req.Allow, req.AlwaysAllowSession, req.DenyReason); err != nil {

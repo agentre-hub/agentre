@@ -130,7 +130,7 @@ type RemoteDeviceSvc interface {
 	// SetWatcher 注入 watcher port。生产由 bootstrap 在 watcher_svc 就绪后调用;
 	// nil 注入也允许(单测里不关心 watcher 时跳过)。
 	SetWatcher(w WatcherPort)
-	// Pool 返回 chat_svc / agent_backend_svc 共享的 per-device 连接池。
+	// Pool 返回 chat_svc / engine_profile_svc 共享的 per-device 连接池。
 	// 借出后必须 defer Lease.Release();池子负责 idle 回收 / daemon drop evict。
 	Pool() ConnPool
 	// RecordDeviceProviders overwrites the in-memory provider cache for deviceID.

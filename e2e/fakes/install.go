@@ -16,9 +16,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentskill"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
-	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
 	"github.com/agentre-hub/agentre/internal/service/device_facts_svc"
+	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 )
 
 type codexSkillDiscoverer struct{}
@@ -116,7 +116,7 @@ func ensureEngineProfile(ctx context.Context, name string, typ engine_profile_en
 			return p.ID, nil
 		}
 	}
-	resp, err := agent_backend_svc.EngineProfile().Create(ctx, &agent_backend_svc.CreateEngineProfileRequest{
+	resp, err := engine_profile_svc.EngineProfile().Create(ctx, &engine_profile_svc.CreateEngineProfileRequest{
 		Type: string(typ), Name: name,
 	})
 	if err != nil {

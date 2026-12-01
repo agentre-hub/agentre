@@ -33,7 +33,7 @@ type CLIPaths interface {
 
 // RemoteDiscoverer 枚举远端 device(daemon)本机已装技能包。派到 agentred 时技能包在
 // daemon 那台机器上,desktop 本地的 claude plugin list 看不到 —— 经此端口走 daemon
-// skills.list RPC 发现。生产实现在 agent_backend_svc(借 device 连接池);测试注入替身。
+// skills.list RPC 发现。生产实现在 engine_profile_svc(借 device 连接池);测试注入替身。
 type RemoteDiscoverer interface {
 	ListSkills(ctx context.Context, deviceID int64, backendType string) ([]agentskill.SkillPack, error)
 

@@ -17,9 +17,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
-	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/device_facts_svc"
+	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	"github.com/agentre-hub/agentre/internal/service/project_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -116,7 +116,7 @@ func productionProtobufInboundDeps(portForward *portforward.Handlers) ProtobufIn
 			// 就是那台设备(控制台按指纹拨过来,设备表里 desktop 与 agentred 混在
 			// 一起)。答话的依据是本机 keychain —— 与桌面端自己点这几个按钮时走的是
 			// 同一份存储、同一套结果码。
-			BackendCredentials: agent_backend_svc.BackendCredentials(),
+			BackendCredentials: engine_profile_svc.BackendCredentials(),
 		},
 		ListSessions: func(ctx context.Context, params remotewire.SessionListParams) (*remotewire.SessionListResult, error) {
 			return adapter().ListPeerSessions(ctx, params)

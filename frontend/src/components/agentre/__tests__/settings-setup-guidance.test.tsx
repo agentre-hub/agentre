@@ -82,7 +82,7 @@ describe("Settings setup guidance (task 7)", () => {
       await waitFor(() => {
         const nav = settingsNav();
         expect(
-          nav.querySelector('[data-gap-dot="agent-backend"]'),
+          nav.querySelector('[data-gap-dot="engine-profile"]'),
         ).not.toBeNull();
         expect(nav.querySelector('[data-gap-dot="llm-providers"]')).toBeNull();
       });
@@ -94,7 +94,7 @@ describe("Settings setup guidance (task 7)", () => {
 
       await waitFor(() => {
         const nav = settingsNav();
-        expect(nav.querySelector('[data-gap-dot="agent-backend"]')).toBeNull();
+        expect(nav.querySelector('[data-gap-dot="engine-profile"]')).toBeNull();
         expect(nav.querySelector('[data-gap-dot="llm-providers"]')).toBeNull();
       });
     });

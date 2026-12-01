@@ -61,7 +61,7 @@ func KindFor(t BackendType) BackendKind {
 }
 
 // reservedEnvKeys 是 App 自己写入 ANTHROPIC_BASE_URL 等保留键的白名单。
-// 用户在 env_json 里设置以下键将被 entity.Check 拒绝（AgentBackendReservedEnvKey）；
+// 用户在 env_json 里设置以下键将被 entity.Check 拒绝（EngineProfileReservedEnvKey）；
 // 其它 ANTHROPIC_* / OPENAI_* 键（如 ANTHROPIC_LOG）可自由覆盖。
 var reservedEnvKeys = map[string]struct{}{
 	"AGENTRE_GATEWAY_URL":            {},
@@ -101,10 +101,10 @@ func (builtinKind) AllowsCLIPath() bool         { return false }
 
 func (builtinKind) ValidateExtra(ctx context.Context, b *Backend) error {
 	if strings.TrimSpace(b.LLMProviderKey) == "" {
-		return i18n.NewError(ctx, code.AgentBackendLLMProviderRequired)
+		return i18n.NewError(ctx, code.EngineProfileLLMProviderRequired)
 	}
 	if strings.TrimSpace(b.CLIPath) != "" {
-		return i18n.NewError(ctx, code.AgentBackendCLIPathNotAllowed)
+		return i18n.NewError(ctx, code.EngineProfileCLIPathNotAllowed)
 	}
 	// 新增列对 builtin 无意义；非默认值即报错。
 	if !isEmptyJSONObject(b.ModelRoutes) ||
@@ -153,7 +153,7 @@ func (codexKind) AllowsCLIPath() bool         { return true }
 func (codexKind) ValidateExtra(ctx context.Context, b *Backend) error {
 	// LLMProviderKey == "" 表示不关联供应商，走 codex CLI 自身的登录态（codex login）。
 	if !isEmptyJSONObject(b.ModelRoutes) {
-		return i18n.NewError(ctx, code.AgentBackendUnknownAlias)
+		return i18n.NewError(ctx, code.EngineProfileUnknownAlias)
 	}
 	if err := validateSandbox(ctx, b.Sandbox); err != nil {
 		return err
@@ -295,7 +295,7 @@ func (acpKind) ValidateExtra(ctx context.Context, b *Backend) error {
 	// ACP 没有 tier 路由 / sandbox / approval / 权限模式 / 默认模型这些通道，
 	// 相关字段一律拒绝，避免「配了但静默不生效」。
 	if !isEmptyJSONObject(b.ModelRoutes) {
-		return i18n.NewError(ctx, code.AgentBackendUnknownAlias)
+		return i18n.NewError(ctx, code.EngineProfileUnknownAlias)
 	}
 	if strings.TrimSpace(b.Sandbox) != "" ||
 		strings.TrimSpace(b.Approval) != "" ||
@@ -326,19 +326,19 @@ func (antigravityKind) AllowsCLIPath() bool         { return true }
 
 func (antigravityKind) ValidateExtra(ctx context.Context, b *Backend) error {
 	if strings.TrimSpace(b.LLMProviderKey) == "" {
-		return i18n.NewError(ctx, code.AgentBackendLLMProviderRequired)
+		return i18n.NewError(ctx, code.EngineProfileLLMProviderRequired)
 	}
 	envMap, err := ParseEnvJSON(b.EnvJSON)
 	if err != nil {
-		return i18n.NewError(ctx, code.AgentBackendInvalidEnvJSON)
+		return i18n.NewError(ctx, code.EngineProfileInvalidEnvJSON)
 	}
 	for _, k := range antigravityReservedEnvKeys {
 		if _, ok := envMap[k]; ok {
-			return i18n.NewError(ctx, code.AgentBackendReservedEnvKey)
+			return i18n.NewError(ctx, code.EngineProfileReservedEnvKey)
 		}
 	}
 	if !isEmptyJSONObject(b.ModelRoutes) {
-		return i18n.NewError(ctx, code.AgentBackendUnknownAlias)
+		return i18n.NewError(ctx, code.EngineProfileUnknownAlias)
 	}
 	if strings.TrimSpace(b.Sandbox) != "" ||
 		strings.TrimSpace(b.Approval) != "" ||
@@ -355,7 +355,7 @@ func validateSandbox(ctx context.Context, v string) error {
 	case "", "read-only", "workspace-write", "danger-full-access":
 		return nil
 	default:
-		return i18n.NewError(ctx, code.AgentBackendInvalidSandbox)
+		return i18n.NewError(ctx, code.EngineProfileInvalidSandbox)
 	}
 }
 
@@ -365,7 +365,7 @@ func validateApproval(ctx context.Context, v string) error {
 	case "", "untrusted", "on-request", "never":
 		return nil
 	default:
-		return i18n.NewError(ctx, code.AgentBackendInvalidApproval)
+		return i18n.NewError(ctx, code.EngineProfileInvalidApproval)
 	}
 }
 

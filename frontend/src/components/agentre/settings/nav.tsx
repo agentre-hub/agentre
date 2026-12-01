@@ -35,8 +35,8 @@ export function SettingsNavButton({
   const label = t(item.labelKey);
   // 点是 aria-hidden 的，缺口（含几个 Agent）整句并入按钮可读名，读屏才听得到。
   const gapName =
-    item.id === "agent-backend" && backendGap > 0
-      ? t("settings.nav.agentBackendGap", { label, count: backendGap })
+    item.id === "engine-profile" && backendGap > 0
+      ? t("settings.nav.engineProfileGap", { label, count: backendGap })
       : undefined;
 
   return (

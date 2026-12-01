@@ -436,7 +436,7 @@ func textOf(t *testing.T, b cagoblocks.ContentBlock) string {
 
 // TestImport_CancelStopsMidwayAndCommitsNothing 钉住 spec「导入过程给出按轮计的
 // 进度,可取消」:用户在写到一半时取消,这一笔整个回滚 —— 取消与失败一样,不留半截
-// 会话。取消的抓手是发起时那个 RequestID(同 agent_backend_svc.CancelTest 的先例)。
+// 会话。取消的抓手是发起时那个 RequestID(同 engine_profile_svc.CancelTest 的先例)。
 func TestImport_CancelStopsMidwayAndCommitsNothing(t *testing.T) {
 	m := withMocks(t, testCwd)
 	claudeAgentAndBackend(m)

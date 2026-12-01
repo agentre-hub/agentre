@@ -27,14 +27,14 @@ describe("settings nav gap", () => {
       }),
     ).toBeInTheDocument();
     expect(
-      container.querySelector('[data-gap-dot="agent-backend"]'),
+      container.querySelector('[data-gap-dot="engine-profile"]'),
     ).toHaveAttribute("aria-hidden", "true");
   });
 
   // 规格 S2 的例句：「引擎配置，有 2 个 Agent 未配置」—— 中文用全角逗号，带上数。
   it("中文可读名是规格那句：全角逗号 + Agent 数", () => {
     expect(
-      i18n.t("settings.nav.agentBackendGap", {
+      i18n.t("settings.nav.engineProfileGap", {
         lng: "zh-CN",
         label: "引擎配置",
         count: 2,

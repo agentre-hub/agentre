@@ -29,7 +29,7 @@ import (
 // shutdown 后才会出现,正常调用方记 warn 即可。
 var ErrPoolClosed = errors.New("conn pool closed")
 
-// ErrDeviceNotFound 在 repo 拿不到 device row 时返回。上层(agent_backend_svc
+// ErrDeviceNotFound 在 repo 拿不到 device row 时返回。上层(engine_profile_svc
 // / chat_svc 等)拿到后通常映射成自己的 i18n 错误码。
 var ErrDeviceNotFound = errors.New("remote device not found")
 
@@ -55,7 +55,7 @@ func MapBorrowErr(ctx context.Context, err error, offlineCode int) error {
 	return i18n.NewError(ctx, offlineCode)
 }
 
-// ConnPool 给上层(chat_svc / agent_backend_svc)提供 device-shared 的已鉴权
+// ConnPool 给上层(chat_svc / engine_profile_svc)提供 device-shared 的已鉴权
 // daemon 连接。并发安全;Borrow 与 Lease.Release 可在任意 goroutine 调用。
 //
 // 与 remote_device_watcher_svc 并存,但**不共享 WS** —— watcher 的 WS 只跑

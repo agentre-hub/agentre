@@ -43,7 +43,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/syncqueue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/repository/workspace_fs_repo"
-	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/app_settings_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
@@ -51,6 +50,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/ctlskill_svc"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
+	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	"github.com/agentre-hub/agentre/internal/service/hooktool_svc"
 	"github.com/agentre-hub/agentre/internal/service/issue_svc"
 	"github.com/agentre-hub/agentre/internal/service/notification_svc"
@@ -168,7 +168,7 @@ func Init(ctx context.Context) (*Runtime, error) {
 	// 回答，本机会话 cwd 规则来自 project_svc。
 	dispatch_svc.RegisterDispatch(dispatch_svc.New(dispatch_svc.DefaultDeps(project_svc.Default().ResolveSessionCwd)))
 	// 引擎配置「测试连接」在哪台设备上跑:本机优先,本机不能运行时用派发规则选出的第一台。
-	agent_backend_svc.RegisterTestDevicePicker(func(ctx context.Context, p *engine_profile_entity.EngineProfile) (devicefp.Carrier, error) {
+	engine_profile_svc.RegisterTestDevicePicker(func(ctx context.Context, p *engine_profile_entity.EngineProfile) (devicefp.Carrier, error) {
 		return dispatch_svc.Dispatch().TestDevice(ctx, p)
 	})
 	// 会话还没钉住时的只读口（会话头、工具审批投递等）取成员此刻生效的引擎配置。
@@ -217,7 +217,7 @@ func Init(ctx context.Context) (*Runtime, error) {
 	if st := gw.Status(); st.State != "running" {
 		logger.Default().Warn("httpgateway degraded", zap.String("reason", st.Reason))
 	}
-	agent_backend_svc.RegisterGateway(gw)
+	engine_profile_svc.RegisterGateway(gw)
 	app_settings_svc.RegisterGateway(gw)
 	chat_svc.RegisterGateway(gw)
 	// 会话进程与端口:本机会话的进程扫描/结束(后台任务弹层「进程与端口」一节)。
@@ -261,7 +261,7 @@ func Init(ctx context.Context) (*Runtime, error) {
 
 	// 技能包(skill pack)注入:skill_svc 组合成员授权 + 发现,chat_svc 按 CapSkills
 	// 在 runTurn 注入 RunRequest.EnabledPlugins(runtime 各自渲染到 CLI 配置)。
-	skill_svc.Register(agent_repo.Agent(), skillEngine{}, skillPlacement{}, skillCLIPaths{}, agent_backend_svc.NewRemoteSkillDiscoverer())
+	skill_svc.Register(agent_repo.Agent(), skillEngine{}, skillPlacement{}, skillCLIPaths{}, engine_profile_svc.NewRemoteSkillDiscoverer())
 	chat_svc.RegisterEnabledPluginsProvider(turnEnabledPlugins)
 
 	// 注入平台原生通知实现，供前端 App.ShowNotification 调用。

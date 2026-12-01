@@ -48,7 +48,7 @@ export function isProviderSelectableBackend(backendType: string): boolean {
 }
 
 /**
- * 供应商类型与后端是否兼容 —— 与后端 agent_backend_entity.ProviderTypeMatch
+ * 供应商类型与引擎配置是否兼容 —— 与 engine_profile_entity.ProviderTypeMatch
  * 对齐，判据只在共享包的 providerCompatibleForBackend 写一份；不渲染供应商选择器
  * 的后端（openclaw / hermes / 未知）一律不兼容。列不兼容项必然在后端 Send 校验
  * 失败，前端只列兼容供应商。

@@ -33,19 +33,14 @@ export const llm_provider_svc = {
   SetProviderReachRequest: ModelClass,
 };
 
-export const agent_backend_svc = {
-  CreateBackendRequest: ModelClass,
-  UpdateBackendRequest: ModelClass,
-  DeleteBackendRequest: ModelClass,
-  TestBackendRequest: ModelClass,
-  CancelTestBackendRequest: ModelClass,
-  GetCLIOverlayRequest: ModelClass,
-  SetCLIOverlayRequest: ModelClass,
+export const engine_profile_svc = {
+  TestEngineProfileRequest: ModelClass,
+  CancelTestEngineProfileRequest: ModelClass,
   ResolveCLIPathRequest: ModelClass,
   ListHermesAuthProvidersRequest: ModelClass,
   LoginHermesRequest: ModelClass,
   LogoutHermesRequest: ModelClass,
-  BackendCredentialStatusRequest: ModelClass,
+  EngineProfileCredentialStatusRequest: ModelClass,
   CreateEngineProfileRequest: ModelClass,
   UpdateEngineProfileRequest: ModelClass,
   DeleteEngineProfileRequest: ModelClass,

@@ -71,7 +71,7 @@
     "title": "数据 & 备份"
   },
   "settings": {
-    "agentBackend": {
+    "engineProfile": {
       "description": "Agent 与部门引用的执行引擎：运行时、模型来源、权限与环境。在哪台设备上跑由设备页与派发规则决定。",
       "title": "引擎配置"
     },
@@ -169,10 +169,10 @@
     },
     "nav": {
       "about": "关于",
-      "agentBackend": "引擎配置",
-      "agentBackendGap": "{{label}}，有 {{count}} 个 Agent 未配置",
-      "agentBackendGap_one": "{{label}}，有 {{count}} 个 Agent 未配置",
-      "agentBackendGap_other": "{{label}}，有 {{count}} 个 Agent 未配置",
+      "engineProfile": "引擎配置",
+      "engineProfileGap": "{{label}}，有 {{count}} 个 Agent 未配置",
+      "engineProfileGap_one": "{{label}}，有 {{count}} 个 Agent 未配置",
+      "engineProfileGap_other": "{{label}}，有 {{count}} 个 Agent 未配置",
       "appearance": "外观",
       "dataBackup": "数据 & 备份",
       "engine": "引擎",

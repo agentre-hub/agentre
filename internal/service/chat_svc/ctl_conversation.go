@@ -543,7 +543,7 @@ func (s *chatSvc) resolveCtlOverrides(ctx context.Context, be *engine_profile_en
 func (s *chatSvc) resolveCtlModel(ctx context.Context, be *engine_profile_entity.Backend, ref string) (ctlModelTarget, error) {
 	kind := be.Kind()
 	if kind == nil {
-		return ctlModelTarget{}, i18n.NewError(ctx, code.AgentBackendInvalidType)
+		return ctlModelTarget{}, i18n.NewError(ctx, code.EngineProfileInvalidType)
 	}
 	providers, err := llm_provider_repo.LLMProvider().List(ctx)
 	if err != nil {

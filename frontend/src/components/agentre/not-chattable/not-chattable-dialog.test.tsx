@@ -62,7 +62,7 @@ describe("NotChattableDialog primary action", () => {
     expect(settingsOpenWhenClosed).toBe(false);
     expect(useSettingsDialogStore.getState()).toMatchObject({
       open: true,
-      page: "agent-backend",
+      page: "engine-profile",
     });
   });
 });

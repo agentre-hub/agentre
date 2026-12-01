@@ -71,7 +71,7 @@ func (s *chatSvc) loadSessionTarget(ctx context.Context, sessionID int64) (*chat
 	if sess == nil {
 		return nil, nil, false, i18n.NewError(ctx, code.ChatSessionNotFound)
 	}
-	_, be, _, err := s.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
+	_, be, _, err := s.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	if err != nil {
 		return nil, nil, false, err
 	}

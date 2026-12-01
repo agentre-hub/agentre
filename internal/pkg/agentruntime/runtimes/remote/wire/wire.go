@@ -1003,7 +1003,7 @@ type SessionDeleteResult struct {
 // 发现的结果判别值(SkillCatalogResult.Discovery)。**空目录必须自带理由**:
 // 「这台机器上真的一个包都没有」与「压根没问出来」对用户是两回事 —— 前者该请他去
 // 装包,后者该告诉他这台机器现在答不了、已授权的仍然可以移除。此前 desktop 侧的
-// 远端发现器把拨号失败软降级成空列表(agent_backend_svc.RemoteSkillDiscoverer),
+// 远端发现器把拨号失败软降级成空列表(engine_profile_svc.RemoteSkillDiscoverer),
 // 界面上因此看不出区别;这条 wire 不重复那个错误。
 const (
 	// SkillDiscoveryOK 目录是问出来的,可以照它增删。

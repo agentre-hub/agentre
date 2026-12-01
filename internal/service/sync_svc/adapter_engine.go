@@ -14,8 +14,8 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
-// engineProfileAdapter 同步引擎配置（去设备的后端）。载荷与 agentBackendAdapter 同一套
-// 身份字段与 config 规则，但没有设备（信封里的 agentred_fingerprint 恒空）也没有
+// engineProfileAdapter 同步引擎配置（去设备的后端）。载荷就是引擎配置的身份字段与
+// config 规则，但没有设备（信封里的 agentred_fingerprint 恒空）也没有
 // cli_path——路径是每设备覆盖，自成 device_cli_path。
 type engineProfileAdapter struct{ baseAdapter }
 
@@ -47,7 +47,7 @@ func (engineProfileAdapter) load(ctx context.Context, syncID string) (*outbound,
 	return &outbound{SyncID: row.SyncID, UpdatedAt: row.Updatetime, Payload: payload}, nil
 }
 
-// 供应商按 provider_key 引用，与 agentBackendAdapter 一样不是阻塞引用。
+// 供应商按 provider_key 引用，不是阻塞引用。
 func (engineProfileAdapter) refs(*inbound) []ref { return nil }
 
 func (engineProfileAdapter) apply(ctx context.Context, in *inbound, _ map[string]int64) error {

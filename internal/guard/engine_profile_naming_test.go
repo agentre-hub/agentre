@@ -281,3 +281,193 @@ func TestEngineProfileEntityAndRepoUseOnlyEngineProfilePackageNames(t *testing.T
 		t.Error(violation)
 	}
 }
+
+// 服务包、Wails 绑定、请求/响应类型与错误码也只用引擎配置的名字：一份引擎配置在
+// 某台设备上干什么（测试、CLI 路径、CLI 模型、凭据）叫 EngineDevice，运行时类型与
+// 一轮运行的后端仍叫 backend。
+const (
+	legacyEngineProfileSvcPath = "github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
+	legacyEngineProfileSvcDir  = "internal/service/agent_backend_svc"
+
+	engineProfileSvcPath = "github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
+	engineProfileSvcDir  = "internal/service/engine_profile_svc"
+
+	// 本守卫自己写着旧名字，不能扫自己。
+	engineProfileNamingGuardFile = "internal/guard/engine_profile_naming_test.go"
+)
+
+// legacyEngineProfileIdentifiers 是改名后不该再出现的类型、服务单例、绑定与方法名。
+var legacyEngineProfileIdentifiers = []string{
+	"AgentBackendSvc",
+	"AgentBackend",
+	"agentBackendSvc",
+	"defaultAgentBackend",
+	"TestBackendRequest",
+	"TestBackendResponse",
+	"CancelTestBackendRequest",
+	"CancelTestBackendResponse",
+	"BackendCredentialStatus",
+	"BackendCredentialStatusRequest",
+	"BackendCredentialStatusResponse",
+	"BackendItem",
+	"TestAgentBackend",
+	"CancelTestAgentBackend",
+	"ResolveAgentBackendCLIPath",
+	"GetBackendCredentialStatus",
+	"LoginHermesBackend",
+	"LogoutHermesBackend",
+	"ResolveAgentBackend",
+	"resolveAgentBackend",
+	"AgentBackendHasCapability",
+}
+
+// legacyEngineProfileCodes 是错误码的旧名字。
+var legacyEngineProfileCodes = []string{
+	"AgentBackendNotFound",
+	"AgentBackendInUse",
+	"AgentBackendRequired",
+	"AgentBackendInvalidType",
+	"AgentBackendTypeUnsupported",
+	"AgentBackendLLMProviderRequired",
+	"AgentBackendCLIPathNotAllowed",
+	"AgentBackendLLMProviderNotFound",
+	"AgentBackendLLMProviderInactive",
+	"AgentBackendProviderTypeMismatch",
+	"AgentBackendUnknownAlias",
+	"AgentBackendAliasProviderInvalid",
+	"AgentBackendInvalidSandbox",
+	"AgentBackendInvalidApproval",
+	"AgentBackendInvalidEnvJSON",
+	"AgentBackendReservedEnvKey",
+	"AgentBackendGatewayUnavailable",
+	"AgentBackendInvalidReasoningEffort",
+	"AgentBackendInvalidDevice",
+	"AgentBackendProviderModelRequired",
+}
+
+// legacyEngineProfileLogFields 是旧日志字段名：引擎配置的 id / 思考力度 / 引用计数，以及
+// 运行时类型（统一叫 backendType）。
+var legacyEngineProfileLogFields = []string{"agentBackend", "backend", "backendId", "backendReasoningEffort", "refBackends"}
+
+type engineProfileSvcNamingScan struct {
+	files      int
+	sawNewSvc  bool
+	violations []string
+}
+
+func scanEngineProfileSvcNaming(t *testing.T) *engineProfileSvcNamingScan {
+	t.Helper()
+
+	root := repositoryRoot(t)
+	fset := token.NewFileSet()
+	out := &engineProfileSvcNamingScan{}
+
+	err := walkRepositoryGoFiles(root, func(rel string, content []byte) error {
+		if rel == engineProfileNamingGuardFile {
+			return nil
+		}
+		if strings.HasPrefix(rel, "frontend/wailsjs/") {
+			return nil
+		}
+		file, err := parser.ParseFile(fset, rel, content, parser.ParseComments)
+		if err != nil {
+			return err
+		}
+		out.files++
+		if path.Dir(rel) == legacyEngineProfileSvcDir || legacyNameInPath(path.Dir(rel), "agent_backend_svc") {
+			out.violations = append(out.violations, rel+": 目录仍是 "+legacyEngineProfileSvcDir)
+		}
+		if file.Name.Name == path.Base(legacyEngineProfileSvcDir) {
+			out.violations = append(out.violations, rel+": package 子句仍是 "+path.Base(legacyEngineProfileSvcDir))
+		}
+		for _, spec := range file.Imports {
+			importPath, err := strconv.Unquote(spec.Path.Value)
+			if err != nil {
+				return err
+			}
+			if importPath == legacyEngineProfileSvcPath || strings.HasSuffix(importPath, "/service/agent_backend_svc") {
+				out.violations = append(out.violations, rel+": import 仍是 "+importPath)
+			}
+			if importPath == engineProfileSvcPath && spec.Name == nil {
+				out.sawNewSvc = true
+			}
+			if importPath == engineProfileSvcPath && spec.Name != nil && spec.Name.Name != path.Base(importPath) {
+				out.violations = append(out.violations, rel+": "+engineProfileSvcPath+" 被导入为 "+spec.Name.Name)
+			}
+		}
+		if path.Dir(rel) == engineProfileSvcDir {
+			out.sawNewSvc = true
+		}
+		// proto 生成包自己声明的 Backend* 名字属于协议，不改。
+		if strings.HasPrefix(rel, "pkg/wire/agentrewire/") || strings.HasPrefix(rel, "pkg/wire/wirecall/") {
+			return nil
+		}
+
+		// proto 里的 Backend* 名字属于协议，不改：只跳过这两个生成包的限定成员。
+		skipIdents := map[*ast.Ident]bool{}
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.SelectorExpr:
+				if pkg, ok := x.X.(*ast.Ident); ok && (pkg.Name == "agentrewire" || pkg.Name == "wirecall") {
+					skipIdents[x.Sel] = true
+				}
+			case *ast.Ident:
+				if skipIdents[x] {
+					return true
+				}
+				if hasString(legacyEngineProfileIdentifiers, x.Name) || hasString(legacyEngineProfileCodes, x.Name) {
+					out.violations = append(out.violations, rel+": 仍用旧名字 "+x.Name)
+				}
+			case *ast.CallExpr:
+				if name, ok := zapFieldName(x); ok && hasString(legacyEngineProfileLogFields, name) {
+					out.violations = append(out.violations, rel+": 日志字段仍叫 "+name)
+				}
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.files == 0 {
+		t.Fatalf("walked %s but parsed no Go sources; the guard would pass vacuously", root)
+	}
+	if !out.sawNewSvc {
+		out.violations = append(out.violations, "没有任何文件 import "+engineProfileSvcPath+"；守卫没有看到新包")
+	}
+	sort.Strings(out.violations)
+	return out
+}
+
+// zapFieldName 认出 zap.Xxx("字段名", ...) 的字段名，避免把普通 JSON 参数当成日志字段。
+func zapFieldName(call *ast.CallExpr) (string, bool) {
+	selector, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return "", false
+	}
+	if pkg, ok := selector.X.(*ast.Ident); !ok || pkg.Name != "zap" {
+		return "", false
+	}
+	if len(call.Args) == 0 {
+		return "", false
+	}
+	lit, ok := call.Args[0].(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return "", false
+	}
+	name, err := strconv.Unquote(lit.Value)
+	if err != nil {
+		return "", false
+	}
+	return name, true
+}
+
+func TestEngineProfileServiceBindingsAndCodesUseOnlyEngineProfileNames(t *testing.T) {
+	t.Parallel()
+
+	scan := scanEngineProfileSvcNaming(t)
+	for _, violation := range scan.violations {
+		t.Error(violation)
+	}
+}

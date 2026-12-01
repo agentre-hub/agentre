@@ -12,11 +12,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 // 共享面板经桌面端的真实端口（engine-ports-desktop）落到引擎配置的 Wails 绑定上。
 const appMocks = vi.hoisted(() => ({
-  CancelTestAgentBackend: vi.fn(),
+  CancelTestEngineProfile: vi.fn(),
   CreateEngineProfile: vi.fn(),
   CreateOpenClawEngineProfile: vi.fn(),
   DeleteEngineProfile: vi.fn(),
-  GetBackendCredentialStatus: vi.fn(),
+  GetEngineProfileCredentialStatus: vi.fn(),
   GetEngineProfile: vi.fn(),
   GetGatewayStatus: vi.fn(),
   ListEngineProfileAvailability: vi.fn(),
@@ -25,9 +25,9 @@ const appMocks = vi.hoisted(() => ({
   ListEngineProfiles: vi.fn(),
   ListLLMModels: vi.fn(),
   ListLLMProviders: vi.fn(),
-  ResolveAgentBackendCLIPath: vi.fn(),
+  ResolveEngineProfileCLIPath: vi.fn(),
   SetAccountDefaultEngineProfile: vi.fn(),
-  TestAgentBackend: vi.fn(),
+  TestEngineProfile: vi.fn(),
   TestOpenClawEngineProfile: vi.fn(),
   UpdateEngineProfile: vi.fn(),
   UpdateOpenClawEngineProfile: vi.fn(),
@@ -107,16 +107,16 @@ type AppMockShape = {
   UpdateEngineProfile?: AnyFn;
   UpdateOpenClawEngineProfile?: AnyFn;
   DeleteEngineProfile?: AnyFn;
-  TestAgentBackend?: AnyFn;
+  TestEngineProfile?: AnyFn;
   TestOpenClawEngineProfile?: AnyFn;
-  CancelTestAgentBackend?: AnyFn;
+  CancelTestEngineProfile?: AnyFn;
   GetGatewayStatus?: AnyFn;
-  ResolveAgentBackendCLIPath?: AnyFn;
+  ResolveEngineProfileCLIPath?: AnyFn;
   ListEngineProfileReferences?: AnyFn;
   ListEngineProfileAvailability?: AnyFn;
   ListEngineProfileCLIModels?: AnyFn;
   SetAccountDefaultEngineProfile?: AnyFn;
-  GetBackendCredentialStatus?: AnyFn;
+  GetEngineProfileCredentialStatus?: AnyFn;
 };
 
 // mockModel 构造一条启用模型记录（modelKey 稳定，modelId 可展示）。
@@ -199,7 +199,7 @@ function installAppMock(overrides: Partial<AppMockShape> = {}) {
       Promise.resolve({ item: { id: 3 } }),
     ),
     DeleteEngineProfile: vi.fn(() => Promise.resolve({})),
-    TestAgentBackend: vi.fn(() =>
+    TestEngineProfile: vi.fn(() =>
       Promise.resolve({ ok: true, latencyMs: 0, message: "" }),
     ),
     TestOpenClawEngineProfile: vi.fn(() =>
@@ -221,7 +221,7 @@ function installAppMock(overrides: Partial<AppMockShape> = {}) {
         openClawModels: [],
       }),
     ),
-    CancelTestAgentBackend: vi.fn(() => Promise.resolve({ canceled: true })),
+    CancelTestEngineProfile: vi.fn(() => Promise.resolve({ canceled: true })),
     GetGatewayStatus: vi.fn(() =>
       Promise.resolve({
         status: "running",
@@ -230,9 +230,9 @@ function installAppMock(overrides: Partial<AppMockShape> = {}) {
         routes: [],
       }),
     ),
-    // 默认让 ResolveAgentBackendCLIPath 兜底返回 found=false，避免每个用例都得显式注入。
+    // 默认让 ResolveEngineProfileCLIPath 兜底返回 found=false，避免每个用例都得显式注入。
     // 单独验证自动识别行为的用例会在 overrides 里覆盖这个 mock。
-    ResolveAgentBackendCLIPath: vi.fn(() =>
+    ResolveEngineProfileCLIPath: vi.fn(() =>
       Promise.resolve({ path: "", found: false }),
     ),
     ListEngineProfileReferences: vi.fn(() =>
@@ -251,7 +251,7 @@ function installAppMock(overrides: Partial<AppMockShape> = {}) {
     ),
     SetAccountDefaultEngineProfile: vi.fn(() => Promise.resolve({})),
     // 凭据状态默认「问不到」：编辑器回落到同步字段上的 hasToken / 登录态。
-    GetBackendCredentialStatus: vi.fn(() =>
+    GetEngineProfileCredentialStatus: vi.fn(() =>
       Promise.reject(new Error("credential status unavailable")),
     ),
   };
@@ -900,7 +900,7 @@ describe("AgentBackendsPanel", () => {
 
   it("clicking 测试连接 on a row toasts success with latency + reply", async () => {
     const mocks = installAppMock({
-      TestAgentBackend: vi.fn(() =>
+      TestEngineProfile: vi.fn(() =>
         Promise.resolve({ ok: true, latencyMs: 128, message: "pong" }),
       ),
     });
@@ -923,7 +923,7 @@ describe("AgentBackendsPanel", () => {
     expect(appMocks.GetEngineProfile).toHaveBeenCalledWith(
       expect.objectContaining({ id: 1 }),
     );
-    expect(mocks.TestAgentBackend).toHaveBeenCalledWith(
+    expect(mocks.TestEngineProfile).toHaveBeenCalledWith(
       expect.objectContaining({
         type: "builtin",
         name: "默认助手",
@@ -934,7 +934,7 @@ describe("AgentBackendsPanel", () => {
 
   it("clicking 测试连接 on a row shows the reply on OK=false", async () => {
     installAppMock({
-      TestAgentBackend: vi.fn(() =>
+      TestEngineProfile: vi.fn(() =>
         Promise.resolve({
           ok: false,
           latencyMs: 30,
@@ -959,7 +959,7 @@ describe("AgentBackendsPanel", () => {
 
   it("clicking 测试连接 in dialog sends draft fields", async () => {
     const mocks = installAppMock({
-      TestAgentBackend: vi.fn(() =>
+      TestEngineProfile: vi.fn(() =>
         Promise.resolve({ ok: true, latencyMs: 99, message: "pong" }),
       ),
     });
@@ -977,7 +977,7 @@ describe("AgentBackendsPanel", () => {
     );
 
     await waitFor(() =>
-      expect(mocks.TestAgentBackend).toHaveBeenCalledWith(
+      expect(mocks.TestEngineProfile).toHaveBeenCalledWith(
         expect.objectContaining({
           type: "builtin",
           name: "draft-name",
@@ -989,7 +989,7 @@ describe("AgentBackendsPanel", () => {
 
   it("dialog 测试连接 result is shown inside the dialog (not hidden behind overlay)", async () => {
     installAppMock({
-      TestAgentBackend: vi.fn(() =>
+      TestEngineProfile: vi.fn(() =>
         Promise.resolve({ ok: true, latencyMs: 87, message: "pong" }),
       ),
     });
@@ -1013,7 +1013,7 @@ describe("AgentBackendsPanel", () => {
 
   it("dialog 测试结果落在 footer，不在 body 滚动区里，避免长表单时被挤到看不到", async () => {
     installAppMock({
-      TestAgentBackend: vi.fn(() =>
+      TestEngineProfile: vi.fn(() =>
         Promise.resolve({ ok: true, latencyMs: 87, message: "pong" }),
       ),
     });
@@ -1192,7 +1192,7 @@ describe("AgentBackendsPanel", () => {
   it("新建 pi-agent 时不需要 provider，没有 CLI 路径字段，保存时提交 type=piagent", async () => {
     const user = userEvent.setup();
     const mocks = installAppMock({
-      ResolveAgentBackendCLIPath: vi.fn(() =>
+      ResolveEngineProfileCLIPath: vi.fn(() =>
         Promise.resolve({ path: "/opt/homebrew/bin/pi", found: true }),
       ),
     });
@@ -1240,7 +1240,7 @@ describe("AgentBackendsPanel", () => {
   it("新建 hermes 时只展示 Server URL 一格，不展示解释器路径 / provider 绑定，保存时原样提交", async () => {
     const user = userEvent.setup();
     const mocks = installAppMock({
-      ResolveAgentBackendCLIPath: vi.fn(() =>
+      ResolveEngineProfileCLIPath: vi.fn(() =>
         Promise.resolve({ path: "", found: false }),
       ),
     });
@@ -1597,17 +1597,17 @@ describe("AgentBackendsPanel", () => {
     });
   });
 
-  it("测试中显示取消按钮，点取消 → 调 CancelTestAgentBackend 同一 requestId", async () => {
+  it("测试中显示取消按钮，点取消 → 调 CancelTestEngineProfile 同一 requestId", async () => {
     // 用一个永远不 resolve 的 Promise 模拟"卡住的测试"。
     let capturedRequestId = "";
     const cancelFn = vi.fn(() => Promise.resolve({ canceled: true }));
     installAppMock({
-      TestAgentBackend: vi.fn((...args: unknown[]) => {
+      TestEngineProfile: vi.fn((...args: unknown[]) => {
         const req = args[0] as { requestId?: string };
         capturedRequestId = req?.requestId ?? "";
         return new Promise(() => {}); // 永远 pending
       }),
-      CancelTestAgentBackend: cancelFn,
+      CancelTestEngineProfile: cancelFn,
     });
     render(<AgentBackendsPanel />);
     await screen.findByText("默认助手");
@@ -1660,7 +1660,7 @@ describe("AgentBackendsPanel", () => {
   it("行内测试失败的长原话整段留在折叠详情里，正文只有一句事实", async () => {
     const long = "x".repeat(300);
     installAppMock({
-      TestAgentBackend: vi.fn(() =>
+      TestEngineProfile: vi.fn(() =>
         Promise.resolve({ ok: false, latencyMs: 12, message: long }),
       ),
     });
@@ -1903,7 +1903,7 @@ describe("AgentBackendsPanel", () => {
 
   it("dialog 测试连接 shows error message inside the dialog", async () => {
     installAppMock({
-      TestAgentBackend: vi.fn(() =>
+      TestEngineProfile: vi.fn(() =>
         Promise.resolve({
           ok: false,
           latencyMs: 12,
@@ -2042,7 +2042,7 @@ describe("Agent backend type picker", () => {
           : { path: `/usr/local/bin/${type}`, found: true },
       );
     });
-    installAppMock({ ResolveAgentBackendCLIPath: resolveFn });
+    installAppMock({ ResolveEngineProfileCLIPath: resolveFn });
 
     const dialog = await openCreateDialog(user);
     const group = within(dialog).getByRole("radiogroup", { name: "Type" });
@@ -2071,7 +2071,7 @@ describe("Agent backend type picker", () => {
     const user = userEvent.setup();
     let release: (v: { path: string; found: boolean }) => void = () => {};
     installAppMock({
-      ResolveAgentBackendCLIPath: vi.fn(
+      ResolveEngineProfileCLIPath: vi.fn(
         () =>
           new Promise<{ path: string; found: boolean }>((resolve) => {
             release = resolve;
@@ -2274,7 +2274,7 @@ describe("AgentBackendsPanel result feedback", () => {
 
   it("Given a row test that passes, When it settles, Then the result is a success toast and no banner appears", async () => {
     installAppMock({
-      TestAgentBackend: vi.fn(() =>
+      TestEngineProfile: vi.fn(() =>
         Promise.resolve({ ok: true, latencyMs: 128, message: "pong" }),
       ),
     });
@@ -2305,7 +2305,7 @@ describe("AgentBackendsPanel result feedback", () => {
           ],
         }),
       ),
-      TestAgentBackend: vi.fn(() =>
+      TestEngineProfile: vi.fn(() =>
         Promise.resolve({
           ok: false,
           latencyMs: 30,
@@ -2335,7 +2335,7 @@ describe("AgentBackendsPanel result feedback", () => {
 
   it("Given a row test whose call throws, When it settles, Then the same row carries the fact sentence and the thrown text only inside Details", async () => {
     installAppMock({
-      TestAgentBackend: vi.fn(() =>
+      TestEngineProfile: vi.fn(() =>
         Promise.reject(new Error("dial tcp 10.0.0.1:443: i/o timeout")),
       ),
     });
@@ -2360,7 +2360,7 @@ describe("AgentBackendsPanel result feedback", () => {
   it("Given a row that failed its test, When the test is run again and passes, Then the row's failure is gone", async () => {
     let attempt = 0;
     installAppMock({
-      TestAgentBackend: vi.fn(() =>
+      TestEngineProfile: vi.fn(() =>
         Promise.resolve(
           ++attempt === 1
             ? { ok: false, latencyMs: 1, message: "nope" }

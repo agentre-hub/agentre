@@ -53,7 +53,7 @@ func runSendAndCapture(t *testing.T, m *chatMocks, sess *chat_entity.Session, ba
 	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
 		ID: 12, Type: string(backendType), LLMProviderKey: agentProviderKey, Status: consts.ACTIVE,
 	}, nil)
-	// agent 绑定供应商也要可解析（resolveAgentBackend 查一次，ResolveTarget 再查一次）。
+	// agent 绑定供应商也要可解析（resolveBackend 查一次，ResolveTarget 再查一次）。
 	expectResolvableProvider(m, agentProviderKey, string(llm_provider_entity.TypeAnthropic))
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
 

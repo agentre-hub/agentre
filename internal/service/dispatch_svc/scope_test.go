@@ -67,7 +67,7 @@ func TestResolveLocalCommandScope_GivenPinnedDeviceNotPairedHere_ThenRejectsWith
 	w := newWorld()
 	w.sessions[76] = &chat_entity.Session{ID: 76, AgentID: 1, ExecDeviceFingerprint: "sha256:gone"}
 	_, err := w.svc(t).ResolveLocalCommandScope(context.Background(), &dispatch_svc.ScopeRequest{SessionID: 76})
-	requireCode(t, err, code.AgentBackendInvalidDevice)
+	requireCode(t, err, code.EngineProfileInvalidDevice)
 }
 
 func TestResolveLocalCommandScope_GivenPreSessionRemoteProject_ThenPlansWithoutCreatingSession(t *testing.T) {

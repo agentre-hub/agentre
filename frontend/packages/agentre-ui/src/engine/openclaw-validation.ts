@@ -5,7 +5,7 @@
 // 服务端现在对 OpenClaw 草稿返回结构化 Code(见 agent_backend_svc.openClawDraftIssue),
 // 这里负责把 Code 翻成本地化文案;同时在提交前用同一套规则做一次前端预校验,
 // 避免 Create/Update 这条仍然只回字符串的路径把中文错误漏出来。
-// 规则必须与 agent_backend_entity.NormalizeOpenClawGatewayURL 保持一致。
+// 规则必须与 engine_profile_entity.NormalizeOpenClawGatewayURL 保持一致。
 
 export const OPENCLAW_SESSION_MODE = "per-agentre-session";
 

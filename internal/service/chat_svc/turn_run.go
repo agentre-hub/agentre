@@ -20,9 +20,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
-	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/ipc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
+	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 )
 
 // turnRun 承载 runTurn 一轮执行期间的全部可变状态:attachRuntime / initSegment /
@@ -841,20 +841,20 @@ func applySubagentSnapshot(b *transcriptblocks.SubagentStateBlock, done agentrun
 
 // cliModelSource 是「这一轮模型与上次不同」提示读 CLI 模型目录的口子。
 type cliModelSource interface {
-	ListEngineProfileCLIModels(ctx context.Context, req *agent_backend_svc.ListEngineProfileCLIModelsRequest) (*agent_backend_svc.ListCLIModelsResponse, error)
+	ListEngineProfileCLIModels(ctx context.Context, req *engine_profile_svc.ListEngineProfileCLIModelsRequest) (*engine_profile_svc.ListCLIModelsResponse, error)
 }
 
 // cliModelCatalog 取本轮后端所在设备上的 CLI 模型目录；known=false 表示没取到（查询失败、
 // CLI 报了错，或这一轮没有引擎配置），调用方据此不下偏差结论。按（配置, 设备）查。
 func (t *turnRun) cliModelCatalog(ctx context.Context) (models []agentruntime.CLIModel, known bool) {
-	var src cliModelSource = agent_backend_svc.AgentBackend()
+	var src cliModelSource = engine_profile_svc.EngineDevice()
 	if t.svc != nil && t.svc.cliModels != nil {
 		src = t.svc.cliModels
 	}
 	if t.req.EngineProfileID <= 0 {
 		return nil, false
 	}
-	catalog, err := src.ListEngineProfileCLIModels(ctx, &agent_backend_svc.ListEngineProfileCLIModelsRequest{EngineProfileID: t.req.EngineProfileID, Device: t.be.DeviceFingerprint})
+	catalog, err := src.ListEngineProfileCLIModels(ctx, &engine_profile_svc.ListEngineProfileCLIModelsRequest{EngineProfileID: t.req.EngineProfileID, Device: t.be.DeviceFingerprint})
 	if err != nil || catalog == nil || catalog.Error != "" {
 		return nil, false
 	}

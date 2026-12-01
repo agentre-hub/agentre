@@ -257,7 +257,7 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
     );
   });
 
-  it("1B: the backend step action opens the settings dialog on the agent-backend page", () => {
+  it("1B: the backend step action opens the settings dialog on the engine-profile page", () => {
     seedAgents([
       { id: 1, name: "CEO", chattable: false, blockReason: "no-backend" },
     ]);
@@ -273,7 +273,7 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
 
     expect(useSettingsDialogStore.getState()).toMatchObject({
       open: true,
-      page: "agent-backend",
+      page: "engine-profile",
     });
     expect(screen.getByTestId("location")).toHaveTextContent("/chat");
   });

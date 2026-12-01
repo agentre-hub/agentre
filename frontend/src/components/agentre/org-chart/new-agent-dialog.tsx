@@ -151,7 +151,7 @@ export function NewAgentDialogBody(props: NewAgentProps) {
               onClick={() => {
                 // 先关掉本对话框再开设置，不叠两层。
                 props.onClose();
-                openSettings("agent-backend");
+                openSettings("engine-profile");
               }}
             >
               {t("org.chart.newAgent.intentSettings")}

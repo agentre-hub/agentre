@@ -17,7 +17,7 @@ describe("settings nav engine group", () => {
     );
     expect(engine?.items.map((item) => item.id)).toEqual([
       "llm-providers",
-      "agent-backend",
+      "engine-profile",
       "remote-devices",
     ]);
     const integrations = settingsNavSections.find(
@@ -29,14 +29,14 @@ describe("settings nav engine group", () => {
   });
 
   it("两种语言的标签：引擎配置 / 设备", () => {
-    expect(i18n.t("settings.nav.agentBackend", { lng: "zh-CN" })).toBe(
+    expect(i18n.t("settings.nav.engineProfile", { lng: "zh-CN" })).toBe(
       "引擎配置",
     );
     expect(i18n.t("settings.nav.remoteDevices", { lng: "zh-CN" })).toBe("设备");
-    expect(i18n.t("settings.agentBackend.title", { lng: "zh-CN" })).toBe(
+    expect(i18n.t("settings.engineProfile.title", { lng: "zh-CN" })).toBe(
       "引擎配置",
     );
-    expect(i18n.t("settings.nav.agentBackend", { lng: "en" })).toBe(
+    expect(i18n.t("settings.nav.engineProfile", { lng: "en" })).toBe(
       "Engine Profiles",
     );
     expect(i18n.t("settings.nav.remoteDevices", { lng: "en" })).toBe("Devices");
@@ -51,7 +51,7 @@ describe("settings nav engine group", () => {
         syncEnabled={false}
       />,
     );
-    const order = ["llm-providers", "agent-backend", "remote-devices"].map(
+    const order = ["llm-providers", "engine-profile", "remote-devices"].map(
       (id) => screen.getByTestId(`settings-nav-${id}`),
     );
     expect(within(order[1]).getByText("Engine Profiles")).toBeInTheDocument();

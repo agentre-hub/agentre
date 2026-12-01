@@ -11,7 +11,7 @@ import {
 import {
   agent_svc,
   department_svc,
-  type agent_backend_svc,
+  type engine_profile_svc,
 } from "../../../../wailsjs/go/models";
 
 import { useBackendCapabilities } from "../capability/use-capabilities";
@@ -32,7 +32,7 @@ type Props = {
   agent: OrgAgent;
   departments: OrgDepartment[];
   agents: OrgAgent[];
-  engineProfiles: agent_backend_svc.EngineProfileItem[];
+  engineProfiles: engine_profile_svc.EngineProfileItem[];
   engineWrites: MemberEngineWrites;
   isLeadOf: OrgDepartment | null;
   availableTools?: string[];

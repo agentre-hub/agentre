@@ -13,7 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/pkg/openclawgateway"
-	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
+	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 )
 
@@ -24,10 +24,10 @@ import (
 // 指向另一台机器的后端拿不到这台设备上的 token。
 func openClawRuntimeConfig(ctx context.Context, backend *engine_profile_entity.Backend) (openclawgateway.Config, error) {
 	if backend == nil || !backend.IsOpenClaw() {
-		return openclawgateway.Config{}, i18n.NewError(ctx, code.AgentBackendNotFound)
+		return openclawgateway.Config{}, i18n.NewError(ctx, code.EngineProfileNotFound)
 	}
 	if remote_device_svc.TargetsAnotherMachine(backend.DeviceFingerprint) {
-		return openclawgateway.Config{}, agent_backend_svc.ErrOpenClawRemoteSecretUnavailable
+		return openclawgateway.Config{}, engine_profile_svc.ErrOpenClawRemoteSecretUnavailable
 	}
 	if err := backend.Check(ctx); err != nil {
 		return openclawgateway.Config{}, err

@@ -86,7 +86,7 @@ func (s *chatSvc) ClearGoal(ctx context.Context, req *ClearGoalRequest) (*ClearG
 	return &ClearGoalResponse{Cleared: cleared}, nil
 }
 
-func (h chatGoalHost) ResolveAgentBackend(
+func (h chatGoalHost) ResolveBackend(
 	ctx context.Context, sess *chat_entity.Session, agentID, projectID int64,
 ) (*agent_entity.Agent, *engine_profile_entity.Backend, *llm_provider_entity.LLMProvider,
 	func(context.Context) error, error) {

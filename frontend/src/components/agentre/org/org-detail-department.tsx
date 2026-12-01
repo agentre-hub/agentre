@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { MemoryOwnerRef } from "@agentre-hub/agentre-ui";
 
 import type {
-  agent_backend_svc,
+  engine_profile_svc,
   department_svc,
 } from "../../../../wailsjs/go/models";
 
@@ -49,7 +49,7 @@ type Props = {
   allDepartments: OrgDepartment[];
   allAgents: OrgAgent[];
   leadCandidates: OrgAgent[];
-  engineProfiles: agent_backend_svc.EngineProfileItem[];
+  engineProfiles: engine_profile_svc.EngineProfileItem[];
   onSetEngine: DepartmentEngineWrite;
   onUpdate: (req: department_svc.UpdateDepartmentRequest) => Promise<unknown>;
   onMove: (req: department_svc.MoveDepartmentRequest) => Promise<unknown>;

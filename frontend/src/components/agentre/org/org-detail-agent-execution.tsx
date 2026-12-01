@@ -11,7 +11,7 @@ import {
 import { openSettings } from "@/stores/settings-dialog-store";
 
 import type {
-  agent_backend_svc,
+  engine_profile_svc,
   department_svc,
 } from "../../../../wailsjs/go/models";
 
@@ -43,7 +43,7 @@ export function OrgDetailAgentExecution({
 }: {
   agent: OrgAgent;
   departments: OrgDepartment[];
-  engineProfiles: agent_backend_svc.EngineProfileItem[];
+  engineProfiles: engine_profile_svc.EngineProfileItem[];
   writes: MemberEngineWrites;
   wrap: Wrap;
 }) {

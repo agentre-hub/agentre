@@ -36,40 +36,35 @@ const (
 	LLMProviderCreateEnabled                       // 创建供应商时不能启用（还没有模型）
 )
 
-// Agent 后端 12000~12999
+// 引擎配置 12000~12999
 const (
-	AgentBackendNotFound            = iota + 12000 // Agent 后端不存在
-	_                                              // 已随旧执行模型删除（编号保留，后面的码不改号）
-	AgentBackendInvalidType                        // Agent 后端类型不合法
-	AgentBackendTypeUnsupported                    // Agent 后端类型暂未支持
-	AgentBackendLLMProviderRequired                // builtin 后端必须绑定 LLM 供应商
-	AgentBackendCLIPathNotAllowed                  // builtin 后端不允许填写 CLI 路径
-	AgentBackendLLMProviderNotFound                // 绑定的 LLM 供应商不存在
-	AgentBackendLLMProviderInactive                // 绑定的 LLM 供应商已停用
+	_                                = iota + 12000 // 空号
+	_                                               // 已随旧执行模型删除（编号保留，后面的码不改号）
+	EngineProfileInvalidType                        // 引擎配置的运行时类型不合法
+	EngineProfileTypeUnsupported                    // 引擎配置的运行时类型暂未支持
+	EngineProfileLLMProviderRequired                // builtin 引擎配置必须绑定 LLM 供应商
+	EngineProfileCLIPathNotAllowed                  // builtin 引擎配置不允许填写 CLI 路径
+	EngineProfileLLMProviderNotFound                // 绑定的 LLM 供应商不存在
+	EngineProfileLLMProviderInactive                // 绑定的 LLM 供应商已停用
 )
 
-// Agent 后端 12000 段补位（已用 12000~12007）
+// 引擎配置 12009~（claudecode/codex 与远端 device 接入）
 const (
-	AgentBackendInUse = iota + 12008 // 删 backend 时被 Agent 引用
+	EngineProfileProviderTypeMismatch   = iota + 12009 // claudecode/codex 与 provider.type 不匹配
+	EngineProfileUnknownAlias                          // model_routes 含未知 alias
+	EngineProfileAliasProviderInvalid                  // alias 引用的 provider 不存在 / 已停用 / 类型不匹配
+	EngineProfileInvalidSandbox                        // codex sandbox 不在枚举
+	EngineProfileInvalidApproval                       // codex approval 不在枚举
+	EngineProfileInvalidEnvJSON                        // env_json 反序列化失败
+	EngineProfileReservedEnvKey                        // env_json 含 ANTHROPIC_BASE_URL 等保留键
+	EngineProfileGatewayUnavailable                    // 测试时本地代理未启动
+	EngineProfileInvalidReasoningEffort                // reasoning_effort 不在 6 档枚举（""/low/medium/high/xhigh/max）
+	EngineProfileInvalidDevice                         // device_id 引用的设备不存在、已移除或已离线
 )
 
-// Agent 后端 12009~（claudecode/codex 与远端 device 接入）
+// 引擎配置 12019~（piagent 绑定自定义供应商）
 const (
-	AgentBackendProviderTypeMismatch   = iota + 12009 // claudecode/codex 与 provider.type 不匹配
-	AgentBackendUnknownAlias                          // model_routes 含未知 alias
-	AgentBackendAliasProviderInvalid                  // alias 引用的 provider 不存在 / 已停用 / 类型不匹配
-	AgentBackendInvalidSandbox                        // codex sandbox 不在枚举
-	AgentBackendInvalidApproval                       // codex approval 不在枚举
-	AgentBackendInvalidEnvJSON                        // env_json 反序列化失败
-	AgentBackendReservedEnvKey                        // env_json 含 ANTHROPIC_BASE_URL 等保留键
-	AgentBackendGatewayUnavailable                    // 测试时本地代理未启动
-	AgentBackendInvalidReasoningEffort                // reasoning_effort 不在 6 档枚举（""/low/medium/high/xhigh/max）
-	AgentBackendInvalidDevice                         // device_id 引用的设备不存在、已移除或已离线
-)
-
-// Agent 后端 12019~（piagent 绑定自定义供应商）
-const (
-	AgentBackendProviderModelRequired = iota + 12019 // 绑定供应商的 backend 要求 provider.Model 非空（--model 必须能选中模型）
+	EngineProfileProviderModelRequired = iota + 12019 // 绑定供应商的引擎配置要求 provider.Model 非空（--model 必须能选中模型）
 )
 
 // Hermes gated serve 认证 12030~（原生 PKCE 登录，只存 refresh token）
@@ -204,7 +199,7 @@ const (
 	AgentDepartmentRequired                // 非 CEO Agent 必须指定部门
 	AgentDepartmentNotFound                // 指定的部门不存在
 	AgentDepartmentInactive                // 指定的部门已停用
-	AgentBackendRequired                   // 非 CEO Agent 必须绑定后端
+	_                                      // 空号
 	_                                      // 已随旧执行模型删除（编号保留，后面的码不改号）
 	AgentSystemImmutable                   // CEO 不能改部门 / 删 / Move
 	AgentParentNotFound                    // 指定的上级 Agent 不存在

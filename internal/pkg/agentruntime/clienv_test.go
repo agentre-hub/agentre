@@ -9,7 +9,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
-// 仅做最小契约测试 — 详细分支已由 agent_backend_svc/prober_test.go 间接覆盖。
+// 仅做最小契约测试 — 详细分支已由 engine_profile_svc/prober_test.go 间接覆盖。
 // 这里挡的是包级位置漂移：函数搬到 agentruntime 后仍按预期工作。
 func TestBuildClaudeCodeEnv_Basic(t *testing.T) {
 	t.Run("有 gateway + effective provider 时同时注入 ANTHROPIC_* 和 AGENTRE_GATEWAY_*", func(t *testing.T) {
@@ -64,7 +64,7 @@ func TestBuildClaudeCodeEnv_Basic(t *testing.T) {
 		assert.Equal(t, "tok", env["ANTHROPIC_AUTH_TOKEN"])
 	})
 	t.Run("backend 绑定了供应商但调用方未传 deps.ProviderKey（探测类调用点）：回落 backend 绑定注入 ANTHROPIC_*", func(t *testing.T) {
-		// daemon cli.probe / agent_backend_svc 的连通性 Test 没有会话 / session_provider
+		// daemon cli.probe / engine_profile_svc 的连通性 Test 没有会话 / session_provider
 		// 覆盖概念，只按 backend 自身绑定探测，历来直接传 CLIDeps{Token,GatewayURL}、
 		// 不填 ProviderKey —— 门控必须回落 b.LLMProviderKey，否则这两个既有调用点会
 		// 静默停止走网关（回归成探测 CLI 自身登录态而非目标 provider）。

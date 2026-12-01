@@ -47,7 +47,7 @@ func (s *chatSvc) ResolveExecApproval(ctx context.Context, req *ResolveExecAppro
 		return nil, err
 	}
 	if backend == nil {
-		return nil, i18n.NewError(ctx, code.AgentBackendNotFound)
+		return nil, i18n.NewError(ctx, code.EngineProfileNotFound)
 	}
 	runner, err := s.selectRunner(ctx, backend, session.ID)
 	if err != nil {
@@ -55,7 +55,7 @@ func (s *chatSvc) ResolveExecApproval(ctx context.Context, req *ResolveExecAppro
 	}
 	sink, ok := runner.(agentruntime.ExecApprovalSink)
 	if !ok {
-		return nil, i18n.NewError(ctx, code.AgentBackendTypeUnsupported)
+		return nil, i18n.NewError(ctx, code.EngineProfileTypeUnsupported)
 	}
 	resolution, err := sink.ResolveExecApproval(ctx, session.ID, strings.TrimSpace(req.ApprovalID), req.Decision)
 	if err != nil {

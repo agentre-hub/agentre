@@ -1,12 +1,12 @@
 import {
-  CancelTestAgentBackend,
+  CancelTestEngineProfile,
   CreateEngineProfile,
   CreateOpenClawEngineProfile,
   CreateLLMProvider,
   DeleteEngineProfile,
   DeleteLLMModel,
   DeleteLLMProvider,
-  GetBackendCredentialStatus,
+  GetEngineProfileCredentialStatus,
   GetEngineProfile,
   GetGatewayStatus,
   GetLLMProviderReach,
@@ -20,26 +20,26 @@ import {
   ListHermesAuthProviders,
   ListLLMModels,
   ListLLMProviders,
-  LoginHermesBackend,
+  LoginHermes,
   LookupLLMModel,
   PreviewLLMModels,
-  ResolveAgentBackendCLIPath,
+  ResolveEngineProfileCLIPath,
   SetAccountDefaultEngineProfile,
   SetLLMModelDefault,
   SetLLMModelEnabled,
   SetLLMProviderEnabled,
   SetLLMProviderReach,
-  TestAgentBackend,
+  TestEngineProfile,
   TestLLMProvider,
   TestOpenClawEngineProfile,
   UpdateEngineProfile,
   UpdateOpenClawEngineProfile,
   UpdateLLMModel,
   UpdateLLMProvider,
-  LogoutHermesBackend,
+  LogoutHermes,
 } from "../../../wailsjs/go/app/App";
 import {
-  agent_backend_svc,
+  engine_profile_svc,
   dispatch_svc,
   llm_provider_svc,
 } from "../../../wailsjs/go/models";
@@ -101,7 +101,7 @@ function modelView(item: llm_provider_svc.ModelItem): ModelView {
 }
 
 // 引擎配置不属于某台设备：视图里没有设备与 CLI 路径（那是设备事实，在设备页里改）。
-function profileView(item: agent_backend_svc.EngineProfileItem): BackendView {
+function profileView(item: engine_profile_svc.EngineProfileItem): BackendView {
   return {
     id: item.id,
     syncId: item.syncId,
@@ -155,16 +155,16 @@ function testDraftInput<T extends Record<string, unknown>>(input: T) {
 async function testDraftFromProfile(
   id: number,
   requestId: string,
-): Promise<agent_backend_svc.TestBackendRequest> {
+): Promise<engine_profile_svc.TestEngineProfileRequest> {
   const item = required(
     (
       await GetEngineProfile(
-        new agent_backend_svc.GetEngineProfileRequest({ id }),
+        new engine_profile_svc.GetEngineProfileRequest({ id }),
       )
     ).item,
     "Engine profile",
   );
-  return new agent_backend_svc.TestBackendRequest({
+  return new engine_profile_svc.TestEngineProfileRequest({
     type: item.type,
     name: item.name,
     llmProviderKey: item.llmProviderKey,
@@ -190,11 +190,11 @@ async function testDraftFromProfile(
 
 async function draftTestRequest(
   input: Parameters<NonNullable<EngineSettingsPorts["testBackend"]>>[0],
-): Promise<agent_backend_svc.TestBackendRequest> {
+): Promise<engine_profile_svc.TestEngineProfileRequest> {
   const id = Number(input.id ?? 0);
   if (id > 0 && input.useDraft !== true)
     return testDraftFromProfile(id, String(input.requestId ?? ""));
-  return new agent_backend_svc.TestBackendRequest(testDraftInput(input));
+  return new engine_profile_svc.TestEngineProfileRequest(testDraftInput(input));
 }
 
 // 「各设备上」：一份引擎配置在每台设备上能不能跑。判定只有 Go 那一份（dispatch_svc 调共享
@@ -372,13 +372,13 @@ export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
     },
     async createBackend(input) {
       const response = await CreateEngineProfile(
-        new agent_backend_svc.CreateEngineProfileRequest(profileInput(input)),
+        new engine_profile_svc.CreateEngineProfileRequest(profileInput(input)),
       );
       return profileView(required(response.item, "Created engine profile"));
     },
     async updateBackend(id, input) {
       const response = await UpdateEngineProfile(
-        new agent_backend_svc.UpdateEngineProfileRequest({
+        new engine_profile_svc.UpdateEngineProfileRequest({
           ...profileInput(input),
           id: Number(id),
         }),
@@ -387,13 +387,13 @@ export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
     },
     async deleteBackend(id) {
       await DeleteEngineProfile(
-        new agent_backend_svc.DeleteEngineProfileRequest({ id: Number(id) }),
+        new engine_profile_svc.DeleteEngineProfileRequest({ id: Number(id) }),
       );
     },
     engineProfiles: {
       async references(id) {
         const response = await ListEngineProfileReferences(
-          new agent_backend_svc.ListEngineProfileReferencesRequest({
+          new engine_profile_svc.ListEngineProfileReferencesRequest({
             id: Number(id),
           }),
         );
@@ -407,7 +407,7 @@ export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
       },
       async setAccountDefault(id) {
         await SetAccountDefaultEngineProfile(
-          new agent_backend_svc.SetAccountDefaultEngineProfileRequest({
+          new engine_profile_svc.SetAccountDefaultEngineProfileRequest({
             id: Number(id),
           }),
         );
@@ -486,25 +486,25 @@ export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
       }));
     },
     async testBackend(input) {
-      const response = await TestAgentBackend(await draftTestRequest(input));
+      const response = await TestEngineProfile(await draftTestRequest(input));
       return emptyTestResult(response.ok, response.message, response.latencyMs);
     },
     async resolveBackendCLIPath(backendType) {
-      return ResolveAgentBackendCLIPath({
+      return ResolveEngineProfileCLIPath({
         type: backendType,
         deviceId: "",
-      } as agent_backend_svc.ResolveCLIPathRequest);
+      } as engine_profile_svc.ResolveCLIPathRequest);
     },
     async cancelBackendTest(requestId) {
-      await CancelTestAgentBackend({
+      await CancelTestEngineProfile({
         requestId,
-      } as agent_backend_svc.CancelTestBackendRequest);
+      } as engine_profile_svc.CancelTestEngineProfileRequest);
     },
     // OpenClaw 的 token 是一次性的单独参数，只进本机 keychain 里这份配置的槽位，从不进
     // 请求模型与同步载荷。
     async createOpenClawBackend(input, token) {
       const response = await CreateOpenClawEngineProfile(
-        new agent_backend_svc.CreateEngineProfileRequest(profileInput(input)),
+        new engine_profile_svc.CreateEngineProfileRequest(profileInput(input)),
         token,
       );
       return profileView(
@@ -513,7 +513,7 @@ export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
     },
     async updateOpenClawBackend(id, input, token, clearToken) {
       const response = await UpdateOpenClawEngineProfile(
-        new agent_backend_svc.UpdateEngineProfileRequest({
+        new engine_profile_svc.UpdateEngineProfileRequest({
           ...profileInput(input),
           id: Number(id),
         }),
@@ -528,7 +528,7 @@ export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
     async testOpenClawBackend(input, token) {
       const response = await TestOpenClawEngineProfile(
         Number(input.id ?? 0),
-        new agent_backend_svc.TestBackendRequest(testDraftInput(input)),
+        new engine_profile_svc.TestEngineProfileRequest(testDraftInput(input)),
         token,
       );
       return {
@@ -541,7 +541,7 @@ export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
     // 凭据只存在本机上：Hermes 与凭据状态的几个绑定一律按本机（deviceId 为空）。
     async listHermesAuthProviders(url) {
       const response = await ListHermesAuthProviders(
-        new agent_backend_svc.ListHermesAuthProvidersRequest({
+        new engine_profile_svc.ListHermesAuthProvidersRequest({
           url,
           deviceId: "",
         }),
@@ -549,14 +549,14 @@ export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
       return response.providers ?? [];
     },
     async loginHermesBackend(input) {
-      const response = await LoginHermesBackend(
-        new agent_backend_svc.LoginHermesRequest({ ...input, deviceId: "" }),
+      const response = await LoginHermes(
+        new engine_profile_svc.LoginHermesRequest({ ...input, deviceId: "" }),
       );
       return { provider: response.provider, userId: response.userId };
     },
     async logoutHermesBackend(input) {
-      await LogoutHermesBackend(
-        new agent_backend_svc.LogoutHermesRequest({
+      await LogoutHermes(
+        new engine_profile_svc.LogoutHermesRequest({
           engineProfileId: input.engineProfileId ?? 0,
           url: input.url,
           deviceId: "",
@@ -564,8 +564,8 @@ export function createDesktopEngineSettingsPorts(): EngineSettingsPorts {
       );
     },
     async backendCredentialStatus(input) {
-      const response = await GetBackendCredentialStatus(
-        new agent_backend_svc.BackendCredentialStatusRequest({
+      const response = await GetEngineProfileCredentialStatus(
+        new engine_profile_svc.EngineProfileCredentialStatusRequest({
           type: input.type,
           syncId: input.syncId ?? "",
           hermesUrl: input.hermesUrl ?? "",

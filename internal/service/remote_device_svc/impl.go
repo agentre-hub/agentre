@@ -138,7 +138,7 @@ func (s *service) DeviceFingerprint() (devicefp.Carrier, error) {
 	return s.ensureDeviceFingerprint()
 }
 
-// Pool 返回 chat_svc / agent_backend_svc 共享的 per-device 连接池。
+// Pool 返回 chat_svc / engine_profile_svc 共享的 per-device 连接池。
 func (s *service) Pool() ConnPool { return s.pool }
 
 // keychainAccountForToken returns the keychain account name for a paired

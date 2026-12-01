@@ -7,10 +7,10 @@
 import type { CliModelCatalog, ListCliModels } from "@agentre-hub/agentre-ui";
 
 import { ListEngineProfileCLIModels } from "../../../wailsjs/go/app/App";
-import { agent_backend_svc } from "../../../wailsjs/go/models";
+import { engine_profile_svc } from "../../../wailsjs/go/models";
 
 function cliModelCatalogView(
-  result: agent_backend_svc.ListCLIModelsResponse,
+  result: engine_profile_svc.ListCLIModelsResponse,
 ): CliModelCatalog {
   return {
     models: result.models.map((model) => ({
@@ -32,7 +32,7 @@ export function engineProfileCLIModelsOn(device: string): ListCliModels {
   return async (request) =>
     cliModelCatalogView(
       await ListEngineProfileCLIModels(
-        new agent_backend_svc.ListEngineProfileCLIModelsRequest({
+        new engine_profile_svc.ListEngineProfileCLIModelsRequest({
           engineProfileId: Number(request.backendId),
           device,
           refresh: request.refresh,

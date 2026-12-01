@@ -19,9 +19,8 @@ import (
 // 的每一次扫描 / 测试 / 查路径都撞 -32601,前端把它 catch 成空结果,看起来与「这台
 // 机器上什么都没装」一模一样。
 //
-// 桌面端答得出它们并不需要新能力:同一个 cliprober 本来就在
-// agent_backend_svc.ScanAndCreateAgentBackends 与 resolveCLIPathLocal 上跑着,
-// 这里只是把它接到线上。
+// 桌面端答得出它们并不需要新能力:本机的「测试连接」与查 CLI 路径
+// （engine_profile_svc）用的就是同一个 cliprober,这里只是把它接到线上。
 
 // desktopEngineScan 扫本机 $PATH 上的 CLI 后端。
 func desktopEngineScan(_ context.Context, _ *agentrewire.EngineScanRequest) (*agentrewire.EngineScanResponse, error) {

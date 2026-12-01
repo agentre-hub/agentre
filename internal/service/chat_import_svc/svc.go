@@ -84,7 +84,7 @@ type chatImportSvc struct {
 
 	// running 是「正在写的那几笔导入」的 cancel 函数,key = 前端发起时给的
 	// RequestID。取消走它而不是关连接:导入是一次同步调用,中断只能从外面另
-	// 敲一下(同 agent_backend_svc 的 probes)。
+	// 敲一下(同 engine_profile_svc 的 probes)。
 	runningMu sync.Mutex
 	running   map[string]context.CancelFunc
 }

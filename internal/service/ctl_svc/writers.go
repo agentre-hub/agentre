@@ -8,9 +8,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
+	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	"github.com/agentre-hub/agentre/internal/service/llm_provider_svc"
 	"github.com/agentre-hub/agentre/internal/service/project_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -366,7 +366,7 @@ type engineRequest struct {
 	providerKey, modelKey string
 	envJSON               string
 	cfg                   syncwire.AgentBackendConfig
-	routes                map[string]agent_backend_svc.RouteTarget
+	routes                map[string]engine_profile_svc.RouteTarget
 }
 
 func (w engineWriter) Create(ctx context.Context, wr Write) (int64, error) {
@@ -375,7 +375,7 @@ func (w engineWriter) Create(ctx context.Context, wr Write) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	resp, err := w.p.engines().Create(ctx, &agent_backend_svc.CreateEngineProfileRequest{
+	resp, err := w.p.engines().Create(ctx, &engine_profile_svc.CreateEngineProfileRequest{
 		Type: e.GetType(), Name: e.GetName(), LLMProviderKey: r.providerKey, LLMModelKey: r.modelKey, ModelRoutes: r.routes,
 		Sandbox: r.cfg.Sandbox, Approval: r.cfg.Approval, EnvJSON: r.envJSON, ReasoningEffort: e.GetReasoningEffort(),
 		DefaultPermissionMode: r.cfg.DefaultPermissionMode, DefaultModel: r.cfg.DefaultModel,
@@ -392,7 +392,7 @@ func (w engineWriter) Create(ctx context.Context, wr Write) (int64, error) {
 
 func (w engineWriter) Update(ctx context.Context, wr Write) error {
 	id := wr.Cur.GetEngine().GetId()
-	got, err := w.p.engines().Get(ctx, &agent_backend_svc.GetEngineProfileRequest{ID: id})
+	got, err := w.p.engines().Get(ctx, &engine_profile_svc.GetEngineProfileRequest{ID: id})
 	if err != nil {
 		return err
 	}
@@ -401,7 +401,7 @@ func (w engineWriter) Update(ctx context.Context, wr Write) error {
 	if err != nil {
 		return err
 	}
-	_, err = w.p.engines().Update(ctx, &agent_backend_svc.UpdateEngineProfileRequest{
+	_, err = w.p.engines().Update(ctx, &engine_profile_svc.UpdateEngineProfileRequest{
 		ID: id, Name: e.GetName(), LLMProviderKey: r.providerKey, LLMModelKey: r.modelKey, ModelRoutes: r.routes,
 		Sandbox: r.cfg.Sandbox, Approval: r.cfg.Approval, EnvJSON: r.envJSON, ReasoningEffort: e.GetReasoningEffort(),
 		DefaultPermissionMode: r.cfg.DefaultPermissionMode, DefaultModel: r.cfg.DefaultModel,
@@ -415,13 +415,13 @@ func (w engineWriter) Update(ctx context.Context, wr Write) error {
 
 // Delete 软删：直接引用它的成员与部门由服务层改为跟随上一级；账号默认那份服务层拒绝。
 func (w engineWriter) Delete(ctx context.Context, wr Write) error {
-	_, err := w.p.engines().Delete(ctx, &agent_backend_svc.DeleteEngineProfileRequest{ID: wr.Cur.GetEngine().GetId()})
+	_, err := w.p.engines().Delete(ctx, &engine_profile_svc.DeleteEngineProfileRequest{ID: wr.Cur.GetEngine().GetId()})
 	return err
 }
 
 // request 算出服务请求里的引用与设置；update 时没写的引用沿用服务层的原始 key，不经过
 // id 往返——悬空的引用也不会被改写。
-func (w engineWriter) request(ctx context.Context, e *agentrewire.CtlEngine, item *agent_backend_svc.EngineProfileItem, fields map[string]bool) (engineRequest, error) {
+func (w engineWriter) request(ctx context.Context, e *agentrewire.CtlEngine, item *engine_profile_svc.EngineProfileItem, fields map[string]bool) (engineRequest, error) {
 	var r engineRequest
 	if item != nil {
 		r.providerKey, r.modelKey = item.LLMProviderKey, item.LLMModelKey
@@ -460,7 +460,7 @@ func (w engineWriter) request(ctx context.Context, e *agentrewire.CtlEngine, ite
 // explainEngineErr 把服务层对 OpenClaw 网关地址的拒绝（原因只说错在哪，它也答 GUI）补上 agrctl
 // 该改的 --config 字段名，并作为调用方输入错误（400）回给 agrctl；其它错误原样上抛。
 func explainEngineErr(err error) error {
-	var urlErr *agent_backend_svc.OpenClawGatewayURLError
+	var urlErr *engine_profile_svc.OpenClawGatewayURLError
 	if errors.As(err, &urlErr) {
 		return errBadRequest(urlErr.Error() + " (--config openclawGatewayUrl)")
 	}

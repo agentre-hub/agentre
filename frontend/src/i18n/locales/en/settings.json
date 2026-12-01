@@ -71,7 +71,7 @@
     "title": "Data & Backup"
   },
   "settings": {
-    "agentBackend": {
+    "engineProfile": {
       "description": "The execution engines that agents and departments reference: runtime, model source, permissions and environment. Which device runs a session is decided by the Devices page and the dispatch rules.",
       "title": "Engine Profiles"
     },
@@ -169,10 +169,10 @@
     },
     "nav": {
       "about": "About",
-      "agentBackend": "Engine Profiles",
-      "agentBackendGap": "{{label}}, {{count}} agent has no engine profile yet",
-      "agentBackendGap_one": "{{label}}, {{count}} agent has no engine profile yet",
-      "agentBackendGap_other": "{{label}}, {{count}} agents have no engine profile yet",
+      "engineProfile": "Engine Profiles",
+      "engineProfileGap": "{{label}}, {{count}} agent has no engine profile yet",
+      "engineProfileGap_one": "{{label}}, {{count}} agent has no engine profile yet",
+      "engineProfileGap_other": "{{label}}, {{count}} agents have no engine profile yet",
       "appearance": "Appearance",
       "dataBackup": "Data & Backup",
       "engine": "Engine",

@@ -20,12 +20,12 @@ vi.mock("../../settings/engine-profile-create", () => nav);
 
 import { OrgDetailDepartment } from "../org-detail-department";
 import type { OrgDepartment } from "../types";
-import type { agent_backend_svc } from "../../../../../wailsjs/go/models";
+import type { engine_profile_svc } from "../../../../../wailsjs/go/models";
 
 const PROFILES = [
   { id: 1, name: "Default Claude", type: "claudecode", agentCount: 2 },
   { id: 2, name: "Team Codex", type: "codex", agentCount: 0 },
-] as unknown as agent_backend_svc.EngineProfileItem[];
+] as unknown as engine_profile_svc.EngineProfileItem[];
 
 const top = {
   id: 1,

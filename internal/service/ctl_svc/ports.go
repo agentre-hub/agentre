@@ -5,9 +5,9 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
-	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
+	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	"github.com/agentre-hub/agentre/internal/service/llm_provider_svc"
 	"github.com/agentre-hub/agentre/internal/service/memory_svc"
 	"github.com/agentre-hub/agentre/internal/service/project_svc"
@@ -67,12 +67,12 @@ type ProviderService interface {
 	PreviewModels(ctx context.Context, req *llm_provider_svc.PreviewModelsRequest) (*llm_provider_svc.PreviewModelsResponse, error)
 }
 
-// EngineProfileService 引擎配置读写（agent_backend_svc.EngineProfile）：配置不带设备与凭据。
+// EngineProfileService 引擎配置读写（engine_profile_svc.EngineProfile）：配置不带设备与凭据。
 type EngineProfileService interface {
-	Get(ctx context.Context, req *agent_backend_svc.GetEngineProfileRequest) (*agent_backend_svc.GetEngineProfileResponse, error)
-	Create(ctx context.Context, req *agent_backend_svc.CreateEngineProfileRequest) (*agent_backend_svc.CreateEngineProfileResponse, error)
-	Update(ctx context.Context, req *agent_backend_svc.UpdateEngineProfileRequest) (*agent_backend_svc.UpdateEngineProfileResponse, error)
-	Delete(ctx context.Context, req *agent_backend_svc.DeleteEngineProfileRequest) (*agent_backend_svc.DeleteEngineProfileResponse, error)
+	Get(ctx context.Context, req *engine_profile_svc.GetEngineProfileRequest) (*engine_profile_svc.GetEngineProfileResponse, error)
+	Create(ctx context.Context, req *engine_profile_svc.CreateEngineProfileRequest) (*engine_profile_svc.CreateEngineProfileResponse, error)
+	Update(ctx context.Context, req *engine_profile_svc.UpdateEngineProfileRequest) (*engine_profile_svc.UpdateEngineProfileResponse, error)
+	Delete(ctx context.Context, req *engine_profile_svc.DeleteEngineProfileRequest) (*engine_profile_svc.DeleteEngineProfileResponse, error)
 }
 
 // MemoryService 记忆读写（memory_svc）。会话里的写入一律以 AI 写入者进行：只写它所属的
@@ -104,6 +104,6 @@ func productionPorts() servicePorts {
 		agents:      func() AgentService { return agent_svc.Agent() },
 		projects:    func() ProjectService { return project_svc.Default() },
 		providers:   func() ProviderService { return llm_provider_svc.LLMProvider() },
-		engines:     func() EngineProfileService { return agent_backend_svc.EngineProfile() },
+		engines:     func() EngineProfileService { return engine_profile_svc.EngineProfile() },
 	}
 }

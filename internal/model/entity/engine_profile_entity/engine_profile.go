@@ -164,7 +164,7 @@ func (p *EngineProfile) checkSettings(ctx context.Context) (BackendKind, error) 
 	}
 	kind := p.Kind()
 	if kind == nil {
-		return nil, i18n.NewError(ctx, code.AgentBackendInvalidType)
+		return nil, i18n.NewError(ctx, code.EngineProfileInvalidType)
 	}
 	if !p.IsOpenClaw() && p.hasOpenClawConfig() {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
@@ -185,23 +185,23 @@ func (p *EngineProfile) checkSettings(ctx context.Context) (BackendKind, error) 
 	// env_json：反序列化 + 保留键白名单。
 	envMap, err := ParseEnvJSON(p.EnvJSON)
 	if err != nil {
-		return nil, i18n.NewError(ctx, code.AgentBackendInvalidEnvJSON)
+		return nil, i18n.NewError(ctx, code.EngineProfileInvalidEnvJSON)
 	}
 	for k := range envMap {
 		if IsReservedEnvKey(k) {
-			return nil, i18n.NewError(ctx, code.AgentBackendReservedEnvKey)
+			return nil, i18n.NewError(ctx, code.EngineProfileReservedEnvKey)
 		}
 	}
 
 	// model_routes：反序列化 + alias 集合限定。空集对所有 kind 都合法。
 	routes, err := ParseModelRoutes(p.ModelRoutes)
 	if err != nil {
-		return nil, i18n.NewError(ctx, code.AgentBackendUnknownAlias)
+		return nil, i18n.NewError(ctx, code.EngineProfileUnknownAlias)
 	}
 	if len(routes) > 0 {
 		known := kind.KnownAliases()
 		if len(known) == 0 {
-			return nil, i18n.NewError(ctx, code.AgentBackendUnknownAlias)
+			return nil, i18n.NewError(ctx, code.EngineProfileUnknownAlias)
 		}
 		allowed := make(map[string]struct{}, len(known))
 		for _, a := range known {
@@ -209,10 +209,10 @@ func (p *EngineProfile) checkSettings(ctx context.Context) (BackendKind, error) 
 		}
 		for alias, route := range routes {
 			if _, ok := allowed[alias]; !ok {
-				return nil, i18n.NewError(ctx, code.AgentBackendUnknownAlias)
+				return nil, i18n.NewError(ctx, code.EngineProfileUnknownAlias)
 			}
 			if strings.TrimSpace(route.ProviderKey) == "" {
-				return nil, i18n.NewError(ctx, code.AgentBackendAliasProviderInvalid)
+				return nil, i18n.NewError(ctx, code.EngineProfileAliasProviderInvalid)
 			}
 		}
 	}
@@ -225,7 +225,7 @@ func (p *EngineProfile) checkSettings(ctx context.Context) (BackendKind, error) 
 // 独有校验之前，调用点见 Backend.Check。
 func (p *EngineProfile) checkEffort(ctx context.Context) error {
 	if !IsValidReasoningEffort(p.ReasoningEffort) {
-		return i18n.NewError(ctx, code.AgentBackendInvalidReasoningEffort)
+		return i18n.NewError(ctx, code.EngineProfileInvalidReasoningEffort)
 	}
 	return nil
 }

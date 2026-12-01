@@ -89,7 +89,7 @@ describe("SettingsDialog remote-device onboarding navigation", () => {
 
     // 真正证明「跳过去了」的是左侧导航的选中态：它由 SettingsNav 自己渲染，
     // 完全不经过被替身接管的面板。
-    expect(screen.getByTestId("settings-nav-agent-backend")).toHaveAttribute(
+    expect(screen.getByTestId("settings-nav-engine-profile")).toHaveAttribute(
       "aria-current",
       "page",
     );

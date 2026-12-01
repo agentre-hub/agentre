@@ -885,7 +885,7 @@ func TestPrepareTurnRun_EmptySessionReasoningEffortFallsBackToBackendConfig(t *t
 // TestPrepareTurnRun_GivenSelfFingerprintBackend_ThenRunsLocally R13 认领后本机
 // backend 的 DeviceID 是本机指纹（sha256:self）。prepareTurnRun 必须把这种档当作
 // 本地档走全局 runtime 注册表，而不是走 borrowRemoteRuntimeForTurn —— 本机指纹
-// 永远不是本机配对表里的 paired agentred 行，borrow 会报 AgentBackendInvalidDevice，
+// 永远不是本机配对表里的 paired agentred 行，borrow 会报 EngineProfileInvalidDevice，
 // 本地会话将全部起不了轮。
 func TestPrepareTurnRun_GivenSelfFingerprintBackend_ThenRunsLocally(t *testing.T) {
 	ctrl := gomock.NewController(t)
@@ -1083,21 +1083,21 @@ func TestGoal_RemoteReleasesRuntimeAfterOneShotRPC(t *testing.T) {
 }
 
 // TestBorrowRemoteRuntime_InvalidDevice 当 DeviceID 不是规范指纹时立即返回
-// AgentBackendInvalidDevice — 不去摸 Pool。
+// EngineProfileInvalidDevice — 不去摸 Pool。
 func TestBorrowRemoteRuntime_InvalidDevice(t *testing.T) {
 	svc := &chatSvc{}
 	be := &engine_profile_entity.Backend{DeviceFingerprint: "not-a-number"}
 	_, err := svc.borrowRemoteRuntime(context.Background(), be, 100)
 	var httpErr *httputils.Error
 	require.ErrorAs(t, err, &httpErr)
-	assert.Equal(t, code.AgentBackendInvalidDevice, httpErr.Code)
+	assert.Equal(t, code.EngineProfileInvalidDevice, httpErr.Code)
 }
 
 // TestBorrowRemoteRuntime_GivenFingerprintDeviceID_ResolvesPairedRowAndBorrows
 // R13 认领后 / 对端同步回来的 agentred backend 以规范指纹（sha256:…）作为
 // DeviceID。本地派发边界必须把它解析成本机 paired_agentreds 的行 ID 再拨号 —— 旧
 // DeviceIDInt 语义只认数值，会让这类「判可用但跑不动」的目标永远报
-// AgentBackendInvalidDevice。
+// EngineProfileInvalidDevice。
 func TestBorrowRemoteRuntime_GivenFingerprintDeviceID_ResolvesPairedRowAndBorrows(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
@@ -1164,7 +1164,7 @@ func TestBorrowRemoteRuntime_GivenUnpairedFingerprintDeviceID_RejectsWithInvalid
 	_, err := svc.borrowRemoteRuntime(context.Background(), be, 100)
 	var httpErr *httputils.Error
 	require.ErrorAs(t, err, &httpErr)
-	assert.Equal(t, code.AgentBackendInvalidDevice, httpErr.Code)
+	assert.Equal(t, code.EngineProfileInvalidDevice, httpErr.Code)
 }
 
 // TestBorrowRemoteRuntime_DialFailure 当 Pool.Borrow 失败时返回 RemoteRunnerDialFailed,

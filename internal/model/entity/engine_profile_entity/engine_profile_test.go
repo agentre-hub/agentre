@@ -44,7 +44,7 @@ func TestEngineProfile_Check(t *testing.T) {
 	})
 	t.Run("Given an unknown runtime type Then it is rejected as an invalid type", func(t *testing.T) {
 		p := &EngineProfile{Type: "nope", Name: "x"}
-		requireEntityCode(t, p.Check(ctx), code.AgentBackendInvalidType)
+		requireEntityCode(t, p.Check(ctx), code.EngineProfileInvalidType)
 	})
 	t.Run("Given a blank name Then it is rejected", func(t *testing.T) {
 		p := &EngineProfile{Type: string(TypeClaudeCode), Name: "  "}
@@ -52,7 +52,7 @@ func TestEngineProfile_Check(t *testing.T) {
 	})
 	t.Run("Given a reasoning effort outside the six levels Then it is rejected", func(t *testing.T) {
 		p := &EngineProfile{Type: string(TypeClaudeCode), Name: "x", ReasoningEffort: "extreme"}
-		requireEntityCode(t, p.Check(ctx), code.AgentBackendInvalidReasoningEffort)
+		requireEntityCode(t, p.Check(ctx), code.EngineProfileInvalidReasoningEffort)
 	})
 	t.Run("Given a nil profile Then it reports not found", func(t *testing.T) {
 		var p *EngineProfile

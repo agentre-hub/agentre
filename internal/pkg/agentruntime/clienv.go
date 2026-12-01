@@ -35,7 +35,7 @@ type CLIDeps struct {
 	//
 	// BuildClaudeCodeEnv 在 ProviderKey 为空时回落 backend.LLMProviderKey：会话级
 	// turn 路径总是显式传 ProviderKey（req.EffectiveProviderKey()，已含 backend 回落，
-	// 决策 2 的唯一口径）；连通性探测类调用点（daemon cli.probe、agent_backend_svc
+	// 决策 2 的唯一口径）；连通性探测类调用点（daemon cli.probe、engine_profile_svc
 	// 的 Test）没有会话概念，只按 backend 自身绑定探测，继续只传 Token/GatewayURL 即可，
 	// 不必每处都重复解析一遍 effective provider。
 	ProviderKey string

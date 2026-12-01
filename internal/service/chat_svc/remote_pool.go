@@ -149,7 +149,7 @@ func (s *chatSvc) prefetchRemoteCapabilities(
 // mapBorrowError 把池的哨兵错误翻成 chat_svc 的 i18n 错误码。
 func (s *chatSvc) mapBorrowError(ctx context.Context, err error) error {
 	if errors.Is(err, remotepool.ErrInvalidDevice) {
-		return i18n.NewError(ctx, code.AgentBackendInvalidDevice)
+		return i18n.NewError(ctx, code.EngineProfileInvalidDevice)
 	}
 	var dial *remotepool.DialError
 	if errors.As(err, &dial) {

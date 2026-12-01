@@ -15,9 +15,9 @@ import (
 
 	memory_entity "github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	project_entity "github.com/agentre-hub/agentre/internal/model/entity/project_entity"
-	agent_backend_svc "github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	agent_svc "github.com/agentre-hub/agentre/internal/service/agent_svc"
 	department_svc "github.com/agentre-hub/agentre/internal/service/department_svc"
+	engine_profile_svc "github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	llm_provider_svc "github.com/agentre-hub/agentre/internal/service/llm_provider_svc"
 	memory_svc "github.com/agentre-hub/agentre/internal/service/memory_svc"
 	project_svc "github.com/agentre-hub/agentre/internal/service/project_svc"
@@ -623,10 +623,10 @@ func (m *MockEngineProfileService) EXPECT() *MockEngineProfileServiceMockRecorde
 }
 
 // Create mocks base method.
-func (m *MockEngineProfileService) Create(ctx context.Context, req *agent_backend_svc.CreateEngineProfileRequest) (*agent_backend_svc.CreateEngineProfileResponse, error) {
+func (m *MockEngineProfileService) Create(ctx context.Context, req *engine_profile_svc.CreateEngineProfileRequest) (*engine_profile_svc.CreateEngineProfileResponse, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Create", ctx, req)
-	ret0, _ := ret[0].(*agent_backend_svc.CreateEngineProfileResponse)
+	ret0, _ := ret[0].(*engine_profile_svc.CreateEngineProfileResponse)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -638,10 +638,10 @@ func (mr *MockEngineProfileServiceMockRecorder) Create(ctx, req any) *gomock.Cal
 }
 
 // Delete mocks base method.
-func (m *MockEngineProfileService) Delete(ctx context.Context, req *agent_backend_svc.DeleteEngineProfileRequest) (*agent_backend_svc.DeleteEngineProfileResponse, error) {
+func (m *MockEngineProfileService) Delete(ctx context.Context, req *engine_profile_svc.DeleteEngineProfileRequest) (*engine_profile_svc.DeleteEngineProfileResponse, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Delete", ctx, req)
-	ret0, _ := ret[0].(*agent_backend_svc.DeleteEngineProfileResponse)
+	ret0, _ := ret[0].(*engine_profile_svc.DeleteEngineProfileResponse)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -653,10 +653,10 @@ func (mr *MockEngineProfileServiceMockRecorder) Delete(ctx, req any) *gomock.Cal
 }
 
 // Get mocks base method.
-func (m *MockEngineProfileService) Get(ctx context.Context, req *agent_backend_svc.GetEngineProfileRequest) (*agent_backend_svc.GetEngineProfileResponse, error) {
+func (m *MockEngineProfileService) Get(ctx context.Context, req *engine_profile_svc.GetEngineProfileRequest) (*engine_profile_svc.GetEngineProfileResponse, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Get", ctx, req)
-	ret0, _ := ret[0].(*agent_backend_svc.GetEngineProfileResponse)
+	ret0, _ := ret[0].(*engine_profile_svc.GetEngineProfileResponse)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -668,10 +668,10 @@ func (mr *MockEngineProfileServiceMockRecorder) Get(ctx, req any) *gomock.Call {
 }
 
 // Update mocks base method.
-func (m *MockEngineProfileService) Update(ctx context.Context, req *agent_backend_svc.UpdateEngineProfileRequest) (*agent_backend_svc.UpdateEngineProfileResponse, error) {
+func (m *MockEngineProfileService) Update(ctx context.Context, req *engine_profile_svc.UpdateEngineProfileRequest) (*engine_profile_svc.UpdateEngineProfileResponse, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Update", ctx, req)
-	ret0, _ := ret[0].(*agent_backend_svc.UpdateEngineProfileResponse)
+	ret0, _ := ret[0].(*engine_profile_svc.UpdateEngineProfileResponse)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

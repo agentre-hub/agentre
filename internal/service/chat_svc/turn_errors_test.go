@@ -43,7 +43,7 @@ func TestGatewayRoutesLLM_IncludesAntigravity(t *testing.T) {
 	}))
 }
 
-func TestResolveAgentBackend_Antigravity(t *testing.T) {
+func TestResolveBackend_Antigravity(t *testing.T) {
 	// providerKey 为空 = 未绑供应商：不登记 FindByKey 期望，查了供应商 gomock 就会让用例失败。
 	setupWithKey := func(t *testing.T, providerKey string, provType llm_provider_entity.ProviderType, remote bool) (*chatSvc, *chat_entity.Session, *enginePinMocks) {
 		_, m, svc := setupEnginePinTest(t)
@@ -80,7 +80,7 @@ func TestResolveAgentBackend_Antigravity(t *testing.T) {
 
 	t.Run("remote with gemini provider resolves for agentred dispatch", func(t *testing.T) {
 		svc, sess, _ := setup(t, llm_provider_entity.TypeGemini, true)
-		_, be, prov, err := svc.resolveAgentBackend(t.Context(), sess, sess.AgentID, sess.ProjectID)
+		_, be, prov, err := svc.resolveBackend(t.Context(), sess, sess.AgentID, sess.ProjectID)
 		require.NoError(t, err)
 		assert.Equal(t, devicefp.Carrier("sha256:remote-box"), be.DeviceFingerprint)
 		require.NotNil(t, prov)
@@ -89,19 +89,19 @@ func TestResolveAgentBackend_Antigravity(t *testing.T) {
 
 	t.Run("non-gemini provider is not chattable", func(t *testing.T) {
 		svc, sess, _ := setup(t, llm_provider_entity.TypeAnthropic, true)
-		_, _, _, err := svc.resolveAgentBackend(t.Context(), sess, sess.AgentID, sess.ProjectID)
+		_, _, _, err := svc.resolveBackend(t.Context(), sess, sess.AgentID, sess.ProjectID)
 		requireCode(t, err, code.ChatAgentNotChattable)
 	})
 
 	t.Run("unbound is not chattable instead of falling back to CLI login", func(t *testing.T) {
 		svc, sess, _ := setupWithKey(t, "", "", false)
-		_, _, _, err := svc.resolveAgentBackend(t.Context(), sess, sess.AgentID, sess.ProjectID)
+		_, _, _, err := svc.resolveBackend(t.Context(), sess, sess.AgentID, sess.ProjectID)
 		requireCode(t, err, code.ChatAgentNotChattable)
 	})
 
 	t.Run("local without a running gateway fails", func(t *testing.T) {
 		svc, sess, _ := setup(t, llm_provider_entity.TypeGemini, false)
-		_, _, _, err := svc.resolveAgentBackend(t.Context(), sess, sess.AgentID, sess.ProjectID)
+		_, _, _, err := svc.resolveBackend(t.Context(), sess, sess.AgentID, sess.ProjectID)
 		requireCode(t, err, code.ChatBackendGatewayUnavailable)
 	})
 }

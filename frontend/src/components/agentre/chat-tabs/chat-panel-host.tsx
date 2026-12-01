@@ -321,7 +321,7 @@ function SetupChecklist() {
       description: t("chatTabs.empty.setupGuide.backend.description"),
       status: "current",
       actionLabel: t("chatTabs.empty.setupGuide.actions.configure"),
-      onAction: () => openSettings("agent-backend"),
+      onAction: () => openSettings("engine-profile"),
     },
     {
       id: "start",

@@ -85,8 +85,8 @@ func TestResolveExecApproval_GivenPinnedSession_ThenDeliversToThePinnedEnginesRu
 	assert.Equal(t, "deny", fake.gotDecision)
 }
 
-// Given 成员没有任何生效的引擎配置、会话也没钉住，Then 报 AgentBackendNotFound，不投递。
-func TestResolveExecApproval_GivenNoEngine_ThenAgentBackendNotFound(t *testing.T) {
+// Given 成员没有任何生效的引擎配置、会话也没钉住，Then 报 EngineProfileNotFound，不投递。
+func TestResolveExecApproval_GivenNoEngine_ThenEngineProfileNotFound(t *testing.T) {
 	m := setupChatTest(t)
 	m.session.EXPECT().Find(m.ctx, int64(44)).Return(&chat_entity.Session{ID: 44, AgentID: 7, Status: consts.ACTIVE}, nil)
 	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{ID: 7, Status: consts.ACTIVE}, nil)
@@ -96,7 +96,35 @@ func TestResolveExecApproval_GivenNoEngine_ThenAgentBackendNotFound(t *testing.T
 	})
 	var httpErr *httputils.Error
 	require.ErrorAs(t, err, &httpErr)
-	assert.Equal(t, code.AgentBackendNotFound, httpErr.Code)
+	assert.Equal(t, code.EngineProfileNotFound, httpErr.Code)
+}
+
+// Given 同样没有引擎配置，When 回答提问或批准工具，Then 报 EngineProfileRequired，不投递。
+func TestAnswerPending_GivenNoEngine_ThenEngineProfileRequired(t *testing.T) {
+	for name, answer := range map[string]func(*chatMocks) error{
+		"question": func(m *chatMocks) error {
+			_, err := m.svc.AnswerUserQuestion(m.ctx, &chat_svc.AnswerUserQuestionRequest{
+				SessionID: 45, RequestID: "ask-1", Skipped: true,
+			})
+			return err
+		},
+		"tool permission": func(m *chatMocks) error {
+			_, err := m.svc.AnswerToolPermission(m.ctx, &chat_svc.AnswerToolPermissionRequest{
+				SessionID: 45, RequestID: "perm-1",
+			})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := setupChatTest(t)
+			m.session.EXPECT().Find(m.ctx, int64(45)).Return(&chat_entity.Session{ID: 45, AgentID: 7, Status: consts.ACTIVE}, nil)
+			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{ID: 7, Status: consts.ACTIVE}, nil)
+
+			var httpErr *httputils.Error
+			require.ErrorAs(t, answer(m), &httpErr)
+			assert.Equal(t, code.EngineProfileRequired, httpErr.Code)
+		})
+	}
 }
 
 func TestResolveExecApprovalRejectsIncompleteRequest(t *testing.T) {

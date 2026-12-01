@@ -562,8 +562,8 @@ func TestSessionPlace_EveryConsumerGivesTheSameAnswer(t *testing.T) {
 			case c.unpaired: // 各个入口保持各自原来的错误，都不回落本机
 				wantDir = seen{code: code.RemoteDeviceNotFound}
 				wantGit = seen{blank: true}
-				wantCommand = seen{code: code.AgentBackendInvalidDevice}
-				wantApproval = seen{code: code.AgentBackendTypeUnsupported}
+				wantCommand = seen{code: code.EngineProfileInvalidDevice}
+				wantApproval = seen{code: code.EngineProfileTypeUnsupported}
 			case c.noCwd:
 				wantDir = seen{code: code.WorkspaceFsNoCwd}
 				wantGit = seen{blank: true}

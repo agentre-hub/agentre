@@ -1,6 +1,6 @@
 // Package cliprober 把「按类型在 $PATH 中找 CLI binary」与「fork CLI 子进程跑一轮 ping」
 // 抽到一个无 GORM、无 cago db、无 entity 依赖的纯函数包。
-// 主进程 agent_backend_svc 与 daemon handlers 共用,让远端 device 也能复用同一套 prober 逻辑。
+// 主进程 engine_profile_svc 与 daemon handlers 共用,让远端 device 也能复用同一套 prober 逻辑。
 package cliprober
 
 import (

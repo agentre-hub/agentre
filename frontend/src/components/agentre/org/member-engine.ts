@@ -7,7 +7,7 @@ import type {
 } from "@agentre-hub/agentre-ui";
 
 import type {
-  agent_backend_svc,
+  engine_profile_svc,
   agent_svc,
   department_svc,
 } from "../../../../wailsjs/go/models";
@@ -47,7 +47,7 @@ export type DepartmentEngineWrite = (
 ) => Promise<department_svc.DepartmentEngineView | void>;
 
 export function engineProfileOption(
-  p: agent_backend_svc.EngineProfileItem,
+  p: engine_profile_svc.EngineProfileItem,
 ): OrgEngineProfileOption {
   return {
     id: p.id,

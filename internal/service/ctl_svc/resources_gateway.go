@@ -8,8 +8,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
-	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
+	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	"github.com/agentre-hub/agentre/internal/service/llm_provider_svc"
 	"github.com/agentre-hub/agentre/internal/service/memory_svc"
 	"github.com/agentre-hub/agentre/internal/service/project_location_svc"
@@ -310,7 +310,7 @@ func loadKeyIndex(ctx context.Context) (keyIndex, error) {
 type engineSvcResources struct{}
 
 func (engineSvcResources) ListEngines(ctx context.Context) ([]*agentrewire.CtlEngine, error) {
-	resp, err := agent_backend_svc.EngineProfile().List(ctx, &agent_backend_svc.ListEngineProfilesRequest{})
+	resp, err := engine_profile_svc.EngineProfile().List(ctx, &engine_profile_svc.ListEngineProfilesRequest{})
 	if err != nil {
 		return nil, err
 	}
@@ -331,7 +331,7 @@ func (engineSvcResources) ListEngines(ctx context.Context) ([]*agentrewire.CtlEn
 
 // engineDocFrom：类型独占设置按同步契约的形状收进 config_json；引擎配置没有设备、CLI 路径
 // 与任何凭据，所以文档里也没有。
-func engineDocFrom(e *agent_backend_svc.EngineProfileItem, ids keyIndex) (*agentrewire.CtlEngine, error) {
+func engineDocFrom(e *engine_profile_svc.EngineProfileItem, ids keyIndex) (*agentrewire.CtlEngine, error) {
 	env, err := engine_profile_entity.ParseEnvJSON(e.EnvJSON)
 	if err != nil {
 		return nil, fmt.Errorf("engine %d: parse env_json: %w", e.ID, err)

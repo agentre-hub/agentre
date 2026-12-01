@@ -352,7 +352,7 @@ func TestPrepareTurnRun_LocalTokenRoutesToTurnProvider(t *testing.T) {
 // 网关 env / config，请求经本机网关转发到所选供应商」—— 网关没在跑就装不上 ANTHROPIC_*
 // / codex model_provider，子进程会**静默**退回 CLI 自身登录态、把这段对话打到用户没选的
 // 那家上游。这一轮存在 effective provider 却拿不到网关，必须与「backend 已绑 provider 时
-// resolveAgentBackend 直接报 ChatBackendGatewayUnavailable」同一口径地报错，不静默降级。
+// resolveBackend 直接报 ChatBackendGatewayUnavailable」同一口径地报错，不静默降级。
 //
 // 反向那一半是硬不变量 1：整轮压根没有 effective provider（真·CLI 登录态）时行为完全不变
 // —— 照常起轮，只是不带网关参数。

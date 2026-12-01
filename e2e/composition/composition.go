@@ -24,8 +24,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/remote_device_repo"
-	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
+	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -210,7 +210,7 @@ func ensureRemoteEngineProfile(ctx context.Context) (int64, error) {
 			return p.ID, nil
 		}
 	}
-	response, err := agent_backend_svc.EngineProfile().Create(ctx, &agent_backend_svc.CreateEngineProfileRequest{
+	response, err := engine_profile_svc.EngineProfile().Create(ctx, &engine_profile_svc.CreateEngineProfileRequest{
 		Type: string(engine_profile_entity.TypeClaudeCode), Name: remoteBackendName,
 	})
 	if err != nil {

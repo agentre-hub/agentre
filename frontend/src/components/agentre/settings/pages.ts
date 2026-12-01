@@ -30,7 +30,7 @@ export type SettingsNavSection = {
 };
 
 export type SettingsPageId =
-  | "agent-backend"
+  | "engine-profile"
   | "appearance"
   | "remote-devices"
   | "data-backup"
@@ -76,7 +76,11 @@ export const settingsNavSections: SettingsNavSection[] = [
         id: "llm-providers",
         labelKey: "settings.nav.llmProvider",
       },
-      { icon: Cpu, id: "agent-backend", labelKey: "settings.nav.agentBackend" },
+      {
+        icon: Cpu,
+        id: "engine-profile",
+        labelKey: "settings.nav.engineProfile",
+      },
       {
         icon: Cable,
         id: "remote-devices",
@@ -109,7 +113,7 @@ export const settingsNavSections: SettingsNavSection[] = [
 export const underConstructionSettingsPages: Record<
   Exclude<
     SettingsPageId,
-    | "agent-backend"
+    | "engine-profile"
     | "appearance"
     | "remote-devices"
     | "keyboard-shortcuts"

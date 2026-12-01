@@ -6,7 +6,7 @@ import (
 )
 
 // ErrInvalidDevice 表示 backend 记的 DeviceID 解析不出本机配对行 ID:空 DeviceID
-// (本机档)或指纹在本机配对表里查不到。宿主把它翻成 AgentBackendInvalidDevice。
+// (本机档)或指纹在本机配对表里查不到。宿主把它翻成 EngineProfileInvalidDevice。
 var ErrInvalidDevice = errors.New("remotepool: backend device is not paired locally")
 
 // DialError 包住池借用失败的原始 err,宿主据此记日志并翻成 RemoteRunnerDialFailed。

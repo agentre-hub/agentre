@@ -185,14 +185,14 @@ func TestPinTurn_GivenLocalDevice_ThenPinsProfileAndLocalDeviceTogether(t *testi
 
 // Given 还没钉住的会话，When 只读入口（停止、查进程、对端控制）解析它的后端，Then 照样拿到
 // 派发出来的那份，但不写库 —— 钉住只在第一轮发出时发生。
-func TestResolveAgentBackend_GivenUnpinnedSession_ThenResolvesWithoutPinning(t *testing.T) {
+func TestResolveBackend_GivenUnpinnedSession_ThenResolvesWithoutPinning(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	memberEffective(t, claudeProfile(31))
 	m.dispatch.plan = chosenOn("", true)
 	sess := &chat_entity.Session{ID: 903, AgentID: 401}
 	m.agent.EXPECT().Find(ctx, int64(401)).Return(&agent_entity.Agent{ID: 401}, nil)
 
-	_, be, _, err := svc.resolveAgentBackend(ctx, sess, sess.AgentID, 0)
+	_, be, _, err := svc.resolveBackend(ctx, sess, sess.AgentID, 0)
 	require.NoError(t, err)
 	assert.Equal(t, "opus", be.DefaultModel)
 	assert.Zero(t, sess.EngineProfileID)
@@ -244,14 +244,14 @@ func TestResolveTurn_GivenNoEffectiveEngine_ThenEngineProfileRequired(t *testing
 
 // Given 钉在本机自己指纹上的会话，When 解析这一轮，Then 后端视图在本机（空设备）：它会写到消息的
 // 设备列、也用来查这台设备的 CLI 路径，本机在那里一律是空。
-func TestResolveAgentBackend_GivenTheSessionIsPinnedToThisComputersOwnFingerprint_ThenTheDeviceIsEmpty(t *testing.T) {
+func TestResolveBackend_GivenTheSessionIsPinnedToThisComputersOwnFingerprint_ThenTheDeviceIsEmpty(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	installPairedDevice(t, gomock.NewController(t), 7) // 本机指纹是 sha256:self
 	sess := &chat_entity.Session{ID: 905, AgentID: 401, EngineProfileID: 31, ExecDeviceFingerprint: "sha256:self"}
 	m.agent.EXPECT().Find(ctx, int64(401)).Return(&agent_entity.Agent{ID: 401}, nil)
 	m.profiles.EXPECT().FindAnyStatus(ctx, int64(31)).Return(claudeProfile(31), nil)
 
-	_, be, _, err := svc.resolveAgentBackend(ctx, sess, sess.AgentID, 0)
+	_, be, _, err := svc.resolveBackend(ctx, sess, sess.AgentID, 0)
 	require.NoError(t, err)
 	assert.Empty(t, be.DeviceFingerprint)
 	assert.Empty(t, m.dispatch.reqs, "已钉住的不派发")
@@ -261,7 +261,7 @@ func TestResolveAgentBackend_GivenTheSessionIsPinnedToThisComputersOwnFingerprin
 
 // Given 所有设备都不通过，When 解析第一轮，Then 报 *NoEligibleDeviceError：码是
 // DispatchNoEligibleDevice，带着每台设备与它的原因码，文本里逐台写出；什么都不钉。
-func TestResolveAgentBackend_GivenNoEligibleDevice_ThenErrorCarriesEveryDeviceReason(t *testing.T) {
+func TestResolveBackend_GivenNoEligibleDevice_ThenErrorCarriesEveryDeviceReason(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	memberEffective(t, claudeProfile(31))
 	m.dispatch.plan = &dispatch_svc.Plan{Found: false, Devices: []*dispatch_svc.DeviceResult{
@@ -272,7 +272,7 @@ func TestResolveAgentBackend_GivenNoEligibleDevice_ThenErrorCarriesEveryDeviceRe
 	sess := &chat_entity.Session{ID: 902, AgentID: 401}
 	m.agent.EXPECT().Find(ctx, int64(401)).Return(&agent_entity.Agent{ID: 401}, nil)
 
-	_, _, _, err := svc.resolveAgentBackend(ctx, sess, sess.AgentID, 0)
+	_, _, _, err := svc.resolveBackend(ctx, sess, sess.AgentID, 0)
 	requireEngineCode(t, err, code.DispatchNoEligibleDevice)
 	var noDevice *NoEligibleDeviceError
 	require.ErrorAs(t, err, &noDevice)
@@ -309,7 +309,7 @@ func TestSend_GivenNewSessionWithNoEligibleDevice_ThenFailsBeforeCreatingTheSess
 // Given 已钉在设备 D 上引擎配置 31 的会话（Agent 自己绑的是另一份），When 续轮，
 // Then 不派发、不写库，仍在 D 上，用 31 那份模型 / 力度 / 权限设置；远端一轮的
 // RunRequest 也带上这份引擎配置。
-func TestResolveAgentBackend_GivenSessionPinnedOnDeviceD_ThenResumesOnDWithSameSettings(t *testing.T) {
+func TestResolveBackend_GivenSessionPinnedOnDeviceD_ThenResumesOnDWithSameSettings(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	deviceD := testDeviceFingerprint(7)
 	pinned := &engine_profile_entity.EngineProfile{
@@ -324,7 +324,7 @@ func TestResolveAgentBackend_GivenSessionPinnedOnDeviceD_ThenResumesOnDWithSameS
 	m.agent.EXPECT().Find(ctx, int64(401)).Return(&agent_entity.Agent{ID: 401, EngineProfileID: 99}, nil)
 	m.profiles.EXPECT().FindAnyStatus(ctx, int64(31)).Return(pinned, nil)
 
-	_, be, _, err := svc.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
+	_, be, _, err := svc.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	require.NoError(t, err)
 	assert.Empty(t, m.dispatch.reqs, "已钉住的会话续轮不派发")
 	assert.Equal(t, deviceD, be.DeviceFingerprint)
@@ -348,7 +348,7 @@ func TestResolveAgentBackend_GivenSessionPinnedOnDeviceD_ThenResumesOnDWithSameS
 
 // Given 设备列已经有值、只差引擎配置没钉的会话（从那台设备导入），When 解析，
 // Then 设备不变（会话不能换设备），钉住时写的仍是这台设备。
-func TestResolveAgentBackend_GivenDeviceAlreadyPinned_ThenKeepsTheDevice(t *testing.T) {
+func TestResolveBackend_GivenDeviceAlreadyPinned_ThenKeepsTheDevice(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	deviceD := testDeviceFingerprint(7)
 	memberEffective(t, claudeProfile(31))

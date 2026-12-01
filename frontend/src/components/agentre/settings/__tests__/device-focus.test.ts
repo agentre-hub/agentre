@@ -7,7 +7,7 @@ import { openDeviceInSettings, useDeviceFocusStore } from "../device-focus";
 // 引擎配置「各设备上」点一行：打开设置 › 设备，并让那台设备展开（设备页读这个请求）。
 describe("openDeviceInSettings", () => {
   beforeEach(() => {
-    useSettingsDialogStore.setState({ open: true, page: "agent-backend" });
+    useSettingsDialogStore.setState({ open: true, page: "engine-profile" });
     useDeviceFocusStore.setState({ fingerprint: null });
   });
 

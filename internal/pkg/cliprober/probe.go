@@ -51,7 +51,7 @@ func Probe(ctx context.Context, req ProbeRequest) (*ProbeResponse, error) {
 	}
 }
 
-// 子进程错误整形辅助 —— 从 service/agent_backend_svc/prober.go 完整迁过来。
+// 子进程错误整形辅助 —— 从 service/engine_profile_svc/prober.go 完整迁过来。
 // 上游 claudecode/codex 已经截到 ≤4KB；这里再裁到 ~280 字，避免 flash banner 撑得太长。
 const cliStderrSnippetLimit = 280
 

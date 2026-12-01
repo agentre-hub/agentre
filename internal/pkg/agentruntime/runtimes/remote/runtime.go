@@ -647,7 +647,7 @@ func (r *Runtime) runDirect(ctx context.Context, req agentruntime.RunRequest) (<
 	r.adoptDispatchedUserMessageSeq(ctx, ackSid, ack.UserMessageMinSeq, ack.UserMessageSeq)
 	logger.Ctx(ctx).Info("remote.Runtime: session started",
 		zap.Int64("sessionId", ackSid), zap.String("conversationId", ack.ConversationID),
-		zap.String("backend", req.Backend.Type))
+		zap.String("backendType", req.Backend.Type))
 	return sess.events.Out(), sess.result, nil
 }
 

@@ -59,7 +59,7 @@ func (s *chatImportSvc) Import(ctx context.Context, req *ImportRequest, onProgre
 	}
 	if id, ok := existing[meta.ProviderSessionID]; ok {
 		logger.Ctx(ctx).Info("chat_import_svc.Import: already imported",
-			zap.String("backend", req.Backend), zap.Int64("sessionId", id))
+			zap.String("backendType", req.Backend), zap.Int64("sessionId", id))
 		// 判重给出的只是本地主键,而应答要交回**库里那条**的全局身份与标题:跨机
 		// 调用方手上只有它自己刚铸的号,拿本地主键在它那边寻址不到任何东西。
 		// 只在这一档多读一次库,正常导入那条路一次都不多读。
@@ -168,13 +168,13 @@ func (s *chatImportSvc) Import(ctx context.Context, req *ImportRequest, onProgre
 	}
 	if err != nil {
 		if errors.Is(err, errEmptyTranscript) {
-			return nil, failed(ctx, code.ChatImportTranscriptEmpty, nil, zap.String("backend", req.Backend))
+			return nil, failed(ctx, code.ChatImportTranscriptEmpty, nil, zap.String("backendType", req.Backend))
 		}
 		return nil, failed(ctx, code.ChatImportTranscriptReplayFailed, err,
-			zap.String("backend", req.Backend), zap.Int("importedTurns", imported))
+			zap.String("backendType", req.Backend), zap.Int("importedTurns", imported))
 	}
 	logger.Ctx(ctx).Info("chat_import_svc.Import: imported",
-		zap.String("backend", req.Backend),
+		zap.String("backendType", req.Backend),
 		zap.Int64("sessionId", sess.ID),
 		zap.Int("turns", imported),
 		zap.Bool("resumable", resumable),
@@ -283,7 +283,7 @@ func (s *chatImportSvc) assertAgentMatchesBackend(ctx context.Context, agentID i
 	if engine_profile_entity.BackendType(be.Type) != backend {
 		return failed(ctx, code.ChatImportBackendMismatch, nil,
 			zap.Int64("agentId", agentID),
-			zap.String("agentBackend", be.Type),
+			zap.String("backendType", be.Type),
 			zap.String("transcriptBackend", string(backend)))
 	}
 	return nil
@@ -298,10 +298,10 @@ func (s *chatImportSvc) open(
 ) (transcriptimport.Transcript, error) {
 	src, err := s.sourceFor(ctx, deviceID, backend)
 	if err != nil {
-		return nil, failed(ctx, codeOf(err), err, zap.String("backend", string(backend)))
+		return nil, failed(ctx, codeOf(err), err, zap.String("backendType", string(backend)))
 	}
 	if src == nil {
-		return nil, failed(ctx, code.ChatImportBackendUnavailable, nil, zap.String("backend", string(backend)))
+		return nil, failed(ctx, code.ChatImportBackendUnavailable, nil, zap.String("backendType", string(backend)))
 	}
 	tr, err := src.Open(ctx, loc)
 	if err != nil {
@@ -311,10 +311,10 @@ func (s *chatImportSvc) open(
 		if c, ok := remoteCodeOf(err); ok {
 			openCode = c
 		}
-		return nil, failed(ctx, openCode, err, zap.String("backend", string(backend)))
+		return nil, failed(ctx, openCode, err, zap.String("backendType", string(backend)))
 	}
 	if tr == nil {
-		return nil, failed(ctx, code.ChatImportTranscriptOpenFailed, nil, zap.String("backend", string(backend)))
+		return nil, failed(ctx, code.ChatImportTranscriptOpenFailed, nil, zap.String("backendType", string(backend)))
 	}
 	return tr, nil
 }

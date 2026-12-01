@@ -201,7 +201,7 @@ func (s *chatSvc) SetChatSessionModelTarget(ctx context.Context, req *SetChatSes
 //
 // 错误码（一律复用既有码，本功能不新增）：
 //   - SessionID <= 0 → InvalidParameter
-//   - 档位不在六档表里 → AgentBackendInvalidReasoningEffort
+//   - 档位不在六档表里 → EngineProfileInvalidReasoningEffort
 //   - 会话不存在 → ChatSessionNotFound（不折成成功）
 //   - agent/backend 解析不出来 → AgentNotFound / ChatAgentNoBackend
 func (s *chatSvc) SetChatSessionReasoningEffort(ctx context.Context, req *SetChatSessionReasoningEffortRequest) (*SetChatSessionReasoningEffortResponse, error) {
@@ -213,7 +213,7 @@ func (s *chatSvc) SetChatSessionReasoningEffort(ctx context.Context, req *SetCha
 	// 拒绝写库而不是靠下游 runtime 静默丢弃（「失败与恢复」：非法值原样报错，会话保持
 	// 原档位）。查库之前先判——非法请求不值得一次 IO。
 	if !engine_profile_entity.IsValidReasoningEffort(effort) {
-		return nil, i18n.NewError(ctx, code.AgentBackendInvalidReasoningEffort)
+		return nil, i18n.NewError(ctx, code.EngineProfileInvalidReasoningEffort)
 	}
 	sess, err := chat_repo.Session().Find(ctx, req.SessionID)
 	if err != nil {
@@ -240,7 +240,7 @@ func (s *chatSvc) SetChatSessionReasoningEffort(ctx context.Context, req *SetCha
 	logger.Ctx(ctx).Info("chat_svc.SetChatSessionReasoningEffort: session reasoning effort switched",
 		zap.Int64("sessionId", sess.ID),
 		zap.String("reasoningEffort", effort),
-		zap.String("backendReasoningEffort", be.ReasoningEffort),
+		zap.String("engineProfileReasoningEffort", be.ReasoningEffort),
 		zap.String("backendType", be.Type))
 	// notice 写失败只记日志、不改变这里的返回值（「失败与恢复」）。
 	s.appendSessionNotice(ctx, sess, be, "chat_svc.appendReasoningEffortSwitchNotice",

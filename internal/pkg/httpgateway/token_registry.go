@@ -75,7 +75,7 @@ func NewTokenRegistry() *TokenRegistry {
 var errInvalidBackend = errors.New("httpgateway: invalid backend for token issue")
 
 // Issue 把 backend 转成 TokenEntry 并存入表，返回随机 token 字符串。
-// ttl <= 0 时视为永久（chat flow 长 token 用；TestAgentBackend 传 60s）。
+// ttl <= 0 时视为永久（chat flow 长 token 用；TestEngineProfile 传 60s）。
 //
 // providerKey 是这条 token 的**主供应商**，由调用方按自己的口径给出：chat flow 传本轮
 // 的 effective provider（会话 provider_key > agent 绑定，spec 决策 2/3），backend 自测 /

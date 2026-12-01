@@ -10,7 +10,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
-	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
+	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -18,18 +18,18 @@ import (
 // 视图（没有自己的 ID），目录只能按（配置, 设备）查。
 
 type fakeCLIModels struct {
-	profileReq *agent_backend_svc.ListEngineProfileCLIModelsRequest
-	resp       *agent_backend_svc.ListCLIModelsResponse
+	profileReq *engine_profile_svc.ListEngineProfileCLIModelsRequest
+	resp       *engine_profile_svc.ListCLIModelsResponse
 	err        error
 }
 
-func (f *fakeCLIModels) ListEngineProfileCLIModels(_ context.Context, r *agent_backend_svc.ListEngineProfileCLIModelsRequest) (*agent_backend_svc.ListCLIModelsResponse, error) {
+func (f *fakeCLIModels) ListEngineProfileCLIModels(_ context.Context, r *engine_profile_svc.ListEngineProfileCLIModelsRequest) (*engine_profile_svc.ListCLIModelsResponse, error) {
 	f.profileReq = r
 	return f.resp, f.err
 }
 
 func TestTurnCLIModels_GivenEngineProfileTurn_ThenCatalogIsLookedUpByProfileAndDevice(t *testing.T) {
-	src := &fakeCLIModels{resp: &agent_backend_svc.ListCLIModelsResponse{Models: []agentruntime.CLIModel{{Value: "sonnet"}}}}
+	src := &fakeCLIModels{resp: &engine_profile_svc.ListCLIModelsResponse{Models: []agentruntime.CLIModel{{Value: "sonnet"}}}}
 	run := &turnRun{
 		svc: &chatSvc{cliModels: src},
 		be: &engine_profile_entity.Backend{
@@ -53,7 +53,7 @@ func TestTurnCLIModels_GivenEngineProfileTurn_ThenCatalogIsLookedUpByProfileAndD
 // Given 这一轮没有引擎配置（RunRequest 不带 EngineProfileID），Then 目录未知、不去查 ——
 // 视图没有可查的身份，不能拿零值去问。
 func TestTurnCLIModels_GivenTurnWithoutEngineProfile_ThenCatalogIsUnknownWithoutLookup(t *testing.T) {
-	src := &fakeCLIModels{resp: &agent_backend_svc.ListCLIModelsResponse{Models: []agentruntime.CLIModel{{Value: "opus"}}}}
+	src := &fakeCLIModels{resp: &engine_profile_svc.ListCLIModelsResponse{Models: []agentruntime.CLIModel{{Value: "opus"}}}}
 	run := &turnRun{svc: &chatSvc{cliModels: src}, be: &engine_profile_entity.Backend{
 		EngineProfile: engine_profile_entity.EngineProfile{
 			Type: "claudecode",
@@ -70,7 +70,7 @@ func TestTurnCLIModels_GivenTurnWithoutEngineProfile_ThenCatalogIsUnknownWithout
 func TestTurnCLIModels_GivenLookupFailsOrReportsError_ThenCatalogIsUnknown(t *testing.T) {
 	for name, src := range map[string]*fakeCLIModels{
 		"error":         {err: errors.New("boom")},
-		"catalog error": {resp: &agent_backend_svc.ListCLIModelsResponse{Error: "cli missing"}},
+		"catalog error": {resp: &engine_profile_svc.ListCLIModelsResponse{Error: "cli missing"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			run := &turnRun{svc: &chatSvc{cliModels: src}, be: &engine_profile_entity.Backend{}, req: agentruntime.RunRequest{EngineProfileID: 31}}

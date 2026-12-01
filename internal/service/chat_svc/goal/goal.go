@@ -30,13 +30,13 @@ import (
 // Host 是本包对 chat_svc 的窄端口(ISP):只声明目标链路真正调用的那几件事。
 // 会话表、runtime 注册表、i18n 错误码本包自己会用,不必经宿主。
 type Host interface {
-	// ResolveAgentBackend 解析这条已落库的会话该用哪个 Agent / 后端（钉住的那份；没钉住时
+	// ResolveBackend 解析这条已落库的会话该用哪个 Agent / 后端（钉住的那份；没钉住时
 	// 按派发方案现选，不写库）/ 供应商。pin 把现选的设备与引擎配置写进会话行（早已钉住时是
 	// no-op）；会让会话开跑的操作必须先调它，返回错误时不能继续。
-	ResolveAgentBackend(ctx context.Context, sess *chat_entity.Session, agentID, projectID int64) (
+	ResolveBackend(ctx context.Context, sess *chat_entity.Session, agentID, projectID int64) (
 		_ *agent_entity.Agent, _ *engine_profile_entity.Backend, _ *llm_provider_entity.LLMProvider,
 		pin func(context.Context) error, _ error)
-	// ResolveNewSessionBackend 与 ResolveAgentBackend 同一解析，给尚未落库的新会话：create 建
+	// ResolveNewSessionBackend 与 ResolveBackend 同一解析，给尚未落库的新会话：create 建
 	// 会话行，派发出来的设备与引擎配置在同一条写入里；返回错误时没有会话行，不能继续。
 	ResolveNewSessionBackend(ctx context.Context, agentID, projectID int64) (
 		_ *agent_entity.Agent, _ *engine_profile_entity.Backend, _ *llm_provider_entity.LLMProvider,
@@ -163,7 +163,7 @@ func (c *Controller) Start(ctx context.Context, in StartInput) (int64, *agentrun
 	}
 	reasoningEffort := strings.TrimSpace(in.ReasoningEffort)
 	if !engine_profile_entity.IsValidReasoningEffort(reasoningEffort) {
-		return 0, nil, i18n.NewError(ctx, code.AgentBackendInvalidReasoningEffort)
+		return 0, nil, i18n.NewError(ctx, code.EngineProfileInvalidReasoningEffort)
 	}
 	providerKey := strings.TrimSpace(in.ProviderKey)
 	modelKey := strings.TrimSpace(in.ModelKey)
@@ -219,7 +219,7 @@ func (c *Controller) Start(ctx context.Context, in StartInput) (int64, *agentrun
 	return sess.ID, goal, nil
 }
 
-// sessionContext 解析目标链路要的四样东西与写钉住的 pin(见 Host.ResolveAgentBackend),并做
+// sessionContext 解析目标链路要的四样东西与写钉住的 pin(见 Host.ResolveBackend),并做
 // 两道前置门禁:会话必须已有 provider session(否则没有可下发目标的 codex 线程),后端必须是
 // codex。
 func (c *Controller) sessionContext(ctx context.Context, sessionID int64) (
@@ -236,7 +236,7 @@ func (c *Controller) sessionContext(ctx context.Context, sessionID int64) (
 	if strings.TrimSpace(sess.ProviderSessionID) == "" {
 		return nil, nil, nil, nil, nil, i18n.NewError(ctx, code.ChatGoalNoSession)
 	}
-	a, be, prov, pin, err := c.host.ResolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
+	a, be, prov, pin, err := c.host.ResolveBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	if err != nil {
 		return nil, nil, nil, nil, nil, err
 	}

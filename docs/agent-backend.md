@@ -112,7 +112,7 @@ A new backend = one cut along each of the following layers:
 | 4. Runtime + Translator | `internal/pkg/agentruntime/runtimes/<name>/{runtime.go, translator.go}` | Yes |
 | 5. Daemon import + wire profile fields | blank import in `internal/daemon/runtime_imports.go`; settings the daemon needs on the `EngineProfile` message (`pkg/wire/proto/agentre/wire/wire.proto`) | Mandatory if the runtime runs on `agentred` |
 | 6. Device facts + dispatch | `internal/pkg/agentruntime/devicefacts` (CLI runtimes); `pkg/syncwire/dispatch` (desktop-only or CLI-less runtimes) | Yes, so dispatch can tell which device can run it |
-| 7. Wails bindings and svc types | `internal/service/agent_backend_svc/engine_profile_types.go` (+ `types.go` for tests and probes) + one thin `internal/app/<domain>.go` binding file | Only when new fields/actions are introduced |
+| 7. Wails bindings and svc types | `internal/service/engine_profile_svc/engine_profile_types.go` (+ `types.go` for tests and probes) + one thin `internal/app/<domain>.go` binding file | Only when new fields/actions are introduced |
 | 8. Frontend bindings + UI gating | regenerate `frontend/wailsjs/` (`make generate`) + engine-profile editor + capability pill / selector | Yes |
 
 ---
@@ -165,7 +165,7 @@ Only touch this when there are new fields. Rules:
 
 ### 2.3 Prober + CLI probing + Env wiring
 
-`agent_backend_svc.Prober` abstracts "run one self-check round against a backend → return reply or error", for the frontend "test connectivity" button.
+`engine_profile_svc.Prober` abstracts "run one self-check round against a backend → return reply or error", for the frontend "test connectivity" button.
 
 > A backend that drives an **already-running service** (openclaw / hermes) skips the CLI-probing and env-wiring parts of this section entirely: it has no local process, and its Prober reuses the protocol dial and stops at the handshake. See [§2.9](#29-hermes-backend-implemented-reference).
 
@@ -179,7 +179,7 @@ Only touch this when there are new fields. Rules:
   ```
 
 - If a CLI-kind backend wants to test through a local gateway, extract the env wiring into `internal/pkg/agentruntime/clienv.go` (`BuildClaudeCodeEnv` / `BuildCodexEnv` / `BuildPiAgentEnv` are all here), **sharing the same wiring rules as the chat-path runtime** (the actual chat run and Test must not drift; see `BuildClaudeCodeEnv` / `BuildCodexEnv` / `BuildPiAgentEnv`). Backends like piagent that do not go through the Agentre gateway must also share the same env builder, to avoid the prober and the runtime drifting in their understanding of `env_json` / reserved keys.
-- If it is the CLI kind, add a `Type` branch in `internal/pkg/cliprober/` (currently `cliprober.ResolveCLIPath` recognizes `claudecode` / `codex` / `piagent` / `antigravity`; any other value returns `ErrInvalidType`), so the binary's absolute path can be scanned. `agent_backend_svc/resolve_cli.go` is the entry adapter; it does not classify types itself and does not need changing.
+- If it is the CLI kind, add a `Type` branch in `internal/pkg/cliprober/` (currently `cliprober.ResolveCLIPath` recognizes `claudecode` / `codex` / `piagent` / `antigravity`; any other value returns `ErrInvalidType`), so the binary's absolute path can be scanned. `engine_profile_svc/resolve_cli.go` is the entry adapter; it does not classify types itself and does not need changing.
 
 ### 2.3.1 Device facts and dispatch
 
@@ -611,9 +611,9 @@ import (
 
 Only touch this when adding new fields:
 
-- `internal/service/agent_backend_svc/engine_profile_types.go`: add fields to `EngineProfileItem` / `CreateEngineProfileRequest` / `UpdateEngineProfileRequest`; `types.go`: to `TestBackendRequest` (and `BackendItem`, which the probes and the test flow share). **Stable field names, explicit json tags** — `make generate` promotes them into the frontend TS types.
-- `internal/service/agent_backend_svc/engine_profile.go`: read/write the new fields through `applyEngineSettings` (create / update) and map them out in `toEngineProfileItem`.
-- `internal/app/<domain>.go`: the binding-layer methods do **only** parse → svc → return; business logic stuffed into `App` will be missed by `go test`. Engine-profile CRUD lives in `internal/app/engine_profile.go`; tests, CLI path resolution and Hermes / credential actions in `internal/app/agent_backend.go`.
+- `internal/service/engine_profile_svc/engine_profile_types.go`: add fields to `EngineProfileItem` / `CreateEngineProfileRequest` / `UpdateEngineProfileRequest`; `types.go`: to `TestEngineProfileRequest` (and the internal `engineSettingsItem`, which the probes and the test flow share). **Stable field names, explicit json tags** — `make generate` promotes them into the frontend TS types.
+- `internal/service/engine_profile_svc/engine_profile.go`: read/write the new fields through `applyEngineSettings` (create / update) and map them out in `toEngineProfileItem`.
+- `internal/app/<domain>.go`: the binding-layer methods do **only** parse → svc → return; business logic stuffed into `App` will be missed by `go test`. Engine-profile CRUD lives in `internal/app/engine_profile.go`; tests, CLI path resolution and Hermes / credential actions in `internal/app/engine_device.go`.
 
 ### 2.7 Frontend
 
@@ -725,11 +725,11 @@ To make this path work:
 | AskAnswerSink | `runtimes/<name>/control_test.go` | OtherAnswerLabel replaced with OtherText; Skipped goes through deny rather than an empty map; the waiter cache is looked up by RequestID |
 | PermissionModeSetter | `runtimes/<name>/control_test.go` | the active-switch wire frame shape + the passive PermissionModeChanged emit; `LaunchPermissionMode` returned via RunResult |
 | Plan/Subagent events | `runtimes/<name>/translator_test.go` | PlanText preserves the trailing newline + Steps merging; Subagent Started/Progress/Done all-three-states fields complete |
-| Prober | `agent_backend_svc/prober_test.go` | provider missing / network error / normal tool loop all translate to an appropriate reply/err |
+| Prober | `engine_profile_svc/prober_test.go` | provider missing / network error / normal tool loop all translate to an appropriate reply/err |
 | Wire round-trip | `runtimes/remote/wire/wire_test.go` | the new Event / new sentinel codec is symmetric |
 | Daemon registry | `daemon/runtime_imports_test.go` | the new backend appears in `RegisteredRuntimes()` |
 | Frontend changed-file derivation | `frontend/src/components/agentre/chat-context-sidebar/__tests__/derive.test.ts` | mutating tool blocks use the generated `toolName` / `toolInput` shape and surface every edited path in the Files view |
-| Service create/update/delete | `agent_backend_svc/engine_profile_test.go` | mockgen mock repo, verifying validation + persisted fields of the engine profile |
+| Service create/update/delete | `engine_profile_svc/engine_profile_test.go` | mockgen mock repo, verifying validation + persisted fields of the engine profile |
 | Device facts | `internal/pkg/agentruntime/devicefacts/{runtime_test.go, login_test.go}` (CLI runtimes) | the new runtime is reported found / missing / too old, and its login probe never reads a credential's value |
 | Dispatch | `pkg/syncwire/dispatch/dispatch_test.go` | a desktop-only or CLI-less runtime gets the right reason code on each device kind |
 | Wire profile fields | `runtimes/remote/protowire/run_test.go` | a setting the daemon needs survives the `EngineProfile` round trip |

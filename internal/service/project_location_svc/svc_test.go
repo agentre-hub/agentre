@@ -80,7 +80,7 @@ func TestUpsert(t *testing.T) {
 			So(err, ShouldBeNil)
 			So(v.DeviceID, ShouldEqual, "9")
 		})
-		Convey("远端 device 不存在 → AgentBackendInvalidDevice", func() {
+		Convey("远端 device 不存在 → EngineProfileInvalidDevice", func() {
 			ctx, _, rd, svc := setupSvc(t)
 			rd.EXPECT().Get(ctx, int64(99)).Return(nil, gorm.ErrRecordNotFound)
 			_, err := svc.Upsert(ctx, 1, "99", "/foo")

@@ -193,8 +193,8 @@ func Contract() []Requirement {
 		// 让它立即重探并上报。控制台设备页的「刷新」同样按设备指纹拨号、不筛 kind。
 		{agentrewire.RpcMethod_RPC_METHOD_DEVICE_FACTS, []Caller{CallerDesktopToAgentred, CallerDesktopToDesktop, CallerConsole}, []HostKind{HostAgentred, HostDesktop},
 			"device_facts_svc/remote.go:42;bootstrap/device_facts.go relayDeviceFacts;控制台设备页「刷新」经 rpcMethods.deviceFacts"},
-		{agentrewire.RpcMethod_RPC_METHOD_SKILLS_LIST, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "agent_backend_svc/remote_skills.go:49"},
-		{agentrewire.RpcMethod_RPC_METHOD_CLI_PROBE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "agent_backend_svc/remote_cli.go:81"},
+		{agentrewire.RpcMethod_RPC_METHOD_SKILLS_LIST, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "engine_profile_svc/remote_skills.go:49"},
+		{agentrewire.RpcMethod_RPC_METHOD_CLI_PROBE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "engine_profile_svc/remote_cli.go:81"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SET_CLI_MODEL, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote.Runtime.SetCLIModel:已附着会话的即时切换"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_DRAIN_PENDING, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote/runtime.go:1006"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote/runtime.go:1041"},

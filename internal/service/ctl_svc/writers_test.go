@@ -11,10 +11,10 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
-	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc/mock_ctl_svc"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
+	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	"github.com/agentre-hub/agentre/internal/service/llm_provider_svc"
 	"github.com/agentre-hub/agentre/internal/service/project_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -304,7 +304,7 @@ func TestEngineWriter(t *testing.T) {
 		m := newMockPorts(t)
 		m.expectKeyLookups()
 		m.engines.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
-			func(_ context.Context, req *agent_backend_svc.CreateEngineProfileRequest) (*agent_backend_svc.CreateEngineProfileResponse, error) {
+			func(_ context.Context, req *engine_profile_svc.CreateEngineProfileRequest) (*engine_profile_svc.CreateEngineProfileResponse, error) {
 				assert.Equal(t, "codex", req.Type)
 				assert.Equal(t, "codex-main", req.Name)
 				assert.Equal(t, "pk-1", req.LLMProviderKey)
@@ -312,7 +312,7 @@ func TestEngineWriter(t *testing.T) {
 				assert.Equal(t, "workspace-write", req.Sandbox)
 				assert.Equal(t, "high", req.ReasoningEffort)
 				assert.JSONEq(t, `{"A":"1"}`, req.EnvJSON)
-				return &agent_backend_svc.CreateEngineProfileResponse{Item: &agent_backend_svc.EngineProfileItem{ID: 70, SyncID: "sy-70"}}, nil
+				return &engine_profile_svc.CreateEngineProfileResponse{Item: &engine_profile_svc.EngineProfileItem{ID: 70, SyncID: "sy-70"}}, nil
 			})
 		id, err := engineWriter{m.ports}.Create(ctx, Write{
 			Next: engineRes(&agentrewire.CtlEngine{
@@ -326,17 +326,17 @@ func TestEngineWriter(t *testing.T) {
 	})
 	t.Run("update 没写的引用沿用服务层原始 key", func(t *testing.T) {
 		m := newMockPorts(t)
-		m.engines.EXPECT().Get(gomock.Any(), &agent_backend_svc.GetEngineProfileRequest{ID: 31}).Return(&agent_backend_svc.GetEngineProfileResponse{
-			Item: &agent_backend_svc.EngineProfileItem{ID: 31, LLMProviderKey: "pk-dangling", LLMModelKey: "mk-dangling"},
+		m.engines.EXPECT().Get(gomock.Any(), &engine_profile_svc.GetEngineProfileRequest{ID: 31}).Return(&engine_profile_svc.GetEngineProfileResponse{
+			Item: &engine_profile_svc.EngineProfileItem{ID: 31, LLMProviderKey: "pk-dangling", LLMModelKey: "mk-dangling"},
 		}, nil)
 		m.engines.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(
-			func(_ context.Context, req *agent_backend_svc.UpdateEngineProfileRequest) (*agent_backend_svc.UpdateEngineProfileResponse, error) {
+			func(_ context.Context, req *engine_profile_svc.UpdateEngineProfileRequest) (*engine_profile_svc.UpdateEngineProfileResponse, error) {
 				assert.Equal(t, int64(31), req.ID)
 				assert.Equal(t, "pk-dangling", req.LLMProviderKey)
 				assert.Equal(t, "mk-dangling", req.LLMModelKey)
 				assert.Equal(t, "high", req.ReasoningEffort)
 				assert.Equal(t, "workspace-write", req.Sandbox)
-				return &agent_backend_svc.UpdateEngineProfileResponse{Item: &agent_backend_svc.EngineProfileItem{ID: 31}}, nil
+				return &engine_profile_svc.UpdateEngineProfileResponse{Item: &engine_profile_svc.EngineProfileItem{ID: 31}}, nil
 			})
 		require.NoError(t, engineWriter{m.ports}.Update(ctx, Write{
 			Cur:    engineRes(&agentrewire.CtlEngine{Id: 31, Name: "codex-main", Type: "codex"}),
@@ -346,13 +346,13 @@ func TestEngineWriter(t *testing.T) {
 	})
 	t.Run("delete → 服务层的删除（引用改为跟随上一级）", func(t *testing.T) {
 		m := newMockPorts(t)
-		m.engines.EXPECT().Delete(gomock.Any(), &agent_backend_svc.DeleteEngineProfileRequest{ID: 31}).Return(&agent_backend_svc.DeleteEngineProfileResponse{}, nil)
+		m.engines.EXPECT().Delete(gomock.Any(), &engine_profile_svc.DeleteEngineProfileRequest{ID: 31}).Return(&engine_profile_svc.DeleteEngineProfileResponse{}, nil)
 		require.NoError(t, engineWriter{m.ports}.Delete(ctx, Write{Cur: engineRes(&agentrewire.CtlEngine{Id: 31})}))
 	})
 	// 服务层只给出网关地址被拒的原因（它也答 GUI）；agrctl 的 --config 字段名在这里补，
 	// 并作为调用方的输入错误（400）而不是服务端故障（500）回给 agrctl。
 	t.Run("网关地址被服务层拒绝 → 400，原因后点名 --config openclawGatewayUrl（create 与 update）", func(t *testing.T) {
-		rejected := &agent_backend_svc.OpenClawGatewayURLError{Err: engine_profile_entity.ErrOpenClawGatewayURLRequired}
+		rejected := &engine_profile_svc.OpenClawGatewayURLError{Err: engine_profile_entity.ErrOpenClawGatewayURLRequired}
 		m := newMockPorts(t)
 		m.engines.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil, rejected)
 		_, err := engineWriter{m.ports}.Create(ctx, Write{
@@ -363,8 +363,8 @@ func TestEngineWriter(t *testing.T) {
 		require.ErrorAs(t, err, &bad)
 		assert.Equal(t, "openclaw gateway URL is required (--config openclawGatewayUrl)", err.Error())
 
-		m.engines.EXPECT().Get(gomock.Any(), &agent_backend_svc.GetEngineProfileRequest{ID: 11}).Return(&agent_backend_svc.GetEngineProfileResponse{
-			Item: &agent_backend_svc.EngineProfileItem{ID: 11},
+		m.engines.EXPECT().Get(gomock.Any(), &engine_profile_svc.GetEngineProfileRequest{ID: 11}).Return(&engine_profile_svc.GetEngineProfileResponse{
+			Item: &engine_profile_svc.EngineProfileItem{ID: 11},
 		}, nil)
 		m.engines.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil, rejected)
 		err = engineWriter{m.ports}.Update(ctx, Write{

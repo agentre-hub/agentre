@@ -21,7 +21,7 @@ import (
 //   - 远端 hermes 明确拒绝，给结构化错误码，而不是让它悄悄走 agentred 通道。
 //   - selectRunner 真能拿到已注册的 hermes runtime（只声明 abort）。
 
-func TestResolveAgentBackend_GivenLocalHermes_ThenResolvesWithoutProviderOrGateway(t *testing.T) {
+func TestResolveBackend_GivenLocalHermes_ThenResolvesWithoutProviderOrGateway(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	sess := &chat_entity.Session{ID: 950, AgentID: 450, EngineProfileID: 851}
 	m.agent.EXPECT().Find(ctx, int64(450)).Return(&agent_entity.Agent{ID: 450}, nil)
@@ -29,14 +29,14 @@ func TestResolveAgentBackend_GivenLocalHermes_ThenResolvesWithoutProviderOrGatew
 		ID: 851, Type: string(engine_profile_entity.TypeHermes),
 	}, nil)
 
-	a, be, prov, err := svc.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
+	a, be, prov, err := svc.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	require.NoError(t, err)
 	assert.Equal(t, int64(450), a.ID)
 	assert.Equal(t, string(engine_profile_entity.TypeHermes), be.Type)
 	assert.Nil(t, prov, "hermes 自带模型配置，不解析 Agentre LLMProvider")
 }
 
-func TestResolveAgentBackend_GivenRemoteHermes_ThenRejectsWithRemoteHermesError(t *testing.T) {
+func TestResolveBackend_GivenRemoteHermes_ThenRejectsWithRemoteHermesError(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	sess := &chat_entity.Session{ID: 951, AgentID: 451, EngineProfileID: 852, ExecDeviceFingerprint: "sha256:remote-box"}
 	m.agent.EXPECT().Find(ctx, int64(451)).Return(&agent_entity.Agent{ID: 451}, nil)
@@ -44,7 +44,7 @@ func TestResolveAgentBackend_GivenRemoteHermes_ThenRejectsWithRemoteHermesError(
 		ID: 852, Type: string(engine_profile_entity.TypeHermes),
 	}, nil)
 
-	_, _, _, err := svc.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
+	_, _, _, err := svc.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	require.Error(t, err)
 	var httpErr *httputils.Error
 	require.True(t, errors.As(err, &httpErr))

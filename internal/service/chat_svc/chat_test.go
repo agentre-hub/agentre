@@ -1584,7 +1584,7 @@ func TestSend_ImageInput(t *testing.T) {
 			assert.Error(t, err)
 		})
 
-		convey.Convey("Given image message dispatched to the self fingerprint on a runtime without image capability, when Send, then it fails with AgentBackendTypeUnsupported before persisting", func() {
+		convey.Convey("Given image message dispatched to the self fingerprint on a runtime without image capability, when Send, then it fails with EngineProfileTypeUnsupported before persisting", func() {
 			m := setupChatTest(t)
 			ctx := m.ctx
 			restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, failRunner{err: errors.New("must not run")})
@@ -1619,7 +1619,7 @@ func TestSend_ImageInput(t *testing.T) {
 			})
 			var httpErr *httputils.Error
 			require.ErrorAs(t, err, &httpErr)
-			assert.Equal(t, code.AgentBackendTypeUnsupported, httpErr.Code,
+			assert.Equal(t, code.EngineProfileTypeUnsupported, httpErr.Code,
 				"self-fingerprint local backend must fail the image capability check up front")
 		})
 	})
@@ -2511,7 +2511,7 @@ func TestSend_NewSessionWithEngineOverride_GivenUnknownProfile_ThenRejects(t *te
 	assert.Equal(t, code.EngineProfileNotFound, httpErr.Code)
 }
 
-func TestSend_ExistingSessionUsesSessionAgentBackend(t *testing.T) {
+func TestSend_ExistingSessionUsesSessionEngineProfile(t *testing.T) {
 	// Given 已有会话属于 Agent 7,
 	// When 前端异常传入另一个 AgentID,
 	// Then Send 必须以 chat_sessions.agent_id 为准，避免 A 会话误跑 B 后端。
@@ -6308,7 +6308,7 @@ func TestSend_AutoContinuePersistFailure_FinalAgentStatusLogMatchesPersistedStat
 func TestSend_Errors(t *testing.T) {
 	convey.Convey("Send 错误路径", t, func() {
 
-		convey.Convey("Agent 后端类型未知 → AgentBackendInvalidType", func() {
+		convey.Convey("引擎配置的运行时类型未知 → EngineProfileInvalidType", func() {
 			m := setupChatTest(t)
 			ctx := context.Background()
 			m.agent.EXPECT().Find(ctx, int64(7)).Return(&agent_entity.Agent{

@@ -15,9 +15,9 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../../wailsjs/go/app/App", () => ({
   ListEngineProfiles: mocks.listEngineProfiles,
   ListHermesAuthProviders: mocks.listHermesProviders,
-  LoginHermesBackend: mocks.loginHermes,
-  LogoutHermesBackend: mocks.logoutHermes,
-  GetBackendCredentialStatus: mocks.getBackendCredentialStatus,
+  LoginHermes: mocks.loginHermes,
+  LogoutHermes: mocks.logoutHermes,
+  GetEngineProfileCredentialStatus: mocks.getBackendCredentialStatus,
 }));
 
 import { createDesktopEngineSettingsPorts } from "../engine-ports-desktop";

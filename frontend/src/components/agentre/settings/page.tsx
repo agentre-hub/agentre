@@ -89,7 +89,7 @@ export function SettingsPage({
         <div className="flex min-h-full w-full min-w-0 flex-col gap-8 py-8 pl-10 pr-16">
           {activePage === "remote-devices" ? (
             <RemoteDevicesPanel
-              onOpenAgentBackends={() => setActivePage("agent-backend")}
+              onOpenAgentBackends={() => setActivePage("engine-profile")}
             />
           ) : activePage === "appearance" ? (
             <AppearanceSettings
@@ -97,14 +97,14 @@ export function SettingsPage({
               onThemePreferenceChange={onThemePreferenceChange}
               themePreference={themePreference}
             />
-          ) : activePage === "agent-backend" ? (
+          ) : activePage === "engine-profile" ? (
             <AgentBackendSettings
               onOpenLlmProviders={() => setActivePage("llm-providers")}
               onOpenProxySettings={() => setActivePage("local-proxy")}
             />
           ) : activePage === "llm-providers" ? (
             <LlmProviderSettings
-              onOpenAgentBackends={() => setActivePage("agent-backend")}
+              onOpenAgentBackends={() => setActivePage("engine-profile")}
             />
           ) : activePage === "local-proxy" ? (
             <LocalProxySettings />

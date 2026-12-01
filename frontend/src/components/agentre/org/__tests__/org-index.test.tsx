@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 
-import type { agent_backend_svc } from "../../../../../wailsjs/go/models";
+import type { engine_profile_svc } from "../../../../../wailsjs/go/models";
 import { OrgChartPage } from "../../org-chart-page";
 import { OrgIndex, type OrgIndexProps } from "../org-index";
 import type { OrgAgent, OrgDepartment } from "../types";
@@ -71,7 +71,7 @@ function agent(
 const engineProfiles = [
   { id: 5, name: "Claude Code", type: "claudecode" },
   { id: 6, name: "Codex", type: "codex" },
-] as agent_backend_svc.EngineProfileItem[];
+] as engine_profile_svc.EngineProfileItem[];
 
 const departments = [
   dept({

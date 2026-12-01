@@ -39,7 +39,7 @@ func newActiveProvider(key, ptype string) *llm_provider_entity.LLMProvider {
 // expectProviderResolvable 为「会话 provider_key > agent 绑定 → ResolveTarget 解析
 // provider-default」这条链的默认模型查询搭 mock（EffectiveLLMConfig v1 seam）：
 // ResolveTarget 解析空 ModelKey 时会查一次 FindModelByKey(DefaultModelKey)。
-// FindByKey 由各测试显式 AnyTimes 提供（resolveAgentBackend / sessionProviderOverride /
+// FindByKey 由各测试显式 AnyTimes 提供（resolveBackend / sessionProviderOverride /
 // ResolveTarget 各会查一次），避免同一 key 重复注册。
 func expectProviderResolvable(m *chatMocks, key string) {
 	m.provider.EXPECT().FindModelByKey(gomock.Any(), "mk-"+key).Return(

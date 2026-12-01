@@ -89,7 +89,7 @@ func TestBackendNilBehaviour(t *testing.T) {
 		assert.False(t, is(), "%s on nil must be false", name)
 	}
 	assert.Nil(t, be.Kind())
-	assert.Equal(t, code.AgentBackendNotFound, errorCode(t, be.Check(context.Background())))
+	assert.Equal(t, code.EngineProfileNotFound, errorCode(t, be.Check(context.Background())))
 }
 
 // TestEngineProfileNilBehaviour 钉住 nil *EngineProfile 上的同一组语义。
@@ -125,26 +125,26 @@ func checkCases() []checkCase {
 	}
 	return []checkCase{
 		{name: "空名称先于任何其它错误", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeBuiltin), EnvJSON: "{bad"}, wantCode: code.InvalidParameter},
-		{name: "未知类型先于名称以外的错误", profile: &engine_profile_entity.EngineProfile{Type: "nope", Name: "x", EnvJSON: "{bad"}, wantCode: code.AgentBackendInvalidType},
-		{name: "坏 env_json", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode), Name: "x", EnvJSON: "{bad"}, wantCode: code.AgentBackendInvalidEnvJSON},
-		{name: "保留 env 键", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode), Name: "x", EnvJSON: `{"ANTHROPIC_API_KEY":"x"}`}, wantCode: code.AgentBackendReservedEnvKey},
-		{name: "坏 model_routes", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode), Name: "x", ModelRoutes: "{bad"}, wantCode: code.AgentBackendUnknownAlias},
-		{name: "未知 alias", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode), Name: "x", ModelRoutes: `{"GEMINI":{"providerKey":"p"}}`}, wantCode: code.AgentBackendUnknownAlias},
-		{name: "坏思考力度", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode), Name: "x", ReasoningEffort: "extreme"}, wantCode: code.AgentBackendInvalidReasoningEffort},
-		{name: "坏 sandbox 在类型独有校验里", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeCodex), Name: "x", Sandbox: "nope"}, wantCode: code.AgentBackendInvalidSandbox},
-		{name: "builtin 缺供应商在类型独有校验里", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeBuiltin), Name: "x"}, wantCode: code.AgentBackendLLMProviderRequired},
+		{name: "未知类型先于名称以外的错误", profile: &engine_profile_entity.EngineProfile{Type: "nope", Name: "x", EnvJSON: "{bad"}, wantCode: code.EngineProfileInvalidType},
+		{name: "坏 env_json", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode), Name: "x", EnvJSON: "{bad"}, wantCode: code.EngineProfileInvalidEnvJSON},
+		{name: "保留 env 键", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode), Name: "x", EnvJSON: `{"ANTHROPIC_API_KEY":"x"}`}, wantCode: code.EngineProfileReservedEnvKey},
+		{name: "坏 model_routes", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode), Name: "x", ModelRoutes: "{bad"}, wantCode: code.EngineProfileUnknownAlias},
+		{name: "未知 alias", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode), Name: "x", ModelRoutes: `{"GEMINI":{"providerKey":"p"}}`}, wantCode: code.EngineProfileUnknownAlias},
+		{name: "坏思考力度", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode), Name: "x", ReasoningEffort: "extreme"}, wantCode: code.EngineProfileInvalidReasoningEffort},
+		{name: "坏 sandbox 在类型独有校验里", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeCodex), Name: "x", Sandbox: "nope"}, wantCode: code.EngineProfileInvalidSandbox},
+		{name: "builtin 缺供应商在类型独有校验里", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeBuiltin), Name: "x"}, wantCode: code.EngineProfileLLMProviderRequired},
 		{name: "claudecode 原生登录态合法", profile: claude(), wantCode: 0},
-		{name: "builtin 不给 CLI 路径", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeBuiltin), Name: "x", LLMProviderKey: "k"}, cliPath: "/opt/cli", wantCode: 0, wantViewIs: code.AgentBackendCLIPathNotAllowed},
-		{name: "CLI 路径先于类型独有校验", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeBuiltin), Name: "x"}, cliPath: "/opt/cli", wantCode: code.AgentBackendLLMProviderRequired, wantViewIs: code.AgentBackendCLIPathNotAllowed},
-		{name: "CLI 路径先于思考力度", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeBuiltin), Name: "x", LLMProviderKey: "k", ReasoningEffort: "extreme"}, cliPath: "/opt/cli", wantCode: code.AgentBackendInvalidReasoningEffort, wantViewIs: code.AgentBackendCLIPathNotAllowed},
-		{name: "模型分级先于 CLI 路径", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeBuiltin), Name: "x", LLMProviderKey: "k", ModelRoutes: `{"OPUS":{"providerKey":"p"}}`}, cliPath: "/opt/cli", wantCode: code.AgentBackendUnknownAlias, wantViewIs: code.AgentBackendUnknownAlias},
+		{name: "builtin 不给 CLI 路径", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeBuiltin), Name: "x", LLMProviderKey: "k"}, cliPath: "/opt/cli", wantCode: 0, wantViewIs: code.EngineProfileCLIPathNotAllowed},
+		{name: "CLI 路径先于类型独有校验", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeBuiltin), Name: "x"}, cliPath: "/opt/cli", wantCode: code.EngineProfileLLMProviderRequired, wantViewIs: code.EngineProfileCLIPathNotAllowed},
+		{name: "CLI 路径先于思考力度", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeBuiltin), Name: "x", LLMProviderKey: "k", ReasoningEffort: "extreme"}, cliPath: "/opt/cli", wantCode: code.EngineProfileInvalidReasoningEffort, wantViewIs: code.EngineProfileCLIPathNotAllowed},
+		{name: "模型分级先于 CLI 路径", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeBuiltin), Name: "x", LLMProviderKey: "k", ModelRoutes: `{"OPUS":{"providerKey":"p"}}`}, cliPath: "/opt/cli", wantCode: code.EngineProfileUnknownAlias, wantViewIs: code.EngineProfileUnknownAlias},
 		{name: "openclaw 合法", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeOpenClaw), Name: "oc", OpenClawGatewayURL: "ws://localhost:18789", OpenClawSessionMode: engine_profile_entity.OpenClawSessionPerAgentRESession}, wantCode: 0},
 		{name: "hermes 合法", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeHermes), Name: "h", HermesURL: "http://127.0.0.1:9119"}, wantCode: 0},
 		{name: "acp 缺命令", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeACP), Name: "a"}, wantCode: code.InvalidParameter},
 		{name: "别的类型只带 ACP 参数也不行", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode), Name: "x", ACPArgs: []string{"--acp"}}, wantCode: code.InvalidParameter},
 		{name: "acp 合法", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeACP), Name: "a", ACPCommand: "npx", ACPArgs: []string{"-y", "pkg"}}, wantCode: 0},
 		{name: "piagent 拒绝 sandbox", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypePiAgent), Name: "p", Sandbox: "read-only"}, wantCode: code.InvalidParameter},
-		{name: "antigravity 缺供应商", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeAntigravity), Name: "g"}, wantCode: code.AgentBackendLLMProviderRequired},
+		{name: "antigravity 缺供应商", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeAntigravity), Name: "g"}, wantCode: code.EngineProfileLLMProviderRequired},
 		{name: "空的 api 字段组合", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode), Name: "x", LLMModelKey: "m"}, wantCode: code.InvalidParameter},
 		{name: "codex 合法", profile: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeCodex), Name: "cx", Sandbox: "workspace-write", Approval: "on-request"}, wantCode: 0},
 	}

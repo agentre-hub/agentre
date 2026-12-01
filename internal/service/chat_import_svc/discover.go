@@ -67,7 +67,7 @@ func (s *chatImportSvc) ListCandidates(ctx context.Context, req *ListCandidatesR
 				continue
 			}
 			logger.Ctx(ctx).Warn("chat_import_svc.ListCandidates: backend scan failed",
-				zap.String("backend", string(backend)), zap.Int64("deviceId", req.DeviceID), zap.Error(scanErr))
+				zap.String("backendType", string(backend)), zap.Int64("deviceId", req.DeviceID), zap.Error(scanErr))
 			out.Issues = append(out.Issues, BackendScanIssue{
 				Backend: string(backend),
 				Status:  ScanStatusUnavailable,

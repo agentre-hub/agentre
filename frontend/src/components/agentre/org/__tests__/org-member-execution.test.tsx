@@ -38,7 +38,7 @@ vi.mock("@/stores/settings-dialog-store", async (importActual) => ({
 import { OrgDetailAgent } from "../org-detail-agent";
 import type { MemberEngineWrites } from "../member-engine";
 import type { OrgAgent, OrgDepartment } from "../types";
-import type { agent_backend_svc } from "../../../../../wailsjs/go/models";
+import type { engine_profile_svc } from "../../../../../wailsjs/go/models";
 
 const dept = { id: 1, name: "工程部", parentId: 0 } as OrgDepartment;
 
@@ -88,7 +88,7 @@ const PROFILES = [
     reasoningEffort: "",
     agentCount: 1,
   },
-] as unknown as agent_backend_svc.EngineProfileItem[];
+] as unknown as engine_profile_svc.EngineProfileItem[];
 
 function memberEngine(over: Record<string, unknown> = {}) {
   return {

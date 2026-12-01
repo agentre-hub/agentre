@@ -1,11 +1,11 @@
 import * as React from "react";
 
 import { ListEngineProfiles } from "../../../../wailsjs/go/app/App";
-import type { agent_backend_svc } from "../../../../wailsjs/go/models";
+import type { engine_profile_svc } from "../../../../wailsjs/go/models";
 
 import { useRefreshSignal } from "../use-refresh-signal";
 
-export type ChatEngineProfile = agent_backend_svc.EngineProfileItem;
+export type ChatEngineProfile = engine_profile_svc.EngineProfileItem;
 
 /**
  * 会话入口要的引擎配置清单（规格 2026-11-25「会话」）：模型胶囊「引擎配置」一节的选项、

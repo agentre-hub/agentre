@@ -8,7 +8,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/claudecode"
 )
 
-// fixedTestPrompt 与 service/agent_backend_svc/agent_backend.go 中保持字面一致；
+// fixedTestPrompt 与 service/engine_profile_svc/engine_device.go 中保持字面一致；
 // 两处独立各持一份，避免 cliprober 反向依赖 service 层。
 const fixedTestPrompt = "Reply with the single word 'pong' and nothing else."
 

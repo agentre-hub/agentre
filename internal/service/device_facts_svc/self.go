@@ -48,7 +48,7 @@ func NewSelfReporter(deps SelfDeps) *devicefacts.Reporter {
 		Engines:        selfEngines,
 		ResolveCommand: devicefacts.ResolveCommand,
 		HasCredential:  hasLocalCredential,
-		// 与 agent_backend_svc 的连接测试记在同一份进程级记录里。
+		// 与 engine_profile_svc 的连接测试记在同一份进程级记录里。
 		LastConnection: devicefacts.DefaultConnections().Last,
 		SkillPacks:     devicefacts.DiscoverSkillPacks,
 		LocalPaths:     deps.LocalPaths,

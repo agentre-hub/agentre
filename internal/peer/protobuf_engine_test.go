@@ -37,8 +37,8 @@ func dialProductionInbound(t *testing.T) (context.Context, *protorpc.Conn) {
 // 按下的每一次「扫描本机 CLI」都只会撞 -32601,而前端把它 catch 成一片空列表,看起来
 // 与「这台机器上一个 CLI 都没装」一模一样。
 //
-// 桌面端答得出它并不需要新能力:同一个 cliprober.ScanAllCLIs 本来就在
-// agent_backend_svc.ScanAndCreateAgentBackends 上跑着。
+// 桌面端答得出它并不需要新能力:扫描用的 cliprober.ScanAllCLIs 在本机进程里
+// 就能跑。
 func TestProductionInboundServesEngineScan(t *testing.T) {
 	ctx, client := dialProductionInbound(t)
 
@@ -58,7 +58,7 @@ func TestProductionInboundServesEngineScan(t *testing.T) {
 }
 
 // cli.resolvePath 同上:enginePorts.ts 的这一处也经 executionDevice() 放行 desktop。
-// 桌面端本来就有 cliprober.ResolveCLIPath(agent_backend_svc.resolveCLIPathLocal 用的
+// 桌面端本来就有 cliprober.ResolveCLIPath(engine_profile_svc.resolveCLIPathLocal 用的
 // 就是它),缺的只是把它接到线上。
 func TestProductionInboundServesCLIResolvePath(t *testing.T) {
 	ctx, client := dialProductionInbound(t)

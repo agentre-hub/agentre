@@ -29,5 +29,5 @@ export const useEngineProfileCreateStore = create<State & Actions>(
 
 export function openEngineProfileCreate(): void {
   useEngineProfileCreateStore.getState().request();
-  openSettings("agent-backend");
+  openSettings("engine-profile");
 }

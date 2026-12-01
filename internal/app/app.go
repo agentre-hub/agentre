@@ -352,7 +352,7 @@ func (a *App) cleanupResources(ctx context.Context) {
 		w.StopAll()
 	}
 	// 关闭 device-shared ConnPool:guarantee 所有活 entry 的 client.Close 被调,
-	// chat_svc / agent_backend_svc 持有的 lease 自动失效。
+	// chat_svc / engine_profile_svc 持有的 lease 自动失效。
 	if rd := remote_device_svc.Default(); rd != nil {
 		if p := rd.Pool(); p != nil {
 			if err := p.Close(); err != nil {

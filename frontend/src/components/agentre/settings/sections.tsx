@@ -32,8 +32,8 @@ export function AgentBackendSettings({
       onOpenProxySettings={onOpenProxySettings}
       renderHeader={(actions) => (
         <SettingsPageHeader
-          title={t("settings.agentBackend.title")}
-          description={t("settings.agentBackend.description")}
+          title={t("settings.engineProfile.title")}
+          description={t("settings.engineProfile.description")}
           actions={actions}
         />
       )}
@@ -95,7 +95,7 @@ export function SettingsUnderConstruction({ page }: { page: SettingsPageId }) {
 
   if (
     page === "appearance" ||
-    page === "agent-backend" ||
+    page === "engine-profile" ||
     page === "remote-devices" ||
     page === "files" ||
     page === "memory" ||
