@@ -39,7 +39,7 @@ func TestGotestForwardsASignalToGoTest(t *testing.T) {
 	out, code := runBuiltGotest(t, `trap 'echo "stopped by TERM" >&2; exit 7' TERM
 echo '{"Action":"start","Package":"example.com/p"}'
 echo ready >&2
-while :; do sleep 0.05; done
+while kill -0 "$PPID" 2>/dev/null; do sleep 0.05; done
 `, func(p *os.Process, _ *syncBuffer) { _ = p.Signal(syscall.SIGTERM) })
 	if code != 7 {
 		t.Fatalf("exit code = %d, want the child's 7\n%s", code, out)
@@ -53,7 +53,7 @@ while :; do sleep 0.05; done
 func TestGotestKillsAChildThatIgnoresTheFirstSignal(t *testing.T) {
 	out, code := runBuiltGotest(t, `trap 'echo ignored >&2' INT
 echo ready >&2
-while :; do sleep 0.05; done
+while kill -0 "$PPID" 2>/dev/null; do sleep 0.05; done
 `, func(p *os.Process, out *syncBuffer) {
 		_ = p.Signal(os.Interrupt)
 		out.waitFor(t, "ignored\n")
@@ -75,6 +75,7 @@ func TestGotestSummaryKeepsStderrWhenNoPackageReported(t *testing.T) {
 
 // runBuiltGotest 编译出真正的 gotest，在它自己的进程组里用假的 go 跑；onReady 在假 go 打出 ready
 // 之后被调用一次。
+// 一直等信号的假 go 用 kill -0 "$PPID" 当循环条件：gotest 先退出、没有管它时，它自己结束，不会一直空转。
 func runBuiltGotest(t *testing.T, script string, onReady func(*os.Process, *syncBuffer)) (string, int) {
 	t.Helper()
 	dir := t.TempDir()
