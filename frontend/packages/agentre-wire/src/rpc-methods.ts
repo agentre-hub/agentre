@@ -107,12 +107,6 @@ export const rpcMethods = {
     pb.RuntimeCancelSteerRequestSchema,
     pb.RuntimeCancelSteerResponseSchema,
   ),
-  runtimeDrainPending: method(
-    "runtimeDrainPending",
-    pb.RpcMethod.RUNTIME_DRAIN_PENDING,
-    pb.RuntimeDrainPendingRequestSchema,
-    pb.RuntimeDrainPendingResponseSchema,
-  ),
   runtimeAbort: method(
     "runtimeAbort",
     pb.RpcMethod.RUNTIME_ABORT,

@@ -175,9 +175,6 @@ var RuntimeCancelSteer = Define[*agentrewire.RuntimeCancelSteerRequest](agentrew
 var RuntimeCapabilities = Define[*agentrewire.RuntimeCapabilitiesRequest](agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CAPABILITIES,
 	func() *agentrewire.RuntimeCapabilitiesResponse { return &agentrewire.RuntimeCapabilitiesResponse{} })
 
-var RuntimeDrainPending = Define[*agentrewire.RuntimeDrainPendingRequest](agentrewire.RpcMethod_RPC_METHOD_RUNTIME_DRAIN_PENDING,
-	func() *agentrewire.RuntimeDrainPendingResponse { return &agentrewire.RuntimeDrainPendingResponse{} })
-
 var RuntimeGoalClear = Define[*agentrewire.RuntimeGoalRequest](agentrewire.RpcMethod_RPC_METHOD_RUNTIME_GOAL_CLEAR,
 	func() *agentrewire.RuntimeGoalClearResponse { return &agentrewire.RuntimeGoalClearResponse{} })
 

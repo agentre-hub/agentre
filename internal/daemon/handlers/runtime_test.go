@@ -2055,7 +2055,7 @@ func TestRuntime_Run_StopErrAborted_RehydratesCode(t *testing.T) {
 	assert.Equal(t, agentruntime.ErrAborted.Error(), done.StopErrMsg)
 }
 
-// ── Steer / CancelSteer / DrainPending / Abort / SetPermissionMode ─────────
+// ── Steer / CancelSteer / Abort / SetPermissionMode ───────────────────────
 
 // runWithRT registers a session by calling Run with a runtime whose Run
 // returns a never-closing channel — the goroutine stays alive so the
@@ -2218,13 +2218,6 @@ func TestRuntime_ControlRPCs_BackendUnsupported_ErrUnsupported(t *testing.T) {
 			},
 		},
 		{
-			name: "drain pending",
-			call: func() error {
-				_, err := h.DrainPending(ctx, &agentrewire.RuntimeDrainPendingRequest{ConversationId: convID(5)})
-				return err
-			},
-		},
-		{
 			name: "abort",
 			call: func() error {
 				_, err := h.Abort(ctx, &agentrewire.RuntimeAbortRequest{ConversationId: convID(5)})
@@ -2294,17 +2287,6 @@ func TestRuntime_CancelSteer_NotFound_RehydrateSentinel(t *testing.T) {
 	require.ErrorIs(t, err, agentruntime.ErrSteerNotFound)
 }
 
-func TestRuntime_DrainPending_ReturnsSteers(t *testing.T) {
-	// Drain 语义:取走即清空 —— 这一轮收尾时 agentred 自己再问一次,问到的是空的。
-	rt := &fullRT{drainFn: drainOnce(agentruntime.ConsumedSteer{QueuedID: "q1", Text: "a"})}
-	ctx, _, h, live := runtimeWithLiveSession(t, rt, 2)
-	defer close(live)
-
-	out, err := h.DrainPending(ctx, &agentrewire.RuntimeDrainPendingRequest{ConversationId: convID(2)})
-	require.NoError(t, err)
-	assert.Equal(t, []*agentrewire.ConsumedSteer{{QueuedId: "q1", Text: "a"}}, out.GetSteers())
-}
-
 // fakeSteerSource 是 handlers.SteerSourcePort 的内存实现,供单元测试直接注入来源映射。
 type fakeSteerSource struct {
 	mu sync.Mutex
@@ -2361,30 +2343,6 @@ func newRuntimeHandlersOnWithSource(t *testing.T, rt agentruntime.Runtime, src h
 	}
 	runWithRT(t, h, context.Background(), convID(2))
 	return context.Background(), notif, h, live
-}
-
-// TestRuntime_DrainPending_StampsSubmitterSource (R17):轮末残留的 pending steer
-// 必须带着提交方来源返回 —— 它们和实时消费的 SteerConsumed 共用同一张映射表。
-func TestRuntime_DrainPending_StampsSubmitterSource(t *testing.T) {
-	rt := &fullRT{drainFn: drainOnce(
-		agentruntime.ConsumedSteer{QueuedID: "q1", Text: "a"},
-		agentruntime.ConsumedSteer{QueuedID: "q2", Text: "b"},
-	)}
-	src := newFakeSteerSource()
-	src.Record("q1", handlers.SteerSourceEntry{Peer: "sha256:other-device", Name: "iPhone"})
-	// q2 没进映射(本机/未知)→ 保持空。
-	ctx, _, h, live := newRuntimeHandlersOnWithSource(t, rt, src)
-	defer close(live)
-
-	out, err := h.DrainPending(ctx, &agentrewire.RuntimeDrainPendingRequest{ConversationId: convID(2)})
-	require.NoError(t, err)
-	require.Len(t, out.Steers, 2)
-	assert.Equal(t, "sha256:other-device", out.Steers[0].SourcePeer)
-	assert.Equal(t, "iPhone", out.Steers[0].SourceName)
-	assert.Empty(t, out.Steers[1].SourcePeer)
-	// 消费即删:同一 queuedID 不会二次盖来源。
-	_, ok := src.Consume("q1")
-	assert.False(t, ok, "consumed source mapping must be removed")
 }
 
 // TestRuntime_Fanout_StampsSteerConsumedSource (R17):实时消费路径 —— fanout 把

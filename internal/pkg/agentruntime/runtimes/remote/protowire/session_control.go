@@ -98,15 +98,6 @@ func AskAnswersFromProto(values []*agentrewire.AskAnswer) []agentruntime.AskAnsw
 	return out
 }
 
-// ConsumedSteersToProto 把轮末残留的 pending steer 翻上线。
-func ConsumedSteersToProto(values []agentruntime.ConsumedSteer) []*agentrewire.ConsumedSteer {
-	out := make([]*agentrewire.ConsumedSteer, 0, len(values))
-	for _, value := range values {
-		out = append(out, &agentrewire.ConsumedSteer{QueuedId: value.QueuedID, Text: value.Text, SourcePeer: string(value.SourcePeer), SourceName: value.SourceName})
-	}
-	return out
-}
-
 // CapabilitiesToProto 把某个 backend 的能力集翻上线。
 func CapabilitiesToProto(value capability.Capabilities) *agentrewire.RuntimeCapabilitiesResponse {
 	meta := value.PermissionModeMeta

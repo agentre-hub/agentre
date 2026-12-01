@@ -1605,8 +1605,6 @@ func peerFingerprintOf(t *testing.T, method string, params any) devicefp.Initiat
 		return p.PeerFingerprint
 	case wire.CancelSteerParams:
 		return p.PeerFingerprint
-	case wire.DrainParams:
-		return p.PeerFingerprint
 	case wire.AbortParams:
 		return p.PeerFingerprint
 	case wire.StopBackgroundTaskParams:

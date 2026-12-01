@@ -222,9 +222,8 @@ func TestProtobufRegistry_GivenAnUnusedMethodNumber_ThenItIsNotAnsweredAndNothin
 	go client.Serve(ctx)
 	go server.Serve(ctx)
 
-	// 83 是当前 RpcMethod 最大值(DEVICE_FACTS=82)之后的第一个空号 —— 41 现在是
-	// LLM_DELETE,不再是「没有这个方法」的例子。
-	const unusedMethod = 83
+	// 82 是当前 RpcMethod 最大值(DEVICE_FACTS=81)之后的第一个空号。
+	const unusedMethod = 82
 	_, err = protorpc.CallMethod(ctx, client, unusedMethod,
 		&agentrewire.LLMProvider{ProviderKey: "provider-1", Name: "P", Type: "anthropic", MaskedTail: "pushed-secret"},
 		func() *agentrewire.Empty { return &agentrewire.Empty{} })

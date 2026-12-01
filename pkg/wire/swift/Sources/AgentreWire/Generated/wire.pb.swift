@@ -38,78 +38,77 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
   case runtimeCapabilities // = 8
   case runtimeSteer // = 9
   case runtimeCancelSteer // = 10
-  case runtimeDrainPending // = 11
-  case runtimeAbort // = 12
-  case runtimeStopBackgroundTask // = 13
-  case runtimeSetPermissionMode // = 14
-  case runtimeSubmitAnswer // = 15
-  case runtimeSubmitToolPermission // = 16
-  case runtimeRun // = 17
-  case runtimeGoalGet // = 18
-  case runtimeGoalSet // = 19
-  case runtimeGoalClear // = 20
-  case terminalOpen // = 21
-  case terminalWrite // = 22
-  case terminalResize // = 23
-  case terminalClose // = 24
-  case mcpProxy // = 25
-  case projectSetLocalPath // = 26
-  case projectClearLocalPath // = 27
-  case skillsCatalog // = 28
-  case remoteFsListDir // = 29
-  case remoteFsMkdir // = 30
-  case workspaceFsListDir // = 31
-  case workspaceFsGitChanges // = 32
-  case workspaceFsGitBranches // = 33
-  case workspaceFsReadFile // = 34
-  case workspaceFsGitFileContent // = 35
-  case workspaceFsSearchFiles // = 36
-  case workspaceFsGitState // = 37
-  case authPair // = 38
-  case authConnect // = 39
-  case authRevoke // = 40
-  case llmDelete // = 41
-  case llmList // = 42
-  case engineTest // = 43
-  case engineDiscover // = 44
-  case engineScan // = 45
-  case cliResolvePath // = 46
-  case cliProbe // = 47
-  case healthPing // = 48
-  case claudeCodeUsage // = 49
-  case skillsList // = 50
-  case transcriptImportScan // = 51
-  case transcriptImportOpen // = 52
-  case transcriptImportTurns // = 53
-  case transcriptImportExecute // = 54
-  case activityRollup // = 55
-  case setSessionReasoningEffort // = 56
-  case agentredSelfUpdate // = 57
-  case sessionCounts // = 58
-  case skillsCommands // = 59
-  case portForwardList // = 60
-  case portForwardCreate // = 61
-  case portForwardSetEnabled // = 62
-  case portForwardDelete // = 63
-  case portForwardOpen // = 64
-  case portForwardWrite // = 65
-  case portForwardClose // = 66
-  case portForwardAck // = 67
-  case authDirect // = 68
-  case backendCredentialStatus // = 69
-  case openclawTokenSet // = 70
-  case hermesAuthProviders // = 71
-  case hermesLogin // = 72
-  case hermesLogout // = 73
-  case backendConnectionTest // = 74
-  case toolApprovalAnswer // = 75
-  case cliModelsList // = 76
-  case runtimeSetCliModel // = 77
-  case setSessionCliModel // = 78
-  case runtimeInjectSubagentEvents // = 79
-  case runtimeListSessionProcesses // = 80
-  case runtimeKillSessionProcess // = 81
-  case deviceFacts // = 82
+  case runtimeAbort // = 11
+  case runtimeStopBackgroundTask // = 12
+  case runtimeSetPermissionMode // = 13
+  case runtimeSubmitAnswer // = 14
+  case runtimeSubmitToolPermission // = 15
+  case runtimeRun // = 16
+  case runtimeGoalGet // = 17
+  case runtimeGoalSet // = 18
+  case runtimeGoalClear // = 19
+  case terminalOpen // = 20
+  case terminalWrite // = 21
+  case terminalResize // = 22
+  case terminalClose // = 23
+  case mcpProxy // = 24
+  case projectSetLocalPath // = 25
+  case projectClearLocalPath // = 26
+  case skillsCatalog // = 27
+  case remoteFsListDir // = 28
+  case remoteFsMkdir // = 29
+  case workspaceFsListDir // = 30
+  case workspaceFsGitChanges // = 31
+  case workspaceFsGitBranches // = 32
+  case workspaceFsReadFile // = 33
+  case workspaceFsGitFileContent // = 34
+  case workspaceFsSearchFiles // = 35
+  case workspaceFsGitState // = 36
+  case authPair // = 37
+  case authConnect // = 38
+  case authRevoke // = 39
+  case llmDelete // = 40
+  case llmList // = 41
+  case engineTest // = 42
+  case engineDiscover // = 43
+  case engineScan // = 44
+  case cliResolvePath // = 45
+  case cliProbe // = 46
+  case healthPing // = 47
+  case claudeCodeUsage // = 48
+  case skillsList // = 49
+  case transcriptImportScan // = 50
+  case transcriptImportOpen // = 51
+  case transcriptImportTurns // = 52
+  case transcriptImportExecute // = 53
+  case activityRollup // = 54
+  case setSessionReasoningEffort // = 55
+  case agentredSelfUpdate // = 56
+  case sessionCounts // = 57
+  case skillsCommands // = 58
+  case portForwardList // = 59
+  case portForwardCreate // = 60
+  case portForwardSetEnabled // = 61
+  case portForwardDelete // = 62
+  case portForwardOpen // = 63
+  case portForwardWrite // = 64
+  case portForwardClose // = 65
+  case portForwardAck // = 66
+  case authDirect // = 67
+  case backendCredentialStatus // = 68
+  case openclawTokenSet // = 69
+  case hermesAuthProviders // = 70
+  case hermesLogin // = 71
+  case hermesLogout // = 72
+  case backendConnectionTest // = 73
+  case toolApprovalAnswer // = 74
+  case cliModelsList // = 75
+  case runtimeSetCliModel // = 76
+  case setSessionCliModel // = 77
+  case runtimeInjectSubagentEvents // = 78
+  case runtimeListSessionProcesses // = 79
+  case runtimeKillSessionProcess // = 80
+  case deviceFacts // = 81
   case UNRECOGNIZED(Int)
 
   public init() {
@@ -129,78 +128,77 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
     case 8: self = .runtimeCapabilities
     case 9: self = .runtimeSteer
     case 10: self = .runtimeCancelSteer
-    case 11: self = .runtimeDrainPending
-    case 12: self = .runtimeAbort
-    case 13: self = .runtimeStopBackgroundTask
-    case 14: self = .runtimeSetPermissionMode
-    case 15: self = .runtimeSubmitAnswer
-    case 16: self = .runtimeSubmitToolPermission
-    case 17: self = .runtimeRun
-    case 18: self = .runtimeGoalGet
-    case 19: self = .runtimeGoalSet
-    case 20: self = .runtimeGoalClear
-    case 21: self = .terminalOpen
-    case 22: self = .terminalWrite
-    case 23: self = .terminalResize
-    case 24: self = .terminalClose
-    case 25: self = .mcpProxy
-    case 26: self = .projectSetLocalPath
-    case 27: self = .projectClearLocalPath
-    case 28: self = .skillsCatalog
-    case 29: self = .remoteFsListDir
-    case 30: self = .remoteFsMkdir
-    case 31: self = .workspaceFsListDir
-    case 32: self = .workspaceFsGitChanges
-    case 33: self = .workspaceFsGitBranches
-    case 34: self = .workspaceFsReadFile
-    case 35: self = .workspaceFsGitFileContent
-    case 36: self = .workspaceFsSearchFiles
-    case 37: self = .workspaceFsGitState
-    case 38: self = .authPair
-    case 39: self = .authConnect
-    case 40: self = .authRevoke
-    case 41: self = .llmDelete
-    case 42: self = .llmList
-    case 43: self = .engineTest
-    case 44: self = .engineDiscover
-    case 45: self = .engineScan
-    case 46: self = .cliResolvePath
-    case 47: self = .cliProbe
-    case 48: self = .healthPing
-    case 49: self = .claudeCodeUsage
-    case 50: self = .skillsList
-    case 51: self = .transcriptImportScan
-    case 52: self = .transcriptImportOpen
-    case 53: self = .transcriptImportTurns
-    case 54: self = .transcriptImportExecute
-    case 55: self = .activityRollup
-    case 56: self = .setSessionReasoningEffort
-    case 57: self = .agentredSelfUpdate
-    case 58: self = .sessionCounts
-    case 59: self = .skillsCommands
-    case 60: self = .portForwardList
-    case 61: self = .portForwardCreate
-    case 62: self = .portForwardSetEnabled
-    case 63: self = .portForwardDelete
-    case 64: self = .portForwardOpen
-    case 65: self = .portForwardWrite
-    case 66: self = .portForwardClose
-    case 67: self = .portForwardAck
-    case 68: self = .authDirect
-    case 69: self = .backendCredentialStatus
-    case 70: self = .openclawTokenSet
-    case 71: self = .hermesAuthProviders
-    case 72: self = .hermesLogin
-    case 73: self = .hermesLogout
-    case 74: self = .backendConnectionTest
-    case 75: self = .toolApprovalAnswer
-    case 76: self = .cliModelsList
-    case 77: self = .runtimeSetCliModel
-    case 78: self = .setSessionCliModel
-    case 79: self = .runtimeInjectSubagentEvents
-    case 80: self = .runtimeListSessionProcesses
-    case 81: self = .runtimeKillSessionProcess
-    case 82: self = .deviceFacts
+    case 11: self = .runtimeAbort
+    case 12: self = .runtimeStopBackgroundTask
+    case 13: self = .runtimeSetPermissionMode
+    case 14: self = .runtimeSubmitAnswer
+    case 15: self = .runtimeSubmitToolPermission
+    case 16: self = .runtimeRun
+    case 17: self = .runtimeGoalGet
+    case 18: self = .runtimeGoalSet
+    case 19: self = .runtimeGoalClear
+    case 20: self = .terminalOpen
+    case 21: self = .terminalWrite
+    case 22: self = .terminalResize
+    case 23: self = .terminalClose
+    case 24: self = .mcpProxy
+    case 25: self = .projectSetLocalPath
+    case 26: self = .projectClearLocalPath
+    case 27: self = .skillsCatalog
+    case 28: self = .remoteFsListDir
+    case 29: self = .remoteFsMkdir
+    case 30: self = .workspaceFsListDir
+    case 31: self = .workspaceFsGitChanges
+    case 32: self = .workspaceFsGitBranches
+    case 33: self = .workspaceFsReadFile
+    case 34: self = .workspaceFsGitFileContent
+    case 35: self = .workspaceFsSearchFiles
+    case 36: self = .workspaceFsGitState
+    case 37: self = .authPair
+    case 38: self = .authConnect
+    case 39: self = .authRevoke
+    case 40: self = .llmDelete
+    case 41: self = .llmList
+    case 42: self = .engineTest
+    case 43: self = .engineDiscover
+    case 44: self = .engineScan
+    case 45: self = .cliResolvePath
+    case 46: self = .cliProbe
+    case 47: self = .healthPing
+    case 48: self = .claudeCodeUsage
+    case 49: self = .skillsList
+    case 50: self = .transcriptImportScan
+    case 51: self = .transcriptImportOpen
+    case 52: self = .transcriptImportTurns
+    case 53: self = .transcriptImportExecute
+    case 54: self = .activityRollup
+    case 55: self = .setSessionReasoningEffort
+    case 56: self = .agentredSelfUpdate
+    case 57: self = .sessionCounts
+    case 58: self = .skillsCommands
+    case 59: self = .portForwardList
+    case 60: self = .portForwardCreate
+    case 61: self = .portForwardSetEnabled
+    case 62: self = .portForwardDelete
+    case 63: self = .portForwardOpen
+    case 64: self = .portForwardWrite
+    case 65: self = .portForwardClose
+    case 66: self = .portForwardAck
+    case 67: self = .authDirect
+    case 68: self = .backendCredentialStatus
+    case 69: self = .openclawTokenSet
+    case 70: self = .hermesAuthProviders
+    case 71: self = .hermesLogin
+    case 72: self = .hermesLogout
+    case 73: self = .backendConnectionTest
+    case 74: self = .toolApprovalAnswer
+    case 75: self = .cliModelsList
+    case 76: self = .runtimeSetCliModel
+    case 77: self = .setSessionCliModel
+    case 78: self = .runtimeInjectSubagentEvents
+    case 79: self = .runtimeListSessionProcesses
+    case 80: self = .runtimeKillSessionProcess
+    case 81: self = .deviceFacts
     default: self = .UNRECOGNIZED(rawValue)
     }
   }
@@ -218,78 +216,77 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
     case .runtimeCapabilities: return 8
     case .runtimeSteer: return 9
     case .runtimeCancelSteer: return 10
-    case .runtimeDrainPending: return 11
-    case .runtimeAbort: return 12
-    case .runtimeStopBackgroundTask: return 13
-    case .runtimeSetPermissionMode: return 14
-    case .runtimeSubmitAnswer: return 15
-    case .runtimeSubmitToolPermission: return 16
-    case .runtimeRun: return 17
-    case .runtimeGoalGet: return 18
-    case .runtimeGoalSet: return 19
-    case .runtimeGoalClear: return 20
-    case .terminalOpen: return 21
-    case .terminalWrite: return 22
-    case .terminalResize: return 23
-    case .terminalClose: return 24
-    case .mcpProxy: return 25
-    case .projectSetLocalPath: return 26
-    case .projectClearLocalPath: return 27
-    case .skillsCatalog: return 28
-    case .remoteFsListDir: return 29
-    case .remoteFsMkdir: return 30
-    case .workspaceFsListDir: return 31
-    case .workspaceFsGitChanges: return 32
-    case .workspaceFsGitBranches: return 33
-    case .workspaceFsReadFile: return 34
-    case .workspaceFsGitFileContent: return 35
-    case .workspaceFsSearchFiles: return 36
-    case .workspaceFsGitState: return 37
-    case .authPair: return 38
-    case .authConnect: return 39
-    case .authRevoke: return 40
-    case .llmDelete: return 41
-    case .llmList: return 42
-    case .engineTest: return 43
-    case .engineDiscover: return 44
-    case .engineScan: return 45
-    case .cliResolvePath: return 46
-    case .cliProbe: return 47
-    case .healthPing: return 48
-    case .claudeCodeUsage: return 49
-    case .skillsList: return 50
-    case .transcriptImportScan: return 51
-    case .transcriptImportOpen: return 52
-    case .transcriptImportTurns: return 53
-    case .transcriptImportExecute: return 54
-    case .activityRollup: return 55
-    case .setSessionReasoningEffort: return 56
-    case .agentredSelfUpdate: return 57
-    case .sessionCounts: return 58
-    case .skillsCommands: return 59
-    case .portForwardList: return 60
-    case .portForwardCreate: return 61
-    case .portForwardSetEnabled: return 62
-    case .portForwardDelete: return 63
-    case .portForwardOpen: return 64
-    case .portForwardWrite: return 65
-    case .portForwardClose: return 66
-    case .portForwardAck: return 67
-    case .authDirect: return 68
-    case .backendCredentialStatus: return 69
-    case .openclawTokenSet: return 70
-    case .hermesAuthProviders: return 71
-    case .hermesLogin: return 72
-    case .hermesLogout: return 73
-    case .backendConnectionTest: return 74
-    case .toolApprovalAnswer: return 75
-    case .cliModelsList: return 76
-    case .runtimeSetCliModel: return 77
-    case .setSessionCliModel: return 78
-    case .runtimeInjectSubagentEvents: return 79
-    case .runtimeListSessionProcesses: return 80
-    case .runtimeKillSessionProcess: return 81
-    case .deviceFacts: return 82
+    case .runtimeAbort: return 11
+    case .runtimeStopBackgroundTask: return 12
+    case .runtimeSetPermissionMode: return 13
+    case .runtimeSubmitAnswer: return 14
+    case .runtimeSubmitToolPermission: return 15
+    case .runtimeRun: return 16
+    case .runtimeGoalGet: return 17
+    case .runtimeGoalSet: return 18
+    case .runtimeGoalClear: return 19
+    case .terminalOpen: return 20
+    case .terminalWrite: return 21
+    case .terminalResize: return 22
+    case .terminalClose: return 23
+    case .mcpProxy: return 24
+    case .projectSetLocalPath: return 25
+    case .projectClearLocalPath: return 26
+    case .skillsCatalog: return 27
+    case .remoteFsListDir: return 28
+    case .remoteFsMkdir: return 29
+    case .workspaceFsListDir: return 30
+    case .workspaceFsGitChanges: return 31
+    case .workspaceFsGitBranches: return 32
+    case .workspaceFsReadFile: return 33
+    case .workspaceFsGitFileContent: return 34
+    case .workspaceFsSearchFiles: return 35
+    case .workspaceFsGitState: return 36
+    case .authPair: return 37
+    case .authConnect: return 38
+    case .authRevoke: return 39
+    case .llmDelete: return 40
+    case .llmList: return 41
+    case .engineTest: return 42
+    case .engineDiscover: return 43
+    case .engineScan: return 44
+    case .cliResolvePath: return 45
+    case .cliProbe: return 46
+    case .healthPing: return 47
+    case .claudeCodeUsage: return 48
+    case .skillsList: return 49
+    case .transcriptImportScan: return 50
+    case .transcriptImportOpen: return 51
+    case .transcriptImportTurns: return 52
+    case .transcriptImportExecute: return 53
+    case .activityRollup: return 54
+    case .setSessionReasoningEffort: return 55
+    case .agentredSelfUpdate: return 56
+    case .sessionCounts: return 57
+    case .skillsCommands: return 58
+    case .portForwardList: return 59
+    case .portForwardCreate: return 60
+    case .portForwardSetEnabled: return 61
+    case .portForwardDelete: return 62
+    case .portForwardOpen: return 63
+    case .portForwardWrite: return 64
+    case .portForwardClose: return 65
+    case .portForwardAck: return 66
+    case .authDirect: return 67
+    case .backendCredentialStatus: return 68
+    case .openclawTokenSet: return 69
+    case .hermesAuthProviders: return 70
+    case .hermesLogin: return 71
+    case .hermesLogout: return 72
+    case .backendConnectionTest: return 73
+    case .toolApprovalAnswer: return 74
+    case .cliModelsList: return 75
+    case .runtimeSetCliModel: return 76
+    case .setSessionCliModel: return 77
+    case .runtimeInjectSubagentEvents: return 78
+    case .runtimeListSessionProcesses: return 79
+    case .runtimeKillSessionProcess: return 80
+    case .deviceFacts: return 81
     case .UNRECOGNIZED(let i): return i
     }
   }
@@ -307,7 +304,6 @@ public nonisolated enum Agentre_Wire_RpcMethod: SwiftProtobuf.Enum, Swift.CaseIt
     .runtimeCapabilities,
     .runtimeSteer,
     .runtimeCancelSteer,
-    .runtimeDrainPending,
     .runtimeAbort,
     .runtimeStopBackgroundTask,
     .runtimeSetPermissionMode,
@@ -2707,32 +2703,6 @@ public nonisolated struct Agentre_Wire_RuntimeCancelSteerResponse: Sendable {
   // methods supported on all messages.
 
   public var removed: [String] = []
-
-  public var unknownFields = SwiftProtobuf.UnknownStorage()
-
-  public init() {}
-}
-
-public nonisolated struct Agentre_Wire_RuntimeDrainPendingRequest: Sendable {
-  // SwiftProtobuf.Message conformance is added in an extension below. See the
-  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
-  // methods supported on all messages.
-
-  public var conversationID: String = String()
-
-  public var peerFingerprint: String = String()
-
-  public var unknownFields = SwiftProtobuf.UnknownStorage()
-
-  public init() {}
-}
-
-public nonisolated struct Agentre_Wire_RuntimeDrainPendingResponse: Sendable {
-  // SwiftProtobuf.Message conformance is added in an extension below. See the
-  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
-  // methods supported on all messages.
-
-  public var steers: [Agentre_Wire_ConsumedSteer] = []
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -7474,7 +7444,7 @@ public nonisolated let Agentre_Wire_Extensions_protocol_version = SwiftProtobuf.
 fileprivate nonisolated let _protobuf_package = "agentre.wire"
 
 nonisolated extension Agentre_Wire_RpcMethod: SwiftProtobuf._ProtoNameProviding {
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0RPC_METHOD_UNSPECIFIED\0\u{1}RPC_METHOD_AUTH_ACCOUNT\0\u{1}RPC_METHOD_SESSION_LIST\0\u{1}RPC_METHOD_SESSION_ATTACH\0\u{1}RPC_METHOD_SESSION_PULL\0\u{1}RPC_METHOD_SESSION_PENDING_WAITERS\0\u{1}RPC_METHOD_SESSION_DELETE\0\u{1}RPC_METHOD_SET_MODEL_TARGET\0\u{1}RPC_METHOD_RUNTIME_CAPABILITIES\0\u{1}RPC_METHOD_RUNTIME_STEER\0\u{1}RPC_METHOD_RUNTIME_CANCEL_STEER\0\u{1}RPC_METHOD_RUNTIME_DRAIN_PENDING\0\u{1}RPC_METHOD_RUNTIME_ABORT\0\u{1}RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK\0\u{1}RPC_METHOD_RUNTIME_SET_PERMISSION_MODE\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_ANSWER\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_TOOL_PERMISSION\0\u{1}RPC_METHOD_RUNTIME_RUN\0\u{1}RPC_METHOD_RUNTIME_GOAL_GET\0\u{1}RPC_METHOD_RUNTIME_GOAL_SET\0\u{1}RPC_METHOD_RUNTIME_GOAL_CLEAR\0\u{1}RPC_METHOD_TERMINAL_OPEN\0\u{1}RPC_METHOD_TERMINAL_WRITE\0\u{1}RPC_METHOD_TERMINAL_RESIZE\0\u{1}RPC_METHOD_TERMINAL_CLOSE\0\u{1}RPC_METHOD_MCP_PROXY\0\u{1}RPC_METHOD_PROJECT_SET_LOCAL_PATH\0\u{1}RPC_METHOD_PROJECT_CLEAR_LOCAL_PATH\0\u{1}RPC_METHOD_SKILLS_CATALOG\0\u{1}RPC_METHOD_REMOTE_FS_LIST_DIR\0\u{1}RPC_METHOD_REMOTE_FS_MKDIR\0\u{1}RPC_METHOD_WORKSPACE_FS_LIST_DIR\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_CHANGES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_BRANCHES\0\u{1}RPC_METHOD_WORKSPACE_FS_READ_FILE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_CONTENT\0\u{1}RPC_METHOD_WORKSPACE_FS_SEARCH_FILES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_STATE\0\u{1}RPC_METHOD_AUTH_PAIR\0\u{1}RPC_METHOD_AUTH_CONNECT\0\u{1}RPC_METHOD_AUTH_REVOKE\0\u{1}RPC_METHOD_LLM_DELETE\0\u{1}RPC_METHOD_LLM_LIST\0\u{1}RPC_METHOD_ENGINE_TEST\0\u{1}RPC_METHOD_ENGINE_DISCOVER\0\u{1}RPC_METHOD_ENGINE_SCAN\0\u{1}RPC_METHOD_CLI_RESOLVE_PATH\0\u{1}RPC_METHOD_CLI_PROBE\0\u{1}RPC_METHOD_HEALTH_PING\0\u{1}RPC_METHOD_CLAUDE_CODE_USAGE\0\u{1}RPC_METHOD_SKILLS_LIST\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_SCAN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_OPEN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_TURNS\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE\0\u{1}RPC_METHOD_ACTIVITY_ROLLUP\0\u{1}RPC_METHOD_SET_SESSION_REASONING_EFFORT\0\u{1}RPC_METHOD_AGENTRED_SELF_UPDATE\0\u{1}RPC_METHOD_SESSION_COUNTS\0\u{1}RPC_METHOD_SKILLS_COMMANDS\0\u{1}RPC_METHOD_PORT_FORWARD_LIST\0\u{1}RPC_METHOD_PORT_FORWARD_CREATE\0\u{1}RPC_METHOD_PORT_FORWARD_SET_ENABLED\0\u{1}RPC_METHOD_PORT_FORWARD_DELETE\0\u{1}RPC_METHOD_PORT_FORWARD_OPEN\0\u{1}RPC_METHOD_PORT_FORWARD_WRITE\0\u{1}RPC_METHOD_PORT_FORWARD_CLOSE\0\u{1}RPC_METHOD_PORT_FORWARD_ACK\0\u{1}RPC_METHOD_AUTH_DIRECT\0\u{1}RPC_METHOD_BACKEND_CREDENTIAL_STATUS\0\u{1}RPC_METHOD_OPENCLAW_TOKEN_SET\0\u{1}RPC_METHOD_HERMES_AUTH_PROVIDERS\0\u{1}RPC_METHOD_HERMES_LOGIN\0\u{1}RPC_METHOD_HERMES_LOGOUT\0\u{1}RPC_METHOD_BACKEND_CONNECTION_TEST\0\u{1}RPC_METHOD_TOOL_APPROVAL_ANSWER\0\u{1}RPC_METHOD_CLI_MODELS_LIST\0\u{1}RPC_METHOD_RUNTIME_SET_CLI_MODEL\0\u{1}RPC_METHOD_SET_SESSION_CLI_MODEL\0\u{1}RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS\0\u{1}RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES\0\u{1}RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS\0\u{1}RPC_METHOD_DEVICE_FACTS\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{2}\0RPC_METHOD_UNSPECIFIED\0\u{1}RPC_METHOD_AUTH_ACCOUNT\0\u{1}RPC_METHOD_SESSION_LIST\0\u{1}RPC_METHOD_SESSION_ATTACH\0\u{1}RPC_METHOD_SESSION_PULL\0\u{1}RPC_METHOD_SESSION_PENDING_WAITERS\0\u{1}RPC_METHOD_SESSION_DELETE\0\u{1}RPC_METHOD_SET_MODEL_TARGET\0\u{1}RPC_METHOD_RUNTIME_CAPABILITIES\0\u{1}RPC_METHOD_RUNTIME_STEER\0\u{1}RPC_METHOD_RUNTIME_CANCEL_STEER\0\u{1}RPC_METHOD_RUNTIME_ABORT\0\u{1}RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK\0\u{1}RPC_METHOD_RUNTIME_SET_PERMISSION_MODE\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_ANSWER\0\u{1}RPC_METHOD_RUNTIME_SUBMIT_TOOL_PERMISSION\0\u{1}RPC_METHOD_RUNTIME_RUN\0\u{1}RPC_METHOD_RUNTIME_GOAL_GET\0\u{1}RPC_METHOD_RUNTIME_GOAL_SET\0\u{1}RPC_METHOD_RUNTIME_GOAL_CLEAR\0\u{1}RPC_METHOD_TERMINAL_OPEN\0\u{1}RPC_METHOD_TERMINAL_WRITE\0\u{1}RPC_METHOD_TERMINAL_RESIZE\0\u{1}RPC_METHOD_TERMINAL_CLOSE\0\u{1}RPC_METHOD_MCP_PROXY\0\u{1}RPC_METHOD_PROJECT_SET_LOCAL_PATH\0\u{1}RPC_METHOD_PROJECT_CLEAR_LOCAL_PATH\0\u{1}RPC_METHOD_SKILLS_CATALOG\0\u{1}RPC_METHOD_REMOTE_FS_LIST_DIR\0\u{1}RPC_METHOD_REMOTE_FS_MKDIR\0\u{1}RPC_METHOD_WORKSPACE_FS_LIST_DIR\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_CHANGES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_BRANCHES\0\u{1}RPC_METHOD_WORKSPACE_FS_READ_FILE\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_FILE_CONTENT\0\u{1}RPC_METHOD_WORKSPACE_FS_SEARCH_FILES\0\u{1}RPC_METHOD_WORKSPACE_FS_GIT_STATE\0\u{1}RPC_METHOD_AUTH_PAIR\0\u{1}RPC_METHOD_AUTH_CONNECT\0\u{1}RPC_METHOD_AUTH_REVOKE\0\u{1}RPC_METHOD_LLM_DELETE\0\u{1}RPC_METHOD_LLM_LIST\0\u{1}RPC_METHOD_ENGINE_TEST\0\u{1}RPC_METHOD_ENGINE_DISCOVER\0\u{1}RPC_METHOD_ENGINE_SCAN\0\u{1}RPC_METHOD_CLI_RESOLVE_PATH\0\u{1}RPC_METHOD_CLI_PROBE\0\u{1}RPC_METHOD_HEALTH_PING\0\u{1}RPC_METHOD_CLAUDE_CODE_USAGE\0\u{1}RPC_METHOD_SKILLS_LIST\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_SCAN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_OPEN\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_TURNS\0\u{1}RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE\0\u{1}RPC_METHOD_ACTIVITY_ROLLUP\0\u{1}RPC_METHOD_SET_SESSION_REASONING_EFFORT\0\u{1}RPC_METHOD_AGENTRED_SELF_UPDATE\0\u{1}RPC_METHOD_SESSION_COUNTS\0\u{1}RPC_METHOD_SKILLS_COMMANDS\0\u{1}RPC_METHOD_PORT_FORWARD_LIST\0\u{1}RPC_METHOD_PORT_FORWARD_CREATE\0\u{1}RPC_METHOD_PORT_FORWARD_SET_ENABLED\0\u{1}RPC_METHOD_PORT_FORWARD_DELETE\0\u{1}RPC_METHOD_PORT_FORWARD_OPEN\0\u{1}RPC_METHOD_PORT_FORWARD_WRITE\0\u{1}RPC_METHOD_PORT_FORWARD_CLOSE\0\u{1}RPC_METHOD_PORT_FORWARD_ACK\0\u{1}RPC_METHOD_AUTH_DIRECT\0\u{1}RPC_METHOD_BACKEND_CREDENTIAL_STATUS\0\u{1}RPC_METHOD_OPENCLAW_TOKEN_SET\0\u{1}RPC_METHOD_HERMES_AUTH_PROVIDERS\0\u{1}RPC_METHOD_HERMES_LOGIN\0\u{1}RPC_METHOD_HERMES_LOGOUT\0\u{1}RPC_METHOD_BACKEND_CONNECTION_TEST\0\u{1}RPC_METHOD_TOOL_APPROVAL_ANSWER\0\u{1}RPC_METHOD_CLI_MODELS_LIST\0\u{1}RPC_METHOD_RUNTIME_SET_CLI_MODEL\0\u{1}RPC_METHOD_SET_SESSION_CLI_MODEL\0\u{1}RPC_METHOD_RUNTIME_INJECT_SUBAGENT_EVENTS\0\u{1}RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES\0\u{1}RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS\0\u{1}RPC_METHOD_DEVICE_FACTS\0")
 }
 
 nonisolated extension Agentre_Wire_AgentredSelfUpdateRejectReason: SwiftProtobuf._ProtoNameProviding {
@@ -11594,71 +11564,6 @@ nonisolated extension Agentre_Wire_RuntimeCancelSteerResponse: SwiftProtobuf.Mes
 
   public static func ==(lhs: Agentre_Wire_RuntimeCancelSteerResponse, rhs: Agentre_Wire_RuntimeCancelSteerResponse) -> Bool {
     if lhs.removed != rhs.removed {return false}
-    if lhs.unknownFields != rhs.unknownFields {return false}
-    return true
-  }
-}
-
-nonisolated extension Agentre_Wire_RuntimeDrainPendingRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".RuntimeDrainPendingRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}conversation_id\0\u{3}peer_fingerprint\0")
-
-  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.conversationID) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.peerFingerprint) }()
-      default: break
-      }
-    }
-  }
-
-  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if !self.conversationID.isEmpty {
-      try visitor.visitSingularStringField(value: self.conversationID, fieldNumber: 1)
-    }
-    if !self.peerFingerprint.isEmpty {
-      try visitor.visitSingularStringField(value: self.peerFingerprint, fieldNumber: 2)
-    }
-    try unknownFields.traverse(visitor: &visitor)
-  }
-
-  public static func ==(lhs: Agentre_Wire_RuntimeDrainPendingRequest, rhs: Agentre_Wire_RuntimeDrainPendingRequest) -> Bool {
-    if lhs.conversationID != rhs.conversationID {return false}
-    if lhs.peerFingerprint != rhs.peerFingerprint {return false}
-    if lhs.unknownFields != rhs.unknownFields {return false}
-    return true
-  }
-}
-
-nonisolated extension Agentre_Wire_RuntimeDrainPendingResponse: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".RuntimeDrainPendingResponse"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}steers\0")
-
-  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
-    while let fieldNumber = try decoder.nextFieldNumber() {
-      // The use of inline closures is to circumvent an issue where the compiler
-      // allocates stack space for every case branch when no optimizations are
-      // enabled. https://github.com/apple/swift-protobuf/issues/1034
-      switch fieldNumber {
-      case 1: try { try decoder.decodeRepeatedMessageField(value: &self.steers) }()
-      default: break
-      }
-    }
-  }
-
-  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if !self.steers.isEmpty {
-      try visitor.visitRepeatedMessageField(value: self.steers, fieldNumber: 1)
-    }
-    try unknownFields.traverse(visitor: &visitor)
-  }
-
-  public static func ==(lhs: Agentre_Wire_RuntimeDrainPendingResponse, rhs: Agentre_Wire_RuntimeDrainPendingResponse) -> Bool {
-    if lhs.steers != rhs.steers {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

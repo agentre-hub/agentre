@@ -196,9 +196,6 @@ func Contract() []Requirement {
 		{agentrewire.RpcMethod_RPC_METHOD_SKILLS_LIST, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "engine_profile_svc/remote_skills.go:49"},
 		{agentrewire.RpcMethod_RPC_METHOD_CLI_PROBE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "engine_profile_svc/remote_cli.go:81"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SET_CLI_MODEL, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote.Runtime.SetCLIModel:已附着会话的即时切换"},
-		// 轮末的残留插话由 agentred 自己补发、撤回走 cancelSteer:协议里还有这条,agentred 照答,
-		// 但现在没有人调它。
-		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_DRAIN_PENDING, nil, []HostKind{HostAgentred}, "无生产调用方"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote/runtime.go:1041"},
 		// 会话进程两条只由桌面端发给远程会话的执行设备;本机会话桌面端自己扫描,不经 RPC,
 		// 控制台没有后台任务弹层(spec 2026-11-03-session-process-ports 决策 10)。

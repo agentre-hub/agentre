@@ -453,24 +453,6 @@ func (f *fakeAgentred) registry() *protorpc.Registry {
 			f.calls = append(f.calls, "steer")
 			return &agentrewire.RuntimeSteerResponse{QueuedId: req.GetQueuedId(), Cancellable: true}, nil
 		})
-	protorpc.RegisterMethod(reg, m(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_DRAIN_PENDING),
-		func() *agentrewire.RuntimeDrainPendingRequest { return &agentrewire.RuntimeDrainPendingRequest{} },
-		func(ctx context.Context, req *agentrewire.RuntimeDrainPendingRequest) (*agentrewire.RuntimeDrainPendingResponse, error) {
-			s := f.session(req.GetConversationId())
-			if err := f.guard(ctx, s); err != nil {
-				return nil, err
-			}
-			if err := f.control(ctx, req.GetConversationId()); err != nil {
-				return nil, err
-			}
-			f.mu.Lock()
-			defer f.mu.Unlock()
-			// agentred 按批交出(压缩命令自己成一批):一次取不完,拿它清空队列会漏。
-			out := s.queued[:min(1, len(s.queued))]
-			s.queued = s.queued[len(out):]
-			f.calls = append(f.calls, "drain")
-			return &agentrewire.RuntimeDrainPendingResponse{Steers: out}, nil
-		})
 	protorpc.RegisterMethod(reg, m(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CANCEL_STEER),
 		func() *agentrewire.RuntimeCancelSteerRequest { return &agentrewire.RuntimeCancelSteerRequest{} },
 		func(ctx context.Context, req *agentrewire.RuntimeCancelSteerRequest) (*agentrewire.RuntimeCancelSteerResponse, error) {

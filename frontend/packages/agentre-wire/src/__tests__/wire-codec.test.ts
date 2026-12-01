@@ -136,22 +136,22 @@ describe("protobuf rpc envelope", () => {
   );
 
   it("given LAN authentication methods, when referenced by clients, then their IDs are stable and append-only", () => {
-    expect(RpcMethod.AUTH_PAIR).toBe(38);
-    expect(RpcMethod.AUTH_CONNECT).toBe(39);
-    expect(RpcMethod.AUTH_REVOKE).toBe(40);
+    expect(RpcMethod.AUTH_PAIR).toBe(37);
+    expect(RpcMethod.AUTH_CONNECT).toBe(38);
+    expect(RpcMethod.AUTH_REVOKE).toBe(39);
   });
 
   it("given daemon management methods, when referenced by clients, then their IDs are stable and append-only", () => {
-    expect(RpcMethod.LLM_DELETE).toBe(41);
-    expect(RpcMethod.LLM_LIST).toBe(42);
-    expect(RpcMethod.ENGINE_TEST).toBe(43);
-    expect(RpcMethod.ENGINE_DISCOVER).toBe(44);
-    expect(RpcMethod.ENGINE_SCAN).toBe(45);
-    expect(RpcMethod.CLI_RESOLVE_PATH).toBe(46);
-    expect(RpcMethod.CLI_PROBE).toBe(47);
-    expect(RpcMethod.HEALTH_PING).toBe(48);
-    expect(RpcMethod.CLAUDE_CODE_USAGE).toBe(49);
-    expect(RpcMethod.SKILLS_LIST).toBe(50);
+    expect(RpcMethod.LLM_DELETE).toBe(40);
+    expect(RpcMethod.LLM_LIST).toBe(41);
+    expect(RpcMethod.ENGINE_TEST).toBe(42);
+    expect(RpcMethod.ENGINE_DISCOVER).toBe(43);
+    expect(RpcMethod.ENGINE_SCAN).toBe(44);
+    expect(RpcMethod.CLI_RESOLVE_PATH).toBe(45);
+    expect(RpcMethod.CLI_PROBE).toBe(46);
+    expect(RpcMethod.HEALTH_PING).toBe(47);
+    expect(RpcMethod.CLAUDE_CODE_USAGE).toBe(48);
+    expect(RpcMethod.SKILLS_LIST).toBe(49);
   });
 
   // 迁移自 oneof 分支时代的同名用例:钉的仍是「跨语言字节稳定」,只是搬到了生产

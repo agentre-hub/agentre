@@ -1425,7 +1425,7 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 	for ev := range ch {
 		meter.observe(ev)
 		// R17:SteerConsumed 里的每条 steer 都带着它的提交方来源 —— 实时消费路径
-		// 在这里把 Steer RPC 时记下的对端盖回去(轮末残留的走 DrainPending 同表消费)。
+		// 在这里把 Steer RPC 时记下的对端盖回去(轮末残留的补发时同表消费,见 takeLeftoverSteers)。
 		// 盖在**密封事件内部**:远端 runtime 把 EventFrame 原样传递、会丢外层字段。
 		if sc, ok := ev.(agentruntime.SteerConsumed); ok {
 			ev = stampSteerSources(h.deps.SteerSource, sc)
@@ -2154,7 +2154,7 @@ func resolveSessionCapability[T any](ctx context.Context, h *RuntimeHandlers, co
 	return capability, rid, nil
 }
 
-// ── Control RPCs (Steer / CancelSteer / DrainPending / Abort / SetPM /
+// ── Control RPCs (Steer / CancelSteer / Abort / SetPM /
 //                  SubmitAnswer / SubmitToolPermission) ─────────────────────
 
 func (h *RuntimeHandlers) Steer(ctx context.Context, req *agentrewire.RuntimeSteerRequest) (*agentrewire.RuntimeSteerResponse, error) {
@@ -2197,23 +2197,6 @@ func (h *RuntimeHandlers) CancelSteer(ctx context.Context, req *agentrewire.Runt
 		h.deps.SteerSource.Forget(id)
 	}
 	return &agentrewire.RuntimeCancelSteerResponse{Removed: removed}, nil
-}
-
-func (h *RuntimeHandlers) DrainPending(ctx context.Context, req *agentrewire.RuntimeDrainPendingRequest) (*agentrewire.RuntimeDrainPendingResponse, error) {
-	d, rid, err := resolveSessionCapability[agentruntime.SteerDrainer](ctx, h, req.GetConversationId(), devicefp.Initiator(req.GetPeerFingerprint()))
-	if err != nil {
-		return nil, err
-	}
-	steers := d.DrainPending(ctx, rid)
-	// R17:轮末残留的 pending steer 同样带来源 —— 它们和实时消费的 SteerConsumed 走
-	// 同一个 SteerInbox,QueuedID 对得上同一张映射表。
-	for i := range steers {
-		if entry, ok := h.deps.SteerSource.Consume(steers[i].QueuedID); ok {
-			steers[i].SourcePeer = entry.Peer
-			steers[i].SourceName = entry.Name
-		}
-	}
-	return &agentrewire.RuntimeDrainPendingResponse{Steers: protowire.ConsumedSteersToProto(steers)}, nil
 }
 
 func (h *RuntimeHandlers) Abort(ctx context.Context, req *agentrewire.RuntimeAbortRequest) (*agentrewire.RuntimeAbortResponse, error) {

@@ -63,21 +63,6 @@ func (d *Daemon) claimProtobuf(ctx context.Context, conversationID string, peer 
 
 func (d *Daemon) registerProtobufRuntimeMethods(reg *protorpc.Registry, conn *protorpc.Conn, rh *handlers.RuntimeHandlers) {
 	guard := func(ctx context.Context) error { return requireProtobufAuth(ctx) }
-	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_DRAIN_PENDING), func() *agentrewire.RuntimeDrainPendingRequest { return &agentrewire.RuntimeDrainPendingRequest{} }, func(ctx context.Context, req *agentrewire.RuntimeDrainPendingRequest) (*agentrewire.RuntimeDrainPendingResponse, error) {
-		if err := guard(ctx); err != nil {
-			return nil, err
-		}
-		ticket, err := d.claimProtobuf(ctx, req.ConversationId, devicefp.Initiator(req.PeerFingerprint))
-		if err != nil {
-			return nil, protobufRuntimeError(err)
-		}
-		response, err := rh.DrainPending(ctx, req)
-		if err != nil {
-			d.conns.undoClaim(ticket)
-			return nil, protobufRuntimeError(err)
-		}
-		return response, nil
-	})
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_ABORT), func() *agentrewire.RuntimeAbortRequest { return &agentrewire.RuntimeAbortRequest{} }, func(ctx context.Context, req *agentrewire.RuntimeAbortRequest) (*agentrewire.RuntimeAbortResponse, error) {
 		if err := guard(ctx); err != nil {
 			return nil, err

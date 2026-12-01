@@ -123,7 +123,6 @@ export const agentredAnsweredMethods: readonly string[] = [
   "skillsList",
   "cliProbe",
   "runtimeSetCLIModel",
-  "runtimeDrainPending",
   "runtimeStopBackgroundTask",
   "runtimeGoalGet",
   "runtimeGoalSet",

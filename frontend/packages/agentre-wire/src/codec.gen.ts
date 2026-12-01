@@ -688,44 +688,6 @@ export function encodeCancelSteerResult(v: CancelSteerResult): string {
   return encodeWire(v);
 }
 
-/** DrainParams 等同 agentruntime.SteerDrainer.DrainPending 的入参。 */
-export interface DrainParams extends WireObject {
-  conversationId: string;
-  peerFingerprint?: string;
-}
-
-export function decodeDrainParams(v: unknown): DrainParams {
-  return decodeWire<DrainParams>(v, "DrainParams", (o) => {
-    o.conversationId = reqStr(o.conversationId, "DrainParams.conversationId");
-    o.peerFingerprint = optStr(
-      o.peerFingerprint,
-      "DrainParams.peerFingerprint",
-    );
-  });
-}
-
-export function encodeDrainParams(v: DrainParams): string {
-  return encodeWire(v);
-}
-
-/**
- * DrainResult 返本轮 daemon 已 ack 但 hook 没拉走的 mid-turn steer 列表,
- * chat_svc 拿来 emit StreamSteerConsumed + persistAutoContinueTurn。
- */
-export interface DrainResult extends WireObject {
-  steers?: unknown[];
-}
-
-export function decodeDrainResult(v: unknown): DrainResult {
-  return decodeWire<DrainResult>(v, "DrainResult", (o) => {
-    o.steers = optArr(o.steers, "DrainResult.steers");
-  });
-}
-
-export function encodeDrainResult(v: DrainResult): string {
-  return encodeWire(v);
-}
-
 /**
  * AbortParams 等同 agentruntime.Aborter.Abort 的入参。
  * TurnToken 语义同 agentruntime:0 = 中断当前活跃轮;非 0 = 仅当该轮仍是当前活跃轮才中断。

@@ -33,7 +33,6 @@ const (
 	MethodRun                = "runtime.run"
 	MethodSteer              = "runtime.steer"
 	MethodCancelSteer        = "runtime.cancelSteer"
-	MethodDrainPending       = "runtime.drainPending"
 	MethodAbort              = "runtime.abort"
 	MethodStopBackgroundTask = "runtime.stopBackgroundTask"
 	MethodSetPermissionMode  = "runtime.setPermissionMode"
@@ -550,18 +549,6 @@ type CancelSteerParams struct {
 // daemon 据此返若干 id)。
 type CancelSteerResult struct {
 	Removed []string `json:"removed,omitempty"`
-}
-
-// DrainParams 等同 agentruntime.SteerDrainer.DrainPending 的入参。
-type DrainParams struct {
-	ConversationID  string             `json:"conversationId"`
-	PeerFingerprint devicefp.Initiator `json:"peerFingerprint,omitempty"`
-}
-
-// DrainResult 返本轮 daemon 已 ack 但 hook 没拉走的 mid-turn steer 列表,
-// chat_svc 拿来 emit StreamSteerConsumed + persistAutoContinueTurn。
-type DrainResult struct {
-	Steers []agentruntime.ConsumedSteer `json:"steers,omitempty"`
 }
 
 // AbortParams 等同 agentruntime.Aborter.Abort 的入参。

@@ -2409,7 +2409,7 @@ type daemonSessionStore struct{ db *gorm.DB }
 // steerSourceStore 是「queuedID → 提交方对端」的映射(R17),Daemon 级一份(见
 // Daemon.steerSource 注释)。queuedID 是桌面端生成的 UUID v4,跨对端天然唯一,所以可以
 // 用裸 ID 做键而不必按会话/对端隔离。映射在 Steer RPC 时写入、SteerConsumed / 轮末
-// DrainPending 消费后删除;撤回的 steer 由 CancelSteer 显式 Forget,不会无界增长。
+// 补发时消费后删除;撤回的 steer 由 CancelSteer 显式 Forget,不会无界增长。
 // 实现满足 handlers.SteerSourcePort(按 DIP 声明在消费方)。
 type steerSourceStore struct {
 	mu sync.Mutex

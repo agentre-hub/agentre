@@ -150,7 +150,7 @@ func TestSchema_GivenTheFirstReleaseIsVersion010_ThenTheRemovedFieldsAreGone(t *
 
 // Given 编号按当前顺序连续排,
 // When  读 RpcMethod 的 descriptor,
-// Then  LLM_DELETE 紧接在 AUTH_REVOKE(40) 之后占 41 —— 这是编号规则在枚举上的具体后果,
+// Then  LLM_DELETE 紧接在 AUTH_REVOKE(39) 之后占 40 —— 这是编号规则在枚举上的具体后果,
 // 不是另一次例外。
 func TestSchema_GivenNumberingByCurrentOrder_ThenLLMDeleteFollowsAuthRevoke(t *testing.T) {
 	t.Parallel()
@@ -158,7 +158,7 @@ func TestSchema_GivenNumberingByCurrentOrder_ThenLLMDeleteFollowsAuthRevoke(t *t
 	enum := agentrewire.File_agentre_wire_wire_proto.Enums().ByName("RpcMethod")
 	require.NotNil(t, enum)
 
-	require.Equal(t, protoreflect.EnumNumber(41),
+	require.Equal(t, protoreflect.EnumNumber(40),
 		enum.Values().ByName("RPC_METHOD_LLM_DELETE").Number(),
-		"LLM_DELETE 应当接在 AUTH_REVOKE(40) 之后,占 41")
+		"LLM_DELETE 应当接在 AUTH_REVOKE(39) 之后,占 40")
 }

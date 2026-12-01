@@ -28,8 +28,6 @@ export const MethodSteer = "runtime.steer";
 
 export const MethodCancelSteer = "runtime.cancelSteer";
 
-export const MethodDrainPending = "runtime.drainPending";
-
 export const MethodAbort = "runtime.abort";
 
 export const MethodStopBackgroundTask = "runtime.stopBackgroundTask";
