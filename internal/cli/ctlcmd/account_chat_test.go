@@ -14,6 +14,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/relaypeer/relaypeertest"
 	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
 // 账号模式（agrctl login / 个人 token）下的 send / wait / stop：经 relay 直连承载会话的那台
@@ -409,6 +410,18 @@ func TestAccountStop_GivenARunningTurnThenUndeliveredSteersAreDroppedAndCounted(
 	idle := runWith([]string{"stop", sessA, "-o", "json"}, envMap(), human)
 	assert.Equal(t, exitOK, idle.code)
 	assert.Contains(t, idle.stdout, `"running": false`)
+}
+
+// ACP 这类运行时不能排队，撤回一律答 Unsupported：没有插话可撤，这一轮照样要停。
+func TestAccountStop_GivenARuntimeThatCannotQueueSteersThenTheTurnIsStillAborted(t *testing.T) {
+	w := newWorld(t)
+	w.box.seed(sessA, "sha256:desk", "sha256:desk", "running")
+	w.box.withdrawErr = &rpcerror.Error{Code: rpcerror.CodeRuntimeUnsupported, Message: "agentruntime: unsupported"}
+	w.relay.Save(sessA, boxFP)
+	r := runWith([]string{"stop", sessA}, envMap(), human)
+	require.Equal(t, exitOK, r.code, r.stderr)
+	assert.Equal(t, []string{"abort:sha256:desk"}, w.box.callLog())
+	assert.Contains(t, r.stdout, "dropped 0 undelivered steer message(s)")
 }
 
 func TestAccountStop_GivenAnIdleSessionThenItSaysSo(t *testing.T) {

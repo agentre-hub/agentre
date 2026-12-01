@@ -146,6 +146,32 @@ func TestSessionDelete_GivenPooledCLISession_WhenDeleted_ThenTheSubprocessIsRele
 	assert.Equal(t, []int64{handlers.RuntimeSessionKey(convID(7))}, recorder.Released())
 }
 
+// Given 一条对话最近一次的开轮请求(系统提示、会话 token、MCP 的请求头、环境变量)还留在内存里,
+// When 它被删除, Then 那份请求一起丢掉;删了 0 行(不是调用方的对话)时不动。
+func TestSessionDelete_GivenARecordedTurn_WhenDeleted_ThenItsRequestIsForgotten(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rows int64
+		kept bool
+	}{
+		"the caller's conversation": {rows: 1, kept: false},
+		"someone else's":            {rows: 0, kept: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, sessions, transcriptPurge, h := setupSessionDeleteTest(t, nil)
+			conversation := convID(7001 + tc.rows)
+			handlers.RecordTurnOriginForTest(conversation, agentruntime.RunRequest{GatewayToken: "session-token"})
+			require.True(t, handlers.HasTurnOrigin(conversation))
+			sessions.EXPECT().Delete(gomock.Any(), devicefp.Initiator(""), conversation).Return(tc.rows, nil)
+			transcriptPurge.EXPECT().DeleteAll(gomock.Any(), devicefp.Initiator(""), conversation).Return(tc.rows, nil)
+
+			_, err := h.Delete(ctx, &agentrewire.SessionDeleteRequest{ConversationId: conversation})
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.kept, handlers.HasTurnOrigin(conversation))
+		})
+	}
+}
+
 // pairedConnContext 是一条只完成了配对的连接:有设备指纹("fp-account-wide",沿用
 // accountConnContext 的固定值),没有账号。
 func pairedConnContext(t *testing.T) context.Context {

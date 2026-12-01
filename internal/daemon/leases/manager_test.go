@@ -548,6 +548,33 @@ func TestManager_GivenAnotherAccountDuringAFailedRenewal_ThenTheOldLeaseIsNotSer
 	require.Empty(t, lease.APIKey)
 }
 
+// Given 一份还没到期、但该续租的租约，When 续租连不上、而它在等待期间到期，Then 到期的 key
+// 不能顶上。
+func TestManager_GivenTheLeaseExpiresDuringAFailedRenewal_ThenItIsNotServed(t *testing.T) {
+	clock := newClock()
+	ls := newLeaseServer(t, clock)
+	inner := HTTPDoer(ls.server.Client())
+	offline := false
+	m := New(Options{
+		ServerURL: func() string { return ls.server.URL }, AccessToken: func() string { return testToken }, Now: clock.Now,
+		HTTPClient: doerFunc(func(r *http.Request) (*http.Response, error) {
+			if offline {
+				clock.Advance(15 * time.Second)
+				return nil, errors.New("i/o timeout")
+			}
+			return inner.Do(r)
+		}),
+	})
+	_, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+	require.NoError(t, err)
+	clock.Advance(30*time.Minute - 10*time.Second)
+	offline = true
+
+	lease, err := m.Get(context.Background(), key1, syncwire.LeasePurposeTurn)
+	require.ErrorIs(t, err, rpcerror.ErrProviderLeaseUnavailable)
+	require.Empty(t, lease.APIKey)
+}
+
 type doerFunc func(*http.Request) (*http.Response, error)
 
 func (f doerFunc) Do(r *http.Request) (*http.Response, error) { return f(r) }

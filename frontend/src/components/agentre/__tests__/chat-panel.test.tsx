@@ -6107,7 +6107,7 @@ describe("ChatPanel · T33 自主续轮落库失败的会话级错误事件", ()
       "database is locked (5) (SQLITE_BUSY)",
     );
     // 后端只把 error 落了库、没有 emit session_status,前端不补这一刀,tab / sidebar
-    // 会停在上一状态(同 markSessionRunning 的既有理由)。
+    // 会停在上一状态(同 beginTurn 的既有理由)。
     expect(
       useSessionStatusStore.getState().statuses.get(2627)?.agentStatus,
     ).toBe("error");

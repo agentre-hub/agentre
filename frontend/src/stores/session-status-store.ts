@@ -7,8 +7,8 @@
 // 写入路径有 5 条，全部往这里汇：
 //   1. chat-agents-store.reload() 拉回 ListChatAgents 后 bulkUpsert 所有 sessions。
 //   2. useChatSession.reload() 拉回 LoadChatSession 后 upsert 单条。
-//   3. ChatPanel.doSend / Regenerate / Edit 成功后乐观 upsert("running")，
-//      不依赖后端在 turn 起手时 emit session_status。
+//   3. 一轮起手时 chat-panel 的 beginTurn 乐观 upsert("running")，不依赖后端在
+//      turn 起手时 emit session_status。
 //   4. ChatStreamsHost 收到 session_status 事件后 upsert。
 //   5. ChatStreamsHost 收到应用级终态（chat:turn-end）：终态经 chat-streams-store 的 endTurn
 //      写入，没能开跑的一轮经 noteUnsavedTurn 记在内存里。
@@ -249,18 +249,4 @@ export function normalizeSessionSnapshot(
     agentStatus: live.agentStatus,
     needsAttention: live.needsAttention,
   };
-}
-
-// markSessionRunning 在 Send / Regenerate / Edit 成功返回后乐观把 session 翻成
-// running 态。后端落库已经是 running,但 turn 起手没 emit session_status 事件,
-// 不补一刀的话 tab / toolbar / sidebar 读 session-status-store 会停在 idle。
-// permissionMode 取 store 当前值,避免覆盖刚 set 的 plan/default 等。
-export function markSessionRunning(sessionId: number): void {
-  if (!sessionId) return;
-  const prev = useSessionStatusStore.getState().statuses.get(sessionId);
-  useSessionStatusStore.getState().upsert(sessionId, {
-    agentStatus: "running",
-    needsAttention: false,
-    permissionMode: prev?.permissionMode,
-  });
 }

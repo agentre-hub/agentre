@@ -189,25 +189,18 @@ func (m *Manager) Get(ctx context.Context, providerKey, purpose string) (Lease, 
 	if refusal := syncgate.RPCError(err); refusal != nil {
 		return Lease{}, refusal
 	}
-	// 申请失败的这段时间里可能暂停过或换了账号:手上那份旧租约也不能再顶上。
-	now, paused := m.gate.Current()
-	if paused != nil {
+	// 申请失败的这段时间里可能暂停过、换了账号,旧租约也可能到期、被吊销:重新看一遍手上
+	// 还有没有,不用申请之前读到的那份。
+	if epoch, paused = m.gate.Current(); paused != nil {
 		return Lease{}, syncgate.RPCError(paused)
 	}
-	if now != epoch {
-		held = false
-	}
-	if errors.Is(err, errRevokedInFlight) {
-		// 吊销信号在申请路上到达:旧租约已被 Revoke 丢掉,别再拿它顶上。
-		held = false
-	}
-	if held && errors.Is(err, errRefused) {
+	if errors.Is(err, errRefused) {
 		// server 明确拒绝续租(设备被移除、不在「谁能连到」内……):旧租约就此作废,
 		// 不等吊销信号送达。
 		m.mu.Lock()
 		delete(m.server, providerKey)
 		m.mu.Unlock()
-	} else if held {
+	} else if current, held = m.serverLease(providerKey, epoch); held {
 		// 续租没成功(server 一时连不上),旧租约还没到期:照用,下一次使用再续。
 		return current, nil
 	}
@@ -230,9 +223,6 @@ func (m *Manager) requestUnrevoked(ctx context.Context, providerKey, purpose str
 		}
 		fresh, err := m.request(ctx, request, providerKey, purpose)
 		if err != nil {
-			if m.revocationGen(providerKey) != gen {
-				return Lease{}, fmt.Errorf("%w: %w", errRevokedInFlight, err)
-			}
 			return Lease{}, err
 		}
 		kept := false

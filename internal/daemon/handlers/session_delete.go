@@ -84,7 +84,10 @@ func (h *SessionDeleteHandlers) Delete(ctx context.Context, req *agentrewire.Ses
 	// 只在真删到了 peer 名下那一行时才放:释放键只由对话号折算、不分对端,删 0 行
 	// (配对对端拿别人的对话号来删)时照发,就是让它打断别人的会话。
 	if rows > 0 {
-		agentruntime.CloseSessionEverywhere(ctx, runtimeSessionID(conversationID))
+		rid := runtimeSessionID(conversationID)
+		agentruntime.CloseSessionEverywhere(ctx, rid)
+		// 最近一轮的请求带着系统提示、会话 token 与环境变量,不跟着已删除的对话留在内存里。
+		latestTurnOrigins.forget(rid)
 	}
 	logger.Ctx(ctx).Info("handlers.SessionDeleteHandlers.Delete: session removed",
 		zap.String("conversationId", conversationID), zap.Int64("sessionRows", rows),

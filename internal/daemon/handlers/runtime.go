@@ -390,6 +390,13 @@ func (t *turnOriginTable) get(sid int64) *turnOrigin {
 	return t.latest[sid]
 }
 
+// forget 丢掉一条会话的记录:会话已经删除,不会再有一轮照它续跑。
+func (t *turnOriginTable) forget(sid int64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.latest, sid)
+}
+
 // newTurnOwner 是真开起来的一轮(非 Pi)的属主:streaming 在登记那一刻就置上(见 Run),
 // stop 是已经登记进 liveTurnStops 的这一轮的停止记号。
 func newTurnOwner(bt engine_profile_entity.BackendType, stop *turnStop) *runtimeSession {

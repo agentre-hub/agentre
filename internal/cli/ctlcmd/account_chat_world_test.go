@@ -255,6 +255,8 @@ type fakeAgentred struct {
 	engineTest     func(*agentrewire.EngineTestRequest) (*agentrewire.EngineTestResponse, error)
 	engineDiscover func(*agentrewire.EngineDiscoverRequest) (*agentrewire.EngineDiscoverResponse, error)
 	engine         []string
+	// withdrawErr 是 runtime.cancelSteer 的拒绝（nil = 照常撤回）：不能排队的运行时答 Unsupported。
+	withdrawErr error
 
 	// taken 是每条连接自己的会话表：runtime.run 与 session.attach 往里放。
 	taken map[*protorpc.Conn]map[string]bool
@@ -483,6 +485,9 @@ func (f *fakeAgentred) registry() *protorpc.Registry {
 			defer f.mu.Unlock()
 			if req.GetQueuedId() != "" {
 				return nil, &rpcerror.Error{Code: rpcerror.CodeInvalidParams, Message: "only clearing the whole queue is expected"}
+			}
+			if f.withdrawErr != nil {
+				return nil, f.withdrawErr
 			}
 			removed := make([]string, 0, len(s.queued))
 			for _, st := range s.queued {

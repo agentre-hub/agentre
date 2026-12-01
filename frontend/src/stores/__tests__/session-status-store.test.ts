@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import {
-  markSessionRunning,
-  useSessionStatusStore,
-} from "../session-status-store";
+import { useSessionStatusStore } from "../session-status-store";
 
 describe("session-status-store", () => {
   beforeEach(() => {
@@ -198,25 +195,6 @@ describe("session-status-store", () => {
     ).toBe("done");
   });
 
-  it("markSessionRunning 把 sid 乐观翻成 running 且保留原 permissionMode", () => {
-    useSessionStatusStore.getState().upsert(4, {
-      agentStatus: "idle",
-      needsAttention: true,
-      permissionMode: "plan",
-    });
-    markSessionRunning(4);
-    const v = useSessionStatusStore.getState().statuses.get(4);
-    expect(v?.agentStatus).toBe("running");
-    expect(v?.needsAttention).toBe(false);
-    expect(v?.permissionMode).toBe("plan");
-  });
-
-  it("markSessionRunning 对 sessionId=0 是 no-op", () => {
-    const before = useSessionStatusStore.getState().statuses;
-    markSessionRunning(0);
-    expect(useSessionStatusStore.getState().statuses).toBe(before);
-  });
-
   it("carries explicit bgRunning through upsert", () => {
     useSessionStatusStore.getState().upsert(1, {
       agentStatus: "idle",
@@ -228,7 +206,7 @@ describe("session-status-store", () => {
     );
   });
 
-  it("preserves bgRunning when a later patch omits it (markSessionRunning-style flip)", () => {
+  it("preserves bgRunning when a later patch omits it (optimistic running flip)", () => {
     const s = useSessionStatusStore.getState();
     s.upsert(2, {
       agentStatus: "idle",
