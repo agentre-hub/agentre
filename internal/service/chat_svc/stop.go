@@ -8,8 +8,8 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -70,7 +70,7 @@ func (s *chatSvc) Stop(ctx context.Context, req *StopRequest) (*StopResponse, er
 		if abortErr != nil && !errors.Is(abortErr, agentruntime.ErrNoActiveTurn) {
 			logger.Ctx(ctx).Warn("chat_svc.Stop: local Pi abort failed",
 				zap.Int64("sessionId", req.SessionID),
-				zap.String("backendType", string(agent_backend_entity.TypePiAgent)),
+				zap.String("backendType", string(engine_profile_entity.TypePiAgent)),
 				zap.Error(abortErr))
 		}
 	}
@@ -210,7 +210,7 @@ func (s *chatSvc) abortOutOfBandTurn(ctx context.Context, sess *chat_entity.Sess
 // **会阻塞**:claudecode 的 Abort 写完 control_request 后要等 CLI 的 control_response,
 // 而那条回执要常驻 readLoop 前进才派发得了。调用方若同时还担着「让帧流继续被消费」的
 // 责任(failAutonomousTurnPersist 的抽干),必须以非阻塞方式调用,否则两者互相等着。
-func (s *chatSvc) requestRuntimeAbort(ctx context.Context, be *agent_backend_entity.AgentBackend, sessionID int64, turnToken uint64) (agentruntime.AbortOutcome, bool) {
+func (s *chatSvc) requestRuntimeAbort(ctx context.Context, be *engine_profile_entity.Backend, sessionID int64, turnToken uint64) (agentruntime.AbortOutcome, bool) {
 	backendType := ""
 	if be != nil {
 		backendType = be.Type

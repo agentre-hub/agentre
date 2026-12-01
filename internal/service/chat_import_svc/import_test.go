@@ -14,9 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
@@ -44,7 +44,7 @@ var (
 func twoTurnTranscript() *fakeTranscript {
 	return &fakeTranscript{
 		meta: transcriptimport.Meta{
-			Backend:           agent_backend_entity.TypeClaudeCode,
+			Backend:           engine_profile_entity.TypeClaudeCode,
 			ProviderSessionID: testSession,
 			Title:             "修一个 bug",
 			Cwd:               testCwd,
@@ -95,11 +95,11 @@ func claudeAgentAndBackend(m *repoMocks) {
 	agent := &agent_entity.Agent{ID: 7, Name: "阿呆", EngineProfileID: 42}
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(agent, nil).AnyTimes()
 	m.engine.EXPECT().Effective(gomock.Any(), agent).
-		Return(&agent_backend_entity.EngineProfile{ID: 42, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+		Return(&engine_profile_entity.EngineProfile{ID: 42, Type: string(engine_profile_entity.TypeClaudeCode)}, nil).AnyTimes()
 }
 
 // agentOnEngine 让 agent 7 此刻生效的引擎配置是 profile（nil = 没有生效的配置）、或解析报 err。
-func agentOnEngine(m *repoMocks, profile *agent_backend_entity.EngineProfile, err error) {
+func agentOnEngine(m *repoMocks, profile *engine_profile_entity.EngineProfile, err error) {
 	agent := &agent_entity.Agent{ID: 7}
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(agent, nil)
 	m.engine.EXPECT().Effective(gomock.Any(), agent).Return(profile, err)
@@ -114,7 +114,7 @@ func requireImportCode(t *testing.T, err error, want int) {
 
 func importReq() *ImportRequest {
 	return &ImportRequest{
-		Backend:   string(agent_backend_entity.TypeClaudeCode),
+		Backend:   string(engine_profile_entity.TypeClaudeCode),
 		Locator:   "projects/x/sess.jsonl",
 		AgentID:   7,
 		ProjectID: 3,
@@ -129,7 +129,7 @@ func TestImport_WritesTurnPairs(t *testing.T) {
 	m := withMocks(t, testCwd)
 	claudeAgentAndBackend(m)
 	src := installSource(t, &fakeSource{
-		backend:    agent_backend_entity.TypeClaudeCode,
+		backend:    engine_profile_entity.TypeClaudeCode,
 		transcript: twoTurnTranscript(),
 	})
 	ctx := context.Background()
@@ -246,7 +246,7 @@ func TestImport_Idempotent(t *testing.T) {
 	m := withMocks(t, testCwd)
 	claudeAgentAndBackend(m)
 	installSource(t, &fakeSource{
-		backend:    agent_backend_entity.TypeClaudeCode,
+		backend:    engine_profile_entity.TypeClaudeCode,
 		transcript: twoTurnTranscript(),
 	})
 
@@ -271,7 +271,7 @@ func TestImport_MidWayFailureLeavesNothing(t *testing.T) {
 	m := withMocks(t, testCwd)
 	claudeAgentAndBackend(m)
 	installSource(t, &fakeSource{
-		backend:    agent_backend_entity.TypeClaudeCode,
+		backend:    engine_profile_entity.TypeClaudeCode,
 		transcript: twoTurnTranscript(),
 	})
 
@@ -307,7 +307,7 @@ func TestImport_ReadOnlyWhenCwdMissing(t *testing.T) {
 	m := withMocks(t) // 没有任何目录存在
 	claudeAgentAndBackend(m)
 	installSource(t, &fakeSource{
-		backend:    agent_backend_entity.TypeClaudeCode,
+		backend:    engine_profile_entity.TypeClaudeCode,
 		transcript: twoTurnTranscript(),
 	})
 
@@ -342,7 +342,7 @@ func TestImport_ReadOnlyWithoutProviderSessionID(t *testing.T) {
 	claudeAgentAndBackend(m)
 	tr := twoTurnTranscript()
 	tr.meta.ProviderSessionID = ""
-	installSource(t, &fakeSource{backend: agent_backend_entity.TypeClaudeCode, transcript: tr})
+	installSource(t, &fakeSource{backend: engine_profile_entity.TypeClaudeCode, transcript: tr})
 
 	m.session.EXPECT().ListIDsByProviderSessions(gomock.Any(), []string{""}).
 		Return(map[string]int64{}, nil)
@@ -368,9 +368,9 @@ func TestImport_ReadOnlyWithoutProviderSessionID(t *testing.T) {
 // CLI 那边根本不认识这个 id,必须当场拒绝而不是导完再发现续不上。
 func TestImport_RejectsBackendMismatch(t *testing.T) {
 	m := withMocks(t, testCwd)
-	agentOnEngine(m, &agent_backend_entity.EngineProfile{ID: 42, Type: string(agent_backend_entity.TypeCodex)}, nil)
+	agentOnEngine(m, &engine_profile_entity.EngineProfile{ID: 42, Type: string(engine_profile_entity.TypeCodex)}, nil)
 	installSource(t, &fakeSource{
-		backend:    agent_backend_entity.TypeClaudeCode,
+		backend:    engine_profile_entity.TypeClaudeCode,
 		transcript: twoTurnTranscript(),
 	})
 
@@ -395,7 +395,7 @@ func TestImport_RejectsAgentWithoutEngine(t *testing.T) {
 			m := withMocks(t, testCwd)
 			arrange(m)
 			installSource(t, &fakeSource{
-				backend:    agent_backend_entity.TypeClaudeCode,
+				backend:    engine_profile_entity.TypeClaudeCode,
 				transcript: twoTurnTranscript(),
 			})
 
@@ -412,10 +412,10 @@ func TestImport_RejectsAgentWithoutEngine(t *testing.T) {
 // 没有"本地磁盘档案"这回事,永远不会有读取器注册进来。
 func TestImport_UnregisteredBackendIsRefused(t *testing.T) {
 	m := withMocks(t, testCwd)
-	agentOnEngine(m, &agent_backend_entity.EngineProfile{ID: 42, Type: string(agent_backend_entity.TypeBuiltin)}, nil)
+	agentOnEngine(m, &engine_profile_entity.EngineProfile{ID: 42, Type: string(engine_profile_entity.TypeBuiltin)}, nil)
 
 	req := importReq()
-	req.Backend = string(agent_backend_entity.TypeBuiltin)
+	req.Backend = string(engine_profile_entity.TypeBuiltin)
 	_, err := m.svc.Import(context.Background(), req, nil)
 	require.Error(t, err)
 	assert.Equal(t, 0, m.tx.ran)
@@ -441,7 +441,7 @@ func TestImport_CancelStopsMidwayAndCommitsNothing(t *testing.T) {
 	m := withMocks(t, testCwd)
 	claudeAgentAndBackend(m)
 	installSource(t, &fakeSource{
-		backend:    agent_backend_entity.TypeClaudeCode,
+		backend:    engine_profile_entity.TypeClaudeCode,
 		transcript: twoTurnTranscript(),
 	})
 	ctx := context.Background()
@@ -486,7 +486,7 @@ func importFromDevice5(t *testing.T, paired []*remote_device_svc.DeviceView, lis
 	t.Helper()
 	m := withMocks(t, testCwd)
 	claudeAgentAndBackend(m)
-	installSource(t, &fakeSource{backend: agent_backend_entity.TypeClaudeCode, transcript: twoTurnTranscript()})
+	installSource(t, &fakeSource{backend: engine_profile_entity.TypeClaudeCode, transcript: twoTurnTranscript()})
 	// 远端设备的读取器由 sources 解析器给出:这里只关心落库的设备,读取器仍用 fake。
 	m.svc.sources = func(context.Context, int64) ([]transcriptimport.Source, error) {
 		return transcriptimport.Sources(), nil
@@ -556,7 +556,7 @@ func TestImport_GivenTheDeviceCannotBeResolved_ThenNothingIsWritten(t *testing.T
 func TestImport_GivenALocalTranscript_ThenNoDeviceIsLookedUpOrSaved(t *testing.T) {
 	m := withMocks(t, testCwd)
 	claudeAgentAndBackend(m)
-	installSource(t, &fakeSource{backend: agent_backend_entity.TypeClaudeCode, transcript: twoTurnTranscript()})
+	installSource(t, &fakeSource{backend: engine_profile_entity.TypeClaudeCode, transcript: twoTurnTranscript()})
 	prev := remote_device_svc.Default()
 	remote_device_svc.SetDefault(mock_remote_device_svc.NewMockRemoteDeviceSvc(gomock.NewController(t)))
 	t.Cleanup(func() { remote_device_svc.SetDefault(prev) })
@@ -587,7 +587,7 @@ func TestImport_AdoptsPickedCwd(t *testing.T) {
 	m := withMocks(t, "/picked/dir") // 转录记的那个目录已经没了,新选的这个在
 	claudeAgentAndBackend(m)
 	installSource(t, &fakeSource{
-		backend:    agent_backend_entity.TypeClaudeCode,
+		backend:    engine_profile_entity.TypeClaudeCode,
 		transcript: twoTurnTranscript(),
 	})
 
@@ -622,7 +622,7 @@ func TestImport_PickedCwdNeverResumes(t *testing.T) {
 	m := withMocks(t, testCwd, "/picked/dir") // 两个目录都在
 	claudeAgentAndBackend(m)
 	installSource(t, &fakeSource{
-		backend:    agent_backend_entity.TypeClaudeCode,
+		backend:    engine_profile_entity.TypeClaudeCode,
 		transcript: twoTurnTranscript(),
 	})
 

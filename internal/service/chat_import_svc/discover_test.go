@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 )
 
@@ -25,22 +25,22 @@ func TestListCandidates_OneBackendFailureDoesNotSuppressOthers(t *testing.T) {
 	older := time.Date(2026, 4, 1, 8, 0, 0, 0, time.UTC)
 	newer := time.Date(2026, 4, 2, 8, 0, 0, 0, time.UTC)
 	installSource(t, &fakeSource{
-		backend: agent_backend_entity.TypeClaudeCode,
+		backend: engine_profile_entity.TypeClaudeCode,
 		candidates: []transcriptimport.Candidate{
 			{
-				Backend: agent_backend_entity.TypeClaudeCode, ProviderSessionID: "c-old",
+				Backend: engine_profile_entity.TypeClaudeCode, ProviderSessionID: "c-old",
 				Title: "老的", Cwd: testCwd, StartedAt: older, EndedAt: older,
 				Turns: 4, Origin: transcriptimport.OriginTerminal, Locator: "loc-old",
 			},
 			{
-				Backend: agent_backend_entity.TypeClaudeCode, ProviderSessionID: "c-new",
+				Backend: engine_profile_entity.TypeClaudeCode, ProviderSessionID: "c-new",
 				Title: "新的", Cwd: testCwd, StartedAt: newer, EndedAt: newer,
 				Turns: 9, Origin: transcriptimport.OriginAgentre, Locator: "loc-new",
 			},
 		},
 	})
 	broken := installSource(t, &fakeSource{
-		backend: agent_backend_entity.TypeCodex,
+		backend: engine_profile_entity.TypeCodex,
 		scanErr: errBoom,
 	})
 
@@ -48,7 +48,7 @@ func TestListCandidates_OneBackendFailureDoesNotSuppressOthers(t *testing.T) {
 		Return(map[string]int64{"c-new": 77}, nil)
 
 	got, err := m.svc.ListCandidates(context.Background(), &ListCandidatesRequest{
-		Backends:  []string{string(agent_backend_entity.TypeClaudeCode), string(agent_backend_entity.TypeCodex)},
+		Backends:  []string{string(engine_profile_entity.TypeClaudeCode), string(engine_profile_entity.TypeCodex)},
 		CwdPrefix: "/tmp",
 		Since:     older.UnixMilli(),
 	})
@@ -65,7 +65,7 @@ func TestListCandidates_OneBackendFailureDoesNotSuppressOthers(t *testing.T) {
 	assert.Equal(t, 9, got.Candidates[0].Turns)
 
 	require.Len(t, got.Issues, 1)
-	assert.Equal(t, string(agent_backend_entity.TypeCodex), got.Issues[0].Backend)
+	assert.Equal(t, string(engine_profile_entity.TypeCodex), got.Issues[0].Backend)
 	assert.Contains(t, got.Issues[0].Reason, "boom")
 
 	// 过滤条件原样交给各后端的 Scan —— 扫描只读元信息,过滤在读取器那一侧完成。

@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -152,43 +152,43 @@ func TestValidateTurnBackend_GivenRequirementsThatAreNotProviderAvailability(t *
 	}
 
 	svc := &chatSvc{gateway: newRecordingGateway()}
-	_, err := svc.validateTurnBackend(ctx, &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type:           string(agent_backend_entity.TypeAntigravity),
+	_, err := svc.validateTurnBackend(ctx, &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeAntigravity),
 			LLMProviderKey: "gem",
 		},
 	})
 	require.NoError(t, err)
 
-	_, err = svc.validateTurnBackend(ctx, &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type:           string(agent_backend_entity.TypeAntigravity),
+	_, err = svc.validateTurnBackend(ctx, &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeAntigravity),
 			LLMProviderKey: "anth",
 		},
 	})
 	requireCode(t, err, code.ChatAgentNotChattable)
 
-	unbound := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypeAntigravity),
+	unbound := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeAntigravity),
 		},
 	}
 	_, err = svc.validateTurnBackend(ctx, unbound)
 	requireCode(t, err, code.ChatAgentNotChattable)
 
 	svc.gateway = newStoppedGateway()
-	_, err = svc.validateTurnBackend(ctx, &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+	_, err = svc.validateTurnBackend(ctx, &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey: "anth",
 		},
 	})
 	requireCode(t, err, code.ChatBackendGatewayUnavailable)
 
 	// 远端设备不需要本机网关。
-	_, err = svc.validateTurnBackend(ctx, &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+	_, err = svc.validateTurnBackend(ctx, &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey: "anth",
 		},
 		DeviceFingerprint: testDeviceFingerprint(97),
@@ -196,9 +196,9 @@ func TestValidateTurnBackend_GivenRequirementsThatAreNotProviderAvailability(t *
 	require.NoError(t, err)
 
 	// Hermes 不能派到远端的运行要求也还在。
-	_, err = svc.validateTurnBackend(ctx, &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypeHermes),
+	_, err = svc.validateTurnBackend(ctx, &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeHermes),
 		},
 		DeviceFingerprint: testDeviceFingerprint(97),
 	})
@@ -231,9 +231,9 @@ func TestRemoteTurn_GivenAPairedAgentredWithNoProvidersOfItsOwn_ThenTheDesktopLe
 	llm_provider_repo.RegisterLLMProvider(providers)
 	t.Cleanup(func() { llm_provider_repo.RegisterLLMProvider(prevProviders) })
 
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey: "pk-desk",
 		},
 		DeviceFingerprint: testDeviceFingerprint(97),

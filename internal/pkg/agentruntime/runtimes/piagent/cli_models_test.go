@@ -9,16 +9,16 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	pkgpiagent "github.com/agentre-hub/agentre/pkg/piagent"
 )
 
 func TestQueryCLIModels(t *testing.T) {
 	Convey("Given a pi software backend with a supplier binding and custom environment", t, func() {
-		backend := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:           string(agent_backend_entity.TypePiAgent),
+		backend := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:           string(engine_profile_entity.TypePiAgent),
 				DefaultModel:   "zhipu/glm-5.3",
 				LLMProviderKey: "ignored-provider",
 				EnvJSON:        `{"PI_CODING_AGENT_DIR":"/tmp/pi-home"}`,
@@ -74,9 +74,9 @@ func TestQueryCLIModels(t *testing.T) {
 		}
 
 		got, err := r.QueryCLIModels(context.Background(), agentruntime.CLIModelQueryRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type: string(agent_backend_entity.TypePiAgent),
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypePiAgent),
 				},
 			},
 		})
@@ -96,9 +96,9 @@ func TestQueryCLIModels(t *testing.T) {
 		}
 
 		_, err := r.QueryCLIModels(context.Background(), agentruntime.CLIModelQueryRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type: string(agent_backend_entity.TypePiAgent),
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypePiAgent),
 				},
 			},
 		})
@@ -122,9 +122,9 @@ func TestQueryCLIModels(t *testing.T) {
 		}
 
 		_, err := r.QueryCLIModels(context.Background(), agentruntime.CLIModelQueryRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type: string(agent_backend_entity.TypePiAgent),
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypePiAgent),
 				},
 			},
 		})

@@ -13,11 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/app_setting_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -47,18 +47,18 @@ func TestMemoryTier(t *testing.T) {
 	cases := []struct {
 		name    string
 		caps    capability.Capabilities
-		backend agent_backend_entity.BackendType
+		backend engine_profile_entity.BackendType
 		want    MemoryLevel
 	}{
-		{"Claude Code 声明了记忆能力 → 完整", withMemory, agent_backend_entity.TypeClaudeCode, MemoryLevelFull},
-		{"Codex 声明了记忆能力 → 完整", withMemory, agent_backend_entity.TypeCodex, MemoryLevelFull},
-		{"Pi 声明了记忆能力 → 完整", withMemory, agent_backend_entity.TypePiAgent, MemoryLevelFull},
-		{"远程设备太旧、没报记忆能力的 Claude Code → 不带", without, agent_backend_entity.TypeClaudeCode, MemoryLevelNone},
-		{"远程能力还没拉到(空集)的 Codex → 不带", capability.Capabilities{}, agent_backend_entity.TypeCodex, MemoryLevelNone},
-		{"内置后端 → 只带摘要", without, agent_backend_entity.TypeBuiltin, MemoryLevelSummaries},
-		{"acp → 不带", without, agent_backend_entity.TypeACP, MemoryLevelNone},
-		{"openclaw → 不带", without, agent_backend_entity.TypeOpenClaw, MemoryLevelNone},
-		{"hermes → 不带", without, agent_backend_entity.TypeHermes, MemoryLevelNone},
+		{"Claude Code 声明了记忆能力 → 完整", withMemory, engine_profile_entity.TypeClaudeCode, MemoryLevelFull},
+		{"Codex 声明了记忆能力 → 完整", withMemory, engine_profile_entity.TypeCodex, MemoryLevelFull},
+		{"Pi 声明了记忆能力 → 完整", withMemory, engine_profile_entity.TypePiAgent, MemoryLevelFull},
+		{"远程设备太旧、没报记忆能力的 Claude Code → 不带", without, engine_profile_entity.TypeClaudeCode, MemoryLevelNone},
+		{"远程能力还没拉到(空集)的 Codex → 不带", capability.Capabilities{}, engine_profile_entity.TypeCodex, MemoryLevelNone},
+		{"内置后端 → 只带摘要", without, engine_profile_entity.TypeBuiltin, MemoryLevelSummaries},
+		{"acp → 不带", without, engine_profile_entity.TypeACP, MemoryLevelNone},
+		{"openclaw → 不带", without, engine_profile_entity.TypeOpenClaw, MemoryLevelNone},
+		{"hermes → 不带", without, engine_profile_entity.TypeHermes, MemoryLevelNone},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -368,12 +368,12 @@ func newMemoryTurnEnv(t *testing.T) *memoryTurnEnv {
 }
 
 // local 让 backendType 在本机执行,runtime 的能力集为 caps。
-func (env *memoryTurnEnv) local(bt agent_backend_entity.BackendType, caps capability.Capabilities) *agent_backend_entity.AgentBackend {
+func (env *memoryTurnEnv) local(bt engine_profile_entity.BackendType, caps capability.Capabilities) *engine_profile_entity.Backend {
 	env.t.Helper()
 	installPairedDevice(env.t, env.ctrl, 7)
 	env.t.Cleanup(agentruntime.SwapRuntimeForTest(bt, memoryRuntime{caps: caps}))
-	return &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	return &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:   12,
 			Type: string(bt),
 		},
@@ -383,7 +383,7 @@ func (env *memoryTurnEnv) local(bt agent_backend_entity.BackendType, caps capabi
 
 // remote 让 Claude Code 在 7 号配对设备上执行;那台设备上报的能力集为 caps
 // (经 runtime.capabilities 的真实预取路径)。
-func (env *memoryTurnEnv) remote(caps capability.Capabilities) *agent_backend_entity.AgentBackend {
+func (env *memoryTurnEnv) remote(caps capability.Capabilities) *engine_profile_entity.Backend {
 	env.t.Helper()
 	rec := newRecordingDaemonClient()
 	rec.expect(wire.MethodCapabilities, func(_, result any) error {
@@ -398,10 +398,10 @@ func (env *memoryTurnEnv) remote(caps capability.Capabilities) *agent_backend_en
 	lease.EXPECT().Release().AnyTimes()
 	env.svc.setConnPoolForTest(pool)
 	installPairedDevice(env.t, env.ctrl, 7)
-	return &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	return &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:   12,
-			Type: string(agent_backend_entity.TypeClaudeCode),
+			Type: string(engine_profile_entity.TypeClaudeCode),
 		},
 		DeviceFingerprint: testDeviceFingerprint(7),
 	}
@@ -418,7 +418,7 @@ func (env *memoryTurnEnv) reload(sess *chat_entity.Session) *chat_entity.Session
 	return &cp
 }
 
-func (env *memoryTurnEnv) turn(sess *chat_entity.Session, a *agent_entity.Agent, be *agent_backend_entity.AgentBackend, forkAnchor string) (agentruntime.RunRequest, error) {
+func (env *memoryTurnEnv) turn(sess *chat_entity.Session, a *agent_entity.Agent, be *engine_profile_entity.Backend, forkAnchor string) (agentruntime.RunRequest, error) {
 	env.t.Helper()
 	userMsg := &chat_entity.Message{ID: 900 + int64(env.saveHits), SessionID: sess.ID, Role: "user"}
 	assistantMsg := &chat_entity.Message{ID: 1900 + int64(env.saveHits), SessionID: sess.ID, Role: "assistant"}
@@ -455,7 +455,7 @@ const memoryAgentPrompt = "你是后端工程师。\n先读代码再动手。"
 
 func TestBuildRunRequest_MemorySnapshot_FullTierFollowsAgentPrompt(t *testing.T) {
 	env := newMemoryTurnEnv(t)
-	be := env.local(agent_backend_entity.TypeClaudeCode, fullMemoryCaps)
+	be := env.local(engine_profile_entity.TypeClaudeCode, fullMemoryCaps)
 	sess := &chat_entity.Session{ID: 301, AgentID: 7, ProjectID: 40}
 
 	req, err := env.turn(sess, memoryAgent(7, true), be, "")
@@ -474,7 +474,7 @@ func TestBuildRunRequest_MemorySnapshot_FullTierFollowsAgentPrompt(t *testing.T)
 
 func TestBuildRunRequest_MemorySnapshot_FrozenAcrossTurns(t *testing.T) {
 	env := newMemoryTurnEnv(t)
-	be := env.local(agent_backend_entity.TypeClaudeCode, fullMemoryCaps)
+	be := env.local(engine_profile_entity.TypeClaudeCode, fullMemoryCaps)
 	a := memoryAgent(7, true)
 	sess := &chat_entity.Session{ID: 302, AgentID: 7}
 
@@ -506,7 +506,7 @@ func TestBuildRunRequest_MemorySnapshot_FrozenAcrossTurns(t *testing.T) {
 
 func TestBuildRunRequest_MemorySnapshot_StaleCopyUsesStoredSnapshot(t *testing.T) {
 	env := newMemoryTurnEnv(t)
-	be := env.local(agent_backend_entity.TypeClaudeCode, fullMemoryCaps)
+	be := env.local(engine_profile_entity.TypeClaudeCode, fullMemoryCaps)
 	a := memoryAgent(7, true)
 	sess := &chat_entity.Session{ID: 303, AgentID: 7}
 	stale := *sess // 首个回合之前读出、手里还没有快照的另一份实体
@@ -525,7 +525,7 @@ func TestBuildRunRequest_MemorySnapshot_StaleCopyUsesStoredSnapshot(t *testing.T
 func TestBuildRunRequest_MemorySnapshot_CarriesNothing(t *testing.T) {
 	t.Run("Given the agent's memory toggle is off, When the first turn runs, Then neither entries nor fixed lines are carried and that is frozen", func(t *testing.T) {
 		env := newMemoryTurnEnv(t)
-		be := env.local(agent_backend_entity.TypeClaudeCode, fullMemoryCaps)
+		be := env.local(engine_profile_entity.TypeClaudeCode, fullMemoryCaps)
 		sess := &chat_entity.Session{ID: 311, AgentID: 7}
 
 		req, err := env.turn(sess, memoryAgent(7, false), be, "")
@@ -544,7 +544,7 @@ func TestBuildRunRequest_MemorySnapshot_CarriesNothing(t *testing.T) {
 
 	t.Run("Given a session whose snapshot was taken while it had no memory, When it runs a turn, Then it carries nothing and nothing is re-taken", func(t *testing.T) {
 		env := newMemoryTurnEnv(t)
-		be := env.local(agent_backend_entity.TypeClaudeCode, fullMemoryCaps)
+		be := env.local(engine_profile_entity.TypeClaudeCode, fullMemoryCaps)
 		// 取快照那一刻开关是关的：已取过、空快照。
 		sess := &chat_entity.Session{ID: 312, AgentID: 7, MemorySnapshotTaken: true}
 
@@ -557,7 +557,7 @@ func TestBuildRunRequest_MemorySnapshot_CarriesNothing(t *testing.T) {
 
 	t.Run("Given a backend that does not read the prompt (acp), When the first turn runs, Then nothing is carried", func(t *testing.T) {
 		env := newMemoryTurnEnv(t)
-		be := env.local(agent_backend_entity.TypeACP, capability.Capabilities{})
+		be := env.local(engine_profile_entity.TypeACP, capability.Capabilities{})
 		sess := &chat_entity.Session{ID: 313, AgentID: 7}
 
 		req, err := env.turn(sess, memoryAgent(7, true), be, "")
@@ -581,7 +581,7 @@ func TestBuildRunRequest_MemorySnapshot_CarriesNothing(t *testing.T) {
 func TestBuildRunRequest_MemorySnapshot_RemoteWithCapabilityMatchesLocal(t *testing.T) {
 	localEnv := newMemoryTurnEnv(t)
 	localReq, err := localEnv.turn(&chat_entity.Session{ID: 321, AgentID: 7}, memoryAgent(7, true),
-		localEnv.local(agent_backend_entity.TypeClaudeCode, fullMemoryCaps), "")
+		localEnv.local(engine_profile_entity.TypeClaudeCode, fullMemoryCaps), "")
 	require.NoError(t, err)
 
 	remoteEnv := newMemoryTurnEnv(t)
@@ -616,17 +616,17 @@ func TestBuildRunRequest_MemorySnapshot_RemoteDeviceWithTwoBackendsUsesThisTurns
 	lease.EXPECT().Release().AnyTimes()
 	env.svc.setConnPoolForTest(pool)
 	installPairedDevice(env.t, env.ctrl, 7)
-	acp := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	acp := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:   13,
-			Type: string(agent_backend_entity.TypeACP),
+			Type: string(engine_profile_entity.TypeACP),
 		},
 		DeviceFingerprint: testDeviceFingerprint(7),
 	}
-	cc := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	cc := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:   12,
-			Type: string(agent_backend_entity.TypeClaudeCode),
+			Type: string(engine_profile_entity.TypeClaudeCode),
 		},
 		DeviceFingerprint: testDeviceFingerprint(7),
 	}
@@ -643,7 +643,7 @@ func TestBuildRunRequest_MemorySnapshot_RemoteDeviceWithTwoBackendsUsesThisTurns
 
 func TestBuildRunRequest_MemorySnapshot_BuiltinCarriesSummariesOnly(t *testing.T) {
 	env := newMemoryTurnEnv(t)
-	be := env.local(agent_backend_entity.TypeBuiltin, capability.Capabilities{})
+	be := env.local(engine_profile_entity.TypeBuiltin, capability.Capabilities{})
 	sess := &chat_entity.Session{ID: 331, AgentID: 7}
 
 	req, err := env.turn(sess, memoryAgent(7, true), be, "")
@@ -656,7 +656,7 @@ func TestBuildRunRequest_MemorySnapshot_BuiltinCarriesSummariesOnly(t *testing.T
 
 func TestBuildRunRequest_MemorySnapshot_SubagentTakesItsOwnSnapshot(t *testing.T) {
 	env := newMemoryTurnEnv(t)
-	be := env.local(agent_backend_entity.TypeClaudeCode, fullMemoryCaps)
+	be := env.local(engine_profile_entity.TypeClaudeCode, fullMemoryCaps)
 
 	parent := &chat_entity.Session{ID: 341, AgentID: 7, ProjectID: 40}
 	_, err := env.turn(parent, memoryAgent(7, true), be, "")
@@ -675,7 +675,7 @@ func TestBuildRunRequest_MemorySnapshot_SubagentTakesItsOwnSnapshot(t *testing.T
 func TestBuildRunRequest_MemorySnapshot_FixedLinesFollowUILanguage(t *testing.T) {
 	env := newMemoryTurnEnv(t)
 	env.settings[app_setting_entity.KeyUILanguage] = app_setting_entity.UILanguageEn
-	be := env.local(agent_backend_entity.TypeCodex, fullMemoryCaps)
+	be := env.local(engine_profile_entity.TypeCodex, fullMemoryCaps)
 
 	req, err := env.turn(&chat_entity.Session{ID: 351, AgentID: 7}, memoryAgent(7, true), be, "")
 	require.NoError(t, err)
@@ -687,7 +687,7 @@ func TestBuildRunRequest_MemorySnapshot_FixedLinesFollowUILanguage(t *testing.T)
 
 func TestBuildRunRequest_MemorySnapshot_ReadFailureFailsTheTurn(t *testing.T) {
 	env := newMemoryTurnEnv(t)
-	be := env.local(agent_backend_entity.TypeClaudeCode, fullMemoryCaps)
+	be := env.local(engine_profile_entity.TypeClaudeCode, fullMemoryCaps)
 	env.memory.visible = func(int64, int64) (*memory_svc.VisibleMemory, error) { return nil, errors.New("db locked") }
 
 	_, err := env.turn(&chat_entity.Session{ID: 361, AgentID: 7}, memoryAgent(7, true), be, "")
@@ -700,7 +700,7 @@ func TestBuildRunRequest_NativeAutoMemoryFlagIsLocalOnly(t *testing.T) {
 		env := newMemoryTurnEnv(t)
 		env.settings[app_setting_entity.KeyClaudeNativeMemory] = "false"
 		req, err := env.turn(&chat_entity.Session{ID: 371, AgentID: 7}, memoryAgent(7, true),
-			env.local(agent_backend_entity.TypeClaudeCode, fullMemoryCaps), "")
+			env.local(engine_profile_entity.TypeClaudeCode, fullMemoryCaps), "")
 		require.NoError(t, err)
 		assert.True(t, req.DisableNativeAutoMemory)
 	})
@@ -708,7 +708,7 @@ func TestBuildRunRequest_NativeAutoMemoryFlagIsLocalOnly(t *testing.T) {
 	t.Run("Given native memory is kept (default), When a local turn starts, Then it is left alone", func(t *testing.T) {
 		env := newMemoryTurnEnv(t)
 		req, err := env.turn(&chat_entity.Session{ID: 372, AgentID: 7}, memoryAgent(7, true),
-			env.local(agent_backend_entity.TypeClaudeCode, fullMemoryCaps), "")
+			env.local(engine_profile_entity.TypeClaudeCode, fullMemoryCaps), "")
 		require.NoError(t, err)
 		assert.False(t, req.DisableNativeAutoMemory)
 	})

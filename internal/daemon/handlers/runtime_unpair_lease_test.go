@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/relaypeer"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -38,9 +38,9 @@ func TestRuntime_SessionLeases_GivenTheAttachingDesktopIsUnpaired_ThenItsKeyIsNo
 	go client.Serve(ctx)
 
 	_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RUN), &agentrewire.RuntimeRunRequest{
-		EngineProfile: engineProfileProto(t, agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		EngineProfile: engineProfileProto(t, engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 			},
 		}),
 		ConversationId: convID(406),

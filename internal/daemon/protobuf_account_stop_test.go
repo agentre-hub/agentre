@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
@@ -101,7 +101,7 @@ type stopRig struct {
 func newStopRig(t *testing.T) *stopRig {
 	t.Helper()
 	rt := newInterruptRT()
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 	rig := newScopeRig(t, cliIntrospection())
 	return &stopRig{scopeRig: rig, rt: rt, client: accountClientOn(rig.daemon, "cli-credential", stopServer{}, emptyCatalog{})}
 }

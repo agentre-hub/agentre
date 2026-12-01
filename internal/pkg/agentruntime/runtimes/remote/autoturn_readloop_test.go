@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -128,8 +128,8 @@ func TestPrepareRun_SlowConsumerKeepsItsTurnAndLosesNoEvents(t *testing.T) {
 		})
 
 	events, runResult, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				Type: "claudecode",
 				ID:   1,
 				Name: "x",

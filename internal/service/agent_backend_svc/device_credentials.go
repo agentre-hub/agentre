@@ -11,13 +11,13 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/devicefacts"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/hermes"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -164,13 +164,13 @@ func (s *agentBackendSvc) BackendCredentialStatus(
 		BackendType: strings.TrimSpace(req.Type),
 		SyncId:      strings.TrimSpace(req.SyncID),
 	}
-	switch agent_backend_entity.BackendType(request.BackendType) {
-	case agent_backend_entity.TypeOpenClaw:
+	switch engine_profile_entity.BackendType(request.BackendType) {
+	case engine_profile_entity.TypeOpenClaw:
 		if request.SyncId == "" {
 			return nil, i18n.NewError(ctx, code.InvalidParameter)
 		}
-	case agent_backend_entity.TypeHermes:
-		base, err := agent_backend_entity.NormalizeHermesURL(req.HermesURL)
+	case engine_profile_entity.TypeHermes:
+		base, err := engine_profile_entity.NormalizeHermesURL(req.HermesURL)
 		if err != nil {
 			return nil, i18n.NewError(ctx, code.InvalidParameter)
 		}
@@ -223,7 +223,7 @@ func (s *agentBackendSvc) writeLocalOpenClawToken(account, token string, clearTo
 
 // testOnBoundDevice 请绑定设备按它自己的凭据连一次,把结果折回桌面端既有的形状。
 func (s *agentBackendSvc) testOnBoundDevice(
-	ctx context.Context, deviceID int64, backend *agent_backend_entity.AgentBackend, transientToken string,
+	ctx context.Context, deviceID int64, backend *engine_profile_entity.Backend, transientToken string,
 ) *TestBackendResponse {
 	response, err := s.credentials().TestConnection(ctx, deviceID, &agentrewire.BackendConnectionTestRequest{
 		BackendType:          backend.Type,
@@ -299,15 +299,15 @@ func invalidCredentialParams(message string) error {
 func (p *LocalBackendCredentials) Status(
 	ctx context.Context, request *agentrewire.BackendCredentialStatusRequest,
 ) (*agentrewire.BackendCredentialStatusResponse, error) {
-	switch agent_backend_entity.BackendType(request.GetBackendType()) {
-	case agent_backend_entity.TypeOpenClaw:
+	switch engine_profile_entity.BackendType(request.GetBackendType()) {
+	case engine_profile_entity.TypeOpenClaw:
 		account := backendcred.OpenClawTokenAccount(request.GetSyncId())
 		if account == "" {
 			return nil, invalidCredentialParams("sync id required")
 		}
 		return &agentrewire.BackendCredentialStatusResponse{OpenclawTokenSaved: p.svc.hasSecret(account)}, nil
-	case agent_backend_entity.TypeHermes:
-		base, err := agent_backend_entity.NormalizeHermesURL(request.GetHermesUrl())
+	case engine_profile_entity.TypeHermes:
+		base, err := engine_profile_entity.NormalizeHermesURL(request.GetHermesUrl())
 		if err != nil {
 			return nil, invalidCredentialParams("invalid hermes url")
 		}
@@ -355,7 +355,7 @@ func (p *LocalBackendCredentials) SetOpenClawToken(
 func (p *LocalBackendCredentials) HermesAuthProviders(
 	ctx context.Context, request *agentrewire.HermesAuthProvidersRequest,
 ) (*agentrewire.HermesAuthProvidersResponse, error) {
-	base, err := agent_backend_entity.NormalizeHermesURL(request.GetHermesUrl())
+	base, err := engine_profile_entity.NormalizeHermesURL(request.GetHermesUrl())
 	if err != nil {
 		return nil, invalidCredentialParams("invalid hermes url")
 	}
@@ -381,7 +381,7 @@ func (p *LocalBackendCredentials) HermesAuthProviders(
 func (p *LocalBackendCredentials) HermesLogin(
 	ctx context.Context, request *agentrewire.HermesLoginRequest,
 ) (*agentrewire.HermesLoginResponse, error) {
-	base, err := agent_backend_entity.NormalizeHermesURL(request.GetHermesUrl())
+	base, err := engine_profile_entity.NormalizeHermesURL(request.GetHermesUrl())
 	if err != nil {
 		return nil, invalidCredentialParams("invalid hermes url")
 	}
@@ -404,7 +404,7 @@ func (p *LocalBackendCredentials) HermesLogin(
 func (p *LocalBackendCredentials) HermesLogout(
 	ctx context.Context, request *agentrewire.HermesLogoutRequest,
 ) (*agentrewire.HermesLogoutResponse, error) {
-	base, err := agent_backend_entity.NormalizeHermesURL(request.GetHermesUrl())
+	base, err := engine_profile_entity.NormalizeHermesURL(request.GetHermesUrl())
 	if err != nil {
 		return nil, invalidCredentialParams("invalid hermes url")
 	}
@@ -420,10 +420,10 @@ func (p *LocalBackendCredentials) HermesLogout(
 func (p *LocalBackendCredentials) TestConnection(
 	ctx context.Context, request *agentrewire.BackendConnectionTestRequest,
 ) (*agentrewire.BackendConnectionTestResponse, error) {
-	switch agent_backend_entity.BackendType(request.GetBackendType()) {
-	case agent_backend_entity.TypeHermes:
+	switch engine_profile_entity.BackendType(request.GetBackendType()) {
+	case engine_profile_entity.TypeHermes:
 		return p.testHermes(ctx, request)
-	case agent_backend_entity.TypeOpenClaw:
+	case engine_profile_entity.TypeOpenClaw:
 		return p.testOpenClaw(ctx, request)
 	default:
 		return nil, invalidCredentialParams("backend type must be openclaw or hermes")
@@ -433,7 +433,7 @@ func (p *LocalBackendCredentials) TestConnection(
 func (p *LocalBackendCredentials) testHermes(
 	ctx context.Context, request *agentrewire.BackendConnectionTestRequest,
 ) (*agentrewire.BackendConnectionTestResponse, error) {
-	base, err := agent_backend_entity.NormalizeHermesURL(request.GetHermesUrl())
+	base, err := engine_profile_entity.NormalizeHermesURL(request.GetHermesUrl())
 	if err != nil {
 		return nil, invalidCredentialParams("invalid hermes url")
 	}
@@ -444,7 +444,7 @@ func (p *LocalBackendCredentials) testHermes(
 		URL: base, AuthProvider: request.GetHermesAuthProvider(), Credentials: p.svc.credentialStore(),
 	})
 	latency := time.Since(start).Milliseconds()
-	devicefacts.DefaultConnections().Record(string(agent_backend_entity.TypeHermes), base, err == nil)
+	devicefacts.DefaultConnections().Record(string(engine_profile_entity.TypeHermes), base, err == nil)
 	if err != nil {
 		response := &agentrewire.BackendConnectionTestResponse{LatencyMs: latency}
 		if _, resultCode, ok := hermesAuthCode(err); ok {
@@ -460,18 +460,18 @@ func (p *LocalBackendCredentials) testHermes(
 func (p *LocalBackendCredentials) testOpenClaw(
 	ctx context.Context, request *agentrewire.BackendConnectionTestRequest,
 ) (*agentrewire.BackendConnectionTestResponse, error) {
-	gatewayURL, err := agent_backend_entity.NormalizeOpenClawGatewayURL(request.GetOpenclawGatewayUrl())
+	gatewayURL, err := engine_profile_entity.NormalizeOpenClawGatewayURL(request.GetOpenclawGatewayUrl())
 	if err != nil {
 		return &agentrewire.BackendConnectionTestResponse{Code: backendcred.OpenClawURLCode(err)}, nil
 	}
-	backend := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	backend := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			SyncMeta:             syncmeta_entity.SyncMeta{SyncID: request.GetSyncId()},
-			Type:                 string(agent_backend_entity.TypeOpenClaw),
+			Type:                 string(engine_profile_entity.TypeOpenClaw),
 			OpenClawGatewayURL:   gatewayURL,
 			OpenClawAgentID:      request.GetOpenclawAgentId(),
 			OpenClawDefaultModel: request.GetOpenclawDefaultModel(),
-			OpenClawSessionMode:  agent_backend_entity.OpenClawSessionPerAgentRESession,
+			OpenClawSessionMode:  engine_profile_entity.OpenClawSessionPerAgentRESession,
 		},
 	}
 	result, err := p.svc.testOpenClaw(ctx, &TestBackendRequest{}, backend, request.GetOpenclawToken())
@@ -521,16 +521,16 @@ func (s *agentBackendSvc) hasSecret(account string) bool {
 // localHermesIdentity 找一份指向这个 serve 的 Hermes 引擎配置,取它的展示身份。桌面端的
 // provider / userId 写在引擎配置上,凭据本身只在 keychain。
 func localHermesIdentity(ctx context.Context, base string) (string, string, bool) {
-	rows, err := agent_backend_repo.EngineProfile().List(ctx)
+	rows, err := engine_profile_repo.EngineProfile().List(ctx)
 	if err != nil {
 		logger.Ctx(ctx).Warn("agent_backend_svc.localHermesIdentity: cannot list engine profiles", zap.Error(err))
 		return "", "", false
 	}
 	for _, row := range rows {
-		if row == nil || agent_backend_entity.BackendType(row.Type) != agent_backend_entity.TypeHermes {
+		if row == nil || engine_profile_entity.BackendType(row.Type) != engine_profile_entity.TypeHermes {
 			continue
 		}
-		if other, err := agent_backend_entity.NormalizeHermesURL(row.HermesURL); err != nil || other != base {
+		if other, err := engine_profile_entity.NormalizeHermesURL(row.HermesURL); err != nil || other != base {
 			continue
 		}
 		if strings.TrimSpace(row.HermesAuthProvider) != "" || strings.TrimSpace(row.HermesUserID) != "" {

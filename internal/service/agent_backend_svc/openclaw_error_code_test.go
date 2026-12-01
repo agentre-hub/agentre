@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/openclawgateway"
 )
 
@@ -54,61 +54,61 @@ func TestOpenClawProbeErrorCode_MapsGatewayAuthFailures(t *testing.T) {
 // 校验类失败过去全塌成 code.InvalidParameter,前端只能拿到后端 i18n 的中文「参数错误」,
 // 既区分不出错在哪个字段,又把中文糊进英文 UI。改成结构化 Code 让前端本地化。
 func TestOpenClawDraftIssue_ReturnsStructuredCodes(t *testing.T) {
-	base := func() *agent_backend_entity.AgentBackend {
-		return &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:                string(agent_backend_entity.TypeOpenClaw),
+	base := func() *engine_profile_entity.Backend {
+		return &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:                string(engine_profile_entity.TypeOpenClaw),
 				Name:                "OpenClaw",
 				OpenClawGatewayURL:  "ws://127.0.0.1:18789",
-				OpenClawSessionMode: agent_backend_entity.OpenClawSessionPerAgentRESession,
+				OpenClawSessionMode: engine_profile_entity.OpenClawSessionPerAgentRESession,
 			},
 		}
 	}
 	cases := []struct {
 		name    string
-		mutate  func(*agent_backend_entity.AgentBackend)
+		mutate  func(*engine_profile_entity.Backend)
 		wantOK  bool
 		wantErr string
 	}{
-		{name: "valid draft", mutate: func(*agent_backend_entity.AgentBackend) {}, wantOK: true},
+		{name: "valid draft", mutate: func(*engine_profile_entity.Backend) {}, wantOK: true},
 		{
 			name:    "name required",
-			mutate:  func(b *agent_backend_entity.AgentBackend) { b.Name = "  " },
+			mutate:  func(b *engine_profile_entity.Backend) { b.Name = "  " },
 			wantErr: "OPENCLAW_NAME_REQUIRED",
 		},
 		{
 			name:    "url required",
-			mutate:  func(b *agent_backend_entity.AgentBackend) { b.OpenClawGatewayURL = "" },
+			mutate:  func(b *engine_profile_entity.Backend) { b.OpenClawGatewayURL = "" },
 			wantErr: "OPENCLAW_URL_REQUIRED",
 		},
 		{
 			name:    "wrong scheme",
-			mutate:  func(b *agent_backend_entity.AgentBackend) { b.OpenClawGatewayURL = "http://127.0.0.1:18789" },
+			mutate:  func(b *engine_profile_entity.Backend) { b.OpenClawGatewayURL = "http://127.0.0.1:18789" },
 			wantErr: "OPENCLAW_URL_SCHEME",
 		},
 		{
 			name:    "plaintext to remote host",
-			mutate:  func(b *agent_backend_entity.AgentBackend) { b.OpenClawGatewayURL = "ws://example.com:18789" },
+			mutate:  func(b *engine_profile_entity.Backend) { b.OpenClawGatewayURL = "ws://example.com:18789" },
 			wantErr: "OPENCLAW_URL_PLAINTEXT_REMOTE",
 		},
 		{
 			name:    "credentials in url",
-			mutate:  func(b *agent_backend_entity.AgentBackend) { b.OpenClawGatewayURL = "ws://user:pass@127.0.0.1:18789" },
+			mutate:  func(b *engine_profile_entity.Backend) { b.OpenClawGatewayURL = "ws://user:pass@127.0.0.1:18789" },
 			wantErr: "OPENCLAW_URL_CREDENTIALS",
 		},
 		{
 			name:    "query in url",
-			mutate:  func(b *agent_backend_entity.AgentBackend) { b.OpenClawGatewayURL = "ws://127.0.0.1:18789/?token=x" },
+			mutate:  func(b *engine_profile_entity.Backend) { b.OpenClawGatewayURL = "ws://127.0.0.1:18789/?token=x" },
 			wantErr: "OPENCLAW_URL_CREDENTIALS",
 		},
 		{
 			name:    "missing host",
-			mutate:  func(b *agent_backend_entity.AgentBackend) { b.OpenClawGatewayURL = "ws://" },
+			mutate:  func(b *engine_profile_entity.Backend) { b.OpenClawGatewayURL = "ws://" },
 			wantErr: "OPENCLAW_URL_HOST",
 		},
 		{
 			name:    "session mode",
-			mutate:  func(b *agent_backend_entity.AgentBackend) { b.OpenClawSessionMode = "per-agent" },
+			mutate:  func(b *engine_profile_entity.Backend) { b.OpenClawSessionMode = "per-agent" },
 			wantErr: "OPENCLAW_SESSION_MODE_INVALID",
 		},
 	}

@@ -16,8 +16,8 @@ import (
 	"go.uber.org/mock/gomock"
 	"go.uber.org/zap/zapcore"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
@@ -145,8 +145,8 @@ func newTurnEndRig(t *testing.T) *turnEndRig {
 	tr := &turnRun{
 		svc:  svc,
 		sess: sess,
-		be: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		be: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				ID:   12,
 				Type: "claudecode",
 			},

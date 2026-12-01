@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 // LaunchCommandTokenPlaceholder 是 gateway token 的字面量占位符，
@@ -21,7 +21,7 @@ const (
 // LaunchCommandSpec 是 BuildLaunchCommand 的入参。
 // Effective 可为 nil（CLI 未绑定 LLM 供应商时不写 BASE_URL / API_KEY）。
 type LaunchCommandSpec struct {
-	Backend *agent_backend_entity.AgentBackend
+	Backend *engine_profile_entity.Backend
 	// Effective 是执行侧解析结果（EffectiveLLMConfig v1 seam）：ProviderKey 用于
 	// env 网关门控，ModelID 决定 --model / -c model。nil = 无供应商（CLI 登录态）。
 	Effective *EffectiveLLMConfig
@@ -53,12 +53,12 @@ func BuildLaunchCommand(spec LaunchCommandSpec) (string, error) {
 			return "", err
 		}
 	}
-	switch agent_backend_entity.BackendType(spec.Backend.Type) {
-	case agent_backend_entity.TypeClaudeCode:
+	switch engine_profile_entity.BackendType(spec.Backend.Type) {
+	case engine_profile_entity.TypeClaudeCode:
 		return buildClaudeCodeShellCommand(spec, cwd)
-	case agent_backend_entity.TypeCodex:
+	case engine_profile_entity.TypeCodex:
 		return buildCodexShellCommand(spec, cwd)
-	case agent_backend_entity.TypePiAgent:
+	case engine_profile_entity.TypePiAgent:
 		return buildPiAgentShellCommand(spec, cwd)
 	default:
 		return "", fmt.Errorf("agentruntime: backend %q has no shell command", spec.Backend.Type)

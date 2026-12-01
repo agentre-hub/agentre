@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/clienv"
 )
@@ -17,10 +17,10 @@ import (
 // agyAuthMethods 是 agy 1.5.16 的 initialize 实测通告的认证方式。
 var agyAuthMethods = []string{"oauth-personal", "oauth-business", "gemini-api-key", "agent-platform"}
 
-func antigravityTestBackend() *agent_backend_entity.AgentBackend {
-	return &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type:    string(agent_backend_entity.TypeAntigravity),
+func antigravityTestBackend() *engine_profile_entity.Backend {
+	return &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:    string(engine_profile_entity.TypeAntigravity),
 			Name:    "antigravity",
 			EnvJSON: "{}",
 		},
@@ -51,9 +51,9 @@ func finishOneTurn(t *testing.T, fa *fakeAgent, events <-chan agentruntime.Event
 
 // 两种 ACP 后端各自登记在自己的类型下:同一个 runtime 实现,两个实例。
 func TestAntigravity_RegisteredUnderItsOwnType(t *testing.T) {
-	agy := agentruntime.RuntimeFor(agent_backend_entity.TypeAntigravity)
+	agy := agentruntime.RuntimeFor(engine_profile_entity.TypeAntigravity)
 	require.NotNil(t, agy, "importing the acp runtime package must register antigravity (desktop chat_svc and agentred both import it)")
-	generic := agentruntime.RuntimeFor(agent_backend_entity.TypeACP)
+	generic := agentruntime.RuntimeFor(engine_profile_entity.TypeACP)
 	require.NotNil(t, generic)
 	assert.NotSame(t, generic, agy, "antigravity must not share the generic acp instance (its launch/env/auth differ)")
 	assert.Equal(t, generic.Capabilities(), agy.Capabilities(), "interrupt / approval / image / context window / resume are the ACP runtime's, unchanged")
@@ -203,9 +203,9 @@ func TestAntigravity_PoolKeyDoesNotCollideWithGenericACP(t *testing.T) {
 	require.NoError(t, err)
 	finishOneTurn(t, fa, events)
 
-	_, ok := pool.Get(agentruntime.SessionPoolKey(agent_backend_entity.TypeACP, 70))
+	_, ok := pool.Get(agentruntime.SessionPoolKey(engine_profile_entity.TypeACP, 70))
 	assert.True(t, ok, "generic acp session must survive the antigravity turn")
-	_, ok = pool.Get(agentruntime.SessionPoolKey(agent_backend_entity.TypeAntigravity, 70))
+	_, ok = pool.Get(agentruntime.SessionPoolKey(engine_profile_entity.TypeAntigravity, 70))
 	assert.True(t, ok)
 	assert.Len(t, fa.launchSpecs(), 2)
 }
@@ -224,9 +224,9 @@ func TestBinaryNotFound_MessageIsChosenByProfile(t *testing.T) {
 	})
 	t.Run("generic acp keeps its wording", func(t *testing.T) {
 		req := agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type:       string(agent_backend_entity.TypeACP),
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:       string(engine_profile_entity.TypeACP),
 					ACPCommand: "/nonexistent/acp-agent",
 					EnvJSON:    "{}",
 				},

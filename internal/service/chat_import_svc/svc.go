@@ -19,7 +19,7 @@ import (
 	"os"
 	"sync"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 )
@@ -119,7 +119,7 @@ func dirExists(path string) bool {
 }
 
 // sourceFor 取某设备上某后端的读取器;没有则返回 nil。
-func (s *chatImportSvc) sourceFor(ctx context.Context, deviceID int64, backend agent_backend_entity.BackendType) (transcriptimport.Source, error) {
+func (s *chatImportSvc) sourceFor(ctx context.Context, deviceID int64, backend engine_profile_entity.BackendType) (transcriptimport.Source, error) {
 	sources, err := s.sources(ctx, deviceID)
 	if err != nil {
 		return nil, err

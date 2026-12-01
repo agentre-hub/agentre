@@ -6,13 +6,13 @@ import (
 	"os"
 	"strings"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentskill"
 	"github.com/agentre-hub/agentre/pkg/piagent"
 )
 
 func init() {
-	agentskill.RegisterDiscoverer(agent_backend_entity.TypePiAgent, Discoverer{})
+	agentskill.RegisterDiscoverer(engine_profile_entity.TypePiAgent, Discoverer{})
 }
 
 type commandLister func(ctx context.Context, binary, cwd string) ([]piagent.Command, error)

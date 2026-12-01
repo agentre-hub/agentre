@@ -12,24 +12,24 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo/mock_department_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo/mock_llm_provider_repo"
 )
 
 type engineProfileMocks struct {
-	profiles  *mock_agent_backend_repo.MockEngineProfileRepo
+	profiles  *mock_engine_profile_repo.MockEngineProfileRepo
 	agents    *mock_agent_repo.MockAgentRepo
 	depts     *mock_department_repo.MockDepartmentRepo
 	providers *mock_llm_provider_repo.MockLLMProviderRepo
@@ -50,13 +50,13 @@ func setupEngineProfileTest(t *testing.T) (context.Context, engineProfileMocks, 
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
 	m := engineProfileMocks{
-		profiles:  mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl),
+		profiles:  mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl),
 		agents:    mock_agent_repo.NewMockAgentRepo(ctrl),
 		depts:     mock_department_repo.NewMockDepartmentRepo(ctrl),
 		providers: mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl),
 		tx:        &recordingTx{},
 	}
-	agent_backend_repo.RegisterEngineProfile(m.profiles)
+	engine_profile_repo.RegisterEngineProfile(m.profiles)
 	agent_repo.RegisterAgent(m.agents)
 	department_repo.RegisterDepartment(m.depts)
 	llm_provider_repo.RegisterLLMProvider(m.providers)
@@ -75,9 +75,9 @@ func requireSvcCode(t *testing.T, err error, want int) {
 	assert.Equal(t, want, httpErr.Code)
 }
 
-func activeProfile(id int64, typ string, isDefault bool) *agent_backend_entity.EngineProfile {
-	return &agent_backend_entity.EngineProfile{
-		ID: id, Type: typ, Name: agent_backend_entity.DefaultEngineProfileName(typ),
+func activeProfile(id int64, typ string, isDefault bool) *engine_profile_entity.EngineProfile {
+	return &engine_profile_entity.EngineProfile{
+		ID: id, Type: typ, Name: engine_profile_entity.DefaultEngineProfileName(typ),
 		EnvJSON: "{}", ModelRoutes: "{}", IsAccountDefault: isDefault, Status: consts.ACTIVE,
 		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "01P"},
 	}
@@ -89,14 +89,14 @@ func TestEngineProfileSvc_Create(t *testing.T) {
 
 		convey.Convey("Given no account default yet When the first profile is created without a name Then it takes the runtime name and becomes the account default", func() {
 			m.profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(nil, nil)
-			var created *agent_backend_entity.EngineProfile
-			m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+			var created *engine_profile_entity.EngineProfile
+			m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 				created = p
 				p.ID = 1
 				return nil
 			})
 
-			resp, err := svc.Create(ctx, &CreateEngineProfileRequest{Type: string(agent_backend_entity.TypeClaudeCode)})
+			resp, err := svc.Create(ctx, &CreateEngineProfileRequest{Type: string(engine_profile_entity.TypeClaudeCode)})
 			require.NoError(t, err)
 			assert.Equal(t, "Claude Code", created.Name)
 			assert.True(t, created.IsAccountDefault)
@@ -106,8 +106,8 @@ func TestEngineProfileSvc_Create(t *testing.T) {
 
 		convey.Convey("Given an account default exists When another profile with the same name is created Then it is allowed and is not the default", func() {
 			m.profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(activeProfile(1, "codex", true), nil)
-			var created *agent_backend_entity.EngineProfile
-			m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+			var created *engine_profile_entity.EngineProfile
+			m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 				created = p
 				return nil
 			})
@@ -137,8 +137,8 @@ func TestEngineProfileSvc_Update(t *testing.T) {
 
 		convey.Convey("Given an existing codex profile When updated Then the settings change but the runtime type and the default mark stay", func() {
 			m.profiles.EXPECT().Find(gomock.Any(), int64(3)).Return(activeProfile(3, "codex", true), nil)
-			var saved *agent_backend_entity.EngineProfile
-			m.profiles.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+			var saved *engine_profile_entity.EngineProfile
+			m.profiles.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 				saved = p
 				return nil
 			})
@@ -253,7 +253,7 @@ func TestEngineProfileSvc_Reads(t *testing.T) {
 		})
 
 		convey.Convey("When listed Then each row carries its direct member count and the default mark", func() {
-			m.profiles.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.EngineProfile{
+			m.profiles.EXPECT().List(gomock.Any()).Return([]*engine_profile_entity.EngineProfile{
 				activeProfile(1, "claudecode", true), activeProfile(2, "codex", false),
 			}, nil)
 			m.agents.EXPECT().CountByEngineProfiles(gomock.Any(), []int64{1, 2}).Return(map[int64]int64{2: 3}, nil)

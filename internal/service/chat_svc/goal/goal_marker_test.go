@@ -7,9 +7,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
@@ -21,16 +21,16 @@ type markerHost struct {
 	runner agentruntime.Runtime
 }
 
-func (h markerHost) SelectRunner(context.Context, *agent_backend_entity.AgentBackend, int64) (agentruntime.Runtime, error) {
+func (h markerHost) SelectRunner(context.Context, *engine_profile_entity.Backend, int64) (agentruntime.Runtime, error) {
 	return h.runner, nil
 }
-func (markerHost) RemoteLeaseFor(context.Context, *agent_backend_entity.AgentBackend) (int64, bool) {
+func (markerHost) RemoteLeaseFor(context.Context, *engine_profile_entity.Backend) (int64, bool) {
 	return 0, false
 }
-func (markerHost) ResolveSessionCwd(context.Context, *chat_entity.Session, *agent_backend_entity.AgentBackend) (string, error) {
+func (markerHost) ResolveSessionCwd(context.Context, *chat_entity.Session, *engine_profile_entity.Backend) (string, error) {
 	return "/tmp/work", nil
 }
-func (markerHost) EffectiveLLM(context.Context, *chat_entity.Session, *agent_backend_entity.AgentBackend, *llm_provider_entity.LLMProvider) (*agentruntime.EffectiveLLMConfig, error) {
+func (markerHost) EffectiveLLM(context.Context, *chat_entity.Session, *engine_profile_entity.Backend, *llm_provider_entity.LLMProvider) (*agentruntime.EffectiveLLMConfig, error) {
 	return nil, nil
 }
 
@@ -50,9 +50,9 @@ func TestControllerForSession_GivenConversationID_ThenGoalRequestCarriesIt(t *te
 	sess := &chat_entity.Session{ID: 5, ConversationID: "conv-goal-1"}
 
 	_, req, release, err := c.controllerForSession(context.Background(), sess,
-		&agent_entity.Agent{ID: 7}, &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeCodex),
+		&agent_entity.Agent{ID: 7}, &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeCodex),
 			},
 		}, nil)
 	require.NoError(t, err)

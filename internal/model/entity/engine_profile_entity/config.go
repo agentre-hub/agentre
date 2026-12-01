@@ -1,4 +1,4 @@
-package agent_backend_entity
+package engine_profile_entity
 
 import (
 	"encoding/json"
@@ -78,7 +78,7 @@ func (p *EngineProfile) SetConfig(cfg syncwire.AgentBackendConfig) {
 }
 
 // MarshalConfig 把独占字段收进 p.ConfigJSON。写库前调用（见
-// agent_backend_repo 的 Create / Update）。
+// engine_profile_repo 的 Create / Update）。
 //
 // 全空时给出 "{}" 而不是 "null"：列是 NOT NULL DEFAULT '{}'，而 "null" 会让下一次
 // UnmarshalConfig 解出一个 nil 配置。
@@ -96,7 +96,7 @@ func (p *EngineProfile) MarshalConfig() error {
 }
 
 // UnmarshalConfig 把 p.ConfigJSON 摊回独占字段。读库后调用（见
-// agent_backend_repo 的 hydrateConfig）；绕过仓储裸读行的路径（同步上行的
+// engine_profile_repo 的 hydrateConfig）；绕过仓储裸读行的路径（同步上行的
 // FindRow）同样要调它，否则拿到的是一排零值。
 //
 // 坏 JSON 报错而不是静默清零：这些格的零值都是**合法取值**（空 sandbox = 走 CLI

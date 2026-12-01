@@ -30,7 +30,7 @@ func IsSelfDevice(deviceID devicefp.Carrier) bool {
 
 // TargetsAnotherMachine reports whether deviceID names a machine that is not this
 // one — the question almost every caller actually has when it reaches for
-// AgentBackend.IsRemote(). IsRemote() only asks "is DeviceID non-empty", and since
+// Backend.IsRemote(). IsRemote() only asks "is DeviceID non-empty", and since
 // R13 canonicalization a local backend carries this desktop's own fingerprint, so
 // IsRemote() alone is true for the local machine too. Every dispatch, discovery and
 // view boundary must therefore ask this instead; asking IsRemote() and forgetting

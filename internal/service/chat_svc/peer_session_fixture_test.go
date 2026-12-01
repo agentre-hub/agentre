@@ -12,12 +12,12 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo/mock_project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
@@ -96,7 +96,7 @@ func (l *fakeFrameSeqLedger) DeleteBySession(_ context.Context, sessionID int64)
 
 type peerSessionTestDeps struct {
 	agent   *mock_agent_repo.MockAgentRepo
-	engine  *mock_agent_backend_repo.MockEngineProfileRepo
+	engine  *mock_engine_profile_repo.MockEngineProfileRepo
 	session *mock_chat_repo.MockSessionRepo
 	message *mock_transcript_repo.MockMessageRepo
 	device  *mock_remote_device_svc.MockRemoteDeviceSvc
@@ -115,7 +115,7 @@ func setupPeerSessionTest(t *testing.T) *peerSessionTestDeps {
 	ctrl := gomock.NewController(t)
 	deps := &peerSessionTestDeps{
 		agent:   mock_agent_repo.NewMockAgentRepo(ctrl),
-		engine:  mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl),
+		engine:  mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl),
 		session: mock_chat_repo.NewMockSessionRepo(ctrl),
 		message: mock_transcript_repo.NewMockMessageRepo(ctrl),
 		device:  mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl),
@@ -123,12 +123,12 @@ func setupPeerSessionTest(t *testing.T) *peerSessionTestDeps {
 		ledger:  &fakeFrameSeqLedger{},
 		svc:     NewChat(NoopEmitter{}).(*chatSvc),
 	}
-	prevAgent, prevProfiles, prevSession, prevMessage, prevDevice := agent_repo.Agent(), agent_backend_repo.EngineProfile(), chat_repo.Session(), transcript_repo.Message(), remote_device_svc.Default()
+	prevAgent, prevProfiles, prevSession, prevMessage, prevDevice := agent_repo.Agent(), engine_profile_repo.EngineProfile(), chat_repo.Session(), transcript_repo.Message(), remote_device_svc.Default()
 	prevProject := project_repo.Project()
 	prevFrameSeq := transcript_repo.FrameSeq()
 	transcript_repo.RegisterFrameSeq(deps.ledger)
 	agent_repo.RegisterAgent(deps.agent)
-	agent_backend_repo.RegisterEngineProfile(deps.engine)
+	engine_profile_repo.RegisterEngineProfile(deps.engine)
 	chat_repo.RegisterSession(deps.session)
 	transcript_repo.RegisterMessage(deps.message)
 	remote_device_svc.SetDefault(deps.device)
@@ -154,7 +154,7 @@ func setupPeerSessionTest(t *testing.T) *peerSessionTestDeps {
 		}).AnyTimes()
 	t.Cleanup(func() {
 		agent_repo.RegisterAgent(prevAgent)
-		agent_backend_repo.RegisterEngineProfile(prevProfiles)
+		engine_profile_repo.RegisterEngineProfile(prevProfiles)
 		chat_repo.RegisterSession(prevSession)
 		transcript_repo.RegisterMessage(prevMessage)
 		remote_device_svc.SetDefault(prevDevice)

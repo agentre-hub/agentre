@@ -1,14 +1,14 @@
-// Package agent_backend_entity 维护引擎配置（EngineProfile，engine_profiles 表）的充血实体，
-// 以及运行时与校验消费的后端视图 AgentBackend。
+// Package engine_profile_entity 维护引擎配置（EngineProfile，engine_profiles 表）的充血实体，
+// 以及运行时与校验消费的后端视图 Backend。
 //
-// AgentBackend 不再是一张表的行：它是一份引擎配置落到某台设备上这一轮执行用的视图
+// Backend 不再是一张表的行：它是一份引擎配置落到某台设备上这一轮执行用的视图
 // （按值嵌入 EngineProfile + 设备 + 那台设备上的 CLI 路径），也是草稿校验 / 探测的载体：
 //   - Type=TypeBuiltin   走 cago github.com/cago-frame/agents/app/coding，绑定一个 LLMProvider；
 //   - Type=TypeClaudeCode  通过 cliagent/claudecode 拉 claude CLI，绑定 anthropic 类型 provider；
 //   - Type=TypeCodex     通过 github.com/agentre-hub/agentre/pkg/codex 拉 codex CLI，绑定 openai-response provider。
 //
 // 不同 type 的字段约束由 BackendKind（kinds.go）分派，Check 不再直接 switch type。
-package agent_backend_entity
+package engine_profile_entity
 
 import (
 	"context"
@@ -58,24 +58,24 @@ const (
 	OpenClawSessionPerAgentRESession = "per-agentre-session"
 )
 
-// AgentBackend 是一份引擎配置在某台设备上执行用的视图（见包注释）：EngineProfile 按值
+// Backend 是一份引擎配置在某台设备上执行用的视图（见包注释）：EngineProfile 按值
 // 嵌入，是设置**唯一的一份**；DeviceFingerprint 是执行设备（空 = 本机），CLIPath 是那台
 // 设备上这种运行时的 CLI 路径覆盖。它不是哪张表的一行，不能拿去读写库（嵌入会把
-// EngineProfile 的 TableName 一起提升上来）。构造它用 NewAgentBackend。
-type AgentBackend struct {
+// EngineProfile 的 TableName 一起提升上来）。构造它用 NewBackend。
+type Backend struct {
 	EngineProfile
 	DeviceFingerprint devicefp.Carrier
 	CLIPath           string
 }
 
-// NewAgentBackend 由一份引擎配置建执行视图：设置整份复制（不逐字段抄），设备是执行的那台
+// NewBackend 由一份引擎配置建执行视图：设置整份复制（不逐字段抄），设备是执行的那台
 // （空 = 本机）。行身份（ID 与账号默认标记）只属于 engine_profiles 的那一行，视图上清零；
 // CLI 路径属于设备设置，由执行入口按（运行时, 设备）另行补上。nil 配置建不出视图。
-func NewAgentBackend(p *EngineProfile, device devicefp.Carrier) *AgentBackend {
+func NewBackend(p *EngineProfile, device devicefp.Carrier) *Backend {
 	if p == nil {
 		return nil
 	}
-	b := &AgentBackend{EngineProfile: *p, DeviceFingerprint: device}
+	b := &Backend{EngineProfile: *p, DeviceFingerprint: device}
 	b.ID = 0
 	b.IsAccountDefault = false
 	return b
@@ -86,7 +86,7 @@ func NewAgentBackend(p *EngineProfile, device devicefp.Carrier) *AgentBackend {
 // EngineProfile 上写一份。
 
 // IsActive 是否处于启用态（未被软删除）。
-func (b *AgentBackend) IsActive() bool {
+func (b *Backend) IsActive() bool {
 	if b == nil {
 		return false
 	}
@@ -94,56 +94,56 @@ func (b *AgentBackend) IsActive() bool {
 }
 
 // IsBuiltin / IsClaudeCode / IsCodex 类型判断；nil receiver 返回 false。
-func (b *AgentBackend) IsBuiltin() bool {
+func (b *Backend) IsBuiltin() bool {
 	if b == nil {
 		return false
 	}
 	return b.EngineProfile.IsBuiltin()
 }
 
-func (b *AgentBackend) IsClaudeCode() bool {
+func (b *Backend) IsClaudeCode() bool {
 	if b == nil {
 		return false
 	}
 	return b.EngineProfile.IsClaudeCode()
 }
 
-func (b *AgentBackend) IsCodex() bool {
+func (b *Backend) IsCodex() bool {
 	if b == nil {
 		return false
 	}
 	return b.EngineProfile.IsCodex()
 }
 
-func (b *AgentBackend) IsPiAgent() bool {
+func (b *Backend) IsPiAgent() bool {
 	if b == nil {
 		return false
 	}
 	return b.EngineProfile.IsPiAgent()
 }
 
-func (b *AgentBackend) IsOpenClaw() bool {
+func (b *Backend) IsOpenClaw() bool {
 	if b == nil {
 		return false
 	}
 	return b.EngineProfile.IsOpenClaw()
 }
 
-func (b *AgentBackend) IsHermes() bool {
+func (b *Backend) IsHermes() bool {
 	if b == nil {
 		return false
 	}
 	return b.EngineProfile.IsHermes()
 }
 
-func (b *AgentBackend) IsACP() bool {
+func (b *Backend) IsACP() bool {
 	if b == nil {
 		return false
 	}
 	return b.EngineProfile.IsACP()
 }
 
-func (b *AgentBackend) IsAntigravity() bool {
+func (b *Backend) IsAntigravity() bool {
 	if b == nil {
 		return false
 	}
@@ -151,13 +151,13 @@ func (b *AgentBackend) IsAntigravity() bool {
 }
 
 // IsLocal DeviceFingerprint 为空时为本地模式；nil receiver 返回 false。
-func (b *AgentBackend) IsLocal() bool { return b != nil && b.DeviceFingerprint == "" }
+func (b *Backend) IsLocal() bool { return b != nil && b.DeviceFingerprint == "" }
 
 // IsRemote DeviceFingerprint 非空即视为"绑了远端意图"，无论字段值是否可解析为整数；nil receiver 返回 false。
-func (b *AgentBackend) IsRemote() bool { return b != nil && b.DeviceFingerprint != "" }
+func (b *Backend) IsRemote() bool { return b != nil && b.DeviceFingerprint != "" }
 
 // Kind 返回当前 backend 对应的 BackendKind；未知类型返 nil。
-func (b *AgentBackend) Kind() BackendKind {
+func (b *Backend) Kind() BackendKind {
 	if b == nil {
 		return nil
 	}
@@ -178,7 +178,7 @@ func (b *AgentBackend) Kind() BackendKind {
 //
 // 只看设置的规则在 EngineProfile.checkSettings 里；这里多出来的是设备相关的 CLI 路径那一条
 // （配置上没有 CLI 路径，所以规则天然只属于视图），以及它的先后位置。
-func (b *AgentBackend) Check(ctx context.Context) error {
+func (b *Backend) Check(ctx context.Context) error {
 	if b == nil {
 		return i18n.NewError(ctx, code.AgentBackendNotFound)
 	}

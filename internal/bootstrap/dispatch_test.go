@@ -6,10 +6,10 @@ import (
 
 	"github.com/cago-frame/cago/pkg/consts"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/internal/service/workspace_fs_svc"
@@ -69,13 +69,13 @@ func TestInitWiresSessionEngineToMemberEffectiveEngine(t *testing.T) {
 	t.Cleanup(runtime.Close)
 	ctx := context.Background()
 
-	profile := &agent_backend_entity.EngineProfile{
-		Type: string(agent_backend_entity.TypeCodex), Name: "Codex", Status: consts.ACTIVE,
+	profile := &engine_profile_entity.EngineProfile{
+		Type: string(engine_profile_entity.TypeCodex), Name: "Codex", Status: consts.ACTIVE,
 	}
-	if err := agent_backend_repo.EngineProfile().Create(ctx, profile); err != nil {
+	if err := engine_profile_repo.EngineProfile().Create(ctx, profile); err != nil {
 		t.Fatalf("create profile: %v", err)
 	}
-	if err := agent_backend_repo.EngineProfile().SetAccountDefault(ctx, profile.ID); err != nil {
+	if err := engine_profile_repo.EngineProfile().SetAccountDefault(ctx, profile.ID); err != nil {
 		t.Fatalf("set account default: %v", err)
 	}
 	member := &agent_entity.Agent{Name: "成员", Status: consts.ACTIVE}

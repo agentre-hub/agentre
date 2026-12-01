@@ -10,8 +10,8 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
@@ -36,7 +36,7 @@ func (s *chatImportSvc) Import(ctx context.Context, req *ImportRequest, onProgre
 	if err != nil {
 		return nil, err
 	}
-	backend := agent_backend_entity.BackendType(req.Backend)
+	backend := engine_profile_entity.BackendType(req.Backend)
 	if err := s.assertAgentMatchesBackend(ctx, agentID, backend); err != nil {
 		return nil, err
 	}
@@ -265,7 +265,7 @@ func (s *chatImportSvc) alreadyImported(ctx context.Context, id int64, meta tran
 }
 
 // assertAgentMatchesBackend 把「这个 agent 接不接得住这条会话」问在写入之前。
-func (s *chatImportSvc) assertAgentMatchesBackend(ctx context.Context, agentID int64, backend agent_backend_entity.BackendType) error {
+func (s *chatImportSvc) assertAgentMatchesBackend(ctx context.Context, agentID int64, backend engine_profile_entity.BackendType) error {
 	a, err := s.agents.Find(ctx, agentID)
 	if err != nil {
 		return failed(ctx, code.ChatImportAgentNoBackend, err, zap.Int64("agentId", agentID))
@@ -280,7 +280,7 @@ func (s *chatImportSvc) assertAgentMatchesBackend(ctx context.Context, agentID i
 	if be == nil {
 		return failed(ctx, code.ChatImportAgentNoBackend, nil, zap.Int64("agentId", agentID))
 	}
-	if agent_backend_entity.BackendType(be.Type) != backend {
+	if engine_profile_entity.BackendType(be.Type) != backend {
 		return failed(ctx, code.ChatImportBackendMismatch, nil,
 			zap.Int64("agentId", agentID),
 			zap.String("agentBackend", be.Type),
@@ -293,7 +293,7 @@ func (s *chatImportSvc) assertAgentMatchesBackend(ctx context.Context, agentID i
 func (s *chatImportSvc) open(
 	ctx context.Context,
 	deviceID int64,
-	backend agent_backend_entity.BackendType,
+	backend engine_profile_entity.BackendType,
 	loc transcriptimport.Locator,
 ) (transcriptimport.Transcript, error) {
 	src, err := s.sourceFor(ctx, deviceID, backend)

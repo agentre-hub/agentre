@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -63,12 +63,12 @@ func TestRuntime_Run_GivenCtlSessions_ThenCLIGetsASessionTokenThatRoutesByOwners
 	sess := newRecordingSessions()
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Ctl: ctl,
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
-	be := agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:   1,
-			Type: string(agent_backend_entity.TypeClaudeCode),
+			Type: string(engine_profile_entity.TypeClaudeCode),
 			Name: "x",
 		},
 	}

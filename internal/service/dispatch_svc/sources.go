@@ -4,16 +4,16 @@ import (
 	"context"
 	"errors"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
@@ -144,7 +144,7 @@ func (enginesSource) Agent(ctx context.Context, id int64) (*agent_entity.Agent, 
 	return agent_repo.Agent().Find(ctx, id)
 }
 
-func (enginesSource) Effective(ctx context.Context, agentID int64) (*agent_backend_entity.EngineProfile, error) {
+func (enginesSource) Effective(ctx context.Context, agentID int64) (*engine_profile_entity.EngineProfile, error) {
 	eff, err := agent_svc.Agent().EffectiveEngine(ctx, agentID)
 	if err != nil || eff == nil {
 		return nil, err
@@ -152,8 +152,8 @@ func (enginesSource) Effective(ctx context.Context, agentID int64) (*agent_backe
 	return eff.Profile, nil
 }
 
-func (enginesSource) Profile(ctx context.Context, id int64) (*agent_backend_entity.EngineProfile, error) {
-	return agent_backend_repo.EngineProfile().FindAnyStatus(ctx, id)
+func (enginesSource) Profile(ctx context.Context, id int64) (*engine_profile_entity.EngineProfile, error) {
+	return engine_profile_repo.EngineProfile().FindAnyStatus(ctx, id)
 }
 
 type providersSource struct{}

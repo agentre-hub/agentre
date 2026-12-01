@@ -1,4 +1,4 @@
-package agent_backend_entity
+package engine_profile_entity
 
 import (
 	"context"
@@ -14,8 +14,8 @@ import (
 // 允许 cli_path，且 GEMINI_API_KEY / GOOGLE_GEMINI_BASE_URL 两个键只归它保留。
 func TestAntigravityKind(t *testing.T) {
 	ctx := context.Background()
-	valid := func() *AgentBackend {
-		return &AgentBackend{
+	valid := func() *Backend {
+		return &Backend{
 			EngineProfile: EngineProfile{
 				Type:           string(TypeAntigravity),
 				Name:           "agy",
@@ -79,7 +79,7 @@ func TestAntigravityKind(t *testing.T) {
 	})
 
 	t.Run("generic acp keeps GEMINI_API_KEY in env_json", func(t *testing.T) {
-		b := &AgentBackend{
+		b := &Backend{
 			EngineProfile: EngineProfile{
 				Type:       string(TypeACP),
 				Name:       "g",
@@ -93,13 +93,13 @@ func TestAntigravityKind(t *testing.T) {
 	})
 
 	t.Run("rejects fields acp has no channel for", func(t *testing.T) {
-		for _, mut := range []func(*AgentBackend){
-			func(b *AgentBackend) { b.ModelRoutes = `{"OPUS":{"providerKey":"p"}}` },
-			func(b *AgentBackend) { b.Sandbox = "read-only" },
-			func(b *AgentBackend) { b.Approval = "never" },
-			func(b *AgentBackend) { b.DefaultPermissionMode = "plan" },
-			func(b *AgentBackend) { b.DefaultModel = "m" },
-			func(b *AgentBackend) { b.ACPCommand = "agy" },
+		for _, mut := range []func(*Backend){
+			func(b *Backend) { b.ModelRoutes = `{"OPUS":{"providerKey":"p"}}` },
+			func(b *Backend) { b.Sandbox = "read-only" },
+			func(b *Backend) { b.Approval = "never" },
+			func(b *Backend) { b.DefaultPermissionMode = "plan" },
+			func(b *Backend) { b.DefaultModel = "m" },
+			func(b *Backend) { b.ACPCommand = "agy" },
 		} {
 			b := valid()
 			mut(b)

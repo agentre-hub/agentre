@@ -10,7 +10,7 @@ import (
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport/wire"
@@ -201,13 +201,13 @@ func (r *remoteScans) forBackend(ctx context.Context, filter transcriptimport.Fi
 }
 
 type remoteSource struct {
-	backend  agent_backend_entity.BackendType
+	backend  engine_profile_entity.BackendType
 	deviceID int64
 	gw       transcriptGateway
 	scans    *remoteScans
 }
 
-func (s *remoteSource) Backend() agent_backend_entity.BackendType { return s.backend }
+func (s *remoteSource) Backend() engine_profile_entity.BackendType { return s.backend }
 
 func (s *remoteSource) Scan(ctx context.Context, filter transcriptimport.Filter) ([]transcriptimport.Candidate, error) {
 	entry, err := s.scans.forBackend(ctx, filter, string(s.backend))

@@ -25,7 +25,7 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
@@ -87,9 +87,9 @@ func TestRun_ForksAndReturnsNativeSessionState(t *testing.T) {
 
 		Convey("When the runtime runs the prompt Then it forwards the anchor and returns native session state", func() {
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -128,9 +128,9 @@ func TestRun_InjectsSessionCtlCredentials(t *testing.T) {
 	t.Cleanup(restore)
 
 	events, _, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:    string(agent_backend_entity.TypePiAgent),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:    string(engine_profile_entity.TypePiAgent),
 				EnvJSON: "{}",
 			},
 		},
@@ -170,9 +170,9 @@ func TestRun_CanceledAcceptedTurnReturnsSettledUserAnchor(t *testing.T) {
 	runtime := NewWithPool(nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	events, result, err := runtime.Run(ctx, agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:    string(agent_backend_entity.TypePiAgent),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:    string(engine_profile_entity.TypePiAgent),
 				EnvJSON: "{}",
 			},
 		},
@@ -218,9 +218,9 @@ func TestPrepareRunWithholdsPromptUntilStart(t *testing.T) {
 
 		Convey("When the service preflights Then the forked ID is available while prompt waits for Start", func() {
 			prepared, err := runtime.PrepareRun(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -265,9 +265,9 @@ func TestPreparedRunCloseBeforeStartSendsNoPrompt(t *testing.T) {
 		restore := SetSessionFactoryForTest(runtimeRPCSessionFactory(proc))
 		defer restore()
 		prepared, err := NewWithPool(nil).PrepareRun(context.Background(), agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type:    string(agent_backend_entity.TypePiAgent),
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypePiAgent),
 					EnvJSON: "{}",
 				},
 			},
@@ -299,9 +299,9 @@ func TestRun_PreservesCompletedAnswerWhenUserAnchorMetadataFails(t *testing.T) {
 
 		Convey("When the runtime drains Then it keeps Done and leaves the user anchor empty", func() {
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -343,9 +343,9 @@ func TestPiModelFallback(t *testing.T) {
 	Convey("Given 未绑 provider(CLI 登录态)的 pi-agent 后端", t, func() {
 		Convey("Then 回落默认(空 = pi 用自身配置;#26 override 已移除)", func() {
 			m := piModelFallback(agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:            string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:            string(engine_profile_entity.TypePiAgent),
 						ReasoningEffort: "high",
 					},
 				},
@@ -367,9 +367,9 @@ func TestPiResultModelPlaceholder(t *testing.T) {
 
 		Convey("When 绑 provider Then 占位 = 解析出的 ModelID", func() {
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -426,9 +426,9 @@ func TestRun_DefaultModelWhenProviderMissing(t *testing.T) {
 
 		Convey("When running without provider Then result has Pi default model and session id", func() {
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -455,9 +455,9 @@ func TestRun_MapsMissingNativeSession(t *testing.T) {
 
 		Convey("When the runtime starts the turn Then it returns the backend-neutral sentinel", func() {
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -492,9 +492,9 @@ func TestRun_GivenDrainedTurn_WhenItEnds_ThenTheSessionSurvivesOnlyIfTheTurnWasC
 
 			pool := agentruntime.NewCLISessionPool(8)
 			events, _, err := NewWithPool(pool).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -524,9 +524,9 @@ func TestRun_GivenDrainedTurn_WhenItEnds_ThenTheSessionSurvivesOnlyIfTheTurnWasC
 
 			pool := agentruntime.NewCLISessionPool(8)
 			events, _, err := NewWithPool(pool).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -584,9 +584,9 @@ func TestRun_StaleCleanupCannotUnregisterNewerGeneration(t *testing.T) {
 	defer restore()
 	runtime := NewWithPool(nil)
 	req := agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:    string(agent_backend_entity.TypePiAgent),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:    string(engine_profile_entity.TypePiAgent),
 				EnvJSON: "{}",
 			},
 		},
@@ -642,9 +642,9 @@ func TestPreparedRun_GivenStaleGeneration_WhenItCloses_ThenTheNewerGenerationKee
 	pool := agentruntime.NewCLISessionPool(8)
 	runtime := NewWithPool(pool)
 	req := agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:    string(agent_backend_entity.TypePiAgent),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:    string(engine_profile_entity.TypePiAgent),
 				EnvJSON: "{}",
 			},
 		},
@@ -716,9 +716,9 @@ func TestRun_ClosesOutputAfterSessionClose(t *testing.T) {
 
 		Convey("When the stream has drained Then output remains open until session cleanup returns", func() {
 			events, _, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -759,9 +759,9 @@ func TestRun_ForwardsUserBlockImagesToStream(t *testing.T) {
 
 		Convey("When Run executes Then the image reaches Pi as a multimodal attachment", func() {
 			events, _, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -856,9 +856,9 @@ func TestRun_PiFailuresStayRedactedAtStartupAndDownstream(t *testing.T) {
 			ctx := logger.WithContextLogger(context.Background(), zap.New(core))
 
 			events, result, err := NewWithPool(nil).Run(ctx, agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -981,9 +981,9 @@ func TestRun_LogsPiStreamFailureDiagnostics(t *testing.T) {
 
 		Convey("When the turn drains Then diagnostics remain available to the result stream but not operational logs", func() {
 			events, result, err := NewWithPool(nil).Run(ctx, agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -1061,9 +1061,9 @@ func TestRun_ProviderInjectsGatewayTokenNotRealKeyAndBareModel(t *testing.T) {
 
 		Convey("When running Then only the gateway token reaches the factory env and result.Model stays bare", func() {
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -1104,9 +1104,9 @@ func TestRun_ProviderAPIKeyEmpty_ReturnsConfigErrorWithoutSpawning(t *testing.T)
 
 		Convey("When running Then Run returns a config error naming the provider and never spawns", func() {
 			_, _, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -1133,9 +1133,9 @@ func TestRun_ProviderWithoutGateway_ReturnsConfigErrorWithoutSpawning(t *testing
 
 		Convey("When running Then Run fails naming the provider, never spawns and never leaks the key", func() {
 			_, _, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -1167,9 +1167,9 @@ func TestRun_NativeEffectiveConfig_UsesCLILoginWithoutProviderAPIKey(t *testing.
 
 		Convey("When running Then Pi uses CLI login without requiring or injecting a provider API key", func() {
 			events, _, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -1200,9 +1200,9 @@ func TestRun_NoProvider_NoEnvInjection(t *testing.T) {
 
 		Convey("When running Then no provider env key is injected and model stays default", func() {
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -1626,9 +1626,9 @@ func TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID(t *testing.T) {
 
 		Convey("When 起这一轮, Then 起得来,工作目录落在该 Agent 的账号级同步标识下", func() {
 			events, _, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -1662,9 +1662,9 @@ func TestCloseAllSessions_GivenInFlightRun_WhenHostShutsDown_ThenTheRPCProcessIs
 
 		r := NewWithPool(nil)
 		_, err := r.PrepareRun(context.Background(), agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type:    string(agent_backend_entity.TypePiAgent),
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypePiAgent),
 					EnvJSON: "{}",
 				},
 			},
@@ -1697,9 +1697,9 @@ func TestCloseSession_GivenDeletedSession_WhenReleasing_ThenOnlyThatSessionIsRel
 		r := NewWithPool(nil)
 		for id := range sessions {
 			_, err := r.PrepareRun(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},
@@ -1735,9 +1735,9 @@ func TestRun_GivenIdleSessionInPool_WhenRunningAgain_ThenTheRPCSessionIsReused(t
 
 		r := NewWithPool(pool)
 		req := agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type:    string(agent_backend_entity.TypePiAgent),
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypePiAgent),
 					EnvJSON: "{}",
 				},
 			},
@@ -1780,9 +1780,9 @@ func TestRun_GivenLaunchIdentityChanged_WhenRunningAgain_ThenTheOldSessionIsEvic
 		defer restore()
 
 		r := NewWithPool(pool)
-		backend := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:            string(agent_backend_entity.TypePiAgent),
+		backend := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:            string(engine_profile_entity.TypePiAgent),
 				EnvJSON:         "{}",
 				ReasoningEffort: "low",
 			},
@@ -1826,9 +1826,9 @@ func TestCloseSession_GivenIdlePooledSession_WhenDeleted_ThenItIsReleased(t *tes
 		pool := agentruntime.NewCLISessionPool(8)
 		r := NewWithPool(pool)
 		events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type:    string(agent_backend_entity.TypePiAgent),
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypePiAgent),
 					EnvJSON: "{}",
 				},
 			},
@@ -1878,9 +1878,9 @@ func TestRun_GivenUnrecordedLaunchIdentity_WhenRunningAgain_ThenTheOldSessionIsE
 
 		Convey("When 这条会话又来一轮 Then 旧会话被收掉并重新 spawn", func() {
 			events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:    string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
 						EnvJSON: "{}",
 					},
 				},

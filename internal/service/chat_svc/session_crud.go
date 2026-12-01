@@ -14,8 +14,8 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -332,7 +332,7 @@ func (s *chatSvc) launchPermissionModeForAgent(ctx context.Context, agentID int6
 	if err != nil || profile == nil {
 		return ""
 	}
-	mode, err := ipc.CreatePermissionMode(ctx, agent_backend_entity.NewAgentBackend(profile, ""), "", planFirst)
+	mode, err := ipc.CreatePermissionMode(ctx, engine_profile_entity.NewBackend(profile, ""), "", planFirst)
 	if err != nil {
 		return ""
 	}

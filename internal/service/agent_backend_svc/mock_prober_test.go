@@ -13,7 +13,7 @@ import (
 	context "context"
 	reflect "reflect"
 
-	agent_backend_entity "github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	engine_profile_entity "github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -42,7 +42,7 @@ func (m *mockProber) EXPECT() *mockProberMockRecorder {
 }
 
 // Run mocks base method.
-func (m *mockProber) Run(ctx context.Context, b *agent_backend_entity.AgentBackend, deps ProbeDeps) (string, error) {
+func (m *mockProber) Run(ctx context.Context, b *engine_profile_entity.Backend, deps ProbeDeps) (string, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Run", ctx, b, deps)
 	ret0, _ := ret[0].(string)

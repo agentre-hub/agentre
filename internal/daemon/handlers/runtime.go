@@ -35,7 +35,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/enginesnapshot"
 	"github.com/agentre-hub/agentre/internal/daemon/leases"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	piagentrt "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/piagent"
@@ -73,7 +73,7 @@ type RuntimeDeps struct {
 	SessionQuery SessionQueryPort
 	Gateway      GatewayPort
 	Lookup       LLMProviderLookupPort
-	RuntimeFor   func(agent_backend_entity.BackendType) agentruntime.Runtime
+	RuntimeFor   func(engine_profile_entity.BackendType) agentruntime.Runtime
 	// CLIPathForRuntime resolves the claimed daemon's in-memory CLI path override
 	// for a runtime type on this device. false preserves paired-desktop behavior
 	// before any account snapshot exists; true with an empty path means PATH.
@@ -177,7 +177,7 @@ type RuntimeHandlers struct {
 	// runtimeFor mirrors deps.RuntimeFor but is swappable at runtime via
 	// SwapRuntimeFor (used by tests that need to flip the runtime registry
 	// after a session is already live).
-	runtimeFor func(agent_backend_entity.BackendType) agentruntime.Runtime
+	runtimeFor func(engine_profile_entity.BackendType) agentruntime.Runtime
 	// sessionTokens 是每个 session 的常驻 gateway token 缓存(与桌面共用
 	// agentruntime.SessionTokenCache:签一次 / 改道 / 撤销只有那一份实现)。
 	// 该 token 在 spawn 时烤进 daemon spawn 的 claude 子进程 env,子进程跨轮复用时
@@ -197,7 +197,7 @@ type RuntimeHandlers struct {
 }
 
 type runtimeSession struct {
-	backendType agent_backend_entity.BackendType
+	backendType engine_profile_entity.BackendType
 	ctx         context.Context
 	cancel      context.CancelFunc
 	connection  connection.Conn
@@ -339,7 +339,7 @@ func (t *turnStopTable) begin(sid int64) *turnStop {
 
 // newTurnOwner 是真开起来的一轮(非 Pi)的属主:streaming 在登记那一刻就置上(见 Run),
 // stop 是已经登记进 liveTurnStops 的这一轮的停止记号。
-func newTurnOwner(bt agent_backend_entity.BackendType, stop *turnStop) *runtimeSession {
+func newTurnOwner(bt engine_profile_entity.BackendType, stop *turnStop) *runtimeSession {
 	return &runtimeSession{backendType: bt, streaming: true, stop: stop}
 }
 
@@ -398,7 +398,7 @@ func (noopSteerSource) Forget(string)                           {}
 //
 // 认下的是**这个对端**的那条会话:内存会话表与 backend 一样按隔离后的会话键存放,
 // 否则同号会话会在这张表里互相顶掉(见 runtimeSessionID)。
-func (h *RuntimeHandlers) Adopt(ctx context.Context, conversationID string, backendType agent_backend_entity.BackendType) {
+func (h *RuntimeHandlers) Adopt(ctx context.Context, conversationID string, backendType engine_profile_entity.BackendType) {
 	h.AdoptForPeer(peerFingerprint(ctx), conversationID, backendType)
 }
 
@@ -412,7 +412,7 @@ func (h *RuntimeHandlers) Adopt(ctx context.Context, conversationID string, back
 // 这不是假想的次序:浏览器从草稿页落到详情页走的就是「同一条中继通道上先 runtime.run
 // 再 session.attach」。RuntimeHandlers 是 per-conn 构造的,真正的断连重连拿到的是一张
 // 空表,那一路本来就顶不掉谁 —— 会顶掉的只有「自己顶自己」这一种。
-func (h *RuntimeHandlers) AdoptForPeer(_ devicefp.Initiator, conversationID string, backendType agent_backend_entity.BackendType) {
+func (h *RuntimeHandlers) AdoptForPeer(_ devicefp.Initiator, conversationID string, backendType engine_profile_entity.BackendType) {
 	if conversationID == "" || backendType == "" {
 		return
 	}
@@ -434,7 +434,7 @@ func (h *RuntimeHandlers) markStreaming(owner *runtimeSession) {
 
 // SwapRuntimeFor replaces the runtime lookup at runtime — test seam only.
 // Production code should construct a new RuntimeHandlers instead of mutating.
-func (h *RuntimeHandlers) SwapRuntimeFor(fn func(agent_backend_entity.BackendType) agentruntime.Runtime) {
+func (h *RuntimeHandlers) SwapRuntimeFor(fn func(engine_profile_entity.BackendType) agentruntime.Runtime) {
 	h.mu.Lock()
 	h.runtimeFor = fn
 	h.mu.Unlock()
@@ -476,7 +476,7 @@ func (h *RuntimeHandlers) cleanupConnectionPiGenerations() error {
 	h.closed = true
 	owned := make([]runtimeSessionCleanup, 0, len(h.sessions))
 	for sessionID, owner := range h.sessions {
-		if owner.backendType != agent_backend_entity.TypePiAgent || owner.ctx == nil {
+		if owner.backendType != engine_profile_entity.TypePiAgent || owner.ctx == nil {
 			continue
 		}
 		owner.disconnected = true
@@ -718,7 +718,7 @@ func (h *RuntimeHandlers) sessionProcessEnded(rid int64) {
 // ── Capabilities ────────────────────────────────────────────────────────────
 
 func (h *RuntimeHandlers) Capabilities(_ context.Context, req *agentrewire.RuntimeCapabilitiesRequest) (*agentrewire.RuntimeCapabilitiesResponse, error) {
-	rt := h.lookupRuntimeByType(agent_backend_entity.BackendType(req.GetBackendType()))
+	rt := h.lookupRuntimeByType(engine_profile_entity.BackendType(req.GetBackendType()))
 	if rt == nil {
 		return nil, fmt.Errorf("no runtime registered for backend type %q", req.GetBackendType())
 	}
@@ -741,16 +741,16 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		return nil, &rpcerror.Error{Code: rpcerror.CodeInvalidParams, Message: "runtime.run needs an engine profile"}
 	}
 	be := *backend
-	bt := agent_backend_entity.BackendType(be.Type)
-	if bt == agent_backend_entity.TypeBuiltin {
+	bt := engine_profile_entity.BackendType(be.Type)
+	if bt == engine_profile_entity.TypeBuiltin {
 		return nil, errors.New("builtin backend not supported in agentred")
 	}
-	if bt == agent_backend_entity.TypeOpenClaw {
+	if bt == engine_profile_entity.TypeOpenClaw {
 		return nil, errors.New("openclaw backend not supported in agentred: remote secret enrollment is unavailable")
 	}
 	// agentred 只存 Hermes 的登录、测连接(见 runtime_imports_test),不跑 hermes runtime;
 	// 派发同样不会把 hermes 放到 agentred 上(dispatch.ReasonRuntimeDesktopOnly)。
-	if bt == agent_backend_entity.TypeHermes {
+	if bt == engine_profile_entity.TypeHermes {
 		return nil, errors.New("hermes backend not supported in agentred")
 	}
 	// 账号级引擎配置在 ResolveSessionPeer 之后再解析(见 resolveTurnEngineProfile):
@@ -1033,7 +1033,7 @@ func (h *RuntimeHandlers) registerPiGeneration(
 	ctx context.Context,
 	em *sessionEmitter,
 	request *agentrewire.RuntimeRunRequest,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 	engineProfile turnEngineProfile,
 ) (*agentrewire.RuntimeRunResponse, error) {
 	generationToken := strings.TrimSpace(request.GetPermissionMode())
@@ -1045,7 +1045,7 @@ func (h *RuntimeHandlers) registerPiGeneration(
 	// giving the generation its own lifecycle.
 	generationCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	owner := &runtimeSession{
-		backendType:      agent_backend_entity.TypePiAgent,
+		backendType:      engine_profile_entity.TypePiAgent,
 		ctx:              generationCtx,
 		cancel:           cancel,
 		connection:       connection.FromContext(ctx),
@@ -1068,13 +1068,13 @@ func (h *RuntimeHandlers) registerPiGeneration(
 func (h *RuntimeHandlers) preparePi(
 	em *sessionEmitter,
 	request *agentrewire.RuntimeRunRequest,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 	owner *runtimeSession,
 	preparer piagentrt.RunPreparer,
 	req agentruntime.RunRequest,
 ) (*agentrewire.RuntimeRunResponse, error) {
 	h.mu.Lock()
-	if h.sessions[em.rid] != owner || owner.backendType != agent_backend_entity.TypePiAgent ||
+	if h.sessions[em.rid] != owner || owner.backendType != engine_profile_entity.TypePiAgent ||
 		owner.cancelRequested || owner.preparing || owner.starting || owner.started ||
 		owner.prepared != nil || owner.finalizing {
 		h.mu.Unlock()
@@ -1130,16 +1130,16 @@ func (h *RuntimeHandlers) preparePi(
 func (h *RuntimeHandlers) startPreparedPi(
 	em *sessionEmitter,
 	request *agentrewire.RuntimeRunRequest,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 	owner *runtimeSession,
-	bt agent_backend_entity.BackendType,
+	bt engine_profile_entity.BackendType,
 	providerFallbackKey string,
 	engineProfile turnEngineProfile,
 ) (*agentrewire.RuntimeRunResponse, error) {
 	h.mu.Lock()
 	providerSessionID := owner.providerSessionID
 	prepared := owner.prepared
-	if h.sessions[em.rid] != owner || owner.backendType != agent_backend_entity.TypePiAgent ||
+	if h.sessions[em.rid] != owner || owner.backendType != engine_profile_entity.TypePiAgent ||
 		owner.cancelRequested || owner.starting || owner.started || owner.finalizing || prepared == nil ||
 		strings.TrimSpace(request.GetProviderSessionId()) != providerSessionID {
 		h.mu.Unlock()
@@ -1225,7 +1225,7 @@ func drainRuntimeEvents(events <-chan agentruntime.Event) {
 // startSession 在一轮起手时建行并置 running。providerSessionID 是 daemon 这一轮从
 // result 收回的 provider 原生会话身份(决策 8):首轮新建后落库,后续轮续用;空串 =
 // runtime 还没给出身份(这一轮就是新建)。标题与 Agent 同步标识(R7)随 p 携带、幂等覆盖。
-func (h *RuntimeHandlers) startSession(em *sessionEmitter, request *agentrewire.RuntimeRunRequest, bt agent_backend_entity.BackendType, providerSessionID, engineProfileSyncID string) {
+func (h *RuntimeHandlers) startSession(em *sessionEmitter, request *agentrewire.RuntimeRunRequest, bt engine_profile_entity.BackendType, providerSessionID, engineProfileSyncID string) {
 	err := h.deps.Sessions.Start(em.ctx, SessionRecord{
 		PeerFingerprint:   em.peer,
 		PeerSessionID:     em.peerSessionID,
@@ -1355,7 +1355,7 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 		kind := reflect.TypeOf(ev).Name()
 		kindHist[kind]++
 		current := h.isCurrent(rid, owner)
-		if owner.backendType == agent_backend_entity.TypePiAgent && owner.ctx != nil {
+		if owner.backendType == engine_profile_entity.TypePiAgent && owner.ctx != nil {
 			current = h.canDeliverPiEvent(rid, owner)
 		}
 		if !current {
@@ -1383,7 +1383,7 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 	frame := runResultToFrame(cid, result)
 	h.markAbortedStop(owner, &frame)
 	meter.stamp(&frame)
-	if owner.backendType != agent_backend_entity.TypePiAgent || owner.ctx == nil {
+	if owner.backendType != engine_profile_entity.TypePiAgent || owner.ctx == nil {
 		// 生命周期落回 idle 必须在终态帧**之前**:终态帧是客户端得知这一轮结束的那一刻,
 		// 它随后立刻查清单时必须已经看到 idle,而不是一个正在收尾的 running。
 		//
@@ -1570,7 +1570,7 @@ func (h *RuntimeHandlers) openSteerReplay(em *sessionEmitter, origin *turnOrigin
 		zap.Int("steerCount", len(steers)))
 	replay := &steerReplay{
 		origin: &turnOrigin{rt: origin.rt, req: req, replay: true, engineProfile: origin.engineProfile},
-		owner:  newTurnOwner(agent_backend_entity.BackendType(req.Backend.Type), stop),
+		owner:  newTurnOwner(engine_profile_entity.BackendType(req.Backend.Type), stop),
 		events: events,
 		result: nextResult,
 	}
@@ -2047,7 +2047,7 @@ func (h *RuntimeHandlers) Abort(ctx context.Context, req *agentrewire.RuntimeAbo
 		h.mu.Unlock()
 		return nil, agentruntime.ErrNoActiveTurn
 	}
-	if owner.backendType == agent_backend_entity.TypePiAgent && owner.ctx != nil {
+	if owner.backendType == engine_profile_entity.TypePiAgent && owner.ctx != nil {
 		if owner.terminalClaimed || owner.finalizing || owner.aborting {
 			h.mu.Unlock()
 			return nil, h.waitPiFinalization(ctx, owner)
@@ -2318,7 +2318,7 @@ func (h *RuntimeHandlers) resolveGoalController(ctx context.Context, p *agentrew
 		if err != nil {
 			return nil, agentruntime.GoalRequest{}, func() {}, err
 		}
-		rt := h.lookupRuntimeByType(agent_backend_entity.BackendType(req.Backend.Type))
+		rt := h.lookupRuntimeByType(engine_profile_entity.BackendType(req.Backend.Type))
 		if rt == nil {
 			release()
 			return nil, agentruntime.GoalRequest{}, func() {}, agentruntime.ErrNoActiveTurn
@@ -2370,7 +2370,7 @@ func (h *RuntimeHandlers) hydrateGoalTarget(
 
 // ── helpers ─────────────────────────────────────────────────────────────────
 
-func (h *RuntimeHandlers) lookupRuntimeByType(bt agent_backend_entity.BackendType) agentruntime.Runtime {
+func (h *RuntimeHandlers) lookupRuntimeByType(bt engine_profile_entity.BackendType) agentruntime.Runtime {
 	h.mu.RLock()
 	fn := h.runtimeFor
 	h.mu.RUnlock()
@@ -2409,7 +2409,7 @@ func (h *RuntimeHandlers) resolveSession(sid int64) (agentruntime.Runtime, error
 
 // effectiveProviderKey 是本轮要用的供应商：会话级的优先，否则是引擎配置绑定的；空 = CLI
 // 自身登录态。
-func effectiveProviderKey(wireProviderKey string, be *agent_backend_entity.AgentBackend) string {
+func effectiveProviderKey(wireProviderKey string, be *engine_profile_entity.Backend) string {
 	if key := strings.TrimSpace(wireProviderKey); key != "" || be == nil {
 		return key
 	}
@@ -2429,7 +2429,7 @@ func effectiveProviderKey(wireProviderKey string, be *agent_backend_entity.Agent
 // 返回的 EffectiveLLMConfig 只在 provider 解析成功时非 nil；native（CLI 登录态）时
 // 为 nil，runtime 回落 CLI 自身模型。
 func (h *RuntimeHandlers) resolveTarget(
-	ctx context.Context, wireProviderKey, wireModelKey string, be *agent_backend_entity.AgentBackend,
+	ctx context.Context, wireProviderKey, wireModelKey string, be *engine_profile_entity.Backend,
 ) (*llm_provider_entity.LLMProvider, *agentruntime.EffectiveLLMConfig, string, error) {
 	effectiveKey := effectiveProviderKey(wireProviderKey, be)
 	// wire 的 model key 是桌面端按 sessionModelKeyFor 解析好的结果：会话钉了 provider 时
@@ -2536,7 +2536,7 @@ func (h *RuntimeHandlers) resolveEffectiveModel(
 // agentruntime.SessionTokenCache,与桌面共用;这里只保留 daemon 自己的可用性判据
 // (URL 为空 = 不签)。
 func (h *RuntimeHandlers) ensureSessionToken(
-	ctx context.Context, sid int64, be *agent_backend_entity.AgentBackend, providerKey, modelKey string,
+	ctx context.Context, sid int64, be *engine_profile_entity.Backend, providerKey, modelKey string,
 ) (string, string, error) {
 	if h.deps.Gateway == nil {
 		return "", "", nil
@@ -2576,7 +2576,7 @@ func (h *RuntimeHandlers) isCurrent(sid int64, owner *runtimeSession) bool {
 // continuesPiGeneration 报这次 runtime.run 是不是在推进一个**已经登记**的 Pi
 // generation(prepare / start):它们属于同一轮,不是新的一轮。Adopt 的占位行背后
 // 没有任何一轮,不算。
-func (h *RuntimeHandlers) continuesPiGeneration(sid int64, be *agent_backend_entity.AgentBackend, rt agentruntime.Runtime) bool {
+func (h *RuntimeHandlers) continuesPiGeneration(sid int64, be *engine_profile_entity.Backend, rt agentruntime.Runtime) bool {
 	if !be.IsPiAgent() {
 		return false
 	}

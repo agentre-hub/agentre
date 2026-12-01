@@ -270,7 +270,7 @@ func TestRunResultDoneFrame_RoundTrip(t *testing.T) {
 }
 
 // TestRunParams_RawBackendOpaque verifies Backend is passed as raw bytes,
-// keeping wire schema decoupled from agent_backend_entity layout.
+// keeping wire schema decoupled from engine_profile_entity layout.
 func TestRunParams_RawBackendOpaque(t *testing.T) {
 	in := RunParams{
 		Backend:        json.RawMessage(`{"ID":1,"Type":"claudecode","Name":"x"}`),

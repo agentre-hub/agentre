@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 // TokenTarget 是 token 的可变路由目标（spec：ProviderKey + ModelKey）。
@@ -87,11 +87,11 @@ var errInvalidBackend = errors.New("httpgateway: invalid backend for token issue
 // provider），LLM 转发端点会因 ResolveModel→"" 找不到 provider 自然 502，
 // 互不干扰。**不允许**会让 hook 子进程在 CLI 登录模式下永远拿不到 token，
 // 排队消息没法 mid-turn 注入。
-func (r *TokenRegistry) Issue(b *agent_backend_entity.AgentBackend, providerKey, modelKey string, ttl time.Duration) (string, error) {
+func (r *TokenRegistry) Issue(b *engine_profile_entity.Backend, providerKey, modelKey string, ttl time.Duration) (string, error) {
 	if b == nil {
 		return "", errInvalidBackend
 	}
-	routes, err := agent_backend_entity.ParseModelRoutes(b.ModelRoutes)
+	routes, err := engine_profile_entity.ParseModelRoutes(b.ModelRoutes)
 	if err != nil {
 		return "", err
 	}

@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -67,7 +67,7 @@ func runProviderKeys(request *agentrewire.RuntimeRunRequest) []string {
 	add(request.GetLlmProviderKey())
 	profile := request.GetEngineProfile()
 	add(profile.GetLlmProviderKey())
-	if parsed, err := agent_backend_entity.ParseModelRoutes(profile.GetModelRoutes()); err == nil {
+	if parsed, err := engine_profile_entity.ParseModelRoutes(profile.GetModelRoutes()); err == nil {
 		for _, target := range parsed {
 			add(target.ProviderKey)
 		}

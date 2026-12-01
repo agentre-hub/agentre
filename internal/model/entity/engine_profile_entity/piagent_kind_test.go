@@ -1,4 +1,4 @@
-package agent_backend_entity
+package engine_profile_entity
 
 import (
 	"context"
@@ -26,7 +26,7 @@ func TestPiAgentKind(t *testing.T) {
 
 		Convey("When validating extra fields Then LLMProviderKey is allowed and codex-only / claudecode-only fields are rejected", func() {
 			ctx := context.Background()
-			So(kind.ValidateExtra(ctx, &AgentBackend{
+			So(kind.ValidateExtra(ctx, &Backend{
 				EngineProfile: EngineProfile{
 					Type:        string(TypePiAgent),
 					Name:        "pi",
@@ -34,7 +34,7 @@ func TestPiAgentKind(t *testing.T) {
 					EnvJSON:     "{}",
 				},
 			}), ShouldBeNil)
-			So(kind.ValidateExtra(ctx, &AgentBackend{
+			So(kind.ValidateExtra(ctx, &Backend{
 				EngineProfile: EngineProfile{
 					Type:           string(TypePiAgent),
 					Name:           "pi",
@@ -43,7 +43,7 @@ func TestPiAgentKind(t *testing.T) {
 					EnvJSON:        "{}",
 				},
 			}), ShouldBeNil)
-			So(kind.ValidateExtra(ctx, &AgentBackend{
+			So(kind.ValidateExtra(ctx, &Backend{
 				EngineProfile: EngineProfile{
 					Type:        string(TypePiAgent),
 					Name:        "pi",
@@ -52,7 +52,7 @@ func TestPiAgentKind(t *testing.T) {
 					EnvJSON:     "{}",
 				},
 			}), ShouldNotBeNil)
-			So(kind.ValidateExtra(ctx, &AgentBackend{
+			So(kind.ValidateExtra(ctx, &Backend{
 				EngineProfile: EngineProfile{
 					Type:        string(TypePiAgent),
 					Name:        "pi",
@@ -61,7 +61,7 @@ func TestPiAgentKind(t *testing.T) {
 					EnvJSON:     "{}",
 				},
 			}), ShouldNotBeNil)
-			So(kind.ValidateExtra(ctx, &AgentBackend{
+			So(kind.ValidateExtra(ctx, &Backend{
 				EngineProfile: EngineProfile{
 					Type:                  string(TypePiAgent),
 					Name:                  "pi",
@@ -72,7 +72,7 @@ func TestPiAgentKind(t *testing.T) {
 			}), ShouldNotBeNil)
 			// spec 2026-10-26 决策 7：默认模型是 piagent 在 CLI 登录态下可保存的字段（--model），
 			// 不再是「其它后端独有」的错。
-			So(kind.ValidateExtra(ctx, &AgentBackend{
+			So(kind.ValidateExtra(ctx, &Backend{
 				EngineProfile: EngineProfile{
 					Type:         string(TypePiAgent),
 					Name:         "pi",

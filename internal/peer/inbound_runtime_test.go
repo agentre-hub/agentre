@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -52,14 +52,14 @@ func TestInbound_GivenRegisteredRuntime_WhenAuthorizedPeerAsksCapabilities_ThenA
 			LaunchDefaultMode:    "",
 		},
 	}
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, &capsRuntime{caps: want}))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &capsRuntime{caps: want}))
 
 	ws := startInboundPeer(t)
 	authorizePeer(t, ws, `1`)
 
 	response := relayRequest(t, ws, "desktop-peer", relayTestFrame{
 		ID: json.RawMessage(`2`), Method: wire.MethodCapabilities,
-		Params: mustJSON(t, wire.CapabilitiesParams{BackendType: string(agent_backend_entity.TypeClaudeCode)}),
+		Params: mustJSON(t, wire.CapabilitiesParams{BackendType: string(engine_profile_entity.TypeClaudeCode)}),
 	})
 	require.Nil(t, response.Error)
 

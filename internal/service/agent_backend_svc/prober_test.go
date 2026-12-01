@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -29,8 +29,8 @@ import (
 
 func TestBuildClaudeCodeEnv(t *testing.T) {
 	t.Run("有 gateway + LLM provider 时注入 ANTHROPIC_* + AGENTRE_GATEWAY_* + 用户 env_json", func(t *testing.T) {
-		b := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		b := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				LLMProviderKey: "key-7",
 				// 绑了 provider → claude CLI 该走 gateway 转发
 				ModelRoutes: `{"OPUS":{"providerKey":"key-opus"}}`,
@@ -58,8 +58,8 @@ func TestBuildClaudeCodeEnv(t *testing.T) {
 	// OPUS/SONNET/HAIKU 三条 alias 字面量是 gateway 端识别的契约；
 	// 改名（比如把字面量从 "sonnet" 改成 "sonnet-4"）应立刻让测试红。
 	t.Run("OPUS/SONNET/HAIKU 三路 alias 都注入对应的字面量", func(t *testing.T) {
-		b := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		b := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				LLMProviderKey: "key-1",
 				ModelRoutes:    `{"OPUS":{"providerKey":"key-opus"},"SONNET":{"providerKey":"key-sonnet"},"HAIKU":{"providerKey":"key-haiku"}}`,
 			},
@@ -75,8 +75,8 @@ func TestBuildClaudeCodeEnv(t *testing.T) {
 	})
 
 	t.Run("model_routes 不含 alias 时不注入 ANTHROPIC_DEFAULT_* 系列", func(t *testing.T) {
-		b := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		b := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				LLMProviderKey: "key-1",
 			},
 		}
@@ -96,8 +96,8 @@ func TestBuildClaudeCodeEnv(t *testing.T) {
 	})
 
 	t.Run("无 gateway 时不写 BASE_URL/API_KEY，让 CLI 走自身登录", func(t *testing.T) {
-		b := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		b := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				LLMProviderKey: "key-1",
 				EnvJSON:        `{"ANTHROPIC_LOG":"debug"}`,
 			},
@@ -118,8 +118,8 @@ func TestBuildClaudeCodeEnv(t *testing.T) {
 	// 必须改用 ANTHROPIC_AUTH_TOKEN（走 `Authorization: Bearer <token>`），
 	// 这才是 anthropic 文档里压 OAuth、转向自定义代理的标准开关。
 	t.Run("有 gateway 时用 AUTH_TOKEN 走 Bearer 压 OAuth，不写 API_KEY 避免 header 冲突", func(t *testing.T) {
-		b := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		b := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				LLMProviderKey: "key-1",
 			},
 		}
@@ -177,10 +177,10 @@ func (p *modelCapturingProvider) Model() string {
 // 同优先级,避免 Test 与实际 chat run 漂移（agent-backend.md §2.3 不变量）：
 // provider/gateway 模型(deps.Model)→ claudecode 后端 DefaultModel → ""(CLI 默认)。
 func TestResolveCLIProbeModel(t *testing.T) {
-	cc := func(model string) *agent_backend_entity.AgentBackend {
-		return &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:         string(agent_backend_entity.TypeClaudeCode),
+	cc := func(model string) *engine_profile_entity.Backend {
+		return &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:         string(engine_profile_entity.TypeClaudeCode),
 				DefaultModel: model,
 			},
 		}
@@ -199,17 +199,17 @@ func TestResolveCLIProbeModel(t *testing.T) {
 		So(resolveCLIProbeModel(cc("   "), ProbeDeps{}), ShouldEqual, "")
 	})
 	Convey("codex 不吃 DefaultModel 兜底(实体层本就禁止),deps 空 → 空", t, func() {
-		codex := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeCodex),
+		codex := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeCodex),
 			},
 		}
 		So(resolveCLIProbeModel(codex, ProbeDeps{}), ShouldEqual, "")
 	})
 	Convey("piagent → 空", t, func() {
-		pi := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypePiAgent),
+		pi := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypePiAgent),
 			},
 		}
 		So(resolveCLIProbeModel(pi, ProbeDeps{Model: "ignored"}), ShouldEqual, "")
@@ -251,10 +251,10 @@ func TestBuiltinProber_PassesProviderModelToAgent(t *testing.T) {
 		}
 		t.Cleanup(func() { providerBuilder = origBuilder })
 
-		reply, err := builtinProber{}.Run(ctx, &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		reply, err := builtinProber{}.Run(ctx, &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				ID:             1,
-				Type:           string(agent_backend_entity.TypeBuiltin),
+				Type:           string(engine_profile_entity.TypeBuiltin),
 				Name:           "默认助手",
 				LLMProviderKey: "key-11",
 			},
@@ -294,9 +294,9 @@ func TestBuildPiAgentProviderProbe(t *testing.T) {
 			nil).AnyTimes()
 
 		Convey("When assembling the probe params Then the provider extension is materialized, env gets the gateway token (not the API key) and model is agentre-<key>/<model>", func() {
-			exts, envOut, modelOut, err := buildPiAgentProviderProbe(context.Background(), &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type:           string(agent_backend_entity.TypePiAgent),
+			exts, envOut, modelOut, err := buildPiAgentProviderProbe(context.Background(), &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:           string(engine_profile_entity.TypePiAgent),
 					LLMProviderKey: "key-pi",
 				},
 			}, map[string]string{"BASE": "1"}, "", piProbeDeps)
@@ -352,9 +352,9 @@ func TestBuildPiAgentProviderProbe(t *testing.T) {
 			nil).AnyTimes()
 
 		Convey("When assembling the probe params Then the fixed model (not the provider default) is resolved and probed", func() {
-			_, _, modelOut, err := buildPiAgentProviderProbe(context.Background(), &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type:           string(agent_backend_entity.TypePiAgent),
+			_, _, modelOut, err := buildPiAgentProviderProbe(context.Background(), &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:           string(engine_profile_entity.TypePiAgent),
 					LLMProviderKey: "key-pi",
 					LLMModelKey:    "mk-fixed",
 				},
@@ -367,9 +367,9 @@ func TestBuildPiAgentProviderProbe(t *testing.T) {
 	Convey("Given an unbound piagent backend", t, func() {
 		Convey("When assembling the probe params Then everything stays as today: no extensions, no gateway/API key env, model untouched", func() {
 			env := map[string]string{"BASE": "1"}
-			exts, envOut, modelOut, err := buildPiAgentProviderProbe(context.Background(), &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type: string(agent_backend_entity.TypePiAgent),
+			exts, envOut, modelOut, err := buildPiAgentProviderProbe(context.Background(), &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypePiAgent),
 				},
 			}, env, "", piProbeDeps)
 
@@ -389,9 +389,9 @@ func TestBuildPiAgentProviderProbe(t *testing.T) {
 
 		Convey("When the provider is missing Then an error is returned", func() {
 			repoMock.EXPECT().FindByKey(gomock.Any(), "key-pi").Return(nil, nil)
-			_, _, _, err := buildPiAgentProviderProbe(context.Background(), &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type:           string(agent_backend_entity.TypePiAgent),
+			_, _, _, err := buildPiAgentProviderProbe(context.Background(), &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:           string(engine_profile_entity.TypePiAgent),
 					LLMProviderKey: "key-pi",
 				},
 			}, map[string]string{}, "", piProbeDeps)
@@ -408,9 +408,9 @@ func TestBuildPiAgentProviderProbe(t *testing.T) {
 				Status:      consts.DELETE,
 			}
 			repoMock.EXPECT().FindByKey(gomock.Any(), "key-pi").Return(inactive, nil)
-			_, _, _, err := buildPiAgentProviderProbe(context.Background(), &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type:           string(agent_backend_entity.TypePiAgent),
+			_, _, _, err := buildPiAgentProviderProbe(context.Background(), &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:           string(engine_profile_entity.TypePiAgent),
 					LLMProviderKey: "key-pi",
 				},
 			}, map[string]string{}, "", piProbeDeps)
@@ -436,9 +436,9 @@ func TestBuildPiAgentProviderProbe(t *testing.T) {
 		repoMock.EXPECT().FindByKey(gomock.Any(), "key-pi").Return(p, nil)
 
 		Convey("When assembling the probe params Then a config error naming the provider is returned (no spawn, mirrors runtime)", func() {
-			_, _, _, err := buildPiAgentProviderProbe(context.Background(), &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type:           string(agent_backend_entity.TypePiAgent),
+			_, _, _, err := buildPiAgentProviderProbe(context.Background(), &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:           string(engine_profile_entity.TypePiAgent),
 					LLMProviderKey: "key-pi",
 				},
 			}, map[string]string{}, "", piProbeDeps)
@@ -450,8 +450,8 @@ func TestBuildPiAgentProviderProbe(t *testing.T) {
 
 func TestBuildCodexEnv(t *testing.T) {
 	t.Run("有 gateway 时只注入 API_KEY + 用户 env_json", func(t *testing.T) {
-		b := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		b := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				EnvJSON: `{"OPENAI_ORGANIZATION":"acme"}`,
 			},
 		}
@@ -467,8 +467,8 @@ func TestBuildCodexEnv(t *testing.T) {
 	})
 
 	t.Run("无 gateway 时不写 BASE_URL/API_KEY，让 CLI 走自身登录", func(t *testing.T) {
-		b := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		b := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				EnvJSON: `{"OPENAI_ORGANIZATION":"acme"}`,
 			},
 		}
@@ -563,9 +563,9 @@ func TestHermesProber(t *testing.T) {
 		t.Cleanup(func() { hermesProbe = orig })
 
 		Convey("When probing Then it shares the chat path's Server URL", func() {
-			b := &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type:      string(agent_backend_entity.TypeHermes),
+			b := &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:      string(engine_profile_entity.TypeHermes),
 					Name:      "hermes",
 					HermesURL: "http://127.0.0.1:9119",
 				},
@@ -582,9 +582,9 @@ func TestHermesProber(t *testing.T) {
 			hermesProbe = func(context.Context, hermes.ProbeRequest) (string, error) {
 				return "", errors.New("gateway refused")
 			}
-			_, err := hermesProber{}.Run(context.Background(), &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type: string(agent_backend_entity.TypeHermes),
+			_, err := hermesProber{}.Run(context.Background(), &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeHermes),
 					Name: "h",
 				},
 			}, ProbeDeps{})
@@ -595,7 +595,7 @@ func TestHermesProber(t *testing.T) {
 }
 
 func TestProberRegistry_RegistersHermes(t *testing.T) {
-	p := proberFor(agent_backend_entity.TypeHermes)
+	p := proberFor(engine_profile_entity.TypeHermes)
 	require.NotNil(t, p)
 	_, ok := p.(hermesProber)
 	assert.True(t, ok, "TypeHermes must dispatch to hermesProber")
@@ -614,9 +614,9 @@ func TestACPProber(t *testing.T) {
 		t.Cleanup(func() { acpProbe = orig })
 
 		Convey("When probing Then it shares the chat path's command and args", func() {
-			b := &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type:       string(agent_backend_entity.TypeACP),
+			b := &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:       string(engine_profile_entity.TypeACP),
 					Name:       "acp",
 					ACPCommand: "npx",
 					ACPArgs:    []string{"-y", "@agentclientprotocol/codex-acp"},
@@ -640,9 +640,9 @@ func TestACPProber(t *testing.T) {
 			acpProbe = func(context.Context, acp.ProbeRequest) (string, error) {
 				return "", errors.New("acp: agent requires ACP protocol version 2")
 			}
-			_, err := acpProber{}.Run(context.Background(), &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type:       string(agent_backend_entity.TypeACP),
+			_, err := acpProber{}.Run(context.Background(), &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:       string(engine_profile_entity.TypeACP),
 					Name:       "a",
 					ACPCommand: "hermes",
 				},
@@ -654,20 +654,20 @@ func TestACPProber(t *testing.T) {
 }
 
 func TestProberRegistry_RegistersACP(t *testing.T) {
-	p := proberFor(agent_backend_entity.TypeACP)
+	p := proberFor(engine_profile_entity.TypeACP)
 	require.NotNil(t, p)
 	_, ok := p.(acpProber)
 	assert.True(t, ok, "TypeACP must dispatch to acpProber")
 }
 
 func TestCLIProber_Antigravity(t *testing.T) {
-	require.IsType(t, cliProber{}, proberFor(agent_backend_entity.TypeAntigravity))
+	require.IsType(t, cliProber{}, proberFor(engine_profile_entity.TypeAntigravity))
 
 	bin := filepath.Join(t.TempDir(), "agy")
 	require.NoError(t, os.WriteFile(bin, []byte("#!/bin/sh\necho 1.5.16\n"), 0o755))
-	b := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type:           string(agent_backend_entity.TypeAntigravity),
+	b := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeAntigravity),
 			LLMProviderKey: "gem",
 		},
 		CLIPath: bin,

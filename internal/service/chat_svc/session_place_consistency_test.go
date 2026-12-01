@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -117,11 +117,11 @@ func newPlaceWorld(t *testing.T) *placeWorld {
 	m.session.EXPECT().UpdatePermissionMode(gomock.Any(), int64(900), gomock.Any()).Return(nil).AnyTimes()
 	m.agent.EXPECT().Find(gomock.Any(), int64(401)).Return(&agent_entity.Agent{ID: 401, Name: "planner", Status: consts.ACTIVE}, nil).AnyTimes()
 	m.profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(31)).DoAndReturn(
-		func(context.Context, int64) (*agent_backend_entity.EngineProfile, error) { return w.profile(), nil }).AnyTimes()
-	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+		func(context.Context, int64) (*engine_profile_entity.EngineProfile, error) { return w.profile(), nil }).AnyTimes()
+	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 		return w.effective(), nil
 	})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, w.rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, w.rt))
 
 	messages := mock_transcript_repo.NewMockMessageRepo(w.ctrl)
 	messages.EXPECT().ListMeta(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
@@ -135,13 +135,13 @@ func newPlaceWorld(t *testing.T) *placeWorld {
 	return w
 }
 
-func (w *placeWorld) profile() *agent_backend_entity.EngineProfile {
+func (w *placeWorld) profile() *engine_profile_entity.EngineProfile {
 	p := claudeProfile(31)
 	p.Status = w.profileStatus
 	return p
 }
 
-func (w *placeWorld) effective() *agent_backend_entity.EngineProfile {
+func (w *placeWorld) effective() *engine_profile_entity.EngineProfile {
 	if w.noEngine {
 		return nil
 	}
@@ -180,9 +180,9 @@ func (w *placeWorld) dispatch() dispatch_svc.DispatchSvc {
 	engines := mock_dispatch_svc.NewMockEngines(w.ctrl)
 	engines.EXPECT().Agent(gomock.Any(), int64(401)).Return(&agent_entity.Agent{ID: 401}, nil).AnyTimes()
 	engines.EXPECT().Effective(gomock.Any(), int64(401)).DoAndReturn(
-		func(context.Context, int64) (*agent_backend_entity.EngineProfile, error) { return w.effective(), nil }).AnyTimes()
+		func(context.Context, int64) (*engine_profile_entity.EngineProfile, error) { return w.effective(), nil }).AnyTimes()
 	engines.EXPECT().Profile(gomock.Any(), int64(31)).DoAndReturn(
-		func(context.Context, int64) (*agent_backend_entity.EngineProfile, error) { return w.profile(), nil }).AnyTimes()
+		func(context.Context, int64) (*engine_profile_entity.EngineProfile, error) { return w.profile(), nil }).AnyTimes()
 	providers := mock_dispatch_svc.NewMockProviders(w.ctrl)
 	projects := mock_dispatch_svc.NewMockProjects(w.ctrl)
 	projects.EXPECT().Find(gomock.Any(), int64(5)).Return(

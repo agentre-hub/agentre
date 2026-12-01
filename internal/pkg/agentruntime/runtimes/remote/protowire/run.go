@@ -6,7 +6,7 @@ import (
 
 	"github.com/cago-frame/agents/agent/blocks"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -34,7 +34,7 @@ func RunRequestToProto(value wire.RunParams) (*agentrewire.RuntimeRunRequest, er
 
 // engineProfileToProto 把一条会话的引擎配置视图（配置摊成的后端，设置是本轮有效值）翻成线上
 // 的引擎配置：不带设备，CLI 路径单列在请求上。没有视图就两样都没有。run 与 goal 共用这一份。
-func engineProfileToProto(id int64, v *agent_backend_entity.AgentBackend) (*agentrewire.EngineProfile, string) {
+func engineProfileToProto(id int64, v *engine_profile_entity.Backend) (*agentrewire.EngineProfile, string) {
 	if v == nil {
 		return nil, ""
 	}
@@ -43,12 +43,12 @@ func engineProfileToProto(id int64, v *agent_backend_entity.AgentBackend) (*agen
 
 // backendFromEngineProfile 是执行端按线上引擎配置（加单列的 CLI 路径）建后端的唯一一份：视图
 // 不是 agent_backends 的一行、没有设备（就在执行它的这台上）。没有引擎配置就建不出后端。
-func backendFromEngineProfile(engine *agentrewire.EngineProfile, cliPath string) *agent_backend_entity.AgentBackend {
+func backendFromEngineProfile(engine *agentrewire.EngineProfile, cliPath string) *engine_profile_entity.Backend {
 	if engine == nil {
 		return nil
 	}
-	return &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	return &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			Type:                  engine.GetType(),
 			Name:                  engine.GetName(),
 			LLMProviderKey:        engine.GetLlmProviderKey(),
@@ -71,7 +71,7 @@ func backendFromEngineProfile(engine *agentrewire.EngineProfile, cliPath string)
 // RunBackendFromProto 是执行端建这一轮后端的唯一入口：按请求带的引擎配置（加单列的 CLI 路径）
 // 建；账号侧派发与浏览器续话送的是只有类型（与已知同步身份）的空壳，设置由执行端的账号快照
 // 补。请求不带引擎配置时返回 nil。
-func RunBackendFromProto(request *agentrewire.RuntimeRunRequest) *agent_backend_entity.AgentBackend {
+func RunBackendFromProto(request *agentrewire.RuntimeRunRequest) *engine_profile_entity.Backend {
 	if request == nil {
 		return nil
 	}
@@ -128,11 +128,11 @@ func GoalResponseFromProto(value *agentrewire.RuntimeGoalResponse) *agentruntime
 	return &agentruntime.Goal{ThreadID: goal.GetThreadId(), Objective: goal.GetObjective(), Status: goal.GetStatus(), TokenBudget: int32PtrToInt(goal.TokenBudget), TokensUsed: int(goal.GetTokensUsed()), TimeUsedSeconds: int(goal.GetTimeUsedSeconds()), CreatedAt: goal.GetCreatedAt(), UpdatedAt: goal.GetUpdatedAt()}
 }
 
-func decodeBackendJSON(data []byte) (*agent_backend_entity.AgentBackend, error) {
+func decodeBackendJSON(data []byte) (*engine_profile_entity.Backend, error) {
 	if len(data) == 0 {
 		return nil, nil
 	}
-	var out agent_backend_entity.AgentBackend
+	var out engine_profile_entity.Backend
 	if err := json.Unmarshal(data, &out); err != nil {
 		return nil, fmt.Errorf("protowire: decode backend: %w", err)
 	}

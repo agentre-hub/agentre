@@ -1,20 +1,20 @@
 package guard
 
 // 本守卫钉住「运行时只收一份引擎配置 + 设备 + CLI 路径」（spec 2026-11-30「内部整理」、
-// 决策 13）：引擎配置的设置只有一份（EngineProfile 的列），执行视图 AgentBackend 只是
+// 决策 13）：引擎配置的设置只有一份（EngineProfile 的列），执行视图 Backend 只是
 // 把它按值嵌进来，再加上「在哪台设备上」和「那台设备上的 CLI 在哪」。从前那份
 // EngineProfile.AsBackend 是一个字段一个字段抄过去，抄漏一格不会有人报错 —— 运行时就
 // 按默认值跑，而默认值在 codex 上意味着更宽的权限。所以：
 //
 //  1. 没有 AsBackend 这样的转换（名字也算契约：它就是那次逐字段复制）。
-//  2. AgentBackend 的字段恰好是三格：按值嵌入的 EngineProfile、DeviceFingerprint、
+//  2. Backend 的字段恰好是三格：按值嵌入的 EngineProfile、DeviceFingerprint、
 //     CLIPath；三格都不带 gorm tag（视图不是表的一行，表是 EngineProfile）。
 //  3. 没有任何函数在两份视图之间逐字段搬设置。
 //
 // 第 3 条的精确规则（只读 AST，不做全仓类型检查）：
 //
-//   - 只认本仓 entity 包里那两个类型：不带包名的 `EngineProfile` / `AgentBackend` 只在
-//     entity 包内算数，带包名的必须解析到 agent_backend_entity 这个 import path。
+//   - 只认本仓 entity 包里那两个类型：不带包名的 `EngineProfile` / `Backend` 只在
+//     entity 包内算数，带包名的必须解析到 engine_profile_entity 这个 import path。
 //     protobuf 与 pkg/syncwire 里同名的 EngineProfile 是另一回事（线上载荷），它们与
 //     实体之间的显式字段转换是允许的。
 //   - 两个「根标识符」的类型由本函数签名（接收者 / 参数 / 命名返回值）、复合字面量的
@@ -22,11 +22,11 @@ package guard
 //     能静态看出形状的赋值推出；推不出的类型一律不算（保守，不误报）。
 //   - 只数 EngineProfile 自己声明的设置字段，同名搬一次算一处：形如 `a.F = b.F` 的
 //     赋值对，或 `Type: p.Type` 这种复合字面量元素。
-//   - 一个函数里两侧分别是 EngineProfile 与 AgentBackend 的搬动达到 2 处即判红。
+//   - 一个函数里两侧分别是 EngineProfile 与 Backend 的搬动达到 2 处即判红。
 //     合法的一次性投影（同步载荷 / 导入导出 / 测试草稿）两侧至少有一边不是这两个类型，
 //     因此不会被算进来。
 //
-// 只看生产文件：测试里为了造夹具写 `AgentBackend{...}` 不是第二份定义。
+// 只看生产文件：测试里为了造夹具写 `Backend{...}` 不是第二份定义。
 
 import (
 	"go/ast"
@@ -40,8 +40,8 @@ import (
 )
 
 const (
-	entityImportPath = "github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
-	entitySourceDir  = "internal/model/entity/agent_backend_entity"
+	entityImportPath = "github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	entitySourceDir  = "internal/model/entity/engine_profile_entity"
 )
 
 type boundaryFile struct {
@@ -111,7 +111,10 @@ func scanEngineProfileBoundary(t *testing.T) *engineProfileBoundary {
 					return true
 				}
 				switch node.Name.Name {
-				case "AgentBackend":
+				case "Backend":
+					if !context.entity {
+						return true
+					}
 					out.backendDecls = append(out.backendDecls, st)
 					out.backendAt = append(out.backendAt, rel)
 				case "EngineProfile":
@@ -129,8 +132,10 @@ func scanEngineProfileBoundary(t *testing.T) *engineProfileBoundary {
 					switch receiverName(node) {
 					case "EngineProfile":
 						out.profileHasTable = true
-					case "AgentBackend":
-						out.backendHasTable = true
+					case "Backend":
+						if context.entity {
+							out.backendHasTable = true
+						}
 					}
 				}
 			}
@@ -178,14 +183,14 @@ func scanEngineProfileBoundary(t *testing.T) *engineProfileBoundary {
 	return out
 }
 
-// TestAgentBackendHasExactlyOneEngineProfileAndItsDevice 钉住视图的形状：设置按值嵌入，
+// TestBackendHasExactlyOneEngineProfileAndItsDevice 钉住视图的形状：设置按值嵌入，
 // 外面只剩设备与 CLI 路径；视图没有 gorm tag、没有 TableName。
-func TestAgentBackendHasExactlyOneEngineProfileAndItsDevice(t *testing.T) {
+func TestBackendHasExactlyOneEngineProfileAndItsDevice(t *testing.T) {
 	t.Parallel()
 
 	boundary := scanEngineProfileBoundary(t)
 	if len(boundary.backendDecls) != 1 {
-		t.Fatalf("AgentBackend 的声明有 %d 份（%s），必须恰好一份", len(boundary.backendDecls), strings.Join(boundary.backendAt, "、"))
+		t.Fatalf("Backend 的声明有 %d 份（%s），必须恰好一份", len(boundary.backendDecls), strings.Join(boundary.backendAt, "、"))
 	}
 	if len(boundary.profileDecls) != 1 {
 		t.Fatalf("entity 包里 EngineProfile 的声明有 %d 份（%s），必须恰好一份", len(boundary.profileDecls), strings.Join(boundary.profileAt, "、"))
@@ -196,7 +201,7 @@ func TestAgentBackendHasExactlyOneEngineProfileAndItsDevice(t *testing.T) {
 	got := make([]string, 0, len(fields))
 	for _, field := range fields {
 		if field.Tag != nil {
-			t.Errorf("AgentBackend 不是表的一行，字段却带 tag：%s", field.Tag.Value)
+			t.Errorf("Backend 不是表的一行，字段却带 tag：%s", field.Tag.Value)
 		}
 		if len(field.Names) == 0 {
 			got = append(got, "(embedded "+typeName(field.Type)+")")
@@ -205,7 +210,7 @@ func TestAgentBackendHasExactlyOneEngineProfileAndItsDevice(t *testing.T) {
 		got = append(got, field.Names[0].Name)
 	}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
-		t.Fatalf("AgentBackend 的字段是 %v，应当是 %v（设置只留一份，按值嵌入）", got, want)
+		t.Fatalf("Backend 的字段是 %v，应当是 %v（设置只留一份，按值嵌入）", got, want)
 	}
 	if first := fields[0]; len(first.Names) != 0 {
 		t.Fatalf("第一格必须是不带名字的嵌入 EngineProfile，实际是 %v", typeName(first.Type))
@@ -213,7 +218,7 @@ func TestAgentBackendHasExactlyOneEngineProfileAndItsDevice(t *testing.T) {
 		t.Fatalf("第一格嵌入的是 %s，应当是 EngineProfile", typeName(first.Type))
 	}
 	if boundary.backendHasTable {
-		t.Error("AgentBackend 上有 TableName：视图不是表的一行")
+		t.Error("Backend 上有 TableName：视图不是表的一行")
 	}
 
 	// 设置仍落在这张表上：列在 EngineProfile 上、表名是 engine_profiles。
@@ -268,10 +273,10 @@ const (
 )
 
 // viewConstructors 说明哪些构造结果就是执行视图；两个类型的转换函数因此不再需要靠
-// 「猜返回类型」才能被发现。新增一个 `func (*EngineProfile) ... *AgentBackend` 会被
+// 「猜返回类型」才能被发现。新增一个 `func (*EngineProfile) ... *Backend` 会被
 // 签名推出（见 signatureTags），不在这里也能抓到。
 var viewConstructors = map[string]valueTag{
-	"NewAgentBackend":     tagBackend,
+	"NewBackend":          tagBackend,
 	"AsBackend":           tagBackend,
 	"RunBackendFromProto": tagBackend,
 }
@@ -301,7 +306,7 @@ func typeName(expr ast.Expr) string {
 // isEntityName 判断函数名一处的类型名是否指 entity 包里的那个类型。
 func isEntityName(file *boundaryFile, name string, qualifier string) bool {
 	switch name {
-	case "EngineProfile", "AgentBackend":
+	case "EngineProfile", "Backend":
 	default:
 		return false
 	}
@@ -376,8 +381,17 @@ func exprTag(file *boundaryFile, expr ast.Expr, locals map[string]valueTag) valu
 	case *ast.CallExpr:
 		switch fn := x.Fun.(type) {
 		case *ast.Ident:
+			if fn.Name == "NewBackend" && !file.entity && !file.dotImported[entityImportPath] {
+				return tagNone
+			}
 			return viewConstructors[fn.Name]
 		case *ast.SelectorExpr:
+			if fn.Sel.Name == "NewBackend" {
+				qualifier, ok := fn.X.(*ast.Ident)
+				if !ok || file.imports[qualifier.Name] != entityImportPath {
+					return tagNone
+				}
+			}
 			return viewConstructors[fn.Sel.Name]
 		}
 	case *ast.TypeAssertExpr:
@@ -409,7 +423,7 @@ func signatureTags(file *boundaryFile, fn *ast.FuncDecl) map[string]valueTag {
 	return locals
 }
 
-// localTags 在签名之外，把 `x := &T{...}`、`x := *p`、`x := NewAgentBackend(p)` 这类一眼能看出
+// localTags 在签名之外，把 `x := &T{...}`、`x := *p`、`x := NewBackend(p)` 这类一眼能看出
 // 形状的赋值补进来；反复几轮以覆盖链式赋值。
 func localTags(file *boundaryFile, fn *ast.FuncDecl, locals map[string]valueTag) {
 	for pass := 0; pass < 4; pass++ {
@@ -477,7 +491,7 @@ func rootField(expr ast.Expr) (root, field string, ok bool) {
 	return id.Name, selector.Sel.Name, true
 }
 
-// crossTypeSettingCopies 数出函数里 EngineProfile 与 AgentBackend 之间的同名设置搬动。
+// crossTypeSettingCopies 数出函数里 EngineProfile 与 Backend 之间的同名设置搬动。
 func crossTypeSettingCopies(file *boundaryFile, fn *ast.FuncDecl, settings map[string]struct{}) ([]string, int) {
 	locals := signatureTags(file, fn)
 	localTags(file, fn, locals)
@@ -523,7 +537,7 @@ func crossTypeSettingCopies(file *boundaryFile, fn *ast.FuncDecl, settings map[s
 			if dest == tagNone {
 				return true
 			}
-			// `AgentBackend{EngineProfile: EngineProfile{Type: p.Type, ...}}`：内层的设置
+			// `Backend{EngineProfile: EngineProfile{Type: p.Type, ...}}`：内层的设置
 			// 落点其实是后端视图，嵌入写法因此不能绕过这条规则。
 			if dest == tagBackend {
 				for _, element := range x.Elts {

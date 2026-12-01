@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 )
@@ -45,10 +45,10 @@ func TestOpenClawTokenIsNotPartOfWailsDTOs(t *testing.T) {
 	}
 }
 
-func openClawView(syncID string) *agent_backend_entity.AgentBackend {
+func openClawView(syncID string) *engine_profile_entity.Backend {
 	p := savedOpenClawProfile(83)
 	p.SyncID = syncID
-	return agent_backend_entity.NewAgentBackend(p, "")
+	return engine_profile_entity.NewBackend(p, "")
 }
 
 func TestOpenClawTokenSlot_IsKeyedBySyncID(t *testing.T) {
@@ -75,7 +75,7 @@ func TestOpenClawTokenSlot_IsKeyedBySyncID(t *testing.T) {
 		memory := &recordingSecretStore{Keychain: keychain.NewMemory()}
 		svc.backends.secrets = memory
 		m.profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(activeProfile(1, "codex", true), nil)
-		m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+		m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 			p.ID = 85
 			return nil
 		})

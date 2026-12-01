@@ -13,7 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
@@ -165,16 +165,16 @@ func newInjectHandlers(t *testing.T, store *cardTranscript, notif *recordingOutb
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		Transcript: store, SubagentCards: store,
 		Ctl:        handlers.NewCtlSessions(func() string { return "" }),
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
 }
 
 func runRequest(t *testing.T, conv string) *agentrewire.RuntimeRunRequest {
 	t.Helper()
-	be := agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:   1,
-			Type: string(agent_backend_entity.TypeClaudeCode),
+			Type: string(engine_profile_entity.TypeClaudeCode),
 			Name: "x",
 		},
 	}
@@ -528,7 +528,7 @@ func TestRuntime_GivenTwoCardsInOneEndedMessage_WhenInjectedConcurrently_ThenNei
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		Transcript: store, SubagentCards: cards,
 		Ctl:        handlers.NewCtlSessions(func() string { return "" }),
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
 	conv := convID(42)
 	_, err := h.Run(context.Background(), runRequest(t, conv))

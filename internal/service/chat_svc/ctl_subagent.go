@@ -14,8 +14,8 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/ctlbind"
@@ -1090,7 +1090,7 @@ const (
 
 // remoteBackendOf 父会话此刻钉在 agentred 上时交回它的 backend,在本机执行时交回 nil。
 // 与 StopBackgroundTask 同一条解析路径(会话 → 钉住的引擎配置与设备 → runner)。
-func (s *chatSvc) remoteBackendOf(ctx context.Context, sessionID int64) (*agent_backend_entity.AgentBackend, error) {
+func (s *chatSvc) remoteBackendOf(ctx context.Context, sessionID int64) (*engine_profile_entity.Backend, error) {
 	sess, err := chat_repo.Session().Find(ctx, sessionID)
 	if err != nil || sess == nil {
 		return nil, err

@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
@@ -96,9 +96,9 @@ func TestGetSessionGitState_LocalBackend(t *testing.T) {
 		runGit(t, dir, "commit", "--allow-empty", "-m", "init")
 
 		sess := &chat_entity.Session{ID: 42, ProjectID: 0}
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeBuiltin),
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeBuiltin),
 			},
 		}
 		// 用 stub 把本机目录指到 dir
@@ -163,9 +163,9 @@ func TestGetSessionGitState_SelfBackend_ReportsRepoState(t *testing.T) {
 func TestGetSessionGitState_RemoteBackend_UnpairedDegradesToNotARepo(t *testing.T) {
 	Convey("Given a remote backend session whose DeviceID cannot be resolved to a paired device", t, func() {
 		sess := &chat_entity.Session{ID: 42, ProjectID: 1}
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 			},
 			DeviceFingerprint: "dev-1",
 		}
@@ -193,9 +193,9 @@ func TestGetSessionGitState_RemoteBackend_FetchesRealGitState(t *testing.T) {
 		t.Cleanup(func() { project_location_repo.RegisterProjectLocation(prevLoc) })
 
 		sess := &chat_entity.Session{ID: 42, ProjectID: 9}
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 			},
 			DeviceFingerprint: testDeviceFingerprint(7),
 		}
@@ -247,9 +247,9 @@ func TestGetSessionGitState_RemoteBackend_CallErrorDegradesToNotARepo(t *testing
 		t.Cleanup(func() { project_location_repo.RegisterProjectLocation(prevLoc) })
 
 		sess := &chat_entity.Session{ID: 42, ProjectID: 9}
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 			},
 			DeviceFingerprint: testDeviceFingerprint(7),
 		}

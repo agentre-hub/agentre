@@ -1,4 +1,4 @@
-package agent_backend_entity
+package engine_profile_entity
 
 import (
 	"context"
@@ -37,7 +37,7 @@ func TestACPKind(t *testing.T) {
 
 		Convey("When validating a clean acp backend Then it is accepted", func() {
 			ctx := context.Background()
-			So(kind.ValidateExtra(ctx, &AgentBackend{
+			So(kind.ValidateExtra(ctx, &Backend{
 				EngineProfile: EngineProfile{
 					Type:       string(TypeACP),
 					Name:       "acp",
@@ -49,7 +49,7 @@ func TestACPKind(t *testing.T) {
 
 		Convey("When the command is missing or malformed Then validation rejects it", func() {
 			ctx := context.Background()
-			for _, b := range []*AgentBackend{
+			for _, b := range []*Backend{
 				{
 					EngineProfile: EngineProfile{
 						Type: string(TypeACP),
@@ -100,7 +100,7 @@ func TestACPKind(t *testing.T) {
 
 		Convey("When another type's field is set Then validation rejects it", func() {
 			ctx := context.Background()
-			cases := []*AgentBackend{
+			cases := []*Backend{
 				{
 					EngineProfile: EngineProfile{
 						Type:        string(TypeACP),
@@ -151,7 +151,7 @@ func TestACPKind(t *testing.T) {
 			// ACP Agent 自带登录态，但换过类型的行可能还留着 provider 绑定；kind 不加白名单，
 			// 语义由 ProviderTypeMatch 恒 false 表达。
 			ctx := context.Background()
-			So(kind.ValidateExtra(ctx, &AgentBackend{
+			So(kind.ValidateExtra(ctx, &Backend{
 				EngineProfile: EngineProfile{
 					Type:           string(TypeACP),
 					Name:           "a",
@@ -169,7 +169,7 @@ func TestACPBackendCheck(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("clean acp backend passes Check", func(t *testing.T) {
-		b := &AgentBackend{
+		b := &Backend{
 			EngineProfile: EngineProfile{
 				Type:       string(TypeACP),
 				Name:       "acp",
@@ -182,7 +182,7 @@ func TestACPBackendCheck(t *testing.T) {
 	})
 
 	t.Run("acp backend without a command is rejected", func(t *testing.T) {
-		b := &AgentBackend{
+		b := &Backend{
 			EngineProfile: EngineProfile{
 				Type:    string(TypeACP),
 				Name:    "acp",
@@ -193,7 +193,7 @@ func TestACPBackendCheck(t *testing.T) {
 	})
 
 	t.Run("command with a newline is rejected", func(t *testing.T) {
-		b := &AgentBackend{
+		b := &Backend{
 			EngineProfile: EngineProfile{
 				Type:       string(TypeACP),
 				Name:       "acp",
@@ -205,7 +205,7 @@ func TestACPBackendCheck(t *testing.T) {
 	})
 
 	t.Run("arg element with a newline is rejected", func(t *testing.T) {
-		b := &AgentBackend{
+		b := &Backend{
 			EngineProfile: EngineProfile{
 				Type:       string(TypeACP),
 				Name:       "acp",
@@ -218,7 +218,7 @@ func TestACPBackendCheck(t *testing.T) {
 	})
 
 	t.Run("non-empty model_routes is rejected", func(t *testing.T) {
-		b := &AgentBackend{
+		b := &Backend{
 			EngineProfile: EngineProfile{
 				Type:        string(TypeACP),
 				Name:        "acp",
@@ -231,7 +231,7 @@ func TestACPBackendCheck(t *testing.T) {
 	})
 
 	t.Run("cli path on acp is rejected", func(t *testing.T) {
-		b := &AgentBackend{
+		b := &Backend{
 			EngineProfile: EngineProfile{
 				Type:       string(TypeACP),
 				Name:       "acp",
@@ -244,7 +244,7 @@ func TestACPBackendCheck(t *testing.T) {
 	})
 
 	t.Run("unknown type still fails Check", func(t *testing.T) {
-		b := &AgentBackend{
+		b := &Backend{
 			EngineProfile: EngineProfile{
 				Type:    "nosuch",
 				Name:    "x",
@@ -255,7 +255,7 @@ func TestACPBackendCheck(t *testing.T) {
 	})
 
 	t.Run("empty name is rejected", func(t *testing.T) {
-		b := &AgentBackend{
+		b := &Backend{
 			EngineProfile: EngineProfile{
 				Type:       string(TypeACP),
 				Name:       " ",
@@ -267,7 +267,7 @@ func TestACPBackendCheck(t *testing.T) {
 	})
 
 	t.Run("acp config on another type is rejected", func(t *testing.T) {
-		b := &AgentBackend{
+		b := &Backend{
 			EngineProfile: EngineProfile{
 				Type:       string(TypePiAgent),
 				Name:       "pi",
@@ -284,7 +284,7 @@ func TestACPBackendCheck(t *testing.T) {
 // 空 slice 与 nil 的往返都算「没配」。
 func TestACPConfigRoundTrip(t *testing.T) {
 	t.Run("command and args round-trip", func(t *testing.T) {
-		original := &AgentBackend{
+		original := &Backend{
 			EngineProfile: EngineProfile{
 				ACPCommand: "npx",
 				ACPArgs:    []string{"-y", "@agentclientprotocol/codex-acp"},
@@ -292,7 +292,7 @@ func TestACPConfigRoundTrip(t *testing.T) {
 		}
 		require.NoError(t, original.MarshalConfig())
 
-		restored := &AgentBackend{
+		restored := &Backend{
 			EngineProfile: EngineProfile{
 				ConfigJSON: original.ConfigJSON,
 			},
@@ -303,14 +303,14 @@ func TestACPConfigRoundTrip(t *testing.T) {
 	})
 
 	t.Run("nil args round-trip to nil-or-empty", func(t *testing.T) {
-		original := &AgentBackend{
+		original := &Backend{
 			EngineProfile: EngineProfile{
 				ACPCommand: "gemini",
 			},
 		}
 		require.NoError(t, original.MarshalConfig())
 
-		restored := &AgentBackend{
+		restored := &Backend{
 			EngineProfile: EngineProfile{
 				ConfigJSON: original.ConfigJSON,
 			},
@@ -321,7 +321,7 @@ func TestACPConfigRoundTrip(t *testing.T) {
 	})
 
 	t.Run("empty args do not leave a key behind", func(t *testing.T) {
-		b := &AgentBackend{
+		b := &Backend{
 			EngineProfile: EngineProfile{
 				ACPCommand: "gemini",
 				ACPArgs:    []string{},

@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -208,13 +208,13 @@ func runBackgroundAgentLaunchTurn(t *testing.T) *backgroundCardRig {
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: rig.notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		Transcript: rig.store, SubagentCards: rig.store,
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
 	t.Cleanup(func() { close(rig.autoCh) }) // 先收掉自主续轮的来源，h 才等得到转发退出
-	be := agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:   1,
-			Type: string(agent_backend_entity.TypeClaudeCode),
+			Type: string(engine_profile_entity.TypeClaudeCode),
 			Name: "x",
 		},
 	}

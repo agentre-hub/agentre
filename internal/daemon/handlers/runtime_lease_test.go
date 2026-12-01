@@ -17,7 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/handlers/mock_handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/leases"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
@@ -69,7 +69,7 @@ func setupRuntimeLeaseTest(t *testing.T, rt agentruntime.Runtime, runLeases hand
 	sess := newRecordingSessions()
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Gateway: gw, Lookup: lookup,
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 		RunLeases:  runLeases,
 	})
 	return context.Background(), notif, gw, lookup, h
@@ -88,9 +88,9 @@ func TestRuntime_Run_GivenAttachedLeases_WhenTheRunEnds_ThenTheyAreHeldForTheRun
 	expires := time.Now().Add(24 * time.Hour).UnixMilli()
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		EngineProfile: engineProfileProto(t, agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		EngineProfile: engineProfileProto(t, engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 			},
 		}),
 		ConversationId: convID(301),
@@ -124,9 +124,9 @@ func TestRuntime_Run_GivenAttachedLeases_WhenTheRunFailsToStart_ThenTheyAreDropp
 	lookup.EXPECT().FindByKey(gomock.Any(), "pk-1").Return(nil, fmt.Errorf("provider %q not configured", "pk-1"))
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		EngineProfile: engineProfileProto(t, agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		EngineProfile: engineProfileProto(t, engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 			},
 		}),
 		ConversationId: convID(302), LlmProviderKey: "pk-1", LlmModelKey: "mk-1",
@@ -143,9 +143,9 @@ func TestRuntime_Run_GivenNoLease_WhenStarting_ThenFailsWithLeaseUnavailable(t *
 	rt := &fullRT{}
 	ctx, _, _, lookup, h := setupRuntimeLeaseTest(t, rt, nil)
 	lookup.EXPECT().FindByKey(gomock.Any(), "pk-session").Return(nil, fmt.Errorf("provider %q: %w", "pk-session", rpcerror.ErrProviderLeaseUnavailable))
-	be := agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey: "pk-bound",
 		},
 	}
@@ -176,7 +176,7 @@ func TestRuntime_Run_GivenAccountDispatchNamingAnEngineProfile_WhenExecuting_The
 	var asked []string
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Gateway: gw, Lookup: lookup,
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID: func(syncID string) (enginesnapshot.Profile, bool) {
 			asked = append(asked, syncID)
 			return enginesnapshot.Profile{
@@ -282,14 +282,14 @@ func TestRuntime_Run_GivenTheNextTurnAttachesBeforeThePreviousFanoutExits_ThenIt
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: gate.notifierFor, Sessions: sess, SessionQuery: sess,
 		Gateway: mock_handlers.NewMockGatewayPort(ctrl), Lookup: mock_handlers.NewMockLLMProviderLookupPort(ctrl),
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 		RunLeases:  runLeases,
 	})
 	run := func() error {
 		_, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
-			EngineProfile: engineProfileProto(t, agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type: string(agent_backend_entity.TypeClaudeCode),
+			EngineProfile: engineProfileProto(t, engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
 				},
 			}),
 			ConversationId: convID(310),

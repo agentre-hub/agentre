@@ -1,4 +1,4 @@
-package agent_backend_entity
+package engine_profile_entity
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 // 运行时类型创建后不可改（Update 不接 Type）。其中至多一份标为账号默认
 // （engine_profiles 上的部分唯一索引）。
 //
-// 这里也是这些设置的**唯一一份**：运行时与校验消费的 AgentBackend 按值嵌入它，只额外带
+// 这里也是这些设置的**唯一一份**：运行时与校验消费的 Backend 按值嵌入它，只额外带
 // 上执行设备与那台设备上的 CLI 路径。类型专属设置同样收在 config_json（形状是
 // syncwire.AgentBackendConfig），校验规则只在本类型上写一份。
 type EngineProfile struct {
@@ -156,7 +156,7 @@ func (p *EngineProfile) hasACPConfig() bool {
 }
 
 // checkSettings 校验只看设置本身、排在 CLI 路径那一条之前的通用规则（名称、类型、别的
-// 类型的专属字段、模型目标自洽、环境变量、模型分级），返回 kind 供 AgentBackend.Check
+// 类型的专属字段、模型目标自洽、环境变量、模型分级），返回 kind 供 Backend.Check
 // 接上 CLI 路径、思考力度（checkEffort）与类型独有校验。
 func (p *EngineProfile) checkSettings(ctx context.Context) (BackendKind, error) {
 	if strings.TrimSpace(p.Name) == "" {
@@ -222,7 +222,7 @@ func (p *EngineProfile) checkSettings(ctx context.Context) (BackendKind, error) 
 
 // checkEffort 校验 reasoning_effort：三种 type 共用同一枚举；codex 的 max 由启动层
 // clamp，不在 entity 层拒绝（避免 type 切换时丢值）。它排在 CLI 路径那一条之后、类型
-// 独有校验之前，调用点见 AgentBackend.Check。
+// 独有校验之前，调用点见 Backend.Check。
 func (p *EngineProfile) checkEffort(ctx context.Context) error {
 	if !IsValidReasoningEffort(p.ReasoningEffort) {
 		return i18n.NewError(ctx, code.AgentBackendInvalidReasoningEffort)
@@ -230,13 +230,13 @@ func (p *EngineProfile) checkEffort(ctx context.Context) error {
 	return nil
 }
 
-// Check 与 AgentBackend.Check 同一套规则；nil 报引擎配置不存在。配置没有设备与 CLI
+// Check 与 Backend.Check 同一套规则；nil 报引擎配置不存在。配置没有设备与 CLI
 // 路径，所以它在视图上跑出来的仍是同一组错误（CLI 路径那一条恒成立）。
 func (p *EngineProfile) Check(ctx context.Context) error {
 	if p == nil {
 		return i18n.NewError(ctx, code.EngineProfileNotFound)
 	}
-	return (&AgentBackend{EngineProfile: *p}).Check(ctx)
+	return (&Backend{EngineProfile: *p}).Check(ctx)
 }
 
 // runtimeDisplayNames 运行时的产品名，新建引擎配置时没填名称就用它（「新建时默认名称为

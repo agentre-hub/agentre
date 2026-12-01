@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo/mock_department_repo"
 	"github.com/agentre-hub/agentre/internal/service/department_svc/mock_deps"
@@ -33,8 +33,8 @@ func dept(id, parentID, defaultProfile int64, name string) *department_entity.De
 	return &department_entity.Department{ID: id, ParentID: parentID, DefaultEngineProfileID: defaultProfile, Name: name, Status: consts.ACTIVE}
 }
 
-func profile(id int64, name, typ string) *agent_backend_entity.EngineProfile {
-	return &agent_backend_entity.EngineProfile{ID: id, Name: name, Type: typ, Status: consts.ACTIVE}
+func profile(id int64, name, typ string) *engine_profile_entity.EngineProfile {
+	return &engine_profile_entity.EngineProfile{ID: id, Name: name, Type: typ, Status: consts.ACTIVE}
 }
 
 func requireDeptCode(t *testing.T, err error, want int) {
@@ -240,7 +240,7 @@ func TestEffectiveEngines(t *testing.T) {
 			}, nil)
 			accountDefault := profile(7, "Claude Code", "claudecode")
 			accountDefault.IsAccountDefault = true
-			profiles.EXPECT().List(gomock.Any()).Times(1).Return([]*agent_backend_entity.EngineProfile{
+			profiles.EXPECT().List(gomock.Any()).Times(1).Return([]*engine_profile_entity.EngineProfile{
 				accountDefault, profile(8, "Codex", "codex"), profile(9, "Pi", "piagent"),
 			}, nil)
 

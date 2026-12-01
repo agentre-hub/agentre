@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 // GatewayStatus 是 gateway 对外暴露的状态。
@@ -42,7 +42,7 @@ func DefaultRoutes() []string {
 // TokenIssuer 给 Prober 和 backend 自测发临时 token、撤销 token、读 URL。
 // 这里签出来的 token 路由到 backend 自身绑定的供应商。
 type TokenIssuer interface {
-	IssueToken(ctx context.Context, backend *agent_backend_entity.AgentBackend, ttl time.Duration) (token string, err error)
+	IssueToken(ctx context.Context, backend *engine_profile_entity.Backend, ttl time.Duration) (token string, err error)
 	RevokeToken(token string)
 	URL() string
 	Status() GatewayStatus
@@ -58,7 +58,7 @@ type TokenIssuer interface {
 type TokenRouter interface {
 	TokenIssuer
 	IssueTokenFor(
-		ctx context.Context, backend *agent_backend_entity.AgentBackend, providerKey, modelKey string, ttl time.Duration,
+		ctx context.Context, backend *engine_profile_entity.Backend, providerKey, modelKey string, ttl time.Duration,
 	) (token string, err error)
 	SetTokenTarget(token, providerKey, modelKey string) (previous string, ok bool)
 }

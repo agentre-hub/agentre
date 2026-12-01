@@ -8,13 +8,13 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
@@ -26,19 +26,19 @@ import (
 // 是无 session 的探针(resolveAgentBackend 传 sess=nil,见 chat.go),没有钉住可用,按第一轮派发。
 func registerCapabilityRepos(t *testing.T, ctrl *gomock.Controller) (
 	*mock_agent_repo.MockAgentRepo,
-	*mock_agent_backend_repo.MockEngineProfileRepo,
+	*mock_engine_profile_repo.MockEngineProfileRepo,
 ) {
 	t.Helper()
 	agentMock := mock_agent_repo.NewMockAgentRepo(ctrl)
-	profileMock := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+	profileMock := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
 
 	prevAgent := agent_repo.Agent()
-	prevProfiles := agent_backend_repo.EngineProfile()
+	prevProfiles := engine_profile_repo.EngineProfile()
 	agent_repo.RegisterAgent(agentMock)
-	agent_backend_repo.RegisterEngineProfile(profileMock)
+	engine_profile_repo.RegisterEngineProfile(profileMock)
 	t.Cleanup(func() {
 		agent_repo.RegisterAgent(prevAgent)
-		agent_backend_repo.RegisterEngineProfile(prevProfiles)
+		engine_profile_repo.RegisterEngineProfile(prevProfiles)
 	})
 	return agentMock, profileMock
 }
@@ -49,7 +49,7 @@ func expectCapabilityBackend(
 	t *testing.T,
 	ctx context.Context,
 	agentMock *mock_agent_repo.MockAgentRepo,
-	profileMock *mock_agent_backend_repo.MockEngineProfileRepo,
+	profileMock *mock_engine_profile_repo.MockEngineProfileRepo,
 	agentID int64,
 	profileID int64,
 	device devicefp.Carrier,
@@ -57,8 +57,8 @@ func expectCapabilityBackend(
 	agentMock.EXPECT().Find(ctx, agentID).Return(&agent_entity.Agent{
 		ID: agentID, EngineProfileID: profileID,
 	}, nil)
-	profileMock.EXPECT().Find(ctx, profileID).Return(&agent_backend_entity.EngineProfile{
-		ID: profileID, Type: string(agent_backend_entity.TypeClaudeCode),
+	profileMock.EXPECT().Find(ctx, profileID).Return(&engine_profile_entity.EngineProfile{
+		ID: profileID, Type: string(engine_profile_entity.TypeClaudeCode),
 	}, nil)
 	chat_svc.DispatchProfileToForTest(t, profileID, device)
 }

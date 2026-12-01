@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
@@ -77,9 +77,9 @@ func connectionKey(runtime, endpoint string) string {
 	)
 	switch runtime {
 	case runtimeHermes:
-		normalized, err = agent_backend_entity.NormalizeHermesURL(endpoint)
+		normalized, err = engine_profile_entity.NormalizeHermesURL(endpoint)
 	case runtimeOpenClaw:
-		normalized, err = agent_backend_entity.NormalizeOpenClawGatewayURL(endpoint)
+		normalized, err = engine_profile_entity.NormalizeOpenClawGatewayURL(endpoint)
 	default:
 		return ""
 	}

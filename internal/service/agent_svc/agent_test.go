@@ -12,12 +12,12 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo/mock_department_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/memory_repo"
 	"github.com/agentre-hub/agentre/internal/repository/memory_repo/mock_memory_repo"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
@@ -27,7 +27,7 @@ func setupSvc(t *testing.T) (
 	context.Context,
 	*mock_agent_repo.MockAgentRepo,
 	*mock_department_repo.MockDepartmentRepo,
-	*mock_agent_backend_repo.MockEngineProfileRepo,
+	*mock_engine_profile_repo.MockEngineProfileRepo,
 	*agentSvc,
 ) {
 	t.Helper()
@@ -35,11 +35,11 @@ func setupSvc(t *testing.T) (
 	t.Cleanup(ctrl.Finish)
 	agentMock := mock_agent_repo.NewMockAgentRepo(ctrl)
 	deptMock := mock_department_repo.NewMockDepartmentRepo(ctrl)
-	profileMock := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+	profileMock := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
 	agent_repo.RegisterAgent(agentMock)
 	department_repo.RegisterDepartment(deptMock)
 	// 成员生效的引擎配置从这里读（Update 保存前要求它存在）。
-	agent_backend_repo.RegisterEngineProfile(profileMock)
+	engine_profile_repo.RegisterEngineProfile(profileMock)
 	// 删 agent 会连带删它名下的记忆；默认答「没有记忆」，需要断言的用例自己覆写。
 	memoryMock := mock_memory_repo.NewMockMemoryRepo(ctrl)
 	memoryMock.EXPECT().ListByOwners(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()

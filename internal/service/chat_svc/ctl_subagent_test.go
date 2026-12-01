@@ -17,8 +17,8 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/ctlbind"
@@ -56,10 +56,10 @@ func newCtlChildTurn(svc *chatSvc, model string) *turnRun {
 	child := &turnRun{
 		svc:  svc,
 		sess: &chat_entity.Session{ID: ctlChildSessionID, AgentID: 8},
-		be: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		be: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				ID:   12,
-				Type: string(agent_backend_entity.TypeClaudeCode),
+				Type: string(engine_profile_entity.TypeClaudeCode),
 			},
 		},
 		assistantMsg: &chat_entity.Message{

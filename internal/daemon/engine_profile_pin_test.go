@@ -14,7 +14,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -56,7 +56,7 @@ func TestDaemon_SessionsKeepTheEngineProfileTheyStartedWith(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	rt := &permissionModeRT{ran: make(chan string, 4)}
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 	d, err := New(Options{DataDir: t.TempDir(), AccountServerURL: server.URL})
 	require.NoError(t, err)
 	t.Cleanup(func() { closeDB(d.db) })

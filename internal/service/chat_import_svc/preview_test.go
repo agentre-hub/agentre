@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 // TestPreview_FirstTurnsOnly 预览是回放的前 N 轮加元信息,不是另一条解析路径:
@@ -18,13 +18,13 @@ func TestPreview_FirstTurnsOnly(t *testing.T) {
 	m := withMocks(t, testCwd)
 	tr := twoTurnTranscript()
 	tr.meta.Turns = 42 // 磁盘上是一条 42 轮的长会话
-	installSource(t, &fakeSource{backend: agent_backend_entity.TypeClaudeCode, transcript: tr})
+	installSource(t, &fakeSource{backend: engine_profile_entity.TypeClaudeCode, transcript: tr})
 
 	m.session.EXPECT().ListIDsByProviderSessions(gomock.Any(), []string{testSession}).
 		Return(map[string]int64{}, nil)
 
 	got, err := m.svc.Preview(context.Background(), &PreviewRequest{
-		Backend: string(agent_backend_entity.TypeClaudeCode),
+		Backend: string(engine_profile_entity.TypeClaudeCode),
 		Locator: "loc",
 		Turns:   1,
 	})
@@ -53,10 +53,10 @@ func TestPreview_FirstTurnsOnly(t *testing.T) {
 // 预览如实报原因(界面据此禁用导入按钮),不返回一份空转录。
 func TestPreview_OpenFailureIsReported(t *testing.T) {
 	m := withMocks(t)
-	installSource(t, &fakeSource{backend: agent_backend_entity.TypeClaudeCode, openErr: errBoom})
+	installSource(t, &fakeSource{backend: engine_profile_entity.TypeClaudeCode, openErr: errBoom})
 
 	_, err := m.svc.Preview(context.Background(), &PreviewRequest{
-		Backend: string(agent_backend_entity.TypeClaudeCode),
+		Backend: string(engine_profile_entity.TypeClaudeCode),
 		Locator: "loc",
 	})
 	require.Error(t, err)

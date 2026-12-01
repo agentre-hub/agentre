@@ -6,7 +6,7 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -16,7 +16,7 @@ import (
 // 用派发规则选出的第一台。返回空即本机。
 func TestTestDevice(t *testing.T) {
 	ctx := context.Background()
-	draft := &agent_backend_entity.EngineProfile{Type: "claudecode", Name: "Claude"}
+	draft := &engine_profile_entity.EngineProfile{Type: "claudecode", Name: "Claude"}
 	Convey("引擎配置「测试连接」在哪台设备上跑", t, func() {
 		w := newWorld()
 

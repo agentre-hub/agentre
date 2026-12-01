@@ -12,8 +12,8 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
@@ -30,7 +30,7 @@ type autonomousTurnRun struct {
 	svc *chatSvc
 
 	sessionID int64
-	be        *agent_backend_entity.AgentBackend
+	be        *engine_profile_entity.Backend
 	at        agentruntime.AutonomousTurn
 	sess      *chat_entity.Session
 

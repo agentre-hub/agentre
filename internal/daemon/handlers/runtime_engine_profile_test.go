@@ -15,7 +15,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/enginesnapshot"
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/handlers/mock_handlers"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -45,7 +45,7 @@ func setupRuntimeTestWithEngineProfiles(
 	sess := newRecordingSessions()
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Gateway: gw, Lookup: lookup,
-		RuntimeFor:                   func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor:                   func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID:       resolve,
 		PinnedEngineProfileForSyncID: resolvePinned,
 	})
@@ -80,29 +80,29 @@ func pinSession(t *testing.T, sess *recordingSessions, conversationID, syncID st
 // Then 只看名称：有名称就是完整配置，没有就是空壳 —— 不看调用方，也不看设置是不是默认值。
 func TestEngineProfileCarriesSettings_GivenStubAndFullProfiles_ThenOnlyABareStubCarriesNothing(t *testing.T) {
 	assert.False(t, handlers.EngineProfileCarriesSettings(nil))
-	assert.False(t, handlers.EngineProfileCarriesSettings(&agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	assert.False(t, handlers.EngineProfileCarriesSettings(&engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			Type:   "codex",
 			SyncID: "eng-1",
 		},
 	}),
 		"a stub is nothing but type and sync_id")
-	assert.True(t, handlers.EngineProfileCarriesSettings(&agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	assert.True(t, handlers.EngineProfileCarriesSettings(&engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			Type:   "codex",
 			SyncID: "eng-1",
 			Name:   "codex",
 		},
 	}),
 		"a full profile always has a name, so an all-defaults full profile is never a stub")
-	assert.False(t, handlers.EngineProfileCarriesSettings(&agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	assert.False(t, handlers.EngineProfileCarriesSettings(&engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			Type: "codex",
 			Name: "  ",
 		},
 	}))
-	assert.False(t, handlers.EngineProfileCarriesSettings(&agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	assert.False(t, handlers.EngineProfileCarriesSettings(&engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			Type:            "codex",
 			Sandbox:         "danger-full-access",
 			ReasoningEffort: "high",
@@ -281,7 +281,7 @@ func TestRuntime_Run_GivenNoSnapshotYet_WhenANewSessionIsDispatchedAsAStub_ThenR
 	lookup := mock_handlers.NewMockLLMProviderLookupPort(ctrl)
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Gateway: gw, Lookup: lookup,
-		RuntimeFor:             func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor:             func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID: func(string) (enginesnapshot.Profile, bool) { return enginesnapshot.Profile{}, false },
 		RunLeases:              runLeases,
 	})
@@ -454,7 +454,7 @@ func TestRuntime_SetGoal_GivenAPinnedSession_WhenTheGoalRequestIsATypeOnlyShell_
 	sess := newRecordingSessions()
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Gateway: gw, Lookup: lookup,
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID: func(syncID string) (enginesnapshot.Profile, bool) {
 			return enginesnapshot.Profile{
 				Type: "codex", ProviderKey: "pk", ModelKey: "mk",
@@ -625,7 +625,7 @@ func TestRuntime_Run_GivenAnotherPeersConversation_WhenAStubNamesAProfile_ThenRe
 	conv := convID(8973)
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
-		RuntimeFor:             func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor:             func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID: readOnlyCodex,
 		ConversationExists:     func(_ context.Context, id string) (bool, error) { return id == conv, nil },
 	})
@@ -645,7 +645,7 @@ func TestRuntime_Run_GivenTheConversationCheckFails_ThenTheStubTurnFails(t *test
 	sess := newRecordingSessions()
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: newRecordingOutbound().notifierFor, Sessions: sess, SessionQuery: sess,
-		RuntimeFor:             func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor:             func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID: readOnlyCodex,
 		ConversationExists:     func(context.Context, string) (bool, error) { return false, errors.New("database is locked") },
 	})

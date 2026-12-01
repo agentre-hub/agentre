@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
@@ -90,9 +90,9 @@ func TestResolveSessionProvider_GivenRemoteTurn_ThenTheSharedRuleIsCheckedForTha
 		t.Run(tc.name, func(t *testing.T) {
 			installPairedDevice(t, gomock.NewController(t), deviceID)
 			registerProviders(t, tc.providers...)
-			be := &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type:           string(agent_backend_entity.TypeClaudeCode),
+			be := &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:           string(engine_profile_entity.TypeClaudeCode),
 					LLMProviderKey: tc.engineKey,
 					ModelRoutes:    tc.routes,
 				},
@@ -131,9 +131,9 @@ func TestResolveSessionProvider_GivenLocalTurn_ThenReachIsCheckedForThisComputer
 				ReachMode: llm_provider_entity.ReachDevices, ReachDevicesJSON: `["` + tc.allowed + `"]`,
 			}
 			registerProviders(t, base)
-			be := &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type:           string(agent_backend_entity.TypeClaudeCode),
+			be := &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:           string(engine_profile_entity.TypeClaudeCode),
 					LLMProviderKey: "base",
 				},
 			}
@@ -189,9 +189,9 @@ func TestResolveSessionProvider_GivenAProviderCannotBeRead_ThenTheTurnStops(t *t
 			prev := llm_provider_repo.LLMProvider()
 			llm_provider_repo.RegisterLLMProvider(repo)
 			t.Cleanup(func() { llm_provider_repo.RegisterLLMProvider(prev) })
-			be := &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type:           string(agent_backend_entity.TypeClaudeCode),
+			be := &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:           string(engine_profile_entity.TypeClaudeCode),
 					LLMProviderKey: "base",
 				},
 			}
@@ -215,9 +215,9 @@ func TestResolveSessionProvider_GivenAProviderCannotBeRead_ThenTheTurnStops(t *t
 func TestValidateTurnBackend_GivenBuiltinWithoutAProvider_ThenTheTurnIsRefused(t *testing.T) {
 	registerProviders(t)
 
-	_, err := (&chatSvc{}).validateTurnBackend(context.Background(), &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypeBuiltin),
+	_, err := (&chatSvc{}).validateTurnBackend(context.Background(), &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeBuiltin),
 		},
 	})
 

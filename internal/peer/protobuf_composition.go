@@ -12,7 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/portforward"
 	"github.com/agentre-hub/agentre/internal/daemon/remotefs"
 	"github.com/agentre-hub/agentre/internal/daemon/workspacefs"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/activityrollup"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -76,7 +76,7 @@ func productionProtobufInboundDeps(portForward *portforward.Handlers) ProtobufIn
 		// 只答「这台机器上这个 backend 的能力矩阵是什么」。折成线格式那一步与
 		// agentred 逐字相同,已经收进 wireinbound —— 这里不再手抄一份。
 		Capabilities: func(_ context.Context, params remotewire.CapabilitiesParams) (remotewire.CapabilitiesResult, error) {
-			runtime := agentruntime.RuntimeFor(agent_backend_entity.BackendType(params.BackendType))
+			runtime := agentruntime.RuntimeFor(engine_profile_entity.BackendType(params.BackendType))
 			if runtime == nil {
 				// 没注册的 backend 如实报错,而不是回一份空矩阵成功:空矩阵会被
 				// 界面读成「这个 backend 没有权限档位」。

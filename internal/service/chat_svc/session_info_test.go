@@ -8,9 +8,9 @@ import (
 	"github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/assert"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
@@ -30,8 +30,8 @@ func TestLoadSession_SessionInfoFacts(t *testing.T) {
 			m.agent.EXPECT().Find(ctx, int64(70)).Return(&agent_entity.Agent{
 				ID: 70, Name: "A", EngineProfileID: 71, Status: consts.ACTIVE,
 			}, nil)
-			m.engine.EXPECT().Find(ctx, int64(71)).Return(&agent_backend_entity.EngineProfile{
-				ID: 71, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(ctx, int64(71)).Return(&engine_profile_entity.EngineProfile{
+				ID: 71, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 			expectTranscriptWindowFilled(m)
 			m.message.EXPECT().ListMeta(ctx, id).Return(nil, nil)

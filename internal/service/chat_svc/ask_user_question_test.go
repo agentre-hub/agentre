@@ -9,9 +9,9 @@ import (
 	"github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/assert"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
@@ -51,7 +51,7 @@ func expectAskBackend(
 	sessionID int64,
 	agentID int64,
 	backendID int64,
-	backendType agent_backend_entity.BackendType,
+	backendType engine_profile_entity.BackendType,
 ) {
 	m.session.EXPECT().Find(m.ctx, sessionID).Return(&chat_entity.Session{
 		ID: sessionID, AgentID: agentID, Status: consts.ACTIVE,
@@ -59,7 +59,7 @@ func expectAskBackend(
 	m.agent.EXPECT().Find(m.ctx, agentID).Return(&agent_entity.Agent{
 		ID: agentID, EngineProfileID: backendID, Status: consts.ACTIVE,
 	}, nil)
-	m.engine.EXPECT().Find(m.ctx, backendID).Return(&agent_backend_entity.EngineProfile{
+	m.engine.EXPECT().Find(m.ctx, backendID).Return(&engine_profile_entity.EngineProfile{
 		ID: backendID, Type: string(backendType), Status: consts.ACTIVE,
 	}, nil)
 }
@@ -68,7 +68,7 @@ func answerAndAssertSubmitted(
 	t *testing.T,
 	m *chatMocks,
 	fake *fakeAskRunner,
-	backendType agent_backend_entity.BackendType,
+	backendType engine_profile_entity.BackendType,
 	sessionID int64,
 	agentID int64,
 	backendID int64,
@@ -104,12 +104,12 @@ func TestAnswerUserQuestion(t *testing.T) {
 
 		convey.Convey("happy path 投递答案给 backend AskAnswerSink", func() {
 			fake := &fakeAskRunner{}
-			answerAndAssertSubmitted(t, m, fake, agent_backend_entity.TypeClaudeCode, 42, 7, 12, "req-001", []string{"last_read_at int64"})
+			answerAndAssertSubmitted(t, m, fake, engine_profile_entity.TypeClaudeCode, 42, 7, 12, "req-001", []string{"last_read_at int64"})
 		})
 
 		convey.Convey("codex backend 也通过同一 AskAnswerSink 投递答案", func() {
 			fake := &fakeAskRunner{}
-			answerAndAssertSubmitted(t, m, fake, agent_backend_entity.TypeCodex, 43, 8, 13, "ask-001", []string{"backend"})
+			answerAndAssertSubmitted(t, m, fake, engine_profile_entity.TypeCodex, 43, 8, 13, "ask-001", []string{"backend"})
 		})
 
 		// 会话已经钉住某份引擎配置时(决策 10),正在等待应答的这一轮已经跑在那份配置
@@ -117,7 +117,7 @@ func TestAnswerUserQuestion(t *testing.T) {
 		// (那可能已经被改成别的引擎,导致投递方向与实际运行的进程对不上)。
 		convey.Convey("会话钉住引擎配置时答案投回那一份,不是成员此刻生效的那份", func() {
 			fake := &fakeAskRunner{}
-			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+			restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 			defer restore()
 
 			m.session.EXPECT().Find(m.ctx, int64(44)).Return(&chat_entity.Session{
@@ -127,8 +127,8 @@ func TestAnswerUserQuestion(t *testing.T) {
 			m.agent.EXPECT().Find(m.ctx, int64(9)).Return(&agent_entity.Agent{
 				ID: 9, EngineProfileID: 14, Status: consts.ACTIVE,
 			}, nil)
-			m.engine.EXPECT().FindAnyStatus(m.ctx, int64(15)).Return(&agent_backend_entity.EngineProfile{
-				ID: 15, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+			m.engine.EXPECT().FindAnyStatus(m.ctx, int64(15)).Return(&engine_profile_entity.EngineProfile{
+				ID: 15, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 
 			resp, err := m.svc.AnswerUserQuestion(m.ctx, &chat_svc.AnswerUserQuestionRequest{
@@ -144,10 +144,10 @@ func TestAnswerUserQuestion(t *testing.T) {
 
 		convey.Convey("skipped 路径 Answers 可空", func() {
 			fake := &fakeAskRunner{}
-			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+			restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 			defer restore()
 
-			expectAskBackend(m, 42, 7, 12, agent_backend_entity.TypeClaudeCode)
+			expectAskBackend(m, 42, 7, 12, engine_profile_entity.TypeClaudeCode)
 
 			_, err := m.svc.AnswerUserQuestion(m.ctx, &chat_svc.AnswerUserQuestionRequest{
 				SessionID: 42,
@@ -162,7 +162,7 @@ func TestAnswerUserQuestion(t *testing.T) {
 
 		convey.Convey("空 sessionID 或 requestID 返 InvalidParameter，不调 sink", func() {
 			fake := &fakeAskRunner{}
-			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+			restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 			defer restore()
 
 			_, err := m.svc.AnswerUserQuestion(m.ctx, &chat_svc.AnswerUserQuestionRequest{
@@ -182,7 +182,7 @@ func TestAnswerUserQuestion(t *testing.T) {
 
 		convey.Convey("非 skipped 但 answers 空 → InvalidParameter", func() {
 			fake := &fakeAskRunner{}
-			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+			restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 			defer restore()
 
 			_, err := m.svc.AnswerUserQuestion(m.ctx, &chat_svc.AnswerUserQuestionRequest{
@@ -196,10 +196,10 @@ func TestAnswerUserQuestion(t *testing.T) {
 
 		convey.Convey("sink SubmitAnswer 失败错误透传", func() {
 			fake := &fakeAskRunner{err: errors.New("waiter missing")}
-			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+			restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 			defer restore()
 
-			expectAskBackend(m, 42, 7, 12, agent_backend_entity.TypeClaudeCode)
+			expectAskBackend(m, 42, 7, 12, engine_profile_entity.TypeClaudeCode)
 
 			_, err := m.svc.AnswerUserQuestion(m.ctx, &chat_svc.AnswerUserQuestionRequest{
 				SessionID: 42, RequestID: "req-001",

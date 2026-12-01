@@ -2,7 +2,7 @@
 
 This is the path, the change points, the constraints, and the pitfalls you must walk through when adding a new Agent backend (for example a CLI, in-process SDK, or Gateway-native protocol). Read all of it before writing code — the `agentruntime.Runtime` interface looks narrow, but the supporting pieces you have to fill in are spread across entity / repo / service / runtime / wire / daemon / device facts / dispatch / frontend layers.
 
-A backend type is a **runtime type of an engine profile**: the user configures it as an engine profile (`engine_profiles`, `agent_backend_entity.EngineProfile`) that names no device, and dispatch decides per session which device runs it. The model — profiles, device facts, dispatch, pinning — is described in [architecture.md](architecture.md#engine-profiles-devices-and-dispatch); this document covers what a new runtime type has to plug into it.
+A backend type is a **runtime type of an engine profile**: the user configures it as an engine profile (`engine_profiles`, `engine_profile_entity.EngineProfile`) that names no device, and dispatch decides per session which device runs it. The model — profiles, device facts, dispatch, pinning — is described in [architecture.md](architecture.md#engine-profiles-devices-and-dispatch); this document covers what a new runtime type has to plug into it.
 
 > Prerequisite reading: [architecture.md](architecture.md) (layering conventions), [develop.md](develop.md) (TDD/BDD + Fix Discipline).
 
@@ -106,7 +106,7 @@ A new backend = one cut along each of the following layers:
 
 | Layer | Location | Mandatory? |
 | --- | --- | --- |
-| 1. Entity type | `internal/model/entity/agent_backend_entity/{agent_backend.go, kinds.go, engine_profile.go, config.go}` | Yes |
+| 1. Entity type | `internal/model/entity/engine_profile_entity/{backend.go, kinds.go, engine_profile.go, config.go}` | Yes |
 | 2. Database migration | `migrations/YYYYMMDDNNNN_*.go` + append to the end of `migrationList()` | Only for a column **shared across runtime types**; settings only your type owns need no migration (see 2.1) |
 | 3. Probe/config wiring | CLI: `clienv.go` + prober/resolve-cli; Gateway: a leaf protocol client + service-owned secret/config resolver | Yes; exact files depend on transport |
 | 4. Runtime + Translator | `internal/pkg/agentruntime/runtimes/<name>/{runtime.go, translator.go}` | Yes |
@@ -119,9 +119,9 @@ A new backend = one cut along each of the following layers:
 
 ## 2. What must be done at each layer
 
-### 2.1 Entity (`agent_backend_entity`)
+### 2.1 Entity (`engine_profile_entity`)
 
-- Add a `BackendType` constant in `agent_backend.go`:
+- Add a `BackendType` constant in `backend.go`:
 
   ```go
   TypeMyAgent BackendType = "myagent"
@@ -137,20 +137,20 @@ A new backend = one cut along each of the following layers:
   }
   func (myAgentKind) RequiresProviderModel() bool { return false }     // true if the bound provider must carry a Model
   func (myAgentKind) AllowsCLIPath() bool { return true }              // fill true for the CLI kind
-  func (myAgentKind) ValidateExtra(ctx context.Context, b *AgentBackend) error {
+  func (myAgentKind) ValidateExtra(ctx context.Context, b *Backend) error {
       // validate the kind-specific fields here: sandbox / approval / default_permission_mode / env_json;
       // the common fields (name / type / env_json reserved keys / model_routes alias set / reasoning_effort)
-      // have already been run through AgentBackend.Check, so **do not repeat them**.
+      // have already been run through Backend.Check, so **do not repeat them**.
       return nil
   }
   ```
 
-- Settings that **only your type owns** get a `gorm:"-"` field on `EngineProfile` (`engine_profile.go`) plus a matching `omitempty` field in the shared `syncwire.AgentBackendConfig` contract (`pkg/syncwire/payload.go`), mapped by `EngineProfile.Config` / `SetConfig` in `config.go`. `AgentBackend` embeds the profile, so it has the field already; never copy settings between the two types field by field. They persist inside the single `config_json` column of `engine_profiles`, so adding a type costs no migration and no new column — `engine_profiles` is shared by every type, and a column that only one type ever writes states nothing that `BackendKind` does not already own. A migration is only needed for a setting that **several** types read (`reasoning_effort`, `env_json` are the existing ones). A profile never holds a device or a CLI path: the CLI path is a device setting per runtime type (`device_cli_paths`) that the executing side adds at turn time.
+- Settings that **only your type owns** get a `gorm:"-"` field on `EngineProfile` (`engine_profile.go`) plus a matching `omitempty` field in the shared `syncwire.AgentBackendConfig` contract (`pkg/syncwire/payload.go`), mapped by `EngineProfile.Config` / `SetConfig` in `config.go`. `Backend` embeds the profile, so it has the field already; never copy settings between the two types field by field. They persist inside the single `config_json` column of `engine_profiles`, so adding a type costs no migration and no new column — `engine_profiles` is shared by every type, and a column that only one type ever writes states nothing that `BackendKind` does not already own. A migration is only needed for a setting that **several** types read (`reasoning_effort`, `env_json` are the existing ones). A profile never holds a device or a CLI path: the CLI path is a device setting per runtime type (`device_cli_paths`) that the executing side adds at turn time.
 
   The trade-off is that these settings cannot be query predicates. That has never been needed: they are read on one path only — resolve the profile, then start the subprocess.
 
 - The `IsXxx()` convenience predicate methods are not mandatory, but adding them improves readability for chat_svc / the frontend (see `IsClaudeCode/IsCodex/IsPiAgent`).
-- Rich domain model boundary: **new fields go into the entity first, and the methods (validation, defaults, serialization) are written in the entity too**; the service only does cross-entity orchestration. `AgentBackend.Check` already dispatches to `BackendKind.ValidateExtra`, and `EngineProfile.Check` runs the same rules on an `AgentBackend` built from the profile — never write another switch in the service.
+- Rich domain model boundary: **new fields go into the entity first, and the methods (validation, defaults, serialization) are written in the entity too**; the service only does cross-entity orchestration. `Backend.Check` already dispatches to `BackendKind.ValidateExtra`, and `EngineProfile.Check` runs the same rules on a `Backend` built from the profile — never write another switch in the service.
 - Add the product name to `runtimeDisplayNames` in `engine_profile.go`; a new profile created without a name is named after its runtime (`DefaultEngineProfileName`).
 
 ### 2.2 Database migration
@@ -172,9 +172,9 @@ Only touch this when there are new fields. Rules:
 - Register in `prober.go`:
 
   ```go
-  var proberRegistry = map[agent_backend_entity.BackendType]Prober{
-      agent_backend_entity.TypeBuiltin:   builtinProber{},
-      agent_backend_entity.TypeMyAgent:   myAgentProber{},
+  var proberRegistry = map[engine_profile_entity.BackendType]Prober{
+      engine_profile_entity.TypeBuiltin:   builtinProber{},
+      engine_profile_entity.TypeMyAgent:   myAgentProber{},
   }
   ```
 
@@ -198,7 +198,7 @@ Create a new package `internal/pkg/agentruntime/runtimes/<name>/`, with at least
    var defaultRuntime = New()
 
    func init() {
-       agentruntime.RegisterRuntime(agent_backend_entity.TypeMyAgent, defaultRuntime)
+       agentruntime.RegisterRuntime(engine_profile_entity.TypeMyAgent, defaultRuntime)
    }
 
    type Runtime struct { /* sessions map[int64]*active */ }
@@ -755,7 +755,7 @@ repo unit tests always use `testutils.Database(t)` + sqlmock, **never start a re
 
 ## 6. Pre-commit self-check checklist
 
-- [ ] New `BackendType` constant + `BackendKind` implementation + registered in `backendKinds`; type-specific settings on both `AgentBackend` and `EngineProfile`, in `syncwire.AgentBackendConfig`, and in `runtimeDisplayNames`
+- [ ] New `BackendType` constant + `BackendKind` implementation + registered in `backendKinds`; type-specific settings on `EngineProfile` (`Backend` embeds it), in `syncwire.AgentBackendConfig`, and in `runtimeDisplayNames`
 - [ ] The runtime is visible to dispatch: CLI runtimes in `devicefacts.KnownRuntimes`, desktop-only or CLI-less runtimes handled in `pkg/syncwire/dispatch`
 - [ ] The migration file for new fields is appended to the end of `migrationList()`, the DDL uses native SQL, and the default value lets existing rows pass Check
 - [ ] The new runtime package's `init()` only calls `RegisterRuntime`, with no side effects

@@ -3,8 +3,8 @@ package bootstrap
 import (
 	"context"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
 	"github.com/agentre-hub/agentre/internal/service/device_pref_svc"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
@@ -16,7 +16,7 @@ import (
 
 type skillEngine struct{}
 
-func (skillEngine) Effective(ctx context.Context, agentID int64) (*agent_backend_entity.EngineProfile, error) {
+func (skillEngine) Effective(ctx context.Context, agentID int64) (*engine_profile_entity.EngineProfile, error) {
 	eff, err := agent_svc.Agent().EffectiveEngine(ctx, agentID)
 	if err != nil || eff == nil {
 		return nil, err
@@ -26,7 +26,7 @@ func (skillEngine) Effective(ctx context.Context, agentID int64) (*agent_backend
 
 // memberEffectiveEngine 是 chat_svc/sessionengine 的「成员生效的引擎配置」口，与技能那条
 // 同一条 agent_svc 继承链。
-func memberEffectiveEngine(ctx context.Context, a *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+func memberEffectiveEngine(ctx context.Context, a *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 	return skillEngine{}.Effective(ctx, a.ID)
 }
 

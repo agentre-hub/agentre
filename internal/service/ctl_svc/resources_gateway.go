@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
@@ -332,7 +332,7 @@ func (engineSvcResources) ListEngines(ctx context.Context) ([]*agentrewire.CtlEn
 // engineDocFrom：类型独占设置按同步契约的形状收进 config_json；引擎配置没有设备、CLI 路径
 // 与任何凭据，所以文档里也没有。
 func engineDocFrom(e *agent_backend_svc.EngineProfileItem, ids keyIndex) (*agentrewire.CtlEngine, error) {
-	env, err := agent_backend_entity.ParseEnvJSON(e.EnvJSON)
+	env, err := engine_profile_entity.ParseEnvJSON(e.EnvJSON)
 	if err != nil {
 		return nil, fmt.Errorf("engine %d: parse env_json: %w", e.ID, err)
 	}

@@ -9,8 +9,8 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
@@ -62,8 +62,8 @@ func TestCLIModelDeviationWhenCLIReportsTheChosenValue(t *testing.T) {
 
 func TestSessionCLIModelTurnResolution(t *testing.T) {
 	Convey("Given three session choices, When validating a draft and building a turn, Then malformed or conflicting choices fail and valid choices reach the runtime", t, func() {
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				Type: "claudecode",
 			},
 		}

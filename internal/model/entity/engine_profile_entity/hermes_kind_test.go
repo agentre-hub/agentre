@@ -1,4 +1,4 @@
-package agent_backend_entity
+package engine_profile_entity
 
 import (
 	"context"
@@ -38,7 +38,7 @@ func TestHermesKind(t *testing.T) {
 
 		Convey("When validating a clean hermes backend Then its Server URL is required and accepted", func() {
 			ctx := context.Background()
-			So(kind.ValidateExtra(ctx, &AgentBackend{
+			So(kind.ValidateExtra(ctx, &Backend{
 				EngineProfile: EngineProfile{
 					Type:      string(TypeHermes),
 					Name:      "hermes",
@@ -50,7 +50,7 @@ func TestHermesKind(t *testing.T) {
 		Convey("When the Server URL is missing or malformed Then validation rejects it", func() {
 			ctx := context.Background()
 			for _, raw := range []string{"", "127.0.0.1:9119", "http://127.0.0.1", "ftp://127.0.0.1:9119"} {
-				err := kind.ValidateExtra(ctx, &AgentBackend{
+				err := kind.ValidateExtra(ctx, &Backend{
 					EngineProfile: EngineProfile{
 						Type:      string(TypeHermes),
 						Name:      "hermes",
@@ -63,7 +63,7 @@ func TestHermesKind(t *testing.T) {
 
 		Convey("When a CLI path or another type's field is set Then validation rejects it", func() {
 			ctx := context.Background()
-			cases := []*AgentBackend{
+			cases := []*Backend{
 				{
 					EngineProfile: EngineProfile{
 						Type:      string(TypeHermes),
@@ -150,7 +150,7 @@ func TestHermesBackendCheck(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("clean hermes backend passes Check", func(t *testing.T) {
-		b := &AgentBackend{
+		b := &Backend{
 			EngineProfile: EngineProfile{
 				Type:      string(TypeHermes),
 				Name:      "hermes",
@@ -162,7 +162,7 @@ func TestHermesBackendCheck(t *testing.T) {
 	})
 
 	t.Run("hermes backend without a Server URL is rejected", func(t *testing.T) {
-		b := &AgentBackend{
+		b := &Backend{
 			EngineProfile: EngineProfile{
 				Type:    string(TypeHermes),
 				Name:    "hermes",
@@ -173,7 +173,7 @@ func TestHermesBackendCheck(t *testing.T) {
 	})
 
 	t.Run("cli path on hermes is rejected", func(t *testing.T) {
-		b := &AgentBackend{
+		b := &Backend{
 			EngineProfile: EngineProfile{
 				Type:      string(TypeHermes),
 				Name:      "hermes",
@@ -186,7 +186,7 @@ func TestHermesBackendCheck(t *testing.T) {
 	})
 
 	t.Run("hermes url on another type is rejected", func(t *testing.T) {
-		b := &AgentBackend{
+		b := &Backend{
 			EngineProfile: EngineProfile{
 				Type:      string(TypePiAgent),
 				Name:      "pi",
@@ -198,7 +198,7 @@ func TestHermesBackendCheck(t *testing.T) {
 	})
 
 	t.Run("hermes auth display fields on another type are rejected", func(t *testing.T) {
-		for _, b := range []*AgentBackend{
+		for _, b := range []*Backend{
 			{
 				EngineProfile: EngineProfile{
 					Type:               string(TypePiAgent),
@@ -221,7 +221,7 @@ func TestHermesBackendCheck(t *testing.T) {
 	})
 
 	t.Run("hermes backend carrying auth display fields passes Check", func(t *testing.T) {
-		b := &AgentBackend{
+		b := &Backend{
 			EngineProfile: EngineProfile{
 				Type:               string(TypeHermes),
 				Name:               "hermes",
@@ -235,7 +235,7 @@ func TestHermesBackendCheck(t *testing.T) {
 	})
 
 	t.Run("hermes config round-trips through config_json", func(t *testing.T) {
-		original := &AgentBackend{
+		original := &Backend{
 			EngineProfile: EngineProfile{
 				Type:      string(TypeHermes),
 				HermesURL: "https://hermes.example.com:443",
@@ -243,7 +243,7 @@ func TestHermesBackendCheck(t *testing.T) {
 		}
 		require.NoError(t, original.MarshalConfig())
 
-		restored := &AgentBackend{
+		restored := &Backend{
 			EngineProfile: EngineProfile{
 				ConfigJSON: original.ConfigJSON,
 			},

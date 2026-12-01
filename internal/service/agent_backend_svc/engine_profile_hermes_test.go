@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
@@ -17,8 +17,8 @@ import (
 
 const hermesServe = "http://127.0.0.1:9119"
 
-func savedHermesProfile(id int64, url string) *agent_backend_entity.EngineProfile {
-	p := activeProfile(id, string(agent_backend_entity.TypeHermes), false)
+func savedHermesProfile(id int64, url string) *engine_profile_entity.EngineProfile {
+	p := activeProfile(id, string(engine_profile_entity.TypeHermes), false)
 	p.HermesURL = url
 	p.HermesAuthProvider = "basic"
 	p.HermesUserID = "user-7"
@@ -37,7 +37,7 @@ func setupHermesProfileTest(t *testing.T) (context.Context, engineProfileMocks, 
 	return ctx, m, svc, memory
 }
 
-func expectProfileDeleted(m engineProfileMocks, p *agent_backend_entity.EngineProfile) {
+func expectProfileDeleted(m engineProfileMocks, p *engine_profile_entity.EngineProfile) {
 	m.profiles.EXPECT().Find(gomock.Any(), p.ID).Return(p, nil)
 	m.agents.EXPECT().ListByEngineProfile(gomock.Any(), p.ID).Return(nil, nil)
 	m.depts.EXPECT().ListByDefaultEngineProfile(gomock.Any(), p.ID).Return(nil, nil)
@@ -52,7 +52,7 @@ func TestEngineProfileSvc_DeleteHermesCredential(t *testing.T) {
 		deleted := savedHermesProfile(40, "ws://127.0.0.1:9119/")
 		expectProfileDeleted(m, deleted)
 		other := savedHermesProfile(41, "http://127.0.0.1:9200")
-		m.profiles.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.EngineProfile{other}, nil)
+		m.profiles.EXPECT().List(gomock.Any()).Return([]*engine_profile_entity.EngineProfile{other}, nil)
 
 		_, err := svc.Delete(ctx, &DeleteEngineProfileRequest{ID: 40})
 
@@ -65,7 +65,7 @@ func TestEngineProfileSvc_DeleteHermesCredential(t *testing.T) {
 		ctx, m, svc, memory := setupHermesProfileTest(t)
 		deleted := savedHermesProfile(40, hermesServe)
 		expectProfileDeleted(m, deleted)
-		m.profiles.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.EngineProfile{
+		m.profiles.EXPECT().List(gomock.Any()).Return([]*engine_profile_entity.EngineProfile{
 			deleted, savedHermesProfile(42, "ws://127.0.0.1:9119"),
 		}, nil)
 
@@ -94,8 +94,8 @@ func TestLogoutHermes_GivenSavedEngineProfile(t *testing.T) {
 	t.Run("Given a saved Hermes profile showing a provider and user When logged out by profile Then the login is cleared and the profile no longer shows them", func(t *testing.T) {
 		ctx, m, svc, memory := setupHermesProfileTest(t)
 		m.profiles.EXPECT().Find(gomock.Any(), int64(40)).Return(savedHermesProfile(40, hermesServe), nil)
-		var updated *agent_backend_entity.EngineProfile
-		m.profiles.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+		var updated *engine_profile_entity.EngineProfile
+		m.profiles.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 			updated = p
 			return nil
 		})

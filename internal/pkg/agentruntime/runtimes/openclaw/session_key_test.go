@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/openclawgateway"
 )
@@ -164,7 +164,7 @@ func TestRuntimeReusesSavedSessionKeyAsIs(t *testing.T) {
 // Given 这条对话还没有全局标识,When 起一轮新会话,Then 明确拒绝而不是退回本地编号
 // 推导 key(那会让两台桌面端撞进同一个网关会话),也不会先拨网关。
 func TestRuntimeRejectsNewSessionWithoutConversationID(t *testing.T) {
-	runtime := New(ConfigResolverFunc(func(context.Context, *agent_backend_entity.AgentBackend) (openclawgateway.Config, error) {
+	runtime := New(ConfigResolverFunc(func(context.Context, *engine_profile_entity.Backend) (openclawgateway.Config, error) {
 		t.Error("a turn without a conversation identity must be refused before dialing the gateway")
 		return openclawgateway.Config{}, nil
 	}))

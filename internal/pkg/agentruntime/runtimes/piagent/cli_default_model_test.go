@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
@@ -34,10 +34,10 @@ func launchModelOf(t *testing.T, req agentruntime.RunRequest) string {
 	return adapter.client.Model()
 }
 
-func piBackend(defaultModel string) *agent_backend_entity.AgentBackend {
-	return &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type:         string(agent_backend_entity.TypePiAgent),
+func piBackend(defaultModel string) *engine_profile_entity.Backend {
+	return &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:         string(engine_profile_entity.TypePiAgent),
 			EnvJSON:      "{}",
 			DefaultModel: defaultModel,
 		},
@@ -131,9 +131,9 @@ func TestPiLaunchArgsCLIModel(t *testing.T) {
 			argsFile := filepath.Join(dir, "args.txt")
 			binary := writeFakePiRPC(t, dir)
 			sess, err := sessionFactory(agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:         string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:         string(engine_profile_entity.TypePiAgent),
 						DefaultModel: tc.defaultMode,
 					},
 					CLIPath: binary,

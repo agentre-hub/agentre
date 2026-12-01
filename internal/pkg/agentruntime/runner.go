@@ -9,7 +9,7 @@ import (
 	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/agents/provider"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -348,7 +348,7 @@ type RunRequest struct {
 	// CLIModelMode/CLIModel 是会话三态选择，仅 native 模式消费，不进入启动身份。
 	CLIModelMode string
 	CLIModel     string
-	Backend      *agent_backend_entity.AgentBackend
+	Backend      *engine_profile_entity.Backend
 	// EngineProfileID 是这一轮钉住的引擎配置（spec 2026-11-25 决策 10）；Backend 此时是它摊成
 	// 的后端视图。读它的有远端 runtime（runtime.run 带引擎配置）与 OpenClaw（头一轮按它推导
 	// 网关会话 key，后端视图的 ID 恒为零）。

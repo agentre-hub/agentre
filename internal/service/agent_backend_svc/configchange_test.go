@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -36,7 +36,7 @@ func TestEngineProfileSvc_Create_EmitsConfigChanged(t *testing.T) {
 
 	m.profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(nil, nil)
 	m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+		func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 			p.ID = 1
 			return nil
 		})
@@ -67,7 +67,7 @@ func TestEngineProfileSvc_CreateOpenClaw_EmitsConfigChanged(t *testing.T) {
 
 	m.profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(activeProfile(1, "codex", true), nil)
 	m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+		func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 			p.ID, p.SyncID = 31, "sync-openclaw-31"
 			return nil
 		})
@@ -86,7 +86,7 @@ func TestEngineProfileSvc_CreateOpenClaw_GivenTokenSaveFails_DoesNotEmitConfigCh
 
 	m.profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(activeProfile(1, "codex", true), nil)
 	m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+		func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 			p.ID, p.SyncID = 32, "sync-openclaw-32"
 			return nil
 		})
@@ -106,7 +106,7 @@ func TestEngineProfileSvc_CreateOpenClaw_GivenTokenSaveAndRollbackFail_DoesNotEm
 
 	m.profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(activeProfile(1, "codex", true), nil)
 	m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+		func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 			p.ID, p.SyncID = 33, "sync-openclaw-33"
 			return nil
 		})
@@ -283,8 +283,8 @@ func TestEngineProfileSvc_SetAccountDefault_GivenRepoFails_DoesNotEmitConfigChan
 	assert.Empty(t, *got)
 }
 
-func hermesProfileWithIdentity() *agent_backend_entity.EngineProfile {
-	p := activeProfile(9, string(agent_backend_entity.TypeHermes), false)
+func hermesProfileWithIdentity() *engine_profile_entity.EngineProfile {
+	p := activeProfile(9, string(engine_profile_entity.TypeHermes), false)
 	p.HermesAuthProvider = "basic"
 	p.HermesUserID = "user-7"
 	return p
@@ -305,7 +305,7 @@ func TestAgentBackendSvc_ClearHermesIdentity_GivenNothingToClear_DoesNotEmitConf
 	ctx, _, svc := setupEngineProfileTest(t)
 	got := registerConfigChangeSpy(t)
 
-	require.NoError(t, svc.backends.clearHermesIdentity(ctx, activeProfile(9, string(agent_backend_entity.TypeHermes), false)))
+	require.NoError(t, svc.backends.clearHermesIdentity(ctx, activeProfile(9, string(engine_profile_entity.TypeHermes), false)))
 	assert.Empty(t, *got, "没有可清的登录时什么都没写，也就不发通知")
 }
 

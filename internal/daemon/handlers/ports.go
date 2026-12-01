@@ -10,7 +10,7 @@ import (
 	"github.com/cago-frame/agents/agent/blocks"
 
 	"github.com/agentre-hub/agentre/internal/daemon/state"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -373,9 +373,9 @@ type DurableFrameReaderPort interface {
 // 它立刻 401。
 type GatewayPort interface {
 	URL() string
-	IssueToken(ctx context.Context, b *agent_backend_entity.AgentBackend, ttl time.Duration) (string, error)
+	IssueToken(ctx context.Context, b *engine_profile_entity.Backend, ttl time.Duration) (string, error)
 	IssueTokenFor(
-		ctx context.Context, b *agent_backend_entity.AgentBackend, providerKey, modelKey string, ttl time.Duration,
+		ctx context.Context, b *engine_profile_entity.Backend, providerKey, modelKey string, ttl time.Duration,
 	) (string, error)
 	SetTokenTarget(token, providerKey, modelKey string) (previous string, ok bool)
 	RevokeToken(token string)

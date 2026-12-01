@@ -11,7 +11,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/handlers/mock_handlers"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/mock_agentruntime"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -42,7 +42,7 @@ func TestRuntimeCLIModel(t *testing.T) {
 		setter := mock_agentruntime.NewMockCLIModelSetter(gomock.NewController(t))
 		rt := &cliSetterRuntime{fullRT: &fullRT{}, CLIModelSetter: setter}
 		ctx, _, _, _, h := setupRuntimeTest(t, rt)
-		h.Adopt(ctx, convID(8), agent_backend_entity.TypeClaudeCode)
+		h.Adopt(ctx, convID(8), engine_profile_entity.TypeClaudeCode)
 		for _, value := range []string{"sonnet", "", "bad"} {
 			var rejected error
 			if value == "bad" {

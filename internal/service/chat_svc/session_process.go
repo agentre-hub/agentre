@@ -8,8 +8,8 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -33,7 +33,7 @@ func RegisterSessionProcessScanner(s SessionProcessScanner) {
 
 // RemoteSessionProcessInspectorFunc 取得会话所在设备的远端进程查询端，并交回用完即还的释放函数。
 // 出错时 release 仍可安全调用。
-type RemoteSessionProcessInspectorFunc func(ctx context.Context, be *agent_backend_entity.AgentBackend) (agentruntime.SessionProcessInspector, func(), error)
+type RemoteSessionProcessInspectorFunc func(ctx context.Context, be *engine_profile_entity.Backend) (agentruntime.SessionProcessInspector, func(), error)
 
 var remoteSessionProcessInspector RemoteSessionProcessInspectorFunc
 
@@ -60,7 +60,7 @@ func SessionProcesses() SessionProcessSvc {
 }
 
 // loadSessionTarget 读会话并判定它跑在本机还是远端（同 StopBackgroundTask 的取法）。
-func (s *chatSvc) loadSessionTarget(ctx context.Context, sessionID int64) (*chat_entity.Session, *agent_backend_entity.AgentBackend, bool, error) {
+func (s *chatSvc) loadSessionTarget(ctx context.Context, sessionID int64) (*chat_entity.Session, *engine_profile_entity.Backend, bool, error) {
 	if sessionID <= 0 {
 		return nil, nil, false, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -151,7 +151,7 @@ func (s *chatSvc) listLocalSessionProcesses(ctx context.Context, sess *chat_enti
 // **不借、也不建设备的 *remote.Runtime**:runtime 是连接上通知 handler 的属主。面板每 5 秒轮询,
 // 断连后旧 runtime 重连前那一窗口里若为查询新建一个 runtime,它会先在新连接上注册 handler,
 // 旧 runtime 重连 adoptConn 时再注册同一批 —— protorpc 当场 panic,整个 App 退出。
-func (s *chatSvc) holdRemoteInspector(ctx context.Context, be *agent_backend_entity.AgentBackend) (agentruntime.SessionProcessInspector, func(), error) {
+func (s *chatSvc) holdRemoteInspector(ctx context.Context, be *engine_profile_entity.Backend) (agentruntime.SessionProcessInspector, func(), error) {
 	if remoteSessionProcessInspector != nil {
 		return remoteSessionProcessInspector(ctx, be)
 	}
@@ -168,7 +168,7 @@ func (s *chatSvc) holdRemoteInspector(ctx context.Context, be *agent_backend_ent
 
 // listRemoteSessionProcesses 经执行设备列出远程会话的进程。设备离线、RPC 失败、不支持都按「没有可列的」
 // 处理（记日志、返回空），与本机扫描失败同口径。
-func (s *chatSvc) listRemoteSessionProcesses(ctx context.Context, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend) []SessionProcessView {
+func (s *chatSvc) listRemoteSessionProcesses(ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend) []SessionProcessView {
 	insp, release, err := s.holdRemoteInspector(ctx, be)
 	defer release()
 	if err != nil {
@@ -226,7 +226,7 @@ func (s *chatSvc) killLocalSessionProcess(ctx context.Context, sess *chat_entity
 }
 
 // killRemoteSessionProcess 经执行设备结束远程会话的一个进程；身份核对由 agentred 负责。
-func (s *chatSvc) killRemoteSessionProcess(ctx context.Context, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend, req *KillSessionProcessRequest) error {
+func (s *chatSvc) killRemoteSessionProcess(ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend, req *KillSessionProcessRequest) error {
 	insp, release, err := s.holdRemoteInspector(ctx, be)
 	defer release()
 	if err != nil {

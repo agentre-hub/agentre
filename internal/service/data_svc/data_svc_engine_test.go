@@ -11,25 +11,25 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/device_pref_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/paired_agentred_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo/mock_device_pref_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/data_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 type engineMocks struct {
-	profiles *mock_agent_backend_repo.MockEngineProfileRepo
+	profiles *mock_engine_profile_repo.MockEngineProfileRepo
 	prefs    *mock_device_pref_repo.MockDevicePrefRepo
 	paths    *mock_device_pref_repo.MockCLIPathRepo
 }
@@ -39,11 +39,11 @@ func setupEngineMocks(t *testing.T) *engineMocks {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
 	e := &engineMocks{
-		profiles: mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl),
+		profiles: mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl),
 		prefs:    mock_device_pref_repo.NewMockDevicePrefRepo(ctrl),
 		paths:    mock_device_pref_repo.NewMockCLIPathRepo(ctrl),
 	}
-	agent_backend_repo.RegisterEngineProfile(e.profiles)
+	engine_profile_repo.RegisterEngineProfile(e.profiles)
 	device_pref_repo.RegisterDevicePref(e.prefs)
 	device_pref_repo.RegisterCLIPath(e.paths)
 	return e
@@ -52,7 +52,7 @@ func setupEngineMocks(t *testing.T) *engineMocks {
 func TestExport_EngineProfiles_CarryConfigAndDefaultMarkButNoDeviceOrCLIPath(t *testing.T) {
 	m := setupDataSvcTest(t)
 	e := setupEngineMocks(t)
-	e.profiles.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.EngineProfile{{
+	e.profiles.EXPECT().List(gomock.Any()).Return([]*engine_profile_entity.EngineProfile{{
 		ID: 3, Type: "codex", Name: "Codex 主力", LLMProviderKey: "openai-main", LLMModelKey: "gpt",
 		EnvJSON: `{"K":"V"}`, ReasoningEffort: "high", Sandbox: "workspace-write", IsAccountDefault: true,
 	}}, nil)
@@ -78,7 +78,7 @@ func TestExport_EngineProfiles_CarryConfigAndDefaultMarkButNoDeviceOrCLIPath(t *
 func TestExport_Organization_CarriesEngineRefsThroughSharedExportKeys(t *testing.T) {
 	m := setupDataSvcTest(t)
 	e := setupEngineMocks(t)
-	e.profiles.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.EngineProfile{
+	e.profiles.EXPECT().List(gomock.Any()).Return([]*engine_profile_entity.EngineProfile{
 		{ID: 3, Type: "codex", Name: "Codex"},
 	}, nil)
 	m.depts.EXPECT().List(gomock.Any()).Return([]*department_entity.Department{
@@ -200,7 +200,7 @@ func TestPreviewImport_EngineProfileConflictsByName(t *testing.T) {
 	m.providers.EXPECT().List(gomock.Any()).Return(nil, nil)
 	m.devices.EXPECT().List(gomock.Any()).Return(nil, nil)
 	m.depts.EXPECT().List(gomock.Any()).Return(nil, nil)
-	e.profiles.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.EngineProfile{
+	e.profiles.EXPECT().List(gomock.Any()).Return([]*engine_profile_entity.EngineProfile{
 		{ID: 3, Type: "codex", Name: "Codex"}}, nil)
 
 	raw, _ := json.Marshal(data_svc.BundleV1{
@@ -228,9 +228,9 @@ func TestApplyImport_EngineProfilesAndRefsLandThroughNarrowSetters(t *testing.T)
 	m.depts.EXPECT().List(gomock.Any()).Return(nil, nil)
 	e.profiles.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
 
-	var created *agent_backend_entity.EngineProfile
+	var created *engine_profile_entity.EngineProfile
 	e.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+		func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 			p.ID = 55
 			created = p
 			return nil
@@ -475,7 +475,7 @@ func TestExportImport_GivenEveryScopeWithSecrets_ThenTheWholeFileIsAccepted(t *t
 		InstanceUUID: "u1", Name: "Box", URL: "wss://box", DaemonFingerprint: "sha256:a",
 		TLSMode: "pin", TLSCertPEM: "PEM", PairedAt: 5,
 	}}, nil)
-	e.profiles.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.EngineProfile{{
+	e.profiles.EXPECT().List(gomock.Any()).Return([]*engine_profile_entity.EngineProfile{{
 		ID: 30, Type: "codex", Name: "Codex", LLMProviderKey: "p1", LLMModelKey: "m1", EnvJSON: `{"A":"1"}`,
 		ReasoningEffort: "high", IsAccountDefault: true,
 		ModelRoutes: `{"OPUS":{"providerKey":"p1","modelKey":"m1"}}`, Sandbox: "read-only", Approval: "never",
@@ -521,7 +521,7 @@ func TestExportImport_EngineProfileRoundTrip_KeepsModelTargetAndStructuredRoutes
 	mA := setupDataSvcTest(t)
 	eA := setupEngineMocks(t)
 	// 仓储 List 交回的是已解码的行（独占设置已摊到字段上）。
-	eA.profiles.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.EngineProfile{{
+	eA.profiles.EXPECT().List(gomock.Any()).Return([]*engine_profile_entity.EngineProfile{{
 		ID: 30, Type: "claudecode", Name: "Claude 分档",
 		LLMProviderKey: "anthropic-main", LLMModelKey: "anthropic-opus-01",
 		ModelRoutes: `{"OPUS":{"providerKey":"anthropic-main","modelKey":"anthropic-opus-01"},` +
@@ -538,9 +538,9 @@ func TestExportImport_EngineProfileRoundTrip_KeepsModelTargetAndStructuredRoutes
 	mB.devices.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
 	mB.depts.EXPECT().List(gomock.Any()).Return(nil, nil)
 	eB.profiles.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
-	var got *agent_backend_entity.EngineProfile
+	var got *engine_profile_entity.EngineProfile
 	eB.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, p *agent_backend_entity.EngineProfile) error { got = p; p.ID = 100; return nil })
+		func(_ context.Context, p *engine_profile_entity.EngineProfile) error { got = p; p.ID = 100; return nil })
 	mB.dbMock.ExpectBegin()
 	mB.dbMock.ExpectCommit()
 
@@ -550,9 +550,9 @@ func TestExportImport_EngineProfileRoundTrip_KeepsModelTargetAndStructuredRoutes
 		So(got, ShouldNotBeNil)
 		So(got.LLMProviderKey, ShouldEqual, "anthropic-main")
 		So(got.LLMModelKey, ShouldEqual, "anthropic-opus-01")
-		routes, err := agent_backend_entity.ParseModelRoutes(got.ModelRoutes)
+		routes, err := engine_profile_entity.ParseModelRoutes(got.ModelRoutes)
 		So(err, ShouldBeNil)
-		So(routes, ShouldResemble, map[string]agent_backend_entity.ModelRouteTarget{
+		So(routes, ShouldResemble, map[string]engine_profile_entity.ModelRouteTarget{
 			"OPUS":  {ProviderKey: "anthropic-main", ModelKey: "anthropic-opus-01"},
 			"HAIKU": {ProviderKey: "anthropic-main", ModelKey: "anthropic-haiku-01"},
 		})
@@ -569,7 +569,7 @@ func TestApplyImport_AgentOverwrite_WritesRowThenEngineSettingsThroughTheNarrowS
 	m.depts.EXPECT().List(gomock.Any()).Return(nil, nil)
 	e.profiles.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
 	e.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, p *agent_backend_entity.EngineProfile) error { p.ID = 55; return nil })
+		func(_ context.Context, p *engine_profile_entity.EngineProfile) error { p.ID = 55; return nil })
 	m.agents.EXPECT().ListByDepartment(gomock.Any(), int64(0)).
 		Return([]*agent_entity.Agent{{ID: 20, Name: "Lead"}}, nil)
 	var settings *agent_entity.Agent

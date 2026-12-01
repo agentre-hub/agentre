@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
@@ -21,24 +21,24 @@ import (
 )
 
 func TestGatewayRoutesLLM_IncludesAntigravity(t *testing.T) {
-	assert.True(t, gatewayRoutesLLM(&agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypeAntigravity),
+	assert.True(t, gatewayRoutesLLM(&engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeAntigravity),
 		},
 	}))
-	assert.True(t, gatewayRoutesLLM(&agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypeClaudeCode),
+	assert.True(t, gatewayRoutesLLM(&engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
 		},
 	}))
-	assert.True(t, gatewayRoutesLLM(&agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypePiAgent),
+	assert.True(t, gatewayRoutesLLM(&engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypePiAgent),
 		},
 	}))
-	assert.False(t, gatewayRoutesLLM(&agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypeACP),
+	assert.False(t, gatewayRoutesLLM(&engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeACP),
 		},
 	}))
 }
@@ -62,8 +62,8 @@ func TestResolveAgentBackend_Antigravity(t *testing.T) {
 			sess.ExecDeviceFingerprint = "sha256:remote-box"
 		}
 		m.agent.EXPECT().Find(gomock.Any(), int64(470)).Return(&agent_entity.Agent{ID: 470}, nil)
-		m.profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(871)).Return(&agent_backend_entity.EngineProfile{
-			ID: 871, Type: string(agent_backend_entity.TypeAntigravity), LLMProviderKey: providerKey,
+		m.profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(871)).Return(&engine_profile_entity.EngineProfile{
+			ID: 871, Type: string(engine_profile_entity.TypeAntigravity), LLMProviderKey: providerKey,
 		}, nil)
 		return svc, sess, m
 	}

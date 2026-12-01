@@ -7,7 +7,7 @@ import (
 	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -17,8 +17,8 @@ import (
 func TestRunParamsProtobufDomainRoundTrip(t *testing.T) {
 	// Backend 是引擎配置摊成的视图：线上只有引擎配置 + 单列的 CLI 路径，所以往返的是视图带得
 	// 动的那些格（没有行号、同步版本与设备）。
-	backend := agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	backend := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			Type:     "claudecode",
 			Name:     "remote",
 			EnvJSON:  `{"A":"B"}`,
@@ -56,8 +56,8 @@ func TestRunParamsProtobufDomainRoundTrip(t *testing.T) {
 // 目标设备上这种运行时的 CLI 路径），When 翻上线，Then runtime.run 带上引擎配置（设置与
 // 配置自己的同步身份，不带设备）与单列的 cli_path；翻回来 EngineProfileID 不丢。
 func TestRunParamsProtobufCarriesEngineProfile(t *testing.T) {
-	view := agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	view := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			Type:            "codex",
 			Name:            "Codex",
 			LLMProviderKey:  "prov-x",
@@ -111,8 +111,8 @@ func TestRunParamsProtobufCarriesEngineProfile(t *testing.T) {
 // When  发起端的这一轮带着后端视图却没点名配置 ID，
 // Then  照样以引擎配置过线（ID 为 0），而不是什么都不带、让执行端读不出要跑什么。
 func TestRunParamsProtobufSendsTheViewAsAnEngineProfileWithoutAnID(t *testing.T) {
-	backendJSON, err := json.Marshal(agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	backendJSON, err := json.Marshal(engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			Type:     "claudecode",
 			SyncMeta: syncmeta_entity.SyncMeta{SyncID: "sync-p"},
 		},
@@ -173,8 +173,8 @@ func TestGoalParamsProtobufCarriesAgentSyncID(t *testing.T) {
 // runtime.go），这里漏一格，远端派发当场报 "backend has no acpCommand configured"。
 // 非 acp 配置往返后仍是零值，不凭空造出空 argv。
 func TestEngineProfileRoundTripPreservesACPLaunchFields(t *testing.T) {
-	landed := RunBackendFromProto(runRequestOf(t, agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	landed := RunBackendFromProto(runRequestOf(t, engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			Type:       "acp",
 			Name:       "remote gemini",
 			ACPCommand: "npx",
@@ -185,8 +185,8 @@ func TestEngineProfileRoundTripPreservesACPLaunchFields(t *testing.T) {
 	require.Equal(t, "npx", landed.ACPCommand)
 	require.Equal(t, []string{"-y", "@agentclientprotocol/codex-acp"}, landed.ACPArgs)
 
-	zeroed := RunBackendFromProto(runRequestOf(t, agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	zeroed := RunBackendFromProto(runRequestOf(t, engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			Type: "claudecode",
 			Name: "no acp",
 		},
@@ -196,7 +196,7 @@ func TestEngineProfileRoundTripPreservesACPLaunchFields(t *testing.T) {
 	require.Empty(t, zeroed.ACPArgs)
 }
 
-func runRequestOf(t *testing.T, view agent_backend_entity.AgentBackend) *agentrewire.RuntimeRunRequest {
+func runRequestOf(t *testing.T, view engine_profile_entity.Backend) *agentrewire.RuntimeRunRequest {
 	t.Helper()
 	backendJSON, err := json.Marshal(view)
 	require.NoError(t, err)
@@ -211,8 +211,8 @@ func runRequestOf(t *testing.T, view agent_backend_entity.AgentBackend) *agentre
 //
 //	同样的后端；不带视图的请求（只寻址活着的会话）翻过来仍没有后端。
 func TestGoalRequestProtobufCarriesTheEngineProfile(t *testing.T) {
-	backendJSON, err := json.Marshal(agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	backendJSON, err := json.Marshal(engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			Type:           "codex",
 			Name:           "Codex",
 			LLMProviderKey: "prov-x",
@@ -265,8 +265,8 @@ func TestRunParamsProtobufCarriesEngineProfileSyncID(t *testing.T) {
 // Given 一份后端视图把线上引擎配置带得动的每一格都填上, When 经引擎配置 protobuf 往返,
 // Then 一格不丢（设备不在线上，它由执行端当作本机；行号由请求单列）。
 func TestEngineProfileProtoRoundTripKeepsEveryCarriedSetting(t *testing.T) {
-	backend := agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	backend := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			Type:                  "acp",
 			Name:                  "remote-acp",
 			LLMProviderKey:        "prov-x",

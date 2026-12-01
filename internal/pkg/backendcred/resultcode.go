@@ -5,7 +5,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/hermes/hermesauth"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/hermes/hermesgateway"
 	"github.com/agentre-hub/agentre/internal/pkg/openclawgateway"
@@ -116,15 +116,15 @@ func openClawRPCCode(rpcErr *openclawgateway.RPCError) string {
 // OpenClawURLCode 把被拒绝的 Gateway URL 翻成结果码。
 func OpenClawURLCode(err error) string {
 	switch {
-	case errors.Is(err, agent_backend_entity.ErrOpenClawGatewayURLRequired):
+	case errors.Is(err, engine_profile_entity.ErrOpenClawGatewayURLRequired):
 		return "OPENCLAW_URL_REQUIRED"
-	case errors.Is(err, agent_backend_entity.ErrOpenClawGatewayURLScheme):
+	case errors.Is(err, engine_profile_entity.ErrOpenClawGatewayURLScheme):
 		return "OPENCLAW_URL_SCHEME"
-	case errors.Is(err, agent_backend_entity.ErrOpenClawGatewayURLHost):
+	case errors.Is(err, engine_profile_entity.ErrOpenClawGatewayURLHost):
 		return "OPENCLAW_URL_HOST"
-	case errors.Is(err, agent_backend_entity.ErrOpenClawGatewayURLCredentials):
+	case errors.Is(err, engine_profile_entity.ErrOpenClawGatewayURLCredentials):
 		return "OPENCLAW_URL_CREDENTIALS"
-	case errors.Is(err, agent_backend_entity.ErrOpenClawGatewayURLPlaintextRemote):
+	case errors.Is(err, engine_profile_entity.ErrOpenClawGatewayURLPlaintextRemote):
 		return "OPENCLAW_URL_PLAINTEXT_REMOTE"
 	default:
 		return "OPENCLAW_URL_INVALID"

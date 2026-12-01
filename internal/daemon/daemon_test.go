@@ -35,7 +35,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/notifier"
 	"github.com/agentre-hub/agentre/internal/daemon/relaytransport"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentredipc"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -2286,7 +2286,7 @@ func (p *daemonPreparedPiRun) Close(context.Context) error {
 
 func TestDaemon_ConnectionCleanupIsolatesReconnectWithSameSession(t *testing.T) {
 	runtime := newDaemonPreparedPiRT("shared-native-session", "shared-native-session")
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypePiAgent, runtime)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypePiAgent, runtime)
 	t.Cleanup(restore)
 	d, stop := startTaskDaemon(t)
 	defer stop()
@@ -2320,7 +2320,7 @@ func TestDaemon_ConnectionCleanupIsolatesReconnectWithSameSession(t *testing.T) 
 
 func TestDaemon_ShutdownClosesRunningPiGenerationBeforeReturning(t *testing.T) {
 	runtime := newDaemonPreparedPiRT("shutdown-native-session")
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypePiAgent, runtime)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypePiAgent, runtime)
 	t.Cleanup(restore)
 	dir, err := os.MkdirTemp("", "ard-cleanup")
 	require.NoError(t, err)
@@ -2415,9 +2415,9 @@ func connectDaemonClient(t *testing.T, d *Daemon, fingerprint string, pair *agen
 
 func daemonPiRunParams(t *testing.T, conversationID string, generation string) wire.RunParams {
 	t.Helper()
-	backend, err := json.Marshal(agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypePiAgent),
+	backend, err := json.Marshal(engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypePiAgent),
 			Name: "pi",
 		},
 	})

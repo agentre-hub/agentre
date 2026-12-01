@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	pkgcodex "github.com/agentre-hub/agentre/pkg/codex"
 )
@@ -40,9 +40,9 @@ func newCodexPoolFixture(t *testing.T, sess *trackedSession) (*Runtime, *agentru
 	}))
 	pool := agentruntime.NewCLISessionPool(8)
 	return NewWithPool(pool), pool, agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:    string(agent_backend_entity.TypeCodex),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:    string(engine_profile_entity.TypeCodex),
 				EnvJSON: "{}",
 			},
 		},

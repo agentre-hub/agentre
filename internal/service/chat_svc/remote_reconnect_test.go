@@ -13,8 +13,8 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/daemon/client"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -92,7 +92,7 @@ func TestReconnectRemote_SwapsLeaseAndKeepsCacheEntry(t *testing.T) {
 	installPairedDevice(t, ctrl, 7)
 	installExecDaemonRecorder(t, ctrl)
 
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: testDeviceFingerprint(7)}
 	_, err := svc.borrowRemoteRuntime(context.Background(), be, 100)
 	require.NoError(t, err)
 
@@ -140,7 +140,7 @@ func TestBorrowRemoteRuntime_ReusesRuntimeWhilePooledConnLives(t *testing.T) {
 	svc.setConnPoolForTest(pool)
 	installPairedDevice(t, ctrl, 7)
 	installExecDaemonRecorder(t, ctrl)
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: testDeviceFingerprint(7)}
 
 	first, release, err := svc.borrowRemoteRuntimeForTurn(context.Background(), be, 100)
 	require.NoError(t, err)
@@ -184,7 +184,7 @@ func TestBorrowRemoteRuntime_RebuildsRuntimeAfterPooledConnEvicted(t *testing.T)
 	svc.setConnPoolForTest(pool)
 	installPairedDevice(t, ctrl, 7)
 	installExecDaemonRecorder(t, ctrl)
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: testDeviceFingerprint(7)}
 
 	first, release, err := svc.borrowRemoteRuntimeForTurn(context.Background(), be, 100)
 	require.NoError(t, err)
@@ -228,7 +228,7 @@ func TestBorrowRemoteRuntime_RebuildsWhenBorrowLandsOnAnotherPooledConn(t *testi
 	svc.setConnPoolForTest(pool)
 	installPairedDevice(t, ctrl, 7)
 	installExecDaemonRecorder(t, ctrl)
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: testDeviceFingerprint(7)}
 
 	first, release, err := svc.borrowRemoteRuntimeForTurn(context.Background(), be, 100)
 	require.NoError(t, err)
@@ -313,7 +313,7 @@ func TestReleaseRemoteRuntimeGeneration_ReleasesTheLeaseItHeld(t *testing.T) {
 	svc := &chatSvc{emitter: NoopEmitter{}}
 	svc.setConnPoolForTest(pool)
 	installLockFreePairedDevice(t, 7)
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: testDeviceFingerprint(7)}
 
 	for range rounds {
 		_, release, err := svc.borrowRemoteRuntimeForTurn(context.Background(), be, 100)
@@ -387,7 +387,7 @@ func TestBorrowRemoteRuntime_ConcurrentColdPathsShareOneRuntime(t *testing.T) {
 		svc := &chatSvc{emitter: NoopEmitter{}}
 		svc.setConnPoolForTest(pool)
 		installLockFreePairedDevice(t, 7)
-		be := &agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)}
+		be := &engine_profile_entity.Backend{DeviceFingerprint: testDeviceFingerprint(7)}
 
 		stop := make(chan struct{})
 		var hog sync.WaitGroup
@@ -580,7 +580,7 @@ func TestBorrowRemoteRuntime_CacheHit_StillRecordsExecDaemon(t *testing.T) {
 	svc := &chatSvc{emitter: NoopEmitter{}}
 	svc.setConnPoolForTest(pool)
 
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: "sha256:beef"}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: "sha256:beef"}
 	first, err := svc.borrowRemoteRuntime(context.Background(), be, 100)
 	require.NoError(t, err)
 	second, err := svc.borrowRemoteRuntime(context.Background(), be, 101)
@@ -777,9 +777,9 @@ func TestRemoteRuntime_GivenSessionListProbeFails_WhenRunStarts_ThenTheTurnStill
 	svc.setConnPoolForTest(pool)
 	installExecDaemonRecorder(t, ctrl)
 
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypeClaudeCode),
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
 			ID:   1,
 			Name: "x",
 		},

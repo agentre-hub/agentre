@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
@@ -352,7 +352,7 @@ func TestEngineWriter(t *testing.T) {
 	// 服务层只给出网关地址被拒的原因（它也答 GUI）；agrctl 的 --config 字段名在这里补，
 	// 并作为调用方的输入错误（400）而不是服务端故障（500）回给 agrctl。
 	t.Run("网关地址被服务层拒绝 → 400，原因后点名 --config openclawGatewayUrl（create 与 update）", func(t *testing.T) {
-		rejected := &agent_backend_svc.OpenClawGatewayURLError{Err: agent_backend_entity.ErrOpenClawGatewayURLRequired}
+		rejected := &agent_backend_svc.OpenClawGatewayURLError{Err: engine_profile_entity.ErrOpenClawGatewayURLRequired}
 		m := newMockPorts(t)
 		m.engines.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil, rejected)
 		_, err := engineWriter{m.ports}.Create(ctx, Write{

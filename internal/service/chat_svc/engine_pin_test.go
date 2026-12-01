@@ -11,17 +11,17 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
@@ -72,7 +72,7 @@ func (f *fakeDispatch) Availability(ctx context.Context, agentID int64) (*dispat
 
 type enginePinMocks struct {
 	agent    *mock_agent_repo.MockAgentRepo
-	profiles *mock_agent_backend_repo.MockEngineProfileRepo
+	profiles *mock_engine_profile_repo.MockEngineProfileRepo
 	session  *mock_chat_repo.MockSessionRepo
 	dispatch *fakeDispatch
 }
@@ -82,20 +82,20 @@ func setupEnginePinTest(t *testing.T) (context.Context, *enginePinMocks, *chatSv
 	ctrl := gomock.NewController(t)
 	m := &enginePinMocks{
 		agent:    mock_agent_repo.NewMockAgentRepo(ctrl),
-		profiles: mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl),
+		profiles: mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl),
 		session:  mock_chat_repo.NewMockSessionRepo(ctrl),
 		dispatch: &fakeDispatch{},
 	}
-	prevAgent, prevProfiles := agent_repo.Agent(), agent_backend_repo.EngineProfile()
+	prevAgent, prevProfiles := agent_repo.Agent(), engine_profile_repo.EngineProfile()
 	prevSession, prevDispatch := chat_repo.Session(), dispatch_svc.Dispatch()
 	agent_repo.RegisterAgent(m.agent)
-	agent_backend_repo.RegisterEngineProfile(m.profiles)
+	engine_profile_repo.RegisterEngineProfile(m.profiles)
 	chat_repo.RegisterSession(m.session)
 	dispatch_svc.RegisterDispatch(m.dispatch)
 	sessionengine.RegisterEffective(nil)
 	t.Cleanup(func() {
 		agent_repo.RegisterAgent(prevAgent)
-		agent_backend_repo.RegisterEngineProfile(prevProfiles)
+		engine_profile_repo.RegisterEngineProfile(prevProfiles)
 		chat_repo.RegisterSession(prevSession)
 		dispatch_svc.RegisterDispatch(prevDispatch)
 		installFixtureEngineDefaults() // 把 TestMain 装的默认装回去
@@ -104,18 +104,18 @@ func setupEnginePinTest(t *testing.T) (context.Context, *enginePinMocks, *chatSv
 }
 
 // memberEffective 让成员生效的引擎配置是 p。
-func memberEffective(t *testing.T, p *agent_backend_entity.EngineProfile) {
+func memberEffective(t *testing.T, p *engine_profile_entity.EngineProfile) {
 	t.Helper()
-	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 		return p, nil
 	})
 }
 
 // claudeProfile 是一份 CLI 登录态（不绑供应商）的 Claude Code 引擎配置：校验不查供应商、
 // 不要网关，用例只关心派发与钉住。
-func claudeProfile(id int64) *agent_backend_entity.EngineProfile {
-	return &agent_backend_entity.EngineProfile{
-		ID: id, Type: string(agent_backend_entity.TypeClaudeCode), Name: "Claude",
+func claudeProfile(id int64) *engine_profile_entity.EngineProfile {
+	return &engine_profile_entity.EngineProfile{
+		ID: id, Type: string(engine_profile_entity.TypeClaudeCode), Name: "Claude",
 		ReasoningEffort: "high", DefaultPermissionMode: "acceptEdits", DefaultModel: "opus", Status: consts.ACTIVE,
 	}
 }
@@ -312,8 +312,8 @@ func TestSend_GivenNewSessionWithNoEligibleDevice_ThenFailsBeforeCreatingTheSess
 func TestResolveAgentBackend_GivenSessionPinnedOnDeviceD_ThenResumesOnDWithSameSettings(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	deviceD := testDeviceFingerprint(7)
-	pinned := &agent_backend_entity.EngineProfile{
-		ID: 31, Type: string(agent_backend_entity.TypeClaudeCode), Name: "Claude on D",
+	pinned := &engine_profile_entity.EngineProfile{
+		ID: 31, Type: string(engine_profile_entity.TypeClaudeCode), Name: "Claude on D",
 		LLMModelKey: "model-x", ReasoningEffort: "max", DefaultPermissionMode: "acceptEdits", DefaultModel: "opus",
 		Status: consts.ACTIVE,
 	}
@@ -337,7 +337,7 @@ func TestResolveAgentBackend_GivenSessionPinnedOnDeviceD_ThenResumesOnDWithSameS
 	remote := env.remote(capability.Capabilities{})
 	require.Equal(t, deviceD, remote.DeviceFingerprint, "同一台设备")
 	installCLIPathRepo(t, env.ctrl).EXPECT().
-		Find(gomock.Any(), string(agent_backend_entity.TypeClaudeCode), deviceD).Return(nil, nil)
+		Find(gomock.Any(), string(engine_profile_entity.TypeClaudeCode), deviceD).Return(nil, nil)
 	req, err := env.turn(sess, &agent_entity.Agent{ID: 401}, be, "")
 	require.NoError(t, err)
 	assert.Equal(t, int64(31), req.EngineProfileID, "远端 runtime.run 带引擎配置")

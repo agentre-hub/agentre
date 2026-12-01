@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo/mock_llm_provider_repo"
@@ -74,8 +74,8 @@ func TestLoadSession_GivenSelfFingerprintBackend_ThenSessionViewReportsLocalDevi
 	m.agent.EXPECT().Find(ctx, int64(8)).Return(&agent_entity.Agent{
 		ID: 8, Name: "pi", Status: 1,
 	}, nil)
-	m.profiles.EXPECT().FindAnyStatus(ctx, int64(234)).Return(&agent_backend_entity.EngineProfile{
-		ID: 234, Type: string(agent_backend_entity.TypePiAgent), Status: 1,
+	m.profiles.EXPECT().FindAnyStatus(ctx, int64(234)).Return(&engine_profile_entity.EngineProfile{
+		ID: 234, Type: string(engine_profile_entity.TypePiAgent), Status: 1,
 	}, nil).AnyTimes()
 
 	resp, err := svc.LoadSession(ctx, &LoadSessionRequest{SessionID: 2912})
@@ -93,11 +93,11 @@ func TestBeTargetsRemote_NilSemantics(t *testing.T) {
 	registerSelfDeviceMocks(t)
 
 	assert.False(t, backendTargetsRemote(nil), "nil backend 与空 DeviceID 一样是本机")
-	assert.False(t, backendTargetsRemote(&agent_backend_entity.AgentBackend{DeviceFingerprint: ""}))
-	assert.False(t, backendTargetsRemote(&agent_backend_entity.AgentBackend{DeviceFingerprint: "sha256:self"}),
+	assert.False(t, backendTargetsRemote(&engine_profile_entity.Backend{DeviceFingerprint: ""}))
+	assert.False(t, backendTargetsRemote(&engine_profile_entity.Backend{DeviceFingerprint: "sha256:self"}),
 		"R13 认领后本机 backend 带的就是本机指纹")
-	assert.True(t, backendTargetsRemote(&agent_backend_entity.AgentBackend{DeviceFingerprint: "sha256:other"}))
-	assert.True(t, backendTargetsRemote(&agent_backend_entity.AgentBackend{DeviceFingerprint: "7"}))
+	assert.True(t, backendTargetsRemote(&engine_profile_entity.Backend{DeviceFingerprint: "sha256:other"}))
+	assert.True(t, backendTargetsRemote(&engine_profile_entity.Backend{DeviceFingerprint: "7"}))
 }
 
 // effectiveLLMForNonRemoteTurn 的名字就是契约：**非远端**的轮要在本机解析出完整
@@ -110,10 +110,10 @@ func TestEffectiveLLMForNonRemoteTurn_GivenSelfFingerprintBackend_ThenResolvesPr
 	registerSelfDeviceMocks(t)
 	registerProviderMockForTurn(t, "pk-local", "", "")
 
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:             234,
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey: "pk-local",
 		},
 		DeviceFingerprint: "sha256:self",

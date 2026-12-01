@@ -10,8 +10,8 @@ import (
 
 	"github.com/cago-frame/cago/pkg/i18n"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentskill"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 )
@@ -71,7 +71,7 @@ func authKey(authorized []agent_entity.AgentSkillItem) string {
 }
 
 // member 成员与它生效的引擎配置。成员不存在回 (nil, nil, nil);没有生效配置报需要引擎配置。
-func (s *Service) member(ctx context.Context, agentID int64) (*agent_entity.Agent, *agent_backend_entity.EngineProfile, error) {
+func (s *Service) member(ctx context.Context, agentID int64) (*agent_entity.Agent, *engine_profile_entity.EngineProfile, error) {
 	a, err := s.agent.Find(ctx, agentID)
 	if err != nil || a == nil {
 		return nil, nil, err
@@ -119,7 +119,7 @@ func (s *Service) discoverPacks(ctx context.Context, h *host, refresh bool) ([]a
 		}
 		return packs, err
 	}
-	d, ok := agentskill.DiscovererFor(agent_backend_entity.BackendType(h.runtime))
+	d, ok := agentskill.DiscovererFor(engine_profile_entity.BackendType(h.runtime))
 	if !ok {
 		return []agentskill.SkillPack{}, nil
 	}
@@ -136,7 +136,7 @@ func (s *Service) localPacks(ctx context.Context, d agentskill.Discoverer, h *ho
 
 // catalogOf 把「发现到的包 + 这份授权」合并成目录 DTO。
 func catalogOf(runtime string, packs []agentskill.SkillPack, authorized []agent_entity.AgentSkillItem) []SkillPackDTO {
-	entries := agentskill.MergeCatalog(agentskill.RecommendedFor(agent_backend_entity.BackendType(runtime)), packs, authorized)
+	entries := agentskill.MergeCatalog(agentskill.RecommendedFor(engine_profile_entity.BackendType(runtime)), packs, authorized)
 	dto := make([]SkillPackDTO, 0, len(entries))
 	for _, e := range entries {
 		dto = append(dto, SkillPackDTO{
@@ -164,7 +164,7 @@ func (s *Service) MemberSkillCatalog(ctx context.Context, agentID int64, refresh
 	}
 	valid, invalid := a.SkillGrantsFor(p.Type)
 	out := MemberSkillCatalogDTO{Runtime: p.Type, Packs: []SkillPackDTO{}, InvalidGrants: invalid}
-	if _, ok := agentskill.DiscovererFor(agent_backend_entity.BackendType(p.Type)); !ok {
+	if _, ok := agentskill.DiscovererFor(engine_profile_entity.BackendType(p.Type)); !ok {
 		return out, nil
 	}
 	out.Supported = true
@@ -282,7 +282,7 @@ func (s *Service) discoverCommands(
 	if h.remote {
 		return s.remote.ListSkillCommands(ctx, h.deviceID, h.runtime, cwd, authorized)
 	}
-	runtime := agent_backend_entity.BackendType(h.runtime)
+	runtime := engine_profile_entity.BackendType(h.runtime)
 	var installed []agentskill.SkillPack
 	if d, ok := agentskill.DiscovererFor(runtime); ok {
 		packs, err := s.localPacks(ctx, d, h, false)

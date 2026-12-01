@@ -15,7 +15,7 @@ import (
 
 	"github.com/cago-frame/agents/agent/blocks"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 	"github.com/agentre-hub/agentre/pkg/claudecode"
@@ -30,8 +30,8 @@ func init() { transcriptimport.Register(transcriptSource{}) }
 // (测试经 AGENTRE_CLAUDE_PROJECTS_DIR 指向 fixture)。
 type transcriptSource struct{}
 
-func (transcriptSource) Backend() agent_backend_entity.BackendType {
-	return agent_backend_entity.TypeClaudeCode
+func (transcriptSource) Backend() engine_profile_entity.BackendType {
+	return engine_profile_entity.TypeClaudeCode
 }
 
 // Scan 只读元信息:目录项 + 文件头若干行 + 文件尾一段。不解全文 —— 本机 1 000 多个
@@ -114,7 +114,7 @@ func scanCandidate(path, rel string) (transcriptimport.Candidate, bool) {
 	defer func() { _ = f.Close() }()
 
 	cand := transcriptimport.Candidate{
-		Backend:           agent_backend_entity.TypeClaudeCode,
+		Backend:           engine_profile_entity.TypeClaudeCode,
 		ProviderSessionID: strings.TrimSuffix(filepath.Base(path), ".jsonl"),
 		Locator:           transcriptimport.Locator(filepath.ToSlash(rel)),
 	}
@@ -568,7 +568,7 @@ func indexTranscript(path string) (*transcriptIndex, error) {
 		leaf      string
 		badLines  int
 		meta      = transcriptimport.Meta{
-			Backend:           agent_backend_entity.TypeClaudeCode,
+			Backend:           engine_profile_entity.TypeClaudeCode,
 			ProviderSessionID: strings.TrimSuffix(filepath.Base(path), ".jsonl"),
 		}
 	)

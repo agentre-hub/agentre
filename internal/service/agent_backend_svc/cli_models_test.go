@@ -10,31 +10,31 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/device_pref_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/mock_agentruntime"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo/mock_device_pref_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 func TestListEngineProfileCLIModels(t *testing.T) {
-	profile := &agent_backend_entity.EngineProfile{ID: 31, Type: "claudecode", Status: consts.ACTIVE, EnvJSON: "{}"}
-	setup := func(t *testing.T) (context.Context, *agentBackendSvc, *mock_agent_backend_repo.MockEngineProfileRepo, *mock_device_pref_repo.MockCLIPathRepo, *mock_agentruntime.MockCLIModelQuerier) {
+	profile := &engine_profile_entity.EngineProfile{ID: 31, Type: "claudecode", Status: consts.ACTIVE, EnvJSON: "{}"}
+	setup := func(t *testing.T) (context.Context, *agentBackendSvc, *mock_engine_profile_repo.MockEngineProfileRepo, *mock_device_pref_repo.MockCLIPathRepo, *mock_agentruntime.MockCLIModelQuerier) {
 		ctx, _, _, svc := setupSvcTest(t)
 		ctrl := gomock.NewController(t)
-		profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+		profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
 		paths := mock_device_pref_repo.NewMockCLIPathRepo(ctrl)
-		prevProfiles, prevPaths := agent_backend_repo.EngineProfile(), device_pref_repo.CLIPath()
-		agent_backend_repo.RegisterEngineProfile(profiles)
+		prevProfiles, prevPaths := engine_profile_repo.EngineProfile(), device_pref_repo.CLIPath()
+		engine_profile_repo.RegisterEngineProfile(profiles)
 		device_pref_repo.RegisterCLIPath(paths)
 		t.Cleanup(func() {
-			agent_backend_repo.RegisterEngineProfile(prevProfiles)
+			engine_profile_repo.RegisterEngineProfile(prevProfiles)
 			device_pref_repo.RegisterCLIPath(prevPaths)
 		})
 		querier := mock_agentruntime.NewMockCLIModelQuerier(ctrl)
@@ -63,7 +63,7 @@ func TestListEngineProfileCLIModels(t *testing.T) {
 		ctx, svc, profiles, paths, querier := setup(t)
 		withSelfDevice(t)
 		current := *profile
-		profiles.EXPECT().FindAnyStatus(ctx, int64(31)).DoAndReturn(func(context.Context, int64) (*agent_backend_entity.EngineProfile, error) {
+		profiles.EXPECT().FindAnyStatus(ctx, int64(31)).DoAndReturn(func(context.Context, int64) (*engine_profile_entity.EngineProfile, error) {
 			p := current
 			return &p, nil
 		}).AnyTimes()
@@ -148,22 +148,22 @@ func withSelfDevice(t *testing.T) {
 // 命中；改任何一格设置、换设备、换那台设备上的 CLI 路径都会重查；账号默认这类不影响查询的
 // 标记不会让它多查一次。
 func TestListEngineProfileCLIModels_CacheFingerprint(t *testing.T) {
-	profile := &agent_backend_entity.EngineProfile{ID: 31, Type: "claudecode", Status: consts.ACTIVE, EnvJSON: "{}", Name: "Claude Code"}
+	profile := &engine_profile_entity.EngineProfile{ID: 31, Type: "claudecode", Status: consts.ACTIVE, EnvJSON: "{}", Name: "Claude Code"}
 	ctx, _, _, svc := setupSvcTest(t)
 	ctrl := gomock.NewController(t)
-	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+	profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
 	paths := mock_device_pref_repo.NewMockCLIPathRepo(ctrl)
-	prevProfiles, prevPaths := agent_backend_repo.EngineProfile(), device_pref_repo.CLIPath()
-	agent_backend_repo.RegisterEngineProfile(profiles)
+	prevProfiles, prevPaths := engine_profile_repo.EngineProfile(), device_pref_repo.CLIPath()
+	engine_profile_repo.RegisterEngineProfile(profiles)
 	device_pref_repo.RegisterCLIPath(paths)
 	t.Cleanup(func() {
-		agent_backend_repo.RegisterEngineProfile(prevProfiles)
+		engine_profile_repo.RegisterEngineProfile(prevProfiles)
 		device_pref_repo.RegisterCLIPath(prevPaths)
 	})
 	withSelfDevice(t)
 
 	current := *profile
-	profiles.EXPECT().FindAnyStatus(ctx, int64(31)).DoAndReturn(func(context.Context, int64) (*agent_backend_entity.EngineProfile, error) {
+	profiles.EXPECT().FindAnyStatus(ctx, int64(31)).DoAndReturn(func(context.Context, int64) (*engine_profile_entity.EngineProfile, error) {
 		p := current
 		return &p, nil
 	}).AnyTimes()

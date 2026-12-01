@@ -14,7 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/openclawgateway"
@@ -24,12 +24,12 @@ import (
 // 它，设备本地的 token 按它的同步身份找槽位。交的是视图本身而不是一个 ID —— 视图不是
 // 哪张表的一行，没有可查的 ID。
 type ConfigResolver interface {
-	ResolveOpenClawConfig(ctx context.Context, backend *agent_backend_entity.AgentBackend) (openclawgateway.Config, error)
+	ResolveOpenClawConfig(ctx context.Context, backend *engine_profile_entity.Backend) (openclawgateway.Config, error)
 }
 
-type ConfigResolverFunc func(context.Context, *agent_backend_entity.AgentBackend) (openclawgateway.Config, error)
+type ConfigResolverFunc func(context.Context, *engine_profile_entity.Backend) (openclawgateway.Config, error)
 
-func (f ConfigResolverFunc) ResolveOpenClawConfig(ctx context.Context, backend *agent_backend_entity.AgentBackend) (openclawgateway.Config, error) {
+func (f ConfigResolverFunc) ResolveOpenClawConfig(ctx context.Context, backend *engine_profile_entity.Backend) (openclawgateway.Config, error) {
 	return f(ctx, backend)
 }
 
@@ -49,7 +49,7 @@ type Runtime struct {
 var defaultRuntime = New(nil)
 
 func init() {
-	agentruntime.RegisterRuntime(agent_backend_entity.TypeOpenClaw, defaultRuntime)
+	agentruntime.RegisterRuntime(engine_profile_entity.TypeOpenClaw, defaultRuntime)
 }
 
 func RegisterConfigResolver(resolver ConfigResolver) {

@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	"github.com/agentre-hub/agentre/internal/buildinfo"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/app_setting_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/claudecode"
 	openclawrt "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/openclaw"
@@ -26,12 +26,12 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/paths"
 	"github.com/agentre-hub/agentre/internal/pkg/procscan"
 	"github.com/agentre-hub/agentre/internal/pkg/sysnotify"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/app_setting_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/hook_repo"
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
@@ -134,7 +134,7 @@ func Init(ctx context.Context) (*Runtime, error) {
 
 	// 注入 repository 默认实现，service 层调 llm_provider_repo.LLMProvider() 直接拿到 GORM 版。
 	llm_provider_repo.RegisterLLMProvider(llm_provider_repo.NewLLMProvider())
-	agent_backend_repo.RegisterEngineProfile(agent_backend_repo.NewEngineProfile())
+	engine_profile_repo.RegisterEngineProfile(engine_profile_repo.NewEngineProfile())
 	app_setting_repo.RegisterAppSetting(app_setting_repo.NewAppSetting())
 	device_pref_repo.RegisterDevicePref(device_pref_repo.NewDevicePref())
 	device_pref_repo.RegisterCLIPath(device_pref_repo.NewCLIPath())
@@ -168,7 +168,7 @@ func Init(ctx context.Context) (*Runtime, error) {
 	// 回答，本机会话 cwd 规则来自 project_svc。
 	dispatch_svc.RegisterDispatch(dispatch_svc.New(dispatch_svc.DefaultDeps(project_svc.Default().ResolveSessionCwd)))
 	// 引擎配置「测试连接」在哪台设备上跑:本机优先,本机不能运行时用派发规则选出的第一台。
-	agent_backend_svc.RegisterTestDevicePicker(func(ctx context.Context, p *agent_backend_entity.EngineProfile) (devicefp.Carrier, error) {
+	agent_backend_svc.RegisterTestDevicePicker(func(ctx context.Context, p *engine_profile_entity.EngineProfile) (devicefp.Carrier, error) {
 		return dispatch_svc.Dispatch().TestDevice(ctx, p)
 	})
 	// 会话还没钉住时的只读口（会话头、工具审批投递等）取成员此刻生效的引擎配置。

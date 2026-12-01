@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/daemon/transcriptimport"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	pkgimport "github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport/wire"
@@ -22,11 +22,11 @@ import (
 func TestScan_AnswersPerBackendOkOrUnavailable(t *testing.T) {
 	h := transcriptimport.NewHandlers(transcriptimport.Options{Sources: func() []pkgimport.Source {
 		return []pkgimport.Source{
-			&fakeSource{backend: agent_backend_entity.TypeClaudeCode, candidates: []pkgimport.Candidate{{
-				Backend: agent_backend_entity.TypeClaudeCode, ProviderSessionID: "c-1", Title: "一条",
+			&fakeSource{backend: engine_profile_entity.TypeClaudeCode, candidates: []pkgimport.Candidate{{
+				Backend: engine_profile_entity.TypeClaudeCode, ProviderSessionID: "c-1", Title: "一条",
 				Cwd: "/tmp/x", Locator: "loc-1", Turns: 3,
 			}}},
-			&fakeSource{backend: agent_backend_entity.TypeCodex, scanErr: errors.New("boom")},
+			&fakeSource{backend: engine_profile_entity.TypeCodex, scanErr: errors.New("boom")},
 		}
 	}})
 
@@ -34,7 +34,7 @@ func TestScan_AnswersPerBackendOkOrUnavailable(t *testing.T) {
 
 	require.NoError(t, err, "一档失败不该整体报错")
 	require.Len(t, got.Backends, 2)
-	assert.Equal(t, string(agent_backend_entity.TypeClaudeCode), got.Backends[0].Backend)
+	assert.Equal(t, string(engine_profile_entity.TypeClaudeCode), got.Backends[0].Backend)
 	assert.Equal(t, wire.StatusOK, got.Backends[0].Status)
 	require.Len(t, got.Backends[0].Candidates, 1)
 	assert.Equal(t, "c-1", got.Backends[0].Candidates[0].ProviderSessionID)
@@ -46,14 +46,14 @@ func TestScan_AnswersPerBackendOkOrUnavailable(t *testing.T) {
 // TestTurns_PagesWithoutMaterialisingWholeTranscript:分页取轮次,一页只握住这一页 ——
 // 读取器的 Turns 是推式流,daemon 侧不得为了应答把整份转录攒在内存里。
 func TestTurns_PagesWithoutMaterialisingWholeTranscript(t *testing.T) {
-	src := &fakeSource{backend: agent_backend_entity.TypeClaudeCode, transcript: &fakeTranscript{
+	src := &fakeSource{backend: engine_profile_entity.TypeClaudeCode, transcript: &fakeTranscript{
 		meta:  pkgimport.Meta{ProviderSessionID: "s-1", Turns: 5},
 		turns: makeTurns(5),
 	}}
 	h := transcriptimport.NewHandlers(transcriptimport.Options{Sources: func() []pkgimport.Source { return []pkgimport.Source{src} }})
 
 	first, err := h.Turns(context.Background(), wire.TurnsParams{
-		Backend: string(agent_backend_entity.TypeClaudeCode), Locator: "loc-1", MaxTurns: 2,
+		Backend: string(engine_profile_entity.TypeClaudeCode), Locator: "loc-1", MaxTurns: 2,
 	})
 	require.NoError(t, err)
 	require.Len(t, first.Turns, 2)
@@ -64,7 +64,7 @@ func TestTurns_PagesWithoutMaterialisingWholeTranscript(t *testing.T) {
 	assert.Equal(t, 3, src.transcript.yielded, "一页只走到「够这一页 + 一条探路」为止,不把整份转录解完")
 
 	last, err := h.Turns(context.Background(), wire.TurnsParams{
-		Backend: string(agent_backend_entity.TypeClaudeCode), Locator: "loc-1", StartIndex: 4, MaxTurns: 2,
+		Backend: string(engine_profile_entity.TypeClaudeCode), Locator: "loc-1", StartIndex: 4, MaxTurns: 2,
 	})
 	require.NoError(t, err)
 	require.Len(t, last.Turns, 1)
@@ -86,9 +86,9 @@ func TestTurns_UnknownBackendIsTypedNotGeneric(t *testing.T) {
 // TestOpen_ReturnsMetaAndClosesTranscript:Open 只取元信息,取完就把转录关掉 ——
 // daemon 侧不持有跨调用的句柄(没有句柄就没有泄漏)。
 func TestOpen_ReturnsMetaAndClosesTranscript(t *testing.T) {
-	src := &fakeSource{backend: agent_backend_entity.TypeCodex, transcript: &fakeTranscript{
+	src := &fakeSource{backend: engine_profile_entity.TypeCodex, transcript: &fakeTranscript{
 		meta: pkgimport.Meta{
-			Backend: agent_backend_entity.TypeCodex, ProviderSessionID: "s-2", Title: "标题",
+			Backend: engine_profile_entity.TypeCodex, ProviderSessionID: "s-2", Title: "标题",
 			Gaps: []pkgimport.Gap{{Kind: pkgimport.GapThinkingUnavailable, Count: 2}},
 		},
 	}}
@@ -153,14 +153,14 @@ func (f *fakeTranscript) Close() error {
 }
 
 type fakeSource struct {
-	backend    agent_backend_entity.BackendType
+	backend    engine_profile_entity.BackendType
 	candidates []pkgimport.Candidate
 	scanErr    error
 	transcript *fakeTranscript
 	openErr    error
 }
 
-func (f *fakeSource) Backend() agent_backend_entity.BackendType { return f.backend }
+func (f *fakeSource) Backend() engine_profile_entity.BackendType { return f.backend }
 
 func (f *fakeSource) Scan(_ context.Context, _ pkgimport.Filter) ([]pkgimport.Candidate, error) {
 	if f.scanErr != nil {
@@ -184,14 +184,14 @@ func TestTurns_StopsPageOnByteBudget(t *testing.T) {
 	for i := range heavy {
 		heavy[i].Events = []agentruntime.Event{agentruntime.ToolResult{Content: string(make([]byte, 4096))}}
 	}
-	src := &fakeSource{backend: agent_backend_entity.TypeClaudeCode, transcript: &fakeTranscript{turns: heavy}}
+	src := &fakeSource{backend: engine_profile_entity.TypeClaudeCode, transcript: &fakeTranscript{turns: heavy}}
 	h := transcriptimport.NewHandlers(transcriptimport.Options{
 		Sources:      func() []pkgimport.Source { return []pkgimport.Source{src} },
 		MaxPageBytes: 5000,
 	})
 
 	got, err := h.Turns(context.Background(), wire.TurnsParams{
-		Backend: string(agent_backend_entity.TypeClaudeCode), Locator: "loc-1", MaxTurns: 4,
+		Backend: string(engine_profile_entity.TypeClaudeCode), Locator: "loc-1", MaxTurns: 4,
 	})
 
 	require.NoError(t, err)

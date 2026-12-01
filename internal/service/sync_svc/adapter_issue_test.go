@@ -11,15 +11,15 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo/mock_issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
@@ -206,11 +206,11 @@ func TestIssueAdapter_LoadTranslatesEveryLocalIDIntoASyncIdentifier(t *testing.T
 		ID: 5, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "agent-1"},
 	}, nil)
 	agent_repo.RegisterAgent(agents)
-	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
-	profiles.EXPECT().Find(gomock.Any(), int64(6)).Return(&agent_backend_entity.EngineProfile{
+	profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
+	profiles.EXPECT().Find(gomock.Any(), int64(6)).Return(&engine_profile_entity.EngineProfile{
 		ID: 6, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "engine-1"},
 	}, nil)
-	agent_backend_repo.RegisterEngineProfile(profiles)
+	engine_profile_repo.RegisterEngineProfile(profiles)
 
 	out, err := issueAdapter{}.load(context.Background(), "issue-1")
 	require.NoError(t, err)

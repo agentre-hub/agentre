@@ -6,15 +6,15 @@ import (
 	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/cago-frame/cago/pkg/i18n"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/device_pref_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -28,8 +28,8 @@ const engineExportKeyPrefix = "ep-"
 
 // assignEngineKeys 给全部活的引擎配置分配 exportKey。engine-profiles 与 organization
 // 两个 scope 共用这一份，保证两边引用的是同一批 key。
-func (s *dataSvc) assignEngineKeys(ctx context.Context) ([]*agent_backend_entity.EngineProfile, map[int64]string, error) {
-	profiles, err := agent_backend_repo.EngineProfile().List(ctx)
+func (s *dataSvc) assignEngineKeys(ctx context.Context) ([]*engine_profile_entity.EngineProfile, map[int64]string, error) {
+	profiles, err := engine_profile_repo.EngineProfile().List(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -40,7 +40,7 @@ func (s *dataSvc) assignEngineKeys(ctx context.Context) ([]*agent_backend_entity
 	return profiles, keys, nil
 }
 
-func toBundleEngineProfile(p *agent_backend_entity.EngineProfile, exportKey string) BundleEngineProfile {
+func toBundleEngineProfile(p *engine_profile_entity.EngineProfile, exportKey string) BundleEngineProfile {
 	return BundleEngineProfile{
 		ExportKey: exportKey, Type: p.Type, Name: p.Name,
 		LLMProviderKey: p.LLMProviderKey, LLMModelKey: p.LLMModelKey,
@@ -114,7 +114,7 @@ func previewEngineProfiles(ctx context.Context, b BundleV1) ([]ImportItem, error
 	if len(b.Items.EngineProfiles) == 0 {
 		return nil, nil
 	}
-	local, err := agent_backend_repo.EngineProfile().List(ctx)
+	local, err := engine_profile_repo.EngineProfile().List(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -185,12 +185,12 @@ func previewDevicePrefs(ctx context.Context, b BundleV1) ([]ImportItem, error) {
 // ── 导入 ────────────────────────────────────────────────────────────────────
 
 // engineProfileFromBundle 把 bundle 条目摊成引擎配置实体并过一遍既有校验。
-func engineProfileFromBundle(ctx context.Context, row *agent_backend_entity.EngineProfile, bp BundleEngineProfile, now int64) error {
+func engineProfileFromBundle(ctx context.Context, row *engine_profile_entity.EngineProfile, bp BundleEngineProfile, now int64) error {
 	row.Type, row.Name = bp.Type, bp.Name
 	row.LLMProviderKey, row.LLMModelKey = bp.LLMProviderKey, bp.LLMModelKey
 	row.EnvJSON, row.ReasoningEffort = bp.EnvJSON, bp.ReasoningEffort
 	// 类型专属设置整份替换：收放规则只在 EngineProfile 上写一份。
-	cfg := &agent_backend_entity.EngineProfile{}
+	cfg := &engine_profile_entity.EngineProfile{}
 	cfg.SetConfig(bp.Config)
 	if err := cfg.MarshalConfig(); err != nil {
 		return i18n.NewError(ctx, code.DataBundleFormatInvalid)
@@ -208,11 +208,11 @@ func applyEngineProfiles(ctx context.Context, b BundleV1, actions map[string]Ite
 	if len(b.Items.EngineProfiles) == 0 {
 		return nil
 	}
-	existing, err := agent_backend_repo.EngineProfile().List(ctx)
+	existing, err := engine_profile_repo.EngineProfile().List(ctx)
 	if err != nil {
 		return err
 	}
-	byName := map[string]*agent_backend_entity.EngineProfile{}
+	byName := map[string]*engine_profile_entity.EngineProfile{}
 	nameCount := map[string]int{}
 	for _, p := range existing {
 		nameCount[p.Name]++
@@ -220,7 +220,7 @@ func applyEngineProfiles(ctx context.Context, b BundleV1, actions map[string]Ite
 	}
 	for _, bp := range b.Items.EngineProfiles {
 		act := actions[actionKey(string(ScopeEngineProfiles), bp.ExportKey)]
-		var local *agent_backend_entity.EngineProfile
+		var local *engine_profile_entity.EngineProfile
 		if nameCount[bp.Name] == 1 {
 			local = byName[bp.Name]
 		}
@@ -237,7 +237,7 @@ func applyEngineProfiles(ctx context.Context, b BundleV1, actions map[string]Ite
 			if err := engineProfileFromBundle(ctx, local, bp, now); err != nil {
 				return err
 			}
-			if err := agent_backend_repo.EngineProfile().Update(ctx, local); err != nil {
+			if err := engine_profile_repo.EngineProfile().Update(ctx, local); err != nil {
 				return err
 			}
 			km.engines[bp.ExportKey] = local.ID
@@ -246,14 +246,14 @@ func applyEngineProfiles(ctx context.Context, b BundleV1, actions map[string]Ite
 			if act == ActionCreate && local != nil {
 				return i18n.NewError(ctx, code.DataImportInvalidAction)
 			}
-			row := &agent_backend_entity.EngineProfile{Createtime: now}
+			row := &engine_profile_entity.EngineProfile{Createtime: now}
 			if err := engineProfileFromBundle(ctx, row, bp, now); err != nil {
 				return err
 			}
 			if act == ActionDuplicate {
 				row.Name = uniqueName(bp.Name, func(n string) bool { return byName[n] != nil })
 			}
-			if err := agent_backend_repo.EngineProfile().Create(ctx, row); err != nil {
+			if err := engine_profile_repo.EngineProfile().Create(ctx, row); err != nil {
 				return err
 			}
 			km.engines[bp.ExportKey] = row.ID

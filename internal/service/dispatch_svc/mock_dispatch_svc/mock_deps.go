@@ -13,9 +13,9 @@ import (
 	context "context"
 	reflect "reflect"
 
-	agent_backend_entity "github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	agent_entity "github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	chat_entity "github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	engine_profile_entity "github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	llm_provider_entity "github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	project_entity "github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	project_location_entity "github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
@@ -226,10 +226,10 @@ func (mr *MockEnginesMockRecorder) Agent(ctx, id any) *gomock.Call {
 }
 
 // Effective mocks base method.
-func (m *MockEngines) Effective(ctx context.Context, agentID int64) (*agent_backend_entity.EngineProfile, error) {
+func (m *MockEngines) Effective(ctx context.Context, agentID int64) (*engine_profile_entity.EngineProfile, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Effective", ctx, agentID)
-	ret0, _ := ret[0].(*agent_backend_entity.EngineProfile)
+	ret0, _ := ret[0].(*engine_profile_entity.EngineProfile)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -241,10 +241,10 @@ func (mr *MockEnginesMockRecorder) Effective(ctx, agentID any) *gomock.Call {
 }
 
 // Profile mocks base method.
-func (m *MockEngines) Profile(ctx context.Context, id int64) (*agent_backend_entity.EngineProfile, error) {
+func (m *MockEngines) Profile(ctx context.Context, id int64) (*engine_profile_entity.EngineProfile, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Profile", ctx, id)
-	ret0, _ := ret[0].(*agent_backend_entity.EngineProfile)
+	ret0, _ := ret[0].(*engine_profile_entity.EngineProfile)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

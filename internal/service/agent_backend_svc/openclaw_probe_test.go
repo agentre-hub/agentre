@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/pkg/openclawgateway"
@@ -24,12 +24,12 @@ import (
 // device 空 = 本机。
 func openClawDraft(device string) *TestBackendRequest {
 	return &TestBackendRequest{
-		Type:                 string(agent_backend_entity.TypeOpenClaw),
+		Type:                 string(engine_profile_entity.TypeOpenClaw),
 		Name:                 "OpenClaw Local",
 		OpenClawGatewayURL:   "ws://127.0.0.1:18789",
 		OpenClawAgentID:      "main",
 		OpenClawDefaultModel: "anthropic/claude-sonnet-4-6",
-		OpenClawSessionMode:  agent_backend_entity.OpenClawSessionPerAgentRESession,
+		OpenClawSessionMode:  engine_profile_entity.OpenClawSessionPerAgentRESession,
 		DeviceID:             device,
 	}
 }
@@ -151,10 +151,10 @@ func TestOpenClawBackendProbe(t *testing.T) {
 		}
 
 		response, err := (&engineProfileSvc{backends: svc}).TestOpenClaw(ctx, 0, &TestBackendRequest{
-			Type:                string(agent_backend_entity.TypeOpenClaw),
+			Type:                string(engine_profile_entity.TypeOpenClaw),
 			Name:                "draft",
 			OpenClawGatewayURL:  "ws://127.0.0.1:18789",
-			OpenClawSessionMode: agent_backend_entity.OpenClawSessionPerAgentRESession,
+			OpenClawSessionMode: engine_profile_entity.OpenClawSessionPerAgentRESession,
 		}, credential)
 		require.NoError(t, err)
 		assert.True(t, response.OK)

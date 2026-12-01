@@ -15,7 +15,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/pkg/codex"
@@ -24,7 +24,7 @@ import (
 var defaultRuntime = NewWithPool(agentruntime.DefaultCLISessionPool())
 
 func init() {
-	agentruntime.RegisterRuntime(agent_backend_entity.TypeCodex, defaultRuntime)
+	agentruntime.RegisterRuntime(engine_profile_entity.TypeCodex, defaultRuntime)
 }
 
 // codexActive 一个 chat session 当前的 codex stream 状态。
@@ -297,7 +297,7 @@ func (r *Runtime) unregister(sessionID int64, expected *codexActive) {
 // sessionKey 把 chat session ID 翻成池键。形状由 agentruntime 统一决定(见
 // SessionPoolKey):池是进程级单例,两个 CLI 后端共用同一个实例。
 func sessionKey(id int64) string {
-	return agentruntime.SessionPoolKey(agent_backend_entity.TypeCodex, id)
+	return agentruntime.SessionPoolKey(engine_profile_entity.TypeCodex, id)
 }
 
 // Run 启动一轮 codex CLI 发送,emit sealed agentruntime.Event。

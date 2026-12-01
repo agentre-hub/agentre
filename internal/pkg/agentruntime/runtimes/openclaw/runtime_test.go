@@ -19,7 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/openclawgateway"
@@ -194,7 +194,7 @@ func runtimeIdentity(t *testing.T) *openclawgateway.DeviceIdentity {
 
 func runtimeResolver(t *testing.T, gatewayURL string) ConfigResolver {
 	t.Helper()
-	return ConfigResolverFunc(func(context.Context, *agent_backend_entity.AgentBackend) (openclawgateway.Config, error) {
+	return ConfigResolverFunc(func(context.Context, *engine_profile_entity.Backend) (openclawgateway.Config, error) {
 		return openclawgateway.Config{
 			URL: gatewayURL, Identity: runtimeIdentity(t), Platform: "linux",
 		}, nil
@@ -220,15 +220,15 @@ func runtimeAdoptedSessionKey(sessionID int64) string {
 }
 
 // runtimeBackend 是引擎配置摊成的后端视图:与运行时实际收到的一样,没有后端 ID。
-func runtimeBackend() *agent_backend_entity.AgentBackend {
-	return &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type:                 string(agent_backend_entity.TypeOpenClaw),
+func runtimeBackend() *engine_profile_entity.Backend {
+	return &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:                 string(engine_profile_entity.TypeOpenClaw),
 			Name:                 "OpenClaw",
 			OpenClawGatewayURL:   "ws://127.0.0.1:18789",
 			OpenClawAgentID:      "main",
 			OpenClawDefaultModel: "anthropic/claude-sonnet-4-6",
-			OpenClawSessionMode:  agent_backend_entity.OpenClawSessionPerAgentRESession,
+			OpenClawSessionMode:  engine_profile_entity.OpenClawSessionPerAgentRESession,
 		},
 	}
 }
@@ -677,8 +677,8 @@ func TestRuntimeRunsEngineProfileViewWithoutBackendID(t *testing.T) {
 	view := runtimeBackend()
 	view.ID = 0
 	view.SyncID = "profile-openclaw"
-	var resolved *agent_backend_entity.AgentBackend
-	runtime := New(ConfigResolverFunc(func(_ context.Context, be *agent_backend_entity.AgentBackend) (openclawgateway.Config, error) {
+	var resolved *engine_profile_entity.Backend
+	runtime := New(ConfigResolverFunc(func(_ context.Context, be *engine_profile_entity.Backend) (openclawgateway.Config, error) {
 		resolved = be
 		return openclawgateway.Config{URL: gatewayURL, Identity: runtimeIdentity(t), Platform: "linux"}, nil
 	}))

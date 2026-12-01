@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentskill"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -28,7 +28,7 @@ func TestSkillsHandler_List_RunsDaemonDiscoverer(t *testing.T) {
 	fd := &fakeSkillDisc{packs: []agentskill.SkillPack{
 		{ID: "superpowers@claude-plugins-official", Name: "superpowers", Installed: true, Source: agentskill.SourceInstalled, GloballyEnabled: true},
 	}}
-	restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, fd)
+	restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, fd)
 	t.Cleanup(restore)
 
 	// daemon 自己解析本机 CLI 路径喂给发现器(desktop 不知道 daemon 的 claude 在哪)。
@@ -49,7 +49,7 @@ func TestSkillsHandler_List_RunsDaemonDiscoverer(t *testing.T) {
 
 func TestSkillsHandler_List_ExplicitCLIPathWins(t *testing.T) {
 	fd := &fakeSkillDisc{}
-	restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, fd)
+	restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, fd)
 	t.Cleanup(restore)
 	// 显式传 CLIPath 时直接用,不再走本机解析。
 	SetResolveCLIPathFunc(func(string) (string, bool, error) {
@@ -89,7 +89,7 @@ func TestSkillsHandler_Catalog_MergesRecommendedInstalledAndAuthorized(t *testin
 			Source: agentskill.SourceInstalled,
 		},
 	}}
-	restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, fd)
+	restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, fd)
 	t.Cleanup(restore)
 	SetResolveCLIPathFunc(func(string) (string, bool, error) { return "/daemon/bin/claude", true, nil })
 	t.Cleanup(ResetResolveCLIPathFunc)
@@ -116,8 +116,8 @@ func TestSkillsHandler_Catalog_MergesRecommendedInstalledAndAuthorized(t *testin
 	require.True(t, got.GetGloballyEnabled())
 
 	// agentre 的推荐包也在目录里(未装),浏览器据此画出「可安装」那一组。
-	require.NotEmpty(t, agentskill.RecommendedFor(agent_backend_entity.TypeClaudeCode))
-	rec := agentskill.RecommendedFor(agent_backend_entity.TypeClaudeCode)[0]
+	require.NotEmpty(t, agentskill.RecommendedFor(engine_profile_entity.TypeClaudeCode))
+	rec := agentskill.RecommendedFor(engine_profile_entity.TypeClaudeCode)[0]
 	require.Contains(t, byID, rec.ID)
 	require.False(t, byID[rec.ID].GetInstalled())
 	require.False(t, byID[rec.ID].GetEnabled())
@@ -129,7 +129,7 @@ func TestSkillsHandler_Catalog_UnauthorizedPacksAreNotEnabled(t *testing.T) {
 	fd := &fakeSkillDisc{packs: []agentskill.SkillPack{
 		{ID: "installed@mine", Name: "installed", Installed: true, GloballyEnabled: true},
 	}}
-	restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, fd)
+	restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, fd)
 	t.Cleanup(restore)
 	SetResolveCLIPathFunc(func(string) (string, bool, error) { return "/daemon/bin/claude", true, nil })
 	t.Cleanup(ResetResolveCLIPathFunc)
@@ -147,7 +147,7 @@ func TestSkillsHandler_Catalog_UnauthorizedPacksAreNotEnabled(t *testing.T) {
 // 装 —— 而真相是这台机器此刻答不出来。
 func TestSkillsHandler_Catalog_DiscoveryFailureIsNotAnEmptyCatalog(t *testing.T) {
 	restore := agentskill.SwapDiscovererForTest(
-		agent_backend_entity.TypeClaudeCode, errSkillDisc{err: errors.New("plugin list exited 1")})
+		engine_profile_entity.TypeClaudeCode, errSkillDisc{err: errors.New("plugin list exited 1")})
 	t.Cleanup(restore)
 	SetResolveCLIPathFunc(func(string) (string, bool, error) { return "/daemon/bin/claude", true, nil })
 	t.Cleanup(ResetResolveCLIPathFunc)
@@ -163,7 +163,7 @@ func TestSkillsHandler_Catalog_DiscoveryFailureIsNotAnEmptyCatalog(t *testing.T)
 // TestSkillsHandler_Catalog_MissingCLIIsUnavailable CLI 根本没装在这台机器上时同样是
 // 「答不出」,不是「没有包」。
 func TestSkillsHandler_Catalog_MissingCLIIsUnavailable(t *testing.T) {
-	restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, &fakeSkillDisc{})
+	restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, &fakeSkillDisc{})
 	t.Cleanup(restore)
 	SetResolveCLIPathFunc(func(string) (string, bool, error) { return "", false, nil })
 	t.Cleanup(ResetResolveCLIPathFunc)
@@ -214,9 +214,9 @@ func TestSkillsHandler_Commands_MergesPackSkillsAndNativeSkills(t *testing.T) {
 		}}},
 		commands: []agentskill.SkillCommand{{Name: "cago", Description: "cago 框架"}},
 	}
-	restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, fd)
+	restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, fd)
 	t.Cleanup(restore)
-	restoreCommands := agentskill.SwapCommandDiscovererForTest(agent_backend_entity.TypeClaudeCode, fd)
+	restoreCommands := agentskill.SwapCommandDiscovererForTest(engine_profile_entity.TypeClaudeCode, fd)
 	t.Cleanup(restoreCommands)
 	SetResolveCLIPathFunc(func(string) (string, bool, error) { return "/daemon/bin/claude", true, nil })
 	t.Cleanup(ResetResolveCLIPathFunc)
@@ -250,9 +250,9 @@ func TestSkillsHandler_Commands_DisabledPackContributesNothing(t *testing.T) {
 			Installed: true, GloballyEnabled: true,
 		}}},
 	}
-	restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, fd)
+	restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, fd)
 	t.Cleanup(restore)
-	restoreCommands := agentskill.SwapCommandDiscovererForTest(agent_backend_entity.TypeClaudeCode, fd)
+	restoreCommands := agentskill.SwapCommandDiscovererForTest(engine_profile_entity.TypeClaudeCode, fd)
 	t.Cleanup(restoreCommands)
 	SetResolveCLIPathFunc(func(string) (string, bool, error) { return "/daemon/bin/claude", true, nil })
 	t.Cleanup(ResetResolveCLIPathFunc)
@@ -278,9 +278,9 @@ func TestSkillsHandler_Commands_NativeFailureIsUnavailable(t *testing.T) {
 		}}},
 		commandsErr: errors.New("codex app-server 起不来"),
 	}
-	restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, fd)
+	restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, fd)
 	t.Cleanup(restore)
-	restoreCommands := agentskill.SwapCommandDiscovererForTest(agent_backend_entity.TypeClaudeCode, fd)
+	restoreCommands := agentskill.SwapCommandDiscovererForTest(engine_profile_entity.TypeClaudeCode, fd)
 	t.Cleanup(restoreCommands)
 	SetResolveCLIPathFunc(func(string) (string, bool, error) { return "/daemon/bin/claude", true, nil })
 	t.Cleanup(ResetResolveCLIPathFunc)
@@ -294,7 +294,7 @@ func TestSkillsHandler_Commands_NativeFailureIsUnavailable(t *testing.T) {
 }
 
 func TestSkillsHandler_Commands_MissingCLIIsUnavailable(t *testing.T) {
-	restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, &fakeSkillDisc{})
+	restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, &fakeSkillDisc{})
 	t.Cleanup(restore)
 	SetResolveCLIPathFunc(func(string) (string, bool, error) { return "", false, nil })
 	t.Cleanup(ResetResolveCLIPathFunc)
@@ -319,9 +319,9 @@ func TestSkillsHandler_Commands_NoDiscovererIsUnsupported(t *testing.T) {
 // 本机解析 —— 同一台机器上可以装着好几个 CLI,「这一档用哪个」是调用方的事实。
 func TestSkillsHandler_Commands_ExplicitCLIPathWins(t *testing.T) {
 	fd := &fakeSkillCommandDisc{}
-	restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, fd)
+	restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, fd)
 	t.Cleanup(restore)
-	restoreCommands := agentskill.SwapCommandDiscovererForTest(agent_backend_entity.TypeClaudeCode, fd)
+	restoreCommands := agentskill.SwapCommandDiscovererForTest(engine_profile_entity.TypeClaudeCode, fd)
 	t.Cleanup(restoreCommands)
 	SetResolveCLIPathFunc(func(string) (string, bool, error) {
 		t.Fatal("指名了 CLIPath 就不该再解析本机路径")

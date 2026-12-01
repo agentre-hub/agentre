@@ -18,8 +18,8 @@ import (
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -27,9 +27,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/ipc"
@@ -417,7 +417,7 @@ func (s *chatSvc) CheckCtlOverrides(ctx context.Context, agentID, engineProfileI
 	if o.Empty() {
 		return nil
 	}
-	var be *agent_backend_entity.AgentBackend
+	var be *engine_profile_entity.Backend
 	if sessionID > 0 {
 		found, err := chat_repo.Session().Find(ctx, sessionID)
 		if err != nil {
@@ -441,7 +441,7 @@ func (s *chatSvc) CheckCtlOverrides(ctx context.Context, agentID, engineProfileI
 		if err != nil {
 			return err
 		}
-		be = agent_backend_entity.NewAgentBackend(profile, "")
+		be = engine_profile_entity.NewBackend(profile, "")
 	}
 	_, err := s.resolveCtlOverrides(ctx, be, o)
 	return err
@@ -506,12 +506,12 @@ type ctlModelTarget struct {
 }
 
 // resolveCtlOverrides 按这一档后端校验每一项覆盖,并把 --model 解析成 ModelTarget。
-func (s *chatSvc) resolveCtlOverrides(ctx context.Context, be *agent_backend_entity.AgentBackend, o CtlOverrides) (ctlModelTarget, error) {
-	if o.Effort != "" && !agent_backend_entity.IsValidReasoningEffort(o.Effort) {
+func (s *chatSvc) resolveCtlOverrides(ctx context.Context, be *engine_profile_entity.Backend, o CtlOverrides) (ctlModelTarget, error) {
+	if o.Effort != "" && !engine_profile_entity.IsValidReasoningEffort(o.Effort) {
 		return ctlModelTarget{}, &CtlOverrideError{Flag: "effort", Value: o.Effort, Options: ctlEffortLevels}
 	}
 	if o.PermissionMode != "" {
-		meta, ok := ipc.PermissionModeMetaFor(agent_backend_entity.BackendType(be.Type))
+		meta, ok := ipc.PermissionModeMetaFor(engine_profile_entity.BackendType(be.Type))
 		if !ok {
 			return ctlModelTarget{}, &CtlOverrideError{Flag: "permission-mode", Value: o.PermissionMode,
 				Reason: "this backend has no permission modes"}
@@ -526,7 +526,7 @@ func (s *chatSvc) resolveCtlOverrides(ctx context.Context, be *agent_backend_ent
 				Reason: "this backend runs on a provider; use --model <provider>/<model>"}
 		}
 		if !backendTargetsRemote(be) {
-			if _, ok := agentruntime.RuntimeFor(agent_backend_entity.BackendType(be.Type)).(agentruntime.CLIModelSetter); !ok {
+			if _, ok := agentruntime.RuntimeFor(engine_profile_entity.BackendType(be.Type)).(agentruntime.CLIModelSetter); !ok {
 				return ctlModelTarget{}, &CtlOverrideError{Flag: "cli-model", Value: o.CLIModel,
 					Reason: "this backend has no CLI model choice"}
 			}
@@ -540,7 +540,7 @@ func (s *chatSvc) resolveCtlOverrides(ctx context.Context, be *agent_backend_ent
 
 // resolveCtlModel 把 <provider>/<model> 解析成与这一档后端兼容、启用着的 ModelTarget;
 // 只给提供方时是 provider-default。解析不出来时列出全部可选的 <provider>/<model>。
-func (s *chatSvc) resolveCtlModel(ctx context.Context, be *agent_backend_entity.AgentBackend, ref string) (ctlModelTarget, error) {
+func (s *chatSvc) resolveCtlModel(ctx context.Context, be *engine_profile_entity.Backend, ref string) (ctlModelTarget, error) {
 	kind := be.Kind()
 	if kind == nil {
 		return ctlModelTarget{}, i18n.NewError(ctx, code.AgentBackendInvalidType)
@@ -710,7 +710,7 @@ func ctlNotificationSeq(params any) int64 {
 // ResolveCtlEngine 见 CtlConversationGateway。
 func (s *chatSvc) ResolveCtlEngine(ctx context.Context, ref string) (*CtlEngine, error) {
 	ref = strings.TrimSpace(ref)
-	profiles, err := agent_backend_repo.EngineProfile().List(ctx)
+	profiles, err := engine_profile_repo.EngineProfile().List(ctx)
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}

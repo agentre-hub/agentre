@@ -11,13 +11,13 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo/mock_department_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
 )
 
@@ -25,7 +25,7 @@ func setupEngineSvc(t *testing.T) (
 	context.Context,
 	*mock_agent_repo.MockAgentRepo,
 	*mock_department_repo.MockDepartmentRepo,
-	*mock_agent_backend_repo.MockEngineProfileRepo,
+	*mock_engine_profile_repo.MockEngineProfileRepo,
 	*agentSvc,
 ) {
 	t.Helper()
@@ -39,8 +39,8 @@ func requireAgentCode(t *testing.T, err error, want int) {
 	assert.Equal(t, want, httpErr.Code)
 }
 
-func engineProfile(id int64, name, typ string) *agent_backend_entity.EngineProfile {
-	return &agent_backend_entity.EngineProfile{ID: id, Name: name, Type: typ, Status: consts.ACTIVE}
+func engineProfile(id int64, name, typ string) *engine_profile_entity.EngineProfile {
+	return &engine_profile_entity.EngineProfile{ID: id, Name: name, Type: typ, Status: consts.ACTIVE}
 }
 
 func member(id, deptID, profileID int64) *agent_entity.Agent {

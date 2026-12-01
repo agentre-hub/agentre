@@ -1,4 +1,4 @@
-package agent_backend_entity
+package engine_profile_entity
 
 import (
 	"context"
@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func validOpenClawBackend() *AgentBackend {
-	return &AgentBackend{
+func validOpenClawBackend() *Backend {
+	return &Backend{
 		EngineProfile: EngineProfile{
 			Type:                 string(TypeOpenClaw),
 			Name:                 "Local OpenClaw",
@@ -62,18 +62,18 @@ func TestOpenClawBackendKind(t *testing.T) {
 
 	mutuallyExclusive := []struct {
 		name  string
-		apply func(*AgentBackend)
+		apply func(*Backend)
 	}{
-		{name: "llm provider", apply: func(b *AgentBackend) { b.LLMProviderKey = "provider" }},
-		{name: "llm model key", apply: func(b *AgentBackend) { b.LLMModelKey = "model-key" }},
-		{name: "cli path", apply: func(b *AgentBackend) { b.CLIPath = "/usr/bin/openclaw" }},
-		{name: "model routes", apply: func(b *AgentBackend) { b.ModelRoutes = `{"OPUS":"provider"}` }},
-		{name: "sandbox", apply: func(b *AgentBackend) { b.Sandbox = "workspace-write" }},
-		{name: "approval", apply: func(b *AgentBackend) { b.Approval = "on-request" }},
-		{name: "environment", apply: func(b *AgentBackend) { b.EnvJSON = `{"TOKEN":"secret"}` }},
-		{name: "reasoning effort", apply: func(b *AgentBackend) { b.ReasoningEffort = "high" }},
-		{name: "permission mode", apply: func(b *AgentBackend) { b.DefaultPermissionMode = "default" }},
-		{name: "former default model field", apply: func(b *AgentBackend) { b.DefaultModel = "wrong-field" }},
+		{name: "llm provider", apply: func(b *Backend) { b.LLMProviderKey = "provider" }},
+		{name: "llm model key", apply: func(b *Backend) { b.LLMModelKey = "model-key" }},
+		{name: "cli path", apply: func(b *Backend) { b.CLIPath = "/usr/bin/openclaw" }},
+		{name: "model routes", apply: func(b *Backend) { b.ModelRoutes = `{"OPUS":"provider"}` }},
+		{name: "sandbox", apply: func(b *Backend) { b.Sandbox = "workspace-write" }},
+		{name: "approval", apply: func(b *Backend) { b.Approval = "on-request" }},
+		{name: "environment", apply: func(b *Backend) { b.EnvJSON = `{"TOKEN":"secret"}` }},
+		{name: "reasoning effort", apply: func(b *Backend) { b.ReasoningEffort = "high" }},
+		{name: "permission mode", apply: func(b *Backend) { b.DefaultPermissionMode = "default" }},
+		{name: "former default model field", apply: func(b *Backend) { b.DefaultModel = "wrong-field" }},
 	}
 	for _, tc := range mutuallyExclusive {
 		t.Run("Given OpenClaw with mutually exclusive "+tc.name+" when checked then it is rejected", func(t *testing.T) {
@@ -90,14 +90,14 @@ func TestOpenClawBackendKind(t *testing.T) {
 			for i := 0; i < typ.NumField(); i++ {
 				field := typ.Field(i)
 				name := strings.ToLower(field.Name + " " + field.Tag.Get("json") + " " + field.Tag.Get("gorm"))
-				require.NotContains(t, name, "token", "token material must not be modeled in AgentBackend")
-				require.NotContains(t, name, "secret", "secret material must not be modeled in AgentBackend")
+				require.NotContains(t, name, "token", "token material must not be modeled in Backend")
+				require.NotContains(t, name, "secret", "secret material must not be modeled in Backend")
 				if field.Anonymous && field.Type.Kind() == reflect.Struct {
 					check(field.Type)
 				}
 			}
 		}
-		check(reflect.TypeOf(AgentBackend{}))
+		check(reflect.TypeOf(Backend{}))
 		raw, err := json.Marshal(validOpenClawBackend())
 		require.NoError(t, err)
 		assert.NotContains(t, strings.ToLower(string(raw)), "token")

@@ -7,7 +7,7 @@ import (
 	"github.com/cago-frame/cago/pkg/consts"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo"
@@ -131,7 +131,7 @@ func (issueAdapter) load(ctx context.Context, syncID string) (*outbound, error) 
 	}
 	engineSyncID := ""
 	if row.EngineProfileID > 0 {
-		profile, ferr := agent_backend_repo.EngineProfile().Find(ctx, row.EngineProfileID)
+		profile, ferr := engine_profile_repo.EngineProfile().Find(ctx, row.EngineProfileID)
 		if ferr != nil {
 			return nil, ferr
 		}

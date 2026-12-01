@@ -11,9 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
@@ -200,7 +200,7 @@ func TestCtlDetail_BackendModelTokensAndLastText(t *testing.T) {
 	sess.ProviderKey, sess.ModelKey = "pk", "mk"
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{ID: 7, Name: "planner", EngineProfileID: 3}, nil).AnyTimes()
-	m.engine.EXPECT().FindAnyStatus(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{ID: 12, Name: "claude-local", Status: consts.ACTIVE}, nil)
+	m.engine.EXPECT().FindAnyStatus(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{ID: 12, Name: "claude-local", Status: consts.ACTIVE}, nil)
 	last := ctlMsg(21, 2, "assistant", blocks.TextBlock{Text: "the answer"})
 	m.message.EXPECT().LatestAssistant(gomock.Any(), int64(100)).Return(last, nil).AnyTimes()
 	m.message.EXPECT().ListMeta(gomock.Any(), int64(100)).Return([]*chat_entity.Message{

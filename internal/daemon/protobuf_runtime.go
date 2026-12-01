@@ -9,7 +9,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/connection"
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/portforward"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/pty/local"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
@@ -251,7 +251,7 @@ func (d *Daemon) connSessionPorts(conn *protorpc.Conn, rh *handlers.RuntimeHandl
 			// RuntimeHandlers 不认下它 —— 认下了,之后省略发起方的 steer / abort / 提交
 			// 就会解析成这条会话,绕过 auth.RequireOwnSession。
 			if auth.MayActOnSession(ctx, string(peer)) {
-				rh.AdoptForPeer(peer, response.GetConversationId(), agent_backend_entity.BackendType(response.GetBackendType()))
+				rh.AdoptForPeer(peer, response.GetConversationId(), engine_profile_entity.BackendType(response.GetBackendType()))
 			}
 			d.conns.claimFor(conn, peer, response.GetConversationId())
 			return response, nil

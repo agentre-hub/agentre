@@ -11,18 +11,18 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/protorpctest"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 )
 
@@ -33,7 +33,7 @@ func registerPeerWaiterRepos(t *testing.T, ctrl *gomock.Controller) *mock_chat_r
 	t.Helper()
 	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
 	agtRepo := mock_agent_repo.NewMockAgentRepo(ctrl)
-	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+	profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
 	// 跑在远端的会话第一轮就钉住了那台设备与那份引擎配置（决策 10）。
 	row := &chat_entity.Session{
 		ID: 42, ConversationID: convID(42), AgentID: 7, Status: consts.ACTIVE,
@@ -54,26 +54,26 @@ func registerPeerWaiterRepos(t *testing.T, ctrl *gomock.Controller) *mock_chat_r
 	}, nil).AnyTimes()
 	profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(12)).Return(remoteWaiterProfile(), nil).AnyTimes()
 
-	prevSess, prevAgent, prevProfiles := chat_repo.Session(), agent_repo.Agent(), agent_backend_repo.EngineProfile()
+	prevSess, prevAgent, prevProfiles := chat_repo.Session(), agent_repo.Agent(), engine_profile_repo.EngineProfile()
 	chat_repo.RegisterSession(sessRepo)
 	agent_repo.RegisterAgent(agtRepo)
-	agent_backend_repo.RegisterEngineProfile(profiles)
+	engine_profile_repo.RegisterEngineProfile(profiles)
 	t.Cleanup(func() {
 		chat_repo.RegisterSession(prevSess)
 		agent_repo.RegisterAgent(prevAgent)
-		agent_backend_repo.RegisterEngineProfile(prevProfiles)
+		engine_profile_repo.RegisterEngineProfile(prevProfiles)
 	})
 	return sessRepo
 }
 
 // remoteWaiterProfile 是这条会话钉住的引擎配置。
-func remoteWaiterProfile() *agent_backend_entity.EngineProfile {
-	return &agent_backend_entity.EngineProfile{ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE}
+func remoteWaiterProfile() *engine_profile_entity.EngineProfile {
+	return &engine_profile_entity.EngineProfile{ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE}
 }
 
 // remoteWaiterBackend 是那一轮的后端视图:钉住的配置跑在**另一台机器**上(非本机指纹)。
-func remoteWaiterBackend() *agent_backend_entity.AgentBackend {
-	return agent_backend_entity.NewAgentBackend(remoteWaiterProfile(), testDeviceFingerprint(7))
+func remoteWaiterBackend() *engine_profile_entity.Backend {
+	return engine_profile_entity.NewBackend(remoteWaiterProfile(), testDeviceFingerprint(7))
 }
 
 // Given 一条跑在远端 agentred 上的会话此刻正卡在工具审批 / 提问上(那一轮还在飞,

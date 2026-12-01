@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/daemon/client"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/protorpctest"
@@ -325,9 +325,9 @@ func newReconnectRigWithBackoff(t *testing.T, backoff []time.Duration) *reconnec
 	t.Cleanup(func() { _ = rig.rt.Close() })
 
 	events, result, err := rig.rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 				ID:   1,
 				Name: "x",
 			},
@@ -891,9 +891,9 @@ func TestGapFill_ReplayedEndedTurns_LandInCatchUpTurns_NotTheCurrentOne(t *testi
 	t.Cleanup(func() { _ = rt.Close() })
 
 	events, result, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 				ID:   1,
 				Name: "x",
 			},
@@ -1532,9 +1532,9 @@ func TestReconnect_PortAbandons_InjectsDisconnectedImmediately(t *testing.T) {
 func startProbeTurn(t *testing.T, rt *Runtime) {
 	t.Helper()
 	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 				ID:   1,
 				Name: "x",
 			},
@@ -1603,9 +1603,9 @@ func TestTurnStartFloor_SecondTurnOnSameConn_DoesNotRelist(t *testing.T) {
 
 	startProbeTurn(t, rt)
 	events, result, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 				ID:   1,
 				Name: "x",
 			},
@@ -1735,9 +1735,9 @@ func TestRun_GivenAckCarriesUserMessageSeq_ThenCursorAdvancesOnlyWhenItIsTheVery
 			t.Cleanup(func() { _ = rt.Close() })
 
 			_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type: string(agent_backend_entity.TypeClaudeCode),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypeClaudeCode),
 						ID:   1,
 						Name: "x",
 					},
@@ -1783,9 +1783,9 @@ func TestRun_GivenAckCarriesUserMessageSeq_ThenTheCursorIsPersistedBeforeTheDebo
 	t.Cleanup(func() { _ = rt.Close() })
 
 	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 				ID:   1,
 				Name: "x",
 			},
@@ -1837,9 +1837,9 @@ func TestRun_GivenTheUserFrameArrivesBeforeTheAck_ThenTheCursorIsStillPersisted(
 	t.Cleanup(func() { _ = rt.Close() })
 
 	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 				ID:   1,
 				Name: "x",
 			},

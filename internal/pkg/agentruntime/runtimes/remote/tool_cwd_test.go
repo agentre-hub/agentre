@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 )
@@ -20,20 +20,20 @@ import (
 func TestRemoteRuntime_ToolEventCwdIsExactlyWhatTheExecutorReported(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		backend agent_backend_entity.BackendType
+		backend engine_profile_entity.BackendType
 		call    agentruntime.ToolCall
 		result  agentruntime.ToolResult
 	}{
-		{"reported cwd", agent_backend_entity.TypeBuiltin,
+		{"reported cwd", engine_profile_entity.TypeBuiltin,
 			agentruntime.ToolCall{ID: "a", Name: "bash", Input: json.RawMessage(`{"command":"cd /x"}`), Cwd: "/w"},
 			agentruntime.ToolResult{ToolCallID: "a", Content: "ok", Cwd: "/x"}},
-		{"shell command text", agent_backend_entity.TypeBuiltin,
+		{"shell command text", engine_profile_entity.TypeBuiltin,
 			agentruntime.ToolCall{ID: "b", Name: "bash", Input: json.RawMessage(`{"command":"cd /x && ls"}`)},
 			agentruntime.ToolResult{ToolCallID: "b", Content: "ok"}},
-		{"codex command cwd", agent_backend_entity.TypeCodex,
+		{"codex command cwd", engine_profile_entity.TypeCodex,
 			agentruntime.ToolCall{ID: "c", Name: "command_execution", Input: json.RawMessage(`{"command":"ls","cwd":"/x"}`)},
 			agentruntime.ToolResult{ToolCallID: "c", Content: "ok"}},
-		{"worktree result text", agent_backend_entity.TypeClaudeCode,
+		{"worktree result text", engine_profile_entity.TypeClaudeCode,
 			agentruntime.ToolCall{ID: "d", Name: agentruntime.ToolEnterWorktree, Input: json.RawMessage(`{}`)},
 			agentruntime.ToolResult{ToolCallID: "d", Content: "Created worktree at “/w/wt” on branch “b”."}},
 	} {
@@ -59,7 +59,7 @@ func TestRemoteRuntime_ToolEventCwdIsExactlyWhatTheExecutorReported(t *testing.T
 }
 
 // deliverToolEvents 起一轮远端会话（cwd = /w），投递 evs，收齐交给消费方的事件。
-func deliverToolEvents(t *testing.T, backend agent_backend_entity.BackendType, evs ...agentruntime.Event) []agentruntime.Event {
+func deliverToolEvents(t *testing.T, backend engine_profile_entity.BackendType, evs ...agentruntime.Event) []agentruntime.Event {
 	t.Helper()
 	_, cli, capture, rt := setupRemote(t)
 	cli.EXPECT().Call(gomock.Any(), wire.MethodRun, gomock.Any(), gomock.Any()).
@@ -69,8 +69,8 @@ func deliverToolEvents(t *testing.T, backend agent_backend_entity.BackendType, e
 			return nil
 		}).AnyTimes()
 	events, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				Type: string(backend),
 				ID:   1,
 				Name: "x",

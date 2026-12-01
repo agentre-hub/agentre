@@ -12,8 +12,8 @@ import (
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -37,7 +37,7 @@ const (
 // PermissionModeMetaFor 反查 agentruntime 注册表里 runtime 的 PermissionModeMeta;
 // 未注册 / 不支持 permission mode(AllowedModes 空)的 backend 返 (零值, false)。
 // 替代 chat_svc 原来按 backendType 字面量分支的 4 处 switch。
-func PermissionModeMetaFor(bt agent_backend_entity.BackendType) (capability.PermissionModeMeta, bool) {
+func PermissionModeMetaFor(bt engine_profile_entity.BackendType) (capability.PermissionModeMeta, bool) {
 	r := agentruntime.RuntimeFor(bt)
 	if r == nil {
 		return capability.PermissionModeMeta{}, false
@@ -67,7 +67,7 @@ func IsKnownPermissionMode(mode string) bool {
 
 // NormalizeStoredPermissionMode 把库里存着的 mode 归一到该 backend 的白名单;
 // 不支持 permission mode 的 backend 一律空串。
-func NormalizeStoredPermissionMode(backendType agent_backend_entity.BackendType, raw string) string {
+func NormalizeStoredPermissionMode(backendType engine_profile_entity.BackendType, raw string) string {
 	mode := strings.TrimSpace(raw)
 	meta, ok := PermissionModeMetaFor(backendType)
 	if !ok {
@@ -82,7 +82,7 @@ func NormalizeStoredPermissionMode(backendType agent_backend_entity.BackendType,
 // ValidateRequestedPermissionMode 精确校验一个**显式请求**的 mode;空串与不在白名单
 // 的一律 ChatPermissionModeInvalid(空串一律非法)。
 func ValidateRequestedPermissionMode(
-	ctx context.Context, backendType agent_backend_entity.BackendType, raw string,
+	ctx context.Context, backendType engine_profile_entity.BackendType, raw string,
 ) (string, error) {
 	mode := strings.TrimSpace(raw)
 	if mode == "" {
@@ -100,12 +100,12 @@ func ValidateRequestedPermissionMode(
 // (subagent 调用, 没人审批)传 false —— 后者必须尊重配置的 bypass
 // 直接起手, 否则会卡在 plan mode 出计划等审批, 配的 bypass 从未生效。
 func CreatePermissionMode(
-	ctx context.Context, be *agent_backend_entity.AgentBackend, raw string, planFirst bool,
+	ctx context.Context, be *engine_profile_entity.Backend, raw string, planFirst bool,
 ) (string, error) {
 	if be == nil {
 		return "", nil
 	}
-	backendType := agent_backend_entity.BackendType(be.Type)
+	backendType := engine_profile_entity.BackendType(be.Type)
 	// raw 是前端偏好, 可能来自 agent 主后端的 mode 集合(空会话态改选引擎配置到另一
 	// 个类型后, 前端按主后端推导出的 mode 对实际后端不合法)。后端是唯一知道实际
 	// 后端的地方, 在这里做边界归一: 合法就尊重, 不合法就当作没给, 回落到下面的默认
@@ -140,7 +140,7 @@ func CreatePermissionMode(
 // 它(本地注册表 / 远端租约由宿主决定)。err 为 nil 时调用方用完必须调 release。
 type RunnerSource interface {
 	SelectRunner(
-		ctx context.Context, be *agent_backend_entity.AgentBackend, sess *chat_entity.Session,
+		ctx context.Context, be *engine_profile_entity.Backend, sess *chat_entity.Session,
 	) (runner agentruntime.Runtime, release func(), err error)
 }
 
@@ -179,14 +179,14 @@ func NewPermissionModeController(
 func (c *PermissionModeController) CheckRequested(
 	ctx context.Context,
 	sess *chat_entity.Session,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 	raw string,
 	allowWaiting bool,
 ) (string, error) {
 	if sess == nil || be == nil || strings.TrimSpace(raw) == "" {
 		return "", nil
 	}
-	backendType := agent_backend_entity.BackendType(be.Type)
+	backendType := engine_profile_entity.BackendType(be.Type)
 	// 不支持运行时切 mode 的 runtime(meta.SwitchableDuringTurn=false,目前 codex)
 	// 在 turn 飞行中拒收 —— 切到 plan 会让 codex CLI 重起 turn,而我们已有
 	// pending steer/answer 等状态不能丢。
@@ -202,7 +202,7 @@ func (c *PermissionModeController) CheckRequested(
 func (c *PermissionModeController) CanContinuePlanWaiting(
 	ctx context.Context,
 	sess *chat_entity.Session,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 	allow bool,
 ) (bool, error) {
 	if !allow || sess == nil || be == nil || sess.AgentStatus != "waiting" || !be.IsCodex() {
@@ -227,10 +227,10 @@ func (c *PermissionModeController) CanContinuePlanWaiting(
 func (c *PermissionModeController) Persist(
 	ctx context.Context,
 	sess *chat_entity.Session,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 	mode string,
 ) error {
-	backendType := agent_backend_entity.BackendType(be.Type)
+	backendType := engine_profile_entity.BackendType(be.Type)
 	// 支持判定走 meta:AllowedModes 非空即支持。等价于原 switch
 	// {ClaudeCode,Codex}/default → Unsupported,但不再有字面量耦合。
 	if _, ok := PermissionModeMetaFor(backendType); !ok {
@@ -314,10 +314,10 @@ func (c *PermissionModeController) RefreshForAutoContinue(ctx context.Context, s
 func (c *PermissionModeController) SetMode(
 	ctx context.Context,
 	sess *chat_entity.Session,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 	requested string,
 ) (string, error) {
-	backendType := agent_backend_entity.BackendType(be.Type)
+	backendType := engine_profile_entity.BackendType(be.Type)
 	meta, supported := PermissionModeMetaFor(backendType)
 	if !supported {
 		return "", i18n.NewError(ctx, code.ChatPermissionModeUnsupported)

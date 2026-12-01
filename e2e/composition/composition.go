@@ -18,11 +18,11 @@ import (
 	"github.com/agentre-hub/agentre/e2e/fakes"
 	"github.com/agentre-hub/agentre/e2e/preflight"
 	daemonidentity "github.com/agentre-hub/agentre/internal/daemon/identity"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/paired_agentred_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/remote_device_repo"
 	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
@@ -201,7 +201,7 @@ func ensureRemoteDevice(ctx context.Context, identity RemotePeerIdentity) (int64
 // ensureRemoteEngineProfile 远端冒烟用的 claudecode 引擎配置（配置不带设备：落在哪台由
 // 成员的「在哪跑」约束决定）。
 func ensureRemoteEngineProfile(ctx context.Context) (int64, error) {
-	rows, err := agent_backend_repo.EngineProfile().List(ctx)
+	rows, err := engine_profile_repo.EngineProfile().List(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -211,7 +211,7 @@ func ensureRemoteEngineProfile(ctx context.Context) (int64, error) {
 		}
 	}
 	response, err := agent_backend_svc.EngineProfile().Create(ctx, &agent_backend_svc.CreateEngineProfileRequest{
-		Type: string(agent_backend_entity.TypeClaudeCode), Name: remoteBackendName,
+		Type: string(engine_profile_entity.TypeClaudeCode), Name: remoteBackendName,
 	})
 	if err != nil {
 		return 0, err

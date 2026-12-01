@@ -9,8 +9,8 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	chatblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
@@ -27,7 +27,7 @@ import (
 // 并发约束(关键,镜像 startAutonomousWatcher):watcher 在 driveSubagentActivity 里
 // **绝不持 chat 会话锁** drain。否则与 pkg/claudecode.Session 常驻 reader 死锁 ——
 // 活动事件出口 channel 不被 drain → Session 活跃槽位不释放 → 用户 turn 卡死。
-func (s *chatSvc) startSubagentActivityWatcher(sessionID int64, be *agent_backend_entity.AgentBackend, src agentruntime.SubagentActivitySource) {
+func (s *chatSvc) startSubagentActivityWatcher(sessionID int64, be *engine_profile_entity.Backend, src agentruntime.SubagentActivitySource) {
 	if sessionID <= 0 || be == nil || src == nil {
 		return
 	}
@@ -56,7 +56,7 @@ func (s *chatSvc) startSubagentActivityWatcher(sessionID int64, be *agent_backen
 //
 // 与 driveAutonomousTurn 不同:这是**空闲态后台活动**,不新建消息 / 不取 NextSeq /
 // 不翻 session running —— 会话保持 idle。
-func (s *chatSvc) driveSubagentActivity(ctx context.Context, sessionID int64, be *agent_backend_entity.AgentBackend, act agentruntime.SubagentActivity) {
+func (s *chatSvc) driveSubagentActivity(ctx context.Context, sessionID int64, be *engine_profile_entity.Backend, act agentruntime.SubagentActivity) {
 	if act.ToolCallID == "" {
 		drainAndDiscard(act.Events)
 		return

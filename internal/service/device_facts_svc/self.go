@@ -9,8 +9,8 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/devicefacts"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -89,7 +89,7 @@ func accountScopedUpload(
 // selfEngines 账号下的活引擎配置。还没有同步标识的配置在别的设备与 server 上无从对应,
 // 不报。
 func selfEngines(ctx context.Context) ([]devicefacts.Engine, error) {
-	rows, err := agent_backend_repo.EngineProfile().List(ctx)
+	rows, err := engine_profile_repo.EngineProfile().List(ctx)
 	if err != nil {
 		return nil, err
 	}

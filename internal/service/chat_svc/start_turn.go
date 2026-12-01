@@ -13,9 +13,9 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
@@ -29,7 +29,7 @@ type turnStart struct {
 
 	sess        *chat_entity.Session
 	a           *agent_entity.Agent
-	be          *agent_backend_entity.AgentBackend
+	be          *engine_profile_entity.Backend
 	prov        *llm_provider_entity.LLMProvider
 	userBlocks  []blocks.ContentBlock
 	preTx       func(txCtx context.Context) error

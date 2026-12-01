@@ -6,8 +6,8 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
@@ -242,7 +242,7 @@ func (s *chatSvc) watchCatchUpTurns(
 // 读不出时返回 nil。self 由调用方给，一批会话共用一个。
 func pinnedBackend(
 	ctx context.Context, sess *chat_entity.Session, self func() devicefp.Carrier,
-) *agent_backend_entity.AgentBackend {
+) *engine_profile_entity.Backend {
 	if sess == nil {
 		return nil
 	}
@@ -255,5 +255,5 @@ func pinnedBackend(
 		return nil
 	}
 	device, _ := dispatch_svc.ReadRecordedPlace(sess, self).Device() // 已钉住的一定定了设备
-	return agent_backend_entity.NewAgentBackend(profile, device)
+	return engine_profile_entity.NewBackend(profile, device)
 }

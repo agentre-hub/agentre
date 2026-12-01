@@ -35,7 +35,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/agentre-hub/agentre/internal/daemon/client"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	piagentrt "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/piagent"
@@ -53,7 +53,7 @@ import (
 // 是 client/daemon 共享的 int64(daemon 侧不再分配额外的 string sid),所以一个 map 就够。
 type remoteSession struct {
 	id          int64
-	backendType agent_backend_entity.BackendType
+	backendType engine_profile_entity.BackendType
 	// events 这一轮的事件流。走 orderedpipe 而不是有界 channel:投递方是 protorpc
 	// 读循环,它绝不能因为消费方的节奏而停下(见 handleEvent 的注释)。
 	events *orderedpipe.Pipe[agentruntime.Event]
@@ -118,7 +118,7 @@ type Runtime struct {
 	mu              sync.RWMutex
 	sessions        map[int64]*remoteSession
 	generationGates map[int64]*generationGate
-	caps            map[agent_backend_entity.BackendType]capability.Capabilities
+	caps            map[engine_profile_entity.BackendType]capability.Capabilities
 	// autoSessions 是「自主续轮」(AutonomousTurnSource)的会话级镜像,**独立于**
 	// per-Run 的 sessions(后者在 runResultDone 时删除,而自主续轮发生在 Run 收尾
 	// *之后*)。按 sessionID 持久(跨 turn / 子进程 evict 复用),conn close 时统一拆。
@@ -221,7 +221,7 @@ func New(c client.ProtobufConnection, opts ...Option) *Runtime {
 		client:          c,
 		sessions:        map[int64]*remoteSession{},
 		generationGates: map[int64]*generationGate{},
-		caps:            map[agent_backend_entity.BackendType]capability.Capabilities{},
+		caps:            map[engine_profile_entity.BackendType]capability.Capabilities{},
 		autoSessions:    map[int64]*autoSession{},
 		sessionState:    map[int64]*sessionSync{},
 		origins:         map[string]devicefp.Initiator{},
@@ -312,7 +312,7 @@ func (r *Runtime) Close() error {
 // borrow 完成后调一次,避免 turn 启动时再走异步 RPC。
 //
 // 已缓存的 backendType 重复调直接 noop。
-func (r *Runtime) Prefetch(ctx context.Context, bt agent_backend_entity.BackendType) error {
+func (r *Runtime) Prefetch(ctx context.Context, bt engine_profile_entity.BackendType) error {
 	r.mu.RLock()
 	_, ok := r.caps[bt]
 	r.mu.RUnlock()
@@ -371,7 +371,7 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 // CachedCapabilities 只读返回 bt 这个后端类型已缓存的能力矩阵；没有缓存返回 (空, false)。
 // 与 Capabilities 不同：它不回落到占位矩阵、不取别的类型的缓存，也不拨号 —— 调用方要的是
 // 「那台设备到底有没有报这个能力」，占位矩阵在这里会被误读成「设备没有报」。
-func (r *Runtime) CachedCapabilities(bt agent_backend_entity.BackendType) (capability.Capabilities, bool) {
+func (r *Runtime) CachedCapabilities(bt engine_profile_entity.BackendType) (capability.Capabilities, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	caps, ok := r.caps[bt]
@@ -441,7 +441,7 @@ func (r *Runtime) PrepareRun(ctx context.Context, req agentruntime.RunRequest) (
 	generationCtx, cancel := context.WithCancel(ctx)
 	sess := &remoteSession{
 		id:               req.SessionID,
-		backendType:      agent_backend_entity.TypePiAgent,
+		backendType:      engine_profile_entity.TypePiAgent,
 		events:           orderedpipe.New[agentruntime.Event](),
 		result:           &agentruntime.RunResult{},
 		ctx:              generationCtx,
@@ -589,7 +589,7 @@ func (r *Runtime) runDirect(ctx context.Context, req agentruntime.RunRequest) (<
 	floor := r.turnStartFloor(ctx, req.SessionID)
 	sess := &remoteSession{
 		id:          req.SessionID,
-		backendType: agent_backend_entity.BackendType(req.Backend.Type),
+		backendType: engine_profile_entity.BackendType(req.Backend.Type),
 		events:      orderedpipe.New[agentruntime.Event](),
 		result:      &agentruntime.RunResult{},
 		ctx:         generationCtx,
@@ -995,7 +995,7 @@ func (r *Runtime) handleRunResultDone(ctx context.Context, params any) (any, err
 	// and leave the events channel open forever; the map-identity check below
 	// already guards against a replaced generation for those runs.
 	sess.mu.Lock()
-	piGeneration := sess.backendType == agent_backend_entity.TypePiAgent
+	piGeneration := sess.backendType == engine_profile_entity.TypePiAgent
 	expectedProviderSessionID := sess.providerSessionID
 	sess.mu.Unlock()
 	if piGeneration && expectedProviderSessionID != "" && frame.ProviderSessionID != "" &&
@@ -1087,7 +1087,7 @@ func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) 
 	sess := r.sessions[sessionID]
 	r.mu.RUnlock()
 	// 本进程在跑 Pi generation:走本地收尾路径(main 的 Pi abort)。
-	if sess != nil && sess.backendType == agent_backend_entity.TypePiAgent {
+	if sess != nil && sess.backendType == engine_profile_entity.TypePiAgent {
 		return r.abortGeneration(ctx, sess, turnToken)
 	}
 	// 其余会话(含补齐进 tracked / autoSessions 的 R12 远端会话):用 HEAD 的

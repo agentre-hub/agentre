@@ -7,9 +7,9 @@ import (
 	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/cago/pkg/i18n"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 
@@ -88,7 +88,7 @@ func (s *chatSvc) ClearGoal(ctx context.Context, req *ClearGoalRequest) (*ClearG
 
 func (h chatGoalHost) ResolveAgentBackend(
 	ctx context.Context, sess *chat_entity.Session, agentID, projectID int64,
-) (*agent_entity.Agent, *agent_backend_entity.AgentBackend, *llm_provider_entity.LLMProvider,
+) (*agent_entity.Agent, *engine_profile_entity.Backend, *llm_provider_entity.LLMProvider,
 	func(context.Context) error, error) {
 	a, be, prov, pin, err := h.s.resolveTurn(ctx, sess, agentID, projectID, turnPick{})
 	if err != nil {
@@ -99,7 +99,7 @@ func (h chatGoalHost) ResolveAgentBackend(
 
 func (h chatGoalHost) ResolveNewSessionBackend(
 	ctx context.Context, agentID, projectID int64,
-) (*agent_entity.Agent, *agent_backend_entity.AgentBackend, *llm_provider_entity.LLMProvider,
+) (*agent_entity.Agent, *engine_profile_entity.Backend, *llm_provider_entity.LLMProvider,
 	func(context.Context, *chat_entity.Session) error, error) {
 	a, be, prov, pin, err := h.s.resolveTurn(ctx, nil, agentID, projectID, turnPick{})
 	if err != nil {
@@ -112,37 +112,37 @@ func (h chatGoalHost) ResolveNewSessionBackend(
 
 func (h chatGoalHost) ResolveSessionProvider(
 	ctx context.Context, sess *chat_entity.Session,
-	be *agent_backend_entity.AgentBackend, prov *llm_provider_entity.LLMProvider,
+	be *engine_profile_entity.Backend, prov *llm_provider_entity.LLMProvider,
 ) (*llm_provider_entity.LLMProvider, *blocks.NoticeBlock, error) {
 	return h.s.resolveSessionProvider(ctx, sess, be, prov)
 }
 
 func (h chatGoalHost) ValidateSessionModelTarget(
-	ctx context.Context, be *agent_backend_entity.AgentBackend, providerKey, modelKey string,
+	ctx context.Context, be *engine_profile_entity.Backend, providerKey, modelKey string,
 ) (*llm_provider_entity.LLMProvider, error) {
 	return h.s.validateNewSessionTarget(ctx, be, providerKey, modelKey)
 }
 
 func (h chatGoalHost) SelectRunner(
-	ctx context.Context, be *agent_backend_entity.AgentBackend, sessionID int64,
+	ctx context.Context, be *engine_profile_entity.Backend, sessionID int64,
 ) (agentruntime.Runtime, error) {
 	return h.s.selectRunner(ctx, be, sessionID)
 }
 
 func (h chatGoalHost) EffectiveLLM(
 	ctx context.Context, sess *chat_entity.Session,
-	be *agent_backend_entity.AgentBackend, prov *llm_provider_entity.LLMProvider,
+	be *engine_profile_entity.Backend, prov *llm_provider_entity.LLMProvider,
 ) (*agentruntime.EffectiveLLMConfig, error) {
 	return h.s.effectiveLLMForNonRemoteTurn(ctx, sess, be, prov)
 }
 
 func (h chatGoalHost) ResolveSessionCwd(
-	ctx context.Context, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend,
+	ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend,
 ) (string, error) {
 	return sessionCwd(ctx, sess, be.DeviceFingerprint)
 }
 
-func (h chatGoalHost) RemoteLeaseFor(ctx context.Context, be *agent_backend_entity.AgentBackend) (int64, bool) {
+func (h chatGoalHost) RemoteLeaseFor(ctx context.Context, be *engine_profile_entity.Backend) (int64, bool) {
 	if !backendTargetsRemote(be) {
 		return 0, false
 	}

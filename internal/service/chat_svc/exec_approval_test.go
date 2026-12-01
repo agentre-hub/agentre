@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -46,12 +46,12 @@ func (f *fakeExecApprovalRunner) ResolveExecApproval(_ context.Context, sessionI
 func TestResolveExecApproval(t *testing.T) {
 	m := setupChatTest(t)
 	fake := &fakeExecApprovalRunner{result: agentruntime.ExecApprovalResolution{Status: "resolved", Decision: "allow-once"}}
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeOpenClaw, fake)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeOpenClaw, fake)
 	defer restore()
 
 	m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{ID: 42, AgentID: 7, Status: consts.ACTIVE}, nil)
 	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{ID: 7, EngineProfileID: 12, Status: consts.ACTIVE}, nil)
-	m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{ID: 12, Type: string(agent_backend_entity.TypeOpenClaw), Status: consts.ACTIVE}, nil)
+	m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{ID: 12, Type: string(engine_profile_entity.TypeOpenClaw), Status: consts.ACTIVE}, nil)
 
 	response, err := m.svc.ResolveExecApproval(m.ctx, &chat_svc.ResolveExecApprovalRequest{
 		SessionID: 42, ApprovalID: "approval-1", Decision: "allow-once",
@@ -69,12 +69,12 @@ func TestResolveExecApproval(t *testing.T) {
 func TestResolveExecApproval_GivenPinnedSession_ThenDeliversToThePinnedEnginesRuntime(t *testing.T) {
 	m := setupChatTest(t)
 	fake := &fakeExecApprovalRunner{result: agentruntime.ExecApprovalResolution{Status: "resolved", Decision: "deny"}}
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeOpenClaw, fake)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeOpenClaw, fake)
 	defer restore()
 
 	m.session.EXPECT().Find(m.ctx, int64(43)).Return(&chat_entity.Session{ID: 43, AgentID: 7, EngineProfileID: 31, Status: consts.ACTIVE}, nil)
 	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{ID: 7, EngineProfileID: 12, Status: consts.ACTIVE}, nil)
-	m.engine.EXPECT().FindAnyStatus(m.ctx, int64(31)).Return(&agent_backend_entity.EngineProfile{ID: 31, Type: string(agent_backend_entity.TypeOpenClaw), Status: consts.ACTIVE}, nil)
+	m.engine.EXPECT().FindAnyStatus(m.ctx, int64(31)).Return(&engine_profile_entity.EngineProfile{ID: 31, Type: string(engine_profile_entity.TypeOpenClaw), Status: consts.ACTIVE}, nil)
 
 	response, err := m.svc.ResolveExecApproval(m.ctx, &chat_svc.ResolveExecApprovalRequest{
 		SessionID: 43, ApprovalID: "approval-2", Decision: "deny",
@@ -108,12 +108,12 @@ func TestResolveExecApprovalRejectsIncompleteRequest(t *testing.T) {
 func TestResolveExecApprovalAcceptsAllowSession(t *testing.T) {
 	m := setupChatTest(t)
 	fake := &fakeExecApprovalRunner{result: agentruntime.ExecApprovalResolution{Status: "resolved", Decision: "allow-session"}}
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeOpenClaw, fake)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeOpenClaw, fake)
 	defer restore()
 
 	m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{ID: 42, AgentID: 7, Status: consts.ACTIVE}, nil)
 	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{ID: 7, EngineProfileID: 12, Status: consts.ACTIVE}, nil)
-	m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{ID: 12, Type: string(agent_backend_entity.TypeOpenClaw), Status: consts.ACTIVE}, nil)
+	m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{ID: 12, Type: string(engine_profile_entity.TypeOpenClaw), Status: consts.ACTIVE}, nil)
 
 	response, err := m.svc.ResolveExecApproval(m.ctx, &chat_svc.ResolveExecApprovalRequest{
 		SessionID: 42, ApprovalID: "approval-1", Decision: "allow-session",

@@ -12,7 +12,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/handlers/mock_handlers"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -132,7 +132,7 @@ func (r *sessionReleaseRecorder) Released() []int64 {
 // 任何一轮会用到它。桌面端删会话时是放的(chat_svc.Delete),daemon 这一侧缺了。
 func TestSessionDelete_GivenPooledCLISession_WhenDeleted_ThenTheSubprocessIsReleased(t *testing.T) {
 	recorder := &sessionReleaseRecorder{}
-	defer agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, recorder)()
+	defer agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, recorder)()
 
 	ctx, sessions, transcriptPurge, h := setupSessionDeleteTest(t, nil)
 	sessions.EXPECT().Delete(gomock.Any(), devicefp.Initiator(""), convID(7)).Return(int64(1), nil)
@@ -210,7 +210,7 @@ func TestSessionDelete_GivenAccountCallerNamingAnInitiator_ThenDeletesForThatPee
 // 折算的进程内键走、不分对端,删 0 行时照发就等于让配对身份打断别人的会话。
 func TestSessionDelete_GivenPairedCallerWithoutInitiator_ThenStaysScopedToItsOwnPeer(t *testing.T) {
 	recorder := &sessionReleaseRecorder{}
-	defer agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, recorder)()
+	defer agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, recorder)()
 
 	_, sessions, transcriptPurge, h := setupSessionDeleteTest(t, func() string { return "acct-1" })
 	// OwnerOf 没有期望:严格 mock 上调用到即失败。

@@ -15,9 +15,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
@@ -472,9 +472,9 @@ func TestAskQuestionsToDTO_PreservesRequestUserInputMetadata(t *testing.T) {
 func TestCreatePermissionMode_DefaultFallback(t *testing.T) {
 	convey.Convey("createPermissionMode 在 raw 空串时回落到 backend.DefaultPermissionMode", t, func() {
 		ctx := context.Background()
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:                  string(agent_backend_entity.TypeClaudeCode),
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:                  string(engine_profile_entity.TypeClaudeCode),
 				DefaultPermissionMode: "plan",
 			},
 		}
@@ -485,9 +485,9 @@ func TestCreatePermissionMode_DefaultFallback(t *testing.T) {
 
 	convey.Convey("createPermissionMode 在 raw 与 backend default 都空时返回空串", t, func() {
 		ctx := context.Background()
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 			},
 		}
 		mode, err := ipc.CreatePermissionMode(ctx, be, "", true)
@@ -497,9 +497,9 @@ func TestCreatePermissionMode_DefaultFallback(t *testing.T) {
 
 	convey.Convey("createPermissionMode 在 raw 非空时不受 backend default 干扰", t, func() {
 		ctx := context.Background()
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:                  string(agent_backend_entity.TypeClaudeCode),
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:                  string(engine_profile_entity.TypeClaudeCode),
 				DefaultPermissionMode: "plan",
 			},
 		}
@@ -519,9 +519,9 @@ func TestCreatePermissionMode_DefaultFallback(t *testing.T) {
 func TestCreatePermissionMode_BypassDefaultStartsInPlan(t *testing.T) {
 	convey.Convey("Given claudecode + DefaultPermissionMode=bypass, When raw 空, Then 返 plan 起手", t, func() {
 		ctx := context.Background()
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:                  string(agent_backend_entity.TypeClaudeCode),
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:                  string(engine_profile_entity.TypeClaudeCode),
 				DefaultPermissionMode: "bypassPermissions",
 			},
 		}
@@ -532,9 +532,9 @@ func TestCreatePermissionMode_BypassDefaultStartsInPlan(t *testing.T) {
 
 	convey.Convey("Given claudecode + bypass default, When planFirst=false (自律会话), Then 直接落 bypass 不强切 plan", t, func() {
 		ctx := context.Background()
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:                  string(agent_backend_entity.TypeClaudeCode),
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:                  string(engine_profile_entity.TypeClaudeCode),
 				DefaultPermissionMode: "bypassPermissions",
 			},
 		}
@@ -545,9 +545,9 @@ func TestCreatePermissionMode_BypassDefaultStartsInPlan(t *testing.T) {
 
 	convey.Convey("Given claudecode + bypass default, When raw 显式非空, Then 尊重 raw 不强切 plan", t, func() {
 		ctx := context.Background()
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:                  string(agent_backend_entity.TypeClaudeCode),
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:                  string(engine_profile_entity.TypeClaudeCode),
 				DefaultPermissionMode: "bypassPermissions",
 			},
 		}
@@ -560,9 +560,9 @@ func TestCreatePermissionMode_BypassDefaultStartsInPlan(t *testing.T) {
 		// codex / builtin 不应被这条规则影响; entity.Check 实际禁止非 claudecode 配
 		// bypass, 这里用直接构造的实体跨过校验是为了断言推断分支的 backend 类型门禁。
 		ctx := context.Background()
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:                  string(agent_backend_entity.TypeCodex),
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:                  string(engine_profile_entity.TypeCodex),
 				DefaultPermissionMode: "bypassPermissions",
 			},
 		}
@@ -585,9 +585,9 @@ func TestCreatePermissionMode_BypassDefaultStartsInPlan(t *testing.T) {
 func TestCreatePermissionMode_CrossTypeOverrideFallsBack(t *testing.T) {
 	convey.Convey("Given codex 实际后端, When raw 是 claudecode 才合法的 acceptEdits, Then 回落到 codex 默认 default 不报错", t, func() {
 		ctx := context.Background()
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeCodex),
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeCodex),
 			},
 		}
 		mode, err := ipc.CreatePermissionMode(ctx, be, "acceptEdits", true)
@@ -597,9 +597,9 @@ func TestCreatePermissionMode_CrossTypeOverrideFallsBack(t *testing.T) {
 
 	convey.Convey("Given codex 实际后端, When raw 是 claudecode 才合法的 bypassPermissions, Then 回落到 codex 默认不报错", t, func() {
 		ctx := context.Background()
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeCodex),
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeCodex),
 			},
 		}
 		mode, err := ipc.CreatePermissionMode(ctx, be, "bypassPermissions", true)
@@ -609,9 +609,9 @@ func TestCreatePermissionMode_CrossTypeOverrideFallsBack(t *testing.T) {
 
 	convey.Convey("Given codex 实际后端, When raw 对该后端本来就合法(default), Then 尊重 raw 不回落", t, func() {
 		ctx := context.Background()
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeCodex),
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeCodex),
 			},
 		}
 		mode, err := ipc.CreatePermissionMode(ctx, be, "plan", true)
@@ -621,9 +621,9 @@ func TestCreatePermissionMode_CrossTypeOverrideFallsBack(t *testing.T) {
 
 	convey.Convey("Given builtin 实际后端(0 档), When raw 非空 carryover, Then 回落为空串不报错", t, func() {
 		ctx := context.Background()
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeBuiltin),
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeBuiltin),
 			},
 		}
 		mode, err := ipc.CreatePermissionMode(ctx, be, "acceptEdits", true)
@@ -778,10 +778,10 @@ func TestPrepareTurnRun_RemoteSendsEffectiveProviderKey(t *testing.T) {
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, ProviderKey: "session-key"}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:             12,
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey: "agent-bound-key",
 		},
 		DeviceFingerprint: testDeviceFingerprint(7),
@@ -805,10 +805,10 @@ func TestPrepareTurnRun_RemoteNoSessionProviderKeyFallsBackToAgentBinding(t *tes
 
 	sess := &chat_entity.Session{ID: 101, AgentID: 7, ProviderKey: ""}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:             12,
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey: "agent-bound-key",
 		},
 		DeviceFingerprint: testDeviceFingerprint(7),
@@ -835,10 +835,10 @@ func TestPrepareTurnRun_SessionReasoningEffortOverridesBackendCopy(t *testing.T)
 
 	sess := &chat_entity.Session{ID: 102, AgentID: 7, ReasoningEffort: "max"}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:              12,
-			Type:            string(agent_backend_entity.TypeClaudeCode),
+			Type:            string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey:  "agent-bound-key",
 			ReasoningEffort: "low",
 		},
@@ -865,10 +865,10 @@ func TestPrepareTurnRun_EmptySessionReasoningEffortFallsBackToBackendConfig(t *t
 
 	sess := &chat_entity.Session{ID: 103, AgentID: 7, ReasoningEffort: ""}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:              12,
-			Type:            string(agent_backend_entity.TypeClaudeCode),
+			Type:            string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey:  "agent-bound-key",
 			ReasoningEffort: "high",
 		},
@@ -898,7 +898,7 @@ func TestPrepareTurnRun_GivenSelfFingerprintBackend_ThenRunsLocally(t *testing.T
 	remote_device_svc.SetDefault(rds)
 	t.Cleanup(func() { remote_device_svc.SetDefault(prevSvc) })
 	restoreRuntime := agentruntime.SwapRuntimeForTest(
-		agent_backend_entity.TypeClaudeCode,
+		engine_profile_entity.TypeClaudeCode,
 		prepareTurnRuntime{},
 	)
 	t.Cleanup(restoreRuntime)
@@ -911,10 +911,10 @@ func TestPrepareTurnRun_GivenSelfFingerprintBackend_ThenRunsLocally(t *testing.T
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:             12,
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey: "",
 		},
 		DeviceFingerprint: "sha256:self",
@@ -934,7 +934,7 @@ func TestBorrowRemoteRuntime_SharesConnAcrossSessions(t *testing.T) {
 	svc := &chatSvc{}
 	installMockPool(t, ctrl, svc, 7)
 
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: testDeviceFingerprint(7)}
 
 	r1, err := svc.borrowRemoteRuntime(context.Background(), be, 100)
 	require.NoError(t, err)
@@ -969,7 +969,7 @@ func TestBorrowRemoteRuntimeForTurn_DialFailure_HoldsNothingAndReleaseIsANoop(t 
 	installPairedDevice(t, ctrl, 7)
 	installExecDaemonRecorder(t, ctrl)
 
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: testDeviceFingerprint(7)}
 
 	rt, release, err := svc.borrowRemoteRuntimeForTurn(context.Background(), be, 100)
 	require.Error(t, err)
@@ -1001,9 +1001,9 @@ func TestBorrowRemoteRuntime_PrefetchesCapabilities_OncePerDevice(t *testing.T) 
 	installPairedDevice(t, ctrl, 7)
 	installExecDaemonRecorder(t, ctrl)
 
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypeClaudeCode),
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
 		},
 		DeviceFingerprint: testDeviceFingerprint(7),
 	}
@@ -1052,13 +1052,13 @@ func TestGoal_RemoteReleasesRuntimeAfterOneShotRPC(t *testing.T) {
 	svc.setConnPoolForTest(pool)
 	installPairedDevice(t, ctrl, 7)
 	installExecDaemonRecorder(t, ctrl)
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeCodex, nil)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeCodex, nil)
 	t.Cleanup(restore)
 
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:     12,
-			Type:   string(agent_backend_entity.TypeCodex),
+			Type:   string(engine_profile_entity.TypeCodex),
 			Status: 1,
 		},
 		DeviceFingerprint: testDeviceFingerprint(7),
@@ -1086,7 +1086,7 @@ func TestGoal_RemoteReleasesRuntimeAfterOneShotRPC(t *testing.T) {
 // AgentBackendInvalidDevice — 不去摸 Pool。
 func TestBorrowRemoteRuntime_InvalidDevice(t *testing.T) {
 	svc := &chatSvc{}
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: "not-a-number"}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: "not-a-number"}
 	_, err := svc.borrowRemoteRuntime(context.Background(), be, 100)
 	var httpErr *httputils.Error
 	require.ErrorAs(t, err, &httpErr)
@@ -1128,9 +1128,9 @@ func TestBorrowRemoteRuntime_GivenFingerprintDeviceID_ResolvesPairedRowAndBorrow
 	svc := &chatSvc{}
 	svc.setConnPoolForTest(pool)
 
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypeClaudeCode),
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
 		},
 		DeviceFingerprint: "sha256:daemon-x",
 	}
@@ -1160,7 +1160,7 @@ func TestBorrowRemoteRuntime_GivenUnpairedFingerprintDeviceID_RejectsWithInvalid
 	svc := &chatSvc{}
 	svc.setConnPoolForTest(pool)
 
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: "sha256:not-paired-here"}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: "sha256:not-paired-here"}
 	_, err := svc.borrowRemoteRuntime(context.Background(), be, 100)
 	var httpErr *httputils.Error
 	require.ErrorAs(t, err, &httpErr)
@@ -1180,7 +1180,7 @@ func TestBorrowRemoteRuntime_DialFailure(t *testing.T) {
 	svc.setConnPoolForTest(mockPool)
 	installPairedDevice(t, ctrl, 7)
 
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: testDeviceFingerprint(7)}
 	_, err := svc.borrowRemoteRuntime(context.Background(), be, 100)
 	var httpErr *httputils.Error
 	require.ErrorAs(t, err, &httpErr)
@@ -1191,8 +1191,8 @@ func TestBorrowRemoteRuntime_DialFailure(t *testing.T) {
 
 func TestMapTurnError_RemoteProviderMissing(t *testing.T) {
 	svc := &chatSvc{}
-	err := svc.mapTurnError(context.Background(), nil, &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	err := svc.mapTurnError(context.Background(), nil, &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			LLMProviderKey: "provider-key-1",
 		},
 	}, &rpcerror.Error{
@@ -1209,8 +1209,8 @@ func TestMapTurnError_RemoteProviderMissing(t *testing.T) {
 // Then 用户看到「凭据租约过期，账号服务器连不上」,而不是「远端未配置该供应商」。
 func TestMapTurnError_RemoteProviderLeaseUnavailable(t *testing.T) {
 	svc := &chatSvc{}
-	err := svc.mapTurnError(context.Background(), nil, &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	err := svc.mapTurnError(context.Background(), nil, &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			LLMProviderKey: "provider-key-1",
 		},
 	},
@@ -1232,7 +1232,7 @@ func TestMapTurnError_RemoteEngineProfileUnavailable(t *testing.T) {
 		fmt.Errorf("runtime.run: %w: the engine profile is unavailable on this device", wire.ErrEngineProfileUnavailable),
 		&rpcerror.Error{Code: rpcerror.CodeRuntimeEngineProfileUnavailable, Message: "runtime.run: the engine profile is unavailable on this device"},
 	} {
-		err := svc.mapTurnError(context.Background(), nil, &agent_backend_entity.AgentBackend{}, src)
+		err := svc.mapTurnError(context.Background(), nil, &engine_profile_entity.Backend{}, src)
 
 		var httpErr *httputils.Error
 		require.ErrorAs(t, err, &httpErr)
@@ -1260,7 +1260,7 @@ func TestMapTurnError_RemoteSyncVersionMismatch(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := svc.mapTurnError(context.Background(), nil, &agent_backend_entity.AgentBackend{}, tc.src)
+			err := svc.mapTurnError(context.Background(), nil, &engine_profile_entity.Backend{}, tc.src)
 			var httpErr *httputils.Error
 			require.ErrorAs(t, err, &httpErr)
 			assert.Equal(t, tc.code, httpErr.Code)
@@ -1272,9 +1272,9 @@ func TestMapTurnError_RemoteSyncVersionMismatch(t *testing.T) {
 // TestSelectRunner_LocalReturnsRegistry verifies local backend → agentruntime.For.
 func TestSelectRunner_LocalReturnsRegistry(t *testing.T) {
 	svc := &chatSvc{}
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypeClaudeCode),
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
 		},
 		DeviceFingerprint: "",
 		// local
@@ -1295,9 +1295,9 @@ func TestSelectRunner_RemoteBorrows(t *testing.T) {
 	svc := &chatSvc{}
 	installMockPool(t, ctrl, svc, 7)
 
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypeClaudeCode),
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
 		},
 		DeviceFingerprint: testDeviceFingerprint(7),
 	}
@@ -1316,9 +1316,9 @@ func TestSelectRunner_RemoteIdempotent(t *testing.T) {
 	svc := &chatSvc{}
 	installMockPool(t, ctrl, svc, 7)
 
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypeClaudeCode),
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
 		},
 		DeviceFingerprint: testDeviceFingerprint(7),
 	}
@@ -1428,13 +1428,13 @@ func TestSetGoalRemote_SendsSyncIDNotLocalAgentPrimaryKey(t *testing.T) {
 	svc.setConnPoolForTest(pool)
 	installPairedDevice(t, ctrl, 7)
 	installExecDaemonRecorder(t, ctrl)
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeCodex, nil)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeCodex, nil)
 	t.Cleanup(restore)
 
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:     12,
-			Type:   string(agent_backend_entity.TypeCodex),
+			Type:   string(engine_profile_entity.TypeCodex),
 			Status: 1,
 		},
 		DeviceFingerprint: testDeviceFingerprint(7),

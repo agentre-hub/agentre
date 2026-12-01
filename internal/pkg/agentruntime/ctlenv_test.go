@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 // 会话里的固定行让 agent 直接跑裸 `agrctl …`：凭证注入时，已装 agrctl 所在目录要排到
@@ -71,7 +71,7 @@ func TestCLIEnv_PutsAgrctlDirOnPathForSessions(t *testing.T) {
 	RegisterAgrctlPath(filepath.Join(dir, "agrctl"))
 	t.Setenv("PATH", "/usr/bin")
 	ctl := CtlCredentials{Endpoint: "http://127.0.0.1:1", Token: "t"}
-	builders := map[string]func(*agent_backend_entity.AgentBackend, CLIDeps) (map[string]string, error){
+	builders := map[string]func(*engine_profile_entity.Backend, CLIDeps) (map[string]string, error){
 		"claudecode": BuildClaudeCodeEnv,
 		"codex":      BuildCodexEnv,
 		"piagent":    BuildPiAgentEnv,
@@ -79,11 +79,11 @@ func TestCLIEnv_PutsAgrctlDirOnPathForSessions(t *testing.T) {
 	}
 	for name, build := range builders {
 		t.Run(name, func(t *testing.T) {
-			env, err := build(&agent_backend_entity.AgentBackend{}, CLIDeps{Ctl: ctl})
+			env, err := build(&engine_profile_entity.Backend{}, CLIDeps{Ctl: ctl})
 			require.NoError(t, err)
 			assert.Equal(t, dir+string(os.PathListSeparator)+"/usr/bin", env["PATH"])
 
-			env, err = build(&agent_backend_entity.AgentBackend{}, CLIDeps{})
+			env, err = build(&engine_profile_entity.Backend{}, CLIDeps{})
 			require.NoError(t, err)
 			_, has := env["PATH"]
 			assert.False(t, has, "探测类调用点不动 PATH")

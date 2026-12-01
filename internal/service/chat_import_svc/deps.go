@@ -3,9 +3,9 @@ package chat_import_svc
 import (
 	"context"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
@@ -55,7 +55,7 @@ type AgentPort interface {
 // department chain › account default), to compare its runtime type against the
 // transcript's. sessionengine.Effective satisfies it.
 type EnginePort interface {
-	Effective(ctx context.Context, a *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error)
+	Effective(ctx context.Context, a *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error)
 }
 
 // sessionRepoDelegate / messageRepoDelegate / agentRepoDelegate / engineDelegate
@@ -99,6 +99,6 @@ func (agentRepoDelegate) Find(ctx context.Context, id int64) (*agent_entity.Agen
 
 type engineDelegate struct{}
 
-func (engineDelegate) Effective(ctx context.Context, a *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+func (engineDelegate) Effective(ctx context.Context, a *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 	return sessionengine.Effective(ctx, a)
 }

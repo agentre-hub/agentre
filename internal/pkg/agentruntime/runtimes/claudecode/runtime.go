@@ -13,7 +13,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
@@ -24,7 +24,7 @@ import (
 var defaultRuntime = NewWithPool(agentruntime.DefaultCLISessionPool())
 
 func init() {
-	agentruntime.RegisterRuntime(agent_backend_entity.TypeClaudeCode, defaultRuntime)
+	agentruntime.RegisterRuntime(engine_profile_entity.TypeClaudeCode, defaultRuntime)
 }
 
 // Default 返回包级默认 *Runtime,供 bootstrap 注入 SteerInbox / app shutdown
@@ -93,7 +93,7 @@ func (r *Runtime) SetSteerInbox(ib *httpgateway.SteerInbox) { r.steer = ib }
 // 进程级单例,claudecode 与 codex 共用同一个实例,裸会话 id 会让两个后端上的同号
 // 会话互相顶掉。
 func sessionKey(id int64) string {
-	return agentruntime.SessionPoolKey(agent_backend_entity.TypeClaudeCode, id)
+	return agentruntime.SessionPoolKey(engine_profile_entity.TypeClaudeCode, id)
 }
 
 // Capabilities 返回 claudecode runtime 的能力矩阵 + permission mode 元数据。

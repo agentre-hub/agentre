@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/cliprober"
 )
@@ -98,15 +98,15 @@ func (h *CLIHandlers) Probe(ctx context.Context, p CLIProbeParams) (CLIProbeResu
 	// 先做 backend type 合法性判断，免去后续 provider / gateway 调用都白跑。
 	bt := strings.TrimSpace(p.BackendType)
 	switch bt {
-	case string(agent_backend_entity.TypeClaudeCode), string(agent_backend_entity.TypeCodex), string(agent_backend_entity.TypePiAgent),
-		string(agent_backend_entity.TypeAntigravity):
+	case string(engine_profile_entity.TypeClaudeCode), string(engine_profile_entity.TypeCodex), string(engine_profile_entity.TypePiAgent),
+		string(engine_profile_entity.TypeAntigravity):
 		// ok
 	default:
 		return CLIProbeResult{}, fmt.Errorf("invalid backend type: %q", p.BackendType)
 	}
 
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			Type:           bt,
 			LLMProviderKey: p.LLMProviderKey,
 			Sandbox:        p.Sandbox,
@@ -119,7 +119,7 @@ func (h *CLIHandlers) Probe(ctx context.Context, p CLIProbeParams) (CLIProbeResu
 
 	deps := agentruntime.CLIDeps{}
 	// antigravity 只探 `agy --version`（不登录、不联网），不需要 provider / gateway / env。
-	if p.LLMProviderKey != "" && bt != string(agent_backend_entity.TypeAntigravity) {
+	if p.LLMProviderKey != "" && bt != string(engine_profile_entity.TypeAntigravity) {
 		prov, err := h.providers.FindByKey(ctx, p.LLMProviderKey)
 		if err != nil {
 			return CLIProbeResult{}, fmt.Errorf("provider lookup: %w", err)
@@ -146,14 +146,14 @@ func (h *CLIHandlers) Probe(ctx context.Context, p CLIProbeParams) (CLIProbeResu
 		envErr       error
 	)
 	switch bt {
-	case string(agent_backend_entity.TypeClaudeCode):
+	case string(engine_profile_entity.TypeClaudeCode):
 		env, envErr = agentruntime.BuildClaudeCodeEnv(be, deps)
-	case string(agent_backend_entity.TypeCodex):
+	case string(engine_profile_entity.TypeCodex):
 		env, envErr = agentruntime.BuildCodexEnv(be, deps)
 		if envErr == nil {
 			codexConfigs = agentruntime.BuildCodexConfig(deps)
 		}
-	case string(agent_backend_entity.TypePiAgent):
+	case string(engine_profile_entity.TypePiAgent):
 		env, envErr = agentruntime.BuildPiAgentEnv(be, deps)
 	}
 	if envErr != nil {

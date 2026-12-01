@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
 
@@ -27,9 +27,9 @@ func newIdleClaudeSession(t *testing.T, h ccSessionHandle) (*Runtime, *agentrunt
 	pool := agentruntime.NewCLISessionPool(8)
 	r := NewWithPool(pool)
 	req := agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 			},
 		},
 		SessionID: 71, Cwd: t.TempDir(), UserText: "hi",

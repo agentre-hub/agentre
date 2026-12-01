@@ -14,7 +14,7 @@ import (
 
 	"github.com/cago-frame/agents/provider"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 	"github.com/agentre-hub/agentre/pkg/codex"
 )
@@ -33,8 +33,8 @@ func init() { transcriptimport.Register(transcriptSource{}) }
 // (测试经 AGENTRE_CODEX_HOME_DIR 指向 fixture)。
 type transcriptSource struct{}
 
-func (transcriptSource) Backend() agent_backend_entity.BackendType {
-	return agent_backend_entity.TypeCodex
+func (transcriptSource) Backend() engine_profile_entity.BackendType {
+	return engine_profile_entity.TypeCodex
 }
 
 // codexHome 是 codex CLI 的默认主目录,可用 AGENTRE_CODEX_HOME_DIR 覆盖。
@@ -176,7 +176,7 @@ func scanCandidate(path, id, rel string, idx map[string]sessionIndexEntry) (tran
 	_ = json.Unmarshal(rec.Payload, &meta)
 
 	cand := transcriptimport.Candidate{
-		Backend:           agent_backend_entity.TypeCodex,
+		Backend:           engine_profile_entity.TypeCodex,
 		ProviderSessionID: id,
 		Cwd:               meta.Cwd,
 		Origin:            codexOrigin(meta.Originator),
@@ -465,7 +465,7 @@ func indexTranscript(path string, sessionIndex map[string]sessionIndexEntry) (tr
 	defer func() { _ = f.Close() }()
 
 	var (
-		meta = transcriptimport.Meta{Backend: agent_backend_entity.TypeCodex}
+		meta = transcriptimport.Meta{Backend: engine_profile_entity.TypeCodex}
 
 		badLines       int
 		emptyThinking  int

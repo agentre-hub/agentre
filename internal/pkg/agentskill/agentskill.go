@@ -5,7 +5,7 @@ package agentskill
 import (
 	"context"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 // Source 技能包来源。
@@ -39,9 +39,9 @@ func Recommended() []SkillPack {
 
 // RecommendedFor 返回适用于某 backend 的静态精选包。不同 CLI 的 marketplace ID
 // 不兼容,不能把 Claude Code 官方包推荐给 Codex。
-func RecommendedFor(t agent_backend_entity.BackendType) []SkillPack {
+func RecommendedFor(t engine_profile_entity.BackendType) []SkillPack {
 	switch t {
-	case agent_backend_entity.TypeClaudeCode:
+	case engine_profile_entity.TypeClaudeCode:
 		return Recommended()
 	default:
 		return nil
@@ -80,11 +80,11 @@ type CommandDiscoverer interface {
 	DiscoverCommands(ctx context.Context, q CommandDiscoverQuery) ([]SkillCommand, error)
 }
 
-var discoverers = map[agent_backend_entity.BackendType]Discoverer{}
-var commandDiscoverers = map[agent_backend_entity.BackendType]CommandDiscoverer{}
+var discoverers = map[engine_profile_entity.BackendType]Discoverer{}
+var commandDiscoverers = map[engine_profile_entity.BackendType]CommandDiscoverer{}
 
 // RegisterDiscoverer init 注册(仿 runtime/prober);非线程安全,只在 init/bootstrap 调。
-func RegisterDiscoverer(t agent_backend_entity.BackendType, d Discoverer) {
+func RegisterDiscoverer(t engine_profile_entity.BackendType, d Discoverer) {
 	discoverers[t] = d
 	if commands, ok := d.(CommandDiscoverer); ok {
 		commandDiscoverers[t] = commands
@@ -94,7 +94,7 @@ func RegisterDiscoverer(t agent_backend_entity.BackendType, d Discoverer) {
 }
 
 // SwapDiscovererForTest 单元测试临时替换发现器,返回 restore 闭包(仿 SwapRuntimeForTest)。
-func SwapDiscovererForTest(t agent_backend_entity.BackendType, d Discoverer) func() {
+func SwapDiscovererForTest(t engine_profile_entity.BackendType, d Discoverer) func() {
 	old, existed := discoverers[t]
 	discoverers[t] = d
 	return func() {
@@ -107,19 +107,19 @@ func SwapDiscovererForTest(t agent_backend_entity.BackendType, d Discoverer) fun
 }
 
 // DiscovererFor 取某 backend 的发现器。
-func DiscovererFor(t agent_backend_entity.BackendType) (Discoverer, bool) {
+func DiscovererFor(t engine_profile_entity.BackendType) (Discoverer, bool) {
 	d, ok := discoverers[t]
 	return d, ok
 }
 
 // CommandDiscovererFor returns the backend-native skill command discoverer.
-func CommandDiscovererFor(t agent_backend_entity.BackendType) (CommandDiscoverer, bool) {
+func CommandDiscovererFor(t engine_profile_entity.BackendType) (CommandDiscoverer, bool) {
 	d, ok := commandDiscoverers[t]
 	return d, ok
 }
 
 // SwapCommandDiscovererForTest temporarily replaces command discovery.
-func SwapCommandDiscovererForTest(t agent_backend_entity.BackendType, d CommandDiscoverer) func() {
+func SwapCommandDiscovererForTest(t engine_profile_entity.BackendType, d CommandDiscoverer) func() {
 	old, existed := commandDiscoverers[t]
 	commandDiscoverers[t] = d
 	return func() {

@@ -15,8 +15,8 @@ import (
 	"go.uber.org/mock/gomock"
 	"go.uber.org/zap/zaptest/observer"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/ctlbind"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
@@ -542,7 +542,7 @@ func TestRemotePoolHold_GivenParentTurnReleased_ThenTheHoldKeepsTheLeaseUntilRel
 	t.Cleanup(ctrl.Finish)
 	svc := &chatSvc{}
 	installMockPool(t, ctrl, svc, 7)
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: testDeviceFingerprint(7)}
 	ctx := context.Background()
 
 	_, releaseTurn, err := svc.borrowRemoteRuntimeForTurn(ctx, be, 100)

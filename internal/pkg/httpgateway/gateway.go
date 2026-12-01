@@ -18,7 +18,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 // stateRunning / stateStopped Gateway 当前生命周期阶段。
@@ -344,7 +344,7 @@ func (g *Gateway) RegisterControl(h http.Handler) {
 // State=stopped 时返回 errGatewayNotRunning，调用方据此返回软失败给前端。
 //
 // 会话可能覆盖供应商的场景（chat turn）用 IssueTokenFor 显式传 effective key。
-func (g *Gateway) IssueToken(ctx context.Context, backend *agent_backend_entity.AgentBackend, ttl time.Duration) (string, error) {
+func (g *Gateway) IssueToken(ctx context.Context, backend *engine_profile_entity.Backend, ttl time.Duration) (string, error) {
 	var key, modelKey string
 	if backend != nil {
 		key = backend.LLMProviderKey
@@ -358,7 +358,7 @@ func (g *Gateway) IssueToken(ctx context.Context, backend *agent_backend_entity.
 // （会话 provider_key/model_key > agent 绑定），于是「会话换了 target」不必换 backend、
 // 也不必污染 agent 绑定就能改上游。providerKey 为空 = CLI 登录态（只供 hook inbox）。
 func (g *Gateway) IssueTokenFor(
-	_ context.Context, backend *agent_backend_entity.AgentBackend, providerKey, modelKey string, ttl time.Duration,
+	_ context.Context, backend *engine_profile_entity.Backend, providerKey, modelKey string, ttl time.Duration,
 ) (string, error) {
 	g.mu.RLock()
 	running := g.state == stateRunning

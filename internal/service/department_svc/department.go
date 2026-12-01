@@ -9,9 +9,9 @@ import (
 	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/cago-frame/cago/pkg/i18n"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -49,7 +49,7 @@ type DepartmentSvc interface {
 	ResolveEngineWithInherited(ctx context.Context, refs dispatch.MemberRefs[int64]) (effective, inherited *EffectiveEngine, err error)
 	// EffectiveEngines 一批成员各自生效的引擎配置（与 ResolveEngine 同一条规则），按成员 id
 	// 索引；无处可用的成员不在结果里。读取次数与成员数无关。
-	EffectiveEngines(ctx context.Context, agents []*agent_entity.Agent) (map[int64]*agent_backend_entity.EngineProfile, error)
+	EffectiveEngines(ctx context.Context, agents []*agent_entity.Agent) (map[int64]*engine_profile_entity.EngineProfile, error)
 }
 
 type departmentSvc struct {

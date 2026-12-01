@@ -22,7 +22,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/enginesnapshot"
 	"github.com/agentre-hub/agentre/internal/daemon/leases"
 	"github.com/agentre-hub/agentre/internal/daemon/syncgate"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
@@ -65,14 +65,14 @@ func (h *RuntimeHandlers) accountRefusal() error {
 
 // engineProfileCarriesSettings 报这份引擎配置是**完整配置**还是「空壳」，只看有没有名称。
 //
-// 完整配置一定有名称：它必经 AgentBackend.Check，空名称在那里就报 InvalidParameter。所以
+// 完整配置一定有名称：它必经 Backend.Check，空名称在那里就报 InvalidParameter。所以
 // 设置全是默认值的完整配置不会被当成空壳。反过来不能看设置：会话级的思考力度是 run 的参数，
 // Run 在这之前已经把它写到 be 上，控制台与 agrctl 续聊都会带它；拿「有一格设置」当完整配置，
 // 这类续聊就会绕过钉住的配置、按默认沙盒跑。没有名称却夹带了设置的也是空壳，夹带的一律不用
 // （见 applyTurnEngineProfile）。
 //
 // 也不看调用方身份、连接类型或附带租约：桌面端直连与账号侧派发可能来自同一条连接。
-func engineProfileCarriesSettings(be *agent_backend_entity.AgentBackend) bool {
+func engineProfileCarriesSettings(be *engine_profile_entity.Backend) bool {
 	return be != nil && strings.TrimSpace(be.Name) != ""
 }
 
@@ -87,7 +87,7 @@ func (h *RuntimeHandlers) resolveTurnEngineProfile(
 	ctx context.Context,
 	peer devicefp.Initiator,
 	conversationID string,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 	requestSyncID string,
 	cached turnEngineProfile,
 	hasCached bool,
@@ -261,7 +261,7 @@ func logEngineProfileRefusal(ctx context.Context, conversationID, syncID, reason
 
 // applyTurnEngineProfile 把解出的账号配置整份盖到这一轮的后端副本上。只改**本轮**
 // 的副本(be 是 Run 里的局部变量),请求里的那份不动。
-func applyTurnEngineProfile(be *agent_backend_entity.AgentBackend, eng turnEngineProfile) {
+func applyTurnEngineProfile(be *engine_profile_entity.Backend, eng turnEngineProfile) {
 	if be == nil || !eng.overlay {
 		return
 	}

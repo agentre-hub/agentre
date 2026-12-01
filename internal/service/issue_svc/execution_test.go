@@ -11,11 +11,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo/mock_issue_repo"
 	"github.com/agentre-hub/agentre/internal/service/issue_svc"
@@ -38,7 +38,7 @@ type execFixture struct {
 	ctx      context.Context
 	issues   *mock_issue_repo.MockIssueRepo
 	links    *mock_issue_repo.MockIssueLabelRepo
-	profiles *mock_agent_backend_repo.MockEngineProfileRepo
+	profiles *mock_engine_profile_repo.MockEngineProfileRepo
 	devices  *fakeDevices
 	svc      issue_svc.IssueSvc
 }
@@ -51,19 +51,19 @@ func setupExecution(t *testing.T) *execFixture {
 		ctx:      context.Background(),
 		issues:   mock_issue_repo.NewMockIssueRepo(ctrl),
 		links:    mock_issue_repo.NewMockIssueLabelRepo(ctrl),
-		profiles: mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl),
+		profiles: mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl),
 		devices:  &fakeDevices{known: map[devicefp.Carrier]bool{"sha256:laptop": true}},
 	}
 	issue_repo.RegisterIssue(f.issues)
 	issue_repo.RegisterLabel(mock_issue_repo.NewMockLabelRepo(ctrl))
 	issue_repo.RegisterIssueLabel(f.links)
-	agent_backend_repo.RegisterEngineProfile(f.profiles)
+	engine_profile_repo.RegisterEngineProfile(f.profiles)
 	f.svc = issue_svc.New(issue_svc.WithDevices(f.devices))
 	return f
 }
 
-func activeProfile(id int64) *agent_backend_entity.EngineProfile {
-	return &agent_backend_entity.EngineProfile{ID: id, Status: consts.ACTIVE}
+func activeProfile(id int64) *engine_profile_entity.EngineProfile {
+	return &engine_profile_entity.EngineProfile{ID: id, Status: consts.ACTIVE}
 }
 
 // Given 任务表单选了一份活的引擎配置与一台参与派发的设备
@@ -111,7 +111,7 @@ func TestIssueSvcCreate_WithoutEngineProfileOrDevice_SkipsLookups(t *testing.T) 
 
 // Given 选的引擎配置不存在或已删除 When 建任务 Then 报 EngineProfileNotFound，什么都不写。
 func TestIssueSvcCreate_UnknownEngineProfile_Rejected(t *testing.T) {
-	for name, found := range map[string]*agent_backend_entity.EngineProfile{
+	for name, found := range map[string]*engine_profile_entity.EngineProfile{
 		"不存在": nil,
 		"已删除": {ID: 21, Status: consts.DELETE},
 	} {

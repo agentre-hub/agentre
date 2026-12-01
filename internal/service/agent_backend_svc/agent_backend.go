@@ -14,7 +14,7 @@ import (
 	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/cago-frame/cago/pkg/i18n"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -110,7 +110,7 @@ func RegisterGateway(g httpgateway.TokenIssuer) {
 }
 
 // TestDevicePicker 给出一份引擎配置(可以是草稿)的「测试连接」在哪台设备上跑:空即本机。
-type TestDevicePicker func(ctx context.Context, profile *agent_backend_entity.EngineProfile) (devicefp.Carrier, error)
+type TestDevicePicker func(ctx context.Context, profile *engine_profile_entity.EngineProfile) (devicefp.Carrier, error)
 
 // RegisterTestDevicePicker 由 bootstrap 接上派发服务(本包不 import dispatch_svc)。
 func RegisterTestDevicePicker(p TestDevicePicker) {
@@ -137,7 +137,7 @@ func (s *agentBackendSvc) test(ctx context.Context, req *TestBackendRequest, tra
 	// 规格「引擎配置」:测试在一台能运行它的设备上执行 —— 本机优先,本机不能运行时用派发
 	// 规则选出的第一台。草稿点名了设备就照办。分级路由要带上:它用到的供应商也要判。
 	if strings.TrimSpace(req.DeviceID) == "" && s.testDevice != nil {
-		fp, err := s.testDevice(ctx, &agent_backend_entity.EngineProfile{
+		fp, err := s.testDevice(ctx, &engine_profile_entity.EngineProfile{
 			Type: entity.Type, Name: entity.Name, LLMProviderKey: entity.LLMProviderKey,
 			LLMModelKey: entity.LLMModelKey, ModelRoutes: entity.ModelRoutes, Status: consts.ACTIVE,
 		})
@@ -151,7 +151,7 @@ func (s *agentBackendSvc) test(ctx context.Context, req *TestBackendRequest, tra
 
 // testResolved 测试一个已经拼好的执行视图（保存的后端 / 引擎配置，叠上草稿）。
 func (s *agentBackendSvc) testResolved(
-	ctx context.Context, req *TestBackendRequest, entity *agent_backend_entity.AgentBackend,
+	ctx context.Context, req *TestBackendRequest, entity *engine_profile_entity.Backend,
 	transientToken string, requireOpenClaw bool,
 ) (*TestBackendResponse, error) {
 	if requireOpenClaw && !entity.IsOpenClaw() {
@@ -223,7 +223,7 @@ func (s *agentBackendSvc) testResolved(
 	// 未注册的 backend type 返回 AgentBackendInvalidType。
 	prober := s.prober
 	if prober == nil {
-		prober = proberFor(agent_backend_entity.BackendType(entity.Type))
+		prober = proberFor(engine_profile_entity.BackendType(entity.Type))
 	}
 	if prober == nil {
 		return nil, i18n.NewError(ctx, code.AgentBackendInvalidType)
@@ -298,7 +298,7 @@ type openClawProbeFunc func(
 func (s *agentBackendSvc) testOpenClaw(
 	ctx context.Context,
 	req *TestBackendRequest,
-	backend *agent_backend_entity.AgentBackend,
+	backend *engine_profile_entity.Backend,
 	transientToken string,
 ) (*TestBackendResponse, error) {
 	store := s.secretStore()
@@ -344,7 +344,7 @@ func (s *agentBackendSvc) testOpenClaw(
 	})
 	latency := time.Since(start).Milliseconds()
 	// 设备情况报「上次连接是否成功」(spec 2026-11-25「上报的内容」):真连出去了才记。
-	devicefacts.DefaultConnections().Record(string(agent_backend_entity.TypeOpenClaw), backend.OpenClawGatewayURL, err == nil)
+	devicefacts.DefaultConnections().Record(string(engine_profile_entity.TypeOpenClaw), backend.OpenClawGatewayURL, err == nil)
 	if err != nil {
 		// Gateway 客户端自己已经抹过一遍;这里再抹一次,让「凭据不出现在任何应答里」
 		// 不依赖每一个产出方都自觉 —— 这条结果也会经设备操作发给控制台。
@@ -380,7 +380,7 @@ func (s *agentBackendSvc) testOpenClaw(
 // openClawDraftIssue 把 OpenClaw 草稿的配置错误翻成结构化 Code。entity.Check 对所有
 // 这些情况一律返回 code.InvalidParameter,前端只能拿到后端 i18n 的中文「参数错误」:
 // 既分不清是 URL 还是名称有问题,还把中文糊进英文 UI。返回 nil 表示草稿本身没问题。
-func openClawDraftIssue(backend *agent_backend_entity.AgentBackend) *TestBackendResponse {
+func openClawDraftIssue(backend *engine_profile_entity.Backend) *TestBackendResponse {
 	if backend == nil {
 		return nil
 	}
@@ -390,17 +390,17 @@ func openClawDraftIssue(backend *agent_backend_entity.AgentBackend) *TestBackend
 	if strings.TrimSpace(backend.Name) == "" {
 		return issue("OPENCLAW_NAME_REQUIRED")
 	}
-	if _, err := agent_backend_entity.NormalizeOpenClawGatewayURL(backend.OpenClawGatewayURL); err != nil {
+	if _, err := engine_profile_entity.NormalizeOpenClawGatewayURL(backend.OpenClawGatewayURL); err != nil {
 		return issue(backendcred.OpenClawURLCode(err))
 	}
-	if strings.TrimSpace(backend.OpenClawSessionMode) != agent_backend_entity.OpenClawSessionPerAgentRESession {
+	if strings.TrimSpace(backend.OpenClawSessionMode) != engine_profile_entity.OpenClawSessionPerAgentRESession {
 		return issue("OPENCLAW_SESSION_MODE_INVALID")
 	}
 	return nil
 }
 
 // OpenClawGatewayURLError keeps NormalizeOpenClawGatewayURL's specific rejection
-// reason (agent_backend_entity.ErrOpenClawGatewayURL*) instead of Create/Update
+// reason (engine_profile_entity.ErrOpenClawGatewayURL*) instead of Create/Update
 // collapsing it into code.InvalidParameter's generic "参数错误". The text stays the
 // entity's reason only: this service also answers the GUI (Wails bindings), so naming
 // the agrctl --config field is the ctl boundary's job (ctl_svc engineWriter), which
@@ -453,14 +453,14 @@ func (s *agentBackendSvc) unregisterProbe(id string) {
 }
 
 // resolveBackendForTest 从草稿拼一个临时的执行视图。
-func (s *agentBackendSvc) resolveBackendForTest(_ context.Context, req *TestBackendRequest) (*agent_backend_entity.AgentBackend, error) {
+func (s *agentBackendSvc) resolveBackendForTest(_ context.Context, req *TestBackendRequest) (*engine_profile_entity.Backend, error) {
 	return applyTestDraft(nil, req)
 }
 
 // applyTestDraft 把草稿叠在保存的设置上（saved 为 nil 即全新草稿），不改 saved 本身。
-func applyTestDraft(saved *agent_backend_entity.AgentBackend, req *TestBackendRequest) (*agent_backend_entity.AgentBackend, error) {
-	out := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+func applyTestDraft(saved *engine_profile_entity.Backend, req *TestBackendRequest) (*engine_profile_entity.Backend, error) {
+	out := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			Status: consts.ACTIVE,
 		},
 	}
@@ -506,14 +506,14 @@ func applyTestDraft(saved *agent_backend_entity.AgentBackend, req *TestBackendRe
 	}
 	if out.IsOpenClaw() {
 		if out.OpenClawSessionMode == "" {
-			out.OpenClawSessionMode = agent_backend_entity.OpenClawSessionPerAgentRESession
+			out.OpenClawSessionMode = engine_profile_entity.OpenClawSessionPerAgentRESession
 		}
-		if normalized, err := agent_backend_entity.NormalizeOpenClawGatewayURL(out.OpenClawGatewayURL); err == nil {
+		if normalized, err := engine_profile_entity.NormalizeOpenClawGatewayURL(out.OpenClawGatewayURL); err == nil {
 			out.OpenClawGatewayURL = normalized
 		}
 	}
 	if out.IsHermes() {
-		if normalized, err := agent_backend_entity.NormalizeHermesURL(out.HermesURL); err == nil {
+		if normalized, err := engine_profile_entity.NormalizeHermesURL(out.HermesURL); err == nil {
 			out.HermesURL = normalized
 		}
 	}
@@ -522,19 +522,19 @@ func applyTestDraft(saved *agent_backend_entity.AgentBackend, req *TestBackendRe
 
 // normalizeTypeSettings 规范化类型专属的地址（OpenClaw Gateway / Hermes serve）并补齐
 // OpenClaw 会话模式默认值。引擎配置的新建 / 更新只改设置本身，因此收的是配置。
-func normalizeTypeSettings(ctx context.Context, p *agent_backend_entity.EngineProfile) error {
+func normalizeTypeSettings(ctx context.Context, p *engine_profile_entity.EngineProfile) error {
 	if p.IsOpenClaw() {
-		normalized, err := agent_backend_entity.NormalizeOpenClawGatewayURL(p.OpenClawGatewayURL)
+		normalized, err := engine_profile_entity.NormalizeOpenClawGatewayURL(p.OpenClawGatewayURL)
 		if err != nil {
 			return wrapOpenClawGatewayURLErr(err)
 		}
 		p.OpenClawGatewayURL = normalized
 		if p.OpenClawSessionMode == "" {
-			p.OpenClawSessionMode = agent_backend_entity.OpenClawSessionPerAgentRESession
+			p.OpenClawSessionMode = engine_profile_entity.OpenClawSessionPerAgentRESession
 		}
 	}
 	if p.IsHermes() {
-		normalized, err := agent_backend_entity.NormalizeHermesURL(p.HermesURL)
+		normalized, err := engine_profile_entity.NormalizeHermesURL(p.HermesURL)
 		if err != nil {
 			return i18n.NewError(ctx, code.InvalidParameter)
 		}
@@ -547,7 +547,7 @@ func normalizeTypeSettings(ctx context.Context, p *agent_backend_entity.EnginePr
 //   - builtin 必须有 provider（entity.Check 已强制 LLMProviderKey 非空）。
 //   - claudecode / codex 在 LLMProviderKey == "" 时表示走 CLI 自身登录，跳过 FindByKey。
 //   - LLMProviderKey != "" 时要求严格匹配 BackendKind 的 provider 类型集合。
-func (s *agentBackendSvc) resolveProviderForSave(ctx context.Context, b *agent_backend_entity.AgentBackend) (*llm_provider_entity.LLMProvider, error) {
+func (s *agentBackendSvc) resolveProviderForSave(ctx context.Context, b *engine_profile_entity.Backend) (*llm_provider_entity.LLMProvider, error) {
 	if b.LLMProviderKey == "" {
 		return nil, nil
 	}
@@ -569,7 +569,7 @@ func (s *agentBackendSvc) requireActiveProvider(ctx context.Context, key string)
 	return p, nil
 }
 
-func (s *agentBackendSvc) requireMatchingProvider(ctx context.Context, b *agent_backend_entity.AgentBackend) (*llm_provider_entity.LLMProvider, error) {
+func (s *agentBackendSvc) requireMatchingProvider(ctx context.Context, b *engine_profile_entity.Backend) (*llm_provider_entity.LLMProvider, error) {
 	p, err := s.requireActiveProvider(ctx, b.LLMProviderKey)
 	if err != nil {
 		return nil, err
@@ -661,8 +661,8 @@ func enabledDefaultModel(p *llm_provider_entity.LLMProvider, model modelLookup) 
 	return m
 }
 
-func (s *agentBackendSvc) validateRouteProviders(ctx context.Context, b *agent_backend_entity.AgentBackend) error {
-	routes, err := agent_backend_entity.ParseModelRoutes(b.ModelRoutes)
+func (s *agentBackendSvc) validateRouteProviders(ctx context.Context, b *engine_profile_entity.Backend) error {
+	routes, err := engine_profile_entity.ParseModelRoutes(b.ModelRoutes)
 	if err != nil {
 		return i18n.NewError(ctx, code.AgentBackendUnknownAlias)
 	}
@@ -701,7 +701,7 @@ type backendItemLookup struct {
 }
 
 // toItem 把单个 entity + 关联 provider（可能为 nil）打平成前端 DTO，模型与设备逐次查。
-func (s *agentBackendSvc) toItem(ctx context.Context, b *agent_backend_entity.AgentBackend, p *llm_provider_entity.LLMProvider) *BackendItem {
+func (s *agentBackendSvc) toItem(ctx context.Context, b *engine_profile_entity.Backend, p *llm_provider_entity.LLMProvider) *BackendItem {
 	return s.buildItem(b, p, backendItemLookup{
 		model: repoModelLookup(ctx),
 		device: func(fingerprint devicefp.Carrier) *remote_device_svc.DeviceView {
@@ -719,7 +719,7 @@ func (s *agentBackendSvc) toItem(ctx context.Context, b *agent_backend_entity.Ag
 // 一次并按指纹建索引。两者都是展示口径的尽力而为——与逐行解析一致，查询失败只让
 // 模型 ID / 设备名留空，不让整张列表报错。
 func prefetchItemLookup(
-	ctx context.Context, rows []*agent_backend_entity.AgentBackend, providers map[string]*llm_provider_entity.LLMProvider,
+	ctx context.Context, rows []*engine_profile_entity.Backend, providers map[string]*llm_provider_entity.LLMProvider,
 ) backendItemLookup {
 	modelKeySet := make(map[string]struct{}, len(rows))
 	needDevices := false
@@ -759,7 +759,7 @@ func prefetchItemLookup(
 
 // buildItem 把 entity + 关联 provider（可能为 nil）打平成前端 DTO；模型 ID 与设备
 // 信息（DeviceName / Online）经 lookup 解析。
-func (s *agentBackendSvc) buildItem(b *agent_backend_entity.AgentBackend, p *llm_provider_entity.LLMProvider, lookup backendItemLookup) *BackendItem {
+func (s *agentBackendSvc) buildItem(b *engine_profile_entity.Backend, p *llm_provider_entity.LLMProvider, lookup backendItemLookup) *BackendItem {
 	item := &BackendItem{
 		ID:                    b.ID,
 		SyncID:                b.SyncID,
@@ -816,20 +816,20 @@ func marshalRouteTargets(routes map[string]RouteTarget) (string, error) {
 	if len(routes) == 0 {
 		return "{}", nil
 	}
-	entity := make(map[string]agent_backend_entity.ModelRouteTarget, len(routes))
+	entity := make(map[string]engine_profile_entity.ModelRouteTarget, len(routes))
 	for k, v := range routes {
-		entity[k] = agent_backend_entity.ModelRouteTarget{
+		entity[k] = engine_profile_entity.ModelRouteTarget{
 			ProviderKey: v.ProviderKey,
 			ModelKey:    v.ModelKey,
 		}
 	}
-	return agent_backend_entity.MarshalModelRoutes(entity)
+	return engine_profile_entity.MarshalModelRoutes(entity)
 }
 
 // routeTargetsFromEntity 把 entity 的持久化字符串解析回服务层类型化 RouteTarget。
 // 解析失败返回空 map（展示侧容忍脏数据）。
 func routeTargetsFromEntity(s string) map[string]RouteTarget {
-	routes, err := agent_backend_entity.ParseModelRoutes(s)
+	routes, err := engine_profile_entity.ParseModelRoutes(s)
 	if err != nil {
 		return map[string]RouteTarget{}
 	}
@@ -842,7 +842,7 @@ func routeTargetsFromEntity(s string) map[string]RouteTarget {
 
 // effectiveModelKey 返回展示口径要解析的 model_key：fixed-model 取指定模型，否则取
 // Provider 当前默认模型；Provider 未启用或没有可解析的目标时为空串。
-func effectiveModelKey(b *agent_backend_entity.AgentBackend, p *llm_provider_entity.LLMProvider) string {
+func effectiveModelKey(b *engine_profile_entity.Backend, p *llm_provider_entity.LLMProvider) string {
 	if b == nil || p == nil || !p.IsEnabled() {
 		return ""
 	}
@@ -857,7 +857,7 @@ func effectiveModelKey(b *agent_backend_entity.AgentBackend, p *llm_provider_ent
 
 // effectiveModelName 返回后端解析出的实际模型展示名（展示口径，没填展示名回落 ModelID）：
 // fixed-model 取指定模型且要求属于该 Provider，否则取 Provider 当前默认模型。不透出凭证。
-func effectiveModelName(b *agent_backend_entity.AgentBackend, p *llm_provider_entity.LLMProvider, model modelLookup) string {
+func effectiveModelName(b *engine_profile_entity.Backend, p *llm_provider_entity.LLMProvider, model modelLookup) string {
 	if b == nil || p == nil || !p.IsEnabled() {
 		return ""
 	}
@@ -874,7 +874,7 @@ func effectiveModelName(b *agent_backend_entity.AgentBackend, p *llm_provider_en
 
 // localProviderProblem 用派发的同一条规则判本机能不能用这份配置会用到的每一家供应商,用途是
 // 测试(停用的照样能测);能用时返回空串。读不出本机指纹时不判,与供应商自己的测试连接相同。
-func localProviderProblem(ctx context.Context, b *agent_backend_entity.AgentBackend) (string, error) {
+func localProviderProblem(ctx context.Context, b *engine_profile_entity.Backend) (string, error) {
 	keys := dispatch.EngineFrom(b.SyncID, syncwire.EngineProfilePayload{
 		Type: b.Type, Name: b.Name, ProviderKey: b.LLMProviderKey, Config: b.Config(),
 	}).ProviderKeys

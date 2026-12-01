@@ -3,10 +3,10 @@ package department_svc
 import (
 	"context"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 )
 
 //go:generate mockgen -source deps.go -destination mock_deps/mock_deps.go -package mock_deps
@@ -24,14 +24,14 @@ type AgentPort interface {
 	Delete(ctx context.Context, id int64) error
 }
 
-// EngineProfilePort is department_svc's narrow view of agent_backend_repo.EngineProfileRepo
+// EngineProfilePort is department_svc's narrow view of engine_profile_repo.EngineProfileRepo
 // (ISP): the lookups the department engine chain needs (spec 2026-11-25 决策 3), plus the
 // active listing LoadOrg resolves every member's effective profile against in one read.
-// agent_backend_repo.EngineProfile() satisfies it structurally.
+// engine_profile_repo.EngineProfile() satisfies it structurally.
 type EngineProfilePort interface {
-	Find(ctx context.Context, id int64) (*agent_backend_entity.EngineProfile, error)
-	FindAccountDefault(ctx context.Context) (*agent_backend_entity.EngineProfile, error)
-	List(ctx context.Context) ([]*agent_backend_entity.EngineProfile, error)
+	Find(ctx context.Context, id int64) (*engine_profile_entity.EngineProfile, error)
+	FindAccountDefault(ctx context.Context) (*engine_profile_entity.EngineProfile, error)
+	List(ctx context.Context) ([]*engine_profile_entity.EngineProfile, error)
 }
 
 // agentRepoDelegate / engineProfileRepoDelegate 生产实现:懒解析对应的仓储单例,兼容
@@ -65,14 +65,14 @@ func (agentRepoDelegate) Delete(ctx context.Context, id int64) error {
 
 type engineProfileRepoDelegate struct{}
 
-func (engineProfileRepoDelegate) Find(ctx context.Context, id int64) (*agent_backend_entity.EngineProfile, error) {
-	return agent_backend_repo.EngineProfile().Find(ctx, id)
+func (engineProfileRepoDelegate) Find(ctx context.Context, id int64) (*engine_profile_entity.EngineProfile, error) {
+	return engine_profile_repo.EngineProfile().Find(ctx, id)
 }
 
-func (engineProfileRepoDelegate) FindAccountDefault(ctx context.Context) (*agent_backend_entity.EngineProfile, error) {
-	return agent_backend_repo.EngineProfile().FindAccountDefault(ctx)
+func (engineProfileRepoDelegate) FindAccountDefault(ctx context.Context) (*engine_profile_entity.EngineProfile, error) {
+	return engine_profile_repo.EngineProfile().FindAccountDefault(ctx)
 }
 
-func (engineProfileRepoDelegate) List(ctx context.Context) ([]*agent_backend_entity.EngineProfile, error) {
-	return agent_backend_repo.EngineProfile().List(ctx)
+func (engineProfileRepoDelegate) List(ctx context.Context) ([]*engine_profile_entity.EngineProfile, error) {
+	return engine_profile_repo.EngineProfile().List(ctx)
 }

@@ -13,8 +13,8 @@ import (
 	context "context"
 	reflect "reflect"
 
-	agent_backend_entity "github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	agent_entity "github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	engine_profile_entity "github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	agentskill "github.com/agentre-hub/agentre/internal/pkg/agentskill"
 	skill_svc "github.com/agentre-hub/agentre/internal/service/skill_svc"
 	gomock "go.uber.org/mock/gomock"
@@ -84,10 +84,10 @@ func (m *MockEngineLookup) EXPECT() *MockEngineLookupMockRecorder {
 }
 
 // Effective mocks base method.
-func (m *MockEngineLookup) Effective(ctx context.Context, agentID int64) (*agent_backend_entity.EngineProfile, error) {
+func (m *MockEngineLookup) Effective(ctx context.Context, agentID int64) (*engine_profile_entity.EngineProfile, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Effective", ctx, agentID)
-	ret0, _ := ret[0].(*agent_backend_entity.EngineProfile)
+	ret0, _ := ret[0].(*engine_profile_entity.EngineProfile)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

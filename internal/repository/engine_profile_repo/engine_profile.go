@@ -1,4 +1,4 @@
-package agent_backend_repo
+package engine_profile_repo
 
 import (
 	"context"
@@ -10,23 +10,23 @@ import (
 	"github.com/cago-frame/cago/pkg/consts"
 	"gorm.io/gorm"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
-//go:generate mockgen -source engine_profile.go -destination mock_agent_backend_repo/mock_engine_profile.go
+//go:generate mockgen -source engine_profile.go -destination mock_engine_profile_repo/mock_engine_profile.go
 
 // EngineProfileRepo 引擎配置仓储（spec 2026-11-25 决策 2）。
 type EngineProfileRepo interface {
-	Create(ctx context.Context, p *agent_backend_entity.EngineProfile) error
+	Create(ctx context.Context, p *engine_profile_entity.EngineProfile) error
 	// Update 整行回写配置，不碰账号默认标记（只由 SetAccountDefault 改）。
-	Update(ctx context.Context, p *agent_backend_entity.EngineProfile) error
+	Update(ctx context.Context, p *engine_profile_entity.EngineProfile) error
 	// Find 只看活配置：成员、部门与新会话只能选它们。
-	Find(ctx context.Context, id int64) (*agent_backend_entity.EngineProfile, error)
+	Find(ctx context.Context, id int64) (*engine_profile_entity.EngineProfile, error)
 	// FindAnyStatus 不看状态：已钉在被删配置上的会话按它最后的设置继续。
-	FindAnyStatus(ctx context.Context, id int64) (*agent_backend_entity.EngineProfile, error)
-	List(ctx context.Context) ([]*agent_backend_entity.EngineProfile, error)
+	FindAnyStatus(ctx context.Context, id int64) (*engine_profile_entity.EngineProfile, error)
+	List(ctx context.Context) ([]*engine_profile_entity.EngineProfile, error)
 	// FindAccountDefault 取账号默认那一份活配置；没有时为 nil。
-	FindAccountDefault(ctx context.Context) (*agent_backend_entity.EngineProfile, error)
+	FindAccountDefault(ctx context.Context) (*engine_profile_entity.EngineProfile, error)
 	// SetAccountDefault 把 id 设为唯一的账号默认：先清掉别的标记再写上它，同一事务；
 	// id 不是活配置时整体回滚。
 	SetAccountDefault(ctx context.Context, id int64) error
@@ -47,7 +47,7 @@ type engineProfileRepo struct{}
 // NewEngineProfile 构造默认 GORM 实现。
 func NewEngineProfile() EngineProfileRepo { return &engineProfileRepo{} }
 
-func (r *engineProfileRepo) Create(ctx context.Context, p *agent_backend_entity.EngineProfile) error {
+func (r *engineProfileRepo) Create(ctx context.Context, p *engine_profile_entity.EngineProfile) error {
 	p.EnsureSyncID()
 	if err := p.MarshalConfig(); err != nil {
 		return err
@@ -55,7 +55,7 @@ func (r *engineProfileRepo) Create(ctx context.Context, p *agent_backend_entity.
 	return db.Ctx(ctx).Create(p).Error
 }
 
-func (r *engineProfileRepo) Update(ctx context.Context, p *agent_backend_entity.EngineProfile) error {
+func (r *engineProfileRepo) Update(ctx context.Context, p *engine_profile_entity.EngineProfile) error {
 	p.EnsureSyncID()
 	if err := p.MarshalConfig(); err != nil {
 		return err
@@ -64,20 +64,20 @@ func (r *engineProfileRepo) Update(ctx context.Context, p *agent_backend_entity.
 	return db.Ctx(ctx).Omit("is_account_default").Save(p).Error
 }
 
-func (r *engineProfileRepo) Find(ctx context.Context, id int64) (*agent_backend_entity.EngineProfile, error) {
+func (r *engineProfileRepo) Find(ctx context.Context, id int64) (*engine_profile_entity.EngineProfile, error) {
 	return firstEngineProfile(db.Ctx(ctx).Where("id = ? AND status = ?", id, consts.ACTIVE))
 }
 
-func (r *engineProfileRepo) FindAnyStatus(ctx context.Context, id int64) (*agent_backend_entity.EngineProfile, error) {
+func (r *engineProfileRepo) FindAnyStatus(ctx context.Context, id int64) (*engine_profile_entity.EngineProfile, error) {
 	return firstEngineProfile(db.Ctx(ctx).Where("id = ?", id))
 }
 
-func (r *engineProfileRepo) FindAccountDefault(ctx context.Context) (*agent_backend_entity.EngineProfile, error) {
+func (r *engineProfileRepo) FindAccountDefault(ctx context.Context) (*engine_profile_entity.EngineProfile, error) {
 	return firstEngineProfile(db.Ctx(ctx).Where("is_account_default = ? AND status = ?", true, consts.ACTIVE))
 }
 
-func (r *engineProfileRepo) List(ctx context.Context) ([]*agent_backend_entity.EngineProfile, error) {
-	var rows []*agent_backend_entity.EngineProfile
+func (r *engineProfileRepo) List(ctx context.Context) ([]*engine_profile_entity.EngineProfile, error) {
+	var rows []*engine_profile_entity.EngineProfile
 	if err := db.Ctx(ctx).Where("status = ?", consts.ACTIVE).Order("id ASC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -92,12 +92,12 @@ func (r *engineProfileRepo) List(ctx context.Context) ([]*agent_backend_entity.E
 func (r *engineProfileRepo) SetAccountDefault(ctx context.Context, id int64) error {
 	return db.Ctx(ctx).Transaction(func(tx *gorm.DB) error {
 		// 先清后写：账号默认上有部分唯一索引，反过来会在两行同时带标记时撞索引。
-		if err := tx.Model(&agent_backend_entity.EngineProfile{}).
+		if err := tx.Model(&engine_profile_entity.EngineProfile{}).
 			Where("is_account_default = ? AND id <> ?", true, id).
 			Update("is_account_default", false).Error; err != nil {
 			return err
 		}
-		res := tx.Model(&agent_backend_entity.EngineProfile{}).
+		res := tx.Model(&engine_profile_entity.EngineProfile{}).
 			Where("id = ? AND status = ?", id, consts.ACTIVE).
 			Update("is_account_default", true)
 		if res.Error != nil {
@@ -111,7 +111,7 @@ func (r *engineProfileRepo) SetAccountDefault(ctx context.Context, id int64) err
 }
 
 func (r *engineProfileRepo) Delete(ctx context.Context, id int64) error {
-	return db.Ctx(ctx).Model(&agent_backend_entity.EngineProfile{}).
+	return db.Ctx(ctx).Model(&engine_profile_entity.EngineProfile{}).
 		Where("id = ?", id).
 		Updates(map[string]any{
 			"status":     consts.DELETE,
@@ -119,8 +119,8 @@ func (r *engineProfileRepo) Delete(ctx context.Context, id int64) error {
 		}).Error
 }
 
-func firstEngineProfile(q *gorm.DB) (*agent_backend_entity.EngineProfile, error) {
-	out := &agent_backend_entity.EngineProfile{}
+func firstEngineProfile(q *gorm.DB) (*engine_profile_entity.EngineProfile, error) {
+	out := &engine_profile_entity.EngineProfile{}
 	err := q.First(out).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil

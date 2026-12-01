@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentskill"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
 	"github.com/agentre-hub/agentre/internal/pkg/clienv"
@@ -15,7 +15,7 @@ import (
 // 指纹因此不随发现器的列举顺序波动)。没有发现器的运行时没有包。两个宿主的 Sources
 // 都接它。
 func DiscoverSkillPacks(ctx context.Context, runtime, cliPath string) ([]string, error) {
-	d, ok := agentskill.DiscovererFor(agent_backend_entity.BackendType(runtime))
+	d, ok := agentskill.DiscovererFor(engine_profile_entity.BackendType(runtime))
 	if !ok {
 		return nil, nil
 	}
@@ -56,7 +56,7 @@ func CredentialSlot(e Engine) string {
 	case runtimeOpenClaw:
 		return backendcred.OpenClawTokenAccount(e.SyncID)
 	case runtimeHermes:
-		base, err := agent_backend_entity.NormalizeHermesURL(e.HermesURL)
+		base, err := engine_profile_entity.NormalizeHermesURL(e.HermesURL)
 		if err != nil {
 			return ""
 		}

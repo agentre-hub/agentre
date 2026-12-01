@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	pkgimport "github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
@@ -23,7 +23,7 @@ func TestTranscriptScanRoundTripsThreeStateVerbatim(t *testing.T) {
 	started := time.Date(2026, 8, 1, 9, 0, 0, 0, time.UTC)
 	in := wire.ScanResult{Backends: []wire.BackendScan{
 		{Backend: "claudecode", Status: wire.StatusOK, Candidates: []pkgimport.Candidate{{
-			Backend: agent_backend_entity.TypeClaudeCode, ProviderSessionID: "s-1", Title: "标题",
+			Backend: engine_profile_entity.TypeClaudeCode, ProviderSessionID: "s-1", Title: "标题",
 			Cwd: "/tmp/x", StartedAt: started, EndedAt: started.Add(time.Hour), Turns: 7,
 			Origin: pkgimport.OriginTerminal, Locator: "loc-1",
 		}}},
@@ -115,7 +115,7 @@ func TestTranscriptTurnsRoundTripsEventsAndDiskTimes(t *testing.T) {
 // —— 远端导入同样要在导入前说清「思维链在磁盘上是空的」。
 func TestTranscriptMetaRoundTripsGaps(t *testing.T) {
 	in := wire.OpenResult{Meta: pkgimport.Meta{
-		Backend: agent_backend_entity.TypePiAgent, ProviderSessionID: "s-9", Title: "标题",
+		Backend: engine_profile_entity.TypePiAgent, ProviderSessionID: "s-9", Title: "标题",
 		Cwd: "/tmp/y", Model: "glm-5.3", Turns: 12, ToolCalls: 40, Compactions: 1,
 		Origin: pkgimport.OriginAgentre,
 		Gaps: []pkgimport.Gap{

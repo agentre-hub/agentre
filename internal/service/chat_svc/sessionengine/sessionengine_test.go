@@ -10,27 +10,27 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 type repos struct {
-	profiles *mock_agent_backend_repo.MockEngineProfileRepo
+	profiles *mock_engine_profile_repo.MockEngineProfileRepo
 }
 
 func setup(t *testing.T) repos {
 	t.Helper()
 	ctrl := gomock.NewController(t)
-	r := repos{profiles: mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)}
-	prevProfiles := agent_backend_repo.EngineProfile()
-	agent_backend_repo.RegisterEngineProfile(r.profiles)
-	t.Cleanup(func() { agent_backend_repo.RegisterEngineProfile(prevProfiles) })
+	r := repos{profiles: mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)}
+	prevProfiles := engine_profile_repo.EngineProfile()
+	engine_profile_repo.RegisterEngineProfile(r.profiles)
+	t.Cleanup(func() { engine_profile_repo.RegisterEngineProfile(prevProfiles) })
 	sessionengine.RegisterEffective(nil)
 	sessionengine.RegisterEffectiveBatch(nil)
 	t.Cleanup(func() {
@@ -43,9 +43,9 @@ func setup(t *testing.T) repos {
 const deviceD = devicefp.Carrier("sha256:device-d")
 
 // codexProfile 迁移时由「backend X」所在组落成的那份配置：模型、力度、权限都原样带过来。
-func codexProfile(status int) *agent_backend_entity.EngineProfile {
-	return &agent_backend_entity.EngineProfile{
-		ID: 31, Type: string(agent_backend_entity.TypeCodex), Name: "Codex",
+func codexProfile(status int) *engine_profile_entity.EngineProfile {
+	return &engine_profile_entity.EngineProfile{
+		ID: 31, Type: string(engine_profile_entity.TypeCodex), Name: "Codex",
 		LLMProviderKey: "prov-x", LLMModelKey: "model-x", ReasoningEffort: "high",
 		Sandbox: "workspace-write", Approval: "on-request", Status: status,
 	}
@@ -69,7 +69,7 @@ func TestPinned_GivenSessionPinnedOnDeviceD_ThenResumesOnDWithSameSettings(t *te
 	be, ok, err := sessionengine.Pinned(ctx, sess)
 	require.NoError(t, err)
 	require.True(t, ok)
-	assert.Equal(t, string(agent_backend_entity.TypeCodex), be.Type)
+	assert.Equal(t, string(engine_profile_entity.TypeCodex), be.Type)
 	assert.Equal(t, "prov-x", be.LLMProviderKey)
 	assert.Equal(t, "model-x", be.LLMModelKey)
 	assert.Equal(t, "high", be.ReasoningEffort)
@@ -109,7 +109,7 @@ func TestForSession_GivenUnpinnedSession_ThenMemberEffectiveEngine(t *testing.T)
 	require.NoError(t, err)
 	assert.Nil(t, be, "未接线 / 无生效配置 = nil")
 
-	sessionengine.RegisterEffective(func(_ context.Context, got *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+	sessionengine.RegisterEffective(func(_ context.Context, got *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 		assert.Same(t, a, got)
 		return codexProfile(consts.ACTIVE), nil
 	})
@@ -146,7 +146,7 @@ func TestPinned_GivenNoEngineProfile_ThenNotPinned(t *testing.T) {
 func TestForSession_GivenPinnedSession_ThenPinnedProfile(t *testing.T) {
 	r := setup(t)
 	ctx := context.Background()
-	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 		t.Fatal("已钉住的会话不该读成员生效的配置")
 		return nil, nil
 	})
@@ -162,14 +162,14 @@ func TestForSession_GivenPinnedSession_ThenPinnedProfile(t *testing.T) {
 func TestForSession_GivenUnpinnedSessionWithDeviceColumn_ThenEffective(t *testing.T) {
 	setup(t)
 	ctx := context.Background()
-	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 		return codexProfile(consts.ACTIVE), nil
 	})
 	be, err := sessionengine.ForSession(ctx, &chat_entity.Session{ID: 15, ExecDeviceFingerprint: deviceD}, &agent_entity.Agent{ID: 5})
 	require.NoError(t, err)
 	assert.Equal(t, int64(31), be.ID)
 
-	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 		return nil, assert.AnError
 	})
 	_, err = sessionengine.ForSession(ctx, &chat_entity.Session{ID: 15}, &agent_entity.Agent{ID: 5})
@@ -181,14 +181,14 @@ func TestEffectiveAll_GivenBatchRegistered_ThenSingleBatchCall(t *testing.T) {
 	setup(t)
 	ctx := context.Background()
 	agents := []*agent_entity.Agent{{ID: 1}, {ID: 2}, {ID: 3}}
-	want := map[int64]*agent_backend_entity.EngineProfile{1: codexProfile(consts.ACTIVE)}
+	want := map[int64]*engine_profile_entity.EngineProfile{1: codexProfile(consts.ACTIVE)}
 	calls := 0
-	sessionengine.RegisterEffectiveBatch(func(_ context.Context, got []*agent_entity.Agent) (map[int64]*agent_backend_entity.EngineProfile, error) {
+	sessionengine.RegisterEffectiveBatch(func(_ context.Context, got []*agent_entity.Agent) (map[int64]*engine_profile_entity.EngineProfile, error) {
 		calls++
 		assert.Equal(t, agents, got)
 		return want, nil
 	})
-	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 		t.Fatal("接了批量口时不该逐个解析")
 		return nil, nil
 	})
@@ -205,7 +205,7 @@ func TestEffectiveAll_GivenNoBatch_ThenLoopsEffectiveSkippingNil(t *testing.T) {
 	setup(t)
 	ctx := context.Background()
 	p := codexProfile(consts.ACTIVE)
-	sessionengine.RegisterEffective(func(_ context.Context, a *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+	sessionengine.RegisterEffective(func(_ context.Context, a *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 		if a.ID == 1 {
 			return p, nil
 		}
@@ -213,9 +213,9 @@ func TestEffectiveAll_GivenNoBatch_ThenLoopsEffectiveSkippingNil(t *testing.T) {
 	})
 	got, err := sessionengine.EffectiveAll(ctx, []*agent_entity.Agent{{ID: 1}, {ID: 2}, nil})
 	require.NoError(t, err)
-	assert.Equal(t, map[int64]*agent_backend_entity.EngineProfile{1: p}, got)
+	assert.Equal(t, map[int64]*engine_profile_entity.EngineProfile{1: p}, got)
 
-	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 		return nil, assert.AnError
 	})
 	_, err = sessionengine.EffectiveAll(ctx, []*agent_entity.Agent{{ID: 1}})

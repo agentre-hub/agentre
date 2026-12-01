@@ -51,7 +51,7 @@ There is no lint rule pinning this boundary — review new logging sites deliber
 // ✅ real usage, lifted from internal/service/chat_svc/stop.go
 logger.Ctx(ctx).Warn("chat_svc.Stop: local Pi abort failed",
     zap.Int64("sessionId", req.SessionID),
-    zap.String("backendType", string(agent_backend_entity.TypePiAgent)),
+    zap.String("backendType", string(engine_profile_entity.TypePiAgent)),
     zap.Error(abortErr))
 
 // ❌ concatenation — cannot be filtered or aggregated by sessionId

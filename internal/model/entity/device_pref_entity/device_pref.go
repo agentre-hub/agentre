@@ -13,7 +13,7 @@ import (
 	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/cago-frame/cago/pkg/i18n"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 
@@ -94,7 +94,7 @@ func (o *CLIPathOverride) Check(ctx context.Context) error {
 	if o == nil {
 		return i18n.NewError(ctx, code.InvalidParameter)
 	}
-	kind := agent_backend_entity.KindFor(agent_backend_entity.BackendType(strings.TrimSpace(o.RuntimeType)))
+	kind := engine_profile_entity.KindFor(engine_profile_entity.BackendType(strings.TrimSpace(o.RuntimeType)))
 	if kind == nil || !kind.AllowsCLIPath() {
 		return i18n.NewError(ctx, code.DeviceCLIRuntimeInvalid)
 	}

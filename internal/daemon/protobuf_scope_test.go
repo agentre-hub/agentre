@@ -15,7 +15,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/auth"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
@@ -284,7 +284,7 @@ func (r *steerRecordingRT) recorded() []string {
 // adopt it as the token's own to act on.
 func TestDaemonScope_GivenAChatTokenAttachedToAnotherInitiatorsSession_WhenItSteersWithoutNamingIt_ThenTheBackendNeverSeesIt(t *testing.T) {
 	rt := &steerRecordingRT{}
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 	rig := newScopeRig(t, nil).as(t, auth.KindPersonalToken, "chat")
 	foreign := convID(7)
 	seedSession(t, rig.ctx, rig.daemon.sessionStore, devicefp.Initiator(otherInitiator), foreign, "running")

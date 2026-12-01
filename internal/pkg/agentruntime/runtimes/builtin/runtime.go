@@ -19,7 +19,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentprovider"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -30,7 +30,7 @@ import (
 var defaultRuntime = New()
 
 func init() {
-	agentruntime.RegisterRuntime(agent_backend_entity.TypeBuiltin, defaultRuntime)
+	agentruntime.RegisterRuntime(engine_profile_entity.TypeBuiltin, defaultRuntime)
 }
 
 // builtinEffectiveModel 统一模型解析规则(builtin 版):#26 会话级模型覆盖已移除,

@@ -1,4 +1,4 @@
-package agent_backend_entity
+package engine_profile_entity
 
 import (
 	"encoding/json"
@@ -18,7 +18,7 @@ import (
 // 读回来那一格悄悄变成零值，而零值在这几个字段上都是有意义的合法取值
 // （空 sandbox = 走 CLI 默认），于是没有任何一处会报错。
 func TestMarshalConfig_RoundTripsEveryTypeExclusiveSetting(t *testing.T) {
-	original := &AgentBackend{
+	original := &Backend{
 		EngineProfile: EngineProfile{
 			ModelRoutes:           `{"OPUS":{"providerKey":"p-1","modelKey":"m-1"}}`,
 			Sandbox:               "workspace-write",
@@ -36,7 +36,7 @@ func TestMarshalConfig_RoundTripsEveryTypeExclusiveSetting(t *testing.T) {
 	}
 	require.NoError(t, original.MarshalConfig())
 
-	restored := &AgentBackend{
+	restored := &Backend{
 		EngineProfile: EngineProfile{
 			ConfigJSON: original.ConfigJSON,
 		},
@@ -61,7 +61,7 @@ func TestMarshalConfig_RoundTripsEveryTypeExclusiveSetting(t *testing.T) {
 // builtin 后端一个独占设置都没有。它必须落成 "{}" 而不是 "null" —— 列上带
 // NOT NULL DEFAULT '{}'，而 "null" 会让下一次 UnmarshalConfig 拿到一个 nil 配置。
 func TestMarshalConfig_GivenTypeThatOwnsNothing_WritesEmptyObject(t *testing.T) {
-	b := &AgentBackend{
+	b := &Backend{
 		EngineProfile: EngineProfile{
 			Type: string(TypeBuiltin),
 			Name: "内置",
@@ -76,7 +76,7 @@ func TestMarshalConfig_GivenTypeThatOwnsNothing_WritesEmptyObject(t *testing.T) 
 // 平白带一个 {"modelRoutes":{}}，而 Check 与同步载荷都把它当成「没配路由」。
 func TestMarshalConfig_GivenEmptyModelRoutes_OmitsTheKey(t *testing.T) {
 	for _, empty := range []string{"", "{}", "  "} {
-		b := &AgentBackend{
+		b := &Backend{
 			EngineProfile: EngineProfile{
 				ModelRoutes: empty,
 			},
@@ -93,7 +93,7 @@ func TestMarshalConfig_GivenEmptyModelRoutes_OmitsTheKey(t *testing.T) {
 // 拿到空串（列默认是 '{}'，但 GORM 的零值实体也会走到这里），当作空配置处理，
 // 不报错。
 func TestUnmarshalConfig_GivenBlankColumn_LeavesFieldsZeroed(t *testing.T) {
-	b := &AgentBackend{
+	b := &Backend{
 		EngineProfile: EngineProfile{
 			ConfigJSON: "",
 		},
@@ -107,7 +107,7 @@ func TestUnmarshalConfig_GivenBlankColumn_LeavesFieldsZeroed(t *testing.T) {
 // 是最坏的那一种：一条 openclaw 后端的网关地址会变成空串，而空网关地址在
 // openClawKind.ValidateExtra 之外的地方读起来只是「还没配」。
 func TestUnmarshalConfig_GivenMalformedJSON_ReturnsError(t *testing.T) {
-	b := &AgentBackend{
+	b := &Backend{
 		EngineProfile: EngineProfile{
 			ConfigJSON: `{"sandbox":`,
 		},
@@ -120,7 +120,7 @@ func TestUnmarshalConfig_GivenMalformedJSON_ReturnsError(t *testing.T) {
 func TestConfig_GivenHydratedRow_EqualsTheStoredColumnKeyForKey(t *testing.T) {
 	stored := `{"modelRoutes":{"OPUS":{"providerKey":"p-1","modelKey":"m-1"}},` +
 		`"defaultPermissionMode":"bypassPermissions","hermesUserId":"user-7"}`
-	b := &AgentBackend{
+	b := &Backend{
 		EngineProfile: EngineProfile{
 			ConfigJSON: stored,
 		},
@@ -135,7 +135,7 @@ func TestConfig_GivenHydratedRow_EqualsTheStoredColumnKeyForKey(t *testing.T) {
 // TestSetConfig_ReplacesEveryExclusiveSettingWholesale 下行的 config 是整体替换：
 // 本地原有、而新 config 里没有的键必须变空，不能沿用旧值。
 func TestSetConfig_ReplacesEveryExclusiveSettingWholesale(t *testing.T) {
-	b := &AgentBackend{
+	b := &Backend{
 		EngineProfile: EngineProfile{
 			ModelRoutes:  `{"OPUS":{"providerKey":"p-1","modelKey":"m-1"}}`,
 			Sandbox:      "read-only",

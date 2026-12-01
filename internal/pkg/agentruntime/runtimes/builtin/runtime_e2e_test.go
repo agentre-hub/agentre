@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
@@ -42,8 +42,8 @@ func TestRun_HappyPath_EmitsTextDelta(t *testing.T) {
 
 	r := New()
 	events, result, err := r.Run(ctx, agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				ID:             7,
 				Type:           "builtin",
 				LLMProviderKey: "key-11",
@@ -111,8 +111,8 @@ func TestRun_BatchesConsecutiveSteerConsumed(t *testing.T) {
 
 	r := New()
 	events, _, err := r.Run(ctx, agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				ID:             7,
 				Type:           "builtin",
 				LLMProviderKey: "key-11",
@@ -156,7 +156,7 @@ func TestRun_NilBackendOrProviderReturnsError(t *testing.T) {
 	require.Error(t, err)
 
 	_, _, err = r.Run(context.Background(), agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{},
+		Backend: &engine_profile_entity.Backend{},
 	})
 	require.Error(t, err)
 }
@@ -228,8 +228,8 @@ func TestRun_UsesProviderModel(t *testing.T) {
 
 	r := New()
 	events, result, err := r.Run(ctx, agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				ID:             7,
 				Type:           "builtin",
 				LLMProviderKey: "key-11",
@@ -288,8 +288,8 @@ func TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID(t *testing.T) {
 	defer cancel()
 
 	events, _, err := New().Run(ctx, agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				ID:             7,
 				Type:           "builtin",
 				LLMProviderKey: "key-11",

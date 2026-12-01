@@ -8,8 +8,8 @@ import (
 	"github.com/cago-frame/cago/pkg/i18n"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -89,7 +89,7 @@ func (s *dispatchSvc) EngineProfileAvailability(ctx context.Context, engineProfi
 	return s.evaluate(ctx, PlanRequest{EngineProfileID: engineProfileID}, syncwire.LeasePurposeTurn, nil, profile, nil)
 }
 
-func (s *dispatchSvc) TestDevice(ctx context.Context, profile *agent_backend_entity.EngineProfile) (devicefp.Carrier, error) {
+func (s *dispatchSvc) TestDevice(ctx context.Context, profile *engine_profile_entity.EngineProfile) (devicefp.Carrier, error) {
 	if profile == nil {
 		return "", i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -118,7 +118,7 @@ func (s *dispatchSvc) TestDevice(ctx context.Context, profile *agent_backend_ent
 // syncwire.LeasePurpose* 之一，决定停用的供应商算不算可用。
 func (s *dispatchSvc) evaluate(
 	ctx context.Context, req PlanRequest, purpose string, agent *agent_entity.Agent,
-	profile *agent_backend_entity.EngineProfile, project *project_entity.Project,
+	profile *engine_profile_entity.EngineProfile, project *project_entity.Project,
 ) (*Plan, error) {
 	self := s.self()
 	cands, err := s.candidates(ctx, self)
@@ -145,7 +145,7 @@ func (s *dispatchSvc) evaluate(
 }
 
 // engineFor 本会话换用的引擎配置（须是活的），否则成员生效的那份。
-func (s *dispatchSvc) engineFor(ctx context.Context, req PlanRequest) (*agent_backend_entity.EngineProfile, error) {
+func (s *dispatchSvc) engineFor(ctx context.Context, req PlanRequest) (*engine_profile_entity.EngineProfile, error) {
 	if req.EngineProfileID > 0 {
 		p, err := s.Engines.Profile(ctx, req.EngineProfileID)
 		if err != nil {
@@ -243,7 +243,7 @@ func (s *dispatchSvc) candidates(ctx context.Context, self devicefp.Carrier) ([]
 
 // input 拼出 dispatch.Input（项目路径另行填）。
 func (s *dispatchSvc) input(
-	ctx context.Context, req PlanRequest, agent *agent_entity.Agent, profile *agent_backend_entity.EngineProfile,
+	ctx context.Context, req PlanRequest, agent *agent_entity.Agent, profile *engine_profile_entity.EngineProfile,
 	project *project_entity.Project, self devicefp.Carrier, cands []*candidate,
 ) (dispatch.Input, EngineView, error) {
 	prefs, err := s.Prefs.Order(ctx)
@@ -328,7 +328,7 @@ func (s *dispatchSvc) projectPaths(ctx context.Context, project *project_entity.
 }
 
 func (s *dispatchSvc) view(
-	res dispatch.Result, req PlanRequest, engine EngineView, profile *agent_backend_entity.EngineProfile,
+	res dispatch.Result, req PlanRequest, engine EngineView, profile *engine_profile_entity.EngineProfile,
 	self devicefp.Carrier, cands []*candidate, paths map[devicefp.Carrier]string,
 ) *Plan {
 	byFP := make(map[string]*candidate, len(cands))

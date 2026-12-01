@@ -13,7 +13,7 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
@@ -87,7 +87,7 @@ func TestTranscriptSource_ScanOpenTurns(t *testing.T) {
 	ctx := context.Background()
 
 	Convey("Given 注册表里的 claude 读取器", t, func() {
-		src := transcriptimport.SourceFor(agent_backend_entity.TypeClaudeCode)
+		src := transcriptimport.SourceFor(engine_profile_entity.TypeClaudeCode)
 		So(src, ShouldNotBeNil)
 
 		Convey("When 扫描, Then 只出元信息候选", func() {
@@ -95,7 +95,7 @@ func TestTranscriptSource_ScanOpenTurns(t *testing.T) {
 			So(err, ShouldBeNil)
 			So(len(cands), ShouldEqual, 1)
 			c := cands[0]
-			So(c.Backend, ShouldEqual, agent_backend_entity.TypeClaudeCode)
+			So(c.Backend, ShouldEqual, engine_profile_entity.TypeClaudeCode)
 			So(c.ProviderSessionID, ShouldEqual, fixtureSessionID)
 			So(c.Cwd, ShouldEqual, "/tmp/fixture-garden")
 			So(c.Title, ShouldEqual, "请把花园的浇水计划整理成表格")
@@ -252,7 +252,7 @@ func TestTranscriptSource_SubagentFileMissing(t *testing.T) {
 	t.Setenv("AGENTRE_CLAUDE_PROJECTS_DIR", root)
 
 	Convey("Given 主文件在、subagents 目录不在", t, func() {
-		src := transcriptimport.SourceFor(agent_backend_entity.TypeClaudeCode)
+		src := transcriptimport.SourceFor(engine_profile_entity.TypeClaudeCode)
 		cands, err := src.Scan(context.Background(), transcriptimport.Filter{})
 		So(err, ShouldBeNil)
 		So(len(cands), ShouldEqual, 1)
@@ -358,7 +358,7 @@ func TestTranscriptScaffoldBaseline(t *testing.T) {
 	}
 	t.Setenv("AGENTRE_CLAUDE_PROJECTS_DIR", root)
 
-	src := transcriptimport.SourceFor(agent_backend_entity.TypeClaudeCode)
+	src := transcriptimport.SourceFor(engine_profile_entity.TypeClaudeCode)
 	if src == nil {
 		t.Fatal("claude 读取器没注册进来")
 	}

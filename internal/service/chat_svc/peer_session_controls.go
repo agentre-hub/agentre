@@ -19,8 +19,8 @@ import (
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -197,7 +197,7 @@ func resolvePeerProjectID(ctx context.Context, cwd string) (int64, error) {
 }
 
 // preflightPeerRemoteExecution 在对端续轮之前确认远端执行设备连得上;在本机跑的不用看。
-func (s *chatSvc) preflightPeerRemoteExecution(ctx context.Context, backend *agent_backend_entity.AgentBackend) error {
+func (s *chatSvc) preflightPeerRemoteExecution(ctx context.Context, backend *engine_profile_entity.Backend) error {
 	if !backendTargetsRemote(backend) {
 		return nil
 	}
@@ -297,7 +297,7 @@ func (s *chatSvc) pendingSessionWaiters(
 // 查询失败如实上报：降级成空快照等于告诉浏览器「没有待决策」，而远端 agent 正阻塞着等
 // 答复 —— 一条「看起来空闲、实际卡在审批」的会话比一次可见的加载失败糟得多。
 func (s *chatSvc) remotePendingSessionWaiters(
-	ctx context.Context, backend *agent_backend_entity.AgentBackend, sessionID int64,
+	ctx context.Context, backend *engine_profile_entity.Backend, sessionID int64,
 ) (wire.SessionPendingWaitersResult, error) {
 	deviceID, ok := localPairedDeviceID(ctx, backend.DeviceFingerprint)
 	if !ok {
@@ -322,8 +322,8 @@ func (s *chatSvc) remotePendingSessionWaiters(
 // localWaiterLister 解出本机 runtime 注册表里那一档的 waiter 读侧；没有读侧时回 nil。
 //
 // 没有审批协议的 backend 不实现 WaiterLister：R7 明写这一支回空列表而不是报错。
-func localWaiterLister(backend *agent_backend_entity.AgentBackend) agentruntime.WaiterLister {
-	runner := agentruntime.RuntimeFor(agent_backend_entity.BackendType(backend.Type))
+func localWaiterLister(backend *engine_profile_entity.Backend) agentruntime.WaiterLister {
+	runner := agentruntime.RuntimeFor(engine_profile_entity.BackendType(backend.Type))
 	if runner == nil {
 		return nil
 	}
@@ -339,7 +339,7 @@ func localWaiterLister(backend *agent_backend_entity.AgentBackend) agentruntime.
 // 没有它的待决策；这时只看本进程内存里登记的（查一张表，不联系任何设备），并不是说它在本机。
 func (s *chatSvc) peerSessionExecBackend(
 	ctx context.Context, session *chat_entity.Session,
-) (*agent_backend_entity.AgentBackend, error) {
+) (*engine_profile_entity.Backend, error) {
 	agent, err := agent_repo.Agent().Find(ctx, session.AgentID)
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
@@ -354,7 +354,7 @@ func (s *chatSvc) peerSessionExecBackend(
 	if profile == nil {
 		return nil, fmt.Errorf("%w: session %d has no agent backend", ErrPeerSessionMetadata, session.ID)
 	}
-	return agent_backend_entity.NewAgentBackend(profile, recordedRemoteDevice(session, s.ownFingerprint)), nil
+	return engine_profile_entity.NewBackend(profile, recordedRemoteDevice(session, s.ownFingerprint)), nil
 }
 
 func (s *chatSvc) AnswerPeerUserQuestion(ctx context.Context, params wire.SubmitAnswerParams) (PeerSessionControlResult, error) {

@@ -3,9 +3,9 @@ package dispatch_svc
 import (
 	"context"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
@@ -72,9 +72,9 @@ type Engines interface {
 	// Agent 取成员；不存在回 nil。
 	Agent(ctx context.Context, id int64) (*agent_entity.Agent, error)
 	// Effective 成员生效的引擎配置（成员 › 部门链 › 账号默认）；都没有回 nil。
-	Effective(ctx context.Context, agentID int64) (*agent_backend_entity.EngineProfile, error)
+	Effective(ctx context.Context, agentID int64) (*engine_profile_entity.EngineProfile, error)
 	// Profile 按 id 取一份引擎配置（不看状态）；不存在回 nil。
-	Profile(ctx context.Context, id int64) (*agent_backend_entity.EngineProfile, error)
+	Profile(ctx context.Context, id int64) (*engine_profile_entity.EngineProfile, error)
 }
 
 // Providers LLM 供应商。

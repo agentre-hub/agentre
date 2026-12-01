@@ -11,8 +11,8 @@ import (
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
@@ -32,7 +32,7 @@ import (
 // 存在 effective provider（prov 非 nil：会话 provider_key 覆盖 agent 绑定后解析出的
 // 那家，已过缺失/停用回退）时才该签，否则会把它自身的 CLI 登录态误打到本地网关
 // ——门控看 prov 而不是 be.LLMProviderKey，是登录态会话能双向切换供应商的前提。
-func shouldSignChatGateway(be *agent_backend_entity.AgentBackend, prov *llm_provider_entity.LLMProvider) bool {
+func shouldSignChatGateway(be *engine_profile_entity.Backend, prov *llm_provider_entity.LLMProvider) bool {
 	if be == nil || be.IsBuiltin() {
 		return false
 	}
@@ -48,7 +48,7 @@ func shouldSignChatGateway(be *agent_backend_entity.AgentBackend, prov *llm_prov
 // 网关 token 为 apiKey（子进程环境里没有真实 key，agentruntime.BuildPiAgentProviderEnv）。
 // 都是 spawn 时从网关派生的启动期参数，拿不到网关就没有任何路能打到所选供应商。
 // 「有 effective provider 就必须有可用网关」这条门控对它们一律成立。
-func gatewayRoutesLLM(be *agent_backend_entity.AgentBackend) bool {
+func gatewayRoutesLLM(be *engine_profile_entity.Backend) bool {
 	return be != nil && (be.IsClaudeCode() || be.IsCodex() || be.IsAntigravity() || be.IsPiAgent())
 }
 
@@ -78,7 +78,7 @@ func remoteProviderNotConfiguredError(ctx context.Context, providerKey string) e
 // SetTokenTarget 改既有 token 的路由目标而**不重签** —— 见上面那条不变量,重签等于
 // 让在跑的子进程手里那个立刻失效。空串 = CLI 自身登录态(token 只用于 hook inbox)。
 func (s *chatSvc) signChatTokenFor(
-	ctx context.Context, be *agent_backend_entity.AgentBackend, sessionID int64, providerKey, modelKey string,
+	ctx context.Context, be *engine_profile_entity.Backend, sessionID int64, providerKey, modelKey string,
 ) (string, string) {
 	if be == nil || s.gateway == nil {
 		return "", ""
@@ -145,7 +145,7 @@ func providerSessionNotFound(err error) bool {
 // AgentStatus 取值,「由消息文案区分其与真实错误」—— 而消息文案就是这个返回值(经
 // assistantMsg.ErrorText 持久化)。三句话必须互不相同:被打断(daemon 重启 / 会话在
 // 那台机器上已中断)、连不上了(重连彻底失败)、真的跑失败了(原样透出后端错误)。
-func (s *chatSvc) mapTurnError(ctx context.Context, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend, src error) error {
+func (s *chatSvc) mapTurnError(ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend, src error) error {
 	if src == nil {
 		return nil
 	}

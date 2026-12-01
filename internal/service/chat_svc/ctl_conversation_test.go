@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
@@ -79,16 +79,16 @@ func TestCtlConversation_LookupUnknownAndMalformed(t *testing.T) {
 // 覆盖值的校验以「这条会话(或新会话)下一轮落在哪一档后端」为准:不被支持的值报
 // CtlOverrideError 并列出可选值,不写库。
 func TestCtlConversation_CheckOverridesListsOptions(t *testing.T) {
-	expectBackend := func(m *chatMocks, typ agent_backend_entity.BackendType) {
+	expectBackend := func(m *chatMocks, typ engine_profile_entity.BackendType) {
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil).AnyTimes()
-		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
 			ID: 12, Type: string(typ), Status: consts.ACTIVE,
 		}, nil).AnyTimes()
 	}
 
 	t.Run("unknown effort lists the levels", func(t *testing.T) {
 		m := setupChatTest(t)
-		expectBackend(m, agent_backend_entity.TypeClaudeCode)
+		expectBackend(m, engine_profile_entity.TypeClaudeCode)
 		err := ctlConversations(t, m).CheckCtlOverrides(m.ctx, 7, 0, 0, chat_svc.CtlOverrides{Effort: "turbo"})
 		var oe *chat_svc.CtlOverrideError
 		require.True(t, errors.As(err, &oe), "want a CtlOverrideError, got %v", err)
@@ -99,8 +99,8 @@ func TestCtlConversation_CheckOverridesListsOptions(t *testing.T) {
 
 	t.Run("permission mode outside the backend's set lists that set", func(t *testing.T) {
 		m := setupChatTest(t)
-		expectBackend(m, agent_backend_entity.TypeClaudeCode)
-		restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, &recordingRunner{})
+		expectBackend(m, engine_profile_entity.TypeClaudeCode)
+		restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &recordingRunner{})
 		t.Cleanup(restore)
 		err := ctlConversations(t, m).CheckCtlOverrides(m.ctx, 7, 0, 0, chat_svc.CtlOverrides{PermissionMode: "yolo"})
 		var oe *chat_svc.CtlOverrideError
@@ -111,8 +111,8 @@ func TestCtlConversation_CheckOverridesListsOptions(t *testing.T) {
 
 	t.Run("an existing session is checked against its own backend", func(t *testing.T) {
 		m := setupChatTest(t)
-		expectBackend(m, agent_backend_entity.TypeClaudeCode)
-		restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, &recordingRunner{})
+		expectBackend(m, engine_profile_entity.TypeClaudeCode)
+		restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &recordingRunner{})
 		t.Cleanup(restore)
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(&chat_entity.Session{ID: 100, AgentID: 7, Status: consts.ACTIVE}, nil)
 		err := ctlConversations(t, m).CheckCtlOverrides(m.ctx, 0, 0, 100, chat_svc.CtlOverrides{PermissionMode: "plan", Effort: "high"})
@@ -122,8 +122,8 @@ func TestCtlConversation_CheckOverridesListsOptions(t *testing.T) {
 	t.Run("cli model on a provider-bound backend is rejected", func(t *testing.T) {
 		m := setupChatTest(t)
 		m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil).AnyTimes()
-		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
-			ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "pk", Status: consts.ACTIVE,
+		m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
+			ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), LLMProviderKey: "pk", Status: consts.ACTIVE,
 		}, nil).AnyTimes()
 		err := ctlConversations(t, m).CheckCtlOverrides(m.ctx, 7, 0, 0, chat_svc.CtlOverrides{CLIModel: "opus"})
 		var oe *chat_svc.CtlOverrideError

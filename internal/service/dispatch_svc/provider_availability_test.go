@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -131,7 +131,7 @@ func TestTestDevice_ProviderAvailability(t *testing.T) {
 				"pk-main": enabledProvider("pk-main", "Main"), "pk-haiku": enabledProvider("pk-haiku", "Haiku"),
 			}
 			tc.mutate(w)
-			got, err := w.svc(t).TestDevice(context.Background(), &agent_backend_entity.EngineProfile{
+			got, err := w.svc(t).TestDevice(context.Background(), &engine_profile_entity.EngineProfile{
 				Type: "claudecode", Name: "Claude", LLMProviderKey: "pk-main",
 				ModelRoutes: `{"HAIKU":{"providerKey":"pk-haiku"}}`,
 			})

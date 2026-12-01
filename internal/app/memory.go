@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
@@ -149,14 +149,14 @@ func memoryTier(caps capability.Capabilities, runtimeType string) string {
 // （成员 › 部门链 › 账号默认）的运行时能力 —— 执行位置由派发决定，记忆带多少只看用什么
 // 运行时，不再逐档看执行目标。
 type memoryEngineSource struct {
-	effective func(ctx context.Context, agentID int64) (*agent_backend_entity.EngineProfile, error)
+	effective func(ctx context.Context, agentID int64) (*engine_profile_entity.EngineProfile, error)
 	// caps 运行时类型的能力集；ok=false 表示本机没有这种运行时（不下结论）。
 	caps func(runtimeType string) (capability.Capabilities, bool)
 }
 
 func newMemoryEngineSource() *memoryEngineSource {
 	return &memoryEngineSource{
-		effective: func(ctx context.Context, agentID int64) (*agent_backend_entity.EngineProfile, error) {
+		effective: func(ctx context.Context, agentID int64) (*engine_profile_entity.EngineProfile, error) {
 			eff, err := agent_svc.Agent().EffectiveEngine(ctx, agentID)
 			if err != nil || eff == nil {
 				return nil, err
@@ -164,7 +164,7 @@ func newMemoryEngineSource() *memoryEngineSource {
 			return eff.Profile, nil
 		},
 		caps: func(runtimeType string) (capability.Capabilities, bool) {
-			r := agentruntime.RuntimeFor(agent_backend_entity.BackendType(runtimeType))
+			r := agentruntime.RuntimeFor(engine_profile_entity.BackendType(runtimeType))
 			if r == nil {
 				return capability.Capabilities{}, false
 			}

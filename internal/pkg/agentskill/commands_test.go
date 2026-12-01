@@ -7,8 +7,8 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 // stubCommandDiscoverer 记下入参并回一份固定的原生命令。
@@ -33,7 +33,7 @@ func (s *stubCommandDiscoverer) DiscoverCommands(
 // skills.commands RPC 对远端档(拿不到库,授权由调用方带上)、以及浏览器控制台经
 // 中继问同一个 RPC。三边各写一份合并就是三份会各自漂开的真相。
 func TestBuildCommands(t *testing.T) {
-	const bt = agent_backend_entity.TypeClaudeCode
+	const bt = engine_profile_entity.TypeClaudeCode
 
 	installed := []SkillPack{
 		{ID: "superpowers@official", Name: "superpowers", Description: "TDD 那一套",
@@ -102,7 +102,7 @@ func TestBuildCommands(t *testing.T) {
 
 	Convey("这个 backend 没有原生发现器时只出包里的命令,不是错误", t, func() {
 		got, err := BuildCommands(context.Background(), CommandsQuery{
-			BackendType: agent_backend_entity.BackendType("nonesuch"),
+			BackendType: engine_profile_entity.BackendType("nonesuch"),
 			Installed: []SkillPack{{
 				ID: "p@m", Name: "pack", Skills: []string{"one"},
 				Installed: true, GloballyEnabled: true,

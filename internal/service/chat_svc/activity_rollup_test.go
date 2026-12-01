@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/activityrollup"
@@ -35,13 +35,13 @@ func TestActivityRollup_CountsDesktopSessionsByDayAndDimensions(t *testing.T) {
 	}, nil)
 	// 引擎配置类型一次取齐。逐条会话回库查一次,一年的会话就是几百次往返 —— 而这份表在
 	// 一次上报里不会变。
-	deps.engine.EXPECT().List(ctx).Return([]*agent_backend_entity.EngineProfile{
-		{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)},
-		{ID: 12, Type: string(agent_backend_entity.TypeCodex)},
+	deps.engine.EXPECT().List(ctx).Return([]*engine_profile_entity.EngineProfile{
+		{ID: 11, Type: string(engine_profile_entity.TypeClaudeCode)},
+		{ID: 12, Type: string(engine_profile_entity.TypeCodex)},
 	}, nil)
 	// 还没钉住的会话按成员此刻生效的那份(成员自己引用的 11)算。
-	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{
-		ID: 11, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&engine_profile_entity.EngineProfile{
+		ID: 11, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 	}, nil)
 	deps.session.EXPECT().ListForRollup(ctx, int64(0)).Return([]*chat_entity.Session{
 		// 同一天、同一组合的两条 → 计数 2。标题与 cwd 摆在这里就是为了守它们不外泄。
@@ -63,9 +63,9 @@ func TestActivityRollup_CountsDesktopSessionsByDayAndDimensions(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []activityrollup.Bucket{
 		{Day: "2026-08-27", AgentSyncID: "a1", SessionCount: 1},
-		{Day: "2026-08-27", AgentSyncID: "a1", BackendType: string(agent_backend_entity.TypeCodex),
+		{Day: "2026-08-27", AgentSyncID: "a1", BackendType: string(engine_profile_entity.TypeCodex),
 			ProviderKey: "openai", ModelKey: "gpt-5.2", SessionCount: 1},
-		{Day: "2026-08-28", AgentSyncID: "a1", BackendType: string(agent_backend_entity.TypeClaudeCode),
+		{Day: "2026-08-28", AgentSyncID: "a1", BackendType: string(engine_profile_entity.TypeClaudeCode),
 			ProjectSyncID: "p1", SessionCount: 2},
 	}, got)
 	assert.Equal(t, 1, deps.projectListCalls, "项目清单一次上报只读一遍")

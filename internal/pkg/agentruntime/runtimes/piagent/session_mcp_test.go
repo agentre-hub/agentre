@@ -5,14 +5,14 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
 
 func minimalReq(sessionID int64, specs []agentruntime.MCPServerSpec) agentruntime.RunRequest {
 	return agentruntime.RunRequest{
 		SessionID:  sessionID,
-		Backend:    &agent_backend_entity.AgentBackend{},
+		Backend:    &engine_profile_entity.Backend{},
 		MCPServers: specs,
 	}
 }

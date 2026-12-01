@@ -3,7 +3,7 @@ package chat_svc
 import (
 	"context"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -20,7 +20,7 @@ import (
 //
 // 没有 CLI 的运行时不查；认不出设备（本机指纹读不出）、没有覆盖或覆盖为空时原样返回，
 // 执行端回落到 PATH。
-func withDeviceCLIOverlay(ctx context.Context, be *agent_backend_entity.AgentBackend) (*agent_backend_entity.AgentBackend, error) {
+func withDeviceCLIOverlay(ctx context.Context, be *engine_profile_entity.Backend) (*engine_profile_entity.Backend, error) {
 	if be == nil {
 		return be, nil
 	}

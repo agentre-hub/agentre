@@ -1,4 +1,4 @@
-package agent_backend_repo_test
+package engine_profile_repo_test
 
 import (
 	"context"
@@ -12,14 +12,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 )
 
-func setupEngineProfileRepoTest(t *testing.T) (context.Context, sqlmock.Sqlmock, agent_backend_repo.EngineProfileRepo) {
+func setupEngineProfileRepoTest(t *testing.T) (context.Context, sqlmock.Sqlmock, engine_profile_repo.EngineProfileRepo) {
 	t.Helper()
 	ctx, _, mock := testutils.Database(t)
-	return ctx, mock, agent_backend_repo.NewEngineProfile()
+	return ctx, mock, engine_profile_repo.NewEngineProfile()
 }
 
 var engineProfileColumns = []string{"id", "type", "name", "config_json", "is_account_default", "status", "sync_id"}
@@ -29,7 +29,7 @@ func TestEngineProfileRepo_Create(t *testing.T) {
 		ctx, mock, repo := setupEngineProfileRepoTest(t)
 
 		convey.Convey("Given a codex profile When created Then its exclusive settings land in config_json and it gets a sync identity", func() {
-			p := &agent_backend_entity.EngineProfile{Type: "codex", Name: "Codex", Sandbox: "workspace-write", Status: consts.ACTIVE}
+			p := &engine_profile_entity.EngineProfile{Type: "codex", Name: "Codex", Sandbox: "workspace-write", Status: consts.ACTIVE}
 			mock.ExpectBegin()
 			mock.ExpectExec("INSERT INTO `engine_profiles`").WillReturnResult(sqlmock.NewResult(9, 1))
 			mock.ExpectCommit()
@@ -46,7 +46,7 @@ func TestEngineProfileRepo_Create(t *testing.T) {
 			mock.ExpectExec("INSERT INTO `engine_profiles`").WillReturnError(errors.New("boom"))
 			mock.ExpectRollback()
 
-			err := repo.Create(ctx, &agent_backend_entity.EngineProfile{Type: "codex", Name: "Codex"})
+			err := repo.Create(ctx, &engine_profile_entity.EngineProfile{Type: "codex", Name: "Codex"})
 			assert.EqualError(t, err, "boom")
 			assert.NoError(t, mock.ExpectationsWereMet())
 		})
@@ -164,7 +164,7 @@ func TestEngineProfileRepo_Writes(t *testing.T) {
 		convey.Convey("When updated Then the row is saved with config_json refreshed but the account default mark untouched", func() {
 			// 账号默认只由 SetAccountDefault 改：整行回写一份读得早的旧实体，会把刚移走的标记
 			// 写回来（撞部分唯一索引），或把刚设上的标记抹掉。
-			p := &agent_backend_entity.EngineProfile{ID: 5, Type: "codex", Name: "Codex", Approval: "on-request", Status: consts.ACTIVE}
+			p := &engine_profile_entity.EngineProfile{ID: 5, Type: "codex", Name: "Codex", Approval: "on-request", Status: consts.ACTIVE}
 			mock.ExpectBegin()
 			mock.ExpectExec("UPDATE `engine_profiles` SET `type`=\\?,`name`=\\?,`llm_provider_key`=\\?,`model_key`=\\?,`env_json`=\\?,`reasoning_effort`=\\?,`config_json`=\\?,`status`=\\?,`createtime`=\\?,`updatetime`=\\?,`sync_id`=\\?,`sync_account_id`=\\?,`sync_version`=\\?,`sync_updated_at`=\\?,`sync_origin_fingerprint`=\\?,`sync_deleted_at`=\\? WHERE `id` = \\?").
 				WillReturnResult(sqlmock.NewResult(0, 1))

@@ -10,7 +10,7 @@ import (
 	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/agents/provider"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
 
@@ -61,7 +61,7 @@ func (f Filter) Matches(c Candidate) bool {
 
 // Candidate 是一条可导入的磁盘会话。**只由元信息构成** —— 出这一行不允许解全文。
 type Candidate struct {
-	Backend           agent_backend_entity.BackendType
+	Backend           engine_profile_entity.BackendType
 	ProviderSessionID string
 	Title             string
 	Cwd               string
@@ -100,7 +100,7 @@ type Gap struct {
 
 // Meta 是一份已打开转录的元信息。
 type Meta struct {
-	Backend           agent_backend_entity.BackendType
+	Backend           engine_profile_entity.BackendType
 	ProviderSessionID string
 	Title             string
 	Cwd               string
@@ -148,7 +148,7 @@ type Transcript interface {
 
 // Source 是某个后端在这台机器上的磁盘读取器。
 type Source interface {
-	Backend() agent_backend_entity.BackendType
+	Backend() engine_profile_entity.BackendType
 	// Scan 只读元信息:文件名、stat、文件头尾的少量记录、后端自带的索引。
 	// 不得为了出一行候选而解全文。
 	Scan(ctx context.Context, f Filter) ([]Candidate, error)

@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
@@ -42,8 +42,8 @@ type world struct {
 	localFirst bool
 
 	agents    map[int64]*agent_entity.Agent
-	effective map[int64]*agent_backend_entity.EngineProfile
-	profiles  map[int64]*agent_backend_entity.EngineProfile
+	effective map[int64]*engine_profile_entity.EngineProfile
+	profiles  map[int64]*engine_profile_entity.EngineProfile
 	providers map[string]*llm_provider_entity.LLMProvider
 	// providerReads 记下每次读供应商要了哪几家；providersErr 让读取失败。
 	providerReads [][]string
@@ -68,8 +68,8 @@ func newWorld() *world {
 		},
 		localFirst: true,
 		agents:     map[int64]*agent_entity.Agent{1: {ID: 1, Name: "小王"}},
-		effective:  map[int64]*agent_backend_entity.EngineProfile{1: profile(11, "Claude", "claudecode", "")},
-		profiles:   map[int64]*agent_backend_entity.EngineProfile{},
+		effective:  map[int64]*engine_profile_entity.EngineProfile{1: profile(11, "Claude", "claudecode", "")},
+		profiles:   map[int64]*engine_profile_entity.EngineProfile{},
 		providers:  map[string]*llm_provider_entity.LLMProvider{},
 		projects:   map[int64]*project_entity.Project{},
 		locations:  map[int64][]*project_location_entity.ProjectLocation{},
@@ -82,8 +82,8 @@ func newWorld() *world {
 
 var errSelf = errors.New("keychain unavailable")
 
-func profile(id int64, name, typ, providerKey string) *agent_backend_entity.EngineProfile {
-	return &agent_backend_entity.EngineProfile{
+func profile(id int64, name, typ, providerKey string) *engine_profile_entity.EngineProfile {
+	return &engine_profile_entity.EngineProfile{
 		ID: id, Name: name, Type: typ, LLMProviderKey: providerKey, Status: consts.ACTIVE,
 		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "sync-" + name},
 	}
@@ -127,10 +127,10 @@ func (w *world) svc(t *testing.T) dispatch_svc.DispatchSvc {
 	engines.EXPECT().Agent(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, id int64) (*agent_entity.Agent, error) {
 		return w.agents[id], nil
 	}).AnyTimes()
-	engines.EXPECT().Effective(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, id int64) (*agent_backend_entity.EngineProfile, error) {
+	engines.EXPECT().Effective(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, id int64) (*engine_profile_entity.EngineProfile, error) {
 		return w.effective[id], nil
 	}).AnyTimes()
-	engines.EXPECT().Profile(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, id int64) (*agent_backend_entity.EngineProfile, error) {
+	engines.EXPECT().Profile(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, id int64) (*engine_profile_entity.EngineProfile, error) {
 		return w.profiles[id], nil
 	}).AnyTimes()
 

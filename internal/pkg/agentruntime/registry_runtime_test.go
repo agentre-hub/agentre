@@ -5,7 +5,7 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 
 	// 触发 NEW runtime 子包 init() 注册到 RuntimeFor 表
@@ -25,25 +25,25 @@ import (
 func TestRuntimeFor_AllSubpackagesRegistered(t *testing.T) {
 	Convey("NEW runtime 注册表覆盖本地 backend type", t, func() {
 		Convey("claudecode 已注册", func() {
-			r := agentruntime.RuntimeFor(agent_backend_entity.TypeClaudeCode)
+			r := agentruntime.RuntimeFor(engine_profile_entity.TypeClaudeCode)
 			So(r, ShouldNotBeNil)
 			caps := r.Capabilities()
 			So(caps.Has("steer"), ShouldBeTrue)
 		})
 		Convey("codex 已注册", func() {
-			r := agentruntime.RuntimeFor(agent_backend_entity.TypeCodex)
+			r := agentruntime.RuntimeFor(engine_profile_entity.TypeCodex)
 			So(r, ShouldNotBeNil)
 			caps := r.Capabilities()
 			So(caps.Has("steer"), ShouldBeTrue)
 		})
 		Convey("builtin 已注册", func() {
-			r := agentruntime.RuntimeFor(agent_backend_entity.TypeBuiltin)
+			r := agentruntime.RuntimeFor(engine_profile_entity.TypeBuiltin)
 			So(r, ShouldNotBeNil)
 			caps := r.Capabilities()
 			So(caps.Has("steer"), ShouldBeTrue)
 		})
 		Convey("piagent 已注册", func() {
-			r := agentruntime.RuntimeFor(agent_backend_entity.TypePiAgent)
+			r := agentruntime.RuntimeFor(engine_profile_entity.TypePiAgent)
 			So(r, ShouldNotBeNil)
 			caps := r.Capabilities()
 			So(caps.Has("steer"), ShouldBeTrue)
@@ -53,22 +53,22 @@ func TestRuntimeFor_AllSubpackagesRegistered(t *testing.T) {
 	Convey("RegisteredRuntimes 快照含本地 backend type", t, func() {
 		all := agentruntime.RegisteredRuntimes()
 		So(len(all), ShouldBeGreaterThanOrEqualTo, 4)
-		_, ok := all[agent_backend_entity.TypeClaudeCode]
+		_, ok := all[engine_profile_entity.TypeClaudeCode]
 		So(ok, ShouldBeTrue)
-		_, ok = all[agent_backend_entity.TypeCodex]
+		_, ok = all[engine_profile_entity.TypeCodex]
 		So(ok, ShouldBeTrue)
-		_, ok = all[agent_backend_entity.TypeBuiltin]
+		_, ok = all[engine_profile_entity.TypeBuiltin]
 		So(ok, ShouldBeTrue)
-		_, ok = all[agent_backend_entity.TypePiAgent]
+		_, ok = all[engine_profile_entity.TypePiAgent]
 		So(ok, ShouldBeTrue)
 	})
 
 	Convey("SwapRuntimeForTest 临时替换可恢复", t, func() {
-		orig := agentruntime.RuntimeFor(agent_backend_entity.TypeBuiltin)
+		orig := agentruntime.RuntimeFor(engine_profile_entity.TypeBuiltin)
 		So(orig, ShouldNotBeNil)
-		restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeBuiltin, nil)
-		So(agentruntime.RuntimeFor(agent_backend_entity.TypeBuiltin), ShouldBeNil)
+		restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeBuiltin, nil)
+		So(agentruntime.RuntimeFor(engine_profile_entity.TypeBuiltin), ShouldBeNil)
 		restore()
-		So(agentruntime.RuntimeFor(agent_backend_entity.TypeBuiltin), ShouldEqual, orig)
+		So(agentruntime.RuntimeFor(engine_profile_entity.TypeBuiltin), ShouldEqual, orig)
 	})
 }

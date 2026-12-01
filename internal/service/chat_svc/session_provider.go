@@ -9,8 +9,8 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -37,7 +37,7 @@ import (
 // 正是「会话选了供应商却打到 agent 绑定那家」的成因。goal 尤其不能漏：它与 turn 共用同
 // 一个 CLI 会话池，两边解析不一致会让启动期比对键（决策 4）反复翻转、把在用的子进程
 // evict 掉重 spawn。
-func effectiveProviderKey(sess *chat_entity.Session, be *agent_backend_entity.AgentBackend) string {
+func effectiveProviderKey(sess *chat_entity.Session, be *engine_profile_entity.Backend) string {
 	var sessKey, agentKey string
 	if sess != nil {
 		sessKey = sess.ProviderKey
@@ -77,7 +77,7 @@ func providerKeyOf(prov *llm_provider_entity.LLMProvider) string {
 func (s *chatSvc) resolveEffectiveProvider(
 	ctx context.Context,
 	sess *chat_entity.Session,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 ) (*llm_provider_entity.LLMProvider, error) {
 	if be == nil {
 		return nil, nil
@@ -212,7 +212,7 @@ func (s *chatSvc) SetChatSessionReasoningEffort(ctx context.Context, req *SetCha
 	// 档位校验走 entity 那张唯一的六档表：与后端级配置、agentred 侧同一口径，非法值
 	// 拒绝写库而不是靠下游 runtime 静默丢弃（「失败与恢复」：非法值原样报错，会话保持
 	// 原档位）。查库之前先判——非法请求不值得一次 IO。
-	if !agent_backend_entity.IsValidReasoningEffort(effort) {
+	if !engine_profile_entity.IsValidReasoningEffort(effort) {
 		return nil, i18n.NewError(ctx, code.AgentBackendInvalidReasoningEffort)
 	}
 	sess, err := chat_repo.Session().Find(ctx, req.SessionID)
@@ -258,7 +258,7 @@ func (s *chatSvc) SetChatSessionReasoningEffort(ctx context.Context, req *SetCha
 //
 // 返回解析出的 provider 与 model（仅 fixed-model 时有值），供 notice 展示名使用 —— 校验
 // 已查过一次，不再为取名字重复查询。
-func (s *chatSvc) validateSessionModelTarget(ctx context.Context, be *agent_backend_entity.AgentBackend, providerKey, modelKey string) (*llm_provider_entity.LLMProvider, *llm_provider_model_entity.LLMProviderModel, error) {
+func (s *chatSvc) validateSessionModelTarget(ctx context.Context, be *engine_profile_entity.Backend, providerKey, modelKey string) (*llm_provider_entity.LLMProvider, *llm_provider_model_entity.LLMProviderModel, error) {
 	key := strings.TrimSpace(providerKey)
 	mk := strings.TrimSpace(modelKey)
 	if key == "" {
@@ -295,7 +295,7 @@ func (s *chatSvc) validateSessionModelTarget(ctx context.Context, be *agent_back
 // validateNewSessionTarget 在 validateSessionModelTarget 之上再检查所选供应商会用到的路由
 // 供应商：引擎自己没绑供应商时派发不看路由，选了供应商之后请求经网关、路由才生效。
 func (s *chatSvc) validateNewSessionTarget(
-	ctx context.Context, be *agent_backend_entity.AgentBackend, providerKey, modelKey string,
+	ctx context.Context, be *engine_profile_entity.Backend, providerKey, modelKey string,
 ) (*llm_provider_entity.LLMProvider, error) {
 	prov, _, err := s.validateSessionModelTarget(ctx, be, providerKey, modelKey)
 	if err != nil {
@@ -310,7 +310,7 @@ func (s *chatSvc) validateNewSessionTarget(
 // providerBlock 用派发、租约共用的规则判断 be 所在的设备（空 = 本机）能不能用这家供应商，
 // 可用时是零值。
 func providerBlock(
-	key string, prov *llm_provider_entity.LLMProvider, be *agent_backend_entity.AgentBackend,
+	key string, prov *llm_provider_entity.LLMProvider, be *engine_profile_entity.Backend,
 ) dispatch.Reason {
 	device := be.DeviceFingerprint
 	if device == "" {
@@ -322,7 +322,7 @@ func providerBlock(
 // requireProvidersAvailable 要求主供应商 providerKey 与模型分级路由用到的全部供应商都可用，
 // 否则报第一个共享原因。providerKey 为空（CLI 自身登录）时没有要检查的。
 func requireProvidersAvailable(
-	ctx context.Context, be *agent_backend_entity.AgentBackend, providerKey string,
+	ctx context.Context, be *engine_profile_entity.Backend, providerKey string,
 ) error {
 	engine := dispatch.EngineFrom(be.SyncID, syncwire.EngineProfilePayload{
 		Type: be.Type, Name: be.Name, ProviderKey: providerKey, Config: be.Config(),
@@ -343,7 +343,7 @@ func requireProvidersAvailable(
 // 的解析一致：会话没固定模型、所选那家又不存在时，它会回退到引擎绑定的那家；停用或连不到
 // 不会回退，只会在申请租约时失败。
 func remoteRunProviderKey(
-	ctx context.Context, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend,
+	ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend,
 ) (string, error) {
 	if sess == nil || strings.TrimSpace(sess.ProviderKey) == "" {
 		return be.LLMProviderKey, nil
@@ -368,7 +368,7 @@ func remoteRunProviderKey(
 // 跑过、哪台设备上都没有它的进程，设置只落库、留给第一轮 ——
 // 与会话头 / 工具审批取的是同一份，切换校验因此对的是用户真正会跑的那个后端 kind。只读仓储，
 // 无副作用。
-func sessionProviderBackend(ctx context.Context, sess *chat_entity.Session) (*agent_backend_entity.AgentBackend, error) {
+func sessionProviderBackend(ctx context.Context, sess *chat_entity.Session) (*engine_profile_entity.Backend, error) {
 	a, err := agent_repo.Agent().Find(ctx, sess.AgentID)
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err, zap.Int64("agentId", sess.AgentID))
@@ -383,7 +383,7 @@ func sessionProviderBackend(ctx context.Context, sess *chat_entity.Session) (*ag
 	if profile == nil {
 		return nil, i18n.NewError(ctx, code.ChatAgentNoBackend)
 	}
-	return agent_backend_entity.NewAgentBackend(profile, recordedRemoteDevice(sess, dispatch_svc.SelfOnce())), nil
+	return engine_profile_entity.NewBackend(profile, recordedRemoteDevice(sess, dispatch_svc.SelfOnce())), nil
 }
 
 // appendProviderSwitchNotice 在 transcript 追加一条持久 notice，标出「从这里起换了
@@ -396,7 +396,7 @@ func sessionProviderBackend(ctx context.Context, sess *chat_entity.Session) (*ag
 func (s *chatSvc) appendProviderSwitchNotice(
 	ctx context.Context,
 	sess *chat_entity.Session,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 	providerKey string,
 	modelKey string,
 	providerName string,
@@ -422,7 +422,7 @@ func (s *chatSvc) appendProviderSwitchNotice(
 func (s *chatSvc) appendSessionNotice(
 	ctx context.Context,
 	sess *chat_entity.Session,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 	where string,
 	text string,
 ) {

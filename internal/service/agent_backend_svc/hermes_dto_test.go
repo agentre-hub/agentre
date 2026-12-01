@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 // hermes 的 Server URL 存在 entity 的 config_json 上，只有 service 层显式读写才会
@@ -24,7 +24,7 @@ func TestEngineProfile_GivenHermesAuthDisplayFields_ThenTheyRoundTripThroughDTO(
 		convey.Convey("创建时写进 entity，并随 item 回到前端", func() {
 			m.profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(nil, nil)
 			m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).
-				DoAndReturn(func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+				DoAndReturn(func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 					assert.Equal(t, "basic", p.HermesAuthProvider)
 					assert.Equal(t, "user-7", p.HermesUserID)
 					p.ID = 81
@@ -32,7 +32,7 @@ func TestEngineProfile_GivenHermesAuthDisplayFields_ThenTheyRoundTripThroughDTO(
 				})
 
 			resp, err := svc.Create(ctx, &CreateEngineProfileRequest{
-				Type:               string(agent_backend_entity.TypeHermes),
+				Type:               string(engine_profile_entity.TypeHermes),
 				Name:               "h-auth",
 				HermesURL:          "http://10.0.0.8:9119",
 				HermesAuthProvider: "basic",
@@ -44,11 +44,11 @@ func TestEngineProfile_GivenHermesAuthDisplayFields_ThenTheyRoundTripThroughDTO(
 		})
 
 		convey.Convey("更新时同样落库并回传", func() {
-			existing := activeProfile(82, string(agent_backend_entity.TypeHermes), false)
+			existing := activeProfile(82, string(engine_profile_entity.TypeHermes), false)
 			existing.HermesURL, existing.HermesAuthProvider, existing.HermesUserID = "http://10.0.0.8:9119", "basic", "user-7"
 			m.profiles.EXPECT().Find(gomock.Any(), int64(82)).Return(existing, nil)
 			m.profiles.EXPECT().Update(gomock.Any(), gomock.Any()).
-				DoAndReturn(func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+				DoAndReturn(func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 					assert.Equal(t, "basic", p.HermesAuthProvider)
 					assert.Equal(t, "user-8", p.HermesUserID)
 					return nil
@@ -74,15 +74,15 @@ func TestEngineProfile_GivenHermesURL_ThenItRoundTripsThroughDTO(t *testing.T) {
 		convey.Convey("创建时写进 entity，并随 item 回到前端", func() {
 			m.profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(nil, nil)
 			m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).
-				DoAndReturn(func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
-					assert.Equal(t, string(agent_backend_entity.TypeHermes), p.Type)
+				DoAndReturn(func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
+					assert.Equal(t, string(engine_profile_entity.TypeHermes), p.Type)
 					assert.Equal(t, "http://127.0.0.1:9119", p.HermesURL)
 					p.ID = 77
 					return nil
 				})
 
 			resp, err := svc.Create(ctx, &CreateEngineProfileRequest{
-				Type:      string(agent_backend_entity.TypeHermes),
+				Type:      string(engine_profile_entity.TypeHermes),
 				Name:      "h1",
 				HermesURL: "http://127.0.0.1:9119",
 			})
@@ -93,14 +93,14 @@ func TestEngineProfile_GivenHermesURL_ThenItRoundTripsThroughDTO(t *testing.T) {
 		convey.Convey("ws:// 会在落库前归一成 http://", func() {
 			m.profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(nil, nil)
 			m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).
-				DoAndReturn(func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+				DoAndReturn(func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 					assert.Equal(t, "http://127.0.0.1:9119", p.HermesURL)
 					p.ID = 78
 					return nil
 				})
 
 			resp, err := svc.Create(ctx, &CreateEngineProfileRequest{
-				Type:      string(agent_backend_entity.TypeHermes),
+				Type:      string(engine_profile_entity.TypeHermes),
 				Name:      "h1",
 				HermesURL: "ws://127.0.0.1:9119",
 			})
@@ -109,9 +109,9 @@ func TestEngineProfile_GivenHermesURL_ThenItRoundTripsThroughDTO(t *testing.T) {
 		})
 
 		convey.Convey("更新时同样落库", func() {
-			m.profiles.EXPECT().Find(gomock.Any(), int64(79)).Return(activeProfile(79, string(agent_backend_entity.TypeHermes), false), nil)
+			m.profiles.EXPECT().Find(gomock.Any(), int64(79)).Return(activeProfile(79, string(engine_profile_entity.TypeHermes), false), nil)
 			m.profiles.EXPECT().Update(gomock.Any(), gomock.Any()).
-				DoAndReturn(func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+				DoAndReturn(func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 					assert.Equal(t, "https://hermes.example.com:443", p.HermesURL)
 					return nil
 				})

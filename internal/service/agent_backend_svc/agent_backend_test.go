@@ -13,7 +13,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
@@ -92,7 +92,7 @@ type fakeBackendGateway struct {
 	token  string
 }
 
-func (f *fakeBackendGateway) IssueToken(context.Context, *agent_backend_entity.AgentBackend, time.Duration) (string, error) {
+func (f *fakeBackendGateway) IssueToken(context.Context, *engine_profile_entity.Backend, time.Duration) (string, error) {
 	if f.token != "" {
 		return f.token, nil
 	}
@@ -112,7 +112,7 @@ func (f *fakeBackendGateway) Status() httpgateway.GatewayStatus { return f.statu
 
 // builtinDraft 是编辑框里一份绑定了 key-1 供应商的 builtin 草稿（测试只测草稿）。
 func builtinDraft() *TestBackendRequest {
-	return &TestBackendRequest{Type: string(agent_backend_entity.TypeBuiltin), Name: "默认助手", LLMProviderKey: "key-1"}
+	return &TestBackendRequest{Type: string(engine_profile_entity.TypeBuiltin), Name: "默认助手", LLMProviderKey: "key-1"}
 }
 
 func withRequestID(req *TestBackendRequest, id string) *TestBackendRequest {
@@ -126,7 +126,7 @@ func TestTestBackend_HappyPath(t *testing.T) {
 
 		providerMock.EXPECT().FindByKey(gomock.Any(), "key-1").Return(activeProvider("key-1"), nil)
 		proberMock.EXPECT().
-			Run(gomock.Any(), gomock.AssignableToTypeOf(&agent_backend_entity.AgentBackend{}), gomock.Any()).
+			Run(gomock.Any(), gomock.AssignableToTypeOf(&engine_profile_entity.Backend{}), gomock.Any()).
 			Return("pong", nil)
 
 		res, err := svc.Test(ctx, builtinDraft())
@@ -153,14 +153,14 @@ func TestTestBackend_HappyPath(t *testing.T) {
 
 		var gotDeps ProbeDeps
 		proberMock.EXPECT().
-			Run(gomock.Any(), gomock.AssignableToTypeOf(&agent_backend_entity.AgentBackend{}), gomock.Any()).
-			DoAndReturn(func(_ context.Context, _ *agent_backend_entity.AgentBackend, deps ProbeDeps) (string, error) {
+			Run(gomock.Any(), gomock.AssignableToTypeOf(&engine_profile_entity.Backend{}), gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ *engine_profile_entity.Backend, deps ProbeDeps) (string, error) {
 				gotDeps = deps
 				return "pong", nil
 			})
 
 		res, err := svc.Test(ctx, &TestBackendRequest{
-			Type:           string(agent_backend_entity.TypeCodex),
+			Type:           string(engine_profile_entity.TypeCodex),
 			Name:           "codex",
 			LLMProviderKey: "key-2",
 		})
@@ -191,11 +191,11 @@ func TestTestBackend_SelfFingerprintRunsLocalProbe(t *testing.T) {
 		t.Cleanup(func() { remote_device_svc.SetDefault(prevSvc) })
 
 		proberMock.EXPECT().
-			Run(gomock.Any(), gomock.AssignableToTypeOf(&agent_backend_entity.AgentBackend{}), gomock.Any()).
+			Run(gomock.Any(), gomock.AssignableToTypeOf(&engine_profile_entity.Backend{}), gomock.Any()).
 			Return("pong", nil)
 
 		res, err := svc.Test(ctx, &TestBackendRequest{
-			Type: string(agent_backend_entity.TypeClaudeCode), Name: "claude", DeviceID: "sha256:self",
+			Type: string(engine_profile_entity.TypeClaudeCode), Name: "claude", DeviceID: "sha256:self",
 		})
 		assert.NoError(t, err)
 		assert.NotNil(t, res)
@@ -211,15 +211,15 @@ func TestTestBackend_NoProvider(t *testing.T) {
 			// gateway 保持 nil；流程不再因此 soft fail。
 			var gotDeps ProbeDeps
 			proberMock.EXPECT().
-				Run(gomock.Any(), gomock.AssignableToTypeOf(&agent_backend_entity.AgentBackend{}), gomock.Any()).
-				DoAndReturn(func(_ context.Context, b *agent_backend_entity.AgentBackend, deps ProbeDeps) (string, error) {
+				Run(gomock.Any(), gomock.AssignableToTypeOf(&engine_profile_entity.Backend{}), gomock.Any()).
+				DoAndReturn(func(_ context.Context, b *engine_profile_entity.Backend, deps ProbeDeps) (string, error) {
 					gotDeps = deps
 					assert.Equal(t, "", b.LLMProviderKey)
 					return "pong", nil
 				})
 
 			res, err := svc.Test(ctx, &TestBackendRequest{
-				Type:           string(agent_backend_entity.TypeClaudeCode),
+				Type:           string(engine_profile_entity.TypeClaudeCode),
 				Name:           "claude",
 				LLMProviderKey: "",
 			})
@@ -233,11 +233,11 @@ func TestTestBackend_NoProvider(t *testing.T) {
 		convey.Convey("codex draft 无 provider → 同样跳过 gateway", func() {
 			ctx, _, proberMock, svc := setupSvcTest(t)
 			proberMock.EXPECT().
-				Run(gomock.Any(), gomock.AssignableToTypeOf(&agent_backend_entity.AgentBackend{}), gomock.Any()).
+				Run(gomock.Any(), gomock.AssignableToTypeOf(&engine_profile_entity.Backend{}), gomock.Any()).
 				Return("pong", nil)
 
 			res, err := svc.Test(ctx, &TestBackendRequest{
-				Type:           string(agent_backend_entity.TypeCodex),
+				Type:           string(engine_profile_entity.TypeCodex),
 				Name:           "codex",
 				LLMProviderKey: "",
 			})
@@ -261,14 +261,14 @@ func TestTestBackend_PiAgentBoundUsesGateway(t *testing.T) {
 		expectDefaultModelResolution(providerMock, "key-pi", 2)
 		var gotDeps ProbeDeps
 		proberMock.EXPECT().
-			Run(gomock.Any(), gomock.AssignableToTypeOf(&agent_backend_entity.AgentBackend{}), gomock.Any()).
-			DoAndReturn(func(_ context.Context, _ *agent_backend_entity.AgentBackend, deps ProbeDeps) (string, error) {
+			Run(gomock.Any(), gomock.AssignableToTypeOf(&engine_profile_entity.Backend{}), gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ *engine_profile_entity.Backend, deps ProbeDeps) (string, error) {
 				gotDeps = deps
 				return "pong", nil
 			})
 
 		res, err := svc.Test(ctx, &TestBackendRequest{
-			Type:           string(agent_backend_entity.TypePiAgent),
+			Type:           string(engine_profile_entity.TypePiAgent),
 			Name:           "pi",
 			LLMProviderKey: "key-pi",
 		})
@@ -286,7 +286,7 @@ func TestTestBackend_PiAgentBoundUsesGateway(t *testing.T) {
 		expectDefaultModelResolution(providerMock, "key-pi", 1)
 
 		res, err := svc.Test(ctx, &TestBackendRequest{
-			Type:           string(agent_backend_entity.TypePiAgent),
+			Type:           string(engine_profile_entity.TypePiAgent),
 			Name:           "pi",
 			LLMProviderKey: "key-pi",
 		})
@@ -303,7 +303,7 @@ func TestTestBackend_Validation(t *testing.T) {
 
 		convey.Convey("draft 缺 llm_provider_key → entity.Check 失败", func() {
 			res, err := svc.Test(ctx, &TestBackendRequest{
-				Type:           string(agent_backend_entity.TypeBuiltin),
+				Type:           string(engine_profile_entity.TypeBuiltin),
 				Name:           "draft",
 				LLMProviderKey: "",
 			})
@@ -314,7 +314,7 @@ func TestTestBackend_Validation(t *testing.T) {
 		convey.Convey("draft 非 builtin 且 gateway 未注入 → soft failure", func() {
 			providerMock.EXPECT().FindByKey(gomock.Any(), "key-1").Return(activeProvider("key-1"), nil)
 			res, err := svc.Test(ctx, &TestBackendRequest{
-				Type:           string(agent_backend_entity.TypeClaudeCode),
+				Type:           string(engine_profile_entity.TypeClaudeCode),
 				Name:           "claude",
 				LLMProviderKey: "key-1",
 			})
@@ -326,7 +326,7 @@ func TestTestBackend_Validation(t *testing.T) {
 		convey.Convey("provider 不存在 → AgentBackendLLMProviderNotFound", func() {
 			providerMock.EXPECT().FindByKey(gomock.Any(), "key-1").Return(nil, nil)
 			res, err := svc.Test(ctx, &TestBackendRequest{
-				Type:           string(agent_backend_entity.TypeBuiltin),
+				Type:           string(engine_profile_entity.TypeBuiltin),
 				Name:           "x",
 				LLMProviderKey: "key-1",
 			})
@@ -339,7 +339,7 @@ func TestTestBackend_Validation(t *testing.T) {
 			inactive.Status = consts.DELETE
 			providerMock.EXPECT().FindByKey(gomock.Any(), "key-1").Return(inactive, nil)
 			res, err := svc.Test(ctx, &TestBackendRequest{
-				Type:           string(agent_backend_entity.TypeBuiltin),
+				Type:           string(engine_profile_entity.TypeBuiltin),
 				Name:           "x",
 				LLMProviderKey: "key-1",
 			})
@@ -385,19 +385,19 @@ func TestTestBackend_ProberFailures(t *testing.T) {
 // 用普通 struct 而不是 gomock 是因为我们要走真正的 proberRegistry 派发路径，
 // 而不是在 svc 上注入 mock prober 把 proberFor 短路掉。
 type proberSpy struct {
-	typ   agent_backend_entity.BackendType
-	seen  *agent_backend_entity.BackendType
+	typ   engine_profile_entity.BackendType
+	seen  *engine_profile_entity.BackendType
 	reply string
 }
 
-func (s proberSpy) Run(_ context.Context, _ *agent_backend_entity.AgentBackend, _ ProbeDeps) (string, error) {
+func (s proberSpy) Run(_ context.Context, _ *engine_profile_entity.Backend, _ ProbeDeps) (string, error) {
 	*s.seen = s.typ
 	return s.reply, nil
 }
 
 // withProberRegistry 临时替换包级 proberRegistry，t.Cleanup 时复位。
 // 让单测能精确观察 Test() 对 BackendType → Prober 的派发选择。
-func withProberRegistry(t *testing.T, reg map[agent_backend_entity.BackendType]Prober) {
+func withProberRegistry(t *testing.T, reg map[engine_profile_entity.BackendType]Prober) {
 	t.Helper()
 	orig := proberRegistry
 	proberRegistry = reg
@@ -406,12 +406,12 @@ func withProberRegistry(t *testing.T, reg map[agent_backend_entity.BackendType]P
 
 // spyAllTypes 构造一个把三种 BackendType 都映射到 proberSpy 的 registry，
 // 测试通过 seen 指针读出实际命中的 type。
-func spyAllTypes(seen *agent_backend_entity.BackendType) map[agent_backend_entity.BackendType]Prober {
-	return map[agent_backend_entity.BackendType]Prober{
-		agent_backend_entity.TypeBuiltin:    proberSpy{typ: agent_backend_entity.TypeBuiltin, seen: seen, reply: "pong"},
-		agent_backend_entity.TypeClaudeCode: proberSpy{typ: agent_backend_entity.TypeClaudeCode, seen: seen, reply: "pong"},
-		agent_backend_entity.TypeCodex:      proberSpy{typ: agent_backend_entity.TypeCodex, seen: seen, reply: "pong"},
-		agent_backend_entity.TypePiAgent:    proberSpy{typ: agent_backend_entity.TypePiAgent, seen: seen, reply: "pong"},
+func spyAllTypes(seen *engine_profile_entity.BackendType) map[engine_profile_entity.BackendType]Prober {
+	return map[engine_profile_entity.BackendType]Prober{
+		engine_profile_entity.TypeBuiltin:    proberSpy{typ: engine_profile_entity.TypeBuiltin, seen: seen, reply: "pong"},
+		engine_profile_entity.TypeClaudeCode: proberSpy{typ: engine_profile_entity.TypeClaudeCode, seen: seen, reply: "pong"},
+		engine_profile_entity.TypeCodex:      proberSpy{typ: engine_profile_entity.TypeCodex, seen: seen, reply: "pong"},
+		engine_profile_entity.TypePiAgent:    proberSpy{typ: engine_profile_entity.TypePiAgent, seen: seen, reply: "pong"},
 	}
 }
 
@@ -435,12 +435,12 @@ func TestTestBackend_DispatchByBackendType(t *testing.T) {
 	convey.Convey("production 单例按 BackendType 派发 prober", t, func() {
 		convey.Convey("type=claudecode 走注册表中的 claudecode prober，而不是 builtinProber", func() {
 			registerPermissiveProviderRepo(t)
-			var seen agent_backend_entity.BackendType
+			var seen engine_profile_entity.BackendType
 			withProberRegistry(t, spyAllTypes(&seen))
 
 			ctx := context.Background()
 			res, err := defaultAgentBackend.Test(ctx, &TestBackendRequest{
-				Type:           string(agent_backend_entity.TypeClaudeCode),
+				Type:           string(engine_profile_entity.TypeClaudeCode),
 				Name:           "cli",
 				LLMProviderKey: "",
 			})
@@ -448,18 +448,18 @@ func TestTestBackend_DispatchByBackendType(t *testing.T) {
 			assert.NoError(t, err)
 			assert.NotNil(t, res)
 			assert.True(t, res.OK, "派发到 spy 后应返回 OK；如果 OK=false，说明 builtinProber 抢走了执行")
-			assert.Equal(t, agent_backend_entity.TypeClaudeCode, seen,
+			assert.Equal(t, engine_profile_entity.TypeClaudeCode, seen,
 				"production 单例必须按 BackendType 走 proberFor 派发；若仍走 builtinProber，CLI 后端就不会真的拉子进程")
 		})
 
 		convey.Convey("type=codex 走注册表中的 codex prober", func() {
 			registerPermissiveProviderRepo(t)
-			var seen agent_backend_entity.BackendType
+			var seen engine_profile_entity.BackendType
 			withProberRegistry(t, spyAllTypes(&seen))
 
 			ctx := context.Background()
 			res, err := defaultAgentBackend.Test(ctx, &TestBackendRequest{
-				Type:           string(agent_backend_entity.TypeCodex),
+				Type:           string(engine_profile_entity.TypeCodex),
 				Name:           "cli",
 				LLMProviderKey: "",
 			})
@@ -467,7 +467,7 @@ func TestTestBackend_DispatchByBackendType(t *testing.T) {
 			assert.NoError(t, err)
 			assert.NotNil(t, res)
 			assert.True(t, res.OK)
-			assert.Equal(t, agent_backend_entity.TypeCodex, seen)
+			assert.Equal(t, engine_profile_entity.TypeCodex, seen)
 		})
 	})
 }
@@ -481,7 +481,7 @@ func TestTestBackend_Cancel(t *testing.T) {
 		started := make(chan struct{})
 		proberMock.EXPECT().
 			Run(gomock.Any(), gomock.Any(), gomock.Any()).
-			DoAndReturn(func(probeCtx context.Context, _ *agent_backend_entity.AgentBackend, _ ProbeDeps) (string, error) {
+			DoAndReturn(func(probeCtx context.Context, _ *engine_profile_entity.Backend, _ ProbeDeps) (string, error) {
 				close(started)
 				<-probeCtx.Done()
 				return "", probeCtx.Err()
@@ -602,11 +602,11 @@ func TestTestBackend_GivenNoDevice_ThenRunsOnThePickedTestDevice(t *testing.T) {
 
 		var asked []string
 		convey.Convey("Given 挑出的是另一台设备 Then 不在本机测,而是去那台设备(这里没配对,报远端设备不存在)", func() {
-			svc.testDevice = func(_ context.Context, p *agent_backend_entity.EngineProfile) (devicefp.Carrier, error) {
+			svc.testDevice = func(_ context.Context, p *engine_profile_entity.EngineProfile) (devicefp.Carrier, error) {
 				asked = append(asked, p.Type)
 				return "sha256:box", nil
 			}
-			res, err := svc.Test(ctx, &TestBackendRequest{Type: string(agent_backend_entity.TypeClaudeCode), Name: "claude"})
+			res, err := svc.Test(ctx, &TestBackendRequest{Type: string(engine_profile_entity.TypeClaudeCode), Name: "claude"})
 			assert.NoError(t, err)
 			assert.False(t, res.OK)
 			assert.Equal(t, []string{"claudecode"}, asked)
@@ -614,13 +614,13 @@ func TestTestBackend_GivenNoDevice_ThenRunsOnThePickedTestDevice(t *testing.T) {
 
 		convey.Convey("Given 草稿配了模型分级路由 Then 挑设备时一并带上,路由用到的供应商才查得到", func() {
 			var routes string
-			svc.testDevice = func(_ context.Context, p *agent_backend_entity.EngineProfile) (devicefp.Carrier, error) {
+			svc.testDevice = func(_ context.Context, p *engine_profile_entity.EngineProfile) (devicefp.Carrier, error) {
 				routes = p.ModelRoutes
 				return "", nil
 			}
 			proberMock.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).Return("pong", nil)
 			_, err := svc.Test(ctx, &TestBackendRequest{
-				Type: string(agent_backend_entity.TypeClaudeCode), Name: "claude",
+				Type: string(engine_profile_entity.TypeClaudeCode), Name: "claude",
 				ModelRoutes: map[string]RouteTarget{"HAIKU": {ProviderKey: "pk-haiku"}},
 			})
 			assert.NoError(t, err)
@@ -628,22 +628,22 @@ func TestTestBackend_GivenNoDevice_ThenRunsOnThePickedTestDevice(t *testing.T) {
 		})
 
 		convey.Convey("Given 挑出的是本机 Then 本机 prober 跑", func() {
-			svc.testDevice = func(context.Context, *agent_backend_entity.EngineProfile) (devicefp.Carrier, error) {
+			svc.testDevice = func(context.Context, *engine_profile_entity.EngineProfile) (devicefp.Carrier, error) {
 				return "", nil
 			}
 			proberMock.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).Return("pong", nil)
-			res, err := svc.Test(ctx, &TestBackendRequest{Type: string(agent_backend_entity.TypeClaudeCode), Name: "claude"})
+			res, err := svc.Test(ctx, &TestBackendRequest{Type: string(engine_profile_entity.TypeClaudeCode), Name: "claude"})
 			assert.NoError(t, err)
 			assert.True(t, res.OK)
 		})
 
 		convey.Convey("Given 草稿点名了设备 Then 不再挑", func() {
-			svc.testDevice = func(context.Context, *agent_backend_entity.EngineProfile) (devicefp.Carrier, error) {
+			svc.testDevice = func(context.Context, *engine_profile_entity.EngineProfile) (devicefp.Carrier, error) {
 				t.Fatal("picker must not be consulted when the draft names a device")
 				return "", nil
 			}
 			proberMock.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).Return("pong", nil)
-			res, err := svc.Test(ctx, &TestBackendRequest{Type: string(agent_backend_entity.TypeClaudeCode), Name: "claude", DeviceID: "sha256:self"})
+			res, err := svc.Test(ctx, &TestBackendRequest{Type: string(engine_profile_entity.TypeClaudeCode), Name: "claude", DeviceID: "sha256:self"})
 			assert.NoError(t, err)
 			assert.True(t, res.OK)
 		})

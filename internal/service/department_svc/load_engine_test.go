@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/service/department_svc/mock_deps"
 )
 
@@ -45,7 +45,7 @@ func TestLoad_EffectiveEngine(t *testing.T) {
 				dept(3, 1, 0, "后端组"),
 				dept(5, 0, 0, "市场部"),
 			}, nil)
-			profiles.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.EngineProfile{accountDefault, deptProfile, ownProfile}, nil)
+			profiles.EXPECT().List(gomock.Any()).Return([]*engine_profile_entity.EngineProfile{accountDefault, deptProfile, ownProfile}, nil)
 			expectAgents([]*agent_entity.Agent{
 				member(10, 3, 0, 9),  // 自己引用
 				member(11, 3, 0, 0),  // 跟随：后端组没设，工程部设了
@@ -89,7 +89,7 @@ func TestLoad_EffectiveEngine(t *testing.T) {
 
 		convey.Convey("Given no account default and nothing on the chain When Load Then the member has no effective engine", func() {
 			deptMock.EXPECT().List(gomock.Any()).Return([]*department_entity.Department{dept(3, 0, 0, "后端组")}, nil)
-			profiles.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.EngineProfile{deptProfile}, nil)
+			profiles.EXPECT().List(gomock.Any()).Return([]*engine_profile_entity.EngineProfile{deptProfile}, nil)
 			expectAgents([]*agent_entity.Agent{member(11, 3, 0, 0)})
 
 			resp, err := svc.Load(ctx, &LoadOrgRequest{})
@@ -117,7 +117,7 @@ func TestOrgEngines_GivenTwoAccountDefaults_ThenPicksTheSameOneAsFindAccountDefa
 	first.IsAccountDefault = true
 	second := profile(4, "另一份默认", "codex")
 	second.IsAccountDefault = true
-	engines := newOrgEngines([]*agent_backend_entity.EngineProfile{first, second}, nil)
+	engines := newOrgEngines([]*engine_profile_entity.EngineProfile{first, second}, nil)
 
 	eff := engines.member(&agent_entity.Agent{ID: 13})
 	require.NotNil(t, eff)

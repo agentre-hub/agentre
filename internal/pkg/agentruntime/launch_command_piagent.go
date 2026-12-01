@@ -3,7 +3,7 @@ package agentruntime
 import (
 	"strings"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/pkg/piagent"
 )
 
@@ -29,14 +29,14 @@ func buildPiAgentShellCommand(spec LaunchCommandSpec, cwd string) (string, error
 	return assembleShellLine(cwd, env, argv), nil
 }
 
-func piAgentModel(b *agent_backend_entity.AgentBackend, _ string) string {
+func piAgentModel(b *engine_profile_entity.Backend, _ string) string {
 	return ""
 }
 
 // piAgentThinking 把落库的 reasoning_effort 映射为「复制启动命令」里的 pi CLI
 // --thinking 值。与真正 spawn 路径共用同一份映射(pkg/piagent.NormalizeThinkingLevel),
 // 不另写一份。
-func piAgentThinking(b *agent_backend_entity.AgentBackend) string {
+func piAgentThinking(b *engine_profile_entity.Backend) string {
 	if b == nil {
 		return ""
 	}

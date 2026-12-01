@@ -12,7 +12,7 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
 
@@ -75,9 +75,9 @@ func TestAcquireSession_InlineJSON_NoFilesWritten(t *testing.T) {
 		r := New()
 		ctx := context.Background()
 		events, _, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
-					Type: string(agent_backend_entity.TypeClaudeCode),
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
 				},
 			},
 			SessionID: 99,

@@ -15,15 +15,15 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -85,16 +85,16 @@ var defaultEngineProfile EngineProfileSvc = &engineProfileSvc{
 func EngineProfile() EngineProfileSvc { return defaultEngineProfile }
 
 func (s *engineProfileSvc) List(ctx context.Context, _ *ListEngineProfilesRequest) (*ListEngineProfilesResponse, error) {
-	rows, err := agent_backend_repo.EngineProfile().List(ctx)
+	rows, err := engine_profile_repo.EngineProfile().List(ctx)
 	if err != nil {
 		return nil, err
 	}
 	ids := make([]int64, 0, len(rows))
-	views := make([]*agent_backend_entity.AgentBackend, 0, len(rows))
+	views := make([]*engine_profile_entity.Backend, 0, len(rows))
 	providerKeys := map[string]struct{}{}
 	for _, p := range rows {
 		ids = append(ids, p.ID)
-		views = append(views, agent_backend_entity.NewAgentBackend(p, ""))
+		views = append(views, engine_profile_entity.NewBackend(p, ""))
 		if p.LLMProviderKey != "" {
 			providerKeys[p.LLMProviderKey] = struct{}{}
 		}
@@ -125,7 +125,7 @@ func (s *engineProfileSvc) Get(ctx context.Context, req *GetEngineProfileRequest
 	if req == nil {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
-	p, err := agent_backend_repo.EngineProfile().FindAnyStatus(ctx, req.ID)
+	p, err := engine_profile_repo.EngineProfile().FindAnyStatus(ctx, req.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +152,7 @@ func (s *engineProfileSvc) create(ctx context.Context, req *CreateEngineProfileR
 		return nil, i18n.NewError(ctx, code.AgentBackendUnknownAlias)
 	}
 	now := s.now()
-	p := &agent_backend_entity.EngineProfile{
+	p := &engine_profile_entity.EngineProfile{
 		Type:       strings.TrimSpace(req.Type),
 		Name:       strings.TrimSpace(req.Name),
 		Status:     consts.ACTIVE,
@@ -168,29 +168,29 @@ func (s *engineProfileSvc) create(ctx context.Context, req *CreateEngineProfileR
 		HermesURL: req.HermesURL, HermesAuthProvider: req.HermesAuthProvider, HermesUserID: req.HermesUserID,
 		ACPCommand: req.ACPCommand, ACPArgs: req.ACPArgs,
 	})
-	if requireOpenClaw && p.Type != string(agent_backend_entity.TypeOpenClaw) {
+	if requireOpenClaw && p.Type != string(engine_profile_entity.TypeOpenClaw) {
 		return nil, i18n.NewError(ctx, code.AgentBackendInvalidType)
 	}
 	// 新建时默认名称为运行时名；同名允许存在（不查重）。
 	if p.Name == "" {
-		p.Name = agent_backend_entity.DefaultEngineProfileName(p.Type)
+		p.Name = engine_profile_entity.DefaultEngineProfileName(p.Type)
 	}
 	if err := s.validate(ctx, p); err != nil {
 		return nil, err
 	}
 	// 账号默认永远有一份：第一份配置就是它。
-	def, err := agent_backend_repo.EngineProfile().FindAccountDefault(ctx)
+	def, err := engine_profile_repo.EngineProfile().FindAccountDefault(ctx)
 	if err != nil {
 		return nil, err
 	}
 	p.IsAccountDefault = def == nil
-	if err := agent_backend_repo.EngineProfile().Create(ctx, p); err != nil {
+	if err := engine_profile_repo.EngineProfile().Create(ctx, p); err != nil {
 		return nil, err
 	}
 	if token != "" {
 		// 配置与凭据一起成立：「配置在、凭据不在」只会在下一次对话时才暴露。
 		if err := s.saveOpenClawToken(p, token, false); err != nil {
-			return nil, errors.Join(err, agent_backend_repo.EngineProfile().Delete(ctx, p.ID))
+			return nil, errors.Join(err, engine_profile_repo.EngineProfile().Delete(ctx, p.ID))
 		}
 	}
 	sync_svc.NotifyCreate(ctx, syncwire.KindEngineProfile, p.ID, p.SyncMeta)
@@ -210,14 +210,14 @@ func (s *engineProfileSvc) update(ctx context.Context, req *UpdateEngineProfileR
 	if req == nil {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
-	p, err := agent_backend_repo.EngineProfile().Find(ctx, req.ID)
+	p, err := engine_profile_repo.EngineProfile().Find(ctx, req.ID)
 	if err != nil {
 		return nil, err
 	}
 	if p == nil {
 		return nil, i18n.NewError(ctx, code.EngineProfileNotFound)
 	}
-	if requireOpenClaw && p.Type != string(agent_backend_entity.TypeOpenClaw) {
+	if requireOpenClaw && p.Type != string(engine_profile_entity.TypeOpenClaw) {
 		return nil, i18n.NewError(ctx, code.AgentBackendInvalidType)
 	}
 	before := *p
@@ -239,12 +239,12 @@ func (s *engineProfileSvc) update(ctx context.Context, req *UpdateEngineProfileR
 	if err := s.validate(ctx, p); err != nil {
 		return nil, err
 	}
-	if err := agent_backend_repo.EngineProfile().Update(ctx, p); err != nil {
+	if err := engine_profile_repo.EngineProfile().Update(ctx, p); err != nil {
 		return nil, err
 	}
 	if token != "" || clearToken {
 		if err := s.saveOpenClawToken(p, token, clearToken); err != nil {
-			return nil, errors.Join(err, agent_backend_repo.EngineProfile().Update(ctx, &before))
+			return nil, errors.Join(err, engine_profile_repo.EngineProfile().Update(ctx, &before))
 		}
 	}
 	sync_svc.NotifyUpdate(ctx, syncwire.KindEngineProfile, p.ID, p.SyncMeta)
@@ -256,9 +256,9 @@ func (s *engineProfileSvc) TestOpenClaw(ctx context.Context, engineProfileID int
 	if req == nil || engineProfileID < 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
-	var saved *agent_backend_entity.AgentBackend
+	var saved *engine_profile_entity.Backend
 	if engineProfileID > 0 {
-		p, err := agent_backend_repo.EngineProfile().FindAnyStatus(ctx, engineProfileID)
+		p, err := engine_profile_repo.EngineProfile().FindAnyStatus(ctx, engineProfileID)
 		if err != nil {
 			return nil, err
 		}
@@ -266,7 +266,7 @@ func (s *engineProfileSvc) TestOpenClaw(ctx context.Context, engineProfileID int
 			return nil, i18n.NewError(ctx, code.EngineProfileNotFound)
 		}
 		// 配置的执行视图带着它自己的 sync_id，token 槽位就从这里来；没有设备即本机。
-		saved = agent_backend_entity.NewAgentBackend(p, "")
+		saved = engine_profile_entity.NewBackend(p, "")
 		saved.ID = p.ID
 	}
 	// 编辑框里的草稿叠在保存的设置上（没保存过时整份来自草稿）。
@@ -280,7 +280,7 @@ func (s *engineProfileSvc) TestOpenClaw(ctx context.Context, engineProfileID int
 // saveOpenClawToken 把 token 意图落到本机 keychain 里这份配置的槽位（按 sync_id）。
 // OpenClaw 只在桌面端跑、配置不属于某台设备：token 只属于录入它的这台桌面端，从不进
 // 配置行与同步载荷。
-func (s *engineProfileSvc) saveOpenClawToken(p *agent_backend_entity.EngineProfile, token string, clearToken bool) error {
+func (s *engineProfileSvc) saveOpenClawToken(p *engine_profile_entity.EngineProfile, token string, clearToken bool) error {
 	return s.backends.writeLocalOpenClawToken(backendcred.OpenClawTokenAccount(p.SyncID), token, clearToken)
 }
 
@@ -295,7 +295,7 @@ func (s *engineProfileSvc) Delete(ctx context.Context, req *DeleteEngineProfileR
 	if req == nil {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
-	p, err := agent_backend_repo.EngineProfile().Find(ctx, req.ID)
+	p, err := engine_profile_repo.EngineProfile().Find(ctx, req.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -319,12 +319,12 @@ func (s *engineProfileSvc) Delete(ctx context.Context, req *DeleteEngineProfileR
 		if err := department_repo.Department().ClearDefaultEngineProfile(ctx, p.ID); err != nil {
 			return err
 		}
-		return agent_backend_repo.EngineProfile().Delete(ctx, p.ID)
+		return engine_profile_repo.EngineProfile().Delete(ctx, p.ID)
 	})
 	if err != nil {
 		return nil, err
 	}
-	if p.Type == string(agent_backend_entity.TypeOpenClaw) {
+	if p.Type == string(engine_profile_entity.TypeOpenClaw) {
 		// 尽力而为：残留的 token 不再被任何配置引用，清不掉也不挡删除。
 		if err := s.saveOpenClawToken(p, "", true); err != nil {
 			logger.Ctx(ctx).Warn("agent_backend_svc.engineProfileSvc.Delete: openclaw token clear failed",
@@ -356,7 +356,7 @@ func (s *engineProfileSvc) SetAccountDefault(ctx context.Context, req *SetAccoun
 	if req == nil {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
-	p, err := agent_backend_repo.EngineProfile().Find(ctx, req.ID)
+	p, err := engine_profile_repo.EngineProfile().Find(ctx, req.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -364,11 +364,11 @@ func (s *engineProfileSvc) SetAccountDefault(ctx context.Context, req *SetAccoun
 		return nil, i18n.NewError(ctx, code.EngineProfileNotFound)
 	}
 	// 标记从上一份默认挪到这一份：两行的 is_account_default 都变了，都要上行。
-	previous, err := agent_backend_repo.EngineProfile().FindAccountDefault(ctx)
+	previous, err := engine_profile_repo.EngineProfile().FindAccountDefault(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := agent_backend_repo.EngineProfile().SetAccountDefault(ctx, p.ID); err != nil {
+	if err := engine_profile_repo.EngineProfile().SetAccountDefault(ctx, p.ID); err != nil {
 		return nil, err
 	}
 	p.IsAccountDefault = true
@@ -413,8 +413,8 @@ func toEngineProfileReferences(agents []*agent_entity.Agent, depts []*department
 }
 
 // validate 走与后端同一套保存规则：地址规范化、实体校验、供应商 / 固定模型 / 分级路由。
-// 规范化写回配置本身，校验在执行视图上做（规则只有 AgentBackend 那一份）。
-func (s *engineProfileSvc) validate(ctx context.Context, p *agent_backend_entity.EngineProfile) error {
+// 规范化写回配置本身，校验在执行视图上做（规则只有 Backend 那一份）。
+func (s *engineProfileSvc) validate(ctx context.Context, p *engine_profile_entity.EngineProfile) error {
 	// 规范化直接改配置本身（它只动设置），再用配置的视图做供应商 / 路由校验。
 	if err := normalizeTypeSettings(ctx, p); err != nil {
 		return err
@@ -422,15 +422,15 @@ func (s *engineProfileSvc) validate(ctx context.Context, p *agent_backend_entity
 	if err := p.Check(ctx); err != nil {
 		return err
 	}
-	view := agent_backend_entity.NewAgentBackend(p, "")
+	view := engine_profile_entity.NewBackend(p, "")
 	if _, err := s.backends.resolveProviderForSave(ctx, view); err != nil {
 		return err
 	}
 	return s.backends.validateRouteProviders(ctx, view)
 }
 
-func (s *engineProfileSvc) item(ctx context.Context, p *agent_backend_entity.EngineProfile) *EngineProfileItem {
-	view := agent_backend_entity.NewAgentBackend(p, "")
+func (s *engineProfileSvc) item(ctx context.Context, p *engine_profile_entity.EngineProfile) *EngineProfileItem {
+	view := engine_profile_entity.NewBackend(p, "")
 	var provider *llm_provider_entity.LLMProvider
 	if p.LLMProviderKey != "" {
 		// 展示口径尽力而为：查不到只让供应商摘要留空。
@@ -451,7 +451,7 @@ type engineSettings struct {
 	ACPArgs                                     []string
 }
 
-func applyEngineSettings(p *agent_backend_entity.EngineProfile, in engineSettings) {
+func applyEngineSettings(p *engine_profile_entity.EngineProfile, in engineSettings) {
 	p.LLMProviderKey = strings.TrimSpace(in.LLMProviderKey)
 	p.LLMModelKey = strings.TrimSpace(in.LLMModelKey)
 	p.ModelRoutes = in.ModelRoutes
@@ -474,7 +474,7 @@ func applyEngineSettings(p *agent_backend_entity.EngineProfile, in engineSetting
 
 // toEngineProfileItem 把后端展示投影（供应商摘要、模型名、token 状态都已解析好）收成
 // 引擎配置的 DTO，补上配置自己的几格。
-func toEngineProfileItem(p *agent_backend_entity.EngineProfile, b *BackendItem) *EngineProfileItem {
+func toEngineProfileItem(p *engine_profile_entity.EngineProfile, b *BackendItem) *EngineProfileItem {
 	return &EngineProfileItem{
 		ID:                    p.ID,
 		SyncID:                p.SyncID,

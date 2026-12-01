@@ -7,8 +7,8 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentskill"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -37,7 +37,7 @@ func NewSkillsHandlers() *SkillsHandlers { return &SkillsHandlers{} }
 // desktop 给远端 agent 配 per-agent 技能时展 daemon 真实可用集(而非 desktop 的)。
 // 无对应发现器 → 空(向前兼容);CLIPath 缺省时解析 daemon 本机 CLI 路径。
 func (h *SkillsHandlers) List(ctx context.Context, p SkillsListParams) (SkillsListResult, error) {
-	bt := agent_backend_entity.BackendType(p.BackendType)
+	bt := engine_profile_entity.BackendType(p.BackendType)
 	d, ok := agentskill.DiscovererFor(bt)
 	if !ok {
 		return SkillsListResult{Packs: []agentskill.SkillPack{}}, nil
@@ -78,7 +78,7 @@ func (h *SkillsHandlers) Catalog(ctx context.Context, req *agentrewire.SkillCata
 	}
 
 	backendType := req.GetBackendType()
-	bt := agent_backend_entity.BackendType(backendType)
+	bt := engine_profile_entity.BackendType(backendType)
 	installed, _, discovery := h.discoverInstalled(ctx, backendType, req.GetCliPath())
 	if discovery != wire.SkillDiscoveryOK {
 		return empty(discovery), nil
@@ -121,7 +121,7 @@ func (h *SkillsHandlers) Commands(ctx context.Context, p wire.SkillCommandsParam
 		return wire.SkillCommandsResult{Commands: []wire.SkillCommand{}, Discovery: discovery}
 	}
 
-	bt := agent_backend_entity.BackendType(p.BackendType)
+	bt := engine_profile_entity.BackendType(p.BackendType)
 	installed, cliPath, discovery := h.discoverInstalled(ctx, p.BackendType, p.CLIPath)
 	if discovery != wire.SkillDiscoveryOK {
 		return empty(discovery), nil
@@ -162,7 +162,7 @@ func (h *SkillsHandlers) Commands(ctx context.Context, p wire.SkillCommandsParam
 func (h *SkillsHandlers) discoverInstalled(
 	ctx context.Context, backendType, requestedCLIPath string,
 ) (packs []agentskill.SkillPack, cliPath, discovery string) {
-	bt := agent_backend_entity.BackendType(backendType)
+	bt := engine_profile_entity.BackendType(backendType)
 	d, ok := agentskill.DiscovererFor(bt)
 	if !ok {
 		return nil, "", wire.SkillDiscoveryUnsupported

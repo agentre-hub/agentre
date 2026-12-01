@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/protorpctest"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 )
@@ -26,10 +26,10 @@ func TestCLIModelStateReader_GivenRemoteTurnReleased_ThenStillReadsCachedRuntime
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
 
-	backend := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	backend := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:     12,
-			Type:   string(agent_backend_entity.TypeClaudeCode),
+			Type:   string(engine_profile_entity.TypeClaudeCode),
 			Status: consts.ACTIVE,
 		},
 		DeviceFingerprint: testDeviceFingerprint(7),

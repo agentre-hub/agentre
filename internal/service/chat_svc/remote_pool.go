@@ -9,7 +9,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/daemon/client"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
@@ -90,7 +90,7 @@ func (s *chatSvc) pool() remote_device_svc.ConnPool {
 // borrowRemoteRuntime 借该 backend 所指设备上共享的 *remote.Runtime,并同步预取一次
 // 能力矩阵。预取失败不阻断借用 —— rt.Capabilities() 回退到占位值,UI gating 不挂死。
 func (s *chatSvc) borrowRemoteRuntime(
-	ctx context.Context, be *agent_backend_entity.AgentBackend, sessionID int64,
+	ctx context.Context, be *engine_profile_entity.Backend, sessionID int64,
 ) (*remote.Runtime, error) {
 	rt, err := s.remotePool().Borrow(ctx, be.DeviceFingerprint, sessionID)
 	if err != nil {
@@ -103,7 +103,7 @@ func (s *chatSvc) borrowRemoteRuntime(
 // holdRemoteRuntime 与 borrowRemoteRuntime 相同,但占的是一个不属于任何会话的引用,
 // 由调用方在用完时释放(见 remotepool.Pool.Hold)。出错时 release 是可安全调用的 no-op。
 func (s *chatSvc) holdRemoteRuntime(
-	ctx context.Context, be *agent_backend_entity.AgentBackend,
+	ctx context.Context, be *engine_profile_entity.Backend,
 ) (*remote.Runtime, func(), error) {
 	rt, release, err := s.remotePool().Hold(ctx, be.DeviceFingerprint)
 	if err != nil {
@@ -121,7 +121,7 @@ func (s *chatSvc) holdRemoteRuntime(
 // 在错误路径上直接 return、从不调 release,正是靠这条契约才不泄漏租约。
 // 由 TestBorrowRemoteRuntimeForTurn_DialFailure_HoldsNothingAndReleaseIsANoop 守住。
 func (s *chatSvc) borrowRemoteRuntimeForTurn(
-	ctx context.Context, be *agent_backend_entity.AgentBackend, sessionID int64,
+	ctx context.Context, be *engine_profile_entity.Backend, sessionID int64,
 ) (*remote.Runtime, func(), error) {
 	rt, release, err := s.remotePool().BorrowForTurn(ctx, be.DeviceFingerprint, sessionID)
 	if err != nil {
@@ -135,9 +135,9 @@ func (s *chatSvc) borrowRemoteRuntimeForTurn(
 // 之后 rt.Capabilities() 直接返实际能力。已缓存过的 backendType 直接 noop
 // (cache 命中不会再发 RPC)。
 func (s *chatSvc) prefetchRemoteCapabilities(
-	ctx context.Context, rt *remote.Runtime, be *agent_backend_entity.AgentBackend,
+	ctx context.Context, rt *remote.Runtime, be *engine_profile_entity.Backend,
 ) {
-	if err := rt.Prefetch(ctx, agent_backend_entity.BackendType(be.Type)); err != nil {
+	if err := rt.Prefetch(ctx, engine_profile_entity.BackendType(be.Type)); err != nil {
 		deviceID, _ := localPairedDeviceID(ctx, be.DeviceFingerprint)
 		logger.Ctx(ctx).Warn("borrowRemoteRuntime: capability prefetch failed",
 			zap.Int64("deviceID", deviceID),

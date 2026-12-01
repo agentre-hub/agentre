@@ -13,9 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -42,7 +42,7 @@ type recordingGateway struct {
 	state          string            // GatewayStatus.State；newRecordingGateway 默认 running
 }
 
-func (g *recordingGateway) IssueToken(_ context.Context, _ *agent_backend_entity.AgentBackend, ttl time.Duration) (string, error) {
+func (g *recordingGateway) IssueToken(_ context.Context, _ *engine_profile_entity.Backend, ttl time.Duration) (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.issued++
@@ -50,7 +50,7 @@ func (g *recordingGateway) IssueToken(_ context.Context, _ *agent_backend_entity
 	return fmt.Sprintf("tok-%d", g.issued), nil
 }
 
-func (g *recordingGateway) IssueTokenFor(_ context.Context, _ *agent_backend_entity.AgentBackend, providerKey, modelKey string, ttl time.Duration) (string, error) {
+func (g *recordingGateway) IssueTokenFor(_ context.Context, _ *engine_profile_entity.Backend, providerKey, modelKey string, ttl time.Duration) (string, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.issued++
@@ -111,11 +111,11 @@ func (g *recordingGateway) Status() httpgateway.GatewayStatus {
 	return httpgateway.GatewayStatus{State: g.state}
 }
 
-func claudeBackendFixture() *agent_backend_entity.AgentBackend {
-	return &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+func claudeBackendFixture() *engine_profile_entity.Backend {
+	return &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:   7,
-			Type: string(agent_backend_entity.TypeClaudeCode),
+			Type: string(engine_profile_entity.TypeClaudeCode),
 		},
 	}
 }
@@ -319,7 +319,7 @@ func TestPrepareTurnRun_LocalTokenRoutesToTurnProvider(t *testing.T) {
 	gw := newRecordingGateway()
 	s := &chatSvc{gateway: gw}
 	runner := &directRunRunner{request: make(chan agentruntime.RunRequest, 1)}
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner))
 	allowTurnMemoryDefaults(t)
 	prevCwd := CurrentCwdResolver()
 	t.Cleanup(func() { RegisterCwdResolver(prevCwd) })
@@ -328,10 +328,10 @@ func TestPrepareTurnRun_LocalTokenRoutesToTurnProvider(t *testing.T) {
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, ProviderKey: "session-picked"}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:             12,
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey: "agent-bound",
 		},
 	}
@@ -357,10 +357,10 @@ func TestPrepareTurnRun_LocalTokenRoutesToTurnProvider(t *testing.T) {
 // 反向那一半是硬不变量 1：整轮压根没有 effective provider（真·CLI 登录态）时行为完全不变
 // —— 照常起轮，只是不带网关参数。
 func TestPrepareTurnRun_SessionProviderNeedsRunningGateway(t *testing.T) {
-	newTurn := func(t *testing.T) (*chatSvc, *chat_entity.Session, *agent_entity.Agent, *agent_backend_entity.AgentBackend) {
+	newTurn := func(t *testing.T) (*chatSvc, *chat_entity.Session, *agent_entity.Agent, *engine_profile_entity.Backend) {
 		t.Helper()
 		runner := &directRunRunner{request: make(chan agentruntime.RunRequest, 1)}
-		t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner))
+		t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner))
 		allowTurnMemoryDefaults(t)
 		prevCwd := CurrentCwdResolver()
 		t.Cleanup(func() { RegisterCwdResolver(prevCwd) })
@@ -371,10 +371,10 @@ func TestPrepareTurnRun_SessionProviderNeedsRunningGateway(t *testing.T) {
 			&chat_entity.Session{ID: 100, AgentID: 7},
 			&agent_entity.Agent{ID: 7, EngineProfileID: 12},
 			// 登录态：agent 这一档没绑任何供应商。
-			&agent_backend_entity.AgentBackend{
-				EngineProfile: agent_backend_entity.EngineProfile{
+			&engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
 					ID:   12,
-					Type: string(agent_backend_entity.TypeClaudeCode),
+					Type: string(engine_profile_entity.TypeClaudeCode),
 				},
 			}
 	}
@@ -410,7 +410,7 @@ func TestPrepareTurnRun_SessionProviderNeedsRunningGateway(t *testing.T) {
 func TestPrepareTurnRun_PiAgentSessionProviderNeedsRunningGateway(t *testing.T) {
 	registerProviderMockForTurn(t, "session-picked", "", string(llm_provider_entity.TypeAnthropic))
 	runner := &directRunRunner{request: make(chan agentruntime.RunRequest, 1)}
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypePiAgent, runner))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypePiAgent, runner))
 	allowTurnMemoryDefaults(t)
 	prevCwd := CurrentCwdResolver()
 	t.Cleanup(func() { RegisterCwdResolver(prevCwd) })
@@ -421,10 +421,10 @@ func TestPrepareTurnRun_PiAgentSessionProviderNeedsRunningGateway(t *testing.T) 
 	// 登录态 pi 后端（这一档没绑供应商）+ 会话自己选了一个 agentre 供应商。
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, ProviderKey: "session-picked"}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:   12,
-			Type: string(agent_backend_entity.TypePiAgent),
+			Type: string(engine_profile_entity.TypePiAgent),
 		},
 	}
 	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
@@ -445,7 +445,7 @@ func TestPrepareTurnRun_PiAgentSessionProviderNeedsRunningGateway(t *testing.T) 
 func TestPrepareTurnRun_BackendFixedModelResolvesSpecificChild(t *testing.T) {
 	registerProviderMockForTurn(t, "key-1", "mk-fixed", "")
 	runner := &directRunRunner{request: make(chan agentruntime.RunRequest, 1)}
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner))
 	allowTurnMemoryDefaults(t)
 	prevCwd := CurrentCwdResolver()
 	t.Cleanup(func() { RegisterCwdResolver(prevCwd) })
@@ -455,10 +455,10 @@ func TestPrepareTurnRun_BackendFixedModelResolvesSpecificChild(t *testing.T) {
 	s := &chatSvc{gateway: newRecordingGateway()}
 	sess := &chat_entity.Session{ID: 100, AgentID: 7}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:             12,
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey: "key-1",
 			LLMModelKey:    "mk-fixed",
 			Status:         consts.ACTIVE,
@@ -485,7 +485,7 @@ func TestPrepareTurnRun_BackendFixedModelResolvesSpecificChild(t *testing.T) {
 func TestPrepareTurnRun_BackendProviderDefaultFollowsCurrentDefault(t *testing.T) {
 	registerProviderMockForTurn(t, "key-1", "", "")
 	runner := &directRunRunner{request: make(chan agentruntime.RunRequest, 1)}
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner))
 	allowTurnMemoryDefaults(t)
 	prevCwd := CurrentCwdResolver()
 	t.Cleanup(func() { RegisterCwdResolver(prevCwd) })
@@ -495,10 +495,10 @@ func TestPrepareTurnRun_BackendProviderDefaultFollowsCurrentDefault(t *testing.T
 	s := &chatSvc{gateway: newRecordingGateway()}
 	sess := &chat_entity.Session{ID: 100, AgentID: 7}
 	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:             12,
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey: "key-1",
 			Status:         consts.ACTIVE,
 		},
@@ -523,10 +523,10 @@ func TestPrepareTurnRun_BackendProviderDefaultFollowsCurrentDefault(t *testing.T
 func TestEffectiveLLMForTurn_SessionOverridesProviderSkipsBackendFixedModel(t *testing.T) {
 	registerProviderMockForTurn(t, "session-picked", "", "")
 	s := &chatSvc{}
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:             12,
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey: "agent-bound",
 			LLMModelKey:    "mk-fixed",
 			Status:         consts.ACTIVE,

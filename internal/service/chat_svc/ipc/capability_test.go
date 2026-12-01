@@ -6,13 +6,13 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 )
 
 func TestCapabilitiesFor_ClaudeCode(t *testing.T) {
 	Convey("claudecode backend 返回完整能力集 + plan/acceptEdits 等 mode", t, func() {
-		caps := capabilitiesFor(agent_backend_entity.TypeClaudeCode)
+		caps := capabilitiesFor(engine_profile_entity.TypeClaudeCode)
 		So(caps.Has(capability.CapAbort), ShouldBeTrue)
 		So(caps.Has(capability.CapSetPermission), ShouldBeTrue)
 		So(caps.PermissionModeMeta.AllowedModes, ShouldContain, "plan")
@@ -23,14 +23,14 @@ func TestCapabilitiesFor_ClaudeCode(t *testing.T) {
 
 func TestCapabilitiesFor_Codex(t *testing.T) {
 	Convey("codex backend 有 caps but SwitchableDuringTurn=false", t, func() {
-		caps := capabilitiesFor(agent_backend_entity.TypeCodex)
+		caps := capabilitiesFor(engine_profile_entity.TypeCodex)
 		So(caps.PermissionModeMeta.SwitchableDuringTurn, ShouldBeFalse)
 	})
 }
 
 func TestCapabilitiesFor_Builtin(t *testing.T) {
 	Convey("builtin backend 返回非空 caps", t, func() {
-		caps := capabilitiesFor(agent_backend_entity.TypeBuiltin)
+		caps := capabilitiesFor(engine_profile_entity.TypeBuiltin)
 		So(caps.Set, ShouldNotBeNil)
 	})
 }
@@ -45,7 +45,7 @@ func TestCapabilitiesFor_Unknown(t *testing.T) {
 func TestGetBackendCapabilities_ClaudeCode(t *testing.T) {
 	Convey("按 backendType 取 caps：claudecode 返回完整 PermissionModeMeta，前端新对话用", t, func() {
 		resp, err := GetBackendCapabilities(context.Background(), &GetBackendCapabilitiesRequest{
-			BackendType: string(agent_backend_entity.TypeClaudeCode),
+			BackendType: string(engine_profile_entity.TypeClaudeCode),
 		})
 		So(err, ShouldBeNil)
 		So(resp, ShouldNotBeNil)
@@ -59,7 +59,7 @@ func TestGetBackendCapabilities_ClaudeCode(t *testing.T) {
 func TestGetBackendCapabilities_Codex(t *testing.T) {
 	Convey("codex 返回受限 mode 集合（default/plan），SwitchableDuringTurn=false", t, func() {
 		resp, err := GetBackendCapabilities(context.Background(), &GetBackendCapabilitiesRequest{
-			BackendType: string(agent_backend_entity.TypeCodex),
+			BackendType: string(engine_profile_entity.TypeCodex),
 		})
 		So(err, ShouldBeNil)
 		So(resp.PermissionModeMeta.SwitchableDuringTurn, ShouldBeFalse)
@@ -69,7 +69,7 @@ func TestGetBackendCapabilities_Codex(t *testing.T) {
 func TestGetBackendCapabilities_PiAgent(t *testing.T) {
 	Convey("Given the Pi backend When querying capabilities Then fork_session is advertised", t, func() {
 		resp, err := GetBackendCapabilities(context.Background(), &GetBackendCapabilitiesRequest{
-			BackendType: string(agent_backend_entity.TypePiAgent),
+			BackendType: string(engine_profile_entity.TypePiAgent),
 		})
 		So(err, ShouldBeNil)
 		So(resp.Capabilities, ShouldContain, string(capability.CapForkSession))

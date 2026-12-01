@@ -5,14 +5,14 @@ import (
 	"os"
 	"testing"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/device_pref_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
@@ -50,11 +50,11 @@ func (noCLIPathOverrides) Find(context.Context, string, devicefp.Carrier) (*devi
 }
 
 // memberOwnProfile 成员生效的引擎配置 = 它自己引用的那份；没引用时没有。
-func memberOwnProfile(ctx context.Context, a *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+func memberOwnProfile(ctx context.Context, a *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 	if a == nil || a.EngineProfileID <= 0 {
 		return nil, nil
 	}
-	return agent_backend_repo.EngineProfile().Find(ctx, a.EngineProfileID)
+	return engine_profile_repo.EngineProfile().Find(ctx, a.EngineProfileID)
 }
 
 // fixtureDevices 是 dispatchProfileTo 记下的「这份配置派发到哪台设备」。用例不并行。

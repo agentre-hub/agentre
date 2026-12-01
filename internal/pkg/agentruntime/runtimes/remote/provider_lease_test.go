@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -37,9 +37,9 @@ func (directConn) DirectRoute() bool { return true }
 
 func leaseRunParams(t *testing.T) wire.RunParams {
 	t.Helper()
-	backend, err := json.Marshal(&agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+	backend, err := json.Marshal(&engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey: "pk-bound",
 			ModelRoutes:    `{"OPUS":{"providerKey":"pk-route","modelKey":"mk"},"HAIKU":{"providerKey":"pk-bound"}}`,
 		},
@@ -82,9 +82,9 @@ func TestBuildRunRequest_GivenARelayedConnection_ThenNoLeaseIsAttached(t *testin
 func TestBuildRunRequest_GivenATurnWithoutProviders_ThenNothingIsAsked(t *testing.T) {
 	source := &recordingLeaseSource{}
 	r := New(directConn{newFakeConn()}, WithProviderLeases(source))
-	backend, err := json.Marshal(&agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypeClaudeCode),
+	backend, err := json.Marshal(&engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
 		},
 	})
 	require.NoError(t, err)

@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -32,8 +32,8 @@ func TestTurnCLIModels_GivenEngineProfileTurn_ThenCatalogIsLookedUpByProfileAndD
 	src := &fakeCLIModels{resp: &agent_backend_svc.ListCLIModelsResponse{Models: []agentruntime.CLIModel{{Value: "sonnet"}}}}
 	run := &turnRun{
 		svc: &chatSvc{cliModels: src},
-		be: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		be: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				Type: "claudecode",
 			},
 			DeviceFingerprint: devicefp.Carrier("sha256:box"),
@@ -54,8 +54,8 @@ func TestTurnCLIModels_GivenEngineProfileTurn_ThenCatalogIsLookedUpByProfileAndD
 // 视图没有可查的身份，不能拿零值去问。
 func TestTurnCLIModels_GivenTurnWithoutEngineProfile_ThenCatalogIsUnknownWithoutLookup(t *testing.T) {
 	src := &fakeCLIModels{resp: &agent_backend_svc.ListCLIModelsResponse{Models: []agentruntime.CLIModel{{Value: "opus"}}}}
-	run := &turnRun{svc: &chatSvc{cliModels: src}, be: &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	run := &turnRun{svc: &chatSvc{cliModels: src}, be: &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			Type: "claudecode",
 		},
 	}}
@@ -73,7 +73,7 @@ func TestTurnCLIModels_GivenLookupFailsOrReportsError_ThenCatalogIsUnknown(t *te
 		"catalog error": {resp: &agent_backend_svc.ListCLIModelsResponse{Error: "cli missing"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			run := &turnRun{svc: &chatSvc{cliModels: src}, be: &agent_backend_entity.AgentBackend{}, req: agentruntime.RunRequest{EngineProfileID: 31}}
+			run := &turnRun{svc: &chatSvc{cliModels: src}, be: &engine_profile_entity.Backend{}, req: agentruntime.RunRequest{EngineProfileID: 31}}
 			models, known := run.cliModelCatalog(context.Background())
 			assert.False(t, known)
 			assert.Empty(t, models)

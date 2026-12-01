@@ -8,15 +8,15 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
@@ -32,14 +32,14 @@ func registerAgentBackendForSubagentSession(t *testing.T, ctrl *gomock.Controlle
 		Return(&agent_entity.Agent{ID: agentID, EngineProfileID: 12}, nil).AnyTimes()
 
 	// 成员生效的引擎配置 = 它自己引用的那份(testmain_test.go 的 memberOwnProfile)。
-	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
-	prevP := agent_backend_repo.EngineProfile()
-	agent_backend_repo.RegisterEngineProfile(profiles)
-	t.Cleanup(func() { agent_backend_repo.RegisterEngineProfile(prevP) })
+	profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
+	prevP := engine_profile_repo.EngineProfile()
+	engine_profile_repo.RegisterEngineProfile(profiles)
+	t.Cleanup(func() { engine_profile_repo.RegisterEngineProfile(prevP) })
 	profiles.EXPECT().Find(gomock.Any(), int64(12)).
-		Return(&agent_backend_entity.EngineProfile{
+		Return(&engine_profile_entity.EngineProfile{
 			ID:                    12,
-			Type:                  string(agent_backend_entity.TypeClaudeCode),
+			Type:                  string(engine_profile_entity.TypeClaudeCode),
 			DefaultPermissionMode: defaultMode,
 			Status:                consts.ACTIVE,
 		}, nil).AnyTimes()

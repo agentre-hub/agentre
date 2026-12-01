@@ -32,7 +32,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/identity"
 	"github.com/agentre-hub/agentre/internal/daemon/lancert"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
@@ -197,7 +197,7 @@ func TestIntegration_FullFlow(t *testing.T) {
 		agentruntime.TextDelta{Text: " world"},
 		agentruntime.Done{},
 	})
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 	t.Cleanup(restore)
 
 	// 2. Boot the daemon.
@@ -337,7 +337,7 @@ func TestIntegration_TLS_AllModes(t *testing.T) {
 	// Swap a fake backend runner so we don't need a real provider/CLI.
 	fake := &fakeBackendRunner{}
 	fake.setEvents([]agentruntime.Event{agentruntime.Done{}})
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 	t.Cleanup(restore)
 
 	// Use os.MkdirTemp with a short prefix in /tmp to avoid exceeding the
@@ -557,7 +557,7 @@ func connectPinnedOverWSS(t *testing.T, wssURL, certPEM, token string) {
 func TestIntegration_UnauthGuard(t *testing.T) {
 	fake := &fakeBackendRunner{}
 	fake.setEvents([]agentruntime.Event{agentruntime.Done{}})
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 	t.Cleanup(restore)
 
 	// Use os.MkdirTemp with a short prefix in /tmp to avoid exceeding the
@@ -770,7 +770,7 @@ const rigDeviceFingerprint devicefp.Initiator = "sha256:test-device"
 
 func bootRemoteRig(t *testing.T, script []agentruntime.Event) *pairedTestRig {
 	t.Helper()
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, &pacedBackendRunner{events: script})
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &pacedBackendRunner{events: script})
 	t.Cleanup(restore)
 
 	// Short prefix avoids exceeding macOS 104-byte unix socket path limit.
@@ -905,9 +905,9 @@ func (r *pairedTestRig) startRun(t *testing.T, sid int64) (<-chan agentruntime.E
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	events, result, err := r.runner.Run(ctx, agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 				ID:   1,
 				Name: "test-backend",
 			},
@@ -1090,7 +1090,7 @@ func (r *steerAwareRunner) Steer(_ context.Context, _ int64, queuedID, text stri
 func bootSteerAwareRig(t *testing.T, r *steerAwareRunner) *pairedTestRig {
 	t.Helper()
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, r))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, r))
 	return rig
 }
 
@@ -1218,7 +1218,7 @@ func bootGatedRig(t *testing.T, r *gatedBackendRunner) *pairedTestRig {
 	t.Helper()
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
 	// bootRemoteRig 自己也换过一次 backend;t.Cleanup 是后进先出,这里的还原先跑。
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, r))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, r))
 	return rig
 }
 
@@ -1272,7 +1272,7 @@ func (a *approvalBackendRunner) deliveredIDs() []string {
 func bootApprovalRig(t *testing.T, r *approvalBackendRunner) *pairedTestRig {
 	t.Helper()
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, r))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, r))
 	return rig
 }
 
@@ -1373,7 +1373,7 @@ func (a *keyedApprovalRunner) waiterCount() int {
 func bootKeyedApprovalRig(t *testing.T, r *keyedApprovalRunner) *pairedTestRig {
 	t.Helper()
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, r))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, r))
 	return rig
 }
 
@@ -1381,9 +1381,9 @@ func bootKeyedApprovalRig(t *testing.T, r *keyedApprovalRunner) *pairedTestRig {
 // 设备手里只有一条裸连接,而 R16 的隔离恰恰要求它也起得了自己的会话。
 func startRunAs(t *testing.T, cli client.ProtobufConnection, dir string, sid int64, userText string) {
 	t.Helper()
-	be, err := json.Marshal(agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypeClaudeCode),
+	be, err := json.Marshal(engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
 			ID:   1,
 			Name: "test-backend",
 		},
@@ -1899,7 +1899,7 @@ func TestIntegration_SkillsList(t *testing.T) {
 		{ID: "superpowers@claude-plugins-official", Name: "superpowers", Installed: true, Source: agentskill.SourceInstalled, GloballyEnabled: true},
 		{ID: "opsctl@opskat", Name: "opsctl", Installed: true, Source: agentskill.SourceInstalled},
 	}
-	restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, rigSkillDisc{packs: want})
+	restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, rigSkillDisc{packs: want})
 	t.Cleanup(restore)
 	// daemon 本机 CLI 路径解析换成桩,免依赖宿主 PATH(替身发现器不消费它,这里仅求确定性)。
 	handlers.SetResolveCLIPathFunc(func(string) (string, bool, error) { return "/daemon/bin/claude", true, nil })
@@ -1921,7 +1921,7 @@ func TestIntegration_SkillsList(t *testing.T) {
 // 目标的技能时,靠它替掉「手打 skill id」——问的是**这台机器上**装了什么,答的是
 // 一份能直接渲染的目录(已装 + 推荐,逐行标注这一档授权了没有)。
 func TestIntegration_SkillsCatalog(t *testing.T) {
-	restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, rigSkillDisc{packs: []agentskill.SkillPack{
+	restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, rigSkillDisc{packs: []agentskill.SkillPack{
 		{
 			ID: "superpowers@claude-plugins-official", Name: "superpowers",
 			Description: "TDD 与头脑风暴", Skills: []string{"brainstorming"},
@@ -2503,7 +2503,7 @@ func liveDirectEndpoint(d *Daemon) ([]string, string) {
 // 得到与中转 auth.account 相同的对端指纹与账号身份:一台起的会话被另一台接管并回答
 // 待决策,已不是属主的发起端仍从扇出里看到它被解决(扇出只认同账号的连接)。
 func TestIntegration_AutoDirect_GivenDesktopsHoldTheirDelivery_WhenTheAccountServerIsDown_ThenAuthDirectCarriesTheAccountIdentityThroughFanOut(t *testing.T) {
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, &twoClientApprovalRunner{}))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &twoClientApprovalRunner{}))
 	dir, err := os.MkdirTemp("", "ard-direct")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
@@ -2806,7 +2806,7 @@ func accountClientForIntegration(t *testing.T, d *Daemon, fingerprint devicefp.I
 // a relay disconnect removes its authenticated connection from the registry.
 func TestIntegration_RelayInitiatedChannelServesAccountRuntimeAndCleansUp(t *testing.T) {
 	fake := &fakeBackendRunner{}
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 	t.Cleanup(restore)
 
 	dir, err := os.MkdirTemp("", "ard-relay")
@@ -3018,9 +3018,9 @@ func TestIntegration_MultiClientVisibility_GatesAllPeerAccessByLoggedInAccount(t
 		awaitLifecycle(t, peerB, 302, wire.SessionLifecycleIdle)
 
 		// peerA 在 peerB 那条会话上开新一轮,点名 origin。
-		be, err := json.Marshal(agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		be, err := json.Marshal(engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 				ID:   1,
 				Name: "test-backend",
 			},
@@ -3199,7 +3199,7 @@ func awaitEventOfType[E agentruntime.Event](t *testing.T, frames <-chan wire.Eve
 // 不变」)。
 func TestIntegration_MultiClientLiveEvents_SameAccountConnsShareOneSessionStream(t *testing.T) {
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, &twoClientApprovalRunner{}))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &twoClientApprovalRunner{}))
 
 	credential := loginDaemonForIntegration(t, rig.d, "account-42")
 	const desktopFingerprint = "sha256:account-desktop"
@@ -3241,7 +3241,7 @@ func TestIntegration_MultiClientLiveEvents_SameAccountConnsShareOneSessionStream
 // 也收不到别人会话的实时事件 —— 扇出只在已登录 daemon 上成立。
 func TestIntegration_MultiClientLiveEvents_LoggedOutDaemonKeepsEventsWithTheOriginatingPeer(t *testing.T) {
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, &twoClientApprovalRunner{}))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &twoClientApprovalRunner{}))
 
 	other := pairSecondDevice(t, rig.d, "sha256:peer-b")
 	otherFrames := subscribeEventFrames(t, other)
@@ -3310,7 +3310,7 @@ func TestIntegration_SessionCatchup_ListAndPullReplayTheWholeTurn(t *testing.T) 
 	require.Len(t, list.Sessions, 1, "跑过一轮的会话必须出现在清单里")
 	got := list.Sessions[0]
 	assert.Equal(t, convID(900), got.ConversationID)
-	assert.Equal(t, string(agent_backend_entity.TypeClaudeCode), got.BackendType)
+	assert.Equal(t, string(engine_profile_entity.TypeClaudeCode), got.BackendType)
 	assert.Equal(t, wire.SessionLifecycleIdle, got.LifecycleState, "轮结束后会话等待下一轮")
 	assert.False(t, got.WaitingForInput)
 	assert.Equal(t, int64(wantTotal), got.LatestSeq, "最新 seq 取自持久编号计数器")
@@ -3735,7 +3735,7 @@ func TestIntegration_SessionCatchup_PendingWaitersNeverCrossPeers(t *testing.T) 
 // 靠它把断连前的转录补完),但接不回实时流 —— 那一轮的子进程随上一个 daemon 进程消亡了,
 // 接管它等于让客户端对着一条永远不会再产出任何东西的会话无限期等下去。
 func TestIntegration_SessionCatchup_DaemonRestartMarksSessionsInterrupted(t *testing.T) {
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode,
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode,
 		&pacedBackendRunner{events: []agentruntime.Event{
 			agentruntime.TextDelta{Text: "hello"},
 			agentruntime.Done{},
@@ -3943,9 +3943,9 @@ func (r *pairedTestRig) startRunOn(t *testing.T, rt *remote.Runtime, sid int64) 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	events, result, err := rt.Run(ctx, agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 				ID:   1,
 				Name: "test-backend",
 			},
@@ -3992,7 +3992,7 @@ func bootPhasedRig(t *testing.T, r *phasedBackendRunner) *pairedTestRig {
 	t.Helper()
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
 	// bootRemoteRig 自己也换过一次 backend;t.Cleanup 是后进先出,这里的还原先跑。
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, r))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, r))
 	return rig
 }
 
@@ -4412,7 +4412,7 @@ func (*haltingBackendRunner) Abort(context.Context, int64, uint64) (agentruntime
 func TestIntegration_MidTurnCrash_KeepsTheCheckpointedBlocks(t *testing.T) {
 	toolInput, err := json.Marshal(map[string]any{"path": "README.md"})
 	require.NoError(t, err)
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, &haltingBackendRunner{events: []agentruntime.Event{
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &haltingBackendRunner{events: []agentruntime.Event{
 		agentruntime.TextDelta{Text: "reading"},
 		agentruntime.ToolCall{ID: "tu-1", Name: "Read", Input: toolInput},
 		agentruntime.ToolResult{ToolCallID: "tu-1", Content: "ok"},
@@ -4549,14 +4549,14 @@ func (r *blockCapturingRunner) received() []blocks.ContentBlock {
 func TestIntegration_RunWithUserBlocks_LandsAttachmentsInTheUserMessage(t *testing.T) {
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
 	rt := &blockCapturingRunner{}
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	events, result, err := rig.runner.Run(ctx, agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 				ID:   1,
 				Name: "test-backend",
 			},
@@ -4639,7 +4639,7 @@ func (*steerThenFinishRunner) Abort(context.Context, int64, uint64) (agentruntim
 func TestIntegration_SteerConsumed_SegmentsTheHostTranscript(t *testing.T) {
 	rt := &steerThenFinishRunner{}
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 
 	events, _ := rig.startRun(t, 790)
 
@@ -4742,7 +4742,7 @@ func (*steerDuringToolRunner) Abort(context.Context, int64, uint64) (agentruntim
 func TestIntegration_SteerConsumedWhileToolInFlight_SegmentsAfterTheToolResult(t *testing.T) {
 	rt := &steerDuringToolRunner{}
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 
 	events, _ := rig.startRun(t, 791)
 
@@ -4780,14 +4780,14 @@ func TestIntegration_SteerConsumedWhileToolInFlight_SegmentsAfterTheToolResult(t
 func TestIntegration_RunWithUserBlocksCarryingTheText_DoesNotLandTheTextTwice(t *testing.T) {
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
 	rt := &blockCapturingRunner{}
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	events, result, err := rig.runner.Run(ctx, agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 				ID:   1,
 				Name: "test-backend",
 			},
@@ -4876,7 +4876,7 @@ func TestIntegration_SteerWhileToolNeverResolves_SegmentsAnyway(t *testing.T) {
 		tail: []agentruntime.Event{agentruntime.TextDelta{Text: "after-steer"}, agentruntime.Done{}},
 	}
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 
 	events, _ := rig.startRun(t, 792)
 
@@ -4926,7 +4926,7 @@ func TestIntegration_SteerWhileToolNeverResolves_SegmentsAnyway(t *testing.T) {
 func TestIntegration_SteerAsTheLastEventOfTheTurn_StillLandsAtFinish(t *testing.T) {
 	rt := &steerWhileToolNeverResolvesRunner{}
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 
 	events, _ := rig.startRun(t, 793)
 

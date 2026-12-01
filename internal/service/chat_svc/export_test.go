@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -25,13 +25,13 @@ func ToChatMessageForTest(m *chat_entity.Message) (ChatMessage, error) {
 
 // DriveAutonomousTurnForTest 暴露 driveAutonomousTurn 给外部测试包,直接驱动一轮
 // 自主续轮(不经 watcher goroutine,便于同步断言落库 + stream)。
-func DriveAutonomousTurnForTest(ctx context.Context, svc ChatSvc, sessionID int64, be *agent_backend_entity.AgentBackend, at agentruntime.AutonomousTurn) {
+func DriveAutonomousTurnForTest(ctx context.Context, svc ChatSvc, sessionID int64, be *engine_profile_entity.Backend, at agentruntime.AutonomousTurn) {
 	svc.(*chatSvc).driveAutonomousTurn(ctx, sessionID, be, at)
 }
 
 // StartAutonomousWatcherForTest 暴露 startAutonomousWatcher 给外部测试包,验证
 // watcher goroutine 起停 + 逐轮驱动。
-func StartAutonomousWatcherForTest(svc ChatSvc, sessionID int64, be *agent_backend_entity.AgentBackend, src agentruntime.AutonomousTurnSource) {
+func StartAutonomousWatcherForTest(svc ChatSvc, sessionID int64, be *engine_profile_entity.Backend, src agentruntime.AutonomousTurnSource) {
 	svc.(*chatSvc).startAutonomousWatcher(sessionID, be, src)
 }
 
@@ -44,12 +44,12 @@ func IsAutonomousWatcherActiveForTest(svc ChatSvc, sessionID int64) bool {
 
 // DriveSubagentActivityForTest 暴露 driveSubagentActivity 给外部测试包,直接驱动一轮
 // 后台 subagent 内部活动流(不经 watcher goroutine,便于同步断言落库 + stream)。
-func DriveSubagentActivityForTest(ctx context.Context, svc ChatSvc, sessionID int64, be *agent_backend_entity.AgentBackend, act agentruntime.SubagentActivity) {
+func DriveSubagentActivityForTest(ctx context.Context, svc ChatSvc, sessionID int64, be *engine_profile_entity.Backend, act agentruntime.SubagentActivity) {
 	svc.(*chatSvc).driveSubagentActivity(ctx, sessionID, be, act)
 }
 
 // StartSubagentActivityWatcherForTest 暴露 startSubagentActivityWatcher 给外部测试包。
-func StartSubagentActivityWatcherForTest(svc ChatSvc, sessionID int64, be *agent_backend_entity.AgentBackend, src agentruntime.SubagentActivitySource) {
+func StartSubagentActivityWatcherForTest(svc ChatSvc, sessionID int64, be *engine_profile_entity.Backend, src agentruntime.SubagentActivitySource) {
 	svc.(*chatSvc).startSubagentActivityWatcher(sessionID, be, src)
 }
 

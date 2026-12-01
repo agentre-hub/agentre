@@ -13,9 +13,9 @@ import (
 	context "context"
 	reflect "reflect"
 
-	agent_backend_entity "github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	agent_entity "github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	chat_entity "github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	engine_profile_entity "github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -242,10 +242,10 @@ func (m *MockEnginePort) EXPECT() *MockEnginePortMockRecorder {
 }
 
 // Effective mocks base method.
-func (m *MockEnginePort) Effective(ctx context.Context, a *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+func (m *MockEnginePort) Effective(ctx context.Context, a *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Effective", ctx, a)
-	ret0, _ := ret[0].(*agent_backend_entity.EngineProfile)
+	ret0, _ := ret[0].(*engine_profile_entity.EngineProfile)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

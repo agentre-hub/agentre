@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 )
@@ -45,7 +45,7 @@ func TestRuntimeFor_ReturnsNilForUnknownType(t *testing.T) {
 
 func TestSwapRuntimeForTest_RoundTrip(t *testing.T) {
 	t.Run("替换未注册的 type 后 restore 会清除", func(t *testing.T) {
-		const fakeType agent_backend_entity.BackendType = "swaptest-unknown"
+		const fakeType engine_profile_entity.BackendType = "swaptest-unknown"
 		assert.Nil(t, RuntimeFor(fakeType))
 		restore := SwapRuntimeForTest(fakeType, stubRuntime{name: "x"})
 		assert.NotNil(t, RuntimeFor(fakeType))
@@ -54,7 +54,7 @@ func TestSwapRuntimeForTest_RoundTrip(t *testing.T) {
 	})
 
 	t.Run("替换已注册的 type 后 restore 会还原", func(t *testing.T) {
-		const fakeType agent_backend_entity.BackendType = "swaptest-existing"
+		const fakeType engine_profile_entity.BackendType = "swaptest-existing"
 		original := stubRuntime{name: "orig"}
 		RegisterRuntime(fakeType, original)
 		t.Cleanup(func() {

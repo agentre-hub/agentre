@@ -9,8 +9,8 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentskill"
 )
 
@@ -45,7 +45,7 @@ func newCacheFixture(t *testing.T, gate chan struct{}) *cacheFixture {
 	f := newFixture(t)
 	f.cliPath = "/bin/claude"
 	calls, cliPath := &atomic.Int32{}, &atomic.Value{}
-	restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, countingDisc{calls: calls, gate: gate, cliPath: cliPath})
+	restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, countingDisc{calls: calls, gate: gate, cliPath: cliPath})
 	t.Cleanup(restore)
 	return &cacheFixture{fixture: f, calls: calls, cliPath: cliPath}
 }
@@ -172,7 +172,7 @@ func TestDiscoveryCache_ErrorsAreNotCached(t *testing.T) {
 		f := newCacheFixture(t, nil)
 		calls, fail := &atomic.Int32{}, &atomic.Bool{}
 		fail.Store(true)
-		restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, errDisc{calls: calls, fail: fail})
+		restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, errDisc{calls: calls, fail: fail})
 		defer restore()
 		_, err := f.list(context.Background(), false)
 		So(err, ShouldNotBeNil)
@@ -211,7 +211,7 @@ func TestDiscoveryCache_Remote(t *testing.T) {
 		f.svc.remote = rem
 		// 本机发现器在场(运行时支持技能包),但本机跑不了,不该被问到。
 		local := &atomic.Int32{}
-		t.Cleanup(agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, countingDisc{calls: local}))
+		t.Cleanup(agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, countingDisc{calls: local}))
 
 		Convey("同设备第二次不再问远端;换了设备不共享;refresh 重问", func() {
 			_, _ = f.svc.MemberSkillCatalog(ctx, 1, false)

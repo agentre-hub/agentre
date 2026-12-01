@@ -1,4 +1,4 @@
-package agent_backend_entity
+package engine_profile_entity
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 // BackendKind 把「不同 backend 类型的取值约束」做成可扩展集合。
 //
 // 新增一种 backend 类型时实现 BackendKind 并在 backendKinds 包级 var 里登记，
-// agent_backend_entity.AgentBackend.Check 会自动按类型分派。**禁止 init() 副作用**——
+// engine_profile_entity.Backend.Check 会自动按类型分派。**禁止 init() 副作用**——
 // 静态 map 让测试可以在不重置全局状态的情况下并行跑。
 type BackendKind interface {
 	// KnownAliases 列出本 kind 支持的 model_routes alias 键（claudecode = OPUS/SONNET/HAIKU；
@@ -35,7 +35,7 @@ type BackendKind interface {
 
 	// ValidateExtra 对 sandbox / approval / env_json 等独有字段做校验。
 	// 在公共校验（name / type / provider / model_routes alias 集合 / env_json 解析）通过之后调用。
-	ValidateExtra(ctx context.Context, b *AgentBackend) error
+	ValidateExtra(ctx context.Context, b *Backend) error
 }
 
 // backendKinds 是包级静态注册表。新增 BackendKind 实现时在这里追加一行即可，
@@ -99,7 +99,7 @@ func (builtinKind) ProviderTypeMatch(t llm_provider_entity.ProviderType) bool {
 func (builtinKind) RequiresProviderModel() bool { return false }
 func (builtinKind) AllowsCLIPath() bool         { return false }
 
-func (builtinKind) ValidateExtra(ctx context.Context, b *AgentBackend) error {
+func (builtinKind) ValidateExtra(ctx context.Context, b *Backend) error {
 	if strings.TrimSpace(b.LLMProviderKey) == "" {
 		return i18n.NewError(ctx, code.AgentBackendLLMProviderRequired)
 	}
@@ -128,7 +128,7 @@ func (claudeCodeKind) ProviderTypeMatch(t llm_provider_entity.ProviderType) bool
 func (claudeCodeKind) RequiresProviderModel() bool { return false }
 func (claudeCodeKind) AllowsCLIPath() bool         { return true }
 
-func (claudeCodeKind) ValidateExtra(ctx context.Context, b *AgentBackend) error {
+func (claudeCodeKind) ValidateExtra(ctx context.Context, b *Backend) error {
 	// LLMProviderKey == "" 表示不关联供应商，走 claude CLI 自身的登录态（claude login）。
 	if strings.TrimSpace(b.Sandbox) != "" || strings.TrimSpace(b.Approval) != "" {
 		return i18n.NewError(ctx, code.InvalidParameter)
@@ -150,7 +150,7 @@ func (codexKind) ProviderTypeMatch(t llm_provider_entity.ProviderType) bool {
 func (codexKind) RequiresProviderModel() bool { return false }
 func (codexKind) AllowsCLIPath() bool         { return true }
 
-func (codexKind) ValidateExtra(ctx context.Context, b *AgentBackend) error {
+func (codexKind) ValidateExtra(ctx context.Context, b *Backend) error {
 	// LLMProviderKey == "" 表示不关联供应商，走 codex CLI 自身的登录态（codex login）。
 	if !isEmptyJSONObject(b.ModelRoutes) {
 		return i18n.NewError(ctx, code.AgentBackendUnknownAlias)
@@ -184,7 +184,7 @@ func (piAgentKind) ProviderTypeMatch(t llm_provider_entity.ProviderType) bool {
 func (piAgentKind) RequiresProviderModel() bool { return true }
 func (piAgentKind) AllowsCLIPath() bool         { return true }
 
-func (piAgentKind) ValidateExtra(ctx context.Context, b *AgentBackend) error {
+func (piAgentKind) ValidateExtra(ctx context.Context, b *Backend) error {
 	// LLMProviderKey 非空 → 放行（本功能核心：piagent 可绑定自定义供应商）。
 	// DefaultModel 在 CLI 登录态下可保存（spec 2026-10-26 决策 7），绑供应商时被忽略。
 	if !isEmptyJSONObject(b.ModelRoutes) ||
@@ -207,7 +207,7 @@ func (openClawKind) ProviderTypeMatch(llm_provider_entity.ProviderType) bool {
 func (openClawKind) RequiresProviderModel() bool { return false }
 func (openClawKind) AllowsCLIPath() bool         { return false }
 
-func (openClawKind) ValidateExtra(ctx context.Context, b *AgentBackend) error {
+func (openClawKind) ValidateExtra(ctx context.Context, b *Backend) error {
 	if strings.TrimSpace(b.LLMProviderKey) != "" ||
 		strings.TrimSpace(b.LLMModelKey) != "" ||
 		strings.TrimSpace(b.CLIPath) != "" ||
@@ -242,7 +242,7 @@ func (hermesKind) ProviderTypeMatch(llm_provider_entity.ProviderType) bool { ret
 func (hermesKind) RequiresProviderModel() bool                             { return false }
 func (hermesKind) AllowsCLIPath() bool                                     { return false }
 
-func (hermesKind) ValidateExtra(ctx context.Context, b *AgentBackend) error {
+func (hermesKind) ValidateExtra(ctx context.Context, b *Backend) error {
 	// Hermes 拥有自己的 provider/model/凭证，因此 claudecode / codex / piagent 的
 	// 绑定与档位字段一律拒绝；它只用一个 Server URL。
 	if strings.TrimSpace(b.LLMProviderKey) != "" ||
@@ -278,7 +278,7 @@ func (acpKind) ProviderTypeMatch(llm_provider_entity.ProviderType) bool { return
 func (acpKind) RequiresProviderModel() bool                             { return false }
 func (acpKind) AllowsCLIPath() bool                                     { return false }
 
-func (acpKind) ValidateExtra(ctx context.Context, b *AgentBackend) error {
+func (acpKind) ValidateExtra(ctx context.Context, b *Backend) error {
 	// ACPCommand 是唯一必需字段：绝对路径或 exec.LookPath 能解析的裸名字。
 	// 换行 / NUL 会让它没法当一个合法 argv 元素，直接拒绝。
 	if strings.TrimSpace(b.ACPCommand) == "" {
@@ -324,7 +324,7 @@ func (antigravityKind) ProviderTypeMatch(t llm_provider_entity.ProviderType) boo
 func (antigravityKind) RequiresProviderModel() bool { return true }
 func (antigravityKind) AllowsCLIPath() bool         { return true }
 
-func (antigravityKind) ValidateExtra(ctx context.Context, b *AgentBackend) error {
+func (antigravityKind) ValidateExtra(ctx context.Context, b *Backend) error {
 	if strings.TrimSpace(b.LLMProviderKey) == "" {
 		return i18n.NewError(ctx, code.AgentBackendLLMProviderRequired)
 	}

@@ -14,7 +14,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/handlers/mock_handlers"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -55,7 +55,7 @@ func setupCatchupTest(t *testing.T, rt agentruntime.Runtime) (
 	h := handlers.NewSessionCatchupHandlers(handlers.SessionCatchupDeps{
 		Sessions:      sessions,
 		DurableFrames: durable,
-		RuntimeFor: func(_ agent_backend_entity.BackendType) agentruntime.Runtime {
+		RuntimeFor: func(_ engine_profile_entity.BackendType) agentruntime.Runtime {
 			return rt
 		},
 	})
@@ -993,7 +993,7 @@ func TestSessionCatchup_PendingWaiters_ListsOpenApprovalCardsOfTheConversation(t
 	var asked []string
 	h := handlers.NewSessionCatchupHandlers(handlers.SessionCatchupDeps{
 		Sessions: sessions, DurableFrames: durable,
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return bareRT{} },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return bareRT{} },
 		PendingApprovals: func(conversationID string) []handlers.PendingApproval {
 			asked = append(asked, conversationID)
 			return []handlers.PendingApproval{{

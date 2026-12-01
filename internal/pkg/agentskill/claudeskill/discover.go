@@ -8,12 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentskill"
 )
 
 func init() {
-	agentskill.RegisterDiscoverer(agent_backend_entity.TypeClaudeCode, Discoverer{})
+	agentskill.RegisterDiscoverer(engine_profile_entity.TypeClaudeCode, Discoverer{})
 }
 
 // commandRunner 执行 CLI 并返回 stdout。注入接缝:单测替换为假命令,免依赖真实 claude 二进制。

@@ -9,7 +9,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 )
 
@@ -115,13 +115,13 @@ func (s *chatImportSvc) ListCandidates(ctx context.Context, req *ListCandidatesR
 }
 
 // backendFilter 把请求里的后端白名单归一化;空表示不过滤。
-func backendFilter(backends []string) map[agent_backend_entity.BackendType]struct{} {
-	set := map[agent_backend_entity.BackendType]struct{}{}
+func backendFilter(backends []string) map[engine_profile_entity.BackendType]struct{} {
+	set := map[engine_profile_entity.BackendType]struct{}{}
 	for _, b := range backends {
 		if strings.TrimSpace(b) == "" {
 			continue
 		}
-		set[agent_backend_entity.BackendType(b)] = struct{}{}
+		set[engine_profile_entity.BackendType(b)] = struct{}{}
 	}
 	if len(set) == 0 {
 		return nil

@@ -5,7 +5,7 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/pkg/claudecode"
 )
@@ -18,9 +18,9 @@ func TestCCBuildClientOpts_MCPServersInjectTool(t *testing.T) {
 	Convey("Given RunRequest 带一个 http MCP server", t, func() {
 		spec := ccLaunchSpec{
 			Req: agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type: string(agent_backend_entity.TypeClaudeCode),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypeClaudeCode),
 					},
 				},
 				MCPServers: []agentruntime.MCPServerSpec{{
@@ -48,9 +48,9 @@ func TestCCBuildClientOpts_MCPServersInjectTool(t *testing.T) {
 	Convey("Given RunRequest 不带 MCPServers(回归)", t, func() {
 		spec := ccLaunchSpec{
 			Req: agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type: string(agent_backend_entity.TypeClaudeCode),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypeClaudeCode),
 					},
 				},
 			},
@@ -73,9 +73,9 @@ func TestCCBuildClientOpts_ProviderModelDownToCLI(t *testing.T) {
 	Convey("解析出的 ModelID 非空 → Client.Model() = 该 ModelID", t, func() {
 		spec := ccLaunchSpec{
 			Req: agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type: string(agent_backend_entity.TypeClaudeCode),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypeClaudeCode),
 					},
 				},
 				Effective: &agentruntime.EffectiveLLMConfig{ModelID: "glm-5.1"},
@@ -88,9 +88,9 @@ func TestCCBuildClientOpts_ProviderModelDownToCLI(t *testing.T) {
 	Convey("provider = nil(CLI 登录模式) → Client.Model() 留空", t, func() {
 		spec := ccLaunchSpec{
 			Req: agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type: string(agent_backend_entity.TypeClaudeCode),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypeClaudeCode),
 					},
 				},
 				// Provider nil:用户没绑 LLM provider,CLI 自身 OAuth 走 anthropic.com。
@@ -103,9 +103,9 @@ func TestCCBuildClientOpts_ProviderModelDownToCLI(t *testing.T) {
 	Convey("provider 非空但解析出的 ModelID 空(罕见配置) → 不下发 --model,留给 CLI 默认", t, func() {
 		spec := ccLaunchSpec{
 			Req: agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type: string(agent_backend_entity.TypeClaudeCode),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypeClaudeCode),
 					},
 				},
 				Effective: &agentruntime.EffectiveLLMConfig{ModelID: "   "}, // 只有空白
@@ -126,9 +126,9 @@ func TestCCBuildClientOpts_EnvironmentDownToSettings(t *testing.T) {
 		spec := ccLaunchSpec{
 			Env: env,
 			Req: agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type: string(agent_backend_entity.TypeClaudeCode),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypeClaudeCode),
 					},
 				},
 				Effective: &agentruntime.EffectiveLLMConfig{ModelID: "glm-test-model"},
@@ -148,9 +148,9 @@ func TestCCBuildClientOpts_BackendDefaultModel(t *testing.T) {
 	Convey("provider = nil + backend.DefaultModel 非空 → 下发 DefaultModel", t, func() {
 		spec := ccLaunchSpec{
 			Req: agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:         string(agent_backend_entity.TypeClaudeCode),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:         string(engine_profile_entity.TypeClaudeCode),
 						DefaultModel: "claude-fable-5",
 					},
 				},
@@ -163,9 +163,9 @@ func TestCCBuildClientOpts_BackendDefaultModel(t *testing.T) {
 	Convey("解析出的 ModelID 非空 → 优先于 backend.DefaultModel", t, func() {
 		spec := ccLaunchSpec{
 			Req: agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:         string(agent_backend_entity.TypeClaudeCode),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:         string(engine_profile_entity.TypeClaudeCode),
 						DefaultModel: "claude-fable-5",
 					},
 				},
@@ -179,9 +179,9 @@ func TestCCBuildClientOpts_BackendDefaultModel(t *testing.T) {
 	Convey("DefaultModel 只有空白 → 不下发 --model", t, func() {
 		spec := ccLaunchSpec{
 			Req: agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:         string(agent_backend_entity.TypeClaudeCode),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:         string(engine_profile_entity.TypeClaudeCode),
 						DefaultModel: "   ",
 					},
 				},
@@ -199,9 +199,9 @@ func TestCCBuildClientOpts_MCPTimeoutEnv(t *testing.T) {
 	Convey("Given RunRequest 带 MCPServers", t, func() {
 		spec := ccLaunchSpec{
 			Req: agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type: string(agent_backend_entity.TypeClaudeCode),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypeClaudeCode),
 					},
 				},
 				MCPServers: []agentruntime.MCPServerSpec{{
@@ -222,9 +222,9 @@ func TestCCBuildClientOpts_MCPTimeoutEnv(t *testing.T) {
 	Convey("Given RunRequest 不带 MCPServers", t, func() {
 		spec := ccLaunchSpec{
 			Req: agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type: string(agent_backend_entity.TypeClaudeCode),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypeClaudeCode),
 					},
 				},
 			},
@@ -247,9 +247,9 @@ func TestCCBuildClientOpts_MCPTimeoutEnv(t *testing.T) {
 				"MCP_TOOL_TIMEOUT": "30000",
 			},
 			Req: agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type: string(agent_backend_entity.TypeClaudeCode),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypeClaudeCode),
 					},
 				},
 				MCPServers: []agentruntime.MCPServerSpec{{
@@ -325,9 +325,9 @@ func TestCCBuildClientOpts_RootBypassInjectsIsSandbox(t *testing.T) {
 			Env:            env,
 			PermissionMode: mode,
 			Req: agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type: string(agent_backend_entity.TypeClaudeCode),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypeClaudeCode),
 					},
 				},
 			},

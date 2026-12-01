@@ -5,9 +5,9 @@ import (
 
 	"github.com/cago-frame/cago/pkg/i18n"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
@@ -24,7 +24,7 @@ const (
 
 // EffectiveEngine 一次继承链解析的结果：生效的配置，以及它是从哪一级来的。
 type EffectiveEngine struct {
-	Profile *agent_backend_entity.EngineProfile
+	Profile *engine_profile_entity.EngineProfile
 	Source  string
 	// Department 是 Source == department 时提供这份配置的部门，其余为 nil。
 	Department *department_entity.Department
@@ -143,18 +143,18 @@ func (s *departmentSvc) engineView(ctx context.Context, d *department_entity.Dep
 type engineLookup struct {
 	ctx            context.Context
 	svc            *departmentSvc
-	profiles       map[int64]*agent_backend_entity.EngineProfile
+	profiles       map[int64]*engine_profile_entity.EngineProfile
 	departments    map[int64]*department_entity.Department
-	accountDefault *agent_backend_entity.EngineProfile
+	accountDefault *engine_profile_entity.EngineProfile
 	defaultRead    bool
 }
 
-var _ dispatch.EngineLookup[int64, agent_backend_entity.EngineProfile] = (*engineLookup)(nil)
+var _ dispatch.EngineLookup[int64, engine_profile_entity.EngineProfile] = (*engineLookup)(nil)
 
 func (s *departmentSvc) newEngineLookup(ctx context.Context) *engineLookup {
 	return &engineLookup{
 		ctx: ctx, svc: s,
-		profiles:    map[int64]*agent_backend_entity.EngineProfile{},
+		profiles:    map[int64]*engine_profile_entity.EngineProfile{},
 		departments: map[int64]*department_entity.Department{},
 	}
 }
@@ -167,7 +167,7 @@ func (l *engineLookup) resolve(refs dispatch.MemberRefs[int64]) (*EffectiveEngin
 	return newEffectiveEngine(eff, l.departments), nil
 }
 
-func (l *engineLookup) Profile(id int64) (*agent_backend_entity.EngineProfile, error) {
+func (l *engineLookup) Profile(id int64) (*engine_profile_entity.EngineProfile, error) {
 	if p, read := l.profiles[id]; read {
 		return p, nil
 	}
@@ -195,7 +195,7 @@ func (l *engineLookup) Department(id int64) (*dispatch.DepartmentRefs[int64], er
 	return &refs, nil
 }
 
-func (l *engineLookup) AccountDefault() (*agent_backend_entity.EngineProfile, error) {
+func (l *engineLookup) AccountDefault() (*engine_profile_entity.EngineProfile, error) {
 	if l.defaultRead {
 		return l.accountDefault, nil
 	}
@@ -213,7 +213,7 @@ func departmentRefs(d *department_entity.Department) dispatch.DepartmentRefs[int
 
 // newEffectiveEngine 给共享规则的结果补上部门实体（视图要写部门名）；哪一级都没有时为 nil。
 func newEffectiveEngine(
-	eff dispatch.EffectiveEngine[int64, agent_backend_entity.EngineProfile],
+	eff dispatch.EffectiveEngine[int64, engine_profile_entity.EngineProfile],
 	departments map[int64]*department_entity.Department,
 ) *EffectiveEngine {
 	if eff.Source == dispatch.EngineSourceNone {
@@ -222,8 +222,8 @@ func newEffectiveEngine(
 	return &EffectiveEngine{Profile: eff.Profile, Source: string(eff.Source), Department: departments[eff.Department]}
 }
 
-func (s *departmentSvc) EffectiveEngines(ctx context.Context, agents []*agent_entity.Agent) (map[int64]*agent_backend_entity.EngineProfile, error) {
-	out := make(map[int64]*agent_backend_entity.EngineProfile, len(agents))
+func (s *departmentSvc) EffectiveEngines(ctx context.Context, agents []*agent_entity.Agent) (map[int64]*engine_profile_entity.EngineProfile, error) {
+	out := make(map[int64]*engine_profile_entity.EngineProfile, len(agents))
 	if len(agents) == 0 {
 		return out, nil
 	}
@@ -246,14 +246,14 @@ func (s *departmentSvc) EffectiveEngines(ctx context.Context, agents []*agent_en
 
 // orgEngines 是一次读出的部门与活引擎配置，给一批成员解析生效的配置而不逐成员查库。
 type orgEngines struct {
-	account     dispatch.AccountEngines[int64, agent_backend_entity.EngineProfile]
+	account     dispatch.AccountEngines[int64, engine_profile_entity.EngineProfile]
 	departments map[int64]*department_entity.Department
 }
 
-func newOrgEngines(active []*agent_backend_entity.EngineProfile, departments []*department_entity.Department) orgEngines {
+func newOrgEngines(active []*engine_profile_entity.EngineProfile, departments []*department_entity.Department) orgEngines {
 	e := orgEngines{
-		account: dispatch.AccountEngines[int64, agent_backend_entity.EngineProfile]{
-			Profiles:    make(map[int64]*agent_backend_entity.EngineProfile, len(active)),
+		account: dispatch.AccountEngines[int64, engine_profile_entity.EngineProfile]{
+			Profiles:    make(map[int64]*engine_profile_entity.EngineProfile, len(active)),
 			Departments: make(map[int64]dispatch.DepartmentRefs[int64], len(departments)),
 		},
 		departments: make(map[int64]*department_entity.Department, len(departments)),

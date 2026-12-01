@@ -13,8 +13,8 @@ import (
 	context "context"
 	reflect "reflect"
 
-	agent_backend_entity "github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	agent_entity "github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	engine_profile_entity "github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -155,10 +155,10 @@ func (m *MockEngineProfilePort) EXPECT() *MockEngineProfilePortMockRecorder {
 }
 
 // Find mocks base method.
-func (m *MockEngineProfilePort) Find(ctx context.Context, id int64) (*agent_backend_entity.EngineProfile, error) {
+func (m *MockEngineProfilePort) Find(ctx context.Context, id int64) (*engine_profile_entity.EngineProfile, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Find", ctx, id)
-	ret0, _ := ret[0].(*agent_backend_entity.EngineProfile)
+	ret0, _ := ret[0].(*engine_profile_entity.EngineProfile)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -170,10 +170,10 @@ func (mr *MockEngineProfilePortMockRecorder) Find(ctx, id any) *gomock.Call {
 }
 
 // FindAccountDefault mocks base method.
-func (m *MockEngineProfilePort) FindAccountDefault(ctx context.Context) (*agent_backend_entity.EngineProfile, error) {
+func (m *MockEngineProfilePort) FindAccountDefault(ctx context.Context) (*engine_profile_entity.EngineProfile, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "FindAccountDefault", ctx)
-	ret0, _ := ret[0].(*agent_backend_entity.EngineProfile)
+	ret0, _ := ret[0].(*engine_profile_entity.EngineProfile)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -185,10 +185,10 @@ func (mr *MockEngineProfilePortMockRecorder) FindAccountDefault(ctx any) *gomock
 }
 
 // List mocks base method.
-func (m *MockEngineProfilePort) List(ctx context.Context) ([]*agent_backend_entity.EngineProfile, error) {
+func (m *MockEngineProfilePort) List(ctx context.Context) ([]*engine_profile_entity.EngineProfile, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "List", ctx)
-	ret0, _ := ret[0].([]*agent_backend_entity.EngineProfile)
+	ret0, _ := ret[0].([]*engine_profile_entity.EngineProfile)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }

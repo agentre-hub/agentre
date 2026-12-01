@@ -6,16 +6,16 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 func TestTokenRegistry_IssueResolveRevoke(t *testing.T) {
 	r := NewTokenRegistry()
 
-	b := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	b := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:             7,
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey: "key-3",
 			ModelRoutes:    `{"OPUS":{"providerKey":"key-5"},"SONNET":{"providerKey":"key-6","modelKey":"mk-6"}}`,
 		},
@@ -46,11 +46,11 @@ func TestTokenRegistry_RejectInvalidBackend(t *testing.T) {
 	r := NewTokenRegistry()
 	cases := []struct {
 		name string
-		b    *agent_backend_entity.AgentBackend
+		b    *engine_profile_entity.Backend
 	}{
 		{"nil", nil},
-		{"malformed routes", &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		{"malformed routes", &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				ID:             1,
 				LLMProviderKey: "key-2",
 				ModelRoutes:    `{not json`,
@@ -71,10 +71,10 @@ func TestTokenRegistry_RejectInvalidBackend(t *testing.T) {
 // provider 返回 nil → 502），不会被误用作 LLM bypass。
 func TestTokenRegistry_IssueWithoutProvider(t *testing.T) {
 	r := NewTokenRegistry()
-	tok, err := r.Issue(&agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	tok, err := r.Issue(&engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:             42,
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey: "",
 		},
 	}, "", "", time.Minute)
@@ -93,8 +93,8 @@ func TestTokenRegistry_ExpireOnResolve(t *testing.T) {
 	frozen := time.Date(2026, 5, 16, 0, 0, 0, 0, time.UTC)
 	r.now = func() time.Time { return frozen }
 
-	tok, err := r.Issue(&agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	tok, err := r.Issue(&engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID: 1,
 		},
 	}, "key-1", "", 30*time.Second)
@@ -114,8 +114,8 @@ func TestTokenRegistry_ExpireOnResolve(t *testing.T) {
 
 func TestTokenRegistry_ZeroTTLNeverExpires(t *testing.T) {
 	r := NewTokenRegistry()
-	tok, err := r.Issue(&agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	tok, err := r.Issue(&engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID: 1,
 		},
 	}, "key-1", "", 0)
@@ -132,10 +132,10 @@ func TestTokenRegistry_ZeroTTLNeverExpires(t *testing.T) {
 // 那家，否则 `--model` 换了、请求还打在 agent 绑定那家上。
 func TestTokenRegistry_IssueUsesEffectiveProviderKey(t *testing.T) {
 	r := NewTokenRegistry()
-	b := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	b := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:             7,
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey: "agent-bound",
 		},
 	}
@@ -158,10 +158,10 @@ func TestTokenRegistry_IssueUsesEffectiveProviderKey(t *testing.T) {
 // 401 事故）。
 func TestTokenRegistry_SetTokenTargetKeepsTokenString(t *testing.T) {
 	r := NewTokenRegistry()
-	b := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	b := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:             7,
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			LLMProviderKey: "agent-bound",
 			ModelRoutes:    `{"OPUS":{"providerKey":"tier-key","modelKey":"tier-mk"}}`,
 		},
@@ -193,8 +193,8 @@ func TestTokenRegistry_SetTokenTargetUnknownToken(t *testing.T) {
 
 	frozen := time.Date(2026, 8, 10, 0, 0, 0, 0, time.UTC)
 	r.now = func() time.Time { return frozen }
-	tok, err := r.Issue(&agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	tok, err := r.Issue(&engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID: 1,
 		},
 	}, "key-1", "", 30*time.Second)

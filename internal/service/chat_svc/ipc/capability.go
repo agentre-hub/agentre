@@ -8,7 +8,7 @@ import (
 
 	"github.com/cago-frame/cago/pkg/i18n"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 
@@ -68,7 +68,7 @@ func GetSessionCapabilities(ctx context.Context, req *GetSessionCapabilitiesRequ
 		return nil, i18n.NewError(ctx, code.ChatAgentNoBackend)
 	}
 
-	caps := capabilitiesFor(agent_backend_entity.BackendType(profile.Type))
+	caps := capabilitiesFor(engine_profile_entity.BackendType(profile.Type))
 
 	return &GetSessionCapabilitiesResponse{
 		Capabilities: capListToStrings(caps),
@@ -94,7 +94,7 @@ func GetBackendCapabilities(ctx context.Context, req *GetBackendCapabilitiesRequ
 	if req == nil || req.BackendType == "" {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
-	caps := capabilitiesFor(agent_backend_entity.BackendType(req.BackendType))
+	caps := capabilitiesFor(engine_profile_entity.BackendType(req.BackendType))
 	return &GetSessionCapabilitiesResponse{
 		Capabilities: capListToStrings(caps),
 		PermissionModeMeta: GetSessionCapabilitiesModeMeta{
@@ -108,7 +108,7 @@ func GetBackendCapabilities(ctx context.Context, req *GetBackendCapabilitiesRequ
 
 // capabilitiesFor 按 backend type 反查 agentruntime.RuntimeFor 注册表里的
 // Capabilities()。未注册(包括 remote / 未来新增 backend)返空 caps。
-func capabilitiesFor(bt agent_backend_entity.BackendType) capability.Capabilities {
+func capabilitiesFor(bt engine_profile_entity.BackendType) capability.Capabilities {
 	r := agentruntime.RuntimeFor(bt)
 	if r == nil {
 		return capability.Capabilities{}

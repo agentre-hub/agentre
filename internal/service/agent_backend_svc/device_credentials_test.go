@@ -13,13 +13,13 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/hermes"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/pkg/openclawgateway"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
@@ -78,7 +78,7 @@ func (f *fakeRemoteCredentials) TestConnection(_ context.Context, deviceID int64
 // remoteHermesDraft 是一份要在 remoteTestFingerprint 那台设备上试的 hermes 草稿。
 func remoteHermesDraft(rawURL string) *TestBackendRequest {
 	return &TestBackendRequest{
-		Type: string(agent_backend_entity.TypeHermes), Name: "remote hermes",
+		Type: string(engine_profile_entity.TypeHermes), Name: "remote hermes",
 		HermesURL: rawURL, DeviceID: remoteTestFingerprint,
 	}
 }
@@ -86,22 +86,22 @@ func remoteHermesDraft(rawURL string) *TestBackendRequest {
 // remoteOpenClawDraft 是一份要在 remoteTestFingerprint 那台设备上试的 openclaw 草稿。
 func remoteOpenClawDraft() *TestBackendRequest {
 	return &TestBackendRequest{
-		Type: string(agent_backend_entity.TypeOpenClaw), Name: "remote openclaw",
+		Type: string(engine_profile_entity.TypeOpenClaw), Name: "remote openclaw",
 		OpenClawGatewayURL: "wss://10.0.0.7:18789/", OpenClawAgentID: "main",
 		OpenClawDefaultModel: "anthropic/claude-sonnet-4-6",
-		OpenClawSessionMode:  agent_backend_entity.OpenClawSessionPerAgentRESession,
+		OpenClawSessionMode:  engine_profile_entity.OpenClawSessionPerAgentRESession,
 		DeviceID:             remoteTestFingerprint,
 	}
 }
 
 // registerEngineProfiles 把引擎配置仓库换成只回 rows 的 mock（List 任意次）。
-func registerEngineProfiles(t *testing.T, rows ...*agent_backend_entity.EngineProfile) {
+func registerEngineProfiles(t *testing.T, rows ...*engine_profile_entity.EngineProfile) {
 	t.Helper()
-	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(gomock.NewController(t))
+	profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(gomock.NewController(t))
 	profiles.EXPECT().List(gomock.Any()).Return(rows, nil).AnyTimes()
-	prev := agent_backend_repo.EngineProfile()
-	agent_backend_repo.RegisterEngineProfile(profiles)
-	t.Cleanup(func() { agent_backend_repo.RegisterEngineProfile(prev) })
+	prev := engine_profile_repo.EngineProfile()
+	engine_profile_repo.RegisterEngineProfile(profiles)
+	t.Cleanup(func() { engine_profile_repo.RegisterEngineProfile(prev) })
 }
 
 // TestBackendCredentialStatus_RoutesByBoundDevice 是这条规格的核心:同一个查询,
@@ -117,7 +117,7 @@ func TestBackendCredentialStatus_RoutesByBoundDevice(t *testing.T) {
 		require.NoError(t, memory.Set(backendcred.OpenClawTokenAccount("sync-1"), strings.Repeat("t", 40)))
 
 		resp, err := svc.BackendCredentialStatus(context.Background(), &BackendCredentialStatusRequest{
-			Type: string(agent_backend_entity.TypeOpenClaw), SyncID: "sync-1",
+			Type: string(engine_profile_entity.TypeOpenClaw), SyncID: "sync-1",
 		})
 
 		require.NoError(t, err)
@@ -137,7 +137,7 @@ func TestBackendCredentialStatus_RoutesByBoundDevice(t *testing.T) {
 		svc.remoteCredentials = remote
 
 		resp, err := svc.BackendCredentialStatus(context.Background(), &BackendCredentialStatusRequest{
-			Type: string(agent_backend_entity.TypeOpenClaw), SyncID: "sync-1", DeviceID: remoteTestFingerprint,
+			Type: string(engine_profile_entity.TypeOpenClaw), SyncID: "sync-1", DeviceID: remoteTestFingerprint,
 		})
 
 		require.NoError(t, err)
@@ -157,15 +157,15 @@ func TestBackendCredentialStatus_RoutesByBoundDevice(t *testing.T) {
 		svc.secrets = memory
 		svc.hermes = backendcred.NewHermesCredentials(func() backendcred.Store { return memory })
 		require.NoError(t, memory.Set(backendcred.HermesAccount("http://127.0.0.1:9119"), "refresh-1"))
-		otherServe := activeProfile(2, string(agent_backend_entity.TypeHermes), false)
+		otherServe := activeProfile(2, string(engine_profile_entity.TypeHermes), false)
 		otherServe.HermesURL, otherServe.HermesAuthProvider, otherServe.HermesUserID = "http://10.0.0.8:9119", "oidc", "someone-else"
-		notHermes := activeProfile(4, string(agent_backend_entity.TypeCodex), false)
-		profile := activeProfile(3, string(agent_backend_entity.TypeHermes), false)
+		notHermes := activeProfile(4, string(engine_profile_entity.TypeCodex), false)
+		profile := activeProfile(3, string(engine_profile_entity.TypeHermes), false)
 		profile.HermesURL, profile.HermesAuthProvider, profile.HermesUserID = "http://127.0.0.1:9119", "basic", "user-7"
 		registerEngineProfiles(t, otherServe, notHermes, profile)
 
 		resp, err := svc.BackendCredentialStatus(context.Background(), &BackendCredentialStatusRequest{
-			Type: string(agent_backend_entity.TypeHermes), HermesURL: "http://127.0.0.1:9119/",
+			Type: string(engine_profile_entity.TypeHermes), HermesURL: "http://127.0.0.1:9119/",
 		})
 
 		require.NoError(t, err)
@@ -183,7 +183,7 @@ func TestBackendCredentialStatus_RoutesByBoundDevice(t *testing.T) {
 		svc.remoteCredentials = remote
 
 		resp, err := svc.BackendCredentialStatus(context.Background(), &BackendCredentialStatusRequest{
-			Type: string(agent_backend_entity.TypeHermes), HermesURL: "http://10.0.0.7:9119",
+			Type: string(engine_profile_entity.TypeHermes), HermesURL: "http://10.0.0.7:9119",
 			DeviceID: remoteTestFingerprint,
 		})
 
@@ -200,7 +200,7 @@ func TestBackendCredentialStatus_RoutesByBoundDevice(t *testing.T) {
 		svc.remoteCredentials = &fakeRemoteCredentials{}
 
 		_, err := svc.BackendCredentialStatus(context.Background(), &BackendCredentialStatusRequest{
-			Type: string(agent_backend_entity.TypeHermes), HermesURL: "http://10.0.0.9:9119",
+			Type: string(engine_profile_entity.TypeHermes), HermesURL: "http://10.0.0.9:9119",
 			DeviceID: "sha256:unpaired-device",
 		})
 
@@ -383,7 +383,7 @@ func TestRebindingDevice_DoesNotCarryCredentials(t *testing.T) {
 	svc.remoteCredentials = remote
 
 	resp, err := svc.BackendCredentialStatus(context.Background(), &BackendCredentialStatusRequest{
-		Type: string(agent_backend_entity.TypeOpenClaw), SyncID: "sync-rebind", DeviceID: remoteTestFingerprint,
+		Type: string(engine_profile_entity.TypeOpenClaw), SyncID: "sync-rebind", DeviceID: remoteTestFingerprint,
 	})
 
 	require.NoError(t, err)
@@ -419,7 +419,7 @@ func TestDeviceCredentialsPort_AnswersForBackendsBoundHere(t *testing.T) {
 		assert.Equal(t, token, stored)
 
 		status, err := port.Status(context.Background(), &agentrewire.BackendCredentialStatusRequest{
-			BackendType: string(agent_backend_entity.TypeOpenClaw), SyncId: "sync-port",
+			BackendType: string(engine_profile_entity.TypeOpenClaw), SyncId: "sync-port",
 		})
 		require.NoError(t, err)
 		assert.True(t, status.GetOpenclawTokenSaved())
@@ -495,7 +495,7 @@ func TestDeviceCredentialsPort_AnswersForBackendsBoundHere(t *testing.T) {
 		port.svc.openClawProbe = fakeOpenClawProbe(&seenToken)
 
 		resp, err := port.TestConnection(context.Background(), &agentrewire.BackendConnectionTestRequest{
-			BackendType: string(agent_backend_entity.TypeOpenClaw), SyncId: "sync-port-test",
+			BackendType: string(engine_profile_entity.TypeOpenClaw), SyncId: "sync-port-test",
 			OpenclawGatewayUrl: "ws://127.0.0.1:18789/", OpenclawAgentId: "main",
 		})
 
@@ -516,7 +516,7 @@ func TestDeviceCredentialsPort_AnswersForBackendsBoundHere(t *testing.T) {
 		}
 
 		resp, err := port.TestConnection(context.Background(), &agentrewire.BackendConnectionTestRequest{
-			BackendType: string(agent_backend_entity.TypeOpenClaw), SyncId: "sync-port-leak",
+			BackendType: string(engine_profile_entity.TypeOpenClaw), SyncId: "sync-port-leak",
 			OpenclawGatewayUrl: "ws://127.0.0.1:18789/",
 		})
 
@@ -539,7 +539,7 @@ func TestDeviceCredentialsPort_AnswersForBackendsBoundHere(t *testing.T) {
 		t.Cleanup(func() { hermesProbe = orig })
 
 		resp, err := port.TestConnection(context.Background(), &agentrewire.BackendConnectionTestRequest{
-			BackendType: string(agent_backend_entity.TypeHermes), HermesUrl: "http://10.0.0.7:9119",
+			BackendType: string(engine_profile_entity.TypeHermes), HermesUrl: "http://10.0.0.7:9119",
 		})
 
 		require.NoError(t, err)
@@ -554,7 +554,7 @@ func TestDeviceCredentialsPort_AnswersForBackendsBoundHere(t *testing.T) {
 		port.svc.openClawProbe = fakeOpenClawProbe(&seenToken)
 
 		_, err := port.TestConnection(context.Background(), &agentrewire.BackendConnectionTestRequest{
-			BackendType: string(agent_backend_entity.TypeOpenClaw), SyncId: "sync-port-draft",
+			BackendType: string(engine_profile_entity.TypeOpenClaw), SyncId: "sync-port-draft",
 			OpenclawGatewayUrl: "ws://127.0.0.1:18789/", OpenclawToken: "draft-token",
 		})
 

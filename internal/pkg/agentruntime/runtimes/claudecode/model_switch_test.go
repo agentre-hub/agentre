@@ -9,7 +9,7 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/pkg/claudecode"
 )
@@ -34,8 +34,8 @@ func (h *modelSwitchHandle) SetModel(_ context.Context, value string) error {
 
 func TestCLIModelLaunchChoice(t *testing.T) {
 	Convey("Given a native backend default, When the session chooses one of three modes, Then launch arguments follow the session without changing process identity", t, func() {
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				Type:         "claudecode",
 				DefaultModel: "opus",
 			},
@@ -59,8 +59,8 @@ func TestCLIModelLaunchFailureState(t *testing.T) {
 		defer restore()
 		r := New()
 		defer r.CloseAllSessions(context.Background())
-		events, result, err := r.Run(context.Background(), agentruntime.RunRequest{Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		events, result, err := r.Run(context.Background(), agentruntime.RunRequest{Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				Type: "claudecode",
 			},
 		}, SessionID: 23, Cwd: t.TempDir(), CLIModelMode: "fixed", CLIModel: "bad"})
@@ -75,8 +75,8 @@ func TestCLIModelLaunchFailureState(t *testing.T) {
 		defer restore()
 		r := New()
 		defer r.CloseAllSessions(context.Background())
-		_, _, err := r.Run(context.Background(), agentruntime.RunRequest{Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		_, _, err := r.Run(context.Background(), agentruntime.RunRequest{Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				Type: "claudecode",
 			},
 		}, SessionID: 22, Cwd: t.TempDir(), CLIModelMode: "fixed", CLIModel: "bad"})
@@ -93,8 +93,8 @@ func TestCLIModelSwitch(t *testing.T) {
 		defer restore()
 		r := New()
 		defer r.CloseAllSessions(context.Background())
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				Type:         "claudecode",
 				DefaultModel: "sonnet",
 			},
@@ -131,8 +131,8 @@ func TestCLIModelSwitch(t *testing.T) {
 		defer r.CloseAllSessions(context.Background())
 		a := &claudeActive{handle: h}
 		a.inTurn.Store(true)
-		req := agentruntime.RunRequest{Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		req := agentruntime.RunRequest{Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				Type: "claudecode",
 			},
 		}, SessionID: 11, Cwd: t.TempDir(), CLIModelMode: "fixed", CLIModel: "opus"}

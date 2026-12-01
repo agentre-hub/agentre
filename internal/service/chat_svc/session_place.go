@@ -8,9 +8,9 @@ import (
 	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
@@ -19,13 +19,13 @@ import (
 )
 
 // 本文件是 chat_svc 到会话位置规则（dispatch_svc/session_place.go）的唯一入口，外加后端视图
-// （agent_backend_entity.NewAgentBackend）的设备怎么寻址：它的 DeviceFingerprint 空 = 本机。
+// （engine_profile_entity.NewBackend）的设备怎么寻址：它的 DeviceFingerprint 空 = 本机。
 
 // backendTargetsRemote 报告一个后端视图是否要派到「别的机器」上跑。判据本身住在
 // remote_device_svc.TargetsAnotherMachine（单一事实来源）；这里只补 nil 语义——nil be 与
 // 空设备一样是「本机」。不要写 be.IsRemote()：本机指纹也是非空设备，IsRemote() 单独用会
 // 把本机判成远端。
-func backendTargetsRemote(be *agent_backend_entity.AgentBackend) bool {
+func backendTargetsRemote(be *engine_profile_entity.Backend) bool {
 	return be != nil && remote_device_svc.TargetsAnotherMachine(be.DeviceFingerprint)
 }
 
@@ -160,7 +160,7 @@ func (s *chatSvc) ownFingerprint() devicefp.Carrier {
 // 时为 nil。
 func sessionExecBackend(
 	ctx context.Context, sess *chat_entity.Session, a *agent_entity.Agent,
-) (*agent_backend_entity.AgentBackend, error) {
+) (*engine_profile_entity.Backend, error) {
 	place, err := sessionPlace(ctx, sess)
 	if err != nil {
 		return nil, err
@@ -169,7 +169,7 @@ func sessionExecBackend(
 	if err != nil || profile == nil {
 		return nil, err
 	}
-	return agent_backend_entity.NewAgentBackend(profile, place.Device), nil
+	return engine_profile_entity.NewBackend(profile, place.Device), nil
 }
 
 // runnerUnavailable 是审批与提问取不到 runner 时报的错：没读出来（例如配对表读取失败）照报读取

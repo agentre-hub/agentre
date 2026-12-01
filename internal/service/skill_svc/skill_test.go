@@ -6,8 +6,8 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentskill"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -63,7 +63,7 @@ const (
 // （mockgen 替身因 Placement 返回本包类型会与内部测试成环）。
 type fixture struct {
 	agent   *agent_entity.Agent
-	profile *agent_backend_entity.EngineProfile
+	profile *engine_profile_entity.EngineProfile
 	devices []Device
 	cliPath string
 	remote  *fakeRemoteDisc
@@ -77,7 +77,7 @@ func (f *fixture) Find(_ context.Context, id int64) (*agent_entity.Agent, error)
 	return f.agent, nil
 }
 
-func (f *fixture) Effective(context.Context, int64) (*agent_backend_entity.EngineProfile, error) {
+func (f *fixture) Effective(context.Context, int64) (*engine_profile_entity.EngineProfile, error) {
 	return f.profile, nil
 }
 
@@ -90,7 +90,7 @@ func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := &fixture{
 		agent:   &agent_entity.Agent{ID: 1},
-		profile: &agent_backend_entity.EngineProfile{ID: 11, Name: "Claude", Type: string(agent_backend_entity.TypeClaudeCode)},
+		profile: &engine_profile_entity.EngineProfile{ID: 11, Name: "Claude", Type: string(engine_profile_entity.TypeClaudeCode)},
 		devices: []Device{
 			{Fingerprint: selfFP, IsSelf: true, CanRun: true},
 			{Fingerprint: boxFP, Name: "机房", PairedID: 7, CanRun: true},
@@ -117,7 +117,7 @@ func TestMemberSkillCatalog_DiscoverySource(t *testing.T) {
 	ctx := context.Background()
 	Convey("技能目录从一台能运行引擎配置的在线设备读取，本机优先", t, func() {
 		f := newFixture(t)
-		restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, fakeDisc{[]agentskill.SkillPack{
+		restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, fakeDisc{[]agentskill.SkillPack{
 			{ID: "local-only@desktop", Name: "local-only", Installed: true, Source: agentskill.SourceInstalled},
 		}})
 		defer restore()
@@ -166,7 +166,7 @@ func TestMemberSkillCatalog_Grants(t *testing.T) {
 	ctx := context.Background()
 	Convey("授权挂在成员上，按引擎配置的运行时校验", t, func() {
 		f := newFixture(t)
-		restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, fakeDisc{[]agentskill.SkillPack{
+		restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, fakeDisc{[]agentskill.SkillPack{
 			{ID: "superpowers@claude-plugins-official", Name: "superpowers", Installed: true, Source: agentskill.SourceInstalled, GloballyEnabled: true},
 			{ID: "opsctl@opskat", Name: "opsctl", Installed: true, Source: agentskill.SourceInstalled},
 		}})
@@ -226,7 +226,7 @@ func TestMemberSkillCatalog_MissingPacks(t *testing.T) {
 	ctx := context.Background()
 	Convey("授权开着的包在某台能跑的设备上没装：照常列出并标出哪台没装", t, func() {
 		f := newFixture(t)
-		restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, fakeDisc{})
+		restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, fakeDisc{})
 		defer restore()
 		f.grant("claudecode",
 			agent_entity.AgentSkillItem{ID: "superpowers@claude-plugins-official", Enabled: true},
@@ -253,7 +253,7 @@ func TestMemberSkillCatalog_EdgeCases(t *testing.T) {
 		f := newFixture(t)
 
 		Convey("运行时不支持技能包：Supported=false，不发现", func() {
-			f.profile = &agent_backend_entity.EngineProfile{ID: 12, Name: "Hermes", Type: string(agent_backend_entity.TypeHermes)}
+			f.profile = &engine_profile_entity.EngineProfile{ID: 12, Name: "Hermes", Type: string(engine_profile_entity.TypeHermes)}
 			cat, err := f.svc.MemberSkillCatalog(ctx, 1, false)
 			So(err, ShouldBeNil)
 			So(cat.Supported, ShouldBeFalse)
@@ -278,13 +278,13 @@ func TestMemberSkillCatalog_EdgeCases(t *testing.T) {
 func TestListAgentSkillCommands_Local(t *testing.T) {
 	Convey("Given the member runs locally with plugin skills plus CLI-native skills", t, func() {
 		f := newFixture(t)
-		f.profile = &agent_backend_entity.EngineProfile{ID: 13, Name: "Codex", Type: string(agent_backend_entity.TypeCodex)}
-		restorePacks := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeCodex, fakeDisc{[]agentskill.SkillPack{
+		f.profile = &engine_profile_entity.EngineProfile{ID: 13, Name: "Codex", Type: string(engine_profile_entity.TypeCodex)}
+		restorePacks := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeCodex, fakeDisc{[]agentskill.SkillPack{
 			{ID: "browser@openai-bundled", Name: "browser", Skills: []string{"browser"}, Installed: true, Source: agentskill.SourceInstalled, GloballyEnabled: true},
 			{ID: "superpowers@openai-curated", Name: "superpowers", Skills: []string{"tdd"}, Installed: true, Source: agentskill.SourceInstalled, GloballyEnabled: false},
 		}})
 		defer restorePacks()
-		restoreCommands := agentskill.SwapCommandDiscovererForTest(agent_backend_entity.TypeCodex, fakeCommandDisc{[]agentskill.SkillCommand{
+		restoreCommands := agentskill.SwapCommandDiscovererForTest(engine_profile_entity.TypeCodex, fakeCommandDisc{[]agentskill.SkillCommand{
 			{Name: "browser:browser"},
 			{Name: "shadcn", Description: "Compose shadcn UI"},
 		}})
@@ -308,10 +308,10 @@ func TestListAgentSkillCommands_RemoteDeviceAnswers(t *testing.T) {
 		f := newFixture(t)
 		f.devices[0].CanRun = false
 		f.grant("claudecode", agent_entity.AgentSkillItem{ID: "superpowers@official", Enabled: true})
-		restorePacks := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode,
+		restorePacks := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode,
 			fakeDisc{[]agentskill.SkillPack{{ID: "only@here", Name: "onlyhere", Skills: []string{"nope"}, Installed: true, GloballyEnabled: true}}})
 		defer restorePacks()
-		restoreCommands := agentskill.SwapCommandDiscovererForTest(agent_backend_entity.TypeClaudeCode,
+		restoreCommands := agentskill.SwapCommandDiscovererForTest(engine_profile_entity.TypeClaudeCode,
 			fakeCommandDisc{[]agentskill.SkillCommand{{Name: "local-only"}}})
 		defer restoreCommands()
 		f.remote.commands = []agentskill.SkillCommand{

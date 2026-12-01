@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 )
 
@@ -27,10 +27,10 @@ func TestBuildLaunchCommand_ClaudeCodeWithTokenAndModel(t *testing.T) {
 	cwd := agentCwdFor(t, 42)
 
 	cmd, err := BuildLaunchCommand(LaunchCommandSpec{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				ID:             1,
-				Type:           string(agent_backend_entity.TypeClaudeCode),
+				Type:           string(engine_profile_entity.TypeClaudeCode),
 				Name:           "cc",
 				LLMProviderKey: "key-9",
 				// 绑了 provider → 命令里也该带 ANTHROPIC_*
@@ -77,9 +77,9 @@ func TestBuildLaunchCommand_ClaudeCodePlaceholderToken(t *testing.T) {
 	// TestBuildLaunchCommand_ClaudeCodeNoProviderWithGateway。
 	_ = agentCwdFor(t, 12)
 	cmd, err := BuildLaunchCommand(LaunchCommandSpec{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:           string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:           string(engine_profile_entity.TypeClaudeCode),
 				Name:           "cc",
 				LLMProviderKey: "key-1",
 			},
@@ -102,9 +102,9 @@ func TestBuildLaunchCommand_ClaudeCodePlaceholderToken(t *testing.T) {
 func TestBuildLaunchCommand_ClaudeCodeNoProviderWithGateway(t *testing.T) {
 	_ = agentCwdFor(t, 33)
 	cmd, err := BuildLaunchCommand(LaunchCommandSpec{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:           string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:           string(engine_profile_entity.TypeClaudeCode),
 				Name:           "cc-login",
 				LLMProviderKey: "",
 				// CLI 登录模式
@@ -125,9 +125,9 @@ func TestBuildLaunchCommand_ClaudeCodeNoProvider(t *testing.T) {
 	_ = agentCwdFor(t, 7)
 
 	cmd, err := BuildLaunchCommand(LaunchCommandSpec{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 				Name: "cc",
 			},
 		},
@@ -147,9 +147,9 @@ func TestBuildLaunchCommand_CodexWithTokenAndModel(t *testing.T) {
 	cwd := agentCwdFor(t, 8)
 
 	cmd, err := BuildLaunchCommand(LaunchCommandSpec{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeCodex),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeCodex),
 				Name: "cx",
 			},
 		},
@@ -186,9 +186,9 @@ func TestBuildLaunchCommand_CodexWithProviderSessionID(t *testing.T) {
 	_ = agentCwdFor(t, 18)
 
 	cmd, err := BuildLaunchCommand(LaunchCommandSpec{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeCodex),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeCodex),
 				Name: "cx",
 			},
 		},
@@ -205,9 +205,9 @@ func TestBuildLaunchCommand_CodexWithProviderSessionID(t *testing.T) {
 func TestBuildLaunchCommand_ClaudeCodeReasoningEffort(t *testing.T) {
 	_ = agentCwdFor(t, 21)
 	cmd, err := BuildLaunchCommand(LaunchCommandSpec{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:            string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:            string(engine_profile_entity.TypeClaudeCode),
 				Name:            "cc",
 				ReasoningEffort: "xhigh",
 			},
@@ -221,9 +221,9 @@ func TestBuildLaunchCommand_ClaudeCodeReasoningEffort(t *testing.T) {
 func TestBuildLaunchCommand_ClaudeCodeOmitsEffortWhenEmpty(t *testing.T) {
 	_ = agentCwdFor(t, 22)
 	cmd, err := BuildLaunchCommand(LaunchCommandSpec{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 				Name: "cc",
 			},
 		},
@@ -252,9 +252,9 @@ func TestBuildLaunchCommand_CodexReasoningEffort(t *testing.T) {
 		t.Run(tc.effort, func(t *testing.T) {
 			_ = agentCwdFor(t, 31)
 			cmd, err := BuildLaunchCommand(LaunchCommandSpec{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type:            string(agent_backend_entity.TypeCodex),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:            string(engine_profile_entity.TypeCodex),
 						Name:            "cx",
 						ReasoningEffort: tc.effort,
 					},
@@ -275,9 +275,9 @@ func TestBuildLaunchCommand_PiAgentUsesNativeSessionID(t *testing.T) {
 	cwd := agentCwdFor(t, 44)
 
 	cmd, err := BuildLaunchCommand(LaunchCommandSpec{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:            string(agent_backend_entity.TypePiAgent),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:            string(engine_profile_entity.TypePiAgent),
 				Name:            "pi",
 				ReasoningEffort: "high",
 				EnvJSON:         `{"PI_CODING_AGENT_DIR":"/tmp/pi-agentre"}`,
@@ -310,9 +310,9 @@ func TestBuildLaunchCommand_PiAgentUsesNativeSessionID(t *testing.T) {
 func TestBuildLaunchCommand_PiAgentMaxThinkingPassesThrough(t *testing.T) {
 	_ = agentCwdFor(t, 45)
 	cmd, err := BuildLaunchCommand(LaunchCommandSpec{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:            string(agent_backend_entity.TypePiAgent),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:            string(engine_profile_entity.TypePiAgent),
 				Name:            "pi",
 				ReasoningEffort: "max",
 			},
@@ -327,9 +327,9 @@ func TestBuildLaunchCommand_PiAgentMaxThinkingPassesThrough(t *testing.T) {
 func TestBuildLaunchCommand_BuiltinRejected(t *testing.T) {
 	_ = agentCwdFor(t, 5)
 	_, err := BuildLaunchCommand(LaunchCommandSpec{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeBuiltin),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeBuiltin),
 				Name: "x",
 			},
 		},
@@ -345,9 +345,9 @@ func TestBuildLaunchCommand_NilBackend(t *testing.T) {
 
 func TestBuildLaunchCommand_BadAgentID(t *testing.T) {
 	_, err := BuildLaunchCommand(LaunchCommandSpec{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 				Name: "x",
 			},
 		},
@@ -360,9 +360,9 @@ func TestBuildLaunchCommand_ShellEscapes(t *testing.T) {
 	// 自定义 env 含特殊字符 → 单引号包裹 + ' 转义
 	_ = agentCwdFor(t, 11)
 	cmd, err := BuildLaunchCommand(LaunchCommandSpec{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:           string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:           string(engine_profile_entity.TypeClaudeCode),
 				Name:           "cc",
 				LLMProviderKey: "key-1",
 				// 让 ANTHROPIC_* 入 env，覆盖单引号转义
@@ -383,9 +383,9 @@ func TestBuildLaunchCommand_ShellEscapes(t *testing.T) {
 func TestBuildLaunchCommand_BinaryOverride(t *testing.T) {
 	_ = agentCwdFor(t, 3)
 	cmd, err := BuildLaunchCommand(LaunchCommandSpec{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 				Name: "cc",
 			},
 			CLIPath: "/opt/anthropic/bin/claude",
@@ -401,9 +401,9 @@ func TestBuildLaunchCommand_CwdSanity(t *testing.T) {
 	cwd := agentCwdFor(t, 99)
 	require.True(t, filepath.IsAbs(cwd))
 	cmd, err := BuildLaunchCommand(LaunchCommandSpec{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeClaudeCode),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
 				Name: "cc",
 			},
 		},

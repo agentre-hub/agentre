@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/hermes"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
@@ -231,10 +231,10 @@ func TestLogoutHermes_ClearsKeychainForTheServe(t *testing.T) {
 
 func TestBuildItem_CarriesHermesAuthDisplayFields(t *testing.T) {
 	svc := newServiceWithHermesKeychain(keychain.NewMemory())
-	row := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	row := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:                 9,
-			Type:               string(agent_backend_entity.TypeHermes),
+			Type:               string(engine_profile_entity.TypeHermes),
 			Name:               "h",
 			HermesURL:          "http://127.0.0.1:9119",
 			HermesAuthProvider: "basic",
@@ -250,10 +250,10 @@ func TestBuildItem_CarriesHermesAuthDisplayFields(t *testing.T) {
 // get backend 的 config 里要有它们）。
 func TestBuildItem_CarriesACPCommand(t *testing.T) {
 	svc := newServiceWithHermesKeychain(keychain.NewMemory())
-	row := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	row := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:         9,
-			Type:       string(agent_backend_entity.TypeACP),
+			Type:       string(engine_profile_entity.TypeACP),
 			Name:       "a",
 			ACPCommand: "/usr/local/bin/gemini",
 			ACPArgs:    []string{"--acp"},
@@ -276,7 +276,7 @@ func TestTestHermes_GivenLoginRequired_ThenStructuredCode(t *testing.T) {
 	prober.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).Return("", hermes.ErrLoginRequired)
 
 	resp, err := svc.Test(ctx, &TestBackendRequest{
-		Type: string(agent_backend_entity.TypeHermes), Name: "h",
+		Type: string(engine_profile_entity.TypeHermes), Name: "h",
 		HermesURL: "http://127.0.0.1:9119",
 	})
 
@@ -291,7 +291,7 @@ func TestTestHermes_GivenLoginExpired_ThenStructuredCode(t *testing.T) {
 	prober.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).Return("", hermes.ErrLoginExpired)
 
 	resp, err := svc.Test(ctx, &TestBackendRequest{
-		Type: string(agent_backend_entity.TypeHermes), Name: "h",
+		Type: string(engine_profile_entity.TypeHermes), Name: "h",
 		HermesURL: "http://127.0.0.1:9119",
 	})
 

@@ -10,9 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -65,7 +65,7 @@ func expectStopBgBackend(m *chatMocks, sessionID int64) {
 	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(
 		&agent_entity.Agent{ID: 7, EngineProfileID: 3, Status: consts.ACTIVE}, nil)
 	m.engine.EXPECT().Find(m.ctx, int64(3)).Return(
-		&agent_backend_entity.EngineProfile{ID: 3, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
+		&engine_profile_entity.EngineProfile{ID: 3, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
 }
 
 // TestStopBackgroundTask_NoOverlayButRuntimeKnowsTask 钉死缺陷现场(sess-3797:20 个
@@ -75,7 +75,7 @@ func TestStopBackgroundTask_NoOverlayButRuntimeKnowsTask(t *testing.T) {
 	convey.Convey("Given 库里没有 subagent_state overlay,When 点停止且 runtime 认得该 tool_use,Then 用 runtime 的 task_id 下发 stop_task", t, func() {
 		m := setupChatTest(t)
 		runner := &resolveStopBgRunner{resolveTaskID: "b0live"}
-		restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner)
+		restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner)
 		defer restore()
 
 		expectStopBgBackend(m, 42)
@@ -100,7 +100,7 @@ func TestStopBackgroundTask_NeitherRuntimeNorOverlayLocatesTask(t *testing.T) {
 	convey.Convey("Given runtime 不认识该 tool_use 且库里没有 overlay,When 点停止,Then 返回 ChatStopBgTaskUnknown 且不下发 stop_task", t, func() {
 		m := setupChatTest(t)
 		runner := &resolveStopBgRunner{resolveErr: agentruntime.ErrBackgroundTaskUnknown}
-		restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner)
+		restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner)
 		defer restore()
 
 		expectStopBgBackend(m, 42)
@@ -122,7 +122,7 @@ func TestStopBackgroundTask_RuntimeTaskIDWinsOverOverlay(t *testing.T) {
 	convey.Convey("Given overlay 与 runtime 给出不同 task_id,When 点停止,Then 下发 runtime 报的那个", t, func() {
 		m := setupChatTest(t)
 		runner := &resolveStopBgRunner{resolveTaskID: "b0live"}
-		restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner)
+		restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner)
 		defer restore()
 
 		expectStopBgBackend(m, 42)
@@ -144,7 +144,7 @@ func TestStopBackgroundTask_RunnerWithoutResolverFallsBackToOverlay(t *testing.T
 	convey.Convey("Given runner 不实现反查端口,When overlay 里有 task_id,Then 仍按 overlay 下发 stop_task", t, func() {
 		m := setupChatTest(t)
 		runner := &stopBgRunner{}
-		restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner)
+		restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner)
 		defer restore()
 
 		expectStopBgBackend(m, 42)
@@ -169,7 +169,7 @@ func TestStopBackgroundTask_EvictedSubprocessStaysIdempotent(t *testing.T) {
 			resolveErr: agentruntime.ErrBackgroundTaskUnknown,
 			stopErr:    agentruntime.ErrNoActiveTurn,
 		}
-		restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner)
+		restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner)
 		defer restore()
 
 		expectStopBgBackend(m, 42)
@@ -190,7 +190,7 @@ func TestStopBackgroundTask_TerminalOverlayShortCircuitsRuntime(t *testing.T) {
 	convey.Convey("Given overlay 状态已是 completed,When 点停止,Then 幂等成功且不碰 runtime", t, func() {
 		m := setupChatTest(t)
 		runner := &resolveStopBgRunner{resolveTaskID: "b0live"}
-		restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner)
+		restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner)
 		defer restore()
 
 		m.session.EXPECT().Find(m.ctx, int64(42)).Return(

@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -61,8 +61,8 @@ func TestSend_PinnedTurn_GivenProviderUnavailable_ThenSharedReasonAndNoWrites(t 
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
 				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.engine.EXPECT().FindAnyStatus(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
-				ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: tc.key, Status: consts.ACTIVE,
+			m.engine.EXPECT().FindAnyStatus(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
+				ID: 12, Type: string(engine_profile_entity.TypeBuiltin), LLMProviderKey: tc.key, Status: consts.ACTIVE,
 			}, nil)
 			m.provider.EXPECT().FindByKey(gomock.Any(), tc.key).Return(tc.provider, nil).AnyTimes()
 
@@ -88,8 +88,8 @@ func TestSend_PinnedTurn_GivenModelRouteProviderUnavailable_ThenSharedReason(t *
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
 		ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 	}, nil)
-	m.engine.EXPECT().FindAnyStatus(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
-		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "main-key",
+	m.engine.EXPECT().FindAnyStatus(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeBuiltin), LLMProviderKey: "main-key",
 		ModelRoutes: `{"OPUS":{"providerKey":"route-key"}}`, Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "main-key").Return(&llm_provider_entity.LLMProvider{
@@ -115,15 +115,15 @@ func TestSend_PinnedTurn_GivenModelRouteProviderUnavailable_ThenSharedReason(t *
 func TestSend_ExistingSession_GivenAgentBindingMissingAndSessionProviderUsable_ThenRunsWithSessionProvider(t *testing.T) {
 	m := setupChatTest(t)
 	runner := &recordingRunner{requests: make(chan agentruntime.RunRequest, 1)}
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeBuiltin, runner)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeBuiltin, runner)
 	t.Cleanup(restore)
 
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(&chat_entity.Session{
 		ID: 100, AgentID: 7, EngineProfileID: 12, AgentStatus: "idle", ProviderKey: "session-key", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil)
-	m.engine.EXPECT().FindAnyStatus(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
-		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "gone-key", Status: consts.ACTIVE,
+	m.engine.EXPECT().FindAnyStatus(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeBuiltin), LLMProviderKey: "gone-key", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "gone-key").Return(nil, nil).AnyTimes()
 	m.provider.EXPECT().FindByKey(gomock.Any(), "session-key").Return(newActiveProvider("session-key", string(llm_provider_entity.TypeAnthropic)), nil).AnyTimes()
@@ -166,8 +166,8 @@ func TestSend_ExistingSession_GivenFixedModelProviderUnreachable_ThenStopsWithou
 		ID: 100, AgentID: 7, EngineProfileID: 12, AgentStatus: "idle", ProviderKey: "far-key", ModelKey: "mk-fixed", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil)
-	m.engine.EXPECT().FindAnyStatus(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
-		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "base-key", Status: consts.ACTIVE,
+	m.engine.EXPECT().FindAnyStatus(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeBuiltin), LLMProviderKey: "base-key", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "base-key").Return(newActiveProvider("base-key", string(llm_provider_entity.TypeAnthropic)), nil).AnyTimes()
 	m.provider.EXPECT().FindByKey(gomock.Any(), "far-key").Return(&llm_provider_entity.LLMProvider{
@@ -202,8 +202,8 @@ func TestNewSession_GivenItsProviderEnablesAnUnavailableRoute_ThenNoSessionIsCre
 		t.Run(name, func(t *testing.T) {
 			m := setupChatTest(t)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil).AnyTimes()
-			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{
-				ID: 12, Type: string(agent_backend_entity.TypeCodex),
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
+				ID: 12, Type: string(engine_profile_entity.TypeCodex),
 				ModelRoutes: `{"OPUS":{"providerKey":"route-key"}}`, Status: consts.ACTIVE,
 			}, nil).AnyTimes()
 			m.provider.EXPECT().FindByKey(gomock.Any(), "session-key").

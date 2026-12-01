@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
@@ -176,7 +176,7 @@ func providerDispatch(t *testing.T, box devicefp.Carrier, rows map[string]*llm_p
 	prefs.EXPECT().Order(gomock.Any()).Return(nil, nil)
 	prefs.EXPECT().LocalFirst(gomock.Any()).Return(false, nil)
 	engines := mock_dispatch_svc.NewMockEngines(ctrl)
-	engines.EXPECT().Profile(gomock.Any(), int64(31)).Return(&agent_backend_entity.EngineProfile{
+	engines.EXPECT().Profile(gomock.Any(), int64(31)).Return(&engine_profile_entity.EngineProfile{
 		ID: 31, Type: "claudecode", Name: "Claude", LLMProviderKey: "pk-main",
 		ModelRoutes: `{"HAIKU":{"providerKey":"pk-route"}}`, Status: consts.ACTIVE,
 	}, nil)

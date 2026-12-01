@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 )
@@ -20,13 +20,13 @@ func TestOpenClawRuntimeConfig_ResolvesFromTheBackendView(t *testing.T) {
 	if err := store.Set(backendcred.OpenClawTokenAccount("profile-oc"), "gw-token"); err != nil {
 		t.Fatal(err)
 	}
-	view := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type:                string(agent_backend_entity.TypeOpenClaw),
+	view := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:                string(engine_profile_entity.TypeOpenClaw),
 			Name:                "OpenClaw",
 			OpenClawGatewayURL:  "ws://127.0.0.1:18789",
 			OpenClawAgentID:     "main",
-			OpenClawSessionMode: agent_backend_entity.OpenClawSessionPerAgentRESession,
+			OpenClawSessionMode: engine_profile_entity.OpenClawSessionPerAgentRESession,
 		},
 	}
 	view.SyncID = "profile-oc"
@@ -42,9 +42,9 @@ func TestOpenClawRuntimeConfig_ResolvesFromTheBackendView(t *testing.T) {
 
 // Given 不是 OpenClaw 的后端，Then 报错而不是拿一份不相干的配置去连 Gateway。
 func TestOpenClawRuntimeConfig_RejectsOtherBackends(t *testing.T) {
-	if _, err := openClawRuntimeConfig(context.Background(), &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypeCodex),
+	if _, err := openClawRuntimeConfig(context.Background(), &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeCodex),
 		},
 	}); err == nil {
 		t.Fatal("openClawRuntimeConfig() error = nil for a codex backend")

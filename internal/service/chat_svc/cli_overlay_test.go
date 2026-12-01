@@ -8,10 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/device_pref_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
@@ -44,9 +44,9 @@ func TestPrepareTurnRun_LocalCLIPathFromRuntimeAndDevice(t *testing.T) {
 		{"no override row leaves CLIPath empty", nil, ""},
 		{"empty override path leaves CLIPath empty", &device_pref_entity.CLIPathOverride{}, ""},
 	}
-	for _, bt := range []agent_backend_entity.BackendType{
-		agent_backend_entity.TypeAntigravity, agent_backend_entity.TypeClaudeCode,
-		agent_backend_entity.TypeCodex, agent_backend_entity.TypePiAgent,
+	for _, bt := range []engine_profile_entity.BackendType{
+		engine_profile_entity.TypeAntigravity, engine_profile_entity.TypeClaudeCode,
+		engine_profile_entity.TypeCodex, engine_profile_entity.TypePiAgent,
 	} {
 		for _, device := range []devicefp.Carrier{"", "sha256:self"} {
 			for _, tc := range cases {
@@ -86,7 +86,7 @@ func TestPrepareTurnRun_RemoteTurnGetsTargetDeviceCLIPath(t *testing.T) {
 			env := newMemoryTurnEnv(t)
 			repo := installCLIPathRepo(t, env.ctrl)
 			be := env.remote(capability.Capabilities{})
-			repo.EXPECT().Find(gomock.Any(), string(agent_backend_entity.TypeClaudeCode), be.DeviceFingerprint).Return(tc.override, nil)
+			repo.EXPECT().Find(gomock.Any(), string(engine_profile_entity.TypeClaudeCode), be.DeviceFingerprint).Return(tc.override, nil)
 
 			req, err := env.turn(&chat_entity.Session{ID: 402, AgentID: 7}, memoryAgent(7, false), be, "")
 			require.NoError(t, err)
@@ -102,7 +102,7 @@ func TestPrepareTurnRun_RemoteTurnGetsTargetDeviceCLIPath(t *testing.T) {
 func TestPrepareTurnRun_NoCLIPathLookupForRuntimeWithoutCLI(t *testing.T) {
 	env := newMemoryTurnEnv(t)
 	installCLIPathRepo(t, env.ctrl)
-	be := env.local(agent_backend_entity.TypeHermes, capability.Capabilities{})
+	be := env.local(engine_profile_entity.TypeHermes, capability.Capabilities{})
 
 	req, err := env.turn(&chat_entity.Session{ID: 403, AgentID: 7}, memoryAgent(7, false), be, "")
 	require.NoError(t, err)
@@ -118,7 +118,7 @@ func TestGetLaunchCommand_UsesDeviceCLIPath(t *testing.T) {
 	installPairedDevice(t, ctrl, 7)
 	memberEffective(t, claudeProfile(31))
 	installCLIPathRepo(t, ctrl).EXPECT().
-		Find(gomock.Any(), string(agent_backend_entity.TypeClaudeCode), devicefp.Carrier("sha256:self")).
+		Find(gomock.Any(), string(engine_profile_entity.TypeClaudeCode), devicefp.Carrier("sha256:self")).
 		Return(&device_pref_entity.CLIPathOverride{CLIPath: "/x/claude"}, nil)
 	prevCwd := CurrentCwdResolver()
 	t.Cleanup(func() { RegisterCwdResolver(prevCwd) })

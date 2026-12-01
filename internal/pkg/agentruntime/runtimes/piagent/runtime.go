@@ -13,7 +13,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/shellloc"
@@ -23,7 +23,7 @@ import (
 var defaultRuntime = NewWithPool(agentruntime.DefaultCLISessionPool())
 
 func init() {
-	agentruntime.RegisterRuntime(agent_backend_entity.TypePiAgent, defaultRuntime)
+	agentruntime.RegisterRuntime(engine_profile_entity.TypePiAgent, defaultRuntime)
 }
 
 type activeSession struct {
@@ -115,7 +115,7 @@ func NewWithPool(pool *agentruntime.CLISessionPool) *Runtime {
 
 // sessionKey 把 chat session ID 翻成池键;形状由 agentruntime 统一决定。
 func sessionKey(id int64) string {
-	return agentruntime.SessionPoolKey(agent_backend_entity.TypePiAgent, id)
+	return agentruntime.SessionPoolKey(engine_profile_entity.TypePiAgent, id)
 }
 
 // launchIdentity 拼出「这个 RPC 进程是拿什么参数起来的」:model / thinking /

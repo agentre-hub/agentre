@@ -8,7 +8,7 @@ import (
 	"github.com/cago-frame/cago/configs"
 	"github.com/cago-frame/cago/pkg/i18n"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
@@ -22,7 +22,7 @@ import (
 // 设备本地的 token 按它的同步身份找槽位（spec 2026-11-25 决策 12：槽位从后端 sync_id
 // 改为引擎配置 sync_id，迁移规则 8 已把 token 搬过去）。OpenClaw 只在桌面端本机运行：
 // 指向另一台机器的后端拿不到这台设备上的 token。
-func openClawRuntimeConfig(ctx context.Context, backend *agent_backend_entity.AgentBackend) (openclawgateway.Config, error) {
+func openClawRuntimeConfig(ctx context.Context, backend *engine_profile_entity.Backend) (openclawgateway.Config, error) {
 	if backend == nil || !backend.IsOpenClaw() {
 		return openclawgateway.Config{}, i18n.NewError(ctx, code.AgentBackendNotFound)
 	}

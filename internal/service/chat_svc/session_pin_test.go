@@ -24,9 +24,9 @@ import (
 	"gorm.io/gorm"
 	gormtests "gorm.io/gorm/utils/tests"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
@@ -197,14 +197,14 @@ func setupSessionPinEnv(t *testing.T) *sessionPinEnv {
 	})
 	memberEffective(t, claudeProfile(31))
 	m.dispatch.plan = chosenOn("", true)
-	for _, bt := range []agent_backend_entity.BackendType{
-		agent_backend_entity.TypeClaudeCode, agent_backend_entity.TypeCodex, agent_backend_entity.TypePiAgent,
+	for _, bt := range []engine_profile_entity.BackendType{
+		engine_profile_entity.TypeClaudeCode, engine_profile_entity.TypeCodex, engine_profile_entity.TypePiAgent,
 	} {
 		t.Cleanup(agentruntime.SwapRuntimeForTest(bt, env.rt))
 	}
 	m.agent.EXPECT().Find(gomock.Any(), int64(401)).Return(&agent_entity.Agent{ID: 401, Status: consts.ACTIVE, PromptJSON: "[]"}, nil).AnyTimes()
 	m.profiles.EXPECT().FindAnyStatus(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, id int64) (*agent_backend_entity.EngineProfile, error) {
+		func(_ context.Context, id int64) (*engine_profile_entity.EngineProfile, error) {
 			return claudeProfile(id), nil
 		}).AnyTimes()
 	env.stubSessions()
@@ -567,7 +567,7 @@ func (e turnEntry) setup(t *testing.T) *sessionPinEnv {
 	env := setupSessionPinEnv(t)
 	if e.codex {
 		codex := claudeProfile(31)
-		codex.Type = string(agent_backend_entity.TypeCodex)
+		codex.Type = string(engine_profile_entity.TypeCodex)
 		memberEffective(t, codex)
 	}
 	return env
@@ -878,7 +878,7 @@ func TestSend_GivenAWaitingCodexSession_ThenOnlyAPlanContinuationMayChangeTheMod
 func TestRegenerate_GivenAPiSession_ThenThePinIsSavedBeforeTheProcessStarts(t *testing.T) {
 	env := setupSessionPinEnv(t)
 	pi := claudeProfile(31)
-	pi.Type, pi.DefaultPermissionMode = string(agent_backend_entity.TypePiAgent), ""
+	pi.Type, pi.DefaultPermissionMode = string(engine_profile_entity.TypePiAgent), ""
 	memberEffective(t, pi)
 	before := *env.unpinned()
 	env.pinErrs = []error{errPinWrite}

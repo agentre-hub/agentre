@@ -8,20 +8,20 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/device_pref_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/devicefacts"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo/mock_device_pref_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
-func profile(syncID, typ string, mutate func(*agent_backend_entity.EngineProfile)) *agent_backend_entity.EngineProfile {
-	p := &agent_backend_entity.EngineProfile{Type: typ, SyncMeta: syncmeta_entity.SyncMeta{SyncID: syncID}}
+func profile(syncID, typ string, mutate func(*engine_profile_entity.EngineProfile)) *engine_profile_entity.EngineProfile {
+	p := &engine_profile_entity.EngineProfile{Type: typ, SyncMeta: syncmeta_entity.SyncMeta{SyncID: syncID}}
 	if mutate != nil {
 		mutate(p)
 	}
@@ -32,14 +32,14 @@ func TestSelfEngines(t *testing.T) {
 	Convey("本机情况核对的是账号下的活引擎配置", t, func() {
 		ctx := context.Background()
 		ctrl := gomock.NewController(t)
-		repo := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
-		agent_backend_repo.RegisterEngineProfile(repo)
+		repo := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
+		engine_profile_repo.RegisterEngineProfile(repo)
 
 		Convey("Given 各类引擎配置, Then 交出它们的同步标识、类型与本机核对要用的 ACP 命令 / Hermes 地址", func() {
-			repo.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.EngineProfile{
-				profile("acp-1", "acp", func(p *agent_backend_entity.EngineProfile) { p.ACPCommand = "gemini" }),
-				profile("hermes-1", "hermes", func(p *agent_backend_entity.EngineProfile) { p.HermesURL = "http://h:8642" }),
-				profile("openclaw-1", "openclaw", func(p *agent_backend_entity.EngineProfile) { p.OpenClawGatewayURL = "wss://gw:18789" }),
+			repo.EXPECT().List(gomock.Any()).Return([]*engine_profile_entity.EngineProfile{
+				profile("acp-1", "acp", func(p *engine_profile_entity.EngineProfile) { p.ACPCommand = "gemini" }),
+				profile("hermes-1", "hermes", func(p *engine_profile_entity.EngineProfile) { p.HermesURL = "http://h:8642" }),
+				profile("openclaw-1", "openclaw", func(p *engine_profile_entity.EngineProfile) { p.OpenClawGatewayURL = "wss://gw:18789" }),
 				profile("claude-1", "claudecode", nil),
 				profile("", "acp", nil), // 还没有同步标识的配置无从对应,不报
 			}, nil)

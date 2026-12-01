@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/mock_agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -68,7 +68,7 @@ func expectSessionOnBackend(m *chatMocks, sessionID int64, conv, deviceFP string
 	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(
 		&agent_entity.Agent{ID: 7, Status: consts.ACTIVE}, nil)
 	m.engine.EXPECT().FindAnyStatus(m.ctx, int64(3)).Return(
-		&agent_backend_entity.EngineProfile{ID: 3, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
+		&engine_profile_entity.EngineProfile{ID: 3, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
 }
 
 func codeOf(t *testing.T, err error) int {
@@ -155,7 +155,7 @@ func TestListSessionProcesses(t *testing.T) {
 	convey.Convey("Given 远程设备借不到(离线),When 列出,Then 返回空列表而不是错误", t, func() {
 		m := setupChatTest(t)
 		svc := sessionProcessSvc(t, m, &fakeProcScanner{})
-		chat_svc.RegisterRemoteSessionProcessInspector(func(context.Context, *agent_backend_entity.AgentBackend) (agentruntime.SessionProcessInspector, func(), error) {
+		chat_svc.RegisterRemoteSessionProcessInspector(func(context.Context, *engine_profile_entity.Backend) (agentruntime.SessionProcessInspector, func(), error) {
 			return nil, func() {}, errors.New("dial failed")
 		})
 		t.Cleanup(func() { chat_svc.RegisterRemoteSessionProcessInspector(nil) })
@@ -250,7 +250,7 @@ func remoteInspector(t *testing.T) (*mock_agentruntime.MockSessionProcessInspect
 	t.Helper()
 	insp := mock_agentruntime.NewMockSessionProcessInspector(gomock.NewController(t))
 	released := new(int)
-	chat_svc.RegisterRemoteSessionProcessInspector(func(context.Context, *agent_backend_entity.AgentBackend) (agentruntime.SessionProcessInspector, func(), error) {
+	chat_svc.RegisterRemoteSessionProcessInspector(func(context.Context, *engine_profile_entity.Backend) (agentruntime.SessionProcessInspector, func(), error) {
 		return insp, func() { *released++ }, nil
 	})
 	t.Cleanup(func() { chat_svc.RegisterRemoteSessionProcessInspector(nil) })
@@ -265,7 +265,7 @@ func expectSessionOnDevice(m *chatMocks, sessionID int64, deviceFP string, execD
 	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(
 		&agent_entity.Agent{ID: 7, Status: consts.ACTIVE}, nil)
 	m.engine.EXPECT().FindAnyStatus(m.ctx, int64(3)).Return(
-		&agent_backend_entity.EngineProfile{ID: 3, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
+		&engine_profile_entity.EngineProfile{ID: 3, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
 }
 
 func TestSessionExecDevice(t *testing.T) {

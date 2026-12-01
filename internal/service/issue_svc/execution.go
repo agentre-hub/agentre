@@ -9,7 +9,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/device_pref_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -42,7 +42,7 @@ func (s *issueSvc) applyExecution(ctx context.Context, issue *issue_entity.Issue
 	}
 	device := devicefp.Carrier(strings.TrimSpace(string(exec.DeviceFingerprint)))
 	if exec.EngineProfileID > 0 && exec.EngineProfileID != issue.EngineProfileID {
-		profile, err := agent_backend_repo.EngineProfile().Find(ctx, exec.EngineProfileID)
+		profile, err := engine_profile_repo.EngineProfile().Find(ctx, exec.EngineProfileID)
 		if err != nil {
 			return err
 		}

@@ -14,7 +14,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/enginesnapshot"
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/handlers/mock_handlers"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -65,7 +65,7 @@ func newSyncVersionHandlers(t *testing.T, rt agentruntime.Runtime, data *account
 	notif, sess := newRecordingOutbound(), newRecordingSessions()
 	return notif, sess, handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
-		RuntimeFor:             func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor:             func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID: data.profile(typ), AccountData: data,
 	})
 }
@@ -240,7 +240,7 @@ func TestRuntime_Run_GivenTheFallbackProviderIsPaused_ThenTheVersionsAreReported
 	sess := newRecordingSessions()
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: newRecordingOutbound().notifierFor, Sessions: sess, SessionQuery: sess, Lookup: lookup, AccountData: data,
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
 	_, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
 		ConversationId: convID(9031), LlmProviderKey: "pk-local",
@@ -262,7 +262,7 @@ func TestRuntime_Run_GivenAnUnsuppliedAccountProvider_WhenPaused_ThenRefusedBefo
 	sess := newRecordingSessions()
 	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: newRecordingOutbound().notifierFor, Sessions: sess, SessionQuery: sess, Lookup: lookup,
-		RuntimeFor:  func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor:  func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 		AccountData: data, RunLeases: runLeases,
 	})
 	lease := func(key string) *agentrewire.ProviderLease {

@@ -7,8 +7,8 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -53,7 +53,7 @@ func (s *agentSvc) SetMemberEngine(ctx context.Context, req *SetMemberEngineRequ
 		return nil, err
 	}
 	if req.EngineProfileID > 0 {
-		p, err := agent_backend_repo.EngineProfile().Find(ctx, req.EngineProfileID)
+		p, err := engine_profile_repo.EngineProfile().Find(ctx, req.EngineProfileID)
 		if err != nil {
 			return nil, err
 		}

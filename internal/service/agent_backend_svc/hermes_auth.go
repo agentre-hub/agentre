@@ -8,12 +8,12 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/hermes"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -105,7 +105,7 @@ func (s *agentBackendSvc) ListHermesAuthProviders(ctx context.Context, req *List
 	if req == nil {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
-	base, err := agent_backend_entity.NormalizeHermesURL(req.URL)
+	base, err := engine_profile_entity.NormalizeHermesURL(req.URL)
 	if err != nil {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -155,7 +155,7 @@ func (s *agentBackendSvc) LoginHermes(ctx context.Context, req *LoginHermesReque
 	if req == nil {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
-	base, err := agent_backend_entity.NormalizeHermesURL(req.URL)
+	base, err := engine_profile_entity.NormalizeHermesURL(req.URL)
 	if err != nil {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -198,9 +198,9 @@ func (s *agentBackendSvc) LogoutHermes(ctx context.Context, req *LogoutHermesReq
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
 	rawURL := strings.TrimSpace(req.URL)
-	var profile *agent_backend_entity.EngineProfile
+	var profile *engine_profile_entity.EngineProfile
 	if req.EngineProfileID > 0 {
-		p, err := agent_backend_repo.EngineProfile().Find(ctx, req.EngineProfileID)
+		p, err := engine_profile_repo.EngineProfile().Find(ctx, req.EngineProfileID)
 		if err != nil {
 			return nil, err
 		}
@@ -213,7 +213,7 @@ func (s *agentBackendSvc) LogoutHermes(ctx context.Context, req *LogoutHermesReq
 		profile = p
 	}
 	device := devicefp.Carrier(strings.TrimSpace(req.DeviceID))
-	if base, err := agent_backend_entity.NormalizeHermesURL(rawURL); err == nil && base != "" {
+	if base, err := engine_profile_entity.NormalizeHermesURL(rawURL); err == nil && base != "" {
 		deviceID, remote, err := boundCredentialDevice(ctx, device)
 		if err != nil {
 			return nil, err
@@ -235,14 +235,14 @@ func (s *agentBackendSvc) LogoutHermes(ctx context.Context, req *LogoutHermesReq
 
 // clearHermesIdentity empties the provider and user a saved engine profile shows
 // for its Hermes login and syncs the change; a profile showing none is left alone.
-func (s *agentBackendSvc) clearHermesIdentity(ctx context.Context, p *agent_backend_entity.EngineProfile) error {
+func (s *agentBackendSvc) clearHermesIdentity(ctx context.Context, p *engine_profile_entity.EngineProfile) error {
 	if p == nil || (strings.TrimSpace(p.HermesAuthProvider) == "" && strings.TrimSpace(p.HermesUserID) == "") {
 		return nil
 	}
 	p.HermesAuthProvider = ""
 	p.HermesUserID = ""
 	p.Updatetime = s.now()
-	if err := agent_backend_repo.EngineProfile().Update(ctx, p); err != nil {
+	if err := engine_profile_repo.EngineProfile().Update(ctx, p); err != nil {
 		return err
 	}
 	sync_svc.NotifyUpdate(ctx, syncwire.KindEngineProfile, p.ID, p.SyncMeta)
@@ -256,25 +256,25 @@ func (s *agentBackendSvc) clearHermesIdentity(ctx context.Context, p *agent_back
 // It is best-effort: a failure is logged and never blocks the delete, and when the
 // remaining profiles cannot be listed the login is kept rather than risk logging
 // out another profile (a leftover credential is harmless).
-func (s *agentBackendSvc) clearHermesLoginOnDelete(ctx context.Context, deleted *agent_backend_entity.EngineProfile) {
-	if deleted == nil || deleted.Type != string(agent_backend_entity.TypeHermes) || strings.TrimSpace(deleted.HermesURL) == "" {
+func (s *agentBackendSvc) clearHermesLoginOnDelete(ctx context.Context, deleted *engine_profile_entity.EngineProfile) {
+	if deleted == nil || deleted.Type != string(engine_profile_entity.TypeHermes) || strings.TrimSpace(deleted.HermesURL) == "" {
 		return
 	}
-	base, err := agent_backend_entity.NormalizeHermesURL(deleted.HermesURL)
+	base, err := engine_profile_entity.NormalizeHermesURL(deleted.HermesURL)
 	if err != nil {
 		return
 	}
-	rows, err := agent_backend_repo.EngineProfile().List(ctx)
+	rows, err := engine_profile_repo.EngineProfile().List(ctx)
 	if err != nil {
 		logger.Ctx(ctx).Warn("agent_backend_svc.clearHermesLoginOnDelete: cannot list engine profiles; keeping the shared hermes login",
 			zap.Int64("engineProfileId", deleted.ID), zap.Error(err))
 		return
 	}
 	for _, row := range rows {
-		if row == nil || row.ID == deleted.ID || row.Type != string(agent_backend_entity.TypeHermes) {
+		if row == nil || row.ID == deleted.ID || row.Type != string(engine_profile_entity.TypeHermes) {
 			continue
 		}
-		if other, err := agent_backend_entity.NormalizeHermesURL(row.HermesURL); err == nil && other == base {
+		if other, err := engine_profile_entity.NormalizeHermesURL(row.HermesURL); err == nil && other == base {
 			return
 		}
 	}

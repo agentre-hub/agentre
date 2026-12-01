@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -20,9 +20,9 @@ import (
 // 校验器（resolveProviderForSave、validateRouteProviders、normalizeTypeSettings）。
 
 // expectProfileCreated 放行一次通过校验后的落库，并把写下的行交给 inspect。
-func (m engineProfileMocks) expectProfileCreated(id int64, inspect func(p *agent_backend_entity.EngineProfile)) {
+func (m engineProfileMocks) expectProfileCreated(id int64, inspect func(p *engine_profile_entity.EngineProfile)) {
 	m.profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(activeProfile(1, "codex", true), nil)
-	m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+	m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 		if inspect != nil {
 			inspect(p)
 		}
@@ -62,17 +62,17 @@ func TestEngineProfileSvc_CreateValidatesModelSource(t *testing.T) {
 
 		convey.Convey("codex 绑定 anthropic 供应商 → 类型不匹配", func() {
 			m.providers.EXPECT().FindByKey(gomock.Any(), "key-1").Return(activeProvider("key-1"), nil)
-			_, err := svc.Create(ctx, &CreateEngineProfileRequest{Type: string(agent_backend_entity.TypeCodex), Name: "codex", LLMProviderKey: "key-1"})
+			_, err := svc.Create(ctx, &CreateEngineProfileRequest{Type: string(engine_profile_entity.TypeCodex), Name: "codex", LLMProviderKey: "key-1"})
 			requireSvcCode(t, err, code.AgentBackendProviderTypeMismatch)
 		})
 
 		convey.Convey("claudecode 不绑供应商（CLI 自身登录）→ 创建，default_model 落库", func() {
-			m.expectProfileCreated(46, func(p *agent_backend_entity.EngineProfile) {
+			m.expectProfileCreated(46, func(p *engine_profile_entity.EngineProfile) {
 				assert.Equal(t, "", p.LLMProviderKey)
 				assert.Equal(t, "claude-fable-5", p.DefaultModel)
 			})
 			resp, err := svc.Create(ctx, &CreateEngineProfileRequest{
-				Type: string(agent_backend_entity.TypeClaudeCode), Name: "cc", DefaultModel: "claude-fable-5",
+				Type: string(engine_profile_entity.TypeClaudeCode), Name: "cc", DefaultModel: "claude-fable-5",
 			})
 			require.NoError(t, err)
 			assert.Equal(t, "", resp.Item.LLMProviderName)
@@ -80,12 +80,12 @@ func TestEngineProfileSvc_CreateValidatesModelSource(t *testing.T) {
 		})
 
 		convey.Convey("acp 的启动字段按 TrimSpace 落库", func() {
-			m.expectProfileCreated(48, func(p *agent_backend_entity.EngineProfile) {
+			m.expectProfileCreated(48, func(p *engine_profile_entity.EngineProfile) {
 				assert.Equal(t, "gemini", p.ACPCommand)
 				assert.Equal(t, []string{"--acp"}, p.ACPArgs)
 			})
 			_, err := svc.Create(ctx, &CreateEngineProfileRequest{
-				Type: string(agent_backend_entity.TypeACP), Name: "acp-1", ACPCommand: " gemini ", ACPArgs: []string{"--acp"},
+				Type: string(engine_profile_entity.TypeACP), Name: "acp-1", ACPCommand: " gemini ", ACPArgs: []string{"--acp"},
 			})
 			require.NoError(t, err)
 		})
@@ -97,7 +97,7 @@ func TestEngineProfileSvc_CreateValidatesModelSource(t *testing.T) {
 				m.providers.EXPECT().FindByKey(gomock.Any(), "key-4").Return(activeProviderWithType("key-4", typ), nil).Times(2)
 				m.providers.EXPECT().FindModelByKey(gomock.Any(), "model-key-key-4").Return(activeDefaultModel("key-4"), nil).Times(2)
 				m.expectProfileCreated(48, nil)
-				_, err := svc.Create(ctx, &CreateEngineProfileRequest{Type: string(agent_backend_entity.TypePiAgent), Name: "pi", LLMProviderKey: "key-4"})
+				_, err := svc.Create(ctx, &CreateEngineProfileRequest{Type: string(engine_profile_entity.TypePiAgent), Name: "pi", LLMProviderKey: "key-4"})
 				require.NoError(t, err, typ)
 			}
 		})
@@ -106,7 +106,7 @@ func TestEngineProfileSvc_CreateValidatesModelSource(t *testing.T) {
 			p := activeProviderWithType("key-4", llm_provider_entity.TypeOpenAIResponse)
 			p.DefaultModelKey = ""
 			m.providers.EXPECT().FindByKey(gomock.Any(), "key-4").Return(p, nil)
-			_, err := svc.Create(ctx, &CreateEngineProfileRequest{Type: string(agent_backend_entity.TypePiAgent), Name: "pi", LLMProviderKey: "key-4"})
+			_, err := svc.Create(ctx, &CreateEngineProfileRequest{Type: string(engine_profile_entity.TypePiAgent), Name: "pi", LLMProviderKey: "key-4"})
 			requireSvcCode(t, err, code.AgentBackendProviderModelRequired)
 		})
 
@@ -114,7 +114,7 @@ func TestEngineProfileSvc_CreateValidatesModelSource(t *testing.T) {
 			m.providers.EXPECT().FindByKey(gomock.Any(), "key-4").Return(activeProviderWithType("key-4", llm_provider_entity.TypeOpenAIResponse), nil)
 			m.providers.EXPECT().FindModelByKey(gomock.Any(), "model-key-key-4").
 				Return(defaultModelWithState("key-4", "claude-sonnet-4-6", llm_provider_model_entity.EnabledOff), nil)
-			_, err := svc.Create(ctx, &CreateEngineProfileRequest{Type: string(agent_backend_entity.TypePiAgent), Name: "pi", LLMProviderKey: "key-4"})
+			_, err := svc.Create(ctx, &CreateEngineProfileRequest{Type: string(engine_profile_entity.TypePiAgent), Name: "pi", LLMProviderKey: "key-4"})
 			requireSvcCode(t, err, code.AgentBackendProviderModelRequired)
 		})
 
@@ -123,7 +123,7 @@ func TestEngineProfileSvc_CreateValidatesModelSource(t *testing.T) {
 			p.DefaultModelKey = ""
 			m.providers.EXPECT().FindByKey(gomock.Any(), "key-1").Return(p, nil).AnyTimes()
 			m.expectProfileCreated(49, nil)
-			resp, err := svc.Create(ctx, &CreateEngineProfileRequest{Type: string(agent_backend_entity.TypeClaudeCode), Name: "cc", LLMProviderKey: "key-1"})
+			resp, err := svc.Create(ctx, &CreateEngineProfileRequest{Type: string(engine_profile_entity.TypeClaudeCode), Name: "cc", LLMProviderKey: "key-1"})
 			require.NoError(t, err)
 			assert.Equal(t, "", resp.Item.LLMProviderModel)
 		})
@@ -133,11 +133,11 @@ func TestEngineProfileSvc_CreateValidatesModelSource(t *testing.T) {
 			opus := fixedModel("mk-fixed-1", "claude-opus-4-8", llm_provider_model_entity.EnabledOn)
 			opus.Name = "Opus 4.8"
 			m.providers.EXPECT().FindModelByKey(gomock.Any(), "mk-fixed-1").Return(opus, nil).AnyTimes()
-			m.expectProfileCreated(51, func(p *agent_backend_entity.EngineProfile) {
+			m.expectProfileCreated(51, func(p *engine_profile_entity.EngineProfile) {
 				assert.Equal(t, "mk-fixed-1", p.LLMModelKey)
 			})
 			resp, err := svc.Create(ctx, &CreateEngineProfileRequest{
-				Type: string(agent_backend_entity.TypeClaudeCode), Name: "cc-fixed", LLMProviderKey: "key-1", LLMModelKey: "mk-fixed-1",
+				Type: string(engine_profile_entity.TypeClaudeCode), Name: "cc-fixed", LLMProviderKey: "key-1", LLMModelKey: "mk-fixed-1",
 			})
 			require.NoError(t, err)
 			assert.Equal(t, "Opus 4.8", resp.Item.LLMProviderModel)
@@ -158,7 +158,7 @@ func TestEngineProfileSvc_CreateValidatesModelSource(t *testing.T) {
 				m.providers.EXPECT().FindByKey(gomock.Any(), "key-1").Return(activeProvider("key-1"), nil)
 				m.providers.EXPECT().FindModelByKey(gomock.Any(), c.key).Return(c.model, nil)
 				_, err := svc.Create(ctx, &CreateEngineProfileRequest{
-					Type: string(agent_backend_entity.TypeClaudeCode), Name: "cc", LLMProviderKey: "key-1", LLMModelKey: c.key,
+					Type: string(engine_profile_entity.TypeClaudeCode), Name: "cc", LLMProviderKey: "key-1", LLMModelKey: c.key,
 				})
 				requireSvcCode(t, err, c.want)
 			}
@@ -172,7 +172,7 @@ func TestEngineProfileSvc_CreateValidatesModelSource(t *testing.T) {
 				Return(fixedModel("mk-fixed-pi", "gpt-fixed", llm_provider_model_entity.EnabledOn), nil).AnyTimes()
 			m.expectProfileCreated(52, nil)
 			resp, err := svc.Create(ctx, &CreateEngineProfileRequest{
-				Type: string(agent_backend_entity.TypePiAgent), Name: "pi-fixed", LLMProviderKey: "key-4", LLMModelKey: "mk-fixed-pi",
+				Type: string(engine_profile_entity.TypePiAgent), Name: "pi-fixed", LLMProviderKey: "key-4", LLMModelKey: "mk-fixed-pi",
 			})
 			require.NoError(t, err)
 			assert.Equal(t, "gpt-fixed", resp.Item.LLMProviderModel)
@@ -184,11 +184,11 @@ func TestEngineProfileSvc_CreateValidatesModelSource(t *testing.T) {
 			m.providers.EXPECT().FindModelByKey(gomock.Any(), "model-key-key-1").Return(activeDefaultModel("key-1"), nil).AnyTimes()
 			m.providers.EXPECT().FindModelByKey(gomock.Any(), "mk-sonnet").
 				Return(fixedModel("mk-sonnet", "claude-sonnet-fixed", llm_provider_model_entity.EnabledOn), nil)
-			m.expectProfileCreated(53, func(p *agent_backend_entity.EngineProfile) {
+			m.expectProfileCreated(53, func(p *engine_profile_entity.EngineProfile) {
 				assert.Contains(t, p.ModelRoutes, `"modelKey":"mk-sonnet"`)
 			})
 			resp, err := svc.Create(ctx, &CreateEngineProfileRequest{
-				Type: string(agent_backend_entity.TypeClaudeCode), Name: "cc-routes", LLMProviderKey: "key-1",
+				Type: string(engine_profile_entity.TypeClaudeCode), Name: "cc-routes", LLMProviderKey: "key-1",
 				ModelRoutes: map[string]RouteTarget{
 					"OPUS":   {ProviderKey: "key-1"},
 					"SONNET": {ProviderKey: "key-2", ModelKey: "mk-sonnet"},
@@ -205,7 +205,7 @@ func TestEngineProfileSvc_CreateValidatesModelSource(t *testing.T) {
 			m.providers.EXPECT().FindByKey(gomock.Any(), "key-2").Return(activeProvider("key-2"), nil).AnyTimes()
 			m.providers.EXPECT().FindModelByKey(gomock.Any(), "mk-gone").Return(nil, nil)
 			_, err := svc.Create(ctx, &CreateEngineProfileRequest{
-				Type: string(agent_backend_entity.TypeClaudeCode), Name: "cc-badroute", LLMProviderKey: "key-1",
+				Type: string(engine_profile_entity.TypeClaudeCode), Name: "cc-badroute", LLMProviderKey: "key-1",
 				ModelRoutes: map[string]RouteTarget{"HAIKU": {ProviderKey: "key-2", ModelKey: "mk-gone"}},
 			})
 			requireSvcCode(t, err, code.LLMProviderModelNotFound)
@@ -221,9 +221,9 @@ func TestEngineProfileSvc_OpenClawGatewayURLRejectionKeepsTheReason(t *testing.T
 		ctx, m, svc := setupEngineProfileTest(t)
 
 		convey.Convey("新建时缺少地址", func() {
-			_, err := svc.Create(ctx, &CreateEngineProfileRequest{Type: string(agent_backend_entity.TypeOpenClaw), Name: "claw-local"})
+			_, err := svc.Create(ctx, &CreateEngineProfileRequest{Type: string(engine_profile_entity.TypeOpenClaw), Name: "claw-local"})
 			require.Error(t, err)
-			assert.ErrorIs(t, err, agent_backend_entity.ErrOpenClawGatewayURLRequired)
+			assert.ErrorIs(t, err, engine_profile_entity.ErrOpenClawGatewayURLRequired)
 			var urlErr *OpenClawGatewayURLError
 			assert.ErrorAs(t, err, &urlErr)
 			assert.NotContains(t, err.Error(), "--config")
@@ -232,21 +232,21 @@ func TestEngineProfileSvc_OpenClawGatewayURLRejectionKeepsTheReason(t *testing.T
 
 		convey.Convey("新建时 scheme 不对", func() {
 			_, err := svc.Create(ctx, &CreateEngineProfileRequest{
-				Type: string(agent_backend_entity.TypeOpenClaw), Name: "claw-local", OpenClawGatewayURL: "http://127.0.0.1:18789",
+				Type: string(engine_profile_entity.TypeOpenClaw), Name: "claw-local", OpenClawGatewayURL: "http://127.0.0.1:18789",
 			})
 			require.Error(t, err)
-			assert.ErrorIs(t, err, agent_backend_entity.ErrOpenClawGatewayURLScheme)
+			assert.ErrorIs(t, err, engine_profile_entity.ErrOpenClawGatewayURLScheme)
 			assert.Contains(t, err.Error(), "must use ws or wss")
 		})
 
 		convey.Convey("更新时把地址清空", func() {
-			existing := activeProfile(7, string(agent_backend_entity.TypeOpenClaw), false)
+			existing := activeProfile(7, string(engine_profile_entity.TypeOpenClaw), false)
 			existing.OpenClawGatewayURL = "ws://127.0.0.1:18789"
-			existing.OpenClawSessionMode = agent_backend_entity.OpenClawSessionPerAgentRESession
+			existing.OpenClawSessionMode = engine_profile_entity.OpenClawSessionPerAgentRESession
 			m.profiles.EXPECT().Find(gomock.Any(), int64(7)).Return(existing, nil)
 			_, err := svc.Update(ctx, &UpdateEngineProfileRequest{ID: 7, Name: "claw"})
 			require.Error(t, err)
-			assert.ErrorIs(t, err, agent_backend_entity.ErrOpenClawGatewayURLRequired)
+			assert.ErrorIs(t, err, engine_profile_entity.ErrOpenClawGatewayURLRequired)
 			var urlErr *OpenClawGatewayURLError
 			assert.ErrorAs(t, err, &urlErr)
 		})
@@ -258,17 +258,17 @@ func TestEngineProfileSvc_UpdateValidatesModelSource(t *testing.T) {
 		ctx, m, svc := setupEngineProfileTest(t)
 
 		convey.Convey("codex 换成 anthropic 供应商 → 类型不匹配，不落库", func() {
-			m.profiles.EXPECT().Find(gomock.Any(), int64(5)).Return(activeProfile(5, string(agent_backend_entity.TypeCodex), false), nil)
+			m.profiles.EXPECT().Find(gomock.Any(), int64(5)).Return(activeProfile(5, string(engine_profile_entity.TypeCodex), false), nil)
 			m.providers.EXPECT().FindByKey(gomock.Any(), "key-1").Return(activeProvider("key-1"), nil)
 			_, err := svc.Update(ctx, &UpdateEngineProfileRequest{ID: 5, Name: "codex", LLMProviderKey: "key-1"})
 			requireSvcCode(t, err, code.AgentBackendProviderTypeMismatch)
 		})
 
 		convey.Convey("claudecode 清除供应商关联", func() {
-			existing := activeProfile(5, string(agent_backend_entity.TypeClaudeCode), false)
+			existing := activeProfile(5, string(engine_profile_entity.TypeClaudeCode), false)
 			existing.LLMProviderKey = "key-2"
 			m.profiles.EXPECT().Find(gomock.Any(), int64(5)).Return(existing, nil)
-			m.profiles.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+			m.profiles.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 				assert.Equal(t, "", p.LLMProviderKey)
 				return nil
 			})
@@ -278,10 +278,10 @@ func TestEngineProfileSvc_UpdateValidatesModelSource(t *testing.T) {
 		})
 
 		convey.Convey("acp 更新启动字段，空参数如实清空", func() {
-			existing := activeProfile(6, string(agent_backend_entity.TypeACP), false)
+			existing := activeProfile(6, string(engine_profile_entity.TypeACP), false)
 			existing.ACPCommand, existing.ACPArgs = "gemini", []string{"--acp"}
 			m.profiles.EXPECT().Find(gomock.Any(), int64(6)).Return(existing, nil)
-			m.profiles.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+			m.profiles.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 				assert.Equal(t, "npx", p.ACPCommand)
 				assert.Empty(t, p.ACPArgs)
 				return nil

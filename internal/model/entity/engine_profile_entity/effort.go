@@ -1,4 +1,4 @@
-package agent_backend_entity
+package engine_profile_entity
 
 // ReasoningEffort 思考力度档位。
 //

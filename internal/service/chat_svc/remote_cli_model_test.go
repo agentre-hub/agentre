@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
@@ -30,10 +30,10 @@ func TestFreshPeerCLIModelChoice(t *testing.T) {
 			t.Cleanup(func() { syncstate_repo.RegisterSyncState(prev) })
 			syncRepo.EXPECT().FindLocalID(gomock.Any(), syncwire.KindAgent, "agent-sync").Return(int64(7), nil)
 			runner := &cliSetterRunner{recordingRunner: recordingRunner{requests: make(chan agentruntime.RunRequest, 1)}}
-			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, runner)
+			restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner)
 			t.Cleanup(restore)
 			m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil)
-			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.EngineProfile{ID: 12, Type: "claudecode", DefaultModel: "opus", Status: consts.ACTIVE}, nil)
+			m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{ID: 12, Type: "claudecode", DefaultModel: "opus", Status: consts.ACTIVE}, nil)
 			var created *chat_entity.Session
 			m.session.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, sess *chat_entity.Session) error { created = sess; sess.ID = 100; return nil })
 			expectFirstTurnWrites(m, 100)

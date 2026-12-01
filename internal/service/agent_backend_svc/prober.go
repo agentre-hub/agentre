@@ -11,7 +11,7 @@ import (
 	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/agents/app/coding"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentprovider"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -27,14 +27,14 @@ import (
 //
 // 默认注册表只包含 builtin in-process 路径；单测可临时替换这个包级 var
 // 验证 Test() 的 BackendType 派发。
-var proberRegistry = map[agent_backend_entity.BackendType]Prober{
-	agent_backend_entity.TypeBuiltin:     builtinProber{},
-	agent_backend_entity.TypeClaudeCode:  cliProber{},
-	agent_backend_entity.TypeCodex:       cliProber{},
-	agent_backend_entity.TypePiAgent:     cliProber{},
-	agent_backend_entity.TypeAntigravity: cliProber{},
-	agent_backend_entity.TypeHermes:      hermesProber{creds: defaultHermesCredentials},
-	agent_backend_entity.TypeACP:         acpProber{},
+var proberRegistry = map[engine_profile_entity.BackendType]Prober{
+	engine_profile_entity.TypeBuiltin:     builtinProber{},
+	engine_profile_entity.TypeClaudeCode:  cliProber{},
+	engine_profile_entity.TypeCodex:       cliProber{},
+	engine_profile_entity.TypePiAgent:     cliProber{},
+	engine_profile_entity.TypeAntigravity: cliProber{},
+	engine_profile_entity.TypeHermes:      hermesProber{creds: defaultHermesCredentials},
+	engine_profile_entity.TypeACP:         acpProber{},
 }
 
 // providerBuilder 是 agentprovider.Build 的间接引用，让单测能把 fake provider
@@ -42,7 +42,7 @@ var proberRegistry = map[agent_backend_entity.BackendType]Prober{
 var providerBuilder = agentprovider.Build
 
 // proberFor 查表。
-func proberFor(t agent_backend_entity.BackendType) Prober {
+func proberFor(t engine_profile_entity.BackendType) Prober {
 	if p, ok := proberRegistry[t]; ok {
 		return p
 	}
@@ -52,7 +52,7 @@ func proberFor(t agent_backend_entity.BackendType) Prober {
 // builtinProber 跑 cago app/coding，in-process 拉一轮 agent loop，回 assistant 末轮 text。
 type builtinProber struct{}
 
-func (builtinProber) Run(ctx context.Context, b *agent_backend_entity.AgentBackend, _ ProbeDeps) (string, error) {
+func (builtinProber) Run(ctx context.Context, b *engine_profile_entity.Backend, _ ProbeDeps) (string, error) {
 	if b == nil {
 		return "", errors.New("nil backend")
 	}
@@ -113,7 +113,7 @@ var hermesProbe = hermes.Probe
 // 连不连得上。
 type hermesProber struct{ creds hermes.CredentialSource }
 
-func (p hermesProber) Run(ctx context.Context, b *agent_backend_entity.AgentBackend, _ ProbeDeps) (string, error) {
+func (p hermesProber) Run(ctx context.Context, b *engine_profile_entity.Backend, _ ProbeDeps) (string, error) {
 	if b == nil {
 		return "", errors.New("nil backend")
 	}
@@ -127,14 +127,14 @@ func (p hermesProber) Run(ctx context.Context, b *agent_backend_entity.AgentBack
 		Credentials:  creds,
 	})
 	// 设备情况报「上次连接是否成功」:这台桌面端连这个 serve 的最近一次结果。
-	devicefacts.DefaultConnections().Record(string(agent_backend_entity.TypeHermes), b.HermesURL, err == nil)
+	devicefacts.DefaultConnections().Record(string(engine_profile_entity.TypeHermes), b.HermesURL, err == nil)
 	return reply, err
 }
 
 // cliProber 通过 cliprober fork 对应 CLI 子进程跑固定 ping。
 type cliProber struct{}
 
-func (cliProber) Run(ctx context.Context, b *agent_backend_entity.AgentBackend, deps ProbeDeps) (string, error) {
+func (cliProber) Run(ctx context.Context, b *engine_profile_entity.Backend, deps ProbeDeps) (string, error) {
 	if b == nil {
 		return "", errors.New("nil backend")
 	}
@@ -171,7 +171,7 @@ func (cliProber) Run(ctx context.Context, b *agent_backend_entity.AgentBackend, 
 //   - --model 覆盖为 agentre-<key>/<model>（盖掉默认空串）。
 //
 // 未绑定供应商的 piagent 保持现状：原样返回入参，不注入任何东西。
-func buildPiAgentProviderProbe(ctx context.Context, b *agent_backend_entity.AgentBackend, env map[string]string, model string, deps ProbeDeps) (extensions []string, envOut map[string]string, modelOut string, err error) {
+func buildPiAgentProviderProbe(ctx context.Context, b *engine_profile_entity.Backend, env map[string]string, model string, deps ProbeDeps) (extensions []string, envOut map[string]string, modelOut string, err error) {
 	if b == nil || !b.IsPiAgent() || b.LLMProviderKey == "" {
 		return nil, env, model, nil
 	}
@@ -242,7 +242,7 @@ func effectiveLLMForProbe(
 // DefaultModel(走 CLI 登录态时的自定义模型) → ""(CLI 默认)。piagent 未绑定时返回空
 // (走 CLI 默认);绑定供应商时 --model 由 buildPiAgentProviderProbe 覆盖为
 // agentre-<key>/<model>。
-func resolveCLIProbeModel(b *agent_backend_entity.AgentBackend, deps ProbeDeps) string {
+func resolveCLIProbeModel(b *engine_profile_entity.Backend, deps ProbeDeps) string {
 	if b.IsPiAgent() {
 		return ""
 	}
@@ -255,22 +255,22 @@ func resolveCLIProbeModel(b *agent_backend_entity.AgentBackend, deps ProbeDeps) 
 	return ""
 }
 
-func buildCLIProbeEnv(b *agent_backend_entity.AgentBackend, deps ProbeDeps) (map[string]string, []string, error) {
+func buildCLIProbeEnv(b *engine_profile_entity.Backend, deps ProbeDeps) (map[string]string, []string, error) {
 	cliDeps := agentruntime.CLIDeps{Token: deps.Token, GatewayURL: deps.GatewayURL}
-	switch agent_backend_entity.BackendType(b.Type) {
-	case agent_backend_entity.TypeClaudeCode:
+	switch engine_profile_entity.BackendType(b.Type) {
+	case engine_profile_entity.TypeClaudeCode:
 		env, err := agentruntime.BuildClaudeCodeEnv(b, cliDeps)
 		return env, nil, err
-	case agent_backend_entity.TypeCodex:
+	case engine_profile_entity.TypeCodex:
 		env, err := agentruntime.BuildCodexEnv(b, cliDeps)
 		if err != nil {
 			return nil, nil, err
 		}
 		return env, agentruntime.BuildCodexConfig(cliDeps), nil
-	case agent_backend_entity.TypePiAgent:
+	case engine_profile_entity.TypePiAgent:
 		env, err := agentruntime.BuildPiAgentEnv(b, cliDeps)
 		return env, nil, err
-	case agent_backend_entity.TypeAntigravity:
+	case engine_profile_entity.TypeAntigravity:
 		// 只探 `agy --version`，不需要 env。
 		return nil, nil, nil
 	default:

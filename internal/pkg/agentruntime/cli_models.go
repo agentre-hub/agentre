@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 // CLIModelQueryTimeout 是一次 CLI 模型查询（起短命进程到读完目录）的上限。调用方
@@ -34,7 +34,7 @@ type CLIModelCatalog struct {
 // CLIModelQueryRequest 的 Backend 已由宿主解析到执行设备的 CLI 路径。
 // 查询必须忽略供应商绑定和 DefaultModel，使用 CLI 登录态的环境。
 type CLIModelQueryRequest struct {
-	Backend *agent_backend_entity.AgentBackend
+	Backend *engine_profile_entity.Backend
 }
 
 // CLIModelQuerier 总是启动独立的短命查询进程，绝不借用会话的活进程。

@@ -13,7 +13,7 @@ import (
 // ErrInvalidType 调用方传了 cliprober 不识别的 type 字面量。
 var ErrInvalidType = errors.New("cliprober: invalid backend type")
 
-// 与 agent_backend_entity.TypeClaudeCode / TypeCodex 一致;
+// 与 engine_profile_entity.TypeClaudeCode / TypeCodex 一致;
 // 此处用字面量是为了把 cliprober 与 entity 解耦。
 var cliBinaryForType = map[string]string{
 	"claudecode": "claude",

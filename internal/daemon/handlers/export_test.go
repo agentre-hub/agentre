@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 // NewRuntimeHandlersForTest 造一个 handler，并让用例在结束前等它起的轮次 goroutine 全部退出。
@@ -35,6 +35,6 @@ func RuntimeSessionKey(conversationID string) int64 { return runtimeSessionID(co
 
 // EngineProfileCarriesSettings 透出生产判据本身:用例要钉死的正是「完整配置还是空壳」
 // 这条判断 —— 抄一份进测试会让它变成恒真命题。
-func EngineProfileCarriesSettings(be *agent_backend_entity.AgentBackend) bool {
+func EngineProfileCarriesSettings(be *engine_profile_entity.Backend) bool {
 	return engineProfileCarriesSettings(be)
 }

@@ -10,7 +10,7 @@ package agentruntime
 import (
 	"context"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 )
 
@@ -37,7 +37,7 @@ type GoalRequest struct {
 	// agentred 上共用目录。
 	AgentSyncID       string
 	ProviderSessionID string
-	Backend           *agent_backend_entity.AgentBackend
+	Backend           *engine_profile_entity.Backend
 	Provider          *llm_provider_entity.LLMProvider
 	// Effective 是本轮执行侧唯一解析结果（EffectiveLLMConfig v1 seam），
 	// 与 RunRequest.Effective 同源；goal 与 turn 共用同一个 CLI 会话池，

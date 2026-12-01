@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/mock_agentruntime"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
@@ -40,8 +40,8 @@ func TestDriveSubagentActivity_NestsChildrenAndPersists(t *testing.T) {
 		const sid = int64(100)
 		const launchID = int64(2001)
 		const toolCallID = "toolu_agent"
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				ID:   12,
 				Type: "claudecode",
 			},
@@ -176,8 +176,8 @@ func TestDriveSubagentActivity_ProgressUpdatesSpawnCard(t *testing.T) {
 		const sid = int64(100)
 		const launchID = int64(2001)
 		const toolCallID = "toolu_agent"
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				ID:   12,
 				Type: "claudecode",
 			},
@@ -274,8 +274,8 @@ func TestDriveSubagentActivity_ModelUpdatesSpawnCard(t *testing.T) {
 		const sid = int64(100)
 		const launchID = int64(2001)
 		const toolCallID = "toolu_agent"
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				ID:   12,
 				Type: "claudecode",
 			},
@@ -336,8 +336,8 @@ func TestDriveSubagentActivity_ModelMirroredToSessionStream(t *testing.T) {
 		const sid = int64(100)
 		const launchID = int64(2001)
 		const toolCallID = "toolu_agent"
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				ID:   12,
 				Type: "claudecode",
 			},
@@ -388,8 +388,8 @@ func TestDriveSubagentActivity_ModelAlreadyRecorded_NoRedundantPatch(t *testing.
 		const sid = int64(100)
 		const launchID = int64(2001)
 		const toolCallID = "toolu_agent"
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				ID:   12,
 				Type: "claudecode",
 			},
@@ -431,8 +431,8 @@ func TestDriveSubagentActivity_NoProgressSkipsPatch(t *testing.T) {
 		const sid = int64(100)
 		const launchID = int64(2001)
 		const toolCallID = "toolu_agent"
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				ID:   12,
 				Type: "claudecode",
 			},
@@ -466,8 +466,8 @@ func TestDriveSubagentActivity_NoLaunchMessageDrains(t *testing.T) {
 
 		const sid = int64(100)
 		const toolCallID = "toolu_missing"
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				ID:   12,
 				Type: "claudecode",
 			},
@@ -510,8 +510,8 @@ func TestStartSubagentActivityWatcher_DedupesAndExitsOnClose(t *testing.T) {
 		t.Cleanup(ctrl.Finish)
 
 		src := mock_agentruntime.NewMockSubagentActivitySource(ctrl)
-		be := &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
 				ID:   12,
 				Type: "claudecode",
 			},

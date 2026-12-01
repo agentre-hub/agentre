@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -79,8 +79,8 @@ func TestResolveCtlEngine_ByNameOrIDOrListsTheOptions(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	deleted := claudeProfile(33)
 	deleted.Name, deleted.Status = "gone", consts.DELETE
-	codex := &agent_backend_entity.EngineProfile{ID: 32, Name: "Codex", Type: "codex", Status: consts.ACTIVE}
-	m.profiles.EXPECT().List(ctx).Return([]*agent_backend_entity.EngineProfile{claudeProfile(31), codex}, nil).AnyTimes()
+	codex := &engine_profile_entity.EngineProfile{ID: 32, Name: "Codex", Type: "codex", Status: consts.ACTIVE}
+	m.profiles.EXPECT().List(ctx).Return([]*engine_profile_entity.EngineProfile{claudeProfile(31), codex}, nil).AnyTimes()
 
 	for _, ref := range []string{"Codex", "32"} {
 		got, err := svc.ResolveCtlEngine(ctx, ref)
@@ -123,7 +123,7 @@ func TestPinCtlDispatch_PinsDeviceAndEngineTogether(t *testing.T) {
 func TestCheckCtlOverrides_AgainstTheEngineOverrideForANewSession(t *testing.T) {
 	ctx, m, svc := setupEnginePinTest(t)
 	memberEffective(t, claudeProfile(31))
-	codex := &agent_backend_entity.EngineProfile{ID: 32, Name: "Codex", Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE}
+	codex := &engine_profile_entity.EngineProfile{ID: 32, Name: "Codex", Type: string(engine_profile_entity.TypeCodex), Status: consts.ACTIVE}
 	m.profiles.EXPECT().Find(ctx, int64(32)).Return(codex, nil).AnyTimes()
 	m.agent.EXPECT().Find(ctx, int64(401)).Return(&agent_entity.Agent{ID: 401}, nil).AnyTimes()
 

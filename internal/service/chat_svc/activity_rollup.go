@@ -4,13 +4,13 @@ import (
 	"context"
 	"time"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/activityrollup"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/projectsync"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 )
@@ -106,7 +106,7 @@ func dayStartMillis(day string, loc *time.Location) int64 {
 
 // sessionBackendType 会话的运行时类型:钉住了引擎配置就是那份的(被删了解出空串,如实留空 ——
 // 空是「这条会话说不出后端类型」,不是某个默认后端);没钉住时是成员此刻生效的那份。
-func sessionBackendType(sess *chat_entity.Session, effective *agent_backend_entity.EngineProfile, engineTypes map[int64]string) string {
+func sessionBackendType(sess *chat_entity.Session, effective *engine_profile_entity.EngineProfile, engineTypes map[int64]string) string {
 	if sess.EngineProfileID > 0 {
 		return engineTypes[sess.EngineProfileID]
 	}
@@ -118,7 +118,7 @@ func sessionBackendType(sess *chat_entity.Session, effective *agent_backend_enti
 
 // engineTypeByID 把引擎配置表压成 id → 运行时类型 的查询表。
 func engineTypeByID(ctx context.Context) (map[int64]string, error) {
-	profiles, err := agent_backend_repo.EngineProfile().List(ctx)
+	profiles, err := engine_profile_repo.EngineProfile().List(ctx)
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}

@@ -3,9 +3,9 @@ package ipc
 import (
 	"context"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
@@ -38,7 +38,7 @@ type AgentPort interface {
 // SessionEnginePort 会话此刻用的引擎配置（钉住的那份；还没钉时是成员生效的那份），
 // 与 sessionengine.ForSession 同一口径；都没有时为 nil。
 type SessionEnginePort interface {
-	ForSession(ctx context.Context, sess *chat_entity.Session, a *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error)
+	ForSession(ctx context.Context, sess *chat_entity.Session, a *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error)
 }
 
 // 生产实现:懒解析包级仓储单例,兼容 bootstrap 接线晚于本包初始化的时序
@@ -67,7 +67,7 @@ func (agentRepoDelegate) Find(ctx context.Context, id int64) (*agent_entity.Agen
 
 type sessionEngineDelegate struct{}
 
-func (sessionEngineDelegate) ForSession(ctx context.Context, sess *chat_entity.Session, a *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+func (sessionEngineDelegate) ForSession(ctx context.Context, sess *chat_entity.Session, a *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 	return sessionengine.ForSession(ctx, sess, a)
 }
 

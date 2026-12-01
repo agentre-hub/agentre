@@ -13,8 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -153,7 +153,7 @@ func (r *endingRuntime) Run(_ context.Context, req agentruntime.RunRequest) (<-c
 
 func (env *sessionPinEnv) runEndsWith(t *testing.T, end func() (<-chan agentruntime.Event, *agentruntime.RunResult, error)) {
 	t.Helper()
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, &endingRuntime{pinRuntime: env.rt, end: end}))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &endingRuntime{pinRuntime: env.rt, end: end}))
 }
 
 // headless 是 agrctl 与子 agent 工具拿到的那个端口。
@@ -411,7 +411,7 @@ func TestTurnRefused_GivenTheSessionCannotRun_ThenOtherInitiatorsAreAnnounced(t 
 			env.dispatch.plan = &dispatch_svc.Plan{}
 		}},
 		{name: "no engine profile", arrange: func(_ *testing.T, env *sessionPinEnv) {
-			sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+			sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 				return nil, nil
 			})
 		}},

@@ -9,12 +9,12 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
@@ -27,10 +27,10 @@ func TestLoadSession_ReportsPinnedEngineProfile(t *testing.T) {
 		return "", nil
 	})
 	t.Cleanup(func() { chat_svc.RegisterCwdResolver(nil) })
-	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(gomock.NewController(t))
-	prev := agent_backend_repo.EngineProfile()
-	agent_backend_repo.RegisterEngineProfile(profiles)
-	t.Cleanup(func() { agent_backend_repo.RegisterEngineProfile(prev) })
+	profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(gomock.NewController(t))
+	prev := engine_profile_repo.EngineProfile()
+	engine_profile_repo.RegisterEngineProfile(profiles)
+	t.Cleanup(func() { engine_profile_repo.RegisterEngineProfile(prev) })
 
 	load := func(sess *chat_entity.Session) *chat_svc.LoadSessionResponse {
 		t.Helper()
@@ -47,8 +47,8 @@ func TestLoadSession_ReportsPinnedEngineProfile(t *testing.T) {
 	}
 
 	t.Run("Given 第一轮已钉住引擎配置 When 打开会话 Then 带出它的 id 与同步标识", func(t *testing.T) {
-		profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(31)).Return(&agent_backend_entity.EngineProfile{
-			ID: 31, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+		profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(31)).Return(&engine_profile_entity.EngineProfile{
+			ID: 31, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			SyncMeta: syncmeta_entity.SyncMeta{SyncID: "profile-sync-31"},
 		}, nil)
 		resp := load(&chat_entity.Session{ID: 301, EngineProfileID: 31})
@@ -57,8 +57,8 @@ func TestLoadSession_ReportsPinnedEngineProfile(t *testing.T) {
 	})
 
 	t.Run("Given 钉住的引擎配置后来被删 When 打开会话 Then 仍带出它（会话按它最后的设置继续）", func(t *testing.T) {
-		profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(32)).Return(&agent_backend_entity.EngineProfile{
-			ID: 32, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.DELETE,
+		profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(32)).Return(&engine_profile_entity.EngineProfile{
+			ID: 32, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.DELETE,
 			SyncMeta: syncmeta_entity.SyncMeta{SyncID: "profile-sync-32"},
 		}, nil)
 		resp := load(&chat_entity.Session{ID: 302, EngineProfileID: 32})
@@ -67,8 +67,8 @@ func TestLoadSession_ReportsPinnedEngineProfile(t *testing.T) {
 	})
 
 	t.Run("Given 还没跑第一轮 When 打开会话 Then 两项为空，不把成员生效的那份当成已钉住", func(t *testing.T) {
-		profiles.EXPECT().Find(ctx, int64(71)).Return(&agent_backend_entity.EngineProfile{
-			ID: 71, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+		profiles.EXPECT().Find(ctx, int64(71)).Return(&engine_profile_entity.EngineProfile{
+			ID: 71, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			SyncMeta: syncmeta_entity.SyncMeta{SyncID: "member-effective"},
 		}, nil)
 		resp := load(&chat_entity.Session{ID: 303})

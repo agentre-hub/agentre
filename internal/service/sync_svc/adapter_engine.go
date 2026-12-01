@@ -6,10 +6,10 @@ import (
 
 	"github.com/cago-frame/cago/pkg/consts"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
@@ -22,7 +22,7 @@ type engineProfileAdapter struct{ baseAdapter }
 func (engineProfileAdapter) kind() string { return syncwire.KindEngineProfile }
 
 func (engineProfileAdapter) load(ctx context.Context, syncID string) (*outbound, error) {
-	row := &agent_backend_entity.EngineProfile{}
+	row := &engine_profile_entity.EngineProfile{}
 	found, err := syncstate_repo.SyncState().FindRow(ctx, syncwire.KindEngineProfile, syncID, row)
 	if err != nil || !found {
 		return nil, err
@@ -55,7 +55,7 @@ func (engineProfileAdapter) apply(ctx context.Context, in *inbound, _ map[string
 	if err := json.Unmarshal(in.Payload, &p); err != nil {
 		return err
 	}
-	row := &agent_backend_entity.EngineProfile{}
+	row := &engine_profile_entity.EngineProfile{}
 	found, err := syncstate_repo.SyncState().FindRow(ctx, syncwire.KindEngineProfile, in.SyncID, row)
 	if err != nil {
 		return err
@@ -63,7 +63,7 @@ func (engineProfileAdapter) apply(ctx context.Context, in *inbound, _ map[string
 	row.Type, row.Name, row.LLMProviderKey, row.LLMModelKey = p.Type, p.Name, p.ProviderKey, p.ModelKey
 	row.EnvJSON, row.ReasoningEffort = p.EnvJSON, p.ReasoningEffort
 	// config 整体替换本地那一份：缺席的键变空。收放规则只在 EngineProfile 上写一份。
-	cfg := &agent_backend_entity.EngineProfile{}
+	cfg := &engine_profile_entity.EngineProfile{}
 	cfg.SetConfig(p.Config)
 	if err := cfg.MarshalConfig(); err != nil {
 		return err
@@ -79,16 +79,16 @@ func (engineProfileAdapter) apply(ctx context.Context, in *inbound, _ map[string
 	}
 	if !found {
 		row.SyncID = in.SyncID
-		if err := agent_backend_repo.EngineProfile().Create(ctx, row); err != nil {
+		if err := engine_profile_repo.EngineProfile().Create(ctx, row); err != nil {
 			return err
 		}
-	} else if err := agent_backend_repo.EngineProfile().Update(ctx, row); err != nil {
+	} else if err := engine_profile_repo.EngineProfile().Update(ctx, row); err != nil {
 		return err
 	}
 	// 账号默认只经 SetAccountDefault 改（Update 不写这一列）。没带标记不去清：默认
 	// 永远有一份，换默认是「另一份被标上」时那次 SetAccountDefault 顺手清掉的。
 	if p.AccountDefault && !row.IsAccountDefault {
-		return agent_backend_repo.EngineProfile().SetAccountDefault(ctx, row.ID)
+		return engine_profile_repo.EngineProfile().SetAccountDefault(ctx, row.ID)
 	}
 	return nil
 }
@@ -100,7 +100,7 @@ func (engineProfileAdapter) remove(ctx context.Context, in *inbound) error {
 	if err != nil || id == 0 {
 		return err
 	}
-	if err := agent_backend_repo.EngineProfile().Delete(ctx, id); err != nil {
+	if err := engine_profile_repo.EngineProfile().Delete(ctx, id); err != nil {
 		return err
 	}
 	if err := agent_repo.Agent().ClearEngineProfile(ctx, id); err != nil {
@@ -115,7 +115,7 @@ func engineProfileSyncIDOf(ctx context.Context, id int64) (string, error) {
 	if id <= 0 {
 		return "", nil
 	}
-	profile, err := agent_backend_repo.EngineProfile().Find(ctx, id)
+	profile, err := engine_profile_repo.EngineProfile().Find(ctx, id)
 	if err != nil || profile == nil {
 		return "", err
 	}

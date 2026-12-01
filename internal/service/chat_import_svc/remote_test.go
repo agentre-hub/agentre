@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport/wire"
@@ -71,13 +71,13 @@ func swapGateway(t *testing.T, gw transcriptGateway) *fakeGateway {
 // 列出候选(spec「远端」+「发现、去重与来源」)。
 func TestListCandidates_RemoteDeviceAnswersPerBackend(t *testing.T) {
 	m := withMocks(t)
-	installSource(t, &fakeSource{backend: agent_backend_entity.TypeClaudeCode})
-	installSource(t, &fakeSource{backend: agent_backend_entity.TypeCodex})
-	installSource(t, &fakeSource{backend: agent_backend_entity.TypePiAgent})
+	installSource(t, &fakeSource{backend: engine_profile_entity.TypeClaudeCode})
+	installSource(t, &fakeSource{backend: engine_profile_entity.TypeCodex})
+	installSource(t, &fakeSource{backend: engine_profile_entity.TypePiAgent})
 	ended := time.Date(2026, 8, 3, 12, 0, 0, 0, time.UTC)
 	gw := swapGateway(t, &fakeGateway{scan: &wire.ScanResult{Backends: []wire.BackendScan{
 		{Backend: "claudecode", Status: wire.StatusOK, Candidates: []transcriptimport.Candidate{{
-			Backend: agent_backend_entity.TypeClaudeCode, ProviderSessionID: "r-1", Title: "远端那条",
+			Backend: engine_profile_entity.TypeClaudeCode, ProviderSessionID: "r-1", Title: "远端那条",
 			Cwd: "/srv/work", EndedAt: ended, Turns: 6, Locator: "loc-1",
 		}}},
 		{Backend: "codex", Status: wire.StatusUnavailable, Reason: "permission denied"},
@@ -105,11 +105,11 @@ func TestListCandidates_RemoteDeviceAnswersPerBackend(t *testing.T) {
 // —— 本机走注册表,压根不经过网关。
 func TestListCandidates_RemoteFailureLeavesLocalMachineAlone(t *testing.T) {
 	m := withMocks(t)
-	installSource(t, &fakeSource{backend: agent_backend_entity.TypeClaudeCode, candidates: []transcriptimport.Candidate{{
-		Backend: agent_backend_entity.TypeClaudeCode, ProviderSessionID: "local-1", Locator: "loc-l",
+	installSource(t, &fakeSource{backend: engine_profile_entity.TypeClaudeCode, candidates: []transcriptimport.Candidate{{
+		Backend: engine_profile_entity.TypeClaudeCode, ProviderSessionID: "local-1", Locator: "loc-l",
 	}}})
-	installSource(t, &fakeSource{backend: agent_backend_entity.TypeCodex})
-	installSource(t, &fakeSource{backend: agent_backend_entity.TypePiAgent})
+	installSource(t, &fakeSource{backend: engine_profile_entity.TypeCodex})
+	installSource(t, &fakeSource{backend: engine_profile_entity.TypePiAgent})
 	gw := swapGateway(t, &fakeGateway{scanErr: errDeviceOffline})
 	m.session.EXPECT().ListIDsByProviderSessions(gomock.Any(), gomock.Any()).Return(map[string]int64{}, nil).Times(2)
 
@@ -130,9 +130,9 @@ func TestListCandidates_RemoteFailureLeavesLocalMachineAlone(t *testing.T) {
 // 不按后端重复三遍。
 func TestListCandidates_RemoteDeviceOfflineIsUnavailable(t *testing.T) {
 	m := withMocks(t)
-	installSource(t, &fakeSource{backend: agent_backend_entity.TypeClaudeCode})
-	installSource(t, &fakeSource{backend: agent_backend_entity.TypeCodex})
-	installSource(t, &fakeSource{backend: agent_backend_entity.TypePiAgent})
+	installSource(t, &fakeSource{backend: engine_profile_entity.TypeClaudeCode})
+	installSource(t, &fakeSource{backend: engine_profile_entity.TypeCodex})
+	installSource(t, &fakeSource{backend: engine_profile_entity.TypePiAgent})
 	swapGateway(t, &fakeGateway{scanErr: errDeviceOffline})
 	m.session.EXPECT().ListIDsByProviderSessions(gomock.Any(), gomock.Any()).Return(map[string]int64{}, nil)
 

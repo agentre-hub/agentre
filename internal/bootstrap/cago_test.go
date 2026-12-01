@@ -15,8 +15,8 @@ import (
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/session_dispatch_entity"
@@ -26,7 +26,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/deviceidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/pkg/paths"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_dispatch_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo"
@@ -1002,9 +1002,9 @@ func TestInitLetsAnEngineProfileBeTheAccountDefault(t *testing.T) {
 	t.Setenv("AGENTRE_DATA_DIR", dataDir)
 	t.Setenv("AGENTRE_ENV", "test")
 
-	prev := agent_backend_repo.EngineProfile()
-	agent_backend_repo.RegisterEngineProfile(nil)
-	t.Cleanup(func() { agent_backend_repo.RegisterEngineProfile(prev) })
+	prev := engine_profile_repo.EngineProfile()
+	engine_profile_repo.RegisterEngineProfile(nil)
+	t.Cleanup(func() { engine_profile_repo.RegisterEngineProfile(prev) })
 
 	runtime, err := Init(context.Background())
 	if err != nil {
@@ -1012,14 +1012,14 @@ func TestInitLetsAnEngineProfileBeTheAccountDefault(t *testing.T) {
 	}
 	t.Cleanup(runtime.Close)
 
-	repo := agent_backend_repo.EngineProfile()
+	repo := engine_profile_repo.EngineProfile()
 	if repo == nil {
-		t.Fatal("agent_backend_repo.EngineProfile() = nil after Init; bootstrap forgot to RegisterEngineProfile")
+		t.Fatal("engine_profile_repo.EngineProfile() = nil after Init; bootstrap forgot to RegisterEngineProfile")
 	}
 	ctx := context.Background()
-	first := &agent_backend_entity.EngineProfile{Type: "claudecode", Name: "Claude Code", IsAccountDefault: true, Status: 1}
-	second := &agent_backend_entity.EngineProfile{Type: "codex", Name: "Codex", Sandbox: "read-only", Status: 1}
-	for _, p := range []*agent_backend_entity.EngineProfile{first, second} {
+	first := &engine_profile_entity.EngineProfile{Type: "claudecode", Name: "Claude Code", IsAccountDefault: true, Status: 1}
+	second := &engine_profile_entity.EngineProfile{Type: "codex", Name: "Codex", Sandbox: "read-only", Status: 1}
+	for _, p := range []*engine_profile_entity.EngineProfile{first, second} {
 		if err := repo.Create(ctx, p); err != nil {
 			t.Fatalf("Create(%s) error = %v", p.Name, err)
 		}

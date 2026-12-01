@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 )
@@ -29,13 +29,13 @@ func (f capAgents) Find(context.Context, int64) (*agent_entity.Agent, error) { r
 
 // capEngines 记下收到的会话与成员，答 be / err。
 type capEngines struct {
-	be        *agent_backend_entity.EngineProfile
+	be        *engine_profile_entity.EngineProfile
 	err       error
 	gotSess   *chat_entity.Session
 	gotMember *agent_entity.Agent
 }
 
-func (f *capEngines) ForSession(_ context.Context, sess *chat_entity.Session, a *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+func (f *capEngines) ForSession(_ context.Context, sess *chat_entity.Session, a *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 	f.gotSess, f.gotMember = sess, a
 	return f.be, f.err
 }
@@ -53,18 +53,18 @@ func withCapabilityPorts(t *testing.T, engines *capEngines) (*chat_entity.Sessio
 // Given 会话钉住的引擎配置是 Codex（成员身上不再有后端），When 取会话能力，Then 按那份配置的
 // 运行时给出能力矩阵，且把会话与成员原样交给 SessionEnginePort。
 func TestGetSessionCapabilities_GivenSessionEngine_ThenCapabilitiesFollowItsRuntime(t *testing.T) {
-	engines := &capEngines{be: &agent_backend_entity.EngineProfile{Type: string(agent_backend_entity.TypeCodex)}}
+	engines := &capEngines{be: &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeCodex)}}
 	sess, member := withCapabilityPorts(t, engines)
 
 	resp, err := GetSessionCapabilities(context.Background(), &GetSessionCapabilitiesRequest{SessionID: 100})
 	require.NoError(t, err)
-	want := capabilitiesFor(agent_backend_entity.TypeCodex)
+	want := capabilitiesFor(engine_profile_entity.TypeCodex)
 	assert.ElementsMatch(t, capListToStrings(want), resp.Capabilities)
 	assert.False(t, resp.PermissionModeMeta.SwitchableDuringTurn, "codex 轮中不可切")
 	assert.Same(t, sess, engines.gotSess)
 	assert.Same(t, member, engines.gotMember)
 
-	engines.be = &agent_backend_entity.EngineProfile{Type: string(agent_backend_entity.TypeClaudeCode)}
+	engines.be = &engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode)}
 	resp, err = GetSessionCapabilities(context.Background(), &GetSessionCapabilitiesRequest{SessionID: 100})
 	require.NoError(t, err)
 	assert.Contains(t, resp.Capabilities, string(capability.CapSetPermission))

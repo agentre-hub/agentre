@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -50,7 +50,7 @@ func TestTestBackend_LocalProviderAvailability(t *testing.T) {
 			ctx, providerMock, rd, prober, svc := setupSvcTestWithRemoteDevice(t)
 			rd.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).AnyTimes()
 			rd.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
-			svc.testDevice = func(context.Context, *agent_backend_entity.EngineProfile) (devicefp.Carrier, error) { return "", nil }
+			svc.testDevice = func(context.Context, *engine_profile_entity.EngineProfile) (devicefp.Carrier, error) { return "", nil }
 			svc.gateway = &fakeBackendGateway{
 				token: "tok", url: "http://127.0.0.1:1", status: httpgateway.GatewayStatus{State: "running"},
 			}
@@ -64,7 +64,7 @@ func TestTestBackend_LocalProviderAvailability(t *testing.T) {
 			}
 
 			res, err := svc.Test(ctx, &TestBackendRequest{
-				Type: string(agent_backend_entity.TypeClaudeCode), Name: "claude", LLMProviderKey: "pk-main",
+				Type: string(engine_profile_entity.TypeClaudeCode), Name: "claude", LLMProviderKey: "pk-main",
 				ModelRoutes: map[string]RouteTarget{"HAIKU": {ProviderKey: "pk-route"}},
 			})
 			require.NoError(t, err)

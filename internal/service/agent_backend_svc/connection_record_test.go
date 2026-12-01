@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/devicefacts"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/hermes"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
@@ -42,9 +42,9 @@ func TestConnectionTests_RecordTheLastConnectionOutcome(t *testing.T) {
 
 	t.Run("the backend Test of a Hermes backend records a failure", func(t *testing.T) {
 		stubHermes(t, errors.New("gateway refused"))
-		_, err := hermesProber{}.Run(context.Background(), &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type:      string(agent_backend_entity.TypeHermes),
+		_, err := hermesProber{}.Run(context.Background(), &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:      string(engine_profile_entity.TypeHermes),
 				HermesURL: "http://10.9.0.1:9119",
 			},
 		}, ProbeDeps{})
@@ -55,7 +55,7 @@ func TestConnectionTests_RecordTheLastConnectionOutcome(t *testing.T) {
 	t.Run("a console-asked Hermes test that connects records a success", func(t *testing.T) {
 		stubHermes(t, nil)
 		resp, err := newPort().TestConnection(context.Background(), &agentrewire.BackendConnectionTestRequest{
-			BackendType: string(agent_backend_entity.TypeHermes), HermesUrl: "http://10.9.0.2:9119",
+			BackendType: string(engine_profile_entity.TypeHermes), HermesUrl: "http://10.9.0.2:9119",
 		})
 		require.NoError(t, err)
 		require.True(t, resp.GetOk())
@@ -68,7 +68,7 @@ func TestConnectionTests_RecordTheLastConnectionOutcome(t *testing.T) {
 			return nil, errors.New("connection refused")
 		}
 		_, err := port.TestConnection(context.Background(), &agentrewire.BackendConnectionTestRequest{
-			BackendType: string(agent_backend_entity.TypeOpenClaw), OpenclawGatewayUrl: "wss://gw-record.local:18789",
+			BackendType: string(engine_profile_entity.TypeOpenClaw), OpenclawGatewayUrl: "wss://gw-record.local:18789",
 		})
 		require.NoError(t, err)
 		assert.Equal(t, syncwire.ConnectionFailed, last(devicefacts.Engine{Runtime: "openclaw", OpenClawGatewayURL: "wss://gw-record.local:18789"}))
@@ -77,7 +77,7 @@ func TestConnectionTests_RecordTheLastConnectionOutcome(t *testing.T) {
 			return &openclawgateway.ProbeResult{}, nil
 		}
 		_, err = port.TestConnection(context.Background(), &agentrewire.BackendConnectionTestRequest{
-			BackendType: string(agent_backend_entity.TypeOpenClaw), OpenclawGatewayUrl: "wss://gw-record.local:18789",
+			BackendType: string(engine_profile_entity.TypeOpenClaw), OpenclawGatewayUrl: "wss://gw-record.local:18789",
 		})
 		require.NoError(t, err)
 		assert.Equal(t, syncwire.ConnectionSucceeded, last(devicefacts.Engine{Runtime: "openclaw", OpenClawGatewayURL: "wss://gw-record.local:18789"}))

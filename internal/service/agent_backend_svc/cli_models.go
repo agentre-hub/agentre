@@ -12,11 +12,11 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -50,14 +50,14 @@ func (s *agentBackendSvc) ListEngineProfileCLIModels(ctx context.Context, req *L
 	if req == nil || req.EngineProfileID <= 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
-	profile, err := agent_backend_repo.EngineProfile().FindAnyStatus(ctx, req.EngineProfileID)
+	profile, err := engine_profile_repo.EngineProfile().FindAnyStatus(ctx, req.EngineProfileID)
 	if err != nil {
 		return nil, err
 	}
 	if profile == nil {
 		return nil, i18n.NewError(ctx, code.EngineProfileNotFound)
 	}
-	backend := *agent_backend_entity.NewAgentBackend(profile, req.Device)
+	backend := *engine_profile_entity.NewBackend(profile, req.Device)
 	// 视图把行身份清零了；缓存键与日志按这条配置自己的 id。
 	backend.ID = profile.ID
 	pathDevice := req.Device
@@ -82,7 +82,7 @@ func (s *agentBackendSvc) ListEngineProfileCLIModels(ctx context.Context, req *L
 
 // queryCLIModels 查询并缓存 CLI 目录：backend 已带上执行设备与该设备上的 CLI 路径。
 // 缓存键是设备与配置 id，配置指纹变化时重新查询。
-func (s *agentBackendSvc) queryCLIModels(ctx context.Context, backend agent_backend_entity.AgentBackend, refresh bool) *ListCLIModelsResponse {
+func (s *agentBackendSvc) queryCLIModels(ctx context.Context, backend engine_profile_entity.Backend, refresh bool) *ListCLIModelsResponse {
 	response := &ListCLIModelsResponse{Models: []agentruntime.CLIModel{}}
 	remote := remote_device_svc.TargetsAnotherMachine(backend.DeviceFingerprint)
 	querier := s.cliModelQuerier
@@ -93,7 +93,7 @@ func (s *agentBackendSvc) queryCLIModels(ctx context.Context, backend agent_back
 		}
 	}
 	if querier == nil {
-		querier, _ = agentruntime.RuntimeFor(agent_backend_entity.BackendType(backend.Type)).(agentruntime.CLIModelQuerier)
+		querier, _ = agentruntime.RuntimeFor(engine_profile_entity.BackendType(backend.Type)).(agentruntime.CLIModelQuerier)
 	}
 	if querier == nil {
 		response.Error = "CLI model discovery is not supported for this backend yet"

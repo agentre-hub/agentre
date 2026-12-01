@@ -8,9 +8,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -43,7 +43,7 @@ func (r *notifyRecorder) has(kind, op, syncID string) bool {
 	return false
 }
 
-func syncedProfile(id int64, typ string, isDefault bool, syncID string) *agent_backend_entity.EngineProfile {
+func syncedProfile(id int64, typ string, isDefault bool, syncID string) *engine_profile_entity.EngineProfile {
 	p := activeProfile(id, typ, isDefault)
 	p.SyncMeta = syncmeta_entity.SyncMeta{SyncID: syncID}
 	return p
@@ -54,7 +54,7 @@ func TestEngineProfileSvc_NotifiesSync(t *testing.T) {
 		ctx, m, svc := setupEngineProfileTest(t)
 		rec := recordSync(t)
 		m.profiles.EXPECT().FindAccountDefault(gomock.Any()).Return(nil, nil)
-		m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+		m.profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 			p.ID, p.SyncID = 5, "ep-5"
 			return nil
 		})

@@ -10,21 +10,21 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/device_pref_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo/mock_department_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo/mock_device_pref_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo/mock_llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
@@ -54,7 +54,7 @@ func TestEngineProfileAdapter_LoadCarriesIdentityConfigAndDefaultMarkWithoutDevi
 	ctrl := gomock.NewController(t)
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
 	stateFinds(state, syncwire.KindEngineProfile, "ep-1", func(dest any) {
-		*dest.(*agent_backend_entity.EngineProfile) = agent_backend_entity.EngineProfile{
+		*dest.(*engine_profile_entity.EngineProfile) = engine_profile_entity.EngineProfile{
 			ID: 3, Type: "codex", Name: "Codex 主力", LLMProviderKey: "openai-main", LLMModelKey: "gpt",
 			EnvJSON: `{"K":"V"}`, ReasoningEffort: "high", IsAccountDefault: true,
 			ConfigJSON: `{"sandbox":"workspace-write","approval":"on-request"}`,
@@ -78,16 +78,16 @@ func TestEngineProfileAdapter_ApplyCreatesRowAndMarksAccountDefault(t *testing.T
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
 	stateMisses(state, syncwire.KindEngineProfile, "ep-1")
 	syncstate_repo.RegisterSyncState(state)
-	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
-	var created *agent_backend_entity.EngineProfile
+	profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
+	var created *engine_profile_entity.EngineProfile
 	profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+		func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 			p.ID = 9
 			created = p
 			return nil
 		})
 	profiles.EXPECT().SetAccountDefault(gomock.Any(), int64(9)).Return(nil)
-	agent_backend_repo.RegisterEngineProfile(profiles)
+	engine_profile_repo.RegisterEngineProfile(profiles)
 
 	err := engineProfileAdapter{}.apply(context.Background(), &inbound{
 		Kind: syncwire.KindEngineProfile, SyncID: "ep-1",
@@ -104,20 +104,20 @@ func TestEngineProfileAdapter_ApplyExistingRowKeepsDefaultMarkUntouchedWhenNotFl
 	ctrl := gomock.NewController(t)
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
 	stateFinds(state, syncwire.KindEngineProfile, "ep-1", func(dest any) {
-		*dest.(*agent_backend_entity.EngineProfile) = agent_backend_entity.EngineProfile{
+		*dest.(*engine_profile_entity.EngineProfile) = engine_profile_entity.EngineProfile{
 			ID: 3, Type: "codex", Name: "Old", IsAccountDefault: true,
 			SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ep-1"},
 		}
 	})
 	syncstate_repo.RegisterSyncState(state)
-	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+	profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
 	profiles.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, p *agent_backend_entity.EngineProfile) error {
+		func(_ context.Context, p *engine_profile_entity.EngineProfile) error {
 			assert.Equal(t, "Renamed", p.Name)
 			assert.Equal(t, int64(3), p.ID)
 			return nil
 		})
-	agent_backend_repo.RegisterEngineProfile(profiles) // 没有 SetAccountDefault 的期望：调用即失败
+	engine_profile_repo.RegisterEngineProfile(profiles) // 没有 SetAccountDefault 的期望：调用即失败
 
 	require.NoError(t, engineProfileAdapter{}.apply(context.Background(), &inbound{
 		Kind: syncwire.KindEngineProfile, SyncID: "ep-1",
@@ -130,7 +130,7 @@ func TestEngineProfileAdapter_GivenInvalidPayload_ThenNothingIsWritten(t *testin
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
 	stateMisses(state, syncwire.KindEngineProfile, "ep-bad")
 	syncstate_repo.RegisterSyncState(state)
-	agent_backend_repo.RegisterEngineProfile(mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl))
+	engine_profile_repo.RegisterEngineProfile(mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl))
 
 	err := engineProfileAdapter{}.apply(context.Background(), &inbound{
 		Kind: syncwire.KindEngineProfile, SyncID: "ep-bad",
@@ -144,9 +144,9 @@ func TestEngineProfileAdapter_RemoveSoftDeletesAndFallsBackReferences(t *testing
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
 	state.EXPECT().FindLocalID(gomock.Any(), syncwire.KindEngineProfile, "ep-1").Return(int64(3), nil)
 	syncstate_repo.RegisterSyncState(state)
-	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
+	profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
 	profiles.EXPECT().Delete(gomock.Any(), int64(3)).Return(nil)
-	agent_backend_repo.RegisterEngineProfile(profiles)
+	engine_profile_repo.RegisterEngineProfile(profiles)
 	agents := mock_agent_repo.NewMockAgentRepo(ctrl)
 	agents.EXPECT().ClearEngineProfile(gomock.Any(), int64(3)).Return(nil)
 	agent_repo.RegisterAgent(agents)
@@ -172,11 +172,11 @@ func TestAgentAdapter_LoadCarriesEngineSettingsByProfileSyncID(t *testing.T) {
 		}
 	})
 	syncstate_repo.RegisterSyncState(state)
-	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
-	profiles.EXPECT().Find(gomock.Any(), int64(3)).Return(&agent_backend_entity.EngineProfile{
+	profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
+	profiles.EXPECT().Find(gomock.Any(), int64(3)).Return(&engine_profile_entity.EngineProfile{
 		ID: 3, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ep-1"},
 	}, nil)
-	agent_backend_repo.RegisterEngineProfile(profiles)
+	engine_profile_repo.RegisterEngineProfile(profiles)
 
 	out, err := (&agentAdapter{}).load(context.Background(), "ag-1")
 	require.NoError(t, err)
@@ -275,11 +275,11 @@ func TestDepartmentAdapter_RoundTripsDefaultEngineProfile(t *testing.T) {
 		}
 	})
 	syncstate_repo.RegisterSyncState(state)
-	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
-	profiles.EXPECT().Find(gomock.Any(), int64(3)).Return(&agent_backend_entity.EngineProfile{
+	profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
+	profiles.EXPECT().Find(gomock.Any(), int64(3)).Return(&engine_profile_entity.EngineProfile{
 		ID: 3, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "ep-1"},
 	}, nil)
-	agent_backend_repo.RegisterEngineProfile(profiles)
+	engine_profile_repo.RegisterEngineProfile(profiles)
 
 	out, err := departmentAdapter{}.load(context.Background(), "d-1")
 	require.NoError(t, err)
@@ -656,18 +656,18 @@ func TestEngineProfileAdapter_ApplyReplacesStoredConfigWholesale(t *testing.T) {
 			state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
 			// FindRow 是裸读：只有 config_json 列有值，独占字段（gorm:"-"）恒为零。
 			stateFinds(state, syncwire.KindEngineProfile, "ep-1", func(dest any) {
-				*dest.(*agent_backend_entity.EngineProfile) = agent_backend_entity.EngineProfile{
+				*dest.(*engine_profile_entity.EngineProfile) = engine_profile_entity.EngineProfile{
 					ID: 9, Type: "codex", Name: "Codex", EnvJSON: "{}",
 					ConfigJSON: `{"sandbox":"danger-full-access","approval":"never"}`,
 					SyncMeta:   syncmeta_entity.SyncMeta{SyncID: "ep-1"},
 				}
 			})
 			syncstate_repo.RegisterSyncState(state)
-			profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
-			var updated *agent_backend_entity.EngineProfile
+			profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
+			var updated *engine_profile_entity.EngineProfile
 			profiles.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(
-				func(_ context.Context, p *agent_backend_entity.EngineProfile) error { updated = p; return nil })
-			agent_backend_repo.RegisterEngineProfile(profiles)
+				func(_ context.Context, p *engine_profile_entity.EngineProfile) error { updated = p; return nil })
+			engine_profile_repo.RegisterEngineProfile(profiles)
 
 			require.NoError(t, engineProfileAdapter{}.apply(context.Background(), &inbound{
 				Kind: syncwire.KindEngineProfile, SyncID: "ep-1", Payload: []byte(c.payload),
@@ -697,7 +697,7 @@ func TestEngineProfileAdapter_GivenBadConfig_ThenApplyFailsWithoutWriting(t *tes
 			state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
 			state.EXPECT().FindRow(gomock.Any(), syncwire.KindEngineProfile, "ep-1", gomock.Any()).
 				DoAndReturn(func(_ context.Context, _, _ string, dest any) (bool, error) {
-					*dest.(*agent_backend_entity.EngineProfile) = agent_backend_entity.EngineProfile{
+					*dest.(*engine_profile_entity.EngineProfile) = engine_profile_entity.EngineProfile{
 						ID: 9, Type: "claudecode", Name: "Claude",
 						ConfigJSON: `{"defaultPermissionMode":"bypassPermissions"}`,
 						SyncMeta:   syncmeta_entity.SyncMeta{SyncID: "ep-1"},
@@ -705,7 +705,7 @@ func TestEngineProfileAdapter_GivenBadConfig_ThenApplyFailsWithoutWriting(t *tes
 					return true, nil
 				}).AnyTimes()
 			syncstate_repo.RegisterSyncState(state)
-			agent_backend_repo.RegisterEngineProfile(mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl))
+			engine_profile_repo.RegisterEngineProfile(mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl))
 
 			assert.Error(t, engineProfileAdapter{}.apply(context.Background(), &inbound{
 				Kind: syncwire.KindEngineProfile, SyncID: "ep-1", Payload: []byte(payload),
@@ -722,11 +722,11 @@ func TestEngineProfileAdapter_ApplyLandsModelKeyAndACPIdentity(t *testing.T) {
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
 	stateMisses(state, syncwire.KindEngineProfile, "ep-acp")
 	syncstate_repo.RegisterSyncState(state)
-	profiles := mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl)
-	var created *agent_backend_entity.EngineProfile
+	profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
+	var created *engine_profile_entity.EngineProfile
 	profiles.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, p *agent_backend_entity.EngineProfile) error { created = p; return nil })
-	agent_backend_repo.RegisterEngineProfile(profiles)
+		func(_ context.Context, p *engine_profile_entity.EngineProfile) error { created = p; return nil })
+	engine_profile_repo.RegisterEngineProfile(profiles)
 
 	require.NoError(t, engineProfileAdapter{}.apply(context.Background(), &inbound{
 		Kind: syncwire.KindEngineProfile, SyncID: "ep-acp",
@@ -746,7 +746,7 @@ func TestEngineProfileAdapter_LoadCarriesACPIdentity(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
 	stateFinds(state, syncwire.KindEngineProfile, "ep-acp", func(dest any) {
-		*dest.(*agent_backend_entity.EngineProfile) = agent_backend_entity.EngineProfile{
+		*dest.(*engine_profile_entity.EngineProfile) = engine_profile_entity.EngineProfile{
 			ID: 12, Type: "acp", Name: "Gemini",
 			ConfigJSON: `{"acpCommand":"npx","acpArgs":["-y","@agentclientprotocol/codex-acp"]}`,
 			SyncMeta:   syncmeta_entity.SyncMeta{SyncID: "ep-acp"},

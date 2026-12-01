@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -198,7 +198,7 @@ func TestRuntime_Fanout_GivenAStopLandsWhileTheSteerReplayStarts_ThenTheReplaySe
 			stopper := h
 			if viaAnotherConnection {
 				stopper = newRuntimeHandlersOn(t, rt, sess, notif)
-				stopper.Adopt(ctx, cid, agent_backend_entity.TypeClaudeCode)
+				stopper.Adopt(ctx, cid, engine_profile_entity.TypeClaudeCode)
 			}
 
 			close(turns.turns[0].events)

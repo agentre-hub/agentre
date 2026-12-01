@@ -10,12 +10,12 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	fakert "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/fake"
 	"github.com/agentre-hub/agentre/internal/pkg/agentskill"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
 	"github.com/agentre-hub/agentre/internal/service/device_facts_svc"
@@ -71,17 +71,17 @@ func Install(ctx context.Context) error {
 	if err := installE2ELoggedInAccount(ctx); err != nil {
 		return fmt.Errorf("seed logged-in account: %w", err)
 	}
-	agentruntime.RegisterRuntime(agent_backend_entity.TypeClaudeCode, fakert.New())
+	agentruntime.RegisterRuntime(engine_profile_entity.TypeClaudeCode, fakert.New())
 	// 派发看设备情况判「本机装没装 claudecode」：让本机的情况说出被替换后的真相。
 	if facts := device_facts_svc.Default(); facts != nil {
 		device_facts_svc.SetDefault(WithFakeLocalRuntime(facts))
 	}
-	agentskill.RegisterDiscoverer(agent_backend_entity.TypeClaudeCode, claudeSkillDiscoverer{})
-	agentskill.RegisterDiscoverer(agent_backend_entity.TypeCodex, codexSkillDiscoverer{})
+	agentskill.RegisterDiscoverer(engine_profile_entity.TypeClaudeCode, claudeSkillDiscoverer{})
+	agentskill.RegisterDiscoverer(engine_profile_entity.TypeCodex, codexSkillDiscoverer{})
 
 	// 幂等:正常每次 e2e run 用全新 AGENTRE_DATA_DIR(临时目录),但 wails dev 热重载
 	// 会重启 app 进程,引擎配置可能已存在 —— 命中则复用,避免重名报错后跳过挂载。
-	profileID, err := ensureEngineProfile(ctx, "E2E Local Backend", agent_backend_entity.TypeClaudeCode)
+	profileID, err := ensureEngineProfile(ctx, "E2E Local Backend", engine_profile_entity.TypeClaudeCode)
 	if err != nil {
 		return fmt.Errorf("ensure local engine profile: %w", err)
 	}
@@ -106,8 +106,8 @@ func Install(ctx context.Context) error {
 }
 
 // ensureEngineProfile 按名字找一份活的引擎配置，没有就新建。
-func ensureEngineProfile(ctx context.Context, name string, typ agent_backend_entity.BackendType) (int64, error) {
-	rows, err := agent_backend_repo.EngineProfile().List(ctx)
+func ensureEngineProfile(ctx context.Context, name string, typ engine_profile_entity.BackendType) (int64, error) {
+	rows, err := engine_profile_repo.EngineProfile().List(ctx)
 	if err != nil {
 		return 0, err
 	}

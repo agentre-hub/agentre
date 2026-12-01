@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/memory_svc"
@@ -22,13 +22,13 @@ func memoryCaps() capability.Capabilities {
 func TestMemoryEngineSource_EffectiveEngine(t *testing.T) {
 	ctx := context.Background()
 	boom := errors.New("boom")
-	profiles := map[int64]*agent_backend_entity.EngineProfile{
-		5: {ID: 21, Name: "Claude", Type: string(agent_backend_entity.TypeClaudeCode)},
-		6: {ID: 22, Name: "Hermes", Type: string(agent_backend_entity.TypeHermes)},
+	profiles := map[int64]*engine_profile_entity.EngineProfile{
+		5: {ID: 21, Name: "Claude", Type: string(engine_profile_entity.TypeClaudeCode)},
+		6: {ID: 22, Name: "Hermes", Type: string(engine_profile_entity.TypeHermes)},
 		7: {ID: 23, Name: "Mystery", Type: "mystery"},
 	}
 	src := &memoryEngineSource{
-		effective: func(_ context.Context, agentID int64) (*agent_backend_entity.EngineProfile, error) {
+		effective: func(_ context.Context, agentID int64) (*engine_profile_entity.EngineProfile, error) {
 			if agentID == 9 {
 				return nil, boom
 			}
@@ -36,9 +36,9 @@ func TestMemoryEngineSource_EffectiveEngine(t *testing.T) {
 		},
 		caps: func(runtimeType string) (capability.Capabilities, bool) {
 			switch runtimeType {
-			case string(agent_backend_entity.TypeClaudeCode):
+			case string(engine_profile_entity.TypeClaudeCode):
 				return memoryCaps(), true
-			case string(agent_backend_entity.TypeHermes):
+			case string(engine_profile_entity.TypeHermes):
 				return capability.Capabilities{}, true
 			}
 			return capability.Capabilities{}, false
@@ -72,7 +72,7 @@ func TestMemoryEngineSource_EffectiveEngine(t *testing.T) {
 // 注入给 memory_svc 的判档就是 chat_svc.MemoryTier，不另写一套规则。
 func TestMemoryTierFunc_DelegatesToChatTier(t *testing.T) {
 	assert.Equal(t, memory_svc.TierFull, memoryTier(memoryCaps(), "claudecode"))
-	assert.Equal(t, memory_svc.TierSummaries, memoryTier(capability.Capabilities{}, string(agent_backend_entity.TypeBuiltin)))
+	assert.Equal(t, memory_svc.TierSummaries, memoryTier(capability.Capabilities{}, string(engine_profile_entity.TypeBuiltin)))
 	assert.Equal(t, memory_svc.TierNone, memoryTier(capability.Capabilities{}, "hermes"))
 	assert.EqualValues(t, chat_svc.MemoryLevelFull, memory_svc.TierFull)
 	assert.EqualValues(t, chat_svc.MemoryLevelSummaries, memory_svc.TierSummaries)

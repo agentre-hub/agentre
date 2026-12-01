@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/mock_agentruntime"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -19,8 +19,8 @@ func TestCLIModelsList(t *testing.T) {
 	Convey("Given a device-local runtime, When listing CLI models, Then launch config and all model fields cross the boundary without a model override", t, func() {
 		q := mock_agentruntime.NewMockCLIModelQuerier(gomock.NewController(t))
 		h := NewCLIModelsHandlers()
-		h.querierFor = func(bt agent_backend_entity.BackendType) agentruntime.CLIModelQuerier {
-			require.Equal(t, agent_backend_entity.TypeClaudeCode, bt)
+		h.querierFor = func(bt engine_profile_entity.BackendType) agentruntime.CLIModelQuerier {
+			require.Equal(t, engine_profile_entity.TypeClaudeCode, bt)
 			return q
 		}
 		q.EXPECT().QueryCLIModels(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, req agentruntime.CLIModelQueryRequest) (agentruntime.CLIModelCatalog, error) {
@@ -41,11 +41,11 @@ func TestCLIModelsList(t *testing.T) {
 	})
 	Convey("Given an unsupported or failing runtime, When querying, Then the failure remains an error with the original text", t, func() {
 		h := NewCLIModelsHandlers()
-		h.querierFor = func(agent_backend_entity.BackendType) agentruntime.CLIModelQuerier { return nil }
+		h.querierFor = func(engine_profile_entity.BackendType) agentruntime.CLIModelQuerier { return nil }
 		_, err := h.List(context.Background(), &agentrewire.CLIModelsListRequest{BackendType: "unknown"})
 		require.ErrorContains(t, err, "not supported")
 		q := mock_agentruntime.NewMockCLIModelQuerier(gomock.NewController(t))
-		h.querierFor = func(agent_backend_entity.BackendType) agentruntime.CLIModelQuerier { return q }
+		h.querierFor = func(engine_profile_entity.BackendType) agentruntime.CLIModelQuerier { return q }
 		q.EXPECT().QueryCLIModels(gomock.Any(), gomock.Any()).Return(agentruntime.CLIModelCatalog{}, errors.New("CLI original failure"))
 		_, err = h.List(context.Background(), &agentrewire.CLIModelsListRequest{BackendType: "claudecode"})
 		require.EqualError(t, err, "CLI original failure")

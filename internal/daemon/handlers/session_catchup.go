@@ -20,7 +20,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/auth"
 	"github.com/agentre-hub/agentre/internal/daemon/connection"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -38,7 +38,7 @@ type SessionCatchupDeps struct {
 	DurableFrames DurableFrameReaderPort
 	// RuntimeFor 解 backend 类型 → 本进程里那个 runtime 单例,用来问它此刻有哪些
 	// 阻塞中的 waiter。留空取 agentruntime.RuntimeFor。
-	RuntimeFor func(agent_backend_entity.BackendType) agentruntime.Runtime
+	RuntimeFor func(engine_profile_entity.BackendType) agentruntime.Runtime
 	// LoggedInAccountID returns the daemon account allowed to name another peer.
 	LoggedInAccountID func() string
 	// PendingApprovals lists the open ctl / org approval cards of one conversation
@@ -424,7 +424,7 @@ func (h *SessionCatchupHandlers) pendingWaiters(ctx context.Context, row Session
 	if row.LifecycleState == wire.SessionLifecycleInterrupted {
 		return agentruntime.WaiterSnapshot{}
 	}
-	rt := h.deps.RuntimeFor(agent_backend_entity.BackendType(row.BackendType))
+	rt := h.deps.RuntimeFor(engine_profile_entity.BackendType(row.BackendType))
 	if rt == nil {
 		return agentruntime.WaiterSnapshot{}
 	}

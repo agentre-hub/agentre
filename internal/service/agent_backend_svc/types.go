@@ -7,13 +7,13 @@ package agent_backend_svc
 import (
 	"context"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // RouteTarget 是 Claude Tier Route 的结构化目标（spec 决策 14）。
-// 与 agent_backend_entity.ModelRouteTarget 同形；前端只读类型化 target，不读原始 JSON。
+// 与 engine_profile_entity.ModelRouteTarget 同形；前端只读类型化 target，不读原始 JSON。
 // ModelKey 空 = provider-default；alias 缺失 = inherit-main。
 type RouteTarget struct {
 	ProviderKey string `json:"providerKey"`
@@ -259,5 +259,5 @@ type ProbeDeps struct {
 // 默认生产注册表目前只登记 builtinProber（cago app/coding in-process）。
 // 单测可注入 fake 或替换注册表，避免真实 LLM / 子进程调用。
 type Prober interface {
-	Run(ctx context.Context, b *agent_backend_entity.AgentBackend, deps ProbeDeps) (reply string, err error)
+	Run(ctx context.Context, b *engine_profile_entity.Backend, deps ProbeDeps) (reply string, err error)
 }

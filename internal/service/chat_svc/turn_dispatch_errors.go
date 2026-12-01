@@ -9,7 +9,7 @@ import (
 	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
@@ -83,7 +83,7 @@ func reasonText(ctx context.Context, r *dispatch_svc.ReasonView) string {
 	if r == nil {
 		return i18n.T(ctx, code.DispatchReasonUnknown)
 	}
-	runtime := agent_backend_entity.DefaultEngineProfileName(r.Runtime)
+	runtime := engine_profile_entity.DefaultEngineProfileName(r.Runtime)
 	switch dispatch.ReasonCode(r.Code) {
 	case dispatch.ReasonOffline:
 		if r.LastSeen > 0 {

@@ -13,7 +13,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
@@ -169,7 +169,7 @@ func setupSvcWithRemoteForTest(t *testing.T, remote remoteCLIPort) *agentBackend
 
 // remoteTestDraft 返回一份能通过 entity.Check 的最小 claudecode 草稿，指定在 device 上试。
 func remoteTestDraft(device string) *TestBackendRequest {
-	return &TestBackendRequest{Type: string(agent_backend_entity.TypeClaudeCode), Name: "remote-cc", DeviceID: device}
+	return &TestBackendRequest{Type: string(engine_profile_entity.TypeClaudeCode), Name: "remote-cc", DeviceID: device}
 }
 
 func TestTest_RemotePath_CallsRemoteProbe(t *testing.T) {
@@ -192,7 +192,7 @@ func TestTest_LocalPath_DoesNotCallRemoteProbe(t *testing.T) {
 		// 本地分支需要 prober / provider；这里只关心「不调远端」，让本地分支自然失败也行。
 		svc := &agentBackendSvc{remoteCLI: fake, probes: map[string]context.CancelFunc{}}
 		_, _ = svc.Test(context.Background(), &TestBackendRequest{
-			Type:           string(agent_backend_entity.TypeClaudeCode),
+			Type:           string(engine_profile_entity.TypeClaudeCode),
 			Name:           "local-cc",
 			LLMProviderKey: "",
 		})

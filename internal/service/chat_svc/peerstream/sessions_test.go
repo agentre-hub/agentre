@@ -13,18 +13,18 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo/mock_project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
@@ -36,7 +36,7 @@ import (
 
 type peerSessionTestDeps struct {
 	agent   *mock_agent_repo.MockAgentRepo
-	engine  *mock_agent_backend_repo.MockEngineProfileRepo
+	engine  *mock_engine_profile_repo.MockEngineProfileRepo
 	session *mock_chat_repo.MockSessionRepo
 	message *mock_transcript_repo.MockMessageRepo
 	device  *mock_remote_device_svc.MockRemoteDeviceSvc
@@ -55,7 +55,7 @@ func setupPeerSessionTest(t *testing.T) *peerSessionTestDeps {
 	ctrl := gomock.NewController(t)
 	deps := &peerSessionTestDeps{
 		agent:   mock_agent_repo.NewMockAgentRepo(ctrl),
-		engine:  mock_agent_backend_repo.NewMockEngineProfileRepo(ctrl),
+		engine:  mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl),
 		session: mock_chat_repo.NewMockSessionRepo(ctrl),
 		message: mock_transcript_repo.NewMockMessageRepo(ctrl),
 		device:  mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl),
@@ -63,12 +63,12 @@ func setupPeerSessionTest(t *testing.T) *peerSessionTestDeps {
 		ledger:  &fakeFrameSeqLedger{},
 		svc:     New(),
 	}
-	prevAgent, prevBackend, prevSession, prevMessage, prevDevice := agent_repo.Agent(), agent_backend_repo.EngineProfile(), chat_repo.Session(), transcript_repo.Message(), remote_device_svc.Default()
+	prevAgent, prevBackend, prevSession, prevMessage, prevDevice := agent_repo.Agent(), engine_profile_repo.EngineProfile(), chat_repo.Session(), transcript_repo.Message(), remote_device_svc.Default()
 	prevProject := project_repo.Project()
 	prevFrameSeq := transcript_repo.FrameSeq()
 	transcript_repo.RegisterFrameSeq(deps.ledger)
 	agent_repo.RegisterAgent(deps.agent)
-	agent_backend_repo.RegisterEngineProfile(deps.engine)
+	engine_profile_repo.RegisterEngineProfile(deps.engine)
 	chat_repo.RegisterSession(deps.session)
 	transcript_repo.RegisterMessage(deps.message)
 	remote_device_svc.SetDefault(deps.device)
@@ -94,7 +94,7 @@ func setupPeerSessionTest(t *testing.T) *peerSessionTestDeps {
 		}).AnyTimes()
 	t.Cleanup(func() {
 		agent_repo.RegisterAgent(prevAgent)
-		agent_backend_repo.RegisterEngineProfile(prevBackend)
+		engine_profile_repo.RegisterEngineProfile(prevBackend)
 		chat_repo.RegisterSession(prevSession)
 		transcript_repo.RegisterMessage(prevMessage)
 		remote_device_svc.SetDefault(prevDevice)
@@ -124,7 +124,7 @@ func TestListPeerSessions_GivenDesktopSessions_ThenReturnsCompleteNonDegradedSum
 			{ID: 42, ConversationID: convID(42), AgentID: 7, Title: "Investigate timeout", AgentStatus: "error", LastMessageAt: 1710000001000, Status: consts.ACTIVE},
 			{ID: 43, ConversationID: convID(43), AgentID: 7, Title: "Document the release", AgentStatus: "idle", LastMessageAt: 1710000002000, Status: consts.ACTIVE},
 		}, nil)
-	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&engine_profile_entity.EngineProfile{ID: 11, Type: string(engine_profile_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{})
 	require.NoError(t, err)
@@ -137,7 +137,7 @@ func TestListPeerSessions_GivenDesktopSessions_ThenReturnsCompleteNonDegradedSum
 		Title:             "Ship the release",
 		AgentSyncID:       "01HXAGENTIDENTITY0000000000",
 		ProviderSessionID: "provider-41",
-		BackendType:       string(agent_backend_entity.TypeClaudeCode),
+		BackendType:       string(engine_profile_entity.TypeClaudeCode),
 		LifecycleState:    wire.SessionLifecycleRunning,
 		WaitingForInput:   true,
 		LastMessageAt:     1710000000000,
@@ -183,8 +183,8 @@ func TestListPeerSessions_GivenRemoteExecutedSession_ThenCarriesExecutorFingerpr
 			{ID: 44, ConversationID: convID(44), AgentID: 7, Title: "Unpaired", AgentStatus: "idle", Status: consts.ACTIVE,
 				EngineProfileID: 11, ExecDeviceFingerprint: devicefp.Carrier("sha256:unpaired")},
 		}, nil)
-	deps.engine.EXPECT().FindAnyStatus(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
-	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+	deps.engine.EXPECT().FindAnyStatus(ctx, int64(11)).Return(&engine_profile_entity.EngineProfile{ID: 11, Type: string(engine_profile_entity.TypeClaudeCode)}, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&engine_profile_entity.EngineProfile{ID: 11, Type: string(engine_profile_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{})
 	require.NoError(t, err)
@@ -209,17 +209,17 @@ func TestListPeerSessions_GivenPinnedSession_ThenBackendTypeFollowsThePinnedProf
 			{ID: 41, ConversationID: convID(41), AgentID: 7, Title: "Pinned", AgentStatus: "idle", Status: consts.ACTIVE, EngineProfileID: 12},
 			{ID: 42, ConversationID: convID(42), AgentID: 7, Title: "Unpinned", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
-	deps.engine.EXPECT().FindAnyStatus(ctx, int64(12)).Return(&agent_backend_entity.EngineProfile{
-		ID: 12, Type: string(agent_backend_entity.TypeCodex), Status: consts.DELETE,
+	deps.engine.EXPECT().FindAnyStatus(ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeCodex), Status: consts.DELETE,
 	}, nil)
 	deps.engine.EXPECT().Find(ctx, int64(11)).
-		Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+		Return(&engine_profile_entity.EngineProfile{ID: 11, Type: string(engine_profile_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{})
 	require.NoError(t, err)
 	require.Len(t, got.Sessions, 2)
-	assert.Equal(t, string(agent_backend_entity.TypeCodex), got.Sessions[0].BackendType)
-	assert.Equal(t, string(agent_backend_entity.TypeClaudeCode), got.Sessions[1].BackendType)
+	assert.Equal(t, string(engine_profile_entity.TypeCodex), got.Sessions[0].BackendType)
+	assert.Equal(t, string(engine_profile_entity.TypeClaudeCode), got.Sessions[1].BackendType)
 }
 
 // Given a corrupt desktop row missing first-class title or Agent identity, when
@@ -269,7 +269,7 @@ func TestListPeerSessions_GivenOneCorruptRow_ThenServesEveryHealthyRow(t *testin
 			{ID: 43, ConversationID: convID(43), AgentID: 7, Title: "Document the release", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
 	deps.engine.EXPECT().Find(ctx, int64(11)).
-		Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+		Return(&engine_profile_entity.EngineProfile{ID: 11, Type: string(engine_profile_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{})
 	require.NoError(t, err)
@@ -315,14 +315,14 @@ func TestAttachPeerSession_GivenLiveDesktopSession_ThenAddsAndCleansUpRemoteSubs
 		ID: 41, AgentID: 7, AgentStatus: "waiting", Status: consts.ACTIVE,
 	}, nil)
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(&agent_entity.Agent{ID: 7, EngineProfileID: 11, Status: consts.ACTIVE}, nil)
-	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil)
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&engine_profile_entity.EngineProfile{ID: 11, Type: string(engine_profile_entity.TypeClaudeCode)}, nil)
 	deps.message.EXPECT().List(ctx, int64(41)).Return(nil, nil)
 
 	subscriber := &recordingPeerSubscriber{done: make(chan struct{})}
 	got, err := deps.svc.AttachPeerSession(ctx, wire.SessionAttachParams{ConversationID: convID(41)}, subscriber)
 	require.NoError(t, err)
 	assert.Equal(t, wire.SessionAttachResult{
-		ConversationID: convID(41), BackendType: string(agent_backend_entity.TypeClaudeCode), LifecycleState: wire.SessionLifecycleRunning,
+		ConversationID: convID(41), BackendType: string(engine_profile_entity.TypeClaudeCode), LifecycleState: wire.SessionLifecycleRunning,
 	}, got)
 	assert.Equal(t, 1, deps.svc.SubscriberCount(41), "remote attaches alongside the desktop UI; it must not replace a local subscriber")
 
@@ -453,7 +453,7 @@ func TestListPeerSessions_GivenSessionModelTarget_ThenReportsItAndDeclaresSuppor
 			{ID: 43, ConversationID: convID(43), AgentID: 7, Title: "Follows the agent", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
 	deps.engine.EXPECT().Find(ctx, int64(11)).
-		Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+		Return(&engine_profile_entity.EngineProfile{ID: 11, Type: string(engine_profile_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{})
 	require.NoError(t, err)
@@ -492,7 +492,7 @@ func TestListPeerSessions_GivenSessionReasoningEffort_ThenReportsIt(t *testing.T
 			{ID: 42, ConversationID: convID(42), AgentID: 7, Title: "Follows the backend", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
 	deps.engine.EXPECT().Find(ctx, int64(11)).
-		Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeCodex)}, nil).AnyTimes()
+		Return(&engine_profile_entity.EngineProfile{ID: 11, Type: string(engine_profile_entity.TypeCodex)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{})
 	require.NoError(t, err)
@@ -526,7 +526,7 @@ func TestListPeerSessions_NarrowsByKeyword(t *testing.T) {
 		Return([]*chat_entity.Session{
 			{ID: 41, ConversationID: convID(41), AgentID: 7, Title: "看看happy是怎么实现中继的", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
-	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&engine_profile_entity.EngineProfile{ID: 11, Type: string(engine_profile_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{Keyword: "happy"})
 	require.NoError(t, err)
@@ -555,7 +555,7 @@ func TestListPeerSessions_PagesAndReportsTheTotal(t *testing.T) {
 			{ID: 42, ConversationID: convID(42), AgentID: 7, Title: "two", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
 	deps.session.EXPECT().CountIndex(ctx, peerListFilter("")).Return(int64(44), nil)
-	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&engine_profile_entity.EngineProfile{ID: 11, Type: string(engine_profile_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{Limit: 2})
 	require.NoError(t, err)
@@ -579,7 +579,7 @@ func TestListPeerSessions_ContinuesFromTheCursor(t *testing.T) {
 			{ID: 43, ConversationID: convID(43), AgentID: 7, Title: "three", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
 	deps.session.EXPECT().CountIndex(ctx, peerListFilter("")).Return(int64(3), nil)
-	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&engine_profile_entity.EngineProfile{ID: 11, Type: string(engine_profile_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{
 		Limit:  2,
@@ -604,7 +604,7 @@ func TestListPeerSessions_UnpagedStillAnswersEverything(t *testing.T) {
 		Return([]*chat_entity.Session{
 			{ID: 41, ConversationID: convID(41), AgentID: 7, Title: "one", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
-	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&engine_profile_entity.EngineProfile{ID: 11, Type: string(engine_profile_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{})
 	require.NoError(t, err)
@@ -641,7 +641,7 @@ func TestListPeerSessions_NarrowsByConversationIDs(t *testing.T) {
 		Return([]*chat_entity.Session{
 			{ID: 41, ConversationID: convID(41), AgentID: 7, Title: "one", AgentStatus: "idle", Status: consts.ACTIVE},
 		}, nil)
-	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&agent_backend_entity.EngineProfile{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(&engine_profile_entity.EngineProfile{ID: 11, Type: string(engine_profile_entity.TypeClaudeCode)}, nil).AnyTimes()
 
 	got, err := deps.svc.ListPeerSessions(ctx, wire.SessionListParams{
 		ConversationIDs: []string{convID(41)},

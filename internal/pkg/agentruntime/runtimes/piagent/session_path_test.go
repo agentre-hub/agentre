@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	pkgpiagent "github.com/agentre-hub/agentre/pkg/piagent"
 )
@@ -36,9 +36,9 @@ func TestSessionFactoryUsesPiNativeSessionIdentity(t *testing.T) {
 			argsFile := filepath.Join(dir, "args.txt")
 			binary := writeFakePiRPC(t, dir)
 			sess, err := sessionFactory(agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					EngineProfile: agent_backend_entity.EngineProfile{
-						Type: string(agent_backend_entity.TypePiAgent),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypePiAgent),
 					},
 					CLIPath: binary,
 				},
@@ -88,9 +88,9 @@ echo "No session found matching 'pi-native-gone'" >&2
 exit 1
 `), 0o755))
 	sess, err := sessionFactory(agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypePiAgent),
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypePiAgent),
 			},
 			CLIPath: binary,
 		},

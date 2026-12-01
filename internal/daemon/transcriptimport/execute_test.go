@@ -15,7 +15,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/transcriptimport"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	runtimewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -33,7 +33,7 @@ func TestExecute_OwnsTheSessionAndPersistsEveryTurn(t *testing.T) {
 	started := time.Date(2026, 8, 3, 9, 0, 0, 0, time.UTC)
 	rig := newExecuteRig(t, &fakeTranscript{
 		meta: pkgimport.Meta{
-			Backend: agent_backend_entity.TypeClaudeCode, ProviderSessionID: "prov-1",
+			Backend: engine_profile_entity.TypeClaudeCode, ProviderSessionID: "prov-1",
 			Title: "磁盘上那条", Cwd: "/srv/work", Turns: 2,
 		},
 		turns: []pkgimport.Turn{
@@ -51,7 +51,7 @@ func TestExecute_OwnsTheSessionAndPersistsEveryTurn(t *testing.T) {
 	})
 
 	got, err := rig.handlers.Execute(context.Background(), wire.ExecuteParams{
-		Backend: string(agent_backend_entity.TypeClaudeCode), Locator: "loc-1",
+		Backend: string(engine_profile_entity.TypeClaudeCode), Locator: "loc-1",
 		ConversationID: convID(907), AgentID: 42, AgentSyncID: "agent-sync-1",
 	})
 
@@ -67,7 +67,7 @@ func TestExecute_OwnsTheSessionAndPersistsEveryTurn(t *testing.T) {
 	assert.Equal(t, convID(907), row.PeerSessionID)
 	assert.Equal(t, "/srv/work", row.Cwd, "续跑要回到转录记的那个目录")
 	assert.Equal(t, "prov-1", row.ProviderSessionID, "续跑要对上那条 provider 原生会话")
-	assert.Equal(t, string(agent_backend_entity.TypeClaudeCode), row.BackendType)
+	assert.Equal(t, string(engine_profile_entity.TypeClaudeCode), row.BackendType)
 	assert.Equal(t, "磁盘上那条", row.Title)
 	assert.Equal(t, int64(42), row.AgentID)
 	assert.Equal(t, "agent-sync-1", row.AgentSyncID)
@@ -100,7 +100,7 @@ func TestExecute_SecondImportOfTheSameProviderSessionReusesTheSession(t *testing
 		turns: makeTurns(2),
 	})
 	params := wire.ExecuteParams{
-		Backend: string(agent_backend_entity.TypeClaudeCode), Locator: "loc-1", ConversationID: convID(907), AgentID: 42,
+		Backend: string(engine_profile_entity.TypeClaudeCode), Locator: "loc-1", ConversationID: convID(907), AgentID: 42,
 	}
 	first, err := rig.handlers.Execute(context.Background(), params)
 	require.NoError(t, err)
@@ -132,7 +132,7 @@ func TestExecute_RefusesToOverwriteAnotherSessionOnTheSameID(t *testing.T) {
 	})
 
 	_, err := rig.handlers.Execute(context.Background(), wire.ExecuteParams{
-		Backend: string(agent_backend_entity.TypeClaudeCode), Locator: "loc-1", ConversationID: convID(907),
+		Backend: string(engine_profile_entity.TypeClaudeCode), Locator: "loc-1", ConversationID: convID(907),
 	})
 
 	require.ErrorIs(t, err, wire.ErrSessionInUse)
@@ -153,7 +153,7 @@ func TestExecute_ClearsALeftoverTranscriptBeforeReplaying(t *testing.T) {
 	rig.transcript.conv = append(rig.transcript.conv, convID(907))
 
 	_, err := rig.handlers.Execute(context.Background(), wire.ExecuteParams{
-		Backend: string(agent_backend_entity.TypeClaudeCode), Locator: "loc-1", ConversationID: convID(907),
+		Backend: string(engine_profile_entity.TypeClaudeCode), Locator: "loc-1", ConversationID: convID(907),
 	})
 
 	require.NoError(t, err)
@@ -175,7 +175,7 @@ func TestExecute_LeavesNoSessionWhenTheReplayFails(t *testing.T) {
 	})
 
 	_, err := rig.handlers.Execute(context.Background(), wire.ExecuteParams{
-		Backend: string(agent_backend_entity.TypeClaudeCode), Locator: "loc-1", ConversationID: convID(907),
+		Backend: string(engine_profile_entity.TypeClaudeCode), Locator: "loc-1", ConversationID: convID(907),
 	})
 
 	require.Error(t, err)
@@ -190,7 +190,7 @@ func TestExecute_RejectsAnEmptySessionID(t *testing.T) {
 	rig := newExecuteRig(t, &fakeTranscript{meta: pkgimport.Meta{ProviderSessionID: "prov-1"}})
 
 	_, err := rig.handlers.Execute(context.Background(), wire.ExecuteParams{
-		Backend: string(agent_backend_entity.TypeClaudeCode), Locator: "loc-1",
+		Backend: string(engine_profile_entity.TypeClaudeCode), Locator: "loc-1",
 	})
 
 	require.Error(t, err)
@@ -209,7 +209,7 @@ type executeRig struct {
 func newExecuteRig(t *testing.T, source *fakeTranscript) *executeRig {
 	t.Helper()
 	rig := &executeRig{sessions: newFakeSessionStore(), transcript: &fakeTranscriptStore{}}
-	src := &fakeSource{backend: agent_backend_entity.TypeClaudeCode, transcript: source}
+	src := &fakeSource{backend: engine_profile_entity.TypeClaudeCode, transcript: source}
 	rig.handlers = transcriptimport.NewHandlers(transcriptimport.Options{
 		Sources:    func() []pkgimport.Source { return []pkgimport.Source{src} },
 		Sessions:   rig.sessions,

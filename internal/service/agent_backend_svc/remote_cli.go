@@ -12,7 +12,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -82,7 +82,7 @@ func (realRemoteCLI) Probe(ctx context.Context, deviceID int64, req handlers.CLI
 //
 // TODO（remote-cancel）：远端 probe 暂不支持 CancelTest；前端取消按钮在此分支下
 // 无效。需要 cli.probe 返回 sessionID + cli.cancel 配套后才能接 registerProbe。
-func (s *agentBackendSvc) probeRemote(ctx context.Context, b *agent_backend_entity.AgentBackend, deviceID int64) (*TestBackendResponse, error) {
+func (s *agentBackendSvc) probeRemote(ctx context.Context, b *engine_profile_entity.Backend, deviceID int64) (*TestBackendResponse, error) {
 	remote := s.remoteCLI
 	if remote == nil {
 		remote = realRemoteCLI{}

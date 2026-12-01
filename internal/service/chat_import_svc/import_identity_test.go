@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
@@ -26,7 +26,7 @@ func TestImport_GivenCallerMintedConversationID_ThenAdoptsIt(t *testing.T) {
 	m := withMocks(t, testCwd)
 	claudeAgentAndBackend(m)
 	installSource(t, &fakeSource{
-		backend:    agent_backend_entity.TypeClaudeCode,
+		backend:    engine_profile_entity.TypeClaudeCode,
 		transcript: twoTurnTranscript(),
 	})
 
@@ -60,7 +60,7 @@ func TestImport_GivenNoConversationID_ThenLeavesMintingToTheRepo(t *testing.T) {
 	m := withMocks(t, testCwd)
 	claudeAgentAndBackend(m)
 	installSource(t, &fakeSource{
-		backend:    agent_backend_entity.TypeClaudeCode,
+		backend:    engine_profile_entity.TypeClaudeCode,
 		transcript: twoTurnTranscript(),
 	})
 
@@ -93,7 +93,7 @@ func TestImport_GivenAgentSyncID_ThenResolvesAgentByIt(t *testing.T) {
 	m := withMocks(t, testCwd)
 	claudeAgentAndBackend(m)
 	installSource(t, &fakeSource{
-		backend:    agent_backend_entity.TypeClaudeCode,
+		backend:    engine_profile_entity.TypeClaudeCode,
 		transcript: twoTurnTranscript(),
 	})
 
@@ -128,7 +128,7 @@ func TestImport_GivenAgentSyncID_ThenResolvesAgentByIt(t *testing.T) {
 func TestImport_GivenUnknownAgentSyncID_ThenFailsBeforeWriting(t *testing.T) {
 	m := withMocks(t, testCwd)
 	installSource(t, &fakeSource{
-		backend:    agent_backend_entity.TypeClaudeCode,
+		backend:    engine_profile_entity.TypeClaudeCode,
 		transcript: twoTurnTranscript(),
 	})
 
@@ -154,7 +154,7 @@ func TestImport_GivenAlreadyImported_ThenReportsTheStoredConversationIdentity(t 
 	m := withMocks(t, testCwd)
 	claudeAgentAndBackend(m)
 	installSource(t, &fakeSource{
-		backend:    agent_backend_entity.TypeClaudeCode,
+		backend:    engine_profile_entity.TypeClaudeCode,
 		transcript: twoTurnTranscript(),
 	})
 

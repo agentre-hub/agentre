@@ -7,7 +7,7 @@ import (
 
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 	"github.com/agentre-hub/agentre/internal/service/chat_import_svc/mock_deps"
 )
@@ -47,7 +47,7 @@ func (f *fakeTranscript) Close() error {
 
 // fakeSource 顶替注册表里某个后端的磁盘读取器。
 type fakeSource struct {
-	backend    agent_backend_entity.BackendType
+	backend    engine_profile_entity.BackendType
 	candidates []transcriptimport.Candidate
 	scanErr    error
 	transcript *fakeTranscript
@@ -57,7 +57,7 @@ type fakeSource struct {
 	openedWith  []transcriptimport.Locator
 }
 
-func (f *fakeSource) Backend() agent_backend_entity.BackendType { return f.backend }
+func (f *fakeSource) Backend() engine_profile_entity.BackendType { return f.backend }
 
 func (f *fakeSource) Scan(_ context.Context, filter transcriptimport.Filter) ([]transcriptimport.Candidate, error) {
 	f.scanFilters = append(f.scanFilters, filter)

@@ -21,7 +21,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -244,7 +244,7 @@ func newVersionRig(t *testing.T) *versionRig {
 func newVersionRigOn(t *testing.T, dir string, server *versionServer) *versionRig {
 	t.Helper()
 	rt := &turnRT{ran: make(chan agentruntime.RunRequest, 16), turns: make(chan chan agentruntime.Event, 4)}
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 	collected := &atomic.Int32{}
 	d, err := New(Options{DataDir: dir, AccountServerURL: server.server.URL,
 		DeviceFactsRuntimes: func(context.Context) []syncwire.RuntimeFact {

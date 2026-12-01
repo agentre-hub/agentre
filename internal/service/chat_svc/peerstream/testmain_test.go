@@ -5,9 +5,9 @@ import (
 	"os"
 	"testing"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 )
 
@@ -19,9 +19,9 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func memberOwnProfile(ctx context.Context, a *agent_entity.Agent) (*agent_backend_entity.EngineProfile, error) {
+func memberOwnProfile(ctx context.Context, a *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 	if a == nil || a.EngineProfileID <= 0 {
 		return nil, nil
 	}
-	return agent_backend_repo.EngineProfile().Find(ctx, a.EngineProfileID)
+	return engine_profile_repo.EngineProfile().Find(ctx, a.EngineProfileID)
 }

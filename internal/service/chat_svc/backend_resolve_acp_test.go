@@ -6,9 +6,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -23,14 +23,14 @@ func TestResolveAgentBackend_GivenLocalACP_ThenResolvesWithoutProviderOrGateway(
 	ctx, m, svc := setupEnginePinTest(t)
 	sess := &chat_entity.Session{ID: 960, AgentID: 460, EngineProfileID: 861}
 	m.agent.EXPECT().Find(ctx, int64(460)).Return(&agent_entity.Agent{ID: 460}, nil)
-	m.profiles.EXPECT().FindAnyStatus(ctx, int64(861)).Return(&agent_backend_entity.EngineProfile{
-		ID: 861, Type: string(agent_backend_entity.TypeACP),
+	m.profiles.EXPECT().FindAnyStatus(ctx, int64(861)).Return(&engine_profile_entity.EngineProfile{
+		ID: 861, Type: string(engine_profile_entity.TypeACP),
 	}, nil)
 
 	a, be, prov, err := svc.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	require.NoError(t, err)
 	assert.Equal(t, int64(460), a.ID)
-	assert.Equal(t, string(agent_backend_entity.TypeACP), be.Type)
+	assert.Equal(t, string(engine_profile_entity.TypeACP), be.Type)
 	assert.Nil(t, prov, "acp 自带模型配置，不解析 Agentre LLMProvider")
 }
 
@@ -38,23 +38,23 @@ func TestResolveAgentBackend_GivenRemoteACP_ThenResolvesForAgentredDispatch(t *t
 	ctx, m, svc := setupEnginePinTest(t)
 	sess := &chat_entity.Session{ID: 961, AgentID: 461, EngineProfileID: 862, ExecDeviceFingerprint: "sha256:remote-box"}
 	m.agent.EXPECT().Find(ctx, int64(461)).Return(&agent_entity.Agent{ID: 461}, nil)
-	m.profiles.EXPECT().FindAnyStatus(ctx, int64(862)).Return(&agent_backend_entity.EngineProfile{
-		ID: 862, Type: string(agent_backend_entity.TypeACP),
+	m.profiles.EXPECT().FindAnyStatus(ctx, int64(862)).Return(&engine_profile_entity.EngineProfile{
+		ID: 862, Type: string(engine_profile_entity.TypeACP),
 	}, nil)
 
 	a, be, _, err := svc.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	require.NoError(t, err, "远端 acp 可派发到 agentred，不能被解析层拒绝")
 	assert.Equal(t, devicefp.Carrier("sha256:remote-box"), be.DeviceFingerprint, "钉住的那台远端设备")
 	assert.Equal(t, int64(461), a.ID)
-	assert.Equal(t, string(agent_backend_entity.TypeACP), be.Type)
+	assert.Equal(t, string(engine_profile_entity.TypeACP), be.Type)
 }
 
 func TestSelectRunner_GivenLocalACP_ThenReturnsRegisteredRuntime(t *testing.T) {
 	ctx, _, svc := setupEnginePinTest(t)
-	be := &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
 			ID:   863,
-			Type: string(agent_backend_entity.TypeACP),
+			Type: string(engine_profile_entity.TypeACP),
 		},
 	}
 

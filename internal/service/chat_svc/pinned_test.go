@@ -7,9 +7,9 @@ import (
 	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/stretchr/testify/assert"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
@@ -27,8 +27,8 @@ func TestListAgents_PinnedDerivation(t *testing.T) {
 		{ID: 3, Name: "Plain", EngineProfileID: 9, Pinned: false, Status: consts.ACTIVE},
 		{ID: 4, Name: "SysPinned", SystemBadge: agent_entity.SystemBadgeDefault, EngineProfileID: 9, Pinned: true, Status: consts.ACTIVE},
 	}, nil)
-	builtin := &agent_backend_entity.EngineProfile{ID: 9, Type: string(agent_backend_entity.TypeBuiltin), Status: consts.ACTIVE}
-	expectEffectiveEngines(t, map[int64]*agent_backend_entity.EngineProfile{1: builtin, 2: builtin, 3: builtin, 4: builtin})
+	builtin := &engine_profile_entity.EngineProfile{ID: 9, Type: string(engine_profile_entity.TypeBuiltin), Status: consts.ACTIVE}
+	expectEffectiveEngines(t, map[int64]*engine_profile_entity.EngineProfile{1: builtin, 2: builtin, 3: builtin, 4: builtin})
 	ids := []int64{1, 2, 3, 4}
 	m.session.EXPECT().CountRunningByAgents(ctx, ids).Return(map[int64]int{}, nil)
 	m.session.EXPECT().CountByAgents(ctx, ids).Return(map[int64]int64{}, nil)

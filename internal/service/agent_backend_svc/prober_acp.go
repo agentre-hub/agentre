@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/acp"
 )
 
@@ -17,7 +17,7 @@ var acpProbe = acp.Probe
 // 不跑一轮 prompt —— 照 hermesProber 的口径「握手即止」。
 type acpProber struct{}
 
-func (acpProber) Run(ctx context.Context, b *agent_backend_entity.AgentBackend, _ ProbeDeps) (string, error) {
+func (acpProber) Run(ctx context.Context, b *engine_profile_entity.Backend, _ ProbeDeps) (string, error) {
 	if b == nil {
 		return "", errors.New("nil backend")
 	}

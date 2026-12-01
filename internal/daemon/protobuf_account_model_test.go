@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/daemon/state"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
@@ -215,7 +215,7 @@ type modelRig struct {
 func newModelRig(t *testing.T) *modelRig {
 	t.Helper()
 	rt := &recordingRT{ran: make(chan ranConfig, 4)}
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 	d, err := New(Options{DataDir: t.TempDir()})
 	require.NoError(t, err)
 	t.Cleanup(func() { closeDB(d.db) })

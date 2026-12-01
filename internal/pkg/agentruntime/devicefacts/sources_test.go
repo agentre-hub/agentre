@@ -9,7 +9,7 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/devicefacts"
 	"github.com/agentre-hub/agentre/internal/pkg/agentskill"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
@@ -33,7 +33,7 @@ func TestDiscoverSkillPacks(t *testing.T) {
 			{ID: "superpowers@claude-plugins-official", Installed: true},
 			{ID: "code-review@claude-plugins-official", Installed: true},
 		}}
-		restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, d)
+		restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, d)
 		defer restore()
 
 		Convey("Then 交回包 ID,并用找到的那个可执行文件去问", func() {
@@ -79,7 +79,7 @@ func TestCredentialSlot(t *testing.T) {
 		Convey("Then Hermes 按规范化后的 serve 地址(同一个 serve 共用一份登录)", func() {
 			So(devicefacts.CredentialSlot(devicefacts.Engine{SyncID: "eng-2", Runtime: "hermes", HermesURL: "http://hermes.local:8642/"}),
 				ShouldEqual, devicefacts.CredentialSlot(devicefacts.Engine{SyncID: "eng-3", Runtime: "hermes", HermesURL: "http://hermes.local:8642"}))
-			base, err := agent_backend_entity.NormalizeHermesURL("http://hermes.local:8642")
+			base, err := engine_profile_entity.NormalizeHermesURL("http://hermes.local:8642")
 			So(err, ShouldBeNil)
 			So(devicefacts.CredentialSlot(devicefacts.Engine{Runtime: "hermes", HermesURL: "http://hermes.local:8642"}),
 				ShouldEqual, backendcred.HermesAccount(base))

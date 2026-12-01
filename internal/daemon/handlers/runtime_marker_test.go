@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	agentrewire "github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
@@ -15,9 +15,9 @@ import (
 func TestRuntime_Run_GivenConversationID_WhenExecuting_ThenRunRequestCarriesItForSessionMarker(t *testing.T) {
 	rt := &fullRT{}
 	ctx, notif, h := setupRuntimeTestWithCLIOverlay(t, rt, func(string) (string, bool) { return "", false })
-	be := agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypeClaudeCode),
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
 		},
 	}
 
@@ -41,9 +41,9 @@ func TestRuntime_SetGoal_GivenConversationID_WhenExecuting_ThenGoalRequestCarrie
 	_, err := h.SetGoal(ctx, &agentrewire.RuntimeGoalRequest{
 		ConversationId: convID(92),
 		AgentId:        7,
-		EngineProfile: engineProfileProto(t, agent_backend_entity.AgentBackend{
-			EngineProfile: agent_backend_entity.EngineProfile{
-				Type: string(agent_backend_entity.TypeCodex),
+		EngineProfile: engineProfileProto(t, engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeCodex),
 			},
 		}),
 		Objective: &objective,

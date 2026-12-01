@@ -1,4 +1,4 @@
-package agent_backend_entity
+package engine_profile_entity
 
 import (
 	"context"
@@ -86,31 +86,31 @@ func TestPiAgentValidateExtra(t *testing.T) {
 	ctx := context.Background()
 
 	// 全空 → 合法（未绑定供应商，走 pi 自带 ~/.pi/agent 配置）。
-	assert.NoError(t, piAgentKind{}.ValidateExtra(ctx, &AgentBackend{}))
+	assert.NoError(t, piAgentKind{}.ValidateExtra(ctx, &Backend{}))
 	// LLMProviderKey 非空 → 放行（本功能核心：piagent 可绑定自定义供应商）。
-	assert.NoError(t, piAgentKind{}.ValidateExtra(ctx, &AgentBackend{
+	assert.NoError(t, piAgentKind{}.ValidateExtra(ctx, &Backend{
 		EngineProfile: EngineProfile{
 			LLMProviderKey: "key-1",
 		},
 	}))
 
 	// 其它独有字段非默认值 → 仍拒绝（沿用 InvalidParameter 风格）。
-	assert.Error(t, piAgentKind{}.ValidateExtra(ctx, &AgentBackend{
+	assert.Error(t, piAgentKind{}.ValidateExtra(ctx, &Backend{
 		EngineProfile: EngineProfile{
 			ModelRoutes: `{"OPUS":"x"}`,
 		},
 	}))
-	assert.Error(t, piAgentKind{}.ValidateExtra(ctx, &AgentBackend{
+	assert.Error(t, piAgentKind{}.ValidateExtra(ctx, &Backend{
 		EngineProfile: EngineProfile{
 			Sandbox: "read-only",
 		},
 	}))
-	assert.Error(t, piAgentKind{}.ValidateExtra(ctx, &AgentBackend{
+	assert.Error(t, piAgentKind{}.ValidateExtra(ctx, &Backend{
 		EngineProfile: EngineProfile{
 			Approval: "on-request",
 		},
 	}))
-	assert.Error(t, piAgentKind{}.ValidateExtra(ctx, &AgentBackend{
+	assert.Error(t, piAgentKind{}.ValidateExtra(ctx, &Backend{
 		EngineProfile: EngineProfile{
 			DefaultPermissionMode: "plan",
 		},
@@ -122,12 +122,12 @@ func TestPiAgentValidateExtra_DefaultModel(t *testing.T) {
 
 	// piagent 走 CLI 登录态时可以保存一个 CLI 自带模型作为默认模型（spec 2026-10-26
 	// 决策 7：三种 CLI 都能在后端设置里指定默认模型，pi 的值是 "provider/id"）。
-	assert.NoError(t, piAgentKind{}.ValidateExtra(ctx, &AgentBackend{
+	assert.NoError(t, piAgentKind{}.ValidateExtra(ctx, &Backend{
 		EngineProfile: EngineProfile{
 			DefaultModel: "zhipu/glm-5.3",
 		},
 	}))
-	assert.NoError(t, piAgentKind{}.ValidateExtra(ctx, &AgentBackend{
+	assert.NoError(t, piAgentKind{}.ValidateExtra(ctx, &Backend{
 		EngineProfile: EngineProfile{
 			DefaultModel:   "zhipu/glm-5.3",
 			LLMProviderKey: "key-1",
@@ -135,12 +135,12 @@ func TestPiAgentValidateExtra_DefaultModel(t *testing.T) {
 	}))
 
 	// 其余 piagent 不吃的字段仍然拒绝。
-	assert.Error(t, piAgentKind{}.ValidateExtra(ctx, &AgentBackend{
+	assert.Error(t, piAgentKind{}.ValidateExtra(ctx, &Backend{
 		EngineProfile: EngineProfile{
 			DefaultPermissionMode: "plan",
 		},
 	}))
-	assert.Error(t, piAgentKind{}.ValidateExtra(ctx, &AgentBackend{
+	assert.Error(t, piAgentKind{}.ValidateExtra(ctx, &Backend{
 		EngineProfile: EngineProfile{
 			ModelRoutes: `{"OPUS":"x"}`,
 		},
@@ -152,12 +152,12 @@ func TestCodexValidateExtra_DefaultModel(t *testing.T) {
 
 	// codex 走 CLI 登录态时可以保存一个 CLI 自带模型作为默认模型（spec 2026-10-26
 	// 决策 7：三种 CLI 都能在后端设置里指定默认模型）。
-	assert.NoError(t, codexKind{}.ValidateExtra(ctx, &AgentBackend{
+	assert.NoError(t, codexKind{}.ValidateExtra(ctx, &Backend{
 		EngineProfile: EngineProfile{
 			DefaultModel: "gpt-6-luna",
 		},
 	}))
-	assert.NoError(t, codexKind{}.ValidateExtra(ctx, &AgentBackend{
+	assert.NoError(t, codexKind{}.ValidateExtra(ctx, &Backend{
 		EngineProfile: EngineProfile{
 			DefaultModel:   "gpt-6-luna",
 			LLMProviderKey: "key-1",
@@ -165,12 +165,12 @@ func TestCodexValidateExtra_DefaultModel(t *testing.T) {
 	}))
 
 	// 其余 codex 不吃的字段仍然拒绝。
-	assert.Error(t, codexKind{}.ValidateExtra(ctx, &AgentBackend{
+	assert.Error(t, codexKind{}.ValidateExtra(ctx, &Backend{
 		EngineProfile: EngineProfile{
 			DefaultPermissionMode: "plan",
 		},
 	}))
-	assert.Error(t, codexKind{}.ValidateExtra(ctx, &AgentBackend{
+	assert.Error(t, codexKind{}.ValidateExtra(ctx, &Backend{
 		EngineProfile: EngineProfile{
 			ModelRoutes: `{"OPUS":"x"}`,
 		},

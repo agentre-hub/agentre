@@ -9,8 +9,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 // actionablePlanText 是测试探针认作「可操作 plan」的块文本;plan 块的真实形态属于宿主
@@ -67,9 +67,9 @@ func newPlanWaitingController(messages MessagePort) *PermissionModeController {
 
 var (
 	waitingCodexSession = &chat_entity.Session{ID: 100, AgentStatus: "waiting"}
-	codexBackend        = &agent_backend_entity.AgentBackend{
-		EngineProfile: agent_backend_entity.EngineProfile{
-			Type: string(agent_backend_entity.TypeCodex),
+	codexBackend        = &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeCodex),
 		},
 	}
 )
