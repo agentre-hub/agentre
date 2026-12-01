@@ -561,13 +561,20 @@ func TestRun_StaleCleanupCannotUnregisterNewerGeneration(t *testing.T) {
 // Given 一条会话上有一代已经被更新的一代顶掉, When 陈旧的那一代收尾, Then 新一代
 // 手上的 RPC 会话与它的 MCP 配置一个都不能动。
 //
-// 跨轮复用之后这条更要紧了:两代共用池里同一个会话,陈旧的收尾要是照样 Remove,
-// 摘掉的就是新一代正在用的那个进程。
+// 跨轮复用之后这条更要紧了:两代共用池里同一个会话及其那份进程私有配置,陈旧的收尾要是
+// 照样 Remove,删掉的就是新一代正在用的那个进程的配置。替身像真适配器一样,关掉的会话会
+// 删自己那份配置,所以这条断言是真能变红的。
 func TestPreparedRun_GivenStaleGeneration_WhenItCloses_ThenTheNewerGenerationKeepsItsSession(t *testing.T) {
 	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
 	shared := &fakeSession{stream: &emptyStream{}, sid: "shared-native-session"}
-	restore := SetSessionFactoryForTest(func(_ agentruntime.RunRequest, _ map[string]string, _ string) (sessionHandle, error) {
-		return shared, nil
+	var cfgPaths []string
+	restore := SetSessionFactoryForTest(func(req agentruntime.RunRequest, _ map[string]string, _ string) (sessionHandle, error) {
+		cfgPath, err := mcpbridge.RenderConfig(req.MCPServers, req.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		cfgPaths = append(cfgPaths, cfgPath)
+		return &mcpConfigSession{fakeSession: shared, cfgPath: cfgPath}, nil
 	})
 	defer restore()
 	pool := agentruntime.NewCLISessionPool(8)
@@ -585,8 +592,8 @@ func TestPreparedRun_GivenStaleGeneration_WhenItCloses_ThenTheNewerGenerationKee
 	require.NoError(t, err)
 	currentPrepared, err := runtime.PrepareRun(context.Background(), req)
 	require.NoError(t, err)
-	configPath, err := mcpbridge.RenderConfig(req.MCPServers, req.SessionID)
-	require.NoError(t, err)
+	require.Len(t, cfgPaths, 1, "两代本该共用池里同一个会话")
+	configPath := cfgPaths[0]
 
 	require.NoError(t, stalePrepared.Close(context.Background()))
 
@@ -598,23 +605,24 @@ func TestPreparedRun_GivenStaleGeneration_WhenItCloses_ThenTheNewerGenerationKee
 	require.NoError(t, currentPrepared.Close(context.Background()))
 	assert.True(t, shared.closed.Load(), "属主一代收尾时会话才该被关掉")
 	assert.Equal(t, 0, pool.Len())
+	_, err = os.Stat(configPath)
+	assert.ErrorIs(t, err, os.ErrNotExist, "属主一代收尾时配置才该跟着没")
 }
 
 // Given 一条会话渲染过 MCP 桥配置, When 它的 RPC 会话被关掉, Then 配置跟着一起没。
 //
-// 配置的寿命从「某一轮」改成了「进程」:进程跨轮活着,轮末删配置会把还在用的那份删掉。
+// 配置的寿命从「某一轮」改成了「进程」:进程跨轮活着,轮末删配置会把还在用的那份删掉;
+// 而每条进程删的只是自己渲染的那份路径。
 func TestClientAdapter_GivenMCPConfig_WhenTheSessionCloses_ThenTheConfigGoesWithIt(t *testing.T) {
 	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
-	const chatSessionID = int64(93)
 	configPath, err := mcpbridge.RenderConfig([]agentruntime.MCPServerSpec{{
 		Name: "group", URL: "http://127.0.0.1:1/mcp/group/",
-	}}, chatSessionID)
+	}}, 93)
 	require.NoError(t, err)
 
 	adapter := &clientAdapter{
 		client:        pkgpiagent.New(),
-		chatSessionID: chatSessionID,
-		ownsMCPConfig: true,
+		mcpConfigPath: configPath,
 	}
 	require.NoError(t, adapter.Close(context.Background()))
 
@@ -1291,6 +1299,20 @@ func (s *fakeSession) Compact(context.Context) (stream, error)          { return
 func (s *fakeSession) RewindTo(context.Context, string) (string, error) { return s.sid, nil }
 func (s *fakeSession) ActiveStream() steerStream                        { return nil }
 func (s *fakeSession) ActiveInterruptor() interruptable                 { return s.interrupter }
+
+// mcpConfigSession 是「收尾会删自己那份 MCP 配置」的会话替身:和真适配器一样,关掉进程才删,
+// 删的只是它自己渲染的路径。
+type mcpConfigSession struct {
+	*fakeSession
+	cfgPath string
+}
+
+func (s *mcpConfigSession) Close(ctx context.Context) error {
+	if err := s.fakeSession.Close(ctx); err != nil {
+		return err
+	}
+	return mcpbridge.RemoveConfig(s.cfgPath)
+}
 
 type recordingInterruptor struct {
 	called chan<- struct{}

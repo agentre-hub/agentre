@@ -51,10 +51,9 @@ type turnStreamPreparer interface {
 type clientAdapter struct {
 	client *piagent.Client
 	sid    string
-	// chatSessionID 只为收尾时删掉这条会话的 MCP 桥配置:配置的寿命跟着 RPC 进程,
-	// 而进程现在跨轮活着,不能再随某一轮的结束被删掉。
-	chatSessionID int64
-	ownsMCPConfig bool
+	// mcpConfigPath 是这条 RPC 进程自己的 MCP 桥配置（含 token）。寿命跟着进程:进程还在
+	// 时 pi 就还在用它,进程没了才删;删的也只是这一份路径,顶替它的新进程写的是另一个文件。
+	mcpConfigPath string
 
 	sessionMu sync.Mutex
 	session   *piagent.Session
@@ -117,9 +116,9 @@ func (a *clientAdapter) shutdown(ctx context.Context) error {
 			closeErr = err
 		}
 	}
-	// MCP 桥配置随进程一起走:进程没了才删得。
-	if a.ownsMCPConfig && a.chatSessionID > 0 {
-		if err := mcpbridge.RemoveConfig(a.chatSessionID); closeErr == nil && err != nil {
+	// MCP 桥配置随进程一起走:进程没了才删得,删的也只是本进程那份。
+	if a.mcpConfigPath != "" {
+		if err := mcpbridge.RemoveConfig(a.mcpConfigPath); closeErr == nil && err != nil {
 			closeErr = err
 		}
 	}
@@ -451,8 +450,9 @@ var sessionFactory = func(req agentruntime.RunRequest, env map[string]string, cw
 	if model == "" {
 		model = piModelFallback(req)
 	}
-	// MCP 注入：有 RunRequest.MCPServers 时，materialize 内嵌桥扩展 + 渲染会话私有
+	// MCP 注入：有 RunRequest.MCPServers 时，materialize 内嵌桥扩展 + 渲染本进程私有的
 	// config，扩展路径走 --extension、config 路径走 AGENTRE_PI_MCP_CONFIG env。
+	var mcpConfigPath string
 	var extPaths []string
 	if len(req.MCPServers) > 0 {
 		p, err := mcpbridge.Materialize()
@@ -463,6 +463,7 @@ var sessionFactory = func(req agentruntime.RunRequest, env map[string]string, cw
 		if err != nil {
 			return nil, err
 		}
+		mcpConfigPath = cfgPath
 		extPaths = append(extPaths, p)
 		env = withEnv(env, mcpbridge.ConfigEnvVar, cfgPath)
 	}
@@ -494,8 +495,7 @@ var sessionFactory = func(req agentruntime.RunRequest, env map[string]string, cw
 	return &clientAdapter{
 		client:        client,
 		sid:           req.ProviderSessionID,
-		chatSessionID: req.SessionID,
-		ownsMCPConfig: len(req.MCPServers) > 0,
+		mcpConfigPath: mcpConfigPath,
 	}, nil
 }
 

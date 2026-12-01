@@ -26,9 +26,12 @@ func TestSessionFactory_InjectsBridgeWhenMCPServersPresent(t *testing.T) {
 		t.Fatalf("sessionFactory: %v", err)
 	}
 
-	cfg := filepath.Join(dir, "piagent", "ext", "cfg", "7.json")
-	if _, err := os.Stat(cfg); err != nil {
-		t.Fatalf("expected config at %s: %v", cfg, err)
+	cfg, err := filepath.Glob(filepath.Join(dir, "piagent", "ext", "cfg", "7-*.json"))
+	if err != nil {
+		t.Fatalf("glob piagent MCP cfg: %v", err)
+	}
+	if len(cfg) != 1 {
+		t.Fatalf("expected exactly one session-private config for session 7 under %s, got %v", dir, cfg)
 	}
 	matches, _ := filepath.Glob(filepath.Join(dir, "piagent", "ext", "agentre-mcp-bridge-*.mjs"))
 	if len(matches) == 0 {
