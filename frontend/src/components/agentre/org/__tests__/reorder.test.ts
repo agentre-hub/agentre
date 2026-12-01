@@ -21,7 +21,7 @@ const mkAgent = (
     departmentName: "",
     parentAgentId,
     parentAgentName: "",
-    agentBackendId: 0,
+    engineProfileId: 0,
     sortOrder,
     prompt: [],
     skills: [],

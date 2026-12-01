@@ -3,9 +3,9 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import { AgentBackendsPanel } from "./agent-backends";
+import { EngineProfilesPanel } from "./engine-profiles";
 import type {
-  BackendView,
+  EngineProfileView,
   EngineDeviceStatusView,
   EngineSettingsPorts,
 } from "./ports";
@@ -14,7 +14,7 @@ import type {
 // 编辑框去掉「运行设备」「CLI 路径」，末尾补只读的「各设备上」；删除确认列出受影响的
 // 成员与部门，账号默认不能删。
 
-function profile(over: Partial<BackendView>): BackendView {
+function profile(over: Partial<EngineProfileView>): EngineProfileView {
   return {
     id: 1,
     syncId: "ep-1",
@@ -28,7 +28,7 @@ function profile(over: Partial<BackendView>): BackendView {
     agentCount: 0,
     deviceName: "OLD-BOX",
     ...over,
-  } as BackendView;
+  } as EngineProfileView;
 }
 
 const DEVICES: EngineDeviceStatusView[] = [
@@ -59,7 +59,7 @@ const DEVICES: EngineDeviceStatusView[] = [
 
 function setup(
   options: {
-    backends?: BackendView[];
+    backends?: EngineProfileView[];
     devices?: EngineDeviceStatusView[];
     references?: {
       agents: { id: number; name: string }[];
@@ -89,24 +89,24 @@ function setup(
     setAccountDefault: vi.fn().mockResolvedValue(undefined),
     deviceStatus: vi.fn().mockResolvedValue(options.devices ?? DEVICES),
   };
-  const deleteBackend = vi.fn().mockResolvedValue(undefined);
+  const deleteEngineProfile = vi.fn().mockResolvedValue(undefined);
   const ports = {
-    listBackends: vi.fn().mockResolvedValue(backends),
+    listEngineProfiles: vi.fn().mockResolvedValue(backends),
     listProviders: vi.fn().mockResolvedValue([]),
     listModels: vi.fn().mockResolvedValue([]),
     hasLocalDevice: true,
-    deleteBackend,
-    updateBackend: vi.fn().mockResolvedValue(backends[0]),
+    deleteEngineProfile,
+    updateEngineProfile: vi.fn().mockResolvedValue(backends[0]),
     engineProfiles,
     canEditEnvJSON: true,
   } as unknown as EngineSettingsPorts;
-  return { ports, engineProfiles, deleteBackend };
+  return { ports, engineProfiles, deleteEngineProfile };
 }
 
-describe("AgentBackendsPanel · engine profile list", () => {
+describe("EngineProfilesPanel · engine profile list", () => {
   it("Given engine-profile ports, When the list renders, Then no device name is shown and only the account default carries the mark", async () => {
     const { ports } = setup();
-    render(<AgentBackendsPanel ports={ports} />);
+    render(<EngineProfilesPanel ports={ports} />);
 
     const list = await screen.findByRole("list", {
       name: "Engine profile list",
@@ -124,7 +124,7 @@ describe("AgentBackendsPanel · engine profile list", () => {
   it("Given a non-default row, When its menu's 'Set as account default' is chosen, Then the port is called with that profile and the list reloads", async () => {
     const { ports, engineProfiles } = setup();
     const user = userEvent.setup();
-    render(<AgentBackendsPanel ports={ports} />);
+    render(<EngineProfilesPanel ports={ports} />);
 
     await user.click(
       await screen.findByRole("button", { name: "More actions for Codex" }),
@@ -136,12 +136,14 @@ describe("AgentBackendsPanel · engine profile list", () => {
     await waitFor(() =>
       expect(engineProfiles.setAccountDefault).toHaveBeenCalledWith(2),
     );
-    await waitFor(() => expect(ports.listBackends).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(ports.listEngineProfiles).toHaveBeenCalledTimes(2),
+    );
   });
 
   it("Given the account default row, When the row renders, Then it has no row menu (there is nothing to set)", async () => {
     const { ports } = setup();
-    render(<AgentBackendsPanel ports={ports} />);
+    render(<EngineProfilesPanel ports={ports} />);
 
     await screen.findByRole("button", { name: "More actions for Codex" });
     expect(
@@ -151,7 +153,7 @@ describe("AgentBackendsPanel · engine profile list", () => {
 
   it("Given the account default row, When looking at its delete button, Then it is disabled and says why", async () => {
     const { ports } = setup();
-    render(<AgentBackendsPanel ports={ports} />);
+    render(<EngineProfilesPanel ports={ports} />);
 
     const remove = await screen.findByRole("button", {
       name: "Delete Claude Code",
@@ -164,16 +166,16 @@ describe("AgentBackendsPanel · engine profile list", () => {
   });
 });
 
-describe("AgentBackendsPanel · engine profile delete", () => {
+describe("EngineProfilesPanel · engine profile delete", () => {
   it("Given a profile referenced by members and departments, When Delete is pressed, Then the confirmation lists them and confirming deletes", async () => {
-    const { ports, engineProfiles, deleteBackend } = setup({
+    const { ports, engineProfiles, deleteEngineProfile } = setup({
       references: {
         agents: [{ id: 5, name: "Reviewer" }],
         departments: [{ id: 9, name: "Engineering" }],
       },
     });
     const user = userEvent.setup();
-    render(<AgentBackendsPanel ports={ports} />);
+    render(<EngineProfilesPanel ports={ports} />);
 
     await user.click(
       await screen.findByRole("button", { name: "Delete Codex" }),
@@ -186,13 +188,13 @@ describe("AgentBackendsPanel · engine profile delete", () => {
     expect(within(dialog).getByText("Departments")).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(deleteBackend).toHaveBeenCalledWith(2));
+    await waitFor(() => expect(deleteEngineProfile).toHaveBeenCalledWith(2));
   });
 
   it("Given a profile nobody references, When Delete is pressed, Then the confirmation lists no one", async () => {
     const { ports } = setup();
     const user = userEvent.setup();
-    render(<AgentBackendsPanel ports={ports} />);
+    render(<EngineProfilesPanel ports={ports} />);
 
     await user.click(
       await screen.findByRole("button", { name: "Delete Codex" }),
@@ -209,7 +211,7 @@ describe("AgentBackendsPanel · engine profile delete", () => {
     const { ports, engineProfiles } = setup();
     engineProfiles.references.mockRejectedValue(new Error("boom"));
     const user = userEvent.setup();
-    render(<AgentBackendsPanel ports={ports} />);
+    render(<EngineProfilesPanel ports={ports} />);
 
     await user.click(
       await screen.findByRole("button", { name: "Delete Codex" }),
@@ -226,14 +228,14 @@ describe("AgentBackendsPanel · engine profile delete", () => {
   });
 });
 
-describe("AgentBackendsPanel · engine profile editor", () => {
+describe("EngineProfilesPanel · engine profile editor", () => {
   async function openEditor(
     ports: EngineSettingsPorts,
     onOpenDevice = vi.fn(),
     name = "Claude Code",
   ) {
     const user = userEvent.setup();
-    render(<AgentBackendsPanel ports={ports} onOpenDevice={onOpenDevice} />);
+    render(<EngineProfilesPanel ports={ports} onOpenDevice={onOpenDevice} />);
     await user.click(
       await screen.findByRole("button", { name: `Edit ${name}` }),
     );
@@ -390,7 +392,7 @@ describe("AgentBackendsPanel · engine profile editor", () => {
   it("Given creating a profile, When the dialog opens, Then there is no 'On each device' section (nothing to judge yet)", async () => {
     const { ports } = setup({ backends: [] });
     const user = userEvent.setup();
-    render(<AgentBackendsPanel ports={ports} />);
+    render(<EngineProfilesPanel ports={ports} />);
     await user.click(
       await screen.findByRole("button", { name: "Add First Profile" }),
     );
@@ -404,7 +406,7 @@ describe("AgentBackendsPanel · engine profile editor", () => {
   it("Given creating a profile, When the dialog opens without touching the type, Then the name already reads the initial runtime's name", async () => {
     const { ports } = setup({ backends: [] });
     const user = userEvent.setup();
-    render(<AgentBackendsPanel ports={ports} />);
+    render(<EngineProfilesPanel ports={ports} />);
     await user.click(
       await screen.findByRole("button", { name: "Add First Profile" }),
     );
@@ -420,7 +422,7 @@ describe("AgentBackendsPanel · engine profile editor", () => {
     const { ports } = setup({ backends: [] });
     (ports as { canCreateBuiltin?: boolean }).canCreateBuiltin = true;
     const user = userEvent.setup();
-    render(<AgentBackendsPanel ports={ports} />);
+    render(<EngineProfilesPanel ports={ports} />);
     await user.click(
       await screen.findByRole("button", { name: "Add First Profile" }),
     );
@@ -430,8 +432,8 @@ describe("AgentBackendsPanel · engine profile editor", () => {
   });
 });
 
-describe("AgentBackendsPanel · engine profile OpenClaw token and CLI catalog", () => {
-  function openClawProfile(): BackendView {
+describe("EngineProfilesPanel · engine profile OpenClaw token and CLI catalog", () => {
+  function openClawProfile(): EngineProfileView {
     return profile({
       id: 3,
       syncId: "ep-3",
@@ -447,15 +449,15 @@ describe("AgentBackendsPanel · engine profile OpenClaw token and CLI catalog", 
 
   it("Given a host with the OpenClaw token ports, When an OpenClaw profile is edited and a token typed, Then the token field is shown and the save goes through the token port", async () => {
     const { ports } = setup({ backends: [openClawProfile()] });
-    const updateOpenClawBackend = vi
+    const updateOpenClawEngineProfile = vi
       .fn()
       .mockResolvedValue({ ...openClawProfile(), hasToken: true });
     Object.assign(ports, {
-      createOpenClawBackend: vi.fn(),
-      updateOpenClawBackend,
+      createOpenClawEngineProfile: vi.fn(),
+      updateOpenClawEngineProfile,
     });
     const user = userEvent.setup();
-    render(<AgentBackendsPanel ports={ports} />);
+    render(<EngineProfilesPanel ports={ports} />);
     await user.click(
       await screen.findByRole("button", { name: "Edit Gateway" }),
     );
@@ -467,18 +469,18 @@ describe("AgentBackendsPanel · engine profile OpenClaw token and CLI catalog", 
     );
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(updateOpenClawBackend).toHaveBeenCalled());
-    const [id, , token, clearToken] = updateOpenClawBackend.mock.calls[0];
+    await waitFor(() => expect(updateOpenClawEngineProfile).toHaveBeenCalled());
+    const [id, , token, clearToken] = updateOpenClawEngineProfile.mock.calls[0];
     expect(id).toBe(3);
     expect(token).toBe("tok-1");
     expect(clearToken).toBe(false);
-    expect(ports.updateBackend).not.toHaveBeenCalled();
+    expect(ports.updateEngineProfile).not.toHaveBeenCalled();
   });
 
   it("Given a host without the OpenClaw token ports, When an OpenClaw profile is edited, Then no token field is shown", async () => {
     const { ports } = setup({ backends: [openClawProfile()] });
     const user = userEvent.setup();
-    render(<AgentBackendsPanel ports={ports} />);
+    render(<EngineProfilesPanel ports={ports} />);
     await user.click(
       await screen.findByRole("button", { name: "Edit Gateway" }),
     );
@@ -496,14 +498,14 @@ describe("AgentBackendsPanel · engine profile OpenClaw token and CLI catalog", 
     });
     Object.assign(engineProfiles, { listCLIModels: profileCatalog });
     const user = userEvent.setup();
-    render(<AgentBackendsPanel ports={ports} />);
+    render(<EngineProfilesPanel ports={ports} />);
     await user.click(
       await screen.findByRole("button", { name: "Edit Claude Code" }),
     );
 
     await waitFor(() =>
       expect(profileCatalog).toHaveBeenCalledWith({
-        backendId: 1,
+        engineProfileId: 1,
         refresh: false,
       }),
     );

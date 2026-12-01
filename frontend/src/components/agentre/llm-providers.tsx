@@ -7,7 +7,7 @@ import { useRefreshSignal } from "./use-refresh-signal";
 
 /** Desktop composition root: rendering lives in @agentre-hub/agentre-ui. */
 export function LlmProvidersPanel(props: {
-  onOpenAgentBackends?: () => void;
+  onOpenEngineProfiles?: () => void;
   renderHeader?: (actions: React.ReactNode) => React.ReactNode;
 }) {
   // config:changed（本机写入）/ sync:applied（多端同步落地）到达时就地重拉，走面板

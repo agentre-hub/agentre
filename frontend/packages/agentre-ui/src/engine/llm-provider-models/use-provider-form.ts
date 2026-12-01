@@ -13,8 +13,8 @@ import { useUiTranslation as useTranslation } from "../../i18n";
 import { llm_provider_svc } from "../port-bridge";
 import { useEngineSettingsBridge } from "../port-bridge";
 import { type Provider, isProviderType, providerTypeMeta } from "./index";
-import type { FlashState } from "../agent-backends-shared";
-import { messageFromError } from "../agent-backends-utils";
+import type { FlashState } from "../engine-profiles-shared";
+import { messageFromError } from "../engine-profiles-utils";
 
 export type ProviderFormMode =
   | { kind: "create" }

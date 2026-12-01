@@ -47,7 +47,7 @@ import {
   type Provider,
   type ReferenceCounts,
 } from "./llm-provider-models/index";
-import type { FlashState } from "./agent-backends-shared";
+import type { FlashState } from "./engine-profiles-shared";
 
 export type LlmProvidersHeaderContext = {
   // 只在 layer="detail" 且选中项已在目录里时给出。
@@ -55,7 +55,7 @@ export type LlmProvidersHeaderContext = {
 };
 
 type LlmProvidersPanelProps = {
-  onOpenAgentBackends?: () => void;
+  onOpenEngineProfiles?: () => void;
   // 页头由宿主渲染，面板把自己的页级操作（新增供应商）交进去：按钮要落在 H1
   // 行，而它开的创建弹窗仍归面板持有。逐层档的详情层不交「新增」（那是列表层的
   // 事），改交选中供应商的名字，供宿主拿来当页头标题。
@@ -89,7 +89,7 @@ export function LlmProvidersPanel({
 }
 
 function LlmProvidersPanelBody({
-  onOpenAgentBackends,
+  onOpenEngineProfiles,
   renderHeader,
   refreshSignal,
   layer,
@@ -157,7 +157,7 @@ function LlmProvidersPanelBody({
     refreshModels,
   });
 
-  // 修改 Provider 默认模型前先展示动态影响（Backend / Session / Route 数量）并二次确认
+  // 修改 Provider 默认模型前先展示动态影响（引擎配置 / Session / Route 数量）并二次确认
   // （spec 2026-08-11「Provider management」：保存不改写引用、不批量插入会话 notice，
   // 默认变化自下一轮被 provider-default 动态跟随）。
   const handleSetDefault = React.useCallback(
@@ -295,7 +295,7 @@ function LlmProvidersPanelBody({
         ) : providers.length === 0 ? (
           <ProvidersEmptyState
             onCreate={() => setFormMode({ kind: "create" })}
-            onOpenAgentBackends={onOpenAgentBackends}
+            onOpenEngineProfiles={onOpenEngineProfiles}
           />
         ) : (
           <div className="min-w-0 overflow-hidden rounded-lg bg-field-fill">
@@ -507,12 +507,12 @@ function ProviderManagement({
 }
 
 type ProvidersEmptyStateProps = {
-  onOpenAgentBackends?: () => void;
+  onOpenEngineProfiles?: () => void;
   onCreate: () => void;
 };
 
 function ProvidersEmptyState({
-  onOpenAgentBackends,
+  onOpenEngineProfiles,
   onCreate,
 }: ProvidersEmptyStateProps) {
   const { t } = useTranslation();
@@ -548,9 +548,9 @@ function ProvidersEmptyState({
           type="button"
           variant="link"
           className="h-auto px-0 text-2xs"
-          onClick={() => onOpenAgentBackends?.()}
+          onClick={() => onOpenEngineProfiles?.()}
         >
-          {t("llmProviders.empty.goToBackend")}
+          {t("llmProviders.empty.goToEngineProfiles")}
           <ArrowRight className="size-3" aria-hidden="true" />
         </Button>
       </div>

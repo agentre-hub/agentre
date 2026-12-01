@@ -1,6 +1,6 @@
 import { useTranslation } from "react-i18next";
 import {
-  AgentBackendLogo,
+  BackendLogo,
   LlmModelLogo,
   ProviderPillResolution,
   ProviderPillTrigger,
@@ -86,10 +86,7 @@ export function ProviderPill({
                 className="size-3.5"
               />
             ) : (
-              <AgentBackendLogo
-                backendType={backendType}
-                className="size-3.5"
-              />
+              <BackendLogo backendType={backendType} className="size-3.5" />
             )
           ) : undefined
         }

@@ -5,7 +5,7 @@
  * 直接摊在对话框中央。原始文本只进折叠区，一个字都不丢，但不占主位。
  */
 import type { ModelInfo } from "./index";
-import { messageFromError } from "../agent-backends-utils";
+import { messageFromError } from "../engine-profiles-utils";
 
 export type FailureKind =
   | "auth"

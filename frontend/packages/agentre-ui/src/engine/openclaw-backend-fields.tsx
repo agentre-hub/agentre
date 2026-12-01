@@ -15,7 +15,7 @@ import {
 } from "../ui/select";
 import { Switch } from "../ui/switch";
 
-import type { agent_backend_svc } from "./port-bridge";
+import type { engine_profile_svc } from "./port-bridge";
 
 export const OPENCLAW_DEFAULT_GATEWAY_URL = "ws://127.0.0.1:18789";
 
@@ -47,7 +47,7 @@ export function OpenClawBackendFields({
   onAgentIDChange: (value: string) => void;
   defaultModel: string;
   onDefaultModelChange: (value: string) => void;
-  probe: agent_backend_svc.TestBackendResponse | null;
+  probe: engine_profile_svc.TestEngineProfileResponse | null;
 }) {
   const { t } = useTranslation();
   const agents = probe?.openClawAgents ?? [];
@@ -71,15 +71,15 @@ export function OpenClawBackendFields({
     <FieldGroup className="gap-4">
       <Alert>
         <ShieldCheck aria-hidden="true" />
-        <AlertTitle>{t("agentBackends.openclaw.localOnlyTitle")}</AlertTitle>
+        <AlertTitle>{t("engineProfiles.openclaw.localOnlyTitle")}</AlertTitle>
         <AlertDescription>
-          {t("agentBackends.openclaw.remoteUnavailable")}
+          {t("engineProfiles.openclaw.remoteUnavailable")}
         </AlertDescription>
       </Alert>
 
       <Field>
         <FieldLabel htmlFor="openclaw-gateway-url">
-          {t("agentBackends.openclaw.gatewayURL")}
+          {t("engineProfiles.openclaw.gatewayURL")}
         </FieldLabel>
         <Input
           id="openclaw-gateway-url"
@@ -90,14 +90,14 @@ export function OpenClawBackendFields({
           spellCheck={false}
         />
         <FieldDescription>
-          {t("agentBackends.openclaw.gatewayURLHint")}
+          {t("engineProfiles.openclaw.gatewayURLHint")}
         </FieldDescription>
       </Field>
 
       {canEditToken ? (
         <Field data-disabled={clearToken || undefined}>
           <FieldLabel htmlFor="openclaw-token">
-            {t("agentBackends.openclaw.token")}
+            {t("engineProfiles.openclaw.token")}
           </FieldLabel>
           <Input
             id="openclaw-token"
@@ -108,14 +108,14 @@ export function OpenClawBackendFields({
             onChange={(event) => onTokenChange(event.target.value)}
             placeholder={
               hasToken
-                ? t("agentBackends.openclaw.tokenSavedPlaceholder")
-                : t("agentBackends.openclaw.tokenPlaceholder")
+                ? t("engineProfiles.openclaw.tokenSavedPlaceholder")
+                : t("engineProfiles.openclaw.tokenPlaceholder")
             }
           />
           <FieldDescription>
             {hasToken
-              ? t("agentBackends.openclaw.tokenSavedHint")
-              : t("agentBackends.openclaw.tokenHint")}
+              ? t("engineProfiles.openclaw.tokenSavedHint")
+              : t("engineProfiles.openclaw.tokenHint")}
           </FieldDescription>
         </Field>
       ) : null}
@@ -123,39 +123,39 @@ export function OpenClawBackendFields({
       {canEditToken && hasToken ? (
         <Field orientation="horizontal">
           <FieldLabel htmlFor="openclaw-clear-token">
-            {t("agentBackends.openclaw.clearToken")}
+            {t("engineProfiles.openclaw.clearToken")}
           </FieldLabel>
           <Switch
             id="openclaw-clear-token"
             checked={clearToken}
             onCheckedChange={onClearTokenChange}
-            aria-label={t("agentBackends.openclaw.clearToken")}
+            aria-label={t("engineProfiles.openclaw.clearToken")}
           />
         </Field>
       ) : null}
 
       <Field>
-        <FieldLabel>{t("agentBackends.openclaw.sessionMode")}</FieldLabel>
+        <FieldLabel>{t("engineProfiles.openclaw.sessionMode")}</FieldLabel>
         <Badge variant="secondary" className="self-start">
-          {t("agentBackends.openclaw.sessionPerAgentRE")}
+          {t("engineProfiles.openclaw.sessionPerAgentRE")}
         </Badge>
         <FieldDescription>
-          {t("agentBackends.openclaw.sessionModeHint")}
+          {t("engineProfiles.openclaw.sessionModeHint")}
         </FieldDescription>
       </Field>
 
       <Field>
         <FieldLabel htmlFor="openclaw-agent">
-          {t("agentBackends.openclaw.agent")}
+          {t("engineProfiles.openclaw.agent")}
         </FieldLabel>
         {agents.length > 0 ? (
           <Select value={selectedAgent} onValueChange={onAgentIDChange}>
             <SelectTrigger
               id="openclaw-agent"
-              aria-label={t("agentBackends.openclaw.agent")}
+              aria-label={t("engineProfiles.openclaw.agent")}
             >
               <SelectValue
-                placeholder={t("agentBackends.openclaw.agentPlaceholder")}
+                placeholder={t("engineProfiles.openclaw.agentPlaceholder")}
               />
             </SelectTrigger>
             <SelectContent>
@@ -173,14 +173,14 @@ export function OpenClawBackendFields({
             id="openclaw-agent"
             value={agentID}
             onChange={(event) => onAgentIDChange(event.target.value)}
-            placeholder={t("agentBackends.openclaw.agentPlaceholder")}
+            placeholder={t("engineProfiles.openclaw.agentPlaceholder")}
           />
         )}
       </Field>
 
       <Field>
         <FieldLabel htmlFor="openclaw-model">
-          {t("agentBackends.openclaw.model")}
+          {t("engineProfiles.openclaw.model")}
         </FieldLabel>
         {models.length > 0 ? (
           <Select
@@ -190,10 +190,10 @@ export function OpenClawBackendFields({
           >
             <SelectTrigger
               id="openclaw-model"
-              aria-label={t("agentBackends.openclaw.model")}
+              aria-label={t("engineProfiles.openclaw.model")}
             >
               <SelectValue
-                placeholder={t("agentBackends.openclaw.modelPlaceholder")}
+                placeholder={t("engineProfiles.openclaw.modelPlaceholder")}
               />
             </SelectTrigger>
             <SelectContent>
@@ -215,13 +215,13 @@ export function OpenClawBackendFields({
             id="openclaw-model"
             value={defaultModel}
             onChange={(event) => onDefaultModelChange(event.target.value)}
-            placeholder={t("agentBackends.openclaw.modelPlaceholder")}
+            placeholder={t("engineProfiles.openclaw.modelPlaceholder")}
             disabled={modelOverrideBlocked}
           />
         )}
         {modelOverrideBlocked ? (
           <FieldDescription>
-            {t("agentBackends.openclaw.modelOverrideUnauthorized")}
+            {t("engineProfiles.openclaw.modelOverrideUnauthorized")}
           </FieldDescription>
         ) : null}
       </Field>
@@ -229,12 +229,12 @@ export function OpenClawBackendFields({
       {probe?.ok ? (
         <Alert>
           <RadioTower aria-hidden="true" />
-          <AlertTitle>{t("agentBackends.openclaw.probeVerified")}</AlertTitle>
+          <AlertTitle>{t("engineProfiles.openclaw.probeVerified")}</AlertTitle>
           <AlertDescription className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="secondary">{probe.gatewayVersion}</Badge>
               <Badge variant="outline">
-                {t("agentBackends.openclaw.protocol", {
+                {t("engineProfiles.openclaw.protocol", {
                   protocol: probe.protocol,
                 })}
               </Badge>

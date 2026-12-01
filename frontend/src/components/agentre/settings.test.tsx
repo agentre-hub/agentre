@@ -28,8 +28,8 @@ vi.mock("./sync", () => ({
 // Agent 后端页的 H1 现在由面板通过 renderHeader 交回宿主渲染（页级操作要落在标题
 // 行），所以这个替身必须调一次 renderHeader，页头才还在。传 null 表示「没有按钮可
 // 交」——替身不复刻真面板的 actions，别把它读成真实契约。
-vi.mock("./agent-backends", () => ({
-  AgentBackendsPanel: ({
+vi.mock("./engine-profiles", () => ({
+  EngineProfilesPanel: ({
     renderHeader,
   }: {
     renderHeader?: (actions: React.ReactNode) => React.ReactNode;
@@ -38,12 +38,12 @@ vi.mock("./agent-backends", () => ({
 
 vi.mock("./remote-devices/remote-devices-panel", () => ({
   RemoteDevicesPanel: ({
-    onOpenAgentBackends,
+    onOpenEngineProfiles,
   }: {
-    onOpenAgentBackends: () => void;
+    onOpenEngineProfiles: () => void;
   }) => (
     <>
-      <button type="button" onClick={onOpenAgentBackends}>
+      <button type="button" onClick={onOpenEngineProfiles}>
         Configure Agent Backends
       </button>
       <DialogShell

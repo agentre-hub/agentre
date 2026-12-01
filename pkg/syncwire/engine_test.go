@@ -33,7 +33,7 @@ func TestEngineSnapshot_GivenAFullSnapshot_WhenEncoded_ThenItCarriesMetadataButN
 			SyncID: "eng-1",
 			EngineProfilePayload: syncwire.EngineProfilePayload{
 				Type: "acp", Name: "Gemini ACP", ProviderKey: "pk-1", ModelKey: "mk-1", ReasoningEffort: "high",
-				Config: syncwire.AgentBackendConfig{ACPCommand: "gemini", ACPArgs: []string{"--acp"}},
+				Config: syncwire.EngineProfileConfig{ACPCommand: "gemini", ACPArgs: []string{"--acp"}},
 			},
 		}},
 		CLIPaths: []syncwire.SnapshotCLIPath{{Runtime: "claudecode", CLIPath: "/opt/claude"}},

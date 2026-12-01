@@ -143,7 +143,7 @@ func TestSetConfig_ReplacesEveryExclusiveSettingWholesale(t *testing.T) {
 			HermesUserID: "user-7",
 		},
 	}
-	b.SetConfig(syncwire.AgentBackendConfig{DefaultPermissionMode: "plan"})
+	b.SetConfig(syncwire.EngineProfileConfig{DefaultPermissionMode: "plan"})
 
 	assert.Equal(t, "plan", b.DefaultPermissionMode)
 	assert.Equal(t, emptyModelRoutes, b.ModelRoutes, "缺席的路由还原成列的空形态 {}")

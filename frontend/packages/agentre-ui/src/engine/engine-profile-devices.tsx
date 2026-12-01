@@ -70,7 +70,7 @@ export function EngineProfileDevices({
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
       <span id={headingId} className="text-xs font-medium">
-        {t("agentBackends.profile.devices.title")}
+        {t("engineProfiles.profile.devices.title")}
       </span>
       {state.kind === "loading" ? (
         <div className="flex items-center gap-2 rounded-lg bg-field-fill px-3 py-2 text-2xs text-muted-foreground">
@@ -79,11 +79,11 @@ export function EngineProfileDevices({
         </div>
       ) : state.kind === "failed" ? (
         <p className="rounded-lg bg-field-fill px-3 py-2 text-2xs text-muted-foreground">
-          {t("agentBackends.profile.devices.loadFailed")}
+          {t("engineProfiles.profile.devices.loadFailed")}
         </p>
       ) : state.devices.length === 0 ? (
         <p className="rounded-lg bg-field-fill px-3 py-2 text-2xs text-muted-foreground">
-          {t("agentBackends.profile.devices.empty")}
+          {t("engineProfiles.profile.devices.empty")}
         </p>
       ) : (
         <div className="flex flex-col overflow-hidden rounded-lg bg-field-fill">
@@ -130,13 +130,13 @@ function DeviceRow({
   const showSelfBadge = device.isSelf && displayName !== selfLabel;
   const verdict = device.eligible
     ? providerName
-      ? t("agentBackends.profile.devices.runnableProvider", {
+      ? t("engineProfiles.profile.devices.runnableProvider", {
           provider: providerName,
         })
-      : t("agentBackends.profile.devices.runnableNative")
+      : t("engineProfiles.profile.devices.runnableNative")
     : device.reason
       ? engineDeviceReasonText(device.reason, t)
-      : t("agentBackends.profile.reason.unknown");
+      : t("engineProfiles.profile.reason.unknown");
   const body = (
     <>
       <Icon

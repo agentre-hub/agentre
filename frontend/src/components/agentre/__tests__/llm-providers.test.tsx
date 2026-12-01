@@ -206,10 +206,14 @@ function installAppMock(overrides: Partial<AppMockShape> = {}) {
       Promise.resolve({ item: makeProvider() }),
     ),
     LLMModelRefCounts: vi.fn(() =>
-      Promise.resolve({ counts: { backends: 0, sessions: 0, routes: 0 } }),
+      Promise.resolve({
+        counts: { engineProfiles: 0, sessions: 0, routes: 0 },
+      }),
     ),
     LLMProviderRefCounts: vi.fn(() =>
-      Promise.resolve({ counts: { backends: 0, sessions: 0, routes: 0 } }),
+      Promise.resolve({
+        counts: { engineProfiles: 0, sessions: 0, routes: 0 },
+      }),
     ),
     GetLLMProviderReach: vi.fn(() =>
       Promise.resolve({ mode: "any", devices: [] }),
@@ -282,7 +286,7 @@ async function waitForEmptyModelSection(
 function installThreeModels(
   refs: Record<
     string,
-    { backends: number; sessions: number; routes: number }
+    { engineProfiles: number; sessions: number; routes: number }
   > = {},
 ) {
   return installAppMock({
@@ -311,7 +315,7 @@ function installThreeModels(
     LLMModelRefCounts: vi.fn((req: unknown) =>
       Promise.resolve({
         counts: refs[(req as { modelKey?: string }).modelKey ?? ""] ?? {
-          backends: 0,
+          engineProfiles: 0,
           sessions: 0,
           routes: 0,
         },
@@ -524,7 +528,7 @@ describe("LlmProvidersPanel", () => {
     ).not.toBeDisabled();
 
     resolveReferences?.({
-      counts: { backends: 0, sessions: 0, routes: 0 },
+      counts: { engineProfiles: 0, sessions: 0, routes: 0 },
     });
     await waitFor(() => {
       expect(
@@ -591,8 +595,8 @@ describe("LlmProvidersPanel", () => {
         Promise.resolve({
           counts:
             (req as { modelKey?: string }).modelKey === "mk-opus"
-              ? { backends: 1, sessions: 0, routes: 2 }
-              : { backends: 0, sessions: 0, routes: 0 },
+              ? { engineProfiles: 1, sessions: 0, routes: 2 }
+              : { engineProfiles: 0, sessions: 0, routes: 0 },
         }),
       ),
     });
@@ -714,7 +718,7 @@ describe("LlmProvidersPanel", () => {
       ),
       LLMProviderRefCounts: vi.fn(() =>
         Promise.resolve({
-          counts: { backends: 2, sessions: 0, routes: 1 },
+          counts: { engineProfiles: 2, sessions: 0, routes: 1 },
         }),
       ),
     });
@@ -813,8 +817,8 @@ describe("LlmProvidersPanel", () => {
         Promise.resolve({
           counts:
             (req as { modelKey?: string }).modelKey === "mk-opus"
-              ? { backends: 1, sessions: 0, routes: 2 }
-              : { backends: 0, sessions: 0, routes: 0 },
+              ? { engineProfiles: 1, sessions: 0, routes: 2 }
+              : { engineProfiles: 0, sessions: 0, routes: 0 },
         }),
       ),
     });
@@ -903,7 +907,7 @@ describe("LlmProvidersPanel", () => {
       ),
       LLMModelRefCounts: vi.fn(() =>
         Promise.resolve({
-          counts: { backends: 1, sessions: 1, routes: 0 },
+          counts: { engineProfiles: 2, sessions: 3, routes: 4 },
         }),
       ),
     });
@@ -932,6 +936,11 @@ describe("LlmProvidersPanel", () => {
 
     expect(
       within(dialog).getByText(/This model is referenced/i),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Changing the Model ID affects 2 engine profiles, 3 sessions and 4 routes; it takes effect from the next turn.",
+      ),
     ).toBeInTheDocument();
     const confirmBox = within(dialog).getByRole("checkbox", {
       name: /I understand the impact/i,
@@ -976,7 +985,9 @@ describe("LlmProvidersPanel", () => {
         }),
       ),
       LLMModelRefCounts: vi.fn(() =>
-        Promise.resolve({ counts: { backends: 1, sessions: 1, routes: 0 } }),
+        Promise.resolve({
+          counts: { engineProfiles: 1, sessions: 1, routes: 0 },
+        }),
       ),
     });
     const user = userEvent.setup();
@@ -1185,7 +1196,7 @@ describe("LlmProvidersPanel", () => {
       ListLLMModels: vi.fn(() => Promise.resolve({ items: [makeModel()] })),
       LLMProviderRefCounts: vi.fn(() =>
         Promise.resolve({
-          counts: { backends: 2, sessions: 0, routes: 0 },
+          counts: { engineProfiles: 2, sessions: 0, routes: 0 },
         }),
       ),
     });
@@ -1233,8 +1244,8 @@ describe("LlmProvidersPanel", () => {
         Promise.resolve({
           counts:
             referenced && (req as { modelKey?: string }).modelKey === "mk-opus"
-              ? { backends: 1, sessions: 2, routes: 0 }
-              : { backends: 0, sessions: 0, routes: 0 },
+              ? { engineProfiles: 1, sessions: 2, routes: 0 }
+              : { engineProfiles: 0, sessions: 0, routes: 0 },
         }),
       ),
     });
@@ -1516,7 +1527,9 @@ describe("LlmProvidersPanel", () => {
       ),
       ListLLMModels: vi.fn(() => Promise.resolve({ items: [makeModel()] })),
       LLMProviderRefCounts: vi.fn(() =>
-        Promise.resolve({ counts: { backends: 2, sessions: 1, routes: 0 } }),
+        Promise.resolve({
+          counts: { engineProfiles: 2, sessions: 1, routes: 0 },
+        }),
       ),
     });
     render(<LlmProvidersPanel />);
@@ -1783,7 +1796,7 @@ describe("LlmProvidersPanel", () => {
 
   it("Given selected models, When each row is inspected, Then each row annotates whether it can be deleted", async () => {
     installThreeModels({
-      "mk-opus": { backends: 1, sessions: 0, routes: 2 },
+      "mk-opus": { engineProfiles: 1, sessions: 0, routes: 2 },
     });
     const user = userEvent.setup();
     render(<LlmProvidersPanel />);
@@ -1811,7 +1824,7 @@ describe("LlmProvidersPanel", () => {
 
   it("Given selected models including the default one, When batch delete is requested, Then only the default model is protected and referenced models are listed for deletion with their impact", async () => {
     installThreeModels({
-      "mk-opus": { backends: 1, sessions: 0, routes: 2 },
+      "mk-opus": { engineProfiles: 1, sessions: 0, routes: 2 },
     });
     const user = userEvent.setup();
     render(<LlmProvidersPanel />);
@@ -1852,7 +1865,7 @@ describe("LlmProvidersPanel", () => {
 
   it("Given a mixed selection, When batch delete is requested, Then the title and description carry the real counts and the non-transactional caveat is always shown", async () => {
     installThreeModels({
-      "mk-opus": { backends: 1, sessions: 0, routes: 2 },
+      "mk-opus": { engineProfiles: 1, sessions: 0, routes: 2 },
     });
     const user = userEvent.setup();
     render(<LlmProvidersPanel />);
@@ -1925,7 +1938,7 @@ describe("LlmProvidersPanel", () => {
 
   it("Given only the default model is selected, When batch delete is requested, Then the primary button is disabled and explains there is nothing to delete", async () => {
     installThreeModels({
-      "mk-opus": { backends: 1, sessions: 0, routes: 2 },
+      "mk-opus": { engineProfiles: 1, sessions: 0, routes: 2 },
     });
     const user = userEvent.setup();
     render(<LlmProvidersPanel />);
@@ -2073,7 +2086,7 @@ describe("LlmProvidersPanel", () => {
 
   it("Given selected models including the default, When batch disable runs, Then the default model is skipped with an explanation and the flash reports the disabled count", async () => {
     const mocks = installThreeModels({
-      "mk-opus": { backends: 1, sessions: 0, routes: 2 },
+      "mk-opus": { engineProfiles: 1, sessions: 0, routes: 2 },
     });
     const user = userEvent.setup();
     render(<LlmProvidersPanel />);
@@ -2438,8 +2451,8 @@ describe("LlmProvidersPanel", () => {
         Promise.resolve({
           counts:
             referenced && (req as { modelKey?: string }).modelKey === "mk-opus"
-              ? { backends: 1, sessions: 2, routes: 0 }
-              : { backends: 0, sessions: 0, routes: 0 },
+              ? { engineProfiles: 1, sessions: 2, routes: 0 }
+              : { engineProfiles: 0, sessions: 0, routes: 0 },
         }),
       ),
     });
@@ -2488,8 +2501,8 @@ describe("LlmProvidersPanel", () => {
       LLMProviderRefCounts: vi.fn(() =>
         Promise.resolve({
           counts: referenced
-            ? { backends: 2, sessions: 1, routes: 0 }
-            : { backends: 0, sessions: 0, routes: 0 },
+            ? { engineProfiles: 2, sessions: 1, routes: 0 }
+            : { engineProfiles: 0, sessions: 0, routes: 0 },
         }),
       ),
     });

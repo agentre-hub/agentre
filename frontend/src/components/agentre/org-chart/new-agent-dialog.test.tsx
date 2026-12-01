@@ -85,7 +85,7 @@ describe("NewAgentDialog accessibility", () => {
       prompt: [],
     });
     // 新成员不带引擎与技能：它跟随所在部门的成员默认引擎，引擎与技能在成员「执行」栏里设。
-    expect(payload).not.toHaveProperty("agentBackendId");
+    expect(payload).not.toHaveProperty("engineProfileId");
     expect(payload).not.toHaveProperty("skills");
     expect(payload).not.toHaveProperty("avatarIcon");
     expect(payload).not.toHaveProperty("description");

@@ -14,8 +14,8 @@ import type { EngineSettingsBridge } from "../port-bridge";
 import type { BatchDeleteResult } from "./batch-delete-dialog";
 import type { DeleteTarget } from "./delete-dialog";
 import { type Model, type Provider } from ".";
-import type { FlashState } from "../agent-backends-shared";
-import { messageFromError } from "../agent-backends-utils";
+import type { FlashState } from "../engine-profiles-shared";
+import { messageFromError } from "../engine-profiles-utils";
 
 export type ProviderActionsBridge = Pick<
   EngineSettingsBridge,

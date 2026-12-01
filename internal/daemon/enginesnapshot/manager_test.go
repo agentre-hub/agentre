@@ -47,7 +47,7 @@ func testProvider(providerKey string) syncwire.SnapshotProvider {
 	}
 }
 
-func profile(syncID, typ string, cfg syncwire.AgentBackendConfig) syncwire.SnapshotEngineProfile {
+func profile(syncID, typ string, cfg syncwire.EngineProfileConfig) syncwire.SnapshotEngineProfile {
 	return syncwire.SnapshotEngineProfile{SyncID: syncID, EngineProfilePayload: syncwire.EngineProfilePayload{Type: typ, Name: syncID, Config: cfg}}
 }
 
@@ -167,14 +167,14 @@ func TestManager_GivenALocallyAddedProvider_WhenASnapshotIsApplied_ThenItSurvive
 // 引擎配置按 sync_id 寻址,带类型与整份 config;缺席的 sync_id 不是权威空值。
 func TestManager_GivenSnapshotWithEngineProfiles_WhenPulling_ThenResolvesTheWholeProfileBySyncID(t *testing.T) {
 	st := loggedInState(t)
-	cc := profile("eng-cc", "claudecode", syncwire.AgentBackendConfig{
+	cc := profile("eng-cc", "claudecode", syncwire.EngineProfileConfig{
 		Sandbox: "read-only", ModelRoutes: json.RawMessage(`{"OPUS":{"providerKey":"p","modelKey":"m"}}`),
 	})
 	cc.ProviderKey, cc.ModelKey, cc.ReasoningEffort, cc.EnvJSON = "provider-1", "model-1", "high", `{"HTTPS_PROXY":"http://127.0.0.1:7890"}`
 	server := serve(t, func() string {
 		return encodeSnapshot(syncwire.EngineSnapshot{EngineProfiles: []syncwire.SnapshotEngineProfile{
 			cc,
-			profile("eng-acp", "acp", syncwire.AgentBackendConfig{ACPCommand: "npx", ACPArgs: []string{"-y", "@agentclientprotocol/codex-acp"}}),
+			profile("eng-acp", "acp", syncwire.EngineProfileConfig{ACPCommand: "npx", ACPArgs: []string{"-y", "@agentclientprotocol/codex-acp"}}),
 		}})
 	})
 	manager := newManager(st, server)
@@ -204,7 +204,7 @@ func TestManager_GivenProfileWithMutableFields_WhenResolving_ThenReturnsDefensiv
 	st := loggedInState(t)
 	server := serve(t, func() string {
 		return encodeSnapshot(syncwire.EngineSnapshot{EngineProfiles: []syncwire.SnapshotEngineProfile{
-			profile("eng-acp", "acp", syncwire.AgentBackendConfig{
+			profile("eng-acp", "acp", syncwire.EngineProfileConfig{
 				ACPCommand: "npx", ACPArgs: []string{"-y", "acp"},
 				ModelRoutes: json.RawMessage(`{"OPUS":{"providerKey":"p","modelKey":"m"}}`),
 			}),
@@ -295,12 +295,12 @@ func TestManager_GivenProfilesInSnapshot_WhenListingEngines_ThenServiceAndACPEng
 	st := loggedInState(t)
 	server := serve(t, func() string {
 		return encodeSnapshot(syncwire.EngineSnapshot{EngineProfiles: []syncwire.SnapshotEngineProfile{
-			profile("eng-acp", "acp", syncwire.AgentBackendConfig{ACPCommand: "gemini", ACPArgs: []string{"--acp"}}),
-			profile("eng-hermes", "hermes", syncwire.AgentBackendConfig{HermesURL: "http://hermes.local:8642"}),
-			profile("eng-openclaw", "openclaw", syncwire.AgentBackendConfig{OpenClawGatewayURL: "ws://gw.local"}),
-			profile("eng-claude", "claudecode", syncwire.AgentBackendConfig{DefaultModel: "opus"}),
+			profile("eng-acp", "acp", syncwire.EngineProfileConfig{ACPCommand: "gemini", ACPArgs: []string{"--acp"}}),
+			profile("eng-hermes", "hermes", syncwire.EngineProfileConfig{HermesURL: "http://hermes.local:8642"}),
+			profile("eng-openclaw", "openclaw", syncwire.EngineProfileConfig{OpenClawGatewayURL: "ws://gw.local"}),
+			profile("eng-claude", "claudecode", syncwire.EngineProfileConfig{DefaultModel: "opus"}),
 			// 类型说了算:一份 claudecode 配置哪怕带着别的类型的键也不是 ACP。
-			profile("eng-claude-stray", "claudecode", syncwire.AgentBackendConfig{ACPCommand: "stray"}),
+			profile("eng-claude-stray", "claudecode", syncwire.EngineProfileConfig{ACPCommand: "stray"}),
 		}})
 	})
 
@@ -351,8 +351,8 @@ func TestManager_GivenAProfileDeletedFromTheSnapshot_WhenResolvingItForAPinnedSe
 			return encodeSnapshot(syncwire.EngineSnapshot{})
 		}
 		return encodeSnapshot(syncwire.EngineSnapshot{EngineProfiles: []syncwire.SnapshotEngineProfile{
-			profile("eng-readonly", "codex", syncwire.AgentBackendConfig{Sandbox: "read-only"}),
-			profile("eng-acp", "acp", syncwire.AgentBackendConfig{ACPCommand: "npx"}),
+			profile("eng-readonly", "codex", syncwire.EngineProfileConfig{Sandbox: "read-only"}),
+			profile("eng-acp", "acp", syncwire.EngineProfileConfig{ACPCommand: "npx"}),
 		}})
 	})
 	manager := newManager(st, server)
@@ -389,13 +389,13 @@ func TestManager_GivenADeletedProfileComesBack_WhenResolvingForAPinnedSession_Th
 		switch step.Load() {
 		case 0:
 			return encodeSnapshot(syncwire.EngineSnapshot{EngineProfiles: []syncwire.SnapshotEngineProfile{
-				profile("eng-x", "codex", syncwire.AgentBackendConfig{Sandbox: "read-only"}),
+				profile("eng-x", "codex", syncwire.EngineProfileConfig{Sandbox: "read-only"}),
 			}})
 		case 1:
 			return encodeSnapshot(syncwire.EngineSnapshot{})
 		default:
 			return encodeSnapshot(syncwire.EngineSnapshot{EngineProfiles: []syncwire.SnapshotEngineProfile{
-				profile("eng-x", "codex", syncwire.AgentBackendConfig{Sandbox: "workspace-write"}),
+				profile("eng-x", "codex", syncwire.EngineProfileConfig{Sandbox: "workspace-write"}),
 			}})
 		}
 	})
@@ -417,7 +417,7 @@ func TestManager_GivenTheDaemonChangesAccountOrLogsOut_WhenResolving_ThenNeverUs
 	st := loggedInState(t)
 	server := serve(t, func() string {
 		return encodeSnapshot(syncwire.EngineSnapshot{EngineProfiles: []syncwire.SnapshotEngineProfile{
-			profile("eng-x", "codex", syncwire.AgentBackendConfig{Sandbox: "read-only"}),
+			profile("eng-x", "codex", syncwire.EngineProfileConfig{Sandbox: "read-only"}),
 		}})
 	})
 	manager := newManager(st, server)
@@ -463,12 +463,12 @@ func TestManager_GivenANewAccountsSnapshot_ThenThePreviousAccountsProfilesAreGon
 				switch step.Load() {
 				case 0:
 					return encodeSnapshot(syncwire.EngineSnapshot{EngineProfiles: []syncwire.SnapshotEngineProfile{
-						profile("eng-current", "codex", syncwire.AgentBackendConfig{Sandbox: "read-only"}),
-						profile("eng-deleted", "codex", syncwire.AgentBackendConfig{Sandbox: "read-only"}),
+						profile("eng-current", "codex", syncwire.EngineProfileConfig{Sandbox: "read-only"}),
+						profile("eng-deleted", "codex", syncwire.EngineProfileConfig{Sandbox: "read-only"}),
 					}})
 				case 1:
 					return encodeSnapshot(syncwire.EngineSnapshot{EngineProfiles: []syncwire.SnapshotEngineProfile{
-						profile("eng-current", "codex", syncwire.AgentBackendConfig{Sandbox: "read-only"}),
+						profile("eng-current", "codex", syncwire.EngineProfileConfig{Sandbox: "read-only"}),
 					}})
 				default:
 					return encodeSnapshot(syncwire.EngineSnapshot{})
@@ -503,7 +503,7 @@ func TestManager_GivenTheAccountChangesWhileAPullIsInFlight_ThenItsAnswerIsDropp
 		st.Login("account-2", state.AccountCredential{AccessToken: testAccessToken})
 		return encodeSnapshot(syncwire.EngineSnapshot{
 			Providers:      []syncwire.SnapshotProvider{{ProviderKey: "pk-old", Name: "Old account"}},
-			EngineProfiles: []syncwire.SnapshotEngineProfile{profile("eng-old", "codex", syncwire.AgentBackendConfig{})},
+			EngineProfiles: []syncwire.SnapshotEngineProfile{profile("eng-old", "codex", syncwire.EngineProfileConfig{})},
 		})
 	})
 	manager := newManager(st, server)

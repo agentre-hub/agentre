@@ -11,11 +11,7 @@ import { Loader2, RefreshCw, UserRound } from "lucide-react";
 import * as React from "react";
 
 import { useUiTranslation as useTranslation } from "../../i18n";
-import {
-  AgentBackendLogo,
-  LlmModelLogo,
-  LlmProviderLogo,
-} from "../ai-brand-logo";
+import { BackendLogo, LlmModelLogo, LlmProviderLogo } from "../ai-brand-logo";
 import {
   ICON_CONTROL_DROP,
   ICON_CONTROL_TEXT,
@@ -127,10 +123,7 @@ export function ProviderPillTrigger({
     if (tier === "provider") return providerLogo;
     if (tier === "backend" && state.backendType) {
       return (
-        <AgentBackendLogo
-          backendType={state.backendType}
-          className={logoClass}
-        />
+        <BackendLogo backendType={state.backendType} className={logoClass} />
       );
     }
     if (followIcon) return followIcon;

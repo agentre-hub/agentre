@@ -19067,7 +19067,7 @@ type CtlEngine struct {
 	ModelId         int64             `protobuf:"varint,5,opt,name=model_id,json=modelId,proto3" json:"model_id,omitempty"`
 	ReasoningEffort string            `protobuf:"bytes,6,opt,name=reasoning_effort,json=reasoningEffort,proto3" json:"reasoning_effort,omitempty"`
 	Env             map[string]string `protobuf:"bytes,7,rep,name=env,proto3" json:"env,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	// 该运行时类型独占的设置，形如同步契约的 AgentBackendConfig（camelCase 键的 JSON 对象）。
+	// 该运行时类型独占的设置，形如同步契约的 EngineProfileConfig（camelCase 键的 JSON 对象）。
 	// 写入时 update 只替换其中出现的键。
 	ConfigJson string `protobuf:"bytes,8,opt,name=config_json,json=configJson,proto3" json:"config_json,omitempty"`
 	// 只读：引擎配置的同步标识。

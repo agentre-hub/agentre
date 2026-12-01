@@ -181,7 +181,7 @@ func TestRuntime_Run_GivenAccountDispatchNamingAnEngineProfile_WhenExecuting_The
 			asked = append(asked, syncID)
 			return enginesnapshot.Profile{
 				Type: "codex", ProviderKey: "pk", ModelKey: "mk",
-				AgentBackendConfig: syncwire.AgentBackendConfig{Sandbox: "read-only"},
+				EngineProfileConfig: syncwire.EngineProfileConfig{Sandbox: "read-only"},
 			}, syncID == "EN-9"
 		},
 	})

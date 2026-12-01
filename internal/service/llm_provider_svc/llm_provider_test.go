@@ -294,7 +294,7 @@ func TestDeleteProvider(t *testing.T) {
 				ID: 1, ProviderKey: "pk", Status: 1,
 			}, nil)
 			mockRepo.EXPECT().CountProviderReferences(gomock.Any(), "pk").Return(llm_provider_repo.ProviderRefCounts{
-				Backends: 1,
+				EngineProfiles: 1,
 			}, nil)
 			_, err := svc.Delete(ctx, &DeleteProviderRequest{ID: 1})
 			assertCode(t, err, code.LLMProviderReferenced)
@@ -305,7 +305,7 @@ func TestDeleteProvider(t *testing.T) {
 				ID: 1, ProviderKey: "pk", Status: 1,
 			}, nil)
 			mockRepo.EXPECT().CountProviderReferences(gomock.Any(), "pk").Return(llm_provider_repo.ProviderRefCounts{
-				Backends: 1, Sessions: 2, Routes: 3,
+				EngineProfiles: 1, Sessions: 2, Routes: 3,
 			}, nil)
 			mockRepo.EXPECT().DeleteWithModels(gomock.Any(), int64(1)).Return(nil)
 			_, err := svc.Delete(ctx, &DeleteProviderRequest{ID: 1, ConfirmReference: true})
@@ -473,7 +473,7 @@ func TestUpdateModel(t *testing.T) {
 			mockRepo.EXPECT().FindModel(gomock.Any(), int64(1)).Return(&llm_provider_model_entity.LLMProviderModel{
 				ID: 1, ProviderID: 1, ModelKey: "mk1", ModelID: "a", Status: 1,
 			}, nil)
-			mockRepo.EXPECT().CountModelReferences(gomock.Any(), "mk1").Return(llm_provider_repo.ModelRefCounts{Backends: 1}, nil)
+			mockRepo.EXPECT().CountModelReferences(gomock.Any(), "mk1").Return(llm_provider_repo.ModelRefCounts{EngineProfiles: 1}, nil)
 			_, err := svc.UpdateModel(ctx, &UpdateModelRequest{ID: 1, ModelID: "b"})
 			assertCode(t, err, code.LLMProviderModelConfirmRequired)
 		})
@@ -649,7 +649,7 @@ func TestDeleteModel(t *testing.T) {
 				ID: 1, DefaultModelKey: "other", Status: 1,
 			}, nil)
 			mockRepo.EXPECT().CountModelReferences(gomock.Any(), "mk1").Return(llm_provider_repo.ModelRefCounts{
-				Backends: 1, Sessions: 1, Routes: 1,
+				EngineProfiles: 1, Sessions: 1, Routes: 1,
 			}, nil)
 			mockRepo.EXPECT().DeleteModel(gomock.Any(), int64(1)).Return(nil)
 			_, err := svc.DeleteModel(ctx, &DeleteModelRequest{ID: 1, ConfirmReference: true})

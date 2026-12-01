@@ -209,7 +209,7 @@ func (providerSvcResources) ListProviders(ctx context.Context) ([]*agentrewire.C
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, providerDocFrom(p, refs.Counts.Backends))
+		out = append(out, providerDocFrom(p, refs.Counts.EngineProfiles))
 	}
 	return out, nil
 }
@@ -226,7 +226,7 @@ func (providerSvcResources) ListModels(ctx context.Context) ([]*agentrewire.CtlM
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, modelDocFrom(m, refs.Counts.Backends))
+		out = append(out, modelDocFrom(m, refs.Counts.EngineProfiles))
 	}
 	return out, nil
 }
@@ -250,7 +250,7 @@ func listAllModels(ctx context.Context) ([]*llm_provider_svc.ModelItem, error) {
 }
 
 // providerDocFrom：API key 用服务层的掩码，明文从不经过这里。
-func providerDocFrom(p *llm_provider_svc.ProviderItem, backendRefs int64) *agentrewire.CtlProvider {
+func providerDocFrom(p *llm_provider_svc.ProviderItem, engineProfileRefs int64) *agentrewire.CtlProvider {
 	return &agentrewire.CtlProvider{
 		Id:              p.ID,
 		Name:            p.Name,
@@ -260,12 +260,12 @@ func providerDocFrom(p *llm_provider_svc.ProviderItem, backendRefs int64) *agent
 		ApiKey:          p.MaskedAPIKey,
 		ApiKeySet:       p.HasAPIKey,
 		DefaultModelKey: p.DefaultModelKey,
-		BackendRefs:     int32(backendRefs),
+		BackendRefs:     int32(engineProfileRefs),
 		SyncId:          p.ProviderKey,
 	}
 }
 
-func modelDocFrom(m *llm_provider_svc.ModelItem, backendRefs int64) *agentrewire.CtlModel {
+func modelDocFrom(m *llm_provider_svc.ModelItem, engineProfileRefs int64) *agentrewire.CtlModel {
 	return &agentrewire.CtlModel{
 		Id:            m.ID,
 		ProviderId:    m.ProviderID,
@@ -276,7 +276,7 @@ func modelDocFrom(m *llm_provider_svc.ModelItem, backendRefs int64) *agentrewire
 		MaxOutput:     int64(m.MaxOutput),
 		Enabled:       m.Enabled,
 		IsDefault:     m.IsDefault,
-		BackendRefs:   int32(backendRefs),
+		BackendRefs:   int32(engineProfileRefs),
 	}
 }
 
@@ -336,7 +336,7 @@ func engineDocFrom(e *engine_profile_svc.EngineProfileItem, ids keyIndex) (*agen
 	if err != nil {
 		return nil, fmt.Errorf("engine %d: parse env_json: %w", e.ID, err)
 	}
-	cfg := syncwire.AgentBackendConfig{
+	cfg := syncwire.EngineProfileConfig{
 		Sandbox:               e.Sandbox,
 		Approval:              e.Approval,
 		DefaultPermissionMode: e.DefaultPermissionMode,

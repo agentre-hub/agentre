@@ -47,7 +47,7 @@ export function useChatCLIModel({
     [device],
   );
   const directory = useCLIModels({
-    backendId: engineProfileId,
+    engineProfileId,
     enabled,
     listCLIModels,
   });

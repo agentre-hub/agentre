@@ -1,7 +1,7 @@
 // Package llm_provider_model_entity 维护 LLM 供应商下稳定模型（1 → N）的充血实体。
 //
 // 一条 LLMProviderModel = 一个属于某 Provider 的稳定模型：
-//   - ModelKey 永久稳定、不可修改，承担 Backend / Session / Route 的跨实体引用；
+//   - ModelKey 永久稳定、不可修改，承担引擎配置 / Session / Route 的跨实体引用；
 //   - ModelID  是执行时发送给上游的字符串，可编辑（被引用时由 service 先做影响确认）；
 //   - Enabled  独立于 Status（软删除），表示该模型当前是否可被选择 / 执行。
 package llm_provider_model_entity

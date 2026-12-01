@@ -9,7 +9,7 @@ import (
 )
 
 // 十四个**单类型独占**设置落在 config_json 这一列，形状就是同步契约的
-// syncwire.AgentBackendConfig —— 键表只在契约里定义一份，本机的列、同步载荷的
+// syncwire.EngineProfileConfig —— 键表只在契约里定义一份，本机的列、同步载荷的
 // config 对象与 web API 是同一组 camelCase 键。
 //
 // 这些字段与收放它们的四个方法都长在 EngineProfile 上：设置只有这一份，执行视图按值
@@ -34,8 +34,8 @@ const emptyModelRoutes = "{}"
 
 // Config 把 Go 字段上的独占设置收成同步契约的形状。空路由不留键：否则每一行
 // 非 claudecode 后端都平白带一个 {"modelRoutes":{}}。
-func (p *EngineProfile) Config() syncwire.AgentBackendConfig {
-	cfg := syncwire.AgentBackendConfig{
+func (p *EngineProfile) Config() syncwire.EngineProfileConfig {
+	cfg := syncwire.EngineProfileConfig{
 		Sandbox:               p.Sandbox,
 		Approval:              p.Approval,
 		DefaultPermissionMode: p.DefaultPermissionMode,
@@ -57,7 +57,7 @@ func (p *EngineProfile) Config() syncwire.AgentBackendConfig {
 }
 
 // SetConfig 用 cfg **整体替换**全部独占设置：cfg 里缺席的键一律变空，不沿用旧值。
-func (p *EngineProfile) SetConfig(cfg syncwire.AgentBackendConfig) {
+func (p *EngineProfile) SetConfig(cfg syncwire.EngineProfileConfig) {
 	p.ModelRoutes = emptyModelRoutes
 	if len(cfg.ModelRoutes) > 0 {
 		p.ModelRoutes = string(cfg.ModelRoutes)
@@ -105,7 +105,7 @@ func (p *EngineProfile) UnmarshalConfig() error {
 	if p == nil {
 		return nil
 	}
-	var cfg syncwire.AgentBackendConfig
+	var cfg syncwire.EngineProfileConfig
 	if raw := strings.TrimSpace(p.ConfigJSON); raw != "" && raw != emptyModelRoutes {
 		if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
 			return fmt.Errorf("unmarshal agent backend config: %w", err)

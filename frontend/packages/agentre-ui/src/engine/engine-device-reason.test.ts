@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { agentreUiResources } from "../i18n";
-import type { Translate } from "./agent-backends-shared";
+import type { Translate } from "./engine-profiles-shared";
 import { DISPATCH_REASON_CODES } from "./dispatch-vocabulary.gen";
 import { engineDeviceReasonText } from "./engine-device-reason";
 
@@ -13,9 +13,9 @@ const t = fakeT as unknown as Translate;
 
 describe("engineDeviceReasonText", () => {
   it("maps each reason code to its copy with the interpolated values", () => {
-    const base = "agentBackends.profile.reason";
+    const base = "engineProfiles.profile.reason";
     const runtimeLabel = (rt: string) =>
-      `agentBackends.backendType.${rt}.shortLabel`;
+      `engineProfiles.backendType.${rt}.shortLabel`;
     expect(engineDeviceReasonText({ code: "app_not_running" }, t)).toBe(
       `${base}.app_not_running`,
     );
@@ -77,16 +77,18 @@ describe("engineDeviceReasonText", () => {
       { code: "offline", lastSeen: Date.parse("2026-11-20T08:00:00Z") },
       t,
     );
-    expect(seen.startsWith("agentBackends.profile.reason.offline|")).toBe(true);
+    expect(seen.startsWith("engineProfiles.profile.reason.offline|")).toBe(
+      true,
+    );
     expect(seen).toContain('"time"');
     expect(engineDeviceReasonText({ code: "offline" }, t)).toBe(
-      "agentBackends.profile.reason.offlineNever",
+      "engineProfiles.profile.reason.offlineNever",
     );
   });
 
   it("an unknown code falls back to a generic line instead of exposing the raw code", () => {
     expect(engineDeviceReasonText({ code: "something_new" }, t)).toBe(
-      "agentBackends.profile.reason.unknown",
+      "engineProfiles.profile.reason.unknown",
     );
   });
 });
@@ -97,7 +99,7 @@ describe("dispatch reason copy", () => {
   it("every reason code maps to its own copy", () => {
     for (const code of DISPATCH_REASON_CODES) {
       expect(engineDeviceReasonText({ code }, t), code).not.toBe(
-        "agentBackends.profile.reason.unknown",
+        "engineProfiles.profile.reason.unknown",
       );
     }
   });
@@ -105,7 +107,7 @@ describe("dispatch reason copy", () => {
   it.each(["zh-CN", "en"] as const)(
     "%s has exactly one entry per reason code, plus the two fallbacks",
     (language) => {
-      const { reason } = agentreUiResources[language].agentBackends.profile;
+      const { reason } = agentreUiResources[language].engineProfiles.profile;
       expect(Object.keys(reason).sort()).toEqual(
         [...DISPATCH_REASON_CODES, "offlineNever", "unknown"].sort(),
       );
@@ -113,7 +115,7 @@ describe("dispatch reason copy", () => {
   );
 
   it("names the provider in the wording the spec gives", () => {
-    const { reason } = agentreUiResources["zh-CN"].agentBackends.profile;
+    const { reason } = agentreUiResources["zh-CN"].engineProfiles.profile;
     expect(reason.provider_not_found).toBe("找不到供应商 {{provider}}");
     expect(reason.provider_disabled).toBe("{{provider}} 已停用");
     expect(reason.provider_unreachable).toBe("{{provider}} 连不到这台设备");

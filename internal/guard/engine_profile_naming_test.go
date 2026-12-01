@@ -471,3 +471,84 @@ func TestEngineProfileServiceBindingsAndCodesUseOnlyEngineProfileNames(t *testin
 		t.Error(violation)
 	}
 }
+
+// pkg/syncwire 的引擎配置契约只有一个名字：EngineProfileConfig。旧名 AgentBackendConfig
+// 不许以任何形式留下，包括测试函数名与辅助变量名——名字本身就是对这份契约的理解。
+// 桌面包、pkg/wire 与 pkg/syncwire 是三个独立的 Go module，三者都要读到。
+const (
+	legacyEngineProfileConfigName = "AgentBackendConfig"
+	newEngineProfileConfigName    = "EngineProfileConfig"
+)
+
+type engineProfileConfigNamingScan struct {
+	files      int
+	sawNew     bool
+	modules    map[string]bool
+	violations []string
+}
+
+func scanEngineProfileConfigNaming(t *testing.T) *engineProfileConfigNamingScan {
+	t.Helper()
+
+	root := repositoryRoot(t)
+	fset := token.NewFileSet()
+	out := &engineProfileConfigNamingScan{modules: map[string]bool{}}
+
+	err := walkRepositoryGoFiles(root, func(rel string, content []byte) error {
+		if rel == engineProfileNamingGuardFile {
+			return nil
+		}
+		file, err := parser.ParseFile(fset, rel, content, 0)
+		if err != nil {
+			return err
+		}
+		out.files++
+		switch {
+		case strings.HasPrefix(rel, "pkg/syncwire/"):
+			out.modules["pkg/syncwire"] = true
+		case strings.HasPrefix(rel, "pkg/wire/"):
+			out.modules["pkg/wire"] = true
+		default:
+			out.modules["."] = true
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			ident, ok := n.(*ast.Ident)
+			if !ok {
+				return true
+			}
+			if strings.Contains(ident.Name, legacyEngineProfileConfigName) {
+				out.violations = append(out.violations, rel+": 仍用旧名字 "+ident.Name)
+			}
+			if ident.Name == newEngineProfileConfigName {
+				out.sawNew = true
+			}
+			return true
+		})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.files == 0 {
+		t.Fatalf("walked %s but parsed no Go sources; the guard would pass vacuously", root)
+	}
+	for _, module := range []string{".", "pkg/wire", "pkg/syncwire"} {
+		if !out.modules[module] {
+			out.violations = append(out.violations, "没有读到 Go module "+module+" 的源码；守卫没有覆盖全部 module")
+		}
+	}
+	if !out.sawNew {
+		out.violations = append(out.violations, "没有任何 Go 文件声明或使用 "+newEngineProfileConfigName+"；守卫没有看到新名字")
+	}
+	sort.Strings(out.violations)
+	return out
+}
+
+func TestEngineProfileConfigUsesOnlyTheEngineProfileNameInEveryGoModule(t *testing.T) {
+	t.Parallel()
+
+	scan := scanEngineProfileConfigNaming(t)
+	for _, violation := range scan.violations {
+		t.Error(violation)
+	}
+}

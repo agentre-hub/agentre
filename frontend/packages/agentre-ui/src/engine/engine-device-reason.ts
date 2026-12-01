@@ -1,13 +1,13 @@
 // 引擎配置的「各设备上」要说「为什么这台设备跑不了」：原因码来自共享派发函数
 // （pkg/syncwire/dispatch），措辞在这里一处落地，桌面端与控制台都用它。
-import type { Translate } from "./agent-backends-shared";
+import type { Translate } from "./engine-profiles-shared";
 import {
   DISPATCH_REASON_CODES,
   type DispatchReasonCode,
 } from "./dispatch-vocabulary.gen";
 import type { EngineDeviceReasonView } from "./ports";
 
-const KEY = "agentBackends.profile.reason";
+const KEY = "engineProfiles.profile.reason";
 
 function isReasonCode(code: string): code is DispatchReasonCode {
   return (DISPATCH_REASON_CODES as readonly string[]).includes(code);
@@ -42,9 +42,9 @@ export function engineDeviceReasonText(
       // 文案里的运行时名取自类型标签（Claude Code / Codex…），不直接显示内部 id；
       // builtin / openclaw 没有短名，回落到完整类型标签。
       const runtime = reason.runtime
-        ? t(`agentBackends.backendType.${reason.runtime}.shortLabel`, {
+        ? t(`engineProfiles.backendType.${reason.runtime}.shortLabel`, {
             defaultValue: t(
-              `agentBackends.backendType.${reason.runtime}.label`,
+              `engineProfiles.backendType.${reason.runtime}.label`,
             ),
           })
         : "";

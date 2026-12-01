@@ -68,15 +68,15 @@ type BundleReach struct {
 // 类型专属设置整份放在 Config（与同步载荷同一个形状）。AccountDefault 只随包带出供
 // 查看——账号默认是本机的决定，导入不会改它。
 type BundleEngineProfile struct {
-	ExportKey       string                      `json:"exportKey"`
-	Type            string                      `json:"type"`
-	Name            string                      `json:"name"`
-	LLMProviderKey  string                      `json:"llmProviderKey"`
-	LLMModelKey     string                      `json:"llmModelKey"`
-	EnvJSON         string                      `json:"envJSON"`
-	ReasoningEffort string                      `json:"reasoningEffort"`
-	Config          syncwire.AgentBackendConfig `json:"config"`
-	AccountDefault  bool                        `json:"accountDefault,omitempty"`
+	ExportKey       string                       `json:"exportKey"`
+	Type            string                       `json:"type"`
+	Name            string                       `json:"name"`
+	LLMProviderKey  string                       `json:"llmProviderKey"`
+	LLMModelKey     string                       `json:"llmModelKey"`
+	EnvJSON         string                       `json:"envJSON"`
+	ReasoningEffort string                       `json:"reasoningEffort"`
+	Config          syncwire.EngineProfileConfig `json:"config"`
+	AccountDefault  bool                         `json:"accountDefault,omitempty"`
 }
 
 // BundleExecConstraint 成员「在哪跑」约束：Mode 取 any / labels / devices。

@@ -151,7 +151,7 @@ func TestResolveTurn_GivenUnpinnedSession_WhenPlanChoosesRemoteDevice_ThenPinsDe
 	require.NoError(t, err)
 	assert.Equal(t, remoteFP, be.DeviceFingerprint)
 	assert.Equal(t, "opus", be.DefaultModel)
-	assert.Zero(t, be.ID, "引擎配置视图不是 agent_backends 的一行")
+	assert.Zero(t, be.ID, "引擎配置视图不是 engine_profiles 的一行")
 	require.Len(t, m.dispatch.reqs, 1)
 	assert.Equal(t, dispatch_svc.PlanRequest{AgentID: 401, ProjectID: 3, EngineProfileID: 31}, m.dispatch.reqs[0])
 	require.Equal(t, &turnPin{engineProfileID: 31, device: remoteFP}, pin)

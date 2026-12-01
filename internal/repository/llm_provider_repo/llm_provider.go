@@ -19,17 +19,17 @@ import (
 
 //go:generate mockgen -source llm_provider.go -destination mock_llm_provider_repo/mock_llm_provider.go
 
-// RefCounts 引用影响计数(Backend / Session / Route 三路),Provider 与 Model 共用同一形状。
+// RefCounts 引用影响计数(引擎配置 / Session / Route 三路),Provider 与 Model 共用同一形状。
 type RefCounts struct {
-	// Backends 主绑定到该 key 的引擎配置（engine_profiles）数。
-	Backends int64
+	// EngineProfiles 主绑定到该 key 的引擎配置（engine_profiles）数。
+	EngineProfiles int64
 	// Sessions 会话级钉住该 key 的 chat_sessions 数。
 	Sessions int64
 	// Routes 其 config_json.modelRoutes 结构化 target 引用了该 key 的引擎配置数。
 	Routes int64
 }
 
-// ProviderRefCounts 一个 Provider 的引用影响计数(Backend / Session / Route 三路)。
+// ProviderRefCounts 一个 Provider 的引用影响计数(引擎配置 / Session / Route 三路)。
 // 用于「改默认模型」或「删除 Provider」前的引用保护确认。
 type ProviderRefCounts = RefCounts
 
@@ -38,7 +38,7 @@ type ProviderRefCounts = RefCounts
 type ModelRefCounts = RefCounts
 
 // LLMProviderRepo LLM 供应商 + 模型仓储。单一口子覆盖 Provider CRUD、Model
-// CRUD/list/find、原子 create/import/default 变更与 Backend/Session/Route
+// CRUD/list/find、原子 create/import/default 变更与引擎配置 / Session / Route
 // 引用影响计数。ModelKey 不可变；展示读取不暴露明文 API Key（由实体 MaskedAPIKey
 // 承担脱敏边界）。
 type LLMProviderRepo interface {
@@ -583,14 +583,14 @@ func (r *llmProviderRepo) DeleteModel(ctx context.Context, id int64) error {
 		Update("status", consts.DELETE).Error
 }
 
-// CountProviderReferences 统计某 Provider 被 Backend / Session / Route 引用的数量。
+// CountProviderReferences 统计某 Provider 被引擎配置 / Session / Route 引用的数量。
 // Route 引用按结构化 target 中出现的 provider_key 字符串匹配（provider_key 是稳定
 // UUID，LIKE 无歧义）。
 func (r *llmProviderRepo) CountProviderReferences(ctx context.Context, providerKey string) (ProviderRefCounts, error) {
 	return r.countRefs(ctx, "llm_provider_key", "provider_key", providerKey)
 }
 
-// CountModelReferences 统计某 Model（model_key）被 Backend / Session / Route 引用的数量。
+// CountModelReferences 统计某 Model（model_key）被引擎配置 / Session / Route 引用的数量。
 func (r *llmProviderRepo) CountModelReferences(ctx context.Context, modelKey string) (ModelRefCounts, error) {
 	return r.countRefs(ctx, "model_key", "model_key", modelKey)
 }
@@ -600,7 +600,7 @@ func (r *llmProviderRepo) countRefs(ctx context.Context, backendColumn, sessionC
 	var out RefCounts
 	if err := db.Ctx(ctx).Table("engine_profiles").
 		Where(backendColumn+" = ? AND status = ?", key, consts.ACTIVE).
-		Count(&out.Backends).Error; err != nil {
+		Count(&out.EngineProfiles).Error; err != nil {
 		return out, err
 	}
 	if err := db.Ctx(ctx).Table("chat_sessions").

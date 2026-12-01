@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Cpu } from "lucide-react";
 
-import { AgentBackendLogo } from "../engine/ai-brand-logo";
+import { BackendLogo } from "../engine/ai-brand-logo";
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
@@ -80,7 +80,7 @@ export function BoardEnginePill({
         >
           {selected ? (
             <span aria-hidden="true" className="inline-flex shrink-0">
-              <AgentBackendLogo
+              <BackendLogo
                 backendType={selected.type}
                 className="size-3 rounded-sm"
               />
@@ -119,7 +119,7 @@ export function BoardEnginePill({
               className={cn(ROW_CLASS, p.id === value && "bg-button-fill")}
             >
               <span aria-hidden="true" className="inline-flex shrink-0">
-                <AgentBackendLogo
+                <BackendLogo
                   backendType={p.type}
                   className="size-3.5 rounded-sm"
                 />

@@ -86,11 +86,11 @@ type Manager struct {
 	removed map[string]Profile
 }
 
-// Profile 是快照里一份账号级引擎配置:类型、独占设置(整份 syncwire.AgentBackendConfig)
+// Profile 是快照里一份账号级引擎配置:类型、独占设置(整份 syncwire.EngineProfileConfig)
 // 加上它绑定的供应商与固定模型。账号侧的派发(控制台、agrctl)只点名引擎配置,这一轮
 // 跟随配置时要跑的供应商与模型只能从这里来。
 type Profile struct {
-	syncwire.AgentBackendConfig
+	syncwire.EngineProfileConfig
 	Type string
 	Name string
 	// ProviderKey / ModelKey 是配置绑定的供应商与固定模型(皆空 = CLI 自身登录态;
@@ -213,8 +213,8 @@ func (m *Manager) pull(ctx context.Context, arrived uint64) error {
 	for _, p := range snapshot.EngineProfiles {
 		if key := strings.TrimSpace(p.SyncID); key != "" {
 			profiles[key] = Profile{
-				AgentBackendConfig: cloneBackendConfig(p.Config),
-				Type:               strings.TrimSpace(p.Type), Name: p.Name,
+				EngineProfileConfig: cloneEngineProfileConfig(p.Config),
+				Type:                strings.TrimSpace(p.Type), Name: p.Name,
 				ProviderKey: strings.TrimSpace(p.ProviderKey), ModelKey: strings.TrimSpace(p.ModelKey),
 				ReasoningEffort: strings.TrimSpace(p.ReasoningEffort), EnvJSON: strings.TrimSpace(p.EnvJSON),
 			}
@@ -310,7 +310,7 @@ func (m *Manager) ResolveEngineProfile(syncID string) (Profile, bool) {
 	if !ok {
 		return Profile{}, false
 	}
-	p.AgentBackendConfig = cloneBackendConfig(p.AgentBackendConfig)
+	p.EngineProfileConfig = cloneEngineProfileConfig(p.EngineProfileConfig)
 	return p, true
 }
 
@@ -336,7 +336,7 @@ func (m *Manager) ResolvePinnedEngineProfile(syncID string) (Profile, bool) {
 	if !ok {
 		return Profile{}, false
 	}
-	p.AgentBackendConfig = cloneBackendConfig(p.AgentBackendConfig)
+	p.EngineProfileConfig = cloneEngineProfileConfig(p.EngineProfileConfig)
 	return p, true
 }
 
@@ -376,9 +376,9 @@ func (m *Manager) Engines() []devicefacts.Engine {
 	return out
 }
 
-// cloneBackendConfig deep-copies the mutable fields (the argv slice and the
+// cloneEngineProfileConfig deep-copies the mutable fields (the argv slice and the
 // nested model-routes JSON) so a resolved config never aliases the stored one.
-func cloneBackendConfig(cfg syncwire.AgentBackendConfig) syncwire.AgentBackendConfig {
+func cloneEngineProfileConfig(cfg syncwire.EngineProfileConfig) syncwire.EngineProfileConfig {
 	if len(cfg.ACPArgs) > 0 {
 		cfg.ACPArgs = append([]string(nil), cfg.ACPArgs...)
 	}

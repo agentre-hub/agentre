@@ -266,7 +266,7 @@ func applyTurnEngineProfile(be *engine_profile_entity.Backend, eng turnEnginePro
 		return
 	}
 	account := eng.profile
-	be.SetConfig(account.AgentBackendConfig)
+	be.SetConfig(account.EngineProfileConfig)
 	if be.SyncID == "" {
 		be.SyncID = eng.syncID
 	}

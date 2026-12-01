@@ -12,7 +12,7 @@ import (
 // Given 一份 OpenClaw 引擎配置摊成的后端视图（没有后端 ID，同步身份是配置自己的），When 解析
 // 它的 Gateway 连接配置，Then 地址取自视图、token 取自按配置 sync_id 命名的槽位（迁移规则 8
 // 搬过去的那一格）。
-func TestOpenClawRuntimeConfig_ResolvesFromTheBackendView(t *testing.T) {
+func TestOpenClawRuntimeConfig_ResolvesFromTheRuntimeBackend(t *testing.T) {
 	prev := keychain.Default()
 	store := keychain.NewMemory()
 	keychain.SetDefault(store)

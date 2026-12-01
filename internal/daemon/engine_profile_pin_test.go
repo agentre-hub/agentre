@@ -46,7 +46,7 @@ func TestDaemon_SessionsKeepTheEngineProfileTheyStartedWith(t *testing.T) {
 				SyncID: "eng-plan",
 				EngineProfilePayload: syncwire.EngineProfilePayload{
 					Type: "claudecode", Name: "Plan only",
-					Config: syncwire.AgentBackendConfig{DefaultPermissionMode: "plan"},
+					Config: syncwire.EngineProfileConfig{DefaultPermissionMode: "plan"},
 				},
 			}}
 		}

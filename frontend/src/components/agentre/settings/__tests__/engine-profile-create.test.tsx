@@ -8,7 +8,7 @@ import { useSettingsDialogStore } from "@/stores/settings-dialog-store";
 const panelProps = vi.hoisted(() => [] as Array<{ createRequest?: number }>);
 vi.mock("@agentre-hub/agentre-ui", async (importActual) => ({
   ...(await importActual<typeof import("@agentre-hub/agentre-ui")>()),
-  AgentBackendsPanel: (props: { createRequest?: number }) => {
+  EngineProfilesPanel: (props: { createRequest?: number }) => {
     panelProps.push(props);
     return null;
   },
@@ -20,7 +20,7 @@ vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
   EventsOn: () => () => {},
 }));
 
-import { AgentBackendsPanel } from "../../agent-backends";
+import { EngineProfilesPanel } from "../../engine-profiles";
 import {
   openEngineProfileCreate,
   useEngineProfileCreateStore,
@@ -48,17 +48,17 @@ describe("openEngineProfileCreate", () => {
 
   it("Given a pending request, When the Engine Profiles panel mounts, Then it receives one create request and a later remount receives none", () => {
     openEngineProfileCreate();
-    const first = render(<AgentBackendsPanel />);
+    const first = render(<EngineProfilesPanel />);
     expect(lastCreateRequest()).toEqual(expect.any(Number));
     first.unmount();
 
     panelProps.length = 0;
-    render(<AgentBackendsPanel />);
+    render(<EngineProfilesPanel />);
     expect(lastCreateRequest()).toBeUndefined();
   });
 
   it("Given the panel is already showing, When another request arrives, Then the panel receives a new create request value", () => {
-    render(<AgentBackendsPanel />);
+    render(<EngineProfilesPanel />);
     expect(lastCreateRequest()).toBeUndefined();
 
     act(() => openEngineProfileCreate());

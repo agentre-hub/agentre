@@ -365,7 +365,7 @@ type engineWriter struct{ p servicePorts }
 type engineRequest struct {
 	providerKey, modelKey string
 	envJSON               string
-	cfg                   syncwire.AgentBackendConfig
+	cfg                   syncwire.EngineProfileConfig
 	routes                map[string]engine_profile_svc.RouteTarget
 }
 

@@ -2079,7 +2079,7 @@ message CtlEngine {
   int64 model_id = 5;
   string reasoning_effort = 6;
   map<string, string> env = 7;
-  // 该运行时类型独占的设置，形如同步契约的 AgentBackendConfig（camelCase 键的 JSON 对象）。
+  // 该运行时类型独占的设置，形如同步契约的 EngineProfileConfig（camelCase 键的 JSON 对象）。
   // 写入时 update 只替换其中出现的键。
   string config_json = 8;
   // 只读：引擎配置的同步标识。

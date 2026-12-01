@@ -14,7 +14,7 @@ import {
 import { buildOrgIndex } from "./org-index-model";
 import type { OrgAgentModel, OrgDepartmentModel } from "./types";
 
-const EMPTY_FILTERS = { search: "", backendId: 0, reportsToId: 0 };
+const EMPTY_FILTERS = { search: "", engineProfileId: 0, reportsToId: 0 };
 
 /**
  * 这一组用例扮演的是 **agentre-server**：没有 Wails、没有桌面端 store、没有 dnd-kit，

@@ -965,7 +965,7 @@ func TestLLMProviderRepo_CountProviderReferences(t *testing.T) {
 	convey.Convey("CountProviderReferences", t, func() {
 		ctx, mock, repo := setupLLMProviderRepoTest(t)
 
-		convey.Convey("返回 Backend / Session / Route 三路计数", func() {
+		convey.Convey("返回引擎配置 / Session / Route 三路计数", func() {
 			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `engine_profiles` WHERE llm_provider_key = \\? AND status = \\?").
 				WithArgs("uuid-1", consts.ACTIVE).
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(2)))
@@ -978,7 +978,7 @@ func TestLLMProviderRepo_CountProviderReferences(t *testing.T) {
 
 			got, err := repo.CountProviderReferences(ctx, "uuid-1")
 			assert.NoError(t, err)
-			assert.Equal(t, int64(2), got.Backends)
+			assert.Equal(t, int64(2), got.EngineProfiles)
 			assert.Equal(t, int64(5), got.Sessions)
 			assert.Equal(t, int64(1), got.Routes)
 			assert.NoError(t, mock.ExpectationsWereMet())
@@ -1000,7 +1000,7 @@ func TestLLMProviderRepo_CountModelReferences(t *testing.T) {
 	convey.Convey("CountModelReferences", t, func() {
 		ctx, mock, repo := setupLLMProviderRepoTest(t)
 
-		convey.Convey("返回 Backend / Session / Route 三路计数", func() {
+		convey.Convey("返回引擎配置 / Session / Route 三路计数", func() {
 			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `engine_profiles` WHERE model_key = \\? AND status = \\?").
 				WithArgs("mk-1", consts.ACTIVE).
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(1)))
@@ -1013,7 +1013,7 @@ func TestLLMProviderRepo_CountModelReferences(t *testing.T) {
 
 			got, err := repo.CountModelReferences(ctx, "mk-1")
 			assert.NoError(t, err)
-			assert.Equal(t, int64(1), got.Backends)
+			assert.Equal(t, int64(1), got.EngineProfiles)
 			assert.Equal(t, int64(3), got.Sessions)
 			assert.Equal(t, int64(0), got.Routes)
 			assert.NoError(t, mock.ExpectationsWereMet())

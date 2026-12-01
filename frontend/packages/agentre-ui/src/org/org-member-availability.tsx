@@ -147,7 +147,7 @@ function AvailabilityRow({
     ? source
     : device.reason
       ? engineDeviceReasonText(device.reason, t)
-      : t("agentBackends.profile.reason.unknown");
+      : t("engineProfiles.profile.reason.unknown");
   const body = (
     <>
       <Icon className="size-3.5 shrink-0" aria-hidden="true" />

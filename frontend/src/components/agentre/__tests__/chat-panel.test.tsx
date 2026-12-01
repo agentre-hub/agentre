@@ -1490,7 +1490,7 @@ describe("ChatPanel · local command scope and execution", () => {
           {
             id: 7,
             name: "Remote Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             deviceID: "7",
           } as never
@@ -1534,7 +1534,7 @@ describe("ChatPanel · local command scope and execution", () => {
           {
             id: 8,
             name: "Local Eng",
-            agentBackendId: 2,
+            engineProfileId: 2,
             backendType: "codex",
             deviceID: "",
           } as never
@@ -2602,7 +2602,7 @@ describe("ChatPanel · local command scope and execution", () => {
           {
             id: 7,
             name: "Remote Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             deviceID: "7",
           } as never
@@ -3525,7 +3525,7 @@ describe("ChatPanel · Claude 配额只跟随 Claude 账号登录", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             llmProviderKey: "",
             ...agent,
@@ -3703,7 +3703,7 @@ describe("ChatPanel · Claude 配额只跟随 Claude 账号登录", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             llmProviderKey: "",
           } as never
@@ -3844,7 +3844,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             defaultPermissionMode: "plan",
           } as never
@@ -3894,7 +3894,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             llmProviderKey: "",
           } as never
@@ -3953,7 +3953,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             llmProviderKey: "",
           } as never
@@ -4091,7 +4091,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             llmProviderKey: "",
           } as never
@@ -4164,7 +4164,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             llmProviderKey: "acme-anthropic",
           } as never
@@ -4190,7 +4190,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
           {
             id: 8,
             name: "Claw",
-            agentBackendId: 2,
+            engineProfileId: 2,
             backendType: "openclaw",
             llmProviderKey: "",
           } as never
@@ -4334,7 +4334,7 @@ describe("ChatPanel · 新对话空白态文案", () => {
   const newSessionAgent = {
     id: 7,
     name: "Eng",
-    agentBackendId: 1,
+    engineProfileId: 1,
     backendType: "claudecode",
   } as never;
 
@@ -4691,7 +4691,7 @@ describe("ChatPanel · Codex collaboration mode", () => {
           {
             id: 7,
             name: "Codex",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "codex",
             defaultPermissionMode: "default",
           } as never
@@ -4843,7 +4843,7 @@ describe("ChatPanel · Codex collaboration mode", () => {
           {
             id: 7,
             name: "Codex",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "codex",
             defaultPermissionMode: "default",
           } as never
@@ -4918,7 +4918,7 @@ describe("ChatPanel · Codex collaboration mode", () => {
           {
             id: 7,
             name: "Codex",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "codex",
             defaultPermissionMode: "default",
           } as never
@@ -4987,7 +4987,7 @@ describe("ChatPanel · doSend error surfacing", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             defaultPermissionMode: "default",
           } as never
@@ -6341,7 +6341,7 @@ describe("ChatPanel · 远端 ModelTarget Picker（ProviderPill 不按设备目�
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             llmProviderKey: "primary-provider",
           } as never
@@ -6379,7 +6379,7 @@ describe("ChatPanel · 远端 ModelTarget Picker（ProviderPill 不按设备目�
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             deviceID: "sha256:target-a",
           } as never
@@ -6868,7 +6868,7 @@ describe("ChatPanel · 头部在四态都在位且恒高", () => {
   const newSessionAgent = {
     id: 7,
     name: "Eng",
-    agentBackendId: 1,
+    engineProfileId: 1,
     backendType: "claudecode",
   } as never;
 
@@ -7337,7 +7337,7 @@ describe("ChatPanel · 会话级思考力度控件（trailing 侧，决策 6/9�
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "codex",
             llmProviderKey: "",
           } as never
@@ -7387,7 +7387,7 @@ describe("ChatPanel · 会话级思考力度控件（trailing 侧，决策 6/9�
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "codex",
             llmProviderKey: "",
           } as never
@@ -7598,7 +7598,7 @@ describe("ChatPanel · 工具窗渲染在聊天内容页之外", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
           } as never
         }
@@ -7846,7 +7846,7 @@ describe("ChatPanel · 新会话的设备与引擎配置", () => {
   const AGENT = {
     id: 7,
     name: "Eng",
-    agentBackendId: 1,
+    engineProfileId: 1,
     backendType: "claudecode",
     llmProviderKey: "",
   };
@@ -8121,7 +8121,7 @@ describe("新建会话种子（看板「开始会话」）", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             llmProviderKey: "",
           } as never

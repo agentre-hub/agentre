@@ -18,7 +18,7 @@ type configField struct {
 }
 
 // engineType 是 help 与 --config 校验共用的运行时类型契约。键名与同步契约
-// syncwire.AgentBackendConfig 的 JSON 键一致。
+// syncwire.EngineProfileConfig 的 JSON 键一致。
 type engineType struct {
 	name    string
 	summary string

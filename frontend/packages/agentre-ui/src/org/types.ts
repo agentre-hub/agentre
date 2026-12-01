@@ -22,7 +22,7 @@ export type OrgAgentModel = {
   departmentId?: number;
   parentAgentId?: number;
   parentAgentName?: string;
-  agentBackendId?: number;
+  engineProfileId?: number;
   sortOrder?: number;
   /**
    * 成员生效的引擎配置（跟随部门 / 账号默认时同样给名字）；`null` / 不给 = 解析不到任何

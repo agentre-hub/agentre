@@ -136,12 +136,6 @@ describe("status-* 颜色类守卫", () => {
     ]);
   });
 
-  // 既有违例:provider-sync.tsx 的 bg-status-error-bg 同样没有对应 token(不在本任务
-  // 的改动范围内)。收敛后从这里删掉;新增违例不得往这里加。
-  const KNOWN_OFFENDERS = new Set([
-    "packages/agentre-ui/src/engine/backend-editor/provider-sync.tsx: status-error-bg",
-  ]);
-
   it("源码里没有引用未定义的 status-* 颜色类", () => {
     const roots = [
       path.resolve(__dirname, ".."),
@@ -153,8 +147,7 @@ describe("status-* 颜色类守卫", () => {
         undefinedStatusClasses(fs.readFileSync(file, "utf8"), defined).map(
           (name) => `${path.relative(process.cwd(), file)}: ${name}`,
         ),
-      )
-      .filter((entry) => !KNOWN_OFFENDERS.has(entry));
+      );
     expect(offenders).toEqual([]);
   });
 });

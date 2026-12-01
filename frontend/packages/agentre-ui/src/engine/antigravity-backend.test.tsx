@@ -3,20 +3,23 @@ import { describe, expect, it, vi } from "vitest";
 
 import { agentreUiResources } from "../i18n";
 
-import { BackendRow } from "./agent-backends-list";
+import { EngineProfileRow } from "./engine-profiles-list";
 import {
   isCLIPathBackend,
   reservedEnvKeysFor,
-  type Backend,
+  type EngineProfile,
   type Provider,
   type Translate,
-} from "./agent-backends-shared";
-import { BackendTypePicker } from "./agent-backends-badges";
-import { ModelBindingSection } from "./agent-backends-fields";
+} from "./engine-profiles-shared";
+import { BackendTypePicker } from "./engine-profiles-badges";
+import { ModelBindingSection } from "./engine-profiles-fields";
 import { LlmProviderLogo } from "./ai-brand-logo";
-import { buildBackendDraft, matchingProviders } from "./backend-editor/draft";
-import { computeSaveValidation } from "./backend-editor/save-validation";
-import { useCliProbes } from "./backend-editor/use-cli-probes";
+import {
+  buildEngineProfileDraft,
+  matchingProviders,
+} from "./engine-profile-editor/draft";
+import { computeSaveValidation } from "./engine-profile-editor/save-validation";
+import { useCliProbes } from "./engine-profile-editor/use-cli-probes";
 import {
   endpointFor,
   providerTypeMeta,
@@ -146,10 +149,10 @@ describe("antigravity backend editor", () => {
     "has %s copy named Antigravity",
     (locale) => {
       expect(
-        lookup(locale, "agentBackends.backendType.antigravity.label"),
+        lookup(locale, "engineProfiles.backendType.antigravity.label"),
       ).toBe("Antigravity");
       expect(
-        lookup(locale, "agentBackends.backendType.antigravity.shortLabel"),
+        lookup(locale, "engineProfiles.backendType.antigravity.shortLabel"),
       ).toBe("Antigravity");
     },
   );
@@ -205,13 +208,13 @@ describe("antigravity backend editor", () => {
   }
 
   it("cannot be saved without a provider", () => {
-    expect(validate("")).toBe("agentBackends.summary.reasons.bindingRequired");
+    expect(validate("")).toBe("engineProfiles.summary.reasons.bindingRequired");
     expect(validate("g-1")).toBeNull();
   });
 
   it("blocks saving while a reserved env key is present", () => {
     expect(validate("g-1", ["GEMINI_API_KEY"])).toBe(
-      "agentBackends.env.reservedDisabled",
+      "engineProfiles.env.reservedDisabled",
     );
   });
 
@@ -219,7 +222,7 @@ describe("antigravity backend editor", () => {
     const antigravity = reservedEnvKeysFor("antigravity");
     expect(antigravity.has("GEMINI_API_KEY")).toBe(true);
     expect(antigravity.has("GOOGLE_GEMINI_BASE_URL")).toBe(true);
-    // 公共保留键对它同样生效（agent_backend.go 对所有类型统一校验）。
+    // 公共保留键对它同样生效（engine_profile_entity/engine_profile.go 对所有类型统一校验）。
     expect(antigravity.has("ANTHROPIC_BASE_URL")).toBe(true);
     for (const other of ["claudecode", "codex", "piagent", "hermes"] as const) {
       const keys = reservedEnvKeysFor(other);
@@ -230,7 +233,7 @@ describe("antigravity backend editor", () => {
   });
 
   it("drafts only the channels agy has: env and the provider binding", () => {
-    const draft = buildBackendDraft({
+    const draft = buildEngineProfileDraft({
       type: "antigravity",
       name: "Antigravity",
       llmProviderKey: "g-1",
@@ -272,7 +275,7 @@ describe("antigravity backend row", () => {
   // 它没有 CLI 自身登录这条退路：没绑供应商就是失效，不能读成「走 CLI 登录」。
   it("reads an unbound antigravity backend as invalid, not as CLI login", () => {
     render(
-      <BackendRow
+      <EngineProfileRow
         backend={
           {
             id: 1,
@@ -281,7 +284,7 @@ describe("antigravity backend row", () => {
             llmProviderKey: "",
             llmProviderActive: false,
             agentCount: 0,
-          } as unknown as Backend
+          } as unknown as EngineProfile
         }
         testing={false}
         testDisabled={false}

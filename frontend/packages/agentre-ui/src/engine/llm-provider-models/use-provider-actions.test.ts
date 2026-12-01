@@ -7,7 +7,7 @@ import {
   removeClipboard,
   restoreClipboardEnv,
 } from "../../lib/__testing__/clipboard";
-import type { FlashState } from "../agent-backends-shared";
+import type { FlashState } from "../engine-profiles-shared";
 import type { Provider } from ".";
 import { useProviderActions } from "./use-provider-actions";
 

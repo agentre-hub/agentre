@@ -62,7 +62,7 @@ export const Info = vi.fn(() =>
   }),
 );
 
-// LLM provider bindings — used by llm-providers.tsx and agent-backends.tsx.
+// LLM provider bindings — used by llm-providers.tsx and engine-profiles.tsx.
 // Tests override these via window.go.app.App.* or vi.mock at test level.
 export const ListLLMProviders = windowBackedMock("ListLLMProviders", () =>
   Promise.resolve({ items: [] }),
@@ -482,7 +482,7 @@ const emptyIssue = {
   stage: "todo",
   labels: [],
   assigneeAgentID: 0,
-  agentBackendID: 0,
+  engineProfileId: 0,
   llmProviderKey: "",
   llmModelKey: "",
 };

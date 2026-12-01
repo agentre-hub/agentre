@@ -6,7 +6,7 @@ import { Lock } from "lucide-react";
 
 import { useUiTranslation as useTranslation } from "../../i18n";
 import { cn } from "../../lib/utils";
-import { AgentBackendLogo } from "../ai-brand-logo";
+import { BackendLogo } from "../ai-brand-logo";
 
 import type { PickerEngineSection } from "./types";
 
@@ -32,7 +32,7 @@ export function EngineProfileSection({
           {selected ? (
             <>
               <span aria-hidden="true" className="inline-flex">
-                <AgentBackendLogo
+                <BackendLogo
                   backendType={selected.runtime}
                   className="size-3.5 rounded-sm"
                 />
@@ -64,7 +64,7 @@ export function EngineProfileSection({
                 )}
               >
                 <span aria-hidden="true" className="inline-flex">
-                  <AgentBackendLogo
+                  <BackendLogo
                     backendType={o.runtime}
                     className="size-3.5 rounded-sm"
                   />

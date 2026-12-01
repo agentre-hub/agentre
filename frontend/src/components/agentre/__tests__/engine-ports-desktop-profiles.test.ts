@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   listProviders: vi.fn(),
   getReach: vi.fn(),
   setReach: vi.fn(),
-  testBackend: vi.fn(),
+  testEngineProfile: vi.fn(),
   cancelTest: vi.fn(),
   listAvailability: vi.fn(),
   listProfileCLIModels: vi.fn(),
@@ -37,7 +37,7 @@ vi.mock("../../../../wailsjs/go/app/App", () => ({
   ListLLMProviders: mocks.listProviders,
   GetLLMProviderReach: mocks.getReach,
   SetLLMProviderReach: mocks.setReach,
-  TestEngineProfile: mocks.testBackend,
+  TestEngineProfile: mocks.testEngineProfile,
   CancelTestEngineProfile: mocks.cancelTest,
   ListEngineProfileAvailability: mocks.listAvailability,
   ListEngineProfileCLIModels: mocks.listProfileCLIModels,
@@ -68,12 +68,12 @@ beforeEach(() => {
 });
 
 describe("desktop 引擎配置端口", () => {
-  it("listBackends 读引擎配置，带账号默认与引用数，行上没有设备", async () => {
+  it("listEngineProfiles 读引擎配置，带账号默认与引用数，行上没有设备", async () => {
     mocks.listEngineProfiles.mockResolvedValue({
       items: [profileItem(), profileItem({ id: 5, isAccountDefault: false })],
     });
 
-    const rows = await createDesktopEngineSettingsPorts().listBackends();
+    const rows = await createDesktopEngineSettingsPorts().listEngineProfiles();
 
     expect(
       rows.map((row) => [row.id, row.isAccountDefault, row.agentCount]),
@@ -93,7 +93,7 @@ describe("desktop 引擎配置端口", () => {
     mocks.deleteEngineProfile.mockResolvedValue({ references: {} });
     const ports = createDesktopEngineSettingsPorts();
 
-    await ports.createBackend({
+    await ports.createEngineProfile({
       type: "claudecode",
       name: "Claude Code",
       deviceId: "sha256:dev",
@@ -104,7 +104,7 @@ describe("desktop 引擎配置端口", () => {
     expect(created).not.toHaveProperty("deviceId");
     expect(created).not.toHaveProperty("cliPath");
 
-    await ports.updateBackend(4, {
+    await ports.updateEngineProfile(4, {
       type: "claudecode",
       name: "x",
       deviceId: "d",
@@ -114,7 +114,7 @@ describe("desktop 引擎配置端口", () => {
     expect(updated.name).toBe("x");
     expect(updated).not.toHaveProperty("deviceId");
 
-    await ports.deleteBackend(4);
+    await ports.deleteEngineProfile(4);
     expect(mocks.deleteEngineProfile.mock.calls[0][0]).toMatchObject({ id: 4 });
   });
 
@@ -159,7 +159,7 @@ describe("desktop 引擎配置端口", () => {
     expect(mocks.setAccountDefault.mock.calls[0][0]).toMatchObject({ id: 5 });
   });
 
-  it("testBackend 一律按草稿测（引擎配置 id 不是旧后端 id）；行内测试先读出这份配置当草稿", async () => {
+  it("testEngineProfile 一律按草稿测（引擎配置 id 不是旧后端 id）；行内测试先读出这份配置当草稿", async () => {
     mocks.getEngineProfile.mockResolvedValue({
       item: profileItem({
         type: "codex",
@@ -167,20 +167,20 @@ describe("desktop 引擎配置端口", () => {
         llmModelKey: "m",
       }),
     });
-    mocks.testBackend.mockResolvedValue({
+    mocks.testEngineProfile.mockResolvedValue({
       ok: true,
       message: "ok",
       latencyMs: 12,
     });
     const ports = createDesktopEngineSettingsPorts();
 
-    await ports.testBackend!({
+    await ports.testEngineProfile!({
       id: 4,
       useDraft: false,
       type: "",
       name: "",
     } as never);
-    const rowCall = mocks.testBackend.mock.calls[0][0];
+    const rowCall = mocks.testEngineProfile.mock.calls[0][0];
     expect(rowCall).toMatchObject({
       type: "codex",
       llmProviderKey: "p",
@@ -190,13 +190,13 @@ describe("desktop 引擎配置端口", () => {
     expect(rowCall.id).toBeUndefined();
     expect(rowCall.useDraft).toBeUndefined();
 
-    await ports.testBackend!({
+    await ports.testEngineProfile!({
       id: 4,
       useDraft: true,
       type: "codex",
       name: "n",
     } as never);
-    const draftCall = mocks.testBackend.mock.calls[1][0];
+    const draftCall = mocks.testEngineProfile.mock.calls[1][0];
     expect(draftCall).toMatchObject({ type: "codex" });
     expect(draftCall.id).toBeUndefined();
     expect(draftCall.useDraft).toBeUndefined();
@@ -207,21 +207,21 @@ describe("desktop 引擎配置端口", () => {
     mocks.getEngineProfile.mockResolvedValue({
       item: profileItem({ type: "codex" }),
     });
-    mocks.testBackend.mockResolvedValue({ ok: true, message: "ok" });
+    mocks.testEngineProfile.mockResolvedValue({ ok: true, message: "ok" });
     mocks.cancelTest.mockResolvedValue({ cancelled: true });
     const ports = createDesktopEngineSettingsPorts();
 
-    await ports.testBackend!({
+    await ports.testEngineProfile!({
       id: 4,
       useDraft: false,
       type: "",
       name: "",
       requestId: "req-row",
     } as never);
-    await ports.cancelBackendTest!("req-row");
+    await ports.cancelEngineProfileTest!("req-row");
 
     // 行内测试把配置读出来当草稿时，面板生成的 requestId 也要带上：取消按它找在跑的探测。
-    expect(mocks.testBackend.mock.calls[0][0].requestId).toBe("req-row");
+    expect(mocks.testEngineProfile.mock.calls[0][0].requestId).toBe("req-row");
     expect(mocks.cancelTest.mock.calls[0][0]).toMatchObject({
       requestId: "req-row",
     });
@@ -330,7 +330,7 @@ describe("desktop 引擎配置 CLI 自带模型目录端口", () => {
 
     const catalog = await createDesktopEngineSettingsPorts().engineProfiles!
       .listCLIModels!({
-      backendId: 4,
+      engineProfileId: 4,
       refresh: true,
     });
 
@@ -366,7 +366,7 @@ describe("desktop 引擎配置 OpenClaw token 端口", () => {
     });
     const ports = createDesktopEngineSettingsPorts();
 
-    const created = await ports.createOpenClawBackend!(
+    const created = await ports.createOpenClawEngineProfile!(
       { type: "openclaw", name: "GW", deviceId: "d" },
       "tok-1",
     );
@@ -377,7 +377,7 @@ describe("desktop 引擎配置 OpenClaw token 端口", () => {
     expect(createToken).toBe("tok-1");
     expect(created.hasToken).toBe(true);
 
-    await ports.updateOpenClawBackend!(
+    await ports.updateOpenClawEngineProfile!(
       4,
       { type: "openclaw", name: "GW" },
       "",
@@ -390,11 +390,11 @@ describe("desktop 引擎配置 OpenClaw token 端口", () => {
     expect(clear).toBe(true);
   });
 
-  it("testOpenClawBackend 单独带上配置 id（让留空的 token 用本机存着的那一份），未保存的草稿 id 为 0；草稿本身不带 id", async () => {
+  it("testOpenClawEngineProfile 单独带上配置 id（让留空的 token 用本机存着的那一份），未保存的草稿 id 为 0；草稿本身不带 id", async () => {
     mocks.testOpenClawProfile.mockResolvedValue({ ok: true });
     const ports = createDesktopEngineSettingsPorts();
 
-    await ports.testOpenClawBackend!(
+    await ports.testOpenClawEngineProfile!(
       { id: 4, type: "openclaw", name: "GW" } as never,
       "",
     );
@@ -405,7 +405,7 @@ describe("desktop 引擎配置 OpenClaw token 端口", () => {
     expect(draft.useDraft).toBeUndefined();
     expect(token).toBe("");
 
-    await ports.testOpenClawBackend!(
+    await ports.testOpenClawEngineProfile!(
       { type: "openclaw", name: "GW" } as never,
       "tok",
     );

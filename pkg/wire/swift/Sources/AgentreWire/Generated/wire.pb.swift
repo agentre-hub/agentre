@@ -6855,7 +6855,7 @@ public nonisolated struct Agentre_Wire_CtlEngine: Sendable {
 
   public var env: Dictionary<String,String> = [:]
 
-  /// 该运行时类型独占的设置，形如同步契约的 AgentBackendConfig（camelCase 键的 JSON 对象）。
+  /// 该运行时类型独占的设置，形如同步契约的 EngineProfileConfig（camelCase 键的 JSON 对象）。
   /// 写入时 update 只替换其中出现的键。
   public var configJson: String = String()
 

@@ -28,7 +28,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
 import {
   requiresAgentreProvider,
   type BackendType,
-} from "../agent-backends-shared";
+} from "../engine-profiles-shared";
 import { resolveTargetLabel } from "./options";
 import type { CliModelPickerState } from "./cli-models";
 import { CliModelRow } from "./option-row";

@@ -133,11 +133,11 @@ function useDialogWrite() {
 }
 
 export type RemoteDevicesPanelProps = {
-  onOpenAgentBackends?: () => void;
+  onOpenEngineProfiles?: () => void;
 };
 
 export function RemoteDevicesPanel({
-  onOpenAgentBackends = () => {},
+  onOpenEngineProfiles = () => {},
 }: RemoteDevicesPanelProps) {
   const { t } = useTranslation();
   const {
@@ -394,7 +394,7 @@ export function RemoteDevicesPanel({
           </AlertTitle>
           <AlertDescription className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
             <span>{t("remoteDevices.onboarding.complete.description")}</span>
-            <Button type="button" size="sm" onClick={onOpenAgentBackends}>
+            <Button type="button" size="sm" onClick={onOpenEngineProfiles}>
               {t("remoteDevices.onboarding.complete.action")}
               <ArrowRight data-icon="inline-end" aria-hidden="true" />
             </Button>

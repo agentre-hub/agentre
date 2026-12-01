@@ -7,7 +7,7 @@
       "confirmHint": "确定将「{{model}}」设为「{{provider}}」的默认模型吗？",
       "impactTitle": "动态影响",
       "impactDetail": "此改动会动态影响 {{refs}}，它们将在下一轮解析新的默认模型。",
-      "refBackends": "份引擎配置",
+      "refEngineProfiles": "份引擎配置",
       "refSessions": "个会话",
       "refRoutes": "个路由",
       "noRefs": "没有已保存的引用",
@@ -18,7 +18,7 @@
       "addFirst": "新增第一个供应商",
       "chain": "LLM 供应商 → 引擎配置 → Agent 对话",
       "description": "先添加一个供应商（Anthropic、OpenAI 或兼容端点），并选择默认模型即可使用。",
-      "goToBackend": "去引擎配置",
+      "goToEngineProfiles": "去引擎配置",
       "title": "还没有配置任何 LLM 供应商"
     },
     "fields": {
@@ -163,9 +163,9 @@
       "more": "更多",
       "metaDefaultModel": "默认模型",
       "metaReferenced": "被引用",
-      "refBackends": "{{count}} 份引擎配置",
-      "refBackends_one": "{{count}} 份引擎配置",
-      "refBackends_other": "{{count}} 份引擎配置",
+      "refEngineProfiles": "{{count}} 份引擎配置",
+      "refEngineProfiles_one": "{{count}} 份引擎配置",
+      "refEngineProfiles_other": "{{count}} 份引擎配置",
       "refSessions": "{{count}} 个会话",
       "refSessions_one": "{{count}} 个会话",
       "refSessions_other": "{{count}} 个会话",
@@ -238,7 +238,7 @@
       "modelConfirmButton": "删除模型",
       "disableInstead": "改为停用",
       "disableInsteadHint": "停用会保留全部引用，之后随时可以恢复。",
-      "refBackends": "份引擎配置",
+      "refEngineProfiles": "份引擎配置",
       "refSessions": "个会话",
       "refRoutes": "条路由",
       "noRefs": "无引用"
@@ -271,7 +271,7 @@
       "contextWindow": "上下文窗口",
       "maxOutput": "最大输出 Token",
       "referenceImpactTitle": "该模型正被引用",
-      "referenceImpactDescription": "修改 Model ID 会影响 {{backends}} 份引擎配置、{{sessions}} 个会话和 {{routes}} 条路由；从下一轮生效。",
+      "referenceImpactDescription": "修改 Model ID 会影响 {{engineProfiles}} 份引擎配置、{{sessions}} 个会话和 {{routes}} 条路由；从下一轮生效。",
       "confirmLabel": "我了解影响，确认修改"
     },
     "discover": {
@@ -399,7 +399,7 @@
       "locked": "第一轮发出后不能再换"
     }
   },
-  "agentBackends": {
+  "engineProfiles": {
     "actions": {
       "cancelTest": "取消测试",
       "cancelTestNamed": "取消测试 {{name}}",

@@ -90,7 +90,7 @@ const agent = (over: Partial<OrgAgent>): OrgAgent =>
     departmentName: "工程部",
     parentAgentId: 0,
     parentAgentName: "",
-    agentBackendId: 5,
+    engineProfileId: 5,
     sortOrder: 1,
     prompt: [],
     skills: [],

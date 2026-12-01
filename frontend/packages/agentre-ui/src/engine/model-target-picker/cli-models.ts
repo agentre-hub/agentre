@@ -23,7 +23,7 @@ export type CliModelCatalog = {
 
 // 宿主负责 Wails / HTTP / 设备路由，Picker 不接触传输。
 export type ListCliModels = (request: {
-  backendId: EngineID;
+  engineProfileId: EngineID;
   refresh: boolean;
 }) => Promise<CliModelCatalog>;
 

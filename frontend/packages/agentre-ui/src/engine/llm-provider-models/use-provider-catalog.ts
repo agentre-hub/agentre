@@ -6,10 +6,10 @@ import { useUiTranslation as useTranslation } from "../../i18n";
 
 import { llm_provider_svc } from "../port-bridge";
 import type { EngineSettingsBridge } from "../port-bridge";
-import type { FlashState } from "../agent-backends-shared";
+import type { FlashState } from "../engine-profiles-shared";
 
 import { type Model, type Provider, type ReferenceCounts } from ".";
-import { messageFromError } from "../agent-backends-utils";
+import { messageFromError } from "../engine-profiles-utils";
 import { useTouch } from "../../ui/touch";
 
 export type ProviderCatalogBridge = Pick<
@@ -200,12 +200,12 @@ export function useProviderCatalog(args: {
         );
         if (!cancelled) {
           setProviderRefCounts(
-            resp.counts ?? { backends: 0, sessions: 0, routes: 0 },
+            resp.counts ?? { engineProfiles: 0, sessions: 0, routes: 0 },
           );
         }
       } catch {
         if (!cancelled) {
-          setProviderRefCounts({ backends: 0, sessions: 0, routes: 0 });
+          setProviderRefCounts({ engineProfiles: 0, sessions: 0, routes: 0 });
         }
       }
     })();
@@ -230,7 +230,7 @@ export function useProviderCatalog(args: {
             );
             return [
               key,
-              resp.counts ?? { backends: 0, sessions: 0, routes: 0 },
+              resp.counts ?? { engineProfiles: 0, sessions: 0, routes: 0 },
             ];
           } catch {
             return null;

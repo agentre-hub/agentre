@@ -14,11 +14,11 @@ vi.mock("sonner", () => sonnerMocks);
 
 import {
   AGENTRE_UI_NAMESPACE,
-  AgentBackendsPanel,
+  EngineProfilesPanel,
   agentreUiResources,
   LlmProvidersPanel,
   type BackendType,
-  type BackendView,
+  type EngineProfileView,
   type EngineSettingsPorts,
 } from "../index";
 
@@ -49,7 +49,7 @@ function createPorts(
     updateModel: vi.fn(),
     deleteModel: vi.fn(),
     setDefaultModel: vi.fn(),
-    listBackends: vi.fn().mockResolvedValue([
+    listEngineProfiles: vi.fn().mockResolvedValue([
       {
         id: "backend-1",
         syncId: "backend-1",
@@ -59,9 +59,9 @@ function createPorts(
         llmModelKey: "model-1",
       },
     ]),
-    createBackend: vi.fn(),
-    updateBackend: vi.fn(),
-    deleteBackend: vi.fn(),
+    createEngineProfile: vi.fn(),
+    updateEngineProfile: vi.fn(),
+    deleteEngineProfile: vi.fn(),
     engineProfiles: {
       references: vi.fn().mockResolvedValue({ agents: [], departments: [] }),
       setAccountDefault: vi.fn(),
@@ -71,7 +71,7 @@ function createPorts(
   };
 }
 
-function backendRow(overrides: Partial<BackendView>): BackendView {
+function backendRow(overrides: Partial<EngineProfileView>): EngineProfileView {
   return {
     id: 1,
     syncId: "backend-1",
@@ -82,7 +82,7 @@ function backendRow(overrides: Partial<BackendView>): BackendView {
     llmProviderActive: true,
     agentCount: 0,
     ...overrides,
-  } as BackendView;
+  } as EngineProfileView;
 }
 
 function renderWithTranslations(node: React.ReactNode) {
@@ -98,7 +98,7 @@ function renderWithTranslations(node: React.ReactNode) {
 
 function renderPanel(ports: EngineSettingsPorts) {
   return renderWithTranslations(
-    <AgentBackendsPanel
+    <EngineProfilesPanel
       ports={ports}
       renderHeader={(actions) => <div>{actions}</div>}
     />,
@@ -123,7 +123,7 @@ describe("engine settings optional ports", () => {
   });
 
   it("Given a backend panel, When a backend is rendered, Then no scan or path editing affordance is offered", async () => {
-    renderWithTranslations(<AgentBackendsPanel ports={createPorts()} />);
+    renderWithTranslations(<EngineProfilesPanel ports={createPorts()} />);
 
     await screen.findByText("Claude Code");
     expect(screen.queryByRole("button", { name: /auto-detect/i })).toBeNull();
@@ -143,7 +143,7 @@ describe("engine settings backend capabilities", () => {
     renderPanel(
       createPorts({
         supportedBackendTypes: browserBackendTypes,
-        listBackends: vi.fn().mockResolvedValue([
+        listEngineProfiles: vi.fn().mockResolvedValue([
           backendRow({ name: "Claude Code", type: "claudecode" }),
           backendRow({
             id: 2,
@@ -222,7 +222,7 @@ describe("engine settings host-writable fields", () => {
     // 这个能力端口」，不是凭据门本身。
     renderPanel(
       createPorts({
-        createOpenClawBackend: vi.fn(),
+        createOpenClawEngineProfile: vi.fn(),
         hasLocalDevice: true,
       }),
     );
@@ -253,7 +253,7 @@ describe("engine settings IS_SANDBOX 一键补键", () => {
     const addIsSandbox = vi.fn().mockResolvedValue(undefined);
     renderPanel(
       createPorts({
-        listBackends: vi.fn().mockResolvedValue([bypassRemoteBackend]),
+        listEngineProfiles: vi.fn().mockResolvedValue([bypassRemoteBackend]),
         addIsSandbox,
       }),
     );
@@ -272,7 +272,7 @@ describe("engine settings IS_SANDBOX 一键补键", () => {
     const user = userEvent.setup();
     renderPanel(
       createPorts({
-        listBackends: vi.fn().mockResolvedValue([bypassRemoteBackend]),
+        listEngineProfiles: vi.fn().mockResolvedValue([bypassRemoteBackend]),
         addIsSandbox: vi.fn().mockResolvedValue(undefined),
       }),
     );
@@ -293,7 +293,7 @@ describe("engine settings IS_SANDBOX 一键补键", () => {
     const user = userEvent.setup();
     renderPanel(
       createPorts({
-        listBackends: vi.fn().mockResolvedValue([bypassRemoteBackend]),
+        listEngineProfiles: vi.fn().mockResolvedValue([bypassRemoteBackend]),
       }),
     );
 
@@ -322,11 +322,11 @@ describe("engine settings backend save changedFields", () => {
 
   it("Given an existing backend, When only the default permission mode changes, Then the update names only config.defaultPermissionMode", async () => {
     const user = userEvent.setup();
-    const updateBackend = vi.fn().mockResolvedValue(claudeBackend);
+    const updateEngineProfile = vi.fn().mockResolvedValue(claudeBackend);
     renderPanel(
       createPorts({
-        listBackends: vi.fn().mockResolvedValue([claudeBackend]),
-        updateBackend,
+        listEngineProfiles: vi.fn().mockResolvedValue([claudeBackend]),
+        updateEngineProfile,
       }),
     );
 
@@ -344,19 +344,19 @@ describe("engine settings backend save changedFields", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(updateBackend).toHaveBeenCalled());
-    const input = updateBackend.mock.calls[0][1];
+    await waitFor(() => expect(updateEngineProfile).toHaveBeenCalled());
+    const input = updateEngineProfile.mock.calls[0][1];
     expect(input.changedFields).toEqual(["config.defaultPermissionMode"]);
     expect(input.defaultPermissionMode).toBe("plan");
   });
 
   it("Given an existing backend, When the name is edited and then restored, Then the update names no field", async () => {
     const user = userEvent.setup();
-    const updateBackend = vi.fn().mockResolvedValue(claudeBackend);
+    const updateEngineProfile = vi.fn().mockResolvedValue(claudeBackend);
     renderPanel(
       createPorts({
-        listBackends: vi.fn().mockResolvedValue([claudeBackend]),
-        updateBackend,
+        listEngineProfiles: vi.fn().mockResolvedValue([claudeBackend]),
+        updateEngineProfile,
       }),
     );
 
@@ -370,16 +370,16 @@ describe("engine settings backend save changedFields", () => {
     await user.type(nameInput, "{Backspace}");
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(updateBackend).toHaveBeenCalled());
-    expect(updateBackend.mock.calls[0][1].changedFields).toEqual([]);
+    await waitFor(() => expect(updateEngineProfile).toHaveBeenCalled());
+    expect(updateEngineProfile.mock.calls[0][1].changedFields).toEqual([]);
   });
 
   it("Given a new backend, When it is created, Then changedFields names every populated field", async () => {
     const user = userEvent.setup();
-    const createBackend = vi
+    const createEngineProfile = vi
       .fn()
       .mockResolvedValue(backendRow({ syncId: "backend-new" }));
-    renderPanel(createPorts({ createBackend }));
+    renderPanel(createPorts({ createEngineProfile }));
 
     const dialog = await openCreateDialog(user);
     await user.type(within(dialog).getByLabelText(/name/i), "My Claude");
@@ -393,8 +393,8 @@ describe("engine settings backend save changedFields", () => {
     );
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
 
-    await waitFor(() => expect(createBackend).toHaveBeenCalled());
-    expect(createBackend.mock.calls[0][0].changedFields).toEqual([
+    await waitFor(() => expect(createEngineProfile).toHaveBeenCalled());
+    expect(createEngineProfile.mock.calls[0][0].changedFields).toEqual([
       "type",
       "name",
       "config.defaultPermissionMode",
@@ -428,7 +428,7 @@ describe("engine settings refreshSignal", () => {
     const user = userEvent.setup();
     const ports = createPorts();
     const setSignal = renderWithSignal((signal) => (
-      <AgentBackendsPanel
+      <EngineProfilesPanel
         ports={ports}
         refreshSignal={signal}
         renderHeader={(actions) => <div>{actions}</div>}
@@ -439,11 +439,13 @@ describe("engine settings refreshSignal", () => {
     // 新建时名称预填运行时名；先清掉再敲，钉的是「敲过的名字不被刷新冲掉」。
     await user.clear(within(dialog).getByLabelText(/name/i));
     await user.type(within(dialog).getByLabelText(/name/i), "Half typed");
-    expect(ports.listBackends).toHaveBeenCalledTimes(1);
+    expect(ports.listEngineProfiles).toHaveBeenCalledTimes(1);
 
     setSignal(2);
 
-    await waitFor(() => expect(ports.listBackends).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(ports.listEngineProfiles).toHaveBeenCalledTimes(2),
+    );
     await waitFor(() => expect(ports.listProviders).toHaveBeenCalledTimes(2));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/name/i)).toHaveValue("Half typed");

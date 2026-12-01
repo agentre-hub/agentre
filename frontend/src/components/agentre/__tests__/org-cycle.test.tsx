@@ -63,7 +63,6 @@ const agent = (overrides: Partial<OrgAgent> = {}): OrgAgent =>
     departmentName: "",
     parentAgentId: 0,
     parentAgentName: "",
-    agentBackendId: 0,
     sortOrder: 0,
     prompt: [],
     skills: [],

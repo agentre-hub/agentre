@@ -1,13 +1,13 @@
 /* eslint-disable @typescript-eslint/no-namespace --
  * 这个文件的全部意义就是**复刻 Wails 生成模块的形状**：面板是从桌面端整体抽过来的，
- * 里面写的是 `llm_provider_svc.ProviderItem` / `agent_backend_svc.BackendItem` 这类
+ * 里面写的是 `llm_provider_svc.ProviderItem` / `engine_profile_svc.EngineProfileItem` 这类
  * 命名空间成员。抽包时若把它们改成 ES 模块导出，就得同时改掉几千行面板里的每一个
  * 调用点 —— 而这层 bridge 存在的目的恰恰是让抽离不改面板一个字。
  * 命名空间在这里是被模仿的对象，不是随手选的写法，因此本文件豁免这条规则。
  */
 import type {
-  BackendInput,
-  BackendView,
+  EngineProfileInput,
+  EngineProfileView,
   EngineID,
   EngineSettingsPorts,
   ModelView,
@@ -37,7 +37,7 @@ export namespace llm_provider_svc {
     maxOutput: number;
   };
   export type ReferenceCounts = {
-    backends: number;
+    engineProfiles: number;
     sessions: number;
     routes: number;
   };
@@ -111,18 +111,20 @@ export namespace llm_provider_svc {
   }
 }
 
-export namespace agent_backend_svc {
-  export type BackendItem = BackendView;
-  export type TestBackendResponse = TestResult & { requestId?: string };
+export namespace engine_profile_svc {
+  export type EngineProfileItem = EngineProfileView;
+  export type TestEngineProfileResponse = TestResult & { requestId?: string };
   export type ResolveCLIPathRequest = { type: string };
-  export type TestBackendRequest = BackendInput & {
+  export type TestEngineProfileRequest = EngineProfileInput & {
     id?: EngineID;
     requestId?: string;
   };
-  export type CancelTestBackendRequest = { requestId: string };
-  export type CreateBackendRequest = BackendInput;
-  export type UpdateBackendRequest = BackendInput & { id: EngineID };
-  export type DeleteBackendRequest = { id: EngineID };
+  export type CancelTestEngineProfileRequest = { requestId: string };
+  export type CreateEngineProfileRequest = EngineProfileInput;
+  export type UpdateEngineProfileRequest = EngineProfileInput & {
+    id: EngineID;
+  };
+  export type DeleteEngineProfileRequest = { id: EngineID };
 }
 export namespace httpgateway {
   export type GatewayStatus = GatewayStatusView;
@@ -151,7 +153,7 @@ export function createEngineSettingsBridge(
       counts: (await ports().providerReferenceCounts?.(
         request.providerKey,
       )) ?? {
-        backends: 0,
+        engineProfiles: 0,
         sessions: 0,
         routes: 0,
       },
@@ -162,7 +164,7 @@ export function createEngineSettingsBridge(
   ) {
     return {
       counts: (await ports().modelReferenceCounts?.(request.modelKey)) ?? {
-        backends: 0,
+        engineProfiles: 0,
         sessions: 0,
         routes: 0,
       },
@@ -288,30 +290,33 @@ export function createEngineSettingsBridge(
     return { items };
   }
 
-  async function ListAgentBackends() {
-    return { items: await ports().listBackends() };
+  async function ListEngineProfiles() {
+    return { items: await ports().listEngineProfiles() };
   }
-  async function CreateAgentBackend(
-    input: agent_backend_svc.CreateBackendRequest,
+  async function CreateEngineProfile(
+    input: engine_profile_svc.CreateEngineProfileRequest,
   ) {
-    return { item: await ports().createBackend(input) };
+    return { item: await ports().createEngineProfile(input) };
   }
-  async function UpdateAgentBackend(
-    input: agent_backend_svc.UpdateBackendRequest,
+  async function UpdateEngineProfile(
+    input: engine_profile_svc.UpdateEngineProfileRequest,
   ) {
-    return { item: await ports().updateBackend(input.id, input) };
+    return { item: await ports().updateEngineProfile(input.id, input) };
   }
-  async function DeleteAgentBackend(
-    input: agent_backend_svc.DeleteBackendRequest,
+  async function DeleteEngineProfile(
+    input: engine_profile_svc.DeleteEngineProfileRequest,
   ) {
-    await ports().deleteBackend(input.id);
+    await ports().deleteEngineProfile(input.id);
   }
-  async function TestAgentBackend(input: agent_backend_svc.TestBackendRequest) {
-    if (!ports().testBackend) throw new Error("Backend testing is unavailable");
-    return ports().testBackend!(input);
+  async function TestEngineProfile(
+    input: engine_profile_svc.TestEngineProfileRequest,
+  ) {
+    if (!ports().testEngineProfile)
+      throw new Error("Backend testing is unavailable");
+    return ports().testEngineProfile!(input);
   }
-  async function ResolveAgentBackendCLIPath(
-    input: agent_backend_svc.ResolveCLIPathRequest,
+  async function ResolveEngineProfileCLIPath(
+    input: engine_profile_svc.ResolveCLIPathRequest,
   ) {
     // 端口缺席 = 这次探测**根本没有发出**，那是关于探测的陈述，不是关于目标机的。
     // 从前的 `{found:false}` 缺省把「没问过」渲染成「没装」——一个凭空捏造的否定
@@ -320,42 +325,42 @@ export function createEngineSettingsBridge(
     if (!resolve) throw new Error("CLI path probing is unavailable");
     return resolve(input.type);
   }
-  async function CancelTestAgentBackend(
-    input: agent_backend_svc.CancelTestBackendRequest,
+  async function CancelTestEngineProfile(
+    input: engine_profile_svc.CancelTestEngineProfileRequest,
   ) {
-    await ports().cancelBackendTest?.(input.requestId);
+    await ports().cancelEngineProfileTest?.(input.requestId);
   }
-  async function CreateOpenClawAgentBackend(
-    input: agent_backend_svc.CreateBackendRequest,
+  async function CreateOpenClawEngineProfile(
+    input: engine_profile_svc.CreateEngineProfileRequest,
     token: string,
   ) {
-    if (ports().createOpenClawBackend)
-      return { item: await ports().createOpenClawBackend!(input, token) };
-    return CreateAgentBackend(input);
+    if (ports().createOpenClawEngineProfile)
+      return { item: await ports().createOpenClawEngineProfile!(input, token) };
+    return CreateEngineProfile(input);
   }
-  async function UpdateOpenClawAgentBackend(
-    input: agent_backend_svc.UpdateBackendRequest,
+  async function UpdateOpenClawEngineProfile(
+    input: engine_profile_svc.UpdateEngineProfileRequest,
     token: string,
     clearToken = false,
   ) {
-    if (ports().updateOpenClawBackend)
+    if (ports().updateOpenClawEngineProfile)
       return {
-        item: await ports().updateOpenClawBackend!(
+        item: await ports().updateOpenClawEngineProfile!(
           input.id,
           input,
           token,
           clearToken,
         ),
       };
-    return UpdateAgentBackend(input);
+    return UpdateEngineProfile(input);
   }
-  async function TestOpenClawAgentBackend(
-    input: agent_backend_svc.TestBackendRequest,
+  async function TestOpenClawEngineProfile(
+    input: engine_profile_svc.TestEngineProfileRequest,
     token: string,
   ) {
-    if (ports().testOpenClawBackend)
-      return ports().testOpenClawBackend!(input, token);
-    return TestAgentBackend(input);
+    if (ports().testOpenClawEngineProfile)
+      return ports().testOpenClawEngineProfile!(input, token);
+    return TestEngineProfile(input);
   }
   async function GetGatewayStatus(): Promise<httpgateway.GatewayStatus> {
     return ((await ports().gatewayStatus?.()) ??
@@ -379,16 +384,16 @@ export function createEngineSettingsBridge(
     CreateLLMProvider,
     UpdateLLMProvider,
     PreviewLLMModels,
-    ListAgentBackends,
-    CreateAgentBackend,
-    UpdateAgentBackend,
-    DeleteAgentBackend,
-    TestAgentBackend,
-    ResolveAgentBackendCLIPath,
-    CancelTestAgentBackend,
-    CreateOpenClawAgentBackend,
-    UpdateOpenClawAgentBackend,
-    TestOpenClawAgentBackend,
+    ListEngineProfiles,
+    CreateEngineProfile,
+    UpdateEngineProfile,
+    DeleteEngineProfile,
+    TestEngineProfile,
+    ResolveEngineProfileCLIPath,
+    CancelTestEngineProfile,
+    CreateOpenClawEngineProfile,
+    UpdateOpenClawEngineProfile,
+    TestOpenClawEngineProfile,
     GetGatewayStatus,
   };
 }

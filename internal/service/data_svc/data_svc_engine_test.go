@@ -255,7 +255,7 @@ func TestApplyImport_EngineProfilesAndRefsLandThroughNarrowSetters(t *testing.T)
 		Items: data_svc.BundleItems{
 			EngineProfiles: []data_svc.BundleEngineProfile{{
 				ExportKey: "ep-a", Type: "codex", Name: "Codex", AccountDefault: true,
-				Config: syncwire.AgentBackendConfig{Sandbox: "read-only"},
+				Config: syncwire.EngineProfileConfig{Sandbox: "read-only"},
 			}},
 			Departments: []data_svc.BundleDepartment{{ExportKey: "dept-eng", Name: "Eng", DefaultEngineKey: "ep-a"}},
 			Agents: []data_svc.BundleAgent{{

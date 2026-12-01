@@ -50,7 +50,7 @@ test("Given a loopback fake, when refresh, multi-item push, pull, and local-path
 
   const pushed = [
     {
-      kind: "agent_backend",
+      kind: "engine_profile",
       sync_id: "incidental-backend",
       base_version: 0,
       updated_at: 11,

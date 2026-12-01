@@ -22,7 +22,7 @@ import {
   type ReferenceCounts,
   totalReferences,
 } from "./index";
-import { messageFromError } from "../agent-backends-utils";
+import { messageFromError } from "../engine-profiles-utils";
 
 export type DeleteTarget =
   | { kind: "provider"; provider: Provider }
@@ -40,8 +40,10 @@ function refsDetail(
   t: (key: string) => string,
 ): string {
   const parts: string[] = [];
-  if (counts.backends > 0) {
-    parts.push(`${counts.backends} ${t("llmProviders.delete.refBackends")}`);
+  if (counts.engineProfiles > 0) {
+    parts.push(
+      `${counts.engineProfiles} ${t("llmProviders.delete.refEngineProfiles")}`,
+    );
   }
   if (counts.sessions > 0) {
     parts.push(`${counts.sessions} ${t("llmProviders.delete.refSessions")}`);
@@ -107,7 +109,7 @@ export function DeleteDialog({
                 )
               ).counts;
         if (cancelled) return;
-        const next = fetched ?? { backends: 0, sessions: 0, routes: 0 };
+        const next = fetched ?? { engineProfiles: 0, sessions: 0, routes: 0 };
         setCounts(next);
         setState({ phase: "confirm" });
       } catch (err) {

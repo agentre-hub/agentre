@@ -86,14 +86,16 @@ export function ProviderWorkspaceHeader({
   // 元信息行：当前默认模型（无则占位）与供应商被引用计数。
   const defaultModelName = defaultModel ? modelDisplayName(defaultModel) : "—";
   const refCounts = providerRefCounts ?? {
-    backends: 0,
+    engineProfiles: 0,
     sessions: 0,
     routes: 0,
   };
   const refParts: string[] = [];
-  if (refCounts.backends > 0) {
+  if (refCounts.engineProfiles > 0) {
     refParts.push(
-      t("llmProviders.workspace.refBackends", { count: refCounts.backends }),
+      t("llmProviders.workspace.refEngineProfiles", {
+        count: refCounts.engineProfiles,
+      }),
     );
   }
   if (refCounts.sessions > 0) {

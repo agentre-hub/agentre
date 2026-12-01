@@ -94,7 +94,7 @@ describe("settings content sources", () => {
     "src/components/agentre/settings.tsx",
     "src/components/agentre/settings-proxy.tsx",
     "src/components/agentre/llm-providers.tsx",
-    "src/components/agentre/agent-backends.tsx",
+    "src/components/agentre/engine-profiles.tsx",
     "src/components/agentre/agent-list.tsx",
     "src/components/agentre/notifications-panel.tsx",
     "src/components/agentre/file-settings-panel.tsx",

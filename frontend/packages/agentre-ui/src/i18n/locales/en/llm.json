@@ -7,7 +7,7 @@
       "confirmHint": "Make “{{model}}” the default model for “{{provider}}”?",
       "impactTitle": "Dynamic impact",
       "impactDetail": "This change dynamically affects {{refs}}; they will resolve the new default model on their next turn.",
-      "refBackends": "engine profile(s)",
+      "refEngineProfiles": "engine profile(s)",
       "refSessions": "session(s)",
       "refRoutes": "route(s)",
       "noRefs": "no saved references",
@@ -18,7 +18,7 @@
       "addFirst": "Add First Provider",
       "chain": "LLM providers → Engine profiles → Agent chats",
       "description": "Add a provider such as Anthropic, OpenAI, or a compatible endpoint, then choose a default model.",
-      "goToBackend": "Go to engine profiles",
+      "goToEngineProfiles": "Go to engine profiles",
       "title": "No LLM providers configured"
     },
     "fields": {
@@ -163,9 +163,9 @@
       "more": "More",
       "metaDefaultModel": "Default model",
       "metaReferenced": "Referenced",
-      "refBackends": "{{count}} engine profiles",
-      "refBackends_one": "{{count}} engine profile",
-      "refBackends_other": "{{count}} engine profiles",
+      "refEngineProfiles": "{{count}} engine profiles",
+      "refEngineProfiles_one": "{{count}} engine profile",
+      "refEngineProfiles_other": "{{count}} engine profiles",
       "refSessions": "{{count}} sessions",
       "refSessions_one": "{{count}} session",
       "refSessions_other": "{{count}} sessions",
@@ -238,7 +238,7 @@
       "modelConfirmButton": "Delete model",
       "disableInstead": "Disable instead",
       "disableInsteadHint": "Disabling keeps every reference and can be undone at any time.",
-      "refBackends": "engine profiles",
+      "refEngineProfiles": "engine profiles",
       "refSessions": "sessions",
       "refRoutes": "routes",
       "noRefs": "no references"
@@ -271,7 +271,7 @@
       "contextWindow": "Context Window",
       "maxOutput": "Max Output Tokens",
       "referenceImpactTitle": "This model is referenced",
-      "referenceImpactDescription": "Changing the Model ID affects {{backends}} engine profiles, {{sessions}} sessions and {{routes}} routes; it takes effect from the next turn.",
+      "referenceImpactDescription": "Changing the Model ID affects {{engineProfiles}} engine profiles, {{sessions}} sessions and {{routes}} routes; it takes effect from the next turn.",
       "confirmLabel": "I understand the impact, confirm the change"
     },
     "discover": {
@@ -399,7 +399,7 @@
       "locked": "Fixed after the first turn"
     }
   },
-  "agentBackends": {
+  "engineProfiles": {
     "actions": {
       "cancelTest": "Cancel Test",
       "cancelTestNamed": "Cancel test for {{name}}",

@@ -52,7 +52,7 @@ const (
 	HermesCodeProviderUnsupported = backendcred.HermesCodeProviderUnsupported
 	HermesCodeProviderUnavailable = backendcred.HermesCodeProviderUnavailable
 	// HermesCodeProviderNotFound 没有对应的哨兵,因此不在共用那一份里:它是前端
-	// 按业务码 12036 直接认的串(backend-editor/draft.ts)。
+	// 按业务码 12036 直接认的串(engine-profile-editor/draft.ts)。
 	HermesCodeProviderNotFound = "HERMES_PROVIDER_NOT_FOUND"
 	HermesCodeUnreachable      = backendcred.HermesCodeUnreachable
 )

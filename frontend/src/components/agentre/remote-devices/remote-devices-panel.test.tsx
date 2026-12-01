@@ -420,7 +420,7 @@ describe("RemoteDevicesPanel", () => {
   // 决策 7:衔接提示不再只有第一台能看到。
   it("shows the Agent Backends follow-up after pairing a further device too", async () => {
     const user = userEvent.setup();
-    const onOpenAgentBackends = vi.fn();
+    const onOpenEngineProfiles = vi.fn();
     const first = {
       id: 1,
       name: "linux-srv",
@@ -443,7 +443,7 @@ describe("RemoteDevicesPanel", () => {
     ] as Partial<DeviceView>[]);
     mockAdd.mockResolvedValueOnce(undefined);
 
-    render(<RemoteDevicesPanel onOpenAgentBackends={onOpenAgentBackends} />);
+    render(<RemoteDevicesPanel onOpenEngineProfiles={onOpenEngineProfiles} />);
     await screen.findByTestId("device-row");
 
     await user.click(screen.getByRole("button", { name: "Add agentred" }));
@@ -470,7 +470,7 @@ describe("RemoteDevicesPanel", () => {
     await user.click(
       screen.getByRole("button", { name: "Configure Engine Profiles" }),
     );
-    expect(onOpenAgentBackends).toHaveBeenCalledOnce();
+    expect(onOpenEngineProfiles).toHaveBeenCalledOnce();
   });
 
   // 失败不算「配对成功」:引导不收起、输入不丢、也不冒出衔接提示。
@@ -628,7 +628,7 @@ describe("RemoteDevicesPanel", () => {
 
   it("keeps the device list and opens Agent Backends after onboarding pairing succeeds", async () => {
     const user = userEvent.setup();
-    const onOpenAgentBackends = vi.fn();
+    const onOpenEngineProfiles = vi.fn();
     mockList.mockResolvedValueOnce([]).mockResolvedValueOnce([
       {
         id: 1,
@@ -641,7 +641,7 @@ describe("RemoteDevicesPanel", () => {
     ] as Partial<DeviceView>[]);
     mockAdd.mockResolvedValueOnce(undefined);
 
-    render(<RemoteDevicesPanel onOpenAgentBackends={onOpenAgentBackends} />);
+    render(<RemoteDevicesPanel onOpenEngineProfiles={onOpenEngineProfiles} />);
     await screen.findByRole("heading", { name: "Install agentred" });
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
@@ -659,7 +659,7 @@ describe("RemoteDevicesPanel", () => {
     await user.click(
       screen.getByRole("button", { name: "Configure Engine Profiles" }),
     );
-    expect(onOpenAgentBackends).toHaveBeenCalledOnce();
+    expect(onOpenEngineProfiles).toHaveBeenCalledOnce();
   });
 
   it("renders a row per device + counters", async () => {

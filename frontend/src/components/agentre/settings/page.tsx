@@ -24,7 +24,7 @@ import { UpdateSection } from "../update-section";
 import { AppearanceSettings } from "./appearance";
 import { SettingsNav } from "./nav";
 import {
-  AgentBackendSettings,
+  EngineProfileSettings,
   LocalProxySettings,
   CtlSkillSettings,
   LlmProviderSettings,
@@ -89,7 +89,7 @@ export function SettingsPage({
         <div className="flex min-h-full w-full min-w-0 flex-col gap-8 py-8 pl-10 pr-16">
           {activePage === "remote-devices" ? (
             <RemoteDevicesPanel
-              onOpenAgentBackends={() => setActivePage("engine-profile")}
+              onOpenEngineProfiles={() => setActivePage("engine-profile")}
             />
           ) : activePage === "appearance" ? (
             <AppearanceSettings
@@ -98,13 +98,13 @@ export function SettingsPage({
               themePreference={themePreference}
             />
           ) : activePage === "engine-profile" ? (
-            <AgentBackendSettings
+            <EngineProfileSettings
               onOpenLlmProviders={() => setActivePage("llm-providers")}
               onOpenProxySettings={() => setActivePage("local-proxy")}
             />
           ) : activePage === "llm-providers" ? (
             <LlmProviderSettings
-              onOpenAgentBackends={() => setActivePage("engine-profile")}
+              onOpenEngineProfiles={() => setActivePage("engine-profile")}
             />
           ) : activePage === "local-proxy" ? (
             <LocalProxySettings />

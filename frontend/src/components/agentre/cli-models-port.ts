@@ -26,14 +26,14 @@ function cliModelCatalogView(
   };
 }
 
-// 引擎配置在某台设备上的目录：`backendId` 是配置 id，device 是执行它的设备指纹（空 = 本机）。
+// 引擎配置在某台设备上的目录：`engineProfileId` 是配置 id，device 是执行它的设备指纹（空 = 本机）。
 // 会话 pill 按会话所在的设备取。
 export function engineProfileCLIModelsOn(device: string): ListCliModels {
   return async (request) =>
     cliModelCatalogView(
       await ListEngineProfileCLIModels(
         new engine_profile_svc.ListEngineProfileCLIModelsRequest({
-          engineProfileId: Number(request.backendId),
+          engineProfileId: Number(request.engineProfileId),
           device,
           refresh: request.refresh,
         }),

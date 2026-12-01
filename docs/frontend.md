@@ -6,7 +6,7 @@ React 19 + TS + Vite + Tailwind v4. Wails bindings are generated from `internal/
 
 **Frontend form controls go uniformly through the shadcn primitives exported by `@agentre-hub/agentre-ui`.**
 
-- Use `Select / SelectTrigger / SelectContent / SelectItem / SelectValue` for dropdowns (see `agent-backends.tsx` / `llm-providers.tsx`). Native `<select>` is **forbidden**.
+- Use `Select / SelectTrigger / SelectContent / SelectItem / SelectValue` for dropdowns (see `engine-profiles.tsx` / `llm-providers.tsx`). Native `<select>` is **forbidden**.
 - Input / Switch / Dialog / Button, etc. all come from that package.
 - `SegmentedControl` / `SegmentedControlItem` replace underline tabs: borderless, with no track fill: the current item is the 8% `bg-button-fill`, the others transparent until hovered, keeping `tablist` / `tab` semantics (`aria-selected`, roving tabindex, ArrowLeft/ArrowRight/Home/End move and select, `aria-controls` passed through the item).
 - A native `<input type="radio">` may be kept when shadcn does not provide a styled equivalent, but before adding one, check whether the package already has an equivalent component.

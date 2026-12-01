@@ -372,7 +372,7 @@ function mockOrgData() {
                   systemBadge: "DEFAULT",
                   departmentId: 0,
                   departmentName: "",
-                  agentBackendId: 0,
+                  engineProfileId: 0,
                   sortOrder: 0,
                   prompt: [],
                   skills: [],
@@ -388,7 +388,7 @@ function mockOrgData() {
                   systemBadge: "",
                   departmentId: 1,
                   departmentName: "工程部",
-                  agentBackendId: 0,
+                  engineProfileId: 0,
                   sortOrder: 1,
                   prompt: [],
                   skills: [],
@@ -404,7 +404,7 @@ function mockOrgData() {
   });
 }
 
-// 设置 › 引擎 › 引擎配置页读的是 ListEngineProfiles（不再是 ListAgentBackends）。
+// 设置 › 引擎 › 引擎配置页读的是 ListEngineProfiles（不再是 ListEngineProfiles）。
 function mockEngineProfiles() {
   const existing =
     (window as unknown as { go?: { app?: { App?: Record<string, unknown> } } })

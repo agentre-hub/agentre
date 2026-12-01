@@ -767,7 +767,7 @@ function ChatPanel({
   const reasoningEffortPill = useReasoningEffortPill({
     sessionId,
     // 两格在 DTO 上是裸 string(落库前已按 entity 那张六档表校验过),窄化成档位
-    // 联合类型的做法与后端编辑器里那一处一致(agentre-ui/engine/agent-backends.tsx)。
+    // 联合类型的做法与后端编辑器里那一处一致(agentre-ui/engine/engine-profiles.tsx)。
     persistedReasoningEffort:
       sessionId > 0
         ? ((session?.reasoningEffort ?? "") as ReasoningEffortValue)

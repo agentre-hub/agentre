@@ -291,7 +291,7 @@ func (s *llmProviderSvc) SetProviderEnabled(ctx context.Context, req *SetProvide
 	return &SetProviderEnabledResponse{Item: toItem(p)}, nil
 }
 
-// Delete 软删除 Provider 及其全部 Models。被 Backend / Session / Route 引用不阻止删除，
+// Delete 软删除 Provider 及其全部 Models。被引擎配置 / Session / Route 引用不阻止删除，
 // 只要求 ConfirmReference=true —— 调用方先看过影响再删；删除后引用方一行不改，由既有的
 // 「目标已失效」语义承接（fixed-model 严格阻止下一轮、provider-default 回退 Agent 绑定）。
 func (s *llmProviderSvc) Delete(ctx context.Context, req *DeleteProviderRequest) (*DeleteProviderResponse, error) {
@@ -307,7 +307,7 @@ func (s *llmProviderSvc) Delete(ctx context.Context, req *DeleteProviderRequest)
 	if err != nil {
 		return nil, err
 	}
-	referenced := refs.Backends > 0 || refs.Sessions > 0 || refs.Routes > 0
+	referenced := refs.EngineProfiles > 0 || refs.Sessions > 0 || refs.Routes > 0
 	if referenced && !req.ConfirmReference {
 		return nil, i18n.NewError(ctx, code.LLMProviderReferenced)
 	}
@@ -321,7 +321,7 @@ func (s *llmProviderSvc) Delete(ctx context.Context, req *DeleteProviderRequest)
 	logger.Ctx(ctx).Info("llmProviderSvc.Delete: provider deleted",
 		zap.Int64("id", p.ID),
 		zap.String("providerKey", p.ProviderKey),
-		zap.Int64("refEngineProfiles", refs.Backends),
+		zap.Int64("refEngineProfiles", refs.EngineProfiles),
 		zap.Int64("refSessions", refs.Sessions),
 		zap.Int64("refRoutes", refs.Routes))
 	return &DeleteProviderResponse{}, nil
@@ -468,7 +468,7 @@ func (s *llmProviderSvc) UpdateModel(ctx context.Context, req *UpdateModelReques
 		if err != nil {
 			return nil, err
 		}
-		if (refs.Backends > 0 || refs.Sessions > 0 || refs.Routes > 0) && !req.ConfirmReference {
+		if (refs.EngineProfiles > 0 || refs.Sessions > 0 || refs.Routes > 0) && !req.ConfirmReference {
 			return nil, i18n.NewError(ctx, code.LLMProviderModelConfirmRequired)
 		}
 	}
@@ -594,7 +594,7 @@ func (s *llmProviderSvc) SetModelEnabled(ctx context.Context, req *SetModelEnabl
 }
 
 // DeleteModel 软删除一个模型。默认模型始终拒绝（Provider 自身不变量：删了它，该 Provider
-// 下所有 provider-default 目标都解析不出模型）；被 Backend / Session / Route 引用不阻止删除，
+// 下所有 provider-default 目标都解析不出模型）；被引擎配置 / Session / Route 引用不阻止删除，
 // 只要求 ConfirmReference=true。
 func (s *llmProviderSvc) DeleteModel(ctx context.Context, req *DeleteModelRequest) (*DeleteModelResponse, error) {
 	m, err := llm_provider_repo.LLMProvider().FindModel(ctx, req.ID)
@@ -618,7 +618,7 @@ func (s *llmProviderSvc) DeleteModel(ctx context.Context, req *DeleteModelReques
 	if err != nil {
 		return nil, err
 	}
-	referenced := refs.Backends > 0 || refs.Sessions > 0 || refs.Routes > 0
+	referenced := refs.EngineProfiles > 0 || refs.Sessions > 0 || refs.Routes > 0
 	if referenced && !req.ConfirmReference {
 		return nil, i18n.NewError(ctx, code.LLMProviderModelReferenced)
 	}
@@ -630,7 +630,7 @@ func (s *llmProviderSvc) DeleteModel(ctx context.Context, req *DeleteModelReques
 	logger.Ctx(ctx).Info("llmProviderSvc.DeleteModel: model deleted",
 		zap.Int64("id", m.ID),
 		zap.String("modelKey", m.ModelKey),
-		zap.Int64("refEngineProfiles", refs.Backends),
+		zap.Int64("refEngineProfiles", refs.EngineProfiles),
 		zap.Int64("refSessions", refs.Sessions),
 		zap.Int64("refRoutes", refs.Routes))
 	return &DeleteModelResponse{}, nil
@@ -923,11 +923,11 @@ func toModelItem(m *llm_provider_model_entity.LLMProviderModel, p *llm_provider_
 }
 
 func providerRefCountsToDTO(c llm_provider_repo.ProviderRefCounts) *ReferenceCounts {
-	return &ReferenceCounts{Backends: c.Backends, Sessions: c.Sessions, Routes: c.Routes}
+	return &ReferenceCounts{EngineProfiles: c.EngineProfiles, Sessions: c.Sessions, Routes: c.Routes}
 }
 
 func modelRefCountsToDTO(c llm_provider_repo.ModelRefCounts) *ReferenceCounts {
-	return &ReferenceCounts{Backends: c.Backends, Sessions: c.Sessions, Routes: c.Routes}
+	return &ReferenceCounts{EngineProfiles: c.EngineProfiles, Sessions: c.Sessions, Routes: c.Routes}
 }
 
 // enrichModel 用 cago agents 内置目录补全已知模型的元数据；命中失败时只携带 id。

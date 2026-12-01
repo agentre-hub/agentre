@@ -18,14 +18,14 @@ export type { IdentityFieldsProps } from "./identity/identity-fields";
 export { IdentityMarkPicker } from "./identity/identity-mark-picker";
 export type { IdentityMarkPickerProps } from "./identity/identity-mark-picker";
 export type { IdentityImageUpload } from "./identity/image-panel";
-export { LlmProvidersPanel, AgentBackendsPanel } from "./engine/panels";
+export { LlmProvidersPanel, EngineProfilesPanel } from "./engine/panels";
 // 引擎设置端口经 context 下发：两个面板同时挂载时各用各的那一份，与谁最后渲染无关。
 export {
   EngineSettingsPortsProvider,
   useEngineSettingsPorts,
 } from "./engine/ports-context";
 export {
-  AgentBackendLogo,
+  BackendLogo,
   agentreLogoUrl,
   LlmModelLogo,
   LlmProviderLogo,
@@ -69,8 +69,8 @@ export {
   ProviderPillTrigger,
 } from "./engine/model-target-picker";
 export type { ProviderPillState } from "./engine/model-target-picker";
-export { useCLIModels } from "./engine/backend-editor/use-cli-models";
-export { supportsCLIModel } from "./engine/backend-editor/draft";
+export { useCLIModels } from "./engine/engine-profile-editor/use-cli-models";
+export { supportsCLIModel } from "./engine/engine-profile-editor/draft";
 export {
   resolveCLIPillState,
   cliModelResolution,
@@ -92,9 +92,9 @@ export type {
   PickerEngineSection,
   PickerProvider,
 } from "./engine/model-target-picker/types";
-export type { BackendType } from "./engine/agent-backends-shared";
+export type { BackendType } from "./engine/engine-profiles-shared";
 export type {
-  BackendView,
+  EngineProfileView,
   EngineDeviceReasonView,
   EngineDeviceStatusView,
   EngineID,
@@ -507,9 +507,9 @@ export type {
   NewSessionPlanState,
   NewSessionPlanView,
 } from "./composer/new-session-device";
-// 档位枚举与后端编辑器同源（engine/agent-backends-shared），两个宿主的 composer
+// 档位枚举与后端编辑器同源（engine/engine-profiles-shared），两个宿主的 composer
 // 接线都需要它。
-export type { ReasoningEffortValue } from "./engine/agent-backends-shared";
+export type { ReasoningEffortValue } from "./engine/engine-profiles-shared";
 export { usageLevel } from "./composer/usage-level";
 export type { UsageLevel } from "./composer/usage-level";
 export { formatTokens } from "./lib/format-tokens";

@@ -131,7 +131,7 @@ export function OrgEngineField({
                       <span aria-hidden="true">·</span>
                       <span>
                         {t(
-                          `agentBackends.reasoning.options.${profile.reasoningEffort}`,
+                          `engineProfiles.reasoning.options.${profile.reasoningEffort}`,
                           { defaultValue: profile.reasoningEffort },
                         )}
                       </span>
@@ -251,8 +251,8 @@ function followLabel(follow: OrgEngineFollow, t: Translate): string {
 
 /** 运行时的短名（Claude Code / Codex…）；没有短名的类型回落到完整类型标签。 */
 export function orgRuntimeLabel(runtime: string, t: Translate): string {
-  return t(`agentBackends.backendType.${runtime}.shortLabel`, {
-    defaultValue: t(`agentBackends.backendType.${runtime}.label`, {
+  return t(`engineProfiles.backendType.${runtime}.shortLabel`, {
+    defaultValue: t(`engineProfiles.backendType.${runtime}.label`, {
       defaultValue: runtime,
     }),
   });
@@ -264,9 +264,9 @@ function modelSourceLabel(p: OrgEngineProfileOption, t: Translate): string {
   // OpenClaw 用网关自己的模型、Hermes 自带模型配置：既不走 CLI 登录也不绑供应商
   // （与引擎配置列表行同一套措辞）。
   if (p.runtime === "openclaw")
-    return t("agentBackends.openclaw.modelGatewayDefault");
-  if (p.runtime === "hermes") return t("agentBackends.row.bindingHermes");
-  if (!p.providerName) return t("agentBackends.row.bindingCliLogin");
+    return t("engineProfiles.openclaw.modelGatewayDefault");
+  if (p.runtime === "hermes") return t("engineProfiles.row.bindingHermes");
+  if (!p.providerName) return t("engineProfiles.row.bindingCliLogin");
   // 没固定模型 = 用供应商的默认模型：只写供应商名。
   if (!p.modelName) return p.providerName;
   return t("org.engine.providerModel", {

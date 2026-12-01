@@ -57,7 +57,7 @@ func (a *accountData) profile(typ string) func(string) (enginesnapshot.Profile, 
 		if syncID != "eng-readonly" || a.Refusal() != nil {
 			return enginesnapshot.Profile{}, false
 		}
-		return enginesnapshot.Profile{Type: typ, Name: "read only", AgentBackendConfig: engineConfigWithSandbox("read-only")}, true
+		return enginesnapshot.Profile{Type: typ, Name: "read only", EngineProfileConfig: engineConfigWithSandbox("read-only")}, true
 	}
 }
 

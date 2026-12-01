@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildOrgIndex, buildOrgReportsToOptions } from "./org-index-model";
 import type { OrgAgentModel, OrgDepartmentModel } from "./types";
 
-const EMPTY_FILTERS = { search: "", backendId: 0, reportsToId: 0 };
+const EMPTY_FILTERS = { search: "", engineProfileId: 0, reportsToId: 0 };
 
 function dept(
   p: Partial<OrgDepartmentModel> & { id: number },
@@ -39,7 +39,7 @@ function agent(p: Partial<OrgAgentModel> & { id: number }): OrgAgentModel {
     departmentName: "",
     parentAgentId: p.parentAgentId ?? 0,
     parentAgentName: p.parentAgentName ?? "",
-    agentBackendId: p.agentBackendId ?? 0,
+    engineProfileId: p.engineProfileId ?? 0,
     sortOrder: p.sortOrder ?? 0,
     prompt: [],
     skills: [],
@@ -188,13 +188,13 @@ describe("buildOrgIndex 筛选", () => {
     name: "Eva",
     description: "工程总监",
     departmentId: 1,
-    agentBackendId: 5,
+    engineProfileId: 5,
   });
   const bob = agent({
     id: 3,
     name: "Bob",
     parentAgentId: 2,
-    agentBackendId: 6,
+    engineProfileId: 6,
   });
   const departments = [dept({ id: 1, name: "工程部", leadAgentId: 2 })];
   const agents = [ceo, eva, bob];
@@ -216,7 +216,7 @@ describe("buildOrgIndex 筛选", () => {
     const model = buildOrgIndex({
       agents,
       departments,
-      filters: { ...EMPTY_FILTERS, backendId: 6 },
+      filters: { ...EMPTY_FILTERS, engineProfileId: 6 },
     });
 
     expect(model.groups[0].rows.map((r) => r.agent.name)).toEqual(["Bob"]);

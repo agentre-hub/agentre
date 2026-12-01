@@ -24,8 +24,8 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
-func engineConfigWithSandbox(sandbox string) syncwire.AgentBackendConfig {
-	return syncwire.AgentBackendConfig{Sandbox: sandbox}
+func engineConfigWithSandbox(sandbox string) syncwire.EngineProfileConfig {
+	return syncwire.EngineProfileConfig{Sandbox: sandbox}
 }
 
 // setupRuntimeTestWithEngineProfiles 接上账号快照的两条解析路（当前快照 / 只给已钉住会话
@@ -146,7 +146,7 @@ func TestRuntime_Run_GivenASessionPinnedToAProfile_WhenContinuingWithATypeOnlySh
 func readOnlyCodex(syncID string) (enginesnapshot.Profile, bool) {
 	return enginesnapshot.Profile{
 		Type: "codex", Name: "read only codex",
-		AgentBackendConfig: engineConfigWithSandbox("read-only"),
+		EngineProfileConfig: engineConfigWithSandbox("read-only"),
 	}, syncID == "eng-readonly"
 }
 
@@ -213,7 +213,7 @@ func TestRuntime_Run_GivenThePinnedProfileIsEdited_WhenTheNextTurnRuns_ThenTheNe
 	rt := &fullRT{}
 	sandbox := "read-only"
 	ctx, notif, sess, _, _, h := setupRuntimeTestWithEngineProfiles(t, rt, func(syncID string) (enginesnapshot.Profile, bool) {
-		return enginesnapshot.Profile{Type: "codex", AgentBackendConfig: engineConfigWithSandbox(sandbox)}, syncID == "eng-x"
+		return enginesnapshot.Profile{Type: "codex", EngineProfileConfig: engineConfigWithSandbox(sandbox)}, syncID == "eng-x"
 	}, nil)
 	conv := convID(8830)
 	pinSession(t, sess, conv, "eng-x")
@@ -239,7 +239,7 @@ func TestRuntime_Run_GivenThePinnedProfileWasDeleted_WhenTheSessionContinues_The
 	ctx, notif, sess, _, _, h := setupRuntimeTestWithEngineProfiles(t, rt,
 		func(string) (enginesnapshot.Profile, bool) { return enginesnapshot.Profile{}, false },
 		func(syncID string) (enginesnapshot.Profile, bool) {
-			return enginesnapshot.Profile{Type: "codex", AgentBackendConfig: engineConfigWithSandbox("read-only")}, syncID == "eng-x"
+			return enginesnapshot.Profile{Type: "codex", EngineProfileConfig: engineConfigWithSandbox("read-only")}, syncID == "eng-x"
 		})
 	conv := convID(8840)
 	pinSession(t, sess, conv, "eng-x")
@@ -413,7 +413,7 @@ func TestRuntime_Run_GivenAPiTurn_WhenTheSnapshotRemovesTheProfileBetweenItsThre
 			if calls > 1 {
 				return enginesnapshot.Profile{}, false
 			}
-			return enginesnapshot.Profile{Type: "piagent", AgentBackendConfig: engineConfigWithSandbox("read-only")}, syncID == "eng-pi"
+			return enginesnapshot.Profile{Type: "piagent", EngineProfileConfig: engineConfigWithSandbox("read-only")}, syncID == "eng-pi"
 		}, nil)
 	conv := convID(8920)
 	params := &agentrewire.RuntimeRunRequest{
@@ -458,7 +458,7 @@ func TestRuntime_SetGoal_GivenAPinnedSession_WhenTheGoalRequestIsATypeOnlyShell_
 		EngineProfileForSyncID: func(syncID string) (enginesnapshot.Profile, bool) {
 			return enginesnapshot.Profile{
 				Type: "codex", ProviderKey: "pk", ModelKey: "mk",
-				AgentBackendConfig: engineConfigWithSandbox("read-only"),
+				EngineProfileConfig: engineConfigWithSandbox("read-only"),
 			}, syncID == "eng-goal"
 		},
 	})
@@ -509,7 +509,7 @@ func TestRuntime_Run_GivenANewSession_WhenItNamesADeletedProfile_ThenNotOfferedT
 	ctx, _, sess, _, _, h := setupRuntimeTestWithEngineProfiles(t, rt,
 		func(string) (enginesnapshot.Profile, bool) { return enginesnapshot.Profile{}, false },
 		func(syncID string) (enginesnapshot.Profile, bool) {
-			return enginesnapshot.Profile{Type: "codex", AgentBackendConfig: engineConfigWithSandbox("read-only")}, syncID == "eng-deleted"
+			return enginesnapshot.Profile{Type: "codex", EngineProfileConfig: engineConfigWithSandbox("read-only")}, syncID == "eng-deleted"
 		})
 	conv := convID(8950)
 
@@ -574,7 +574,7 @@ func TestRuntime_Run_GivenANamelessProfileWithSettings_ThenThePinnedProfileRepla
 	ctx, notif, sess, _, _, h := setupRuntimeTestWithEngineProfiles(t, rt, func(syncID string) (enginesnapshot.Profile, bool) {
 		return enginesnapshot.Profile{
 			Type: "codex", Name: "read only codex", EnvJSON: `{"FROM":"profile"}`,
-			AgentBackendConfig: engineConfigWithSandbox("read-only"),
+			EngineProfileConfig: engineConfigWithSandbox("read-only"),
 		}, syncID == "eng-readonly"
 	}, nil)
 	conv := convID(8971)

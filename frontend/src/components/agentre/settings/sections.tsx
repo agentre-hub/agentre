@@ -5,7 +5,7 @@
 
 import { useTranslation } from "react-i18next";
 
-import { AgentBackendsPanel } from "../agent-backends";
+import { EngineProfilesPanel } from "../engine-profiles";
 import { CtlSkillPanel } from "../ctl-skill";
 import { LlmProvidersPanel } from "../llm-providers";
 import { SettingsProxyPanel } from "../settings-proxy";
@@ -14,7 +14,7 @@ import { UnderConstructionPage } from "../under-construction-page";
 import { SettingsPageHeader } from "./header";
 import { underConstructionSettingsPages, type SettingsPageId } from "./pages";
 
-export function AgentBackendSettings({
+export function EngineProfileSettings({
   onOpenLlmProviders,
   onOpenProxySettings,
 }: {
@@ -27,7 +27,7 @@ export function AgentBackendSettings({
   // 重复一层页头。按钮开的弹窗和扫描进行态归面板自己管，所以页头交给面板渲染，
   // 面板只把按钮塞进 actions 槽，状态不用上提。
   return (
-    <AgentBackendsPanel
+    <EngineProfilesPanel
       onOpenLlmProviders={onOpenLlmProviders}
       onOpenProxySettings={onOpenProxySettings}
       renderHeader={(actions) => (
@@ -70,15 +70,15 @@ export function CtlSkillSettings() {
 }
 
 export function LlmProviderSettings({
-  onOpenAgentBackends,
+  onOpenEngineProfiles,
 }: {
-  onOpenAgentBackends: () => void;
+  onOpenEngineProfiles: () => void;
 }) {
   const { t } = useTranslation();
 
   return (
     <LlmProvidersPanel
-      onOpenAgentBackends={onOpenAgentBackends}
+      onOpenEngineProfiles={onOpenEngineProfiles}
       renderHeader={(actions) => (
         <SettingsPageHeader
           title={t("settings.llmProvider.title")}

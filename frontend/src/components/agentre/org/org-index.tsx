@@ -86,8 +86,8 @@ export function OrgIndex(props: OrgIndexProps) {
   const filters = React.useMemo(
     () => ({
       search,
-      // 共享投影的这一维按 agentBackendId 过滤；桌面端喂的是生效引擎配置 id（见下）。
-      backendId: engineId,
+      // 共享投影的这一维按 engineProfileId 过滤；桌面端喂的是生效引擎配置 id（见下）。
+      engineProfileId: engineId,
       reportsToId,
       needsSetupAgentIds: needsSetup ? needsSetupAgentIds : undefined,
     }),
@@ -99,9 +99,9 @@ export function OrgIndex(props: OrgIndexProps) {
     () =>
       agents.map((a) => ({
         ...a,
-        // 包的 OrgAgentModel.agentBackendId 是索引那一维筛选的视图契约，由宿主喂：
+        // 包的 OrgAgentModel.engineProfileId 是索引那一维筛选的视图契约，由宿主喂：
         // 桌面端按生效引擎配置筛。
-        agentBackendId: a.effectiveEngine?.engineProfileId ?? 0,
+        engineProfileId: a.effectiveEngine?.engineProfileId ?? 0,
         engine: a.effectiveEngine
           ? { name: a.effectiveEngine.engineProfileName }
           : null,

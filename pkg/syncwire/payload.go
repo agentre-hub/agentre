@@ -37,7 +37,7 @@ import (
 // GuardPayload 强制执行这条边界:键名以 id 结尾且取值是数字的一律拒。
 //
 // 同理,**账号内自然键不在载荷里,在列上**:project_location 的(项目同步标识,
-// agentred 指纹)与 agent_backend_cli 的(后端同步标识, agentred 指纹)走
+// agentred 指纹)与 device_cli_path 的(运行时类型, agentred 指纹)走
 // ScopeSyncID / AgentredFingerprint 两列,R4b 的合并与那个部分唯一索引认的都是列。
 //
 // 载荷也**不带本机独有状态**:项目的本机路径(决策 6、R9)、任务的会话与运行态、
@@ -196,7 +196,7 @@ func dedupeTrimmed(in []string) []string {
 	return out
 }
 
-// AgentBackendConfig 是引擎配置**单类型独占设置**的唯一键表:桌面端 engine_profiles.config_json
+// EngineProfileConfig 是引擎配置**单类型独占设置**的唯一键表:桌面端 engine_profiles.config_json
 // 列、同步载荷的 config 对象与 web API 用的是同一个形状、同一组 camelCase 键。
 //
 // **EnvJSON 是用户自填的透传环境变量表,按设计随引擎配置上行,在账号下明文存放。**
@@ -207,7 +207,7 @@ func dedupeTrimmed(in []string) []string {
 // 每个键都 omitempty:「没配」在线上就是键不在,全空编成 {}。这里的零值都是合法取值
 // (空 sandbox = 走 CLI 默认,空网关地址 = 还没配),哪个键属于哪种后端类型由桌面端的
 // 后端实体校验,契约只定形状。
-type AgentBackendConfig struct {
+type EngineProfileConfig struct {
 	// ModelRoutes 是嵌套的 JSON 对象而不是字符串:套一层字符串会把
 	// `{"OPUS":{…}}` 转义成 `"{\"OPUS\":…}"`,人读不了,工具也进不去。
 	ModelRoutes           json.RawMessage `json:"modelRoutes,omitempty"`
@@ -239,14 +239,14 @@ type AgentBackendConfig struct {
 // 替换**本地那一份,缺席的键即为空(缺整个 config 等同 {})。
 // AccountDefault 是「账号默认」标记:永远至多一份配置带它,接收端据此经窄口改默认。
 type EngineProfilePayload struct {
-	Type            string             `json:"type"`
-	Name            string             `json:"name"`
-	ProviderKey     string             `json:"provider_key"`
-	ModelKey        string             `json:"model_key"`
-	EnvJSON         string             `json:"env_json"`
-	ReasoningEffort string             `json:"reasoning_effort"`
-	Config          AgentBackendConfig `json:"config"`
-	AccountDefault  bool               `json:"account_default,omitempty"`
+	Type            string              `json:"type"`
+	Name            string              `json:"name"`
+	ProviderKey     string              `json:"provider_key"`
+	ModelKey        string              `json:"model_key"`
+	EnvJSON         string              `json:"env_json"`
+	ReasoningEffort string              `json:"reasoning_effort"`
+	Config          EngineProfileConfig `json:"config"`
+	AccountDefault  bool                `json:"account_default,omitempty"`
 }
 
 // DevicePrefPayload 是 kind=device_pref 的载荷:一台设备的标签与它在账号设备顺序里的

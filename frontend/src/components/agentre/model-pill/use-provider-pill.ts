@@ -546,7 +546,7 @@ export function useProviderPill({
     resolvedModelLabel: invalid ? "" : pillState.modelLabel,
     resolvedModelId: invalid ? "" : pillState.modelId,
     boundResolutionLabel: cliBound
-      ? `${i18n.t(`agentBackends.backendType.${backendType}.shortLabel`, { ns: AGENTRE_UI_NAMESPACE })}${cliBound.label ? ` · ${cliBound.label}` : ""}`
+      ? `${i18n.t(`engineProfiles.backendType.${backendType}.shortLabel`, { ns: AGENTRE_UI_NAMESPACE })}${cliBound.label ? ` · ${cliBound.label}` : ""}`
       : boundState.resolutionLabel,
     boundProviderType: boundState.providerType,
     boundProviderLabel: boundState.providerLabel,

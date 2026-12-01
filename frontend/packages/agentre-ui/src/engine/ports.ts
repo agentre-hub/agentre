@@ -1,4 +1,4 @@
-import type { BackendType } from "./agent-backends-shared";
+import type { BackendType } from "./engine-profiles-shared";
 import type { ListCliModels } from "./model-target-picker/cli-models";
 
 /**
@@ -37,7 +37,7 @@ export type ProviderView = {
 };
 
 /** A display DTO. Do not add cliPath, apiKey, envJson, or other secrets here. */
-export type BackendView = {
+export type EngineProfileView = {
   id: EngineID;
   syncId: string;
   name: string;
@@ -74,7 +74,7 @@ export type BackendView = {
 };
 
 export type ReferenceCounts = {
-  backends: number;
+  engineProfiles: number;
   sessions: number;
   routes: number;
 };
@@ -124,10 +124,10 @@ export type HermesLogoutInput = {
   url: string;
 };
 
-/** Input to `backendCredentialStatus`: identifies the engine profile by type
+/** Input to `engineProfileCredentialStatus`: identifies the engine profile by type
  * plus whichever key that type uses (OpenClaw by `syncId`, Hermes by
  * `hermesUrl`). Credentials live on the host's own local machine. */
-export type BackendCredentialStatusInput = {
+export type EngineProfileCredentialStatusInput = {
   type: string;
   syncId?: string;
   hermesUrl?: string;
@@ -138,7 +138,7 @@ export type BackendCredentialStatusInput = {
  * credential itself — only whether it is present and, for Hermes, who it is
  * signed in as.
  */
-export type BackendCredentialStatusView = {
+export type EngineProfileCredentialStatusView = {
   openClawTokenSaved: boolean;
   hermesLoggedIn: boolean;
   hermesProvider?: string;
@@ -163,8 +163,8 @@ export type ProviderInput = {
   [key: string]: unknown;
 };
 
-/** Backend input keys that sit at the top level of a backend record. */
-export type BackendTopLevelField =
+/** Engine profile input keys that sit at the top level of a profile record. */
+export type EngineProfileTopLevelField =
   | "type"
   | "name"
   | "llmProviderKey"
@@ -172,8 +172,8 @@ export type BackendTopLevelField =
   | "envJson"
   | "reasoningEffort";
 
-/** Backend input keys that live inside the backend's type-specific `config`. */
-export type BackendConfigField =
+/** Engine profile input keys that live inside the profile's type-specific `config`. */
+export type EngineProfileConfigField =
   | "modelRoutes"
   | "sandbox"
   | "approval"
@@ -189,17 +189,17 @@ export type BackendConfigField =
 
 /**
  * One field the user changed in the editor session that produced this input.
- * The name after an optional `config.` prefix is the BackendInput key carrying
+ * The name after an optional `config.` prefix is the EngineProfileInput key carrying
  * the value, so `config.defaultPermissionMode` is `input.defaultPermissionMode`.
  * The prefix marks keys stored inside `config`: a host whose server replaces
  * `config` wholesale checks `field.startsWith("config.")` and then sends the
  * whole config built from the input.
  */
-export type BackendChangedField =
-  | BackendTopLevelField
-  | `config.${BackendConfigField}`;
+export type EngineProfileChangedField =
+  | EngineProfileTopLevelField
+  | `config.${EngineProfileConfigField}`;
 
-export type BackendInput = {
+export type EngineProfileInput = {
   id?: EngineID;
   syncId?: string;
   type: string;
@@ -212,7 +212,7 @@ export type BackendInput = {
    * is not a change). Create: every populated field. Ordered as declared by
    * the draft, without duplicates. Hosts that write whole records ignore it.
    */
-  changedFields?: BackendChangedField[];
+  changedFields?: EngineProfileChangedField[];
   [key: string]: unknown;
 };
 
@@ -265,7 +265,7 @@ export interface EngineProfilePorts {
   /** Per-device verdict for this profile; the editor renders it read-only. */
   deviceStatus(id: EngineID): Promise<EngineDeviceStatusView[]>;
   /**
-   * The CLI's own model catalog for a profile (`backendId` is the profile id).
+   * The CLI's own model catalog for a profile (`engineProfileId` is the profile id).
    * Missing = the editor's CLI model list says it is unavailable.
    */
   listCLIModels?: ListCliModels;
@@ -334,16 +334,19 @@ export interface EngineSettingsPorts {
   providerReach?: ProviderReachPorts;
   engineProfiles: EngineProfilePorts;
 
-  listBackends(): Promise<BackendView[]>;
+  listEngineProfiles(): Promise<EngineProfileView[]>;
   /**
-   * Backend types whose full read/write/test contract this host implements.
+   * Runtime types whose full read/write/test contract this host implements.
    * Missing means every shared-package type is supported.
    */
   supportedBackendTypes?: readonly BackendType[];
-  createBackend(input: BackendInput): Promise<BackendView>;
-  updateBackend(id: EngineID, input: BackendInput): Promise<BackendView>;
-  deleteBackend(id: EngineID): Promise<void>;
-  testBackend?(input: BackendInput): Promise<TestResult>;
+  createEngineProfile(input: EngineProfileInput): Promise<EngineProfileView>;
+  updateEngineProfile(
+    id: EngineID,
+    input: EngineProfileInput,
+  ): Promise<EngineProfileView>;
+  deleteEngineProfile(id: EngineID): Promise<void>;
+  testEngineProfile?(input: EngineProfileInput): Promise<TestResult>;
 
   /** Optional device-only actions. Missing means hide the action. */
   testProvider?(providerKey: string, modelKey?: string): Promise<TestResult>;
@@ -351,14 +354,14 @@ export interface EngineSettingsPorts {
   /** Host may expose the desktop-only EnvJSON editor. */
   canEditEnvJSON?: boolean;
   /**
-   * Add `IS_SANDBOX=1` to an existing backend's env table, server-side.
+   * Add `IS_SANDBOX=1` to an existing engine profile's env table, server-side.
    *
    * Only for hosts that cannot edit the env table themselves. The desktop owns
    * env_json locally and mutates its own entries instead; a browser host never
    * receives env_json, so the merge has to happen behind this call. Missing
    * means the host offers no way to set the key and the hint stays read-only.
    */
-  addIsSandbox?(backendSyncId: string): Promise<void>;
+  addIsSandbox?(engineProfileSyncId: string): Promise<void>;
   /** Browser hosts disable local-only built-in backend creation. */
   canCreateBuiltin?: boolean;
   /**
@@ -366,29 +369,32 @@ export interface EngineSettingsPorts {
    * `resolveBackendCLIPath` probes the host's own $PATH for the type picker.
    */
   resolveBackendCLIPath?(backendType: string): Promise<CliProbeResult>;
-  cancelBackendTest?(requestId: string): Promise<void>;
-  createOpenClawBackend?(
-    input: BackendInput,
+  cancelEngineProfileTest?(requestId: string): Promise<void>;
+  createOpenClawEngineProfile?(
+    input: EngineProfileInput,
     token: string,
-  ): Promise<BackendView>;
-  updateOpenClawBackend?(
+  ): Promise<EngineProfileView>;
+  updateOpenClawEngineProfile?(
     id: EngineID,
-    input: BackendInput,
+    input: EngineProfileInput,
     token: string,
     clearToken: boolean,
-  ): Promise<BackendView>;
-  testOpenClawBackend?(input: BackendInput, token: string): Promise<TestResult>;
+  ): Promise<EngineProfileView>;
+  testOpenClawEngineProfile?(
+    input: EngineProfileInput,
+    token: string,
+  ): Promise<TestResult>;
   /** Hermes gated-serve login on this machine. Missing means the host cannot sign in. */
   listHermesAuthProviders?(url: string): Promise<HermesAuthProviderView[]>;
-  loginHermesBackend?(input: HermesLoginInput): Promise<HermesLoginResult>;
-  logoutHermesBackend?(input: HermesLogoutInput): Promise<void>;
+  loginHermes?(input: HermesLoginInput): Promise<HermesLoginResult>;
+  logoutHermes?(input: HermesLogoutInput): Promise<void>;
   /**
    * Queried when the editor opens. Missing means the host cannot report
    * credential status; callers must not guess it from synced fields.
    */
-  backendCredentialStatus?(
-    input: BackendCredentialStatusInput,
-  ): Promise<BackendCredentialStatusView>;
+  engineProfileCredentialStatus?(
+    input: EngineProfileCredentialStatusInput,
+  ): Promise<EngineProfileCredentialStatusView>;
   gatewayStatus?(): Promise<GatewayStatusView>;
   /**
    * The host is itself a device (the desktop): credential actions (Hermes

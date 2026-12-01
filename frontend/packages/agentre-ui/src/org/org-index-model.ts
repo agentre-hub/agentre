@@ -18,7 +18,7 @@ import {
 
 export type OrgIndexFilters = {
   search: string;
-  backendId: number;
+  engineProfileId: number;
   reportsToId: number;
   /**
    * 「待配置」：只看这些 Agent（不能对话的那批，由宿主算）。不给 = 不按这一维筛；
@@ -175,8 +175,8 @@ function matchedAgentIds(
   for (const agent of agents) {
     if (needsSetup && !needsSetup.has(agent.id)) continue;
     if (
-      filters.backendId > 0 &&
-      (agent.agentBackendId ?? 0) !== filters.backendId
+      filters.engineProfileId > 0 &&
+      (agent.engineProfileId ?? 0) !== filters.engineProfileId
     ) {
       continue;
     }

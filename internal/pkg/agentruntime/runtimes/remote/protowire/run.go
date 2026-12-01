@@ -42,7 +42,7 @@ func engineProfileToProto(id int64, v *engine_profile_entity.Backend) (*agentrew
 }
 
 // backendFromEngineProfile 是执行端按线上引擎配置（加单列的 CLI 路径）建后端的唯一一份：视图
-// 不是 agent_backends 的一行、没有设备（就在执行它的这台上）。没有引擎配置就建不出后端。
+// 不是 engine_profiles 的一行、没有设备（就在执行它的这台上）。没有引擎配置就建不出后端。
 func backendFromEngineProfile(engine *agentrewire.EngineProfile, cliPath string) *engine_profile_entity.Backend {
 	if engine == nil {
 		return nil

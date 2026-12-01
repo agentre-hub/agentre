@@ -63,7 +63,7 @@ var requiredPayloadFields = map[string][]string{
 // **它挡不住、也没打算挡的：载荷里以 JSON 字符串形式携带的正文。** 最要紧的一处是
 // backend 的 `env_json`——它是用户自填的透传环境变量表，是 backend 配置的一部分，
 // 按设计随 backend 上行，在账号下明文存放。里面不会有 App 自管的那 15 个保留键
-// （ANTHROPIC_API_KEY / OPENAI_API_KEY 等，由桌面端的 agent_backend_entity.Check
+// （ANTHROPIC_API_KEY / OPENAI_API_KEY 等，由桌面端的 engine_profile_entity.Check
 // 拒绝入库），但用户自己往里放的任何别的密钥都会原样过机。
 //
 // 这条守卫不是凭据扫描器，别把它当成一个——要挡住 env_json 就得整个字段不上行，
@@ -195,7 +195,7 @@ func checkPayloadKey(kind, key string, value any) error {
 	return nil
 }
 
-// normalizePayloadKey 把 agent_backend_id / agentBackendId / agent-backend-id 归一成
+// normalizePayloadKey 把 engine_profile_id / engineProfileId / engine-profile-id 归一成
 // 同一个形状，免得换个命名风格就绕过守卫。
 func normalizePayloadKey(key string) string {
 	var b strings.Builder

@@ -71,7 +71,7 @@ func newVersionServer(t *testing.T) *versionServer {
 }
 
 func accountSnapshot() syncwire.EngineSnapshot {
-	named := func(id, typ string, config syncwire.AgentBackendConfig) syncwire.SnapshotEngineProfile {
+	named := func(id, typ string, config syncwire.EngineProfileConfig) syncwire.SnapshotEngineProfile {
 		return syncwire.SnapshotEngineProfile{SyncID: id, EngineProfilePayload: syncwire.EngineProfilePayload{Type: typ, Name: id, Config: config}}
 	}
 	return syncwire.EngineSnapshot{
@@ -80,8 +80,8 @@ func accountSnapshot() syncwire.EngineSnapshot {
 			Models: []syncwire.LLMProviderModel{{ModelKey: "mk", ModelID: "account-model", Enabled: true}},
 		}},
 		EngineProfiles: []syncwire.SnapshotEngineProfile{
-			named("eng-plan", "claudecode", syncwire.AgentBackendConfig{DefaultPermissionMode: "plan"}),
-			named("eng-acp", "acp", syncwire.AgentBackendConfig{ACPCommand: "account-acp-agent"}),
+			named("eng-plan", "claudecode", syncwire.EngineProfileConfig{DefaultPermissionMode: "plan"}),
+			named("eng-acp", "acp", syncwire.EngineProfileConfig{ACPCommand: "account-acp-agent"}),
 		},
 		CLIPaths: []syncwire.SnapshotCLIPath{{Runtime: "claudecode", CLIPath: "/account/claude"}},
 	}

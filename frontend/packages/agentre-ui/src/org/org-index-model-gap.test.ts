@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildOrgIndex } from "./org-index-model";
 import type { OrgAgentModel, OrgDepartmentModel } from "./types";
 
-const EMPTY_FILTERS = { search: "", backendId: 0, reportsToId: 0 };
+const EMPTY_FILTERS = { search: "", engineProfileId: 0, reportsToId: 0 };
 
 function agent(p: Partial<OrgAgentModel> & { id: number }): OrgAgentModel {
   return {
@@ -18,7 +18,7 @@ function agent(p: Partial<OrgAgentModel> & { id: number }): OrgAgentModel {
     departmentName: "",
     parentAgentId: p.parentAgentId ?? 0,
     parentAgentName: "",
-    agentBackendId: p.agentBackendId ?? 0,
+    engineProfileId: p.engineProfileId ?? 0,
     sortOrder: p.sortOrder ?? 0,
     prompt: [],
     skills: [],

@@ -43,7 +43,7 @@ function setup(
   const ports = {
     listProviders: vi.fn().mockResolvedValue([PROVIDER]),
     listModels: vi.fn().mockResolvedValue([]),
-    listBackends: vi.fn().mockResolvedValue([]),
+    listEngineProfiles: vi.fn().mockResolvedValue([]),
     providerReach: reach,
   } as unknown as EngineSettingsPorts;
   return { ports, reach };

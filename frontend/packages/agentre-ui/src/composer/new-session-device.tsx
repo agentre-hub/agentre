@@ -6,7 +6,7 @@ import {
   deviceLabels,
   deviceLabelText,
 } from "../device/device-label";
-import { AgentBackendLogo } from "../engine/ai-brand-logo";
+import { BackendLogo } from "../engine/ai-brand-logo";
 import { engineDeviceReasonText } from "../engine/engine-device-reason";
 import type {
   EngineDeviceReasonView,
@@ -260,7 +260,7 @@ function DeviceLine({
                   ? d.projectPath || (projectName ? "" : source)
                   : d.reason
                     ? engineDeviceReasonText(d.reason, t)
-                    : t("agentBackends.profile.reason.unknown");
+                    : t("engineProfiles.profile.reason.unknown");
                 return (
                   <button
                     key={d.fingerprint}
@@ -381,7 +381,7 @@ function NoDevicePanel({
               <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">
                 {d.reason
                   ? engineDeviceReasonText(d.reason, t)
-                  : t("agentBackends.profile.reason.unknown")}
+                  : t("engineProfiles.profile.reason.unknown")}
               </span>
               {fix ? (
                 <Button
@@ -404,7 +404,7 @@ function NoDevicePanel({
           onClick={() => onUseAlternative(alternative.id)}
         >
           <span aria-hidden="true" className="inline-flex">
-            <AgentBackendLogo
+            <BackendLogo
               backendType={alternative.runtime}
               className="size-3.5 rounded-sm"
             />

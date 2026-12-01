@@ -238,7 +238,7 @@ func TestEngineFrom(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := dispatch.EngineFrom("e1", syncwire.EngineProfilePayload{
 				Type: "claudecode", Name: "main engine", ProviderKey: tc.main,
-				Config: syncwire.AgentBackendConfig{ModelRoutes: json.RawMessage(tc.routes)},
+				Config: syncwire.EngineProfileConfig{ModelRoutes: json.RawMessage(tc.routes)},
 			})
 			assert.Equal(t, dispatch.EngineProfile{
 				SyncID: "e1", Name: "main engine", Runtime: "claudecode",

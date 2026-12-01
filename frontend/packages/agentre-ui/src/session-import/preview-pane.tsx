@@ -14,7 +14,7 @@ import { CircleAlert, Info, Loader2 } from "lucide-react";
 
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
-import { AgentBackendLogo } from "../engine/ai-brand-logo";
+import { BackendLogo } from "../engine/ai-brand-logo";
 import { Button } from "../ui/button";
 import { FailureDetail } from "../transcript/failure-detail";
 import { MESSAGE_AVATAR_CLASS } from "../transcript/message-row";
@@ -89,7 +89,7 @@ function PreviewTranscript({
       // 预览时还没选 agent（agent 是 agentre 自己的概念，磁盘上没有），所以头像
       // 用后端徽标：这一栏问的是「这条转录长什么样」，不是「谁在说话」。
       agentAvatar: (
-        <AgentBackendLogo
+        <BackendLogo
           backendType={backend}
           className={cn(MESSAGE_AVATAR_CLASS, "bg-secondary")}
         />

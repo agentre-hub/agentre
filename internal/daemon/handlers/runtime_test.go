@@ -918,7 +918,7 @@ func TestRuntime_Run_GivenBrowserDispatchBySyncID_WhenSnapshotHasACPConfig_ThenA
 	rt := &fullRT{}
 	ctx, notif, h := setupRuntimeTestWithBackendConfig(t, rt, func(syncID string) (enginesnapshot.Profile, bool) {
 		assert.Equal(t, "be-acp", syncID)
-		return enginesnapshot.Profile{AgentBackendConfig: syncwire.AgentBackendConfig{
+		return enginesnapshot.Profile{EngineProfileConfig: syncwire.EngineProfileConfig{
 			ACPCommand: "npx",
 			ACPArgs:    []string{"-y", "@agentclientprotocol/codex-acp"},
 		}}, true
@@ -949,7 +949,7 @@ func TestRuntime_Run_GivenBrowserDispatchBySyncID_WhenSnapshotHasACPConfig_ThenA
 func TestRuntime_Run_GivenSnapshotConfig_WhenApplying_ThenReplacesWholeConfigNotOneField(t *testing.T) {
 	rt := &fullRT{}
 	ctx, notif, h := setupRuntimeTestWithBackendConfig(t, rt, func(string) (enginesnapshot.Profile, bool) {
-		return enginesnapshot.Profile{AgentBackendConfig: syncwire.AgentBackendConfig{Sandbox: "read-only"}}, true
+		return enginesnapshot.Profile{EngineProfileConfig: syncwire.EngineProfileConfig{Sandbox: "read-only"}}, true
 	})
 	be := engine_profile_entity.Backend{
 		EngineProfile: engine_profile_entity.EngineProfile{
@@ -1023,7 +1023,7 @@ func TestRuntime_Run_GivenBackendConfigAndCLIPathOverlay_WhenExecuting_ThenKeeps
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID: func(string) (enginesnapshot.Profile, bool) {
-			return enginesnapshot.Profile{AgentBackendConfig: syncwire.AgentBackendConfig{DefaultPermissionMode: "plan"}}, true
+			return enginesnapshot.Profile{EngineProfileConfig: syncwire.EngineProfileConfig{DefaultPermissionMode: "plan"}}, true
 		},
 		CLIPathForRuntime: func(string) (string, bool) { return "/private/bin/claude", true },
 	})

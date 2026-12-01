@@ -18,7 +18,7 @@ import (
 //
 // 这里也是这些设置的**唯一一份**：运行时与校验消费的 Backend 按值嵌入它，只额外带
 // 上执行设备与那台设备上的 CLI 路径。类型专属设置同样收在 config_json（形状是
-// syncwire.AgentBackendConfig），校验规则只在本类型上写一份。
+// syncwire.EngineProfileConfig），校验规则只在本类型上写一份。
 type EngineProfile struct {
 	ID int64 `gorm:"column:id;primaryKey;autoIncrement"`
 	// Type 运行时类型（见 BackendType）；创建后不可改。

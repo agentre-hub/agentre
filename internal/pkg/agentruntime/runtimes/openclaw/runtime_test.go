@@ -661,7 +661,7 @@ func TestRuntimeExecApprovalReconnectListRestoresPendingWithoutReplayingTurn(t *
 	assert.Equal(t, int32(2), listCalls.Load())
 }
 
-// Given 一轮用的是引擎配置摊成的后端视图（不是 agent_backends 的一行，ID 为零，同步身份是
+// Given 一轮用的是引擎配置摊成的后端视图（不是 engine_profiles 的一行，ID 为零，同步身份是
 // 配置自己的），When 起一轮，Then 配置解析拿到的是这份视图本身（Gateway 地址与按配置
 // sync_id 命名的 token 槽位都从它来），这一轮照常起跑，不因没有后端 ID 被拒。
 func TestRuntimeRunsEngineProfileViewWithoutBackendID(t *testing.T) {

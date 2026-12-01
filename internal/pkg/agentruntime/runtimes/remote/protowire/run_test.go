@@ -96,7 +96,7 @@ func TestRunParamsProtobufCarriesEngineProfile(t *testing.T) {
 	require.Equal(t, int64(31), got.EngineProfileID)
 
 	// 执行端按引擎配置建这一轮的后端：设置与同步身份取自配置，CLI 路径取单列的那一格，
-	// 不带设备（它就在这台设备上），也不是 agent_backends 的一行。
+	// 不带设备（它就在这台设备上），也不是 engine_profiles 的一行。
 	be := RunBackendFromProto(pb)
 	require.NotNil(t, be)
 	require.Equal(t, "profile-31", be.SyncID)

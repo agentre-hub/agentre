@@ -31,7 +31,7 @@ func (d *versionDoer) Do(r *http.Request) (*http.Response, error) {
 	version, gate := d.version, d.gate
 	d.mu.Unlock()
 	status, body := http.StatusOK, encodeSnapshot(syncwire.EngineSnapshot{
-		EngineProfiles: []syncwire.SnapshotEngineProfile{profile("eng-x", "codex", syncwire.AgentBackendConfig{Sandbox: "read-only"})},
+		EngineProfiles: []syncwire.SnapshotEngineProfile{profile("eng-x", "codex", syncwire.EngineProfileConfig{Sandbox: "read-only"})},
 	})
 	switch {
 	case r.URL.Path == "/v1/healthz":

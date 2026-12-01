@@ -35,11 +35,11 @@ type payloadCase struct {
 	fullJSON string
 }
 
-// fullAgentBackendConfig 是一份每个键都非零的后端独占设置。键名与桌面端
+// fullEngineProfileConfig 是一份每个键都非零的后端独占设置。键名与桌面端
 // engine_profiles.config_json 列逐字相同（camelCase），modelRoutes 是嵌套对象而不是
 // 转义字符串。
-func fullAgentBackendConfig() syncwire.AgentBackendConfig {
-	return syncwire.AgentBackendConfig{
+func fullEngineProfileConfig() syncwire.EngineProfileConfig {
+	return syncwire.EngineProfileConfig{
 		ModelRoutes:           json.RawMessage(`{"OPUS":{"providerKey":"anthropic-main","modelKey":"opus"}}`),
 		Sandbox:               "workspace-write",
 		Approval:              "on-request",
@@ -57,7 +57,7 @@ func fullAgentBackendConfig() syncwire.AgentBackendConfig {
 	}
 }
 
-const fullAgentBackendConfigJSON = `{"modelRoutes":{"OPUS":{"providerKey":"anthropic-main","modelKey":"opus"}},` +
+const fullEngineProfileConfigJSON = `{"modelRoutes":{"OPUS":{"providerKey":"anthropic-main","modelKey":"opus"}},` +
 	`"sandbox":"workspace-write","approval":"on-request","defaultPermissionMode":"bypassPermissions",` +
 	`"defaultModel":"opus","openclawGatewayUrl":"wss://gw.example/rpc","openclawAgentId":"oc-1",` +
 	`"openclawDefaultModel":"oc-opus","openclawSessionMode":"per-agentre-session",` +
@@ -156,13 +156,13 @@ func payloadCases() []payloadCase {
 			full: syncwire.EngineProfilePayload{
 				Type: "claudecode", Name: "Claude 主力", ProviderKey: "anthropic-main",
 				ModelKey: "opus", EnvJSON: `{"HTTP_PROXY":"http://127.0.0.1:7890"}`, ReasoningEffort: "high",
-				Config: fullAgentBackendConfig(), AccountDefault: true,
+				Config: fullEngineProfileConfig(), AccountDefault: true,
 			},
 			zeroJSON: `{"type":"","name":"","provider_key":"","model_key":"","env_json":"",` +
 				`"reasoning_effort":"","config":{}}`,
 			fullJSON: `{"type":"claudecode","name":"Claude 主力","provider_key":"anthropic-main",` +
 				`"model_key":"opus","env_json":"{\"HTTP_PROXY\":\"http://127.0.0.1:7890\"}",` +
-				`"reasoning_effort":"high","config":` + fullAgentBackendConfigJSON + `,"account_default":true}`,
+				`"reasoning_effort":"high","config":` + fullEngineProfileConfigJSON + `,"account_default":true}`,
 		},
 		{
 			kind:     syncwire.KindDevicePref,
@@ -277,7 +277,7 @@ func TestPayloads_GivenEveryContractType_ThenItPassesItsOwnGuard(t *testing.T) {
 func TestEngineProfilePayload_GivenNestedConfig_ThenRoundTripsAndPassesGuard(t *testing.T) {
 	t.Parallel()
 
-	sent := syncwire.EngineProfilePayload{Type: "claudecode", Name: "构建机", Config: fullAgentBackendConfig()}
+	sent := syncwire.EngineProfilePayload{Type: "claudecode", Name: "构建机", Config: fullEngineProfileConfig()}
 	encoded, err := json.Marshal(sent)
 	require.NoError(t, err)
 	require.NoError(t, syncwire.GuardPayload(syncwire.KindEngineProfile, encoded))
@@ -290,10 +290,10 @@ func TestEngineProfilePayload_GivenNestedConfig_ThenRoundTripsAndPassesGuard(t *
 }
 
 // 全空的 config 编成 {}：每个键都 omitempty，线上「没配」就是键不在。
-func TestAgentBackendConfig_GivenZeroValue_ThenEncodesAsEmptyObject(t *testing.T) {
+func TestEngineProfileConfig_GivenZeroValue_ThenEncodesAsEmptyObject(t *testing.T) {
 	t.Parallel()
 
-	encoded, err := json.Marshal(syncwire.AgentBackendConfig{})
+	encoded, err := json.Marshal(syncwire.EngineProfileConfig{})
 	require.NoError(t, err)
 	require.Equal(t, `{}`, string(encoded))
 }

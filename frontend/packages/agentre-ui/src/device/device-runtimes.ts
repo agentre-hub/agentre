@@ -19,8 +19,8 @@ export const DEVICE_NATIVE_LOGIN_RUNTIMES: readonly string[] = [
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 export function deviceRuntimeLabel(runtime: string, t: Translate): string {
-  return t(`agentBackends.backendType.${runtime}.shortLabel`, {
-    defaultValue: t(`agentBackends.backendType.${runtime}.label`, {
+  return t(`engineProfiles.backendType.${runtime}.shortLabel`, {
+    defaultValue: t(`engineProfiles.backendType.${runtime}.label`, {
       defaultValue: runtime,
     }),
   });

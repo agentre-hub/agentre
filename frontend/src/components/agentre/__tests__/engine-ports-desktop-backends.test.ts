@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 /**
- * desktop 端口把 BackendItem 显式挑成 BackendView：漏一个字段不会报错，
+ * desktop 端口把 EngineProfileItem 显式挑成 EngineProfileView：漏一个字段不会报错，
  * 只会让编辑弹窗把已经存进 config_json 的值显示成空（写进去读不回）。
  */
 const mocks = vi.hoisted(() => ({
@@ -36,7 +36,7 @@ describe("desktop 后端的 hermes 字段", () => {
       ],
     });
 
-    const rows = await createDesktopEngineSettingsPorts().listBackends();
+    const rows = await createDesktopEngineSettingsPorts().listEngineProfiles();
 
     expect(rows[0].hermesUrl).toBe("http://127.0.0.1:9119");
   });
@@ -58,7 +58,7 @@ describe("desktop 后端的 hermes 字段", () => {
       ],
     });
 
-    const rows = await createDesktopEngineSettingsPorts().listBackends();
+    const rows = await createDesktopEngineSettingsPorts().listEngineProfiles();
 
     expect(rows[0].hermesAuthProvider).toBe("basic");
     expect(rows[0].hermesUserId).toBe("user-7");
@@ -72,7 +72,7 @@ describe("desktop 后端的 hermes 字段", () => {
     mocks.logoutHermes.mockResolvedValue({});
     const ports = createDesktopEngineSettingsPorts();
 
-    const result = await ports.loginHermesBackend?.({
+    const result = await ports.loginHermes?.({
       url: "http://10.0.0.8:9119",
       provider: "basic",
       username: "alice",
@@ -80,7 +80,7 @@ describe("desktop 后端的 hermes 字段", () => {
     });
     expect(result).toEqual({ provider: "basic", userId: "user-7" });
 
-    await ports.logoutHermesBackend?.({ url: "http://10.0.0.8:9119" });
+    await ports.logoutHermes?.({ url: "http://10.0.0.8:9119" });
     expect(mocks.logoutHermes).toHaveBeenCalledTimes(1);
   });
 
@@ -120,7 +120,7 @@ describe("desktop 凭据操作落在本机", () => {
   it("登录落在本机", async () => {
     mocks.loginHermes.mockResolvedValue({ provider: "basic", userId: "u" });
 
-    await createDesktopEngineSettingsPorts().loginHermesBackend?.({
+    await createDesktopEngineSettingsPorts().loginHermes?.({
       url: "http://10.0.0.8:9119",
       provider: "basic",
       username: "alice",
@@ -135,7 +135,7 @@ describe("desktop 凭据操作落在本机", () => {
   it("登出落在本机，带上已保存配置的引擎配置 id", async () => {
     mocks.logoutHermes.mockResolvedValue({});
 
-    await createDesktopEngineSettingsPorts().logoutHermesBackend?.({
+    await createDesktopEngineSettingsPorts().logoutHermes?.({
       engineProfileId: 7,
       url: "http://10.0.0.8:9119",
     });
@@ -152,7 +152,7 @@ describe("desktop 凭据操作落在本机", () => {
   it("还没保存的草稿登出只按 URL（引擎配置 id 为 0）", async () => {
     mocks.logoutHermes.mockResolvedValue({});
 
-    await createDesktopEngineSettingsPorts().logoutHermesBackend?.({
+    await createDesktopEngineSettingsPorts().logoutHermes?.({
       url: "http://10.0.0.8:9119",
     });
 
@@ -173,7 +173,7 @@ describe("desktop 凭据操作落在本机", () => {
     });
 
     const status =
-      await createDesktopEngineSettingsPorts().backendCredentialStatus?.({
+      await createDesktopEngineSettingsPorts().engineProfileCredentialStatus?.({
         type: "openclaw",
         syncId: "sync-1",
       });
