@@ -10,6 +10,7 @@ import {
   SessionHeaderAgentMark,
   SessionHeaderBand,
   type SessionHeaderMetaPart,
+  removedMachineLabel,
 } from "@agentre-hub/agentre-ui";
 
 import type { ChatSessionDetail } from "@/hooks/use-chat-session";
@@ -167,6 +168,10 @@ function ChatPanelHeader({
      只是这里以前没调用）。单档 Agent 的本机会话维持今天"什么都不
      显示"的行为。 */
   if (session && (session.deviceID || session.execTargetCount > 1)) {
+    /* 设备已移除（spec 2026-11-30）：不写离线。 */
+    const removed = session.deviceRemoved
+      ? removedMachineLabel(session.deviceName, session.deviceID)
+      : null;
     metaParts.push({
       key: "device",
       testId: "chat-header-device",
@@ -175,8 +180,10 @@ function ChatPanelHeader({
       node: (
         <DeviceTag
           deviceId={session.deviceID}
-          deviceName={session.deviceName || session.deviceID}
+          deviceName={removed?.text ?? (session.deviceName || session.deviceID)}
           online={session.online ?? true}
+          removed={removed !== null}
+          title={removed?.title}
         />
       ),
     });

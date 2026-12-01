@@ -47,7 +47,7 @@ var enUS = map[int]string{
 	AgentBackendReservedEnvKey:         "Custom environment variables cannot override App-managed keys",
 	AgentBackendGatewayUnavailable:     "Local HTTP gateway is not running; please enable it in settings",
 	AgentBackendInvalidReasoningEffort: "Invalid reasoning effort; must be one of low / medium / high / xhigh / max, or empty",
-	AgentBackendInvalidDevice:          "The device this Agent backend is bound to does not exist or is offline",
+	AgentBackendInvalidDevice:          "The specified device does not exist, has been removed, or is offline",
 	AgentBackendProviderModelRequired:  "The bound LLM provider must have a default Model set",
 
 	HermesLoginRequired:       "This Hermes server requires signing in; enter a username and password",

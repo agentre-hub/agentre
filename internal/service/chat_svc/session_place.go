@@ -41,6 +41,22 @@ func localPairedDeviceView(ctx context.Context, fingerprint devicefp.Carrier) *r
 	return view
 }
 
+// sessionDeviceState 问设备服务这条会话所在设备此刻是什么状态：最后的名称、在线态，
+// 以及它是否已被移除（spec 2026-11-30「会话所在设备已移除」）。判据只有一处
+// （remote_device_svc.SessionDevice）；读不出来按「不知道」处理 —— 名字留空、不判移除，
+// 与设备查询失败时的降级一致。
+func sessionDeviceState(ctx context.Context, fingerprint devicefp.Carrier) *remote_device_svc.SessionDeviceState {
+	svc := remote_device_svc.Default()
+	if svc == nil {
+		return nil
+	}
+	st, err := svc.SessionDevice(ctx, fingerprint)
+	if err != nil {
+		return nil
+	}
+	return st
+}
+
 // lookupPairedDevice 同上，但把「读配对表失败」与「没有配对行」（nil, nil）分开。
 func lookupPairedDevice(ctx context.Context, fingerprint devicefp.Carrier) (*remote_device_svc.DeviceView, error) {
 	if fingerprint == "" || remote_device_svc.Default() == nil {

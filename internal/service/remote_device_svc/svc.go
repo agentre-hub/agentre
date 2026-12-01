@@ -113,6 +113,9 @@ type RemoteDeviceSvc interface {
 	// Remove 解除本机与一台 agentred 的配对(见 remove.go)。本机一定删;RemoveResult 说明
 	// 那台 agentred 上这台桌面端的配对是不是还在。
 	Remove(ctx context.Context, id int64) (*RemoveResult, error)
+	// SessionDevice 按指纹答「这条会话所在的设备现在是什么状态」（spec 2026-11-30
+	// 「会话所在设备已移除」）：最后的名称、在线态与是否已被移除。见 session_device.go。
+	SessionDevice(ctx context.Context, fingerprint devicefp.Carrier) (*SessionDeviceState, error)
 	// ListRemoved 按指纹列出本机的移除记录（D15），每台机器一条。见 restore.go。
 	ListRemoved(ctx context.Context) ([]RemovedDevice, error)
 	// Restore 删掉一台机器的全部移除记录，让收编把仍在账号里的它请回来（D15）。见 restore.go。

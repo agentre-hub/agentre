@@ -87,7 +87,12 @@
       "body": "History still reads and messages are not queued. The context lives on that machine and will not be reassigned — wait for it to come back, or start a new conversation from the same opening message.",
       "startNew": "Start a new conversation"
     },
-    "lastSeen": "Last seen {{time}}"
+    "lastSeen": "Last seen {{time}}",
+    "machineRemoved": {
+      "title": "{{machine}} was removed",
+      "body": "History is still readable. The conversation's context lives on that device and will not continue anywhere else. Pair it again to continue, or start a new conversation from the same opening message.",
+      "startNew": "Start a new conversation"
+    }
   },
   "importSession": {
     "menuItem": "Import local session…",

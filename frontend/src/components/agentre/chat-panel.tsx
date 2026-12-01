@@ -5,6 +5,7 @@ import { useShallow } from "zustand/react/shallow";
 import {
   ContextMeter,
   MachineOfflineBanner,
+  MachineRemovedBanner,
   PermissionModePill,
   QueuedMessagesBar,
   SessionLocationProvider,
@@ -1445,9 +1446,29 @@ function ChatPanel({
                     ) : null}
                     <UnsavedTurnNotice sessionId={sessionId} />
 
+                    {/* 会话所在设备已移除（spec 2026-11-30）：与下面的离线二选一。 */}
+                    {session && session.deviceID && session.deviceRemoved ? (
+                      <MachineRemovedBanner
+                        machineName={session.deviceName}
+                        fingerprint={session.deviceID}
+                        onStartNew={() =>
+                          useChatTabsStore
+                            .getState()
+                            .openNewSession(
+                              session.projectId ?? 0,
+                              session.agentId,
+                              "",
+                            )
+                        }
+                      />
+                    ) : null}
+
                     {/* 会话所在机器离线（R15b）：钉住的档在远端且当前离线，续轮不会改派——
                   给一条走得通的路，而不是让用户对着卡死的输入框干等。 */}
-                    {session && session.deviceID && session.online === false ? (
+                    {session &&
+                    session.deviceID &&
+                    !session.deviceRemoved &&
+                    session.online === false ? (
                       <MachineOfflineBanner
                         machineName={session.deviceName || session.deviceID}
                         onStartNew={() =>

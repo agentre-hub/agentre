@@ -819,10 +819,11 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 			var pairedDeviceID int64
 			if deviceID := place.Device; deviceID != "" {
 				resp.Session.DeviceID = deviceID
-				if dv := localPairedDeviceView(ctx, deviceID); dv != nil {
-					resp.Session.DeviceName = dv.Name
-					resp.Session.Online = dv.Online
-					pairedDeviceID = dv.ID
+				if st := sessionDeviceState(ctx, deviceID); st != nil {
+					resp.Session.DeviceName = st.Name
+					resp.Session.Online = st.Online
+					resp.Session.DeviceRemoved = st.Removed
+					pairedDeviceID = st.ID
 				} else {
 					logger.Ctx(ctx).Debug("chat_svc.LoadSession: device lookup degraded",
 						zap.String("deviceFingerprint", string(deviceID)),

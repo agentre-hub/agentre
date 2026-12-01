@@ -47,7 +47,7 @@ var zhCN = map[int]string{
 	AgentBackendReservedEnvKey:         "自定义环境变量不能覆盖 App 保留的键",
 	AgentBackendGatewayUnavailable:     "本地 HTTP 代理未启动，请先在设置中启用",
 	AgentBackendInvalidReasoningEffort: "思考力度取值不合法，仅支持 low / medium / high / xhigh / max 或留空",
-	AgentBackendInvalidDevice:          "Agent 后端绑定的设备不存在或已下线",
+	AgentBackendInvalidDevice:          "指定的设备不存在、已移除或已离线",
 	AgentBackendProviderModelRequired:  "所选 LLM 供应商未配置默认 Model，请先在供应商设置中补充",
 
 	HermesLoginRequired:       "该 Hermes 服务需要登录，请先输入账号密码登录",

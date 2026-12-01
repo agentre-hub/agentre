@@ -64,7 +64,7 @@ const (
 	AgentBackendReservedEnvKey                        // env_json 含 ANTHROPIC_BASE_URL 等保留键
 	AgentBackendGatewayUnavailable                    // 测试时本地代理未启动
 	AgentBackendInvalidReasoningEffort                // reasoning_effort 不在 6 档枚举（""/low/medium/high/xhigh/max）
-	AgentBackendInvalidDevice                         // device_id 引用的远端设备不存在或已下线
+	AgentBackendInvalidDevice                         // device_id 引用的设备不存在、已移除或已离线
 )
 
 // Agent 后端 12019~（piagent 绑定自定义供应商）

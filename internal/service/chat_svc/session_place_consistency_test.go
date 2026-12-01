@@ -252,6 +252,19 @@ func (w *placeWorld) devices(borrowed *int64, gitRoot *string) remote_device_svc
 		}
 		return w.paired, nil
 	}).AnyTimes()
+	// 会话头问的那一份设备状态（名称 / 在线 / 是否已移除）：同一张配对表，同一份读失败。
+	rds.EXPECT().SessionDevice(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, fp devicefp.Carrier) (*remote_device_svc.SessionDeviceState, error) {
+			if w.pairedErr != nil {
+				return nil, w.pairedErr
+			}
+			for _, d := range w.paired {
+				if d != nil && d.DaemonFingerprint == fp {
+					return &remote_device_svc.SessionDeviceState{ID: d.ID, Name: d.Name, Online: d.Online}, nil
+				}
+			}
+			return nil, nil
+		}).AnyTimes()
 	rds.EXPECT().Pool().Return(pool).AnyTimes()
 	prev := remote_device_svc.Default()
 	remote_device_svc.SetDefault(rds)

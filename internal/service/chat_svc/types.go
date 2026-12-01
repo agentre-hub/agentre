@@ -665,7 +665,11 @@ type ChatSessionDetail struct {
 	DeviceID   devicefp.Carrier `json:"deviceID"`
 	DeviceName string           `json:"deviceName"`
 	Online     bool             `json:"online"`
-	Cwd        string           `json:"cwd"`
+	// DeviceRemoved 为真表示这台机器已被移除（spec 2026-11-30「会话所在设备已移除」）：
+	// 判据只在 remote_device_svc.SessionDevice。为真时前端把会话头与提示条从「离线」换成
+	// 「已移除」，名称取 DeviceName（没有时显示指纹前 12 位）。
+	DeviceRemoved bool   `json:"deviceRemoved,omitempty"`
+	Cwd           string `json:"cwd"`
 	// ProjectID = 0 表示自由会话；> 0 时受 project_svc 管控。
 	// 前端 ChatPanel 用它派生 breadcrumb 路径。
 	ProjectID int64 `json:"projectId,omitempty"`

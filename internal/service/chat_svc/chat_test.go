@@ -1117,6 +1117,7 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 			assert.Equal(t, devicefp.Carrier(""), resp.Session.DeviceID)
 			assert.Equal(t, "", resp.Session.DeviceName)
 			assert.False(t, resp.Session.Online)
+			assert.False(t, resp.Session.DeviceRemoved, "本机永远不是已移除的设备")
 			assert.Equal(t, "/Users/me/proj", resp.Session.Cwd)
 		})
 
@@ -1131,9 +1132,8 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 			m.engine.EXPECT().FindAnyStatus(ctx, int64(61)).Return(&agent_backend_entity.EngineProfile{
 				ID: 61, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
-			mockRDS.EXPECT().List(ctx).Return([]*remote_device_svc.DeviceView{
-				{ID: 7, DaemonFingerprint: "sha256:device-7", Name: "linux-srv", Online: true},
-			}, nil)
+			mockRDS.EXPECT().SessionDevice(ctx, devicefp.Carrier("sha256:device-7")).Return(
+				&remote_device_svc.SessionDeviceState{ID: 7, Name: "linux-srv", Online: true}, nil)
 			expectTranscriptWindowFilled(m)
 			m.message.EXPECT().ListMeta(ctx, int64(101)).Return(nil, nil)
 
@@ -1142,6 +1142,7 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 			assert.Equal(t, devicefp.Carrier("sha256:device-7"), resp.Session.DeviceID)
 			assert.Equal(t, "linux-srv", resp.Session.DeviceName)
 			assert.True(t, resp.Session.Online)
+			assert.False(t, resp.Session.DeviceRemoved)
 		})
 
 		convey.Convey("钉在远端设备上 + device 查询失败 → DeviceID 填入但 DeviceName/Online 留零值（不报错）", func() {
@@ -1154,7 +1155,8 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 			m.engine.EXPECT().FindAnyStatus(ctx, int64(62)).Return(&agent_backend_entity.EngineProfile{
 				ID: 62, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
-			mockRDS.EXPECT().List(ctx).Return(nil, errors.New("device not found"))
+			mockRDS.EXPECT().SessionDevice(ctx, devicefp.Carrier("sha256:device-9")).Return(
+				nil, errors.New("device not found"))
 			expectTranscriptWindowFilled(m)
 			m.message.EXPECT().ListMeta(ctx, int64(102)).Return(nil, nil)
 
@@ -1162,6 +1164,75 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 			assert.NoError(t, err)
 			assert.Equal(t, devicefp.Carrier("sha256:device-9"), resp.Session.DeviceID, "DeviceID 应填入即使 device 查询失败")
 			assert.Equal(t, "", resp.Session.DeviceName)
+			assert.False(t, resp.Session.Online)
+			assert.False(t, resp.Session.DeviceRemoved, "读不出来不是「已移除」：保持今天的降级")
+		})
+
+		// spec 2026-11-30「会话所在设备已移除」：设备被移除后会话头与提示条要说「已移除」，
+		// 并显示它最后的名称 —— 不能再把它当成一台离线的机器。
+		convey.Convey("设备已移除 + 移除记录里留着名字 → DeviceRemoved, 名字取最后那个", func() {
+			m.session.EXPECT().Find(ctx, int64(105)).Return(&chat_entity.Session{
+				ID: 105, AgentID: 55, Status: consts.ACTIVE, EngineProfileID: 65, ExecDeviceFingerprint: "sha256:gone",
+			}, nil)
+			m.agent.EXPECT().Find(ctx, int64(55)).Return(&agent_entity.Agent{
+				ID: 55, Name: "跑在已移除设备上的 Agent", Status: consts.ACTIVE,
+			}, nil)
+			m.engine.EXPECT().FindAnyStatus(ctx, int64(65)).Return(&agent_backend_entity.EngineProfile{
+				ID: 65, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+			}, nil)
+			mockRDS.EXPECT().SessionDevice(ctx, devicefp.Carrier("sha256:gone")).Return(
+				&remote_device_svc.SessionDeviceState{Name: "build-box", Removed: true}, nil)
+			expectTranscriptWindowFilled(m)
+			m.message.EXPECT().ListMeta(ctx, int64(105)).Return(nil, nil)
+
+			resp, err := m.svc.LoadSession(ctx, &chat_svc.LoadSessionRequest{SessionID: 105})
+			assert.NoError(t, err)
+			assert.True(t, resp.Session.DeviceRemoved)
+			assert.Equal(t, "build-box", resp.Session.DeviceName)
+			assert.False(t, resp.Session.Online)
+		})
+
+		convey.Convey("设备已移除 + 没有留下名字 → DeviceRemoved, 名字留空交给前端回退指纹前 12 位", func() {
+			m.session.EXPECT().Find(ctx, int64(106)).Return(&chat_entity.Session{
+				ID: 106, AgentID: 56, Status: consts.ACTIVE, EngineProfileID: 66, ExecDeviceFingerprint: "sha256:gone",
+			}, nil)
+			m.agent.EXPECT().Find(ctx, int64(56)).Return(&agent_entity.Agent{
+				ID: 56, Name: "跑在已移除设备上的 Agent", Status: consts.ACTIVE,
+			}, nil)
+			m.engine.EXPECT().FindAnyStatus(ctx, int64(66)).Return(&agent_backend_entity.EngineProfile{
+				ID: 66, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+			}, nil)
+			mockRDS.EXPECT().SessionDevice(ctx, devicefp.Carrier("sha256:gone")).Return(
+				&remote_device_svc.SessionDeviceState{Removed: true}, nil)
+			expectTranscriptWindowFilled(m)
+			m.message.EXPECT().ListMeta(ctx, int64(106)).Return(nil, nil)
+
+			resp, err := m.svc.LoadSession(ctx, &chat_svc.LoadSessionRequest{SessionID: 106})
+			assert.NoError(t, err)
+			assert.True(t, resp.Session.DeviceRemoved)
+			assert.Equal(t, "", resp.Session.DeviceName)
+			assert.Equal(t, devicefp.Carrier("sha256:gone"), resp.Session.DeviceID, "指纹仍要回传，前端据此显示前 12 位")
+		})
+
+		convey.Convey("设备没有移除、只是离线 → 与今天一致（名字 + 离线，不判移除）", func() {
+			m.session.EXPECT().Find(ctx, int64(107)).Return(&chat_entity.Session{
+				ID: 107, AgentID: 57, Status: consts.ACTIVE, EngineProfileID: 67, ExecDeviceFingerprint: "sha256:sleepy",
+			}, nil)
+			m.agent.EXPECT().Find(ctx, int64(57)).Return(&agent_entity.Agent{
+				ID: 57, Name: "离线设备上的 Agent", Status: consts.ACTIVE,
+			}, nil)
+			m.engine.EXPECT().FindAnyStatus(ctx, int64(67)).Return(&agent_backend_entity.EngineProfile{
+				ID: 67, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+			}, nil)
+			mockRDS.EXPECT().SessionDevice(ctx, devicefp.Carrier("sha256:sleepy")).Return(
+				&remote_device_svc.SessionDeviceState{ID: 8, Name: "sleepy-box"}, nil)
+			expectTranscriptWindowFilled(m)
+			m.message.EXPECT().ListMeta(ctx, int64(107)).Return(nil, nil)
+
+			resp, err := m.svc.LoadSession(ctx, &chat_svc.LoadSessionRequest{SessionID: 107})
+			assert.NoError(t, err)
+			assert.False(t, resp.Session.DeviceRemoved)
+			assert.Equal(t, "sleepy-box", resp.Session.DeviceName)
 			assert.False(t, resp.Session.Online)
 		})
 
@@ -1176,9 +1247,8 @@ func TestLoadSession_PopulatesDeviceFields(t *testing.T) {
 			m.engine.EXPECT().FindAnyStatus(ctx, int64(72)).Return(&agent_backend_entity.EngineProfile{
 				ID: 72, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE,
 			}, nil)
-			mockRDS.EXPECT().List(ctx).Return([]*remote_device_svc.DeviceView{
-				{ID: 9, DaemonFingerprint: "sha256:device-9", Name: "pinned-device", Online: true},
-			}, nil)
+			mockRDS.EXPECT().SessionDevice(ctx, devicefp.Carrier("sha256:device-9")).Return(
+				&remote_device_svc.SessionDeviceState{ID: 9, Name: "pinned-device", Online: true}, nil)
 			expectTranscriptWindowFilled(m)
 			m.message.EXPECT().ListMeta(ctx, int64(103)).Return(nil, nil)
 

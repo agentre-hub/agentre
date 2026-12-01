@@ -19,6 +19,8 @@ import * as React from "react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import i18n from "@/i18n";
+
 const sonnerMocks = vi.hoisted(() => ({
   toast: {
     error: vi.fn(),
@@ -6703,6 +6705,161 @@ describe("ChatPanel · R15b 会话所在机器离线", () => {
     render(<ChatPanel sessionId={42} />);
 
     expect(screen.queryByText("Build box is offline")).toBeNull();
+  });
+});
+
+// ─── spec 2026-11-30 · 会话所在设备已移除 ──────────────────────────────────────
+//
+// 设备被移除之后，会话头与提示条要说「已移除」，并显示它最后的名称；没有名称时显示
+// 指纹前 12 位、悬停看全指纹。两处都不许再说「离线」「等它上线」——那是「还在、只是
+// 没上线」那一档的话，对着一条永远等不回来的机器说等于让人干等。
+//
+// 「已移除」是**后端**的结论（`ChatSessionDetail.deviceRemoved`），前端不自己比对设备
+// 清单：未登录、清单还没加载、读失败都不是「已移除」。
+describe("ChatPanel · 会话所在设备已移除", () => {
+  const GONE = `sha256:${"a".repeat(64)}`;
+
+  function removedSession(overrides: Record<string, unknown> = {}) {
+    return makeSession({
+      id: 42,
+      agentId: 7,
+      projectId: 2,
+      deviceID: GONE,
+      deviceName: "Build box",
+      online: false,
+      deviceRemoved: true,
+      ...overrides,
+    });
+  }
+
+  it("Given 设备已移除且留着名字, When 渲染, Then 提示条与头部都写「已移除」和那个名字", () => {
+    resetStore();
+    mockSessionStore.session = removedSession();
+
+    render(<ChatPanel sessionId={42} />);
+
+    expect(screen.getByText("Build box was removed")).toBeInTheDocument();
+    const chip = screen
+      .getByTestId("chat-header-device")
+      .querySelector('[data-removed="true"]');
+    expect(chip).not.toBeNull();
+    expect(chip).toHaveTextContent(/^Build box$/);
+  });
+
+  it("Given 设备已移除, When 读提示条正文, Then 是 spec 那句：历史仍可看、不会换到别处、重新配对或新建", () => {
+    resetStore();
+    mockSessionStore.session = removedSession();
+
+    render(<ChatPanel sessionId={42} />);
+
+    expect(screen.getByTestId("status-banner-body").textContent).toBe(
+      "History is still readable. The conversation's context lives on that device and will not continue anywhere else. Pair it again to continue, or start a new conversation from the same opening message.",
+    );
+  });
+
+  it("Given 设备已移除, When 渲染, Then 头部与提示条都不出现离线那一档的说法", () => {
+    resetStore();
+    mockSessionStore.session = removedSession();
+
+    render(<ChatPanel sessionId={42} />);
+
+    expect(screen.queryByRole("img", { name: "Offline" })).toBeNull();
+    expect(screen.queryByText(/offline/i)).toBeNull();
+    const body = screen.getByTestId("status-banner-body").textContent ?? "";
+    expect(body).not.toMatch(/wait/i);
+    expect(body).not.toMatch(/come back/i);
+  });
+
+  it("Given 设备已移除且没有留下名字, When 渲染, Then 显示指纹前 12 位, 悬停看全指纹", () => {
+    resetStore();
+    mockSessionStore.session = removedSession({ deviceName: "" });
+
+    render(<ChatPanel sessionId={42} />);
+
+    const short = `sha256:${"a".repeat(12)}`;
+    expect(screen.getByText(`${short} was removed`)).toHaveAttribute(
+      "title",
+      GONE,
+    );
+    const chip = screen
+      .getByTestId("chat-header-device")
+      .querySelector('[data-removed="true"]');
+    expect(chip).toHaveTextContent(new RegExp(`^${short}$`));
+    expect(chip?.getAttribute("title")).toBe(GONE);
+  });
+
+  it("Given 设备已移除, When 按下出口, Then 仍能就地开一条同项目同 Agent 的新会话", async () => {
+    resetStore();
+    mockSessionStore.session = removedSession();
+    const openNewSession = vi.fn();
+    useChatTabsStore.setState({ openNewSession });
+
+    render(<ChatPanel sessionId={42} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Start a new conversation" }),
+    );
+
+    expect(openNewSession).toHaveBeenCalledWith(2, 7, "");
+  });
+
+  it("Given 设备没有移除、只是离线, When 渲染, Then 头部与提示条与今天完全一致", () => {
+    resetStore();
+    mockSessionStore.session = removedSession({
+      deviceRemoved: false,
+      deviceName: "Build box",
+    });
+
+    render(<ChatPanel sessionId={42} />);
+
+    expect(screen.getByText("Build box is offline")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Offline" })).toBeInTheDocument();
+    const header = screen.getByTestId("chat-header-device");
+    expect(header.querySelector('[data-removed="true"]')).toBeNull();
+    expect(header).toHaveTextContent(/Build box$/);
+  });
+
+  it("Given 界面语言是中文, When 设备已移除, Then 两处都是中文的「已移除」, 不出现「离线」「等它上线」", async () => {
+    onTestFinished(async () => {
+      await i18n.changeLanguage("en");
+    });
+    await i18n.changeLanguage("zh-CN");
+    resetStore();
+    mockSessionStore.session = removedSession();
+
+    render(<ChatPanel sessionId={42} />);
+
+    expect(screen.getByText("Build box 已移除")).toBeInTheDocument();
+    expect(screen.getByTestId("status-banner-body").textContent).toBe(
+      "历史仍可查看。会话的上下文在那台设备上，不会换到别处继续。重新配对后可以继续，或用同样的开头新建一个会话。",
+    );
+    expect(screen.getByTestId("status-banner-title")).toHaveTextContent(
+      /^Build box 已移除$/,
+    );
+    expect(screen.getByTestId("chat-header-device")).not.toHaveTextContent(
+      /离线/,
+    );
+    expect(screen.getByTestId("status-banner-body")).not.toHaveTextContent(
+      /离线|等它上线/,
+    );
+  });
+
+  it("Given 界面语言是中文且没有留下名字, When 设备已移除, Then 头部显示指纹前 12 位", async () => {
+    onTestFinished(async () => {
+      await i18n.changeLanguage("en");
+    });
+    await i18n.changeLanguage("zh-CN");
+    resetStore();
+    mockSessionStore.session = removedSession({ deviceName: "" });
+
+    render(<ChatPanel sessionId={42} />);
+
+    const short = `sha256:${"a".repeat(12)}`;
+    expect(screen.getByText(`${short} 已移除`)).toBeInTheDocument();
+    expect(
+      screen
+        .getByTestId("chat-header-device")
+        .querySelector('[data-removed="true"]'),
+    ).toHaveTextContent(new RegExp(`^${short}$`));
   });
 });
 

@@ -737,7 +737,7 @@ const FINGERPRINT_PREFIX_HEX = 12;
  * 反而让人认不出这串东西是个指纹。本来就短的(测试替身、未来别的算法)原样交出 ——
  * 截断是为了别占满一行,不是为了藏信息。
  */
-function shortFingerprint(fingerprint: string): string {
+export function shortFingerprint(fingerprint: string): string {
   const sep = fingerprint.indexOf(":");
   const scheme = sep >= 0 ? fingerprint.slice(0, sep + 1) : "";
   const digest = fingerprint.slice(sep + 1);

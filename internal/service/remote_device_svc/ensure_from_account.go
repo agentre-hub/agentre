@@ -45,6 +45,9 @@ func (s *service) AdoptListedDevices(ctx context.Context, devices []server_svc.D
 			selfName, ok = d.Name, true
 		}
 	}
+	// 这是一次成功的账号设备清单读取：记下来，会话才知道一台只靠账号存在的机器是不是
+	// 已经不在账号里了（见 session_device.go）。拉取失败时走不到这里，上一份清单留着。
+	s.recordAccountDevices(adopting)
 	if _, aerr := s.AdoptAccountDevices(ctx, adopting); aerr != nil {
 		return selfName, ok, aerr
 	}

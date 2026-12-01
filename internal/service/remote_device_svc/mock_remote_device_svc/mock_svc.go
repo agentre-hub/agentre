@@ -360,6 +360,21 @@ func (mr *MockRemoteDeviceSvcMockRecorder) Restore(ctx, fingerprint any) *gomock
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Restore", reflect.TypeOf((*MockRemoteDeviceSvc)(nil).Restore), ctx, fingerprint)
 }
 
+// SessionDevice mocks base method.
+func (m *MockRemoteDeviceSvc) SessionDevice(ctx context.Context, fingerprint devicefp.Carrier) (*remote_device_svc.SessionDeviceState, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SessionDevice", ctx, fingerprint)
+	ret0, _ := ret[0].(*remote_device_svc.SessionDeviceState)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SessionDevice indicates an expected call of SessionDevice.
+func (mr *MockRemoteDeviceSvcMockRecorder) SessionDevice(ctx, fingerprint any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SessionDevice", reflect.TypeOf((*MockRemoteDeviceSvc)(nil).SessionDevice), ctx, fingerprint)
+}
+
 // SetWatcher mocks base method.
 func (m *MockRemoteDeviceSvc) SetWatcher(w remote_device_svc.WatcherPort) {
 	m.ctrl.T.Helper()

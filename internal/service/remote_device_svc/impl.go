@@ -26,6 +26,11 @@ type service struct {
 	// osesMu / oses 是 watcher 从 health.ping 记下的系统(GOOS/GOARCH)。同为进程内缓存。
 	osesMu sync.RWMutex
 	oses   map[int64]string
+
+	// accountMu / accountDevices 是最近一次**成功**读到的账号设备指纹集合（见
+	// session_device.go）。nil = 还没成功读过，或已登出：那时「账号里没有这台机器」不成立。
+	accountMu      sync.RWMutex
+	accountDevices map[devicefp.Carrier]struct{}
 }
 
 // daemonBuild 是远端 agentred 自报的一对构建标识。Commit 为空串是有意义的取值
