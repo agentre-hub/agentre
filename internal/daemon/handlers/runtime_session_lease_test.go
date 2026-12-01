@@ -78,7 +78,7 @@ func newSessionLeaseFixture(t *testing.T, rt agentruntime.Runtime) *sessionLease
 	ctrl := gomock.NewController(t)
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		Gateway: mock_handlers.NewMockGatewayPort(ctrl), Lookup: mock_handlers.NewMockLLMProviderLookupPort(ctrl),
 		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },

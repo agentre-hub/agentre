@@ -191,6 +191,9 @@ type RuntimeHandlers struct {
 	// goroutine 在真实 runtime 的 AutonomousTurns(sid) channel close(子进程 evict)时
 	// 退出并清这条,下次 Run 复用 / 重 spawn 时再起。
 	autoSubs sync.Map // sessionID(int64) → struct{}
+	// background 计着本 handler 起的、还没退出的轮次 goroutine(fanout 与自主续轮转发)。
+	// 它们有意活过发起它们的请求与连接,所以谁要换掉它们还在用的东西,得先等它归零。
+	background sync.WaitGroup
 }
 
 type runtimeSession struct {
@@ -1019,10 +1022,10 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	// 这一轮(连同它续出来的残留插话轮)收尾:会话进程还在时,桌面端随它附带的租约留给
 	// 进程,否则随之丢掉。
 	leaseToken := h.claimRunLeases(em.rid)
-	go func() {
+	h.background.Go(func() {
 		defer h.endTurnLeases(em.rid, leaseToken)
 		h.fanout(em, owner, events, result, scribe, &turnOrigin{rt: rt, req: req, engineProfile: engineProfile})
-	}()
+	})
 	return ack, nil
 }
 
@@ -1201,10 +1204,10 @@ func (h *RuntimeHandlers) startPreparedPi(
 	scribe, userMessageMinSeq, userMessageSeq := h.beginTranscript(em, request.GetUserText(), piUserBlocks, userSourceFor(request))
 	ack.UserMessageMinSeq, ack.UserMessageSeq = userMessageMinSeq, userMessageSeq
 	leaseToken := h.claimRunLeases(em.rid)
-	go func() {
+	h.background.Go(func() {
 		defer h.endTurnLeases(em.rid, leaseToken)
 		h.fanout(em, owner, events, result, scribe, nil)
-	}()
+	})
 	return ack, nil
 }
 
@@ -1663,7 +1666,7 @@ func (h *RuntimeHandlers) startAutonomousFanout(em *sessionEmitter, src agentrun
 	}
 	// 订阅活着 = 这条会话的进程活着:桌面端附带的租约留到它退出(见 holdRunLeases)。
 	h.sessionProcessStarted(rid)
-	go func() {
+	h.background.Go(func() {
 		defer func() {
 			h.autoSubs.Delete(rid)
 			h.sessionProcessEnded(rid)
@@ -1672,7 +1675,7 @@ func (h *RuntimeHandlers) startAutonomousFanout(em *sessionEmitter, src agentrun
 			h.forwardAutonomousTurn(em, at)
 		}
 		log.Printf("runtime.autonomousTurn: source closed conversation=%s", em.conversationID)
-	}()
+	})
 }
 
 // forwardAutonomousTurn 转发一轮自主续轮:先 Started,再逐事件 Event,最后 Done

@@ -1249,7 +1249,8 @@ func TestRun_SpawnAfterSetPermissionMode(t *testing.T) {
 		for range events {
 		}
 		So(launchMode, ShouldEqual, "bypassPermissions")
-		So(captured, ShouldNotBeNil)
+		// 只比指针：ShouldNotBeNil 通过时也会反射打印整个替身，与池在后台关它竞争。
+		So(captured != nil, ShouldBeTrue)
 		So(captured.setPermissionModeCalls, ShouldResemble, []string{"plan"})
 		r.CloseAllSessions(ctx)
 	})
@@ -1278,7 +1279,7 @@ func TestRun_SpawnAfterSetPermissionMode(t *testing.T) {
 		So(err, ShouldBeNil)
 		for range events {
 		}
-		So(captured, ShouldNotBeNil)
+		So(captured != nil, ShouldBeTrue)
 		So(captured.setPermissionModeCalls, ShouldBeEmpty)
 		r.CloseAllSessions(ctx)
 	})
@@ -1846,7 +1847,8 @@ func TestRun_UnrecordedLaunchIdentityEvictsAndRespawns(t *testing.T) {
 			So(atomic.LoadInt32(&spawnCount), ShouldEqual, 1)
 			v, ok := r.cache.Get(sessionKey(91))
 			So(ok, ShouldBeTrue)
-			So(v, ShouldNotEqual, stale)
+			// 只比指针：ShouldNotEqual 会反射打印两条会话，与池在后台关 stale 竞争。
+			So(v != stale, ShouldBeTrue)
 		})
 	})
 }

@@ -48,6 +48,9 @@ type CLISessionPool struct {
 	idleCap int
 	ll      *list.List
 	index   map[string]*list.Element
+	// closeGrace 是优雅关闭的宽限期,超时后升级到硬杀。它随池而不是包级变量:关闭跑在
+	// 后台 goroutine 里,会活过触发它的那次调用,随时改得动的全局值与它之间没有同步。
+	closeGrace time.Duration
 }
 
 type cliSessionEntry struct {
@@ -68,9 +71,10 @@ func NewCLISessionPool(idleCap int) *CLISessionPool {
 		idleCap = 1
 	}
 	return &CLISessionPool{
-		idleCap: idleCap,
-		ll:      list.New(),
-		index:   map[string]*list.Element{},
+		idleCap:    idleCap,
+		ll:         list.New(),
+		index:      map[string]*list.Element{},
+		closeGrace: defaultCloseGrace,
 	}
 }
 
@@ -102,7 +106,7 @@ func (p *CLISessionPool) put(key string, v ctxCloser, identity string, identityS
 		el.Value = ent
 		p.ll.MoveToFront(el)
 		p.mu.Unlock()
-		go closeWithTimeout(old)
+		go p.closeWithTimeout(old)
 		return
 	}
 	el := p.ll.PushFront(ent)
@@ -133,7 +137,7 @@ func (p *CLISessionPool) GetWithIdentity(key, identity string) (ctxCloser, bool)
 		p.ll.Remove(el)
 		delete(p.index, key)
 		p.mu.Unlock()
-		go closeWithTimeout(ent.val)
+		go p.closeWithTimeout(ent.val)
 		return nil, false
 	}
 	p.ll.MoveToFront(el)
@@ -163,7 +167,7 @@ func (p *CLISessionPool) mark(key string, state CLISessionState, prune bool) {
 	}
 	p.mu.Unlock()
 	for _, old := range closing {
-		go closeWithTimeout(old)
+		go p.closeWithTimeout(old)
 	}
 }
 
@@ -294,7 +298,7 @@ func (p *CLISessionPool) PruneIdleOlderThan(ttl time.Duration) int {
 	}
 	p.mu.Unlock()
 	for _, old := range closing {
-		go closeWithTimeout(old)
+		go p.closeWithTimeout(old)
 	}
 	return len(closing)
 }
@@ -340,13 +344,13 @@ func (p *CLISessionPool) Remove(key string) {
 	p.ll.Remove(el)
 	delete(p.index, key)
 	p.mu.Unlock()
-	go closeWithTimeout(ent.val)
+	go p.closeWithTimeout(ent.val)
 }
 
 // RemoveAll 摘空池并在后台关闭每个条目,不等收尾。需要「收干净了」的保证时用 CloseAll。
 func (p *CLISessionPool) RemoveAll() {
 	for _, v := range p.drainAll() {
-		go closeWithTimeout(v)
+		go p.closeWithTimeout(v)
 	}
 }
 
@@ -366,7 +370,7 @@ func (p *CLISessionPool) CloseAll(ctx context.Context) error {
 		wg.Add(1)
 		go func(c ctxCloser) {
 			defer wg.Done()
-			closeWithTimeout(c)
+			p.closeWithTimeout(c)
 		}(v)
 	}
 	done := make(chan struct{})
@@ -399,7 +403,7 @@ func (p *CLISessionPool) KillAll() {
 		if killer, ok := v.(ctxKiller); ok {
 			_ = killer.Kill(context.Background())
 		}
-		go closeWithTimeout(v)
+		go p.closeWithTimeout(v)
 	}
 }
 
@@ -438,15 +442,8 @@ func (p *CLISessionPool) idleLenLocked() int {
 	return n
 }
 
-// closeGracePeriod 是优雅关闭的宽限期,超时后升级到硬杀。单测覆写成毫秒级。
-var closeGracePeriod = 3 * time.Second
-
-// setCloseGraceForTest 覆写宽限期,返回还原函数。仅供单测使用。
-func setCloseGraceForTest(d time.Duration) func() {
-	old := closeGracePeriod
-	closeGracePeriod = d
-	return func() { closeGracePeriod = old }
-}
+// defaultCloseGrace 是池默认的优雅关闭宽限期(见 CLISessionPool.closeGrace)。
+const defaultCloseGrace = 3 * time.Second
 
 // closeWithTimeout 关掉一个被 evict 的 session,优雅关闭救不回来时升级到硬杀。
 //
@@ -456,7 +453,7 @@ func setCloseGraceForTest(d time.Duration) func() {
 // 进程死亡后 Close 那一路自然收尾。
 //
 // 不实现 ctxKiller 的实现体(测试替身、纯内存 Runner)只等 Close 自己返回,不做别的。
-func closeWithTimeout(c ctxCloser) {
+func (p *CLISessionPool) closeWithTimeout(c ctxCloser) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -467,7 +464,7 @@ func closeWithTimeout(c ctxCloser) {
 		<-done
 		return
 	}
-	timer := time.NewTimer(closeGracePeriod)
+	timer := time.NewTimer(p.closeGrace)
 	defer timer.Stop()
 	select {
 	case <-done:

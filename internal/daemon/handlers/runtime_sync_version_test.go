@@ -61,9 +61,9 @@ func (a *accountData) profile(typ string) func(string) (enginesnapshot.Profile, 
 	}
 }
 
-func newSyncVersionHandlers(rt agentruntime.Runtime, data *accountData, typ string) (*recordingOutbound, *recordingSessions, *handlers.RuntimeHandlers) {
+func newSyncVersionHandlers(t *testing.T, rt agentruntime.Runtime, data *accountData, typ string) (*recordingOutbound, *recordingSessions, *handlers.RuntimeHandlers) {
 	notif, sess := newRecordingOutbound(), newRecordingSessions()
-	return notif, sess, handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	return notif, sess, handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		RuntimeFor:             func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID: data.profile(typ), AccountData: data,
@@ -83,7 +83,7 @@ func TestRuntime_Run_GivenAVersionMismatch_ThenTheOtherRefusalReasonsStay(t *tes
 	data := &accountData{}
 	data.set(true)
 	rt := &fullRT{}
-	_, sess, h := newSyncVersionHandlers(rt, data, "codex")
+	_, sess, h := newSyncVersionHandlers(t, rt, data, "codex")
 	pinSession(t, sess, convID(9001), "eng-readonly")
 	run := func(conversation int64, profile *agentrewire.EngineProfile) error {
 		_, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{ConversationId: convID(conversation), EngineProfile: profile})
@@ -103,7 +103,7 @@ func TestRuntime_SetGoal_GivenAVersionMismatch_WhenTheRequestIsAStub_ThenRefused
 	data := &accountData{}
 	data.set(true)
 	rt := &fullRT{}
-	_, sess, h := newSyncVersionHandlers(rt, data, "codex")
+	_, sess, h := newSyncVersionHandlers(t, rt, data, "codex")
 	pinSession(t, sess, convID(9003), "eng-readonly")
 	objective := "ship"
 
@@ -132,7 +132,7 @@ func TestRuntime_Run_GivenAPiGenerationRegisteredBeforeThePause_ThenItsCachedAcc
 		t.Run(name, func(t *testing.T) {
 			data := &accountData{}
 			rt := newScriptedPreparedPiRT("pi-1")
-			_, sess, h := newSyncVersionHandlers(rt, data, "piagent")
+			_, sess, h := newSyncVersionHandlers(t, rt, data, "piagent")
 			request := &agentrewire.RuntimeRunRequest{ConversationId: convID(9010), PermissionMode: "generation", EngineProfile: tc.profile}
 			_, err := h.Run(context.Background(), request)
 			require.NoError(t, err)
@@ -171,7 +171,7 @@ func TestRuntime_SteerReplay_GivenAVersionMismatch_ThenItDoesNotReuseTheAccountP
 			data := &accountData{}
 			turns := newScriptedTurns(2)
 			rt := &fullRT{runFn: turns.run, drainFn: drainOnce(agentruntime.ConsumedSteer{QueuedID: "q1", Text: "more"})}
-			notif, sess, h := newSyncVersionHandlers(rt, data, "codex")
+			notif, sess, h := newSyncVersionHandlers(t, rt, data, "codex")
 			_, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{ConversationId: convID(9020), EngineProfile: tc.profile})
 			require.NoError(t, err)
 			if tc.paused {
@@ -216,7 +216,7 @@ func TestRuntime_SteerReplay_GivenThePauseStartsDuringAReplay_ThenThereIsNoSecon
 			return []agentruntime.ConsumedSteer{{QueuedID: "q", Text: "more"}}
 		},
 	}
-	_, sess, h := newSyncVersionHandlers(rt, data, "codex")
+	_, sess, h := newSyncVersionHandlers(t, rt, data, "codex")
 	_, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
 		ConversationId: convID(9021), EngineProfile: &agentrewire.EngineProfile{Type: "codex", SyncId: "eng-readonly"},
 	})
@@ -238,7 +238,7 @@ func TestRuntime_Run_GivenTheFallbackProviderIsPaused_ThenTheVersionsAreReported
 	lookup.EXPECT().FindByKey(gomock.Any(), "pk").Return(nil, rpcerror.SyncVersionMismatch("0.2.0", "0.1.0")).AnyTimes()
 	rt := &fullRT{}
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: newRecordingOutbound().notifierFor, Sessions: sess, SessionQuery: sess, Lookup: lookup, AccountData: data,
 		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 	})
@@ -260,7 +260,7 @@ func TestRuntime_Run_GivenAnUnsuppliedAccountProvider_WhenPaused_ThenRefusedBefo
 	lookup := mock_handlers.NewMockLLMProviderLookupPort(gomock.NewController(t))
 	lookup.EXPECT().FindByKey(gomock.Any(), "pk").Return(nil, rpcerror.SyncVersionMismatch("0.2.0", "0.1.0")).AnyTimes()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: newRecordingOutbound().notifierFor, Sessions: sess, SessionQuery: sess, Lookup: lookup,
 		RuntimeFor:  func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 		AccountData: data, RunLeases: runLeases,

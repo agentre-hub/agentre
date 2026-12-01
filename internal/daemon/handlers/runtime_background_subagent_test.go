@@ -193,7 +193,6 @@ func runBackgroundAgentLaunchTurn(t *testing.T) *backgroundCardRig {
 		notif:  newRecordingOutbound(),
 		autoCh: make(chan agentruntime.AutonomousTurn, 1),
 	}
-	t.Cleanup(func() { close(rig.autoCh) })
 	rt := &fullRT{}
 	rt.runFn = func(context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
 		launch := backgroundAgentLaunch()
@@ -206,11 +205,12 @@ func runBackgroundAgentLaunchTurn(t *testing.T) *backgroundCardRig {
 	}
 	rt.autoFn = func(int64) <-chan agentruntime.AutonomousTurn { return rig.autoCh }
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: rig.notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		Transcript: rig.store, SubagentCards: rig.store,
 		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 	})
+	t.Cleanup(func() { close(rig.autoCh) }) // 先收掉自主续轮的来源，h 才等得到转发退出
 	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
 	_, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
 		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(42), AgentId: 7, Cwd: "/tmp", UserText: "派个后台子代理",
@@ -357,13 +357,13 @@ func TestRuntime_GivenBackgroundAgrctlCardFromEndedTurn_WhenCLIFlipsLandInLaterT
 	store, notif := newCardTranscript(), newRecordingOutbound()
 	events := make(chan agentruntime.Event, 8)
 	autoCh := make(chan agentruntime.AutonomousTurn, 1)
-	t.Cleanup(func() { close(autoCh) })
 	rt := &fullRT{}
 	rt.runFn = func(context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
 		return events, &agentruntime.RunResult{}, nil
 	}
 	rt.autoFn = func(int64) <-chan agentruntime.AutonomousTurn { return autoCh }
-	h := newInjectHandlers(store, notif, rt)
+	h := newInjectHandlers(t, store, notif, rt)
+	t.Cleanup(func() { close(autoCh) }) // 同上
 	conv := convID(42)
 	_, err := h.Run(context.Background(), runRequest(t, conv))
 	require.NoError(t, err)

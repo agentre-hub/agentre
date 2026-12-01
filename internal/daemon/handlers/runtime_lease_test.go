@@ -67,7 +67,7 @@ func setupRuntimeLeaseTest(t *testing.T, rt agentruntime.Runtime, runLeases hand
 	gw := mock_handlers.NewMockGatewayPort(ctrl)
 	lookup := mock_handlers.NewMockLLMProviderLookupPort(ctrl)
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Gateway: gw, Lookup: lookup,
 		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 		RunLeases:  runLeases,
@@ -161,7 +161,7 @@ func TestRuntime_Run_GivenAccountDispatchNamingAnEngineProfile_WhenExecuting_The
 	gw := mock_handlers.NewMockGatewayPort(ctrl)
 	gw.EXPECT().URL().Return("").AnyTimes()
 	var asked []string
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Gateway: gw, Lookup: lookup,
 		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID: func(syncID string) (enginesnapshot.Profile, bool) {
@@ -266,7 +266,7 @@ func TestRuntime_Run_GivenTheNextTurnAttachesBeforeThePreviousFanoutExits_ThenIt
 	gate := &doneGate{inner: newRecordingOutbound(), reached: make(chan struct{}), release: make(chan struct{})}
 	ctrl := gomock.NewController(t)
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: gate.notifierFor, Sessions: sess, SessionQuery: sess,
 		Gateway: mock_handlers.NewMockGatewayPort(ctrl), Lookup: mock_handlers.NewMockLLMProviderLookupPort(ctrl),
 		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },

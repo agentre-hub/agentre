@@ -48,6 +48,13 @@ func (f *fakeSession) WaitClosed(t *testing.T) {
 	}
 }
 
+// newPoolWithCloseGrace 造一个宽限期为 grace 的池(要在放入会话之前定下)。
+func newPoolWithCloseGrace(idleCap int, grace time.Duration) *CLISessionPool {
+	p := NewCLISessionPool(idleCap)
+	p.closeGrace = grace
+	return p
+}
+
 func TestCLISessionPool_PrunesOnlyIdleSessions(t *testing.T) {
 	t.Run("Given more than cap idle sessions, when MarkIdle prunes, then oldest idle sessions close", func(t *testing.T) {
 		p := NewCLISessionPool(2)
@@ -139,10 +146,7 @@ func (w *wedgedSession) Kill(_ context.Context) error {
 // Close(context.Background()) —— 卡死的 CLI 会让那个 goroutine 和它的子进程一起
 // 永远留着,而 Kill() 就在旁边从没被用过。
 func TestCloseWithTimeout_GivenCloseNeverReturns_WhenGraceExpires_ThenSessionIsKilled(t *testing.T) {
-	restore := setCloseGraceForTest(20 * time.Millisecond)
-	defer restore()
-
-	p := NewCLISessionPool(8)
+	p := newPoolWithCloseGrace(8, 20*time.Millisecond)
 	w := newWedgedSession()
 	p.Put("wedged", w)
 
@@ -162,10 +166,7 @@ func TestCloseWithTimeout_GivenCloseNeverReturns_WhenGraceExpires_ThenSessionIsK
 
 // Given 一个正常关闭的会话, When 池把它 evict 掉, Then 不该被硬杀。
 func TestCloseWithTimeout_GivenCloseReturnsPromptly_WhenEvicted_ThenSessionIsNotKilled(t *testing.T) {
-	restore := setCloseGraceForTest(500 * time.Millisecond)
-	defer restore()
-
-	p := NewCLISessionPool(8)
+	p := newPoolWithCloseGrace(8, 500*time.Millisecond)
 	s := newKillableSession()
 	p.Put("healthy", s)
 
@@ -212,10 +213,7 @@ func (unkillableSession) Close(context.Context) error {
 // RemoveAll 是 fire-and-forget 的:调用方拿不到任何「收干净了」的保证,宿主进程紧接着
 // 退出时那些 goroutine 连同子进程一起被留下。关机路径要的是保证。
 func TestCloseAll_GivenWedgedAndHealthySessions_WhenClosingAll_ThenItWaitsForBoth(t *testing.T) {
-	restore := setCloseGraceForTest(20 * time.Millisecond)
-	defer restore()
-
-	p := NewCLISessionPool(8)
+	p := newPoolWithCloseGrace(8, 20*time.Millisecond)
 	healthy := newFakeSession("healthy")
 	wedged := newWedgedSession()
 	p.Put("healthy", healthy)
@@ -237,10 +235,7 @@ func TestCloseAll_GivenWedgedAndHealthySessions_WhenClosingAll_ThenItWaitsForBot
 // Given 一个连硬杀都救不回来的会话, When CloseAll 的 ctx 到期, Then 它如实返回
 // ctx 错误,而不是无限期挂住关机。
 func TestCloseAll_GivenSessionThatNeverSettles_WhenContextExpires_ThenItReportsTheDeadline(t *testing.T) {
-	restore := setCloseGraceForTest(10 * time.Millisecond)
-	defer restore()
-
-	p := NewCLISessionPool(8)
+	p := newPoolWithCloseGrace(8, 10*time.Millisecond)
 	p.Put("stuck", &unkillableSession{}) // 不认领硬杀口,Close 永不返回
 
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
@@ -257,10 +252,7 @@ func TestCloseAll_GivenSessionThatNeverSettles_WhenContextExpires_ThenItReportsT
 // 上界到了就撒手不管等于把「关机有上界」变成「关机会漏进程」:宿主进程紧接着退出,
 // 那些子进程自带进程组,不会被连坐。
 func TestCloseAll_GivenContextExpiresBeforeGrace_WhenClosing_ThenOutstandingSessionsAreKilled(t *testing.T) {
-	restore := setCloseGraceForTest(10 * time.Second) // 宽限期远大于 ctx:只能靠 ctx 那一路兜底
-	defer restore()
-
-	p := NewCLISessionPool(8)
+	p := newPoolWithCloseGrace(8, 10*time.Second) // 宽限期远大于 ctx:只能靠 ctx 那一路兜底
 	wedged := newWedgedSession()
 	p.Put("wedged", wedged)
 

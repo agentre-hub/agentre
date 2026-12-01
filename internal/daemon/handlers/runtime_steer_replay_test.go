@@ -131,9 +131,9 @@ func TestRuntime_Run_GivenTheConversationIsRunning_WhenAnyPeerStartsAnotherTurn_
 	turns := newScriptedTurns(2)
 	rt := &fullRT{runFn: turns.run}
 	notif, sess := newRecordingOutbound(), newRecordingSessions()
-	first := newRuntimeHandlersOn(rt, sess, notif)
+	first := newRuntimeHandlersOn(t, rt, sess, notif)
 	// 另一条连接:生产上每条连接一个 handler,背后是同一个 Daemon 级的会话仓储。
-	second := newRuntimeHandlersOn(rt, sess, notif)
+	second := newRuntimeHandlersOn(t, rt, sess, notif)
 	ctx := context.Background()
 	cid := convID(61)
 
@@ -178,7 +178,7 @@ func TestRuntime_Fanout_GivenSteersLeftWhenTheTurnEnds_ThenAgentredStartsTheNext
 	src := newFakeSteerSource()
 	src.Record("q2", handlers.SteerSourceEntry{Peer: "sha256:phone", Name: "iPhone"})
 	notif, sess := newRecordingOutbound(), newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, SteerSource: src,
 		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 	})
@@ -323,7 +323,7 @@ func TestRuntime_Fanout_GivenSteersLeftWhenTheTurnEnds_ThenTheReplayTurnTranscri
 	src := newFakeSteerSource()
 	src.Record("q2", handlers.SteerSourceEntry{Peer: "sha256:phone", Name: "iPhone"})
 	notif, sess := newRecordingOutbound(), newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, SteerSource: src, Transcript: tp,
 		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 	})

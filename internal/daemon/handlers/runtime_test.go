@@ -725,7 +725,7 @@ func setupRuntimeTest(t *testing.T, rt agentruntime.Runtime) (
 	gw := mock_handlers.NewMockGatewayPort(ctrl)
 	lookup := mock_handlers.NewMockLLMProviderLookupPort(ctrl)
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor:    notif.notifierFor,
 		Sessions:     sess,
 		SessionQuery: sess,
@@ -744,7 +744,7 @@ func setupRuntimeTestWithCLIOverlay(t *testing.T, rt agentruntime.Runtime,
 	t.Helper()
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		RuntimeFor:        func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 		CLIPathForRuntime: resolve,
@@ -758,7 +758,7 @@ func setupRuntimeTestWithBackendConfig(t *testing.T, rt agentruntime.Runtime,
 	t.Helper()
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		RuntimeFor:             func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID: resolve,
@@ -777,7 +777,7 @@ func setupRuntimeTestWithSessions(t *testing.T, rt agentruntime.Runtime) (
 	t.Helper()
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := newRuntimeHandlersOn(rt, sess, notif)
+	h := newRuntimeHandlersOn(t, rt, sess, notif)
 	return context.Background(), notif, sess, h
 }
 
@@ -785,8 +785,8 @@ func setupRuntimeTestWithSessions(t *testing.T, rt agentruntime.Runtime) (
 // 生产上每条连接的 bindConn 都这么造一个(见 daemon.bindConn),而它们背后是同一个
 // Daemon 级的会话仓储。判别「轮次真的结束了」与「这个 handler 从没拥有过它」需要的
 // 正是这个形状。
-func newRuntimeHandlersOn(rt agentruntime.Runtime, sess *recordingSessions, notif *recordingOutbound) *handlers.RuntimeHandlers {
-	return handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+func newRuntimeHandlersOn(t *testing.T, rt agentruntime.Runtime, sess *recordingSessions, notif *recordingOutbound) *handlers.RuntimeHandlers {
+	return handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor:    notif.notifierFor,
 		Sessions:     sess,
 		SessionQuery: sess,
@@ -994,7 +994,7 @@ func TestRuntime_Run_GivenBackendConfigAndCLIPathOverlay_WhenExecuting_ThenKeeps
 	rt := &fullRT{}
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID: func(string) (enginesnapshot.Profile, bool) {
@@ -2216,7 +2216,7 @@ func newRuntimeHandlersOnWithSource(t *testing.T, rt agentruntime.Runtime, src h
 	t.Helper()
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor:    notif.notifierFor,
 		Sessions:     sess,
 		SessionQuery: sess,
@@ -2669,15 +2669,15 @@ func TestRuntime_Submit_SessionOwnedByAnotherHandler_IsNotFoldedIntoSuccess(t *t
 		t.Helper()
 		rt := &fullRT{}
 		live := make(chan agentruntime.Event)
-		t.Cleanup(func() { close(live) })
 		rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
 			return live, &agentruntime.RunResult{}, nil
 		}
 		sess := newRecordingSessions()
-		owner := newRuntimeHandlersOn(rt, sess, newRecordingOutbound())
+		owner := newRuntimeHandlersOn(t, rt, sess, newRecordingOutbound())
+		t.Cleanup(func() { close(live) }) // 先收掉这一轮，owner 才等得到它退出
 		runWithRT(t, owner, context.Background(), convID(sid))
 		// 后接入那条连接的 handler:同一批会话行,自己的内存会话表是空的。
-		return rt, newRuntimeHandlersOn(rt, sess, newRecordingOutbound()), sess
+		return rt, newRuntimeHandlersOn(t, rt, sess, newRecordingOutbound()), sess
 	}
 
 	t.Run("submitAnswer", func(t *testing.T) {
@@ -2734,7 +2734,7 @@ func TestRuntime_Submit_SessionNoLongerRunning_StaysIdempotent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rt := &fullRT{}
 			sess := newRecordingSessions()
-			other := newRuntimeHandlersOn(rt, sess, newRecordingOutbound())
+			other := newRuntimeHandlersOn(t, rt, sess, newRecordingOutbound())
 			// 会话行在库里,但已经不是 running。
 			sess.setLifecycle("", "21", state)
 
@@ -2748,7 +2748,7 @@ func TestRuntime_Submit_SessionNoLongerRunning_StaysIdempotent(t *testing.T) {
 	t.Run("no such session", func(t *testing.T) {
 		rt := &fullRT{}
 		sess := newRecordingSessions()
-		other := newRuntimeHandlersOn(rt, sess, newRecordingOutbound())
+		other := newRuntimeHandlersOn(t, rt, sess, newRecordingOutbound())
 
 		_, err := other.SubmitAnswer(context.Background(), &agentrewire.RuntimeSubmitAnswerRequest{ConversationId: convID(22), RequestId: "r-1"})
 		require.NoError(t, err)
@@ -2774,7 +2774,7 @@ func TestRuntime_Submit_DuringTurnTeardown_StaysIdempotent(t *testing.T) {
 		return live, &agentruntime.RunResult{}, nil
 	}
 	sess := newRecordingSessions()
-	h := newRuntimeHandlersOn(rt, sess, newRecordingOutbound())
+	h := newRuntimeHandlersOn(t, rt, sess, newRecordingOutbound())
 	runWithRT(t, h, context.Background(), convID(31))
 
 	entered, release := sess.holdFinish()
@@ -3394,7 +3394,7 @@ func TestRuntime_PiAbortStartRaceFinalizesOwnerAndAllowsRetry(t *testing.T) {
 			registry := newTrackingGenerationRegistry()
 			outbound := newRecordingOutbound()
 			sessions := newRecordingSessions()
-			h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+			h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 				NotifyFor:          outbound.notifierFor,
 				Sessions:           sessions,
 				SessionQuery:       sessions,
@@ -3546,7 +3546,7 @@ func TestRuntime_PiAbortBoundsWaitForClaimedTerminalNotification(t *testing.T) {
 		allow:     make(chan struct{}),
 	}
 	sessions := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor:    func(devicefp.Initiator) handlers.NotifierPort { return notif },
 		Sessions:     sessions,
 		SessionQuery: sessions,
@@ -3607,7 +3607,7 @@ func TestRuntime_PiAbortWaitsForClaimedTerminalNotification(t *testing.T) {
 	}
 	generationRegistry := newTrackingGenerationRegistry()
 	sessions := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor:          func(devicefp.Initiator) handlers.NotifierPort { return notif },
 		Sessions:           sessions,
 		SessionQuery:       sessions,
@@ -3735,7 +3735,7 @@ func TestRuntime_ReadoptedPiSessionStillReleasesTheOverwrittenGeneration(t *test
 	notif := newRecordingOutbound()
 	sessions := newRecordingSessions()
 	registry := newTrackingGenerationRegistry()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor:          notif.notifierFor,
 		Sessions:           sessions,
 		SessionQuery:       sessions,
@@ -4091,7 +4091,7 @@ func setupRuntimeTestWithAccountBackend(t *testing.T, rt agentruntime.Runtime, a
 	gw := mock_handlers.NewMockGatewayPort(ctrl)
 	lookup := mock_handlers.NewMockLLMProviderLookupPort(ctrl)
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Gateway: gw, Lookup: lookup,
 		RuntimeFor:             func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID: func(string) (enginesnapshot.Profile, bool) { return account, true },
@@ -4554,7 +4554,7 @@ func TestRuntime_Run_GivenTranscriptStarted_ThenAckCarriesUserMessageHighestFram
 	}
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		Transcript: tp,
 		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
@@ -4609,7 +4609,7 @@ func TestRuntime_Run_GivenUserMessageSpansSeveralFrames_ThenAckCarriesBothEndsOf
 	}
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		Transcript: tp,
 		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
@@ -4669,7 +4669,7 @@ func TestRuntime_Run_GivenPeerSubmittedTurn_ThenTheUserMessageGoesOutExactlyOnce
 	}
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		Transcript: tp,
 		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
@@ -4780,7 +4780,7 @@ func TestRuntime_Run_GivenSegmentTurnFails_ThenTheSteerIsRetriedNotDropped(t *te
 	}
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		Transcript: tp,
 		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },

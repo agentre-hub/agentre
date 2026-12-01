@@ -191,13 +191,13 @@ func TestRuntime_Fanout_GivenAStopLandsWhileTheSteerReplayStarts_ThenTheReplaySe
 				return turns.run(ctx)
 			}
 			notif, sess := newRecordingOutbound(), newRecordingSessions()
-			h := newRuntimeHandlersOn(rt, sess, notif)
+			h := newRuntimeHandlersOn(t, rt, sess, notif)
 			ctx := context.Background()
 			cid := convID(76)
 			runWithRT(t, h, ctx, cid)
 			stopper := h
 			if viaAnotherConnection {
-				stopper = newRuntimeHandlersOn(rt, sess, notif)
+				stopper = newRuntimeHandlersOn(t, rt, sess, notif)
 				stopper.Adopt(ctx, cid, agent_backend_entity.TypeClaudeCode)
 			}
 

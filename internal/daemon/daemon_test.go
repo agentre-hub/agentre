@@ -1756,6 +1756,18 @@ func (c *refreshTestClock) Advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
+// requireNextRefreshScheduled 等循环按新凭据排好下一次刷新。服务端收到刷新请求时，客户端还没读
+// 应答；循环排下一次之前才把轮换后的凭据写进内存和 state.json，之后才能去读它。
+func requireNextRefreshScheduled(t *testing.T, requested <-chan time.Duration) {
+	t.Helper()
+	select {
+	case delay := <-requested:
+		assert.Equal(t, 13*time.Minute, delay, "the next refresh must be scheduled from the rotated 15m access token")
+	case <-time.After(2 * time.Second):
+		t.Fatal("refresher never scheduled the refresh after a successful one")
+	}
+}
+
 // TestDaemon_RefreshLoop_RefreshesBeforeExpiryAndRelayDialUsesFreshToken is the
 // R4/R14 happy path: with a minute-level access token the daemon must refresh
 // well before expiry, rotate both tokens back into state.json, and hand the
@@ -1850,6 +1862,7 @@ func TestDaemon_RefreshLoop_RefreshesBeforeExpiryAndRelayDialUsesFreshToken(t *t
 	case <-time.After(time.Second):
 		t.Fatal("refresh endpoint never received the refresh token")
 	}
+	requireNextRefreshScheduled(t, requested)
 
 	updated := st.Snapshot().Credential
 	assert.Equal(t, "access-2", updated.AccessToken, "state must hold the refreshed access token")
@@ -1994,6 +2007,7 @@ func TestDaemon_RefreshLoop_GivenTransientRefreshFailure_WhenRetrySucceeds_ThenC
 	}
 	release <- struct{}{}
 	require.Eventually(t, func() bool { return calls.Load() == 2 }, 2*time.Second, 10*time.Millisecond)
+	requireNextRefreshScheduled(t, requested)
 
 	updated := st.Snapshot().Credential
 	assert.Equal(t, "access-2", updated.AccessToken, "a transient failure must not prevent the eventual refresh")

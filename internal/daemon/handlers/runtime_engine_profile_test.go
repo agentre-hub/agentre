@@ -43,7 +43,7 @@ func setupRuntimeTestWithEngineProfiles(
 	gw := mock_handlers.NewMockGatewayPort(ctrl)
 	lookup := mock_handlers.NewMockLLMProviderLookupPort(ctrl)
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Gateway: gw, Lookup: lookup,
 		RuntimeFor:                   func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID:       resolve,
@@ -258,7 +258,7 @@ func TestRuntime_Run_GivenNoSnapshotYet_WhenANewSessionIsDispatchedAsAStub_ThenR
 	t.Cleanup(ctrl.Finish)
 	gw := mock_handlers.NewMockGatewayPort(ctrl)
 	lookup := mock_handlers.NewMockLLMProviderLookupPort(ctrl)
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Gateway: gw, Lookup: lookup,
 		RuntimeFor:             func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID: func(string) (enginesnapshot.Profile, bool) { return enginesnapshot.Profile{}, false },
@@ -431,7 +431,7 @@ func TestRuntime_SetGoal_GivenAPinnedSession_WhenTheGoalRequestIsATypeOnlyShell_
 	gw := mock_handlers.NewMockGatewayPort(ctrl)
 	lookup := mock_handlers.NewMockLLMProviderLookupPort(ctrl)
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Gateway: gw, Lookup: lookup,
 		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID: func(syncID string) (enginesnapshot.Profile, bool) {
@@ -602,7 +602,7 @@ func TestRuntime_Run_GivenAnotherPeersConversation_WhenAStubNamesAProfile_ThenRe
 	sess := newRecordingSessions()
 	notif := newRecordingOutbound()
 	conv := convID(8973)
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		RuntimeFor:             func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID: readOnlyCodex,
@@ -622,7 +622,7 @@ func TestRuntime_Run_GivenAnotherPeersConversation_WhenAStubNamesAProfile_ThenRe
 func TestRuntime_Run_GivenTheConversationCheckFails_ThenTheStubTurnFails(t *testing.T) {
 	rt := &fullRT{}
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: newRecordingOutbound().notifierFor, Sessions: sess, SessionQuery: sess,
 		RuntimeFor:             func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
 		EngineProfileForSyncID: readOnlyCodex,

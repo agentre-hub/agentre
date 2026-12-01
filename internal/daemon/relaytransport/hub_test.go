@@ -17,6 +17,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// record 记一条，满了就丢，绝不等。链路的回调跑在 Run 自己的 goroutine 上（见 HubLinkOptions），
+// 在那里等 channel 会把 Run 卡死；用例只断言最先几条。
+func record[T any](ch chan<- T, v T) {
+	select {
+	case ch <- v:
+	default:
+	}
+}
+
 // TestHubLink_GivenRelayDropsAndRecovers_WhenRunning_ThenReconnectsRenewsAndExchangesFrames
 // covers the daemon-owned part of R14/R20: a failed dial and a dropped outbound
 // connection retry with backoff, the replacement sends pings that renew the server
@@ -43,16 +52,13 @@ func TestHubLink_GivenRelayDropsAndRecovers_WhenRunning_ThenReconnectsRenewsAndE
 			return
 		}
 		defer func() { _ = ws.Close() }()
-		connected <- attempt
+		record(connected, attempt)
 		if attempt == 2 {
 			return // force a post-dial disconnect; the next connection must re-register.
 		}
 
 		ws.SetPingHandler(func(appData string) error {
-			select {
-			case pings <- struct{}{}:
-			default:
-			}
+			record(pings, struct{}{})
 			return ws.WriteControl(websocket.PongMessage, []byte(appData), time.Now().Add(time.Second))
 		})
 		for {
@@ -79,15 +85,15 @@ func TestHubLink_GivenRelayDropsAndRecovers_WhenRunning_ThenReconnectsRenewsAndE
 		RetryInitial:      time.Second,
 		RetryMax:          4 * time.Second,
 		RetryWait: func(_ context.Context, delay time.Duration) error {
-			retryDelays <- delay
+			record(retryDelays, delay)
 			return nil // deterministic test clock: advance every retry immediately.
 		},
 		Random: func() float64 { return 1 },
 		OnDial: func() {
-			dialed <- struct{}{}
+			record(dialed, struct{}{})
 		},
 		OnDisconnect: func(err error) {
-			disconnected <- err
+			record(disconnected, err)
 		},
 	})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -106,13 +112,22 @@ func TestHubLink_GivenRelayDropsAndRecovers_WhenRunning_ThenReconnectsRenewsAndE
 	<-dialed
 	require.Error(t, <-disconnected, "the drop must be observable to the multiplexer seam")
 
-	require.NoError(t, link.Send(websocket.BinaryMessage, []byte("outbound")))
-	select {
-	case frame := <-link.Receive():
-		assert.Equal(t, websocket.BinaryMessage, frame.MessageType)
-		assert.Equal(t, []byte("inbound"), frame.Payload)
-	case <-time.After(time.Second):
-		t.Fatal("relay response did not reach the hub frame seam")
+	// 读期限只有 20ms，pong 晚到就会再断线重连一次，这是产品的正常行为。Send 断线时不排队，
+	// 按约定（见 ErrHubUnavailable）等下一次 OnDial 再发。
+	sendOutbound := func() { _ = link.Send(websocket.BinaryMessage, []byte("outbound")) }
+	sendOutbound()
+	deadline := time.After(time.Second)
+	for received := false; !received; {
+		select {
+		case frame := <-link.Receive():
+			assert.Equal(t, websocket.BinaryMessage, frame.MessageType)
+			assert.Equal(t, []byte("inbound"), frame.Payload)
+			received = true
+		case <-dialed:
+			sendOutbound()
+		case <-deadline:
+			t.Fatal("relay response did not reach the hub frame seam")
+		}
 	}
 	select {
 	case <-pings:
