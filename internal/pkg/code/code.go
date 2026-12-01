@@ -211,7 +211,7 @@ const (
 // Chat 会话 / 消息 17000~17999
 const (
 	ChatSessionNotFound                = iota + 17000 // 会话不存在
-	ChatAgentNotChattable                             // Agent 未绑定可对话的内置后端
+	ChatAgentNotChattable                             // 生效的引擎配置不能用来对话（没绑供应商或类型不匹配）
 	ChatBlocksMalformed                               // 消息内容块解码失败
 	ChatSendInFlight                                  // 该会话已有进行中的对话
 	ChatProviderFailed                                // LLM 供应商调用失败
@@ -226,7 +226,7 @@ const (
 	ChatEditNotUser                                   // 编辑只能作用于 user 消息
 	ChatProviderSessionGone                           // CLI 的 provider 原生 Session 已不存在，本会话已重置
 	ChatRemoteProviderNotConfigured                   // 远端 agentred 未配置该 provider key
-	ChatAgentNoBackend                                // Agent 还没配置后端，对话前请先选择
+	ChatAgentNoBackend                                // 成员没有生效的引擎配置
 	ChatRemoteRunInterrupted                          // 远端 agentred 重启/会话已中断，本轮被打断（不是运行失败）
 	ChatRemoteDaemonUnreachable                       // 与远端 agentred 断连且重连未成功，本轮到此为止
 	_                                                 // 已随旧执行模型删除（编号保留，后面的码不改号）
@@ -425,7 +425,7 @@ const (
 	ChatImportTranscriptOpenFailed                  // 转录打不开(文件已删或已损坏)
 	ChatImportTranscriptReplayFailed                // 转录回放失败
 	ChatImportTranscriptEmpty                       // 这条转录解不出任何一轮
-	ChatImportAgentNoBackend                        // 这个 Agent 还没配置后端
+	ChatImportAgentNoBackend                        // 成员没有生效的引擎配置
 	// 下面五条是**转录内的就地说明块**文案(不是错误):思维链 / 子代理内部过程 /
 	// 截断 / 未闭合工具调用 / 坏行。走 i18n.T 落进 NoticeBlock 的正文。
 	ChatImportGapThinking
