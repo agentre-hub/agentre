@@ -487,6 +487,9 @@ type RunResult struct {
 	// ProcessID 是跑这一轮的本机 agent 进程(见 ProcessID)。Run 返回前填好;0 = runner
 	// 不报进程身份(远端、内置、网关等)。
 	ProcessID ProcessID
+	// ProcessExit 报这个进程何时退出、它的各类流何时交完(见 ProcessExitSource),与
+	// ProcessID 一起在 Run 返回前填好;nil = runner 不报(ProcessID 为 0 时总是 nil)。
+	ProcessExit *ProcessExitSource
 
 	// UserAnchor 是 provider 端对本轮 user prompt 的稳定标识，用于将来
 	// 「重新生成 assistant N」时反向定位到 user N 之前的会话点。

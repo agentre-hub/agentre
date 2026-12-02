@@ -34,7 +34,10 @@ func (s *chatSvc) startAutonomousWatcher(sessionID int64, pid agentruntime.Proce
 		return
 	}
 	beCopy := *be
+	// 这个进程退出时的任务收尾要等这里把它的自主续轮都处理完。
+	release := s.holdProcess(sessionID, pid)
 	go func() {
+		defer release()
 		defer s.autoWatchers.Delete(key)
 		for at := range src.AutonomousTurns(sessionID) {
 			s.driveAutonomousTurn(context.Background(), sessionID, &beCopy, at)

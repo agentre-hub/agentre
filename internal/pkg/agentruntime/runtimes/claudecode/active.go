@@ -22,7 +22,10 @@ import (
 // chan<- RuntimeEvent 换成 chan<- agentruntime.Event(其它字段一致)。
 type claudeActive struct {
 	// pid 是这个 claude 进程在宿主里的身份,spawn 时分配,随它的每条流报给宿主。
-	pid         agentruntime.ProcessID
+	pid agentruntime.ProcessID
+	// exit 报这个进程何时退出、它交出的各类流何时交完(随 RunResult 交给宿主)。每交出一条
+	// 流(Run 的一轮、自主续轮 / 后台活动桥接)之前 Open,那条流关闭之后交回。
+	exit        *agentruntime.ProcessExitSource
 	sessionUUID string
 	handle      ccSessionHandle
 	steer       *httpgateway.SteerInbox

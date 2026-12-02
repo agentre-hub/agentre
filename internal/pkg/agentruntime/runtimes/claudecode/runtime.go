@@ -408,8 +408,11 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		zap.String("providerSessionId", a.handle.ID()),
 		zap.String("cwd", req.Cwd), zap.Int("userTextBytes", len(req.UserText)))
 
+	// 先登记这一轮的流再写 prompt:进程在这一轮里退出时,宿主要等这一轮交完。
+	closeTurn := a.exit.Open(agentruntime.ProcessStreamTurns)
 	stream, err := a.handle.Stream(ctx, req.UserText, extractImages(req.UserBlocks))
 	if err != nil {
+		closeTurn()
 		logger.Ctx(ctx).Error("claudecode.Runtime: handleStream failed",
 			zap.Int64("sessionId", req.SessionID),
 			zap.String("providerSessionId", a.handle.ID()),
@@ -430,9 +433,11 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		LaunchPermissionMode: launchMode,
 		TurnToken:            token,
 		ProcessID:            a.pid,
+		ProcessExit:          a.exit,
 	}
 
 	go func() {
+		defer closeTurn()
 		var (
 			steerDrain  <-chan []httpgateway.SteerItem
 			cancelDrain func()
@@ -677,8 +682,10 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 			runtimeMode = req.PermissionMode
 		}
 	}
+	pid := agentruntime.NewProcessID()
 	cur = &claudeActive{
-		pid:            agentruntime.NewProcessID(),
+		pid:            pid,
+		exit:           watchProcessExit(pid, handle.Exited()),
 		sessionUUID:    inboxKey,
 		handle:         handle,
 		steer:          r.steer,
@@ -696,6 +703,19 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 	}
 	cur.inTurn.Store(true)
 	return cur, resolvedLaunchMode, nil
+}
+
+// watchProcessExit 给身份为 pid 的进程建一份终局记录,并在 exited 关闭(进程被回收)时报告
+// 退出。exited 为 nil 时没有进程可等,记录永远不报退出。
+func watchProcessExit(pid agentruntime.ProcessID, exited <-chan struct{}) *agentruntime.ProcessExitSource {
+	src := agentruntime.NewProcessExitSource(pid)
+	if exited != nil {
+		go func() {
+			<-exited
+			src.MarkExited()
+		}()
+	}
+	return src
 }
 
 // launchIdentity 拼出 claudecode 的启动身份:--effort、--model(effectiveModel)、

@@ -37,7 +37,10 @@ func (s *chatSvc) startSubagentActivityWatcher(sessionID int64, pid agentruntime
 		return
 	}
 	beCopy := *be
+	// 这个进程退出时的任务收尾要等这里把它的后台活动都处理完。
+	release := s.holdProcess(sessionID, pid)
 	go func() {
+		defer release()
 		defer s.subagentActivityWatchers.Delete(key)
 		defer s.clearBgRunningOnSourceClosed(sessionID, pid)
 		for act := range src.SubagentActivity(sessionID) {

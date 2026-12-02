@@ -99,3 +99,73 @@ func TestRuntime_StreamsCarryTheirProcessID(t *testing.T) {
 		})
 	})
 }
+
+func closedWithin(ch <-chan struct{}, d time.Duration) bool {
+	select {
+	case <-ch:
+		return true
+	case <-time.After(d):
+		return false
+	}
+}
+
+// TestRuntime_ReportsWhenItsProcessIsGoneAndItsStreamsDrained:宿主只在 agent 进程真的退出、
+// 且它消费的流都交完之后才收尾这个进程的任务。用户轮的流关了不算进程退出;进程退出了,
+// 还在交付的流也要等它交完。
+func TestRuntime_ReportsWhenItsProcessIsGoneAndItsStreamsDrained(t *testing.T) {
+	Convey("Given a claude process that ran a user turn and whose autonomous-turn stream is being consumed", t, func() {
+		exited := make(chan struct{})
+		autoSrc := make(chan *claudecode.AutoTurn)
+		restore := SetSessionFactoryForTest(func(ccLaunchSpec) (ccSessionHandle, error) {
+			return &fakeCCHandle{
+				id:        "fake-sid",
+				autoTurns: autoSrc,
+				exited:    exited,
+				stream: &eventCCStream{events: []claudecode.Event{
+					{Kind: claudecode.EventUsage, Usage: provider.Usage{PromptTokens: 1}},
+					{Kind: claudecode.EventDone},
+				}},
+			}, nil
+		})
+		defer restore()
+
+		r := New()
+		ctx := context.Background()
+		events, result, err := r.Run(ctx, agentruntime.RunRequest{
+			Backend:   &engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode)}},
+			SessionID: 92,
+			Cwd:       t.TempDir(),
+			UserText:  "go",
+		})
+		So(err, ShouldBeNil)
+		for range events { //nolint:revive // drain
+		}
+		defer r.CloseAllSessions(ctx)
+		turns := r.AutonomousTurns(92)
+
+		So(result.ProcessExit != nil, ShouldBeTrue)
+		So(result.ProcessExit.ProcessID(), ShouldEqual, result.ProcessID)
+		done := result.ProcessExit.Done(agentruntime.ProcessStreamTurns, agentruntime.ProcessStreamAutonomousTurns)
+
+		Convey("When the process is still alive, Then nothing is reported although the user turn's stream has closed", func() {
+			So(closedWithin(result.ProcessExit.Exited(), 30*time.Millisecond), ShouldBeFalse)
+			So(closedWithin(done, 30*time.Millisecond), ShouldBeFalse)
+		})
+
+		Convey("When the process exits while its autonomous stream is still open", func() {
+			close(exited)
+
+			Convey("Then the exit is reported but the drain waits for that stream", func() {
+				So(closedWithin(result.ProcessExit.Exited(), time.Second), ShouldBeTrue)
+				So(closedWithin(done, 30*time.Millisecond), ShouldBeFalse)
+			})
+
+			Convey("Then once that stream closes, the process is reported drained", func() {
+				close(autoSrc)
+				for range turns { //nolint:revive // drain
+				}
+				So(closedWithin(done, time.Second), ShouldBeTrue)
+			})
+		})
+	})
+}

@@ -1,0 +1,243 @@
+package chat_svc
+
+import (
+	"context"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	cagoblocks "github.com/cago-frame/agents/agent/blocks"
+	. "github.com/smartystreets/goconvey/convey"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
+	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
+	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
+)
+
+// 规格 2026-12-01「什么时候处理」→ agent 进程退出时 / 问题 8:一个本机 agent 进程正常关闭、
+// 崩溃或被强杀之后,先等它已经发来的轮次与通知处理完,再把它仍然拥有的、没有结果的卡按
+// 「任务的最终状态」收尾(子代理已停止,命令结果未知)。新进程接手的卡不动,不知道归谁的卡
+// 留到下次启动;中断一轮而进程还在时不处理;退出应用时不与收尾抢,留给下次启动。
+
+const (
+	exitingProcess agentruntime.ProcessID = 11
+	newerProcess   agentruntime.ProcessID = 12
+)
+
+// lockedStreamCapture 是并发安全的 streamCapture:退出处理在它自己的 goroutine 里推事件。
+type lockedStreamCapture struct {
+	mu     sync.Mutex
+	events []streamedEvent
+}
+
+func (c *lockedStreamCapture) Emit(_ context.Context, stream string, payload any) {
+	if ev, ok := payload.(ChatStreamEvent); ok {
+		c.mu.Lock()
+		c.events = append(c.events, streamedEvent{stream: stream, ev: ev})
+		c.mu.Unlock()
+	}
+}
+
+func (c *lockedStreamCapture) settled(sessionID int64) map[string]string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return settledEventsOn(&streamCapture{events: c.events}, sessionID)
+}
+
+func setupProcessExitTest(t *testing.T) (*mock_transcript_repo.MockMessageRepo, *mock_chat_repo.MockSessionRepo, *lockedStreamCapture, *chatSvc) {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+	msgRepo := mock_transcript_repo.NewMockMessageRepo(ctrl)
+	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
+	prevMsg, prevSess := transcript_repo.Message(), chat_repo.Session()
+	transcript_repo.RegisterMessage(msgRepo)
+	chat_repo.RegisterSession(sessRepo)
+	t.Cleanup(func() {
+		transcript_repo.RegisterMessage(prevMsg)
+		chat_repo.RegisterSession(prevSess)
+	})
+	// 卡所在的消息(发给对端那一半)在这些用例里不关心:读不到就不发,收尾照做。
+	msgRepo.EXPECT().FindAssistantBySubagentToolCallID(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+	rec := &lockedStreamCapture{}
+	return msgRepo, sessRepo, rec, &chatSvc{emitter: rec}
+}
+
+// claimedBy 报告 key 此刻是否由 pid 拥有(用一次空写探测,不改任何东西)。
+func claimedBy(s *chatSvc, key taskowner.Key, pid agentruntime.ProcessID) bool {
+	ok, _ := s.taskOwners.WriteIfOwned(key, pid, func() error { return nil })
+	return ok
+}
+
+func TestProcessExit_SettlesTheCardsTheExitedProcessStillOwns(t *testing.T) {
+	Convey("Given a claude process owning unfinished cards, a card a newer process took over and a card nobody claimed", t, func() {
+		msgRepo, sessRepo, rec, svc := setupProcessExitTest(t)
+		const sessionID = int64(9)
+		bashKey := taskowner.KeyFor(sessionID, "t-bash", "tu-bash")
+		agentKey := taskowner.KeyFor(sessionID, "t-agent", "tu-agent")
+		movedKey := taskowner.KeyFor(sessionID, "t-moved", "tu-moved")
+		for key, pid := range map[taskowner.Key]agentruntime.ProcessID{bashKey: exitingProcess, agentKey: exitingProcess, movedKey: newerProcess} {
+			_, err := svc.taskOwners.Claim(key, pid, func() error { return nil })
+			So(err, ShouldBeNil)
+		}
+		svc.addProcessBgRunning(sessionID, exitingProcess, "tu-agent")
+		svc.addProcessBgRunning(sessionID, newerProcess, "tu-moved")
+
+		src := agentruntime.NewProcessExitSource(exitingProcess)
+		closeTurn := src.Open(agentruntime.ProcessStreamTurns)
+		// 这个进程的一轮还在收尾(落库、发终态):它占着一份消费。
+		releaseTurn := svc.watchProcessExit(sessionID, src, agentruntime.ProcessStreamTurns)
+
+		var listed atomic.Bool
+		msgRepo.EXPECT().ListUnfinishedNativeCards(gomock.Any(), gomock.Any()).
+			DoAndReturn(func(context.Context, time.Time) ([]transcript_repo.UnfinishedCard, error) {
+				listed.Store(true)
+				return []transcript_repo.UnfinishedCard{
+					{SessionID: sessionID, ToolCallID: "tu-bash", TaskID: "t-bash"},
+					{SessionID: sessionID, ToolCallID: "tu-agent", TaskID: "t-agent"},
+					{SessionID: sessionID, ToolCallID: "tu-moved", TaskID: "t-moved"},
+					{SessionID: sessionID, ToolCallID: "tu-orphan", TaskID: "t-orphan"},
+					{SessionID: 10, ToolCallID: "tu-elsewhere", TaskID: "t-elsewhere"},
+				}, nil
+			})
+		msgRepo.EXPECT().SettleSubagentState(gomock.Any(), sessionID, "tu-bash").
+			Return(&blocks.SubagentStateBlock{ParentToolCallID: "tu-bash", Kind: agentruntime.SubagentKindLocalBash, Status: "unknown"}, nil)
+		msgRepo.EXPECT().SettleSubagentState(gomock.Any(), sessionID, "tu-agent").
+			Return(&blocks.SubagentStateBlock{ParentToolCallID: "tu-agent", Kind: agentruntime.SubagentKindLocalAgent, Status: "canceled"}, nil)
+		sessRepo.EXPECT().Find(gomock.Any(), sessionID).Return(&chat_entity.Session{ID: sessionID, AgentStatus: "idle"}, nil).AnyTimes()
+
+		Convey("When the process exits and its turn stream drains while that turn is still finishing", func() {
+			closeTurn()
+			src.MarkExited()
+			time.Sleep(50 * time.Millisecond)
+			// 这一轮还没处理完:什么都不收。
+			So(listed.Load(), ShouldBeFalse)
+			So(rec.settled(sessionID), ShouldBeEmpty)
+
+			releaseTurn()
+			So(eventually(func() bool { return listed.Load() && !claimedBy(svc, bashKey, exitingProcess) }), ShouldBeTrue)
+			So(eventually(func() bool { return len(rec.settled(sessionID)) == 2 }), ShouldBeTrue)
+
+			Convey("Then once that turn is handled, only the cards it still owns are settled: the command's result is unknown, the subagent is stopped", func() {
+				So(rec.settled(sessionID), ShouldResemble, map[string]string{"tu-bash": "unknown", "tu-agent": "canceled"})
+			})
+
+			Convey("Then the newer process keeps its task and its background-running entry", func() {
+				So(claimedBy(svc, movedKey, newerProcess), ShouldBeTrue)
+				So(bgRunningIDs(svc, sessionID), ShouldResemble, []string{"tu-moved"})
+			})
+
+			Convey("Then the exited process's ownership is forgotten", func() {
+				ok, _ := svc.taskOwners.WriteIfUnclaimed(agentKey, func() error { return nil })
+				So(ok, ShouldBeTrue)
+			})
+		})
+
+		Convey("When a turn of that process only starts being handled after its exit was handled", func() {
+			closeTurn()
+			releaseTurn()
+			src.MarkExited()
+			So(eventually(func() bool { return listed.Load() && !claimedBy(svc, bashKey, exitingProcess) }), ShouldBeTrue)
+			So(eventually(func() bool { return len(rec.settled(sessionID)) == 2 }), ShouldBeTrue)
+
+			// 那一轮在退出处理之后才认领了一张卡,它收尾之后这张卡同样要收。
+			lateKey := taskowner.KeyFor(sessionID, "t-late", "tu-late")
+			releaseLate := svc.watchProcessExit(sessionID, src, agentruntime.ProcessStreamTurns)
+			_, err := svc.taskOwners.Claim(lateKey, exitingProcess, func() error { return nil })
+			So(err, ShouldBeNil)
+			msgRepo.EXPECT().ListUnfinishedNativeCards(gomock.Any(), gomock.Any()).
+				Return([]transcript_repo.UnfinishedCard{{SessionID: sessionID, ToolCallID: "tu-late", TaskID: "t-late"}}, nil)
+			msgRepo.EXPECT().SettleSubagentState(gomock.Any(), sessionID, "tu-late").
+				Return(&blocks.SubagentStateBlock{ParentToolCallID: "tu-late", Kind: agentruntime.SubagentKindLocalBash, Status: "unknown"}, nil)
+			releaseLate()
+
+			Convey("Then the card that turn claimed is settled once it finishes", func() {
+				So(eventually(func() bool { return !claimedBy(svc, lateKey, exitingProcess) }), ShouldBeTrue)
+				So(rec.settled(sessionID)["tu-late"], ShouldEqual, "unknown")
+			})
+		})
+	})
+
+	Convey("Given a stopped turn whose process keeps running", t, func() {
+		_, _, rec, svc := setupProcessExitTest(t)
+		key := taskowner.KeyFor(9, "t-bash", "tu-bash")
+		_, _ = svc.taskOwners.Claim(key, exitingProcess, func() error { return nil })
+		src := agentruntime.NewProcessExitSource(exitingProcess)
+		closeTurn := src.Open(agentruntime.ProcessStreamTurns)
+		release := svc.watchProcessExit(9, src, agentruntime.ProcessStreamTurns)
+
+		Convey("When the turn ends and is handled but the process does not exit, Then no card is settled", func() {
+			closeTurn()
+			release()
+			time.Sleep(50 * time.Millisecond)
+			So(rec.settled(9), ShouldBeEmpty)
+			So(claimedBy(svc, key, exitingProcess), ShouldBeTrue)
+		})
+	})
+
+	Convey("Given the app is shutting down when the process exits", t, func() {
+		_, _, rec, svc := setupProcessExitTest(t)
+		logs := observeChatLogs(t)
+		t.Cleanup(cliprocess.ResetShutdownForTest)
+		BeginShutdown()
+		key := taskowner.KeyFor(9, "t-bash", "tu-bash")
+		_, _ = svc.taskOwners.Claim(key, exitingProcess, func() error { return nil })
+		src := agentruntime.NewProcessExitSource(exitingProcess)
+		release := svc.watchProcessExit(9, src)
+
+		Convey("When it exits, Then its cards are left for the next startup instead of racing the shutdown", func() {
+			src.MarkExited()
+			release()
+			So(eventually(func() bool {
+				return logs.FilterMessage("chat_svc.settleExitedProcess: app is shutting down; cards left for next startup").Len() == 1
+			}), ShouldBeTrue)
+			So(rec.settled(9), ShouldBeEmpty)
+			So(claimedBy(svc, key, exitingProcess), ShouldBeTrue)
+		})
+	})
+}
+
+// Given 一轮被用户停止,跑它的 claude 进程报了身份且还活着, When 这一轮收尾, Then 前台子代理
+// 已停止,而这一轮起的后台命令仍在运行(进程还在跑它),并记进这个进程名下的后台运行集合;
+// 别的进程名下的后台运行标记不被清掉。
+func TestTurnRunFinalize_GivenAStoppedTurnWhoseProcessKeepsRunning_ThenBackgroundTasksStayItsOwn(t *testing.T) {
+	rig := newTurnEndRig(t)
+	tr := rig.tr
+	tr.acc.AddToolUse(&cagoblocks.ToolUseBlock{ID: "agent-fg", Name: "Agent", Input: map[string]any{"run_in_background": false}}, "tool_use:agent-fg")
+	fg := &blocks.SubagentStateBlock{ParentToolCallID: "agent-fg", TaskID: "t-fg", Kind: agentruntime.SubagentKindLocalAgent, Status: "running"}
+	tr.acc.AddBlock(fg, "subagent_state:agent-fg")
+	tr.acc.AddToolUse(&cagoblocks.ToolUseBlock{ID: "bash-bg", Name: "Bash", Input: map[string]any{"command": "sleep 600", "run_in_background": true}}, "tool_use:bash-bg")
+	bash := &blocks.SubagentStateBlock{ParentToolCallID: "bash-bg", TaskID: "t-bash", Kind: agentruntime.SubagentKindLocalBash, Status: "running"}
+	tr.acc.AddBlock(bash, "subagent_state:bash-bg")
+	tr.result = &agentruntime.RunResult{ProcessID: exitingProcess}
+	tr.svc.addProcessBgRunning(tr.sess.ID, newerProcess, "tu-other")
+	tr.svc.aborted.Store(tr.sess.ID, struct{}{})
+
+	ctx, cancel := context.WithCancel(rig.ctx)
+	cancel()
+	tr.finalize(ctx)
+
+	assert.Equal(t, "canceled", fg.Status, "the stop ends the foreground subagent")
+	assert.Equal(t, "running", bash.Status, "the process still runs the background command")
+	require.Equal(t, []string{"bash-bg", "tu-other"}, bgRunningIDs(tr.svc, tr.sess.ID))
+	assert.True(t, claimedByProcessBg(tr.svc, tr.sess.ID, "bash-bg", exitingProcess))
+}
+
+// claimedByProcessBg 报告后台运行集合里 id 是否记在 pid 名下。
+func claimedByProcessBg(s *chatSvc, sessionID int64, id string, pid agentruntime.ProcessID) bool {
+	set := s.bgSet(sessionID)
+	set.mu.Lock()
+	defer set.mu.Unlock()
+	owner, ok := set.ids[id]
+	return ok && owner == pid
+}

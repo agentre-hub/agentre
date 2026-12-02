@@ -70,6 +70,8 @@ type ccSessionHandle interface {
 	// SubagentActivity 返回底层 Session 的后台 subagent 活动流 channel(后台 subagent 在
 	// 空闲态产生的内部活动)。子进程退出时 close。Runtime.SubagentActivity 桥接它成 agentruntime 流。
 	SubagentActivity() <-chan *claudecode.SubagentActivity
+	// Exited 在子进程退出(被回收)后关闭;nil 表示没有进程可等。
+	Exited() <-chan struct{}
 }
 
 // ccLaunchSpec 是 ccSessionFactory 的全部入参;具名结构体避免每次新增可选
@@ -127,6 +129,14 @@ func (a *ccClientAdapter) Kill(_ context.Context) error {
 	}
 	a.sess.Kill()
 	return nil
+}
+
+// Exited 转发到底层 claudecode.Session.Exited。
+func (a *ccClientAdapter) Exited() <-chan struct{} {
+	if a.sess == nil {
+		return nil
+	}
+	return a.sess.Exited()
 }
 
 // PID 转发到底层 claudecode.Session.PID(池快照的排查字段)。

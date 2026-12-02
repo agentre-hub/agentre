@@ -48,6 +48,9 @@ type turnRun struct {
 	previews <-chan agentruntime.Event
 	result   *agentruntime.RunResult
 	req      agentruntime.RunRequest
+	// releaseProcess 撤销这一轮对跑它的进程的那份消费登记(见 watchProcessExit):这一轮
+	// 收尾之后,进程退出时的任务收尾才能进行。attachRuntime 填,runTurn 收尾后调。
+	releaseProcess func()
 
 	acc *turn.Accumulator
 	// previewAcc 是预览帧用完即弃的累加器:呈现要的那点上下文攒在它里面,它不落库。
@@ -130,6 +133,9 @@ func (t *turnRun) attachRuntime(ctx context.Context) {
 	if t.result != nil && (t.be.IsClaudeCode() || t.be.IsCodex() || t.be.IsPiAgent()) {
 		t.svc.persistProviderSessionID(ctx, t.sess, t.result.ProviderSessionID, "runner-start")
 	}
+	// 跑这一轮的本机进程退出时,收尾它仍拥有的任务卡;这一轮与下面起的 watcher 都处理完
+	// 才收。必须先于 watcher 登记:watcher 的那份消费挂在这里建出的条目上。
+	t.watchProcessExit()
 	// runtime 若支持「自主续轮」(claudecode / remote claudecode 在 run_in_background
 	// 任务完成后**自主**跑一轮),惰性起每会话 watcher 把它落成纯 assistant 轮。session
 	// 已在 Run 内 spawn,此刻订阅 AutonomousTurns 才能拿到该会话的 channel;按会话 + 进程
@@ -160,6 +166,29 @@ func (t *turnRun) attachRuntime(ctx context.Context) {
 				zap.String("mode", t.result.LaunchPermissionMode),
 				zap.Error(perr))
 		}
+	}
+}
+
+// watchProcessExit 把这一轮登记成跑它的进程的一份消费(见 chatSvc.watchProcessExit),等的流是
+// 这一轮的 runner 交给宿主的那几类。runner 不报进程时什么都不做。
+func (t *turnRun) watchProcessExit() {
+	if t.result == nil || t.result.ProcessExit == nil {
+		return
+	}
+	streams := []agentruntime.ProcessStream{agentruntime.ProcessStreamTurns}
+	if _, ok := t.runner.(agentruntime.AutonomousTurnSource); ok {
+		streams = append(streams, agentruntime.ProcessStreamAutonomousTurns)
+	}
+	if _, ok := t.runner.(agentruntime.SubagentActivitySource); ok {
+		streams = append(streams, agentruntime.ProcessStreamSubagentActivity)
+	}
+	t.releaseProcess = t.svc.watchProcessExit(t.sess.ID, t.result.ProcessExit, streams...)
+}
+
+// releaseProcessHold 撤销 watchProcessExit 的登记;没登记过时什么都不做。
+func (t *turnRun) releaseProcessHold() {
+	if t.releaseProcess != nil {
+		t.releaseProcess()
 	}
 }
 
@@ -444,15 +473,15 @@ func (t *turnRun) finalize(ctx context.Context) {
 	}
 	finalBlocks := t.acc.Finalize()
 	// abort flag 提前到这里取(原在下方 LoadAndDelete) —— 若已 abort,需要在落库
-	// 之前把仍 running 的 subagent 状态改成 "canceled"。否则 CLI 被 interrupt
-	// 后没有 SubagentDone 事件到达,running 会被原样落 DB 让前端 AgentSpawnCard
-	// 永远 spin。
+	// 之前收尾本轮仍 running 的卡(前台的已停止;后台的见 SettleInterruptedTurnCards)。
+	// 否则 CLI 被 interrupt 后没有 SubagentDone 事件到达,running 会被原样落 DB 让前端
+	// AgentSpawnCard 永远 spin。
 	_, aborted := t.svc.aborted.LoadAndDelete(t.sess.ID)
 	if aborted {
-		handlers.MarkRunningSubagentsCancelled(finalBlocks)
+		handlers.SettleInterruptedTurnCards(t.acc, finalBlocks, t.processID() != 0)
 	}
 	// 未答的 AskUserQuestion 在 turn 结束后会变死卡(runner 已 Close，再提交走
-	// ErrNoActiveTurn / 无 waiter 必然失败)。与 MarkRunningSubagentsCancelled /
+	// ErrNoActiveTurn / 无 waiter 必然失败)。与 SettleInterruptedTurnCards /
 	// closeApprovals 同模式标 expired：落库让 reload 可见，下方 finalCtx 就绪后
 	// 对被标记的 block emit 锁定 patch，让在屏活卡不用 reload 立即锁。
 	expiredAsks := handlers.MarkUnansweredUserAsksExpired(finalBlocks)
@@ -553,7 +582,7 @@ func (t *turnRun) finalize(ctx context.Context) {
 		}
 	}
 	t.assistantMsg.TokensPerSec = t.turnCtx.TokensPerSec(t.assistantMsg.CompletionTokens)
-	// aborted 已在 acc.Finalize() 之后取出(见上方 MarkRunningSubagentsCancelled 调用)；
+	// aborted 已在 acc.Finalize() 之后取出(见上方 SettleInterruptedTurnCards 调用)；
 	// 这里的判定决定 StreamAborted vs StreamError/Done,以及 abort 路径跳过自动接续。
 	awaitingPlanAction := stopErr == nil && !aborted &&
 		!t.compact &&
@@ -640,8 +669,11 @@ func (t *turnRun) finalize(ctx context.Context) {
 		}
 		t.svc.publishPeerTurnEnded(t.sess.ID, t.assistantMsg, peerStopErr)
 	}
-	if aborted || stopErr != nil {
-		if t.svc.clearBgRunning(t.sess.ID) {
+	// 停止或出错收场时,跑这一轮的进程报了身份:它起的后台任务仍记在它名下(进程还在就还在
+	// 跑,退出时由退出收尾清走),与正常收尾一样;别的进程名下的不动。runner 不报进程时(远端
+	// 等)没有退出收尾可等,集合里不知道归谁的那些就在这里清走。
+	if (aborted || stopErr != nil) && t.processID() == 0 {
+		if t.svc.clearProcessBgRunning(t.sess.ID, 0) {
 			t.svc.emitBgRunningStatus(finalCtx, t.sess, t.stream)
 		}
 	} else {

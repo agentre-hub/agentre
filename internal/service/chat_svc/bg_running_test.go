@@ -36,13 +36,13 @@ func TestBgRunningSet_AddRemoveClearActive(t *testing.T) {
 	if !s.bgRunningActive(7) {
 		t.Fatal("still active: tu-2 remains")
 	}
-	if !s.clearBgRunning(7) {
+	if !s.clearProcessBgRunning(7, 0) {
 		t.Fatal("clear non-empty should report changed")
 	}
 	if s.bgRunningActive(7) {
 		t.Fatal("inactive after clear")
 	}
-	if s.clearBgRunning(7) {
+	if s.clearProcessBgRunning(7, 0) {
 		t.Fatal("clear empty should be no-op")
 	}
 }

@@ -79,27 +79,6 @@ func (s *chatSvc) removeBgRunning(sessionID int64, id string) bool {
 	return true
 }
 
-// clearBgRunning 清空会话集合，原本非空时返 true(并发一次 RunStateEvent)。
-func (s *chatSvc) clearBgRunning(sessionID int64) bool {
-	if sessionID <= 0 {
-		return false
-	}
-	v, ok := s.bgRunning.Load(sessionID)
-	if !ok {
-		return false
-	}
-	set := v.(*bgRunningSet)
-	set.mu.Lock()
-	if len(set.ids) == 0 {
-		set.mu.Unlock()
-		return false
-	}
-	set.ids = map[string]agentruntime.ProcessID{}
-	set.mu.Unlock()
-	s.emitRunStateChanged(sessionID)
-	return true
-}
-
 // clearProcessBgRunning 移除记在 pid 名下的 id,有真正移除时返 true;集合因此变空时发一次
 // RunStateEvent。别的进程(包括重新叫起了同一个任务的新进程)名下的不动。
 func (s *chatSvc) clearProcessBgRunning(sessionID int64, pid agentruntime.ProcessID) bool {

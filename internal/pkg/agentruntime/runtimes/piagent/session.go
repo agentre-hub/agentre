@@ -58,7 +58,9 @@ type clientAdapter struct {
 	sessionMu sync.Mutex
 	session   *piagent.Session
 	// closed 与 session 同受 sessionMu 保护:关闭只做一次,之后才开出来的进程没有人会收。
-	closed    bool
+	closed bool
+	// exit 是 session 那个 RPC 进程的身份与终局记录,随进程一起在 ensureSession 里建出。
+	exit      *agentruntime.ProcessExitSource
 	closeOnce sync.Once
 
 	streamMu sync.Mutex
@@ -86,7 +88,20 @@ func (a *clientAdapter) ensureSession(ctx context.Context) (*piagent.Session, er
 		return nil, err
 	}
 	a.session = session
+	exit := agentruntime.NewProcessExitSource(agentruntime.NewProcessID())
+	go func() {
+		<-session.Exited()
+		exit.MarkExited()
+	}()
+	a.exit = exit
 	return session, nil
+}
+
+// ProcessExit 交出这条会话的 RPC 进程的身份与终局记录;进程还没起来时为 nil。
+func (a *clientAdapter) ProcessExit() *agentruntime.ProcessExitSource {
+	a.sessionMu.Lock()
+	defer a.sessionMu.Unlock()
+	return a.exit
 }
 
 // Close 收掉这条会话的 RPC 进程与它的 MCP 桥配置。幂等:失败路径会同步关一次,池的
@@ -277,6 +292,11 @@ func (a *clientAdapter) ActiveInterruptor() interruptable {
 		return nil
 	}
 	return a.stream
+}
+
+// processExitReporter 是会话可选报出的进程身份与终局记录(见 clientAdapter.ProcessExit)。
+type processExitReporter interface {
+	ProcessExit() *agentruntime.ProcessExitSource
 }
 
 type sessionHandle interface {

@@ -364,6 +364,12 @@ func (p *preparedRun) Start(ctx context.Context) (<-chan agentruntime.Event, *ag
 	p.started = true
 	p.startMu.Unlock()
 
+	// 先登记这一轮的流再发 prompt:进程在这一轮里退出时,宿主要等这一轮交完。
+	var exit *agentruntime.ProcessExitSource
+	if reporter, ok := p.sess.(processExitReporter); ok {
+		exit = reporter.ProcessExit()
+	}
+	closeTurn := exit.Open(agentruntime.ProcessStreamTurns)
 	var (
 		s   stream
 		err error
@@ -383,8 +389,16 @@ func (p *preparedRun) Start(ctx context.Context) (<-chan agentruntime.Event, *ag
 		)
 	}
 	if err != nil {
+		closeTurn()
 		_ = p.Close(context.Background())
 		return nil, nil, mapSessionError(err)
+	}
+	if exit == nil {
+		// 进程在这一轮开流时才起来(没有预先准备的那条路):这时才拿得到它的记录。
+		if reporter, ok := p.sess.(processExitReporter); ok {
+			exit = reporter.ProcessExit()
+			closeTurn = exit.Open(agentruntime.ProcessStreamTurns)
+		}
 	}
 	active := &activeSession{stream: p.sess.ActiveStream(), interrupter: p.sess.ActiveInterruptor(), compact: p.req.Compact}
 	p.runtime.register(p.req.SessionID, active)
@@ -395,6 +409,10 @@ func (p *preparedRun) Start(ctx context.Context) (<-chan agentruntime.Event, *ag
 		providerSessionID = strings.TrimSpace(p.sess.ID())
 	}
 	result := &agentruntime.RunResult{ProviderSessionID: providerSessionID, Model: p.modelID, TurnToken: active.turnToken.Add(1)}
+	if exit != nil {
+		result.ProcessID = exit.ProcessID()
+		result.ProcessExit = exit
+	}
 	logFields := make([]zap.Field, 0, 7)
 	logFields = append(logFields,
 		zap.Int64("sessionId", p.req.SessionID),
@@ -408,6 +426,7 @@ func (p *preparedRun) Start(ctx context.Context) (<-chan agentruntime.Event, *ag
 	logger.Ctx(ctx).Info("piagent.Runtime: turn started", logFields...)
 
 	go func() {
+		defer closeTurn()
 		defer close(out)
 		defer p.runtime.unregister(p.req.SessionID, active)
 		defer func() { p.release(result, active) }()

@@ -254,3 +254,75 @@ func TestKeyFor(t *testing.T) {
 		So(unclaimed.calls, ShouldEqual, 1)
 	})
 }
+
+func TestRegistry_Release(t *testing.T) {
+	Convey("Given tasks the old process owns and a task a newer process owns", t, func() {
+		var reg Registry
+		oldA, oldB, fresh := KeyFor(7, "task-a", ""), KeyFor(8, "", "toolu-b"), KeyFor(7, "task-c", "")
+		_, _ = reg.Claim(oldA, oldProc, (&recorder{}).write)
+		_, _ = reg.Claim(oldB, oldProc, (&recorder{}).write)
+		_, _ = reg.Claim(fresh, newProc, (&recorder{}).write)
+
+		Convey("When the old process's exit handling finishes and releases it", func() {
+			reg.Release(oldProc)
+
+			Convey("Then its tasks are forgotten: no process owns them and nothing is kept for them", func() {
+				for _, key := range []Key{oldA, oldB} {
+					owned := &recorder{}
+					ok, _ := reg.WriteIfOwned(key, oldProc, owned.write)
+					So(ok, ShouldBeFalse)
+					unclaimed := &recorder{}
+					ok, _ = reg.WriteIfUnclaimed(key, unclaimed.write)
+					So(ok, ShouldBeTrue)
+				}
+				reg.mu.Lock()
+				_, kept := reg.tasks[fresh]
+				held := len(reg.tasks)
+				reg.mu.Unlock()
+				So(kept, ShouldBeTrue)
+				// WriteIfUnclaimed 上面那两次查询各留下一个无主条目;旧进程那两条已不在。
+				So(held, ShouldEqual, 3)
+			})
+
+			Convey("Then the newer process still owns its task", func() {
+				owned := &recorder{}
+				ok, _ := reg.WriteIfOwned(fresh, newProc, owned.write)
+				So(ok, ShouldBeTrue)
+				So(owned.calls, ShouldEqual, 1)
+			})
+		})
+
+		Convey("When a newer process claims a released task while the release runs, Then that claim is kept", func() {
+			release := make(chan struct{})
+			entered := make(chan struct{})
+			writing := make(chan struct{})
+			go func() {
+				defer close(writing)
+				_, _ = reg.WriteIfOwned(oldA, oldProc, func() error {
+					close(entered)
+					<-release
+					return nil
+				})
+			}()
+			<-entered
+			claimed := make(chan struct{})
+			go func() {
+				defer close(claimed)
+				_, _ = reg.Claim(oldA, newProc, (&recorder{}).write)
+			}()
+			released := make(chan struct{})
+			go func() {
+				defer close(released)
+				reg.Release(oldProc)
+			}()
+			close(release)
+			<-writing
+			<-claimed
+			<-released
+
+			owned := &recorder{}
+			ok, _ := reg.WriteIfOwned(oldA, newProc, owned.write)
+			So(ok, ShouldBeTrue)
+		})
+	})
+}

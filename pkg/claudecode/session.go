@@ -1273,6 +1273,15 @@ func newControlRequestID() string {
 	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
+// Exited 在这个会话背后的 CLI 子进程退出(被回收)后关闭。宿主据此判断进程已不在:事件流
+// 关了不等于进程退出。读循环先把进程退出前写出的帧读完,进程才算被回收。
+func (s *Session) Exited() <-chan struct{} {
+	if s == nil || s.proc == nil {
+		return nil
+	}
+	return s.proc.exit
+}
+
 // PID 交出这个会话背后的 CLI 子进程号,进程已退时为 0。排查用:把机器上的 claude
 // 进程和界面上的会话对上。
 func (s *Session) PID() int {

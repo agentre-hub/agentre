@@ -347,6 +347,9 @@ type chatSvc struct {
 	// taskOwners 记本机 agent 进程对任务卡的归属(哪个进程开始或重新叫起了它),零值可用。
 	// 每轮的 TurnContext 带上它,开始帧按它判断能否认领任务,见 internal/pkg/transcript/taskowner。
 	taskOwners taskowner.Registry
+	// processExits 记每个本机 agent 进程(会话 + 进程)还有几份消费没处理完,进程退出且这些
+	// 都处理完之后才收尾它的任务,零值可用。见 process_exit.go。
+	processExits processExitTracker
 
 	// goalsImpl 惰性构造,见「目标」一节。
 	goalsOnce sync.Once
@@ -2993,6 +2996,7 @@ func (s *chatSvc) runTurn(
 	s.activeTurns.Store(sess.ID, t)
 	defer s.activeTurns.CompareAndDelete(sess.ID, t)
 	t.attachRuntime(ctx)
+	defer t.releaseProcessHold()
 	t.initSegment(startedAt)
 	t.consumeEvents(ctx)
 	t.finalize(ctx)

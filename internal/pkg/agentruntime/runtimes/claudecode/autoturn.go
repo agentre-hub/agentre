@@ -35,7 +35,9 @@ func (r *Runtime) AutonomousTurns(sessionID int64) <-chan agentruntime.Autonomou
 		close(out)
 		return out
 	}
+	closeStream := a.exit.Open(agentruntime.ProcessStreamAutonomousTurns)
 	go func() {
+		defer closeStream()
 		defer close(out)
 		for at := range src {
 			evOut := make(chan agentruntime.Event, 32)
@@ -138,7 +140,9 @@ func (r *Runtime) SubagentActivity(sessionID int64) <-chan agentruntime.Subagent
 		close(out)
 		return out
 	}
+	closeStream := a.exit.Open(agentruntime.ProcessStreamSubagentActivity)
 	go func() {
+		defer closeStream()
 		defer close(out)
 		for sa := range src {
 			evOut := make(chan agentruntime.Event, 32)

@@ -245,7 +245,7 @@ func TestAccumulator_FinalCheckpoint(t *testing.T) {
 		Convey("收尾就地改过(未标脏)的卡、长完的尾巴与追加的 notice 都交出,没变的块不交出", func() {
 			acc.AddText(" answer")
 			final := acc.Finalize()
-			sub.Status = "canceled" // MarkRunningSubagentsCancelled 的写法:不经累加器
+			sub.Status = "canceled" // SettleInterruptedTurnCards 的写法:不经累加器
 			ask.Expired = true      // MarkUnansweredUserAsksExpired 同样
 			final = append(final, cagoblocks.NoticeBlock{Level: "info", Text: "fallback"})
 

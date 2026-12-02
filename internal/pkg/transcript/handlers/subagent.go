@@ -15,14 +15,32 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 )
 
-// MarkRunningSubagentsCancelled 在 turn abort 收尾时把外层累计态和 normalized runs
-// 中仍未终止的 waiting/running 状态改成 canceled。已完成、失败、取消、跳过或 unknown
-// 的证据原样保留，避免 abort 覆盖已经到达的终态。
+// SettleInterruptedTurnCards 在一轮被用户停止、或被截断(以错误收场)时收尾本轮里还没有结果的
+// 卡(规格 2026-12-01 问题 8 / 决策 6)。已完成、失败、取消、跳过或 unknown 的证据原样保留。
 //
-// 这一版不加区分:轮被中断/截断时 CLI 已经不在了,后台任务同样等不到 SubagentDone。
+//   - 前台任务随这一轮结束:改为已停止(canceled),连同没有结果的运行。
+//   - agrctl 卡按它现有的规则,同样改为已停止。
+//   - 后台任务不随这一轮结束。跑这一轮的进程报了身份时(processReported)不动:中断一轮
+//     进程未必退出,进程还在就还在跑;进程真的退出时,宿主按归属收尾它仍拥有的卡。不知道是
+//     哪个进程时,只能当场按「进程已不在」收尾(SettleUnfinishedSubagent):命令结果未知,
+//     子代理已停止。
+//
 // 正常收尾请用 MarkRunningForegroundSubagentsCancelled。
-func MarkRunningSubagentsCancelled(finalBlocks []cagoblocks.ContentBlock) {
-	markRunningSubagentsCancelled(finalBlocks, func(*blocks.SubagentStateBlock) bool { return true })
+func SettleInterruptedTurnCards(acc *turn.Accumulator, finalBlocks []cagoblocks.ContentBlock, processReported bool) {
+	for _, b := range finalBlocks {
+		sb, ok := b.(*blocks.SubagentStateBlock)
+		if !ok {
+			continue
+		}
+		switch {
+		case sb.Origin == agentruntime.SubagentOriginAgrctl || !isBackgroundSubagent(acc, sb):
+			markSubagentCancelled(sb)
+		case processReported:
+			// 进程还在就还在跑;它退出时由宿主按归属收尾。
+		default:
+			SettleUnfinishedSubagent(sb)
+		}
+	}
 }
 
 // MarkRunningForegroundSubagentsCancelled 是**正常**收尾用的同款补救,但只翻前台
@@ -33,24 +51,21 @@ func MarkRunningSubagentsCancelled(finalBlocks []cagoblocks.ContentBlock) {
 // 判据与前端 background-tasks/derive.ts 的 isBackground 同源,读的是发起它的
 // tool_use 入参;判不出来(kind 未知)时按前台处理,宁可翻 canceled 也不让卡片永远转。
 func MarkRunningForegroundSubagentsCancelled(acc *turn.Accumulator, finalBlocks []cagoblocks.ContentBlock) {
-	markRunningSubagentsCancelled(finalBlocks, func(sb *blocks.SubagentStateBlock) bool {
-		return !isBackgroundSubagent(acc, sb)
-	})
+	for _, b := range finalBlocks {
+		if sb, ok := b.(*blocks.SubagentStateBlock); ok && !isBackgroundSubagent(acc, sb) {
+			markSubagentCancelled(sb)
+		}
+	}
 }
 
-func markRunningSubagentsCancelled(finalBlocks []cagoblocks.ContentBlock, cancel func(*blocks.SubagentStateBlock) bool) {
-	for _, b := range finalBlocks {
-		sb, ok := b.(*blocks.SubagentStateBlock)
-		if !ok || !cancel(sb) {
-			continue
-		}
-		if isNonTerminalSubagentStatus(sb.Status) {
-			sb.Status = "canceled"
-		}
-		for i := range sb.Runs {
-			if isNonTerminalSubagentStatus(sb.Runs[i].Status) {
-				sb.Runs[i].Status = "canceled"
-			}
+// markSubagentCancelled 把卡与它没有结果的运行改为已停止,已有结果的不动。
+func markSubagentCancelled(sb *blocks.SubagentStateBlock) {
+	if isNonTerminalSubagentStatus(sb.Status) {
+		sb.Status = "canceled"
+	}
+	for i := range sb.Runs {
+		if isNonTerminalSubagentStatus(sb.Runs[i].Status) {
+			sb.Runs[i].Status = "canceled"
 		}
 	}
 }

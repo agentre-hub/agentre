@@ -581,7 +581,11 @@ type fakeCCHandle struct {
 	// backgroundTasks 模拟子进程最近一次报出的后台任务全集非空(主线空闲、后台 Bash /
 	// subagent 还在跑)。
 	backgroundTasks atomic.Bool
+	// exited 是这个替身的「进程已退出」信号;nil 表示进程一直活着。
+	exited chan struct{}
 }
+
+func (f *fakeCCHandle) Exited() <-chan struct{} { return f.exited }
 
 func (f *fakeCCHandle) HasBackgroundTasks() bool { return f.backgroundTasks.Load() }
 
@@ -1955,7 +1959,8 @@ func TestRun_UnrecordedLaunchIdentityEvictsAndRespawns(t *testing.T) {
 			So(atomic.LoadInt32(&spawnCount), ShouldEqual, 1)
 			v, ok := r.cache.Get(sessionKey(91))
 			So(ok, ShouldBeTrue)
-			// 只比指针：ShouldNotEqual 会反射打印两条会话，与池在后台关 stale 竞争。
+			// 只比指针：ShouldNotEqual 会反射打印两条会话，与池在后台关 stale 竞争；这一轮的收尾
+			// goroutine 此刻也可能还在登记流交完。
 			So(v != stale, ShouldBeTrue)
 		})
 	})

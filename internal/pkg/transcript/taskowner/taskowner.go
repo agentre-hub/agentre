@@ -10,6 +10,9 @@
 //   - WriteIfOwned:只有这个进程仍是任务的主人时才写(如它退出时收尾自己的任务)。
 //   - WriteIfUnclaimed:只有这次运行里还没有任何进程认领过它时才写(如启动时清理更早留下的卡)。
 //
+// 进程退出、宿主收尾完它的任务之后 Release 它:它拥有的条目不再保留,表不会随进程一个个
+// 起落而只增不减。
+//
 // 判断与写入在同一把按任务的锁里完成:写入进行中另一个进程的认领要等它写完,判断过后
 // 归属不会在写入前被换掉。写入函数在锁内运行,不得回调本表。
 //
@@ -54,6 +57,9 @@ type Registry struct {
 type task struct {
 	mu    sync.Mutex
 	owner agentruntime.ProcessID // 0 = 还没有进程认领
+	// released 表示条目已被 Release 摘出表:拿着它、刚等到锁的调用方要重新取一份,
+	// 否则它的认领落在一个表里已经没有的条目上。
+	released bool
 }
 
 // Claim 让 pid 认领 key 并写卡:没有比 pid 更新的进程认领过它时,运行 write,写成功后 pid
@@ -111,18 +117,50 @@ func (r *Registry) WriteIfUnclaimed(key Key, write func() error) (bool, error) {
 	return true, nil
 }
 
-// lock 取出 key 的条目并锁住它,调用方负责解锁。
-func (r *Registry) lock(key Key) *task {
-	r.mu.Lock()
-	if r.tasks == nil {
-		r.tasks = map[Key]*task{}
+// Release 忘掉进程 pid 拥有的全部任务:它已退出,宿主也收尾完了它的任务。之后这些任务
+// 无主 —— WriteIfOwned 不再写,WriteIfUnclaimed 照常写,任何进程都能再认领。别的进程
+// 拥有的条目不动。与正在进行的写入互斥:那次写入完成后才摘。
+func (r *Registry) Release(pid agentruntime.ProcessID) {
+	if pid == 0 {
+		return
 	}
-	t, ok := r.tasks[key]
-	if !ok {
-		t = &task{}
-		r.tasks[key] = t
+	r.mu.Lock()
+	snapshot := make(map[Key]*task, len(r.tasks))
+	for k, t := range r.tasks {
+		snapshot[k] = t
 	}
 	r.mu.Unlock()
-	t.mu.Lock()
-	return t
+	for k, t := range snapshot {
+		t.mu.Lock()
+		if t.owner == pid {
+			t.released = true
+			r.mu.Lock()
+			if r.tasks[k] == t {
+				delete(r.tasks, k)
+			}
+			r.mu.Unlock()
+		}
+		t.mu.Unlock()
+	}
+}
+
+// lock 取出 key 的条目并锁住它,调用方负责解锁。
+func (r *Registry) lock(key Key) *task {
+	for {
+		r.mu.Lock()
+		if r.tasks == nil {
+			r.tasks = map[Key]*task{}
+		}
+		t, ok := r.tasks[key]
+		if !ok {
+			t = &task{}
+			r.tasks[key] = t
+		}
+		r.mu.Unlock()
+		t.mu.Lock()
+		if !t.released {
+			return t
+		}
+		t.mu.Unlock()
+	}
 }

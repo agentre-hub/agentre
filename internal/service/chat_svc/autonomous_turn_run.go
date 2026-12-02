@@ -625,16 +625,16 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 	}
 	finalBlocks := t.acc.Finalize()
 	// 镜像 Send 路径(chat.go):本自主轮结束时仍 running 的 subagent(没等到
-	// SubagentDone,如轮被中断)翻成 "canceled",否则原样落 DB 让前端后台任务芯片
-	// 永远 spin。只动本轮 finalBlocks,不碰更早消息里的后台 bash 块(那条由
-	// FlipSubagentStatus 定向翻转)。
+	// SubagentDone,如轮被中断)收尾,否则原样落 DB 让前端后台任务芯片永远 spin。只动本轮
+	// finalBlocks,不碰更早消息里的后台 bash 块(那条由 FlipSubagentStatus 定向翻转)。
 	//
-	// 但「本轮结束」不等于「任务结束」:轮被截断(StopErr)时 CLI 已经不在了,谁都
-	// 等不到 SubagentDone,全翻;正常收尾时后台任务本就活过这一轮 —— runtime 随后
-	// 会为它另开旁路活动轮继续收帧 —— 只能翻前台的,否则卡片显示「已停止」而任务
-	// 还在跑(sess-3275)。
+	// 但「本轮结束」不等于「任务结束」:正常收尾时后台任务本就活过这一轮 —— runtime 随后
+	// 会为它另开旁路活动轮继续收帧 —— 只能翻前台的,否则卡片显示「已停止」而任务还在跑
+	// (sess-3275)。轮被截断(StopErr)时同样只有前台的随这一轮结束;后台的交给跑它的进程:
+	// 报了身份就等它退出时按归属收尾,不知道是哪个进程才当场按进程不在收尾(见
+	// SettleInterruptedTurnCards)。
 	if t.at.Result != nil && t.at.Result.StopErr != nil {
-		handlers.MarkRunningSubagentsCancelled(finalBlocks)
+		handlers.SettleInterruptedTurnCards(t.acc, finalBlocks, t.at.ProcessID != 0)
 	} else {
 		handlers.MarkRunningForegroundSubagentsCancelled(t.acc, finalBlocks)
 	}
