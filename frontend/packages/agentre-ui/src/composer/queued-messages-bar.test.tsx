@@ -111,7 +111,35 @@ describe("QueuedMessagesBar dropped banner", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("dropped banner wins over an empty queue (markDropped cleared it)", () => {
+  it("Given some messages are undelivered and others are still queued, When rendered, Then both show and the queued one can still be withdrawn", () => {
+    const onCancel = vi.fn();
+    render(
+      <QueuedMessagesBar
+        queued={[{ id: "q", text: "behind /compact", cancellable: true }]}
+        onCancel={onCancel}
+        onClearAll={vi.fn()}
+        dropped={dropped}
+        onRestoreDropped={vi.fn()}
+        onDiscardDropped={vi.fn()}
+      />,
+    );
+
+    const banner = screen.getByRole("alert");
+    const queue = screen.getByRole("region");
+    expect(banner).toHaveTextContent("第一条未发送消息");
+    expect(banner).not.toHaveTextContent("behind /compact");
+    expect(queue).toHaveTextContent("behind /compact");
+    expect(
+      banner.compareDocumentPosition(queue) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete this queued message" }),
+    );
+    expect(onCancel).toHaveBeenCalledExactlyOnceWith("q");
+  });
+
+  it("dropped banner shows without a queue", () => {
     // queued 为 [] 但 dropped 有内容:必须渲染丢弃横幅,而不是返回 null。
     renderDropped();
     expect(screen.getByRole("alert")).toBeInTheDocument();

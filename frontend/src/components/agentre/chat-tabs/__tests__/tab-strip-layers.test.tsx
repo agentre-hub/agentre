@@ -21,6 +21,7 @@ function view(id: string, over: Partial<TabView> = {}): TabView {
     projectColor: null,
     worktree: false,
     pillText: null,
+    reason: null,
     sessionId: Number(id.replace(/\D/g, "")) || 1,
     projectChain: null,
     worktreeBranch: null,
@@ -128,7 +129,9 @@ describe("TabStrip · 层叠、悬停面与项目色线", () => {
 
   // 2026-11-17：外壳 min-w-0 能压、里面的 Tab 却 min-w-[120px] 压不动，每格向右溢出
   // 约 20px 叠到下一格上，× 被下一格的悬停底盖住。宽度只由外壳分配，Tab 填满它。
-  it("Given 一排 Tab, When 渲染, Then 外壳是容器查询的容器、平分宽度一路压缩（不设下限），Tab 填满外壳", () => {
+  // 2026-12-02：不设下限时 tab 一多连字都没有（当前 tab 也只剩方块 + ×），改回有下限、
+  // 超出横向滚动——下限仍然只设在外壳上。
+  it("Given 一排 Tab, When 渲染, Then 外壳是容器查询的容器、平分宽度压到下限为止（非活动 120px、活动 168px），Tab 填满外壳", () => {
     const [active, inactive] = renderStrip([view("t1"), view("t2")], "t1");
 
     for (const tab of [active, inactive]) {
@@ -139,10 +142,11 @@ describe("TabStrip · 层叠、悬停面与项目色线", () => {
       );
       expect(tab).toHaveClass("w-full");
     }
-    expect(wrapperOf(inactive)).toHaveClass("min-w-0");
-    // 活动 tab 留得下方块 + ×。
-    expect(wrapperOf(active)).toHaveClass("min-w-[60px]");
-    expect(wrapperOf(active)).not.toHaveClass("min-w-0");
+    // 非活动 tab 压到 120px 为止：方块 + 五六个字（需要你的理由此时收成角标）。
+    expect(wrapperOf(inactive)).toHaveClass("min-w-[120px]");
+    // 活动 tab 压到 168px 为止：方块 + 完整一点的标题 + ×。
+    expect(wrapperOf(active)).toHaveClass("min-w-[168px]");
+    expect(wrapperOf(active)).not.toHaveClass("min-w-[120px]");
   });
 
   // jsdom 不做命中测试，这里守的是契约本身；真机复现见 2026-10-20 验证记录：

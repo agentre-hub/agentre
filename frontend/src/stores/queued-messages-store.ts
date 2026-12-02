@@ -11,7 +11,7 @@
 //   - chat-panel.tsx: 读 queuedBySession.get(sid) 渲染 QueuedMessagesBar。
 //   - chat-panel/use-chat-actions.ts: 入队调 append；删除 / 撤回到输入框调 consume（按 id
 //     过滤），撤回在途期间用 setWithdrawing 挂撤回中标记。
-//   - chat-streams-store.finishStream: 调 markDropped 暂存该 session 的残留。
+//   - chat-streams-store.finishStream: 调 settleTurn 暂存该 session 没送达的那些。
 //   - chat-streams-store.consumeSteer: 调 consume（按 ids 过滤）消费掉被后端取走的条目。
 
 import {
@@ -20,6 +20,7 @@ import {
   emptySteerQueue,
   enqueueSettledSteer,
   markSteerWithdrawing,
+  settleSteerTurn,
   type QueuedItem,
   type SteerQueueState,
 } from "@agentre-hub/agentre-ui";
@@ -50,9 +51,10 @@ type Actions = {
   consume: (sessionId: number, ids?: string[]) => QueuedMessage[];
   // clear 清空指定 session 的所有排队条目。
   clear: (sessionId: number) => void;
-  // markDropped 把指定 session 的排队条目整体挪进 dropped 并清空队列（回合收尾
-  // 未消费路径）。队列为空时 no-op，不清任何东西，也不覆盖已有 dropped。
-  markDropped: (sessionId: number) => void;
+  // settleTurn 在回合收尾时把指定 session 没送达的排队条目挪进 dropped；哪几条算没
+  // 送达由共享包的 settleSteerTurn 判（ok = 这一轮正常结束）。没有这样的条目时不动
+  // dropped。
+  settleTurn: (sessionId: number, ok: boolean) => void;
   // dismissDropped 丢弃 dropped 记录（用户选择「丢弃」）。
   dismissDropped: () => void;
   // setWithdrawing 给一条排队消息挂上 / 摘掉「撤回到输入框在途」标记。
@@ -158,13 +160,16 @@ export const useQueuedMessagesStore = create<State & Actions>((set, get) => ({
       ),
     })),
 
-  markDropped: (sessionId) =>
+  settleTurn: (sessionId, ok) =>
     set((state) => {
-      const items = queueOf(state, sessionId).items;
-      if (items.length === 0) return state;
+      const { queue, undelivered } = settleSteerTurn(
+        queueOf(state, sessionId),
+        ok,
+      );
+      if (undelivered.length === 0) return state;
       return {
-        queuedBySession: withQueue(state, sessionId, emptySteerQueue),
-        dropped: { sessionId, items, at: Date.now() },
+        queuedBySession: withQueue(state, sessionId, queue),
+        dropped: { sessionId, items: undelivered, at: Date.now() },
       };
     }),
 

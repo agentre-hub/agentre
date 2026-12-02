@@ -11,14 +11,17 @@ import {
 } from "@agentre-hub/agentre-ui";
 
 import { cn } from "@agentre-hub/agentre-ui";
+import { reasonToDisplayStatus } from "@/lib/attention-display";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
+
+import { attentionBadgeOf } from "./attention-badge";
 
 import { useTabsView } from "./use-tabs-view";
 
 export function TabOverflowMenu({
   hiddenTabIds,
 }: {
-  /** 当前挤出 tab 条可视区的 tab id；不传即视为都可见。 */
+  /** 当前滚出 tab 条可视区的 tab id；不传即视为都可见。 */
   hiddenTabIds?: ReadonlySet<string>;
 } = {}) {
   const { t } = useTranslation();
@@ -31,13 +34,17 @@ export function TabOverflowMenu({
     .map((t) => viewMap.get(t.id))
     .filter((v): v is NonNullable<typeof v> => v != null);
 
-  // 看不见、又需要用户的 tab（出错 / 审批 / 提问等，都落在 pillText 上）计数。
-  const attentionHidden = hiddenTabIds
-    ? sortedTabs.filter((v) => hiddenTabIds.has(v.id) && v.pillText != null)
-        .length
-    : 0;
-
   const activeTabId = useChatTabsStore((s) => s.activeTabId);
+
+  // 滚出可视区、又需要你的 tab 计数（留在可视区的，角标和标题就在眼前）。正看着的活动 tab 不算；
+  // 后台子任务只是通报，也不算（口径见 attentionBadgeOf）。
+  const unseen = sortedTabs.filter(
+    (v) =>
+      v.id !== activeTabId &&
+      attentionBadgeOf(v.reason) !== null &&
+      hiddenTabIds?.has(v.id),
+  );
+  const unseenHasError = unseen.some((v) => v.reason === "error");
   const setActive = useChatTabsStore((s) => s.setActive);
 
   return (
@@ -49,12 +56,18 @@ export function TabOverflowMenu({
           className="relative inline-flex size-7 items-center justify-center rounded-md hover:bg-accent"
         >
           <ChevronDown className="size-3.5" aria-hidden="true" />
-          {attentionHidden > 0 ? (
+          {unseen.length > 0 ? (
+            // 实心：要和 tab 方块上的角标同一档醒目；有出错就用出错色。
             <span
               data-testid="tab-overflow-attention-count"
-              className="absolute -right-0.5 -top-0.5 inline-flex min-w-3.5 items-center justify-center rounded-full bg-status-waiting-bg px-1 text-[9px] font-semibold text-status-waiting-text"
+              className={cn(
+                "absolute -right-0.5 -top-0.5 inline-flex min-w-3.5 items-center justify-center rounded-full px-1 text-[9px] font-semibold shadow-[0_0_0_2px_var(--chrome)]",
+                unseenHasError
+                  ? "bg-status-error text-destructive-foreground"
+                  : "bg-status-waiting text-status-waiting-foreground",
+              )}
             >
-              {attentionHidden}
+              {unseen.length}
             </span>
           ) : null}
         </button>
@@ -65,9 +78,13 @@ export function TabOverflowMenu({
         </div>
         <div className="flex flex-col py-1">
           {sortedTabs.map((t, idx) => {
-            // 颜色与其余状态记号同源；闲置那一格留透明占位，保住行内对齐。
+            // 颜色与其余状态记号同源（未读与侧栏一样画等待色）；闲置那一格留透明占位，
+            // 保住行内对齐。
+            const shown = reasonToDisplayStatus(t.reason, t.status);
             const dotCls =
-              t.status === "idle" ? null : statusConfig[t.status].dotClassName;
+              shown === "idle" ? null : statusConfig[shown].dotClassName;
+            const emphasize =
+              t.id !== activeTabId && attentionBadgeOf(t.reason) !== null;
             return (
               <DropdownMenuItem
                 key={t.id}
@@ -92,9 +109,19 @@ export function TabOverflowMenu({
                     {t.avatar.letter}
                   </span>
                 </span>
-                <span className="min-w-0 flex-1 truncate whitespace-nowrap">
+                <span
+                  className={cn(
+                    "min-w-0 flex-1 truncate whitespace-nowrap",
+                    emphasize && "font-medium text-foreground",
+                  )}
+                >
                   {t.title}
                 </span>
+                {t.pillText ? (
+                  <span className="inline-flex shrink-0 items-center rounded-sm bg-status-waiting-bg px-1.5 text-[9px] font-semibold text-status-waiting-text">
+                    {t.pillText}
+                  </span>
+                ) : null}
                 {t.projectColor ? (
                   <span
                     data-testid="overflow-row-project-chip"

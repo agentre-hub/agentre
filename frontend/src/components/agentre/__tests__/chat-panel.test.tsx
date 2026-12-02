@@ -813,7 +813,7 @@ describe("ChatPanel · 排队消息撤回到输入框", () => {
 
   it("Given messages were not sent when the turn ended, When restored as draft, Then they are appended to the composer in order with a blank line between and nothing is re-queued", async () => {
     queue({ id: "q1", text: "first" }, { id: "q2", text: "second" });
-    useQueuedMessagesStore.getState().markDropped(42);
+    useQueuedMessagesStore.getState().settleTurn(42, false);
     appMocks.CancelQueuedChatMessage.mockResolvedValue({ removed: [] });
 
     render(<ChatPanel active sessionId={42} />);

@@ -10,6 +10,8 @@ import {
   markSteerNotCancellable,
   markSteerWithdrawing,
   type SteerQueueState,
+  settleSteerTurn,
+  enqueueSettledSteer,
 } from "./steer-queue";
 
 /** 攒一条已经拿到权威句柄的排队消息（宿主发送成功之后的常态）。 */
@@ -172,5 +174,47 @@ describe("steer queue · 撤回到输入框", () => {
     const base = settled("a", "第一条");
 
     expect(markSteerWithdrawing(base, "gone", true)).toBe(base);
+  });
+});
+
+describe("settleSteerTurn", () => {
+  const mixed = () =>
+    enqueueSteer(
+      enqueueSettledSteer(
+        enqueueSettledSteer(emptySteerQueue, {
+          id: "held",
+          text: "还扣在宿主这边",
+          cancellable: true,
+        }),
+        { id: "sent", text: "已经送进 CLI", cancellable: false },
+      ),
+      { id: "local", text: "还没拿到句柄" },
+    );
+
+  it("给定一轮正常结束，则撤得掉的仍排着（后端会按批接着送），其余算没送达", () => {
+    const { queue, undelivered } = settleSteerTurn(mixed(), true);
+
+    expect(queue.items.map((q) => q.id)).toEqual(["held"]);
+    expect(undelivered.map((q) => q.id)).toEqual(["sent", "local"]);
+  });
+
+  it("给定一轮出错或被停止，则一条都不会再送，全部算没送达", () => {
+    const { queue, undelivered } = settleSteerTurn(mixed(), false);
+
+    expect(queue).toBe(emptySteerQueue);
+    expect(undelivered.map((q) => q.id)).toEqual(["held", "sent", "local"]);
+  });
+
+  it("给定正常结束且全都还排着，则队列原样不动", () => {
+    const state = enqueueSettledSteer(emptySteerQueue, {
+      id: "held",
+      text: "x",
+      cancellable: true,
+    });
+
+    expect(settleSteerTurn(state, true)).toEqual({
+      queue: state,
+      undelivered: [],
+    });
   });
 });

@@ -108,7 +108,9 @@ func (r *Runtime) dispatchProtobufNotification(ctx context.Context, message *age
 //   - Prefetch(ctx, backendType) 主动拉一次 daemon 的 capability 矩阵缓存到本地,
 //     之后 Capabilities() 同步返(chat_svc UI gating 依赖它是同步的)
 type Runtime struct {
-	client client.ProtobufConnection
+	// cancellableSteers 是 agentred 说还撤得掉、宿主还没来问的插话编号(见 SteerCancellable)。
+	cancellableSteers sync.Map
+	client            client.ProtobufConnection
 
 	// cliModels 是本端对各远端会话 CLI 模型的记账（见 cli_model_state.go），只描述这条
 	// 会话交给执行端的选择与执行端上报的模型，不是设备目录的默认解析。
@@ -1060,8 +1062,18 @@ func (r *Runtime) Steer(ctx context.Context, sessionID int64, queuedID, text str
 	if !r.hasSession(sessionID) {
 		return agentruntime.ErrNoActiveTurn
 	}
-	_, err := callSession(ctx, r, sessionID, wirecall.RuntimeSteer, wire.MethodSteer, &agentrewire.RuntimeSteerRequest{ConversationId: r.conversationID(sessionID), PeerFingerprint: string(r.originFor(sessionID)), QueuedId: queuedID, Text: text})
+	res, err := callSession(ctx, r, sessionID, wirecall.RuntimeSteer, wire.MethodSteer, &agentrewire.RuntimeSteerRequest{ConversationId: r.conversationID(sessionID), PeerFingerprint: string(r.originFor(sessionID)), QueuedId: queuedID, Text: text})
+	if err == nil && res.GetCancellable() {
+		r.cancellableSteers.Store(queuedID, struct{}{})
+	}
 	return err
+}
+
+// SteerCancellable 实现 agentruntime.SteerCancelProber:照 agentred 在插话应答里对这一条
+// 的说法答。宿主入队后紧接着问一次,答完即忘,不攒着。
+func (r *Runtime) SteerCancellable(_ int64, queuedID string) bool {
+	_, ok := r.cancellableSteers.LoadAndDelete(queuedID)
+	return ok
 }
 
 func (r *Runtime) CancelSteer(ctx context.Context, sessionID int64, queuedID string) ([]string, error) {

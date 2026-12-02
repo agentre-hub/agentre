@@ -57,6 +57,9 @@ func (l *leftoverTurn) compacts() bool {
 // begin 落下一轮的消息行并 emit StreamSteerConsumed。交回 false 表示没落成:会话已经按
 // idle 收场,调用方照常发这一轮自己的终态事件。
 func (l *leftoverTurn) begin(ctx context.Context) bool {
+	// 对端(浏览器控制台、另一台桌面端)不收本机的前端事件,另告诉一声「这几条已取走」:
+	// 它们是从队列里取走的,没有经过 runtime 的事件流。没落成也要说,理由见下。
+	l.svc.publishPeerEvent(l.sess.ID, agentruntime.SteerConsumed{Steers: l.pending})
 	nextUser, nextAssistant, payload, err := l.svc.persistAutoContinueTurn(
 		ctx, l.sess, l.be, l.previous, l.previous.Model, l.stream, l.pending, l.compacts())
 	if err == nil {

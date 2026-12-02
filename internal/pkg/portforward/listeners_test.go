@@ -228,8 +228,12 @@ func TestOpen_GivenAnotherClientRevokesTheMapping_ThenOnlyThatListenerGoesAway(t
 
 			requireGone(t, revoked)
 			assert.True(t, dialable(t, staying), "别的客户端撤销一条映射把同一台设备上另一条也带走了")
-			assert.EqualValues(t, 1, devices.releaseCount(7),
-				"被撤销那条监听的租约必须还回连接池 —— 只关监听会让池里那条 entry 的引用计数永远降不下来")
+			// 撤销是收通知的那条 goroutine 去关的,它先关监听、最后才还租约:监听拨不通
+			// 时租约可能还没还,要等。CloseMapping / CloseAll 是调用方自己关,返回前已经还完。
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				assert.EqualValues(c, 1, devices.releaseCount(7),
+					"被撤销那条监听的租约必须还回连接池 —— 只关监听会让池里那条 entry 的引用计数永远降不下来")
+			}, 3*time.Second, 10*time.Millisecond)
 		})
 	}
 }

@@ -201,7 +201,30 @@ export function markSteerWithdrawing(
   return { ...state, items };
 }
 
-/** 一轮结束（或换了会话）：整份归零，已消费的记录也随这一轮作废。 */
+/**
+ * 一轮结束：哪几条还排着，哪几条算没送达。`ok` 是这一轮有没有正常结束（出错、被停止
+ * 都不算）。
+ *
+ * 「撤得掉」就是「还扣在宿主那边」：一轮正常结束时宿主会按批接着送（压缩命令单独占
+ * 一轮，排在它后面的等它压完），所以它们仍排着，摆成没送达会让用户领回去再发一遍。
+ * 撤不掉的已经交给 CLI，这一轮没消费就没有人会再送。
+ *
+ * 出错或被停止之后宿主不会替用户续跑，全部算没送达。
+ */
+export function settleSteerTurn(
+  state: SteerQueueState,
+  ok: boolean,
+): { queue: SteerQueueState; undelivered: QueuedItem[] } {
+  if (!ok) return { queue: emptySteerQueue, undelivered: state.items };
+  const undelivered = state.items.filter((q) => !q.cancellable);
+  if (undelivered.length === 0) return { queue: state, undelivered };
+  return {
+    queue: { ...state, items: state.items.filter((q) => q.cancellable) },
+    undelivered,
+  };
+}
+
+/** 换了会话（或清空）：整份归零，已消费的记录也一并作废。 */
 export function clearSteerQueue(_state: SteerQueueState): SteerQueueState {
   return emptySteerQueue;
 }

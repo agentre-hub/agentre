@@ -488,6 +488,7 @@ export {
   enqueueSteer,
   markSteerNotCancellable,
   markSteerWithdrawing,
+  settleSteerTurn,
 } from "./composer/steer-queue";
 export type {
   ConsumedSteerRef,

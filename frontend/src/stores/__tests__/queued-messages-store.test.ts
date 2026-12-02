@@ -75,7 +75,7 @@ describe("queued-messages-store", () => {
     expect(useQueuedMessagesStore.getState().queuedBySession).toBe(before);
   });
 
-  it("markDropped moves a non-empty queue into dropped and clears it", () => {
+  it("settleTurn moves a failed turn's queue into dropped and clears it", () => {
     useQueuedMessagesStore
       .getState()
       .append(1, { id: "a", text: "hello", cancellable: true });
@@ -83,7 +83,7 @@ describe("queued-messages-store", () => {
       .getState()
       .append(1, { id: "b", text: "world", cancellable: false });
 
-    useQueuedMessagesStore.getState().markDropped(1);
+    useQueuedMessagesStore.getState().settleTurn(1, false);
 
     expect(useQueuedMessagesStore.getState().queuedBySession.has(1)).toBe(
       false,
@@ -94,9 +94,9 @@ describe("queued-messages-store", () => {
     expect(typeof dropped?.at).toBe("number");
   });
 
-  it("markDropped on an empty queue is a no-op (nothing to drop)", () => {
+  it("settleTurn on an empty queue is a no-op (nothing to drop)", () => {
     const before = useQueuedMessagesStore.getState().queuedBySession;
-    useQueuedMessagesStore.getState().markDropped(1);
+    useQueuedMessagesStore.getState().settleTurn(1, false);
     expect(useQueuedMessagesStore.getState().queuedBySession).toBe(before);
     expect(useQueuedMessagesStore.getState().dropped).toBeNull();
   });
@@ -105,7 +105,7 @@ describe("queued-messages-store", () => {
     useQueuedMessagesStore
       .getState()
       .append(1, { id: "a", text: "hello", cancellable: true });
-    useQueuedMessagesStore.getState().markDropped(1);
+    useQueuedMessagesStore.getState().settleTurn(1, false);
     expect(useQueuedMessagesStore.getState().dropped).not.toBeNull();
 
     useQueuedMessagesStore.getState().dismissDropped();
@@ -123,7 +123,7 @@ describe("queued-messages-store", () => {
     useQueuedMessagesStore
       .getState()
       .append(1, { id: "b", text: "second", cancellable: true });
-    useQueuedMessagesStore.getState().markDropped(1);
+    useQueuedMessagesStore.getState().settleTurn(1, false);
     // 其它会话的队列不受影响
     useQueuedMessagesStore
       .getState()
@@ -174,7 +174,7 @@ describe("queued-messages-store", () => {
     const store = useQueuedMessagesStore.getState();
     store.append(1, { id: "a", text: "1", cancellable: true });
     store.append(1, { id: "b", text: "2", cancellable: true });
-    store.markDropped(1);
+    store.settleTurn(1, false);
 
     store.consume(2, ["a"]);
     expect(
@@ -201,7 +201,7 @@ describe("queued-messages-store", () => {
     useQueuedMessagesStore
       .getState()
       .append(1, { id: "a", text: "x", cancellable: true });
-    useQueuedMessagesStore.getState().markDropped(1);
+    useQueuedMessagesStore.getState().settleTurn(1, false);
     useQueuedMessagesStore.getState().__reset();
     expect(useQueuedMessagesStore.getState().dropped).toBeNull();
   });

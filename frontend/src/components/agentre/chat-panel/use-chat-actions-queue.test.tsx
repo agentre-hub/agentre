@@ -60,7 +60,7 @@ const queue = () => useQueuedMessagesStore.getState();
 function dropTwo() {
   queue().append(42, { id: "a", text: "first", cancellable: true });
   queue().append(42, { id: "b", text: "second", cancellable: false });
-  queue().markDropped(42);
+  queue().settleTurn(42, false);
 }
 
 beforeEach(() => {
@@ -152,7 +152,7 @@ describe("useChatActions · undelivered messages", () => {
 
   it("Given another session's messages are undelivered, When this panel settles its banner, Then they are left alone", async () => {
     queue().append(7, { id: "x", text: "other", cancellable: true });
-    queue().markDropped(7);
+    queue().settleTurn(7, false);
     const { result } = renderActions();
 
     await act(() => result.current.doSettleDropped(false));

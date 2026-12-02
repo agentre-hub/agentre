@@ -515,10 +515,13 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
         }
         // 排队消息属于「用户那一轮」。只有本会话再没有任何流在跑时才处理 —— 否则
         // 一条自主续轮收尾会把用户排给活跃用户轮的消息误清掉。
-        // 不再静默丢弃:回合收尾时还没被 steer_consumed 消费的排队条目挪进 dropped,
-        // 由 QueuedMessagesBar 提示用户「恢复为草稿 / 丢弃」,而不是无声清掉。
+        // 不再静默丢弃:回合收尾时没送达的排队条目挪进 dropped,由 QueuedMessagesBar
+        // 提示用户「恢复为草稿 / 丢弃」,而不是无声清掉。正常结束时后端还扣着的那些
+        // 仍排着(见 settleSteerTurn)。
         if (!hasSessionStream(next, sessionId)) {
-          useQueuedMessagesStore.getState().markDropped(sessionId);
+          useQueuedMessagesStore
+            .getState()
+            .settleTurn(sessionId, event.kind === "done");
         }
         useSessionStatusStore
           .getState()
