@@ -189,8 +189,14 @@ func TestTest_RemotePath_CallsRemoteProbe(t *testing.T) {
 func TestTest_LocalPath_DoesNotCallRemoteProbe(t *testing.T) {
 	convey.Convey("本地 device（DeviceID 空）→ 不拨远端", t, func() {
 		fake := &fakeRemoteCLI{}
-		// 本地分支需要 prober / provider；这里只关心「不调远端」，让本地分支自然失败也行。
-		svc := &engineDeviceSvc{remoteCLI: fake, probes: map[string]context.CancelFunc{}}
+		// 本地分支会拉起真的 CLI 子进程做版本探测（这台机器上冷启动要好几秒），而这条
+		// 用例问的是「本机走本地探针、不拨远端」。按生产自己的接缝（s.prober，见
+		// engineDevice.go 的「单测用 s.prober 注入 fake」）换上探针替身：探针恰好跑一次
+		// （证明真的走完了本地分支，而不是提前报错返回），远端调用次数照数，也不再
+		// 依赖这台机器装没装 claude。
+		prober := NewmockProber(gomock.NewController(t))
+		prober.EXPECT().Run(gomock.Any(), gomock.Any(), gomock.Any()).Return("pong", nil).Times(1)
+		svc := &engineDeviceSvc{remoteCLI: fake, probes: map[string]context.CancelFunc{}, prober: prober}
 		_, _ = svc.Test(context.Background(), &TestEngineProfileRequest{
 			Type:           string(engine_profile_entity.TypeClaudeCode),
 			Name:           "local-cc",

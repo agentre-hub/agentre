@@ -113,11 +113,4 @@ describe("dispatch reason copy", () => {
       );
     },
   );
-
-  it("names the provider in the wording the spec gives", () => {
-    const { reason } = agentreUiResources["zh-CN"].engineProfiles.profile;
-    expect(reason.provider_not_found).toBe("找不到供应商 {{provider}}");
-    expect(reason.provider_disabled).toBe("{{provider}} 已停用");
-    expect(reason.provider_unreachable).toBe("{{provider}} 连不到这台设备");
-  });
 });

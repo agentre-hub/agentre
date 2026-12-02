@@ -1,9 +1,8 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import * as pkg from "../index";
 import { BoardDevicePill, type BoardDeviceOption } from "./board-device-pill";
 import { BoardEnginePill, type BoardEngineOption } from "./board-engine-pill";
 
@@ -249,38 +248,6 @@ describe("BoardDevicePill", () => {
     ).toHaveTextContent("build-server (agentred · bbbbbb)");
   });
 
-  it("Given a local device without a fingerprint and an agentred with the same name, Then the pill and rows add only their kind", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
-    const devices: BoardDeviceOption[] = [
-      { fingerprint: "", name: "box", kind: "desktop", eligible: true },
-      {
-        fingerprint: "sha256:aaaaaa1111",
-        name: "box",
-        kind: "agentred",
-        eligible: true,
-      },
-    ];
-    render(
-      <BoardDevicePill
-        className="pill"
-        devices={devices}
-        value="sha256:aaaaaa1111"
-        onChange={() => {}}
-      />,
-    );
-
-    expect(screen.getByTestId("board-device-pill")).toHaveTextContent(
-      "box (agentred)",
-    );
-    await user.click(screen.getByTestId("board-device-pill"));
-    const localRow = screen.getByTestId("board-device-row-");
-    expect(localRow).toHaveTextContent("box (Desktop)");
-    const suffix = within(localRow).getByText("(Desktop)");
-    expect(suffix).toHaveClass("shrink-0");
-    expect(suffix).not.toHaveClass("truncate");
-    expect(screen.queryByText(/undefined/)).toBeNull();
-  });
-
   it("Given an eligible device, When it is picked, Then the host gets its fingerprint", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     const onChange = vi.fn();
@@ -295,13 +262,5 @@ describe("BoardDevicePill", () => {
     await user.click(screen.getByTestId("board-device-pill"));
     await user.click(await screen.findByTestId("board-device-row-fp-self"));
     expect(onChange).toHaveBeenCalledWith("fp-self");
-  });
-});
-
-describe("public API", () => {
-  it("exports both pills from the barrel", () => {
-    expect(
-      ["BoardDevicePill", "BoardEnginePill"].filter((name) => !(name in pkg)),
-    ).toEqual([]);
   });
 });

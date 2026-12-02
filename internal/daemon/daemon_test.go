@@ -1484,7 +1484,11 @@ func TestDaemon_IPCStatus_ReportsDatabasePathAndSize(t *testing.T) {
 	dbCtx := dbpkg.WithContextDB(context.Background(), d.db)
 	seedSession(t, dbCtx, d.sessionStore, "peerA", "s1", wire.SessionLifecycleIdle)
 	text := strings.Repeat("x", 4096)
-	for range 200 {
+	// 落几轮真实的转录,看库体量跟不跟着长。轮数不是契约:每轮 StartTurn 都要给
+	// 回填的 backlog 重新投影一遍已落的全部消息,200 轮就是 2 万次投影(十秒级的
+	// 测试时间花在这里)。20 轮 × 4KB 已经让库长大几百 KB,远大于一页,仍然能
+	// 把「返回一个常量」的实现打红。
+	for range 20 {
 		require.NoError(t, seedTranscriptTurn(dbCtx, d, "s1", text))
 	}
 

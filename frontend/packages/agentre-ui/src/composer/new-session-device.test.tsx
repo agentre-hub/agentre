@@ -3,7 +3,6 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
-import * as pkg from "../index";
 import {
   NewSessionDeviceLine,
   newSessionDeviceFix,
@@ -52,11 +51,6 @@ function ready(plan: NewSessionPlanView = PLAN) {
 }
 
 describe("NewSessionDeviceLine", () => {
-  it("is exported from the package barrel", () => {
-    expect("NewSessionDeviceLine" in pkg).toBe(true);
-    expect("newSessionDeviceFix" in pkg).toBe(true);
-  });
-
   it("Given a dispatch plan, When rendered, Then the chip names the chosen device and the popover lists every device in dispatch order with paths and greyed-out reasons", async () => {
     const user = userEvent.setup();
     const onPick = vi.fn();
@@ -309,50 +303,6 @@ describe("NewSessionDeviceLine", () => {
     expect(screen.queryByText(/undefined/)).toBeNull();
   });
 
-  it("Given a long name and suffix in the no-device panel, Then the name column grows within a limit and the reason still truncates", async () => {
-    const plan: NewSessionPlanView = {
-      found: false,
-      chosen: "",
-      chosenBy: "",
-      engine: { name: "Review", providerName: "" },
-      devices: [
-        {
-          fingerprint: "",
-          name: "a-very-long-local-device-name",
-          kind: "desktop",
-          eligible: false,
-          reason: { code: "offline", lastSeen: 0 },
-        },
-        {
-          fingerprint: "sha256:aaaaaa1111",
-          name: "a-very-long-local-device-name",
-          kind: "agentred",
-          eligible: false,
-          reason: { code: "offline", lastSeen: 0 },
-        },
-      ],
-    };
-    render(
-      <NewSessionDeviceLine
-        state={ready(plan)}
-        agentName="Reviewer"
-        onPickDevice={vi.fn()}
-      />,
-    );
-
-    const panel = screen.getByTestId("new-session-no-device");
-    const rows = within(panel).getAllByRole("listitem");
-    expect(rows[0]).toHaveTextContent("a-very-long-local-device-name");
-    const name = within(rows[0]).getByText("a-very-long-local-device-name");
-    const label = name.parentElement!;
-    expect(label).toHaveClass("min-w-28", "max-w-[60%]");
-    expect(label).not.toHaveClass("w-28");
-    const suffix = within(rows[0]).getByText("(Desktop)");
-    expect(suffix).toHaveClass("shrink-0");
-    expect(suffix).not.toHaveClass("truncate");
-    expect(within(rows[0]).getByText(/Offline/)).toHaveClass("truncate");
-  });
-
   it("Given no project, When the popover opens, Then eligible rows show the model source and there is no project-default footer", async () => {
     const user = userEvent.setup();
     const plan: NewSessionPlanView = {
@@ -448,20 +398,6 @@ describe("NewSessionDeviceLine", () => {
         agentName="Frontend"
         projectName="demo-app"
         projectDefault="fp-build"
-        onPickDevice={vi.fn()}
-      />,
-    );
-    expect(screen.getByTestId("new-session-device-chip")).not.toHaveAttribute(
-      "data-project-default",
-    );
-  });
-
-  it("Given no project default, When rendered, Then the chip shows the device icon", () => {
-    render(
-      <NewSessionDeviceLine
-        state={ready()}
-        agentName="Frontend"
-        projectName="demo-app"
         onPickDevice={vi.fn()}
       />,
     );

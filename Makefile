@@ -1,4 +1,4 @@
-.PHONY: run dev build agrctl agentred agentred-package agentred-linux agentred-deploy agentred-deploy-restart generate test test-backend test-frontend test-wire-swift test-cover test-agentred-packaging lint lint-backend lint-frontend lint-fix lint-fix-backend lint-fix-frontend mock install install-deps clean check e2e e2e-app verify-up verify-status verify-down
+.PHONY: run dev build agrctl agentred agentred-package agentred-linux agentred-deploy agentred-deploy-restart generate test test-backend test-frontend test-wire-swift test-cover test-agentred-packaging lint lint-backend lint-frontend lint-fix lint-fix-backend lint-fix-frontend mock install install-deps clean check e2e verify-up verify-status verify-down
 
 APP_NAME := Agentre
 VERSION ?= 0.1.0
@@ -41,7 +41,6 @@ CHANNEL_LINUX_COMMAND = $(call channel_identity,linux-command)
 FRONTEND_DIR := frontend
 BACKEND_PKGS := . ./cmd/... ./e2e/... ./internal/... ./migrations ./pkg/...
 E2E_SPEC ?=
-E2E_APP_BINARY := build/bin/agentre-e2e$(EXE)
 
 MACOS_APP_INSTALL_DIR ?= /Applications
 PREFIX ?= /usr/local
@@ -216,12 +215,6 @@ test-wire-swift:
 # build 上 —— 于是 make test / make lint 全绿、打包那一刻才红，类型闸形同虚设。
 test-frontend: generate
 	cd $(FRONTEND_DIR) && pnpm typecheck && pnpm test
-
-# Build only the dedicated E2E composition root. Production build/package targets
-# remain rooted at main.go and never import e2e/composition or fake runtimes.
-e2e-app:
-	mkdir -p "$(AGENTRED_BUILD_DIR)"
-	go build -o "$(E2E_APP_BINARY)" ./e2e/app
 
 # Unified hermetic desktop E2E: one runner/config, three serial smoke specs.
 e2e:

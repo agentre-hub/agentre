@@ -111,36 +111,53 @@ func TestEngineProfileCarriesSettings_GivenStubAndFullProfiles_ThenOnlyABareStub
 	}), "without a name it is not a full profile, whatever settings it carries")
 }
 
-// Given 一条会话的第一轮点名了账号快照里的引擎配置（sandbox=read-only），
-// When  控制台只带 {type} 续聊同一条会话，
-// Then  backend 收到的那一轮仍是这份配置的 sandbox —— 不是空（空 = Codex 自己的
-// workspace-write 默认，一份只读会话会因此放宽权限）。
+// Given 一条会话的第一轮点名了账号快照里的引擎配置（sandbox=read-only）—— 控制台交来的
+// 空壳 {type, sync_id}，或桌面端交来的完整配置（带名称），
+// When 之后只带 {type} 续聊同一条会话，
+// Then backend 收到的那一轮仍是这份配置的 sandbox —— 不是空（空 = Codex 自己的
+// workspace-write 默认，一份只读会话会因此放宽权限）；发起方是谁不参与判断，钉在行上的
+// 身份说了算。
 func TestRuntime_Run_GivenASessionPinnedToAProfile_WhenContinuingWithATypeOnlyShell_ThenRunsWithThePinnedSettings(t *testing.T) {
-	rt := &fullRT{}
-	ctx, notif, _, _, _, h := setupRuntimeTestWithEngineProfiles(t, rt, readOnlyCodex, nil)
-	conv := convID(8801)
+	cases := []struct {
+		name  string
+		first *agentrewire.EngineProfile
+		pinID string
+	}{
+		{name: "a console stub {type, sync_id}", first: &agentrewire.EngineProfile{Type: "codex", SyncId: "eng-readonly"}, pinID: "eng-readonly"},
+		{name: "a desktop's full profile", first: &agentrewire.EngineProfile{Type: "codex", SyncId: "eng-readonly", Name: "read only codex"}},
+	}
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := &fullRT{}
+			ctx, notif, sess, _, _, h := setupRuntimeTestWithEngineProfiles(t, rt, readOnlyCodex, nil)
+			conv := convID(int64(8800 + i))
 
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		ConversationId:      conv,
-		EngineProfile:       &agentrewire.EngineProfile{Type: "codex", SyncId: "eng-readonly"},
-		EngineProfileSyncId: "eng-readonly",
-	})
-	require.NoError(t, err)
-	waitTurnDone(t, notif, 1)
+			_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
+				ConversationId:      conv,
+				EngineProfile:       tc.first,
+				EngineProfileSyncId: tc.pinID,
+			})
+			require.NoError(t, err)
+			waitTurnDone(t, notif, 1)
+			require.Len(t, sess.started(), 1)
+			assert.Equal(t, "eng-readonly", sess.started()[0].EngineProfileSyncID,
+				"the first turn pins the profile's sync id on the session row")
 
-	_, err = h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		ConversationId: conv,
-		EngineProfile:  &agentrewire.EngineProfile{Type: "codex"},
-	})
-	require.NoError(t, err)
-	waitTurnDone(t, notif, 2)
+			_, err = h.Run(ctx, &agentrewire.RuntimeRunRequest{
+				ConversationId: conv,
+				EngineProfile:  &agentrewire.EngineProfile{Type: "codex"},
+			})
+			require.NoError(t, err)
+			waitTurnDone(t, notif, 2)
 
-	require.Len(t, rt.runReqs, 2)
-	require.NotNil(t, rt.runReqs[0].req.Backend)
-	assert.Equal(t, "read-only", rt.runReqs[0].req.Backend.Sandbox, "the first turn names the profile")
-	require.NotNil(t, rt.runReqs[1].req.Backend)
-	assert.Equal(t, "read-only", rt.runReqs[1].req.Backend.Sandbox,
-		"continuing with only {type} must run with the profile the session was started with, not with defaults")
+			require.Len(t, rt.runReqs, 2)
+			require.NotNil(t, rt.runReqs[0].req.Backend)
+			assert.Equal(t, "read-only", rt.runReqs[0].req.Backend.Sandbox, "the first turn names the profile")
+			require.NotNil(t, rt.runReqs[1].req.Backend)
+			assert.Equal(t, "read-only", rt.runReqs[1].req.Backend.Sandbox,
+				"continuing with only {type} must run with the profile the session was started with, not with defaults")
+		})
+	}
 }
 
 func readOnlyCodex(syncID string) (enginesnapshot.Profile, bool) {
@@ -358,27 +375,6 @@ func TestRuntime_Run_GivenTheSessionRowCannotBeRead_WhenContinuing_ThenRefusedNo
 	assert.ErrorIs(t, err, rpcerror.ErrInternal, "a database failure must not be reported as a missing engine profile")
 	assert.NotContains(t, err.Error(), "database is locked")
 	assert.Empty(t, rt.runReqs, "a session whose pin cannot be read must not run on the request's own profile")
-}
-
-// Given 一条会话由桌面端的完整配置起头（带名称与同步身份），When 控制台之后只带 {type}
-// 续聊，Then 会话仍按那份配置跑 —— 发起方是谁不参与判断，钉在行上的身份说了算。
-func TestRuntime_Run_GivenADesktopStartedTheSession_WhenTheConsoleContinuesIt_ThenThePinnedProfileGoverns(t *testing.T) {
-	rt := &fullRT{}
-	ctx, notif, sess, _, _, h := setupRuntimeTestWithEngineProfiles(t, rt, readOnlyCodex, nil)
-	conv := convID(8900)
-
-	desktopProfile := &agentrewire.EngineProfile{Type: "codex", SyncId: "eng-readonly", Name: "read only codex"}
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{ConversationId: conv, EngineProfile: desktopProfile})
-	require.NoError(t, err)
-	waitTurnDone(t, notif, 1)
-	require.Len(t, sess.started(), 1)
-	assert.Equal(t, "eng-readonly", sess.started()[0].EngineProfileSyncID)
-
-	_, err = h.Run(ctx, &agentrewire.RuntimeRunRequest{ConversationId: conv, EngineProfile: &agentrewire.EngineProfile{Type: "codex"}})
-	require.NoError(t, err)
-	waitTurnDone(t, notif, 2)
-	require.Len(t, rt.runReqs, 2)
-	assert.Equal(t, "read-only", rt.runReqs[1].req.Backend.Sandbox)
 }
 
 // Given 一台没有登录账号的 agentred（没有快照），When 桌面端交来一份设置全是默认值的完整

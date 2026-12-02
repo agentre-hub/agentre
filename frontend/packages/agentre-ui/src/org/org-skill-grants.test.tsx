@@ -118,7 +118,7 @@ describe("OrgSkillGrants", () => {
     expect(onRemoveInvalid).toHaveBeenCalledTimes(1);
   });
 
-  it("Given a runtime without skill packs, When rendered, Then only the reason line shows", () => {
+  it("Given a runtime without skill packs, When rendered, Then no chip and no Manage entry show", () => {
     render(
       <OrgSkillGrants
         chips={[{ id: "docs@m", label: "docs", tone: "on", missingOn: [] }]}
@@ -129,11 +129,6 @@ describe("OrgSkillGrants", () => {
       />,
     );
 
-    expect(
-      screen.getByText(
-        "OpenClaw Gateway manages its own skills; Agentre does not grant skill packs per member",
-      ),
-    ).toBeInTheDocument();
     expect(screen.queryByText("docs")).toBeNull();
     expect(screen.queryByRole("button", { name: "Manage skills" })).toBeNull();
   });

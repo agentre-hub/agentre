@@ -68,6 +68,7 @@ type sessionLeaseFixture struct {
 	leases *leases.Manager
 	notif  *recordingOutbound
 	h      *handlers.RuntimeHandlers
+	conv   string // 最近一次 run 的会话,收尾时按它等那一轮的租约交出去
 }
 
 func newSessionLeaseFixture(t *testing.T, rt agentruntime.Runtime) *sessionLeaseFixture {
@@ -89,13 +90,14 @@ func newSessionLeaseFixture(t *testing.T, rt agentruntime.Runtime) *sessionLease
 
 func (f *sessionLeaseFixture) run(t *testing.T, conversation int64, apiKey string) {
 	t.Helper()
+	f.conv = convID(conversation)
 	_, err := f.h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
 		EngineProfile: engineProfileProto(t, engine_profile_entity.Backend{
 			EngineProfile: engine_profile_entity.EngineProfile{
 				Type: string(engine_profile_entity.TypeClaudeCode),
 			},
 		}),
-		ConversationId: convID(conversation),
+		ConversationId: f.conv,
 		ProviderLeases: []*agentrewire.ProviderLease{{
 			ProviderKey: "pk-1", ApiKey: apiKey, BaseUrl: "https://desk.example",
 			ExpiresAt: f.clock.Now().Add(24 * time.Hour).UnixMilli(),
@@ -110,12 +112,14 @@ func (f *sessionLeaseFixture) gatewayKey() (string, error) {
 	return lease.APIKey, err
 }
 
-// endTurn 让这一轮收尾,并等它的 fanout 退出(收尾帧发出之后再留一点余量)。
+// endTurn 让这一轮收尾,并等它的 fanout 真的退出(收尾帧发出之后,那一轮认领的租约才在
+// defer 里交给会话进程或丢掉)。
 func (f *sessionLeaseFixture) endTurn(t *testing.T, events chan agentruntime.Event, frames int) {
 	t.Helper()
 	close(events)
 	_ = f.notif.waitFrames(t, frames)
-	time.Sleep(100 * time.Millisecond)
+	require.Eventually(t, func() bool { return handlers.RunLeasesSettled(f.h, f.conv) },
+		2*time.Second, time.Millisecond, "the turn's fanout has not settled its leases yet")
 }
 
 // Given 没登录账号的 agentred 上一轮带着桌面端附带的租约跑完、会话进程还在,When 这一轮

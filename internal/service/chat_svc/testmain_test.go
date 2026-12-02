@@ -33,7 +33,11 @@ import (
 func TestMain(m *testing.M) {
 	device_pref_repo.RegisterCLIPath(noCLIPathOverrides{})
 	installFixtureEngineDefaults()
-	os.Exit(m.Run())
+	code := m.Run()
+	// 整包共用的真 git 仓库夹具（见 placeGitRepos）：跑完再删，不能挂在某个用例的
+	// t.Cleanup 上 —— 那样第一个用例结束就把后面还在用的仓库删了。
+	cleanupPlaceGitRepos()
+	os.Exit(code)
 }
 
 // installFixtureEngineDefaults 装回本测试二进制的引擎与派发默认（见 TestMain）。

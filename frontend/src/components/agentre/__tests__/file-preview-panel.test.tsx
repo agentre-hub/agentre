@@ -1,9 +1,16 @@
 import "@testing-library/jest-dom/vitest";
 
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const readFileMock = vi.fn();
 const gitFileContentMock = vi.fn();
@@ -121,6 +128,11 @@ beforeEach(() => {
   loaderMocks.loadMonaco.mockReset();
   fakeMonaco = createFakeMonaco();
   loaderMocks.loadMonaco.mockResolvedValue(fakeMonaco as never);
+});
+
+// 假表盘用完必须收回：它是在用例里按需打开的（关闭动画的 timer 靠它拨快）。
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 function renderPanel(sessionId = 7) {
@@ -492,14 +504,22 @@ describe("FilePreviewPanel", () => {
     const panel = await screen.findByRole("complementary", {
       name: "File preview",
     });
-    await userEvent.click(
+    // 关闭动画是面板自己的 200ms timer。真等 300ms 只是为了让「到点之后」发生，
+    // 拨快表盘同样能到那一刻，还能顺带证明那个 timer 确确实实跑过了。
+    // （读文件的这段时间有自己的异步链，表盘只在关闭动画这一段拨快。）
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    fireEvent.click(
       within(panel).getByRole("button", { name: "Close preview" }),
     );
+    expect(panel.className).toContain("animate-out");
     // 200ms 出场动画期间打开另一个文件:旧 timer 不能把新选择清掉。
     useFilePreviewTabsStore.getState().openPreview(7, "b.md", "directory");
 
-    // 等关闭动画的 timer 跑完,断言 b.md 仍然选中、面板仍然开着。
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    // 关闭 timer 到点：面板退出动画态（证明确实跑到了），但 b.md 仍然选中、面板仍开着。
+    act(() => vi.advanceTimersByTime(300));
+    expect(
+      screen.getByRole("complementary", { name: "File preview" }).className,
+    ).toContain("animate-in");
     expect(
       selectActivePreviewTab(useFilePreviewTabsStore.getState(), 7),
     ).toMatchObject({

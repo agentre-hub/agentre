@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/relaypeer"
@@ -50,7 +51,9 @@ func TestRuntime_SessionLeases_GivenTheAttachingDesktopIsUnpaired_ThenItsKeyIsNo
 	}, func() *agentrewire.RuntimeRunResponse { return &agentrewire.RuntimeRunResponse{} })
 	require.NoError(t, err)
 	close(turn)
-	time.Sleep(100 * time.Millisecond)
+	// 这一轮的 fanout 在终态帧之后才把租约交给会话进程；等它真的收尾，而不是睡一觉。
+	require.Eventually(t, func() bool { return handlers.RunLeasesSettled(f.h, convID(406)) },
+		2*time.Second, time.Millisecond, "the turn's fanout has not settled its leases yet")
 	key, err := f.gatewayKey()
 	require.NoError(t, err, "the session process still holds the lease")
 	assert.Equal(t, "desk-key", key)

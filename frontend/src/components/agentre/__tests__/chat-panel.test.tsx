@@ -6722,6 +6722,9 @@ describe("ChatPanel · R15b 会话所在机器离线", () => {
 //
 // 「已移除」是**后端**的结论（`ChatSessionDetail.deviceRemoved`），前端不自己比对设备
 // 清单：未登录、清单还没加载、读失败都不是「已移除」。
+//
+// 那一档的标题/正文文案与禁词归共享包的 `machine-removed-banner.test.tsx` 守；这里只守
+// 宿主的接线：头部 chip 是不是这一档、出口按下去往哪走、两档互斥。
 describe("ChatPanel · 会话所在设备已移除", () => {
   const GONE = `sha256:${"a".repeat(64)}`;
 
@@ -6738,13 +6741,12 @@ describe("ChatPanel · 会话所在设备已移除", () => {
     });
   }
 
-  it("Given 设备已移除且留着名字, When 渲染, Then 提示条与头部都写「已移除」和那个名字", () => {
+  it("Given 设备已移除且留着名字, When 渲染, Then 头部 chip 标成已移除、写着那个名字", () => {
     resetStore();
     mockSessionStore.session = removedSession();
 
     render(<ChatPanel sessionId={42} />);
 
-    expect(screen.getByText("Build box was removed")).toBeInTheDocument();
     const chip = screen
       .getByTestId("chat-header-device")
       .querySelector('[data-removed="true"]');
@@ -6752,41 +6754,22 @@ describe("ChatPanel · 会话所在设备已移除", () => {
     expect(chip).toHaveTextContent(/^Build box$/);
   });
 
-  it("Given 设备已移除, When 读提示条正文, Then 是 spec 那句：历史仍可看、不会换到别处、重新配对或新建", () => {
-    resetStore();
-    mockSessionStore.session = removedSession();
-
-    render(<ChatPanel sessionId={42} />);
-
-    expect(screen.getByTestId("status-banner-body").textContent).toBe(
-      "History is still readable. The conversation's context lives on that device and will not continue anywhere else. Pair it again to continue, or start a new conversation from the same opening message.",
-    );
-  });
-
-  it("Given 设备已移除, When 渲染, Then 头部与提示条都不出现离线那一档的说法", () => {
+  it("Given 设备已移除, When 渲染, Then 头部不挂离线图标（那是离线那一档的事）", () => {
     resetStore();
     mockSessionStore.session = removedSession();
 
     render(<ChatPanel sessionId={42} />);
 
     expect(screen.queryByRole("img", { name: "Offline" })).toBeNull();
-    expect(screen.queryByText(/offline/i)).toBeNull();
-    const body = screen.getByTestId("status-banner-body").textContent ?? "";
-    expect(body).not.toMatch(/wait/i);
-    expect(body).not.toMatch(/come back/i);
   });
 
-  it("Given 设备已移除且没有留下名字, When 渲染, Then 显示指纹前 12 位, 悬停看全指纹", () => {
+  it("Given 设备已移除且没有留下名字, When 渲染, Then 头部显示指纹前 12 位, 悬停看全指纹", () => {
     resetStore();
     mockSessionStore.session = removedSession({ deviceName: "" });
 
     render(<ChatPanel sessionId={42} />);
 
     const short = `sha256:${"a".repeat(12)}`;
-    expect(screen.getByText(`${short} was removed`)).toHaveAttribute(
-      "title",
-      GONE,
-    );
     const chip = screen
       .getByTestId("chat-header-device")
       .querySelector('[data-removed="true"]');
@@ -6824,7 +6807,7 @@ describe("ChatPanel · 会话所在设备已移除", () => {
     expect(header).toHaveTextContent(/Build box$/);
   });
 
-  it("Given 界面语言是中文, When 设备已移除, Then 两处都是中文的「已移除」, 不出现「离线」「等它上线」", async () => {
+  it("Given 界面语言是中文, When 设备已移除, Then 头部 chip 仍是已移除那一档, 不说「离线」", async () => {
     onTestFinished(async () => {
       await i18n.changeLanguage("en");
     });
@@ -6834,19 +6817,9 @@ describe("ChatPanel · 会话所在设备已移除", () => {
 
     render(<ChatPanel sessionId={42} />);
 
-    expect(screen.getByText("Build box 已移除")).toBeInTheDocument();
-    expect(screen.getByTestId("status-banner-body").textContent).toBe(
-      "历史仍可查看。会话的上下文在那台设备上，不会换到别处继续。重新配对后可以继续，或用同样的开头新建一个会话。",
-    );
-    expect(screen.getByTestId("status-banner-title")).toHaveTextContent(
-      /^Build box 已移除$/,
-    );
-    expect(screen.getByTestId("chat-header-device")).not.toHaveTextContent(
-      /离线/,
-    );
-    expect(screen.getByTestId("status-banner-body")).not.toHaveTextContent(
-      /离线|等它上线/,
-    );
+    const header = screen.getByTestId("chat-header-device");
+    expect(header.querySelector('[data-removed="true"]')).not.toBeNull();
+    expect(header).not.toHaveTextContent(/离线/);
   });
 
   it("Given 界面语言是中文且没有留下名字, When 设备已移除, Then 头部显示指纹前 12 位", async () => {
@@ -6860,7 +6833,6 @@ describe("ChatPanel · 会话所在设备已移除", () => {
     render(<ChatPanel sessionId={42} />);
 
     const short = `sha256:${"a".repeat(12)}`;
-    expect(screen.getByText(`${short} 已移除`)).toBeInTheDocument();
     expect(
       screen
         .getByTestId("chat-header-device")

@@ -48,8 +48,7 @@ type Project struct {
 
 func (*Project) TableName() string { return "projects" }
 
-func (p *Project) IsActive() bool   { return p != nil && p.Status == consts.ACTIVE }
-func (p *Project) IsTopLevel() bool { return p != nil && p.ParentID == 0 }
+func (p *Project) IsActive() bool { return p != nil && p.Status == consts.ACTIVE }
 
 // IsGitRepo 返回 path 下是否存在 .git（文件 / 目录皆可，覆盖 worktree checkout 的情况）。
 // 本机未配置路径时(LocalPathMissing，R10)直接判 false —— 判据是这个状态位，

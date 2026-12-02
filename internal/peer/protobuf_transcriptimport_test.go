@@ -20,6 +20,16 @@ import (
 // 断言打在**生产装配**上(productionProtobufInboundDeps + NewProtobufInboundRegistry),
 // 不是一份测试专用的注册面:漏挂端口正是这条缺陷的形状,测试若自己装配就永远看不见它。
 func TestProductionInboundServesTranscriptImportScan(t *testing.T) {
+	// 扫描读的是本机磁盘上的 CLI 会话记录。这条用例问的是「这一族方法挂没挂」,
+	// 不是「这台机器导过多少会话」—— 三档读取器一律指到空临时目录,用例因此不再
+	// 逐个真读开发机 home 里的历史转录(几秒钟),也不随机器上的磁盘内容变化。
+	// 目录指向的能力本来就属于这三档读取器(它们自己的测试也是这么做的),挂载
+	// 关系仍然走生产装配。
+	emptySessions := t.TempDir()
+	t.Setenv("AGENTRE_PI_SESSIONS_DIR", emptySessions)
+	t.Setenv("AGENTRE_CODEX_HOME_DIR", emptySessions)
+	t.Setenv("AGENTRE_CLAUDE_PROJECTS_DIR", emptySessions)
+
 	registry := NewProtobufInboundRegistry(productionProtobufInboundDeps(newDevicePortForward()))
 	clientTransport, serverTransport := peerProtoPipePair()
 	client := protorpc.NewConn(clientTransport, protorpc.NewRegistry())

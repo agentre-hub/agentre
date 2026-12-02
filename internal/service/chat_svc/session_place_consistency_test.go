@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/cago-frame/cago/pkg/consts"
@@ -89,12 +92,38 @@ func (r *placeRuntime) SetPermissionMode(context.Context, int64, string) error {
 	return nil
 }
 
+// placeGitRepos 是「分支名 self / own 的两个真仓库」这份夹具的唯一一份。
+//
+// 每个状态都会起一个新的 placeWorld,而这两个一致性用例把 placeCases 逐个状态
+// 各跑一遍:一个状态建两个仓库、每个仓 2 次 git 子进程,合起来十几秒,测的却始终
+// 是同一件事实。仓库建好之后整包只读使用(取 cwd、读分支),所以建一次、各处复用。
+var placeGitRepos struct {
+	once sync.Once
+	root string
+}
+
+// gitRepoOn 交出分支名为 branch 的那份共用的真 git 仓库。
 func gitRepoOn(t *testing.T, branch string) string {
 	t.Helper()
-	dir := t.TempDir()
-	runGit(t, dir, "init", "-q", "-b", branch)
-	runGit(t, dir, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
-	return dir
+	placeGitRepos.once.Do(func() {
+		root, err := os.MkdirTemp("", "agentre-place-repos")
+		require.NoError(t, err)
+		placeGitRepos.root = root
+		for _, name := range []string{"self", "own"} {
+			dir := filepath.Join(root, name)
+			require.NoError(t, os.MkdirAll(dir, 0o755))
+			runGit(t, dir, "init", "-q", "-b", name)
+			runGit(t, dir, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
+		}
+	})
+	return filepath.Join(placeGitRepos.root, branch)
+}
+
+// cleanupPlaceGitRepos 删掉整包共用的夹具目录,TestMain 在所有用例跑完后调它。
+func cleanupPlaceGitRepos() {
+	if placeGitRepos.root != "" {
+		_ = os.RemoveAll(placeGitRepos.root)
+	}
 }
 
 func newPlaceWorld(t *testing.T) *placeWorld {

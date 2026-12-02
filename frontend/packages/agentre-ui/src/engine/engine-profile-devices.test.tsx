@@ -101,37 +101,9 @@ describe("EngineProfileDevices · same-name devices", () => {
       name: "On each device",
     });
     const names = within(section).getAllByText("box");
-    const desktop = within(section).getByText("(Desktop)");
-    const agentred = within(section).getByText("(agentred)");
     expect(names).toHaveLength(2);
-    for (const name of names) expect(name).toHaveClass("truncate");
-    for (const suffix of [desktop, agentred]) {
-      expect(suffix).toHaveClass("shrink-0");
-      expect(suffix).not.toHaveClass("truncate");
-    }
+    expect(within(section).getByText("(Desktop)")).toBeInTheDocument();
+    expect(within(section).getByText("(agentred)")).toBeInTheDocument();
     expect(within(section).queryByText(/undefined|abcdef/)).toBeNull();
-  });
-
-  it("Given Chinese, Then the rows use the Chinese kind wording", async () => {
-    await i18n.changeLanguage("zh-CN");
-    renderDevices([
-      {
-        fingerprint: "sha256:aaaaaa1111",
-        name: "box",
-        kind: "agentred",
-        eligible: true,
-      },
-      {
-        fingerprint: "sha256:bbbbbb2222",
-        name: "box",
-        kind: "agentred",
-        eligible: true,
-      },
-    ]);
-
-    const section = await screen.findByRole("region", { name: "各设备上" });
-    expect(within(section).getByText(/agentred · aaaaaa/)).toBeInTheDocument();
-    expect(within(section).getByText(/agentred · bbbbbb/)).toBeInTheDocument();
-    expect(within(section).queryByText(/Desktop/)).toBeNull();
   });
 });

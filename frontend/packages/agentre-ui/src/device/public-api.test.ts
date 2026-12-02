@@ -17,6 +17,8 @@ describe("设备页的对外契约", () => {
       "DeviceLabel",
       "deviceLabelSuffix",
       "deviceLabelText",
+      "DeviceSortableList",
+      "SortableDevice",
     ].filter((name) => !(name in pkg));
 
     expect(missing).toEqual([]);

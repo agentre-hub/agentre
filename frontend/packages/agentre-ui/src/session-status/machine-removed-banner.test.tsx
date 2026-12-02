@@ -63,34 +63,6 @@ describe("MachineRemovedBanner", () => {
     );
   });
 
-  it("Given 渲染, When 读正文, Then 是 spec 那句话：历史仍可看、不会换到别处、重新配对或新建", () => {
-    render(
-      <MachineRemovedBanner
-        machineName="build-box"
-        fingerprint={FP}
-        onStartNew={() => {}}
-      />,
-    );
-    expect(screen.getByTestId("status-banner-body").textContent).toBe(
-      "History is still readable. The conversation's context lives on that device and will not continue anywhere else. Pair it again to continue, or start a new conversation from the same opening message.",
-    );
-  });
-
-  it("Given 已移除, When 读标题与正文, Then 一个字都不提离线或等它上线", () => {
-    // 移除是既成事实：写「等它上线」等于让人对着一条永远等不回来的横幅干等。
-    render(
-      <MachineRemovedBanner
-        machineName="build-box"
-        fingerprint={FP}
-        onStartNew={() => {}}
-      />,
-    );
-    const text = document.body.textContent ?? "";
-    expect(text).not.toMatch(/offline/i);
-    expect(text).not.toMatch(/come back/i);
-    expect(text).not.toMatch(/wait/i);
-  });
-
   it("Given 渲染, When 看出口, Then 只有「新建一个会话」这一个，且文案来自包", () => {
     render(
       <MachineRemovedBanner
@@ -120,17 +92,6 @@ describe("MachineRemovedBanner", () => {
     expect(onStartNew).toHaveBeenCalledTimes(1);
   });
 
-  it("Given 这一档, When 渲染, Then tone 是 settled（既成事实，不是警报）", () => {
-    render(
-      <MachineRemovedBanner
-        machineName="build-box"
-        fingerprint={FP}
-        onStartNew={() => {}}
-      />,
-    );
-    expect(screen.getByRole("alert").dataset.tone).toBe("settled");
-  });
-
   it("Given 已移除, When 渲染, Then 不挂「最后在线」（那是离线那一档的事实）", () => {
     render(
       <MachineRemovedBanner
@@ -142,32 +103,27 @@ describe("MachineRemovedBanner", () => {
     expect(screen.queryByTestId("status-banner-last-seen")).toBeNull();
   });
 
-  it("Given 界面语言是中文, When 渲染, Then 标题与正文都是 spec 的原文，也没有「离线」「等它上线」", async () => {
-    await i18n.changeLanguage("zh-CN");
-    render(
-      <MachineRemovedBanner
-        machineName="build-box"
-        fingerprint={FP}
-        onStartNew={() => {}}
-      />,
-    );
+  // 移除是既成事实，写「等它上线」等于让人对着一条永远等不回来的横幅干等。
+  // 正文的具体措辞归 locale 文件（键集由 i18n.test.tsx 守），这里只守这条语义，
+  // 两种语言都要成立。
+  it.each([
+    { lang: "en", forbidden: [/offline/i, /come back/i, /wait/i] },
+    { lang: "zh-CN", forbidden: [/离线/, /等它上线/] },
+  ])(
+    "Given 界面语言是 $lang, When 渲染, Then 正文不提离线、也不让人等它上线",
+    async ({ lang, forbidden }) => {
+      await i18n.changeLanguage(lang);
+      render(
+        <MachineRemovedBanner
+          machineName="build-box"
+          fingerprint={FP}
+          onStartNew={() => {}}
+        />,
+      );
 
-    expect(screen.getByText("build-box 已移除")).toBeTruthy();
-    expect(screen.getByTestId("status-banner-body").textContent).toBe(
-      "历史仍可查看。会话的上下文在那台设备上，不会换到别处继续。重新配对后可以继续，或用同样的开头新建一个会话。",
-    );
-    const text = document.body.textContent ?? "";
-    expect(text).not.toContain("离线");
-    expect(text).not.toContain("等它上线");
-    expect(screen.getByRole("button", { name: "新建一个会话" })).toBeTruthy();
-  });
-
-  it("Given 界面语言是中文且没有设备名, When 渲染, Then 同样用指纹前 12 位", async () => {
-    await i18n.changeLanguage("zh-CN");
-    render(<MachineRemovedBanner fingerprint={FP} onStartNew={() => {}} />);
-    expect(screen.getByText("sha256:0123456789ab 已移除")).toHaveAttribute(
-      "title",
-      FP,
-    );
-  });
+      const body = screen.getByTestId("status-banner-body").textContent ?? "";
+      expect(body.trim()).not.toBe("");
+      for (const word of forbidden) expect(body).not.toMatch(word);
+    },
+  );
 });

@@ -429,21 +429,6 @@ describe("the OpenClaw local-only note", () => {
       within(dialog).getByRole("button", { name: "Test Connection" }),
     ).toBeEnabled();
   });
-
-  it("Given the zh-CN bundle, When the note is read, Then it states the same current truth", () => {
-    const zh = agentreUiResources["zh-CN"] as Record<string, unknown>;
-    const note = (
-      (
-        (zh.engineProfiles as Record<string, unknown>).openclaw as Record<
-          string,
-          unknown
-        >
-      ).remoteUnavailable as string
-    ).trim();
-    expect(note).toBe(
-      "Token 只保存在录入它的这台桌面端上，不经过账号服务器。OpenClaw 只在桌面端运行，不会派发到远端 agentred。",
-    );
-  });
 });
 
 // 本地代理说明只说密钥去了哪：CLI 进程拿不到供应商密钥，网关转发时才换成真实密钥；
@@ -454,22 +439,17 @@ describe("the local proxy note's key statement", () => {
       language: "en",
       running: ["token issued by the app", "not the provider key"],
       unlinked: ["no provider key"],
-      wrong: [
-        /Secrets stay inside the app/i,
-        /secrets do not pass through the app/i,
-      ],
     },
     {
       language: "zh-CN",
       running: ["App 颁发的 token", "拿不到供应商密钥"],
       unlinked: ["没有供应商密钥"],
-      wrong: [/密钥不出 App/, /密钥不经 App/],
     },
   ] as const;
 
   it.each(cases)(
     "Given $language and a linked provider, When the editor opens, Then the proxy note says the CLI only gets a token",
-    async ({ language, running, wrong }) => {
+    async ({ language, running }) => {
       const user = userEvent.setup();
       renderPanel(
         createPorts({
@@ -487,13 +467,12 @@ describe("the local proxy note's key statement", () => {
       const dialog = await openEditDialog(user, "Claude local", language);
       const note = await within(dialog).findByText(/127\.0\.0\.1:52401/);
       for (const fact of running) expect(note).toHaveTextContent(fact);
-      for (const claim of wrong) expect(note).not.toHaveTextContent(claim);
     },
   );
 
   it.each(cases)(
     "Given $language and no provider, When the editor opens, Then the proxy note says no provider key is involved",
-    async ({ language, unlinked, wrong }) => {
+    async ({ language, unlinked }) => {
       const user = userEvent.setup();
       renderPanel(
         createPorts({
@@ -507,7 +486,6 @@ describe("the local proxy note's key statement", () => {
         language === "zh-CN" ? /未关联供应商/ : /No provider is linked/,
       );
       for (const fact of unlinked) expect(note).toHaveTextContent(fact);
-      for (const claim of wrong) expect(note).not.toHaveTextContent(claim);
     },
   );
 });

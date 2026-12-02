@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -56,14 +56,16 @@ beforeEach(() => {
 });
 afterEach(() => {
   exitAnimation.remove();
+  vi.useRealTimers();
 });
 
 const openPanel = () =>
   document.querySelector('[role="dialog"][data-state="open"]');
 
-// 悬停打开要等一小段延迟（150ms）；多等一截确认迟到的「打开」也没有发生。
-const pastOpenDelay = () =>
-  act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+// 悬停打开要等一小段延迟（150ms）；「延迟走完」用假表盘拨快 —— 悬停开卡本来就是
+// 组件的 setTimeout，拨快它不减断言，也不必真睡三次 300ms。假表盘下 user-event /
+// waitFor 自带的 async act 会等真实 setTimeout，所以这类用例用 fireEvent 派发指针事件。
+const pastOpenDelay = () => act(() => vi.advanceTimersByTime(300));
 
 const host = (shown: boolean) => (
   <MemoryRouter initialEntries={["/chat"]}>
@@ -75,14 +77,15 @@ describe("ChatPanelHost — background-task overlays when the panel is hidden", 
   // 真机 V12：悬停开着弹层时点图标栏 Issues。App 把对话区 display:none，按钮锚点
   // 没了，正在退场的弹层被挪到窗口左上角，正好压在指针停着的图标栏上；指针「进入」
   // 它不能再排一次打开，否则弹层就留在别的页面上。
-  it("Given the panel is hovered open, When the host hides the chat area and the pointer lands on the closing panel, Then it does not open again", async () => {
+  it("Given the panel is hovered open, When the host hides the chat area and the pointer lands on the closing panel, Then it does not open again", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     keepClosingPanel();
     useChatTabsStore.getState().openSessionInNewTab(1);
     const { rerender } = render(host(true));
     const chip = screen.getByRole("button", { name: /background tasks/i });
 
-    await userEvent.hover(chip);
-    await pastOpenDelay();
+    fireEvent.pointerOver(chip);
+    pastOpenDelay();
     expect(openPanel()).not.toBeNull();
 
     rerender(host(false));
@@ -91,13 +94,13 @@ describe("ChatPanelHost — background-task overlays when the panel is hidden", 
     ) as HTMLElement;
     expect(closing).not.toBeNull();
 
-    await userEvent.hover(closing);
-    await pastOpenDelay();
+    fireEvent.pointerOver(closing);
+    pastOpenDelay();
     expect(openPanel()).toBeNull();
 
     // 回到对话页时也不能自己冒出来：那次「打开」根本不该被记下。
     rerender(host(true));
-    await pastOpenDelay();
+    pastOpenDelay();
     expect(openPanel()).toBeNull();
   });
 

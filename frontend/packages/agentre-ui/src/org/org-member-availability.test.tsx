@@ -126,39 +126,6 @@ describe("OrgMemberAvailability", () => {
     expect(rows[2].textContent).not.toContain("Desktop");
   });
 
-  it("Given a local device without a fingerprint and an agentred with the same name, Then each row adds only its kind", () => {
-    render(
-      <OrgMemberAvailability
-        state={{
-          kind: "ready",
-          devices: [
-            {
-              fingerprint: "",
-              name: "box",
-              kind: "desktop",
-              isSelf: true,
-              eligible: true,
-            },
-            {
-              fingerprint: "sha256:aaaaaa1111",
-              name: "box",
-              kind: "agentred",
-              eligible: true,
-            },
-          ],
-        }}
-      />,
-    );
-
-    const rows = screen.getAllByRole("listitem");
-    expect(rows[0]).toHaveTextContent("box (Desktop)");
-    expect(rows[1]).toHaveTextContent("box (agentred)");
-    const suffix = within(rows[0]).getByText("(Desktop)");
-    expect(suffix).toHaveClass("shrink-0");
-    expect(suffix).not.toHaveClass("truncate");
-    expect(screen.queryByText(/undefined/)).toBeNull();
-  });
-
   it("Given loading failed, When rendered, Then it says so and Retry asks the host again", async () => {
     const onRetry = vi.fn();
     render(

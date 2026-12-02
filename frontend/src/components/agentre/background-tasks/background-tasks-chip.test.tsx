@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -52,8 +59,15 @@ const chipButton = () =>
 const openChip = () => userEvent.click(chipButton());
 
 // 悬停打开要等一小段延迟；「没开 / 已收起」要等过这段再看才算数。
+// 靠真实时间等，一个用例就得真睡 300ms。
 const pastHoverDelays = () =>
   act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+
+// 悬停开卡 / 收卡本来就是组件里的两个计时器（150ms 打开、120ms 收起）。把表盘拨快，
+// 断言看到的仍是「延迟走完之后」的那一刻，还能顺带断言「延迟没到之前什么都没发生」。
+// 假表盘下不能用 user-event 与 waitFor（它们自己的 async act 会等真实 setTimeout，
+// 永远等不到），所以这类用例一律用 fireEvent 直接派发指针事件。
+const advanceHoverTimers = () => act(() => vi.advanceTimersByTime(300));
 
 describe("BackgroundTasksChip", () => {
   it("Given nothing is running but some tasks ended, When rendered, Then nothing is shown", () => {
@@ -113,15 +127,19 @@ describe("BackgroundTasksChip", () => {
 });
 
 describe("BackgroundTasksChip — hovering shows the same panel as a click", () => {
-  it("Given sub-agents and commands running, When the button is hovered, Then the click panel opens after a short delay — both sections and the ended row — and there is no separate peek card", async () => {
+  it("Given sub-agents and commands running, When the button is hovered, Then the click panel opens after a short delay — both sections and the ended row — and there is no separate peek card", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     render(
       <BackgroundTasksChip
         tasks={[runningAgent, running, completed, failed]}
       />,
     );
-    await userEvent.hover(chipButton());
+    fireEvent.pointerOver(chipButton());
+    // 「一小段延迟」之后才开：还没到点之前什么都不该出现。
+    expect(screen.queryByRole("region", { name: "Subagents" })).toBeNull();
+    advanceHoverTimers();
 
-    const agents = await screen.findByRole("region", { name: "Subagents" });
+    const agents = screen.getByRole("region", { name: "Subagents" });
     expect(within(agents).getByText("Trace the stream")).toBeInTheDocument();
     expect(
       within(screen.getByRole("region", { name: "Commands" })).getByText(
@@ -170,67 +188,73 @@ describe("BackgroundTasksChip — hovering shows the same panel as a click", () 
     expect(elsewhere).toHaveFocus();
   });
 
-  it("Given the panel was hovered open, When the pointer moves from the button into the panel, Then it stays open; When it then leaves the panel, Then it closes", async () => {
+  it("Given the panel was hovered open, When the pointer moves from the button into the panel, Then it stays open; When it then leaves the panel, Then it closes", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     render(<BackgroundTasksChip tasks={[running]} />);
-    await userEvent.hover(chipButton());
-    const region = await screen.findByRole("region", { name: "Commands" });
+    fireEvent.pointerOver(chipButton());
+    advanceHoverTimers();
+    const region = screen.getByRole("region", { name: "Commands" });
     const panel = region.closest('[role="dialog"]') as HTMLElement;
 
-    await userEvent.unhover(chipButton());
-    await userEvent.hover(panel);
-    await pastHoverDelays();
+    fireEvent.pointerOut(chipButton());
+    fireEvent.pointerOver(panel);
+    // 收起延迟过去了，指针实际上已经进了弹层：它不能关。
+    advanceHoverTimers();
     expect(
       screen.getByRole("region", { name: "Commands" }),
     ).toBeInTheDocument();
 
-    await userEvent.unhover(panel);
-    await waitFor(() =>
-      expect(screen.queryByRole("region", { name: "Commands" })).toBeNull(),
-    );
-  });
-
-  it("Given the pointer passes over the button only briefly, When it leaves before the delay, Then the panel never opens", async () => {
-    render(<BackgroundTasksChip tasks={[running]} />);
-    await userEvent.hover(chipButton());
-    await userEvent.unhover(chipButton());
-    await pastHoverDelays();
+    fireEvent.pointerOut(panel);
+    advanceHoverTimers();
     expect(screen.queryByRole("region", { name: "Commands" })).toBeNull();
   });
 
-  it("Given the panel was hovered open, When the button is clicked, Then the panel is pinned and leaving no longer closes it", async () => {
+  it("Given the pointer passes over the button only briefly, When it leaves before the delay, Then the panel never opens", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     render(<BackgroundTasksChip tasks={[running]} />);
-    await userEvent.hover(chipButton());
-    await screen.findByRole("region", { name: "Commands" });
+    fireEvent.pointerOver(chipButton());
+    fireEvent.pointerOut(chipButton());
+    advanceHoverTimers();
+    expect(screen.queryByRole("region", { name: "Commands" })).toBeNull();
+  });
 
-    await userEvent.click(chipButton());
+  it("Given the panel was hovered open, When the button is clicked, Then the panel is pinned and leaving no longer closes it", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    render(<BackgroundTasksChip tasks={[running]} />);
+    fireEvent.pointerOver(chipButton());
+    advanceHoverTimers();
     expect(
       screen.getByRole("region", { name: "Commands" }),
     ).toBeInTheDocument();
-    await userEvent.unhover(chipButton());
-    await pastHoverDelays();
+
+    fireEvent.click(chipButton());
+    expect(
+      screen.getByRole("region", { name: "Commands" }),
+    ).toBeInTheDocument();
+    fireEvent.pointerOut(chipButton());
+    advanceHoverTimers();
 
     expect(
       screen.getByRole("region", { name: "Commands" }),
     ).toBeInTheDocument();
   });
 
-  it("Given the panel was clicked open, When the pointer leaves, Then it stays; When the button is clicked again, Then it closes", async () => {
+  it("Given the panel was clicked open, When the pointer leaves, Then it stays; When the button is clicked again, Then it closes", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     render(<BackgroundTasksChip tasks={[running]} />);
-    await openChip();
+    fireEvent.click(chipButton());
     expect(
       screen.getByRole("region", { name: "Commands" }),
     ).toBeInTheDocument();
 
-    await userEvent.unhover(chipButton());
-    await pastHoverDelays();
+    fireEvent.pointerOut(chipButton());
+    advanceHoverTimers();
     expect(
       screen.getByRole("region", { name: "Commands" }),
     ).toBeInTheDocument();
 
-    await userEvent.click(chipButton());
-    await waitFor(() =>
-      expect(screen.queryByRole("region", { name: "Commands" })).toBeNull(),
-    );
+    fireEvent.click(chipButton());
+    expect(screen.queryByRole("region", { name: "Commands" })).toBeNull();
   });
 
   it("Given the panel was clicked open, When Escape is pressed, Then it closes", async () => {
@@ -299,16 +323,17 @@ describe("BackgroundTasksChip — host hides the panel", () => {
 
   // 指针刚移上按钮、悬停延迟还没走完就按快捷键切走：指针没动，收不到离开，
   // 延迟到点照样会打开——这时面板已藏起，弹层没有锚点，会漂在别的页面上。
-  it("Given the pointer just entered the button, When the host hides the panel before the hover delay runs out, Then the panel neither opens nor surfaces when the panel returns", async () => {
+  it("Given the pointer just entered the button, When the host hides the panel before the hover delay runs out, Then the panel neither opens nor surfaces when the panel returns", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const { rerender } = render(chip(true));
-    await userEvent.hover(chipButton());
+    fireEvent.pointerOver(chipButton());
 
     rerender(chip(false));
-    await pastHoverDelays();
+    advanceHoverTimers();
     expect(screen.queryByRole("region", { name: "Commands" })).toBeNull();
 
     rerender(chip(true));
-    await pastHoverDelays();
+    advanceHoverTimers();
     expect(screen.queryByRole("region", { name: "Commands" })).toBeNull();
   });
 });
@@ -316,14 +341,22 @@ describe("BackgroundTasksChip — host hides the panel", () => {
 describe("BackgroundTasksChip — hover after the popover", () => {
   // 指针移上按钮后悬停打开要等一小段；在那之前就点开了弹层，迟到的「打开」
   // 不能记下来，否则弹层一关，它又从按钮底下冒出来盖在对话上。
-  it("Given the popover was clicked open before the hover delay ran out, When a task is located and the popover closes, Then the panel does not reopen by itself", async () => {
+  it("Given the popover was clicked open before the hover delay ran out, When a task is located and the popover closes, Then the panel does not reopen by itself", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const task = { ...running, messageId: 42 };
     render(<BackgroundTasksChip tasks={[task]} onLocateTask={vi.fn()} />);
-    await openChip();
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    // 指针先移上按钮（悬停开卡计时器起跑），紧接着点击把弹层钉住 —— 那拍计时器
+    // 若没被作废，弹层一关它又会从按钮底下把面板掀出来。
+    fireEvent.pointerOver(chipButton());
+    fireEvent.click(chipButton());
+    expect(
+      screen.getByRole("region", { name: "Commands" }),
+    ).toBeInTheDocument();
+    advanceHoverTimers();
 
-    await userEvent.click(screen.getByRole("button", { name: /sleep 20/ }));
-    await pastHoverDelays();
+    fireEvent.click(screen.getByRole("button", { name: /sleep 20/ }));
+    expect(screen.queryByRole("region", { name: "Commands" })).toBeNull();
+    advanceHoverTimers();
 
     expect(screen.queryByRole("region", { name: "Commands" })).toBeNull();
   });

@@ -29,6 +29,20 @@ func NewRuntimeHandlersForTest(t testing.TB, deps RuntimeDeps) *RuntimeHandlers 
 	return h
 }
 
+// RunLeasesSettled 报告这条会话上认领过的租约是否都已经交出去(留给会话进程,或丢掉):
+// 那是认领它们的那一轮 fanout 返回后的 defer 里做的,而终态帧在它之前就发出去了 —— 等帧
+// 等不到这一刻,睡眠只是在猜。用例据此等到「这一轮真的收尾了」再断言租约的下场。
+func RunLeasesSettled(h *RuntimeHandlers, conversationID string) bool {
+	h.runLeasesMu.Lock()
+	defer h.runLeasesMu.Unlock()
+	for _, hold := range h.runLeases[runtimeSessionID(conversationID)] {
+		if hold.claimed && !hold.parked {
+			return false
+		}
+	}
+	return true
+}
+
 // RuntimeSessionKey 把线上的 conversation_id 折成 backend 会话键,只给同目录的
 // handlers_test 外部测试包用:那些用例断言的正是"daemon 交给 backend 的是折算过的键"。
 // 把折算算法抄一份进测试会让它变成恒真命题,所以这里透出生产实现本身。

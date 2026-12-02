@@ -1,6 +1,5 @@
 import * as React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as DndCore from "@dnd-kit/core";
@@ -101,6 +100,7 @@ describe("TabStrip 拖拽排序", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it("Given 被拖的 Tab 落在一个更窄的 Tab 上（dnd-kit 给出 scaleX 0.5）, When 渲染, Then 外壳只平移、不被压扁", () => {
@@ -212,8 +212,11 @@ describe("TabStrip 拖拽排序", () => {
     expect(moved).toEqual({ x: 40, y: 0, scaleX: 1, scaleY: 1 });
   });
 
-  it("Given 正在拖 Tab, When 指针扫过其他 Tab, Then 悬停卡不弹出；放下之后悬停照常弹出", async () => {
-    const user = userEvent.setup({ pointerEventsCheck: 0 });
+  it("Given 正在拖 Tab, When 指针扫过其他 Tab, Then 悬停卡不弹出；放下之后悬停照常弹出", () => {
+    // 悬停卡的开卡延迟是 TooltipProvider 的 400ms 计时器，靠真实时间等它要走两趟
+    // 600ms。这里把计时器拨快（fireEvent 不经 user-event 的 async act，假表盘下不会
+    // 死等），断言看的仍是「延迟走完之后」的那一刻。
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     useChatTabsStore.getState().openSessionInNewTab(1);
     useChatTabsStore.getState().openSessionInNewTab(2);
     render(<TabStrip />);
@@ -222,8 +225,10 @@ describe("TabStrip 拖拽排序", () => {
     const active = { id: firstId } as DndCore.Active;
 
     act(() => dnd().onDragStart?.({ active } as DndCore.DragStartEvent));
-    await user.hover(second);
-    await act(() => new Promise((r) => setTimeout(r, 600)));
+    // Radix Tooltip 是「指针移入」(pointermove) 才开卡，不是 pointerenter。
+    fireEvent.pointerOver(second);
+    fireEvent.pointerMove(second);
+    act(() => vi.advanceTimersByTime(1000));
 
     expect(hoverCard()).toBeNull();
 
@@ -233,9 +238,10 @@ describe("TabStrip 拖拽排序", () => {
         over: null,
       } as unknown as DndCore.DragEndEvent),
     );
-    await user.unhover(second);
-    await user.hover(first);
-    await act(() => new Promise((r) => setTimeout(r, 600)));
+    fireEvent.pointerOut(second);
+    fireEvent.pointerOver(first);
+    fireEvent.pointerMove(first);
+    act(() => vi.advanceTimersByTime(1000));
 
     expect(hoverCard()).not.toBeNull();
   });

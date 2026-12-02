@@ -30,6 +30,9 @@ describe("看板呈现件的对外契约", () => {
       // 任务表单壳
       "TaskFormShell",
       "initialTaskFormValue",
+      // 执行面两颗（引擎配置 / 设备）
+      "BoardEnginePill",
+      "BoardDevicePill",
       // 标签管理
       "LabelManagerPanel",
     ].filter((name) => !(name in pkg));

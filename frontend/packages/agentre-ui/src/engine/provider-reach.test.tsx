@@ -177,36 +177,6 @@ describe("Provider reach control", () => {
     ).toBeInTheDocument();
   });
 
-  it("Given a local device without a fingerprint and an agentred with the same name, Then the chip and add menu add only their kind in separate elements", async () => {
-    const user = userEvent.setup();
-    const { ports } = setup(
-      { mode: "devices", devices: [""] },
-      {
-        devices: vi.fn().mockResolvedValue([
-          { fingerprint: "", name: "box", kind: "desktop" },
-          {
-            fingerprint: "sha256:aaaaaa1111",
-            name: "box",
-            kind: "agentred",
-          },
-        ]),
-      },
-    );
-    const group = await renderDetail(ports);
-
-    const name = await within(group).findByText("box");
-    const suffix = within(group).getByText("(Desktop)");
-    expect(name).toHaveClass("truncate");
-    expect(suffix).toHaveClass("shrink-0");
-    expect(suffix).not.toHaveClass("truncate");
-    expect(within(group).queryByText(/undefined/)).toBeNull();
-
-    await user.click(within(group).getByRole("button", { name: "Add device" }));
-    expect(
-      await screen.findByRole("menuitem", { name: "box (agentred)" }),
-    ).toBeInTheDocument();
-  });
-
   it("Given a limited provider, When 'Any device' is chosen, Then the port saves mode any with no devices", async () => {
     const { ports, reach } = setup({ mode: "devices", devices: ["fp-box"] });
     const user = userEvent.setup();

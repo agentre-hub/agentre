@@ -11,41 +11,31 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
 
-type fakeSelfFacts struct{ refreshes int }
+type fakeSelfFacts struct{}
 
-func (f *fakeSelfFacts) Current(context.Context) (syncwire.DeviceFactsReport, error) {
+func (fakeSelfFacts) Current(context.Context) (syncwire.DeviceFactsReport, error) {
 	return syncwire.DeviceFactsReport{CollectedAt: 100}, nil
 }
 
-func (f *fakeSelfFacts) Refresh(context.Context) (syncwire.DeviceFactsReport, error) {
-	f.refreshes++
+func (fakeSelfFacts) Refresh(context.Context) (syncwire.DeviceFactsReport, error) {
 	return syncwire.DeviceFactsReport{CollectedAt: 200}, nil
 }
 
 // 规格「设备页」:另一台桌面端在设备页点这台电脑的「刷新」,经账号中继调这里的
-// device.facts —— 这台电脑立即重探(并照常报给 server),交回新情况;不刷新时交回记下的那份。
-func TestProtobufInboundRegistry_GivenAnotherDesktopAsksForFacts_ThenThisDesktopAnswersAndRefreshReprobes(t *testing.T) {
-	source := &fakeSelfFacts{}
-	client, ctx := peerControlClient(t, ProtobufInboundDeps{DeviceFacts: source})
-	call := func(refresh bool) (*agentrewire.DeviceFactsResponse, error) {
-		return protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_DEVICE_FACTS),
-			&agentrewire.DeviceFactsRequest{Refresh: refresh}, func() *agentrewire.DeviceFactsResponse { return &agentrewire.DeviceFactsResponse{} })
-	}
+// device.facts —— 这条表项确实接到了这台电脑的情况上,答得出它。
+// 刷新重探、不刷新交回缓存的那些分歧由 daemon 的 device_facts 用例覆盖。
+func TestProtobufInboundRegistry_GivenAnotherDesktopAsksForFacts_ThenThisDesktopAnswers(t *testing.T) {
+	client, ctx := peerControlClient(t, ProtobufInboundDeps{DeviceFacts: fakeSelfFacts{}})
 
-	current, err := call(false)
+	resp, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_DEVICE_FACTS),
+		&agentrewire.DeviceFactsRequest{}, func() *agentrewire.DeviceFactsResponse { return &agentrewire.DeviceFactsResponse{} })
 	require.NoError(t, err)
-	require.Equal(t, int64(100), current.GetCollectedAtMs())
-	require.Equal(t, 0, source.refreshes)
-
-	refreshed, err := call(true)
-	require.NoError(t, err)
-	require.Equal(t, int64(200), refreshed.GetCollectedAtMs())
-	require.Equal(t, 1, source.refreshes)
+	require.Equal(t, int64(100), resp.GetCollectedAtMs())
 }
 
 // 没有通过握手的连接读不到这台电脑的情况。
 func TestProtobufInboundRegistry_GivenAnUnauthenticatedConn_ThenDeviceFactsIsRefused(t *testing.T) {
-	registry := NewProtobufInboundRegistry(ProtobufInboundDeps{DeviceFacts: &fakeSelfFacts{}})
+	registry := NewProtobufInboundRegistry(ProtobufInboundDeps{DeviceFacts: fakeSelfFacts{}})
 	clientTransport, serverTransport := peerProtoPipePair()
 	client := protorpc.NewConn(clientTransport, protorpc.NewRegistry())
 	server := protorpc.NewConn(serverTransport, registry)

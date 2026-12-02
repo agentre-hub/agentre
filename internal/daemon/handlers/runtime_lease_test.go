@@ -306,8 +306,8 @@ func TestRuntime_Run_GivenTheNextTurnAttachesBeforeThePreviousFanoutExits_ThenIt
 
 	require.Eventually(t, func() bool { return runLeases.snapshot()[0] }, 2*time.Second, 10*time.Millisecond,
 		"the first turn's leases go when its fanout exits")
-	time.Sleep(50 * time.Millisecond)
-	assert.Equal(t, []bool{true, false}, runLeases.snapshot(), "the running turn keeps its own leases")
+	require.Never(t, func() bool { return runLeases.snapshot()[1] }, 200*time.Millisecond, 10*time.Millisecond,
+		"the running turn keeps its own leases")
 
 	close(second)
 	require.Eventually(t, func() bool { return runLeases.snapshot()[1] }, 2*time.Second, 10*time.Millisecond)

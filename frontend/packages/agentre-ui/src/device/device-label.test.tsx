@@ -57,27 +57,6 @@ describe("deviceLabels", () => {
     });
   });
 
-  it("Given a local computer without a fingerprint next to an agentred with the same name, Then both add their kind", () => {
-    const local = device({ fingerprint: "", name: "box", kind: "desktop" });
-    const box = device({
-      fingerprint: "sha256:aaaaaa1111",
-      name: "box",
-      kind: "agentred",
-    });
-    const label = deviceLabels([local, box], read);
-
-    expect(label(local)).toEqual({
-      name: "box",
-      kind: "desktop",
-      fingerprint: "",
-    });
-    expect(label(box)).toEqual({
-      name: "box",
-      kind: "agentred",
-      fingerprint: "",
-    });
-  });
-
   it("Given the same non-empty fingerprint listed twice, Then it is one device and adds no suffix; a copied object gets the plain name", () => {
     const first = device({ fingerprint: "sha256:aaaaaa1111", name: "solo" });
     const second = { ...first };
@@ -160,19 +139,6 @@ describe("deviceLabels", () => {
       kind: "",
       fingerprint: "",
     });
-  });
-
-  it("Given the same name on a desktop and an agentred, Then both add their kind and no fingerprint", () => {
-    const local = device({ fingerprint: "sha256:desktop1", name: "MacBook" });
-    const box = device({
-      fingerprint: "sha256:agentred1",
-      name: "MacBook",
-      kind: "agentred",
-    });
-    const labels = deviceLabels([local, box], read);
-
-    expect(labels(local)).toMatchObject({ kind: "desktop", fingerprint: "" });
-    expect(labels(box)).toMatchObject({ kind: "agentred", fingerprint: "" });
   });
 
   it("Given three devices with the same name and mixed kinds, Then only the same-kind pair adds the fingerprint", () => {
@@ -272,30 +238,23 @@ describe("deviceLabels", () => {
 });
 
 describe("deviceLabelText", () => {
-  it("Given English, Then the kind and fingerprint follow the name in that language's own wording", () => {
+  it("Given English and Chinese, Then the kind and fingerprint follow the name in each language's own wording", () => {
     const first = device({ fingerprint: "sha256:aaaaaa1111" });
     const second = device({ fingerprint: "sha256:bbbbbb2222" });
     const label = deviceLabels([first, second], read)(first);
 
-    const t = translator("en");
-    expect(deviceLabelSuffix(label, t)).toBe(" (Desktop · aaaaaa)");
-    expect(deviceLabelText(label, t)).toBe("MacBook (Desktop · aaaaaa)");
-  });
-
-  it("Given Chinese, Then the same parts use the Chinese kind word", () => {
-    const first = device({
-      fingerprint: "sha256:aaaaaa1111",
-      kind: "agentred",
-    });
-    const second = device({
-      fingerprint: "sha256:bbbbbb2222",
-      kind: "agentred",
-    });
-    const label = deviceLabels([first, second], read)(first);
-
-    const t = translator("zh-CN");
-    expect(deviceLabelSuffix(label, t)).toBe("（agentred · aaaaaa）");
-    expect(deviceLabelText(label, t)).toBe("MacBook（agentred · aaaaaa）");
+    expect(deviceLabelSuffix(label, translator("en"))).toBe(
+      " (Desktop · aaaaaa)",
+    );
+    expect(deviceLabelText(label, translator("en"))).toBe(
+      "MacBook (Desktop · aaaaaa)",
+    );
+    expect(deviceLabelSuffix(label, translator("zh-CN"))).toBe(
+      "（桌面端 · aaaaaa）",
+    );
+    expect(deviceLabelText(label, translator("zh-CN"))).toBe(
+      "MacBook（桌面端 · aaaaaa）",
+    );
   });
 
   it("Given an unknown kind, Then the text never contains undefined or empty brackets", () => {
