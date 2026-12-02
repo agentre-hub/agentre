@@ -2,9 +2,12 @@ package remote_device_svc
 
 import (
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/paired_agentred_entity"
+
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 func itoa(i int64) string { return strconv.FormatInt(i, 10) }
@@ -36,5 +39,6 @@ func (s *service) toView(p *paired_agentred_entity.PairedAgentred) *DeviceView {
 		DaemonCommit:      commit,
 		DaemonOS:          s.deviceOS(p.ID),
 		RevokesOnRemove:   hasLANPairing(p),
+		LeftAccount:       s.leftTheAccount(devicefp.Carrier(strings.TrimSpace(string(p.DaemonFingerprint))), p),
 	}
 }

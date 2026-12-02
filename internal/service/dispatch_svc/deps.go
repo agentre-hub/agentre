@@ -36,6 +36,9 @@ type PairedDevice struct {
 	Name        string
 	Online      bool
 	LastSeenAt  int64
+	// LeftAccount 这一行只靠账号存在、而账号设备清单里已经没有它（判据在 remote_device_svc，
+	// 见 DeviceView.LeftAccount）。新会话方案不再提供它；已有会话的作用域解析仍认这一行。
+	LeftAccount bool
 }
 
 // Devices 有哪些设备、它们此刻是否在线。
@@ -43,6 +46,7 @@ type Devices interface {
 	// Self 本机指纹；读不出时报错（派发据此当作没有本机可排）。
 	Self() (devicefp.Carrier, error)
 	// Account 账号设备清单；未登录或拉不到时 ok=false（未登录模式只派本机与已配对的 agentred）。
+	// 读到时同时交给配对来源，随后 Paired 的 LeftAccount 按这份清单判定。
 	Account(ctx context.Context) (devices []AccountDevice, ok bool)
 	// Paired 本机配对表里的 agentred。
 	Paired(ctx context.Context) ([]PairedDevice, error)

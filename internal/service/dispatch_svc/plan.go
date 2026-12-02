@@ -177,7 +177,8 @@ func (s *dispatchSvc) self() devicefp.Carrier {
 
 // candidates 参与派发的设备：本机、账号里的桌面端与 agentred、本机配对表里的 agentred。
 // 从桌面端派发到 agentred 要求本机配对了它；已配对的以本机配对连接的在线态为准（派发走
-// 的就是这条连接）。未登录账号时只有本机与已配对的 agentred。
+// 的就是这条连接）。未登录账号时只有本机与已配对的 agentred。只靠账号存在、已离开账号
+// 的配对行（PairedDevice.LeftAccount）不参与。
 func (s *dispatchSvc) candidates(ctx context.Context, self devicefp.Carrier) ([]*candidate, error) {
 	var out []*candidate
 	byFP := map[devicefp.Carrier]*candidate{}
@@ -221,7 +222,8 @@ func (s *dispatchSvc) candidates(ctx context.Context, self devicefp.Carrier) ([]
 		return nil, operationFailed(ctx, err)
 	}
 	for _, p := range paired {
-		if p.Fingerprint == "" || p.Fingerprint == self {
+		// 已离开账号的行不再是一台可派的配对设备（账号清单里也没有它，所以整台不出现）。
+		if p.Fingerprint == "" || p.Fingerprint == self || p.LeftAccount {
 			continue
 		}
 		device := dispatch.Device{

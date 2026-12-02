@@ -83,10 +83,12 @@ func (s *service) SessionDevice(
 }
 
 // leftTheAccount 报告这一行只靠账号存在、而最近一次成功的账号设备清单里已经没有它。
+// 会话视图据此答「已移除」，设备清单据此标 DeviceView.LeftAccount（view.go）：同一条判据。
+// 没有指纹的行无从在清单里查，不下结论。
 func (s *service) leftTheAccount(
 	fp devicefp.Carrier, row *paired_agentred_entity.PairedAgentred,
 ) bool {
-	return (row.IsRelayOnly() || row.IsAccountDirect()) && s.absentFromAccount(fp)
+	return fp != "" && (row.IsRelayOnly() || row.IsAccountDirect()) && s.absentFromAccount(fp)
 }
 
 // absentFromAccount 报告最近一次成功读到的账号设备清单里没有它；还没成功读过时为假。
@@ -101,8 +103,9 @@ func (s *service) absentFromAccount(fp devicefp.Carrier) bool {
 }
 
 // recordAccountDevices 记下最近一次成功读到的账号设备清单（nil 表示还没成功读过）。
-// 只由 AdoptListedDevices 在拿到清单之后调用 —— 拉取失败时它根本走不到这里，上一份
-// 清单因此原样留着。空清单也不记：登录着时至少该有本机这一台，收编同样不拿它下结论。
+// 只在拿到清单之后调用（设备面板经 AdoptListedDevices，派发方案经 RecordAccountDevices）
+// —— 拉取失败时走不到这里，上一份清单因此原样留着。空清单也不记：登录着时至少该有
+// 本机这一台，收编同样不拿它下结论。
 func (s *service) recordAccountDevices(devices []AccountDevice) {
 	if len(devices) == 0 {
 		return

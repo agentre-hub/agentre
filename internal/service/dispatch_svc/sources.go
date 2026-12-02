@@ -60,6 +60,11 @@ func (devicesSource) Account(ctx context.Context) ([]AccountDevice, bool) {
 	if err != nil {
 		return nil, false
 	}
+	// 方案每次都现读清单：把它交给配对表那一侧，随后读到的 Paired.LeftAccount 就按这份
+	// 清单判定，不会比触发这次重算的那份旧。
+	if rds := remote_device_svc.Default(); rds != nil {
+		rds.RecordAccountDevices(devices)
+	}
 	out := make([]AccountDevice, 0, len(devices))
 	for _, d := range devices {
 		out = append(out, AccountDevice{
@@ -85,6 +90,7 @@ func (devicesSource) Paired(ctx context.Context) ([]PairedDevice, error) {
 		}
 		out = append(out, PairedDevice{
 			ID: r.ID, Fingerprint: r.DaemonFingerprint, Name: r.Name, Online: r.Online, LastSeenAt: r.LastSeenAt,
+			LeftAccount: r.LeftAccount,
 		})
 	}
 	return out, nil

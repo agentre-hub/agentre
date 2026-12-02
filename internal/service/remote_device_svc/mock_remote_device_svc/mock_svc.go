@@ -238,6 +238,18 @@ func (mr *MockRemoteDeviceSvcMockRecorder) Pool() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Pool", reflect.TypeOf((*MockRemoteDeviceSvc)(nil).Pool))
 }
 
+// RecordAccountDevices mocks base method.
+func (m *MockRemoteDeviceSvc) RecordAccountDevices(devices []server_svc.Device) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "RecordAccountDevices", devices)
+}
+
+// RecordAccountDevices indicates an expected call of RecordAccountDevices.
+func (mr *MockRemoteDeviceSvcMockRecorder) RecordAccountDevices(devices any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordAccountDevices", reflect.TypeOf((*MockRemoteDeviceSvc)(nil).RecordAccountDevices), devices)
+}
+
 // RecordAccountDirect mocks base method.
 func (m *MockRemoteDeviceSvc) RecordAccountDirect(ctx context.Context, d remote_device_svc.AccountDirectDelivery) error {
 	m.ctrl.T.Helper()

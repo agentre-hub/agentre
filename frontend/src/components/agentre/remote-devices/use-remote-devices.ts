@@ -252,14 +252,10 @@ export function useRemoteDevices() {
     if (!hasLoaded.current) setLoadState("loading");
 
     try {
-      const [listResult, removedResult] = await Promise.all([
-        RemoteDeviceList(),
-        RemoteDeviceListRemoved(),
-      ]);
-      const list = listResult ?? [];
-      const removedList = removedResult ?? [];
       // 账号来源:未登录时 ServerListDevices 本地即返回 ErrNotLoggedIn(known=false,
       // 不判未登录);已登录但拉取失败(服务器离线)同样 known=false,不把每台都误标未登录。
+      // 先读它:后端按最近一次成功读到的账号清单给配对行标 leftAccount,这一轮的清单
+      // 要先记下,配对行才不按上一轮的判。
       let acc: AccountSource;
       try {
         const accountList = (await ServerListDevices()) ?? [];
@@ -267,6 +263,13 @@ export function useRemoteDevices() {
       } catch {
         acc = { known: false, devices: [] };
       }
+      const [listResult, removedResult] = await Promise.all([
+        RemoteDeviceList(),
+        RemoteDeviceListRemoved(),
+      ]);
+      // 只靠账号存在、已离开账号的配对行不再是一台配对设备(判据在后端)。
+      const list = (listResult ?? []).filter((d) => !d.leftAccount);
+      const removedList = removedResult ?? [];
       if (sequence !== reloadSequence.current) return;
       setLanDevices(list);
       setRemoved(removedList);

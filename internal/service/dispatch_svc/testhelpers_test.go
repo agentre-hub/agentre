@@ -37,9 +37,11 @@ type world struct {
 	paired    []dispatch_svc.PairedDevice
 	reports   map[devicefp.Carrier]*syncwire.DeviceFactsReport
 	// factsPort 非空时替换按 reports 回答的 mock,让测试接上真实的设备情况缓存。
-	factsPort  dispatch_svc.Facts
-	order      []dispatch_svc.DevicePref
-	localFirst bool
+	factsPort dispatch_svc.Facts
+	// devicesPort 非空时替换按 account / paired 回答的 mock,让测试接上真实的设备来源。
+	devicesPort dispatch_svc.Devices
+	order       []dispatch_svc.DevicePref
+	localFirst  bool
 
 	agents    map[int64]*agent_entity.Agent
 	effective map[int64]*engine_profile_entity.EngineProfile
@@ -166,8 +168,12 @@ func (w *world) svc(t *testing.T) dispatch_svc.DispatchSvc {
 	if w.factsPort != nil {
 		factsPort = w.factsPort
 	}
+	var devicesPort dispatch_svc.Devices = devices
+	if w.devicesPort != nil {
+		devicesPort = w.devicesPort
+	}
 	return dispatch_svc.New(dispatch_svc.Deps{
-		Devices: devices, Facts: factsPort, Prefs: prefs, Engines: engines,
+		Devices: devicesPort, Facts: factsPort, Prefs: prefs, Engines: engines,
 		Providers: providers, Projects: projects, Sessions: sessions,
 	})
 }

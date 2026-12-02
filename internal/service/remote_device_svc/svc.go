@@ -67,6 +67,11 @@ type DeviceView struct {
 	// (auth.revoke)。只有 LAN 配对的行才会;收编来的纯中转行与来自账号的直连行不会,
 	// 解除只清本机的 token 与信任。与 Remove 共用 hasLANPairing 一处判定,前端据此选对话框文案。
 	RevokesOnRemove bool `json:"revokesOnRemove"`
+	// LeftAccount 说明这一行只靠账号存在（收编来的纯中转行或账号直连行），而最近一次成功
+	// 读到的账号设备清单里已经没有它（与会话视图「已移除」同一条判据，见 session_device.go
+	// leftTheAccount）。设备面板与新会话派发方案不再把它当成一台配对设备提供；行本身留着，
+	// 会话仍取它的名字，它回到账号后下一次成功读到清单就又能用。
+	LeftAccount bool `json:"leftAccount,omitempty"`
 }
 
 // RemoveResult 是解除配对的结果。AgentredStillPaired 为 true:本机已经删了,但没能请那台
@@ -92,6 +97,10 @@ type RemoteDeviceSvc interface {
 	// 见 ensure_from_account.go）。App.ServerListDevices 手里本来就有清单，调它而不是
 	// EnsureFromAccount，一次刷新只向 server 拉一次。
 	AdoptListedDevices(ctx context.Context, devices []server_svc.Device) (selfName string, ok bool, err error)
+	// RecordAccountDevices 只记下一份刚成功读到的账号设备清单，不收编（见
+	// ensure_from_account.go）。新会话派发方案每次自己读清单，用它让配对行的
+	// LeftAccount 按同一份清单判定。
+	RecordAccountDevices(devices []server_svc.Device)
 	// DiscardAdoptedDevices 去掉全部收编来的行，返回台数。登出时调用：那些行的依据
 	// 就是「账号说有这台机器」，账号断了依据就没了（见 adopt.go）。
 	DiscardAdoptedDevices(ctx context.Context) (int, error)

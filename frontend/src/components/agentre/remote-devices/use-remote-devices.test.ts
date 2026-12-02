@@ -640,6 +640,84 @@ describe("useRemoteDevices", () => {
   });
 });
 
+// 只靠账号存在的配对行(收编来的纯中转行、账号直连行)离开账号后,后端在那一行上标
+// leftAccount;设备页不再把它列成一台配对设备。判据在后端,前端只照办。
+describe("useRemoteDevices paired rows that left the account", () => {
+  it("Given a paired row the backend marks as left the account, Then the page does not list it, and keeps the others", async () => {
+    mockList.mockResolvedValue([
+      lanDevice({
+        id: 5,
+        name: "gpu-node",
+        url: "",
+        daemonFingerprint: "fp-gpu",
+        leftAccount: true,
+      }),
+      lanDevice({ id: 3, name: "lan-box", daemonFingerprint: "fp-lan" }),
+    ]);
+    mockServerList.mockResolvedValue([]);
+
+    const { result } = renderHook(() => useRemoteDevices());
+
+    await waitFor(() => expect(result.current.loadState).toBe("ready"));
+    expect(result.current.devices.map((d) => d.name)).toEqual(["lan-box"]);
+  });
+
+  it("Given the same row is back in the account, When the page reloads, Then it is listed again", async () => {
+    mockList
+      .mockResolvedValueOnce([
+        lanDevice({
+          id: 5,
+          name: "gpu-node",
+          url: "",
+          daemonFingerprint: "fp-gpu",
+          leftAccount: true,
+        }),
+      ])
+      .mockResolvedValue([
+        lanDevice({
+          id: 5,
+          name: "gpu-node",
+          url: "",
+          daemonFingerprint: "fp-gpu",
+        }),
+      ]);
+    mockServerList
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([
+        accountDevice({ id: 21, name: "gpu-node", fingerprint: "fp-gpu" }),
+      ]);
+
+    const { result } = renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(result.current.loadState).toBe("ready"));
+    expect(result.current.devices.map((d) => d.name)).toEqual([]);
+
+    await act(async () => {
+      await result.current.reload();
+    });
+
+    expect(result.current.devices.map((d) => d.name)).toEqual(["gpu-node"]);
+  });
+
+  // 后端的 leftAccount 按最近一次成功读到的账号清单判定,而读账号清单(ServerListDevices)
+  // 正是刷新那份清单的地方:先读它,配对行才按这一轮的清单标,而不是上一轮的。
+  it("reads the account list before the paired rows in each reload", async () => {
+    const order: string[] = [];
+    mockServerList.mockImplementation(async () => {
+      order.push("account");
+      return [];
+    });
+    mockList.mockImplementation(async () => {
+      order.push("paired");
+      return [];
+    });
+
+    const { result } = renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(result.current.loadState).toBe("ready"));
+
+    expect(order).toEqual(["account", "paired"]);
+  });
+});
+
 // 账号设备集合在别处变化(一台已配对的 agentred 登录到同一个账号)时没有事件到前端:
 // 设备页开着、账号清单已知时按间隔重拉,不必等用户切走窗口再切回。
 describe("useRemoteDevices account list refresh while the page is open", () => {
