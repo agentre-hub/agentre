@@ -64,6 +64,11 @@ type RuntimeDeps struct {
 	// SubagentCards 找回住在已收口消息里的后台任务派遣卡(Daemon 级),供轮外翻转它的终态。
 	// nil = 不接,后台卡停在它收口时的样子。
 	SubagentCards SubagentCardPort
+	// CardSettle 与 TaskCards 是「点停止而 agent 已不在」那一条路:按 task_id 找到卡
+	// (TaskCards),按共用规则收尾(CardSettle)。任一为 nil = 不接,停止照旧只回答
+	// 「没有活跃轮次」。
+	CardSettle SubagentCardSettlePort
+	TaskCards  SubagentTaskCardPort
 	// Sessions 是会话生命周期的写入口,同样 Daemon 级。它落的那一行是重连客户端
 	// 拿会话清单的唯一来源,也是 daemon 启动时把非终态会话标成中断(R10)的对象。
 	Sessions SessionLifecyclePort
@@ -2334,10 +2339,57 @@ func (h *RuntimeHandlers) StopBackgroundTask(ctx context.Context, req *agentrewi
 	if err != nil {
 		return nil, err
 	}
-	if err := s.StopBackgroundTask(ctx, rid, req.GetTaskId()); err != nil {
+	err = s.StopBackgroundTask(ctx, rid, req.GetTaskId())
+	if errors.Is(err, agentruntime.ErrNoActiveTurn) {
+		err = h.settleGoneAgentTask(ctx, req)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return &agentrewire.Empty{}, nil
+}
+
+// settleGoneAgentTask 处理「点停止而 agent 已不在」(规格 2026-12-01「什么时候处理」):按 task_id
+// 找到那张卡,按「任务的最终状态」收尾(子代理已停止,命令与认不出的任务结果未知),改动取号并推给
+// 对端,然后才回答。不查找也不结束任何 OS 进程。
+//
+// 收尾成功(或没有要改的卡)时仍回答 ErrNoActiveTurn:桌面端据此当「任务已不在」,不再自己把卡
+// 翻成已停止 —— 远端的卡归 agentred,它的状态随这里推出去的持久帧到达,桌面端若自己再写一次
+// 「已停止」就会盖掉「结果未知」。找卡或落库失败时回答那个错误,界面按现有方式提示。
+func (h *RuntimeHandlers) settleGoneAgentTask(ctx context.Context, req *agentrewire.RuntimeStopBackgroundTaskRequest) error {
+	conversationID, taskID := req.GetConversationId(), req.GetTaskId()
+	if taskID == "" || h.deps.TaskCards == nil || h.deps.CardSettle == nil || h.deps.SubagentCards == nil {
+		return agentruntime.ErrNoActiveTurn
+	}
+	peer, err := ResolveSessionPeer(ctx, devicefp.Initiator(req.GetPeerFingerprint()), h.deps.LoggedInAccountID)
+	if err != nil {
+		return err
+	}
+	toolCallID, err := h.deps.TaskCards.FindSubagentCardByTaskID(ctx, conversationID, taskID)
+	if err != nil {
+		logger.Ctx(ctx).Warn("handlers.RuntimeHandlers.StopBackgroundTask: find card of gone agent failed",
+			zap.String("conversationId", conversationID), zap.String("taskId", taskID), zap.Error(err))
+		return err
+	}
+	if toolCallID == "" {
+		return agentruntime.ErrNoActiveTurn
+	}
+	em := newSessionEmitter(ctx, h.deps.NotifyFor, conversationID, peer)
+	settler := CardSettler{
+		Cards: h.deps.SubagentCards, Settler: h.deps.CardSettle, Transcript: h.deps.Transcript,
+		Publish: func(frame wire.EventFrame) { em.emit(wire.NotifyEvent, &frame) },
+	}
+	changed, err := settler.Settle(em.ctx, conversationID, toolCallID)
+	if err != nil {
+		logger.Ctx(ctx).Warn("handlers.RuntimeHandlers.StopBackgroundTask: settle card of gone agent failed",
+			zap.String("conversationId", conversationID), zap.String("taskId", taskID),
+			zap.String("toolUseId", toolCallID), zap.Error(err))
+		return err
+	}
+	logger.Ctx(ctx).Info("handlers.RuntimeHandlers.StopBackgroundTask: agent gone; card settled",
+		zap.String("conversationId", conversationID), zap.String("taskId", taskID),
+		zap.String("toolUseId", toolCallID), zap.Bool("changed", changed))
+	return agentruntime.ErrNoActiveTurn
 }
 
 // SetCLIModel 只路由到已附着的本地 runtime，不改写 CLI 的拒绝原文。

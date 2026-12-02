@@ -144,6 +144,10 @@ type Daemon struct {
 	transcript handlers.TranscriptPort
 	// subagentCards 是同一份转录仓储的轮外那一格:找回住在已收口消息里的后台任务派遣卡。
 	subagentCards handlers.SubagentCardPort
+	// cardSettle / taskCards 是同一份转录仓储的「点停止而 agent 已不在」那一格:按 task_id
+	// 找到卡,按共用规则收尾。
+	cardSettle handlers.SubagentCardSettlePort
+	taskCards  handlers.SubagentTaskCardPort
 
 	// sessionStore 是会话身份与生命周期的存取口,同样 Daemon 级。
 	sessionStore daemonSessionStore
@@ -937,6 +941,8 @@ func New(opts Options) (*Daemon, error) {
 		opts: opts, state: st, db: gormDB,
 		transcript:    transcripts,
 		subagentCards: transcripts,
+		cardSettle:    transcripts,
+		taskCards:     transcripts,
 		sessionStore:  daemonSessionStore{db: gormDB},
 		pairing:       pm, ratelim: rl,
 		protobufRegistry: protorpc.NewRegistry(),
@@ -1914,7 +1920,10 @@ func (d *Daemon) newRuntimeHandlers() *handlers.RuntimeHandlers {
 		// 同一份转录仓储的轮外那一格:后台任务的终态晚于发起它的那一轮到达时,据它找回
 		// 那张派遣卡所在的消息。
 		SubagentCards: d.subagentCards,
-		Sessions:      d.sessionStore,
+		// 点停止而 agent 已不在:按 task_id 找到那张卡并收尾。
+		CardSettle: d.cardSettle,
+		TaskCards:  d.taskCards,
+		Sessions:   d.sessionStore,
 		// R17:queuedID → 提交方对端映射是 Daemon 级的 —— Steer RPC 可能落在任意一条
 		// 连接(同设备多条连接 / 他端接管),而 SteerConsumed 由发起会话那条连接的
 		// fanout 发出,两者必须共享同一张表。
@@ -2422,6 +2431,20 @@ func (t transcriptStore) FindSubagentCard(
 		return nil, err
 	}
 	return transcript_repo.Message().FindAssistantBySubagentToolCallID(ctx, sessionID, toolCallID)
+}
+
+// FindSubagentCardByTaskID 按 CLI task_id 认出这条对话里那张派遣卡的 tool_call_id(点停止而
+// agent 已不在时,停止请求只带 task_id)。对话不在本机 / 找不到时 ("", nil)。
+func (t transcriptStore) FindSubagentCardByTaskID(ctx context.Context, conversationID, taskID string) (string, error) {
+	if taskID == "" {
+		return "", nil
+	}
+	ctx = dbpkg.WithContextDB(ctx, t.db)
+	sessionID, err := session_repo.Session().LocalID(ctx, conversationID)
+	if err != nil || sessionID == 0 {
+		return "", err
+	}
+	return transcript_repo.Message().FindSubagentToolCallIDByTaskID(ctx, sessionID, taskID)
 }
 
 // FinishTurn 收口:元数据整行写库,块行只写 rows / truncateFrom(收尾那一发的增量写集合,

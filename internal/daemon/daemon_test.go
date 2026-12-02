@@ -3769,3 +3769,43 @@ func TestDaemon_GivenAnUnreadableCardList_WhenStarting_ThenStartupFails(t *testi
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "settle unfinished native cards")
 }
+
+// goneAgentStopper 是 agent 已不在的 claudecode 后端:停后台任务一律答「没有活跃轮次」。
+type goneAgentStopper struct{}
+
+func (goneAgentStopper) Capabilities() capability.Capabilities { return capability.Capabilities{} }
+
+func (goneAgentStopper) Run(context.Context, agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+	return nil, nil, errors.New("not used")
+}
+
+func (goneAgentStopper) StopBackgroundTask(context.Context, int64, string) error {
+	return agentruntime.ErrNoActiveTurn
+}
+
+// Given agentred 库里有一张仍在运行的命令卡,它的 agent 已不在;When 桌面端点停止(只带 task_id,
+// 停止前重新接管了会话);Then agentred 自己的库里那张卡按 task_id 被找到并改为结果未知、取到新的
+// 持久序号,回答仍是「没有活跃轮次」,同一会话里别的卡不动。
+func TestDaemon_GivenAgentGone_WhenStoppingATask_ThenItsCardIsSettledInAgentredsDB(t *testing.T) {
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, goneAgentStopper{}))
+	d, err := New(Options{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(d.db) })
+	conv := convID(616)
+	sessionID, messageID := seedSettleCards(t, d.db, conv, map[string]*transcriptblocks.SubagentStateBlock{
+		"bash":  {ParentToolCallID: "bash", Kind: "local_bash", Status: "running", TaskID: "t-bash"},
+		"other": {ParentToolCallID: "other", Kind: "local_agent", Status: "running", TaskID: "t-other"},
+	}, []string{"bash", "other"})
+	h := d.newRuntimeHandlers()
+	h.Adopt(context.Background(), conv, engine_profile_entity.TypeClaudeCode)
+
+	_, err = h.StopBackgroundTask(context.Background(), &agentrewire.RuntimeStopBackgroundTaskRequest{
+		ConversationId: conv, TaskId: "t-bash",
+	})
+
+	require.ErrorIs(t, err, agentruntime.ErrNoActiveTurn)
+	assert.Equal(t, map[string]string{"bash": "unknown", "other": "running"}, settleCardStatuses(t, d.db, messageID))
+	ledger, err := transcript_repo.FrameSeq().Load(dbpkg.WithContextDB(context.Background(), d.db), sessionID)
+	require.NoError(t, err)
+	assert.NotEmpty(t, ledger, "改动取到了新的持久序号")
+}

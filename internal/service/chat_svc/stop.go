@@ -308,7 +308,8 @@ func (s *chatSvc) StopBackgroundTask(ctx context.Context, req *StopBackgroundTas
 	if serr := stopper.StopBackgroundTask(ctx, req.SessionID, taskID); serr != nil {
 		if errors.Is(serr, agentruntime.ErrNoActiveTurn) {
 			// 子进程已 evict → 任务随之消失,当已停处理(幂等)。本机会话先把卡收尾,
-			// 否则界面上它永远停在运行中;远端的卡归 agentred,这里不动。
+			// 否则界面上它永远停在运行中;远端的卡归 agentred,这里不动 —— agentred 在答出
+			// 这一句之前已按 task_id 把卡收尾并推来持久帧,桌面端再翻「已停止」会盖掉「结果未知」。
 			if local {
 				return s.settleStoppedGoneAgent(ctx, req, overlayTaskID)
 			}

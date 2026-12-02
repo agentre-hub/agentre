@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql/driver"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -554,6 +555,59 @@ func TestMessageRepo_FindAssistantBySubagentTaskID_EmptyTaskID(t *testing.T) {
 	got, err := transcript_repo.NewMessage().FindAssistantBySubagentTaskID(ctx, 3, "")
 	require.NoError(t, err)
 	assert.Nil(t, got, "空 task_id 短路,不查库")
+}
+
+// 按 task_id 认出一张卡的 tool_call_id(agentred 收到停止而 agent 已不在时,停止请求只带
+// task_id):认的是按 task_id 翻转 / 恢复会改写的那同一张卡(新消息在前的第一张)。
+func TestMessageRepo_FindSubagentToolCallIDByTaskID(t *testing.T) {
+	t.Run("Given cards of several tasks, When looking up a task, Then the newest card of that task answers", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		rows := sqlmock.NewRows([]string{"message_id", "idx", "type", "tool_call_id", "codec", "data"}).
+			AddRow(int64(43), 1, "subagent_state", "tu-other", transcript_entity.BlockCodecRaw,
+				[]byte(`{"parent_tool_call_id":"tu-other","task_id":"OTHER","status":"running"}`)).
+			AddRow(int64(42), 5, "subagent_state", "tu-A", transcript_entity.BlockCodecRaw,
+				[]byte(`{"parent_tool_call_id":"tu-A","task_id":"T","status":"running"}`)).
+			AddRow(int64(40), 2, "subagent_state", "tu-older", transcript_entity.BlockCodecRaw,
+				[]byte(`{"parent_tool_call_id":"tu-older","task_id":"T","status":"completed"}`))
+		expectSubagentBlocksByType(mock, 3, rows)
+
+		got, err := transcript_repo.NewMessage().FindSubagentToolCallIDByTaskID(ctx, 3, "T")
+
+		require.NoError(t, err)
+		assert.Equal(t, "tu-A", got)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given no card of the task, When looking it up, Then an empty id comes back", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		expectSubagentBlocksByType(mock, 3, subagentBlockRows(41, "tu-other",
+			`{"parent_tool_call_id":"tu-other","task_id":"OTHER","status":"running"}`))
+
+		got, err := transcript_repo.NewMessage().FindSubagentToolCallIDByTaskID(ctx, 3, "T")
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given an empty task id, When looking it up, Then nothing is queried", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+
+		got, err := transcript_repo.NewMessage().FindSubagentToolCallIDByTaskID(ctx, 3, "")
+
+		require.NoError(t, err)
+		assert.Empty(t, got)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given the query fails, When looking it up, Then the error comes back", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		mock.ExpectQuery("SELECT \\* FROM `chat_message_blocks`").WillReturnError(errors.New("database is locked"))
+
+		_, err := transcript_repo.NewMessage().FindSubagentToolCallIDByTaskID(ctx, 3, "T")
+
+		assert.ErrorContains(t, err, "database is locked")
+	})
 }
 
 func TestMessageRepo_FindSubagentState(t *testing.T) {

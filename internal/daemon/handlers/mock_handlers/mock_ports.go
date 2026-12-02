@@ -295,6 +295,84 @@ func (mr *MockSubagentCardPortMockRecorder) FindSubagentCard(ctx, conversationID
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindSubagentCard", reflect.TypeOf((*MockSubagentCardPort)(nil).FindSubagentCard), ctx, conversationID, toolCallID)
 }
 
+// MockSubagentCardSettlePort is a mock of SubagentCardSettlePort interface.
+type MockSubagentCardSettlePort struct {
+	ctrl     *gomock.Controller
+	recorder *MockSubagentCardSettlePortMockRecorder
+	isgomock struct{}
+}
+
+// MockSubagentCardSettlePortMockRecorder is the mock recorder for MockSubagentCardSettlePort.
+type MockSubagentCardSettlePortMockRecorder struct {
+	mock *MockSubagentCardSettlePort
+}
+
+// NewMockSubagentCardSettlePort creates a new mock instance.
+func NewMockSubagentCardSettlePort(ctrl *gomock.Controller) *MockSubagentCardSettlePort {
+	mock := &MockSubagentCardSettlePort{ctrl: ctrl}
+	mock.recorder = &MockSubagentCardSettlePortMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockSubagentCardSettlePort) EXPECT() *MockSubagentCardSettlePortMockRecorder {
+	return m.recorder
+}
+
+// SettleSubagentCard mocks base method.
+func (m *MockSubagentCardSettlePort) SettleSubagentCard(ctx context.Context, conversationID, toolCallID string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SettleSubagentCard", ctx, conversationID, toolCallID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SettleSubagentCard indicates an expected call of SettleSubagentCard.
+func (mr *MockSubagentCardSettlePortMockRecorder) SettleSubagentCard(ctx, conversationID, toolCallID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SettleSubagentCard", reflect.TypeOf((*MockSubagentCardSettlePort)(nil).SettleSubagentCard), ctx, conversationID, toolCallID)
+}
+
+// MockSubagentTaskCardPort is a mock of SubagentTaskCardPort interface.
+type MockSubagentTaskCardPort struct {
+	ctrl     *gomock.Controller
+	recorder *MockSubagentTaskCardPortMockRecorder
+	isgomock struct{}
+}
+
+// MockSubagentTaskCardPortMockRecorder is the mock recorder for MockSubagentTaskCardPort.
+type MockSubagentTaskCardPortMockRecorder struct {
+	mock *MockSubagentTaskCardPort
+}
+
+// NewMockSubagentTaskCardPort creates a new mock instance.
+func NewMockSubagentTaskCardPort(ctrl *gomock.Controller) *MockSubagentTaskCardPort {
+	mock := &MockSubagentTaskCardPort{ctrl: ctrl}
+	mock.recorder = &MockSubagentTaskCardPortMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockSubagentTaskCardPort) EXPECT() *MockSubagentTaskCardPortMockRecorder {
+	return m.recorder
+}
+
+// FindSubagentCardByTaskID mocks base method.
+func (m *MockSubagentTaskCardPort) FindSubagentCardByTaskID(ctx context.Context, conversationID, taskID string) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindSubagentCardByTaskID", ctx, conversationID, taskID)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindSubagentCardByTaskID indicates an expected call of FindSubagentCardByTaskID.
+func (mr *MockSubagentTaskCardPortMockRecorder) FindSubagentCardByTaskID(ctx, conversationID, taskID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindSubagentCardByTaskID", reflect.TypeOf((*MockSubagentTaskCardPort)(nil).FindSubagentCardByTaskID), ctx, conversationID, taskID)
+}
+
 // MockDBStatPort is a mock of DBStatPort interface.
 type MockDBStatPort struct {
 	ctrl     *gomock.Controller

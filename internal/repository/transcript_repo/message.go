@@ -150,6 +150,9 @@ type MessageRepo interface {
 	// (连同全部正文),认的是按 task_id 翻转 / 恢复会改写的那同一张卡(新消息在前的第一张)。
 	// 调用方在改写之前读出它,改写之后才比得出哪些帧变了。taskID 空 / 无命中时 (nil, nil)。
 	FindAssistantBySubagentTaskID(ctx context.Context, sessionID int64, taskID string) (*transcript_entity.Message, error)
+	// FindSubagentToolCallIDByTaskID 按 CLI task_id 认出承载它的 subagent_state 块的 tool_call_id,
+	// 认的是同一张卡(新消息在前的第一张)。只读定位。taskID 空 / 无命中时 ("", nil)。
+	FindSubagentToolCallIDByTaskID(ctx context.Context, sessionID int64, taskID string) (string, error)
 	// LatestAssistant 取某会话 seq 最大的一条 assistant 消息(无 → nil,nil)。
 	// 用于 peek 运行中子任务的当前输出（read 工具的 running 分支）。
 	LatestAssistant(ctx context.Context, sessionID int64) (*transcript_entity.Message, error)
@@ -911,6 +914,17 @@ func (r *messageRepo) FindAssistantBySubagentTaskID(ctx context.Context, session
 		return nil, err
 	}
 	return r.Find(ctx, row.MessageID)
+}
+
+func (r *messageRepo) FindSubagentToolCallIDByTaskID(ctx context.Context, sessionID int64, taskID string) (string, error) {
+	if taskID == "" {
+		return "", nil
+	}
+	row, err := findSubagentStateBlockByTaskID(ctx, sessionID, taskID)
+	if err != nil || row == nil {
+		return "", err
+	}
+	return row.ToolCallID, nil
 }
 
 func (r *messageRepo) DeleteFromSeq(ctx context.Context, sessionID int64, fromSeq int) (int64, error) {

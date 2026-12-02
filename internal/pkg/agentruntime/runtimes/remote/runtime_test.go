@@ -1446,9 +1446,36 @@ func TestStopBackgroundTask_SuccessAndNoSession(t *testing.T) {
 			return nil
 		})
 	require.NoError(t, rt.StopBackgroundTask(context.Background(), 4, "b0n82mqaj"))
+}
 
-	// Unknown session → ErrNoActiveTurn(不发 RPC)
-	err = rt.StopBackgroundTask(context.Background(), 999, "b0n82mqaj")
+// 规格 2026-12-01「什么时候处理」→ 点「停止」而 agent 已经不在时:桌面端这一轮早已结束(本机
+// 不再登记这条会话),停止也要送到 agentred —— 后台任务活过轮次,agent 不在时只有 agentred 能
+// 按 task_id 找到它的卡并收尾。agentred 的回答原样交回。
+func TestStopBackgroundTask_GivenTheDesktopTurnEnded_ThenTheStopStillReachesAgentred(t *testing.T) {
+	_, cli, _, rt := setupRemote(t)
+	cli.EXPECT().Call(gomock.Any(), wire.MethodStopBackgroundTask, gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, params any, _ any) error {
+			sp := params.(wire.StopBackgroundTaskParams)
+			assert.Equal(t, convOf(999), sp.ConversationID)
+			assert.Equal(t, "b0n82mqaj", sp.TaskID)
+			return &rpcerror.Error{Code: wire.ErrCodeNoActiveTurn, Message: "no active turn"}
+		})
+
+	err := rt.StopBackgroundTask(context.Background(), 999, "b0n82mqaj")
+
+	assert.ErrorIs(t, err, agentruntime.ErrNoActiveTurn, "agentred 说 agent 已不在:原样交回")
+}
+
+func TestStopBackgroundTask_GivenNoConversationIdentity_ThenNoActiveTurnWithoutRPC(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	cli := mock_agentruntime.NewMockDaemonClientPort(ctrl)
+	cli.EXPECT().Handle(gomock.Any(), gomock.Any()).AnyTimes()
+	cli.EXPECT().Closed().Return(nil).AnyTimes()
+	// 从没在 agentred 上跑过的会话没有对话身份,agentred 上也就没有它的任务:不发 RPC。
+	rt := New(protorpctest.WrapConnection(cli), WithConversationIDResolver(func(int64) string { return "" }))
+
+	err := rt.StopBackgroundTask(context.Background(), 999, "b0n82mqaj")
+
 	assert.ErrorIs(t, err, agentruntime.ErrNoActiveTurn)
 }
 

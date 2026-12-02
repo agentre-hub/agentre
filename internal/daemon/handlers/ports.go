@@ -134,6 +134,15 @@ type SubagentCardSettlePort interface {
 	SettleSubagentCard(ctx context.Context, conversationID, toolCallID string) (bool, error)
 }
 
+// SubagentTaskCardPort 按 CLI task_id 认出一张派遣卡的 tool_call_id。桌面端的停止请求只带
+// task_id;agent 已不在时 agentred 靠它找到要收尾的那张卡。认的是按 task_id 翻转 / 恢复会改写的
+// 那同一张(新消息在前的第一张)。对话不在本机 / taskID 为空 / 找不到时交回 ("", nil)。
+//
+// 与 SubagentCardPort 分开声明(ISP):只有「停止而 agent 已不在」这一条路按 task_id 找卡。
+type SubagentTaskCardPort interface {
+	FindSubagentCardByTaskID(ctx context.Context, conversationID, taskID string) (string, error)
+}
+
 // DBStat 是 agentred 自己那个库此刻的落盘事实:文件在哪、占了多少字节。
 //
 // SizeBytes 是**整个库的体量**(主库文件 + 它的 WAL / SHM 旁文件):WAL 模式下刚写进去
