@@ -247,8 +247,8 @@ func (a *App) onRemoteDeviceOnline(id int64, online bool) {
 }
 
 // watchDevicesChanged 让设备页在清单可能变了时重读：心跳带回新的版本或系统（见
-// remote_device_svc.RecordDeviceBuild）、账号里有设备上线、账号通道每次（重）连上——断线期间
-// 上线的设备没有通知可补。要排在 SyncBoot 之前，第一次连上才有听众。
+// remote_device_svc.RecordDeviceBuild）、账号里有设备上线、配对或移除、账号通道每次（重）连上——
+// 断线期间的变化没有通知可补。要排在 SyncBoot 之前，第一次连上才有听众。
 func (a *App) watchDevicesChanged(sync sync_svc.SyncSvc) {
 	remote_device_svc.SetDevicesChangedEmitter(func() {
 		wailsruntime.EventsEmit(a.ctx, remote_device_svc.DevicesChangedEvent)

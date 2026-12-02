@@ -184,8 +184,8 @@ type StateEvent = {
 const EVENT_NAME = "remote.device.state";
 
 /**
- * 「设备清单可能变了」，不带 payload：心跳带回新的版本或系统、账号里有设备上线、账号通道
- * （重）连上。名字与 Go 侧 remote_device_svc.DevicesChangedEvent 一字不差。
+ * 「设备清单可能变了」，不带 payload：心跳带回新的版本或系统、账号里有设备上线、配对或
+ * 移除、账号通道（重）连上。名字与 Go 侧 remote_device_svc.DevicesChangedEvent 一字不差。
  */
 export const DEVICE_LIST_CHANGED_EVENT = "remote.devices.changed";
 

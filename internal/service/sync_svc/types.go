@@ -71,8 +71,8 @@ type AccountChannelObserver interface {
 	OnAccountChannelConnected(fn func(ctx context.Context))
 }
 
-// DevicePresenceObserver 是 sync_svc 的可选能力：账号里有设备上线时（server 的
-// device_presence 信号）通知旁听者。它不代表同步版本变了，不触发下行。
+// DevicePresenceObserver 是 sync_svc 的可选能力：账号的设备清单变了时（有设备上线、
+// 配对或移除，server 的 device_presence 信号）通知旁听者。它不代表同步版本变了，不触发下行。
 type DevicePresenceObserver interface {
 	OnDevicePresence(fn func())
 }
