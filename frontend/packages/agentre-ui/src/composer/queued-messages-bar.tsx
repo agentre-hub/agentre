@@ -26,8 +26,8 @@ type Props = {
   /** 用户点 header「清空」。父组件负责调 CancelQueuedChatMessage({queuedId: ""})。 */
   onClearAll: () => void;
   /** 回合收尾时还没被 AI 消费、被暂存的排队条目。宿主只在它属于当前这条会话时
-   *  传入；空或 null 不渲染。与 queued 互斥（轮末清空了队列），但组件不依赖这个
-   *  前提，有 dropped 时优先渲染丢弃横幅。 */
+   *  传入；空或 null 不渲染。可以与 queued 同时有：一轮正常结束时，还扣在后端的仍排着
+   *  （见 settleSteerTurn），两块一起画，横幅在上。 */
   dropped?: QueuedItem[] | null;
   /** 点「恢复为草稿」。这些字回哪儿由宿主定（桌面端放回队列，控制台回输入框草稿）。 */
   onRestoreDropped?: () => void;
@@ -100,10 +100,8 @@ export function QueuedMessagesBar({
         </button>
       </div>
     ) : null;
-  // 丢弃横幅优先:轮末暂存时队列已被清空,正常条目的 queued.length===0 判空
-  // 会把它整个藏掉 —— 这里在判空之前先看有没有被暂存的丢弃条目。
-  if (dropped && dropped.length > 0) {
-    return (
+  const droppedBanner =
+    dropped && dropped.length > 0 ? (
       <div
         role="alert"
         aria-label={t("queuedMessages.dropped.title", {
@@ -160,16 +158,15 @@ export function QueuedMessagesBar({
           ))}
         </ul>
       </div>
-    );
-  }
-  if (queued.length === 0) return notice;
+    ) : null;
+  if (queued.length === 0) return droppedBanner ?? notice;
   const anyCancellable = queued.some((q) => q.cancellable);
 
   const showWithdrawReason = touch && !!onWithdraw && withdrawDisabled;
 
   return (
     <>
-      {notice}
+      {droppedBanner ?? notice}
       <div
         role="region"
         aria-label={t("queuedMessages.aria")}

@@ -1140,6 +1140,33 @@ func TestSteer_Success(t *testing.T) {
 	require.NoError(t, rt.Steer(context.Background(), 9, "q-1", "stop"))
 }
 
+// Given agentred 逐条说这条插话撤不撤得掉(codex / pi 已经送进 CLI 的撤不回来),
+// When 宿主问这一条, Then 照它说的答;没问过或已经答过的一律说撤不掉。
+func TestSteer_CancellableFollowsTheAnswerForThatMessage(t *testing.T) {
+	_, cli, _, rt := setupRemote(t)
+	cli.EXPECT().Call(gomock.Any(), wire.MethodRun, gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, _ any, result any) error {
+			*(result.(*wire.RunAck)) = wire.RunAck{ConversationID: convOf(9)}
+			return nil
+		})
+	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
+		Backend:   &agent_backend_entity.AgentBackend{Type: "codex"},
+		SessionID: 9,
+	})
+	require.NoError(t, err)
+
+	for id, want := range map[string]bool{"q-held": true, "q-sent": false} {
+		cli.EXPECT().Call(gomock.Any(), wire.MethodSteer, gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, _ string, _ any, result any) error {
+				*(result.(*wire.SteerResult)) = wire.SteerResult{QueuedID: id, Cancellable: want}
+				return nil
+			})
+		require.NoError(t, rt.Steer(context.Background(), 9, id, "x"))
+		assert.Equal(t, want, agentruntime.CanCancelSteer(rt, 9, id), id)
+		assert.False(t, agentruntime.CanCancelSteer(rt, 9, id), "每条只答一次,不攒着")
+	}
+}
+
 func TestSteer_NoSession_ErrNoActiveTurn(t *testing.T) {
 	_, _, _, rt := setupRemote(t)
 	err := rt.Steer(context.Background(), 1, "", "x")
