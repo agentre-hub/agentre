@@ -133,7 +133,7 @@ func TestTerminateGracefully_GivenSignalContract_ThenOnlySIGTERMAndNoSignalAfter
 		assert.Equal(t, []os.Signal{syscall.SIGTERM}, signals)
 		assert.Equal(t, 1, kills)
 	})
-	t.Run("cancelled ctx kills without waiting the limit", func(t *testing.T) {
+	t.Run("canceled ctx kills without waiting the limit", func(t *testing.T) {
 		rec := &recordingHandle{}
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
@@ -148,7 +148,7 @@ func TestTerminateGracefully_GivenSignalContract_ThenOnlySIGTERMAndNoSignalAfter
 // Given 进程死于 SIGTERM, Then IsSIGTERMExit 认它是干净关闭;SIGKILL 和普通失败不是。
 func TestIsSIGTERMExit(t *testing.T) {
 	run := func(sig syscall.Signal) error {
-		cmd := exec.Command("/bin/sh", "-c", "kill -"+strconv.Itoa(int(sig))+" $$")
+		cmd := exec.Command("/bin/sh", "-c", `kill -"$1" $$`, "sh", strconv.Itoa(int(sig))) //nolint:gosec // G204: 固定 /bin/sh + 测试自给的信号编号(仅 SIGTERM/SIGKILL),无外部输入。
 		return cmd.Run()
 	}
 	assert.True(t, IsSIGTERMExit(run(syscall.SIGTERM)))
