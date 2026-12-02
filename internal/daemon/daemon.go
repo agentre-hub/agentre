@@ -148,6 +148,11 @@ type Daemon struct {
 	// 找到卡,按共用规则收尾。
 	cardSettle handlers.SubagentCardSettlePort
 	taskCards  handlers.SubagentTaskCardPort
+	// openCards 是同一份转录仓储的「agent 进程退出」那一格:列出一条对话里没有结果的卡。
+	openCards handlers.SubagentOpenCardPort
+	// processes 是本机 agent 进程账(任务归属、进程退出收尾、每个进程的自主续轮转发),Daemon 级
+	// 一份:进程与它的流活过发起它的那条连接,停止也常落在另一条连接上。
+	processes *handlers.AgentProcesses
 
 	// sessionStore 是会话身份与生命周期的存取口,同样 Daemon 级。
 	sessionStore daemonSessionStore
@@ -943,6 +948,8 @@ func New(opts Options) (*Daemon, error) {
 		subagentCards: transcripts,
 		cardSettle:    transcripts,
 		taskCards:     transcripts,
+		openCards:     transcripts,
+		processes:     &handlers.AgentProcesses{},
 		sessionStore:  daemonSessionStore{db: gormDB},
 		pairing:       pm, ratelim: rl,
 		protobufRegistry: protorpc.NewRegistry(),
@@ -1923,7 +1930,10 @@ func (d *Daemon) newRuntimeHandlers() *handlers.RuntimeHandlers {
 		// 点停止而 agent 已不在:按 task_id 找到那张卡并收尾。
 		CardSettle: d.cardSettle,
 		TaskCards:  d.taskCards,
-		Sessions:   d.sessionStore,
+		// agent 进程退出:列出这条对话里没有结果的卡,按归属收尾。归属表与退出收尾跨连接共用。
+		OpenCards: d.openCards,
+		Processes: d.processes,
+		Sessions:  d.sessionStore,
 		// R17:queuedID → 提交方对端映射是 Daemon 级的 —— Steer RPC 可能落在任意一条
 		// 连接(同设备多条连接 / 他端接管),而 SteerConsumed 由发起会话那条连接的
 		// fanout 发出,两者必须共享同一张表。

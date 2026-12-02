@@ -24,6 +24,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	transcripthandlers "github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 )
 
@@ -71,6 +72,11 @@ type turnTranscript struct {
 	pendingSteers []agentruntime.ConsumedSteer
 	// cards 改写住在更早消息里的后台任务派遣卡(轮外翻转)。nil = 没接 SubagentCardPort。
 	cards *finishedCards
+	// rid / pid / owners 进每一段的 TurnContext:这一轮所在会话的 backend 会话键、跑它的本机
+	// agent 进程(runtime 不报时为 0),以及 Daemon 级的任务归属表 —— 开始帧据此认领任务。
+	rid    int64
+	pid    agentruntime.ProcessID
+	owners *taskowner.Registry
 }
 
 // ctlApprovalCard 是一张审批卡连同它落在的那一段:消息与承接它的累加器。分段后 t.msg /
@@ -105,8 +111,11 @@ func (discardEmitter) Emit(context.Context, string, any) {}
 // 2026-09-07-host-transcript-user-input 决策 4)。带附件的一条用户消息占不止一帧,
 // 所以这里必须是区间而不是单个号。
 // 正因为这两个号要随应答走,本函数必须在 Run 的**同步段**跑完,不能留在 fanout 协程里。
+//
+// pid 是跑这一轮的本机 agent 进程(runtime 不报时为 0):这一轮的开始帧以它的名义认领任务。
 func (h *RuntimeHandlers) beginTranscript(
 	em *sessionEmitter, userText string, userBlocks []blocks.ContentBlock, source transcript.UserSource,
+	pid agentruntime.ProcessID,
 ) (*turnTranscript, int64, int64) {
 	if h.deps.Transcript == nil {
 		return nil, 0, 0
@@ -134,6 +143,9 @@ func (h *RuntimeHandlers) beginTranscript(
 		publish:        publish,
 		publisher:      transcript.NewFramePublisher(),
 		done:           make(chan struct{}),
+		rid:            em.rid,
+		pid:            pid,
+		owners:         &h.procs.owners,
 	}
 	if h.deps.SubagentCards != nil {
 		t.cards = &finishedCards{
@@ -154,10 +166,11 @@ func (h *RuntimeHandlers) beginTranscript(
 
 // newTurnContext 开一段的 TurnContext。Waits 是待决策 handler 要的那本账;SubagentFlipper
 // 让共用的 SubagentDone handler 把「不属于本轮」的后台任务终态翻到它派遣卡所在的那条更早
-// 的消息上。宿主那几格(AssistantMsg / Session)留空 —— 它们是桌面端的接线,不共用
-// (规格「复用边界」)。
+// 的消息上;SessionID / ProcessID / TaskOwners 让开始帧按进程认领任务(会话键用 backend 会话键,
+// 进程退出与点停止时按同一个键判断归属)。宿主那几格(AssistantMsg / Session)留空 —— 它们是
+// 桌面端的接线,不共用(规格「复用边界」)。
 func (t *turnTranscript) newTurnContext() *turn.TurnContext {
-	tc := &turn.TurnContext{Waits: turn.NewWaitTracker()}
+	tc := &turn.TurnContext{Waits: turn.NewWaitTracker(), SessionID: t.rid, ProcessID: t.pid, TaskOwners: t.owners}
 	if t.cards != nil {
 		tc.SubagentFlipper = t.cards
 	}

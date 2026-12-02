@@ -56,6 +56,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
+	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
 	"github.com/agentre-hub/agentre/pkg/wire/wirelimits"
 )
 
@@ -3808,4 +3809,92 @@ func TestDaemon_GivenAgentGone_WhenStoppingATask_ThenItsCardIsSettledInAgentreds
 	ledger, err := transcript_repo.FrameSeq().Load(dbpkg.WithContextDB(context.Background(), d.db), sessionID)
 	require.NoError(t, err)
 	assert.NotEmpty(t, ledger, "改动取到了新的持久序号")
+}
+
+// exitingAgentRT 是一个报进程身份的 claudecode 后端:一轮里派出一条后台命令,进程由测试决定何时
+// 退出。停后台任务一律答「没有活跃轮次」(agent 自己认不出这个任务)。
+type exitingAgentRT struct {
+	exit *agentruntime.ProcessExitSource
+	ran  chan struct{}
+}
+
+func (*exitingAgentRT) Capabilities() capability.Capabilities { return capability.Capabilities{} }
+
+func (r *exitingAgentRT) Run(context.Context, agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+	closeTurn := r.exit.Open(agentruntime.ProcessStreamTurns)
+	input, _ := json.Marshal(map[string]any{"command": "sleep 100", "run_in_background": true})
+	events := []agentruntime.Event{
+		agentruntime.ToolCall{ID: "bash", Name: "Bash", Input: input},
+		agentruntime.SubagentStarted{ToolCallID: "bash", Info: agentruntime.SubagentInfo{
+			TaskID: "t-bash", Kind: agentruntime.SubagentKindLocalBash, TaskDescription: "sleep", Status: "running",
+		}},
+		agentruntime.ToolResult{ToolCallID: "bash", Content: "Command running in background"},
+		agentruntime.Done{},
+	}
+	ch := make(chan agentruntime.Event, len(events))
+	for _, ev := range events {
+		ch <- ev
+	}
+	close(ch)
+	closeTurn()
+	close(r.ran)
+	return ch, &agentruntime.RunResult{ProcessID: r.exit.ProcessID(), ProcessExit: r.exit}, nil
+}
+
+func (*exitingAgentRT) StopBackgroundTask(context.Context, int64, string) error {
+	return agentruntime.ErrNoActiveTurn
+}
+
+// Given 一条账号连接在 agentred 上起了一轮、派出一条后台命令后挂断;When 另一条连接点停止
+// 而 agent 进程仍认领着这个任务;Then 卡不动。When 之后 agent 进程退出;Then agentred 自己库里
+// 那张卡改为结果未知,取到新的持久序号 —— 发起它的连接早已不在。
+func TestDaemon_GivenAgentProcessExits_ThenItsOwnedCardsAreSettledInAgentredsDB(t *testing.T) {
+	rt := &exitingAgentRT{exit: agentruntime.NewProcessExitSource(agentruntime.NewProcessID()), ran: make(chan struct{})}
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
+	rig := newScopeRig(t, cliIntrospection())
+	d := rig.daemon
+	conv := convID(717)
+	conn := openAs(t, rig, "cli-credential")
+	_, err := wirecall.RuntimeRun(rig.ctx, conn, &agentrewire.RuntimeRunRequest{
+		ConversationId: conv, Cwd: t.TempDir(), UserText: "run it in the background",
+		EngineProfile: &agentrewire.EngineProfile{Type: "claudecode", Name: "claudecode"},
+	})
+	require.NoError(t, err)
+	<-rt.ran
+	ctx := dbpkg.WithContextDB(context.Background(), d.db)
+	var cardMsg *transcript_entity.Message
+	require.Eventually(t, func() bool {
+		cardMsg, err = d.subagentCards.FindSubagentCard(ctx, conv, "bash")
+		return err == nil && cardMsg != nil && settleCardStatuses(t, d.db, cardMsg.ID)["bash"] == "running"
+	}, 5*time.Second, 10*time.Millisecond, "前提:后台命令卡落进 agentred 的库")
+	require.NoError(t, conn.Close())
+	<-conn.Done()
+
+	other := d.newRuntimeHandlers()
+	other.Adopt(context.Background(), conv, engine_profile_entity.TypeClaudeCode)
+	_, err = other.StopBackgroundTask(context.Background(), &agentrewire.RuntimeStopBackgroundTaskRequest{
+		ConversationId: conv, TaskId: "t-bash",
+	})
+	require.ErrorIs(t, err, agentruntime.ErrNoActiveTurn)
+	assert.Equal(t, "running", settleCardStatuses(t, d.db, cardMsg.ID)["bash"], "仍被 agent 进程认领的任务不由停止收尾")
+	before, err := transcript_repo.FrameSeq().Load(ctx, cardMsg.SessionID)
+	require.NoError(t, err)
+
+	rt.exit.MarkExited()
+
+	require.Eventually(t, func() bool { return settleCardStatuses(t, d.db, cardMsg.ID)["bash"] == "unknown" },
+		5*time.Second, 10*time.Millisecond, "agent 进程退出后后台命令结果未知")
+	// 取号紧跟在改卡之后(同一次收尾里),所以也等它。
+	require.Eventually(t, func() bool {
+		after, err := transcript_repo.FrameSeq().Load(ctx, cardMsg.SessionID)
+		return err == nil && maxFrameSeq(after) > maxFrameSeq(before)
+	}, 5*time.Second, 10*time.Millisecond, "改动取到新的持久序号")
+}
+
+func maxFrameSeq(ledger map[transcript_repo.FrameKey]int64) int64 {
+	var top int64
+	for _, seq := range ledger {
+		top = max(top, seq)
+	}
+	return top
 }

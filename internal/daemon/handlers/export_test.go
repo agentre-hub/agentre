@@ -63,3 +63,7 @@ func HasTurnOrigin(conversationID string) bool {
 func EngineProfileCarriesSettings(be *engine_profile_entity.Backend) bool {
 	return engineProfileCarriesSettings(be)
 }
+
+// WaitProcessExitWatchers 等 p 上所有「等进程退出 → 收尾」的协程收场(它们的进程都已退出时)。
+// 用例在结束前调它:收尾协程会写日志,而别的用例会换掉全局 logger。
+func WaitProcessExitWatchers(p *AgentProcesses) { p.watchers.Wait() }

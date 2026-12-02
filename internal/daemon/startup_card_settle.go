@@ -30,6 +30,31 @@ func (t transcriptStore) SettleSubagentCard(ctx context.Context, conversationID,
 	return card != nil, err
 }
 
+var _ handlers.SubagentOpenCardPort = transcriptStore{}
+
+// ListUnfinishedSubagentCards 列出这条对话里没有结果(或旧值 stopped)的原生卡(agrctl 卡不在其中),
+// agent 进程退出时据它按归属收尾。对话不在本机时空清单。
+//
+// 复用启动清理的那份清单再按会话筛:进程退出不频繁,而共用仓储没有按会话收窄的这一格。
+func (t transcriptStore) ListUnfinishedSubagentCards(ctx context.Context, conversationID string) ([]handlers.UnfinishedSubagentCard, error) {
+	ctx = dbpkg.WithContextDB(ctx, t.db)
+	sessionID, err := session_repo.Session().LocalID(ctx, conversationID)
+	if err != nil || sessionID == 0 {
+		return nil, err
+	}
+	cards, err := transcript_repo.Message().ListAllUnfinishedNativeCards(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []handlers.UnfinishedSubagentCard
+	for _, c := range cards {
+		if c.SessionID == sessionID {
+			out = append(out, handlers.UnfinishedSubagentCard{ToolCallID: c.ToolCallID, TaskID: c.TaskID})
+		}
+	}
+	return out, nil
+}
+
 // settleUnfinishedCards 是 agentred 启动清理收尾原生任务卡的那一步(规格 2026-12-01「什么时候处理」
 // → agentred 启动时),交回实际改了的张数。
 //

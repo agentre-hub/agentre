@@ -373,6 +373,45 @@ func (mr *MockSubagentTaskCardPortMockRecorder) FindSubagentCardByTaskID(ctx, co
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindSubagentCardByTaskID", reflect.TypeOf((*MockSubagentTaskCardPort)(nil).FindSubagentCardByTaskID), ctx, conversationID, taskID)
 }
 
+// MockSubagentOpenCardPort is a mock of SubagentOpenCardPort interface.
+type MockSubagentOpenCardPort struct {
+	ctrl     *gomock.Controller
+	recorder *MockSubagentOpenCardPortMockRecorder
+	isgomock struct{}
+}
+
+// MockSubagentOpenCardPortMockRecorder is the mock recorder for MockSubagentOpenCardPort.
+type MockSubagentOpenCardPortMockRecorder struct {
+	mock *MockSubagentOpenCardPort
+}
+
+// NewMockSubagentOpenCardPort creates a new mock instance.
+func NewMockSubagentOpenCardPort(ctrl *gomock.Controller) *MockSubagentOpenCardPort {
+	mock := &MockSubagentOpenCardPort{ctrl: ctrl}
+	mock.recorder = &MockSubagentOpenCardPortMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockSubagentOpenCardPort) EXPECT() *MockSubagentOpenCardPortMockRecorder {
+	return m.recorder
+}
+
+// ListUnfinishedSubagentCards mocks base method.
+func (m *MockSubagentOpenCardPort) ListUnfinishedSubagentCards(ctx context.Context, conversationID string) ([]handlers.UnfinishedSubagentCard, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListUnfinishedSubagentCards", ctx, conversationID)
+	ret0, _ := ret[0].([]handlers.UnfinishedSubagentCard)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListUnfinishedSubagentCards indicates an expected call of ListUnfinishedSubagentCards.
+func (mr *MockSubagentOpenCardPortMockRecorder) ListUnfinishedSubagentCards(ctx, conversationID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListUnfinishedSubagentCards", reflect.TypeOf((*MockSubagentOpenCardPort)(nil).ListUnfinishedSubagentCards), ctx, conversationID)
+}
+
 // MockDBStatPort is a mock of DBStatPort interface.
 type MockDBStatPort struct {
 	ctrl     *gomock.Controller
