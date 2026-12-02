@@ -7,7 +7,10 @@ import { AgentAvatar, StatusDot } from "@agentre-hub/agentre-ui";
 
 import { cn } from "@agentre-hub/agentre-ui";
 
+import type { AttentionReason } from "@/stores/attention-store";
+
 import type { SessionAvatar } from "../session-avatar";
+import { attentionBadgeOf } from "./attention-badge";
 
 export type TabStatus = "idle" | "running" | "waiting" | "error";
 
@@ -21,6 +24,8 @@ export type TabProps = {
   status: TabStatus;
   projectColor: string | null;
   pillText: string | null;
+  /** 这个 tab 为什么需要你；窄到放不下 pill 时据此在身份方块角上画记号。 */
+  reason?: AttentionReason | null;
   onActivate: () => void;
   onClose: () => void;
   onDoublePromote: () => void;
@@ -44,6 +49,7 @@ export const Tab = React.forwardRef<
     status,
     projectColor,
     pillText,
+    reason = null,
     onActivate,
     onClose,
     onDoublePromote,
@@ -55,6 +61,9 @@ export const Tab = React.forwardRef<
   const { t } = useTranslation();
 
   const running = status === "running";
+  const badge = attentionBadgeOf(reason);
+  // 需要你的 tab 标题提一档：不读胶囊、不看角标也能一眼扫出来。活动 tab 本来就是最亮的。
+  const emphasize = !active && badge !== null;
   // 尾部一格：running 时静止是 spinner、悬停换成 ×；否则活动 tab 常驻 ×、非活动 tab 悬停才出。
   // 外壳窄于 88px（Tab 条的外壳是 @container）时这一格整个收起、悬停也不出 ×——
   // 太窄容易误关，关闭走 ⌘W 或右键菜单；活动 tab 例外，× 常驻。
@@ -96,13 +105,13 @@ export const Tab = React.forwardRef<
       {/* 颜色与可及名都来自共享 statusConfig（规格 2026-08-23 决策 9 的同源要求）。
           闲置维持今天的「没有记号」—— tab 条上一排灰点只是噪音。
           running 只留 spinner：它本身有形状，不只靠颜色，不再叠一个点。
-          窄到只剩方块时，点贴到方块右上角（2px 外框色描边把它从方块上抠出来）。 */}
+          窄于 88px 胶囊收起时这颗点也收起，改由方块角上的记号说（见下）。 */}
       {status === "idle" || running ? null : (
         <StatusDot
           data-testid="tab-status-dot"
           status={status}
           size="xs"
-          className="@max-[56px]:absolute @max-[56px]:top-2.5 @max-[56px]:left-[calc(50%+4px)] @max-[56px]:shadow-[0_0_0_2px_var(--chrome)]"
+          className="@max-[88px]:hidden"
         />
       )}
       <span className="relative inline-flex shrink-0">
@@ -147,6 +156,30 @@ export const Tab = React.forwardRef<
             aria-hidden="true"
           />
         ) : null}
+        {badge ? (
+          // 窄于 88px 胶囊收起后，需要你的理由画在方块右上角：审批是带「!」的徽记，
+          // 未读是实心点（与审批同色，靠形状区分），出错是红点。描边取所在底色，把它从
+          // 方块上抠出来。够宽时 display:none，可及名不会和胶囊读两遍。
+          <span
+            data-testid="tab-attention-badge"
+            data-badge={badge}
+            role="img"
+            aria-label={pillText ?? undefined}
+            className={cn(
+              "absolute hidden items-center justify-center rounded-full @max-[88px]:inline-flex",
+              active
+                ? "shadow-[0_0_0_2px_var(--sheet-header)]"
+                : "shadow-[0_0_0_2px_var(--chrome)] group-hover/tab:shadow-[0_0_0_2px_var(--tab-hover)]",
+              badge === "approval"
+                ? "-top-1.5 -right-1.5 size-3 bg-status-waiting text-[9px] leading-none font-bold text-status-waiting-foreground"
+                : "-top-1 -right-1 size-2",
+              badge === "unread" && "bg-status-waiting",
+              badge === "error" && "bg-status-error",
+            )}
+          >
+            {badge === "approval" ? "!" : null}
+          </span>
+        ) : null}
       </span>
       {isPinned ? (
         <Pin
@@ -160,7 +193,9 @@ export const Tab = React.forwardRef<
           "min-w-0 flex-1 truncate",
           active
             ? "font-medium text-foreground @max-[96px]:hidden"
-            : "text-muted-foreground @max-[56px]:hidden",
+            : emphasize
+              ? "font-medium text-foreground @max-[56px]:hidden"
+              : "text-muted-foreground @max-[56px]:hidden",
         )}
       >
         {title}

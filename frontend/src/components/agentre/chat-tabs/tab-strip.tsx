@@ -70,12 +70,15 @@ import { Tab } from "./tab";
 import { TabOverflowMenu } from "./tab-overflow-menu";
 import { TabTooltip, createHoverCardGate } from "./tab-tooltip";
 import { useHiddenTabIds } from "./use-hidden-tab-ids";
+import { useNarrowTabIds } from "./use-narrow-tab-ids";
 import { useTabsView, type TabView } from "./use-tabs-view";
 
 export function TabStrip({
   hiddenTabIds: hiddenTabIdsOverride,
+  narrowTabIds: narrowTabIdsOverride,
 }: {
   hiddenTabIds?: ReadonlySet<string>;
+  narrowTabIds?: ReadonlySet<string>;
 } = {}) {
   const sortedTabs = useTabsView();
   const tabs = useChatTabsStore((s) => s.tabs);
@@ -96,6 +99,12 @@ export function TabStrip({
     tabs.map((t) => t.id),
   );
   const hiddenTabIds = hiddenTabIdsOverride ?? observedHidden;
+  // 窄到胶囊收起的 tab 也算看不清（溢出按钮计数）。测试经 narrowTabIds 注入。
+  const observedNarrow = useNarrowTabIds(
+    scrollerRef,
+    tabs.map((t) => t.id),
+  );
+  const narrowTabIds = narrowTabIdsOverride ?? observedNarrow;
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -189,7 +198,10 @@ export function TabStrip({
       </div>
       {sortedTabs.length > 0 ? (
         <div className="flex h-full items-center gap-1 px-1">
-          <TabOverflowMenu hiddenTabIds={hiddenTabIds} />
+          <TabOverflowMenu
+            hiddenTabIds={hiddenTabIds}
+            narrowTabIds={narrowTabIds}
+          />
         </div>
       ) : null}
     </div>
@@ -333,6 +345,7 @@ const TabBody = React.memo(function TabBody({
           status={tab.status}
           projectColor={tab.projectColor}
           pillText={tab.pillText}
+          reason={tab.reason}
           onActivate={onActivate}
           onClose={onClose}
           onDoublePromote={onDoublePromote}
@@ -442,6 +455,7 @@ const TabDragPreview = React.memo(function TabDragPreview({
         status={tab.status}
         projectColor={tab.projectColor}
         pillText={tab.pillText}
+        reason={tab.reason}
         onActivate={noop}
         onClose={noop}
         onDoublePromote={noop}

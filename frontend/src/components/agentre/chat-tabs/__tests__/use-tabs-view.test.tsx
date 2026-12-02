@@ -365,4 +365,71 @@ describe("useTabsView 数据派生", () => {
       expect(appMocks.ListChatSessionsByIDs).not.toHaveBeenCalled();
     });
   });
+
+  describe("Given 一个会话需要你, When tab 投影, Then 带上与侧栏同一判定的理由（窄 tab 的角标据此选记号）", () => {
+    function seed(
+      sid: number,
+      read: "unread" | "read",
+      status: {
+        agentStatus: "idle" | "waiting" | "error" | "running";
+        needsAttention: boolean;
+        bgRunning?: boolean;
+      },
+    ) {
+      useChatTabsStore.getState().openSessionInNewTab(sid);
+      useSessionMetaStore.getState().setMeta(sid, {
+        agentId: 1,
+        agentName: "A",
+        agentColor: "agent-1",
+        projectId: 0,
+        title: "t",
+        lastMessageAt: 100,
+        lastReadAt: read === "unread" ? 0 : 100,
+      });
+      useSessionStatusStore.getState().upsert(sid, status);
+    }
+
+    it.each([
+      [
+        "待审批 → needs_attention",
+        "read",
+        { agentStatus: "waiting", needsAttention: true },
+        "needs_attention",
+      ],
+      [
+        "闲置未读 → unread",
+        "unread",
+        { agentStatus: "idle", needsAttention: false },
+        "unread",
+      ],
+      [
+        "出错（已读也算）→ error",
+        "read",
+        { agentStatus: "error", needsAttention: false },
+        "error",
+      ],
+      [
+        "后台子任务在跑 → bg_running",
+        "read",
+        { agentStatus: "idle", needsAttention: false, bgRunning: true },
+        "bg_running",
+      ],
+      [
+        "闲置已读 → 没有理由",
+        "read",
+        { agentStatus: "idle", needsAttention: false },
+        null,
+      ],
+    ] as const)("%s", (_name, read, status, reason) => {
+      seed(808, read, status);
+      const { result } = renderHook(() => useTabsView());
+      expect(result.current[0].reason).toBe(reason);
+    });
+
+    it("运行中：reason=running（没有角标，spinner 自己说明）", () => {
+      seed(809, "unread", { agentStatus: "running", needsAttention: false });
+      const { result } = renderHook(() => useTabsView());
+      expect(result.current[0].reason).toBe("running");
+    });
+  });
 });

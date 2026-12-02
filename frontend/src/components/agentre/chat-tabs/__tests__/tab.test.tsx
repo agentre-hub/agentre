@@ -347,12 +347,104 @@ describe("Tab · 尾部一格与按宽度分档", () => {
     expect(screen.getByRole("tab")).toHaveClass("@max-[96px]:justify-between");
   });
 
-  it("Given 待批胶囊, When 窄于 88px, Then 胶囊收起，只留状态点；窄于 56px 状态点贴到方块右上角", () => {
-    render(<Tab {...baseProps} status="waiting" pillText="审批" />);
+  it("Given 待批胶囊, When 窄于 88px, Then 胶囊与行首状态点一起收起，改由方块角标说", () => {
+    render(
+      <Tab
+        {...baseProps}
+        status="waiting"
+        pillText="审批"
+        reason="needs_attention"
+      />,
+    );
 
     expect(screen.getByText("审批")).toHaveClass("@max-[88px]:hidden");
     expect(screen.getByTestId("tab-status-dot")).toHaveClass(
-      "@max-[56px]:absolute",
+      "@max-[88px]:hidden",
+    );
+    expect(screen.getByTestId("tab-attention-badge")).toHaveClass(
+      "hidden",
+      "@max-[88px]:inline-flex",
+    );
+  });
+});
+
+describe("Tab · 窄到放不下胶囊时，需要你的理由画在身份方块角上", () => {
+  const baseProps = {
+    title: "处理周一例会纪要",
+    avatar: { letter: "C", color: "#3b82f6" },
+    active: false,
+    isPreview: false,
+    isPinned: false,
+    status: "idle" as const,
+    projectColor: null as string | null,
+    pillText: null as string | null,
+    onActivate: vi.fn(),
+    onClose: vi.fn(),
+    onDoublePromote: vi.fn(),
+  };
+  const badge = () => screen.queryByTestId("tab-attention-badge");
+
+  it("Given 待审批, When 渲染, Then 角标是带「!」的状态等待色徽记，可及名就是胶囊那句话", () => {
+    render(
+      <Tab
+        {...baseProps}
+        status="waiting"
+        pillText="Approval"
+        reason="needs_attention"
+      />,
+    );
+
+    const b = badge()!;
+    expect(b).toHaveAttribute("data-badge", "approval");
+    expect(b).toHaveClass("bg-status-waiting");
+    expect(b).toHaveTextContent("!");
+    // 胶囊收起的那一档只剩它，读屏得能读到；够宽时它 display:none，不会读两遍。
+    expect(b).toHaveAccessibleName("Approval");
+  });
+
+  it("Given 未读, When 渲染, Then 角标是不带字的实心点（与审批同色，靠形状区分）", () => {
+    render(<Tab {...baseProps} pillText="Unread" reason="unread" />);
+
+    const b = badge()!;
+    expect(b).toHaveAttribute("data-badge", "unread");
+    expect(b).toHaveClass("bg-status-waiting");
+    expect(b).toHaveTextContent("");
+    expect(b).toHaveAccessibleName("Unread");
+  });
+
+  it("Given 出错, When 渲染, Then 角标是状态出错色的点", () => {
+    render(
+      <Tab {...baseProps} status="error" pillText="Error" reason="error" />,
+    );
+
+    const b = badge()!;
+    expect(b).toHaveAttribute("data-badge", "error");
+    expect(b).toHaveClass("bg-status-error");
+  });
+
+  it.each([
+    ["后台子任务", "bg_running", "idle"],
+    ["运行中（spinner 自己说明）", "running", "running"],
+    ["没有理由", null, "idle"],
+  ] as const)("Given %s, When 渲染, Then 不画角标", (_name, reason, status) => {
+    render(<Tab {...baseProps} status={status} reason={reason} />);
+
+    expect(badge()).toBeNull();
+  });
+
+  it("Given 非活动且需要你, When 渲染, Then 标题提一档（不读胶囊也能扫出来）", () => {
+    render(<Tab {...baseProps} pillText="Unread" reason="unread" />);
+
+    const title = screen.getByText("处理周一例会纪要");
+    expect(title).toHaveClass("font-medium", "text-foreground");
+    expect(title).not.toHaveClass("text-muted-foreground");
+  });
+
+  it("Given 非活动、只是后台在跑, When 渲染, Then 标题保持弱一档", () => {
+    render(<Tab {...baseProps} pillText="Background" reason="bg_running" />);
+
+    expect(screen.getByText("处理周一例会纪要")).toHaveClass(
+      "text-muted-foreground",
     );
   });
 });

@@ -60,7 +60,9 @@ describe("TabStrip", () => {
       agentStatus: "waiting",
       needsAttention: true,
     });
-    const [, second] = useChatTabsStore.getState().tabs;
+    const [first, second] = useChatTabsStore.getState().tabs;
+    // 活动 tab 正看着，不计；让被挤出的那个是非活动的。
+    useChatTabsStore.getState().setActive(first.id);
     render(<TabStrip hiddenTabIds={new Set([second.id])} />);
     expect(
       screen.getByTestId("tab-overflow-attention-count"),
@@ -70,6 +72,34 @@ describe("TabStrip", () => {
         .getState()
         .tabs.map((t) => (t.meta as { sessionId: number }).sessionId),
     ).toEqual([1, 2]);
+  });
+
+  it("Given 一个未读的非活动 tab 窄到胶囊收起, When 渲染, Then 它的方块上有未读角标，溢出按钮也把它算进计数", () => {
+    useChatTabsStore.getState().openSessionInNewTab(1);
+    useChatTabsStore.getState().openSessionInNewTab(2);
+    useSessionMetaStore.getState().setMeta(1, {
+      agentId: 1,
+      agentName: "A",
+      agentColor: "agent-1",
+      projectId: 0,
+      title: "s1",
+      lastMessageAt: 100,
+      lastReadAt: 0,
+    } as SessionMeta);
+    useSessionStatusStore.getState().upsert(1, {
+      agentStatus: "idle",
+      needsAttention: false,
+    });
+    const [first] = useChatTabsStore.getState().tabs;
+    render(<TabStrip narrowTabIds={new Set([first.id])} />);
+
+    expect(screen.getByTestId("tab-attention-badge")).toHaveAttribute(
+      "data-badge",
+      "unread",
+    );
+    expect(
+      screen.getByTestId("tab-overflow-attention-count"),
+    ).toHaveTextContent("1");
   });
 
   it("有 tabs 时渲染 chevron", () => {

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -175,7 +175,9 @@ describe("TabOverflowMenu · 状态点来自共享 statusConfig", () => {
     it("Given 两个需要关注的 tab 只有一个不可见, Then 计数为 1 并用 status-waiting 色", () => {
       seedAttention(1);
       seedAttention(2);
-      const hidden = new Set([useChatTabsStore.getState().tabs[1].id]);
+      seedAttention(3);
+      const [, second] = useChatTabsStore.getState().tabs;
+      const hidden = new Set([second.id]);
       render(<TabOverflowMenu hiddenTabIds={hidden} />);
       const badge = screen.getByTestId("tab-overflow-attention-count");
       expect(badge).toHaveTextContent("1");
@@ -193,6 +195,126 @@ describe("TabOverflowMenu · 状态点来自共享 statusConfig", () => {
       const hidden = new Set([useChatTabsStore.getState().tabs[0].id]);
       render(<TabOverflowMenu hiddenTabIds={hidden} />);
       expect(screen.queryByTestId("tab-overflow-attention-count")).toBeNull();
+    });
+
+    function seed(
+      sid: number,
+      read: "unread" | "read",
+      status: {
+        agentStatus: "idle" | "waiting" | "error";
+        needsAttention: boolean;
+        bgRunning?: boolean;
+      },
+    ) {
+      useChatTabsStore.getState().openSessionInNewTab(sid);
+      useSessionMetaStore.getState().setMeta(sid, {
+        agentId: 1,
+        agentName: "A",
+        agentColor: "agent-1",
+        projectId: 0,
+        title: `s${sid}`,
+        lastMessageAt: 100,
+        lastReadAt: read === "unread" ? 0 : 100,
+      });
+      useSessionStatusStore.getState().upsert(sid, status);
+    }
+    const idOf = (i: number) => useChatTabsStore.getState().tabs[i].id;
+
+    it("Given 未读、审批的 tab 窄到胶囊收起（没被挤出）, Then 它们也算看不清，计数 2", () => {
+      seed(11, "unread", { agentStatus: "idle", needsAttention: false });
+      seed(12, "read", { agentStatus: "waiting", needsAttention: true });
+      seed(13, "read", { agentStatus: "idle", needsAttention: false });
+      render(
+        <TabOverflowMenu
+          hiddenTabIds={new Set()}
+          narrowTabIds={new Set([idOf(0), idOf(1)])}
+        />,
+      );
+      expect(
+        screen.getByTestId("tab-overflow-attention-count"),
+      ).toHaveTextContent("2");
+    });
+
+    it("Given 看不清的只有活动 tab 和后台在跑的 tab, Then 不显示计数（正看着的、只是通报的都不算）", () => {
+      seed(21, "read", {
+        agentStatus: "idle",
+        needsAttention: false,
+        bgRunning: true,
+      });
+      seed(22, "unread", { agentStatus: "idle", needsAttention: false });
+      // 22 是最后打开的，也就是活动 tab。
+      render(<TabOverflowMenu narrowTabIds={new Set([idOf(0), idOf(1)])} />);
+      expect(screen.queryByTestId("tab-overflow-attention-count")).toBeNull();
+    });
+
+    it("Given 看不清的里有出错, Then 计数用状态出错色", () => {
+      seed(31, "unread", { agentStatus: "error", needsAttention: false });
+      seed(32, "read", { agentStatus: "waiting", needsAttention: true });
+      seed(33, "read", { agentStatus: "idle", needsAttention: false });
+      render(<TabOverflowMenu narrowTabIds={new Set([idOf(0), idOf(1)])} />);
+      const badge = screen.getByTestId("tab-overflow-attention-count");
+      expect(badge).toHaveTextContent("2");
+      expect(badge).toHaveClass("bg-status-error");
+    });
+  });
+
+  describe("Given 菜单展开, When 某行需要你, Then 行上说出为什么", () => {
+    beforeEach(() => {
+      useSessionMetaStore.getState().__reset();
+      useSessionStatusStore.getState().__reset();
+    });
+
+    function seedUnread(sid: number) {
+      useChatTabsStore.getState().openSessionInNewTab(sid);
+      useSessionMetaStore.getState().setMeta(sid, {
+        agentId: 1,
+        agentName: "A",
+        agentColor: "agent-1",
+        projectId: 0,
+        title: `s${sid}`,
+        lastMessageAt: 100,
+        lastReadAt: 0,
+      });
+      useSessionStatusStore.getState().upsert(sid, {
+        agentStatus: "idle",
+        needsAttention: false,
+      });
+    }
+
+    it("未读的行：行尾挂「Unread」胶囊、圆点用状态等待色、标题加深", async () => {
+      const user = setupUser();
+      seedUnread(41);
+      useChatTabsStore.getState().openSessionInNewTab(42);
+      render(<TabOverflowMenu />);
+      await openMenu(user);
+
+      const row = screen.getAllByRole("menuitem")[0];
+      expect(within(row).getByText("Unread")).toBeInTheDocument();
+      expect(within(row).getByTestId("overflow-row-status-dot")).toHaveClass(
+        "bg-status-waiting",
+      );
+      expect(within(row).getByText("s41")).toHaveClass("font-medium");
+    });
+
+    it("什么都不需要的行：没有胶囊，标题不加深", async () => {
+      const user = setupUser();
+      seedUnread(51);
+      useChatTabsStore.getState().openSessionInNewTab(52);
+      useSessionMetaStore.getState().setMeta(52, {
+        agentId: 1,
+        agentName: "A",
+        agentColor: "agent-1",
+        projectId: 0,
+        title: "s52",
+        lastMessageAt: 100,
+        lastReadAt: 100,
+      });
+      render(<TabOverflowMenu />);
+      await openMenu(user);
+
+      const row = screen.getAllByRole("menuitem")[1];
+      expect(within(row).queryByText("Unread")).toBeNull();
+      expect(within(row).getByText("s52")).not.toHaveClass("font-medium");
     });
   });
 });
