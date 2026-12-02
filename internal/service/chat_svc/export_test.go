@@ -8,6 +8,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -87,4 +88,9 @@ func DispatchProfileToForTest(t testing.TB, profileID int64, device devicefp.Car
 func ResetFixtureEnginesForTest() {
 	clear(fixtureDevices)
 	installFixtureEngineDefaults()
+}
+
+// ClaimTaskForTest 让进程 pid 认领 (sessionID, taskID/toolCallID) 那个任务,模拟新进程已把它接了手。
+func ClaimTaskForTest(svc ChatSvc, sessionID int64, taskID, toolCallID string, pid agentruntime.ProcessID) {
+	_, _ = svc.(*chatSvc).taskOwners.Claim(taskowner.KeyFor(sessionID, taskID, toolCallID), pid, func() error { return nil })
 }

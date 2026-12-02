@@ -2,6 +2,7 @@ package chat_svc_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/cago-frame/cago/pkg/consts"
@@ -17,6 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
@@ -56,6 +58,10 @@ func (r *resolveStopBgRunner) StopBackgroundTask(_ context.Context, sid int64, t
 	r.stopCalls++
 	r.gotSid = sid
 	r.gotTask = taskID
+	if taskID == "" && r.stopErr == nil {
+		// 真实 runtime:进程还在时,空 task_id 是参数错,不会下发。
+		return errors.New("empty taskID")
+	}
 	return r.stopErr
 }
 
@@ -116,7 +122,7 @@ func TestStopBackgroundTask_NeitherRuntimeNorOverlayLocatesTask(t *testing.T) {
 		var httpErr *httputils.Error
 		require.ErrorAs(t, err, &httpErr)
 		assert.Equal(t, code.ChatStopBgTaskUnknown, httpErr.Code)
-		assert.Equal(t, 0, runner.stopCalls, "定位不到任务标识时不得下发 stop_task")
+		assert.Equal(t, "", runner.gotTask, "定位不到任务标识时不得下发任何 task_id(只探 agent 在不在)")
 	})
 }
 
@@ -182,6 +188,8 @@ func TestStopBackgroundTask_EvictedSubprocessStaysIdempotent(t *testing.T) {
 
 		expectStopBgBackend(m, 42)
 		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("b0n82mqaj", "running", true, nil)
+		m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(nil, nil)
+		m.message.EXPECT().SettleSubagentState(m.ctx, int64(42), "tu1").Return(nil, nil)
 
 		resp, err := m.svc.StopBackgroundTask(m.ctx, &chat_svc.StopBackgroundTaskRequest{SessionID: 42, ToolCallID: "tu1"})
 
@@ -246,5 +254,99 @@ func TestStopBackgroundTask_GivenNoViewer_ThenTheCanceledCardTakesANewDurableSeq
 		assert.NoError(t, err)
 		require.NotNil(t, resp)
 		assert.True(t, resp.Stopped)
+	})
+}
+
+// 规格 2026-12-01「什么时候处理」→ 点「停止」而 agent 已经不在时:先按「任务的最终状态」把卡
+// 收尾,成功后再返回成功;落库失败返回错误;不查找也不结束任何 OS 进程。
+
+func stopGoneAgentRunner(t *testing.T, stopErr error) *resolveStopBgRunner {
+	t.Helper()
+	runner := &resolveStopBgRunner{resolveErr: agentruntime.ErrBackgroundTaskUnknown, stopErr: stopErr}
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner))
+	return runner
+}
+
+func TestStopBackgroundTask_GivenAgentGone(t *testing.T) {
+	req := &chat_svc.StopBackgroundTaskRequest{SessionID: 42, ToolCallID: "tu1"}
+
+	for _, status := range []string{"running", "waiting"} {
+		convey.Convey("Given agent 已不在且卡是 "+status+",When 点停止,Then 先收尾这张卡再返回成功", t, func() {
+			m := setupChatTest(t)
+			runner := stopGoneAgentRunner(t, agentruntime.ErrNoActiveTurn)
+			expectStopBgBackend(m, 42)
+			m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("b0n82mqaj", status, true, nil)
+			m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(nil, nil)
+			m.message.EXPECT().SettleSubagentState(m.ctx, int64(42), "tu1").
+				Return(&blocks.SubagentStateBlock{ParentToolCallID: "tu1", Status: "unknown"}, nil)
+
+			resp, err := m.svc.StopBackgroundTask(m.ctx, req)
+
+			assert.NoError(t, err)
+			require.NotNil(t, resp)
+			assert.True(t, resp.Stopped)
+			assert.Equal(t, 1, runner.stopCalls)
+		})
+	}
+
+	convey.Convey("Given agent 已不在且卡没有 task_id,When 点停止,Then 照样收尾并返回成功,不下发占位 task_id", t, func() {
+		m := setupChatTest(t)
+		runner := stopGoneAgentRunner(t, agentruntime.ErrNoActiveTurn)
+		expectStopBgBackend(m, 42)
+		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("", "running", true, nil)
+		m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(nil, nil)
+		m.message.EXPECT().SettleSubagentState(m.ctx, int64(42), "tu1").
+			Return(&blocks.SubagentStateBlock{ParentToolCallID: "tu1", Status: "canceled"}, nil)
+
+		resp, err := m.svc.StopBackgroundTask(m.ctx, req)
+
+		assert.NoError(t, err)
+		require.NotNil(t, resp)
+		assert.True(t, resp.Stopped)
+		assert.Equal(t, "", runner.gotTask)
+	})
+
+	convey.Convey("Given agent 已不在而收尾落库失败,When 点停止,Then 返回错误而不是成功", t, func() {
+		m := setupChatTest(t)
+		stopGoneAgentRunner(t, agentruntime.ErrNoActiveTurn)
+		expectStopBgBackend(m, 42)
+		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("b0n82mqaj", "running", true, nil)
+		m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(nil, nil)
+		m.message.EXPECT().SettleSubagentState(m.ctx, int64(42), "tu1").Return(nil, errors.New("database is locked"))
+
+		resp, err := m.svc.StopBackgroundTask(m.ctx, req)
+
+		assert.Nil(t, resp)
+		var httpErr *httputils.Error
+		require.ErrorAs(t, err, &httpErr)
+		assert.Equal(t, code.ChatStopInternal, httpErr.Code)
+	})
+
+	convey.Convey("Given agent 已不在但任务已被更新的进程认领,When 点停止,Then 返回成功且不写卡", t, func() {
+		m := setupChatTest(t)
+		stopGoneAgentRunner(t, agentruntime.ErrNoActiveTurn)
+		expectStopBgBackend(m, 42)
+		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("b0n82mqaj", "running", true, nil)
+		chat_svc.ClaimTaskForTest(m.svc, 42, "b0n82mqaj", "tu1", 5)
+
+		resp, err := m.svc.StopBackgroundTask(m.ctx, req)
+
+		assert.NoError(t, err)
+		require.NotNil(t, resp)
+		assert.True(t, resp.Stopped)
+	})
+
+	convey.Convey("Given agent 还在但认不出这张没有 task_id 的卡,When 点停止,Then 仍报 ChatStopBgTaskUnknown 且不写卡", t, func() {
+		m := setupChatTest(t)
+		stopGoneAgentRunner(t, errors.New("empty taskID"))
+		expectStopBgBackend(m, 42)
+		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("", "", false, nil)
+
+		resp, err := m.svc.StopBackgroundTask(m.ctx, req)
+
+		assert.Nil(t, resp)
+		var httpErr *httputils.Error
+		require.ErrorAs(t, err, &httpErr)
+		assert.Equal(t, code.ChatStopBgTaskUnknown, httpErr.Code)
 	})
 }

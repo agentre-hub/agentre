@@ -300,9 +300,8 @@ func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) 
 // 子进程还在 LRU 缓存里(还没 evict)就下发 control_request{stop_task}。子进程已 evict
 // (任务随之消失)→ ErrNoActiveTurn,由 chat_svc 当「任务已不在」处理。
 func (r *Runtime) StopBackgroundTask(ctx context.Context, sessionID int64, taskID string) error {
-	if taskID == "" {
-		return fmt.Errorf("agentruntime/runtimes/claudecode: empty taskID")
-	}
+	// 先判进程在不在:调用方靠 ErrNoActiveTurn 知道「agent 已不在」,没有 task_id 的卡
+	// 也要能得到这个答案;空 taskID 只在进程还活着时才算参数错。
 	v, ok := r.cache.Get(sessionKey(sessionID))
 	if !ok {
 		return agentruntime.ErrNoActiveTurn
@@ -310,6 +309,9 @@ func (r *Runtime) StopBackgroundTask(ctx context.Context, sessionID int64, taskI
 	a := v.(*claudeActive)
 	if a.handle == nil {
 		return agentruntime.ErrNoActiveTurn
+	}
+	if taskID == "" {
+		return fmt.Errorf("agentruntime/runtimes/claudecode: empty taskID")
 	}
 	return a.handle.StopTask(ctx, taskID)
 }

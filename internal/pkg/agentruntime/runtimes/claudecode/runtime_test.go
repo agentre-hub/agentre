@@ -1056,6 +1056,11 @@ func TestRuntime_StopBackgroundTask(t *testing.T) {
 		err := New().StopBackgroundTask(context.Background(), 999, "b0n82mqaj")
 		So(errors.Is(err, agentruntime.ErrNoActiveTurn), ShouldBeTrue)
 	})
+
+	Convey("会话不在缓存时,空 taskID 也报 ErrNoActiveTurn(进程已不在,不是参数错)", t, func() {
+		err := New().StopBackgroundTask(context.Background(), 999, "")
+		So(errors.Is(err, agentruntime.ErrNoActiveTurn), ShouldBeTrue)
+	})
 }
 
 // TestRuntime_Abort 钉死决策 8:Abort 的活跃判据放宽为 inTurn || outOfBandActive()。
