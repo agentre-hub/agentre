@@ -489,6 +489,56 @@ describe("NewSessionDeviceHost", () => {
     expect(useDeviceFocusStore.getState().consume()).toBe(BOX.fingerprint);
   });
 
+  it("Given another engine profile is offered, When a device push re-checks it, Then the offer stays until the new answer says otherwise", async () => {
+    const blockedPlan = plan({
+      found: false,
+      chosen: "",
+      chosenBy: "",
+      devices: [
+        {
+          ...BOX,
+          eligible: false,
+          reason: { code: "not_logged_in", runtime: "claudecode" },
+        },
+      ],
+    });
+    let altReads = 0;
+    let releaseAlt: (p: Plan) => void = () => {};
+    stub((req) => {
+      if (req.engineProfileId !== 2) return blockedPlan;
+      altReads += 1;
+      if (altReads === 1) {
+        return plan({ engine: { id: 2, name: "Review", runtime: "codex" } });
+      }
+      return new Promise<Plan>((resolve) => {
+        releaseAlt = resolve;
+      }) as unknown as Plan;
+    });
+    renderHost();
+    const offer = { name: "Use “Review” this time" };
+    const panel = await screen.findByTestId("new-session-no-device");
+    await within(panel).findByRole("button", offer);
+
+    await act(async () => {
+      eventHandlers.get("remote.device.state")?.({});
+    });
+    await waitFor(() => expect(altReads).toBe(2));
+    // 重查还在路上：上一次的答案仍然有效，按钮不该先消失再回来。
+    expect(
+      within(screen.getByTestId("new-session-no-device")).getByRole(
+        "button",
+        offer,
+      ),
+    ).toBeInTheDocument();
+
+    await act(async () => {
+      releaseAlt(
+        plan({ found: false, chosen: "", chosenBy: "", devices: [BOX] }),
+      );
+    });
+    await waitFor(() => expect(screen.queryByRole("button", offer)).toBeNull());
+  });
+
   it("Given a device is ruled out by where the member may run, When the user picks the fix, Then it opens that member's settings", async () => {
     const user = userEvent.setup();
     localStorage.removeItem(ORG_SELECTED_STORAGE_KEY);

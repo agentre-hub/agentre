@@ -256,8 +256,12 @@ export function NewSessionDeviceHost({
   // 无处可跑时找一份能跑的引擎配置（按列表顺序第一份），点击只改本会话。它读的也是派发
   // 数据（设备清单、供应商状态），外部变化后和方案一样重算。
   const blockedEngineId = plan && !plan.found ? (plan.engine?.id ?? 0) : 0;
+  // 被挡的引擎配置或查找范围变了，旧答案当场作废（它可能正是现在被挡的那份）；只是外部
+  // 变化引起的重查则留着旧答案，等新答案再换，按钮不会每次设备推送都闪掉。
   React.useEffect(() => {
     setAlternative(null);
+  }, [blockedEngineId, profiles, agentId, projectId]);
+  React.useEffect(() => {
     if (!blockedEngineId) return;
     let cancelled = false;
     void (async () => {
@@ -279,6 +283,7 @@ export function NewSessionDeviceHost({
           // 这一份算不出来就看下一份。
         }
       }
+      if (!cancelled) setAlternative(null);
     })();
     return () => {
       cancelled = true;
