@@ -65,6 +65,9 @@ func (s *chatSvc) driveAutonomousTurn(ctx context.Context, sessionID int64, be *
 		drainAndDiscard(at.Events)
 		return
 	}
+	if s.refuseAutonomousTurnWhileShuttingDown(ctx, sess, be, at) {
+		return
+	}
 
 	// 远端执行:实时那一路是**预览帧**,它不在 at.Events 上(那条流是本轮的转录
 	// 来源),要另开一条通道接住并呈现,见 preview_stream.go。登记必须赶在读首条
@@ -104,6 +107,26 @@ func (s *chatSvc) driveAutonomousTurn(ctx context.Context, sessionID int64, be *
 	}
 	t.consumeEvents(ctx)
 	t.finalize(ctx)
+}
+
+// refuseAutonomousTurnWhileShuttingDown 在退出应用的收尾开始后不开本机 CLI 自己起的这一轮:
+// 不落行、不翻 running、前端不收到开轮,事件流抽干(别让 CLI 的读循环卡住)。触发它的那条
+// 任务完成通知是收尾之前就到了的事实,照常写进派遣卡。交回 true 表示已经拒掉。
+//
+// 远端会话(agentred 执行)不拒:那一轮是 agentred 自己的,桌面端只是记录者 —— 远端读循环
+// 交来这些帧时游标已经推进,拒收就永远丢掉了它的转录。
+func (s *chatSvc) refuseAutonomousTurnWhileShuttingDown(
+	ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend, at agentruntime.AutonomousTurn,
+) bool {
+	if recordedRemoteDevice(sess, s.ownFingerprint) != "" || agentruntime.AdmitTurn() == nil {
+		return false
+	}
+	logger.Ctx(ctx).Info("chat_svc: autonomous turn not opened; app is shutting down",
+		zap.Int64("sessionId", sess.ID), zap.String("trigger", at.Trigger))
+	t := &autonomousTurnRun{svc: s, sessionID: sess.ID, be: be, at: at, sess: sess, completedRef: completedTaskRef(at)}
+	t.settleCompletedTask(ctx)
+	drainAndDiscard(at.Events)
+	return true
 }
 
 // failAutonomousTurnPersist 处理"新建 assistant 消息的事务最终失败"这一分支

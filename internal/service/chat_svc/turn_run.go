@@ -552,7 +552,9 @@ func (t *turnRun) finalize(ctx context.Context) {
 		t.req.CollaborationMode == ipc.ModePlan &&
 		hasActionablePlanBlock(finalBlocks)
 
-	if stopErr != nil && (!aborted || anchorPersistErr != nil) {
+	// 因退出应用被打断的一轮:不留信号名 / 退出码,也不改会话行、不发终态(见 interruptedByShutdown)。
+	interrupted := !aborted && interruptedByShutdown(stopErr)
+	if stopErr != nil && (!aborted || anchorPersistErr != nil) && !interrupted {
 		t.assistantMsg.ErrorText = stopErr.Error()
 	}
 	// finalCtx：去掉 cancel 信号但保留 DB 句柄。abort 路径下 turnCtx 已 cancel，
@@ -570,6 +572,13 @@ func (t *turnRun) finalize(ctx context.Context) {
 	// 落库之后立刻把同一份统计发给对端订阅者:Peer Tab 的 meta 与本机看到的是
 	// 同一条 assistant 消息,数不该只有本机有。
 	t.svc.publishPeerTurnDone(finalCtx, t.sess.ID, t.stream, t.assistantMsg)
+	if interrupted {
+		logger.Ctx(finalCtx).Info("chat_svc.runTurn: turn interrupted by app shutdown; session status left for next startup",
+			zap.Int64("sessionId", t.sess.ID),
+			zap.Int64("assistantMsgId", t.assistantMsg.ID),
+			zap.String("agentStatus", t.sess.AgentStatus))
+		return
+	}
 
 	// 对 finalize 时标 expired 的 AskUserQuestion emit 锁定 patch(形态同
 	// UserAskResolvedHandler):前端按 requestId merge,把在屏活卡立即翻到失效态,

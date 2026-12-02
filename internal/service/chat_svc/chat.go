@@ -974,6 +974,10 @@ func (s *chatSvc) Send(ctx context.Context, req *SendRequest) (*SendResponse, er
 }
 
 func (s *chatSvc) Compact(ctx context.Context, req *CompactRequest) (*CompactResponse, error) {
+	// 退出应用的收尾开始后不再开新一轮:在碰会话行与转录之前拒掉。
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return nil, err
+	}
 	if req == nil || req.SessionID <= 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -1044,6 +1048,10 @@ type chatGoalHost struct{ s *chatSvc }
 var _ goal.Host = chatGoalHost{}
 
 func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) (_ *SendResponse, err error) {
+	// 退出应用的收尾开始后不再开新一轮:在碰会话行与转录之前拒掉。
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return nil, err
+	}
 	if req == nil {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -2010,6 +2018,10 @@ func newQueuedID() string {
 //   - codex: 根据目标 user 到末尾的 user 消息数计算 thread/rollback 的 numTurns。
 //   - piagent: 透传持久化的精确 user entry ID；旧空 anchor 显式拒绝。
 func (s *chatSvc) Regenerate(ctx context.Context, req *RegenerateRequest) (*SendResponse, error) {
+	// 退出应用的收尾开始后不再开新一轮:在碰会话行与转录之前拒掉。
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return nil, err
+	}
 	if req == nil || req.SessionID <= 0 || req.MessageID <= 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -2116,6 +2128,10 @@ func (s *chatSvc) Regenerate(ctx context.Context, req *RegenerateRequest) (*Send
 //   - 用 req.Text 替换原始文本（Regenerate 是回放原文）
 //   - fork anchor 直接拿 target.ForkAnchor（Regenerate 是先找上一条 user）
 func (s *chatSvc) Edit(ctx context.Context, req *EditRequest) (*SendResponse, error) {
+	// 退出应用的收尾开始后不再开新一轮:在碰会话行与转录之前拒掉。
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return nil, err
+	}
 	if req == nil || req.SessionID <= 0 || req.MessageID <= 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -2570,8 +2586,12 @@ func (p *preparedTurnRun) providerSessionIDBeforeStart() (string, error) {
 }
 
 func (p *preparedTurnRun) start(ctx context.Context) error {
-	if p == nil {
+	if p == nil || (p.deferred == nil && !p.deferStart) {
 		return nil
+	}
+	// 扣着的 prompt 一发出去就是开了一轮:退出应用的收尾开始后不再发。
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return err
 	}
 	var err error
 	switch {
