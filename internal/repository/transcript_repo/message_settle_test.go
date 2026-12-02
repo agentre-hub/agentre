@@ -134,10 +134,12 @@ func TestMessageRepo_ListUnfinishedNativeCards_QueriesLocalCardsCreatedBeforeSta
 	ctx, _, mock := testutils.Database(t)
 
 	// 本机判据与 ResetActiveSessions 同源;启动时间界限看宿主消息的 createtime(改卡会推
-	// updatetime,不能拿它当界限);状态与来源的 JSON 判据在 SQL 里收窄。
+	// updatetime,不能拿它当界限);状态与来源的 JSON 判据在 SQL 里收窄,正文不是合法 JSON 的块
+	// 不进 json_extract(否则整条查询报错),放行到 Go 里跳过。
 	mock.ExpectQuery("SELECT .* FROM `chat_message_blocks` JOIN `chat_messages` .* JOIN `chat_sessions` .*"+
 		"`chat_sessions`.`exec_device_id` <= \\? OR `chat_sessions`.`exec_device_fingerprint` = \\?.*"+
 		"`chat_messages`.`createtime` < \\?.*"+
+		"CASE WHEN json_valid\\(CAST\\(`chat_message_blocks`.`data` AS TEXT\\)\\) THEN .*"+
 		"json_extract\\(CAST\\(`chat_message_blocks`.`data` AS TEXT\\), '\\$.status'\\) IN \\(\\?,\\?,\\?\\).*"+
 		"COALESCE\\(json_extract\\(CAST\\(`chat_message_blocks`.`data` AS TEXT\\), '\\$.origin'\\), ''\\) <> \\?").
 		WithArgs("subagent_state", 1, int64(0), "", settleStartup.UnixMilli(), transcript_entity.BlockCodecRaw,

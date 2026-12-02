@@ -496,7 +496,7 @@ func TestSettleInterruptedTurnCards_NormalizedRuns(t *testing.T) {
 				{ID: "unknown", Status: "unknown"},
 			},
 		}
-		SettleInterruptedTurnCards(nil, []cagoblocks.ContentBlock{state}, true)
+		SettleInterruptedTurnCards(nil, []cagoblocks.ContentBlock{state})
 
 		So(state.Status, ShouldEqual, "canceled")
 		So(state.Runs[0].Status, ShouldEqual, "canceled")
@@ -524,7 +524,7 @@ func TestSettleInterruptedTurnCards_TerminalCards(t *testing.T) {
 			acc, nil, nil)
 
 		final := acc.Finalize()
-		SettleInterruptedTurnCards(acc, final, true)
+		SettleInterruptedTurnCards(acc, final)
 
 		var running, done *blocks.SubagentStateBlock
 		for _, b := range final {
@@ -546,11 +546,11 @@ func TestSettleInterruptedTurnCards_TerminalCards(t *testing.T) {
 	})
 
 	Convey("空切片 / 无 SubagentStateBlock 不 panic", t, func() {
-		SettleInterruptedTurnCards(nil, nil, true)
-		SettleInterruptedTurnCards(nil, []cagoblocks.ContentBlock{}, true)
+		SettleInterruptedTurnCards(nil, nil)
+		SettleInterruptedTurnCards(nil, []cagoblocks.ContentBlock{})
 		SettleInterruptedTurnCards(nil, []cagoblocks.ContentBlock{
 			&cagoblocks.TextBlock{Text: "hi"},
-		}, true)
+		})
 	})
 }
 
@@ -1180,7 +1180,7 @@ func TestAgrctlOverlay_Foreground(t *testing.T) {
 		})
 
 		Convey("When 父轮被中止、卡片已标成取消, Then 注入方迟到的运行中更新不能把它写回运行中", func() {
-			SettleInterruptedTurnCards(acc, acc.Snapshot(), true)
+			SettleInterruptedTurnCards(acc, acc.Snapshot())
 			So(SubagentProgressHandler{}.Apply(ctx, agentruntime.SubagentProgress{
 				ToolCallID: "sh-1", Info: injected(agentruntime.SubagentInfo{Status: "running", ToolUses: 3}),
 			}, acc, emit, tc), ShouldBeNil)

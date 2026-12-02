@@ -13,7 +13,7 @@ import (
 // publishCardChange 是桌面端会话里轮外改写卡片之后的唯一出口:把 before 所在的那条消息这次
 // 改动过的持久帧,以新的持久序号重新发出(规格 2026-12-01「同步到网页」,决策 11)。
 //
-// before 是改写**之前**读出的那条消息(卡片所在的那一条);改写之后的那一份在这里重读。没有
+// before 是改写**之前**读出的那条消息(卡片所在的那一条);改写之后的那一份由发布方重读。没有
 // 对端 attach 时号照样落进台账,有对端时马上推给它们;内容没变就不取号。卡留在原消息里。
 // before 为 nil(改写前没找到卡)时什么都不做。
 //
@@ -23,13 +23,7 @@ func (s *chatSvc) publishCardChange(ctx context.Context, sessionID int64, before
 	if sessionID <= 0 || before == nil || before.ID <= 0 {
 		return
 	}
-	after, err := transcript_repo.Message().Find(ctx, before.ID)
-	if err != nil || after == nil {
-		logger.Ctx(ctx).Warn("chat_svc.publishCardChange: reload the rewritten message failed; change not published",
-			zap.Int64("sessionId", sessionID), zap.Int64("messageId", before.ID), zap.Error(err))
-		return
-	}
-	s.peerStream().PublishMessageChange(ctx, sessionID, before, after)
+	s.peerStream().PublishMessageChange(ctx, sessionID, before)
 }
 
 // cardHost 读出 toolCallID 那张卡此刻所在的消息,作为一次改写之前的那一份(交给

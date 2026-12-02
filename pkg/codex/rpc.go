@@ -349,10 +349,6 @@ func (c *appClient) requestStop() {
 	c.stopOnce.Do(func() { close(c.stop) })
 }
 
-func (c *appClient) isStopping() bool {
-	return c.terminating.Load() || c.stopClosed()
-}
-
 func (c *appClient) stopClosed() bool {
 	select {
 	case <-c.stop:

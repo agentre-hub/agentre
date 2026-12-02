@@ -1307,10 +1307,10 @@ func TestDriveAutonomousTurn_KeepsBackgroundSubagentRunning(t *testing.T) {
 	})
 }
 
-// 轮被截断(StopErr)时 CLI 已经不在了,后台任务也等不到 SubagentDone —— 此时仍要
-// 全部翻 canceled,否则卡片永远转。
-func TestDriveAutonomousTurn_TruncatedTurn_CancelsBackgroundSubagent(t *testing.T) {
-	convey.Convey("自主轮被截断时后台 subagent 也翻 canceled", t, func() {
+// 轮被截断(StopErr)不等于进程退出,这里也不知道是哪个进程:后台任务不随这一轮收尾,
+// 交给进程退出时按归属处理,归属不明的留到下次启动(规格 2026-12-01「什么时候处理」)。
+func TestDriveAutonomousTurn_TruncatedTurn_LeavesBackgroundSubagentRunning(t *testing.T) {
+	convey.Convey("自主轮被截断时后台 subagent 不随这一轮收尾", t, func() {
 		m := setupChatTest(t)
 		ctx := m.ctx
 
@@ -1360,9 +1360,9 @@ func TestDriveAutonomousTurn_TruncatedTurn_CancelsBackgroundSubagent(t *testing.
 
 		chat_svc.DriveAutonomousTurnForTest(ctx, m.svc, 100, be, at)
 
-		convey.Convey("后台 subagent_state 落库为 canceled", func() {
+		convey.Convey("后台 subagent_state 仍落库为 running", func() {
 			require.NotEmpty(t, finalBlocksJSON, "应落库 assistant blocks")
-			assert.Equal(t, "canceled", subagentStatusInBlocks(t, finalBlocksJSON, "sub-bg"))
+			assert.Equal(t, "running", subagentStatusInBlocks(t, finalBlocksJSON, "sub-bg"))
 		})
 	})
 }

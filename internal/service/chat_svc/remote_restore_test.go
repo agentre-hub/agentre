@@ -644,10 +644,15 @@ func cardMessage(t *testing.T, id int64, seq int, name string, card transcriptbl
 	return m
 }
 
-// registerCardMessages 把 msgs 注册成会话 earlierSessionID 的消息仓储。
+// registerCardMessages 把 msgs 注册成会话 earlierSessionID 的消息仓储。每条消息都已发布过:
+// 台账里有它开头那一帧(调用那一块)的号,轮外改写才会给变了的帧另取新号。
 func registerCardMessages(t *testing.T, msgs ...*sessionCardMessage) *sessionCards {
 	t.Helper()
 	store := &sessionCards{msgs: msgs, ledger: &fakeFrameSeqLedger{}}
+	for i, m := range msgs {
+		store.ledger.rows = append(store.ledger.rows, transcript_repo.FrameSeqRow{
+			SessionID: earlierSessionID, MessageID: m.id, Seq: int64(i + 1)})
+	}
 	ctrl := gomock.NewController(t)
 	repo := mock_transcript_repo.NewMockMessageRepo(ctrl)
 	repo.EXPECT().Find(gomock.Any(), gomock.Any()).DoAndReturn(

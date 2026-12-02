@@ -200,18 +200,30 @@ func TestSubagentProgress_LateProgressDoesNotReopenASettledCard(t *testing.T) {
 			Convey("When a late progress frame says "+settled+" is running again", func() {
 				acc := turn.New()
 				settledCardInTurn(acc, tc, settled)
+				emit := &fakeEmit{}
 				_ = SubagentProgressHandler{}.Apply(ctx, agentruntime.SubagentProgress{
 					ToolCallID: "tu-A",
 					Info: agentruntime.SubagentInfo{
 						Status: "running",
 						Runs:   []agentruntime.SubagentRun{{ID: "run-0", Status: "running"}},
 					},
-				}, acc, nil, tc)
+				}, acc, emit, tc)
 
 				Convey("Then the card keeps its result", func() {
 					states := subagentStates(acc.Finalize())
 					So(states[0].Status, ShouldEqual, settled)
 					So(states[0].Runs, ShouldBeEmpty)
+				})
+
+				Convey("Then the open view is not told the card runs again", func() {
+					for _, ev := range emit.events {
+						payload, _ := ev.payload.(map[string]any)
+						info, _ := payload["info"].(agentruntime.SubagentInfo)
+						So(info.Status, ShouldEqual, settled)
+						for _, run := range info.Runs {
+							So(run.Status, ShouldNotEqual, "running")
+						}
+					}
 				})
 			})
 		}
@@ -261,5 +273,25 @@ func TestSubagentDone_DefiniteLateResultReplacesUnknown(t *testing.T) {
 		states := subagentStates(acc.Finalize())
 		So(states[0].Status, ShouldEqual, "completed")
 		So(states[0].Summary, ShouldEqual, "结论")
+	})
+}
+
+func TestSubagentProgress_BackfilledTaskIDKeepsTheStartingProcessAsOwner(t *testing.T) {
+	Convey("Given a task started without a task_id, When progress backfills it, Then the process that started it still owns it under the stored task_id", t, func() {
+		ctx := context.Background()
+		var owners taskowner.Registry
+		acc := turn.New()
+		tc := processTurn(&owners, olderProcess, &fakeSubagentFlipper{})
+		_ = SubagentStartedHandler{}.Apply(ctx, agentruntime.SubagentStarted{
+			ToolCallID: "tu-A", Info: agentruntime.SubagentInfo{Kind: "local_agent"},
+		}, acc, nil, tc)
+		_ = SubagentProgressHandler{}.Apply(ctx, agentruntime.SubagentProgress{
+			ToolCallID: "tu-A", Info: agentruntime.SubagentInfo{TaskID: "T", Status: "running"},
+		}, acc, nil, tc)
+
+		So(subagentStates(acc.Finalize())[0].TaskID, ShouldEqual, "T")
+		// 进程退出时按落库的卡取键:它带着回填的 task_id。
+		ok, _ := owners.WriteIfOwned(taskowner.KeyFor(ownerSession, "T", "tu-A"), olderProcess, func() error { return nil })
+		So(ok, ShouldBeTrue)
 	})
 }

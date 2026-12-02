@@ -1906,6 +1906,10 @@ func (h *RuntimeHandlers) startAutonomousFanout(em *sessionEmitter, src agentrun
 // 生命周期同 fanout 一样两端推进:自主续轮同样是「一轮执行中」,不这么做的话一条正在
 // 产出事件的会话会在清单里显示成闲置。
 func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentruntime.AutonomousTurn) {
+	if agentruntime.AdmitTurn() != nil {
+		h.refuseAutonomousTurnWhileShuttingDown(em, at)
+		return
+	}
 	cid := em.conversationID
 	// 这一轮的停止记号:用户停掉它之后不替用户续跑残留插话。
 	stop := liveTurnStops.openIfIdle(em.rid)
@@ -1932,6 +1936,8 @@ func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentrunt
 		})
 	}
 	frame := runResultToFrame(cid, at.Result)
+	// 同 fanout:因 agentred 停止被打断的一轮不留信号名、不落会话行、不发终态帧。
+	interrupted := interruptedByShutdown(&frame)
 	// 同 fanout:残留插话在落行之前取,取到了会话行就不落回 idle;先落行,再发终态帧。
 	var (
 		leftover []agentruntime.ConsumedSteer
@@ -1942,14 +1948,16 @@ func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentrunt
 		leftover, next = h.replayLeftoverSteers(em, origin, stop, at.Result, frame)
 		liveTurnStops.close(em.rid, stop)
 	}
-	if next == nil {
-		h.settleSession(em, frame)
-	} else {
+	if next != nil {
 		h.register(em.rid, next.owner)
+	} else if !interrupted {
+		h.settleSession(em, frame)
 	}
 	scribe.finish(em.ctx, frame)
 	emitLeftoverConsumed(em, origin, leftover)
-	em.emit(wire.NotifyAutonomousTurnDone, &frame)
+	if !interrupted {
+		em.emit(wire.NotifyAutonomousTurnDone, &frame)
+	}
 	if next != nil {
 		// 另起协程:这一个还要接着收下一轮自主续轮。留给进程的租约由那一轮接着占着。此刻
 		// 进程的订阅还在,它们还没丢(见 sessionProcessEnded)。
@@ -1965,6 +1973,19 @@ func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentrunt
 	}
 	log.Printf("runtime.autonomousTurn: forwarded conversation=%s trigger=%s events=%d hasStopErr=%t stopErrBytes=%d stopErrCode=%d",
 		cid, at.Trigger, count, frame.StopErrMsg != "", len(frame.StopErrMsg), frame.StopErrCode)
+}
+
+// refuseAutonomousTurnWhileShuttingDown 在 agentred 收尾开始后不开 agent 自己起的这一轮(与桌面端
+// 退出应用同一条规则):不翻 running、不落转录、不向对端发开轮帧,事件流抽干(别让 CLI 的读循环
+// 卡住)。触发它的那条任务完成通知是收尾之前就到了的事实,照常写进派遣卡并推给对端。
+func (h *RuntimeHandlers) refuseAutonomousTurnWhileShuttingDown(em *sessionEmitter, at agentruntime.AutonomousTurn) {
+	logger.Ctx(em.ctx).Info("handlers.RuntimeHandlers.forwardAutonomousTurn: autonomous turn not opened; agentred is shutting down",
+		zap.String("conversationId", em.conversationID), zap.String("trigger", at.Trigger))
+	if cards := h.cardsFor(em); cards != nil {
+		cards.finishBackgroundTask(em.ctx, at.CompletedTask)
+	}
+	for range at.Events {
+	}
 }
 
 // ── 会话通知出口(实时推送)──────────────────────────────────────────────────

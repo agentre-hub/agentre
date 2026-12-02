@@ -631,10 +631,9 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 	// 但「本轮结束」不等于「任务结束」:正常收尾时后台任务本就活过这一轮 —— runtime 随后
 	// 会为它另开旁路活动轮继续收帧 —— 只能翻前台的,否则卡片显示「已停止」而任务还在跑
 	// (sess-3275)。轮被截断(StopErr)时同样只有前台的随这一轮结束;后台的交给跑它的进程:
-	// 报了身份就等它退出时按归属收尾,不知道是哪个进程才当场按进程不在收尾(见
-	// SettleInterruptedTurnCards)。
+	// 它退出时按归属收尾,不知道是哪个进程的留到下次启动(见 SettleInterruptedTurnCards)。
 	if t.at.Result != nil && t.at.Result.StopErr != nil {
-		handlers.SettleInterruptedTurnCards(t.acc, finalBlocks, t.at.ProcessID != 0)
+		handlers.SettleInterruptedTurnCards(t.acc, finalBlocks)
 	} else {
 		handlers.MarkRunningForegroundSubagentsCancelled(t.acc, finalBlocks)
 	}

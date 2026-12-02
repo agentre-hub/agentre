@@ -147,12 +147,7 @@ func (h *RuntimeHandlers) beginTranscript(
 		pid:            pid,
 		owners:         &h.procs.owners,
 	}
-	if h.deps.SubagentCards != nil {
-		t.cards = &finishedCards{
-			finder: h.deps.SubagentCards, port: h.deps.Transcript,
-			conversationID: em.conversationID, publish: publish,
-		}
-	}
+	t.cards = h.cardsFor(em)
 	t.turnCtx = t.newTurnContext()
 	// 用户那一行起手就定稿了:它现在就该以持久帧的身份出去,取到的号排在这一轮的
 	// 最前面。晚发(等到补齐才编号)会让它排到这一轮的正文之后 —— 对端的转录里
@@ -177,22 +172,43 @@ func (t *turnTranscript) newTurnContext() *turn.TurnContext {
 	return tc
 }
 
+// cardsFor 交回这条会话改写更早消息里派遣卡的出口,改动作为持久帧推给 em 的对端。没接
+// SubagentCardPort 或转录出口时交回 nil。
+func (h *RuntimeHandlers) cardsFor(em *sessionEmitter) *finishedCards {
+	if h.deps.SubagentCards == nil || h.deps.Transcript == nil {
+		return nil
+	}
+	return &finishedCards{
+		finder: h.deps.SubagentCards, port: h.deps.Transcript, conversationID: em.conversationID,
+		publish: func(frame wire.EventFrame) { em.emit(wire.NotifyEvent, &frame) },
+	}
+}
+
 // finishBackgroundTask 把触发这一轮自主续轮的那个后台任务的终态翻到它的派遣卡上。
 // task 为 nil / 不带 tool call(这一轮不是后台任务完成触发的)时什么都不做。空 status
 // 读作 completed,与 claudecode.CompletedBackgroundTask 的约定、桌面端 emitStarted 同一默认。
 //
 // 不取 t.mu:卡住在更早那条消息里,不碰这一轮的累积状态。
 func (t *turnTranscript) finishBackgroundTask(ctx context.Context, task *agentruntime.CompletedBackgroundTask) {
-	if t == nil || t.cards == nil || task == nil || task.ToolCallID == "" {
+	if t == nil || t.cards == nil {
+		return
+	}
+	t.cards.finishBackgroundTask(ctx, task)
+}
+
+// finishBackgroundTask 见 turnTranscript.finishBackgroundTask;不依附任何一轮,agentred 收尾时
+// 拒开的自主续轮也用它写下触发那一轮的完成通知。
+func (c *finishedCards) finishBackgroundTask(ctx context.Context, task *agentruntime.CompletedBackgroundTask) {
+	if task == nil || task.ToolCallID == "" {
 		return
 	}
 	status := task.Status
 	if status == "" {
 		status = "completed"
 	}
-	if err := t.cards.FlipSubagentStatus(ctx, task.ToolCallID, task.TaskID, status, task.Summary); err != nil {
+	if err := c.FlipSubagentStatus(ctx, task.ToolCallID, task.TaskID, status, task.Summary); err != nil {
 		logger.Ctx(ctx).Warn("handlers.turnTranscript.finishBackgroundTask: flip failed",
-			zap.String("conversationId", t.conversationID),
+			zap.String("conversationId", c.conversationID),
 			zap.String("toolUseId", task.ToolCallID),
 			zap.String("taskId", task.TaskID),
 			zap.Error(err))

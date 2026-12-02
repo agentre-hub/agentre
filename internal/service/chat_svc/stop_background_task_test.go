@@ -246,6 +246,8 @@ func TestStopBackgroundTask_GivenNoViewer_ThenTheCanceledCardTakesANewDurableSeq
 		m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(stoppedCardMessage("running"), nil)
 		m.message.EXPECT().FlipSubagentStatus(m.ctx, int64(42), "tu1", "", "canceled", "").Return("tu1", nil)
 		m.message.EXPECT().Find(m.ctx, int64(92)).Return(stoppedCardMessage("canceled"), nil)
+		// 这条消息之前发布过(台账里有它的号)。
+		m.frameSeq.EXPECT().Load(gomock.Any(), int64(42)).Return(map[transcript_repo.FrameKey]int64{{MessageID: 92}: 6}, nil)
 		m.frameSeq.EXPECT().Allocate(gomock.Any(), int64(42), []transcript_repo.FrameKey{{MessageID: 92, BlockIdx: 2}}).
 			Return([]int64{7}, nil)
 

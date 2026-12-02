@@ -135,3 +135,31 @@ func TestTerminate_GivenNotificationBeforeExit_WhenClosing_ThenConsumerStillGets
 func TestNew_DefaultKillGraceIsFiveSeconds(t *testing.T) {
 	assert.Equal(t, 5*time.Second, New().killGrace)
 }
+
+// 点「停止」的中断指令照旧:发 turn/interrupt 后等 Codex 收尾这一轮最多 10 秒;之后要结束
+// 进程时才按平时关闭的规则,SIGTERM 后最多 5 秒强杀。
+func TestNewStream_DefaultInterruptWaitStaysTenSecondsWhileTerminateIsFive(t *testing.T) {
+	s := New().newStream(nil, "thread", "turn", "")
+	assert.Equal(t, 10*time.Second, s.interruptGrace())
+	assert.Equal(t, 5*time.Second, s.terminateGrace())
+}
+
+// Given 一轮还在跑, When app-server 被结束(退出应用、关会话)、没等到 turn/completed 就退出,
+// Then 这一轮以错误收场,不被当成正常完成 —— 退出应用时会话据此仍按既有规则显示为出错。
+func TestDrain_GivenActiveTurn_WhenProcessTerminatedBeforeCompletion_ThenTurnFails(t *testing.T) {
+	app := startShellApp(t, `while :; do sleep 1; done`)
+	s := newStream(app, time.Second, "thread", "turn", "")
+	s.closeAppOnDrain = false
+	go s.drain(context.Background())
+
+	require.NoError(t, app.terminate(context.Background(), 5*time.Second))
+
+	var errs []error
+	for s.Next() {
+		if ev := s.Event(); ev.Kind == EventError {
+			errs = append(errs, ev.Err)
+		}
+	}
+	assert.NotEmpty(t, errs, "a turn cut off by the process exit is not a completed turn")
+	assert.Equal(t, TurnStateFailed, s.State())
+}

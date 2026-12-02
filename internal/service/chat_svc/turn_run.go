@@ -478,7 +478,7 @@ func (t *turnRun) finalize(ctx context.Context) {
 	// AgentSpawnCard 永远 spin。
 	_, aborted := t.svc.aborted.LoadAndDelete(t.sess.ID)
 	if aborted {
-		handlers.SettleInterruptedTurnCards(t.acc, finalBlocks, t.processID() != 0)
+		handlers.SettleInterruptedTurnCards(t.acc, finalBlocks)
 	}
 	// 未答的 AskUserQuestion 在 turn 结束后会变死卡(runner 已 Close，再提交走
 	// ErrNoActiveTurn / 无 waiter 必然失败)。与 SettleInterruptedTurnCards /
@@ -669,16 +669,9 @@ func (t *turnRun) finalize(ctx context.Context) {
 		}
 		t.svc.publishPeerTurnEnded(t.sess.ID, t.assistantMsg, peerStopErr)
 	}
-	// 停止或出错收场时,跑这一轮的进程报了身份:它起的后台任务仍记在它名下(进程还在就还在
-	// 跑,退出时由退出收尾清走),与正常收尾一样;别的进程名下的不动。runner 不报进程时(远端
-	// 等)没有退出收尾可等,集合里不知道归谁的那些就在这里清走。
-	if (aborted || stopErr != nil) && t.processID() == 0 {
-		if t.svc.clearProcessBgRunning(t.sess.ID, 0) {
-			t.svc.emitBgRunningStatus(finalCtx, t.sess, t.stream)
-		}
-	} else {
-		t.svc.reconcileBgRunningOnFinalize(finalCtx, t.sess, finalBlocks, t.stream, t.processID())
-	}
+	// 停止或出错收场与正常收尾一样:这一轮起的后台任务仍在运行(中断一轮不等于进程退出),记进
+	// 跑它的进程名下,进程退出时由退出收尾清走;别的进程名下的不动。
+	t.svc.reconcileBgRunningOnFinalize(finalCtx, t.sess, finalBlocks, t.stream, t.processID())
 	// 诊断: 落库的最终(或自动接续中间态)agent_status。下面那段只在 error/waiting 时
 	// emit+log;这一条覆盖所有终态(含 pending>0 自动接续仍 running 的中间态),排查
 	// 「状态停在 running / 被过期快照盖回 idle」时才对得上时间线。

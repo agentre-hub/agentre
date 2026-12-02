@@ -112,3 +112,73 @@ func TestRuntime_Fanout_GivenTurnInterruptedByShutdown_ThenNoSignalNameIsReporte
 	assert.Zero(t, countStep(sess.steps(), "fail:"+convID(74)))
 	assert.Zero(t, countStep(sess.steps(), "finish:"+convID(74)))
 }
+
+// Given agentred 已开始收尾, When agent 自己起了一轮自主续轮, Then 这一轮不开:不向对端发开轮帧、
+// 会话行不翻 running,事件流照样被抽干(别让 CLI 的读循环卡住)。
+func TestRuntime_AutonomousTurn_GivenShuttingDown_ThenItIsNotOpened(t *testing.T) {
+	turns := newScriptedTurns(1)
+	rt := &fullRT{runFn: turns.run}
+	out := autonomousSource(rt)
+	defer close(out)
+	ctx, notif, sess, h := setupRuntimeTestWithSessions(t, rt)
+	_, err := h.Run(ctx, claudeRunRequest(t, convID(75)))
+	require.NoError(t, err)
+	close(turns.turns[0].events)
+	notif.waitFramesUntil(t, func(frames []notifyFrame) bool {
+		return frameIndex(frames, isMethod(wire.NotifyRunResultDone)) >= 0
+	}, func() string { return "the user turn to end" })
+	runningBefore := countStep(sess.steps(), "running:"+convID(75))
+
+	beginShutdownForTest(t)
+	evs := make(chan agentruntime.Event)
+	out <- agentruntime.AutonomousTurn{Events: evs, Result: &agentruntime.RunResult{}, Trigger: "background_task"}
+	select {
+	case evs <- agentruntime.TextDelta{Text: "after shutdown"}:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the refused turn's events were never drained")
+	}
+	close(evs)
+
+	notif.mu.Lock()
+	frames := append([]notifyFrame(nil), notif.frames...)
+	notif.mu.Unlock()
+	assert.Negative(t, frameIndex(frames, isMethod(wire.NotifyAutonomousTurnStarted)), "no autonomous turn is opened")
+	assert.Equal(t, runningBefore, countStep(sess.steps(), "running:"+convID(75)), "the row is not flipped to running")
+}
+
+// Given 一轮自主续轮跑着, When agentred 收尾把它打断(以 signal: terminated 收场), Then 与用户轮同一条
+// 规则:不向对端发带信号名的终态帧,会话行不落 failed / idle(留给下次启动标 interrupted)。
+func TestRuntime_AutonomousTurn_GivenInterruptedByShutdown_ThenNoSignalNameIsReportedAndRowStaysRunning(t *testing.T) {
+	turns := newScriptedTurns(1)
+	rt := &fullRT{runFn: turns.run}
+	out := autonomousSource(rt)
+	defer close(out)
+	ctx, notif, sess, h := setupRuntimeTestWithSessions(t, rt)
+	_, err := h.Run(ctx, claudeRunRequest(t, convID(76)))
+	require.NoError(t, err)
+	close(turns.turns[0].events)
+	notif.waitFramesUntil(t, func(frames []notifyFrame) bool {
+		return frameIndex(frames, isMethod(wire.NotifyRunResultDone)) >= 0
+	}, func() string { return "the user turn to end" })
+	settledBefore := countStep(sess.steps(), "finish:"+convID(76)) + countStep(sess.steps(), "fail:"+convID(76))
+
+	evs := make(chan agentruntime.Event)
+	result := &agentruntime.RunResult{}
+	out <- agentruntime.AutonomousTurn{Events: evs, Result: result, Trigger: "background_task"}
+	notif.waitFramesUntil(t, func(frames []notifyFrame) bool {
+		return frameIndex(frames, isMethod(wire.NotifyAutonomousTurnStarted)) >= 0
+	}, func() string { return "the autonomous turn to open" })
+	beginShutdownForTest(t)
+	result.StopErr = errors.New("signal: terminated")
+	close(evs)
+
+	// The negative claim needs the forwarder to have had time to end; the interrupted
+	// turn deliberately emits nothing.
+	time.Sleep(300 * time.Millisecond)
+
+	notif.mu.Lock()
+	frames := append([]notifyFrame(nil), notif.frames...)
+	notif.mu.Unlock()
+	assert.Negative(t, frameIndex(frames, isMethod(wire.NotifyAutonomousTurnDone)), "an interrupted autonomous turn sends no terminal frame")
+	assert.Equal(t, settledBefore, countStep(sess.steps(), "finish:"+convID(76))+countStep(sess.steps(), "fail:"+convID(76)))
+}

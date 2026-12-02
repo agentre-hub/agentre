@@ -20,25 +20,18 @@ import (
 //
 //   - 前台任务随这一轮结束:改为已停止(canceled),连同没有结果的运行。
 //   - agrctl 卡按它现有的规则,同样改为已停止。
-//   - 后台任务不随这一轮结束。跑这一轮的进程报了身份时(processReported)不动:中断一轮
-//     进程未必退出,进程还在就还在跑;进程真的退出时,宿主按归属收尾它仍拥有的卡。不知道是
-//     哪个进程时,只能当场按「进程已不在」收尾(SettleUnfinishedSubagent):命令结果未知,
-//     子代理已停止。
+//   - 后台任务不随这一轮结束,不动:中断一轮不等于进程退出,进程还在就还在跑;进程真的退出时
+//     宿主按归属收尾它仍拥有的卡,不知道是哪个进程的留到下次启动处理。
 //
 // 正常收尾请用 MarkRunningForegroundSubagentsCancelled。
-func SettleInterruptedTurnCards(acc *turn.Accumulator, finalBlocks []cagoblocks.ContentBlock, processReported bool) {
+func SettleInterruptedTurnCards(acc *turn.Accumulator, finalBlocks []cagoblocks.ContentBlock) {
 	for _, b := range finalBlocks {
 		sb, ok := b.(*blocks.SubagentStateBlock)
 		if !ok {
 			continue
 		}
-		switch {
-		case sb.Origin == agentruntime.SubagentOriginAgrctl || !isBackgroundSubagent(acc, sb):
+		if sb.Origin == agentruntime.SubagentOriginAgrctl || !isBackgroundSubagent(acc, sb) {
 			markSubagentCancelled(sb)
-		case processReported:
-			// 进程还在就还在跑;它退出时由宿主按归属收尾。
-		default:
-			SettleUnfinishedSubagent(sb)
 		}
 	}
 }
@@ -325,14 +318,19 @@ func (SubagentProgressHandler) Apply(ctx context.Context, ev agentruntime.Event,
 		return nil
 	}
 	owner := r.ToolCallID
+	info := r.Info
+	backfilled := ""
 	// task_progress 帧不带 task_type,无法自己判前台/后台;靠 Mutate 是否命中既有
 	// overlay 来判定 —— 前台 bash 在 Started 已被跳过,这里命中不到 → 不 emit 孤儿事件。
 	hit := turn.Mutate[blocks.SubagentStateBlock](acc, "subagent_state:"+r.ToolCallID, func(b *blocks.SubagentStateBlock) {
 		owner = b.ParentToolCallID
 		// 进度不是重新叫起:已有结果的卡只收明确的结果,迟到的运行中 / 等待中快照不让它
-		// 变回运行中(连同各运行的状态)。重新叫起走 SubagentStarted。
+		// 变回运行中(连同各运行的状态),也不让打开着的界面把它显示成运行中。重新叫起走
+		// SubagentStarted。
 		if !isTerminalSubagentStatus(b.Status) || isTerminalSubagentStatus(r.Info.Status) {
 			mergeNormalizedSnapshot(b, r.Info)
+		} else {
+			info.Status, info.Runs = b.Status, nil
 		}
 		// R4/R10:TotalTokens/ToolUses/DurationMs 三者来自同一个 CLI usage 对象
 		// (taskUsage,值类型无存在性区分)。task_progress 帧偶尔缺 usage,解码成
@@ -347,6 +345,7 @@ func (SubagentProgressHandler) Apply(ctx context.Context, ev agentruntime.Event,
 		}
 		if b.TaskID == "" && r.Info.TaskID != "" {
 			b.TaskID = r.Info.TaskID // task_started 缺 task_id 时由 task_progress 回填
+			backfilled = r.Info.TaskID
 		}
 		if r.Info.DurationMs != 0 {
 			b.DurationMs = r.Info.DurationMs
@@ -355,11 +354,18 @@ func (SubagentProgressHandler) Apply(ctx context.Context, ev agentruntime.Event,
 	if !hit {
 		return nil
 	}
+	if backfilled != "" {
+		// 开始帧缺 task_id 时任务是按 tool call 认领的;卡从此带着 task_id,进程退出与点停止都按
+		// 它取键,所以开始它的这个进程在 task_id 下同样认领(更新的进程已认领时不动)。
+		if _, err := claimTask(tc, backfilled, "", func() error { return nil }); err != nil {
+			return err
+		}
+	}
 	if emit != nil {
 		emit.Emit(ctx, streamOf(tc), map[string]any{
 			"kind":      "subagent_progress",
 			"toolUseId": owner,
-			"info":      r.Info,
+			"info":      info,
 		})
 	}
 	return nil

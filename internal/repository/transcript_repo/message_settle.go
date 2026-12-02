@@ -22,8 +22,8 @@ import (
 var unfinishedCardStatuses = []string{"running", "waiting", "stopped"}
 
 func (r *messageRepo) ListUnfinishedNativeCards(ctx context.Context, createdBefore time.Time) ([]UnfinishedCard, error) {
-	// 与 ListOpenAgrctlCards 同一形态:判据都在 SQL 里收窄,压缩过的块(codec≠0)SQL 判不了,
-	// 放行到 Go 里解码再判。
+	// 与 ListOpenAgrctlCards 同一形态:判据都在 SQL 里收窄,压缩过的块(codec≠0)与正文不是合法
+	// JSON 的块 SQL 判不了,放行到 Go 里解码再判。
 	return scanUnfinishedNativeCards(ctx, func(q *gorm.DB) *gorm.DB {
 		return q.Joins("JOIN `chat_sessions` ON `chat_sessions`.`id` = `chat_messages`.`session_id`").
 			Where("`chat_sessions`.`status` = ? AND (`chat_sessions`.`exec_device_id` <= ? OR `chat_sessions`.`exec_device_fingerprint` = ?)",
@@ -48,10 +48,12 @@ func scanUnfinishedNativeCards(ctx context.Context, scope func(*gorm.DB) *gorm.D
 		Joins("JOIN `chat_messages` ON `chat_messages`.`id` = `chat_message_blocks`.`message_id`").
 		Where("`chat_message_blocks`.`type` = ? AND `chat_message_blocks`.`tool_call_id` <> ''",
 			transcript_entity.BlockTypeSubagentState)
+	// 正文不是合法 JSON 的块 json_extract 会让整条查询报错:先用 json_valid 把它放行到 Go 里,
+	// 由下面按单张坏卡跳过(CASE 保证坏块不进 json_extract)。
 	err := scope(q).
-		Where("(`chat_message_blocks`.`codec` <> ? OR ("+
+		Where("(`chat_message_blocks`.`codec` <> ? OR CASE WHEN json_valid(CAST(`chat_message_blocks`.`data` AS TEXT)) THEN ("+
 			"json_extract(CAST(`chat_message_blocks`.`data` AS TEXT), '$.status') IN ? AND "+
-			"COALESCE(json_extract(CAST(`chat_message_blocks`.`data` AS TEXT), '$.origin'), '') <> ?))",
+			"COALESCE(json_extract(CAST(`chat_message_blocks`.`data` AS TEXT), '$.origin'), '') <> ?) ELSE 1 END)",
 			transcript_entity.BlockCodecRaw, unfinishedCardStatuses, agentruntime.SubagentOriginAgrctl).
 		Order("`chat_messages`.`session_id`, `chat_message_blocks`.`message_id`, `chat_message_blocks`.`idx`").
 		Scan(&rows).Error

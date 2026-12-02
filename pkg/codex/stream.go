@@ -33,11 +33,9 @@ func (s *Stream) drain(ctx context.Context) {
 		select {
 		case in, ok := <-s.app.Incoming():
 			if !ok {
-				if err := s.app.Err(); err != nil {
-					s.failProcess(err)
-				} else if !s.app.isStopping() {
-					s.failProcess(ErrProcessDead)
-				}
+				// 进程没等到这一轮的终态通知就没了:不管是崩溃还是被我们结束(退出应用、关会话),
+				// 这一轮都没有完成,不能当成正常结束。已到终态的一轮 failProcess 不再改写。
+				s.failProcess(s.app.Err())
 				return
 			}
 			done := s.handleInbound(ctx, in, preSeen)
@@ -54,7 +52,7 @@ func (s *Stream) drain(ctx context.Context) {
 				s.emitError(fmt.Errorf("codex: interrupt after context cancellation: %w", err), nil)
 				s.markReusable(false)
 				_, _ = s.transitionTerminal(TurnStateFailed)
-				_ = s.app.terminate(context.Background(), s.interruptGrace())
+				_ = s.app.terminate(context.Background(), s.terminateGrace())
 				return
 			}
 			if errors.Is(err, ErrNoActiveTurn) {
@@ -72,7 +70,7 @@ func (s *Stream) drain(ctx context.Context) {
 			s.emitError(errors.New("codex: interrupted turn did not reach a terminal notification before grace expired"), nil)
 			s.markReusable(false)
 			_, _ = s.transitionTerminal(TurnStateFailed)
-			_ = s.app.terminate(context.Background(), s.interruptGrace())
+			_ = s.app.terminate(context.Background(), s.terminateGrace())
 			return
 		}
 	}
@@ -551,7 +549,16 @@ func (s *Stream) transition(next TurnState) (bool, error) {
 	return s.state.Transition(next)
 }
 
+// interruptGrace 是中断之后等这一轮收尾的时限。
 func (s *Stream) interruptGrace() time.Duration {
+	if s.interruptWait > 0 {
+		return s.interruptWait
+	}
+	return s.terminateGrace()
+}
+
+// terminateGrace 是等不到收尾、要结束进程时 SIGTERM 之后等它退出的时限。
+func (s *Stream) terminateGrace() time.Duration {
 	if s.killGrace > 0 {
 		return s.killGrace
 	}

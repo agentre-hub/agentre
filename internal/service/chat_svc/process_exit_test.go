@@ -233,6 +233,26 @@ func TestTurnRunFinalize_GivenAStoppedTurnWhoseProcessKeepsRunning_ThenBackgroun
 	assert.True(t, claimedByProcessBg(tr.svc, tr.sess.ID, "bash-bg", exitingProcess))
 }
 
+// Given 一轮被用户停止,runner 不报进程身份(远端等), When 这一轮收尾, Then 后台命令同样不随这一轮
+// 收尾,仍记在后台运行集合里 —— 卡还在运行中,标记不能先清掉;别的进程名下的也不动。
+func TestTurnRunFinalize_GivenAStoppedTurnOfAnUnknownProcess_ThenBackgroundTasksStayRunning(t *testing.T) {
+	rig := newTurnEndRig(t)
+	tr := rig.tr
+	tr.acc.AddToolUse(&cagoblocks.ToolUseBlock{ID: "bash-bg", Name: "Bash", Input: map[string]any{"command": "sleep 600", "run_in_background": true}}, "tool_use:bash-bg")
+	bash := &blocks.SubagentStateBlock{ParentToolCallID: "bash-bg", TaskID: "t-bash", Kind: agentruntime.SubagentKindLocalBash, Status: "running"}
+	tr.acc.AddBlock(bash, "subagent_state:bash-bg")
+	tr.result = &agentruntime.RunResult{}
+	tr.svc.addProcessBgRunning(tr.sess.ID, newerProcess, "tu-other")
+	tr.svc.aborted.Store(tr.sess.ID, struct{}{})
+
+	ctx, cancel := context.WithCancel(rig.ctx)
+	cancel()
+	tr.finalize(ctx)
+
+	assert.Equal(t, "running", bash.Status, "an interrupted turn does not mean the process is gone")
+	assert.Equal(t, []string{"bash-bg", "tu-other"}, bgRunningIDs(tr.svc, tr.sess.ID))
+}
+
 // claimedByProcessBg 报告后台运行集合里 id 是否记在 pid 名下。
 func claimedByProcessBg(s *chatSvc, sessionID int64, id string, pid agentruntime.ProcessID) bool {
 	set := s.bgSet(sessionID)

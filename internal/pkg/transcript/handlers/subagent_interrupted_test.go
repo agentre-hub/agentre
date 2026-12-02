@@ -12,8 +12,8 @@ import (
 )
 
 // 规格 2026-12-01 问题 8 / 决策 6:一轮被用户停止或被截断时,本轮的前台任务随这一轮结束(已停止);
-// 后台任务不随这一轮结束 —— 跑它的进程报了身份时,进程还在就还在跑,进程退出时由宿主按归属收尾;
-// 不知道是哪个进程时只能当场按「进程已不在」收尾:命令结果未知,子代理已停止。
+// 后台任务不随这一轮结束 —— 中断一轮不等于进程退出:进程还在就还在跑,进程退出时由宿主按归属
+// 收尾;不知道是哪个进程时同样不改,留到下次启动处理。
 func TestSettleInterruptedTurnCards(t *testing.T) {
 	newTurn := func() (*turn.Accumulator, map[string]*blocks.SubagentStateBlock, []cagoblocks.ContentBlock) {
 		acc := turn.New()
@@ -38,45 +38,24 @@ func TestSettleInterruptedTurnCards(t *testing.T) {
 		return acc, cards, final
 	}
 
-	Convey("Given a stopped turn whose agent process reported its identity", t, func() {
+	Convey("Given a stopped or truncated turn", t, func() {
 		acc, cards, final := newTurn()
 
-		SettleInterruptedTurnCards(acc, final, true)
+		SettleInterruptedTurnCards(acc, final)
 
 		Convey("Then the foreground subagent is canceled with its unfinished runs", func() {
 			So(cards["agent-fg"].Status, ShouldEqual, "canceled")
 			So(cards["agent-fg"].Runs[0].Status, ShouldEqual, "canceled")
 		})
 
-		Convey("Then background tasks keep running: the process may still run them, and its exit handling settles them otherwise", func() {
+		Convey("Then background tasks are left alone: an interrupted turn does not mean the process is gone", func() {
 			So(cards["agent-bg"].Status, ShouldEqual, "running")
 			So(cards["agent-bg"].Runs[0].Status, ShouldEqual, "running")
+			So(cards["agent-bg"].Runs[1].Status, ShouldEqual, "completed")
 			So(cards["bash-bg"].Status, ShouldEqual, "running")
 		})
 
 		Convey("Then an agrctl card keeps its existing rule (canceled) and a finished card is untouched", func() {
-			So(cards["agrctl"].Status, ShouldEqual, "canceled")
-			So(cards["done"].Status, ShouldEqual, "completed")
-		})
-	})
-
-	Convey("Given a stopped turn whose process identity is unknown", t, func() {
-		acc, cards, final := newTurn()
-
-		SettleInterruptedTurnCards(acc, final, false)
-
-		Convey("Then a background command's result is unknown, not canceled", func() {
-			So(cards["bash-bg"].Status, ShouldEqual, "unknown")
-		})
-
-		Convey("Then a background subagent is canceled and only its unfinished runs follow", func() {
-			So(cards["agent-bg"].Status, ShouldEqual, "canceled")
-			So(cards["agent-bg"].Runs[0].Status, ShouldEqual, "canceled")
-			So(cards["agent-bg"].Runs[1].Status, ShouldEqual, "completed")
-		})
-
-		Convey("Then foreground, agrctl and finished cards follow the same rules as before", func() {
-			So(cards["agent-fg"].Status, ShouldEqual, "canceled")
 			So(cards["agrctl"].Status, ShouldEqual, "canceled")
 			So(cards["done"].Status, ShouldEqual, "completed")
 		})

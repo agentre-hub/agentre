@@ -24,6 +24,7 @@ import { statusConfig, type AgentStatus } from "../../agent-status";
 import { summarizeRawTool } from "./summary";
 import { useCollapsible } from "../../../hooks/use-collapsible";
 import { useTranscriptBooleanState } from "../../transcript-ui-state";
+import { isBackgroundRunningBlock } from "../../transcript-rows";
 import { useUiTranslation } from "../../../i18n";
 import { StatusMark } from "../../../ui/status-mark";
 
@@ -53,16 +54,12 @@ export const RawToolCard: React.FC<CanonicalCardProps> = ({
 
   const toolName = toolBlock.toolName ?? "tool";
   const input = toolBlock.toolInput as Record<string, unknown> | undefined;
-  const isBackground = input?.run_in_background === true;
   const bgSubagent = (toolBlock as TranscriptBlock).subagent;
   // The 「后台运行」 pill is a "running in background right now" indicator. A
   // run_in_background Bash gets its tool_result (launch ACK) immediately, so we
-  // can't key off hasResult — drive it off the background subagent's status.
-  const bgRunning =
-    isBackground &&
-    bgSubagent?.status !== "completed" &&
-    bgSubagent?.status !== "failed" &&
-    bgSubagent?.status !== "canceled";
+  // can't key off hasResult — drive it off the background subagent's status,
+  // with the same rule as the activity group's background count.
+  const bgRunning = isBackgroundRunningBlock(toolBlock as TranscriptBlock);
   const bgTaskId = bgSubagent?.taskId ?? undefined;
   const isShellShape = typeof input?.command === "string";
   const toolLabel = isShellShape ? "Bash" : toolName;

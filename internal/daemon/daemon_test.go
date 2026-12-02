@@ -3757,6 +3757,31 @@ func TestDaemon_GivenAnUndecodableCard_WhenStarting_ThenItIsSkippedAndTheRestSet
 	assert.Equal(t, "canceled", settleCardStatuses(t, second.db, messageID)["ok"])
 }
 
+// Given 库里有一张未压缩、正文却不是合法 JSON 的卡;When 启动;Then 同样只跳过它,其余的卡照样
+// 收尾,启动不失败 —— 一张坏卡不能让整个清单读不出来。
+func TestDaemon_GivenAMalformedUncompressedCard_WhenStarting_ThenItIsSkippedAndTheRestSettled(t *testing.T) {
+	dir := t.TempDir()
+	first, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	_, messageID := seedSettleCards(t, first.db, "conv-malformed", map[string]*transcriptblocks.SubagentStateBlock{
+		"ok": {ParentToolCallID: "ok", Kind: "local_agent", Status: "running"},
+	}, []string{"ok"})
+	_, badMessageID := seedSettleCards(t, first.db, "conv-malformed", map[string]*transcriptblocks.SubagentStateBlock{
+		"fine": {ParentToolCallID: "fine", Kind: "local_agent", Status: "completed"},
+	}, []string{"fine"})
+	require.NoError(t, first.db.Create(&transcript_entity.MessageBlock{
+		MessageID: badMessageID, Idx: 99, Type: transcript_entity.BlockTypeSubagentState, ToolCallID: "broken",
+		Codec: transcript_entity.BlockCodecRaw, Data: []byte(`{"status":"running"`),
+	}).Error)
+	closeDB(first.db)
+
+	second, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(second.db) })
+
+	assert.Equal(t, "canceled", settleCardStatuses(t, second.db, messageID)["ok"])
+}
+
 // Given 库里读不出卡清单(表结构坏了);When 启动;Then 启动失败 —— 与上一次启动留下的
 // 中断标记同一条纪律,不带着坏库继续跑。
 func TestDaemon_GivenAnUnreadableCardList_WhenStarting_ThenStartupFails(t *testing.T) {
