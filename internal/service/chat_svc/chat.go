@@ -173,6 +173,10 @@ type ChatSvc interface {
 	// CatchUpRemoteDevice 在某台 daemon 每次重新上线时补齐它上面本进程没有轮次在跑的会话
 	// (启动那次没做成的补齐,以及断连期间 agentred 发来的卡片改写)。见 remote_catchup.go。
 	CatchUpRemoteDevice(ctx context.Context, deviceID int64) error
+	// SettleUnfinishedNativeCards 是桌面端启动清理收尾原生任务卡的那一步:本机会话里、建于
+	// cutoff(启动时刻)之前、没有结果或旧状态 stopped 的原生卡,按「任务的最终状态」收尾,
+	// 这次运行里已被进程认领的任务不动。交回改了的张数。见 unfinished_card_settle.go。
+	SettleUnfinishedNativeCards(ctx context.Context, cutoff time.Time) (int, error)
 	// ObserveAILocation 是不随工具事件到达的位置信号的入口(Claude Code init 帧目录、
 	// PostToolUse hook 的 cwd、ExitWorktree 选择删除),与工具事件上的 Cwd 走同一条路:
 	// 更新 AI 当前位置(子代理信号只认领)、认领、按需撤销,变化时推 chat:workroots:<sid>。

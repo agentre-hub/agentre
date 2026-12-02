@@ -87,6 +87,12 @@ type App struct {
 	shutdownCleanup func(context.Context)
 	shutdownOnce    sync.Once
 
+	// primary 在本进程确认是主实例(DomReady)时关闭,原生卡的启动清理等它,见 DomReady。
+	// 懒建:单测里直接构造的零值 App 也得能用。
+	primaryOnce        sync.Once
+	primaryConfirmOnce sync.Once
+	primary            chan struct{}
+
 	// portForwards 是端口转发那些专属监听(每条映射一个 127.0.0.1:<随机端口>)。
 	// 懒装配:零值 App(单测里直接构造的那种)与 NewApp 出来的都得能用。
 	portForwardsMu sync.Mutex
@@ -137,6 +143,31 @@ var resetStaleActiveSessions = bootstrap.ResetStaleActiveSessions
 
 // settleOrphanedAgrctlCards 是启动清理的第二步,见 runStartupRecovery。
 var settleOrphanedAgrctlCards = chat_svc.SettleOrphanedAgrctlCards
+
+// settleUnfinishedNativeCards 是启动清理的第三步(只在主实例上跑),见 runStartupRecovery。
+var settleUnfinishedNativeCards = func(ctx context.Context, cutoff time.Time) (int, error) {
+	svc := chat_svc.Chat()
+	if svc == nil {
+		return 0, nil
+	}
+	return svc.SettleUnfinishedNativeCards(ctx, cutoff)
+}
+
+// DomReady is wired to wails OnDomReady. The page loads only in the primary
+// instance: on Linux Wails launches OnStartup before it takes the single-instance
+// lock, and a second instance exits before loading the page. Reaching DomReady
+// therefore confirms this process is the primary one (dev builds take no lock, so
+// there it means the only one). Wails calls it on the UI thread and again after a
+// page reload, so it only signals, once.
+func (a *App) DomReady(context.Context) {
+	a.primaryConfirmOnce.Do(func() { close(a.primaryConfirmed()) })
+}
+
+// primaryConfirmed 在 DomReady 确认本进程是主实例时关闭。
+func (a *App) primaryConfirmed() chan struct{} {
+	a.primaryOnce.Do(func() { a.primary = make(chan struct{}) })
+	return a.primary
+}
 
 // Startup is wired to wails OnStartup. The context is saved so we can call
 // the runtime methods.
@@ -280,8 +311,8 @@ func (a *App) watchDevicesChanged(sync sync_svc.SyncSvc) {
 	}
 }
 
-// runStartupRecovery 是启动清理的编排:会话重置 → 聊天服务就绪 → 后台收尾孤儿 agrctl 卡。
-// 先记下启动时刻 cutoff,收尾只处理建于它之前的卡。
+// runStartupRecovery 是启动清理的编排:会话重置 → 聊天服务就绪 → 后台收尾孤儿 agrctl 卡,
+// 以及确认主实例之后在后台收尾原生任务卡。先记下启动时刻 cutoff,收尾只处理建于它之前的卡。
 func (a *App) runStartupRecovery(ctx context.Context, registerChat func()) {
 	cutoff := time.Now()
 	a.resetStaleSessionsOnStartup(ctx)
@@ -293,6 +324,19 @@ func (a *App) runStartupRecovery(ctx context.Context, registerChat func()) {
 	go func() {
 		if _, err := settleOrphanedAgrctlCards(ctx, cutoff); err != nil {
 			logger.Ctx(ctx).Warn("app.Startup: settle orphaned agrctl cards", zap.Error(err))
+		}
+	}()
+	// 上一个进程留下的、没有结果的原生任务卡(子代理、命令、旧状态 stopped)同样再没人收尾。
+	// 只在主实例上做:第二个实例的任务归属表是空的,它会把主实例正在跑的卡当成遗留改掉。
+	// 跑在后台,不挡聊天功能;单张卡失败只记日志,下次启动再试。
+	go func() {
+		select {
+		case <-a.primaryConfirmed():
+		case <-ctx.Done():
+			return
+		}
+		if _, err := settleUnfinishedNativeCards(ctx, cutoff); err != nil {
+			logger.Ctx(ctx).Warn("app.Startup: settle unfinished native cards", zap.Error(err))
 		}
 	}()
 }

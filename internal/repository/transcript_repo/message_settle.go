@@ -1,0 +1,127 @@
+package transcript_repo
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"github.com/cago-frame/cago/database/db"
+	"github.com/cago-frame/cago/pkg/consts"
+	"github.com/cago-frame/cago/pkg/logger"
+	"go.uber.org/zap"
+
+	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
+)
+
+// unfinishedCardStatuses 是启动清理要收尾的卡状态:没有结果的 running / waiting,以及旧值
+// stopped(一律改为 canceled,见 handlers.SettleUnfinishedSubagent)。
+var unfinishedCardStatuses = []string{"running", "waiting", "stopped"}
+
+func (r *messageRepo) ListUnfinishedNativeCards(ctx context.Context, createdBefore time.Time) ([]UnfinishedCard, error) {
+	// 与 ListOpenAgrctlCards 同一形态:判据都在 SQL 里收窄,压缩过的块(codec≠0)SQL 判不了,
+	// 放行到 Go 里解码再判。取材行与它同形(定位键 + 块正文)。
+	var rows []openAgrctlCardRow
+	err := db.Ctx(ctx).
+		Model(&transcript_entity.MessageBlock{}).
+		Select("`chat_messages`.`session_id` AS session_id, `chat_message_blocks`.`tool_call_id` AS tool_call_id, "+
+			"`chat_message_blocks`.`codec` AS codec, `chat_message_blocks`.`data` AS data").
+		Joins("JOIN `chat_messages` ON `chat_messages`.`id` = `chat_message_blocks`.`message_id`").
+		Joins("JOIN `chat_sessions` ON `chat_sessions`.`id` = `chat_messages`.`session_id`").
+		Where("`chat_message_blocks`.`type` = ? AND `chat_message_blocks`.`tool_call_id` <> ''",
+			transcript_entity.BlockTypeSubagentState).
+		Where("`chat_sessions`.`status` = ? AND (`chat_sessions`.`exec_device_id` <= ? OR `chat_sessions`.`exec_device_fingerprint` = ?)",
+			consts.ACTIVE, int64(0), "").
+		Where("`chat_messages`.`createtime` < ?", createdBefore.UnixMilli()).
+		Where("(`chat_message_blocks`.`codec` <> ? OR ("+
+			"json_extract(CAST(`chat_message_blocks`.`data` AS TEXT), '$.status') IN ? AND "+
+			"COALESCE(json_extract(CAST(`chat_message_blocks`.`data` AS TEXT), '$.origin'), '') <> ?))",
+			transcript_entity.BlockCodecRaw, unfinishedCardStatuses, agentruntime.SubagentOriginAgrctl).
+		Order("`chat_messages`.`session_id`, `chat_message_blocks`.`message_id`, `chat_message_blocks`.`idx`").
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	var out []UnfinishedCard
+	for _, row := range rows {
+		// 一块解不开只跳过它:这是一次清扫,不能因为一张坏卡让其余的卡永远停在运行中。
+		data, err := transcript_entity.DecodeBlockData(row.Codec, row.Data)
+		var decoded map[string]any
+		if err == nil {
+			decoded, err = decodeBlockObject(data)
+		}
+		if err != nil {
+			logger.Ctx(ctx).Warn("transcript_repo.ListUnfinishedNativeCards: undecodable subagent_state block skipped",
+				zap.Int64("sessionId", row.SessionID),
+				zap.String("toolUseId", row.ToolCallID),
+				zap.Error(err))
+			continue
+		}
+		origin, _ := decoded["origin"].(string)
+		status, _ := decoded["status"].(string)
+		if origin == agentruntime.SubagentOriginAgrctl || !isUnfinishedCardStatus(status) {
+			continue
+		}
+		taskID, _ := decoded["task_id"].(string)
+		out = append(out, UnfinishedCard{SessionID: row.SessionID, ToolCallID: row.ToolCallID, TaskID: taskID})
+	}
+	return out, nil
+}
+
+func isUnfinishedCardStatus(status string) bool {
+	for _, s := range unfinishedCardStatuses {
+		if status == s {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *messageRepo) SettleSubagentState(ctx context.Context, sessionID int64, toolCallID string) (*blocks.SubagentStateBlock, error) {
+	if toolCallID == "" {
+		return nil, nil
+	}
+	var settled *blocks.SubagentStateBlock
+	_, err := r.rewriteSubagentBlock(ctx, sessionID, toolCallID, func(data []byte) ([]byte, bool, error) {
+		rewritten, card, err := settleSubagentInBlockData(data)
+		if err != nil || card == nil {
+			return data, false, err
+		}
+		settled = card
+		return rewritten, true, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return settled, nil
+}
+
+// settleSubagentInBlockData 按 handlers.SettleUnfinishedSubagent 判一个 subagent_state 块,
+// 需要收尾时只把卡与各运行的 status 写回原始 JSON,其余字段(含本版本不认识的)原样保留。
+// 交回改写后的正文与收尾后的卡;不需要改时卡为 nil。
+func settleSubagentInBlockData(data []byte) ([]byte, *blocks.SubagentStateBlock, error) {
+	var sb blocks.SubagentStateBlock
+	if err := json.Unmarshal(data, &sb); err != nil {
+		return data, nil, err
+	}
+	if !handlers.SettleUnfinishedSubagent(&sb) {
+		return data, nil, nil
+	}
+	rewritten, _, err := patchSubagentStateData(data, func(decoded map[string]any) bool {
+		decoded["status"] = sb.Status
+		// typed 的 Runs 与原始数组一一对应(同一份 JSON 解出来的),按下标只写回 status。
+		runs, _ := decoded["runs"].([]any)
+		for i := range runs {
+			if run, ok := runs[i].(map[string]any); ok && i < len(sb.Runs) {
+				run["status"] = sb.Runs[i].Status
+			}
+		}
+		return true
+	})
+	if err != nil {
+		return data, nil, err
+	}
+	return rewritten, &sb, nil
+}

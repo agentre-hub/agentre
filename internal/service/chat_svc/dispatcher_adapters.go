@@ -247,10 +247,16 @@ func (a subagentFlipperAdapter) FlipSubagentStatus(ctx context.Context, toolCall
 // (summary 非空时连同结论)。镜像到**会话级**流:派遣卡随更早那条消息早已落库,不在任何
 // liveBlocks 里,per-turn 流那一路合并必然落空(同 subagentActivityEmitter 的理由)。
 func (s *chatSvc) emitEarlierCardStatus(ctx context.Context, sessionID int64, toolCallID, status, summary string) {
+	s.emitEarlierCardInfo(ctx, sessionID, toolCallID, agentruntime.SubagentInfo{Status: status, Summary: summary})
+}
+
+// emitEarlierCardInfo 同 emitEarlierCardStatus,带一份完整的卡片快照(info 里带 Runs 时界面
+// 整段替换运行列表,省略时保留旧值)。
+func (s *chatSvc) emitEarlierCardInfo(ctx context.Context, sessionID int64, toolCallID string, info agentruntime.SubagentInfo) {
 	(&dispatcherEmitter{svc: s}).Emit(ctx, AutonomousStreamName(sessionID), map[string]any{
 		"kind":      string(StreamSubagentDone),
 		"toolUseId": toolCallID,
-		"info":      agentruntime.SubagentInfo{Status: status, Summary: summary},
+		"info":      info,
 	})
 }
 

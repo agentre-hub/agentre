@@ -1,0 +1,206 @@
+package transcript_repo_test
+
+import (
+	"database/sql/driver"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/cago-frame/cago/pkg/utils/testutils"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
+	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
+)
+
+// 规格 2026-12-01「任务的最终状态」「桌面端启动时」:启动清理只找本机会话里、这次启动前
+// 创建的、没有结果(或旧状态 stopped)的原生卡;改卡时只动状态与消息版本,未知字段原样
+// 保留,压缩过的记录照样能改。
+
+// decodedBlockData 是 sqlmock 参数匹配器:按 codec 解出写回的块正文,再要求它包含全部子串
+// (压缩写回的正文是 deflate,直接比字节查不出内容)。
+type decodedBlockData struct {
+	codec      int
+	substrings []string
+}
+
+func (m decodedBlockData) Match(v driver.Value) bool {
+	raw, ok := v.([]byte)
+	if !ok {
+		return false
+	}
+	data, err := transcript_entity.DecodeBlockData(m.codec, raw)
+	if err != nil {
+		return false
+	}
+	for _, sub := range m.substrings {
+		if !strings.Contains(string(data), sub) {
+			return false
+		}
+	}
+	return true
+}
+
+func expectBlockRewrite(mock sqlmock.Sqlmock, codec int, data driver.Value, messageID int64) {
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE `chat_message_blocks` SET `codec`=\\?,`data`=\\? WHERE message_id = \\? AND idx = \\?").
+		WithArgs(codec, data, messageID, 0).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectVersionBump(mock, messageID)
+	mock.ExpectCommit()
+}
+
+func TestMessageRepo_SettleSubagentState(t *testing.T) {
+	t.Run("Given a running command card with fields this version does not know, When settled, Then only statuses change, unknown fields stay and the message version moves", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		card := `{"parent_tool_call_id":"tu1","task_id":"t1","kind":"local_bash","status":"running",` +
+			`"summary":"still going","total_tokens":12345,"future_field":{"a":1},` +
+			`"runs":[{"id":"r1","index":0,"task":"x","status":"running","future_run_field":"keep"}]}`
+		expectSubagentBlockLookup(mock, 3, "tu1", subagentBlockRows(42, "tu1", card))
+		expectBlockRewrite(mock, transcript_entity.BlockCodecRaw, blockDataContains{substrings: []string{
+			`"status":"unknown"`, `"future_field":{"a":1}`, `"future_run_field":"keep"`,
+			`"summary":"still going"`, `"total_tokens":12345`, `"task_id":"t1"`,
+		}}, 42)
+
+		got, err := transcript_repo.NewMessage().SettleSubagentState(ctx, 3, "tu1")
+		require.NoError(t, err)
+		require.NotNil(t, got)
+		assert.Equal(t, "unknown", got.Status)
+		require.Len(t, got.Runs, 1)
+		assert.Equal(t, "unknown", got.Runs[0].Status)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given a compressed subagent card, When settled, Then it is decoded, canceled and written back compressed", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		card := `{"parent_tool_call_id":"tu2","kind":"local_agent","status":"waiting","pad":"` + strings.Repeat("x", 8192) + `"}`
+		codec, enc := transcript_entity.EncodeBlockData([]byte(card))
+		require.Equal(t, transcript_entity.BlockCodecDeflate, codec)
+		expectSubagentBlockLookup(mock, 3, "tu2", sqlmock.NewRows([]string{"message_id", "idx", "type", "tool_call_id", "codec", "data"}).
+			AddRow(43, 0, "subagent_state", "tu2", codec, enc))
+		expectBlockRewrite(mock, transcript_entity.BlockCodecDeflate, decodedBlockData{codec: codec, substrings: []string{
+			`"status":"canceled"`, `"pad":"xxxx`,
+		}}, 43)
+
+		got, err := transcript_repo.NewMessage().SettleSubagentState(ctx, 3, "tu2")
+		require.NoError(t, err)
+		require.NotNil(t, got)
+		assert.Equal(t, "canceled", got.Status)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given a card that already has a result, When settled, Then nothing is written", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		expectSubagentBlockLookup(mock, 3, "tu1", subagentBlockRows(42, "tu1",
+			`{"parent_tool_call_id":"tu1","kind":"local_bash","status":"completed"}`))
+
+		got, err := transcript_repo.NewMessage().SettleSubagentState(ctx, 3, "tu1")
+		require.NoError(t, err)
+		assert.Nil(t, got)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given no such card, When settled, Then nothing is written", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		expectSubagentBlockLookup(mock, 3, "tu-x", emptyBlockRows())
+
+		got, err := transcript_repo.NewMessage().SettleSubagentState(ctx, 3, "tu-x")
+		require.NoError(t, err)
+		assert.Nil(t, got)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given a block that cannot be decoded, When settled, Then the error comes back and nothing is written", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		expectSubagentBlockLookup(mock, 3, "tu1", sqlmock.NewRows([]string{"message_id", "idx", "type", "tool_call_id", "codec", "data"}).
+			AddRow(42, 0, "subagent_state", "tu1", transcript_entity.BlockCodecDeflate, []byte("not deflate")))
+
+		got, err := transcript_repo.NewMessage().SettleSubagentState(ctx, 3, "tu1")
+		assert.Error(t, err)
+		assert.Nil(t, got)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+}
+
+var settleStartup = time.UnixMilli(1_700_000_000_000)
+
+func unfinishedCardRows() *sqlmock.Rows {
+	return sqlmock.NewRows([]string{"session_id", "tool_call_id", "codec", "data"})
+}
+
+func TestMessageRepo_ListUnfinishedNativeCards_QueriesLocalCardsCreatedBeforeStartup(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+
+	// 本机判据与 ResetActiveSessions 同源;启动时间界限看宿主消息的 createtime(改卡会推
+	// updatetime,不能拿它当界限);状态与来源的 JSON 判据在 SQL 里收窄。
+	mock.ExpectQuery("SELECT .* FROM `chat_message_blocks` JOIN `chat_messages` .* JOIN `chat_sessions` .*"+
+		"`chat_sessions`.`exec_device_id` <= \\? OR `chat_sessions`.`exec_device_fingerprint` = \\?.*"+
+		"`chat_messages`.`createtime` < \\?.*"+
+		"json_extract\\(CAST\\(`chat_message_blocks`.`data` AS TEXT\\), '\\$.status'\\) IN \\(\\?,\\?,\\?\\).*"+
+		"COALESCE\\(json_extract\\(CAST\\(`chat_message_blocks`.`data` AS TEXT\\), '\\$.origin'\\), ''\\) <> \\?").
+		WithArgs("subagent_state", 1, int64(0), "", settleStartup.UnixMilli(), transcript_entity.BlockCodecRaw,
+			"running", "waiting", "stopped", "agrctl").
+		WillReturnRows(unfinishedCardRows().
+			AddRow(7, "tu1", transcript_entity.BlockCodecRaw,
+				[]byte(`{"parent_tool_call_id":"tu1","task_id":"t1","kind":"local_bash","status":"running"}`)).
+			AddRow(8, "tu2", transcript_entity.BlockCodecRaw,
+				[]byte(`{"parent_tool_call_id":"tu2","status":"stopped"}`)))
+
+	got, err := transcript_repo.NewMessage().ListUnfinishedNativeCards(ctx, settleStartup)
+	require.NoError(t, err)
+	assert.Equal(t, []transcript_repo.UnfinishedCard{
+		{SessionID: 7, ToolCallID: "tu1", TaskID: "t1"},
+		{SessionID: 8, ToolCallID: "tu2"},
+	}, got)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestMessageRepo_ListUnfinishedNativeCards_ChecksCompressedBlocksInGo(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+
+	pad := `,"pad":"` + strings.Repeat("x", 8192) + `"}`
+	rows := unfinishedCardRows()
+	for i, raw := range []struct{ id, data string }{
+		{"tu-open", `{"parent_tool_call_id":"tu-open","task_id":"t-open","kind":"local_agent","status":"waiting"` + pad},
+		{"tu-done", `{"parent_tool_call_id":"tu-done","kind":"local_agent","status":"completed"` + pad},
+		{"tu-agrctl", `{"parent_tool_call_id":"tu-agrctl","status":"running","origin":"agrctl"` + pad},
+		{"tu-stopped", `{"parent_tool_call_id":"tu-stopped","kind":"local_bash","status":"stopped"` + pad},
+	} {
+		codec, enc := transcript_entity.EncodeBlockData([]byte(raw.data))
+		require.NotEqual(t, transcript_entity.BlockCodecRaw, codec)
+		rows.AddRow(int64(10+i), raw.id, codec, enc)
+	}
+	mock.ExpectQuery("SELECT .* FROM `chat_message_blocks`").WillReturnRows(rows)
+
+	got, err := transcript_repo.NewMessage().ListUnfinishedNativeCards(ctx, settleStartup)
+	require.NoError(t, err)
+	assert.Equal(t, []transcript_repo.UnfinishedCard{
+		{SessionID: 10, ToolCallID: "tu-open", TaskID: "t-open"},
+		{SessionID: 13, ToolCallID: "tu-stopped"},
+	}, got, "压缩块 SQL 判不了,Go 里解码后只留原生卡里没有结果或旧状态 stopped 的")
+}
+
+func TestMessageRepo_ListUnfinishedNativeCards_SkipsABlockThatCannotBeDecoded(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+
+	// 一块解不开的不能让整次启动清理落空:其余的卡照样交出去,下次启动再试那一块。
+	mock.ExpectQuery("SELECT .* FROM `chat_message_blocks`").WillReturnRows(unfinishedCardRows().
+		AddRow(int64(9), "tu-broken", transcript_entity.BlockCodecDeflate, []byte("not a compressed block")).
+		AddRow(int64(10), "tu-open", transcript_entity.BlockCodecRaw,
+			[]byte(`{"parent_tool_call_id":"tu-open","kind":"local_bash","status":"running"}`)))
+
+	got, err := transcript_repo.NewMessage().ListUnfinishedNativeCards(ctx, settleStartup)
+	require.NoError(t, err)
+	assert.Equal(t, []transcript_repo.UnfinishedCard{{SessionID: 10, ToolCallID: "tu-open"}}, got)
+}
+
+func TestMessageRepo_ListUnfinishedNativeCards_QueryErrorComesBack(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	mock.ExpectQuery("SELECT .* FROM `chat_message_blocks`").WillReturnError(assert.AnError)
+
+	got, err := transcript_repo.NewMessage().ListUnfinishedNativeCards(ctx, settleStartup)
+	assert.ErrorIs(t, err, assert.AnError)
+	assert.Empty(t, got)
+}

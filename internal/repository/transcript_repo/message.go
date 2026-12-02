@@ -164,12 +164,32 @@ type MessageRepo interface {
 	// 块表按 type 点查、JSON 判据在 SQL 里收窄,不读任何消息正文。解不开的块跳过(记 warn),
 	// 不挡住其余的卡。
 	ListOpenAgrctlCards(ctx context.Context) ([]OpenAgrctlCard, error)
+	// ListUnfinishedNativeCards 列出**本机执行**的会话里、宿主消息建于 createdBefore 之前、
+	// 状态为 running / waiting 或旧值 stopped 的原生卡(origin 不是 agrctl)的定位键。桌面
+	// 启动清理用它找上一个进程留下、再没有人会给它写终态的卡。界限看宿主消息的 createtime:
+	// 改卡会推宿主消息的版本(updatetime),那一列说明不了卡是什么时候建的。本机判据与
+	// ListOpenAgrctlCards 相同;压缩过的块在 Go 里解码再判,解不开的块跳过(记 warn)。
+	ListUnfinishedNativeCards(ctx context.Context, createdBefore time.Time) ([]UnfinishedCard, error)
+	// SettleSubagentState 把本会话里 tool_call_id==toolCallID 的那张卡按
+	// handlers.SettleUnfinishedSubagent 收尾(agent 进程已不在、任务没有结果时的终态),在同一把
+	// 会话锁里读-判-写:只改卡与各运行的 status,块里其余字段(含本版本不认识的)原样保留,
+	// 压缩过的块照样解出再按阈值写回;改了才写,并推宿主消息的版本。交回收尾后的卡;找不到卡
+	// 或卡不需要改时 (nil, nil)。
+	SettleSubagentState(ctx context.Context, sessionID int64, toolCallID string) (*blocks.SubagentStateBlock, error)
 }
 
 // MessageVersion 是一条消息的 id 与它当前的版本(chat_messages.updatetime)。
 type MessageVersion struct {
 	ID      int64 `gorm:"column:id"`
 	Version int64 `gorm:"column:updatetime"`
+}
+
+// UnfinishedCard 是一张没有结果的原生卡的定位键(可直接交给 SettleSubagentState),连同它的
+// CLI task_id(可能为空),宿主据此判断这次运行里有没有进程接手过这个任务。
+type UnfinishedCard struct {
+	SessionID  int64
+	ToolCallID string
+	TaskID     string
 }
 
 // OpenAgrctlCard 是一张未收尾 agrctl 卡的定位键,可直接交给 PatchSubagentState。
