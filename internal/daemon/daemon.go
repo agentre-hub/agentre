@@ -1960,12 +1960,15 @@ func (d *Daemon) shutdown(ctx context.Context) {
 // agentStopHardLimit 是它之上的最后一道防线,它卡住时放弃等待,让连接清理照常进行。
 func (d *Daemon) stopAgents(ctx context.Context) {
 	agentruntime.BeginShutdown()
+	// 两个包级接缝都在启动 goroutine 之前读成局部值:硬时限触发后 goroutine 仍可能卡着,
+	// 它不能再碰包级变量(否则与调用方事后还原接缝的写入构成数据竞争)。
+	stop, hardLimit := shutdownAgents, agentStopHardLimit
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		shutdownAgents(ctx)
+		stop(ctx)
 	}()
-	timer := time.NewTimer(agentStopHardLimit)
+	timer := time.NewTimer(hardLimit)
 	defer timer.Stop()
 	select {
 	case <-done:
