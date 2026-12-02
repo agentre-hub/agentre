@@ -572,6 +572,8 @@ type fakeCCHandle struct {
 	interruptErr error
 	// closeCalls 原子计数 Close 调用次数,断言 ErrInterruptPending 不走 Close+evict 兜底。
 	closeCalls int32
+	// terminateCalls 原子计数 Terminate(退出流程的直接收尾)调用次数。
+	terminateCalls int32
 	// pid 是这个替身上报的子进程号(池快照的排查字段)。
 	pid int
 	// exitErr 非 nil 时 ExitErr 返回它 —— 模拟「子进程已经退出」,断言死 handle 被逐出。
@@ -588,6 +590,10 @@ func (f *fakeCCHandle) PID() int { return f.pid }
 func (f *fakeCCHandle) ID() string { return f.id }
 func (f *fakeCCHandle) Close(context.Context) error {
 	atomic.AddInt32(&f.closeCalls, 1)
+	return nil
+}
+func (f *fakeCCHandle) Terminate(context.Context) error {
+	atomic.AddInt32(&f.terminateCalls, 1)
 	return nil
 }
 func (f *fakeCCHandle) Interrupt(context.Context) error {

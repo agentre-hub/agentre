@@ -176,6 +176,44 @@ func TestCloseWithTimeout_GivenCloseReturnsPromptly_WhenEvicted_ThenSessionIsNot
 	assert.False(t, s.WasKilled(), "正常关闭的会话不该被硬杀")
 }
 
+// slowClosingSession 的 Close 像 Claude / ACP 的平时关闭那样要过一阵才收尾:关 stdin 后
+// 等满 3 秒才发 SIGTERM,进程再花一点时间退出。它认领硬杀口,记下有没有被硬杀。
+type slowClosingSession struct {
+	killableSession
+	closeTakes time.Duration
+	closed     chan struct{}
+}
+
+func (s *slowClosingSession) Close(context.Context) error {
+	time.Sleep(s.closeTakes)
+	close(s.closed)
+	return nil
+}
+
+// Given 一个按「关 stdin → 3 秒 → SIGTERM」收尾、3 秒多才退出的会话, When 池用默认宽限期
+// 把它 evict 掉, Then 池不会抢在会话自己的 SIGTERM 时限之前硬杀它。
+//
+// 回归的是 3 秒就硬杀的宽限期:它正好卡在 SIGTERM 发出的那一刻,agent 根本没有机会
+// 收拾自己启动的命令。
+func TestCloseWithTimeout_GivenSessionStillInItsSIGTERMWait_WhenEvictedWithDefaultGrace_ThenItIsNotKilled(t *testing.T) {
+	p := NewCLISessionPool(8)
+	s := &slowClosingSession{
+		killableSession: killableSession{fakeSession: newFakeSession("slow")},
+		closeTakes:      3*time.Second + 300*time.Millisecond,
+		closed:          make(chan struct{}),
+	}
+	p.Put("slow", s)
+
+	p.Remove("slow")
+
+	select {
+	case <-s.closed:
+	case <-time.After(6 * time.Second):
+		t.Fatal("会话没有收尾")
+	}
+	assert.False(t, s.WasKilled(), "会话还在自己的 SIGTERM 时限内,池不该硬杀它")
+}
+
 type killableSession struct {
 	*fakeSession
 	mu     sync.Mutex

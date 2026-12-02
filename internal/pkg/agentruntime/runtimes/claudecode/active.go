@@ -227,9 +227,8 @@ func (a *claudeActive) PID() int {
 	return 0
 }
 
-// Kill 硬杀底层子进程(整组 SIGKILL),是 CLISessionPool 在优雅关闭超出宽限期后的
-// 升级口。Close 走的是「关 stdin 等 CLI 自己退出」,对卡在 MCP 初始化、根本不读
-// stdin 的 CLI 永不返回 —— 那种条目只能靠这一刀收尾。
+// Kill 硬杀底层子进程(整组 SIGKILL),是 CLISessionPool 在关闭仍收不住时的兜底。
+// Close / Terminate 自己会在时限后强杀,这一刀只留给它们之外卡住的情形。
 func (a *claudeActive) Kill(ctx context.Context) error {
 	if a == nil || a.handle == nil {
 		return nil
@@ -237,10 +236,30 @@ func (a *claudeActive) Kill(ctx context.Context) error {
 	return a.handle.Kill(ctx)
 }
 
+// Close 平时关闭:关 stdin → 3 秒 → SIGTERM → 最多 5 秒 → 强杀,再清掉会话级登记。
 func (a *claudeActive) Close(ctx context.Context) error {
 	if a.handle != nil {
 		_ = a.handle.Close(ctx)
 	}
+	a.forget()
+	return nil
+}
+
+// Terminate 是退出流程用的直接收尾:跳过关 stdin 那一步,立刻 SIGTERM,最多 5 秒后强杀,
+// 再清掉会话级登记。与 Close 并发或重复调用时 SIGTERM 只发一次。
+func (a *claudeActive) Terminate(ctx context.Context) error {
+	if a == nil {
+		return nil
+	}
+	if a.handle != nil {
+		_ = a.handle.Terminate(ctx)
+	}
+	a.forget()
+	return nil
+}
+
+// forget 清掉这条会话在 steer / hook 定位 / 审批等待上的登记,关闭路径共用。
+func (a *claudeActive) forget() {
 	if a.steer != nil && a.sessionUUID != "" {
 		a.steer.Forget(a.sessionUUID)
 	}
@@ -253,7 +272,6 @@ func (a *claudeActive) Close(ctx context.Context) error {
 	a.permMu.Lock()
 	a.permWaiters = nil
 	a.permMu.Unlock()
-	return nil
 }
 
 func (a *claudeActive) registerPermWaiter(reqID, toolName string, rawInput json.RawMessage, out chan<- agentruntime.Event) {

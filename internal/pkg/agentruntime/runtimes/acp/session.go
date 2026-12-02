@@ -74,14 +74,21 @@ func (s *agentSession) attachPool(pool *agentruntime.CLISessionPool, key string)
 	s.poolKey = key
 }
 
-// Close 优雅收尾(关 stdin → 等退出),并把挂起的审批全部答成取消应答 ——
-// 被阻塞的 RequestPermission goroutine 必须能返回。
+// Close 平时关闭(关 stdin → 3 秒 → SIGTERM → 最多 5 秒 → 强杀),并把挂起的审批全部
+// 答成取消应答 —— 被阻塞的 RequestPermission goroutine 必须能返回。
 func (s *agentSession) Close(ctx context.Context) error {
 	s.cancelPendingPermissions()
 	return s.tr.Close(ctx)
 }
 
-// Kill 整组 SIGKILL,是池在优雅关闭超时后的升级口。
+// Terminate 是退出流程用的直接收尾:跳过关 stdin 那一步,立刻 SIGTERM,最多 5 秒后强杀。
+// 挂起的审批同样答成取消应答。
+func (s *agentSession) Terminate(ctx context.Context) error {
+	s.cancelPendingPermissions()
+	return s.tr.Terminate(ctx)
+}
+
+// Kill 整组 SIGKILL,是池在关闭仍收不住时的兜底。
 func (s *agentSession) Kill(context.Context) error {
 	return s.tr.Kill()
 }

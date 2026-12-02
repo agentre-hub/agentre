@@ -17,8 +17,8 @@ type ctxCloser interface {
 	Close(context.Context) error
 }
 
-// ctxKiller 是缓存条目可选实现的硬杀口:优雅关闭在宽限期内没收住时,由 closeWithTimeout
-// 升级到它。claudecode / codex 的会话适配器都实现了它(底层是整组 SIGKILL)。
+// ctxKiller 是缓存条目可选实现的硬杀口:Close 过了宽限期还没返回时,由 closeWithTimeout
+// 升级到它。claudecode / ACP 的会话条目实现了它(底层是整组 SIGKILL)。
 type ctxKiller interface {
 	Kill(context.Context) error
 }
@@ -486,15 +486,18 @@ func (p *CLISessionPool) idleLenLocked() int {
 	return n
 }
 
-// defaultCloseGrace 是池默认的优雅关闭宽限期(见 CLISessionPool.closeGrace)。
-const defaultCloseGrace = 3 * time.Second
-
-// closeWithTimeout 关掉一个被 evict 的 session,优雅关闭救不回来时升级到硬杀。
+// defaultCloseGrace 是池默认的宽限期(见 CLISessionPool.closeGrace):Close 过了它还没
+// 返回就升级到硬杀。
 //
-// 优雅关闭对卡死的 CLI 无效:claudecode.Session.Close 是「关 stdin → 等子进程退出」,
-// 而卡在 MCP 初始化里的 CLI 根本不读 stdin,这一步永不返回 —— 不设宽限期的话,
-// goroutine 连同它的整棵子进程树会被永久留下。宽限期一到就调 Kill(整组 SIGKILL):
-// 进程死亡后 Close 那一路自然收尾。
+// 它只是兜底,必须长过条目自己的关闭时限:Claude / ACP 的 Close 是「关 stdin → 3 秒 →
+// SIGTERM → 最多 5 秒 → 强杀」,池若更早下手,agent 就没机会收拾自己启动的命令。
+const defaultCloseGrace = 10 * time.Second
+
+// closeWithTimeout 关掉一个被 evict 的 session,Close 过了宽限期还没返回时升级到硬杀。
+//
+// 条目的 Close 自己会在时限后强杀(见 defaultCloseGrace),这里的硬杀只兜它之外卡住的
+// 情形 —— 不设兜底的话,goroutine 连同它的整棵子进程树会被永久留下。宽限期一到就调
+// Kill(整组 SIGKILL):进程死亡后 Close 那一路自然收尾。
 //
 // 不实现 ctxKiller 的实现体(测试替身、纯内存 Runner)只等 Close 自己返回,不做别的。
 func (p *CLISessionPool) closeWithTimeout(c ctxCloser) {
