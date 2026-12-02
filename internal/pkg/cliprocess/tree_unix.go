@@ -10,6 +10,12 @@ import (
 	"time"
 )
 
+// gracefulSignal 是 TerminateGracefully 发的优雅关闭信号。
+const gracefulSignal = syscall.SIGTERM
+
+// GracefulCloseClosesStdin 表示本平台的优雅关闭要靠先关 stdin(Windows),Unix 直接 SIGTERM。
+const GracefulCloseClosesStdin = false
+
 // errNoTreeTarget 表示某个 pid 并不领着一棵本包可以按组投递信号的进程树。
 var errNoTreeTarget = errors.New("cliprocess: pid does not lead a signalable process tree")
 

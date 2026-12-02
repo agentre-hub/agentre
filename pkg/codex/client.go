@@ -52,7 +52,7 @@ func New(opts ...Option) *Client {
 	c := &Client{
 		binary:    "codex",
 		approval:  ApprovalNever,
-		killGrace: 10 * time.Second,
+		killGrace: 5 * time.Second,
 		runner:    execAppServerRunner{},
 	}
 	for _, o := range opts {

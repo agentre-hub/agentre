@@ -6,12 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
 )
 
 type rpcError struct {
@@ -76,7 +77,12 @@ type appClient struct {
 	doneErr  error
 	stop     chan struct{}
 	stopOnce sync.Once
-	stderr   *lockedBuffer
+	// terminating 在 terminate 开始优雅关闭时置位:消费方据此把随后的 EOF / SIGTERM 退出
+	// 当作有意的关闭;但此时还不丢帧 —— 进程退出前写出的输出要照常送到消费方。
+	terminating atomic.Bool
+	// dispatchDone 在 dispatchIncoming 退出时关闭(测试里手搓的 appClient 可为 nil)。
+	dispatchDone chan struct{}
+	stderr       *lockedBuffer
 	// rawSink 若非 nil,readLoop 每读到一行原始 stdout 就同步回调一次。见 Client.rawSink。
 	rawSink func([]byte)
 }
@@ -87,14 +93,15 @@ func newAppClient(ctx context.Context, runner appServerRunner, opts procOptions,
 		return nil, err
 	}
 	c := &appClient{
-		proc:     proc,
-		pending:  map[string]chan rpcResponse{},
-		incoming: make(chan appInbound),
-		queueSig: make(chan struct{}, 1),
-		done:     make(chan struct{}),
-		stop:     make(chan struct{}),
-		stderr:   &lockedBuffer{},
-		rawSink:  rawSink,
+		proc:         proc,
+		pending:      map[string]chan rpcResponse{},
+		incoming:     make(chan appInbound),
+		queueSig:     make(chan struct{}, 1),
+		done:         make(chan struct{}),
+		stop:         make(chan struct{}),
+		stderr:       &lockedBuffer{},
+		dispatchDone: make(chan struct{}),
+		rawSink:      rawSink,
 	}
 	go func() { _, _ = io.Copy(c.stderr, proc.Stderr()) }()
 	go c.dispatchIncoming()
@@ -214,7 +221,7 @@ scan:
 		readErr = err
 	}
 	waitErr := c.proc.Wait()
-	if readErr == nil && waitErr != nil {
+	if readErr == nil && waitErr != nil && !(c.terminating.Load() && cliprocess.IsSIGTERMExit(waitErr)) {
 		readErr = &ExitError{Err: waitErr, Stderr: c.stderr.String()}
 	}
 	failErr := readErr
@@ -262,7 +269,7 @@ func (c *appClient) routeMessage(msg rpcMessage) bool {
 // response, while the consumer cannot start until that response arrives.
 func (c *appClient) enqueueIncoming(in appInbound) bool {
 	c.queueMu.Lock()
-	if c.queueEnd || c.isStopping() {
+	if c.queueEnd || c.stopClosed() {
 		c.queueMu.Unlock()
 		return false
 	}
@@ -277,6 +284,9 @@ func (c *appClient) enqueueIncoming(in appInbound) bool {
 
 func (c *appClient) dispatchIncoming() {
 	defer close(c.incoming)
+	if c.dispatchDone != nil {
+		defer close(c.dispatchDone)
+	}
 	for {
 		c.queueMu.Lock()
 		if len(c.queue) > 0 {
@@ -340,6 +350,10 @@ func (c *appClient) requestStop() {
 }
 
 func (c *appClient) isStopping() bool {
+	return c.terminating.Load() || c.stopClosed()
+}
+
+func (c *appClient) stopClosed() bool {
 	select {
 	case <-c.stop:
 		return true
@@ -348,6 +362,8 @@ func (c *appClient) isStopping() bool {
 	}
 }
 
+// terminate 结束 app-server 进程:发 SIGTERM(Windows 先关 stdin),最多等 grace,仍没退出
+// 就强杀整棵树。不发 SIGINT。进程退出前写出的帧照常送给消费方,退出后才关停分发。
 func (c *appClient) terminate(ctx context.Context, grace time.Duration) error {
 	if c == nil || c.proc == nil {
 		return nil
@@ -357,30 +373,35 @@ func (c *appClient) terminate(ctx context.Context, grace time.Duration) error {
 		return nil
 	default:
 	}
-	c.requestStop()
-	if wc, ok := c.proc.Stdin().(interface{ Close() error }); ok {
-		_ = wc.Close()
+	c.terminating.Store(true)
+	if cliprocess.GracefulCloseClosesStdin {
+		c.closeStdin()
 	}
-	_ = c.proc.Signal(os.Interrupt)
 	if grace <= 0 {
 		grace = 100 * time.Millisecond
 	}
-	timer := time.NewTimer(grace)
-	defer timer.Stop()
-	select {
-	case <-c.done:
-		return nil
-	case <-ctx.Done():
-		_ = c.proc.Kill()
-		return ctx.Err()
-	case <-timer.C:
-	}
-	_ = c.proc.Kill()
+	cliprocess.TerminateGracefully(ctx, c.proc, c.done, grace)
+	var err error
 	select {
 	case <-c.done:
 	case <-ctx.Done():
-		return ctx.Err()
+		err = ctx.Err()
 	case <-time.After(100 * time.Millisecond):
 	}
-	return nil
+	// 让已入队的帧送到消费方(没有消费方时最多等一小会儿),再关停分发。
+	if c.dispatchDone != nil {
+		select {
+		case <-c.dispatchDone:
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	c.requestStop()
+	c.closeStdin()
+	return err
+}
+
+func (c *appClient) closeStdin() {
+	if wc, ok := c.proc.Stdin().(interface{ Close() error }); ok {
+		_ = wc.Close()
+	}
 }
