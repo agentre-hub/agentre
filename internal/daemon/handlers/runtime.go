@@ -813,6 +813,10 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	if err := ErrInvalidConversationID(request.GetConversationId()); err != nil {
 		return nil, err
 	}
+	// agentred 开始停止后不再开新一轮:这里拒掉,会话行与转录都还没碰。
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return nil, err
+	}
 	// 按请求带的引擎配置建这一轮（加单列的 CLI 路径）。不带引擎配置的请求说不出要跑哪种运行时，
 	// 在边界上拒掉 —— 这是唯一一条路，没有别的字段可退。
 	backend := protowire.RunBackendFromProto(request)
@@ -1365,6 +1369,19 @@ func (h *RuntimeHandlers) settleSession(em *sessionEmitter, frame wire.RunResult
 	h.finishSession(em)
 }
 
+// interruptedByShutdown 认出「因 agentred 停止而被打断」的一轮:收尾已开始、这一轮却以错误
+// 收场(进程收到 SIGTERM / 被强杀,错误文案是 signal: terminated / exit status 143 这类)。
+// 这样的一轮不留错误文案(清空 frame 上的错误,转录据此不写信号名与退出码),
+// 调用方也不再落会话行、不再向对端发终态帧:行保持 running,下次启动由 InterruptAll
+// 标成 interrupted —— 与「进程被系统强杀」同一条恢复路径。
+func interruptedByShutdown(frame *wire.RunResultDoneFrame) bool {
+	if frame.StopErrMsg == "" || agentruntime.AdmitTurn() == nil {
+		return false
+	}
+	frame.StopErrMsg, frame.StopErrCode = "", 0
+	return true
+}
+
 // markAbortedStop 把「被 runtime.abort 打断、却以未分类错误收场」的一轮认作用户停止:
 // 补上 stop sentinel 码,settleSession 与转录据 wire.IsTurnFailure 同一句话落 idle。
 // 没有 abort 请求的错误原样保留,仍是故障。
@@ -1478,9 +1495,10 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 		// 残留插话要在落行**之前**取:取到了,下一轮就已经占住这条会话,行不落回 idle ——
 		// 否则「落回 idle」与「下一轮开起来」之间进来的 runtime.run 会被放行,同一条会话
 		// 上又塞进一轮。
+		interrupted := interruptedByShutdown(&frame)
 		leftover, next := h.replayLeftoverSteers(em, origin, owner.stop, result, frame)
 		liveTurnStops.close(rid, owner.stop)
-		if next == nil {
+		if next == nil && !interrupted {
 			h.settleSession(em, frame)
 		}
 		scribe.finish(em.ctx, frame)
@@ -1495,7 +1513,9 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 		} else {
 			removed = h.unregister(rid, owner)
 		}
-		em.emit(origin.doneMethod(), &frame)
+		if !interrupted {
+			em.emit(origin.doneMethod(), &frame)
+		}
 		h.logFanoutSummary(em, owner, startedAt, removed, count, kindHist, frame)
 		if next != nil {
 			h.runSteerReplay(em, next)
@@ -1530,16 +1550,21 @@ func (h *RuntimeHandlers) settlePiTurn(em *sessionEmitter, owner *runtimeSession
 	if frame.StopErrMsg == "" && !h.piAbortRequested(owner) && h.canReplaySteers(em, owner.origin) {
 		leftover = h.takeLeftoverSteers(em, owner.origin)
 	}
+	interrupted := interruptedByShutdown(&frame)
 	var holder *runtimeSession
 	if len(leftover) == 0 {
-		h.settleSession(em, frame)
+		if !interrupted {
+			h.settleSession(em, frame)
+		}
 	} else {
 		holder = newTurnOwner(owner.backendType, liveTurnStops.open(em.rid))
 		h.handOver(em.rid, owner, holder)
 	}
 	scribe.finish(em.ctx, frame)
 	emitLeftoverConsumed(em, owner.origin, leftover)
-	em.emit(wire.NotifyRunResultDone, &frame)
+	if !interrupted {
+		em.emit(wire.NotifyRunResultDone, &frame)
+	}
 	if cleanupErr := h.finalizePiGeneration(context.Background(), em.rid, owner); cleanupErr != nil {
 		logger.Ctx(em.ctx).Error("handlers.RuntimeHandlers.fanout: generation finalization failed",
 			zap.String("conversationId", em.conversationID),
@@ -1664,7 +1689,8 @@ func (h *RuntimeHandlers) canReplaySteers(em *sessionEmitter, origin *turnOrigin
 // takeLeftoverSteers 取走 backend 里还没送进去的插话,按原顺序交回,每条盖上提交方来源
 // (R17,与实时消费那一路同一张映射表)。
 func (h *RuntimeHandlers) takeLeftoverSteers(em *sessionEmitter, origin *turnOrigin) []agentruntime.ConsumedSteer {
-	if origin == nil {
+	// 收尾开始后不补发:插话留在 backend 里没送出,不能被当成已送达。
+	if origin == nil || agentruntime.AdmitTurn() != nil {
 		return nil
 	}
 	drainer, ok := origin.rt.(agentruntime.SteerDrainer)
@@ -2446,6 +2472,10 @@ func (h *RuntimeHandlers) GetGoal(ctx context.Context, request *agentrewire.Runt
 }
 
 func (h *RuntimeHandlers) SetGoal(ctx context.Context, request *agentrewire.RuntimeGoalRequest) (*agentrewire.RuntimeGoalResponse, error) {
+	// 设置 goal 会让后端自己开轮:收尾开始后与 Run 一样拒绝。
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return nil, err
+	}
 	g, req, release, err := h.resolveGoalController(ctx, request)
 	if err != nil {
 		return nil, err

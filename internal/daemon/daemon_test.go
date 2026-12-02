@@ -43,6 +43,7 @@ import (
 	piagentrt "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/piagent"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
@@ -2666,6 +2667,84 @@ func TestDaemon_GivenPooledCLISessions_WhenShuttingDown_ThenTheyAreReleased(t *t
 	case <-time.After(2 * time.Second):
 		t.Fatal("关机没有释放常驻 CLI 子进程会话:daemon 退出后它们会变成孤儿")
 	}
+}
+
+// ctxRecordingSession 记下 Close 被调用那一刻收到的 ctx 是否已经失效。
+type ctxRecordingSession struct {
+	called chan error
+}
+
+func (s *ctxRecordingSession) Close(ctx context.Context) error {
+	s.called <- ctx.Err()
+	return nil
+}
+
+// Given daemon 停止时传进来的上下文已经用尽(连接清理占光了它的预算), When 关机,
+// Then 结束 agent 仍拿到自己的新预算:收尾 agent 的上下文没有失效。
+func TestDaemon_GivenExhaustedCleanupContext_WhenShuttingDown_ThenAgentsStillGetTheirOwnBudget(t *testing.T) {
+	d, err := New(Options{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(d.db) })
+	session := &ctxRecordingSession{called: make(chan error, 4)}
+	agentruntime.DefaultCLISessionPool().Put("daemon-shutdown-budget-test", session)
+	t.Cleanup(func() { agentruntime.DefaultCLISessionPool().Remove("daemon-shutdown-budget-test") })
+	t.Cleanup(cliprocess.ResetShutdownForTest)
+
+	useRealAgentShutdown(t)
+	spent, cancel := context.WithCancel(context.Background())
+	cancel()
+	d.shutdown(spent)
+
+	select {
+	case ctxErr := <-session.called:
+		require.NoError(t, ctxErr, "agents are closed under their own budget, not the exhausted one")
+	case <-time.After(2 * time.Second):
+		t.Fatal("the pooled session was never closed")
+	}
+}
+
+// Given daemon 关机, When 关机开始, Then 不再开新一轮(AdmitTurn 拒绝),
+// 即使连接清理还在进行。
+func TestDaemon_WhenShuttingDown_ThenNewTurnsAreRefused(t *testing.T) {
+	d, err := New(Options{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(d.db) })
+	t.Cleanup(cliprocess.ResetShutdownForTest)
+	require.NoError(t, agentruntime.AdmitTurn())
+	useRealAgentShutdown(t)
+
+	d.shutdown(context.Background())
+
+	require.ErrorIs(t, agentruntime.AdmitTurn(), agentruntime.ErrShuttingDown)
+}
+
+// Given 结束 agent 的那一步卡住不返回, When 关机, Then 它被自己的硬时限截断,
+// 关机仍然返回(连接清理不会被它拖死)。
+func TestDaemon_GivenAgentStopHangs_WhenShuttingDown_ThenShutdownStillReturnsWithinItsBound(t *testing.T) {
+	d, err := New(Options{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(d.db) })
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	t.Cleanup(cliprocess.ResetShutdownForTest)
+	prevStop, prevLimit := shutdownAgents, agentStopHardLimit
+	t.Cleanup(func() { shutdownAgents, agentStopHardLimit = prevStop, prevLimit })
+	shutdownAgents = func(context.Context) { <-release }
+	agentStopHardLimit = 100 * time.Millisecond
+
+	returned := make(chan struct{})
+	go func() { d.shutdown(context.Background()); close(returned) }()
+
+	select {
+	case <-returned:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a hung agent stop blocked daemon shutdown past its hard limit")
+	}
+}
+
+// Given 结束 agent 的预算是 ShutdownTimeout, When 看硬时限, Then 它在预算之上留了余量。
+func TestDaemon_AgentStopHardLimitExceedsTheSharedBudget(t *testing.T) {
+	require.Greater(t, agentStopHardLimit, agentruntime.ShutdownTimeout)
 }
 
 // Given daemon 装配中继链路,When 读取它配下去的帧上限,Then 与直连那条 WebSocket

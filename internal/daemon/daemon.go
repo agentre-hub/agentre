@@ -230,6 +230,14 @@ type Daemon struct {
 
 const daemonConnectionCleanupTimeout = 3 * time.Second
 
+// shutdownAgents 是 daemon 停止时结束所有 agent 的那一步(见 stopAgents);包级变量只为
+// 让本包的用例能替换它。
+var shutdownAgents = agentruntime.ShutdownAll
+
+// agentStopHardLimit 是 stopAgents 等 shutdownAgents 的硬时限:ShutdownAll 自己按
+// ShutdownTimeout 返回,这里在它之上留一点余量,万一它卡住也不会拖死后面的连接清理。
+var agentStopHardLimit = agentruntime.ShutdownTimeout + 2*time.Second
+
 // cliSessionSweepInterval 是 idle CLI 会话清扫的巡检间隔。
 const cliSessionSweepInterval = time.Minute
 
@@ -1117,9 +1125,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.lanCertFile = lanCertFile
 	d.mu.Unlock()
 	runErr := lan.Run(ctx)
-	cleanupCtx, cancelCleanup := context.WithTimeout(context.Background(), daemonConnectionCleanupTimeout)
-	defer cancelCleanup()
-	d.shutdown(cleanupCtx)
+	d.shutdown(context.Background())
 	return runErr
 }
 
@@ -1929,22 +1935,43 @@ func (d *Daemon) newRuntimeHandlers() *handlers.RuntimeHandlers {
 	})
 }
 
-// shutdown 是关机时的资源收尾:先收每条连接名下的 Pi generation,再释放跨轮常驻的
-// claude / codex 子进程会话。
+// shutdown 是关机时的收尾,分两段,各有各的时限、谁也占不了谁的:
 //
-// 后一半此前是缺的。那些子进程自成进程组,不会被 daemon 退出时的 SIGHUP 连坐 ——
-// 每重启一次 agentred 就在机器上多留一批孤儿 CLI,还各自握着 MCP server 与网关 token。
-// 用 CloseAll 而不是 RemoveAll:关机需要的是「收干净了」的保证,而不是一堆随进程一起
-// 消失的 goroutine;ctx 是它的上界。
+//  1. 结束 agent(stopAgents):先不再开新轮次 / goal / 插话补发 / agent 进程,再让所有
+//     agent 共用 agentruntime.ShutdownTimeout(5 秒)收尾 —— 池里常驻的、按需起的、Pi、
+//     注册了 AllSessionsCloser 的后端一并在内。
+//  2. 清理连接(closeRuntimeConnections):daemonConnectionCleanupTimeout(3 秒)。
+//
+// 从前两段共用一个 3 秒的上下文:连接清理先占掉它,agent 就只剩零头;而且那一版只会
+// 关池,不会终止池外在跑的进程。agent 先于连接:此时连接还在,收尾中的事件仍能送出去,
+// 但被收尾打断的轮次不再报终态(见 handlers 的 interruptedByShutdown)。ctx 只提供上下文
+// 的值,不提供截止时间 —— 调用方传进来的时限已用尽,也不影响两段各自的预算。
 func (d *Daemon) shutdown(ctx context.Context) {
-	if err := d.closeRuntimeConnections(ctx); err != nil {
+	ctx = context.WithoutCancel(ctx)
+	d.stopAgents(ctx)
+	cleanupCtx, cancel := context.WithTimeout(ctx, daemonConnectionCleanupTimeout)
+	defer cancel()
+	if err := d.closeRuntimeConnections(cleanupCtx); err != nil {
 		log.Printf("daemon.shutdown: connection cleanup failed errorType=%T", err)
 	}
-	if err := agentruntime.DefaultCLISessionPool().CloseAll(ctx); err != nil {
-		log.Printf("daemon.shutdown: CLI session release failed errorType=%T", err)
+}
+
+// stopAgents 开始收尾并结束所有 agent。shutdownAgents 自己按 ShutdownTimeout 返回;
+// agentStopHardLimit 是它之上的最后一道防线,它卡住时放弃等待,让连接清理照常进行。
+func (d *Daemon) stopAgents(ctx context.Context) {
+	agentruntime.BeginShutdown()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		shutdownAgents(ctx)
+	}()
+	timer := time.NewTimer(agentStopHardLimit)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		log.Printf("daemon.shutdown: agent stop exceeded its hard limit")
 	}
-	// 池外的后端(pi 每轮一个进程,不进池)由注册表广播收尾。
-	agentruntime.CloseAllSessionsEverywhere(ctx)
 }
 
 func (d *Daemon) closeRuntimeConnections(ctx context.Context) error {
