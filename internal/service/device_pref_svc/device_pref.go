@@ -83,12 +83,13 @@ type AccountDevice struct {
 }
 
 // DeviceSource 是本服务眼中「有哪些设备」的窄端口（ISP）。生产实现读 remote_device_svc 与
-// 账号设备清单，先后不限。
+// 账号设备清单；先读 Account 再读 Paired。
 type DeviceSource interface {
 	Self() (devicefp.Carrier, error)
 	// Account 账号设备清单；未登录或拉不到时 ok=false（只剩本机与已配对的 agentred）。
+	// 读到时同时交给配对来源，随后 Paired 按这份清单判定哪些行已离开账号。
 	Account(ctx context.Context) (devices []AccountDevice, ok bool)
-	// Paired 已配对设备。
+	// Paired 已配对设备；只靠账号存在、已离开账号的配对行不算（与派发方案同一条判据）。
 	Paired(ctx context.Context) ([]PairedDevice, error)
 }
 
@@ -120,6 +121,8 @@ func (remoteDeviceSource) Account(ctx context.Context) ([]AccountDevice, bool) {
 	if err != nil {
 		return nil, false
 	}
+	// 交给配对表那一侧：随后 Paired 的离开账号判据按这份清单，而不是上一份。
+	remote_device_svc.Default().RecordAccountDevices(devices)
 	out := make([]AccountDevice, 0, len(devices))
 	for _, d := range devices {
 		out = append(out, AccountDevice{Fingerprint: d.Fingerprint, Name: d.Name, Kind: d.Kind})
@@ -134,7 +137,7 @@ func (remoteDeviceSource) Paired(ctx context.Context) ([]PairedDevice, error) {
 	}
 	out := make([]PairedDevice, 0, len(rows))
 	for _, r := range rows {
-		if r != nil && r.DaemonFingerprint != "" {
+		if r != nil && r.DaemonFingerprint != "" && !r.LeftAccount {
 			out = append(out, PairedDevice{Fingerprint: r.DaemonFingerprint, Name: r.Name})
 		}
 	}
@@ -193,6 +196,8 @@ func (s *devicePrefSvc) known(ctx context.Context) (self devicefp.Carrier, items
 	if err != nil {
 		return "", nil, err
 	}
+	// 先读账号清单：配对行是否已离开账号按这一次读到的清单判定（见 DeviceSource）。
+	account, accountOK := s.devices.Account(ctx)
 	paired, err := s.devices.Paired(ctx)
 	if err != nil {
 		return "", nil, err
@@ -203,7 +208,7 @@ func (s *devicePrefSvc) known(ctx context.Context) (self devicefp.Carrier, items
 		items = append(items, it)
 	}
 	add(&DeviceItem{Fingerprint: self, IsSelf: true, Kind: KindDesktop, Labels: []string{}})
-	if account, ok := s.devices.Account(ctx); ok {
+	if accountOK {
 		for _, d := range account {
 			kind := accountKind(d.Kind)
 			if d.Fingerprint == "" || kind == "" {
