@@ -138,6 +138,9 @@ func processBoundaryError(operation, command string, err error) error {
 	if errors.Is(err, ErrBinaryNotFound) {
 		return ErrBinaryNotFound
 	}
+	if errors.Is(err, cliprocess.ErrShuttingDown) {
+		return cliprocess.ErrShuttingDown
+	}
 	if errors.Is(err, ErrProcessDead) {
 		return ErrProcessDead
 	}

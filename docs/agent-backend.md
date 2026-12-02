@@ -580,6 +580,15 @@ A CLI backend's close must give the agent a chance to clean up the commands it s
 - `CLISessionPool`'s `closeGracePeriod` is only a backstop past these limits; it must not be shorter than the backend's own close.
 - Windows has no `SIGTERM`: Claude and ACP keep "close stdin → 3 s → force-kill", and `Terminate` closes stdin and waits at most 5 s.
 
+**Ending every agent at once** (`agentruntime.ShutdownAll(ctx)`, for host shutdown): it first calls `BeginShutdown`, after which `agentruntime.AdmitTurn` and every spawn return `ErrShuttingDown`. Then, under one shared `ShutdownTimeout` (5 s) deadline, it simultaneously sends `SIGTERM` to every registered CLI process, `Terminate`s the pooled sessions, and calls every `AllSessionsCloser` (gateway backends such as Hermes only disconnect). It returns as soon as everything has exited; whatever is still running at the deadline is force-killed. With no agents it returns at once.
+
+Shutdown only sees processes that the spawn itself registered, so a backend must spawn through one of these:
+
+- `cliprocess.Start` (Codex, Pi, ACP) or `claudecode`'s `startProcess`. Each takes a `cliprocess.Lease`: `Admit` before the spawn, `Started` with the direct-close function, and `Exited` once the process is reaped. A process that is still starting when shutdown begins is therefore ended too.
+- `cliprocess.Run` for short-lived commands such as the `agy --version` probe and `plugin list`.
+
+A process spawned any other way outlives the shutdown.
+
 #### Sentinel errors (must use them, do not invent new ones)
 
 ```go
