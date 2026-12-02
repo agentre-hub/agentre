@@ -100,15 +100,15 @@ func TestShutdown_GivenRunningTurns_WhenCloseAllSessions_ThenCancelsAllIncluding
 		select {
 		case <-c:
 		case <-time.After(2 * time.Second):
-			t.Fatalf("%s: turn was not cancelled", name)
+			t.Fatalf("%s: turn was not canceled", name)
 		}
 	}
 }
 
 func TestShutdown_GivenTurnStillEnding_WhenCloseAllSessions_ThenWaitsUntilItEnds(t *testing.T) {
 	r := New()
-	var cancelled atomic.Bool
-	a := &builtinActive{cancel: func() { cancelled.Store(true) }, done: make(chan struct{})}
+	var canceled atomic.Bool
+	a := &builtinActive{cancel: func() { canceled.Store(true) }, done: make(chan struct{})}
 	r.register(0, a)
 	go func() {
 		time.Sleep(150 * time.Millisecond)
@@ -119,7 +119,7 @@ func TestShutdown_GivenTurnStillEnding_WhenCloseAllSessions_ThenWaitsUntilItEnds
 	begin := time.Now()
 	r.CloseAllSessions(context.Background())
 
-	assert.True(t, cancelled.Load())
+	assert.True(t, canceled.Load())
 	assert.GreaterOrEqual(t, time.Since(begin), 100*time.Millisecond)
 }
 
