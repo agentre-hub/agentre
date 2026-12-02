@@ -65,14 +65,9 @@ export const Tab = React.forwardRef<
   // 需要你的 tab 标题提一档：不读胶囊、不看角标也能一眼扫出来。活动 tab 本来就是最亮的。
   const emphasize = !active && badge !== null;
   // 尾部一格：running 时静止是 spinner、悬停换成 ×；否则活动 tab 常驻 ×、非活动 tab 悬停才出。
-  // 外壳窄于 88px（Tab 条的外壳是 @container）时这一格整个收起、悬停也不出 ×——
-  // 太窄容易误关，关闭走 ⌘W 或右键菜单；活动 tab 例外，× 常驻。
-  // group-hover 的选择器比单个容器查询类多一层伪类，悬停时一定压得过它，与类的先后无关。
-  const closeVisibility = active
-    ? running
-      ? "hidden group-hover/tab:inline-flex @max-[88px]:inline-flex"
-      : "inline-flex"
-    : "hidden @min-[88px]:group-hover/tab:inline-flex";
+  // 外壳有下限（tab-strip），这一格总放得下。
+  const closeVisibility =
+    active && !running ? "inline-flex" : "hidden group-hover/tab:inline-flex";
 
   return (
     <div
@@ -91,11 +86,11 @@ export const Tab = React.forwardRef<
         // tab 比相邻 tab 高一层，相邻 tab 铺满整格的悬停底才不会盖住它的反向圆角。
         // pointer-events-auto：外壳不接指针（见 tab-strip），指针命中落在这一层。
         // w-full：宽度只由外壳分配（tab-strip），这里再设 min-width 会撑出外壳、叠到下一格上。
-        // 下面的 @max-[…] 按外壳宽度分档，像 Chrome 一样一路压缩到只剩方块。
+        // 外壳有下限（tab-strip），Tab 只剩一档随宽度变：窄于 140px 理由胶囊让位给方块角标。
         "group/tab pointer-events-auto relative isolate flex h-[38px] w-full items-center gap-1.5 px-2.5 text-xs",
         active
-          ? "-z-[9] rounded-t-xl bg-sheet-header tab-flare @max-[96px]:justify-between"
-          : "-z-10 tab-hover-sheet @max-[56px]:justify-center @max-[56px]:gap-0 @max-[56px]:px-0",
+          ? "-z-[9] rounded-t-xl bg-sheet-header tab-flare"
+          : "-z-10 tab-hover-sheet",
         isPreview && "italic",
         className,
       )}
@@ -117,18 +112,12 @@ export const Tab = React.forwardRef<
       <span className="relative inline-flex shrink-0">
         {kind === "terminal" ? (
           <TerminalSquare
-            className={cn(
-              "size-4 text-muted-foreground",
-              running && "@max-[88px]:invisible",
-            )}
+            className="size-4 text-muted-foreground"
             aria-hidden="true"
           />
         ) : kind === "peer" ? (
           <MonitorUp
-            className={cn(
-              "size-4 text-muted-foreground",
-              running && "@max-[88px]:invisible",
-            )}
+            className="size-4 text-muted-foreground"
             aria-hidden="true"
           />
         ) : (
@@ -143,19 +132,9 @@ export const Tab = React.forwardRef<
             avatarDataUrl={avatar.avatarDataUrl}
             iconKey={avatar.avatarIcon}
             size="xs"
-            className={cn(running && "@max-[88px]:invisible")}
             style={{ backgroundColor: avatar.color }}
           />
         )}
-        {running ? (
-          // 窄于 88px 尾部那一格收起，spinner 挪来顶替方块（像 Chrome 加载时 spinner 顶替
-          // favicon），方块 invisible 留着占位，宽度不跳。
-          <Loader2
-            data-testid="tab-avatar-spinner"
-            className="absolute inset-0 m-auto hidden size-3 animate-spin text-status-running @max-[88px]:inline-flex"
-            aria-hidden="true"
-          />
-        ) : null}
         {badge ? (
           // 窄于 140px 胶囊收起后，需要你的理由画在方块右上角：审批是带「!」的徽记，
           // 未读是实心点（与审批同色，靠形状区分），出错是红点。描边取所在底色，把它从
@@ -184,7 +163,7 @@ export const Tab = React.forwardRef<
       {isPinned ? (
         <Pin
           data-testid="tab-pin-icon"
-          className="size-2.5 shrink-0 rotate-[30deg] text-primary @max-[56px]:hidden"
+          className="size-2.5 shrink-0 rotate-[30deg] text-primary"
           aria-hidden="true"
         />
       ) : null}
@@ -192,10 +171,10 @@ export const Tab = React.forwardRef<
         className={cn(
           "min-w-0 flex-1 truncate",
           active
-            ? "font-medium text-foreground @max-[96px]:hidden"
+            ? "font-medium text-foreground"
             : emphasize
-              ? "font-medium text-foreground @max-[56px]:hidden"
-              : "text-muted-foreground @max-[56px]:hidden",
+              ? "font-medium text-foreground"
+              : "text-muted-foreground",
         )}
       >
         {title}
@@ -209,7 +188,7 @@ export const Tab = React.forwardRef<
       {running ? (
         <Loader2
           data-testid="tab-spinner"
-          className="hidden size-3 shrink-0 animate-spin text-status-running @min-[88px]:inline-flex group-hover/tab:hidden"
+          className="size-3 shrink-0 animate-spin text-status-running group-hover/tab:hidden"
           aria-hidden="true"
         />
       ) : null}

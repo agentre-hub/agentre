@@ -239,15 +239,14 @@ describe("Tab · 状态点与身份方块来自共享原语", () => {
   });
 });
 
-// ─── 2026-11-17 Tab 条像 Chrome 一样一路压缩 ─────────────────────────────────
-// 分档按外壳自身的宽度（容器查询，外壳是 @container）：
-//   ≥ 88px  方块 + 标题 + 尾部一格（running 是 spinner，否则 ×）
-//   < 88px  尾部一格收起（悬停也不出 ×）、running 的 spinner 顶替方块、待批胶囊收起
-//   < 56px  标题也收起，只剩居中的方块；状态点贴到方块右上角
-// 活动 tab 例外：始终留 ×；窄于 96px 时收起标题。
+// ─── Tab 的宽度分档 ─────────────────────────────────────────────────────────
+// 外壳有下限（非活动 120px、活动 168px，见 tab-strip），放不下就横向滚动，所以 Tab 只剩
+// 一档会随宽度变：窄于 140px（外壳是 @container）时理由胶囊让位给方块角标（下面那条）。
+// 2026-11-17 不设下限时的 <88 / <56 / <96px 几档（尾部一格收起、spinner 顶替方块、只剩
+// 居中方块、活动 tab 收标题）在下限之后到不了，已删。
 // happy-dom 不算容器查询，这里守的是类名契约；真机效果见运行期验证。
 
-describe("Tab · 尾部一格与按宽度分档", () => {
+describe("Tab · 尾部一格与宽度分档", () => {
   const baseProps = {
     title: "处理周一例会纪要",
     avatar: { letter: "C", color: "#3b82f6" },
@@ -263,89 +262,71 @@ describe("Tab · 尾部一格与按宽度分档", () => {
   };
   const closeX = () => screen.getByLabelText("Close Tab");
 
-  it("Given 非活动、闲置, When 静止, Then × 不出；悬停且够宽（≥88px）才出", () => {
+  it("Given 非活动、闲置, When 静止, Then × 不出；悬停才出", () => {
     render(<Tab {...baseProps} />);
 
     expect(screen.getByRole("tab")).toHaveClass("group/tab");
-    expect(closeX()).toHaveClass(
-      "hidden",
-      "@min-[88px]:group-hover/tab:inline-flex",
-    );
+    expect(closeX()).toHaveClass("hidden", "group-hover/tab:inline-flex");
   });
 
-  it("Given 活动、闲置, When 渲染, Then × 始终在，再窄也不收", () => {
+  it("Given 活动、闲置, When 渲染, Then × 始终在", () => {
     render(<Tab {...baseProps} active />);
 
     expect(closeX()).not.toHaveClass("hidden");
-    expect(closeX().className).not.toMatch(/@max-\[\d+px\]:hidden/);
   });
 
-  it("Given 非活动、running, When 渲染, Then 尾部那一格是 spinner、悬停换成 ×；窄于 88px 时这一格整个收起", () => {
+  it("Given 非活动、running, When 渲染, Then 尾部那一格静止是 spinner、悬停换成 ×", () => {
     render(<Tab {...baseProps} status="running" />);
 
     const spinner = screen.getByTestId("tab-spinner");
-    expect(spinner).toHaveClass(
-      "hidden",
-      "@min-[88px]:inline-flex",
-      "group-hover/tab:hidden",
-    );
-    expect(closeX()).toHaveClass(
-      "hidden",
-      "@min-[88px]:group-hover/tab:inline-flex",
-    );
+    expect(spinner).not.toHaveClass("hidden");
+    expect(spinner).toHaveClass("group-hover/tab:hidden");
+    expect(closeX()).toHaveClass("hidden", "group-hover/tab:inline-flex");
   });
 
-  it("Given 活动、running, When 渲染, Then 静止时尾部是 spinner（不丢状态），悬停换成 ×；窄于 88px 时 × 常驻", () => {
+  it("Given 活动、running, When 渲染, Then 静止时尾部是 spinner（不丢状态），悬停换成 ×", () => {
     render(<Tab {...baseProps} active status="running" />);
 
     expect(screen.getByTestId("tab-spinner")).toHaveClass(
       "group-hover/tab:hidden",
     );
-    expect(closeX()).toHaveClass(
-      "hidden",
-      "group-hover/tab:inline-flex",
-      "@max-[88px]:inline-flex",
-    );
+    expect(closeX()).toHaveClass("hidden", "group-hover/tab:inline-flex");
   });
 
-  it("Given running, When 窄于 88px, Then spinner 顶替身份方块（方块隐去、占位不变）", () => {
+  it("Given running, When 渲染, Then 身份方块照常显示（spinner 只在尾部，不顶替方块）", () => {
     render(<Tab {...baseProps} status="running" />);
 
-    expect(screen.getByTestId("tab-avatar-spinner")).toHaveClass(
-      "hidden",
-      "@max-[88px]:inline-flex",
-    );
-    expect(screen.getByTestId("tab-avatar")).toHaveClass(
-      "@max-[88px]:invisible",
-    );
-  });
-
-  it("Given 不在 running, When 渲染, Then 方块位上没有 spinner", () => {
-    render(<Tab {...baseProps} />);
-
     expect(screen.queryByTestId("tab-avatar-spinner")).toBeNull();
-    expect(screen.getByTestId("tab-avatar")).not.toHaveClass(
-      "@max-[88px]:invisible",
-    );
+    expect(screen.getByTestId("tab-avatar")).toBeVisible();
   });
 
-  it("Given 非活动, When 窄于 56px, Then 标题收起、方块居中；活动 tab 窄于 96px 就收标题", () => {
-    const { unmount } = render(<Tab {...baseProps} />);
-    expect(screen.getByText("处理周一例会纪要")).toHaveClass(
-      "@max-[56px]:hidden",
-    );
-    expect(screen.getByRole("tab")).toHaveClass(
-      "@max-[56px]:justify-center",
-      "@max-[56px]:px-0",
-    );
-    unmount();
+  it.each([
+    ["非活动、闲置", {}],
+    ["非活动、running", { status: "running" as const }],
+    ["活动、running", { active: true, status: "running" as const }],
+    [
+      "置顶、待批",
+      {
+        isPinned: true,
+        status: "waiting" as const,
+        pillText: "审批",
+        reason: "needs_attention" as const,
+      },
+    ],
+  ])(
+    "Given %s, When 渲染, Then 不再挂 140px 以下的宽度分档（外壳的下限让它们到不了）",
+    (_name, over) => {
+      const { container } = render(<Tab {...baseProps} {...over} />);
 
-    render(<Tab {...baseProps} active />);
-    expect(screen.getByText("处理周一例会纪要")).toHaveClass(
-      "@max-[96px]:hidden",
-    );
-    expect(screen.getByRole("tab")).toHaveClass("@max-[96px]:justify-between");
-  });
+      const classes = [container, ...container.querySelectorAll("*")]
+        .map((el) => el.getAttribute("class") ?? "")
+        .join(" ");
+      const widths = [...classes.matchAll(/@(?:max|min)-\[(\d+)px\]/g)].map(
+        (m) => m[1],
+      );
+      expect(widths.filter((w) => w !== "140")).toEqual([]);
+    },
+  );
 
   it("Given 待批胶囊, When 窄于 140px, Then 胶囊与行首状态点一起收起，改由方块角标说（标题多留几个字）", () => {
     render(
