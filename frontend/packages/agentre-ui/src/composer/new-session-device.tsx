@@ -147,20 +147,35 @@ function useDeviceName() {
 function useDeviceLabels(devices: readonly NewSessionDeviceView[]) {
   const { t } = useUiTranslation();
   const nameOf = useDeviceName();
+  // 同名判断用设备自己的名字：本机有名字时不用带「本机 · 」前缀的显示名，
+  // 没名字时仍按显示的「本机」比较。
+  const compareNameOf = React.useCallback(
+    (device: NewSessionDeviceView) =>
+      device.isSelf && device.name ? device.name : nameOf(device),
+    [nameOf],
+  );
   const labels = React.useMemo(
     () =>
       deviceLabels(devices, (device) => ({
         fingerprint: device.fingerprint,
-        name: nameOf(device),
+        name: compareNameOf(device),
         kind: device.kind,
       })),
-    [devices, nameOf],
+    [devices, compareNameOf],
+  );
+  // 类型与指纹后缀按比较名算好，显示名再换回本机带前缀的名字。
+  const partsOf = React.useCallback(
+    (device: NewSessionDeviceView) => ({
+      ...labels(device),
+      name: nameOf(device),
+    }),
+    [labels, nameOf],
   );
   return {
     t,
-    partsOf: labels,
+    partsOf,
     fullNameOf: (device: NewSessionDeviceView) =>
-      deviceLabelText(labels(device), t),
+      deviceLabelText(partsOf(device), t),
   };
 }
 

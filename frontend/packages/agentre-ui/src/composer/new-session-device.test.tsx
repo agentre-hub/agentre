@@ -134,6 +134,133 @@ describe("NewSessionDeviceLine", () => {
     expect(radios[1]).toHaveTextContent("build-box (agentred · bbbbbb)");
   });
 
+  it("Given the local computer and an agentred share a name, Then both rows add their kind while the local row keeps its prefix", async () => {
+    const user = userEvent.setup();
+    const plan: NewSessionPlanView = {
+      ...PLAN,
+      found: true,
+      chosen: "fp-self",
+      devices: [
+        {
+          fingerprint: "fp-self",
+          name: "studio",
+          kind: "desktop",
+          isSelf: true,
+          eligible: true,
+          chosen: true,
+        },
+        {
+          fingerprint: "sha256:aaaaaa1111",
+          name: "studio",
+          kind: "agentred",
+          eligible: true,
+        },
+      ],
+    };
+    render(
+      <NewSessionDeviceLine
+        state={ready(plan)}
+        agentName="Frontend"
+        onPickDevice={vi.fn()}
+      />,
+    );
+
+    const chip = screen.getByTestId("new-session-device-chip");
+    expect(chip).toHaveTextContent("This computer · studio (Desktop)");
+    expect(chip).toHaveAccessibleName(
+      "Where this session runs: This computer · studio (Desktop)",
+    );
+    await user.click(chip);
+    const radios = within(
+      await screen.findByTestId("new-session-device-picker"),
+    ).getAllByRole("radio");
+    expect(radios[0]).toHaveTextContent("This computer · studio (Desktop)");
+    expect(radios[1]).toHaveTextContent("studio (agentred)");
+  });
+
+  it("Given the shared name differs only by case and surrounding spaces, Then the kind suffix still applies to both rows", async () => {
+    const user = userEvent.setup();
+    const plan: NewSessionPlanView = {
+      ...PLAN,
+      found: true,
+      chosen: "fp-self",
+      devices: [
+        {
+          fingerprint: "fp-self",
+          name: "studio",
+          kind: "desktop",
+          isSelf: true,
+          eligible: true,
+          chosen: true,
+        },
+        {
+          fingerprint: "sha256:aaaaaa1111",
+          name: " Studio ",
+          kind: "agentred",
+          eligible: true,
+        },
+      ],
+    };
+    render(
+      <NewSessionDeviceLine
+        state={ready(plan)}
+        agentName="Frontend"
+        onPickDevice={vi.fn()}
+      />,
+    );
+
+    const chip = screen.getByTestId("new-session-device-chip");
+    expect(chip).toHaveTextContent("This computer · studio (Desktop)");
+    await user.click(chip);
+    const radios = within(
+      await screen.findByTestId("new-session-device-picker"),
+    ).getAllByRole("radio");
+    expect(radios[0]).toHaveTextContent("This computer · studio (Desktop)");
+    expect(radios[1]).toHaveTextContent("Studio (agentred)");
+  });
+
+  it("Given the local computer and an agentred have different names, Then neither row adds a kind", async () => {
+    const user = userEvent.setup();
+    const plan: NewSessionPlanView = {
+      ...PLAN,
+      found: true,
+      chosen: "fp-self",
+      devices: [
+        {
+          fingerprint: "fp-self",
+          name: "studio",
+          kind: "desktop",
+          isSelf: true,
+          eligible: true,
+          chosen: true,
+        },
+        {
+          fingerprint: "sha256:aaaaaa1111",
+          name: "other",
+          kind: "agentred",
+          eligible: true,
+        },
+      ],
+    };
+    render(
+      <NewSessionDeviceLine
+        state={ready(plan)}
+        agentName="Frontend"
+        onPickDevice={vi.fn()}
+      />,
+    );
+
+    const chip = screen.getByTestId("new-session-device-chip");
+    expect(chip).toHaveTextContent("This computer · studio");
+    expect(within(chip).queryByText(/\(Desktop\)/)).toBeNull();
+    await user.click(chip);
+    const radios = within(
+      await screen.findByTestId("new-session-device-picker"),
+    ).getAllByRole("radio");
+    expect(radios[1]).toHaveTextContent("other");
+    expect(within(radios[1]).queryByText(/\(agentred\)/)).toBeNull();
+  });
+
   it("Given a local device without a fingerprint and an agentred with the same name, Then the chip and picker rows add only their kind", async () => {
     const user = userEvent.setup();
     const plan: NewSessionPlanView = {
