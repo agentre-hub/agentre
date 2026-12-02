@@ -9,6 +9,7 @@ import (
 	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -22,19 +23,32 @@ var unfinishedCardStatuses = []string{"running", "waiting", "stopped"}
 
 func (r *messageRepo) ListUnfinishedNativeCards(ctx context.Context, createdBefore time.Time) ([]UnfinishedCard, error) {
 	// 与 ListOpenAgrctlCards 同一形态:判据都在 SQL 里收窄,压缩过的块(codec≠0)SQL 判不了,
-	// 放行到 Go 里解码再判。取材行与它同形(定位键 + 块正文)。
+	// 放行到 Go 里解码再判。
+	return scanUnfinishedNativeCards(ctx, func(q *gorm.DB) *gorm.DB {
+		return q.Joins("JOIN `chat_sessions` ON `chat_sessions`.`id` = `chat_messages`.`session_id`").
+			Where("`chat_sessions`.`status` = ? AND (`chat_sessions`.`exec_device_id` <= ? OR `chat_sessions`.`exec_device_fingerprint` = ?)",
+				consts.ACTIVE, int64(0), "").
+			Where("`chat_messages`.`createtime` < ?", createdBefore.UnixMilli())
+	})
+}
+
+// ListAllUnfinishedNativeCards 是 agentred 版:它的库没有 chat_sessions,库里的会话都是它自己
+// 执行的,清单不带本机与启动时间界限。
+func (r *messageRepo) ListAllUnfinishedNativeCards(ctx context.Context) ([]UnfinishedCard, error) {
+	return scanUnfinishedNativeCards(ctx, func(q *gorm.DB) *gorm.DB { return q })
+}
+
+// scanUnfinishedNativeCards 取没有结果(或旧值 stopped)的原生卡;scope 补上各宿主自己的会话范围。
+func scanUnfinishedNativeCards(ctx context.Context, scope func(*gorm.DB) *gorm.DB) ([]UnfinishedCard, error) {
 	var rows []openAgrctlCardRow
-	err := db.Ctx(ctx).
+	q := db.Ctx(ctx).
 		Model(&transcript_entity.MessageBlock{}).
 		Select("`chat_messages`.`session_id` AS session_id, `chat_message_blocks`.`tool_call_id` AS tool_call_id, "+
 			"`chat_message_blocks`.`codec` AS codec, `chat_message_blocks`.`data` AS data").
 		Joins("JOIN `chat_messages` ON `chat_messages`.`id` = `chat_message_blocks`.`message_id`").
-		Joins("JOIN `chat_sessions` ON `chat_sessions`.`id` = `chat_messages`.`session_id`").
 		Where("`chat_message_blocks`.`type` = ? AND `chat_message_blocks`.`tool_call_id` <> ''",
-			transcript_entity.BlockTypeSubagentState).
-		Where("`chat_sessions`.`status` = ? AND (`chat_sessions`.`exec_device_id` <= ? OR `chat_sessions`.`exec_device_fingerprint` = ?)",
-			consts.ACTIVE, int64(0), "").
-		Where("`chat_messages`.`createtime` < ?", createdBefore.UnixMilli()).
+			transcript_entity.BlockTypeSubagentState)
+	err := scope(q).
 		Where("(`chat_message_blocks`.`codec` <> ? OR ("+
 			"json_extract(CAST(`chat_message_blocks`.`data` AS TEXT), '$.status') IN ? AND "+
 			"COALESCE(json_extract(CAST(`chat_message_blocks`.`data` AS TEXT), '$.origin'), '') <> ?))",

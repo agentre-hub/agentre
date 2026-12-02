@@ -258,13 +258,14 @@ func (t *turnTranscript) publishDurable(
 }
 
 // publishMessageFrames 是 publishDurable 的本体:按 publisher 的台账挑出 msg 此刻该发的持久帧,
-// 取号、发布、记账。轮外改写一张更早的派遣卡(finishedCards)也走这一条 —— 只是那时的台账
+// 取号、发布、记账。publish 为 nil(没有对端在线)照样取号并记账:号落进台账,之后重连的对端
+// 从游标之后补得到。轮外改写一张更早的派遣卡(finishedCards)也走这一条 —— 只是那时的台账
 // 由改写前的正文现场种出来。
 func publishMessageFrames(
 	ctx context.Context, port TranscriptPort, publisher *transcript.FramePublisher,
 	publish func(frame wire.EventFrame), conversationID string, msg *transcript_entity.Message, final bool,
 ) (int64, int64) {
-	if msg == nil || publish == nil {
+	if msg == nil {
 		return 0, 0
 	}
 	keyed, err := transcript.ProjectKeyedMessage(conversationID, msg)
@@ -294,7 +295,9 @@ func publishMessageFrames(
 			lowest = seqs[index]
 		}
 		highest = max(highest, seqs[index])
-		publish(pending[index].Frame)
+		if publish != nil {
+			publish(pending[index].Frame)
+		}
 	}
 	publisher.Commit(pending)
 	return lowest, highest
@@ -556,6 +559,7 @@ func (t *turnTranscript) finish(ctx context.Context, frame wire.RunResultDoneFra
 // 这两样造一个来用。
 type finishedCards struct {
 	finder         SubagentCardPort
+	settler        SubagentCardSettlePort
 	port           TranscriptPort
 	conversationID string
 	publish        func(frame wire.EventFrame)
@@ -616,6 +620,52 @@ func (c *finishedCards) Patch(
 		stored[index] = encoded
 		return stored, true, nil
 	})
+}
+
+// Settle 把 toolCallID 那张卡按共用的收尾规则改成终态(agent 进程已不在),并把改动作为持久帧
+// 取号、发布。交回是否改了卡:找不到卡、卡已有结果时都是 false,且既不取号也不发布。
+//
+// 落库走 settler(原始 JSON 写入,保留未知字段),所以这里不经 rewrite 的「解码重编」;取号与
+// 发布的口径与 rewrite 一致 —— 台账由改写前的正文现场种出来,只交出变了的帧。publish 为 nil
+// (启动清理时没有对端在线)也取号:之后重连的桌面端从台账里按游标补得到这次改动。
+func (c *finishedCards) Settle(ctx context.Context, toolCallID string) (bool, error) {
+	if c == nil || c.settler == nil || toolCallID == "" {
+		return false, nil
+	}
+	unlock := lockFinishedCards(c.conversationID)
+	defer unlock()
+	before, err := c.finder.FindSubagentCard(ctx, c.conversationID, toolCallID)
+	if err != nil || before == nil {
+		return false, err
+	}
+	changed, err := c.settler.SettleSubagentCard(ctx, c.conversationID, toolCallID)
+	if err != nil || !changed {
+		return false, err
+	}
+	after, err := c.finder.FindSubagentCard(ctx, c.conversationID, toolCallID)
+	if err != nil || after == nil {
+		return true, err
+	}
+	c.publishRewritten(ctx, before, after, toolCallID)
+	return true, nil
+}
+
+// CardSettler 是 finishedCards.Settle 的对外入口:daemon 在启动清理里用它收尾上一个进程
+// 留下的卡,不依附任何一轮。Publish 为 nil = 没有对端在线,只取号不发布。
+type CardSettler struct {
+	Cards      SubagentCardPort
+	Settler    SubagentCardSettlePort
+	Transcript TranscriptPort
+	Publish    func(frame wire.EventFrame)
+}
+
+// Settle 收尾 conversationID 里 toolCallID 那张卡,见 finishedCards.Settle。
+func (s CardSettler) Settle(ctx context.Context, conversationID, toolCallID string) (bool, error) {
+	cards := &finishedCards{
+		finder: s.Cards, settler: s.Settler, port: s.Transcript,
+		conversationID: conversationID, publish: s.Publish,
+	}
+	return cards.Settle(ctx, toolCallID)
 }
 
 // Inject 把一批注入方事件(见 ctlbind:agrctl 绑定的 Subagent 帧与嵌套的 ToolCall / ToolResult)
@@ -736,20 +786,25 @@ func (c *finishedCards) rewrite(
 	if err := c.port.Checkpoint(ctx, msg, before.BlocksJSON); err != nil {
 		return true, err
 	}
-	// 台账种成「改写前的正文已经全部发过」:它确实发过 —— 那条消息收口时整条都发了。
-	seeded, err := transcript.ProjectKeyedMessage(c.conversationID, &before)
+	c.publishRewritten(ctx, &before, msg, toolCallID)
+	return true, nil
+}
+
+// publishRewritten 把 before → msg 这次改写变了的持久帧取号并发布。台账种成「改写前的正文已经
+// 全部发过」:它确实发过 —— 那条消息收口时整条都发了。
+func (c *finishedCards) publishRewritten(ctx context.Context, before, msg *transcript_entity.Message, toolCallID string) {
+	seeded, err := transcript.ProjectKeyedMessage(c.conversationID, before)
 	if err != nil {
-		logger.Ctx(ctx).Warn("handlers.finishedCards.rewrite: project previous body failed; frames withheld",
+		logger.Ctx(ctx).Warn("handlers.finishedCards.publishRewritten: project previous body failed; frames withheld",
 			zap.Int64("messageId", msg.ID), zap.String("toolUseId", toolCallID), zap.Error(err))
-		return true, nil
+		return
 	}
 	publisher := transcript.NewFramePublisher()
 	publisher.Commit(seeded)
 	_, _ = publishMessageFrames(ctx, c.port, publisher, c.publish, c.conversationID, msg, true)
-	logger.Ctx(ctx).Info("handlers.finishedCards.rewrite: subagent card message rewritten",
+	logger.Ctx(ctx).Info("handlers.finishedCards.publishRewritten: subagent card message rewritten",
 		zap.String("conversationId", c.conversationID), zap.Int64("messageId", msg.ID),
 		zap.String("toolUseId", toolCallID))
-	return true, nil
 }
 
 // finishedCardLocks 是 finishedCards 轮外改写的对话级锁:conversation_id → *sync.Mutex。

@@ -18,6 +18,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	agentblocks "github.com/cago-frame/agents/agent/blocks"
 	dbpkg "github.com/cago-frame/cago/database/db"
 	"github.com/glebarez/sqlite"
 	"github.com/gorilla/websocket"
@@ -34,6 +35,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/notifier"
 	"github.com/agentre-hub/agentre/internal/daemon/relaytransport"
+	"github.com/agentre-hub/agentre/internal/daemon/repository/session_repo"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
@@ -46,6 +48,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
+	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -3640,4 +3643,129 @@ func TestDaemon_GivenRelayReconnects_ThenReconcilesDirectCredentialsImmediately(
 		_, ok := d.state.Snapshot().DirectCredentials["sha256:desk-a"]
 		return !ok
 	}, 2*time.Second, 10*time.Millisecond, "the immediate post-connect reconcile must prune the stale direct credential")
+}
+
+// seedSettleCards 往 agentred 库里一条会话写一条 assistant 消息,里面是给定状态的卡
+// (tool_call_id 即键),交回会话数字主键与消息 id。
+func seedSettleCards(t *testing.T, gdb *gorm.DB, conversationID string, cards map[string]*transcriptblocks.SubagentStateBlock, order []string) (int64, int64) {
+	t.Helper()
+	ctx := dbpkg.WithContextDB(context.Background(), gdb)
+	require.NoError(t, session_repo.Session().Upsert(ctx, &session_repo.DaemonSession{
+		ConversationID: conversationID, PeerFingerprint: "peerA", LifecycleState: wire.SessionLifecycleIdle,
+	}))
+	sessionID, err := session_repo.Session().LocalID(ctx, conversationID)
+	require.NoError(t, err)
+	bs := make([]agentblocks.ContentBlock, 0, len(order))
+	for _, id := range order {
+		bs = append(bs, cards[id])
+	}
+	msg := &transcript_entity.Message{SessionID: sessionID, Role: "assistant", Seq: 1}
+	require.NoError(t, msg.SetBlocks(bs))
+	require.NoError(t, transcript_repo.Message().Create(ctx, msg))
+	return sessionID, msg.ID
+}
+
+func settleCardStatuses(t *testing.T, gdb *gorm.DB, messageID int64) map[string]string {
+	t.Helper()
+	msg, err := transcript_repo.Message().Find(dbpkg.WithContextDB(context.Background(), gdb), messageID)
+	require.NoError(t, err)
+	bs, err := msg.GetBlocks()
+	require.NoError(t, err)
+	out := map[string]string{}
+	for _, b := range bs {
+		switch c := b.(type) {
+		case *transcriptblocks.SubagentStateBlock:
+			out[c.ParentToolCallID] = c.Status
+		case transcriptblocks.SubagentStateBlock:
+			out[c.ParentToolCallID] = c.Status
+		}
+	}
+	return out
+}
+
+// Given 上一个 agentred 进程留下没有结果的原生卡(子代理、命令、旧状态 stopped)、已完成的卡和
+// agrctl 卡,且没有任何对端在线;When 新进程启动(接受连接之前);Then 原生卡按共用规则收尾,
+// 其余不变,改过的卡取到新的持久序号(重连的桌面端从台账补得到),第二次启动什么都不再变。
+func TestDaemon_GivenUnfinishedNativeCards_WhenStarting_ThenSettledWithDurableSeqsAndIdempotent(t *testing.T) {
+	dir := t.TempDir()
+	first, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	cards := map[string]*transcriptblocks.SubagentStateBlock{
+		"agent":   {ParentToolCallID: "agent", Kind: "local_agent", Status: "running", TaskID: "t-agent"},
+		"bash":    {ParentToolCallID: "bash", Kind: "local_bash", Status: "running", TaskID: "t-bash"},
+		"legacy":  {ParentToolCallID: "legacy", Kind: "local_bash", Status: "stopped"},
+		"done":    {ParentToolCallID: "done", Kind: "local_agent", Status: "completed"},
+		"agrctl":  {ParentToolCallID: "agrctl", Status: "running", Origin: agentruntime.SubagentOriginAgrctl},
+		"waiting": {ParentToolCallID: "waiting", Kind: "local_agent", Status: "waiting"},
+	}
+	sessionID, messageID := seedSettleCards(t, first.db, "conv-settle", cards,
+		[]string{"agent", "bash", "legacy", "done", "agrctl", "waiting"})
+	closeDB(first.db)
+
+	second, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(second.db) })
+
+	assert.Equal(t, map[string]string{
+		"agent": "canceled", "bash": "unknown", "legacy": "canceled",
+		"done": "completed", "agrctl": "running", "waiting": "canceled",
+	}, settleCardStatuses(t, second.db, messageID))
+	ctx := dbpkg.WithContextDB(context.Background(), second.db)
+	ledger, err := transcript_repo.FrameSeq().Load(ctx, sessionID)
+	require.NoError(t, err)
+	assert.NotEmpty(t, ledger, "没有对端在线,改动也要取到持久序号")
+	versionBefore, err := transcript_repo.Message().Find(ctx, messageID)
+	require.NoError(t, err)
+
+	closeDB(second.db)
+	third, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(third.db) })
+	ctx = dbpkg.WithContextDB(context.Background(), third.db)
+	again, err := transcript_repo.FrameSeq().Load(ctx, sessionID)
+	require.NoError(t, err)
+	assert.Equal(t, ledger, again, "第二次启动不再取号")
+	versionAfter, err := transcript_repo.Message().Find(ctx, messageID)
+	require.NoError(t, err)
+	assert.Equal(t, versionBefore.Updatetime, versionAfter.Updatetime, "第二次启动不再改卡")
+}
+
+// Given 库里有一张解不开的卡和一张正常的没有结果的卡;When 启动;Then 坏卡被跳过(记日志),
+// 正常的卡照样收尾,启动不失败。
+func TestDaemon_GivenAnUndecodableCard_WhenStarting_ThenItIsSkippedAndTheRestSettled(t *testing.T) {
+	dir := t.TempDir()
+	first, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	_, messageID := seedSettleCards(t, first.db, "conv-bad", map[string]*transcriptblocks.SubagentStateBlock{
+		"ok": {ParentToolCallID: "ok", Kind: "local_agent", Status: "running"},
+	}, []string{"ok"})
+	// 坏块放在另一条消息里:测试自己读回「ok」那条消息时不能被它绊倒。
+	_, badMessageID := seedSettleCards(t, first.db, "conv-bad", map[string]*transcriptblocks.SubagentStateBlock{
+		"fine": {ParentToolCallID: "fine", Kind: "local_agent", Status: "completed"},
+	}, []string{"fine"})
+	require.NoError(t, first.db.Create(&transcript_entity.MessageBlock{
+		MessageID: badMessageID, Idx: 99, Type: transcript_entity.BlockTypeSubagentState, ToolCallID: "broken",
+		Codec: transcript_entity.BlockCodecDeflate, Data: []byte("not a compressed block"),
+	}).Error)
+	closeDB(first.db)
+
+	second, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(second.db) })
+
+	assert.Equal(t, "canceled", settleCardStatuses(t, second.db, messageID)["ok"])
+}
+
+// Given 库里读不出卡清单(表结构坏了);When 启动;Then 启动失败 —— 与上一次启动留下的
+// 中断标记同一条纪律,不带着坏库继续跑。
+func TestDaemon_GivenAnUnreadableCardList_WhenStarting_ThenStartupFails(t *testing.T) {
+	dir := t.TempDir()
+	first, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	require.NoError(t, first.db.Exec("ALTER TABLE chat_message_blocks RENAME COLUMN tool_call_id TO tool_call_id_gone").Error)
+	closeDB(first.db)
+
+	_, err = New(Options{DataDir: dir})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "settle unfinished native cards")
 }

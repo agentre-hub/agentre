@@ -924,6 +924,15 @@ func New(opts Options) (*Daemon, error) {
 
 	backlog := newBacklogMemo()
 	transcripts := transcriptStore{db: gormDB, backlog: backlog}
+
+	// 收尾上一个进程留下的原生任务卡:它们的 agent 进程随上一个 daemon 进程消亡,没有
+	// 结果的卡再没有谁会写终态。放在这里(接受连接之前、新进程还不存在)才不会碰到新进程叫起的
+	// 任务。读不出卡清单即 New 失败,理由同上一步。
+	if _, err := settleUnfinishedCards(context.Background(), gormDB, transcripts); err != nil {
+		closeDB(gormDB)
+		return nil, fmt.Errorf("settle unfinished native cards: %w", err)
+	}
+
 	d := &Daemon{
 		opts: opts, state: st, db: gormDB,
 		transcript:    transcripts,

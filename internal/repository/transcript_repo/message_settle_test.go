@@ -204,3 +204,42 @@ func TestMessageRepo_ListUnfinishedNativeCards_QueryErrorComesBack(t *testing.T)
 	assert.ErrorIs(t, err, assert.AnError)
 	assert.Empty(t, got)
 }
+
+func TestMessageRepo_ListAllUnfinishedNativeCards_QueriesWithoutSessionTable(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+
+	// agentred 的库没有 chat_sessions:不 JOIN 它、也没有「本机」与启动时间的界限,
+	// 状态与来源判据与桌面端清单一致。
+	mock.ExpectQuery("SELECT .* FROM `chat_message_blocks` JOIN `chat_messages` ON .*").
+		WithArgs("subagent_state", transcript_entity.BlockCodecRaw, "running", "waiting", "stopped", "agrctl").
+		WillReturnRows(unfinishedCardRows().
+			AddRow(7, "tu1", transcript_entity.BlockCodecRaw,
+				[]byte(`{"parent_tool_call_id":"tu1","task_id":"t1","kind":"local_bash","status":"running"}`)).
+			AddRow(8, "tu2", transcript_entity.BlockCodecRaw,
+				[]byte(`{"parent_tool_call_id":"tu2","status":"stopped"}`)).
+			AddRow(9, "tu3", transcript_entity.BlockCodecRaw,
+				[]byte(`{"parent_tool_call_id":"tu3","status":"running","origin":"agrctl"}`)))
+
+	got, err := transcript_repo.NewMessage().ListAllUnfinishedNativeCards(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []transcript_repo.UnfinishedCard{
+		{SessionID: 7, ToolCallID: "tu1", TaskID: "t1"},
+		{SessionID: 8, ToolCallID: "tu2"},
+	}, got)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestMessageRepo_ListAllUnfinishedNativeCards_SkipsABlockThatCannotBeDecodedAndReportsQueryErrors(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	mock.ExpectQuery("SELECT .* FROM `chat_message_blocks`").WillReturnRows(unfinishedCardRows().
+		AddRow(int64(9), "tu-broken", transcript_entity.BlockCodecDeflate, []byte("not a compressed block")).
+		AddRow(int64(10), "tu-open", transcript_entity.BlockCodecRaw,
+			[]byte(`{"parent_tool_call_id":"tu-open","kind":"local_bash","status":"running"}`)))
+	got, err := transcript_repo.NewMessage().ListAllUnfinishedNativeCards(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, []transcript_repo.UnfinishedCard{{SessionID: 10, ToolCallID: "tu-open"}}, got)
+
+	mock.ExpectQuery("SELECT .* FROM `chat_message_blocks`").WillReturnError(assert.AnError)
+	_, err = transcript_repo.NewMessage().ListAllUnfinishedNativeCards(ctx)
+	assert.ErrorIs(t, err, assert.AnError)
+}

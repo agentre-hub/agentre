@@ -170,6 +170,9 @@ type MessageRepo interface {
 	// 改卡会推宿主消息的版本(updatetime),那一列说明不了卡是什么时候建的。本机判据与
 	// ListOpenAgrctlCards 相同;压缩过的块在 Go 里解码再判,解不开的块跳过(记 warn)。
 	ListUnfinishedNativeCards(ctx context.Context, createdBefore time.Time) ([]UnfinishedCard, error)
+	// ListAllUnfinishedNativeCards 同上,给没有 chat_sessions 的 agentred 库用:不限会话、
+	// 不设时间界限(它在接受连接之前清扫,此时库里没有这次运行的卡)。
+	ListAllUnfinishedNativeCards(ctx context.Context) ([]UnfinishedCard, error)
 	// SettleSubagentState 把本会话里 tool_call_id==toolCallID 的那张卡按
 	// handlers.SettleUnfinishedSubagent 收尾(agent 进程已不在、任务没有结果时的终态),在同一把
 	// 会话锁里读-判-写:只改卡与各运行的 status,块里其余字段(含本版本不认识的)原样保留,

@@ -125,6 +125,15 @@ type SubagentCardPort interface {
 	FindSubagentCard(ctx context.Context, conversationID, toolCallID string) (*transcript_entity.Message, error)
 }
 
+// SubagentCardSettlePort 把一张已收口消息里、没有结果的派遣卡按共用规则收尾
+// (transcripthandlers.SettleUnfinishedSubagent:agent 进程已不在时的终态),落库只改卡的状态、
+// 保留块里本版本不认识的字段并推消息版本。交回是否改了卡;卡不存在或已有结果时 (false, nil)。
+//
+// 与 SubagentCardPort 分开声明(ISP):只有「收尾」这一条路要写,找卡的一侧不必知道它。
+type SubagentCardSettlePort interface {
+	SettleSubagentCard(ctx context.Context, conversationID, toolCallID string) (bool, error)
+}
+
 // DBStat 是 agentred 自己那个库此刻的落盘事实:文件在哪、占了多少字节。
 //
 // SizeBytes 是**整个库的体量**(主库文件 + 它的 WAL / SHM 旁文件):WAL 模式下刚写进去
