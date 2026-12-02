@@ -13,6 +13,11 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
 )
 
+// addBgRunning 把 ids 加入会话集合、不记在任何进程名下(进程身份为 0),见 addProcessBgRunning。
+func (s *chatSvc) addBgRunning(sessionID int64, ids ...string) bool {
+	return s.addProcessBgRunning(sessionID, 0, ids...)
+}
+
 func TestBgRunningSet_AddRemoveClearActive(t *testing.T) {
 	s := &chatSvc{}
 	if s.bgRunningActive(7) {
@@ -114,6 +119,26 @@ func TestReconcileBgRunningOnComplete_RemovesAndEmits(t *testing.T) {
 	}
 	if len(rec.events) != 1 || rec.events[0].SessionStatus.BgRunning {
 		t.Fatalf("want 1 session_status event with BgRunning=false, got %+v", rec.events)
+	}
+}
+
+// Given 一张后台任务卡在没有任何一轮在流的时候结束(agentred 补齐时整批写回更早的消息、
+// 没开出新的一轮), When 它退出后台运行集合, Then 新的后台运行标记推到会话级流上 ——
+// 没有流名就什么都不推,打开着的界面会一直显示「后台运行中」。
+func TestReconcileBgRunningOnComplete_GivenNoTurnStream_ThenItEmitsOnTheSessionStream(t *testing.T) {
+	rec := &recordingEmitter{}
+	s := &chatSvc{emitter: rec}
+	s.addBgRunning(12, "bg-done")
+	sess := &chat_entity.Session{ID: 12, AgentStatus: "idle"}
+
+	s.reconcileBgRunningOnComplete(context.Background(), sess, "bg-done", "")
+
+	got := rec.events()
+	if len(got) != 1 {
+		t.Fatalf("want 1 session_status event, got %+v", got)
+	}
+	if got[0].Name != AutonomousStreamName(12) || got[0].Payload.Kind != StreamSessionStatus || got[0].Payload.SessionStatus.BgRunning {
+		t.Fatalf("want BgRunning=false session_status on %s, got %+v", AutonomousStreamName(12), got[0])
 	}
 }
 

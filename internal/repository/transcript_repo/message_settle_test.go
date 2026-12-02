@@ -245,3 +245,27 @@ func TestMessageRepo_ListAllUnfinishedNativeCards_SkipsABlockThatCannotBeDecoded
 	_, err = transcript_repo.NewMessage().ListAllUnfinishedNativeCards(ctx)
 	assert.ErrorIs(t, err, assert.AnError)
 }
+
+func TestMessageRepo_ListSessionUnfinishedNativeCards_QueriesOneSessionOnly(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+
+	// agent 进程退出时只看它那条会话:会话在 SQL 里收窄,不扫别的会话的卡;不 JOIN chat_sessions
+	// (agentred 的库没有它),状态与来源判据与启动清单一致。
+	mock.ExpectQuery("SELECT .* FROM `chat_message_blocks` JOIN `chat_messages` ON .*"+
+		"`chat_messages`.`session_id` = \\?.*").
+		WithArgs("subagent_state", int64(7), transcript_entity.BlockCodecRaw, "running", "waiting", "stopped", "agrctl").
+		WillReturnRows(unfinishedCardRows().
+			AddRow(7, "tu1", transcript_entity.BlockCodecRaw,
+				[]byte(`{"parent_tool_call_id":"tu1","task_id":"t1","kind":"local_bash","status":"running"}`)).
+			AddRow(7, "tu2", transcript_entity.BlockCodecRaw,
+				[]byte(`{"parent_tool_call_id":"tu2","status":"completed"}`)))
+
+	got, err := transcript_repo.NewMessage().ListSessionUnfinishedNativeCards(ctx, 7)
+	require.NoError(t, err)
+	assert.Equal(t, []transcript_repo.UnfinishedCard{{SessionID: 7, ToolCallID: "tu1", TaskID: "t1"}}, got)
+	assert.NoError(t, mock.ExpectationsWereMet())
+
+	mock.ExpectQuery("SELECT .* FROM `chat_message_blocks`").WillReturnError(assert.AnError)
+	_, err = transcript_repo.NewMessage().ListSessionUnfinishedNativeCards(ctx, 7)
+	assert.ErrorIs(t, err, assert.AnError)
+}

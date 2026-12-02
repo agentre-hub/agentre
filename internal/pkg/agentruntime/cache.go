@@ -437,20 +437,6 @@ func (p *CLISessionPool) CloseAll(ctx context.Context) error {
 	}
 }
 
-// KillAll 摘空池并当场硬杀每个条目,不等任何一个 Close 返回。
-//
-// 给「宿主马上就要退出」那条路用:桌面端确认退出后 Shutdown 必须在 100ms 内返回
-// (见 internal/app 的退出契约),把优雅关闭放进异步 goroutine 等于进程先退、子进程
-// 被留下 —— 它们自带进程组,不会被连坐。收尾(Close)照旧在后台跑完。
-func (p *CLISessionPool) KillAll() {
-	for _, v := range p.drainAll() {
-		if killer, ok := v.(ctxKiller); ok {
-			_ = killer.Kill(context.Background())
-		}
-		go p.closeWithTimeout(v)
-	}
-}
-
 // drainAll 原子地摘空池并交回原来的条目。
 func (p *CLISessionPool) drainAll() []ctxCloser {
 	p.mu.Lock()

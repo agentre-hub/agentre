@@ -366,6 +366,10 @@ func (s *Session) readLoop() {
 		}
 		s.route(f, events, done)
 	}
+	// scanner 也会因读错(如一行超过 maxFrameBytes)提前收场,此时进程可能还活着、还在写:
+	// 此后没人读 stdout,转发 goroutine 就卡在无缓冲的管道上,reaper 等不到它、进程永远不被
+	// 回收 —— Close / Exited 一起挂住。读循环不再读了,就由它把剩下的输出读空。
+	s.proc.discardStdout()
 	if exitErr := s.proc.exitErrIfDone(); exitErr != nil {
 		s.rememberExitErr(exitErr)
 	}

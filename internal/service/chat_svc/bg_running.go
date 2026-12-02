@@ -24,11 +24,6 @@ func (s *chatSvc) bgSet(sessionID int64) *bgRunningSet {
 	return v.(*bgRunningSet)
 }
 
-// addBgRunning 把 ids 加入会话集合(不知道属于哪个进程),见 addProcessBgRunning。
-func (s *chatSvc) addBgRunning(sessionID int64, ids ...string) bool {
-	return s.addProcessBgRunning(sessionID, 0, ids...)
-}
-
 // addProcessBgRunning 把 pid 开始或重新叫起的 ids 加入会话集合,有真正新增时返 true;已在
 // 集合里的 id 改记在 pid 名下。集合由空变非空时发一次 RunStateEvent(这条会话开始有后台活动)。
 func (s *chatSvc) addProcessBgRunning(sessionID int64, pid agentruntime.ProcessID, ids ...string) bool {
@@ -122,10 +117,14 @@ func (s *chatSvc) bgRunningActive(sessionID int64) bool {
 }
 
 // emitBgRunningStatus 推一帧 session_status，携带当前 agentStatus/needsAttention + 最新
-// bgRunning。后台 subagent 起/完成时调用，让前端 store 即时刷新。stream 为空则不 emit。
+// bgRunning。后台 subagent 起/完成时调用，让前端 store 即时刷新。stream 是正在流的那一轮;
+// 为空(没有在流的一轮,如补齐时整批写回更早的消息)时推到会话级流上,前端在那里只取 bgRunning。
 func (s *chatSvc) emitBgRunningStatus(ctx context.Context, sess *chat_entity.Session, stream string) {
-	if sess == nil || stream == "" {
+	if sess == nil {
 		return
+	}
+	if stream == "" {
+		stream = AutonomousStreamName(sess.ID)
 	}
 	s.emitter.Emit(ctx, stream, ChatStreamEvent{
 		Kind: StreamSessionStatus,

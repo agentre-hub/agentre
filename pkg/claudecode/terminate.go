@@ -68,6 +68,9 @@ func (p *process) closeStdin() {
 // discardStdout 在没人读 stdout 时把它读空:转发 goroutine 写的是无缓冲的 io.Pipe,
 // 没人读它就卡住,进程退出也等不到 exit。
 func (p *process) discardStdout() {
+	if p.stdout == nil {
+		return
+	}
 	go func() { _, _ = io.Copy(io.Discard, p.stdout) }()
 }
 

@@ -349,7 +349,7 @@ type chatSvc struct {
 	taskOwners taskowner.Registry
 	// processExits 记每个本机 agent 进程(会话 + 进程)还有几份消费没处理完,进程退出且这些
 	// 都处理完之后才收尾它的任务,零值可用。见 process_exit.go。
-	processExits processExitTracker
+	processExits agentruntime.ProcessHolds[processWatcherKey]
 
 	// goalsImpl 惰性构造,见「目标」一节。
 	goalsOnce sync.Once

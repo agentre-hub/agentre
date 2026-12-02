@@ -306,26 +306,6 @@ func TestCloseAll_GivenContextExpiresBeforeGrace_WhenClosing_ThenOutstandingSess
 	}
 }
 
-// Given 池里有常驻会话, When 宿主要立刻退出而调 KillAll, Then 每个条目当场被硬杀、
-// 池清空,且调用方不必等任何一个 Close 返回。
-//
-// 桌面端「确认退出」这条路上 Shutdown 必须在 100ms 内返回(见 app_quit_test),优雅
-// 关闭放在异步 goroutine 里等于进程先退、子进程被留下 —— 那条路要的就是这一刀。
-func TestKillAll_GivenPooledSessions_WhenHostExitsNow_ThenEverySessionIsKilledSynchronously(t *testing.T) {
-	p := NewCLISessionPool(8)
-	wedged := newWedgedSession()
-	p.Put("wedged", wedged)
-
-	p.KillAll()
-
-	select {
-	case <-wedged.killed:
-	default:
-		t.Fatal("KillAll 返回时会话还没被硬杀")
-	}
-	assert.Equal(t, 0, p.Len())
-}
-
 // Given 一个已经闲置超过存活期的会话, When 清扫跑过, Then 它被关掉并移出池。
 //
 // 池此前只有条数上限(8 条 idle),没有时间上限:一个开过一次就再没碰过的会话会把

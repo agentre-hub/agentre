@@ -360,6 +360,21 @@ func (mr *MockMessageRepoMockRecorder) ListOpenAgrctlCards(ctx any) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListOpenAgrctlCards", reflect.TypeOf((*MockMessageRepo)(nil).ListOpenAgrctlCards), ctx)
 }
 
+// ListSessionUnfinishedNativeCards mocks base method.
+func (m *MockMessageRepo) ListSessionUnfinishedNativeCards(ctx context.Context, sessionID int64) ([]transcript_repo.UnfinishedCard, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListSessionUnfinishedNativeCards", ctx, sessionID)
+	ret0, _ := ret[0].([]transcript_repo.UnfinishedCard)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListSessionUnfinishedNativeCards indicates an expected call of ListSessionUnfinishedNativeCards.
+func (mr *MockMessageRepoMockRecorder) ListSessionUnfinishedNativeCards(ctx, sessionID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListSessionUnfinishedNativeCards", reflect.TypeOf((*MockMessageRepo)(nil).ListSessionUnfinishedNativeCards), ctx, sessionID)
+}
+
 // ListUnfinishedNativeCards mocks base method.
 func (m *MockMessageRepo) ListUnfinishedNativeCards(ctx context.Context, createdBefore time.Time) ([]transcript_repo.UnfinishedCard, error) {
 	m.ctrl.T.Helper()

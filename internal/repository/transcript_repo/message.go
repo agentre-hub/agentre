@@ -176,6 +176,9 @@ type MessageRepo interface {
 	// ListAllUnfinishedNativeCards 同上,给没有 chat_sessions 的 agentred 库用:不限会话、
 	// 不设时间界限(它在接受连接之前清扫,此时库里没有这次运行的卡)。
 	ListAllUnfinishedNativeCards(ctx context.Context) ([]UnfinishedCard, error)
+	// ListSessionUnfinishedNativeCards 同上,只列 sessionID 这一条会话(不看执行位置、不设时间
+	// 界限):agent 进程退出时宿主据它找这个进程在那条会话里可能还拥有的卡。
+	ListSessionUnfinishedNativeCards(ctx context.Context, sessionID int64) ([]UnfinishedCard, error)
 	// SettleSubagentState 把本会话里 tool_call_id==toolCallID 的那张卡按
 	// handlers.SettleUnfinishedSubagent 收尾(agent 进程已不在、任务没有结果时的终态),在同一把
 	// 会话锁里读-判-写:只改卡与各运行的 status,块里其余字段(含本版本不认识的)原样保留,

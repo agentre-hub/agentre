@@ -44,6 +44,9 @@ type cardTranscript struct {
 	seq      int64
 	bodies   map[int64]string
 	finished chan int64
+	// startHook 非 nil 时在每一轮开头(StartTurn 落库之前、不持锁)被调,n 是这是第几轮。
+	startHook func(n int64)
+	starts    int64
 }
 
 func newCardTranscript() *cardTranscript {
@@ -53,6 +56,13 @@ func newCardTranscript() *cardTranscript {
 func (c *cardTranscript) StartTurn(
 	context.Context, string, string, []blocks.ContentBlock, transcript.UserSource,
 ) (*transcript_entity.Message, *transcript_entity.Message, error) {
+	c.mu.Lock()
+	c.starts++
+	n, hook := c.starts, c.startHook
+	c.mu.Unlock()
+	if hook != nil {
+		hook(n)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.nextID++

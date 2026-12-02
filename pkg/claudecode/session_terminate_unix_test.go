@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -274,5 +275,34 @@ func TestQueryModels_GivenStartupCancelled_WhenReturning_ThenProcessIsClosedBySt
 
 	require.ErrorIs(t, err, context.Canceled)
 	waitExited(t, spawned, 2*time.Second)
+	assert.Equal(t, []string{"eof", "term"}, readEvents(t, events))
+}
+
+// Given CLI 写出一行超过读循环上限(maxFrameBytes)的输出,读循环因此提前收场、此后没人再读
+// stdout, When 平时关闭, Then 进程照常被 SIGTERM 收掉、被回收,Close 返回 —— stdout 转发不能
+// 卡在没人读的管道上,把回收、Exited 和 Close 一起挂住。
+func TestSessionClose_GivenReadLoopStoppedOnAnOversizedFrame_WhenClosing_ThenTheProcessIsStillReaped(t *testing.T) {
+	setCloseWaitsForTest(t, 100*time.Millisecond, 2*time.Second)
+	oversized := `head -c ` + strconv.Itoa(maxFrameBytes+(1<<20)) + ` /dev/zero | tr '\0' x; echo; `
+	p, events := startFakeCLI(t, `trap 'echo term >> "$1"; trap - TERM; kill -TERM $$' TERM; `+
+		fakeCLIStdinReader+oversized+fakeCLIIdleLoop)
+	// 用例失败时也别让 startFakeCLI 的清理(强杀后等回收)挂住:先把剩下的输出读空。
+	t.Cleanup(p.discardStdout)
+	s := newSession(p, nil, "")
+	go s.readLoop()
+	select {
+	case <-s.readerDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("读循环没有因超长的一行收场")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	require.NoError(t, s.Close(ctx), "进程退出后 Close 应当返回,而不是等到 ctx 到期")
+	select {
+	case <-s.Exited():
+	default:
+		t.Fatal("Close 返回时进程应当已被回收")
+	}
 	assert.Equal(t, []string{"eof", "term"}, readEvents(t, events))
 }

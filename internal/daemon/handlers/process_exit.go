@@ -24,7 +24,8 @@ import (
 // AgentProcesses 是 Daemon 级的本机 agent 进程账,零值可用,可并发使用:
 //   - 任务归属表:每轮的 TurnContext 带上它,开始帧按它认领任务;进程退出、点停止时按它判断
 //     能不能收尾一张卡。
-//   - 每个进程(会话 + 进程)还有几份消费没处理完:都处理完、进程又已退出,才收尾它的卡。
+//   - 每个进程(会话 + 进程)还有几份消费没处理完:都处理完、进程又已退出,才收尾它的卡
+//     (与桌面端共用 agentruntime.ProcessHolds)。
 //   - 每个进程的自主续轮转发去重:新进程可能在旧进程收尾时就起来,两个进程的流都要有人转发。
 //
 // 它必须 Daemon 级:RuntimeHandlers 每条连接一份,而进程与它的流活过发起它的那条连接,停止也
@@ -32,9 +33,10 @@ import (
 type AgentProcesses struct {
 	owners taskowner.Registry
 
+	// holds 记每个进程还有几份消费没处理完(见 agentruntime.ProcessHolds)。
+	holds agentruntime.ProcessHolds[processKey]
+
 	mu sync.Mutex
-	// exits 记每个进程还有几份消费没处理完(见 processHolds)。
-	exits map[processKey]*processHolds
 	// autoSubs 是在转发自主续轮的进程;转发协程在那条流关闭时退出并摘掉这一格。
 	autoSubs map[processKey]struct{}
 	// watchers 数还在等进程退出、或正在收尾的协程,让测试在换掉全局 logger 之前等它们收场。
@@ -46,71 +48,6 @@ type AgentProcesses struct {
 type processKey struct {
 	rid int64
 	pid agentruntime.ProcessID
-}
-
-type processHolds struct {
-	holds int
-	// idle 在 holds 归零时关闭;再有消费登记时换一个新的。
-	idle chan struct{}
-}
-
-// hold 给 key 登记一份消费;isNew 表示条目是这次新建的(调用方要为它起一个等退出的协程)。
-// existingOnly 时只在条目已存在时登记(自主续轮由已登记的那一轮带起来),否则交回 nil。
-func (p *AgentProcesses) hold(key processKey, existingOnly bool) (e *processHolds, isNew bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	e, ok := p.exits[key]
-	if !ok {
-		if existingOnly {
-			return nil, false
-		}
-		if p.exits == nil {
-			p.exits = map[processKey]*processHolds{}
-		}
-		e = &processHolds{}
-		p.exits[key] = e
-	}
-	if e.holds == 0 {
-		e.idle = make(chan struct{})
-	}
-	e.holds++
-	return e, !ok
-}
-
-// releaser 交回撤销 e 上一份登记的函数,重复调用只算一次。
-func (p *AgentProcesses) releaser(e *processHolds) func() {
-	if e == nil {
-		return func() {}
-	}
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			p.mu.Lock()
-			defer p.mu.Unlock()
-			e.holds--
-			if e.holds == 0 {
-				close(e.idle)
-			}
-		})
-	}
-}
-
-// waitIdle 等 e 上的消费全部处理完,随即把条目摘出表:此后再登记的消费(一轮在这次收尾之后
-// 才开始处理)建新条目、各自再收尾一次。
-func (p *AgentProcesses) waitIdle(key processKey, e *processHolds) {
-	for {
-		p.mu.Lock()
-		if e.holds == 0 {
-			if p.exits[key] == e {
-				delete(p.exits, key)
-			}
-			p.mu.Unlock()
-			return
-		}
-		idle := e.idle
-		p.mu.Unlock()
-		<-idle
-	}
 }
 
 // subscribeAutonomous 占下 key 的自主续轮转发;已有协程在转发时交回 false。
@@ -152,18 +89,18 @@ func (h *RuntimeHandlers) watchProcessExit(em *sessionEmitter, result *agentrunt
 	}
 	src := result.ProcessExit
 	key := processKey{rid: em.rid, pid: src.ProcessID()}
-	e, isNew := h.procs.hold(key, false)
-	if isNew {
+	release, awaitIdle := h.procs.holds.Hold(key)
+	if awaitIdle != nil {
 		done := src.Done(agentruntime.ProcessStreamTurns, agentruntime.ProcessStreamAutonomousTurns)
 		h.procs.watchers.Add(1)
 		go func() {
 			defer h.procs.watchers.Done()
 			<-done
-			h.procs.waitIdle(key, e)
+			awaitIdle()
 			h.settleExitedProcess(em, key.pid)
 		}()
 	}
-	return h.procs.releaser(e)
+	return release
 }
 
 // settleExitedProcess 收尾已退出的进程 pid 在这条对话里仍拥有的、没有结果的卡(CardSettler:子代理

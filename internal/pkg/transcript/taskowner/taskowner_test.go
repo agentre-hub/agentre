@@ -280,8 +280,8 @@ func TestRegistry_Release(t *testing.T) {
 				held := len(reg.tasks)
 				reg.mu.Unlock()
 				So(kept, ShouldBeTrue)
-				// WriteIfUnclaimed 上面那两次查询各留下一个无主条目;旧进程那两条已不在。
-				So(held, ShouldEqual, 3)
+				// 只剩新进程那一条:旧进程那两条已摘走,上面那几次查询也不留下无主条目。
+				So(held, ShouldEqual, 1)
 			})
 
 			Convey("Then the newer process still owns its task", func() {
@@ -323,6 +323,41 @@ func TestRegistry_Release(t *testing.T) {
 			owned := &recorder{}
 			ok, _ := reg.WriteIfOwned(oldA, newProc, owned.write)
 			So(ok, ShouldBeTrue)
+		})
+	})
+}
+
+// Given 一批从没有进程认领过的任务, When 宿主按归属查询它们(进程退出收尾逐张 WriteIfOwned、
+// 启动清理与停止 WriteIfUnclaimed、不知道进程的流 Claim), Then 表里不为它们留下任何条目 ——
+// 否则每次进程退出、每次启动都让表多出一批永远摘不掉的无主条目。
+func TestRegistry_QueriesOnUnclaimedTasksKeepNothing(t *testing.T) {
+	Convey("Given tasks no process has claimed", t, func() {
+		var reg Registry
+		owned, unclaimed, unknown := KeyFor(7, "task-a", ""), KeyFor(7, "task-b", ""), KeyFor(7, "", "toolu-c")
+
+		Convey("When the host writes them by ownership, Then the writes behave as before and nothing is kept", func() {
+			w := &recorder{}
+			ok, _ := reg.WriteIfOwned(owned, oldProc, w.write)
+			So(ok, ShouldBeFalse)
+			ok, _ = reg.WriteIfUnclaimed(unclaimed, w.write)
+			So(ok, ShouldBeTrue)
+			ok, _ = reg.Claim(unknown, 0, w.write)
+			So(ok, ShouldBeTrue)
+			So(w.calls, ShouldEqual, 2)
+
+			reg.mu.Lock()
+			held := len(reg.tasks)
+			reg.mu.Unlock()
+			So(held, ShouldEqual, 0)
+
+			Convey("And a process can still claim each of them afterwards", func() {
+				for _, key := range []Key{owned, unclaimed, unknown} {
+					ok, _ := reg.Claim(key, newProc, (&recorder{}).write)
+					So(ok, ShouldBeTrue)
+					ok, _ = reg.WriteIfOwned(key, newProc, (&recorder{}).write)
+					So(ok, ShouldBeTrue)
+				}
+			})
 		})
 	})
 }

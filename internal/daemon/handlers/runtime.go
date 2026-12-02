@@ -1540,9 +1540,10 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 			em.emit(origin.doneMethod(), &frame)
 		}
 		h.logFanoutSummary(em, owner, startedAt, removed, count, kindHist, frame)
-		processHold()
 		if next != nil {
-			h.runSteerReplay(em, next)
+			h.runSteerReplay(em, next, h.handOverProcessHold(em, next, processHold))
+		} else {
+			processHold()
 		}
 		return
 	}
@@ -1558,10 +1559,23 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 		next = h.settlePiTurn(em, owner, scribe, result, frame)
 	}
 	h.logFanoutSummary(em, owner, startedAt, current, count, kindHist, frame)
-	processHold()
 	if next != nil {
-		h.runSteerReplay(em, next)
+		h.runSteerReplay(em, next, h.handOverProcessHold(em, next, processHold))
+	} else {
+		processHold()
 	}
+}
+
+// handOverProcessHold 先给续跑的那一轮 next 登记它对进程的那份消费,再交回这一轮的 processHold,
+// 交回 next 的那份(由 runSteerReplay 跑完那一轮后撤销)。
+//
+// 顺序不能反:续跑那一轮多半还在同一个进程上,这一轮先交回的话,进程若已退出,收尾会在
+// 那一轮还没处理(甚至还没认领它的卡)时就开始 —— 那一轮里有结果的卡先被收成已停止,
+// 那一轮认领的卡又被这次收尾末尾的 Release 抹掉归属,它自己的收尾再也认不出来。
+func (h *RuntimeHandlers) handOverProcessHold(em *sessionEmitter, next *steerReplay, processHold func()) func() {
+	nextHold := h.watchProcessExit(em, next.result)
+	processHold()
+	return nextHold
 }
 
 // settlePiTurn 给已经认领了终态的 Pi generation 收尾,交回据残留插话开起来的下一轮
@@ -1796,7 +1810,9 @@ func (h *RuntimeHandlers) openSteerReplay(em *sessionEmitter, origin *turnOrigin
 // runSteerReplay 宣告并跑完 openSteerReplay 开起来的那一轮:先 autonomousTurn.started,
 // 再起手转录(用户那一行就是合并后的插话),然后与任何一轮一样 fanout —— 收尾时同样会
 // 再取一次残留,所以续跑能一轮接一轮地串下去,直到排队清空。
-func (h *RuntimeHandlers) runSteerReplay(em *sessionEmitter, next *steerReplay) {
+//
+// processHold 是调用方已经为这一轮登记好的那份进程消费(watchProcessExit),这一轮收尾后撤销。
+func (h *RuntimeHandlers) runSteerReplay(em *sessionEmitter, next *steerReplay, processHold func()) {
 	var turnToken uint64
 	if next.result != nil {
 		turnToken = next.result.TurnToken
@@ -1807,9 +1823,8 @@ func (h *RuntimeHandlers) runSteerReplay(em *sessionEmitter, next *steerReplay) 
 		TurnToken:      turnToken,
 	})
 	scribe, _, _ := h.beginTranscript(em, next.origin.req.UserText, nil, next.source, processIDOf(next.result))
-	// 续跑的 Run 可能重新 spawn 了子进程:与 Run 一样,先登记这一轮对它的消费,此刻订阅才拿得到
-	// 新的那条 channel。
-	processHold := h.watchProcessExit(em, next.result)
+	// 续跑的 Run 可能重新 spawn 了子进程:与 Run 一样,这一轮对它的消费已先登记(processHold),
+	// 此刻订阅才拿得到新的那条 channel。
 	if src, ok := next.origin.rt.(agentruntime.AutonomousTurnSource); ok {
 		h.startAutonomousFanout(em, src, processIDOf(next.result))
 	}
@@ -1884,8 +1899,7 @@ func (h *RuntimeHandlers) startAutonomousFanout(em *sessionEmitter, src agentrun
 	}
 	// 订阅活着 = 这条会话的进程活着:桌面端附带的租约留到它退出(见 holdRunLeases)。
 	h.sessionProcessStarted(rid)
-	e, _ := h.procs.hold(key, true)
-	release := h.procs.releaser(e)
+	release := h.procs.holds.HoldExisting(key)
 	turns := src.AutonomousTurns(rid)
 	h.background.Go(func() {
 		defer release()
@@ -1960,15 +1974,17 @@ func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentrunt
 	}
 	if next != nil {
 		// 另起协程:这一个还要接着收下一轮自主续轮。留给进程的租约由那一轮接着占着。此刻
-		// 进程的订阅还在,它们还没丢(见 sessionProcessEnded)。
+		// 进程的订阅还在,它们还没丢(见 sessionProcessEnded)。续跑那一轮对进程的登记在这里
+		// 同步做完:转发协程的那份登记随自主续轮流关闭而交回,不能拖到新协程里才登记。
 		leaseTokens := h.resumeParkedLeases(em.rid)
+		processHold := h.watchProcessExit(em, next.result)
 		h.background.Go(func() {
 			defer func() {
 				for _, token := range leaseTokens {
 					h.endTurnLeases(em.rid, token)
 				}
 			}()
-			h.runSteerReplay(em, next)
+			h.runSteerReplay(em, next, processHold)
 		})
 	}
 	log.Printf("runtime.autonomousTurn: forwarded conversation=%s trigger=%s events=%d hasStopErr=%t stopErrBytes=%d stopErrCode=%d",

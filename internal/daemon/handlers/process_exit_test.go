@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -437,6 +438,45 @@ func TestRuntime_GivenAgentProcessExits_ThenCardsItStillOwnsAreSettled(t *testin
 		assert.NotContains(t, rig.publishedStatuses("tu-agent"), "canceled", "这一轮处理完之前不收尾")
 	})
 
+	t.Run("Given the exited process's turn ends with leftover steers replayed as the next turn on it, Then cards are settled only after the replay turn", func(t *testing.T) {
+		rig := newExitRig(t)
+		p1 := rig.newProc()
+		var runs atomic.Int32
+		rig.rt.runFn = func(context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+			events := turnOf(bgBash("tu-bash", "b1"), bgAgent("tu-agent", "a1"))
+			if runs.Add(1) > 1 {
+				// 续跑的那一轮里,子代理交回了结果。
+				events = []agentruntime.Event{
+					agentruntime.SubagentDone{ToolCallID: "tu-agent", Info: agentruntime.SubagentInfo{TaskID: "a1", Status: "completed"}},
+					agentruntime.Done{},
+				}
+			}
+			ch, result := p1.turn(events...)
+			return ch, result, nil
+		}
+		rig.rt.drainFn = drainOnce(agentruntime.ConsumedSteer{QueuedID: "q1", Text: "later"})
+		// 续跑那一轮起手之前留一段空档:上一轮已交回它那份登记,续跑那一轮还没登记的话,
+		// 收尾就会在这段空档里抢先跑。
+		rig.store.startHook = func(n int64) {
+			if n != 2 {
+				return
+			}
+			deadline := time.Now().Add(300 * time.Millisecond)
+			for time.Now().Before(deadline) && rig.status(t, 1, "tu-agent") == "running" {
+				time.Sleep(5 * time.Millisecond)
+			}
+		}
+		p1.exitNow()
+
+		first := rig.run(t, p1)
+		rig.store.awaitFinished(t)
+
+		require.Eventually(t, func() bool { return rig.status(t, first, "tu-bash") == "unknown" },
+			2*time.Second, 5*time.Millisecond)
+		assert.Equal(t, "completed", rig.status(t, first, "tu-agent"))
+		assert.NotContains(t, rig.publishedStatuses("tu-agent"), "canceled", "续跑那一轮处理完之前不收尾")
+	})
+
 	t.Run("Given a newer process re-invoked a task, When the old process exits, Then that task and the newer process's stream are untouched", func(t *testing.T) {
 		rig := newExitRig(t)
 		p1 := rig.newProc()
@@ -521,15 +561,17 @@ func TestRuntime_GivenAgentProcessExits_ThenCardsItStillOwnsAreSettled(t *testin
 		beginShutdownForTest(t)
 
 		p1.exitNow()
+		// 等这个进程的退出处理真正跑完,再断言它什么都没改。
+		handlers.WaitProcessExitWatchers(rig.procs)
 
-		assert.Never(t, func() bool { return rig.status(t, msg, "tu-bash") != "running" },
-			200*time.Millisecond, 10*time.Millisecond, "停止中不与收尾抢,卡留给下次启动")
+		assert.Equal(t, "running", rig.status(t, msg, "tu-bash"), "停止中不与收尾抢,卡留给下次启动")
+		assert.Zero(t, rig.settler.calls)
 	})
 }
 
-// Given 一条连接上的新进程正拥有一个任务(它重新叫起了它), When 另一条连接停止这个任务而 runtime
-// 报「没有活跃轮次」, Then 那张卡不被收尾 —— 它归那个仍在的进程。
-func TestStopBackgroundTask_GivenANewerProcessOwnsTheTask_ThenItsCardIsNotSettled(t *testing.T) {
+// Given 一个仍在的进程拥有一个任务, When 另一条连接停止这个任务而 runtime 报「没有活跃轮次」,
+// Then 那张卡不被收尾 —— 它归那个仍在的进程。
+func TestStopBackgroundTask_GivenALiveProcessOwnsTheTask_ThenItsCardIsNotSettled(t *testing.T) {
 	rig := newExitRig(t)
 	p1 := rig.newProc()
 	msg := rig.run(t, p1, turnOf(bgBash("tu-bash", "b1"))...)

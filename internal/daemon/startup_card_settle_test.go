@@ -41,12 +41,11 @@ func TestSettleUnfinishedCards_GivenTheListCannotBeRead_ThenTheErrorComesBack(t 
 	assert.ErrorIs(t, err, errStoreTestBoom)
 }
 
-// Given 库里有几条对话的没有结果的卡;When 列出一条对话的;Then 只交回那条对话的卡(带 task_id)。
+// Given 库里有几条对话的没有结果的卡;When 列出一条对话的;Then 只按那条对话去读,交回它的卡(带 task_id)。
 func TestListUnfinishedSubagentCards_GivenCardsOfSeveralConversations_ThenOnlyThatConversationsCards(t *testing.T) {
 	ctx, f := setupTranscriptStoreTest(t)
-	f.messages.EXPECT().ListAllUnfinishedNativeCards(gomock.Any()).Return([]transcript_repo.UnfinishedCard{
+	f.messages.EXPECT().ListSessionUnfinishedNativeCards(gomock.Any(), storeTestSessionID).Return([]transcript_repo.UnfinishedCard{
 		{SessionID: storeTestSessionID, ToolCallID: "tu-mine", TaskID: "t-mine"},
-		{SessionID: 99, ToolCallID: "tu-other", TaskID: "t-other"},
 		{SessionID: storeTestSessionID, ToolCallID: "tu-pi"},
 	}, nil)
 
@@ -60,7 +59,7 @@ func TestListUnfinishedSubagentCards_GivenCardsOfSeveralConversations_ThenOnlyTh
 
 func TestListUnfinishedSubagentCards_GivenTheListCannotBeRead_ThenTheErrorComesBack(t *testing.T) {
 	ctx, f := setupTranscriptStoreTest(t)
-	f.messages.EXPECT().ListAllUnfinishedNativeCards(gomock.Any()).Return(nil, errStoreTestBoom)
+	f.messages.EXPECT().ListSessionUnfinishedNativeCards(gomock.Any(), storeTestSessionID).Return(nil, errStoreTestBoom)
 
 	_, err := f.store.ListUnfinishedSubagentCards(ctx, storeTestConversationID)
 

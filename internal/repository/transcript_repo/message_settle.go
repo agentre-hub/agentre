@@ -38,6 +38,14 @@ func (r *messageRepo) ListAllUnfinishedNativeCards(ctx context.Context) ([]Unfin
 	return scanUnfinishedNativeCards(ctx, func(q *gorm.DB) *gorm.DB { return q })
 }
 
+// ListSessionUnfinishedNativeCards 只列一条会话:agent 进程退出时宿主只收尾它那条会话的卡,
+// 会话在 SQL 里收窄,不扫别的会话。不 JOIN chat_sessions,桌面端与 agentred 的库都能用。
+func (r *messageRepo) ListSessionUnfinishedNativeCards(ctx context.Context, sessionID int64) ([]UnfinishedCard, error) {
+	return scanUnfinishedNativeCards(ctx, func(q *gorm.DB) *gorm.DB {
+		return q.Where("`chat_messages`.`session_id` = ?", sessionID)
+	})
+}
+
 // scanUnfinishedNativeCards 取没有结果(或旧值 stopped)的原生卡;scope 补上各宿主自己的会话范围。
 func scanUnfinishedNativeCards(ctx context.Context, scope func(*gorm.DB) *gorm.DB) ([]UnfinishedCard, error) {
 	var rows []openAgrctlCardRow

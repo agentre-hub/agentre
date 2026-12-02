@@ -10,8 +10,8 @@
 //   - WriteIfOwned:只有这个进程仍是任务的主人时才写(如它退出时收尾自己的任务)。
 //   - WriteIfUnclaimed:只有这次运行里还没有任何进程认领过它时才写(如启动时清理更早留下的卡)。
 //
-// 进程退出、宿主收尾完它的任务之后 Release 它:它拥有的条目不再保留,表不会随进程一个个
-// 起落而只增不减。
+// 进程退出、宿主收尾完它的任务之后 Release 它:它拥有的条目不再保留;没有主人的任务本来
+// 就不留条目,表不会随进程一个个起落、随一次次查询而只增不减。
 //
 // 判断与写入在同一把按任务的锁里完成:写入进行中另一个进程的认领要等它写完,判断过后
 // 归属不会在写入前被换掉。写入函数在锁内运行,不得回调本表。
@@ -72,7 +72,7 @@ func (r *Registry) Claim(key Key, pid agentruntime.ProcessID, write func() error
 		return true, write()
 	}
 	t := r.lock(key)
-	defer t.mu.Unlock()
+	defer r.unlock(key, t)
 	if t.owner > pid {
 		return false, nil
 	}
@@ -90,7 +90,7 @@ func (r *Registry) WriteIfOwned(key Key, pid agentruntime.ProcessID, write func(
 		return false, nil
 	}
 	t := r.lock(key)
-	defer t.mu.Unlock()
+	defer r.unlock(key, t)
 	if t.owner != pid {
 		return false, nil
 	}
@@ -107,7 +107,7 @@ func (r *Registry) WriteIfUnclaimed(key Key, write func() error) (bool, error) {
 		return true, write()
 	}
 	t := r.lock(key)
-	defer t.mu.Unlock()
+	defer r.unlock(key, t)
 	if t.owner != 0 {
 		return false, nil
 	}
@@ -144,7 +144,22 @@ func (r *Registry) Release(pid agentruntime.ProcessID) {
 	}
 }
 
-// lock 取出 key 的条目并锁住它,调用方负责解锁。
+// unlock 解锁 lock 交回的条目;它仍然无主时随即摘出表(同 Release 的做法):按归属查询一个
+// 没人认领的任务(进程退出逐张 WriteIfOwned、启动清理与停止 WriteIfUnclaimed、不知道进程的
+// Claim)不在表里留下条目。
+func (r *Registry) unlock(key Key, t *task) {
+	if t.owner == 0 {
+		t.released = true
+		r.mu.Lock()
+		if r.tasks[key] == t {
+			delete(r.tasks, key)
+		}
+		r.mu.Unlock()
+	}
+	t.mu.Unlock()
+}
+
+// lock 取出 key 的条目并锁住它,调用方用 unlock 解锁。
 func (r *Registry) lock(key Key) *task {
 	for {
 		r.mu.Lock()

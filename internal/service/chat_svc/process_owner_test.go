@@ -240,12 +240,19 @@ func (p *switchingSources) exit(pid agentruntime.ProcessID) {
 	}
 }
 
-// goroutineID 取当前 goroutine 的编号(runtime.Stack 首行 "goroutine N [...")。
+// goroutineID 取当前 goroutine 的编号(runtime.Stack 首行 "goroutine N [...")。解不出时直接
+// panic:交回 0 会让所有订阅都被当成同一个 goroutine 上的,用例就再也拦不住拖进协程的订阅。
 func goroutineID() uint64 {
 	buf := make([]byte, 64)
 	buf = buf[:runtime.Stack(buf, false)]
 	fields := strings.Fields(strings.TrimPrefix(string(buf), "goroutine "))
-	id, _ := strconv.ParseUint(fields[0], 10, 64)
+	if len(fields) == 0 {
+		panic("goroutineID: unexpected runtime.Stack header: " + string(buf))
+	}
+	id, err := strconv.ParseUint(fields[0], 10, 64)
+	if err != nil || id == 0 {
+		panic("goroutineID: unexpected runtime.Stack header: " + string(buf))
+	}
 	return id
 }
 

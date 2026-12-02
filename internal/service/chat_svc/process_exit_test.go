@@ -99,15 +99,14 @@ func TestProcessExit_SettlesTheCardsTheExitedProcessStillOwns(t *testing.T) {
 		releaseTurn := svc.watchProcessExit(sessionID, src, agentruntime.ProcessStreamTurns)
 
 		var listed atomic.Bool
-		msgRepo.EXPECT().ListUnfinishedNativeCards(gomock.Any(), gomock.Any()).
-			DoAndReturn(func(context.Context, time.Time) ([]transcript_repo.UnfinishedCard, error) {
+		msgRepo.EXPECT().ListSessionUnfinishedNativeCards(gomock.Any(), sessionID).
+			DoAndReturn(func(context.Context, int64) ([]transcript_repo.UnfinishedCard, error) {
 				listed.Store(true)
 				return []transcript_repo.UnfinishedCard{
 					{SessionID: sessionID, ToolCallID: "tu-bash", TaskID: "t-bash"},
 					{SessionID: sessionID, ToolCallID: "tu-agent", TaskID: "t-agent"},
 					{SessionID: sessionID, ToolCallID: "tu-moved", TaskID: "t-moved"},
 					{SessionID: sessionID, ToolCallID: "tu-orphan", TaskID: "t-orphan"},
-					{SessionID: 10, ToolCallID: "tu-elsewhere", TaskID: "t-elsewhere"},
 				}, nil
 			})
 		msgRepo.EXPECT().SettleSubagentState(gomock.Any(), sessionID, "tu-bash").
@@ -155,7 +154,7 @@ func TestProcessExit_SettlesTheCardsTheExitedProcessStillOwns(t *testing.T) {
 			releaseLate := svc.watchProcessExit(sessionID, src, agentruntime.ProcessStreamTurns)
 			_, err := svc.taskOwners.Claim(lateKey, exitingProcess, func() error { return nil })
 			So(err, ShouldBeNil)
-			msgRepo.EXPECT().ListUnfinishedNativeCards(gomock.Any(), gomock.Any()).
+			msgRepo.EXPECT().ListSessionUnfinishedNativeCards(gomock.Any(), sessionID).
 				Return([]transcript_repo.UnfinishedCard{{SessionID: sessionID, ToolCallID: "tu-late", TaskID: "t-late"}}, nil)
 			msgRepo.EXPECT().SettleSubagentState(gomock.Any(), sessionID, "tu-late").
 				Return(&blocks.SubagentStateBlock{ParentToolCallID: "tu-late", Kind: agentruntime.SubagentKindLocalBash, Status: "unknown"}, nil)
