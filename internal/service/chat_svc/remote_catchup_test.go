@@ -22,6 +22,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
+	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -606,7 +608,7 @@ func TestCatchUpRemoteSessions_UnresolvedBackendSessionIsNotJudged(t *testing.T)
 }
 
 // Given 启动补齐那一刻设备拨不通(会话因此一条都没判),When 设备监视随后报它重新上线,
-// Then 补齐重跑一遍,这次拿到判据的会话才收尾;补成了之后再上线不重复补。
+// Then 补齐重跑一遍,这次拿到判据的会话才收尾。
 //
 // 补齐只在 App.Startup 的一个 goroutine 里跑一次,此后没有任何东西重跑它 ——
 // 开机自启早于 Wi-Fi/VPN 就绪的那一次失败因此是终局:该设备在本进程内再不会补齐或接管。
@@ -651,7 +653,7 @@ func TestCatchUpRemoteDevice_RetriesWhenDeviceComesBackOnline(t *testing.T) {
 	row := &chat_entity.Session{ID: 100, ConversationID: execConvID(100), AgentID: 9, AgentStatus: "running", Status: consts.ACTIVE,
 		EngineProfileID: 3, ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5}
 	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
-	// 启动那次一遍,设备回来那次一遍;补成之后的第三次不再读库。
+	// 启动那次一遍,设备回来那次一遍。
 	sessRepo.EXPECT().ListRemoteExecSessions(gomock.Any()).
 		Return([]*chat_entity.Session{row}, nil).Times(2)
 	sessRepo.EXPECT().Find(gomock.Any(), row.ID).Return(row, nil).AnyTimes()
@@ -688,10 +690,118 @@ func TestCatchUpRemoteDevice_RetriesWhenDeviceComesBackOnline(t *testing.T) {
 	require.NoError(t, svc.CatchUpRemoteDevice(ctx, deviceID))
 	assert.Equal(t, 1, client.countOf(wire.MethodSessionList),
 		"设备回来就补一次:会话清单是补齐的第一步")
+}
 
-	// 补成了的设备再上线不重复补:接下来的断连由 remote.Runtime 自己的重连接管负责。
+// Given 一台设备上次补齐成功,它上面一条会话空闲(本进程里没有轮次,remote.Runtime 不会为它
+// 自己重连),另一条会话本进程正跑着一轮,
+// When 设备断开又重新上线,而 agentred 在这期间改写了空闲那条会话里的卡(新 seq),
+// Then 会话清单重新问一遍,落下内容的空闲会话被拉回来;正跑着一轮的那条留给它自己那一轮的
+// 重连,不在这里接管、也不被判收尾。
+func TestCatchUpRemoteDevice_GivenAnEarlierCatchUpSucceeded_WhenTheDeviceReconnects_ThenIdleSessionsCatchUpAgain(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+
+	const (
+		deviceID int64 = 7
+		idle     int64 = 100
+		busy     int64 = 101
+	)
+	const fp = "sha256:beef"
+
+	var mu sync.Mutex
+	latest := int64(5)
+	client := newScriptedDaemonClient(func(method string, params, result any) error {
+		mu.Lock()
+		defer mu.Unlock()
+		switch method {
+		case wire.MethodSessionList:
+			*(result.(*wire.SessionListResult)) = wire.SessionListResult{Sessions: []wire.SessionSummary{
+				{ConversationID: execConvID(idle), LifecycleState: wire.SessionLifecycleIdle, LatestSeq: latest},
+				{ConversationID: execConvID(busy), LifecycleState: wire.SessionLifecycleIdle, LatestSeq: latest},
+			}}
+		case wire.MethodSessionAttach:
+			p := params.(wire.SessionAttachParams)
+			*(result.(*wire.SessionAttachResult)) = wire.SessionAttachResult{
+				ConversationID: p.ConversationID, LifecycleState: wire.SessionLifecycleIdle, LatestSeq: latest,
+			}
+		case wire.MethodSessionPull:
+			p := params.(wire.SessionPullParams)
+			*(result.(*wire.SessionPullResult)) = wire.SessionPullResult{Cursor: p.Cursor}
+		case wire.MethodSessionPendingWaiters:
+			*(result.(*wire.SessionPendingWaitersResult)) = wire.SessionPendingWaitersResult{}
+		}
+		return nil
+	})
+
+	pool := mock_remote_device_svc.NewMockConnPool(ctrl)
+	lease := mock_remote_device_svc.NewMockLease(ctrl)
+	lease.EXPECT().Client().Return(protorpctest.WrapConnection(client)).AnyTimes()
+	lease.EXPECT().Closed().Return(make(chan struct{})).AnyTimes()
+	lease.EXPECT().Release().AnyTimes()
+	pool.EXPECT().Borrow(gomock.Any(), deviceID).Return(lease, nil).AnyTimes()
+
+	rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
+	// 每一趟补齐最多读一次本机指纹;这里补了两趟。
+	rds.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).MaxTimes(2)
+	rds.EXPECT().Get(gomock.Any(), deviceID).
+		Return(&remote_device_svc.DeviceView{ID: deviceID, DaemonFingerprint: fp}, nil).AnyTimes()
+	prevSvc := remote_device_svc.Default()
+	remote_device_svc.SetDefault(rds)
+	t.Cleanup(func() { remote_device_svc.SetDefault(prevSvc) })
+
+	rows := []*chat_entity.Session{
+		{ID: idle, ConversationID: execConvID(idle), AgentID: 9, AgentStatus: "idle", Status: consts.ACTIVE,
+			EngineProfileID: 3, ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5},
+		{ID: busy, ConversationID: execConvID(busy), AgentID: 9, AgentStatus: "running", Status: consts.ACTIVE,
+			EngineProfileID: 3, ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5},
+	}
+	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
+	sessRepo.EXPECT().ListRemoteExecSessions(gomock.Any()).Return(rows, nil).AnyTimes()
+	for _, row := range rows {
+		sessRepo.EXPECT().Find(gomock.Any(), row.ID).Return(row, nil).AnyTimes()
+	}
+	sessRepo.EXPECT().UpdateEventCursor(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	// 启动那次本进程还没有轮次,两条都问过;重连那次只问空闲那条(带上 busy 调一次 gomock 就失败)。
+	sessRepo.EXPECT().ResetActiveSessionsByIDs(gomock.Any(), []int64{idle, busy}).Return(int64(1), nil).Times(1)
+	sessRepo.EXPECT().ResetActiveSessionsByIDs(gomock.Any(), []int64{idle}).Return(int64(0), nil).Times(1)
+
+	agtRepo := mock_agent_repo.NewMockAgentRepo(ctrl)
+	agtRepo.EXPECT().Find(gomock.Any(), int64(9)).
+		Return(&agent_entity.Agent{ID: 9, EngineProfileID: 3}, nil).AnyTimes()
+	profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
+	profiles.EXPECT().FindAnyStatus(gomock.Any(), int64(3)).Return(&engine_profile_entity.EngineProfile{
+		ID: 3, Type: string(engine_profile_entity.TypeClaudeCode),
+	}, nil).AnyTimes()
+
+	prevSess, prevAgent, prevProfiles := chat_repo.Session(), agent_repo.Agent(), engine_profile_repo.EngineProfile()
+	chat_repo.RegisterSession(sessRepo)
+	agent_repo.RegisterAgent(agtRepo)
+	engine_profile_repo.RegisterEngineProfile(profiles)
+	t.Cleanup(func() {
+		chat_repo.RegisterSession(prevSess)
+		agent_repo.RegisterAgent(prevAgent)
+		engine_profile_repo.RegisterEngineProfile(prevProfiles)
+	})
+
+	svc := NewChat(NoopEmitter{}).(*chatSvc)
+	svc.setConnPoolForTest(pool)
+	ctx := context.Background()
+
+	require.NoError(t, svc.CatchUpRemoteSessions(ctx))
+	require.Equal(t, 1, client.countOf(wire.MethodSessionList))
+	require.Zero(t, client.countOf(wire.MethodSessionPull), "启动那次两条都没落下内容")
+
+	// 一条会话在本进程里跑起一轮;agentred 重启,改写了卡(seq 推到 9);设备重新上线。
+	svc.activeCancels.Store(busy, &activeTurnControl{})
+	mu.Lock()
+	latest = 9
+	mu.Unlock()
 	require.NoError(t, svc.CatchUpRemoteDevice(ctx, deviceID))
-	assert.Equal(t, 1, client.countOf(wire.MethodSessionList))
+
+	assert.Equal(t, 2, client.countOf(wire.MethodSessionList), "重新上线就重新问一遍会话清单")
+	assert.Equal(t, []string{execConvID(idle)}, client.attachedSessions(),
+		"落下内容的空闲会话被接回来拉取;正跑着一轮的那条归它自己的重连")
+	assert.NotZero(t, client.countOf(wire.MethodSessionPull))
 }
 
 type dialErr string
@@ -716,6 +826,54 @@ func TestCatchUpRemoteSessions_GivenAnImportedSessionThatNeverRan_ThenItIsSkippe
 	svc := NewChat(NoopEmitter{}).(*chatSvc)
 	svc.setConnPoolForTest(mock_remote_device_svc.NewMockConnPool(ctrl)) // 没有期望：借一次就红
 	require.NoError(t, svc.CatchUpRemoteSessions(context.Background()))
-	svc.catchUpPending.Store(int64(7), struct{}{})
 	require.NoError(t, svc.CatchUpRemoteDevice(context.Background(), 7))
+}
+
+// Given 只重启了桌面端:库里一条远端会话还留着运行中的卡,daemon 那边没有新的持久帧,
+// When 启动补齐, Then 桌面端不碰任何一张卡 —— 远端的卡只随 agentred 发来的状态改变。
+func TestCatchUpRemoteSessions_GivenOnlyTheDesktopRestarted_ThenNoRemoteCardChanges(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+
+	const deviceID int64 = 7
+	const fp = "sha256:beef"
+
+	client := newScriptedDaemonClient(func(method string, _, result any) error {
+		if method == wire.MethodSessionList {
+			*(result.(*wire.SessionListResult)) = wire.SessionListResult{Sessions: []wire.SessionSummary{
+				{ConversationID: execConvID(100), LifecycleState: wire.SessionLifecycleIdle, LatestSeq: 5},
+			}}
+		}
+		return nil
+	})
+	pool := mock_remote_device_svc.NewMockConnPool(ctrl)
+	lease := mock_remote_device_svc.NewMockLease(ctrl)
+	lease.EXPECT().Client().Return(protorpctest.WrapConnection(client)).AnyTimes()
+	lease.EXPECT().Closed().Return(make(chan struct{})).AnyTimes()
+	lease.EXPECT().Release().AnyTimes()
+	pool.EXPECT().Borrow(gomock.Any(), deviceID).Return(lease, nil).Times(1)
+
+	rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
+	rds.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).MaxTimes(1)
+	rds.EXPECT().Get(gomock.Any(), deviceID).
+		Return(&remote_device_svc.DeviceView{ID: deviceID, DaemonFingerprint: fp}, nil).AnyTimes()
+	prevSvc := remote_device_svc.Default()
+	remote_device_svc.SetDefault(rds)
+	t.Cleanup(func() { remote_device_svc.SetDefault(prevSvc) })
+
+	rows := []*chat_entity.Session{{ID: 100, ConversationID: execConvID(100), AgentID: 9, AgentStatus: "idle",
+		Status: consts.ACTIVE, EngineProfileID: 3, ExecDeviceID: deviceID, ExecDeviceFingerprint: fp, EventCursor: 5}}
+	registerCatchUpRepos(t, ctrl, rows, func(sessRepo *mock_chat_repo.MockSessionRepo) {
+		sessRepo.EXPECT().ResetActiveSessionsByIDs(gomock.Any(), []int64{100}).Return(int64(0), nil).Times(1)
+	})
+	// 转录仓储一个期望都没有:读或写任何一张卡,gomock 都会判失败。
+	prevMsg := transcript_repo.Message()
+	transcript_repo.RegisterMessage(mock_transcript_repo.NewMockMessageRepo(ctrl))
+	t.Cleanup(func() { transcript_repo.RegisterMessage(prevMsg) })
+
+	svc := NewChat(NoopEmitter{}).(*chatSvc)
+	svc.setConnPoolForTest(pool)
+
+	require.NoError(t, svc.CatchUpRemoteSessions(context.Background()))
+	assert.Zero(t, client.countOf(wire.MethodSessionPull), "daemon 没有新内容,一帧都不拉")
 }

@@ -236,15 +236,20 @@ func (a subagentFlipperAdapter) FlipSubagentStatus(ctx context.Context, toolCall
 	if flipped != "" {
 		toolCallID = flipped
 	}
-	// 镜像到**会话级**流:派遣卡随更早那条消息早已落库,不在任何 liveBlocks 里,
-	// per-turn 流那一路合并必然落空(同 subagentActivityEmitter 的理由)。
-	(&dispatcherEmitter{svc: a.svc}).Emit(ctx, AutonomousStreamName(a.sess.ID), map[string]any{
+	a.svc.emitEarlierCardStatus(ctx, a.sess.ID, toolCallID, status, summary)
+	a.svc.reconcileBgRunningOnComplete(ctx, a.sess, toolCallID, a.stream)
+	return nil
+}
+
+// emitEarlierCardStatus 告诉打开着的界面:更早那条消息里的 toolCallID 那张卡改成了 status
+// (summary 非空时连同结论)。镜像到**会话级**流:派遣卡随更早那条消息早已落库,不在任何
+// liveBlocks 里,per-turn 流那一路合并必然落空(同 subagentActivityEmitter 的理由)。
+func (s *chatSvc) emitEarlierCardStatus(ctx context.Context, sessionID int64, toolCallID, status, summary string) {
+	(&dispatcherEmitter{svc: s}).Emit(ctx, AutonomousStreamName(sessionID), map[string]any{
 		"kind":      string(StreamSubagentDone),
 		"toolUseId": toolCallID,
 		"info":      agentruntime.SubagentInfo{Status: status, Summary: summary},
 	})
-	a.svc.reconcileBgRunningOnComplete(ctx, a.sess, toolCallID, a.stream)
-	return nil
 }
 
 // ResumeSubagentByTaskID 见 turn.SubagentFlipper:跨轮恢复时把更早那条消息里的派遣卡

@@ -264,7 +264,7 @@ func (t *turnRun) applyDurable(ctx context.Context, ev agentruntime.Event) {
 		t.durableCtx = &turn.TurnContext{Waits: turn.NewWaitTracker()}
 	}
 	if t.cards == nil {
-		t.cards = t.svc.newDurableCards(t.sess.ID, t.stream, t)
+		t.cards = t.svc.newDurableCards(t.sess, t.stream, t)
 	}
 	// 远端那一路的位置信号以持久帧为准(预览帧可能被丢)。
 	t.svc.observeToolEvent(ctx, t.sess.ID, ev)
@@ -712,35 +712,58 @@ func (t *turnRun) finalize(ctx context.Context) {
 // 自主续轮)各持一只:
 //
 //   - 发起它的调用在本轮:SubagentDone 当整份快照还原进本轮(restoreSubagentSnapshot);
-//   - 发起它的调用在更早的消息里、那是一张 agrctl 卡:写回那条原消息(writeBackEarlierCard,
-//     ctl_subagent.go)。agentred 在父轮结束后改写原消息里的卡,变化的块以新 seq 的持久帧发来,
-//     帧不带消息归属 —— 不认领的话卡片停在旧状态,嵌套步骤落进这一轮新长的那一行。
+//   - 发起它的调用在更早的消息里:写回那条原消息(writeBackEarlierCard,ctl_subagent.go)。
+//     agentred 在父轮结束后改写原消息里的卡(agrctl 卡的步骤与收尾;原生卡在别的轮完成、
+//     agent 退出或 agentred 重启时收尾),变化的块以新 seq 的持久帧发来,帧不带消息归属 ——
+//     不认领的话卡片停在旧状态,嵌套步骤落进这一轮新长的那一行。原生卡只认领 SubagentDone
+//     (整份快照,writeBackNativeCard);它的嵌套步骤与模型帧照旧走原有路径。
 //
-// 其余(原生卡、找不到卡)走原有路径。
+// 其余(找不到卡)走原有路径。
 type durableCards struct {
 	svc       *chatSvc
+	sess      *chat_entity.Session
 	sessionID int64
 	// liveStream 这一轮自己的流。
 	liveStream string
-	// notAgrctl 已知不归这里写回的发起调用(库里没有这张卡,或它不是 agrctl 卡):同一轮里
-	// 它们的帧不再查库,直接走原有路径 —— 一个原生后台子代理的嵌套步骤可以有成百上千帧。
-	notAgrctl map[string]bool
+	// passOn 已知交回原有路径的发起调用(库里没有这张卡;或它是原生卡,对快照以外的帧):
+	// 同一轮里它们的帧不再查库 —— 一个原生后台子代理的嵌套步骤可以有成百上千帧。
+	passOn map[string]earlierCardKind
 	// owner 持有这只的那一轮(当前那一轮);补齐 / 自主续轮那一路为 nil。
 	owner *turnRun
 }
 
-func (s *chatSvc) newDurableCards(sessionID int64, liveStream string, owner *turnRun) *durableCards {
-	return &durableCards{svc: s, sessionID: sessionID, liveStream: liveStream, notAgrctl: map[string]bool{}, owner: owner}
+// earlierCardKind 更早那条消息里那张卡查下来是什么。
+type earlierCardKind int
+
+const (
+	earlierCardMissing earlierCardKind = iota + 1
+	earlierCardNative
+)
+
+func (s *chatSvc) newDurableCards(sess *chat_entity.Session, liveStream string, owner *turnRun) *durableCards {
+	return &durableCards{
+		svc: s, sess: sess, sessionID: sess.ID, liveStream: liveStream,
+		passOn: map[string]earlierCardKind{}, owner: owner,
+	}
 }
 
 // restore 交回 true 表示这一帧已处理、不再进 dispatcher。
 func (c *durableCards) restore(ctx context.Context, acc *turn.Accumulator, ev agentruntime.Event) bool {
-	if done, ok := ev.(agentruntime.SubagentDone); ok && restoreSubagentSnapshot(acc, done) {
+	done, isSnapshot := ev.(agentruntime.SubagentDone)
+	if isSnapshot && restoreSubagentSnapshot(acc, done) {
 		return true
 	}
 	toolCallID := earlierCardOf(acc, ev)
-	if toolCallID == "" || c.notAgrctl[toolCallID] {
+	if toolCallID == "" {
 		return false
+	}
+	switch c.passOn[toolCallID] {
+	case earlierCardMissing:
+		return false
+	case earlierCardNative:
+		if !isSnapshot {
+			return false
+		}
 	}
 	return c.writeBackEarlierCard(ctx, toolCallID, ev)
 }

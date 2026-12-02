@@ -555,7 +555,7 @@ func (t *autonomousTurnRun) applyDurable(ctx context.Context, ev agentruntime.Ev
 		t.durableCtx = &turn.TurnContext{Waits: turn.NewWaitTracker()}
 	}
 	if t.cards == nil {
-		t.cards = t.svc.newDurableCards(t.sessionID, t.stream, nil)
+		t.cards = t.svc.newDurableCards(t.sess, t.stream, nil)
 	}
 	t.svc.observeToolEvent(ctx, t.sessionID, ev)
 	if t.cards.restore(ctx, t.acc, ev) {

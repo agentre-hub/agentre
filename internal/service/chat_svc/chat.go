@@ -169,8 +169,8 @@ type ChatSvc interface {
 	// CatchUpRemoteSessions 在 App 启动后按 chat_sessions.exec_device_id 连回各台配对
 	// daemon,把桌面端离线期间远端产生的转录与待决策补回来。见 remote_catchup.go。
 	CatchUpRemoteSessions(ctx context.Context) error
-	// CatchUpRemoteDevice 在某台 daemon 重新上线时补上启动那次没做成的补齐(启动补齐
-	// 只跑一次,开机自启早于网络就绪的那一次拨号失败否则就是终局)。见 remote_catchup.go。
+	// CatchUpRemoteDevice 在某台 daemon 每次重新上线时补齐它上面本进程没有轮次在跑的会话
+	// (启动那次没做成的补齐,以及断连期间 agentred 发来的卡片改写)。见 remote_catchup.go。
 	CatchUpRemoteDevice(ctx context.Context, deviceID int64) error
 	// ObserveAILocation 是不随工具事件到达的位置信号的入口(Claude Code init 帧目录、
 	// PostToolUse hook 的 cwd、ExitWorktree 选择删除),与工具事件上的 Cwd 走同一条路:
@@ -322,10 +322,8 @@ type chatSvc struct {
 	// session 重复起 watcher goroutine(每会话一个,惰性启动);watcher 在底层
 	// AutonomousTurns channel close(子进程 evict / CloseSession)时退出并清这条。
 	autoWatchers sync.Map
-	// catchUpPending：deviceID(int64) → struct{}。启动补齐时拨不通(或补齐半途出错)的
-	// 设备记在这里 —— 那一刻拿不到任何判据,会话一行都不能碰。设备监视报它重新上线时
-	// 由 CatchUpRemoteDevice 重来一次并清掉这条。
-	catchUpPending sync.Map
+	// catchUpLocks：deviceID(int64) → *sync.Mutex。同一台设备的补齐一次只跑一趟,见 catchUpDevice。
+	catchUpLocks sync.Map
 	// subagentActivityWatchers：sessionID(int64) → struct{}。startSubagentActivityWatcher
 	// 用它防同一 session 重复起后台 subagent 活动 watcher(每会话一个,惰性启动);watcher
 	// 在底层 SubagentActivity channel close(子进程 evict / CloseSession)时退出并清这条。

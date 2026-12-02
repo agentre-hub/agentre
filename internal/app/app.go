@@ -233,14 +233,15 @@ func (a *App) catchUpRemoteSessions() {
 	}
 }
 
-// onRemoteDeviceOnline 某台配对 daemon 重新上线时,补上启动那会儿没做成的补齐。
+// onRemoteDeviceOnline 某台配对 daemon 重新上线时,补齐它上面的会话。
 //
 // catchUpRemoteSessions 只在 Startup 跑一次:开机自启早于 Wi-Fi/VPN 就绪、或那台 daemon
-// 恰好在重启时,那一次逐台拨号必然失败,而设备重新上线时没有任何东西重跑它 —— 该设备上
-// 的会话在本进程内就再也不会被补齐或接管。设备监视本来就在报上线/下线(配额 ticker 已经
+// 恰好在重启时,那一次逐台拨号必然失败;补成过的设备断开又连上时(agentred 重启),空闲
+// 会话也没有别的东西去接它这期间改写的卡片。设备监视本来就在报上线/下线(配额 ticker 已经
 // 挂在同一条信号上),补齐挂上去即可,不必另起一个轮询。
 //
-// 补成过的设备再上线是 no-op(判据在 chat_svc 那侧),所以设备抖动不会变成 attach 风暴。
+// 每次上线只多一次会话清单:只有落下内容、或 daemon 说还在跑的会话才 attach(判据在
+// chat_svc 那侧),所以设备抖动不会变成 attach 风暴。
 //
 // 上线/下线两种信号都先转给连接池:在线期间池连接不因空闲关闭,下线后恢复空闲回收。
 func (a *App) onRemoteDeviceOnline(id int64, online bool) {
