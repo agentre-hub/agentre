@@ -382,7 +382,7 @@ func completedTaskRef(at agentruntime.AutonomousTurn) *CompletedTaskRef {
 // 懒开的一轮落行之前,持久帧已经往里累积了。
 func (t *autonomousTurnRun) initSegment() {
 	t.dispEmit = &dispatcherEmitter{svc: t.svc}
-	t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type)
+	t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type, t.at.ProcessID)
 	t.segmentStart = time.Now()
 }
 
@@ -412,7 +412,7 @@ func (t *autonomousTurnRun) flushPendingSteers(ctx context.Context) {
 		// 呈现那一路也从这个分段起重新攒:两只累加器都是「这一段」的状态。
 		t.previewAcc = nil
 		t.segmentStart = time.Now()
-		t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type)
+		t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type, t.at.ProcessID)
 		t.svc.emitter.Emit(ctx, t.stream, *payload)
 	}
 }

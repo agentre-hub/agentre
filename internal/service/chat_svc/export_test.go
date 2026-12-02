@@ -2,6 +2,7 @@ package chat_svc
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
@@ -32,14 +33,13 @@ func DriveAutonomousTurnForTest(ctx context.Context, svc ChatSvc, sessionID int6
 // StartAutonomousWatcherForTest 暴露 startAutonomousWatcher 给外部测试包,验证
 // watcher goroutine 起停 + 逐轮驱动。
 func StartAutonomousWatcherForTest(svc ChatSvc, sessionID int64, be *engine_profile_entity.Backend, src agentruntime.AutonomousTurnSource) {
-	svc.(*chatSvc).startAutonomousWatcher(sessionID, be, src)
+	svc.(*chatSvc).startAutonomousWatcher(sessionID, 0, be, src)
 }
 
 // IsAutonomousWatcherActiveForTest 报告某 session 是否还有活跃 watcher(去重位是否
 // 占着)。watcher 在底层 AutonomousTurns channel close 后退出并清位 → 返 false。
 func IsAutonomousWatcherActiveForTest(svc ChatSvc, sessionID int64) bool {
-	_, ok := svc.(*chatSvc).autoWatchers.Load(sessionID)
-	return ok
+	return hasSessionWatcher(&svc.(*chatSvc).autoWatchers, sessionID)
 }
 
 // DriveSubagentActivityForTest 暴露 driveSubagentActivity 给外部测试包,直接驱动一轮
@@ -50,14 +50,23 @@ func DriveSubagentActivityForTest(ctx context.Context, svc ChatSvc, sessionID in
 
 // StartSubagentActivityWatcherForTest 暴露 startSubagentActivityWatcher 给外部测试包。
 func StartSubagentActivityWatcherForTest(svc ChatSvc, sessionID int64, be *engine_profile_entity.Backend, src agentruntime.SubagentActivitySource) {
-	svc.(*chatSvc).startSubagentActivityWatcher(sessionID, be, src)
+	svc.(*chatSvc).startSubagentActivityWatcher(sessionID, 0, be, src)
 }
 
 // IsSubagentActivityWatcherActiveForTest 报告某 session 是否还有活跃 subagent-activity
 // watcher(去重位是否占着)。channel close 后退出并清位 → 返 false。
 func IsSubagentActivityWatcherActiveForTest(svc ChatSvc, sessionID int64) bool {
-	_, ok := svc.(*chatSvc).subagentActivityWatchers.Load(sessionID)
-	return ok
+	return hasSessionWatcher(&svc.(*chatSvc).subagentActivityWatchers, sessionID)
+}
+
+// hasSessionWatcher 报告 watchers 里是否有这条会话(任一进程)的订阅。
+func hasSessionWatcher(watchers *sync.Map, sessionID int64) bool {
+	found := false
+	watchers.Range(func(k, _ any) bool {
+		found = k.(processWatcherKey).sessionID == sessionID
+		return !found
+	})
+	return found
 }
 
 // DeliverRemotePreviewForTest 暴露 onRemotePreviewEvent 给外部测试包:模拟

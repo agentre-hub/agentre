@@ -53,7 +53,7 @@ func replayDurable(t *testing.T, blocksJSON string) []cagoblocks.ContentBlock {
 			},
 		},
 		acc:     turn.New(),
-		turnCtx: svc.newTurnContext(&chat_entity.Message{ID: 9001, SessionID: 100}, sess, "chat:100:9001", "claudecode"),
+		turnCtx: svc.newTurnContext(&chat_entity.Message{ID: 9001, SessionID: 100}, sess, "chat:100:9001", "claudecode", 0),
 		stream:  "chat:100:9001",
 	}
 	for i, frame := range frames {

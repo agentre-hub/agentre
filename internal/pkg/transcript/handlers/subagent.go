@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 )
 
@@ -161,6 +162,45 @@ func (SubagentStartedHandler) Apply(ctx context.Context, ev agentruntime.Event, 
 	if !trackSubagentState(acc, r.ToolCallID, r.Info.Kind) {
 		return nil // 前台 bash:不建 overlay,也不 emit(后续 progress/done 经 Mutate 未命中自然静默)
 	}
+	// 开始 / 重新叫起一个任务 = 这一轮所在的进程认领它。已有更新的进程认领过它时,这是
+	// 旧进程迟到的帧:不建卡、不推回运行态、不通知界面。认领与写卡(本轮的块或更早那条
+	// 消息里的卡)在同一次归属判断里完成。
+	owner := r.ToolCallID
+	claimed, err := claimTask(tc, r.Info.TaskID, r.ToolCallID, func() error {
+		owner = startSubagentCard(ctx, r, acc, tc)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if !claimed {
+		logger.Ctx(ctx).Info("handlers.SubagentStarted: late start from an older process ignored",
+			zap.Int64("sessionId", tc.SessionID), zap.Uint64("processId", uint64(tc.ProcessID)),
+			zap.String("taskId", r.Info.TaskID), zap.String("toolUseId", r.ToolCallID))
+		return nil
+	}
+	if emit != nil {
+		emit.Emit(ctx, streamOf(tc), map[string]any{
+			"kind":      "subagent_started",
+			"toolUseId": owner,
+			"info":      r.Info,
+		})
+	}
+	return nil
+}
+
+// claimTask 让本轮所在的进程认领任务并写卡(taskowner.Registry.Claim)。宿主没接入归属表
+// 时(TurnContext.TaskOwners 为 nil)照常写入,不判归属。
+func claimTask(tc *turn.TurnContext, taskID, toolCallID string, write func() error) (bool, error) {
+	if tc == nil || tc.TaskOwners == nil {
+		return true, write()
+	}
+	return tc.TaskOwners.Claim(taskowner.KeyFor(tc.SessionID, taskID, toolCallID), tc.ProcessID, write)
+}
+
+// startSubagentCard 落一次开始帧,交回承载它的卡的 tool_use_id:同一个 task 的又一段认领到
+// 原卡上(推回运行态),否则在本轮新建一块。
+func startSubagentCard(ctx context.Context, r agentruntime.SubagentStarted, acc *turn.Accumulator, tc *turn.TurnContext) string {
 	status := r.Info.Status
 	if status == "" {
 		status = "running"
@@ -173,14 +213,7 @@ func (SubagentStartedHandler) Apply(ctx context.Context, ev agentruntime.Event, 
 	}
 	if resumed {
 		// 恢复 / 重开:同一个 task 的又一段,已认领到原卡上,不另起第二块。
-		if emit != nil {
-			emit.Emit(ctx, streamOf(tc), map[string]any{
-				"kind":      "subagent_started",
-				"toolUseId": owner,
-				"info":      r.Info,
-			})
-		}
-		return nil
+		return owner
 	}
 	blk := &blocks.SubagentStateBlock{
 		ParentToolCallID: r.ToolCallID,
@@ -192,15 +225,7 @@ func (SubagentStartedHandler) Apply(ctx context.Context, ev agentruntime.Event, 
 		Runs:             cloneSubagentRuns(r.Info.Runs),
 	}
 	acc.AddBlock(blk, "subagent_state:"+r.ToolCallID)
-
-	if emit != nil {
-		emit.Emit(ctx, streamOf(tc), map[string]any{
-			"kind":      "subagent_started",
-			"toolUseId": r.ToolCallID,
-			"info":      r.Info,
-		})
-	}
-	return nil
+	return r.ToolCallID
 }
 
 // adoptResumedSubagent 认领本轮已有 overlay 的那个 task 再发的 task_started —— 无论它换了
@@ -289,7 +314,11 @@ func (SubagentProgressHandler) Apply(ctx context.Context, ev agentruntime.Event,
 	// overlay 来判定 —— 前台 bash 在 Started 已被跳过,这里命中不到 → 不 emit 孤儿事件。
 	hit := turn.Mutate[blocks.SubagentStateBlock](acc, "subagent_state:"+r.ToolCallID, func(b *blocks.SubagentStateBlock) {
 		owner = b.ParentToolCallID
-		mergeNormalizedSnapshot(b, r.Info)
+		// 进度不是重新叫起:已有结果的卡只收明确的结果,迟到的运行中 / 等待中快照不让它
+		// 变回运行中(连同各运行的状态)。重新叫起走 SubagentStarted。
+		if !isTerminalSubagentStatus(b.Status) || isTerminalSubagentStatus(r.Info.Status) {
+			mergeNormalizedSnapshot(b, r.Info)
+		}
 		// R4/R10:TotalTokens/ToolUses/DurationMs 三者来自同一个 CLI usage 对象
 		// (taskUsage,值类型无存在性区分)。task_progress 帧偶尔缺 usage,解码成
 		// 零值后若无条件赋值,会把已经攒起来的 token 数 / 工具数 / 耗时抹回 0——

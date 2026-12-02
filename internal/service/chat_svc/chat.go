@@ -48,6 +48,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/llmcatalog"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	chatblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
@@ -318,15 +319,15 @@ type chatSvc struct {
 	// peerSteerSources maps an existing queued steer to its authenticated caller
 	// until that queue entry is consumed; it is metadata, never a second queue.
 	peerSteerSources sync.Map
-	// autoWatchers：sessionID(int64) → struct{}。startAutonomousWatcher 用它防同一
-	// session 重复起 watcher goroutine(每会话一个,惰性启动);watcher 在底层
+	// autoWatchers：processWatcherKey → struct{}。startAutonomousWatcher 用它防同一会话上的
+	// 同一进程重复起 watcher goroutine(每进程一个,惰性启动);watcher 在底层
 	// AutonomousTurns channel close(子进程 evict / CloseSession)时退出并清这条。
 	autoWatchers sync.Map
 	// catchUpLocks：deviceID(int64) → *sync.Mutex。同一台设备的补齐一次只跑一趟,见 catchUpDevice。
 	catchUpLocks sync.Map
-	// subagentActivityWatchers：sessionID(int64) → struct{}。startSubagentActivityWatcher
-	// 用它防同一 session 重复起后台 subagent 活动 watcher(每会话一个,惰性启动);watcher
-	// 在底层 SubagentActivity channel close(子进程 evict / CloseSession)时退出并清这条。
+	// subagentActivityWatchers：processWatcherKey → struct{}。startSubagentActivityWatcher
+	// 用它防同一会话上的同一进程重复起后台 subagent 活动 watcher(每进程一个,惰性启动);
+	// watcher 在底层 SubagentActivity channel close(子进程 evict / CloseSession)时退出并清这条。
 	subagentActivityWatchers sync.Map
 	// bgRunning: sessionID(int64) → *bgRunningSet。per-session「运行中后台 subagent 的
 	// tool_use_id 集合」。集合非空 = 该会话有后台 subagent 在跑。后台 subagent 易失
@@ -338,6 +339,10 @@ type chatSvc struct {
 	// 构造 chatSvc,拿不到 NewChat 的构造时机。
 	tokenCacheOnce sync.Once
 	chatTokens     *agentruntime.SessionTokenCache
+
+	// taskOwners 记本机 agent 进程对任务卡的归属(哪个进程开始或重新叫起了它),零值可用。
+	// 每轮的 TurnContext 带上它,开始帧按它判断能否认领任务,见 internal/pkg/transcript/taskowner。
+	taskOwners taskowner.Registry
 
 	// goalsImpl 惰性构造,见「目标」一节。
 	goalsOnce sync.Once

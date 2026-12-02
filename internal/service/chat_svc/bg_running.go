@@ -7,24 +7,31 @@ import (
 	cagoblocks "github.com/cago-frame/agents/agent/blocks"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 )
 
 // bgRunningSet 是单会话「运行中后台 subagent 的 tool_use_id 集合」。用集合而非计数器：
-// add/remove 幂等，杜绝加减泄漏。
+// add/remove 幂等，杜绝加减泄漏。每个 id 记着最近开始或重新叫起它的进程(0 = 不知道):
+// 同一会话上新进程可能在旧进程收尾时就起来了,旧进程退出只能清走它自己的任务。
 type bgRunningSet struct {
 	mu  sync.Mutex
-	ids map[string]struct{}
+	ids map[string]agentruntime.ProcessID
 }
 
 func (s *chatSvc) bgSet(sessionID int64) *bgRunningSet {
-	v, _ := s.bgRunning.LoadOrStore(sessionID, &bgRunningSet{ids: map[string]struct{}{}})
+	v, _ := s.bgRunning.LoadOrStore(sessionID, &bgRunningSet{ids: map[string]agentruntime.ProcessID{}})
 	return v.(*bgRunningSet)
 }
 
-// addBgRunning 把 ids 加入会话集合，有真正新增时返 true。集合由空变非空时发一次
-// RunStateEvent(这条会话开始有后台活动)。
+// addBgRunning 把 ids 加入会话集合(不知道属于哪个进程),见 addProcessBgRunning。
 func (s *chatSvc) addBgRunning(sessionID int64, ids ...string) bool {
+	return s.addProcessBgRunning(sessionID, 0, ids...)
+}
+
+// addProcessBgRunning 把 pid 开始或重新叫起的 ids 加入会话集合,有真正新增时返 true;已在
+// 集合里的 id 改记在 pid 名下。集合由空变非空时发一次 RunStateEvent(这条会话开始有后台活动)。
+func (s *chatSvc) addProcessBgRunning(sessionID int64, pid agentruntime.ProcessID, ids ...string) bool {
 	if sessionID <= 0 || len(ids) == 0 {
 		return false
 	}
@@ -37,9 +44,9 @@ func (s *chatSvc) addBgRunning(sessionID int64, ids ...string) bool {
 			continue
 		}
 		if _, ok := set.ids[id]; !ok {
-			set.ids[id] = struct{}{}
 			changed = true
 		}
+		set.ids[id] = pid
 	}
 	set.mu.Unlock()
 	if wasEmpty && changed {
@@ -87,10 +94,37 @@ func (s *chatSvc) clearBgRunning(sessionID int64) bool {
 		set.mu.Unlock()
 		return false
 	}
-	set.ids = map[string]struct{}{}
+	set.ids = map[string]agentruntime.ProcessID{}
 	set.mu.Unlock()
 	s.emitRunStateChanged(sessionID)
 	return true
+}
+
+// clearProcessBgRunning 移除记在 pid 名下的 id,有真正移除时返 true;集合因此变空时发一次
+// RunStateEvent。别的进程(包括重新叫起了同一个任务的新进程)名下的不动。
+func (s *chatSvc) clearProcessBgRunning(sessionID int64, pid agentruntime.ProcessID) bool {
+	if sessionID <= 0 {
+		return false
+	}
+	v, ok := s.bgRunning.Load(sessionID)
+	if !ok {
+		return false
+	}
+	set := v.(*bgRunningSet)
+	set.mu.Lock()
+	removed := false
+	for id, owner := range set.ids {
+		if owner == pid {
+			delete(set.ids, id)
+			removed = true
+		}
+	}
+	nowEmpty := len(set.ids) == 0
+	set.mu.Unlock()
+	if removed && nowEmpty {
+		s.emitRunStateChanged(sessionID)
+	}
+	return removed
 }
 
 // bgRunningActive 报告会话是否有后台 subagent 在跑（集合非空）。
@@ -124,14 +158,14 @@ func (s *chatSvc) emitBgRunningStatus(ctx context.Context, sess *chat_entity.Ses
 	})
 }
 
-// reconcileBgRunningOnFinalize 在一轮 finalize 后，把该轮新起的后台 subagent 加入会话集合，
-// 有变化则 emit session_status。主轮 / 自主轮 finalize 都调它。
-func (s *chatSvc) reconcileBgRunningOnFinalize(ctx context.Context, sess *chat_entity.Session, finalBlocks []cagoblocks.ContentBlock, stream string) {
+// reconcileBgRunningOnFinalize 在一轮 finalize 后，把该轮新起的后台 subagent 记在跑这一轮的
+// 进程 pid 名下加入会话集合，有变化则 emit session_status。主轮 / 自主轮 finalize 都调它。
+func (s *chatSvc) reconcileBgRunningOnFinalize(ctx context.Context, sess *chat_entity.Session, finalBlocks []cagoblocks.ContentBlock, stream string, pid agentruntime.ProcessID) {
 	if sess == nil {
 		return
 	}
 	ids := runningBgSubagentIDs(finalBlocks)
-	if s.addBgRunning(sess.ID, ids...) {
+	if s.addProcessBgRunning(sess.ID, pid, ids...) {
 		s.emitBgRunningStatus(ctx, sess, stream)
 	}
 }
@@ -191,8 +225,9 @@ func isBackgroundSubagent(kind string, input map[string]any) bool {
 	}
 }
 
-// clearBgRunningOnSourceClosed 后台活动 channel 关闭(子进程 evict/CloseSession)时清空会话
-// 集合——CLI 子进程死了它派的后台 subagent 也都死了，防止 bgRunning 永久泄漏。
-func (s *chatSvc) clearBgRunningOnSourceClosed(sessionID int64) {
-	s.clearBgRunning(sessionID)
+// clearBgRunningOnSourceClosed 进程 pid 的后台活动 channel 关闭(子进程 evict/CloseSession)时
+// 清走它名下的后台任务——CLI 子进程死了它派的后台 subagent 也都死了，防止 bgRunning 永久泄漏。
+// 新进程(它可能已经重新叫起了同一个任务)名下的不动。
+func (s *chatSvc) clearBgRunningOnSourceClosed(sessionID int64, pid agentruntime.ProcessID) {
+	s.clearProcessBgRunning(sessionID, pid)
 }

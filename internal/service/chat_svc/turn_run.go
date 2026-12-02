@@ -116,6 +116,14 @@ func (t *turnRun) persistedLocked() chan struct{} {
 	return t.persisted
 }
 
+// processID 是跑这一轮的本机 agent 进程;runner 不报时为 0。
+func (t *turnRun) processID() agentruntime.ProcessID {
+	if t.result == nil {
+		return 0
+	}
+	return t.result.ProcessID
+}
+
 // attachRuntime 落 runner-start 侧效果:回吐 provider session id、按 runtime 能力
 // 惰性起自主续轮 / 后台 subagent 活动 watcher、把实际下发的 permission mode 落库。
 func (t *turnRun) attachRuntime(ctx context.Context) {
@@ -124,18 +132,18 @@ func (t *turnRun) attachRuntime(ctx context.Context) {
 	}
 	// runtime 若支持「自主续轮」(claudecode / remote claudecode 在 run_in_background
 	// 任务完成后**自主**跑一轮),惰性起每会话 watcher 把它落成纯 assistant 轮。session
-	// 已在 Run 内 spawn,此刻订阅 AutonomousTurns 才能拿到该会话的 channel;每会话去重,
-	// 重复调用幂等。watcher 在子进程 evict / CloseSession(channel close)时自行退出。
+	// 已在 Run 内 spawn,此刻订阅 AutonomousTurns 才能拿到该会话的 channel;按会话 + 进程
+	// 去重,重复调用幂等。watcher 在子进程 evict / CloseSession(channel close)时自行退出。
 	if src, ok := t.runner.(agentruntime.AutonomousTurnSource); ok {
-		t.svc.startAutonomousWatcher(t.sess.ID, t.be, src)
+		t.svc.startAutonomousWatcher(t.sess.ID, t.processID(), t.be, src)
 	}
 	// runtime 若支持「后台 subagent 内部活动流」(本地 claudecode 在
-	// run_in_background subagent 空闲态产出内部工具调用),惰性起每会话 watcher 把每轮活动
-	// 嵌套渲染回发起卡并跨消息落库。每会话去重,channel close 时自行退出。
+	// run_in_background subagent 空闲态产出内部工具调用),惰性起每进程 watcher 把每轮活动
+	// 嵌套渲染回发起卡并跨消息落库。按会话 + 进程去重,channel close 时自行退出。
 	// 注: remote claudecode (agentred) 目前未实现 SubagentActivitySource,
 	// 仅本地 claudecode runtime 走这条路径。
 	if src, ok := t.runner.(agentruntime.SubagentActivitySource); ok {
-		t.svc.startSubagentActivityWatcher(t.sess.ID, t.be, src)
+		t.svc.startSubagentActivityWatcher(t.sess.ID, t.processID(), t.be, src)
 	}
 	// runtime spawn 新 CLI 子进程时把实际下发的 --permission-mode 同步回吐到
 	// result.LaunchPermissionMode(claudecode 专用,其它 runtime 留空);这里把
@@ -160,7 +168,7 @@ func (t *turnRun) attachRuntime(ctx context.Context) {
 func (t *turnRun) initSegment(startedAt time.Time) {
 	t.segmentStart = startedAt
 	t.dispEmit = &dispatcherEmitter{svc: t.svc}
-	t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type)
+	t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type, t.processID())
 }
 
 // flushPendingSteers 把 pendingSteers 落成「收口当前 assistant + 插 user 行 +
@@ -189,7 +197,7 @@ func (t *turnRun) flushPendingSteers(ctx context.Context) {
 		// 呈现那一路也从这个分段起重新攒:两只累加器都是「这一段」的状态。
 		t.previewAcc = nil
 		t.segmentStart = time.Now()
-		t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type)
+		t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type, t.processID())
 		t.svc.emitter.Emit(ctx, t.stream, *payload)
 	}
 }
@@ -637,7 +645,7 @@ func (t *turnRun) finalize(ctx context.Context) {
 			t.svc.emitBgRunningStatus(finalCtx, t.sess, t.stream)
 		}
 	} else {
-		t.svc.reconcileBgRunningOnFinalize(finalCtx, t.sess, finalBlocks, t.stream)
+		t.svc.reconcileBgRunningOnFinalize(finalCtx, t.sess, finalBlocks, t.stream, t.processID())
 	}
 	// 诊断: 落库的最终(或自动接续中间态)agent_status。下面那段只在 error/waiting 时
 	// emit+log;这一条覆盖所有终态(含 pending>0 自动接续仍 running 的中间态),排查

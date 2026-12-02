@@ -13,10 +13,11 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 )
 
-// startAutonomousWatcher 为某 claudecode 会话惰性启动一个 watcher goroutine,订阅
-// runtime 的「自主续轮」(CLI 在 run_in_background 任务完成后**自主**跑的一轮),
-// 逐轮落成纯 assistant 轮。每会话只起一个(autoWatchers 去重);底层 AutonomousTurns
-// channel 在子进程 evict / CloseSession 时 close,watcher 随之退出并清去重位。
+// startAutonomousWatcher 为某 claudecode 会话上的进程 pid 惰性启动一个 watcher goroutine,
+// 订阅 runtime 的「自主续轮」(CLI 在 run_in_background 任务完成后**自主**跑的一轮),
+// 逐轮落成纯 assistant 轮。每个进程只起一个(autoWatchers 按会话 + 进程去重):新进程可能在
+// 旧进程收尾时就起来了,两个进程的流都要有人消费。底层 AutonomousTurns channel 在子进程
+// evict / CloseSession 时 close,watcher 随之退出并清去重位。
 //
 // 并发约束(关键):watcher 在 driveAutonomousTurn 里 **绝不持 chat 会话锁** drain。
 // 否则与 pkg/claudecode.Session 常驻 reader 死锁 —— evOut 不被 drain → Session 活跃
@@ -24,16 +25,17 @@ import (
 // 不到锁。自主轮与用户 turn 的串行由底层 Session 单活跃槽位天然保证(FIFO);跨 turn
 // 的 session 行写按 last-write-wins,极少数重叠(用户在自主轮进行中又发消息)靠
 // 前端 StreamDone→reloadSession 收敛。
-func (s *chatSvc) startAutonomousWatcher(sessionID int64, be *engine_profile_entity.Backend, src agentruntime.AutonomousTurnSource) {
+func (s *chatSvc) startAutonomousWatcher(sessionID int64, pid agentruntime.ProcessID, be *engine_profile_entity.Backend, src agentruntime.AutonomousTurnSource) {
 	if sessionID <= 0 || be == nil || src == nil {
 		return
 	}
-	if _, loaded := s.autoWatchers.LoadOrStore(sessionID, struct{}{}); loaded {
+	key := processWatcherKey{sessionID: sessionID, pid: pid}
+	if _, loaded := s.autoWatchers.LoadOrStore(key, struct{}{}); loaded {
 		return
 	}
 	beCopy := *be
 	go func() {
-		defer s.autoWatchers.Delete(sessionID)
+		defer s.autoWatchers.Delete(key)
 		for at := range src.AutonomousTurns(sessionID) {
 			s.driveAutonomousTurn(context.Background(), sessionID, &beCopy, at)
 		}
@@ -195,4 +197,11 @@ func (s *chatSvc) failAutonomousTurnPersist(
 func drainAndDiscard(events <-chan agentruntime.Event) {
 	for range events { //nolint:revive // 故意抽干丢弃
 	}
+}
+
+// processWatcherKey 是一个进程在一条会话上的流订阅(pid 为 0:runner 不报进程身份,
+// 一条会话只有一个)。
+type processWatcherKey struct {
+	sessionID int64
+	pid       agentruntime.ProcessID
 }

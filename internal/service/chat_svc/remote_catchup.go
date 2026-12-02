@@ -238,7 +238,7 @@ func (s *chatSvc) watchCatchUpTurns(
 			zap.Int64("sessionId", sess.ID), zap.Int64("agentId", sess.AgentID))
 		return false
 	}
-	s.startAutonomousWatcher(sess.ID, be, src)
+	s.startAutonomousWatcher(sess.ID, 0, be, src)
 	return true
 }
 

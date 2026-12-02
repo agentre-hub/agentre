@@ -18,26 +18,28 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
 
-// startSubagentActivityWatcher 为某 claudecode 会话惰性启动一个 watcher goroutine,订阅
-// runtime 的「后台 subagent 内部活动流」(run_in_background 的 subagent 在会话**空闲态**
-// 自主产出的内部工具调用流),把每轮活动嵌套渲染回发起卡所在的消息并跨消息落库。
-// 每会话只起一个(subagentActivityWatchers 去重);底层 SubagentActivity channel 在子进程
-// evict / CloseSession 时 close,watcher 随之退出并清去重位。
+// startSubagentActivityWatcher 为某 claudecode 会话上的进程 pid 惰性启动一个 watcher
+// goroutine,订阅 runtime 的「后台 subagent 内部活动流」(run_in_background 的 subagent 在
+// 会话**空闲态**自主产出的内部工具调用流),把每轮活动嵌套渲染回发起卡所在的消息并跨消息
+// 落库。每个进程只起一个(subagentActivityWatchers 按会话 + 进程去重,理由同
+// startAutonomousWatcher);底层 SubagentActivity channel 在子进程 evict / CloseSession 时
+// close,watcher 随之退出、清去重位,并只清走这个进程名下的后台运行标记。
 //
 // 并发约束(关键,镜像 startAutonomousWatcher):watcher 在 driveSubagentActivity 里
 // **绝不持 chat 会话锁** drain。否则与 pkg/claudecode.Session 常驻 reader 死锁 ——
 // 活动事件出口 channel 不被 drain → Session 活跃槽位不释放 → 用户 turn 卡死。
-func (s *chatSvc) startSubagentActivityWatcher(sessionID int64, be *engine_profile_entity.Backend, src agentruntime.SubagentActivitySource) {
+func (s *chatSvc) startSubagentActivityWatcher(sessionID int64, pid agentruntime.ProcessID, be *engine_profile_entity.Backend, src agentruntime.SubagentActivitySource) {
 	if sessionID <= 0 || be == nil || src == nil {
 		return
 	}
-	if _, loaded := s.subagentActivityWatchers.LoadOrStore(sessionID, struct{}{}); loaded {
+	key := processWatcherKey{sessionID: sessionID, pid: pid}
+	if _, loaded := s.subagentActivityWatchers.LoadOrStore(key, struct{}{}); loaded {
 		return
 	}
 	beCopy := *be
 	go func() {
-		defer s.subagentActivityWatchers.Delete(sessionID)
-		defer s.clearBgRunningOnSourceClosed(sessionID)
+		defer s.subagentActivityWatchers.Delete(key)
+		defer s.clearBgRunningOnSourceClosed(sessionID, pid)
 		for act := range src.SubagentActivity(sessionID) {
 			s.driveSubagentActivity(context.Background(), sessionID, &beCopy, act)
 		}
@@ -100,7 +102,7 @@ func (s *chatSvc) driveSubagentActivity(ctx context.Context, sessionID int64, be
 	state := seedSubagentState(acc, launchMsg, act.ToolCallID)
 	progressBefore := progressOf(state)
 	dispEmit := &subagentActivityEmitter{inner: &dispatcherEmitter{svc: s}, sessionID: sessionID}
-	turnCtx := s.newTurnContext(launchMsg, sess, stream, be.Type)
+	turnCtx := s.newTurnContext(launchMsg, sess, stream, be.Type, act.ProcessID)
 	for ev := range act.Events {
 		s.publishPeerEvent(sessionID, ev)
 		// 后台子代理的工具事件都是嵌套的:只参与认领,不移动主位置。

@@ -177,7 +177,7 @@ func TestCatchUpRemoteSessions_ConnectsByExecDeviceAndRunsThreeSteps(t *testing.
 
 	// 补齐重放出来的内容以「没有 user 行的一轮」交付,消费方必须在补齐**之前**装好:
 	// 没人 drain 会把通知读循环顶住,内容也永远进不了转录。
-	_, watching := svc.autoWatchers.Load(behind)
+	_, watching := svc.autoWatchers.Load(processWatcherKey{sessionID: behind})
 	assert.True(t, watching, "补齐的会话必须先接上轮次消费方,重放内容才有落点")
 }
 

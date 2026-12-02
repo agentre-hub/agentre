@@ -21,6 +21,8 @@ import (
 // 与现有顶层 claudecode.go.claudeActive 平行,emit channel 类型由
 // chan<- RuntimeEvent 换成 chan<- agentruntime.Event(其它字段一致)。
 type claudeActive struct {
+	// pid 是这个 claude 进程在宿主里的身份,spawn 时分配,随它的每条流报给宿主。
+	pid         agentruntime.ProcessID
 	sessionUUID string
 	handle      ccSessionHandle
 	steer       *httpgateway.SteerInbox

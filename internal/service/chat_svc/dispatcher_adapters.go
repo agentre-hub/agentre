@@ -219,6 +219,8 @@ type subagentFlipperAdapter struct {
 	svc    *chatSvc
 	sess   *chat_entity.Session
 	stream string
+	// pid 是这一轮所在的进程:重新叫起的任务回到后台运行集合时记在它名下。
+	pid agentruntime.ProcessID
 }
 
 func (a subagentFlipperAdapter) FlipSubagentStatus(ctx context.Context, toolCallID, taskID, status, summary string) error {
@@ -275,23 +277,27 @@ func (a subagentFlipperAdapter) ResumeSubagentByTaskID(
 		"toolUseId": owner,
 		"info":      agentruntime.SubagentInfo{Status: status},
 	})
-	if a.svc.addBgRunning(a.sess.ID, owner) {
+	if a.svc.addProcessBgRunning(a.sess.ID, a.pid, owner) {
 		a.svc.emitBgRunningStatus(ctx, a.sess, a.stream)
 	}
 	return owner, nil
 }
 
 // newTurnContext 构造每轮 turn 的 TurnContext。stream 由调用方填(每轮 chat
-// session 不同)。
+// session 不同)。pid 是跑这一轮的本机 agent 进程(runner 不报时为 0),开始帧据它与
+// 宿主的任务归属表判断能否认领任务。
 func (s *chatSvc) newTurnContext(
 	assistantMsg *chat_entity.Message,
 	sess *chat_entity.Session,
 	stream string,
 	backendType string,
+	pid agentruntime.ProcessID,
 ) *turn.TurnContext {
 	launch := ""
+	var sessionID int64
 	if sess != nil {
 		launch = sess.PermissionModeAtLaunch
+		sessionID = sess.ID
 	}
 	tc := &turn.TurnContext{
 		AssistantMsg:         assistantMsg,
@@ -300,7 +306,10 @@ func (s *chatSvc) newTurnContext(
 		LaunchPermissionMode: launch,
 		SessionTransitioner:  sessionTransitionerAdapter{svc: s},
 		Waits:                turn.NewWaitTracker(),
-		SubagentFlipper:      subagentFlipperAdapter{svc: s, sess: sess, stream: stream},
+		SubagentFlipper:      subagentFlipperAdapter{svc: s, sess: sess, stream: stream, pid: pid},
+		SessionID:            sessionID,
+		ProcessID:            pid,
+		TaskOwners:           &s.taskOwners,
 	}
 	// 这一段 assistant 从此刻开始计时,生成表同时开走(工具空档由 tool 事件停/开)。
 	tc.StartGenerationAt(time.Now())

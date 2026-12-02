@@ -89,7 +89,7 @@ func TestReconcileBgRunningOnFinalize_AddsAndEmits(t *testing.T) {
 		&cagoblocks.ToolUseBlock{ID: "bg-1", Input: map[string]any{"run_in_background": true}},
 		&blocks.SubagentStateBlock{ParentToolCallID: "bg-1", Kind: "local_agent", Status: "running"},
 	}
-	s.reconcileBgRunningOnFinalize(context.Background(), sess, final, "stream-5")
+	s.reconcileBgRunningOnFinalize(context.Background(), sess, final, "stream-5", 0)
 	if !s.bgRunningActive(5) {
 		t.Fatal("want active after finalize with running bg subagent")
 	}
@@ -156,7 +156,7 @@ func TestClearBgRunningOnSourceClosed_ClearsSet(t *testing.T) {
 	if !s.bgRunningActive(3) {
 		t.Fatal("precondition: session 3 should be active")
 	}
-	s.clearBgRunningOnSourceClosed(3)
+	s.clearBgRunningOnSourceClosed(3, 0)
 	if s.bgRunningActive(3) {
 		t.Fatal("want inactive after source closed")
 	}

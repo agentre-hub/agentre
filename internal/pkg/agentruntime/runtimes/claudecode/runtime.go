@@ -427,6 +427,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		ProviderSessionID:    a.handle.ID(),
 		LaunchPermissionMode: launchMode,
 		TurnToken:            token,
+		ProcessID:            a.pid,
 	}
 
 	go func() {
@@ -675,6 +676,7 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 		}
 	}
 	cur = &claudeActive{
+		pid:            agentruntime.NewProcessID(),
 		sessionUUID:    inboxKey,
 		handle:         handle,
 		steer:          r.steer,
