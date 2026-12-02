@@ -2,9 +2,11 @@
  * 新会话「将在 [设备] 上运行」的桌面端接缝（规格 2026-11-25「会话」）。
  *
  * 呈现住在共享包（`NewSessionDeviceLine`，控制台同一份）；这里只做桌面端的事：经
- * `ListNewSessionCandidates` 拿派发方案（带本会话换用的引擎配置与手动指定的设备），设备
- * 上下线推送（`remote.device.state`）时重算，读写项目默认设备，就地修复（项目设置聚焦
- * 那台设备的路径、设置 › 设备展开那台、成员的「在哪跑」），以及无处可跑时找一份能跑的引擎配置。
+ * `ListNewSessionCandidates` 拿派发方案（带本会话换用的引擎配置与手动指定的设备），
+ * 配置变更 / 同步落地（`useRefreshSignal`）、设备上下线推送（`remote.device.state`）或
+ * 账号设备清单变化（`remote.devices.changed`）时重算，读写项目默认设备，就地修复（项目
+ * 设置聚焦那台设备的路径、设置 › 设备展开那台、成员的「在哪跑」），以及无处可跑时找一份
+ * 能跑的引擎配置。
  *
  * 选中的设备与所用引擎配置经 `onTarget` 报给父级：首发时据此决定走本地 Send 还是派到
  * 另一台桌面端（PeerRunFresh），模型胶囊也据此跟随引擎配置。`null` = 所有设备都不通过，
@@ -35,7 +37,9 @@ import { EventsOn } from "../../../../wailsjs/runtime/runtime";
 
 import { deviceStatusView } from "../engine-ports-desktop";
 import { ProjectSettingsDrawer } from "../project-settings-drawer";
+import { DEVICE_LIST_CHANGED_EVENT } from "../remote-devices/use-remote-devices";
 import { openDeviceInSettings } from "../settings/device-focus";
+import { useRefreshSignal } from "../use-refresh-signal";
 
 /** 首发要的派发结果：在哪台设备上、用哪份引擎配置。 */
 export type NewSessionTarget = {
@@ -160,6 +164,14 @@ export function NewSessionDeviceHost({
   // 只有最新一次请求可以写状态：设备推送与参数变化会让多次请求重叠，先发的晚回不能盖住
   // 新的（否则用户看着「将在 X 上运行」回车，实际跑到了别处）。卸载时也推进一格。
   const reqRef = React.useRef(0);
+  // 外部变化（本机写配置、同步落地、设备上下线、账号设备清单变化）只说明「该重读一次」：
+  // 并进一个计数，派发方案与下面「这次改用」的查找都按它重算。首帧为 0，不额外请求。
+  const refreshSignal = useRefreshSignal();
+  const [externalRefresh, setExternalRefresh] = React.useState(0);
+  const bumpExternal = React.useCallback(
+    () => setExternalRefresh((n) => n + 1),
+    [],
+  );
 
   const reload = React.useCallback(async () => {
     const req = ++reqRef.current;
@@ -191,9 +203,10 @@ export function NewSessionDeviceHost({
     }
   }, [agentId, projectId, engineProfileId, manualDevice]);
 
+  // 参数变化与外部变化共用这一处：改参数只读一次，不会因为之前来过外部通知再多读一次。
   React.useEffect(() => {
     void reload();
-  }, [reload]);
+  }, [reload, externalRefresh]);
   React.useEffect(
     () => () => {
       reqRef.current++;
@@ -201,11 +214,17 @@ export function NewSessionDeviceHost({
     [],
   );
   React.useEffect(() => {
-    const off = EventsOn(REMOTE_DEVICE_STATE_EVENT, () => {
-      void reload();
-    });
-    return () => off?.();
-  }, [reload]);
+    if (refreshSignal === 0) return;
+    bumpExternal();
+  }, [refreshSignal, bumpExternal]);
+  React.useEffect(() => {
+    const offs = [REMOTE_DEVICE_STATE_EVENT, DEVICE_LIST_CHANGED_EVENT].map(
+      (name) => EventsOn(name, bumpExternal),
+    );
+    return () => {
+      for (const off of offs) off?.();
+    };
+  }, [bumpExternal]);
 
   // 手动选的设备之后变得不可用：方案已回落到自动结果，手动指定随之作废，不留一个死指向。
   React.useEffect(() => {
@@ -234,7 +253,8 @@ export function NewSessionDeviceHost({
     if (failed && result) onTarget(undefined);
   }, [fresh, failed, result, onTarget]);
 
-  // 无处可跑时找一份能跑的引擎配置（按列表顺序第一份），点击只改本会话。
+  // 无处可跑时找一份能跑的引擎配置（按列表顺序第一份），点击只改本会话。它读的也是派发
+  // 数据（设备清单、供应商状态），外部变化后和方案一样重算。
   const blockedEngineId = plan && !plan.found ? (plan.engine?.id ?? 0) : 0;
   React.useEffect(() => {
     setAlternative(null);
@@ -263,7 +283,7 @@ export function NewSessionDeviceHost({
     return () => {
       cancelled = true;
     };
-  }, [blockedEngineId, profiles, agentId, projectId]);
+  }, [blockedEngineId, profiles, agentId, projectId, externalRefresh]);
 
   const state: NewSessionPlanState = plan
     ? {

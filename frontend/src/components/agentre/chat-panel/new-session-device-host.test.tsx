@@ -238,6 +238,178 @@ describe("NewSessionDeviceHost", () => {
     );
   });
 
+  it("Given the draft lists a device, When config:changed fires and the next plan no longer has it, Then the line no longer lists it without a parameter change", async () => {
+    let removed = false;
+    const calls = stub(() =>
+      removed
+        ? plan({ devices: [SELF, PEER] })
+        : plan({ devices: [SELF, PEER, BOX] }),
+    );
+    const user = userEvent.setup();
+    renderHost();
+    await user.click(await screen.findByTestId("new-session-device-chip"));
+    const picker = await screen.findByTestId("new-session-device-picker");
+    expect(within(picker).getByText("build-server")).toBeInTheDocument();
+
+    removed = true;
+    await act(async () => {
+      eventHandlers.get("config:changed")?.({});
+    });
+
+    await waitFor(() =>
+      expect(within(picker).queryByText("build-server")).toBeNull(),
+    );
+    expect(calls.ListNewSessionCandidates).toHaveBeenCalledTimes(2);
+  });
+
+  it("Given the draft lists a device, When sync:applied fires and the next plan no longer has it, Then the line shows the new plan", async () => {
+    let removed = false;
+    stub(() =>
+      removed
+        ? plan({ chosen: PEER.fingerprint })
+        : plan({ chosen: BOX.fingerprint }),
+    );
+    renderHost();
+    expect(
+      await screen.findByTestId("new-session-device-chip"),
+    ).toHaveTextContent("build-server");
+
+    removed = true;
+    await act(async () => {
+      eventHandlers.get("sync:applied")?.({});
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("new-session-device-chip")).toHaveTextContent(
+        "office-mac",
+      ),
+    );
+  });
+
+  it("Given the draft lists a device, When the account's device list changes and the next plan no longer has it, Then the line no longer lists it", async () => {
+    let removed = false;
+    const calls = stub(() =>
+      removed
+        ? plan({ devices: [SELF, PEER] })
+        : plan({ devices: [SELF, PEER, BOX] }),
+    );
+    const user = userEvent.setup();
+    renderHost();
+    await user.click(await screen.findByTestId("new-session-device-chip"));
+    const picker = await screen.findByTestId("new-session-device-picker");
+    expect(within(picker).getByText("build-server")).toBeInTheDocument();
+
+    removed = true;
+    await act(async () => {
+      eventHandlers.get("remote.devices.changed")?.({});
+    });
+
+    await waitFor(() =>
+      expect(within(picker).queryByText("build-server")).toBeNull(),
+    );
+    expect(calls.ListNewSessionCandidates).toHaveBeenCalledTimes(2);
+  });
+
+  it("Given a provider was disabled, When config:changed fires and the next plan can run, Then the disabled reason disappears", async () => {
+    let enabled = false;
+    stub(() =>
+      enabled
+        ? plan()
+        : plan({
+            found: false,
+            chosen: "",
+            chosenBy: "",
+            devices: [
+              {
+                ...BOX,
+                eligible: false,
+                reason: {
+                  code: "provider_disabled",
+                  provider: "Anthropic",
+                },
+              },
+            ],
+          }),
+    );
+    renderHost();
+    expect(
+      await screen.findByText("Anthropic is disabled"),
+    ).toBeInTheDocument();
+
+    enabled = true;
+    await act(async () => {
+      eventHandlers.get("config:changed")?.({});
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByText("Anthropic is disabled")).toBeNull(),
+    );
+    expect(
+      await screen.findByTestId("new-session-device-chip"),
+    ).toHaveTextContent("This computer");
+  });
+
+  it("Given the draft mounts, When no config or device change arrives, Then the plan is read exactly once", async () => {
+    const calls = stub(() => plan());
+    renderHost();
+    expect(
+      await screen.findByTestId("new-session-device-chip"),
+    ).toBeInTheDocument();
+    await act(async () => {});
+    expect(calls.ListNewSessionCandidates).toHaveBeenCalledTimes(1);
+  });
+
+  it("Given a config change was already handled, When the user then picks another device, Then the plan is read once for that pick", async () => {
+    const calls = stub(() => plan());
+    const { rerender, props } = renderHost();
+    expect(
+      await screen.findByTestId("new-session-device-chip"),
+    ).toBeInTheDocument();
+    await act(async () => {
+      eventHandlers.get("config:changed")?.({});
+    });
+    await waitFor(() =>
+      expect(calls.ListNewSessionCandidates).toHaveBeenCalledTimes(2),
+    );
+
+    rerender(
+      <MemoryRouter>
+        <NewSessionDeviceHost {...props} manualDevice={PEER.fingerprint} />
+      </MemoryRouter>,
+    );
+    await act(async () => {});
+    expect(calls.ListNewSessionCandidates).toHaveBeenCalledTimes(3);
+  });
+
+  it("Given two reads overlap, When the older one answers last, Then the newest plan stays on the line", async () => {
+    let releaseFirst: (p: Plan) => void = () => {};
+    let reads = 0;
+    stub(() => {
+      reads += 1;
+      if (reads === 1) {
+        return new Promise<Plan>((resolve) => {
+          releaseFirst = resolve;
+        }) as unknown as Plan;
+      }
+      return plan({ chosen: BOX.fingerprint });
+    });
+    renderHost();
+
+    await act(async () => {
+      eventHandlers.get("config:changed")?.({});
+    });
+    expect(
+      await screen.findByTestId("new-session-device-chip"),
+    ).toHaveTextContent("build-server");
+
+    await act(async () => {
+      releaseFirst(plan({ chosen: PEER.fingerprint }));
+    });
+    expect(screen.getByTestId("new-session-device-chip")).toHaveTextContent(
+      "build-server",
+    );
+  });
+
   it("Given the manually picked device became unavailable, When the plan falls back, Then the manual pick is dropped", async () => {
     stub(() => plan({ manualUnavailable: true }));
     const onManualDevice = vi.fn();

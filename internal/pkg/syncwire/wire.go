@@ -44,8 +44,8 @@ var ErrCursorUnknown = errors.New("sync: server does not recognize this cursor")
 // AccountChannelFrame.Version」的信号。
 const AccountChannelSyncVersion = "sync_version"
 
-// AccountChannelDevicePresence 是「账号里有设备上线了」的信号：它不带数据，也不带
-// 版本，只说明桌面端该重读一次设备清单。server 只通知上线、不通知离线，离线仍靠
+// AccountChannelDevicePresence 是「账号的设备清单变了」的信号：有设备上线、新配对或
+// 已移除。它不带数据，也不带版本，只说明该重读一次设备清单。离线不发这个信号，仍靠
 // 设备页可见时的 20 秒轮询发现。
 const AccountChannelDevicePresence = "device_presence"
 
