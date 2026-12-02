@@ -117,6 +117,8 @@ func (s *chatSvc) driveSubagentActivity(ctx context.Context, sessionID int64, be
 	// 跨消息追加进发起消息。finalCtx 去掉 cancel 但保留 DB 句柄 —— 已流出的内容必须落库。
 	childBlocks, childIDs := subagentChildBlocks(acc.Finalize(), act.ToolCallID)
 	finalCtx := context.WithoutCancel(ctx)
+	// written 记这一轮有没有改写发起消息:改了就把变了的帧(卡的进度、新增的步骤)发给对端。
+	written := false
 	if len(childBlocks) > 0 {
 		childJSON, err := encodeStoredBlocks(childBlocks)
 		if err != nil {
@@ -125,6 +127,8 @@ func (s *chatSvc) driveSubagentActivity(ctx context.Context, sessionID int64, be
 		} else if err := transcript_repo.Message().AppendSubagentChildren(finalCtx, sessionID, act.ToolCallID, childJSON, childIDs); err != nil {
 			logger.Ctx(finalCtx).Warn("chat_svc: driveSubagentActivity AppendSubagentChildren failed",
 				zap.Int64("sessionId", sessionID), zap.String("toolUseId", act.ToolCallID), zap.Error(err))
+		} else {
+			written = true
 		}
 	}
 
@@ -135,7 +139,13 @@ func (s *chatSvc) driveSubagentActivity(ctx context.Context, sessionID int64, be
 		if err := transcript_repo.Message().PatchSubagentProgress(finalCtx, sessionID, act.ToolCallID, progress); err != nil {
 			logger.Ctx(finalCtx).Warn("chat_svc.driveSubagentActivity: PatchSubagentProgress failed",
 				zap.Int64("sessionId", sessionID), zap.String("toolUseId", act.ToolCallID), zap.Error(err))
+		} else {
+			written = true
 		}
+	}
+	if written {
+		// launchMsg 是这一轮开始时读出的发起消息,正是改写之前的那一份。
+		s.publishCardChange(finalCtx, sessionID, launchMsg)
 	}
 
 	logger.Ctx(finalCtx).Info("chat_svc: subagent activity finalized",

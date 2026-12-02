@@ -146,6 +146,10 @@ type MessageRepo interface {
 	// tool_call_id==toolCallID 的块,返回它的宿主消息(后台 subagent 的发起卡所在消息)。
 	// toolCallID 空 / 无命中 / 该会话没有这类块时返回 (nil, nil)。仅读取定位,不改写。
 	FindAssistantBySubagentToolCallID(ctx context.Context, sessionID int64, toolCallID string) (*transcript_entity.Message, error)
+	// FindAssistantBySubagentTaskID 按 CLI task_id 找回承载它的 subagent_state 块所在的消息
+	// (连同全部正文),认的是按 task_id 翻转 / 恢复会改写的那同一张卡(新消息在前的第一张)。
+	// 调用方在改写之前读出它,改写之后才比得出哪些帧变了。taskID 空 / 无命中时 (nil, nil)。
+	FindAssistantBySubagentTaskID(ctx context.Context, sessionID int64, taskID string) (*transcript_entity.Message, error)
 	// LatestAssistant 取某会话 seq 最大的一条 assistant 消息(无 → nil,nil)。
 	// 用于 peek 运行中子任务的当前输出（read 工具的 running 分支）。
 	LatestAssistant(ctx context.Context, sessionID int64) (*transcript_entity.Message, error)
@@ -562,29 +566,38 @@ func (r *messageRepo) flipSubagentByTaskID(
 	mu.Lock()
 	defer mu.Unlock()
 
-	rows, err := findSubagentStateBlocks(ctx, sessionID)
-	if err != nil {
+	row, err := findSubagentStateBlockByTaskID(ctx, sessionID, taskID)
+	if err != nil || row == nil {
 		return "", err
 	}
+	logger.Ctx(ctx).Info("chat_repo.FlipSubagentStatus: located subagent card by task id",
+		zap.Int64("sessionId", sessionID), zap.String("taskId", taskID),
+		zap.String("toolUseId", row.ToolCallID))
+	return row.ToolCallID, rewriteBlockRow(ctx, row, rewrite)
+}
+
+// findSubagentStateBlockByTaskID 交回本会话里承载 taskID 的第一个 subagent_state 块行(新消息
+// 在前);没有时 nil。按 task_id 翻转与找回宿主消息共用这一处,ResumeSubagentByTaskID 按同一
+// 顺序认的也是这第一张 —— 改写之前读出的宿主消息因此正是会被改写的那一条。
+func findSubagentStateBlockByTaskID(ctx context.Context, sessionID int64, taskID string) (*transcript_entity.MessageBlock, error) {
+	rows, err := findSubagentStateBlocks(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
 	for i := range rows {
-		row := &rows[i]
-		data, err := transcript_entity.DecodeBlockData(row.Codec, row.Data)
+		data, err := transcript_entity.DecodeBlockData(rows[i].Codec, rows[i].Data)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		got, _, err := SubagentStateFromBlockData(data)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		if got != taskID {
-			continue
+		if got == taskID {
+			return &rows[i], nil
 		}
-		logger.Ctx(ctx).Info("chat_repo.FlipSubagentStatus: located subagent card by task id",
-			zap.Int64("sessionId", sessionID), zap.String("taskId", taskID),
-			zap.String("toolUseId", row.ToolCallID))
-		return row.ToolCallID, rewriteBlockRow(ctx, row, rewrite)
 	}
-	return "", nil
+	return nil, nil
 }
 
 func (r *messageRepo) ResumeSubagentByTaskID(
@@ -860,6 +873,17 @@ func (r *messageRepo) AppendSubagentChildren(ctx context.Context, sessionID int6
 
 func (r *messageRepo) FindAssistantBySubagentToolCallID(ctx context.Context, sessionID int64, toolCallID string) (*transcript_entity.Message, error) {
 	row, err := findSubagentStateBlock(ctx, sessionID, toolCallID)
+	if err != nil || row == nil {
+		return nil, err
+	}
+	return r.Find(ctx, row.MessageID)
+}
+
+func (r *messageRepo) FindAssistantBySubagentTaskID(ctx context.Context, sessionID int64, taskID string) (*transcript_entity.Message, error) {
+	if taskID == "" {
+		return nil, nil
+	}
+	row, err := findSubagentStateBlockByTaskID(ctx, sessionID, taskID)
 	if err != nil || row == nil {
 		return nil, err
 	}

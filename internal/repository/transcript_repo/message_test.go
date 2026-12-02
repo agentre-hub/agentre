@@ -509,6 +509,53 @@ func TestMessageRepo_FindAssistantBySubagentToolCallID_EmptyToolCallID(t *testin
 	assert.Nil(t, got, "空 toolCallID 短路返回 (nil, nil),不查库")
 }
 
+// 按 task_id 找回承载它的那条消息,与按 task_id 翻转 / 恢复认的是同一张卡(新消息在前的
+// 第一张):调用方在改写之前读出它,改写之后才比得出哪些帧变了。
+func TestMessageRepo_FindAssistantBySubagentTaskID_ReturnsTheCardTheTaskIDWritesWouldHit(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+
+	rows := sqlmock.NewRows([]string{"message_id", "idx", "type", "tool_call_id", "codec", "data"}).
+		AddRow(int64(43), 1, "subagent_state", "tu-other", transcript_entity.BlockCodecRaw,
+			[]byte(`{"parent_tool_call_id":"tu-other","task_id":"OTHER","status":"running"}`)).
+		AddRow(int64(42), 5, "subagent_state", "tu-A", transcript_entity.BlockCodecRaw,
+			[]byte(`{"parent_tool_call_id":"tu-A","task_id":"T","status":"failed"}`)).
+		AddRow(int64(40), 2, "subagent_state", "tu-older", transcript_entity.BlockCodecRaw,
+			[]byte(`{"parent_tool_call_id":"tu-older","task_id":"T","status":"completed"}`))
+	expectSubagentBlocksByType(mock, 3, rows)
+	mock.ExpectQuery("SELECT \\* FROM `chat_messages` WHERE id = \\? ORDER BY `chat_messages`.`id` LIMIT \\?").
+		WithArgs(int64(42), 1).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "session_id", "role", "seq"}).
+			AddRow(42, 3, "assistant", 4))
+	mock.ExpectQuery("SELECT \\* FROM `chat_message_blocks` WHERE message_id IN \\(\\?\\)").
+		WithArgs(int64(42)).
+		WillReturnRows(emptyBlockRows())
+
+	got, err := transcript_repo.NewMessage().FindAssistantBySubagentTaskID(ctx, 3, "T")
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, int64(42), got.ID, "新消息在前的第一张同 task 的卡")
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestMessageRepo_FindAssistantBySubagentTaskID_NoMatchNil(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	expectSubagentBlocksByType(mock, 3, subagentBlockRows(41, "tu-other",
+		`{"parent_tool_call_id":"tu-other","task_id":"OTHER","status":"running"}`))
+
+	got, err := transcript_repo.NewMessage().FindAssistantBySubagentTaskID(ctx, 3, "T")
+	require.NoError(t, err)
+	assert.Nil(t, got)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestMessageRepo_FindAssistantBySubagentTaskID_EmptyTaskID(t *testing.T) {
+	ctx, _, _ := testutils.Database(t)
+
+	got, err := transcript_repo.NewMessage().FindAssistantBySubagentTaskID(ctx, 3, "")
+	require.NoError(t, err)
+	assert.Nil(t, got, "空 task_id 短路,不查库")
+}
+
 func TestMessageRepo_FindSubagentState(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 

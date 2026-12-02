@@ -10588,6 +10588,8 @@ func TestStopBackgroundTask_SuccessFlipsCanceled(t *testing.T) {
 			&agent_entity.Agent{ID: 7, EngineProfileID: 3, Status: consts.ACTIVE}, nil)
 		m.engine.EXPECT().Find(m.ctx, int64(3)).Return(
 			&engine_profile_entity.EngineProfile{ID: 3, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
+		// 卡所在的消息在这里不关心:读不到就不发给对端,停止本身照做。
+		m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(nil, nil)
 		m.message.EXPECT().FlipSubagentStatus(m.ctx, int64(42), "tu1", "", "canceled", "").Return("tu1", nil)
 
 		resp, err := m.svc.StopBackgroundTask(m.ctx, &chat_svc.StopBackgroundTaskRequest{SessionID: 42, ToolCallID: "tu1"})

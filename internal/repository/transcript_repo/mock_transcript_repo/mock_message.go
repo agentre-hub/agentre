@@ -162,6 +162,21 @@ func (mr *MockMessageRepoMockRecorder) Find(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Find", reflect.TypeOf((*MockMessageRepo)(nil).Find), ctx, id)
 }
 
+// FindAssistantBySubagentTaskID mocks base method.
+func (m *MockMessageRepo) FindAssistantBySubagentTaskID(ctx context.Context, sessionID int64, taskID string) (*transcript_entity.Message, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindAssistantBySubagentTaskID", ctx, sessionID, taskID)
+	ret0, _ := ret[0].(*transcript_entity.Message)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindAssistantBySubagentTaskID indicates an expected call of FindAssistantBySubagentTaskID.
+func (mr *MockMessageRepoMockRecorder) FindAssistantBySubagentTaskID(ctx, sessionID, taskID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindAssistantBySubagentTaskID", reflect.TypeOf((*MockMessageRepo)(nil).FindAssistantBySubagentTaskID), ctx, sessionID, taskID)
+}
+
 // FindAssistantBySubagentToolCallID mocks base method.
 func (m *MockMessageRepo) FindAssistantBySubagentToolCallID(ctx context.Context, sessionID int64, toolCallID string) (*transcript_entity.Message, error) {
 	m.ctrl.T.Helper()

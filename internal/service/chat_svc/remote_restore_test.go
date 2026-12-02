@@ -581,6 +581,21 @@ type sessionCards struct {
 	msgs    []*sessionCardMessage
 	finds   int
 	patches []string // 真的改写过的卡:tool_call_id
+	// ledger 是这条会话的帧编号台账:改写过的卡在这里取新的持久序号。
+	ledger *fakeFrameSeqLedger
+}
+
+// allocated 交回台账里给 messageID 那条消息第 blockIdx 块取过的号。
+func (s *sessionCards) allocated(messageID int64, blockIdx int) []int64 {
+	s.ledger.mu.Lock()
+	defer s.ledger.mu.Unlock()
+	var out []int64
+	for _, row := range s.ledger.rows {
+		if row.MessageID == messageID && row.BlockIdx == blockIdx {
+			out = append(out, row.Seq)
+		}
+	}
+	return out
 }
 
 func (s *sessionCards) card(t *testing.T, toolCallID string) transcriptblocks.SubagentStateBlock {
@@ -632,9 +647,20 @@ func cardMessage(t *testing.T, id int64, seq int, name string, card transcriptbl
 // registerCardMessages 把 msgs 注册成会话 earlierSessionID 的消息仓储。
 func registerCardMessages(t *testing.T, msgs ...*sessionCardMessage) *sessionCards {
 	t.Helper()
-	store := &sessionCards{msgs: msgs}
+	store := &sessionCards{msgs: msgs, ledger: &fakeFrameSeqLedger{}}
 	ctrl := gomock.NewController(t)
 	repo := mock_transcript_repo.NewMockMessageRepo(ctrl)
+	repo.EXPECT().Find(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, id int64) (*transcript_entity.Message, error) {
+			store.mu.Lock()
+			defer store.mu.Unlock()
+			for _, m := range store.msgs {
+				if m.id == id {
+					return store.entity(m, true)
+				}
+			}
+			return nil, nil
+		}).AnyTimes()
 	repo.EXPECT().FindAssistantBySubagentToolCallID(gomock.Any(), earlierSessionID, gomock.Any()).DoAndReturn(
 		func(_ context.Context, _ int64, toolCallID string) (*transcript_entity.Message, error) {
 			store.mu.Lock()
@@ -711,9 +737,13 @@ func registerCardMessages(t *testing.T, msgs ...*sessionCardMessage) *sessionCar
 			}
 			return nil
 		}).AnyTimes()
-	prev := transcript_repo.Message()
+	prev, prevFrameSeq := transcript_repo.Message(), transcript_repo.FrameSeq()
 	transcript_repo.RegisterMessage(repo)
-	t.Cleanup(func() { transcript_repo.RegisterMessage(prev) })
+	transcript_repo.RegisterFrameSeq(store.ledger)
+	t.Cleanup(func() {
+		transcript_repo.RegisterMessage(prev)
+		transcript_repo.RegisterFrameSeq(prevFrameSeq)
+	})
 	return store
 }
 
@@ -764,6 +794,8 @@ func TestApplyDurable_GivenNativeCardInAnEarlierMessage_WhenItsSnapshotArrives_T
 			assert.Empty(t, run.acc.Snapshot(), "本轮(追帧那一行)不长任何块:没有空白回复,也没有新卡")
 			assert.Equal(t, []string{"canceled"}, sessionDoneStatuses(rec)["A"], "打开着的界面跟着变")
 			assert.False(t, svc.bgRunningActive(earlierSessionID), "离开后台运行集合")
+			assert.Len(t, store.allocated(earlierMessageID, 1), 1,
+				"改写过的卡取了一个新的持久序号,网页与 server 的会话副本才看得到")
 		})
 	}
 }
@@ -781,6 +813,7 @@ func TestApplyDurable_GivenTheSameNativeSnapshotTwice_ThenTheSecondChangesNothin
 
 	assert.Equal(t, []string{"A"}, store.patched())
 	assert.Equal(t, []string{"canceled"}, sessionDoneStatuses(rec)["A"])
+	assert.Len(t, store.allocated(earlierMessageID, 1), 1, "第二次内容没变,不再取号")
 }
 
 // Given 桌面端在后一轮按 task_id 把更早那张卡 A 重新叫起(running,带恢复记录),agentred 那边
@@ -810,6 +843,8 @@ func TestApplyDurable_GivenTheDesktopResumedAnEarlierCard_WhenTheResumedSegments
 	assert.Equal(t, []string{"canceled"}, statuses["B"])
 	assert.False(t, svc.bgRunningActive(earlierSessionID))
 	assert.Empty(t, run.acc.Snapshot())
+	assert.Len(t, store.allocated(earlierMessageID, 1), 1, "B 的卡取了新号")
+	assert.Len(t, store.allocated(earlierMessageID-1, 1), 1, "跟着收尾的 A 的卡也取了新号")
 }
 
 // Given 同一个 task_id 还有别的卡,When 一张卡的持久帧到达,

@@ -203,6 +203,9 @@ func TestShutdown_GivenShutdownStarted_WhenTheCLIStartsAnAutonomousTurn_ThenItIs
 	m := setupChatTest(t)
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).
 		Return(&chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle"}, nil).AnyTimes()
+	// 卡所在的消息在这里不关心:读不到就不发给对端,落库照做。
+	m.message.EXPECT().FindAssistantBySubagentToolCallID(gomock.Any(), int64(100), "tu1").Return(nil, nil)
+	m.message.EXPECT().FindAssistantBySubagentTaskID(gomock.Any(), int64(100), "bg-1").Return(nil, nil)
 	m.message.EXPECT().
 		FlipSubagentStatus(gomock.Any(), int64(100), "tu1", "bg-1", "completed", "Background command completed").
 		Return("tu1", nil).Times(1)

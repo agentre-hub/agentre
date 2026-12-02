@@ -9,6 +9,7 @@ import (
 	"github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
@@ -16,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
@@ -80,6 +82,8 @@ func TestStopBackgroundTask_NoOverlayButRuntimeKnowsTask(t *testing.T) {
 
 		expectStopBgBackend(m, 42)
 		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("", "", false, nil)
+		// 卡所在的消息在这里不关心:读不到就不发给对端,停止本身照做。
+		m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(nil, nil)
 		m.message.EXPECT().FlipSubagentStatus(m.ctx, int64(42), "tu1", "", "canceled", "").Return("tu1", nil)
 
 		resp, err := m.svc.StopBackgroundTask(m.ctx, &chat_svc.StopBackgroundTaskRequest{SessionID: 42, ToolCallID: "tu1"})
@@ -127,6 +131,8 @@ func TestStopBackgroundTask_RuntimeTaskIDWinsOverOverlay(t *testing.T) {
 
 		expectStopBgBackend(m, 42)
 		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("b0stale", "running", true, nil)
+		// 卡所在的消息在这里不关心:读不到就不发给对端,停止本身照做。
+		m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(nil, nil)
 		m.message.EXPECT().FlipSubagentStatus(m.ctx, int64(42), "tu1", "", "canceled", "").Return("tu1", nil)
 
 		resp, err := m.svc.StopBackgroundTask(m.ctx, &chat_svc.StopBackgroundTaskRequest{SessionID: 42, ToolCallID: "tu1"})
@@ -149,6 +155,8 @@ func TestStopBackgroundTask_RunnerWithoutResolverFallsBackToOverlay(t *testing.T
 
 		expectStopBgBackend(m, 42)
 		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("b0n82mqaj", "running", true, nil)
+		// 卡所在的消息在这里不关心:读不到就不发给对端,停止本身照做。
+		m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(nil, nil)
 		m.message.EXPECT().FlipSubagentStatus(m.ctx, int64(42), "tu1", "", "canceled", "").Return("tu1", nil)
 
 		resp, err := m.svc.StopBackgroundTask(m.ctx, &chat_svc.StopBackgroundTaskRequest{SessionID: 42, ToolCallID: "tu1"})
@@ -204,5 +212,39 @@ func TestStopBackgroundTask_TerminalOverlayShortCircuitsRuntime(t *testing.T) {
 		assert.True(t, resp.Stopped)
 		assert.Empty(t, runner.resolveCalls)
 		assert.Equal(t, 0, runner.stopCalls)
+	})
+}
+
+// stoppedCardMessage 是会话 42 里那张后台任务卡所在的消息(第 2 块是卡),status 是卡的状态。
+func stoppedCardMessage(status string) *chat_entity.Message {
+	return &chat_entity.Message{ID: 92, SessionID: 42, Role: "assistant", Seq: 2,
+		BlocksJSON: `[{"type":"text","data":{"text":"后台跑着"}},` +
+			`{"type":"tool_use","data":{"id":"tu1","name":"Bash","input":{"command":"sleep 99","run_in_background":true}}},` +
+			`{"type":"subagent_state","data":{"parent_tool_call_id":"tu1","task_id":"b0n82mqaj","kind":"local_bash","status":"` + status + `"}}]`}
+}
+
+// TestStopBackgroundTask_GivenNoViewer_ThenTheCanceledCardTakesANewDurableSeq 守住「同步到网页」:
+// 点停止把卡翻成 canceled 之后,那张卡的那一帧要取一个新的持久序号 —— 没有对端在线时也一样,
+// 否则网页与 server 的会话副本刷新后仍是「运行中」。别的帧不取号。
+func TestStopBackgroundTask_GivenNoViewer_ThenTheCanceledCardTakesANewDurableSeq(t *testing.T) {
+	convey.Convey("Given 没有对端 attach,When 点停止且翻成 canceled,Then 只有那张卡的那一帧取新号", t, func() {
+		m := setupChatTest(t)
+		runner := &stopBgRunner{}
+		restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner)
+		defer restore()
+
+		expectStopBgBackend(m, 42)
+		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("b0n82mqaj", "running", true, nil)
+		m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(stoppedCardMessage("running"), nil)
+		m.message.EXPECT().FlipSubagentStatus(m.ctx, int64(42), "tu1", "", "canceled", "").Return("tu1", nil)
+		m.message.EXPECT().Find(m.ctx, int64(92)).Return(stoppedCardMessage("canceled"), nil)
+		m.frameSeq.EXPECT().Allocate(gomock.Any(), int64(42), []transcript_repo.FrameKey{{MessageID: 92, BlockIdx: 2}}).
+			Return([]int64{7}, nil)
+
+		resp, err := m.svc.StopBackgroundTask(m.ctx, &chat_svc.StopBackgroundTaskRequest{SessionID: 42, ToolCallID: "tu1"})
+
+		assert.NoError(t, err)
+		require.NotNil(t, resp)
+		assert.True(t, resp.Stopped)
 	})
 }

@@ -34,6 +34,8 @@ func (c *durableCards) writeBackNativeCard(ctx context.Context, msg *chat_entity
 	}, []agentruntime.Event{done}) {
 		return
 	}
+	// msg 是写回之前读出的那条消息:这张卡的新状态以新的持久序号发给对端(内容没变则不取号)。
+	c.svc.publishCardChange(ctx, c.sessionID, msg)
 	followed := c.followResumedCards(ctx, msg.Seq, done)
 	if status := done.Info.Status; status == "" || isInFlightStatus(status) {
 		return
@@ -66,6 +68,7 @@ func (c *durableCards) followResumedCards(ctx context.Context, beforeSeq int, do
 	var followed []string
 	for _, id := range ids {
 		changed := false
+		before := cardHost(ctx, c.sessionID, id, "")
 		_, err := transcript_repo.Message().PatchSubagentState(ctx, c.sessionID, id, func(sb *blocks.SubagentStateBlock) bool {
 			changed = followsTask(sb, info.TaskID) && sb.Status != info.Status
 			if !changed {
@@ -85,6 +88,7 @@ func (c *durableCards) followResumedCards(ctx context.Context, beforeSeq int, do
 		if !changed {
 			continue
 		}
+		c.svc.publishCardChange(ctx, c.sessionID, before)
 		c.svc.emitEarlierCardStatus(ctx, c.sessionID, id, info.Status, info.Summary)
 		followed = append(followed, id)
 	}

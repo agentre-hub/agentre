@@ -229,7 +229,7 @@ func (a subagentFlipperAdapter) FlipSubagentStatus(ctx context.Context, toolCall
 	}
 	// summary 是 CLI task_notification.summary(成功时子代理交回的报告,失败时中断
 	// 原因)。空串读作「这一帧没带」,FlipSubagentStatus 对空 summary 保持原值不动。
-	flipped, err := transcript_repo.Message().FlipSubagentStatus(ctx, a.sess.ID, toolCallID, taskID, status, summary)
+	flipped, err := a.svc.flipCard(ctx, a.sess.ID, toolCallID, taskID, status, summary)
 	if err != nil {
 		return err
 	}
@@ -267,7 +267,7 @@ func (a subagentFlipperAdapter) ResumeSubagentByTaskID(
 	if a.svc == nil || a.sess == nil || a.sess.ID <= 0 || taskID == "" {
 		return "", nil
 	}
-	owner, err := transcript_repo.Message().ResumeSubagentByTaskID(ctx, a.sess.ID, taskID, status)
+	owner, err := a.svc.resumeCard(ctx, a.sess.ID, taskID, status)
 	if err != nil || owner == "" {
 		return "", err
 	}

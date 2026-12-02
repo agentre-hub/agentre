@@ -34,6 +34,8 @@ func TestDriveAutonomousTurn_LateStartFromAnOldProcessDoesNotReopenTheTask(t *te
 		m.message.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 		m.message.EXPECT().UpsertBlocks(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 		resumes := 0
+		// 卡所在的消息在这里不关心:读不到就不发给对端,落库照做。
+		m.message.EXPECT().FindAssistantBySubagentTaskID(gomock.Any(), int64(100), "T").Return(nil, nil).AnyTimes()
 		m.message.EXPECT().ResumeSubagentByTaskID(gomock.Any(), int64(100), "T", "running").
 			DoAndReturn(func(context.Context, int64, string, string) (string, error) {
 				resumes++
