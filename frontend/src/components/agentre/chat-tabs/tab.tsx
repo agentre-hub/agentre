@@ -7,7 +7,10 @@ import { AgentAvatar, StatusDot } from "@agentre-hub/agentre-ui";
 
 import { cn } from "@agentre-hub/agentre-ui";
 
+import type { AttentionReason } from "@/stores/attention-store";
+
 import type { SessionAvatar } from "../session-avatar";
+import { attentionBadgeOf } from "./attention-badge";
 
 export type TabStatus = "idle" | "running" | "waiting" | "error";
 
@@ -21,6 +24,8 @@ export type TabProps = {
   status: TabStatus;
   projectColor: string | null;
   pillText: string | null;
+  /** 这个 tab 为什么需要你；窄到放不下 pill 时据此在身份方块角上画记号。 */
+  reason?: AttentionReason | null;
   onActivate: () => void;
   onClose: () => void;
   onDoublePromote: () => void;
@@ -44,6 +49,7 @@ export const Tab = React.forwardRef<
     status,
     projectColor,
     pillText,
+    reason = null,
     onActivate,
     onClose,
     onDoublePromote,
@@ -55,15 +61,13 @@ export const Tab = React.forwardRef<
   const { t } = useTranslation();
 
   const running = status === "running";
+  const badge = attentionBadgeOf(reason);
+  // 需要你的 tab 标题提一档：不读胶囊、不看角标也能一眼扫出来。活动 tab 本来就是最亮的。
+  const emphasize = !active && badge !== null;
   // 尾部一格：running 时静止是 spinner、悬停换成 ×；否则活动 tab 常驻 ×、非活动 tab 悬停才出。
-  // 外壳窄于 88px（Tab 条的外壳是 @container）时这一格整个收起、悬停也不出 ×——
-  // 太窄容易误关，关闭走 ⌘W 或右键菜单；活动 tab 例外，× 常驻。
-  // group-hover 的选择器比单个容器查询类多一层伪类，悬停时一定压得过它，与类的先后无关。
-  const closeVisibility = active
-    ? running
-      ? "hidden group-hover/tab:inline-flex @max-[88px]:inline-flex"
-      : "inline-flex"
-    : "hidden @min-[88px]:group-hover/tab:inline-flex";
+  // 外壳有下限（tab-strip），这一格总放得下。
+  const closeVisibility =
+    active && !running ? "inline-flex" : "hidden group-hover/tab:inline-flex";
 
   return (
     <div
@@ -82,11 +86,11 @@ export const Tab = React.forwardRef<
         // tab 比相邻 tab 高一层，相邻 tab 铺满整格的悬停底才不会盖住它的反向圆角。
         // pointer-events-auto：外壳不接指针（见 tab-strip），指针命中落在这一层。
         // w-full：宽度只由外壳分配（tab-strip），这里再设 min-width 会撑出外壳、叠到下一格上。
-        // 下面的 @max-[…] 按外壳宽度分档，像 Chrome 一样一路压缩到只剩方块。
+        // 外壳有下限（tab-strip），Tab 只剩一档随宽度变：窄于 140px 理由胶囊让位给方块角标。
         "group/tab pointer-events-auto relative isolate flex h-[38px] w-full items-center gap-1.5 px-2.5 text-xs",
         active
-          ? "-z-[9] rounded-t-xl bg-sheet-header tab-flare @max-[96px]:justify-between"
-          : "-z-10 tab-hover-sheet @max-[56px]:justify-center @max-[56px]:gap-0 @max-[56px]:px-0",
+          ? "-z-[9] rounded-t-xl bg-sheet-header tab-flare"
+          : "-z-10 tab-hover-sheet",
         isPreview && "italic",
         className,
       )}
@@ -96,30 +100,24 @@ export const Tab = React.forwardRef<
       {/* 颜色与可及名都来自共享 statusConfig（规格 2026-08-23 决策 9 的同源要求）。
           闲置维持今天的「没有记号」—— tab 条上一排灰点只是噪音。
           running 只留 spinner：它本身有形状，不只靠颜色，不再叠一个点。
-          窄到只剩方块时，点贴到方块右上角（2px 外框色描边把它从方块上抠出来）。 */}
+          窄于 140px 胶囊收起时这颗点也收起，改由方块角上的记号说（见下）。 */}
       {status === "idle" || running ? null : (
         <StatusDot
           data-testid="tab-status-dot"
           status={status}
           size="xs"
-          className="@max-[56px]:absolute @max-[56px]:top-2.5 @max-[56px]:left-[calc(50%+4px)] @max-[56px]:shadow-[0_0_0_2px_var(--chrome)]"
+          className="@max-[140px]:hidden"
         />
       )}
       <span className="relative inline-flex shrink-0">
         {kind === "terminal" ? (
           <TerminalSquare
-            className={cn(
-              "size-4 text-muted-foreground",
-              running && "@max-[88px]:invisible",
-            )}
+            className="size-4 text-muted-foreground"
             aria-hidden="true"
           />
         ) : kind === "peer" ? (
           <MonitorUp
-            className={cn(
-              "size-4 text-muted-foreground",
-              running && "@max-[88px]:invisible",
-            )}
+            className="size-4 text-muted-foreground"
             aria-hidden="true"
           />
         ) : (
@@ -134,24 +132,38 @@ export const Tab = React.forwardRef<
             avatarDataUrl={avatar.avatarDataUrl}
             iconKey={avatar.avatarIcon}
             size="xs"
-            className={cn(running && "@max-[88px]:invisible")}
             style={{ backgroundColor: avatar.color }}
           />
         )}
-        {running ? (
-          // 窄于 88px 尾部那一格收起，spinner 挪来顶替方块（像 Chrome 加载时 spinner 顶替
-          // favicon），方块 invisible 留着占位，宽度不跳。
-          <Loader2
-            data-testid="tab-avatar-spinner"
-            className="absolute inset-0 m-auto hidden size-3 animate-spin text-status-running @max-[88px]:inline-flex"
-            aria-hidden="true"
-          />
+        {badge ? (
+          // 窄于 140px 胶囊收起后，需要你的理由画在方块右上角：审批是带「!」的徽记，
+          // 未读是实心点（与审批同色，靠形状区分），出错是红点。描边取所在底色，把它从
+          // 方块上抠出来。够宽时 display:none，可及名不会和胶囊读两遍。
+          <span
+            data-testid="tab-attention-badge"
+            data-badge={badge}
+            role="img"
+            aria-label={pillText ?? undefined}
+            className={cn(
+              "absolute hidden items-center justify-center rounded-full @max-[140px]:inline-flex",
+              active
+                ? "shadow-[0_0_0_2px_var(--sheet-header)]"
+                : "shadow-[0_0_0_2px_var(--chrome)] group-hover/tab:shadow-[0_0_0_2px_var(--tab-hover)]",
+              badge === "approval"
+                ? "-top-1.5 -right-1.5 size-3 bg-status-waiting text-[9px] leading-none font-bold text-status-waiting-foreground"
+                : "-top-1 -right-1 size-2",
+              badge === "unread" && "bg-status-waiting",
+              badge === "error" && "bg-status-error",
+            )}
+          >
+            {badge === "approval" ? "!" : null}
+          </span>
         ) : null}
       </span>
       {isPinned ? (
         <Pin
           data-testid="tab-pin-icon"
-          className="size-2.5 shrink-0 rotate-[30deg] text-primary @max-[56px]:hidden"
+          className="size-2.5 shrink-0 rotate-[30deg] text-primary"
           aria-hidden="true"
         />
       ) : null}
@@ -159,21 +171,24 @@ export const Tab = React.forwardRef<
         className={cn(
           "min-w-0 flex-1 truncate",
           active
-            ? "font-medium text-foreground @max-[96px]:hidden"
-            : "text-muted-foreground @max-[56px]:hidden",
+            ? "font-medium text-foreground"
+            : emphasize
+              ? "font-medium text-foreground"
+              : "text-muted-foreground",
         )}
       >
         {title}
       </span>
       {pillText ? (
-        <span className="inline-flex shrink-0 items-center rounded-sm bg-status-waiting-bg px-1.5 text-[9px] font-semibold text-status-waiting-text @max-[88px]:hidden">
+        // 窄于 140px 胶囊让位给方块角标：留着它标题只剩一两个字。
+        <span className="inline-flex shrink-0 items-center rounded-sm bg-status-waiting-bg px-1.5 text-[9px] font-semibold text-status-waiting-text @max-[140px]:hidden">
           {pillText}
         </span>
       ) : null}
       {running ? (
         <Loader2
           data-testid="tab-spinner"
-          className="hidden size-3 shrink-0 animate-spin text-status-running @min-[88px]:inline-flex group-hover/tab:hidden"
+          className="size-3 shrink-0 animate-spin text-status-running group-hover/tab:hidden"
           aria-hidden="true"
         />
       ) : null}

@@ -608,24 +608,29 @@ function useChatActions({
     }
   }
 
-  async function handleCopyLaunchCommand(sid: number) {
-    try {
-      const resp = await GetChatLaunchCommand({ sessionId: sid });
-      await copyTextWithToast(resp.command, {
-        errorTitle: t("chatPanel.launchCommand.copyFailed"),
-        successTitle: t("chatPanel.launchCommand.copyDone"),
-        successDescription: t("chatPanel.launchCommand.copyDescription"),
-      });
-    } catch (e: unknown) {
-      const { msg, detail } = splitErrorDetail(e);
-      console.error("[chat] copy launch command failed", e);
-      setNotice({
-        kind: "error",
-        text: t("chatPanel.errors.copyLaunchCommand", { msg }),
-        detail,
-      });
-    }
-  }
+  // 引用要稳定：它是「会话信息」工具窗数据（ChatPanel 的 sessionInfoInput）的依赖。
+  // 当前会话输出时面板随每段文字重渲染，每次换一个新函数就会让整套工具窗跟着重画。
+  const handleCopyLaunchCommand = React.useCallback(
+    async (sid: number) => {
+      try {
+        const resp = await GetChatLaunchCommand({ sessionId: sid });
+        await copyTextWithToast(resp.command, {
+          errorTitle: t("chatPanel.launchCommand.copyFailed"),
+          successTitle: t("chatPanel.launchCommand.copyDone"),
+          successDescription: t("chatPanel.launchCommand.copyDescription"),
+        });
+      } catch (e: unknown) {
+        const { msg, detail } = splitErrorDetail(e);
+        console.error("[chat] copy launch command failed", e);
+        setNotice({
+          kind: "error",
+          text: t("chatPanel.errors.copyLaunchCommand", { msg }),
+          detail,
+        });
+      }
+    },
+    [t, setNotice],
+  );
 
   // handleComposerSubmit 是回车的唯一出口:斜杠命令 / 编辑态 / 排队 / 首发 / 续发
   // 在这里分道,分完各走上面那几个 do*。

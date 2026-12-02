@@ -30,6 +30,12 @@ export type TabView = {
   projectColor: string | null;
   worktree: boolean;
   pillText: string | null;
+  /**
+   * 这个 tab 为什么需要你（与侧栏同一个判定）；pillText 是它的文案。窄到放不下 pill
+   * 时 Tab 据此在身份方块角上画记号，溢出菜单据此加深标题、计数。出错的会话即使已读
+   * 也算 error —— 与 pill 同口径。
+   */
+  reason: AttentionReason | null;
   sessionId: number;
   projectChain: string[] | null;
   worktreeBranch: string | null;
@@ -84,6 +90,8 @@ export function useTabsView(): TabView[] {
           : agentStatus === "error"
             ? "error"
             : "idle";
+    const shownReason: AttentionReason | null =
+      status === "error" ? "error" : reason;
     const pillText =
       status === "error"
         ? t("chatTabs.status.errorLabel")
@@ -117,6 +125,7 @@ export function useTabsView(): TabView[] {
         projectColor: peerActive.projectColor,
         worktree: false,
         pillText: null,
+        reason: null,
         sessionId: 0,
         projectChain: peerActive.chain,
         worktreeBranch: null,
@@ -140,6 +149,7 @@ export function useTabsView(): TabView[] {
       projectColor,
       worktree: false,
       pillText,
+      reason: shownReason,
       sessionId: sid,
       projectChain: chain.length > 0 ? chain : null,
       worktreeBranch: null,
