@@ -459,6 +459,61 @@ func TestRuntime_GivenAgentProcessExits_ThenCardsItStillOwnsAreSettled(t *testin
 		assert.Equal(t, "running", rig.status(t, second, "tu-agent-resume"))
 	})
 
+	t.Run("Given the conversation gets a newer process right after a turn's run returns, When the old process exits, Then the old process's cards are still settled", func(t *testing.T) {
+		rig := newExitRig(t)
+		p1, p2 := rig.newProc(), rig.newProc()
+		// runtime 的自主续轮流按会话取:谁在订阅那一刻是这条会话的进程,拿到的就是谁的流。
+		// 第一次订阅在闸门上停住,让「Run 已经交回、会话随即换了新进程」这一步能插在订阅之前。
+		entered, gate := make(chan struct{}), make(chan struct{})
+		var once sync.Once
+		autoFn := rig.rt.autoFn
+		rig.rt.mu.Lock()
+		rig.rt.autoFn = func(sid int64) <-chan agentruntime.AutonomousTurn {
+			once.Do(func() {
+				close(entered)
+				<-gate
+			})
+			return autoFn(sid)
+		}
+		rig.rt.mu.Unlock()
+		rig.mu.Lock()
+		rig.current, rig.next = p1, turnOf(bgBash("tu-bash", "b1"))
+		rig.mu.Unlock()
+		returned := make(chan error, 1)
+		go func() {
+			be := engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{ID: 1, Type: string(engine_profile_entity.TypeClaudeCode), Name: "x"}}
+			_, err := rig.h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
+				EngineProfile: engineProfileProto(t, be), ConversationId: convID(exitConv), AgentId: 7, Cwd: "/tmp", UserText: "go",
+			})
+			returned <- err
+		}()
+		select {
+		case <-entered:
+		case <-time.After(2 * time.Second):
+			t.Fatal("the turn's process autonomous stream was never subscribed")
+		}
+		select {
+		case err := <-returned:
+			// Run 交回时 p1 的流还没订上:会话此刻换成新进程 p2。
+			require.NoError(t, err)
+			rig.mu.Lock()
+			rig.current = p2
+			rig.mu.Unlock()
+			close(gate)
+		case <-time.After(100 * time.Millisecond):
+			close(gate)
+			require.NoError(t, <-returned)
+		}
+		first := rig.store.awaitFinished(t)
+		require.Eventually(t, func() bool { return rig.runningSessions() == 0 }, 2*time.Second, 5*time.Millisecond)
+		rig.run(t, p2, turnOf()...)
+
+		p1.exitNow()
+
+		require.Eventually(t, func() bool { return rig.status(t, first, "tu-bash") == "unknown" },
+			2*time.Second, 5*time.Millisecond, "旧进程的收尾不被新进程的流拖住")
+	})
+
 	t.Run("Given agentred is stopping, When the process exits, Then nothing is settled", func(t *testing.T) {
 		rig := newExitRig(t)
 		p1 := rig.newProc()

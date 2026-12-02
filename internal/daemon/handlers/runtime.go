@@ -1871,6 +1871,10 @@ func stampSteerSources(src SteerSourcePort, sc agentruntime.SteerConsumed) agent
 // client(每轮:Started → Event* → Done)。按会话 + 进程去重(Daemon 级,跨连接):新进程可能
 // 在旧进程收尾时就起来了,两个进程的流都要有人转发。AutonomousTurns(sid) channel close(子进程
 // evict)时 goroutine 退出并清去重位。这个进程退出时的卡片收尾要等这里把它的自主续轮都转发完。
+//
+// 订阅必须在这里同步做完、不能挪进 goroutine:runtime 按会话交出「此刻这条会话的进程」的流,
+// 拖到 Run 交回之后才订,会话可能已换成新进程 —— pid 这一格就挂在新进程的流上,直到新进程
+// 退出才放手,旧进程的卡片收尾被它拖住。
 func (h *RuntimeHandlers) startAutonomousFanout(em *sessionEmitter, src agentruntime.AutonomousTurnSource, pid agentruntime.ProcessID) {
 	// 订阅的是 backend 那边的会话键(按对端隔离);日志里报的仍是客户端自己那个 id。
 	rid := em.rid
@@ -1882,13 +1886,14 @@ func (h *RuntimeHandlers) startAutonomousFanout(em *sessionEmitter, src agentrun
 	h.sessionProcessStarted(rid)
 	e, _ := h.procs.hold(key, true)
 	release := h.procs.releaser(e)
+	turns := src.AutonomousTurns(rid)
 	h.background.Go(func() {
 		defer release()
 		defer func() {
 			h.procs.unsubscribeAutonomous(key)
 			h.sessionProcessEnded(rid)
 		}()
-		for at := range src.AutonomousTurns(rid) {
+		for at := range turns {
 			h.forwardAutonomousTurn(em, at)
 		}
 		log.Printf("runtime.autonomousTurn: source closed conversation=%s", em.conversationID)
