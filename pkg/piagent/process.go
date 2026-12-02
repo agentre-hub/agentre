@@ -239,3 +239,14 @@ func (r execProcessRunner) Start(ctx context.Context, opts procOptions) (process
 }
 
 type lockedBuffer = cliprocess.LockedBuffer
+
+// IsProcessExit 判断 err 是否表示 Pi 进程已经退出(正常关闭、崩溃、被强杀或被 SIGTERM
+// 终止都算)。它与普通的轮次失败(provider 报错等)、取消、会话不存在区分开:进程退出后
+// 进程里还没结束的子代理不会再有结果。
+func IsProcessExit(err error) bool {
+	if errors.Is(err, ErrProcessDead) {
+		return true
+	}
+	var exitErr *ExitError
+	return errors.As(err, &exitErr)
+}

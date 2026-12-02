@@ -762,7 +762,9 @@ func drainStream(ctx context.Context, req agentruntime.RunRequest, loc *shellloc
 	if stopErr != nil {
 		stopErr = mapSessionError(stopErr)
 		result.StopErr = stopErr
-		if errors.Is(stopErr, agentruntime.ErrAborted) {
+		if errors.Is(stopErr, agentruntime.ErrAborted) || pkgpi.IsProcessExit(stopErr) {
+			// Pi 的子代理跑在它自己的进程里:进程退出后没结束的运行不会再有结果,
+			// 和用户中断一样记为已停止。
 			finalizeAbortedSubagents(out, trackers)
 		} else {
 			finalizeIncompleteSubagents(out, trackers, true)
