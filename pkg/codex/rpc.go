@@ -221,7 +221,7 @@ scan:
 		readErr = err
 	}
 	waitErr := c.proc.Wait()
-	if readErr == nil && waitErr != nil && !(c.terminating.Load() && cliprocess.IsSIGTERMExit(waitErr)) {
+	if readErr == nil && waitErr != nil && (!c.terminating.Load() || !cliprocess.IsSIGTERMExit(waitErr)) {
 		readErr = &ExitError{Err: waitErr, Stderr: c.stderr.String()}
 	}
 	failErr := readErr
