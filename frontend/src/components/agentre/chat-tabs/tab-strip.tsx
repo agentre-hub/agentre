@@ -70,15 +70,13 @@ import { Tab } from "./tab";
 import { TabOverflowMenu } from "./tab-overflow-menu";
 import { TabTooltip, createHoverCardGate } from "./tab-tooltip";
 import { useHiddenTabIds } from "./use-hidden-tab-ids";
-import { useNarrowTabIds } from "./use-narrow-tab-ids";
+import { useTabStripScroll } from "./use-tab-strip-scroll";
 import { useTabsView, type TabView } from "./use-tabs-view";
 
 export function TabStrip({
   hiddenTabIds: hiddenTabIdsOverride,
-  narrowTabIds: narrowTabIdsOverride,
 }: {
   hiddenTabIds?: ReadonlySet<string>;
-  narrowTabIds?: ReadonlySet<string>;
 } = {}) {
   const sortedTabs = useTabsView();
   const tabs = useChatTabsStore((s) => s.tabs);
@@ -99,12 +97,7 @@ export function TabStrip({
     tabs.map((t) => t.id),
   );
   const hiddenTabIds = hiddenTabIdsOverride ?? observedHidden;
-  // 窄到胶囊收起的 tab 也算看不清（溢出按钮计数）。测试经 narrowTabIds 注入。
-  const observedNarrow = useNarrowTabIds(
-    scrollerRef,
-    tabs.map((t) => t.id),
-  );
-  const narrowTabIds = narrowTabIdsOverride ?? observedNarrow;
+  useTabStripScroll(scrollerRef, activeTabId);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
@@ -198,10 +191,7 @@ export function TabStrip({
       </div>
       {sortedTabs.length > 0 ? (
         <div className="flex h-full items-center gap-1 px-1">
-          <TabOverflowMenu
-            hiddenTabIds={hiddenTabIds}
-            narrowTabIds={narrowTabIds}
-          />
+          <TabOverflowMenu hiddenTabIds={hiddenTabIds} />
         </div>
       ) : null}
     </div>
@@ -289,11 +279,12 @@ const SortableTab = React.forwardRef<HTMLSpanElement, SortableTabProps>(
         // 标签页接（Tab 的 pointer-events-auto），事件从标签页冒泡上来，拖拽与悬停卡
         // 照样挂在这一层；右键菜单挂在标签页本身。
         // @container + flex-[0_1_240px]：每格的宽度只在这里分配——都从 240px 起、等比压缩，
-        // 不设下限（像 Chrome 一样一路挤，Tab 本体按这一格的宽度分档，见 tab.tsx）；
-        // 活动 tab 留得下方块 + ×。
+        // 压到下限为止（Tab 本体按这一格的宽度分档，见 tab.tsx），再多就横向滚动
+        // （useTabStripScroll）。下限：非活动 120px 留得下方块 + 五六个字（需要你的理由
+        // 此时收成角标）；活动 168px 留得下方块 + 完整一点的标题 + ×。
         className={cn(
           "pointer-events-none relative @container inline-flex h-full max-w-[240px] flex-[0_1_240px] focus-visible:focus-outline-inset",
-          active ? "min-w-[60px]" : "min-w-0",
+          active ? "min-w-[168px]" : "min-w-[120px]",
         )}
         style={style}
         {...attributes}

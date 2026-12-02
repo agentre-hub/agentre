@@ -20,12 +20,9 @@ import { useTabsView } from "./use-tabs-view";
 
 export function TabOverflowMenu({
   hiddenTabIds,
-  narrowTabIds,
 }: {
-  /** 当前挤出 tab 条可视区的 tab id；不传即视为都可见。 */
+  /** 当前滚出 tab 条可视区的 tab id；不传即视为都可见。 */
   hiddenTabIds?: ReadonlySet<string>;
-  /** 窄到胶囊收起（外壳 < 88px）的 tab id；不传即视为都够宽。 */
-  narrowTabIds?: ReadonlySet<string>;
 } = {}) {
   const { t } = useTranslation();
   // Overflow menu shows tabs in stable openedAt order (not active-first),
@@ -39,13 +36,13 @@ export function TabOverflowMenu({
 
   const activeTabId = useChatTabsStore((s) => s.activeTabId);
 
-  // 看不清（挤出可视区，或窄到胶囊收起）、又需要你的 tab 计数。正看着的活动 tab 不算；
+  // 滚出可视区、又需要你的 tab 计数（留在可视区的，角标和标题就在眼前）。正看着的活动 tab 不算；
   // 后台子任务只是通报，也不算（口径见 attentionBadgeOf）。
   const unseen = sortedTabs.filter(
     (v) =>
       v.id !== activeTabId &&
       attentionBadgeOf(v.reason) !== null &&
-      (hiddenTabIds?.has(v.id) || narrowTabIds?.has(v.id)),
+      hiddenTabIds?.has(v.id),
   );
   const unseenHasError = unseen.some((v) => v.reason === "error");
   const setActive = useChatTabsStore((s) => s.setActive);

@@ -105,13 +105,13 @@ export const Tab = React.forwardRef<
       {/* 颜色与可及名都来自共享 statusConfig（规格 2026-08-23 决策 9 的同源要求）。
           闲置维持今天的「没有记号」—— tab 条上一排灰点只是噪音。
           running 只留 spinner：它本身有形状，不只靠颜色，不再叠一个点。
-          窄于 88px 胶囊收起时这颗点也收起，改由方块角上的记号说（见下）。 */}
+          窄于 140px 胶囊收起时这颗点也收起，改由方块角上的记号说（见下）。 */}
       {status === "idle" || running ? null : (
         <StatusDot
           data-testid="tab-status-dot"
           status={status}
           size="xs"
-          className="@max-[88px]:hidden"
+          className="@max-[140px]:hidden"
         />
       )}
       <span className="relative inline-flex shrink-0">
@@ -157,7 +157,7 @@ export const Tab = React.forwardRef<
           />
         ) : null}
         {badge ? (
-          // 窄于 88px 胶囊收起后，需要你的理由画在方块右上角：审批是带「!」的徽记，
+          // 窄于 140px 胶囊收起后，需要你的理由画在方块右上角：审批是带「!」的徽记，
           // 未读是实心点（与审批同色，靠形状区分），出错是红点。描边取所在底色，把它从
           // 方块上抠出来。够宽时 display:none，可及名不会和胶囊读两遍。
           <span
@@ -166,7 +166,7 @@ export const Tab = React.forwardRef<
             role="img"
             aria-label={pillText ?? undefined}
             className={cn(
-              "absolute hidden items-center justify-center rounded-full @max-[88px]:inline-flex",
+              "absolute hidden items-center justify-center rounded-full @max-[140px]:inline-flex",
               active
                 ? "shadow-[0_0_0_2px_var(--sheet-header)]"
                 : "shadow-[0_0_0_2px_var(--chrome)] group-hover/tab:shadow-[0_0_0_2px_var(--tab-hover)]",
@@ -201,7 +201,8 @@ export const Tab = React.forwardRef<
         {title}
       </span>
       {pillText ? (
-        <span className="inline-flex shrink-0 items-center rounded-sm bg-status-waiting-bg px-1.5 text-[9px] font-semibold text-status-waiting-text @max-[88px]:hidden">
+        // 窄于 140px 胶囊让位给方块角标：留着它标题只剩一两个字。
+        <span className="inline-flex shrink-0 items-center rounded-sm bg-status-waiting-bg px-1.5 text-[9px] font-semibold text-status-waiting-text @max-[140px]:hidden">
           {pillText}
         </span>
       ) : null}

@@ -347,7 +347,7 @@ describe("Tab · 尾部一格与按宽度分档", () => {
     expect(screen.getByRole("tab")).toHaveClass("@max-[96px]:justify-between");
   });
 
-  it("Given 待批胶囊, When 窄于 88px, Then 胶囊与行首状态点一起收起，改由方块角标说", () => {
+  it("Given 待批胶囊, When 窄于 140px, Then 胶囊与行首状态点一起收起，改由方块角标说（标题多留几个字）", () => {
     render(
       <Tab
         {...baseProps}
@@ -357,13 +357,13 @@ describe("Tab · 尾部一格与按宽度分档", () => {
       />,
     );
 
-    expect(screen.getByText("审批")).toHaveClass("@max-[88px]:hidden");
+    expect(screen.getByText("审批")).toHaveClass("@max-[140px]:hidden");
     expect(screen.getByTestId("tab-status-dot")).toHaveClass(
-      "@max-[88px]:hidden",
+      "@max-[140px]:hidden",
     );
     expect(screen.getByTestId("tab-attention-badge")).toHaveClass(
       "hidden",
-      "@max-[88px]:inline-flex",
+      "@max-[140px]:inline-flex",
     );
   });
 });

@@ -220,22 +220,17 @@ describe("TabOverflowMenu · 状态点来自共享 statusConfig", () => {
     }
     const idOf = (i: number) => useChatTabsStore.getState().tabs[i].id;
 
-    it("Given 未读、审批的 tab 窄到胶囊收起（没被挤出）, Then 它们也算看不清，计数 2", () => {
+    it("Given 未读、审批的非活动 tab 被滚出可视区, Then 计数 2", () => {
       seed(11, "unread", { agentStatus: "idle", needsAttention: false });
       seed(12, "read", { agentStatus: "waiting", needsAttention: true });
       seed(13, "read", { agentStatus: "idle", needsAttention: false });
-      render(
-        <TabOverflowMenu
-          hiddenTabIds={new Set()}
-          narrowTabIds={new Set([idOf(0), idOf(1)])}
-        />,
-      );
+      render(<TabOverflowMenu hiddenTabIds={new Set([idOf(0), idOf(1)])} />);
       expect(
         screen.getByTestId("tab-overflow-attention-count"),
       ).toHaveTextContent("2");
     });
 
-    it("Given 看不清的只有活动 tab 和后台在跑的 tab, Then 不显示计数（正看着的、只是通报的都不算）", () => {
+    it("Given 滚出去的只有活动 tab 和后台在跑的 tab, Then 不显示计数（正看着的、只是通报的都不算）", () => {
       seed(21, "read", {
         agentStatus: "idle",
         needsAttention: false,
@@ -243,15 +238,15 @@ describe("TabOverflowMenu · 状态点来自共享 statusConfig", () => {
       });
       seed(22, "unread", { agentStatus: "idle", needsAttention: false });
       // 22 是最后打开的，也就是活动 tab。
-      render(<TabOverflowMenu narrowTabIds={new Set([idOf(0), idOf(1)])} />);
+      render(<TabOverflowMenu hiddenTabIds={new Set([idOf(0), idOf(1)])} />);
       expect(screen.queryByTestId("tab-overflow-attention-count")).toBeNull();
     });
 
-    it("Given 看不清的里有出错, Then 计数用状态出错色", () => {
+    it("Given 滚出去的里有出错, Then 计数用状态出错色", () => {
       seed(31, "unread", { agentStatus: "error", needsAttention: false });
       seed(32, "read", { agentStatus: "waiting", needsAttention: true });
       seed(33, "read", { agentStatus: "idle", needsAttention: false });
-      render(<TabOverflowMenu narrowTabIds={new Set([idOf(0), idOf(1)])} />);
+      render(<TabOverflowMenu hiddenTabIds={new Set([idOf(0), idOf(1)])} />);
       const badge = screen.getByTestId("tab-overflow-attention-count");
       expect(badge).toHaveTextContent("2");
       expect(badge).toHaveClass("bg-status-error");
