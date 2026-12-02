@@ -66,11 +66,23 @@ type App struct {
 	terminalSvc   *terminal_svc.Service
 
 	// quitConfirmed 标记本次退出已被用户确认(或自动更新重启),OnBeforeClose 见到即放行。
-	quitConfirmed   atomic.Bool
-	finalQuit       func(context.Context)
-	finalQuitOnce   sync.Once
-	forceExit       func(int)
+	quitConfirmed  atomic.Bool
+	finalQuit      func(context.Context)
+	finalQuitOnce  sync.Once
+	quitBeginOnce  sync.Once
+	forcedExitOnce sync.Once
+	forceExit      func(int)
+	// forcedExitDelay 是退出放行(或确认退出)之后进程最多还能活多久,见 armForcedExit。
 	forcedExitDelay time.Duration
+
+	// 以下是退出流程碰外部世界的接缝,NewApp 接上真实实现,单测替换。
+	hideWindow     func(context.Context)
+	emit           func(ctx context.Context, name string, data ...any)
+	beginShutdown  func()
+	shutdownAgents func(context.Context)
+	// agentStopLimit 是 Shutdown 等 shutdownAgents 的硬时限,见 stopAgents。
+	agentStopLimit time.Duration
+	relaunch       func(pid int, target relaunchTarget) error
 
 	shutdownCleanup func(context.Context)
 	shutdownOnce    sync.Once
@@ -109,7 +121,13 @@ func NewApp(modes ...RuntimeMode) *App {
 			wailsruntime.Quit(ctx)
 		},
 		forceExit:       os.Exit,
-		forcedExitDelay: 250 * time.Millisecond,
+		forcedExitDelay: forcedExitDelay,
+		hideWindow:      wailsruntime.WindowHide,
+		emit:            wailsruntime.EventsEmit,
+		beginShutdown:   chat_svc.BeginShutdown,
+		shutdownAgents:  agentruntime.ShutdownAll,
+		agentStopLimit:  agentStopHardLimit,
+		relaunch:        startRelaunchHelper,
 	}
 	a.shutdownCleanup = a.cleanupResources
 	return a
@@ -284,7 +302,13 @@ func (a *App) resetStaleSessionsOnStartup(ctx context.Context) {
 	}
 }
 
-// Shutdown is wired to wails OnShutdown.
+// Shutdown is wired to wails OnShutdown. Confirmed quit, direct quit and the
+// update restart all end here (Wails stops the main loop, closes the window, then
+// calls it), and it is the last point before the process exits.
+//
+// 先不再开新轮次,再结束所有 agent(stopAgents):有 agent 时最多等 ShutdownTimeout(5 秒,
+// 所有 agent 共用),没有时立刻返回。其余资源清理放进 goroutine,不等 —— 卡住的连接或外部
+// 进程不得拖住退出;整个进程的存活上限由 armForcedExit 兜底。
 func (a *App) Shutdown(ctx context.Context) {
 	quitConfirmed := a.quitConfirmed.Load()
 	logger.Ctx(ctx).Info("app.Shutdown: shutdown started",
@@ -294,17 +318,8 @@ func (a *App) Shutdown(ctx context.Context) {
 			zap.Bool("quitConfirmed", quitConfirmed))
 		// 窗口马上要没了：迟到的设备通知不再往它发。
 		remote_device_svc.SetDevicesChangedEmitter(nil)
-		// Wails 接受退出后本方法不等资源清理(卡住的外部进程不得拖住退出),所以常驻 CLI
-		// 子进程必须在这里同步收掉:剩下的清理跑在 goroutine 里,而桌面进程紧接着
-		// 退出,那些 goroutine 连同优雅关闭一起消失 —— CLI 自带进程组、不会被连坐,
-		// 直接变成孤儿。KillAll 是一串信号投递,不等任何一个子进程退出。
-		agentruntime.DefaultCLISessionPool().KillAll()
-		// 不是每个后端都把进程放在池里:pi 是每轮一个进程、不进池的,只扫池的收尾
-		// 够不着它。给一个很短的上界 —— 它内部是「发信号 → 宽限 → 杀整棵树」,
-		// 上界到了就走硬杀那一支。
-		killCtx, cancelKill := context.WithTimeout(context.Background(), cliSessionQuitKillTimeout)
-		agentruntime.CloseAllSessionsEverywhere(killCtx)
-		cancelKill()
+		a.beginShutdown()
+		a.stopAgents(context.WithoutCancel(ctx))
 		// 端口转发的专属监听同步收掉。两个理由:关一条监听只是一次系统调用,不会
 		// 拖住退出(上面那条「不等资源清理」的纪律管的是卡得住的外部进程);而它
 		// 们各自握着一条**长活**的连接池租约,必须赶在 cleanupResources 关掉整个
@@ -319,19 +334,41 @@ func (a *App) Shutdown(ctx context.Context) {
 	logger.Ctx(ctx).Info("app.Shutdown: shutdown returning")
 }
 
+// agentStopHardLimit 是 Shutdown 等结束 agent 那一步的硬时限:ShutdownAll 自己按
+// ShutdownTimeout 返回,这里在它之上留一点余量,万一它卡住也不会拖住退出。
+const agentStopHardLimit = agentruntime.ShutdownTimeout + time.Second
+
+// forcedExitDelay 是退出放行之后进程最多还能活多久:要盖住 agent 的 5 秒加上 Shutdown
+// 的硬时限余量,再给原生退出和进程收尾留一点时间,但总时间仍有上限。
+const forcedExitDelay = agentStopHardLimit + 2*time.Second
+
+// stopAgents 结束本机所有 agent,最多等 agentStopLimit。agent 先于其余资源清理:
+// 此时连接还在,收尾中的事件仍能送出去。
+func (a *App) stopAgents(ctx context.Context) {
+	startedAt := time.Now()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		a.shutdownAgents(ctx)
+	}()
+	timer := time.NewTimer(a.agentStopLimit)
+	defer timer.Stop()
+	select {
+	case <-done:
+		logger.Ctx(ctx).Info("app.Shutdown: agents stopped",
+			zap.Duration("elapsed", time.Since(startedAt)))
+	case <-timer.C:
+		logger.Ctx(ctx).Warn("app.Shutdown: agent stop exceeded its hard limit",
+			zap.Duration("limit", a.agentStopLimit))
+	}
+}
+
 // cleanupResources starts best-effort resource cleanup after Wails has accepted
 // the quit. Shutdown deliberately does not wait for this method: a stuck
 // external process or connection must not keep the desktop process alive.
 
-// cliSessionReleaseTimeout 是同步收尾常驻 CLI 子进程的上界。
-const cliSessionReleaseTimeout = 3 * time.Second
-
 // cliSessionSweepInterval 是 idle CLI 会话清扫的巡检间隔。
 const cliSessionSweepInterval = time.Minute
-
-// cliSessionQuitKillTimeout 是确认退出那条路上收掉池外子进程的上界。Shutdown 不得
-// 拖住退出(见 app_quit_test 的 100ms 契约),所以这里只留一个很短的窗口。
-const cliSessionQuitKillTimeout = 50 * time.Millisecond
 
 func (a *App) cleanupResources(ctx context.Context) {
 	a.stopInboundPeer(ctx)
@@ -360,16 +397,6 @@ func (a *App) cleanupResources(ctx context.Context) {
 			}
 		}
 	}
-	// 收尾常驻 CLI 子进程。这条路(未确认退出 / 没有活跃会话)是同步跑的,所以给一个
-	// 明确的上界:上界内优雅关闭,到点还没收尾的当场硬杀,不留孤儿。确认退出那条路
-	// 已经在 Shutdown 里先 KillAll 过一遍,这里是 no-op。
-	closeCtx, cancelClose := context.WithTimeout(context.WithoutCancel(ctx), cliSessionReleaseTimeout)
-	defer cancelClose()
-	if err := agentruntime.DefaultCLISessionPool().CloseAll(closeCtx); err != nil {
-		logger.Ctx(ctx).Warn("app.Shutdown: release CLI sessions", zap.Error(err))
-	}
-	// 池外的后端(pi 每轮一个进程,不进池)由注册表广播收尾。
-	agentruntime.CloseAllSessionsEverywhere(closeCtx)
 	if a.terminalSvc != nil {
 		a.terminalSvc.Shutdown()
 	}
@@ -387,10 +414,39 @@ func (a *App) OnBeforeClose(ctx context.Context) (prevent bool) {
 		countActiveSessions,
 		func(n int) {
 			logger.Ctx(ctx).Info("app.OnBeforeClose: quit blocked by active sessions", zap.Int("count", n))
-			wailsruntime.EventsEmit(a.ctx, "app:quit-blocked", map[string]any{"count": n})
+			a.emit(a.ctx, "app:quit-blocked", map[string]any{"count": n})
 		})
 	logger.Ctx(ctx).Info("app.OnBeforeClose: close decision", zap.Bool("prevent", prevent))
+	if !prevent {
+		a.beginQuit(ctx)
+	}
 	return prevent
+}
+
+// beginQuit 在退出一经放行时运行,确认退出、直接退出和更新重启都经过这里(Wails 在
+// 每条退出路上先问 OnBeforeClose,放行后必然退出)。主窗口立刻隐藏 —— 后面 Shutdown
+// 还要等 agent 最多 5 秒,不能停在一个没有响应的窗口上;同时不再开新轮次,并装上
+// 强制退出的兜底。ctx 是 Wails 交给 OnBeforeClose 的那个,a.ctx 此时可能还没就绪。
+func (a *App) beginQuit(ctx context.Context) {
+	a.quitBeginOnce.Do(func() {
+		logger.Ctx(ctx).Info("app.OnBeforeClose: quit allowed, hiding window")
+		a.hideWindow(ctx)
+		a.beginShutdown()
+		a.armForcedExit()
+	})
+}
+
+// armForcedExit 保证进程在 forcedExitDelay 之内结束:原生退出卡住、或 Shutdown 之后
+// 的收尾(关数据库等)卡住时,到点直接退出。只装一次,先装的那次算数。
+func (a *App) armForcedExit() {
+	a.forcedExitOnce.Do(func() {
+		go func() {
+			time.Sleep(a.forcedExitDelay)
+			logger.Default().Warn("app.armForcedExit: forced exit fallback",
+				zap.Int("code", 0), zap.Duration("delay", a.forcedExitDelay))
+			a.forceExit(0)
+		}()
+	})
 }
 
 // countActiveSessions reports the running/waiting session count for the quit gate.
@@ -436,11 +492,7 @@ func (a *App) ConfirmQuit() {
 	logger.Default().Info("app.ConfirmQuit: confirmed quit requested")
 	a.quitConfirmed.Store(true)
 	a.finalQuitOnce.Do(func() {
-		go func() {
-			time.Sleep(a.forcedExitDelay)
-			logger.Default().Warn("app.ConfirmQuit: forced exit fallback", zap.Int("code", 0))
-			a.forceExit(0)
-		}()
+		a.armForcedExit()
 		go func() {
 			logger.Default().Info("app.ConfirmQuit: native quit started")
 			a.finalQuit(a.ctx)

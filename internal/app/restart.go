@@ -7,8 +7,6 @@ import (
 	"runtime"
 	"strings"
 	"time"
-
-	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // 旧进程收到 Quit 前预留的缓冲：留一拍让 startRelaunchHelper 已经 fork 出去,
@@ -33,7 +31,7 @@ func (a *App) RestartApp() error {
 	if err != nil {
 		return err
 	}
-	if err := startRelaunchHelper(os.Getpid(), target); err != nil {
+	if err := a.relaunch(os.Getpid(), target); err != nil {
 		return err
 	}
 
@@ -41,9 +39,10 @@ func (a *App) RestartApp() error {
 	// 否则 OnBeforeClose 拦住旧进程,helper 永远等不到它退出 → 新实例拉不起来。
 	a.quitConfirmed.Store(true)
 
+	// 之后与确认退出走同一条路:原生退出 + 强制退出兜底。
 	go func() {
 		time.Sleep(relaunchQuitDelay)
-		wailsruntime.Quit(a.ctx)
+		a.ConfirmQuit()
 	}()
 	return nil
 }
