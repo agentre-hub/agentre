@@ -19,6 +19,10 @@ import (
 // 旧进程收尾时就起来了,两个进程的流都要有人消费。底层 AutonomousTurns channel 在子进程
 // evict / CloseSession 时 close,watcher 随之退出并清去重位。
 //
+// 订阅必须在这里同步做完、不能挪进 goroutine:runtime 按会话交出「此刻这条会话的进程」的流,
+// 拖到 Run 交回之后才订,会话可能已换成新进程 —— pid 这个 watcher 就挂在新进程的流上,直到
+// 新进程退出才放手,旧进程退出时的任务收尾被它拖住。
+//
 // 并发约束(关键):watcher 在 driveAutonomousTurn 里 **绝不持 chat 会话锁** drain。
 // 否则与 pkg/claudecode.Session 常驻 reader 死锁 —— evOut 不被 drain → Session 活跃
 // 槽位不释放 → 用户 turn 卡在 Session.turnMu 上(且它持着 chat 锁)→ watcher 永远拿
@@ -36,10 +40,11 @@ func (s *chatSvc) startAutonomousWatcher(sessionID int64, pid agentruntime.Proce
 	beCopy := *be
 	// 这个进程退出时的任务收尾要等这里把它的自主续轮都处理完。
 	release := s.holdProcess(sessionID, pid)
+	turns := src.AutonomousTurns(sessionID)
 	go func() {
 		defer release()
 		defer s.autoWatchers.Delete(key)
-		for at := range src.AutonomousTurns(sessionID) {
+		for at := range turns {
 			s.driveAutonomousTurn(context.Background(), sessionID, &beCopy, at)
 		}
 	}()

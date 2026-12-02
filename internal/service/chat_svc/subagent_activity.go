@@ -23,7 +23,8 @@ import (
 // 会话**空闲态**自主产出的内部工具调用流),把每轮活动嵌套渲染回发起卡所在的消息并跨消息
 // 落库。每个进程只起一个(subagentActivityWatchers 按会话 + 进程去重,理由同
 // startAutonomousWatcher);底层 SubagentActivity channel 在子进程 evict / CloseSession 时
-// close,watcher 随之退出、清去重位,并只清走这个进程名下的后台运行标记。
+// close,watcher 随之退出、清去重位,并只清走这个进程名下的后台运行标记。订阅同样必须在这里
+// 同步做完(理由同 startAutonomousWatcher:拖进 goroutine 会订到会话换上的新进程)。
 //
 // 并发约束(关键,镜像 startAutonomousWatcher):watcher 在 driveSubagentActivity 里
 // **绝不持 chat 会话锁** drain。否则与 pkg/claudecode.Session 常驻 reader 死锁 ——
@@ -39,11 +40,12 @@ func (s *chatSvc) startSubagentActivityWatcher(sessionID int64, pid agentruntime
 	beCopy := *be
 	// 这个进程退出时的任务收尾要等这里把它的后台活动都处理完。
 	release := s.holdProcess(sessionID, pid)
+	activity := src.SubagentActivity(sessionID)
 	go func() {
 		defer release()
 		defer s.subagentActivityWatchers.Delete(key)
 		defer s.clearBgRunningOnSourceClosed(sessionID, pid)
-		for act := range src.SubagentActivity(sessionID) {
+		for act := range activity {
 			s.driveSubagentActivity(context.Background(), sessionID, &beCopy, act)
 		}
 	}()

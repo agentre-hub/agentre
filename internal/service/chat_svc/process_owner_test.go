@@ -2,7 +2,10 @@ package chat_svc
 
 import (
 	"context"
+	"runtime"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -147,6 +150,138 @@ func TestBgRunning_TheOldProcessCannotClearTheNewOnesBackgroundState(t *testing.
 
 			Convey("Then both tasks stay running", func() {
 				So(bgRunningIDs(s, 9), ShouldResemble, []string{"tu-new", "tu-old"})
+			})
+		})
+	})
+}
+
+// switchingSources 是一条会话的流:每次订阅交出「此刻这条会话的进程」的通道,像 runtime 那样
+// 按会话取。不在登记 watcher 的那个 goroutine 上的订阅(即拖进 watcher 协程里才做的订阅)
+// 被按住,直到这一轮的 Run 已交回、会话换成了新进程才放行 —— 把那段竞态窗口钉死。
+type switchingSources struct {
+	attacher uint64
+	switched chan struct{}
+
+	mu      sync.Mutex
+	current agentruntime.ProcessID
+	autos   map[agentruntime.ProcessID]chan agentruntime.AutonomousTurn
+	acts    map[agentruntime.ProcessID]chan agentruntime.SubagentActivity
+	exited  map[agentruntime.ProcessID]bool
+}
+
+func newSwitchingSources(current agentruntime.ProcessID) *switchingSources {
+	return &switchingSources{
+		attacher: goroutineID(),
+		switched: make(chan struct{}),
+		current:  current,
+		autos:    map[agentruntime.ProcessID]chan agentruntime.AutonomousTurn{},
+		acts:     map[agentruntime.ProcessID]chan agentruntime.SubagentActivity{},
+		exited:   map[agentruntime.ProcessID]bool{},
+	}
+}
+
+func (p *switchingSources) holdDeferredSubscription() {
+	if goroutineID() != p.attacher {
+		<-p.switched
+	}
+}
+
+func (p *switchingSources) AutonomousTurns(int64) <-chan agentruntime.AutonomousTurn {
+	p.holdDeferredSubscription()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	ch, ok := p.autos[p.current]
+	if !ok {
+		ch = make(chan agentruntime.AutonomousTurn)
+		if p.exited[p.current] {
+			close(ch)
+		}
+		p.autos[p.current] = ch
+	}
+	return ch
+}
+
+func (p *switchingSources) SubagentActivity(int64) <-chan agentruntime.SubagentActivity {
+	p.holdDeferredSubscription()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	ch, ok := p.acts[p.current]
+	if !ok {
+		ch = make(chan agentruntime.SubagentActivity)
+		if p.exited[p.current] {
+			close(ch)
+		}
+		p.acts[p.current] = ch
+	}
+	return ch
+}
+
+// switchTo:这一轮的 Run 已交回,会话随即换成了新进程 pid。
+func (p *switchingSources) switchTo(pid agentruntime.ProcessID) {
+	p.mu.Lock()
+	p.current = pid
+	p.mu.Unlock()
+	close(p.switched)
+}
+
+// exit:进程 pid 退出,它的流随之关闭。
+func (p *switchingSources) exit(pid agentruntime.ProcessID) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.exited[pid] {
+		return
+	}
+	p.exited[pid] = true
+	if ch, ok := p.autos[pid]; ok {
+		close(ch)
+	}
+	if ch, ok := p.acts[pid]; ok {
+		close(ch)
+	}
+}
+
+// goroutineID 取当前 goroutine 的编号(runtime.Stack 首行 "goroutine N [...")。
+func goroutineID() uint64 {
+	buf := make([]byte, 64)
+	buf = buf[:runtime.Stack(buf, false)]
+	fields := strings.Fields(strings.TrimPrefix(string(buf), "goroutine "))
+	id, _ := strconv.ParseUint(fields[0], 10, 64)
+	return id
+}
+
+func TestWatchers_TheOldProcessKeepsItsOwnStreamsWhenTheSessionSwitchesRightAfterRun(t *testing.T) {
+	Convey("Given a turn of the old claude process attached its watchers", t, func() {
+		s := &chatSvc{}
+		be := &engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode)}}
+		src := newSwitchingSources(drainingProcess)
+		defer src.exit(freshProcess)
+		s.startAutonomousWatcher(9, drainingProcess, be, src)
+		s.startSubagentActivityWatcher(9, drainingProcess, be, src)
+
+		Convey("When Run has returned, the session switches to a new process, and then the old process exits", func() {
+			src.switchTo(freshProcess)
+			src.exit(drainingProcess)
+
+			Convey("Then the old process's watchers end with it, without waiting for the new process", func() {
+				key := processWatcherKey{sessionID: 9, pid: drainingProcess}
+				So(eventually(func() bool {
+					src.mu.Lock()
+					defer src.mu.Unlock()
+					_, auto := src.autos[drainingProcess]
+					_, activity := src.acts[drainingProcess]
+					return auto && activity
+				}), ShouldBeTrue)
+				src.mu.Lock()
+				_, autoOnNew := src.autos[freshProcess]
+				_, activityOnNew := src.acts[freshProcess]
+				src.mu.Unlock()
+				So(autoOnNew, ShouldBeFalse)
+				So(activityOnNew, ShouldBeFalse)
+				So(eventually(func() bool {
+					_, auto := s.autoWatchers.Load(key)
+					_, activity := s.subagentActivityWatchers.Load(key)
+					return !auto && !activity
+				}), ShouldBeTrue)
 			})
 		})
 	})
