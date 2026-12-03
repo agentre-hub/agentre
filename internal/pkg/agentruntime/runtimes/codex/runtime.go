@@ -459,6 +459,10 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		if cleanupInputs != nil {
 			defer cleanupInputs()
 		}
+		if key != "" {
+			// 先于 unregister 注册 => 在它之后执行:这一轮已不占着会话,进程若在轮内退出就在此摘掉。
+			defer r.evictIfExited(req.SessionID, key, sess)
+		}
 		defer r.unregister(req.SessionID, active)
 		defer active.setOut(nil)
 		drainStream(stream, out, result, active, req.CollaborationMode)
@@ -475,7 +479,46 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		}
 	}()
 	releaseClaim = false
+	if key != "" {
+		if exited := sessionExited(sess); exited != nil {
+			go func() {
+				<-exited
+				r.evictIfExited(req.SessionID, key, sess)
+			}()
+		}
+	}
 	return out, result, nil
+}
+
+// cxExitReporter 是会话可选报出的 app-server 进程退出信号(见 cxClientAdapter.Exited)。
+type cxExitReporter interface{ Exited() <-chan struct{} }
+
+func sessionExited(sess cxSessionHandle) <-chan struct{} {
+	if reporter, ok := sess.(cxExitReporter); ok {
+		return reporter.Exited()
+	}
+	return nil
+}
+
+// evictIfExited 在 sess 的进程已退出、且这条会话没有一轮占着它时,把它从池里摘掉。
+// 空闲时退出的 app-server 留在池里,下一轮会在死进程上以 ErrProcessDead 失败一次;摘掉后
+// 下一轮另起新进程。有一轮占着时不动,那一轮的收尾自己处理。池键下已是别的会话(新进程顶替
+// 了旧的)时 RemoveIf 不动。退出信号与每一轮的收尾都会调到这里。
+func (r *Runtime) evictIfExited(sessionID int64, key string, sess cxSessionHandle) {
+	exited := sessionExited(sess)
+	if exited == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.active[sessionID] != nil {
+		return
+	}
+	select {
+	case <-exited:
+		r.pool.RemoveIf(key, sess)
+	default:
+	}
 }
 
 func (r *Runtime) acquireSession(req agentruntime.RunRequest, env map[string]string, cwd string) (cxSessionHandle, error) {

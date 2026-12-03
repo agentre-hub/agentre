@@ -63,6 +63,18 @@ func (a *cxClientAdapter) Model() string {
 	}
 	return sess.Model()
 }
+
+// Exited 交出 app-server 进程的退出信号;进程还没起来(会话懒开)时为 nil。
+func (a *cxClientAdapter) Exited() <-chan struct{} {
+	a.streamMu.Lock()
+	sess := a.sess
+	a.streamMu.Unlock()
+	if sess == nil {
+		return nil
+	}
+	return sess.Exited()
+}
+
 func (a *cxClientAdapter) Close(ctx context.Context) error {
 	a.streamMu.Lock()
 	sess := a.sess

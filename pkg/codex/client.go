@@ -284,6 +284,10 @@ func (s *Session) ActiveStream() *Stream {
 	return s.active
 }
 
+// Exited 在这条会话的 app-server 进程退出(无论谁让它退的)时关闭。会话空闲时进程被杀,
+// 靠它才能在下一次使用之前发现。
+func (s *Session) Exited() <-chan struct{} { return s.app.Done() }
+
 func (s *Session) Close(ctx context.Context) error {
 	s.mu.Lock()
 	if s.closed {
