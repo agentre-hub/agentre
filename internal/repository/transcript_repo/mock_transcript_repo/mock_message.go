@@ -464,19 +464,19 @@ func (mr *MockMessageRepoMockRecorder) PatchSubagentState(ctx, sessionID, toolCa
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PatchSubagentState", reflect.TypeOf((*MockMessageRepo)(nil).PatchSubagentState), ctx, sessionID, toolCallID, mutate)
 }
 
-// PatchSubagentStateIn mocks base method.
-func (m *MockMessageRepo) PatchSubagentStateIn(ctx context.Context, sessionID, messageID int64, toolCallID string, mutate func(*blocks.SubagentStateBlock) bool) (bool, error) {
+// PatchSubagentStateFor mocks base method.
+func (m *MockMessageRepo) PatchSubagentStateFor(ctx context.Context, sessionID int64, toolCallID, update string, mutate func(*blocks.SubagentStateBlock) bool) (bool, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "PatchSubagentStateIn", ctx, sessionID, messageID, toolCallID, mutate)
+	ret := m.ctrl.Call(m, "PatchSubagentStateFor", ctx, sessionID, toolCallID, update, mutate)
 	ret0, _ := ret[0].(bool)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// PatchSubagentStateIn indicates an expected call of PatchSubagentStateIn.
-func (mr *MockMessageRepoMockRecorder) PatchSubagentStateIn(ctx, sessionID, messageID, toolCallID, mutate any) *gomock.Call {
+// PatchSubagentStateFor indicates an expected call of PatchSubagentStateFor.
+func (mr *MockMessageRepoMockRecorder) PatchSubagentStateFor(ctx, sessionID, toolCallID, update, mutate any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PatchSubagentStateIn", reflect.TypeOf((*MockMessageRepo)(nil).PatchSubagentStateIn), ctx, sessionID, messageID, toolCallID, mutate)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PatchSubagentStateFor", reflect.TypeOf((*MockMessageRepo)(nil).PatchSubagentStateFor), ctx, sessionID, toolCallID, update, mutate)
 }
 
 // ResumeSubagentByTaskID mocks base method.

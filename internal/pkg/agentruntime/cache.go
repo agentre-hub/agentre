@@ -407,6 +407,38 @@ func (p *CLISessionPool) RemoveIf(key string, v ctxCloser) bool {
 	return true
 }
 
+// ExitWatches 给每个进程的退出信号只挂一个等待者。池里的进程跨轮复用,每一轮都要在它退出时
+// 做同一件事(把它逐出池);每轮各挂一个的话,等待者(连同它们捕获的那一轮的请求)随轮数累积,
+// 直到进程退出才放掉。零值可用,可并发使用。
+type ExitWatches struct {
+	mu    sync.Mutex
+	armed map[<-chan struct{}]struct{}
+}
+
+// Arm 在 exited 关闭时调一次 fn;同一个 exited 已经挂着等待者时什么都不做。exited 为 nil 时不挂。
+func (w *ExitWatches) Arm(exited <-chan struct{}, fn func()) {
+	if exited == nil || fn == nil {
+		return
+	}
+	w.mu.Lock()
+	if _, ok := w.armed[exited]; ok {
+		w.mu.Unlock()
+		return
+	}
+	if w.armed == nil {
+		w.armed = map[<-chan struct{}]struct{}{}
+	}
+	w.armed[exited] = struct{}{}
+	w.mu.Unlock()
+	go func() {
+		<-exited
+		w.mu.Lock()
+		delete(w.armed, exited)
+		w.mu.Unlock()
+		fn()
+	}()
+}
+
 // RemoveAll 摘空池并在后台关闭每个条目,不等收尾。需要「收干净了」的保证时用 CloseAll。
 func (p *CLISessionPool) RemoveAll() {
 	for _, v := range p.drainAll() {

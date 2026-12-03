@@ -1195,54 +1195,57 @@ func TestMessageRepo_PatchSubagentState_RewritesTheCardUnderMutate(t *testing.T)
 	})
 }
 
-// TestMessageRepo_PatchSubagentStateIn 钉住按宿主消息定位的改写:同一会话里几张卡共用一个
-// tool_call_id 时,改的是 messageID 那条消息里的那张,不是最新的那张。
-func TestMessageRepo_PatchSubagentStateIn(t *testing.T) {
-	const card = `{"parent_tool_call_id":"dup","kind":"local_agent","status":"running","future_field":1}`
-	expectLookup := func(mock sqlmock.Sqlmock, rows *sqlmock.Rows) {
-		mock.ExpectQuery("SELECT .* FROM `chat_message_blocks` JOIN `chat_messages` .*"+
-			"`chat_messages`.`session_id` = \\? AND `chat_message_blocks`.`message_id` = \\?"+
-			" AND `chat_message_blocks`.`type` = \\? AND `chat_message_blocks`.`tool_call_id` = \\?").
-			WithArgs(int64(3), int64(41), "subagent_state", "dup", 1).
-			WillReturnRows(rows)
-	}
+// TestMessageRepo_PatchSubagentStateFor 钉住按这次改写的状态挑卡的读-改-写:同一会话里几张卡
+// 共用一个 tool_call_id 时,与 FlipSubagentStatus 同一规则(handlers.RouteSharedCard),挑选与改写
+// 在同一把会话锁里,所以挑中的那张不会在两者之间被别人改掉。
+func TestMessageRepo_PatchSubagentStateFor(t *testing.T) {
+	const (
+		newerCompleted = `{"parent_tool_call_id":"dup","task_id":"A","kind":"local_agent","status":"completed"}`
+		olderUnknown   = `{"parent_tool_call_id":"dup","task_id":"B","kind":"local_bash","status":"unknown","future_field":1}`
+		olderCompleted = `{"parent_tool_call_id":"dup","task_id":"B","kind":"local_agent","status":"completed"}`
+	)
 
-	t.Run("Given the card in that message, When mutate changes it, Then only that block is rewritten and its message version bumps", func(t *testing.T) {
+	t.Run("Given a newer completed card and an older unknown one, When an explicit completion is patched, Then the unknown card is rewritten and its message version bumps", func(t *testing.T) {
 		ctx, _, mock := testutils.Database(t)
-		expectLookup(mock, subagentBlockRows(41, "dup", card))
-		mock.ExpectBegin()
-		mock.ExpectExec("UPDATE `chat_message_blocks` SET `codec`=\\?,`data`=\\? WHERE message_id = \\? AND idx = \\?").
-			WithArgs(transcript_entity.BlockCodecRaw, blockDataContains{substrings: []string{`"status":"canceled"`}}, int64(41), 0).
-			WillReturnResult(sqlmock.NewResult(0, 1))
-		expectVersionBump(mock, 41)
-		mock.ExpectCommit()
+		expectSubagentBlockLookup(mock, 3, "dup", subagentBlockRows(42, "dup", newerCompleted))
+		expectSharedCardLookup(mock, 3, "dup", sharedCardRows(sharedCard{42, newerCompleted}, sharedCard{40, olderUnknown}))
+		expectBlockRewrite(mock, transcript_entity.BlockCodecRaw, blockDataContains{substrings: []string{
+			`"task_id":"B"`, `"status":"completed"`,
+		}}, 40)
 
 		var seen string
-		found, err := transcript_repo.NewMessage().PatchSubagentStateIn(ctx, 3, 41, "dup", func(sb *blocks.SubagentStateBlock) bool {
-			seen = sb.Status
-			sb.Status = "canceled"
+		found, err := transcript_repo.NewMessage().PatchSubagentStateFor(ctx, 3, "dup", "completed", func(sb *blocks.SubagentStateBlock) bool {
+			seen = sb.TaskID
+			sb.Status = "completed"
 			return true
 		})
 		require.NoError(t, err)
 		assert.True(t, found)
-		assert.Equal(t, "running", seen)
+		assert.Equal(t, "B", seen)
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("Given mutate reports no change, Then nothing is written", func(t *testing.T) {
+	t.Run("Given every card sharing the id has a result, When a settle-shaped status is patched, Then found=true, mutate is not called and nothing is written", func(t *testing.T) {
 		ctx, _, mock := testutils.Database(t)
-		expectLookup(mock, subagentBlockRows(41, "dup", card))
-		found, err := transcript_repo.NewMessage().PatchSubagentStateIn(ctx, 3, 41, "dup", func(*blocks.SubagentStateBlock) bool { return false })
+		expectSubagentBlockLookup(mock, 3, "dup", subagentBlockRows(42, "dup", newerCompleted))
+		expectSharedCardLookup(mock, 3, "dup", sharedCardRows(sharedCard{42, newerCompleted}, sharedCard{40, olderCompleted}))
+
+		called := false
+		found, err := transcript_repo.NewMessage().PatchSubagentStateFor(ctx, 3, "dup", "canceled", func(*blocks.SubagentStateBlock) bool {
+			called = true
+			return true
+		})
 		require.NoError(t, err)
 		assert.True(t, found)
+		assert.False(t, called)
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
 
-	t.Run("Given that message has no such card, Then found=false and mutate is not called", func(t *testing.T) {
+	t.Run("Given no card with the id, Then found=false and mutate is not called", func(t *testing.T) {
 		ctx, _, mock := testutils.Database(t)
-		expectLookup(mock, emptyBlockRows())
+		expectSubagentBlockLookup(mock, 3, "dup", emptyBlockRows())
 		called := false
-		found, err := transcript_repo.NewMessage().PatchSubagentStateIn(ctx, 3, 41, "dup", func(*blocks.SubagentStateBlock) bool {
+		found, err := transcript_repo.NewMessage().PatchSubagentStateFor(ctx, 3, "dup", "completed", func(*blocks.SubagentStateBlock) bool {
 			called = true
 			return true
 		})
@@ -1250,13 +1253,6 @@ func TestMessageRepo_PatchSubagentStateIn(t *testing.T) {
 		assert.False(t, found)
 		assert.False(t, called)
 		assert.NoError(t, mock.ExpectationsWereMet())
-	})
-
-	t.Run("Given the lookup fails, Then the error comes back", func(t *testing.T) {
-		ctx, _, mock := testutils.Database(t)
-		mock.ExpectQuery("SELECT .* FROM `chat_message_blocks`").WillReturnError(assert.AnError)
-		_, err := transcript_repo.NewMessage().PatchSubagentStateIn(ctx, 3, 41, "dup", func(*blocks.SubagentStateBlock) bool { return true })
-		assert.ErrorIs(t, err, assert.AnError)
 	})
 }
 

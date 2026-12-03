@@ -236,26 +236,6 @@ func findNewestSubagentStateBlock(ctx context.Context, sessionID int64, toolCall
 	return &row, nil
 }
 
-// findSubagentStateBlockIn 同 findSubagentStateBlock,但只在 messageID 那条消息里找:同一会话里
-// 几张卡可能共用一个 tool_call_id。没有时 nil。
-func findSubagentStateBlockIn(ctx context.Context, sessionID, messageID int64, toolCallID string) (*transcript_entity.MessageBlock, error) {
-	var row transcript_entity.MessageBlock
-	err := db.Ctx(ctx).
-		Model(&transcript_entity.MessageBlock{}).
-		Joins("JOIN `chat_messages` ON `chat_messages`.`id` = `chat_message_blocks`.`message_id`").
-		Where("`chat_messages`.`session_id` = ? AND `chat_message_blocks`.`message_id` = ?"+
-			" AND `chat_message_blocks`.`type` = ? AND `chat_message_blocks`.`tool_call_id` = ?",
-			sessionID, messageID, transcript_entity.BlockTypeSubagentState, toolCallID).
-		Take(&row).Error
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	return &row, nil
-}
-
 // findSubagentStateBlocks 取本会话全部 subagent_state 块行,新消息在前。
 //
 // 按 task_id 找只能这样:task_id 不是列,它在块正文的 JSON 里(而且大块还是 deflate

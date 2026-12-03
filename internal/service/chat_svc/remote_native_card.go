@@ -11,7 +11,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
-	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
 
@@ -28,31 +27,32 @@ import (
 // 的执行方,它发来的就是事实。快照没落库(找不到卡、读-改-写失败)时后两步都不做,理由同
 // subagentFlipperAdapter:界面与集合不能跑在库的前面。
 //
-// msg 是按 tool_call_id 找到的最新那张卡所在的消息,status 是那张卡此刻的状态。帧不带块的
-// 归属,同一会话里几张卡共用这个 tool_call_id 时由 routeSharedCard 挑出能合法接住它的那张
-// (handlers.RouteSharedCard,与仓储按 tool_call_id 的读写同一规则)。
+// msg 是按 tool_call_id 找到的那张卡(最新的还没有结果的卡,没有时最新的那张)所在的消息,status
+// 是那张卡此刻的状态。帧不带块的归属:同一会话里几张卡共用这个 tool_call_id 时,快照落到按共用规则
+// (handlers.RouteSharedCard)能接住它的那张 —— 挑选与改写都在仓储的会话锁里(PatchSubagentStateFor),
+// 改写之前读出的宿主消息按同一规则找(FindAssistantForSubagentUpdate)。
 func (c *durableCards) writeBackNativeCard(ctx context.Context, msg *chat_entity.Message, status string, done agentruntime.SubagentDone) {
 	ctx = context.WithoutCancel(ctx) // 已经流出去的内容必须落库
-	w := cardWriteBack{
-		sessionID: c.sessionID, launchMsgID: msg.ID, toolCallID: done.ToolCallID, liveStream: c.liveStream,
-		apply: applyDurableCardFrame,
-	}
-	if !isInFlightStatus(status) {
-		target, shared, ok := c.routeSharedCard(ctx, done)
-		if !ok {
+	if !isInFlightStatus(status) && done.Info.Status != "" {
+		// 没有还没结果的卡:能接住这份快照的可能是更早的那张,也可能一张都没有。
+		target, err := transcript_repo.Message().FindAssistantForSubagentUpdate(ctx, c.sessionID, done.ToolCallID, done.Info.Status)
+		if err != nil {
+			logger.Ctx(ctx).Warn("chat_svc.writeBackNativeCard: locate the card that takes the snapshot failed; dropped",
+				zap.Int64("sessionId", c.sessionID), zap.String("toolCallId", done.ToolCallID),
+				zap.String("status", done.Info.Status), zap.Error(err))
 			return
 		}
-		if shared {
-			msg = target
-			w.launchMsgID, w.inLaunchMsg = target.ID, true
-			w.apply = func(sb *blocks.SubagentStateBlock, ev agentruntime.Event) map[string]any {
-				// 挑选之后、加锁之前那张卡可能刚被改过:锁里再判一次。
-				if !handlers.CardTakesUpdate(sb.Status, done.Info.Status) {
-					return nil
-				}
-				return applyDurableCardFrame(sb, ev)
-			}
+		if target == nil {
+			logger.Ctx(ctx).Info("chat_svc.writeBackNativeCard: no card sharing the tool call can take the snapshot; dropped",
+				zap.Int64("sessionId", c.sessionID), zap.String("toolCallId", done.ToolCallID),
+				zap.String("status", done.Info.Status))
+			return
 		}
+		msg = target
+	}
+	w := cardWriteBack{
+		sessionID: c.sessionID, launchMsgID: msg.ID, toolCallID: done.ToolCallID, liveStream: c.liveStream,
+		apply: applyDurableCardFrame, update: done.Info.Status,
 	}
 	if !c.svc.writeBackCard(ctx, w, []agentruntime.Event{done}) {
 		return
@@ -66,81 +66,6 @@ func (c *durableCards) writeBackNativeCard(ctx context.Context, msg *chat_entity
 	for _, id := range append([]string{done.ToolCallID}, followed...) {
 		c.svc.reconcileBgRunningOnComplete(ctx, c.sess, id, c.liveStream)
 	}
-}
-
-// routeSharedCard 在最新那张卡已有结果时,看同一会话里还有没有别的卡共用 done 的 tool_call_id,
-// 交回快照该落到的那张卡所在的消息(整条正文,作为改写之前的那一份)。shared=false 表示只有一张
-// 卡,照旧按 tool_call_id 写;ok=false 表示没有一张能合法接住它(或读库失败),这一帧不写。
-func (c *durableCards) routeSharedCard(ctx context.Context, done agentruntime.SubagentDone) (target *chat_entity.Message, shared, ok bool) {
-	cards, err := cardsSharingToolCallID(ctx, c.sessionID, done.ToolCallID)
-	if err != nil {
-		logger.Ctx(ctx).Warn("chat_svc.writeBackNativeCard: list cards sharing the tool call failed; snapshot dropped",
-			zap.Int64("sessionId", c.sessionID), zap.String("toolCallId", done.ToolCallID), zap.Error(err))
-		return nil, false, false
-	}
-	if len(cards) < 2 {
-		return nil, false, true
-	}
-	statuses := make([]string, len(cards))
-	for i, card := range cards {
-		statuses[i] = card.status
-	}
-	i := handlers.RouteSharedCard(statuses, done.Info.Status)
-	if i < 0 {
-		logger.Ctx(ctx).Info("chat_svc.writeBackNativeCard: no card sharing the tool call can take the snapshot; dropped",
-			zap.Int64("sessionId", c.sessionID), zap.String("toolCallId", done.ToolCallID),
-			zap.String("status", done.Info.Status), zap.Int("cards", len(cards)))
-		return nil, false, false
-	}
-	target, err = transcript_repo.Message().Find(ctx, cards[i].messageID)
-	if err != nil || target == nil {
-		logger.Ctx(ctx).Warn("chat_svc.writeBackNativeCard: read the chosen card's message failed; snapshot dropped",
-			zap.Int64("sessionId", c.sessionID), zap.String("toolCallId", done.ToolCallID),
-			zap.Int64("messageId", cards[i].messageID), zap.Error(err))
-		return nil, false, false
-	}
-	return target, true, true
-}
-
-// sharedCard 共用一个 tool_call_id 的卡之一:它所在的消息与此刻的状态。
-type sharedCard struct {
-	messageID int64
-	status    string
-}
-
-// cardsSharingToolCallID 列出本会话里 tool_call_id 为 toolCallID 的卡,新消息在前。元数据全量、
-// 块只按类型补 subagent_state 一类,与 earlierOpenCardsOfTask 同一种读法。
-func cardsSharingToolCallID(ctx context.Context, sessionID int64, toolCallID string) ([]sharedCard, error) {
-	metas, err := transcript_repo.Message().ListMeta(ctx, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	assistants := make([]*chat_entity.Message, 0, len(metas))
-	for _, m := range metas {
-		if m.Role == "assistant" {
-			assistants = append(assistants, m)
-		}
-	}
-	if len(assistants) == 0 {
-		return nil, nil
-	}
-	if err := transcript_repo.Message().FillBlocksByType(ctx, assistants, []string{"subagent_state"}); err != nil {
-		return nil, err
-	}
-	var cards []sharedCard
-	for i := len(assistants) - 1; i >= 0; i-- { // ListMeta 按 seq 升序
-		var stored []cagoblocks.StoredBlock
-		if err := json.Unmarshal([]byte(assistants[i].BlocksJSON), &stored); err != nil {
-			return nil, err
-		}
-		for _, b := range stored {
-			var sb blocks.SubagentStateBlock
-			if b.Type == "subagent_state" && json.Unmarshal(b.Data, &sb) == nil && sb.ParentToolCallID == toolCallID {
-				cards = append(cards, sharedCard{messageID: assistants[i].ID, status: sb.Status})
-			}
-		}
-	}
-	return cards, nil
 }
 
 // followResumedCards 让桌面端按 task_id 重新叫起过的那张更早的卡跟上快照的状态,交回改过的卡。

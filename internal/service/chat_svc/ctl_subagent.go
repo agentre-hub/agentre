@@ -810,9 +810,9 @@ type cardWriteBack struct {
 	toolCallID  string
 	liveStream  string
 	apply       func(*blocks.SubagentStateBlock, agentruntime.Event) map[string]any
-	// inLaunchMsg 卡片帧落到 launchMsgID 那条消息里的那张卡上,不按 tool_call_id 找最新的那张:
-	// 同一会话里几张卡共用这个 tool_call_id 时,调用方已挑定了是哪一张。
-	inLaunchMsg bool
+	// update 是卡片帧写下的状态(不带结果的帧为空):同一会话里几张卡共用这个 tool_call_id 时,
+	// 仓储在会话锁里按它挑出能接住这次改写的那张(PatchSubagentStateFor)。
+	update string
 }
 
 // writeBackCard 把一组帧写回卡所在的原消息,与后台 subagent 的空闲活动同一条路
@@ -900,8 +900,8 @@ func (w cardWriteBack) patch(ctx context.Context, emit turn.Emitter, stream stri
 	}
 	var found bool
 	var err error
-	if w.inLaunchMsg {
-		found, err = transcript_repo.Message().PatchSubagentStateIn(ctx, w.sessionID, w.launchMsgID, w.toolCallID, mutate)
+	if w.update != "" {
+		found, err = transcript_repo.Message().PatchSubagentStateFor(ctx, w.sessionID, w.toolCallID, w.update, mutate)
 	} else {
 		found, err = transcript_repo.Message().PatchSubagentState(ctx, w.sessionID, w.toolCallID, mutate)
 	}

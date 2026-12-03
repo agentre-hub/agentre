@@ -83,6 +83,8 @@ type Runtime struct {
 	// 下发的 turn/start 模型与会话语义的选择值，由 cliModelMu 守。
 	cliModelMu      sync.Mutex
 	cliModelRecords map[int64]*codexCLIRecord
+	// exitWatches 让池里每个 app-server 进程只挂一个退出等待者(进程跨轮复用,见 evictIfExited)。
+	exitWatches agentruntime.ExitWatches
 	// modelFailures 保留 turn/start 应用失败的 CLI 原文，供 pill 的失效态读取（进程被
 	// 摘掉之后仍要读得到，见 CLIModelState）。
 	modelFailures sync.Map
@@ -480,12 +482,8 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 	}()
 	releaseClaim = false
 	if key != "" {
-		if exited := sessionExited(sess); exited != nil {
-			go func() {
-				<-exited
-				r.evictIfExited(req.SessionID, key, sess)
-			}()
-		}
+		sessionID := req.SessionID
+		r.exitWatches.Arm(sessionExited(sess), func() { r.evictIfExited(sessionID, key, sess) })
 	}
 	return out, result, nil
 }

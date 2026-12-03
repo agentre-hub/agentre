@@ -23,6 +23,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	transcripthandlers "github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
@@ -646,6 +647,26 @@ func (s *sessionCards) newestFirst() []*sessionCardMessage {
 	return out
 }
 
+// route 与仓储按 tool_call_id 定位同一规则(transcripthandlers.RouteSharedCard):交回状态为 update
+// 的改写会落到的那张卡所在的消息;located 报告有没有这个 tool_call_id 的卡(调用方持锁)。
+func (s *sessionCards) route(toolCallID, update string) (msg *sessionCardMessage, located bool) {
+	var hosts []*sessionCardMessage
+	var statuses []string
+	for _, m := range s.newestFirst() {
+		for _, b := range m.blocks {
+			var sb transcriptblocks.SubagentStateBlock
+			if b.Type == "subagent_state" && json.Unmarshal(b.Data, &sb) == nil && sb.ParentToolCallID == toolCallID {
+				hosts = append(hosts, m)
+				statuses = append(statuses, sb.Status)
+			}
+		}
+	}
+	if i := transcripthandlers.RouteSharedCard(statuses, update); i >= 0 {
+		return hosts[i], true
+	}
+	return nil, len(hosts) > 0
+}
+
 // patchIn 在 m 里按 toolCallID 读-改-写那张卡,交回是否找到了它(调用方持锁)。
 func (s *sessionCards) patchIn(m *sessionCardMessage, toolCallID string, mutate func(*transcriptblocks.SubagentStateBlock) bool) (bool, error) {
 	for i, b := range m.blocks {
@@ -723,41 +744,36 @@ func registerCardMessages(t *testing.T, msgs ...*sessionCardMessage) *sessionCar
 			store.mu.Lock()
 			defer store.mu.Unlock()
 			store.finds++
-			for _, m := range store.newestFirst() {
-				for _, b := range m.blocks {
-					var sb transcriptblocks.SubagentStateBlock
-					if b.Type == "subagent_state" && json.Unmarshal(b.Data, &sb) == nil && sb.ParentToolCallID == toolCallID {
-						return store.entity(m, true)
-					}
-				}
+			if m, _ := store.route(toolCallID, ""); m != nil {
+				return store.entity(m, true)
 			}
 			return nil, nil
 		}).AnyTimes()
 	repo.EXPECT().FindAssistantForSubagentUpdate(gomock.Any(), earlierSessionID, gomock.Any(), gomock.Any()).DoAndReturn(
-		func(ctx context.Context, sessionID int64, toolCallID, _ string) (*transcript_entity.Message, error) {
-			return repo.FindAssistantBySubagentToolCallID(ctx, sessionID, toolCallID)
+		func(_ context.Context, _ int64, toolCallID, update string) (*transcript_entity.Message, error) {
+			store.mu.Lock()
+			defer store.mu.Unlock()
+			if m, _ := store.route(toolCallID, update); m != nil {
+				return store.entity(m, true)
+			}
+			return nil, nil
 		}).AnyTimes()
+	patchFor := func(toolCallID, update string, mutate func(*transcriptblocks.SubagentStateBlock) bool) (bool, error) {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		m, located := store.route(toolCallID, update)
+		if m == nil {
+			return located, nil
+		}
+		return store.patchIn(m, toolCallID, mutate)
+	}
 	repo.EXPECT().PatchSubagentState(gomock.Any(), earlierSessionID, gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, _ int64, toolCallID string, mutate func(*transcriptblocks.SubagentStateBlock) bool) (bool, error) {
-			store.mu.Lock()
-			defer store.mu.Unlock()
-			for _, m := range store.newestFirst() {
-				if found, err := store.patchIn(m, toolCallID, mutate); found {
-					return true, err
-				}
-			}
-			return false, nil
+			return patchFor(toolCallID, "", mutate)
 		}).AnyTimes()
-	repo.EXPECT().PatchSubagentStateIn(gomock.Any(), earlierSessionID, gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, _ int64, messageID int64, toolCallID string, mutate func(*transcriptblocks.SubagentStateBlock) bool) (bool, error) {
-			store.mu.Lock()
-			defer store.mu.Unlock()
-			for _, m := range store.msgs {
-				if m.id == messageID {
-					return store.patchIn(m, toolCallID, mutate)
-				}
-			}
-			return false, nil
+	repo.EXPECT().PatchSubagentStateFor(gomock.Any(), earlierSessionID, gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ int64, toolCallID, update string, mutate func(*transcriptblocks.SubagentStateBlock) bool) (bool, error) {
+			return patchFor(toolCallID, update, mutate)
 		}).AnyTimes()
 	repo.EXPECT().ListMeta(gomock.Any(), earlierSessionID).DoAndReturn(
 		func(_ context.Context, _ int64) ([]*transcript_entity.Message, error) {

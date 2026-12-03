@@ -2,6 +2,7 @@ package codex
 
 import (
 	"context"
+	"runtime"
 	"testing"
 	"time"
 
@@ -80,6 +81,64 @@ func TestRun_IdleCodexProcessExit_LeavesPool(t *testing.T) {
 			close(first.exited)
 			time.Sleep(50 * time.Millisecond)
 			So(pool.Len(), ShouldEqual, 1)
+		})
+	})
+}
+
+// goroutinesSettleAtMost 等 runtime.NumGoroutine 降到 want 以下(刚结束的一轮的协程要一点时间退出)。
+func goroutinesSettleAtMost(want int) int {
+	deadline := time.Now().Add(2 * time.Second)
+	n := runtime.NumGoroutine()
+	for n > want && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+		n = runtime.NumGoroutine()
+	}
+	return n
+}
+
+// goroutinesStable 等 runtime.NumGoroutine 连续几次取样不再变化,交回那时的数。
+func goroutinesStable() int {
+	n, same := runtime.NumGoroutine(), 0
+	for deadline := time.Now().Add(2 * time.Second); same < 5 && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+		if m := runtime.NumGoroutine(); m == n {
+			same++
+		} else {
+			n, same = m, 0
+		}
+	}
+	return n
+}
+
+func TestRun_ReusedCodexProcess_WatchesItsExitOnce(t *testing.T) {
+	Convey("Given a pooled Codex app-server reused for many turns", t, func() {
+		sess := newExitingSession("thread-1")
+		restore := SetSessionFactoryForTest(func(agentruntime.RunRequest, map[string]string, string) (cxSessionHandle, error) {
+			return sess, nil
+		})
+		defer restore()
+		pool := agentruntime.NewCLISessionPool(8)
+		r := NewWithPool(pool)
+		run := func() {
+			events, _, err := r.Run(context.Background(), idleCodexRequest(t, 32))
+			So(err, ShouldBeNil)
+			for range events { //nolint:revive // drain
+			}
+		}
+		run()
+		base := goroutinesStable()
+
+		Convey("When it serves 40 more turns, Then no goroutine per turn is left waiting for its exit", func() {
+			for range 40 {
+				run()
+			}
+			So(goroutinesSettleAtMost(base+5), ShouldBeLessThanOrEqualTo, base+5)
+			So(pool.Len(), ShouldEqual, 1)
+
+			Convey("And its exit still evicts it", func() {
+				close(sess.exited)
+				So(codexPoolEventuallyLen(pool, 0), ShouldBeTrue)
+			})
 		})
 	})
 }

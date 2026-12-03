@@ -65,6 +65,9 @@ type Runtime struct {
 
 	// locations 按会话给工具事件标上所在目录(Pi 没有结构化位置信号,从 bash 命令文本识别)。
 	locations shellloc.Registry
+
+	// exitWatches 让池里每个 RPC 进程只挂一个退出等待者(进程跨轮复用,见 evictIfExited)。
+	exitWatches agentruntime.ExitWatches
 }
 
 type PreparedRun interface {
@@ -401,10 +404,8 @@ func (p *preparedRun) Start(ctx context.Context) (<-chan agentruntime.Event, *ag
 		}
 	}
 	if exit != nil && p.poolKey != "" {
-		go func() {
-			<-exit.Exited()
-			p.runtime.evictIfExited(p.req.SessionID, p.poolKey, p.sess)
-		}()
+		rt, sessionID, poolKey, sess := p.runtime, p.req.SessionID, p.poolKey, p.sess
+		rt.exitWatches.Arm(exit.Exited(), func() { rt.evictIfExited(sessionID, poolKey, sess) })
 	}
 	active := &activeSession{stream: p.sess.ActiveStream(), interrupter: p.sess.ActiveInterruptor(), compact: p.req.Compact}
 	p.runtime.register(p.req.SessionID, active)

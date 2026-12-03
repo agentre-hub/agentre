@@ -2,6 +2,7 @@ package agentruntime
 
 import (
 	"context"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -615,6 +616,31 @@ func TestRemoveIf_GivenPooledEntry_WhenRemoving_ThenOnlyTheSameSessionLeaves(t *
 
 	assert.True(t, p.RemoveIf("piagent:1", replacement))
 	assert.Zero(t, p.Len())
+}
+
+// Given 一个被池跨轮复用的进程, When 每一轮都要在它退出时做事, Then 同一个退出信号只挂一个
+// 等待者,退出时只做一次;没有退出信号时不挂。
+func TestExitWatches_GivenTheSameExitSignal_WhenArmedEveryTurn_ThenOneWaiterRunsOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var w ExitWatches
+		exited := make(chan struct{})
+		var runs atomic.Int32
+		before := runtime.NumGoroutine()
+		for range 20 {
+			w.Arm(exited, func() { runs.Add(1) })
+		}
+		synctest.Wait()
+		assert.Equal(t, before+1, runtime.NumGoroutine(), "每轮各挂一个等待者会随轮数累积")
+
+		close(exited)
+		synctest.Wait()
+		assert.Equal(t, int32(1), runs.Load())
+		assert.Equal(t, before, runtime.NumGoroutine())
+
+		w.Arm(nil, func() { runs.Add(1) })
+		synctest.Wait()
+		assert.Equal(t, int32(1), runs.Load(), "没有退出信号时不挂")
+	})
 }
 
 // Given 一条会话在等用户回答, When 回答送达, Then 它回到等待之前的状态;不在等待中的会话
