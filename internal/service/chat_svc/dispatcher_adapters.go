@@ -211,7 +211,7 @@ func (a sessionTransitionerAdapter) MarkRunning(ctx context.Context, sess any, s
 // subagentFlipperAdapter 实现 turn.SubagentFlipper:把一个「不属于本轮」的后台任务
 // 终态落到它派遣卡真正所在的那条更早的消息上。
 //
-// 三步一致地收尾一次后台完成,与自主续轮那条路(driveAutonomousTurn 收尾处)同款:
+// 三步一致地收尾一次后台完成,与自主续轮那条路(autonomousTurnRun.settleCompletedTask)同款:
 // 定向重写持久化态 → 会话级流镜像让已打开的界面即时翻转 → 退出 bgRunning 集合让
 // 后台任务胶囊收敛。落库失败则整步放弃,不镜像也不清集合 —— 界面显示 completed 而
 // 库里还是 running,重开会话又变回去,比一直显示 running 更难排查。
@@ -250,13 +250,30 @@ func (a subagentFlipperAdapter) FlipSubagentStatus(ctx context.Context, toolCall
 // ResumeSubagentByTaskID 见 turn.SubagentFlipper:跨轮恢复时把更早那条消息里的派遣卡
 // 推回运行态,交回它所在的 tool_call_id。仓储那一步找不到就交回空串,调用方据此退回
 // 「在本轮另起一块」的既有行为。
+//
+// 与 FlipSubagentStatus 对称的三步:落库 → 会话级流镜像 → 回到 bgRunning 集合。完成时后两样
+// 都收掉了,只改库的话已打开的界面一直显示「已完成」(sess-5258)。落库失败 / 找不到卡时
+// 后两步都不做。
 func (a subagentFlipperAdapter) ResumeSubagentByTaskID(
 	ctx context.Context, taskID, status string,
 ) (string, error) {
 	if a.svc == nil || a.sess == nil || a.sess.ID <= 0 || taskID == "" {
 		return "", nil
 	}
-	return transcript_repo.Message().ResumeSubagentByTaskID(ctx, a.sess.ID, taskID, status)
+	owner, err := transcript_repo.Message().ResumeSubagentByTaskID(ctx, a.sess.ID, taskID, status)
+	if err != nil || owner == "" {
+		return "", err
+	}
+	// 显式带上 status:CLI 的 task_started 帧不带它,只转发原帧的话界面上的卡还停在终态。
+	(&dispatcherEmitter{svc: a.svc}).Emit(ctx, AutonomousStreamName(a.sess.ID), map[string]any{
+		"kind":      string(StreamSubagentStarted),
+		"toolUseId": owner,
+		"info":      agentruntime.SubagentInfo{Status: status},
+	})
+	if a.svc.addBgRunning(a.sess.ID, owner) {
+		a.svc.emitBgRunningStatus(ctx, a.sess, a.stream)
+	}
+	return owner, nil
 }
 
 // newTurnContext 构造每轮 turn 的 TurnContext。stream 由调用方填(每轮 chat

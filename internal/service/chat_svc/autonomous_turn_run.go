@@ -110,7 +110,35 @@ func (t *autonomousTurnRun) open(ctx context.Context) bool {
 	if t.cards != nil {
 		t.cards.liveStream = t.stream
 	}
+	t.settleCompletedTask(ctx)
 	return true
+}
+
+// settleCompletedTask 把触发本轮的那个后台任务的终态落到它的派遣卡上。
+//
+// 必须赶在消费本轮事件之前:完成是这一轮的起因,而主代理可能就在这一轮里用 SendMessage
+// 把同一个任务又叫起来。拖到收尾再写,晚到的「完成」会盖掉恢复写下的 running,子代理
+// 还在跑、卡片却显示已完成(sess-5258)。agentred 的 forwardAutonomousTurn 是同一次序。
+//
+// 派遣卡住在更早的消息里,过不了 per-turn accumulator,只能定向重写持久化态。与「完成帧
+// 落在别人的轮里」同一条路(落库 → 按实际翻到的那张卡镜像 → 收敛 bgRunning):SendMessage
+// 恢复的那一段带的是新 tool call,仓储要靠 task_id 找回原卡,界面也得按原卡的 id 翻
+// (sess-4198)。completedRef 为 nil(含 remote 不携带 CompletedTask 的情形)时跳过。
+func (t *autonomousTurnRun) settleCompletedTask(ctx context.Context) {
+	if t.completedRef == nil {
+		return
+	}
+	// 任务已经完成是事实,不随本轮取消而作废:去掉 cancel 信号但保留 DB 句柄。
+	settleCtx := context.WithoutCancel(ctx)
+	flipper := subagentFlipperAdapter{svc: t.svc, sess: t.sess, stream: t.stream}
+	// completedRef 只在 at.CompletedTask 非空时建立,task_id 直接从那里取。
+	if err := flipper.FlipSubagentStatus(settleCtx, t.completedRef.ToolCallID, t.at.CompletedTask.TaskID,
+		t.completedRef.Status, t.completedRef.Summary); err != nil {
+		logger.Ctx(settleCtx).Warn("chat_svc.driveAutonomousTurn: FlipSubagentStatus failed",
+			zap.Int64("sessionId", t.sessionID),
+			zap.String("toolUseId", t.completedRef.ToolCallID),
+			zap.Error(err))
+	}
 }
 
 // refreshSession 重读这条会话;读不到时留着手上那份。
@@ -292,7 +320,7 @@ func assistantRowStillInFlight(m *chat_entity.Message) bool {
 // emitStarted 经会话级旁路把 per-turn 流名 + 新落的消息行推给前端。
 func (t *autonomousTurnRun) emitStarted(ctx context.Context) {
 	// 若本自主轮由后台命令完成触发,带上完成任务身份,供前端即时翻转上一条消息里
-	// 的 subagent_state 块,并在收尾后落库定向翻转。remote 转发当前不携带 CompletedTask
+	// 的 subagent_state 块,随后由 settleCompletedTask 落库定向翻转。remote 转发当前不携带 CompletedTask
 	// (v1 已知限制),此处对 nil/空 ToolCallID 全程 no-op。
 	if t.at.CompletedTask != nil && t.at.CompletedTask.ToolCallID != "" {
 		st := t.at.CompletedTask.Status
@@ -569,7 +597,7 @@ func (t *autonomousTurnRun) applyLive(ctx context.Context, ev agentruntime.Event
 	}
 }
 
-// finalize 收尾本轮:落 blocks + usage/model、翻终态、定向翻转后台任务、发终态事件。
+// finalize 收尾本轮:落 blocks + usage/model、翻终态、发终态事件。
 // 懒开的一轮到收尾都没落行(帧全写回了更早的消息,或落行失败已处置)时,只有会话还停在
 // 运行中才在此刻落行收尾(见 settlesActiveSession);否则什么都不做:没有行可收,会话状态
 // 也从没被这一轮动过。
@@ -674,23 +702,6 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 		zap.Int64("sessionId", t.sessionID),
 		zap.Int64("assistantMsgId", t.assistantMsg.ID),
 		zap.String("agentStatus", t.sess.AgentStatus))
-
-	// 后台命令在本自主轮才完成:它发起的 subagent_state 块住在更早的消息里,过不了
-	// per-turn accumulator,只能定向重写持久化态。与「完成帧落在别人的轮里」同一条路收尾
-	// (落库 → 按实际翻到的那张卡镜像 → 收敛 bgRunning):SendMessage 恢复的那一段带的是
-	// 新 tool call,仓储要靠 task_id 找回原卡,界面也得按原卡的 id 翻(sess-4198)。
-	// completedRef 为 nil(含 remote 不携带 CompletedTask 的情形)时跳过。
-	if t.completedRef != nil {
-		flipper := subagentFlipperAdapter{svc: t.svc, sess: t.sess, stream: t.stream}
-		// completedRef 只在 at.CompletedTask 非空时建立,task_id 直接从那里取。
-		if err := flipper.FlipSubagentStatus(finalCtx, t.completedRef.ToolCallID, t.at.CompletedTask.TaskID,
-			t.completedRef.Status, t.completedRef.Summary); err != nil {
-			logger.Ctx(finalCtx).Warn("chat_svc.driveAutonomousTurn: FlipSubagentStatus failed",
-				zap.Int64("sessionId", t.sessionID),
-				zap.String("toolUseId", t.completedRef.ToolCallID),
-				zap.Error(err))
-		}
-	}
 
 	if next != nil {
 		// 对端看到的是两轮:自主续轮到此为止,插话开了新的一轮。本机前端不发这一轮的终态
