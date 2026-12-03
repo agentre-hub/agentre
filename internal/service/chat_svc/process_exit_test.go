@@ -14,6 +14,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
@@ -293,4 +294,61 @@ func claimedByProcessBg(s *chatSvc, sessionID int64, id string, pid agentruntime
 	defer set.mu.Unlock()
 	owner, ok := set.ids[id]
 	return ok && owner == pid
+}
+
+// sessionBgRunning 交回会话级流上最近一帧 session_status 的后台运行标记;没有这样的帧时 ok 为 false。
+func (c *lockedStreamCapture) sessionBgRunning(sessionID int64) (bgRunning, ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, e := range c.events {
+		if e.stream == AutonomousStreamName(sessionID) && e.ev.Kind == StreamSessionStatus && e.ev.SessionStatus != nil {
+			bgRunning, ok = e.ev.SessionStatus.BgRunning, true
+		}
+	}
+	return bgRunning, ok
+}
+
+// Given 一条会话只有一条后台命令在跑(它在会话的后台运行集合里,归跑它的 claude 进程),
+// 这个进程的后台活动正有人在听
+// When 进程被强杀:后台活动流关闭、进程退出
+// Then 已打开的界面在会话级流上收到「没有后台运行」—— 否则标签页一直显示「后台」、
+// 标题栏和输入框一直是停止按钮,要重新载入才对(真机 V7d)
+func TestProcessExit_GivenTheSessionsOnlyBackgroundTask_ThenOpenUIsSeeNothingRunning(t *testing.T) {
+	Convey("Given a claude process whose background command is the session's only background-running task", t, func() {
+		msgRepo, sessRepo, rec, svc := setupProcessExitTest(t)
+		const sessionID = int64(9)
+		_, err := svc.taskOwners.Claim(taskowner.KeyFor(sessionID, "t-bash", "tu-bash"), exitingProcess, func() error { return nil })
+		So(err, ShouldBeNil)
+		svc.addProcessBgRunning(sessionID, exitingProcess, "tu-bash")
+		sessRepo.EXPECT().Find(gomock.Any(), sessionID).Return(&chat_entity.Session{ID: sessionID, AgentStatus: "idle"}, nil).AnyTimes()
+		bashCard := transcript_repo.UnfinishedCard{SessionID: sessionID, MessageID: 90, ToolCallID: "tu-bash", TaskID: "t-bash"}
+		msgRepo.EXPECT().ListSessionUnfinishedNativeCards(gomock.Any(), sessionID).Return([]transcript_repo.UnfinishedCard{bashCard}, nil)
+		msgRepo.EXPECT().SettleUnfinishedCard(gomock.Any(), bashCard).
+			Return(&blocks.SubagentStateBlock{ParentToolCallID: "tu-bash", Kind: agentruntime.SubagentKindLocalBash, Status: "unknown"}, nil)
+
+		exit := agentruntime.NewProcessExitSource(exitingProcess)
+		closeActivity := exit.Open(agentruntime.ProcessStreamSubagentActivity)
+		// 起这条命令的那一轮登记了对进程的消费,交回之前后台活动 watcher 已经挂上。
+		releaseTurn := svc.watchProcessExit(sessionID, exit, agentruntime.ProcessStreamSubagentActivity)
+		be := &engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode)}}
+		activity := &processSources{}
+		svc.startSubagentActivityWatcher(sessionID, exitingProcess, be, activity)
+		releaseTurn()
+		So(eventually(func() bool { _, b := activity.subscriptions(); return b == 1 }), ShouldBeTrue)
+
+		Convey("When the process is killed: its activity stream closes and it exits", func() {
+			activity.closeAll()
+			closeActivity()
+			exit.MarkExited()
+			So(eventually(func() bool { return rec.settled(sessionID)["tu-bash"] == "unknown" }), ShouldBeTrue)
+
+			Convey("Then the open UI is told on the session stream that nothing runs in the background any more", func() {
+				So(eventually(func() bool {
+					bg, ok := rec.sessionBgRunning(sessionID)
+					return ok && !bg
+				}), ShouldBeTrue)
+				So(svc.bgRunningActive(sessionID), ShouldBeFalse)
+			})
+		})
+	})
 }

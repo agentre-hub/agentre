@@ -175,15 +175,35 @@ func TestRunningBgSubagentIDs(t *testing.T) {
 	}
 }
 
-func TestClearBgRunningOnSourceClosed_ClearsSet(t *testing.T) {
-	s := &chatSvc{}
+// Given 会话的后台运行集合里有进程 pid 名下的任务, When 这个进程已不在(后台活动 channel 关闭),
+// Then 它的任务清出集合,新的标记推到会话级流上(这时没有在流的一轮);集合里没有它的任务时什么都不推。
+func TestClearBgRunningOnSourceClosed_ClearsSetAndPushesTheFlag(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
+	prev := chat_repo.Session()
+	chat_repo.RegisterSession(sessRepo)
+	t.Cleanup(func() { chat_repo.RegisterSession(prev) })
+	sessRepo.EXPECT().Find(gomock.Any(), int64(3)).Return(&chat_entity.Session{ID: 3, AgentStatus: "idle"}, nil).Times(1)
+
+	rec := &recordingEmitter{}
+	s := &chatSvc{emitter: rec}
 	s.addBgRunning(3, "bg-x")
 	if !s.bgRunningActive(3) {
 		t.Fatal("precondition: session 3 should be active")
 	}
-	s.clearBgRunningOnSourceClosed(3, 0)
+	s.clearBgRunningOnSourceClosed(context.Background(), 3, 0)
 	if s.bgRunningActive(3) {
 		t.Fatal("want inactive after source closed")
+	}
+	got := rec.events()
+	if len(got) != 1 || got[0].Name != AutonomousStreamName(3) || got[0].Payload.Kind != StreamSessionStatus || got[0].Payload.SessionStatus.BgRunning {
+		t.Fatalf("want 1 BgRunning=false session_status on %s, got %+v", AutonomousStreamName(3), got)
+	}
+
+	s.clearBgRunningOnSourceClosed(context.Background(), 3, 0)
+	if n := len(rec.events()); n != 1 {
+		t.Fatalf("want nothing pushed when the process had no task left, got %d events", n)
 	}
 }
 

@@ -44,7 +44,7 @@ func (s *chatSvc) startSubagentActivityWatcher(sessionID int64, pid agentruntime
 	go func() {
 		defer release()
 		defer s.subagentActivityWatchers.Delete(key)
-		defer s.clearBgRunningOnSourceClosed(sessionID, pid)
+		defer s.clearBgRunningOnSourceClosed(context.Background(), sessionID, pid)
 		for act := range activity {
 			s.driveSubagentActivity(context.Background(), sessionID, &beCopy, act)
 		}

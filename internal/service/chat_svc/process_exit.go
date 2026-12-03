@@ -60,7 +60,7 @@ func (s *chatSvc) settleExitedProcess(ctx context.Context, sessionID int64, pid 
 	}
 	defer func() {
 		s.taskOwners.Release(pid)
-		s.clearProcessBgRunning(sessionID, pid)
+		s.clearBgRunningOnSourceClosed(ctx, sessionID, pid)
 	}()
 	cards, err := transcript_repo.Message().ListSessionUnfinishedNativeCards(ctx, sessionID)
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 
 	cagoblocks "github.com/cago-frame/agents/agent/blocks"
 	. "github.com/smartystreets/goconvey/convey"
+	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
@@ -119,8 +120,9 @@ func runningBackgroundAgent(toolCallID string) []cagoblocks.ContentBlock {
 func TestBgRunning_TheOldProcessCannotClearTheNewOnesBackgroundState(t *testing.T) {
 	Convey("Given background tasks of the old process and of a new process in one session", t, func() {
 		ctx := context.Background()
-		s := &chatSvc{emitter: &captureEmitter{}}
+		_, sessRepo, rec, s := setupProcessExitTest(t)
 		sess := &chat_entity.Session{ID: 9, AgentStatus: "idle"}
+		sessRepo.EXPECT().Find(gomock.Any(), int64(9)).Return(sess, nil).AnyTimes()
 		s.reconcileBgRunningOnFinalize(ctx, sess, runningBackgroundAgent("tu-old"), "stream", drainingProcess)
 		s.reconcileBgRunningOnFinalize(ctx, sess, runningBackgroundAgent("tu-new"), "stream", freshProcess)
 		So(bgRunningIDs(s, 9), ShouldResemble, []string{"tu-new", "tu-old"})
@@ -137,6 +139,12 @@ func TestBgRunning_TheOldProcessCannotClearTheNewOnesBackgroundState(t *testing.
 			Convey("Then only the old process's task leaves the background-running set", func() {
 				So(bgRunningIDs(s, 9), ShouldResemble, []string{"tu-new"})
 				So(s.bgRunningActive(9), ShouldBeTrue)
+			})
+
+			Convey("Then the open UI is told the session still runs in the background", func() {
+				So(eventually(func() bool { _, ok := rec.sessionBgRunning(9); return ok }), ShouldBeTrue)
+				bg, _ := rec.sessionBgRunning(9)
+				So(bg, ShouldBeTrue)
 			})
 		})
 

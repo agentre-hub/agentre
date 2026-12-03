@@ -11,7 +11,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
-	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
 
@@ -99,12 +98,6 @@ func (s *chatSvc) afterCardSettled(
 		Status: card.Status, Mode: card.Mode, Runs: card.Runs,
 	})
 	if s.removeBgRunning(sessionID, toolCallID) {
-		sess, err := chat_repo.Session().Find(ctx, sessionID)
-		if err != nil || sess == nil {
-			logger.Ctx(ctx).Warn("chat_svc.afterCardSettled: reload session failed; running flag not pushed to open UIs",
-				zap.Int64("sessionId", sessionID), zap.Error(err))
-			return
-		}
-		s.emitBgRunningStatus(ctx, sess, AutonomousStreamName(sessionID))
+		s.pushSessionBgRunning(ctx, sessionID)
 	}
 }

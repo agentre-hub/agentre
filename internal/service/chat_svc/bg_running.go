@@ -5,10 +5,13 @@ import (
 	"sync"
 
 	cagoblocks "github.com/cago-frame/agents/agent/blocks"
+	"github.com/cago-frame/cago/pkg/logger"
+	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 )
 
 // bgRunningSet 是单会话「运行中后台 subagent 的 tool_use_id 集合」。用集合而非计数器：
@@ -203,9 +206,24 @@ func isBackgroundSubagent(kind string, input map[string]any) bool {
 	}
 }
 
-// clearBgRunningOnSourceClosed 进程 pid 的后台活动 channel 关闭(子进程 evict/CloseSession)时
-// 清走它名下的后台任务——CLI 子进程死了它派的后台 subagent 也都死了，防止 bgRunning 永久泄漏。
-// 新进程(它可能已经重新叫起了同一个任务)名下的不动。
-func (s *chatSvc) clearBgRunningOnSourceClosed(sessionID int64, pid agentruntime.ProcessID) {
-	s.clearProcessBgRunning(sessionID, pid)
+// clearBgRunningOnSourceClosed 进程 pid 已不在(后台活动 channel 关闭、进程退出)时清走它名下的
+// 后台任务——CLI 子进程死了它派的后台 subagent 也都死了，防止 bgRunning 永久泄漏。
+// 新进程(它可能已经重新叫起了同一个任务)名下的不动。真有清走时把会话新的后台运行标记推到
+// 会话级流上:这时没有在流的一轮,不推的话已打开的界面会一直显示「后台」和停止按钮。
+func (s *chatSvc) clearBgRunningOnSourceClosed(ctx context.Context, sessionID int64, pid agentruntime.ProcessID) {
+	if s.clearProcessBgRunning(sessionID, pid) {
+		s.pushSessionBgRunning(ctx, sessionID)
+	}
+}
+
+// pushSessionBgRunning 在没有在流的一轮时(进程已不在、卡被收尾),重读会话并把它此刻的后台
+// 运行标记推到会话级流上。
+func (s *chatSvc) pushSessionBgRunning(ctx context.Context, sessionID int64) {
+	sess, err := chat_repo.Session().Find(ctx, sessionID)
+	if err != nil || sess == nil {
+		logger.Ctx(ctx).Warn("chat_svc.pushSessionBgRunning: reload session failed; running flag not pushed to open UIs",
+			zap.Int64("sessionId", sessionID), zap.Error(err))
+		return
+	}
+	s.emitBgRunningStatus(ctx, sess, AutonomousStreamName(sessionID))
 }
