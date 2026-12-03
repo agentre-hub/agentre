@@ -8,7 +8,12 @@ import (
 	"strings"
 )
 
+// prepareSettings writes env into a private copy of the settings. PATH is left out: the CLI
+// applies settings env to its own process env, so a PATH here would replace the one
+// clienv.BuildEnv resolved for the process (process.go), and every Bash tool call would run
+// without Homebrew / Go / user tool dirs.
 func prepareSettings(value string, env map[string]string) (string, func(), error) {
+	env = withoutPath(env)
 	if len(env) == 0 {
 		return value, func() {}, nil
 	}
@@ -51,6 +56,17 @@ func prepareSettings(value string, env map[string]string) (string, func(), error
 		return "", func() {}, fmt.Errorf("claudecode: close temporary settings: %w", err)
 	}
 	return path, cleanup, nil
+}
+
+// withoutPath drops PATH in any spelling (Windows names it Path).
+func withoutPath(env map[string]string) map[string]string {
+	out := make(map[string]string, len(env))
+	for k, v := range env {
+		if !strings.EqualFold(k, "PATH") {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 func readSettings(value string) (map[string]any, error) {
