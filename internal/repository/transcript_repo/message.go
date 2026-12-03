@@ -137,6 +137,10 @@ type MessageRepo interface {
 	// 读-改-写之间对方的写入不会丢,mutate 看到的总是最新那份。mutate 在锁内运行,不得做 IO。
 	// 交回是否定位到了那块;toolCallID 空 / 无命中时 (false, nil),mutate 不被调用。
 	PatchSubagentState(ctx context.Context, sessionID int64, toolCallID string, mutate func(*blocks.SubagentStateBlock) bool) (bool, error)
+	// PatchSubagentStateIn 同 PatchSubagentState,但认的是 messageID 那条消息里的那张卡:同一会话里
+	// 几张卡可能共用一个 tool_call_id,按它找只认得最新的那张。messageID 那条消息里没有这张卡时
+	// (false, nil),mutate 不被调用。
+	PatchSubagentStateIn(ctx context.Context, sessionID, messageID int64, toolCallID string, mutate func(*blocks.SubagentStateBlock) bool) (bool, error)
 	// AppendSubagentChildren 把后台 subagent 内部产生的子块追加进发起消息里对应
 	// subagent_state 块的 nested_tool_call_ids,同时把 childBlocksJSON 里的 StoredBlock
 	// 作为新块行追加到该消息正文末尾。childIDs 自动去重(跳过已在数组中的 id)。
@@ -715,7 +719,30 @@ func (r *messageRepo) PatchSubagentState(
 	if toolCallID == "" || mutate == nil {
 		return false, nil
 	}
-	return r.rewriteSubagentBlock(ctx, sessionID, toolCallID, func(data []byte) ([]byte, bool, error) {
+	return r.rewriteSubagentBlock(ctx, sessionID, toolCallID, mutateSubagentState(mutate))
+}
+
+func (r *messageRepo) PatchSubagentStateIn(
+	ctx context.Context, sessionID, messageID int64, toolCallID string, mutate func(*blocks.SubagentStateBlock) bool,
+) (bool, error) {
+	if toolCallID == "" || messageID <= 0 || mutate == nil {
+		return false, nil
+	}
+	// 与 rewriteSubagentBlock 同一把会话锁。
+	mu := lockForSession(sessionID)
+	mu.Lock()
+	defer mu.Unlock()
+
+	row, err := findSubagentStateBlockIn(ctx, sessionID, messageID, toolCallID)
+	if err != nil || row == nil {
+		return false, err
+	}
+	return true, rewriteBlockRow(ctx, row, mutateSubagentState(mutate))
+}
+
+// mutateSubagentState 把块正文解成 SubagentStateBlock 交给 mutate,mutate 交回 true 才重新编码写回。
+func mutateSubagentState(mutate func(*blocks.SubagentStateBlock) bool) func(data []byte) ([]byte, bool, error) {
+	return func(data []byte) ([]byte, bool, error) {
 		var sb blocks.SubagentStateBlock
 		if err := json.Unmarshal(data, &sb); err != nil {
 			return data, false, err
@@ -728,7 +755,7 @@ func (r *messageRepo) PatchSubagentState(
 			return data, false, err
 		}
 		return buf, true, nil
-	})
+	}
 }
 
 // decodeBlockObject 把一个块的正文解成 map。数字字段(total_tokens / duration_ms /

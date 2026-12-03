@@ -1195,6 +1195,71 @@ func TestMessageRepo_PatchSubagentState_RewritesTheCardUnderMutate(t *testing.T)
 	})
 }
 
+// TestMessageRepo_PatchSubagentStateIn 钉住按宿主消息定位的改写:同一会话里几张卡共用一个
+// tool_call_id 时,改的是 messageID 那条消息里的那张,不是最新的那张。
+func TestMessageRepo_PatchSubagentStateIn(t *testing.T) {
+	const card = `{"parent_tool_call_id":"dup","kind":"local_agent","status":"running","future_field":1}`
+	expectLookup := func(mock sqlmock.Sqlmock, rows *sqlmock.Rows) {
+		mock.ExpectQuery("SELECT .* FROM `chat_message_blocks` JOIN `chat_messages` .*"+
+			"`chat_messages`.`session_id` = \\? AND `chat_message_blocks`.`message_id` = \\?"+
+			" AND `chat_message_blocks`.`type` = \\? AND `chat_message_blocks`.`tool_call_id` = \\?").
+			WithArgs(int64(3), int64(41), "subagent_state", "dup", 1).
+			WillReturnRows(rows)
+	}
+
+	t.Run("Given the card in that message, When mutate changes it, Then only that block is rewritten and its message version bumps", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		expectLookup(mock, subagentBlockRows(41, "dup", card))
+		mock.ExpectBegin()
+		mock.ExpectExec("UPDATE `chat_message_blocks` SET `codec`=\\?,`data`=\\? WHERE message_id = \\? AND idx = \\?").
+			WithArgs(transcript_entity.BlockCodecRaw, blockDataContains{substrings: []string{`"status":"canceled"`}}, int64(41), 0).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+		expectVersionBump(mock, 41)
+		mock.ExpectCommit()
+
+		var seen string
+		found, err := transcript_repo.NewMessage().PatchSubagentStateIn(ctx, 3, 41, "dup", func(sb *blocks.SubagentStateBlock) bool {
+			seen = sb.Status
+			sb.Status = "canceled"
+			return true
+		})
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, "running", seen)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given mutate reports no change, Then nothing is written", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		expectLookup(mock, subagentBlockRows(41, "dup", card))
+		found, err := transcript_repo.NewMessage().PatchSubagentStateIn(ctx, 3, 41, "dup", func(*blocks.SubagentStateBlock) bool { return false })
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given that message has no such card, Then found=false and mutate is not called", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		expectLookup(mock, emptyBlockRows())
+		called := false
+		found, err := transcript_repo.NewMessage().PatchSubagentStateIn(ctx, 3, 41, "dup", func(*blocks.SubagentStateBlock) bool {
+			called = true
+			return true
+		})
+		require.NoError(t, err)
+		assert.False(t, found)
+		assert.False(t, called)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given the lookup fails, Then the error comes back", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		mock.ExpectQuery("SELECT .* FROM `chat_message_blocks`").WillReturnError(assert.AnError)
+		_, err := transcript_repo.NewMessage().PatchSubagentStateIn(ctx, 3, 41, "dup", func(*blocks.SubagentStateBlock) bool { return true })
+		assert.ErrorIs(t, err, assert.AnError)
+	})
+}
+
 func openCardRows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{"session_id", "tool_call_id", "codec", "data"})
 }

@@ -1,6 +1,7 @@
 package chat_svc
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -614,6 +615,53 @@ func (s *sessionCards) card(t *testing.T, toolCallID string) transcriptblocks.Su
 	return transcriptblocks.SubagentStateBlock{}
 }
 
+// cardOf 交回 messageID 那条消息里的卡 toolCallID(同一会话里几张卡可能共用一个 tool_call_id)。
+func (s *sessionCards) cardOf(t *testing.T, messageID int64, toolCallID string) transcriptblocks.SubagentStateBlock {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, m := range s.msgs {
+		if m.id != messageID {
+			continue
+		}
+		for _, b := range m.blocks {
+			var sb transcriptblocks.SubagentStateBlock
+			if b.Type == "subagent_state" && json.Unmarshal(b.Data, &sb) == nil && sb.ParentToolCallID == toolCallID {
+				return sb
+			}
+		}
+	}
+	t.Fatalf("消息 %d 里没有卡 %s", messageID, toolCallID)
+	return transcriptblocks.SubagentStateBlock{}
+}
+
+// newestFirst 交回新消息在前的消息,与仓储按 tool_call_id 定位时的顺序一致(调用方持锁)。
+func (s *sessionCards) newestFirst() []*sessionCardMessage {
+	out := slices.Clone(s.msgs)
+	slices.SortFunc(out, func(a, b *sessionCardMessage) int { return cmp.Compare(b.id, a.id) })
+	return out
+}
+
+// patchIn 在 m 里按 toolCallID 读-改-写那张卡,交回是否找到了它(调用方持锁)。
+func (s *sessionCards) patchIn(m *sessionCardMessage, toolCallID string, mutate func(*transcriptblocks.SubagentStateBlock) bool) (bool, error) {
+	for i, b := range m.blocks {
+		var sb transcriptblocks.SubagentStateBlock
+		if b.Type != "subagent_state" || json.Unmarshal(b.Data, &sb) != nil || sb.ParentToolCallID != toolCallID {
+			continue
+		}
+		if mutate(&sb) {
+			data, err := json.Marshal(sb)
+			if err != nil {
+				return true, err
+			}
+			m.blocks[i].Data = data
+			s.patches = append(s.patches, toolCallID)
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
 func (s *sessionCards) patched() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -671,7 +719,7 @@ func registerCardMessages(t *testing.T, msgs ...*sessionCardMessage) *sessionCar
 			store.mu.Lock()
 			defer store.mu.Unlock()
 			store.finds++
-			for _, m := range store.msgs {
+			for _, m := range store.newestFirst() {
 				for _, b := range m.blocks {
 					var sb transcriptblocks.SubagentStateBlock
 					if b.Type == "subagent_state" && json.Unmarshal(b.Data, &sb) == nil && sb.ParentToolCallID == toolCallID {
@@ -685,21 +733,20 @@ func registerCardMessages(t *testing.T, msgs ...*sessionCardMessage) *sessionCar
 		func(_ context.Context, _ int64, toolCallID string, mutate func(*transcriptblocks.SubagentStateBlock) bool) (bool, error) {
 			store.mu.Lock()
 			defer store.mu.Unlock()
+			for _, m := range store.newestFirst() {
+				if found, err := store.patchIn(m, toolCallID, mutate); found {
+					return true, err
+				}
+			}
+			return false, nil
+		}).AnyTimes()
+	repo.EXPECT().PatchSubagentStateIn(gomock.Any(), earlierSessionID, gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ int64, messageID int64, toolCallID string, mutate func(*transcriptblocks.SubagentStateBlock) bool) (bool, error) {
+			store.mu.Lock()
+			defer store.mu.Unlock()
 			for _, m := range store.msgs {
-				for i, b := range m.blocks {
-					var sb transcriptblocks.SubagentStateBlock
-					if b.Type != "subagent_state" || json.Unmarshal(b.Data, &sb) != nil || sb.ParentToolCallID != toolCallID {
-						continue
-					}
-					if mutate(&sb) {
-						data, err := json.Marshal(sb)
-						if err != nil {
-							return true, err
-						}
-						m.blocks[i].Data = data
-						store.patches = append(store.patches, toolCallID)
-					}
-					return true, nil
+				if m.id == messageID {
+					return store.patchIn(m, toolCallID, mutate)
 				}
 			}
 			return false, nil
@@ -873,4 +920,103 @@ func TestApplyDurable_GivenOtherCardsShareTheTaskID_ThenOnlyAnEarlierOpenNativeC
 	assert.Equal(t, "running", store.card(t, "C").Status, "后面消息里的那张可能属于新进程,不动")
 	assert.Equal(t, "running", store.card(t, "G").Status, "agrctl 卡按它自己的规则")
 	assert.Equal(t, []string{"B"}, store.patched())
+}
+
+// ── 同一会话里几张卡共用一个 tool_call_id ─────────────────────────────────────────────
+//
+// 持久帧不带块的归属,只带 tool_call_id。几张卡共用它时(常见的是一张已完成、一张仍在运行中),
+// 帧落到能合法接住它的那张:优先最新的还没有结果的卡;收尾一类的结果(已停止、结果未知)不改写
+// 已有结果的卡;明确的结果(已完成、失败)仍可替换「已停止」「结果未知」。只有一张卡时照旧。
+
+// Given 更早那条消息里一张仍在运行中的卡 A,后一条消息里一张已完成、也叫 A 的卡,
+// When agentred 把更早那张收尾成已停止的持久帧到达,
+// Then 已完成的那张不被改写,还在运行中的那张收尾;只有它所在的消息取新号,界面只收到一次。
+func TestApplyDurable_GivenCardsShareTheToolCallID_WhenASettleSnapshotArrives_ThenTheOpenCardTakesItAndTheCompletedOneIsKept(t *testing.T) {
+	rec := &streamRecorder{}
+	svc := NewChat(rec).(*chatSvc)
+	older, newer := earlierMessageID-1, earlierMessageID
+	store := registerCardMessages(t,
+		cardMessage(t, older, 2, "Agent", nativeBackgroundCard("A", "t-1", "running")),
+		cardMessage(t, newer, 4, "Agent", nativeBackgroundCard("A", "t-1", "completed")),
+	)
+	run := durableRuns(svc)[1]
+
+	run.apply(snapshotOf(nativeBackgroundCard("A", "t-1", "canceled")))
+
+	assert.Equal(t, "completed", store.cardOf(t, newer, "A").Status, "已有结果的卡不被改写")
+	assert.Equal(t, "canceled", store.cardOf(t, older, "A").Status, "还在运行中的那张收尾")
+	assert.Equal(t, []string{"canceled"}, sessionDoneStatuses(rec)["A"])
+	assert.Len(t, store.allocated(older, 1), 1, "改过的那张卡取新号")
+	assert.Empty(t, store.allocated(newer, 1), "没改的那张不取号")
+	assert.Empty(t, run.acc.Snapshot())
+}
+
+// Given 共用 A 的两张卡都已有结果(新的已完成、旧的已停止),
+// When 又到一帧收尾成已停止的持久帧, Then 哪张都不改写、不通知界面、不取号。
+func TestApplyDurable_GivenCardsShareTheToolCallIDAndAllHaveResults_WhenASettleSnapshotArrives_ThenNothingIsRewritten(t *testing.T) {
+	rec := &streamRecorder{}
+	svc := NewChat(rec).(*chatSvc)
+	older, newer := earlierMessageID-1, earlierMessageID
+	store := registerCardMessages(t,
+		cardMessage(t, older, 2, "Agent", nativeBackgroundCard("A", "t-1", "canceled")),
+		cardMessage(t, newer, 4, "Agent", nativeBackgroundCard("A", "t-1", "completed")),
+	)
+	run := durableRuns(svc)[1]
+
+	run.apply(snapshotOf(nativeBackgroundCard("A", "t-1", "canceled")))
+
+	assert.Equal(t, "completed", store.cardOf(t, newer, "A").Status)
+	assert.Equal(t, "canceled", store.cardOf(t, older, "A").Status)
+	assert.Empty(t, store.patched())
+	assert.Empty(t, sessionDoneStatuses(rec)["A"])
+	assert.Empty(t, store.allocated(newer, 1))
+	assert.Empty(t, run.acc.Snapshot(), "帧不落进本轮")
+}
+
+// Given 共用 A 的两张卡:新的已完成,旧的被收尾成结果未知,
+// When 带着明确结果(已完成)的持久帧到达, Then 它替换「结果未知」的那张,已完成的那张不动。
+func TestApplyDurable_GivenCardsShareTheToolCallID_WhenAnExplicitResultArrives_ThenItReplacesTheUnknownCard(t *testing.T) {
+	rec := &streamRecorder{}
+	svc := NewChat(rec).(*chatSvc)
+	older, newer := earlierMessageID-1, earlierMessageID
+	kept := nativeBackgroundCard("A", "t-1", "completed")
+	kept.Summary = "第二次"
+	store := registerCardMessages(t,
+		cardMessage(t, older, 2, "Agent", nativeBackgroundCard("A", "t-1", "unknown")),
+		cardMessage(t, newer, 4, "Agent", kept),
+	)
+	run := durableRuns(svc)[1]
+	result := nativeBackgroundCard("A", "t-1", "completed")
+	result.Summary = "第一次"
+
+	run.apply(snapshotOf(result))
+
+	assert.Equal(t, kept, store.cardOf(t, newer, "A"), "已完成的那张原样保留")
+	got := store.cardOf(t, older, "A")
+	assert.Equal(t, "completed", got.Status)
+	assert.Equal(t, "第一次", got.Summary)
+	assert.Equal(t, []string{"completed"}, sessionDoneStatuses(rec)["A"])
+}
+
+// Given 只有一张卡 A, When agentred 发来它的快照, Then 照旧整份写上去(与共用 tool_call_id 之前
+// 一样):明确结果替换「已停止」「结果未知」,agentred 改过的已有结果也照写。
+func TestApplyDurable_GivenASingleCard_WhenItsSnapshotArrives_ThenItIsWrittenAsBefore(t *testing.T) {
+	cases := []struct{ name, from, to string }{
+		{"结果未知 → 已完成", "unknown", "completed"},
+		{"已停止 → 失败", "canceled", "failed"},
+		{"已完成 → 已停止", "completed", "canceled"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &streamRecorder{}
+			svc := NewChat(rec).(*chatSvc)
+			store := registerCardMessages(t, cardMessage(t, earlierMessageID, 4, "Agent", nativeBackgroundCard("A", "t-1", tc.from)))
+			run := durableRuns(svc)[1]
+
+			run.apply(snapshotOf(nativeBackgroundCard("A", "t-1", tc.to)))
+
+			assert.Equal(t, tc.to, store.cardOf(t, earlierMessageID, "A").Status)
+			assert.Equal(t, []string{tc.to}, sessionDoneStatuses(rec)["A"])
+		})
+	}
 }

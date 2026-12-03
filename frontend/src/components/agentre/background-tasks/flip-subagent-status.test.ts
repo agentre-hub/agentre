@@ -296,3 +296,68 @@ describe("agrctl 卡:已落库的 shell 块经会话级事件升级并收尾", (
     expect(out).toBe(messages);
   });
 });
+
+// 会话级事件只带 toolUseId,不带块的归属。同一会话里几张卡共用一个 toolUseId 时(常见的是
+// 一张已完成、一张仍在运行中),事件落到能合法接住它的那张 —— 与库里那一侧(Go 的
+// routeCardUpdate)同一规则:优先最新的还没有结果的卡;收尾一类的结果不改写已有结果的卡;
+// 明确的结果(已完成、失败)仍可替换「已停止」「结果未知」。只有一张卡时照旧。
+describe("several cards share one toolUseId", () => {
+  const card = (status: string, summary?: string) =>
+    toolUse("A", { kind: "local_agent", status, summary });
+
+  it("Given an older running card and a newer completed one, When a settle (canceled) arrives, Then the running card takes it and the completed one is untouched", () => {
+    const messages = [msg(1, [card("running")]), msg(2, [card("completed")])];
+
+    const out = mergeSubagentMetaInMessages(messages, "A", {
+      status: "canceled",
+    } as chat_svc.ChatBlockSubagent);
+
+    expect(out[1]).toBe(messages[1]);
+    expect(out[0].blocks[0].subagent?.status).toBe("canceled");
+  });
+
+  it("Given every card sharing the id already has a result, When a settle (unknown) arrives, Then nothing changes", () => {
+    const messages = [msg(1, [card("canceled")]), msg(2, [card("completed")])];
+
+    expect(flipSubagentStatusInMessages(messages, "A", "unknown")).toBe(
+      messages,
+    );
+  });
+
+  it("Given an older unknown card and a newer completed one, When an explicit result arrives, Then it replaces the unknown card only", () => {
+    const messages = [
+      msg(1, [card("unknown")]),
+      msg(2, [card("completed", "第二次")]),
+    ];
+
+    const out = flipSubagentStatusInMessages(
+      messages,
+      "A",
+      "completed",
+      "第一次",
+    );
+
+    expect(out[1]).toBe(messages[1]);
+    expect(out[0].blocks[0].subagent?.status).toBe("completed");
+    expect(out[0].blocks[0].subagent?.summary).toBe("第一次");
+  });
+
+  it("Given an older running card and a newer completed one, When progress without a status arrives, Then it lands on the running card", () => {
+    const messages = [msg(1, [card("running")]), msg(2, [card("completed")])];
+
+    const out = mergeSubagentMetaInMessages(messages, "A", {
+      toolUses: 7,
+    } as chat_svc.ChatBlockSubagent);
+
+    expect(out[1]).toBe(messages[1]);
+    expect(out[0].blocks[0].subagent?.toolUses).toBe(7);
+  });
+
+  it("Given a single card, When any result arrives, Then it is applied as before (even over an existing result)", () => {
+    const messages = [msg(1, [card("completed")])];
+
+    const out = flipSubagentStatusInMessages(messages, "A", "canceled");
+
+    expect(out[0].blocks[0].subagent?.status).toBe("canceled");
+  });
+});
