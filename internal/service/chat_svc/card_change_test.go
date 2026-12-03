@@ -78,6 +78,10 @@ func expectCardTranscript(deps *peerSessionTestDeps, store *cardTranscript) *cha
 		func(context.Context, int64) (*chat_entity.Message, error) { return store.message(92), nil }).AnyTimes()
 	deps.message.EXPECT().FindAssistantBySubagentToolCallID(gomock.Any(), int64(41), "tu-1").DoAndReturn(
 		func(context.Context, int64, string) (*chat_entity.Message, error) { return store.message(92), nil }).AnyTimes()
+	deps.message.EXPECT().FindAssistantForSubagentUpdate(gomock.Any(), int64(41), "tu-1", gomock.Any()).DoAndReturn(
+		func(context.Context, int64, string, string) (*chat_entity.Message, error) {
+			return store.message(92), nil
+		}).AnyTimes()
 	return sess
 }
 
@@ -224,7 +228,7 @@ func TestPublishCardChange_GivenFlipResolvedByTaskID_ThenTheOriginalCardTakesANe
 	ctx := context.Background()
 	store := &cardTranscript{status: "running"}
 	sess := expectCardTranscript(deps, store)
-	deps.message.EXPECT().FindAssistantBySubagentToolCallID(gomock.Any(), int64(41), "tu-B").Return(nil, nil).AnyTimes()
+	deps.message.EXPECT().FindAssistantForSubagentUpdate(gomock.Any(), int64(41), "tu-B", gomock.Any()).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().FindAssistantBySubagentTaskID(gomock.Any(), int64(41), "t-1").DoAndReturn(
 		func(context.Context, int64, string) (*chat_entity.Message, error) { return store.message(92), nil }).AnyTimes()
 	_, mirrored := attachAndCatchUp(t, NewChat(NoopEmitter{}).(*chatSvc), 0)
@@ -282,4 +286,71 @@ func TestPublishCardChange_GivenIdleActivityProgress_ThenTheUpdatedCardIsPushed(
 	done := subagentDoneOf(t, frame)
 	assert.Equal(t, "tu-1", done.ToolCallID)
 	assert.Equal(t, 3, done.Info.ToolUses)
+}
+
+// Given 没有对端 attach;同一会话里两张卡共用 tu-1:更早那条消息(90)里的那张已被收尾成「结果未知」,
+// 更新那条(92)里的那张已完成
+// When 更早那张迟到的明确结果(已完成)经 flipper 落库 —— 仓储按共用规则把它落在 90 那张上
+// Then 取新号的是 90 那条消息里的那张卡,之后从旧游标往后拉的对端看得到它;92 那张不动
+func TestPublishCardChange_GivenCardsSharingTheToolCallID_ThenTheCardTheFlipLandsOnTakesANewSeq(t *testing.T) {
+	deps := setupPeerSessionTest(t)
+	ctx := context.Background()
+	var mu sync.Mutex
+	olderStatus := "unknown"
+	card := func(status string) string {
+		b, _ := json.Marshal(map[string]any{"parent_tool_call_id": "tu-1", "task_id": "t-1", "kind": "local_agent", "status": status})
+		return string(b)
+	}
+	message := func(id int64) *chat_entity.Message {
+		mu.Lock()
+		defer mu.Unlock()
+		switch id {
+		case 89:
+			return &chat_entity.Message{ID: 89, SessionID: 41, Role: "user", Seq: 1, Createtime: 1000,
+				BlocksJSON: `[{"type":"text","data":{"text":"派个子代理"}}]`}
+		case 90:
+			return &chat_entity.Message{ID: 90, SessionID: 41, Role: "assistant", Seq: 2, Createtime: 2000,
+				BlocksJSON: `[{"type":"tool_use","data":{"id":"tu-1","name":"Agent","input":{}}},` +
+					`{"type":"subagent_state","data":` + card(olderStatus) + `}]`}
+		case 92:
+			return &chat_entity.Message{ID: 92, SessionID: 41, Role: "assistant", Seq: 3, Createtime: 3000,
+				BlocksJSON: `[{"type":"tool_use","data":{"id":"tu-1","name":"Agent","input":{}}},` +
+					`{"type":"subagent_state","data":` + card("completed") + `}]`}
+		}
+		return nil
+	}
+	sess := &chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle", ConversationID: convID(41)}
+	deps.session.EXPECT().Find(gomock.Any(), int64(41)).Return(sess, nil).AnyTimes()
+	deps.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
+	deps.engine.EXPECT().Find(gomock.Any(), int64(11)).Return(nil, nil).AnyTimes()
+	deps.message.EXPECT().List(gomock.Any(), int64(41)).DoAndReturn(
+		func(context.Context, int64) ([]*chat_entity.Message, error) {
+			return []*chat_entity.Message{message(89), message(90), message(92)}, nil
+		}).AnyTimes()
+	deps.message.EXPECT().Find(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, id int64) (*chat_entity.Message, error) { return message(id), nil }).AnyTimes()
+	// 不带结果的读按共用规则落在最新那张(92);一次「已完成」的改写落在结果未知的那张(90)。
+	deps.message.EXPECT().FindAssistantBySubagentToolCallID(gomock.Any(), int64(41), "tu-1").DoAndReturn(
+		func(context.Context, int64, string) (*chat_entity.Message, error) { return message(92), nil }).AnyTimes()
+	deps.message.EXPECT().FindAssistantForSubagentUpdate(gomock.Any(), int64(41), "tu-1", "completed").DoAndReturn(
+		func(context.Context, int64, string, string) (*chat_entity.Message, error) { return message(90), nil }).AnyTimes()
+	_, mirrored := attachAndCatchUp(t, NewChat(NoopEmitter{}).(*chatSvc), 0)
+	rows := len(deps.ledger.rows)
+
+	deps.message.EXPECT().FlipSubagentStatus(gomock.Any(), int64(41), "tu-1", "", "completed", "").DoAndReturn(
+		func(context.Context, int64, string, string, string, string) (string, error) {
+			mu.Lock()
+			olderStatus = "completed"
+			mu.Unlock()
+			return "tu-1", nil
+		})
+	flipper := subagentFlipperAdapter{svc: deps.svc, sess: sess}
+	require.NoError(t, flipper.FlipSubagentStatus(ctx, "tu-1", "", "completed", ""))
+
+	assert.Len(t, deps.ledger.rows, rows+1, "the card the flip landed on takes a new seq")
+	_, page := attachAndCatchUp(t, NewChat(NoopEmitter{}).(*chatSvc), mirrored.Cursor)
+	require.Len(t, page.Notifications, 1)
+	frame, ok := page.Notifications[0].Params.(*wire.EventFrame)
+	require.True(t, ok)
+	assert.Equal(t, "completed", subagentDoneOf(t, *frame).Info.Status)
 }

@@ -59,7 +59,7 @@ func (s *chatSvc) SettleUnfinishedNativeCards(ctx context.Context, cutoff time.T
 //
 // 判断归属(这张卡此刻能不能由调用方改)是调用方的事。
 func (s *chatSvc) settleCard(ctx context.Context, sessionID int64, toolCallID string) (bool, error) {
-	before := cardHost(ctx, sessionID, toolCallID, "")
+	before := cardHost(ctx, sessionID, toolCallID, "", "")
 	card, err := transcript_repo.Message().SettleSubagentState(ctx, sessionID, toolCallID)
 	if err != nil || card == nil {
 		return false, err

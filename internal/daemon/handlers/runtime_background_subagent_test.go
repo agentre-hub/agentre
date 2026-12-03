@@ -3,6 +3,7 @@ package handlers_test
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	transcripthandlers "github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
@@ -115,25 +117,79 @@ func (c *cardTranscript) AllocateFrameSeqs(_ context.Context, _ int64, keys []tr
 }
 
 // FindSubagentCard 按落库正文找回承载这张卡的消息,交回一份**新**实体(与真仓储一样是
-// 读出来的副本,被测代码改它不会绕过 Checkpoint 直接改到这里)。
-func (c *cardTranscript) FindSubagentCard(_ context.Context, _, toolCallID string) (*transcript_entity.Message, error) {
+// 读出来的副本,被测代码改它不会绕过 Checkpoint 直接改到这里)。挑卡同真仓储:不带结果的读。
+func (c *cardTranscript) FindSubagentCard(ctx context.Context, conv, toolCallID string) (*transcript_entity.Message, error) {
+	return c.FindSubagentCardFor(ctx, conv, toolCallID, "")
+}
+
+// FindSubagentCardFor 同真仓储:几张卡共用 toolCallID 时(新消息在前)按共用规则挑出状态为
+// update 的改写落到的那张;只有一张时就是它。
+func (c *cardTranscript) FindSubagentCardFor(_ context.Context, _, toolCallID, update string) (*transcript_entity.Message, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for id, body := range c.bodies {
+	ids := make([]int64, 0, len(c.bodies))
+	for id := range c.bodies {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] > ids[j] })
+	var hosts []int64
+	var statuses []string
+	for _, id := range ids {
 		var stored []blocks.StoredBlock
-		if err := json.Unmarshal([]byte(body), &stored); err != nil {
+		if err := json.Unmarshal([]byte(c.bodies[id]), &stored); err != nil {
 			return nil, err
 		}
 		for _, sb := range stored {
 			var head struct {
 				Parent string `json:"parent_tool_call_id"`
+				Status string `json:"status"`
 			}
 			if sb.Type == "subagent_state" && json.Unmarshal(sb.Data, &head) == nil && head.Parent == toolCallID {
-				return &transcript_entity.Message{ID: id, SessionID: 5, Role: "assistant", Seq: int(id), BlocksJSON: body}, nil
+				hosts = append(hosts, id)
+				statuses = append(statuses, head.Status)
 			}
 		}
 	}
-	return nil, nil
+	i := transcripthandlers.RouteSharedCard(statuses, update)
+	if i < 0 {
+		return nil, nil
+	}
+	id := hosts[i]
+	return &transcript_entity.Message{ID: id, SessionID: 5, Role: "assistant", Seq: int(id), BlocksJSON: c.bodies[id]}, nil
+}
+
+// addMessage 落下一条新的 assistant 消息(id 接在已有的后面),交回它的 id。
+func (c *cardTranscript) addMessage(body string) int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.nextID++
+	c.bodies[c.nextID] = body
+	return c.nextID
+}
+
+// setCardStatus 把 messageID 那条消息里 toolCallID 那张卡的状态改成 status(模拟它早已被收尾)。
+func (c *cardTranscript) setCardStatus(t *testing.T, messageID int64, toolCallID, status string) {
+	t.Helper()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	msg := &transcript_entity.Message{BlocksJSON: c.bodies[messageID]}
+	bs, err := msg.GetBlocks()
+	require.NoError(t, err)
+	for i, b := range bs {
+		var card *transcriptblocks.SubagentStateBlock
+		switch v := b.(type) {
+		case *transcriptblocks.SubagentStateBlock:
+			card = v
+		case transcriptblocks.SubagentStateBlock:
+			card = &v
+		}
+		if card != nil && card.ParentToolCallID == toolCallID {
+			card.Status = status
+			bs[i] = card
+		}
+	}
+	require.NoError(t, msg.SetBlocks(bs))
+	c.bodies[messageID] = msg.BlocksJSON
 }
 
 // card 解出 messageID 那条消息此刻落库的派遣卡;没有就 nil。
@@ -320,6 +376,36 @@ func TestRuntime_GivenBackgroundAgentFromEarlierTurn_WhenAutonomousTurnCarriesIt
 	require.NotEmpty(t, frames)
 	assert.Equal(t, "completed", frames[len(frames)-1].Info.Status, "翻转必须作为持久帧推给对端,否则补齐永远拿不到它")
 	assert.Equal(t, 1, rig.durableLaunchCalls(), "那条消息里没变的帧不得重发")
+}
+
+// Given 第 N 轮派出的后台 Agent 那张卡早已被收尾成「结果未知」,之后一条更新的消息里另有一张
+// 共用同一个 tool_call_id、已经完成的卡
+// When 自主续轮带来这个任务迟到的明确结果(已完成)
+// Then 它落在「结果未知」的那张上,已完成的那张不被改写(计划 changes 30 的共用规则,与桌面端
+// 仓储同一条)
+func TestRuntime_GivenCardsSharingTheToolCallID_WhenAnExplicitResultArrives_ThenItReplacesTheUnknownCardOnly(t *testing.T) {
+	rig := runBackgroundAgentLaunchTurn(t)
+	rig.store.setCardStatus(t, rig.launchID, bgAgentToolCall, "unknown")
+	twin, err := json.Marshal(map[string]any{
+		"parent_tool_call_id": bgAgentToolCall, "task_id": "task-other", "kind": "local_agent",
+		"status": "completed", "summary": "另一张卡的报告",
+	})
+	require.NoError(t, err)
+	twinID := rig.store.addMessage(`[{"type":"tool_use","data":{"id":"` + bgAgentToolCall + `","name":"Agent","input":{}}},` +
+		`{"type":"subagent_state","data":` + string(twin) + `}]`)
+
+	rig.deliverAutonomousTurn(t, &agentruntime.CompletedBackgroundTask{
+		ToolCallID: bgAgentToolCall, TaskID: bgAgentTaskID, Status: "completed", Summary: bgAgentReport,
+	}, agentruntime.Done{})
+
+	settled := rig.store.card(t, rig.launchID, bgAgentToolCall)
+	require.NotNil(t, settled)
+	assert.Equal(t, "completed", settled.Status)
+	assert.Equal(t, bgAgentReport, settled.Summary)
+	other := rig.store.card(t, twinID, bgAgentToolCall)
+	require.NotNil(t, other)
+	assert.Equal(t, "completed", other.Status)
+	assert.Equal(t, "另一张卡的报告", other.Summary, "已完成的那张不被改写")
 }
 
 // Given 同上

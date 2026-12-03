@@ -26,14 +26,16 @@ func (s *chatSvc) publishCardChange(ctx context.Context, sessionID int64, before
 	s.peerStream().PublishMessageChange(ctx, sessionID, before)
 }
 
-// cardHost 读出 toolCallID 那张卡此刻所在的消息,作为一次改写之前的那一份(交给
-// publishCardChange)。按 tool call 找不到且 taskID 非空时按 task_id 找,与仓储按 task_id
-// 翻转 / 恢复认的是同一张卡。读不到时交回 nil 并记 warn:改写照做,只是这次改动不发给对端。
-func cardHost(ctx context.Context, sessionID int64, toolCallID, taskID string) *chat_entity.Message {
+// cardHost 读出一次状态为 update 的改写(不带结果的改写为空)会落到的、toolCallID 那张卡此刻
+// 所在的消息,作为改写之前的那一份(交给 publishCardChange)。同一会话里几张卡共用这个
+// tool_call_id 时,与仓储的改写按同一规则挑(handlers.RouteSharedCard),发出去的才是改了的那张。
+// 按 tool call 找不到且 taskID 非空时按 task_id 找,与仓储按 task_id 翻转 / 恢复认的是同一张卡。
+// 读不到时交回 nil 并记 warn:改写照做,只是这次改动不发给对端。
+func cardHost(ctx context.Context, sessionID int64, toolCallID, taskID, update string) *chat_entity.Message {
 	var msg *chat_entity.Message
 	var err error
 	if toolCallID != "" {
-		msg, err = transcript_repo.Message().FindAssistantBySubagentToolCallID(ctx, sessionID, toolCallID)
+		msg, err = transcript_repo.Message().FindAssistantForSubagentUpdate(ctx, sessionID, toolCallID, update)
 	}
 	if err == nil && msg == nil && taskID != "" {
 		msg, err = transcript_repo.Message().FindAssistantBySubagentTaskID(ctx, sessionID, taskID)
@@ -50,7 +52,7 @@ func cardHost(ctx context.Context, sessionID int64, toolCallID, taskID string) *
 // flipCard 把 toolCallID 那张卡翻成 status(summary 非空时一并写入),并把改动发给对端。
 // 交回实际翻转的那张卡的 tool_call_id,口径同 MessageRepo.FlipSubagentStatus。
 func (s *chatSvc) flipCard(ctx context.Context, sessionID int64, toolCallID, taskID, status, summary string) (string, error) {
-	before := cardHost(ctx, sessionID, toolCallID, taskID)
+	before := cardHost(ctx, sessionID, toolCallID, taskID, status)
 	flipped, err := transcript_repo.Message().FlipSubagentStatus(ctx, sessionID, toolCallID, taskID, status, summary)
 	if err != nil || flipped == "" {
 		return flipped, err
@@ -62,7 +64,7 @@ func (s *chatSvc) flipCard(ctx context.Context, sessionID int64, toolCallID, tas
 // resumeCard 按 task_id 把更早那张卡推回 status,并把改动发给对端。交回那张卡的 tool_call_id,
 // 口径同 MessageRepo.ResumeSubagentByTaskID。
 func (s *chatSvc) resumeCard(ctx context.Context, sessionID int64, taskID, status string) (string, error) {
-	before := cardHost(ctx, sessionID, "", taskID)
+	before := cardHost(ctx, sessionID, "", taskID, status)
 	owner, err := transcript_repo.Message().ResumeSubagentByTaskID(ctx, sessionID, taskID, status)
 	if err != nil || owner == "" {
 		return owner, err

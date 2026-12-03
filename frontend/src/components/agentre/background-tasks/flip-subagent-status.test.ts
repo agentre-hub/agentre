@@ -299,7 +299,7 @@ describe("agrctl 卡:已落库的 shell 块经会话级事件升级并收尾", (
 
 // 会话级事件只带 toolUseId,不带块的归属。同一会话里几张卡共用一个 toolUseId 时(常见的是
 // 一张已完成、一张仍在运行中),事件落到能合法接住它的那张 —— 与库里那一侧(Go 的
-// routeCardUpdate)同一规则:优先最新的还没有结果的卡;收尾一类的结果不改写已有结果的卡;
+// handlers.RouteSharedCard)同一规则:优先最新的还没有结果的卡;收尾一类的结果不改写已有结果的卡;
 // 明确的结果(已完成、失败)仍可替换「已停止」「结果未知」。只有一张卡时照旧。
 describe("several cards share one toolUseId", () => {
   const card = (status: string, summary?: string) =>

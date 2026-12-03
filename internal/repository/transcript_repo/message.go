@@ -150,6 +150,10 @@ type MessageRepo interface {
 	// tool_call_id==toolCallID 的块,返回它的宿主消息(后台 subagent 的发起卡所在消息)。
 	// toolCallID 空 / 无命中 / 该会话没有这类块时返回 (nil, nil)。仅读取定位,不改写。
 	FindAssistantBySubagentToolCallID(ctx context.Context, sessionID int64, toolCallID string) (*transcript_entity.Message, error)
+	// FindAssistantForSubagentUpdate 同 FindAssistantBySubagentToolCallID,但交回的是一次状态为 update
+	// 的改写会落到的那张卡所在的消息:同一会话里几张卡共用这个 tool_call_id 时,按共用规则
+	// (handlers.RouteSharedCard)挑。没有一张能接住它时 (nil, nil)。
+	FindAssistantForSubagentUpdate(ctx context.Context, sessionID int64, toolCallID, update string) (*transcript_entity.Message, error)
 	// FindAssistantBySubagentTaskID 按 CLI task_id 找回承载它的 subagent_state 块所在的消息
 	// (连同全部正文),认的是按 task_id 翻转 / 恢复会改写的那同一张卡(新消息在前的第一张)。
 	// 调用方在改写之前读出它,改写之后才比得出哪些帧变了。taskID 空 / 无命中时 (nil, nil)。
@@ -521,8 +525,12 @@ func SubagentStateFromBlockData(data []byte) (string, string, error) {
 // 改写后的正文写回**那一个块行**,不再读出并重写宿主消息的全部块。rewrite 返回
 // (重写后的正文, 是否改写过, error)。命中不到目标块时静默返回 (false, nil):任务可能已
 // evict / 非本会话。
+//
+// update 是这次改写写下的状态(不带结果的改写为空):同一会话里几张卡共用这个 tool_call_id 时,
+// 按它挑出能合法接住的那张(findRoutedSubagentStateBlock)。卡在、但没有一张能接住时 (true, nil),
+// 什么都不写。
 func (r *messageRepo) rewriteSubagentBlock(
-	ctx context.Context, sessionID int64, toolCallID string,
+	ctx context.Context, sessionID int64, toolCallID, update string,
 	rewrite func(data []byte) ([]byte, bool, error),
 ) (bool, error) {
 	// serialize read-modify-write per session to avoid lost-update races between
@@ -531,9 +539,9 @@ func (r *messageRepo) rewriteSubagentBlock(
 	mu.Lock()
 	defer mu.Unlock()
 
-	row, err := findSubagentStateBlock(ctx, sessionID, toolCallID)
+	row, located, err := findRoutedSubagentStateBlock(ctx, sessionID, toolCallID, update)
 	if err != nil || row == nil {
-		return false, err
+		return located && err == nil, err
 	}
 	return true, rewriteBlockRow(ctx, row, rewrite)
 }
@@ -583,7 +591,7 @@ func (r *messageRepo) FlipSubagentStatus(
 	flip := func(data []byte) ([]byte, bool, error) {
 		return FlipSubagentInBlockData(data, status, summary)
 	}
-	hit, err := r.rewriteSubagentBlock(ctx, sessionID, toolCallID, flip)
+	hit, err := r.rewriteSubagentBlock(ctx, sessionID, toolCallID, status, flip)
 	if err != nil {
 		return "", err
 	}
@@ -707,7 +715,7 @@ func (r *messageRepo) PatchSubagentProgress(ctx context.Context, sessionID int64
 	if toolCallID == "" || p.IsZero() {
 		return nil
 	}
-	_, err := r.rewriteSubagentBlock(ctx, sessionID, toolCallID, func(data []byte) ([]byte, bool, error) {
+	_, err := r.rewriteSubagentBlock(ctx, sessionID, toolCallID, "", func(data []byte) ([]byte, bool, error) {
 		return PatchSubagentProgressInBlockData(data, p)
 	})
 	return err
@@ -719,7 +727,7 @@ func (r *messageRepo) PatchSubagentState(
 	if toolCallID == "" || mutate == nil {
 		return false, nil
 	}
-	return r.rewriteSubagentBlock(ctx, sessionID, toolCallID, mutateSubagentState(mutate))
+	return r.rewriteSubagentBlock(ctx, sessionID, toolCallID, "", mutateSubagentState(mutate))
 }
 
 func (r *messageRepo) PatchSubagentStateIn(
@@ -938,6 +946,17 @@ func (r *messageRepo) AppendSubagentChildren(ctx context.Context, sessionID int6
 
 func (r *messageRepo) FindAssistantBySubagentToolCallID(ctx context.Context, sessionID int64, toolCallID string) (*transcript_entity.Message, error) {
 	row, err := findSubagentStateBlock(ctx, sessionID, toolCallID)
+	if err != nil || row == nil {
+		return nil, err
+	}
+	return r.Find(ctx, row.MessageID)
+}
+
+func (r *messageRepo) FindAssistantForSubagentUpdate(ctx context.Context, sessionID int64, toolCallID, update string) (*transcript_entity.Message, error) {
+	if toolCallID == "" {
+		return nil, nil
+	}
+	row, _, err := findRoutedSubagentStateBlock(ctx, sessionID, toolCallID, update)
 	if err != nil || row == nil {
 		return nil, err
 	}

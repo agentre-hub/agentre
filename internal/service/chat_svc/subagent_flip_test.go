@@ -54,7 +54,7 @@ func TestSubagentFlipperAdapter_PersistsAndMirrors(t *testing.T) {
 
 		Convey("When 它的完成帧在别人的轮里到达,经 flipper 落地", func() {
 			// 卡所在的消息在这里不关心:读不到就不发给对端,落库照做。
-			msgRepo.EXPECT().FindAssistantBySubagentToolCallID(gomock.Any(), int64(42), "toolu-earlier-msg").Return(nil, nil)
+			msgRepo.EXPECT().FindAssistantForSubagentUpdate(gomock.Any(), int64(42), "toolu-earlier-msg", gomock.Any()).Return(nil, nil)
 			msgRepo.EXPECT().
 				FlipSubagentStatus(gomock.Any(), int64(42), "toolu-earlier-msg", "", "completed", "报告全文").
 				Return("toolu-earlier-msg", nil)
@@ -97,7 +97,7 @@ func TestSubagentFlipperAdapter_ResolvedByTaskID_MirrorsTheOriginalCard(t *testi
 
 		Convey("When 恢复段 toolu-B 的完成帧经 flipper 落地,仓储按 task_id 认出原卡", func() {
 			// 卡所在的消息在这里不关心:读不到就不发给对端,落库照做。
-			msgRepo.EXPECT().FindAssistantBySubagentToolCallID(gomock.Any(), int64(42), "toolu-B").Return(nil, nil)
+			msgRepo.EXPECT().FindAssistantForSubagentUpdate(gomock.Any(), int64(42), "toolu-B", gomock.Any()).Return(nil, nil)
 			msgRepo.EXPECT().FindAssistantBySubagentTaskID(gomock.Any(), int64(42), "T").Return(nil, nil)
 			msgRepo.EXPECT().
 				FlipSubagentStatus(gomock.Any(), int64(42), "toolu-B", "T", "completed", "报告").
@@ -133,7 +133,7 @@ func TestSubagentFlipperAdapter_PersistFailedNoMirror(t *testing.T) {
 		svc.addBgRunning(42, "toolu-earlier-msg")
 
 		// 卡所在的消息在这里不关心:读不到就不发给对端,落库照做。
-		msgRepo.EXPECT().FindAssistantBySubagentToolCallID(gomock.Any(), int64(42), "toolu-earlier-msg").Return(nil, nil)
+		msgRepo.EXPECT().FindAssistantForSubagentUpdate(gomock.Any(), int64(42), "toolu-earlier-msg", gomock.Any()).Return(nil, nil)
 		msgRepo.EXPECT().
 			FlipSubagentStatus(gomock.Any(), int64(42), "toolu-earlier-msg", "", "failed", "").
 			Return("", errors.New("db is locked"))
@@ -208,7 +208,7 @@ func TestSubagentFlipperAdapter_Resume_PersistsAndMirrors(t *testing.T) {
 
 			Convey("And 恢复的那一段完成后,原卡再次退出 bgRunning", func() {
 				// 卡所在的消息在这里不关心:读不到就不发给对端,落库照做。
-				msgRepo.EXPECT().FindAssistantBySubagentToolCallID(gomock.Any(), int64(42), "toolu-B").Return(nil, nil)
+				msgRepo.EXPECT().FindAssistantForSubagentUpdate(gomock.Any(), int64(42), "toolu-B", gomock.Any()).Return(nil, nil)
 				msgRepo.EXPECT().FindAssistantBySubagentTaskID(gomock.Any(), int64(42), "T").Return(nil, nil)
 				msgRepo.EXPECT().
 					FlipSubagentStatus(gomock.Any(), int64(42), "toolu-B", "T", "completed", "报告").

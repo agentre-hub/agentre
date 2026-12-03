@@ -93,8 +93,9 @@ func TestMessageRepo_SettleSubagentState(t *testing.T) {
 
 	t.Run("Given a card that already has a result, When settled, Then nothing is written", func(t *testing.T) {
 		ctx, _, mock := testutils.Database(t)
-		expectSubagentBlockLookup(mock, 3, "tu1", subagentBlockRows(42, "tu1",
-			`{"parent_tool_call_id":"tu1","kind":"local_bash","status":"completed"}`))
+		const card = `{"parent_tool_call_id":"tu1","kind":"local_bash","status":"completed"}`
+		expectSubagentBlockLookup(mock, 3, "tu1", subagentBlockRows(42, "tu1", card))
+		expectSharedCardLookup(mock, 3, "tu1", subagentBlockRows(42, "tu1", card))
 
 		got, err := transcript_repo.NewMessage().SettleSubagentState(ctx, 3, "tu1")
 		require.NoError(t, err)

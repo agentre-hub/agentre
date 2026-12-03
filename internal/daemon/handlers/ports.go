@@ -123,6 +123,10 @@ type SubagentCardPort interface {
 	// 对话不在本机 / toolCallID 为空 / 找不到时交回 (nil, nil):任务可能不属于这条会话,
 	// 或卡从没建过(前台 Bash 不建卡)。
 	FindSubagentCard(ctx context.Context, conversationID, toolCallID string) (*transcript_entity.Message, error)
+	// FindSubagentCardFor 同 FindSubagentCard,但交回的是一次状态为 update 的改写会落到的那张卡
+	// 所在的消息:同一条对话里几张卡共用这个 tool_call_id 时按共用规则挑
+	// (transcripthandlers.RouteSharedCard,与桌面端仓储同一条)。没有一张能接住它时 (nil, nil)。
+	FindSubagentCardFor(ctx context.Context, conversationID, toolCallID, update string) (*transcript_entity.Message, error)
 }
 
 // SubagentCardSettlePort 把一张已收口消息里、没有结果的派遣卡按共用规则收尾

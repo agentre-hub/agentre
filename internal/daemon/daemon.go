@@ -2443,6 +2443,22 @@ func (t transcriptStore) FindSubagentCard(
 	return transcript_repo.Message().FindAssistantBySubagentToolCallID(ctx, sessionID, toolCallID)
 }
 
+// FindSubagentCardFor 同 FindSubagentCard,交回状态为 update 的一次改写会落到的那张卡所在的消息
+// (同一条对话里几张卡共用 toolCallID 时按共用规则挑)。
+func (t transcriptStore) FindSubagentCardFor(
+	ctx context.Context, conversationID, toolCallID, update string,
+) (*transcript_entity.Message, error) {
+	if toolCallID == "" {
+		return nil, nil
+	}
+	ctx = dbpkg.WithContextDB(ctx, t.db)
+	sessionID, err := session_repo.Session().LocalID(ctx, conversationID)
+	if err != nil || sessionID == 0 {
+		return nil, err
+	}
+	return transcript_repo.Message().FindAssistantForSubagentUpdate(ctx, sessionID, toolCallID, update)
+}
+
 // FindSubagentCardByTaskID 按 CLI task_id 认出这条对话里那张派遣卡的 tool_call_id(点停止而
 // agent 已不在时,停止请求只带 task_id)。对话不在本机 / 找不到时 ("", nil)。
 func (t transcriptStore) FindSubagentCardByTaskID(ctx context.Context, conversationID, taskID string) (string, error) {

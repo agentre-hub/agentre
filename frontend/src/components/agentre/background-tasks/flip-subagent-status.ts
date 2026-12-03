@@ -87,8 +87,8 @@ export function mergeSubagentMetaInMessages(
 // 明确的结果(已完成、失败)只替换「已停止」「结果未知」,收尾一类的结果不改写已有结果的卡
 // (规格 2026-12-01「之后又收到消息」)。
 //
-// 与库里那一侧 internal/service/chat_svc/remote_native_card.go 的 routeCardUpdate 同一规则:
-// 界面与库改的是同一张。
+// 与库里那一侧 internal/pkg/transcript/handlers/subagent_settle.go 的 RouteSharedCard 同一规则
+// (仓储按 tool_call_id 的读写与 agentred 发来的卡片改动都按它挑):界面与库改的是同一张。
 function pickSharedCard(statuses: string[], update: string): number {
   if (statuses.length <= 1) return statuses.length - 1;
   const inFlight = (s: string) => s === "running" || s === "waiting";

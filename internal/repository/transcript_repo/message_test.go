@@ -1327,3 +1327,137 @@ func TestMessageRepo_ListOpenAgrctlCards_SkipsABlockThatCannotBeDecoded(t *testi
 	require.NoError(t, err)
 	assert.Equal(t, []transcript_repo.OpenAgrctlCard{{SessionID: 10, ToolCallID: "tu-open"}}, got)
 }
+
+// expectSharedCardLookup 是「最新那张卡已有结果」之后的第二次定位:列出本会话里共用这个
+// tool_call_id 的全部卡,新卡在前(消息 id、块序号倒序)。
+func expectSharedCardLookup(mock sqlmock.Sqlmock, sessionID int64, toolCallID string, rows *sqlmock.Rows) {
+	const query = "SELECT .* FROM `chat_message_blocks` JOIN `chat_messages`.*`chat_message_blocks`.`tool_call_id` <> '' ORDER BY `chat_message_blocks`.`message_id` DESC,`chat_message_blocks`.`idx` DESC$"
+	mock.ExpectQuery(query).
+		WithArgs(sessionID, "subagent_state", toolCallID).
+		WillReturnRows(rows)
+}
+
+// sharedCard 是共用 dup 这个 tool_call_id 的一张卡:它所在的消息与正文。
+type sharedCard struct {
+	messageID int64
+	data      string
+}
+
+// sharedCardRows 是共用 dup 这个 tool_call_id 的几张卡(新卡在前)。
+func sharedCardRows(cards ...sharedCard) *sqlmock.Rows {
+	rows := emptyBlockRows()
+	for _, c := range cards {
+		rows.AddRow(c.messageID, 0, "subagent_state", "dup", transcript_entity.BlockCodecRaw, []byte(c.data))
+	}
+	return rows
+}
+
+// 同一会话里几张卡共用一个 tool_call_id 时(常见的是新的那张已完成、旧的那张仍在运行),按
+// tool_call_id 的读写落到能合法接住这次改动的那张(规格 2026-12-01「之后又收到消息」与硬约束
+// 「已有结果的任务不被改写」;计划 changes 30):优先最新的还没有结果的卡;收尾一类的结果不改写
+// 已有结果的卡;明确的结果(已完成、失败)仍可替换「已停止」「结果未知」。只有一张卡时照旧。
+func TestMessageRepo_SharedToolCallID_RoutesToTheCardThatCanTakeTheUpdate(t *testing.T) {
+	const (
+		newerCompleted = `{"parent_tool_call_id":"dup","task_id":"A","kind":"local_agent","status":"completed","summary":"A done"}`
+		olderRunning   = `{"parent_tool_call_id":"dup","task_id":"B","kind":"local_agent","status":"running"}`
+		olderUnknown   = `{"parent_tool_call_id":"dup","task_id":"B","kind":"local_bash","status":"unknown"}`
+		olderCompleted = `{"parent_tool_call_id":"dup","task_id":"B","kind":"local_agent","status":"completed"}`
+	)
+
+	t.Run("Given a newer completed card and an older running one, When a completion is flipped, Then the older card takes it and the completed one is not rewritten", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		expectSubagentBlockLookup(mock, 3, "dup", subagentBlockRows(42, "dup", newerCompleted))
+		expectSharedCardLookup(mock, 3, "dup", sharedCardRows(sharedCard{42, newerCompleted}, sharedCard{40, olderRunning}))
+		expectBlockRewrite(mock, transcript_entity.BlockCodecRaw, blockDataContains{substrings: []string{
+			`"task_id":"B"`, `"status":"completed"`, `"summary":"B done"`,
+		}}, 40)
+
+		got, err := transcript_repo.NewMessage().FlipSubagentStatus(ctx, 3, "dup", "", "completed", "B done")
+		require.NoError(t, err)
+		assert.Equal(t, "dup", got)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given every card sharing the id has a result, When a settle-shaped status is flipped, Then nothing is written and no task_id fallback runs", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		expectSubagentBlockLookup(mock, 3, "dup", subagentBlockRows(42, "dup", newerCompleted))
+		expectSharedCardLookup(mock, 3, "dup", sharedCardRows(sharedCard{42, newerCompleted}, sharedCard{40, olderCompleted}))
+
+		got, err := transcript_repo.NewMessage().FlipSubagentStatus(ctx, 3, "dup", "A", "canceled", "")
+		require.NoError(t, err)
+		assert.Equal(t, "dup", got, "located; nothing could take it")
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given a newer completed card and an older unknown one, When an explicit completion is flipped, Then it replaces the unknown card", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		expectSubagentBlockLookup(mock, 3, "dup", subagentBlockRows(42, "dup", newerCompleted))
+		expectSharedCardLookup(mock, 3, "dup", sharedCardRows(sharedCard{42, newerCompleted}, sharedCard{40, olderUnknown}))
+		expectBlockRewrite(mock, transcript_entity.BlockCodecRaw, blockDataContains{substrings: []string{
+			`"task_id":"B"`, `"status":"completed"`,
+		}}, 40)
+
+		_, err := transcript_repo.NewMessage().FlipSubagentStatus(ctx, 3, "dup", "", "completed", "")
+		require.NoError(t, err)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given a newer completed card and an older running one, When the card state is read (stop), Then the running card's task and status come back", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		expectSubagentBlockLookup(mock, 3, "dup", subagentBlockRows(42, "dup", newerCompleted))
+		expectSharedCardLookup(mock, 3, "dup", sharedCardRows(sharedCard{42, newerCompleted}, sharedCard{40, olderRunning}))
+
+		taskID, status, found, err := transcript_repo.NewMessage().FindSubagentState(ctx, 3, "dup")
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, "B", taskID)
+		assert.Equal(t, "running", status)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given a newer completed card and an older running one, When settled (stop with the agent gone), Then the running card is settled", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		expectSubagentBlockLookup(mock, 3, "dup", subagentBlockRows(42, "dup", newerCompleted))
+		expectSharedCardLookup(mock, 3, "dup", sharedCardRows(sharedCard{42, newerCompleted}, sharedCard{40, olderRunning}))
+		expectBlockRewrite(mock, transcript_entity.BlockCodecRaw, blockDataContains{substrings: []string{
+			`"task_id":"B"`, `"status":"canceled"`,
+		}}, 40)
+
+		got, err := transcript_repo.NewMessage().SettleSubagentState(ctx, 3, "dup")
+		require.NoError(t, err)
+		require.NotNil(t, got)
+		assert.Equal(t, "canceled", got.Status)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given a newer completed card and an older unknown one, When the host of an explicit completion is read, Then it is the unknown card's message", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		expectSubagentBlockLookup(mock, 3, "dup", subagentBlockRows(42, "dup", newerCompleted))
+		expectSharedCardLookup(mock, 3, "dup", sharedCardRows(sharedCard{42, newerCompleted}, sharedCard{40, olderUnknown}))
+		mock.ExpectQuery("SELECT \\* FROM `chat_messages` WHERE id = \\? ORDER BY `chat_messages`.`id` LIMIT \\?").
+			WithArgs(int64(40), 1).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "session_id", "role", "seq"}).AddRow(40, 3, "assistant", 2))
+		mock.ExpectQuery("SELECT \\* FROM `chat_message_blocks` WHERE message_id IN \\(\\?\\)").
+			WithArgs(int64(40)).
+			WillReturnRows(emptyBlockRows())
+
+		got, err := transcript_repo.NewMessage().FindAssistantForSubagentUpdate(ctx, 3, "dup", "completed")
+		require.NoError(t, err)
+		require.NotNil(t, got)
+		assert.Equal(t, int64(40), got.ID)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given only one card with the id and it has a result, When read, Then it is that card as before", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		expectSubagentBlockLookup(mock, 3, "dup", subagentBlockRows(42, "dup", newerCompleted))
+		expectSharedCardLookup(mock, 3, "dup", sharedCardRows(sharedCard{42, newerCompleted}))
+
+		taskID, status, found, err := transcript_repo.NewMessage().FindSubagentState(ctx, 3, "dup")
+		require.NoError(t, err)
+		assert.True(t, found)
+		assert.Equal(t, "A", taskID)
+		assert.Equal(t, "completed", status)
+		assert.NoError(t, mock.ExpectationsWereMet())
+	})
+}

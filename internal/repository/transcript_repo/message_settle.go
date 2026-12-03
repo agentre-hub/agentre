@@ -123,7 +123,7 @@ func (r *messageRepo) SettleSubagentState(ctx context.Context, sessionID int64, 
 		return nil, nil
 	}
 	var settled *blocks.SubagentStateBlock
-	_, err := r.rewriteSubagentBlock(ctx, sessionID, toolCallID, settleInto(&settled))
+	_, err := r.rewriteSubagentBlock(ctx, sessionID, toolCallID, "", settleInto(&settled))
 	if err != nil {
 		return nil, err
 	}

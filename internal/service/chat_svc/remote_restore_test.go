@@ -221,6 +221,10 @@ func registerEarlierCardMessage(t *testing.T, card transcriptblocks.SubagentStat
 			}
 			return &transcript_entity.Message{ID: earlierMessageID, SessionID: earlierSessionID, Role: "assistant", BlocksJSON: string(body)}, nil
 		}).AnyTimes()
+	repo.EXPECT().FindAssistantForSubagentUpdate(gomock.Any(), earlierSessionID, gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, sessionID int64, toolCallID, _ string) (*transcript_entity.Message, error) {
+			return repo.FindAssistantBySubagentToolCallID(ctx, sessionID, toolCallID)
+		}).AnyTimes()
 	repo.EXPECT().PatchSubagentState(gomock.Any(), earlierSessionID, gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, _ int64, toolCallID string, mutate func(*transcriptblocks.SubagentStateBlock) bool) (bool, error) {
 			store.mu.Lock()
@@ -728,6 +732,10 @@ func registerCardMessages(t *testing.T, msgs ...*sessionCardMessage) *sessionCar
 				}
 			}
 			return nil, nil
+		}).AnyTimes()
+	repo.EXPECT().FindAssistantForSubagentUpdate(gomock.Any(), earlierSessionID, gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, sessionID int64, toolCallID, _ string) (*transcript_entity.Message, error) {
+			return repo.FindAssistantBySubagentToolCallID(ctx, sessionID, toolCallID)
 		}).AnyTimes()
 	repo.EXPECT().PatchSubagentState(gomock.Any(), earlierSessionID, gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, _ int64, toolCallID string, mutate func(*transcriptblocks.SubagentStateBlock) bool) (bool, error) {

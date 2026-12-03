@@ -102,3 +102,32 @@ func TestSettleUnfinishedSubagent(t *testing.T) {
 		})
 	})
 }
+
+// 同一会话里几张卡共用一个 tool_call_id 时一次改写落到哪张(计划 changes 30):优先最新的还没有
+// 结果的卡;收尾一类的结果不改写已有结果的卡;明确的结果仍可替换「已停止」「结果未知」;只有一张
+// 卡时总是它。
+func TestRouteSharedCard(t *testing.T) {
+	Convey("Given several cards sharing one tool_call_id (newest first)", t, func() {
+		Convey("When one of them is unfinished, Then any update goes to the newest unfinished one", func() {
+			for _, update := range []string{"", "running", "completed", "failed", "canceled", "unknown"} {
+				So(RouteSharedCard([]string{"completed", "running", "waiting"}, update), ShouldEqual, 1)
+			}
+		})
+		Convey("When all have results, Then an update without a result goes to the newest", func() {
+			So(RouteSharedCard([]string{"completed", "canceled"}, ""), ShouldEqual, 0)
+			So(RouteSharedCard([]string{"completed", "canceled"}, "running"), ShouldEqual, 0)
+		})
+		Convey("When all have results, Then an explicit result replaces only the newest canceled or unknown card", func() {
+			So(RouteSharedCard([]string{"completed", "unknown", "canceled"}, "completed"), ShouldEqual, 1)
+			So(RouteSharedCard([]string{"failed", "completed"}, "failed"), ShouldEqual, -1)
+		})
+		Convey("When all have results, Then a settle-shaped result rewrites none of them", func() {
+			So(RouteSharedCard([]string{"completed", "unknown"}, "canceled"), ShouldEqual, -1)
+			So(RouteSharedCard([]string{"completed", "canceled"}, "unknown"), ShouldEqual, -1)
+		})
+	})
+	Convey("Given a single card, Then it always takes the update", t, func() {
+		So(RouteSharedCard([]string{"completed"}, "canceled"), ShouldEqual, 0)
+		So(RouteSharedCard(nil, "canceled"), ShouldEqual, -1)
+	})
+}

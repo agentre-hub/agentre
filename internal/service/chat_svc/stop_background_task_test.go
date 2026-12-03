@@ -89,7 +89,7 @@ func TestStopBackgroundTask_NoOverlayButRuntimeKnowsTask(t *testing.T) {
 		expectStopBgBackend(m, 42)
 		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("", "", false, nil)
 		// 卡所在的消息在这里不关心:读不到就不发给对端,停止本身照做。
-		m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(nil, nil)
+		m.message.EXPECT().FindAssistantForSubagentUpdate(m.ctx, int64(42), "tu1", gomock.Any()).Return(nil, nil)
 		m.message.EXPECT().FlipSubagentStatus(m.ctx, int64(42), "tu1", "", "canceled", "").Return("tu1", nil)
 
 		resp, err := m.svc.StopBackgroundTask(m.ctx, &chat_svc.StopBackgroundTaskRequest{SessionID: 42, ToolCallID: "tu1"})
@@ -138,7 +138,7 @@ func TestStopBackgroundTask_RuntimeTaskIDWinsOverOverlay(t *testing.T) {
 		expectStopBgBackend(m, 42)
 		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("b0stale", "running", true, nil)
 		// 卡所在的消息在这里不关心:读不到就不发给对端,停止本身照做。
-		m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(nil, nil)
+		m.message.EXPECT().FindAssistantForSubagentUpdate(m.ctx, int64(42), "tu1", gomock.Any()).Return(nil, nil)
 		m.message.EXPECT().FlipSubagentStatus(m.ctx, int64(42), "tu1", "", "canceled", "").Return("tu1", nil)
 
 		resp, err := m.svc.StopBackgroundTask(m.ctx, &chat_svc.StopBackgroundTaskRequest{SessionID: 42, ToolCallID: "tu1"})
@@ -162,7 +162,7 @@ func TestStopBackgroundTask_RunnerWithoutResolverFallsBackToOverlay(t *testing.T
 		expectStopBgBackend(m, 42)
 		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("b0n82mqaj", "running", true, nil)
 		// 卡所在的消息在这里不关心:读不到就不发给对端,停止本身照做。
-		m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(nil, nil)
+		m.message.EXPECT().FindAssistantForSubagentUpdate(m.ctx, int64(42), "tu1", gomock.Any()).Return(nil, nil)
 		m.message.EXPECT().FlipSubagentStatus(m.ctx, int64(42), "tu1", "", "canceled", "").Return("tu1", nil)
 
 		resp, err := m.svc.StopBackgroundTask(m.ctx, &chat_svc.StopBackgroundTaskRequest{SessionID: 42, ToolCallID: "tu1"})
@@ -188,7 +188,7 @@ func TestStopBackgroundTask_EvictedSubprocessStaysIdempotent(t *testing.T) {
 
 		expectStopBgBackend(m, 42)
 		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("b0n82mqaj", "running", true, nil)
-		m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(nil, nil)
+		m.message.EXPECT().FindAssistantForSubagentUpdate(m.ctx, int64(42), "tu1", gomock.Any()).Return(nil, nil)
 		m.message.EXPECT().SettleSubagentState(m.ctx, int64(42), "tu1").Return(nil, nil)
 
 		resp, err := m.svc.StopBackgroundTask(m.ctx, &chat_svc.StopBackgroundTaskRequest{SessionID: 42, ToolCallID: "tu1"})
@@ -243,7 +243,7 @@ func TestStopBackgroundTask_GivenNoViewer_ThenTheCanceledCardTakesANewDurableSeq
 
 		expectStopBgBackend(m, 42)
 		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("b0n82mqaj", "running", true, nil)
-		m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(stoppedCardMessage("running"), nil)
+		m.message.EXPECT().FindAssistantForSubagentUpdate(m.ctx, int64(42), "tu1", gomock.Any()).Return(stoppedCardMessage("running"), nil)
 		m.message.EXPECT().FlipSubagentStatus(m.ctx, int64(42), "tu1", "", "canceled", "").Return("tu1", nil)
 		m.message.EXPECT().Find(m.ctx, int64(92)).Return(stoppedCardMessage("canceled"), nil)
 		// 这条消息之前发布过(台账里有它的号)。
@@ -278,7 +278,7 @@ func TestStopBackgroundTask_GivenAgentGone(t *testing.T) {
 			runner := stopGoneAgentRunner(t, agentruntime.ErrNoActiveTurn)
 			expectStopBgBackend(m, 42)
 			m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("b0n82mqaj", status, true, nil)
-			m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(nil, nil)
+			m.message.EXPECT().FindAssistantForSubagentUpdate(m.ctx, int64(42), "tu1", gomock.Any()).Return(nil, nil)
 			m.message.EXPECT().SettleSubagentState(m.ctx, int64(42), "tu1").
 				Return(&blocks.SubagentStateBlock{ParentToolCallID: "tu1", Status: "unknown"}, nil)
 
@@ -296,7 +296,7 @@ func TestStopBackgroundTask_GivenAgentGone(t *testing.T) {
 		runner := stopGoneAgentRunner(t, agentruntime.ErrNoActiveTurn)
 		expectStopBgBackend(m, 42)
 		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("", "running", true, nil)
-		m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(nil, nil)
+		m.message.EXPECT().FindAssistantForSubagentUpdate(m.ctx, int64(42), "tu1", gomock.Any()).Return(nil, nil)
 		m.message.EXPECT().SettleSubagentState(m.ctx, int64(42), "tu1").
 			Return(&blocks.SubagentStateBlock{ParentToolCallID: "tu1", Status: "canceled"}, nil)
 
@@ -313,7 +313,7 @@ func TestStopBackgroundTask_GivenAgentGone(t *testing.T) {
 		stopGoneAgentRunner(t, agentruntime.ErrNoActiveTurn)
 		expectStopBgBackend(m, 42)
 		m.message.EXPECT().FindSubagentState(m.ctx, int64(42), "tu1").Return("b0n82mqaj", "running", true, nil)
-		m.message.EXPECT().FindAssistantBySubagentToolCallID(m.ctx, int64(42), "tu1").Return(nil, nil)
+		m.message.EXPECT().FindAssistantForSubagentUpdate(m.ctx, int64(42), "tu1", gomock.Any()).Return(nil, nil)
 		m.message.EXPECT().SettleSubagentState(m.ctx, int64(42), "tu1").Return(nil, errors.New("database is locked"))
 
 		resp, err := m.svc.StopBackgroundTask(m.ctx, req)

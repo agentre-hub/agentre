@@ -607,7 +607,7 @@ func (c *finishedCards) FlipSubagentStatus(ctx context.Context, toolCallID, _, s
 	if status == "" {
 		return nil
 	}
-	_, err := c.Patch(ctx, toolCallID, func(card *transcriptblocks.SubagentStateBlock) bool {
+	_, err := c.patchFor(ctx, toolCallID, status, func(card *transcriptblocks.SubagentStateBlock) bool {
 		if card.Origin == agentruntime.SubagentOriginAgrctl {
 			return transcripthandlers.FlipAgrctlCard(card, status, summary)
 		}
@@ -638,7 +638,15 @@ func (c *finishedCards) ResumeSubagentByTaskID(context.Context, string, string) 
 func (c *finishedCards) Patch(
 	ctx context.Context, toolCallID string, mutate func(card *transcriptblocks.SubagentStateBlock) bool,
 ) (bool, error) {
-	return c.rewrite(ctx, toolCallID, func(stored []blocks.StoredBlock, index int, card *transcriptblocks.SubagentStateBlock) ([]blocks.StoredBlock, bool, error) {
+	return c.patchFor(ctx, toolCallID, "", mutate)
+}
+
+// patchFor 同 Patch,update 是这次改写写下的状态(不带结果的改写为空):同一条对话里几张卡共用
+// toolCallID 时,改的是按共用规则能接住它的那张(SubagentCardPort.FindSubagentCardFor)。
+func (c *finishedCards) patchFor(
+	ctx context.Context, toolCallID, update string, mutate func(card *transcriptblocks.SubagentStateBlock) bool,
+) (bool, error) {
+	return c.rewriteFor(ctx, toolCallID, update, func(stored []blocks.StoredBlock, index int, card *transcriptblocks.SubagentStateBlock) ([]blocks.StoredBlock, bool, error) {
 		if !mutate(card) {
 			return stored, false, nil
 		}
@@ -817,6 +825,23 @@ func (c *finishedCards) rewrite(
 	ctx context.Context, toolCallID string,
 	edit func(stored []blocks.StoredBlock, index int, card *transcriptblocks.SubagentStateBlock) ([]blocks.StoredBlock, bool, error),
 ) (bool, error) {
+	return c.rewriteFor(ctx, toolCallID, "", edit)
+}
+
+// findCard 找回状态为 update 的改写会落到的那张卡所在的消息。不带结果的改写(update 为空)
+// 就是 FindSubagentCard 那一张。
+func (c *finishedCards) findCard(ctx context.Context, toolCallID, update string) (*transcript_entity.Message, error) {
+	if update == "" {
+		return c.finder.FindSubagentCard(ctx, c.conversationID, toolCallID)
+	}
+	return c.finder.FindSubagentCardFor(ctx, c.conversationID, toolCallID, update)
+}
+
+// rewriteFor 同 rewrite,找卡按状态为 update 的改写挑(见 patchFor)。
+func (c *finishedCards) rewriteFor(
+	ctx context.Context, toolCallID, update string,
+	edit func(stored []blocks.StoredBlock, index int, card *transcriptblocks.SubagentStateBlock) ([]blocks.StoredBlock, bool, error),
+) (bool, error) {
 	if c == nil || toolCallID == "" {
 		return false, nil
 	}
@@ -825,7 +850,7 @@ func (c *finishedCards) rewrite(
 	// 先写的(与桌面端仓储 transcript_repo.lockForSession 同一要求)。
 	unlock := lockFinishedCards(c.conversationID)
 	defer unlock()
-	msg, err := c.finder.FindSubagentCard(ctx, c.conversationID, toolCallID)
+	msg, err := c.findCard(ctx, toolCallID, update)
 	if err != nil || msg == nil {
 		return false, err
 	}

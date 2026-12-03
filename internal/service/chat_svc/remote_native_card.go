@@ -11,6 +11,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
 
@@ -28,7 +29,8 @@ import (
 // subagentFlipperAdapter:界面与集合不能跑在库的前面。
 //
 // msg 是按 tool_call_id 找到的最新那张卡所在的消息,status 是那张卡此刻的状态。帧不带块的
-// 归属,同一会话里几张卡共用这个 tool_call_id 时由 routeSharedCard 挑出能合法接住它的那张。
+// 归属,同一会话里几张卡共用这个 tool_call_id 时由 routeSharedCard 挑出能合法接住它的那张
+// (handlers.RouteSharedCard,与仓储按 tool_call_id 的读写同一规则)。
 func (c *durableCards) writeBackNativeCard(ctx context.Context, msg *chat_entity.Message, status string, done agentruntime.SubagentDone) {
 	ctx = context.WithoutCancel(ctx) // 已经流出去的内容必须落库
 	w := cardWriteBack{
@@ -45,7 +47,7 @@ func (c *durableCards) writeBackNativeCard(ctx context.Context, msg *chat_entity
 			w.launchMsgID, w.inLaunchMsg = target.ID, true
 			w.apply = func(sb *blocks.SubagentStateBlock, ev agentruntime.Event) map[string]any {
 				// 挑选之后、加锁之前那张卡可能刚被改过:锁里再判一次。
-				if !cardTakesUpdate(sb.Status, done.Info.Status) {
+				if !handlers.CardTakesUpdate(sb.Status, done.Info.Status) {
 					return nil
 				}
 				return applyDurableCardFrame(sb, ev)
@@ -83,7 +85,7 @@ func (c *durableCards) routeSharedCard(ctx context.Context, done agentruntime.Su
 	for i, card := range cards {
 		statuses[i] = card.status
 	}
-	i := routeCardUpdate(statuses, done.Info.Status)
+	i := handlers.RouteSharedCard(statuses, done.Info.Status)
 	if i < 0 {
 		logger.Ctx(ctx).Info("chat_svc.writeBackNativeCard: no card sharing the tool call can take the snapshot; dropped",
 			zap.Int64("sessionId", c.sessionID), zap.String("toolCallId", done.ToolCallID),
@@ -141,43 +143,6 @@ func cardsSharingToolCallID(ctx context.Context, sessionID int64, toolCallID str
 	return cards, nil
 }
 
-// routeCardUpdate 在共用一个 tool_call_id 的几张卡里(statuses 新卡在前)挑出状态为 update 的
-// 一次改写该落到的那张,交回下标;没有一张能合法接住它时交回 -1。只有一张卡时总是它(规则不变)。
-// 优先最新的还没有结果的卡;否则最新的一张 cardTakesUpdate 的卡。
-//
-// 前端 background-tasks/flip-subagent-status.ts 的 pickSharedCard 按同一规则挑:界面与库改的是
-// 同一张。
-func routeCardUpdate(statuses []string, update string) int {
-	if len(statuses) == 1 {
-		return 0
-	}
-	for i, s := range statuses {
-		if isInFlightStatus(s) {
-			return i
-		}
-	}
-	for i, s := range statuses {
-		if cardTakesUpdate(s, update) {
-			return i
-		}
-	}
-	return -1
-}
-
-// cardTakesUpdate 报告一张状态为 card 的卡(它与别的卡共用 tool_call_id)能否接住状态为 update
-// 的改写(规格 2026-12-01「之后又收到消息」):没有结果的卡什么都接;不带结果的改写(进度、
-// 重新叫起)哪张都能接;已有结果的卡只让明确的结果(已完成、失败)替换「已停止」「结果未知」——
-// 收尾一类的结果不改写已有结果的卡。
-func cardTakesUpdate(card, update string) bool {
-	switch {
-	case isInFlightStatus(card), update == "", isInFlightStatus(update):
-		return true
-	case update == "completed" || update == "failed":
-		return card == "canceled" || card == "unknown"
-	}
-	return false
-}
-
 // followResumedCards 让桌面端按 task_id 重新叫起过的那张更早的卡跟上快照的状态,交回改过的卡。
 //
 // 跨轮恢复(SendMessage)时,桌面端把更早那张卡推回运行态(ResumeSubagentByTaskID),agentred
@@ -201,7 +166,7 @@ func (c *durableCards) followResumedCards(ctx context.Context, beforeSeq int, do
 	var followed []string
 	for _, id := range ids {
 		changed := false
-		before := cardHost(ctx, c.sessionID, id, "")
+		before := cardHost(ctx, c.sessionID, id, "", "")
 		_, err := transcript_repo.Message().PatchSubagentState(ctx, c.sessionID, id, func(sb *blocks.SubagentStateBlock) bool {
 			changed = followsTask(sb, info.TaskID) && sb.Status != info.Status
 			if !changed {

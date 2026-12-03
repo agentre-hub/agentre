@@ -295,6 +295,21 @@ func (mr *MockSubagentCardPortMockRecorder) FindSubagentCard(ctx, conversationID
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindSubagentCard", reflect.TypeOf((*MockSubagentCardPort)(nil).FindSubagentCard), ctx, conversationID, toolCallID)
 }
 
+// FindSubagentCardFor mocks base method.
+func (m *MockSubagentCardPort) FindSubagentCardFor(ctx context.Context, conversationID, toolCallID, update string) (*transcript_entity.Message, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindSubagentCardFor", ctx, conversationID, toolCallID, update)
+	ret0, _ := ret[0].(*transcript_entity.Message)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindSubagentCardFor indicates an expected call of FindSubagentCardFor.
+func (mr *MockSubagentCardPortMockRecorder) FindSubagentCardFor(ctx, conversationID, toolCallID, update any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindSubagentCardFor", reflect.TypeOf((*MockSubagentCardPort)(nil).FindSubagentCardFor), ctx, conversationID, toolCallID, update)
+}
+
 // MockSubagentCardSettlePort is a mock of SubagentCardSettlePort interface.
 type MockSubagentCardSettlePort struct {
 	ctrl     *gomock.Controller
