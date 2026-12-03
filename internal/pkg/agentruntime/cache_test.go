@@ -603,6 +603,20 @@ func TestClaim_GivenPooledEntry_WhenClaiming_ThenOnlyTheSameSessionIsMarkedActiv
 	assert.Zero(t, p.PruneIdleOlderThan(0))
 }
 
+// Given 池里的条目, When 按身份摘除, Then 只有键下仍是它才摘掉;已出池或被顶替的什么都不动。
+func TestRemoveIf_GivenPooledEntry_WhenRemoving_ThenOnlyTheSameSessionLeaves(t *testing.T) {
+	p := NewCLISessionPool(8)
+	old, replacement := newFakeSession("old"), newFakeSession("replacement")
+	assert.False(t, p.RemoveIf("piagent:1", old), "键下没有条目")
+
+	p.Put("piagent:1", replacement)
+	assert.False(t, p.RemoveIf("piagent:1", old), "顶替者不能被旧会话的摘除带走")
+	assert.Equal(t, 1, p.Len())
+
+	assert.True(t, p.RemoveIf("piagent:1", replacement))
+	assert.Zero(t, p.Len())
+}
+
 // Given 一条会话在等用户回答, When 回答送达, Then 它回到等待之前的状态;不在等待中的会话
 // 不受影响。迟到或重复的回答、轮外(CLI 自己续的一轮)的回答都没有人会再把它标回闲置,
 // 一律标成在用的话它就永远收不掉。

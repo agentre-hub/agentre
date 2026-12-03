@@ -214,7 +214,9 @@ func (r *Runtime) markIdle(sessionID int64) {
 	key := sessionKey(sessionID)
 	v, ok := r.cache.Get(key)
 	if ok {
-		v.(*claudeActive).inTurn.Store(false)
+		a := v.(*claudeActive)
+		a.inTurn.Store(false)
+		a.evictIfExited()
 	}
 	r.cache.MarkIdle(key)
 }
@@ -700,6 +702,13 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 	}
 	if req.SessionID > 0 {
 		r.cache.PutWithIdentity(key, identity, cur)
+		if exited := handle.Exited(); exited != nil {
+			active := cur
+			go func() {
+				<-exited
+				active.evictIfExited()
+			}()
+		}
 	}
 	cur.inTurn.Store(true)
 	return cur, resolvedLaunchMode, nil

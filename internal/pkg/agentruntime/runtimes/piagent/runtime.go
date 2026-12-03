@@ -400,6 +400,12 @@ func (p *preparedRun) Start(ctx context.Context) (<-chan agentruntime.Event, *ag
 			closeTurn = exit.Open(agentruntime.ProcessStreamTurns)
 		}
 	}
+	if exit != nil && p.poolKey != "" {
+		go func() {
+			<-exit.Exited()
+			p.runtime.evictIfExited(p.req.SessionID, p.poolKey, p.sess)
+		}()
+	}
 	active := &activeSession{stream: p.sess.ActiveStream(), interrupter: p.sess.ActiveInterruptor(), compact: p.req.Compact}
 	p.runtime.register(p.req.SessionID, active)
 
@@ -480,6 +486,7 @@ func (p *preparedRun) closeTurn(ctx context.Context) {
 			_ = p.prepared.Close(ctx)
 		}
 		p.runtime.unregisterPrepared(p.req.SessionID, p, p.runtime.pool.MarkIdle)
+		p.runtime.evictIfExited(p.req.SessionID, p.poolKey, p.sess)
 	})
 }
 
@@ -657,6 +664,30 @@ func (r *Runtime) unregisterPrepared(sessionID int64, owner *preparedRun, settle
 		settle(owner.poolKey)
 	}
 	return true
+}
+
+// evictIfExited 在 sess 的 RPC 进程已退出、且这条会话没有一轮占着它时,把它从池里摘掉。
+// 空闲时退出的进程留在池里,下一次切换模型会写进已关闭的 stdin、下一轮则在死进程上失败,
+// 白白失败一次;摘掉后前者得到 ErrNoActiveTurn、后者另起新进程。有一轮占着时不动:那一轮
+// 的收尾自己会处理,而关掉会话会打断它。退出信号与每一轮的收尾都会调到这里。池键下已是
+// 别的会话(新进程顶替了旧的)时 RemoveIf 不动。
+func (r *Runtime) evictIfExited(sessionID int64, poolKey string, sess sessionHandle) {
+	if poolKey == "" || r.turnInFlight(sessionID) {
+		return
+	}
+	reporter, ok := sess.(processExitReporter)
+	if !ok {
+		return
+	}
+	exit := reporter.ProcessExit()
+	if exit == nil {
+		return
+	}
+	select {
+	case <-exit.Exited():
+		r.pool.RemoveIf(poolKey, sess)
+	default:
+	}
 }
 
 func (a *activeSession) setAbortRequested(requested bool) {

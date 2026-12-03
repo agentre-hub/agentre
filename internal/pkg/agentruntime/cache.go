@@ -391,6 +391,22 @@ func (p *CLISessionPool) Remove(key string) {
 	go p.closeWithTimeout(ent.val)
 }
 
+// RemoveIf 只在池里这个键下仍是 v 时摘掉并关闭它;键已空、或已换成别的会话(新进程顶替了
+// 退出的旧进程)时什么都不动,返回 false。进程自己退出的那条路径用它,不会误伤顶替者。
+func (p *CLISessionPool) RemoveIf(key string, v ctxCloser) bool {
+	p.mu.Lock()
+	el, ok := p.index[key]
+	if !ok || el.Value.(*cliSessionEntry).val != v {
+		p.mu.Unlock()
+		return false
+	}
+	p.ll.Remove(el)
+	delete(p.index, key)
+	p.mu.Unlock()
+	go p.closeWithTimeout(v)
+	return true
+}
+
 // RemoveAll 摘空池并在后台关闭每个条目,不等收尾。需要「收干净了」的保证时用 CloseAll。
 func (p *CLISessionPool) RemoveAll() {
 	for _, v := range p.drainAll() {
