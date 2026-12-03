@@ -397,6 +397,21 @@ func (m *MockSubagentOpenCardPort) EXPECT() *MockSubagentOpenCardPortMockRecorde
 	return m.recorder
 }
 
+// FindUnfinishedCardMessage mocks base method.
+func (m *MockSubagentOpenCardPort) FindUnfinishedCardMessage(ctx context.Context, conversationID string, card handlers.UnfinishedSubagentCard) (*transcript_entity.Message, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindUnfinishedCardMessage", ctx, conversationID, card)
+	ret0, _ := ret[0].(*transcript_entity.Message)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindUnfinishedCardMessage indicates an expected call of FindUnfinishedCardMessage.
+func (mr *MockSubagentOpenCardPortMockRecorder) FindUnfinishedCardMessage(ctx, conversationID, card any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindUnfinishedCardMessage", reflect.TypeOf((*MockSubagentOpenCardPort)(nil).FindUnfinishedCardMessage), ctx, conversationID, card)
+}
+
 // ListUnfinishedSubagentCards mocks base method.
 func (m *MockSubagentOpenCardPort) ListUnfinishedSubagentCards(ctx context.Context, conversationID string) ([]handlers.UnfinishedSubagentCard, error) {
 	m.ctrl.T.Helper()
@@ -410,6 +425,21 @@ func (m *MockSubagentOpenCardPort) ListUnfinishedSubagentCards(ctx context.Conte
 func (mr *MockSubagentOpenCardPortMockRecorder) ListUnfinishedSubagentCards(ctx, conversationID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListUnfinishedSubagentCards", reflect.TypeOf((*MockSubagentOpenCardPort)(nil).ListUnfinishedSubagentCards), ctx, conversationID)
+}
+
+// SettleUnfinishedSubagentCard mocks base method.
+func (m *MockSubagentOpenCardPort) SettleUnfinishedSubagentCard(ctx context.Context, conversationID string, card handlers.UnfinishedSubagentCard) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SettleUnfinishedSubagentCard", ctx, conversationID, card)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SettleUnfinishedSubagentCard indicates an expected call of SettleUnfinishedSubagentCard.
+func (mr *MockSubagentOpenCardPortMockRecorder) SettleUnfinishedSubagentCard(ctx, conversationID, card any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SettleUnfinishedSubagentCard", reflect.TypeOf((*MockSubagentOpenCardPort)(nil).SettleUnfinishedSubagentCard), ctx, conversationID, card)
 }
 
 // MockDBStatPort is a mock of DBStatPort interface.

@@ -661,17 +661,32 @@ func (c *finishedCards) Settle(ctx context.Context, toolCallID string) (bool, er
 	if c == nil || c.settler == nil || toolCallID == "" {
 		return false, nil
 	}
+	return c.settleWith(ctx, toolCallID,
+		func(ctx context.Context) (*transcript_entity.Message, error) {
+			return c.finder.FindSubagentCard(ctx, c.conversationID, toolCallID)
+		},
+		func(ctx context.Context) (bool, error) {
+			return c.settler.SettleSubagentCard(ctx, c.conversationID, toolCallID)
+		})
+}
+
+// settleWith 是 Settle 与 CardSettler.SettleListed 共用的收尾:在对话锁里 find 读出改写前的那条
+// 消息,settle 落库,再读一次、把变了的帧取号发布。find 交回 nil 时不调 settle。
+func (c *finishedCards) settleWith(
+	ctx context.Context, toolCallID string,
+	find func(context.Context) (*transcript_entity.Message, error), settle func(context.Context) (bool, error),
+) (bool, error) {
 	unlock := lockFinishedCards(c.conversationID)
 	defer unlock()
-	before, err := c.finder.FindSubagentCard(ctx, c.conversationID, toolCallID)
+	before, err := find(ctx)
 	if err != nil || before == nil {
 		return false, err
 	}
-	changed, err := c.settler.SettleSubagentCard(ctx, c.conversationID, toolCallID)
+	changed, err := settle(ctx)
 	if err != nil || !changed {
 		return false, err
 	}
-	after, err := c.finder.FindSubagentCard(ctx, c.conversationID, toolCallID)
+	after, err := find(ctx)
 	if err != nil || after == nil {
 		return true, err
 	}
@@ -679,11 +694,15 @@ func (c *finishedCards) Settle(ctx context.Context, toolCallID string) (bool, er
 	return true, nil
 }
 
-// CardSettler 是 finishedCards.Settle 的对外入口:daemon 在启动清理里用它收尾上一个进程
-// 留下的卡,不依附任何一轮。Publish 为 nil = 没有对端在线,只取号不发布。
+// CardSettler 是 finishedCards 收尾的对外入口:daemon 在启动清理、进程退出与停止里用它收尾卡,
+// 不依附任何一轮。Publish 为 nil = 没有对端在线,只取号不发布。
+//
+// Settle 按 tool_call_id 找卡(停止请求只认得它),用 Cards / Settler;SettleListed 按清单给出的块
+// 身份收尾,用 Open。
 type CardSettler struct {
 	Cards      SubagentCardPort
 	Settler    SubagentCardSettlePort
+	Open       SubagentOpenCardPort
 	Transcript TranscriptPort
 	Publish    func(frame wire.EventFrame)
 }
@@ -695,6 +714,22 @@ func (s CardSettler) Settle(ctx context.Context, conversationID, toolCallID stri
 		conversationID: conversationID, publish: s.Publish,
 	}
 	return cards.Settle(ctx, toolCallID)
+}
+
+// SettleListed 收尾清单交出的那一张卡(按它的块身份,不按 tool_call_id 另找:同一条对话里几张卡
+// 可能共用一个 tool_call_id,按它找只认得最新的那张)。取号与发布同 Settle。
+func (s CardSettler) SettleListed(ctx context.Context, conversationID string, card UnfinishedSubagentCard) (bool, error) {
+	if s.Open == nil || card.ToolCallID == "" {
+		return false, nil
+	}
+	cards := &finishedCards{port: s.Transcript, conversationID: conversationID, publish: s.Publish}
+	return cards.settleWith(ctx, card.ToolCallID,
+		func(ctx context.Context) (*transcript_entity.Message, error) {
+			return s.Open.FindUnfinishedCardMessage(ctx, conversationID, card)
+		},
+		func(ctx context.Context) (bool, error) {
+			return s.Open.SettleUnfinishedSubagentCard(ctx, conversationID, card)
+		})
 }
 
 // Inject 把一批注入方事件(见 ctlbind:agrctl 绑定的 Subagent 帧与嵌套的 ToolCall / ToolResult)

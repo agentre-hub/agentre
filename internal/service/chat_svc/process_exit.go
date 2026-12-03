@@ -47,7 +47,7 @@ func (s *chatSvc) holdProcess(sessionID int64, pid agentruntime.ProcessID) func(
 	return s.processExits.HoldExisting(processWatcherKey{sessionID: sessionID, pid: pid})
 }
 
-// settleExitedProcess 收尾已退出的进程 pid 在会话里仍拥有的、没有结果的卡(settleCard:子代理
+// settleExitedProcess 收尾已退出的进程 pid 在会话里仍拥有的、没有结果的卡(settleListedCard:子代理
 // 已停止,命令与认不出的任务结果未知;改过的卡更新已打开的界面、后台运行标记,并以新的持久
 // 序号发给对端),然后忘掉它的归属、清走它名下的后台运行标记。
 //
@@ -78,7 +78,7 @@ func (s *chatSvc) settleExitedProcess(ctx context.Context, sessionID int64, pid 
 		changed := false
 		_, err := s.taskOwners.WriteIfOwned(taskowner.KeyFor(c.SessionID, c.TaskID, c.ToolCallID), pid, func() error {
 			var err error
-			changed, err = s.settleCard(ctx, c.SessionID, c.ToolCallID)
+			changed, err = s.settleListedCard(ctx, c)
 			return err
 		})
 		if err != nil {

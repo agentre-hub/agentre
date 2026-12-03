@@ -3,6 +3,7 @@ package transcript_repo
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/cago-frame/cago/database/db"
@@ -46,12 +47,23 @@ func (r *messageRepo) ListSessionUnfinishedNativeCards(ctx context.Context, sess
 	})
 }
 
+// unfinishedCardRow 是清单的取材行:定位键(连同块自己的身份)+ 块正文(要解码确认)。
+type unfinishedCardRow struct {
+	SessionID  int64  `gorm:"column:session_id"`
+	MessageID  int64  `gorm:"column:message_id"`
+	Idx        int    `gorm:"column:idx"`
+	ToolCallID string `gorm:"column:tool_call_id"`
+	Codec      int    `gorm:"column:codec"`
+	Data       []byte `gorm:"column:data"`
+}
+
 // scanUnfinishedNativeCards 取没有结果(或旧值 stopped)的原生卡;scope 补上各宿主自己的会话范围。
 func scanUnfinishedNativeCards(ctx context.Context, scope func(*gorm.DB) *gorm.DB) ([]UnfinishedCard, error) {
-	var rows []openAgrctlCardRow
+	var rows []unfinishedCardRow
 	q := db.Ctx(ctx).
 		Model(&transcript_entity.MessageBlock{}).
-		Select("`chat_messages`.`session_id` AS session_id, `chat_message_blocks`.`tool_call_id` AS tool_call_id, "+
+		Select("`chat_messages`.`session_id` AS session_id, `chat_message_blocks`.`message_id` AS message_id, "+
+			"`chat_message_blocks`.`idx` AS idx, `chat_message_blocks`.`tool_call_id` AS tool_call_id, "+
 			"`chat_message_blocks`.`codec` AS codec, `chat_message_blocks`.`data` AS data").
 		Joins("JOIN `chat_messages` ON `chat_messages`.`id` = `chat_message_blocks`.`message_id`").
 		Where("`chat_message_blocks`.`type` = ? AND `chat_message_blocks`.`tool_call_id` <> ''",
@@ -89,7 +101,10 @@ func scanUnfinishedNativeCards(ctx context.Context, scope func(*gorm.DB) *gorm.D
 			continue
 		}
 		taskID, _ := decoded["task_id"].(string)
-		out = append(out, UnfinishedCard{SessionID: row.SessionID, ToolCallID: row.ToolCallID, TaskID: taskID})
+		out = append(out, UnfinishedCard{
+			SessionID: row.SessionID, MessageID: row.MessageID, BlockIdx: row.Idx,
+			ToolCallID: row.ToolCallID, TaskID: taskID,
+		})
 	}
 	return out, nil
 }
@@ -108,18 +123,53 @@ func (r *messageRepo) SettleSubagentState(ctx context.Context, sessionID int64, 
 		return nil, nil
 	}
 	var settled *blocks.SubagentStateBlock
-	_, err := r.rewriteSubagentBlock(ctx, sessionID, toolCallID, func(data []byte) ([]byte, bool, error) {
-		rewritten, card, err := settleSubagentInBlockData(data)
-		if err != nil || card == nil {
-			return data, false, err
-		}
-		settled = card
-		return rewritten, true, nil
-	})
+	_, err := r.rewriteSubagentBlock(ctx, sessionID, toolCallID, settleInto(&settled))
 	if err != nil {
 		return nil, err
 	}
 	return settled, nil
+}
+
+func (r *messageRepo) SettleUnfinishedCard(ctx context.Context, card UnfinishedCard) (*blocks.SubagentStateBlock, error) {
+	if card.ToolCallID == "" || card.MessageID <= 0 {
+		return nil, nil
+	}
+	// 与 rewriteSubagentBlock 同一把会话锁:读-判-写之间别的写入不会丢。
+	mu := lockForSession(card.SessionID)
+	mu.Lock()
+	defer mu.Unlock()
+
+	var row transcript_entity.MessageBlock
+	err := db.Ctx(ctx).
+		Model(&transcript_entity.MessageBlock{}).
+		Joins("JOIN `chat_messages` ON `chat_messages`.`id` = `chat_message_blocks`.`message_id`").
+		Where("`chat_messages`.`session_id` = ? AND `chat_message_blocks`.`message_id` = ? AND `chat_message_blocks`.`idx` = ?"+
+			" AND `chat_message_blocks`.`type` = ? AND `chat_message_blocks`.`tool_call_id` = ?",
+			card.SessionID, card.MessageID, card.BlockIdx, transcript_entity.BlockTypeSubagentState, card.ToolCallID).
+		Take(&row).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var settled *blocks.SubagentStateBlock
+	if err := rewriteBlockRow(ctx, &row, settleInto(&settled)); err != nil {
+		return nil, err
+	}
+	return settled, nil
+}
+
+// settleInto 是收尾的改写函数:块需要收尾时交回改写后的正文,并把收尾后的卡留在 *settled。
+func settleInto(settled **blocks.SubagentStateBlock) func(data []byte) ([]byte, bool, error) {
+	return func(data []byte) ([]byte, bool, error) {
+		rewritten, card, err := settleSubagentInBlockData(data)
+		if err != nil || card == nil {
+			return data, false, err
+		}
+		*settled = card
+		return rewritten, true, nil
+	}
 }
 
 // settleSubagentInBlockData 按 handlers.SettleUnfinishedSubagent 判一个 subagent_state 块,

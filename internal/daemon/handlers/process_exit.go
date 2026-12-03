@@ -116,7 +116,7 @@ func (h *RuntimeHandlers) settleExitedProcess(em *sessionEmitter, pid agentrunti
 		return
 	}
 	defer h.procs.owners.Release(pid)
-	if h.deps.OpenCards == nil || h.deps.CardSettle == nil || h.deps.SubagentCards == nil {
+	if h.deps.OpenCards == nil {
 		return
 	}
 	cards, err := h.deps.OpenCards.ListUnfinishedSubagentCards(ctx, em.conversationID)
@@ -126,7 +126,7 @@ func (h *RuntimeHandlers) settleExitedProcess(em *sessionEmitter, pid agentrunti
 		return
 	}
 	settler := CardSettler{
-		Cards: h.deps.SubagentCards, Settler: h.deps.CardSettle, Transcript: h.deps.Transcript,
+		Open: h.deps.OpenCards, Transcript: h.deps.Transcript,
 		Publish: func(frame wire.EventFrame) { em.emit(wire.NotifyEvent, &frame) },
 	}
 	settled := 0
@@ -139,7 +139,7 @@ func (h *RuntimeHandlers) settleExitedProcess(em *sessionEmitter, pid agentrunti
 		changed := false
 		_, err := h.procs.owners.WriteIfOwned(taskowner.KeyFor(em.rid, c.TaskID, c.ToolCallID), pid, func() error {
 			var err error
-			changed, err = settler.Settle(ctx, em.conversationID, c.ToolCallID)
+			changed, err = settler.SettleListed(ctx, em.conversationID, c)
 			return err
 		})
 		if err != nil {

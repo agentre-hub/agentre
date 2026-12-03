@@ -44,7 +44,7 @@ func setupNativeSettleTest(t *testing.T) (*mock_transcript_repo.MockMessageRepo,
 		chat_repo.RegisterSession(prevSess)
 	})
 	// 卡所在的消息在这些用例里不关心(发给对端的那一半另有用例):读不到就不发,收尾照做。
-	msgRepo.EXPECT().FindAssistantBySubagentToolCallID(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+	msgRepo.EXPECT().Find(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
 	rec := &streamCapture{}
 	return msgRepo, sessRepo, rec, &chatSvc{emitter: rec}
 }
@@ -64,11 +64,11 @@ func TestSettleUnfinishedNativeCards(t *testing.T) {
 		msgRepo, sessRepo, rec, svc := setupNativeSettleTest(t)
 		ctx := context.Background()
 		cards := []transcript_repo.UnfinishedCard{
-			{SessionID: 7, ToolCallID: "tu-agent", TaskID: "t-agent"},
-			{SessionID: 7, ToolCallID: "tu-bash", TaskID: "t-bash"},
-			{SessionID: 8, ToolCallID: "tu-resumed", TaskID: "t-resumed"},
-			{SessionID: 9, ToolCallID: "tu-broken"},
-			{SessionID: 9, ToolCallID: "tu-pi"},
+			{SessionID: 7, MessageID: 70, ToolCallID: "tu-agent", TaskID: "t-agent"},
+			{SessionID: 7, MessageID: 70, BlockIdx: 1, ToolCallID: "tu-bash", TaskID: "t-bash"},
+			{SessionID: 8, MessageID: 80, ToolCallID: "tu-resumed", TaskID: "t-resumed"},
+			{SessionID: 9, MessageID: 90, ToolCallID: "tu-broken"},
+			{SessionID: 9, MessageID: 91, ToolCallID: "tu-pi"},
 		}
 		msgRepo.EXPECT().ListUnfinishedNativeCards(gomock.Any(), nativeSettleStartup).Return(cards, nil)
 
@@ -79,12 +79,12 @@ func TestSettleUnfinishedNativeCards(t *testing.T) {
 			svc.addBgRunning(7, "tu-agent")
 			sessRepo.EXPECT().Find(gomock.Any(), int64(7)).Return(&chat_entity.Session{ID: 7, AgentStatus: "idle"}, nil)
 
-			msgRepo.EXPECT().SettleSubagentState(gomock.Any(), int64(7), "tu-agent").
+			msgRepo.EXPECT().SettleUnfinishedCard(gomock.Any(), cards[0]).
 				Return(&blocks.SubagentStateBlock{ParentToolCallID: "tu-agent", Kind: agentruntime.SubagentKindLocalAgent, Status: "canceled"}, nil)
-			msgRepo.EXPECT().SettleSubagentState(gomock.Any(), int64(7), "tu-bash").
+			msgRepo.EXPECT().SettleUnfinishedCard(gomock.Any(), cards[1]).
 				Return(&blocks.SubagentStateBlock{ParentToolCallID: "tu-bash", Kind: agentruntime.SubagentKindLocalBash, Status: "unknown"}, nil)
-			msgRepo.EXPECT().SettleSubagentState(gomock.Any(), int64(9), "tu-broken").Return(nil, errors.New("database is locked"))
-			msgRepo.EXPECT().SettleSubagentState(gomock.Any(), int64(9), "tu-pi").
+			msgRepo.EXPECT().SettleUnfinishedCard(gomock.Any(), cards[3]).Return(nil, errors.New("database is locked"))
+			msgRepo.EXPECT().SettleUnfinishedCard(gomock.Any(), cards[4]).
 				Return(&blocks.SubagentStateBlock{ParentToolCallID: "tu-pi", Status: "canceled", Mode: "parallel",
 					Runs: []agentruntime.SubagentRun{{ID: "r1", Status: "canceled"}, {ID: "r2", Status: "completed"}}}, nil)
 
@@ -124,15 +124,35 @@ func TestSettleUnfinishedNativeCards(t *testing.T) {
 
 	Convey("Given every card was already settled by an earlier run", t, func() {
 		msgRepo, _, rec, svc := setupNativeSettleTest(t)
+		card := transcript_repo.UnfinishedCard{SessionID: 7, MessageID: 70, ToolCallID: "tu-agent"}
 		msgRepo.EXPECT().ListUnfinishedNativeCards(gomock.Any(), nativeSettleStartup).
-			Return([]transcript_repo.UnfinishedCard{{SessionID: 7, ToolCallID: "tu-agent"}}, nil)
-		msgRepo.EXPECT().SettleSubagentState(gomock.Any(), int64(7), "tu-agent").Return(nil, nil)
+			Return([]transcript_repo.UnfinishedCard{card}, nil)
+		msgRepo.EXPECT().SettleUnfinishedCard(gomock.Any(), card).Return(nil, nil)
 
 		Convey("When the cleanup runs again, Then nothing changes and nothing is pushed", func() {
 			n, err := svc.SettleUnfinishedNativeCards(context.Background(), nativeSettleStartup)
 			So(err, ShouldBeNil)
 			So(n, ShouldEqual, 0)
 			So(rec.events, ShouldBeEmpty)
+		})
+	})
+
+	Convey("Given two unfinished cards in one session that share a tool_call_id", t, func() {
+		msgRepo, _, rec, svc := setupNativeSettleTest(t)
+		older := transcript_repo.UnfinishedCard{SessionID: 7, MessageID: 70, BlockIdx: 2, ToolCallID: "dup", TaskID: "t-old"}
+		newer := transcript_repo.UnfinishedCard{SessionID: 7, MessageID: 72, ToolCallID: "dup", TaskID: "t-new"}
+		msgRepo.EXPECT().ListUnfinishedNativeCards(gomock.Any(), nativeSettleStartup).
+			Return([]transcript_repo.UnfinishedCard{older, newer}, nil)
+		msgRepo.EXPECT().SettleUnfinishedCard(gomock.Any(), older).
+			Return(&blocks.SubagentStateBlock{ParentToolCallID: "dup", Kind: agentruntime.SubagentKindLocalBash, Status: "unknown"}, nil)
+		msgRepo.EXPECT().SettleUnfinishedCard(gomock.Any(), newer).
+			Return(&blocks.SubagentStateBlock{ParentToolCallID: "dup", Kind: agentruntime.SubagentKindLocalAgent, Status: "canceled"}, nil)
+
+		Convey("When the startup cleanup runs, Then each card is settled by its own block and both count", func() {
+			n, err := svc.SettleUnfinishedNativeCards(context.Background(), nativeSettleStartup)
+			So(err, ShouldBeNil)
+			So(n, ShouldEqual, 2)
+			So(rec.events, ShouldHaveLength, 2)
 		})
 	})
 
@@ -161,10 +181,11 @@ func TestSettleUnfinishedNativeCards_GivenNoViewerAttached_ThenTheSettledCardTak
 	_, mirrored := attachAndCatchUp(t, NewChat(NoopEmitter{}).(*chatSvc), 0)
 	rows := len(deps.ledger.rows)
 
+	card := transcript_repo.UnfinishedCard{SessionID: 41, MessageID: 92, BlockIdx: 2, ToolCallID: "tu-1", TaskID: "t-1"}
 	deps.message.EXPECT().ListUnfinishedNativeCards(gomock.Any(), nativeSettleStartup).
-		Return([]transcript_repo.UnfinishedCard{{SessionID: 41, ToolCallID: "tu-1", TaskID: "t-1"}}, nil)
-	deps.message.EXPECT().SettleSubagentState(gomock.Any(), int64(41), "tu-1").DoAndReturn(
-		func(context.Context, int64, string) (*blocks.SubagentStateBlock, error) {
+		Return([]transcript_repo.UnfinishedCard{card}, nil)
+	deps.message.EXPECT().SettleUnfinishedCard(gomock.Any(), card).DoAndReturn(
+		func(context.Context, transcript_repo.UnfinishedCard) (*blocks.SubagentStateBlock, error) {
 			store.setStatus("canceled")
 			return &blocks.SubagentStateBlock{ParentToolCallID: "tu-1", TaskID: "t-1", Kind: agentruntime.SubagentKindLocalAgent, Status: "canceled"}, nil
 		})

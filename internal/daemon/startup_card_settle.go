@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/repository/session_repo"
+	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
 
@@ -46,9 +47,50 @@ func (t transcriptStore) ListUnfinishedSubagentCards(ctx context.Context, conver
 	}
 	out := make([]handlers.UnfinishedSubagentCard, 0, len(cards))
 	for _, c := range cards {
-		out = append(out, handlers.UnfinishedSubagentCard{ToolCallID: c.ToolCallID, TaskID: c.TaskID})
+		out = append(out, listedCard(c))
 	}
 	return out, nil
+}
+
+// FindUnfinishedCardMessage 交回清单里这张卡所在的那条消息(正文齐全);对话不在本机、消息不在或
+// 不属于这条对话时 (nil, nil)。
+func (t transcriptStore) FindUnfinishedCardMessage(
+	ctx context.Context, conversationID string, card handlers.UnfinishedSubagentCard,
+) (*transcript_entity.Message, error) {
+	ctx = dbpkg.WithContextDB(ctx, t.db)
+	sessionID, err := session_repo.Session().LocalID(ctx, conversationID)
+	if err != nil || sessionID == 0 {
+		return nil, err
+	}
+	msg, err := transcript_repo.Message().Find(ctx, card.MessageID)
+	if err != nil || msg == nil || msg.SessionID != sessionID {
+		return nil, err
+	}
+	return msg, nil
+}
+
+// SettleUnfinishedSubagentCard 按共用规则收尾清单里的这张卡(按它的块身份,原始 JSON 写入,保留未知
+// 字段、推消息版本),交回是否改了卡。对话不在本机时 (false, nil)。
+func (t transcriptStore) SettleUnfinishedSubagentCard(
+	ctx context.Context, conversationID string, card handlers.UnfinishedSubagentCard,
+) (bool, error) {
+	ctx = dbpkg.WithContextDB(ctx, t.db)
+	sessionID, err := session_repo.Session().LocalID(ctx, conversationID)
+	if err != nil || sessionID == 0 {
+		return false, err
+	}
+	settled, err := transcript_repo.Message().SettleUnfinishedCard(ctx, transcript_repo.UnfinishedCard{
+		SessionID: sessionID, MessageID: card.MessageID, BlockIdx: card.BlockIdx,
+		ToolCallID: card.ToolCallID, TaskID: card.TaskID,
+	})
+	return settled != nil, err
+}
+
+// listedCard 把仓储清单里的一张卡翻成 handlers 的定位键(会话身份由调用方带着)。
+func listedCard(c transcript_repo.UnfinishedCard) handlers.UnfinishedSubagentCard {
+	return handlers.UnfinishedSubagentCard{
+		MessageID: c.MessageID, BlockIdx: c.BlockIdx, ToolCallID: c.ToolCallID, TaskID: c.TaskID,
+	}
 }
 
 // settleUnfinishedCards 是 agentred 启动清理收尾原生任务卡的那一步(规格 2026-12-01「什么时候处理」
@@ -74,7 +116,7 @@ func settleUnfinishedCards(ctx context.Context, gormDB *gorm.DB, store transcrip
 	if err != nil {
 		return 0, err
 	}
-	settler := handlers.CardSettler{Cards: store, Settler: store, Transcript: store}
+	settler := handlers.CardSettler{Open: store, Transcript: store}
 	settled := 0
 	for _, c := range cards {
 		conversationID, ok := conversations[c.SessionID]
@@ -83,7 +125,7 @@ func settleUnfinishedCards(ctx context.Context, gormDB *gorm.DB, store transcrip
 				zap.Int64("sessionId", c.SessionID), zap.String("toolUseId", c.ToolCallID))
 			continue
 		}
-		changed, err := settler.Settle(ctx, conversationID, c.ToolCallID)
+		changed, err := settler.SettleListed(ctx, conversationID, listedCard(c))
 		if err != nil {
 			logger.Ctx(ctx).Warn("daemon.settleUnfinishedCards: settle card failed; skipped",
 				zap.String("conversationId", conversationID), zap.String("toolUseId", c.ToolCallID),

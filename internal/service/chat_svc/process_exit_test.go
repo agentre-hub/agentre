@@ -68,7 +68,7 @@ func setupProcessExitTest(t *testing.T) (*mock_transcript_repo.MockMessageRepo, 
 		chat_repo.RegisterSession(prevSess)
 	})
 	// 卡所在的消息(发给对端那一半)在这些用例里不关心:读不到就不发,收尾照做。
-	msgRepo.EXPECT().FindAssistantBySubagentToolCallID(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
+	msgRepo.EXPECT().Find(gomock.Any(), gomock.Any()).Return(nil, nil).AnyTimes()
 	rec := &lockedStreamCapture{}
 	return msgRepo, sessRepo, rec, &chatSvc{emitter: rec}
 }
@@ -98,20 +98,20 @@ func TestProcessExit_SettlesTheCardsTheExitedProcessStillOwns(t *testing.T) {
 		// 这个进程的一轮还在收尾(落库、发终态):它占着一份消费。
 		releaseTurn := svc.watchProcessExit(sessionID, src, agentruntime.ProcessStreamTurns)
 
+		bashCard := transcript_repo.UnfinishedCard{SessionID: sessionID, MessageID: 90, ToolCallID: "tu-bash", TaskID: "t-bash"}
+		agentCard := transcript_repo.UnfinishedCard{SessionID: sessionID, MessageID: 90, BlockIdx: 1, ToolCallID: "tu-agent", TaskID: "t-agent"}
 		var listed atomic.Bool
 		msgRepo.EXPECT().ListSessionUnfinishedNativeCards(gomock.Any(), sessionID).
 			DoAndReturn(func(context.Context, int64) ([]transcript_repo.UnfinishedCard, error) {
 				listed.Store(true)
-				return []transcript_repo.UnfinishedCard{
-					{SessionID: sessionID, ToolCallID: "tu-bash", TaskID: "t-bash"},
-					{SessionID: sessionID, ToolCallID: "tu-agent", TaskID: "t-agent"},
-					{SessionID: sessionID, ToolCallID: "tu-moved", TaskID: "t-moved"},
-					{SessionID: sessionID, ToolCallID: "tu-orphan", TaskID: "t-orphan"},
+				return []transcript_repo.UnfinishedCard{bashCard, agentCard,
+					{SessionID: sessionID, MessageID: 90, BlockIdx: 2, ToolCallID: "tu-moved", TaskID: "t-moved"},
+					{SessionID: sessionID, MessageID: 90, BlockIdx: 3, ToolCallID: "tu-orphan", TaskID: "t-orphan"},
 				}, nil
 			})
-		msgRepo.EXPECT().SettleSubagentState(gomock.Any(), sessionID, "tu-bash").
+		msgRepo.EXPECT().SettleUnfinishedCard(gomock.Any(), bashCard).
 			Return(&blocks.SubagentStateBlock{ParentToolCallID: "tu-bash", Kind: agentruntime.SubagentKindLocalBash, Status: "unknown"}, nil)
-		msgRepo.EXPECT().SettleSubagentState(gomock.Any(), sessionID, "tu-agent").
+		msgRepo.EXPECT().SettleUnfinishedCard(gomock.Any(), agentCard).
 			Return(&blocks.SubagentStateBlock{ParentToolCallID: "tu-agent", Kind: agentruntime.SubagentKindLocalAgent, Status: "canceled"}, nil)
 		sessRepo.EXPECT().Find(gomock.Any(), sessionID).Return(&chat_entity.Session{ID: sessionID, AgentStatus: "idle"}, nil).AnyTimes()
 
@@ -154,9 +154,10 @@ func TestProcessExit_SettlesTheCardsTheExitedProcessStillOwns(t *testing.T) {
 			releaseLate := svc.watchProcessExit(sessionID, src, agentruntime.ProcessStreamTurns)
 			_, err := svc.taskOwners.Claim(lateKey, exitingProcess, func() error { return nil })
 			So(err, ShouldBeNil)
+			lateCard := transcript_repo.UnfinishedCard{SessionID: sessionID, MessageID: 95, ToolCallID: "tu-late", TaskID: "t-late"}
 			msgRepo.EXPECT().ListSessionUnfinishedNativeCards(gomock.Any(), sessionID).
-				Return([]transcript_repo.UnfinishedCard{{SessionID: sessionID, ToolCallID: "tu-late", TaskID: "t-late"}}, nil)
-			msgRepo.EXPECT().SettleSubagentState(gomock.Any(), sessionID, "tu-late").
+				Return([]transcript_repo.UnfinishedCard{lateCard}, nil)
+			msgRepo.EXPECT().SettleUnfinishedCard(gomock.Any(), lateCard).
 				Return(&blocks.SubagentStateBlock{ParentToolCallID: "tu-late", Kind: agentruntime.SubagentKindLocalBash, Status: "unknown"}, nil)
 			releaseLate()
 
@@ -202,6 +203,39 @@ func TestProcessExit_SettlesTheCardsTheExitedProcessStillOwns(t *testing.T) {
 			}), ShouldBeTrue)
 			So(rec.settled(9), ShouldBeEmpty)
 			So(claimedBy(svc, key, exitingProcess), ShouldBeTrue)
+		})
+	})
+}
+
+// Given 退出的进程拥有一个任务,这条会话里有两张没有结果的卡共用它的 tool_call_id(在不同的消息里)
+// When 进程退出
+// Then 两张卡各按自己的块收尾 —— 按 tool_call_id 找卡只认得其中一张,另一张会一直停在运行中
+func TestProcessExit_GivenCardsSharingAToolCallID_ThenEachIsSettledByItsOwnBlock(t *testing.T) {
+	Convey("Given an exiting process owning a task whose tool_call_id two unfinished cards share", t, func() {
+		msgRepo, _, rec, svc := setupProcessExitTest(t)
+		const sessionID = int64(9)
+		_, err := svc.taskOwners.Claim(taskowner.KeyFor(sessionID, "", "dup"), exitingProcess, func() error { return nil })
+		So(err, ShouldBeNil)
+		older := transcript_repo.UnfinishedCard{SessionID: sessionID, MessageID: 90, BlockIdx: 2, ToolCallID: "dup"}
+		newer := transcript_repo.UnfinishedCard{SessionID: sessionID, MessageID: 92, ToolCallID: "dup"}
+		msgRepo.EXPECT().ListSessionUnfinishedNativeCards(gomock.Any(), sessionID).
+			Return([]transcript_repo.UnfinishedCard{older, newer}, nil)
+		var settled atomic.Int32
+		for _, c := range []transcript_repo.UnfinishedCard{older, newer} {
+			msgRepo.EXPECT().SettleUnfinishedCard(gomock.Any(), c).DoAndReturn(
+				func(context.Context, transcript_repo.UnfinishedCard) (*blocks.SubagentStateBlock, error) {
+					settled.Add(1)
+					return &blocks.SubagentStateBlock{ParentToolCallID: "dup", Kind: agentruntime.SubagentKindLocalAgent, Status: "canceled"}, nil
+				})
+		}
+		src := agentruntime.NewProcessExitSource(exitingProcess)
+		release := svc.watchProcessExit(sessionID, src)
+
+		Convey("When it exits, Then both cards are settled", func() {
+			src.MarkExited()
+			release()
+			So(eventually(func() bool { return settled.Load() == 2 }), ShouldBeTrue)
+			So(rec.settled(sessionID), ShouldResemble, map[string]string{"dup": "canceled"})
 		})
 	})
 }

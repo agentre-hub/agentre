@@ -3757,6 +3757,34 @@ func TestDaemon_GivenAnUndecodableCard_WhenStarting_ThenItIsSkippedAndTheRestSet
 	assert.Equal(t, "canceled", settleCardStatuses(t, second.db, messageID)["ok"])
 }
 
+// Given 一条对话里两张卡共用同一个 tool_call_id —— 较早的那张没有结果、较新的已完成,以及另一对
+// 两张都没有结果;When 新进程启动;Then 每张没有结果的卡都按它自己的块收尾,已完成的那张不变。
+// 按 (对话, tool_call_id) 找卡只认得较新的一张,较早那张会永远停在运行中。
+func TestDaemon_GivenCardsSharingAToolCallID_WhenStarting_ThenEachUnfinishedCardIsSettled(t *testing.T) {
+	dir := t.TempDir()
+	first, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	const conv = "conv-shared-id"
+	_, olderRunning := seedSettleCards(t, first.db, conv, map[string]*transcriptblocks.SubagentStateBlock{
+		"dup":  {ParentToolCallID: "dup", Kind: "local_bash", Status: "running"},
+		"both": {ParentToolCallID: "both", Kind: "local_agent", Status: "running"},
+	}, []string{"dup", "both"})
+	_, newerDone := seedSettleCards(t, first.db, conv, map[string]*transcriptblocks.SubagentStateBlock{
+		"dup":  {ParentToolCallID: "dup", Kind: "local_bash", Status: "completed"},
+		"both": {ParentToolCallID: "both", Kind: "local_agent", Status: "waiting"},
+	}, []string{"dup", "both"})
+	closeDB(first.db)
+
+	second, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(second.db) })
+
+	assert.Equal(t, map[string]string{"dup": "unknown", "both": "canceled"}, settleCardStatuses(t, second.db, olderRunning),
+		"较早那条消息里的卡也要收尾")
+	assert.Equal(t, map[string]string{"dup": "completed", "both": "canceled"}, settleCardStatuses(t, second.db, newerDone),
+		"已有结果的卡不变,另一张没有结果的照样收尾")
+}
+
 // Given 库里有一张未压缩、正文却不是合法 JSON 的卡;When 启动;Then 同样只跳过它,其余的卡照样
 // 收尾,启动不失败 —— 一张坏卡不能让整个清单读不出来。
 func TestDaemon_GivenAMalformedUncompressedCard_WhenStarting_ThenItIsSkippedAndTheRestSettled(t *testing.T) {

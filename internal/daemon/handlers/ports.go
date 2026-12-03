@@ -143,18 +143,28 @@ type SubagentTaskCardPort interface {
 	FindSubagentCardByTaskID(ctx context.Context, conversationID, taskID string) (string, error)
 }
 
-// UnfinishedSubagentCard 是一张没有结果(或旧值 stopped)的原生派遣卡的定位键。
+// UnfinishedSubagentCard 是一张没有结果(或旧值 stopped)的原生派遣卡的定位键。块自己的身份是
+// MessageID + BlockIdx:同一条对话里几张卡可能共用一个 tool_call_id,只凭它分不出来。
 type UnfinishedSubagentCard struct {
+	MessageID  int64
+	BlockIdx   int
 	ToolCallID string
 	TaskID     string
 }
 
-// SubagentOpenCardPort 列出一条对话里没有结果的原生派遣卡(agrctl 卡不在其中)。agent 进程退出时
-// agentred 据它找到这个进程可能还拥有的卡,再按归属逐张收尾。对话不在本机时交回空清单。
+// SubagentOpenCardPort 列出一条对话里没有结果的原生派遣卡(agrctl 卡不在其中),并按清单给出的块身份
+// 读回、收尾其中一张。agent 进程退出时 agentred 据它找到这个进程可能还拥有的卡,再按归属逐张收尾;
+// 启动清理按同一个身份收尾。对话不在本机时交回空清单 / (nil, nil) / (false, nil)。
 //
-// 与 SubagentCardPort 分开声明(ISP):只有「进程退出收尾」这一条路要整条对话的清单。
+// 与 SubagentCardPort / SubagentCardSettlePort 分开声明(ISP):只有按清单收尾的路要这几格;那两个
+// 按 tool_call_id 找卡,同一对话里共用 tool_call_id 的卡只认得最新的一张。
 type SubagentOpenCardPort interface {
 	ListUnfinishedSubagentCards(ctx context.Context, conversationID string) ([]UnfinishedSubagentCard, error)
+	// FindUnfinishedCardMessage 交回 card 所在的那条消息(正文齐全);消息不在或不属于这条对话时 (nil, nil)。
+	FindUnfinishedCardMessage(ctx context.Context, conversationID string, card UnfinishedSubagentCard) (*transcript_entity.Message, error)
+	// SettleUnfinishedSubagentCard 按共用规则收尾 card 那一块(规则与写法同 SubagentCardSettlePort),
+	// 交回是否改了卡;块已不在或已有结果时 (false, nil)。
+	SettleUnfinishedSubagentCard(ctx context.Context, conversationID string, card UnfinishedSubagentCard) (bool, error)
 }
 
 // DBStat 是 agentred 自己那个库此刻的落盘事实:文件在哪、占了多少字节。

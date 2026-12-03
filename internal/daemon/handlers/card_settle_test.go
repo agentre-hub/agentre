@@ -146,3 +146,74 @@ func TestFinishedCards_Settle(t *testing.T) {
 		assert.Zero(t, store.seq)
 	})
 }
+
+// Given 一条对话里两张没有结果的卡共用同一个 tool_call_id(在两条消息里);When 按清单逐张收尾;
+// Then 两张都按自己的块收尾、各自取号发布 —— 按 tool_call_id 找卡只认得其中一张。
+func TestCardSettler_SettleListed(t *testing.T) {
+	const conv = "conv-1"
+	newListed := func(t *testing.T, publish func(wire.EventFrame)) (handlers.CardSettler, *cardTranscript, *openCards) {
+		store := newCardTranscript()
+		open := &openCards{store: store}
+		return handlers.CardSettler{Transcript: store, Open: open, Publish: publish}, store, open
+	}
+
+	t.Run("Given two unfinished cards sharing a tool_call_id, When each listed card is settled, Then both are settled and published", func(t *testing.T) {
+		var published []wire.EventFrame
+		cards, store, open := newListed(t, func(f wire.EventFrame) { published = append(published, f) })
+		older := seedCard(t, store, "running", "local_bash")
+		newer := seedCard(t, store, "waiting", "local_agent")
+		listed, err := open.ListUnfinishedSubagentCards(context.Background(), conv)
+		require.NoError(t, err)
+		require.Len(t, listed, 2)
+
+		settled := 0
+		for _, c := range listed {
+			changed, err := cards.SettleListed(context.Background(), conv, c)
+			require.NoError(t, err)
+			if changed {
+				settled++
+			}
+		}
+
+		assert.Equal(t, 2, settled, "收尾的张数等于清单里的张数")
+		assert.Equal(t, "unknown", store.card(t, older, "tu1").Status)
+		assert.Equal(t, "canceled", store.card(t, newer, "tu1").Status)
+		assert.Len(t, published, 2)
+	})
+
+	t.Run("Given the listed card already has a result, When settled, Then nothing is numbered or published", func(t *testing.T) {
+		published := 0
+		cards, store, _ := newListed(t, func(wire.EventFrame) { published++ })
+		id := seedCard(t, store, "completed", "local_agent")
+
+		changed, err := cards.SettleListed(context.Background(), conv, handlers.UnfinishedSubagentCard{MessageID: id, ToolCallID: "tu1"})
+
+		require.NoError(t, err)
+		assert.False(t, changed)
+		assert.Zero(t, store.seq)
+		assert.Zero(t, published)
+	})
+
+	t.Run("Given the listed card's message is gone, When settled, Then the settler is not asked", func(t *testing.T) {
+		cards, store, open := newListed(t, nil)
+
+		changed, err := cards.SettleListed(context.Background(), conv, handlers.UnfinishedSubagentCard{MessageID: 404, ToolCallID: "tu1"})
+
+		require.NoError(t, err)
+		assert.False(t, changed)
+		assert.Zero(t, open.settleCalls())
+		assert.Zero(t, store.seq)
+	})
+
+	t.Run("Given the save fails, When settled, Then the error comes back and nothing is numbered", func(t *testing.T) {
+		cards, store, open := newListed(t, nil)
+		id := seedCard(t, store, "running", "local_agent")
+		open.settleErr = errors.New("disk full")
+
+		changed, err := cards.SettleListed(context.Background(), conv, handlers.UnfinishedSubagentCard{MessageID: id, ToolCallID: "tu1"})
+
+		assert.ErrorContains(t, err, "disk full")
+		assert.False(t, changed)
+		assert.Zero(t, store.seq)
+	})
+}

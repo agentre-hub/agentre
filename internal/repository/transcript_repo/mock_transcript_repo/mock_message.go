@@ -479,6 +479,21 @@ func (mr *MockMessageRepoMockRecorder) SettleSubagentState(ctx, sessionID, toolC
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SettleSubagentState", reflect.TypeOf((*MockMessageRepo)(nil).SettleSubagentState), ctx, sessionID, toolCallID)
 }
 
+// SettleUnfinishedCard mocks base method.
+func (m *MockMessageRepo) SettleUnfinishedCard(ctx context.Context, card transcript_repo.UnfinishedCard) (*blocks.SubagentStateBlock, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SettleUnfinishedCard", ctx, card)
+	ret0, _ := ret[0].(*blocks.SubagentStateBlock)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SettleUnfinishedCard indicates an expected call of SettleUnfinishedCard.
+func (mr *MockMessageRepoMockRecorder) SettleUnfinishedCard(ctx, card any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SettleUnfinishedCard", reflect.TypeOf((*MockMessageRepo)(nil).SettleUnfinishedCard), ctx, card)
+}
+
 // Update mocks base method.
 func (m_2 *MockMessageRepo) Update(ctx context.Context, m *transcript_entity.Message) error {
 	m_2.ctrl.T.Helper()

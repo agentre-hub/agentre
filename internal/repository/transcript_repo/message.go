@@ -185,6 +185,10 @@ type MessageRepo interface {
 	// 压缩过的块照样解出再按阈值写回;改了才写,并推宿主消息的版本。交回收尾后的卡;找不到卡
 	// 或卡不需要改时 (nil, nil)。
 	SettleSubagentState(ctx context.Context, sessionID int64, toolCallID string) (*blocks.SubagentStateBlock, error)
+	// SettleUnfinishedCard 与 SettleSubagentState 同一规则、同一种写法,但认的是清单交出的那一块
+	// (card 的会话、消息与下标,tool_call_id 也要对上),不按 tool_call_id 另找:同一会话里可能有
+	// 好几张卡共用一个 tool_call_id,按它找只认得最新的那张。块已不在或已有结果时 (nil, nil)。
+	SettleUnfinishedCard(ctx context.Context, card UnfinishedCard) (*blocks.SubagentStateBlock, error)
 }
 
 // MessageVersion 是一条消息的 id 与它当前的版本(chat_messages.updatetime)。
@@ -193,10 +197,15 @@ type MessageVersion struct {
 	Version int64 `gorm:"column:updatetime"`
 }
 
-// UnfinishedCard 是一张没有结果的原生卡的定位键(可直接交给 SettleSubagentState),连同它的
+// UnfinishedCard 是一张没有结果的原生卡的定位键(可直接交给 SettleUnfinishedCard),连同它的
 // CLI task_id(可能为空),宿主据此判断这次运行里有没有进程接手过这个任务。
+//
+// 块自己的身份是 MessageID + BlockIdx:同一会话里几张卡可能共用一个 tool_call_id(常见的是一张
+// 已完成、一张仍在运行中),只凭 tool_call_id 分不出它们。
 type UnfinishedCard struct {
 	SessionID  int64
+	MessageID  int64
+	BlockIdx   int
 	ToolCallID string
 	TaskID     string
 }

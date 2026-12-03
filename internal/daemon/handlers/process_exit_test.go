@@ -18,6 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	transcripthandlers "github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
@@ -110,10 +111,63 @@ func (p *exitProc) exitNow() {
 }
 
 // openCards 是 SubagentOpenCardPort 的内存实现:扫 cardTranscript 落库的卡,交回没有结果的
-// 原生卡(agrctl 卡不在其中)。
+// 原生卡(agrctl 卡不在其中),带着块自己的身份(所在消息与下标);按这个身份读回消息、收尾那一块。
 type openCards struct {
-	store *cardTranscript
-	err   error
+	store     *cardTranscript
+	err       error
+	settleErr error
+	settles   int // 收尾被调用的次数,受 store.mu 保护
+}
+
+func (o *openCards) settleCalls() int {
+	o.store.mu.Lock()
+	defer o.store.mu.Unlock()
+	return o.settles
+}
+
+func (o *openCards) FindUnfinishedCardMessage(_ context.Context, _ string, card handlers.UnfinishedSubagentCard) (*transcript_entity.Message, error) {
+	o.store.mu.Lock()
+	defer o.store.mu.Unlock()
+	body, ok := o.store.bodies[card.MessageID]
+	if !ok {
+		return nil, nil
+	}
+	return &transcript_entity.Message{ID: card.MessageID, SessionID: 5, Role: "assistant", Seq: int(card.MessageID), BlocksJSON: body}, nil
+}
+
+// SettleUnfinishedSubagentCard 按共用规则只收尾清单给出的那一块(消息 + 下标,tool_call_id 也要对上)。
+func (o *openCards) SettleUnfinishedSubagentCard(_ context.Context, _ string, card handlers.UnfinishedSubagentCard) (bool, error) {
+	o.store.mu.Lock()
+	defer o.store.mu.Unlock()
+	o.settles++
+	if o.settleErr != nil {
+		return false, o.settleErr
+	}
+	body, ok := o.store.bodies[card.MessageID]
+	if !ok {
+		return false, nil
+	}
+	msg := &transcript_entity.Message{BlocksJSON: body}
+	bs, err := msg.GetBlocks()
+	if err != nil || card.BlockIdx < 0 || card.BlockIdx >= len(bs) {
+		return false, err
+	}
+	var sb *transcriptblocks.SubagentStateBlock
+	switch v := bs[card.BlockIdx].(type) {
+	case *transcriptblocks.SubagentStateBlock:
+		sb = v
+	case transcriptblocks.SubagentStateBlock:
+		sb = &v
+	}
+	if sb == nil || sb.ParentToolCallID != card.ToolCallID || !transcripthandlers.SettleUnfinishedSubagent(sb) {
+		return false, nil
+	}
+	bs[card.BlockIdx] = sb
+	if err := msg.SetBlocks(bs); err != nil {
+		return false, err
+	}
+	o.store.bodies[card.MessageID] = msg.BlocksJSON
+	return true, nil
 }
 
 func (o *openCards) ListUnfinishedSubagentCards(context.Context, string) ([]handlers.UnfinishedSubagentCard, error) {
@@ -123,12 +177,12 @@ func (o *openCards) ListUnfinishedSubagentCards(context.Context, string) ([]hand
 	o.store.mu.Lock()
 	defer o.store.mu.Unlock()
 	var out []handlers.UnfinishedSubagentCard
-	for _, body := range o.store.bodies {
+	for id, body := range o.store.bodies {
 		bs, err := (&transcript_entity.Message{BlocksJSON: body}).GetBlocks()
 		if err != nil {
 			return nil, err
 		}
-		for _, b := range bs {
+		for idx, b := range bs {
 			var card *transcriptblocks.SubagentStateBlock
 			switch v := b.(type) {
 			case *transcriptblocks.SubagentStateBlock:
@@ -141,7 +195,9 @@ func (o *openCards) ListUnfinishedSubagentCards(context.Context, string) ([]hand
 			switch card.Status {
 			case "running", "waiting", "stopped":
 				if card.Origin != agentruntime.SubagentOriginAgrctl {
-					out = append(out, handlers.UnfinishedSubagentCard{ToolCallID: card.ParentToolCallID, TaskID: card.TaskID})
+					out = append(out, handlers.UnfinishedSubagentCard{
+						MessageID: id, BlockIdx: idx, ToolCallID: card.ParentToolCallID, TaskID: card.TaskID,
+					})
 				}
 			}
 		}
@@ -566,6 +622,7 @@ func TestRuntime_GivenAgentProcessExits_ThenCardsItStillOwnsAreSettled(t *testin
 
 		assert.Equal(t, "running", rig.status(t, msg, "tu-bash"), "停止中不与收尾抢,卡留给下次启动")
 		assert.Zero(t, rig.settler.calls)
+		assert.Zero(t, rig.open.settleCalls())
 	})
 }
 
