@@ -59,7 +59,7 @@ func TestSessionCursorPort_LoadCursor(t *testing.T) {
 		assert.Equal(t, int64(0), seq)
 	})
 
-	t.Run("Given 本机执行的老会话, When 问它的游标, Then 无游标可用", func(t *testing.T) {
+	t.Run("Given 本机执行的会话, When 问它的游标, Then 无游标可用", func(t *testing.T) {
 		sessRepo, port := setupSessionCursorTest(t)
 		sessRepo.EXPECT().Find(gomock.Any(), int64(9)).Return(&chat_entity.Session{ID: 9}, nil)
 
@@ -69,7 +69,7 @@ func TestSessionCursorPort_LoadCursor(t *testing.T) {
 		assert.Equal(t, int64(0), seq)
 	})
 
-	t.Run("Given 本机执行的老会话, When 当前 daemon 实例标识也是空的, Then 仍然无游标可用", func(t *testing.T) {
+	t.Run("Given 本机执行的会话, When 当前 daemon 实例标识也是空的, Then 仍然无游标可用", func(t *testing.T) {
 		sessRepo, port := setupSessionCursorTest(t)
 		sessRepo.EXPECT().Find(gomock.Any(), int64(9)).Return(&chat_entity.Session{ID: 9}, nil)
 
@@ -110,8 +110,8 @@ func TestSessionCursorPort_SaveCursorThenLoad(t *testing.T) {
 
 // TestSessionCursorPort_SaveCursorCarriesDaemonIdentity —— 写入侧同样带 daemon 身份。
 // seq 是某一个 daemon 实例帧编号里的位置,离开那个实例就是个错的数字:会话改绑到别的 daemon
-// 后,老连接上迟到的一条通知若把 seq 无条件写进去,记录就变成「新 daemon 的标识 +
-// 老 daemon 的 seq」,下次重连会从一个远超新实例帧编号的位置往后拉,整段 transcript
+// 后,先前那条连接上迟到的一条通知若把 seq 无条件写进去,记录就变成「新实例的标识 +
+// 原实例的 seq」,下次重连会从一个远超新实例帧编号的位置往后拉,整段 transcript
 // 永久丢失。端口把身份一路带到仓储的 WHERE 守卫上,调用方不需要(也无法安全地)
 // 自己先读后写。
 func TestSessionCursorPort_SaveCursorCarriesDaemonIdentity(t *testing.T) {

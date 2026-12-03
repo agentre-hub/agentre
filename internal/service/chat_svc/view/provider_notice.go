@@ -77,10 +77,10 @@ func LastTurnAssistantIndex(msgs []*chat_entity.Message) int {
 // 把结构化信息编码进 Text;前端投影(noticeBlockToChatBlock)解回 ChatBlock 的
 // ProviderKey / ProviderName / ModelKey / ModelName / NoticeKind 再用 t() 渲染。该块
 // 从不发给 LLM。
-// 旧数据 / 非结构化文本的 NoticeBlock 走 Text 原样渲染兜底。
+// 没有 kind 的结构化负载与纯文本的 NoticeBlock 都走 Text 原样渲染兜底。
 //
 // 两种 kind:
-//   - ""（无 kind 字段,含全部旧数据）= 供应商回退提示(2026-08-09 决策 8):会话所选
+//   - ""（不写 kind）= 供应商回退提示(2026-08-09 决策 8):会话所选
 //     供应商缺失/停用/不兼容,本轮回退 agent 绑定,ProviderKey 是被回退掉的那个 key;
 //   - "switch" = 用户在会话里切换了 ModelTarget(2026-08-10 决策 9 / 2026-08-11 决策 1):
 //     ProviderKey 是切换后的会话级 key,**空串表示改回跟随 agent 绑定 / CLI 登录态** ——
@@ -104,8 +104,7 @@ type ProviderNotice struct {
 	ActualModel     string `json:"actualModel,omitempty"`
 }
 
-// NoticeKindSwitch 见 ProviderNotice 的 kind 说明。回退提示不写 kind,
-// 与旧数据同形。
+// NoticeKindSwitch 见 ProviderNotice 的 kind 说明。回退提示不写 kind。
 const NoticeKindSwitch = "switch"
 
 // NoticeKindReasoningEffort 是会话级思考力度切换的 notice(spec 2026-09-01 决策 7):
@@ -166,8 +165,8 @@ func EncodeCLIModelSwitch(mode, value string) string {
 }
 
 // DecodeProviderNotice 把 NoticeBlock.Text 还原成结构化负载。
-// ok=false 表示文本不是本功能产出的结构化负载(旧数据/其它来源的 notice),调用方应
-// 原样渲染 Text。
+// ok=false 表示文本不是本功能产出的结构化负载(其它来源的 notice 或纯文本),调用方
+// 应原样渲染 Text。
 func DecodeProviderNotice(text string) (payload ProviderNotice, ok bool) {
 	var p ProviderNotice
 	if err := json.Unmarshal([]byte(text), &p); err != nil {

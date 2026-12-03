@@ -13,6 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/server_state_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/deviceidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
+	localsync "github.com/agentre-hub/agentre/internal/pkg/syncwire"
 	"github.com/agentre-hub/agentre/internal/repository/server_state_repo"
 
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -73,6 +74,9 @@ type meResp struct {
 
 // StartLogin handshakes / authorizes / persists URL + fingerprint.
 func (s *service) StartLogin(ctx context.Context, serverURL string) (*StartLoginResult, error) {
+	if err := refuseOfficialInTestEnv(ctx, serverURL); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	if s.loginInFlight {
 		s.mu.Unlock()
@@ -111,7 +115,7 @@ func (s *service) StartLogin(ctx context.Context, serverURL string) (*StartLogin
 	if _, err := s.getClient().Healthcheck(ctx); err != nil {
 		logger.Ctx(ctx).Warn("server_svc.StartLogin: hub Healthcheck failed",
 			zap.String("serverURL", serverURL), zap.Error(err))
-		return nil, err
+		return nil, localsync.VersionMismatchUserError(ctx, err)
 	}
 	// R5 决策 8:桌面端指纹一律复用 LAN 配对 keychain 指纹,不另生成随机值。
 	// server_state 里的指纹是 keychain 值的镜像(硬不变量),不一致时以 keychain 为准。

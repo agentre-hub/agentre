@@ -1,6 +1,8 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { expect, test, type Page } from "@playwright/test";
 
@@ -8,8 +10,10 @@ import {
   agrctlOverlayCountOfKind,
   assistantMessageCountContaining,
   e2eDataDir,
+  engineProfileIDByName,
   errorSessionCountContaining,
   mainDatabaseFileFromPragma,
+  pinnedSessionByPrompt,
   projectByName,
   runningSessionCount,
   seededLocalAgentID,
@@ -41,6 +45,30 @@ async function send(page: Page, text: string) {
   await editor.click();
   await editor.pressSequentially(text);
   await page.getByRole("main").locator('button[type="submit"]').click();
+}
+
+const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
+let agrctlBin = "";
+
+/** 真 agrctl 二进制，构建进本次运行私有的临时目录（TMPDIR 由 runner 指到运行根内）。 */
+function agrctlBinary(): string {
+  if (!agrctlBin) {
+    const bin = join(mkdtempSync(join(tmpdir(), "agrctl-")), "agrctl");
+    execFileSync("go", ["build", "-o", bin, "./cmd/agrctl"], { cwd: REPO_ROOT, stdio: "pipe" });
+    agrctlBin = bin;
+  }
+  return agrctlBin;
+}
+
+/** 以「本机上的一个程序」身份对桌面端跑一条 agrctl 命令：--desktop 强制本机桌面为执行者，
+ *  控制端点取自运行私有数据目录里的握手文件（AGENTRE_DATA_DIR 已由 runner 注入）。 */
+function agrctlAgainstDesktop(...args: string[]) {
+  const result = spawnSync(agrctlBinary(), ["--desktop", ...args], {
+    env: process.env,
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  return { code: result.status, stdout: result.stdout.trim(), stderr: result.stderr.trim() };
 }
 
 async function createProject(page: Page, name: string, existingPath?: string): Promise<string> {
@@ -185,6 +213,43 @@ test.describe.serial("desktop smoke", () => {
       await expect(reloaded.getByText(new RegExp(`${ReplyPattern}.*${label}`))).toBeVisible();
     });
   }
+
+  test("Given the desktop's control channel, when agrctl send names --device local and --engine, then the turn runs on this desktop with that engine profile and the session is pinned to both", async () => {
+    const prompt = `agrctl-engine-device-${runID}`;
+    const engineID = engineProfileIDByName("E2E Remote Backend");
+
+    const sent = agrctlAgainstDesktop(
+      "send", "--agent-id", String(seededLocalAgentID()),
+      "--device", "local", "--engine", "E2E Remote Backend", "--wait", "--timeout", "45s", prompt,
+    );
+
+    expect(sent.stderr).not.toContain("Error:");
+    expect(sent.code).toBe(0);
+    expect(sent.stdout).toContain(`e2e-fake-reply: ${prompt}`);
+    await expect.poll(() => pinnedSessionByPrompt(prompt)?.agent_status).toBe("idle");
+    // 换用的那份钉在会话上（成员自己的是 E2E Local Backend）；本机执行 = 空指纹。
+    expect(pinnedSessionByPrompt(prompt)).toMatchObject({
+      engine_profile_id: engineID,
+      exec_device_fingerprint: "",
+    });
+  });
+
+  test("Given agrctl send naming a device or an engine profile that does not exist, when it reaches the desktop, then it is a usage error listing the choices and no session is started", () => {
+    const agent = String(seededLocalAgentID());
+    const noDevicePrompt = `agrctl-no-device-${runID}`;
+    const noEnginePrompt = `agrctl-no-engine-${runID}`;
+
+    const noDevice = agrctlAgainstDesktop("send", "--agent-id", agent, "--device", "nowhere", noDevicePrompt);
+    expect(noDevice.code).toBe(2);
+    expect(noDevice.stderr).toMatch(/--device "nowhere" is not a device agent .* can be dispatched to \(one of: /);
+
+    const noEngine = agrctlAgainstDesktop("send", "--agent-id", agent, "--engine", "nobody", noEnginePrompt);
+    expect(noEngine.code).toBe(2);
+    expect(noEngine.stderr).toMatch(/--engine "nobody" is not an engine profile \(one of: .*E2E Local Backend/);
+
+    expect(pinnedSessionByPrompt(noDevicePrompt)).toBeUndefined();
+    expect(pinnedSessionByPrompt(noEnginePrompt)).toBeUndefined();
+  });
 });
 
 // ---- 右侧工具窗（spec 2026-11-24-chat-right-toolwindows）----
@@ -321,7 +386,8 @@ test.describe("right tool windows", () => {
           labelIDs: [],
           stage: "todo",
           assigneeAgentID: agentID,
-          agentBackendID: 0,
+          engineProfileId: 0,
+          deviceFingerprint: "",
           llmProviderKey: "",
           llmModelKey: "",
         }),

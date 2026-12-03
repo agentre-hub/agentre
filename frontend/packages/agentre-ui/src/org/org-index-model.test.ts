@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildOrgIndex, buildOrgReportsToOptions } from "./org-index-model";
 import type { OrgAgentModel, OrgDepartmentModel } from "./types";
 
-const EMPTY_FILTERS = { search: "", backendId: 0, reportsToId: 0 };
+const EMPTY_FILTERS = { search: "", engineProfileId: 0, reportsToId: 0 };
 
 function dept(
   p: Partial<OrgDepartmentModel> & { id: number },
@@ -39,7 +39,7 @@ function agent(p: Partial<OrgAgentModel> & { id: number }): OrgAgentModel {
     departmentName: "",
     parentAgentId: p.parentAgentId ?? 0,
     parentAgentName: p.parentAgentName ?? "",
-    agentBackendId: p.agentBackendId ?? 0,
+    engineProfileId: p.engineProfileId ?? 0,
     sortOrder: p.sortOrder ?? 0,
     prompt: [],
     skills: [],
@@ -157,6 +157,29 @@ describe("buildOrgIndex 部门轴", () => {
 
     expect(model.topRows.map((r) => r.agent.name).sort()).toEqual(["L", "R"]);
   });
+
+  it("部门父链成环时每个部门只出现一次，环里的部门当根露出来", () => {
+    const cycle = [
+      dept({ id: 1, parentId: 2, sortOrder: 1 }),
+      dept({ id: 2, parentId: 1, sortOrder: 1 }),
+      dept({ id: 3, parentId: 1, sortOrder: 2 }),
+      dept({ id: 4 }),
+    ];
+
+    const model = buildOrgIndex({
+      agents: [ceo],
+      departments: cycle,
+      filters: EMPTY_FILTERS,
+    });
+
+    // 接在环上的 3 仍挂在 1 下面，与详情路径、记忆目录同一棵树。
+    expect(model.groups.map((g) => [g.department.id, g.depth])).toEqual([
+      [4, 0],
+      [1, 0],
+      [3, 1],
+      [2, 0],
+    ]);
+  });
 });
 
 describe("buildOrgIndex 筛选", () => {
@@ -165,13 +188,13 @@ describe("buildOrgIndex 筛选", () => {
     name: "Eva",
     description: "工程总监",
     departmentId: 1,
-    agentBackendId: 5,
+    engineProfileId: 5,
   });
   const bob = agent({
     id: 3,
     name: "Bob",
     parentAgentId: 2,
-    agentBackendId: 6,
+    engineProfileId: 6,
   });
   const departments = [dept({ id: 1, name: "工程部", leadAgentId: 2 })];
   const agents = [ceo, eva, bob];
@@ -193,7 +216,7 @@ describe("buildOrgIndex 筛选", () => {
     const model = buildOrgIndex({
       agents,
       departments,
-      filters: { ...EMPTY_FILTERS, backendId: 6 },
+      filters: { ...EMPTY_FILTERS, engineProfileId: 6 },
     });
 
     expect(model.groups[0].rows.map((r) => r.agent.name)).toEqual(["Bob"]);

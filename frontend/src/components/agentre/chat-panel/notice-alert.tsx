@@ -26,6 +26,14 @@ function ChatPanelNoticeAlert({
           <span className="min-w-0 break-words text-xs leading-snug">
             {notice.text}
           </span>
+          {notice.quote ? (
+            <span
+              data-selectable-text="true"
+              className="max-h-32 min-w-0 overflow-y-auto whitespace-pre-wrap break-words border-l border-current pl-2 text-xs leading-snug opacity-80"
+            >
+              {notice.quote}
+            </span>
+          ) : null}
           {notice.detail ? (
             <span
               data-testid="notice-detail"

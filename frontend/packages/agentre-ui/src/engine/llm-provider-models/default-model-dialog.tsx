@@ -22,11 +22,11 @@ import {
   type ReferenceCounts,
   totalReferences,
 } from "./index";
-import { messageFromError } from "../agent-backends-utils";
+import { messageFromError } from "../engine-profiles-utils";
 
 // DefaultModelTarget 一次「把某模型设为供应商默认模型」的确认请求。spec 2026-08-11
 // 「Provider management」：修改 Provider 默认模型前，界面先展示将动态影响的
-// Backend / Session / Route 数量并二次确认；保存不改写这些引用、不批量插入会话
+// 引擎配置 / Session / Route 数量并二次确认；保存不改写这些引用、不批量插入会话
 // notice —— 默认变化自下一轮起被 provider-default 动态跟随。
 export type DefaultModelTarget = { provider: Provider; model: Model };
 
@@ -40,9 +40,9 @@ function refsDetail(
   t: (key: string) => string,
 ): string {
   const parts: string[] = [];
-  if (counts.backends > 0) {
+  if (counts.engineProfiles > 0) {
     parts.push(
-      `${counts.backends} ${t("llmProviders.defaultSet.refBackends")}`,
+      `${counts.engineProfiles} ${t("llmProviders.defaultSet.refEngineProfiles")}`,
     );
   }
   if (counts.sessions > 0) {
@@ -86,7 +86,7 @@ export function DefaultModelDialog({
         );
         if (cancelled) return;
         const counts = resp.counts ?? {
-          backends: 0,
+          engineProfiles: 0,
           sessions: 0,
           routes: 0,
         };
@@ -116,7 +116,7 @@ export function DefaultModelDialog({
       setError(messageFromError(err, t));
       setState({
         phase: "confirm",
-        counts: { backends: 0, sessions: 0, routes: 0 },
+        counts: { engineProfiles: 0, sessions: 0, routes: 0 },
       });
     }
   }, [SetLLMModelDefault, onClose, onSaved, target, t]);
@@ -125,7 +125,7 @@ export function DefaultModelDialog({
   const counts =
     state.phase === "confirm"
       ? state.counts
-      : { backends: 0, sessions: 0, routes: 0 };
+      : { engineProfiles: 0, sessions: 0, routes: 0 };
   const hasRefs = totalReferences(counts) > 0;
 
   return (

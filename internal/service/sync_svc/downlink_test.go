@@ -2,6 +2,8 @@ package sync_svc
 
 import (
 	"context"
+	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -144,7 +146,7 @@ func TestStart_GivenDuplicateAndOutOfOrderSignals_PullsFromTheLocalCursor(t *tes
 	h := newHarness(t, true)
 	h.transport.pages = []*syncwire.PullPage{{
 		Items: []syncwire.PullItem{{
-			Kind: "project", SyncID: "p-1", Version: 11, Payload: []byte(`{"name":"A"}`),
+			Kind: "project", SyncID: "p-1", Version: 11, Payload: []byte(`{"name":"A","default_device_fingerprint":""}`),
 		}},
 		NextCursor: 11,
 	}}
@@ -240,4 +242,226 @@ func TestDropAccountChannel_GivenNoLiveChannel_IsSafe(t *testing.T) {
 	h := newHarness(t, true)
 	h.svc.DropAccountChannel()
 	h.svc.DropAccountChannel()
+}
+
+// TestStart_GivenAccountChannelConnects_NotifiesConnectListeners 连上账号中继(首次与
+// 每一次重连)要告诉旁听者:设备情况据此整份上报一次(规格「上报时机」)。拨号失败
+// 不算连上。
+func TestStart_GivenAccountChannelConnects_NotifiesConnectListeners(t *testing.T) {
+	h := newHarness(t, true)
+	first := make(chan localsync.AccountChannelFrame)
+	close(first)
+	second := make(chan localsync.AccountChannelFrame)
+	h.withAccountChannel(func(attempt int) (<-chan localsync.AccountChannelFrame, error) {
+		switch attempt {
+		case 1:
+			return nil, errors.New("relay unreachable")
+		case 2:
+			return first, nil
+		}
+		return second, nil
+	})
+	h.svc.channelRetryWait = immediateRetry
+	connects := make(chan struct{}, 8)
+	h.svc.OnAccountChannelConnected(func(context.Context) { connects <- struct{}{} })
+
+	h.svc.Start(context.Background())
+	t.Cleanup(h.svc.Stop)
+
+	for i, why := range []string{"首次连上", "重连之后"} {
+		select {
+		case <-connects:
+		case <-time.After(3 * time.Second):
+			t.Fatalf("第 %d 次连上没有通知旁听者(%s)", i+1, why)
+		}
+	}
+	select {
+	case <-connects:
+		t.Fatal("拨号失败那一次不该算连上")
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// blockingTransport 第一次 SyncPull 停在 gate 上，模拟一次很慢的下行。
+type blockingTransport struct {
+	*fakeTransport
+	once    sync.Once
+	gate    chan struct{}
+	entered chan struct{}
+}
+
+func (b *blockingTransport) SyncPull(ctx context.Context, cursor int64, limit int) (*syncwire.PullPage, error) {
+	b.once.Do(func() {
+		close(b.entered)
+		<-b.gate
+	})
+	return b.fakeTransport.SyncPull(ctx, cursor, limit)
+}
+
+// 设备上线通知只要求重读设备清单：它既不能触发一次下行，也要告诉界面。
+func TestConsumeAccountSignals_GivenDevicePresence_ThenNotifiesWithoutPulling(t *testing.T) {
+	h := newHarness(t, true)
+	signals := make(chan localsync.AccountChannelFrame)
+	tr := h.withAccountChannel(openChannel(signals))
+	notified := make(chan struct{}, 1)
+	h.svc.OnDevicePresence(func() { notified <- struct{}{} })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.consume(ctx, signals)
+	}()
+	t.Cleanup(func() { cancel(); close(signals); <-done })
+
+	sendFrame(t, signals, localsync.AccountChannelFrame{Type: localsync.AccountChannelDevicePresence},
+		"设备上线通知没有让界面重读设备清单")
+	select {
+	case <-notified:
+	case <-time.After(3 * time.Second):
+		t.Fatal("设备上线通知没有让界面重读设备清单")
+	}
+	expectNoPull(t, tr.pulls, "设备上线通知只让界面重读清单，不该触发同步下行")
+
+	// 通道仍然可用：随后那条 sync_version 照常拉一次。
+	sendFrame(t, signals, localsync.AccountChannelFrame{Type: localsync.AccountChannelSyncVersion, Version: 9},
+		"上线通知之后通道仍然可用")
+	awaitPull(t, tr.pulls, "上线通知之后通道仍然可用")
+}
+
+// sendFrame 送一帧，消费循环卡住时让用例失败而不是挂住整包。
+func sendFrame(t *testing.T, signals chan localsync.AccountChannelFrame, frame localsync.AccountChannelFrame, why string) {
+	t.Helper()
+	select {
+	case signals <- frame:
+	case <-time.After(3 * time.Second):
+		t.Fatal(why)
+	}
+}
+
+// 一次慢的下行不能挡住紧随其后的设备上线通知：刷新设备页与同步是两件事。
+func TestConsumeAccountSignals_GivenASlowSync_ThenDevicePresenceStillNotifies(t *testing.T) {
+	h := newHarness(t, true)
+	h.svc.background = func(f func()) { go f() }
+	h.svc.transport = &blockingTransport{
+		fakeTransport: h.transport,
+		gate:          make(chan struct{}),
+		entered:       make(chan struct{}),
+	}
+	bt := h.svc.transport.(*blockingTransport)
+	releaseSync := sync.OnceFunc(func() { close(bt.gate) })
+	t.Cleanup(releaseSync)
+	notified := make(chan struct{}, 1)
+	h.svc.OnDevicePresence(func() { notified <- struct{}{} })
+
+	signals := make(chan localsync.AccountChannelFrame)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.consume(ctx, signals)
+	}()
+
+	sendFrame(t, signals, localsync.AccountChannelFrame{Type: localsync.AccountChannelSyncVersion, Version: 1},
+		"sync_version 没有开始下行")
+	select {
+	case <-bt.entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("sync_version 没有开始下行")
+	}
+
+	sendFrame(t, signals, localsync.AccountChannelFrame{Type: localsync.AccountChannelDevicePresence},
+		"慢的下行把设备上线通知挡在了后面")
+	select {
+	case <-notified:
+	case <-time.After(3 * time.Second):
+		t.Fatal("慢的下行把设备上线通知挡在了后面")
+	}
+
+	t.Cleanup(func() { releaseSync(); cancel(); close(signals); <-done })
+}
+
+// 刚连上时的那次同步很慢也一样：上线通知不能等它。
+func TestStart_GivenASlowSyncOnConnect_ThenDevicePresenceStillNotifies(t *testing.T) {
+	h := newHarness(t, true)
+	h.svc.background = func(f func()) { go f() }
+	signals := make(chan localsync.AccountChannelFrame)
+	tr := h.withAccountChannel(openChannel(signals))
+	bt := &blockingChannelTransport{channelTransport: tr, entered: make(chan struct{}), gate: make(chan struct{})}
+	h.svc.transport = bt
+	release := sync.OnceFunc(func() { close(bt.gate) })
+	notified := make(chan struct{}, 1)
+	h.svc.OnDevicePresence(func() { notified <- struct{}{} })
+
+	h.svc.Start(context.Background())
+	t.Cleanup(func() { release(); h.svc.Stop() })
+	select {
+	case <-bt.entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("连上之后没有开始同步")
+	}
+
+	sendFrame(t, signals, localsync.AccountChannelFrame{Type: localsync.AccountChannelDevicePresence},
+		"连上时的同步把设备上线通知挡在了后面")
+	select {
+	case <-notified:
+	case <-time.After(3 * time.Second):
+		t.Fatal("连上时的同步把设备上线通知挡在了后面")
+	}
+}
+
+// 同步慢的时候来了一串 sync_version：在跑的那次之后只再跑一次，它看得到之前的全部变化。
+func TestConsumeAccountSignals_GivenABurstDuringASlowSync_ThenOnlyOneMoreSyncRuns(t *testing.T) {
+	h := newHarness(t, true)
+	h.svc.background = func(f func()) { go f() }
+	signals := make(chan localsync.AccountChannelFrame)
+	tr := h.withAccountChannel(openChannel(signals))
+	bt := &blockingChannelTransport{channelTransport: tr, entered: make(chan struct{}), gate: make(chan struct{})}
+	h.svc.transport = bt
+	requestSync, finishSyncs := h.svc.startSignalSyncs()
+	consumed := make(chan struct{})
+	go func() {
+		defer close(consumed)
+		h.svc.consumeAccountSignals(context.Background(), signals, requestSync)
+	}()
+
+	send := func() {
+		sendFrame(t, signals, localsync.AccountChannelFrame{Type: localsync.AccountChannelSyncVersion, Version: 1}, "循环卡住了")
+	}
+	send()
+	<-bt.entered
+	for range 20 {
+		send()
+	}
+	// 通道无缓冲：发送返回只说明最后一条已被收到。等循环退出、每条都处理完再放行，否则最后
+	// 一条可能落在第二次同步开始之后，那时本来就该再跑一次。
+	close(signals)
+	<-consumed
+	close(bt.gate)
+	finishSyncs() // 在跑和在等的都已结束
+
+	assert.Len(t, tr.pulls, 2)
+}
+
+// blockingChannelTransport 第一次 SyncPull 停在 gate 上，模拟一次很慢的下行。
+type blockingChannelTransport struct {
+	*channelTransport
+	once    sync.Once
+	entered chan struct{}
+	gate    chan struct{}
+}
+
+func (b *blockingChannelTransport) SyncPull(ctx context.Context, cursor int64, limit int) (*syncwire.PullPage, error) {
+	b.once.Do(func() {
+		close(b.entered)
+		<-b.gate
+	})
+	return b.channelTransport.SyncPull(ctx, cursor, limit)
+}
+
+// consume 跑一条信号流，直到它断开或收工。
+func (h *harness) consume(ctx context.Context, signals <-chan localsync.AccountChannelFrame) {
+	requestSync, finishSyncs := h.svc.startSignalSyncs()
+	defer finishSyncs()
+	h.svc.consumeAccountSignals(ctx, signals, requestSync)
 }

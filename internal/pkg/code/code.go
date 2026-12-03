@@ -24,51 +24,47 @@ const (
 	LLMProviderFetchModels                         // 拉取模型列表失败
 	LLMProviderDisabled                            // LLM 供应商已停用
 	LLMProviderNoEnabledDefault                    // 启用前必须设置属于该供应商的启用默认模型
-	LLMProviderReferenced                          // 供应商被 Backend/Session/Route 引用，删除需二次确认
+	LLMProviderReferenced                          // 供应商被引擎配置 / Session / Route 引用，删除需二次确认
 	LLMProviderModelNotFound                       // 模型不存在
 	LLMProviderModelNotOwned                       // 模型不属于该供应商
 	LLMProviderModelDisabled                       // 模型已停用
 	LLMProviderModelIsDefault                      // 默认模型不能停用或删除，请先指定其它默认模型
-	LLMProviderModelReferenced                     // 模型被 Backend/Session/Route 引用，删除需二次确认
+	LLMProviderModelReferenced                     // 模型被引擎配置 / Session / Route 引用，删除需二次确认
 	LLMProviderModelConfirmRequired                // 修改被引用模型的 model_id 需要二次确认
 	LLMProviderDefaultModelInvalid                 // 供应商未配置可用的默认模型
 	LLMProviderModelTargetInvalid                  // 固定模型目标已失效（Provider/模型缺失/停用/不兼容）
+	LLMProviderCreateEnabled                       // 创建供应商时不能启用（还没有模型）
 )
 
-// Agent 后端 12000~12999
+// 引擎配置 12000~12999
 const (
-	AgentBackendNotFound            = iota + 12000 // Agent 后端不存在
-	AgentBackendNameDuplicated                     // Agent 后端名称已存在
-	AgentBackendInvalidType                        // Agent 后端类型不合法
-	AgentBackendTypeUnsupported                    // Agent 后端类型暂未支持
-	AgentBackendLLMProviderRequired                // builtin 后端必须绑定 LLM 供应商
-	AgentBackendCLIPathNotAllowed                  // builtin 后端不允许填写 CLI 路径
-	AgentBackendLLMProviderNotFound                // 绑定的 LLM 供应商不存在
-	AgentBackendLLMProviderInactive                // 绑定的 LLM 供应商已停用
+	_                                = iota + 12000 // 空号
+	_                                               // 已随旧执行模型删除（编号保留，后面的码不改号）
+	EngineProfileInvalidType                        // 引擎配置的运行时类型不合法
+	EngineProfileTypeUnsupported                    // 引擎配置的运行时类型暂未支持
+	EngineProfileLLMProviderRequired                // builtin 引擎配置必须绑定 LLM 供应商
+	EngineProfileCLIPathNotAllowed                  // builtin 引擎配置不允许填写 CLI 路径
+	EngineProfileLLMProviderNotFound                // 绑定的 LLM 供应商不存在
+	EngineProfileLLMProviderInactive                // 绑定的 LLM 供应商已停用
 )
 
-// Agent 后端 12000 段补位（已用 12000~12007）
+// 引擎配置 12009~（claudecode/codex 与远端 device 接入）
 const (
-	AgentBackendInUse = iota + 12008 // 删 backend 时被 Agent 引用
+	EngineProfileProviderTypeMismatch   = iota + 12009 // claudecode/codex 与 provider.type 不匹配
+	EngineProfileUnknownAlias                          // model_routes 含未知 alias
+	EngineProfileAliasProviderInvalid                  // alias 引用的 provider 不存在 / 已停用 / 类型不匹配
+	EngineProfileInvalidSandbox                        // codex sandbox 不在枚举
+	EngineProfileInvalidApproval                       // codex approval 不在枚举
+	EngineProfileInvalidEnvJSON                        // env_json 反序列化失败
+	EngineProfileReservedEnvKey                        // env_json 含 ANTHROPIC_BASE_URL 等保留键
+	EngineProfileGatewayUnavailable                    // 测试时本地代理未启动
+	EngineProfileInvalidReasoningEffort                // reasoning_effort 不在 6 档枚举（""/low/medium/high/xhigh/max）
+	EngineProfileInvalidDevice                         // device_id 引用的设备不存在、已移除或已离线
 )
 
-// Agent 后端 12009~（claudecode/codex 与远端 device 接入）
+// 引擎配置 12019~（piagent 绑定自定义供应商）
 const (
-	AgentBackendProviderTypeMismatch   = iota + 12009 // claudecode/codex 与 provider.type 不匹配
-	AgentBackendUnknownAlias                          // model_routes 含未知 alias
-	AgentBackendAliasProviderInvalid                  // alias 引用的 provider 不存在 / 已停用 / 类型不匹配
-	AgentBackendInvalidSandbox                        // codex sandbox 不在枚举
-	AgentBackendInvalidApproval                       // codex approval 不在枚举
-	AgentBackendInvalidEnvJSON                        // env_json 反序列化失败
-	AgentBackendReservedEnvKey                        // env_json 含 ANTHROPIC_BASE_URL 等保留键
-	AgentBackendGatewayUnavailable                    // 测试时本地代理未启动
-	AgentBackendInvalidReasoningEffort                // reasoning_effort 不在 6 档枚举（""/low/medium/high/xhigh/max）
-	AgentBackendInvalidDevice                         // device_id 引用的远端设备不存在或已下线
-)
-
-// Agent 后端 12019~（piagent 绑定自定义供应商）
-const (
-	AgentBackendProviderModelRequired = iota + 12019 // 绑定供应商的 backend 要求 provider.Model 非空（--model 必须能选中模型）
+	EngineProfileProviderModelRequired = iota + 12019 // 绑定供应商的引擎配置要求 provider.Model 非空（--model 必须能选中模型）
 )
 
 // Hermes gated serve 认证 12030~（原生 PKCE 登录，只存 refresh token）
@@ -92,6 +88,68 @@ const (
 // 用户在对话里直接读到，不是给 Wails 桥分流的码。
 const (
 	OpenClawYieldFollowUpUnconfirmed = iota + 12040 // 让出（yielded）后等待的后续 run，在断线 / 丢帧后无法确认状态
+)
+
+// 引擎配置 12050~（spec 2026-11-25「组织成员与执行位置解耦」）：后端去掉设备成为引擎
+// 配置，成员 / 部门引用它。
+const (
+	EngineProfileNotFound                  = iota + 12050 // 引擎配置不存在或已删除
+	EngineProfileAccountDefaultUndeletable                // 账号默认的引擎配置不能删，先把别的设为账号默认
+	EngineProfileRequired                                 // 成员没有可用的引擎配置（自己没选、部门与账号默认也没有）
+	EngineExecConstraintInvalid                           // 「在哪跑」约束不合法
+)
+
+// 设备偏好与设备相关配置 12060~（同一份 spec：设备标签 / 账号设备顺序、项目默认设备、
+// 供应商「谁能连到」、CLI 路径覆盖按（运行时类型, 设备）存）。
+const (
+	DevicePrefInvalidDevice        = iota + 12060 // 设备指纹缺失或不是参与派发的设备
+	DevicePrefInvalidOrder                        // 设备顺序里有空项或重复项
+	DeviceCLIRuntimeInvalid                       // 运行时类型没有 CLI 可执行文件，不能覆盖路径
+	ProjectDefaultDeviceNoPath                    // 项目默认设备必须是在这个项目里有路径的设备
+	LLMProviderReachInvalid                       // 供应商「谁能连到」取值不合法
+	LLMProviderKeychainUnavailable                // 无法写入系统钥匙串（供应商 key 只存钥匙串，不落明文）
+	LLMProviderUnreachableHere                    // 供应商的「谁能连到」不含这台设备，不从这里测试
+)
+
+// 设备情况 12070~（同一份 spec「设备与设备情况上报」）：设备页读取 / 刷新设备上报的情况。
+const (
+	DeviceFactsDeviceNotFound    = iota + 12070 // 要刷新的设备不是本机、已配对的设备，也不在账号里
+	DeviceFactsDeviceUnreachable                // 已配对的设备此刻连不上，读不到它的情况
+)
+
+// 派发 12080~（同一份 spec「派发规则」）：派发判定本身只给原因码，只有必须报错的地方才用这些码。
+const (
+	DispatchNoEligibleDevice        = iota + 12080 // 成员现在没有能跑的设备
+	DispatchManualDeviceUnavailable                // 手动指定的设备现在不能跑这名成员
+	DispatchDeviceReasonLine                       // 「无处可跑」报错里一台设备的一行：设备名 + 原因码
+)
+
+// 凭据租约 12090~(同一份 spec「凭据 › agentred：按需租用」)。
+const (
+	ChatRemoteProviderLeaseUnavailable = iota + 12090 // 远端 agentred 拿不到供应商的凭据租约(过期且连不上账号服务器)
+	ChatRemoteSyncVersionMismatch                     // 远端 agentred 与账号 server 的同步版本不一致，带两端版本
+	ChatRemoteSyncVersionMissing                      // 同上，但 server 没有报告版本，只带 agentred 的
+)
+
+// 派发原因 12100~（同一份 spec「派发规则」）：「无处可跑」报错里每台设备那一行的原因正文，
+// 一个原因码一条（参数按码填）。界面的同一份措辞在 agentre-ui 的 engine-device-reason。
+const (
+	DispatchReasonOffline             = iota + 12100 // 离线，带上次在线时间
+	DispatchReasonOfflineNever                       // 离线，不知道上次在线时间
+	DispatchReasonAppNotRunning                      // 那台电脑上的 Agentre 没开
+	DispatchReasonNotPaired                          // 这台电脑未配对它
+	DispatchReasonLabelMissing                       // 缺「在哪跑」要求的标签
+	DispatchReasonNotInDevices                       // 不在「在哪跑」限定的设备里
+	DispatchReasonRuntimeDesktopOnly                 // 运行时只能在桌面端运行
+	DispatchReasonRuntimeMissing                     // 没装运行时
+	DispatchReasonRuntimeTooOld                      // 运行时版本过低
+	DispatchReasonNotLoggedIn                        // 运行时未登录
+	DispatchReasonProviderUnreachable                // 供应商连不到这台设备
+	DispatchReasonEngineKeyMissing                   // 这台设备没有引擎配置的凭据
+	DispatchReasonNoProjectPath                      // 没有项目的路径
+	DispatchReasonUnknown                            // 没见过的原因码
+	DispatchReasonProviderNotFound                   // 找不到供应商
+	DispatchReasonProviderDisabled                   // 供应商已停用
 )
 
 // App 设置 15000~15999
@@ -141,8 +199,8 @@ const (
 	AgentDepartmentRequired                // 非 CEO Agent 必须指定部门
 	AgentDepartmentNotFound                // 指定的部门不存在
 	AgentDepartmentInactive                // 指定的部门已停用
-	AgentBackendRequired                   // 非 CEO Agent 必须绑定后端
-	AgentBackendInvalidRef                 // 引用的 backend 不存在或已停用
+	_                                      // 空号
+	_                                      // 已随旧执行模型删除（编号保留，后面的码不改号）
 	AgentSystemImmutable                   // CEO 不能改部门 / 删 / Move
 	AgentParentNotFound                    // 指定的上级 Agent 不存在
 	AgentCircularReference                 // 上级 Agent 指向自身或形成环
@@ -153,7 +211,7 @@ const (
 // Chat 会话 / 消息 17000~17999
 const (
 	ChatSessionNotFound                = iota + 17000 // 会话不存在
-	ChatAgentNotChattable                             // Agent 未绑定可对话的内置后端
+	ChatAgentNotChattable                             // 生效的引擎配置不能用来对话（没绑供应商或类型不匹配）
 	ChatBlocksMalformed                               // 消息内容块解码失败
 	ChatSendInFlight                                  // 该会话已有进行中的对话
 	ChatProviderFailed                                // LLM 供应商调用失败
@@ -168,13 +226,15 @@ const (
 	ChatEditNotUser                                   // 编辑只能作用于 user 消息
 	ChatProviderSessionGone                           // CLI 的 provider 原生 Session 已不存在，本会话已重置
 	ChatRemoteProviderNotConfigured                   // 远端 agentred 未配置该 provider key
-	ChatAgentNoBackend                                // Agent 还没配置后端，对话前请先选择
+	ChatAgentNoBackend                                // 成员没有生效的引擎配置
 	ChatRemoteRunInterrupted                          // 远端 agentred 重启/会话已中断，本轮被打断（不是运行失败）
 	ChatRemoteDaemonUnreachable                       // 与远端 agentred 断连且重连未成功，本轮到此为止
-	ChatAgentNoAvailableExecTarget                    // Agent 的有序执行目标列表非空，但逐档判定全部不可用（R15）
-	ChatExecTargetOverrideUnavailable                 // 手动指定的执行目标此刻不可用，拒绝钉住（R15a）
-	ChatExecTargetOverrideNotInList                   // 手动指定的 agentBackendID 不在这个 Agent 的执行目标列表里
+	_                                                 // 已随旧执行模型删除（编号保留，后面的码不改号）
+	_                                                 // 已随旧执行模型删除（编号保留，后面的码不改号）
+	_                                                 // 已随旧执行模型删除（编号保留，后面的码不改号）
 	ChatBackendRemoteHermesUnavailable                // hermes 后端绑到了远端设备，但 hermes 不能派发到 agentred
+	ChatRemoteEngineProfileUnavailable                // 远端 agentred 上没有这条会话的引擎配置（配置已删且 daemon 重启过 / 不是当前账号）
+	ChatSessionPinFailed                              // 会话的设备与引擎配置没有保存成功，这一轮没有开跑，可以重新发送
 )
 
 // Chat 排队消息（Enqueue / Steer / Cancel）17050~ 留段
@@ -216,33 +276,16 @@ const (
 // Chat stop background task 17110~
 const (
 	ChatStopBgUnsupported = iota + 17110 // 当前后端不支持停止后台任务
-	ChatStopBgTaskUnknown                // 该后台任务缺少 CLI task_id（老会话）/ 已不在运行,无法停止
+	ChatStopBgTaskUnknown                // 该后台任务缺少 CLI task_id（没记下）/ 已不在运行,无法停止
 )
 
-// Chat 执行目标逐档不可用说明 17120~（R15：全部不可用时逐档告诉用户为什么）
+// Chat 派发说明 17120~
 //
-// 这一段是**用户可见的正文**，不是错误码：它经 PickExecTarget 渲染进
-// ExecTargetNoneAvailableError.Error()、经 ListAgents / ListExecTargetAvailability
-// 落进 ChattableHint / Hint 字段透到前端。因此和其它文案一样必须两份语言都有。
+// 这是**用户可见的正文**，不是错误码：它经派发的逐设备原因透到前端。因此和其它文案一样
+// 必须两份语言都有。
 const (
-	ChatExecTargetLineFormat             = iota + 17120 // 逐档原因的行格式：序号 / backend id / 机器 / 原因
-	ChatExecTargetDeviceLocal                           // 逐档原因里指代「当前这台桌面端」的机器名
-	ChatExecTargetDeviceRemote                          // 逐档原因里指代某台 agentred 的机器名（参数为 device id）
-	ChatExecTargetHintBackendGone                       // 这一档引用的 backend 已不存在
-	ChatExecTargetHintUnpaired                          // 本机没配对这台 agentred（R2b）
-	ChatExecTargetHintOffline                           // 已配对但这台 agentred 当前离线
-	ChatExecTargetHintDesktopNotRunning                 // 目标桌面端 App 没有运行（R2，与 agentred 离线区分）
-	ChatExecTargetHintLocalPathMissing                  // 本机没配这个项目的路径（决策 34）
-	ChatExecTargetHintRemotePathMissing                 // 那台 agentred 上没配这个项目的路径（决策 34）
-	ChatBackendHintActivateProvider                     // 后端关联的 LLM 供应商缺失 / 未激活
-	ChatBackendHintProviderTypeMismatch                 // 后端类型与激活的供应商类型不匹配
-	ChatBackendHintRemoteProviderMissing                // 远端 agentred 未配置该供应商
-	ChatBackendHintGatewayNotRunning                    // 本地网关未启动，CLI 后端暂不可用
-	ChatBackendHintRemoteOpenClaw                       // 远端 OpenClaw 暂不可用
-	ChatBackendHintUnknownType                          // 未知 Agent 后端类型
-	ChatAgentNoBackendHint                              // 这个 Agent 还没有任何执行目标
-	ChatSystemAgentNoBackendHint                        // CEO 助手还没有任何执行目标
-	ChatBackendHintRemoteHermes                         // 远端 Hermes 暂不可用：Hermes 后端不能在 agentred 上运行
+	_                         = iota + 17120 // 已删除（编号保留，后面的码不改号）
+	ChatExecTargetDeviceLocal                // 派发原因里指代「当前这台桌面端」的机器名
 )
 
 // Project 18000~18999
@@ -297,6 +340,9 @@ const (
 	ServerLoginDenied         // 用户拒绝授权
 	ServerRefreshFailed       // refresh token 失败
 	ServerKeychainUnavailable // 系统 keychain 不可用
+	ServerSyncVersionMismatch // server 报告的同步契约版本与本机不同
+	ServerSyncVersionMissing  // server 没报告同步契约版本
+	ServerOfficialInTestEnv   // AGENTRE_ENV=test 的实例不能登录官方 server
 )
 
 // 远程设备（agentred LAN）20400~20499
@@ -315,7 +361,7 @@ const (
 	RemoteCLIProbeFailed         // 远端 cli.probe 返回错（CLI 子进程失败 / 验证失败等）
 	// RemoteDeviceProtocolUnsupported 远端根本不说 agentre 的 Protobuf 子协议
 	RemoteDeviceProtocolUnsupported
-	// RemoteDeviceProtocolVersionMismatch 远端说这套协议但版本对不上（含「没报版本」的更老 agentred）
+	// RemoteDeviceProtocolVersionMismatch 远端说这套协议但版本对不上（没报版本用 RemoteDeviceProtocolVersionMissing）
 	RemoteDeviceProtocolVersionMismatch
 	// RemoteDeviceAuthOpFailed 绑定设备上的凭据操作失败（对端回了个说不出所以然的错）。
 	// 名字里刻意不带 credential/token 字样：gosec G101 会把带这些词的常量连同它的
@@ -324,6 +370,8 @@ const (
 	// RemoteDeviceUpgradeUnavailable 本机是 Dev 构建（没有发布可升级到）或构建渠道
 	// 标记非法，不提供远端 agentred 一键升级（决策 9/10）
 	RemoteDeviceUpgradeUnavailable
+	// RemoteDeviceProtocolVersionMissing 远端说这套协议但没有报告版本
+	RemoteDeviceProtocolVersionMissing
 )
 
 // Remote Runner / 跨端审批 20500~
@@ -377,10 +425,9 @@ const (
 	ChatImportTranscriptOpenFailed                  // 转录打不开(文件已删或已损坏)
 	ChatImportTranscriptReplayFailed                // 转录回放失败
 	ChatImportTranscriptEmpty                       // 这条转录解不出任何一轮
-	ChatImportAgentNoBackend                        // 这个 Agent 还没配置后端
+	ChatImportAgentNoBackend                        // 成员没有生效的引擎配置
 	// 下面五条是**转录内的就地说明块**文案(不是错误):思维链 / 子代理内部过程 /
-	// 截断 / 未闭合工具调用 / 坏行。走 i18n.T 落进 NoticeBlock 的正文,同
-	// ChatExecTargetHint* 的用法。
+	// 截断 / 未闭合工具调用 / 坏行。走 i18n.T 落进 NoticeBlock 的正文。
 	ChatImportGapThinking
 	ChatImportGapSubagentInternals
 	ChatImportGapTruncated

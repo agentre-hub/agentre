@@ -8,23 +8,24 @@ import (
 	"strings"
 
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
+	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 
 	cagoblocks "github.com/cago-frame/agents/agent/blocks"
 
+	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/logger"
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
 	chatblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
@@ -109,15 +110,6 @@ func (s *chatSvc) RunPeerSession(ctx context.Context, params wire.RunParams, sou
 	if session == nil {
 		return s.runFreshPeerSession(ctx, params, source, userBlocks)
 	}
-	_, backend, _, err := s.resolveAgentBackend(ctx, session, session.AgentID, session.ProjectID)
-	if err != nil {
-		return nil, err
-	}
-	if exec_target_svc.BackendTargetsRemote(backend) {
-		if err := s.preflightPeerRemoteExecution(ctx, backend, session.ID); err != nil {
-			return nil, err
-		}
-	}
 	return s.send(ctx, &SendRequest{
 		SessionID:             session.ID,
 		Text:                  params.UserText,
@@ -125,7 +117,7 @@ func (s *chatSvc) RunPeerSession(ctx context.Context, params wire.RunParams, sou
 		EmitTurnStartedBypass: true,
 		peerSource:            source.messageSource(),
 		peerBlocks:            userBlocks,
-	}, sendOptions{})
+	}, sendOptions{checkBackend: s.preflightPeerRemoteExecution})
 }
 
 // runFreshPeerSession 在桌面端上为远端对端新建一条会话并跑首轮（R17）。对端只携带
@@ -150,6 +142,12 @@ func (s *chatSvc) runFreshPeerSession(
 	if err != nil {
 		return nil, err
 	}
+	// 发起方选定了这台设备（与可选的「这次改用」引擎配置）：先复核本机自己通过派发，通过才
+	// 建会话；不通过在建任何东西之前把原因返回发起方，绝不另挑设备或另选配置。
+	pick, err := s.authorizePeerFresh(ctx, agentID, projectID, params.EngineProfileSyncID)
+	if err != nil {
+		return nil, err
+	}
 	// 号是对端铸的(v5/v7 都可能),本机派生不出来 —— 它随建行一起落进
 	// chat_sessions.conversation_id,此后这条对话的 attach / pull / 控制请求都靠
 	// 那一列的唯一索引寻址得到本机这一行,进程重启也不会丢。
@@ -163,6 +161,8 @@ func (s *chatSvc) runFreshPeerSession(
 		ReasoningEffort:       params.ReasoningEffort,
 		CLIModelMode:          params.CLIModelMode,
 		CLIModel:              params.CLIModel,
+		ExecDevice:            pick.device,
+		EngineProfileID:       pick.engineProfileID,
 		EmitTurnStartedBypass: true,
 		peerSource:            source.messageSource(),
 		peerBlocks:            userBlocks,
@@ -196,17 +196,19 @@ func resolvePeerProjectID(ctx context.Context, cwd string) (int64, error) {
 	return 0, fmt.Errorf("%w: project cwd %q", ErrPeerProjectNotFound, cwd)
 }
 
-func (s *chatSvc) preflightPeerRemoteExecution(ctx context.Context, backend *agent_backend_entity.AgentBackend, sessionID int64) error {
-	_, err := s.selectRunner(ctx, backend, sessionID)
+// preflightPeerRemoteExecution 在对端续轮之前确认远端执行设备连得上;在本机跑的不用看。
+func (s *chatSvc) preflightPeerRemoteExecution(ctx context.Context, backend *engine_profile_entity.Backend) error {
+	if !backendTargetsRemote(backend) {
+		return nil
+	}
+	_, release, err := s.probeRunner(ctx, backend)
 	if err == nil {
-		if deviceID, ok := exec_target_svc.LocalPairedDeviceID(ctx, backend.DeviceFingerprint); ok {
-			s.releaseRemoteRuntime(deviceID, sessionID)
-		}
+		release()
 		return nil
 	}
 	var httpErr *httputils.Error
-	if errors.As(err, &httpErr) && (httpErr.Code == code.RemoteRunnerDialFailed || httpErr.Code == code.AgentBackendInvalidDevice) {
-		return fmt.Errorf("%w: %v", ErrPeerExecutionUnavailable, err)
+	if errors.As(err, &httpErr) && (httpErr.Code == code.RemoteRunnerDialFailed || httpErr.Code == code.EngineProfileInvalidDevice) {
+		return fmt.Errorf("%w: %w", ErrPeerExecutionUnavailable, err)
 	}
 	return err
 }
@@ -271,7 +273,7 @@ func (s *chatSvc) pendingSessionWaiters(
 	// 这一轮跑在另一台机器上:waiter 住在那台 agentred 的进程内存里，取它是一次会失败
 	// 的 RPC，因此走一条**带错误返回**的独立路径而不是塞进 WaiterLister 的无错形状
 	// （理由见 remote.Runtime.PendingWaiters）。
-	if exec_target_svc.BackendTargetsRemote(backend) {
+	if backendTargetsRemote(backend) {
 		return s.remotePendingSessionWaiters(ctx, backend, session.ID)
 	}
 	lister := localWaiterLister(backend)
@@ -295,9 +297,9 @@ func (s *chatSvc) pendingSessionWaiters(
 // 查询失败如实上报：降级成空快照等于告诉浏览器「没有待决策」，而远端 agent 正阻塞着等
 // 答复 —— 一条「看起来空闲、实际卡在审批」的会话比一次可见的加载失败糟得多。
 func (s *chatSvc) remotePendingSessionWaiters(
-	ctx context.Context, backend *agent_backend_entity.AgentBackend, sessionID int64,
+	ctx context.Context, backend *engine_profile_entity.Backend, sessionID int64,
 ) (wire.SessionPendingWaitersResult, error) {
-	deviceID, ok := exec_target_svc.LocalPairedDeviceID(ctx, backend.DeviceFingerprint)
+	deviceID, ok := localPairedDeviceID(ctx, backend.DeviceFingerprint)
 	if !ok {
 		logger.Ctx(ctx).Warn("chat_svc.remotePendingSessionWaiters: exec device is not paired here",
 			zap.Int64("sessionId", sessionID), zap.String("deviceId", string(backend.DeviceFingerprint)))
@@ -320,8 +322,8 @@ func (s *chatSvc) remotePendingSessionWaiters(
 // localWaiterLister 解出本机 runtime 注册表里那一档的 waiter 读侧；没有读侧时回 nil。
 //
 // 没有审批协议的 backend 不实现 WaiterLister：R7 明写这一支回空列表而不是报错。
-func localWaiterLister(backend *agent_backend_entity.AgentBackend) agentruntime.WaiterLister {
-	runner := agentruntime.RuntimeFor(agent_backend_entity.BackendType(backend.Type))
+func localWaiterLister(backend *engine_profile_entity.Backend) agentruntime.WaiterLister {
+	runner := agentruntime.RuntimeFor(engine_profile_entity.BackendType(backend.Type))
 	if runner == nil {
 		return nil
 	}
@@ -329,14 +331,15 @@ func localWaiterLister(backend *agent_backend_entity.AgentBackend) agentruntime.
 	return lister
 }
 
-// peerSessionExecBackend 解出这条会话此刻实际执行所在的那一档 backend。
+// peerSessionExecBackend 解出这条会话的待决策该去哪一档 backend 上读。
 //
-// 解析与写侧 AnswerToolPermission 逐字一致（会话钉住哪一档就用哪一档）：读出来的
-// waiter 与提交答案的目标必须是同一个 runner，否则浏览器会照着一份别处的 requestID
-// 去答一个这里没有的问题。
+// 待决策只挂在跑起来的一轮上，那一轮的会话已经钉住：读到的与写侧 AnswerToolPermission 投递的是
+// 同一个 runner，否则浏览器会照着一份别处的 requestID 去答一个这里没有的问题。这里逐条会话轮询
+// （agrctl pending），所以只看会话行上记着的设备、不派发。还没定设备的会话从没跑过，哪台设备上都
+// 没有它的待决策；这时只看本进程内存里登记的（查一张表，不联系任何设备），并不是说它在本机。
 func (s *chatSvc) peerSessionExecBackend(
 	ctx context.Context, session *chat_entity.Session,
-) (*agent_backend_entity.AgentBackend, error) {
+) (*engine_profile_entity.Backend, error) {
 	agent, err := agent_repo.Agent().Find(ctx, session.AgentID)
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
@@ -344,21 +347,14 @@ func (s *chatSvc) peerSessionExecBackend(
 	if agent == nil {
 		return nil, fmt.Errorf("%w: agent %d", ErrPeerSessionNotFound, session.AgentID)
 	}
-	backendID := agent.AgentBackendID
-	if session.ExecAgentBackendID > 0 {
-		backendID = session.ExecAgentBackendID
-	}
-	if backendID <= 0 {
-		return nil, fmt.Errorf("%w: session %d has no agent backend", ErrPeerSessionMetadata, session.ID)
-	}
-	backend, err := agent_backend_repo.AgentBackend().Find(ctx, backendID)
+	profile, err := sessionengine.ForSession(ctx, session, agent)
 	if err != nil {
-		return nil, operationFailedWithCause(ctx, err)
+		return nil, err
 	}
-	if backend == nil {
-		return nil, fmt.Errorf("%w: agent backend %d", ErrPeerSessionMetadata, backendID)
+	if profile == nil {
+		return nil, fmt.Errorf("%w: session %d has no engine profile", ErrPeerSessionMetadata, session.ID)
 	}
-	return backend, nil
+	return engine_profile_entity.NewBackend(profile, recordedRemoteDevice(session, s.ownFingerprint)), nil
 }
 
 func (s *chatSvc) AnswerPeerUserQuestion(ctx context.Context, params wire.SubmitAnswerParams) (PeerSessionControlResult, error) {
@@ -482,3 +478,51 @@ func decodePeerUserBlocks(userText string, in []cagoblocks.StoredBlock) ([]cagob
 // (config:changed)时重拉;对端把新对话派到这台机器上跑(R17)时三者都不发生,
 // 那条对话于是迟迟不出现在「随手对话」/ 项目组里,直到用户碰巧做了点别的。
 const SessionsChangedEvent = "chat:sessions-changed"
+
+// peerFreshPick 是复核通过后第一轮要钉住的：引擎配置（0 = 成员生效的那份）与设备（恒为本机）。
+type peerFreshPick struct {
+	engineProfileID int64
+	device          devicefp.Carrier
+}
+
+// authorizePeerFresh 复核发起方为新会话选定的「这台设备 + 引擎配置」：本机对「成员 + 配置 +
+// 项目」通过共享派发规则才放行，随后第一轮按手动指定本机钉住，不再经自动挑选。配置以账号级
+// 同步身份过线（两台机器的本地 ID 不同）；空 = 成员生效的那份。不通过时返回带本机原因的
+// *NoEligibleDeviceError —— 只含本机一项：别的设备不是这一轮的候选。
+func (s *chatSvc) authorizePeerFresh(ctx context.Context, agentID, projectID int64, profileSyncID string) (peerFreshPick, error) {
+	var profileID int64
+	if profileSyncID = strings.TrimSpace(profileSyncID); profileSyncID != "" {
+		id, err := syncstate_repo.SyncState().FindLocalID(ctx, syncwire.KindEngineProfile, profileSyncID)
+		if err != nil {
+			return peerFreshPick{}, operationFailedWithCause(ctx, err, zap.String("engineProfileSyncId", profileSyncID))
+		}
+		if id <= 0 {
+			return peerFreshPick{}, i18n.NewError(ctx, code.EngineProfileNotFound)
+		}
+		profileID = id
+	}
+	dispatcher := dispatch_svc.Dispatch()
+	if dispatcher == nil {
+		return peerFreshPick{}, operationFailedWithCause(ctx, errors.New("dispatch service unavailable"), zap.Int64("agentId", agentID))
+	}
+	self := selfFingerprint()
+	req := &dispatch_svc.PlanRequest{AgentID: agentID, ProjectID: projectID, EngineProfileID: profileID, ManualDevice: self}
+	verr := dispatcher.ValidateManual(ctx, req)
+	if verr == nil {
+		return peerFreshPick{engineProfileID: profileID, device: self}, nil
+	}
+	plan, err := dispatcher.Plan(ctx, req)
+	if err != nil || plan == nil {
+		return peerFreshPick{}, verr
+	}
+	var mine []*dispatch_svc.DeviceResult
+	for _, d := range plan.Devices {
+		if d != nil && d.Fingerprint == self {
+			mine = append(mine, d)
+		}
+	}
+	if len(mine) == 0 {
+		return peerFreshPick{}, verr
+	}
+	return peerFreshPick{}, newNoEligibleDeviceError(ctx, &dispatch_svc.Plan{Devices: mine})
+}

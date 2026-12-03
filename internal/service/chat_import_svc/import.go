@@ -10,11 +10,13 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // Import 把一条磁盘会话落成一条 agentre 会话 + 逐轮消息。
@@ -34,7 +36,7 @@ func (s *chatImportSvc) Import(ctx context.Context, req *ImportRequest, onProgre
 	if err != nil {
 		return nil, err
 	}
-	backend := agent_backend_entity.BackendType(req.Backend)
+	backend := engine_profile_entity.BackendType(req.Backend)
 	if err := s.assertAgentMatchesBackend(ctx, agentID, backend); err != nil {
 		return nil, err
 	}
@@ -57,7 +59,7 @@ func (s *chatImportSvc) Import(ctx context.Context, req *ImportRequest, onProgre
 	}
 	if id, ok := existing[meta.ProviderSessionID]; ok {
 		logger.Ctx(ctx).Info("chat_import_svc.Import: already imported",
-			zap.String("backend", req.Backend), zap.Int64("sessionId", id))
+			zap.String("backendType", req.Backend), zap.Int64("sessionId", id))
 		// 判重给出的只是本地主键,而应答要交回**库里那条**的全局身份与标题:跨机
 		// 调用方手上只有它自己刚铸的号,拿本地主键在它那边寻址不到任何东西。
 		// 只在这一档多读一次库,正常导入那条路一次都不多读。
@@ -96,8 +98,12 @@ func (s *chatImportSvc) Import(ctx context.Context, req *ImportRequest, onProgre
 	}
 	if resumable {
 		sess.ProviderSessionID = meta.ProviderSessionID
-		// 执行设备跟着转录来的那台机器:从别的机器导进来的会话,下一轮要回到
-		// 那台机器上跑 —— 记成本机等于拿一个本机根本没有的 id 去 resume。
+		// 从别的机器导进来的会话,下一轮要回到那台机器上跑(那条 provider session 只在
+		// 那里有):设备由指纹认定,行号只是寻址方式,两列一起写。认不出那台设备就不
+		// 导入 —— 只写行号,会话之后会被派发到别处。引擎配置留给第一轮去钉。
+		if sess.ExecDeviceFingerprint, err = pairedFingerprint(ctx, req.DeviceID); err != nil {
+			return nil, err
+		}
 		sess.ExecDeviceID = req.DeviceID
 	}
 
@@ -162,13 +168,13 @@ func (s *chatImportSvc) Import(ctx context.Context, req *ImportRequest, onProgre
 	}
 	if err != nil {
 		if errors.Is(err, errEmptyTranscript) {
-			return nil, failed(ctx, code.ChatImportTranscriptEmpty, nil, zap.String("backend", req.Backend))
+			return nil, failed(ctx, code.ChatImportTranscriptEmpty, nil, zap.String("backendType", req.Backend))
 		}
 		return nil, failed(ctx, code.ChatImportTranscriptReplayFailed, err,
-			zap.String("backend", req.Backend), zap.Int("importedTurns", imported))
+			zap.String("backendType", req.Backend), zap.Int("importedTurns", imported))
 	}
 	logger.Ctx(ctx).Info("chat_import_svc.Import: imported",
-		zap.String("backend", req.Backend),
+		zap.String("backendType", req.Backend),
 		zap.Int64("sessionId", sess.ID),
 		zap.Int("turns", imported),
 		zap.Bool("resumable", resumable),
@@ -210,6 +216,28 @@ func (s *chatImportSvc) resolveAgentID(ctx context.Context, req *ImportRequest) 
 	return id, nil
 }
 
+// pairedFingerprint 交回这台设备此刻在本机配对表里的指纹;本机(0)没有配对行,为空。
+// 走 List:它只列还配着的设备,而按 id 取也会取到已经移除的那一行。
+func pairedFingerprint(ctx context.Context, deviceID int64) (devicefp.Carrier, error) {
+	if deviceID == 0 {
+		return "", nil
+	}
+	devices := remote_device_svc.Default()
+	if devices == nil {
+		return "", failed(ctx, code.OperationFailed, errNoDeviceService, zap.Int64("deviceId", deviceID))
+	}
+	rows, err := devices.List(ctx)
+	if err != nil {
+		return "", failed(ctx, code.OperationFailed, err, zap.Int64("deviceId", deviceID))
+	}
+	for _, row := range rows {
+		if row != nil && row.ID == deviceID && row.DaemonFingerprint != "" {
+			return row.DaemonFingerprint, nil
+		}
+	}
+	return "", failed(ctx, code.RemoteDeviceNotFound, nil, zap.Int64("deviceId", deviceID))
+}
+
 // alreadyImported 组装判重命中那一档的应答。库里那条读不出来时只退化标题与身份,
 // 不把整笔导入报成失败 —— 「这条早就导过了」本身仍然是正确答案。
 func (s *chatImportSvc) alreadyImported(ctx context.Context, id int64, meta transcriptimport.Meta) *ImportResponse {
@@ -237,25 +265,25 @@ func (s *chatImportSvc) alreadyImported(ctx context.Context, id int64, meta tran
 }
 
 // assertAgentMatchesBackend 把「这个 agent 接不接得住这条会话」问在写入之前。
-func (s *chatImportSvc) assertAgentMatchesBackend(ctx context.Context, agentID int64, backend agent_backend_entity.BackendType) error {
+func (s *chatImportSvc) assertAgentMatchesBackend(ctx context.Context, agentID int64, backend engine_profile_entity.BackendType) error {
 	a, err := s.agents.Find(ctx, agentID)
 	if err != nil {
 		return failed(ctx, code.ChatImportAgentNoBackend, err, zap.Int64("agentId", agentID))
 	}
-	if a == nil || a.AgentBackendID <= 0 {
+	if a == nil {
 		return failed(ctx, code.ChatImportAgentNoBackend, nil, zap.Int64("agentId", agentID))
 	}
-	be, err := s.agentBackends.Find(ctx, a.AgentBackendID)
+	be, err := s.engines.Effective(ctx, a)
 	if err != nil {
 		return failed(ctx, code.ChatImportAgentNoBackend, err, zap.Int64("agentId", agentID))
 	}
 	if be == nil {
 		return failed(ctx, code.ChatImportAgentNoBackend, nil, zap.Int64("agentId", agentID))
 	}
-	if agent_backend_entity.BackendType(be.Type) != backend {
+	if engine_profile_entity.BackendType(be.Type) != backend {
 		return failed(ctx, code.ChatImportBackendMismatch, nil,
 			zap.Int64("agentId", agentID),
-			zap.String("agentBackend", be.Type),
+			zap.String("backendType", be.Type),
 			zap.String("transcriptBackend", string(backend)))
 	}
 	return nil
@@ -265,15 +293,15 @@ func (s *chatImportSvc) assertAgentMatchesBackend(ctx context.Context, agentID i
 func (s *chatImportSvc) open(
 	ctx context.Context,
 	deviceID int64,
-	backend agent_backend_entity.BackendType,
+	backend engine_profile_entity.BackendType,
 	loc transcriptimport.Locator,
 ) (transcriptimport.Transcript, error) {
 	src, err := s.sourceFor(ctx, deviceID, backend)
 	if err != nil {
-		return nil, failed(ctx, codeOf(err), err, zap.String("backend", string(backend)))
+		return nil, failed(ctx, codeOf(err), err, zap.String("backendType", string(backend)))
 	}
 	if src == nil {
-		return nil, failed(ctx, code.ChatImportBackendUnavailable, nil, zap.String("backend", string(backend)))
+		return nil, failed(ctx, code.ChatImportBackendUnavailable, nil, zap.String("backendType", string(backend)))
 	}
 	tr, err := src.Open(ctx, loc)
 	if err != nil {
@@ -283,10 +311,10 @@ func (s *chatImportSvc) open(
 		if c, ok := remoteCodeOf(err); ok {
 			openCode = c
 		}
-		return nil, failed(ctx, openCode, err, zap.String("backend", string(backend)))
+		return nil, failed(ctx, openCode, err, zap.String("backendType", string(backend)))
 	}
 	if tr == nil {
-		return nil, failed(ctx, code.ChatImportTranscriptOpenFailed, nil, zap.String("backend", string(backend)))
+		return nil, failed(ctx, code.ChatImportTranscriptOpenFailed, nil, zap.String("backendType", string(backend)))
 	}
 	return tr, nil
 }

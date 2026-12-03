@@ -7,7 +7,7 @@
       "confirmHint": "Make “{{model}}” the default model for “{{provider}}”?",
       "impactTitle": "Dynamic impact",
       "impactDetail": "This change dynamically affects {{refs}}; they will resolve the new default model on their next turn.",
-      "refBackends": "backend(s)",
+      "refEngineProfiles": "engine profile(s)",
       "refSessions": "session(s)",
       "refRoutes": "route(s)",
       "noRefs": "no saved references",
@@ -16,9 +16,9 @@
     },
     "empty": {
       "addFirst": "Add First Provider",
-      "chain": "LLM providers → Agent backends → Agent chats",
+      "chain": "LLM providers → Engine profiles → Agent chats",
       "description": "Add a provider such as Anthropic, OpenAI, or a compatible endpoint, then choose a default model.",
-      "goToBackend": "Go to Agent backends",
+      "goToEngineProfiles": "Go to engine profiles",
       "title": "No LLM providers configured"
     },
     "fields": {
@@ -35,7 +35,7 @@
       "name": "Name",
       "namePlaceholder": "Example: production / local Ollama",
       "providerKey": "Provider Key",
-      "providerKeyHint": "Stable identifier used by agent backends and remote devices to reference this provider.",
+      "providerKeyHint": "Stable identifier used by engine profiles and remote devices to reference this provider.",
       "showApiKey": "Show API Key",
       "type": "Type",
       "models": "Models",
@@ -163,9 +163,9 @@
       "more": "More",
       "metaDefaultModel": "Default model",
       "metaReferenced": "Referenced",
-      "refBackends": "{{count}} backends",
-      "refBackends_one": "{{count}} backend",
-      "refBackends_other": "{{count}} backends",
+      "refEngineProfiles": "{{count}} engine profiles",
+      "refEngineProfiles_one": "{{count}} engine profile",
+      "refEngineProfiles_other": "{{count}} engine profiles",
       "refSessions": "{{count}} sessions",
       "refSessions_one": "{{count}} session",
       "refSessions_other": "{{count}} sessions",
@@ -238,7 +238,7 @@
       "modelConfirmButton": "Delete model",
       "disableInstead": "Disable instead",
       "disableInsteadHint": "Disabling keeps every reference and can be undone at any time.",
-      "refBackends": "backends",
+      "refEngineProfiles": "engine profiles",
       "refSessions": "sessions",
       "refRoutes": "routes",
       "noRefs": "no references"
@@ -264,14 +264,14 @@
       "title": "Edit model · {{model}}",
       "description": "Model ID is the string sent to the upstream; Model Key is the stable identifier and cannot be changed after creation.",
       "modelKey": "Model Key",
-      "modelKeyHint": "Stable identifier referenced by agent backends, sessions and routes; cannot be changed after creation.",
+      "modelKeyHint": "Stable identifier referenced by engine profiles, sessions and routes; cannot be changed after creation.",
       "modelId": "Model ID",
       "name": "Display name",
       "namePlaceholder": "Optional",
       "contextWindow": "Context Window",
       "maxOutput": "Max Output Tokens",
       "referenceImpactTitle": "This model is referenced",
-      "referenceImpactDescription": "Changing the Model ID affects {{backends}} backends, {{sessions}} sessions and {{routes}} routes; it takes effect from the next turn.",
+      "referenceImpactDescription": "Changing the Model ID affects {{engineProfiles}} engine profiles, {{sessions}} sessions and {{routes}} routes; it takes effect from the next turn.",
       "confirmLabel": "I understand the impact, confirm the change"
     },
     "discover": {
@@ -320,6 +320,18 @@
       "description": "Manually add a private, preview or proxy-alias model not listed upstream.",
       "catalogMatched": "The built-in catalog matched this ID and filled in the context window and max output; both stay editable.",
       "submit": "Add"
+    },
+    "reach": {
+      "label": "Who can reach",
+      "any": "Any device",
+      "devices": "Only these devices",
+      "add": "Add device",
+      "addShort": "Device",
+      "remove": "Remove {{name}}",
+      "unknownDevice": "Removed device",
+      "noDevice": "No device can reach this provider. Add a device, or choose any device.",
+      "saveFailed": "Couldn't save who can reach this provider",
+      "loadFailed": "Couldn't load who can reach this provider"
     }
   },
   "modelTargetPicker": {
@@ -349,7 +361,7 @@
       "useManual": "Use",
       "effective": "Effective model: {{model}}",
       "follows": "Follows changes to the CLI default",
-      "saveFirst": "Save this backend to read its CLI model catalog",
+      "saveFirst": "Save this engine profile to read its CLI model catalog",
       "saveChanges": "Save configuration changes to read the CLI model catalog again",
       "unavailable": "This host does not support CLI model discovery yet"
     },
@@ -364,7 +376,7 @@
     "loading": "Loading model catalog…",
     "error": "Failed to load model catalog",
     "empty": "No available providers. Create one in LLM Providers first.",
-    "noCompatibleProviders": "No providers compatible with this backend type.",
+    "noCompatibleProviders": "No providers compatible with this runtime type.",
     "defaultLabel": "Follow default model",
     "followDefault": "Follow this provider's default",
     "defaultCurrentPrefix": "Currently",
@@ -379,17 +391,15 @@
     "invalidHint": "This target is no longer valid (provider or model missing/disabled). Choose again.",
     "invalidCurrent": "Current selection · no longer valid",
     "invalidChip": "Invalid",
-    "remoteMissing": "Target device is missing this provider. Sync it first.",
     "noDefaultModel": "No default model set",
-    "remoteSyncNeeded": "Local only — sync to this device first",
-    "fixedModelUnsupported": "This device does not support fixed models — upgrade agentred",
     "remoteDeviceHeader": "Runs on {{device}} — that device's own configuration applies",
-    "providerOnDevice": "Already on this device",
-    "syncInline": "Sync over",
-    "syncFootnote": "Syncing copies the API key to that device and needs your explicit confirmation",
-    "syncProviderNamed": "Sync {{provider}} to this device"
+    "engine": {
+      "title": "Engine profile",
+      "memberDefault": "Member default",
+      "locked": "Fixed after the first turn"
+    }
   },
-  "agentBackends": {
+  "engineProfiles": {
     "actions": {
       "cancelTest": "Cancel Test",
       "cancelTestNamed": "Cancel test for {{name}}",
@@ -424,17 +434,6 @@
         "on-request": "Ask when the model requests approval",
         "untrusted": "Auto-run trusted tools only"
       }
-    },
-    "autoScan": {
-      "button": "Auto Scan",
-      "buttonTitle": "Scan system PATH for Claude Code / Codex / Pi Agent CLI and auto-create backends",
-      "created": "Created {{count}} backend(s): {{names}}",
-      "nothingFound": "No claude / codex / pi executables found in system PATH",
-      "onDevice": "{{device}}: {{message}}",
-      "partialFound": "Created {{createdCount}} backend(s): {{createdNames}}. {{skippedCount}} already exist(s): {{skippedNames}}",
-      "pickDevice": "Scan which device?",
-      "scanning": "Scanning...",
-      "skipped": "{{count}} backend(s) already exist: {{names}}"
     },
     "backendType": {
       "antigravity": {
@@ -471,36 +470,11 @@
         "probing": "Detecting"
       }
     },
-    "cli": {
-      "detect": "Detect",
-      "detectTitle": "Find {{bin}} in $PATH and fill it in",
-      "emptyHint": "Empty = {{bin}} from $PATH",
-      "explicitHint": "Explicit binary path",
-      "label": "CLI Path",
-      "notFound": "{{bin}} was not found in $PATH. Fill it in manually."
-    },
     "credential": {
-      "deviceRequired": "Pick the device this backend runs on.",
-      "deviceOffline": "That device is offline right now; its login status is unknown.",
-      "deviceUnknown": "That device is no longer in this account. Pick another one."
-    },
-    "deleteDialog": {
-      "description": "Delete \"{{name}}\"? Execution targets that reference it will also be deleted; the agent itself is kept.",
-      "title": "Delete Agent Backend"
-    },
-    "device": {
-      "builtinLocalOnly": "Built-in backends can only run locally",
-      "local": "📍 Local (this machine)",
-      "localShort": "Local",
-      "noneAvailable": "No runtime device registered yet",
-      "placeholder": "Select runtime device",
-      "revoked": "Device revoked",
-      "unspecified": "No runtime device"
+      "localOnly": "Credentials live on each device, not in the account. Set them up in the Agentre desktop app on that device."
     },
     "editor": {
-      "createTitle": "New Agent Backend",
-      "description": "Choose an execution engine and link an LLM provider. CLI backends route requests through the local HTTP proxy, so claude/codex login is not required.",
-      "editTitle": "Edit Agent Backend",
+      "description": "Choose an execution engine and link an LLM provider. CLI engines route requests through the local HTTP proxy, so claude/codex login is not required.",
       "groups": {
         "advanced": "Advanced",
         "basics": "Basics",
@@ -508,10 +482,7 @@
       }
     },
     "empty": {
-      "addFirst": "Add First Backend",
-      "addProvider": "Configure LLM providers first",
-      "description": "Every agent must bind a backend to run tasks. The built-in SDK also needs an activated LLM provider; Claude Code / Codex can use their own CLI login state.",
-      "title": "No agent backends yet"
+      "addProvider": "Configure LLM providers first"
     },
     "env": {
       "count": "{{count}} items",
@@ -548,31 +519,24 @@
       }
     },
     "fields": {
-      "device": "Runtime Device",
       "name": "Name",
       "namePlaceholder": "Example: Local · Claude Code",
       "type": "Type",
       "typeLocked": "Cannot be changed after creation"
     },
     "flash": {
-      "cliPathReadFailed": "Couldn't read the CLI path on this device",
       "close": "Close notice",
-      "created": "Agent backend added",
+      "created": "Engine profile added",
       "deleteFailed": "Not deleted",
       "deleted": "Deleted",
-      "loadFailed": "Agent backends didn't load",
-      "providerSynced": "Remote provider synced",
+      "loadFailed": "Engine profiles didn't load",
       "saveFailed": "Not saved",
       "saved": "Saved",
-      "scanFailed": "The scan didn't finish",
       "testFailed": "Couldn't connect"
     },
-    "list": {
-      "ariaLabel": "Agent backend list"
-    },
     "loadFailed": {
-      "description": "The backend list couldn't be read, which doesn't mean none are added. Retry first to avoid creating a duplicate.",
-      "title": "Agent backends didn't load"
+      "description": "The engine profile list couldn't be read, which doesn't mean none are added. Retry first to avoid creating a duplicate.",
+      "title": "Engine profiles didn't load"
     },
     "modelRoutes": {
       "hint": "Claude Code sends requests in three tiers — OPUS / SONNET / HAIKU. Any tier you leave alone follows the main binding above (the CLI's ANTHROPIC_DEFAULT_*_MODEL).",
@@ -582,9 +546,6 @@
       "inheritsSummary": "main binding → {{target}}",
       "fixedSummary": "fixed → {{target}}",
       "invalid": "invalid target"
-    },
-    "name": {
-      "deviceDefault": "{{device}} · {{name}}"
     },
     "openclaw": {
       "agent": "Agent",
@@ -604,7 +565,7 @@
         "secretUnavailable": "The local secure secret store is unavailable.",
         "timeout": "The Gateway connection test timed out.",
         "notPaired": "This Gateway requires device pairing before granting the requested scopes. Approve the device on the Gateway, then test again.",
-        "nameRequired": "Give the backend a name before testing the connection.",
+        "nameRequired": "Give the engine profile a name before testing the connection.",
         "urlRequired": "Enter the Gateway WebSocket URL.",
         "urlInvalid": "That is not a valid Gateway WebSocket URL.",
         "urlScheme": "The Gateway URL must start with ws:// or wss://.",
@@ -622,7 +583,7 @@
       "probePassed": "Gateway verified · {{latency}}ms",
       "probeVerified": "Gateway connection verified",
       "protocol": "Protocol {{protocol}}",
-      "remoteUnavailable": "The token is stored only on the device this backend is bound to, never on the account server. Running conversations on a remote agentred is not available yet.",
+      "remoteUnavailable": "The token is stored only on the desktop where you enter it, never on the account server. OpenClaw runs only on a desktop and is never dispatched to a remote agentred.",
       "sessionMode": "Session mapping",
       "sessionModeHint": "Each AgentRE chat session maps to one stable OpenClaw session key.",
       "sessionPerAgentRE": "One OpenClaw session per AgentRE chat",
@@ -632,9 +593,6 @@
       "tokenSavedHint": "The existing token is retained unless you replace or explicitly clear it.",
       "tokenSavedPlaceholder": "Token is stored securely. Enter a new value to replace it.",
       "modelOverrideUnauthorized": "This Gateway does not authorize model overrides for this operator connection, so the agent's own model is used."
-    },
-    "page": {
-      "add": "New Backend"
     },
     "permission": {
       "addIsSandbox": "Add IS_SANDBOX=1",
@@ -660,31 +618,18 @@
       "modelRequiredTitle": "Provider has no default model",
       "noMatchTitle": "No matching LLM providers",
       "noModel": "(no model selected)",
-      "noneDescription": "Add an LLM provider on the LLM Providers page first, then return to configure the backend.",
+      "noneDescription": "Add an LLM provider on the LLM Providers page first, then return to configure the engine profile.",
       "optionalSuffix": "· Optional",
       "staleDescription": "Choose an enabled provider below{{optionalClause}}.",
       "staleOptionalClause": ", or clear the link to use CLI login",
       "staleTitle": "The original LLM provider is disabled or does not match this type"
     },
-    "providerSync": {
-      "descriptionOnly": "Sync copies the provider's BaseURL, protocol, API key, default model and model catalog to the remote agentred state file. Other form changes are not saved.",
-      "descriptionSave": "The selected remote agentred does not have these providers configured. Sync copies the provider's BaseURL, protocol, API key, default model and model catalog to the remote agentred state file, then continues saving the agent backend.",
-      "failedTitle": "Sync Failed",
-      "inlineDescription": "This backend will run on remote agentred. You can sync the selected LLM provider to the remote state file first.",
-      "inlineTitle": "Remote Provider Sync",
-      "requiredDescription": "The remote runtime can only read providers from its own state file. Unsynced providers trigger provider not configured.",
-      "requiredTitle": "Provider Sync Required",
-      "syncAndSave": "Sync and Save",
-      "syncRemote": "Sync to Remote",
-      "syncing": "Syncing...",
-      "title": "Sync Remote LLM Provider"
-    },
     "proxy": {
       "notRunning": "Local HTTP proxy is not running",
       "openSettings": "Open Settings",
-      "running": "Requests route through the local HTTP proxy ({{url}}). Secrets stay inside the app.",
+      "running": "Requests route through the local HTTP proxy ({{url}}). The CLI process gets a token issued by the app, not the provider key.",
       "stopped": "{{label}}{{reasonSuffix}}",
-      "unlinked": "No provider is linked. The CLI uses its own login state, and secrets do not pass through the app."
+      "unlinked": "No provider is linked. The CLI uses its own login state, so there is no provider key involved."
     },
     "reasoning": {
       "label": "Reasoning Effort",
@@ -702,7 +647,7 @@
       "agentCount_one": "{{count}} agent in use",
       "agentCount_other": "{{count}} agents in use",
       "needsAction": "Needs action",
-      "unused": "Not used by any agent",
+      "noDirectReferences": "No members use it directly",
       "bindingCliLogin": "Use CLI login state",
       "bindingHermes": "Hermes owns its model config",
       "bindingInvalid": "Model binding is invalid",
@@ -732,7 +677,7 @@
         "hermes": "Hermes' own config"
       },
       "reasons": {
-        "nameRequired": "Enter a backend name",
+        "nameRequired": "Enter an engine profile name",
         "invalidTarget": "Choose a valid model binding",
         "bindingRequired": "No compatible provider is available; configure one and select a model binding",
         "hermesUrlRequired": "Enter the Hermes Server URL"
@@ -745,6 +690,54 @@
     },
     "test": {
       "passed": "Test passed · {{latency}}ms · {{message}}"
+    },
+    "profile": {
+      "add": "New Engine Profile",
+      "listAriaLabel": "Engine profile list",
+      "createTitle": "New Engine Profile",
+      "editTitle": "Edit Engine Profile",
+      "accountDefault": "Account default",
+      "setAccountDefault": "Set as account default",
+      "setAccountDefaultFailed": "Couldn't set the account default",
+      "defaultUndeletable": "The account default cannot be deleted. Set another profile as the default first.",
+      "empty": {
+        "title": "No engine profiles yet",
+        "description": "Members and departments reference an engine profile to decide which engine runs their sessions and with which model.",
+        "addFirst": "Add First Profile"
+      },
+      "deleteDialog": {
+        "title": "Delete Engine Profile",
+        "description": "Delete \"{{name}}\"? Sessions already pinned to it keep going with its last settings; new sessions can no longer pick it.",
+        "referencesIntro": "These fall back to their parent's engine profile:",
+        "agents": "Members",
+        "departments": "Departments",
+        "referencesFailed": "Couldn't check which members and departments use this profile."
+      },
+      "devices": {
+        "title": "On each device",
+        "empty": "No device reports yet",
+        "loadFailed": "Couldn't load device status",
+        "runnableNative": "Runnable · native login",
+        "runnableProvider": "Runnable · via {{provider}}"
+      },
+      "reason": {
+        "offline": "Offline · last seen {{time}}",
+        "offlineNever": "Offline",
+        "app_not_running": "Agentre isn't running on that computer",
+        "not_paired": "This computer isn't paired with it",
+        "label_missing": "Missing label {{labels}}",
+        "not_in_devices": "Not among the devices this is limited to",
+        "runtime_desktop_only": "{{runtime}} can only run on the desktop app",
+        "runtime_missing": "{{runtime}} is not installed",
+        "runtime_too_old": "{{runtime}} version is too old",
+        "not_logged_in": "{{runtime}} is not logged in",
+        "provider_not_found": "Provider {{provider}} not found",
+        "provider_disabled": "{{provider}} is disabled",
+        "provider_unreachable": "{{provider}} can't be reached from this device",
+        "no_credential": "This device has no credential for {{engine}}",
+        "no_project_path": "No path for {{project}}",
+        "unknown": "Can't run here"
+      }
     }
   },
   "providerPill": {

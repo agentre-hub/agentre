@@ -37,22 +37,26 @@ import { readLastAgentId } from "@/stores/last-agent-persistence";
 import { FailureBody } from "./failure-body";
 import { scopeShowsGlyphs } from "./board/board-wire";
 import { BoardJoinNotice } from "./board/board-join-notice";
-import { BoardExecTargetPill } from "./board/exec-target-pill";
+import { BoardDevicePill } from "./board/device-pill";
+import { BoardEnginePill } from "./board/engine-pill";
 import { BoardModelPill } from "./board/model-pill";
+import { useEngineProfiles } from "./chat-panel/use-engine-profiles";
 import { planStartSession } from "./board/start-session";
 import { useBoardDrag } from "./board/use-board-drag";
 import { useIssueSessions } from "./board/use-issue-sessions";
 
-/** 任务表单里那三个执行字段：共享包的端口只画 pill，值留在宿主这一层。 */
+/** 任务表单里的执行字段：共享包的端口只画 pill，值留在宿主这一层。 */
 type ExecSelection = {
-  agentBackendId: number | null;
+  engineProfileId: number | null;
+  deviceFingerprint: string;
   llmProviderKey: string;
   llmModelKey: string;
 };
 
-/** 没有 Agent 就没有机器与模型 —— 三个字段一起空着，不留上一位的档。 */
+/** 没有 Agent 就没有引擎配置、设备与模型 —— 一起空着，不留上一位的选择。 */
 const EMPTY_EXEC: ExecSelection = {
-  agentBackendId: null,
+  engineProfileId: null,
+  deviceFingerprint: "",
   llmProviderKey: "",
   llmModelKey: "",
 };
@@ -356,9 +360,9 @@ type TaskFormDialogProps = {
  * 任务表单的宿主外壳。
  *
  * 壳本体是共享包的 `TaskFormShell`；留在这里的是它按定义要不到的两样东西 ——
- * 执行段的机器与模型两颗 pill（Wails 可用性判定 + 本机供应商目录），以及这两颗
- * pill 选出来的值：端口只负责画，所以三个执行字段里的后两个由这一层自己持有，
- * 提交时并回表单的值。
+ * 执行段的引擎配置、设备与模型三颗 pill（引擎配置清单、派发函数、本机供应商目录），
+ * 以及它们选出来的值：端口只负责画，所以这几个执行字段由这一层自己持有，提交时并回
+ * 表单的值。
  */
 function TaskFormDialog({
   value,
@@ -371,52 +375,77 @@ function TaskFormDialog({
   onDelete,
 }: TaskFormDialogProps) {
   const [exec, setExec] = React.useState<ExecSelection>(EMPTY_EXEC);
-  // 生效执行档的后端类型：机器那一颗解析出来往上报，模型那一颗拿它过兼容判据。
-  // 空串 = 没选机器（「跟随 Agent 绑定」），这时才轮到 Agent 自己那个后端类型。
-  const [execBackendType, setExecBackendType] = React.useState("");
+  const { profiles, loaded: profilesLoaded } = useEngineProfiles(
+    value !== null,
+  );
+  const engine = exec.engineProfileId
+    ? profiles.find((p) => p.id === exec.engineProfileId)
+    : undefined;
 
-  // 每次打开都从这条任务已有的值起步：上一条任务选的机器与它无关。
+  // 每次打开都从这条任务已有的值起步：上一条任务选的引擎配置与设备与它无关。
   const formKey = value ? (value.id ?? 0) : null;
   React.useEffect(() => {
     if (!value) return;
     setExec({
-      agentBackendId: value.agentBackendId,
+      engineProfileId: value.engineProfileId,
+      deviceFingerprint: value.deviceFingerprint,
       llmProviderKey: value.llmProviderKey,
       llmModelKey: value.llmModelKey,
     });
-    setExecBackendType("");
     // formKey 就是「这次打开的是哪一条」；value 每次渲染都是新对象。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [formKey]);
 
-  const execTargetPort = React.useCallback(
+  const setEngineProfile = React.useCallback(
+    (engineProfileId: number | null) =>
+      setExec((current) => ({ ...current, engineProfileId })),
+    [],
+  );
+  const enginePort = React.useCallback(
     (ctx: ExecPillContext) => (
-      <BoardExecTargetPill
+      <BoardEnginePill
         className={ctx.className}
-        agentId={ctx.agentId}
-        projectId={ctx.projectId}
-        backendId={exec.agentBackendId}
-        onChange={(agentBackendId) =>
-          setExec((current) => ({ ...current, agentBackendId }))
-        }
-        onResolvedBackendType={setExecBackendType}
+        profiles={profiles}
+        loaded={profilesLoaded}
+        value={exec.engineProfileId}
+        onChange={setEngineProfile}
         disabled={ctx.disabled}
       />
     ),
-    [exec.agentBackendId],
+    [exec.engineProfileId, profiles, profilesLoaded, setEngineProfile],
+  );
+
+  const devicePort = React.useCallback(
+    (ctx: ExecPillContext) => (
+      <BoardDevicePill
+        className={ctx.className}
+        agentId={ctx.agentId}
+        projectId={ctx.projectId}
+        engineProfileId={exec.engineProfileId}
+        value={exec.deviceFingerprint}
+        onChange={(deviceFingerprint) =>
+          setExec((current) => ({ ...current, deviceFingerprint }))
+        }
+        disabled={ctx.disabled}
+      />
+    ),
+    [exec.deviceFingerprint, exec.engineProfileId],
   );
 
   const modelTargetPort = React.useCallback(
     (ctx: ExecPillContext) => (
       <BoardModelPill
         className={ctx.className}
-        // 生效档优先：选了机器就按那台机器的后端类型过兼容判据，「跟随 Agent
-        // 绑定」时才退回 Agent 自己那个。拿 Agent 那个一路用到底的话，挑一台
-        // codex 的机器，模型仍按 claudecode 筛。
+        // 选了引擎配置就按它的运行时过兼容判据，「跟随成员」时才退回 Agent 自己那个。
+        // 拿 Agent 那个一路用到底的话，挑一份 codex 的引擎配置，模型仍按 claudecode 筛。
         backendType={
-          execBackendType || (agentByID.get(ctx.agentId)?.backendType ?? "")
+          engine?.type ?? agentByID.get(ctx.agentId)?.backendType ?? ""
         }
-        boundProviderKey={agentByID.get(ctx.agentId)?.llmProviderKey}
+        boundProviderKey={
+          engine
+            ? engine.llmProviderKey
+            : agentByID.get(ctx.agentId)?.llmProviderKey
+        }
         providerKey={exec.llmProviderKey}
         modelKey={exec.llmModelKey}
         onChange={(target) =>
@@ -429,7 +458,7 @@ function TaskFormDialog({
         disabled={ctx.disabled}
       />
     ),
-    [agentByID, execBackendType, exec.llmModelKey, exec.llmProviderKey],
+    [agentByID, engine, exec.llmModelKey, exec.llmProviderKey],
   );
 
   if (!value) return null;
@@ -442,7 +471,8 @@ function TaskFormDialog({
           projects={projects}
           labels={labels}
           agentOptions={agentOptions}
-          execTargetPort={execTargetPort}
+          enginePort={enginePort}
+          devicePort={devicePort}
           modelTargetPort={modelTargetPort}
           onClose={onClose}
           onDelete={

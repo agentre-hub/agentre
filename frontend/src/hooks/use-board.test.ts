@@ -255,7 +255,7 @@ describe("useBoard", () => {
     await waitFor(() => expect(issueList).toHaveBeenCalledTimes(2));
   });
 
-  it("Given a new task, When it is saved, Then all three execution fields ride along", async () => {
+  it("Given a new task, When it is saved, Then every execution field rides along", async () => {
     const { result } = renderHook(() => useBoard(query(), () => null));
     await waitFor(() => expect(result.current.viewModel.loading).toBe(false));
 
@@ -266,7 +266,8 @@ describe("useBoard", () => {
       projectId: 4,
       labelIds: [1],
       assigneeAgentId: 7,
-      agentBackendId: 9,
+      engineProfileId: 9,
+      deviceFingerprint: "fp-box",
       llmProviderKey: "prov",
       llmModelKey: "model",
     });
@@ -278,7 +279,8 @@ describe("useBoard", () => {
       labelIDs: [1],
       stage: "doing",
       assigneeAgentID: 7,
-      agentBackendID: 9,
+      engineProfileId: 9,
+      deviceFingerprint: "fp-box",
       llmProviderKey: "prov",
       llmModelKey: "model",
     });
@@ -296,7 +298,8 @@ describe("useBoard", () => {
       projectId: null,
       labelIds: [],
       assigneeAgentId: null,
-      agentBackendId: null,
+      engineProfileId: null,
+      deviceFingerprint: "",
       llmProviderKey: "",
       llmModelKey: "",
     });

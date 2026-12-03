@@ -1,6 +1,8 @@
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
+import { deviceLabels } from "@agentre-hub/agentre-ui";
+
 import { useDeviceListStore } from "@/stores/device-list-store";
 
 import {
@@ -45,7 +47,7 @@ export function useDeviceMentionItems(): DeviceMentionItem[] {
   }, [refresh]);
 
   const selfFallbackName = t("remoteDevices.thisDevice");
-  return useMemo(
+  const items = useMemo(
     () =>
       buildDeviceMentionItems({
         rows: mergeDeviceSources(lanDevices, {
@@ -64,4 +66,12 @@ export function useDeviceMentionItems(): DeviceMentionItem[] {
       selfFallbackName,
     ],
   );
+  return useMemo(() => {
+    const labels = deviceLabels(items, (item) => ({
+      fingerprint: item.fp,
+      name: item.name,
+      kind: item.kind,
+    }));
+    return items.map((item) => ({ ...item, displayParts: labels(item) }));
+  }, [items]);
 }

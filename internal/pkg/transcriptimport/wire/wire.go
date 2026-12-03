@@ -2,10 +2,7 @@
 // 参数 / 结果、错误 sentinel 与 typed RPC error code 的双向翻译。daemon 端 handler
 // 与 host 端服务共享这一份类型,避免 Protobuf shape 漂移。
 //
-// **新开方法族,不给既有方法族加字段**(spec 硬约束 3):给既有方法族加字段的话,
-// 旧 agentred 会静默忽略新字段并按旧语义应答 —— 「这台机器没有会话」与「这个
-// daemon 不认识这件事」在 UI 上长得一模一样,版本偏斜就不可见了。新方法族在旧
-// daemon 上直接回 -32601(method not found),host 侧据此报 unsupported。
+// 导入是独立的方法族,不给别的方法族加字段(spec 硬约束 3)。
 //
 // 命名约定与 internal/pkg/workspacefs/wire 一致:
 //   - 方法在 "transcriptimport.*" 命名空间下
@@ -15,11 +12,8 @@
 //     同一个数字,两边都没有编译器或守卫看得见。搬过去之后守卫立刻判红,这一段
 //     因此重新分到 -32060..-32062。
 //
-// 三态分工(spec「远端」):
-//   - **ok / unavailable 是按后端答的**,在 BackendScan.Status 里如实往返:某台
-//     机器上没装 codex,只有 codex 那一档 unavailable,claude 照常出结果。
-//   - **unsupported 是设备级的**,不在本包的取值里 —— 它是 host 侧对 -32601 的
-//     翻译,daemon 一旦认识这个方法族就永远答不出 unsupported。
+// ok / unavailable 是按后端答的(spec「远端」),在 BackendScan.Status 里如实往返:
+// 某台机器上没装 codex,只有 codex 那一档 unavailable,claude 照常出结果。
 package wire
 
 import (
@@ -69,9 +63,8 @@ func ToRPCError(err error) *rpcerror.Error {
 	return nil
 }
 
-// FromRPCError 反向把 *rpcerror.Error 翻成 sentinel。未知 code 返原 err ——
-// 尤其是 -32601:它必须原样传上去,由 host 侧翻成 unsupported,而不是在这里被
-// 抹成「后端不可用」(那正是硬约束 3 要防的静默降级)。
+// FromRPCError 反向把 *rpcerror.Error 翻成 sentinel。未知 code 返原 err,
+// 不在这里抹成「后端不可用」:别的失败要如实报出来。
 func FromRPCError(err error) error {
 	var rpcErr *rpcerror.Error
 	if !errors.As(err, &rpcErr) {

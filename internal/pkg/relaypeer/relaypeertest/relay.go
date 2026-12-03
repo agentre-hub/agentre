@@ -46,6 +46,9 @@ type Machine struct {
 	// RejectVersion makes auth.account refuse the caller with CodeProtocolVersion,
 	// the way agentred on another release refuses a peer (its sentence, its version).
 	RejectVersion bool
+	// OmitProtocol makes auth.account succeed without a protocol_version, the way a
+	// peer that does not speak this protocol at all answers.
+	OmitProtocol bool
 	// Identify maps the caller's credential to the identity the machine files
 	// its sessions under (AuthAccountResponse.peer_fingerprint). nil = "fp:" + credential.
 	Identify func(credential string) string
@@ -97,6 +100,9 @@ func (r *Relay) AddMachine(m *Machine) {
 			}
 			if conn := protorpc.ConnFromContext(ctx); conn != nil {
 				conn.SetAuth(protorpc.AuthState{Authenticated: true, DeviceFingerprint: fp})
+			}
+			if m.OmitProtocol {
+				return &agentrewire.AuthAccountResponse{Ok: true, PeerFingerprint: fp}, nil
 			}
 			return &agentrewire.AuthAccountResponse{Ok: true, ProtocolVersion: protocol, PeerFingerprint: fp}, nil
 		})

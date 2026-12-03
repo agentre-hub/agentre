@@ -41,3 +41,12 @@ func TestContract_DesktopToAgentredRowsRequireAgentredHost(t *testing.T) {
 		}
 	}
 }
+
+// 没有调用方的方法是旧入口:两端同版本时谁也不会发它,留着只多一份要维护的协议面。
+func TestContract_GivenEveryRow_ThenSomeoneCallsIt(t *testing.T) {
+	for _, req := range wireinbound.Contract() {
+		if len(req.Callers) == 0 {
+			t.Errorf("%v has no caller: remove it from the protocol", req.Method)
+		}
+	}
+}

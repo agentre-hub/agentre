@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 
 describe("tab-settings-store", () => {
-  it("默认关闭：升级后不悄悄改变标签顺序", () => {
+  it("默认关闭：用户没打开时标签顺序不变", () => {
     expect(DEFAULT_TAB_SETTINGS).toEqual({ groupNewByProject: false });
   });
 

@@ -11,7 +11,8 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/daemon/state"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/devicefacts"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/hermes/hermesauth"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/hermes/hermesgateway"
 	"github.com/agentre-hub/agentre/internal/pkg/backendcred"
@@ -41,6 +42,9 @@ type BackendCredentialDeps struct {
 	State         BackendCredentialState
 	ProbeHermes   func(ctx context.Context, req hermesgateway.ProbeRequest) (string, error)
 	ProbeOpenClaw func(ctx context.Context, config openclawgateway.Config, selection openclawgateway.ProbeSelection) (*openclawgateway.ProbeResult, error)
+	// Connections records each connection test's outcome for the device facts
+	// ("上次连接是否成功"); nil uses the process-wide devicefacts.DefaultConnections.
+	Connections *devicefacts.ConnectionLog
 }
 
 // BackendCredentialHandlers answers the device-local backend credential
@@ -56,6 +60,7 @@ type BackendCredentialHandlers struct {
 	hermes        *backendcred.HermesCredentials
 	probeHermes   func(ctx context.Context, req hermesgateway.ProbeRequest) (string, error)
 	probeOpenClaw func(ctx context.Context, config openclawgateway.Config, selection openclawgateway.ProbeSelection) (*openclawgateway.ProbeResult, error)
+	connections   *devicefacts.ConnectionLog
 }
 
 // NewBackendCredentialHandlers constructs the handlers. One instance must serve
@@ -68,6 +73,10 @@ func NewBackendCredentialHandlers(deps BackendCredentialDeps) *BackendCredential
 		hermes:        backendcred.NewHermesCredentials(func() backendcred.Store { return store }),
 		probeHermes:   deps.ProbeHermes,
 		probeOpenClaw: deps.ProbeOpenClaw,
+		connections:   deps.Connections,
+	}
+	if h.connections == nil {
+		h.connections = devicefacts.DefaultConnections()
 	}
 	if h.probeHermes == nil {
 		h.probeHermes = hermesgateway.Probe
@@ -104,7 +113,7 @@ func invalidParams(message string) error {
 }
 
 func normalizedHermesURL(raw string) (string, error) {
-	base, err := agent_backend_entity.NormalizeHermesURL(raw)
+	base, err := engine_profile_entity.NormalizeHermesURL(raw)
 	if err != nil {
 		return "", invalidParams("invalid hermes url")
 	}
@@ -114,15 +123,15 @@ func normalizedHermesURL(raw string) (string, error) {
 // Status reports whether a credential is on this device. It never says whether
 // a Hermes login has expired: only a connection finds that out.
 func (h *BackendCredentialHandlers) Status(_ context.Context, request *agentrewire.BackendCredentialStatusRequest) (*agentrewire.BackendCredentialStatusResponse, error) {
-	switch agent_backend_entity.BackendType(request.GetBackendType()) {
-	case agent_backend_entity.TypeOpenClaw:
+	switch engine_profile_entity.BackendType(request.GetBackendType()) {
+	case engine_profile_entity.TypeOpenClaw:
 		account := backendcred.OpenClawTokenAccount(request.GetSyncId())
 		if account == "" {
 			return nil, invalidParams("sync id required")
 		}
 		_, saved := h.state.BackendCredential(account)
 		return &agentrewire.BackendCredentialStatusResponse{OpenclawTokenSaved: saved}, nil
-	case agent_backend_entity.TypeHermes:
+	case engine_profile_entity.TypeHermes:
 		base, err := normalizedHermesURL(request.GetHermesUrl())
 		if err != nil {
 			return nil, err
@@ -238,10 +247,10 @@ func (h *BackendCredentialHandlers) HermesLogout(ctx context.Context, request *a
 
 // TestConnection connects to the backend once with this device's credentials.
 func (h *BackendCredentialHandlers) TestConnection(ctx context.Context, request *agentrewire.BackendConnectionTestRequest) (*agentrewire.BackendConnectionTestResponse, error) {
-	switch agent_backend_entity.BackendType(request.GetBackendType()) {
-	case agent_backend_entity.TypeHermes:
+	switch engine_profile_entity.BackendType(request.GetBackendType()) {
+	case engine_profile_entity.TypeHermes:
 		return h.testHermes(ctx, request)
-	case agent_backend_entity.TypeOpenClaw:
+	case engine_profile_entity.TypeOpenClaw:
 		return h.testOpenClaw(ctx, request), nil
 	default:
 		return nil, invalidParams("backend type must be openclaw or hermes")
@@ -260,6 +269,7 @@ func (h *BackendCredentialHandlers) testHermes(ctx context.Context, request *age
 		URL: base, AuthProvider: request.GetHermesAuthProvider(), Credentials: h.hermes,
 	})
 	latency := time.Since(start).Milliseconds()
+	h.connections.Record(string(engine_profile_entity.TypeHermes), base, err == nil)
 	if err != nil {
 		response := &agentrewire.BackendConnectionTestResponse{Code: backendcred.HermesResultCode(err), LatencyMs: latency}
 		if response.Code == "" {
@@ -271,7 +281,7 @@ func (h *BackendCredentialHandlers) testHermes(ctx context.Context, request *age
 }
 
 func (h *BackendCredentialHandlers) testOpenClaw(ctx context.Context, request *agentrewire.BackendConnectionTestRequest) *agentrewire.BackendConnectionTestResponse {
-	gatewayURL, err := agent_backend_entity.NormalizeOpenClawGatewayURL(request.GetOpenclawGatewayUrl())
+	gatewayURL, err := engine_profile_entity.NormalizeOpenClawGatewayURL(request.GetOpenclawGatewayUrl())
 	if err != nil {
 		return &agentrewire.BackendConnectionTestResponse{Code: backendcred.OpenClawURLCode(err)}
 	}
@@ -294,6 +304,7 @@ func (h *BackendCredentialHandlers) testOpenClaw(ctx context.Context, request *a
 		URL: gatewayURL, Token: token, Identity: identity, ClientVersion: configs.Version, Platform: runtime.GOOS,
 	}, openclawgateway.ProbeSelection{AgentID: request.GetOpenclawAgentId(), Model: request.GetOpenclawDefaultModel()})
 	latency := time.Since(start).Milliseconds()
+	h.connections.Record(string(engine_profile_entity.TypeOpenClaw), gatewayURL, err == nil)
 	if err != nil {
 		return &agentrewire.BackendConnectionTestResponse{
 			Code: backendcred.OpenClawResultCode(err), Message: backendcred.RedactSecret(err.Error(), token), LatencyMs: latency,

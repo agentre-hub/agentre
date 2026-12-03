@@ -27,7 +27,6 @@ type createAgentArgs struct {
 	Description   string   `json:"description"`
 	DepartmentID  int64    `json:"departmentId"`
 	ParentAgentID int64    `json:"parentAgentId"`
-	BackendID     int64    `json:"backendId"` // 0=继承调用者 agent 的 backend
 	Prompt        []string `json:"prompt"`
 }
 

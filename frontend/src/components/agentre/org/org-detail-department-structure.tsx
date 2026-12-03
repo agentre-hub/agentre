@@ -1,3 +1,4 @@
+import type * as React from "react";
 import { Crown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -6,6 +7,7 @@ import {
   SelectContent,
   SelectItem,
   SelectTrigger,
+  departmentChainReaches,
 } from "@agentre-hub/agentre-ui";
 
 import { AgentAvatar } from "../primitives";
@@ -23,6 +25,7 @@ export function OrgDetailDepartmentStructure({
   leadAgentId,
   onPickParent,
   onPickLead,
+  engineField,
 }: {
   department: OrgDepartment;
   allDepartments: OrgDepartment[];
@@ -31,12 +34,16 @@ export function OrgDetailDepartmentStructure({
   leadAgentId: number;
   onPickParent: (parentId: number) => void;
   onPickLead: (leadAgentId: number) => void;
+  /** 「成员默认引擎」：排在「归属 / 负责人」之下（规格 2026-11-25「部门」）。 */
+  engineField?: React.ReactNode;
 }) {
   const { t } = useTranslation();
+  // 候选里去掉自己和「选上去就成环」的部门；判据走原始父链，所以现有环里的另一个
+  // 部门也不会被再选一次（后端同样会拒）。
   const parentOptions = allDepartments.filter(
     (d) =>
       d.id !== department.id &&
-      !isDescendant(d.id, department.id, allDepartments),
+      !departmentChainReaches(allDepartments, d.id, department.id),
   );
   const selectedParent =
     parentId > 0
@@ -140,6 +147,8 @@ export function OrgDetailDepartmentStructure({
         </Select>
       </section>
 
+      {engineField}
+
       <OrgMemoryRow owner={{ kind: "department", id: department.id }} />
     </section>
   );
@@ -189,18 +198,4 @@ function LeaderSelectPreview({ agent }: { agent: OrgAgent }) {
       <LeadBadge color={color} />
     </div>
   );
-}
-
-function isDescendant(
-  candidateId: number,
-  ancestorId: number,
-  all: OrgDepartment[],
-): boolean {
-  const byId = new Map(all.map((d) => [d.id, d]));
-  let cur: number | undefined = candidateId;
-  while (cur && cur > 0) {
-    if (cur === ancestorId) return true;
-    cur = byId.get(cur)?.parentId;
-  }
-  return false;
 }

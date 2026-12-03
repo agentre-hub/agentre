@@ -42,8 +42,8 @@ beforeEach(() => {
 describe("useDesktopTranscriptPorts 的 openMention", () => {
   it.each([
     ["agent", "/org"],
-    // `/projects` 那一页早已并进索引、只剩一条回 `/chat` 的重定向 —— 人就在
-    // `/chat` 上，点了等于没点。去处是索引里的那个项目本身。
+    // 项目的去处是 `/chat` 索引里的那一组本身（`?reveal=` 让索引展开祖先、滚到
+    // 位、亮一下），不是另开一页。
     ["project", "/chat?reveal=1"],
   ] as const)(
     "Given a %s mention chip, When it is clicked, Then the desktop routes to its own page",
@@ -74,8 +74,7 @@ describe("useDesktopTranscriptPorts 的 openMention", () => {
 describe("desktopTranscriptPorts 的 previewFile", () => {
   // 转录点开的预览要回答的是「这个文件**现在**长什么样」(spec「入口与可用性」:
   // 「显示该文件当前在那台机器上的内容」),所以入口模式是 directory —— 面板据此
-  // 走注入的 readFile 端口读工作区正文。"session" 是侧栏「本次会话」那一档的
-  // 工具 diff:那一档一次取数都不打,画的是重放出来的改动,不是当前内容。
+  // 走注入的 readFile 端口读工作区正文,而不是与 HEAD 对比。
   it("Given files.open_action is preview, When previewFile is called, Then it opens the tab in the mode that reads the file's current content", () => {
     useFileSettingsStore.setState({ settings: { openAction: "preview" } });
 

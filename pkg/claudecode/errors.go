@@ -40,7 +40,7 @@ func (e *APIError) Error() string { return e.Text }
 // Is 让 errors.Is(err, ErrAPIError) 命中，供上层分类而不依赖文案匹配。
 func (e *APIError) Is(target error) bool { return target == ErrAPIError }
 
-// ProcessExitError 子进程非 0 退出时的结构化错误，便于上层（agent_backend_svc/prober）
+// ProcessExitError 子进程非 0 退出时的结构化错误，便于上层（engine_profile_svc/prober）
 // 用 errors.As 精确拿到 exit code 和 stderr 文本。
 //
 // 注意：当 stderr 命中 "Conversation not found" 这类 sentinel 串时仍优先返回

@@ -43,14 +43,14 @@ func (r *Runtime) QueryCLIModels(ctx context.Context, req agentruntime.CLIModelQ
 			return c.QueryModels(ctx)
 		}
 	}
-	logger.Ctx(ctx).Debug("codex.QueryCLIModels: starting query process", zap.Int64("backendId", backend.ID))
+	logger.Ctx(ctx).Debug("codex.QueryCLIModels: starting query process", zap.Int64("engineProfileId", backend.ID))
 	queryCtx, cancel := context.WithTimeout(ctx, agentruntime.CLIModelQueryTimeout)
 	defer cancel()
 	result, err := query(queryCtx, codex.New(opts...))
 	if err != nil {
 		return agentruntime.CLIModelCatalog{}, err
 	}
-	logger.Ctx(ctx).Debug("codex.QueryCLIModels: query process completed", zap.Int64("backendId", backend.ID))
+	logger.Ctx(ctx).Debug("codex.QueryCLIModels: query process completed", zap.Int64("engineProfileId", backend.ID))
 	catalog := agentruntime.CLIModelCatalog{
 		Models:           make([]agentruntime.CLIModel, 0, len(result.Models)),
 		EffectiveValue:   result.EffectiveModel,

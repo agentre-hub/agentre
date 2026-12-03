@@ -81,9 +81,9 @@ func TestSyncOnce_GivenAnotherAccountOnTheSameServer_Rebases(t *testing.T) {
 	assert.Equal(t, int64(0), h.transport.pulledAt[0])
 }
 
-// 老装机升级上来时本地没有这条身份记录。它**不该**被当成一次换 server:那会让所有
-// 存量用户在升级后各做一次全量重同步。记下当前身份、照常按游标增量拉即可——真的
-// 在升级前换过 server 的那些,server 的「游标超出序列的头」守卫仍然接着(rebase.go)。
+// 本地还没有这条身份记录。它**不该**被当成一次换 server:那会让人人第一次同步都做
+// 一次全量重同步。记下当前身份、照常按游标增量拉即可 —— 真的换过 server 的,server
+// 的「游标超出序列的头」守卫仍然接着(rebase.go)。
 func TestSyncOnce_GivenNoRecordedIdentity_AdoptsCurrentWithoutRebasing(t *testing.T) {
 	h := newHarness(t, true)
 	ctx := context.Background()
@@ -91,7 +91,7 @@ func TestSyncOnce_GivenNoRecordedIdentity_AdoptsCurrentWithoutRebasing(t *testin
 
 	require.NoError(t, h.svc.SyncOnce(ctx))
 
-	assert.Equal(t, []int64{500}, h.transport.pulledAt, "升级不触发全量重同步")
+	assert.Equal(t, []int64{500}, h.transport.pulledAt, "没有记录时不触发全量重同步")
 
 	got, err := h.svc.loadServerIdentity(ctx)
 	require.NoError(t, err)
@@ -178,5 +178,5 @@ func TestAccount_GivenTheSameServerAndUser_ReturnsAStableKey(t *testing.T) {
 	require.True(t, ok)
 
 	assert.Equal(t, first, second)
-	assert.Equal(t, int64(7), first, "存量行盖着的就是这个数（迁移把它播成了账号键）")
+	assert.Equal(t, int64(7), first, "账号键就是本机为这次 (server, 用户) 分配的那个数")
 }

@@ -5,7 +5,7 @@ import (
 	"maps"
 	"sync"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 )
 
@@ -28,11 +28,11 @@ type Runtime interface {
 
 var (
 	registryMu sync.RWMutex
-	registry   = map[agent_backend_entity.BackendType]Runtime{}
+	registry   = map[engine_profile_entity.BackendType]Runtime{}
 )
 
 // RuntimeFor 查询;未注册返 nil。
-func RuntimeFor(t agent_backend_entity.BackendType) Runtime {
+func RuntimeFor(t engine_profile_entity.BackendType) Runtime {
 	registryMu.RLock()
 	defer registryMu.RUnlock()
 	return registry[t]
@@ -40,23 +40,23 @@ func RuntimeFor(t agent_backend_entity.BackendType) Runtime {
 
 // RegisteredRuntimes 列出所有已注册 runtime 的快照副本;供 chat_svc / daemon
 // 做 capability 投影和运行时能力预校验。
-func RegisteredRuntimes() map[agent_backend_entity.BackendType]Runtime {
+func RegisteredRuntimes() map[engine_profile_entity.BackendType]Runtime {
 	registryMu.RLock()
 	defer registryMu.RUnlock()
-	out := make(map[agent_backend_entity.BackendType]Runtime, len(registry))
+	out := make(map[engine_profile_entity.BackendType]Runtime, len(registry))
 	maps.Copy(out, registry)
 	return out
 }
 
 // RegisterRuntime 各 runtime 子包在 init() 时调用,把 *Runtime 实例登记进注册表。
-func RegisterRuntime(t agent_backend_entity.BackendType, r Runtime) {
+func RegisterRuntime(t engine_profile_entity.BackendType, r Runtime) {
 	registryMu.Lock()
 	defer registryMu.Unlock()
 	registry[t] = r
 }
 
 // SwapRuntimeForTest 单元测试临时替换 RuntimeFor 注册表项,返回 restore 闭包。
-func SwapRuntimeForTest(t agent_backend_entity.BackendType, r Runtime) func() {
+func SwapRuntimeForTest(t engine_profile_entity.BackendType, r Runtime) func() {
 	registryMu.Lock()
 	old, existed := registry[t]
 	registry[t] = r

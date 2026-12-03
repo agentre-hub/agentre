@@ -204,7 +204,10 @@ describe("agentre-ui package boundary", () => {
    *     ToastState，`<Toaster/>` 挂在宿主 App.tsx，第二份的 toast 谁也看不见）。
    *   - dep —— 纯渲染/纯函数，多一份只是体积：react-markdown / remark-gfm /
    *     rehype-highlight / lucide-react / @iconify/react（离线 IconifyIcon 对象，
-   *     不碰共享 registry）/ clsx / tailwind-merge / cva / @xterm/*。
+   *     不碰共享 registry）/ clsx / tailwind-merge / cva / @xterm/*，以及
+   *     @dnd-kit/core + @dnd-kit/sortable（设备排序的 DndContext 与 useSortable 同在包里的
+   *     device-sortable-list，宿主从不把自己的 dnd-kit 上下文与它混用；版本范围与两个宿主
+   *     自带的那份一致，正常会被去重成一份）。
    *
    * 刻意**不声明**的两个：zustand（全局状态属于宿主，包只收 props/ports）、
    * react-router-dom（跳转是外壳能力，该走 ports 而不是包内 `useNavigate`）。

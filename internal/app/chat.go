@@ -6,7 +6,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/ipc"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 )
 
 // ListChatAgents 聚合返回左栏 Agent 列表（含每个 Agent 的最近会话和可对话状态）。
@@ -29,12 +28,6 @@ func (a *App) ListChatIndexSessions(req *chat_svc.ListIndexSessionsRequest) (*ch
 // 消息）。恢复出来、还没激活过的会话标签靠它显示真实标题与 agent 头像。
 func (a *App) ListChatSessionsByIDs(req *chat_svc.ListSessionsByIDsRequest) (*chat_svc.ListSessionsByIDsResponse, error) {
 	return chat_svc.Chat().ListSessionsByIDs(a.ctx, req)
-}
-
-// ListAgentExecTargetAvailability 逐档判定 R15 执行目标列表的可用性，供组织架构页
-// Agent 详情展示（任务 12）。projectID<=0 表示自由会话，不做项目路径判定。
-func (a *App) ListAgentExecTargetAvailability(agentID int64, projectID int64) ([]exec_target_svc.ExecTargetAvailabilityView, error) {
-	return exec_target_svc.ExecTarget().ListExecTargetAvailability(a.ctx, agentID, projectID)
 }
 
 // EnsureChatSession 为某 agent 建一个普通用户会话并返回 sessionId（不发消息、不起 turn）。
@@ -79,8 +72,8 @@ func (a *App) GetChatLaunchCommand(req *chat_svc.LaunchCommandRequest) (*chat_sv
 // GetSessionGitState 拉某 session 对应 cwd 的 git 状态快照, 供右侧上下文侧栏的
 // branch / worktree / dirty / ahead·behind 几个 chip 用。本地与远端(agentred)
 // backend 都取真实快照(远端经 workspacefs.gitState RPC);设备未配对 / cwd
-// 解析不出 / 调用失败(含旧 daemon 的方法不存在)一律降级为 notARepo=true,
-// 让前端折叠 chip 区,而不是把异常暴露给这个纯展示区域。
+// 解析不出 / 调用失败一律降级为 notARepo=true,让前端折叠 chip 区,而不是把
+// 异常暴露给这个纯展示区域。
 func (a *App) GetSessionGitState(req *chat_svc.GetSessionGitStateRequest) (*chat_svc.GetSessionGitStateResponse, error) {
 	return chat_svc.Chat().GetSessionGitState(a.ctx, req)
 }
@@ -143,7 +136,7 @@ func (a *App) StopChatMessage(req *chat_svc.StopRequest) (*chat_svc.StopResponse
 
 // StopBackgroundTask 停掉某个后台任务 / 子 agent(run_in_background bash / subagent),
 // 而非中断整个 turn。走 CLI control_request{stop_task}。仅 claudecode 后端支持(按
-// capability 门控前端按钮);缺 task_id 的老会话返 ChatStopBgTaskUnknown。
+// capability 门控前端按钮);缺 task_id 时返 ChatStopBgTaskUnknown。
 func (a *App) StopBackgroundTask(req *chat_svc.StopBackgroundTaskRequest) (*chat_svc.StopBackgroundTaskResponse, error) {
 	return chat_svc.Chat().StopBackgroundTask(a.ctx, req)
 }

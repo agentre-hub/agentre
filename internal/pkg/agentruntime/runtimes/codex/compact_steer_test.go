@@ -9,7 +9,7 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	pkgcodex "github.com/agentre-hub/agentre/pkg/codex"
 )
@@ -47,7 +47,7 @@ func compactSteerRuntime(t *testing.T, compact bool) (r *Runtime, stream *steera
 	t.Cleanup(restore)
 	r = NewWithPool(agentruntime.NewCLISessionPool(8))
 	events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex)},
+		Backend:   &engine_profile_entity.Backend{Type: string(engine_profile_entity.TypeCodex)},
 		SessionID: 61, Cwd: t.TempDir(), UserText: "go", Compact: compact, ProviderSessionID: "thread-1",
 	})
 	require.NoError(t, err)

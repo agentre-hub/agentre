@@ -63,16 +63,18 @@ type orgGetDeptView struct {
 }
 
 type orgGetAgentView struct {
-	ID              int64                          `json:"id"`
-	Name            string                         `json:"name"`
-	Description     string                         `json:"description"`
-	SystemBadge     string                         `json:"systemBadge,omitempty"`
-	DepartmentID    int64                          `json:"departmentId"`
-	DepartmentName  string                         `json:"departmentName"`
-	ParentAgentID   int64                          `json:"parentAgentId"`
-	ParentAgentName string                         `json:"parentAgentName"`
-	Backend         *department_svc.BackendSummary `json:"backend,omitempty"` // BackendSummary 本身是安全子集
-	SortOrder       int                            `json:"sortOrder"`
+	ID              int64  `json:"id"`
+	Name            string `json:"name"`
+	Description     string `json:"description"`
+	SystemBadge     string `json:"systemBadge,omitempty"`
+	DepartmentID    int64  `json:"departmentId"`
+	DepartmentName  string `json:"departmentName"`
+	ParentAgentID   int64  `json:"parentAgentId"`
+	ParentAgentName string `json:"parentAgentName"`
+	// Engine 成员生效的引擎配置(名称/运行时/来自成员自己、部门还是账号默认);无处可用时省略。
+	// EffectiveEngineView 本身只有 id/名称/来源,是安全子集。
+	Engine    *department_svc.EffectiveEngineView `json:"engine,omitempty"`
+	SortOrder int                                 `json:"sortOrder"`
 }
 
 // orgGetView 把 LoadOrgResponse 投影成 org_get 的返回视图。
@@ -90,7 +92,7 @@ func orgGetView(resp *department_svc.LoadOrgResponse) any {
 			ID: a.ID, Name: a.Name, Description: a.Description, SystemBadge: a.SystemBadge,
 			DepartmentID: a.DepartmentID, DepartmentName: a.DepartmentName,
 			ParentAgentID: a.ParentAgentID, ParentAgentName: a.ParentAgentName,
-			Backend: a.Backend, SortOrder: a.SortOrder,
+			Engine: a.EffectiveEngine, SortOrder: a.SortOrder,
 		})
 	}
 	return map[string]any{"departments": depts, "agents": agents}
@@ -103,7 +105,7 @@ func orgToolSchemas() []any {
 	return []any{
 		map[string]any{
 			"name":        "org_get",
-			"description": "获取完整组织架构:部门树、agent 及挂载关系(部门/上级 agent)、各 agent 的 backend 摘要。无参数。",
+			"description": "获取完整组织架构:部门树、agent 及挂载关系(部门/上级 agent)、各 agent 生效的引擎配置。无参数。",
 			"inputSchema": map[string]any{
 				"type":       "object",
 				"properties": map[string]any{},
@@ -151,7 +153,7 @@ func orgToolSchemas() []any {
 		},
 		map[string]any{
 			"name":        "org_create_agent",
-			"description": "新建 agent" + approvalNote,
+			"description": "新建 agent;新 agent 不单独设引擎配置,跟随所在部门(没有部门时用账号默认)" + approvalNote,
 			"inputSchema": map[string]any{
 				"type":     "object",
 				"required": []string{"name"},
@@ -160,7 +162,6 @@ func orgToolSchemas() []any {
 					"description":   map[string]any{"type": "string", "description": "agent 描述"},
 					"departmentId":  map[string]any{"type": "integer", "description": "所属部门 id"},
 					"parentAgentId": map[string]any{"type": "integer", "description": "上级 agent id"},
-					"backendId":     map[string]any{"type": "integer", "description": "agent 后端 id(0=继承调用者后端)"},
 					"prompt":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "系统提示词(逐段)"},
 				},
 			},

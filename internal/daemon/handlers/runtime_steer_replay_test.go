@@ -14,7 +14,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/handlers/mock_handlers"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -120,8 +120,12 @@ func isMethod(method string) func(notifyFrame) bool {
 
 func claudeRunRequest(t *testing.T, conversationID string) *agentrewire.RuntimeRunRequest {
 	t.Helper()
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
-	return &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: conversationID}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
+	return &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: conversationID}
 }
 
 // Given 一条会话正在跑一轮, When 同一条连接或另一条连接(另一个对端)再来 runtime.run,
@@ -131,9 +135,9 @@ func TestRuntime_Run_GivenTheConversationIsRunning_WhenAnyPeerStartsAnotherTurn_
 	turns := newScriptedTurns(2)
 	rt := &fullRT{runFn: turns.run}
 	notif, sess := newRecordingOutbound(), newRecordingSessions()
-	first := newRuntimeHandlersOn(rt, sess, notif)
+	first := newRuntimeHandlersOn(t, rt, sess, notif)
 	// 另一条连接:生产上每条连接一个 handler,背后是同一个 Daemon 级的会话仓储。
-	second := newRuntimeHandlersOn(rt, sess, notif)
+	second := newRuntimeHandlersOn(t, rt, sess, notif)
 	ctx := context.Background()
 	cid := convID(61)
 
@@ -178,9 +182,9 @@ func TestRuntime_Fanout_GivenSteersLeftWhenTheTurnEnds_ThenAgentredStartsTheNext
 	src := newFakeSteerSource()
 	src.Record("q2", handlers.SteerSourceEntry{Peer: "sha256:phone", Name: "iPhone"})
 	notif, sess := newRecordingOutbound(), newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, SteerSource: src,
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
 	ctx := context.Background()
 	cid := convID(62)
@@ -323,9 +327,9 @@ func TestRuntime_Fanout_GivenSteersLeftWhenTheTurnEnds_ThenTheReplayTurnTranscri
 	src := newFakeSteerSource()
 	src.Record("q2", handlers.SteerSourceEntry{Peer: "sha256:phone", Name: "iPhone"})
 	notif, sess := newRecordingOutbound(), newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, SteerSource: src, Transcript: tp,
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
 	cid := convID(65)
 	req := claudeRunRequest(t, cid)

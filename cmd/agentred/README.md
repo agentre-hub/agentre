@@ -8,6 +8,54 @@ The daemon is stateful: it keeps runtime/account configuration in `state.json`
 and durable sessions and their transcripts in its own `agentred.db` SQLite
 database.
 
+## Before installing the first release
+
+The first release neither converts nor cleans up data written by any earlier
+agentred build. If such a build was ever run on this machine, do the following **before** running an installer, `agentred update` or the commands below. The order matters: `install.sh` and `agentred update` restart a
+registered service, even one that is stopped, which would start the new
+agentred on the old data.
+
+1. **Find the data directory the old agentred uses.** It is the default in
+   [Storage layout](#storage-layout) unless `AGENTRED_DATA_DIR` was set. A
+   registered service keeps the directory it was installed with, whatever the
+   current shell says: look for `AGENTRED_DATA_DIR` in the plist or unit file
+   that `agentred service status` prints. On Windows it is in the launcher
+   script that the `AgentreAgentred` scheduled task runs, which is stored in the
+   data directory itself. For a container, see
+   [`deploy/README.md`](../../deploy/README.md#安装首个版本之前).
+2. **Stop the old agentred and remove its service** with
+   `agentred service uninstall` (on Windows, do this before moving the
+   directory, because the launcher script is in it). Also stop any agentred that
+   was started by hand or runs in a container. `agentred status` must no longer
+   reach a daemon. Do this on every machine before installing on any of them:
+   builds from 13–20 September 2026 also report protocol 0.1.0, so the version
+   check does not reject them, but they are not the first release.
+3. **Ask the owner of the data to confirm, then move away or clear the whole
+   data directory.** Moving keeps a way back; clearing cannot be undone. The new
+   agentred then starts without the old sessions and transcripts, pairings, account
+   login, `agentred llm add` providers, and OpenClaw and Hermes credentials. Do
+   not copy `state.json`, or any other file, back into the new directory.
+4. **Install the new agentred, then pair and log in again.** On every machine,
+   check that the commit printed by `agentred --version` is the one you are
+   installing. Run `agentred login` while agentred is stopped. `agentred pair`
+   needs it running; see [Pair with Agentre](#pair-with-agentre). The new
+   agentred is a new device, so also remove the old one from **Settings → Devices** in the
+   desktop app and from the account's device list. Removing it from the account
+   revokes its login there.
+
+**The old directory and its backups may contain plaintext provider keys.** They
+also hold account, pairing and OpenClaw/Hermes credentials. Keep them readable
+by their owner only. An archive or a copy does not necessarily keep the
+directory's permissions, so restrict it as well. Delete all of them when they
+are no longer needed.
+
+Leaving the old directory in place does not upgrade it. With an old `agentred.db` the new
+agentred refuses to start and leaves the database unchanged. It does not clean
+up an old `state.json` either: it ignores the keys that older builds saved under
+`llmProviders`, but they stay in the file until something else rewrites it, such
+as a pairing, a login, a credential refresh or a setting passed to
+`agentred run`.
+
 ## Build from source
 
 Build the daemon from this checkout and install it as a user service:
@@ -30,6 +78,10 @@ agentred update                   # download, verify SHA256, replace, restart
 agentred update --channel beta    # stable (default), beta or nightly
 agentred update --force           # upgrade even while conversations are running
 ```
+
+This upgrades between releases. It is not a way to move from an older build to
+the first release; see
+[Before installing the first release](#before-installing-the-first-release).
 
 `agentred update` resolves the latest release for the channel, downloads the
 asset for this platform, verifies it against the release's `SHA256SUMS`,
@@ -62,7 +114,7 @@ agentred pair
 # Expires in 300 seconds.
 ```
 
-Enter the code in **Settings → Remote devices** in the desktop app. Use
+Enter the code in **Settings → Devices** in the desktop app. Use
 `agentred status` or `agentred service status` to inspect the running daemon,
 including its build version, listen URLs, active sessions, and database size.
 
@@ -100,7 +152,7 @@ listen or account-server settings.
 | `agentred run [flags]` | Boot the daemon in the foreground. |
 | `agentred status` | Query daemon state over local IPC (Unix socket or current-user Windows named pipe). |
 | `agentred pair` | Mint a one-shot pairing code and advertise listen URLs. |
-| `agentred login --server=<url>` | Claim the daemon through the account device flow and persist the server URL. |
+| `agentred login --server=<url>` | Claim the daemon through the account device flow and persist the server URL. Refused before any device code if the server's sync version is missing or different; both sides must use the same version. |
 | `agentred logout` | Log this daemon out of its account. |
 | `agentred service <action>` | Manage the user-level background service. |
 | `agentred update [--check] [--channel=<name>] [--force]` | Download, verify and install the latest release, then restart the registered service. |
@@ -144,8 +196,8 @@ those files in minutes, so turn it on for an investigation, not permanently.
 | Platform | Path |
 |---|---|
 | macOS | `~/Library/Application Support/agentred/` |
-| Linux | `~/.config/agentred/` |
-| Windows | `%LOCALAPPDATA%\agentred\` |
+| Linux | `$XDG_CONFIG_HOME/agentred/`, or `~/.config/agentred/` when `XDG_CONFIG_HOME` is not set |
+| Windows | `%APPDATA%\agentred\` (usually `C:\Users\<user>\AppData\Roaming\agentred\`) |
 
 Important files are:
 

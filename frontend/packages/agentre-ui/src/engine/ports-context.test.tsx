@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   AGENTRE_UI_NAMESPACE,
-  AgentBackendsPanel,
+  EngineProfilesPanel,
   agentreUiResources,
   EngineSettingsPortsProvider,
   LlmProvidersPanel,
@@ -29,10 +29,15 @@ function createPorts(
     updateModel: vi.fn(),
     deleteModel: vi.fn(),
     setDefaultModel: vi.fn(),
-    listBackends: vi.fn().mockResolvedValue([]),
-    createBackend: vi.fn(),
-    updateBackend: vi.fn(),
-    deleteBackend: vi.fn(),
+    listEngineProfiles: vi.fn().mockResolvedValue([]),
+    createEngineProfile: vi.fn(),
+    updateEngineProfile: vi.fn(),
+    deleteEngineProfile: vi.fn(),
+    engineProfiles: {
+      references: vi.fn().mockResolvedValue({ agents: [], departments: [] }),
+      setAccountDefault: vi.fn(),
+      deviceStatus: vi.fn().mockResolvedValue([]),
+    },
     ...overrides,
   };
 }
@@ -58,15 +63,15 @@ describe("engine settings ports are per-subtree", () => {
     renderWithTranslations(
       <>
         <LlmProvidersPanel ports={providerPorts} />
-        <AgentBackendsPanel ports={backendPorts} />
+        <EngineProfilesPanel ports={backendPorts} />
       </>,
     );
 
     await waitFor(() => {
       expect(providerPorts.listProviders).toHaveBeenCalled();
-      expect(backendPorts.listBackends).toHaveBeenCalled();
+      expect(backendPorts.listEngineProfiles).toHaveBeenCalled();
     });
-    expect(providerPorts.listBackends).not.toHaveBeenCalled();
+    expect(providerPorts.listEngineProfiles).not.toHaveBeenCalled();
   });
 
   it("Given the panels mounted in the opposite order, When each loads, Then each panel still calls the ports it was given", async () => {
@@ -75,16 +80,16 @@ describe("engine settings ports are per-subtree", () => {
 
     renderWithTranslations(
       <>
-        <AgentBackendsPanel ports={backendPorts} />
+        <EngineProfilesPanel ports={backendPorts} />
         <LlmProvidersPanel ports={providerPorts} />
       </>,
     );
 
     await waitFor(() => {
       expect(providerPorts.listProviders).toHaveBeenCalled();
-      expect(backendPorts.listBackends).toHaveBeenCalled();
+      expect(backendPorts.listEngineProfiles).toHaveBeenCalled();
     });
-    expect(providerPorts.listBackends).not.toHaveBeenCalled();
+    expect(providerPorts.listEngineProfiles).not.toHaveBeenCalled();
   });
 });
 

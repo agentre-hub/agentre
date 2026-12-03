@@ -24,7 +24,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	pkgimport "github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport/wire"
@@ -201,12 +201,12 @@ func (h *Handlers) scanTargets(backends []string) []scanTarget {
 	}
 	out := make([]scanTarget, 0, len(backends))
 	for _, name := range backends {
-		out = append(out, scanTarget{backend: name, source: h.sourceFor(agent_backend_entity.BackendType(name))})
+		out = append(out, scanTarget{backend: name, source: h.sourceFor(engine_profile_entity.BackendType(name))})
 	}
 	return out
 }
 
-func (h *Handlers) sourceFor(backend agent_backend_entity.BackendType) pkgimport.Source {
+func (h *Handlers) sourceFor(backend engine_profile_entity.BackendType) pkgimport.Source {
 	for _, src := range h.sources() {
 		if src != nil && src.Backend() == backend {
 			return src
@@ -222,7 +222,7 @@ func (h *Handlers) openTranscript(ctx context.Context, backend, locator string) 
 	if backend == "" || locator == "" {
 		return nil, rpcerror.ErrInvalidParams
 	}
-	src := h.sourceFor(agent_backend_entity.BackendType(backend))
+	src := h.sourceFor(engine_profile_entity.BackendType(backend))
 	if src == nil {
 		return nil, wire.ErrBackendUnavailable
 	}

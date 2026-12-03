@@ -29,6 +29,7 @@ func TestToFromRPCError_RoundTrip(t *testing.T) {
 		{"aborted", agentruntime.ErrAborted, ErrCodeAborted},
 		{"session not found", agentruntime.ErrSessionNotFound, ErrCodeSessionNotFound},
 		{"session running", ErrSessionRunning, ErrCodeSessionRunning},
+		{"engine profile unavailable", ErrEngineProfileUnavailable, ErrCodeEngineProfileUnavailable},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -84,7 +85,6 @@ func TestMethodNames_Stable(t *testing.T) {
 		MethodRun:                   "runtime.run",
 		MethodSteer:                 "runtime.steer",
 		MethodCancelSteer:           "runtime.cancelSteer",
-		MethodDrainPending:          "runtime.drainPending",
 		MethodAbort:                 "runtime.abort",
 		MethodSetPermissionMode:     "runtime.setPermissionMode",
 		MethodSubmitAnswer:          "runtime.submitAnswer",
@@ -269,7 +269,7 @@ func TestRunResultDoneFrame_RoundTrip(t *testing.T) {
 }
 
 // TestRunParams_RawBackendOpaque verifies Backend is passed as raw bytes,
-// keeping wire schema decoupled from agent_backend_entity layout.
+// keeping wire schema decoupled from engine_profile_entity layout.
 func TestRunParams_RawBackendOpaque(t *testing.T) {
 	in := RunParams{
 		Backend:        json.RawMessage(`{"ID":1,"Type":"claudecode","Name":"x"}`),
@@ -372,7 +372,6 @@ func TestParams_FieldShape(t *testing.T) {
 			[]string{`"conversationId":"` + convID(1) + `"`, `"queuedId":"q"`, `"text":"t"`}},
 		{"cancelSteer", CancelSteerParams{ConversationID: convID(1), QueuedID: "q"},
 			[]string{`"conversationId":"` + convID(1) + `"`, `"queuedId":"q"`}},
-		{"drain", DrainParams{ConversationID: convID(1)}, []string{`"conversationId":"` + convID(1) + `"`}},
 		{"abort", AbortParams{ConversationID: convID(1)}, []string{`"conversationId":"` + convID(1) + `"`}},
 		{"setMode", SetPermissionModeParams{ConversationID: convID(1), Mode: "plan"},
 			[]string{`"conversationId":"` + convID(1) + `"`, `"mode":"plan"`}},
@@ -425,7 +424,7 @@ func TestRunParams_LLMTargetKeysRoundTrip(t *testing.T) {
 	assert.Equal(t, "prov-1", out.LLMProviderKey)
 	assert.Equal(t, "model-7", out.LLMModelKey)
 
-	// provider-default:model key 空 → 字段不出现在字节流,旧 daemon 解码不受影响。
+	// provider-default:model key 空 → 字段不出现在字节流,对面解码不受影响。
 	none, err := json.Marshal(RunParams{ConversationID: convID(1), LLMProviderKey: "prov-1"})
 	require.NoError(t, err)
 	assert.NotContains(t, string(none), "llmModelKey")
@@ -448,14 +447,6 @@ func TestGoalParams_LLMTargetKeysRoundTrip(t *testing.T) {
 	require.NoError(t, json.Unmarshal(b, &out))
 	assert.Equal(t, "prov-1", out.LLMProviderKey)
 	assert.Equal(t, "model-7", out.LLMModelKey)
-}
-
-// TestCapLLMModelTargetV1_Stable 钉死决策 11 的能力位常量与辅助函数。
-func TestCapLLMModelTargetV1_Stable(t *testing.T) {
-	assert.Equal(t, "llm-model-target-v1", CapLLMModelTargetV1)
-	assert.True(t, HasCapability([]string{"a", CapLLMModelTargetV1}, CapLLMModelTargetV1))
-	assert.False(t, HasCapability([]string{"a"}, CapLLMModelTargetV1))
-	assert.False(t, HasCapability(nil, CapLLMModelTargetV1))
 }
 
 // TestProviderSummary_ModelSummaries 钉死「远端目录只含非敏感摘要」:Provider/Model
@@ -491,8 +482,8 @@ func TestProviderSummary_ModelSummaries(t *testing.T) {
 func ptrString(v string) *string { return &v }
 func ptrInt(v int) *int          { return &v }
 
-// TestSkillsCatalogMethod_Stable 钉住技能目录方法名。浏览器要用它替掉「手打 skill id」,
-// 名字一旦发布就不能改 —— 老浏览器会拿着旧名字打过来。
+// TestSkillsCatalogMethod_Stable 钉住技能目录方法名与三种 discovery 取值:两端都按它们
+// 认,改了就对不上。
 func TestSkillsCatalogMethod_Stable(t *testing.T) {
 	assert.Equal(t, "skills.catalog", MethodSkillsCatalog)
 	assert.Equal(t, "ok", SkillDiscoveryOK)
@@ -500,9 +491,8 @@ func TestSkillsCatalogMethod_Stable(t *testing.T) {
 	assert.Equal(t, "unsupported", SkillDiscoveryUnsupported)
 }
 
-// TestSkillCatalogParams_FieldShape 钉住请求的字节形状:一次问的是**一档**执行目标
-// (R15e「一档一块」),所以授权集随请求一起来 —— 执行端上没有组织架构库,答不出
-// 「这一档授权了什么」,那份真相在调用方手里。
+// TestSkillCatalogParams_FieldShape 钉住请求的字节形状:授权集随请求一起来 —— 执行端上
+// 没有组织架构库,答不出「这个成员授权了什么」,那份真相在调用方手里。
 func TestSkillCatalogParams_FieldShape(t *testing.T) {
 	b, err := json.Marshal(SkillCatalogParams{
 		BackendType: "claudecode",

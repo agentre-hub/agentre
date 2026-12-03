@@ -284,7 +284,7 @@ func TestClaim_PersistedRootsSurviveRestart(t *testing.T) {
 	assert.Len(t, other, 1)
 }
 
-// 写入路径仍是候选来源:老会话靠它获得根,并且认领结果同样持久化。
+// 写入路径仍是候选来源:已有会话靠它获得根,并且认领结果同样持久化。
 func TestWorkRoots_WrittenPathClaimIsPersisted(t *testing.T) {
 	wr := newWorktreeRig(t)
 	r := newRig(t, 0, wr.main)

@@ -11,18 +11,18 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
-	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/ipc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
+	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 )
 
 // turnRun 承载 runTurn 一轮执行期间的全部可变状态:attachRuntime / initSegment /
@@ -32,7 +32,7 @@ type turnRun struct {
 
 	sess         *chat_entity.Session
 	a            *agent_entity.Agent
-	be           *agent_backend_entity.AgentBackend
+	be           *engine_profile_entity.Backend
 	prov         *llm_provider_entity.LLMProvider
 	userMsg      *chat_entity.Message
 	assistantMsg *chat_entity.Message
@@ -539,12 +539,7 @@ func (t *turnRun) finalize(ctx context.Context) {
 		// 目录只用于解析所选别名；实际使用值始终来自这一轮的 RunResult。远端后端的目录
 		// 由 ListCLIModels 按后端所在设备路由，本机与远端同一条判据。CLI 报的正是所选值
 		// 时无需解析，也不为此起查询进程。
-		var models []agentruntime.CLIModel
-		catalog, err := agent_backend_svc.AgentBackend().ListCLIModels(ctx, &agent_backend_svc.ListCLIModelsRequest{BackendID: t.be.ID})
-		catalogKnown := err == nil && catalog != nil && catalog.Error == ""
-		if catalogKnown {
-			models = catalog.Models
-		}
+		models, catalogKnown := t.cliModelCatalog(ctx)
 		if notice := cliModelDeviation(t.req, t.result.Model, models, catalogKnown); notice != nil {
 			finalBlocks = append(finalBlocks, *notice)
 		}
@@ -683,25 +678,17 @@ func (t *turnRun) finalize(ctx context.Context) {
 		}
 	}
 
-	final := chatMessageForEvent(t.sess, t.assistantMsg)
+	end := ChatStreamEvent{Kind: StreamDone}
 	switch {
-	case anchorPersistErr != nil:
-		t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{
-			Kind:    StreamError,
-			Error:   stopErr.Error(),
-			Message: final,
-		})
-	case aborted:
-		t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{Kind: StreamAborted, Message: final})
+	case aborted && anchorPersistErr == nil:
+		end.Kind = StreamAborted
 	case stopErr != nil:
-		t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{
-			Kind:    StreamError,
-			Error:   stopErr.Error(),
-			Message: final,
-		})
-	default:
-		t.svc.emitter.Emit(finalCtx, t.stream, ChatStreamEvent{Kind: StreamDone, Message: final})
+		end.Kind, end.Error = StreamError, stopErr.Error()
 	}
+	terminal := end
+	terminal.Message = chatMessageForEvent(t.sess, t.assistantMsg)
+	t.svc.emitter.Emit(finalCtx, t.stream, terminal)
+	t.svc.announceTurnEnd(finalCtx, t.sess, t.assistantMsg, t.stream, end)
 	// turn 正常收尾(含 abort)的唯一终态回灌点。错误路径走 failTurn 后 return,
 	// 自动接续路径在递归 runTurn 的 finalize 回灌(本帧 len(pending)>0 已提前 return)。
 	t.svc.publishTurnResult(t.sess.ID, TurnResult{
@@ -787,4 +774,26 @@ func applySubagentSnapshot(b *transcriptblocks.SubagentStateBlock, done agentrun
 	b.LastToolName, b.ToolUses = info.LastToolName, info.ToolUses
 	b.TotalTokens, b.DurationMs = info.TotalTokens, info.DurationMs
 	b.Origin, b.ChildSessionID, b.Isolated, b.FinalText = info.Origin, info.ChildSessionID, info.Isolated, info.FinalText
+}
+
+// cliModelSource 是「这一轮模型与上次不同」提示读 CLI 模型目录的口子。
+type cliModelSource interface {
+	ListEngineProfileCLIModels(ctx context.Context, req *engine_profile_svc.ListEngineProfileCLIModelsRequest) (*engine_profile_svc.ListCLIModelsResponse, error)
+}
+
+// cliModelCatalog 取本轮后端所在设备上的 CLI 模型目录；known=false 表示没取到（查询失败、
+// CLI 报了错，或这一轮没有引擎配置），调用方据此不下偏差结论。按（配置, 设备）查。
+func (t *turnRun) cliModelCatalog(ctx context.Context) (models []agentruntime.CLIModel, known bool) {
+	var src cliModelSource = engine_profile_svc.EngineDevice()
+	if t.svc != nil && t.svc.cliModels != nil {
+		src = t.svc.cliModels
+	}
+	if t.req.EngineProfileID <= 0 {
+		return nil, false
+	}
+	catalog, err := src.ListEngineProfileCLIModels(ctx, &engine_profile_svc.ListEngineProfileCLIModelsRequest{EngineProfileID: t.req.EngineProfileID, Device: t.be.DeviceFingerprint})
+	if err != nil || catalog == nil || catalog.Error != "" {
+		return nil, false
+	}
+	return catalog.Models, true
 }

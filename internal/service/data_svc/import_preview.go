@@ -1,6 +1,7 @@
 package data_svc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"strconv"
@@ -8,7 +9,6 @@ import (
 	"github.com/cago-frame/cago/pkg/i18n"
 
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/remote_device_repo"
@@ -29,6 +29,13 @@ func (s *dataSvc) PreviewImport(ctx context.Context, raw []byte) (*ImportPreview
 	if err := ValidateScopes(ctx, b.Scopes); err != nil {
 		return nil, err
 	}
+	// 版本号相同也可能不是本版导出的形状：多出任何一个不认识的字段就整份拒绝，
+	// 只导入认识的部分会悄悄丢掉其余内容。
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&BundleV1{}); err != nil {
+		return nil, i18n.NewError(ctx, code.DataBundleFormatInvalid)
+	}
 
 	// 一次性 load 本地全量,后续在内存里比对
 	localProviders, err := llm_provider_repo.LLMProvider().List(ctx)
@@ -36,10 +43,6 @@ func (s *dataSvc) PreviewImport(ctx context.Context, raw []byte) (*ImportPreview
 		return nil, err
 	}
 	localDevices, err := remote_device_repo.PairedAgentred().List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	localBackends, err := agent_backend_repo.AgentBackend().List(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -59,14 +62,6 @@ func (s *dataSvc) PreviewImport(ctx context.Context, raw []byte) (*ImportPreview
 		devByUUID[d.InstanceUUID] = d.ID
 		devNameByUUID[d.InstanceUUID] = d.Name
 	}
-	deviceRefs := newDeviceRefResolver(localDevices, b.Items.RemoteDevices)
-	// agentBackend by name(多条同名 → ambiguous)
-	backendByName := map[string]int64{}
-	backendNameCount := map[string]int{}
-	for _, bk := range localBackends {
-		backendNameCount[bk.Name]++
-		backendByName[bk.Name] = bk.ID
-	}
 	// department by (parentID, name)
 	deptByKey := map[string]int64{} // key = "<parentID>|<name>"
 	deptNameMap := map[string]string{}
@@ -76,16 +71,8 @@ func (s *dataSvc) PreviewImport(ctx context.Context, raw []byte) (*ImportPreview
 		deptNameMap[k] = d.Name
 	}
 	// bundle 内部 exportKey 集合,用于 dangling 检测
-	bundleProviderKeys := map[string]struct{}{}
-	bundleBackendKeys := map[string]struct{}{}
 	bundleDeptKeys := map[string]struct{}{}
 	bundleAgentKeys := map[string]struct{}{}
-	for _, p := range b.Items.LLMProviders {
-		bundleProviderKeys[p.ProviderKey] = struct{}{}
-	}
-	for _, bk := range b.Items.AgentBackends {
-		bundleBackendKeys[bk.ExportKey] = struct{}{}
-	}
 	for _, d := range b.Items.Departments {
 		bundleDeptKeys[d.ExportKey] = struct{}{}
 	}
@@ -111,35 +98,6 @@ func (s *dataSvc) PreviewImport(ctx context.Context, raw []byte) (*ImportPreview
 			it.Conflict = true
 			it.LocalID = id
 			it.LocalName = devNameByUUID[d.InstanceUUID]
-		}
-		it.DefaultAction = defaultActionFor(it)
-		items = append(items, it)
-	}
-	for _, bk := range b.Items.AgentBackends {
-		it := ImportItem{Scope: string(ScopeAgentBackends), SourceKey: bk.ExportKey, Name: bk.Name}
-		if bk.LLMProviderKey != "" {
-			if _, ok := bundleProviderKeys[bk.LLMProviderKey]; !ok {
-				if _, ok2 := provByKey[bk.LLMProviderKey]; !ok2 {
-					it.Dangling = true
-					it.DanglingHint = "引用的 LLM 供应商既不在导入范围内,本地也找不到"
-				}
-			}
-		}
-		if bk.DeviceID != "" && !it.Dangling {
-			if _, ok := deviceRefs.StableKey(bk.DeviceID); !ok {
-				it.Dangling = true
-				it.DanglingHint = "引用的远端设备既不在导入范围内,本地也找不到"
-			}
-		}
-		if !it.Dangling && backendNameCount[bk.Name] > 1 {
-			it.Dangling = true
-			it.DanglingHint = "本地存在多条同名后端,无法自动覆盖"
-		} else if !it.Dangling {
-			if id, ok := backendByName[bk.Name]; ok {
-				it.Conflict = true
-				it.LocalID = id
-				it.LocalName = bk.Name
-			}
 		}
 		it.DefaultAction = defaultActionFor(it)
 		items = append(items, it)
@@ -174,14 +132,6 @@ func (s *dataSvc) PreviewImport(ctx context.Context, raw []byte) (*ImportPreview
 				it.DanglingHint = "所属部门不在导入范围内"
 			}
 		}
-		for _, target := range a.ExecTargets {
-			if target.BackendKey != "" && !it.Dangling {
-				if _, ok := bundleBackendKeys[target.BackendKey]; !ok {
-					it.Dangling = true
-					it.DanglingHint = "绑定的 Agent 后端不在导入范围内"
-				}
-			}
-		}
 		if a.ParentAgentKey != "" && !it.Dangling {
 			if _, ok := bundleAgentKeys[a.ParentAgentKey]; !ok {
 				it.Dangling = true
@@ -191,6 +141,17 @@ func (s *dataSvc) PreviewImport(ctx context.Context, raw []byte) (*ImportPreview
 		it.DefaultAction = defaultActionFor(it)
 		items = append(items, it)
 	}
+
+	engineItems, err := previewEngineProfiles(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	items = append(items, engineItems...)
+	deviceItems, err := previewDevicePrefs(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	items = append(items, deviceItems...)
 
 	return &ImportPreview{
 		Format:          b.Format,

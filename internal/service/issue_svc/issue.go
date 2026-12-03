@@ -50,10 +50,11 @@ type IssueSvc interface {
 }
 
 type issueSvc struct {
-	now func() int64
+	now     func() int64
+	devices DeviceCatalog
 }
 
-var defaultIssue IssueSvc = &issueSvc{now: func() int64 { return time.Now().UnixMilli() }}
+var defaultIssue IssueSvc = New()
 
 // Default 取默认服务单例。
 func Default() IssueSvc { return defaultIssue }
@@ -61,9 +62,19 @@ func Default() IssueSvc { return defaultIssue }
 // SetDefault 注入服务实现（测试 / bootstrap 装配用）。
 func SetDefault(svc IssueSvc) { defaultIssue = svc }
 
+// Option 定制 New 构造出的实例。
+type Option func(*issueSvc)
+
+// WithDevices 注入「参与派发的设备」清单（测试用；默认读 device_pref_svc）。
+func WithDevices(d DeviceCatalog) Option { return func(s *issueSvc) { s.devices = d } }
+
 // New 构造默认实现。
-func New() IssueSvc {
-	return &issueSvc{now: func() int64 { return time.Now().UnixMilli() }}
+func New(opts ...Option) IssueSvc {
+	s := &issueSvc{now: func() int64 { return time.Now().UnixMilli() }, devices: dispatchDevices{}}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
 }
 
 func (s *issueSvc) Create(ctx context.Context, req *CreateIssueRequest) (*IssueDetail, error) {
@@ -85,7 +96,9 @@ func (s *issueSvc) Create(ctx context.Context, req *CreateIssueRequest) (*IssueD
 		Createtime:  now,
 		Updatetime:  now,
 	}
-	applyExecution(issue, req.Execution)
+	if err := s.applyExecution(ctx, issue, req.Execution); err != nil {
+		return nil, err
+	}
 	if stage == issue_entity.StageDone {
 		issue.SetStage(issue_entity.StageDone, now)
 	}
@@ -135,7 +148,9 @@ func (s *issueSvc) Update(ctx context.Context, req *UpdateIssueRequest) (*IssueD
 	issue.ProjectID = req.ProjectID
 	issue.Title = strings.TrimSpace(req.Title)
 	issue.Body = req.Body
-	applyExecution(issue, req.Execution)
+	if err := s.applyExecution(ctx, issue, req.Execution); err != nil {
+		return nil, err
+	}
 	// 编辑态里阶段仍可改；走 SetStage 而不是直接赋值，state 与 closed_at 才跟着走。
 	if req.Stage != "" && req.Stage != issue.Stage {
 		if !issue_entity.IsKnownStage(req.Stage) {
@@ -394,15 +409,6 @@ func rollUpProjectCounts(all []*project_entity.Project, own map[int64]int64) map
 	return out
 }
 
-// applyExecution 把执行归属（Agent / 机器 / 供应商 / 模型）整组落到实体上。四个字段
-// 一起来一起走，别在两处各写一半。
-func applyExecution(issue *issue_entity.Issue, exec ExecutionAssignment) {
-	issue.AssigneeAgentID = exec.AssigneeAgentID
-	issue.AgentBackendID = exec.AgentBackendID
-	issue.LLMProviderKey = exec.LLMProviderKey
-	issue.LLMModelKey = exec.LLMModelKey
-}
-
 func (s *issueSvc) ListLabels(ctx context.Context) ([]*LabelDetail, error) {
 	labels, err := issue_repo.Label().List(ctx)
 	if err != nil {
@@ -464,7 +470,7 @@ func (s *issueSvc) UpdateLabel(ctx context.Context, req *LabelRequest) (*LabelDe
 // **之前**取：关联表是硬删，摘完之后 ListRowsByLabel 一行都取不到，而墓碑只能凭那一
 // 行自己的同步标识上行（本地 ID 在另一台机器上指向完全不同的两行）。这也是这一半
 // 不能像任务那样交给 sync_svc.issueAdapter.children 的原因——那个缝在删除**之后**
-// 才被调用。做法与 agent_svc 处理被挤掉的执行目标一致：删前快照。
+// 才被调用。做法因此是删前快照。
 //
 // 少了这些墓碑，对端靠 sync_svc.labelAdapter.remove 收到标签墓碑时自己摘关联还能
 // 自愈，但 **server 不是桌面端**：它收到一条标签墓碑不会去清关联行，账号里于是留下

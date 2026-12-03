@@ -31,7 +31,7 @@ func EncodeUnsupportedRequestNotice(purpose string) string {
 
 // DecodeUnsupportedRequestNotice decodes a NoticeBlock.Text payload previously
 // produced by EncodeUnsupportedRequestNotice. ok=false for any other notice
-// shape (provider fallback/switch, unstructured legacy text, ...) so callers
+// shape (provider fallback/switch, free-form text, ...) so callers
 // fall back to rendering Text as-is.
 func DecodeUnsupportedRequestNotice(text string) (UnsupportedRequestNoticePayload, bool) {
 	if text == "" {

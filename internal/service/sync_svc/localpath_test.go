@@ -204,3 +204,65 @@ func TestReportLocalPathsNowPackageEntry_GivenNoSvc_ThenNoop(t *testing.T) {
 
 	require.NoError(t, ReportLocalPathsNow(context.Background()))
 }
+
+// TestLocalPathSnapshot_GivenLoggedIn_ThenSameSnapshotAsTheReport 设备情况带上本机项目
+// 路径,用的是与本机路径上报同一份快照(同一条换账号边界、同一套过滤),且不写本地库。
+func TestLocalPathSnapshot_GivenLoggedIn_ThenSameSnapshotAsTheReport(t *testing.T) {
+	h := newHarness(t, true)
+	registerProjects(t, []*project_entity.Project{
+		projectRowForAccount("mine", "/Users/me/mine", 7),
+		projectRowForAccount("theirs", "/Users/me/other", 99),
+		projectRow("missing", "", true),
+	})
+
+	items, err := h.svc.LocalPathSnapshot(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []syncwire.LocalPathItem{{ProjectSyncID: "mine", Path: "/Users/me/mine"}}, items)
+	assert.Empty(t, h.transport.localPathReports, "取快照不是上报")
+}
+
+// TestLocalPathSnapshot_GivenLoggedOut_ThenEmpty 未登录时没有账号可归属,快照为空。
+func TestLocalPathSnapshot_GivenLoggedOut_ThenEmpty(t *testing.T) {
+	h := newHarness(t, false)
+	registerProjects(t, []*project_entity.Project{projectRow("p", "/Users/me/p", false)})
+
+	items, err := h.svc.LocalPathSnapshot(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, items)
+}
+
+// TestThisComputerLocalPaths_GivenLoggedOut_ThenEveryProjectPathOnThisComputer 设备页里
+// 「这台电脑」的项目路径是这台电脑自己的事实,不看登录:未登录时没有账号可越界,本机全部
+// 配了路径的项目都在;路径丢失、没有路径的不在。只读,不上报。
+func TestThisComputerLocalPaths_GivenLoggedOut_ThenEveryProjectPathOnThisComputer(t *testing.T) {
+	h := newHarness(t, false)
+	registerProjects(t, []*project_entity.Project{
+		projectRow("p", "/Users/me/p", false),
+		projectRowForAccount("earlier-account", "/Users/me/earlier", 99),
+		projectRow("missing", "/Users/me/gone", true),
+		projectRow("no-path", "  ", false),
+	})
+
+	items, err := h.svc.ThisComputerLocalPaths(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []syncwire.LocalPathItem{
+		{ProjectSyncID: "earlier-account", Path: "/Users/me/earlier"},
+		{ProjectSyncID: "p", Path: "/Users/me/p"},
+	}, items)
+	assert.Empty(t, h.transport.localPathReports, "读本机路径不是上报")
+}
+
+// TestThisComputerLocalPaths_GivenLoggedIn_ThenSameAccountBoundaryAsTheReport 登录后这份
+// 情况还会经账号中继答给同账号的别的桌面端,因此与上报同一条换账号边界(R13a):别的账号
+// 的行不在。
+func TestThisComputerLocalPaths_GivenLoggedIn_ThenSameAccountBoundaryAsTheReport(t *testing.T) {
+	h := newHarness(t, true)
+	registerProjects(t, []*project_entity.Project{
+		projectRowForAccount("mine", "/Users/me/mine", 7),
+		projectRowForAccount("theirs", "/Users/me/other", 99),
+	})
+
+	items, err := h.svc.ThisComputerLocalPaths(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, []syncwire.LocalPathItem{{ProjectSyncID: "mine", Path: "/Users/me/mine"}}, items)
+}

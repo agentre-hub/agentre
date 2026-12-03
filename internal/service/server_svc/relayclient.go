@@ -79,7 +79,7 @@ type residentRelay struct {
 	stop context.CancelFunc
 
 	subMu sync.Mutex
-	subs  map[chan localsync.AccountChannelFrame]struct{}
+	subs  map[*accountSubscription]struct{}
 
 	// connMu / connectedCh 让 openTarget 等到物理连接真的建起来再开通道:
 	// newResidentRelay 立刻返回(HubLink.Run 在后台异步重拨),而旧实现
@@ -104,7 +104,7 @@ func newResidentRelay(ctx context.Context, hubOpts relaytransport.HubLinkOptions
 	mux := relaytransport.NewMultiplexer(link)
 	r := &residentRelay{
 		link: link, mux: mux,
-		subs:        map[chan localsync.AccountChannelFrame]struct{}{},
+		subs:        map[*accountSubscription]struct{}{},
 		connectedCh: make(chan struct{}),
 	}
 	// 断线之后是全新的一批订阅者:旧物理连接上还没送达的信号本来就无害地丢弃
@@ -202,22 +202,45 @@ func (r *residentRelay) serveSignal(channel relaytransport.PayloadChannel) {
 	}
 }
 
+// accountSubscription 是一个订阅者的待发信号。每类信号只留一条：上线通知合并成
+// 一条，sync_version 保留最新版本——它们都只意味着「去看看」，同类多余的那几条
+// 没有信息。wake 只负责叫醒转发协程，本身不带数据（缓冲 1 个记号就够）。
+type accountSubscription struct {
+	// pending / closed 由 residentRelay.subMu 保护。
+	pending []localsync.AccountChannelFrame
+	closed  bool
+	wake    chan struct{}
+}
+
+// push 把一帧合并进待发队列（调用方持有 subMu）。同类替换，异类追加，因此最多只剩
+// 两条：一条上线通知、一条最新的 sync_version。
+func (s *accountSubscription) push(frame localsync.AccountChannelFrame) {
+	for i := range s.pending {
+		if s.pending[i].Type == frame.Type {
+			s.pending[i] = frame
+			return
+		}
+	}
+	s.pending = append(s.pending, frame)
+}
+
 func (r *residentRelay) broadcast(frame localsync.AccountChannelFrame) {
 	r.subMu.Lock()
 	defer r.subMu.Unlock()
 	for sub := range r.subs {
+		sub.push(frame)
 		select {
-		case sub <- frame:
+		case sub.wake <- struct{}{}:
 		default:
-			// 信号可合并、允许丢——见包注释与 accountchan_svc 的设计前提。
+			// 已经有一个记号在等着转发协程了。
 		}
 	}
 }
 
-// subscribe 登记一个信号收件口。closeAllSubs(断线)会把它连同其它订阅者一起关掉;
-// unsubscribe 在调用方自己收工(ctx.Done)时摘除,不影响其它订阅者与物理连接本身。
-func (r *residentRelay) subscribe() (chan localsync.AccountChannelFrame, func()) {
-	sub := make(chan localsync.AccountChannelFrame, accountChannelBuffer)
+// subscribe 登记一个信号收件口。closeAllSubs(断线)会把它连同其它订阅者一起标记为
+// 关闭;unsubscribe 在调用方自己收工(ctx.Done)时摘除,不影响其它订阅者与物理连接本身。
+func (r *residentRelay) subscribe() (*accountSubscription, func()) {
+	sub := &accountSubscription{wake: make(chan struct{}, 1)}
 	r.subMu.Lock()
 	r.subs[sub] = struct{}{}
 	r.subMu.Unlock()
@@ -228,14 +251,26 @@ func (r *residentRelay) subscribe() (chan localsync.AccountChannelFrame, func())
 	}
 }
 
+// takePending 取走一个订阅者攒下的信号，并报告它是否已被断线收尾关闭。
+func (r *residentRelay) takePending(sub *accountSubscription) ([]localsync.AccountChannelFrame, bool) {
+	r.subMu.Lock()
+	defer r.subMu.Unlock()
+	frames := sub.pending
+	sub.pending = nil
+	return frames, sub.closed
+}
+
 func (r *residentRelay) closeAllSubs() {
 	r.subMu.Lock()
-	subs := r.subs
-	r.subs = map[chan localsync.AccountChannelFrame]struct{}{}
-	r.subMu.Unlock()
-	for sub := range subs {
-		close(sub)
+	defer r.subMu.Unlock()
+	for sub := range r.subs {
+		sub.closed = true
+		select {
+		case sub.wake <- struct{}{}:
+		default:
+		}
 	}
+	r.subs = map[*accountSubscription]struct{}{}
 }
 
 // DialAccountChannel 实现 sync_svc.AccountChannelDialer:向这条常驻连接的保留通道订阅
@@ -255,15 +290,18 @@ func (s *service) DialAccountChannel(ctx context.Context) (<-chan localsync.Acco
 			select {
 			case <-ctx.Done():
 				return
-			case frame, ok := <-sub:
-				if !ok {
-					return
-				}
+			case <-sub.wake:
+			}
+			frames, closed := relay.takePending(sub)
+			for _, frame := range frames {
 				select {
 				case out <- frame:
 				case <-ctx.Done():
 					return
 				}
+			}
+			if closed {
+				return
 			}
 		}
 	}()
@@ -388,9 +426,8 @@ func authAccountOverChannel(ctx context.Context, channel relaytransport.PayloadC
 		return err
 	}
 	request := &agentrewire.AuthAccountRequest{
-		Credential:                  credential,
-		ProtocolVersion:             wireversion.Protocol,
-		MinSupportedProtocolVersion: wireversion.MinSupported,
+		Credential:      credential,
+		ProtocolVersion: wireversion.Protocol,
 	}
 	payload, err := proto.Marshal(request)
 	if err != nil {

@@ -1,7 +1,7 @@
 // 「Agent 缺配置」去哪修：一律落到组织架构，并带上落点意图（路由 state）。
 //
-// 三个入口共用这一处（规格 2026-11-05 S2）：不能对话引导弹窗、LLM 供应商页的
-// 「待补齐」清单、对话空态。组织页读意图走 readOrgLinkState，契约因此只写在这里。
+// 三个入口共用这一处（规格 2026-11-05 S2）：不能对话引导弹窗、新会话无处可跑时的
+// 「改在哪跑」、对话空态。组织页读意图走 readOrgLinkState，契约因此只写在这里。
 import type { NavigateFunction } from "react-router-dom";
 
 /** 组织页记住选中行的键（org/use-org-index-view.ts 读写同一个）。 */

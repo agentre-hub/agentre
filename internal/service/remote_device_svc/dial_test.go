@@ -91,14 +91,14 @@ func (d *fakeDaemon) handler(instanceUUID string, reject *rpcerror.Error, protoc
 				var response []byte
 				switch agentrewire.RpcMethod(f.GetRequest().GetMethodId()) {
 				case agentrewire.RpcMethod_RPC_METHOD_AUTH_PAIR:
-					response, _ = proto.Marshal(&agentrewire.AuthPairResponse{DeviceToken: "device-token", DaemonFingerprint: string(identity.DaemonFingerprint(instanceUUID)), InstanceUuid: instanceUUID, ProtocolVersion: protocolVersion, MinSupportedProtocolVersion: wireversion.MinSupported})
+					response, _ = proto.Marshal(&agentrewire.AuthPairResponse{DeviceToken: "device-token", DaemonFingerprint: string(identity.DaemonFingerprint(instanceUUID)), InstanceUuid: instanceUUID, ProtocolVersion: protocolVersion})
 				case agentrewire.RpcMethod_RPC_METHOD_AUTH_CONNECT:
-					response, _ = proto.Marshal(&agentrewire.AuthConnectResponse{Ok: true, InstanceUuid: instanceUUID, ProtocolVersion: protocolVersion, MinSupportedProtocolVersion: wireversion.MinSupported})
+					response, _ = proto.Marshal(&agentrewire.AuthConnectResponse{Ok: true, InstanceUuid: instanceUUID, ProtocolVersion: protocolVersion})
 				case agentrewire.RpcMethod_RPC_METHOD_AUTH_DIRECT:
-					response, _ = proto.Marshal(&agentrewire.AuthDirectResponse{Ok: true, InstanceUuid: instanceUUID, ProtocolVersion: protocolVersion, MinSupportedProtocolVersion: wireversion.MinSupported, PeerFingerprint: "sha256:as-the-daemon-sees-me"})
+					response, _ = proto.Marshal(&agentrewire.AuthDirectResponse{Ok: true, InstanceUuid: instanceUUID, ProtocolVersion: protocolVersion, PeerFingerprint: "sha256:as-the-daemon-sees-me"})
 				default:
 					// 回写对端认定的本端身份(决策 8):调用方在请求体里已经报不了。
-					response, _ = proto.Marshal(&agentrewire.AuthAccountResponse{Ok: true, InstanceUuid: instanceUUID, ProtocolVersion: protocolVersion, MinSupportedProtocolVersion: wireversion.MinSupported, PeerFingerprint: "sha256:as-the-daemon-sees-me"})
+					response, _ = proto.Marshal(&agentrewire.AuthAccountResponse{Ok: true, InstanceUuid: instanceUUID, ProtocolVersion: protocolVersion, PeerFingerprint: "sha256:as-the-daemon-sees-me"})
 				}
 				out.Body = &agentrewire.RpcFrame_Response{Response: &agentrewire.Response{MethodId: f.GetRequest().GetMethodId(), EncodedPayload: response}}
 			}

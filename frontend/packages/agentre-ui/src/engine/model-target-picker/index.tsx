@@ -28,7 +28,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "../../ui/popover";
 import {
   requiresAgentreProvider,
   type BackendType,
-} from "../agent-backends-shared";
+} from "../engine-profiles-shared";
 import { resolveTargetLabel } from "./options";
 import type { CliModelPickerState } from "./cli-models";
 import { CliModelRow } from "./option-row";
@@ -39,6 +39,7 @@ import {
   PickerSearchBox,
   RemoteDeviceHeader,
 } from "./picker-chrome";
+import { EngineProfileSection } from "./engine-section";
 import { PickerOptionList } from "./picker-option-list";
 import { PickerTrigger } from "./picker-trigger";
 import { RecentChipsRow } from "./recent-chips";
@@ -46,6 +47,7 @@ import { usePickerOptions } from "./use-picker-options";
 import {
   isNativeTarget,
   type ModelTarget,
+  type PickerEngineSection,
   type PickerProvider,
   type PickerScenario,
 } from "./types";
@@ -76,19 +78,8 @@ export type ModelTargetPickerProps = {
   openOnMount?: boolean;
   // invalid：当前选中的 target 在目录里解析不出来（Provider/Model 缺失/停用/被删）。
   invalid?: boolean;
-  // remoteMissing：目标执行设备上缺少所选 Provider（远端场景提示，task 6 深化）。
-  remoteMissing?: boolean;
-  // supportsFixedModel：目标执行设备是否公布 llm-model-target-v1 能力位（task 6 决策 11）。
-  // 远端且为 false 时禁用所有 fixed-model 选项，避免旧 daemon 静默降级为默认模型；
-  // 本机 / 未传 → 默认 true（不限制）。
-  supportsFixedModel?: boolean;
-  // remoteCatalog：目标执行设备的 daemon 目录（task 6 决策 12，远端可运行事实源）。
-  // 未传 = 本机（不启用远端门控）。传了以后，desktop 目录里在 daemon 上不存在的
-  // Provider/Model 被禁用并标注「需同步」，绝不保存一个未经验证的远端目标。
-  remoteCatalog?: PickerProvider[];
   // deviceLabel：目标执行设备的人读名字。传了以后弹层顶部说明「在该设备上执行、以该设备
-  // 的配置为准」，并给设备上已有的供应商组打标记；未传（本机 / 消费方还没解析出名字）
-  // 时整块不渲染。
+  // 的配置为准」；未传（本机 / 消费方还没解析出名字）时整块不渲染。
   deviceLabel?: string;
   // specialSublabel：顶部特殊项的解析结果副行（chat/route 由消费方解析后传入，
   // 写出「供应商 · 模型」或「跟随该 Agent 绑定的供应商」）。backend 场景未传时
@@ -96,8 +87,9 @@ export type ModelTargetPickerProps = {
   // 模型」）；节点只参与渲染，特殊项的搜索始终只按 specialLabel 匹配（见 Option.searchText）。
   specialSublabel?: React.ReactNode;
   specialIcon?: React.ReactNode;
-  // 远端目录缺少本机 Provider 时的显式同步入口；消费方负责确认与执行凭证复制。
-  onSyncProvider?: (provider: PickerProvider) => void;
+  // engineSection：弹层顶部「引擎配置」一节（chat 场景的新会话换引擎配置，首轮后锁定）。
+  // 未传时不画。
+  engineSection?: PickerEngineSection;
   // footer：弹层底部常显说明（chat 场景的「自下一轮生效」等），随弹层一起出现。
   footer?: React.ReactNode;
   // compact：表单内嵌（claude tier 路由）用小号触发按钮。
@@ -138,13 +130,10 @@ export function ModelTargetPicker({
   disabled = false,
   openOnMount = false,
   invalid = false,
-  remoteMissing = false,
-  supportsFixedModel = true,
-  remoteCatalog,
   deviceLabel,
   specialSublabel,
   specialIcon,
-  onSyncProvider,
+  engineSection,
   footer,
   compact = false,
   align = "start",
@@ -171,15 +160,12 @@ export function ModelTargetPicker({
     onChange,
     catalog,
     invalid,
-    supportsFixedModel,
-    remoteCatalog,
     specialSublabel,
-    onSyncProvider,
     openOnMount,
     focusSearchOnOpen: presentation !== "sheet",
     t,
   });
-  const { compatible, flatOptions, remoteByKey, remoteGated } = picker;
+  const { compatible, flatOptions } = picker;
 
   const triggerText = triggerLabel ?? picker.selectedLabel;
 
@@ -244,6 +230,8 @@ export function ModelTargetPicker({
   );
   const content = (
     <>
+      {engineSection ? <EngineProfileSection section={engineSection} /> : null}
+
       {invalid ? (
         <InvalidTargetBanner
           targetLabel={selected ? resolveTargetLabel(selected, catalog) : ""}
@@ -330,14 +318,6 @@ export function ModelTargetPicker({
             selected={selected}
             scenario={scenario}
             SpecialIcon={picker.SpecialIcon}
-            syncAnchorByProvider={picker.syncAnchorByProvider}
-            compatible={compatible}
-            // `remoteGated` 为真即蕴含 remoteByKey 非空；写成可选链只是因为
-            // 别名收窄跨不进这个闭包。
-            isProviderOnDevice={(providerKey) =>
-              remoteGated && !!remoteByKey?.has(providerKey)
-            }
-            onSyncProvider={onSyncProvider}
             onActivate={picker.setActiveIndex}
             onSelect={picker.handlePick}
           />
@@ -353,16 +333,6 @@ export function ModelTargetPicker({
         </div>
       ) : null}
 
-      {/* 灰色项的原因每一行自己已经写了，底部不再总述一遍；这里只承诺同步的后果
-          （mockup 远端弹层的 foot 也只有这一句）。 */}
-      {remoteGated &&
-      onSyncProvider &&
-      picker.catalogOptions.some((o) => o.disabledHint) ? (
-        <PickerNote>{t("modelTargetPicker.syncFootnote")}</PickerNote>
-      ) : null}
-      {remoteMissing ? (
-        <PickerNote>{t("modelTargetPicker.remoteMissing")}</PickerNote>
-      ) : null}
       {scenario === "chat" && cliState?.switchError ? (
         <PickerNote>
           {t("modelTargetPicker.cli.switchFailed", {

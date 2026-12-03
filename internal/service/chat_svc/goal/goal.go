@@ -16,9 +16,9 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
@@ -30,37 +30,42 @@ import (
 // Host 是本包对 chat_svc 的窄端口(ISP):只声明目标链路真正调用的那几件事。
 // 会话表、runtime 注册表、i18n 错误码本包自己会用,不必经宿主。
 type Host interface {
-	// ResolveAgentBackend 解析这条会话(sess 可为 nil = 尚未落库的新会话)该用哪个
-	// Agent / 执行目标档 / 供应商。
-	ResolveAgentBackend(ctx context.Context, sess *chat_entity.Session, agentID, projectID int64) (
-		*agent_entity.Agent, *agent_backend_entity.AgentBackend, *llm_provider_entity.LLMProvider, error)
+	// ResolveBackend 解析这条已落库的会话该用哪个 Agent / 后端（钉住的那份；没钉住时
+	// 按派发方案现选，不写库）/ 供应商。pin 把现选的设备与引擎配置写进会话行（早已钉住时是
+	// no-op）；会让会话开跑的操作必须先调它，返回错误时不能继续。
+	ResolveBackend(ctx context.Context, sess *chat_entity.Session, agentID, projectID int64) (
+		_ *agent_entity.Agent, _ *engine_profile_entity.Backend, _ *llm_provider_entity.LLMProvider,
+		pin func(context.Context) error, _ error)
+	// ResolveNewSessionBackend 与 ResolveBackend 同一解析，给尚未落库的新会话：create 建
+	// 会话行，派发出来的设备与引擎配置在同一条写入里；返回错误时没有会话行，不能继续。
+	ResolveNewSessionBackend(ctx context.Context, agentID, projectID int64) (
+		_ *agent_entity.Agent, _ *engine_profile_entity.Backend, _ *llm_provider_entity.LLMProvider,
+		create func(context.Context, *chat_entity.Session) error, _ error)
 	// ResolveSessionProvider 把 agent 绑定的供应商按会话覆盖/回退解析成本轮真正生效的那家。
 	ResolveSessionProvider(
 		ctx context.Context, sess *chat_entity.Session,
-		be *agent_backend_entity.AgentBackend, prov *llm_provider_entity.LLMProvider,
+		be *engine_profile_entity.Backend, prov *llm_provider_entity.LLMProvider,
 	) (*llm_provider_entity.LLMProvider, *blocks.NoticeBlock, error)
 	// SelectRunner 取本地 / 远端 runner。
-	SelectRunner(ctx context.Context, be *agent_backend_entity.AgentBackend, sessionID int64) (agentruntime.Runtime, error)
+	SelectRunner(ctx context.Context, be *engine_profile_entity.Backend, sessionID int64) (agentruntime.Runtime, error)
 	// EffectiveLLM 交出与 turn 同源的执行侧配置(远端为 keys-only)。
 	EffectiveLLM(
 		ctx context.Context, sess *chat_entity.Session,
-		be *agent_backend_entity.AgentBackend, prov *llm_provider_entity.LLMProvider,
+		be *engine_profile_entity.Backend, prov *llm_provider_entity.LLMProvider,
 	) (*agentruntime.EffectiveLLMConfig, error)
 	// ResolveSessionCwd 解析这条会话的工作目录。
-	ResolveSessionCwd(ctx context.Context, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend) (string, error)
+	ResolveSessionCwd(ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend) (string, error)
 	// RemoteLeaseFor 报告这一档是否跑在远端,以及它对应的本机配对行 ID。
 	// (deviceID, true) 时调用方在用完控制器后必须 ReleaseRemoteRuntime。
-	RemoteLeaseFor(ctx context.Context, be *agent_backend_entity.AgentBackend) (int64, bool)
+	RemoteLeaseFor(ctx context.Context, be *engine_profile_entity.Backend) (int64, bool)
 	// ReleaseRemoteRuntime 归还一次远端租约引用。
 	ReleaseRemoteRuntime(deviceID, sessionID int64)
 	// ValidateSessionModelTarget 校验新会话所选 ModelTarget 可在这一档上运行，返回它指向的
 	// 供应商（双空 key 返回 nil = 跟随 agent 绑定）。与首条 Send 建会话同一套校验口径。
-	ValidateSessionModelTarget(ctx context.Context, be *agent_backend_entity.AgentBackend, providerKey, modelKey string) (
+	ValidateSessionModelTarget(ctx context.Context, be *engine_profile_entity.Backend, providerKey, modelKey string) (
 		*llm_provider_entity.LLMProvider, error)
 	// ResolveProjectContext 校验并归一 StartGoal 传来的 projectID。
 	ResolveProjectContext(ctx context.Context, projectID, agentID int64) (int64, error)
-	// PinExecTargetIfUnset 把首轮实际落在的那一档钉进会话行(R15b)。
-	PinExecTargetIfUnset(ctx context.Context, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend)
 	// SessionTitle 由首条文本派生会话标题。
 	SessionTitle(text string) string
 	// Fail 是宿主的通用失败包装(cause 一并进日志与前端)。
@@ -113,8 +118,12 @@ func (c *Controller) Get(ctx context.Context, sessionID int64) (*agentruntime.Go
 
 // Set 写入/更新该会话的目标。
 func (c *Controller) Set(ctx context.Context, sessionID int64, patch Patch) (*agentruntime.Goal, error) {
-	sess, a, be, prov, err := c.sessionContext(ctx, sessionID)
+	sess, a, be, prov, pin, err := c.sessionContext(ctx, sessionID)
 	if err != nil {
+		return nil, err
+	}
+	// 设置目标会让会话开跑：还没钉住的会话（例如导入的）先钉住，钉不上就不碰 runtime。
+	if err := pin(ctx); err != nil {
 		return nil, err
 	}
 	goal, release, err := c.setOnSession(ctx, sess, a, be, prov, patch)
@@ -139,13 +148,13 @@ func (c *Controller) Clear(ctx context.Context, sessionID int64) (bool, error) {
 	return cleared, nil
 }
 
-// Start 以一个目标开一条新会话:建会话行 → 下发目标 → 把 codex 交回的 threadID
+// Start 以一个目标开一条新会话:建会话行(连同钉住) → 下发目标 → 把 codex 交回的 threadID
 // 记成 provider session。threadID 为空视为失败(会话没有可续的 provider 侧身份)。
 func (c *Controller) Start(ctx context.Context, in StartInput) (int64, *agentruntime.Goal, error) {
-	// sess=nil：这是全新会话，还没有可粘的档；projectID 用请求原始值——
-	// ResolveProjectContext 的默认/成员校验发生在下面，这里只用来喂 R15 的
-	// "该机器上有没有配这个项目的路径" 判据，两边算的是同一个 project id。
-	a, be, prov, err := c.host.ResolveAgentBackend(ctx, nil, in.AgentID, in.ProjectID)
+	// 全新会话，还没有钉住什么；projectID 用请求原始值 —— ResolveProjectContext 的默认 /
+	// 成员校验发生在下面，这里只用来喂派发的「那台设备上有没有这个项目的路径」判据，两边
+	// 算的是同一个 project id。
+	a, be, prov, create, err := c.host.ResolveNewSessionBackend(ctx, in.AgentID, in.ProjectID)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -153,8 +162,8 @@ func (c *Controller) Start(ctx context.Context, in StartInput) (int64, *agentrun
 		return 0, nil, i18n.NewError(ctx, code.ChatGoalUnsupported)
 	}
 	reasoningEffort := strings.TrimSpace(in.ReasoningEffort)
-	if !agent_backend_entity.IsValidReasoningEffort(reasoningEffort) {
-		return 0, nil, i18n.NewError(ctx, code.AgentBackendInvalidReasoningEffort)
+	if !engine_profile_entity.IsValidReasoningEffort(reasoningEffort) {
+		return 0, nil, i18n.NewError(ctx, code.EngineProfileInvalidReasoningEffort)
 	}
 	providerKey := strings.TrimSpace(in.ProviderKey)
 	modelKey := strings.TrimSpace(in.ModelKey)
@@ -186,11 +195,10 @@ func (c *Controller) Start(ctx context.Context, in StartInput) (int64, *agentrun
 		AgentStatus:            "idle",
 		Status:                 consts.ACTIVE,
 	}
-	if err := chat_repo.Session().Create(ctx, sess); err != nil {
-		return 0, nil, c.host.Fail(ctx, err)
+	// 会话行与第一轮派发出来的设备、引擎配置（spec 2026-11-25 决策 10）一次写入。
+	if err := create(ctx, sess); err != nil {
+		return 0, nil, err
 	}
-	// 首轮实际落在这一档（R15b / 决策36）：会话行已存在，钉住它。
-	c.host.PinExecTargetIfUnset(ctx, sess, be)
 	patch := in.Patch
 	patch.Objective = &objective
 	goal, release, err := c.setOnSession(ctx, sess, a, be, prov, patch)
@@ -211,27 +219,29 @@ func (c *Controller) Start(ctx context.Context, in StartInput) (int64, *agentrun
 	return sess.ID, goal, nil
 }
 
-// sessionContext 解析目标链路要的四样东西,并做两道前置门禁:会话必须已有 provider
-// session(否则没有可下发目标的 codex 线程),后端必须是 codex。
+// sessionContext 解析目标链路要的四样东西与写钉住的 pin(见 Host.ResolveBackend),并做
+// 两道前置门禁:会话必须已有 provider session(否则没有可下发目标的 codex 线程),后端必须是
+// codex。
 func (c *Controller) sessionContext(ctx context.Context, sessionID int64) (
-	*chat_entity.Session, *agent_entity.Agent, *agent_backend_entity.AgentBackend, *llm_provider_entity.LLMProvider, error,
+	*chat_entity.Session, *agent_entity.Agent, *engine_profile_entity.Backend, *llm_provider_entity.LLMProvider,
+	func(context.Context) error, error,
 ) {
 	sess, err := chat_repo.Session().Find(ctx, sessionID)
 	if err != nil {
-		return nil, nil, nil, nil, c.host.Fail(ctx, err)
+		return nil, nil, nil, nil, nil, c.host.Fail(ctx, err)
 	}
 	if sess == nil {
-		return nil, nil, nil, nil, i18n.NewError(ctx, code.ChatSessionNotFound)
+		return nil, nil, nil, nil, nil, i18n.NewError(ctx, code.ChatSessionNotFound)
 	}
 	if strings.TrimSpace(sess.ProviderSessionID) == "" {
-		return nil, nil, nil, nil, i18n.NewError(ctx, code.ChatGoalNoSession)
+		return nil, nil, nil, nil, nil, i18n.NewError(ctx, code.ChatGoalNoSession)
 	}
-	a, be, prov, err := c.host.ResolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
+	a, be, prov, pin, err := c.host.ResolveBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 	if !be.IsCodex() {
-		return nil, nil, nil, nil, i18n.NewError(ctx, code.ChatGoalUnsupported)
+		return nil, nil, nil, nil, nil, i18n.NewError(ctx, code.ChatGoalUnsupported)
 	}
 	// goal 与 turn 共用同一个 codex app-server 会话池,所以供应商必须同一口径解析
 	// (会话 provider_key > agent 绑定,spec 2026-08-10)。各读各的会让 acquireSession
@@ -241,15 +251,15 @@ func (c *Controller) sessionContext(ctx context.Context, sessionID int64) (
 	// 由真正跑轮的那条路径产出。fixed-model 目标失效 → 严格阻止（决策 7）。
 	prov, _, err = c.host.ResolveSessionProvider(ctx, sess, be, prov)
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
-	return sess, a, be, prov, nil
+	return sess, a, be, prov, pin, nil
 }
 
 func (c *Controller) controller(ctx context.Context, sessionID int64) (
 	agentruntime.GoalController, agentruntime.GoalRequest, func(), error,
 ) {
-	sess, a, be, prov, err := c.sessionContext(ctx, sessionID)
+	sess, a, be, prov, _, err := c.sessionContext(ctx, sessionID)
 	if err != nil {
 		return nil, agentruntime.GoalRequest{}, func() {}, err
 	}
@@ -260,7 +270,7 @@ func (c *Controller) controllerForSession(
 	ctx context.Context,
 	sess *chat_entity.Session,
 	a *agent_entity.Agent,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 	prov *llm_provider_entity.LLMProvider,
 ) (agentruntime.GoalController, agentruntime.GoalRequest, func(), error) {
 	release := func() {}
@@ -321,7 +331,7 @@ func (c *Controller) setOnSession(
 	ctx context.Context,
 	sess *chat_entity.Session,
 	a *agent_entity.Agent,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 	prov *llm_provider_entity.LLMProvider,
 	patch Patch,
 ) (*agentruntime.Goal, func(), error) {

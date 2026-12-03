@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // cleanupServer 在 fakeDeleteServer 之上补 GetState（清理要问登录态）与「并发 / 卡住」的
@@ -61,6 +63,8 @@ type cleanupMocks struct {
 	*deletePropMocks
 	srv *cleanupServer
 	rds *mock_remote_device_svc.MockRemoteDeviceSvc
+	// selfReads 是读本机指纹（进一次系统钥匙串）的次数。
+	selfReads atomic.Int64
 }
 
 func setupCleanupTest(t *testing.T, loggedIn bool, devices ...*remote_device_svc.DeviceView) *cleanupMocks {
@@ -75,19 +79,31 @@ func setupCleanupTest(t *testing.T, loggedIn bool, devices ...*remote_device_svc
 	server_svc.SetDefault(srv) // setupDeletePropagationTest 的 Cleanup 会还原
 	rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(gomock.NewController(t))
 	rds.EXPECT().List(gomock.Any()).Return(devices, nil).AnyTimes()
+	cm := &cleanupMocks{deletePropMocks: m, srv: srv, rds: rds}
+	rds.EXPECT().DeviceFingerprint().DoAndReturn(func() (devicefp.Carrier, error) {
+		cm.selfReads.Add(1)
+		return "sha256:self", nil
+	}).AnyTimes()
 	prev := remote_device_svc.Default()
 	remote_device_svc.SetDefault(rds)
 	t.Cleanup(func() { remote_device_svc.SetDefault(prev) })
-	return &cleanupMocks{deletePropMocks: m, srv: srv, rds: rds}
+	return cm
 }
 
 func idleSess(id int64) *chat_entity.Session {
 	return &chat_entity.Session{ID: id, ConversationID: "conv-" + string(rune('a'+id)), AgentStatus: "idle"}
 }
 
+// importedIdle 从那台设备导入、还没跑过：记着设备，但那台设备上没有它的副本。
+func importedIdle(id int64) *chat_entity.Session {
+	s := remoteIdle(id)
+	s.EngineProfileID = 0
+	return s
+}
+
 func remoteIdle(id int64) *chat_entity.Session {
 	s := idleSess(id)
-	s.ExecDeviceID, s.ExecDeviceFingerprint = propExecDevice, propCarrierFP
+	s.EngineProfileID, s.ExecDeviceID, s.ExecDeviceFingerprint = 31, propExecDevice, propCarrierFP
 	return s
 }
 
@@ -105,7 +121,7 @@ func TestPreviewCleanup(t *testing.T) {
 			running, waiting := idleSess(3), idleSess(4)
 			running.AgentStatus, waiting.AgentStatus = "running", "waiting"
 			m.session.EXPECT().ListForCleanup(gomock.Any(), filter).Return(
-				[]*chat_entity.Session{idleSess(1), remoteIdle(2), running, waiting}, nil)
+				[]*chat_entity.Session{importedIdle(1), remoteIdle(2), running, waiting}, nil)
 			subRunning := idleSess(11)
 			subRunning.AgentStatus = "running"
 			m.session.EXPECT().ListForCleanup(gomock.Any(), sub).Return(
@@ -302,6 +318,7 @@ func TestExecuteCleanup(t *testing.T) {
 			So(err, ShouldBeNil)
 			So(resp.Deleted, ShouldResemble, []int64{1, 2})
 			So(resp.Pending, ShouldResemble, []CleanupPending{{Kind: CleanupCopyMachine, Machine: "build-box", Count: 2}})
+			So(m.selfReads.Load(), ShouldEqual, 1) // 一次清理不论多少条会话，钥匙串只读一次
 			So(rows, ShouldHaveLength, 2)
 			for _, row := range rows {
 				So(row.Target, ShouldEqual, chat_entity.PendingDeleteTargetAgentred)

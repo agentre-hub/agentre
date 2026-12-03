@@ -12,29 +12,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { error: toastError } }));
 
-import { useSettingsDialogStore } from "@/stores/settings-dialog-store";
 import { OrgDetailAgent } from "../org-detail-agent";
 import type { OrgAgent, OrgDepartment } from "../types";
-import type { agent_backend_svc } from "../../../../../wailsjs/go/models";
+import { noEngineWrites } from "./engine-props";
 
-// agent() 是测试夹具。execTargets 是这条 Agent 后端与技能授权的唯一真源
-// （R15/R15e）；单档场景占绝大多数，所以夹具额外收 agentBackendId/skills 两个
-// **夹具自己的**便捷参数，据它们派生出单元素 execTargets。需要多档的测试直接显式
-// 传 execTargets 覆盖掉这份派生。
-type AgentOverrides = Partial<OrgAgent> & {
-  agentBackendId?: number;
-  skills?: { id: string; enabled: boolean }[];
-};
-
-const agent = (overrides: AgentOverrides = {}): OrgAgent => {
-  const {
-    agentBackendId = 0,
-    skills = [
-      { id: "superpowers@m", enabled: true },
-      { id: "frontend-design@m", enabled: true },
-    ],
-    ...rest
-  } = overrides;
+const agent = (overrides: Partial<OrgAgent> = {}): OrgAgent => {
   const base = {
     id: 7,
     name: "Eva",
@@ -48,11 +30,16 @@ const agent = (overrides: AgentOverrides = {}): OrgAgent => {
     parentAgentName: "",
     sortOrder: 1,
     prompt: ["你是 Eva。", "负责工程。"],
-    execTargets: agentBackendId > 0 ? [{ id: 1, agentBackendId, skills }] : [],
+    effectiveEngine: {
+      engineProfileId: 5,
+      engineProfileName: "Claude Code",
+      runtimeType: "claudecode",
+      source: "account_default",
+    },
     createtime: 0,
     updatetime: 0,
   };
-  return { ...base, ...rest } as OrgAgent;
+  return { ...base, ...overrides } as OrgAgent;
 };
 
 const dept: OrgDepartment = {
@@ -72,32 +59,8 @@ const dept: OrgDepartment = {
   updatetime: 0,
 } as OrgDepartment;
 
-const backend = (
-  overrides: Partial<agent_backend_svc.BackendItem> = {},
-): agent_backend_svc.BackendItem =>
-  ({
-    id: 5,
-    type: "claudecode",
-    name: "Claude Code",
-    llmProviderId: 3,
-    llmProviderName: "Anthropic 官方",
-    llmProviderType: "anthropic",
-    llmProviderModel: "Sonnet 4.6",
-    llmProviderActive: true,
-    cliPath: "",
-    modelRoutes: "{}",
-    sandbox: "",
-    approval: "",
-    envJson: "{}",
-    agentCount: 1,
-    createtime: 0,
-    updatetime: 0,
-    ...overrides,
-  }) as agent_backend_svc.BackendItem;
-
 function renderPanel(
-  overrides: AgentOverrides = {},
-  backends: agent_backend_svc.BackendItem[] = [],
+  overrides: Partial<OrgAgent> = {},
   availableTools: string[] = [],
 ) {
   const onUpdate = vi.fn().mockResolvedValue(undefined);
@@ -111,7 +74,8 @@ function renderPanel(
         agent={agent(overrides)}
         departments={[dept]}
         agents={[]}
-        backends={backends}
+        engineProfiles={[]}
+        engineWrites={noEngineWrites()}
         isLeadOf={null}
         availableTools={availableTools}
         onUpdate={onUpdate}
@@ -126,17 +90,10 @@ function renderPanel(
   return { onUpdate, onDelete, onUploadAvatar, onDeleteAvatar };
 }
 
-function withCaps(
-  caps: string[],
-  packs: Array<Record<string, unknown>> = [],
-  // execTargetOrder 是后端解析后的本端派发顺序（R14），执行目标列表的内容就是它；
-  // 不给的话列表停在骨架态（顺序数据尚未到达），只断言其它区块的用例不受影响。
-  execTargetOrder: Array<{ agentBackendId: number; available: boolean }> = [],
-) {
-  // 面板渲染即调 GetBackendCapabilities（经 useBackendCapabilities）。
-  // 该 binding 走真实 wailsjs App.js（读 window.go.app.App.*），故测试
-  // 把返回挂到 window.go 上覆盖默认空能力（与 chat-panel 等既有模式一致）。
-  // 技能区在 caps 含 "skills" 时挂载即拉目录，故 packs 可注入 globallyEnabled 等。
+function withCaps(caps: string[]) {
+  // 面板渲染即调 GetBackendCapabilities（经 useBackendCapabilities，按生效引擎配置的运行时）。
+  // 该 binding 走真实 wailsjs App.js（读 window.go.app.App.*），故测试把返回挂到
+  // window.go 上覆盖默认空能力（与 chat-panel 等既有模式一致）。
   window.go = {
     app: {
       App: {
@@ -144,19 +101,13 @@ function withCaps(
           capabilities: caps,
           permissionModeMeta: null,
         }),
-        ListAgentSkillPacks: vi.fn().mockResolvedValue({ packs }),
-        ListAgentExecTargetAvailability: vi
-          .fn()
-          .mockResolvedValue(
-            execTargetOrder.map((it) => ({ reason: "", hint: "", ...it })),
-          ),
       },
     },
   };
 }
 
 beforeEach(() => {
-  // 默认空能力 + 空技能目录，保证未显式 withCaps 的面板测试也能渲染
+  // 默认空能力，保证未显式 withCaps 的面板测试也能渲染
   // （否则真实 App.js 在 window.go 缺失时抛 Cannot read 'app'）。
   withCaps([]);
 });
@@ -193,35 +144,6 @@ describe("OrgDetailAgent", () => {
     for (const name of ["Presets", "Icons", "Letters", "Image"]) {
       expect(screen.getByRole("tab", { name })).toBeInTheDocument();
     }
-  });
-
-  it("renders the execution targets section as a single-target row (R15/R20)", async () => {
-    withCaps([], [], [{ agentBackendId: 5, available: true }]);
-    renderPanel({ agentBackendId: 5 }, [backend()]);
-    expect(
-      screen.getByRole("heading", { name: "Execution Targets" }),
-    ).toBeInTheDocument();
-    // 单档：没有序号、机器标为"本机"，第二行是"类型 · 名称"。
-    expect(await screen.findByText("Local machine")).toBeInTheDocument();
-    expect(screen.getByText(/Claude Code · Claude Code/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Replace/ })).toBeInTheDocument();
-  });
-
-  it("falls back to the Agent backend summary when the backend list is empty", async () => {
-    withCaps([], [], [{ agentBackendId: 5, available: true }]);
-    renderPanel({
-      agentBackendId: 5,
-      backend: {
-        id: 5,
-        type: "claudecode",
-        name: "Claude Code",
-        llmProviderName: "Anthropic 官方",
-        llmProviderModel: "Sonnet 4.6",
-        llmProviderActive: true,
-      },
-    });
-    expect(await screen.findByText("Local machine")).toBeInTheDocument();
-    expect(screen.getByText(/Claude Code · Claude Code/)).toBeInTheDocument();
   });
 
   // 决策 11：不写「向用户解释我们设计」的说明文字，systemPromptHint 点名要删。
@@ -311,50 +233,9 @@ describe("OrgDetailAgent", () => {
     expect(onUploadAvatar).not.toHaveBeenCalled();
   });
 
-  // 技能不再是独立的一节：它折在执行目标那一行里（单档默认展开），所以断言从
-  // 「有没有技能区标题」改成「这一行里能不能管技能」——判据没变，位置变了。
-  it("folds the skills of a claudecode target into its own execution-target row (CapSkills)", async () => {
-    withCaps(["skills", "mcp_tools"]);
-    renderPanel({ agentBackendId: 5 }, [
-      backend({ id: 5, type: "claudecode" }),
-    ]);
-    const row = await screen.findByTestId("exec-target-row-0");
-    expect(
-      await within(row).findByRole("button", { name: /Skills/ }),
-    ).toHaveAttribute("aria-expanded", "true");
-    expect(
-      within(row).getByRole("button", { name: "Manage skills" }),
-    ).toBeInTheDocument();
-    expect(screen.queryByText("Skills · Skill Packs")).toBeNull();
-  });
-
-  // 判据是「这一档的 caps 里没有 skills」，不是「不是 claudecode」——codex 同样
-  // 声明 CapSkills；现实里落到这一档的是 piagent 那类把技能留在 CLI 自己配置里的
-  // 后端。文案因此只说「这里不做逐档授权」，不说「不支持技能」。
-  it("shows the gating box for a backend without the skills capability", async () => {
-    withCaps(["mcp_tools"]);
-    renderPanel({ agentBackendId: 6 }, [backend({ id: 6, type: "piagent" })]);
-    expect(
-      await screen.findByText("No skill overrides on this target"),
-    ).toBeInTheDocument();
-  });
-
-  it("granted skill chips render derived names from pack ids", async () => {
-    withCaps(["skills", "mcp_tools"]);
-    renderPanel({ agentBackendId: 5 }, [
-      backend({ id: 5, type: "claudecode" }),
-    ]);
-    expect(await screen.findByText("superpowers")).toBeInTheDocument();
-    expect(screen.getByText("frontend-design")).toBeInTheDocument();
-  });
-
   it("renders the Tools section as one list with no second entry point (no switch, no Add Tool dialog)", async () => {
     withCaps(["skills", "mcp_tools"]);
-    renderPanel(
-      { tools: [], agentBackendId: 5 },
-      [backend({ id: 5, type: "claudecode" })],
-      ["org"],
-    );
+    renderPanel({ tools: [] }, ["org"]);
     expect(await screen.findByText("Tools")).toBeInTheDocument();
     expect(
       await screen.findByRole("list", { name: "Tools" }),
@@ -366,11 +247,7 @@ describe("OrgDetailAgent", () => {
   it("grants the org tool from its row in the tool list and saves it", async () => {
     withCaps(["skills", "mcp_tools"]);
     const user = userEvent.setup();
-    const { onUpdate } = renderPanel(
-      { tools: [], agentBackendId: 5 },
-      [backend({ id: 5, type: "claudecode" })],
-      ["org"],
-    );
+    const { onUpdate } = renderPanel({ tools: [] }, ["org"]);
     await user.click(
       await screen.findByRole("button", { name: "Grant Org Structure" }),
     );
@@ -386,42 +263,9 @@ describe("OrgDetailAgent", () => {
 
   it("renders the Org Structure chip when the org tool is enabled", async () => {
     withCaps(["skills", "mcp_tools"]);
-    renderPanel(
-      { tools: [{ key: "org", enabled: true }], agentBackendId: 5 },
-      [backend({ id: 5, type: "claudecode" })],
-      ["org"],
-    );
+    renderPanel({ tools: [{ key: "org", enabled: true }] }, ["org"]);
     await screen.findByText("Tools");
     expect(screen.getByText("Org Structure")).toBeInTheDocument();
-  });
-
-  it("renders a globally-on pack as a locked (non-removable) inherited chip", async () => {
-    withCaps(
-      ["skills"],
-      [
-        {
-          id: "global-on@m",
-          name: "global-on",
-          description: "globally enabled pack",
-          skills: ["a", "b"],
-          source: "m",
-          recommended: false,
-          installed: true,
-          enabled: true,
-          globallyEnabled: true,
-        },
-      ],
-    );
-    // agent 本地无 override：芯片纯由全局已启用 overlay 派生 → 锁定不可移除。
-    renderPanel({ agentBackendId: 5, skills: [] }, [
-      backend({ id: 5, type: "claudecode" }),
-    ]);
-    const chip = await screen.findByText("global-on");
-    expect(chip).toBeInTheDocument();
-    // 继承芯片无移除按钮（locked）。
-    expect(
-      screen.queryByRole("button", { name: "Remove global-on" }),
-    ).toBeNull();
   });
 
   it("renders the reports-to badge avatar at a legible size (size-5, not the cramped size-3.5)", () => {
@@ -432,7 +276,8 @@ describe("OrgDetailAgent", () => {
           agent={agent({ parentAgentId: 99 })}
           departments={[dept]}
           agents={[target]}
-          backends={[]}
+          engineProfiles={[]}
+          engineWrites={noEngineWrites()}
           isLeadOf={null}
           availableTools={[]}
           onUpdate={vi.fn().mockResolvedValue(undefined)}
@@ -451,157 +296,6 @@ describe("OrgDetailAgent", () => {
     expect(avatar.className).not.toContain("size-3.5");
   });
 
-  it("forces a globally-off installed pack to off and saves enabled:false", async () => {
-    withCaps(
-      ["skills"],
-      [
-        {
-          id: "global-off@m",
-          name: "global-off",
-          description: "installed, globally disabled",
-          skills: ["c"],
-          source: "m",
-          recommended: false,
-          installed: true,
-          enabled: false,
-          globallyEnabled: false,
-        },
-      ],
-    );
-    const user = userEvent.setup();
-    const { onUpdate } = renderPanel({ agentBackendId: 5, skills: [] }, [
-      backend({ id: 5, type: "claudecode" }),
-    ]);
-    await user.click(
-      await screen.findByRole("button", { name: "Manage skills" }),
-    );
-    // 三态行的「Off」分段：把该 installed pack 强制关。
-    await user.click(await screen.findByRole("button", { name: "Off" }));
-    await user.click(screen.getByText("Done"));
-    await waitFor(() => expect(onUpdate).toHaveBeenCalled());
-    expect(onUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({
-        execTargets: expect.arrayContaining([
-          expect.objectContaining({
-            agentBackendId: 5,
-            skills: expect.arrayContaining([
-              expect.objectContaining({ id: "global-off@m", enabled: false }),
-            ]),
-          }),
-        ]),
-      }),
-    );
-  });
-
-  describe("OrgDetailAgent setup guidance (task 8)", () => {
-    beforeEach(() => {
-      useSettingsDialogStore.setState({ open: false, page: "appearance" });
-    });
-
-    it("shows a no-backend status alert when no backend is bound", () => {
-      renderPanel({ agentBackendId: 0 }, []);
-      expect(screen.getByText("This agent can't chat yet")).toBeInTheDocument();
-      expect(
-        screen.getByText(
-          /Bind an agent backend to start chatting; the built-in backend also needs an LLM provider\./,
-        ),
-      ).toBeInTheDocument();
-      // 执行目标列表保持在原位（R15：重做成有序列表，节保留在原位置)。
-      expect(
-        screen.getByRole("heading", { name: "Execution Targets" }),
-      ).toBeInTheDocument();
-    });
-
-    it("hides the no-backend alert once a backend is selected", () => {
-      renderPanel({ agentBackendId: 5 }, [backend()]);
-      expect(screen.queryByText("This agent can't chat yet")).toBeNull();
-    });
-
-    it("shows a provider-gap alert for a builtin backend with no usable provider", () => {
-      renderPanel({ agentBackendId: 8 }, [
-        backend({
-          id: 8,
-          type: "builtin",
-          llmProviderName: "",
-          llmProviderActive: false,
-        }),
-      ]);
-      expect(
-        screen.getByText("An LLM provider is still needed"),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByText(
-          /The built-in SDK backend runs tasks through an LLM provider, but no active provider is linked yet\./,
-        ),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: "Configure LLM providers" }),
-      ).toBeInTheDocument();
-      expect(
-        screen.getByRole("button", { name: "Go to Agent backend settings" }),
-      ).toBeInTheDocument();
-    });
-
-    it("hides the provider-gap alert once a builtin backend has an active provider linked", () => {
-      renderPanel({ agentBackendId: 8 }, [
-        backend({
-          id: 8,
-          type: "builtin",
-          llmProviderName: "Anthropic",
-          llmProviderActive: true,
-        }),
-      ]);
-      expect(screen.queryByText("An LLM provider is still needed")).toBeNull();
-      expect(screen.queryByText("This agent can't chat yet")).toBeNull();
-    });
-
-    it("keeps the no-backend alert when the selected backend is a CLI type (no provider required)", () => {
-      renderPanel({ agentBackendId: 5 }, [
-        backend({ id: 5, type: "claudecode" }),
-      ]);
-      expect(screen.queryByText("This agent can't chat yet")).toBeNull();
-      expect(screen.queryByText("An LLM provider is still needed")).toBeNull();
-    });
-
-    it("opens the settings dialog on llm-providers from the configure-provider button", async () => {
-      const user = userEvent.setup();
-      renderPanel({ agentBackendId: 8 }, [
-        backend({
-          id: 8,
-          type: "builtin",
-          llmProviderName: "",
-          llmProviderActive: false,
-        }),
-      ]);
-      await user.click(
-        screen.getByRole("button", { name: "Configure LLM providers" }),
-      );
-      expect(useSettingsDialogStore.getState()).toMatchObject({
-        open: true,
-        page: "llm-providers",
-      });
-    });
-
-    it("opens the settings dialog on agent-backend from the Go to Agent backend settings link", async () => {
-      const user = userEvent.setup();
-      renderPanel({ agentBackendId: 8 }, [
-        backend({
-          id: 8,
-          type: "builtin",
-          llmProviderName: "",
-          llmProviderActive: false,
-        }),
-      ]);
-      await user.click(
-        screen.getByRole("button", { name: "Go to Agent backend settings" }),
-      );
-      expect(useSettingsDialogStore.getState()).toMatchObject({
-        open: true,
-        page: "agent-backend",
-      });
-    });
-  });
-
   describe("OrgDetailAgent auto-save", () => {
     it("removes the cancel and save footer buttons", () => {
       renderPanel();
@@ -610,8 +304,7 @@ describe("OrgDetailAgent", () => {
     });
 
     it("saves the name on blur", async () => {
-      // R15: 保存要求至少一个执行目标，这里显式配一个，测的是「改名会保存」这件事本身。
-      const { onUpdate } = renderPanel({ agentBackendId: 5 }, [backend()]);
+      const { onUpdate } = renderPanel();
       const input = screen.getByLabelText("Name");
       fireEvent.change(input, { target: { value: "Boris 二号" } });
       fireEvent.blur(input);
@@ -635,7 +328,8 @@ describe("OrgDetailAgent 删除失败", () => {
           agent={agent()}
           departments={[dept]}
           agents={[]}
-          backends={[]}
+          engineProfiles={[]}
+          engineWrites={noEngineWrites()}
           isLeadOf={null}
           availableTools={[]}
           onUpdate={vi.fn().mockResolvedValue(undefined)}
@@ -673,7 +367,8 @@ describe("OrgDetailAgent 删除失败", () => {
           agent={agent()}
           departments={[dept]}
           agents={[]}
-          backends={[]}
+          engineProfiles={[]}
+          engineWrites={noEngineWrites()}
           isLeadOf={null}
           availableTools={[]}
           onUpdate={vi.fn().mockResolvedValue(undefined)}

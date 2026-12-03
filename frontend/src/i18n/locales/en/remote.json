@@ -30,7 +30,9 @@
       "addAgentred": "Add agentred",
       "editTls": "Edit TLS Trust",
       "refreshStatus": "Refresh Status",
-      "removeConfirm": "Unpair \"{{name}}\"? This desktop will clear the token and fingerprint pin for this agentred. The remote agentred state.json.pairedPeers will not be cleaned up automatically.",
+      "removeAgentredStillPaired": "Unpaired \"{{name}}\" on this computer, but couldn't get it to drop the pairing (unreachable or refused): that agentred still holds this computer's pairing until it is unpaired there.",
+      "removeConfirm": "Unpair \"{{name}}\"? This desktop first asks it to drop this computer's pairing (the provider leases this computer attached to its conversations are dropped with it), then clears the token and certificate trust stored here.",
+      "removeConfirmLocalOnly": "Unpair \"{{name}}\"? This only clears the token and certificate trust stored here; nothing is asked of it on its side.",
       "removeFailed": "Couldn't unpair this device",
       "removePairing": "Unpair",
       "rename": "Rename",
@@ -55,13 +57,9 @@
       "pairing": "Pairing..."
     },
     "desktop": {
-      "kindBadge": "Desktop",
-      "lastSeen": "Last seen {{time}}",
       "loadMoreSessions": "Load more",
       "loadingSessions": "Loading sessions…",
       "noSessions": "This desktop has no sessions yet",
-      "notRunning": "Agentre is not running on this computer",
-      "running": "Running",
       "session": {
         "failed": "Failed",
         "idle": "Idle",
@@ -69,14 +67,13 @@
         "running": "Running",
         "waiting": "Waiting for input"
       },
-      "sessionsToggleAria": "Expand/collapse this desktop's sessions",
-      "thisDevice": "This device",
       "untitledSession": "Untitled session"
     },
     "errors": {
       "dialFailed": "Connection failed: {{message}}",
-      "protocolMismatch": "agentred on that machine speaks a different protocol version than this desktop — redeploy agentred there so it matches this desktop's release.",
-      "protocolUnsupported": "agentred on that machine does not speak this desktop's protocol — redeploy agentred there so it matches this desktop's release.",
+      "protocolMismatch": "agentred on that machine uses protocol version {{agentred}} and this desktop uses {{desktop}}. Both sides must use the same version.",
+      "protocolMissing": "agentred on that machine did not report a protocol version. This desktop uses {{version}}. Both sides must use the same version.",
+      "protocolUnsupported": "agentred on that machine does not speak this desktop's protocol. This desktop uses protocol version {{version}}. Both sides must use the same version.",
       "tofuMismatch": "The server identity fingerprint changed. Verify it is safe, then pair again.",
       "unauthorized": "Credentials expired. Pair again."
     },
@@ -128,7 +125,7 @@
     },
     "onboarding": {
       "complete": {
-        "action": "Configure Agent Backends",
+        "action": "Configure Engine Profiles",
         "description": "Choose Claude Code, Codex, Pi, or Antigravity on this device.",
         "title": "Remote connected"
       },
@@ -167,9 +164,9 @@
       }
     },
     "panel": {
-      "description": "Manage remote agentred compute nodes: desktop remote driver, direct LAN connections, and Cloud relay across networks.",
+      "description": "Every device that can run sessions for this account: this computer, your other desktops and agentred. The order here is the account's device order.",
       "stats": "{{paired}} paired · {{online}} online",
-      "title": "Remote"
+      "title": "Devices"
     },
     "path": {
       "inUseAria": "{{path}} · In use",
@@ -191,20 +188,6 @@
       "open": "Open",
       "title": "Port forwarding"
     },
-    "providers": {
-      "copyAria": "Copy fix command {{key}}",
-      "copyCommand": "Copy Command",
-      "copyDescription": "Paste it into the terminal running remote agentred",
-      "copyDone": "Fix command copied",
-      "copyFailed": "Failed to copy fix command",
-      "empty": "No local Agent Backend providers are linked to this device.",
-      "loadFailed": "Could not load the provider sync status for this device",
-      "loading": "Loading Provider sync status...",
-      "missing": "Missing",
-      "synced": "Synced",
-      "title": "Provider Sync Status",
-      "unsynced": "Not synced"
-    },
     "removed": {
       "restore": "Restore",
       "restoreFailed": "Couldn't restore this machine. Try again.",
@@ -218,9 +201,6 @@
     },
     "status": {
       "lastConnected": "Last connected {{time}}",
-      "neverConnected": "Never connected",
-      "offline": "Offline",
-      "online": "Online",
       "viaRelay": "Via relay"
     },
     "thisDevice": "This device",
@@ -271,9 +251,9 @@
       },
       "badge": "Upgradable to {{version}}",
       "blocked": {
-        "badge": "Too old",
-        "body": "This desktop can't reach agentred on that machine until it is upgraded there.",
-        "title": "Too old to connect"
+        "badge": "Version mismatch",
+        "body": "You can change this desktop's version or reinstall agentred on that machine.",
+        "title": "The two sides run different versions"
       },
       "command": "agentred update",
       "commandLabel": "Run on that machine",
@@ -325,9 +305,10 @@
       "empty": "Every change synced successfully.",
       "entity": {
         "agent": "Agent",
-        "agentBackend": "Agent backend",
         "department": "Department",
-        "execTarget": "Execution target",
+        "deviceCliPath": "CLI path",
+        "devicePref": "Device preference",
+        "engineProfile": "Engine profile",
         "memory": "Memory",
         "project": "Project",
         "projectLocation": "Project path",
@@ -364,7 +345,8 @@
       "badge": {
         "pending": "{{count}} pending",
         "unreachable": "Unreachable",
-        "upToDate": "Up to date"
+        "upToDate": "Up to date",
+        "versionMismatch": "Version mismatch"
       },
       "description": "Changes reach your other desktops within 30 seconds.",
       "errorTitle": "Sync failed",
@@ -375,7 +357,10 @@
       "retrying": "Retrying…",
       "title": "Sync status",
       "unreachableDetail": "Local changes are saved as usual and will catch up once reconnected. Retrying with backoff.",
-      "unreachableTitle": "Can't reach the account server"
+      "unreachableTitle": "Can't reach the account server",
+      "versionMismatchDetail": "The server uses {{serverVersion}}; this computer uses {{clientVersion}}. Both sides must use the same version.",
+      "versionMismatchTitle": "Sync version mismatch",
+      "versionMissingDetail": "The server did not report a version; this computer uses {{clientVersion}}. Both sides must use the same version."
     },
     "title": "Sync"
   }

@@ -28,7 +28,6 @@ const appMocks = vi.hoisted(() => ({
   RemoteDeviceFingerprint: vi.fn().mockResolvedValue("sha256:local-desktop"),
   RemoteDeviceList: vi.fn().mockResolvedValue([]),
   RemoteDeviceListProviders: vi.fn().mockResolvedValue([]),
-  RemoteDeviceSyncProvider: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("../../../../wailsjs/go/app/App", () => appMocks);
@@ -50,7 +49,6 @@ beforeEach(() => {
   appMocks.RemoteDeviceFingerprint.mockResolvedValue("sha256:local-desktop");
   appMocks.RemoteDeviceList.mockResolvedValue([]);
   appMocks.RemoteDeviceListProviders.mockResolvedValue([]);
-  appMocks.RemoteDeviceSyncProvider.mockResolvedValue(undefined);
 });
 
 function Harness(props: UseProviderPillOptions) {
@@ -165,7 +163,6 @@ function device(overrides: Record<string, unknown> = {}) {
     id: 7,
     name: "Build box",
     online: true,
-    supportsLLMModelTarget: true,
     ...overrides,
   };
 }
@@ -423,7 +420,7 @@ describe("ProviderPill · 新建会话 ModelTarget 选择器", () => {
     expect(pill).toBeDisabled();
     expect(pill).toHaveAttribute(
       "title",
-      "This backend does not use agentre providers",
+      "This runtime does not use agentre providers",
     );
     expect(appMocks.ListLLMProviders).not.toHaveBeenCalled();
   });
@@ -436,7 +433,7 @@ describe("ProviderPill · 新建会话 ModelTarget 选择器", () => {
     await waitFor(() => expect(pill).toBeDisabled());
     expect(pill).toHaveAttribute(
       "title",
-      "No available provider matches this backend type",
+      "No available provider matches this runtime type",
     );
   });
 
@@ -1088,8 +1085,8 @@ describe("ProviderPill · switch transcript notice", () => {
   );
 });
 
-describe("ProviderPill · 远端执行（gap 1：chat Picker 接收 daemon 能力/目录门控）", () => {
-  it("远端 daemon 支持 llm-model-target-v1 且目录含 Provider → 该 provider 可选；desktop 独有 Provider 禁用 + 需同步提示", async () => {
+describe("ProviderPill · 远端执行（直连运行带租约后不再按设备目录门控供应商）", () => {
+  it("Given a paired daemon whose provider catalog lacks a provider and a model, When the picker opens, Then every provider and model stays selectable and the device catalog is never read", async () => {
     appMocks.ListLLMProviders.mockResolvedValue({
       items: [ANTHROPIC_PROVIDER, CHAT_PROVIDER],
     });
@@ -1110,90 +1107,23 @@ describe("ProviderPill · 远端执行（gap 1：chat Picker 接收 daemon 能�
     await user.click(pill);
 
     const listbox = screen.getByRole("listbox");
-    // daemon 目录里有 acme-anthropic → provider-default 可选（首项）。
     expect(providerDefaultOption(listbox)).not.toBeDisabled();
-    // 不在 daemon 模型目录里的 fixed-model（claude-opus-4-5）→ 需同步禁用。
-    const opusOptions = within(listbox).getAllByRole("option", {
+    // 设备目录里没有的 fixed-model 与只在本机有的供应商照样能选：这一轮的 key 由桌面端
+    // 随请求附带租约，不要求那台设备上先有这个供应商。
+    for (const opus of within(listbox).getAllByRole("option", {
       name: /claude-opus-4-5/,
-    });
-    expect(opusOptions.length).toBeGreaterThan(0);
-    for (const opus of opusOptions) {
-      expect(opus).toHaveAttribute("aria-disabled", "true");
-      expect(opus).toHaveAttribute(
-        "title",
-        "Local only — sync to this device first",
-      );
+    })) {
+      expect(opus).not.toHaveAttribute("aria-disabled", "true");
     }
-    // desktop 独有的 Provider（Acme Chat）→ provider-default 需同步禁用。
-    const chatDefault = providerDefaultOption(listbox, 1);
-    expect(chatDefault).toHaveAttribute("aria-disabled", "true");
-    expect(chatDefault).toHaveAttribute(
-      "title",
-      "Local only — sync to this device first",
+    expect(providerDefaultOption(listbox, 1)).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
     );
-    // 灰掉的原因每一行自己已经写了（上面的 title + 行内提示），底部不再总述一遍；
-    // 留在底部的只有「同步会把 API Key 复制过去」这条后果承诺。
-    expect(
-      within(listbox).getAllByText("Local only — sync to this device first")
-        .length,
-    ).toBeGreaterThan(0);
-    expect(
-      screen.getByRole("button", { name: "Sync Acme Chat to this device" }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(
-        "Syncing copies the API key to that device and needs your explicit confirmation",
-      ),
-    ).toBeInTheDocument();
+    expect(within(listbox).queryByText("Not on this device yet")).toBeNull();
+    expect(appMocks.RemoteDeviceListProviders).not.toHaveBeenCalled();
   });
 
-  it("远端缺少供应商时提供显式同步入口，确认后复制凭证并刷新目录", async () => {
-    appMocks.ListLLMProviders.mockResolvedValue({ items: [CHAT_PROVIDER] });
-    appMocks.RemoteDeviceList.mockResolvedValue([device({ id: 7 })]);
-    appMocks.RemoteDeviceListProviders.mockResolvedValueOnce(
-      [],
-    ).mockResolvedValueOnce([
-      remoteProvider({
-        key: "acme-chat",
-        name: "Acme Chat",
-        type: "openai-chat",
-        models: [],
-      }),
-    ]);
-    render(<Harness backendType="builtin" executionLocation="7" />);
-
-    const pill = await waitFor(() => screen.getByTestId("provider-pill"));
-    await waitFor(() => expect(pill).not.toBeDisabled());
-
-    const user = userEvent.setup();
-    await user.click(pill);
-    const listbox = screen.getByRole("listbox");
-    const chatDefault = providerDefaultOption(listbox);
-    expect(chatDefault).toBeDisabled();
-
-    await user.click(
-      screen.getByRole("button", { name: "Sync Acme Chat to this device" }),
-    );
-    const dialog = await screen.findByRole("dialog", {
-      name: "Sync provider to device",
-    });
-    expect(dialog).toHaveTextContent(/API key/i);
-    await user.click(
-      within(dialog).getByRole("button", { name: "Confirm sync" }),
-    );
-
-    await waitFor(() =>
-      expect(appMocks.RemoteDeviceSyncProvider).toHaveBeenCalledWith(
-        7,
-        "acme-chat",
-      ),
-    );
-    await waitFor(() =>
-      expect(appMocks.RemoteDeviceListProviders).toHaveBeenCalledTimes(2),
-    );
-  });
-
-  it("Given a remote target with no paired row on this machine, When the picker opens, Then no sync entry is offered for it", async () => {
+  it("Given a remote target with no paired row on this machine, When the picker opens, Then its providers are still selectable", async () => {
     appMocks.ListLLMProviders.mockResolvedValue({ items: [CHAT_PROVIDER] });
     appMocks.RemoteDeviceList.mockResolvedValue([]);
     render(
@@ -1205,13 +1135,15 @@ describe("ProviderPill · 远端执行（gap 1：chat Picker 接收 daemon 能�
 
     const user = userEvent.setup();
     await user.click(pill);
-    expect(providerDefaultOption(screen.getByRole("listbox"))).toBeDisabled();
+    expect(
+      providerDefaultOption(screen.getByRole("listbox")),
+    ).not.toBeDisabled();
     expect(
       screen.queryByRole("button", { name: "Sync Acme Chat to this device" }),
     ).not.toBeInTheDocument();
   });
 
-  it("Given a canonical remote fingerprint, When the Composer picker loads target capabilities, Then it resolves the local paired row and keeps remote fixed-model gating", async () => {
+  it("Given a canonical remote fingerprint, When the Composer picker loads, Then fixed models are selectable without probing a daemon capability", async () => {
     appMocks.ListLLMProviders.mockResolvedValue({
       items: [ANTHROPIC_PROVIDER],
     });
@@ -1221,21 +1153,6 @@ describe("ProviderPill · 远端执行（gap 1：chat Picker 接收 daemon 能�
         model("mk-opus", "claude-opus-4-5"),
       ],
     });
-    appMocks.RemoteDeviceList.mockResolvedValue([
-      device({
-        id: 7,
-        daemonFingerprint: "sha256:remote-daemon",
-        supportsLLMModelTarget: false,
-      }),
-    ]);
-    appMocks.RemoteDeviceListProviders.mockResolvedValue([
-      remoteProvider({
-        models: [
-          remoteModel("mk-sonnet", "claude-sonnet-4-5"),
-          remoteModel("mk-opus", "claude-opus-4-5"),
-        ],
-      }),
-    ]);
     render(
       <Harness
         backendType="builtin"
@@ -1245,16 +1162,18 @@ describe("ProviderPill · 远端执行（gap 1：chat Picker 接收 daemon 能�
 
     const pill = await waitFor(() => screen.getByTestId("provider-pill"));
     await waitFor(() => expect(pill).not.toBeDisabled());
+    expect(appMocks.RemoteDeviceList).not.toHaveBeenCalled();
+
     const user = userEvent.setup();
     await user.click(pill);
 
     await waitFor(() =>
-      expect(appMocks.RemoteDeviceListProviders).toHaveBeenCalledWith(7),
+      expect(
+        within(screen.getByRole("listbox")).getByRole("option", {
+          name: /claude-opus-4-5/,
+        }),
+      ).not.toHaveAttribute("aria-disabled", "true"),
     );
-    const opus = within(screen.getByRole("listbox")).getByRole("option", {
-      name: /claude-opus-4-5/,
-    });
-    expect(opus).toHaveAttribute("aria-disabled", "true");
   });
 
   it("Given execution stays on this machine and the device-identity RPC fails, When the picker opens, Then local fixed models are not gated as remote", async () => {
@@ -1294,68 +1213,7 @@ describe("ProviderPill · 远端执行（gap 1：chat Picker 接收 daemon 能�
     expect(appMocks.RemoteDeviceListProviders).not.toHaveBeenCalled();
   });
 
-  it("Given the execution target changes while its catalog request is in flight, When the previous device answers last, Then it cannot replace the current catalog", async () => {
-    appMocks.ListLLMProviders.mockResolvedValue({
-      items: [ANTHROPIC_PROVIDER, CHAT_PROVIDER],
-    });
-    appMocks.RemoteDeviceList.mockResolvedValue([
-      device({ id: 7, name: "old-daemon", daemonFingerprint: "sha256:old" }),
-      device({
-        id: 8,
-        name: "current-daemon",
-        daemonFingerprint: "sha256:current",
-      }),
-    ]);
-    const stale = deferred<unknown[]>();
-    appMocks.RemoteDeviceListProviders.mockReset();
-    appMocks.RemoteDeviceListProviders.mockImplementation((id: number) =>
-      id === 7 ? stale.promise : Promise.resolve([remoteProvider()]),
-    );
-
-    const { rerender } = render(
-      <Harness
-        backendType="builtin"
-        executionLocation="sha256:old"
-        sessionId={42}
-        persistedProviderKey="acme-chat"
-      />,
-    );
-    await waitFor(() =>
-      expect(appMocks.RemoteDeviceListProviders).toHaveBeenCalledWith(7),
-    );
-    rerender(
-      <Harness
-        backendType="builtin"
-        executionLocation="sha256:current"
-        sessionId={42}
-        persistedProviderKey="acme-chat"
-      />,
-    );
-    await waitFor(() =>
-      expect(appMocks.RemoteDeviceListProviders).toHaveBeenCalledWith(8),
-    );
-
-    // The stale device answers last, claiming it does have the selected provider.
-    await act(async () => {
-      stale.resolve([remoteProvider({ key: "acme-chat", name: "Acme Chat" })]);
-      await stale.promise;
-    });
-
-    const pill = await waitFor(() => screen.getByTestId("provider-pill"));
-    await waitFor(() => expect(pill).not.toBeDisabled());
-    const user = userEvent.setup();
-    await user.click(pill);
-
-    // The current device (8) does not publish acme-chat, so the missing-provider
-    // notice must survive the late answer from device 7.
-    expect(
-      screen.getByText(
-        "Target device is missing this provider. Sync it first.",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("远端 daemon 无 llm-model-target-v1 能力位（旧/离线）→ 全部 fixed-model 禁用，provider-default 仍可选", async () => {
+  it("远端 daemon 没有任何能力位标记 → fixed-model 照常可选，也不再去探设备能力位", async () => {
     appMocks.ListLLMProviders.mockResolvedValue({
       items: [ANTHROPIC_PROVIDER],
     });
@@ -1365,41 +1223,25 @@ describe("ProviderPill · 远端执行（gap 1：chat Picker 接收 daemon 能�
         model("mk-opus", "claude-opus-4-5"),
       ],
     });
-    appMocks.RemoteDeviceList.mockResolvedValue([
-      device({ id: 7, supportsLLMModelTarget: false }),
-    ]);
-    appMocks.RemoteDeviceListProviders.mockReset();
-    appMocks.RemoteDeviceListProviders.mockResolvedValue([
-      remoteProvider({
-        models: [
-          remoteModel("mk-sonnet", "claude-sonnet-4-5"),
-          remoteModel("mk-opus", "claude-opus-4-5"),
-        ],
-      }),
-    ]);
+    appMocks.RemoteDeviceList.mockResolvedValue([device({ id: 7 })]);
     render(<Harness backendType="builtin" executionLocation="7" />);
 
     const pill = await waitFor(() => screen.getByTestId("provider-pill"));
     await waitFor(() => expect(pill).not.toBeDisabled());
+    expect(appMocks.RemoteDeviceList).not.toHaveBeenCalled();
 
     const user = userEvent.setup();
     await user.click(pill);
 
     const listbox = screen.getByRole("listbox");
-    // provider-default 仍可选（目录里存在且能力位只影响 fixed-model）。
     expect(providerDefaultOption(listbox)).not.toBeDisabled();
-    // fixed-model 一律禁用：daemon 不支持，绝不静默降级。
     const opus = within(listbox).getByRole("option", {
       name: /claude-opus-4-5/,
     });
-    expect(opus).toHaveAttribute("aria-disabled", "true");
-    expect(opus).toHaveAttribute(
-      "title",
-      "This device does not support fixed models — upgrade agentred",
-    );
+    expect(opus).not.toHaveAttribute("aria-disabled", "true");
   });
 
-  it("远端执行且当前选中 Provider 在 daemon 缺失 → 弹层底部 remoteMissing 提示", async () => {
+  it("Given a remote session whose selected provider is not in the device catalog, When the picker opens, Then no missing-provider notice is shown", async () => {
     appMocks.ListLLMProviders.mockResolvedValue({ items: [CHAT_PROVIDER] });
     appMocks.RemoteDeviceList.mockResolvedValue([device({ id: 7 })]);
     appMocks.RemoteDeviceListProviders.mockResolvedValue([]);
@@ -1418,11 +1260,10 @@ describe("ProviderPill · 远端执行（gap 1：chat Picker 接收 daemon 能�
     const user = userEvent.setup();
     await user.click(pill);
 
+    await screen.findByRole("listbox");
     expect(
-      screen.getByText(
-        "Target device is missing this provider. Sync it first.",
-      ),
-    ).toBeInTheDocument();
+      screen.queryByText("The target device does not have this provider yet."),
+    ).toBeNull();
   });
 
   it("本机（无 executionLocation）不拉远端目录、不启用远端门控，fixed-model 照常可选", async () => {

@@ -239,15 +239,13 @@ func TestOrgApproval_UpdateDepartmentMove(t *testing.T) {
 	})
 }
 
-func TestOrgApproval_CreateAgentInheritsBackend(t *testing.T) {
-	Convey("org_create_agent BackendID=0 → Find(ref.agentID) 取调用者 backend → Create 收到其 AgentBackendID", t, func() {
+func TestOrgApproval_CreateAgentFollowsDepartmentEngine(t *testing.T) {
+	Convey("org_create_agent → Create 不带任何执行后端(新成员跟随所在部门的引擎配置);旧参数 backendId 被忽略,也不再为它查调用者", t, func() {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		s, d := newWriteSvc(ctrl)
-		caller := orgEnabledAgent(7)
-		caller.AgentBackendID = 42
-		// 一次 Find 用于开关校验,一次用于继承 backend —— 都返回 caller。
-		d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(caller, nil).Times(2)
+		// 只有开关校验那一次 Find。
+		d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(orgEnabledAgent(7), nil).Times(1)
 
 		apvCh := beginCh(d, 99)
 		// So() 不能在 handler goroutine 的 mock 回调里跑(goconvey gls 不跨协程)——
@@ -264,16 +262,57 @@ func TestOrgApproval_CreateAgentInheritsBackend(t *testing.T) {
 		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
 
 		token := s.Server().MintToken(7, 99)
-		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"org_create_agent","arguments":{"name":"新人","departmentId":1}}}`, token)
+		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"org_create_agent","arguments":{"name":"新人","departmentId":1,"backendId":42,"prompt":["你好"]}}}`, token)
 		apvCh <- true
 		<-done
 
 		mu.Lock()
 		defer mu.Unlock()
-		So(createReq.AgentBackendID, ShouldEqual, 42)
-		So(createReq.Name, ShouldEqual, "新人")
+		So(createReq, ShouldResemble, &agent_svc.CreateAgentRequest{Name: "新人", DepartmentID: 1, Prompt: []string{"你好"}})
 		So(w.Code, ShouldEqual, http.StatusOK)
 		So(w.Body.String(), ShouldContainSubstring, "新人")
+	})
+}
+
+func TestOrgApproval_UpdateAgentKeepsUntouchedFields(t *testing.T) {
+	Convey("org_update_agent 只改给出的字段:头像/工具开关沿用现值,没给挂载位置就不 Move", t, func() {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+		s, d := newWriteSvc(ctrl)
+		d.lookup.EXPECT().Find(gomock.Any(), int64(7)).Return(orgEnabledAgent(7), nil)
+		d.query.EXPECT().Load(gomock.Any(), gomock.Any()).Return(&department_svc.LoadOrgResponse{
+			Agents: []*department_svc.AgentItem{{
+				ID: 11, Name: "旧名", Description: "旧述", AvatarColor: "agent-3", AvatarIcon: "hammer",
+				DepartmentID: 1, Prompt: []string{"旧提示"},
+				Tools: []department_svc.AgentToolDTO{{Key: "org", Enabled: true}},
+			}},
+		}, nil)
+
+		apvCh := beginCh(d, 99)
+		var mu sync.Mutex
+		var upReq *agent_svc.UpdateAgentRequest
+		d.agent.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ any, req *agent_svc.UpdateAgentRequest) (*agent_svc.UpdateAgentResponse, error) {
+				mu.Lock()
+				upReq = req
+				mu.Unlock()
+				return &agent_svc.UpdateAgentResponse{}, nil
+			})
+		d.apv.EXPECT().FinishToolApproval(gomock.Any(), int64(99), gomock.Any(), "approved", gomock.Any()).Return(nil)
+
+		token := s.Server().MintToken(7, 99)
+		w, done := callWrite(s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"org_update_agent","arguments":{"id":11,"name":"新名"}}}`, token)
+		apvCh <- true
+		<-done
+
+		mu.Lock()
+		defer mu.Unlock()
+		So(w.Code, ShouldEqual, http.StatusOK)
+		So(upReq, ShouldResemble, &agent_svc.UpdateAgentRequest{
+			ID: 11, Name: "新名", Description: "旧述", AvatarColor: "agent-3", AvatarIcon: "hammer",
+			Prompt: []string{"旧提示"},
+			Tools:  []department_svc.AgentToolDTO{{Key: "org", Enabled: true}},
+		})
 	})
 }
 

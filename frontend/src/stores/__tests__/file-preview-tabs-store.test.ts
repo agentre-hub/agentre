@@ -64,11 +64,11 @@ describe("file-preview-tabs-store", () => {
   it("resets the segment when the temporary tab is replaced from another mode", () => {
     store().openPreview(7, "a.md", "directory");
     store().setPreviewSegment(7, "split");
-    store().openPreview(7, "b.md", "session");
+    store().openPreview(7, "b.md", "git");
 
     expect(tabAt(7, "b.md")).toMatchObject({
       segment: null,
-      sourceMode: "session",
+      sourceMode: "git",
     });
   });
 
@@ -87,7 +87,7 @@ describe("file-preview-tabs-store", () => {
   // "directory")与从侧栏点开同一个文件必须落在同一个标签——两个入口共用同一批
   // 标签、同一套临时/常驻语义(spec「两端的入口」「决策 9」),不是转录另开一份。
   it("reuses the tab a sidebar row already opened when the transcript opens the same relPath", () => {
-    store().openPreview(7, "src/foo.go", "session");
+    store().openPreview(7, "src/foo.go", "git");
 
     // 转录的 previewFile 分流复用同一个 store 动作,入口模式是 directory。
     store().openPreview(7, "src/foo.go", "directory");
@@ -382,7 +382,7 @@ describe("file-preview-tabs-store", () => {
   it("keeps tabs per session and persists them across a restart", async () => {
     store().openPreviewInNewTab(7, "a.md", "directory");
     store().openPreview(7, "b.go", "git");
-    store().openPreview(8, "c.md", "session");
+    store().openPreview(8, "c.md", "git");
 
     expect(paths(7)).toEqual(["a.md", "b.go"]);
     expect(paths(8)).toEqual(["c.md"]);
@@ -420,7 +420,7 @@ describe("file-preview-tabs-store", () => {
   });
 
   it("drops a tab whose source mode is not one this build writes", async () => {
-    // 不为已废弃的旧来源模式留回落：本 store 写出去的每个标签都带
+    // 不给认不得的来源模式留回落：本 store 写出去的每个标签都带
     // 一个合法 sourceMode，读到别的值就说明数据被改坏了，整条丢弃。
     localStorage.setItem(
       "file-preview-tabs-state",
@@ -686,33 +686,42 @@ describe("file-preview-tabs-store", () => {
       expect(entry(7).activeRoot).toBe("");
     });
 
-    // 绑定根之前持久化的标签没有 root：不兼容旧形态,整条丢弃。
-    it("drops persisted entries written before tabs carried a root", async () => {
-      localStorage.setItem(
-        "file-preview-tabs-state",
-        JSON.stringify({
-          state: {
-            previewTabsBySession: {
-              7: {
-                tabs: [
-                  {
-                    path: "a.ts",
-                    segment: null,
-                    sourceMode: "directory",
-                    isPreview: false,
-                    isPinned: false,
-                    activatedAt: 1,
-                  },
-                ],
-                activePath: "a.ts",
+    // 本 store 写出去的标签都带 root、条目都带 activeRoot；缺了说明数据被改坏了，
+    // 整条丢弃，不能当成主根。
+    it.each([
+      ["a tab", {}, { activeRoot: "" }],
+      ["the active tab", { root: "" }, {}],
+    ])(
+      "drops a persisted entry without the root of %s",
+      async (_name, tabRoot, active) => {
+        localStorage.setItem(
+          "file-preview-tabs-state",
+          JSON.stringify({
+            state: {
+              previewTabsBySession: {
+                7: {
+                  tabs: [
+                    {
+                      ...tabRoot,
+                      path: "a.ts",
+                      segment: null,
+                      sourceMode: "directory",
+                      isPreview: false,
+                      isPinned: false,
+                      activatedAt: 1,
+                    },
+                  ],
+                  activePath: "a.ts",
+                  ...active,
+                },
               },
             },
-          },
-          version: 0,
-        }),
-      );
-      await useFilePreviewTabsStore.persist.rehydrate();
-      expect(store().previewTabsBySession).toEqual({});
-    });
+            version: 0,
+          }),
+        );
+        await useFilePreviewTabsStore.persist.rehydrate();
+        expect(store().previewTabsBySession).toEqual({});
+      },
+    );
   });
 });

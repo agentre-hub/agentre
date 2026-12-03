@@ -9,7 +9,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 )
 
@@ -56,8 +56,8 @@ func (s *chatImportSvc) ListCandidates(ctx context.Context, req *ListCandidatesR
 			// 日志与 issue 一起只记一次,且只记后端、设备与失败原因 ——
 			// 不记转录内容(spec「隐私」)。
 			if status, isDevice := deviceScanStatus(scanErr); isDevice {
-				// 设备级的一句话只说一遍:整台设备拨不通 / daemon 太旧时,三个
-				// 后端会给出同一个答案,按后端重复三遍只是噪声。
+				// 设备级的一句话只说一遍:整台设备拨不通时,三个后端会给出同一个答案,
+				// 按后端重复三遍只是噪声。
 				if !deviceIssue {
 					logger.Ctx(ctx).Warn("chat_import_svc.ListCandidates: device cannot answer",
 						zap.Int64("deviceId", req.DeviceID), zap.String("status", status), zap.Error(scanErr))
@@ -67,7 +67,7 @@ func (s *chatImportSvc) ListCandidates(ctx context.Context, req *ListCandidatesR
 				continue
 			}
 			logger.Ctx(ctx).Warn("chat_import_svc.ListCandidates: backend scan failed",
-				zap.String("backend", string(backend)), zap.Int64("deviceId", req.DeviceID), zap.Error(scanErr))
+				zap.String("backendType", string(backend)), zap.Int64("deviceId", req.DeviceID), zap.Error(scanErr))
 			out.Issues = append(out.Issues, BackendScanIssue{
 				Backend: string(backend),
 				Status:  ScanStatusUnavailable,
@@ -115,13 +115,13 @@ func (s *chatImportSvc) ListCandidates(ctx context.Context, req *ListCandidatesR
 }
 
 // backendFilter 把请求里的后端白名单归一化;空表示不过滤。
-func backendFilter(backends []string) map[agent_backend_entity.BackendType]struct{} {
-	set := map[agent_backend_entity.BackendType]struct{}{}
+func backendFilter(backends []string) map[engine_profile_entity.BackendType]struct{} {
+	set := map[engine_profile_entity.BackendType]struct{}{}
 	for _, b := range backends {
 		if strings.TrimSpace(b) == "" {
 			continue
 		}
-		set[agent_backend_entity.BackendType(b)] = struct{}{}
+		set[engine_profile_entity.BackendType(b)] = struct{}{}
 	}
 	if len(set) == 0 {
 		return nil

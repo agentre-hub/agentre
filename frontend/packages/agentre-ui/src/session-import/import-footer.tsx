@@ -7,7 +7,7 @@
  */
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
-import { AgentBackendLogo } from "../engine/ai-brand-logo";
+import { BackendLogo } from "../engine/ai-brand-logo";
 import { FailureDetail } from "../transcript/failure-detail";
 import { Button } from "../ui/button";
 import { DialogFooter } from "../ui/dialog";
@@ -142,10 +142,7 @@ export function ImportFooter({
             data-testid="import-backend-pill"
             className="inline-flex items-center gap-1 rounded-md bg-button-fill px-1.5 py-0.5 text-2xs text-muted-foreground"
           >
-            <AgentBackendLogo
-              backendType={active.backend}
-              className="size-3.5"
-            />
+            <BackendLogo backendType={active.backend} className="size-3.5" />
             {backendLabel(active.backend)}
           </span>
         ) : null}

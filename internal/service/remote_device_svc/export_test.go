@@ -9,3 +9,6 @@ type IdleTimer = idleTimer
 func WithIdleAfterFunc(fn func(time.Duration, func()) IdleTimer) Option {
 	return withIdleAfterFunc(fn)
 }
+
+// TranslatePairRPCErrorForTest 让外部测试包走真实的配对错误翻译。
+func TranslatePairRPCErrorForTest(err error) error { return translatePairRPCError(err) }

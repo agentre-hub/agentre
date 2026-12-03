@@ -390,9 +390,11 @@ func checkForUpdateForChannelWithFetch(channel paths.Channel, mirrorPrefix strin
 	return info, nil
 }
 
-// isNightlyVersion 判断是否为 nightly 版本
+// isNightlyVersion 判断是否为 nightly 版本。nightly 构建的版本号形如
+// v1.0.0-nightly.20260325 / v1.0.0-beta.1.nightly.20260325(见 .github/workflows/nightly.yml),
+// 因此认的是版本里的 nightly 段。
 func isNightlyVersion(version string) bool {
-	return strings.Contains(version, "nightly.") || strings.HasPrefix(version, "nightly-")
+	return strings.Contains(version, "nightly.")
 }
 
 // hasUpdate 判断是否有更新
@@ -407,11 +409,7 @@ func hasUpdate(channel, currentVersion, latestVersion string) bool {
 		if !isCurrentNightly {
 			return true // 从 stable/beta 切换到 nightly
 		}
-		// 旧格式 nightly-YYYYMMDD-SHA 直接字符串比较
-		if strings.HasPrefix(currentVersion, "nightly-") {
-			return currentVersion != latestVersion
-		}
-		// 新格式使用语义化版本比较
+		// 同一通道内的两个 nightly 号按语义化版本比:日期段是数字,比字符串逐位比更准。
 		cv := strings.TrimPrefix(currentVersion, "v")
 		lv := strings.TrimPrefix(latestVersion, "v")
 		return compareVersions(lv, cv) > 0

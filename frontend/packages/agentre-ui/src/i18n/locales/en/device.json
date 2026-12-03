@@ -1,0 +1,81 @@
+{
+  "devices": {
+    "row": {
+      "thisDevice": "This computer",
+      "kind": {
+        "agentred": "agentred",
+        "desktop": "Desktop"
+      },
+      "online": "Online",
+      "offline": "Offline",
+      "offlineSince": "Offline · Last online {{time}}",
+      "appNotRunning": "Agentre isn't running",
+      "appNotRunningSince": "Agentre isn't running · Last online {{time}}",
+      "noRuntimes": "No runtimes",
+      "notReported": "Not reported yet",
+      "expand": "Expand {{name}}",
+      "collapse": "Collapse {{name}}",
+      "reorder": "Reorder {{name}}",
+      "pinned": "Pinned first"
+    },
+    "label": {
+      "kind": " ({{kind}})",
+      "kindAndFingerprint": " ({{kind}} · {{fingerprint}})",
+      "fingerprint": " ({{fingerprint}})"
+    },
+    "localFirst": {
+      "label": "On this computer, always put this computer first",
+      "hint": "Only affects this computer. While on, this computer stays at the top and can't be dragged."
+    },
+    "order": {
+      "moved": "Moved to position {{position}} of {{total}}"
+    },
+    "facts": {
+      "labels": "Labels",
+      "addLabel": "Add label",
+      "removeLabel": "Remove label {{label}}",
+      "noLabels": "No labels",
+      "labelsSaveFailed": "Couldn't save the labels",
+      "runtimes": "Runtimes",
+      "notFound": "Not found",
+      "belowMinimum": "Too old (needs {{version}})",
+      "login": {
+        "loggedIn": "Signed in",
+        "loggedInVia": "Signed in · {{method}}",
+        "loggedOut": "Not signed in",
+        "unknown": "Unknown",
+        "method": {
+          "claudeAccount": "Claude account",
+          "chatgpt": "ChatGPT",
+          "apiKey": "API key"
+        }
+      },
+      "cliPathAria": "{{runtime}} CLI path",
+      "cliPathPlaceholder": "Auto-detect",
+      "cliPathSaveFailed": "Couldn't save the CLI path",
+      "endpoints": "Endpoints and credentials",
+      "noEndpoints": "No endpoint engine profiles",
+      "unknownEngine": "Deleted engine profile",
+      "acpResolvable": "Command found",
+      "acpUnresolvable": "Command not found",
+      "credentialPresent": "Has credential",
+      "credentialMissing": "No credential",
+      "connection": {
+        "succeeded": "Last connection succeeded",
+        "failed": "Last connection failed",
+        "never": "Never connected"
+      },
+      "projects": "Project paths",
+      "noProjects": "No project paths",
+      "projectPathAria": "{{project}} path",
+      "projectPathSaveFailed": "Couldn't save the project path",
+      "addProjectPath": "Add a project path",
+      "skillPacks": "Skill packs",
+      "noSkillPacks": "No skill packs",
+      "reportedAt": "Reported {{time}}",
+      "neverReported": "Nothing reported by this device yet",
+      "refresh": "Refresh",
+      "refreshFailed": "Refresh failed"
+    }
+  }
+}

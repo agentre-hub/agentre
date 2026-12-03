@@ -31,8 +31,8 @@ Use `make verify-up VERIFY_FLAGS=--headed` when the attached Chromium itself mus
 1. Run the narrow committed tests and type checks first. Run broader backend/frontend gates when the blast radius or repository gate requires them.
 2. Create `e2e/scratch/<scenario>/report.md` from [references/verification-report-template.md](references/verification-report-template.md) **before** starting acceptance/reproduction evidence.
 3. Bring up the target. `make verify-up` launches the formal main with checkout-scoped `AGENTRE_DATA_DIR`, file keychain, browser directory, bridge/CDP ports, and gateway port override. Never hand-start the app against your own data directory.
-4. Configure only the real dependencies the claim requires. The verifier may explicitly configure a real `agentre-server`, `agentred`, Claude Code, Codex, or Pi CLI. If the real dependency is unavailable, record the check as failed or `not observed`; do not replace it with a fake.
-5. Drive one action per command. `drive.mjs` appends commands/outcomes to `logs/drive.log`, writes screenshots to `screenshots/`, and offers a read-only SQLite oracle independent of the app service layer.
+4. Configure only the real dependencies the claim requires. The verifier may explicitly configure a real `agentre-server`, `agentred`, Claude Code, Codex, or Pi CLI. If the real dependency is unavailable, record the check as failed or `not observed`; do not replace it with a fake. Start a local `agentred` with `AGENTRE_ENV=test`: without it, `agentred run` installs the bundled `agrctl` and its skill into the real user's directories, which a separate data directory for `agentred` does not redirect.
+5. Drive one action per command. `drive.mjs` appends commands/outcomes to `logs/drive.log`, writes screenshots to `screenshots/`, and offers a read-only SQLite oracle independent of the app service layer. Judge an action by `drive.mjs`'s own exit code: in a pipeline such as `node e2e/drive.mjs … | tail`, the shell reports `tail`'s exit code by default, so a failed action looks successful. Run the command unpiped, or redirect its output to a file and read the file afterwards.
 6. Capture deciding observations while the run is alive. Stop retains the isolated database and logs by default, but external state and transient process output may disappear.
 7. Fill the verdict table last, keeping failed and unreached checks visible. Then stop the launcher and account for retained/wiped state.
 
@@ -55,6 +55,7 @@ In every form, one observation comes from a path the driven surface does not sha
 The launcher and driver enforce these rules:
 
 - **Formal entry only.** Verification launches the repository root desktop main, not the independent E2E app and not an E2E manifest/composition.
+- **Module files untouched.** The launcher starts `wails dev` with `-m -nosyncgomod`, so Wails neither upgrades its version in `go.mod` nor runs `go mod tidy`. Nothing needs restoring on exit, failed start, interruption or kill, and uncommitted edits to `go.mod` / `go.sum` stay as they were. If those files are out of date, the build reports it.
 - **Throwaway local state only.** [`../e2e/lib/target.mjs`](../e2e/lib/target.mjs) allow-lists one checkout-scoped data directory and rejects installed, development, arbitrary, and other-checkout roots.
 - **File keychain only for the run.** The launcher creates a private keychain directory before startup. An unsafe or missing configured directory makes bootstrap fail; it never falls back to the system keychain.
 - **Own origin only.** The driver accepts only the recorded loopback bridge and rejects the normal development bridge and external origins.

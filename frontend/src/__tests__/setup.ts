@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
-import { afterEach, beforeEach } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 
 function createMemoryStorage(): Storage {
   const values = new Map<string, string>();
@@ -49,8 +49,13 @@ beforeEach(async () => {
   await i18n.changeLanguage("en");
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // Radix 的 FocusScope 卸载时用 setTimeout(0) 还原焦点；留给下一个用例会把刚打开的浮层
+  // 关掉。先走完这一拍再清理（共享包的 vitest.setup.ts 同理）。
+  if (!vi.isFakeTimers()) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
   localStorage.clear();
   void i18n.changeLanguage("en");
   document.documentElement.classList.remove("dark");

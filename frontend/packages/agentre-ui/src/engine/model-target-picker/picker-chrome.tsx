@@ -38,7 +38,7 @@ export function CliModelSection({
   onSelect: (choice: CliModelChoice) => void;
 }) {
   const { t } = useTranslation();
-  const cli = t(`agentBackends.backendType.${backendType}.shortLabel`);
+  const cli = t(`engineProfiles.backendType.${backendType}.shortLabel`);
   const [legacyOpen, setLegacyOpen] = useState(false);
   const [manual, setManual] = useState("");
   const legacyId = useId();

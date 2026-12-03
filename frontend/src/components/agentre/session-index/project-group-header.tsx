@@ -29,6 +29,8 @@ import {
   ProjectHeaderContextMenu,
   StatusMark,
   cn,
+  DeviceLabel,
+  deviceLabels,
   type ProjectHeaderActionsProps,
   type ProjectHeaderMember,
 } from "@agentre-hub/agentre-ui";
@@ -255,6 +257,11 @@ function TerminalSubMenu({
   const { t } = useTranslation();
   const { devices, configured, loadLocations } =
     useProjectTerminalLocations(projectID);
+  const labels = deviceLabels(devices, (device) => ({
+    fingerprint: device.daemonFingerprint,
+    name: device.name,
+    kind: "agentred",
+  }));
   const Sub = kind === "dropdown" ? DropdownMenuSub : ContextMenuSub;
   const SubTrigger =
     kind === "dropdown" ? DropdownMenuSubTrigger : ContextMenuSubTrigger;
@@ -298,7 +305,10 @@ function TerminalSubMenu({
                 if (!disabled) onPick(id, d.name);
               }}
             >
-              {d.name}
+              <DeviceLabel
+                parts={labels(d)}
+                suffixClassName="text-muted-foreground"
+              />
               {!d.online ? (
                 <StatusMark state="offline" className="size-3" />
               ) : !hasPath ? (

@@ -15,7 +15,17 @@ func (s *chatSvc) PublishTurnResultForTest(sessionID int64, r TurnResult) {
 func NewChatForTest(e Emitter) *chatSvc { return NewChat(e).(*chatSvc) }
 
 // FailTurnForTest 仅供单测验证 failTurn 的 publish 不变量。
-// 参数顺序对齐真实 failTurn(ctx, sess, msg, stream, err)。
+// 参数顺序对齐真实 failTurn(ctx, sess, nil, msg, stream, err)。
 func (s *chatSvc) FailTurnForTest(ctx context.Context, sessID, msgID int64, stream string, err error) {
-	s.failTurn(ctx, &chat_entity.Session{ID: sessID}, &chat_entity.Message{ID: msgID}, stream, err)
+	s.failTurn(ctx, &chat_entity.Session{ID: sessID}, nil, &chat_entity.Message{ID: msgID}, stream, err)
+}
+
+// TurnLockFreeForTest 报告这条会话的轮次锁此刻是不是空着（不占用它）。
+func (s *chatSvc) TurnLockFreeForTest(sessionID int64) bool {
+	lock := s.lockFor(sessionID)
+	if !lock.TryLock() {
+		return false
+	}
+	lock.Unlock()
+	return true
 }

@@ -86,18 +86,19 @@ func TestIssueList_LabelFilter(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestIssueUpdate 钉住 Update 写下的列：执行归属三列与 sync_id 都在里面 —— 少写一列
+// TestIssueUpdate 钉住 Update 写下的列：执行归属各列（含引擎配置引用与指定设备）与 sync_id 都在里面 —— 少写一列
 // 就是「表单存了等于没存」，而这类遗漏在别处不会让任何用例变红。
 func TestIssueUpdate(t *testing.T) {
 	ctx, mock, repo := setupIssueRepo(t)
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE `issues` SET `agent_backend_id`=\\?,`agent_status`=\\?,`assignee_agent_id`=\\?,`body`=\\?,`closed_at`=\\?,`llm_model_key`=\\?,`llm_provider_key`=\\?,`position`=\\?,`project_id`=\\?,`session_id`=\\?,`stage`=\\?,`state`=\\?,`sync_id`=\\?,`title`=\\?,`updatetime`=\\? WHERE id = \\? AND status = \\?").
+	mock.ExpectExec("UPDATE `issues` SET `agent_status`=\\?,`assignee_agent_id`=\\?,`body`=\\?,`closed_at`=\\?,`device_fingerprint`=\\?,`engine_profile_id`=\\?,`llm_model_key`=\\?,`llm_provider_key`=\\?,`position`=\\?,`project_id`=\\?,`session_id`=\\?,`stage`=\\?,`state`=\\?,`sync_id`=\\?,`title`=\\?,`updatetime`=\\? WHERE id = \\? AND status = \\?").
 		WithArgs(
-			int64(11),                    // agent_backend_id
 			issue_entity.AgentStatusIdle, // agent_status
 			int64(3),                     // assignee_agent_id
 			"body",                       // body
 			int64(0),                     // closed_at
+			"sha256:laptop",              // device_fingerprint
+			int64(21),                    // engine_profile_id
 			"gpt-5",                      // llm_model_key
 			"openai",                     // llm_provider_key
 			float64(0),                   // position
@@ -115,17 +116,18 @@ func TestIssueUpdate(t *testing.T) {
 	mock.ExpectCommit()
 
 	err := repo.Update(ctx, &issue_entity.Issue{
-		ID:              7,
-		ProjectID:       5,
-		Title:           "new title",
-		Body:            "body",
-		State:           issue_entity.StateOpen,
-		AgentStatus:     issue_entity.AgentStatusIdle,
-		AssigneeAgentID: 3,
-		AgentBackendID:  11,
-		LLMProviderKey:  "openai",
-		LLMModelKey:     "gpt-5",
-		Status:          consts.ACTIVE,
+		ID:                7,
+		ProjectID:         5,
+		Title:             "new title",
+		Body:              "body",
+		State:             issue_entity.StateOpen,
+		AgentStatus:       issue_entity.AgentStatusIdle,
+		AssigneeAgentID:   3,
+		EngineProfileID:   21,
+		DeviceFingerprint: "sha256:laptop",
+		LLMProviderKey:    "openai",
+		LLMModelKey:       "gpt-5",
+		Status:            consts.ACTIVE,
 	})
 	require.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -337,7 +339,7 @@ func TestIssueList_TimeRanges(t *testing.T) {
 }
 
 // TestIssueList_DoneRetention 「已完成保留多久」只裁剪已完成那一列，未完成的卡片
-// 一张都不能因为它消失；已完成但没记下关闭时间的历史行退回 updatetime，不然会被
+// 一张都不能因为它消失；已完成但没记下关闭时间的退回 updatetime，不然会被
 // 保留窗口静默吞掉。
 func TestIssueList_DoneRetention(t *testing.T) {
 	ctx, mock, repo := setupIssueRepo(t)

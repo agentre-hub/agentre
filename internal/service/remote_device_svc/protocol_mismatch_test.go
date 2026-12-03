@@ -2,11 +2,13 @@ package remote_device_svc_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	. "github.com/smartystreets/goconvey/convey"
 	"go.uber.org/mock/gomock"
 
+	"github.com/agentre-hub/agentre/internal/daemon/client"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 )
 
@@ -32,20 +34,27 @@ func TestRefresh_GivenProtocolDisagreement_WhenRefreshing_ThenRecordsItsOwnLastE
 		So(got.Online, ShouldBeFalse)
 	})
 
-	Convey("远端说这套协议但版本对不上:落 protocol_mismatch", t, func() {
-		repo, dial, kc, _, svc := setupSvc(t)
-		repo.EXPECT().Get(gomock.Any(), int64(1)).Return(storedRow(), nil)
-		kc.EXPECT().Get("agentre-daemon-token-1").Return("tok", nil)
-		kc.EXPECT().Get("agentre-device-fingerprint").Return("fp", nil)
-		dial.EXPECT().Connect(gomock.Any(), gomock.Any()).
-			Return(remote_device_svc.ConnectResult{}, remote_device_svc.ErrProtocolVersionMismatch)
-		repo.EXPECT().UpdateLastSeen(gomock.Any(), int64(1), int64(0), "protocol_mismatch").Return(nil)
+	// 经真实的翻译走一遍:设备面板要显示两端的版本,对端报来的那个版本必须跟着落库。
+	for _, tc := range []struct{ name, peer, want string }{
+		{"远端说这套协议但版本对不上:连同对端版本落库", "0.2.0", "protocol_mismatch:0.2.0"},
+		{"远端没报版本:只落 protocol_mismatch", "", "protocol_mismatch"},
+	} {
+		Convey(tc.name, t, func() {
+			repo, dial, kc, _, svc := setupSvc(t)
+			repo.EXPECT().Get(gomock.Any(), int64(1)).Return(storedRow(), nil)
+			kc.EXPECT().Get("agentre-daemon-token-1").Return("tok", nil)
+			kc.EXPECT().Get("agentre-device-fingerprint").Return("fp", nil)
+			dial.EXPECT().Connect(gomock.Any(), gomock.Any()).
+				Return(remote_device_svc.ConnectResult{},
+					remote_device_svc.TranslatePairRPCErrorForTest(client.PeerProtocolVersionError(tc.peer)))
+			repo.EXPECT().UpdateLastSeen(gomock.Any(), int64(1), int64(0), tc.want).Return(nil)
 
-		got, err := svc.Refresh(context.Background(), 1)
+			got, err := svc.Refresh(context.Background(), 1)
 
-		So(err, ShouldBeNil)
-		So(got.LastError, ShouldEqual, "protocol_mismatch")
-	})
+			So(err, ShouldBeNil)
+			So(got.LastError, ShouldEqual, tc.want)
+		})
+	}
 }
 
 // Pairing is where a freshly deployed agentred is met for the first time, so the
@@ -63,20 +72,36 @@ func TestAdd_GivenProtocolDisagreement_WhenPairing_ThenReportsTheProtocolCodeNot
 
 		So(err, ShouldNotBeNil)
 		So(err.Error(), ShouldContainSubstring, "agentred")
+		So(err.Error(), ShouldContainSubstring, "0.1.0")
+		So(err.Error(), ShouldContainSubstring, "两端需要使用同一版本")
 		So(err.Error(), ShouldNotContainSubstring, "网络与端口")
 	})
 
-	Convey("远端版本对不上", t, func() {
-		repo, dial, kc, _, svc := setupSvc(t)
-		repo.EXPECT().FindByURL(gomock.Any(), gomock.Any()).Return(nil, nil)
-		kc.EXPECT().Get("agentre-device-fingerprint").Return("fp", nil)
-		dial.EXPECT().Pair(gomock.Any(), gomock.Any()).
-			Return(remote_device_svc.PairResult{}, remote_device_svc.ErrProtocolVersionMismatch)
+	// 经真实的翻译走一遍:client 层错误里的两个版本号不能在半路丢掉。
+	for name, tc := range map[string]struct {
+		peer string
+		want string
+	}{
+		"远端版本对不上": {peer: "0.2.0", want: "agentred 使用 0.2.0，桌面端使用 0.1.0"},
+		"远端没报版本":  {peer: "", want: "agentred 没有报告协议版本，桌面端使用 0.1.0"},
+	} {
+		Convey(name, t, func() {
+			repo, dial, kc, _, svc := setupSvc(t)
+			repo.EXPECT().FindByURL(gomock.Any(), gomock.Any()).Return(nil, nil)
+			kc.EXPECT().Get("agentre-device-fingerprint").Return("fp", nil)
+			pairErr := remote_device_svc.TranslatePairRPCErrorForTest(client.PeerProtocolVersionError(tc.peer))
+			So(errors.Is(pairErr, remote_device_svc.ErrProtocolVersionMismatch), ShouldBeTrue)
+			dial.EXPECT().Pair(gomock.Any(), gomock.Any()).
+				Return(remote_device_svc.PairResult{}, pairErr)
 
-		_, err := svc.Add(context.Background(), validAddReq())
+			_, err := svc.Add(context.Background(), validAddReq())
 
-		So(err, ShouldNotBeNil)
-		So(err.Error(), ShouldContainSubstring, "agentred")
-		So(err.Error(), ShouldNotContainSubstring, "网络与端口")
-	})
+			So(err, ShouldNotBeNil)
+			So(err.Error(), ShouldContainSubstring, tc.want)
+			So(err.Error(), ShouldContainSubstring, "两端需要使用同一版本")
+			for _, oneSided := range []string{"升级", "与桌面端相同的版本", "网络与端口"} {
+				So(err.Error(), ShouldNotContainSubstring, oneSided)
+			}
+		})
+	}
 }

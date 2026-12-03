@@ -41,8 +41,24 @@ vi.mock("../../../../wailsjs/go/app/App", () => ({
   ServerCancelLogin: vi.fn(),
   ServerLogout: vi.fn(),
   ServerOffline: vi.fn().mockResolvedValue(false),
+  SyncStatus: vi.fn().mockResolvedValue({ enabled: false }),
   // 账号清单里 kind=desktop 的行(R19)展开时才会调它;这里只为让模块解析得到。
   PeerListSessions: vi.fn().mockResolvedValue({ sessions: [] }),
+  // 设备页的账号设备顺序与设备情况(spec 2026-11-25「设备页」)由
+  // remote-devices-panel-device-page.test.tsx 覆盖;这里让顺序读不到,行仍按配对行与
+  // 账号清单出现。
+  ListDevicePrefs: vi.fn().mockRejectedValue(new Error("no prefs")),
+  ReorderDevices: vi.fn(),
+  UpdateDeviceLabels: vi.fn(),
+  SetDeviceLocalFirst: vi.fn(),
+  GetDeviceCLIPath: vi.fn().mockResolvedValue(""),
+  SetDeviceCLIPath: vi.fn(),
+  ListDeviceFacts: vi.fn().mockResolvedValue([]),
+  RefreshDeviceFacts: vi.fn(),
+  ListEngineProfiles: vi.fn().mockResolvedValue({ items: [] }),
+  ProjectListTree: vi.fn().mockResolvedValue([]),
+  ProjectSetLocalPath: vi.fn(),
+  ProjectClearLocalPath: vi.fn(),
 }));
 
 vi.mock("../../../../wailsjs/runtime/runtime", () => ({
@@ -64,8 +80,11 @@ import {
   ServerPollLoginToken,
   ServerLogout,
   ServerOffline,
+  SyncStatus,
 } from "../../../../wailsjs/go/app/App";
 import { INITIAL_UPDATE_STATE, useUpdateStore } from "@/stores/update-store";
+import i18n from "@/i18n";
+
 import { RemoteDevicesPanel } from "./remote-devices-panel";
 import type { DeviceView } from "./use-remote-devices";
 
@@ -86,6 +105,7 @@ const mockPollLoginToken = ServerPollLoginToken as unknown as ReturnType<
 >;
 const mockLogout = ServerLogout as unknown as ReturnType<typeof vi.fn>;
 const mockOffline = ServerOffline as unknown as ReturnType<typeof vi.fn>;
+const mockSyncStatus = SyncStatus as unknown as ReturnType<typeof vi.fn>;
 
 describe("RemoteDevicesPanel", () => {
   beforeEach(() => {
@@ -104,6 +124,8 @@ describe("RemoteDevicesPanel", () => {
     mockLogout.mockResolvedValue(undefined);
     mockOffline.mockReset();
     mockOffline.mockResolvedValue(false);
+    mockSyncStatus.mockReset();
+    mockSyncStatus.mockResolvedValue({ enabled: false });
     mockListRemoved.mockReset();
     mockListRemoved.mockResolvedValue([]);
     mockRestore.mockReset();
@@ -143,6 +165,50 @@ describe("RemoteDevicesPanel", () => {
       await screen.findByRole("heading", { name: "Install agentred" }),
     ).toBeInTheDocument();
     expect(mockList).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows the sync version mismatch in the signed-in account area", async () => {
+    mockGetState.mockResolvedValue(LOGGED_IN_SERVER_STATE);
+    // 版本不一致不是断网：即使离线标记还挂着，也不把「连不上」摆到用户面前。
+    mockOffline.mockResolvedValue(true);
+    mockSyncStatus.mockResolvedValue({
+      enabled: true,
+      pendingCount: 0,
+      versionMismatch: { serverVersion: "0.2.0", clientVersion: "0.1.0" },
+    });
+
+    render(<RemoteDevicesPanel />);
+
+    expect(
+      await screen.findByText("Signed in to hub.example.com"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "The server uses 0.2.0; this computer uses 0.1.0. Both sides must use the same version.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Server offline")).not.toBeInTheDocument();
+  });
+
+  it("shows the account-area mismatch in Chinese from the real locale file", async () => {
+    await i18n.changeLanguage("zh-CN");
+    mockGetState.mockResolvedValue(LOGGED_IN_SERVER_STATE);
+    mockSyncStatus.mockResolvedValue({
+      enabled: true,
+      pendingCount: 0,
+      versionMismatch: { serverVersion: "0.2.0", clientVersion: "0.1.0" },
+    });
+
+    render(<RemoteDevicesPanel />);
+
+    expect(
+      await screen.findByText("已登录 hub.example.com"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "服务端版本 0.2.0，本机版本 0.1.0。两端需要使用同一版本。",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("shows the three-step agentred onboarding when the ready device list is empty", async () => {
@@ -354,7 +420,7 @@ describe("RemoteDevicesPanel", () => {
   // 决策 7:衔接提示不再只有第一台能看到。
   it("shows the Agent Backends follow-up after pairing a further device too", async () => {
     const user = userEvent.setup();
-    const onOpenAgentBackends = vi.fn();
+    const onOpenEngineProfiles = vi.fn();
     const first = {
       id: 1,
       name: "linux-srv",
@@ -377,7 +443,7 @@ describe("RemoteDevicesPanel", () => {
     ] as Partial<DeviceView>[]);
     mockAdd.mockResolvedValueOnce(undefined);
 
-    render(<RemoteDevicesPanel onOpenAgentBackends={onOpenAgentBackends} />);
+    render(<RemoteDevicesPanel onOpenEngineProfiles={onOpenEngineProfiles} />);
     await screen.findByTestId("device-row");
 
     await user.click(screen.getByRole("button", { name: "Add agentred" }));
@@ -402,9 +468,9 @@ describe("RemoteDevicesPanel", () => {
     ).toBeInTheDocument();
 
     await user.click(
-      screen.getByRole("button", { name: "Configure Agent Backends" }),
+      screen.getByRole("button", { name: "Configure Engine Profiles" }),
     );
-    expect(onOpenAgentBackends).toHaveBeenCalledOnce();
+    expect(onOpenEngineProfiles).toHaveBeenCalledOnce();
   });
 
   // 失败不算「配对成功」:引导不收起、输入不丢、也不冒出衔接提示。
@@ -444,7 +510,7 @@ describe("RemoteDevicesPanel", () => {
     );
     expect(screen.getByLabelText("Pairing Code")).toHaveValue("ABC2DE");
     expect(
-      screen.queryByRole("button", { name: "Configure Agent Backends" }),
+      screen.queryByRole("button", { name: "Configure Engine Profiles" }),
     ).not.toBeInTheDocument();
   });
 
@@ -562,7 +628,7 @@ describe("RemoteDevicesPanel", () => {
 
   it("keeps the device list and opens Agent Backends after onboarding pairing succeeds", async () => {
     const user = userEvent.setup();
-    const onOpenAgentBackends = vi.fn();
+    const onOpenEngineProfiles = vi.fn();
     mockList.mockResolvedValueOnce([]).mockResolvedValueOnce([
       {
         id: 1,
@@ -575,7 +641,7 @@ describe("RemoteDevicesPanel", () => {
     ] as Partial<DeviceView>[]);
     mockAdd.mockResolvedValueOnce(undefined);
 
-    render(<RemoteDevicesPanel onOpenAgentBackends={onOpenAgentBackends} />);
+    render(<RemoteDevicesPanel onOpenEngineProfiles={onOpenEngineProfiles} />);
     await screen.findByRole("heading", { name: "Install agentred" });
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("button", { name: "Next" }));
@@ -591,9 +657,9 @@ describe("RemoteDevicesPanel", () => {
       "Antigravity",
     );
     await user.click(
-      screen.getByRole("button", { name: "Configure Agent Backends" }),
+      screen.getByRole("button", { name: "Configure Engine Profiles" }),
     );
-    expect(onOpenAgentBackends).toHaveBeenCalledOnce();
+    expect(onOpenEngineProfiles).toHaveBeenCalledOnce();
   });
 
   it("renders a row per device + counters", async () => {
@@ -959,6 +1025,7 @@ describe("RemoteDevicesPanel", () => {
       tlsMode: "default",
       online: true,
       lastSeenAt: Date.now(),
+      revokesOnRemove: true,
     } as Partial<DeviceView>;
 
     beforeEach(() => {
@@ -982,21 +1049,72 @@ describe("RemoteDevicesPanel", () => {
       await user.click(await screen.findByText("Unpair"));
       expect(screen.getByRole("dialog")).toBeInTheDocument();
       expect(screen.getByText("linux-srv")).toBeInTheDocument();
+      // 解除配对会先请那台 agentred 解除对这台电脑的配对,确认文案不再说它那边不会清理。
       expect(
-        screen.getByText(
-          /This desktop will clear the token and fingerprint pin/,
-        ),
+        screen.getByText(/first asks it to drop this computer's pairing/),
       ).toBeInTheDocument();
+      expect(
+        screen.queryByText(/will not be cleaned up automatically/),
+      ).not.toBeInTheDocument();
       expect(mockRemove).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ["relay-only (taken over from the account)", { url: "" }],
+      ["account-direct", { url: "wss://h1:7456/rpc", revokesOnRemove: false }],
+    ])(
+      "a %s row's Unpair confirm does not promise an agentred-side revoke",
+      async (_kind, patch) => {
+        mockList.mockReset();
+        mockList.mockResolvedValueOnce([
+          { ...device, revokesOnRemove: false, ...patch },
+        ] as Partial<DeviceView>[]);
+        const user = userEvent.setup();
+        await renderOneRow(user);
+        await user.click(await screen.findByText("Unpair"));
+        expect(screen.getByRole("dialog")).toBeInTheDocument();
+        expect(
+          screen.queryByText(/first asks it to drop this computer's pairing/),
+        ).not.toBeInTheDocument();
+        expect(
+          screen.getByText(/only clears the token and certificate trust/),
+        ).toBeInTheDocument();
+      },
+    );
+
     it("confirming the Unpair dialog removes the device", async () => {
       const user = userEvent.setup();
-      mockRemove.mockResolvedValue(undefined);
+      mockRemove.mockResolvedValue({ agentredStillPaired: false });
       await renderOneRow(user);
       await user.click(await screen.findByText("Unpair"));
       await user.click(screen.getByRole("button", { name: "Unpair" }));
       expect(mockRemove).toHaveBeenCalledWith(1);
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      expect(
+        screen.queryByText(/still holds this computer's pairing/),
+      ).not.toBeInTheDocument();
+    });
+
+    it("Given the agentred could not be reached, When unpair completes, Then the page says it still holds the pairing until it is unpaired there", async () => {
+      const user = userEvent.setup();
+      mockRemove.mockResolvedValue({ agentredStillPaired: true });
+      await renderOneRow(user);
+      await user.click(await screen.findByText("Unpair"));
+      await user.click(screen.getByRole("button", { name: "Unpair" }));
+
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+      );
+      const notice = await screen.findByText(
+        /still holds this computer's pairing/,
+      );
+      expect(notice).toHaveTextContent("linux-srv");
+      await user.click(screen.getByRole("button", { name: "Close" }));
+      expect(
+        screen.queryByText(/still holds this computer's pairing/),
+      ).not.toBeInTheDocument();
     });
 
     it("cancelling the Unpair dialog does not remove the device", async () => {
@@ -1029,10 +1147,10 @@ describe("RemoteDevicesPanel", () => {
     });
 
     // B4：确认键进行态，成功才关窗；失败留窗，事实句 + 默认折叠的详情。
-    function deferred() {
-      let resolve!: () => void;
+    function deferred<T = void>() {
+      let resolve!: (v: T) => void;
       let reject!: (e: unknown) => void;
-      const promise = new Promise<void>((res, rej) => {
+      const promise = new Promise<T>((res, rej) => {
         resolve = res;
         reject = rej;
       });
@@ -1041,7 +1159,7 @@ describe("RemoteDevicesPanel", () => {
 
     it("Given unpair is in flight, Then the confirm key is pending and the dialog stays until it succeeds", async () => {
       const user = userEvent.setup();
-      const pending = deferred();
+      const pending = deferred<{ agentredStillPaired: boolean }>();
       mockRemove.mockReturnValue(pending.promise);
       await renderOneRow(user);
       await user.click(await screen.findByText("Unpair"));
@@ -1054,7 +1172,7 @@ describe("RemoteDevicesPanel", () => {
       fireEvent.click(screen.getByRole("button", { name: "Unpair" }));
       expect(mockRemove).toHaveBeenCalledTimes(1);
 
-      pending.resolve();
+      pending.resolve({ agentredStillPaired: false });
       await waitFor(() =>
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
       );

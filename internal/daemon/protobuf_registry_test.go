@@ -3,10 +3,14 @@ package daemon
 import (
 	"context"
 	"io"
+	"os"
+	"path/filepath"
+	goruntime "runtime"
 	"sync"
 	"testing"
 
 	"github.com/cago-frame/cago/configs"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/buildinfo"
@@ -76,6 +80,14 @@ func TestProtobufHealthPingResponseCarriesInjectedBuildVersionAndCommit(t *testi
 	require.Equal(t, "abcdef1", response.GetDaemonCommit())
 }
 
+// 规格「设备页」每行显示系统:未登录账号的桌面端没有账号设备清单可读,已配对 agentred 的
+// 系统只能从心跳里来,写法与桌面端报给 server 的 platform 一致(GOOS/GOARCH)。
+func TestProtobufHealthPingResponseCarriesTheDaemonOS(t *testing.T) {
+	response := protobufHealthPingResponse(&handlers.HealthPingResult{InstanceUUID: "daemon-instance"})
+
+	require.Equal(t, goruntime.GOOS+"/"+goruntime.GOARCH, response.GetOs())
+}
+
 func TestProtobufHealthPingResponseReportsEmptyCommitForNonReleaseBuild(t *testing.T) {
 	withInjectedBuildIdentity(t, "v1.2.3", "")
 
@@ -132,7 +144,7 @@ func TestProtobufRegistryPairsAndAuthenticatesConnection(t *testing.T) {
 		go server.Serve(ctx)
 
 		response, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_PAIR), &agentrewire.AuthPairRequest{
-			Code: code, DeviceName: "desktop", DeviceFingerprint: "device-1", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+			Code: code, DeviceName: "desktop", DeviceFingerprint: "device-1", ProtocolVersion: wireversion.Protocol,
 		}, func() *agentrewire.AuthPairResponse { return &agentrewire.AuthPairResponse{} })
 		require.NoError(t, err)
 		require.NotEmpty(t, response.DeviceToken)
@@ -156,7 +168,7 @@ func TestProtobufRegistryPairsAndAuthenticatesConnection(t *testing.T) {
 		go server.Serve(ctx)
 
 		_, err = protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_PAIR),
-			&agentrewire.AuthPairRequest{Code: "123456", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported}, func() *agentrewire.AuthPairResponse { return &agentrewire.AuthPairResponse{} })
+			&agentrewire.AuthPairRequest{Code: "123456", ProtocolVersion: wireversion.Protocol}, func() *agentrewire.AuthPairResponse { return &agentrewire.AuthPairResponse{} })
 		var rpcErr *protorpc.Error
 		require.ErrorAs(t, err, &rpcErr)
 		require.Equal(t, protorpc.CodeInvalidParams, rpcErr.Code)
@@ -169,7 +181,7 @@ func TestProtobufRegistryRequiresAuthAndListsMaskedProviders(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { closeDB(daemon.db) })
 	daemon.state.Mutate(func(value *statepkg.State) {
-		value.LLMProviders["provider-1"] = statepkg.LLMProviderMeta{Name: "Provider", Type: "openai", APIKey: "secret-value", UpdatedAt: 7}
+		value.LocalLLMProviders = map[string]statepkg.LocalLLMProvider{"provider-1": {LLMProviderMeta: statepkg.LLMProviderMeta{Name: "Provider", Type: "openai", UpdatedAt: 7}, APIKey: "secret-value"}}
 	})
 	clientTransport, serverTransport := protobufTestPipePair()
 	client := protorpc.NewConn(clientTransport, protorpc.NewRegistry())
@@ -193,6 +205,37 @@ func TestProtobufRegistryRequiresAuthAndListsMaskedProviders(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, response.Providers, 1)
 	require.Equal(t, "...alue", response.Providers[0].MaskedTail)
+}
+
+// Given 一个已配对的对端,When 它调一个真正未占用的方法号,Then agentred 答「没有这个方法」,
+// 盘上什么都不落。
+func TestProtobufRegistry_GivenAnUnusedMethodNumber_ThenItIsNotAnsweredAndNothingIsWritten(t *testing.T) {
+	daemon, err := New(Options{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(daemon.db) })
+	clientTransport, serverTransport := protobufTestPipePair()
+	client := protorpc.NewConn(clientTransport, protorpc.NewRegistry())
+	server := protorpc.NewConn(serverTransport, daemon.protobufRegistry.Clone())
+	server.SetAuth(protorpc.AuthState{Authenticated: true, DeviceFingerprint: "device-1"})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go client.Serve(ctx)
+	go server.Serve(ctx)
+
+	// 82 是当前 RpcMethod 最大值(DEVICE_FACTS=81)之后的第一个空号。
+	const unusedMethod = 82
+	_, err = protorpc.CallMethod(ctx, client, unusedMethod,
+		&agentrewire.LLMProvider{ProviderKey: "provider-1", Name: "P", Type: "anthropic", MaskedTail: "pushed-secret"},
+		func() *agentrewire.Empty { return &agentrewire.Empty{} })
+	var rpcErr *protorpc.Error
+	require.ErrorAs(t, err, &rpcErr)
+	assert.Equal(t, protorpc.CodeMethodNotFound, rpcErr.Code)
+	snap := daemon.state.Snapshot()
+	assert.Empty(t, snap.LocalLLMProviders)
+	assert.Empty(t, snap.LLMProviders)
+	onDisk, readErr := os.ReadFile(filepath.Join(daemon.state.Dir(), "state.json"))
+	require.NoError(t, readErr)
+	assert.NotContains(t, string(onDisk), "pushed-secret")
 }
 
 func TestProtobufConnectionRegistersPerConnectionRuntimeMethods(t *testing.T) {

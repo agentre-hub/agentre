@@ -107,21 +107,6 @@
     "fileEdit": {
       "fileCount": "{{count}} files",
       "noChanges": "No actual changes",
-      "replay": {
-        "wholeWrite": "Whole-file write — not compared against the content before the write",
-        "truncatedCalls": "{{n}} of these calls were truncated by the agent — this diff is incomplete",
-        "emptyResult": "These changes cancel each other out: nothing differs from before the session",
-        "fallbackIntro": "These changes could not be merged into one continuous diff. Listed below in call order.",
-        "reason": {
-          "writeOverEdits": "A whole-file write landed after incremental edits, and the content before that write is unknowable.",
-          "anchorNotFound": "A change no longer matches the replayed content — the file was edited outside these tools.",
-          "ambiguousAnchor": "A change matches more than one place in the replayed content, so which one it edited is unknowable.",
-          "truncatedMidway": "A truncated call is followed by further changes, and the missing part leaves them unanchored."
-        },
-        "segmentLabel": "Change {{index}}",
-        "segmentTruncated": "Truncated by the agent — this change is incomplete",
-        "segmentWholeWrite": "Whole-file write — not compared against the content before the write"
-      },
       "truncated": "Some lines are truncated · full diff has {{count}} lines (showing first {{shown}})"
     },
     "fileWrite": {

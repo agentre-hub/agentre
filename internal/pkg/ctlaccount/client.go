@@ -173,6 +173,13 @@ func (a *Client) ReachErr(err error, device, session string) error {
 		return fmt.Errorf("lost the connection to %s", what)
 	case isSessionRunning(err):
 		return ErrSessionBusy
+	case rpcCode(err) == rpcerror.CodeRuntimeEngineProfileUnavailable:
+		// 只点名配置的续聊在这台设备上解不出配置:执行端按规则拒绝,不按默认设置跑。
+		// 用户要做的是回桌面端继续 —— 换参数重试没有用。
+		return fmt.Errorf("%s does not have this session's engine profile; continue it from the desktop app", what)
+	}
+	if server, agentred, ok := rpcerror.SyncVersions(err); ok {
+		return syncVersionErr(what, server, agentred)
 	}
 	var rpcErr *rpcerror.Error
 	if errors.As(err, &rpcErr) {
@@ -181,18 +188,22 @@ func (a *Client) ReachErr(err error, device, session string) error {
 	return err
 }
 
-// versionMismatchErr 说该升级哪一端（失败与恢复「版本」）：旧的那一端；说不出先后时两个版本都摆出来。
+// syncVersionErr 是那台 agentred 与账号 server 的同步版本不一致；与 versionMismatchErr 一样
+// 只摆出两端的版本。
+func syncVersionErr(what, server, agentred string) error {
+	if server == "" {
+		return fmt.Errorf("the account server did not report a sync version (agentred on %s uses %q); both sides must use the same version", what, agentred)
+	}
+	return fmt.Errorf("agentred on %s and the account server use different sync versions (the server uses %q, agentred uses %q); both sides must use the same version", what, server, agentred)
+}
+
+// versionMismatchErr 只摆出两端的版本与「需要使用同一版本」：哪一端更旧、该升级哪一端
+// 不由这一侧判断。对端没报版本时只说本机这个。
 func versionMismatchErr(what string, e *relaypeer.VersionMismatchError) error {
-	switch e.Stale() {
-	case relaypeer.StaleDevice:
-		return fmt.Errorf("%s needs to be upgraded: it speaks wire protocol version %q, this agrctl speaks %q", what, e.Device, e.Self)
-	case relaypeer.StaleSelf:
-		return fmt.Errorf("this agrctl needs to be upgraded to reach %s: the device speaks wire protocol version %q, this agrctl speaks %q", what, e.Device, e.Self)
-	}
 	if e.Device == "" {
-		return fmt.Errorf("%s and this agrctl run different releases (this agrctl speaks wire protocol version %q); upgrade the older one", what, e.Self)
+		return fmt.Errorf("%s did not report a wire protocol version (this agrctl speaks %q); both sides must use the same version", what, e.Self)
 	}
-	return fmt.Errorf("%s and this agrctl run different releases (the device speaks wire protocol version %q, this agrctl speaks %q); upgrade the older one", what, e.Device, e.Self)
+	return fmt.Errorf("%s and this agrctl speak different wire protocol versions (the device speaks %q, this agrctl speaks %q); both sides must use the same version", what, e.Device, e.Self)
 }
 
 // transient 报告一次失败值不值得重连再试：执行端或 server 明确的拒绝不重试。

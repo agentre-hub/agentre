@@ -17,7 +17,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/shellloc"
@@ -31,8 +31,8 @@ var (
 )
 
 func init() {
-	agentruntime.RegisterRuntime(agent_backend_entity.TypeACP, defaultRuntime)
-	agentruntime.RegisterRuntime(agent_backend_entity.TypeAntigravity, antigravityRuntime)
+	agentruntime.RegisterRuntime(engine_profile_entity.TypeACP, defaultRuntime)
+	agentruntime.RegisterRuntime(engine_profile_entity.TypeAntigravity, antigravityRuntime)
 }
 
 // defaultAbortGrace 是 Abort 后等待 agent 自行收尾的宽限期:超时还没回
@@ -367,8 +367,8 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 		if v, ok := r.cache.GetWithIdentity(key, identity); ok {
 			s := v.(*agentSession)
 			if !s.dead() {
-				r.cache.MarkActive(key)
 				if err := s.ensureACPSession(ctx, req, spec.cwd); err != nil {
+					r.finishTurnBookkeeping(req.SessionID)
 					return nil, err
 				}
 				return s, nil
@@ -384,7 +384,6 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 	if req.SessionID > 0 {
 		s.attachPool(r.cache, key)
 		r.cache.PutWithIdentity(key, identity, s)
-		r.cache.MarkActive(key)
 	}
 	if err := s.ensureACPSession(ctx, req, spec.cwd); err != nil {
 		if req.SessionID > 0 {

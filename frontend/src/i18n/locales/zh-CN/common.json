@@ -52,7 +52,8 @@
     "unsavedChanges": "未保存的修改"
   },
   "deviceTag": {
-    "local": "本地"
+    "local": "本地",
+    "removed": "已移除"
   },
   "language": {
     "en": "English",

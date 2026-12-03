@@ -59,7 +59,7 @@ func (s *service) NotifyLocalChange(ctx context.Context, ch LocalChange) {
 
 	bgCtx := context.WithoutCancel(ctx)
 	s.background(func() {
-		if err := s.SyncOnce(bgCtx); err != nil {
+		if err := s.syncOnce(bgCtx, false); err != nil {
 			logger.Ctx(bgCtx).Debug("sync_svc.NotifyLocalChange: push failed, staying queued",
 				zap.String("kind", ch.Kind), zap.Error(err))
 		}
@@ -208,10 +208,10 @@ func (s *service) enqueue(ctx context.Context, accountID int64, ch LocalChange) 
 // （claimForCurrentAccount / reconcileLostTombstones）先把各行构建好的队列行拼在
 // 一起，整个 kind 只落库一次。
 //
-//   - 增改：Agent 的执行目标随 Agent 一起入队——它们是独立的同步对象，却只跟着
-//     Agent 的写入路径变化（agent_repo 在同一个事务里落两张表）。
+//   - 增改：adapter.dependents 报出的从属行随本行一起入队——它们是独立的同步对象，
+//     却只跟着本行的写入路径变化。
 //   - 删除：子行一并落墓碑（R6）——删项目连它的路径记录与成员关系，删 Agent 连
-//     它的成员关系与执行目标，删 backend 连引用它的执行目标（Agent 本身不删）。
+//     它的成员关系。
 func (s *service) buildQueueRows(ctx context.Context, accountID int64, ch LocalChange) ([]*syncqueue_entity.OutboundQueueItem, error) {
 	ad := s.adapters[ch.Kind]
 	if ad == nil {

@@ -35,9 +35,9 @@ func TestErrorCodesFollowTheirOwner(t *testing.T) {
 	assert.Equal(t, rpcerror.CodeTranscriptImportSessionInUse, wire.ErrCodeSessionInUse)
 }
 
-// TestMethodNotFoundIsNotSwallowed 是硬约束 3 的判据:-32601 必须原样传上去,由
-// 上层翻成 unsupported。在这里被抹成「后端不可用」的话,旧 daemon 就与「这台机器
-// 没有会话」再也分不开了。
+// TestMethodNotFoundIsNotSwallowed 是硬约束 3 的判据:-32601 必须原样传上去。在这里
+// 被抹成「后端不可用」的话,「这台机器没有这个方法」就与「这个后端没装」再也分不开了,
+// 而上层要照实说的正是前一句。
 func TestMethodNotFoundIsNotSwallowed(t *testing.T) {
 	notFound := &rpcerror.Error{Code: rpcerror.CodeMethodNotFound, Message: "Method not found"}
 

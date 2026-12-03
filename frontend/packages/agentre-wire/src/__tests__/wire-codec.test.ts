@@ -136,23 +136,22 @@ describe("protobuf rpc envelope", () => {
   );
 
   it("given LAN authentication methods, when referenced by clients, then their IDs are stable and append-only", () => {
-    expect(RpcMethod.AUTH_PAIR).toBe(38);
-    expect(RpcMethod.AUTH_CONNECT).toBe(39);
-    expect(RpcMethod.AUTH_REVOKE).toBe(40);
+    expect(RpcMethod.AUTH_PAIR).toBe(37);
+    expect(RpcMethod.AUTH_CONNECT).toBe(38);
+    expect(RpcMethod.AUTH_REVOKE).toBe(39);
   });
 
   it("given daemon management methods, when referenced by clients, then their IDs are stable and append-only", () => {
-    expect(RpcMethod.LLM_UPSERT).toBe(41);
-    expect(RpcMethod.LLM_DELETE).toBe(42);
-    expect(RpcMethod.LLM_LIST).toBe(43);
-    expect(RpcMethod.ENGINE_TEST).toBe(44);
-    expect(RpcMethod.ENGINE_DISCOVER).toBe(45);
-    expect(RpcMethod.ENGINE_SCAN).toBe(46);
-    expect(RpcMethod.CLI_RESOLVE_PATH).toBe(47);
-    expect(RpcMethod.CLI_PROBE).toBe(48);
-    expect(RpcMethod.HEALTH_PING).toBe(49);
-    expect(RpcMethod.CLAUDE_CODE_USAGE).toBe(50);
-    expect(RpcMethod.SKILLS_LIST).toBe(51);
+    expect(RpcMethod.LLM_DELETE).toBe(40);
+    expect(RpcMethod.LLM_LIST).toBe(41);
+    expect(RpcMethod.ENGINE_TEST).toBe(42);
+    expect(RpcMethod.ENGINE_DISCOVER).toBe(43);
+    expect(RpcMethod.ENGINE_SCAN).toBe(44);
+    expect(RpcMethod.CLI_RESOLVE_PATH).toBe(45);
+    expect(RpcMethod.CLI_PROBE).toBe(46);
+    expect(RpcMethod.HEALTH_PING).toBe(47);
+    expect(RpcMethod.CLAUDE_CODE_USAGE).toBe(48);
+    expect(RpcMethod.SKILLS_LIST).toBe(49);
   });
 
   // 迁移自 oneof 分支时代的同名用例:钉的仍是「跨语言字节稳定」,只是搬到了生产
@@ -188,7 +187,7 @@ describe("protobuf rpc envelope", () => {
     );
 
     expect(Array.from(payload)).toEqual([
-      0x08, 0x01, 0x1a, 0x0a, 0x08, 0x01, 0x12, 0x06, 0x08, 0x01, 0x2a, 0x02,
+      0x08, 0x01, 0x1a, 0x0a, 0x08, 0x01, 0x12, 0x06, 0x08, 0x01, 0x22, 0x02,
       0x66, 0x70,
     ]);
     const decoded = ProtobufRpcCodec.decode(payload);
@@ -727,7 +726,7 @@ describe("wire 编解码:与 Go 侧黄金样本逐字段同构", () => {
     expect(a.providerFallbackKey).toBe("key-fallback");
   });
 
-  it("SessionSummary 解出 R7 新列;老会话如实留空(键缺失)", () => {
+  it("SessionSummary 解出新列;键缺失时如实留空", () => {
     const s = assertRoundTrip(
       decodeSessionSummary,
       (v) => JSON.stringify(v),

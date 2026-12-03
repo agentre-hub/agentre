@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -25,9 +25,13 @@ func TestBackendCapabilities(t *testing.T) {
 
 	t.Run("local backend reads the registered runtime", func(t *testing.T) {
 		withMemory := capability.Capabilities{Set: map[capability.Capability]bool{capability.CapMemory: true}}
-		t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, memoryRuntime{caps: withMemory}))
+		t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, memoryRuntime{caps: withMemory}))
 		svc := &chatSvc{emitter: NoopEmitter{}}
-		caps, known, err := svc.BackendCapabilities(ctx, &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)})
+		caps, known, err := svc.BackendCapabilities(ctx, &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
+			},
+		})
 		require.NoError(t, err)
 		assert.True(t, known)
 		assert.True(t, caps.Has(capability.CapMemory))
@@ -35,13 +39,23 @@ func TestBackendCapabilities(t *testing.T) {
 
 	t.Run("local backend without a registered runtime is unknown", func(t *testing.T) {
 		svc := &chatSvc{emitter: NoopEmitter{}}
-		_, known, err := svc.BackendCapabilities(ctx, &agent_backend_entity.AgentBackend{Type: "no-such-type"})
+		_, known, err := svc.BackendCapabilities(ctx, &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "no-such-type",
+			},
+		})
 		require.NoError(t, err)
 		assert.False(t, known)
 	})
 
-	remoteBackend := func() *agent_backend_entity.AgentBackend {
-		return &agent_backend_entity.AgentBackend{ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: testDeviceFingerprint(7)}
+	remoteBackend := func() *engine_profile_entity.Backend {
+		return &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:   12,
+				Type: string(engine_profile_entity.TypeClaudeCode),
+			},
+			DeviceFingerprint: testDeviceFingerprint(7),
+		}
 	}
 	// connect 让一轮在 7 号设备上借过连接；capsErr 非 nil 时那台设备的能力预取失败。
 	connect := func(t *testing.T, ctrl *gomock.Controller, svc *chatSvc, caps capability.Capabilities, capsErr error) {

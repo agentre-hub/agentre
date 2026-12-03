@@ -3,7 +3,6 @@ package data_svc
 import (
 	"context"
 	"encoding/json"
-	"sort"
 	"strconv"
 
 	"github.com/cago-frame/cago/database/db"
@@ -14,20 +13,16 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/paired_agentred_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/remote_device_repo"
-
-	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // ApplyImport 按 actions 写入,整批事务。
@@ -43,7 +38,8 @@ func (s *dataSvc) ApplyImport(ctx context.Context, req *ApplyImportRequest) (*Ap
 		return nil, i18n.NewError(ctx, code.DataBundleVersionUnsupported)
 	}
 
-	// 重跑 PreviewImport 拿 items + 默认 action,然后用 req.Actions 覆盖
+	// 重跑 PreviewImport:它校验范围与文件形状(此时还没有写入),并给出 items + 默认 action,
+	// 然后用 req.Actions 覆盖
 	preview, err := s.PreviewImport(ctx, req.Raw)
 	if err != nil {
 		return nil, err
@@ -59,11 +55,10 @@ func (s *dataSvc) ApplyImport(ctx context.Context, req *ApplyImportRequest) (*Ap
 		if err := applyProviders(txCtx, b, actions, km, counts, s.now()); err != nil {
 			return err
 		}
-		deviceRefs, err := applyRemoteDevices(txCtx, b, actions, km, counts, s.now())
-		if err != nil {
+		if err := applyRemoteDevices(txCtx, b, actions, counts, s.now()); err != nil {
 			return err
 		}
-		if err := applyAgentBackends(txCtx, b, actions, km, deviceRefs, counts, s.now()); err != nil {
+		if err := applyEngineProfiles(txCtx, b, actions, km, counts, s.now()); err != nil {
 			return err
 		}
 		if err := applyDepartments(txCtx, b, actions, km, counts, s.now()); err != nil {
@@ -75,7 +70,7 @@ func (s *dataSvc) ApplyImport(ctx context.Context, req *ApplyImportRequest) (*Ap
 		if err := backfillOrg(txCtx, b, km, s.now()); err != nil {
 			return err
 		}
-		return nil
+		return applyDevicePrefs(txCtx, b, actions, counts, s.now())
 	})
 	if err != nil {
 		logger.Ctx(ctx).Error("data_svc.ApplyImport: txn rollback", zap.Error(err))
@@ -139,6 +134,9 @@ func applyProviders(ctx context.Context, b BundleV1, actions map[string]ItemActi
 			if err := upsertProviderModels(ctx, local.ID, p.Models, now); err != nil {
 				return err
 			}
+			if err := applyProviderReach(ctx, local.ID, p); err != nil {
+				return err
+			}
 			km.providers[p.ProviderKey] = local.ID
 			counts["overwrote"]++
 		case ActionDuplicate:
@@ -158,6 +156,9 @@ func applyProviders(ctx context.Context, b BundleV1, actions map[string]ItemActi
 			if err := llm_provider_repo.LLMProvider().CreateWithModels(ctx, row, models, defaultKey); err != nil {
 				return err
 			}
+			if err := applyProviderReach(ctx, row.ID, p); err != nil {
+				return err
+			}
 			km.providers[p.ProviderKey] = row.ID
 			counts["duplicated"]++
 		case ActionCreate:
@@ -167,6 +168,9 @@ func applyProviders(ctx context.Context, b BundleV1, actions map[string]ItemActi
 			row := newProviderEntity(p, now)
 			models, defaultKey := modelEntitiesFromBundle(p, false)
 			if err := llm_provider_repo.LLMProvider().CreateWithModels(ctx, row, models, defaultKey); err != nil {
+				return err
+			}
+			if err := applyProviderReach(ctx, row.ID, p); err != nil {
 				return err
 			}
 			km.providers[p.ProviderKey] = row.ID
@@ -209,7 +213,7 @@ func assignProviderFields(local *llm_provider_entity.LLMProvider, p BundleLLMPro
 
 // upsertProviderModels 覆盖一个已有 Provider 时同步其子模型:bundle 里的模型按稳定
 // ModelKey 做 upsert——本地已有则更新可编辑字段(token 元数据 / ModelID / enabled),缺失则
-// 新建并挂到该 Provider。本地多出的模型保留不删(预发布 bundle 的安全默认,不触碰被引用模型)。
+// 新建并挂到该 Provider。本地多出的模型保留不删(它们可能正被引用)。
 func upsertProviderModels(ctx context.Context, providerID int64, models []BundleLLMProviderModel, now int64) error {
 	for _, m := range models {
 		row, err := llm_provider_repo.LLMProvider().FindModelByKey(ctx, m.ModelKey)
@@ -288,17 +292,15 @@ func boolToEnabled(b bool) int {
 	return llm_provider_entity.EnabledOff
 }
 
-func applyRemoteDevices(ctx context.Context, b BundleV1, actions map[string]ItemAction, km *keyMap, counts map[string]int, now int64) (*deviceRefResolver, error) {
+func applyRemoteDevices(ctx context.Context, b BundleV1, actions map[string]ItemAction, counts map[string]int, now int64) error {
 	existing, err := remote_device_repo.PairedAgentred().List(ctx)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	byKey := map[string]*paired_agentred_entity.PairedAgentred{}
 	for _, d := range existing {
 		byKey[d.InstanceUUID] = d
-		km.devices[d.InstanceUUID] = d.ID
 	}
-	deviceRefs := newDeviceRefResolver(existing, b.Items.RemoteDevices)
 
 	for _, d := range b.Items.RemoteDevices {
 		act := actions[actionKey(string(ScopeRemoteDevices), d.InstanceUUID)]
@@ -307,12 +309,9 @@ func applyRemoteDevices(ctx context.Context, b BundleV1, actions map[string]Item
 		switch act {
 		case ActionSkip:
 			counts["skipped"]++
-			if local != nil {
-				km.devices[d.InstanceUUID] = local.ID
-			}
 		case ActionOverwrite:
 			if local == nil {
-				return nil, i18n.NewError(ctx, code.DataImportInvalidAction)
+				return i18n.NewError(ctx, code.DataImportInvalidAction)
 			}
 			local.Name = d.Name
 			local.URL = d.URL
@@ -323,9 +322,8 @@ func applyRemoteDevices(ctx context.Context, b BundleV1, actions map[string]Item
 			}
 			local.Updatetime = now
 			if err := updateRemoteDevice(ctx, local); err != nil {
-				return nil, err
+				return err
 			}
-			km.devices[d.InstanceUUID] = local.ID
 			counts["overwrote"]++
 		case ActionDuplicate:
 			row := newDeviceEntity(d, now)
@@ -339,25 +337,23 @@ func applyRemoteDevices(ctx context.Context, b BundleV1, actions map[string]Item
 				return false
 			})
 			if err := remote_device_repo.PairedAgentred().Create(ctx, row); err != nil {
-				return nil, err
+				return err
 			}
-			km.devices[d.InstanceUUID] = row.ID
 			counts["duplicated"]++
 		case ActionCreate:
 			if local != nil {
-				return nil, i18n.NewError(ctx, code.DataImportInvalidAction)
+				return i18n.NewError(ctx, code.DataImportInvalidAction)
 			}
 			row := newDeviceEntity(d, now)
 			if err := remote_device_repo.PairedAgentred().Create(ctx, row); err != nil {
-				return nil, err
+				return err
 			}
-			km.devices[d.InstanceUUID] = row.ID
 			counts["created"]++
 		default:
-			return nil, i18n.NewError(ctx, code.DataImportInvalidAction)
+			return i18n.NewError(ctx, code.DataImportInvalidAction)
 		}
 	}
-	return deviceRefs, nil
+	return nil
 }
 
 func newDeviceEntity(d BundleRemoteDevice, now int64) *paired_agentred_entity.PairedAgentred {
@@ -386,169 +382,6 @@ func updateRemoteDevice(ctx context.Context, d *paired_agentred_entity.PairedAge
 		return err
 	}
 	return remote_device_repo.PairedAgentred().Rename(ctx, d.ID, d.Name)
-}
-
-func applyAgentBackends(ctx context.Context, b BundleV1, actions map[string]ItemAction, km *keyMap, deviceRefs *deviceRefResolver, counts map[string]int, now int64) error {
-	existing, err := agent_backend_repo.AgentBackend().List(ctx)
-	if err != nil {
-		return err
-	}
-	byName := map[string]*agent_backend_entity.AgentBackend{}
-	nameCount := map[string]int{}
-	for _, bk := range existing {
-		nameCount[bk.Name]++
-		byName[bk.Name] = bk
-	}
-
-	for _, bk := range b.Items.AgentBackends {
-		act := actions[actionKey(string(ScopeAgentBackends), bk.ExportKey)]
-		var local *agent_backend_entity.AgentBackend
-		if nameCount[bk.Name] == 1 {
-			local = byName[bk.Name]
-		}
-
-		switch act {
-		case ActionSkip:
-			counts["skipped"]++
-			if local != nil {
-				km.backends[bk.ExportKey] = local.ID
-			}
-		case ActionOverwrite:
-			if local == nil {
-				return i18n.NewError(ctx, code.DataImportInvalidAction)
-			}
-			deviceID, err := importBackendDeviceID(ctx, bk, km, deviceRefs)
-			if err != nil {
-				return err
-			}
-			if err := assignBackendFields(ctx, local, bk, now, deviceID); err != nil {
-				return err
-			}
-			if err := agent_backend_repo.AgentBackend().Update(ctx, local); err != nil {
-				return err
-			}
-			km.backends[bk.ExportKey] = local.ID
-			counts["overwrote"]++
-		case ActionDuplicate:
-			deviceID, err := importBackendDeviceID(ctx, bk, km, deviceRefs)
-			if err != nil {
-				return err
-			}
-			row, err := newBackendEntity(bk, now, deviceID)
-			if err != nil {
-				return err
-			}
-			row.Name = uniqueName(bk.Name, func(n string) bool {
-				for _, e := range existing {
-					if e.Name == n {
-						return true
-					}
-				}
-				return false
-			})
-			if err := agent_backend_repo.AgentBackend().Create(ctx, row); err != nil {
-				return err
-			}
-			km.backends[bk.ExportKey] = row.ID
-			counts["duplicated"]++
-		case ActionCreate:
-			if local != nil {
-				return i18n.NewError(ctx, code.DataImportInvalidAction)
-			}
-			deviceID, err := importBackendDeviceID(ctx, bk, km, deviceRefs)
-			if err != nil {
-				return err
-			}
-			row, err := newBackendEntity(bk, now, deviceID)
-			if err != nil {
-				return err
-			}
-			if err := agent_backend_repo.AgentBackend().Create(ctx, row); err != nil {
-				return err
-			}
-			km.backends[bk.ExportKey] = row.ID
-			counts["created"]++
-		default:
-			return i18n.NewError(ctx, code.DataImportInvalidAction)
-		}
-	}
-	return nil
-}
-
-func importBackendDeviceID(ctx context.Context, bk BundleAgentBackend, km *keyMap, deviceRefs *deviceRefResolver) (devicefp.Carrier, error) {
-	if bk.DeviceID == "" {
-		return "", nil
-	}
-	stableKey, ok := deviceRefs.StableKey(bk.DeviceID)
-	if !ok {
-		return "", i18n.NewError(ctx, code.DataImportDanglingRef)
-	}
-	id, ok := km.devices[stableKey]
-	if !ok {
-		return "", i18n.NewError(ctx, code.DataImportDanglingRef)
-	}
-	// 注意：这里回的是 paired_agentreds 的**数字 id**，却会被写进 device_fingerprint
-	// 列。这不是指纹（就是 be367651 那一类的键混用），行为照旧不动；export 侧的
-	// deviceUUIDByRowID 与它配对，只认得这种老值。
-	return devicefp.Carrier(strconv.FormatInt(id, 10)), nil
-}
-
-func newBackendEntity(bk BundleAgentBackend, now int64, deviceID devicefp.Carrier) (*agent_backend_entity.AgentBackend, error) {
-	modelRoutes, err := marshalBundleRoutes(bk.ModelRoutes)
-	if err != nil {
-		return nil, err
-	}
-	return &agent_backend_entity.AgentBackend{
-		Type:                  bk.Type,
-		Name:                  bk.Name,
-		LLMProviderKey:        bk.LLMProviderKey,
-		LLMModelKey:           bk.LLMModelKey,
-		DeviceFingerprint:     deviceID,
-		CLIPath:               bk.CLIPath,
-		ModelRoutes:           modelRoutes,
-		Sandbox:               bk.Sandbox,
-		Approval:              bk.Approval,
-		EnvJSON:               bk.EnvJSON,
-		ReasoningEffort:       bk.ReasoningEffort,
-		DefaultPermissionMode: bk.DefaultPermissionMode,
-		Status:                consts.ACTIVE,
-		Createtime:            now,
-		Updatetime:            now,
-	}, nil
-}
-
-func assignBackendFields(ctx context.Context, local *agent_backend_entity.AgentBackend, bk BundleAgentBackend, now int64, deviceID devicefp.Carrier) error {
-	modelRoutes, err := marshalBundleRoutes(bk.ModelRoutes)
-	if err != nil {
-		return i18n.NewError(ctx, code.DataBundleFormatInvalid)
-	}
-	local.Type = bk.Type
-	local.Name = bk.Name
-	local.LLMProviderKey = bk.LLMProviderKey
-	local.LLMModelKey = bk.LLMModelKey
-	local.DeviceFingerprint = deviceID
-	local.CLIPath = bk.CLIPath
-	local.ModelRoutes = modelRoutes
-	local.Sandbox = bk.Sandbox
-	local.Approval = bk.Approval
-	local.EnvJSON = bk.EnvJSON
-	local.ReasoningEffort = bk.ReasoningEffort
-	local.DefaultPermissionMode = bk.DefaultPermissionMode
-	local.Updatetime = now
-	return nil
-}
-
-// marshalBundleRoutes 把 bundle 的类型化 Route target 序列化回实体持久化的结构化
-// JSON 字符串（交给 agent_backend_entity.MarshalModelRoutes 同一份转换）。
-func marshalBundleRoutes(routes map[string]BundleRouteTarget) (string, error) {
-	if len(routes) == 0 {
-		return "{}", nil
-	}
-	entityRoutes := make(map[string]agent_backend_entity.ModelRouteTarget, len(routes))
-	for alias, r := range routes {
-		entityRoutes[alias] = agent_backend_entity.ModelRouteTarget{ProviderKey: r.ProviderKey, ModelKey: r.ModelKey}
-	}
-	return agent_backend_entity.MarshalModelRoutes(entityRoutes)
 }
 
 // uniqueName 给同名记录加 (copy) / (copy 2) 后缀直到不冲突。
@@ -624,6 +457,9 @@ func applyOneDepartment(ctx context.Context, d BundleDepartment, actions map[str
 		if err := department_repo.Department().Update(ctx, existing); err != nil {
 			return err
 		}
+		if err := applyDepartmentEngine(ctx, existing.ID, d, km); err != nil {
+			return err
+		}
 		km.depts[d.ExportKey] = existing.ID
 		counts["overwrote"]++
 	case ActionDuplicate:
@@ -645,6 +481,9 @@ func applyOneDepartment(ctx context.Context, d BundleDepartment, actions map[str
 			})
 		}
 		if err := department_repo.Department().Create(ctx, row); err != nil {
+			return err
+		}
+		if err := applyDepartmentEngine(ctx, row.ID, d, km); err != nil {
 			return err
 		}
 		km.depts[d.ExportKey] = row.ID
@@ -671,6 +510,9 @@ func applyOneDepartment(ctx context.Context, d BundleDepartment, actions map[str
 		if err := department_repo.Department().Create(ctx, row); err != nil {
 			return err
 		}
+		if err := applyDepartmentEngine(ctx, row.ID, d, km); err != nil {
+			return err
+		}
 		km.depts[d.ExportKey] = row.ID
 		counts["created"]++
 	default:
@@ -679,19 +521,13 @@ func applyOneDepartment(ctx context.Context, d BundleDepartment, actions map[str
 	return nil
 }
 
-// applyAgents 第一遍:创建/匹配 agent,parent_agent_id=0,department/backend 用 keymap 解析。
+// applyAgents 第一遍:创建/匹配 agent,parent_agent_id=0,department / 引擎配置用 keymap 解析。
 func applyAgents(ctx context.Context, b BundleV1, actions map[string]ItemAction, km *keyMap, counts map[string]int, now int64) error {
 	for _, a := range b.Items.Agents {
 		deptID := int64(0)
 		if a.DepartmentKey != "" {
 			deptID = km.depts[a.DepartmentKey]
 		}
-		// 执行目标列表是导入侧唯一的真相来源（R15f）。agents 行上的
-		// AgentBackendID/SkillsJSON 两个保留列只作为 ① 的
-		// 镜像写入（与 agent_svc.Update 同一条约定），不参与任何决策。
-		targets := execTargetsFromBundle(a, km)
-		primaryBackendID, primarySkills := primaryTargetMirror(targets)
-
 		// 找 (deptID, name) 匹配
 		list, err := agent_repo.Agent().ListByDepartment(ctx, deptID)
 		if err != nil {
@@ -706,8 +542,8 @@ func applyAgents(ctx context.Context, b BundleV1, actions map[string]ItemAction,
 		}
 
 		act := actions[actionKey(string(ScopeOrganization), a.ExportKey)]
-		var localID int64
-		replaceExecTargets := false
+		// written 是这一轮真正写过的 Agent 行（跳过的没有）：执行设置在它落库之后经窄写口补上。
+		var written *agent_entity.Agent
 		switch act {
 		case ActionSkip:
 			counts["skipped"]++
@@ -725,34 +561,31 @@ func applyAgents(ctx context.Context, b BundleV1, actions map[string]ItemAction,
 			existing.AvatarDataURL = a.AvatarDataURL
 			existing.SystemBadge = a.SystemBadge
 			existing.DepartmentID = deptID
-			existing.AgentBackendID = primaryBackendID
 			existing.SortOrder = a.SortOrder
 			existing.PromptJSON = a.PromptJSON
-			existing.SkillsJSON = primarySkills
 			existing.Updatetime = now
-			// ParentAgentID 留待 backfill。整张执行目标列表随这一次写入一起落库：
-			// 先塌成单元素再补一次替换会把幸存的档删掉重插，同步标识跟着重铸（R1）。
-			if err := agent_repo.Agent().UpdateWithTargets(ctx, existing, targets); err != nil {
+			// ParentAgentID 留待 backfill；执行设置在下面经窄写口补上。
+			if err := agent_repo.Agent().UpdateRow(ctx, existing); err != nil {
 				return err
 			}
 			km.agents[a.ExportKey] = existing.ID
 			counts["overwrote"]++
+			written = existing
 		case ActionDuplicate:
 			row := &agent_entity.Agent{
-				Name:           a.Name,
-				Description:    a.Description,
-				AvatarColor:    a.AvatarColor,
-				AvatarIcon:     a.AvatarIcon,
-				AvatarDataURL:  a.AvatarDataURL,
-				SystemBadge:    a.SystemBadge,
-				DepartmentID:   deptID,
-				AgentBackendID: primaryBackendID,
-				SortOrder:      a.SortOrder,
-				PromptJSON:     a.PromptJSON,
-				SkillsJSON:     primarySkills,
-				Status:         consts.ACTIVE,
-				Createtime:     now,
-				Updatetime:     now,
+				Name:          a.Name,
+				Description:   a.Description,
+				AvatarColor:   a.AvatarColor,
+				AvatarIcon:    a.AvatarIcon,
+				AvatarDataURL: a.AvatarDataURL,
+				SystemBadge:   a.SystemBadge,
+				DepartmentID:  deptID,
+				SortOrder:     a.SortOrder,
+				PromptJSON:    a.PromptJSON,
+				Status:        consts.ACTIVE,
+				MemoryEnabled: true,
+				Createtime:    now,
+				Updatetime:    now,
 			}
 			if existing != nil {
 				row.Name = uniqueName(a.Name, func(n string) bool {
@@ -769,7 +602,7 @@ func applyAgents(ctx context.Context, b BundleV1, actions map[string]ItemAction,
 			}
 			km.agents[a.ExportKey] = row.ID
 			counts["duplicated"]++
-			localID, replaceExecTargets = row.ID, true
+			written = row
 		case ActionCreate:
 			if existing != nil {
 				// V1: preview can't detect agent conflict because dept resolution requires apply-time keymap.
@@ -779,70 +612,37 @@ func applyAgents(ctx context.Context, b BundleV1, actions map[string]ItemAction,
 				continue
 			}
 			row := &agent_entity.Agent{
-				Name:           a.Name,
-				Description:    a.Description,
-				AvatarColor:    a.AvatarColor,
-				AvatarIcon:     a.AvatarIcon,
-				AvatarDataURL:  a.AvatarDataURL,
-				SystemBadge:    a.SystemBadge,
-				DepartmentID:   deptID,
-				AgentBackendID: primaryBackendID,
-				SortOrder:      a.SortOrder,
-				PromptJSON:     a.PromptJSON,
-				SkillsJSON:     primarySkills,
-				Status:         consts.ACTIVE,
-				Createtime:     now,
-				Updatetime:     now,
+				Name:          a.Name,
+				Description:   a.Description,
+				AvatarColor:   a.AvatarColor,
+				AvatarIcon:    a.AvatarIcon,
+				AvatarDataURL: a.AvatarDataURL,
+				SystemBadge:   a.SystemBadge,
+				DepartmentID:  deptID,
+				SortOrder:     a.SortOrder,
+				PromptJSON:    a.PromptJSON,
+				Status:        consts.ACTIVE,
+				MemoryEnabled: true,
+				Createtime:    now,
+				Updatetime:    now,
 			}
 			if err := agent_repo.Agent().Create(ctx, row); err != nil {
 				return err
 			}
 			km.agents[a.ExportKey] = row.ID
 			counts["created"]++
-			localID, replaceExecTargets = row.ID, true
+			written = row
 		default:
 			return i18n.NewError(ctx, code.DataImportInvalidAction)
 		}
 
-		// 新建走的是「先落 Agent 行、再落列表」两步:agent_repo.Create 内建的单元素
-		// 转换只表达得了 ①,整张列表在这里补齐(overwrite 已由 UpdateWithTargets 一次
-		// 落完)。
-		if replaceExecTargets {
-			if err := agent_repo.AgentExecTarget().Replace(ctx, localID, targets); err != nil {
+		if written != nil {
+			if err := applyAgentEngineSettings(ctx, written, a, km); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
-}
-
-// execTargetsFromBundle 给出这个 Agent 待写入的完整执行目标列表(下标即 sort_order)。
-// BackendKey 通过 keymap 解析成本地 backend id；解不出来退化成 0。
-func execTargetsFromBundle(a BundleAgent, km *keyMap) []*agent_entity.AgentExecTarget {
-	ordered := append([]BundleExecTarget(nil), a.ExecTargets...)
-	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].SortOrder < ordered[j].SortOrder })
-
-	out := make([]*agent_entity.AgentExecTarget, 0, len(ordered))
-	for _, et := range ordered {
-		backendID := int64(0)
-		if et.BackendKey != "" {
-			backendID = km.backends[et.BackendKey]
-		}
-		out = append(out, &agent_entity.AgentExecTarget{
-			AgentBackendID: backendID,
-			SkillsJSON:     et.SkillsJSON,
-		})
-	}
-	return out
-}
-
-// primaryTargetMirror 取 ① 的 backend 与技能授权(列表顺序即 sort_order)。
-// 空列表时是零值。
-func primaryTargetMirror(targets []*agent_entity.AgentExecTarget) (int64, string) {
-	if len(targets) == 0 {
-		return 0, ""
-	}
-	return targets[0].AgentBackendID, targets[0].SkillsJSON
 }
 
 // backfillOrg 第二遍:用 keymap 把 department.LeadAgentID 和 agent.ParentAgentID 填回去。
@@ -887,9 +687,7 @@ func backfillOrg(ctx context.Context, b BundleV1, km *keyMap, now int64) error {
 		}
 		row.ParentAgentID = parentID
 		row.Updatetime = now
-		// 只改 Agent 这一行:执行目标列表在第一遍已经按 bundle 落好了,而 Update 会
-		// 把它整表替换成 Agent 行上那两个保留列折出来的单元素列表——多档的 Agent
-		// 一旦有上级,导进来的第 ② 档往后会当场被吞掉(R15f)。
+		// UpdateRow 不碰执行设置四列:第一遍已经按 bundle 落好。
 		if err := agent_repo.Agent().UpdateRow(ctx, row); err != nil {
 			return err
 		}

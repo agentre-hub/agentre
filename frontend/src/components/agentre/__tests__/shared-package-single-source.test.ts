@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
  * 共享包已发布模块的「桌面不留副本」守卫。
  *
  * 这一轮清掉的四份桌面副本（`openclaw-backend-fields` / `openclaw-validation` /
- * `agent-backends-utils` / `device-identity`）全是上一次「只搬不守」的产物：搬进包
+ * `engine-profiles-utils` / `device-identity`）全是上一次「只搬不守」的产物：搬进包
  * 之后桌面那份没删，两边逐行同构地各自演化，`git log` 各看各的。
  * （`app-dialog` 后来整个折进了包里的 `ui/dialog-shell`，不再是一个可被复制的模块。）
  * 既有单测拦不住这种回流——它们只看渲染结果，谁在渲染无所谓。所以这里扫源码，
@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
  *
  * 判据：包经唯一公开出口（`packages/agentre-ui/src/index.ts`）发出去的模块名，
  * 桌面 `src/components/agentre/` 下不许有同名的**非转发**文件。转发是合法的：
- * 装配根（`agent-backends.tsx`）只是把宿主能力接到包组件上，它从包取实现，不是
+ * 装配根（`engine-profiles.tsx`）只是把宿主能力接到包组件上，它从包取实现，不是
  * 第二份实现。
  *
  * 基础组件已经没有桌面侧目录可扫了——`src/components/ui/` 那层转发整个删掉，调用点

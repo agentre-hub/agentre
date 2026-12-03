@@ -48,10 +48,8 @@ func TestDescriptorMatchesImportPath(t *testing.T) {
 // 协议字段在二进制编码上看不出任何差别(号不变),编译期也抓不到——两端各自的生成
 // 代码都会照自己那份 .proto 编译通过,只有 JSON 名与 TS 产物会悄悄分家。
 //
-// 三个字段来自 docs/specs/2026-08-27-schema-overhaul.md 决策 10/14/16:
-// 机器指纹叫 device_fingerprint(它存的一直是指纹,不是数字主键)、同步来源叫
-// sync_origin_fingerprint、会话「最后活动时刻」叫 last_message_at(不叫 updated_at
-// ——那个名字会被 GORM 当成行更新时刻自动改写)。
+// 字段来自 docs/specs/2026-08-27-schema-overhaul.md 决策 16:会话「最后活动时刻」叫
+// last_message_at(不叫 updated_at ——那个名字会被 GORM 当成行更新时刻自动改写)。
 func TestRenamedFieldsCarryTheAlignedNames(t *testing.T) {
 	t.Parallel()
 
@@ -60,8 +58,6 @@ func TestRenamedFieldsCarryTheAlignedNames(t *testing.T) {
 		number  int32
 		name    string
 	}{
-		{"AgentBackend", 6, "device_fingerprint"},
-		{"AgentBackend", 26, "sync_origin_fingerprint"},
 		{"SessionSummary", 13, "last_message_at"},
 	} {
 		message := agentrewire.File_agentre_wire_wire_proto.Messages().ByName(protoreflect.Name(want.message))

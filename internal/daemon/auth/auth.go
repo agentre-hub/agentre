@@ -297,8 +297,12 @@ func matchDirectCredential(records map[string]state.DirectCredential, presented 
 	return fingerprint, found, ok
 }
 
-// HandleRevoke removes a paired peer from state. Used by future "remove
-// device" UI on the desktop side.
+// ErrRevokeNotSelf refuses auth.revoke for any device other than the one the
+// connection is authenticated as.
+var ErrRevokeNotSelf = &rpcerror.Error{Code: rpcerror.CodeScopeDenied, Message: "a device may only revoke its own pairing"}
+
+// HandleRevoke removes a paired peer from state. The caller has already checked
+// that fingerprint is the connection's own device.
 func (a *AuthHandlers) HandleRevoke(ctx context.Context, fingerprint string) error {
 	a.st.Mutate(func(s *state.State) {
 		delete(s.PairedPeers, fingerprint)

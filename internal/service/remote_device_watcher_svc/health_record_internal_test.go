@@ -8,6 +8,7 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
+	"github.com/agentre-hub/agentre/internal/daemon/client"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
@@ -18,10 +19,11 @@ import (
 // 比为它撑起一条真连接更贴近它自己的失败模式。
 type recordSpy struct {
 	mu       sync.Mutex
-	caps     []string
 	version  string
 	commit   string
 	builds   int
+	os       string
+	oses     int
 	provider []ProviderSummary
 }
 
@@ -31,17 +33,18 @@ func (s *recordSpy) RecordDeviceProviders(_ int64, ps []ProviderSummary) {
 	s.provider = ps
 }
 
-func (s *recordSpy) RecordDeviceCapabilities(_ int64, caps []string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.caps = caps
-}
-
 func (s *recordSpy) RecordDeviceBuild(_ int64, version, commit string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.version, s.commit = version, commit
 	s.builds++
+}
+
+func (s *recordSpy) RecordDeviceOS(_ int64, os string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.os = os
+	s.oses++
 }
 
 // 设备行显示的版本必须是远端此刻真在跑的那一个,来源只有 health.ping 的自报字段
@@ -55,12 +58,10 @@ func TestRecordHealth_GivenSelfReportedBuild_WhenRecording_ThenBothFieldsReachTh
 			recordHealth(spy, 7, &agentrewire.HealthPingResponse{
 				DaemonVersion: "0.5.2",
 				DaemonCommit:  "a1b2c3d",
-				Capabilities:  []string{"llm-model-target-v1"},
 			})
 
 			So(spy.version, ShouldEqual, "0.5.2")
 			So(spy.commit, ShouldEqual, "a1b2c3d")
-			So(spy.caps, ShouldResemble, []string{"llm-model-target-v1"})
 		})
 
 		Convey("非发布构建:短 commit 是空串,照样记 —— 它正是「开发构建」的判据", func() {
@@ -73,13 +74,31 @@ func TestRecordHealth_GivenSelfReportedBuild_WhenRecording_ThenBothFieldsReachTh
 			So(spy.commit, ShouldEqual, "")
 		})
 
-		Convey("旧 daemon 不报这两个字段:记成空,界面据此什么都不说", func() {
+		Convey("没报这两个字段:记成空,界面据此什么都不说", func() {
 			spy := &recordSpy{}
 
 			recordHealth(spy, 7, &agentrewire.HealthPingResponse{})
 
 			So(spy.builds, ShouldEqual, 1)
 			So(spy.version, ShouldEqual, "")
+		})
+
+		Convey("daemon 报了系统(GOOS/GOARCH):原样记下,未登录时设备行据此显示系统", func() {
+			spy := &recordSpy{}
+
+			recordHealth(spy, 7, &agentrewire.HealthPingResponse{Os: "linux/amd64"})
+
+			So(spy.oses, ShouldEqual, 1)
+			So(spy.os, ShouldEqual, "linux/amd64")
+		})
+
+		Convey("没报系统:记成空,而不是留着上一台的值", func() {
+			spy := &recordSpy{os: "stale"}
+
+			recordHealth(spy, 7, &agentrewire.HealthPingResponse{})
+
+			So(spy.oses, ShouldEqual, 1)
+			So(spy.os, ShouldEqual, "")
 		})
 
 		Convey("没有 recorder(单测里不关心缓存)不炸", func() {
@@ -90,14 +109,22 @@ func TestRecordHealth_GivenSelfReportedBuild_WhenRecording_ThenBothFieldsReachTh
 
 // 心跳与重连是设备行 lastError 的常驻写者:refresh.go 把握手被拒落成
 // protocol_mismatch,下一次心跳若把它盖成 "dial_failed:…",设备面板上那条
-// 「版本太旧,连不上」的强提示活不过几秒 —— 用户看到的是一句泛泛的连接失败,
-// 被指去查网络与端口,而真正要做的是升级那台机器上的 agentred。
+// 「两端版本不一致」的强提示活不过几秒 —— 用户看到的是一句泛泛的连接失败,
+// 被指去查网络与端口,而真正要做的是让两端使用同一版本。
 func TestClassifyMessage_GivenAProtocolRejection_ThenKeepsItsOwnCode(t *testing.T) {
 	Convey("协议层的拒绝不折进 dial_failed", t, func() {
-		Convey("版本对不上", func() {
-			err := errors.New("remote agentred speaks another agentre protocol version")
+		Convey("版本对不上:带上对端报来的版本", func() {
+			So(classifyMessage(client.PeerProtocolVersionError("0.2.0")), ShouldEqual, "protocol_mismatch:0.2.0")
+		})
 
-			So(classifyMessage(err), ShouldEqual, "protocol_mismatch")
+		Convey("对端没报版本", func() {
+			So(classifyMessage(client.PeerProtocolVersionError("")), ShouldEqual, "protocol_mismatch")
+		})
+
+		Convey("直连与中转都失败时,版本不一致那一条不被网络错误盖掉", func() {
+			err := errors.Join(errors.New("connection refused"), client.PeerProtocolVersionError("0.2.0"))
+
+			So(classifyMessage(err), ShouldEqual, "protocol_mismatch:0.2.0")
 		})
 
 		Convey("压根不认识这套协议", func() {
@@ -107,10 +134,9 @@ func TestClassifyMessage_GivenAProtocolRejection_ThenKeepsItsOwnCode(t *testing.
 		})
 
 		Convey("包着一层上下文也认得出来", func() {
-			err := fmt.Errorf("open ws://lab/rpc: %w",
-				errors.New("remote agentred speaks another agentre protocol version"))
+			err := fmt.Errorf("open ws://lab/rpc: %w", client.PeerProtocolVersionError("0.2.0"))
 
-			So(classifyMessage(err), ShouldEqual, "protocol_mismatch")
+			So(classifyMessage(err), ShouldEqual, "protocol_mismatch:0.2.0")
 		})
 
 		Convey("真的网络失败仍旧是 dial_failed", func() {

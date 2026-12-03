@@ -15,7 +15,7 @@ only fixes the output and error contract.
 | --- | --- |
 | `0` | the command succeeded |
 | `1` | it failed: not found, rejected by the desktop, the account or the user's approval, approval timed out, the session is running, a turn failed, the login expired, or the desktop or the account could not be reached |
-| `2` | usage error — unknown command or flag, missing required flag or argument, a `--config` key the backend type does not accept, an ambiguous name, a session reference that is not a full session UUID, a value the target backend does not support, or sending to your own session |
+| `2` | usage error — unknown command or flag, missing required flag or argument, a `--config` key the engine type does not accept, an ambiguous name, a session reference that is not a full session UUID, a value the target engine does not support, or sending to your own session |
 | `3` | a human is needed: a bare secret flag was given without a terminal (`NEEDS TTY:`) |
 | `4` | the session waits for input; stdout holds the pending items as JSON |
 | `5` | `--timeout` passed while waiting; the session is still running |
@@ -32,7 +32,7 @@ use", …) are shown verbatim. Exit code `3` prints `NEEDS TTY: <explanation>` i
 | `project` / `proj` | id, name, or `parent/child` path | `--parent <p>` |
 | `provider` | id or name (unique) | — |
 | `model` | id or `<provider>/<model id>` (split at the first `/`) | `--provider <p>` |
-| `backend` | id or name (unique) | `--type <type>` |
+| `engine` | id or name (unique) | `--type <type>` |
 | `memory` | its id: `m58` or `58` | `--layer <layer>`, `--query <text>` |
 
 Not found:
@@ -55,7 +55,7 @@ Use an ID or a parent/child path, e.g. agrctl get project agentre/docs
 
 ```
 {{AGRCTL_PATH}} list agents --department 研发部
-ID   NAME        DEPARTMENT   BACKENDS       PINNED
+ID   NAME        DEPARTMENT   ENGINE         PINNED
 3    architect   研发部        claude-local   yes
 12   reviewer    研发部        claude-local   -
 ```
@@ -76,16 +76,16 @@ shown by `get` only.
   "apiKeySet": true,
   "defaultModel": "openai/gpt-5.1",
   "models": [ { "modelId": "openai/gpt-5.1", "contextWindow": 400000, "enabled": true } ],
-  "references": { "agentBackends": 2 }
+  "references": { "engineProfiles": 2 }
 }
 ```
 
 Field names match the create/update flags. References to other resources are printed as
-paths you can pass straight back to a flag. API keys are never printed — `apiKeySet` says
-whether one is set; other secrets only print
-`set` / `unset`, or `unknown` when the device that keeps them cannot be asked (it is offline,
-or the backend is managed through the server). `list backends` shows the same state in its
-last column: `set`, `-` or `unknown`.
+paths you can pass straight back to a flag; `references.engineProfiles` counts the engine
+profiles that use the provider. API keys are never printed — `apiKeySet` says whether one is
+set; `list providers` shows the same state in its last column: `set` or `-`.
+`get agent` prints `engine` (the engine profile the agent runs with) and `engineFollows`
+(`true` when the agent has none of its own and follows its department or the account default).
 
 ## `create`, `update`, `delete`
 
@@ -105,14 +105,17 @@ department 临时小组 deleted
 ```
 
 - `update` sends only the flags given; everything else stays as it is.
+- `create provider` always creates it disabled: a new provider has no model yet, so
+  `--enable` is a usage error (exit `2`). Create a model first, then run
+  `update provider <name> --enable`; `--disable` is still accepted on create.
 - An API key cannot be emptied: `--api-key=""` is a usage error (exit `2`). Omit the flag to
   keep the current key.
 - Flags that set the same field cannot be combined (`--enable` with `--disable`,
   `--config` with `--config-file`).
 - `--config '<JSON>'` must be a JSON object whose keys are all listed by
-  `help backend <type>`; `update` replaces only the keys it contains.
+  `help engine <type>`; `update` replaces only the keys it contains.
 - `delete department` moves sub-departments and agents up to the parent unless `--cascade`;
-  `delete provider` / `delete model` need `--force` while a backend still uses them.
+  `delete provider` / `delete model` need `--force` while an engine profile still uses them.
   Other refusals (a project with sub-projects or active sessions, the system agent) come
   back from the desktop verbatim.
 
@@ -164,8 +167,7 @@ memory m58 archived (agent reviewer)
 
 ## Secrets
 
-A bare `--api-key` (or a backend's gateway secret flag) is read from the terminal without
-echo. With no terminal it exits `3`:
+A bare `--api-key` is read from the terminal without echo. With no terminal it exits `3`:
 
 ```
 {{AGRCTL_PATH}} update provider openrouter --api-key
@@ -179,7 +181,7 @@ chat. `--api-key=<value>` also works, but the value stays in shell history.
 ## `send`
 
 ```
-{{AGRCTL_PATH}} send --agent <name> [--agent-id <id>] [--device <device> | --backend <ref>] [--project <ref>] [--title <title>] [--isolated]
+{{AGRCTL_PATH}} send --agent <name> [--agent-id <id>] [--device <device>] [--engine <ref>] [--project <ref>] [--title <title>] [--isolated]
                     [--model <provider>/<model> | --cli-model <model>] [--effort <level>]
                     [--permission-mode <mode>] [--image <file>]... [--wait [--timeout <duration>]] [-o json] <task text...>
 {{AGRCTL_PATH}} send --session <id> [--steer] [--image <file>]... [--wait [--timeout <duration>]] [-o json] <text...>
@@ -226,18 +228,22 @@ when it contains spaces.
   {{AGRCTL_PATH}} send --session 0193b6f0-7c5e-7d2a-9f4b-3c1d2e5f6a7b --steer "also cover the empty case"
   ```
 
-- Pick where a new session runs (default: the agent's first available backend):
+- Pick where and with what a new session runs (default: the agent's own engine profile, on the
+  device the dispatch rule picks):
 
   ```
   {{AGRCTL_PATH}} send --agent reviewer --device build-box "run the slow suite"
   {{AGRCTL_PATH}} send --agent reviewer --device nowhere "…"
-  Error: --device "nowhere" is not one of agent reviewer's devices (one of: this desktop, build-box)
+  Error: --device "nowhere" is not a device agent reviewer can be dispatched to (one of: this desktop, build-box)
+  {{AGRCTL_PATH}} send --agent reviewer --engine codex-main "second opinion on the diff"
   ```
 
-  `--device` takes a device name or fingerprint (`local` is this desktop) and picks the agent's
-  first backend there; `--backend` names one of the agent's backends exactly. A device or
-  backend the agent does not have is a usage error (exit `2`); an offline device, or one with no
-  path for the project, fails with the reason (exit `1`).
+  `--device` takes a device name or fingerprint (`local` is this desktop); a name shared by more
+  than one device is a usage error (exit `2`) that lists the devices and their full fingerprints —
+  use a fingerprint. `--engine` runs this one session with another engine profile (name or id from
+  `list engines`). A device the agent cannot be dispatched to, or an unknown engine profile, is a
+  usage error (exit `2`); a device the rule rejects — offline, the runtime missing or too old, no
+  path for the project — fails with its reason (exit `1`).
 
 - Change a setting for this session (from the next turn on):
 
@@ -306,14 +312,17 @@ from inside an Agentre session.
 
 `list sessions` shows this desktop's sessions (including the ones it runs on remote devices),
 most recently active first; the first column is the full session id. `--device local` means this
-desktop; `--limit` defaults to 50. `--mine` is refused on the desktop (exit `2`). `-o json` prints
-`[{id, title, agent, device, status, lastActivityAt}]`.
+desktop; a name shared by more than one device is a usage error (exit `2`) that lists the devices
+and their full fingerprints — use a fingerprint. `--limit` defaults to 50. `--mine` is refused on
+the desktop (exit `2`). `-o json` prints `[{id, title, agent, device, status, lastActivityAt}]`.
 
 `get session` prints one JSON object: `id`, `title`, `agent`, `project`, `device`, `backend`,
 `model`, `status`, `initiator` (who started the session) with `initiatorKind` (`desktop`,
 `console`, `cli`, ...), `createdAt`, `lastActivityAt`, `usage {input, output}`, `pending` (how many items
 await an answer) and `lastText` (the last turn's final text, shortened). A field that cannot be
-determined is omitted, not guessed. On the desktop `initiator` is `desktop` (it does not record
+determined is omitted, not guessed. On the desktop, a session that has not run yet shows the device its
+first turn would run on; when that cannot be decided, `device` is `not decided yet` and `deviceError` says
+why. No `--device` value selects such a session in `list sessions`. On the desktop `initiator` is `desktop` (it does not record
 which agrctl started a session). Against the account it is `this agrctl (<device>)` for
 your own sessions, another device's name, or `console`; when the initiator cannot be named `initiator` is
 left out, and `initiatorKind` too unless its kind is known.
@@ -391,7 +400,9 @@ itself. A provider created or changed a moment ago may not have reached the devi
 Account only: against the desktop or a session these fail with `device management needs an
 account login — run 'agrctl login'` (exit `1`). `list devices` shows name, kind, online state (a
 `cli` device shows when it was last used), version and a `*` on the device this `agrctl` is
-logged in as. `get device` also lists the backends bound to it. `update`, `delete` and `upgrade`
+logged in as. `get device` also prints what the device last reported — `reportedAt`, its
+`runtimes` (path, version, native login and `nativeLoginMethod`), `endpoints` (whether it holds
+the Hermes / OpenClaw credential of each engine profile) and `projectPaths`. `update`, `delete` and `upgrade`
 change the account, so a program using the user's login is refused like any other write;
 `delete device` on the current device is the same as `logout`; only an `agentred` device can be
 upgraded. Pairing a new `agentred` is done on that machine with `agentred login`.
@@ -420,7 +431,7 @@ credential instead. `memory` and a project's local `--path` are not available on
 ## `acp` (run as an ACP agent)
 
 `agrctl acp` is not a control command: it makes `agrctl` itself an **ACP v1 agent on stdio**
-so an Agentre `acp` backend can drive it. Each ACP `session/new` creates one Agentre
+so an Agentre engine profile of type `acp` can drive it. Each ACP `session/new` creates one Agentre
 session; each `session/prompt` is dispatched to the `--agent` target through the same
 control channel the other commands use, and the turn's text / thinking / tool events stream
 back as ACP `session/update` notifications. Image blocks in prompts are forwarded; audio /
@@ -434,7 +445,7 @@ and lets the in-flight prompt return `cancelled`.
 Exit code `2` covers usage errors (missing target agent, unknown flag, unreadable
 connection config). The process keeps serving until the ACP client disconnects.
 
-Configure it in Agentre with backend type `acp`, `acpCommand = {{AGRCTL_PATH}}` and
+Configure it in Agentre as an engine profile of type `acp`, `acpCommand = {{AGRCTL_PATH}}` and
 `acpArgs = ["acp", "--agent", "<name>"]`. On a remote `agentred` box the spawned `agrctl`
-must still be able to reach the desktop's control channel. Do not point such a backend at an
-agent that itself uses the same backend — the dispatches recurse.
+must still be able to reach the desktop's control channel. Do not point such an engine profile
+at an agent that itself uses the same engine profile — the dispatches recurse.

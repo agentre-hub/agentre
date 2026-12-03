@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/openclawgateway"
 )
@@ -39,11 +39,12 @@ func startupServe(conn *websocket.Conn, reply func(runtimeRequestFrame) map[stri
 	}
 }
 
-func startupBackend() *agent_backend_entity.AgentBackend {
-	return &agent_backend_entity.AgentBackend{
-		ID:                  7,
-		Type:                string(agent_backend_entity.TypeOpenClaw),
-		OpenClawSessionMode: agent_backend_entity.OpenClawSessionPerAgentRESession,
+func startupBackend() *engine_profile_entity.Backend {
+	return &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:                string(engine_profile_entity.TypeOpenClaw),
+			OpenClawSessionMode: engine_profile_entity.OpenClawSessionPerAgentRESession,
+		},
 	}
 }
 
@@ -63,7 +64,7 @@ func TestRun_ApprovalListErrorDoesNotAbortTurn(t *testing.T) {
 			case "agent":
 				return map[string]any{
 					"type": "res", "id": req.ID, "ok": true,
-					"payload": map[string]any{"runId": "run-1", "status": "accepted", "sessionKey": "agent:main:agentre:7:1"},
+					"payload": map[string]any{"runId": "run-1", "status": "accepted", "sessionKey": runtimeAdoptedSessionKey(1)},
 				}
 			default:
 				return map[string]any{"type": "res", "id": req.ID, "ok": true, "payload": map[string]any{}}
@@ -73,13 +74,13 @@ func TestRun_ApprovalListErrorDoesNotAbortTurn(t *testing.T) {
 
 	rt := New(runtimeResolver(t, gatewayURL))
 	events, result, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		SessionID: 1, Backend: startupBackend(), UserText: "hello",
+		SessionID: 1, ConversationID: runtimeConversationID(1), Backend: startupBackend(), EngineProfileID: 7, UserText: "hello",
 	})
 
 	require.NoError(t, err)
 	require.NotNil(t, result)
 	require.NotNil(t, events)
-	assert.Equal(t, "agentre:7:1", result.ProviderSessionID)
+	assert.Equal(t, runtimeSessionKey(1), result.ProviderSessionID)
 }
 
 // 用户在握手/开轮 RPC 还没回来时点停止:runtime 必须回 ErrAborted,让 chat_svc 走
@@ -99,7 +100,7 @@ func TestRun_CancelDuringStartupReturnsErrAborted(t *testing.T) {
 	}()
 
 	_, _, err := rt.Run(ctx, agentruntime.RunRequest{
-		SessionID: 2, Backend: startupBackend(), UserText: "hello",
+		SessionID: 2, ConversationID: runtimeConversationID(2), Backend: startupBackend(), EngineProfileID: 7, UserText: "hello",
 	})
 
 	assert.True(t, errors.Is(err, agentruntime.ErrAborted), "want ErrAborted, got %v", err)
@@ -169,7 +170,7 @@ func TestReconcileApprovals_KeepsPendingUnlessGatewayConfirmsGone(t *testing.T) 
 				ctx:        context.Background(),
 				client:     client,
 				sessionID:  1,
-				sessionKey: "agent:main:agentre:7:1",
+				sessionKey: runtimeAdoptedSessionKey(1),
 				out:        make(chan agentruntime.Event, 8),
 				approvals:  map[string]*approvalState{},
 			}

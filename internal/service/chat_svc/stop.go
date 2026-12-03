@@ -8,8 +8,8 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -70,7 +70,7 @@ func (s *chatSvc) Stop(ctx context.Context, req *StopRequest) (*StopResponse, er
 		if abortErr != nil && !errors.Is(abortErr, agentruntime.ErrNoActiveTurn) {
 			logger.Ctx(ctx).Warn("chat_svc.Stop: local Pi abort failed",
 				zap.Int64("sessionId", req.SessionID),
-				zap.String("backendType", string(agent_backend_entity.TypePiAgent)),
+				zap.String("backendType", string(engine_profile_entity.TypePiAgent)),
 				zap.Error(abortErr))
 		}
 	}
@@ -80,7 +80,7 @@ func (s *chatSvc) Stop(ctx context.Context, req *StopRequest) (*StopResponse, er
 	// through the global runtime after its active control has been removed.
 	if !gracefulAbort {
 		if sess, err := chat_repo.Session().Find(ctx, req.SessionID); err == nil && sess != nil {
-			if _, be, _, berr := s.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID); berr == nil && be != nil {
+			if _, be, _, berr := s.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID); berr == nil && be != nil {
 				// 中断没下发下去不致命(前面已 cancel turnCtx 兜底),布尔判据这里
 				// 无人可报;失败的留底由 requestRuntimeAbort 自己记。
 				_, _ = s.requestRuntimeAbort(ctx, be, req.SessionID, 0)
@@ -180,7 +180,7 @@ func (s *chatSvc) reconcileSessionToIdle(ctx context.Context, sess *chat_entity.
 // 自己收尾,subagent 活动轮则由 Stop 接管翻 idle(决策 3)。turnToken 固定传 0(中断
 // 当前活跃的带外轮,等价旧行为)。
 func (s *chatSvc) abortOutOfBandTurn(ctx context.Context, sess *chat_entity.Session) (agentruntime.AbortOutcome, bool) {
-	_, be, _, err := s.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
+	_, be, _, err := s.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	if err != nil || be == nil {
 		logger.Ctx(ctx).Warn("chat_svc.Stop: cannot resolve backend to interrupt out-of-band turn",
 			zap.Int64("sessionId", sess.ID), zap.Error(err))
@@ -210,7 +210,7 @@ func (s *chatSvc) abortOutOfBandTurn(ctx context.Context, sess *chat_entity.Sess
 // **会阻塞**:claudecode 的 Abort 写完 control_request 后要等 CLI 的 control_response,
 // 而那条回执要常驻 readLoop 前进才派发得了。调用方若同时还担着「让帧流继续被消费」的
 // 责任(failAutonomousTurnPersist 的抽干),必须以非阻塞方式调用,否则两者互相等着。
-func (s *chatSvc) requestRuntimeAbort(ctx context.Context, be *agent_backend_entity.AgentBackend, sessionID int64, turnToken uint64) (agentruntime.AbortOutcome, bool) {
+func (s *chatSvc) requestRuntimeAbort(ctx context.Context, be *engine_profile_entity.Backend, sessionID int64, turnToken uint64) (agentruntime.AbortOutcome, bool) {
 	backendType := ""
 	if be != nil {
 		backendType = be.Type
@@ -245,7 +245,7 @@ func (s *chatSvc) requestRuntimeAbort(ctx context.Context, be *agent_backend_ent
 //  3. 定位 CLI task_id:**先问 runtime**(BackgroundTaskResolver,活着的子进程报过的
 //     task_started 绑定),拿不到才退回 overlay 里那一个;
 //  4. 两边都定位不到 → ChatStopBgTaskUnknown。这里**不能**返回 Stopped:true —— overlay
-//     没写(帧丢了 / 老会话:sess-3797 有 20 个 tool_use 完全没有 overlay)不等于任务已停,
+//     没写(帧丢了:sess-3797 有 20 个 tool_use 完全没有 overlay)不等于任务已停,
 //     谎报成功会让子任务照跑而按钮变灰;
 //  5. 下发 stop_task;子进程已 evict(ErrNoActiveTurn)→ 任务随之消失,幂等成功;
 //  6. 成功后主动把块 flip 成 "canceled" —— 前端 reload 立即显示「已停止」;CLI 停任务后
@@ -271,7 +271,7 @@ func (s *chatSvc) StopBackgroundTask(ctx context.Context, req *StopBackgroundTas
 		return &StopBackgroundTaskResponse{Stopped: true}, nil
 	}
 
-	_, be, _, berr := s.resolveAgentBackend(ctx, sess, sess.AgentID, sess.ProjectID)
+	_, be, _, berr := s.resolveBackend(ctx, sess, sess.AgentID, sess.ProjectID)
 	if berr != nil {
 		return nil, berr
 	}

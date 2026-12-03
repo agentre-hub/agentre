@@ -62,10 +62,17 @@ func (p *adapterTestPipe) WriteFrame(b []byte) error {
 func (p *adapterTestPipe) Close() error          { p.once.Do(func() { close(p.done) }); return nil }
 func (p *adapterTestPipe) Done() <-chan struct{} { return p.done }
 
+// frameBarrierMethodID 是只在这个替身里注册的空方法,见 awaitFramesHandled。
+const frameBarrierMethodID uint32 = 0xffff_ff00
+
 func newStubDaemonClient() *stubDaemonClient {
 	a, b := adapterTestPipePair()
 	serverRegistry := protorpc.NewRegistry()
-	clientConn := protorpc.NewConn(a, protorpc.NewRegistry())
+	clientRegistry := protorpc.NewRegistry()
+	protorpc.RegisterMethod(clientRegistry, frameBarrierMethodID, newEmpty, func(context.Context, *agentrewire.Empty) (*agentrewire.Empty, error) {
+		return newEmpty(), nil
+	})
+	clientConn := protorpc.NewConn(a, clientRegistry)
 	s := &stubDaemonClient{conn: clientConn, closed: make(chan struct{}), handlers: map[string]func(context.Context, json.RawMessage) (any, error){}}
 	protorpc.RegisterMethod(serverRegistry, uint32(agentrewire.RpcMethod_RPC_METHOD_TERMINAL_OPEN), func() *agentrewire.TerminalOpenRequest { return &agentrewire.TerminalOpenRequest{} }, func(ctx context.Context, request *agentrewire.TerminalOpenRequest) (*agentrewire.TerminalOpenResponse, error) {
 		result := protocol.TerminalOpenResult{}
@@ -88,6 +95,15 @@ func newStubDaemonClient() *stubDaemonClient {
 	go clientConn.Serve(ctx)
 	go serverConn.Serve(ctx)
 	return s
+}
+
+func newEmpty() *agentrewire.Empty { return &agentrewire.Empty{} }
+
+// awaitFramesHandled 等客户端处理完此前写进连接的每一帧:它的读循环按序、同步地派发通知,
+// 读到这次请求时,之前的通知都已经交给订阅者处理完了。
+func (s *stubDaemonClient) awaitFramesHandled() error {
+	_, err := protorpc.CallMethod(context.Background(), s.server, frameBarrierMethodID, newEmpty(), newEmpty)
+	return err
 }
 
 func (s *stubDaemonClient) Conn() *protorpc.Conn { return s.conn }
@@ -153,6 +169,7 @@ func (s *stubDaemonClient) dispatch(method string, payload any) error {
 	return err
 }
 
+// push 推一帧,并等客户端处理完它才返回。
 func (s *stubDaemonClient) push(t *testing.T, method string, payload any) {
 	t.Helper()
 	var notification *agentrewire.RpcNotification
@@ -165,11 +182,13 @@ func (s *stubDaemonClient) push(t *testing.T, method string, payload any) {
 		t.Fatalf("unsupported notification payload %T for %s", payload, method)
 	}
 	err := s.server.Notify(notification)
+	if err == nil {
+		err = s.awaitFramesHandled()
+	}
 	if errors.Is(err, protorpc.ErrConnClosed) {
 		return
 	}
 	require.NoError(t, err)
-	time.Sleep(50 * time.Microsecond)
 }
 
 func TestClientAdapter_GivenWrappedConnectionCloseFailureWhenAbortedThenReportsFailure(t *testing.T) {

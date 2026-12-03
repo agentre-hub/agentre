@@ -201,7 +201,7 @@ function BrandLogo({ brand, className }: LogoProps & { brand: Brand }) {
   );
 }
 
-export function AgentBackendLogo({
+export function BackendLogo({
   backendType,
   className,
 }: LogoProps & { backendType: string }) {

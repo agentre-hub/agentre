@@ -16,10 +16,11 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/projectsync"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
+	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -101,7 +102,7 @@ func (s *Publisher) ListPeerSessions(ctx context.Context, params wire.SessionLis
 		Keyword:         params.Keyword,
 		ConversationIDs: params.ConversationIDs,
 	}
-	// limit<=0 是协议里「不分页」那一档(老客户端不带 limit):照旧整份交出去。
+	// limit<=0 是协议里「不分页」那一档(显式空值):整份交出去。
 	pageSize := limit
 	if pageSize <= 0 {
 		pageSize = math.MaxInt
@@ -125,6 +126,7 @@ func (s *Publisher) ListPeerSessions(ctx context.Context, params wire.SessionLis
 		Total:    total,
 		// 桌面端就是 chat_sessions.provider_key / model_key 的落库方,如实声明。
 	}
+	self := dispatch_svc.SelfOnce() // 整份清单只读一次钥匙串
 	for _, session := range sessions {
 		agent := agentByID[session.AgentID]
 		if agent == nil {
@@ -133,7 +135,7 @@ func (s *Publisher) ListPeerSessions(ctx context.Context, params wire.SessionLis
 				zap.Int64("sessionId", sessionID(session)), zap.Int64("agentId", session.AgentID))
 			continue
 		}
-		summary, err := peerSessionSummary(ctx, session, agent, fingerprint, projectSyncIDs)
+		summary, err := peerSessionSummary(ctx, session, agent, fingerprint, projectSyncIDs, self)
 		if err != nil {
 			// 一行缺元数据只影响这一行（R5 仍然成立：跳过它，绝不补一个编出来的
 			// 摘要）。整份清单不能跟着完蛋——它是 web 控制台进入这台机器的唯一入口，
@@ -234,7 +236,7 @@ func (s *Publisher) AttachPeerSession(ctx context.Context, params wire.SessionAt
 
 func peerSessionSummary(
 	ctx context.Context, session *chat_entity.Session, agent *agent_entity.Agent,
-	fingerprint devicefp.Initiator, projectSyncIDs map[int64]string,
+	fingerprint devicefp.Initiator, projectSyncIDs map[int64]string, self func() devicefp.Carrier,
 ) (wire.SessionSummary, error) {
 	if session == nil || agent == nil || strings.TrimSpace(session.Title) == "" || strings.TrimSpace(agent.Name) == "" || agent.SyncID == "" {
 		return wire.SessionSummary{}, fmt.Errorf("%w: session %d", ErrPeerSessionMetadata, sessionID(session))
@@ -253,11 +255,11 @@ func peerSessionSummary(
 	if err != nil {
 		return wire.SessionSummary{}, err
 	}
-	// 只有远端执行(RanOnDaemon)的会话才报执行端指纹;本机执行的留空,
-	// 不让一个残留的指纹单独说话。
+	// 只有钉在别的设备上的会话才报执行端指纹;本机执行的、还没钉住(从没跑过,例如刚从别的
+	// 设备导入)的都留空。
 	var carrier devicefp.Carrier
-	if session.RanOnDaemon() {
-		carrier = session.ExecDeviceFingerprint
+	if place := dispatch_svc.ReadRecordedPlace(session, self); place.Pinned() {
+		carrier, _ = place.Device()
 	}
 	return wire.SessionSummary{
 		ConversationID:    session.ConversationID,
@@ -287,22 +289,14 @@ func peerSessionSummary(
 	}, nil
 }
 
+// peerSessionBackendType 会话的运行时类型：钉住的引擎配置的，还没钉住时成员此刻生效的那份的
+// （sessionengine.ForSession）。都没有时为空串。
 func peerSessionBackendType(ctx context.Context, session *chat_entity.Session, agent *agent_entity.Agent) (string, error) {
-	backendID := agent.AgentBackendID
-	if session.ExecAgentBackendID != 0 {
-		backendID = session.ExecAgentBackendID
+	profile, err := sessionengine.ForSession(ctx, session, agent)
+	if err != nil || profile == nil {
+		return "", err
 	}
-	if backendID == 0 {
-		return "", nil
-	}
-	backend, err := agent_backend_repo.AgentBackend().Find(ctx, backendID)
-	if err != nil {
-		return "", operationFailedWithCause(ctx, err)
-	}
-	if backend == nil {
-		return "", nil
-	}
-	return backend.Type, nil
+	return profile.Type, nil
 }
 
 func peerSessionLifecycle(session *chat_entity.Session) (lifecycle string, waiting bool, err error) {

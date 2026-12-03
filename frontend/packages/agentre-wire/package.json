@@ -1,6 +1,6 @@
 {
   "name": "@agentre-hub/agentre-wire",
-  "version": "0.9.0",
+  "version": "0.1.0",
   "description": "Agentre wire 协议的 TS 侧：从协议 module github.com/agentre-hub/agentre/pkg/wire 的 schema 生成的编解码与黄金样本",
   "license": "MIT",
   "type": "module",
@@ -18,6 +18,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "proto:generate": "cd ../../../pkg/wire && buf generate",
+    "proto:baseline": "cd ../../../pkg/wire && buf build -o proto/baseline.binpb",
     "proto:check": "cd ../../../pkg/wire && buf lint && buf breaking --against proto/baseline.binpb && buf generate && git diff --exit-code -- . ../../frontend/packages/agentre-wire/src/gen",
     "test": "vitest run"
   },

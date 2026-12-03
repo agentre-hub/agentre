@@ -3,7 +3,6 @@ package chat_svc
 import (
 	"context"
 	"math"
-	"slices"
 	"strings"
 
 	cagoblocks "github.com/cago-frame/agents/agent/blocks"
@@ -12,10 +11,12 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
+	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // CtlListFilter 是 agrctl list sessions 的收窄条件;零值 = 不收窄。
@@ -41,9 +42,6 @@ const (
 	ctlLastTextRunes = 500
 )
 
-// ctlLocalDeviceRefs 是 --device 里指本机桌面的写法。
-var ctlLocalDeviceRefs = []string{ctlLocalDevice, "local"}
-
 func (s *chatSvc) ListCtlConversations(ctx context.Context, f CtlListFilter) ([]*CtlConversation, error) {
 	limit := f.Limit
 	if limit <= 0 {
@@ -58,7 +56,17 @@ func (s *chatSvc) ListCtlConversations(ctx context.Context, f CtlListFilter) ([]
 		filter.ProjectID = &f.ProjectID
 	}
 	agentNames := map[int64]string{}
-	deviceNames := map[int64]string{}
+	var labels ctlDeviceLabels
+	self := dispatch_svc.SelfOnce() // 整份列表只读一次钥匙串与配对表，不为任何一行派发
+	// --device 在本机与全部已配对设备上解析（不只看当前页有会话的设备）：同名多台时整条
+	// 命令失败，哪怕其中只有一台、或一台都没有会话。
+	var onDevice func(devicefp.Carrier) bool
+	if strings.TrimSpace(f.Device) != "" {
+		var err error
+		if onDevice, err = labels.onDevice(ctx, f.Device, self); err != nil {
+			return nil, err
+		}
+	}
 	var out []*CtlConversation
 	for offset := 0; len(out) < limit; offset += ctlListPage {
 		page, err := chat_repo.Session().ListIndexPaged(ctx, filter, offset, ctlListPage)
@@ -77,29 +85,30 @@ func (s *chatSvc) ListCtlConversations(ctx context.Context, f CtlListFilter) ([]
 			if f.Status != "" && c.Status != f.Status {
 				continue
 			}
-			if sess.RanOnDaemon() {
-				name, ok := deviceNames[sess.ExecDeviceID]
-				if !ok {
-					name = ctlDeviceName(ctx, sess.ExecDeviceID)
-					deviceNames[sess.ExecDeviceID] = name
+			place := dispatch_svc.ReadRecordedPlace(sess, self)
+			c.Pinned, c.Device = place.Pinned(), CtlDeviceUndecided
+			device, decided := place.Device()
+			if decided {
+				if c.Device, err = labels.of(ctx, device); err != nil {
+					return nil, err
 				}
-				c.Device = name
 			}
-			if !ctlDeviceMatches(f.Device, c.Device, string(sess.ExecDeviceFingerprint)) {
+			// 还没定的会话不在任何一台设备上
+			if onDevice != nil && (!decided || !onDevice(device)) {
 				continue
 			}
-			name, ok := agentNames[sess.AgentID]
+			agentName, ok := agentNames[sess.AgentID]
 			if !ok {
 				a, err := agent_repo.Agent().Find(ctx, sess.AgentID)
 				if err != nil {
 					return nil, operationFailedWithCause(ctx, err, zap.Int64("agentId", sess.AgentID))
 				}
 				if a != nil {
-					name = a.Name
+					agentName = a.Name
 				}
-				agentNames[sess.AgentID] = name
+				agentNames[sess.AgentID] = agentName
 			}
-			c.AgentName = name
+			c.AgentName = agentName
 			out = append(out, c)
 			if len(out) == limit {
 				return out, nil
@@ -112,23 +121,13 @@ func (s *chatSvc) ListCtlConversations(ctx context.Context, f CtlListFilter) ([]
 	return out, nil
 }
 
-// ctlDeviceMatches 判断一条会话(设备名 device,空 = 本机;指纹 fp)是否落在 --device want 上。
-func ctlDeviceMatches(want, device, fp string) bool {
-	want = strings.TrimSpace(want)
-	switch {
-	case want == "":
-		return true
-	case device == "":
-		return slices.Contains(ctlLocalDeviceRefs, want)
-	default:
-		return want == device || (fp != "" && want == fp)
-	}
-}
-
 // CtlConversationDetail 是 agrctl get session 的详情:会话行之外再带后端、模型、累计用量与
 // 最后一轮最终文本摘要。拿不到的项为零值,由调用方省略。
 type CtlConversationDetail struct {
 	CtlConversation
+	// DeviceErr 说明为什么答不出在哪台设备（例如没有设备能跑它），这时 Device 是
+	// CtlDeviceUndecided；其余详情照常给出。
+	DeviceErr                 error
 	Backend                   string
 	ProviderKey, ModelKey     string
 	InputTokens, OutputTokens int
@@ -148,23 +147,24 @@ func (s *chatSvc) DetailCtlConversation(ctx context.Context, sessionID int64) (*
 		return nil, err
 	}
 	d := &CtlConversationDetail{CtlConversation: *c, ProviderKey: sess.ProviderKey, ModelKey: sess.ModelKey}
-	backendID := sess.ExecAgentBackendID
-	if backendID <= 0 {
-		a, err := agent_repo.Agent().Find(ctx, sess.AgentID)
-		if err != nil {
-			return nil, operationFailedWithCause(ctx, err, zap.Int64("agentId", sess.AgentID))
-		}
-		if a != nil {
-			backendID = a.AgentBackendID
-		}
+	a, err := agent_repo.Agent().Find(ctx, sess.AgentID)
+	if err != nil {
+		return nil, operationFailedWithCause(ctx, err, zap.Int64("agentId", sess.AgentID))
 	}
-	if backendID > 0 {
-		be, err := agent_backend_repo.AgentBackend().Find(ctx, backendID)
-		if err != nil {
-			return nil, operationFailedWithCause(ctx, err, zap.Int64("agentBackendId", backendID))
-		}
-		if be != nil {
-			d.Backend = be.Name
+	// 会话钉住的引擎配置（还没钉住时成员此刻生效的那份）的名字。
+	profile, err := sessionengine.ForSession(ctx, sess, a)
+	if err != nil {
+		return nil, err
+	}
+	if profile != nil {
+		d.Backend = profile.Name
+	}
+	if d.Device == CtlDeviceUndecided {
+		// 详情只有一条会话：还没定的现算它下一轮会去哪台，与会话文件、Git 状态同一个答案。
+		if place, err := sessionPlace(ctx, sess); err != nil {
+			d.DeviceErr = err
+		} else if d.Device, err = new(ctlDeviceLabels).of(ctx, place.Device); err != nil {
+			return nil, err
 		}
 	}
 	metas, err := transcript_repo.Message().ListMeta(ctx, sess.ID)

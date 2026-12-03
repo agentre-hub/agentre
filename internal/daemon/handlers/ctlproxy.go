@@ -47,11 +47,6 @@ const (
 	// serverResourcesPath 是 server 执行者的设备 Bearer 接口。send 不经 server:控制台拥有的
 	// 会话由这台 agentred 自己以账号对端身份执行(ctlproxy_console.go)。
 	serverResourcesPath = "/v1/ctl/resources"
-	// serverDevicesPath 是账号设备列表(与桌面端 server_svc.ListDevices、directCredential-
-	// Reconciler.fetchDevices 同一个接口),同样接受这台 agentred 自己的设备 Bearer。
-	// planConsoleWrite 用它把 --device 给的名字解析成指纹,判断是不是本机
-	// (ctlproxy_localtoken.go 的 selfDeviceMatches)。
-	serverDevicesPath = "/v1/devices"
 	// ctlApprovalPendingHeader 是挂起等审批前那个 102 里的头,与桌面端
 	// ctl_svc.ApprovalPendingHeader、agrctl 的 approvalPendingHeader 同值。
 	ctlApprovalPendingHeader = "Agentre-Ctl-Approval"
@@ -75,7 +70,7 @@ const (
 // ErrCtlServerUnavailable。
 type CtlServerPort interface {
 	Post(ctx context.Context, pathAndQuery string, body []byte) (status int, respBody []byte, err error)
-	// Get 用同一份设备 Bearer 凭据发只读请求(目前只有 serverDevicesPath 用得到)。
+	// Get 用同一份设备 Bearer 凭据发只读请求(账号对端读 server 的派发计划与设备列表)。
 	Get(ctx context.Context, pathAndQuery string) (status int, respBody []byte, err error)
 }
 
@@ -90,21 +85,12 @@ type CtlProxyDeps struct {
 	// Cards 是父转录里子代理卡的写入口:承载一次已绑定 send 的连接断开时,经它给卡收尾
 	// (settleDroppedSend)。nil = 不收尾。
 	Cards *SubagentCardInjector
-	// Self 是这台 agentred 的设备指纹:后端的 device_fingerprint 与它相同 = 绑在本机。
+	// Self 是这台 agentred 的设备指纹:账号对端据它把发往本机的通道留在进程内。
 	Self devicefp.Carrier
 	// Relay 是控制台拥有的会话里 agrctl 会话命令的账号对端接线(见 CtlRelay)。
 	Relay CtlRelay
 	// Account 为一次请求造账号对端;nil = 用 Server + Relay 造 ctlaccount.Client(生产)。
 	Account func() (CtlAccount, error)
-	// OpenClawTokens 是本机的设备本地凭据(BackendCredentialHandlers,按后端 syncId 存
-	// OpenClaw token);nil = 不在本地读写 token。
-	OpenClawTokens CtlOpenClawTokens
-}
-
-// CtlOpenClawTokens 是设备本地凭据里 OpenClaw token 的读写,由 *BackendCredentialHandlers 实现。
-type CtlOpenClawTokens interface {
-	Status(ctx context.Context, request *agentrewire.BackendCredentialStatusRequest) (*agentrewire.BackendCredentialStatusResponse, error)
-	SetOpenClawToken(ctx context.Context, request *agentrewire.OpenClawTokenSetRequest) (*agentrewire.OpenClawTokenSetResponse, error)
 }
 
 type ctlProxy struct{ deps CtlProxyDeps }
@@ -255,7 +241,7 @@ type ctlSendBody struct {
 	Effort         string             `json:"effort,omitempty"`
 	PermissionMode string             `json:"permissionMode,omitempty"`
 	Device         string             `json:"device,omitempty"`
-	Backend        string             `json:"backend,omitempty"`
+	Engine         string             `json:"engine,omitempty"`
 }
 
 func (r ctlSendBody) continuing() bool { return strings.TrimSpace(r.ConversationID) != "" }
@@ -335,22 +321,20 @@ func (p *ctlProxy) serveConsoleResources(w http.ResponseWriter, r *http.Request,
 	}
 	write := req.GetWrite()
 	if write == nil {
-		p.relayConsoleRead(w, r.Context(), owner, &req, body)
+		p.relayConsoleRead(w, r.Context(), owner, body)
 		return
 	}
 	if owner.turn == nil {
 		writeCtlErr(w, http.StatusConflict, "cannot ask for approval in this session: no turn is running")
 		return
 	}
-	p.approveConsoleWrite(w, r, owner, p.planConsoleWrite(r.Context(), write, body))
+	p.approveConsoleWrite(w, r, owner, write, body)
 }
 
-// approveConsoleWrite:预览(server 算变更清单,本地 token 只标 secret)→ 本会话审批卡 →
-// 批准后提交 server,再写本地 token。
-func (p *ctlProxy) approveConsoleWrite(w http.ResponseWriter, r *http.Request, owner ctlSession, plan consoleWritePlan) {
+// approveConsoleWrite:预览(server 算变更清单)→ 本会话审批卡 → 批准后提交 server。
+func (p *ctlProxy) approveConsoleWrite(w http.ResponseWriter, r *http.Request, owner ctlSession, write *agentrewire.CtlWriteRequest, body []byte) {
 	ctx := r.Context()
-	write := plan.req
-	preview, ok := p.previewConsoleWrite(w, ctx, owner, plan)
+	preview, ok := p.previewConsoleWrite(w, ctx, owner, body)
 	if !ok {
 		return
 	}
@@ -392,36 +376,17 @@ func (p *ctlProxy) approveConsoleWrite(w http.ResponseWriter, r *http.Request, o
 	default:
 		// 人已经批准了:之后 agrctl 断开也把写入做完、把结果落到卡上(ctx 脱离请求的取消)。
 		ctx := context.WithoutCancel(ctx)
-		var raw []byte
-		if plan.serverBody != nil {
-			status, body, err := p.postServer(ctx, serverResourcesPath, plan.serverBody)
-			switch {
-			case err != nil:
-				owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+err.Error())
-				p.writeServerErr(w, ctx, owner, err)
-				return
-			case status != http.StatusOK:
-				owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+ctlErrMessage(body))
-				log.Warn("handlers.ctlProxy.approveConsoleWrite: server refused the write", zap.Int("status", status))
-				writeCtlRaw(w, status, body)
-				return
-			}
-			raw = body
-		}
-		if plan.local != nil {
-			if err := p.saveLocalToken(ctx, plan.local, raw); err != nil {
-				msg := "could not save the openclaw gateway secret on this agentred"
-				if raw != nil {
-					// 其它字段已经交 server 写好了:如实说是部分成功。
-					msg = "the other changes were saved, but " + msg
-				}
-				owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+msg)
-				writeCtlErr(w, http.StatusInternalServerError, msg)
-				return
-			}
-		}
-		if raw == nil {
-			raw, _ = protojson.Marshal(&agentrewire.CtlResponse{Result: &agentrewire.CtlResponse_Write{Write: preview}})
+		status, raw, err := p.postServer(ctx, serverResourcesPath, body)
+		switch {
+		case err != nil:
+			owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+err.Error())
+			p.writeServerErr(w, ctx, owner, err)
+			return
+		case status != http.StatusOK:
+			owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+ctlErrMessage(raw))
+			log.Warn("handlers.ctlProxy.approveConsoleWrite: server refused the write", zap.Int("status", status))
+			writeCtlRaw(w, status, raw)
+			return
 		}
 		owner.turn.resolveApproval(ctx, requestID, "approved", ctlResultText(raw, preview))
 		log.Info("handlers.ctlProxy.approveConsoleWrite: written")
@@ -429,31 +394,24 @@ func (p *ctlProxy) approveConsoleWrite(w http.ResponseWriter, r *http.Request, o
 	}
 }
 
-// previewConsoleWrite 取审批卡要展示的变更清单:要交 server 的部分由 server 预览算,本地
-// 写入的 token 只补一行 secret。失败时已经写好应答,返回 false。
-func (p *ctlProxy) previewConsoleWrite(w http.ResponseWriter, ctx context.Context, owner ctlSession, plan consoleWritePlan) (*agentrewire.CtlWriteResponse, bool) {
-	var preview *agentrewire.CtlWriteResponse
-	if plan.serverBody != nil {
-		status, raw, err := p.postServer(ctx, serverResourcesPath+"?preview=1", plan.serverBody)
-		if err != nil {
-			p.writeServerErr(w, ctx, owner, err)
-			return nil, false
-		}
-		if status != http.StatusOK {
-			writeCtlRaw(w, status, raw)
-			return nil, false
-		}
-		var resp agentrewire.CtlResponse
-		if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(raw, &resp); err != nil || resp.GetWrite() == nil {
-			writeCtlErr(w, http.StatusBadGateway, "the Agentre server answered the preview with an unreadable change list")
-			return nil, false
-		}
-		preview = resp.GetWrite()
+// previewConsoleWrite 取审批卡要展示的变更清单,由 server 预览算。失败时已经写好应答,
+// 返回 false。
+func (p *ctlProxy) previewConsoleWrite(w http.ResponseWriter, ctx context.Context, owner ctlSession, body []byte) (*agentrewire.CtlWriteResponse, bool) {
+	status, raw, err := p.postServer(ctx, serverResourcesPath+"?preview=1", body)
+	if err != nil {
+		p.writeServerErr(w, ctx, owner, err)
+		return nil, false
 	}
-	if plan.local != nil {
-		preview = plan.local.markChanged(preview)
+	if status != http.StatusOK {
+		writeCtlRaw(w, status, raw)
+		return nil, false
 	}
-	return preview, true
+	var resp agentrewire.CtlResponse
+	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(raw, &resp); err != nil || resp.GetWrite() == nil {
+		writeCtlErr(w, http.StatusBadGateway, "the Agentre server answered the preview with an unreadable change list")
+		return nil, false
+	}
+	return resp.GetWrite(), true
 }
 
 // awaitAnswer 等作答到调用方断开或这一轮收口为止,不设时限。没等到时撤下卡,再收一次:作答可能
@@ -477,16 +435,12 @@ func (p *ctlProxy) awaitAnswer(ctx context.Context, ch <-chan bool, requestID st
 	}
 }
 
-// relayConsoleRead 把读交给 server;读后端时,绑在本机的 openclaw 后端的 token 状态由
-// 本机的设备本地凭据补上(server 看不到它,只会报 unknown)。
-func (p *ctlProxy) relayConsoleRead(w http.ResponseWriter, ctx context.Context, owner ctlSession, req *agentrewire.CtlRequest, body []byte) {
+// relayConsoleRead 把读原样交给 server。
+func (p *ctlProxy) relayConsoleRead(w http.ResponseWriter, ctx context.Context, owner ctlSession, body []byte) {
 	status, raw, err := p.postServer(ctx, serverResourcesPath, body)
 	if err != nil {
 		p.writeServerErr(w, ctx, owner, err)
 		return
-	}
-	if status == http.StatusOK && (req.GetList().GetKind() == agentrewire.CtlKind_CTL_KIND_BACKEND || req.GetGet().GetKind() == agentrewire.CtlKind_CTL_KIND_BACKEND) {
-		raw = p.overlayLocalTokenState(ctx, raw)
 	}
 	writeCtlRaw(w, status, raw)
 }
@@ -496,13 +450,6 @@ func (p *ctlProxy) postServer(ctx context.Context, path string, body []byte) (in
 		return 0, nil, ErrCtlServerUnavailable
 	}
 	return p.deps.Server.Post(ctx, path, body)
-}
-
-func (p *ctlProxy) getServer(ctx context.Context, path string) (int, []byte, error) {
-	if p.deps.Server == nil {
-		return 0, nil, ErrCtlServerUnavailable
-	}
-	return p.deps.Server.Get(ctx, path)
 }
 
 func (p *ctlProxy) writeServerErr(w http.ResponseWriter, ctx context.Context, owner ctlSession, err error) {

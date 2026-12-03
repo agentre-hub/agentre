@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 // fakeTokenRouter 记账式假网关：只记录签发 / 改道 / 撤销三类调用，供断言「签一次、
@@ -36,7 +36,7 @@ type issuedToken struct {
 	providerKey string
 	modelKey    string
 	ttl         time.Duration
-	backend     *agent_backend_entity.AgentBackend
+	backend     *engine_profile_entity.Backend
 }
 
 type routedTarget struct {
@@ -46,7 +46,7 @@ type routedTarget struct {
 }
 
 func (f *fakeTokenRouter) IssueTokenFor(
-	_ context.Context, b *agent_backend_entity.AgentBackend, providerKey, modelKey string, ttl time.Duration,
+	_ context.Context, b *engine_profile_entity.Backend, providerKey, modelKey string, ttl time.Duration,
 ) (string, error) {
 	f.mu.Lock()
 	f.issued = append(f.issued, issuedToken{providerKey: providerKey, modelKey: modelKey, ttl: ttl, backend: b})
@@ -95,7 +95,11 @@ func newTestCache(r SessionTokenRouter) *SessionTokenCache {
 func TestSessionTokenCache_IssuesOncePerSessionAndReusesAcrossTurns(t *testing.T) {
 	r := &fakeTokenRouter{nextTok: "sess-token", previous: "pk"}
 	c := newTestCache(r)
-	be := &agent_backend_entity.AgentBackend{ID: 3}
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID: 3,
+		},
+	}
 
 	first, err := c.EnsureToken(context.Background(), 42, be, "pk", "")
 	require.NoError(t, err)

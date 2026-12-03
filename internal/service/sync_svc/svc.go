@@ -25,6 +25,7 @@ import (
 	localsync "github.com/agentre-hub/agentre/internal/pkg/syncwire"
 	"github.com/agentre-hub/agentre/internal/repository/server_state_repo"
 	"github.com/agentre-hub/agentre/internal/repository/sync_account_repo"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -136,12 +137,24 @@ type service struct {
 	// 重连跳过重连窗口（DropAccountChannel）。
 	channelCancel    context.CancelFunc
 	channelRedialNow bool
+	// connectListeners 是账号级实时通道每次拨号成功时要通知的旁听者
+	// (AccountChannelObserver)。
+	connectListeners []func(ctx context.Context)
+	// presenceListeners 是账号的设备清单变了（上线、配对或移除）时要通知的旁听者 (DevicePresenceObserver)。
+	presenceListeners []func()
 	// doneCh 在轮询循环（连同它带起来的实时通道）真的退出之后关闭。Stop 等它：
 	// 一个「已经返回、后台却还在写」的 Stop 是句空话，测试也就无从在停机之后
 	// 如实读状态。
 	doneCh chan struct{}
 	// syncing 串行化上行/下行：轮询与「编辑当场上行」可能同时发生。
 	syncing sync.Mutex
+	// lookupOff 是 lookUpMoved 没翻完时的退让，由 syncing 保护。
+	lookupOff backoff
+	// 本机路径上报的整段（读路径 → 发送 → 保存指纹）必须串行：30 秒轮询与
+	// ReportLocalPathsNow 会重叠，晚到的旧快照不能覆盖较新的那份。用 channel 而不是
+	// sync.Mutex，等待才尊重 ctx；它不碰 syncing / mu，网络请求期间不持有任何锁。
+	localPathOnce sync.Once
+	localPathGate chan struct{}
 }
 
 // New 构造引擎。transport 为 nil = 单机模式：入队照旧（未登录时连队都不入），
@@ -282,21 +295,19 @@ func (s *service) Start(ctx context.Context) {
 				return
 			case <-ticker.C:
 				if syncOff.due() {
-					if err := s.SyncOnce(ctx); err != nil {
-						syncOff.fail()
+					err := s.syncOnce(ctx, true)
+					syncOff.settle(err, false)
+					if err != nil {
 						logger.Ctx(ctx).Debug("sync_svc.Start: poll failed, backing off",
 							zap.Int("failStreak", syncOff.streak), zap.Error(err))
-					} else {
-						syncOff.succeed()
 					}
 				}
 				if reportOff.due() {
-					if err := s.reportLocalPathsOnce(ctx); err != nil {
-						reportOff.fail()
-						logger.Ctx(ctx).Debug("sync_svc.Start: local path report failed, backing off",
+					err := s.reportLocalPathsOnce(ctx)
+					reportOff.settle(err, true)
+					if err != nil {
+						logger.Ctx(ctx).Debug("sync_svc.Start: local path report failed",
 							zap.Int("failStreak", reportOff.streak), zap.Error(err))
-					} else {
-						reportOff.succeed()
 					}
 				}
 			}
@@ -346,6 +357,21 @@ func (b *backoff) fail() {
 
 func (b *backoff) succeed() { b.streak, b.pending = 0, 0 }
 
+// settle 按这一次的结果退让或复位。ignoreMismatch 给本机路径上报用：暂停期间它一个请求
+// 也不发，而同步恢复后它应该在下一个周期就跟上，不该再等最长 30 分钟的退让。
+func (b *backoff) settle(err error, ignoreMismatch bool) {
+	if err == nil || ignoreMismatch && isVersionMismatch(err) {
+		b.succeed()
+		return
+	}
+	b.fail()
+}
+
+func isVersionMismatch(err error) bool {
+	var mismatch *syncwire.VersionMismatchError
+	return errors.As(err, &mismatch)
+}
+
 // Stop 停掉轮询与实时通道，并**等它们真的退出**才返回。
 func (s *service) Stop() {
 	s.mu.Lock()
@@ -363,6 +389,13 @@ func (s *service) Stop() {
 // SyncOnce 跑一次完整来回。上行在前：本端刚做的改动先出去，再拉别人的回来，
 // 少一个轮询周期的往返。
 func (s *service) SyncOnce(ctx context.Context) error {
+	return s.syncOnce(ctx, true)
+}
+
+// syncOnce 的 recheckVersion 只在轮询与用户「立即重试」时为 true：版本不一致而暂停时，
+// 先问一次 healthz。本地编辑与账号通道的信号传 false，暂停时直接返回，否则每改一次、每来
+// 一条信号都是一次请求。没落地的带密钥的行（settleKeyed）按同一条规矩重试。
+func (s *service) syncOnce(ctx context.Context, recheckVersion bool) error {
 	started := time.Now()
 	s.syncing.Lock()
 	defer s.syncing.Unlock()
@@ -371,10 +404,25 @@ func (s *service) SyncOnce(ctx context.Context) error {
 	if !ok || s.getTransport() == nil {
 		return nil
 	}
+	if err := s.recoverSyncVersion(ctx, recheckVersion); err != nil {
+		s.setLastErr(err)
+		return err
+	}
 	// 先认身份再干活：本机存着的游标与版本号是**某一套 server 的版本序列**里的
 	// 坐标，换了 server（或换了账号）就必须先把它们摘掉，否则下面每一步都在拿
 	// 上一段历史的坐标跟新 server 对话（identity.go）。
-	if err := s.ensureServerIdentity(ctx, serverIdentity{ServerURL: serverURL, AccountID: accountID}); err != nil {
+	//
+	// 上一次重建没做完就先做完它，做完时本机已经在当前身份上，直接记下身份。
+	identity := serverIdentity{ServerURL: serverURL, AccountID: accountID}
+	resumed, err := s.resumeRebase(ctx, accountID, devicefp.LastWriter(fingerprint))
+	if err == nil {
+		if resumed {
+			err = s.saveServerIdentity(ctx, identity)
+		} else {
+			err = s.ensureServerIdentity(ctx, identity)
+		}
+	}
+	if err != nil {
 		s.setLastErr(err)
 		return err
 	}
@@ -391,18 +439,15 @@ func (s *service) SyncOnce(ctx context.Context) error {
 		s.setLastErr(err)
 		return err
 	}
-	// 同样排在 flush 之前，且只在这个账号第一次跑到这里时真的做事（存量修复，
-	// requeue_backends.go）：升级后带着真实 config 的这一次入队要跟上这一轮上行，
-	// 而不是要求用户再等一轮或者手动碰一下每个后端。
-	if err := s.requeueBackendConfigs(ctx, accountID); err != nil {
-		s.setLastErr(err)
-		return err
-	}
 	if err := s.flush(ctx, accountID, devicefp.LastWriter(fingerprint)); err != nil {
 		s.setLastErr(err)
 		return err
 	}
-	if err := s.pull(ctx, accountID); err != nil {
+	caughtUp, err := s.pull(ctx, accountID)
+	if err == nil && caughtUp {
+		err = s.settleKeyed(ctx, accountID, devicefp.LastWriter(fingerprint), recheckVersion)
+	}
+	if err != nil {
 		// server 不认识本端的游标：它的历史被重建过（或换了一套自建服务端）。这不是
 		// 一次可重试的失败——同一个游标下一轮还是死的——而是要求本端重建整份历史，
 		// 并把 server 不认识的本地行重新上行（rebase.go）。重推排在 rebase 之后而不是
@@ -424,6 +469,31 @@ func (s *service) SyncOnce(ctx context.Context) error {
 	logger.Ctx(ctx).Debug("sync_svc.SyncOnce: completed",
 		zap.Int64("accountId", accountID), zap.Int64("deviceId", deviceID),
 		zap.Duration("duration", time.Since(started)))
+	return nil
+}
+
+// recoverSyncVersion 是**唯一**的恢复驱动点：只有既有的同步重试节奏（轮询 / 立即
+// 重试）会在这里问 healthz；其余触发在暂停时直接返回当前状态。
+func (s *service) recoverSyncVersion(ctx context.Context, recheck bool) error {
+	gate, ok := s.getTransport().(SyncVersionGate)
+	if !ok {
+		return nil
+	}
+	mismatch := gate.SyncVersionMismatch()
+	if mismatch == nil {
+		return nil
+	}
+	if !recheck {
+		return &syncwire.VersionMismatchError{VersionMismatch: *mismatch}
+	}
+	latest, err := gate.CheckSyncVersion(ctx)
+	if err != nil {
+		// healthz 够不着 / 非 200 / 错误信封：网络故障，保留暂停与上一次已知版本。
+		return err
+	}
+	if latest != nil {
+		return &syncwire.VersionMismatchError{VersionMismatch: *latest}
+	}
 	return nil
 }
 

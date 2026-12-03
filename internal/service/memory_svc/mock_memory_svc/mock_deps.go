@@ -17,41 +17,41 @@ import (
 	gomock "go.uber.org/mock/gomock"
 )
 
-// MockTargetSource is a mock of TargetSource interface.
-type MockTargetSource struct {
+// MockEngineSource is a mock of EngineSource interface.
+type MockEngineSource struct {
 	ctrl     *gomock.Controller
-	recorder *MockTargetSourceMockRecorder
+	recorder *MockEngineSourceMockRecorder
 	isgomock struct{}
 }
 
-// MockTargetSourceMockRecorder is the mock recorder for MockTargetSource.
-type MockTargetSourceMockRecorder struct {
-	mock *MockTargetSource
+// MockEngineSourceMockRecorder is the mock recorder for MockEngineSource.
+type MockEngineSourceMockRecorder struct {
+	mock *MockEngineSource
 }
 
-// NewMockTargetSource creates a new mock instance.
-func NewMockTargetSource(ctrl *gomock.Controller) *MockTargetSource {
-	mock := &MockTargetSource{ctrl: ctrl}
-	mock.recorder = &MockTargetSourceMockRecorder{mock}
+// NewMockEngineSource creates a new mock instance.
+func NewMockEngineSource(ctrl *gomock.Controller) *MockEngineSource {
+	mock := &MockEngineSource{ctrl: ctrl}
+	mock.recorder = &MockEngineSourceMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockTargetSource) EXPECT() *MockTargetSourceMockRecorder {
+func (m *MockEngineSource) EXPECT() *MockEngineSourceMockRecorder {
 	return m.recorder
 }
 
-// ExecTargets mocks base method.
-func (m *MockTargetSource) ExecTargets(ctx context.Context, agentID int64) ([]memory_svc.ExecTarget, error) {
+// EffectiveEngine mocks base method.
+func (m *MockEngineSource) EffectiveEngine(ctx context.Context, agentID int64) (*memory_svc.EffectiveEngine, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ExecTargets", ctx, agentID)
-	ret0, _ := ret[0].([]memory_svc.ExecTarget)
+	ret := m.ctrl.Call(m, "EffectiveEngine", ctx, agentID)
+	ret0, _ := ret[0].(*memory_svc.EffectiveEngine)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// ExecTargets indicates an expected call of ExecTargets.
-func (mr *MockTargetSourceMockRecorder) ExecTargets(ctx, agentID any) *gomock.Call {
+// EffectiveEngine indicates an expected call of EffectiveEngine.
+func (mr *MockEngineSourceMockRecorder) EffectiveEngine(ctx, agentID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ExecTargets", reflect.TypeOf((*MockTargetSource)(nil).ExecTargets), ctx, agentID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EffectiveEngine", reflect.TypeOf((*MockEngineSource)(nil).EffectiveEngine), ctx, agentID)
 }

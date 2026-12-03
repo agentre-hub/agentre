@@ -3,6 +3,7 @@ package ctl_svc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -12,12 +13,10 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
-
-// localDeviceName 是本机桌面在 agrctl 输出里的设备名。
-const localDeviceName = "this desktop"
 
 // listStatuses 是 --status 接受的值(与会话运行态同值)。
 var listStatuses = []chat_svc.CtlConversationStatus{
@@ -66,13 +65,6 @@ type sessionListItem struct {
 	LastActivityAt string `json:"lastActivityAt,omitempty"`
 }
 
-func deviceOrLocal(d string) string {
-	if d == "" {
-		return localDeviceName
-	}
-	return d
-}
-
 func (h *ctlHandler) serveConversations(w http.ResponseWriter, r *http.Request) {
 	if !h.queryReady(w, r) {
 		return
@@ -102,13 +94,18 @@ func (h *ctlHandler) serveConversations(w http.ResponseWriter, r *http.Request) 
 	}
 	list, err := h.conversations.ListCtlConversations(r.Context(), filter)
 	if err != nil {
+		var usage *ctlaccount.UsageError
+		if errors.As(err, &usage) {
+			writeErr(w, http.StatusUnprocessableEntity, usage.Msg)
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
 	out := make([]sessionListItem, 0, len(list))
 	for _, c := range list {
 		out = append(out, sessionListItem{
-			ID: c.ConversationID, Title: c.Title, Agent: c.AgentName, Device: deviceOrLocal(c.Device),
+			ID: c.ConversationID, Title: c.Title, Agent: c.AgentName, Device: c.Device,
 			Status: string(c.Status), LastActivityAt: rfc3339Ms(c.LastMessageAt),
 		})
 	}
@@ -128,11 +125,13 @@ type usageDTO struct {
 
 // sessionDetail 是 get session 的响应;拿不到的字段省略,不编造。
 type sessionDetail struct {
-	ID             string    `json:"id"`
-	Title          string    `json:"title"`
-	Agent          string    `json:"agent"`
-	Project        string    `json:"project,omitempty"`
-	Device         string    `json:"device"`
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Agent   string `json:"agent"`
+	Project string `json:"project,omitempty"`
+	Device  string `json:"device"`
+	// DeviceError 是答不出在哪台设备的原因(例如没有设备能跑这条会话)。
+	DeviceError    string    `json:"deviceError,omitempty"`
 	Backend        string    `json:"backend,omitempty"`
 	Model          string    `json:"model,omitempty"`
 	Status         string    `json:"status"`
@@ -175,11 +174,14 @@ func (h *ctlHandler) serveConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := sessionDetail{
-		ID: d.ConversationID, Title: d.Title, Agent: d.AgentName, Device: deviceOrLocal(d.Device),
+		ID: d.ConversationID, Title: d.Title, Agent: d.AgentName, Device: d.Device,
 		Backend: d.Backend, Model: h.modelID(r.Context(), d.ProviderKey, d.ModelKey), Status: string(d.Status),
 		CreatedAt: rfc3339Ms(d.CreatedAt), LastActivityAt: rfc3339Ms(d.LastMessageAt),
 		Initiator: "desktop", InitiatorKind: "desktop",
 		Pending: len(pending.ToolPermissions) + len(pending.AskUserQuestions) + len(pending.Approvals), LastText: d.LastText,
+	}
+	if d.DeviceErr != nil {
+		out.DeviceError = d.DeviceErr.Error()
 	}
 	if d.InputTokens > 0 || d.OutputTokens > 0 {
 		out.Usage = &usageDTO{Input: d.InputTokens, Output: d.OutputTokens}

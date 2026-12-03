@@ -8,6 +8,8 @@
 // 看得见，否则用户无从确认配对生效了。所以名单来自设备清单，而不是从会话里反推。
 import * as React from "react";
 
+import { deviceLabels, type DeviceLabelParts } from "@agentre-hub/agentre-ui";
+
 import { RemoteDeviceList } from "../../../../wailsjs/go/app/App";
 
 /** 本机在 exec_device_id 上的编号。与 chat_entity.Session 的约定同源。 */
@@ -18,10 +20,19 @@ export type MachineRosterEntry = {
   deviceId: number;
   name: string;
   online: boolean;
+  kind?: "desktop" | "agentred";
+  fingerprint?: string;
+  /** 整份名单算出的标签；同名设备才带类型与指纹。 */
+  label?: DeviceLabelParts;
 };
 
 /** 设备清单里本名单用得上的那几列（`remote_device_svc.DeviceView` 结构上满足它）。 */
-type PairedDevice = { id: number; name: string; online: boolean };
+type PairedDevice = {
+  id: number;
+  name: string;
+  online: boolean;
+  daemonFingerprint?: string;
+};
 
 /**
  * 本机 + 配对的 daemon，按索引里要摆的顺序：本机最前，其余在线优先、同段内按名字。
@@ -34,16 +45,42 @@ export function buildMachineRoster(
   localName: string,
 ): MachineRosterEntry[] {
   const paired = [...(devices ?? [])]
-    .map((d) => ({ deviceId: d.id, name: d.name, online: d.online }))
+    .map((d) => ({
+      deviceId: d.id,
+      name: d.name,
+      online: d.online,
+      kind: "agentred" as const,
+      fingerprint: d.daemonFingerprint,
+    }))
     .sort(
       (a, b) =>
         Number(b.online) - Number(a.online) || a.name.localeCompare(b.name),
     );
 
   return [
-    { deviceId: LOCAL_DEVICE_ID, name: localName, online: true },
+    {
+      deviceId: LOCAL_DEVICE_ID,
+      name: localName,
+      online: true,
+      kind: "desktop",
+    },
     ...paired,
   ];
+}
+
+/**
+ * 用整份名单给每台机器算出名字/后缀。没有指纹的本机与配对行也参加比较，
+ * 但绝不编造一个指纹来充当身份。
+ */
+export function withMachineRosterLabels(
+  roster: readonly MachineRosterEntry[],
+): MachineRosterEntry[] {
+  const labels = deviceLabels(roster, (machine) => ({
+    fingerprint: machine.fingerprint,
+    name: machine.name,
+    kind: machine.kind,
+  }));
+  return roster.map((machine) => ({ ...machine, label: labels(machine) }));
 }
 
 /**
@@ -87,8 +124,9 @@ export function useMachineRoster(
     };
   }, [enabled]);
 
-  return React.useMemo(
+  const roster = React.useMemo(
     () => buildMachineRoster(devices, localName),
     [devices, localName],
   );
+  return React.useMemo(() => withMachineRosterLabels(roster), [roster]);
 }

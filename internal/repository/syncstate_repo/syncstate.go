@@ -1,5 +1,5 @@
 // Package syncstate_repo provides account-sync metadata access for identity
-// tables and the per-device CLI overlay projection.
+// tables.
 //
 // 为什么是一个包而不是分散方法：六列（sync_id / sync_account_id / sync_version /
 // sync_updated_at / sync_origin_fingerprint / sync_deleted_at）由 syncmeta_entity.SyncMeta 匿名
@@ -53,9 +53,8 @@ type SyncStateRepo interface {
 	// ClaimForAccount 把本机**不属于 accountID**的存活行归入它，返回被收进来的那些
 	// 行供上行入队。两类行都收：
 	//
-	//   - 尚未属于任何账号的行（R12a）。没有同步标识的历史行（迁移前就存在、此后
-	//     一次都没被 Create/Update 触达过）在这里就地补一个——标识本该在行创建时
-	//     生成，它们只是早于本轮。
+	//   - 尚未属于任何账号的行（R12a）。还没有同步标识的行在这里就地补一个 ——
+	//     标识本该在行创建时生成，这一路只兜住没有的那几行。
 	//   - 属于**别的**账号的行（规格 2026-09-04 决策 1）。这一类的同步版本号一并
 	//     清零：那是上一个账号那套序列里的坐标，在这个账号里既不可比、也不能当基
 	//     版本用（拿它上行是撒谎，见决策 2），清零后按 R4a 当新建。
@@ -97,7 +96,7 @@ type SyncStateRepo interface {
 	// 这一行，没有什么要删的，凭空推一条墓碑只会占掉那个标识）；sync_deleted_at
 	// 仍为 0（非 0 = 那条墓碑已经送达过，见 applyPushResult 与 saveInboundMeta）。
 	//
-	// 硬删的那几类（成员关系 / 执行目标 / issue 标签）返回空集：行已经不在了，
+	// 硬删的那几类（成员关系 / issue 标签）返回空集：行已经不在了，
 	// 「软删但没上行」这个状态在它们身上根本不存在，删除靠父行的级联入队送达。
 	ListUnsyncedTombstones(ctx context.Context, kind string, accountID int64) ([]ClaimedRow, error)
 }
@@ -144,18 +143,12 @@ func tableOf(kind string) (string, error) {
 		return "departments", nil
 	case syncwire.KindAgent:
 		return "agents", nil
-	case syncwire.KindAgentBackend:
-		return "agent_backends", nil
-	case syncwire.KindAgentExecTarget:
-		return "agent_exec_targets", nil
 	case syncwire.KindProjectAgent:
 		return "project_agents", nil
 	case syncwire.KindProjectLocation:
 		return "project_locations", nil
 	case syncwire.KindLLMProvider:
 		return "llm_providers", nil
-	case syncwire.KindAgentBackendCLI:
-		return "agent_backend_cli_overlays", nil
 	case syncwire.KindLabel:
 		return "labels", nil
 	case syncwire.KindIssue:
@@ -164,6 +157,12 @@ func tableOf(kind string) (string, error) {
 		return "issue_labels", nil
 	case syncwire.KindMemory:
 		return "memories", nil
+	case syncwire.KindEngineProfile:
+		return "engine_profiles", nil
+	case syncwire.KindDevicePref:
+		return "device_prefs", nil
+	case syncwire.KindDeviceCLIPath:
+		return "device_cli_paths", nil
 	}
 	return "", fmt.Errorf("%w: %s", ErrUnknownKind, kind)
 }
@@ -249,11 +248,11 @@ func (r *syncStateRepo) SaveMeta(ctx context.Context, kind, syncID string, meta 
 		}).Error
 }
 
-// hasStatusColumn 报告某张账号级表有没有 status 软删列。成员关系、执行目标、任务
+// hasStatusColumn 报告某张账号级表有没有 status 软删列。成员关系、任务
 // ↔ 标签关联与记忆（归档走 state 列，彻底删除就是删行）是硬删，没有这一列——认领时的「存活」判据因此按表分两种。
 func hasStatusColumn(kind string) bool {
 	switch kind {
-	case syncwire.KindProjectAgent, syncwire.KindAgentExecTarget, syncwire.KindIssueLabel, syncwire.KindMemory:
+	case syncwire.KindProjectAgent, syncwire.KindIssueLabel, syncwire.KindMemory:
 		return false
 	default:
 		return true
@@ -307,7 +306,7 @@ func (r *syncStateRepo) ClaimForAccount(ctx context.Context, kind string, accoun
 	//
 	// 已经有同步标识的行按「未归属」/「属于别的账号」分两组，各自收进一条
 	// `WHERE id IN (...)` 集合 UPDATE——认领一轮可能有成百上千行，逐行一条
-	// UPDATE 是这条路径的读写放大来源。没有同步标识的历史行现铸的标识各不相同，
+	// UPDATE 是这条路径的读写放大来源。没有同步标识的行现铸的标识各不相同，
 	// 凑不进一条集合 UPDATE，只能保留逐行处理。
 	out := make([]ClaimedRow, len(rows))
 	var unowned, fromOtherAccount []int64

@@ -99,7 +99,7 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
     useSettingsDialogStore.setState({ open: false, page: "appearance" });
     useChatTabsStore.setState({ tabs: [], activeTabId: null });
     useChatAgentsStore.getState().__reset();
-    vi.spyOn(useChatAgentsStore.getState(), "reload").mockResolvedValue();
+    vi.spyOn(useChatAgentsStore.getState(), "load").mockResolvedValue();
   });
 
   it("1B: with no backend configured, the checklist marks the backend step current and the rest waiting", () => {
@@ -116,13 +116,11 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
       within(backend).getByRole("button", { name: "Configure" }),
     ).toBeInTheDocument();
 
-    const provider = screen.getByTestId("setup-step-provider");
-    expect(provider).toHaveAttribute("data-status", "waiting");
-    expect(
-      within(provider).getByRole("button", { name: "Waiting" }),
-    ).toBeDisabled();
+    expect(screen.queryByTestId("setup-step-provider")).not.toBeInTheDocument();
 
     const start = screen.getByTestId("setup-step-start");
+    // 前面只有一步，文案不能还说「前两步」。
+    expect(start).toHaveTextContent("Available once the step above is done");
     expect(start).toHaveAttribute("data-status", "waiting");
     expect(
       within(start).getByRole("button", { name: "Waiting" }),
@@ -131,36 +129,6 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
     // 引导态没有任何标签页，不讲标签快捷键
     expect(screen.queryByText(/Close Tab/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Switch Tab/)).not.toBeInTheDocument();
-  });
-
-  it("1B: with a backend but no provider, the backend step is done and the provider step becomes the only primary action", () => {
-    seedAgents([
-      {
-        id: 1,
-        name: "CEO",
-        chattable: false,
-        blockReason: "backend-requires-provider",
-      },
-    ]);
-    renderHost();
-
-    const backend = screen.getByTestId("setup-step-backend");
-    expect(backend).toHaveAttribute("data-status", "done");
-    expect(
-      within(backend).getByRole("button", { name: "View" }),
-    ).toBeInTheDocument();
-
-    const provider = screen.getByTestId("setup-step-provider");
-    expect(provider).toHaveAttribute("data-status", "current");
-    expect(
-      within(provider).getByRole("button", { name: "Configure" }),
-    ).toBeInTheDocument();
-
-    const start = screen.getByTestId("setup-step-start");
-    expect(start).toHaveAttribute("data-status", "waiting");
-    expect(
-      within(start).getByRole("button", { name: "Waiting" }),
-    ).toBeDisabled();
   });
 
   it("setup state does not render the tab shortcut list", () => {
@@ -289,7 +257,7 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
     );
   });
 
-  it("1B: the backend step action opens the settings dialog on the agent-backend page", () => {
+  it("1B: the backend step action opens the settings dialog on the engine-profile page", () => {
     seedAgents([
       { id: 1, name: "CEO", chattable: false, blockReason: "no-backend" },
     ]);
@@ -305,39 +273,13 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
 
     expect(useSettingsDialogStore.getState()).toMatchObject({
       open: true,
-      page: "agent-backend",
-    });
-    expect(screen.getByTestId("location")).toHaveTextContent("/chat");
-  });
-
-  it("1B: the provider step action opens the settings dialog on the llm-providers page", () => {
-    seedAgents([
-      {
-        id: 1,
-        name: "CEO",
-        chattable: false,
-        blockReason: "backend-requires-provider",
-      },
-    ]);
-    renderHost();
-
-    act(() => {
-      fireEvent.click(
-        within(screen.getByTestId("setup-step-provider")).getByRole("button", {
-          name: "Configure",
-        }),
-      );
-    });
-
-    expect(useSettingsDialogStore.getState()).toMatchObject({
-      open: true,
-      page: "llm-providers",
+      page: "engine-profile",
     });
     expect(screen.getByTestId("location")).toHaveTextContent("/chat");
   });
 
   // 全部就绪 = 存在 chattable 的 agent。按 spec §7 这一档交给 1C 占位, 1B 清单
-  // 自行退场 —— 因此第三行「发出第一轮对话」在 1B 里永远停在等待前置。
+  // 自行退场 —— 因此第二行「发出第一轮对话」在 1B 里永远停在等待前置。
   it("1B hands off to the ready placeholder once a chattable Agent exists", () => {
     seedAgents([{ id: 1, name: "CEO", chattable: true }]);
     renderHost();
@@ -362,7 +304,7 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
       screen.queryByText(/steps? to your first conversation/),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByText("1 Agent(s) without a backend"),
+      screen.getByText("1 Agent(s) without an engine profile"),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "Go to org chart setup →" }),
@@ -406,25 +348,22 @@ describe("ChatPanelHost empty chat state — setup checklist (task 5)", () => {
     expect(locationState()).toEqual({ orgFilter: "needs-setup" });
   });
 
-  it("1C: counts only Agents blocked by a missing backend", () => {
+  it("1C: counts every Agent that has no engine profile yet", () => {
     seedAgents([
       { id: 1, name: "CEO", chattable: false, blockReason: "no-backend" },
       {
         id: 2,
         name: "Remote",
         chattable: false,
-        blockReason: "gateway-not-running",
+        blockReason: "no-backend",
       },
       { id: 3, name: "Eng", chattable: true },
     ]);
     renderHost();
 
     expect(
-      screen.getByText("1 Agent(s) without a backend"),
+      screen.getByText("2 Agent(s) without an engine profile"),
     ).toBeInTheDocument();
-    expect(
-      screen.queryByText("2 Agent(s) without a backend"),
-    ).not.toBeInTheDocument();
   });
 
   it("1C: no unconfigured row when every Agent can chat", () => {

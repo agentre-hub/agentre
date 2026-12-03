@@ -38,15 +38,34 @@ func (s *service) EnsureFromAccount(ctx context.Context) (selfName string, ok bo
 // （server_svc.Device.IsThisDevice）的展示名。翻译只在这一处，App.ServerListDevices
 // 与 EnsureFromAccount 共用。
 func (s *service) AdoptListedDevices(ctx context.Context, devices []server_svc.Device) (selfName string, ok bool, err error) {
-	adopting := make([]AccountDevice, 0, len(devices))
+	adopting := toAccountDevices(devices)
 	for _, d := range devices {
-		adopting = append(adopting, AccountDevice{Fingerprint: d.Fingerprint, Name: d.Name, Kind: d.Kind})
 		if d.IsThisDevice {
 			selfName, ok = d.Name, true
 		}
 	}
+	// 这是一次成功的账号设备清单读取：记下来，会话才知道一台只靠账号存在的机器是不是
+	// 已经不在账号里了（见 session_device.go）。拉取失败时走不到这里，上一份清单留着。
+	s.recordAccountDevices(adopting)
 	if _, aerr := s.AdoptAccountDevices(ctx, adopting); aerr != nil {
 		return selfName, ok, aerr
 	}
 	return selfName, ok, nil
+}
+
+// RecordAccountDevices 只记下一份刚成功读到的账号设备清单，不收编、不碰配对表。
+// 新会话派发方案每次都自己读一次清单（dispatch_svc 的设备来源），读到就交给这里，随后
+// 列出的配对行（LeftAccount）与会话视图的「已移除」就按这份清单判定，不必等设备面板
+// 那条 AdoptListedDevices 刷新。读失败的调用方不调它，上一份清单原样留着。
+func (s *service) RecordAccountDevices(devices []server_svc.Device) {
+	s.recordAccountDevices(toAccountDevices(devices))
+}
+
+// toAccountDevices 把 server 的设备清单翻成收编与判据用的 AccountDevice，只此一处。
+func toAccountDevices(devices []server_svc.Device) []AccountDevice {
+	out := make([]AccountDevice, 0, len(devices))
+	for _, d := range devices {
+		out = append(out, AccountDevice{Fingerprint: d.Fingerprint, Name: d.Name, Kind: d.Kind})
+	}
+	return out
 }

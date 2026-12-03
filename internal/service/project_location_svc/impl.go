@@ -11,6 +11,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
+	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -76,11 +77,11 @@ func (s *projectLocationImpl) Upsert(ctx context.Context, projectID int64, devic
 	if deviceID != "" {
 		id, ok := parseDeviceID(deviceID)
 		if !ok {
-			return nil, i18n.NewError(ctx, code.AgentBackendInvalidDevice)
+			return nil, i18n.NewError(ctx, code.EngineProfileInvalidDevice)
 		}
 		got, err := remote_device_svc.Default().Get(ctx, id)
 		if err != nil || got == nil {
-			return nil, i18n.NewError(ctx, code.AgentBackendInvalidDevice)
+			return nil, i18n.NewError(ctx, code.EngineProfileInvalidDevice)
 		}
 		dv = got
 		fingerprint = dv.DaemonFingerprint
@@ -128,10 +129,21 @@ func (s *projectLocationImpl) RemoveByProjectAndDevice(ctx context.Context, proj
 		}
 		return err
 	}
+	// 默认设备只能是有路径的设备:repo.Delete 在同一事务里清掉指向这台设备的默认设置
+	// (同步下行删路径也走它)。这里只负责让用户这一删引起的项目变更随同步上行,
+	// 所以必须在 Delete 之前读项目 —— 之后默认设备已经是空。
+	project, err := project_repo.Project().Find(ctx, projectID)
+	if err != nil {
+		return err
+	}
 	if err := project_location_repo.ProjectLocation().Delete(ctx, row.ID); err != nil {
 		return err
 	}
 	sync_svc.NotifyDelete(ctx, syncwire.KindProjectLocation, row.ID, row.SyncMeta)
+	if project != nil && row.DeviceFingerprint != "" && project.DefaultDeviceFingerprint == row.DeviceFingerprint {
+		sync_svc.NotifyUpdate(ctx, syncwire.KindProject, project.ID, project.SyncMeta)
+		sync_svc.NotifyConfigChanged(syncwire.KindProject)
+	}
 	return nil
 }
 

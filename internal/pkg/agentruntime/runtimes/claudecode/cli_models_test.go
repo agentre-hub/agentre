@@ -9,7 +9,7 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/pkg/claudecode"
 )
@@ -20,14 +20,26 @@ func TestQueryCLIModels(t *testing.T) {
 		r.queryModels = func(context.Context, *claudecode.Client) (claudecode.ModelCatalog, error) {
 			return claudecode.ModelCatalog{Models: []claudecode.Model{{Value: "sonnet", DisplayName: "Sonnet"}}}, nil
 		}
-		got, err := r.QueryCLIModels(context.Background(), agentruntime.CLIModelQueryRequest{Backend: &agent_backend_entity.AgentBackend{Type: "claudecode"}})
+		got, err := r.QueryCLIModels(context.Background(), agentruntime.CLIModelQueryRequest{Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		}})
 		So(err, ShouldBeNil)
 		So(got.Models, ShouldHaveLength, 1)
 		So(got.EffectiveValue, ShouldBeEmpty)
 		So(got.EffectiveModelID, ShouldBeEmpty)
 	})
 	Convey("Given a backend with a fixed model and custom environment, When querying CLI defaults, Then a fresh unbound client uses the same path/env but no model override", t, func() {
-		backend := &agent_backend_entity.AgentBackend{Type: "claudecode", CLIPath: "/fake/claude", DefaultModel: "fixed-model", LLMProviderKey: "ignored-provider", EnvJSON: `{"ANTHROPIC_MODEL":"sonnet","CUSTOM":"value"}`}
+		backend := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:           "claudecode",
+				DefaultModel:   "fixed-model",
+				LLMProviderKey: "ignored-provider",
+				EnvJSON:        `{"ANTHROPIC_MODEL":"sonnet","CUSTOM":"value"}`,
+			},
+			CLIPath: "/fake/claude",
+		}
 		r := New()
 		r.queryModels = func(ctx context.Context, c *claudecode.Client) (claudecode.ModelCatalog, error) {
 			require.Empty(t, c.Model())
@@ -53,7 +65,11 @@ func TestQueryCLIModels(t *testing.T) {
 		r.queryModels = func(context.Context, *claudecode.Client) (claudecode.ModelCatalog, error) {
 			return claudecode.ModelCatalog{}, errors.New("unsupported get_settings")
 		}
-		_, err := r.QueryCLIModels(context.Background(), agentruntime.CLIModelQueryRequest{Backend: &agent_backend_entity.AgentBackend{Type: "claudecode"}})
+		_, err := r.QueryCLIModels(context.Background(), agentruntime.CLIModelQueryRequest{Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		}})
 		So(err, ShouldNotBeNil)
 		So(err.Error(), ShouldContainSubstring, "unsupported get_settings")
 	})
@@ -65,7 +81,11 @@ func TestQueryCLIModels(t *testing.T) {
 			bounded = ok && time.Until(deadline) <= agentruntime.CLIModelQueryTimeout
 			return claudecode.ModelCatalog{}, nil
 		}
-		_, err := r.QueryCLIModels(context.Background(), agentruntime.CLIModelQueryRequest{Backend: &agent_backend_entity.AgentBackend{Type: "claudecode"}})
+		_, err := r.QueryCLIModels(context.Background(), agentruntime.CLIModelQueryRequest{Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		}})
 		So(err, ShouldBeNil)
 		So(bounded, ShouldBeTrue)
 	})

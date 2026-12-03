@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 
-import type { agent_backend_svc } from "../../../../../wailsjs/go/models";
+import type { engine_profile_svc } from "../../../../../wailsjs/go/models";
 import { OrgChartPage } from "../../org-chart-page";
 import { OrgIndex, type OrgIndexProps } from "../org-index";
 import type { OrgAgent, OrgDepartment } from "../types";
@@ -34,11 +34,14 @@ function dept(p: Partial<OrgDepartment> & { id: number }): OrgDepartment {
   } as OrgDepartment;
 }
 
-// agentBackendId 是**夹具自己的**便捷参数：OrgAgent 上后端与技能授权的唯一出口是
-// execTargets（R15/R15e），单档场景由它派生出那一条。
+// engineId 是**夹具自己的**便捷参数：LoadOrg 给每名成员带上按继承链解析出的生效引擎
+// 配置（effectiveEngine）；不给就是「解析不到任何一份」。
+const profileName: Record<number, string> = { 5: "Claude Code", 6: "Codex" };
+
 function agent(
-  p: Partial<OrgAgent> & { id: number; agentBackendId?: number },
+  p: Partial<OrgAgent> & { id: number; engineId?: number | null },
 ): OrgAgent {
+  const engineId = p.engineId === undefined ? 5 : p.engineId;
   return {
     id: p.id,
     name: p.name ?? `a${p.id}`,
@@ -53,18 +56,22 @@ function agent(
     parentAgentName: "",
     sortOrder: p.sortOrder ?? 0,
     prompt: [],
-    // LoadOrg 每个 Agent 都带这一份（`make(..., 0, n)`，空也是 `[]` 不是 null），
-    // 「一档都没有」因此是可信的事实而不是缺省。
-    execTargets: p.execTargets ?? [
-      { id: 1, agentBackendId: p.agentBackendId ?? 5, skills: [] },
-    ],
+    effectiveEngine:
+      engineId === null
+        ? undefined
+        : {
+            engineProfileId: engineId,
+            engineProfileName: profileName[engineId],
+            runtimeType: "claudecode",
+            source: "account_default",
+          },
   } as unknown as OrgAgent;
 }
 
-const backends = [
-  { id: 5, name: "Claude Code", type: "claude-code" },
+const engineProfiles = [
+  { id: 5, name: "Claude Code", type: "claudecode" },
   { id: 6, name: "Codex", type: "codex" },
-] as agent_backend_svc.BackendItem[];
+] as engine_profile_svc.EngineProfileItem[];
 
 const departments = [
   dept({
@@ -86,7 +93,7 @@ const agents = [
     description: "工程总监",
     departmentId: 1,
     sortOrder: 1,
-    agentBackendId: 5,
+    engineId: 5,
   }),
   agent({ id: 3, name: "Bob", parentAgentId: 2, sortOrder: 1 }),
   agent({
@@ -94,7 +101,7 @@ const agents = [
     name: "Dan",
     departmentId: 1,
     sortOrder: 2,
-    agentBackendId: 6,
+    engineId: 6,
   }),
   agent({ id: 6, name: "Ann", departmentId: 2, sortOrder: 1 }),
   agent({
@@ -102,15 +109,15 @@ const agents = [
     name: "Doc",
     departmentId: 3,
     sortOrder: 1,
-    execTargets: [],
-  } as Partial<OrgAgent> & { id: number }),
+    engineId: null,
+  }),
 ];
 
 function setup(overrides: Partial<OrgIndexProps> = {}) {
   const props: OrgIndexProps = {
     departments,
     agents,
-    backends,
+    engineProfiles,
     selected: null,
     onSelect: vi.fn(),
     onMoveAgent: vi.fn(),
@@ -129,7 +136,7 @@ function renderIndex() {
   const props: OrgIndexProps = {
     departments,
     agents,
-    backends,
+    engineProfiles,
     selected: null,
     onSelect: vi.fn(),
     onMoveAgent: vi.fn(),
@@ -186,7 +193,7 @@ describe("OrgIndex 一屏之内", () => {
       <OrgIndex
         departments={departments}
         agents={agents}
-        backends={backends}
+        engineProfiles={engineProfiles}
         selected={null}
         onSelect={vi.fn()}
         onMoveAgent={vi.fn()}
@@ -207,7 +214,7 @@ describe("OrgIndex 一屏之内", () => {
 
     expect(screen.getByLabelText("Search agents")).toBeInTheDocument();
     expect(screen.getByTestId("org-filter-entry")).toBeInTheDocument();
-    expect(screen.queryByTestId("org-filter-backend")).toBeNull();
+    expect(screen.queryByTestId("org-filter-engine")).toBeNull();
     expect(screen.queryByTestId("org-filter-reportsTo")).toBeNull();
   });
 
@@ -232,7 +239,7 @@ describe("OrgIndex 一屏之内", () => {
     await user.click(screen.getByTestId("org-filter-entry"));
 
     expect(
-      await screen.findByTestId("org-filter-backend-option-6"),
+      await screen.findByTestId("org-filter-engine-option-6"),
     ).toBeInTheDocument();
     expect(
       screen.getByTestId("org-filter-reportsTo-option-2"),
@@ -245,13 +252,13 @@ describe("OrgIndex 一屏之内", () => {
     expect(screen.queryByTestId("org-index-chips")).toBeNull();
 
     await user.click(screen.getByTestId("org-filter-entry"));
-    await user.click(await screen.findByTestId("org-filter-backend-option-6"));
+    await user.click(await screen.findByTestId("org-filter-engine-option-6"));
 
     const chip = await screen.findByRole("button", {
-      name: "Clear filter Backend: Codex",
+      name: "Clear filter Engine profile: Codex",
     });
     expect(screen.getByTestId("org-index-chips")).toBeInTheDocument();
-    // 只剩用这个后端的那一个 Agent
+    // 只剩生效配置是它的那一个 Agent
     expect(screen.getByTestId("org-row-5")).toBeInTheDocument();
     expect(screen.queryByTestId("org-row-2")).toBeNull();
 
@@ -409,7 +416,7 @@ describe("OrgIndex 选中的那一行露出来", () => {
     return {
       departments,
       agents,
-      backends,
+      engineProfiles,
       selected: null,
       onSelect: vi.fn(),
       onMoveAgent: vi.fn(),
@@ -507,12 +514,16 @@ describe("OrgIndex 选中的那一行露出来", () => {
 });
 
 describe("OrgIndex 行的密度", () => {
-  it("一档执行目标都没有的 Agent，行尾标出「无目标」", () => {
+  it("Given members with an effective engine profile, When the index renders, Then each row tail is that profile's name and a member without one has no tail", () => {
     setup();
 
-    expect(screen.getByTestId("org-row-tail-7")).toHaveTextContent("No target");
-    // 有档的那些行尾画的是机器名，不是告警
-    expect(screen.queryByTestId("org-row-tail-2")).toBeNull();
+    expect(screen.getByTestId("org-row-tail-2")).toHaveTextContent(
+      /^Claude Code$/,
+    );
+    expect(screen.getByTestId("org-row-tail-5")).toHaveTextContent(/^Codex$/);
+    // 没有执行目标也不再标「无目标」：解析不到配置就不写行尾。
+    expect(screen.queryByTestId("org-row-tail-7")).toBeNull();
+    expect(screen.queryByText("No target")).toBeNull();
   });
 
   it("索引里的头像是 18px 的小方块，不是详情里那枚 32px", () => {
@@ -537,13 +548,13 @@ describe("OrgIndex 两种空态", () => {
     const { user } = setup();
 
     await user.click(screen.getByTestId("org-filter-entry"));
-    await user.click(await screen.findByTestId("org-filter-backend-option-6"));
+    await user.click(await screen.findByTestId("org-filter-engine-option-6"));
     await user.type(screen.getByLabelText("Search agents"), "zzz");
 
     expect(await screen.findByText("No agents found")).toBeInTheDocument();
     const conditions = screen.getByTestId("org-index-no-match-conditions");
     expect(conditions).toHaveTextContent("Search: zzz");
-    expect(conditions).toHaveTextContent("Backend: Codex");
+    expect(conditions).toHaveTextContent("Engine profile: Codex");
     expect(screen.queryByTestId("org-group-1")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Clear all filters" }));
@@ -724,7 +735,7 @@ function NeedsSetupHost(
     <OrgIndex
       departments={departments}
       agents={agents}
-      backends={backends}
+      engineProfiles={engineProfiles}
       selected={null}
       onSelect={vi.fn()}
       onMoveAgent={vi.fn()}
@@ -734,7 +745,7 @@ function NeedsSetupHost(
       needsSetupReasons={
         new Map([
           [5, "No agent backend configured"],
-          [6, "LLM provider not active"],
+          [6, "No engine profile yet"],
         ])
       }
       needsSetup={needsSetup}
@@ -773,7 +784,7 @@ describe("OrgIndex 「待配置」筛选", () => {
       /, No agent backend configured$/,
     );
     expect(screen.getByTestId("org-row-select-6")).toHaveAccessibleName(
-      /, LLM provider not active$/,
+      /, No engine profile yet$/,
     );
 
     const okRow = screen.getByTestId("org-row-2");
@@ -800,7 +811,7 @@ describe("OrgIndex 「待配置」筛选", () => {
     const { user } = setup();
 
     await user.click(screen.getByTestId("org-filter-entry"));
-    await screen.findByTestId("org-filter-backend-option-6");
+    await screen.findByTestId("org-filter-engine-option-6");
     expect(screen.queryByTestId("org-filter-setup-option-1")).toBeNull();
   });
 });
@@ -813,7 +824,7 @@ describe("OrgChartPage 深链落地「待配置」", () => {
       error: null,
       departments,
       agents,
-      backends,
+      engineProfiles,
       availableTools: [],
       moveAgent: vi.fn(),
       moveDepartment: vi.fn(),
@@ -828,7 +839,7 @@ describe("OrgChartPage 深链落地「待配置」", () => {
       createAgent: vi.fn(),
     });
     useChatAgentsStore.getState().__reset();
-    vi.spyOn(useChatAgentsStore.getState(), "reload").mockResolvedValue();
+    vi.spyOn(useChatAgentsStore.getState(), "load").mockResolvedValue();
     useChatAgentsStore.setState({
       agents: [
         { id: 2, name: "Eva", chattable: true, blockReason: "" },
@@ -837,7 +848,7 @@ describe("OrgChartPage 深链落地「待配置」", () => {
           id: 6,
           name: "Ann",
           chattable: false,
-          blockReason: "provider-inactive",
+          blockReason: "no-backend",
         },
       ] as never,
       loading: false,
@@ -874,10 +885,10 @@ describe("OrgChartPage 深链落地「待配置」", () => {
     );
 
     expect(screen.getByTestId("org-row-select-5")).toHaveAccessibleName(
-      /, No agent backend configured$/,
+      /, No engine profile yet$/,
     );
     expect(screen.getByTestId("org-row-select-6")).toHaveAccessibleName(
-      /, LLM provider not active$/,
+      /, No engine profile yet$/,
     );
     expect(screen.getByTestId("org-row-select-2")).not.toHaveAttribute(
       "aria-label",

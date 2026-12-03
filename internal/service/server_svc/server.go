@@ -31,8 +31,14 @@ type ServerSvc interface {
 	Offline() bool
 	ClearLogin(ctx context.Context) error
 	// CheckURL validates that the given Server URL is reachable + healthy without
-	// affecting the singleton service's state. Returns the hub-reported version.
+	// affecting the singleton service's state. Returns the hub-reported product
+	// version; a different (or missing) sync contract version is an error.
 	CheckURL(ctx context.Context, serverURL string) (string, error)
+	// SyncVersionMismatch 交回当前 server 连接记着的同步契约版本不一致（没有则为 nil）。
+	SyncVersionMismatch() *syncwire.VersionMismatch
+	// CheckSyncVersion 用 healthz 重新核对当前连接的同步契约版本：一致时清掉暂停并
+	// 返回 nil；仍不一致返回最新版本；healthz 够不着时返回网络错误且保留暂停。
+	CheckSyncVersion(ctx context.Context) (*syncwire.VersionMismatch, error)
 	SetEmitter(emit func(any))
 	// AccessToken returns the current hub access token (empty when not logged in).
 	// Consumed by the relay dial to authenticate /v1/relay/client.
@@ -112,7 +118,9 @@ type service struct {
 
 // New 构造一个 service。client + emit 由 bootstrap 装配。
 func New(client *serverClient, emit func(any)) ServerSvc {
-	return &service{client: client, emitState: emit, sleepFn: waitOrDone}
+	s := &service{client: client, emitState: emit, sleepFn: waitOrDone}
+	s.bindVersionObserver(client)
+	return s
 }
 
 // Refresh exposes the package-private refresh() for callers like remote_device_svc's
@@ -149,8 +157,52 @@ func (s *service) getClient() *serverClient {
 // setClient atomically replaces the serverClient under the mutex.
 func (s *service) setClient(c *serverClient) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	s.client = c
+	s.mu.Unlock()
+	s.bindVersionObserver(c)
+}
+
+// dropConnection 在登出时换上一条同地址、没有凭据的新连接。access token 与版本暂停都跟着
+// 旧连接走：还在路上的请求迟到的结果只会落在旧连接上。
+func (s *service) dropConnection() {
+	s.setClient(NewHTTPClient(s.getClient().baseURL, ""))
+}
+
+// bindVersionObserver 把版本状态变化接到界面事件上。回调只在这一条连接仍是当前连接
+// 时生效：旧连接迟到的 426 / healthz 结果因此改不到新连接，也不会把旧服务器的版本
+// 显示到新登录的账号下。
+func (s *service) bindVersionObserver(c *serverClient) {
+	if c == nil {
+		return
+	}
+	c.setVersionObserver(func(changed *serverClient, mismatch *syncwire.VersionMismatch) {
+		if s.getClient() != changed {
+			return
+		}
+		if mismatch == nil {
+			s.emit(map[string]any{"kind": "sync_version_ok"})
+			return
+		}
+		s.emit(map[string]any{"kind": "sync_version_mismatch", "mismatch": *mismatch})
+	})
+}
+
+// SyncVersionMismatch 见 ServerSvc。
+func (s *service) SyncVersionMismatch() *syncwire.VersionMismatch {
+	c := s.getClient()
+	if c == nil {
+		return nil
+	}
+	return c.VersionMismatch()
+}
+
+// CheckSyncVersion 见 ServerSvc。
+func (s *service) CheckSyncVersion(ctx context.Context) (*syncwire.VersionMismatch, error) {
+	c := s.getClient()
+	if c == nil {
+		return nil, ErrNotLoggedIn
+	}
+	return c.checkSyncVersion(ctx)
 }
 
 // GetState, ListDevices, and Logout are implemented in state.go, devices.go, and logout.go.

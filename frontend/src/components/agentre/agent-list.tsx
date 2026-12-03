@@ -30,7 +30,6 @@ type AgentSession = Omit<SessionRowModel, "attentionRank"> & {
 
 type AgentGroupProps = React.ComponentProps<"article"> & {
   activeCount?: number;
-  blockReason?: string;
   color?: AgentColor;
   notChattable?: boolean;
   expanded?: boolean;
@@ -75,7 +74,6 @@ type AgentGroupProps = React.ComponentProps<"article"> & {
 
 function AgentGroup({
   activeCount = 0,
-  blockReason = "",
   className,
   color = "agent-1",
   notChattable = false,
@@ -162,9 +160,7 @@ function AgentGroup({
               variant="outline"
               className="bg-status-waiting-bg px-1.5 py-0 text-2xs text-foreground"
             >
-              {blockReason === "no-backend"
-                ? t("agentList.backendNotConfigured")
-                : t("agentList.notConfigured")}
+              {t("agentList.backendNotConfigured")}
             </Badge>
           ) : null}
           {pinned ? (

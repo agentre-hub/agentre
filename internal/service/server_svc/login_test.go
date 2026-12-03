@@ -47,7 +47,7 @@ func TestStartLogin_Success(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			switch r.URL.Path {
 			case "/v1/healthz":
-				_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"version":"v0.1.0","status":"ok","db_ping":true,"redis":true}}`))
+				_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"version":"v0.1.0","sync_version":"0.1.0","status":"ok","db_ping":true,"redis":true}}`))
 			case "/v1/oauth/device/authorize":
 				authorizeHits.Add(1)
 				// 请求体只在这里捞出来，断言留到 Convey 块里做：handler 跑在
@@ -110,7 +110,7 @@ func TestStartLogin_FreshInstall_PersistsFingerprintEarly(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			switch r.URL.Path {
 			case "/v1/healthz":
-				_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"version":"v0.1.0"}}`))
+				_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"status":"ok","version":"v0.1.0","sync_version":"0.1.0"}}`))
 			case "/v1/oauth/device/authorize":
 				_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"device_code":"dc","user_code":"X","verification_uri":"http://h/device","verification_uri_complete":"http://h/device?user_code=X","interval":5,"expires_in":600}}`))
 			default:
@@ -153,7 +153,7 @@ func TestStartLogin_ReusesKeychainFingerprint(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			switch r.URL.Path {
 			case "/v1/healthz":
-				_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"version":"v0.1.0"}}`))
+				_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"status":"ok","version":"v0.1.0","sync_version":"0.1.0"}}`))
 			case "/v1/oauth/device/authorize":
 				var req struct {
 					Fingerprint string `json:"fingerprint"`
@@ -300,7 +300,7 @@ func TestStartLogin_GivenLoggedOut_ProceedsAgainstAnotherServer(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			switch r.URL.Path {
 			case "/v1/healthz":
-				_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"version":"v0.1.0","status":"ok","db_ping":true,"redis":true}}`))
+				_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"version":"v0.1.0","sync_version":"0.1.0","status":"ok","db_ping":true,"redis":true}}`))
 			case "/v1/oauth/device/authorize":
 				_, _ = w.Write([]byte(`{"code":0,"msg":"ok","data":{"device_code":"dc","user_code":"A4F-7Q2","verification_uri":"http://h/device","verification_uri_complete":"http://h/device?user_code=A4F-7Q2","interval":5,"expires_in":600}}`))
 			default:

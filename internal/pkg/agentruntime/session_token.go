@@ -9,7 +9,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 // SessionTokenRouter 是会话常驻 gateway token 需要的最小网关能力（消费方 ISP）：
@@ -17,7 +17,7 @@ import (
 // 撤销。桌面的 httpgateway.TokenRouter 与 daemon 的 handlers.GatewayPort 都自然满足。
 type SessionTokenRouter interface {
 	IssueTokenFor(
-		ctx context.Context, backend *agent_backend_entity.AgentBackend, providerKey, modelKey string, ttl time.Duration,
+		ctx context.Context, backend *engine_profile_entity.Backend, providerKey, modelKey string, ttl time.Duration,
 	) (token string, err error)
 	SetTokenTarget(token, providerKey, modelKey string) (previous string, ok bool)
 	RevokeToken(token string)
@@ -63,7 +63,7 @@ func NewSessionTokenCache(logPrefix string, router func() SessionTokenRouter) *S
 // sessionID <= 0 表示不入缓存的一次性签发（无会话上下文）。网关缺席时返回 ("", nil)。
 // 签发失败原样透出错误：daemon 据此阻断本轮，桌面按「不签」处理。
 func (c *SessionTokenCache) EnsureToken(
-	ctx context.Context, sessionID int64, backend *agent_backend_entity.AgentBackend, providerKey, modelKey string,
+	ctx context.Context, sessionID int64, backend *engine_profile_entity.Backend, providerKey, modelKey string,
 ) (string, error) {
 	r := c.currentRouter()
 	if r == nil {

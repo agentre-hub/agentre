@@ -59,7 +59,7 @@ func TestFailTurn_PersistsWithDetachedContext(t *testing.T) {
 		svc := &chatSvc{emitter: NoopEmitter{}}
 		sess := &chat_entity.Session{ID: 7, AgentStatus: "running"}
 		msg := &chat_entity.Message{ID: 9, SessionID: 7, Role: "assistant"}
-		svc.failTurn(canceledCtx, sess, msg, "chat:event:7:9", errors.New("openclaw runtime: boom"))
+		svc.failTurn(canceledCtx, sess, nil, msg, "chat:event:7:9", errors.New("openclaw runtime: boom"))
 
 		So(persistedStatus, ShouldEqual, "error")
 		So(persistedErrText, ShouldNotBeEmpty)
@@ -107,7 +107,7 @@ func TestRunTurn_AbortBeforeStreamConvergesToIdle(t *testing.T) {
 
 		svc.aborted.Store(sess.ID, struct{}{})
 		So(svc.turnAbortedByUser(sess.ID, context.Canceled), ShouldBeTrue)
-		svc.abortTurnBeforeStream(canceledCtx, sess, msg, "chat:event:11:12")
+		svc.abortTurnBeforeStream(canceledCtx, sess, nil, msg, "chat:event:11:12")
 
 		So(persistedStatus, ShouldEqual, "idle")
 	})

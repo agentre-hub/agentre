@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildMachineRoster,
   machineRosterRank,
+  withMachineRosterLabels,
   LOCAL_DEVICE_ID,
 } from "./machine-roster";
 
@@ -13,7 +14,12 @@ describe("buildMachineRoster", () => {
     const roster = buildMachineRoster([], local);
 
     expect(roster).toEqual([
-      { deviceId: LOCAL_DEVICE_ID, name: local, online: true },
+      {
+        deviceId: LOCAL_DEVICE_ID,
+        name: local,
+        online: true,
+        kind: "desktop",
+      },
     ]);
   });
 
@@ -52,7 +58,63 @@ describe("buildMachineRoster", () => {
       local,
     );
 
-    expect(roster[1]).toEqual({ deviceId: 5, name: "", online: true });
+    expect(roster[1]).toEqual({
+      deviceId: 5,
+      name: "",
+      online: true,
+      kind: "agentred",
+      fingerprint: undefined,
+    });
+  });
+
+  it("Given the local machine and a paired agentred without a fingerprint sharing a name, Then both get their kind and no invented fingerprint", () => {
+    const roster = buildMachineRoster(
+      [{ id: 5, name: local, online: true }],
+      local,
+    );
+    const [machine, paired] = withMachineRosterLabels(roster);
+
+    expect(machine.label).toEqual({
+      name: local,
+      kind: "desktop",
+      fingerprint: "",
+    });
+    expect(paired.label).toEqual({
+      name: local,
+      kind: "agentred",
+      fingerprint: "",
+    });
+    expect(JSON.stringify([machine, paired])).not.toContain("device:");
+  });
+
+  it("Given two paired agentreds without fingerprints sharing a name, Then both get only their kind — a device id never stands in for a fingerprint", () => {
+    const roster = buildMachineRoster(
+      [
+        { id: 5, name: "box", online: true },
+        { id: 6, name: "box", online: true },
+      ],
+      local,
+    );
+
+    expect(
+      withMachineRosterLabels(roster)
+        .slice(1)
+        .map((machine) => machine.label),
+    ).toEqual([
+      { name: "box", kind: "agentred", fingerprint: "" },
+      { name: "box", kind: "agentred", fingerprint: "" },
+    ]);
+  });
+
+  it("Given the local machine alone, Then its label carries the plain local name and no made-up fingerprint", () => {
+    const [machine] = withMachineRosterLabels(buildMachineRoster([], local));
+
+    expect(machine.label).toEqual({
+      name: local,
+      kind: "",
+      fingerprint: "",
+    });
+    expect(JSON.stringify(machine)).not.toContain("device:");
   });
 });
 

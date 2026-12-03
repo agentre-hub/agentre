@@ -368,16 +368,14 @@ describe("DirectoryPanel 目录页", () => {
     expect(listDirMock).toHaveBeenCalledTimes(2);
   });
 
-  it("surfaces the daemon-outdated message verbatim instead of a generic failure", async () => {
+  it("surfaces the remote error message verbatim instead of a generic failure", async () => {
     listDirMock.mockRejectedValue(
-      new Error("Remote agentred is too old; please upgrade to use this view"),
+      new Error("Remote device refused the request"),
     );
     renderPanel({});
 
     expect(
-      await screen.findByText(
-        "Remote agentred is too old; please upgrade to use this view",
-      ),
+      await screen.findByText("Remote device refused the request"),
     ).toBeInTheDocument();
     expect(screen.queryByText(/failed to read the directory/i)).toBeNull();
   });
@@ -1069,9 +1067,9 @@ describe("DirectoryPanel 目录搜索", () => {
     expect(searchMock).toHaveBeenCalledTimes(2);
   });
 
-  it("(e) surfaces the daemon-outdated message verbatim for search failures too", async () => {
+  it("(e) surfaces the same remote error verbatim for search failures too", async () => {
     searchMock.mockRejectedValue(
-      new Error("Remote agentred is too old; please upgrade to use this view"),
+      new Error("Remote device refused the request"),
     );
     renderPanel({ remote: true });
     await userEvent.click(searchToggle());
@@ -1087,9 +1085,7 @@ describe("DirectoryPanel 目录搜索", () => {
     });
 
     expect(
-      screen.getByText(
-        "Remote agentred is too old; please upgrade to use this view",
-      ),
+      screen.getByText("Remote device refused the request"),
     ).toBeInTheDocument();
   });
 });

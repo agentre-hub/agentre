@@ -10,6 +10,7 @@ import {
   SessionHeaderAgentMark,
   SessionHeaderBand,
   type SessionHeaderMetaPart,
+  removedMachineLabel,
 } from "@agentre-hub/agentre-ui";
 
 import type { ChatSessionDetail } from "@/hooks/use-chat-session";
@@ -162,11 +163,14 @@ function ChatPanelHeader({
     });
   }
   /* 机器 chip 守卫（R15/R20）：远端会话今天就显示；
-     多档 Agent（execTargetCount > 1）的本机会话也总是显示——本机走
-     DeviceTag 既有的 deviceId === "" 分支（组件本来就实现了这一支，
-     只是这里以前没调用）。单档 Agent 的本机会话维持今天"什么都不
-     显示"的行为。 */
+     能派发到多台设备的 Agent（execTargetCount > 1），本机会话也总是
+     显示——本机走 DeviceTag 的 deviceId === "" 分支。只能派发到一台
+     设备时，本机会话不显示。 */
   if (session && (session.deviceID || session.execTargetCount > 1)) {
+    /* 设备已移除（spec 2026-11-30）：不写离线。 */
+    const removed = session.deviceRemoved
+      ? removedMachineLabel(session.deviceName, session.deviceID)
+      : null;
     metaParts.push({
       key: "device",
       testId: "chat-header-device",
@@ -175,8 +179,10 @@ function ChatPanelHeader({
       node: (
         <DeviceTag
           deviceId={session.deviceID}
-          deviceName={session.deviceName || session.deviceID}
+          deviceName={removed?.text ?? (session.deviceName || session.deviceID)}
           online={session.online ?? true}
+          removed={removed !== null}
+          title={removed?.title}
         />
       ),
     });

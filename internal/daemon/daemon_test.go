@@ -10,7 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,6 +19,7 @@ import (
 	"time"
 
 	dbpkg "github.com/cago-frame/cago/database/db"
+	"github.com/glebarez/sqlite"
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -34,7 +35,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/notifier"
 	"github.com/agentre-hub/agentre/internal/daemon/relaytransport"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentredipc"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -46,6 +47,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
@@ -159,6 +161,28 @@ func TestDaemon_SessionUpsertStaysIdempotentOnTheNewKey(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 1, "同一条对话只能有一行")
 	assert.Equal(t, "第二轮", rows[0].Title, "冲突分支必须真的更新了那一行")
+
+	// 引擎配置同步 ID 在**真库**上先到先得:第一条非空值落下后,之后每轮起手的
+	// Upsert(哪怕带着另一个值、或带着空值)都不能改写或清空它 —— 一条会话从不换配置。
+	require.NoError(t, d.sessionStore.Start(ctx, handlers.SessionRecord{
+		PeerFingerprint: "peerA", PeerSessionID: conversationID,
+		BackendType: "claudecode", LifecycleState: wire.SessionLifecycleRunning,
+		EngineProfileSyncID: "eng-first",
+	}))
+	require.NoError(t, d.sessionStore.Start(ctx, handlers.SessionRecord{
+		PeerFingerprint: "peerA", PeerSessionID: conversationID,
+		BackendType: "claudecode", LifecycleState: wire.SessionLifecycleRunning,
+		EngineProfileSyncID: "eng-second",
+	}))
+	require.NoError(t, d.sessionStore.Start(ctx, handlers.SessionRecord{
+		PeerFingerprint: "peerA", PeerSessionID: conversationID,
+		BackendType: "claudecode", LifecycleState: wire.SessionLifecycleRunning,
+	}))
+	rows, err = d.sessionStore.List(ctx, "peerA", handlers.SessionListFilter{}, 0, 0)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "eng-first", rows[0].EngineProfileSyncID,
+		"先落下的引擎配置同步 ID 是这条会话的钉住值,后续 Upsert 既不能改写也不能清空它")
 }
 
 // TestDaemon_DatabaseUsesWALSoCatchUpReadsDoNotStallTheStreamingWriter 钉死开库方式的
@@ -335,18 +359,27 @@ func TestDaemon_GivenLoggedInAccount_WhenRelayConnectsAndReconnects_ThenPullsEng
 		case "/v1/engine/snapshot":
 			pull := snapshotPulls.Add(1)
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = fmt.Fprintf(w, `{"providers":[{"provider_key":"provider-%d","name":"P","type":"anthropic","base_url":"","api_key":"key-%d","default_model_key":"","models":[]}],"cli_overlays":[]}`, pull, pull)
+			_, _ = fmt.Fprintf(w, `{"providers":[{"provider_key":"provider-%d","name":"P-%d","type":"anthropic","base_url":"","default_model_key":"","models":[]}],"engine_profiles":[],"cli_paths":[]}`, pull, pull)
 		case "/v1/devices":
 			// Task 7 shares this same relay-(re)connect hook for direct-credential
 			// reconciliation; this test only cares about the engine-snapshot pull.
 			writeDeviceListResponse(t, w, nil)
+		case syncwire.PathDeviceFacts:
+			// The same hook reports this device's facts on every (re)connect;
+			// accepted and ignored — this test only counts snapshot pulls.
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("unexpected request path %s", r.URL.Path)
 		}
 	}))
 	t.Cleanup(server.Close)
 
-	d, err := New(Options{DataDir: dir, AccountServerURL: server.URL})
+	// 设备情况的运行时探测换成立即返回的假探测:真探测去跑本机 PATH 上的 CLI,耗时随机器
+	// 负载漂移,决定了上报落在测试结束之前还是之后——这条测试不该看运气。
+	d, err := New(Options{
+		DataDir: dir, AccountServerURL: server.URL,
+		DeviceFactsRuntimes: func(context.Context) []syncwire.RuntimeFact { return nil },
+	})
 	require.NoError(t, err)
 	t.Cleanup(func() { closeDB(d.db) })
 	require.NotNil(t, d.engineSnapshot)
@@ -373,7 +406,7 @@ func TestDaemon_GivenLoggedInAccount_WhenRelayConnectsAndReconnects_ThenPullsEng
 		t.Fatal("relay did not reconnect")
 	}
 	require.Eventually(t, func() bool {
-		return snapshotPulls.Load() == 2 && d.state.Snapshot().LLMProviders["provider-2"].APIKey == "key-2"
+		return snapshotPulls.Load() == 2 && d.state.Snapshot().LLMProviders["provider-2"].Name == "P-2"
 	}, 2*time.Second, 10*time.Millisecond)
 	providers := d.state.Snapshot().LLMProviders
 	assert.Contains(t, providers, "provider-2")
@@ -440,18 +473,26 @@ func TestDaemon_GivenAccountSignalOnTheReservedChannel_WhenReceived_ThenPullsEng
 		case "/v1/engine/snapshot":
 			pull := snapshotPulls.Add(1)
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = fmt.Fprintf(w, `{"providers":[{"provider_key":"provider-%d","name":"P","type":"anthropic","base_url":"","api_key":"key-%d","default_model_key":"","models":[]}],"cli_overlays":[]}`, pull, pull)
+			_, _ = fmt.Fprintf(w, `{"providers":[{"provider_key":"provider-%d","name":"P-%d","type":"anthropic","base_url":"","default_model_key":"","models":[]}],"engine_profiles":[],"cli_paths":[]}`, pull, pull)
 		case "/v1/devices":
 			// Task 7 shares this same relay-(re)connect hook for direct-credential
 			// reconciliation; this test only cares about the engine-snapshot pull.
 			writeDeviceListResponse(t, w, nil)
+		case syncwire.PathDeviceFacts:
+			// The same hook reports this device's facts on every (re)connect;
+			// accepted and ignored — this test only counts snapshot pulls.
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			t.Errorf("unexpected request path %s", r.URL.Path)
 		}
 	}))
 	t.Cleanup(server.Close)
 
-	d, err := New(Options{DataDir: dir, AccountServerURL: server.URL})
+	// 同上一条:立即返回的假探测,上报时机不随机器负载漂移。
+	d, err := New(Options{
+		DataDir: dir, AccountServerURL: server.URL,
+		DeviceFactsRuntimes: func(context.Context) []syncwire.RuntimeFact { return nil },
+	})
 	require.NoError(t, err)
 	t.Cleanup(func() { closeDB(d.db) })
 
@@ -485,6 +526,96 @@ func TestDaemon_GivenAccountSignalOnTheReservedChannel_WhenReceived_ThenPullsEng
 	require.NoError(t, conn.WriteMessage(websocket.BinaryMessage,
 		relayEnvelope(relaytransport.SignalChannelID, accountSyncVersionFrame(t, 8))))
 	require.Eventually(t, func() bool { return snapshotPulls.Load() == 3 }, 2*time.Second, 10*time.Millisecond)
+}
+
+// leaseRevokedFrame 编一帧账号通道的租约吊销信号(account_lease_revoked)。
+func leaseRevokedFrame(t *testing.T, providerKeys ...string) []byte {
+	t.Helper()
+	payload, err := proto.Marshal(&agentrewire.WireFrame{
+		Body: &agentrewire.WireFrame_Notification{Notification: &agentrewire.Notification{
+			Payload: &agentrewire.Notification_AccountLeaseRevoked{
+				AccountLeaseRevoked: &agentrewire.AccountLeaseRevoked{ProviderKeys: providerKeys},
+			},
+		}},
+	})
+	require.NoError(t, err)
+	return payload
+}
+
+// Given agentred 内存里有一份账号供应商的租约,When 账号通道送来点名这个供应商的吊销,
+// Then 它立即被丢弃:下一次要用时重新申请,而不是把旧 key 继续用到过期;吊销不触发快照拉取。
+func TestDaemon_GivenAHeldLease_WhenTheAccountChannelRevokesIt_ThenItIsDroppedAtOnce(t *testing.T) {
+	dir := t.TempDir()
+	st, err := state.Load(dir)
+	require.NoError(t, err)
+	st.Mutate(func(s *state.State) {
+		s.AccountID = "account-1"
+		s.AccountServerURL = "pending"
+		s.Credential = state.AccountCredential{AccessToken: "device-token"}
+	})
+	require.NoError(t, st.Save())
+
+	upgrader := websocket.Upgrader{}
+	relayConn := make(chan *websocket.Conn, 1)
+	var snapshotPulls, leaseRequests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/relay/daemon":
+			conn, upgradeErr := upgrader.Upgrade(w, r, nil)
+			if upgradeErr != nil {
+				t.Errorf("upgrade relay: %v", upgradeErr)
+				return
+			}
+			relayConn <- conn
+			for {
+				if _, _, readErr := conn.ReadMessage(); readErr != nil {
+					return
+				}
+			}
+		case syncwire.PathEngineSnapshot:
+			snapshotPulls.Add(1)
+			_, _ = io.WriteString(w, `{"providers":[{"provider_key":"pk-1","name":"P","type":"anthropic"}]}`)
+		case syncwire.PathProviderLease:
+			n := leaseRequests.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": syncwire.LeaseResponse{
+				ProviderKey: "pk-1", APIKey: fmt.Sprintf("lease-%d", n), ExpiresAt: time.Now().Add(30 * time.Minute).UnixMilli(),
+			}})
+		case "/v1/devices":
+			writeDeviceListResponse(t, w, nil)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	d, err := New(Options{DataDir: dir, AccountServerURL: server.URL})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(d.db) })
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	d.startEngineSnapshotPulls(ctx)
+	go func() { _ = d.hub.Run(ctx) }()
+	go d.serveRelayChannels(ctx, d.mux)
+
+	var conn *websocket.Conn
+	select {
+	case conn = <-relayConn:
+	case <-time.After(2 * time.Second):
+		t.Fatal("initial relay connection was not established")
+	}
+	require.Eventually(t, func() bool { return snapshotPulls.Load() == 1 }, 2*time.Second, 10*time.Millisecond)
+
+	first, err := d.leases.Get(ctx, "pk-1", syncwire.LeasePurposeTurn)
+	require.NoError(t, err)
+	require.Equal(t, "lease-1", first.APIKey)
+
+	require.NoError(t, conn.WriteMessage(websocket.BinaryMessage,
+		relayEnvelope(relaytransport.SignalChannelID, leaseRevokedFrame(t, "pk-1"))))
+	require.Eventually(t, func() bool {
+		lease, getErr := d.leases.Get(ctx, "pk-1", syncwire.LeasePurposeTurn)
+		return getErr == nil && lease.APIKey == "lease-2"
+	}, 2*time.Second, 10*time.Millisecond, "the revoked lease must be dropped and re-requested")
+	assert.Equal(t, int32(1), snapshotPulls.Load(), "a revoke is not a sync signal")
 }
 
 // TestDaemon_NewDoesNotLeakIntoGlobalDefaultDB 回归:New 绝不能调 db.SetDefault
@@ -1353,7 +1484,11 @@ func TestDaemon_IPCStatus_ReportsDatabasePathAndSize(t *testing.T) {
 	dbCtx := dbpkg.WithContextDB(context.Background(), d.db)
 	seedSession(t, dbCtx, d.sessionStore, "peerA", "s1", wire.SessionLifecycleIdle)
 	text := strings.Repeat("x", 4096)
-	for range 200 {
+	// 落几轮真实的转录,看库体量跟不跟着长。轮数不是契约:每轮 StartTurn 都要给
+	// 回填的 backlog 重新投影一遍已落的全部消息,200 轮就是 2 万次投影(十秒级的
+	// 测试时间花在这里)。20 轮 × 4KB 已经让库长大几百 KB,远大于一页,仍然能
+	// 把「返回一个常量」的实现打红。
+	for range 20 {
 		require.NoError(t, seedTranscriptTurn(dbCtx, d, "s1", text))
 	}
 
@@ -1624,6 +1759,18 @@ func (c *refreshTestClock) Advance(d time.Duration) {
 	c.now = c.now.Add(d)
 }
 
+// requireNextRefreshScheduled 等循环按新凭据排好下一次刷新。服务端收到刷新请求时，客户端还没读
+// 应答；循环排下一次之前才把轮换后的凭据写进内存和 state.json，之后才能去读它。
+func requireNextRefreshScheduled(t *testing.T, requested <-chan time.Duration) {
+	t.Helper()
+	select {
+	case delay := <-requested:
+		assert.Equal(t, 13*time.Minute, delay, "the next refresh must be scheduled from the rotated 15m access token")
+	case <-time.After(2 * time.Second):
+		t.Fatal("refresher never scheduled the refresh after a successful one")
+	}
+}
+
 // TestDaemon_RefreshLoop_RefreshesBeforeExpiryAndRelayDialUsesFreshToken is the
 // R4/R14 happy path: with a minute-level access token the daemon must refresh
 // well before expiry, rotate both tokens back into state.json, and hand the
@@ -1718,6 +1865,7 @@ func TestDaemon_RefreshLoop_RefreshesBeforeExpiryAndRelayDialUsesFreshToken(t *t
 	case <-time.After(time.Second):
 		t.Fatal("refresh endpoint never received the refresh token")
 	}
+	requireNextRefreshScheduled(t, requested)
 
 	updated := st.Snapshot().Credential
 	assert.Equal(t, "access-2", updated.AccessToken, "state must hold the refreshed access token")
@@ -1862,6 +2010,7 @@ func TestDaemon_RefreshLoop_GivenTransientRefreshFailure_WhenRetrySucceeds_ThenC
 	}
 	release <- struct{}{}
 	require.Eventually(t, func() bool { return calls.Load() == 2 }, 2*time.Second, 10*time.Millisecond)
+	requireNextRefreshScheduled(t, requested)
 
 	updated := st.Snapshot().Credential
 	assert.Equal(t, "access-2", updated.AccessToken, "a transient failure must not prevent the eventual refresh")
@@ -2141,7 +2290,7 @@ func (p *daemonPreparedPiRun) Close(context.Context) error {
 
 func TestDaemon_ConnectionCleanupIsolatesReconnectWithSameSession(t *testing.T) {
 	runtime := newDaemonPreparedPiRT("shared-native-session", "shared-native-session")
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypePiAgent, runtime)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypePiAgent, runtime)
 	t.Cleanup(restore)
 	d, stop := startTaskDaemon(t)
 	defer stop()
@@ -2175,7 +2324,7 @@ func TestDaemon_ConnectionCleanupIsolatesReconnectWithSameSession(t *testing.T) 
 
 func TestDaemon_ShutdownClosesRunningPiGenerationBeforeReturning(t *testing.T) {
 	runtime := newDaemonPreparedPiRT("shutdown-native-session")
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypePiAgent, runtime)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypePiAgent, runtime)
 	t.Cleanup(restore)
 	dir, err := os.MkdirTemp("", "ard-cleanup")
 	require.NoError(t, err)
@@ -2270,8 +2419,11 @@ func connectDaemonClient(t *testing.T, d *Daemon, fingerprint string, pair *agen
 
 func daemonPiRunParams(t *testing.T, conversationID string, generation string) wire.RunParams {
 	t.Helper()
-	backend, err := json.Marshal(agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypePiAgent), Name: "pi",
+	backend, err := json.Marshal(engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypePiAgent),
+			Name: "pi",
+		},
 	})
 	require.NoError(t, err)
 	return wire.RunParams{
@@ -2349,9 +2501,24 @@ func TestDaemon_GivenLoggedOutDaemon_WhenEngineRPCIsAuthenticated_ThenRejectsIt(
 	}
 }
 
-func TestDaemon_GivenLoggedInDaemon_WhenEngineRPCsAreCalled_ThenTheyUseLocalStateAndKeepSecretsPrivate(t *testing.T) {
+// Given 一台已登录的 agentred,账号供应商在 state 里只有元数据,When 控制台对它做供应商测试与
+// 模型发现,Then key 经设备凭据向账号服务器租来、只在内存里用(发现复用同一份),应答不带它,
+// 用过之后 state.json 里也没有它的任何字节。
+func TestDaemon_GivenLoggedInDaemon_WhenEngineRPCsAreCalled_ThenTheyLeaseTheKeyAndKeepItOffDisk(t *testing.T) {
+	var leasePurposes []string
+	var leaseMu sync.Mutex
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case syncwire.PathProviderLease:
+			assert.Equal(t, "Bearer device-access-token", r.Header.Get("Authorization"))
+			var request syncwire.LeaseRequest
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&request))
+			leaseMu.Lock()
+			leasePurposes = append(leasePurposes, request.Purpose)
+			leaseMu.Unlock()
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": syncwire.LeaseResponse{
+				ProviderKey: request.ProviderKey, APIKey: "daemon-engine-secret", ExpiresAt: time.Now().Add(30 * time.Minute).UnixMilli(),
+			}})
 		case "/chat/completions":
 			assert.Equal(t, "Bearer daemon-engine-secret", r.Header.Get("Authorization"))
 			_, err := w.Write([]byte(`{"choices":[{"message":{"content":"ok"}}]}`))
@@ -2372,14 +2539,14 @@ func TestDaemon_GivenLoggedInDaemon_WhenEngineRPCsAreCalled_ThenTheyUseLocalStat
 	st.Login("account-42", state.AccountCredential{AccessToken: "device-access-token"})
 	st.Mutate(func(s *state.State) {
 		s.LLMProviders["provider-key"] = state.LLMProviderMeta{
-			Type: "openai-chat", BaseURL: server.URL, APIKey: "daemon-engine-secret",
+			Type: "openai-chat", BaseURL: server.URL,
 			DefaultModelKey: "model-key",
 			Models:          []state.LLMModelMeta{{ModelKey: "model-key", ModelID: "gpt-daemon", Enabled: true}},
 		}
 	})
 	require.NoError(t, st.Save())
 
-	d := startEngineDaemon(t, Options{DataDir: dir, LANHost: "127.0.0.1", LANPort: 0})
+	d := startEngineDaemon(t, Options{DataDir: dir, LANHost: "127.0.0.1", LANPort: 0, AccountServerURL: server.URL})
 
 	conn, _ := pairDaemonClient(t, d, "sha256:engine-claimed")
 	t.Cleanup(func() { _ = conn.Close() })
@@ -2405,6 +2572,14 @@ func TestDaemon_GivenLoggedInDaemon_WhenEngineRPCsAreCalled_ThenTheyUseLocalStat
 	assert.Len(t, scanned.GetItems(), 3)
 	assert.NotContains(t, mustJSON(t, scanned), "path")
 	assert.NotContains(t, mustJSON(t, scanned), "/")
+
+	leaseMu.Lock()
+	assert.Equal(t, []string{syncwire.LeasePurposeTest}, leasePurposes, "the test leases the key; discovery reuses the lease still held in memory")
+	leaseMu.Unlock()
+	require.NoError(t, d.state.Save())
+	onDisk, err := os.ReadFile(filepath.Join(dir, "state.json")) //nolint:gosec // G304: the path is this test's own temp dir
+	require.NoError(t, err)
+	assert.NotContains(t, string(onDisk), "daemon-engine-secret", "a leased key never reaches state.json")
 }
 
 func engineDataDir(t *testing.T) string {
@@ -2528,10 +2703,10 @@ func TestDaemon_PayloadBudgetMatchesTheRelayServer(t *testing.T) {
 // chat_svc 经 remote.WithConversationIDResolver 注入),而这里没有那张表,所以 rig
 // 把这个函数原样注入给 remote.Runtime,用例断言的就是它。
 //
-// 取值形态无所谓,只要是个合法且逐会话唯一的 uuid;连接注册表那几个用例只要一个
+// 取值后 12 位随会话号递增(按 id 排序即按会话号排序),连接注册表那几个用例只要一个
 // 合法 uuid,用它同样合适。
 func convID(n int64) string {
-	return conversationid.Derive(conversationid.Namespace, string(rigDeviceFingerprint), strconv.FormatInt(n, 10))
+	return fmt.Sprintf("018f4c1a-0000-7000-8000-%012x", n)
 }
 
 // TestDaemon_EveryTableHasAutoIncrementIDPrimaryKey 钉死 agentred 库的行身份约定：迁移
@@ -2577,6 +2752,263 @@ WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name != 'migrations'`).Sca
 				"primary key is not AUTOINCREMENT; DDL:\n%s", table.SQL)
 		})
 	}
+}
+
+// agentredBaselineMigrationIDs 是 agentred 首发基线的两份迁移编号(规格 2026-11-30
+// 「迁移基线」):会话与转录、端口转发。
+//
+// 编号全部是新取的:gormigrate 只按编号跳过已执行过的迁移,沿用旧链编号的基线会在旧库上
+// 被静默跳过,于是「旧库在第一条语句失败」这条边界根本不会被触发。
+var agentredBaselineMigrationIDs = []string{"202612010101", "202612010102"}
+
+// assertAgentredLedgerStartsWithBaseline 只固定开头两条:基线之后照常在末尾追加迁移。
+func assertAgentredLedgerStartsWithBaseline(t *testing.T, ids []string) {
+	t.Helper()
+	n := len(agentredBaselineMigrationIDs)
+	require.GreaterOrEqual(t, len(ids), n, "migrations ledger = %v, want it to start with %v", ids, agentredBaselineMigrationIDs)
+	assert.Equal(t, agentredBaselineMigrationIDs, ids[:n],
+		"migrations ledger = %v, want it to start with %v", ids, agentredBaselineMigrationIDs)
+}
+
+// TestDaemon_BaselineMigrationsAreTwoFixedIDs 钉死首发基线的编号清单:全新库的迁移记录必须
+// 以这两条开头,少一条、换了编号或中间插一条都会失败。
+func TestDaemon_BaselineMigrationsAreTwoFixedIDs(t *testing.T) {
+	d, err := New(Options{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(d.db) })
+
+	var ids []string
+	require.NoError(t, d.db.Raw("SELECT id FROM migrations ORDER BY id").Scan(&ids).Error)
+	assertAgentredLedgerStartsWithBaseline(t, ids)
+}
+
+// TestDaemon_SecondStartAddsNoRecordsOrSchemaChanges 钉死真实启动路径上的幂等:同一份数据
+// 目录起两次,迁移记录、表结构和任何一张表的任何一行都没变。
+func TestDaemon_SecondStartAddsNoRecordsOrSchemaChanges(t *testing.T) {
+	dir := t.TempDir()
+	first, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(first.db) })
+	before := snapshotAgentredDB(t, first.db)
+
+	var firstIDs []string
+	require.NoError(t, first.db.Raw("SELECT id FROM migrations ORDER BY id").Scan(&firstIDs).Error)
+
+	second, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(second.db) })
+	after := snapshotAgentredDB(t, second.db)
+
+	var secondIDs []string
+	require.NoError(t, second.db.Raw("SELECT id FROM migrations ORDER BY id").Scan(&secondIDs).Error)
+	assertAgentredLedgerStartsWithBaseline(t, secondIDs)
+	assert.Equal(t, firstIDs, secondIDs, "second start added or removed migration records")
+	for _, line := range diffAgentredDBSnapshots(before, after) {
+		t.Errorf("second start changed the database: %s", line)
+	}
+}
+
+// seedExistingAgentredDatabase 造一份「旧库」:已经有 daemon_sessions(含一行数据)和一条
+// 旧迁移记录。基线第一条语句就撞上它。
+func seedExistingAgentredDatabase(t *testing.T, path string) {
+	t.Helper()
+	gormDB, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite %s: %v", path, err)
+	}
+	sqlDB, err := gormDB.DB()
+	if err != nil {
+		t.Fatalf("DB() on %s: %v", path, err)
+	}
+	defer func() {
+		if err := sqlDB.Close(); err != nil {
+			t.Fatalf("close sqlite %s: %v", path, err)
+		}
+	}()
+
+	for _, stmt := range []string{
+		`CREATE TABLE migrations (id TEXT, PRIMARY KEY (id))`,
+		`INSERT INTO migrations (id) VALUES ('202609040101')`,
+		`CREATE TABLE daemon_sessions (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	conversation_id TEXT NOT NULL,
+	peer_fingerprint TEXT NOT NULL,
+	title TEXT NOT NULL DEFAULT ''
+)`,
+		`INSERT INTO daemon_sessions (conversation_id, peer_fingerprint, title)
+VALUES ('kept-conversation', 'sha256:kept', 'kept')`,
+	} {
+		if err := gormDB.Exec(stmt).Error; err != nil {
+			t.Fatalf("seed existing database: %v\n%s", err, stmt)
+		}
+	}
+}
+
+// TestDaemon_RefusesADatabaseThatAlreadyHasDaemonSessions 钉死旧库的边界:库里已经有
+// daemon_sessions(带一行数据)和一条旧迁移记录时,启动在第一条建表语句失败;失败后表结构、
+// 数据和迁移记录一格都不变(整轮迁移连同迁移记录一起回滚)。
+func TestDaemon_RefusesADatabaseThatAlreadyHasDaemonSessions(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "agentred.db")
+	seedExistingAgentredDatabase(t, dbPath)
+	before := snapshotAgentredDBFile(t, dbPath)
+
+	_, err := New(Options{DataDir: dir})
+	require.Error(t, err, "New() succeeded on a database that already has daemon_sessions")
+	assert.Contains(t, err.Error(), "table daemon_sessions already exists",
+		"New() error = %v, want the first baseline statement to fail", err)
+
+	// 重新打开同一份文件既是「再读一遍」也是「句柄已释放」:失败路径上 daemon.go 会关库。
+	after := snapshotAgentredDBFile(t, dbPath)
+	for _, line := range diffAgentredDBSnapshots(before, after) {
+		t.Errorf("failed startup changed the existing database: %s", line)
+	}
+
+	// WAL 的 -wal / -shm 随最后一个连接关闭一起消失;它们还留着说明失败路径漏了一个句柄。
+	for _, suffix := range []string{"-wal", "-shm"} {
+		_, statErr := os.Stat(dbPath + suffix)
+		assert.True(t, os.IsNotExist(statErr), "sidecar %s still exists after a failed New(): %v", suffix, statErr)
+	}
+}
+
+// TestDaemon_BaselineFailureRollsBackTheWholeChain 钉死「整轮迁移是一个事务」:只预先建出
+// 第二份迁移的表,第一份会完整跑完并写下记录,到第二份才撞车。此时第一份建的表、索引和
+// 迁移记录(包括 migrations 表本身)都必须回滚 —— 只让第一条语句失败测不出这一点,
+// 因为那时有没有事务结果都一样。
+func TestDaemon_BaselineFailureRollsBackTheWholeChain(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "agentred.db")
+	gormDB, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, gormDB.Exec(`CREATE TABLE port_forwards (id INTEGER PRIMARY KEY AUTOINCREMENT)`).Error)
+	closeDB(gormDB)
+	before := snapshotAgentredDBFile(t, dbPath)
+
+	_, err = New(Options{DataDir: dir})
+	require.Error(t, err, "New() succeeded with port_forwards already present")
+	assert.Contains(t, err.Error(), "table port_forwards already exists")
+
+	for _, line := range diffAgentredDBSnapshots(before, snapshotAgentredDBFile(t, dbPath)) {
+		t.Errorf("a failed migration left changes behind: %s", line)
+	}
+}
+
+// agentredDBSnapshot 是一份库的快照:schema 对象(表 / 索引的建法)与每张表的全部行(按
+// rowid 排序)。用来断言「失败或重复启动之后什么都没变」。
+type agentredDBSnapshot struct {
+	schema []string
+	rows   map[string][]string
+}
+
+func snapshotAgentredDBFile(t *testing.T, path string) agentredDBSnapshot {
+	t.Helper()
+	gormDB, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite %s: %v", path, err)
+	}
+	sqlDB, err := gormDB.DB()
+	if err != nil {
+		t.Fatalf("DB() on %s: %v", path, err)
+	}
+	defer func() { _ = sqlDB.Close() }()
+	return snapshotAgentredDB(t, gormDB)
+}
+
+func snapshotAgentredDB(t *testing.T, gormDB *gorm.DB) agentredDBSnapshot {
+	t.Helper()
+	var objects []struct {
+		Type string `gorm:"column:type"`
+		Name string `gorm:"column:name"`
+		SQL  string `gorm:"column:sql"`
+	}
+	if err := gormDB.Raw(`SELECT type, name, COALESCE(sql, '') AS sql FROM sqlite_master
+WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name`).Scan(&objects).Error; err != nil {
+		t.Fatalf("read sqlite_master: %v", err)
+	}
+	snap := agentredDBSnapshot{rows: map[string][]string{}}
+	for _, object := range objects {
+		snap.schema = append(snap.schema, object.Type+" "+object.Name+": "+object.SQL)
+		if object.Type == "table" {
+			snap.rows[object.Name] = selectAllRowsForSnapshot(t, gormDB, object.Name)
+		}
+	}
+	return snap
+}
+
+func selectAllRowsForSnapshot(t *testing.T, gormDB *gorm.DB, table string) []string {
+	t.Helper()
+	rows, err := gormDB.Raw(`SELECT * FROM "` + table + `" ORDER BY rowid`).Rows()
+	if err != nil {
+		t.Fatalf("select %s: %v", table, err)
+	}
+	defer func() { _ = rows.Close() }()
+	columns, err := rows.Columns()
+	if err != nil {
+		t.Fatalf("columns of %s: %v", table, err)
+	}
+	var out []string
+	for rows.Next() {
+		values := make([]any, len(columns))
+		targets := make([]any, len(columns))
+		for i := range values {
+			targets[i] = &values[i]
+		}
+		if err := rows.Scan(targets...); err != nil {
+			t.Fatalf("scan %s: %v", table, err)
+		}
+		cells := make([]string, len(columns))
+		for i, value := range values {
+			switch v := value.(type) {
+			case nil:
+				cells[i] = "<null>"
+			case []byte:
+				cells[i] = string(v)
+			default:
+				cells[i] = fmt.Sprint(v)
+			}
+		}
+		out = append(out, strings.Join(cells, "|"))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate %s: %v", table, err)
+	}
+	return out
+}
+
+func diffAgentredDBSnapshots(before, after agentredDBSnapshot) []string {
+	var out []string
+	if len(before.schema) != len(after.schema) {
+		out = append(out, fmt.Sprintf("schema object count %d -> %d", len(before.schema), len(after.schema)))
+	}
+	for i := 0; i < len(before.schema) && i < len(after.schema); i++ {
+		if before.schema[i] != after.schema[i] {
+			out = append(out, fmt.Sprintf("schema %q -> %q", before.schema[i], after.schema[i]))
+		}
+	}
+	names := make([]string, 0, len(before.rows)+len(after.rows))
+	seen := map[string]struct{}{}
+	for name := range before.rows {
+		seen[name] = struct{}{}
+		names = append(names, name)
+	}
+	for name := range after.rows {
+		if _, ok := seen[name]; !ok {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		want, wantOK := before.rows[name]
+		got, gotOK := after.rows[name]
+		if !wantOK || !gotOK {
+			out = append(out, fmt.Sprintf("table %s present %t -> %t", name, wantOK, gotOK))
+			continue
+		}
+		if strings.Join(want, "\n") != strings.Join(got, "\n") {
+			out = append(out, fmt.Sprintf("table %s rows %v -> %v", name, want, got))
+		}
+	}
+	return out
 }
 
 // ---- Task 7: direct-credential reconciliation (D12/D13) ----

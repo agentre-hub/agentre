@@ -153,7 +153,8 @@ func sessionWireCases() []sessionWireCase {
 			request:     &agentrewire.RuntimeRunRequest{ConversationId: missing, UserText: "go"},
 			newResponse: func() proto.Message { return &agentrewire.RuntimeRunResponse{} },
 			assert: func(t *testing.T, _ proto.Message, err error) {
-				requireWireError(t, err, -32603, `backend "" not registered`)
+				// runtime.run 只有引擎配置一条路:不带它的请求在边界上按参数错拒掉。
+				requireWireError(t, err, -32602, "runtime.run needs an engine profile")
 			},
 		},
 		{

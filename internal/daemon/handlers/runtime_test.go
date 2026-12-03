@@ -29,7 +29,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/handlers/mock_handlers"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -67,7 +67,9 @@ type fullRT struct {
 	// autoFn 提供 AutonomousTurns(sid) 的返回 channel;nil → 立即 close(不转发)。
 	autoFn func(sid int64) <-chan agentruntime.AutonomousTurn
 
-	steerErr   error
+	steerErr error
+	// steerFn 在 Steer 返回之前跑:模拟 backend 当场消费这条插话。
+	steerFn    func(queuedID string)
 	steerCalls []steerCall
 
 	cancelSteerFn   func(int64, string) ([]string, error)
@@ -184,6 +186,9 @@ func (r *fullRT) Steer(_ context.Context, sid int64, queuedID, text string) erro
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.steerCalls = append(r.steerCalls, steerCall{sid, queuedID, text})
+	if r.steerFn != nil {
+		r.steerFn(queuedID)
+	}
 	return r.steerErr
 }
 
@@ -408,6 +413,23 @@ func (n *recordingOutbound) waitFramesUntil(t *testing.T, done func([]notifyFram
 	t.Helper()
 	n.waitFor(t, func() bool { return done(n.snapshot()) }, describe)
 	return n.snapshot()
+}
+
+// waitTurnsDone 等到第 want 轮的终态帧。接着要再开一轮的用例必须等它：会话在终态帧之前才
+// 落回空闲，按帧数等可能停在上一轮还没收尾的时候，下一轮就会被拒（ErrSessionRunning）。
+func (n *recordingOutbound) waitTurnsDone(t *testing.T, want int) {
+	t.Helper()
+	count := func() int {
+		done := 0
+		for _, frame := range n.snapshot() {
+			if frame.method == wire.NotifyRunResultDone {
+				done++
+			}
+		}
+		return done
+	}
+	n.waitFor(t, func() bool { return count() >= want },
+		func() string { return fmt.Sprintf("%d finished turns; got %d", want, count()) })
 }
 
 func (n *recordingOutbound) waitFor(t *testing.T, done func() bool, describe func() string) {
@@ -703,13 +725,13 @@ func setupRuntimeTest(t *testing.T, rt agentruntime.Runtime) (
 	gw := mock_handlers.NewMockGatewayPort(ctrl)
 	lookup := mock_handlers.NewMockLLMProviderLookupPort(ctrl)
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor:    notif.notifierFor,
 		Sessions:     sess,
 		SessionQuery: sess,
 		Gateway:      gw,
 		Lookup:       lookup,
-		RuntimeFor: func(_ agent_backend_entity.BackendType) agentruntime.Runtime {
+		RuntimeFor: func(_ engine_profile_entity.BackendType) agentruntime.Runtime {
 			return rt
 		},
 	})
@@ -722,24 +744,24 @@ func setupRuntimeTestWithCLIOverlay(t *testing.T, rt agentruntime.Runtime,
 	t.Helper()
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
-		RuntimeFor:        func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
-		CLIPathForBackend: resolve,
+		RuntimeFor:        func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
+		CLIPathForRuntime: resolve,
 	})
 	return context.Background(), notif, h
 }
 
 func setupRuntimeTestWithBackendConfig(t *testing.T, rt agentruntime.Runtime,
-	resolve func(string) (enginesnapshot.Backend, bool),
+	resolve func(string) (enginesnapshot.Profile, bool),
 ) (context.Context, *recordingOutbound, *handlers.RuntimeHandlers) {
 	t.Helper()
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
-		RuntimeFor:             func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
-		BackendConfigForSyncID: resolve,
+		RuntimeFor:             func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
+		EngineProfileForSyncID: resolve,
 	})
 	return context.Background(), notif, h
 }
@@ -755,7 +777,7 @@ func setupRuntimeTestWithSessions(t *testing.T, rt agentruntime.Runtime) (
 	t.Helper()
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := newRuntimeHandlersOn(rt, sess, notif)
+	h := newRuntimeHandlersOn(t, rt, sess, notif)
 	return context.Background(), notif, sess, h
 }
 
@@ -763,35 +785,59 @@ func setupRuntimeTestWithSessions(t *testing.T, rt agentruntime.Runtime) (
 // 生产上每条连接的 bindConn 都这么造一个(见 daemon.bindConn),而它们背后是同一个
 // Daemon 级的会话仓储。判别「轮次真的结束了」与「这个 handler 从没拥有过它」需要的
 // 正是这个形状。
-func newRuntimeHandlersOn(rt agentruntime.Runtime, sess *recordingSessions, notif *recordingOutbound) *handlers.RuntimeHandlers {
-	return handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+func newRuntimeHandlersOn(t *testing.T, rt agentruntime.Runtime, sess *recordingSessions, notif *recordingOutbound) *handlers.RuntimeHandlers {
+	return handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor:    notif.notifierFor,
 		Sessions:     sess,
 		SessionQuery: sess,
-		RuntimeFor: func(_ agent_backend_entity.BackendType) agentruntime.Runtime {
+		RuntimeFor: func(_ engine_profile_entity.BackendType) agentruntime.Runtime {
 			return rt
 		},
 	})
 }
 
-func backendProto(_ *testing.T, be agent_backend_entity.AgentBackend) *agentrewire.AgentBackend {
-	return protowire.BackendToProto(&be)
+// engineProfileProto 把一份后端视图翻成线上的引擎配置(与桌面端发起时同一条转换);CLI 路径
+// 不在其中,由调用方单列在 cli_path 上。
+//
+// 桌面端交来的永远是**完整配置**:它的后端视图来自库里那一行,名称经实体校验不会为空
+// (见 handlers.engineProfileCarriesSettings)。用例只关心某一格设置时名称可以省,这里补上
+// 类型名 —— 不补的话它就成了一条「只点名、不带设置」的空壳,而空壳必须能解析出账号配置
+// (见 resolveTurnEngineProfile)。要造空壳用 engineProfileStub。
+func engineProfileProto(t *testing.T, be engine_profile_entity.Backend) *agentrewire.EngineProfile {
+	t.Helper()
+	if strings.TrimSpace(be.Name) == "" {
+		be.Name = be.Type
+	}
+	raw, err := json.Marshal(be)
+	require.NoError(t, err)
+	request, err := protowire.RunRequestToProto(wire.RunParams{Backend: raw})
+	require.NoError(t, err)
+	return request.GetEngineProfile()
+}
+
+// engineProfileStub 是账号侧派发的形状:只有运行时类型与已知的同步身份,没有任何设置
+// (控制台 / agrctl 的新会话派发、以及只带 {type} 的续聊 / compact)。
+func engineProfileStub(typ, syncID string) *agentrewire.EngineProfile {
+	return &agentrewire.EngineProfile{Type: typ, SyncId: syncID}
 }
 
 // ── Capabilities ────────────────────────────────────────────────────────────
 
 func TestRuntime_Run_GivenAccountCLIOverlay_WhenExecuting_ThenUsesOverlayWithoutPersistingItInBackendIdentity(t *testing.T) {
 	rt := &fullRT{}
-	ctx, notif, h := setupRuntimeTestWithCLIOverlay(t, rt, func(syncID string) (string, bool) {
-		assert.Equal(t, "backend-sync-1", syncID)
+	ctx, notif, h := setupRuntimeTestWithCLIOverlay(t, rt, func(runtimeType string) (string, bool) {
+		assert.Equal(t, "claudecode", runtimeType, "the device's CLI path override is per runtime type")
 		return "/private/bin/claude", true
 	})
-	be := agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypeClaudeCode), CLIPath: "/desktop/bin/claude",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+		CLIPath: "/desktop/bin/claude",
 	}
 	be.SyncID = "backend-sync-1"
 
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(71)})
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(71)})
 	require.NoError(t, err)
 	_ = notif.waitFrames(t, 1)
 	rt.mu.Lock()
@@ -805,9 +851,14 @@ func TestRuntime_Run_GivenAccountCLIOverlay_WhenExecuting_ThenUsesOverlayWithout
 func TestRuntime_Run_GivenNoSuccessfulAccountSnapshot_WhenExecuting_ThenKeepsPairedDesktopCLIPath(t *testing.T) {
 	rt := &fullRT{}
 	ctx, notif, h := setupRuntimeTestWithCLIOverlay(t, rt, func(string) (string, bool) { return "", false })
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), CLIPath: "/paired/bin/claude"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+		CLIPath: "/paired/bin/claude",
+	}
 
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(72)})
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(72)})
 	require.NoError(t, err)
 	_ = notif.waitFrames(t, 1)
 	rt.mu.Lock()
@@ -818,20 +869,69 @@ func TestRuntime_Run_GivenNoSuccessfulAccountSnapshot_WhenExecuting_ThenKeepsPai
 		"logged-out daemons and pre-snapshot paired desktop calls keep their existing execution path")
 }
 
+// Given 一轮 runtime.run 带了引擎配置（以及单列的 CLI 路径），When 执行，Then 交给 runtime 的
+// 后端按引擎配置建（设置、同步身份、单列的 CLI 路径）—— spec 2026-11-25「开一轮的请求带引擎
+// 配置（而不是后端）」。
+func TestRuntime_Run_GivenEngineProfile_WhenExecuting_ThenBuildsTheTurnFromIt(t *testing.T) {
+	rt := &fullRT{}
+	ctx, notif, h := setupRuntimeTestWithCLIOverlay(t, rt, func(string) (string, bool) { return "", false })
+
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
+		EngineProfile: &agentrewire.EngineProfile{
+			Id: 31, SyncId: "profile-31", Type: string(engine_profile_entity.TypeClaudeCode), Name: "desktop claude",
+			LlmModelKey: "model-x", DefaultPermissionMode: "acceptEdits",
+		},
+		CliPath:        "/engine/claude",
+		ConversationId: convID(73),
+	})
+	require.NoError(t, err)
+	_ = notif.waitFrames(t, 1)
+	rt.mu.Lock()
+	runReqs := append([]runCall(nil), rt.runReqs...)
+	rt.mu.Unlock()
+	require.Len(t, runReqs, 1)
+	got := runReqs[0].req.Backend
+	require.NotNil(t, got)
+	assert.Equal(t, "profile-31", got.SyncID)
+	assert.Equal(t, "model-x", got.LLMModelKey)
+	assert.Equal(t, "acceptEdits", got.DefaultPermissionMode)
+	assert.Equal(t, "/engine/claude", got.CLIPath)
+}
+
+// Given runtime.run 只有引擎配置这一条路(没有别的执行目标字段),
+// When 一条请求不带引擎配置,Then 执行端读不出运行时类型,拒绝这一轮,不开任何 runtime。
+func TestRuntime_Run_GivenNoEngineProfile_WhenExecuting_ThenRefusedWithoutStartingATurn(t *testing.T) {
+	rt := &fullRT{}
+	ctx, _, h := setupRuntimeTestWithCLIOverlay(t, rt, func(string) (string, bool) { return "", false })
+
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{ConversationId: convID(74), UserText: "hi"})
+	var rpcErr *rpcerror.Error
+	require.ErrorAs(t, err, &rpcErr)
+	assert.Equal(t, rpcerror.CodeInvalidParams, rpcErr.Code)
+	assert.Contains(t, rpcErr.Message, "engine profile")
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	assert.Empty(t, rt.runReqs)
+}
+
 func TestRuntime_Run_GivenBrowserDispatchBySyncID_WhenSnapshotHasACPConfig_ThenAppliesConfigBeforeRuntimeStarts(t *testing.T) {
 	rt := &fullRT{}
-	ctx, notif, h := setupRuntimeTestWithBackendConfig(t, rt, func(syncID string) (enginesnapshot.Backend, bool) {
+	ctx, notif, h := setupRuntimeTestWithBackendConfig(t, rt, func(syncID string) (enginesnapshot.Profile, bool) {
 		assert.Equal(t, "be-acp", syncID)
-		return enginesnapshot.Backend{AgentBackendConfig: syncwire.AgentBackendConfig{
+		return enginesnapshot.Profile{EngineProfileConfig: syncwire.EngineProfileConfig{
 			ACPCommand: "npx",
 			ACPArgs:    []string{"-y", "@agentclientprotocol/codex-acp"},
 		}}, true
 	})
 	// 浏览器/云派发只带 type + sync_id:身份在,启动配置不在。
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeACP)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeACP),
+		},
+	}
 	be.SyncID = "be-acp"
 
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(81)})
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(81)})
 	require.NoError(t, err)
 	_ = notif.waitFrames(t, 1)
 	rt.mu.Lock()
@@ -848,13 +948,18 @@ func TestRuntime_Run_GivenBrowserDispatchBySyncID_WhenSnapshotHasACPConfig_ThenA
 // 直接桌面调用残留在本轮副本上的旧值会把账号配置盖回去。
 func TestRuntime_Run_GivenSnapshotConfig_WhenApplying_ThenReplacesWholeConfigNotOneField(t *testing.T) {
 	rt := &fullRT{}
-	ctx, notif, h := setupRuntimeTestWithBackendConfig(t, rt, func(string) (enginesnapshot.Backend, bool) {
-		return enginesnapshot.Backend{AgentBackendConfig: syncwire.AgentBackendConfig{Sandbox: "read-only"}}, true
+	ctx, notif, h := setupRuntimeTestWithBackendConfig(t, rt, func(string) (enginesnapshot.Profile, bool) {
+		return enginesnapshot.Profile{EngineProfileConfig: syncwire.EngineProfileConfig{Sandbox: "read-only"}}, true
 	})
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), Approval: "never"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:     string(engine_profile_entity.TypeCodex),
+			Approval: "never",
+		},
+	}
 	be.SyncID = "be-codex"
 
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(82)})
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(82)})
 	require.NoError(t, err)
 	_ = notif.waitFrames(t, 1)
 	rt.mu.Lock()
@@ -868,15 +973,19 @@ func TestRuntime_Run_GivenSnapshotConfig_WhenApplying_ThenReplacesWholeConfigNot
 
 func TestRuntime_Run_GivenNoSnapshotEntry_WhenRequestAlreadyHasBackendConfig_ThenLeavesItUnchanged(t *testing.T) {
 	rt := &fullRT{}
-	ctx, notif, h := setupRuntimeTestWithBackendConfig(t, rt, func(string) (enginesnapshot.Backend, bool) {
-		return enginesnapshot.Backend{}, false
+	ctx, notif, h := setupRuntimeTestWithBackendConfig(t, rt, func(string) (enginesnapshot.Profile, bool) {
+		return enginesnapshot.Profile{}, false
 	})
-	be := agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypeACP), ACPCommand: "desktop-agent", ACPArgs: []string{"--desktop"},
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:       string(engine_profile_entity.TypeACP),
+			ACPCommand: "desktop-agent",
+			ACPArgs:    []string{"--desktop"},
+		},
 	}
 	be.SyncID = "be-acp"
 
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(83)})
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(83)})
 	require.NoError(t, err)
 	_ = notif.waitFrames(t, 1)
 	rt.mu.Lock()
@@ -891,13 +1000,17 @@ func TestRuntime_Run_GivenNoSnapshotEntry_WhenRequestAlreadyHasBackendConfig_The
 // TestRuntime_Run_GivenNoSnapshotEntryAndNoCommand_WhenDispatchingACP_ThenReturnsReadableMissingCommandError
 // 空快照条目不是崩溃条件:空壳请求交给真实 ACP runtime,得到的是既有的可读错误。
 func TestRuntime_Run_GivenNoSnapshotEntryAndNoCommand_WhenDispatchingACP_ThenReturnsReadableMissingCommandError(t *testing.T) {
-	ctx, _, h := setupRuntimeTestWithBackendConfig(t, acp.New(), func(string) (enginesnapshot.Backend, bool) {
-		return enginesnapshot.Backend{}, false
+	ctx, _, h := setupRuntimeTestWithBackendConfig(t, acp.New(), func(string) (enginesnapshot.Profile, bool) {
+		return enginesnapshot.Profile{}, false
 	})
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeACP)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeACP),
+		},
+	}
 	be.SyncID = "be-acp"
 
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(84)})
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(84)})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no acpCommand configured")
 }
@@ -906,19 +1019,24 @@ func TestRuntime_Run_GivenBackendConfigAndCLIPathOverlay_WhenExecuting_ThenKeeps
 	rt := &fullRT{}
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
-		BackendConfigForSyncID: func(string) (enginesnapshot.Backend, bool) {
-			return enginesnapshot.Backend{AgentBackendConfig: syncwire.AgentBackendConfig{DefaultPermissionMode: "plan"}}, true
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
+		EngineProfileForSyncID: func(string) (enginesnapshot.Profile, bool) {
+			return enginesnapshot.Profile{EngineProfileConfig: syncwire.EngineProfileConfig{DefaultPermissionMode: "plan"}}, true
 		},
-		CLIPathForBackend: func(string) (string, bool) { return "/private/bin/claude", true },
+		CLIPathForRuntime: func(string) (string, bool) { return "/private/bin/claude", true },
 	})
 	ctx := context.Background()
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), CLIPath: "/desktop/bin/claude"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+		CLIPath: "/desktop/bin/claude",
+	}
 	be.SyncID = "be-1"
 
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(85)})
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(85)})
 	require.NoError(t, err)
 	_ = notif.waitFrames(t, 1)
 	rt.mu.Lock()
@@ -934,7 +1052,7 @@ func TestRuntime_Capabilities_Found(t *testing.T) {
 	rt := &fullRT{cap: capability.Capabilities{}}
 	ctx, _, _, _, h := setupRuntimeTest(t, rt)
 
-	out, err := h.Capabilities(ctx, &agentrewire.RuntimeCapabilitiesRequest{BackendType: string(agent_backend_entity.TypeClaudeCode)})
+	out, err := h.Capabilities(ctx, &agentrewire.RuntimeCapabilitiesRequest{BackendType: string(engine_profile_entity.TypeClaudeCode)})
 	require.NoError(t, err)
 	assert.Empty(t, out.GetCapabilities())
 	assert.Equal(t, &agentrewire.PermissionModeMeta{}, out.GetPermissionMode())
@@ -957,11 +1075,16 @@ func TestRuntime_GoalRoutesWithoutActiveTurn(t *testing.T) {
 		ConversationId:    convID(42),
 		AgentId:           7,
 		ProviderSessionId: "thread-goal",
-		Backend:           protowire.BackendToProto(&agent_backend_entity.AgentBackend{ID: 3, Type: string(agent_backend_entity.TypeCodex), Name: "codex"}),
-		Cwd:               "/tmp/work",
-		Objective:         &objective,
-		Status:            &status,
-		TokenBudget:       &tokenBudget,
+		EngineProfile: engineProfileProto(t, engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeCodex),
+				Name: "codex",
+			},
+		}),
+		Cwd:         "/tmp/work",
+		Objective:   &objective,
+		Status:      &status,
+		TokenBudget: &tokenBudget,
 	}
 
 	setOut, err := h.SetGoal(ctx, params)
@@ -975,7 +1098,7 @@ func TestRuntime_GoalRoutesWithoutActiveTurn(t *testing.T) {
 	assert.Equal(t, "thread-goal", setReq.ProviderSessionID)
 	assert.Equal(t, "/tmp/work", setReq.Cwd)
 	require.NotNil(t, setReq.Backend)
-	assert.Equal(t, string(agent_backend_entity.TypeCodex), setReq.Backend.Type)
+	assert.Equal(t, string(engine_profile_entity.TypeCodex), setReq.Backend.Type)
 	require.NotNil(t, setReq.Objective)
 	assert.Equal(t, "ship goal rpc", *setReq.Objective)
 	require.NotNil(t, setReq.Status)
@@ -989,24 +1112,26 @@ func TestRuntime_GoalRoutesWithoutActiveTurn(t *testing.T) {
 	assert.Equal(t, "thread-goal", getOut.GetGoal().GetThreadId())
 	require.Len(t, rt.getGoalCalls, 1)
 	require.NotNil(t, rt.getGoalCalls[0].req.Backend)
-	assert.Equal(t, string(agent_backend_entity.TypeCodex), rt.getGoalCalls[0].req.Backend.Type)
+	assert.Equal(t, string(engine_profile_entity.TypeCodex), rt.getGoalCalls[0].req.Backend.Type)
 
 	clearOut, err := h.ClearGoal(ctx, params)
 	require.NoError(t, err)
 	assert.True(t, clearOut.GetCleared())
 	require.Len(t, rt.clearGoalCalls, 1)
 	require.NotNil(t, rt.clearGoalCalls[0].req.Backend)
-	assert.Equal(t, string(agent_backend_entity.TypeCodex), rt.clearGoalCalls[0].req.Backend.Type)
+	assert.Equal(t, string(engine_profile_entity.TypeCodex), rt.clearGoalCalls[0].req.Backend.Type)
 }
 
 func TestRuntime_GoalWithProviderUsesDaemonProviderAndGateway(t *testing.T) {
 	rt := &fullRT{}
 	ctx, _, gw, lookup, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{
-		ID:             3,
-		Type:           string(agent_backend_entity.TypeCodex),
-		Name:           "codex",
-		LLMProviderKey: "provider-key",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:             3,
+			Type:           string(engine_profile_entity.TypeCodex),
+			Name:           "codex",
+			LLMProviderKey: "provider-key",
+		},
 	}
 	lookup.EXPECT().FindByKey(ctx, "provider-key").Return(&llm_provider_entity.LLMProvider{
 		ProviderKey: "provider-key",
@@ -1016,8 +1141,8 @@ func TestRuntime_GoalWithProviderUsesDaemonProviderAndGateway(t *testing.T) {
 	lookup.EXPECT().ResolveModel(ctx, "provider-key", "").Return(handlers.EffectiveModel{ModelKey: "", ModelID: "gpt-5-codex"}, nil)
 	gw.EXPECT().URL().Return("http://127.0.0.1:12345")
 	gw.EXPECT().IssueToken(ctx, gomock.Any(), time.Hour).DoAndReturn(
-		func(_ context.Context, got *agent_backend_entity.AgentBackend, _ time.Duration) (string, error) {
-			assert.Equal(t, int64(3), got.ID)
+		func(_ context.Context, got *engine_profile_entity.Backend, _ time.Duration) (string, error) {
+			assert.Equal(t, string(engine_profile_entity.TypeCodex), got.Type)
 			assert.Equal(t, "provider-key", got.LLMProviderKey)
 			return "goal-token", nil
 		})
@@ -1027,7 +1152,7 @@ func TestRuntime_GoalWithProviderUsesDaemonProviderAndGateway(t *testing.T) {
 		ConversationId:    convID(42),
 		AgentId:           7,
 		ProviderSessionId: "thread-goal",
-		Backend:           protowire.BackendToProto(&be),
+		EngineProfile:     engineProfileProto(t, be), CliPath: be.CLIPath,
 	})
 	require.NoError(t, err)
 	require.Len(t, rt.getGoalCalls, 1)
@@ -1065,9 +1190,15 @@ func TestRuntime_Run_NoProvider_EmitsEventsAndDone(t *testing.T) {
 	}
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
 
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypePiAgent), Name: "x"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:   1,
+			Type: string(engine_profile_entity.TypePiAgent),
+			Name: "x",
+		},
+	}
 	ack, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId: convID(42),
 		AgentId:        7,
 		Cwd:            "/tmp",
@@ -1126,9 +1257,13 @@ func TestRuntime_Run_GivenRPCContextEndsAfterAck_ThenNonPiTurnKeepsDelivering(t 
 	baseCtx, notif, _, _, h := setupRuntimeTest(t, rt)
 	rpcCtx, cancelRPC := context.WithCancel(baseCtx)
 
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
 	_, err := h.Run(rpcCtx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId: convID(43),
 		UserText:       "hello",
 	})
@@ -1184,8 +1319,12 @@ func TestRuntime_Run_ForwardsContentBearingEventsWithoutLoggingPayload(t *testin
 	captured := captureRuntimeLogs(t)
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
 
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)}
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(142)})
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypePiAgent),
+		},
+	}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(142)})
 	require.NoError(t, err)
 	frames := notif.waitFrames(t, len(events)+2) // +1 turnStarted, +1 runResultDone
 
@@ -1248,8 +1387,12 @@ func TestRuntime_Run_AutonomousPayloadAndStopErrorRemainForwardedButNotLogged(t 
 	captured := captureRuntimeLogs(t)
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
 
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(143)})
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(143)})
 	require.NoError(t, err)
 	// 主轮 fanout 与自主轮是两个并发源,帧序不固定(带 StopErrMsg 的自主轮 done 帧可能
 	// 排在最后)。屏障必须等到三个哨兵都转发到位,数固定条数会在它到达前就取走快照。
@@ -1326,9 +1469,15 @@ func TestRuntime_Run_ForwardsAutonomousTurn(t *testing.T) {
 	}
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
 
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:   1,
+			Type: string(engine_profile_entity.TypeClaudeCode),
+			Name: "x",
+		},
+	}
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(42), AgentId: 7, Cwd: "/tmp", UserText: "hi",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(42), AgentId: 7, Cwd: "/tmp", UserText: "hi",
 	})
 	require.NoError(t, err)
 
@@ -1385,9 +1534,15 @@ func TestRuntime_Run_GivenPeerSource_ThenNoUserMessageMarkerIsInjected(t *testin
 	}
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
 
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:   1,
+			Type: string(engine_profile_entity.TypeClaudeCode),
+			Name: "x",
+		},
+	}
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:          backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId:   convID(42),
 		AgentId:          7,
 		Cwd:              "/tmp",
@@ -1422,9 +1577,15 @@ func TestRuntime_Run_NoUserMessageMarkerWhenNoSource(t *testing.T) {
 	}
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
 
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:   1,
+			Type: string(engine_profile_entity.TypeClaudeCode),
+			Name: "x",
+		},
+	}
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(42), AgentId: 7, Cwd: "/tmp", UserText: "hi",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(42), AgentId: 7, Cwd: "/tmp", UserText: "hi",
 	})
 	require.NoError(t, err)
 
@@ -1448,10 +1609,16 @@ func TestRuntime_Run_GivenDesktopCtlToken_ThenItIsNeverLogged(t *testing.T) {
 	}
 	captured := captureRuntimeLogs(t)
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:   1,
+			Type: string(engine_profile_entity.TypeClaudeCode),
+			Name: "x",
+		},
+	}
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(61), UserText: "hi",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(61), UserText: "hi",
 		DesktopCtlToken: token, DesktopSessionId: 55,
 	})
 	require.NoError(t, err)
@@ -1466,15 +1633,42 @@ func TestRuntime_Run_GivenDesktopCtlToken_ThenItIsNeverLogged(t *testing.T) {
 
 func TestRuntime_Run_BuiltinBackend_Rejected(t *testing.T) {
 	ctx, _, _, _, h := setupRuntimeTest(t, &fullRT{})
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeBuiltin)}
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be)})
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeBuiltin),
+		},
+	}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath})
 	require.Error(t, err)
+}
+
+// agentred 能存 Hermes 的登录并测连接,但不跑 hermes runtime:即使注册表能解出一个
+// runtime(这里的 fullRT 对任何类型都应答),Run 也要在边界上明确拒掉,而不是开起一轮。
+func TestRuntime_Run_HermesBackend_Rejected(t *testing.T) {
+	ctx, _, _, _, h := setupRuntimeTest(t, &fullRT{})
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:   9,
+			Type: string(engine_profile_entity.TypeHermes),
+		},
+	}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
+		EngineProfile: engineProfileProto(t, be), ConversationId: convID(92), UserText: "hi",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "hermes backend not supported in agentred")
 }
 
 func TestRuntime_Run_OpenClawRemoteSecretUnavailable(t *testing.T) {
 	ctx, _, _, _, h := setupRuntimeTest(t, nil)
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, agent_backend_entity.AgentBackend{ID: 9, Type: string(agent_backend_entity.TypeOpenClaw), DeviceFingerprint: "7"}),
+		EngineProfile: engineProfileProto(t, engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:   9,
+				Type: string(engine_profile_entity.TypeOpenClaw),
+			},
+			DeviceFingerprint: "7",
+		}),
 		ConversationId: convID(91),
 	})
 	require.Error(t, err)
@@ -1484,8 +1678,12 @@ func TestRuntime_Run_OpenClawRemoteSecretUnavailable(t *testing.T) {
 func TestRuntime_Run_UnknownBackendType_Errors(t *testing.T) {
 	// runtimeFor returns nil for unknown type.
 	ctx, _, _, _, h := setupRuntimeTest(t, nil)
-	be := agent_backend_entity.AgentBackend{Type: "ghost"}
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be)})
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: "ghost",
+		},
+	}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath})
 	require.Error(t, err)
 }
 
@@ -1500,9 +1698,11 @@ func TestRuntime_Run_EffectiveKeyPreferredOverAgentBinding(t *testing.T) {
 		return ch, &agentruntime.RunResult{}, nil
 	}
 	ctx, _, gw, lookup, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{
-		Type:           string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "agent-bound-key",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "agent-bound-key",
+		},
 	}
 	// 会话所选供应商在 daemon 上也存在 → 用它,不用 agent 绑定。
 	lookup.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{
@@ -1513,7 +1713,7 @@ func TestRuntime_Run_EffectiveKeyPreferredOverAgentBinding(t *testing.T) {
 	gw.EXPECT().URL().Return("").AnyTimes()
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId: convID(42),
 		LlmProviderKey: "session-key",
 	})
@@ -1533,9 +1733,11 @@ func TestRuntime_Run_EffectiveKeyMissing_FallsBackToAgentBinding(t *testing.T) {
 		return ch, &agentruntime.RunResult{}, nil
 	}
 	ctx, _, gw, lookup, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{
-		Type:           string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "agent-bound-key",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "agent-bound-key",
+		},
 	}
 	// 会话所选供应商在 daemon 缺失 → 查 agent 绑定。
 	lookup.EXPECT().FindByKey(ctx, "session-key").Return(nil, errors.New("provider session-key not configured"))
@@ -1547,7 +1749,7 @@ func TestRuntime_Run_EffectiveKeyMissing_FallsBackToAgentBinding(t *testing.T) {
 	gw.EXPECT().URL().Return("").AnyTimes()
 
 	ack, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId: convID(42),
 		LlmProviderKey: "session-key",
 	})
@@ -1568,9 +1770,11 @@ func TestRuntime_Run_EffectiveKeyInactive_FallsBackToAgentBinding(t *testing.T) 
 		return ch, &agentruntime.RunResult{}, nil
 	}
 	ctx, _, gw, lookup, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{
-		Type:           string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "agent-bound-key",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "agent-bound-key",
+		},
 	}
 	// 会话所选供应商已停用(Status=0) → 回退 agent 绑定。
 	lookup.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{
@@ -1585,7 +1789,7 @@ func TestRuntime_Run_EffectiveKeyInactive_FallsBackToAgentBinding(t *testing.T) 
 	gw.EXPECT().URL().Return("").AnyTimes()
 
 	ack, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId: convID(42),
 		LlmProviderKey: "session-key",
 	})
@@ -1606,14 +1810,16 @@ func TestRuntime_Run_EffectiveKeyMissing_NoAgentBinding_FallsBackToCLILogin(t *t
 		return ch, &agentruntime.RunResult{}, nil
 	}
 	ctx, _, _, lookup, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{
-		Type:           string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "",
+		},
 	}
 	lookup.EXPECT().FindByKey(ctx, "session-key").Return(nil, errors.New("provider session-key not configured"))
 
 	ack, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId: convID(42),
 		LlmProviderKey: "session-key",
 	})
@@ -1626,13 +1832,15 @@ func TestRuntime_Run_EffectiveKeyMissing_NoAgentBinding_FallsBackToCLILogin(t *t
 func TestRuntime_Run_ProviderLookupMissing_ReturnsProviderMissingCode(t *testing.T) {
 	rt := &fullRT{}
 	ctx, _, _, lookup, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{
-		Type:           string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "missing-key",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "missing-key",
+		},
 	}
 	lookup.EXPECT().FindByKey(ctx, "missing-key").Return(nil, errors.New("provider missing-key not configured"))
 
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(73)})
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(73)})
 	require.Error(t, err)
 
 	var rpcErr *rpcerror.Error
@@ -1654,10 +1862,12 @@ func TestRuntime_Run_EffectiveConfig_MatchesDesktopFieldForField(t *testing.T) {
 		return ch, &agentruntime.RunResult{}, nil
 	}
 	ctx, _, gw, lookup, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{
-		Type:           string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "pk",
-		LLMModelKey:    "model-opus",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "pk",
+			LLMModelKey:    "model-opus",
+		},
 	}
 	lookup.EXPECT().FindByKey(ctx, "pk").Return(&llm_provider_entity.LLMProvider{
 		ProviderKey: "pk",
@@ -1676,7 +1886,7 @@ func TestRuntime_Run_EffectiveConfig_MatchesDesktopFieldForField(t *testing.T) {
 	gw.EXPECT().URL().Return("").AnyTimes()
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId: convID(42),
 		LlmProviderKey: "pk",
 		LlmModelKey:    "model-opus",
@@ -1707,8 +1917,12 @@ func TestRuntime_Run_RuntimeReturnsErr_RevokesToken(t *testing.T) {
 		return nil, nil, errors.New("boom")
 	}
 	ctx, _, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be)})
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath})
 	require.Error(t, err)
 }
 
@@ -1727,10 +1941,12 @@ func TestRuntime_Run_WithProvider_ReusesPermanentTokenAcrossTurns(t *testing.T) 
 		return ch, &agentruntime.RunResult{ProviderSessionID: "psid"}, nil
 	}
 	ctx, _, gw, lookup, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{
-		ID:             3,
-		Type:           string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "pk",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:             3,
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "pk",
+		},
 	}
 	lookup.EXPECT().FindByKey(ctx, "pk").Return(&llm_provider_entity.LLMProvider{
 		ProviderKey: "pk", Type: string(llm_provider_entity.TypeAnthropic),
@@ -1745,7 +1961,7 @@ func TestRuntime_Run_WithProvider_ReusesPermanentTokenAcrossTurns(t *testing.T) 
 	gw.EXPECT().SetTokenTarget("sess-token", "pk", "").Return("pk", true).Times(1)
 
 	runOnce := func() {
-		_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(42), UserText: "hi"})
+		_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(42), UserText: "hi"})
 		require.NoError(t, err)
 		// Let the async fanout settle (session unregisters) before the next turn.
 		require.EventuallyWithT(t, func(c *assert.CollectT) {
@@ -1774,10 +1990,12 @@ func TestRuntime_Run_SessionTokenFollowsEffectiveProvider(t *testing.T) {
 		return ch, &agentruntime.RunResult{ProviderSessionID: "psid"}, nil
 	}
 	ctx, _, gw, lookup, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{
-		ID:             3,
-		Type:           string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "agent-bound-key",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:             3,
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "agent-bound-key",
+		},
 	}
 	activeProvider := func(key string) *llm_provider_entity.LLMProvider {
 		return &llm_provider_entity.LLMProvider{
@@ -1797,7 +2015,7 @@ func TestRuntime_Run_SessionTokenFollowsEffectiveProvider(t *testing.T) {
 
 	runOnce := func(providerKey string) {
 		_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-			Backend: backendProto(t, be), ConversationId: convID(42), UserText: "hi", LlmProviderKey: providerKey,
+			EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(42), UserText: "hi", LlmProviderKey: providerKey,
 		})
 		require.NoError(t, err)
 		require.EventuallyWithT(t, func(c *assert.CollectT) {
@@ -1822,8 +2040,12 @@ func TestRuntime_Run_StopErrAborted_RehydratesCode(t *testing.T) {
 		return ch, &agentruntime.RunResult{StopErr: agentruntime.ErrAborted}, nil
 	}
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(1)})
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(1)})
 	require.NoError(t, err)
 
 	frames := notif.waitFrames(t, 2)
@@ -1833,15 +2055,19 @@ func TestRuntime_Run_StopErrAborted_RehydratesCode(t *testing.T) {
 	assert.Equal(t, agentruntime.ErrAborted.Error(), done.StopErrMsg)
 }
 
-// ── Steer / CancelSteer / DrainPending / Abort / SetPermissionMode ─────────
+// ── Steer / CancelSteer / Abort / SetPermissionMode ───────────────────────
 
 // runWithRT registers a session by calling Run with a runtime whose Run
 // returns a never-closing channel — the goroutine stays alive so the
 // session row remains registered for subsequent control RPCs.
 func runWithRT(t *testing.T, h *handlers.RuntimeHandlers, ctx context.Context, conversationID string) {
 	t.Helper()
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
-	ack, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: conversationID})
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
+	ack, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: conversationID})
 	require.NoError(t, err)
 	require.Equal(t, conversationID, ack.GetConversationId())
 }
@@ -1872,6 +2098,35 @@ func TestRuntime_Steer_Success(t *testing.T) {
 	_, err := h.Steer(ctx, &agentrewire.RuntimeSteerRequest{ConversationId: convID(9), QueuedId: "q-1", Text: "stop"})
 	require.NoError(t, err)
 	assert.Equal(t, []steerCall{{sid: handlers.RuntimeSessionKey(convID(9)), queuedID: "q-1", text: "stop"}}, rt.steerCalls)
+}
+
+// backend 可能在 Steer 返回之前就消费这条插话(SteerConsumed 由另一条 goroutine 盖来源):
+// 来源必须在交给 backend 之前记好。
+func TestRuntime_Steer_GivenTheBackendConsumesItAtOnce_ThenTheSubmitterIsAlreadyRecorded(t *testing.T) {
+	src := newFakeSteerSource()
+	var recorded bool
+	rt := &fullRT{steerFn: func(id string) { _, recorded = src.Consume(id) }}
+	ctx, _, h, live := newRuntimeHandlersOnWithSource(t, rt, src)
+	defer close(live)
+
+	_, err := h.Steer(ctx, &agentrewire.RuntimeSteerRequest{ConversationId: convID(2), QueuedId: "q-1", Text: "more"})
+	require.NoError(t, err)
+	assert.True(t, recorded, "the submitter must be recorded before the backend gets the steer")
+	_, left := src.Consume("q-1")
+	assert.False(t, left, "a consumed steer must not be recorded again")
+}
+
+// 没交出去的插话不会再被消费:不留下它的来源。
+func TestRuntime_Steer_GivenTheBackendRefuses_ThenNoSubmitterIsLeft(t *testing.T) {
+	src := newFakeSteerSource()
+	rt := &fullRT{steerErr: errors.New("refused")}
+	ctx, _, h, live := newRuntimeHandlersOnWithSource(t, rt, src)
+	defer close(live)
+
+	_, err := h.Steer(ctx, &agentrewire.RuntimeSteerRequest{ConversationId: convID(2), QueuedId: "q-1", Text: "more"})
+	require.EqualError(t, err, "refused")
+	_, left := src.Consume("q-1")
+	assert.False(t, left)
 }
 
 // steerOnlyRT 实现 Runtime + Steerer,但**没有** SteerCanceler
@@ -1905,7 +2160,7 @@ func TestRuntime_Steer_RunnerWithoutCanceler_ReportsNotCancellable(t *testing.T)
 	defer close(live)
 
 	// 会话登记完再换 runtime:与 TestRuntime_Steer_BackendUnsupported 同一个手法。
-	h.SwapRuntimeFor(func(_ agent_backend_entity.BackendType) agentruntime.Runtime { return steerOnlyRT{} })
+	h.SwapRuntimeFor(func(_ engine_profile_entity.BackendType) agentruntime.Runtime { return steerOnlyRT{} })
 
 	res, err := h.Steer(ctx, &agentrewire.RuntimeSteerRequest{ConversationId: convID(11), QueuedId: "q-2", Text: "stop"})
 	require.NoError(t, err)
@@ -1923,18 +2178,22 @@ func TestRuntime_Steer_BackendUnsupported_ErrUnsupported(t *testing.T) {
 	// bareRT implements only Runtime — Steerer assertion fails.
 	rt := &fullRT{} // start session via fullRT so registration succeeds
 	ctx, _, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
 	live := make(chan agentruntime.Event)
 	defer close(live)
 	rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
 		return live, &agentruntime.RunResult{}, nil
 	}
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(5)})
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5)})
 	require.NoError(t, err)
 
 	// Swap in a bare runtime *after* the session is registered, so the
 	// Steer handler resolves via runtimeFor and finds bareRT (no Steerer).
-	h.SwapRuntimeFor(func(_ agent_backend_entity.BackendType) agentruntime.Runtime { return bareRT{} })
+	h.SwapRuntimeFor(func(_ engine_profile_entity.BackendType) agentruntime.Runtime { return bareRT{} })
 
 	_, err = h.Steer(ctx, &agentrewire.RuntimeSteerRequest{ConversationId: convID(5), Text: "x"})
 	require.ErrorIs(t, err, agentruntime.ErrUnsupported)
@@ -1945,7 +2204,7 @@ func TestRuntime_ControlRPCs_BackendUnsupported_ErrUnsupported(t *testing.T) {
 	ctx, _, h, live := runtimeWithLiveSession(t, rt, 5)
 	defer close(live)
 
-	h.SwapRuntimeFor(func(_ agent_backend_entity.BackendType) agentruntime.Runtime { return bareRT{} })
+	h.SwapRuntimeFor(func(_ engine_profile_entity.BackendType) agentruntime.Runtime { return bareRT{} })
 
 	tests := []struct {
 		name string
@@ -1955,13 +2214,6 @@ func TestRuntime_ControlRPCs_BackendUnsupported_ErrUnsupported(t *testing.T) {
 			name: "cancel steer",
 			call: func() error {
 				_, err := h.CancelSteer(ctx, &agentrewire.RuntimeCancelSteerRequest{ConversationId: convID(5), QueuedId: "q-1"})
-				return err
-			},
-		},
-		{
-			name: "drain pending",
-			call: func() error {
-				_, err := h.DrainPending(ctx, &agentrewire.RuntimeDrainPendingRequest{ConversationId: convID(5)})
 				return err
 			},
 		},
@@ -2035,17 +2287,6 @@ func TestRuntime_CancelSteer_NotFound_RehydrateSentinel(t *testing.T) {
 	require.ErrorIs(t, err, agentruntime.ErrSteerNotFound)
 }
 
-func TestRuntime_DrainPending_ReturnsSteers(t *testing.T) {
-	// Drain 语义:取走即清空 —— 这一轮收尾时 agentred 自己再问一次,问到的是空的。
-	rt := &fullRT{drainFn: drainOnce(agentruntime.ConsumedSteer{QueuedID: "q1", Text: "a"})}
-	ctx, _, h, live := runtimeWithLiveSession(t, rt, 2)
-	defer close(live)
-
-	out, err := h.DrainPending(ctx, &agentrewire.RuntimeDrainPendingRequest{ConversationId: convID(2)})
-	require.NoError(t, err)
-	assert.Equal(t, []*agentrewire.ConsumedSteer{{QueuedId: "q1", Text: "a"}}, out.GetSteers())
-}
-
 // fakeSteerSource 是 handlers.SteerSourcePort 的内存实现,供单元测试直接注入来源映射。
 type fakeSteerSource struct {
 	mu sync.Mutex
@@ -2087,12 +2328,12 @@ func newRuntimeHandlersOnWithSource(t *testing.T, rt agentruntime.Runtime, src h
 	t.Helper()
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor:    notif.notifierFor,
 		Sessions:     sess,
 		SessionQuery: sess,
 		SteerSource:  src,
-		RuntimeFor: func(_ agent_backend_entity.BackendType) agentruntime.Runtime {
+		RuntimeFor: func(_ engine_profile_entity.BackendType) agentruntime.Runtime {
 			return rt
 		},
 	})
@@ -2102,30 +2343,6 @@ func newRuntimeHandlersOnWithSource(t *testing.T, rt agentruntime.Runtime, src h
 	}
 	runWithRT(t, h, context.Background(), convID(2))
 	return context.Background(), notif, h, live
-}
-
-// TestRuntime_DrainPending_StampsSubmitterSource (R17):轮末残留的 pending steer
-// 必须带着提交方来源返回 —— 它们和实时消费的 SteerConsumed 共用同一张映射表。
-func TestRuntime_DrainPending_StampsSubmitterSource(t *testing.T) {
-	rt := &fullRT{drainFn: drainOnce(
-		agentruntime.ConsumedSteer{QueuedID: "q1", Text: "a"},
-		agentruntime.ConsumedSteer{QueuedID: "q2", Text: "b"},
-	)}
-	src := newFakeSteerSource()
-	src.Record("q1", handlers.SteerSourceEntry{Peer: "sha256:other-device", Name: "iPhone"})
-	// q2 没进映射(本机/未知)→ 保持空。
-	ctx, _, h, live := newRuntimeHandlersOnWithSource(t, rt, src)
-	defer close(live)
-
-	out, err := h.DrainPending(ctx, &agentrewire.RuntimeDrainPendingRequest{ConversationId: convID(2)})
-	require.NoError(t, err)
-	require.Len(t, out.Steers, 2)
-	assert.Equal(t, "sha256:other-device", out.Steers[0].SourcePeer)
-	assert.Equal(t, "iPhone", out.Steers[0].SourceName)
-	assert.Empty(t, out.Steers[1].SourcePeer)
-	// 消费即删:同一 queuedID 不会二次盖来源。
-	_, ok := src.Consume("q1")
-	assert.False(t, ok, "consumed source mapping must be removed")
 }
 
 // TestRuntime_Fanout_StampsSteerConsumedSource (R17):实时消费路径 —— fanout 把
@@ -2263,9 +2480,13 @@ func TestRuntime_Run_RecordsSessionRowThenMovesItToIdleAtTurnEnd(t *testing.T) {
 		return ch, &agentruntime.RunResult{}, nil
 	}
 	ctx, notif, sess, h := setupRuntimeTestWithSessions(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(5), AgentId: 7, Cwd: "/work",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 7, Cwd: "/work",
 	})
 	require.NoError(t, err)
 
@@ -2273,7 +2494,7 @@ func TestRuntime_Run_RecordsSessionRowThenMovesItToIdleAtTurnEnd(t *testing.T) {
 	assert.Equal(t, []string{"start:" + convID(5), "finish:" + convID(5)}, sess.waitSteps(t, 2))
 	assert.Equal(t, []handlers.SessionRecord{{
 		PeerSessionID: convID(5), AgentID: 7, Cwd: "/work",
-		BackendType:    string(agent_backend_entity.TypeClaudeCode),
+		BackendType:    string(engine_profile_entity.TypeClaudeCode),
 		LifecycleState: wire.SessionLifecycleRunning,
 	}}, sess.started(), "起手必须建行并置 running,带上客户端展示要用的元数据")
 }
@@ -2290,9 +2511,13 @@ func TestRuntime_Run_PersistsTitleAgentSyncIDAndProviderSessionID(t *testing.T) 
 		return ch, &agentruntime.RunResult{ProviderSessionID: "claude-abc123"}, nil
 	}
 	ctx, notif, sess, h := setupRuntimeTestWithSessions(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(5), AgentId: 7, Cwd: "/work",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 7, Cwd: "/work",
 		Title: "fix the bug", AgentSyncId: "01HXsync000000000000000000",
 	})
 	require.NoError(t, err)
@@ -2302,7 +2527,7 @@ func TestRuntime_Run_PersistsTitleAgentSyncIDAndProviderSessionID(t *testing.T) 
 		PeerSessionID:     convID(5),
 		AgentID:           7,
 		Cwd:               "/work",
-		BackendType:       string(agent_backend_entity.TypeClaudeCode),
+		BackendType:       string(engine_profile_entity.TypeClaudeCode),
 		LifecycleState:    wire.SessionLifecycleRunning,
 		Title:             "fix the bug",
 		AgentSyncID:       "01HXsync000000000000000000",
@@ -2316,10 +2541,14 @@ func TestRuntime_Run_PersistsTitleAgentSyncIDAndProviderSessionID(t *testing.T) 
 func TestRuntime_Run_ForwardsAgentSyncIDToRuntime(t *testing.T) {
 	rt := &fullRT{}
 	ctx, notif, _, h := setupRuntimeTestWithSessions(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(5), AgentId: 0, Cwd: "",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 0, Cwd: "",
 		AgentSyncId: "01KZNE7YKJQ6A79YVDCMW1A63R",
 	})
 	require.NoError(t, err)
@@ -2341,17 +2570,21 @@ func TestRuntime_Run_ContinuationResolvesStoredProviderSessionID(t *testing.T) {
 		return ch, &agentruntime.RunResult{ProviderSessionID: "claude-abc123"}, nil
 	}
 	ctx, notif, _, h := setupRuntimeTestWithSessions(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
 	// 第一轮:daemon 从 result 收回 providerSessionID 并落库。
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(5), AgentId: 7, Cwd: "/work"})
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 7, Cwd: "/work"})
 	require.NoError(t, err)
-	notif.waitFrames(t, 2)
+	notif.waitTurnsDone(t, 1)
 	require.Len(t, rt.runReqs, 1)
 
 	// 第二轮:调用方不再提供 providerSessionID(决策 8)。
-	_, err = h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(5), AgentId: 7, Cwd: "/work"})
+	_, err = h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 7, Cwd: "/work"})
 	require.NoError(t, err)
-	notif.waitFrames(t, 2)
+	notif.waitTurnsDone(t, 2)
 	require.Len(t, rt.runReqs, 2)
 	assert.Equal(t, "claude-abc123", rt.runReqs[1].req.ProviderSessionID,
 		"续话不需要调用方提供 providerSessionID,daemon 拿自己落库的那份续上")
@@ -2372,17 +2605,21 @@ func TestRuntime_Run_FreshSessionSkipsStoredProviderSessionID(t *testing.T) {
 		return ch, &agentruntime.RunResult{ProviderSessionID: "claude-abc123"}, nil
 	}
 	ctx, notif, _, h := setupRuntimeTestWithSessions(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
 	// 第一轮:daemon 从 result 收回 providerSessionID 并落库。
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(5), AgentId: 7, Cwd: "/work"})
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 7, Cwd: "/work"})
 	require.NoError(t, err)
-	notif.waitFrames(t, 2)
+	notif.waitTurnsDone(t, 1)
 	require.Len(t, rt.runReqs, 1)
 
 	// 第二轮:调用方显式声明 freshSession —— 落库已有旧 id,也必须起全新会话。
-	_, err = h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(5), AgentId: 7, Cwd: "/work", FreshSession: true})
+	_, err = h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 7, Cwd: "/work", FreshSession: true})
 	require.NoError(t, err)
-	notif.waitFrames(t, 2)
+	notif.waitTurnsDone(t, 2)
 	require.Len(t, rt.runReqs, 2)
 	assert.Equal(t, "", rt.runReqs[1].req.ProviderSessionID,
 		"freshSession=true 时 daemon 不得用落库的 provider_session_id 续话,必须保持为空起全新会话")
@@ -2407,8 +2644,12 @@ func TestRuntime_Run_AutonomousTurnMovesLifecycleBackToRunning(t *testing.T) {
 		return out
 	}
 	ctx, _, sess, h := setupRuntimeTestWithSessions(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(5)})
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5)})
 	require.NoError(t, err)
 
 	// 主轮 start + 主轮 finish + 自主续轮 running + 自主续轮 finish;两条 fanout
@@ -2498,7 +2739,7 @@ func TestRuntime_SubmitToolPermission_SessionGone_IdempotentSuccess(t *testing.T
 // errors.Is(err, ErrNoActiveTurn) 集体失效。所以这里同时钉住「报错」与「码不变」。
 func TestRuntime_Submit_BackendNotRegistered_IsNotFoldedIntoSuccess(t *testing.T) {
 	unwire := func(h *handlers.RuntimeHandlers) {
-		h.SwapRuntimeFor(func(_ agent_backend_entity.BackendType) agentruntime.Runtime { return nil })
+		h.SwapRuntimeFor(func(_ engine_profile_entity.BackendType) agentruntime.Runtime { return nil })
 	}
 
 	t.Run("submitAnswer", func(t *testing.T) {
@@ -2540,15 +2781,15 @@ func TestRuntime_Submit_SessionOwnedByAnotherHandler_IsNotFoldedIntoSuccess(t *t
 		t.Helper()
 		rt := &fullRT{}
 		live := make(chan agentruntime.Event)
-		t.Cleanup(func() { close(live) })
 		rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
 			return live, &agentruntime.RunResult{}, nil
 		}
 		sess := newRecordingSessions()
-		owner := newRuntimeHandlersOn(rt, sess, newRecordingOutbound())
+		owner := newRuntimeHandlersOn(t, rt, sess, newRecordingOutbound())
+		t.Cleanup(func() { close(live) }) // 先收掉这一轮，owner 才等得到它退出
 		runWithRT(t, owner, context.Background(), convID(sid))
 		// 后接入那条连接的 handler:同一批会话行,自己的内存会话表是空的。
-		return rt, newRuntimeHandlersOn(rt, sess, newRecordingOutbound()), sess
+		return rt, newRuntimeHandlersOn(t, rt, sess, newRecordingOutbound()), sess
 	}
 
 	t.Run("submitAnswer", func(t *testing.T) {
@@ -2574,7 +2815,7 @@ func TestRuntime_Submit_SessionOwnedByAnotherHandler_IsNotFoldedIntoSuccess(t *t
 	// 接管之后就解得出会话了 —— 这正是客户端收到错误后走的那条路,证明报错是可行动的。
 	t.Run("adopt then retry succeeds", func(t *testing.T) {
 		rt, other, _ := newPair(t, 13)
-		other.Adopt(context.Background(), convID(13), agent_backend_entity.TypeClaudeCode)
+		other.Adopt(context.Background(), convID(13), engine_profile_entity.TypeClaudeCode)
 		_, err := other.SubmitToolPermission(context.Background(), &agentrewire.RuntimeSubmitToolPermissionRequest{ConversationId: convID(13), RequestId: "p-1"})
 		require.NoError(t, err)
 		require.Len(t, rt.submitToolPermCalls, 1)
@@ -2605,7 +2846,7 @@ func TestRuntime_Submit_SessionNoLongerRunning_StaysIdempotent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			rt := &fullRT{}
 			sess := newRecordingSessions()
-			other := newRuntimeHandlersOn(rt, sess, newRecordingOutbound())
+			other := newRuntimeHandlersOn(t, rt, sess, newRecordingOutbound())
 			// 会话行在库里,但已经不是 running。
 			sess.setLifecycle("", "21", state)
 
@@ -2619,7 +2860,7 @@ func TestRuntime_Submit_SessionNoLongerRunning_StaysIdempotent(t *testing.T) {
 	t.Run("no such session", func(t *testing.T) {
 		rt := &fullRT{}
 		sess := newRecordingSessions()
-		other := newRuntimeHandlersOn(rt, sess, newRecordingOutbound())
+		other := newRuntimeHandlersOn(t, rt, sess, newRecordingOutbound())
 
 		_, err := other.SubmitAnswer(context.Background(), &agentrewire.RuntimeSubmitAnswerRequest{ConversationId: convID(22), RequestId: "r-1"})
 		require.NoError(t, err)
@@ -2645,7 +2886,7 @@ func TestRuntime_Submit_DuringTurnTeardown_StaysIdempotent(t *testing.T) {
 		return live, &agentruntime.RunResult{}, nil
 	}
 	sess := newRecordingSessions()
-	h := newRuntimeHandlersOn(rt, sess, newRecordingOutbound())
+	h := newRuntimeHandlersOn(t, rt, sess, newRecordingOutbound())
 	runWithRT(t, h, context.Background(), convID(31))
 
 	entered, release := sess.holdFinish()
@@ -2691,8 +2932,12 @@ func TestRuntime_AllEventsRoundTripThroughNotify(t *testing.T) {
 	}
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
 
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(100)})
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(100)})
 	require.NoError(t, err)
 
 	frames := notif.waitFrames(t, len(events)+2) // +1 turnStarted, +1 runResultDone
@@ -2727,8 +2972,14 @@ func TestRuntime_Run_OfflinePeerResumesPushingOnReconnect(t *testing.T) {
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
 	notif.setOffline(true) // 客户端此刻断开着
 
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypePiAgent), Name: "x"}
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(42)})
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:   1,
+			Type: string(engine_profile_entity.TypePiAgent),
+			Name: "x",
+		},
+	}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(42)})
 	require.NoError(t, err)
 
 	live <- agentruntime.TextDelta{Text: "while-offline"}
@@ -3130,11 +3381,15 @@ func (n *blockingTerminalNotifier) Notify(notification *agentrewire.RpcNotificat
 func TestRuntime_PiPendingGenerationIsAbortableBeforePreparationReturns(t *testing.T) {
 	rt := &blockingPreparedPiRT{entered: make(chan struct{})}
 	ctx, _, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypePiAgent),
+		},
+	}
 
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
-	params := &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(41), PermissionMode: "generation-41"}
+	params := &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(41), PermissionMode: "generation-41"}
 	_, err := h.Run(runCtx, params)
 	require.NoError(t, err)
 	errC := make(chan error, 1)
@@ -3152,8 +3407,12 @@ func TestRuntime_PiPendingGenerationIsAbortableBeforePreparationReturns(t *testi
 func TestRuntime_ConnectionCloseCancelsPendingPiPreparation(t *testing.T) {
 	rt := &blockingPreparedPiRT{entered: make(chan struct{})}
 	ctx, _, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)}
-	params := &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(141), PermissionMode: "generation-141"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypePiAgent),
+		},
+	}
+	params := &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(141), PermissionMode: "generation-141"}
 
 	_, err := h.Run(ctx, params)
 	require.NoError(t, err)
@@ -3175,8 +3434,12 @@ func TestRuntime_ConnectionCloseCancelsPendingPiPreparation(t *testing.T) {
 func TestRuntime_ConnectionCloseClosesPreparedPiResourcesBeforeStart(t *testing.T) {
 	rt := newScriptedPreparedPiRT("pi-session-prepared")
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)}
-	params := &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(142), PermissionMode: "generation-142"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypePiAgent),
+		},
+	}
+	params := &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(142), PermissionMode: "generation-142"}
 
 	_, err := h.Run(ctx, params)
 	require.NoError(t, err)
@@ -3195,8 +3458,12 @@ func TestRuntime_ConnectionCloseClosesPreparedPiResourcesBeforeStart(t *testing.
 func TestRuntime_ConnectionCloseClosesRunningPiResourcesWithoutTerminalNotify(t *testing.T) {
 	rt := newScriptedPreparedPiRT("pi-session-running")
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)}
-	params := &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(143), PermissionMode: "generation-143"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypePiAgent),
+		},
+	}
+	params := &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(143), PermissionMode: "generation-143"}
 
 	_, err := h.Run(ctx, params)
 	require.NoError(t, err)
@@ -3218,8 +3485,12 @@ func TestRuntime_ConnectionCloseClosesRunningPiResourcesWithoutTerminalNotify(t 
 func TestRuntime_ConnectionCloseWaitsForConcurrentExplicitAbortWithoutDeadlock(t *testing.T) {
 	rt := newBlockingAbortAcceptedPiRT()
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)}
-	params := &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(144), PermissionMode: "generation-144"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypePiAgent),
+		},
+	}
+	params := &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(144), PermissionMode: "generation-144"}
 
 	_, err := h.Run(ctx, params)
 	require.NoError(t, err)
@@ -3265,21 +3536,25 @@ func TestRuntime_PiAbortStartRaceFinalizesOwnerAndAllowsRetry(t *testing.T) {
 			registry := newTrackingGenerationRegistry()
 			outbound := newRecordingOutbound()
 			sessions := newRecordingSessions()
-			h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+			h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 				NotifyFor:          outbound.notifierFor,
 				Sessions:           sessions,
 				SessionQuery:       sessions,
 				Gateway:            mock_handlers.NewMockGatewayPort(ctrl),
 				Lookup:             mock_handlers.NewMockLLMProviderLookupPort(ctrl),
 				GenerationRegistry: registry,
-				RuntimeFor: func(_ agent_backend_entity.BackendType) agentruntime.Runtime {
+				RuntimeFor: func(_ engine_profile_entity.BackendType) agentruntime.Runtime {
 					return rt
 				},
 			})
 			ctx := context.Background()
-			be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)}
+			be := engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypePiAgent),
+				},
+			}
 			params := &agentrewire.RuntimeRunRequest{
-				Backend: backendProto(t, be), ConversationId: convID(244), PermissionMode: "generation-racing",
+				EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(244), PermissionMode: "generation-racing",
 			}
 
 			_, err := h.Run(ctx, params)
@@ -3316,9 +3591,13 @@ func TestRuntime_PiAbortStartRaceFinalizesOwnerAndAllowsRetry(t *testing.T) {
 func TestRuntime_PiAbortDuringPromptAcknowledgementClosesExactPreparedProcess(t *testing.T) {
 	rt := newBlockingStartPreparedPiRT()
 	ctx, _, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypePiAgent),
+		},
+	}
 	params := &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(44), ProviderSessionId: "pi-session-old", PermissionMode: "generation-44",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(44), ProviderSessionId: "pi-session-old", PermissionMode: "generation-44",
 	}
 
 	_, err := h.Run(ctx, params)
@@ -3342,9 +3621,13 @@ func TestRuntime_PiAbortDuringPromptAcknowledgementClosesExactPreparedProcess(t 
 func TestRuntime_PiPrepareReturnsIdentityBeforeSecondRunStartsPrompt(t *testing.T) {
 	rt := newScriptedPreparedPiRT("pi-session-new")
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypePiAgent),
+		},
+	}
 	params := &agentrewire.RuntimeRunRequest{
-		Backend:           backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId:    convID(42),
 		ProviderSessionId: "pi-session-old",
 		ForkAnchor:        "pi-entry-1",
@@ -3381,9 +3664,13 @@ func TestRuntime_PiPrepareReturnsIdentityBeforeSecondRunStartsPrompt(t *testing.
 func TestRuntime_PiAbortSettlesAcceptedTurnBeforeClosingPreparedProcess(t *testing.T) {
 	rt := newSettlingAcceptedPiRT()
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypePiAgent),
+		},
+	}
 	params := &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(53), PermissionMode: "generation-53",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(53), PermissionMode: "generation-53",
 	}
 
 	_, err := h.Run(ctx, params)
@@ -3417,20 +3704,24 @@ func TestRuntime_PiAbortBoundsWaitForClaimedTerminalNotification(t *testing.T) {
 		allow:     make(chan struct{}),
 	}
 	sessions := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor:    func(devicefp.Initiator) handlers.NotifierPort { return notif },
 		Sessions:     sessions,
 		SessionQuery: sessions,
 		Gateway:      mock_handlers.NewMockGatewayPort(ctrl),
 		Lookup:       mock_handlers.NewMockLLMProviderLookupPort(ctrl),
-		RuntimeFor: func(_ agent_backend_entity.BackendType) agentruntime.Runtime {
+		RuntimeFor: func(_ engine_profile_entity.BackendType) agentruntime.Runtime {
 			return rt
 		},
 	})
 	ctx := context.Background()
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypePiAgent),
+		},
+	}
 	params := &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(154), PermissionMode: "generation-154",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(154), PermissionMode: "generation-154",
 	}
 
 	_, err := h.Run(ctx, params)
@@ -3478,21 +3769,25 @@ func TestRuntime_PiAbortWaitsForClaimedTerminalNotification(t *testing.T) {
 	}
 	generationRegistry := newTrackingGenerationRegistry()
 	sessions := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor:          func(devicefp.Initiator) handlers.NotifierPort { return notif },
 		Sessions:           sessions,
 		SessionQuery:       sessions,
 		Gateway:            mock_handlers.NewMockGatewayPort(ctrl),
 		Lookup:             mock_handlers.NewMockLLMProviderLookupPort(ctrl),
 		GenerationRegistry: generationRegistry,
-		RuntimeFor: func(_ agent_backend_entity.BackendType) agentruntime.Runtime {
+		RuntimeFor: func(_ engine_profile_entity.BackendType) agentruntime.Runtime {
 			return rt
 		},
 	})
 	ctx := context.Background()
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypePiAgent),
+		},
+	}
 	params := &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(54), PermissionMode: "generation-54",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(54), PermissionMode: "generation-54",
 	}
 
 	_, err := h.Run(ctx, params)
@@ -3534,8 +3829,12 @@ func TestRuntime_PiAbortSettlementCannotTerminateOrNotifyForNewerGeneration(t *t
 	rt.prepared[0].result.Model = "stale-model"
 	rt.prepared[1].result.Model = "current-model"
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)}
-	params := &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(55), PermissionMode: "generation-55-1"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypePiAgent),
+		},
+	}
+	params := &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(55), PermissionMode: "generation-55-1"}
 
 	_, err := h.Run(ctx, params)
 	require.NoError(t, err)
@@ -3559,7 +3858,8 @@ func TestRuntime_PiAbortSettlementCannotTerminateOrNotifyForNewerGeneration(t *t
 	// 同一条请求,只把 generation 换回旧的那个 —— 单独造一条而不是改 params:
 	// 请求现在是一条 protobuf 消息(指针),就地改会把 params 一起改掉。
 	staleParams := &agentrewire.RuntimeRunRequest{
-		Backend:           params.GetBackend(),
+		EngineProfile:     params.GetEngineProfile(),
+		CliPath:           params.GetCliPath(),
 		ConversationId:    params.GetConversationId(),
 		ProviderSessionId: params.GetProviderSessionId(),
 		PermissionMode:    "generation-55-1",
@@ -3605,20 +3905,24 @@ func TestRuntime_ReadoptedPiSessionStillReleasesTheOverwrittenGeneration(t *test
 	notif := newRecordingOutbound()
 	sessions := newRecordingSessions()
 	registry := newTrackingGenerationRegistry()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor:          notif.notifierFor,
 		Sessions:           sessions,
 		SessionQuery:       sessions,
 		Gateway:            mock_handlers.NewMockGatewayPort(ctrl),
 		Lookup:             mock_handlers.NewMockLLMProviderLookupPort(ctrl),
 		GenerationRegistry: registry,
-		RuntimeFor: func(_ agent_backend_entity.BackendType) agentruntime.Runtime {
+		RuntimeFor: func(_ engine_profile_entity.BackendType) agentruntime.Runtime {
 			return rt
 		},
 	})
 	ctx := context.Background()
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)}
-	params := &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(57), PermissionMode: "generation-57"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypePiAgent),
+		},
+	}
+	params := &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(57), PermissionMode: "generation-57"}
 
 	_, err := h.Run(ctx, params)
 	require.NoError(t, err)
@@ -3630,7 +3934,7 @@ func TestRuntime_ReadoptedPiSessionStillReleasesTheOverwrittenGeneration(t *test
 		prepareErrC <- prepareErr
 	}()
 	<-rt.entered
-	h.Adopt(ctx, convID(57), agent_backend_entity.TypePiAgent)
+	h.Adopt(ctx, convID(57), engine_profile_entity.TypePiAgent)
 	close(rt.release)
 
 	require.ErrorIs(t, <-prepareErrC, context.Canceled)
@@ -3658,8 +3962,12 @@ func TestRuntime_FanoutLogsEventClassificationWithoutSerializedPayload(t *testin
 		return ch, &agentruntime.RunResult{}, nil
 	}
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(66)})
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(66)})
 	require.NoError(t, err)
 	_ = notif.waitFrames(t, 2)
 	// 「event delivered」那一行在 emit 返回**之后**才写:等帧不等于等日志,满载时断言会
@@ -3752,9 +4060,11 @@ func TestRuntime_Run_FixedModel_ResolvesSpecificModel(t *testing.T) {
 		return ch, &agentruntime.RunResult{}, nil
 	}
 	ctx, _, gw, lookup, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{
-		Type:           string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "pk",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "pk",
+		},
 	}
 	lookup.EXPECT().FindByKey(ctx, "pk").Return(&llm_provider_entity.LLMProvider{
 		ProviderKey: "pk", Type: string(llm_provider_entity.TypeAnthropic),
@@ -3765,7 +4075,7 @@ func TestRuntime_Run_FixedModel_ResolvesSpecificModel(t *testing.T) {
 	gw.EXPECT().URL().Return("").AnyTimes()
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId: convID(42),
 		LlmProviderKey: "pk",
 		LlmModelKey:    "model-fixed",
@@ -3791,10 +4101,12 @@ func TestRuntime_Run_FixedModel_BackendPinned(t *testing.T) {
 		return ch, &agentruntime.RunResult{}, nil
 	}
 	ctx, _, gw, lookup, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{
-		Type:           string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "pk",
-		LLMModelKey:    "model-fixed",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "pk",
+			LLMModelKey:    "model-fixed",
+		},
 	}
 	lookup.EXPECT().FindByKey(ctx, "pk").Return(&llm_provider_entity.LLMProvider{
 		ProviderKey: "pk", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
@@ -3805,7 +4117,7 @@ func TestRuntime_Run_FixedModel_BackendPinned(t *testing.T) {
 
 	// 未钉会话：桌面端透传 backend 固定模型作为 wire model key。
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId: convID(42),
 		LlmProviderKey: "pk",
 		LlmModelKey:    "model-fixed",
@@ -3823,9 +4135,11 @@ func TestRuntime_Run_FixedModel_BackendPinned(t *testing.T) {
 func TestRuntime_Run_FixedModel_ModelMissing_Blocks(t *testing.T) {
 	rt := &fullRT{}
 	ctx, _, _, lookup, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{
-		Type:           string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "pk",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "pk",
+		},
 	}
 	lookup.EXPECT().FindByKey(ctx, "pk").Return(&llm_provider_entity.LLMProvider{
 		ProviderKey: "pk", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
@@ -3834,7 +4148,7 @@ func TestRuntime_Run_FixedModel_ModelMissing_Blocks(t *testing.T) {
 		handlers.EffectiveModel{}, errors.New("model model-gone not configured on provider pk"))
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId: convID(42),
 		LlmProviderKey: "pk",
 		LlmModelKey:    "model-gone",
@@ -3850,15 +4164,17 @@ func TestRuntime_Run_FixedModel_ModelMissing_Blocks(t *testing.T) {
 func TestRuntime_Run_FixedModel_ProviderMissing_Blocks(t *testing.T) {
 	rt := &fullRT{}
 	ctx, _, _, lookup, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{
-		Type:           string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "agent-bound-key",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "agent-bound-key",
+		},
 	}
 	// 会话钉的 provider 在 daemon 缺失，且带 fixed model → 阻止，不回退。
 	lookup.EXPECT().FindByKey(ctx, "session-key").Return(nil, errors.New("provider session-key not configured"))
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId: convID(42),
 		LlmProviderKey: "session-key",
 		LlmModelKey:    "model-fixed",
@@ -3875,11 +4191,13 @@ func TestRuntime_Run_FixedModel_ProviderMissing_Blocks(t *testing.T) {
 func TestRuntime_Goal_FixedModel_Resolves(t *testing.T) {
 	rt := &fullRT{}
 	ctx, _, gw, lookup, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{
-		ID:             3,
-		Type:           string(agent_backend_entity.TypeCodex),
-		Name:           "codex",
-		LLMProviderKey: "provider-key",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:             3,
+			Type:           string(engine_profile_entity.TypeCodex),
+			Name:           "codex",
+			LLMProviderKey: "provider-key",
+		},
 	}
 	lookup.EXPECT().FindByKey(ctx, "provider-key").Return(&llm_provider_entity.LLMProvider{
 		ProviderKey: "provider-key",
@@ -3896,9 +4214,9 @@ func TestRuntime_Goal_FixedModel_Resolves(t *testing.T) {
 		ConversationId:    convID(42),
 		AgentId:           7,
 		ProviderSessionId: "thread-goal",
-		Backend:           protowire.BackendToProto(&be),
-		LlmProviderKey:    "provider-key",
-		LlmModelKey:       "model-fixed",
+		EngineProfile:     engineProfileProto(t, be), CliPath: be.CLIPath,
+		LlmProviderKey: "provider-key",
+		LlmModelKey:    "model-fixed",
 	})
 	require.NoError(t, err)
 	require.Len(t, rt.getGoalCalls, 1)
@@ -3922,10 +4240,12 @@ func TestRuntime_Run_PinnedProviderDefault_NotDraggedByBackendFixedModel(t *test
 		return ch, &agentruntime.RunResult{}, nil
 	}
 	ctx, _, gw, lookup, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{
-		Type:           string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "pk",
-		LLMModelKey:    "model-fixed",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "pk",
+			LLMModelKey:    "model-fixed",
+		},
 	}
 	lookup.EXPECT().FindByKey(ctx, "pk").Return(&llm_provider_entity.LLMProvider{
 		ProviderKey: "pk", Type: string(llm_provider_entity.TypeAnthropic),
@@ -3937,7 +4257,7 @@ func TestRuntime_Run_PinnedProviderDefault_NotDraggedByBackendFixedModel(t *test
 	gw.EXPECT().URL().Return("").AnyTimes()
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId: convID(42),
 		LlmProviderKey: "pk",
 	})
@@ -3951,7 +4271,7 @@ func TestRuntime_Run_PinnedProviderDefault_NotDraggedByBackendFixedModel(t *test
 }
 
 // setupRuntimeTestWithAccountBackend 同 setupRuntimeTest，再接上账号快照的后端条目。
-func setupRuntimeTestWithAccountBackend(t *testing.T, rt agentruntime.Runtime, account enginesnapshot.Backend) (
+func setupRuntimeTestWithAccountBackend(t *testing.T, rt agentruntime.Runtime, account enginesnapshot.Profile) (
 	context.Context, *mock_handlers.MockGatewayPort, *mock_handlers.MockLLMProviderLookupPort, *handlers.RuntimeHandlers,
 ) {
 	t.Helper()
@@ -3961,10 +4281,10 @@ func setupRuntimeTestWithAccountBackend(t *testing.T, rt agentruntime.Runtime, a
 	gw := mock_handlers.NewMockGatewayPort(ctrl)
 	lookup := mock_handlers.NewMockLLMProviderLookupPort(ctrl)
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Gateway: gw, Lookup: lookup,
-		RuntimeFor:             func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
-		BackendConfigForSyncID: func(string) (enginesnapshot.Backend, bool) { return account, true },
+		RuntimeFor:             func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
+		EngineProfileForSyncID: func(string) (enginesnapshot.Profile, bool) { return account, true },
 	})
 	return context.Background(), gw, lookup, h
 }
@@ -3979,7 +4299,7 @@ func TestRuntime_Run_GivenAccountDispatchWithoutModelTarget_WhenSnapshotBindsAFi
 		close(ch)
 		return ch, &agentruntime.RunResult{}, nil
 	}
-	ctx, gw, lookup, h := setupRuntimeTestWithAccountBackend(t, rt, enginesnapshot.Backend{ProviderKey: "pk", ModelKey: "model-fixed"})
+	ctx, gw, lookup, h := setupRuntimeTestWithAccountBackend(t, rt, enginesnapshot.Profile{ProviderKey: "pk", ModelKey: "model-fixed"})
 	lookup.EXPECT().FindByKey(ctx, "pk").Return(&llm_provider_entity.LLMProvider{
 		ProviderKey: "pk", Type: string(llm_provider_entity.TypeAnthropic),
 		DefaultModelKey: "model-default", Status: consts.ACTIVE,
@@ -3987,10 +4307,7 @@ func TestRuntime_Run_GivenAccountDispatchWithoutModelTarget_WhenSnapshotBindsAFi
 	lookup.EXPECT().ResolveModel(ctx, "pk", "model-fixed").Return(
 		handlers.EffectiveModel{ModelKey: "model-fixed", ModelID: "claude-sonnet-5-5"}, nil)
 	gw.EXPECT().URL().Return("").AnyTimes()
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
-	be.SyncID = "be-cc"
-
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(43)})
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileStub(string(engine_profile_entity.TypeClaudeCode), "be-cc"), ConversationId: convID(43)})
 	require.NoError(t, err)
 	require.Len(t, rt.runReqs, 1)
 	req := rt.runReqs[0].req
@@ -4004,16 +4321,22 @@ func TestRuntime_Run_GivenAccountDispatchWithoutModelTarget_WhenSnapshotBindsAFi
 // 透传环境变量 When Run Then 没有会话级覆盖时这一轮按后端自己的力度与环境跑；会话级力度（run
 // 参数）仍胜过它；桌面端交来的整份后端带了自己的值就不动。
 func TestRuntime_Run_GivenAccountDispatch_WhenSnapshotCarriesEffortAndEnv_ThenTheBackendGovernsUnlessOverridden(t *testing.T) {
-	account := enginesnapshot.Backend{ReasoningEffort: "high", EnvJSON: `{"HTTPS_PROXY":"http://127.0.0.1:7890"}`}
+	account := enginesnapshot.Profile{ReasoningEffort: "high", EnvJSON: `{"HTTPS_PROXY":"http://127.0.0.1:7890"}`}
 	cases := []struct {
 		name                string
-		payload             agent_backend_entity.AgentBackend
+		stub                bool
+		payload             engine_profile_entity.Backend
 		runEffort           string
 		wantEffort, wantEnv string
 	}{
-		{"empty shell follows the backend", agent_backend_entity.AgentBackend{}, "", "high", account.EnvJSON},
-		{"session effort overrides", agent_backend_entity.AgentBackend{}, "low", "low", account.EnvJSON},
-		{"desktop payload keeps its own", agent_backend_entity.AgentBackend{ReasoningEffort: "medium", EnvJSON: `{"B":"2"}`}, "", "medium", `{"B":"2"}`},
+		{"empty shell follows the backend", true, engine_profile_entity.Backend{}, "", "high", account.EnvJSON},
+		{"session effort overrides", true, engine_profile_entity.Backend{}, "low", "low", account.EnvJSON},
+		{"desktop payload keeps its own", false, engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ReasoningEffort: "medium",
+				EnvJSON:         `{"B":"2"}`,
+			},
+		}, "", "medium", `{"B":"2"}`},
 	}
 	for i, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -4025,11 +4348,18 @@ func TestRuntime_Run_GivenAccountDispatch_WhenSnapshotCarriesEffortAndEnv_ThenTh
 			}
 			ctx, gw, _, h := setupRuntimeTestWithAccountBackend(t, rt, account)
 			gw.EXPECT().URL().Return("").AnyTimes()
-			be := tc.payload
-			be.Type = string(agent_backend_entity.TypeClaudeCode)
-			be.SyncID = "be-cc"
+			typ := string(engine_profile_entity.TypeClaudeCode)
+			var profile *agentrewire.EngineProfile
+			if tc.stub {
+				profile = engineProfileStub(typ, "be-cc")
+			} else {
+				be := tc.payload
+				be.Type = typ
+				profile = engineProfileProto(t, be)
+				profile.SyncId = "be-cc"
+			}
 
-			_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(int64(60 + i)), ReasoningEffort: tc.runEffort})
+			_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: profile, ConversationId: convID(int64(60 + i)), ReasoningEffort: tc.runEffort})
 			require.NoError(t, err)
 			require.Len(t, rt.runReqs, 1)
 			require.NotNil(t, rt.runReqs[0].req.Backend)
@@ -4048,7 +4378,7 @@ func TestRuntime_Run_GivenSnapshotFixedModel_WhenSessionPinsProviderDefault_Then
 		close(ch)
 		return ch, &agentruntime.RunResult{}, nil
 	}
-	ctx, gw, lookup, h := setupRuntimeTestWithAccountBackend(t, rt, enginesnapshot.Backend{ProviderKey: "pk", ModelKey: "model-fixed"})
+	ctx, gw, lookup, h := setupRuntimeTestWithAccountBackend(t, rt, enginesnapshot.Profile{ProviderKey: "pk", ModelKey: "model-fixed"})
 	lookup.EXPECT().FindByKey(ctx, "pk").Return(&llm_provider_entity.LLMProvider{
 		ProviderKey: "pk", Type: string(llm_provider_entity.TypeAnthropic),
 		DefaultModelKey: "model-default", Status: consts.ACTIVE,
@@ -4056,10 +4386,14 @@ func TestRuntime_Run_GivenSnapshotFixedModel_WhenSessionPinsProviderDefault_Then
 	lookup.EXPECT().ResolveModel(ctx, "pk", "").Return(
 		handlers.EffectiveModel{ModelKey: "model-default", ModelID: "claude-opus-5-5"}, nil)
 	gw.EXPECT().URL().Return("").AnyTimes()
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
 	be.SyncID = "be-cc"
 
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(44), LlmProviderKey: "pk"})
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(44), LlmProviderKey: "pk"})
 	require.NoError(t, err)
 	require.Len(t, rt.runReqs, 1)
 	require.NotNil(t, rt.runReqs[0].req.Effective)
@@ -4078,9 +4412,11 @@ func TestRuntime_Run_ProviderDefault_ResolvesDefaultModel(t *testing.T) {
 		return ch, &agentruntime.RunResult{}, nil
 	}
 	ctx, _, gw, lookup, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{
-		Type:           string(agent_backend_entity.TypeClaudeCode),
-		LLMProviderKey: "pk",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "pk",
+		},
 	}
 	lookup.EXPECT().FindByKey(ctx, "pk").Return(&llm_provider_entity.LLMProvider{
 		ProviderKey: "pk", Type: string(llm_provider_entity.TypeAnthropic),
@@ -4091,7 +4427,7 @@ func TestRuntime_Run_ProviderDefault_ResolvesDefaultModel(t *testing.T) {
 	gw.EXPECT().URL().Return("").AnyTimes()
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId: convID(42),
 		LlmProviderKey: "pk",
 	})
@@ -4118,9 +4454,13 @@ func TestRuntime_Run_PersistsProjectSyncID(t *testing.T) {
 		return ch, &agentruntime.RunResult{}, nil
 	}
 	ctx, notif, sess, h := setupRuntimeTestWithSessions(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(5), AgentId: 7, Cwd: "/work",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 7, Cwd: "/work",
 		ProjectSyncId: "01HXproj00000000000000000",
 	})
 	require.NoError(t, err)
@@ -4155,9 +4495,15 @@ func TestRuntime_Run_DoneFrameCarriesTurnStats(t *testing.T) {
 	}
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
 
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypePiAgent), Name: "x"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:   1,
+			Type: string(engine_profile_entity.TypePiAgent),
+			Name: "x",
+		},
+	}
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(42), AgentId: 7, Cwd: "/tmp", UserText: "hello",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(42), AgentId: 7, Cwd: "/tmp", UserText: "hello",
 	})
 	require.NoError(t, err)
 
@@ -4189,9 +4535,13 @@ func TestRuntime_Run_GivenAConversationIDThatIsNotOne_ThenItIsRejectedAtTheBound
 		t.Run(conversationID, func(t *testing.T) {
 			rt := &fullRT{}
 			ctx, _, _, _, h := setupRuntimeTest(t, rt)
-			be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
+			be := engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			}
 
-			_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: conversationID})
+			_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: conversationID})
 			require.Error(t, err)
 			var rpcErr *rpcerror.Error
 			require.ErrorAs(t, err, &rpcErr)
@@ -4201,7 +4551,7 @@ func TestRuntime_Run_GivenAConversationIDThatIsNotOne_ThenItIsRejectedAtTheBound
 }
 
 // TestRuntime_Run_ReasoningEffortRunParamWinsOverBackendPayload 钉死规格决策 5 的
-// 取值优先级:本轮有效思考力度作为**独立 run 参数**过线(浏览器发的是空壳 backend,
+// 取值优先级:本轮有效思考力度作为**独立 run 参数**过线(浏览器发的是空壳引擎配置,
 // 塞进负载里那条路上恒为空),非空即胜过 backend 负载上那一格。
 //
 // 落点是本轮 backend 副本:decision 3 把「有效力度」合成在唯一那个边界上,下游
@@ -4214,12 +4564,15 @@ func TestRuntime_Run_ReasoningEffortRunParamWinsOverBackendPayload(t *testing.T)
 		return ch, &agentruntime.RunResult{}, nil
 	}
 	ctx, _, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypeClaudeCode), ReasoningEffort: "low",
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:            string(engine_profile_entity.TypeClaudeCode),
+			ReasoningEffort: "low",
+		},
 	}
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:         backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId:  convID(42),
 		ReasoningEffort: "max",
 	})
@@ -4231,8 +4584,8 @@ func TestRuntime_Run_ReasoningEffortRunParamWinsOverBackendPayload(t *testing.T)
 }
 
 // TestRuntime_Run_ReasoningEffortFallsBackToBackendPayload 钉死同一条决策的另一半
-// (硬不变量 6):run 参数**缺省不等于「用户选了默认」**。老桌面端根本不带这个字段,
-// 把缺省读成空档会让它们的后端配置在升级 agentred 之后集体失效。
+// (硬不变量 6):run 参数**缺省不等于「用户选了默认」**。缺省(空串 / 全空白)时回落
+// backend 负载上那一格,不能把这一轮拍成空档。
 func TestRuntime_Run_ReasoningEffortFallsBackToBackendPayload(t *testing.T) {
 	for _, runParam := range []string{"", "   "} {
 		t.Run("runParam="+runParam, func(t *testing.T) {
@@ -4243,12 +4596,15 @@ func TestRuntime_Run_ReasoningEffortFallsBackToBackendPayload(t *testing.T) {
 				return ch, &agentruntime.RunResult{}, nil
 			}
 			ctx, _, _, _, h := setupRuntimeTest(t, rt)
-			be := agent_backend_entity.AgentBackend{
-				Type: string(agent_backend_entity.TypeClaudeCode), ReasoningEffort: "medium",
+			be := engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:            string(engine_profile_entity.TypeClaudeCode),
+					ReasoningEffort: "medium",
+				},
 			}
 
 			_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-				Backend:         backendProto(t, be),
+				EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 				ConversationId:  convID(42),
 				ReasoningEffort: runParam,
 			})
@@ -4280,9 +4636,15 @@ func TestRuntime_Run_AnnouncesTheTurnStart(t *testing.T) {
 	}
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
 
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:   1,
+			Type: string(engine_profile_entity.TypeClaudeCode),
+			Name: "x",
+		},
+	}
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(42), AgentId: 7, Cwd: "/tmp", UserText: "hi",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(42), AgentId: 7, Cwd: "/tmp", UserText: "hi",
 	})
 	require.NoError(t, err)
 
@@ -4314,8 +4676,12 @@ func TestRuntime_Run_TurnFailure_LandsFailedLifecycle(t *testing.T) {
 		return ch, &agentruntime.RunResult{StopErr: errors.New("exit status 1")}, nil
 	}
 	ctx, notif, sess, h := setupRuntimeTestWithSessions(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(1)})
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(1)})
 	require.NoError(t, err)
 	notif.waitFrames(t, 2)
 
@@ -4338,8 +4704,12 @@ func TestRuntime_Run_UserAbort_StaysIdle(t *testing.T) {
 		return ch, &agentruntime.RunResult{StopErr: agentruntime.ErrAborted}, nil
 	}
 	ctx, notif, sess, h := setupRuntimeTestWithSessions(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(2)})
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(2)})
 	require.NoError(t, err)
 	notif.waitFrames(t, 2)
 
@@ -4362,8 +4732,12 @@ func TestRuntime_Run_AfterFailure_SessionRunsAgain(t *testing.T) {
 		return ch, &agentruntime.RunResult{StopErr: errors.New("boom")}, nil
 	}
 	ctx, notif, sess, h := setupRuntimeTestWithSessions(t, rt)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(3)})
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(3)})
 	require.NoError(t, err)
 	notif.waitFrames(t, 2)
 
@@ -4373,7 +4747,7 @@ func TestRuntime_Run_AfterFailure_SessionRunsAgain(t *testing.T) {
 		close(ch)
 		return ch, &agentruntime.RunResult{}, nil
 	}
-	_, err = h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(3)})
+	_, err = h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(3)})
 	require.NoError(t, err)
 	notif.waitFrames(t, 4)
 
@@ -4419,15 +4793,21 @@ func TestRuntime_Run_GivenTranscriptStarted_ThenAckCarriesUserMessageHighestFram
 	}
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		Transcript: tp,
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
 
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:   1,
+			Type: string(engine_profile_entity.TypeClaudeCode),
+			Name: "x",
+		},
+	}
 	ack, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId: convID(42),
 		AgentId:        7,
 		Cwd:            "/tmp",
@@ -4474,15 +4854,21 @@ func TestRuntime_Run_GivenUserMessageSpansSeveralFrames_ThenAckCarriesBothEndsOf
 	}
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		Transcript: tp,
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
 
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:   1,
+			Type: string(engine_profile_entity.TypeClaudeCode),
+			Name: "x",
+		},
+	}
 	ack, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId: convID(42),
 		AgentId:        7,
 		Cwd:            "/tmp",
@@ -4534,15 +4920,21 @@ func TestRuntime_Run_GivenPeerSubmittedTurn_ThenTheUserMessageGoesOutExactlyOnce
 	}
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		Transcript: tp,
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
 
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:   1,
+			Type: string(engine_profile_entity.TypeClaudeCode),
+			Name: "x",
+		},
+	}
 	_, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
-		Backend:          backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId:   convID(42),
 		AgentId:          7,
 		Cwd:              "/tmp",
@@ -4645,15 +5037,21 @@ func TestRuntime_Run_GivenSegmentTurnFails_ThenTheSteerIsRetriedNotDropped(t *te
 	}
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		Transcript: tp,
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
 
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:   1,
+			Type: string(engine_profile_entity.TypeClaudeCode),
+			Name: "x",
+		},
+	}
 	_, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(42), AgentId: 7,
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(42), AgentId: 7,
 		Cwd: "/tmp", UserText: "hello",
 	})
 	require.NoError(t, err)

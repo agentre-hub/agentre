@@ -37,7 +37,7 @@ const THEMES: Array<[TokenScope, string]> = [
 const org = buildOrgIndex({
   agents: [{ id: 2, name: "Eva", departmentId: 1 }],
   departments: [{ id: 1, name: "Engineering", memberCount: 1 }],
-  filters: { search: "", backendId: 0, reportsToId: 0 },
+  filters: { search: "", engineProfileId: 0, reportsToId: 0 },
 });
 
 /** 每一种外框上的行：渲染未选中的那一态，交回挂着底色的那个元素。 */

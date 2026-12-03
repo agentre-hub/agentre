@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 )
@@ -57,12 +57,14 @@ func TestACPCapabilities(t *testing.T) {
 	assert.Equal(t, want, r.Capabilities().Set)
 }
 
-func acpTestBackend() *agent_backend_entity.AgentBackend {
-	return &agent_backend_entity.AgentBackend{
-		Type:       string(agent_backend_entity.TypeACP),
-		Name:       "acp",
-		ACPCommand: "fake-agent",
-		EnvJSON:    "{}",
+func acpTestBackend() *engine_profile_entity.Backend {
+	return &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:       string(engine_profile_entity.TypeACP),
+			Name:       "acp",
+			ACPCommand: "fake-agent",
+			EnvJSON:    "{}",
+		},
 	}
 }
 

@@ -28,6 +28,7 @@ import {
 } from "./chat-block-reducers";
 import { useSessionStatusStore, type DoneEvent } from "./session-status-store";
 import { useQueuedMessagesStore } from "./queued-messages-store";
+import type { AgentStatus } from "./types";
 
 import {
   noteVisibleToken,
@@ -38,8 +39,15 @@ import {
   hasSessionStream,
   updateStream,
   dropStream,
+  markTurnEnded,
+  turnEnded,
 } from "./chat-streams/live";
-import { type ChatBlockData, type State, Actions } from "./chat-streams/types";
+import {
+  type ChatBlockData,
+  type State,
+  type StreamsState,
+  Actions,
+} from "./chat-streams/types";
 
 // ── delta 提交节流 ──────────────────────────────────────────────────────────────
 // 流式正文/思考每 ~30ms 一帧,每帧一次 set = Map 重建 + 订阅者重渲染 + 增长中文本
@@ -104,7 +112,7 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
     pendingDeltas.clear();
     lastDeltaFlushAt = Date.now();
     rawSet((state) => {
-      let acc: State = state;
+      let acc: StreamsState = state;
       for (const p of entries) {
         if (!p.text && !p.thinking) continue;
         acc = updateStream(acc, p.sessionId, p.assistantMessageId, (cur) =>
@@ -132,9 +140,17 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
   };
   return {
     streams: new Map(),
+    endedTurns: new Map(),
 
     openStream: (s) =>
       flushingSet((state) => {
+        // 这一轮已经收口：晚到的开流不接。后台活动是重开一条早已收尾的消息，不受它管。
+        if (
+          !s.background &&
+          turnEnded(state, s.sessionId, s.assistantMessageId)
+        ) {
+          return state;
+        }
         const streams = new Map(state.streams);
         // 只 set 自己那条 —— 同会话其它流(自主续轮 / 后台 subagent 活动轮)原样保留。
         const perMessage = new Map(streams.get(s.sessionId) ?? []);
@@ -493,6 +509,10 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
     finishStream: (sessionId, assistantMessageId, event) =>
       flushingSet((state) => {
         const next = dropStream(state, sessionId, assistantMessageId);
+        // 应用级终态已经收过口、流也不在了：这一轮自己的流后到的终态不再收一次。
+        if (next === state && turnEnded(state, sessionId, assistantMessageId)) {
+          return state;
+        }
         // 排队消息属于「用户那一轮」。只有本会话再没有任何流在跑时才处理 —— 否则
         // 一条自主续轮收尾会把用户排给活跃用户轮的消息误清掉。
         // 不再静默丢弃:回合收尾时没送达的排队条目挪进 dropped,由 QueuedMessagesBar
@@ -508,6 +528,56 @@ export const useChatStreamsStore = create<State & Actions>((set, get) => {
           .bumpDone(sessionId, event as DoneEvent);
         return next;
       }),
+
+    endTurn: (event) => {
+      const { sessionId, launchMessageId } = event;
+      if (!launchMessageId) return;
+      // 插话分段会换掉流挂的消息 id，流名不变：漏掉分段事件时靠它认出是同一轮。
+      const turns = Array.from(
+        get().streams.get(sessionId)?.values() ?? [],
+      ).filter((s) => !s.background);
+      const live = turns.find(
+        (s) =>
+          s.assistantMessageId === launchMessageId || s.name === event.stream,
+      );
+      const status = useSessionStatusStore.getState();
+      // 收过口了：同一条终态又来一遍，或这一轮自己的流上的终态（带着收尾的行）已经收到。
+      const lastDone = status.statuses.get(sessionId)?.lastDoneEvent as
+        | { message?: { id?: number } }
+        | null
+        | undefined;
+      const handled =
+        turnEnded(get(), sessionId, launchMessageId) ||
+        lastDone?.message?.id === launchMessageId;
+      set((state) => ({
+        endedTurns: [launchMessageId, live?.assistantMessageId].reduce<
+          State["endedTurns"]
+        >(
+          (ended, id) => (id ? markTurnEnded(ended, sessionId, id) : ended),
+          state.endedTurns,
+        ),
+      }));
+      if (live) {
+        get().finishStream(sessionId, live.assistantMessageId, event);
+      } else if (!handled) {
+        status.bumpDone(sessionId, event as DoneEvent);
+      }
+
+      // 还有别的轮在跑，或这是一条迟到的旧终态（更新的一轮已经结束）：会话状态不归它写。
+      const newerEnded = Array.from(get().endedTurns.get(sessionId) ?? []).some(
+        (id) => id > launchMessageId,
+      );
+      if (turns.some((s) => s !== live) || (!live && newerEnded)) return;
+      status.clearUnsavedTurn(sessionId);
+      if (event.sessionStatus) {
+        status.upsert(sessionId, {
+          agentStatus: event.sessionStatus.agentStatus as AgentStatus,
+          needsAttention: event.sessionStatus.needsAttention,
+          permissionMode: status.statuses.get(sessionId)?.permissionMode,
+          bgRunning: event.sessionStatus.bgRunning ?? false,
+        });
+      }
+    },
 
     consumeSteer: (sessionId, assistantMessageId, event) =>
       flushingSet((state) => {
@@ -598,4 +668,5 @@ export {
   primaryStream,
   sessionStreamMap,
   streamForMessage,
+  turnEnded,
 } from "./chat-streams/live";

@@ -35,11 +35,11 @@ type payloadCase struct {
 	fullJSON string
 }
 
-// fullAgentBackendConfig 是一份每个键都非零的后端独占设置。键名与桌面端
-// agent_backends.config_json 列逐字相同（camelCase），modelRoutes 是嵌套对象而不是
+// fullEngineProfileConfig 是一份每个键都非零的后端独占设置。键名与桌面端
+// engine_profiles.config_json 列逐字相同（camelCase），modelRoutes 是嵌套对象而不是
 // 转义字符串。
-func fullAgentBackendConfig() syncwire.AgentBackendConfig {
-	return syncwire.AgentBackendConfig{
+func fullEngineProfileConfig() syncwire.EngineProfileConfig {
+	return syncwire.EngineProfileConfig{
 		ModelRoutes:           json.RawMessage(`{"OPUS":{"providerKey":"anthropic-main","modelKey":"opus"}}`),
 		Sandbox:               "workspace-write",
 		Approval:              "on-request",
@@ -57,7 +57,7 @@ func fullAgentBackendConfig() syncwire.AgentBackendConfig {
 	}
 }
 
-const fullAgentBackendConfigJSON = `{"modelRoutes":{"OPUS":{"providerKey":"anthropic-main","modelKey":"opus"}},` +
+const fullEngineProfileConfigJSON = `{"modelRoutes":{"OPUS":{"providerKey":"anthropic-main","modelKey":"opus"}},` +
 	`"sandbox":"workspace-write","approval":"on-request","defaultPermissionMode":"bypassPermissions",` +
 	`"defaultModel":"opus","openclawGatewayUrl":"wss://gw.example/rpc","openclawAgentId":"oc-1",` +
 	`"openclawDefaultModel":"oc-opus","openclawSessionMode":"per-agentre-session",` +
@@ -71,20 +71,25 @@ func payloadCases() []payloadCase {
 			full: syncwire.ProjectPayload{
 				Name: "Atlas", Icon: "rocket", Color: "blue", Description: "the one",
 				ParentSyncID: "proj-parent", SortOrder: 7,
+				DefaultDeviceFingerprint: "sha256:dev-a",
 			},
-			zeroJSON: `{"name":"","icon":"","color":"","description":"","sort_order":0}`,
+			zeroJSON: `{"name":"","icon":"","color":"","description":"","sort_order":0,` +
+				`"default_device_fingerprint":""}`,
 			fullJSON: `{"name":"Atlas","icon":"rocket","color":"blue","description":"the one",` +
-				`"parent_sync_id":"proj-parent","sort_order":7}`,
+				`"parent_sync_id":"proj-parent","sort_order":7,"default_device_fingerprint":"sha256:dev-a"}`,
 		},
 		{
 			kind: syncwire.KindDepartment,
 			full: syncwire.DepartmentPayload{
 				Name: "Ops", Description: "keeps it up", Icon: "users", AccentColor: "amber",
 				ParentSyncID: "dept-parent", LeadAgentSyncID: "agent-lead", SortOrder: 3,
+				DefaultEngineProfileSyncID: "engine-1",
 			},
-			zeroJSON: `{"name":"","description":"","icon":"","accent_color":"","sort_order":0}`,
+			zeroJSON: `{"name":"","description":"","icon":"","accent_color":"","sort_order":0,` +
+				`"default_engine_profile_sync_id":""}`,
 			fullJSON: `{"name":"Ops","description":"keeps it up","icon":"users","accent_color":"amber",` +
-				`"parent_sync_id":"dept-parent","lead_agent_sync_id":"agent-lead","sort_order":3}`,
+				`"parent_sync_id":"dept-parent","lead_agent_sync_id":"agent-lead","sort_order":3,` +
+				`"default_engine_profile_sync_id":"engine-1"}`,
 		},
 		{
 			kind: syncwire.KindAgent,
@@ -93,43 +98,25 @@ func payloadCases() []payloadCase {
 				AvatarHash: "9f86d081884c7d65", SystemBadge: "system",
 				DepartmentSyncID: "dept-1", ParentAgentSyncID: "agent-parent",
 				SortOrder: 2, PromptJSON: `{"role":"dev"}`, ToolsJSON: `["bash"]`, Pinned: true,
-				MemoryEnabled: boolPtr(false),
+				MemoryEnabled: false,
+				Engine: syncwire.AgentEnginePayload{
+					EngineProfileSyncID: "engine-1",
+					ExecConstraint: syncwire.ExecConstraintPayload{
+						Mode: "labels", Labels: []string{"gpu"}, Devices: []string{"sha256:dev-a"},
+					},
+					SkillGrantsRuntime: "claudecode", SkillGrantsJSON: `[{"id":"s"}]`,
+				},
 			},
 			zeroJSON: `{"name":"","description":"","avatar_color":"","avatar_icon":"",` +
-				`"system_badge":"","sort_order":0,"prompt_json":"","tools_json":"","pinned":false}`,
+				`"system_badge":"","sort_order":0,"prompt_json":"","tools_json":"","pinned":false,` +
+				`"memory_enabled":false,"engine":{"exec_constraint":{"mode":""}}}`,
 			fullJSON: `{"name":"Nova","description":"ships it","avatar_color":"violet","avatar_icon":"bot",` +
 				`"avatar_hash":"9f86d081884c7d65","system_badge":"system","department_sync_id":"dept-1",` +
 				`"parent_agent_sync_id":"agent-parent","sort_order":2,"prompt_json":"{\"role\":\"dev\"}",` +
-				`"tools_json":"[\"bash\"]","pinned":true,"memory_enabled":false}`,
-		},
-		{
-			kind: syncwire.KindAgentBackend,
-			full: syncwire.AgentBackendPayload{
-				Type: "claudecode", Name: "笔记本上的 Claude", ProviderKey: "anthropic-main",
-				ModelKey: "opus", EnvJSON: `{"HTTP_PROXY":"http://127.0.0.1:7890"}`, ReasoningEffort: "high",
-				Config: fullAgentBackendConfig(),
-			},
-			zeroJSON: `{"type":"","name":"","provider_key":"","model_key":"","env_json":"",` +
-				`"reasoning_effort":"","config":{}}`,
-			fullJSON: `{"type":"claudecode","name":"笔记本上的 Claude","provider_key":"anthropic-main",` +
-				`"model_key":"opus","env_json":"{\"HTTP_PROXY\":\"http://127.0.0.1:7890\"}",` +
-				`"reasoning_effort":"high","config":` + fullAgentBackendConfigJSON + `}`,
-		},
-		{
-			kind:     syncwire.KindAgentBackendCLI,
-			full:     syncwire.AgentBackendCLIPayload{CLIPath: "/opt/homebrew/bin/claude"},
-			zeroJSON: `{"cli_path":""}`,
-			fullJSON: `{"cli_path":"/opt/homebrew/bin/claude"}`,
-		},
-		{
-			kind: syncwire.KindAgentExecTarget,
-			full: syncwire.AgentExecTargetPayload{
-				AgentSyncID: "agent-1", BackendSyncID: "backend-1",
-				SortOrder: 1, SkillsJSON: `["review"]`,
-			},
-			zeroJSON: `{"agent_sync_id":"","backend_sync_id":"","sort_order":0,"skills_json":""}`,
-			fullJSON: `{"agent_sync_id":"agent-1","backend_sync_id":"backend-1","sort_order":1,` +
-				`"skills_json":"[\"review\"]"}`,
+				`"tools_json":"[\"bash\"]","pinned":true,"memory_enabled":false,` +
+				`"engine":{"engine_profile_sync_id":"engine-1",` +
+				`"exec_constraint":{"mode":"labels","labels":["gpu"],"devices":["sha256:dev-a"]},` +
+				`"skill_grants_runtime":"claudecode","skill_grants_json":"[{\"id\":\"s\"}]"}}`,
 		},
 		{
 			kind: syncwire.KindProjectAgent,
@@ -154,13 +141,40 @@ func payloadCases() []payloadCase {
 					ModelKey: "opus", ModelID: "claude-opus-5", Name: "Opus 5",
 					Enabled: true, ContextWindow: 200000, MaxOutput: 64000,
 				}},
+				Reach: syncwire.LLMProviderReach{Mode: "devices", Devices: []string{"sha256:dev-a"}},
 			},
 			zeroJSON: `{"name":"","type":"","base_url":"","api_key":"","default_model_key":"",` +
-				`"enabled":false,"models":null}`,
+				`"enabled":false,"models":null,"reach":{"mode":""}}`,
 			fullJSON: `{"name":"Anthropic","type":"anthropic","base_url":"https://api.anthropic.com",` +
 				`"api_key":"` + apiKeyUnderTest + `","default_model_key":"opus","enabled":true,` +
 				`"models":[{"model_key":"opus","model_id":"claude-opus-5","name":"Opus 5",` +
-				`"enabled":true,"context_window":200000,"max_output":64000}]}`,
+				`"enabled":true,"context_window":200000,"max_output":64000}],` +
+				`"reach":{"mode":"devices","devices":["sha256:dev-a"]}}`,
+		},
+		{
+			kind: syncwire.KindEngineProfile,
+			full: syncwire.EngineProfilePayload{
+				Type: "claudecode", Name: "Claude 主力", ProviderKey: "anthropic-main",
+				ModelKey: "opus", EnvJSON: `{"HTTP_PROXY":"http://127.0.0.1:7890"}`, ReasoningEffort: "high",
+				Config: fullEngineProfileConfig(), AccountDefault: true,
+			},
+			zeroJSON: `{"type":"","name":"","provider_key":"","model_key":"","env_json":"",` +
+				`"reasoning_effort":"","config":{}}`,
+			fullJSON: `{"type":"claudecode","name":"Claude 主力","provider_key":"anthropic-main",` +
+				`"model_key":"opus","env_json":"{\"HTTP_PROXY\":\"http://127.0.0.1:7890\"}",` +
+				`"reasoning_effort":"high","config":` + fullEngineProfileConfigJSON + `,"account_default":true}`,
+		},
+		{
+			kind:     syncwire.KindDevicePref,
+			full:     syncwire.DevicePrefPayload{Labels: []string{"gpu", "home"}, SortOrder: 2},
+			zeroJSON: `{"labels":null,"sort_order":0}`,
+			fullJSON: `{"labels":["gpu","home"],"sort_order":2}`,
+		},
+		{
+			kind:     syncwire.KindDeviceCLIPath,
+			full:     syncwire.DeviceCLIPathPayload{CLIPath: "/opt/homebrew/bin/claude"},
+			zeroJSON: `{"cli_path":""}`,
+			fullJSON: `{"cli_path":"/opt/homebrew/bin/claude"}`,
 		},
 		{
 			kind:     syncwire.KindLabel,
@@ -172,14 +186,16 @@ func payloadCases() []payloadCase {
 			kind: syncwire.KindIssue,
 			full: syncwire.IssuePayload{
 				Title: "Ship it", Description: "why", Stage: "doing", Position: 2.5,
-				ProjectSyncID: "proj-1", AgentSyncID: "agent-1", AgentBackendSyncID: "backend-1",
+				ProjectSyncID: "proj-1", AgentSyncID: "agent-1", EngineProfileSyncID: "engine-1",
 				LLMProviderKey: "anthropic-main", LLMModelKey: "opus", ClosedAt: 1788748996601,
+				DeviceFingerprint: "sha256:laptop",
 			},
 			zeroJSON: `{"title":"","description":"","stage":"","position":0,` +
-				`"llm_provider_key":"","llm_model_key":"","closed_at":0}`,
+				`"llm_provider_key":"","llm_model_key":"","closed_at":0,"device_fingerprint":""}`,
 			fullJSON: `{"title":"Ship it","description":"why","stage":"doing","position":2.5,` +
-				`"project_sync_id":"proj-1","agent_sync_id":"agent-1","agent_backend_sync_id":"backend-1",` +
-				`"llm_provider_key":"anthropic-main","llm_model_key":"opus","closed_at":1788748996601}`,
+				`"project_sync_id":"proj-1","agent_sync_id":"agent-1","engine_profile_sync_id":"engine-1",` +
+				`"llm_provider_key":"anthropic-main","llm_model_key":"opus","closed_at":1788748996601,` +
+				`"device_fingerprint":"sha256:laptop"}`,
 		},
 		{
 			kind: syncwire.KindMemory,
@@ -241,7 +257,7 @@ func TestPayloads_GivenAZeroValue_ThenOnlyOmitemptyKeysAreAbsent(t *testing.T) {
 // 每一份载荷都过得了自己那一条守卫。这不是重复 guard_test.go:那边钉的是守卫**认
 // 什么**,这边钉的是这十二个契约类型**自己**不带守卫要挡的东西 —— 没有本地自增
 // ID(跨机引用一律 sync_id / 指纹 / provider_key,全是字符串)、没有头像正文、
-// 只有 llm_provider 带 api_key、agent_backend 不带 cli_path。日后往载荷上加字段时,
+// 只有 llm_provider 带 api_key、engine_profile 不带 cli_path。日后往载荷上加字段时,
 // 加错形状的那一刻这里就红。
 func TestPayloads_GivenEveryContractType_ThenItPassesItsOwnGuard(t *testing.T) {
 	t.Parallel()
@@ -256,17 +272,17 @@ func TestPayloads_GivenEveryContractType_ThenItPassesItsOwnGuard(t *testing.T) {
 	}
 }
 
-// 后端独占设置作为嵌套对象 config 过机：编出去再解回来逐键无损（modelRoutes 仍是
-// 同一个对象），而带着这个嵌套对象的载荷照样过得了 agent_backend 的守卫。
-func TestAgentBackendPayload_GivenNestedConfig_ThenRoundTripsAndPassesGuard(t *testing.T) {
+// 独占设置作为嵌套对象 config 过机：编出去再解回来逐键无损（modelRoutes 仍是
+// 同一个对象），而带着这个嵌套对象的载荷照样过得了 engine_profile 的守卫。
+func TestEngineProfilePayload_GivenNestedConfig_ThenRoundTripsAndPassesGuard(t *testing.T) {
 	t.Parallel()
 
-	sent := syncwire.AgentBackendPayload{Type: "claudecode", Name: "构建机", Config: fullAgentBackendConfig()}
+	sent := syncwire.EngineProfilePayload{Type: "claudecode", Name: "构建机", Config: fullEngineProfileConfig()}
 	encoded, err := json.Marshal(sent)
 	require.NoError(t, err)
-	require.NoError(t, syncwire.GuardPayload(syncwire.KindAgentBackend, encoded))
+	require.NoError(t, syncwire.GuardPayload(syncwire.KindEngineProfile, encoded))
 
-	var got syncwire.AgentBackendPayload
+	var got syncwire.EngineProfilePayload
 	require.NoError(t, json.Unmarshal(encoded, &got))
 	require.JSONEq(t, string(sent.Config.ModelRoutes), string(got.Config.ModelRoutes))
 	got.Config.ModelRoutes = sent.Config.ModelRoutes
@@ -274,10 +290,10 @@ func TestAgentBackendPayload_GivenNestedConfig_ThenRoundTripsAndPassesGuard(t *t
 }
 
 // 全空的 config 编成 {}：每个键都 omitempty，线上「没配」就是键不在。
-func TestAgentBackendConfig_GivenZeroValue_ThenEncodesAsEmptyObject(t *testing.T) {
+func TestEngineProfileConfig_GivenZeroValue_ThenEncodesAsEmptyObject(t *testing.T) {
 	t.Parallel()
 
-	encoded, err := json.Marshal(syncwire.AgentBackendConfig{})
+	encoded, err := json.Marshal(syncwire.EngineProfileConfig{})
 	require.NoError(t, err)
 	require.Equal(t, `{}`, string(encoded))
 }
@@ -339,5 +355,3 @@ func TestPayloadFor_GivenThePayloadTypes_ThenTheyMatchTheVocabularyExactly(t *te
 			"PayloadFor(%s) 与用例里的类型必须是同一个", c.kind)
 	}
 }
-
-func boolPtr(b bool) *bool { return &b }

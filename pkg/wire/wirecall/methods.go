@@ -48,9 +48,6 @@ var LLMDelete = Define[*agentrewire.LLMDeleteRequest](agentrewire.RpcMethod_RPC_
 var LLMList = Define[*agentrewire.LLMListRequest](agentrewire.RpcMethod_RPC_METHOD_LLM_LIST,
 	func() *agentrewire.LLMListResponse { return &agentrewire.LLMListResponse{} })
 
-var LLMUpsert = Define[*agentrewire.LLMUpsertRequest](agentrewire.RpcMethod_RPC_METHOD_LLM_UPSERT,
-	func() *agentrewire.LLMUpsertResponse { return &agentrewire.LLMUpsertResponse{} })
-
 var SkillCatalog = Define[*agentrewire.SkillCatalogRequest](agentrewire.RpcMethod_RPC_METHOD_SKILLS_CATALOG,
 	func() *agentrewire.SkillCatalogResponse { return &agentrewire.SkillCatalogResponse{} })
 
@@ -178,9 +175,6 @@ var RuntimeCancelSteer = Define[*agentrewire.RuntimeCancelSteerRequest](agentrew
 var RuntimeCapabilities = Define[*agentrewire.RuntimeCapabilitiesRequest](agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CAPABILITIES,
 	func() *agentrewire.RuntimeCapabilitiesResponse { return &agentrewire.RuntimeCapabilitiesResponse{} })
 
-var RuntimeDrainPending = Define[*agentrewire.RuntimeDrainPendingRequest](agentrewire.RpcMethod_RPC_METHOD_RUNTIME_DRAIN_PENDING,
-	func() *agentrewire.RuntimeDrainPendingResponse { return &agentrewire.RuntimeDrainPendingResponse{} })
-
 var RuntimeGoalClear = Define[*agentrewire.RuntimeGoalRequest](agentrewire.RpcMethod_RPC_METHOD_RUNTIME_GOAL_CLEAR,
 	func() *agentrewire.RuntimeGoalClearResponse { return &agentrewire.RuntimeGoalClearResponse{} })
 
@@ -290,3 +284,6 @@ var HermesLogout = Define[*agentrewire.HermesLogoutRequest](agentrewire.RpcMetho
 
 var BackendConnectionTest = Define[*agentrewire.BackendConnectionTestRequest](agentrewire.RpcMethod_RPC_METHOD_BACKEND_CONNECTION_TEST,
 	func() *agentrewire.BackendConnectionTestResponse { return &agentrewire.BackendConnectionTestResponse{} })
+
+var DeviceFacts = Define[*agentrewire.DeviceFactsRequest](agentrewire.RpcMethod_RPC_METHOD_DEVICE_FACTS,
+	func() *agentrewire.DeviceFactsResponse { return &agentrewire.DeviceFactsResponse{} })

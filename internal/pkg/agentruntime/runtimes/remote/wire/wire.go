@@ -15,7 +15,6 @@ package wire
 import (
 	"encoding/json"
 	"errors"
-	"slices"
 
 	"github.com/cago-frame/agents/agent/blocks"
 
@@ -34,7 +33,6 @@ const (
 	MethodRun                = "runtime.run"
 	MethodSteer              = "runtime.steer"
 	MethodCancelSteer        = "runtime.cancelSteer"
-	MethodDrainPending       = "runtime.drainPending"
 	MethodAbort              = "runtime.abort"
 	MethodStopBackgroundTask = "runtime.stopBackgroundTask"
 	MethodSetPermissionMode  = "runtime.setPermissionMode"
@@ -82,20 +80,19 @@ const (
 	//
 	MethodSessionDelete = "runtime.session.delete"
 
-	// MethodSkillsCatalog 列出**这台机器上**某一档执行目标的技能目录:已装包(含全局
-	// 启用态)并上 agentre 的推荐包,逐行标注这一档授权了没有。它替掉浏览器控制台里
+	// MethodSkillsCatalog 列出**这台机器上**某一类运行时的技能目录:已装包(含全局
+	// 启用态)并上 agentre 的推荐包,逐行标注这个成员授权了没有。它替掉浏览器控制台里
 	// 「手打 skill id」——浏览器此前没有任何办法知道那台机器上到底装了什么。
 	//
 	// 它**不在** runtime.* 下:技能装在机器上,与任何一轮执行无关,问它不需要、也不该
 	// 需要一条会话。
 	//
 	// 授权集由**调用方随请求带上**(SkillCatalogParams.Authorized),而不是执行端自己去
-	// 查:执行目标与它的技能授权(R15e「一档一块」)存在组织架构库里,agentred 上没有
-	// 那个库 —— 让它猜等于让它拿别的档、或者干脆拿空授权来答。谁掌握那一档的授权谁
-	// 就得说出来,这样「一档一块」在协议上就是显式的,不靠两边默契。
+	// 查:技能授权是成员的设置,存在组织架构库里,agentred 上没有那个库 —— 让它猜等于
+	// 让它拿别的成员的、或者干脆拿空授权来答。谁掌握这份授权谁就得说出来。
 	MethodSkillsCatalog = "skills.catalog"
 
-	// MethodSkillsCommands 列出**这台机器上**某一档执行目标此刻叫得动的 skill 命令。
+	// MethodSkillsCommands 列出**这台机器上**某一类运行时此刻叫得动的 skill 命令。
 	//
 	// 它与 skills.catalog 是两件事,不是同一件事的两种粒度:catalog 答的是**可配置的
 	// plugin 包**(组织架构页拿它画那张授权表),commands 答的是**输入框里打得出来的
@@ -165,6 +162,9 @@ const (
 	ErrCodeSessionNotFound = rpcerror.CodeRuntimeSessionNotFound
 	// ErrCodeSessionRunning:会话正在跑一轮,runtime.run 被拒(见 ErrSessionRunning)。
 	ErrCodeSessionRunning = rpcerror.CodeRuntimeSessionRunning
+	// ErrCodeEngineProfileUnavailable:只点名引擎配置的请求在这台设备上解不出它
+	// (见 ErrEngineProfileUnavailable)。执行端拒绝这一轮,不按默认设置跑。
+	ErrCodeEngineProfileUnavailable = rpcerror.CodeRuntimeEngineProfileUnavailable
 	// ErrCodeSessionProcessNotOwned:要结束的进程已不属于这条会话(见 agentruntime.ErrSessionProcessNotOwned)。
 	ErrCodeSessionProcessNotOwned = rpcerror.CodeSessionProcessNotOwned
 	// ErrCodePeerExecutionUnavailable:会话钉住的执行目标(agentred)当前不可用。
@@ -194,6 +194,12 @@ const (
 // agentruntime 的错误 —— 「一条会话同时只有一轮」是执行端对所有对端的承诺,本机
 // runtime 那一层没有这个概念。要往当前这一轮里加话走 runtime.steer。
 var ErrSessionRunning = errors.New("runtime: conversation is running a turn")
+
+// ErrEngineProfileUnavailable 是「这台设备上没有这一轮要的引擎配置」:请求只点名了
+// 配置(同步身份 + 运行时类型),而设备这一侧既没有当前账号快照里的那一份,也没有一条
+// 已钉住它的会话所保留的最后副本。执行端必须拒绝这一轮,绝不能退回运行时自己的默认
+// 设置 —— 那会把一份只读的 Codex 会话放宽成 CLI 配置里的 workspace-write。
+var ErrEngineProfileUnavailable = errors.New("runtime: engine profile is unavailable on this device")
 
 // ToRPCError 把 agentruntime 的 sentinel 包成 *rpcerror.Error,daemon 端返回。
 // 非 sentinel 错误返 nil,调用方应自己包装(ErrInternal 之类)。
@@ -237,6 +243,8 @@ func SentinelFromCode(code int) error {
 		return agentruntime.ErrSessionProcessNotOwned
 	case ErrCodeSessionRunning:
 		return ErrSessionRunning
+	case ErrCodeEngineProfileUnavailable:
+		return ErrEngineProfileUnavailable
 	}
 	return nil
 }
@@ -259,22 +267,13 @@ func CodeForSentinel(err error) (int, bool) {
 		return ErrCodeSessionProcessNotOwned, true
 	case errors.Is(err, ErrSessionRunning):
 		return ErrCodeSessionRunning, true
+	case errors.Is(err, ErrEngineProfileUnavailable):
+		return ErrCodeEngineProfileUnavailable, true
 	}
 	return 0, false
 }
 
 // ── RPC types ───────────────────────────────────────────────────────────────
-
-// CapLLMModelTargetV1 是 daemon 在 health.ping 里公布的能力位：本 daemon 支持
-// 按 ModelKey 解析 fixed-model（决策 11）。桌面端据此在 Picker 里禁用不支持
-// fixed-model 的旧 daemon 上的固定模型选项 —— 旧 daemon 即使收到 ModelKey 也会
-// 静默按 provider-default 执行，正是规格禁止的降级，所以必须先查能力位再允许选择。
-const CapLLMModelTargetV1 = "llm-model-target-v1"
-
-// HasCapability 判断 capability 列表是否包含指定能力位。
-func HasCapability(caps []string, name string) bool {
-	return slices.Contains(caps, name)
-}
 
 // ModelSummary describes a single model configured for a daemon provider.
 // Non-sensitive：只含稳定 key / 实际 model id / 展示名 / 启用态，绝不含凭证。
@@ -302,8 +301,8 @@ type ProviderSummary struct {
 type OK struct{}
 
 // PeerSessionControlResult reports that another endpoint won the race to answer
-// a pending ask or tool permission. Older peers return an empty object, whose
-// zero value preserves the original successful outcome.
+// a pending ask or tool permission. The zero value means this answer was the
+// one that took effect.
 type PeerSessionControlResult struct {
 	AlreadyHandled bool `json:"alreadyHandled,omitempty"`
 }
@@ -385,8 +384,8 @@ type RunParams struct {
 	// 由 daemon 幂等覆盖。
 	//
 	// 之所以要发起端报而不是让服务端从 cwd 推:日活跃统计按项目分组,而那条通道只
-	// 上行计数、不上行任何路径 —— 推不出来。空串 = 这一轮不属于任何项目(或调用方
-	// 是老版本),不是「未知待推导」。
+	// 上行计数、不上行任何路径 —— 推不出来。空串 = 这一轮不属于任何项目,不是
+	// 「未知待推导」。
 	ProjectSyncID     string `json:"projectSyncId,omitempty"`
 	SystemPrompt      string `json:"systemPrompt,omitempty"`
 	ProviderSessionID string `json:"providerSessionId,omitempty"`
@@ -418,7 +417,7 @@ type RunParams struct {
 	LLMProviderKey string `json:"llmProviderKey,omitempty"`
 	// LLMModelKey 是执行侧目标的稳定 ModelKey（决策 11）：空 = provider-default
 	// （daemon 解析该 Provider 当前默认模型），非空 = fixed-model（daemon 精确解析
-	// 该模型，缺失/停用/旧 daemon 一律严格拒绝，绝不静默降级为默认模型）。
+	// 该模型，缺失或停用一律严格拒绝，绝不静默降级为默认模型）。
 	LLMModelKey string `json:"llmModelKey,omitempty"`
 	// ReasoningEffort 是本轮的**有效**思考力度(会话覆盖 > 后端配置,由发起端的那一个
 	// 边界函数合成),与 LLMProviderKey / LLMModelKey 同形单列过线。
@@ -427,10 +426,9 @@ type RunParams struct {
 	// 路径上恒为空(spec 2026-09-01 决策 4)。
 	//
 	// 空串在这里是「调用方什么都没说」,**不是**「用户选了默认档」:执行侧取值时
-	// run 参数非空优先、为空回落 backend 负载里的力度(硬不变量 6)。留空的是**同代**
-	// 调用方 —— 没有会话级覆盖的轮次,以及尚未接线该字段的浏览器派发;跨代对端不在
-	// 此列:方法集变更已把协议窗口收成单点(MinSupported == Protocol),握手期即被拒。会话真的改回
-	// 「跟随后端配置」时,发起端合成出来的仍是后端配置那个值,两者不冲突。
+	// run 参数非空优先、为空回落 backend 负载里的力度(硬不变量 6)。留空的是没有会话级
+	// 覆盖的轮次,以及尚未接线该字段的浏览器派发。会话真的改回「跟随后端配置」时,
+	// 发起端合成出来的仍是后端配置那个值,两者不冲突。
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
 	// CLIModelMode/CLIModel 原样承载会话三态；空值表示跟随 Agent，不补后端默认。
 	CLIModelMode string `json:"cliModelMode,omitempty"`
@@ -453,6 +451,15 @@ type RunParams struct {
 	// token 是密钥:永远不进日志。
 	DesktopCtlToken  string `json:"desktopCtlToken,omitempty"`
 	DesktopSessionID int64  `json:"desktopSessionId,omitempty"`
+	// EngineProfileID 点名这一轮跑在哪份引擎配置上（spec 2026-11-25 决策 10：会话钉住的那份）。
+	// 非零时 Backend 就是这份配置摊成的后端视图（设置是本轮的有效值，带着目标设备上这种运行时
+	// 的 CLI 路径），线上据此另带一份不含设备的引擎配置与单列的 CLI 路径；0 = 这一轮只有
+	// Backend（浏览器派发、钉在旧后端行上的会话）。
+	EngineProfileID int64 `json:"engineProfileId,omitempty"`
+	// EngineProfileSyncID 是桌面端派到另一台桌面端的新会话点名的「这次改用」引擎配置的账号级
+	// 同步身份（两台机器的本地 ID 不同，只有同步身份能对上）。接收方复核自己对「成员 + 这份
+	// 配置 + 项目」通过派发后照此钉住执行，绝不重挑；空 = 成员生效的那份。
+	EngineProfileSyncID string `json:"engineProfileSyncId,omitempty"`
 }
 
 // MCPProxyRequest 是 daemon→desktop 隧道里一次 MCP HTTP 请求的封装。daemon 把 CLI 子进程
@@ -525,7 +532,7 @@ type SteerParams struct {
 // 两个号根本不是同一个。
 //
 // Cancellable 说的是这条链路上撤不撤得掉(runner 实现了 SteerCanceler 没有),界面
-// 据此决定摆撤回键还是锁。空 QueuedID = 对端还没升级到这一版(应答仍是 OK)。
+// 据此决定摆撤回键还是锁。
 type SteerResult struct {
 	QueuedID    string `json:"queuedId,omitempty"`
 	Cancellable bool   `json:"cancellable,omitempty"`
@@ -542,18 +549,6 @@ type CancelSteerParams struct {
 // daemon 据此返若干 id)。
 type CancelSteerResult struct {
 	Removed []string `json:"removed,omitempty"`
-}
-
-// DrainParams 等同 agentruntime.SteerDrainer.DrainPending 的入参。
-type DrainParams struct {
-	ConversationID  string             `json:"conversationId"`
-	PeerFingerprint devicefp.Initiator `json:"peerFingerprint,omitempty"`
-}
-
-// DrainResult 返本轮 daemon 已 ack 但 hook 没拉走的 mid-turn steer 列表,
-// chat_svc 拿来 emit StreamSteerConsumed + persistAutoContinueTurn。
-type DrainResult struct {
-	Steers []agentruntime.ConsumedSteer `json:"steers,omitempty"`
 }
 
 // AbortParams 等同 agentruntime.Aborter.Abort 的入参。
@@ -755,14 +750,13 @@ type SessionSummary struct {
 	CLIModelMode string `json:"cliModelMode,omitempty"`
 	CLIModel     string `json:"cliModel,omitempty"`
 	// CarrierFingerprint 是实际执行这条会话的 agentred 的承载者指纹。只有桌面端上报
-	// 远端执行的会话时才填;本机执行的会话留空。老对端不发,解出来是空串。
+	// 远端执行的会话时才填;本机执行的会话留空。
 	CarrierFingerprint devicefp.Carrier `json:"carrierFingerprint,omitempty"`
 }
 
 // SessionListParams 是 MethodSessionList 的请求:一页会话。
 //
-// 三个字段都可以缺省,缺省即「整份、从头、不收窄」—— 那是分页出现之前的形态,也是
-// 不带这些字段的老客户端拿到的形态。
+// 三个字段都可以缺省,缺省即「整份、从头、不收窄」—— 不传这几个字段要的就是这个形态。
 type SessionListParams struct {
 	// Keyword 按标题的大小写不敏感子串收窄(宿主可以再宽一格,见 proto 的注释)。
 	Keyword string `json:"keyword,omitempty"`
@@ -995,7 +989,7 @@ type SessionDeleteResult struct {
 // 发现的结果判别值(SkillCatalogResult.Discovery)。**空目录必须自带理由**:
 // 「这台机器上真的一个包都没有」与「压根没问出来」对用户是两回事 —— 前者该请他去
 // 装包,后者该告诉他这台机器现在答不了、已授权的仍然可以移除。此前 desktop 侧的
-// 远端发现器把拨号失败软降级成空列表(agent_backend_svc.RemoteSkillDiscoverer),
+// 远端发现器把拨号失败软降级成空列表(engine_profile_svc.RemoteSkillDiscoverer),
 // 界面上因此看不出区别;这条 wire 不重复那个错误。
 const (
 	// SkillDiscoveryOK 目录是问出来的,可以照它增删。
@@ -1009,8 +1003,8 @@ const (
 	SkillDiscoveryUnsupported = "unsupported"
 )
 
-// SkillAuthorization 是这一档执行目标上的一条技能授权(桌面端 agent_exec_targets
-// 那一行的 skills_json 里的一项,字段名逐字相同,好让调用方原样搬运)。
+// SkillAuthorization 是成员的一条技能授权(桌面端 agents.skill_grants_json 里的一项,字段名
+// 逐字相同,好让调用方原样搬运)。
 type SkillAuthorization struct {
 	ID      string `json:"id"`
 	Enabled bool   `json:"enabled"`
@@ -1018,9 +1012,8 @@ type SkillAuthorization struct {
 
 // SkillCatalogParams 是 MethodSkillsCatalog 的请求。
 //
-// 请求里没有 agentId / execTargetId:执行端上没有组织架构库,那两个号码在它这里
-// 什么都指不到。要答的那一档由**调用方**限定 —— 它连的这台机器 + 它带上来的这份
-// 授权集,合起来就是「一档」。
+// 请求里没有 agentId:执行端上没有组织架构库,它在那里什么都指不到。要答的范围由
+// **调用方**限定:它连的这台机器 + 这里的运行时 + 它带上来的这份授权集。
 type SkillCatalogParams struct {
 	// BackendType 决定用哪个发现器、以及推荐包那半边取哪一张表。
 	BackendType string `json:"backendType"`

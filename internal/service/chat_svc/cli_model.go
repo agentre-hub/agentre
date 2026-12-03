@@ -13,18 +13,17 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	piagentrt "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/piagent"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 )
 
 // validateDraftCLIModel 在建行前拒绝矛盾或不支持的草稿选择。
-func validateDraftCLIModel(ctx context.Context, req *SendRequest, be *agent_backend_entity.AgentBackend) error {
+func validateDraftCLIModel(ctx context.Context, req *SendRequest, be *engine_profile_entity.Backend) error {
 	if !chat_entity.ValidCLIModelChoice(req.CLIModelMode, req.CLIModel) {
 		return i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -34,7 +33,7 @@ func validateDraftCLIModel(ctx context.Context, req *SendRequest, be *agent_back
 	if req.ProviderKey != "" || req.ModelKey != "" || be.LLMProviderKey != "" {
 		return i18n.NewError(ctx, code.InvalidParameter)
 	}
-	if _, ok := agentruntime.RuntimeFor(agent_backend_entity.BackendType(be.Type)).(agentruntime.CLIModelSetter); !ok {
+	if _, ok := agentruntime.RuntimeFor(engine_profile_entity.BackendType(be.Type)).(agentruntime.CLIModelSetter); !ok {
 		return agentruntime.ErrUnsupported
 	}
 	return nil
@@ -87,9 +86,9 @@ func cliModelDeviation(req agentruntime.RunRequest, actual string, models []agen
 // 拨号、占池引用或改执行归属；与 remotePendingSessionWaiters 不同，轮间 lease 已还给池
 // 也照样读那条连接上的 runtime（peekRemoteRuntime）—— 账在轮末记下，用户正是在轮与轮
 // 之间看 pill。没有连接时交 nil，pill 不猜实际模型。
-func (s *chatSvc) cliModelStateReader(ctx context.Context, be *agent_backend_entity.AgentBackend, sessionID, pairedDeviceID int64) agentruntime.CLIModelStateReader {
+func (s *chatSvc) cliModelStateReader(ctx context.Context, be *engine_profile_entity.Backend, sessionID, pairedDeviceID int64) agentruntime.CLIModelStateReader {
 	var runner agentruntime.Runtime
-	if exec_target_svc.BackendTargetsRemote(be) {
+	if backendTargetsRemote(be) {
 		if pairedDeviceID <= 0 {
 			return nil
 		}
@@ -105,7 +104,7 @@ func (s *chatSvc) cliModelStateReader(ctx context.Context, be *agent_backend_ent
 
 // cliModelPending 判这条会话的 CLI 模型选择是否还挂着没落到进程上（pill 的「挂起」
 // 与排队消息是否留给下一轮同用这一处）。
-func cliModelPending(state agentruntime.CLIModelState, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend) bool {
+func cliModelPending(state agentruntime.CLIModelState, sess *chat_entity.Session, be *engine_profile_entity.Backend) bool {
 	wanted := agentruntime.CLIModelChoiceValue(sess.CLIModelMode, sess.CLIModel, be.DefaultModel)
 	return state.Active && state.AppliedValue != wanted && sess.ProviderKey == "" && be.LLMProviderKey == ""
 }
@@ -122,7 +121,7 @@ var _ nextTurnSteerer = (*piagentrt.Runtime)(nil)
 
 // queuedSteerFunc 选这条排队消息的去向：CLI 模型切换还挂着时留给下一轮（与手动发送
 // 同一保证：开轮前先应用挂起的模型），否则照常插进当前这一轮。
-func queuedSteerFunc(ctx context.Context, runner agentruntime.Runtime, steerer agentruntime.Steerer, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend) func(context.Context, int64, string, string) error {
+func queuedSteerFunc(ctx context.Context, runner agentruntime.Runtime, steerer agentruntime.Steerer, sess *chat_entity.Session, be *engine_profile_entity.Backend) func(context.Context, int64, string, string) error {
 	deferrer, ok := runner.(nextTurnSteerer)
 	if !ok {
 		return steerer.Steer

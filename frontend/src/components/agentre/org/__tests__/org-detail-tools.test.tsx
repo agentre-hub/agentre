@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OrgDetailAgent } from "../org-detail-agent";
 import type { OrgAgent, OrgDepartment } from "../types";
+import { noEngineWrites } from "./engine-props";
 
 // 工具是**一份**清单：已授权的排在前面并标出，一行只有图标、名字、已授权时的
 // 「需审批」、一句话能力和动作按钮。清单以外没有第二处入口（没有添加弹窗）。
@@ -40,11 +41,16 @@ const agent = (overrides: Partial<OrgAgent> = {}): OrgAgent =>
     departmentName: "工程部",
     parentAgentId: 0,
     parentAgentName: "",
-    agentBackendId: 5,
+    engineProfileId: 5,
     sortOrder: 1,
     prompt: [],
     skills: [],
-    execTargets: [{ id: 1, agentBackendId: 5, skills: [] }],
+    effectiveEngine: {
+      engineProfileId: 5,
+      engineProfileName: "Claude Code",
+      runtimeType: "claudecode",
+      source: "account_default",
+    },
     tools: [],
     createtime: 0,
     updatetime: 0,
@@ -58,12 +64,6 @@ beforeEach(() => {
         GetBackendCapabilities: vi
           .fn()
           .mockResolvedValue({ capabilities: ["mcp_tools"] }),
-        ListAgentSkillPacks: vi.fn().mockResolvedValue({ packs: [] }),
-        ListAgentExecTargetAvailability: vi
-          .fn()
-          .mockResolvedValue([
-            { agentBackendId: 5, available: true, reason: "", hint: "" },
-          ]),
       },
     },
   };
@@ -84,13 +84,8 @@ function renderPanel(
         agent={agent({ tools } as Partial<OrgAgent>)}
         departments={[dept]}
         agents={[]}
-        backends={[
-          {
-            id: 5,
-            type: "claudecode",
-            name: "Claude Code",
-          } as never,
-        ]}
+        engineProfiles={[]}
+        engineWrites={noEngineWrites()}
         isLeadOf={null}
         availableTools={availableTools}
         onUpdate={onUpdate}

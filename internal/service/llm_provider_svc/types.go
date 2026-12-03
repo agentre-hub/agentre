@@ -8,7 +8,9 @@
 // 中，而 ResolveTarget 是 Go 内部解析口，不通过 Wails 绑定暴露给前端。
 package llm_provider_svc
 
-// ModelTarget 是跨实体持久化的稳定目标身份（Backend / Session / Route 引用）。
+import "github.com/agentre-hub/agentre/pkg/wire/devicefp"
+
+// ModelTarget 是跨实体持久化的稳定目标身份（引擎配置 / Session / Route 引用）。
 //
 // 只持久化 providerKey / modelKey：
 //   - 两个 key 都为空表示 native / inherit-agent / inherit-main（由消费方语义决定）；
@@ -54,13 +56,13 @@ type ModelItem struct {
 	Updatetime    int64  `json:"updatetime"`
 }
 
-// ReferenceCounts 一个 Provider / Model 被 Backend / Session / Route 引用的影响计数。
+// ReferenceCounts 一个 Provider / Model 被引擎配置 / Session / Route 引用的影响计数。
 // 修改默认模型、编辑被引用 Model 的 ModelID、删除被引用的 Provider / Model 前，
 // 前端先展示该计数再二次确认。
 type ReferenceCounts struct {
-	Backends int64 `json:"backends"`
-	Sessions int64 `json:"sessions"`
-	Routes   int64 `json:"routes"`
+	EngineProfiles int64 `json:"engineProfiles"`
+	Sessions       int64 `json:"sessions"`
+	Routes         int64 `json:"routes"`
 }
 
 // ResolvedModel 执行侧解析结果（EffectiveLLMConfig 的 Provider/Model 部分）。
@@ -138,7 +140,7 @@ type SetProviderEnabledResponse struct {
 	Item *ProviderItem `json:"item"`
 }
 
-// DeleteProviderRequest 软删除供应商。被 Backend / Session / Route 引用时需要
+// DeleteProviderRequest 软删除供应商。被引擎配置 / Session / Route 引用时需要
 // ConfirmReference=true —— 引用不阻止删除，只要求调用方先看过影响。
 type DeleteProviderRequest struct {
 	ID               int64 `json:"id" binding:"required"`
@@ -303,4 +305,22 @@ type TestConnectionResponse struct {
 	OK         bool   `json:"ok"`
 	Message    string `json:"message"`
 	ModelCount int    `json:"modelCount"`
+}
+
+// GetProviderReachRequest 读供应商「谁能连到」。
+type GetProviderReachRequest struct {
+	ID int64 `json:"id" binding:"required"`
+}
+
+// SetProviderReachRequest 写供应商「谁能连到」；Mode = any | devices，devices 时 Devices 必须非空。
+type SetProviderReachRequest struct {
+	ID      int64              `json:"id" binding:"required"`
+	Mode    string             `json:"mode"`
+	Devices []devicefp.Carrier `json:"devices"`
+}
+
+// ProviderReachResponse 当前的「谁能连到」。
+type ProviderReachResponse struct {
+	Mode    string             `json:"mode"`
+	Devices []devicefp.Carrier `json:"devices"`
 }

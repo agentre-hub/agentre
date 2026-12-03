@@ -52,7 +52,8 @@
     "unsavedChanges": "Unsaved changes"
   },
   "deviceTag": {
-    "local": "Local"
+    "local": "Local",
+    "removed": "Removed"
   },
   "language": {
     "en": "English",

@@ -50,12 +50,8 @@ type DeviceView struct {
 	LastSeenAt        int64            `json:"lastSeenAt"`
 	LastError         string           `json:"lastError"`
 	Online            bool             `json:"online"`
-	// SupportsLLMModelTarget 说明这台 daemon 是否公布 llm-model-target-v1 能力位
-	// （决策 11）：不支持时远端 Picker 必须禁用 fixed-model，避免旧 daemon 静默降级。
-	// 来自 watcher 最近一次 health.ping 的能力位,进程内缓存,不落库。
-	SupportsLLMModelTarget bool `json:"supportsLLMModelTarget,omitempty"`
 	// DaemonVersion / DaemonCommit 是远端 agentred 自报的构建标识,来自 watcher 最近
-	// 一次 health.ping(与能力位同一条路:进程内缓存,不落库 —— 它描述的是当前那个
+	// 一次 health.ping(与供应商目录同一条路:进程内缓存,不落库 —— 它描述的是当前那个
 	// daemon 进程,机器换了版本下一次心跳就覆盖)。
 	//
 	// 两者分开而不是一个展示串(决策 4):版本号要能比较,短 commit 为空才是「非发布
@@ -63,6 +59,26 @@ type DeviceView struct {
 	// 缺了这道闸就会把本地构建的机器判成最新、把正式版判成过期。
 	DaemonVersion string `json:"daemonVersion,omitempty"`
 	DaemonCommit  string `json:"daemonCommit,omitempty"`
+	// DaemonOS 是远端 agentred 心跳自报的系统,写成 GOOS/GOARCH(与桌面端报给 server 的
+	// platform 同一种写法)。未登录账号时设备行没有账号清单可读,系统只能从这里来;同为
+	// 进程内缓存。还没心跳 / 没报时为空。
+	DaemonOS string `json:"daemonOS,omitempty"`
+	// RevokesOnRemove 说明「解除配对」会不会先请这台 agentred 解除对本机的配对
+	// (auth.revoke)。只有 LAN 配对的行才会;收编来的纯中转行与来自账号的直连行不会,
+	// 解除只清本机的 token 与信任。与 Remove 共用 hasLANPairing 一处判定,前端据此选对话框文案。
+	RevokesOnRemove bool `json:"revokesOnRemove"`
+	// LeftAccount 说明这一行只靠账号存在（收编来的纯中转行或账号直连行），而最近一次成功
+	// 读到的账号设备清单里已经没有它（与会话视图「已移除」同一条判据，见 session_device.go
+	// leftTheAccount）。设备面板与新会话派发方案不再把它当成一台配对设备提供；行本身留着，
+	// 会话仍取它的名字，它回到账号后下一次成功读到清单就又能用。
+	LeftAccount bool `json:"leftAccount,omitempty"`
+}
+
+// RemoveResult 是解除配对的结果。AgentredStillPaired 为 true:本机已经删了,但没能请那台
+// agentred 解除对这台桌面端的配对(连不上或被拒),它那边的配对与这台桌面端随各轮附带的
+// 租约要在那台机器上解除才会作废。
+type RemoveResult struct {
+	AgentredStillPaired bool `json:"agentredStillPaired"`
 }
 
 // RemoteDeviceSvc 单例接口。
@@ -81,6 +97,10 @@ type RemoteDeviceSvc interface {
 	// 见 ensure_from_account.go）。App.ServerListDevices 手里本来就有清单，调它而不是
 	// EnsureFromAccount，一次刷新只向 server 拉一次。
 	AdoptListedDevices(ctx context.Context, devices []server_svc.Device) (selfName string, ok bool, err error)
+	// RecordAccountDevices 只记下一份刚成功读到的账号设备清单，不收编（见
+	// ensure_from_account.go）。新会话派发方案每次自己读清单，用它让配对行的
+	// LeftAccount 按同一份清单判定。
+	RecordAccountDevices(devices []server_svc.Device)
 	// DiscardAdoptedDevices 去掉全部收编来的行，返回台数。登出时调用：那些行的依据
 	// 就是「账号说有这台机器」，账号断了依据就没了（见 adopt.go）。
 	DiscardAdoptedDevices(ctx context.Context) (int, error)
@@ -99,7 +119,12 @@ type RemoteDeviceSvc interface {
 	// 地址、证书与钥匙串里的本地直连凭据一并清掉，行本身留着，此后按 IsRelayOnly
 	// 的收编行处理。返回本次清掉的台数。见 clear_account_direct.go。
 	ClearAccountDirect(ctx context.Context) (int, error)
-	Remove(ctx context.Context, id int64) error
+	// Remove 解除本机与一台 agentred 的配对(见 remove.go)。本机一定删;RemoveResult 说明
+	// 那台 agentred 上这台桌面端的配对是不是还在。
+	Remove(ctx context.Context, id int64) (*RemoveResult, error)
+	// SessionDevice 按指纹答「这条会话所在的设备现在是什么状态」（spec 2026-11-30
+	// 「会话所在设备已移除」）：最后的名称、在线态与是否已被移除。见 session_device.go。
+	SessionDevice(ctx context.Context, fingerprint devicefp.Carrier) (*SessionDeviceState, error)
 	// ListRemoved 按指纹列出本机的移除记录（D15），每台机器一条。见 restore.go。
 	ListRemoved(ctx context.Context) ([]RemovedDevice, error)
 	// Restore 删掉一台机器的全部移除记录，让收编把仍在账号里的它请回来（D15）。见 restore.go。
@@ -114,7 +139,7 @@ type RemoteDeviceSvc interface {
 	// SetWatcher 注入 watcher port。生产由 bootstrap 在 watcher_svc 就绪后调用;
 	// nil 注入也允许(单测里不关心 watcher 时跳过)。
 	SetWatcher(w WatcherPort)
-	// Pool 返回 chat_svc / agent_backend_svc 共享的 per-device 连接池。
+	// Pool 返回 chat_svc / engine_profile_svc 共享的 per-device 连接池。
 	// 借出后必须 defer Lease.Release();池子负责 idle 回收 / daemon drop evict。
 	Pool() ConnPool
 	// RecordDeviceProviders overwrites the in-memory provider cache for deviceID.
@@ -123,12 +148,6 @@ type RemoteDeviceSvc interface {
 	// ListDeviceProviders returns the cached provider list for deviceID.
 	// Returns nil if no data has been recorded yet. Safe for concurrent use.
 	ListDeviceProviders(deviceID int64) []ProviderSummary
-	// RecordDeviceCapabilities overwrites the in-memory daemon capability list for
-	// deviceID（决策 11）。Called by the watcher on each successful health.ping.
-	RecordDeviceCapabilities(deviceID int64, caps []string)
-	// SupportsLLMModelTarget reports whether deviceID's daemon advertises the
-	// llm-model-target-v1 capability（fixed-model 可被安全选择）。未探过 → false。
-	SupportsLLMModelTarget(deviceID int64) bool
 	// RecordDeviceBuild overwrites the in-memory build identity for deviceID
 	// （版本号 + 短 commit,来自 health.ping）。Called by the watcher on each
 	// successful heartbeat. commit 为空串是有意义的取值(非发布构建),不当成缺失。
@@ -136,9 +155,9 @@ type RemoteDeviceSvc interface {
 	// DeviceBuild returns the cached build identity for deviceID.
 	// 未探过 → 两个空串（界面据此什么都不说,而不是编一个版本）。
 	DeviceBuild(deviceID int64) (version, commit string)
-	// SyncProvider copies one local LLM provider to the remote daemon state.
-	// The raw API key is sent only for this explicit sync operation.
-	SyncProvider(ctx context.Context, deviceID int64, providerKey string) error
+	// RecordDeviceOS overwrites the in-memory OS (GOOS/GOARCH) the daemon reported
+	// on its last heartbeat; empty before the first heartbeat / when it is not reported.
+	RecordDeviceOS(deviceID int64, os string)
 	// Upgrade triggers the remote one-click upgrade RPC on deviceID(spec「远程
 	// 一键升级」)。渠道不再由调用方传入,而是取桌面端自己的构建渠道
 	// (paths.CurrentChannel,决策 10:设置删除后这是唯一的渠道来源):正式版 /

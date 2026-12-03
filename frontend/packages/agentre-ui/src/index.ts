@@ -18,14 +18,14 @@ export type { IdentityFieldsProps } from "./identity/identity-fields";
 export { IdentityMarkPicker } from "./identity/identity-mark-picker";
 export type { IdentityMarkPickerProps } from "./identity/identity-mark-picker";
 export type { IdentityImageUpload } from "./identity/image-panel";
-export { LlmProvidersPanel, AgentBackendsPanel } from "./engine/panels";
+export { LlmProvidersPanel, EngineProfilesPanel } from "./engine/panels";
 // 引擎设置端口经 context 下发：两个面板同时挂载时各用各的那一份，与谁最后渲染无关。
 export {
   EngineSettingsPortsProvider,
   useEngineSettingsPorts,
 } from "./engine/ports-context";
 export {
-  AgentBackendLogo,
+  BackendLogo,
   agentreLogoUrl,
   LlmModelLogo,
   LlmProviderLogo,
@@ -69,8 +69,8 @@ export {
   ProviderPillTrigger,
 } from "./engine/model-target-picker";
 export type { ProviderPillState } from "./engine/model-target-picker";
-export { useCLIModels } from "./engine/backend-editor/use-cli-models";
-export { supportsCLIModel } from "./engine/backend-editor/draft";
+export { useCLIModels } from "./engine/engine-profile-editor/use-cli-models";
+export { supportsCLIModel } from "./engine/engine-profile-editor/draft";
 export {
   resolveCLIPillState,
   cliModelResolution,
@@ -88,20 +88,70 @@ export {
 } from "./engine/model-target-picker";
 export type {
   ModelTarget,
+  PickerEngineProfileOption,
+  PickerEngineSection,
   PickerProvider,
 } from "./engine/model-target-picker/types";
-export type { BackendType } from "./engine/agent-backends-shared";
+export type { BackendType } from "./engine/engine-profiles-shared";
 export type {
-  BackendView,
+  EngineProfileView,
+  EngineDeviceReasonView,
+  EngineDeviceStatusView,
   EngineID,
+  EngineProfilePorts,
+  EngineReferencesView,
+  EngineReferenceView,
   EngineSettingsPorts,
   ModelView,
+  ProviderReachMode,
+  ProviderReachPorts,
+  ProviderReachView,
   ProviderView,
+  ReachDeviceView,
 } from "./engine/ports";
-// 引擎设置面的公共零件：执行设备判据、后端 flash 文本截断。桌面此前各留一份逐行
-// 同构的副本，收敛后两端同取包里这一份（见 src/components/agentre/__tests__/
-// shared-package-single-source.test.ts）。
-export { resolveExecutionDevice } from "./engine/device-identity";
+// 派发原因码 → 文案：「各设备上」与设备页共用同一份措辞。
+export { engineDeviceReasonText } from "./engine/engine-device-reason";
+// 设置 › 设备页：行、展开的设备情况、本机优先开关与排序辅助（桌面端与控制台共用；拖动
+// 传感器、设备来源与写入都在宿主，经插槽 / DeviceDetailPorts 进来）。
+export { DeviceListRow } from "./device/device-list-row";
+export type { DeviceListRowProps } from "./device/device-list-row";
+export {
+  DeviceLabel,
+  deviceLabelSuffix,
+  deviceLabels,
+  deviceLabelText,
+} from "./device/device-label";
+export type {
+  DeviceLabelEntry,
+  DeviceLabelParts,
+  DeviceLabelProps,
+  DeviceLabelTranslate,
+} from "./device/device-label";
+export { DeviceFactsDetail } from "./device/device-facts-detail";
+export { DeviceLocalFirstSwitch } from "./device/device-local-first-switch";
+export { moveDeviceOrder } from "./device/device-order";
+export {
+  DeviceSortableList,
+  SortableDevice,
+} from "./device/device-sortable-list";
+export {
+  DEVICE_KNOWN_RUNTIMES,
+  deviceRuntimeLabel,
+  deviceRuntimeSummary,
+} from "./device/device-runtimes";
+export type {
+  DeviceACPEngineFactDTO,
+  DeviceDetailPorts,
+  DeviceFactsReportDTO,
+  DeviceKind,
+  DeviceListItemView,
+  DeviceLocalPathDTO,
+  DeviceProjectOptionView,
+  DeviceRowDragBinding,
+  DeviceRuntimeFactDTO,
+  DeviceServiceEngineFactDTO,
+  DeviceSkillPacksDTO,
+} from "./device/types";
 // agent 调色板的 token 词汇表（与 tokens.css 同源）+ token → css 变量。
 export { agentColorOrder, tokenToCssColor } from "./lib/agent-color";
 export type { AgentColor } from "./lib/agent-color";
@@ -446,9 +496,21 @@ export type {
   SteerQueueState,
 } from "./composer/steer-queue";
 export { ReasoningEffortPicker } from "./composer/reasoning-effort-picker";
-// 档位枚举与后端编辑器同源（engine/agent-backends-shared），两个宿主的 composer
+export {
+  NewSessionDeviceLine,
+  newSessionDeviceFix,
+} from "./composer/new-session-device";
+export type {
+  NewSessionAlternativeEngine,
+  NewSessionDeviceFix,
+  NewSessionDeviceLineProps,
+  NewSessionDeviceView,
+  NewSessionPlanState,
+  NewSessionPlanView,
+} from "./composer/new-session-device";
+// 档位枚举与后端编辑器同源（engine/engine-profiles-shared），两个宿主的 composer
 // 接线都需要它。
-export type { ReasoningEffortValue } from "./engine/agent-backends-shared";
+export type { ReasoningEffortValue } from "./engine/engine-profiles-shared";
 export { usageLevel } from "./composer/usage-level";
 export type { UsageLevel } from "./composer/usage-level";
 export { formatTokens } from "./lib/format-tokens";
@@ -468,6 +530,9 @@ export { groupAgentsForPicking } from "./lib/agent-picking";
 export { StatusBanner } from "./session-status/status-banner";
 export type { StatusBannerTone } from "./session-status/status-banner";
 export { MachineOfflineBanner } from "./session-status/machine-offline-banner";
+export { MachineRemovedBanner } from "./session-status/machine-removed-banner";
+export type { MachineRemovedBannerProps } from "./session-status/machine-removed-banner";
+export { removedMachineLabel } from "./session-status/removed-machine-label";
 export { SessionHeaderBand } from "./session-detail/header-band";
 export { SessionHeaderAgentMark } from "./session-detail/header-agent-mark";
 export type { SessionHeaderAgentMarkProps } from "./session-detail/header-agent-mark";
@@ -530,9 +595,8 @@ export { shortenModelName } from "./transcript/canonical-tool/agent-spawn/card";
 // agrctl send --wait 升级出的子代理卡的来源标记(overlay.origin):宿主的 store 认它决定
 // 能否原地升级一条还没有 overlay 的 shell 块,不另写一份字面量。
 export { AGRCTL_ORIGIN } from "./transcript/canonical-tool/agrctl";
-// 「本次会话」的工具 diff：把同一个文件的每一次工具调用重放成一个连续 diff。
-// 纯函数（挑调用 + 重放）与呈现件都在包里，两端不各写一份（AGENTS.md 约束 6）。
-export { pathBasename, resolveToolPathInRoot } from "./lib/work-root-path";
+// 工作根的显示名：该行、浮窗与预览标签共用一份（AGENTS.md 约束 6）。
+export { pathBasename } from "./lib/work-root-path";
 export type { PlanActionStream } from "./transcript/canonical-tool/props";
 // 消息行装配:把行模型装成带外壳(头像/名字/时间戳/元信息)的一条消息。
 // 这是 agentre-server 拿到「完整消息」而不只是正文块的那一层。
@@ -642,8 +706,14 @@ export type {
 // ── 组织面：部门轴索引 + 主区三栏详情 ─────────────────────────────────────
 // 规格 2026-08-18「server 端的组织管理面」要求两端「索引与详情同形、同一批共享
 // 组件」。所以进来的是**只吃 props** 的那一层：索引投影、落点判据、行与组头、
-// 归属下拉、工具清单、执行目标行。留在宿主的是取数、拖拽传感器与它们的 DnD 装配、
+// 归属下拉、工具清单。留在宿主的是取数、拖拽传感器与它们的 DnD 装配、
 // store，以及身份怎么画（头像 / 图标注册表，经 slot 注入）。
+export {
+  buildDepartmentTree,
+  departmentChainReaches,
+  departmentPath,
+} from "./org/department-tree";
+export type { DepartmentNode, DepartmentTree } from "./org/department-tree";
 export { buildOrgIndex, buildOrgReportsToOptions } from "./org/org-index-model";
 export type { OrgIndexGroup, OrgIndexRow } from "./org/org-index-model";
 export { resolveOrgReportTo } from "./org/reporting";
@@ -690,7 +760,6 @@ export type {
 export { isOrgSystemAgent } from "./org/types";
 export type {
   OrgAgentModel,
-  OrgBackendModel,
   OrgDepartmentModel,
   OrgSelection,
 } from "./org/types";
@@ -704,16 +773,37 @@ export { OrgInsertLine } from "./org/org-insert-line";
 export { OrgPlacementField } from "./org/org-placement-field";
 export type { OrgPlacement } from "./org/org-placement-field";
 export { OrgToolList } from "./org/org-tool-list";
-export { OrgExecTargetRow } from "./org/org-exec-target-row";
-export type {
-  OrgExecTargetRowProps,
-  OrgExecTargetStatus,
-} from "./org/org-exec-target-row";
+// 成员「执行」栏与部门「成员默认引擎」（规格 2026-11-25「成员与部门」）：引擎卡与选择弹层、
+// 「在哪跑」约束、「现在能跑在」、技能授权芯片。取数与写入都归宿主。
 export {
-  orgBackendTypeLabel,
-  orgExecTargetMachineLabel,
-  orgExecTargetReasonLabel,
-} from "./org/exec-target-reasons";
+  OrgEngineField,
+  orgRuntimeLabel,
+  resolveOrgEngineCard,
+} from "./org/org-engine-field";
+export type {
+  OrgEngineFieldProps,
+  OrgEngineFollow,
+  OrgEngineProfileOption,
+} from "./org/org-engine-field";
+export { OrgExecConstraintField } from "./org/org-exec-constraint-field";
+export type {
+  OrgConstraintDevice,
+  OrgExecConstraint,
+  OrgExecConstraintFieldProps,
+  OrgExecConstraintMode,
+} from "./org/org-exec-constraint-field";
+export { OrgMemberAvailability } from "./org/org-member-availability";
+export type {
+  OrgAvailabilityState,
+  OrgMemberAvailabilityProps,
+} from "./org/org-member-availability";
+export { OrgSkillGrants, buildOrgSkillChips } from "./org/org-skill-grants";
+export type {
+  OrgSkillChip,
+  OrgSkillGrantsProps,
+  OrgSkillPackInput,
+  OrgSkillTone,
+} from "./org/org-skill-grants";
 
 // 主题:三态 + 存储端口 + 切换按钮。两个宿主原本各写一份,而 `.dark` 变体本来就
 // 由本包的 tokens.css 定义 —— 契约在包里、实现在宿主的倒挂到此为止。
@@ -780,6 +870,17 @@ export { BoardFilterBar } from "./board/board-filter-bar";
 export { activeConditions } from "./board/query-conditions";
 export { TaskFormShell } from "./board/task-form";
 export type { BoardAgentOption, ExecPillContext } from "./board/exec-ports";
+// 执行段的引擎配置与设备两颗：呈现在包里，候选（引擎配置清单、派发结果）由宿主算好递进来。
+export { BoardEnginePill } from "./board/board-engine-pill";
+export type {
+  BoardEngineOption,
+  BoardEnginePillProps,
+} from "./board/board-engine-pill";
+export { BoardDevicePill } from "./board/board-device-pill";
+export type {
+  BoardDeviceOption,
+  BoardDevicePillProps,
+} from "./board/board-device-pill";
 export { initialTaskFormValue } from "./board/use-task-form";
 export { LabelManagerPanel } from "./board/label-manager";
 export { ALL_PROJECTS_SCOPE, EMPTY_BOARD_QUERY } from "./board/query-types";

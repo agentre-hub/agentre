@@ -128,10 +128,10 @@ describe("ChatPanelHost", () => {
       error: null,
     });
     // 必须在 setState 之后 spy 并在此测试内 restore —— setState 会替换 store
-    // 的 state 对象, 若先 spy 再 setState, mockRestore 只还原旧对象, reload 的
+    // 的 state 对象, 若先 spy 再 setState, mockRestore 只还原旧对象, load 的
     // mock 会泄漏到下一个测试。
-    const reloadSpy = vi
-      .spyOn(useChatAgentsStore.getState(), "reload")
+    const loadSpy = vi
+      .spyOn(useChatAgentsStore.getState(), "load")
       .mockResolvedValue();
     render(
       <MemoryRouter initialEntries={["/chat"]}>
@@ -141,7 +141,7 @@ describe("ChatPanelHost", () => {
     expect(
       screen.getByText(/Choose an Agent or project session to start/),
     ).toBeInTheDocument();
-    reloadSpy.mockRestore();
+    loadSpy.mockRestore();
   });
 
   it("Given 宿主渲染前已有的 session tab When 宿主渲染 Then 只挂活动 tab；其它 tab 首次激活时挂载，之后保持挂载", () => {

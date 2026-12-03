@@ -15,13 +15,12 @@ import (
 
 	memory_entity "github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	project_entity "github.com/agentre-hub/agentre/internal/model/entity/project_entity"
-	agent_backend_svc "github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	agent_svc "github.com/agentre-hub/agentre/internal/service/agent_svc"
 	department_svc "github.com/agentre-hub/agentre/internal/service/department_svc"
+	engine_profile_svc "github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	llm_provider_svc "github.com/agentre-hub/agentre/internal/service/llm_provider_svc"
 	memory_svc "github.com/agentre-hub/agentre/internal/service/memory_svc"
 	project_svc "github.com/agentre-hub/agentre/internal/service/project_svc"
-	remote_device_svc "github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -599,173 +598,88 @@ func (mr *MockProviderServiceMockRecorder) UpdateModel(ctx, req any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateModel", reflect.TypeOf((*MockProviderService)(nil).UpdateModel), ctx, req)
 }
 
-// MockBackendService is a mock of BackendService interface.
-type MockBackendService struct {
+// MockEngineProfileService is a mock of EngineProfileService interface.
+type MockEngineProfileService struct {
 	ctrl     *gomock.Controller
-	recorder *MockBackendServiceMockRecorder
+	recorder *MockEngineProfileServiceMockRecorder
 	isgomock struct{}
 }
 
-// MockBackendServiceMockRecorder is the mock recorder for MockBackendService.
-type MockBackendServiceMockRecorder struct {
-	mock *MockBackendService
+// MockEngineProfileServiceMockRecorder is the mock recorder for MockEngineProfileService.
+type MockEngineProfileServiceMockRecorder struct {
+	mock *MockEngineProfileService
 }
 
-// NewMockBackendService creates a new mock instance.
-func NewMockBackendService(ctrl *gomock.Controller) *MockBackendService {
-	mock := &MockBackendService{ctrl: ctrl}
-	mock.recorder = &MockBackendServiceMockRecorder{mock}
+// NewMockEngineProfileService creates a new mock instance.
+func NewMockEngineProfileService(ctrl *gomock.Controller) *MockEngineProfileService {
+	mock := &MockEngineProfileService{ctrl: ctrl}
+	mock.recorder = &MockEngineProfileServiceMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockBackendService) EXPECT() *MockBackendServiceMockRecorder {
+func (m *MockEngineProfileService) EXPECT() *MockEngineProfileServiceMockRecorder {
 	return m.recorder
 }
 
 // Create mocks base method.
-func (m *MockBackendService) Create(ctx context.Context, req *agent_backend_svc.CreateBackendRequest) (*agent_backend_svc.CreateBackendResponse, error) {
+func (m *MockEngineProfileService) Create(ctx context.Context, req *engine_profile_svc.CreateEngineProfileRequest) (*engine_profile_svc.CreateEngineProfileResponse, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Create", ctx, req)
-	ret0, _ := ret[0].(*agent_backend_svc.CreateBackendResponse)
+	ret0, _ := ret[0].(*engine_profile_svc.CreateEngineProfileResponse)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Create indicates an expected call of Create.
-func (mr *MockBackendServiceMockRecorder) Create(ctx, req any) *gomock.Call {
+func (mr *MockEngineProfileServiceMockRecorder) Create(ctx, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockBackendService)(nil).Create), ctx, req)
-}
-
-// CreateOpenClaw mocks base method.
-func (m *MockBackendService) CreateOpenClaw(ctx context.Context, req *agent_backend_svc.CreateBackendRequest, token string) (*agent_backend_svc.CreateBackendResponse, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CreateOpenClaw", ctx, req, token)
-	ret0, _ := ret[0].(*agent_backend_svc.CreateBackendResponse)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// CreateOpenClaw indicates an expected call of CreateOpenClaw.
-func (mr *MockBackendServiceMockRecorder) CreateOpenClaw(ctx, req, token any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateOpenClaw", reflect.TypeOf((*MockBackendService)(nil).CreateOpenClaw), ctx, req, token)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockEngineProfileService)(nil).Create), ctx, req)
 }
 
 // Delete mocks base method.
-func (m *MockBackendService) Delete(ctx context.Context, req *agent_backend_svc.DeleteBackendRequest) (*agent_backend_svc.DeleteBackendResponse, error) {
+func (m *MockEngineProfileService) Delete(ctx context.Context, req *engine_profile_svc.DeleteEngineProfileRequest) (*engine_profile_svc.DeleteEngineProfileResponse, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Delete", ctx, req)
-	ret0, _ := ret[0].(*agent_backend_svc.DeleteBackendResponse)
+	ret0, _ := ret[0].(*engine_profile_svc.DeleteEngineProfileResponse)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Delete indicates an expected call of Delete.
-func (mr *MockBackendServiceMockRecorder) Delete(ctx, req any) *gomock.Call {
+func (mr *MockEngineProfileServiceMockRecorder) Delete(ctx, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Delete", reflect.TypeOf((*MockBackendService)(nil).Delete), ctx, req)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Delete", reflect.TypeOf((*MockEngineProfileService)(nil).Delete), ctx, req)
 }
 
-// List mocks base method.
-func (m *MockBackendService) List(ctx context.Context, req *agent_backend_svc.ListBackendsRequest) (*agent_backend_svc.ListBackendsResponse, error) {
+// Get mocks base method.
+func (m *MockEngineProfileService) Get(ctx context.Context, req *engine_profile_svc.GetEngineProfileRequest) (*engine_profile_svc.GetEngineProfileResponse, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "List", ctx, req)
-	ret0, _ := ret[0].(*agent_backend_svc.ListBackendsResponse)
+	ret := m.ctrl.Call(m, "Get", ctx, req)
+	ret0, _ := ret[0].(*engine_profile_svc.GetEngineProfileResponse)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// List indicates an expected call of List.
-func (mr *MockBackendServiceMockRecorder) List(ctx, req any) *gomock.Call {
+// Get indicates an expected call of Get.
+func (mr *MockEngineProfileServiceMockRecorder) Get(ctx, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockBackendService)(nil).List), ctx, req)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockEngineProfileService)(nil).Get), ctx, req)
 }
 
 // Update mocks base method.
-func (m *MockBackendService) Update(ctx context.Context, req *agent_backend_svc.UpdateBackendRequest) (*agent_backend_svc.UpdateBackendResponse, error) {
+func (m *MockEngineProfileService) Update(ctx context.Context, req *engine_profile_svc.UpdateEngineProfileRequest) (*engine_profile_svc.UpdateEngineProfileResponse, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Update", ctx, req)
-	ret0, _ := ret[0].(*agent_backend_svc.UpdateBackendResponse)
+	ret0, _ := ret[0].(*engine_profile_svc.UpdateEngineProfileResponse)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Update indicates an expected call of Update.
-func (mr *MockBackendServiceMockRecorder) Update(ctx, req any) *gomock.Call {
+func (mr *MockEngineProfileServiceMockRecorder) Update(ctx, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockBackendService)(nil).Update), ctx, req)
-}
-
-// UpdateOpenClaw mocks base method.
-func (m *MockBackendService) UpdateOpenClaw(ctx context.Context, req *agent_backend_svc.UpdateBackendRequest, token string, clearToken bool) (*agent_backend_svc.UpdateBackendResponse, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateOpenClaw", ctx, req, token, clearToken)
-	ret0, _ := ret[0].(*agent_backend_svc.UpdateBackendResponse)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// UpdateOpenClaw indicates an expected call of UpdateOpenClaw.
-func (mr *MockBackendServiceMockRecorder) UpdateOpenClaw(ctx, req, token, clearToken any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateOpenClaw", reflect.TypeOf((*MockBackendService)(nil).UpdateOpenClaw), ctx, req, token, clearToken)
-}
-
-// MockDeviceDirectory is a mock of DeviceDirectory interface.
-type MockDeviceDirectory struct {
-	ctrl     *gomock.Controller
-	recorder *MockDeviceDirectoryMockRecorder
-	isgomock struct{}
-}
-
-// MockDeviceDirectoryMockRecorder is the mock recorder for MockDeviceDirectory.
-type MockDeviceDirectoryMockRecorder struct {
-	mock *MockDeviceDirectory
-}
-
-// NewMockDeviceDirectory creates a new mock instance.
-func NewMockDeviceDirectory(ctrl *gomock.Controller) *MockDeviceDirectory {
-	mock := &MockDeviceDirectory{ctrl: ctrl}
-	mock.recorder = &MockDeviceDirectoryMockRecorder{mock}
-	return mock
-}
-
-// EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockDeviceDirectory) EXPECT() *MockDeviceDirectoryMockRecorder {
-	return m.recorder
-}
-
-// EnsureFromAccount mocks base method.
-func (m *MockDeviceDirectory) EnsureFromAccount(ctx context.Context) (string, bool, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "EnsureFromAccount", ctx)
-	ret0, _ := ret[0].(string)
-	ret1, _ := ret[1].(bool)
-	ret2, _ := ret[2].(error)
-	return ret0, ret1, ret2
-}
-
-// EnsureFromAccount indicates an expected call of EnsureFromAccount.
-func (mr *MockDeviceDirectoryMockRecorder) EnsureFromAccount(ctx any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EnsureFromAccount", reflect.TypeOf((*MockDeviceDirectory)(nil).EnsureFromAccount), ctx)
-}
-
-// List mocks base method.
-func (m *MockDeviceDirectory) List(ctx context.Context) ([]*remote_device_svc.DeviceView, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "List", ctx)
-	ret0, _ := ret[0].([]*remote_device_svc.DeviceView)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// List indicates an expected call of List.
-func (mr *MockDeviceDirectoryMockRecorder) List(ctx any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockDeviceDirectory)(nil).List), ctx)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockEngineProfileService)(nil).Update), ctx, req)
 }
 
 // MockMemoryService is a mock of MemoryService interface.

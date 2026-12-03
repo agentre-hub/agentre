@@ -11,13 +11,14 @@ import (
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote"
+	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
@@ -31,7 +32,7 @@ import (
 // 存在 effective provider（prov 非 nil：会话 provider_key 覆盖 agent 绑定后解析出的
 // 那家，已过缺失/停用回退）时才该签，否则会把它自身的 CLI 登录态误打到本地网关
 // ——门控看 prov 而不是 be.LLMProviderKey，是登录态会话能双向切换供应商的前提。
-func shouldSignChatGateway(be *agent_backend_entity.AgentBackend, prov *llm_provider_entity.LLMProvider) bool {
+func shouldSignChatGateway(be *engine_profile_entity.Backend, prov *llm_provider_entity.LLMProvider) bool {
 	if be == nil || be.IsBuiltin() {
 		return false
 	}
@@ -41,15 +42,14 @@ func shouldSignChatGateway(be *agent_backend_entity.AgentBackend, prov *llm_prov
 	return prov != nil
 }
 
-// gatewayRoutesLLM 报告这个后端的 LLM 流量是否真的经本机网关（antigravity 靠
-// GOOGLE_GEMINI_BASE_URL + GEMINI_API_KEY 指向网关）：claudecode 靠
-// ANTHROPIC_BASE_URL、codex 靠 model_provider/base_url，两者都是 spawn 时从网关派生的
-// 启动期参数，拿不到网关就会静默退回 CLI 自身登录态。piagent 不在此列 —— 它把
-// provider.APIKey 直接注进子进程 env（agentruntime.BuildPiAgentProviderEnv），整个
-// piagent runtime 没有任何 GatewayURL/GatewayToken 消费点，网关没在跑照样打得到所选
-// 供应商。「有 effective provider 就必须有可用网关」这条门控只对前两者成立。
-func gatewayRoutesLLM(be *agent_backend_entity.AgentBackend) bool {
-	return be != nil && (be.IsClaudeCode() || be.IsCodex() || be.IsAntigravity())
+// gatewayRoutesLLM 报告这个后端的 LLM 流量是否真的经本机网关：claudecode 靠
+// ANTHROPIC_BASE_URL、codex 靠 model_provider/base_url、antigravity 靠
+// GOOGLE_GEMINI_BASE_URL + GEMINI_API_KEY、piagent 靠它的 models.json 指向网关并以会话
+// 网关 token 为 apiKey（子进程环境里没有真实 key，agentruntime.BuildPiAgentProviderEnv）。
+// 都是 spawn 时从网关派生的启动期参数，拿不到网关就没有任何路能打到所选供应商。
+// 「有 effective provider 就必须有可用网关」这条门控对它们一律成立。
+func gatewayRoutesLLM(be *engine_profile_entity.Backend) bool {
+	return be != nil && (be.IsClaudeCode() || be.IsCodex() || be.IsAntigravity() || be.IsPiAgent())
 }
 
 func remoteProviderNotConfiguredError(ctx context.Context, providerKey string) error {
@@ -78,7 +78,7 @@ func remoteProviderNotConfiguredError(ctx context.Context, providerKey string) e
 // SetTokenTarget 改既有 token 的路由目标而**不重签** —— 见上面那条不变量,重签等于
 // 让在跑的子进程手里那个立刻失效。空串 = CLI 自身登录态(token 只用于 hook inbox)。
 func (s *chatSvc) signChatTokenFor(
-	ctx context.Context, be *agent_backend_entity.AgentBackend, sessionID int64, providerKey, modelKey string,
+	ctx context.Context, be *engine_profile_entity.Backend, sessionID int64, providerKey, modelKey string,
 ) (string, string) {
 	if be == nil || s.gateway == nil {
 		return "", ""
@@ -145,7 +145,7 @@ func providerSessionNotFound(err error) bool {
 // AgentStatus 取值,「由消息文案区分其与真实错误」—— 而消息文案就是这个返回值(经
 // assistantMsg.ErrorText 持久化)。三句话必须互不相同:被打断(daemon 重启 / 会话在
 // 那台机器上已中断)、连不上了(重连彻底失败)、真的跑失败了(原样透出后端错误)。
-func (s *chatSvc) mapTurnError(ctx context.Context, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend, src error) error {
+func (s *chatSvc) mapTurnError(ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend, src error) error {
 	if src == nil {
 		return nil
 	}
@@ -158,7 +158,19 @@ func (s *chatSvc) mapTurnError(ctx context.Context, sess *chat_entity.Session, b
 	if providerSessionNotFound(src) {
 		return s.mapProviderSessionError(ctx, sess, src)
 	}
+	// 这台设备上没有这条会话的引擎配置:执行端拒绝按默认设置续跑。用户要做的是回桌面端
+	// 继续,所以它既不是「远端未配置该供应商」,也不是一条可以重试的普通失败。
+	if errors.Is(src, remotewire.ErrEngineProfileUnavailable) ||
+		(rpcCodeOf(src) == rpcerror.CodeRuntimeEngineProfileUnavailable) {
+		return i18n.NewError(ctx, code.ChatRemoteEngineProfileUnavailable)
+	}
+	if mapped := code.RemoteSyncVersionError(ctx, src); mapped != nil {
+		return mapped
+	}
 	var rpcErr *rpcerror.Error
+	if errors.As(src, &rpcErr) && rpcErr.Code == rpcerror.CodeProviderLeaseUnavailable {
+		return i18n.NewError(ctx, code.ChatRemoteProviderLeaseUnavailable)
+	}
 	if errors.As(src, &rpcErr) && rpcErr.Code == rpcerror.ErrProviderMissing.Code {
 		key := ""
 		if be != nil {
@@ -167,6 +179,15 @@ func (s *chatSvc) mapTurnError(ctx context.Context, sess *chat_entity.Session, b
 		return remoteProviderNotConfiguredError(ctx, key)
 	}
 	return src
+}
+
+// rpcCodeOf 取过线的领域码;不是 *rpcerror.Error 时为 0。
+func rpcCodeOf(err error) int32 {
+	var rpcErr *rpcerror.Error
+	if errors.As(err, &rpcErr) {
+		return rpcErr.Code
+	}
+	return 0
 }
 
 func chatRuntimeErrorLogFields(err error) []zap.Field {
@@ -195,8 +216,11 @@ func persistUnstreamedAssistant(ctx context.Context, msg *chat_entity.Message) e
 	return transcript_repo.Message().UpsertBlocks(ctx, msg, nil, -1)
 }
 
-func (s *chatSvc) failTurn(ctx context.Context, sess *chat_entity.Session, msg *chat_entity.Message, stream string, err error) {
-	// 一次落地点收所有 turn 级别错误(selectRunner / resolveSessionCwd / runner.Run /
+// userMsg 见 emitUnstreamedTurnEnd。
+func (s *chatSvc) failTurn(
+	ctx context.Context, sess *chat_entity.Session, userMsg, msg *chat_entity.Message, stream string, err error,
+) {
+	// 一次落地点收所有 turn 级别错误(selectRunner / sessionCwd / runner.Run /
 	// stream loop streamStopErr 等),给运维保留安全分类与定位 ID；完整错误仅继续走
 	// 既有前端 StreamError 与持久化 ErrorText 边界。
 	fields := make([]zap.Field, 0, 7)
@@ -227,9 +251,6 @@ func (s *chatSvc) failTurn(ctx context.Context, sess *chat_entity.Session, msg *
 	// 行已落成 error,终态帧随后发出。
 	s.peerTurnSettled(finalCtx, sess.ID, stream)
 	s.publishPeerTurnEnded(sess.ID, msg, err)
-	// session_status 必须先于 StreamError emit:前端 chat-streams-host 收到 error
-	// 立刻 finishStream 删 LiveStream entry → StreamSubscriber 紧接着 unmount,后到
-	// 的 session_status 永远收不到。后台 session 出错时只靠 bumpDone 不会翻 tab 红点。
 	logger.Ctx(finalCtx).Info("chat_svc: session_status emit",
 		zap.Int64("sessionId", sess.ID),
 		zap.Int64("assistantMsgId", msg.ID),
@@ -237,19 +258,7 @@ func (s *chatSvc) failTurn(ctx context.Context, sess *chat_entity.Session, msg *
 		zap.String("agentStatus", sess.AgentStatus),
 		zap.Bool("needsAttention", sess.NeedsAttention),
 		zap.String("source", "failTurn"))
-	s.emitter.Emit(finalCtx, stream, ChatStreamEvent{
-		Kind: StreamSessionStatus,
-		SessionStatus: &ChatSessionStatusPatch{
-			AgentStatus:    sess.AgentStatus,
-			NeedsAttention: sess.NeedsAttention,
-			BgRunning:      s.bgRunningActive(sess.ID),
-		},
-	})
-	s.emitter.Emit(finalCtx, stream, ChatStreamEvent{
-		Kind:    StreamError,
-		Error:   err.Error(),
-		Message: chatMessageForEvent(sess, msg),
-	})
+	s.emitUnstreamedTurnEnd(finalCtx, sess, userMsg, msg, stream, ChatStreamEvent{Kind: StreamError, Error: err.Error()})
 	// 错误路径的唯一终态回灌点。failTurn 直线到此(无内部 early return),尾端单点
 	// publish 即覆盖全部退出路径;与 finalize 互斥(调用方 failTurn 后立即 return)。
 	s.publishTurnResult(sess.ID, TurnResult{
@@ -282,7 +291,9 @@ func (s *chatSvc) turnAbortedByUser(sessionID int64, err error) bool {
 // 还没注册 activeTurn(OpenClaw 要先跟网关握手),既没有流也没有产出,但会话已经是
 // running —— 必须在这里落回 idle,否则侧栏一直转圈、且只有重启 app 才洗得掉。
 // 与流式中途 abort 对齐:发 StreamAborted 而不是 StreamError,不写 ErrorText。
-func (s *chatSvc) abortTurnBeforeStream(ctx context.Context, sess *chat_entity.Session, msg *chat_entity.Message, stream string) {
+func (s *chatSvc) abortTurnBeforeStream(
+	ctx context.Context, sess *chat_entity.Session, userMsg, msg *chat_entity.Message, stream string,
+) {
 	finalCtx := context.WithoutCancel(ctx)
 	logger.Ctx(finalCtx).Info("chat_svc: turn aborted before stream started",
 		zap.Int64("sessionId", sess.ID),
@@ -300,18 +311,7 @@ func (s *chatSvc) abortTurnBeforeStream(ctx context.Context, sess *chat_entity.S
 	}
 	s.peerTurnSettled(finalCtx, sess.ID, stream)
 	s.publishPeerTurnEnded(sess.ID, msg, agentruntime.ErrAborted)
-	s.emitter.Emit(finalCtx, stream, ChatStreamEvent{
-		Kind: StreamSessionStatus,
-		SessionStatus: &ChatSessionStatusPatch{
-			AgentStatus:    sess.AgentStatus,
-			NeedsAttention: sess.NeedsAttention,
-			BgRunning:      s.bgRunningActive(sess.ID),
-		},
-	})
-	s.emitter.Emit(finalCtx, stream, ChatStreamEvent{
-		Kind:    StreamAborted,
-		Message: chatMessageForEvent(sess, msg),
-	})
+	s.emitUnstreamedTurnEnd(finalCtx, sess, userMsg, msg, stream, ChatStreamEvent{Kind: StreamAborted})
 	s.publishTurnResult(sess.ID, TurnResult{
 		SessionID:          sess.ID,
 		AssistantMessageID: msg.ID,

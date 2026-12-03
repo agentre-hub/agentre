@@ -153,8 +153,10 @@ func (s *Publisher) closeLocked(publication *peerSessionPublication) {
 	publication.history = nil
 	publication.createtimes = nil
 	publication.subscribers = map[string]*peerSessionSubscription{}
-	close(publication.stop)
+	// 先摘表再叫停 worker:worker 退出(loopDone 关闭)时这份 publication 一定已不在表里,
+	// 否则「最后一个订阅者走了、worker 也退了」之后表里还会短暂留着一个 closed 的实例。
 	s.peerPublications.CompareAndDelete(publication.sessionID, publication)
+	close(publication.stop)
 }
 
 // releaseIfIdle 在没有订阅者时释放 publication(首次装载失败时用)。

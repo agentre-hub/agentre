@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
@@ -71,12 +71,12 @@ func expectSteerSegmentationTurn(t *testing.T, m *chatMocks) {
 		ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 21, ProviderKey: "key-21", Type: string(llm_provider_entity.TypeAnthropic),
 		Status: consts.ACTIVE, Enabled: llm_provider_entity.EnabledOn,
 		DefaultModelKey: "mk-key-21",
@@ -148,7 +148,7 @@ func TestSend_SteerConsumedKeepsInFlightToolResultWithItsToolUse(t *testing.T) {
 	// Then 分段推迟到 tool_result 落进当前 assistant 之后，收口的那条消息里
 	//      tool_use 与 tool_result 成对，结果不会被当孤儿丢掉。
 	m := setupChatTest(t)
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeBuiltin, steerBeforeToolResultRunner{})
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeBuiltin, steerBeforeToolResultRunner{})
 	t.Cleanup(restore)
 	expectSteerSegmentationTurn(t, m)
 
@@ -176,7 +176,7 @@ func TestSend_SteerConsumedSplitsAnywayWhenPendingToolNeverResolves(t *testing.T
 	// When runtime 报告 steer 已被消费，随后来的是普通文本而不是 tool_result
 	// Then 分段最多推迟一个事件就必须落地，不能一路拖到 turn 收尾。
 	m := setupChatTest(t)
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeBuiltin, steerWhileToolNeverResolvesRunner{})
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeBuiltin, steerWhileToolNeverResolvesRunner{})
 	t.Cleanup(restore)
 	expectSteerSegmentationTurn(t, m)
 

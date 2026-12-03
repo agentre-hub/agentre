@@ -6,6 +6,8 @@ type ChatPanelNotice = {
   kind: "error" | "info";
   text: string;
   detail?: string;
+  // 提示说的是哪条消息(没保存下来的那条),原样引用。
+  quote?: string;
   // 发送失败草稿保留后的补救动作:Retry 重发同一条消息,Discard 清掉恢复的草稿。
   actions?: {
     retry: () => void;

@@ -8,13 +8,12 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 )
 
 // leftoverTurn 是一轮收尾时取走的一批残留插话,以及把它跑成下一轮所需的东西。用户轮与
@@ -26,7 +25,7 @@ type leftoverTurn struct {
 	svc      *chatSvc
 	sess     *chat_entity.Session
 	a        *agent_entity.Agent
-	be       *agent_backend_entity.AgentBackend
+	be       *engine_profile_entity.Backend
 	prov     *llm_provider_entity.LLMProvider
 	runner   agentruntime.Runtime
 	previous *chat_entity.Message // 刚收尾的那条 assistant
@@ -99,12 +98,7 @@ func (l *leftoverTurn) begin(ctx context.Context) bool {
 		zap.Bool("aborted", false),
 		zap.Int("pending", 0))
 	l.svc.emitter.Emit(ctx, l.stream, ChatStreamEvent{
-		Kind: StreamSessionStatus,
-		SessionStatus: &ChatSessionStatusPatch{
-			AgentStatus:    l.sess.AgentStatus,
-			NeedsAttention: l.sess.NeedsAttention,
-			BgRunning:      l.svc.bgRunningActive(l.sess.ID),
-		},
+		Kind: StreamSessionStatus, SessionStatus: l.svc.turnEndStatus(l.sess),
 	})
 	return false
 }
@@ -118,7 +112,7 @@ func (l *leftoverTurn) run(ctx, finalCtx context.Context) {
 	}
 	if _, ok := l.runner.(agentruntime.CLIModelSetter); ok {
 		if err := refreshCLIModelChoice(finalCtx, l.sess); err != nil {
-			s.failTurn(finalCtx, l.sess, l.nextAssistant, l.stream, err)
+			s.failTurn(finalCtx, l.sess, nil, l.nextAssistant, l.stream, err)
 			return
 		}
 		base := l.prov
@@ -127,7 +121,7 @@ func (l *leftoverTurn) run(ctx, finalCtx context.Context) {
 		}
 		nextProv, notice, err := s.resolveSessionProvider(finalCtx, l.sess, l.be, base)
 		if err != nil {
-			s.failTurn(finalCtx, l.sess, l.nextAssistant, l.stream, err)
+			s.failTurn(finalCtx, l.sess, nil, l.nextAssistant, l.stream, err)
 			return
 		}
 		l.prov, l.extras.providerFallbackNotice = nextProv, notice
@@ -147,7 +141,7 @@ func (l *leftoverTurn) run(ctx, finalCtx context.Context) {
 // 自主续轮不持轮次锁:锁在别人手里说明用户自己的一轮已经在跑或正排在后面,插话留给它
 // 收尾。远端会话由 agentred 自己补发(见 remote.Runtime),这里不碰。
 func (t *autonomousTurnRun) claimLeftover(ctx context.Context) (*leftoverTurn, *trylockMutex) {
-	if exec_target_svc.BackendTargetsRemote(t.be) {
+	if backendTargetsRemote(t.be) {
 		return nil, nil
 	}
 	runner, err := t.svc.selectRunner(ctx, t.be, t.sessionID)
@@ -186,13 +180,13 @@ func (t *autonomousTurnRun) runLeftover(ctx context.Context, next *leftoverTurn,
 			cancel()
 		}()
 		// 自主续轮只带着 watcher 启动时那份后端;真要开一轮,Agent 与供应商按现在的来。
-		a, be, prov, err := s.resolveAgentBackend(runCtx, next.sess, next.sess.AgentID, next.sess.ProjectID)
+		a, be, prov, err := s.resolveBackend(runCtx, next.sess, next.sess.AgentID, next.sess.ProjectID)
 		if err != nil {
-			s.failTurn(runCtx, next.sess, next.nextAssistant, next.stream, err)
+			s.failTurn(runCtx, next.sess, nil, next.nextAssistant, next.stream, err)
 			return nil
 		}
 		if prov, next.extras.providerFallbackNotice, err = s.resolveSessionProvider(runCtx, next.sess, be, prov); err != nil {
-			s.failTurn(runCtx, next.sess, next.nextAssistant, next.stream, err)
+			s.failTurn(runCtx, next.sess, nil, next.nextAssistant, next.stream, err)
 			return nil
 		}
 		next.a, next.be, next.prov = a, be, prov

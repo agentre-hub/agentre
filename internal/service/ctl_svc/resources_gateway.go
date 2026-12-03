@@ -5,14 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/cago-frame/cago/pkg/logger"
-	"go.uber.org/zap"
-
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
-	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
+	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	"github.com/agentre-hub/agentre/internal/service/llm_provider_svc"
 	"github.com/agentre-hub/agentre/internal/service/memory_svc"
 	"github.com/agentre-hub/agentre/internal/service/project_location_svc"
@@ -31,7 +28,7 @@ func ProductionResources() Resources {
 		Org:       orgSvcResources{},
 		Projects:  projectSvcResources{},
 		Providers: providerSvcResources{},
-		Backends:  backendSvcResources{},
+		Engines:   engineSvcResources{},
 		Writers:   productionWriters(ports),
 		Cascade:   departmentWriter{ports},
 		Memory:    liveMemory{},
@@ -98,22 +95,24 @@ func (orgSvcResources) ListDepartments(ctx context.Context) ([]*agentrewire.CtlD
 	return out, nil
 }
 
+// agentDocFrom 投影一位成员；engineId 是它生效的引擎配置（与 CtlEngine.id 同一套 id），
+// engineFollows = 那份配置是继承来的（部门链或账号默认）。
 func agentDocFrom(a *department_svc.AgentItem) *agentrewire.CtlAgent {
-	backendIDs := make([]int64, 0, len(a.ExecTargets))
-	for _, t := range a.ExecTargets {
-		backendIDs = append(backendIDs, t.AgentBackendID)
-	}
-	return &agentrewire.CtlAgent{
+	doc := &agentrewire.CtlAgent{
 		Id:           a.ID,
 		Name:         a.Name,
 		Description:  a.Description,
 		DepartmentId: a.DepartmentID,
-		BackendIds:   backendIDs,
 		Pinned:       a.Pinned,
 		AvatarColor:  a.AvatarColor,
 		AvatarIcon:   a.AvatarIcon,
 		SystemBadge:  a.SystemBadge,
 	}
+	if e := a.EffectiveEngine; e != nil {
+		doc.EngineId = e.EngineProfileID
+		doc.EngineFollows = e.Source != department_svc.EngineSourceMember
+	}
+	return doc
 }
 
 func departmentDocFrom(d *department_svc.DepartmentItem) *agentrewire.CtlDepartment {
@@ -210,7 +209,7 @@ func (providerSvcResources) ListProviders(ctx context.Context) ([]*agentrewire.C
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, providerDocFrom(p, refs.Counts.Backends))
+		out = append(out, providerDocFrom(p, refs.Counts.EngineProfiles))
 	}
 	return out, nil
 }
@@ -227,7 +226,7 @@ func (providerSvcResources) ListModels(ctx context.Context) ([]*agentrewire.CtlM
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, modelDocFrom(m, refs.Counts.Backends))
+		out = append(out, modelDocFrom(m, refs.Counts.EngineProfiles))
 	}
 	return out, nil
 }
@@ -251,7 +250,7 @@ func listAllModels(ctx context.Context) ([]*llm_provider_svc.ModelItem, error) {
 }
 
 // providerDocFrom：API key 用服务层的掩码，明文从不经过这里。
-func providerDocFrom(p *llm_provider_svc.ProviderItem, backendRefs int64) *agentrewire.CtlProvider {
+func providerDocFrom(p *llm_provider_svc.ProviderItem, engineProfileRefs int64) *agentrewire.CtlProvider {
 	return &agentrewire.CtlProvider{
 		Id:              p.ID,
 		Name:            p.Name,
@@ -261,12 +260,12 @@ func providerDocFrom(p *llm_provider_svc.ProviderItem, backendRefs int64) *agent
 		ApiKey:          p.MaskedAPIKey,
 		ApiKeySet:       p.HasAPIKey,
 		DefaultModelKey: p.DefaultModelKey,
-		BackendRefs:     int32(backendRefs),
+		BackendRefs:     int32(engineProfileRefs),
 		SyncId:          p.ProviderKey,
 	}
 }
 
-func modelDocFrom(m *llm_provider_svc.ModelItem, backendRefs int64) *agentrewire.CtlModel {
+func modelDocFrom(m *llm_provider_svc.ModelItem, engineProfileRefs int64) *agentrewire.CtlModel {
 	return &agentrewire.CtlModel{
 		Id:            m.ID,
 		ProviderId:    m.ProviderID,
@@ -277,78 +276,11 @@ func modelDocFrom(m *llm_provider_svc.ModelItem, backendRefs int64) *agentrewire
 		MaxOutput:     int64(m.MaxOutput),
 		Enabled:       m.Enabled,
 		IsDefault:     m.IsDefault,
-		BackendRefs:   int32(backendRefs),
+		BackendRefs:   int32(engineProfileRefs),
 	}
 }
 
-// ---- backends ----
-
-type backendSvcResources struct{}
-
-func (backendSvcResources) ListBackends(ctx context.Context) ([]*agentrewire.CtlBackend, error) {
-	svc := agent_backend_svc.AgentBackend()
-	resp, err := svc.List(ctx, &agent_backend_svc.ListBackendsRequest{})
-	if err != nil {
-		return nil, err
-	}
-	ids, err := loadKeyIndex(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]*agentrewire.CtlBackend, 0, len(resp.Items))
-	for _, b := range resp.Items {
-		cliPath := ""
-		if b.SyncID != "" {
-			overlay, err := svc.GetCLIOverlay(ctx, &agent_backend_svc.GetCLIOverlayRequest{BackendSyncID: b.SyncID, DeviceID: string(b.DeviceID)})
-			if err != nil {
-				return nil, err
-			}
-			cliPath = overlay.CLIPath
-		}
-		doc, err := backendDocFrom(b, ids, cliPath)
-		if err != nil {
-			return nil, err
-		}
-		doc.TokenState = openClawTokenState(ctx, svc, b)
-		out = append(out, doc)
-	}
-	return out, nil
-}
-
-// credentialStatus 是 agent_backend_svc 里按后端绑定设备查询凭据状态的那一个方法。
-type credentialStatus interface {
-	BackendCredentialStatus(ctx context.Context, req *agent_backend_svc.BackendCredentialStatusRequest) (*agent_backend_svc.BackendCredentialStatusResponse, error)
-}
-
-// openClawTokenState 报 OpenClaw token 的状态。token 存在后端绑定的那台设备上，读模型
-// 的 HasToken 只看本机钥匙串，所以按绑定设备去问；问不到（设备离线）就是 UNKNOWN。
-// 还没有同步标识的后端没法按设备存 token，只看本机读模型。其它类型没有 token。
-func openClawTokenState(ctx context.Context, svc credentialStatus, b *agent_backend_svc.BackendItem) agentrewire.CtlTokenState {
-	if b.Type != string(agent_backend_entity.TypeOpenClaw) {
-		return agentrewire.CtlTokenState_CTL_TOKEN_STATE_UNSPECIFIED
-	}
-	if b.SyncID == "" {
-		return tokenStateOf(b.HasToken)
-	}
-	resp, err := svc.BackendCredentialStatus(ctx, &agent_backend_svc.BackendCredentialStatusRequest{
-		Type: b.Type, SyncID: b.SyncID, DeviceID: string(b.DeviceID),
-	})
-	if err != nil {
-		logger.Ctx(ctx).Warn("ctl_svc.openClawTokenState: bound device credential status unavailable",
-			zap.Int64("backendId", b.ID), zap.Error(err))
-		return agentrewire.CtlTokenState_CTL_TOKEN_STATE_UNKNOWN
-	}
-	return tokenStateOf(resp.OpenClawTokenSaved)
-}
-
-func tokenStateOf(saved bool) agentrewire.CtlTokenState {
-	if saved {
-		return agentrewire.CtlTokenState_CTL_TOKEN_STATE_SET
-	}
-	return agentrewire.CtlTokenState_CTL_TOKEN_STATE_UNSET
-}
-
-// keyIndex 把后端上的提供方 / 模型 key 换成 ctl 契约里的数字 id。
+// keyIndex 把引擎配置上的提供方 / 模型 key 换成 ctl 契约里的数字 id。
 type keyIndex struct {
 	providers map[string]int64
 	models    map[string]int64
@@ -373,55 +305,65 @@ func loadKeyIndex(ctx context.Context) (keyIndex, error) {
 	return ids, nil
 }
 
-// backendDocFrom：设备写成已配对设备的名字，解析不到名字时用指纹，本机为空；
-// 同步标识与绑定设备指纹原样给出（token 状态由 openClawTokenState 另填）；类型独占设置按同步契约的形状收进 config_json。
-func backendDocFrom(b *agent_backend_svc.BackendItem, ids keyIndex, cliPath string) (*agentrewire.CtlBackend, error) {
-	env, err := agent_backend_entity.ParseEnvJSON(b.EnvJSON)
+// ---- engines ----
+
+type engineSvcResources struct{}
+
+func (engineSvcResources) ListEngines(ctx context.Context) ([]*agentrewire.CtlEngine, error) {
+	resp, err := engine_profile_svc.EngineProfile().List(ctx, &engine_profile_svc.ListEngineProfilesRequest{})
 	if err != nil {
-		return nil, fmt.Errorf("backend %d: parse env_json: %w", b.ID, err)
+		return nil, err
 	}
-	cfg := syncwire.AgentBackendConfig{
-		Sandbox:               b.Sandbox,
-		Approval:              b.Approval,
-		DefaultPermissionMode: b.DefaultPermissionMode,
-		DefaultModel:          b.DefaultModel,
-		OpenClawGatewayURL:    b.OpenClawGatewayURL,
-		OpenClawAgentID:       b.OpenClawAgentID,
-		OpenClawDefaultModel:  b.OpenClawDefaultModel,
-		OpenClawSessionMode:   b.OpenClawSessionMode,
-		HermesURL:             b.HermesURL,
-		HermesAuthProvider:    b.HermesAuthProvider,
-		HermesUserID:          b.HermesUserID,
-		ACPCommand:            b.ACPCommand,
-		ACPArgs:               b.ACPArgs,
+	ids, err := loadKeyIndex(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if len(b.ModelRoutes) > 0 {
-		routes, err := json.Marshal(b.ModelRoutes)
+	out := make([]*agentrewire.CtlEngine, 0, len(resp.Items))
+	for _, e := range resp.Items {
+		doc, err := engineDocFrom(e, ids)
 		if err != nil {
-			return nil, fmt.Errorf("backend %d: encode model routes: %w", b.ID, err)
+			return nil, err
+		}
+		out = append(out, doc)
+	}
+	return out, nil
+}
+
+// engineDocFrom：类型独占设置按同步契约的形状收进 config_json；引擎配置没有设备、CLI 路径
+// 与任何凭据，所以文档里也没有。
+func engineDocFrom(e *engine_profile_svc.EngineProfileItem, ids keyIndex) (*agentrewire.CtlEngine, error) {
+	env, err := engine_profile_entity.ParseEnvJSON(e.EnvJSON)
+	if err != nil {
+		return nil, fmt.Errorf("engine %d: parse env_json: %w", e.ID, err)
+	}
+	cfg := syncwire.EngineProfileConfig{
+		Sandbox:               e.Sandbox,
+		Approval:              e.Approval,
+		DefaultPermissionMode: e.DefaultPermissionMode,
+		DefaultModel:          e.DefaultModel,
+		OpenClawGatewayURL:    e.OpenClawGatewayURL,
+		OpenClawAgentID:       e.OpenClawAgentID,
+		OpenClawDefaultModel:  e.OpenClawDefaultModel,
+		OpenClawSessionMode:   e.OpenClawSessionMode,
+		HermesURL:             e.HermesURL,
+		HermesAuthProvider:    e.HermesAuthProvider,
+		HermesUserID:          e.HermesUserID,
+		ACPCommand:            e.ACPCommand,
+		ACPArgs:               e.ACPArgs,
+	}
+	if len(e.ModelRoutes) > 0 {
+		routes, err := json.Marshal(e.ModelRoutes)
+		if err != nil {
+			return nil, fmt.Errorf("engine %d: encode model routes: %w", e.ID, err)
 		}
 		cfg.ModelRoutes = routes
 	}
 	configJSON, err := json.Marshal(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("backend %d: encode config: %w", b.ID, err)
+		return nil, fmt.Errorf("engine %d: encode config: %w", e.ID, err)
 	}
-	device := b.DeviceName
-	if device == "" {
-		device = string(b.DeviceID)
-	}
-	return &agentrewire.CtlBackend{
-		Id:                b.ID,
-		Name:              b.Name,
-		Type:              b.Type,
-		ProviderId:        ids.providers[b.LLMProviderKey],
-		ModelId:           ids.models[b.LLMModelKey],
-		Device:            device,
-		CliPath:           cliPath,
-		ReasoningEffort:   b.ReasoningEffort,
-		Env:               env,
-		ConfigJson:        string(configJSON),
-		SyncId:            b.SyncID,
-		DeviceFingerprint: string(b.DeviceID),
+	return &agentrewire.CtlEngine{
+		Id: e.ID, Name: e.Name, Type: e.Type, ProviderId: ids.providers[e.LLMProviderKey], ModelId: ids.models[e.LLMModelKey],
+		ReasoningEffort: e.ReasoningEffort, Env: env, ConfigJson: string(configJSON), SyncId: e.SyncID,
 	}, nil
 }

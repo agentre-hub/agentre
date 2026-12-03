@@ -17,12 +17,12 @@ func TestRemoteFsListResponseRoundTrip(t *testing.T) {
 
 func TestWorkspaceReadFileUsesRawBinaryBytes(t *testing.T) {
 	raw := []byte{0, 1, 255}
-	legacy := workspacewire.ReadFileResp{Content: base64.StdEncoding.EncodeToString(raw), ContentType: "image/png"}
-	pb, err := WorkspaceReadFileResponseToProto(legacy)
+	in := workspacewire.ReadFileResp{Content: base64.StdEncoding.EncodeToString(raw), ContentType: "image/png"}
+	pb, err := WorkspaceReadFileResponseToProto(in)
 	require.NoError(t, err)
 	require.Equal(t, raw, pb.Content)
 	got := WorkspaceReadFileResponseFromProto(pb)
-	require.Equal(t, legacy, got)
+	require.Equal(t, in, got)
 
 	text := workspacewire.ReadFileResp{Content: "你好", ContentType: "text/plain"}
 	pb, err = WorkspaceReadFileResponseToProto(text)

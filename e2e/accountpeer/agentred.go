@@ -101,7 +101,7 @@ func (a *Agentred) registry() *protorpc.Registry {
 					origin = c.Auth().DeviceFingerprint
 				}
 				s = &session{summary: &agentrewire.SessionSummary{ConversationId: id, PeerFingerprint: origin,
-					AgentSyncId: req.GetAgentSyncId(), Title: req.GetTitle(), BackendType: req.GetBackend().GetType()}}
+					AgentSyncId: req.GetAgentSyncId(), Title: req.GetTitle(), BackendType: req.GetEngineProfile().GetType()}}
 				a.sessions[id] = s
 			} else if s.summary.GetLifecycleState() == "running" {
 				return nil, &rpcerror.Error{Code: rpcerror.CodeRuntimeSessionRunning, Message: "runtime: conversation is running a turn"}

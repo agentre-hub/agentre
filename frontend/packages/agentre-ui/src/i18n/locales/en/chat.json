@@ -62,7 +62,7 @@
         "sentence": "Follow provider default · {{provider}} from here"
       },
       "reasoningEffortSwitch": {
-        "followBackend": "Changed back to following the backend config",
+        "followBackend": "Changed back to following the engine profile",
         "sentence": "Reasoning effort · {{level}} from here"
       },
       "hermesUnsupportedRequest": {
@@ -241,7 +241,7 @@
       "project": "Project",
       "provider": "LLM provider",
       "model": "Model",
-      "backend": "Backend",
+      "engine": "Engine profile",
       "memory": "Memory"
     },
     "secretUpdated": "Updated (value hidden)",
@@ -323,8 +323,8 @@
     "title": "Reasoning effort",
     "aria": "Reasoning effort: {{level}}",
     "defaultLabel": "Default",
-    "followBackend": "Follows backend config",
-    "followBackendUnset": "Follows backend config · unset",
+    "followBackend": "Follows engine profile",
+    "followBackendUnset": "Follows engine profile · unset",
     "current": "Current",
     "note": "Takes effect from the next turn; the current turn is unaffected."
   },
@@ -355,5 +355,27 @@
     "withdrawDisabledEditing": "Finish or cancel editing first",
     "withdrawOne": "Move back to input",
     "withdrawOneTitle": "Move back to the input to edit"
+  },
+  "newSessionDevice": {
+    "willRun": "Runs on {{device}}",
+    "chipAria": "Where this session runs: {{device}}",
+    "self": "This computer",
+    "selfNamed": "This computer · {{name}}",
+    "pickerTitle": "Run on which device",
+    "pickerScope": "This session only",
+    "projectDefaultMark": "Project default",
+    "viaProvider": "via {{provider}}",
+    "native": "CLI sign-in",
+    "setDefaultQuestion": "Always run {{project}} here?",
+    "setDefault": "Make it the project default",
+    "loadFailed": "Couldn't work out where this session runs.",
+    "noneTitle": "“{{name}}” has no device that can run it right now",
+    "useAlternative": "Use “{{engine}}” this time",
+    "fix": {
+      "addPath": "Add path",
+      "login": "Sign in",
+      "install": "Install",
+      "constraint": "Change where it runs"
+    }
   }
 }

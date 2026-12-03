@@ -8,9 +8,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
+	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	"github.com/agentre-hub/agentre/internal/service/llm_provider_svc"
 	"github.com/agentre-hub/agentre/internal/service/project_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -19,8 +19,8 @@ import (
 
 // 生产写网关：把执行者合并好的文档翻译成现有服务的请求，一个字段只经它在编辑器里走的
 // 那个服务方法写入（改父级走 Move、置顶走 SetPinned、默认模型走 SetModelDefault…）。
-// update 只调用值真的变了的那几个方法；服务层的错误原样上抛（后端网关地址被拒时补上
-// --config 字段名，见 explainBackendErr）。
+// update 只调用值真的变了的那几个方法；服务层的错误原样上抛（引擎配置的网关地址被拒时补上
+// --config 字段名，见 explainEngineErr）。
 
 func productionWriters(p servicePorts) map[agentrewire.CtlKind]KindWriter {
 	return map[agentrewire.CtlKind]KindWriter{
@@ -29,7 +29,7 @@ func productionWriters(p servicePorts) map[agentrewire.CtlKind]KindWriter {
 		agentrewire.CtlKind_CTL_KIND_PROJECT:    projectWriter{p},
 		agentrewire.CtlKind_CTL_KIND_PROVIDER:   providerWriter{p},
 		agentrewire.CtlKind_CTL_KIND_MODEL:      modelWriter{p},
-		agentrewire.CtlKind_CTL_KIND_BACKEND:    backendWriter{p},
+		agentrewire.CtlKind_CTL_KIND_ENGINE:     engineWriter{p},
 	}
 }
 
@@ -39,18 +39,14 @@ type agentWriter struct{ p servicePorts }
 
 func (w agentWriter) Create(ctx context.Context, wr Write) (int64, error) {
 	a := wr.Next.GetAgent()
-	var first int64
-	if len(a.GetBackendIds()) > 0 {
-		first = a.GetBackendIds()[0]
-	}
 	resp, err := w.p.agents().Create(ctx, &agent_svc.CreateAgentRequest{
 		Name: a.GetName(), Description: a.GetDescription(), AvatarColor: a.GetAvatarColor(), AvatarIcon: a.GetAvatarIcon(),
-		DepartmentID: a.GetDepartmentId(), AgentBackendID: first,
+		DepartmentID: a.GetDepartmentId(),
 	})
 	if err != nil {
 		return 0, err
 	}
-	// 创建只收一个执行目标；其余目标与置顶按 update 的路径补上。
+	// 置顶不在创建请求里，按 update 的路径补上。
 	return resp.Item.ID, w.apply(ctx, resp.Item, a)
 }
 
@@ -68,25 +64,15 @@ func (w agentWriter) Update(ctx context.Context, wr Write) error {
 	return errNotFound{kind: agentrewire.CtlKind_CTL_KIND_AGENT, id: id}
 }
 
-// apply 把 item（当前数据）改成 next。Update 是整份快照写入，提示词、工具授权和各执行
-// 目标已有的技能授权原样带回。
+// apply 把 item（当前数据）改成 next。Update 是整份快照写入，提示词与工具授权原样带回。
 func (w agentWriter) apply(ctx context.Context, item *department_svc.AgentItem, next *agentrewire.CtlAgent) error {
 	cur := agentDocFrom(item)
 	if cur.GetName() != next.GetName() || cur.GetDescription() != next.GetDescription() ||
-		cur.GetAvatarColor() != next.GetAvatarColor() || cur.GetAvatarIcon() != next.GetAvatarIcon() ||
-		!slices.Equal(cur.GetBackendIds(), next.GetBackendIds()) {
-		skills := map[int64][]department_svc.AgentSkillDTO{}
-		for _, t := range item.ExecTargets {
-			skills[t.AgentBackendID] = t.Skills
-		}
-		targets := make([]agent_svc.ExecTargetInputDTO, 0, len(next.GetBackendIds()))
-		for _, id := range next.GetBackendIds() {
-			targets = append(targets, agent_svc.ExecTargetInputDTO{AgentBackendID: id, Skills: skills[id]})
-		}
+		cur.GetAvatarColor() != next.GetAvatarColor() || cur.GetAvatarIcon() != next.GetAvatarIcon() {
 		if _, err := w.p.agents().Update(ctx, &agent_svc.UpdateAgentRequest{
 			ID: item.ID, Name: next.GetName(), Description: next.GetDescription(),
 			AvatarColor: next.GetAvatarColor(), AvatarIcon: next.GetAvatarIcon(),
-			Prompt: item.Prompt, ExecTargets: targets, Tools: item.Tools,
+			Prompt: item.Prompt, Tools: item.Tools,
 		}); err != nil {
 			return err
 		}
@@ -246,12 +232,7 @@ func (w providerWriter) Create(ctx context.Context, wr Write) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	// 服务层以停用态创建（还没有默认模型）；显式 --enable 交给它去判能不能启用。
-	if wr.Fields["enabled"] && p.GetEnabled() {
-		if _, err := w.p.providers().SetProviderEnabled(ctx, &llm_provider_svc.SetProviderEnabledRequest{ID: resp.Item.ID, Enabled: true}); err != nil {
-			return resp.Item.ID, err
-		}
-	}
+	// 服务层以停用态创建（还没有默认模型）；创建时要求启用已在 planWrite 里拒绝。
 	return resp.Item.ID, nil
 }
 
@@ -376,130 +357,95 @@ func (w modelWriter) Delete(ctx context.Context, wr Write) error {
 	return err
 }
 
-// ---- backends ----
+// ---- engines ----
 
-type backendWriter struct{ p servicePorts }
+type engineWriter struct{ p servicePorts }
 
-// backendRequest 是 Create/UpdateBackendRequest 共有的字段。
-type backendRequest struct {
-	providerKey, modelKey, deviceID string
-	envJSON                         string
-	cfg                             syncwire.AgentBackendConfig
-	routes                          map[string]agent_backend_svc.RouteTarget
+// engineRequest 是 Create/UpdateEngineProfileRequest 共有的字段。
+type engineRequest struct {
+	providerKey, modelKey string
+	envJSON               string
+	cfg                   syncwire.EngineProfileConfig
+	routes                map[string]engine_profile_svc.RouteTarget
 }
 
-func (w backendWriter) Create(ctx context.Context, wr Write) (int64, error) {
-	b := wr.Next.GetBackend()
-	r, err := w.request(ctx, b, nil, wr.Fields)
+func (w engineWriter) Create(ctx context.Context, wr Write) (int64, error) {
+	e := wr.Next.GetEngine()
+	r, err := w.request(ctx, e, nil, wr.Fields)
 	if err != nil {
 		return 0, err
 	}
-	req := &agent_backend_svc.CreateBackendRequest{
-		Type: b.GetType(), Name: b.GetName(), LLMProviderKey: r.providerKey, LLMModelKey: r.modelKey, ModelRoutes: r.routes,
-		Sandbox: r.cfg.Sandbox, Approval: r.cfg.Approval, EnvJSON: r.envJSON, ReasoningEffort: b.GetReasoningEffort(),
+	resp, err := w.p.engines().Create(ctx, &engine_profile_svc.CreateEngineProfileRequest{
+		Type: e.GetType(), Name: e.GetName(), LLMProviderKey: r.providerKey, LLMModelKey: r.modelKey, ModelRoutes: r.routes,
+		Sandbox: r.cfg.Sandbox, Approval: r.cfg.Approval, EnvJSON: r.envJSON, ReasoningEffort: e.GetReasoningEffort(),
 		DefaultPermissionMode: r.cfg.DefaultPermissionMode, DefaultModel: r.cfg.DefaultModel,
 		OpenClawGatewayURL: r.cfg.OpenClawGatewayURL, OpenClawAgentID: r.cfg.OpenClawAgentID,
 		OpenClawDefaultModel: r.cfg.OpenClawDefaultModel, OpenClawSessionMode: r.cfg.OpenClawSessionMode,
 		HermesURL: r.cfg.HermesURL, HermesAuthProvider: r.cfg.HermesAuthProvider, HermesUserID: r.cfg.HermesUserID,
-		ACPCommand: r.cfg.ACPCommand, ACPArgs: r.cfg.ACPArgs, DeviceID: r.deviceID,
-	}
-	var resp *agent_backend_svc.CreateBackendResponse
-	if b.GetToken() != "" {
-		resp, err = w.p.backends().CreateOpenClaw(ctx, req, b.GetToken())
-	} else {
-		resp, err = w.p.backends().Create(ctx, req)
-	}
+		ACPCommand: r.cfg.ACPCommand, ACPArgs: r.cfg.ACPArgs,
+	})
 	if err != nil {
-		return 0, explainBackendErr(err)
+		return 0, explainEngineErr(err)
 	}
 	return resp.Item.ID, nil
 }
 
-func (w backendWriter) Update(ctx context.Context, wr Write) error {
-	id := wr.Cur.GetBackend().GetId()
-	list, err := w.p.backends().List(ctx, &agent_backend_svc.ListBackendsRequest{})
+func (w engineWriter) Update(ctx context.Context, wr Write) error {
+	id := wr.Cur.GetEngine().GetId()
+	got, err := w.p.engines().Get(ctx, &engine_profile_svc.GetEngineProfileRequest{ID: id})
 	if err != nil {
 		return err
 	}
-	var item *agent_backend_svc.BackendItem
-	for _, it := range list.Items {
-		if it.ID == id {
-			item = it
-		}
-	}
-	if item == nil {
-		return errNotFound{kind: agentrewire.CtlKind_CTL_KIND_BACKEND, id: id}
-	}
-	b := wr.Next.GetBackend()
-	r, err := w.request(ctx, b, item, wr.Fields)
+	e := wr.Next.GetEngine()
+	r, err := w.request(ctx, e, got.Item, wr.Fields)
 	if err != nil {
 		return err
 	}
-	req := &agent_backend_svc.UpdateBackendRequest{
-		ID: id, Name: b.GetName(), LLMProviderKey: r.providerKey, LLMModelKey: r.modelKey, ModelRoutes: r.routes,
-		Sandbox: r.cfg.Sandbox, Approval: r.cfg.Approval, EnvJSON: r.envJSON, ReasoningEffort: b.GetReasoningEffort(),
+	_, err = w.p.engines().Update(ctx, &engine_profile_svc.UpdateEngineProfileRequest{
+		ID: id, Name: e.GetName(), LLMProviderKey: r.providerKey, LLMModelKey: r.modelKey, ModelRoutes: r.routes,
+		Sandbox: r.cfg.Sandbox, Approval: r.cfg.Approval, EnvJSON: r.envJSON, ReasoningEffort: e.GetReasoningEffort(),
 		DefaultPermissionMode: r.cfg.DefaultPermissionMode, DefaultModel: r.cfg.DefaultModel,
 		OpenClawGatewayURL: r.cfg.OpenClawGatewayURL, OpenClawAgentID: r.cfg.OpenClawAgentID,
 		OpenClawDefaultModel: r.cfg.OpenClawDefaultModel, OpenClawSessionMode: r.cfg.OpenClawSessionMode,
 		HermesURL: r.cfg.HermesURL, HermesAuthProvider: r.cfg.HermesAuthProvider, HermesUserID: r.cfg.HermesUserID,
-		ACPCommand: r.cfg.ACPCommand, ACPArgs: r.cfg.ACPArgs, DeviceID: r.deviceID,
-	}
-	if wr.Fields["token"] {
-		// 空 token = 清除；token 由服务层写进后端绑定设备的钥匙串。
-		_, err = w.p.backends().UpdateOpenClaw(ctx, req, b.GetToken(), b.GetToken() == "")
-	} else {
-		_, err = w.p.backends().Update(ctx, req)
-	}
-	return explainBackendErr(err)
+		ACPCommand: r.cfg.ACPCommand, ACPArgs: r.cfg.ACPArgs,
+	})
+	return explainEngineErr(err)
 }
 
-// explainBackendErr 把服务层对网关地址的拒绝（原因只说错在哪，它也答 GUI）补上 agrctl
-// 该改的 --config 字段名，并作为调用方输入错误（400）回给 agrctl；其它错误原样上抛。
-func explainBackendErr(err error) error {
-	var urlErr *agent_backend_svc.OpenClawGatewayURLError
-	if errors.As(err, &urlErr) {
-		return errBadRequest(urlErr.Error() + " (--config openclawGatewayUrl)")
-	}
+// Delete 软删：直接引用它的成员与部门由服务层改为跟随上一级；账号默认那份服务层拒绝。
+func (w engineWriter) Delete(ctx context.Context, wr Write) error {
+	_, err := w.p.engines().Delete(ctx, &engine_profile_svc.DeleteEngineProfileRequest{ID: wr.Cur.GetEngine().GetId()})
 	return err
 }
 
-func (w backendWriter) Delete(ctx context.Context, wr Write) error {
-	_, err := w.p.backends().Delete(ctx, &agent_backend_svc.DeleteBackendRequest{ID: wr.Cur.GetBackend().GetId()})
-	return err
-}
-
-// request 算出服务请求里的引用与设置。update 时没写的引用沿用服务层的原始 key 与设备
-// 指纹（item），不经过 id / 名字往返——悬空的引用或重名的设备也不会被改写。
-func (w backendWriter) request(ctx context.Context, b *agentrewire.CtlBackend, item *agent_backend_svc.BackendItem, fields map[string]bool) (backendRequest, error) {
-	var r backendRequest
+// request 算出服务请求里的引用与设置；update 时没写的引用沿用服务层的原始 key，不经过
+// id 往返——悬空的引用也不会被改写。
+func (w engineWriter) request(ctx context.Context, e *agentrewire.CtlEngine, item *engine_profile_svc.EngineProfileItem, fields map[string]bool) (engineRequest, error) {
+	var r engineRequest
 	if item != nil {
-		r.providerKey, r.modelKey, r.deviceID = item.LLMProviderKey, item.LLMModelKey, string(item.DeviceID)
+		r.providerKey, r.modelKey = item.LLMProviderKey, item.LLMModelKey
 	}
 	var err error
 	if item == nil || fields["providerId"] {
-		if r.providerKey, err = w.providerKey(ctx, b.GetProviderId()); err != nil {
+		if r.providerKey, err = w.providerKey(ctx, e.GetProviderId()); err != nil {
 			return r, err
 		}
 	}
 	if item == nil || fields["modelId"] {
-		if r.modelKey, err = w.modelKey(ctx, b.GetModelId()); err != nil {
+		if r.modelKey, err = w.modelKey(ctx, e.GetModelId()); err != nil {
 			return r, err
 		}
 	}
-	if item == nil || fields["device"] {
-		if r.deviceID, err = w.deviceID(ctx, b.GetDevice()); err != nil {
-			return r, err
-		}
-	}
-	if len(b.GetEnv()) > 0 {
-		raw, err := json.Marshal(b.GetEnv())
+	if len(e.GetEnv()) > 0 {
+		raw, err := json.Marshal(e.GetEnv())
 		if err != nil {
 			return r, err
 		}
 		r.envJSON = string(raw)
 	}
-	if b.GetConfigJson() != "" {
-		if err := json.Unmarshal([]byte(b.GetConfigJson()), &r.cfg); err != nil {
+	if e.GetConfigJson() != "" {
+		if err := json.Unmarshal([]byte(e.GetConfigJson()), &r.cfg); err != nil {
 			return r, errBadRequest("configJson: " + err.Error())
 		}
 	}
@@ -511,7 +457,17 @@ func (w backendWriter) request(ctx context.Context, b *agentrewire.CtlBackend, i
 	return r, nil
 }
 
-func (w backendWriter) providerKey(ctx context.Context, id int64) (string, error) {
+// explainEngineErr 把服务层对 OpenClaw 网关地址的拒绝（原因只说错在哪，它也答 GUI）补上 agrctl
+// 该改的 --config 字段名，并作为调用方输入错误（400）回给 agrctl；其它错误原样上抛。
+func explainEngineErr(err error) error {
+	var urlErr *engine_profile_svc.OpenClawGatewayURLError
+	if errors.As(err, &urlErr) {
+		return errBadRequest(urlErr.Error() + " (--config openclawGatewayUrl)")
+	}
+	return err
+}
+
+func (w engineWriter) providerKey(ctx context.Context, id int64) (string, error) {
 	if id == 0 {
 		return "", nil
 	}
@@ -527,7 +483,7 @@ func (w backendWriter) providerKey(ctx context.Context, id int64) (string, error
 	return "", errNotFound{kind: agentrewire.CtlKind_CTL_KIND_PROVIDER, id: id}
 }
 
-func (w backendWriter) modelKey(ctx context.Context, id int64) (string, error) {
+func (w engineWriter) modelKey(ctx context.Context, id int64) (string, error) {
 	if id == 0 {
 		return "", nil
 	}
@@ -548,64 +504,4 @@ func (w backendWriter) modelKey(ctx context.Context, id int64) (string, error) {
 		}
 	}
 	return "", errNotFound{kind: agentrewire.CtlKind_CTL_KIND_MODEL, id: id}
-}
-
-// deviceID 把 --device（已配对设备的名字或指纹，空 = 本机；也可以是本桌面自己在
-// 账号里的展示名）解析成设备指纹。本地配对目录（DeviceDirectory）按名字找不到时，
-// 先向账号补拉一次设备清单并收养（remote_device_svc.EnsureFromAccount，与
-// App.ServerListDevices 同一实现）再重试一次，不必等前端先打开过设备面板才认得出
-// 账号里已有、本机还没本地记录的 agentred；命中的正是本机自己的名字则直接解析成
-// 本机（空指纹），不需要它出现在本地配对目录里（桌面端本就不会被收编进去）；与本地
-// 目录里的设备同名时本地目录优先。
-func (w backendWriter) deviceID(ctx context.Context, device string) (string, error) {
-	device = strings.TrimSpace(device)
-	if device == "" || strings.HasPrefix(device, "sha256:") {
-		return device, nil
-	}
-	dir := w.p.devices()
-	views, err := matchDeviceName(ctx, dir, device)
-	if err != nil {
-		return "", err
-	}
-	if len(views) == 0 && dir != nil {
-		selfName, ok, eerr := dir.EnsureFromAccount(ctx)
-		if eerr != nil {
-			return "", eerr
-		}
-		if views, err = matchDeviceName(ctx, dir, device); err != nil {
-			return "", err
-		}
-		// 本地目录优先于本机名：刚收养的同名 agentred 此后每次都在上面第一次 List 里
-		// 直接命中，这一次若先认本机，同一条命令前后两次会落到两台机器上。
-		if len(views) == 0 && ok && selfName == device {
-			return "", nil
-		}
-	}
-	switch len(views) {
-	case 0:
-		return "", errBadRequest(fmt.Sprintf("device %q not found (use a paired device name or its sha256: fingerprint)", device))
-	case 1:
-		return views[0], nil
-	default:
-		return "", errBadRequest(fmt.Sprintf("device %q is ambiguous; use one of the fingerprints: %s", device, strings.Join(views, ", ")))
-	}
-}
-
-// matchDeviceName 在本地配对目录里按名字找候选指纹（去重）。dir 为 nil（devices
-// 端口未接线）时视为「本地什么都没有」，不是错误。
-func matchDeviceName(ctx context.Context, dir DeviceDirectory, device string) ([]string, error) {
-	if dir == nil {
-		return nil, nil
-	}
-	list, err := dir.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var views []string
-	for _, v := range list {
-		if v != nil && v.Name == device && !slices.Contains(views, string(v.DaemonFingerprint)) {
-			views = append(views, string(v.DaemonFingerprint))
-		}
-	}
-	return views, nil
 }

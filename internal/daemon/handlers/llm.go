@@ -12,15 +12,16 @@ type OK struct {
 	OK bool `json:"ok"`
 }
 
-// LLMUpsertParams is the request payload for llm.upsert.
+// LLMUpsertParams is the payload of a local provider add (`agentred llm add`,
+// over the local IPC socket).
 type LLMUpsertParams struct {
 	ProviderKey string `json:"providerKey"`
 	Name        string `json:"name"`
 	Type        string `json:"type"`
 	BaseURL     string `json:"baseURL"`
 	Model       string `json:"model"`
-	// DefaultModelKey / Models 是 task 6 多模型同步：Provider 默认模型稳定 key + 模型目录。
-	// APIKey 只在这次显式同步里随行（规格：向远端复制凭证必须用户显式确认）。
+	// DefaultModelKey / Models 是 Provider 默认模型稳定 key + 模型目录。APIKey 是用户在
+	// 这台机器上亲手给的 key,只存进本机添加的那一节。
 	DefaultModelKey string               `json:"defaultModelKey,omitempty"`
 	Models          []state.LLMModelMeta `json:"models,omitempty"`
 	APIKey          string               `json:"apiKey"`
@@ -38,7 +39,8 @@ type LLMListResult struct {
 	Providers []LLMProviderRow `json:"providers"`
 }
 
-// LLMProviderRow is one entry in LLMListResult. The raw API key never appears here.
+// LLMProviderRow is one entry in LLMListResult. The raw API key never appears
+// here; MaskedTail is empty for account providers, whose key is never on disk.
 type LLMProviderRow struct {
 	ProviderKey string `json:"providerKey"`
 	Name        string `json:"name"`
@@ -53,13 +55,21 @@ type LLMProviderRow struct {
 	ModelRoutes     map[string]string    `json:"modelRoutes,omitempty"`
 }
 
+// LocalProviderStore is the state the llm.* methods read and write: a local
+// provider write changes memory only once it is on disk (*state.State).
+type LocalProviderStore interface {
+	Snapshot() state.State
+	UpsertLocalLLMProvider(key string, provider state.LocalLLMProvider) error
+	DeleteLocalLLMProvider(key string) error
+}
+
 // LLMHandlers groups the llm.* RPC methods.
 type LLMHandlers struct {
-	st StatePort
+	st LocalProviderStore
 }
 
 // NewLLMHandlers constructs an LLMHandlers.
-func NewLLMHandlers(st StatePort) *LLMHandlers {
+func NewLLMHandlers(st LocalProviderStore) *LLMHandlers {
 	return &LLMHandlers{st: st}
 }
 
@@ -72,53 +82,68 @@ func maskedTail(key string) string {
 	return "..." + key[len(key)-4:]
 }
 
-// Upsert stores provider metadata and the API key in agentred state.
+// Upsert stores a locally added provider (metadata and its API key) in the
+// state section snapshot pulls never overwrite.
 func (h *LLMHandlers) Upsert(ctx context.Context, p LLMUpsertParams) (OK, error) {
 	if p.ProviderKey == "" {
 		return OK{}, errors.New("providerKey required")
 	}
-	h.st.Mutate(func(s *state.State) {
-		s.LLMProviders[p.ProviderKey] = state.LLMProviderMeta{
+	if err := h.st.UpsertLocalLLMProvider(p.ProviderKey, state.LocalLLMProvider{
+		LLMProviderMeta: state.LLMProviderMeta{
 			Name:            p.Name,
 			Type:            p.Type,
 			BaseURL:         p.BaseURL,
-			APIKey:          p.APIKey,
 			Model:           p.Model,
 			DefaultModelKey: p.DefaultModelKey,
 			Models:          p.Models,
 			ModelRoutes:     p.ModelRoutes,
 			UpdatedAt:       p.UpdatedAt,
-		}
-	})
-	if err := h.st.Save(); err != nil {
+		},
+		APIKey: p.APIKey,
+	}); err != nil {
 		return OK{}, err
 	}
 	return OK{OK: true}, nil
 }
 
-// Delete removes the provider's state metadata and API key.
+// Delete removes a locally added provider and its API key. Account providers
+// belong to the engine snapshot and are left alone.
 func (h *LLMHandlers) Delete(_ context.Context, p LLMDeleteParams) (OK, error) {
-	h.st.Mutate(func(s *state.State) { delete(s.LLMProviders, p.ProviderKey) })
-	return OK{OK: true}, h.st.Save()
+	if err := h.st.DeleteLocalLLMProvider(p.ProviderKey); err != nil {
+		return OK{}, err
+	}
+	return OK{OK: true}, nil
 }
 
-// List returns all known providers with masked key tails. Raw keys are never returned.
+// List returns every provider this daemon can run: locally added ones with a
+// masked key tail, account ones with metadata only. Raw keys are never returned.
 func (h *LLMHandlers) List(_ context.Context) (LLMListResult, error) {
 	snap := h.st.Snapshot()
-	out := make([]LLMProviderRow, 0, len(snap.LLMProviders))
-	for key, m := range snap.LLMProviders {
-		out = append(out, LLMProviderRow{
-			ProviderKey:     key,
-			Name:            m.Name,
-			Type:            m.Type,
-			BaseURL:         m.BaseURL,
-			Model:           m.Model,
-			DefaultModelKey: m.DefaultModelKey,
-			Models:          m.Models,
-			MaskedTail:      maskedTail(m.APIKey),
-			UpdatedAt:       m.UpdatedAt,
-			ModelRoutes:     m.ModelRoutes,
-		})
+	account := snap.AccountProviders()
+	out := make([]LLMProviderRow, 0, len(account)+len(snap.LocalLLMProviders))
+	for key, m := range account {
+		if _, local := snap.LocalLLMProviders[key]; local {
+			continue
+		}
+		out = append(out, providerRow(key, m, ""))
+	}
+	for key, m := range snap.LocalLLMProviders {
+		out = append(out, providerRow(key, m.LLMProviderMeta, maskedTail(m.APIKey)))
 	}
 	return LLMListResult{Providers: out}, nil
+}
+
+func providerRow(key string, m state.LLMProviderMeta, tail string) LLMProviderRow {
+	return LLMProviderRow{
+		ProviderKey:     key,
+		Name:            m.Name,
+		Type:            m.Type,
+		BaseURL:         m.BaseURL,
+		Model:           m.Model,
+		DefaultModelKey: m.DefaultModelKey,
+		Models:          m.Models,
+		MaskedTail:      tail,
+		UpdatedAt:       m.UpdatedAt,
+		ModelRoutes:     m.ModelRoutes,
+	}
 }

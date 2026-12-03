@@ -8,7 +8,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/handlers/mock_handlers"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/cliprober"
 
@@ -87,7 +87,7 @@ func TestCLIProbe_NoProvider_SkipsGateway(t *testing.T) {
 	t.Cleanup(handlers.ResetProbeFunc)
 
 	res, err := h.Probe(ctx, handlers.CLIProbeParams{
-		BackendType: string(agent_backend_entity.TypeClaudeCode),
+		BackendType: string(engine_profile_entity.TypeClaudeCode),
 		CLIPath:     "/usr/local/bin/claude",
 	})
 	require.NoError(t, err)
@@ -110,9 +110,9 @@ func TestCLIProbe_WithProvider_ClaudeCode_HappyPath(t *testing.T) {
 		}, nil),
 		mgw.EXPECT().URL().Return("http://127.0.0.1:9090"),
 		mgw.EXPECT().IssueToken(ctx, gomock.Any(), gomock.Any()).
-			DoAndReturn(func(_ context.Context, b *agent_backend_entity.AgentBackend, ttl time.Duration) (string, error) {
+			DoAndReturn(func(_ context.Context, b *engine_profile_entity.Backend, ttl time.Duration) (string, error) {
 				assert.Equal(t, "key-5", b.LLMProviderKey)
-				assert.Equal(t, string(agent_backend_entity.TypeClaudeCode), b.Type)
+				assert.Equal(t, string(engine_profile_entity.TypeClaudeCode), b.Type)
 				assert.Greater(t, ttl, time.Duration(0))
 				return "tok-xyz", nil
 			}),
@@ -127,7 +127,7 @@ func TestCLIProbe_WithProvider_ClaudeCode_HappyPath(t *testing.T) {
 	t.Cleanup(handlers.ResetProbeFunc)
 
 	res, err := h.Probe(ctx, handlers.CLIProbeParams{
-		BackendType:    string(agent_backend_entity.TypeClaudeCode),
+		BackendType:    string(engine_profile_entity.TypeClaudeCode),
 		LLMProviderKey: "key-5",
 	})
 	require.NoError(t, err)
@@ -157,7 +157,7 @@ func TestCLIProbe_WithProvider_Codex_PopulatesCodexConfigs(t *testing.T) {
 	t.Cleanup(handlers.ResetProbeFunc)
 
 	res, err := h.Probe(ctx, handlers.CLIProbeParams{
-		BackendType:    string(agent_backend_entity.TypeCodex),
+		BackendType:    string(engine_profile_entity.TypeCodex),
 		LLMProviderKey: "key-7",
 		Sandbox:        "workspace-write",
 		Approval:       "on-request",
@@ -180,7 +180,7 @@ func TestCLIProbe_ProviderNotFound(t *testing.T) {
 	mpl.EXPECT().FindByKey(ctx, "key-404").Return(nil, errors.New("provider key-404 not configured"))
 
 	_, err := h.Probe(ctx, handlers.CLIProbeParams{
-		BackendType:    string(agent_backend_entity.TypeClaudeCode),
+		BackendType:    string(engine_profile_entity.TypeClaudeCode),
 		LLMProviderKey: "key-404",
 	})
 	require.Error(t, err)
@@ -194,7 +194,7 @@ func TestCLIProbe_GatewayURLEmpty(t *testing.T) {
 	// 不应再调 IssueToken。
 
 	_, err := h.Probe(ctx, handlers.CLIProbeParams{
-		BackendType:    string(agent_backend_entity.TypeClaudeCode),
+		BackendType:    string(engine_profile_entity.TypeClaudeCode),
 		LLMProviderKey: "key-5",
 	})
 	require.Error(t, err)
@@ -208,7 +208,7 @@ func TestCLIProbe_GatewayIssueTokenFails(t *testing.T) {
 	mgw.EXPECT().IssueToken(ctx, gomock.Any(), gomock.Any()).Return("", errors.New("boom"))
 
 	_, err := h.Probe(ctx, handlers.CLIProbeParams{
-		BackendType:    string(agent_backend_entity.TypeClaudeCode),
+		BackendType:    string(engine_profile_entity.TypeClaudeCode),
 		LLMProviderKey: "key-5",
 	})
 	require.Error(t, err)
@@ -231,7 +231,7 @@ func TestCLIProbe_ProbeFuncError_Propagates(t *testing.T) {
 	t.Cleanup(handlers.ResetProbeFunc)
 
 	_, err := h.Probe(ctx, handlers.CLIProbeParams{
-		BackendType: string(agent_backend_entity.TypeClaudeCode),
+		BackendType: string(engine_profile_entity.TypeClaudeCode),
 	})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cli exit 1")
@@ -249,7 +249,7 @@ func TestCLIProbe_Antigravity_AcceptedWithoutProviderOrGateway(t *testing.T) {
 	t.Cleanup(handlers.ResetProbeFunc)
 
 	res, err := h.Probe(ctx, handlers.CLIProbeParams{
-		BackendType:    string(agent_backend_entity.TypeAntigravity),
+		BackendType:    string(engine_profile_entity.TypeAntigravity),
 		LLMProviderKey: "gem",
 		CLIPath:        "/opt/agy",
 	})

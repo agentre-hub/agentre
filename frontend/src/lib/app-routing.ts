@@ -53,8 +53,7 @@ export const navItems: NavItem[] = [
 ];
 
 // 设置不是页面：齿轮打开浮在当前页面上的设置对话框（stores/settings-dialog-store），
-// 所以它没有 path，也就不进 getKnownPaths / lastPath / 面包屑。旧版本存下的
-// `agentre.lastPath=/settings` 因此按未知路径处理，启动落到默认页。
+// 所以它没有 path，也就不进 getKnownPaths / lastPath / 面包屑。
 export const settingsNavItem: NavItem = {
   labelKey: "nav.settings",
   icon: settingsIcon,

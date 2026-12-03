@@ -15,8 +15,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/pkg/wire/turnstate"
@@ -71,8 +71,8 @@ func expectRunningPeerSession(t *testing.T, deps *peerSessionTestDeps, sess chat
 			return &cp, nil
 		}).AnyTimes()
 	deps.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	deps.backend.EXPECT().Find(gomock.Any(), int64(11)).Return(&agent_backend_entity.AgentBackend{
-		ID: 11, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE,
+	deps.engine.EXPECT().Find(gomock.Any(), int64(11)).Return(&engine_profile_entity.EngineProfile{
+		ID: 11, Type: string(engine_profile_entity.TypeCodex), Status: consts.ACTIVE,
 	}, nil).AnyTimes()
 	deps.message.EXPECT().List(gomock.Any(), sess.ID).Return(nil, nil).AnyTimes()
 }
@@ -131,7 +131,7 @@ func TestFailTurn_GivenAttachedPeer_ThenPeerSeesFailedTerminalFrameAfterTheRowSe
 
 	running := sess
 	failing := &chat_entity.Message{ID: 71, SessionID: 41, Role: "assistant", Seq: 2, BlocksJSON: "[]"}
-	deps.svc.failTurn(ctx, &running, failing, StreamName(41, failing.ID), errors.New("backend exploded"))
+	deps.svc.failTurn(ctx, &running, nil, failing, StreamName(41, failing.ID), errors.New("backend exploded"))
 
 	require.Eventually(t, func() bool { return len(notificationsOf(sub, wire.NotifyRunResultDone)) == 1 }, time.Second, time.Millisecond)
 	frame := notificationsOf(sub, wire.NotifyRunResultDone)[0].params.(wire.RunResultDoneFrame)
@@ -154,7 +154,7 @@ func TestAbortTurnBeforeStream_GivenAttachedPeer_ThenPeerSeesInterruptedTerminal
 
 	running := sess
 	msg := &chat_entity.Message{ID: 71, SessionID: 41, Role: "assistant", Seq: 2, BlocksJSON: "[]"}
-	deps.svc.abortTurnBeforeStream(ctx, &running, msg, StreamName(41, msg.ID))
+	deps.svc.abortTurnBeforeStream(ctx, &running, nil, msg, StreamName(41, msg.ID))
 
 	require.Eventually(t, func() bool { return len(notificationsOf(sub, wire.NotifyRunResultDone)) == 1 }, time.Second, time.Millisecond)
 	frame := notificationsOf(sub, wire.NotifyRunResultDone)[0].params.(wire.RunResultDoneFrame)

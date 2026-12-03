@@ -14,9 +14,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
@@ -78,20 +78,22 @@ func (r *leftoverRunner) drainCalls() int {
 // leftoverRig 备好一条 CLI 登录态(不绑供应商)的会话,记下落库的消息行。
 type leftoverRig struct {
 	*chatMocks
-	be *agent_backend_entity.AgentBackend
+	be *engine_profile_entity.Backend
 
 	mu      sync.Mutex
 	status  string
 	created []chat_entity.Message
 }
 
-func newLeftoverRig(t *testing.T, backendType agent_backend_entity.BackendType, runner agentruntime.Runtime) *leftoverRig {
+func newLeftoverRig(t *testing.T, backendType engine_profile_entity.BackendType, runner agentruntime.Runtime) *leftoverRig {
 	t.Helper()
 	m := setupChatTest(t)
 	t.Cleanup(agentruntime.SwapRuntimeForTest(backendType, runner))
 	rig := &leftoverRig{
 		chatMocks: m, status: "idle",
-		be: &agent_backend_entity.AgentBackend{ID: 12, Type: string(backendType), EnvJSON: "{}", Status: consts.ACTIVE},
+		be: &engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{
+			ID: 12, Type: string(backendType), EnvJSON: "{}", Status: consts.ACTIVE,
+		}},
 	}
 	m.dbMock.MatchExpectationsInOrder(false)
 	for range 6 {
@@ -111,9 +113,12 @@ func newLeftoverRig(t *testing.T, backendType agent_backend_entity.BackendType, 
 		return nil
 	}).AnyTimes()
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
-		ID: 7, Name: "Eng", AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil).AnyTimes()
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(rig.be, nil).AnyTimes()
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).DoAndReturn(func(context.Context, int64) (*engine_profile_entity.EngineProfile, error) {
+		profile := rig.be.EngineProfile
+		return &profile, nil
+	}).AnyTimes()
 	m.message.EXPECT().NextSeq(gomock.Any(), int64(100)).Return(5, nil).AnyTimes()
 	m.message.EXPECT().List(gomock.Any(), int64(100)).Return(nil, nil).AnyTimes()
 	m.message.EXPECT().LatestAssistant(gomock.Any(), int64(100)).Return(nil, nil).AnyTimes()
@@ -155,6 +160,34 @@ func (rig *leftoverRig) kinds() []chat_svc.ChatStreamEventKind {
 	return out
 }
 
+// turnEndsBefore / turnEndsAfter 数 kind 第一次出现之前 / 之后宣告了几次轮末（TurnEndEvent）。
+func (rig *leftoverRig) turnEndsBefore(kind chat_svc.ChatStreamEventKind) int {
+	before, _ := rig.turnEndsAround(kind)
+	return before
+}
+
+func (rig *leftoverRig) turnEndsAfter(kind chat_svc.ChatStreamEventKind) int {
+	_, after := rig.turnEndsAround(kind)
+	return after
+}
+
+func (rig *leftoverRig) turnEndsAround(kind chat_svc.ChatStreamEventKind) (before, after int) {
+	seen := false
+	for _, ev := range rig.events {
+		switch p := ev.Payload.(type) {
+		case chat_svc.ChatStreamEvent:
+			seen = seen || p.Kind == kind
+		case chat_svc.ChatTurnEnd:
+			if seen {
+				after++
+			} else {
+				before++
+			}
+		}
+	}
+	return before, after
+}
+
 func autonomousTurnOf(result *agentruntime.RunResult) agentruntime.AutonomousTurn {
 	evs := make(chan agentruntime.Event, 1)
 	evs <- agentruntime.TextDelta{Text: "只有正文,没有工具"}
@@ -166,7 +199,7 @@ func autonomousTurnOf(result *agentruntime.RunResult) agentruntime.AutonomousTur
 func TestAutonomousTurn_LeftoverSteersBecomeNextTurn(t *testing.T) {
 	convey.Convey("Given 自动接续轮正常结束时还有一条没送到的排队消息", t, func() {
 		runner := &leftoverRunner{pending: [][]agentruntime.ConsumedSteer{{{QueuedID: "q-left", Text: "排队的话"}}}}
-		rig := newLeftoverRig(t, agent_backend_entity.TypeClaudeCode, runner)
+		rig := newLeftoverRig(t, engine_profile_entity.TypeClaudeCode, runner)
 
 		chat_svc.DriveAutonomousTurnForTest(rig.ctx, rig.svc, 100, rig.be, autonomousTurnOf(&agentruntime.RunResult{ProviderSessionID: "sess-abc"}))
 		chat_svc.WaitForStreamForTest(rig.svc, 2003)
@@ -186,7 +219,8 @@ func TestAutonomousTurn_LeftoverSteersBecomeNextTurn(t *testing.T) {
 			done := indexOfKind(kinds, chat_svc.StreamDone)
 			require.GreaterOrEqual(t, consumed, 0)
 			require.Greater(t, done, consumed)
-			assert.Equal(t, -1, indexOfKind(kinds, chat_svc.StreamAutonomousFinished))
+			assert.Equal(t, 1, rig.turnEndsAfter(chat_svc.StreamSteerConsumed), "只有接着跑的那一轮结束时才宣告收场")
+			assert.Zero(t, rig.turnEndsBefore(chat_svc.StreamSteerConsumed))
 		})
 		convey.Convey("Then 会话已经放开,下一条消息照常发得出去", func() {
 			_, err := rig.svc.Send(rig.ctx, &chat_svc.SendRequest{SessionID: 100, AgentID: 7, Text: "再来一句"})
@@ -211,7 +245,7 @@ func TestAutonomousTurn_LeavesQueueAloneWhenItMustNotContinue(t *testing.T) {
 	}
 	convey.Convey("Given 自动接续轮被截断, Then 不替用户续跑,也不取走", t, func() {
 		runner := newRunner()
-		rig := newLeftoverRig(t, agent_backend_entity.TypeClaudeCode, runner)
+		rig := newLeftoverRig(t, engine_profile_entity.TypeClaudeCode, runner)
 		chat_svc.DriveAutonomousTurnForTest(rig.ctx, rig.svc, 100, rig.be, autonomousTurnOf(&agentruntime.RunResult{StopErr: errors.New("boom")}))
 		assert.Zero(t, runner.drainCalls())
 		assert.Equal(t, "error", rig.sessionStatus())
@@ -219,7 +253,7 @@ func TestAutonomousTurn_LeavesQueueAloneWhenItMustNotContinue(t *testing.T) {
 
 	convey.Convey("Given 用户自己的一轮已经占着会话, Then 自动接续轮收尾不取,留给那一轮", t, func() {
 		runner := newRunner()
-		rig := newLeftoverRig(t, agent_backend_entity.TypeClaudeCode, runner)
+		rig := newLeftoverRig(t, engine_profile_entity.TypeClaudeCode, runner)
 		started, release := make(chan struct{}), make(chan struct{})
 		var once sync.Once
 		runner.beforeEnd = func() {
@@ -269,7 +303,7 @@ func TestSend_QueuedCompactRunsAloneThenTheRest(t *testing.T) {
 
 	convey.Convey("Given codex 一轮结束时排着 /compact 和后续一句", t, func() {
 		runner := &leftoverRunner{compactCap: true, pending: batches()}
-		rig := newLeftoverRig(t, agent_backend_entity.TypeCodex, runner)
+		rig := newLeftoverRig(t, engine_profile_entity.TypeCodex, runner)
 		resp, err := rig.svc.Send(rig.ctx, &chat_svc.SendRequest{SessionID: 100, AgentID: 7, Text: "hi"})
 		require.NoError(t, err)
 		chat_svc.WaitForStreamForTest(rig.svc, resp.AssistantMessageID)
@@ -292,7 +326,7 @@ func TestSend_QueuedCompactRunsAloneThenTheRest(t *testing.T) {
 
 	convey.Convey("Given claudecode 同样的队列, Then /compact 原样作为单独一轮发给 CLI", t, func() {
 		runner := &leftoverRunner{pending: batches()}
-		rig := newLeftoverRig(t, agent_backend_entity.TypeClaudeCode, runner)
+		rig := newLeftoverRig(t, engine_profile_entity.TypeClaudeCode, runner)
 		resp, err := rig.svc.Send(rig.ctx, &chat_svc.SendRequest{SessionID: 100, AgentID: 7, Text: "hi"})
 		require.NoError(t, err)
 		chat_svc.WaitForStreamForTest(rig.svc, resp.AssistantMessageID)
@@ -315,7 +349,7 @@ func (r *partlyCancelableRunner) SteerCancellable(int64, string) bool { return r
 func TestEnqueue_CancellableFollowsTheMessageNotTheBackend(t *testing.T) {
 	for _, held := range []bool{true, false} {
 		runner := &partlyCancelableRunner{held: held}
-		rig := newLeftoverRig(t, agent_backend_entity.TypeCodex, runner)
+		rig := newLeftoverRig(t, engine_profile_entity.TypeCodex, runner)
 		resp, err := rig.svc.Enqueue(rig.ctx, &chat_svc.EnqueueRequest{SessionID: 100, Text: "x"})
 		require.NoError(t, err)
 		assert.Equal(t, held, resp.Cancellable)

@@ -52,7 +52,7 @@ type MutableAgentSpawnChildBlocks = Omit<AgentSpawnChildBlocks, "byRun"> & {
 // `cwd`(正文 / 计划 / 工具 / 工具权限项):这一项产生时 AI 所在的目录(spec
 // 2026-11-24-chat-right-toolwindows「AI 当时所在目录」)。工具项取自己的记录;其余取
 // 同一轮里它之前最近一个工具块的记录,再没有就是这一轮开始时的位置。缺省 = 没有
-// 记录(旧消息 / 旧 agentred),链接回落到会话工作目录。
+// 记录,链接回落到会话工作目录。
 export type RenderItem =
   // streaming=true 标记这是「流式途中正在生长」的文本项 —— 用 StreamingMarkdown
   // 增量渲染(已定稿 block memo 跳过、只重解析活跃尾巴);持久化文本仍走整段 MarkdownText。
@@ -356,7 +356,7 @@ export function buildRenderItems({
           if (!item.toolBlock?.cwd && b.cwd) item.cwd = b.cwd;
           if (b.toolUseId) pendingToolIndexes.delete(b.toolUseId);
         }
-        // 孤儿 tool_result:没有配对 tool_use(AskUserQuestion 历史数据 / 后端漏过滤
+        // 孤儿 tool_result:没有配对 tool_use(AskUserQuestion 的结果块 / 后端漏过滤
         // 的 PostToolUse 等都会走到这里),直接丢,不要 push 一条没有 toolBlock 的
         // 幽灵 tool 卡(toolName 会回退到默认 "tool" 把答案文本暴露出来)。
         break;
@@ -404,8 +404,8 @@ export function buildRenderItems({
         break;
       case "notice":
         // 持久 notice（含供应商回退等）走 transcript-row-view 的 notice 分支：
-        // 结构化 providerKey 由后端投影填充（走 t() 文案）；旧数据/其它来源的
-        // 非结构化 notice 同分支回退到 Text 原样渲染。
+        // 结构化 providerKey 由后端投影填充（走 t() 文案）；自由文本 / 非结构化的
+        // notice 同分支回退到 Text 原样渲染。
         items.push({ block: b, type: "notice" });
         break;
       default:
@@ -737,7 +737,7 @@ const FINGERPRINT_PREFIX_HEX = 12;
  * 反而让人认不出这串东西是个指纹。本来就短的(测试替身、未来别的算法)原样交出 ——
  * 截断是为了别占满一行,不是为了藏信息。
  */
-function shortFingerprint(fingerprint: string): string {
+export function shortFingerprint(fingerprint: string): string {
   const sep = fingerprint.indexOf(":");
   const scheme = sep >= 0 ? fingerprint.slice(0, sep + 1) : "";
   const digest = fingerprint.slice(sep + 1);

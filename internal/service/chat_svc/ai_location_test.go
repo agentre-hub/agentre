@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
 	"github.com/agentre-hub/agentre/internal/pkg/shellloc"
@@ -165,7 +165,7 @@ func TestObserveToolEvent_WorktreeAddPathIsClaimed(t *testing.T) {
 // `git worktree add <路径>` 对任何后端都是认领候选(位置不因此移动):Claude Code 的 Bash 与
 // Codex 的 command_execution 不带 shellloc 标记,从入参的命令文本识别 —— Codex 报的是包在
 // 登录 shell 里的整行,相对路径按入参的 cwd;入参没有 cwd 时按调用报的目录,再没有就按
-// AI 当前位置(旧 agentred 不报目录)。
+// AI 当前位置(执行侧没有给出目录)。
 func TestObserveToolEvent_WorktreeAddInPlainCommandTextIsClaimed(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -308,7 +308,7 @@ func TestObserveToolEvent_SubagentResultRevokeMarkerRevokesWithoutMoving(t *test
 	require.Len(t, rec.events, 1)
 }
 
-// Given 结果 Meta 不带撤销标记(普通工具 / 旧 agentred), Then 不撤销任何根。
+// Given 结果 Meta 不带撤销标记(普通工具), Then 不撤销任何根。
 func TestObserveToolEvent_ResultWithoutRevokeMarkerRevokesNothing(t *testing.T) {
 	svc, _, rec := newLocationSvc(t)
 	svc.observeToolEvent(context.Background(), 7, agentruntime.ToolResult{ToolCallID: "r1", Meta: json.RawMessage(`{"action":"keep","worktreePath":"` + locWT + `"}`)})
@@ -335,9 +335,14 @@ func TestTurnRunApplyLive_ToolCallMovesLocationMidTurn(t *testing.T) {
 	port.EXPECT().Claim(gomock.Any(), int64(7), []string{locWT}).Return([]workspace_fs_svc.WorkRootView{wtRoot}, nil)
 	port.EXPECT().WorkRoots(gomock.Any(), int64(7)).Return([]workspace_fs_svc.WorkRootView{primaryRoot, withAIHere(wtRoot)}, nil)
 	tr := &turnRun{
-		svc:          svc,
-		sess:         &chat_entity.Session{ID: 7},
-		be:           &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"},
+		svc:  svc,
+		sess: &chat_entity.Session{ID: 7},
+		be: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		},
 		assistantMsg: &chat_entity.Message{ID: 9001, SessionID: 7, Role: "assistant", BlocksJSON: "[]"},
 		acc:          turn.New(),
 		turnCtx:      &turn.TurnContext{Waits: turn.NewWaitTracker()},

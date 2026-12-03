@@ -71,7 +71,10 @@
       "addMachine": "在别的机器上配路径",
       "machineSearch": "搜索机器…",
       "addHint": "配好路径后，那台机器上的 Agent 才加得进这个项目。",
-      "allListed": "账号里的机器都在这张表里了。"
+      "allListed": "账号里的机器都在这张表里了。",
+      "setDefault": "设为默认",
+      "default": "默认",
+      "defaultClear": "再点一次取消默认设备"
     },
     "failure": {
       "notSynced": "那台机器还没同步到这个项目，等它同步完再配。",
@@ -170,6 +173,15 @@
     "titleDisabled": "权限模式 · {{label}}\n生成中不可切换"
   },
   "board": {
+    "exec": {
+      "followMember": "跟随成员",
+      "engineAria": "选择这条任务用的引擎配置",
+      "enginePickerTitle": "用哪份引擎配置",
+      "deviceAuto": "自动选设备",
+      "deviceAria": "选择这条任务在哪台设备上跑",
+      "devicePickerTitle": "在哪台设备上跑",
+      "thisComputer": "本机"
+    },
     "aria": "看板",
     "cardMenu": "任务操作",
     "startSession": "开始会话",
@@ -263,7 +275,8 @@
       "clearProject": "改回未归属",
       "addLabel": "加标签",
       "noAgent": "未指派",
-      "machine": "机器",
+      "engine": "引擎配置",
+      "device": "设备",
       "model": "模型",
       "more": "更多",
       "close": "关闭",

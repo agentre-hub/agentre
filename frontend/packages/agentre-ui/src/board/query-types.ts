@@ -109,9 +109,15 @@ export interface TaskFormValue {
   /** `null` = 未归属。 */
   projectId: number | null;
   labelIds: number[];
-  /** 执行归属三件套。本轮没有任何路径读它们，只是随任务存下来（决策 9）。 */
+  /**
+   * 执行归属：Agent、可选的引擎配置与设备（规格 2026-11-25「看板任务」）、模型。从任务开
+   * 会话时引擎配置作本会话换用的那份、设备作手动指定的那台，规则同新会话。
+   */
   assigneeAgentId: number | null;
-  agentBackendId: number | null;
+  /** `null` = 不指定（跟随成员生效的那份）。 */
+  engineProfileId: number | null;
+  /** 设备指纹；空串 = 不指定（按派发规则选）。 */
+  deviceFingerprint: string;
   llmProviderKey: string;
   llmModelKey: string;
   /** 编辑态头部右侧那个时间；毫秒 epoch。 */

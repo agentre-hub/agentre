@@ -99,7 +99,7 @@ func TestDispatcherEmitter_ToolUse_WithCanonical(t *testing.T) {
 		So(ev.Canonical.FileWrite.Path, ShouldEqual, "/tmp/x")
 	})
 
-	Convey("kind=tool_use 无 canonical → ev.Canonical 为 nil(向后兼容)", t, func() {
+	Convey("kind=tool_use 无 canonical → ev.Canonical 为 nil", t, func() {
 		de, em := newTestDispatcherEmitter()
 		de.Emit(context.Background(), "s", map[string]any{
 			"kind":      "tool_use",

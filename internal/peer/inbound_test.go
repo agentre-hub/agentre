@@ -5,9 +5,9 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,22 +23,21 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/auth"
 	"github.com/agentre-hub/agentre/internal/daemon/relaytransport"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/peer"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
-	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
 	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo/mock_project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_dispatch_repo"
@@ -177,8 +176,7 @@ func TestInbound_GivenRelayReconnectAndShutdown_WhenAuthorizedPeerCallsCapabilit
 	require.Nil(t, capabilities.Error)
 	assert.NotEmpty(t, capabilities.Result, "the existing runtime method must reach the desktop peer registry")
 
-	// 技能目录:一档执行目标的 backend 认领了本机指纹时(R13),浏览器连到的是这台
-	// **桌面**而不是 agentred —— 两种执行端必须答同一个方法、同一个形状,不然浏览器
+	// 技能目录:派发选中这台桌面端时,浏览器连到的是**桌面**而不是 agentred —— 两种执行端必须答同一个方法、同一个形状,不然浏览器
 	// 得先猜对面是哪一种。未鉴权照样先被挡下。
 	catalog := relayRequest(t, ws, "desktop-peer", relayTestFrame{
 		ID: json.RawMessage(`61`), Method: wire.MethodSkillsCatalog,
@@ -234,7 +232,7 @@ func TestInbound_GivenRelayReconnectAndShutdown_WhenAuthorizedPeerCallsCapabilit
 	require.Equal(t, convID(1), list.Sessions[0].ConversationId)
 	require.Equal(t, "sha256:desktop", list.Sessions[0].PeerFingerprint)
 	require.Equal(t, "Ship the release", list.Sessions[0].Title)
-	require.Equal(t, string(agent_backend_entity.TypeClaudeCode), list.Sessions[0].BackendType)
+	require.Equal(t, string(engine_profile_entity.TypeClaudeCode), list.Sessions[0].BackendType)
 
 	explicitEmptyParams := relayRequest(t, ws, "desktop-peer", relayTestFrame{
 		ID: json.RawMessage(`41`), Method: wire.MethodSessionList,
@@ -253,7 +251,7 @@ func TestInbound_GivenRelayReconnectAndShutdown_WhenAuthorizedPeerCallsCapabilit
 	var attachment agentrewire.SessionAttachResponse
 	require.NoError(t, protojson.Unmarshal(attached.Result, &attachment))
 	assert.Equal(t, convID(1), attachment.ConversationId)
-	assert.Equal(t, string(agent_backend_entity.TypeClaudeCode), attachment.BackendType)
+	assert.Equal(t, string(engine_profile_entity.TypeClaudeCode), attachment.BackendType)
 	assert.Equal(t, wire.SessionLifecycleRunning, attachment.LifecycleState)
 
 	pulled := relayRequest(t, ws, "desktop-peer", relayTestFrame{
@@ -512,7 +510,7 @@ func registerInboundPeerChat(t *testing.T) {
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	agents := mock_agent_repo.NewMockAgentRepo(ctrl)
-	backends := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
+	engines := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
 	sessions := mock_chat_repo.NewMockSessionRepo(ctrl)
 	messages := mock_transcript_repo.NewMockMessageRepo(ctrl)
 	device := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
@@ -537,7 +535,7 @@ func registerInboundPeerChat(t *testing.T) {
 		}).AnyTimes()
 	prevChat := chat_svc.Chat()
 	prevAgents := agent_repo.Agent()
-	prevBackends := agent_backend_repo.AgentBackend()
+	prevEngines := engine_profile_repo.EngineProfile()
 	prevSessions := chat_repo.Session()
 	prevMessages := transcript_repo.Message()
 	prevDevice := remote_device_svc.Default()
@@ -546,7 +544,7 @@ func registerInboundPeerChat(t *testing.T) {
 	transcript_repo.RegisterFrameSeq(frameSeqs)
 	agent_repo.RegisterAgent(agents)
 	project_repo.RegisterProject(projects)
-	agent_backend_repo.RegisterAgentBackend(backends)
+	engine_profile_repo.RegisterEngineProfile(engines)
 	chat_repo.RegisterSession(sessions)
 	transcript_repo.RegisterMessage(messages)
 	remote_device_svc.SetDefault(device)
@@ -554,7 +552,7 @@ func registerInboundPeerChat(t *testing.T) {
 	t.Cleanup(func() {
 		chat_svc.RegisterChat(prevChat)
 		agent_repo.RegisterAgent(prevAgents)
-		agent_backend_repo.RegisterAgentBackend(prevBackends)
+		engine_profile_repo.RegisterEngineProfile(prevEngines)
 		chat_repo.RegisterSession(prevSessions)
 		transcript_repo.RegisterMessage(prevMessages)
 		remote_device_svc.SetDefault(prevDevice)
@@ -564,7 +562,7 @@ func registerInboundPeerChat(t *testing.T) {
 	})
 
 	agent := &agent_entity.Agent{
-		ID: 7, Name: "Release captain", AgentBackendID: 11, Status: consts.ACTIVE,
+		ID: 7, Name: "Release captain", EngineProfileID: 11, Status: consts.ACTIVE,
 		SyncMeta: syncmeta_entity.SyncMeta{SyncID: "01HXAGENTIDENTITY0000000000"},
 	}
 	device.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:desktop"), nil).AnyTimes()
@@ -580,11 +578,11 @@ func registerInboundPeerChat(t *testing.T) {
 	}, nil).AnyTimes()
 	messages.EXPECT().List(gomock.Any(), int64(1)).Return(nil, nil)
 	agents.EXPECT().Find(gomock.Any(), int64(7)).Return(agent, nil).AnyTimes()
-	backends.EXPECT().Find(gomock.Any(), int64(11)).Return(&agent_backend_entity.AgentBackend{
-		ID: 11, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+	engines.EXPECT().Find(gomock.Any(), int64(11)).Return(&engine_profile_entity.EngineProfile{
+		ID: 11, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 	}, nil).AnyTimes()
 
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, &waiterRuntime{
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &waiterRuntime{
 		sessionID: 1,
 		snapshot: agentruntime.WaiterSnapshot{
 			ToolPermissions: []agentruntime.PendingToolPermission{{
@@ -642,7 +640,6 @@ func relayRequest(t *testing.T, conn *websocket.Conn, channelID string, request 
 	// stamped afterwards — the same thing client.AuthAccount does in production.
 	if authRequest, ok := requestMessage.(*agentrewire.AuthAccountRequest); ok {
 		authRequest.ProtocolVersion = wireversion.Protocol
-		authRequest.MinSupportedProtocolVersion = wireversion.MinSupported
 	}
 	encodedRequest, err := proto.Marshal(requestMessage)
 	require.NoError(t, err)
@@ -738,11 +735,12 @@ func mustJSON(t *testing.T, value any) []byte {
 
 // convID 是**这台桌面端**为它本机第 n 条会话交出去的对话身份。
 //
-// 与生产的派生同输入同算法(本机设备指纹 + 本地会话 id):对端拿着它回来寻址时,
-// 桌面端要靠同一条派生把它翻回本地主键 —— 用一个随手编的 uuid,这些用例就只在
-// 测试自己的世界里成立。
+// 生产上这个值就存在 chat_sessions.conversation_id 那一列(建档时铸的 uuidv7);用例
+// 没有那张表,所以按会话号造一个同样形态的合法值,后 12 位随会话号递增(按 id 排序即
+// 按会话号排序,期望值照会话号写就成立)。对端拿着它回来寻址时,桌面端要靠被注入的
+// 那条翻译把它翻回本地主键。
 func convID(n int64) string {
-	return conversationid.Derive(conversationid.Namespace, "sha256:desktop", strconv.FormatInt(n, 10))
+	return fmt.Sprintf("018f4c1a-0000-7000-8000-%012x", n)
 }
 
 // TestInbound_GivenTheServerOpensTheReservedSignalChannel_WhenAFrameArrivesOnIt_ThenTheDesktopNeverAnswersOnThatChannel

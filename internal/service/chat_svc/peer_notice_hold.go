@@ -53,6 +53,14 @@ func (s *chatSvc) peerTurnOpened(sessionID int64, stream string) bool {
 	return true
 }
 
+// anyTurnOpen 报告这条会话此刻有没有在跑的轮,包括不占轮次锁的自主续轮。
+func (s *chatSvc) anyTurnOpen(sessionID int64) bool {
+	hold := s.peerNoticeHoldFor(sessionID)
+	hold.mu.Lock()
+	defer hold.mu.Unlock()
+	return len(hold.open) > 0
+}
+
 // peerTurnSettled 在 stream 那一轮的收口帧发出之后调用。会话上再没有在跑的轮时放行
 // 扣下的 notice,按落库先后取号。放行时持着锁:紧接着开起来的下一轮(自动接续)要先
 // 等这几条取完号,它的用户那一行才不会抢到 notice 前面。

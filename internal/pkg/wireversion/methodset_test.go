@@ -17,7 +17,7 @@ import (
 //
 // 它按名字排序后再摘要,因此**只**对方法集本身敏感:重排 .proto 里的书写顺序不动它,
 // 增删一个方法、改一个方法的编号则必然改变它。
-const methodSetDigest = "dc5cdeb760382cfabc8b6c5d11a699ac59de6714a8eba9e199a4faa2dbf21126"
+const methodSetDigest = "7d5f96cc5e61ceda7449b91d29975fcc5104e25f261b90b2708973f3b91920bb"
 
 // Given 握手把「对端与本方的 Protocol 逐字相等」当成兼容判据(wireversion.Match),
 // When 有人给 RpcMethod 加/删一个方法却没有同时改协议版本号,
@@ -29,8 +29,7 @@ const methodSetDigest = "dc5cdeb760382cfabc8b6c5d11a699ac59de6714a8eba9e199a4faa
 //
 // 改了方法集怎么办:把下面报出来的新指纹填进 methodSetDigest,把 schema 上的
 // (agentre.wire.protocol_version) 往上抬(它就是 wireversion.Protocol),重新生成,
-// 并把 wireversion.MinSupported(本 build 出示在握手字段里的那个号)与
-// frontend/packages/agentre-wire 的 package.json 一并抬到同一个新号。
+// 并把 frontend/packages/agentre-wire 的 package.json 一并抬到同一个新号。
 func TestMethodSet_GivenTheStrictVersionHandshake_WhenTheMethodSetChanges_ThenTheProtocolVersionMustBeBumpedToo(t *testing.T) {
 	t.Parallel()
 

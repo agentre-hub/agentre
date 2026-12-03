@@ -1,8 +1,7 @@
 // Package syncmeta_entity 提供账号级表共用的同步元数据（R1、docs/specs/2026-08-07-workspace-sync.md
-// 366 行）。七张账号级表——projects、departments、agents、agent_backends、
-// project_agents、project_locations，加 task 1 新建的执行目标表
-// agent_exec_targets——各自匿名内嵌 SyncMeta，GORM 按约定把它的字段提升进宿主表的
-// schema，六列在这七张表里同名同型。
+// 366 行）。账号级表（projects、departments、agents、engine_profiles、device_prefs、
+// device_cli_paths、project_agents、project_locations、看板与记忆各表）各自匿名内嵌
+// SyncMeta，GORM 按约定把它的字段提升进宿主表的 schema，六列在这些表里同名同型。
 //
 // llm_providers also embeds SyncMeta, using provider_key as its stable sync ID;
 // its models travel inside the provider payload rather than becoming a second kind.
@@ -22,17 +21,17 @@ import (
 type SyncMeta struct {
 	// SyncID 账号内全局唯一、终身不变的同步标识（决策 3，ULID；R1）。同一个对象在
 	// 任一端被创建后，跨机的一切引用都以它表达，本地自增主键的差异对用户不可见。
-	// 未登录时创建的行也照常生成（R12a）；本迁移执行时已存在的历史行留空——本仓
-	// DDL 一律 not null default ''，因此宿主表的唯一索引必须是 WHERE sync_id != ''
-	// 的部分索引，否则多行空标识会互撞。
+	// 未登录时创建的行也照常生成（R12a）。本仓 DDL 一律 not null default ''，所以
+	// 宿主表的唯一索引必须是 WHERE sync_id != '' 的部分索引：没有这一步，多行空
+	// 标识会互撞。
 	SyncID string `gorm:"column:sync_id;type:text;not null;default:''"`
 	// SyncAccountID 这一行所属账号。存的是**本机**为 (server 地址, 远端用户主键)
 	// 分配的账号键（sync_accounts.id，见 sync_account_entity），不是 server 那边的
 	// user_id —— 后者是各自库里的自增主键，两套自建部署的第一个用户都是 1，直接拿
 	// 它当归属，换一套 server 就会把上一个账号的行认成本账号的。
 	//
-	// 0 = 尚未认领：未登录期间创建的行（R12）与迁移前已存在的历史行都落在这里，
-	// 直到 R12a 的首次登录把它们收进当前账号。
+	// 0 = 尚未认领：未登录期间创建的行（R12）落在这里，直到 R12a 的首次登录把它们
+	// 收进当前账号。
 	SyncAccountID int64 `gorm:"column:sync_account_id;type:bigint;not null;default:0"`
 	// SyncVersion server 分配的账号级单调序列值（决策 27），本地只存不改；出站
 	// 队列另存每条改动的基版本（R4a），不复用这一列。

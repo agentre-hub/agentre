@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/cago-frame/cago/pkg/gogo"
 	"go.uber.org/mock/gomock"
@@ -68,7 +69,7 @@ func accountDirectOpenArgs(credential string) watcher.OpenArgs {
 // 同时发起;直连赢了就把地址记成设备面板上的最近地址。
 func TestWatcherDialAdapter_GivenAccountDirectRow_ThenRacesAuthDirectAgainstTheRelayAndRecordsTheWinningAddress(t *testing.T) {
 	dial := &recordingDial{directAddress: "wss://192.168.1.9:7456/rpc"}
-	relay := &recordingRelay{returnErr: errors.New("server unreachable")}
+	relay := &recordingRelay{returnErr: errors.New("server unreachable"), opened: make(chan struct{})}
 	recorder := &spyDirectSuccess{}
 	a := &dialAdapter{inner: dial, relay: relay, recorder: recorder}
 
@@ -89,7 +90,10 @@ func TestWatcherDialAdapter_GivenAccountDirectRow_ThenRacesAuthDirectAgainstTheR
 	if !dial.directCalled || !reflect.DeepEqual(dial.directArgs, want) {
 		t.Fatalf("OpenDirect args = %+v, want %+v", dial.directArgs, want)
 	}
-	if !relay.called {
+	// 直连瞬间成功时 Open 不等中转拨号跑完就返回,所以等中转替身的信号,不直接读 called。
+	select {
+	case <-relay.opened:
+	case <-time.After(5 * time.Second):
 		t.Fatal("the relay must be raced alongside the direct path")
 	}
 	if recorder.calls != 1 || recorder.deviceID != 7 || recorder.address != "wss://192.168.1.9:7456/rpc" {
@@ -154,11 +158,16 @@ type recordingRelay struct {
 	daemonFP  devicefp.Carrier
 	peerFP    devicefp.Initiator
 	returnErr error
+	// opened 可空:中转拨号被调用后关闭,供在另一个 goroutine 里断言的用例等待。
+	opened chan struct{}
 }
 
 func (r *recordingRelay) Open(_ context.Context, daemonFingerprint devicefp.Carrier, peerFingerprint devicefp.Initiator) (client.ProtobufConnection, error) {
 	r.called = true
 	r.daemonFP, r.peerFP = daemonFingerprint, peerFingerprint
+	if r.opened != nil {
+		close(r.opened)
+	}
 	if r.returnErr != nil {
 		return nil, r.returnErr
 	}
@@ -351,5 +360,28 @@ func TestRemoteDeviceWatcherBoot_ThenReplaysEverythingOnce(t *testing.T) {
 
 	if w.startAll != 1 || spy.all != 1 {
 		t.Fatalf("startAll=%d allReplays=%d, want 1 and 1", w.startAll, spy.all)
+	}
+}
+
+type spyFactsOnline struct{ devices []int64 }
+
+func (s *spyFactsOnline) DeviceOnline(_ context.Context, id int64) { s.devices = append(s.devices, id) }
+
+func TestFactsOnDeviceOnline_GivenWatcherHeartbeats_ThenReadsFactsOnlyOnTheOfflineToOnlineEdge(t *testing.T) {
+	spy := &spyFactsOnline{}
+	var got []watcher.StateEvent
+	emit := factsOnDeviceOnline(watcher.EmitterFunc(func(p watcher.StateEvent) { got = append(got, p) }), spy, func(f func()) { f() })
+
+	emit.Emit(watcher.StateEvent{ID: 7, Online: true})  // 上线:读一次
+	emit.Emit(watcher.StateEvent{ID: 7, Online: true})  // 心跳:不读
+	emit.Emit(watcher.StateEvent{ID: 7, Online: false}) // 掉线
+	emit.Emit(watcher.StateEvent{ID: 7, Online: true})  // 再上线:再读一次
+	emit.Emit(watcher.StateEvent{ID: 8, Online: false})
+
+	if !reflect.DeepEqual(spy.devices, []int64{7, 7}) {
+		t.Fatalf("facts reads = %v, want [7 7]", spy.devices)
+	}
+	if len(got) != 5 {
+		t.Fatalf("the original emitter must see every event, got %d", len(got))
 	}
 }

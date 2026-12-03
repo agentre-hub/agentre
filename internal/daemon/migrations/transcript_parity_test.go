@@ -20,7 +20,7 @@ import (
 // 它们由**同一份** internal/model/entity/transcript_entity 与
 // internal/repository/transcript_repo 代码读写,但落在两个进程的两个 SQLite 库上:
 // 桌面端由顶层 migrations/ 建,agentred 由 internal/daemon/migrations/ 手抄一份建
-// (migration202609060201 的注释写着「逐字取自桌面端」)。手抄没有编译器把关 ——
+// (202612010101 的注释写着「逐字取自桌面端」)。手抄没有编译器把关 ——
 // 漂一格,桌面端全绿,只在 agentred 上运行时炸。这条守卫就是那个把关人。
 var transcriptTables = []string{"chat_messages", "chat_message_blocks", "chat_frame_seqs"}
 

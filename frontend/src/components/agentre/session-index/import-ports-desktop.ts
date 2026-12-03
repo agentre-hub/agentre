@@ -55,6 +55,8 @@ export function useSessionImportPorts(
         name: m.name,
         online: m.online,
         local: m.deviceId === 0,
+        kind: m.kind,
+        fingerprint: m.fingerprint,
       })),
     [machines],
   );

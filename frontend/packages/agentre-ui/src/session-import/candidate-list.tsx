@@ -17,7 +17,7 @@ import * as React from "react";
 
 import { useUiTranslation } from "../i18n";
 import { cn } from "../lib/utils";
-import { AgentBackendLogo } from "../engine/ai-brand-logo";
+import { BackendLogo } from "../engine/ai-brand-logo";
 import { Button } from "../ui/button";
 
 import { buildCandidateGroups } from "./candidate-groups";
@@ -39,7 +39,7 @@ function useBucketLabel(): (bucket: CandidateBucket) => string {
 }
 
 /**
- * 后端短名。用既有的 `agentBackends.backendType.*` 那份文案，不另起一套 ——
+ * 后端短名。用既有的 `engineProfiles.backendType.*` 那份文案，不另起一套 ——
  * 同一个后端在引擎设置里叫「Claude Code」、在这里叫别的，是同一件东西两个名字。
  *
  * 逐条写字面量 key 而不是拼模板：拼出来的 key 静态守卫查不了，漏一条要等界面上
@@ -49,11 +49,11 @@ export function useBackendLabel(): (backend: string) => string {
   const { t } = useUiTranslation();
   return (backend) => {
     if (backend === "claudecode")
-      return t("agentBackends.backendType.claudecode.shortLabel");
+      return t("engineProfiles.backendType.claudecode.shortLabel");
     if (backend === "codex")
-      return t("agentBackends.backendType.codex.shortLabel");
+      return t("engineProfiles.backendType.codex.shortLabel");
     if (backend === "piagent")
-      return t("agentBackends.backendType.piagent.shortLabel");
+      return t("engineProfiles.backendType.piagent.shortLabel");
     return backend;
   };
 }
@@ -175,7 +175,7 @@ export function CandidateList({
                   candidate.imported && "opacity-70",
                 )}
               >
-                <AgentBackendLogo
+                <BackendLogo
                   backendType={candidate.backend}
                   className="mt-0.5 size-5 rounded-sm"
                 />

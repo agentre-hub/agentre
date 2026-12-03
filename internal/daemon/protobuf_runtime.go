@@ -9,7 +9,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/connection"
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/portforward"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/pty/local"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
@@ -63,21 +63,6 @@ func (d *Daemon) claimProtobuf(ctx context.Context, conversationID string, peer 
 
 func (d *Daemon) registerProtobufRuntimeMethods(reg *protorpc.Registry, conn *protorpc.Conn, rh *handlers.RuntimeHandlers) {
 	guard := func(ctx context.Context) error { return requireProtobufAuth(ctx) }
-	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_DRAIN_PENDING), func() *agentrewire.RuntimeDrainPendingRequest { return &agentrewire.RuntimeDrainPendingRequest{} }, func(ctx context.Context, req *agentrewire.RuntimeDrainPendingRequest) (*agentrewire.RuntimeDrainPendingResponse, error) {
-		if err := guard(ctx); err != nil {
-			return nil, err
-		}
-		ticket, err := d.claimProtobuf(ctx, req.ConversationId, devicefp.Initiator(req.PeerFingerprint))
-		if err != nil {
-			return nil, protobufRuntimeError(err)
-		}
-		response, err := rh.DrainPending(ctx, req)
-		if err != nil {
-			d.conns.undoClaim(ticket)
-			return nil, protobufRuntimeError(err)
-		}
-		return response, nil
-	})
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_ABORT), func() *agentrewire.RuntimeAbortRequest { return &agentrewire.RuntimeAbortRequest{} }, func(ctx context.Context, req *agentrewire.RuntimeAbortRequest) (*agentrewire.RuntimeAbortResponse, error) {
 		if err := guard(ctx); err != nil {
 			return nil, err
@@ -251,7 +236,7 @@ func (d *Daemon) connSessionPorts(conn *protorpc.Conn, rh *handlers.RuntimeHandl
 			// RuntimeHandlers 不认下它 —— 认下了,之后省略发起方的 steer / abort / 提交
 			// 就会解析成这条会话,绕过 auth.RequireOwnSession。
 			if auth.MayActOnSession(ctx, string(peer)) {
-				rh.AdoptForPeer(peer, response.GetConversationId(), agent_backend_entity.BackendType(response.GetBackendType()))
+				rh.AdoptForPeer(peer, response.GetConversationId(), engine_profile_entity.BackendType(response.GetBackendType()))
 			}
 			d.conns.claimFor(conn, peer, response.GetConversationId())
 			return response, nil

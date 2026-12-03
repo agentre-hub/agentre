@@ -25,7 +25,6 @@ function mkAgent(over: Partial<AgentSlim> = {}): AgentSlim {
     backendType: "claudecode",
     chattable: true,
     pinned: false,
-    chattableHint: "",
     activeCount: 0,
     recentCount: 0,
     totalSessions: 0,
@@ -70,7 +69,6 @@ describe("flattenAgents (NewChatSource · 自由会话)", () => {
         id: 2,
         name: "No",
         chattable: false,
-        chattableHint: "未绑后端",
       }),
     ];
     const items = flattenAgents(agents);
@@ -245,7 +243,6 @@ describe("newChatSource.renderItem — shows 'New chat with <name>' label", () =
         name: "CEO",
         chattable: false,
         blockReason: "no-backend",
-        chattableHint: "请在组织页绑定后端",
       }),
     });
     const { container } = render(
@@ -254,7 +251,7 @@ describe("newChatSource.renderItem — shows 'New chat with <name>' label", () =
     expect(container.textContent).toContain("Start a new chat with");
     expect(container.textContent).toContain("CEO");
     // 原因行复用 task 2 的文案（no-backend.short）
-    expect(container.textContent).toContain("No agent backend configured");
+    expect(container.textContent).toContain("No engine profile yet");
     // 「未配置」徽标
     expect(container.textContent).toContain("Not configured");
     // 不可对话行不应再用 "New chat with" 前缀

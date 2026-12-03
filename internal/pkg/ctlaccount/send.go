@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -37,18 +36,19 @@ type Image struct {
 
 // SendInput 是一次 send：Session 为空则按 Agent / AgentID / Project 新开一条会话。
 type SendInput struct {
-	Text     string
-	Images   []Image
-	Session  string
-	Steer    bool
-	Wait     bool
-	Timeout  time.Duration
-	Agent    string
-	AgentID  int64
-	Project  string
-	Title    string
-	Device   string
-	Backend  string
+	Text    string
+	Images  []Image
+	Session string
+	Steer   bool
+	Wait    bool
+	Timeout time.Duration
+	Agent   string
+	AgentID int64
+	Project string
+	Title   string
+	Device  string
+	// Engine 是本会话换用的引擎配置（名字或 id，仅新会话）；空 = 成员生效的那份。
+	Engine   string
 	Isolated bool
 
 	Model, CLIModel, Effort, PermissionMode string
@@ -71,8 +71,6 @@ type session struct {
 	conn    *relaypeer.Conn
 	summary *agentrewire.SessionSummary
 	device  string
-	// deviceFP 是承载它的设备指纹（不知道时为空）。
-	deviceFP string
 }
 
 func (h *session) origin() string { return h.summary.GetPeerFingerprint() }
@@ -141,37 +139,53 @@ func missingSyncID(kind string) error {
 	return fmt.Errorf("the account server did not report the %s's sync id; it needs to be upgraded", kind)
 }
 
-// dispatchPlan 是 GET /v1/workspace/dispatch-target 的应答（与控制台 lib/dispatch.ts 同形）。
+// dispatchPlan 是 GET /v1/workspace/dispatch-target 的应答。
+//
+// 契约（server 任务实现，这里是 agrctl 假定的形状）：请求带 agent_sync_id，可选
+// project_sync_id、device（手动指定的设备指纹）、engine_sync_id（本会话换用的引擎配置）；
+// 应答是共享派发函数（pkg/syncwire/dispatch）对每台参与设备的结果：Devices 按派发顺序，
+// Found 为 true 时 Chosen 是选中的那台（含它的 cwd 与用的引擎配置）。
 type dispatchPlan struct {
-	Tiers  []dispatchTier  `json:"tiers"`
-	Chosen *dispatchChoice `json:"chosen"`
+	Found   bool            `json:"found"`
+	Engine  dispatchEngine  `json:"engine"`
+	Devices []dispatchDev   `json:"devices"`
+	Chosen  *dispatchChoice `json:"chosen"`
 }
 
-type dispatchTier struct {
-	BackendSyncID string `json:"backend_sync_id"`
-	DeviceID      int64  `json:"device_id"`
-	DeviceName    string `json:"device_name"`
-	BackendType   string `json:"backend_type"`
-	Kind          string `json:"kind"`
-	Availability  string `json:"availability"`
+type dispatchEngine struct {
+	SyncID  string `json:"sync_id"`
+	Name    string `json:"name"`
+	Runtime string `json:"runtime"`
+}
+
+type dispatchDev struct {
+	DeviceID          int64  `json:"device_id"`
+	DeviceFingerprint string `json:"device_fingerprint"`
+	DeviceName        string `json:"device_name"`
+	Kind              string `json:"kind"`
+	Eligible          bool   `json:"eligible"`
+	Reason            Reason `json:"reason"`
 }
 
 type dispatchChoice struct {
 	DeviceFingerprint string `json:"device_fingerprint"`
 	DeviceName        string `json:"device_name"`
-	BackendSyncID     string `json:"backend_sync_id"`
-	BackendType       string `json:"backend_type"`
 	Kind              string `json:"kind"`
 	Cwd               string `json:"cwd"`
+	EngineSyncID      string `json:"engine_sync_id"`
+	Runtime           string `json:"runtime"`
 }
 
-func (a *Client) plan(ctx context.Context, agentSync, projectSync, targetBackend string) (*dispatchPlan, error) {
+func (a *Client) plan(ctx context.Context, agentSync, projectSync, device, engineSync string) (*dispatchPlan, error) {
 	q := url.Values{"agent_sync_id": {agentSync}}
 	if projectSync != "" {
 		q.Set("project_sync_id", projectSync)
 	}
-	if targetBackend != "" {
-		q.Set("target_backend_sync_id", targetBackend)
+	if device != "" {
+		q.Set("device", device)
+	}
+	if engineSync != "" {
+		q.Set("engine_sync_id", engineSync)
 	}
 	raw, err := a.srv.GetRaw(ctx, "/v1/workspace/dispatch-target?"+q.Encode())
 	if err != nil {
@@ -230,98 +244,77 @@ func ListDevices(ctx context.Context, srv Server) ([]Device, error) {
 	return out.Devices, nil
 }
 
-// availabilityReason 把派发计划逐档的原因说成人话（与控制台同一组分类）。
-func availabilityReason(availability string) string {
-	switch availability {
-	case "offline":
-		return "the device is offline"
-	case "unpaired":
-		return "the device is not paired with this account"
-	case "no_device":
-		return "no device is set for this backend"
-	case "project_path_missing":
-		return "the project has no path on that device"
-	default:
-		return availability
+// resolveEngine 把 --engine（名字或 id）解析成引擎配置的同步标识；空 = 成员生效的那份。
+func (a *Client) resolveEngine(ref string) (string, error) {
+	if ref == "" {
+		return "", nil
 	}
-}
-
-// pickTarget 按 --device / --backend 在 agent 的执行后端里挑一档，交回它的同步标识（空 =
-// 由 server 按 agent 的顺序挑第一个可用的）。点名的不在这个 agent 的执行后端里是用法错误。
-func (a *Client) pickTarget(ctx context.Context, agent *agentrewire.CtlAgent, projectSync string, in SendInput) (string, error) {
-	switch {
-	case in.Backend != "":
-		var options []string
-		var chosen *agentrewire.CtlBackend
-		for _, id := range agent.GetBackendIds() {
-			b := a.cat.ByID(agentrewire.CtlKind_CTL_KIND_BACKEND, id).GetBackend()
-			if b == nil {
-				continue
-			}
-			options = append(options, b.GetName())
-			if chosen == nil && (b.GetName() == in.Backend || strconv.FormatInt(b.GetId(), 10) == in.Backend) {
-				chosen = b
-			}
-		}
-		if chosen == nil {
-			return "", Usagef("--backend %q is not one of agent %s's backends (one of: %s)", in.Backend, agent.GetName(), strings.Join(options, ", "))
-		}
-		if chosen.GetSyncId() == "" {
-			return "", missingSyncID("backend")
-		}
-		return chosen.GetSyncId(), nil
-	case in.Device != "":
-		p, err := a.plan(ctx, agent.GetSyncId(), projectSync, "")
-		if err != nil {
+	it, err := a.cat.Locate(agentrewire.CtlKind_CTL_KIND_ENGINE, ref)
+	if err != nil {
+		var ae *AmbiguousError
+		if errors.As(err, &ae) {
 			return "", err
 		}
-		devices, err := a.devices(ctx)
-		if err != nil {
-			return "", err
-		}
-		var options []string
-		for _, t := range p.Tiers {
-			if t.DeviceName != "" && !slices.Contains(options, t.DeviceName) {
-				options = append(options, t.DeviceName)
-			}
-			if t.DeviceID != 0 && deviceMatches(devices, t, in.Device) {
-				return t.BackendSyncID, nil
-			}
-		}
-		return "", Usagef("--device %q is not one of agent %s's devices (one of: %s)", in.Device, agent.GetName(), strings.Join(options, ", "))
+		return "", Usagef("--engine %q is not an engine of this account (one of: %s)", ref, strings.Join(a.engineChoices(), ", "))
 	}
-	return "", nil
+	if it.GetEngine().GetSyncId() == "" {
+		return "", missingSyncID("engine")
+	}
+	return it.GetEngine().GetSyncId(), nil
 }
 
-// deviceMatches：--device 是这一档设备的名字、账号里的备注名或指纹。
-func deviceMatches(devices []accountDevice, t dispatchTier, ref string) bool {
-	if t.DeviceName == ref {
-		return true
+func (a *Client) engineChoices() []string {
+	items, err := a.cat.List(agentrewire.CtlKind_CTL_KIND_ENGINE)
+	if err != nil {
+		return nil
 	}
-	for _, d := range devices {
-		if d.ID == t.DeviceID && (d.Fingerprint == ref || d.Name == ref || d.DisplayName == ref) {
-			return true
-		}
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		out = append(out, it.GetEngine().GetName())
 	}
-	return false
+	return out
 }
 
-func unavailable(agent string, p *dispatchPlan, target string) error {
-	var reasons []string
-	for _, t := range p.Tiers {
-		if target != "" && t.BackendSyncID != target {
-			continue
-		}
-		where := t.DeviceName
-		if where == "" {
-			where = "(no device)"
-		}
-		reasons = append(reasons, where+": "+availabilityReason(t.Availability))
+// pickDevice 把 --device（设备名、账号里的备注名或指纹）对到派发计划里的一台设备：不是参与
+// 派发的设备是用法错误（列出可选的）；是但派发规则不通过，报它的原因（退出码 1）。名字对上
+// 多台时也是用法错误（列出每台的完整指纹），不取第一台。交回它的指纹，之后带着它再问一次
+// 计划拿 cwd。
+func (a *Client) pickDevice(ctx context.Context, agent string, p *dispatchPlan, ref string) (string, error) {
+	devices, err := a.devices(ctx)
+	if err != nil {
+		return "", err
 	}
-	if len(reasons) == 0 {
-		return fmt.Errorf("agent %s has no backend to run on", agent)
+	var options []string
+	candidates := make([]DeviceRef, len(p.Devices))
+	for i, d := range p.Devices {
+		if d.DeviceName != "" && !slices.Contains(options, d.DeviceName) {
+			options = append(options, d.DeviceName)
+		}
+		candidates[i] = DeviceRef{Fingerprint: d.DeviceFingerprint, Label: d.DeviceName, Names: []string{d.DeviceName}}
+		if j := slices.IndexFunc(devices, func(ad accountDevice) bool { return ad.ID == d.DeviceID }); j >= 0 {
+			candidates[i].Names = append(candidates[i].Names, devices[j].Name, devices[j].DisplayName)
+		}
 	}
-	return fmt.Errorf("agent %s cannot run anywhere right now — %s", agent, strings.Join(reasons, "; "))
+	i, err := ResolveDevice(candidates, ref)
+	if err != nil {
+		return "", err
+	}
+	if i < 0 {
+		return "", Usagef("%s", UnknownDeviceMessage(ref, agent, options))
+	}
+	if d := p.Devices[i]; !d.Eligible {
+		return "", errors.New(RequestedDeviceMessage(agent, DeviceVerdict{Name: d.DeviceName, Reason: d.Reason}))
+	}
+	return p.Devices[i].DeviceFingerprint, nil
+}
+
+// unavailable：没有任何设备通过派发规则时，逐台说出原因。
+func unavailable(agent string, p *dispatchPlan) error {
+	verdicts := make([]DeviceVerdict, 0, len(p.Devices))
+	for _, d := range p.Devices {
+		verdicts = append(verdicts, DeviceVerdict{Name: d.DeviceName, Reason: d.Reason})
+	}
+	return errors.New(NowhereToRunMessage(agent, verdicts))
 }
 
 func (a *Client) startSession(ctx context.Context, in SendInput) (Reply, error) {
@@ -353,17 +346,26 @@ func (a *Client) startSession(ctx context.Context, in SendInput) (Reply, error) 
 	if err != nil {
 		return Reply{}, err
 	}
-	target, err := a.pickTarget(ctx, agent, projectSync, in)
+	engineSync, err := a.resolveEngine(in.Engine)
 	if err != nil {
 		return Reply{}, err
 	}
-	p, err := a.plan(ctx, agent.GetSyncId(), projectSync, target)
+	p, err := a.plan(ctx, agent.GetSyncId(), projectSync, "", engineSync)
 	if err != nil {
 		return Reply{}, err
+	}
+	if in.Device != "" {
+		device, err := a.pickDevice(ctx, agent.GetName(), p, in.Device)
+		if err != nil {
+			return Reply{}, err
+		}
+		if p, err = a.plan(ctx, agent.GetSyncId(), projectSync, device, engineSync); err != nil {
+			return Reply{}, err
+		}
 	}
 	choice := p.Chosen
 	if choice == nil {
-		return Reply{}, unavailable(agent.GetName(), p, target)
+		return Reply{}, unavailable(agent.GetName(), p)
 	}
 	conn, err := a.peer.Open(ctx, relaypeer.MachineTarget(choice.DeviceFingerprint))
 	if err != nil {
@@ -377,16 +379,14 @@ func (a *Client) startSession(ctx context.Context, in SendInput) (Reply, error) 
 	if title == "" {
 		title = deriveTitle(in.Text)
 	}
-	backend := &agentrewire.AgentBackend{Type: choice.BackendType}
-	if choice.Kind == "agentred" {
-		backend.SyncId = choice.BackendSyncID
-	}
+	// 引擎配置只带运行时类型的空壳;这一轮跑哪份由 EngineProfileSyncId 指明,执行端据它从
+	// 自己的账号快照补全供应商 / 模型 / 力度。
 	req := &agentrewire.RuntimeRunRequest{
 		ConversationId: id, Title: title, AgentSyncId: agent.GetSyncId(), ProjectSyncId: projectSync,
-		Cwd: choice.Cwd, Backend: backend,
+		Cwd: choice.Cwd, EngineProfile: &agentrewire.EngineProfile{Type: choice.Runtime}, EngineProfileSyncId: choice.EngineSyncID,
 	}
 	a.fillTurn(req, conn, in, model)
-	if choice.Kind == "agentred" && choice.BackendType == "piagent" {
+	if choice.Kind == "agentred" && choice.Runtime == "piagent" {
 		err = a.runPiGeneration(ctx, conn, req)
 	} else {
 		_, err = wirecall.RuntimeRun(ctx, conn, req)
@@ -522,7 +522,7 @@ func (a *Client) continueSession(ctx context.Context, in SendInput) (Reply, erro
 	// 请求上的值执行，不带就退回 agent 绑定，此前钉住的覆盖就在之后的轮次里丢了。
 	req := &agentrewire.RuntimeRunRequest{
 		ConversationId: s.GetConversationId(), PeerFingerprint: s.GetPeerFingerprint(), Cwd: s.GetCwd(), Title: s.GetTitle(),
-		AgentSyncId: s.GetAgentSyncId(), ProjectSyncId: s.GetProjectSyncId(), Backend: &agentrewire.AgentBackend{Type: s.GetBackendType()},
+		AgentSyncId: s.GetAgentSyncId(), ProjectSyncId: s.GetProjectSyncId(), EngineProfile: &agentrewire.EngineProfile{Type: s.GetBackendType()},
 		LlmProviderKey: s.GetProviderKey(), LlmModelKey: s.GetModelKey(),
 		CliModelMode: s.GetCliModelMode(), CliModel: s.GetCliModel(), ReasoningEffort: s.GetReasoningEffort(),
 	}
@@ -612,7 +612,7 @@ func (a *Client) openSession(ctx context.Context, id string) (*session, error) {
 			continue
 		}
 		if sum, err := summaryOf(ctx, conn, id); err == nil && sum != nil {
-			return &session{conn: conn, summary: sum, device: d.label(), deviceFP: d.Fingerprint}, nil
+			return &session{conn: conn, summary: sum, device: d.label()}, nil
 		}
 		_ = conn.Close()
 	}
@@ -884,7 +884,8 @@ type StopReply struct {
 
 // Stop 停止正在运行的一轮并丢弃还没送达的插话。先撤回插话、再中止：反过来的话，这一轮
 // 收尾时 agentred 会把残留插话当下一轮补发出去。撤回走 CancelSteer（空编号 = 整条队列）
-// 而不是 DrainPending：后者是给补发用的，一次只交出一批。
+// 而不是 DrainPending：后者是给补发用的，一次只交出一批。撤不回来（运行时不能排队等）不挡
+// 停止，按 0 条算，与桌面的 stop 一致：停不停得下只由中止说了算。
 func (a *Client) Stop(ctx context.Context, id string) (StopReply, error) {
 	h, err := a.openSession(ctx, id)
 	if err != nil {
@@ -896,17 +897,17 @@ func (a *Client) Stop(ctx context.Context, id string) (StopReply, error) {
 	if err := h.attach(ctx); err != nil {
 		return StopReply{}, a.ReachErr(err, h.device, id)
 	}
-	withdrawn, err := wirecall.RuntimeCancelSteer(ctx, h.conn, &agentrewire.RuntimeCancelSteerRequest{ConversationId: id, PeerFingerprint: h.origin()})
-	if err != nil {
-		return StopReply{}, a.ReachErr(err, h.device, id)
+	dropped := 0
+	if withdrawn, err := wirecall.RuntimeCancelSteer(ctx, h.conn, &agentrewire.RuntimeCancelSteerRequest{ConversationId: id, PeerFingerprint: h.origin()}); err == nil {
+		dropped = len(withdrawn.GetRemoved())
 	}
 	if _, err := wirecall.RuntimeAbort(ctx, h.conn, &agentrewire.RuntimeAbortRequest{ConversationId: id, PeerFingerprint: h.origin()}); err != nil {
 		if rpcCode(err) == rpcerror.CodeRuntimeNoActiveTurn {
-			return StopReply{DroppedSteers: len(withdrawn.GetRemoved())}, nil
+			return StopReply{DroppedSteers: dropped}, nil
 		}
 		return StopReply{}, a.ReachErr(err, h.device, id)
 	}
-	return StopReply{Stopped: true, Running: true, DroppedSteers: len(withdrawn.GetRemoved())}, nil
+	return StopReply{Stopped: true, Running: true, DroppedSteers: dropped}, nil
 }
 
 // ─── 小工具 ───

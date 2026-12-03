@@ -5,7 +5,7 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/pkg/codex"
 )
@@ -17,7 +17,11 @@ import (
 // 签的 token 永远传不到 BuildCodexConfig。
 func TestGatewayDeps(t *testing.T) {
 	Convey("Given backend 未绑定 provider(LLMProviderKey==\"\")", t, func() {
-		backend := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex)}
+		backend := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeCodex),
+			},
+		}
 
 		Convey("When 会话没有 effective provider(req.Effective==nil), Then deps 为空(CLI 登录态不装配)", func() {
 			deps := gatewayDeps(agentruntime.RunRequest{
@@ -48,7 +52,11 @@ func TestGatewayDeps_CarriesSessionCtlCredentials(t *testing.T) {
 	ctl := agentruntime.CtlCredentials{Endpoint: "http://127.0.0.1:60080", Token: "sess-tok"}
 	agentruntime.RegisterCtlCredentialSource(func(int64, int64) agentruntime.CtlCredentials { return ctl })
 	t.Cleanup(func() { agentruntime.RegisterCtlCredentialSource(nil) })
-	backend := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex)}
+	backend := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeCodex),
+		},
+	}
 
 	Convey("Given 一个有 agent 与会话身份的轮次", t, func() {
 		Convey("When 没有 effective provider, Then 仍带会话凭证", func() {
@@ -70,9 +78,11 @@ func TestGatewayDeps_CarriesSessionCtlCredentials(t *testing.T) {
 func TestBuildLaunchSpec_MCPServers(t *testing.T) {
 	Convey("Given RunRequest 带一个 http MCP server", t, func() {
 		spec := buildLaunchSpec(agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:    string(agent_backend_entity.TypeCodex),
-				EnvJSON: "{}",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
 			},
 			MCPServers: []agentruntime.MCPServerSpec{{
 				Name: "group",
@@ -100,9 +110,11 @@ func TestBuildLaunchSpec_MCPServers(t *testing.T) {
 
 	Convey("Given RunRequest 不带 MCPServers(回归)", t, func() {
 		spec := buildLaunchSpec(agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:    string(agent_backend_entity.TypeCodex),
-				EnvJSON: "{}",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
 			},
 		}, nil, "/tmp/work")
 
@@ -118,9 +130,11 @@ func TestBuildLaunchSpec_ProviderModel(t *testing.T) {
 	Convey("Given RunRequest 绑 provider", t, func() {
 		Convey("Then spec.model = 解析出的 ModelID(#26 override 已移除)", func() {
 			spec := buildLaunchSpec(agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					Type:    string(agent_backend_entity.TypeCodex),
-					EnvJSON: "{}",
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypeCodex),
+						EnvJSON: "{}",
+					},
 				},
 				Effective: &agentruntime.EffectiveLLMConfig{ModelID: "gpt-5.4"},
 			}, nil, "/tmp/work")
@@ -129,9 +143,11 @@ func TestBuildLaunchSpec_ProviderModel(t *testing.T) {
 
 		Convey("Then effective = nil 时 spec.model 为空(CLI 登录态且没设后端默认模型,不下发 model)", func() {
 			spec := buildLaunchSpec(agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					Type:    string(agent_backend_entity.TypeCodex),
-					EnvJSON: "{}",
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypeCodex),
+						EnvJSON: "{}",
+					},
 				},
 			}, nil, "/tmp/work")
 			So(spec.model, ShouldEqual, "")
@@ -144,10 +160,12 @@ func TestBuildLaunchSpec_ProviderModel(t *testing.T) {
 // 忽略（执行侧解析结果说了算）；两者都没有时帧与今天逐字相同（不下发 model）。
 func TestBuildLaunchSpec_BackendDefaultModel(t *testing.T) {
 	Convey("Given CLI 登录态的后端设了 defaultModel", t, func() {
-		backend := &agent_backend_entity.AgentBackend{
-			Type:         string(agent_backend_entity.TypeCodex),
-			EnvJSON:      "{}",
-			DefaultModel: " gpt-6-luna ",
+		backend := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:         string(engine_profile_entity.TypeCodex),
+				EnvJSON:      "{}",
+				DefaultModel: " gpt-6-luna ",
+			},
 		}
 
 		Convey("Then spec.model 取它(trim 后下发 thread/start|resume)", func() {
@@ -175,9 +193,11 @@ func TestBuildLaunchSpec_BackendDefaultModel(t *testing.T) {
 func TestBuildLaunchSpec_EnabledPlugins(t *testing.T) {
 	Convey("Given RunRequest 带 Codex plugin 显式覆盖", t, func() {
 		spec := buildLaunchSpec(agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:    string(agent_backend_entity.TypeCodex),
-				EnvJSON: "{}",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
 			},
 			EnabledPlugins: map[string]bool{
 				"browser@openai-bundled":     true,
@@ -193,9 +213,11 @@ func TestBuildLaunchSpec_EnabledPlugins(t *testing.T) {
 
 	Convey("Given RunRequest 不带 EnabledPlugins(回归)", t, func() {
 		spec := buildLaunchSpec(agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:    string(agent_backend_entity.TypeCodex),
-				EnvJSON: "{}",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
 			},
 		}, nil, "/tmp/work")
 
@@ -212,8 +234,12 @@ func TestBuildLaunchSpec_EnabledPlugins(t *testing.T) {
 func TestBuildLaunchSpec_ReasoningEffort(t *testing.T) {
 	Convey("Given 会话有效力度为 max", t, func() {
 		spec := buildLaunchSpec(agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}", ReasoningEffort: "max",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:            string(engine_profile_entity.TypeCodex),
+					EnvJSON:         "{}",
+					ReasoningEffort: "max",
+				},
 			},
 		}, nil, "/tmp/work")
 
@@ -224,8 +250,12 @@ func TestBuildLaunchSpec_ReasoningEffort(t *testing.T) {
 
 	Convey("Given 会话有效力度是非法值", t, func() {
 		spec := buildLaunchSpec(agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}", ReasoningEffort: "bogus",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:            string(engine_profile_entity.TypeCodex),
+					EnvJSON:         "{}",
+					ReasoningEffort: "bogus",
+				},
 			},
 		}, nil, "/tmp/work")
 
@@ -251,7 +281,12 @@ func TestBuildLaunchSpec_WorkspaceWriteNetworkForAgrctl(t *testing.T) {
 		t.Cleanup(func() { agentruntime.RegisterCtlCredentialSource(nil) })
 		return buildLaunchSpec(agentruntime.RunRequest{
 			SessionID: 42,
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), Sandbox: sandbox},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					Sandbox: sandbox,
+				},
+			},
 		}, nil, "/tmp/work")
 	}
 

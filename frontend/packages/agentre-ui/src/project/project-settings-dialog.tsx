@@ -54,6 +54,12 @@ import {
 import { Input } from "../ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../ui/popover";
 import { StatusMark } from "../ui/status-mark";
+import {
+  DeviceLabel,
+  deviceLabels,
+  deviceLabelText,
+  type DeviceLabelParts,
+} from "../device/device-label";
 import { DirectoryPicker } from "./directory-picker";
 import { useFailureText } from "./failure-text";
 import { ParentSelect } from "./parent-select";
@@ -85,6 +91,13 @@ export interface ProjectSettingsDialogProps {
    * 「机器与路径」那件事，点它该直接到那里。
    */
   focus?: "members" | "paths";
+  /**
+   * 直落到某一台设备（设备指纹，对 `ProjectMachineView.fingerprint`）：新会话「无处
+   * 可跑」里那台设备的「添加路径」（规格 2026-11-25「会话」）。落到「机器与路径」那一节，
+   * 那台机器即便收在「＋」后面也直接列出来，并把光标放进它的路径框。宿主不认识这台
+   * 设备时只落到那一节。给了它就不必再给 `focus`。
+   */
+  focusDevice?: string;
   /** 机器一台都没有时给的那条出路（宿主自己的路由）。不给就只留那句说明。 */
   devicesLink?: React.ReactNode;
   /**
@@ -104,6 +117,7 @@ export function ProjectSettingsDialog({
   parentOptions,
   ports,
   focus,
+  focusDevice,
   devicesLink,
   memory,
   onChanged,
@@ -273,9 +287,17 @@ export function ProjectSettingsDialog({
     onOpenChange(next);
   };
 
+  const isFocusedMachine = (m: ProjectMachineView) =>
+    !!focusDevice && m.fingerprint === focusDevice;
   const relevant = machines.filter(
-    (m) => m.isSelf || m.path || m.hasMember || revealed.has(m.id),
+    (m) =>
+      m.isSelf ||
+      m.path ||
+      m.hasMember ||
+      revealed.has(m.id) ||
+      isFocusedMachine(m),
   );
+  const section = focusDevice ? "paths" : focus;
   /**
    * 一台都不相关时把全集摊开。
    *
@@ -286,6 +308,12 @@ export function ProjectSettingsDialog({
   const listed = relevant.length > 0 ? relevant : machines;
   const hidden = machines.filter((m) => !listed.includes(m));
   const unconfigured = listed.filter((m) => !m.path).length;
+  const selfLabel = t("projectSettings.paths.thisMachine");
+  const machineLabels = deviceLabels(machines, (machine) => ({
+    fingerprint: machine.fingerprint,
+    name: machine.name || (machine.isSelf ? selfLabel : ""),
+    kind: machine.kind,
+  }));
 
   return (
     <>
@@ -345,8 +373,8 @@ export function ProjectSettingsDialog({
             id="members"
             title={t("projectSettings.sections.members")}
             count={project.members.length}
-            focused={focus === "members"}
-            focusRef={focus === "members" ? focusRef : undefined}
+            focused={section === "members"}
+            focusRef={section === "members" ? focusRef : undefined}
             actions={
               <AddMemberPopover
                 candidates={project.candidates}
@@ -369,8 +397,8 @@ export function ProjectSettingsDialog({
           <Section
             id="paths"
             title={t("projectSettings.sections.paths")}
-            focused={focus === "paths"}
-            focusRef={focus === "paths" ? focusRef : undefined}
+            focused={section === "paths"}
+            focusRef={section === "paths" ? focusRef : undefined}
             right={
               machinesState === "ready" ? (
                 <span className="flex items-center gap-2">
@@ -394,10 +422,12 @@ export function ProjectSettingsDialog({
             <MachinesSection
               machines={listed}
               hidden={hidden}
+              labels={machineLabels}
               state={machinesState}
               writing={writing}
               hasNativePicker={!!ports.pickLocalDirectory}
               devicesLink={devicesLink}
+              isFocused={isFocusedMachine}
               onReload={reloadMachines}
               onReveal={(machine) =>
                 setRevealed((prev) => new Set(prev).add(machine.id))
@@ -417,6 +447,17 @@ export function ProjectSettingsDialog({
                 runWrite(() => ports.clearMachinePath(project.id, machine), {
                   after: reloadMachines,
                 })
+              }
+              onSetDefault={
+                ports.setDefaultMachine
+                  ? (machine) =>
+                      runWrite(
+                        () =>
+                          ports.setDefaultMachine?.(project.id, machine) ??
+                          Promise.resolve({ ok: true as const }),
+                        { after: reloadMachines },
+                      )
+                  : undefined
               }
             />
           </Section>
@@ -471,6 +512,7 @@ function toPickerMachine(
     name: m.name || (m.isSelf ? selfLabel : ""),
     kind: m.kind,
     online: m.online,
+    fingerprint: m.fingerprint,
   };
 }
 
@@ -614,7 +656,6 @@ function AddMemberPopover({
                 <AgentAvatar
                   name={a.name}
                   color={a.color}
-                  icon={a.avatarIcon}
                   iconKey={a.avatarIconKey}
                   avatarDataUrl={a.avatarDataUrl}
                   size="xs"
@@ -669,7 +710,6 @@ function MembersSection({
           <AgentAvatar
             name={m.name}
             color={m.color}
-            icon={m.avatarIcon}
             iconKey={m.avatarIconKey}
             avatarDataUrl={m.avatarDataUrl}
             size="xs"
@@ -717,27 +757,34 @@ function MembersSection({
 function MachinesSection({
   machines,
   hidden,
+  labels,
   state,
   writing,
   hasNativePicker,
   devicesLink,
+  isFocused,
   onReload,
   onReveal,
   onCommitPath,
   onChoose,
   onClear,
+  onSetDefault,
 }: {
   machines: ProjectMachineView[];
   hidden: ProjectMachineView[];
+  labels: (machine: ProjectMachineView) => DeviceLabelParts;
   state: "loading" | "ready" | "failed";
   writing: boolean;
   hasNativePicker: boolean;
   devicesLink?: React.ReactNode;
+  isFocused: (machine: ProjectMachineView) => boolean;
   onReload: () => void;
   onReveal: (machine: ProjectMachineView) => void;
   onCommitPath: (machine: ProjectMachineView, path: string) => void;
   onChoose: (machine: ProjectMachineView) => void;
   onClear: (machine: ProjectMachineView) => void;
+  /** 设 / 取消默认设备；缺席时不画那颗按钮。 */
+  onSetDefault?: (machine: ProjectMachineView | null) => void;
 }) {
   const { t } = useUiTranslation();
   return (
@@ -746,11 +793,14 @@ function MachinesSection({
         <MachineRow
           key={m.id}
           machine={m}
+          label={labels(m)}
+          focused={isFocused(m)}
           writing={writing}
           hasNativePicker={hasNativePicker}
           onCommitPath={onCommitPath}
           onChoose={onChoose}
           onClear={onClear}
+          onSetDefault={onSetDefault}
         />
       ))}
       {state === "loading" ? (
@@ -785,7 +835,11 @@ function MachinesSection({
       ) : null}
       {state === "ready" && hidden.length > 0 ? (
         <li>
-          <AddMachinePopover machines={hidden} onReveal={onReveal} />
+          <AddMachinePopover
+            machines={hidden}
+            labels={labels}
+            onReveal={onReveal}
+          />
         </li>
       ) : null}
     </ul>
@@ -801,9 +855,11 @@ function MachinesSection({
  */
 function AddMachinePopover({
   machines,
+  labels,
   onReveal,
 }: {
   machines: ProjectMachineView[];
+  labels: (machine: ProjectMachineView) => DeviceLabelParts;
   onReveal: (machine: ProjectMachineView) => void;
 }) {
   const { t } = useUiTranslation();
@@ -860,7 +916,11 @@ function AddMachinePopover({
               >
                 <MachineDot online={m.online} />
                 <MachineIcon kind={m.kind} online={m.online} />
-                <span className="min-w-0 flex-1 truncate">{m.name}</span>
+                <MachineName
+                  machine={m}
+                  label={labels(m)}
+                  selfLabel={t("projectSettings.paths.thisMachine")}
+                />
               </button>
             </li>
           ))}
@@ -875,6 +935,26 @@ function AddMachinePopover({
         </p>
       </PopoverContent>
     </Popover>
+  );
+}
+
+function MachineName({
+  machine,
+  label,
+  selfLabel,
+}: {
+  machine: ProjectMachineView;
+  label: DeviceLabelParts;
+  selfLabel: string;
+}) {
+  const name = machine.name || (machine.isSelf ? selfLabel : "");
+  const shown = label.name ? label : { ...label, name };
+  return (
+    <DeviceLabel
+      parts={shown}
+      className="min-w-0 flex-1"
+      suffixClassName="text-muted-foreground"
+    />
   );
 }
 
@@ -925,18 +1005,25 @@ function MachineIcon({
  */
 function MachineRow({
   machine,
+  label,
+  focused,
   writing,
   hasNativePicker,
   onCommitPath,
   onChoose,
   onClear,
+  onSetDefault,
 }: {
   machine: ProjectMachineView;
+  label?: DeviceLabelParts;
+  /** 「添加路径」直落到的那台：挂上就把光标放进路径框。 */
+  focused: boolean;
   writing: boolean;
   hasNativePicker: boolean;
   onCommitPath: (machine: ProjectMachineView, path: string) => void;
   onChoose: (machine: ProjectMachineView) => void;
   onClear: (machine: ProjectMachineView) => void;
+  onSetDefault?: (machine: ProjectMachineView | null) => void;
 }) {
   const { t } = useUiTranslation();
   /**
@@ -946,10 +1033,23 @@ function MachineRow({
    */
   const selfLabel = t("projectSettings.paths.thisMachine");
   const displayName = machine.name || (machine.isSelf ? selfLabel : "");
+  const shown = label ?? {
+    name: displayName,
+    kind: "" as const,
+    fingerprint: "",
+  };
+  const fullLabel = deviceLabelText(shown, t);
   const showSelfBadge = machine.isSelf && displayName !== selfLabel;
   const [path, setPath] = React.useState(machine.path);
   // 重取回来的值要盖掉本地草稿，否则写成功后这一行还显示着旧值。
   React.useEffect(() => setPath(machine.path), [machine.path]);
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  // 行要等机器清单读回来才挂上，此时弹窗自己的初始焦点早已落定，这里再接过来。
+  React.useEffect(() => {
+    if (!focused) return;
+    inputRef.current?.scrollIntoView({ block: "center" });
+    inputRef.current?.focus();
+  }, [focused]);
 
   /** 改得动吗：要那台机器在线的那一档才看在线（`writeNeedsOnline` 的注释写明了为什么）。 */
   const writable = !machine.writeNeedsOnline || machine.online;
@@ -959,18 +1059,47 @@ function MachineRow({
   return (
     <li
       data-testid={`project-path-row-${machine.id}`}
+      data-focused={focused ? "true" : undefined}
       className="space-y-1.5 rounded-md bg-secondary/50 px-2.5 py-2"
     >
       <div className="flex items-center gap-2 text-xs">
         <MachineDot online={machine.online} />
         <MachineIcon kind={machine.kind} online={machine.online} />
-        <span className="min-w-0 truncate font-medium" title={displayName}>
-          {displayName}
-        </span>
+        <DeviceLabel
+          parts={shown}
+          className="font-medium"
+          title={fullLabel}
+          suffixClassName="font-normal text-muted-foreground"
+        />
         {showSelfBadge ? (
           <span className="shrink-0 rounded-sm bg-secondary px-1.5 py-0.5 text-2xs text-muted-foreground">
             {selfLabel}
           </span>
+        ) : null}
+        {onSetDefault && machine.isDefault ? (
+          // 默认那台带「默认」标记；再点一次取消。
+          <button
+            type="button"
+            data-testid={`project-path-default-${machine.id}`}
+            aria-pressed="true"
+            title={t("projectSettings.paths.defaultClear")}
+            disabled={writing}
+            onClick={() => onSetDefault(null)}
+            className="shrink-0 cursor-pointer rounded-sm bg-primary-soft px-1.5 py-0.5 font-mono text-2xs text-primary-text disabled:cursor-not-allowed disabled:opacity-55"
+          >
+            {t("projectSettings.paths.default")}
+          </button>
+        ) : onSetDefault && machine.path ? (
+          // 默认设备只能是有路径的设备。
+          <button
+            type="button"
+            data-testid={`project-path-set-default-${machine.id}`}
+            disabled={writing}
+            onClick={() => onSetDefault(machine)}
+            className="shrink-0 cursor-pointer rounded-sm px-1.5 py-0.5 text-2xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-55"
+          >
+            {t("projectSettings.paths.setDefault")}
+          </button>
         ) : null}
         <span className="flex-1" />
         {machine.removable ? (
@@ -990,6 +1119,7 @@ function MachineRow({
       </div>
       <div className="flex items-center gap-2">
         <Input
+          ref={inputRef}
           data-testid={`project-path-input-${machine.id}`}
           aria-label={t("projectSettings.paths.path", { machine: displayName })}
           value={path}

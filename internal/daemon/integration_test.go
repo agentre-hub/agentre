@@ -32,7 +32,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/identity"
 	"github.com/agentre-hub/agentre/internal/daemon/lancert"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
@@ -197,7 +197,7 @@ func TestIntegration_FullFlow(t *testing.T) {
 		agentruntime.TextDelta{Text: " world"},
 		agentruntime.Done{},
 	})
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 	t.Cleanup(restore)
 
 	// 2. Boot the daemon.
@@ -224,12 +224,11 @@ func TestIntegration_FullFlow(t *testing.T) {
 	assert.NotEmpty(t, pairResp.GetDeviceToken())
 	assert.NotEmpty(t, pairResp.GetDaemonFingerprint())
 
-	// 5. llm.upsert + llm.list round trip.
-	_, err = protorpc.CallMethod(ctx, c.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_LLM_UPSERT), &agentrewire.LLMUpsertRequest{ProviderKey: "4f8c1d2e-3b5a-4c6d-8e9f-1a2b3c4d5e6f", Name: "anth", Type: "anthropic", BaseUrl: "https://api.anthropic.com", ApiKey: "sk-test", UpdatedAt: time.Now().UnixMilli()}, func() *agentrewire.LLMUpsertResponse { return &agentrewire.LLMUpsertResponse{} })
-	require.NoError(t, err)
+	// 5. No desktop pushes providers (with their keys) onto the daemon any more;
+	// llm.list therefore stays empty.
 	listResp, err := protorpc.CallMethod(ctx, c.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_LLM_LIST), &agentrewire.LLMListRequest{}, func() *agentrewire.LLMListResponse { return &agentrewire.LLMListResponse{} })
 	require.NoError(t, err)
-	assert.Len(t, listResp.GetProviders(), 1)
+	assert.Empty(t, listResp.GetProviders())
 
 	// 6. Register runtime.event + runtime.runResultDone handlers BEFORE
 	// runtime.run so we don't lose frames.
@@ -338,7 +337,7 @@ func TestIntegration_TLS_AllModes(t *testing.T) {
 	// Swap a fake backend runner so we don't need a real provider/CLI.
 	fake := &fakeBackendRunner{}
 	fake.setEvents([]agentruntime.Event{agentruntime.Done{}})
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 	t.Cleanup(restore)
 
 	// Use os.MkdirTemp with a short prefix in /tmp to avoid exceeding the
@@ -558,7 +557,7 @@ func connectPinnedOverWSS(t *testing.T, wssURL, certPEM, token string) {
 func TestIntegration_UnauthGuard(t *testing.T) {
 	fake := &fakeBackendRunner{}
 	fake.setEvents([]agentruntime.Event{agentruntime.Done{}})
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 	t.Cleanup(restore)
 
 	// Use os.MkdirTemp with a short prefix in /tmp to avoid exceeding the
@@ -771,7 +770,7 @@ const rigDeviceFingerprint devicefp.Initiator = "sha256:test-device"
 
 func bootRemoteRig(t *testing.T, script []agentruntime.Event) *pairedTestRig {
 	t.Helper()
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, &pacedBackendRunner{events: script})
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &pacedBackendRunner{events: script})
 	t.Cleanup(restore)
 
 	// Short prefix avoids exceeding macOS 104-byte unix socket path limit.
@@ -888,10 +887,9 @@ func rigtProtobufConnect(t *testing.T, d *Daemon, token string) client.ProtobufC
 	callCtx, callCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer callCancel()
 	res, err := protorpc.CallMethod(callCtx, clientConn, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_CONNECT), &agentrewire.AuthConnectRequest{
-		ProtocolVersion:             wireversion.Protocol,
-		MinSupportedProtocolVersion: wireversion.MinSupported,
-		DeviceFingerprint:           string(rigDeviceFingerprint),
-		DeviceToken:                 token,
+		ProtocolVersion:   wireversion.Protocol,
+		DeviceFingerprint: string(rigDeviceFingerprint),
+		DeviceToken:       token,
 	}, func() *agentrewire.AuthConnectResponse { return &agentrewire.AuthConnectResponse{} })
 	require.NoError(t, err)
 	require.True(t, res.GetOk(), "second protobuf connection of the same device must authenticate")
@@ -907,8 +905,12 @@ func (r *pairedTestRig) startRun(t *testing.T, sid int64) (<-chan agentruntime.E
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	events, result, err := r.runner.Run(ctx, agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "test-backend",
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "test-backend",
+			},
 		},
 		AgentID: 1, SessionID: sid, Cwd: r.dir, UserText: "hi",
 	})
@@ -1088,7 +1090,7 @@ func (r *steerAwareRunner) Steer(_ context.Context, _ int64, queuedID, text stri
 func bootSteerAwareRig(t *testing.T, r *steerAwareRunner) *pairedTestRig {
 	t.Helper()
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, r))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, r))
 	return rig
 }
 
@@ -1216,7 +1218,7 @@ func bootGatedRig(t *testing.T, r *gatedBackendRunner) *pairedTestRig {
 	t.Helper()
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
 	// bootRemoteRig 自己也换过一次 backend;t.Cleanup 是后进先出,这里的还原先跑。
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, r))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, r))
 	return rig
 }
 
@@ -1270,7 +1272,7 @@ func (a *approvalBackendRunner) deliveredIDs() []string {
 func bootApprovalRig(t *testing.T, r *approvalBackendRunner) *pairedTestRig {
 	t.Helper()
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, r))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, r))
 	return rig
 }
 
@@ -1371,7 +1373,7 @@ func (a *keyedApprovalRunner) waiterCount() int {
 func bootKeyedApprovalRig(t *testing.T, r *keyedApprovalRunner) *pairedTestRig {
 	t.Helper()
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, r))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, r))
 	return rig
 }
 
@@ -1379,8 +1381,12 @@ func bootKeyedApprovalRig(t *testing.T, r *keyedApprovalRunner) *pairedTestRig {
 // 设备手里只有一条裸连接,而 R16 的隔离恰恰要求它也起得了自己的会话。
 func startRunAs(t *testing.T, cli client.ProtobufConnection, dir string, sid int64, userText string) {
 	t.Helper()
-	be, err := json.Marshal(agent_backend_entity.AgentBackend{
-		Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "test-backend",
+	be, err := json.Marshal(engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+			ID:   1,
+			Name: "test-backend",
+		},
 	})
 	require.NoError(t, err)
 	var ack wire.RunAck
@@ -1893,7 +1899,7 @@ func TestIntegration_SkillsList(t *testing.T) {
 		{ID: "superpowers@claude-plugins-official", Name: "superpowers", Installed: true, Source: agentskill.SourceInstalled, GloballyEnabled: true},
 		{ID: "opsctl@opskat", Name: "opsctl", Installed: true, Source: agentskill.SourceInstalled},
 	}
-	restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, rigSkillDisc{packs: want})
+	restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, rigSkillDisc{packs: want})
 	t.Cleanup(restore)
 	// daemon 本机 CLI 路径解析换成桩,免依赖宿主 PATH(替身发现器不消费它,这里仅求确定性)。
 	handlers.SetResolveCLIPathFunc(func(string) (string, bool, error) { return "/daemon/bin/claude", true, nil })
@@ -1915,7 +1921,7 @@ func TestIntegration_SkillsList(t *testing.T) {
 // 目标的技能时,靠它替掉「手打 skill id」——问的是**这台机器上**装了什么,答的是
 // 一份能直接渲染的目录(已装 + 推荐,逐行标注这一档授权了没有)。
 func TestIntegration_SkillsCatalog(t *testing.T) {
-	restore := agentskill.SwapDiscovererForTest(agent_backend_entity.TypeClaudeCode, rigSkillDisc{packs: []agentskill.SkillPack{
+	restore := agentskill.SwapDiscovererForTest(engine_profile_entity.TypeClaudeCode, rigSkillDisc{packs: []agentskill.SkillPack{
 		{
 			ID: "superpowers@claude-plugins-official", Name: "superpowers",
 			Description: "TDD 与头脑风暴", Skills: []string{"brainstorming"},
@@ -2176,7 +2182,7 @@ func callRig(t *testing.T, cli client.ProtobufConnection, method string, params,
 		if err != nil {
 			return err
 		}
-		response, err := protorpc.CallMethod(ctx, cli.Conn(), 17, request, func() *agentrewire.RuntimeRunResponse { return &agentrewire.RuntimeRunResponse{} })
+		response, err := protorpc.CallMethod(ctx, cli.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RUN), request, func() *agentrewire.RuntimeRunResponse { return &agentrewire.RuntimeRunResponse{} })
 		if err != nil {
 			return err
 		}
@@ -2185,7 +2191,7 @@ func callRig(t *testing.T, cli client.ProtobufConnection, method string, params,
 	}
 	if method == "workspacefs.readFile" {
 		value := params.(workspacefswire.ReadFileReq)
-		response, err := protorpc.CallMethod(ctx, cli.Conn(), 34, &agentrewire.WorkspaceFsReadFileRequest{Root: value.Root, RelPath: value.RelPath}, func() *agentrewire.WorkspaceFsReadFileResponse { return &agentrewire.WorkspaceFsReadFileResponse{} })
+		response, err := protorpc.CallMethod(ctx, cli.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_READ_FILE), &agentrewire.WorkspaceFsReadFileRequest{Root: value.Root, RelPath: value.RelPath}, func() *agentrewire.WorkspaceFsReadFileResponse { return &agentrewire.WorkspaceFsReadFileResponse{} })
 		if err != nil {
 			return err
 		}
@@ -2194,7 +2200,7 @@ func callRig(t *testing.T, cli client.ProtobufConnection, method string, params,
 	}
 	if method == "workspacefs.listDir" {
 		value := params.(workspacefswire.ListDirReq)
-		response, err := protorpc.CallMethod(ctx, cli.Conn(), 31, &agentrewire.WorkspaceFsListDirRequest{Root: value.Root, RelPath: value.RelPath}, func() *agentrewire.WorkspaceFsListDirResponse { return &agentrewire.WorkspaceFsListDirResponse{} })
+		response, err := protorpc.CallMethod(ctx, cli.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_LIST_DIR), &agentrewire.WorkspaceFsListDirRequest{Root: value.Root, RelPath: value.RelPath}, func() *agentrewire.WorkspaceFsListDirResponse { return &agentrewire.WorkspaceFsListDirResponse{} })
 		if err != nil {
 			return err
 		}
@@ -2207,7 +2213,7 @@ func callRig(t *testing.T, cli client.ProtobufConnection, method string, params,
 	}
 	if method == wire.MethodSessionPull {
 		value := params.(wire.SessionPullParams)
-		response, err := protorpc.CallMethod(ctx, cli.Conn(), 4, &agentrewire.SessionPullRequest{ConversationId: value.ConversationID, PeerFingerprint: string(value.PeerFingerprint), Cursor: value.Cursor, Limit: int32(value.Limit)}, func() *agentrewire.SessionPullResponse { return &agentrewire.SessionPullResponse{} })
+		response, err := protorpc.CallMethod(ctx, cli.Conn(), uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_PULL), &agentrewire.SessionPullRequest{ConversationId: value.ConversationID, PeerFingerprint: string(value.PeerFingerprint), Cursor: value.Cursor, Limit: int32(value.Limit)}, func() *agentrewire.SessionPullResponse { return &agentrewire.SessionPullResponse{} })
 		if err != nil {
 			return err
 		}
@@ -2292,31 +2298,31 @@ func normalizeProtoJSONNumbers(data []byte) []byte {
 func integrationProtoMethod(method string) (uint32, proto.Message, proto.Message, bool) {
 	switch method {
 	case wire.MethodRun:
-		return 17, &agentrewire.RuntimeRunRequest{}, &agentrewire.RuntimeRunResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RUN), &agentrewire.RuntimeRunRequest{}, &agentrewire.RuntimeRunResponse{}, true
 	case wire.MethodAbort:
-		return 12, &agentrewire.RuntimeAbortRequest{}, &agentrewire.RuntimeAbortResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_ABORT), &agentrewire.RuntimeAbortRequest{}, &agentrewire.RuntimeAbortResponse{}, true
 	case wire.MethodSubmitToolPermission:
-		return 16, &agentrewire.RuntimeSubmitToolPermissionRequest{}, &agentrewire.PeerSessionControlResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SUBMIT_TOOL_PERMISSION), &agentrewire.RuntimeSubmitToolPermissionRequest{}, &agentrewire.PeerSessionControlResponse{}, true
 	case wire.MethodSessionList:
-		return 2, &agentrewire.SessionListRequest{}, &agentrewire.SessionListResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_LIST), &agentrewire.SessionListRequest{}, &agentrewire.SessionListResponse{}, true
 	case wire.MethodSessionAttach:
-		return 3, &agentrewire.SessionAttachRequest{}, &agentrewire.SessionAttachResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_ATTACH), &agentrewire.SessionAttachRequest{}, &agentrewire.SessionAttachResponse{}, true
 	case wire.MethodSessionPull:
-		return 4, &agentrewire.SessionPullRequest{}, &agentrewire.SessionPullResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_PULL), &agentrewire.SessionPullRequest{}, &agentrewire.SessionPullResponse{}, true
 	case wire.MethodSessionPendingWaiters:
-		return 5, &agentrewire.SessionPendingWaitersRequest{}, &agentrewire.SessionPendingWaitersResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_PENDING_WAITERS), &agentrewire.SessionPendingWaitersRequest{}, &agentrewire.SessionPendingWaitersResponse{}, true
 	case wire.MethodSessionDelete:
-		return 6, &agentrewire.SessionDeleteRequest{}, &agentrewire.SessionDeleteResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_DELETE), &agentrewire.SessionDeleteRequest{}, &agentrewire.SessionDeleteResponse{}, true
 	case "workspacefs.listDir":
-		return 31, &agentrewire.WorkspaceFsListDirRequest{}, &agentrewire.WorkspaceFsListDirResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_LIST_DIR), &agentrewire.WorkspaceFsListDirRequest{}, &agentrewire.WorkspaceFsListDirResponse{}, true
 	case "workspacefs.readFile":
-		return 34, &agentrewire.WorkspaceFsReadFileRequest{}, &agentrewire.WorkspaceFsReadFileResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_READ_FILE), &agentrewire.WorkspaceFsReadFileRequest{}, &agentrewire.WorkspaceFsReadFileResponse{}, true
 	case "workspacefs.searchFiles":
-		return 36, &agentrewire.WorkspaceFsSearchFilesRequest{}, &agentrewire.WorkspaceFsSearchFilesResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_SEARCH_FILES), &agentrewire.WorkspaceFsSearchFilesRequest{}, &agentrewire.WorkspaceFsSearchFilesResponse{}, true
 	case wire.MethodSkillsCatalog:
-		return 28, &agentrewire.SkillCatalogRequest{}, &agentrewire.SkillCatalogResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_SKILLS_CATALOG), &agentrewire.SkillCatalogRequest{}, &agentrewire.SkillCatalogResponse{}, true
 	case "skills.list":
-		return 51, &agentrewire.SkillsListRequest{}, &agentrewire.SkillsListResponse{}, true
+		return uint32(agentrewire.RpcMethod_RPC_METHOD_SKILLS_LIST), &agentrewire.SkillsListRequest{}, &agentrewire.SkillsListResponse{}, true
 	default:
 		return 0, nil, nil, false
 	}
@@ -2497,7 +2503,7 @@ func liveDirectEndpoint(d *Daemon) ([]string, string) {
 // 得到与中转 auth.account 相同的对端指纹与账号身份:一台起的会话被另一台接管并回答
 // 待决策,已不是属主的发起端仍从扇出里看到它被解决(扇出只认同账号的连接)。
 func TestIntegration_AutoDirect_GivenDesktopsHoldTheirDelivery_WhenTheAccountServerIsDown_ThenAuthDirectCarriesTheAccountIdentityThroughFanOut(t *testing.T) {
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, &twoClientApprovalRunner{}))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &twoClientApprovalRunner{}))
 	dir, err := os.MkdirTemp("", "ard-direct")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
@@ -2689,17 +2695,24 @@ func TestIntegration_AutoDirect_GivenTheDaemonLoggedOutAndThenIntoAnotherAccount
 }
 
 // auth.direct 与另外几种握手过同一道协议版本闸门,先于任何凭据判定。
-func TestAuthDirect_GivenCallerOmitsTheProtocolVersion_WhenAuthenticating_ThenRefusedAsTooOld(t *testing.T) {
-	client, _, ctx := protobufHandshakeConns(t)
+func TestAuthDirect_GivenCallerOnAnotherProtocolVersion_WhenAuthenticating_ThenRefusedWithProtocolVersionCode(t *testing.T) {
+	for _, peer := range notThisBuild {
+		t.Run("peer="+peer, func(t *testing.T) {
+			client, _, ctx := protobufHandshakeConns(t)
 
-	_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_DIRECT),
-		&agentrewire.AuthDirectRequest{Credential: "token"},
-		func() *agentrewire.AuthDirectResponse { return &agentrewire.AuthDirectResponse{} })
+			_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_DIRECT),
+				&agentrewire.AuthDirectRequest{Credential: "token", ProtocolVersion: peer},
+				func() *agentrewire.AuthDirectResponse { return &agentrewire.AuthDirectResponse{} })
 
-	var rpcErr *protorpc.Error
-	require.ErrorAs(t, err, &rpcErr)
-	require.Equal(t, rpcerror.CodeProtocolVersion, rpcErr.Code)
-	require.Contains(t, rpcErr.Message, wireversion.MinSupported)
+			var rpcErr *protorpc.Error
+			require.ErrorAs(t, err, &rpcErr)
+			require.Equal(t, rpcerror.CodeProtocolVersion, rpcErr.Code)
+			require.Contains(t, rpcErr.Message, wireversion.Protocol)
+			if peer != "" {
+				require.Contains(t, rpcErr.Message, peer)
+			}
+		})
+	}
 }
 
 // TestIntegration_AccountHandshake_GivenTheDaemonsOwnTokenIsRejected_WhenRefreshSucceeds_ThenRetriesOnceAndAuthenticates
@@ -2793,7 +2806,7 @@ func accountClientForIntegration(t *testing.T, d *Daemon, fingerprint devicefp.I
 // a relay disconnect removes its authenticated connection from the registry.
 func TestIntegration_RelayInitiatedChannelServesAccountRuntimeAndCleansUp(t *testing.T) {
 	fake := &fakeBackendRunner{}
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 	t.Cleanup(restore)
 
 	dir, err := os.MkdirTemp("", "ard-relay")
@@ -2863,7 +2876,7 @@ func TestIntegration_RelayInitiatedChannelServesAccountRuntimeAndCleansUp(t *tes
 
 	channelID := "relay-client-1"
 	authResult := &agentrewire.AuthAccountResponse{}
-	relayProtoRequest(t, relayConn, channelID, 1, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT), &agentrewire.AuthAccountRequest{Credential: credential, ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported}, authResult)
+	relayProtoRequest(t, relayConn, channelID, 1, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT), &agentrewire.AuthAccountRequest{Credential: credential, ProtocolVersion: wireversion.Protocol}, authResult)
 	assert.True(t, authResult.GetOk())
 	// 中转这条路上同样:身份来自 server 的核验结论,daemon 把它认定的那个值回写。
 	assert.Equal(t, "sha256:relay-client", authResult.GetPeerFingerprint())
@@ -3005,8 +3018,12 @@ func TestIntegration_MultiClientVisibility_GatesAllPeerAccessByLoggedInAccount(t
 		awaitLifecycle(t, peerB, 302, wire.SessionLifecycleIdle)
 
 		// peerA 在 peerB 那条会话上开新一轮,点名 origin。
-		be, err := json.Marshal(agent_backend_entity.AgentBackend{
-			Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "test-backend",
+		be, err := json.Marshal(engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "test-backend",
+			},
 		})
 		require.NoError(t, err)
 		var ack wire.RunAck
@@ -3182,7 +3199,7 @@ func awaitEventOfType[E agentruntime.Event](t *testing.T, frames <-chan wire.Eve
 // 不变」)。
 func TestIntegration_MultiClientLiveEvents_SameAccountConnsShareOneSessionStream(t *testing.T) {
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, &twoClientApprovalRunner{}))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &twoClientApprovalRunner{}))
 
 	credential := loginDaemonForIntegration(t, rig.d, "account-42")
 	const desktopFingerprint = "sha256:account-desktop"
@@ -3224,7 +3241,7 @@ func TestIntegration_MultiClientLiveEvents_SameAccountConnsShareOneSessionStream
 // 也收不到别人会话的实时事件 —— 扇出只在已登录 daemon 上成立。
 func TestIntegration_MultiClientLiveEvents_LoggedOutDaemonKeepsEventsWithTheOriginatingPeer(t *testing.T) {
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, &twoClientApprovalRunner{}))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &twoClientApprovalRunner{}))
 
 	other := pairSecondDevice(t, rig.d, "sha256:peer-b")
 	otherFrames := subscribeEventFrames(t, other)
@@ -3293,7 +3310,7 @@ func TestIntegration_SessionCatchup_ListAndPullReplayTheWholeTurn(t *testing.T) 
 	require.Len(t, list.Sessions, 1, "跑过一轮的会话必须出现在清单里")
 	got := list.Sessions[0]
 	assert.Equal(t, convID(900), got.ConversationID)
-	assert.Equal(t, string(agent_backend_entity.TypeClaudeCode), got.BackendType)
+	assert.Equal(t, string(engine_profile_entity.TypeClaudeCode), got.BackendType)
 	assert.Equal(t, wire.SessionLifecycleIdle, got.LifecycleState, "轮结束后会话等待下一轮")
 	assert.False(t, got.WaitingForInput)
 	assert.Equal(t, int64(wantTotal), got.LatestSeq, "最新 seq 取自持久编号计数器")
@@ -3718,7 +3735,7 @@ func TestIntegration_SessionCatchup_PendingWaitersNeverCrossPeers(t *testing.T) 
 // 靠它把断连前的转录补完),但接不回实时流 —— 那一轮的子进程随上一个 daemon 进程消亡了,
 // 接管它等于让客户端对着一条永远不会再产出任何东西的会话无限期等下去。
 func TestIntegration_SessionCatchup_DaemonRestartMarksSessionsInterrupted(t *testing.T) {
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode,
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode,
 		&pacedBackendRunner{events: []agentruntime.Event{
 			agentruntime.TextDelta{Text: "hello"},
 			agentruntime.Done{},
@@ -3926,8 +3943,12 @@ func (r *pairedTestRig) startRunOn(t *testing.T, rt *remote.Runtime, sid int64) 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	events, result, err := rt.Run(ctx, agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "test-backend",
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "test-backend",
+			},
 		},
 		AgentID: 1, SessionID: sid, Cwd: r.dir, UserText: "hi",
 	})
@@ -3971,7 +3992,7 @@ func bootPhasedRig(t *testing.T, r *phasedBackendRunner) *pairedTestRig {
 	t.Helper()
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
 	// bootRemoteRig 自己也换过一次 backend;t.Cleanup 是后进先出,这里的还原先跑。
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, r))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, r))
 	return rig
 }
 
@@ -4391,7 +4412,7 @@ func (*haltingBackendRunner) Abort(context.Context, int64, uint64) (agentruntime
 func TestIntegration_MidTurnCrash_KeepsTheCheckpointedBlocks(t *testing.T) {
 	toolInput, err := json.Marshal(map[string]any{"path": "README.md"})
 	require.NoError(t, err)
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, &haltingBackendRunner{events: []agentruntime.Event{
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &haltingBackendRunner{events: []agentruntime.Event{
 		agentruntime.TextDelta{Text: "reading"},
 		agentruntime.ToolCall{ID: "tu-1", Name: "Read", Input: toolInput},
 		agentruntime.ToolResult{ToolCallID: "tu-1", Content: "ok"},
@@ -4528,13 +4549,17 @@ func (r *blockCapturingRunner) received() []blocks.ContentBlock {
 func TestIntegration_RunWithUserBlocks_LandsAttachmentsInTheUserMessage(t *testing.T) {
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
 	rt := &blockCapturingRunner{}
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	events, result, err := rig.runner.Run(ctx, agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "test-backend",
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "test-backend",
+			},
 		},
 		AgentID: 1, SessionID: 780, Cwd: rig.dir, UserText: "look at this",
 		UserBlocks: []blocks.ContentBlock{
@@ -4614,7 +4639,7 @@ func (*steerThenFinishRunner) Abort(context.Context, int64, uint64) (agentruntim
 func TestIntegration_SteerConsumed_SegmentsTheHostTranscript(t *testing.T) {
 	rt := &steerThenFinishRunner{}
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 
 	events, _ := rig.startRun(t, 790)
 
@@ -4717,7 +4742,7 @@ func (*steerDuringToolRunner) Abort(context.Context, int64, uint64) (agentruntim
 func TestIntegration_SteerConsumedWhileToolInFlight_SegmentsAfterTheToolResult(t *testing.T) {
 	rt := &steerDuringToolRunner{}
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 
 	events, _ := rig.startRun(t, 791)
 
@@ -4755,13 +4780,17 @@ func TestIntegration_SteerConsumedWhileToolInFlight_SegmentsAfterTheToolResult(t
 func TestIntegration_RunWithUserBlocksCarryingTheText_DoesNotLandTheTextTwice(t *testing.T) {
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
 	rt := &blockCapturingRunner{}
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	events, result, err := rig.runner.Run(ctx, agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{
-			Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "test-backend",
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "test-backend",
+			},
 		},
 		AgentID: 1, SessionID: 781, Cwd: rig.dir, UserText: "look at this",
 		UserBlocks: []blocks.ContentBlock{
@@ -4847,7 +4876,7 @@ func TestIntegration_SteerWhileToolNeverResolves_SegmentsAnyway(t *testing.T) {
 		tail: []agentruntime.Event{agentruntime.TextDelta{Text: "after-steer"}, agentruntime.Done{}},
 	}
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 
 	events, _ := rig.startRun(t, 792)
 
@@ -4897,7 +4926,7 @@ func TestIntegration_SteerWhileToolNeverResolves_SegmentsAnyway(t *testing.T) {
 func TestIntegration_SteerAsTheLastEventOfTheTurn_StillLandsAtFinish(t *testing.T) {
 	rt := &steerWhileToolNeverResolvesRunner{}
 	rig := bootRemoteRig(t, []agentruntime.Event{agentruntime.Done{}})
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 
 	events, _ := rig.startRun(t, 793)
 

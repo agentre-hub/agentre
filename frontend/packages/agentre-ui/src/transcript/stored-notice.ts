@@ -11,7 +11,7 @@
  * 判据逐条照 Go 的 `view.DecodeProviderNotice`：负载必须是 JSON 对象、已知字段必须
  * 是字符串（Go 的 Unmarshal 在类型不符时整体失败），且 `providerKey` 与 `kind`
  * 至少一个非空 —— 切回「跟随 Agent 绑定」时只剩 kind，所以不能只看 providerKey。
- * 不满足就是旧数据 / 自由文本，`text` 原样渲染。空串字段一律不带（Go 侧是 omitempty）。
+ * 不满足就是自由文本 / 不认识的负载，`text` 原样渲染。空串字段一律不带（Go 侧是 omitempty）。
  */
 import type { TranscriptBlock } from "./dto";
 

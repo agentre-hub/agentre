@@ -10,24 +10,17 @@
     "unpin": "取消置顶 {{name}}",
     "running": "运行中",
     "runningAria": "{{name}} 有运行中的会话",
-    "backendNotConfigured": "未配置后端",
-    "notConfigured": "未配置"
+    "backendNotConfigured": "未配置引擎"
   },
   "modelTargetPicker": {
     "special": {
       "chat": "跟随 Agent 绑定"
-    },
-    "syncDialog": {
-      "title": "同步供应商到设备",
-      "description": "将 {{provider}} 及其模型目录同步到目标设备。",
-      "confirmation": "此操作会把供应商 API Key 复制到目标设备，请确认后继续。",
-      "confirm": "确认同步"
     }
   },
   "providerPill": {
     "aria": "供应商：{{provider}}",
-    "disabledNoCompatibleProviders": "没有与该后端类型匹配的可用供应商",
-    "disabledUnsupportedBackend": "该后端不使用 agentre 供应商",
+    "disabledNoCompatibleProviders": "没有与该运行时类型匹配的可用供应商",
+    "disabledUnsupportedBackend": "该运行时不使用 agentre 供应商",
     "errorFetch": "供应商列表加载失败，请稍后重试",
     "mode": {
       "fixed": "固定模型",

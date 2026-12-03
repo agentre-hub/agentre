@@ -6,7 +6,7 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
 
@@ -23,7 +23,12 @@ func TestSetGoal_GivenConversationID_ThenSessionFactoryRequestCarriesIt(t *testi
 
 		objective := "ship"
 		_, err := NewWithPool(nil).SetGoal(context.Background(), agentruntime.GoalRequest{
-			Backend:        &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}"},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
+			},
 			AgentID:        7,
 			SessionID:      42,
 			ConversationID: "conv-goal-1",

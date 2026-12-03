@@ -19,8 +19,8 @@ const SessionListMaxIDs = 200
 
 // ClampSessionListLimit 收口一页的大小。
 //
-// **0 及以下原样留 0**,那是协议里「不分页」那一档:不带 limit 的老客户端要的就是
-// 整份清单,把它改写成默认页大小会让那些客户端只看得见最前面几条。
+// **0 及以下原样留 0**,那是协议里「不分页」那一档:调用方不传 limit 要的就是整份
+// 清单,把它改写成默认页大小会让它只看得见最前面几条。
 func ClampSessionListLimit(limit int) int {
 	if limit <= 0 {
 		return 0

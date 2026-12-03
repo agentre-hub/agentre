@@ -6,7 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
 
@@ -30,8 +30,8 @@ type plainRuntime struct{ agentruntime.Runtime }
 // 有常驻子进程的后端就会静默漏掉一处,而漏掉的表现是机器上多一个永不退出的 CLI。
 func TestCloseSessionEverywhere_GivenMixedRuntimes_WhenClosing_ThenOnlyClaimantsAreReleased(t *testing.T) {
 	claimant := &closeRecordingRuntime{}
-	defer agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, claimant)()
-	defer agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeBuiltin, plainRuntime{})()
+	defer agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, claimant)()
+	defer agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeBuiltin, plainRuntime{})()
 
 	agentruntime.CloseSessionEverywhere(context.Background(), 42)
 
@@ -41,7 +41,7 @@ func TestCloseSessionEverywhere_GivenMixedRuntimes_WhenClosing_ThenOnlyClaimants
 // 边界:非正数会话 id 不是任何后端的会话键,不该被派发下去。
 func TestCloseSessionEverywhere_GivenNonPositiveSessionID_WhenClosing_ThenNothingIsReleased(t *testing.T) {
 	claimant := &closeRecordingRuntime{}
-	defer agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, claimant)()
+	defer agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, claimant)()
 
 	agentruntime.CloseSessionEverywhere(context.Background(), 0)
 
@@ -62,8 +62,8 @@ func (r *closeAllRecordingRuntime) CloseAllSessions(context.Context) { r.calls++
 // 宿主此前只扫 CLISessionPool,而 pi 的进程根本不进池 —— 关机路径够不着它。
 func TestCloseAllSessionsEverywhere_GivenMixedRuntimes_WhenHostShutsDown_ThenOnlyClaimantsAreClosed(t *testing.T) {
 	claimant := &closeAllRecordingRuntime{}
-	defer agentruntime.SwapRuntimeForTest(agent_backend_entity.TypePiAgent, claimant)()
-	defer agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeBuiltin, plainRuntime{})()
+	defer agentruntime.SwapRuntimeForTest(engine_profile_entity.TypePiAgent, claimant)()
+	defer agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeBuiltin, plainRuntime{})()
 
 	agentruntime.CloseAllSessionsEverywhere(context.Background())
 

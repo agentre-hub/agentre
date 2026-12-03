@@ -9,7 +9,7 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/pkg/claudecode"
 )
@@ -34,7 +34,12 @@ func (h *modelSwitchHandle) SetModel(_ context.Context, value string) error {
 
 func TestCLIModelLaunchChoice(t *testing.T) {
 	Convey("Given a native backend default, When the session chooses one of three modes, Then launch arguments follow the session without changing process identity", t, func() {
-		be := &agent_backend_entity.AgentBackend{Type: "claudecode", DefaultModel: "opus"}
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:         "claudecode",
+				DefaultModel: "opus",
+			},
+		}
 		req := agentruntime.RunRequest{Backend: be}
 		identity := launchIdentity(req)
 		So(claudeEffectiveModel(req), ShouldEqual, "opus")
@@ -54,7 +59,11 @@ func TestCLIModelLaunchFailureState(t *testing.T) {
 		defer restore()
 		r := New()
 		defer r.CloseAllSessions(context.Background())
-		events, result, err := r.Run(context.Background(), agentruntime.RunRequest{Backend: &agent_backend_entity.AgentBackend{Type: "claudecode"}, SessionID: 23, Cwd: t.TempDir(), CLIModelMode: "fixed", CLIModel: "bad"})
+		events, result, err := r.Run(context.Background(), agentruntime.RunRequest{Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		}, SessionID: 23, Cwd: t.TempDir(), CLIModelMode: "fixed", CLIModel: "bad"})
 		require.NoError(t, err)
 		for range events {
 		}
@@ -66,7 +75,11 @@ func TestCLIModelLaunchFailureState(t *testing.T) {
 		defer restore()
 		r := New()
 		defer r.CloseAllSessions(context.Background())
-		_, _, err := r.Run(context.Background(), agentruntime.RunRequest{Backend: &agent_backend_entity.AgentBackend{Type: "claudecode"}, SessionID: 22, Cwd: t.TempDir(), CLIModelMode: "fixed", CLIModel: "bad"})
+		_, _, err := r.Run(context.Background(), agentruntime.RunRequest{Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		}, SessionID: 22, Cwd: t.TempDir(), CLIModelMode: "fixed", CLIModel: "bad"})
 		So(err, ShouldNotBeNil)
 		So(r.CLIModelState(context.Background(), 22).Error, ShouldContainSubstring, "Model not found at startup")
 	})
@@ -80,7 +93,12 @@ func TestCLIModelSwitch(t *testing.T) {
 		defer restore()
 		r := New()
 		defer r.CloseAllSessions(context.Background())
-		be := &agent_backend_entity.AgentBackend{Type: "claudecode", DefaultModel: "sonnet"}
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:         "claudecode",
+				DefaultModel: "sonnet",
+			},
+		}
 		req := agentruntime.RunRequest{Backend: be, SessionID: 10, Cwd: t.TempDir(), UserText: "hello"}
 		run := func() error {
 			events, _, err := r.Run(context.Background(), req)
@@ -113,7 +131,11 @@ func TestCLIModelSwitch(t *testing.T) {
 		defer r.CloseAllSessions(context.Background())
 		a := &claudeActive{handle: h}
 		a.inTurn.Store(true)
-		req := agentruntime.RunRequest{Backend: &agent_backend_entity.AgentBackend{Type: "claudecode"}, SessionID: 11, Cwd: t.TempDir(), CLIModelMode: "fixed", CLIModel: "opus"}
+		req := agentruntime.RunRequest{Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		}, SessionID: 11, Cwd: t.TempDir(), CLIModelMode: "fixed", CLIModel: "opus"}
 		r.cache.PutWithIdentity(sessionKey(11), launchIdentity(req), a)
 		setter, ok := any(r).(interface {
 			SetCLIModel(context.Context, int64, string) error

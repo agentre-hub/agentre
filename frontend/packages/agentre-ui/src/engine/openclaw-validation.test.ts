@@ -76,7 +76,7 @@ describe("error code → locale coverage", () => {
     "%s has copy for every mapped OpenClaw error code",
     (_name, locale) => {
       const errors = (
-        (locale.agentBackends as Record<string, unknown>).openclaw as Record<
+        (locale.engineProfiles as Record<string, unknown>).openclaw as Record<
           string,
           unknown
         >

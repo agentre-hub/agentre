@@ -301,7 +301,7 @@ func TestGet_DialFailureUnderNetworkDisabledCodexSandboxNamesTheSandbox(t *testi
 	if err == nil {
 		t.Fatal("want an error when the endpoint can't be reached")
 	}
-	for _, want := range []string{"connect to", "Codex sandbox", "workspace-write"} {
+	for _, want := range []string{"connect to", "Codex sandbox", "set the sandbox of this Agentre engine profile to workspace-write"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("err = %q, want it to contain %q", err.Error(), want)
 		}

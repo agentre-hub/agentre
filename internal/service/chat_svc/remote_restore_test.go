@@ -15,8 +15,8 @@ import (
 	"go.uber.org/mock/gomock"
 	"go.uber.org/zap/zapcore"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
@@ -46,7 +46,12 @@ func replayDurable(t *testing.T, blocksJSON string) []cagoblocks.ContentBlock {
 	sess := &chat_entity.Session{ID: 100}
 	tr := &turnRun{
 		svc: svc, sess: sess,
-		be:      &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"},
+		be: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		},
 		acc:     turn.New(),
 		turnCtx: svc.newTurnContext(&chat_entity.Message{ID: 9001, SessionID: 100}, sess, "chat:100:9001", "claudecode"),
 		stream:  "chat:100:9001",
@@ -315,7 +320,12 @@ type durableRun struct {
 // 不落库,本轮长没长出块看累加器。
 func durableRuns(svc *chatSvc) []durableRun {
 	sess := &chat_entity.Session{ID: earlierSessionID, ExecDeviceID: 7}
-	be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:   12,
+			Type: "claudecode",
+		},
+	}
 	tr := &turnRun{svc: svc, sess: sess, be: be, acc: turn.New(), stream: "chat:100:6600"}
 	at := &autonomousTurnRun{svc: svc, sessionID: earlierSessionID, sess: sess, be: be, acc: turn.New(), stream: "chat:100:6600"}
 	ctx := context.Background()
@@ -449,7 +459,12 @@ func TestApplyDurable_GivenCardInAnEarlierSegmentOfThisTurn_ThenTheLiveStreamIsN
 	live := StreamName(earlierSessionID, earlierMessageID)
 	tr := &turnRun{
 		svc: svc, sess: &chat_entity.Session{ID: earlierSessionID, ExecDeviceID: 7},
-		be: &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}, acc: turn.New(), stream: live,
+		be: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}, acc: turn.New(), stream: live,
 	}
 
 	tr.locked(func() {

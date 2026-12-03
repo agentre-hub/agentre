@@ -3,6 +3,7 @@ package llm_provider_repo_test
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 )
 
@@ -25,14 +27,14 @@ import (
 func setupLLMProviderRepoTest(t *testing.T) (context.Context, sqlmock.Sqlmock, llm_provider_repo.LLMProviderRepo) {
 	t.Helper()
 	ctx, _, mock := testutils.Database(t)
-	return ctx, mock, llm_provider_repo.NewLLMProvider()
+	return ctx, mock, llm_provider_repo.NewLLMProviderWithKeychain(keychain.NewMemory())
 }
 
 // providerRows 构造一行 sqlmock 返回值（llm_providers 新 schema：无 model/max_output/
 // context_window，新增 enabled + default_model_key）。
 func providerRows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
-		"id", "type", "name", "api_key", "base_url", "enabled",
+		"id", "type", "name", "base_url", "enabled",
 		"default_model_key", "provider_key", "status", "createtime", "updatetime",
 	})
 }
@@ -50,7 +52,7 @@ func TestLLMProviderRepo_Find(t *testing.T) {
 
 		convey.Convey("命中时返回实体（含 enabled/default_model_key）", func() {
 			rows := providerRows().AddRow(
-				1, string(llm_provider_entity.TypeAnthropic), "claude", "sk-test", "",
+				1, string(llm_provider_entity.TypeAnthropic), "claude", "",
 				llm_provider_entity.EnabledOn, "mk-1", "uuid-1", consts.ACTIVE, int64(0), int64(0),
 			)
 			mock.ExpectQuery("SELECT \\* FROM `llm_providers` WHERE id = \\? AND status = \\? ORDER BY `llm_providers`.`id` LIMIT \\?").
@@ -61,7 +63,7 @@ func TestLLMProviderRepo_Find(t *testing.T) {
 			assert.NoError(t, err)
 			assert.NotNil(t, got)
 			assert.Equal(t, "claude", got.Name)
-			assert.Equal(t, "sk-test", got.APIKey)
+			assert.Empty(t, got.APIKey, "key 只来自钥匙串；槽位为空就是空")
 			assert.Equal(t, llm_provider_entity.EnabledOn, got.Enabled)
 			assert.Equal(t, "mk-1", got.DefaultModelKey)
 			assert.NoError(t, mock.ExpectationsWereMet())
@@ -97,7 +99,7 @@ func TestLLMProviderRepo_FindByName(t *testing.T) {
 
 		convey.Convey("命中时返回实体", func() {
 			rows := providerRows().AddRow(
-				5, string(llm_provider_entity.TypeOpenAIChat), "openai", "sk-1", "",
+				5, string(llm_provider_entity.TypeOpenAIChat), "openai", "",
 				llm_provider_entity.EnabledOn, "", "uuid-openai", consts.ACTIVE, int64(0), int64(0),
 			)
 			mock.ExpectQuery("SELECT \\* FROM `llm_providers` WHERE name = \\? AND status = \\? ORDER BY `llm_providers`.`id` LIMIT \\?").
@@ -130,8 +132,8 @@ func TestLLMProviderRepo_List(t *testing.T) {
 
 		convey.Convey("按 id 升序过滤 status=ACTIVE", func() {
 			rows := providerRows().
-				AddRow(1, string(llm_provider_entity.TypeAnthropic), "a", "k1", "", 1, "mk-a", "ka", consts.ACTIVE, int64(0), int64(0)).
-				AddRow(2, string(llm_provider_entity.TypeOpenAIChat), "b", "k2", "", 1, "mk-b", "kb", consts.ACTIVE, int64(0), int64(0))
+				AddRow(1, string(llm_provider_entity.TypeAnthropic), "a", "", 1, "mk-a", "ka", consts.ACTIVE, int64(0), int64(0)).
+				AddRow(2, string(llm_provider_entity.TypeOpenAIChat), "b", "", 1, "mk-b", "kb", consts.ACTIVE, int64(0), int64(0))
 			mock.ExpectQuery("SELECT \\* FROM `llm_providers` WHERE status = \\? ORDER BY id ASC").
 				WithArgs(consts.ACTIVE).
 				WillReturnRows(rows)
@@ -162,6 +164,8 @@ func TestLLMProviderRepo_DeleteWithModels(t *testing.T) {
 		ctx, mock, repo := setupLLMProviderRepoTest(t)
 
 		convey.Convey("Provider 与其 Models 在同一事务内原子软删除（spec：无引用 Provider 的删除事务同时移除其 Models）", func() {
+			mock.ExpectQuery("SELECT `provider_key` FROM `llm_providers` WHERE id = \\?").
+				WillReturnRows(sqlmock.NewRows([]string{"provider_key"}).AddRow("pk"))
 			mock.ExpectBegin()
 			mock.ExpectExec("UPDATE `llm_providers` SET `status`=\\?(,`updatetime`=\\?)? WHERE id = \\?").
 				WithArgs(consts.DELETE, int64(3)).
@@ -176,6 +180,8 @@ func TestLLMProviderRepo_DeleteWithModels(t *testing.T) {
 		})
 
 		convey.Convey("Provider 软删除失败 → 整体回滚，Models 不单独删除（不留半批）", func() {
+			mock.ExpectQuery("SELECT `provider_key` FROM `llm_providers` WHERE id = \\?").
+				WillReturnRows(sqlmock.NewRows([]string{"provider_key"}).AddRow("pk"))
 			mock.ExpectBegin()
 			mock.ExpectExec("UPDATE `llm_providers` SET `status`=\\?(,`updatetime`=\\?)? WHERE id = \\?").
 				WithArgs(consts.DELETE, int64(3)).
@@ -188,6 +194,8 @@ func TestLLMProviderRepo_DeleteWithModels(t *testing.T) {
 		})
 
 		convey.Convey("Models 软删除失败 → 整体回滚，Provider 已做的软删除一并撤销", func() {
+			mock.ExpectQuery("SELECT `provider_key` FROM `llm_providers` WHERE id = \\?").
+				WillReturnRows(sqlmock.NewRows([]string{"provider_key"}).AddRow("pk"))
 			mock.ExpectBegin()
 			mock.ExpectExec("UPDATE `llm_providers` SET `status`=\\?(,`updatetime`=\\?)? WHERE id = \\?").
 				WithArgs(consts.DELETE, int64(3)).
@@ -386,7 +394,7 @@ func TestLLMProviderRepo_Update(t *testing.T) {
 // 的行，不是 providerRows() 那份裸列表。
 func providerRowsWithSyncMeta() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
-		"id", "provider_key", "type", "name", "api_key", "base_url", "enabled",
+		"id", "provider_key", "type", "name", "base_url", "enabled",
 		"default_model_key", "status", "createtime", "updatetime",
 		"sync_id", "sync_account_id", "sync_version", "sync_updated_at",
 		"sync_origin_fingerprint", "sync_deleted_at",
@@ -413,7 +421,7 @@ func TestLLMProviderRepo_UpsertFromSync(t *testing.T) {
 			before := time.Now().UnixMilli()
 
 			existingProvider := providerRowsWithSyncMeta().AddRow(
-				int64(5), "provider-key-1", string(llm_provider_entity.TypeAnthropic), "claude-old", "sk-old", "",
+				int64(5), "provider-key-1", string(llm_provider_entity.TypeAnthropic), "claude-old", "",
 				llm_provider_entity.EnabledOn, "", consts.ACTIVE, int64(1000), int64(1000),
 				"provider-key-1", int64(7), int64(42), int64(2000), "device-a", int64(0),
 			)
@@ -448,7 +456,7 @@ func TestLLMProviderRepo_UpsertFromSync(t *testing.T) {
 				Enabled: llm_provider_model_entity.EnabledOn, Status: consts.ACTIVE,
 			}}
 
-			require.NoError(t, repo.UpsertFromSync(ctx, p, models))
+			require.NoError(t, repo.UpsertFromSync(ctx, p, models, "any", "[]"))
 			assert.NoError(t, mock.ExpectationsWereMet())
 
 			assert.Equal(t, int64(1000), p.Createtime, "createtime 保留原值，不被下行覆盖成 0")
@@ -467,7 +475,7 @@ func TestLLMProviderRepo_UpsertFromSync(t *testing.T) {
 			before := time.Now().UnixMilli()
 
 			existingProvider := providerRowsWithSyncMeta().AddRow(
-				int64(5), "provider-key-1", string(llm_provider_entity.TypeAnthropic), "claude-old", "sk-old", "",
+				int64(5), "provider-key-1", string(llm_provider_entity.TypeAnthropic), "claude-old", "",
 				llm_provider_entity.EnabledOn, "", consts.ACTIVE, int64(1000), int64(1000),
 				"provider-key-1", int64(7), int64(42), int64(2000), "device-a", int64(0),
 			)
@@ -498,7 +506,7 @@ func TestLLMProviderRepo_UpsertFromSync(t *testing.T) {
 				Enabled: llm_provider_model_entity.EnabledOn, Status: consts.ACTIVE,
 			}}
 
-			require.NoError(t, repo.UpsertFromSync(ctx, p, models))
+			require.NoError(t, repo.UpsertFromSync(ctx, p, models, "any", "[]"))
 			assert.NoError(t, mock.ExpectationsWereMet())
 
 			assert.Equal(t, int64(1000), p.Createtime, "既有 provider 的 createtime 不受新模型影响")
@@ -535,7 +543,7 @@ func TestLLMProviderRepo_UpsertFromSync(t *testing.T) {
 				ModelKey: "mk-1", ModelID: "claude-sonnet-4-6", Status: consts.ACTIVE,
 			}}
 
-			require.NoError(t, repo.UpsertFromSync(ctx, p, models))
+			require.NoError(t, repo.UpsertFromSync(ctx, p, models, "any", "[]"))
 			assert.NoError(t, mock.ExpectationsWereMet())
 
 			assert.GreaterOrEqual(t, p.Createtime, before, "新建行 createtime 为落地时刻")
@@ -774,6 +782,64 @@ func TestLLMProviderRepo_DeleteModel(t *testing.T) {
 
 // ── 原子操作 ────────────────────────────────────────────────────────────────
 
+func TestLLMProviderRepo_CreateWithModels_GivenDisabledProvider_ThenInsertKeepsZero(t *testing.T) {
+	ctx, mock, repo := setupLLMProviderRepoTest(t)
+	p := &llm_provider_entity.LLMProvider{
+		ProviderKey: "pk-off", Type: string(llm_provider_entity.TypeAnthropic), Name: "disabled",
+		Enabled: llm_provider_entity.EnabledOff, Status: consts.ACTIVE,
+		Createtime: 1000, Updatetime: 1000,
+	}
+	models := []*llm_provider_model_entity.LLMProviderModel{{
+		ModelKey: "mk-on", ModelID: "model-on", Name: "on",
+		Enabled: llm_provider_model_entity.EnabledOn, Status: consts.ACTIVE,
+		Createtime: 1000, Updatetime: 1000,
+	}}
+
+	mock.ExpectBegin()
+	mock.ExpectExec("INSERT INTO `llm_providers`").WithArgs(
+		"pk-off", "anthropic", "disabled", "", 0, "", "any", "[]", 1, int64(1000), int64(1000),
+		"pk-off", int64(0), int64(0), int64(0), "", int64(0),
+	).WillReturnResult(sqlmock.NewResult(7, 1))
+	mock.ExpectExec("INSERT INTO `llm_provider_models`").WithArgs(
+		int64(7), "mk-on", "model-on", "on", 0, 0, 1, 1, int64(1000), int64(1000),
+	).WillReturnResult(sqlmock.NewResult(9, 1))
+	mock.ExpectExec("UPDATE `llm_providers` SET `default_model_key`=\\? WHERE id = \\?").
+		WithArgs("", int64(7)).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	require.NoError(t, repo.CreateWithModels(ctx, p, models, ""))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestLLMProviderRepo_CreateWithModels_GivenDisabledModel_ThenInsertKeepsZero(t *testing.T) {
+	ctx, mock, repo := setupLLMProviderRepoTest(t)
+	p := &llm_provider_entity.LLMProvider{
+		ProviderKey: "pk-on", Type: string(llm_provider_entity.TypeAnthropic), Name: "enabled",
+		Enabled: llm_provider_entity.EnabledOn, Status: consts.ACTIVE,
+		Createtime: 1000, Updatetime: 1000,
+	}
+	models := []*llm_provider_model_entity.LLMProviderModel{{
+		ModelKey: "mk-off", ModelID: "model-off", Name: "off",
+		Enabled: llm_provider_model_entity.EnabledOff, Status: consts.ACTIVE,
+		Createtime: 1000, Updatetime: 1000,
+	}}
+
+	mock.ExpectBegin()
+	mock.ExpectExec("INSERT INTO `llm_providers`").WithArgs(
+		"pk-on", "anthropic", "enabled", "", 1, "", "any", "[]", 1, int64(1000), int64(1000),
+		"pk-on", int64(0), int64(0), int64(0), "", int64(0),
+	).WillReturnResult(sqlmock.NewResult(8, 1))
+	mock.ExpectExec("INSERT INTO `llm_provider_models`").WithArgs(
+		int64(8), "mk-off", "model-off", "off", 0, 0, 0, 1, int64(1000), int64(1000),
+	).WillReturnResult(sqlmock.NewResult(10, 1))
+	mock.ExpectExec("UPDATE `llm_providers` SET `default_model_key`=\\? WHERE id = \\?").
+		WithArgs("", int64(8)).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	require.NoError(t, repo.CreateWithModels(ctx, p, models, ""))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
 func TestLLMProviderRepo_CreateWithModels(t *testing.T) {
 	convey.Convey("CreateWithModels", t, func() {
 		ctx, mock, repo := setupLLMProviderRepoTest(t)
@@ -899,27 +965,27 @@ func TestLLMProviderRepo_CountProviderReferences(t *testing.T) {
 	convey.Convey("CountProviderReferences", t, func() {
 		ctx, mock, repo := setupLLMProviderRepoTest(t)
 
-		convey.Convey("返回 Backend / Session / Route 三路计数", func() {
-			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `agent_backends` WHERE llm_provider_key = \\? AND status = \\?").
+		convey.Convey("返回引擎配置 / Session / Route 三路计数", func() {
+			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `engine_profiles` WHERE llm_provider_key = \\? AND status = \\?").
 				WithArgs("uuid-1", consts.ACTIVE).
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(2)))
 			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `chat_sessions` WHERE provider_key = \\? AND status = \\?").
 				WithArgs("uuid-1", consts.ACTIVE).
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(5)))
-			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `agent_backends` WHERE status = \\? AND json_extract\\(config_json, '\\$\\.modelRoutes'\\) LIKE \\?").
+			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `engine_profiles` WHERE status = \\? AND json_extract\\(config_json, '\\$\\.modelRoutes'\\) LIKE \\?").
 				WithArgs(consts.ACTIVE, "%uuid-1%").
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(1)))
 
 			got, err := repo.CountProviderReferences(ctx, "uuid-1")
 			assert.NoError(t, err)
-			assert.Equal(t, int64(2), got.Backends)
+			assert.Equal(t, int64(2), got.EngineProfiles)
 			assert.Equal(t, int64(5), got.Sessions)
 			assert.Equal(t, int64(1), got.Routes)
 			assert.NoError(t, mock.ExpectationsWereMet())
 		})
 
 		convey.Convey("驱动报错时透传", func() {
-			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `agent_backends` WHERE llm_provider_key = \\? AND status = \\?").
+			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `engine_profiles` WHERE llm_provider_key = \\? AND status = \\?").
 				WithArgs("uuid-1", consts.ACTIVE).
 				WillReturnError(sql.ErrConnDone)
 
@@ -934,27 +1000,27 @@ func TestLLMProviderRepo_CountModelReferences(t *testing.T) {
 	convey.Convey("CountModelReferences", t, func() {
 		ctx, mock, repo := setupLLMProviderRepoTest(t)
 
-		convey.Convey("返回 Backend / Session / Route 三路计数", func() {
-			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `agent_backends` WHERE model_key = \\? AND status = \\?").
+		convey.Convey("返回引擎配置 / Session / Route 三路计数", func() {
+			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `engine_profiles` WHERE model_key = \\? AND status = \\?").
 				WithArgs("mk-1", consts.ACTIVE).
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(1)))
 			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `chat_sessions` WHERE model_key = \\? AND status = \\?").
 				WithArgs("mk-1", consts.ACTIVE).
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(3)))
-			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `agent_backends` WHERE status = \\? AND json_extract\\(config_json, '\\$\\.modelRoutes'\\) LIKE \\?").
+			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `engine_profiles` WHERE status = \\? AND json_extract\\(config_json, '\\$\\.modelRoutes'\\) LIKE \\?").
 				WithArgs(consts.ACTIVE, "%mk-1%").
 				WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int64(0)))
 
 			got, err := repo.CountModelReferences(ctx, "mk-1")
 			assert.NoError(t, err)
-			assert.Equal(t, int64(1), got.Backends)
+			assert.Equal(t, int64(1), got.EngineProfiles)
 			assert.Equal(t, int64(3), got.Sessions)
 			assert.Equal(t, int64(0), got.Routes)
 			assert.NoError(t, mock.ExpectationsWereMet())
 		})
 
 		convey.Convey("驱动报错时透传", func() {
-			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `agent_backends` WHERE model_key = \\? AND status = \\?").
+			mock.ExpectQuery("SELECT count\\(\\*\\) FROM `engine_profiles` WHERE model_key = \\? AND status = \\?").
 				WithArgs("mk-1", consts.ACTIVE).
 				WillReturnError(sql.ErrConnDone)
 
@@ -963,4 +1029,107 @@ func TestLLMProviderRepo_CountModelReferences(t *testing.T) {
 			assert.NoError(t, mock.ExpectationsWereMet())
 		})
 	})
+}
+
+// Given 一份读得早的供应商实体 When Update 回写整行 Then 「谁能连到」两列不在 UPDATE 里——
+// 它们只由 UpdateReach 写，本地整行回写不得把它们拍回旧值。下行落地是例外：UpsertFromSync
+// 把校验过的 reach 和整行写在同一事务里（见下面两条 UpsertFromSync 用例）。
+// 参数个数是证据：9 个业务列（api_key 住钥匙串，也不在其中）+ 6 个同步元数据 + WHERE id = 16，没有 reach 两列。
+func TestLLMProviderRepo_WholeRowWritesLeaveReachAlone(t *testing.T) {
+	args := make([]driver.Value, 16)
+	for i := range args {
+		args[i] = sqlmock.AnyArg()
+	}
+	convey.Convey("whole-row writes", t, func() {
+		ctx, mock, repo := setupLLMProviderRepoTest(t)
+
+		convey.Convey("Update", func() {
+			mock.ExpectBegin()
+			mock.ExpectExec("UPDATE `llm_providers` SET").WithArgs(args...).WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectCommit()
+			require.NoError(t, repo.Update(ctx, &llm_provider_entity.LLMProvider{ID: 8, ProviderKey: "k", Type: "anthropic", Name: "n", ReachMode: "devices", ReachDevicesJSON: `["sha256:a"]`, Status: consts.ACTIVE}))
+			assert.NoError(t, mock.ExpectationsWereMet())
+		})
+
+	})
+}
+
+func TestLLMProviderRepo_UpdateReach(t *testing.T) {
+	ctx, mock, repo := setupLLMProviderRepoTest(t)
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE `llm_providers` SET `reach_devices_json`=\\?,`reach_mode`=\\?,`updatetime`=\\? WHERE id = \\?").
+		WithArgs(`["sha256:a"]`, "devices", sqlmock.AnyArg(), int64(8)).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	require.NoError(t, repo.UpdateReach(ctx, 8, "devices", `["sha256:a"]`))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// 下行新建：停用的 provider / model 与「谁能连到」在同一个 INSERT 事务里落地，
+// 不能先生成一行 any 再补窄写。
+func TestLLMProviderRepo_UpsertFromSync_GivenNewDisabledProviderAndModelWithNarrowReach(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	kc := keychain.NewMemory()
+	repo := llm_provider_repo.NewLLMProviderWithKeychain(kc)
+
+	p := &llm_provider_entity.LLMProvider{
+		ProviderKey: "pk-new", Type: string(llm_provider_entity.TypeAnthropic), Name: "n",
+		APIKey: "sk-new", Enabled: llm_provider_entity.EnabledOff, Status: consts.ACTIVE,
+	}
+	models := []*llm_provider_model_entity.LLMProviderModel{{
+		ModelKey: "mk-off", ModelID: "m", Enabled: llm_provider_model_entity.EnabledOff, Status: consts.ACTIVE,
+	}}
+
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT \\* FROM `llm_providers` WHERE provider_key = \\? ORDER BY `llm_providers`.`id` LIMIT \\?").
+		WithArgs("pk-new", 1).WillReturnError(gorm.ErrRecordNotFound)
+	mock.ExpectExec("INSERT INTO `llm_providers`").WithArgs(
+		"pk-new", "anthropic", "n", "", 0, "", "devices", `["sha256:a"]`, 1,
+		sqlmock.AnyArg(), sqlmock.AnyArg(), "pk-new", int64(0), int64(0), int64(0), "", int64(0),
+	).WillReturnResult(sqlmock.NewResult(9, 1))
+	mock.ExpectQuery("SELECT \\* FROM `llm_provider_models` WHERE model_key = \\? ORDER BY `llm_provider_models`.`id` LIMIT \\?").
+		WithArgs("mk-off", 1).WillReturnError(gorm.ErrRecordNotFound)
+	mock.ExpectExec("INSERT INTO `llm_provider_models`").WithArgs(
+		int64(9), "mk-off", "m", "", 0, 0, 0, 1, sqlmock.AnyArg(), sqlmock.AnyArg(),
+	).WillReturnResult(sqlmock.NewResult(11, 1))
+	mock.ExpectExec("UPDATE `llm_provider_models` SET `status`=\\? WHERE \\(provider_id = \\? AND status = \\?\\) AND model_key NOT IN \\(\\?\\)").
+		WithArgs(consts.DELETE, int64(9), consts.ACTIVE, "mk-off").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+
+	require.NoError(t, repo.UpsertFromSync(ctx, p, models, "devices", `["sha256:a"]`))
+	assert.NoError(t, mock.ExpectationsWereMet())
+	assert.Equal(t, llm_provider_entity.EnabledOff, p.Enabled)
+	assert.Equal(t, llm_provider_model_entity.EnabledOff, models[0].Enabled)
+	assert.Equal(t, "devices", p.ReachMode)
+	assert.Equal(t, `["sha256:a"]`, p.ReachDevicesJSON)
+	got, err := kc.Get(keychain.LLMProviderAPIKeyAccount("pk-new"))
+	require.NoError(t, err)
+	assert.Equal(t, "sk-new", got)
+}
+
+// 下行更新：reach 与整行写在同一个 UPDATE / 同一个事务里，不再另起一次 UpdateReach。
+func TestLLMProviderRepo_UpsertFromSync_GivenExistingRow_ThenReachIsUpdatedInTheSameTransaction(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	repo := llm_provider_repo.NewLLMProviderWithKeychain(keychain.NewMemory())
+
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT \\* FROM `llm_providers` WHERE provider_key = \\? ORDER BY `llm_providers`.`id` LIMIT \\?").
+		WithArgs("k", 1).
+		WillReturnRows(providerRowsWithSyncMeta().AddRow(
+			int64(5), "k", "anthropic", "old", "", llm_provider_entity.EnabledOn, "", consts.ACTIVE,
+			int64(1), int64(1), "k", int64(7), int64(42), int64(2), "d", int64(0)))
+	mock.ExpectExec("UPDATE `llm_providers` SET").WithArgs(
+		"k", "anthropic", "n", "", 1, "", "devices", `["sha256:a"]`, 1, int64(1),
+		sqlmock.AnyArg(), "k", int64(7), int64(42), int64(2), "d", int64(0), int64(5),
+	).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("UPDATE `llm_provider_models` SET `status`=\\?").
+		WithArgs(consts.DELETE, int64(5), consts.ACTIVE).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+
+	require.NoError(t, repo.UpsertFromSync(ctx, &llm_provider_entity.LLMProvider{
+		ProviderKey: "k", Type: "anthropic", Name: "n", Enabled: llm_provider_entity.EnabledOn,
+		Status: consts.ACTIVE,
+	}, nil, "devices", `["sha256:a"]`))
+	assert.NoError(t, mock.ExpectationsWereMet())
 }

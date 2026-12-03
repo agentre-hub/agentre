@@ -33,6 +33,20 @@ func TestInboundQueueRepo_ListByAccount(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+func TestInboundQueueRepo_ListByTypes_ReadsOnlyThoseTypes(t *testing.T) {
+	ctx, mock, repo := setupInboundQueueRepo(t)
+	mock.ExpectQuery("SELECT \\* FROM `sync_inbound_queue` WHERE sync_account_id = \\? AND entity_type IN \\(\\?,\\?\\) ORDER BY received_at ASC, id ASC").
+		WithArgs(int64(1), "llm_provider", "agent").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "sync_account_id", "entity_sync_id"}).
+			AddRow(int64(1), int64(1), "prov-1"))
+
+	rows, err := repo.ListByTypes(ctx, 1, []string{"llm_provider", "agent"})
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "prov-1", rows[0].EntitySyncID)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
 func discardedLostChange(syncID string) *syncqueue_entity.LostChange {
 	return &syncqueue_entity.LostChange{
 		SyncAccountID: 1, EntityType: "agent", EntitySyncID: syncID,

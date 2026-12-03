@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -120,7 +120,7 @@ func TestRuntime_AutonomousTurn_GivenItFailedOrWasStopped_ThenLeftoverSteersAreN
 			src <- agentruntime.AutonomousTurn{Events: events, Result: result, Trigger: "background_task"}
 			waitDone(t, notif, wire.NotifyAutonomousTurnStarted, 1, "the autonomous turn to start")
 			if stopped {
-				h.Adopt(ctx, cid, agent_backend_entity.TypeClaudeCode)
+				h.Adopt(ctx, cid, engine_profile_entity.TypeClaudeCode)
 				_, err := h.Abort(ctx, &agentrewire.RuntimeAbortRequest{ConversationId: cid})
 				require.NoError(t, err)
 			}
@@ -147,8 +147,8 @@ func TestRuntime_Fanout_GivenAQueuedCompact_ThenItRunsAsACompactionBeforeTheRest
 	}
 	ctx, notif, sess, h := setupRuntimeTestWithSessions(t, rt)
 	cid := convID(84)
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex)}
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: cid, UserText: "hi"})
+	be := engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeCodex)}}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), ConversationId: cid, UserText: "hi"})
 	require.NoError(t, err)
 	for i := range turns.turns {
 		close(turns.turns[i].events)
@@ -195,9 +195,9 @@ func startPiTurn(t *testing.T, h interface {
 	Run(context.Context, *agentrewire.RuntimeRunRequest) (*agentrewire.RuntimeRunResponse, error)
 }, cid, generation string) {
 	t.Helper()
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)}
+	be := engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypePiAgent)}}
 	params := &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: cid, PermissionMode: generation, Cwd: "/work", Compact: true,
+		EngineProfile: engineProfileProto(t, be), ConversationId: cid, PermissionMode: generation, Cwd: "/work", Compact: true,
 	}
 	_, err := h.Run(context.Background(), params)
 	require.NoError(t, err)
@@ -233,8 +233,8 @@ func TestRuntime_PiFanout_GivenSteersHeldDuringACompaction_ThenTheyBecomeTheNext
 	assert.Equal(t, 1, closed, "the finished generation releases its process before the next turn")
 	assert.Zero(t, countStep(sess.steps(), "finish:"+cid), "the row stays running: the next turn already holds it")
 
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)}
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: cid, PermissionMode: "generation-other"})
+	be := engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypePiAgent)}}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), ConversationId: cid, PermissionMode: "generation-other"})
 	assert.ErrorIs(t, err, wire.ErrSessionRunning, "nobody can squeeze a turn in between")
 
 	close(rt.replay.events)
@@ -292,7 +292,9 @@ func (r partlyCancelableRT) SteerCancellable(_ int64, queuedID string) bool {
 func TestRuntime_Steer_CancellableFollowsTheMessage(t *testing.T) {
 	ctx, _, h, live := runtimeWithLiveSession(t, &fullRT{}, 88)
 	defer close(live)
-	h.SwapRuntimeFor(func(agent_backend_entity.BackendType) agentruntime.Runtime { return partlyCancelableRT{held: "q-held"} })
+	h.SwapRuntimeFor(func(engine_profile_entity.BackendType) agentruntime.Runtime {
+		return partlyCancelableRT{held: "q-held"}
+	})
 
 	for id, want := range map[string]bool{"q-held": true, "q-sent": false} {
 		res, err := h.Steer(ctx, &agentrewire.RuntimeSteerRequest{ConversationId: convID(88), QueuedId: id, Text: "x"})

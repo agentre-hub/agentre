@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 )
@@ -70,8 +70,8 @@ func TestSessionSettingNotice_GivenAttachedPeer_ThenPublishedInPlaceBeforeTheNex
 					return &cp, nil
 				}).AnyTimes()
 			deps.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-			deps.backend.EXPECT().Find(gomock.Any(), int64(11)).Return(&agent_backend_entity.AgentBackend{
-				ID: 11, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE,
+			deps.engine.EXPECT().Find(gomock.Any(), int64(11)).Return(&engine_profile_entity.EngineProfile{
+				ID: 11, Type: string(engine_profile_entity.TypeCodex), Status: consts.ACTIVE,
 			}, nil).AnyTimes()
 			// 落库的转录:attach 时为空,之后按建行顺序长出 notice 与下一轮的用户消息。
 			var stored []*chat_entity.Message

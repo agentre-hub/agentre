@@ -22,11 +22,10 @@
       "loading": "正在加载组织架构…",
       "newAgent": {
         "agentOption": "Agent · {{name}}",
-        "backend": "后端",
         "departmentOption": "部门 · {{name}}",
-        "description": "设置 Agent 的名称、挂载位置和执行后端。",
-        "intentHint": "创建后先配后端再对话",
-        "intentSettings": "去设置 → Agent 后端",
+        "description": "设置 Agent 的名称和挂载位置。",
+        "intentHint": "创建后先选好引擎配置再对话",
+        "intentSettings": "去设置 → 引擎配置",
         "placement": "选择部门或上级 Agent"
       },
       "newDepartment": {
@@ -51,15 +50,15 @@
       "filters": {
         "entry": "筛选",
         "entryAria": "筛选 Agent",
-        "backendAria": "按后端筛选",
         "reportsToAria": "按汇报对象筛选",
-        "backendLabel": "后端：{{name}}",
         "reportsToLabel": "汇报给：{{name}}",
         "searchLabel": "搜索：{{value}}",
         "clear": "清除条件 {{label}}",
         "clearAll": "清除全部条件",
         "needsSetup": "待配置",
-        "needsSetupAria": "按配置状态筛选"
+        "needsSetupAria": "按配置状态筛选",
+        "engineAria": "按引擎配置筛选",
+        "engineLabel": "引擎配置：{{name}}"
       },
       "noMatch": {
         "title": "未找到 Agent",
@@ -93,30 +92,6 @@
       "actions": {
         "deleteAgent": "删除 Agent"
       },
-      "backend": {
-        "configureProvider": "去配置 LLM 供应商",
-        "goAgentBackendSettings": "去 Agent 后端设置",
-        "providerGapDescription": "内置 SDK 后端通过 LLM 供应商执行任务，当前还没有已激活的供应商。",
-        "providerGapTitle": "还需要一个 LLM 供应商"
-      },
-      "execTargets": {
-        "title": "执行目标",
-        "add": "添加",
-        "addFull": "添加执行目标",
-        "moved": "已移到第 {{position}} 位，共 {{total}} 位。",
-        "localMachine": "本机",
-        "emptyTitle": "这个 Agent 还不能对话",
-        "emptyHint": "至少要有一项，这个 Agent 才能起会话。",
-        "saveRejected": "保存被拒：请至少添加一个执行目标。",
-        "allUnavailableTitle": "「{{name}}」现在没有可用的执行机器",
-        "addPanel": {
-          "searchPlaceholder": "搜索机器或后端…",
-          "alreadyInList": "已在列表中",
-          "unpaired": "未配对"
-        },
-        "loading": "正在加载执行目标…",
-        "emptyDescription": "绑定一个 Agent 后端后即可开始对话；内置后端需要额外的 LLM 供应商。"
-      },
       "charCount": "{{count}} 字",
       "deleteDialog": {
         "description": "该 Agent 的对话、技能与状态记录都会一并清除，该操作不可撤销。",
@@ -128,21 +103,15 @@
       },
       "departmentLead": "{{name}} 部门长",
       "skills": {
-        "manage": "管理技能",
         "count": "继承 {{inherit}} · 强制开 {{on}} · 强制关 {{off}}",
-        "countCompact": "继承 {{inherit}} · 开 {{on}} · 关 {{off}}",
-        "inheritNote": "灰=继承全局已启用 · 蓝=仅此 agent 强制开 · 红=仅此 agent 强制关(不动全局)。改动下次起新会话生效。",
-        "empty": "未授予技能包",
-        "loadFailed": "没能列出这一档可用的技能包",
-        "copyFrom": "复制自",
-        "copyFromDisabledHint": "后端类型不同，包 ID 对不上",
-        "offlineNote": "机器离线，列不出可添加的包 · 已授权的仍可移除"
+        "loadFailed": "没能列出可用的技能包"
       },
       "skillPicker": {
         "title": "添加技能 · Skill Packs",
-        "subtitleForTarget": "第 {{index}} 档 · {{machine}} · {{backend}} —— 只影响这一档",
         "searchPlaceholder": "搜索技能包 / 描述…",
-        "personalNote": "个人技能（~/.claude/skills）始终可用，CLI 不支持单独开关"
+        "personalNote": "个人技能（~/.claude/skills）始终可用，CLI 不支持单独开关",
+        "subtitleForMember": "{{runtime}} · 读自 {{device}}",
+        "subtitleNoDevice": "{{runtime}} · 没有能跑它的在线设备，只列出推荐与已授权的包"
       },
       "skillCatalog": {
         "group": {
@@ -154,7 +123,8 @@
         "globalEnabled": "全局已启用",
         "globalDisabled": "全局未启用"
       },
-      "systemPrompt": "系统提示词"
+      "systemPrompt": "系统提示词",
+      "localMachine": "本机"
     },
     "department": {
       "addGroup": "添加 Agent 或子部门",

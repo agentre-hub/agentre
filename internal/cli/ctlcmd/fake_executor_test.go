@@ -54,8 +54,8 @@ func modelDoc(m *agentrewire.CtlModel) *agentrewire.CtlResource {
 	return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Model{Model: m}}
 }
 
-func backendDoc(b *agentrewire.CtlBackend) *agentrewire.CtlResource {
-	return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Backend{Backend: b}}
+func engineDoc(e *agentrewire.CtlEngine) *agentrewire.CtlResource {
+	return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Engine{Engine: e}}
 }
 
 // newFakeExecutor 起一个带固定数据集的假执行者。数据集里故意放了两个同名的 docs 项目
@@ -70,9 +70,10 @@ func newFakeExecutor(t *testing.T, token string) (*fakeExecutor, *httptest.Serve
 			deptDoc(&agentrewire.CtlDepartment{Id: 7, Name: "临时小组", ParentId: 2}),
 		},
 		agentrewire.CtlKind_CTL_KIND_AGENT: {
-			agentDoc(&agentrewire.CtlAgent{Id: 3, Name: "architect", DepartmentId: 2, BackendIds: []int64{5}, Pinned: true}),
-			agentDoc(&agentrewire.CtlAgent{Id: 12, Name: "reviewer", DepartmentId: 2, BackendIds: []int64{5}}),
-			agentDoc(&agentrewire.CtlAgent{Id: 20, Name: "tester", DepartmentId: 6, BackendIds: []int64{9}}),
+			agentDoc(&agentrewire.CtlAgent{Id: 3, Name: "architect", DepartmentId: 2, EngineId: 5, Pinned: true}),
+			// reviewer 自己没指定引擎配置，生效的那份继承自部门。
+			agentDoc(&agentrewire.CtlAgent{Id: 12, Name: "reviewer", DepartmentId: 2, EngineId: 5, EngineFollows: true}),
+			agentDoc(&agentrewire.CtlAgent{Id: 20, Name: "tester", DepartmentId: 6, EngineId: 9}),
 		},
 		agentrewire.CtlKind_CTL_KIND_PROJECT: {
 			projectDoc(&agentrewire.CtlProject{Id: 1, Name: "agentre", Path: "/src/agentre", MemberAgentIds: []int64{3}}),
@@ -93,10 +94,10 @@ func newFakeExecutor(t *testing.T, token string) (*fakeExecutor, *httptest.Serve
 			modelDoc(&agentrewire.CtlModel{Id: 24, ProviderId: 1, Key: "0b6c-24", ModelId: "claude/dup", Enabled: true}),
 			modelDoc(&agentrewire.CtlModel{Id: 25, ProviderId: 1, Key: "0b6c-25", ModelId: "claude/dup", Enabled: true}),
 		},
-		agentrewire.CtlKind_CTL_KIND_BACKEND: {
-			backendDoc(&agentrewire.CtlBackend{Id: 5, Name: "claude-local", Type: "claudecode", ProviderId: 1}),
-			backendDoc(&agentrewire.CtlBackend{Id: 9, Name: "codex-remote", Type: "codex", Device: "build-box", ProviderId: 4, ModelId: 21}),
-			backendDoc(&agentrewire.CtlBackend{Id: 10, Name: "claw", Type: "openclaw", TokenState: agentrewire.CtlTokenState_CTL_TOKEN_STATE_SET}),
+		agentrewire.CtlKind_CTL_KIND_ENGINE: {
+			engineDoc(&agentrewire.CtlEngine{Id: 5, Name: "claude-main", Type: "claudecode", ProviderId: 1}),
+			engineDoc(&agentrewire.CtlEngine{Id: 9, Name: "codex-main", Type: "codex", ProviderId: 4, ModelId: 21}),
+			engineDoc(&agentrewire.CtlEngine{Id: 10, Name: "claw", Type: "openclaw"}),
 		},
 	}}
 	mux := http.NewServeMux()
@@ -231,8 +232,8 @@ func docID(r *agentrewire.CtlResource) int64 {
 		return d.Provider.GetId()
 	case *agentrewire.CtlResource_Model:
 		return d.Model.GetId()
-	case *agentrewire.CtlResource_Backend:
-		return d.Backend.GetId()
+	case *agentrewire.CtlResource_Engine:
+		return d.Engine.GetId()
 	case *agentrewire.CtlResource_Memory:
 		return d.Memory.GetId()
 	}

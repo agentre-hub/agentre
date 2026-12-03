@@ -1,13 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
 /**
- * desktop 端口把 BackendItem 显式挑成 BackendView：漏一个字段不会报错，
+ * desktop 端口把 EngineProfileItem 显式挑成 EngineProfileView：漏一个字段不会报错，
  * 只会让编辑弹窗把已经存进 config_json 的值显示成空（写进去读不回）。
  */
 const mocks = vi.hoisted(() => ({
-  listAgentBackends: vi.fn(),
-  listOverlays: vi.fn(),
-  fingerprint: vi.fn(),
+  listEngineProfiles: vi.fn(),
   listHermesProviders: vi.fn(),
   loginHermes: vi.fn(),
   logoutHermes: vi.fn(),
@@ -15,20 +13,18 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../../../wailsjs/go/app/App", () => ({
-  ListAgentBackends: mocks.listAgentBackends,
-  ListAgentBackendCLIOverlays: mocks.listOverlays,
-  RemoteDeviceFingerprint: mocks.fingerprint,
+  ListEngineProfiles: mocks.listEngineProfiles,
   ListHermesAuthProviders: mocks.listHermesProviders,
-  LoginHermesBackend: mocks.loginHermes,
-  LogoutHermesBackend: mocks.logoutHermes,
-  GetBackendCredentialStatus: mocks.getBackendCredentialStatus,
+  LoginHermes: mocks.loginHermes,
+  LogoutHermes: mocks.logoutHermes,
+  GetEngineProfileCredentialStatus: mocks.getBackendCredentialStatus,
 }));
 
 import { createDesktopEngineSettingsPorts } from "../engine-ports-desktop";
 
 describe("desktop 后端的 hermes 字段", () => {
   it("Server URL 要穿过端口映射回到 UI", async () => {
-    mocks.listAgentBackends.mockResolvedValue({
+    mocks.listEngineProfiles.mockResolvedValue({
       items: [
         {
           id: 1,
@@ -39,10 +35,8 @@ describe("desktop 后端的 hermes 字段", () => {
         },
       ],
     });
-    mocks.listOverlays.mockResolvedValue({ items: [] });
-    mocks.fingerprint.mockResolvedValue("sha256:test");
 
-    const rows = await createDesktopEngineSettingsPorts().listBackends();
+    const rows = await createDesktopEngineSettingsPorts().listEngineProfiles();
 
     expect(rows[0].hermesUrl).toBe("http://127.0.0.1:9119");
   });
@@ -50,7 +44,7 @@ describe("desktop 后端的 hermes 字段", () => {
   // 与 hermesUrl 同一族的 write-read 回归：登录成功后写进 config_json 的
   // hermesAuthProvider / hermesUserId 必须能被显式映射读回来。
   it("认证 provider 与 userId 要穿过端口映射回到 UI", async () => {
-    mocks.listAgentBackends.mockResolvedValue({
+    mocks.listEngineProfiles.mockResolvedValue({
       items: [
         {
           id: 2,
@@ -63,10 +57,8 @@ describe("desktop 后端的 hermes 字段", () => {
         },
       ],
     });
-    mocks.listOverlays.mockResolvedValue({ items: [] });
-    mocks.fingerprint.mockResolvedValue("sha256:test");
 
-    const rows = await createDesktopEngineSettingsPorts().listBackends();
+    const rows = await createDesktopEngineSettingsPorts().listEngineProfiles();
 
     expect(rows[0].hermesAuthProvider).toBe("basic");
     expect(rows[0].hermesUserId).toBe("user-7");
@@ -80,7 +72,7 @@ describe("desktop 后端的 hermes 字段", () => {
     mocks.logoutHermes.mockResolvedValue({});
     const ports = createDesktopEngineSettingsPorts();
 
-    const result = await ports.loginHermesBackend?.({
+    const result = await ports.loginHermes?.({
       url: "http://10.0.0.8:9119",
       provider: "basic",
       username: "alice",
@@ -88,7 +80,7 @@ describe("desktop 后端的 hermes 字段", () => {
     });
     expect(result).toEqual({ provider: "basic", userId: "user-7" });
 
-    await ports.logoutHermesBackend?.({ id: 2, url: "http://10.0.0.8:9119" });
+    await ports.logoutHermes?.({ url: "http://10.0.0.8:9119" });
     expect(mocks.logoutHermes).toHaveBeenCalledTimes(1);
   });
 
@@ -110,61 +102,69 @@ describe("desktop 后端的 hermes 字段", () => {
   });
 });
 
-// 后端绑定设备可以不是本机：这五个操作都要把 deviceId 原样带给对应的 Wails
-// 绑定，桌面端不能自己揣着不转（task 3 已经在 Go 侧加了这个字段，这里补前端
-// 那一半的路由）。
-describe("desktop 凭据操作携带绑定设备", () => {
-  it("列提供方把 deviceId 传给 Wails 绑定", async () => {
+// 引擎配置不属于某台设备，凭据只存在本机上：这几个操作都落在本机（deviceId 为空）。
+// 退出一份已保存配置的登录时带上它的引擎配置 id，配置上显示的登录身份才会一并清掉。
+describe("desktop 凭据操作落在本机", () => {
+  it("列提供方按本机查", async () => {
     mocks.listHermesProviders.mockResolvedValue({ providers: [] });
 
     await createDesktopEngineSettingsPorts().listHermesAuthProviders?.(
       "http://10.0.0.8:9119",
-      "sha256:remote-daemon",
     );
 
     expect(mocks.listHermesProviders).toHaveBeenCalledWith(
-      expect.objectContaining({
-        url: "http://10.0.0.8:9119",
-        deviceId: "sha256:remote-daemon",
-      }),
+      expect.objectContaining({ url: "http://10.0.0.8:9119", deviceId: "" }),
     );
   });
 
-  it("登录把 deviceId 传给 Wails 绑定", async () => {
+  it("登录落在本机", async () => {
     mocks.loginHermes.mockResolvedValue({ provider: "basic", userId: "u" });
 
-    await createDesktopEngineSettingsPorts().loginHermesBackend?.({
+    await createDesktopEngineSettingsPorts().loginHermes?.({
       url: "http://10.0.0.8:9119",
       provider: "basic",
       username: "alice",
       password: "secret",
-      deviceId: "sha256:remote-daemon",
     });
 
     expect(mocks.loginHermes).toHaveBeenCalledWith(
-      expect.objectContaining({ deviceId: "sha256:remote-daemon" }),
+      expect.objectContaining({ url: "http://10.0.0.8:9119", deviceId: "" }),
     );
   });
 
-  it("登出把 deviceId 传给 Wails 绑定", async () => {
+  it("登出落在本机，带上已保存配置的引擎配置 id", async () => {
     mocks.logoutHermes.mockResolvedValue({});
 
-    await createDesktopEngineSettingsPorts().logoutHermesBackend?.({
-      id: 2,
+    await createDesktopEngineSettingsPorts().logoutHermes?.({
+      engineProfileId: 7,
       url: "http://10.0.0.8:9119",
-      deviceId: "sha256:remote-daemon",
     });
 
-    expect(mocks.logoutHermes).toHaveBeenCalledWith(
+    expect(mocks.logoutHermes.mock.lastCall?.[0]).toEqual(
       expect.objectContaining({
-        id: 2,
+        engineProfileId: 7,
         url: "http://10.0.0.8:9119",
-        deviceId: "sha256:remote-daemon",
+        deviceId: "",
       }),
     );
   });
 
-  it("凭据状态查询把 type/syncId/hermesUrl/deviceId 传给 Wails 绑定，并去掉包装", async () => {
+  it("还没保存的草稿登出只按 URL（引擎配置 id 为 0）", async () => {
+    mocks.logoutHermes.mockResolvedValue({});
+
+    await createDesktopEngineSettingsPorts().logoutHermes?.({
+      url: "http://10.0.0.8:9119",
+    });
+
+    expect(mocks.logoutHermes.mock.lastCall?.[0]).toEqual(
+      expect.objectContaining({
+        engineProfileId: 0,
+        url: "http://10.0.0.8:9119",
+      }),
+    );
+  });
+
+  it("凭据状态查询按 type/syncId/hermesUrl 查本机，并去掉包装", async () => {
     mocks.getBackendCredentialStatus.mockResolvedValue({
       openClawTokenSaved: true,
       hermesLoggedIn: false,
@@ -173,10 +173,9 @@ describe("desktop 凭据操作携带绑定设备", () => {
     });
 
     const status =
-      await createDesktopEngineSettingsPorts().backendCredentialStatus?.({
+      await createDesktopEngineSettingsPorts().engineProfileCredentialStatus?.({
         type: "openclaw",
         syncId: "sync-1",
-        deviceId: "sha256:remote-daemon",
       });
 
     expect(mocks.getBackendCredentialStatus).toHaveBeenCalledWith(
@@ -184,7 +183,7 @@ describe("desktop 凭据操作携带绑定设备", () => {
         type: "openclaw",
         syncId: "sync-1",
         hermesUrl: "",
-        deviceId: "sha256:remote-daemon",
+        deviceId: "",
       }),
     );
     expect(status).toEqual({

@@ -1,130 +1,160 @@
-import { AlertTriangle } from "lucide-react";
+import * as React from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  Alert,
-  AlertDescription,
-  AlertTitle,
-  Button,
+  OrgEngineField,
+  OrgExecConstraintField,
+  OrgMemberAvailability,
+  type OrgExecConstraint,
 } from "@agentre-hub/agentre-ui";
 
 import { openSettings } from "@/stores/settings-dialog-store";
 
 import type {
-  agent_backend_svc,
+  engine_profile_svc,
   department_svc,
 } from "../../../../wailsjs/go/models";
 
-import { ExecTargetList, type ExecTargetRow } from "./exec-target-list";
-import type { useExecTargetAvailability } from "./use-exec-target-availability";
+import { openDeviceInSettings } from "../settings/device-focus";
+import { openEngineProfileCreate } from "../settings/engine-profile-create";
+import {
+  effectiveOption,
+  engineProfileOption,
+  memberFollow,
+  type MemberEngineWrites,
+} from "./member-engine";
+import { MemberSkillsBlock } from "./member-skills-block";
+import type { OrgAgent, OrgDepartment } from "./types";
+import { useMemberExecution } from "./use-member-execution";
 
-type Availability = ReturnType<typeof useExecTargetAvailability>["byBackendId"];
+type Wrap = <R>(fn: () => Promise<R>) => Promise<R | null>;
 
-/** 三栏里的「执行」栏：不可对话提示 + 执行目标列表 + 技能说明。 */
+/**
+ * 三栏里的「执行」栏（规格 2026-11-25「成员详情『执行』栏」）：自上而下 引擎 / 技能 /
+ * 在哪跑 / 现在能跑在。每一块改动立刻写（经 wrap 走成员页的自动保存状态），写完的执行
+ * 设置就地换上，派发判定与技能目录跟着重读。
+ */
 export function OrgDetailAgentExecution({
-  agentId,
-  agentName,
-  availability,
-  targets,
-  backends,
-  builtinMissingProvider,
-  hasExecTargets,
-  loading,
-  saveRejected,
-  onChange,
-  onReorder,
-  onSkillsChange,
+  agent,
+  departments,
+  engineProfiles,
+  writes,
+  wrap,
 }: {
-  agentId: number;
-  agentName: string;
-  availability: Availability;
-  targets: ExecTargetRow[];
-  backends: agent_backend_svc.BackendItem[];
-  builtinMissingProvider: boolean;
-  hasExecTargets: boolean;
-  loading: boolean;
-  saveRejected: boolean;
-  onChange: (next: ExecTargetRow[]) => void;
-  onReorder: (next: ExecTargetRow[]) => void;
-  onSkillsChange: (
-    agentBackendId: number,
-    skills: department_svc.AgentSkillDTO[],
-  ) => void;
+  agent: OrgAgent;
+  departments: OrgDepartment[];
+  engineProfiles: engine_profile_svc.EngineProfileItem[];
+  writes: MemberEngineWrites;
+  wrap: Wrap;
 }) {
   const { t } = useTranslation();
+  const refreshKey = [
+    agent.updatetime,
+    agent.departmentId,
+    agent.effectiveEngine?.engineProfileId ?? 0,
+  ].join(":");
+  const exec = useMemberExecution(agent.id, refreshKey);
+  const { view, applyView, reloadAvailability, reloadCatalog } = exec;
+
+  const options = React.useMemo(
+    () => engineProfiles.map(engineProfileOption),
+    [engineProfiles],
+  );
+  // 执行设置没读到之前，引擎卡按 LoadOrg 带的引用与生效配置画。
+  const value = view?.engineProfileId ?? agent.engineProfileId ?? 0;
+  const inherited = view
+    ? effectiveOption(view.inherited, options)
+    : value === 0
+      ? effectiveOption(agent.effectiveEngine, options)
+      : null;
+  const grants = view?.skillGrants ?? [];
+  const invalid = view?.invalidSkillGrants ?? [];
+  const constraint: OrgExecConstraint = {
+    mode: (view?.constraint?.mode as OrgExecConstraint["mode"]) || "any",
+    labels: view?.constraint?.labels ?? [],
+    devices: view?.constraint?.devices ?? [],
+  };
+
+  const labelCandidates = React.useMemo(() => {
+    const seen = new Set<string>();
+    for (const d of exec.devices) for (const l of d.labels ?? []) seen.add(l);
+    return [...seen];
+  }, [exec.devices]);
+
+  const setEngine = (engineProfileId: number) =>
+    void wrap(() =>
+      writes.setMemberEngine({ agentId: agent.id, engineProfileId }),
+    ).then((v) => {
+      applyView(v);
+      void reloadAvailability();
+      void reloadCatalog(false);
+    });
+
+  const setConstraint = (next: OrgExecConstraint) =>
+    void wrap(() =>
+      writes.setMemberExecConstraint({ agentId: agent.id, constraint: next }),
+    ).then((v) => {
+      applyView(v);
+      void reloadAvailability();
+    });
+
+  const setSkills = (skills: department_svc.AgentSkillDTO[]) =>
+    void wrap(() =>
+      writes.setMemberSkillGrants({ agentId: agent.id, skills }),
+    ).then((v) => {
+      applyView(v);
+      void reloadCatalog(false);
+    });
+
   return (
     <section
       aria-label={t("org.detail.columns.execution")}
       data-slot="org-detail-col-execution"
-      className="flex min-w-0 flex-col gap-4"
+      className="flex min-w-0 flex-col gap-5"
     >
       <h3 className="font-mono text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
         {t("org.detail.columns.execution")}
       </h3>
-      {builtinMissingProvider ? <ProviderGapAlert /> : null}
-      {/* 执行目标区只有这一个列表：它恒等于这台电脑当前实际的派发顺序，
-          每一档的技能折在它自己那一行里。 */}
-      <ExecTargetList
-        agentId={agentId}
-        agentName={agentName}
-        availability={availability}
-        targets={targets}
-        backends={backends}
-        onChange={onChange}
-        onReorder={onReorder}
-        onSkillsChange={onSkillsChange}
-        loading={loading}
-        saveRejected={saveRejected}
+      <OrgEngineField
+        scope="member"
+        value={value}
+        profiles={options}
+        inherited={inherited}
+        follow={memberFollow(
+          agent.departmentId ?? 0,
+          departments,
+          agent.departmentName,
+        )}
+        onChange={setEngine}
+        onCreateProfile={openEngineProfileCreate}
       />
-      {/* 技能三种色调的图例只出一次：芯片本身折在各行里，逐行重复一遍图例
-          比不给还吵。 */}
-      {hasExecTargets && (
-        <p className="font-mono text-2xs text-muted-foreground">
-          {t("org.agent.skills.inheritNote")}
-        </p>
-      )}
+      <MemberSkillsBlock
+        grants={grants}
+        invalid={invalid}
+        catalog={exec.catalog}
+        loading={exec.catalogLoading}
+        error={exec.catalogError}
+        onLoad={reloadCatalog}
+        onChange={setSkills}
+      />
+      <OrgExecConstraintField
+        value={constraint}
+        labelCandidates={labelCandidates}
+        devices={exec.devices.map((d) => ({
+          fingerprint: d.fingerprint,
+          name: d.name,
+          kind: d.kind,
+          isSelf: d.isSelf,
+        }))}
+        onChange={setConstraint}
+      />
+      <OrgMemberAvailability
+        state={exec.availability}
+        providerName={exec.providerName}
+        onOpenDevice={openDeviceInSettings}
+        onReorder={() => openSettings("remote-devices")}
+        onRetry={() => void reloadAvailability()}
+      />
     </section>
-  );
-}
-
-/**
- * 任务 8：不可对话状态内联提示（继续只覆盖单档场景——多档时"哪一档缺什么"已经在
- * 执行目标列表的逐行徽标 + 全部不可用横幅里说明，不需要在这里重复一份笼统提示）。
- * 「没有任何执行目标」不在这里说：那一条与列表空态是同一个条件，只由列表说一次。
- */
-function ProviderGapAlert() {
-  const { t } = useTranslation();
-  return (
-    <Alert
-      className="bg-status-waiting-bg text-xs"
-      data-testid="org-agent-provider-gap"
-    >
-      <AlertTriangle className="size-4" aria-hidden="true" />
-      <AlertTitle className="text-xs">
-        {t("org.agent.backend.providerGapTitle")}
-      </AlertTitle>
-      <AlertDescription className="text-2xs">
-        {t("org.agent.backend.providerGapDescription")}
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Button
-            type="button"
-            size="sm"
-            className="h-7 px-2.5 text-2xs"
-            onClick={() => openSettings("llm-providers")}
-          >
-            {t("org.agent.backend.configureProvider")}
-          </Button>
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            className="h-auto px-0 text-2xs"
-            onClick={() => openSettings("agent-backend")}
-          >
-            {t("org.agent.backend.goAgentBackendSettings")}
-          </Button>
-        </div>
-      </AlertDescription>
-    </Alert>
   );
 }

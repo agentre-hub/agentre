@@ -31,7 +31,6 @@ function mkAgent(
     backendType: "claudecode",
     chattable: true,
     pinned: false,
-    chattableHint: "",
     activeCount: 0,
     recentCount: 0,
     totalSessions: 0,
@@ -91,7 +90,6 @@ describe("CommandPalette — ⌘N opens command mode and lists agents (BDD)", ()
           id: 3,
           name: "未绑后端",
           chattable: false,
-          chattableHint: "请在组织页绑定后端",
           blockReason: "no-backend",
         }),
       ],
@@ -514,7 +512,7 @@ describe("CommandPalette — Backspace 键盘流：先清 context，再退出命
     expect(screen.queryByLabelText("Command mode")).toBeTruthy();
   });
 
-  it("Given empty payload + NO projectContext, Then Backspace exits command mode (legacy behavior preserved)", async () => {
+  it("Given empty payload + NO projectContext, Then Backspace exits command mode", async () => {
     appMocks.ListChatAgents.mockResolvedValue({ agents: [] });
     appMocks.ProjectListTree.mockResolvedValue([]);
     renderHarness();
@@ -971,9 +969,9 @@ describe("CommandPalette — Tab / Shift+Tab 原地轮换项目 (BDD)", () => {
   });
 });
 
-describe("CommandPalette — ⌘N 的项目选择不挂在 /projects 路由上（回归）", () => {
-  // 「项目」合并进会话索引后 /projects 只剩一条重定向，索引页本身挂在 /chat。
-  // 项目选择条一旦按路由开关，用户就再也够不到它。
+describe("CommandPalette — ⌘N 的项目选择不按路由开关（回归）", () => {
+  // 会话索引就是 ⌘N 打开的那一页（/chat）。项目选择条一旦按路由开关，用户就再也
+  // 够不到它。
   it("Given 会话索引所在的 /chat + ⌘N, Then ContextBar 可见，项目可选", async () => {
     appMocks.ListChatAgents.mockResolvedValue({
       agents: [mkAgent({ id: 1, name: "CEO 助手" })],
@@ -1436,7 +1434,6 @@ describe("CommandPalette — 非可对话 agent：需要先配置 分组 + 选�
           name: "未绑后端",
           chattable: false,
           blockReason: "no-backend",
-          chattableHint: "请在组织页绑定后端",
         }),
       ],
     });

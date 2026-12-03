@@ -23,6 +23,8 @@ import (
 // stubAvatarTransport 是 avatarTransport 的替身：记下每一次 Put / Get，按脚本回应。
 type stubAvatarTransport struct {
 	putCalls []avatarPutCall
+	putErrs  []error
+	getErrs  []error
 
 	getCalled      int
 	getLastHash    string
@@ -33,12 +35,24 @@ type stubAvatarTransport struct {
 
 func (s *stubAvatarTransport) PutAvatar(_ context.Context, contentHash, contentType, content string) error {
 	s.putCalls = append(s.putCalls, avatarPutCall{Hash: contentHash, ContentType: contentType, Content: content})
+	if len(s.putErrs) > 0 {
+		err := s.putErrs[0]
+		s.putErrs = s.putErrs[1:]
+		return err
+	}
 	return nil
 }
 
 func (s *stubAvatarTransport) GetAvatar(_ context.Context, contentHash string) (string, string, error) {
 	s.getCalled++
 	s.getLastHash = contentHash
+	if len(s.getErrs) > 0 {
+		err := s.getErrs[0]
+		s.getErrs = s.getErrs[1:]
+		if err != nil {
+			return "", "", err
+		}
+	}
 	if s.getErr != nil {
 		return "", "", s.getErr
 	}
@@ -186,6 +200,7 @@ func TestAgentAdapter_ApplyFetchesAvatarWhenNotHeld(t *testing.T) {
 	var created *agent_entity.Agent
 	agents.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, a *agent_entity.Agent) error { created = a; return nil })
+	agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).Return(nil)
 	agent_repo.RegisterAgent(agents)
 
 	hash := avatarHash(testAvatarDataURL)
@@ -193,7 +208,7 @@ func TestAgentAdapter_ApplyFetchesAvatarWhenNotHeld(t *testing.T) {
 
 	err := (&agentAdapter{avatar: avatar}).apply(context.Background(), &inbound{
 		Kind: syncwire.KindAgent, SyncID: "agent-1", Version: 1,
-		Payload: []byte(`{"name":"Landed","avatar_hash":"` + hash + `"}`),
+		Payload: []byte(`{"name":"Landed","avatar_hash":"` + hash + `","memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`),
 	}, map[string]int64{})
 
 	require.NoError(t, err)
@@ -225,12 +240,13 @@ func TestAgentAdapter_ApplySkipsFetchWhenAlreadyHoldingSameHash(t *testing.T) {
 	var updated *agent_entity.Agent
 	agents.EXPECT().UpdateRow(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, a *agent_entity.Agent) error { updated = a; return nil })
+	agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).Return(nil)
 	agent_repo.RegisterAgent(agents)
 
 	avatar := &stubAvatarTransport{}
 	err := (&agentAdapter{avatar: avatar}).apply(context.Background(), &inbound{
 		Kind: syncwire.KindAgent, SyncID: "agent-1", Version: 2,
-		Payload: []byte(`{"name":"Renamed","avatar_hash":"` + hash + `"}`),
+		Payload: []byte(`{"name":"Renamed","avatar_hash":"` + hash + `","memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`),
 	}, map[string]int64{})
 
 	require.NoError(t, err)
@@ -251,6 +267,7 @@ func TestAgentAdapter_ApplyFallsBackToInitialsWhenFetchFails(t *testing.T) {
 	var created *agent_entity.Agent
 	agents.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, a *agent_entity.Agent) error { created = a; return nil })
+	agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).Return(nil)
 	agent_repo.RegisterAgent(agents)
 
 	hash := avatarHash(testAvatarDataURL)
@@ -258,7 +275,7 @@ func TestAgentAdapter_ApplyFallsBackToInitialsWhenFetchFails(t *testing.T) {
 
 	err := (&agentAdapter{avatar: avatar}).apply(context.Background(), &inbound{
 		Kind: syncwire.KindAgent, SyncID: "agent-1", Version: 1,
-		Payload: []byte(`{"name":"Landed","avatar_hash":"` + hash + `"}`),
+		Payload: []byte(`{"name":"Landed","avatar_hash":"` + hash + `","memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`),
 	}, map[string]int64{})
 
 	require.NoError(t, err, "取头像失败不该阻塞这个 Agent 落地")
@@ -283,6 +300,7 @@ func applyOntoExistingAgent(t *testing.T, existing *agent_entity.Agent, avatar a
 	var updated *agent_entity.Agent
 	agents.EXPECT().UpdateRow(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, a *agent_entity.Agent) error { updated = a; return nil })
+	agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).Return(nil)
 	agent_repo.RegisterAgent(agents)
 
 	require.NoError(t, (&agentAdapter{avatar: avatar}).apply(context.Background(), &inbound{
@@ -305,7 +323,7 @@ func TestAgentAdapter_ApplyGivenFetchFails_KeepsTheAvatarAlreadyHeld(t *testing.
 
 	updated := applyOntoExistingAgent(t, existing,
 		&stubAvatarTransport{getErr: errors.New("timeout")},
-		`{"name":"Ava","avatar_hash":"`+newHash+`"}`)
+		`{"name":"Ava","avatar_hash":"`+newHash+`","memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`)
 
 	assert.Equal(t, testAvatarDataURL, updated.AvatarDataURL,
 		"取不到新正文时保留本机已有的头像，而不是抹成空")
@@ -323,7 +341,7 @@ func TestAgentAdapter_ApplyGivenContentHashMismatch_RejectsTheContent(t *testing
 
 	updated := applyOntoExistingAgent(t, existing,
 		&stubAvatarTransport{getContent: "data:image/png;base64,ZXZpbA=="},
-		`{"name":"Ava","avatar_hash":"`+askedHash+`"}`)
+		`{"name":"Ava","avatar_hash":"`+askedHash+`","memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`)
 
 	assert.Empty(t, updated.AvatarDataURL, "正文哈希对不上就不落库")
 }
@@ -348,12 +366,13 @@ func TestAgentAdapter_ApplyClearsAvatarWhenHashEmpty(t *testing.T) {
 	var updated *agent_entity.Agent
 	agents.EXPECT().UpdateRow(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, a *agent_entity.Agent) error { updated = a; return nil })
+	agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).Return(nil)
 	agent_repo.RegisterAgent(agents)
 
 	avatar := &stubAvatarTransport{}
 	err := (&agentAdapter{avatar: avatar}).apply(context.Background(), &inbound{
 		Kind: syncwire.KindAgent, SyncID: "agent-1", Version: 2,
-		Payload: []byte(`{"name":"Renamed"}`),
+		Payload: []byte(`{"name":"Renamed","memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`),
 	}, map[string]int64{})
 
 	require.NoError(t, err)
@@ -375,14 +394,97 @@ func TestAgentAdapter_ApplyGivenNilAvatarTransport_FallsBackGracefully(t *testin
 	var created *agent_entity.Agent
 	agents.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, a *agent_entity.Agent) error { created = a; return nil })
+	agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).Return(nil)
 	agent_repo.RegisterAgent(agents)
 
 	hash := avatarHash(testAvatarDataURL)
 	err := (&agentAdapter{}).apply(context.Background(), &inbound{
 		Kind: syncwire.KindAgent, SyncID: "agent-1", Version: 1,
-		Payload: []byte(`{"name":"Landed","avatar_hash":"` + hash + `"}`),
+		Payload: []byte(`{"name":"Landed","avatar_hash":"` + hash + `","memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`),
 	}, map[string]int64{})
 
 	require.NoError(t, err)
 	assert.Empty(t, created.AvatarDataURL)
+}
+
+// 头像传输遇到版本不一致不是「尽力而为」的失败：上行必须在 Agent 载荷发出之前停下，
+// 恢复后同一条会连头像一起重新发出去。
+func TestAgentAdapter_LoadAvatarVersionMismatch_StopsBeforeAgentPayload(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
+	state.EXPECT().FindRow(gomock.Any(), syncwire.KindAgent, "agent-1", gomock.Any()).DoAndReturn(
+		func(_ context.Context, _, _ string, dest any) (bool, error) {
+			row := dest.(*agent_entity.Agent)
+			*row = agent_entity.Agent{
+				ID: 5, Name: "Ava", AvatarDataURL: testAvatarDataURL,
+				SyncMeta: syncmeta_entity.SyncMeta{SyncID: "agent-1"},
+			}
+			return true, nil
+		}).AnyTimes()
+	syncstate_repo.RegisterSyncState(state)
+
+	mismatch := &syncwire.VersionMismatchError{VersionMismatch: syncwire.VersionMismatch{
+		ServerVersion: "0.2.0", ClientVersion: syncwire.ContractVersion,
+	}}
+	avatar := &stubAvatarTransport{putErrs: []error{mismatch, nil}}
+	ad := &agentAdapter{avatar: avatar}
+
+	out, err := ad.load(context.Background(), "agent-1")
+	require.Error(t, err)
+	var got *syncwire.VersionMismatchError
+	require.ErrorAs(t, err, &got)
+	assert.Nil(t, out, "no agent payload may be built while the avatar upload is blocked")
+	require.Len(t, avatar.putCalls, 1)
+
+	out, err = ad.load(context.Background(), "agent-1")
+	require.NoError(t, err)
+	require.NotNil(t, out)
+	require.Len(t, avatar.putCalls, 2, "the same item retries the avatar after recovery")
+	assert.Equal(t, avatarHash(testAvatarDataURL), avatar.putCalls[1].Hash)
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(out.Payload, &payload))
+	assert.Equal(t, avatarHash(testAvatarDataURL), payload["avatar_hash"])
+}
+
+// 下行取头像遇到版本不一致时，apply 必须整行停下：不写 Agent 行，也不让调用方把
+// 这一条当成普通失败去推进版本 / 游标。恢复后同一条连头像一起落库。
+func TestAgentAdapter_ApplyAvatarVersionMismatch_StopsBeforeTheRowIsWritten(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
+	state.EXPECT().FindRow(gomock.Any(), syncwire.KindAgent, "agent-1", gomock.Any()).DoAndReturn(
+		func(_ context.Context, _, _ string, dest any) (bool, error) {
+			row := dest.(*agent_entity.Agent)
+			*row = agent_entity.Agent{ID: 5, Name: "Ava"}
+			return true, nil
+		}).AnyTimes()
+	syncstate_repo.RegisterSyncState(state)
+
+	agents := mock_agent_repo.NewMockAgentRepo(ctrl)
+	var updated *agent_entity.Agent
+	agents.EXPECT().UpdateRow(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, a *agent_entity.Agent) error { updated = a; return nil })
+	agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).Return(nil)
+	agent_repo.RegisterAgent(agents)
+
+	mismatch := &syncwire.VersionMismatchError{VersionMismatch: syncwire.VersionMismatch{
+		ServerVersion: "0.2.0", ClientVersion: syncwire.ContractVersion,
+	}}
+	hash := avatarHash(testAvatarDataURL)
+	avatar := &stubAvatarTransport{getContent: testAvatarDataURL, getErrs: []error{mismatch, nil}}
+	ad := &agentAdapter{avatar: avatar}
+	in := &inbound{
+		Kind: syncwire.KindAgent, SyncID: "agent-1", Version: 2,
+		Payload: []byte(`{"name":"Ava","avatar_hash":"` + hash + `","memory_enabled":true,"engine":{"exec_constraint":{"mode":"any"}}}`),
+	}
+
+	err := ad.apply(context.Background(), in, map[string]int64{})
+	require.Error(t, err)
+	var got *syncwire.VersionMismatchError
+	require.ErrorAs(t, err, &got)
+	assert.Nil(t, updated, "the agent row is only written after the avatar is in hand")
+
+	require.NoError(t, ad.apply(context.Background(), in, map[string]int64{}))
+	require.NotNil(t, updated)
+	assert.Equal(t, testAvatarDataURL, updated.AvatarDataURL)
+	assert.Equal(t, 2, avatar.getCalled)
 }

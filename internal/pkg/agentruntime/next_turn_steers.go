@@ -3,7 +3,7 @@ package agentruntime
 import (
 	"slices"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/steerbatch"
 )
 
@@ -26,7 +26,7 @@ type nextTurnEntry struct {
 }
 
 // NewNextTurnSteers 返回一份空的;后端类型决定哪些插话要自己占一轮。
-func NewNextTurnSteers(backendType agent_backend_entity.BackendType) *NextTurnSteers {
+func NewNextTurnSteers(backendType engine_profile_entity.BackendType) *NextTurnSteers {
 	return &NextTurnSteers{backendType: string(backendType), sessions: map[int64]*nextTurnEntry{}}
 }
 

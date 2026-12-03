@@ -20,8 +20,6 @@ export type SettingsNavButtonProps = {
     labelKey: string;
   };
   onPageChange: (page: SettingsPageId) => void;
-  /** 有几个 Agent 缺已激活的 LLM 供应商；0 = 没有缺口。 */
-  providerGap: number;
 };
 
 export function SettingsNavButton({
@@ -29,7 +27,6 @@ export function SettingsNavButton({
   backendGap,
   item,
   onPageChange,
-  providerGap,
 }: SettingsNavButtonProps) {
   const { t } = useTranslation();
   const Icon = item.icon;
@@ -38,11 +35,9 @@ export function SettingsNavButton({
   const label = t(item.labelKey);
   // 点是 aria-hidden 的，缺口（含几个 Agent）整句并入按钮可读名，读屏才听得到。
   const gapName =
-    item.id === "agent-backend" && backendGap > 0
-      ? t("settings.nav.agentBackendGap", { label, count: backendGap })
-      : item.id === "llm-providers" && providerGap > 0
-        ? t("settings.nav.llmProviderGap", { label, count: providerGap })
-        : undefined;
+    item.id === "engine-profile" && backendGap > 0
+      ? t("settings.nav.engineProfileGap", { label, count: backendGap })
+      : undefined;
 
   return (
     <Button
@@ -77,7 +72,6 @@ export type SettingsNavProps = {
   activePage: SettingsPageId;
   backendGap: number;
   onPageChange: (page: SettingsPageId) => void;
-  providerGap: number;
   // R12:未登录时「同步」这个导航项整个不出现(不是灰掉)。
   syncEnabled: boolean;
   /**
@@ -99,7 +93,6 @@ export function SettingsNav({
   activePage,
   backendGap,
   onPageChange,
-  providerGap,
   syncEnabled,
   titleAs: Title = "div",
 }: SettingsNavProps) {
@@ -125,7 +118,6 @@ export function SettingsNav({
               backendGap={backendGap}
               item={item}
               onPageChange={onPageChange}
-              providerGap={providerGap}
             />
           ))}
         </div>

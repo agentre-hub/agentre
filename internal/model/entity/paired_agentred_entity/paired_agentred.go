@@ -27,8 +27,8 @@ type PairedAgentred struct {
 	LastSeenAt        int64            `gorm:"column:last_seen_at;type:bigint;not null;default:0"`
 	LastError         string           `gorm:"column:last_error;type:text;not null;default:''"`
 	Status            int              `gorm:"column:status;type:int;not null;default:1"`
-	// Origin 标记这一行的直连凭证来源："manual"（默认；覆盖今天已有的手动 LAN 配对
-	// 行与纯中转收编行两种历史形状——它们都不是账号下发的直连内容）或 "account"
+	// Origin 标记这一行的直连凭证来源："manual"（默认；手动 LAN 配对与纯中转收编
+	// 都是这个值——它们都不是账号下发的直连内容）或 "account"
 	// （账号握手下发过地址/证书/凭据，见 IsAccountDirect）。与 IsRelayOnly 正交：
 	// 后者只看 url 是否为空，account-direct 行清空前 url 非空、IsRelayOnly()==false。
 	Origin string `gorm:"column:origin;type:text;not null;default:'manual'"`
@@ -41,6 +41,18 @@ type PairedAgentred struct {
 	Updatetime     int64  `gorm:"column:updatetime;type:bigint;not null;default:0"`
 }
 
+// lastErrorProtocolMismatch 是 LastError 里「协议版本不一致」的取值。
+const lastErrorProtocolMismatch = "protocol_mismatch"
+
+// LastErrorProtocolMismatch 给出「协议版本不一致」要落库的 LastError。设备面板要显示两端的
+// 版本，而它只读得到这一列，所以对端报来的版本跟在冒号后面；对端没报时没有后半段。
+func LastErrorProtocolMismatch(peerVersion string) string {
+	if peerVersion == "" {
+		return lastErrorProtocolMismatch
+	}
+	return lastErrorProtocolMismatch + ":" + peerVersion
+}
+
 // TableName 绑定表名。
 func (*PairedAgentred) TableName() string { return "paired_agentreds" }
 
@@ -48,8 +60,8 @@ func (*PairedAgentred) TableName() string { return "paired_agentreds" }
 func (p *PairedAgentred) IsActive() bool { return p != nil && p.Status == consts.ACTIVE }
 
 // originAccount 是 Origin 列在「账号下发过直连内容」时的取值。其余取值（含默认的
-// "manual" 与迁移前的零值 ""）一概不是账号直连行——本类型不对 Origin 做枚举校验
-// （Check 不检查它），零值故意也判 false，兼容既有测试与既有数据行手写零值。
+// "manual" 与零值 ""）一概不是账号直连行——本类型不对 Origin 做枚举校验
+// （Check 不检查它），零值故意也判 false：手写成零值的行仍是手动配对那一档。
 const originAccount = "account"
 
 // IsAccountDirect 报告这一行是否「来自账号的直连」（D6）：账号握手下发过地址/

@@ -38,14 +38,14 @@ func (r *Runtime) QueryCLIModels(ctx context.Context, req agentruntime.CLIModelQ
 			return c.QueryModels(ctx)
 		}
 	}
-	logger.Ctx(ctx).Debug("claudecode.QueryCLIModels: starting query process", zap.Int64("backendId", backend.ID))
+	logger.Ctx(ctx).Debug("claudecode.QueryCLIModels: starting query process", zap.Int64("engineProfileId", backend.ID))
 	queryCtx, cancel := context.WithTimeout(ctx, agentruntime.CLIModelQueryTimeout)
 	defer cancel()
 	result, err := query(queryCtx, claudecode.New(opts...))
 	if err != nil {
 		return agentruntime.CLIModelCatalog{}, err
 	}
-	logger.Ctx(ctx).Debug("claudecode.QueryCLIModels: query process completed", zap.Int64("backendId", backend.ID))
+	logger.Ctx(ctx).Debug("claudecode.QueryCLIModels: query process completed", zap.Int64("engineProfileId", backend.ID))
 	catalog := agentruntime.CLIModelCatalog{Models: make([]agentruntime.CLIModel, 0, len(result.Models)), EffectiveModelID: result.EffectiveModel, EffectiveValue: result.EffectiveModel}
 	// 版本项若不再被任何当前别名指向，归入「其他版本」；不维护硬编码版本清单。
 	current := map[string]bool{}

@@ -44,7 +44,7 @@ The following are hard rules. If the current task conflicts with them, **stop an
 
 For every code change, read [docs/develop.md](docs/develop.md) for SOLID, cohesion/coupling, Red → Green → Refactor, Fix Discipline, persistent-data handling, and delivery. Read the other owner documents required by the task; they are an index, not a requirement to read every document for every change:
 
-- [docs/architecture.md](docs/architecture.md) — repository layout, cago layering conventions (entity / repo / service / wails binding), shared frontend host-seam patterns, remote-execution architecture, storage paths and environment overrides, database/migration flow, the device-fingerprint column vocabulary, and generated files.
+- [docs/architecture.md](docs/architecture.md) — repository layout, cago layering conventions (entity / repo / service / wails binding), shared frontend host-seam patterns, engine profiles / devices / dispatch, remote-execution architecture, storage paths and environment overrides, database/migration flow, the device-fingerprint column vocabulary, and generated files.
 - [docs/develop.md](docs/develop.md) — Red→Green→Refactor, SOLID, high cohesion / low coupling, Fix Discipline, code style, the **enforced-rules table** (every convention that has a real mechanical check, with its guard test and exemption), the persistent-data process, commit / PR flow, and the CI gate.
 - [docs/testing.md](docs/testing.md) — how a test is **designed**: the applicability gate, choosing a boundary, covering the behavior space, the test stack (`testutils.Database(t)` + sqlmock + mockgen + goconvey + vitest), guard tests, what not to write, cleanup boundaries, and `//nolint` exceptions.
 - [docs/observability.md](docs/observability.md) — the logging convention: the single `cago/pkg/logger` entry point, level selection, the five mandatory instrumentation points, the `package.Method:` prefix with **camelCase** `zap` fields, and the never-log red line. (No metrics/tracing in this project.)
@@ -62,7 +62,7 @@ For every code change, read [docs/develop.md](docs/develop.md) for SOLID, cohesi
 
 - **Repository unit tests always use `testutils.Database(t)` + sqlmock**; spinning up a real SQLite is forbidden (`internal/bootstrap/cago_test.go` and `internal/daemon/daemon_test.go` are the only exceptions). See [docs/testing.md](docs/testing.md).
 - **New or modified service unit tests** generate a repo mock via `mockgen`, inject it via `RegisterXxx`, and **do not connect to a DB**. Legacy sqlmock-backed service tests are migration debt; do not copy or expand them.
-- **Append new migrations to the end of `migrationList()`**; modifying an existing migration is forbidden; prefer native SQL for DDL, avoid relying on `AutoMigrate`. Migrations carry **no unit tests of their own** — do not add a `migrations/*_test.go`. `internal/bootstrap/cago_test.go` only proves the chain runs clean on a *fresh* database; backfill and key-change semantics are verified by hand against a database holding real rows, per [docs/develop.md](docs/develop.md) "When Touching Persistent Data" step 4.
+- **Append new migrations to the end of `migrationList()`**; modifying an existing migration is forbidden; prefer native SQL for DDL, avoid relying on `AutoMigrate`. The one exception was the one-time pre-release merge into the `20261201*` baseline files (seven for the desktop, two for `agentred` in `internal/daemon/migrations`); from the first release on it is append-only again. `RunMigrations` runs the whole chain and its `migrations` ledger rows in one transaction, so a failed startup changes nothing. Migrations carry **no unit tests of their own** — do not add a `migrations/*_test.go`. `internal/bootstrap/cago_test.go` (and `internal/daemon/daemon_test.go` for `agentred`) only proves the chain runs clean on a *fresh* database (and fails on a database that already has a schema); backfill and key-change semantics are verified by hand against a database holding real rows, per [docs/develop.md](docs/develop.md) "When Touching Persistent Data" step 4.
 
 ## Common Commands
 
@@ -74,7 +74,8 @@ make run              # build and launch production app
 make install          # build + install app bundle (default Dev: /Applications/Agentre Dev.app)
 # dev/build/run/install take CHANNEL=stable|beta|nightly|dev (default dev; anything else fails
 # before building); e.g. `make install CHANNEL=stable` installs /Applications/Agentre.app
-make generate         # wails generate module — refresh frontend/wailsjs/ bindings
+make generate         # wails generate module — refresh frontend/wailsjs/ bindings; like `make build`, it starts
+                      # the app once, with throwaway data and keychain dirs (scripts/wails-isolated.sh)
 make test             # backend Go tests + frontend Vitest (runs `generate` first)
 make test-backend     # Go tests excluding /frontend/
 make test-frontend    # wails generate + frontend tsc typecheck + Vitest

@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/mock_agentruntime"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -25,7 +25,7 @@ type cliModelRuntime struct {
 func TestProtobufCLIModelsList(t *testing.T) {
 	Convey("Given the desktop production registry reached via relay, When querying CLI models, Then only authenticated callers reach its local runtime and errors keep their text", t, func() {
 		q := mock_agentruntime.NewMockCLIModelQuerier(gomock.NewController(t))
-		bt := agent_backend_entity.BackendType("test-cli-models")
+		bt := engine_profile_entity.BackendType("test-cli-models")
 		defer agentruntime.SwapRuntimeForTest(bt, cliModelRuntime{CLIModelQuerier: q})()
 		q.EXPECT().QueryCLIModels(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, req agentruntime.CLIModelQueryRequest) (agentruntime.CLIModelCatalog, error) {
 			require.Equal(t, "/desktop/cli", req.Backend.CLIPath)

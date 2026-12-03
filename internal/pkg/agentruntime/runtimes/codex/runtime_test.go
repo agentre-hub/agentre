@@ -12,7 +12,7 @@ import (
 	"github.com/cago-frame/agents/provider"
 	. "github.com/smartystreets/goconvey/convey"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	pkgcodex "github.com/agentre-hub/agentre/pkg/codex"
@@ -73,7 +73,12 @@ func TestSubmitToolPermission(t *testing.T) {
 
 		r := NewWithPool(nil)
 		events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}"},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
+			},
 			SessionID: 42,
 			Cwd:       t.TempDir(),
 			UserText:  "run it",
@@ -117,9 +122,11 @@ func TestRun_DefaultModelWhenProviderMissing(t *testing.T) {
 		defer restore()
 
 		events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:    string(agent_backend_entity.TypeCodex),
-				EnvJSON: "{}",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
 			},
 			SessionID: 1,
 			Cwd:       t.TempDir(),
@@ -144,9 +151,11 @@ func TestRun_ModelResolution(t *testing.T) {
 			defer restore()
 
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					Type:    string(agent_backend_entity.TypeCodex),
-					EnvJSON: "{}",
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypeCodex),
+						EnvJSON: "{}",
+					},
 				},
 				SessionID: 1,
 				Cwd:       t.TempDir(),
@@ -170,10 +179,12 @@ func TestRun_ModelResolution(t *testing.T) {
 			defer restore()
 
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					Type:         string(agent_backend_entity.TypeCodex),
-					EnvJSON:      "{}",
-					DefaultModel: "gpt-6-luna",
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:         string(engine_profile_entity.TypeCodex),
+						EnvJSON:      "{}",
+						DefaultModel: "gpt-6-luna",
+					},
 				},
 				SessionID: 1,
 				Cwd:       t.TempDir(),
@@ -193,9 +204,11 @@ func TestRun_ModelResolution(t *testing.T) {
 			defer restore()
 
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					Type:    string(agent_backend_entity.TypeCodex),
-					EnvJSON: "{}",
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypeCodex),
+						EnvJSON: "{}",
+					},
 				},
 				Effective: &agentruntime.EffectiveLLMConfig{ModelID: "gpt-5.4"},
 				SessionID: 1,
@@ -221,9 +234,11 @@ func TestRun_ModelResolution(t *testing.T) {
 			defer restore()
 
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					Type:    string(agent_backend_entity.TypeCodex),
-					EnvJSON: "{}",
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypeCodex),
+						EnvJSON: "{}",
+					},
 				},
 				Effective: &agentruntime.EffectiveLLMConfig{ModelID: "glm-4.6"},
 				SessionID: 1,
@@ -244,9 +259,11 @@ func TestRun_ModelResolution(t *testing.T) {
 			defer restore()
 
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					Type:    string(agent_backend_entity.TypeCodex),
-					EnvJSON: "{}",
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypeCodex),
+						EnvJSON: "{}",
+					},
 				},
 				Effective: &agentruntime.EffectiveLLMConfig{ModelID: "gpt-5.4"},
 				SessionID: 1,
@@ -283,9 +300,11 @@ func TestRun_ModelChangeEvictsAndRespawns(t *testing.T) {
 		r := NewWithPool(nil)
 		run := func(providerModel string) *agentruntime.RunResult {
 			events, result, err := r.Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					Type:    string(agent_backend_entity.TypeCodex),
-					EnvJSON: "{}",
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypeCodex),
+						EnvJSON: "{}",
+					},
 				},
 				Effective: &agentruntime.EffectiveLLMConfig{ModelID: providerModel},
 				SessionID: 77,
@@ -335,9 +354,11 @@ func TestRun_ProviderChangeEvictsAndRespawns(t *testing.T) {
 		r := NewWithPool(nil)
 		run := func(providerKey string) {
 			events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					Type:    string(agent_backend_entity.TypeCodex),
-					EnvJSON: "{}",
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypeCodex),
+						EnvJSON: "{}",
+					},
 				},
 				Effective: &agentruntime.EffectiveLLMConfig{ProviderKey: providerKey, ModelID: "same-model"},
 				SessionID: 78,
@@ -384,10 +405,12 @@ func TestRun_SandboxNetworkChangeEvictsAndRespawns(t *testing.T) {
 		r := NewWithPool(nil)
 		run := func(sandbox string) {
 			events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					Type:    string(agent_backend_entity.TypeCodex),
-					EnvJSON: "{}",
-					Sandbox: sandbox,
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypeCodex),
+						EnvJSON: "{}",
+						Sandbox: sandbox,
+					},
 				},
 				SessionID: 79,
 				Cwd:       t.TempDir(),
@@ -439,7 +462,12 @@ func TestRun_ModelKeyChangeEvictsAndResumes(t *testing.T) {
 		r := NewWithPool(nil)
 		run := func(modelKey, providerSessionID string) {
 			events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-				Backend:           &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypeCodex),
+						EnvJSON: "{}",
+					},
+				},
 				Effective:         &agentruntime.EffectiveLLMConfig{ProviderKey: "provider-a", ModelKey: modelKey, ModelID: "same-model"},
 				SessionID:         79,
 				ProviderSessionID: providerSessionID,
@@ -472,9 +500,11 @@ func TestSetGoal_CreatesProviderThreadBeforeFirstTurn(t *testing.T) {
 		objective := "ship before first turn"
 		status := "active"
 		goal, err := NewWithPool(nil).SetGoal(context.Background(), agentruntime.GoalRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:    string(agent_backend_entity.TypeCodex),
-				EnvJSON: "{}",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
 			},
 			AgentID:   7,
 			SessionID: 42,
@@ -504,9 +534,11 @@ func TestSetGoal_ReleasesOneShotSessionToIdle(t *testing.T) {
 		objective := "ship without starting a turn"
 		status := "active"
 		goal, err := NewWithPool(pool).SetGoal(context.Background(), agentruntime.GoalRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:    string(agent_backend_entity.TypeCodex),
-				EnvJSON: "{}",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
 			},
 			AgentID:   7,
 			SessionID: 42,
@@ -534,9 +566,11 @@ func TestSetGoal_KeepsActiveTurnSessionActive(t *testing.T) {
 
 		r := NewWithPool(pool)
 		events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:    string(agent_backend_entity.TypeCodex),
-				EnvJSON: "{}",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
 			},
 			SessionID: 42,
 			Cwd:       t.TempDir(),
@@ -552,9 +586,11 @@ func TestSetGoal_KeepsActiveTurnSessionActive(t *testing.T) {
 		objective := "update while active"
 		status := "active"
 		goal, err := r.SetGoal(context.Background(), agentruntime.GoalRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:    string(agent_backend_entity.TypeCodex),
-				EnvJSON: "{}",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
 			},
 			AgentID:           7,
 			SessionID:         42,
@@ -590,9 +626,11 @@ func TestRun_ReusesCachedSessionAcrossTurns(t *testing.T) {
 
 		r := NewWithPool(pool)
 		req := agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:    string(agent_backend_entity.TypeCodex),
-				EnvJSON: "{}",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
 			},
 			SessionID: 77,
 			Cwd:       t.TempDir(),
@@ -643,9 +681,11 @@ func TestRun_MCPServersBypassCachedSession(t *testing.T) {
 
 		r := NewWithPool(pool)
 		req := agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:    string(agent_backend_entity.TypeCodex),
-				EnvJSON: "{}",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
 			},
 			SessionID: 77,
 			Cwd:       t.TempDir(),
@@ -702,9 +742,11 @@ func TestRun_EnabledPluginsBypassCachedSession(t *testing.T) {
 
 		r := NewWithPool(pool)
 		req := agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:    string(agent_backend_entity.TypeCodex),
-				EnvJSON: "{}",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
 			},
 			SessionID: 77,
 			Cwd:       t.TempDir(),
@@ -750,7 +792,12 @@ func TestCloseSession_RemovesCachedCodexSession(t *testing.T) {
 
 		r := NewWithPool(pool)
 		events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}"},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
+			},
 			SessionID: 88,
 			Cwd:       t.TempDir(),
 		})
@@ -794,9 +841,11 @@ func TestRun_EmitsContextWindowUpdateFromTokenUsage(t *testing.T) {
 		defer restore()
 
 		events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:    string(agent_backend_entity.TypeCodex),
-				EnvJSON: "{}",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
 			},
 			SessionID: 1,
 			Cwd:       t.TempDir(),
@@ -836,9 +885,11 @@ func TestRun_ErrorFollowedByProgressClearsStopErr(t *testing.T) {
 		defer restore()
 
 		events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:    string(agent_backend_entity.TypeCodex),
-				EnvJSON: "{}",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
 			},
 			SessionID: 1,
 			Cwd:       t.TempDir(),
@@ -872,9 +923,11 @@ func TestRun_ErrorFollowedOnlyByMetadataKeepsStopErr(t *testing.T) {
 		defer restore()
 
 		events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:    string(agent_backend_entity.TypeCodex),
-				EnvJSON: "{}",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
 			},
 			SessionID: 1,
 			Cwd:       t.TempDir(),
@@ -903,7 +956,12 @@ func TestRun_DuplicateSessionTurnDoesNotReplaceActiveOwner(t *testing.T) {
 
 		r := NewWithPool(pool)
 		req := agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}"},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
+			},
 			SessionID: 707,
 			Cwd:       t.TempDir(),
 			UserText:  "first",
@@ -963,7 +1021,12 @@ func TestRun_ControlCallsAreRaceFreeWhileActiveOwnerInitializes(t *testing.T) {
 	runDone := make(chan runResult, 1)
 	go func() {
 		events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}"},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
+			},
 			SessionID: 707,
 			Cwd:       t.TempDir(),
 			UserText:  "initialize",
@@ -1014,7 +1077,12 @@ func TestRun_FailedCachedSessionIsEvictedBeforeNextTurn(t *testing.T) {
 
 		r := NewWithPool(pool)
 		req := agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}"},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
+			},
 			SessionID: 808,
 			Cwd:       t.TempDir(),
 		}
@@ -1122,7 +1190,12 @@ func TestRun_ServerResolvedRequestsConvergeRuntimeWaiters(t *testing.T) {
 
 		r := NewWithPool(pool)
 		events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}"},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
+			},
 			SessionID: 901,
 			Cwd:       t.TempDir(),
 			UserText:  "ask",
@@ -1178,7 +1251,12 @@ func TestRun_ServerResolvedRequestsConvergeRuntimeWaiters(t *testing.T) {
 
 		r := NewWithPool(pool)
 		events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}"},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypeCodex),
+					EnvJSON: "{}",
+				},
+			},
 			SessionID: 902,
 			Cwd:       t.TempDir(),
 			UserText:  "run",
@@ -1515,8 +1593,11 @@ func TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID(t *testing.T) {
 
 		Convey("When 起这一轮, Then 起得来,工作目录落在该 Agent 的账号级同步标识下", func() {
 			events, _, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}",
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypeCodex),
+						EnvJSON: "{}",
+					},
 				},
 				SessionID:   1,
 				AgentID:     0,
@@ -1551,7 +1632,12 @@ func TestRun_UnrecordedLaunchIdentityEvictsAndRespawns(t *testing.T) {
 
 		Convey("When 这条会话又来一轮 Then 旧条目被驱逐、重新 spawn", func() {
 			events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypeCodex),
+						EnvJSON: "{}",
+					},
+				},
 				SessionID: 93,
 				Cwd:       t.TempDir(),
 				UserText:  "hi",
@@ -1589,7 +1675,13 @@ func TestRun_GivenReasoningEffortOnlyChanges_WhenRunningAgain_ThenTheOldSessionI
 		defer restore()
 
 		r := NewWithPool(pool)
-		backend := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}", ReasoningEffort: "low"}
+		backend := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:            string(engine_profile_entity.TypeCodex),
+				EnvJSON:         "{}",
+				ReasoningEffort: "low",
+			},
+		}
 		req := agentruntime.RunRequest{Backend: backend, SessionID: 94, Cwd: t.TempDir(), UserText: "one"}
 
 		events, _, err := r.Run(context.Background(), req)
@@ -1644,8 +1736,11 @@ func TestSetGoal_WebInitiatedFreeSessionResolvesCwdFromSyncID(t *testing.T) {
 		Convey("When 给它设一个目标, Then 设得上,工作目录落在该 Agent 的账号级同步标识下", func() {
 			objective := "ship it"
 			goal, err := NewWithPool(nil).SetGoal(context.Background(), agentruntime.GoalRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}",
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypeCodex),
+						EnvJSON: "{}",
+					},
 				},
 				SessionID:   1,
 				AgentID:     0,

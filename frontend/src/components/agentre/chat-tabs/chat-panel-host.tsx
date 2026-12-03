@@ -1,6 +1,6 @@
 // frontend/src/components/agentre/chat-tabs/chat-panel-host.tsx
 import * as React from "react";
-import { Check, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import {
@@ -167,8 +167,8 @@ export function ChatPanelHost({
 }
 
 // 空聊天态分两档 (spec §7):
-//   - 1B: 没有任何可对话 Agent → 两步配置引导 (配置 Agent 后端 / LLM 供应商, 各带跳转按钮)
-//   - 1C: 已有可对话 Agent → 保留原占位, 底部补一行「N 个 Agent 未配置后端」徽标 + 去组织架构链接
+//   - 1B: 没有任何可对话 Agent → 两步引导 (先配引擎, 再开始对话; 只有第一步带跳转按钮)
+//   - 1C: 已有可对话 Agent → 保留原占位, 底部补一行「N 个 Agent 未配置引擎」徽标 + 去组织架构链接
 function ChatEmptyState() {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -178,9 +178,9 @@ function ChatEmptyState() {
 
   // ChatPanelHost 在非 /chat 路由 (projects / settings / org) 也保持挂载,
   // 此时 sidebar (ChatPage) 未挂载、不会帮我们拉 agents —— 空态自己补一次
-  // reload (store 内并发去重, 已 in-flight 时复用), 保证两档判定数据新鲜。
+  // load (已有一轮在读时并上去), 保证两档判定数据新鲜。
   React.useEffect(() => {
-    void useChatAgentsStore.getState().reload();
+    void useChatAgentsStore.getState().load();
   }, []);
 
   const hasChattable = agents.some((a) => a.chattable);
@@ -299,73 +299,36 @@ function ChatShortcuts() {
   );
 }
 
-type SetupStepStatus = "done" | "current" | "waiting";
+type SetupStepStatus = "current" | "waiting";
 
-// 1B 引导清单：三行按 store 的真实状态排出「已完成 / 当前该做 / 等待前置」。
-// 后端完成 ⇔ 有 agent 的 blockReason 不是 no-backend；provider 完成 ⇔ 有 chattable
-// 的 agent；第一步与第二步都完成，第三行（发出第一轮对话）才可点。
+// 1B 引导清单：只在还没有成员用上引擎配置时出现（有了就换成普通空态），所以第一步总是
+// 当前该做的，后面的总在等它。只描述应用确实知道的事：供应商能不能用由开跑时的派发结果
+// 决定，这里不猜。
 function SetupChecklist() {
   const { t } = useTranslation();
-  const agents = useChatAgentsStore((s) => s.agents);
-
-  const backendDone = agents.some((a) => a.blockReason !== "no-backend");
-  const providerDone = agents.some((a) => a.chattable);
-  const canStart = backendDone && providerDone;
-
-  const goBackend = () => openSettings("agent-backend");
-  const goProvider = () => openSettings("llm-providers");
-  const startFirstChat = () => {
-    const agent = agents.find((a) => a.chattable);
-    if (agent) useChatTabsStore.getState().openNewSession(0, agent.id, "");
-  };
 
   const steps: Array<{
     id: string;
-    index: number;
     title: string;
     description: string;
     status: SetupStepStatus;
     actionLabel: string;
-    onAction: () => void;
+    onAction?: () => void;
   }> = [
     {
       id: "backend",
-      index: 1,
       title: t("chatTabs.empty.setupGuide.backend.title"),
-      description: backendDone
-        ? t("chatTabs.empty.setupGuide.backend.descriptionDone")
-        : t("chatTabs.empty.setupGuide.backend.description"),
-      status: backendDone ? "done" : "current",
-      actionLabel: backendDone
-        ? t("chatTabs.empty.setupGuide.actions.view")
-        : t("chatTabs.empty.setupGuide.actions.configure"),
-      onAction: goBackend,
-    },
-    {
-      id: "provider",
-      index: 2,
-      title: t("chatTabs.empty.setupGuide.provider.title"),
-      description: providerDone
-        ? t("chatTabs.empty.setupGuide.provider.descriptionDone")
-        : t("chatTabs.empty.setupGuide.provider.description"),
-      status: providerDone ? "done" : backendDone ? "current" : "waiting",
-      actionLabel: providerDone
-        ? t("chatTabs.empty.setupGuide.actions.view")
-        : backendDone
-          ? t("chatTabs.empty.setupGuide.actions.configure")
-          : t("chatTabs.empty.setupGuide.actions.waiting"),
-      onAction: goProvider,
+      description: t("chatTabs.empty.setupGuide.backend.description"),
+      status: "current",
+      actionLabel: t("chatTabs.empty.setupGuide.actions.configure"),
+      onAction: () => openSettings("engine-profile"),
     },
     {
       id: "start",
-      index: 3,
       title: t("chatTabs.empty.setupGuide.start.title"),
       description: t("chatTabs.empty.setupGuide.start.description"),
-      status: canStart ? "current" : "waiting",
-      actionLabel: canStart
-        ? t("chatTabs.empty.setupGuide.actions.start")
-        : t("chatTabs.empty.setupGuide.actions.waiting"),
-      onAction: startFirstChat,
+      status: "waiting",
+      actionLabel: t("chatTabs.empty.setupGuide.actions.waiting"),
     },
   ];
 
@@ -381,8 +344,8 @@ function SetupChecklist() {
         {t("chatTabs.empty.setupGuide.description")}
       </div>
       <div className="flex w-full max-w-lg flex-col gap-1 rounded-lg bg-field-fill p-1 text-left">
-        {steps.map((step) => (
-          <SetupChecklistRow key={step.id} {...step} />
+        {steps.map((step, i) => (
+          <SetupChecklistRow key={step.id} index={i + 1} {...step} />
         ))}
       </div>
     </>
@@ -404,9 +367,8 @@ function SetupChecklistRow({
   description: string;
   status: SetupStepStatus;
   actionLabel: string;
-  onAction: () => void;
+  onAction?: () => void;
 }) {
-  const done = status === "done";
   const waiting = status === "waiting";
 
   return (
@@ -422,13 +384,12 @@ function SetupChecklistRow({
         aria-hidden="true"
         className={cn(
           "inline-flex size-5 shrink-0 items-center justify-center rounded-full text-2xs font-semibold",
-          done && "bg-status-running text-status-running-foreground",
           status === "current" &&
             "bg-status-waiting-bg text-status-waiting-text",
           waiting && "bg-button-fill text-muted-foreground",
         )}
       >
-        {done ? <Check className="size-3" /> : index}
+        {index}
       </span>
       <div className="min-w-0 flex-1">
         <div className="text-sm font-medium">{title}</div>
@@ -537,7 +498,7 @@ const HostedPanel = React.memo(function HostedPanel({
     [closeTab, tab.id],
   );
   const handleSidebarShouldReload = React.useCallback(() => {
-    // 统一信号: 让 /chat (chat-agents-store) 与 /projects
+    // 统一信号: 让对话页 (chat-agents-store) 与会话索引
     // (session-index-store 已加载的 scope) 两条来源都同步刷新。新建会话 /
     // 删除会话 / 改标题 / turn 结束等 RPC 完成都走这里, 不必等下次
     // mount。两个 store 各自 inflight dedup, 调用安全。

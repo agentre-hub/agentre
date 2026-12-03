@@ -265,7 +265,9 @@ export function useBoard(
         labelIDs: value.labelIds,
         stage: value.stage,
         assigneeAgentID: value.assigneeAgentId ?? 0,
-        agentBackendID: value.agentBackendId ?? 0,
+        // 0 / 空串 = 不指定；更新整组写，传它们就是清掉。
+        engineProfileId: value.engineProfileId ?? 0,
+        deviceFingerprint: value.deviceFingerprint,
         llmProviderKey: value.llmProviderKey,
         llmModelKey: value.llmModelKey,
       };

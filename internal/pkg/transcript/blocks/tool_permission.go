@@ -4,7 +4,6 @@ import cagoblocks "github.com/cago-frame/agents/agent/blocks"
 
 // ToolPermissionBlock 持久化 can_use_tool 审批全态:工具名 + input + 决策 + 拒绝原因。
 //
-// 旧名 ToolPermissionRequestBlock,旧 Type "tool_permission_request" 改为 "tool_permission"。
 // ToolCallID 关联到同 turn 内 raw ToolUseBlock.ID;DenyReason 仅 Resolved=true && !Allowed 时有效。
 type ToolPermissionBlock struct {
 	RequestID   string         `json:"request_id"`

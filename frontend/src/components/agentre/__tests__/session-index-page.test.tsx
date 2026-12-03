@@ -1619,9 +1619,7 @@ describe("SessionIndexPage agent groups", () => {
     renderIndex();
 
     // 未配置徽标只挂在不可对话那一行。
-    expect(
-      await screen.findByText("Backend not configured"),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("No engine configured")).toBeInTheDocument();
     expect(screen.queryByText("Not configured", { exact: true })).toBeNull();
 
     await user.click(

@@ -98,12 +98,22 @@ func newDoc(kind agentrewire.CtlKind) *agentrewire.CtlResource {
 	case agentrewire.CtlKind_CTL_KIND_MEMORY:
 		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Memory{Memory: &agentrewire.CtlMemory{}}}
 	default:
-		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Backend{Backend: &agentrewire.CtlBackend{}}}
+		return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Engine{Engine: &agentrewire.CtlEngine{}}}
 	}
 }
 
 func agentDoc(a *agentrewire.CtlAgent) *agentrewire.CtlResource {
 	return &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Agent{Agent: a}}
+}
+
+// createProviderEnableError：新建供应商不能启用（还没有模型），给出可复制的下一步命令。
+func createProviderEnableError(name string) error {
+	target := "<name>"
+	if name != "" {
+		target = shellQuote(name)
+	}
+	return usageErrorf("--enable cannot be used when creating a provider: a new provider has no model yet. "+
+		"Create a model first, then run: agrctl update provider %s --enable", target)
 }
 
 // runWrite 处理 create / update / delete。args 含动词本身，用于还原命令行。
@@ -124,7 +134,7 @@ func runWrite(verb string, args []string, s *sys) error {
 	defs := spec.deleteFlags
 	switch op {
 	case agentrewire.CtlOp_CTL_OP_CREATE:
-		defs = spec.createFlags
+		defs = append(append([]*flagDef{}, spec.createFlags...), spec.createRejects...)
 	case agentrewire.CtlOp_CTL_OP_UPDATE:
 		defs = spec.updateFlags
 	}
@@ -144,6 +154,13 @@ func runWrite(verb string, args []string, s *sys) error {
 		return usageErrorf("%s %s needs exactly one <id|name> (got %d arguments)", verb, spec.name, len(p.positional))
 	}
 	if op == agentrewire.CtlOp_CTL_OP_CREATE {
+		for _, o := range p.flags {
+			for _, rejected := range spec.createRejects {
+				if o.def == rejected {
+					return createProviderEnableError(last(p, "name"))
+				}
+			}
+		}
 		for _, r := range spec.required {
 			if !p.has(r) {
 				return usageErrorf("create %s: --%s is required", spec.name, r)
@@ -231,7 +248,7 @@ func runWrite(verb string, args []string, s *sys) error {
 }
 
 // applyFlags 按定义顺序（而非命令行顺序）应用 flag：被依赖的字段先落定，例如
-// backend 的 --type 先于 --config、--provider 先于 --model。
+// engine 的 --type 先于 --config、--provider 先于 --model。
 func (w *writeCtx) applyFlags(defs []*flagDef, p parsedArgs) error {
 	for _, def := range defs {
 		for _, o := range p.flags {

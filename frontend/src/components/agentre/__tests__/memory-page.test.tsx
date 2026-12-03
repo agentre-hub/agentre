@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,7 +43,7 @@ const app = vi.hoisted(() => ({
   MemoryMove: vi.fn(),
   MemoryDelete: vi.fn(),
   SetAgentMemoryEnabled: vi.fn(),
-  MemoryRestrictedTargets: vi.fn(),
+  MemoryEngineRestriction: vi.fn(),
 }));
 vi.mock("../../../../wailsjs/go/app/App", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -47,6 +54,7 @@ const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("sonner", () => ({ toast }));
 
 import { MemoryPage } from "../memory-page";
+import { useEngineRestriction } from "../memory-page/use-engine-restriction";
 
 const NOW = Date.now();
 
@@ -163,7 +171,7 @@ function seed() {
   app.MemoryRecentChanges.mockResolvedValue([]);
   app.MemorySearch.mockResolvedValue([]);
   app.MemoryVisible.mockResolvedValue({ layers: [] });
-  app.MemoryRestrictedTargets.mockResolvedValue([]);
+  app.MemoryEngineRestriction.mockResolvedValue(null);
   app.MemoryListByOwner.mockImplementation(async (owner: Owner) => list(owner));
 }
 
@@ -707,57 +715,50 @@ describe("Memory page · recent changes", () => {
   });
 });
 
-describe("Memory page · agent header restricted execution targets", () => {
+describe("Memory page · agent header engine memory restriction", () => {
   const restricted = (
     over: Partial<{
-      backendId: number;
-      backendName: string;
-      deviceName: string;
+      engineId: number;
+      engineName: string;
       level: string;
       reason: string;
-    }>,
+    }> = {},
   ) => ({
-    backendId: 1,
-    backendName: "Hermes",
-    deviceName: "",
+    engineId: 1,
+    engineName: "Hermes",
     level: "none",
     reason: "unsupported_backend",
     ...over,
   });
-  const targetsList = () =>
-    screen.queryByRole("list", {
-      name: "Execution targets that carry limited memory",
-    });
+  const restrictionNote = () =>
+    screen.queryByText(/carries no memory|reads summaries only/);
 
-  it("Given every target is fully supported, Then the header shows nothing about targets", async () => {
-    app.MemoryRestrictedTargets.mockResolvedValue([]);
+  it("Given the engine is fully supported or there is none, Then the header shows nothing about memory limits", async () => {
+    app.MemoryEngineRestriction.mockResolvedValue(null);
     renderPage("/memory?owner=agent:2");
     await waitFor(() =>
-      expect(app.MemoryRestrictedTargets).toHaveBeenCalledWith(2),
+      expect(app.MemoryEngineRestriction).toHaveBeenCalledWith(2),
     );
     await screen.findByRole("switch");
-    expect(targetsList()).not.toBeInTheDocument();
+    expect(restrictionNote()).not.toBeInTheDocument();
   });
 
-  it("Given the builtin backend, Then it says it only reads summaries", async () => {
-    app.MemoryRestrictedTargets.mockResolvedValue([
+  it("Given the builtin runtime, Then it says it only reads summaries", async () => {
+    app.MemoryEngineRestriction.mockResolvedValue(
       restricted({
-        backendName: "Builtin",
+        engineName: "Builtin",
         level: "summaries",
         reason: "builtin_summaries",
       }),
-    ]);
+    );
     renderPage("/memory?owner=agent:2");
-    const list = await screen.findByRole("list", {
-      name: "Execution targets that carry limited memory",
-    });
     expect(
-      within(list).getByText("Builtin: reads summaries only, cannot write"),
+      await screen.findByText("Builtin: reads summaries only, cannot write"),
     ).toBeInTheDocument();
   });
 
-  it("Given an unsupported backend, Then it says the backend is not supported", async () => {
-    app.MemoryRestrictedTargets.mockResolvedValue([restricted({})]);
+  it("Given an unsupported runtime, Then it says the engine carries no memory", async () => {
+    app.MemoryEngineRestriction.mockResolvedValue(restricted());
     renderPage("/memory?owner=agent:2");
     expect(
       await screen.findByText(
@@ -766,35 +767,86 @@ describe("Memory page · agent header restricted execution targets", () => {
     ).toBeInTheDocument();
   });
 
-  it("Given a remote device that needs upgrading, Then the line names the device and says it needs upgrading", async () => {
-    app.MemoryRestrictedTargets.mockResolvedValue([
-      restricted({
-        backendId: 2,
-        backendName: "Claude Code",
-        deviceName: "Rack 2",
-        reason: "needs_upgrade",
-      }),
-    ]);
+  it("Given the binding fails, Then the page still works and shows nothing about memory limits", async () => {
+    app.MemoryEngineRestriction.mockRejectedValue(new Error("boom"));
     renderPage("/memory?owner=agent:2");
-    expect(
-      await screen.findByText(
-        "Rack 2 · Claude Code: carries no memory (that device needs upgrading)",
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("Given the binding fails, Then the page still works and shows nothing about targets", async () => {
-    app.MemoryRestrictedTargets.mockRejectedValue(new Error("boom"));
-    renderPage("/memory?owner=agent:2");
-    await waitFor(() => expect(app.MemoryRestrictedTargets).toHaveBeenCalled());
+    await waitFor(() => expect(app.MemoryEngineRestriction).toHaveBeenCalled());
     expect(await screen.findByRole("switch")).toBeInTheDocument();
-    expect(targetsList()).not.toBeInTheDocument();
+    expect(restrictionNote()).not.toBeInTheDocument();
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it("Given a non-agent owner, Then targets are not queried", async () => {
+  it("Given a non-agent owner, Then the engine restriction is not queried", async () => {
     renderPage("/memory?owner=global");
     await waitFor(() => expect(app.MemoryListByOwner).toHaveBeenCalled());
-    expect(app.MemoryRestrictedTargets).not.toHaveBeenCalled();
+    expect(app.MemoryEngineRestriction).not.toHaveBeenCalled();
+  });
+});
+
+describe("Memory page · agent switch clears the previous restriction", () => {
+  const oldRestriction = {
+    engineId: 1,
+    engineName: "Old",
+    level: "none",
+    reason: "unsupported_backend",
+  };
+  const newRestriction = {
+    engineId: 2,
+    engineName: "New",
+    level: "none",
+    reason: "unsupported_backend",
+  };
+
+  it("Given the previous agent's answer is showing and the next agent's request is still pending, Then the previous answer is not kept", async () => {
+    let resolveNext: (v: typeof newRestriction) => void = () => {};
+    const next = new Promise<typeof newRestriction>((resolve) => {
+      resolveNext = resolve;
+    });
+    app.MemoryEngineRestriction.mockImplementation((id: number) =>
+      id === 2 ? Promise.resolve(oldRestriction) : next,
+    );
+    const { result, rerender } = renderHook(
+      ({ id }: { id: number }) => useEngineRestriction(id),
+      { initialProps: { id: 2 } },
+    );
+    await waitFor(() => expect(result.current?.engineName).toBe("Old"));
+
+    rerender({ id: 3 });
+    await waitFor(() =>
+      expect(app.MemoryEngineRestriction).toHaveBeenCalledWith(3),
+    );
+    expect(result.current).toBeNull();
+
+    await act(async () => {
+      resolveNext(newRestriction);
+      await next;
+    });
+    expect(result.current?.engineName).toBe("New");
+  });
+
+  it("Given a late answer for the previous agent, Then the current agent's answer stays", async () => {
+    let resolveOld: (v: typeof oldRestriction) => void = () => {};
+    const old = new Promise<typeof oldRestriction>((resolve) => {
+      resolveOld = resolve;
+    });
+    app.MemoryEngineRestriction.mockImplementation((id: number) =>
+      id === 2 ? old : Promise.resolve(newRestriction),
+    );
+    const { result, rerender } = renderHook(
+      ({ id }: { id: number }) => useEngineRestriction(id),
+      { initialProps: { id: 2 } },
+    );
+    await waitFor(() =>
+      expect(app.MemoryEngineRestriction).toHaveBeenCalledWith(2),
+    );
+
+    rerender({ id: 3 });
+    await waitFor(() => expect(result.current?.engineName).toBe("New"));
+
+    await act(async () => {
+      resolveOld(oldRestriction);
+      await old;
+    });
+    expect(result.current?.engineName).toBe("New");
   });
 });

@@ -25,6 +25,12 @@ const appMocks = vi.hoisted(() => ({
   SetLLMProviderEnabled: vi.fn(),
   LLMModelRefCounts: vi.fn(),
   LLMProviderRefCounts: vi.fn(),
+  // 供应商详情里的「谁能连到」：这个文件不测它（见 shared 包的 provider-reach 用例）。
+  GetLLMProviderReach: vi.fn(() =>
+    Promise.resolve({ mode: "any", devices: [] }),
+  ),
+  SetLLMProviderReach: vi.fn(),
+  ListDeviceFacts: vi.fn(() => Promise.resolve([])),
 }));
 
 vi.mock("../../../../wailsjs/go/app/App", () => appMocks);
@@ -78,6 +84,8 @@ vi.mock("../../../../wailsjs/go/models", () => {
     UpdateModelRequest: ModelClass,
     ModelRefCountsRequest: ModelClass,
     ProviderRefCountsRequest: ModelClass,
+    GetProviderReachRequest: ModelClass,
+    SetProviderReachRequest: ModelClass,
   };
   return { llm_provider_svc: svc };
 });
@@ -103,6 +111,9 @@ type AppMockShape = {
   TestLLMProvider: AnyFn;
   UpdateLLMModel: AnyFn;
   UpdateLLMProvider: AnyFn;
+  GetLLMProviderReach: AnyFn;
+  SetLLMProviderReach: AnyFn;
+  ListDeviceFacts: AnyFn;
 };
 
 type ProviderItem = {
@@ -195,11 +206,22 @@ function installAppMock(overrides: Partial<AppMockShape> = {}) {
       Promise.resolve({ item: makeProvider() }),
     ),
     LLMModelRefCounts: vi.fn(() =>
-      Promise.resolve({ counts: { backends: 0, sessions: 0, routes: 0 } }),
+      Promise.resolve({
+        counts: { engineProfiles: 0, sessions: 0, routes: 0 },
+      }),
     ),
     LLMProviderRefCounts: vi.fn(() =>
-      Promise.resolve({ counts: { backends: 0, sessions: 0, routes: 0 } }),
+      Promise.resolve({
+        counts: { engineProfiles: 0, sessions: 0, routes: 0 },
+      }),
     ),
+    GetLLMProviderReach: vi.fn(() =>
+      Promise.resolve({ mode: "any", devices: [] }),
+    ),
+    SetLLMProviderReach: vi.fn(() =>
+      Promise.resolve({ mode: "any", devices: [] }),
+    ),
+    ListDeviceFacts: vi.fn(() => Promise.resolve([])),
   };
   const merged = { ...base, ...overrides };
   for (const key of Object.keys(appMocks) as Array<keyof typeof appMocks>) {
@@ -264,7 +286,7 @@ async function waitForEmptyModelSection(
 function installThreeModels(
   refs: Record<
     string,
-    { backends: number; sessions: number; routes: number }
+    { engineProfiles: number; sessions: number; routes: number }
   > = {},
 ) {
   return installAppMock({
@@ -293,7 +315,7 @@ function installThreeModels(
     LLMModelRefCounts: vi.fn((req: unknown) =>
       Promise.resolve({
         counts: refs[(req as { modelKey?: string }).modelKey ?? ""] ?? {
-          backends: 0,
+          engineProfiles: 0,
           sessions: 0,
           routes: 0,
         },
@@ -506,7 +528,7 @@ describe("LlmProvidersPanel", () => {
     ).not.toBeDisabled();
 
     resolveReferences?.({
-      counts: { backends: 0, sessions: 0, routes: 0 },
+      counts: { engineProfiles: 0, sessions: 0, routes: 0 },
     });
     await waitFor(() => {
       expect(
@@ -573,8 +595,8 @@ describe("LlmProvidersPanel", () => {
         Promise.resolve({
           counts:
             (req as { modelKey?: string }).modelKey === "mk-opus"
-              ? { backends: 1, sessions: 0, routes: 2 }
-              : { backends: 0, sessions: 0, routes: 0 },
+              ? { engineProfiles: 1, sessions: 0, routes: 2 }
+              : { engineProfiles: 0, sessions: 0, routes: 0 },
         }),
       ),
     });
@@ -696,7 +718,7 @@ describe("LlmProvidersPanel", () => {
       ),
       LLMProviderRefCounts: vi.fn(() =>
         Promise.resolve({
-          counts: { backends: 2, sessions: 0, routes: 1 },
+          counts: { engineProfiles: 2, sessions: 0, routes: 1 },
         }),
       ),
     });
@@ -795,8 +817,8 @@ describe("LlmProvidersPanel", () => {
         Promise.resolve({
           counts:
             (req as { modelKey?: string }).modelKey === "mk-opus"
-              ? { backends: 1, sessions: 0, routes: 2 }
-              : { backends: 0, sessions: 0, routes: 0 },
+              ? { engineProfiles: 1, sessions: 0, routes: 2 }
+              : { engineProfiles: 0, sessions: 0, routes: 0 },
         }),
       ),
     });
@@ -885,7 +907,7 @@ describe("LlmProvidersPanel", () => {
       ),
       LLMModelRefCounts: vi.fn(() =>
         Promise.resolve({
-          counts: { backends: 1, sessions: 1, routes: 0 },
+          counts: { engineProfiles: 2, sessions: 3, routes: 4 },
         }),
       ),
     });
@@ -914,6 +936,11 @@ describe("LlmProvidersPanel", () => {
 
     expect(
       within(dialog).getByText(/This model is referenced/i),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Changing the Model ID affects 2 engine profiles, 3 sessions and 4 routes; it takes effect from the next turn.",
+      ),
     ).toBeInTheDocument();
     const confirmBox = within(dialog).getByRole("checkbox", {
       name: /I understand the impact/i,
@@ -958,7 +985,9 @@ describe("LlmProvidersPanel", () => {
         }),
       ),
       LLMModelRefCounts: vi.fn(() =>
-        Promise.resolve({ counts: { backends: 1, sessions: 1, routes: 0 } }),
+        Promise.resolve({
+          counts: { engineProfiles: 1, sessions: 1, routes: 0 },
+        }),
       ),
     });
     const user = userEvent.setup();
@@ -1167,7 +1196,7 @@ describe("LlmProvidersPanel", () => {
       ListLLMModels: vi.fn(() => Promise.resolve({ items: [makeModel()] })),
       LLMProviderRefCounts: vi.fn(() =>
         Promise.resolve({
-          counts: { backends: 2, sessions: 0, routes: 0 },
+          counts: { engineProfiles: 2, sessions: 0, routes: 0 },
         }),
       ),
     });
@@ -1176,7 +1205,7 @@ describe("LlmProvidersPanel", () => {
 
     const workspace = await waitForModelTable(/Anthropic models/);
     // 引用计数落地后才判定：等元信息行显示出真实计数
-    await within(workspace).findByText("2 backends");
+    await within(workspace).findByText("2 engine profiles");
 
     await user.click(screen.getByRole("button", { name: "More" }));
     const deleteItem = within(await screen.findByRole("menu")).getByRole(
@@ -1215,8 +1244,8 @@ describe("LlmProvidersPanel", () => {
         Promise.resolve({
           counts:
             referenced && (req as { modelKey?: string }).modelKey === "mk-opus"
-              ? { backends: 1, sessions: 2, routes: 0 }
-              : { backends: 0, sessions: 0, routes: 0 },
+              ? { engineProfiles: 1, sessions: 2, routes: 0 }
+              : { engineProfiles: 0, sessions: 0, routes: 0 },
         }),
       ),
     });
@@ -1240,7 +1269,7 @@ describe("LlmProvidersPanel", () => {
     );
 
     const dialog = await screen.findByRole("dialog", { name: /Delete model/ });
-    await within(dialog).findByText("1 backends · 2 sessions");
+    await within(dialog).findByText("1 engine profiles · 2 sessions");
     const disableInstead = await within(dialog).findByRole("button", {
       name: "Disable instead",
     });
@@ -1498,7 +1527,9 @@ describe("LlmProvidersPanel", () => {
       ),
       ListLLMModels: vi.fn(() => Promise.resolve({ items: [makeModel()] })),
       LLMProviderRefCounts: vi.fn(() =>
-        Promise.resolve({ counts: { backends: 2, sessions: 1, routes: 0 } }),
+        Promise.resolve({
+          counts: { engineProfiles: 2, sessions: 1, routes: 0 },
+        }),
       ),
     });
     render(<LlmProvidersPanel />);
@@ -1528,7 +1559,7 @@ describe("LlmProvidersPanel", () => {
     ).toBeGreaterThan(0);
     expect(within(workspace).getByText("Referenced")).toBeInTheDocument();
     expect(
-      await within(workspace).findByText("2 backends · 1 session"),
+      await within(workspace).findByText("2 engine profiles · 1 session"),
     ).toBeInTheDocument();
 
     // 操作区顺序：开关（含状态文字）→ 测试连接 → 发现模型 → 更多
@@ -1765,7 +1796,7 @@ describe("LlmProvidersPanel", () => {
 
   it("Given selected models, When each row is inspected, Then each row annotates whether it can be deleted", async () => {
     installThreeModels({
-      "mk-opus": { backends: 1, sessions: 0, routes: 2 },
+      "mk-opus": { engineProfiles: 1, sessions: 0, routes: 2 },
     });
     const user = userEvent.setup();
     render(<LlmProvidersPanel />);
@@ -1793,7 +1824,7 @@ describe("LlmProvidersPanel", () => {
 
   it("Given selected models including the default one, When batch delete is requested, Then only the default model is protected and referenced models are listed for deletion with their impact", async () => {
     installThreeModels({
-      "mk-opus": { backends: 1, sessions: 0, routes: 2 },
+      "mk-opus": { engineProfiles: 1, sessions: 0, routes: 2 },
     });
     const user = userEvent.setup();
     render(<LlmProvidersPanel />);
@@ -1834,7 +1865,7 @@ describe("LlmProvidersPanel", () => {
 
   it("Given a mixed selection, When batch delete is requested, Then the title and description carry the real counts and the non-transactional caveat is always shown", async () => {
     installThreeModels({
-      "mk-opus": { backends: 1, sessions: 0, routes: 2 },
+      "mk-opus": { engineProfiles: 1, sessions: 0, routes: 2 },
     });
     const user = userEvent.setup();
     render(<LlmProvidersPanel />);
@@ -1907,7 +1938,7 @@ describe("LlmProvidersPanel", () => {
 
   it("Given only the default model is selected, When batch delete is requested, Then the primary button is disabled and explains there is nothing to delete", async () => {
     installThreeModels({
-      "mk-opus": { backends: 1, sessions: 0, routes: 2 },
+      "mk-opus": { engineProfiles: 1, sessions: 0, routes: 2 },
     });
     const user = userEvent.setup();
     render(<LlmProvidersPanel />);
@@ -2055,7 +2086,7 @@ describe("LlmProvidersPanel", () => {
 
   it("Given selected models including the default, When batch disable runs, Then the default model is skipped with an explanation and the flash reports the disabled count", async () => {
     const mocks = installThreeModels({
-      "mk-opus": { backends: 1, sessions: 0, routes: 2 },
+      "mk-opus": { engineProfiles: 1, sessions: 0, routes: 2 },
     });
     const user = userEvent.setup();
     render(<LlmProvidersPanel />);
@@ -2420,8 +2451,8 @@ describe("LlmProvidersPanel", () => {
         Promise.resolve({
           counts:
             referenced && (req as { modelKey?: string }).modelKey === "mk-opus"
-              ? { backends: 1, sessions: 2, routes: 0 }
-              : { backends: 0, sessions: 0, routes: 0 },
+              ? { engineProfiles: 1, sessions: 2, routes: 0 }
+              : { engineProfiles: 0, sessions: 0, routes: 0 },
         }),
       ),
     });
@@ -2470,8 +2501,8 @@ describe("LlmProvidersPanel", () => {
       LLMProviderRefCounts: vi.fn(() =>
         Promise.resolve({
           counts: referenced
-            ? { backends: 2, sessions: 1, routes: 0 }
-            : { backends: 0, sessions: 0, routes: 0 },
+            ? { engineProfiles: 2, sessions: 1, routes: 0 }
+            : { engineProfiles: 0, sessions: 0, routes: 0 },
         }),
       ),
     });

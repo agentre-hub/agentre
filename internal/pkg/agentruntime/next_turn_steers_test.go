@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
 
@@ -18,7 +18,7 @@ func texts(items []agentruntime.ConsumedSteer) []string {
 }
 
 func TestNextTurnSteers_CompactTakesItsOwnTurn(t *testing.T) {
-	q := agentruntime.NewNextTurnSteers(agent_backend_entity.TypeCodex)
+	q := agentruntime.NewNextTurnSteers(engine_profile_entity.TypeCodex)
 	q.Hold(1, "a", "先做这个")
 	assert.False(t, q.Blocked(1), "只有普通消息时,后来的不必等")
 	q.Hold(1, "b", "/compact")
@@ -37,7 +37,7 @@ func TestNextTurnSteers_CompactTakesItsOwnTurn(t *testing.T) {
 }
 
 func TestNextTurnSteers_Withdraw(t *testing.T) {
-	q := agentruntime.NewNextTurnSteers(agent_backend_entity.TypePiAgent)
+	q := agentruntime.NewNextTurnSteers(engine_profile_entity.TypePiAgent)
 	q.Hold(1, "a", "A")
 	q.Hold(1, "b", "B")
 	q.Hold(1, "c", "C")

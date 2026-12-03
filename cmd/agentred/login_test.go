@@ -17,7 +17,11 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/identity"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
+
+// healthyServer 是与本机同步契约版本相同的 server 的 healthz 应答。
+const healthyServer = `{"code":0,"msg":"ok","data":{"status":"ok","sync_version":"` + syncwire.ContractVersion + `"}}`
 
 func TestLoginCompletesDeviceFlowAndPersistsOpaqueAccountState(t *testing.T) {
 	dir := t.TempDir()
@@ -30,6 +34,8 @@ func TestLoginCompletesDeviceFlowAndPersistsOpaqueAccountState(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
+		case "/v1/healthz":
+			_, _ = io.WriteString(w, healthyServer)
 		case "/v1/oauth/device/authorize":
 			assert.Equal(t, http.MethodPost, r.Method)
 			var body map[string]any
@@ -65,7 +71,7 @@ func TestLoginCompletesDeviceFlowAndPersistsOpaqueAccountState(t *testing.T) {
 		case "/v1/engine/snapshot":
 			assert.Equal(t, http.MethodGet, r.Method)
 			assert.Equal(t, "Bearer "+issued, r.Header.Get("Authorization"))
-			_, _ = io.WriteString(w, `{"providers":[{"provider_key":"provider-login","name":"Login Provider","type":"anthropic","base_url":"https://api.example","api_key":"login-key","default_model_key":"model-login","models":[{"model_key":"model-login","model_id":"claude-login","name":"Claude Login","enabled":true}]}],"cli_overlays":[{"backend_sync_id":"backend-login","cli_path":"/private/bin/claude"}]}`)
+			_, _ = io.WriteString(w, `{"providers":[{"provider_key":"provider-login","name":"Login Provider","type":"anthropic","base_url":"https://api.example","default_model_key":"model-login","models":[{"model_key":"model-login","model_id":"claude-login","name":"Claude Login","enabled":true}]}],"cli_paths":[{"runtime":"claudecode","cli_path":"/private/bin/claude"}]}`)
 		default:
 			t.Fatalf("unexpected request %s %s", r.Method, r.URL.Path)
 		}
@@ -108,7 +114,7 @@ func TestLoginCompletesDeviceFlowAndPersistsOpaqueAccountState(t *testing.T) {
 	assert.Equal(t, server.URL, got.AccountServerURL, "successful login must persist the server used by service startup")
 	provider, ok := got.LLMProviders["provider-login"]
 	require.True(t, ok, "successful login must immediately pull the account engine snapshot")
-	assert.Equal(t, "login-key", provider.APIKey)
+	assert.Equal(t, "Login Provider", provider.Name)
 	assert.Equal(t, "model-login", provider.DefaultModelKey)
 	onDisk, readErr := os.ReadFile(filepath.Join(dir, "state.json")) //nolint:gosec // G304: dir is this test's t.TempDir, not untrusted input.
 	require.NoError(t, readErr)
@@ -120,7 +126,7 @@ func TestLogin_GivenEngineSnapshotFailure_WhenLoginSucceeds_ThenKeepsPreviousPro
 	st, err := state.Load(dir)
 	require.NoError(t, err)
 	st.Mutate(func(s *state.State) {
-		s.LLMProviders["provider-old"] = state.LLMProviderMeta{Name: "Old", APIKey: "old-key"}
+		s.LLMProviders["provider-old"] = state.LLMProviderMeta{Name: "Old"}
 	})
 	require.NoError(t, st.Save())
 	issued := "opaque-device-access-token"
@@ -128,6 +134,8 @@ func TestLogin_GivenEngineSnapshotFailure_WhenLoginSucceeds_ThenKeepsPreviousPro
 		status := http.StatusOK
 		body := ""
 		switch r.URL.Path {
+		case "/v1/healthz":
+			body = healthyServer
 		case "/v1/oauth/device/authorize":
 			body = `{"device_code":"code-1","user_code":"ABCD","verification_uri":"https://verify.example/device","verification_uri_complete":"https://verify.example/device?user_code=ABCD","interval":1,"expires_in":60}`
 		case "/v1/oauth/device/token":
@@ -170,6 +178,10 @@ func TestGivenInjectedBuildIdentityWhenLoginAuthorizesThenRegistersSameIdentity(
 	t.Setenv("AGENTRED_DATA_DIR", dir)
 	var registeredVersion string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/healthz" {
+			_, _ = io.WriteString(w, healthyServer)
+			return
+		}
 		require.Equal(t, "/v1/oauth/device/authorize", r.URL.Path)
 		var body map[string]any
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
@@ -289,6 +301,8 @@ func TestLogin_GivenTheAccountServerCannotIdentifyTheAccount_WhenLoginFinishes_T
 				status := http.StatusOK
 				body := ""
 				switch r.URL.Path {
+				case "/v1/healthz":
+					body = healthyServer
 				case "/v1/oauth/device/authorize":
 					body = `{"device_code":"code-1","user_code":"ABCD","verification_uri":"https://verify.example/device","verification_uri_complete":"https://verify.example/device?user_code=ABCD","interval":1,"expires_in":60}`
 				case "/v1/oauth/device/token":

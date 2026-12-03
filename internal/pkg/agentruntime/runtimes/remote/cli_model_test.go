@@ -13,7 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 )
@@ -22,7 +22,12 @@ func TestCLIModelRunTransport(t *testing.T) {
 	convey.Convey("Given a session CLI choice, when building a remote run, then the choice survives the wire", t, func() {
 		for _, choice := range [][2]string{{"fixed", "sonnet"}, {"cli-default", ""}, {"", ""}} {
 			params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{Type: "claudecode", DefaultModel: "opus"}, SessionID: 6,
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:         "claudecode",
+						DefaultModel: "opus",
+					},
+				}, SessionID: 6,
 				CLIModelMode: choice[0], CLIModel: choice[1],
 			})
 			require.NoError(t, err)
@@ -74,7 +79,11 @@ func TestCLIModelSetterTransport(t *testing.T) {
 		rt := New(&budgetConnection{conn: client}, WithConversationIDResolver(convOf))
 		setter, ok := any(rt).(agentruntime.CLIModelSetter)
 		require.True(t, ok, "remote runtime must implement CLIModelSetter")
-		_, _, err := rt.Run(ctx, agentruntime.RunRequest{Backend: &agent_backend_entity.AgentBackend{Type: "claudecode"}, SessionID: 6})
+		_, _, err := rt.Run(ctx, agentruntime.RunRequest{Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		}, SessionID: 6})
 		require.NoError(t, err)
 		defer func() { _ = rt.Close() }()
 		_, err = rt.handleRunResultDone(ctx, &wire.RunResultDoneFrame{ConversationID: convOf(6)})
@@ -122,7 +131,12 @@ func TestCLIModelStateReport(t *testing.T) {
 		defer func() { _ = rt.Close() }()
 		reader, ok := any(rt).(agentruntime.CLIModelStateReader)
 		require.True(t, ok, "remote runtime must report the session's CLI model state")
-		backend := &agent_backend_entity.AgentBackend{Type: "claudecode", DefaultModel: "opus"}
+		backend := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:         "claudecode",
+				DefaultModel: "opus",
+			},
+		}
 
 		require.Equal(t, agentruntime.CLIModelState{}, reader.CLIModelState(ctx, 6))
 		_, _, err := rt.Run(ctx, agentruntime.RunRequest{Backend: backend, SessionID: 6, CLIModelMode: "fixed", CLIModel: "sonnet"})
@@ -145,7 +159,11 @@ func TestCLIModelStateReport(t *testing.T) {
 	})
 	convey.Convey("Given a remote session bound to an Agentre provider, When a turn runs, Then no CLI model state is reported", t, func() {
 		rt := New(newFakeConn(), WithConversationIDResolver(convOf))
-		rt.noteCLIModelRun(agentruntime.RunRequest{SessionID: 8, Backend: &agent_backend_entity.AgentBackend{Type: "claudecode"}, LLMProviderKey: "gw"}, nil)
+		rt.noteCLIModelRun(agentruntime.RunRequest{SessionID: 8, Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		}, LLMProviderKey: "gw"}, nil)
 		require.Equal(t, agentruntime.CLIModelState{}, rt.CLIModelState(context.Background(), 8))
 	})
 }

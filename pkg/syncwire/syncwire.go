@@ -25,12 +25,17 @@ const (
 	KindProject         = "project"
 	KindDepartment      = "department"
 	KindAgent           = "agent"
-	KindAgentBackend    = "agent_backend"
-	KindAgentExecTarget = "agent_exec_target"
 	KindProjectAgent    = "project_agent"
 	KindProjectLocation = "project_location"
 	KindLLMProvider     = "llm_provider"
-	KindAgentBackendCLI = "agent_backend_cli"
+	// KindEngineProfile 是引擎配置(去设备的后端):载荷没有设备,也没有 cli_path。
+	KindEngineProfile = "engine_profile"
+	// KindDevicePref 是一台设备的账号级偏好(标签与在账号设备顺序里的位置);设备指纹在
+	// 上行/下行项的 agentred_fingerprint 列上,是它的账号内自然键。
+	KindDevicePref = "device_pref"
+	// KindDeviceCLIPath 是某种运行时在某台设备上的 CLI 路径覆盖;自然键(运行时类型,
+	// 设备指纹)在列上:ScopeSyncID 装运行时类型,AgentredFingerprint 装设备。
+	KindDeviceCLIPath = "device_cli_path"
 	// KindMemory 是 Agent 记忆条目。归属(全局 / 部门 / agent / 项目)用同步标识引用,
 	// 因此排在 department / agent / project 之后。
 	KindMemory = "memory"
@@ -50,19 +55,20 @@ const (
 // 次序是承重的:认领(R12a)与任何需要遍历全部类型的地方都按它走,父行因此先入队、
 // 先落地,R2a 的暂缓少绕一圈。追加新 kind 时按引用方向插进去,别随手贴到末尾。
 var Kinds = []string{
+	// 引擎配置被部门与 Agent 引用,排在它们之前;设备偏好与 CLI 覆盖不引用别的对象。
+	KindEngineProfile,
+	KindDevicePref,
+	KindDeviceCLIPath,
 	KindProject,
 	KindDepartment,
 	KindAgent,
-	KindAgentBackend,
-	KindAgentBackendCLI,
-	KindAgentExecTarget,
 	KindProjectAgent,
 	KindProjectLocation,
 	// 记忆引用部门 / Agent / 项目三者之一，三者都排在上面。
 	KindMemory,
 	KindLLMProvider,
 	// 看板：标签是任务的被引用者，任务又是关联行的被引用者；任务还引用项目、
-	// Agent 与 backend，三者都排在上面。
+	// Agent 与引擎配置，三者都排在上面。
 	KindLabel,
 	KindIssue,
 	KindIssueLabel,
@@ -140,8 +146,8 @@ type PushItem struct {
 	// 之后 server 落地只能另行编造一个删除时间(2026-08-27-schema-overhaul 决策 20)。
 	DeletedAt           int64  `json:"deleted_at"`
 	AgentredFingerprint string `json:"agentred_fingerprint" binding:"max=128"`
-	// ScopeSyncID 装什么取决于 kind(project_location 装项目、agent_backend_cli
-	// 装后端),与 server 的 sync_objects.scope_sync_id 同义。
+	// ScopeSyncID 装什么取决于 kind(project_location 装项目、device_cli_path
+	// 装运行时类型),与 server 的 sync_objects.scope_sync_id 同义。
 	ScopeSyncID string `json:"scope_sync_id" binding:"max=128"`
 	// Payload 的 omitempty 是**承重的**:墓碑不带正文,而 json.RawMessage 的零值编出
 	// 来是 JSON null —— null 不是对象,server 的 GuardPayload 会把这一条拒掉,这次删除

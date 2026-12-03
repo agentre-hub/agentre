@@ -79,15 +79,15 @@ func NewLocalGatewayDispatcher(baseURL func() string, client *http.Client) MCPPr
 }
 
 func (r *Runtime) handleProtobufMCPProxy(ctx context.Context, request *agentrewire.MCPProxyRequest) (*agentrewire.MCPProxyResponse, error) {
-	legacy := protowire.MCPProxyRequestFromProto(request)
+	inner := protowire.MCPProxyRequestFromProto(request)
 	d := mcpProxyDispatcher
 	if d == nil {
-		response := wire.MCPTunnelUnavailableResponse(legacy.Path, legacy.Body)
+		response := wire.MCPTunnelUnavailableResponse(inner.Path, inner.Body)
 		return protowire.MCPProxyResponseToProto(response), nil
 	}
-	response, err := d(ctx, legacy)
+	response, err := d(ctx, inner)
 	if err != nil {
-		response = wire.MCPTunnelUnavailableResponse(legacy.Path, legacy.Body)
+		response = wire.MCPTunnelUnavailableResponse(inner.Path, inner.Body)
 	}
 	return protowire.MCPProxyResponseToProto(response), nil
 }

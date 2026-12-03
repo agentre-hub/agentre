@@ -237,21 +237,6 @@ func (mr *MockSessionRepoMockRecorder) ListByAgentPaged(ctx, agentID, offset, li
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByAgentPaged", reflect.TypeOf((*MockSessionRepo)(nil).ListByAgentPaged), ctx, agentID, offset, limit)
 }
 
-// ListExecAgentBackendRefs mocks base method.
-func (m *MockSessionRepo) ListExecAgentBackendRefs(ctx context.Context) ([]chat_repo.SessionBackendRef, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListExecAgentBackendRefs", ctx)
-	ret0, _ := ret[0].([]chat_repo.SessionBackendRef)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// ListExecAgentBackendRefs indicates an expected call of ListExecAgentBackendRefs.
-func (mr *MockSessionRepoMockRecorder) ListExecAgentBackendRefs(ctx any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListExecAgentBackendRefs", reflect.TypeOf((*MockSessionRepo)(nil).ListExecAgentBackendRefs), ctx)
-}
-
 // ListForCleanup mocks base method.
 func (m *MockSessionRepo) ListForCleanup(ctx context.Context, filter chat_repo.SessionCleanupFilter) ([]*chat_entity.Session, error) {
 	m.ctrl.T.Helper()
@@ -369,6 +354,21 @@ func (m *MockSessionRepo) MarkRead(ctx context.Context, sessionID, ts int64) err
 func (mr *MockSessionRepoMockRecorder) MarkRead(ctx, sessionID, ts any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkRead", reflect.TypeOf((*MockSessionRepo)(nil).MarkRead), ctx, sessionID, ts)
+}
+
+// PinSession mocks base method.
+func (m *MockSessionRepo) PinSession(ctx context.Context, sessionID int64, pin chat_repo.SessionPin) (chat_repo.SessionPinResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PinSession", ctx, sessionID, pin)
+	ret0, _ := ret[0].(chat_repo.SessionPinResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PinSession indicates an expected call of PinSession.
+func (mr *MockSessionRepoMockRecorder) PinSession(ctx, sessionID, pin any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PinSession", reflect.TypeOf((*MockSessionRepo)(nil).PinSession), ctx, sessionID, pin)
 }
 
 // ReassignProject mocks base method.
@@ -501,17 +501,17 @@ func (mr *MockSessionRepoMockRecorder) UpdateEventCursor(ctx, sessionID, daemonF
 }
 
 // UpdateExecDaemon mocks base method.
-func (m *MockSessionRepo) UpdateExecDaemon(ctx context.Context, sessionID, deviceID int64, daemonFingerprint devicefp.Carrier, agentBackendID int64) error {
+func (m *MockSessionRepo) UpdateExecDaemon(ctx context.Context, sessionID, deviceID int64, daemonFingerprint devicefp.Carrier) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateExecDaemon", ctx, sessionID, deviceID, daemonFingerprint, agentBackendID)
+	ret := m.ctrl.Call(m, "UpdateExecDaemon", ctx, sessionID, deviceID, daemonFingerprint)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // UpdateExecDaemon indicates an expected call of UpdateExecDaemon.
-func (mr *MockSessionRepoMockRecorder) UpdateExecDaemon(ctx, sessionID, deviceID, daemonFingerprint, agentBackendID any) *gomock.Call {
+func (mr *MockSessionRepoMockRecorder) UpdateExecDaemon(ctx, sessionID, deviceID, daemonFingerprint any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateExecDaemon", reflect.TypeOf((*MockSessionRepo)(nil).UpdateExecDaemon), ctx, sessionID, deviceID, daemonFingerprint, agentBackendID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateExecDaemon", reflect.TypeOf((*MockSessionRepo)(nil).UpdateExecDaemon), ctx, sessionID, deviceID, daemonFingerprint)
 }
 
 // UpdateModelTarget mocks base method.

@@ -6,8 +6,10 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncqueue_entity"
+	localsync "github.com/agentre-hub/agentre/internal/pkg/syncwire"
 	"github.com/agentre-hub/agentre/internal/repository/syncqueue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -67,7 +69,25 @@ func (s *service) Status(ctx context.Context) (*Status, error) {
 		LastError:       s.getLastErr(),
 
 		BoardJoinNoticePending: boardNotice,
+		VersionMismatch:        s.versionMismatchView(),
 	}, nil
+}
+
+// versionMismatchView 把网络出入口上的版本状态映射成界面用的那一份；入口没有这个
+// 能力（单机 / 测试替身）或没暂停时是 nil。这是唯一一处映射，界面不解析 LastError。
+func (s *service) versionMismatchView() *SyncVersionMismatchView {
+	gate, ok := s.getTransport().(SyncVersionGate)
+	if !ok {
+		return nil
+	}
+	mismatch := gate.SyncVersionMismatch()
+	if mismatch == nil {
+		return nil
+	}
+	return &SyncVersionMismatchView{
+		ServerVersion: mismatch.ServerVersion,
+		ClientVersion: mismatch.ClientVersion,
+	}
 }
 
 // ListLostChanges 「没能同步的改动」列表（R5）：三种原因共用一份，只列当前账号的
@@ -88,7 +108,7 @@ func (s *service) ListLostChanges(ctx context.Context) ([]*LostChangeView, error
 			EntityType:   row.EntityType,
 			EntitySyncID: row.EntitySyncID,
 			Reason:       row.Reason,
-			PayloadJSON:  row.PayloadJSON,
+			PayloadJSON:  withoutProviderKey(row.EntityType, row.PayloadJSON),
 			OriginDevice: row.OriginDevice,
 			BaseVersion:  row.BaseVersion,
 			OccurredAt:   row.OccurredAt,
@@ -125,7 +145,7 @@ func (s *service) RestoreLostChange(ctx context.Context, id int64) (*RestoreOutc
 	}
 
 	in := inboundOfLostChange(row, row.EntitySyncID)
-	if err := s.applyLocally(ctx, ad, in); err != nil {
+	if err := s.applyLostChange(ctx, accountID, ad, in, row.EntitySyncID); err != nil {
 		return nil, err
 	}
 
@@ -171,7 +191,7 @@ func (s *service) RecreateFromLostChange(ctx context.Context, id int64) error {
 		return ErrLostChangeNotFound
 	}
 	in := inboundOfLostChange(row, syncmeta_entity.NewSyncID())
-	if err := s.applyLocally(ctx, ad, in); err != nil {
+	if err := s.applyLostChange(ctx, accountID, ad, in, row.EntitySyncID); err != nil {
 		return err
 	}
 	s.NotifyLocalChange(ctx, LocalChange{
@@ -207,14 +227,61 @@ func inboundOfLostChange(row *syncqueue_entity.LostChange, syncID string) *inbou
 	}
 }
 
+// applyLostChange 把一份留存的正文落成 in.SyncID 那一行。
+//
+// 带密钥的对象补上 providerKey 现在的 key，写入同样会中途失败或停下，把本机那把 key 弄丢，
+// 所以与下行同一条规矩（见 keyed.go）：占着同步锁、先留标记、成功才撤。没成时标记还在，
+// 下一轮从账号重新落地当前版本，这条记录也还在，可以再恢复一次。本机没有的行（按记录新建）
+// 账号也没见过，不留标记。账号那一版还没落地的行不恢复：手上的 key 不是账号现在那把，恢复的
+// 内容也会随即被那一版盖掉。
+func (s *service) applyLostChange(
+	ctx context.Context, accountID int64, ad adapter, in *inbound, providerKey string,
+) error {
+	if !carriesKey(in.Kind) {
+		return s.applyLocally(ctx, ad, in)
+	}
+	s.syncing.Lock()
+	defer s.syncing.Unlock()
+	held, err := s.heldSet(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if held[rowKey(in.Kind, in.SyncID)] {
+		return ErrAccountVersionPending
+	}
+	if err := withCurrentProviderKey(ctx, in, providerKey); err != nil {
+		return err
+	}
+	// 行在、版本号却是 0：重建清过它，账号里可能有，标记按 versionUnknown 留。
+	version, _, found, err := syncstate_repo.SyncState().FindVersion(ctx, in.Kind, in.SyncID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return s.applyLocally(ctx, ad, in)
+	}
+	if err := s.enqueueInbound(ctx, accountID, &inbound{
+		Kind: in.Kind, SyncID: in.SyncID, Version: version,
+	}); err != nil {
+		return err
+	}
+	if err := s.applyLocally(ctx, ad, in); err != nil {
+		return err
+	}
+	return s.release(ctx, accountID, in)
+}
+
 // applyLocally 把一份留存的正文落成本地行。引用目标缺失时明确失败——恢复是一次
 // 用户主动的动作，不该悄悄变成一条暂缓落地的行。
 func (s *service) applyLocally(ctx context.Context, ad adapter, in *inbound) error {
+	if err := syncwire.RequirePayloadFields(in.Kind, in.Payload); err != nil {
+		return err
+	}
 	resolved, _, err := resolveRefs(ctx, ad.refs(in))
 	if err != nil {
 		return err
 	}
-	return ad.apply(ctx, in, resolved)
+	return localsync.VersionMismatchUserError(ctx, ad.apply(ctx, in, resolved))
 }
 
 func (s *service) findLostChange(

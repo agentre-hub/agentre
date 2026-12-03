@@ -15,8 +15,8 @@ import (
 	"github.com/cago-frame/agents/provider"
 	. "github.com/smartystreets/goconvey/convey"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
@@ -46,8 +46,10 @@ func TestRun_ModelChangeEvictsAndRespawns(t *testing.T) {
 
 		r := New()
 		ctx := context.Background()
-		backend := &agent_backend_entity.AgentBackend{
-			Type: string(agent_backend_entity.TypeClaudeCode),
+		backend := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
+			},
 		}
 		run := func(providerModel string) {
 			events, _, err := r.Run(ctx, agentruntime.RunRequest{
@@ -105,8 +107,10 @@ func TestRun_ProviderChangeEvictsAndRespawns(t *testing.T) {
 
 		r := New()
 		ctx := context.Background()
-		backend := &agent_backend_entity.AgentBackend{
-			Type: string(agent_backend_entity.TypeClaudeCode),
+		backend := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
+			},
 		}
 		run := func(providerKey string) {
 			events, _, err := r.Run(ctx, agentruntime.RunRequest{
@@ -163,7 +167,11 @@ func TestRun_ModelKeyChangeEvictsAndResumes(t *testing.T) {
 		r := New()
 		run := func(modelKey, providerSessionID string) {
 			events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-				Backend:           &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypeClaudeCode),
+					},
+				},
 				Effective:         &agentruntime.EffectiveLLMConfig{ProviderKey: "provider-a", ModelKey: modelKey, ProviderType: "anthropic", ModelID: "same-model"},
 				SessionID:         89,
 				ProviderSessionID: providerSessionID,
@@ -203,7 +211,7 @@ func TestRun_ConfiguredContextWindowReachesCLIAndDisplay(t *testing.T) {
 		})
 		defer restore()
 
-		run := func(r *Runtime, backend *agent_backend_entity.AgentBackend, contextWindow int) []int {
+		run := func(r *Runtime, backend *engine_profile_entity.Backend, contextWindow int) []int {
 			events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
 				Backend:   backend,
 				Effective: &agentruntime.EffectiveLLMConfig{ProviderKey: "pk", ModelKey: "mk", ProviderType: "anthropic", ModelID: "glm-5.3", ContextWindow: contextWindow},
@@ -220,8 +228,12 @@ func TestRun_ConfiguredContextWindowReachesCLIAndDisplay(t *testing.T) {
 			}
 			return windows
 		}
-		claudeBackend := func() *agent_backend_entity.AgentBackend {
-			return &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
+		claudeBackend := func() *engine_profile_entity.Backend {
+			return &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			}
 		}
 
 		Convey("子进程 env 带上 400000,上报的窗口也是 400000", func() {
@@ -275,7 +287,11 @@ func TestRun_InjectsSessionCtlCredentials(t *testing.T) {
 
 		Convey("When 起一轮, Then 子进程 env 带着这一轮的会话凭证", func() {
 			events, _, err := New().Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypeClaudeCode),
+					},
+				},
 				AgentID:   7,
 				SessionID: 42,
 				Cwd:       t.TempDir(),
@@ -367,7 +383,11 @@ func TestRun_ForwardsUserBlockImages(t *testing.T) {
 		r := New()
 		ctx := context.Background()
 		events, _, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
 			SessionID: 77,
 			Cwd:       t.TempDir(),
 			UserText:  "describe",
@@ -400,7 +420,11 @@ func TestRun_AutoMemorySettings(t *testing.T) {
 		r := New()
 		ctx := context.Background()
 		events, _, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend:                 &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
 			SessionID:               78,
 			Cwd:                     t.TempDir(),
 			UserText:                "hi",
@@ -466,7 +490,11 @@ func TestRun_BlockedSpawnDoesNotWedgeOtherSessions(t *testing.T) {
 			ch := make(chan res, 1)
 			go func() {
 				events, _, err := r.Run(ctx, agentruntime.RunRequest{
-					Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+					Backend: &engine_profile_entity.Backend{
+						EngineProfile: engine_profile_entity.EngineProfile{
+							Type: string(engine_profile_entity.TypeClaudeCode),
+						},
+					},
 					SessionID: sessionID,
 					Cwd:       cwd,
 					UserText:  text,
@@ -640,7 +668,11 @@ func TestRun_SilentStartupIsNotKilled(t *testing.T) {
 		ctx := context.Background()
 
 		events, _, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
 			SessionID: 77,
 			Cwd:       t.TempDir(),
 			UserText:  "slow mcp init",
@@ -730,7 +762,11 @@ func TestRun_UserTurnQueuedBehindAutonomousTurnIsNotStartupKilled(t *testing.T) 
 		ctx := context.Background()
 
 		events, _, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
 			SessionID: 1950,
 			Cwd:       t.TempDir(),
 			UserText:  "给 e2e 补一个 AI 场景 spec",
@@ -790,7 +826,11 @@ func TestRun_NoChatRepoRegistered(t *testing.T) {
 		r := New()
 		ctx := context.Background()
 		events, result, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
 			SessionID: 42,
 			Cwd:       t.TempDir(),
 			UserText:  "hello",
@@ -818,9 +858,11 @@ func TestRun_NoChatRepoRegistered(t *testing.T) {
 		r := New()
 		ctx := context.Background()
 		events, result, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:                  string(agent_backend_entity.TypeClaudeCode),
-				DefaultPermissionMode: "bypassPermissions",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:                  string(engine_profile_entity.TypeClaudeCode),
+					DefaultPermissionMode: "bypassPermissions",
+				},
 			},
 			SessionID: 43,
 			Cwd:       t.TempDir(),
@@ -857,7 +899,11 @@ func TestAutonomousTurns_BridgesSessionAutoTurn(t *testing.T) {
 		ctx := context.Background()
 		// 先跑一轮把 session spawn + 缓存。
 		events, _, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
 			SessionID: 77,
 			Cwd:       t.TempDir(),
 			UserText:  "go",
@@ -917,7 +963,11 @@ func TestAutonomousTurns_BridgesCompletedTask(t *testing.T) {
 		r := New()
 		ctx := context.Background()
 		events, _, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
 			SessionID: 78,
 			Cwd:       t.TempDir(),
 			UserText:  "go",
@@ -974,7 +1024,11 @@ func TestRuntime_StopBackgroundTask(t *testing.T) {
 		r := New()
 		ctx := context.Background()
 		events, _, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
 			SessionID: 42,
 			Cwd:       t.TempDir(),
 			UserText:  "start a bg task",
@@ -1164,7 +1218,11 @@ func TestRun_ErrorFollowedByProgressClearsStopErr(t *testing.T) {
 		r := New()
 		ctx := context.Background()
 		events, result, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
 			SessionID: 42,
 			Cwd:       t.TempDir(),
 			UserText:  "hello",
@@ -1201,7 +1259,11 @@ func TestRun_ErrorFollowedOnlyByMetadataKeepsStopErr(t *testing.T) {
 		r := New()
 		ctx := context.Background()
 		events, result, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
 			SessionID: 42,
 			Cwd:       t.TempDir(),
 			UserText:  "hello",
@@ -1234,9 +1296,11 @@ func TestRun_SpawnAfterSetPermissionMode(t *testing.T) {
 		r := New()
 		ctx := context.Background()
 		events, result, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:                  string(agent_backend_entity.TypeClaudeCode),
-				DefaultPermissionMode: "bypassPermissions",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:                  string(engine_profile_entity.TypeClaudeCode),
+					DefaultPermissionMode: "bypassPermissions",
+				},
 			},
 			SessionID:      44,
 			Cwd:            t.TempDir(),
@@ -1249,7 +1313,8 @@ func TestRun_SpawnAfterSetPermissionMode(t *testing.T) {
 		for range events {
 		}
 		So(launchMode, ShouldEqual, "bypassPermissions")
-		So(captured, ShouldNotBeNil)
+		// 只比指针：ShouldNotBeNil 通过时也会反射打印整个替身，与池在后台关它竞争。
+		So(captured != nil, ShouldBeTrue)
 		So(captured.setPermissionModeCalls, ShouldResemble, []string{"plan"})
 		r.CloseAllSessions(ctx)
 	})
@@ -1266,9 +1331,11 @@ func TestRun_SpawnAfterSetPermissionMode(t *testing.T) {
 		ctx := context.Background()
 		// backendDefault=acceptEdits, stored=acceptEdits → launch=acceptEdits, 不需要校准。
 		events, _, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:                  string(agent_backend_entity.TypeClaudeCode),
-				DefaultPermissionMode: "acceptEdits",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:                  string(engine_profile_entity.TypeClaudeCode),
+					DefaultPermissionMode: "acceptEdits",
+				},
 			},
 			SessionID:      45,
 			Cwd:            t.TempDir(),
@@ -1278,7 +1345,7 @@ func TestRun_SpawnAfterSetPermissionMode(t *testing.T) {
 		So(err, ShouldBeNil)
 		for range events {
 		}
-		So(captured, ShouldNotBeNil)
+		So(captured != nil, ShouldBeTrue)
 		So(captured.setPermissionModeCalls, ShouldBeEmpty)
 		r.CloseAllSessions(ctx)
 	})
@@ -1294,9 +1361,11 @@ func TestRun_SpawnAfterSetPermissionMode(t *testing.T) {
 		r := New()
 		ctx := context.Background()
 		events, result, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend: &agent_backend_entity.AgentBackend{
-				Type:                  string(agent_backend_entity.TypeClaudeCode),
-				DefaultPermissionMode: "bypassPermissions",
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:                  string(engine_profile_entity.TypeClaudeCode),
+					DefaultPermissionMode: "bypassPermissions",
+				},
 			},
 			SessionID:      46,
 			Cwd:            t.TempDir(),
@@ -1336,7 +1405,11 @@ func TestSubagentActivity_BridgesSessionActivity(t *testing.T) {
 		ctx := context.Background()
 		// 先跑一轮把 session spawn + 缓存。
 		events, _, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
 			SessionID: 88,
 			Cwd:       t.TempDir(),
 			UserText:  "go",
@@ -1432,8 +1505,10 @@ func TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID(t *testing.T) {
 
 		Convey("When 起这一轮, Then 起得来,工作目录落在该 Agent 的账号级同步标识下", func() {
 			events, _, err := New().Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					Type: string(agent_backend_entity.TypeClaudeCode),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypeClaudeCode),
+					},
 				},
 				SessionID:   99,
 				AgentID:     0,
@@ -1479,8 +1554,10 @@ func TestRun_WebInitiatedFreeSessionWithSystemAgentResolvesCwd(t *testing.T) {
 
 		Convey("When 起这一轮, Then 起得来,工作目录是一个真实存在、没有冒号的目录", func() {
 			events, _, err := New().Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					Type: string(agent_backend_entity.TypeClaudeCode),
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypeClaudeCode),
+					},
 				},
 				SessionID:   100,
 				AgentID:     0,
@@ -1503,7 +1580,7 @@ func TestRun_WebInitiatedFreeSessionWithSystemAgentResolvesCwd(t *testing.T) {
 }
 
 // TestAutonomousTurns_GivenTurnInFlight_WhenIdleSweeperRuns_ThenSessionIsNotReleased
-// 钉死 sess-3244:CLI 自主跑的那一轮不经过 acquireSession,池里没人替它 MarkActive
+// 钉死 sess-3244:CLI 自主跑的那一轮不经过 acquireSession,池里没人替它标成在用
 // —— 条目整轮都停在上一个用户轮结束时标下的 idle,idleFor 接着涨。生产里自主轮跑到
 // 第 15 分钟时被空闲清扫关掉 stdin:子进程照常跑完(拿到测试结果、提交了代码),
 // 宿主却从此一帧都收不到,界面永远停在最后一个没有 tool_result 的 tool_use,而且
@@ -1528,7 +1605,11 @@ func TestAutonomousTurns_GivenTurnInFlight_WhenIdleSweeperRuns_ThenSessionIsNotR
 
 		// 用户轮跑完:池里这条转成 idle,清扫的计时从这一刻开始。
 		events, _, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
 			SessionID: 3244,
 			Cwd:       t.TempDir(),
 			UserText:  "继续",
@@ -1596,7 +1677,11 @@ func TestRuntime_GivenBackgroundTaskRunning_WhenIdleSweeperRuns_ThenSessionIsNot
 		pool := agentruntime.NewCLISessionPool(8)
 		r := NewWithPool(pool)
 		events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
 			SessionID: 4629,
 			Cwd:       t.TempDir(),
 			UserText:  "跑一遍测试套件",
@@ -1712,7 +1797,11 @@ func TestAutonomousTurns_SurfacesConsumedSteer(t *testing.T) {
 		r.SetSteerInbox(httpgateway.NewSteerInbox())
 		ctx := context.Background()
 		events, _, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
 			SessionID: 78,
 			Cwd:       t.TempDir(),
 			UserText:  "go",
@@ -1782,7 +1871,12 @@ func TestRun_ReasoningEffortChangeEvictsAndRespawns(t *testing.T) {
 		r := New()
 		run := func(effort string) {
 			events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), ReasoningEffort: effort},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:            string(engine_profile_entity.TypeClaudeCode),
+						ReasoningEffort: effort,
+					},
+				},
 				Effective: &agentruntime.EffectiveLLMConfig{ProviderKey: "pk", ProviderType: "anthropic", ModelID: "same-model"},
 				SessionID: 92,
 				Cwd:       t.TempDir(),
@@ -1834,7 +1928,11 @@ func TestRun_UnrecordedLaunchIdentityEvictsAndRespawns(t *testing.T) {
 
 		Convey("When 这条会话又来一轮 Then 旧条目被驱逐、重新 spawn", func() {
 			events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypeClaudeCode),
+					},
+				},
 				SessionID: 91,
 				Cwd:       t.TempDir(),
 				UserText:  "hi",
@@ -1846,7 +1944,8 @@ func TestRun_UnrecordedLaunchIdentityEvictsAndRespawns(t *testing.T) {
 			So(atomic.LoadInt32(&spawnCount), ShouldEqual, 1)
 			v, ok := r.cache.Get(sessionKey(91))
 			So(ok, ShouldBeTrue)
-			So(v, ShouldNotEqual, stale)
+			// 只比指针：ShouldNotEqual 会反射打印两条会话，与池在后台关 stale 竞争。
+			So(v != stale, ShouldBeTrue)
 		})
 	})
 }
@@ -1877,7 +1976,11 @@ func TestRun_ContextWindowReachesRunResult(t *testing.T) {
 
 		run := func(contextWindow int) (int, []int) {
 			events, result, err := New().Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: string(engine_profile_entity.TypeClaudeCode),
+					},
+				},
 				Effective: &agentruntime.EffectiveLLMConfig{ProviderKey: "pk", ModelKey: "mk", ProviderType: "anthropic", ModelID: "glm-5.3", ContextWindow: contextWindow},
 				SessionID: 4040,
 				Cwd:       t.TempDir(),
@@ -1925,7 +2028,11 @@ func TestRun_ContextWindowAbsentStaysZero(t *testing.T) {
 		defer restore()
 
 		events, result, err := New().Run(context.Background(), agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
 			Effective: &agentruntime.EffectiveLLMConfig{ProviderKey: "pk", ModelKey: "mk", ProviderType: "anthropic", ModelID: "no-such-model-xyzzy"},
 			SessionID: 4041,
 			Cwd:       t.TempDir(),
@@ -1969,7 +2076,11 @@ func TestRun_DeadSubprocessIsEvictedEvenWhenTurnWasCancelled(t *testing.T) {
 		defer cancel()
 
 		events, _, err := r.Run(ctx, agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
 			SessionID: 78,
 			Cwd:       t.TempDir(),
 			UserText:  "/compact",

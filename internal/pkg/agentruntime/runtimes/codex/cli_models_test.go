@@ -9,19 +9,21 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/pkg/codex"
 )
 
 func TestQueryCLIModels(t *testing.T) {
 	Convey("Given a backend with a fixed model, a supplier binding and custom environment", t, func() {
-		backend := &agent_backend_entity.AgentBackend{
-			Type:           string(agent_backend_entity.TypeCodex),
-			CLIPath:        "/fake/codex",
-			DefaultModel:   "fixed-model",
-			LLMProviderKey: "ignored-provider",
-			EnvJSON:        `{"CODEX_HOME":"/tmp/codex-home"}`,
+		backend := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:           string(engine_profile_entity.TypeCodex),
+				DefaultModel:   "fixed-model",
+				LLMProviderKey: "ignored-provider",
+				EnvJSON:        `{"CODEX_HOME":"/tmp/codex-home"}`,
+			},
+			CLIPath: "/fake/codex",
 		}
 		var seen *codex.Client
 		r := NewWithPool(nil)
@@ -67,7 +69,11 @@ func TestQueryCLIModels(t *testing.T) {
 		}
 
 		got, err := r.QueryCLIModels(context.Background(), agentruntime.CLIModelQueryRequest{
-			Backend: &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeCodex),
+				},
+			},
 		})
 
 		Convey("Then the value stays the CLI id while the model id is reported separately", func() {
@@ -86,7 +92,11 @@ func TestQueryCLIModels(t *testing.T) {
 		}
 
 		_, err := r.QueryCLIModels(context.Background(), agentruntime.CLIModelQueryRequest{
-			Backend: &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeCodex),
+				},
+			},
 		})
 
 		So(err, ShouldNotBeNil)
@@ -108,7 +118,11 @@ func TestQueryCLIModels(t *testing.T) {
 		}
 
 		_, err := r.QueryCLIModels(context.Background(), agentruntime.CLIModelQueryRequest{
-			Backend: &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeCodex),
+				},
+			},
 		})
 
 		Convey("Then the query app-server runs under a bounded context", func() {

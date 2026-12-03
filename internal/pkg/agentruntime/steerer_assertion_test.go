@@ -3,7 +3,7 @@ package agentruntime_test
 import (
 	"testing"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 
@@ -18,11 +18,11 @@ import (
 // runner 都必须实现 Steerer。chat_svc.Enqueue 走 type-assertion,缺一个就会
 // 让该后端整个回退到 ChatSteerUnsupported。
 func TestAllRegisteredRunnersImplementSteerer(t *testing.T) {
-	for _, bt := range []agent_backend_entity.BackendType{
-		agent_backend_entity.TypeBuiltin,
-		agent_backend_entity.TypeClaudeCode,
-		agent_backend_entity.TypeCodex,
-		agent_backend_entity.TypePiAgent,
+	for _, bt := range []engine_profile_entity.BackendType{
+		engine_profile_entity.TypeBuiltin,
+		engine_profile_entity.TypeClaudeCode,
+		engine_profile_entity.TypeCodex,
+		engine_profile_entity.TypePiAgent,
 	} {
 		r := agentruntime.RuntimeFor(bt)
 		if r == nil {
@@ -44,11 +44,11 @@ func TestAllRegisteredRunnersImplementSteerer(t *testing.T) {
 // 不声明该能力的 backend(builtin / piagent)本来就没有审批协议,按 R7 回落
 // 空快照即可,不在守护范围内。
 func TestApprovalCapableRunnersImplementWaiterLister(t *testing.T) {
-	for _, bt := range []agent_backend_entity.BackendType{
-		agent_backend_entity.TypeBuiltin,
-		agent_backend_entity.TypeClaudeCode,
-		agent_backend_entity.TypeCodex,
-		agent_backend_entity.TypePiAgent,
+	for _, bt := range []engine_profile_entity.BackendType{
+		engine_profile_entity.TypeBuiltin,
+		engine_profile_entity.TypeClaudeCode,
+		engine_profile_entity.TypeCodex,
+		engine_profile_entity.TypePiAgent,
 	} {
 		r := agentruntime.RuntimeFor(bt)
 		if r == nil {

@@ -31,7 +31,7 @@ func TestSessionListCursor_RejectsGarbage(t *testing.T) {
 }
 
 // TestClampSessionListLimit 覆盖页大小的收口:0 及以下是协议里「不分页」那一档
-// （老客户端不带 limit），照原样传下去；过大的值收到上限，免得一个手写的
+// （不带 limit），照原样传下去；过大的值收到上限，免得一个手写的
 // limit=100000 把分页这件事整个绕过去。
 func TestClampSessionListLimit(t *testing.T) {
 	assert.Equal(t, 0, wire.ClampSessionListLimit(0))

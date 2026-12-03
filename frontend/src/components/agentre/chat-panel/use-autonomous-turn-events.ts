@@ -12,7 +12,7 @@ import {
   mergeSubagentMetaInMessages,
 } from "../background-tasks/flip-subagent-status";
 
-import { markSessionRunning, markSessionStatus } from "./optimistic";
+import { beginTurn, markSessionStatus, mergeTurnRows } from "./optimistic";
 import type { SetChatPanelNotice } from "./notice";
 
 import type { chat_svc } from "../../../../wailsjs/go/models";
@@ -26,12 +26,14 @@ type UseAutonomousTurnEventsOptions = {
   setNotice: SetChatPanelNotice;
 };
 
-// ── 自主续轮(后台任务完成,CLI 自主跑的一轮)的会话级旁路订阅 ──
-// per-turn 流名只有用户 Send 才会从后端响应里拿到;自主轮没有这个入口,所以后端
+// ── 不是由本界面发起的一轮的会话级旁路订阅 ──
+// 自主续轮(后台任务完成,CLI 自主跑的一轮)与 agrctl / 子 agent / 账号对端发起的一轮。
+// per-turn 流名只有本界面 Send 才会从后端响应里拿到;它们没有这个入口,所以后端
 // 经会话级事件 "chat:autonomous:<sessionId>"(后端 AutonomousEventPrefix)推一帧
-// StreamAutonomousStarted。收到后:乐观翻 running + 插入新 assistant 行 + openStream
-// 订阅该自主轮的 per-turn 流,让它像普通 turn 一样实时渲染。后续 chunk/done 与
-// StreamDone→reloadSession 都复用既有路径,自主轮无需任何特殊渲染分支。
+// StreamAutonomousStarted。收到后:乐观翻 running + 插入这一轮的行 + openStream
+// 订阅它的 per-turn 流,让它像普通 turn 一样实时渲染。后续 chunk/done 与
+// StreamDone→reloadSession 都复用既有路径,无需任何特殊渲染分支。它的终态另有应用级
+// 兜底(TURN_END_EVENT,由 ChatStreamsHost 处理),不在这里。
 // completedTask: 若事件携带后台任务身份,立即把对应 live tool_use block 的
 // subagent.status 翻成终态,刷新后台任务面板胶囊。
 // subagent_activity_started: 后台 subagent 开始产生内部活动(本地 claudecode 专有)。
@@ -101,12 +103,11 @@ function useAutonomousTurnEvents({
         );
         return;
       }
-      // autonomous_finished:自主轮 / 后台 subagent 活动轮收尾时会话级流补发的终态兜底。
+      // autonomous_finished:后台 subagent 活动收尾时会话级流补发的收尾兜底。
       // per-turn 流的 openStream(ChatPanel)与 EventsOn 订阅(ChatStreamsHost)跨 render 解耦,
-      // 短轮的 per-turn done/closed 可能赶在订阅注册前发完被漏掉 → LiveStream 永远留在 store
-      // → streaming 卡死(发不出消息 / 空 assistant 行不回填)。会话级流常驻订阅、无此 race,
-      // 据 launchMessageId 兜底 finishStream。幂等:per-turn done 已被收到时该流已不在,
-      // streamForMessage 命中空直接跳过,不重复 bumpDone。
+      // 很短的活动的 done 可能赶在订阅注册前发完被漏掉 → LiveStream 永远留在 store。
+      // 会话级流常驻订阅、无此 race,据 launchMessageId 兜底 finishStream。幂等:per-turn
+      // done 已被收到时该流已不在,streamForMessage 命中空直接跳过,不重复 bumpDone。
       if (ev.kind === "autonomous_finished") {
         const mid = ev.launchMessageId;
         if (!mid) return;
@@ -156,8 +157,7 @@ function useAutonomousTurnEvents({
         return;
       }
       const amsg = ev.assistantMessage;
-      markSessionRunning(sessionId);
-      openStream({
+      beginTurn(openStream, {
         name: ev.stream,
         sessionId,
         assistantMessageId: amsg.id,
@@ -166,16 +166,13 @@ function useAutonomousTurnEvents({
         // 已 checkpoint 的块与 liveBlocks 各画一遍。
         startsEmpty: true,
       });
-      setMessages((prev) => {
-        if (prev.some((m) => m.id === amsg.id)) return prev;
-        // R18:浏览器在空闲会话上「开新一轮」跑起的一轮,daemon 把发起方用户消息随
-        // StreamAutonomousStarted 的 userMessages 带出 —— 先插 user 行再插 assistant,
-        // 否则桌面端看到的又是「没有提问的回复」。来源标识在消息 DTO 上,转录渲染层
-        // 复用 chat.message.fromDevice 的 inline pill(本机消息无 sourceDevice,零变化)。
-        const userMsgs = ev.userMessages ?? [];
-        const additions = [...userMsgs, amsg];
-        return [...prev, ...additions];
-      });
+      // 别处发起的一轮(agrctl / 子 agent / 账号对端 / 浏览器在空闲会话上「开新一轮」)把用户
+      // 消息随 userMessages 带出 —— 先 user 行再 assistant 行,否则看到的是「没有提问的
+      // 回复」。来源标识在消息 DTO 上,转录渲染层复用 chat.message.fromDevice 的 inline
+      // pill(本机消息无 sourceDevice,零变化)。
+      setMessages((prev) =>
+        mergeTurnRows(prev, [...(ev.userMessages ?? []), amsg]),
+      );
     },
     [sessionId, openStream, setMessages, setNotice],
   );

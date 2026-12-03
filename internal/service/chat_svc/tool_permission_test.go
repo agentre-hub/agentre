@@ -9,9 +9,9 @@ import (
 	"github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/assert"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
@@ -76,17 +76,17 @@ func TestAnswerToolPermission(t *testing.T) {
 
 		convey.Convey("happy path allow once 投递给 sink", func() {
 			fake := &fakePermRunner{}
-			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+			restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 			defer restore()
 
 			m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+				ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 
 			resp, err := m.svc.AnswerToolPermission(m.ctx, &chat_svc.AnswerToolPermissionRequest{
@@ -106,17 +106,17 @@ func TestAnswerToolPermission(t *testing.T) {
 
 		convey.Convey("allow + alwaysAllowSession 透传给 sink", func() {
 			fake := &fakePermRunner{}
-			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+			restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 			defer restore()
 
 			m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+				ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 
 			_, err := m.svc.AnswerToolPermission(m.ctx, &chat_svc.AnswerToolPermissionRequest{
@@ -133,17 +133,17 @@ func TestAnswerToolPermission(t *testing.T) {
 
 		convey.Convey("deny 路径 — 空 denyReason 透传给 sink", func() {
 			fake := &fakePermRunner{}
-			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+			restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 			defer restore()
 
 			m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+				ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 
 			_, err := m.svc.AnswerToolPermission(m.ctx, &chat_svc.AnswerToolPermissionRequest{
@@ -158,17 +158,17 @@ func TestAnswerToolPermission(t *testing.T) {
 
 		convey.Convey("deny 附反馈 — DenyReason 透传给 sink", func() {
 			fake := &fakePermRunner{}
-			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+			restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 			defer restore()
 
 			m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+				ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 
 			reason := "步骤 2 不必要，改成补 plan-rerun 的 e2e。"
@@ -185,7 +185,7 @@ func TestAnswerToolPermission(t *testing.T) {
 
 		convey.Convey("空 sessionID 或 requestID 返 InvalidParameter，不调 sink", func() {
 			fake := &fakePermRunner{}
-			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+			restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 			defer restore()
 
 			_, err := m.svc.AnswerToolPermission(m.ctx, &chat_svc.AnswerToolPermissionRequest{
@@ -203,17 +203,17 @@ func TestAnswerToolPermission(t *testing.T) {
 
 		convey.Convey("sink 失败错误透传", func() {
 			fake := &fakePermRunner{err: errors.New("waiter missing")}
-			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+			restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 			defer restore()
 
 			m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+				ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 
 			_, err := m.svc.AnswerToolPermission(m.ctx, &chat_svc.AnswerToolPermissionRequest{
@@ -227,27 +227,27 @@ func TestAnswerToolPermission(t *testing.T) {
 		// 后接力一次 SetPermissionMode,把 CLI 自动切到的 default 推到目标模式。
 		convey.Convey("allow + targetPermissionMode=acceptEdits 触发 SetPermissionMode", func() {
 			fake := &fakePermRunner{}
-			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+			restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 			defer restore()
 
 			m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+				ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 			// persistPermissionMode 路径:再查 session + UpdatePermissionMode。
 			m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+				ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 			m.session.EXPECT().UpdatePermissionMode(m.ctx, int64(42), "acceptEdits").Return(nil)
 
@@ -266,26 +266,26 @@ func TestAnswerToolPermission(t *testing.T) {
 
 		convey.Convey("allow + targetPermissionMode=bypassPermissions 触发 SetPermissionMode", func() {
 			fake := &fakePermRunner{}
-			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+			restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 			defer restore()
 
 			m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+				ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 			m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+				ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 			m.session.EXPECT().UpdatePermissionMode(m.ctx, int64(42), "bypassPermissions").Return(nil)
 
@@ -302,17 +302,17 @@ func TestAnswerToolPermission(t *testing.T) {
 
 		convey.Convey("allow + targetPermissionMode=default 不触发 SetPermissionMode (让 CLI 自切)", func() {
 			fake := &fakePermRunner{}
-			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+			restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 			defer restore()
 
 			m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+				ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 
 			_, err := m.svc.AnswerToolPermission(m.ctx, &chat_svc.AnswerToolPermissionRequest{
@@ -328,17 +328,17 @@ func TestAnswerToolPermission(t *testing.T) {
 
 		convey.Convey("deny + targetPermissionMode 被忽略", func() {
 			fake := &fakePermRunner{}
-			restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake)
+			restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake)
 			defer restore()
 
 			m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{
 				ID: 42, AgentID: 7, Status: consts.ACTIVE,
 			}, nil)
 			m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-				ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+				ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 			}, nil)
-			m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-				ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+			m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+				ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 			}, nil)
 
 			_, err := m.svc.AnswerToolPermission(m.ctx, &chat_svc.AnswerToolPermissionRequest{

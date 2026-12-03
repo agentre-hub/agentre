@@ -140,7 +140,7 @@ func (o *Outbound) Steer(ctx context.Context, params wire.SteerParams) error {
 }
 
 // SubmitAnswer 回答对端会话上挂起的用户提问（R10）。AlreadyHandled 报告同一待决策
-// 已被别的端处理过；旧对端返回空对象时保持 false（task 5 的兼容语义）。
+// 已被别的端处理过；没被处理过的应答解出来就是 false。
 func (o *Outbound) SubmitAnswer(ctx context.Context, params wire.SubmitAnswerParams) (wire.PeerSessionControlResult, error) {
 	response, err := wirecall.RuntimeSubmitAnswer(ctx, o.c, &agentrewire.RuntimeSubmitAnswerRequest{ConversationId: params.ConversationID, PeerFingerprint: string(params.PeerFingerprint), RequestId: params.RequestID, Questions: protowire.AskQuestionsToProto(params.Questions), Answers: protowire.AskAnswersToProto(params.Answers), Skipped: params.Skipped})
 	if err != nil {

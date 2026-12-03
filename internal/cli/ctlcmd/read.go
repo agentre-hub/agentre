@@ -94,12 +94,12 @@ func listFilter(cat *catalog, spec *kindSpec, p parsedArgs) (func(*agentrewire.C
 				return nil, err
 			}
 			keep = func(r *agentrewire.CtlResource) bool { return r.GetModel().GetProviderId() == id }
-		case spec == kindBackend && o.def.name == "type":
-			if lookupBackendType(o.value) == nil {
-				return nil, usageErrorf("unknown backend type %q (one of: %s)", o.value, backendTypeNames())
+		case spec == kindEngine && o.def.name == "type":
+			if lookupEngineType(o.value) == nil {
+				return nil, usageErrorf("unknown engine type %q (one of: %s)", o.value, engineTypeNames())
 			}
 			t := o.value
-			keep = func(r *agentrewire.CtlResource) bool { return r.GetBackend().GetType() == t }
+			keep = func(r *agentrewire.CtlResource) bool { return r.GetEngine().GetType() == t }
 		}
 	}
 	return keep, nil
@@ -179,7 +179,7 @@ func printTable(w io.Writer, header []string, rows [][]string) error {
 func tableHeader(kind agentrewire.CtlKind) []string {
 	switch kind {
 	case agentrewire.CtlKind_CTL_KIND_AGENT:
-		return []string{"ID", "NAME", "DEPARTMENT", "BACKENDS", "PINNED"}
+		return []string{"ID", "NAME", "DEPARTMENT", "ENGINE", "PINNED"}
 	case agentrewire.CtlKind_CTL_KIND_DEPARTMENT:
 		return []string{"ID", "NAME", "PARENT", "LEAD"}
 	case agentrewire.CtlKind_CTL_KIND_PROJECT:
@@ -191,7 +191,7 @@ func tableHeader(kind agentrewire.CtlKind) []string {
 	case agentrewire.CtlKind_CTL_KIND_MEMORY:
 		return []string{"ID", "LAYER", "SUMMARY", "DETAIL", "CARRIED", "UPDATED"}
 	default:
-		return []string{"ID", "NAME", "TYPE", "DEVICE", "PROVIDER", "MODEL", "TOKEN"}
+		return []string{"ID", "NAME", "TYPE", "PROVIDER", "MODEL"}
 	}
 }
 
@@ -205,30 +205,6 @@ func yesNo(b bool) string {
 func mark(b bool, s string) string {
 	if b {
 		return s
-	}
-	return ""
-}
-
-// tokenLabel 是 token 状态在 get 里的写法：set / unset / unknown（执行者问不到后端
-// 绑定的那台设备）。
-func tokenLabel(state agentrewire.CtlTokenState) string {
-	switch state {
-	case agentrewire.CtlTokenState_CTL_TOKEN_STATE_SET:
-		return "set"
-	case agentrewire.CtlTokenState_CTL_TOKEN_STATE_UNKNOWN:
-		return "unknown"
-	default:
-		return "unset"
-	}
-}
-
-// tokenCell 是 list 表格里的 TOKEN 列：没有 token 的类型与未设置都是空格子（印成 -）。
-func tokenCell(b *agentrewire.CtlBackend) string {
-	if t := lookupBackendType(b.GetType()); t == nil || !t.token {
-		return ""
-	}
-	if label := tokenLabel(b.GetTokenState()); label != "unset" {
-		return label
 	}
 	return ""
 }
@@ -247,7 +223,7 @@ func (c *catalog) row(r *agentrewire.CtlResource) []string {
 	case *agentrewire.CtlResource_Agent:
 		a := d.Agent
 		return []string{id, a.GetName(), c.label(agentrewire.CtlKind_CTL_KIND_DEPARTMENT, a.GetDepartmentId()),
-			strings.Join(c.labels(agentrewire.CtlKind_CTL_KIND_BACKEND, a.GetBackendIds()), ","), mark(a.GetPinned(), "yes")}
+			c.label(agentrewire.CtlKind_CTL_KIND_ENGINE, a.GetEngineId()), mark(a.GetPinned(), "yes")}
 	case *agentrewire.CtlResource_Department:
 		x := d.Department
 		return []string{id, x.GetName(), c.label(agentrewire.CtlKind_CTL_KIND_DEPARTMENT, x.GetParentId()),
@@ -263,10 +239,10 @@ func (c *catalog) row(r *agentrewire.CtlResource) []string {
 		x := d.Model
 		return []string{id, x.GetModelId(), c.label(agentrewire.CtlKind_CTL_KIND_PROVIDER, x.GetProviderId()),
 			itoa(x.GetContextWindow()), yesNo(x.GetEnabled()), mark(x.GetIsDefault(), "*")}
-	case *agentrewire.CtlResource_Backend:
-		x := d.Backend
-		return []string{id, x.GetName(), x.GetType(), x.GetDevice(), c.label(agentrewire.CtlKind_CTL_KIND_PROVIDER, x.GetProviderId()),
-			c.label(agentrewire.CtlKind_CTL_KIND_MODEL, x.GetModelId()), tokenCell(x)}
+	case *agentrewire.CtlResource_Engine:
+		x := d.Engine
+		return []string{id, x.GetName(), x.GetType(), c.label(agentrewire.CtlKind_CTL_KIND_PROVIDER, x.GetProviderId()),
+			c.label(agentrewire.CtlKind_CTL_KIND_MODEL, x.GetModelId())}
 	case *agentrewire.CtlResource_Memory:
 		return c.memoryRow(d.Memory)
 	}
@@ -277,14 +253,6 @@ func (c *catalog) paths(kind agentrewire.CtlKind, ids []int64) []string {
 	out := make([]string, 0, len(ids))
 	for _, id := range ids {
 		out = append(out, c.path(kind, id))
-	}
-	return out
-}
-
-func (c *catalog) labels(kind agentrewire.CtlKind, ids []int64) []string {
-	out := make([]string, 0, len(ids))
-	for _, id := range ids {
-		out = append(out, c.label(kind, id))
 	}
 	return out
 }
@@ -322,20 +290,23 @@ func (c *catalog) modelPath(id int64) string {
 
 // ─── JSON views：字段名与 create/update 的 flag 对应，引用显示为名字 / 路径 ───
 
+// references 计数引用这个资源的引擎配置(线上字段仍叫 backend_refs)。
 type references struct {
-	AgentBackends int32 `json:"agentBackends"`
+	EngineProfiles int32 `json:"engineProfiles"`
 }
 
 type agentView struct {
-	ID          int64    `json:"id"`
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Department  string   `json:"department"`
-	Backends    []string `json:"backends"`
-	Pinned      bool     `json:"pinned"`
-	Color       string   `json:"color,omitempty"`
-	Icon        string   `json:"icon,omitempty"`
-	System      string   `json:"system,omitempty"`
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Department  string `json:"department"`
+	// Engine 是生效的引擎配置；EngineFollows = 它继承自部门链或账号默认，成员自己没有指定。
+	Engine        string `json:"engine"`
+	EngineFollows bool   `json:"engineFollows"`
+	Pinned        bool   `json:"pinned"`
+	Color         string `json:"color,omitempty"`
+	Icon          string `json:"icon,omitempty"`
+	System        string `json:"system,omitempty"`
 }
 
 type departmentView struct {
@@ -397,19 +368,15 @@ type modelView struct {
 	References    references `json:"references"`
 }
 
-type backendView struct {
+type engineView struct {
 	ID              int64             `json:"id"`
 	Name            string            `json:"name"`
 	Type            string            `json:"type"`
-	Device          string            `json:"device"`
-	CLIPath         string            `json:"cliPath,omitempty"`
 	Provider        string            `json:"provider"`
 	Model           string            `json:"model"`
 	ReasoningEffort string            `json:"reasoningEffort,omitempty"`
 	Env             map[string]string `json:"env,omitempty"`
 	Config          json.RawMessage   `json:"config,omitempty"`
-	// Token 只说是否已设置（set / unset / unknown），只对有 token 的类型出现。
-	Token string `json:"token,omitempty"`
 }
 
 // view 是资源的 JSON 视图：list -o json 与 get 共用；get 的关联信息（成员路径、
@@ -420,8 +387,8 @@ func (c *catalog) view(r *agentrewire.CtlResource, detail bool) any {
 		a := d.Agent
 		return agentView{ID: a.GetId(), Name: a.GetName(), Description: a.GetDescription(),
 			Department: c.path(agentrewire.CtlKind_CTL_KIND_DEPARTMENT, a.GetDepartmentId()),
-			Backends:   c.paths(agentrewire.CtlKind_CTL_KIND_BACKEND, a.GetBackendIds()), Pinned: a.GetPinned(),
-			Color: a.GetAvatarColor(), Icon: a.GetAvatarIcon(), System: a.GetSystemBadge()}
+			Engine:     c.path(agentrewire.CtlKind_CTL_KIND_ENGINE, a.GetEngineId()), EngineFollows: a.GetEngineFollows(),
+			Pinned: a.GetPinned(), Color: a.GetAvatarColor(), Icon: a.GetAvatarIcon(), System: a.GetSystemBadge()}
 	case *agentrewire.CtlResource_Department:
 		x := d.Department
 		return departmentView{ID: x.GetId(), Name: x.GetName(), Description: x.GetDescription(), Icon: x.GetIcon(),
@@ -444,7 +411,7 @@ func (c *catalog) view(r *agentrewire.CtlResource, detail bool) any {
 		x := d.Provider
 		v := providerView{ID: x.GetId(), Name: x.GetName(), Type: x.GetType(), BaseURL: x.GetBaseUrl(), Enabled: x.GetEnabled(),
 			APIKeySet: x.GetApiKeySet(), DefaultModel: c.defaultModelID(x), Models: []providerModelView{},
-			References: references{AgentBackends: x.GetBackendRefs()}}
+			References: references{EngineProfiles: x.GetBackendRefs()}}
 		for _, m := range c.modelsOf(x.GetId()) {
 			v.Models = append(v.Models, providerModelView{ModelID: m.GetModelId(), ContextWindow: m.GetContextWindow(), Enabled: m.GetEnabled()})
 		}
@@ -453,21 +420,18 @@ func (c *catalog) view(r *agentrewire.CtlResource, detail bool) any {
 		x := d.Model
 		v := modelView{ID: x.GetId(), Provider: c.path(agentrewire.CtlKind_CTL_KIND_PROVIDER, x.GetProviderId()),
 			ModelID: x.GetModelId(), Name: x.GetName(), ContextWindow: x.GetContextWindow(), MaxOutput: x.GetMaxOutput(),
-			Enabled: x.GetEnabled(), Default: x.GetIsDefault(), References: references{AgentBackends: x.GetBackendRefs()}}
+			Enabled: x.GetEnabled(), Default: x.GetIsDefault(), References: references{EngineProfiles: x.GetBackendRefs()}}
 		if detail {
 			v.Key = x.GetKey()
 		}
 		return v
-	case *agentrewire.CtlResource_Backend:
-		x := d.Backend
-		v := backendView{ID: x.GetId(), Name: x.GetName(), Type: x.GetType(), Device: x.GetDevice(), CLIPath: x.GetCliPath(),
+	case *agentrewire.CtlResource_Engine:
+		x := d.Engine
+		v := engineView{ID: x.GetId(), Name: x.GetName(), Type: x.GetType(),
 			Provider: c.path(agentrewire.CtlKind_CTL_KIND_PROVIDER, x.GetProviderId()), Model: c.modelPath(x.GetModelId()),
 			ReasoningEffort: x.GetReasoningEffort(), Env: x.GetEnv()}
 		if cfg := strings.TrimSpace(x.GetConfigJson()); cfg != "" && json.Valid([]byte(cfg)) {
 			v.Config = json.RawMessage(cfg)
-		}
-		if t := lookupBackendType(x.GetType()); t != nil && t.token {
-			v.Token = tokenLabel(x.GetTokenState())
 		}
 		return v
 	case *agentrewire.CtlResource_Memory:

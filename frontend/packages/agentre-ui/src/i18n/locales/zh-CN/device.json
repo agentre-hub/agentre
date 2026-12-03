@@ -1,0 +1,81 @@
+{
+  "devices": {
+    "row": {
+      "thisDevice": "这台电脑",
+      "kind": {
+        "agentred": "agentred",
+        "desktop": "桌面端"
+      },
+      "online": "在线",
+      "offline": "离线",
+      "offlineSince": "离线 · 上次在线 {{time}}",
+      "appNotRunning": "Agentre 没开",
+      "appNotRunningSince": "Agentre 没开 · 上次在线 {{time}}",
+      "noRuntimes": "没有运行时",
+      "notReported": "还没上报情况",
+      "expand": "展开 {{name}}",
+      "collapse": "收起 {{name}}",
+      "reorder": "排序 {{name}}",
+      "pinned": "固定在第一位"
+    },
+    "label": {
+      "kind": "（{{kind}}）",
+      "kindAndFingerprint": "（{{kind}} · {{fingerprint}}）",
+      "fingerprint": "（{{fingerprint}}）"
+    },
+    "localFirst": {
+      "label": "在这台电脑上，本机始终排第一",
+      "hint": "只影响这台电脑。开着时本机固定在第一位、不可拖动。"
+    },
+    "order": {
+      "moved": "已移到第 {{position}} 位，共 {{total}} 台"
+    },
+    "facts": {
+      "labels": "标签",
+      "addLabel": "添加标签",
+      "removeLabel": "移除标签 {{label}}",
+      "noLabels": "没有标签",
+      "labelsSaveFailed": "标签没保存上",
+      "runtimes": "运行时",
+      "notFound": "没找到",
+      "belowMinimum": "版本过低（最低 {{version}}）",
+      "login": {
+        "loggedIn": "已登录",
+        "loggedInVia": "已登录 · {{method}}",
+        "loggedOut": "未登录",
+        "unknown": "未知",
+        "method": {
+          "claudeAccount": "Claude 账号",
+          "chatgpt": "ChatGPT",
+          "apiKey": "API key"
+        }
+      },
+      "cliPathAria": "{{runtime}} 的 CLI 路径",
+      "cliPathPlaceholder": "自动探测",
+      "cliPathSaveFailed": "CLI 路径没保存上",
+      "endpoints": "可达端点与凭据",
+      "noEndpoints": "没有端点类引擎配置",
+      "unknownEngine": "已删除的引擎配置",
+      "acpResolvable": "命令可用",
+      "acpUnresolvable": "找不到命令",
+      "credentialPresent": "有凭据",
+      "credentialMissing": "没有凭据",
+      "connection": {
+        "succeeded": "上次连接成功",
+        "failed": "上次连接失败",
+        "never": "从未连接"
+      },
+      "projects": "项目路径",
+      "noProjects": "没有项目路径",
+      "projectPathAria": "{{project}} 的路径",
+      "projectPathSaveFailed": "项目路径没能保存",
+      "addProjectPath": "添加项目路径",
+      "skillPacks": "技能包",
+      "noSkillPacks": "没装技能包",
+      "reportedAt": "上报于 {{time}}",
+      "neverReported": "还没收到这台设备的情况",
+      "refresh": "刷新",
+      "refreshFailed": "刷新失败"
+    }
+  }
+}

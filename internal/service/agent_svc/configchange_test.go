@@ -26,18 +26,17 @@ func registerConfigChangeSpy(t *testing.T) *[][]string {
 }
 
 func TestCreateAgent_EmitsConfigChanged(t *testing.T) {
-	ctx, agentMock, deptMock, backendMock, svc := setupSvc(t)
+	ctx, agentMock, deptMock, _, svc := setupSvc(t)
 	got := registerConfigChangeSpy(t)
 
 	deptMock.EXPECT().Find(gomock.Any(), int64(2)).Return(activeDept(2), nil)
-	backendMock.EXPECT().Find(gomock.Any(), int64(5)).Return(activeBackend(5), nil)
 	agentMock.EXPECT().FindByName(gomock.Any(), "Eva").Return(nil, nil)
 	agentMock.EXPECT().NextSortOrder(gomock.Any(), int64(2)).Return(1, nil)
 	agentMock.EXPECT().Create(gomock.Any(), gomock.Any()).Return(nil)
 
 	_, err := svc.Create(ctx, &CreateAgentRequest{
 		Name: "Eva", AvatarColor: "agent-2", AvatarIcon: "sparkles",
-		DepartmentID: 2, AgentBackendID: 5, Prompt: []string{"hi"},
+		DepartmentID: 2, Prompt: []string{"hi"},
 	})
 
 	assert.NoError(t, err)
@@ -45,18 +44,17 @@ func TestCreateAgent_EmitsConfigChanged(t *testing.T) {
 }
 
 func TestCreateAgent_GivenRepoFails_DoesNotEmitConfigChanged(t *testing.T) {
-	ctx, agentMock, deptMock, backendMock, svc := setupSvc(t)
+	ctx, agentMock, deptMock, _, svc := setupSvc(t)
 	got := registerConfigChangeSpy(t)
 
 	deptMock.EXPECT().Find(gomock.Any(), int64(2)).Return(activeDept(2), nil)
-	backendMock.EXPECT().Find(gomock.Any(), int64(5)).Return(activeBackend(5), nil)
 	agentMock.EXPECT().FindByName(gomock.Any(), "Eva").Return(nil, nil)
 	agentMock.EXPECT().NextSortOrder(gomock.Any(), int64(2)).Return(1, nil)
 	agentMock.EXPECT().Create(gomock.Any(), gomock.Any()).Return(errors.New("db down"))
 
 	_, err := svc.Create(ctx, &CreateAgentRequest{
 		Name: "Eva", AvatarColor: "agent-2", AvatarIcon: "sparkles",
-		DepartmentID: 2, AgentBackendID: 5, Prompt: []string{"hi"},
+		DepartmentID: 2, Prompt: []string{"hi"},
 	})
 
 	assert.Error(t, err)
@@ -64,21 +62,20 @@ func TestCreateAgent_GivenRepoFails_DoesNotEmitConfigChanged(t *testing.T) {
 }
 
 func TestUpdateAgent_EmitsConfigChanged(t *testing.T) {
-	ctx, agentMock, _, backendMock, svc := setupSvc(t)
+	ctx, agentMock, _, profileMock, svc := setupSvc(t)
 	got := registerConfigChangeSpy(t)
 
 	agentMock.EXPECT().Find(gomock.Any(), int64(42)).
 		Return(&agent_entity.Agent{
 			ID: 42, Name: "Eva", AvatarColor: "agent-2",
-			DepartmentID: 2, AgentBackendID: 5, Status: consts.ACTIVE,
-			PromptJSON: "[]", SkillsJSON: "[]",
+			DepartmentID: 2, EngineProfileID: 5, Status: consts.ACTIVE,
+			PromptJSON: "[]",
 		}, nil)
-	backendMock.EXPECT().Find(gomock.Any(), int64(5)).Return(activeBackend(5), nil)
-	agentMock.EXPECT().UpdateWithTargets(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
+	profileMock.EXPECT().Find(gomock.Any(), int64(5)).Return(engineProfile(5, "Claude", "claudecode"), nil)
+	agentMock.EXPECT().UpdateRow(gomock.Any(), gomock.Any()).Return(nil)
 
 	_, err := svc.Update(ctx, &UpdateAgentRequest{
 		ID: 42, Name: "Eva", AvatarColor: "agent-2", AvatarIcon: "hammer",
-		ExecTargets: []ExecTargetInputDTO{{AgentBackendID: 5}},
 	})
 
 	assert.NoError(t, err)
@@ -90,7 +87,7 @@ func TestMoveAgent_EmitsConfigChanged(t *testing.T) {
 	got := registerConfigChangeSpy(t)
 
 	agentMock.EXPECT().Find(gomock.Any(), int64(42)).
-		Return(&agent_entity.Agent{ID: 42, Name: "Eva", DepartmentID: 2, AgentBackendID: 5, Status: consts.ACTIVE}, nil)
+		Return(&agent_entity.Agent{ID: 42, Name: "Eva", DepartmentID: 2, Status: consts.ACTIVE}, nil)
 	deptMock.EXPECT().Find(gomock.Any(), int64(8)).Return(activeDept(8), nil)
 	agentMock.EXPECT().NextSortOrder(gomock.Any(), int64(8)).Return(3, nil)
 	agentMock.EXPECT().UpdatePlacement(gomock.Any(), int64(42), int64(8), int64(0), 3).Return(nil)
@@ -106,7 +103,7 @@ func TestMoveAgent_GivenRepoFails_DoesNotEmitConfigChanged(t *testing.T) {
 	got := registerConfigChangeSpy(t)
 
 	agentMock.EXPECT().Find(gomock.Any(), int64(42)).
-		Return(&agent_entity.Agent{ID: 42, Name: "Eva", DepartmentID: 2, AgentBackendID: 5, Status: consts.ACTIVE}, nil)
+		Return(&agent_entity.Agent{ID: 42, Name: "Eva", DepartmentID: 2, Status: consts.ACTIVE}, nil)
 	deptMock.EXPECT().Find(gomock.Any(), int64(8)).Return(activeDept(8), nil)
 	agentMock.EXPECT().NextSortOrder(gomock.Any(), int64(8)).Return(3, nil)
 	agentMock.EXPECT().UpdatePlacement(gomock.Any(), int64(42), int64(8), int64(0), 3).Return(errors.New("db down"))
@@ -176,7 +173,7 @@ func TestUploadAgentAvatar_EmitsConfigChanged(t *testing.T) {
 	got := registerConfigChangeSpy(t)
 
 	agentMock.EXPECT().Find(gomock.Any(), int64(42)).
-		Return(&agent_entity.Agent{ID: 42, Name: "Eva", DepartmentID: 2, AgentBackendID: 5, Status: consts.ACTIVE}, nil)
+		Return(&agent_entity.Agent{ID: 42, Name: "Eva", DepartmentID: 2, Status: consts.ACTIVE}, nil)
 	agentMock.EXPECT().UpdateAvatar(gomock.Any(), int64(42), pngDataURL, int64(1700000000)).Return(nil)
 
 	_, err := svc.UploadAvatar(ctx, &UploadAvatarRequest{ID: 42, DataURL: pngDataURL})
@@ -190,7 +187,7 @@ func TestUploadAgentAvatar_GivenRepoFails_DoesNotEmitConfigChanged(t *testing.T)
 	got := registerConfigChangeSpy(t)
 
 	agentMock.EXPECT().Find(gomock.Any(), int64(42)).
-		Return(&agent_entity.Agent{ID: 42, Name: "Eva", DepartmentID: 2, AgentBackendID: 5, Status: consts.ACTIVE}, nil)
+		Return(&agent_entity.Agent{ID: 42, Name: "Eva", DepartmentID: 2, Status: consts.ACTIVE}, nil)
 	agentMock.EXPECT().UpdateAvatar(gomock.Any(), int64(42), pngDataURL, int64(1700000000)).Return(errors.New("db down"))
 
 	_, err := svc.UploadAvatar(ctx, &UploadAvatarRequest{ID: 42, DataURL: pngDataURL})
@@ -204,7 +201,7 @@ func TestDeleteAgentAvatar_EmitsConfigChanged(t *testing.T) {
 	got := registerConfigChangeSpy(t)
 
 	agentMock.EXPECT().Find(gomock.Any(), int64(42)).
-		Return(&agent_entity.Agent{ID: 42, Name: "Eva", AvatarDataURL: pngDataURL, DepartmentID: 2, AgentBackendID: 5, Status: consts.ACTIVE}, nil)
+		Return(&agent_entity.Agent{ID: 42, Name: "Eva", AvatarDataURL: pngDataURL, DepartmentID: 2, Status: consts.ACTIVE}, nil)
 	agentMock.EXPECT().UpdateAvatar(gomock.Any(), int64(42), "", int64(1700000000)).Return(nil)
 
 	_, err := svc.DeleteAvatar(ctx, &DeleteAvatarRequest{ID: 42})
@@ -218,7 +215,7 @@ func TestDeleteAgentAvatar_GivenRepoFails_DoesNotEmitConfigChanged(t *testing.T)
 	got := registerConfigChangeSpy(t)
 
 	agentMock.EXPECT().Find(gomock.Any(), int64(42)).
-		Return(&agent_entity.Agent{ID: 42, Name: "Eva", AvatarDataURL: pngDataURL, DepartmentID: 2, AgentBackendID: 5, Status: consts.ACTIVE}, nil)
+		Return(&agent_entity.Agent{ID: 42, Name: "Eva", AvatarDataURL: pngDataURL, DepartmentID: 2, Status: consts.ACTIVE}, nil)
 	agentMock.EXPECT().UpdateAvatar(gomock.Any(), int64(42), "", int64(1700000000)).Return(errors.New("db down"))
 
 	_, err := svc.DeleteAvatar(ctx, &DeleteAvatarRequest{ID: 42})

@@ -20,7 +20,9 @@ func (a *App) RemoteDeviceAdd(req remote_device_svc.AddRequest) (*remote_device_
 	return remote_device_svc.Default().Add(a.ctx, req)
 }
 
-// RemoteDeviceRemove 软删行 + 清 keychain；不调远端 auth.revoke（见 spec §3.7）。
+// RemoteDeviceRemove 解除配对:先经配对连接请那台 agentred 解除对这台桌面端的配对(它随
+// 各轮附带的租约随之作废),再软删行 + 清 keychain。连不上时本机照删,结果里说明那台
+// agentred 还留着配对(spec 2026-11-25「agentred:按需租用」)。
 //
 // 这台设备上还开着的端口转发监听一并关掉。连接池没有按设备逐出的入口，而每条转发
 // 监听握着一条**长活**租约（refcount 永远 ≥ 1，见 internal/pkg/portforward 包注释），
@@ -30,12 +32,13 @@ func (a *App) RemoteDeviceAdd(req remote_device_svc.AddRequest) (*remote_device_
 //
 // 只在 Remove 真的成功之后才关：失败时这台设备还配着，关掉监听会让用户手上那条地址
 // 无缘无故失效（与 PortForwardSetEnabled 同一条理由）。
-func (a *App) RemoteDeviceRemove(id int64) error {
-	if err := remote_device_svc.Default().Remove(a.ctx, id); err != nil {
-		return err
+func (a *App) RemoteDeviceRemove(id int64) (*remote_device_svc.RemoveResult, error) {
+	res, err := remote_device_svc.Default().Remove(a.ctx, id)
+	if err != nil {
+		return nil, err
 	}
 	a.forwards().CloseDevice(id)
-	return nil
+	return res, nil
 }
 
 // RemoteDeviceListRemoved 按指纹列出本机的移除记录（D15），设备面板据此隐藏仍在账号里的
@@ -84,15 +87,6 @@ func (a *App) RemoteDeviceListProviders(id int64) []remote_device_svc.ProviderSu
 		return svc.ListDeviceProviders(id)
 	}
 	return nil
-}
-
-// RemoteDeviceSyncProvider copies one local LLM provider, including its API key,
-// to the selected remote agentred daemon after the user confirms the operation.
-func (a *App) RemoteDeviceSyncProvider(id int64, providerKey string) error {
-	if svc := remote_device_svc.Default(); svc != nil {
-		return svc.SyncProvider(a.ctx, id, providerKey)
-	}
-	return errRemoteDeviceServiceUnavailable
 }
 
 // RemoteDeviceUpgrade 触发远程一键升级 RPC(spec「远程一键升级」)。渠道不再由

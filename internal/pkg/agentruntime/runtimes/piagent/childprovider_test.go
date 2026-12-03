@@ -116,7 +116,7 @@ func TestEnsureChildProviderExtension_RewritesStaleContentAndSkipsIdenticalConte
 	installed, err := os.ReadFile(path) //nolint:gosec // G304: 同上
 	require.NoError(t, err)
 
-	// 旧版本（或别人占了这个文件名）必须被覆盖：装上去的内容就是合同。
+	// 内容不一样（别人占了这个文件名）必须被覆盖：装上去的内容就是合同。
 	require.NoError(t, os.WriteFile(path, []byte("export default function (pi) {}\n"), 0o644))
 	require.NoError(t, ensureChildProviderExtension(env))
 	rewritten, err := os.ReadFile(path) //nolint:gosec // G304: 同上

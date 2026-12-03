@@ -115,8 +115,8 @@ describe("protobuf response to domain wire", () => {
     });
   });
 
-  it("given an unpaged answer from an older peer, then no paging keys are invented", () => {
-    // 老对端不认得这三个字段,解出来是零值。把它们照原样填成 ""/false/0 会让调用方
+  it("given an answer without paging fields, then no paging keys are invented", () => {
+    // 这三个字段没带,解出来是零值。把它们照原样填成 ""/false/0 会让调用方
     // 以为「这是最后一页」——那恰好是对的,但 total=0 会把「查看全部 N」写成 0。
     // 所以零值一律不进 domain 形状,调用方按「没说」处理,回退到手上的条数。
     const response = create(SessionListResponseSchema, { sessions: [] });

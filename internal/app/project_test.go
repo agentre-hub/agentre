@@ -8,6 +8,7 @@ import (
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/service/project_svc"
 )
@@ -63,6 +64,19 @@ func TestToProjectItemIncludesLocalPathMissing(t *testing.T) {
 	})
 	if configured.LocalPathMissing {
 		t.Fatal("expected localPathMissing=false for a configured project")
+	}
+}
+
+// 设备页按设备上报的 project_sync_id 认项目（名字、改本机路径）：项目摘要要带着同一个键。
+func TestToProjectItemCarriesTheSyncID(t *testing.T) {
+	t.Parallel()
+
+	got := toProjectItem(&project_entity.Project{ID: 9, Name: "agentre", SyncMeta: syncmeta_entity.SyncMeta{SyncID: "p-sync-9"}})
+	if got.SyncID != "p-sync-9" {
+		t.Fatalf("expected syncId p-sync-9, got %q", got.SyncID)
+	}
+	if never := toProjectItem(&project_entity.Project{ID: 10}); never.SyncID != "" {
+		t.Fatalf("a never-synced project has no syncId, got %q", never.SyncID)
 	}
 }
 

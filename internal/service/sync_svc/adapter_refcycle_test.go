@@ -43,7 +43,7 @@ func allRefFieldsPayload(t *testing.T) json.RawMessage {
 // 这不是理论风险：department.lead_agent_sync_id 与 agent.department_sync_id 构成的
 // 正是这样一个二元环，而 department_svc.Update 要求部门负责人必须是该部门成员，
 // 所以「部门有负责人」的库里这两行必然互指——接收端因此一个部门都收不到，连带
-// 收不到部门里的每一个 Agent、它们的执行目标与项目成员关系。
+// 收不到部门里的每一个 Agent 与它们的项目成员关系。
 //
 // 自环（部门的父部门、Agent 的上级 Agent）不在此列：父行是先被创建的另一行，
 // 按版本升序下行时必然先到，不构成互等。

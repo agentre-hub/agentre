@@ -12,8 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 )
@@ -36,8 +36,8 @@ func TestSessionSettingNotice_GivenMidTurnSwitch_ThenPublishedAfterTheTurnSettle
 			return &cp, nil
 		}).AnyTimes()
 	deps.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	deps.backend.EXPECT().Find(gomock.Any(), int64(11)).Return(&agent_backend_entity.AgentBackend{
-		ID: 11, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE,
+	deps.engine.EXPECT().Find(gomock.Any(), int64(11)).Return(&engine_profile_entity.EngineProfile{
+		ID: 11, Type: string(engine_profile_entity.TypeCodex), Status: consts.ACTIVE,
 	}, nil).AnyTimes()
 	deps.message.EXPECT().List(gomock.Any(), int64(41)).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().CreateAtNextSeq(gomock.Any(), gomock.Any()).DoAndReturn(
@@ -140,8 +140,8 @@ func TestSessionSettingNotice_GivenMidTurnSwitch_WhenTurnFails_ThenNoticeIsRelea
 			return &cp, nil
 		}).AnyTimes()
 	deps.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	deps.backend.EXPECT().Find(gomock.Any(), int64(11)).Return(&agent_backend_entity.AgentBackend{
-		ID: 11, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE,
+	deps.engine.EXPECT().Find(gomock.Any(), int64(11)).Return(&engine_profile_entity.EngineProfile{
+		ID: 11, Type: string(engine_profile_entity.TypeCodex), Status: consts.ACTIVE,
 	}, nil).AnyTimes()
 	deps.message.EXPECT().List(gomock.Any(), int64(41)).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().CreateAtNextSeq(gomock.Any(), gomock.Any()).DoAndReturn(
@@ -168,7 +168,7 @@ func TestSessionSettingNotice_GivenMidTurnSwitch_WhenTurnFails_ThenNoticeIsRelea
 	_, _ = deps.svc.publishPeerMessageFrames(ctx, 41, failing, false)
 
 	running := sess
-	deps.svc.failTurn(ctx, &running, failing, StreamName(41, failing.ID), assert.AnError)
+	deps.svc.failTurn(ctx, &running, nil, failing, StreamName(41, failing.ID), assert.AnError)
 
 	want := []string{"user:first", "thinking", "tool", "notice", "done"}
 	var got []string
@@ -194,10 +194,11 @@ func TestSessionSettingNotice_GivenMidAutonomousTurnSwitch_ThenPublishedAfterThe
 			return &cp, nil
 		}).AnyTimes()
 	deps.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	be := &agent_backend_entity.AgentBackend{
-		ID: 11, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE,
+	profile := &engine_profile_entity.EngineProfile{
+		ID: 11, Type: string(engine_profile_entity.TypeCodex), Status: consts.ACTIVE,
 	}
-	deps.backend.EXPECT().Find(gomock.Any(), int64(11)).Return(be, nil).AnyTimes()
+	deps.engine.EXPECT().Find(gomock.Any(), int64(11)).Return(profile, nil).AnyTimes()
+	be := engine_profile_entity.NewBackend(profile, "")
 	deps.message.EXPECT().List(gomock.Any(), int64(41)).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().CreateAtNextSeq(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, msgs ...*chat_entity.Message) error {
@@ -240,8 +241,8 @@ func TestSessionSettingNotice_GivenMidAutonomousTurnSwitch_ThenPublishedAfterThe
 // Then  切换 notice 排在这一轮的收口帧之后 —— 桌面端由 NextSeq 把它排在本轮 assistant
 // 之后。扣留不能等「第一条持久帧」才开:那之前的切换会抢在整轮回答前面取号。
 func TestSessionSettingNotice_GivenTurnWithoutDurableFramesYet_ThenPublishedAfterTheTurnSettles(t *testing.T) {
-	rig := startApprovalTurnWith(t, approvalTurnOpts{backend: &agent_backend_entity.AgentBackend{
-		ID: 11, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE,
+	rig := startApprovalTurnWith(t, approvalTurnOpts{profile: &engine_profile_entity.EngineProfile{
+		ID: 11, Type: string(engine_profile_entity.TypeCodex), Status: consts.ACTIVE,
 	}})
 	ctx := context.Background()
 	rig.deps.message.EXPECT().CreateAtNextSeq(gomock.Any(), gomock.Any()).DoAndReturn(
@@ -279,10 +280,11 @@ func TestSessionSettingNotice_GivenOverlappingTurns_WhenOneSettles_ThenNoticeWai
 			return &cp, nil
 		}).AnyTimes()
 	deps.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	be := &agent_backend_entity.AgentBackend{
-		ID: 11, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE,
+	profile := &engine_profile_entity.EngineProfile{
+		ID: 11, Type: string(engine_profile_entity.TypeCodex), Status: consts.ACTIVE,
 	}
-	deps.backend.EXPECT().Find(gomock.Any(), int64(11)).Return(be, nil).AnyTimes()
+	deps.engine.EXPECT().Find(gomock.Any(), int64(11)).Return(profile, nil).AnyTimes()
+	be := engine_profile_entity.NewBackend(profile, "")
 	deps.message.EXPECT().List(gomock.Any(), int64(41)).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().CreateAtNextSeq(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, msgs ...*chat_entity.Message) error {
@@ -336,8 +338,8 @@ func TestSessionSettingNotice_GivenOverlappingTurns_WhenOneSettles_ThenNoticeWai
 func TestSessionSettingNotice_GivenTurnPanicked_ThenLaterNoticeIsNotHeldForever(t *testing.T) {
 	var panicked atomic.Bool
 	rig := startApprovalTurnWith(t, approvalTurnOpts{
-		backend: &agent_backend_entity.AgentBackend{
-			ID: 11, Type: string(agent_backend_entity.TypeCodex), Status: consts.ACTIVE,
+		profile: &engine_profile_entity.EngineProfile{
+			ID: 11, Type: string(engine_profile_entity.TypeCodex), Status: consts.ACTIVE,
 		},
 		// runner 起手报回的 provider session id 要落库(attachRuntime):这一次写库 panic。
 		result: &agentruntime.RunResult{ProviderSessionID: "provider-1"},

@@ -229,7 +229,12 @@ func TestProcessAndCommandErrorsOmitPayloads(t *testing.T) {
 	})
 
 	t.Run("command write error", func(t *testing.T) {
-		proc := &rpcProcess{stdin: privacyWriteError{}}
+		// 进程在写失败之前就已经退出(锁存的 waitErr 为 nil):classifyDeadWrite 立刻
+		// 走 processBoundaryError 那条分支,不再等 deadWriteProbeTimeout。这只是把
+		// 进程的退出提前到写入之前,失败写入与脱敏断言完全不变。
+		gone := make(chan struct{})
+		close(gone)
+		proc := &rpcProcess{stdin: privacyWriteError{}, done: gone}
 
 		err := proc.writeJSON(map[string]any{
 			"type": "prompt", "message": secrets[1], "images": []string{secrets[2]},

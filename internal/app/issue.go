@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/agentre-hub/agentre/internal/service/issue_svc"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // IssueItem issue 摘要（含标签），列表 / 看板 / 详情共用。
@@ -22,12 +23,15 @@ type IssueItem struct {
 	Labels      []*LabelItem `json:"labels"`
 	Stage       string       `json:"stage"`
 	Position    float64      `json:"position"`
-	// 执行归属（Agent / 机器 / 模型）。本轮两端都不读它们，只是随任务一并往返。
-	AssigneeAgentID int64  `json:"assigneeAgentID"`
-	AgentBackendID  int64  `json:"agentBackendID"`
-	LLMProviderKey  string `json:"llmProviderKey"`
-	LLMModelKey     string `json:"llmModelKey"`
-	SessionID       int64  `json:"sessionID"`
+	// 执行归属（Agent / 引擎配置 / 设备 / 模型），全是可选项。EngineProfileID 0 = 不指定；
+	// DeviceFingerprint 空 = 不指定。从任务开会话时这两项分别作为新会话的 engineProfileId
+	// 与 execDevice（SendChatMessage），规则同新会话。
+	AssigneeAgentID   int64            `json:"assigneeAgentID"`
+	EngineProfileID   int64            `json:"engineProfileId"`
+	DeviceFingerprint devicefp.Carrier `json:"deviceFingerprint"`
+	LLMProviderKey    string           `json:"llmProviderKey"`
+	LLMModelKey       string           `json:"llmModelKey"`
+	SessionID         int64            `json:"sessionID"`
 }
 
 // LabelItem 标签 DTO。UsageCount 是「被 N 个任务使用」，删除前要说清的爆炸半径。
@@ -79,9 +83,12 @@ type IssueCreateRequest struct {
 	LabelIDs        []int64 `json:"labelIDs"`
 	Stage           string  `json:"stage"`
 	AssigneeAgentID int64   `json:"assigneeAgentID"`
-	AgentBackendID  int64   `json:"agentBackendID"`
-	LLMProviderKey  string  `json:"llmProviderKey"`
-	LLMModelKey     string  `json:"llmModelKey"`
+	// EngineProfileID 0 = 不指定；非 0 必须是活的引擎配置。
+	EngineProfileID int64 `json:"engineProfileId"`
+	// DeviceFingerprint 空 = 不指定；非空必须是参与派发的设备。
+	DeviceFingerprint devicefp.Carrier `json:"deviceFingerprint"`
+	LLMProviderKey    string           `json:"llmProviderKey"`
+	LLMModelKey       string           `json:"llmModelKey"`
 }
 
 type IssueMoveRequest struct {
@@ -98,9 +105,12 @@ type IssueUpdateRequest struct {
 	LabelIDs        []int64 `json:"labelIDs"`
 	Stage           string  `json:"stage"` // "" = 不改阶段
 	AssigneeAgentID int64   `json:"assigneeAgentID"`
-	AgentBackendID  int64   `json:"agentBackendID"`
-	LLMProviderKey  string  `json:"llmProviderKey"`
-	LLMModelKey     string  `json:"llmModelKey"`
+	// EngineProfileID / DeviceFingerprint 整组回写：传 0 / 空即清除。与任务上已存的值相同
+	// 时不再校验（它们后来失效也不挡编辑别的字段）。
+	EngineProfileID   int64            `json:"engineProfileId"`
+	DeviceFingerprint devicefp.Carrier `json:"deviceFingerprint"`
+	LLMProviderKey    string           `json:"llmProviderKey"`
+	LLMModelKey       string           `json:"llmModelKey"`
 }
 
 // IssueLabelRequest 建标签（id = 0）与改名 / 换色（id != 0）共用。
@@ -132,7 +142,8 @@ func toCreateIssueRequest(req *IssueCreateRequest) *issue_svc.CreateIssueRequest
 		ProjectID: req.ProjectID, Title: req.Title, Body: req.Body,
 		LabelIDs: req.LabelIDs, Stage: req.Stage,
 		Execution: issue_svc.ExecutionAssignment{
-			AssigneeAgentID: req.AssigneeAgentID, AgentBackendID: req.AgentBackendID,
+			AssigneeAgentID: req.AssigneeAgentID,
+			EngineProfileID: req.EngineProfileID, DeviceFingerprint: req.DeviceFingerprint,
 			LLMProviderKey: req.LLMProviderKey, LLMModelKey: req.LLMModelKey,
 		},
 	}
@@ -143,7 +154,8 @@ func toUpdateIssueRequest(req *IssueUpdateRequest) *issue_svc.UpdateIssueRequest
 		ID: req.ID, ProjectID: req.ProjectID, Title: req.Title, Body: req.Body,
 		LabelIDs: req.LabelIDs, Stage: req.Stage,
 		Execution: issue_svc.ExecutionAssignment{
-			AssigneeAgentID: req.AssigneeAgentID, AgentBackendID: req.AgentBackendID,
+			AssigneeAgentID: req.AssigneeAgentID,
+			EngineProfileID: req.EngineProfileID, DeviceFingerprint: req.DeviceFingerprint,
 			LLMProviderKey: req.LLMProviderKey, LLMModelKey: req.LLMModelKey,
 		},
 	}
@@ -175,24 +187,25 @@ func toIssueItem(d *issue_svc.IssueDetail) *IssueItem {
 		labels = append(labels, toLabelItem(&issue_svc.LabelDetail{Label: l}))
 	}
 	return &IssueItem{
-		ID:              d.Issue.ID,
-		ProjectID:       d.Issue.ProjectID,
-		Title:           d.Issue.Title,
-		Body:            d.Issue.Body,
-		State:           d.Issue.State,
-		AgentStatus:     d.Issue.AgentStatus,
-		Source:          d.Issue.Source,
-		ClosedAt:        d.Issue.ClosedAt,
-		Createtime:      d.Issue.Createtime,
-		Updatetime:      d.Issue.Updatetime,
-		Labels:          labels,
-		Stage:           d.Issue.Stage,
-		Position:        d.Issue.Position,
-		AssigneeAgentID: d.Issue.AssigneeAgentID,
-		AgentBackendID:  d.Issue.AgentBackendID,
-		LLMProviderKey:  d.Issue.LLMProviderKey,
-		LLMModelKey:     d.Issue.LLMModelKey,
-		SessionID:       d.Issue.SessionID,
+		ID:                d.Issue.ID,
+		ProjectID:         d.Issue.ProjectID,
+		Title:             d.Issue.Title,
+		Body:              d.Issue.Body,
+		State:             d.Issue.State,
+		AgentStatus:       d.Issue.AgentStatus,
+		Source:            d.Issue.Source,
+		ClosedAt:          d.Issue.ClosedAt,
+		Createtime:        d.Issue.Createtime,
+		Updatetime:        d.Issue.Updatetime,
+		Labels:            labels,
+		Stage:             d.Issue.Stage,
+		Position:          d.Issue.Position,
+		AssigneeAgentID:   d.Issue.AssigneeAgentID,
+		EngineProfileID:   d.Issue.EngineProfileID,
+		DeviceFingerprint: d.Issue.DeviceFingerprint,
+		LLMProviderKey:    d.Issue.LLMProviderKey,
+		LLMModelKey:       d.Issue.LLMModelKey,
+		SessionID:         d.Issue.SessionID,
 	}
 }
 

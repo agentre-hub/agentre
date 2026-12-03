@@ -38,7 +38,6 @@ func TestAuthorizeMethod_GivenAPersonalToken_ThenEachTabledMethodDemandsItsScope
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_STEER, ScopeChat},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CANCEL_STEER, ScopeChat},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_ABORT, ScopeChat},
-		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_DRAIN_PENDING, ScopeChat},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SUBMIT_ANSWER, ScopeChat},
 		{agentrewire.RpcMethod_RPC_METHOD_SET_MODEL_TARGET, ScopeChat},
 		{agentrewire.RpcMethod_RPC_METHOD_SET_SESSION_REASONING_EFFORT, ScopeChat},
@@ -74,13 +73,13 @@ func TestAuthorizeMethod_GivenAChatOnlyToken_ThenApprovingIsRefusedNamingApprove
 }
 
 // Given a personal token holding every scope, When it calls a method outside the
-// table (terminal, filesystem, port forward, LLM upsert, delete …), Then it is
+// table (terminal, filesystem, port forward, LLM delete, delete …), Then it is
 // refused: absence from the table is a refusal, never a pass.
 func TestAuthorizeMethod_GivenAPersonalToken_WhenTheMethodIsNotTabled_ThenRefused(t *testing.T) {
 	all := personalToken("read", "chat", "approve", "resources:write", "devices:write")
 	for _, method := range []agentrewire.RpcMethod{
 		agentrewire.RpcMethod_RPC_METHOD_TERMINAL_OPEN,
-		agentrewire.RpcMethod_RPC_METHOD_LLM_UPSERT,
+		agentrewire.RpcMethod_RPC_METHOD_LLM_DELETE,
 		agentrewire.RpcMethod_RPC_METHOD_SESSION_DELETE,
 		agentrewire.RpcMethod_RPC_METHOD_AUTH_REVOKE,
 		agentrewire.RpcMethod_RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES,

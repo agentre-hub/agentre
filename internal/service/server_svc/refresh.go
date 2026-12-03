@@ -368,6 +368,7 @@ func (s *service) clearLogin(ctx context.Context) error {
 			zap.Error(err))
 		return err
 	}
+	s.dropConnection()
 	logger.Ctx(ctx).Info("server_svc.clearLogin: local login cleared, emitting logged_out")
 	s.emit(map[string]any{"kind": "logged_out", "reason": "refresh_expired"})
 	return nil

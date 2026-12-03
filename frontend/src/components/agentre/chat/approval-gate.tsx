@@ -72,6 +72,6 @@ export function ApprovalGate({
  * 命令、以及 Wails 的原生拖入通道。
  *
  * 这三样都是宿主耦合，包不得知道：`useChatAgents` / `useProjectList` 读的是本机
- * 的清单，`ChatReadDroppedImages` 是 Wails 绑定。与 `agent-backends.tsx` /
+ * 的清单，`ChatReadDroppedImages` 是 Wails 绑定。与 `engine-profiles.tsx` /
  * `llm-providers.tsx` 是同一种装配根，不是第二份实现。
  */

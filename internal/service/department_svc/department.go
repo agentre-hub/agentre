@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
@@ -18,6 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/memory_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
 
 const (
@@ -36,6 +38,18 @@ type DepartmentSvc interface {
 	// CascadeImpact 统计级联删除 departmentID 会连带删掉的子部门数（不含它自己）与 Agent 数，
 	// 与 Delete 的 StrategyCascade 同一口径（审批卡据此报数）。
 	CascadeImpact(ctx context.Context, departmentID int64) (departments, agents int, err error)
+	// GetDepartmentEngine 部门的成员默认引擎、它跟随时继承到的那份、以及生效的那份。
+	GetDepartmentEngine(ctx context.Context, req *GetDepartmentEngineRequest) (*DepartmentEngineView, error)
+	// SetDepartmentEngine 设部门的成员默认引擎；0 = 跟随上级（顶层跟随账号默认）。
+	SetDepartmentEngine(ctx context.Context, req *SetDepartmentEngineRequest) (*DepartmentEngineView, error)
+	// ResolveEngine 按共享规则（dispatch.ResolveEngine）解析一名成员生效的引擎配置及其来源，
+	// 都没有时为 nil。只填部门即「跟随」会落到的那份。
+	ResolveEngine(ctx context.Context, refs dispatch.MemberRefs[int64]) (*EffectiveEngine, error)
+	// ResolveEngineWithInherited 另外给出「跟随」会落到的那份，两份共用读到的数据。
+	ResolveEngineWithInherited(ctx context.Context, refs dispatch.MemberRefs[int64]) (effective, inherited *EffectiveEngine, err error)
+	// EffectiveEngines 一批成员各自生效的引擎配置（与 ResolveEngine 同一条规则），按成员 id
+	// 索引；无处可用的成员不在结果里。读取次数与成员数无关。
+	EffectiveEngines(ctx context.Context, agents []*agent_entity.Agent) (map[int64]*engine_profile_entity.EngineProfile, error)
 }
 
 type departmentSvc struct {
@@ -43,26 +57,22 @@ type departmentSvc struct {
 
 	// 非属主仓储的窄端口(ISP,决策 5):本包只调这几个方法,不该整包依赖
 	// agent_repo.AgentRepo / llm_provider_repo.LLMProviderRepo 等胖接口。
-	agents           AgentPort
-	agentExecTargets AgentExecTargetPort
-	agentBackends    AgentBackendPort
-	llmProviders     LLMProviderPort
-	tx               TxRunner
+	agents         AgentPort
+	engineProfiles EngineProfilePort
+	tx             TxRunner
 }
 
 var defaultDepartment DepartmentSvc = &departmentSvc{
-	now:              func() int64 { return time.Now().UnixMilli() },
-	agents:           agentRepoDelegate{},
-	agentExecTargets: agentExecTargetRepoDelegate{},
-	agentBackends:    agentBackendRepoDelegate{},
-	llmProviders:     llmProviderRepoDelegate{},
-	tx:               dbTxRunner{},
+	now:            func() int64 { return time.Now().UnixMilli() },
+	agents:         agentRepoDelegate{},
+	engineProfiles: engineProfileRepoDelegate{},
+	tx:             dbTxRunner{},
 }
 
 // Department 取默认服务单例。
 func Department() DepartmentSvc { return defaultDepartment }
 
-// Load 一次性聚合部门 + Agent + Backend 摘要，给前端首屏使用。
+// Load 一次性聚合部门 + Agent + 各成员生效的引擎配置，给前端首屏使用。
 func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgResponse, error) {
 	depts, err := department_repo.Department().List(ctx)
 	if err != nil {
@@ -72,101 +82,45 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 	if err != nil {
 		return nil, err
 	}
-	backends, err := s.agentBackends.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	providers, err := s.llmProviders.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	agentIDs := make([]int64, 0, len(agents))
-	for _, a := range agents {
-		agentIDs = append(agentIDs, a.ID)
-	}
-	execTargetsByAgent, err := s.agentExecTargets.ListByAgents(ctx, agentIDs)
+	profiles, err := s.engineProfiles.List(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	providerByKey := make(map[string]string)
-	providerModelByKey := make(map[string]string)
-	providerActiveByKey := make(map[string]bool)
-	for _, p := range providers {
-		providerByKey[p.ProviderKey] = p.Name
-		// 组织页只展示一个摘要模型：取 Provider 当前默认模型的展示名（没填回落 ModelID）。
-		// Provider 行不带单模型投影，默认模型由 default_model_key
-		// 指向的启用 Model 决定（provider-default 展示口径）。查不到/无默认时留空。
-		if p.DefaultModelKey != "" {
-			if m, merr := s.llmProviders.FindModelByKey(ctx, p.DefaultModelKey); merr == nil && m != nil {
-				providerModelByKey[p.ProviderKey] = m.DisplayName()
-			}
-		}
-		providerActiveByKey[p.ProviderKey] = p.IsActive()
-	}
-	backendByID := make(map[int64]*BackendSummary)
-	for _, b := range backends {
-		backendByID[b.ID] = &BackendSummary{
-			ID:                b.ID,
-			Type:              b.Type,
-			Name:              b.Name,
-			LLMProviderName:   providerByKey[b.LLMProviderKey],
-			LLMProviderModel:  providerModelByKey[b.LLMProviderKey],
-			LLMProviderActive: providerActiveByKey[b.LLMProviderKey],
-		}
-	}
 	deptByID := make(map[int64]*department_entity.Department)
 	for _, d := range depts {
 		deptByID[d.ID] = d
 	}
+	engines := newOrgEngines(profiles, depts)
 	agentByID := make(map[int64]*agent_entity.Agent)
-	agentsByParent := make(map[int64][]*agent_entity.Agent)
 	directAgents := make(map[int64]int)
 	for _, a := range agents {
 		agentByID[a.ID] = a
-		if a.ParentAgentID > 0 {
-			agentsByParent[a.ParentAgentID] = append(agentsByParent[a.ParentAgentID], a)
-		} else {
+		if a.ParentAgentID == 0 {
 			directAgents[a.DepartmentID]++
 		}
 	}
-	agentDescendantCount := make(map[int64]int)
-	var countAgentDescendants func(id int64) int
-	countAgentDescendants = func(id int64) int {
-		if v, ok := agentDescendantCount[id]; ok {
-			return v
-		}
-		total := 0
-		for _, child := range agentsByParent[id] {
-			total++
-			total += countAgentDescendants(child.ID)
-		}
-		agentDescendantCount[id] = total
-		return total
-	}
 	subdepts := make(map[int64]int)
 	for _, d := range depts {
-		subdepts[d.ParentID]++
+		if d.ParentID != d.ID {
+			subdepts[d.ParentID]++
+		}
 	}
-	memberCount := make(map[int64]int)
-	var members func(id int64) int
-	members = func(id int64) int {
-		if v, ok := memberCount[id]; ok {
-			return v
+	// 成员数按「归属部门」累加：每个 Agent 至多归属一个部门（见 agentHomes），一个部门
+	// 的成员数是它与全部可达子部门里的 Agent 数。部门成环时也各自算得出，同一项统计里
+	// 每个部门、每个 Agent 只算一次。
+	agentsByHome := make(map[int64]int, len(depts))
+	for _, departmentID := range agentHomes(agents) {
+		agentsByHome[departmentID]++
+	}
+	children := childDepartments(depts)
+	memberCount := make(map[int64]int, len(depts))
+	for _, d := range depts {
+		total := 0
+		for _, id := range descendants(children, d.ID) {
+			total += agentsByHome[id]
 		}
-		total := directAgents[id]
-		for _, a := range agents {
-			if a.DepartmentID == id && a.ParentAgentID == 0 {
-				total += countAgentDescendants(a.ID)
-			}
-		}
-		for _, child := range depts {
-			if child.ParentID == id {
-				total += members(child.ID)
-			}
-		}
-		memberCount[id] = total
-		return total
+		memberCount[d.ID] = total
 	}
 
 	resp := &LoadOrgResponse{
@@ -177,11 +131,10 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 		lead := agentByID[d.LeadAgentID]
 		resp.Departments = append(resp.Departments, toDepartmentItem(
 			d, lead,
-			directAgents[d.ID], subdepts[d.ID], members(d.ID),
+			directAgents[d.ID], subdepts[d.ID], memberCount[d.ID],
 		))
 	}
 	for _, a := range agents {
-		execTargets := toAgentExecTargetItems(execTargetsByAgent[a.ID])
 		item := &AgentItem{
 			ID:            a.ID,
 			Name:          a.Name,
@@ -195,10 +148,12 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 			SortOrder:     a.SortOrder,
 			Pinned:        a.Pinned,
 			Prompt:        a.GetPrompt(),
-			ExecTargets:   execTargets,
 			Tools:         toAgentToolDTO(a.GetTools()),
 			Createtime:    a.Createtime,
 			Updatetime:    a.Updatetime,
+
+			EngineProfileID: a.EngineProfileID,
+			EffectiveEngine: engines.member(a).View(),
 		}
 		if d := deptByID[a.DepartmentID]; d != nil {
 			item.DepartmentName = d.Name
@@ -206,35 +161,10 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 		if p := agentByID[a.ParentAgentID]; p != nil {
 			item.ParentAgentName = p.Name
 		}
-		if b := backendByID[a.AgentBackendID]; b != nil {
-			item.Backend = b
-		}
 		resp.Agents = append(resp.Agents, item)
 	}
 	resp.AvailableTools = agenttool.Keys()
 	return resp, nil
-}
-
-// toAgentExecTargetItems 把一个 Agent 的执行目标行（已按 sort_order 升序，见
-// AgentExecTargetRepo.ListByAgents 的接口注释）投影成前端 DTO。
-func toAgentExecTargetItems(rows []*agent_entity.AgentExecTarget) []AgentExecTargetItem {
-	out := make([]AgentExecTargetItem, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, AgentExecTargetItem{
-			ID:             row.ID,
-			AgentBackendID: row.AgentBackendID,
-			Skills:         toAgentSkillDTO(row.GetSkills()),
-		})
-	}
-	return out
-}
-
-func toAgentSkillDTO(items []agent_entity.AgentSkillItem) []AgentSkillDTO {
-	out := make([]AgentSkillDTO, 0, len(items))
-	for _, s := range items {
-		out = append(out, AgentSkillDTO{ID: s.ID, Enabled: s.Enabled})
-	}
-	return out
 }
 
 func toAgentToolDTO(items []agent_entity.AgentToolItem) []AgentToolDTO {
@@ -569,16 +499,22 @@ func (s *departmentSvc) CascadeImpact(ctx context.Context, departmentID int64) (
 }
 
 // hasCycle 从 startParentID 沿 parent 链向上爬，若命中 selfID 则形成环。
+// 现有数据里已经有环、而环不经过 selfID 时，爬到重复的部门就停（不会再走回自己）。
 func hasCycle(all []*department_entity.Department, startParentID, selfID int64) bool {
 	index := make(map[int64]*department_entity.Department, len(all))
 	for _, d := range all {
 		index[d.ID] = d
 	}
+	seen := make(map[int64]struct{}, len(all))
 	cur := startParentID
 	for cur > 0 {
 		if cur == selfID {
 			return true
 		}
+		if _, ok := seen[cur]; ok {
+			return false
+		}
+		seen[cur] = struct{}{}
 		next, ok := index[cur]
 		if !ok {
 			return false
@@ -588,35 +524,20 @@ func hasCycle(all []*department_entity.Department, startParentID, selfID int64) 
 	return false
 }
 
-// collectSubtree 收集 rootID 自身 + 全部递归后代 ID（深度优先）。
-func collectSubtree(all []*department_entity.Department, rootID int64) []int64 {
-	children := make(map[int64][]int64)
+// childDepartments 按上级分组，父链成环时也不会漏掉任何一条。
+func childDepartments(all []*department_entity.Department) map[int64][]int64 {
+	children := make(map[int64][]int64, len(all))
 	for _, d := range all {
 		children[d.ParentID] = append(children[d.ParentID], d.ID)
 	}
-	var out []int64
-	var walk func(id int64)
-	walk = func(id int64) {
-		out = append(out, id)
-		for _, c := range children[id] {
-			walk(c)
-		}
-	}
-	walk(rootID)
-	return out
+	return children
 }
 
-func collectAgentsInDepartments(all []*agent_entity.Agent, departmentIDs []int64) []int64 {
-	inScopeDepartment := make(map[int64]struct{}, len(departmentIDs))
-	for _, id := range departmentIDs {
-		inScopeDepartment[id] = struct{}{}
-	}
-	children := make(map[int64][]int64)
-	for _, a := range all {
-		children[a.ParentAgentID] = append(children[a.ParentAgentID], a.ID)
-	}
+// descendants 返回 rootID 自身 + 它的全部可达后代，每个只出现一次（父链成环也会结束）。
+// 部门与 Agent 的上下级都用它。
+func descendants(children map[int64][]int64, rootID int64) []int64 {
 	seen := make(map[int64]struct{})
-	var out []int64
+	out := make([]int64, 0, 8)
 	var walk func(id int64)
 	walk = func(id int64) {
 		if _, ok := seen[id]; ok {
@@ -628,10 +549,46 @@ func collectAgentsInDepartments(all []*agent_entity.Agent, departmentIDs []int64
 			walk(child)
 		}
 	}
+	walk(rootID)
+	return out
+}
+
+// collectSubtree 收集 rootID 自身 + 全部可达后代 ID（深度优先，每个一次）。
+func collectSubtree(all []*department_entity.Department, rootID int64) []int64 {
+	return descendants(childDepartments(all), rootID)
+}
+
+// agentHomes 给出每个 Agent 归属的部门：顶层 Agent（没有上级）归属自己的部门，下属跟着
+// 它。上级链成环、或上级已不在的走不到顶层，不归属任何部门——不计入成员数，也不随任何
+// 部门级联删除。统计、删除与删除前的报数都用这一份。
+func agentHomes(agents []*agent_entity.Agent) map[int64]int64 {
+	children := make(map[int64][]int64)
+	for _, a := range agents {
+		children[a.ParentAgentID] = append(children[a.ParentAgentID], a.ID)
+	}
+	home := make(map[int64]int64, len(agents))
+	for _, a := range agents {
+		if a.ParentAgentID != 0 {
+			continue
+		}
+		for _, id := range descendants(children, a.ID) {
+			home[id] = a.DepartmentID
+		}
+	}
+	return home
+}
+
+func collectAgentsInDepartments(all []*agent_entity.Agent, departmentIDs []int64) []int64 {
+	inScopeDepartment := make(map[int64]struct{}, len(departmentIDs))
+	for _, id := range departmentIDs {
+		inScopeDepartment[id] = struct{}{}
+	}
+	home := agentHomes(all)
+	out := make([]int64, 0, len(all))
 	for _, a := range all {
-		if a.ParentAgentID == 0 {
-			if _, ok := inScopeDepartment[a.DepartmentID]; ok {
-				walk(a.ID)
+		if departmentID, ok := home[a.ID]; ok {
+			if _, in := inScopeDepartment[departmentID]; in {
+				out = append(out, a.ID)
 			}
 		}
 	}
@@ -658,6 +615,8 @@ func toDepartmentItem(
 		MemberCount:        memberCount,
 		Createtime:         d.Createtime,
 		Updatetime:         d.Updatetime,
+
+		DefaultEngineProfileID: d.DefaultEngineProfileID,
 	}
 	if lead != nil {
 		item.LeadAgentName = lead.Name

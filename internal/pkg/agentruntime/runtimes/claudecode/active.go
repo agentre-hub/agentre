@@ -139,7 +139,7 @@ func (a *claudeActive) mainThreadBusy() bool {
 
 // Busy 实现池的 sessionBusyReporter:带外轮(自主续轮 / 后台 subagent 活动轮)在流时
 // 这条会话正忙。用户轮由池的 active 状态覆盖,带外轮不经过 acquireSession,没有任何
-// 人替它 MarkActive —— 只有自报这一条路能让空闲清扫看见它(sess-3244)。
+// 人替它标成在用 —— 只有自报这一条路能让空闲清扫看见它(sess-3244)。
 //
 // 挂着后台任务同样算忙:那时一轮都不在流,可 CLI 正等着任务跑完再自主续轮;按闲置回收
 // 等于连同任务一起杀掉(sess-4629)。
@@ -276,7 +276,7 @@ func (a *claudeActive) takePermWaiter(reqID string) *permWaiter {
 		delete(a.permWaiters, reqID)
 	}
 	if a.pool != nil && a.poolKey != "" {
-		a.pool.MarkActive(a.poolKey)
+		a.pool.MarkAnswered(a.poolKey)
 	}
 	return w
 }
@@ -301,7 +301,7 @@ func (a *claudeActive) takeAskWaiter(reqID string) *askWaiter {
 		delete(a.askWaiters, reqID)
 	}
 	if a.pool != nil && a.poolKey != "" {
-		a.pool.MarkActive(a.poolKey)
+		a.pool.MarkAnswered(a.poolKey)
 	}
 	return w
 }

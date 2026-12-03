@@ -11,7 +11,7 @@ import {
 import {
   agent_svc,
   department_svc,
-  type agent_backend_svc,
+  type engine_profile_svc,
 } from "../../../../wailsjs/go/models";
 
 import { useBackendCapabilities } from "../capability/use-capabilities";
@@ -19,8 +19,7 @@ import { safeAgentColor, type OrgAgent, type OrgDepartment } from "./types";
 import { useAutoSave } from "./use-auto-save";
 import { useMemoryDeleteCount } from "./use-memory-delete-count";
 import { AutoSaveStatus } from "./auto-save-status";
-import { type ExecTargetRow } from "./exec-target-list";
-import { useExecTargetOrder } from "./use-exec-target-order";
+import type { MemberEngineWrites } from "./member-engine";
 import {
   DeleteAgentDialog,
   OrgDetailAgentHeader,
@@ -33,7 +32,8 @@ type Props = {
   agent: OrgAgent;
   departments: OrgDepartment[];
   agents: OrgAgent[];
-  backends: agent_backend_svc.BackendItem[];
+  engineProfiles: engine_profile_svc.EngineProfileItem[];
+  engineWrites: MemberEngineWrites;
   isLeadOf: OrgDepartment | null;
   availableTools?: string[];
   onUpdate: (req: agent_svc.UpdateAgentRequest) => Promise<unknown>;
@@ -46,21 +46,7 @@ type Props = {
   onClose: () => void;
 };
 
-// ExecTargetEdit 是编辑态执行目标行（R15/R15e）：agentBackendId 定位这一档，
-// skills 是它自己的技能授权（下沉到执行目标行,不再是 Agent 级一份）。
-type ExecTargetEdit = {
-  agentBackendId: number;
-  skills: department_svc.AgentSkillDTO[];
-};
-
 const SYSTEM_BADGE = "DEFAULT";
-
-function execTargetsFromAgent(agent: OrgAgent): ExecTargetEdit[] {
-  return (agent.execTargets ?? []).map((t) => ({
-    agentBackendId: t.agentBackendId,
-    skills: (t.skills ?? []).map((s) => ({ ...s })),
-  }));
-}
 
 export function OrgDetailAgent(props: Props) {
   const { t } = useTranslation();
@@ -73,7 +59,6 @@ export function OrgDetailAgent(props: Props) {
         description: props.agent.description,
         avatarColor: safeAgentColor(props.agent.avatarColor),
         avatarIcon: props.agent.avatarIcon || "",
-        execTargets: execTargetsFromAgent(props.agent),
         prompt: (props.agent.prompt ?? []).join("\n"),
         tools: ((): department_svc.AgentToolDTO[] => {
           const cur = new Map(
@@ -85,8 +70,9 @@ export function OrgDetailAgent(props: Props) {
           }));
         })(),
       },
-      // R15：列表为空的 Agent 不能起会话——界面在保存时就要求至少一项。
-      isValid: (v) => v.name.trim() !== "" && v.execTargets.length > 0,
+      // 成员不再因「没有执行目标」而不能保存：只要它（或继承到的）引擎配置存在即可，
+      // 那一条由后端判定。
+      isValid: (v) => v.name.trim() !== "",
       save: (v) =>
         props.onUpdate(
           agent_svc.UpdateAgentRequest.createFrom({
@@ -96,21 +82,12 @@ export function OrgDetailAgent(props: Props) {
             avatarColor: v.avatarColor,
             avatarIcon: v.avatarIcon,
             prompt: v.prompt.split("\n").filter((s) => s.trim() !== ""),
-            execTargets: v.execTargets,
             tools: v.tools,
           }),
         ),
     });
 
-  const {
-    name,
-    description,
-    avatarColor,
-    avatarIcon,
-    execTargets,
-    prompt,
-    tools,
-  } = values;
+  const { name, description, avatarColor, avatarIcon, prompt, tools } = values;
 
   const [deletePromptOpen, setDeletePromptOpen] = React.useState(false);
   const deleteMemoryCount = useMemoryDeleteCount(
@@ -132,113 +109,10 @@ export function OrgDetailAgent(props: Props) {
       ? (props.agents.find((a) => a.id === reportToId) ?? null)
       : null;
 
-  // props.agent.backend 是这个 Agent 的主档 backend 摘要（department_svc.Load 已
-  // join 好，见 AgentItem.backend 字段注释）：props.backends 全量列表还没加载完/
-  // 该 backend 已被删但摘要还留着时的兜底,不让界面在这段时间内空白。
-  const backendById = React.useMemo(() => {
-    const m = new Map<number, agent_backend_svc.BackendItem>();
-    for (const b of props.backends) m.set(b.id, b);
-    if (props.agent.backend && !m.has(props.agent.backend.id)) {
-      m.set(
-        props.agent.backend.id,
-        backendItemFromSummary(props.agent.backend),
-      );
-    }
-    return m;
-  }, [props.backends, props.agent.backend]);
-  const backendsForList = React.useMemo(
-    () => [...backendById.values()],
-    [backendById],
+  // 工具清单按生效引擎配置的运行时判能力。
+  const { caps } = useBackendCapabilities(
+    props.agent.effectiveEngine?.runtimeType,
   );
-
-  const singleTarget = execTargets.length === 1;
-  const primaryTarget = execTargets[0];
-  const selectedBackend = primaryTarget
-    ? (backendById.get(primaryTarget.agentBackendId) ??
-      (props.agent.backend?.id === primaryTarget.agentBackendId
-        ? props.agent.backend
-        : undefined))
-    : undefined;
-
-  const hasUsableProvider =
-    selectedBackend?.llmProviderActive === true &&
-    Boolean(selectedBackend?.llmProviderName?.trim());
-  const builtinMissingProvider =
-    singleTarget && selectedBackend?.type === "builtin" && !hasUsableProvider;
-
-  // patchExecTargetSet 把列表上的一次增删/更换落到**账号级集合**上：成员按 next
-  // 收敛，顺序取账号自己那一份（execTargets）——列表展示的是本端解析后的顺序，
-  // 照搬它会把本端排序回写成账号顺序，污染其它端看到的顺序。
-  const patchExecTargetSet = (next: ExecTargetRow[]) => {
-    const wanted = next.map((r) => r.agentBackendId);
-    const wantedIds = new Set(wanted);
-    const kept = execTargets.filter((t) => wantedIds.has(t.agentBackendId));
-    const keptIds = new Set(kept.map((t) => t.agentBackendId));
-    const added: ExecTargetEdit[] = wanted
-      .filter((id) => !keptIds.has(id))
-      .map((id) => ({ agentBackendId: id, skills: [] }));
-    patch({ execTargets: [...kept, ...added] }, { immediate: true });
-  };
-
-  const { availability, setDeviceTargets, orderPending, listTargets } =
-    useExecTargetOrder(props.agent.id, execTargets);
-
-  // 重排只写本端顺序覆盖（orderOverride），不碰账号级集合、不同步。
-  const writeDeviceOverride = React.useCallback(
-    (order: number[]) => {
-      void wrap(() =>
-        props.onUpdate(
-          agent_svc.UpdateAgentRequest.createFrom({
-            id: props.agent.id,
-            name,
-            description,
-            avatarColor,
-            avatarIcon,
-            prompt: prompt.split("\n").filter((s) => s.trim() !== ""),
-            execTargets,
-            tools,
-            orderOverride: order,
-          }),
-        ),
-      ).then(() => availability.reload());
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      props.agent.id,
-      name,
-      description,
-      avatarColor,
-      avatarIcon,
-      prompt,
-      execTargets,
-      tools,
-    ],
-  );
-
-  const handleExecTargetReorder = (next: ExecTargetRow[]) => {
-    setDeviceTargets(next);
-    void writeDeviceOverride(next.map((t) => t.agentBackendId));
-  };
-
-  // 增删/更换：列表当场跟手，账号级集合随后由 patchExecTargetSet 落库；这一批
-  // 写入不带 orderOverride，本端已有的顺序覆盖原样保留（收敛规则会补上新档）。
-  const handleExecTargetSetChange = (next: ExecTargetRow[]) => {
-    setDeviceTargets(next);
-    patchExecTargetSet(next);
-  };
-
-  // 技能按 backend id 落回账号级集合那一档：行序是本端解析后的顺序，用下标会写错档。
-  const patchTargetSkills = (
-    agentBackendId: number,
-    skills: department_svc.AgentSkillDTO[],
-  ) => {
-    const next = execTargets.map((target) =>
-      target.agentBackendId === agentBackendId ? { ...target, skills } : target,
-    );
-    patch({ execTargets: next }, { immediate: true });
-  };
-
-  const { caps } = useBackendCapabilities(selectedBackend?.type);
 
   const handleUploadFile = async (file: File) => {
     const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -393,18 +267,11 @@ export function OrgDetailAgent(props: Props) {
           </section>
 
           <OrgDetailAgentExecution
-            agentId={props.agent.id}
-            agentName={props.agent.name}
-            availability={availability.byBackendId}
-            targets={listTargets}
-            backends={backendsForList}
-            builtinMissingProvider={builtinMissingProvider}
-            hasExecTargets={execTargets.length > 0}
-            loading={orderPending}
-            saveRejected={pendingInvalid && execTargets.length === 0}
-            onChange={handleExecTargetSetChange}
-            onReorder={handleExecTargetReorder}
-            onSkillsChange={patchTargetSkills}
+            agent={props.agent}
+            departments={props.departments}
+            engineProfiles={props.engineProfiles}
+            writes={props.engineWrites}
+            wrap={wrap}
           />
         </div>
       </div>
@@ -426,44 +293,4 @@ export function OrgDetailAgent(props: Props) {
       />
     </div>
   );
-}
-
-// backendItemFromSummary 把 AgentItem.backend（department_svc.BackendSummary，只有
-// 少数字段的只读摘要）撑成 ExecTargetList/ExecTargetSkillsBlock 期望的
-// agent_backend_svc.BackendItem 形状——只在 props.backends 全量列表还没覆盖这个
-// backend 时才用得到这份兜底，撑出来的字段（deviceId 等）留空/假值即可：这个兜底
-// 场景下这个 backend 本来就只知道这几个摘要字段。
-function backendItemFromSummary(
-  b: department_svc.BackendSummary,
-): agent_backend_svc.BackendItem {
-  return {
-    id: b.id,
-    type: b.type,
-    name: b.name,
-    llmProviderKey: "",
-    llmProviderName: b.llmProviderName,
-    llmProviderType: "",
-    llmProviderModel: b.llmProviderModel,
-    llmProviderActive: b.llmProviderActive,
-    llmModelKey: "",
-    cliPath: "",
-    modelRoutes: {},
-    sandbox: "",
-    approval: "",
-    envJson: "",
-    reasoningEffort: "",
-    defaultPermissionMode: "",
-    defaultModel: "",
-    openClawGatewayUrl: "",
-    openClawAgentId: "",
-    openClawDefaultModel: "",
-    openClawSessionMode: "",
-    hasToken: false,
-    deviceId: "",
-    deviceName: "",
-    online: false,
-    agentCount: 0,
-    createtime: 0,
-    updatetime: 0,
-  } as unknown as agent_backend_svc.BackendItem;
 }

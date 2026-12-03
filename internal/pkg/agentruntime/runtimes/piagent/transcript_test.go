@@ -13,7 +13,7 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 )
@@ -86,7 +86,7 @@ func TestTranscriptSource_ScanOpenTurns(t *testing.T) {
 	ctx := context.Background()
 
 	Convey("Given 注册表里的 pi 读取器", t, func() {
-		src := transcriptimport.SourceFor(agent_backend_entity.TypePiAgent)
+		src := transcriptimport.SourceFor(engine_profile_entity.TypePiAgent)
 		So(src, ShouldNotBeNil)
 
 		Convey("When 扫描, Then 只出元信息候选,且不标来源", func() {
@@ -94,7 +94,7 @@ func TestTranscriptSource_ScanOpenTurns(t *testing.T) {
 			So(err, ShouldBeNil)
 			So(len(cands), ShouldEqual, 1)
 			c := cands[0]
-			So(c.Backend, ShouldEqual, agent_backend_entity.TypePiAgent)
+			So(c.Backend, ShouldEqual, engine_profile_entity.TypePiAgent)
 			So(c.ProviderSessionID, ShouldEqual, fixtureSessionID)
 			So(c.Cwd, ShouldEqual, "/tmp/fixture-pi-plot")
 			So(c.Title, ShouldEqual, "给苗圃拟一份浇水时间表")
@@ -257,7 +257,7 @@ func TestTranscriptSource_LargeSubagentDoesNotWedge(t *testing.T) {
 	}
 	t.Setenv("AGENTRE_PI_SESSIONS_DIR", root)
 
-	src := transcriptimport.SourceFor(agent_backend_entity.TypePiAgent)
+	src := transcriptimport.SourceFor(engine_profile_entity.TypePiAgent)
 	tr, err := src.Open(context.Background(), transcriptimport.Locator("-tmp-fixture-pi-wedge/2026-08-26T02-00-00_wedge.jsonl"))
 	if err != nil {
 		t.Fatal(err)
@@ -386,7 +386,7 @@ func TestTranscriptScaffoldBaseline(t *testing.T) {
 	}
 	t.Setenv("AGENTRE_PI_SESSIONS_DIR", root)
 
-	src := transcriptimport.SourceFor(agent_backend_entity.TypePiAgent)
+	src := transcriptimport.SourceFor(engine_profile_entity.TypePiAgent)
 	if src == nil {
 		t.Fatal("pi 读取器没注册进来")
 	}

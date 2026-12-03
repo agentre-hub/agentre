@@ -9,6 +9,7 @@ vi.mock("../../../../wailsjs/go/app/App", () => ({
   ServerPollLoginToken: vi.fn(),
   ServerCancelLogin: vi.fn(),
   ServerOffline: vi.fn(),
+  SyncStatus: vi.fn(),
 }));
 
 vi.mock("../../../../wailsjs/runtime/runtime", () => ({
@@ -19,6 +20,7 @@ import {
   ServerGetState,
   ServerLogout,
   ServerOffline,
+  SyncStatus,
 } from "../../../../wailsjs/go/app/App";
 import { EventsOn } from "../../../../wailsjs/runtime/runtime";
 import { useServerLogin, isLoggedIn } from "./use-server-login";
@@ -26,6 +28,7 @@ import { useServerLogin, isLoggedIn } from "./use-server-login";
 const mockGetState = ServerGetState as unknown as ReturnType<typeof vi.fn>;
 const mockLogout = ServerLogout as unknown as ReturnType<typeof vi.fn>;
 const mockOffline = ServerOffline as unknown as ReturnType<typeof vi.fn>;
+const mockSyncStatus = SyncStatus as unknown as ReturnType<typeof vi.fn>;
 const mockEventsOn = EventsOn as unknown as ReturnType<typeof vi.fn>;
 
 /** 拿到 useServerLogin 注册在 "server.state" 上的那个回调。 */
@@ -63,6 +66,8 @@ beforeEach(() => {
   mockEventsOn.mockReset();
   mockEventsOn.mockImplementation(() => vi.fn());
   mockOffline.mockResolvedValue(false);
+  mockSyncStatus.mockReset();
+  mockSyncStatus.mockResolvedValue({ enabled: false });
 });
 
 describe("isLoggedIn (mirrors server_state_entity.ServerState.IsLoggedIn)", () => {
@@ -179,5 +184,28 @@ describe("useServerLogin — 服务端离线", () => {
       serverStateHandler()({ kind: "logged_out", reason: "refresh_expired" });
     });
     await waitFor(() => expect(result.current.loggedIn).toBe(false));
+  });
+});
+
+describe("useServerLogin sync version state", () => {
+  it("reads the mismatch on mount and refreshes it when server.state says it recovered", async () => {
+    mockGetState.mockResolvedValue(loggedInState);
+    const mismatch = { serverVersion: "0.2.0", clientVersion: "0.1.0" };
+    mockSyncStatus.mockResolvedValueOnce({
+      enabled: true,
+      pendingCount: 0,
+      versionMismatch: mismatch,
+    });
+
+    const { result } = renderHook(() => useServerLogin());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.syncVersionMismatch).toEqual(mismatch);
+
+    const handler = serverStateHandler();
+    mockSyncStatus.mockResolvedValueOnce({ enabled: true, pendingCount: 0 });
+    await act(async () => {
+      handler({ kind: "sync_version_ok" });
+    });
+    await waitFor(() => expect(result.current.syncVersionMismatch).toBeNull());
   });
 });

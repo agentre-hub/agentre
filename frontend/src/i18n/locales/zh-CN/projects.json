@@ -10,15 +10,7 @@
     "labelsTitle": "标签管理",
     "syncJoined": "看板已并入账号同步：任务与标签从现在起跟着账号在你的设备之间同步。",
     "exec": {
-      "followAgent": "跟随 Agent 绑定",
-      "machineAria": "选择这条任务在哪台机器上跑",
-      "modelAria": "选择这条任务用什么模型",
-      "pickerTitle": "在哪台机器上跑",
-      "kinds": {
-        "local": "本机",
-        "desktop": "另一台桌面端",
-        "daemon": "计算节点"
-      }
+      "modelAria": "选择这条任务用什么模型"
     },
     "errors": {
       "loadFailed": "看板没能加载出来",
@@ -66,9 +58,6 @@
   "projectSettings": {
     "basic": {
       "localPath": "本地路径"
-    },
-    "members": {
-      "configureRemotePath": "⚠ 先去「远端路径」配置"
     }
   },
   "projects": {

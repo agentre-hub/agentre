@@ -14,6 +14,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
+	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
 // authPeer stands in for one agentred build: it answers every auth handshake
@@ -96,13 +97,13 @@ func replyWithVersion(version string) func(uint32) proto.Message {
 	return func(methodID uint32) proto.Message {
 		switch agentrewire.RpcMethod(methodID) {
 		case agentrewire.RpcMethod_RPC_METHOD_AUTH_PAIR:
-			return &agentrewire.AuthPairResponse{DeviceToken: "token", DaemonFingerprint: "sha256:daemon", ProtocolVersion: version, MinSupportedProtocolVersion: wireversion.MinSupported}
+			return &agentrewire.AuthPairResponse{DeviceToken: "token", DaemonFingerprint: "sha256:daemon", ProtocolVersion: version}
 		case agentrewire.RpcMethod_RPC_METHOD_AUTH_CONNECT:
-			return &agentrewire.AuthConnectResponse{Ok: true, ProtocolVersion: version, MinSupportedProtocolVersion: wireversion.MinSupported}
+			return &agentrewire.AuthConnectResponse{Ok: true, ProtocolVersion: version}
 		case agentrewire.RpcMethod_RPC_METHOD_AUTH_DIRECT:
-			return &agentrewire.AuthDirectResponse{Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: version, MinSupportedProtocolVersion: wireversion.MinSupported, PeerFingerprint: "sha256:as-the-peer-sees-me"}
+			return &agentrewire.AuthDirectResponse{Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: version, PeerFingerprint: "sha256:as-the-peer-sees-me"}
 		default:
-			return &agentrewire.AuthAccountResponse{Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: version, MinSupportedProtocolVersion: wireversion.MinSupported}
+			return &agentrewire.AuthAccountResponse{Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: version}
 		}
 	}
 }
@@ -146,7 +147,7 @@ func TestAuthConnect_GivenPeerSpeaksAnotherProtocolVersion_WhenConnecting_ThenFa
 // answers the handshake, Then proto3 hands us the empty string and it must be
 // read as a mismatch, never as "same version". This is the whole reason the
 // check cannot be written as `peer != "" && peer != ours`.
-func TestAuthAccount_GivenPeerOmitsTheProtocolVersion_WhenAuthenticating_ThenRejectedAsTooOld(t *testing.T) {
+func TestAuthAccount_GivenPeerOmitsTheProtocolVersion_WhenAuthenticating_ThenRejected(t *testing.T) {
 	peer := newAuthPeer(t, replyWithVersion(""))
 
 	c, err := DialProtobuf(t.Context(), Options{URL: peer.url()})
@@ -156,7 +157,6 @@ func TestAuthAccount_GivenPeerOmitsTheProtocolVersion_WhenAuthenticating_ThenRej
 	_, err = c.AuthAccount(t.Context(), &agentrewire.AuthAccountRequest{Credential: "token"})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrPeerProtocolVersionMismatch)
-	assert.Contains(t, err.Error(), wireversion.MinSupported)
 	assert.Contains(t, err.Error(), wireversion.Protocol)
 }
 
@@ -207,4 +207,75 @@ func TestDialProtobuf_GivenPeerRefusesTheSubprotocol_WhenDialing_ThenFailsWithPr
 	require.Error(t, err)
 	assert.ErrorIs(t, err, ErrPeerProtocolUnsupported)
 	assert.NotErrorIs(t, err, ErrPeerProtocolVersionMismatch)
+}
+
+// notThisBuild 是每一个「看起来像」本 build 的号:缺失、少一段、带后缀、补丁号不同、
+// 小版本写成 0.10,以及一个更旧的号。相等判据下它们全是同一件事:不是这个号。
+var notThisBuild = []string{"", "0.1", "0.1.0-dev", "0.1.1", "0.10.0", "0.0.9"}
+
+// Given 每一个不是本 build 的协议号,
+// When  桌面端以 auth.connect / auth.account 握手,
+// Then  桌面端以版本不符的哨兵错误收场;对端报了版本时说出两个号,并要求两端使用同一版本。
+func TestAuth_GivenAnAgentredOnAnotherProtocolVersion_WhenTheDesktopHandshakes_ThenFailsWithVersionMismatch(t *testing.T) {
+	for name, call := range map[string]func(c *ProtobufClient) error{
+		"auth.connect": func(c *ProtobufClient) error {
+			_, err := c.AuthConnect(t.Context(), &agentrewire.AuthConnectRequest{DeviceFingerprint: "sha256:desktop", DeviceToken: "token"})
+			return err
+		},
+		"auth.account": func(c *ProtobufClient) error {
+			_, err := c.AuthAccount(t.Context(), &agentrewire.AuthAccountRequest{Credential: "token"})
+			return err
+		},
+	} {
+		for _, peerVersion := range notThisBuild {
+			t.Run(name+"/peer="+peerVersion, func(t *testing.T) {
+				peer := newAuthPeer(t, replyWithVersion(peerVersion))
+				c, err := DialProtobuf(t.Context(), Options{URL: peer.url()})
+				require.NoError(t, err)
+				defer func() { _ = c.Close() }()
+
+				err = call(c)
+				require.Error(t, err)
+				assert.ErrorIs(t, err, ErrPeerProtocolVersionMismatch)
+				assert.Contains(t, err.Error(), wireversion.Protocol)
+				assert.Contains(t, err.Error(), "same version")
+				if peerVersion != "" {
+					assert.Contains(t, err.Error(), peerVersion)
+				}
+			})
+		}
+	}
+}
+
+// Given agentred 拒绝了我们的握手,它的话是站在它那一侧说的(peer 是我们,this build 是它),
+// When  桌面端把这次拒绝收成错误,
+// Then  错误里对端的版本是 agentred 的,Self 是桌面端的,文字也按桌面端这一侧说 —— 照搬
+// 对方的原话会把两端说反。
+func TestClassifyHandshakeError_GivenAgentredRefusesUs_ThenTheVersionsAreNamedFromOurSide(t *testing.T) {
+	const agentred = "0.2.0"
+	err := ClassifyHandshakeError(&rpcerror.Error{
+		Code: rpcerror.CodeProtocolVersion, Message: wireversion.Rejection(wireversion.Protocol, agentred),
+	})
+
+	assert.ErrorIs(t, err, ErrPeerProtocolVersionMismatch)
+	var mismatch *ProtocolVersionMismatchError
+	require.ErrorAs(t, err, &mismatch)
+	assert.Equal(t, agentred, mismatch.Peer)
+	assert.Equal(t, wireversion.Protocol, mismatch.Self)
+	assert.Contains(t, err.Error(), wireversion.Rejection(agentred, wireversion.Protocol))
+}
+
+// Given 我们在对端应答里看到另一个版本(或没有版本),
+// When  我们拒绝它,
+// Then  同一个错误类型带着两端的版本;没报版本时 Peer 为空。
+func TestPeerProtocolVersionError_GivenAnotherVersion_ThenItCarriesBothVersions(t *testing.T) {
+	for _, peer := range []string{"0.2.0", ""} {
+		err := PeerProtocolVersionError(peer)
+		assert.ErrorIs(t, err, ErrPeerProtocolVersionMismatch)
+		var mismatch *ProtocolVersionMismatchError
+		require.ErrorAs(t, err, &mismatch)
+		assert.Equal(t, peer, mismatch.Peer)
+		assert.Equal(t, wireversion.Protocol, mismatch.Self)
+	}
+	assert.NoError(t, PeerProtocolVersionError(wireversion.Protocol))
 }

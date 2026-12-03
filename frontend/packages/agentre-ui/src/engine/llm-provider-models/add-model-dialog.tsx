@@ -17,7 +17,7 @@ import { Input } from "../../ui/input";
 import { useEngineSettingsBridge } from "../port-bridge";
 import { llm_provider_svc } from "../port-bridge";
 import { type Provider } from "./index";
-import { messageFromError } from "../agent-backends-utils";
+import { messageFromError } from "../engine-profiles-utils";
 
 function Field({
   children,

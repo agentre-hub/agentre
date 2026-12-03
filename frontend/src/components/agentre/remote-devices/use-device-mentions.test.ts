@@ -71,6 +71,57 @@ describe("useDeviceMentionItems", () => {
     });
   });
 
+  it("Given two paired agentreds share a name, Then only the picker label adds the kind and fingerprint", async () => {
+    mockList.mockResolvedValue([
+      {
+        id: 1,
+        name: "box",
+        url: "ws://192.168.1.100:7456/rpc",
+        daemonFingerprint: "sha256:aaaaaa1111",
+        instanceUUID: "u1",
+        tlsMode: "default",
+        tlsCertPEM: "",
+        pairedAt: 1,
+        lastSeenAt: 1,
+        lastError: "",
+        online: true,
+      },
+      {
+        id: 2,
+        name: "box",
+        url: "ws://192.168.1.101:7456/rpc",
+        daemonFingerprint: "sha256:bbbbbb2222",
+        instanceUUID: "u2",
+        tlsMode: "default",
+        tlsCertPEM: "",
+        pairedAt: 1,
+        lastSeenAt: 1,
+        lastError: "",
+        online: true,
+      },
+    ]);
+
+    const { result } = renderHook(() => useDeviceMentionItems());
+
+    await waitFor(() => expect(result.current).toHaveLength(3));
+    expect(result.current[1]).toMatchObject({
+      name: "box",
+      displayParts: {
+        name: "box",
+        kind: "agentred",
+        fingerprint: "aaaaaa",
+      },
+    });
+    expect(result.current[2]).toMatchObject({
+      name: "box",
+      displayParts: {
+        name: "box",
+        kind: "agentred",
+        fingerprint: "bbbbbb",
+      },
+    });
+  });
+
   // chat-panel-host 把每个已打开 tab 都常驻挂载(隐藏而非卸载),每个 tab 各有一个
   // 输入框 —— 每个输入框自己拉一遍设备,就是 project-list-store 当年被咬过的那个
   // N 倍 IPC。清单归一份共享状态,第一个挂载的把它拉起来。

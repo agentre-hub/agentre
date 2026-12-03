@@ -24,7 +24,7 @@ func (a *App) SetLLMProviderEnabled(req *llm_provider_svc.SetProviderEnabledRequ
 	return llm_provider_svc.LLMProvider().SetProviderEnabled(a.ctx, req)
 }
 
-// DeleteLLMProvider 软删除供应商；被 Backend / Session / Route 引用时需 ConfirmReference=true。
+// DeleteLLMProvider 软删除供应商；被引擎配置 / Session / Route 引用时需 ConfirmReference=true。
 func (a *App) DeleteLLMProvider(req *llm_provider_svc.DeleteProviderRequest) (*llm_provider_svc.DeleteProviderResponse, error) {
 	return llm_provider_svc.LLMProvider().Delete(a.ctx, req)
 }

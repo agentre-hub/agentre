@@ -13,11 +13,11 @@
 export type QueuedItem = {
   id: string;
   text: string;
-  /** 这条链路上撤不撤得掉（对端自报）。降级档与未落定的一律为假。 */
+  /** 这条链路上撤不撤得掉（对端自报）。没落定的一律为假。 */
   cancellable: boolean;
   /**
-   * 还没拿到**执行端**认的那个句柄：要么应答还在路上，要么对端还没升级到会回传
-   * 句柄的那一版。这种条目撤不掉，消费时也只能按文本抵消。
+   * 应答还在路上，还没拿到**执行端**认的那个句柄。这种条目撤不掉，消费时也只能按
+   * 文本抵消。
    *
    * 可选：省略等同于「已落定」，桌面端那条路(入队应答即带句柄)因此不必写它。
    */
@@ -96,9 +96,8 @@ export function enqueueSettledSteer(
 /**
  * 应答回来了：把本地句柄换成执行端认的那个。
  *
- * 三条去向：
+ * 两条去向：
  *   - 这个句柄本轮已经被消费过 → 那条 chip **不复活**（事件跑到了应答前面）；
- *   - 应答里没有句柄（对端还没升级）→ 留在降级档，锁住；
  *   - 否则落定，可撤销与否照对端说的填。
  */
 export function adoptSteerHandle(
@@ -108,13 +107,12 @@ export function adoptSteerHandle(
 ): SteerQueueState {
   const index = state.items.findIndex((q) => q.id === localId && q.pending);
   if (index < 0) return state;
-  if (handle.queuedId && state.consumed.includes(handle.queuedId)) {
+  if (state.consumed.includes(handle.queuedId)) {
     return {
       ...state,
       items: state.items.filter((_, i) => i !== index),
     };
   }
-  if (!handle.queuedId) return state;
   const items = [...state.items];
   items[index] = {
     ...items[index],
@@ -126,7 +124,7 @@ export function adoptSteerHandle(
 }
 
 /**
- * 后端取走了这几条：按句柄消费，句柄对不上就按文本抵消**降级档**里最早那一条。
+ * 后端取走了这几条：按句柄消费，句柄对不上就按文本抵消**没落定**的最早那一条。
  *
  * 文本抵消只对没落定的条目开放。落定的条目一律只认句柄——同一条会话上别的端也能
  * 插话，它的消费事件同样扇给这一屏，按文本猜会把自己那条清掉：屏幕上那句话没了，

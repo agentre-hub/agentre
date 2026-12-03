@@ -6,7 +6,7 @@ React 19 + TS + Vite + Tailwind v4. Wails bindings are generated from `internal/
 
 **Frontend form controls go uniformly through the shadcn primitives exported by `@agentre-hub/agentre-ui`.**
 
-- Use `Select / SelectTrigger / SelectContent / SelectItem / SelectValue` for dropdowns (see `agent-backends.tsx` / `llm-providers.tsx`). Native `<select>` is **forbidden**.
+- Use `Select / SelectTrigger / SelectContent / SelectItem / SelectValue` for dropdowns (see `engine-profiles.tsx` / `llm-providers.tsx`). Native `<select>` is **forbidden**.
 - Input / Switch / Dialog / Button, etc. all come from that package.
 - `SegmentedControl` / `SegmentedControlItem` replace underline tabs: borderless, with no track fill: the current item is the 8% `bg-button-fill`, the others transparent until hovered, keeping `tablist` / `tab` semantics (`aria-selected`, roving tabindex, ArrowLeft/ArrowRight/Home/End move and select, `aria-controls` passed through the item).
 - A native `<input type="radio">` may be kept when shadcn does not provide a styled equivalent, but before adding one, check whether the package already has an equivalent component.
@@ -123,7 +123,7 @@ Its only runtime dependency is the host-neutral `@bufbuild/protobuf` runtime, an
 | Entry | Contents |
 | --- | --- |
 | `@agentre-hub/agentre-wire` | generated Protobuf messages, typed binary codecs and protocol vocabularies |
-| `@agentre-hub/agentre-wire/fixtures/<name>.json` | one legacy domain-value golden sample used to guard the remaining generated Go-to-TS domain codecs; no transport envelope fixtures live here |
+| `@agentre-hub/agentre-wire/fixtures/<name>.json` | one domain-value golden sample used to guard the remaining generated Go-to-TS domain codecs; no transport envelope fixtures live here |
 
 New WebSocket contracts have one source, and it lives with the protocol's Go owner rather than here: `pkg/wire/proto/agentre/wire/wire.proto`, next to `pkg/wire/buf.yaml` and `pkg/wire/buf.gen.yaml`. `pnpm run proto:generate` puts this package's `buf` on `PATH` and runs `buf generate` from `pkg/wire`, writing `pkg/wire/agentrewire/` for Go and `src/gen/` for TypeScript. There is exactly one checked-in copy of the generated Go: the standalone module `github.com/agentre-hub/agentre/pkg/wire`, which this repository builds through a local `replace` and `agentre-server` consumes by pinning a pushed revision. It lives outside `internal/` precisely so that second host can import it rather than keep a hand-synced copy, and it is a mechanical product that must not be edited by hand — naive string edits to `wire.pb.go` corrupt the length-prefixed `rawDesc` and panic at package init while still compiling green, which `pkg/wire/guard/descriptor_test.go` and `internal/guard/wire_single_source_test.go` exist to catch. `pnpm run proto:check` runs `buf lint`, rejects wire-incompatible field-number/type/removal changes against `pkg/wire/proto/baseline.binpb` — the ratchet point a maintainer rebuilds when an audit shows a break is safe because no peer ever set the fields — regenerates deterministically, then requires `git diff --exit-code` over both generated trees. CI runs it as the `Wire Proto` job.
 
@@ -155,7 +155,7 @@ Three artifacts deliberately step outside "only follow types declared inside the
 
 `block-types.gen.ts` and `chat-block-types.gen.ts` are **two different tables and both are exported** — the projection in `chat_svc` renames (`user_ask` → `ask_user_question`), folds many-to-one (`nested_tool_use` → `tool_use`) and drops whole classes (`subagent_state`) between them. The cells that share a name (`text` / `thinking` / `plan` / …) are places the projection happened not to rename, not one truth. The view vocabulary's truth boundary is drawn at **what Go can emit**: the frontend's `TranscriptBlock.type` currently holds one more value, `"raw"`, produced by `peer-transcript.ts`, and its truth stays on the TS side.
 
-**Do not hand-edit a generated Protobuf file, a `*.gen.ts` file or a fixture.** The legacy generators live next to the Go types they mirror and own their own file lists:
+**Do not hand-edit a generated Protobuf file, a `*.gen.ts` file or a fixture.** The domain-value generators live next to the Go types they mirror and own their own file lists:
 
 ```bash
 # frame types + codec + constants → src/*.gen.ts

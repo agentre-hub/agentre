@@ -18,7 +18,6 @@ import {
   buildCatalogOptions,
   buildInvalidOption,
   buildRecentChips,
-  buildSyncAnchors,
   filterFlatOptions,
   resolveTargetLabel,
 } from "./options";
@@ -41,10 +40,7 @@ export interface UsePickerOptionsArgs {
   onChange: (target: ModelTarget) => void;
   catalog: PickerProvider[];
   invalid: boolean;
-  supportsFixedModel: boolean;
-  remoteCatalog: PickerProvider[] | undefined;
   specialSublabel: React.ReactNode;
-  onSyncProvider: ((provider: PickerProvider) => void) | undefined;
   openOnMount: boolean;
   hideSpecial?: boolean;
   /** 打开时是否把焦点给搜索框。触屏 sheet 不给：一聚焦键盘就升起、盖住列表。 */
@@ -60,10 +56,7 @@ export function usePickerOptions({
   onChange,
   catalog,
   invalid,
-  supportsFixedModel,
-  remoteCatalog,
   specialSublabel,
-  onSyncProvider,
   openOnMount,
   hideSpecial = false,
   focusSearchOnOpen = true,
@@ -100,24 +93,10 @@ export function usePickerOptions({
   );
 
   // 行内禁用原因文案（t 派生）。
-  const remoteSyncHint = t("modelTargetPicker.remoteSyncNeeded");
-  const remoteFixedHint = t("modelTargetPicker.fixedModelUnsupported");
   const disabledModelHint = t("modelTargetPicker.disabledModel");
   const disabledProviderHint = t("modelTargetPicker.disabledProvider");
   const followDefaultLabel = t("modelTargetPicker.followDefault");
   const noDefaultModelLabel = t("modelTargetPicker.noDefaultModel");
-
-  // remoteByKey：daemon 目录的 Provider/Model 存在性索引（task 6 决策 12）。
-  // providerKey → provider（含其 models 的 modelKey 集合）。
-  const remoteByKey = React.useMemo(() => {
-    if (!remoteCatalog) return null;
-    const m = new Map<string, PickerProvider>();
-    for (const p of remoteCatalog) m.set(p.providerKey, p);
-    return m;
-  }, [remoteCatalog]);
-
-  // remoteGated：远端执行 + 已知 daemon 目录 → 组头标注「设备上已有」、行内同步入口生效。
-  const remoteGated = remoteByKey != null && executionLocation !== "";
 
   const recents = React.useMemo(() => {
     // recentTick 仅在移除 chip 后递增，强制重新读取 localStorage；读取仍走 localStorage
@@ -127,12 +106,8 @@ export function usePickerOptions({
       scenario,
       executionLocation,
       compatible,
-      remoteByKey,
-      supportsFixedModel,
       disabledProviderHint,
       disabledModelHint,
-      remoteFixedHint,
-      remoteSyncHint,
       defaultLabel: t("modelTargetPicker.defaultLabel"),
     });
   }, [
@@ -142,10 +117,6 @@ export function usePickerOptions({
     recentTick,
     disabledProviderHint,
     disabledModelHint,
-    remoteByKey,
-    supportsFixedModel,
-    remoteFixedHint,
-    remoteSyncHint,
     t,
   ]);
 
@@ -153,26 +124,16 @@ export function usePickerOptions({
     () =>
       buildCatalogOptions({
         compatible,
-        executionLocation,
-        remoteByKey,
-        supportsFixedModel,
         followDefaultLabel,
         noDefaultModelLabel,
-        remoteSyncHint,
-        remoteFixedHint,
         disabledProviderHint,
         disabledModelHint,
         defaultCurrentPrefix: t("modelTargetPicker.defaultCurrentPrefix"),
       }),
     [
       compatible,
-      executionLocation,
-      remoteByKey,
-      supportsFixedModel,
       followDefaultLabel,
       noDefaultModelLabel,
-      remoteSyncHint,
-      remoteFixedHint,
       disabledProviderHint,
       disabledModelHint,
       t,
@@ -202,16 +163,6 @@ export function usePickerOptions({
       catalogOptions,
       hideSpecial,
     ],
-  );
-
-  const syncAnchorByProvider = React.useMemo(
-    () =>
-      buildSyncAnchors({
-        flatOptions,
-        hasSyncRoute: Boolean(onSyncProvider),
-        remoteSyncHint,
-      }),
-    [flatOptions, onSyncProvider, remoteSyncHint],
   );
 
   const showChips = search.trim() === "" && recents.length > 0;
@@ -299,12 +250,9 @@ export function usePickerOptions({
     SpecialIcon,
     selectedLabel,
     compatible,
-    remoteByKey,
-    remoteGated,
     recents,
     catalogOptions,
     flatOptions,
-    syncAnchorByProvider,
     showChips,
     handleRemoveRecent,
     handlePick,

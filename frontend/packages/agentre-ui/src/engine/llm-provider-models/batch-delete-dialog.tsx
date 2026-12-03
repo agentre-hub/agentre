@@ -21,7 +21,7 @@ import {
   modelDeleteability,
   totalReferences,
 } from "./index";
-import { messageFromError } from "../agent-backends-utils";
+import { messageFromError } from "../engine-profiles-utils";
 
 export type BatchDeleteResult = {
   deleted: number;

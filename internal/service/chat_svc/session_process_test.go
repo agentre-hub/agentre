@@ -12,14 +12,16 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/mock_agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/procscan"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -57,15 +59,16 @@ func sessionProcessSvc(t *testing.T, m *chatMocks, scanner *fakeProcScanner) cha
 	return svc
 }
 
-// expectSessionOnBackend 放行「会话 → agent → backend」解析链。deviceFP 非空且不是本机指纹即远程。
+// expectSessionOnBackend 放行「会话 → agent → 钉住的引擎配置」解析链:会话钉在引擎配置 3、
+// 设备 deviceFP 上。deviceFP 非空且不是本机指纹即远程。
 func expectSessionOnBackend(m *chatMocks, sessionID int64, conv, deviceFP string) {
 	m.session.EXPECT().Find(m.ctx, sessionID).Return(
-		&chat_entity.Session{ID: sessionID, AgentID: 7, ConversationID: conv, Status: consts.ACTIVE}, nil)
+		&chat_entity.Session{ID: sessionID, AgentID: 7, ConversationID: conv, Status: consts.ACTIVE,
+			EngineProfileID: 3, ExecDeviceFingerprint: devicefp.Carrier(deviceFP)}, nil)
 	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(
-		&agent_entity.Agent{ID: 7, AgentBackendID: 3, Status: consts.ACTIVE}, nil)
-	m.backend.EXPECT().Find(m.ctx, int64(3)).Return(
-		&agent_backend_entity.AgentBackend{ID: 3, Type: string(agent_backend_entity.TypeClaudeCode),
-			DeviceFingerprint: devicefp.Carrier(deviceFP), Status: consts.ACTIVE}, nil)
+		&agent_entity.Agent{ID: 7, Status: consts.ACTIVE}, nil)
+	m.engine.EXPECT().FindAnyStatus(m.ctx, int64(3)).Return(
+		&engine_profile_entity.EngineProfile{ID: 3, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
 }
 
 func codeOf(t *testing.T, err error) int {
@@ -152,7 +155,7 @@ func TestListSessionProcesses(t *testing.T) {
 	convey.Convey("Given 远程设备借不到(离线),When 列出,Then 返回空列表而不是错误", t, func() {
 		m := setupChatTest(t)
 		svc := sessionProcessSvc(t, m, &fakeProcScanner{})
-		chat_svc.RegisterRemoteSessionProcessInspector(func(context.Context, *agent_backend_entity.AgentBackend) (agentruntime.SessionProcessInspector, func(), error) {
+		chat_svc.RegisterRemoteSessionProcessInspector(func(context.Context, *engine_profile_entity.Backend) (agentruntime.SessionProcessInspector, func(), error) {
 			return nil, func() {}, errors.New("dial failed")
 		})
 		t.Cleanup(func() { chat_svc.RegisterRemoteSessionProcessInspector(nil) })
@@ -247,7 +250,7 @@ func remoteInspector(t *testing.T) (*mock_agentruntime.MockSessionProcessInspect
 	t.Helper()
 	insp := mock_agentruntime.NewMockSessionProcessInspector(gomock.NewController(t))
 	released := new(int)
-	chat_svc.RegisterRemoteSessionProcessInspector(func(context.Context, *agent_backend_entity.AgentBackend) (agentruntime.SessionProcessInspector, func(), error) {
+	chat_svc.RegisterRemoteSessionProcessInspector(func(context.Context, *engine_profile_entity.Backend) (agentruntime.SessionProcessInspector, func(), error) {
 		return insp, func() { *released++ }, nil
 	})
 	t.Cleanup(func() { chat_svc.RegisterRemoteSessionProcessInspector(nil) })
@@ -257,12 +260,12 @@ func remoteInspector(t *testing.T) (*mock_agentruntime.MockSessionProcessInspect
 // expectSessionOnDevice 同 expectSessionOnBackend,但会话行带着执行设备 execDeviceID。
 func expectSessionOnDevice(m *chatMocks, sessionID int64, deviceFP string, execDeviceID int64) {
 	m.session.EXPECT().Find(m.ctx, sessionID).Return(
-		&chat_entity.Session{ID: sessionID, AgentID: 7, ConversationID: "c", ExecDeviceID: execDeviceID, Status: consts.ACTIVE}, nil)
+		&chat_entity.Session{ID: sessionID, AgentID: 7, ConversationID: "c", ExecDeviceID: execDeviceID, Status: consts.ACTIVE,
+			EngineProfileID: 3, ExecDeviceFingerprint: devicefp.Carrier(deviceFP)}, nil)
 	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(
-		&agent_entity.Agent{ID: 7, AgentBackendID: 3, Status: consts.ACTIVE}, nil)
-	m.backend.EXPECT().Find(m.ctx, int64(3)).Return(
-		&agent_backend_entity.AgentBackend{ID: 3, Type: string(agent_backend_entity.TypeClaudeCode),
-			DeviceFingerprint: devicefp.Carrier(deviceFP), Status: consts.ACTIVE}, nil)
+		&agent_entity.Agent{ID: 7, Status: consts.ACTIVE}, nil)
+	m.engine.EXPECT().FindAnyStatus(m.ctx, int64(3)).Return(
+		&engine_profile_entity.EngineProfile{ID: 3, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE}, nil)
 }
 
 func TestSessionExecDevice(t *testing.T) {
@@ -274,19 +277,34 @@ func TestSessionExecDevice(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, int64(0), deviceID)
 	})
-	convey.Convey("Given 远程会话且记录了执行设备,When 询问,Then 交回该设备", t, func() {
+	convey.Convey("Given 远程会话,When 询问,Then 按指纹现查配对行,不用会话行上重新配对之前的旧行号", t, func() {
 		m := setupChatTest(t)
+		pairChatTestDevices(t, 7)
 		svc := sessionProcessSvc(t, m, &fakeProcScanner{})
-		expectSessionOnDevice(m, 43, "other-fp", 7)
+		expectSessionOnDevice(m, 43, "sha256:device-7", 5)
 		deviceID, err := svc.SessionExecDevice(m.ctx, 43)
 		require.NoError(t, err)
 		assert.Equal(t, int64(7), deviceID)
 	})
-	convey.Convey("Given 远程会话但没有记录执行设备,When 询问,Then RemoteDeviceNotFound,而不是交回设备 0 当本机", t, func() {
+	convey.Convey("Given 远程会话的设备已不在本机配对,When 询问,Then RemoteDeviceNotFound,而不是交回旧行号或设备 0 当本机", t, func() {
 		m := setupChatTest(t)
+		pairChatTestDevices(t, 7)
 		svc := sessionProcessSvc(t, m, &fakeProcScanner{})
-		expectSessionOnDevice(m, 44, "other-fp", 0)
+		expectSessionOnDevice(m, 44, "sha256:gone", 7)
 		_, err := svc.SessionExecDevice(m.ctx, 44)
 		assert.Equal(t, code.RemoteDeviceNotFound, codeOf(t, err))
+	})
+	convey.Convey("Given 远程会话但配对表读不出来,When 询问,Then 报读取失败,而不是当成没配对或本机", t, func() {
+		m := setupChatTest(t)
+		rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(gomock.NewController(t))
+		rds.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).AnyTimes()
+		rds.EXPECT().List(gomock.Any()).Return(nil, errors.New("database is locked")).AnyTimes()
+		prev := remote_device_svc.Default()
+		remote_device_svc.SetDefault(rds)
+		defer remote_device_svc.SetDefault(prev)
+		svc := sessionProcessSvc(t, m, &fakeProcScanner{})
+		expectSessionOnDevice(m, 45, "sha256:device-7", 7)
+		_, err := svc.SessionExecDevice(m.ctx, 45)
+		assert.Equal(t, code.OperationFailed, codeOf(t, err))
 	})
 }

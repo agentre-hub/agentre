@@ -1,37 +1,55 @@
 // frontend/src/components/agentre/remote-devices/desktop-device-row.tsx
 //
-// 账号设备清单里 kind=desktop 的行的展开区（R19，决策 13）：正在运行的桌面端可
-// 展开出它的会话列表；未运行时行上按 R2 说明「Agentre 未运行」（与 agentred 的
-// 「离线」区分）。点击一条会话 → 切到聊天页并打开 Peer Tab。
+// 设备页里的桌面端行（这台电脑与账号里的其它桌面端，R19，决策 13）：行本身是共享包的
+// DeviceListRow；未运行时按 R2 说明「Agentre 没开」（与 agentred 的「离线」区分）。展开
+// 一行看它上报的情况；另一台正在运行的桌面端还在下面列出它的会话列表，点击一条会话 →
+// 切到聊天页并打开 Peer Tab。
 
 import { useState } from "react";
-import {
-  ChevronDown,
-  ChevronRight,
-  MonitorUp,
-  MessageSquare,
-  Loader2,
-} from "lucide-react";
+import { MessageSquare, Loader2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 
 import {
   Badge,
-  Button,
-  formatRelativeTime,
+  DeviceListRow,
   lifecycleToAgentStatus,
   SessionLifecycle,
+  type DeviceDetailPorts,
+  type DeviceLabelParts,
+  type DeviceListItemView,
+  type DeviceRowDragBinding,
 } from "@agentre-hub/agentre-ui";
-import { cn } from "@agentre-hub/agentre-ui";
 
 import { PeerListSessions } from "../../../../wailsjs/go/app/App";
-import type { peer_svc, server_svc, wire } from "../../../../wailsjs/go/models";
+import type {
+  device_facts_svc,
+  peer_svc,
+  server_svc,
+  wire,
+} from "../../../../wailsjs/go/models";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { splitErrorDetail } from "@/lib/error-detail";
 
 type Props = {
   device: server_svc.Device;
+  /** 整份设备列表算出的标签。 */
+  label?: DeviceLabelParts;
   now: number;
+  /** 账号设备顺序里这台设备的标签。 */
+  labels?: string[];
+  /** 这台设备最后一次上报的情况。 */
+  facts?: device_facts_svc.DeviceFactsView;
+  /** 展开态由设备页统一持有；不传时行自己记。 */
+  expanded?: boolean;
+  onExpandedChange?: (expanded: boolean) => void;
+  drag?: DeviceRowDragBinding;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  /** 「本机始终排第一」开着时的本机行。 */
+  pinned?: boolean;
+  /** 展开区的写入口（刷新、标签、CLI 路径）。 */
+  detail?: DeviceDetailPorts;
 };
 
 /**
@@ -42,11 +60,25 @@ type Props = {
  */
 export const DESKTOP_SESSIONS_PAGE_SIZE = 20;
 
-export function DesktopDeviceRow({ device, now }: Props) {
+export function DesktopDeviceRow({
+  device,
+  label,
+  now,
+  labels,
+  facts,
+  expanded,
+  onExpandedChange,
+  drag,
+  onMoveUp,
+  onMoveDown,
+  pinned,
+  detail,
+}: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const openPeerTab = useChatTabsStore((s) => s.openPeerTab);
-  const [open, setOpen] = useState(false);
+  const [ownExpanded, setOwnExpanded] = useState(false);
+  const open = expanded ?? ownExpanded;
   const [loading, setLoading] = useState(false);
   const [sessions, setSessions] = useState<wire.SessionSummary[] | null>(null);
   /** 接着往下翻的游标；空 = 没有下一页（也包括「还没展开」那一刻）。 */
@@ -59,6 +91,8 @@ export function DesktopDeviceRow({ device, now }: Props) {
   // 自己再拉一次 —— 照 device.online 说下去，自己那一行就会说自己没运行，直到
   // 离开这一页再回来。
   const running = isThis || device.online;
+  // 会话列表只给另一台正在运行的桌面端：本机的会话就在这个应用里。
+  const listsSessions = running && !isThis;
 
   /**
    * 取一页。`from` 是上一页给的游标（空 = 第一页，替换而不是追加）。
@@ -88,17 +122,6 @@ export function DesktopDeviceRow({ device, now }: Props) {
     }
   };
 
-  const toggle = async () => {
-    if (!running) return;
-    if (open) {
-      setOpen(false);
-      return;
-    }
-    setOpen(true);
-    if (sessions !== null) return;
-    await loadPage("");
-  };
-
   const openSession = (s: wire.SessionSummary) => {
     openPeerTab({
       fingerprint: device.fingerprint,
@@ -109,132 +132,93 @@ export function DesktopDeviceRow({ device, now }: Props) {
     navigate("/chat");
   };
 
+  const view: DeviceListItemView = {
+    fingerprint: device.fingerprint,
+    name: device.name || device.fingerprint,
+    kind: "desktop",
+    isSelf: isThis,
+    online: running,
+    lastSeenAt: device.lastSeenAt,
+    labels: labels ?? [],
+    version: device.version || undefined,
+    platform: device.platform || undefined,
+    facts: facts?.facts ?? null,
+    reportedAt: facts?.reportedAt ?? 0,
+  };
+
   return (
-    <div
-      data-testid="desktop-device-row"
-      className="flex flex-col gap-1 rounded-md bg-field-fill p-3"
-    >
-      <div className="flex items-center gap-3">
-        <span
-          aria-label={
-            running
-              ? t("remoteDevices.desktop.running")
-              : t("remoteDevices.desktop.notRunning")
-          }
-          className={cn(
-            "h-2 w-2 rounded-full",
-            running ? "bg-status-running" : "bg-muted-foreground",
-          )}
-        />
-        <div className="flex h-7 w-7 items-center justify-center rounded-md bg-secondary">
-          <MonitorUp className="h-4 w-4" aria-hidden="true" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span className="truncate font-medium">
-              {device.name || device.fingerprint}
-            </span>
-            <Badge variant="outline">
-              {t("remoteDevices.desktop.kindBadge")}
-            </Badge>
-            {isThis ? (
-              <Badge variant="secondary">
-                {t("remoteDevices.desktop.thisDevice")}
-              </Badge>
+    <DeviceListRow
+      testId="desktop-device-row"
+      device={view}
+      label={label}
+      now={now}
+      expanded={open}
+      onExpandedChange={(next) => {
+        setOwnExpanded(next);
+        onExpandedChange?.(next);
+        // 第一次展开时取第一页；之后收起再展开沿用已经翻出来的那些。
+        if (next && listsSessions && sessions === null && !loading) {
+          void loadPage("");
+        }
+      }}
+      drag={drag}
+      onMoveUp={onMoveUp}
+      onMoveDown={onMoveDown}
+      pinned={pinned}
+      detail={detail}
+      detailExtra={
+        listsSessions ? (
+          <div
+            data-testid="desktop-session-list"
+            className="flex flex-col gap-1"
+          >
+            {/* 翻到一半时已经列出来的那些留在原地：把它们换成一个转圈，等于每翻一页
+                就把读者刚看的位置抹掉一次。 */}
+            {sessions?.map((s) => (
+              <button
+                key={s.conversationId}
+                type="button"
+                onClick={() => openSession(s)}
+                className="flex items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
+              >
+                <MessageSquare
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <span className="min-w-0 flex-1 truncate">
+                  {s.title || t("remoteDevices.desktop.untitledSession")}
+                </span>
+                <SessionStateBadge
+                  lifecycle={s.lifecycleState}
+                  waiting={!!s.waitingForInput}
+                />
+              </button>
+            ))}
+            {loading ? (
+              <div className="flex items-center gap-1 px-1 text-xs text-muted-foreground">
+                <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                {t("remoteDevices.desktop.loadingSessions")}
+              </div>
+            ) : error ? (
+              <div className="px-1 text-xs text-destructive-text">{error}</div>
+            ) : sessions && sessions.length === 0 ? (
+              <div className="px-1 text-xs text-muted-foreground">
+                {t("remoteDevices.desktop.noSessions")}
+              </div>
+            ) : cursor ? (
+              <button
+                type="button"
+                data-testid="peer-sessions-load-more"
+                onClick={() => void loadPage(cursor)}
+                className="rounded px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent"
+              >
+                {t("remoteDevices.desktop.loadMoreSessions")}
+              </button>
             ) : null}
           </div>
-          <div className="truncate text-xs text-muted-foreground">
-            {/* 在跑就只说在跑，不报时间：「正在运行」来自服务端 30 秒 TTL 的中继
-                在线登记，而 lastSeenAt 是一个中继连着期间根本不刷新的库字段，两个
-                并排就写出了「正在运行 · 1 小时前」这种自相矛盾的话。时间只有在这台
-                机器不在跑、它是仅有的线索时才有意义。 */}
-            {running ? (
-              t("remoteDevices.desktop.running")
-            ) : (
-              <>
-                <span data-testid="desktop-not-running">
-                  {t("remoteDevices.desktop.notRunning")}
-                </span>
-                {device.lastSeenAt > 0 ? (
-                  <span className="ml-2">
-                    {t("remoteDevices.desktop.lastSeen", {
-                      time: formatRelativeTime(device.lastSeenAt, now, t),
-                    })}
-                  </span>
-                ) : null}
-              </>
-            )}
-          </div>
-        </div>
-        {running ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-expanded={open}
-            onClick={() => void toggle()}
-            aria-label={t("remoteDevices.desktop.sessionsToggleAria")}
-          >
-            {open ? (
-              <ChevronDown className="size-4" aria-hidden="true" />
-            ) : (
-              <ChevronRight className="size-4" aria-hidden="true" />
-            )}
-          </Button>
-        ) : null}
-      </div>
-
-      {open ? (
-        <div
-          data-testid="desktop-session-list"
-          className="mt-2 flex flex-col gap-1 pt-2"
-        >
-          {/* 翻到一半时已经列出来的那些留在原地：把它们换成一个转圈，等于每翻一页
-              就把读者刚看的位置抹掉一次。 */}
-          {sessions?.map((s) => (
-            <button
-              key={s.conversationId}
-              type="button"
-              onClick={() => openSession(s)}
-              className="flex items-center gap-2 rounded px-2 py-1.5 text-left text-xs hover:bg-accent"
-            >
-              <MessageSquare
-                className="size-3.5 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <span className="min-w-0 flex-1 truncate">
-                {s.title || t("remoteDevices.desktop.untitledSession")}
-              </span>
-              <SessionStateBadge
-                lifecycle={s.lifecycleState}
-                waiting={!!s.waitingForInput}
-              />
-            </button>
-          ))}
-          {loading ? (
-            <div className="flex items-center gap-1 px-1 text-xs text-muted-foreground">
-              <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-              {t("remoteDevices.desktop.loadingSessions")}
-            </div>
-          ) : error ? (
-            <div className="px-1 text-xs text-destructive-text">{error}</div>
-          ) : sessions && sessions.length === 0 ? (
-            <div className="px-1 text-xs text-muted-foreground">
-              {t("remoteDevices.desktop.noSessions")}
-            </div>
-          ) : cursor ? (
-            <button
-              type="button"
-              data-testid="peer-sessions-load-more"
-              onClick={() => void loadPage(cursor)}
-              className="rounded px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent"
-            >
-              {t("remoteDevices.desktop.loadMoreSessions")}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
+        ) : null
+      }
+    />
   );
 }
 

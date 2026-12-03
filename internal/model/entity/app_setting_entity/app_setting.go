@@ -27,6 +27,10 @@ const (
 	// 只压制到达提示与设置入口红点，不影响状态栏常驻的「有新版本」陈述。
 	KeySkippedUpdateVersion = "update.skipped_version"
 
+	// KeyDeviceLocalFirst 「在这台电脑上，本机始终排第一」（"true"/"false"）；缺省开启。
+	// 只存在这台桌面端上，不随账号同步（spec 2026-11-25 决策 5）。
+	KeyDeviceLocalFirst = "device.local_first"
+
 	// KeyDebugLogging 是否开启 debug 级别日志（"true"/"false"）；缺省关闭。
 	// 由「设置 → 版本 & 更新」开关写入。
 	KeyDebugLogging = "logger.debug_enabled"
@@ -67,7 +71,7 @@ const (
 const DefaultProxyListenHost = "127.0.0.1"
 
 // DefaultProxyListenPort 缺省监听端口。
-// 选 52401 是为了避开常见服务端口段，新装实例与残留 seed='0' 的旧数据会被迁移到这里。
+// 选 52401 是为了避开常见服务端口段。
 const DefaultProxyListenPort = 52401
 
 // AppSetting 一行 key-value 设置项记录。

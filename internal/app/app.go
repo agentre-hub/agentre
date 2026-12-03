@@ -155,7 +155,10 @@ func (a *App) Startup(ctx context.Context) {
 			wailsruntime.EventsEmit(a.ctx, sync_svc.AppliedEvent, kinds)
 		})
 	}
+	a.watchDevicesChanged(sync_svc.Default())
 	bootstrap.SyncBoot(context.Background())
+	// 本机设备情况的周期变化检查:装了 / 升级了 CLI、登录态变了就报给 server。
+	bootstrap.DeviceFactsBoot(context.Background())
 
 	// 本机写入五类资源（provider/model、backend、project、department、agent）成功后
 	// 就喊一声 config:changed，组织页 / 提供方设置 / 后端设置 / 侧边栏据此就地重拉。
@@ -243,6 +246,21 @@ func (a *App) onRemoteDeviceOnline(id int64, online bool) {
 	}()
 }
 
+// watchDevicesChanged 让设备页在清单可能变了时重读：心跳带回新的版本或系统（见
+// remote_device_svc.RecordDeviceBuild）、账号里有设备上线、配对或移除、账号通道每次（重）连上——
+// 断线期间的变化没有通知可补。要排在 SyncBoot 之前，第一次连上才有听众。
+func (a *App) watchDevicesChanged(sync sync_svc.SyncSvc) {
+	remote_device_svc.SetDevicesChangedEmitter(func() {
+		wailsruntime.EventsEmit(a.ctx, remote_device_svc.DevicesChangedEvent)
+	})
+	if o, ok := sync.(sync_svc.AccountChannelObserver); ok {
+		o.OnAccountChannelConnected(func(context.Context) { remote_device_svc.NotifyDevicesChanged() })
+	}
+	if o, ok := sync.(sync_svc.DevicePresenceObserver); ok {
+		o.OnDevicePresence(remote_device_svc.NotifyDevicesChanged)
+	}
+}
+
 // runStartupRecovery 是启动清理的编排:会话重置 → 聊天服务就绪 → 后台收尾孤儿 agrctl 卡。
 // 先记下启动时刻 cutoff,收尾只处理建于它之前的卡。
 func (a *App) runStartupRecovery(ctx context.Context, registerChat func()) {
@@ -274,6 +292,8 @@ func (a *App) Shutdown(ctx context.Context) {
 	a.shutdownOnce.Do(func() {
 		logger.Ctx(ctx).Info("app.Shutdown: cleanup starting",
 			zap.Bool("quitConfirmed", quitConfirmed))
+		// 窗口马上要没了：迟到的设备通知不再往它发。
+		remote_device_svc.SetDevicesChangedEmitter(nil)
 		// Wails 接受退出后本方法不等资源清理(卡住的外部进程不得拖住退出),所以常驻 CLI
 		// 子进程必须在这里同步收掉:剩下的清理跑在 goroutine 里,而桌面进程紧接着
 		// 退出,那些 goroutine 连同优雅关闭一起消失 —— CLI 自带进程组、不会被连坐,
@@ -332,7 +352,7 @@ func (a *App) cleanupResources(ctx context.Context) {
 		w.StopAll()
 	}
 	// 关闭 device-shared ConnPool:guarantee 所有活 entry 的 client.Close 被调,
-	// chat_svc / agent_backend_svc 持有的 lease 自动失效。
+	// chat_svc / engine_profile_svc 持有的 lease 自动失效。
 	if rd := remote_device_svc.Default(); rd != nil {
 		if p := rd.Pool(); p != nil {
 			if err := p.Close(); err != nil {

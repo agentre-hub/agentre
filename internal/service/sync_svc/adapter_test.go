@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
@@ -18,8 +17,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
@@ -82,11 +79,12 @@ func TestProjectAdapter_ApplyLandsAsLocalPathMissing(t *testing.T) {
 	var created *project_entity.Project
 	projects.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, p *project_entity.Project) error { created = p; return nil })
+	projects.EXPECT().SetDefaultDevice(gomock.Any(), gomock.Any(), devicefp.Carrier("")).Return(nil)
 	project_repo.RegisterProject(projects)
 
 	err := projectAdapter{}.apply(context.Background(), &inbound{
 		Kind: syncwire.KindProject, SyncID: "proj-1", Version: 3,
-		Payload: []byte(`{"name":"Landed","sort_order":1}`),
+		Payload: []byte(`{"name":"Landed","sort_order":1,"default_device_fingerprint":""}`),
 	}, map[string]int64{})
 
 	require.NoError(t, err)
@@ -107,14 +105,19 @@ func TestLLMProviderAdapter_LoadCarriesCredentialAndNestedModels(t *testing.T) {
 		DoAndReturn(func(_ context.Context, _, _ string, dest any) (bool, error) {
 			*dest.(*llm_provider_entity.LLMProvider) = llm_provider_entity.LLMProvider{
 				ID: 8, ProviderKey: "provider-1", Name: "Primary", Type: "anthropic",
-				APIKey: "sk-secret", BaseURL: "https://api.example", Enabled: llm_provider_entity.EnabledOn,
+				BaseURL: "https://api.example", Enabled: llm_provider_entity.EnabledOn,
 				DefaultModelKey: "model-1", SyncMeta: syncmeta_entity.SyncMeta{SyncID: "provider-1"},
+				ReachMode: llm_provider_entity.ReachAny, ReachDevicesJSON: "[]",
 			}
 			return true, nil
 		})
 	syncstate_repo.RegisterSyncState(state)
 
 	providers := mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl)
+	// 桌面端 key 住钥匙串、SQLite 列为空：上行 key 必须经仓储从钥匙串读出，不能取 FindRow 的裸列。
+	providers.EXPECT().FindByKey(gomock.Any(), "provider-1").Return(&llm_provider_entity.LLMProvider{
+		ID: 8, ProviderKey: "provider-1", APIKey: "sk-secret",
+	}, nil)
 	providers.EXPECT().ListModels(gomock.Any(), int64(8)).Return([]*llm_provider_model_entity.LLMProviderModel{{
 		ModelKey: "model-1", ModelID: "claude-sonnet", Name: "Sonnet", ContextWindow: 200000,
 		MaxOutput: 8192, Enabled: llm_provider_model_entity.EnabledOn,
@@ -126,7 +129,7 @@ func TestLLMProviderAdapter_LoadCarriesCredentialAndNestedModels(t *testing.T) {
 	require.NotNil(t, out)
 	assert.Equal(t, "provider-1", out.SyncID)
 	assert.NoError(t, syncwire.GuardPayload(syncwire.KindLLMProvider, out.Payload))
-	assert.JSONEq(t, `{"name":"Primary","type":"anthropic","base_url":"https://api.example","api_key":"sk-secret","default_model_key":"model-1","enabled":true,"models":[{"model_key":"model-1","model_id":"claude-sonnet","name":"Sonnet","enabled":true,"context_window":200000,"max_output":8192}]}`,
+	assert.JSONEq(t, `{"name":"Primary","type":"anthropic","base_url":"https://api.example","api_key":"sk-secret","default_model_key":"model-1","enabled":true,"models":[{"model_key":"model-1","model_id":"claude-sonnet","name":"Sonnet","enabled":true,"context_window":200000,"max_output":8192}],"reach":{"mode":"any"}}`,
 		string(out.Payload))
 }
 
@@ -136,8 +139,8 @@ func TestLLMProviderAdapter_LoadCarriesCredentialAndNestedModels(t *testing.T) {
 func TestLLMProviderAdapter_ApplySplitsNestedModels(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	providers := mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl)
-	providers.EXPECT().UpsertFromSync(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, provider *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel) error {
+	providers.EXPECT().UpsertFromSync(gomock.Any(), gomock.Any(), gomock.Any(), "any", "[]").DoAndReturn(
+		func(_ context.Context, provider *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel, _, _ string) error {
 			assert.Equal(t, "provider-1", provider.ProviderKey)
 			assert.Equal(t, "sk-secret", provider.APIKey)
 			require.Len(t, models, 1)
@@ -148,390 +151,26 @@ func TestLLMProviderAdapter_ApplySplitsNestedModels(t *testing.T) {
 	llm_provider_repo.RegisterLLMProvider(providers)
 
 	err := llmProviderAdapter{}.apply(context.Background(), &inbound{Kind: syncwire.KindLLMProvider, SyncID: "provider-1",
-		Payload: []byte(`{"name":"Primary","type":"anthropic","base_url":"https://api.example","api_key":"sk-secret","default_model_key":"model-1","enabled":true,"models":[{"model_key":"model-1","model_id":"claude-sonnet","enabled":true}]}`)}, nil)
+		Payload: []byte(`{"name":"Primary","type":"anthropic","base_url":"https://api.example","api_key":"sk-secret","default_model_key":"model-1","enabled":true,"models":[{"model_key":"model-1","model_id":"claude-sonnet","enabled":true}],"reach":{"mode":"any"}}`)}, nil)
 	require.NoError(t, err)
 }
 
-// TestAgentBackendCLIAdapter_LoadUsesOverlayNaturalKey verifies the overlay has
-// its own sync object while backend identity remains machine-independent.
-func TestAgentBackendCLIAdapter_LoadUsesOverlayNaturalKey(t *testing.T) {
+// 对端停用的供应商与模型下行后仍停用，校验过的 reach 和它们一起交给同一个事务写口。
+func TestLLMProviderAdapter_ApplyKeepsDisabledProviderAndModelsDisabled(t *testing.T) {
 	ctrl := gomock.NewController(t)
-	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
-	state.EXPECT().FindRow(gomock.Any(), syncwire.KindAgentBackendCLI, "overlay-1", gomock.Any()).
-		DoAndReturn(func(_ context.Context, _, _ string, dest any) (bool, error) {
-			*dest.(*agent_backend_entity.CLIOverlay) = agent_backend_entity.CLIOverlay{
-				BackendSyncID: "backend-1", AgentredFingerprint: "sha256:self", CLIPath: "/opt/claude",
-				SyncMeta: syncmeta_entity.SyncMeta{SyncID: "overlay-1"},
-			}
-			return true, nil
+	providers := mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl)
+	providers.EXPECT().UpsertFromSync(gomock.Any(), gomock.Any(), gomock.Any(), "devices", `["sha256:a"]`).DoAndReturn(
+		func(_ context.Context, provider *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel, _, _ string) error {
+			assert.Equal(t, llm_provider_entity.EnabledOff, provider.Enabled)
+			require.Len(t, models, 1)
+			assert.Equal(t, llm_provider_model_entity.EnabledOff, models[0].Enabled)
+			return nil
 		})
-	syncstate_repo.RegisterSyncState(state)
+	llm_provider_repo.RegisterLLMProvider(providers)
 
-	out, err := agentBackendCLIAdapter{}.load(context.Background(), "overlay-1")
+	err := llmProviderAdapter{}.apply(context.Background(), &inbound{Kind: syncwire.KindLLMProvider, SyncID: "provider-1",
+		Payload: []byte(`{"name":"Primary","type":"anthropic","base_url":"https://api.example","api_key":"","default_model_key":"","enabled":false,"models":[{"model_key":"model-1","model_id":"claude-sonnet","enabled":false}],"reach":{"mode":"devices","devices":["sha256:a"]}}`)}, nil)
 	require.NoError(t, err)
-	assert.Equal(t, "backend-1", out.ScopeSyncID)
-	assert.Equal(t, devicefp.Carrier("sha256:self"), out.AgentredFingerprint)
-	assert.JSONEq(t, `{"cli_path":"/opt/claude"}`, string(out.Payload))
-	assert.NoError(t, syncwire.GuardPayload(syncwire.KindAgentBackendCLI, out.Payload))
-}
-
-// TestAgentBackendAdapter_LoadUsesFingerprintAndProviderKeyOnly 后端的运行设备
-// 是账号级同步的一部分（同步与身份）：outbound 携带该行的 canonical fingerprint，
-// 走 push item 既有的 agentred_fingerprint 列——载荷 JSON 本身依旧不含 device_id
-// 键，传输走列不走载荷。
-func TestAgentBackendAdapter_LoadUsesFingerprintAndProviderKeyOnly(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
-	state.EXPECT().FindRow(gomock.Any(), syncwire.KindAgentBackend, "be-1", gomock.Any()).
-		DoAndReturn(func(_ context.Context, _, _ string, dest any) (bool, error) {
-			row := dest.(*agent_backend_entity.AgentBackend)
-			*row = agent_backend_entity.AgentBackend{
-				ID: 9, Type: "claudecode", Name: "构建机 Claude", LLMProviderKey: "anthropic-main",
-				LLMModelKey:       "anthropic-opus-01",
-				DeviceFingerprint: "fp-builder", CLIPath: "/opt/claude", EnvJSON: `{"K":"V"}`,
-				SyncMeta: syncmeta_entity.SyncMeta{SyncID: "be-1", SyncVersion: 2},
-			}
-			return true, nil
-		})
-	syncstate_repo.RegisterSyncState(state)
-
-	out, err := agentBackendAdapter{}.load(context.Background(), "be-1")
-	require.NoError(t, err)
-	require.NotNil(t, out)
-	assert.Equal(t, devicefp.Carrier("fp-builder"), out.AgentredFingerprint,
-		"backend's device travels via the push item's fingerprint column")
-
-	var payload map[string]any
-	require.NoError(t, json.Unmarshal(out.Payload, &payload))
-	assert.Equal(t, "anthropic-main", payload["provider_key"])
-	assert.Equal(t, "anthropic-opus-01", payload["model_key"])
-	assert.NotContains(t, payload, "api_key")
-	assert.NotContains(t, payload, "device_id", "the fingerprint travels via the column, never as a payload key")
-	assert.NotContains(t, payload, "cli_path")
-	assert.NoError(t, syncwire.GuardPayload(syncwire.KindAgentBackend, out.Payload))
-}
-
-// TestAgentBackendAdapter_GivenSettingsOnlyInConfigColumn_ThenPayloadCarriesThem 是
-// Problem 1 的回归：FindRow 是裸读，库里只有 config_json 这一列有值，那十二个
-// `gorm:"-"` 字段恒为零。mock 因此只填数据库真会返回的东西——上行载荷必须从列里
-// 带出权限模式与 sandbox，而不是从从未解码过的 Go 字段里带出空串。
-func TestAgentBackendAdapter_GivenSettingsOnlyInConfigColumn_ThenPayloadCarriesThem(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
-	state.EXPECT().FindRow(gomock.Any(), syncwire.KindAgentBackend, "be-1", gomock.Any()).
-		DoAndReturn(func(_ context.Context, _, _ string, dest any) (bool, error) {
-			*dest.(*agent_backend_entity.AgentBackend) = agent_backend_entity.AgentBackend{
-				ID: 9, Type: "claudecode", Name: "构建机 Claude",
-				ConfigJSON: `{"defaultPermissionMode":"bypassPermissions","sandbox":"danger-full-access"}`,
-				SyncMeta:   syncmeta_entity.SyncMeta{SyncID: "be-1"},
-			}
-			return true, nil
-		})
-	syncstate_repo.RegisterSyncState(state)
-
-	out, err := agentBackendAdapter{}.load(context.Background(), "be-1")
-	require.NoError(t, err)
-	require.NotNil(t, out)
-
-	var payload struct {
-		Config map[string]any `json:"config"`
-	}
-	require.NoError(t, json.Unmarshal(out.Payload, &payload))
-	assert.Equal(t, map[string]any{
-		"defaultPermissionMode": "bypassPermissions",
-		"sandbox":               "danger-full-access",
-	}, payload.Config, "载荷 config 与列里存的设置逐键相等")
-	assert.NoError(t, syncwire.GuardPayload(syncwire.KindAgentBackend, out.Payload))
-}
-
-// backendRowInDB 模拟 FindRow 的生产读法：只填数据库真有的列，config_json 之外的
-// 十二个独占字段保持零值（它们是 gorm:"-"）。
-func backendRowInDB(state *mock_syncstate_repo.MockSyncStateRepo, row agent_backend_entity.AgentBackend) {
-	state.EXPECT().FindRow(gomock.Any(), syncwire.KindAgentBackend, row.SyncID, gomock.Any()).
-		DoAndReturn(func(_ context.Context, _, _ string, dest any) (bool, error) {
-			*dest.(*agent_backend_entity.AgentBackend) = row
-			return true, nil
-		})
-}
-
-// TestAgentBackendAdapter_ApplyReplacesStoredConfigWholesale 下行的 config 整体替换
-// 本地那一份：载荷里有的键落地，本地原有而载荷缺席的键变空；落库时列与字段一致。
-func TestAgentBackendAdapter_ApplyReplacesStoredConfigWholesale(t *testing.T) {
-	cases := []struct {
-		name     string
-		payload  string
-		wantCol  string
-		wantMode string
-	}{
-		{
-			name:     "config 里的键落地、缺席的键变空",
-			payload:  `{"type":"codex","name":"构建机 Codex","config":{"sandbox":"read-only"}}`,
-			wantCol:  `{"sandbox":"read-only"}`,
-			wantMode: "read-only",
-		},
-		{
-			name:    "缺整个 config 等同 {}",
-			payload: `{"type":"codex","name":"构建机 Codex"}`,
-			wantCol: `{}`,
-		},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			ctrl := gomock.NewController(t)
-			state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
-			backendRowInDB(state, agent_backend_entity.AgentBackend{
-				ID: 9, Type: "codex", Name: "构建机 Codex", EnvJSON: "{}",
-				ConfigJSON: `{"sandbox":"danger-full-access","approval":"never"}`,
-				SyncMeta:   syncmeta_entity.SyncMeta{SyncID: "be-1"},
-			})
-			syncstate_repo.RegisterSyncState(state)
-			backends := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-			var updated *agent_backend_entity.AgentBackend
-			backends.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(
-				func(_ context.Context, b *agent_backend_entity.AgentBackend) error { updated = b; return nil })
-			agent_backend_repo.RegisterAgentBackend(backends)
-
-			require.NoError(t, agentBackendAdapter{}.apply(context.Background(), &inbound{
-				Kind: syncwire.KindAgentBackend, SyncID: "be-1", Payload: []byte(c.payload),
-			}, nil))
-			require.NotNil(t, updated)
-			assert.Equal(t, c.wantMode, updated.Sandbox)
-			assert.Empty(t, updated.Approval, "本地原有、载荷缺席的键必须变空")
-			require.NoError(t, updated.MarshalConfig())
-			assert.JSONEq(t, c.wantCol, updated.ConfigJSON)
-		})
-	}
-}
-
-// TestAgentBackendAdapter_GivenBadConfig_ThenApplyFailsWithoutWriting config 不是
-// 对象、或替换后过不了既有后端校验时，这一条应用失败，一次写口都不碰——本地原值不变。
-// 仓储 mock 没有任何期望：Create / Update 一旦被调用 gomock 当场失败。
-func TestAgentBackendAdapter_GivenBadConfig_ThenApplyFailsWithoutWriting(t *testing.T) {
-	cases := map[string]string{
-		"config 是字符串":          `{"type":"claudecode","name":"Claude","config":"{\"sandbox\":\"read-only\"}"}`,
-		"config 是数组":           `{"type":"claudecode","name":"Claude","config":[]}`,
-		"claudecode 带 sandbox": `{"type":"claudecode","name":"Claude","config":{"sandbox":"read-only"}}`,
-		"非法权限模式":               `{"type":"claudecode","name":"Claude","config":{"defaultPermissionMode":"yolo"}}`,
-	}
-	for name, payload := range cases {
-		t.Run(name, func(t *testing.T) {
-			ctrl := gomock.NewController(t)
-			state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
-			state.EXPECT().FindRow(gomock.Any(), syncwire.KindAgentBackend, "be-1", gomock.Any()).
-				DoAndReturn(func(_ context.Context, _, _ string, dest any) (bool, error) {
-					*dest.(*agent_backend_entity.AgentBackend) = agent_backend_entity.AgentBackend{
-						ID: 9, Type: "claudecode", Name: "Claude",
-						ConfigJSON: `{"defaultPermissionMode":"bypassPermissions"}`,
-						SyncMeta:   syncmeta_entity.SyncMeta{SyncID: "be-1"},
-					}
-					return true, nil
-				}).AnyTimes()
-			syncstate_repo.RegisterSyncState(state)
-			agent_backend_repo.RegisterAgentBackend(mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl))
-
-			assert.Error(t, agentBackendAdapter{}.apply(context.Background(), &inbound{
-				Kind: syncwire.KindAgentBackend, SyncID: "be-1", Payload: []byte(payload),
-			}, nil))
-		})
-	}
-}
-
-// TestAgentBackendAdapter_ApplyMapsModelKeyToLLMModelKey 下行方向：载荷里的
-// model_key 字符串引用必须落回 backend 的 LLMModelKey（ModelTarget 的另一半）。
-// 与 provider_key 一样只搬字符串，不补全任何本地 LLM 配置。
-func TestAgentBackendAdapter_ApplyMapsModelKeyToLLMModelKey(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
-	state.EXPECT().FindRow(gomock.Any(), syncwire.KindAgentBackend, "be-1", gomock.Any()).Return(false, nil)
-	syncstate_repo.RegisterSyncState(state)
-
-	backends := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-	var created *agent_backend_entity.AgentBackend
-	backends.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, b *agent_backend_entity.AgentBackend) error { created = b; return nil })
-	agent_backend_repo.RegisterAgentBackend(backends)
-
-	err := agentBackendAdapter{}.apply(context.Background(), &inbound{
-		Kind: syncwire.KindAgentBackend, SyncID: "be-1",
-		Payload: []byte(`{"type":"claudecode","name":"构建机 Claude",` +
-			`"provider_key":"anthropic-main","model_key":"anthropic-opus-01"}`),
-	}, map[string]int64{})
-	require.NoError(t, err)
-	require.NotNil(t, created)
-	assert.Equal(t, "anthropic-main", created.LLMProviderKey)
-	assert.Equal(t, "anthropic-opus-01", created.LLMModelKey)
-}
-
-// TestAgentBackendAdapter_GivenAnyLegacyMachineState_StillUploadsOneIdentity
-// Existing rows are promoted rather than skipped or merged: DeviceID now
-// travels with the identity via the outbound's fingerprint column, while the
-// CLI path stays behind in the separate CLI overlay.
-func TestAgentBackendAdapter_GivenAnyLegacyMachineState_StillUploadsOneIdentity(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
-	state.EXPECT().FindRow(gomock.Any(), syncwire.KindAgentBackend, "be-1", gomock.Any()).
-		DoAndReturn(func(_ context.Context, _, _ string, dest any) (bool, error) {
-			*dest.(*agent_backend_entity.AgentBackend) = agent_backend_entity.AgentBackend{
-				ID: 9, Type: "claudecode", Name: "Legacy", DeviceFingerprint: "3", CLIPath: "/opt/claude",
-				SyncMeta: syncmeta_entity.SyncMeta{SyncID: "be-1"},
-			}
-			return true, nil
-		})
-	syncstate_repo.RegisterSyncState(state)
-
-	out, err := agentBackendAdapter{}.load(context.Background(), "be-1")
-	require.NoError(t, err)
-	require.NotNil(t, out)
-	assert.Equal(t, devicefp.Carrier("3"), out.AgentredFingerprint)
-	assert.NotContains(t, string(out.Payload), "cli_path")
-}
-
-// TestAgentBackendAdapter_LoadCarriesACPIdentity acp 的两个启动字段是账号级身份:
-// 与 hermes_url 同形地随 backend 载荷上行,而不是走 cli_path 那条每设备覆盖通路 ——
-// acp 没有「已知 CLI」的概念,可执行文件由 backend 自己声明。
-func TestAgentBackendAdapter_LoadCarriesACPIdentity(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
-	state.EXPECT().FindRow(gomock.Any(), syncwire.KindAgentBackend, "be-acp", gomock.Any()).
-		DoAndReturn(func(_ context.Context, _, _ string, dest any) (bool, error) {
-			*dest.(*agent_backend_entity.AgentBackend) = agent_backend_entity.AgentBackend{
-				ID: 12, Type: "acp", Name: "远端 Gemini",
-				ConfigJSON: `{"acpCommand":"npx","acpArgs":["-y","@agentclientprotocol/codex-acp"]}`,
-				SyncMeta:   syncmeta_entity.SyncMeta{SyncID: "be-acp"},
-			}
-			return true, nil
-		})
-	syncstate_repo.RegisterSyncState(state)
-
-	out, err := agentBackendAdapter{}.load(context.Background(), "be-acp")
-	require.NoError(t, err)
-	require.NotNil(t, out)
-
-	var payload syncwire.AgentBackendPayload
-	require.NoError(t, json.Unmarshal(out.Payload, &payload))
-	assert.Equal(t, "npx", payload.Config.ACPCommand)
-	assert.Equal(t, []string{"-y", "@agentclientprotocol/codex-acp"}, payload.Config.ACPArgs)
-	assert.NoError(t, syncwire.GuardPayload(syncwire.KindAgentBackend, out.Payload))
-}
-
-// TestAgentBackendAdapter_ApplyLandsACPIdentity 下行方向:载荷里的 acp 启动字段
-// 原样落回实体 —— 漏掉这一步,别的设备 / server 同步来的 acp 后端在本机连一条
-// 可执行命令都没有。
-func TestAgentBackendAdapter_ApplyLandsACPIdentity(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
-	state.EXPECT().FindRow(gomock.Any(), syncwire.KindAgentBackend, "be-acp", gomock.Any()).Return(false, nil)
-	syncstate_repo.RegisterSyncState(state)
-
-	backends := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-	var created *agent_backend_entity.AgentBackend
-	backends.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, b *agent_backend_entity.AgentBackend) error { created = b; return nil })
-	agent_backend_repo.RegisterAgentBackend(backends)
-
-	err := agentBackendAdapter{}.apply(context.Background(), &inbound{
-		Kind: syncwire.KindAgentBackend, SyncID: "be-acp",
-		Payload: []byte(`{"type":"acp","name":"远端 Gemini",` +
-			`"config":{"acpCommand":"gemini","acpArgs":["--acp"]}}`),
-	}, map[string]int64{})
-	require.NoError(t, err)
-	require.NotNil(t, created)
-	assert.Equal(t, "gemini", created.ACPCommand)
-	assert.Equal(t, []string{"--acp"}, created.ACPArgs)
-}
-
-// TestAgentBackendAdapter_ApplyAppliesEnvelopeFingerprintToDeviceID 同步与身份：
-// 后端的运行设备是账号级同步的一部分，在任一端设置，其它端与服务端看到的是同一台
-// 机器——下行时 push item 的 agentred_fingerprint 落回 AgentBackend.DeviceID。
-func TestAgentBackendAdapter_ApplyAppliesEnvelopeFingerprintToDeviceID(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
-	state.EXPECT().FindRow(gomock.Any(), syncwire.KindAgentBackend, "be-1", gomock.Any()).Return(false, nil)
-	syncstate_repo.RegisterSyncState(state)
-	backends := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-	var created *agent_backend_entity.AgentBackend
-	backends.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, row *agent_backend_entity.AgentBackend) error {
-		created = row
-		return nil
-	})
-	agent_backend_repo.RegisterAgentBackend(backends)
-
-	require.NoError(t, agentBackendAdapter{}.apply(context.Background(), &inbound{
-		Kind: syncwire.KindAgentBackend, SyncID: "be-1", AgentredFingerprint: "fp-other",
-		Payload: []byte(`{"type":"claudecode","name":"identity"}`),
-	}, nil))
-	assert.Equal(t, devicefp.Carrier("fp-other"), created.DeviceFingerprint, "the envelope fingerprint is the backend's device")
-	assert.Empty(t, created.CLIPath)
-}
-
-// TestAgentExecTargetAdapter_TranslatesBothEndsToSyncIDs R2：执行目标的两端（它所属
-// 的 Agent 与它指向的 backend）都以同步标识过机，落地时翻回接收端的两个本地 ID。
-func TestAgentExecTargetAdapter_TranslatesBothEndsToSyncIDs(t *testing.T) {
-	ctrl := gomock.NewController(t)
-	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
-	state.EXPECT().FindRow(gomock.Any(), syncwire.KindAgentExecTarget, "tgt-1", gomock.Any()).
-		DoAndReturn(func(_ context.Context, _, _ string, dest any) (bool, error) {
-			row := dest.(*agent_entity.AgentExecTarget)
-			*row = agent_entity.AgentExecTarget{
-				ID: 11, AgentID: 2, AgentBackendID: 9, SortOrder: 1, SkillsJSON: `[{"id":"a@b","enabled":true}]`,
-				SyncMeta: syncmeta_entity.SyncMeta{SyncID: "tgt-1"},
-			}
-			return true, nil
-		})
-	syncstate_repo.RegisterSyncState(state)
-
-	agents := mock_agent_repo.NewMockAgentRepo(ctrl)
-	agents.EXPECT().Find(gomock.Any(), int64(2)).Return(&agent_entity.Agent{
-		ID: 2, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "agent-1"},
-	}, nil)
-	agent_repo.RegisterAgent(agents)
-	backends := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-	backends.EXPECT().Find(gomock.Any(), int64(9)).Return(&agent_backend_entity.AgentBackend{
-		ID: 9, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "be-1"},
-	}, nil)
-	agent_backend_repo.RegisterAgentBackend(backends)
-
-	out, err := agentExecTargetAdapter{}.load(context.Background(), "tgt-1")
-	require.NoError(t, err)
-	require.NotNil(t, out)
-	var payload map[string]any
-	require.NoError(t, json.Unmarshal(out.Payload, &payload))
-	assert.Equal(t, "agent-1", payload["agent_sync_id"])
-	assert.Equal(t, "be-1", payload["backend_sync_id"])
-	assert.NoError(t, syncwire.GuardPayload(syncwire.KindAgentExecTarget, out.Payload))
-
-	// 落地：两个引用都翻回接收端的本地 ID。
-	targets := mock_agent_repo.NewMockAgentExecTargetRepo(ctrl)
-	var upserted *agent_entity.AgentExecTarget
-	targets.EXPECT().UpsertFromSync(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(_ context.Context, row *agent_entity.AgentExecTarget) error { upserted = row; return nil })
-	agent_repo.RegisterAgentExecTarget(targets)
-
-	in := &inbound{Kind: syncwire.KindAgentExecTarget, SyncID: "tgt-1", Payload: out.Payload}
-	require.NoError(t, agentExecTargetAdapter{}.apply(context.Background(), in, map[string]int64{
-		"agent:agent-1": 77, "agent_backend:be-1": 88,
-	}))
-	require.NotNil(t, upserted)
-	assert.Equal(t, int64(77), upserted.AgentID)
-	assert.Equal(t, int64(88), upserted.AgentBackendID)
-	assert.Equal(t, "tgt-1", upserted.SyncID, "跨机身份终身不变（R1）")
-}
-
-// TestAgentExecTargetAdapter_GivenMissingAgent_Defers R2a：引用目标没到就暂缓落地，
-// 绝不写悬空引用。
-func TestAgentExecTargetAdapter_GivenMissingAgent_Defers(t *testing.T) {
-	in := &inbound{
-		Kind:    syncwire.KindAgentExecTarget,
-		SyncID:  "tgt-1",
-		Payload: []byte(`{"agent_sync_id":"agent-1","backend_sync_id":"be-1"}`),
-	}
-	assert.Equal(t, []ref{
-		{Kind: syncwire.KindAgent, SyncID: "agent-1"},
-		{Kind: syncwire.KindAgentBackend, SyncID: "be-1"},
-	}, agentExecTargetAdapter{}.refs(in))
-
-	err := agentExecTargetAdapter{}.apply(context.Background(), in, map[string]int64{"agent:agent-1": 77})
-	assert.ErrorIs(t, err, errRefMissing, "backend 还没到，这一行暂缓")
 }
 
 // TestProjectAgentAdapter_TranslatesBothEnds R2：成员关系的项目与 Agent 双方都用

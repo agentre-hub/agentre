@@ -1,4 +1,4 @@
-.PHONY: run dev build agrctl agentred agentred-package agentred-linux agentred-deploy agentred-deploy-restart generate test test-backend test-frontend test-wire-swift test-cover test-agentred-packaging lint lint-backend lint-frontend lint-fix lint-fix-backend lint-fix-frontend mock install install-deps clean check e2e e2e-app verify-up verify-status verify-down
+.PHONY: run dev build agrctl agentred agentred-package agentred-linux agentred-deploy agentred-deploy-restart generate test test-backend test-frontend test-wire-swift test-cover test-agentred-packaging lint lint-backend lint-frontend lint-fix lint-fix-backend lint-fix-frontend mock install install-deps clean check e2e verify-up verify-status verify-down
 
 APP_NAME := Agentre
 VERSION ?= 0.1.0
@@ -18,6 +18,8 @@ UNAME_S := $(shell uname -s 2>$(NULLDEV) || echo unknown)
 WAILS ?= $(shell command -v wails 2>$(NULLDEV) || printf "%s/bin/wails" "$$(go env GOPATH)")
 EXE :=
 endif
+# wails generate module 与 wails build 都会启动一次应用来生成绑定：用一次性的数据目录与钥匙串。
+WAILS_ISOLATED = bash scripts/wails-isolated.sh "$(WAILS)"
 COMMIT_ID := $(shell git rev-parse --short HEAD 2>$(NULLDEV) || echo unknown)
 VERSION_PKG := github.com/cago-frame/cago/configs
 BUILDINFO_PKG := github.com/agentre-hub/agentre/internal/buildinfo
@@ -39,7 +41,6 @@ CHANNEL_LINUX_COMMAND = $(call channel_identity,linux-command)
 FRONTEND_DIR := frontend
 BACKEND_PKGS := . ./cmd/... ./e2e/... ./internal/... ./migrations ./pkg/...
 E2E_SPEC ?=
-E2E_APP_BINARY := build/bin/agentre-e2e$(EXE)
 
 MACOS_APP_INSTALL_DIR ?= /Applications
 PREFIX ?= /usr/local
@@ -86,7 +87,7 @@ build:
 	@backup="$$(mktemp)" && cp wails.json "$$backup" && \
 	trap 'if [ -f "$$backup" ]; then cp "$$backup" wails.json; rm -f "$$backup"; fi' EXIT INT TERM HUP && \
 	bash $(CHANNEL_IDENTITY) $(BUILD_CHANNEL) wails-json wails.json && \
-	"$(WAILS)" build -ldflags="$(APP_LDFLAGS)" $(if $(strip $(WAILS_PLATFORM)),-platform "$(WAILS_PLATFORM)") $(WAILS_BUILD_FLAGS)
+	$(WAILS_ISOLATED) build -ldflags="$(APP_LDFLAGS)" $(if $(strip $(WAILS_PLATFORM)),-platform "$(WAILS_PLATFORM)") $(WAILS_BUILD_FLAGS)
 ifeq ($(UNAME_S),Darwin)
 	go build -ldflags="$(APP_LDFLAGS)" -o "build/bin/$(APP_NAME).app/Contents/MacOS/agrctl" ./cmd/agrctl
 	bash $(CHANNEL_IDENTITY) $(BUILD_CHANNEL) macos-bundle "build/bin/$(APP_NAME).app"
@@ -142,9 +143,9 @@ agentred-deploy-restart:
 	opsctl exec "$(AGENTRED_TARGET)" -- "$(AGENTRED_RESTART_CMD)"
 	@echo "已重启 $(AGENTRED_TARGET) 上的 agentred ($(AGENTRED_RESTART_CMD))"
 
-# 生成 Wails 前端绑定
+# 生成 Wails 前端绑定（会启动一次应用，所以走 WAILS_ISOLATED）
 generate:
-	"$(WAILS)" generate module
+	$(WAILS_ISOLATED) generate module
 
 # 直接启动应用(生产构建,不监听文件变动)
 run: build
@@ -192,10 +193,16 @@ test: test-backend test-frontend
 # pkg/wire 的那一行同时驱动 Swift 侧的跨语言对拍(goldenvectors 包在 PATH 上有
 # swift 时会去跑 pkg/wire/swift 的测试,没有则跳过并说明),因此它在装了 Xcode 的
 # 机器上比另外两行慢,首次还要 SwiftPM 解析一次依赖。
+# 三段都经 e2e/gotest 转发 go test -json：失败时在日志末尾补上包名、测试名与进程退出
+# 的原因，退出码仍是 go test 的；信号发给整个进程组时它也不跟着死。gotest 用普通
+# go build 建在一次性临时目录里（不能用 go run：它会把 go test 的退出码换掉），跑完
+# （含失败）删掉；任何一段失败都让 make 停下。临时目录与 trap 的写法跟 dev/build 一致（git bash 里有 mktemp）。
 test-backend:
-	go test $(BACKEND_PKGS)
-	go test -C pkg/wire ./...
-	go test -C pkg/syncwire ./...
+	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT INT TERM HUP && \
+	  go build -o "$$tmp/gotest$(EXE)" ./e2e/gotest && \
+	  "$$tmp/gotest$(EXE)" $(BACKEND_PKGS) && \
+	  "$$tmp/gotest$(EXE)" -C pkg/wire ./... && \
+	  "$$tmp/gotest$(EXE)" -C pkg/syncwire ./...
 
 # 只跑 wire 协议的 Swift 侧:金向量对拍 + 产物守卫。
 # 中继上载的是二进制 protobuf,原生端直接消费 protobuf 结构,这一条因此是 iOS 端
@@ -208,12 +215,6 @@ test-wire-swift:
 # build 上 —— 于是 make test / make lint 全绿、打包那一刻才红，类型闸形同虚设。
 test-frontend: generate
 	cd $(FRONTEND_DIR) && pnpm typecheck && pnpm test
-
-# Build only the dedicated E2E composition root. Production build/package targets
-# remain rooted at main.go and never import e2e/composition or fake runtimes.
-e2e-app:
-	mkdir -p "$(AGENTRED_BUILD_DIR)"
-	go build -o "$(E2E_APP_BINARY)" ./e2e/app
 
 # Unified hermetic desktop E2E: one runner/config, three serial smoke specs.
 e2e:
@@ -236,9 +237,11 @@ verify-status:
 verify-down:
 	cd e2e && node verify.mjs down $(VERIFY_FLAGS)
 
-# 测试覆盖率
+# 测试覆盖率（同样经 e2e/gotest，失败时先给摘要再停下，不会去生成报告）
 test-cover:
-	go test -coverprofile=coverage.out $(BACKEND_PKGS)
+	@tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT INT TERM HUP && \
+	  go build -o "$$tmp/gotest$(EXE)" ./e2e/gotest && \
+	  "$$tmp/gotest$(EXE)" -coverprofile=coverage.out $(BACKEND_PKGS)
 	go tool cover -html=coverage.out -o coverage.html
 	@echo "覆盖率报告已生成: coverage.html"
 

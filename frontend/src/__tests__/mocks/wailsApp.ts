@@ -62,7 +62,7 @@ export const Info = vi.fn(() =>
   }),
 );
 
-// LLM provider bindings — used by llm-providers.tsx and agent-backends.tsx.
+// LLM provider bindings — used by llm-providers.tsx and engine-profiles.tsx.
 // Tests override these via window.go.app.App.* or vi.mock at test level.
 export const ListLLMProviders = windowBackedMock("ListLLMProviders", () =>
   Promise.resolve({ items: [] }),
@@ -89,62 +89,169 @@ export const LookupLLMModel = windowBackedMock("LookupLLMModel", () =>
   Promise.resolve({ known: false, vendor: "", contextWindow: 0, maxOutput: 0 }),
 );
 
-// Agent backend bindings
-export const ListAgentBackends = windowBackedMock("ListAgentBackends", () =>
+// Org page engine settings (成员「执行」栏 / 部门「成员默认引擎」) and the dispatch reads.
+const emptyMemberEngine = () =>
+  Promise.resolve({
+    agentId: 0,
+    engineProfileId: 0,
+    constraint: { mode: "any", labels: [], devices: [] },
+    skillGrants: [],
+    invalidSkillGrants: [],
+  });
+export const GetMemberEngine = windowBackedMock(
+  "GetMemberEngine",
+  emptyMemberEngine,
+);
+export const SetMemberEngine = windowBackedMock(
+  "SetMemberEngine",
+  emptyMemberEngine,
+);
+export const SetMemberExecConstraint = windowBackedMock(
+  "SetMemberExecConstraint",
+  emptyMemberEngine,
+);
+export const SetMemberSkillGrants = windowBackedMock(
+  "SetMemberSkillGrants",
+  emptyMemberEngine,
+);
+export const GetDepartmentEngine = windowBackedMock("GetDepartmentEngine", () =>
+  Promise.resolve({ departmentId: 0, engineProfileId: 0 }),
+);
+export const SetDepartmentEngine = windowBackedMock("SetDepartmentEngine", () =>
+  Promise.resolve({ departmentId: 0, engineProfileId: 0 }),
+);
+export const ListMemberAvailability = windowBackedMock(
+  "ListMemberAvailability",
+  () => Promise.resolve({ found: false, devices: [] }),
+);
+// 新会话「在哪台设备上跑」：派发方案与项目默认设备。
+export const ListNewSessionCandidates = windowBackedMock(
+  "ListNewSessionCandidates",
+  // 缺省：本机能跑（引擎配置留空，宿主回落到成员行上的后端类型）。
+  () =>
+    Promise.resolve({
+      found: true,
+      chosen: "sha256:local",
+      chosenBy: "account_order",
+      manualUnavailable: false,
+      engine: { id: 0, name: "", runtime: "" },
+      devices: [
+        {
+          fingerprint: "sha256:local",
+          name: "",
+          kind: "desktop",
+          isSelf: true,
+          eligible: true,
+          chosen: true,
+          projectPath: "",
+        },
+      ],
+    }),
+);
+export const GetProjectDefaultDevice = windowBackedMock(
+  "GetProjectDefaultDevice",
+  () => Promise.resolve(""),
+);
+export const SetProjectDefaultDevice = windowBackedMock(
+  "SetProjectDefaultDevice",
+  () => Promise.resolve(),
+);
+export const GetMemberSkillCatalog = windowBackedMock(
+  "GetMemberSkillCatalog",
+  () =>
+    Promise.resolve({
+      runtime: "",
+      supported: false,
+      packs: [],
+      invalidGrants: [],
+      missingPacks: [],
+    }),
+);
+export const ListDevicePrefs = windowBackedMock("ListDevicePrefs", () =>
+  Promise.resolve({ items: [], localFirst: true }),
+);
+// Engine profile bindings (settings › 引擎配置) and the per-device / reach reads.
+export const ListEngineProfiles = windowBackedMock("ListEngineProfiles", () =>
   Promise.resolve({ items: [] }),
 );
-export const ListAgentBackendCLIOverlays = windowBackedMock(
-  "ListAgentBackendCLIOverlays",
-  () => Promise.resolve({ items: [] }),
+export const GetEngineProfile = windowBackedMock("GetEngineProfile", () =>
+  Promise.resolve({ item: undefined }),
 );
-export const GetAgentBackendCLIOverlay = windowBackedMock(
-  "GetAgentBackendCLIOverlay",
-  () => Promise.resolve({ cliPath: "", status: "unchecked" }),
-);
-export const SetAgentBackendCLIOverlay = windowBackedMock(
-  "SetAgentBackendCLIOverlay",
-  () => Promise.resolve({ cliPath: "", status: "unchecked" }),
-);
-export const ListAgentExecTargetAvailability = windowBackedMock(
-  "ListAgentExecTargetAvailability",
-  () => Promise.resolve([]),
-);
-export const CreateAgentBackend = windowBackedMock("CreateAgentBackend", () =>
+export const CreateEngineProfile = windowBackedMock("CreateEngineProfile", () =>
   Promise.resolve({ item: { id: 1 } }),
 );
-export const UpdateAgentBackend = windowBackedMock("UpdateAgentBackend", () =>
+export const UpdateEngineProfile = windowBackedMock("UpdateEngineProfile", () =>
   Promise.resolve({ item: { id: 1 } }),
 );
-export const DeleteAgentBackend = windowBackedMock("DeleteAgentBackend", () =>
-  Promise.resolve({}),
+export const DeleteEngineProfile = windowBackedMock("DeleteEngineProfile", () =>
+  Promise.resolve({ references: { agents: [], departments: [] } }),
 );
-export const TestAgentBackend = windowBackedMock("TestAgentBackend", () =>
+export const ListEngineProfileReferences = windowBackedMock(
+  "ListEngineProfileReferences",
+  () => Promise.resolve({ agents: [], departments: [] }),
+);
+export const SetAccountDefaultEngineProfile = windowBackedMock(
+  "SetAccountDefaultEngineProfile",
+  () => Promise.resolve({ item: { id: 1 } }),
+);
+export const CreateOpenClawEngineProfile = windowBackedMock(
+  "CreateOpenClawEngineProfile",
+  () => Promise.resolve({ item: { id: 1 } }),
+);
+export const UpdateOpenClawEngineProfile = windowBackedMock(
+  "UpdateOpenClawEngineProfile",
+  () => Promise.resolve({ item: { id: 1 } }),
+);
+export const TestOpenClawEngineProfile = windowBackedMock(
+  "TestOpenClawEngineProfile",
+  () => Promise.resolve({ ok: true, message: "" }),
+);
+export const ListEngineProfileCLIModels = windowBackedMock(
+  "ListEngineProfileCLIModels",
+  () =>
+    Promise.resolve({
+      models: [],
+      effectiveValue: "",
+      effectiveModelId: "",
+      error: "",
+    }),
+);
+export const ListEngineProfileAvailability = windowBackedMock(
+  "ListEngineProfileAvailability",
+  () => Promise.resolve({ found: false, devices: [] }),
+);
+export const GetLLMProviderReach = windowBackedMock("GetLLMProviderReach", () =>
+  Promise.resolve({ mode: "any", devices: [] }),
+);
+export const SetLLMProviderReach = windowBackedMock("SetLLMProviderReach", () =>
+  Promise.resolve({ mode: "any", devices: [] }),
+);
+export const ListDeviceFacts = windowBackedMock("ListDeviceFacts", () =>
+  Promise.resolve([]),
+);
+export const TestEngineProfile = windowBackedMock("TestEngineProfile", () =>
   Promise.resolve({ ok: true, latencyMs: 0, message: "" }),
 );
-export const CancelTestAgentBackend = windowBackedMock(
-  "CancelTestAgentBackend",
+export const CancelTestEngineProfile = windowBackedMock(
+  "CancelTestEngineProfile",
   () => Promise.resolve({ canceled: true }),
 );
-export const ResolveAgentBackendCLIPath = windowBackedMock(
-  "ResolveAgentBackendCLIPath",
+export const ResolveEngineProfileCLIPath = windowBackedMock(
+  "ResolveEngineProfileCLIPath",
   () => Promise.resolve({ path: "", found: false }),
-);
-export const ScanAndCreateAgentBackends = windowBackedMock(
-  "ScanAndCreateAgentBackends",
-  () => Promise.resolve({ results: [] }),
 );
 export const ListHermesAuthProviders = windowBackedMock(
   "ListHermesAuthProviders",
   () => Promise.resolve({ providers: [] }),
 );
-export const LoginHermesBackend = windowBackedMock("LoginHermesBackend", () =>
+export const LoginHermes = windowBackedMock("LoginHermes", () =>
   Promise.resolve({ provider: "", userId: "" }),
 );
-export const LogoutHermesBackend = windowBackedMock("LogoutHermesBackend", () =>
+export const LogoutHermes = windowBackedMock("LogoutHermes", () =>
   Promise.resolve({}),
 );
-export const GetBackendCredentialStatus = windowBackedMock(
-  "GetBackendCredentialStatus",
+export const GetEngineProfileCredentialStatus = windowBackedMock(
+  "GetEngineProfileCredentialStatus",
   () =>
     Promise.resolve({
       openClawTokenSaved: false,
@@ -311,9 +418,9 @@ export const MemoryGet = windowBackedMock("MemoryGet", () =>
 export const MemoryUndoWrite = windowBackedMock("MemoryUndoWrite", () =>
   missingWailsBinding("MemoryUndoWrite"),
 );
-export const MemoryRestrictedTargets = windowBackedMock(
-  "MemoryRestrictedTargets",
-  () => Promise.resolve([]),
+export const MemoryEngineRestriction = windowBackedMock(
+  "MemoryEngineRestriction",
+  () => Promise.resolve(null),
 );
 export const SetAgentMemoryEnabled = windowBackedMock(
   "SetAgentMemoryEnabled",
@@ -352,6 +459,10 @@ export const ProjectMove = windowBackedMock("ProjectMove", () =>
 export const ProjectSetLocalPath = windowBackedMock("ProjectSetLocalPath", () =>
   Promise.resolve({ id: 1 }),
 );
+export const ProjectClearLocalPath = windowBackedMock(
+  "ProjectClearLocalPath",
+  () => Promise.resolve({ id: 1 }),
+);
 export const ProjectMerge = windowBackedMock("ProjectMerge", () =>
   Promise.resolve({ id: 1 }),
 );
@@ -371,7 +482,7 @@ const emptyIssue = {
   stage: "todo",
   labels: [],
   assigneeAgentID: 0,
-  agentBackendID: 0,
+  engineProfileId: 0,
   llmProviderKey: "",
   llmModelKey: "",
 };
@@ -410,7 +521,11 @@ export const IssueDeleteLabel = windowBackedMock("IssueDeleteLabel", () =>
 
 // 看板并入同步组的那条一次性说明：默认「不欠着」，要它出现的用例自己改返回。
 export const SyncStatus = windowBackedMock("SyncStatus", () =>
-  Promise.resolve({ enabled: false, boardJoinNoticePending: false }),
+  Promise.resolve({
+    enabled: false,
+    boardJoinNoticePending: false,
+    versionMismatch: null,
+  }),
 );
 export const SyncAcknowledgeBoardJoinNotice = windowBackedMock(
   "SyncAcknowledgeBoardJoinNotice",

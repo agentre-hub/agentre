@@ -3,6 +3,7 @@ package sync_svc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/cago-frame/cago/pkg/consts"
 
@@ -11,17 +12,33 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
+
+// errProviderPayload 代替供应商载荷的解码错误：encoding/json 的错误文本会带出载荷里的值。
+var errProviderPayload = errors.New("sync: provider payload cannot be decoded")
 
 type llmProviderAdapter struct{ baseAdapter }
 
 func (llmProviderAdapter) kind() string { return syncwire.KindLLMProvider }
+
+func (llmProviderAdapter) keyStoreReady(ctx context.Context, syncID string) error {
+	return llm_provider_repo.LLMProvider().CheckKeyStore(ctx, syncID)
+}
 
 func (llmProviderAdapter) load(ctx context.Context, syncID string) (*outbound, error) {
 	row := &llm_provider_entity.LLMProvider{}
 	found, err := syncstate_repo.SyncState().FindRow(ctx, syncwire.KindLLMProvider, syncID, row)
 	if err != nil || !found {
 		return nil, err
+	}
+	// FindRow 读的是裸列；桌面端 key 在钥匙串里，经仓储取回（它负责回填）。
+	withKey, err := llm_provider_repo.LLMProvider().FindByKey(ctx, row.ProviderKey)
+	if err != nil {
+		return nil, err
+	}
+	if withKey != nil {
+		row.APIKey = withKey.APIKey
 	}
 	models, err := llm_provider_repo.LLMProvider().ListModels(ctx, row.ID)
 	if err != nil {
@@ -37,9 +54,15 @@ func (llmProviderAdapter) load(ctx context.Context, syncID string) (*outbound, e
 			Enabled: model.IsEnabled(), ContextWindow: model.ContextWindow, MaxOutput: model.MaxOutput,
 		})
 	}
+	reachMode, reachDevices := row.Reach()
+	reach := syncwire.LLMProviderReach{Mode: reachMode}
+	for _, d := range reachDevices {
+		reach.Devices = append(reach.Devices, string(d))
+	}
 	payload, err := json.Marshal(syncwire.LLMProviderPayload{
 		Name: row.Name, Type: row.Type, BaseURL: row.BaseURL, APIKey: row.APIKey,
 		DefaultModelKey: row.DefaultModelKey, Enabled: row.IsEnabled(), Models: payloadModels,
+		Reach: reach,
 	})
 	if err != nil {
 		return nil, err
@@ -52,6 +75,16 @@ func (llmProviderAdapter) refs(*inbound) []ref { return nil }
 func (llmProviderAdapter) apply(ctx context.Context, in *inbound, _ map[string]int64) error {
 	var payload syncwire.LLMProviderPayload
 	if err := json.Unmarshal(in.Payload, &payload); err != nil {
+		return errProviderPayload
+	}
+	// 「谁能连到」先在内存里校验归一，过不了的载荷不落库；校验过的值随整行、模型
+	// 在 UpsertFromSync 的同一个事务里落地。
+	devices := make([]devicefp.Carrier, 0, len(payload.Reach.Devices))
+	for _, d := range payload.Reach.Devices {
+		devices = append(devices, devicefp.Carrier(d))
+	}
+	reach := &llm_provider_entity.LLMProvider{}
+	if err := reach.SetReach(ctx, payload.Reach.Mode, devices); err != nil {
 		return err
 	}
 	row := &llm_provider_entity.LLMProvider{
@@ -76,7 +109,7 @@ func (llmProviderAdapter) apply(ctx context.Context, in *inbound, _ map[string]i
 		}
 		models = append(models, entry)
 	}
-	return llm_provider_repo.LLMProvider().UpsertFromSync(ctx, row, models)
+	return llm_provider_repo.LLMProvider().UpsertFromSync(ctx, row, models, reach.ReachMode, reach.ReachDevicesJSON)
 }
 
 func (llmProviderAdapter) remove(ctx context.Context, in *inbound) error {

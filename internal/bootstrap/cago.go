@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	"github.com/agentre-hub/agentre/internal/buildinfo"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/app_setting_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/claudecode"
 	openclawrt "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/openclaw"
@@ -26,11 +26,12 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/paths"
 	"github.com/agentre-hub/agentre/internal/pkg/procscan"
 	"github.com/agentre-hub/agentre/internal/pkg/sysnotify"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/app_setting_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
+	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/hook_repo"
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
@@ -42,12 +43,14 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/syncqueue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/repository/workspace_fs_repo"
-	"github.com/agentre-hub/agentre/internal/service/agent_backend_svc"
 	"github.com/agentre-hub/agentre/internal/service/app_settings_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/ctl_svc"
 	"github.com/agentre-hub/agentre/internal/service/ctlskill_svc"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
+	"github.com/agentre-hub/agentre/internal/service/department_svc"
+	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
+	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	"github.com/agentre-hub/agentre/internal/service/hooktool_svc"
 	"github.com/agentre-hub/agentre/internal/service/issue_svc"
 	"github.com/agentre-hub/agentre/internal/service/notification_svc"
@@ -57,6 +60,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/subagent_svc"
 	"github.com/agentre-hub/agentre/internal/service/workspace_fs_svc"
 	"github.com/agentre-hub/agentre/migrations"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 
 	"github.com/cago-frame/cago"
@@ -130,11 +134,12 @@ func Init(ctx context.Context) (*Runtime, error) {
 
 	// 注入 repository 默认实现，service 层调 llm_provider_repo.LLMProvider() 直接拿到 GORM 版。
 	llm_provider_repo.RegisterLLMProvider(llm_provider_repo.NewLLMProvider())
-	agent_backend_repo.RegisterAgentBackend(agent_backend_repo.NewAgentBackend())
+	engine_profile_repo.RegisterEngineProfile(engine_profile_repo.NewEngineProfile())
 	app_setting_repo.RegisterAppSetting(app_setting_repo.NewAppSetting())
+	device_pref_repo.RegisterDevicePref(device_pref_repo.NewDevicePref())
+	device_pref_repo.RegisterCLIPath(device_pref_repo.NewCLIPath())
 	department_repo.RegisterDepartment(department_repo.NewDepartment())
 	agent_repo.RegisterAgent(agent_repo.NewAgent())
-	agent_repo.RegisterAgentExecTarget(agent_repo.NewAgentExecTarget())
 	hook_repo.RegisterHook(hook_repo.NewHook())
 	hook_repo.RegisterHookEvent(hook_repo.NewHookEvent())
 	chat_repo.RegisterSession(chat_repo.NewSession())
@@ -159,15 +164,22 @@ func Init(ctx context.Context) (*Runtime, error) {
 	session_issue_link_repo.RegisterSessionIssueLink(session_issue_link_repo.NewSessionIssueLink())
 	// 上次运行留下的未收尾派发:跟踪它们的 goroutine 随上个进程没了,收成「已停止」。
 	chat_svc.Dispatch().ReconcileAfterRestart(ctx)
-	// 把 project_svc 的 cwd 解析注入 exec_target_svc —— 那个包不直接 import project_svc，
-	// 避免 project_svc → chat_repo 与 exec_target_svc → project_svc 形成环。
-	exec_target_svc.RegisterCwdResolver(project_svc.Default().ResolveSessionCwd)
-	exec_target_svc.RegisterExecTarget(exec_target_svc.NewExecTarget(nil))
-	// 把执行目标域的会话解析注入 workspace_fs_svc（它自己声明的窄接口），让它不必
-	// 跨域读 chat / agent / agent_backend 三张表。
+	// 派发服务：共享派发函数 + 本机的设备、设备情况、设备偏好；会话在哪台设备、哪个目录也由它
+	// 回答，本机会话 cwd 规则来自 project_svc。
+	dispatch_svc.RegisterDispatch(dispatch_svc.New(dispatch_svc.DefaultDeps(project_svc.Default().ResolveSessionCwd)))
+	// 引擎配置「测试连接」在哪台设备上跑:本机优先,本机不能运行时用派发规则选出的第一台。
+	engine_profile_svc.RegisterTestDevicePicker(func(ctx context.Context, p *engine_profile_entity.EngineProfile) (devicefp.Carrier, error) {
+		return dispatch_svc.Dispatch().TestDevice(ctx, p)
+	})
+	// 会话还没钉住时的只读口（会话头、工具审批投递等）取成员此刻生效的引擎配置。
+	sessionengine.RegisterEffective(memberEffectiveEngine)
+	// 一批成员各自生效的配置（侧栏成员列表、活跃统计）一次解析，与组织页同一条继承链。
+	sessionengine.RegisterEffectiveBatch(department_svc.Department().EffectiveEngines)
+	// 把会话的执行设备 / cwd 解析注入 workspace_fs_svc（它自己声明的窄接口），让它不必
+	// 跨域读会话、成员与设备。
 	workspace_fs_svc.RegisterSessionWorkspaceResolver(
 		func(ctx context.Context, sessionID int64) (int64, string, error) {
-			return exec_target_svc.ExecTarget().ResolveSessionWorkspace(ctx, sessionID)
+			return dispatch_svc.Dispatch().ResolveSessionWorkspace(ctx, sessionID)
 		})
 	// 第二个窄接口：工作根认领要知道「本会话 AI 写过哪些路径」，那是 chat 消息
 	// 里的事实。这里注入的是包级函数（不经 chat_svc.Chat()），因为它只读消息、
@@ -194,7 +206,7 @@ func Init(ctx context.Context) (*Runtime, error) {
 	if err := InitRemoteDevice(ctx); err != nil {
 		return nil, fmt.Errorf("init remote device: %w", err)
 	}
-	openclawrt.RegisterConfigResolver(openclawrt.ConfigResolverFunc(agent_backend_svc.ResolveOpenClawRuntimeConfig))
+	openclawrt.RegisterConfigResolver(openclawrt.ConfigResolverFunc(openClawRuntimeConfig))
 
 	// 装配本地 HTTP 代理。启动失败软降级——只记日志、不阻断 App。
 	host, port := loadProxyAddr(ctx)
@@ -205,12 +217,11 @@ func Init(ctx context.Context) (*Runtime, error) {
 	if st := gw.Status(); st.State != "running" {
 		logger.Default().Warn("httpgateway degraded", zap.String("reason", st.Reason))
 	}
-	agent_backend_svc.RegisterGateway(gw)
+	engine_profile_svc.RegisterGateway(gw)
 	app_settings_svc.RegisterGateway(gw)
 	chat_svc.RegisterGateway(gw)
 	// 会话进程与端口:本机会话的进程扫描/结束(后台任务弹层「进程与端口」一节)。
 	chat_svc.RegisterSessionProcessScanner(procscan.New())
-	exec_target_svc.RegisterGateway(gw)
 
 	// 挂组织架构工具 MCP handler(/mcp/org/),并注册 TurnMCPProvider:
 	// agent 开了 org 工具的会话 turn 注入该 MCP server(审批在服务端,见 orgtool_svc)。
@@ -248,18 +259,10 @@ func Init(ctx context.Context) (*Runtime, error) {
 	// 工具可挂几分钟,由 MCP handler 自身上限收口(见 approvalTimeout)。
 	remote.RegisterMCPProxyDispatcher(remote.NewLocalGatewayDispatcher(gw.URL, &http.Client{}))
 
-	// 技能包(skill pack)注入:skill_svc 组合 agent 授权 + 发现,chat_svc 按 CapSkills
+	// 技能包(skill pack)注入:skill_svc 组合成员授权 + 发现,chat_svc 按 CapSkills
 	// 在 runTurn 注入 RunRequest.EnabledPlugins(runtime 各自渲染到 CLI 配置)。
-	skill_svc.Register(agent_repo.Agent(), agent_backend_repo.AgentBackend(), agent_repo.AgentExecTarget(), agent_backend_svc.NewRemoteSkillDiscoverer())
-	chat_svc.RegisterEnabledPluginsProvider(func(ctx context.Context, a *agent_entity.Agent, agentBackendID int64) map[string]bool {
-		// agentBackendID = 这一轮实际落到的那一档(R15b/R15e);0 = 老会话未钉档,
-		// skill_svc 自行回落到主档。
-		m, err := skill_svc.Default().EnabledPluginsMapForTarget(ctx, a.ID, agentBackendID)
-		if err != nil {
-			return nil // 发现/查询失败 → 软降级(本轮不约束技能集),不阻断对话
-		}
-		return m
-	})
+	skill_svc.Register(agent_repo.Agent(), skillEngine{}, skillPlacement{}, skillCLIPaths{}, engine_profile_svc.NewRemoteSkillDiscoverer())
+	chat_svc.RegisterEnabledPluginsProvider(turnEnabledPlugins)
 
 	// 注入平台原生通知实现，供前端 App.ShowNotification 调用。
 	notification_svc.RegisterNotifier(sysnotify.New())

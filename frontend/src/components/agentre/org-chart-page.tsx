@@ -7,7 +7,7 @@ import { FolderPlus, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router-dom";
 
-import { Button } from "@agentre-hub/agentre-ui";
+import { Button, buildDepartmentTree } from "@agentre-hub/agentre-ui";
 import { useChatAgents } from "@/hooks/use-chat-agents";
 import { readOrgLinkState } from "@/lib/agent-setup-link";
 import { useNewAgentIntentStore } from "@/stores/new-agent-intent-store";
@@ -17,7 +17,6 @@ import { type OrgAgent, type OrgDepartment } from "./org/types";
 import { OrgIndex } from "./org/org-index";
 import { useOrgData } from "./org/use-org-data";
 import { useOrgIndexView } from "./org/use-org-index-view";
-import { blockReasonToCta } from "./not-chattable/mapping";
 import { toastFailure } from "./failure-toast";
 
 import { renderDetail } from "./org-chart/detail";
@@ -31,7 +30,7 @@ export function OrgChartPage() {
     error,
     departments,
     agents,
-    backends,
+    engineProfiles,
     availableTools,
     moveAgent,
     moveDepartment,
@@ -42,6 +41,10 @@ export function OrgChartPage() {
     deleteAgent,
     uploadAgentAvatar,
     deleteAgentAvatar,
+    setMemberEngine,
+    setMemberExecConstraint,
+    setMemberSkillGrants,
+    setDepartmentEngine,
     createDepartment,
     createAgent,
     retryLoad,
@@ -61,7 +64,7 @@ export function OrgChartPage() {
   }, [location.state, setSelected, setNeedsSetup]);
 
   // 「待配置」= 现在不能对话的 Agent；与对话侧同一份 ListChatAgents，不另开 RPC。
-  // 原因用「暂不能对话」弹窗那一档 blockReason 的短文案：缺哪一环就说哪一环。
+  // 原因只有一种（没有生效的引擎配置），用「暂不能对话」弹窗的短文案。
   const { agents: chatAgents } = useChatAgents();
   const needsSetupReasons = React.useMemo(
     () =>
@@ -70,7 +73,7 @@ export function OrgChartPage() {
           .filter((a) => !a.chattable)
           .map((a) => [
             a.id,
-            t(`${blockReasonToCta(a.blockReason).copyKey}.short`),
+            t("chatPage.notChattable.reasons.noBackend.short"),
           ]),
       ),
     [chatAgents, t],
@@ -116,7 +119,9 @@ export function OrgChartPage() {
   );
 
   const summaryText = React.useMemo(() => {
-    const top = departments.filter((d) => d.parentId === 0).length;
+    // 父链成环时没有 parentId == 0 的部门，顶层数也得按修好的树算，否则整页写着
+    // 「0 部门 · 6 子部门」。
+    const top = buildDepartmentTree(departments).roots.length;
     return t("org.chart.summary", {
       agents: agents.length,
       departments: top,
@@ -157,7 +162,7 @@ export function OrgChartPage() {
     departmentById,
     departments,
     agents,
-    backends,
+    engineProfiles,
     availableTools,
     onSelect: view.setSelected,
     onClose: () => view.setSelected(null),
@@ -169,6 +174,12 @@ export function OrgChartPage() {
     deleteAgent,
     uploadAgentAvatar,
     deleteAgentAvatar,
+    engineWrites: {
+      setMemberEngine,
+      setMemberExecConstraint,
+      setMemberSkillGrants,
+    },
+    setDepartmentEngine,
     t,
     onAddAgent: (deptId) => {
       setNewAgentFromIntent(false);
@@ -240,7 +251,7 @@ export function OrgChartPage() {
           <OrgIndex
             departments={departments}
             agents={agents}
-            backends={backends}
+            engineProfiles={engineProfiles}
             selected={view.selected}
             onSelect={view.setSelected}
             needsSetupReasons={needsSetupReasons}
@@ -316,7 +327,6 @@ export function OrgChartPage() {
         open={newAgentOpen}
         departments={departments}
         agents={agents}
-        backends={backends}
         defaultDepartmentId={newAgentParentDeptId}
         onSubmit={async (req) => {
           const res = await createAgent(

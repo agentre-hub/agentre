@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -898,47 +897,6 @@ func TestSession_InitFrameCarriesCwd(t *testing.T) {
 	evs, _ = s.parseLine([]byte(`{"type":"system","subtype":"init","session_id":"sx","model":"m2"}`))
 	require.Len(t, evs, 1)
 	assert.Empty(t, evs[0].Cwd, "老 CLI 不报 cwd → 空")
-}
-
-// TestSession_ReplayRealRawLog 端到端回放:如果 AGENTRE_REPLAY_CC_RAW 指向一份
-// 真实 /tmp/cc-raw.log,把每一行喂给 parseLine,断言最终 EventDone.Usage 非零。
-// 默认 env 未设跳过(CI / 其它开发机上没这个文件)。给 GLM repro 用,排查时打开。
-func TestSession_ReplayRealRawLog(t *testing.T) {
-	path := os.Getenv("AGENTRE_REPLAY_CC_RAW")
-	if path == "" {
-		t.Skip("set AGENTRE_REPLAY_CC_RAW to replay an actual raw log")
-	}
-	f, err := os.Open(path) //nolint:gosec // 测试 helper,path 来自 env。
-	require.NoError(t, err)
-	defer func() { _ = f.Close() }()
-
-	s := &Session{}
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 0, 64<<10), 16<<20)
-	var doneEv *Event
-	var usageEmits int
-	for sc.Scan() {
-		line := sc.Bytes()
-		if len(line) == 0 {
-			continue
-		}
-		evs, isResult := s.parseLine(line)
-		for _, ev := range evs {
-			if ev.Kind == EventUsage {
-				usageEmits++
-			}
-		}
-		if isResult {
-			require.Len(t, evs, 1)
-			cp := evs[0]
-			doneEv = &cp
-		}
-	}
-	require.NoError(t, sc.Err())
-	require.NotNil(t, doneEv, "raw log 必须包含至少一个 result 帧")
-	assert.NotEqual(t, 0, doneEv.Usage.PromptTokens, "回放真 log:PromptTokens 不该是 0")
-	t.Logf("replay done: model=%q usage=%+v EventUsage_emits=%d",
-		doneEv.Model, doneEv.Usage, usageEmits)
 }
 
 // TestSession_StreamEventSubagentMessageDeltaSkipped 锁住:subagent 内部 API call

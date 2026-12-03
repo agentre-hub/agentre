@@ -13,10 +13,8 @@ import type { TranscriptMessage } from "../transcript/dto";
 /**
  * 一档答不出的判别值（ok 就是「有候选、没 issue」）。
  *
- * 只有 `unavailable`「这台机器此刻答不出」这一档。曾经还有一个 `unsupported`
- * 「这个 agentred 版本不认识这个方法」，两个宿主都不再产出它：agentre ↔ agentred
- * 的握手要求协议版本逐字相等，认不出方法族的构建根本走不到扫描那一步，而 server
- * 一侧那本来就是协议违约、走错误而不是出一档。
+ * 只有 `unavailable`「这台机器此刻答不出」这一档：协议版本不同的构建根本走不到
+ * 扫描那一步，所以没有单独一档说「不认识这个方法」。
  */
 export type ImportScanStatus = "unavailable";
 
@@ -100,6 +98,9 @@ export interface ImportDeviceView {
   online: boolean;
   /** 本机那一台。名单里恒有且恒在最前。 */
   local: boolean;
+  /** 同名设备靠这两格分得开；宿主给不出时保持原来的名字。 */
+  kind?: "agentred" | "desktop";
+  fingerprint?: string;
 }
 
 /** 续跑要绑的 agent —— 它带出 backend / provider / model（决策 15）。 */

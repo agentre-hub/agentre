@@ -16,8 +16,8 @@ import (
 	"go.uber.org/mock/gomock"
 	"go.uber.org/zap/zapcore"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
@@ -143,9 +143,14 @@ func newTurnEndRig(t *testing.T) *turnEndRig {
 	assistant := &chat_entity.Message{ID: 9001, SessionID: 100, Role: "assistant", BlocksJSON: "[]"}
 	sess := &chat_entity.Session{ID: 100, AgentStatus: "running"}
 	tr := &turnRun{
-		svc:          svc,
-		sess:         sess,
-		be:           &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"},
+		svc:  svc,
+		sess: sess,
+		be: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		},
 		assistantMsg: assistant,
 		acc:          turn.New(),
 		segmentStart: time.Now(),
@@ -343,10 +348,10 @@ func TestFailAndAbortBeforeStream_WriteMetadataOnly(t *testing.T) {
 		run  func(s *chatSvc, ctx context.Context, sess *chat_entity.Session, msg *chat_entity.Message)
 	}{
 		{"failTurn", func(s *chatSvc, ctx context.Context, sess *chat_entity.Session, msg *chat_entity.Message) {
-			s.failTurn(ctx, sess, msg, "chat:100:9001", errors.New("boom"))
+			s.failTurn(ctx, sess, nil, msg, "chat:100:9001", errors.New("boom"))
 		}},
 		{"abortTurnBeforeStream", func(s *chatSvc, ctx context.Context, sess *chat_entity.Session, msg *chat_entity.Message) {
-			s.abortTurnBeforeStream(ctx, sess, msg, "chat:100:9001")
+			s.abortTurnBeforeStream(ctx, sess, nil, msg, "chat:100:9001")
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -375,11 +380,11 @@ func TestFailAndAbortBeforeStream_GivenPersistFails_ThenLogsErrorWithSessionAndA
 	}{
 		{"failTurn", "chat_svc.failTurn: persist error text failed",
 			func(s *chatSvc, ctx context.Context, sess *chat_entity.Session, msg *chat_entity.Message) {
-				s.failTurn(ctx, sess, msg, "chat:100:9001", errors.New("boom"))
+				s.failTurn(ctx, sess, nil, msg, "chat:100:9001", errors.New("boom"))
 			}},
 		{"abortTurnBeforeStream", "chat_svc.abortTurnBeforeStream: persist message failed",
 			func(s *chatSvc, ctx context.Context, sess *chat_entity.Session, msg *chat_entity.Message) {
-				s.abortTurnBeforeStream(ctx, sess, msg, "chat:100:9001")
+				s.abortTurnBeforeStream(ctx, sess, nil, msg, "chat:100:9001")
 			}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

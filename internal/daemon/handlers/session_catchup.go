@@ -20,7 +20,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/auth"
 	"github.com/agentre-hub/agentre/internal/daemon/connection"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -38,7 +38,7 @@ type SessionCatchupDeps struct {
 	DurableFrames DurableFrameReaderPort
 	// RuntimeFor 解 backend 类型 → 本进程里那个 runtime 单例,用来问它此刻有哪些
 	// 阻塞中的 waiter。留空取 agentruntime.RuntimeFor。
-	RuntimeFor func(agent_backend_entity.BackendType) agentruntime.Runtime
+	RuntimeFor func(engine_profile_entity.BackendType) agentruntime.Runtime
 	// LoggedInAccountID returns the daemon account allowed to name another peer.
 	LoggedInAccountID func() string
 	// PendingApprovals lists the open ctl / org approval cards of one conversation
@@ -70,7 +70,7 @@ func NewSessionCatchupHandlers(deps SessionCatchupDeps) *SessionCatchupHandlers 
 // 每条会话的「最新 seq」取自帧编号台账(见 DurableFrameReaderPort.LatestSeqs),且只对
 // **这一页**求(要求 8)。会话一帧持久帧都还没有时报 0。「是否正在等待输入」现算,见
 // waitingForInput。标题 / Agent 同步标识 /
-// provider_session_id(R7 + 决策 8)原样回传;老会话缺这些字段时保持空串、如实留空。
+// provider_session_id(R7 + 决策 8)原样回传;行上这几格为空时如实留空。
 func (h *SessionCatchupHandlers) List(ctx context.Context, request *agentrewire.SessionListRequest) (*agentrewire.SessionListResponse, error) {
 	peer := peerFingerprint(ctx)
 	accountWide := hasLoggedInAccount(ctx, h.deps.LoggedInAccountID)
@@ -127,13 +127,8 @@ func (h *SessionCatchupHandlers) List(ctx context.Context, request *agentrewire.
 	if err != nil {
 		return nil, fmt.Errorf("read latest seq: %w", err)
 	}
-	// 这台 daemon 认识 R7 / 决策 8 的那几列(它就是落库方),如实声明 —— 未升级的
-	// agentred 不认识这个字段,客户端解出来是 false,据此说明该机器需要升级。
 	out := &agentrewire.SessionListResponse{
 		Sessions: make([]*agentrewire.SessionSummary, 0, len(rows)),
-		// 这台 daemon 落库并回传会话级 ModelTarget(它就是落库方),如实声明 ——
-		// 未升级的 agentred 不认识这个字段,客户端解出来是 false,据此说明这台机器
-		// 记不住模型选择,而不是把每条对话都显示成「跟随 Agent 绑定」。
 	}
 	for _, row := range rows {
 		conversationID := row.PeerSessionID
@@ -429,7 +424,7 @@ func (h *SessionCatchupHandlers) pendingWaiters(ctx context.Context, row Session
 	if row.LifecycleState == wire.SessionLifecycleInterrupted {
 		return agentruntime.WaiterSnapshot{}
 	}
-	rt := h.deps.RuntimeFor(agent_backend_entity.BackendType(row.BackendType))
+	rt := h.deps.RuntimeFor(engine_profile_entity.BackendType(row.BackendType))
 	if rt == nil {
 		return agentruntime.WaiterSnapshot{}
 	}

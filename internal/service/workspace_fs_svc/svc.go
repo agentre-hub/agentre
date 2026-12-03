@@ -11,7 +11,7 @@
 //     daemon 那头调的是同一份叶子包实现(设计决策 4),两端行为不会分叉。
 //
 // 服务层不碰 DB:会话解析走自声明的窄接口 SessionWorkspaceResolver,由
-// chat_svc 在 composition root 注入。
+// composition root 接到 dispatch_svc 的会话位置规则上。
 package workspace_fs_svc
 
 import (
@@ -41,10 +41,9 @@ import (
 // SessionWorkspaceResolver 把 sessionID 解析成 {deviceID, cwd}。deviceID 为 0
 // 表示本机会话。
 //
-// 这是本服务**自己**声明的窄接口(ISP + DIP):实现方是 chat_svc —— 它已经持有
-// resolveSessionCwd 与 backend 查询;本服务因此不必 import chat_repo /
-// agent_repo / agent_backend_repo 去跨域读别人的表,单测也只需要注入一个闭包
-// 而不必连 DB。注入模式与 chat_svc.RegisterCwdResolver 一致(设计决策 3)。
+// 这是本服务**自己**声明的窄接口(ISP + DIP):实现方是 dispatch_svc,会话在哪台设备、
+// 哪个目录的唯一属主;本服务因此不必跨域去读别人的表,单测也只需要注入一个闭包而不必
+// 连 DB(设计决策 3)。
 type SessionWorkspaceResolver func(ctx context.Context, sessionID int64) (deviceID int64, cwd string, err error)
 
 // searchTimeout 是一次递归搜索(含远端一跳)的上限。用户每次输入防抖后都会打一
@@ -54,7 +53,7 @@ const searchTimeout = 10 * time.Second
 
 var resolveWorkspaceFn SessionWorkspaceResolver
 
-// RegisterSessionWorkspaceResolver 由 bootstrap 注入 chat_svc 的实现。
+// RegisterSessionWorkspaceResolver 由 bootstrap 注入 dispatch_svc 的实现。
 func RegisterSessionWorkspaceResolver(fn SessionWorkspaceResolver) { resolveWorkspaceFn = fn }
 
 // WorkspaceFsSvc 给 Wails 绑定层调。
@@ -647,7 +646,7 @@ func mapLocalErr(ctx context.Context, err error) error {
 
 // isCode 回答一个已经被 i18n 包装过的错误是不是某个业务码。Wails 边界只过
 // Error() 字符串,服务层内部因此只能这样把码读回来 —— 与 chat_svc 的
-// exec_target_svc.CwdUnavailableReasonFor 同一手法。
+// cwdUnavailableReasonFor 同一手法。
 func isCode(err error, want int) bool {
 	var appErr *httputils.Error
 	if !errors.As(err, &appErr) {

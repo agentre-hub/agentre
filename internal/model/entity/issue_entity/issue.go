@@ -10,6 +10,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 const (
@@ -26,7 +27,7 @@ const (
 	SourceManual = "manual"
 )
 
-// IsKnownStage 空串视为 todo 合法（迁移默认 / 旧行兜底）。
+// IsKnownStage 空串视为 todo 合法（没写 stage 的调用方 / 列的默认值都是 todo）。
 func IsKnownStage(s string) bool {
 	switch s {
 	case "", StageTodo, StageDoing, StageReview, StageDone:
@@ -46,11 +47,9 @@ type Issue struct {
 	AgentStatus string  `gorm:"column:agent_status;type:text;not null;default:'idle'"`
 	Stage       string  `gorm:"column:stage;type:text;not null;default:'todo'"`
 	Position    float64 `gorm:"column:position;type:real;not null;default:0"`
-	// AssigneeAgentID / AgentBackendID / LLMProviderKey / LLMModelKey 是执行归属
-	// （Agent / 机器 / 模型）。本轮**没有任何路径读取它们**——存下来是为了让任务
-	// 带着「打算怎么跑」，真正的派发是后续的事（决策 9）。
+	// AssigneeAgentID / LLMProviderKey / LLMModelKey 与下面的 EngineProfileID /
+	// DeviceFingerprint 是执行归属（Agent / 模型 / 引擎配置 / 设备）。
 	AssigneeAgentID int64  `gorm:"column:assignee_agent_id;type:bigint;not null;default:0"`
-	AgentBackendID  int64  `gorm:"column:agent_backend_id;type:bigint;not null;default:0"`
 	LLMProviderKey  string `gorm:"column:llm_provider_key;type:text;not null;default:''"`
 	LLMModelKey     string `gorm:"column:llm_model_key;type:text;not null;default:''"`
 	SessionID       int64  `gorm:"column:session_id;type:bigint;not null;default:0"`
@@ -59,6 +58,13 @@ type Issue struct {
 	Status          int    `gorm:"column:status;type:int;not null;default:1"`
 	Createtime      int64  `gorm:"column:createtime;type:bigint;not null;default:0"`
 	Updatetime      int64  `gorm:"column:updatetime;type:bigint;not null;default:0"`
+	// EngineProfileID 任务选的引擎配置（engine_profiles.id，spec 2026-11-25「看板任务」）；
+	// 0 = 不指定，从任务开会话时按新会话的规则解析。
+	EngineProfileID int64 `gorm:"column:engine_profile_id;type:bigint;not null;default:0"`
+	// DeviceFingerprint 任务指定的设备（承载者指纹，spec 2026-11-25「看板任务」）；空 = 不指定，
+	// 从任务开会话时按派发规则自动选。指定了时作为那条会话手动指定的设备，规则同新会话：
+	// 它那时不能跑就回落到自动结果。
+	DeviceFingerprint devicefp.Carrier `gorm:"column:device_fingerprint;type:text;not null;default:''"`
 	// SyncMeta 账号级同步元数据（R1）：任务并入账号级同步组。
 	syncmeta_entity.SyncMeta `gorm:"embedded"`
 }

@@ -2,10 +2,12 @@ package chat_svc
 
 import (
 	"context"
+	"testing"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // MessageTextExport 暴露 messageText 给外部测试包验证纯文本拼接逻辑。
@@ -23,13 +25,13 @@ func ToChatMessageForTest(m *chat_entity.Message) (ChatMessage, error) {
 
 // DriveAutonomousTurnForTest 暴露 driveAutonomousTurn 给外部测试包,直接驱动一轮
 // 自主续轮(不经 watcher goroutine,便于同步断言落库 + stream)。
-func DriveAutonomousTurnForTest(ctx context.Context, svc ChatSvc, sessionID int64, be *agent_backend_entity.AgentBackend, at agentruntime.AutonomousTurn) {
+func DriveAutonomousTurnForTest(ctx context.Context, svc ChatSvc, sessionID int64, be *engine_profile_entity.Backend, at agentruntime.AutonomousTurn) {
 	svc.(*chatSvc).driveAutonomousTurn(ctx, sessionID, be, at)
 }
 
 // StartAutonomousWatcherForTest 暴露 startAutonomousWatcher 给外部测试包,验证
 // watcher goroutine 起停 + 逐轮驱动。
-func StartAutonomousWatcherForTest(svc ChatSvc, sessionID int64, be *agent_backend_entity.AgentBackend, src agentruntime.AutonomousTurnSource) {
+func StartAutonomousWatcherForTest(svc ChatSvc, sessionID int64, be *engine_profile_entity.Backend, src agentruntime.AutonomousTurnSource) {
 	svc.(*chatSvc).startAutonomousWatcher(sessionID, be, src)
 }
 
@@ -42,12 +44,12 @@ func IsAutonomousWatcherActiveForTest(svc ChatSvc, sessionID int64) bool {
 
 // DriveSubagentActivityForTest 暴露 driveSubagentActivity 给外部测试包,直接驱动一轮
 // 后台 subagent 内部活动流(不经 watcher goroutine,便于同步断言落库 + stream)。
-func DriveSubagentActivityForTest(ctx context.Context, svc ChatSvc, sessionID int64, be *agent_backend_entity.AgentBackend, act agentruntime.SubagentActivity) {
+func DriveSubagentActivityForTest(ctx context.Context, svc ChatSvc, sessionID int64, be *engine_profile_entity.Backend, act agentruntime.SubagentActivity) {
 	svc.(*chatSvc).driveSubagentActivity(ctx, sessionID, be, act)
 }
 
 // StartSubagentActivityWatcherForTest 暴露 startSubagentActivityWatcher 给外部测试包。
-func StartSubagentActivityWatcherForTest(svc ChatSvc, sessionID int64, be *agent_backend_entity.AgentBackend, src agentruntime.SubagentActivitySource) {
+func StartSubagentActivityWatcherForTest(svc ChatSvc, sessionID int64, be *engine_profile_entity.Backend, src agentruntime.SubagentActivitySource) {
 	svc.(*chatSvc).startSubagentActivityWatcher(sessionID, be, src)
 }
 
@@ -62,4 +64,18 @@ func IsSubagentActivityWatcherActiveForTest(svc ChatSvc, sessionID int64) bool {
 // *remote.Runtime 的读循环交来一条**预览帧**里的事件(即时呈现用,不进转录)。
 func DeliverRemotePreviewForTest(svc ChatSvc, sessionID int64, ev agentruntime.Event) {
 	svc.(*chatSvc).onRemotePreviewEvent(sessionID, ev)
+}
+
+// DispatchProfileToForTest 让第一轮派发把引擎配置 profileID 落到 device 上（见
+// testmain_test.go 的 fixtureDispatch；用例结束时撤掉）。
+func DispatchProfileToForTest(t testing.TB, profileID int64, device devicefp.Carrier) {
+	dispatchProfileTo(t, profileID, device)
+}
+
+// ResetFixtureEnginesForTest 把 TestMain 装的引擎与派发默认装回去，并清掉 DispatchProfileToForTest
+// 记下的设备。goconvey 的每个叶子都重跑 setupChatTest，而 t.Cleanup 要等整个用例结束才跑：
+// 不在这里清，上一个叶子指的设备会漏进下一个叶子。
+func ResetFixtureEnginesForTest() {
+	clear(fixtureDevices)
+	installFixtureEngineDefaults()
 }

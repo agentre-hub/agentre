@@ -14,7 +14,7 @@ import {
 import { buildOrgIndex } from "./org-index-model";
 import type { OrgAgentModel, OrgDepartmentModel } from "./types";
 
-const EMPTY_FILTERS = { search: "", backendId: 0, reportsToId: 0 };
+const EMPTY_FILTERS = { search: "", engineProfileId: 0, reportsToId: 0 };
 
 /**
  * 这一组用例扮演的是 **agentre-server**：没有 Wails、没有桌面端 store、没有 dnd-kit，
@@ -30,8 +30,8 @@ const departments: OrgDepartmentModel[] = [
 const agents: OrgAgentModel[] = [
   { id: 1, name: "CEO", systemBadge: "DEFAULT" },
   { id: 2, name: "Eva", description: "Head of engineering", departmentId: 1 },
-  { id: 3, name: "Bob", parentAgentId: 2, backend: { name: "Claude Code" } },
-  { id: 4, name: "Doc", departmentId: 1, noExecTarget: true },
+  { id: 3, name: "Bob", parentAgentId: 2, engine: { name: "Claude Code" } },
+  { id: 4, name: "Doc", departmentId: 1, engine: null },
 ];
 
 function model() {
@@ -126,21 +126,12 @@ describe("OrgAgentRow（只吃 props）", () => {
     expect(node).toHaveAttribute("aria-current", "true");
   });
 
-  it("Given 选中的行, When 渲染, Then 行尾与「↳ 主管」仍用普通的拒绝色与弱化色（它们在 raised 上本就过 4.5）", () => {
+  it("Given 选中的行, When 渲染, Then 行尾与「↳ 主管」仍用普通的弱化色（它在 raised 上本就过 4.5）", () => {
     const rows = model().groups[0].rows;
-    const doc = rows.find((r) => r.agent.id === 4)!;
     const bob = rows.find((r) => r.agent.id === 3)!;
 
-    render(
-      <>
-        <OrgAgentRow row={doc} indent={0} selected onSelect={vi.fn()} />
-        <OrgAgentRow row={bob} indent={0} selected onSelect={vi.fn()} />
-      </>,
-    );
+    render(<OrgAgentRow row={bob} indent={0} selected onSelect={vi.fn()} />);
 
-    expect(classesOf(screen.getByTestId("org-row-tail-4"))).toContain(
-      "text-destructive-text",
-    );
     expect(classesOf(screen.getByTestId("org-row-tail-3"))).toContain(
       "text-muted-foreground",
     );
@@ -184,19 +175,7 @@ describe("OrgAgentRow（只吃 props）", () => {
     expect(screen.queryByText("System")).toBeNull();
   });
 
-  it("宿主明说没有执行目标，行尾才画成拒绝色的「无目标」", () => {
-    const doc = model().groups[0].rows.find((r) => r.agent.id === 4)!;
-
-    render(
-      <OrgAgentRow row={doc} indent={0} selected={false} onSelect={vi.fn()} />,
-    );
-
-    const tail = screen.getByTestId("org-row-tail-4");
-    expect(tail).toHaveTextContent("No target");
-    expect(tail.className).toContain("text-destructive");
-  });
-
-  it("宿主没喂 backend 也没说「没有目标」时，行尾什么都不画", () => {
+  it("成员解析不到引擎配置（或宿主没喂）时，行尾什么都不画", () => {
     const eva = model().groups[0].rows.find((r) => r.agent.id === 2)!;
 
     render(
@@ -205,9 +184,14 @@ describe("OrgAgentRow（只吃 props）", () => {
 
     // 「没喂」不等于「没有」——不能拿缺省当告警。
     expect(screen.queryByTestId("org-row-tail-2")).toBeNull();
+    const doc = model().groups[0].rows.find((r) => r.agent.id === 4)!;
+    render(
+      <OrgAgentRow row={doc} indent={0} selected={false} onSelect={vi.fn()} />,
+    );
+    expect(screen.queryByTestId("org-row-tail-4")).toBeNull();
   });
 
-  it("行尾的机器名是纯文字，不是填色方块", () => {
+  it("行尾的引擎配置名是纯文字，不是填色方块", () => {
     const bob = model().groups[0].rows.find((r) => r.agent.id === 3)!;
 
     render(

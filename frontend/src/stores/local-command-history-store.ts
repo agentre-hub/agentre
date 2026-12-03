@@ -14,7 +14,7 @@ const LOCAL_COMMAND_HISTORY_VERSION = 1;
 const MAX_ENTRIES_PER_SCOPE = 100;
 /**
  * 时间戳的上界取 ECMAScript `Date` 能表示的最大值：`lastUsedAt` 会被 JSON 往返、
- * 也会被 `new Date(...)` 读。越界的数据（坏存储、旧版本写的脏值）整份丢弃，
+ * 也会被 `new Date(...)` 读。越界的数据（坏存储、手改）整份丢弃，
  * 不让它把后续记录一起带坏。
  */
 const MAX_TIMESTAMP = 8_640_000_000_000_000;

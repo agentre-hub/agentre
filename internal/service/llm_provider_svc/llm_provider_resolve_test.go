@@ -268,18 +268,18 @@ func TestProviderModelRefCounts(t *testing.T) {
 
 		convey.Convey("Provider 引用计数透传三路", func() {
 			mockRepo.EXPECT().CountProviderReferences(gomock.Any(), "pk").Return(llm_provider_repo.ProviderRefCounts{
-				Backends: 1, Sessions: 2, Routes: 3,
+				EngineProfiles: 1, Sessions: 2, Routes: 3,
 			}, nil)
 			resp, err := svc.ProviderRefCounts(ctx, &ProviderRefCountsRequest{ProviderKey: "pk"})
 			assert.NoError(t, err)
-			assert.Equal(t, int64(1), resp.Counts.Backends)
+			assert.Equal(t, int64(1), resp.Counts.EngineProfiles)
 			assert.Equal(t, int64(2), resp.Counts.Sessions)
 			assert.Equal(t, int64(3), resp.Counts.Routes)
 		})
 
 		convey.Convey("Model 引用计数透传三路", func() {
 			mockRepo.EXPECT().CountModelReferences(gomock.Any(), "mk").Return(llm_provider_repo.ModelRefCounts{
-				Backends: 0, Sessions: 1, Routes: 0,
+				EngineProfiles: 0, Sessions: 1, Routes: 0,
 			}, nil)
 			resp, err := svc.ModelRefCounts(ctx, &ModelRefCountsRequest{ModelKey: "mk"})
 			assert.NoError(t, err)

@@ -19,7 +19,7 @@ import { modelDisplayName } from "../model-display-name";
 import { useEngineSettingsBridge } from "../port-bridge";
 import { llm_provider_svc } from "../port-bridge";
 import { type Model, type ReferenceCounts, totalReferences } from "./index";
-import { messageFromError } from "../agent-backends-utils";
+import { messageFromError } from "../engine-profiles-utils";
 
 export function ModelEditDialog({
   model,
@@ -57,7 +57,9 @@ export function ModelEditDialog({
     )
       .then((resp) => {
         if (!cancelled) {
-          setCounts(resp.counts ?? { backends: 0, sessions: 0, routes: 0 });
+          setCounts(
+            resp.counts ?? { engineProfiles: 0, sessions: 0, routes: 0 },
+          );
         }
       })
       .catch((err: unknown) => {
@@ -182,7 +184,7 @@ export function ModelEditDialog({
                     </span>
                     <span className="text-2xs leading-relaxed">
                       {t("llmProviders.modelEdit.referenceImpactDescription", {
-                        backends: counts.backends,
+                        engineProfiles: counts.engineProfiles,
                         sessions: counts.sessions,
                         routes: counts.routes,
                       })}

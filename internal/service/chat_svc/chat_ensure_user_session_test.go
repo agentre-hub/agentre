@@ -24,7 +24,7 @@ func TestEnsureSession_UserChat(t *testing.T) {
 		prev := chat_repo.Session()
 		chat_repo.RegisterSession(sessRepo)
 		t.Cleanup(func() { chat_repo.RegisterSession(prev) })
-		registerAgentBackendForSubagentSession(t, ctrl, int64(9), "acceptEdits")
+		registerEngineProfileForSubagentSession(t, ctrl, int64(9), "acceptEdits")
 
 		ctx := context.Background()
 

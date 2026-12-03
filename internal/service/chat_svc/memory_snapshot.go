@@ -9,10 +9,10 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/app_setting_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
@@ -39,13 +39,13 @@ const (
 
 // MemoryTier 按执行目标的能力集与后端类型判定它的会话带多少记忆。caps 取自本轮选中的
 // runtime：本机是注册的实现，远程是那台设备上报的能力集 —— 设备上报 CapMemory 即
-// 「随它发布的 agrctl 认识记忆命令」，旧设备不报就不带。内置后端不走 agrctl，没有
+// 「随它的构建发布的 agrctl 认识记忆命令」，不报就不带。内置后端不走 agrctl，没有
 // 对应能力可声明，按类型认出它只带摘要。
 func MemoryTier(caps capability.Capabilities, backendType string) MemoryLevel {
 	if caps.Has(capability.CapMemory) {
 		return MemoryLevelFull
 	}
-	if agent_backend_entity.BackendType(backendType) == agent_backend_entity.TypeBuiltin {
+	if engine_profile_entity.BackendType(backendType) == engine_profile_entity.TypeBuiltin {
 		return MemoryLevelSummaries
 	}
 	return MemoryLevelNone
@@ -53,9 +53,9 @@ func MemoryTier(caps capability.Capabilities, backendType string) MemoryLevel {
 
 // turnCapabilities 是本轮后端那一种的能力集。远端 runtime 缓存着同一台设备上各种后端的能力集，
 // 它的 Capabilities() 只随手给其中一份；判档要的是本轮这一种（没缓存上 = 不知道，按不带）。
-func turnCapabilities(runner agentruntime.Runtime, be *agent_backend_entity.AgentBackend) capability.Capabilities {
+func turnCapabilities(runner agentruntime.Runtime, be *engine_profile_entity.Backend) capability.Capabilities {
 	if rt, ok := runner.(*remote.Runtime); ok {
-		caps, _ := rt.CachedCapabilities(agent_backend_entity.BackendType(be.Type))
+		caps, _ := rt.CachedCapabilities(engine_profile_entity.BackendType(be.Type))
 		return caps
 	}
 	return runner.Capabilities()

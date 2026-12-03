@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 )
 
@@ -30,7 +30,12 @@ func newGeminiProvider(key, baseURL string) *llm_provider_entity.LLMProvider {
 
 func issueGeminiToken(t *testing.T, tokens *TokenRegistry, providerKey string) string {
 	t.Helper()
-	tok, err := tokens.Issue(&agent_backend_entity.AgentBackend{ID: 9, LLMProviderKey: providerKey}, providerKey, "", time.Minute)
+	tok, err := tokens.Issue(&engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:             9,
+			LLMProviderKey: providerKey,
+		},
+	}, providerKey, "", time.Minute)
 	require.NoError(t, err)
 	return tok
 }

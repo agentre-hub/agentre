@@ -3,14 +3,14 @@ package chat_import_svc
 import (
 	"context"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 )
 
 //go:generate mockgen -source deps.go -destination mock_deps/mock_deps.go -package mock_deps
@@ -51,14 +51,14 @@ type AgentPort interface {
 	Find(ctx context.Context, id int64) (*agent_entity.Agent, error)
 }
 
-// AgentBackendPort is chat_import_svc's narrow view of agent_backend_repo.AgentBackendRepo
-// (ISP): only the lookup needed to compare the agent's backend type against the
-// transcript's. agent_backend_repo.AgentBackend() satisfies it structurally.
-type AgentBackendPort interface {
-	Find(ctx context.Context, id int64) (*agent_backend_entity.AgentBackend, error)
+// EnginePort answers which engine profile a member runs on right now (member ›
+// department chain › account default), to compare its runtime type against the
+// transcript's. sessionengine.Effective satisfies it.
+type EnginePort interface {
+	Effective(ctx context.Context, a *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error)
 }
 
-// sessionRepoDelegate / messageRepoDelegate / agentRepoDelegate / agentBackendRepoDelegate
+// sessionRepoDelegate / messageRepoDelegate / agentRepoDelegate / engineDelegate
 // 生产实现:懒解析对应的仓储单例,兼容 bootstrap 接线早于 Register 的时序。
 
 type sessionRepoDelegate struct{}
@@ -97,8 +97,8 @@ func (agentRepoDelegate) Find(ctx context.Context, id int64) (*agent_entity.Agen
 	return agent_repo.Agent().Find(ctx, id)
 }
 
-type agentBackendRepoDelegate struct{}
+type engineDelegate struct{}
 
-func (agentBackendRepoDelegate) Find(ctx context.Context, id int64) (*agent_backend_entity.AgentBackend, error) {
-	return agent_backend_repo.AgentBackend().Find(ctx, id)
+func (engineDelegate) Effective(ctx context.Context, a *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
+	return sessionengine.Effective(ctx, a)
 }

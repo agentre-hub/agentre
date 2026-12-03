@@ -20,6 +20,10 @@ const appMocks = vi.hoisted(() => ({
 
 vi.mock("../../../../wailsjs/go/app/App", () => appMocks);
 
+vi.mock("../../../../wailsjs/runtime/runtime", () => ({
+  EventsOn: vi.fn(() => () => {}),
+}));
+
 import { SettingsPage } from "../settings";
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
 import {
@@ -60,7 +64,7 @@ describe("Settings sync nav guard (task 14, R12)", () => {
     useSettingsDialogStore.setState({ open: false, page: "appearance" });
     appMocks.SyncListLostChanges.mockResolvedValue([]);
     useChatAgentsStore.getState().__reset();
-    vi.spyOn(useChatAgentsStore.getState(), "reload").mockResolvedValue();
+    vi.spyOn(useChatAgentsStore.getState(), "load").mockResolvedValue();
   });
 
   it("does not render the Sync nav item when signed out", async () => {

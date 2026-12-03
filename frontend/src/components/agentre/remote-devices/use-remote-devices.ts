@@ -152,8 +152,9 @@ export function mergeDeviceSources(
     if (claimedFingerprints.has(acc.fingerprint)) continue;
     if (removed.has(acc.fingerprint)) continue;
     // kind=desktop 的机器由 DesktopDeviceRow 单独成行(R19),这里再出一行
-    // 就是同一台机器在面板上出现两次。
-    if (acc.kind === "desktop") continue;
+    // 就是同一台机器在面板上出现两次。cli 设备(agrctl login)不参与派发,
+    // 不进设备页(spec 2026-11-25「设备页」)。
+    if (acc.kind === "desktop" || acc.kind === "cli") continue;
     const relayReachable = acc.online;
     rows.push({
       key: `account:${acc.id}`,
@@ -181,6 +182,22 @@ type StateEvent = {
 };
 
 const EVENT_NAME = "remote.device.state";
+
+/**
+ * 「设备清单可能变了」，不带 payload：心跳带回新的版本或系统、账号里有设备上线、配对或
+ * 移除、账号通道（重）连上。名字与 Go 侧 remote_device_svc.DevicesChangedEvent 一字不差。
+ */
+export const DEVICE_LIST_CHANGED_EVENT = "remote.devices.changed";
+
+/** 连续几条通知合并成一次重读的尾随延迟。 */
+const DEVICE_LIST_RELOAD_DELAY_MS = 150;
+
+/**
+ * 账号清单已知、窗口可见时重拉一次的间隔。账号设备集合在别处变化(一台已配对的 agentred
+ * 登录到同一个账号、上线)时桌面端没有事件交到前端,不重拉的话那一行会一直停在「未登录
+ * 账号」,直到用户切走窗口再切回。
+ */
+export const ACCOUNT_LIST_POLL_MS = 20_000;
 
 export type RemoteDevicesLoadState = "loading" | "error" | "ready";
 
@@ -235,14 +252,10 @@ export function useRemoteDevices() {
     if (!hasLoaded.current) setLoadState("loading");
 
     try {
-      const [listResult, removedResult] = await Promise.all([
-        RemoteDeviceList(),
-        RemoteDeviceListRemoved(),
-      ]);
-      const list = listResult ?? [];
-      const removedList = removedResult ?? [];
       // 账号来源:未登录时 ServerListDevices 本地即返回 ErrNotLoggedIn(known=false,
       // 不判未登录);已登录但拉取失败(服务器离线)同样 known=false,不把每台都误标未登录。
+      // 先读它:后端按最近一次成功读到的账号清单给配对行标 leftAccount,这一轮的清单
+      // 要先记下,配对行才不按上一轮的判。
       let acc: AccountSource;
       try {
         const accountList = (await ServerListDevices()) ?? [];
@@ -250,6 +263,13 @@ export function useRemoteDevices() {
       } catch {
         acc = { known: false, devices: [] };
       }
+      const [listResult, removedResult] = await Promise.all([
+        RemoteDeviceList(),
+        RemoteDeviceListRemoved(),
+      ]);
+      // 只靠账号存在、已离开账号的配对行不再是一台配对设备(判据在后端)。
+      const list = (listResult ?? []).filter((d) => !d.leftAccount);
+      const removedList = removedResult ?? [];
       if (sequence !== reloadSequence.current) return;
       setLanDevices(list);
       setRemoved(removedList);
@@ -289,11 +309,86 @@ export function useRemoteDevices() {
       void reload().catch(() => {});
     };
     window.addEventListener("focus", onFocus);
+    // 切回可见与聚焦是同一件事:窗口被盖住期间错过的变化,一露面就补上。
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") void reload().catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       off?.();
       window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
   }, [reload]);
+
+  // 设备清单可能变了（见 DEVICE_LIST_CHANGED_EVENT）：重读一次。几条通知挨在一起
+  // 合并成一次；重读期间又来一条，就在这次之后再来一次——正在读的可能是旧数据。
+  // 窗口不可见时什么都不做：重新可见本身就会重读。
+  useEffect(() => {
+    let timer: number | undefined;
+    let running = false;
+    let pending = false;
+    let stopped = false;
+
+    const clearTimer = () => {
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+        timer = undefined;
+      }
+    };
+
+    const run = () => {
+      if (stopped) return;
+      running = true;
+      pending = false;
+      void reload()
+        .catch(() => {})
+        .finally(() => {
+          running = false;
+          if (stopped) return;
+          if (pending) {
+            pending = false;
+            schedule();
+          }
+        });
+    };
+
+    const schedule = () => {
+      if (stopped) return;
+      clearTimer();
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        if (stopped) return;
+        if (document.visibilityState !== "visible") {
+          pending = false;
+          return;
+        }
+        if (running) {
+          pending = true;
+          return;
+        }
+        run();
+      }, DEVICE_LIST_RELOAD_DELAY_MS);
+    };
+
+    const off = EventsOn(DEVICE_LIST_CHANGED_EVENT, schedule);
+
+    return () => {
+      stopped = true;
+      clearTimer();
+      off?.();
+    };
+  }, [reload]);
+
+  // 未登录(清单未知)时账号那一侧没有可变的东西,不轮询;窗口不可见时也不轮询。
+  useEffect(() => {
+    if (!account.known) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void reload().catch(() => {});
+    }, ACCOUNT_LIST_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [account.known, reload]);
 
   return {
     devices,
@@ -305,9 +400,14 @@ export function useRemoteDevices() {
       await RemoteDeviceAdd(req);
       await reload();
     },
+    /**
+     * 解除配对。本机一定删;交回的 agentredStillPaired 说明那台 agentred 连不上或拒绝了,
+     * 它那边仍留着这台电脑的配对。
+     */
     remove: async (id: number) => {
-      await RemoteDeviceRemove(id);
+      const result = await RemoteDeviceRemove(id);
       await reload();
+      return { agentredStillPaired: result?.agentredStillPaired ?? false };
     },
     restore: async (fingerprint: string) => {
       await RemoteDeviceRestore(fingerprint);

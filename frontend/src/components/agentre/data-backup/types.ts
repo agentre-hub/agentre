@@ -1,7 +1,8 @@
 export type Scope =
   | "llm-providers"
-  | "agent-backends"
   | "organization"
-  | "remote-devices";
+  | "remote-devices"
+  | "engine-profiles"
+  | "device-prefs";
 
 export type ItemAction = "create" | "overwrite" | "skip" | "duplicate";

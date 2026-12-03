@@ -2,21 +2,17 @@ import * as React from "react";
 
 import {
   ListLLMProviders,
-  RemoteDeviceFingerprint,
-  RemoteDeviceList,
-  RemoteDeviceListProviders,
-  RemoteDeviceSyncProvider,
   SetChatSessionModelTarget,
 } from "../../../../wailsjs/go/app/App";
 import { llm_provider_svc } from "../../../../wailsjs/go/models";
 import i18n from "@/i18n";
 import { AGENTRE_UI_NAMESPACE } from "@agentre-hub/agentre-ui/i18n";
-import { resolveExecutionDevice } from "@agentre-hub/agentre-ui";
 
 import {
   providerCompatibleForBackend,
   recordRecentTarget,
   type ModelTarget,
+  type PickerEngineSection,
   type PickerProvider,
 } from "@agentre-hub/agentre-ui";
 
@@ -33,28 +29,6 @@ import {
   pillLastSwitchFailedText,
   toastPillSwitchFailed,
 } from "./pill-switch-failure";
-
-// DeviceView / ProviderSummary — local shims matching remote_device_svc DTOs
-//（wailsjs/go/models 是构建期生成，此处按 agent-backends 同款做法本地声明）。
-type DeviceView = {
-  id: number;
-  name: string;
-  online: boolean;
-  daemonFingerprint?: string;
-  supportsLLMModelTarget?: boolean;
-};
-type ProviderSummary = {
-  key?: string;
-  name?: string;
-  type?: string;
-  defaultModelKey?: string;
-  models?: {
-    key: string;
-    modelId: string;
-    name?: string;
-    enabled: boolean;
-  }[];
-};
 
 /**
  * 供应商选择器可渲染的后端集合（规格决策 4/5）：openclaw / hermes 不消费 agentre
@@ -74,7 +48,7 @@ export function isProviderSelectableBackend(backendType: string): boolean {
 }
 
 /**
- * 供应商类型与后端是否兼容 —— 与后端 agent_backend_entity.ProviderTypeMatch
+ * 供应商类型与引擎配置是否兼容 —— 与 engine_profile_entity.ProviderTypeMatch
  * 对齐，判据只在共享包的 providerCompatibleForBackend 写一份；不渲染供应商选择器
  * 的后端（openclaw / hermes / 未知）一律不兼容。列不兼容项必然在后端 Send 校验
  * 失败，前端只列兼容供应商。
@@ -90,7 +64,13 @@ export function isProviderCompatible(
 }
 
 export interface UseProviderPillOptions {
-  backendId?: number;
+  /**
+   * 会话钉住的引擎配置（新会话：这次要用的那份，规格 2026-11-25「会话」）。CLI 自带模型
+   * 目录按它在 `executionLocation` 那台设备上取；没有时没有 CLI 段。
+   */
+  engineProfileId?: number;
+  /** 弹层顶部「引擎配置」一节，原样交给共享 Picker；缺席时不画。 */
+  engineSection?: PickerEngineSection;
   boundCLIModel?: string;
   persistedCLIModelMode?: string;
   persistedCLIModel?: string;
@@ -132,10 +112,8 @@ export interface UseProviderPillOptions {
    */
   onSwitched?: () => void;
   /**
-   * 目标执行位置：空串 = 本机；非空数字串 = 远端设备 id（spec「Remote execution」）。
-   * 非空时以目标 daemon 目录为可运行事实源（task 6 决策 12）：daemon 上不存在的
-   * Provider/Model 禁用并标注需同步，旧 daemon（无 llm-model-target-v1 能力位）禁用
-   * 全部 fixed-model，绝不静默降级；daemon 离线/目录为空 → 未验证的 fixed-model 无法选。
+   * 目标执行位置：空串 = 本机；非空 = 远端设备（最近使用按它隔离）。
+   * 设备目录不参与 gating：直连运行由桌面端随这一轮附带供应商租约。
    */
   executionLocation?: string;
 }
@@ -148,6 +126,7 @@ import { resolveProviderPillState } from "@agentre-hub/agentre-ui";
 
 export interface UseProviderPillReturn {
   cliModels?: CliModelPickerState;
+  engineSection?: PickerEngineSection;
   cliModelMode?: string;
   cliModel?: string;
   /** 当前选择的 provider key；空串 = 跟随 agent 绑定。新建会话是纯瞬态本地值，
@@ -169,17 +148,6 @@ export interface UseProviderPillReturn {
   backendType: string;
   /** Picker 目录（provider-default + fixed-model），由共享 useModelTargetCatalog 组装。 */
   catalog: PickerProvider[];
-  /** 目标执行设备的 daemon 目录（非敏感摘要）；undefined = 本机（不启用远端门控）。 */
-  remoteCatalog?: PickerProvider[];
-  /** 目标执行设备是否公布 llm-model-target-v1 能力位；本机恒 true（不限制）。 */
-  supportsFixedModel: boolean;
-  /** 目标执行设备上是否缺少当前选中的 Provider（远端场景提示）。 */
-  remoteMissing: boolean;
-  /** 把本机 Provider（含 API Key）显式同步到目标设备，并刷新远端目录。 */
-  syncProvider: (providerKey: string) => Promise<void>;
-  /** 本机是否真有一条通往目标设备的同步通道（已配对的 agentred 行）。为 false 时
-   *  目标设备只能被门控、不能被同步——此时不得提供同步入口（否则点了什么都不会发生）。 */
-  canSyncProvider: boolean;
   /** 目标执行位置（透传自选项，供 ProviderPill 传给共享 Picker）。 */
   executionLocation: string;
   /** 远端执行时 CLI 段弹层顶部的设备说明；本机或供应商模式为 undefined。 */
@@ -247,7 +215,8 @@ export interface UseProviderPillReturn {
  *  - pill 在任何会话/后端状态下都渲染（决策 10：禁用而非隐藏）。
  */
 export function useProviderPill({
-  backendId,
+  engineProfileId,
+  engineSection,
   boundCLIModel,
   persistedCLIModelMode,
   persistedCLIModel,
@@ -324,10 +293,21 @@ export function useProviderPill({
   // 会话切换（sessionId 变化）、agent 切换（backendType 变化，新建会话场景）、或
   // 持久化选择被外部改写（切换成功回填 / 另一处 reload）时，把显示值同步回 DB 当前
   // 值：新建会话固定是空串；已有会话取 persistedProviderKey/persistedModelKey。
-  React.useEffect(() => {
+  //
+  // 在渲染时就同步，不放进 effect：effect 晚一次提交，那一帧画的还是上一条会话的供应商
+  // （Claude 配额也会跟着闪一下）。
+  const source = JSON.stringify([
+    sessionId,
+    backendType,
+    persistedProviderKey ?? "",
+    persistedModelKey ?? "",
+  ]);
+  const [syncedSource, setSyncedSource] = React.useState(source);
+  if (syncedSource !== source) {
+    setSyncedSource(source);
     setProviderKeyState(persistedProviderKey ?? "");
     setModelKeyState(persistedModelKey ?? "");
-  }, [sessionId, backendType, persistedProviderKey, persistedModelKey]);
+  }
   // 换了会话 / 后端，上一处的切换失败不再相干。
   React.useEffect(() => {
     setSwitchError(null);
@@ -338,7 +318,7 @@ export function useProviderPill({
   const cliAvailable =
     supportsCLIModel(backendType as BackendType) &&
     boundProviderKey === "" &&
-    Boolean(backendId);
+    Boolean(engineProfileId);
   const onCLIChosen = React.useCallback(() => {
     setProviderKeyState("");
     setModelKeyState("");
@@ -356,7 +336,8 @@ export function useProviderPill({
     );
   }, []);
   const cli = useChatCLIModel({
-    backendId,
+    engineProfileId,
+    device: executionLocation,
     enabled: cliAvailable,
     sessionId,
     persistedMode: persistedCLIModelMode,
@@ -525,120 +506,6 @@ export function useProviderPill({
         )
       : null;
 
-  // ── 远端门控（gap 1）：目标执行设备是远端时，以 daemon 目录为可运行事实源。──────
-  // executionLocation 可以是 canonical fingerprint，也兼容遗留 paired-row 数字 ID；
-  // 只有调用本地 RemoteDevice* RPC 时才翻成本安装的 paired row。
-  const [localFingerprint, setLocalFingerprint] = React.useState("");
-  const [remoteDevices, setRemoteDevices] = React.useState<DeviceView[]>([]);
-  const [remoteProviders, setRemoteProviders] = React.useState<
-    ProviderSummary[]
-  >([]);
-  const executionDevice = React.useMemo(
-    () =>
-      resolveExecutionDevice(
-        executionLocation,
-        localFingerprint,
-        remoteDevices,
-      ),
-    [executionLocation, localFingerprint, remoteDevices],
-  );
-  const remoteDeviceID = executionDevice.pairedDeviceId;
-  // 换目标后旧一轮的迟到结果直接丢弃，否则上一台机器的目录会盖住当前目标的门控。
-  const remoteRequestRef = React.useRef(0);
-  const fetchRemote = React.useCallback(async () => {
-    const request = ++remoteRequestRef.current;
-    const stale = () => remoteRequestRef.current !== request;
-    if (executionLocation === "") {
-      setLocalFingerprint("");
-      setRemoteDevices([]);
-      setRemoteProviders([]);
-      return;
-    }
-    // 两个 RPC 各自结算：配对目录拉取失败不该连带丢掉已经读到的本机指纹，否则本机
-    // 自身的 canonical fingerprint 会被当成另一台机器（resolveExecutionDevice 的
-    // 「未定」分支只在指纹真的未知时才该出现）。
-    const [fingerprint, dvRows] = await Promise.all([
-      RemoteDeviceFingerprint().catch(() => ""),
-      RemoteDeviceList().catch(() => null),
-    ]);
-    if (stale()) return;
-    const devices = (dvRows ?? []) as unknown as DeviceView[];
-    setLocalFingerprint(fingerprint ?? "");
-    setRemoteDevices(devices);
-    const resolved = resolveExecutionDevice(
-      executionLocation,
-      fingerprint ?? "",
-      devices,
-    );
-    if (!resolved.remote || resolved.pairedDeviceId <= 0) {
-      setRemoteProviders([]);
-      return;
-    }
-    try {
-      const provRows = await RemoteDeviceListProviders(resolved.pairedDeviceId);
-      if (stale()) return;
-      setRemoteProviders((provRows ?? []) as unknown as ProviderSummary[]);
-    } catch {
-      // daemon 离线 / 拉取失败 → 目录视为空：未验证的 fixed-model 无法选（严格）。
-      if (stale()) return;
-      setRemoteProviders([]);
-    }
-  }, [executionLocation]);
-  React.useEffect(() => {
-    void fetchRemote();
-  }, [fetchRemote]);
-
-  const supportsFixedModel = React.useMemo(() => {
-    if (!executionDevice.remote) return true; // 本机：不设能力位限制。
-    if (remoteDeviceID <= 0) return false; // 未配对 fingerprint：远端能力未知，严格禁用。
-    const dv = remoteDevices.find((d) => d.id === remoteDeviceID);
-    // 设备离线 / 能力位未知 → false：远端 fixed-model 一律禁用（绝不静默降级）。
-    return dv?.supportsLLMModelTarget ?? false;
-  }, [executionDevice.remote, remoteDevices, remoteDeviceID]);
-
-  // 把 daemon 目录转成 PickerProvider[]（非敏感摘要），供 Picker 远端门控。
-  const remoteCatalog = React.useMemo<PickerProvider[] | undefined>(() => {
-    if (!executionDevice.remote) return undefined;
-    return remoteProviders.map((p) => {
-      const models = (p.models ?? []).map((m) => ({
-        modelKey: m.key,
-        modelId: m.modelId,
-        name: m.name,
-        enabled: m.enabled,
-      }));
-      const defaultModel =
-        (p.defaultModelKey &&
-          models.find((m) => m.modelKey === p.defaultModelKey)) ||
-        null;
-      return {
-        providerKey: p.key ?? "",
-        id: 0,
-        name: p.name ?? p.key ?? "",
-        type: p.type ?? "",
-        enabled: true,
-        defaultModel,
-        models,
-      };
-    });
-  }, [executionDevice.remote, remoteProviders]);
-
-  // 当前选中的 provider 在 daemon 目录里缺失 → 弹层底部 remoteMissing 提示。
-  const remoteMissing = React.useMemo(() => {
-    if (!executionDevice.remote || !remoteCatalog) return false;
-    const key = providerKey || boundProviderKey || "";
-    if (key === "") return false;
-    return !remoteCatalog.some((p) => p.providerKey === key);
-  }, [executionDevice.remote, remoteCatalog, providerKey, boundProviderKey]);
-
-  const syncProvider = React.useCallback(
-    async (key: string) => {
-      if (remoteDeviceID <= 0) return;
-      await RemoteDeviceSyncProvider(remoteDeviceID, key);
-      await fetchRemote();
-    },
-    [fetchRemote, remoteDeviceID],
-  );
-
   // 挂起中的切换同时交给弹层：标出本轮在用的那行，并在底部说清何时换上新模型。
   const cliModels = React.useMemo<CliModelPickerState | undefined>(
     () =>
@@ -658,6 +525,7 @@ export function useProviderPill({
 
   return {
     cliModels,
+    engineSection,
     cliModelMode: cli.mode,
     cliModel: cli.value,
     providerKey,
@@ -678,7 +546,7 @@ export function useProviderPill({
     resolvedModelLabel: invalid ? "" : pillState.modelLabel,
     resolvedModelId: invalid ? "" : pillState.modelId,
     boundResolutionLabel: cliBound
-      ? `${i18n.t(`agentBackends.backendType.${backendType}.shortLabel`, { ns: AGENTRE_UI_NAMESPACE })}${cliBound.label ? ` · ${cliBound.label}` : ""}`
+      ? `${i18n.t(`engineProfiles.backendType.${backendType}.shortLabel`, { ns: AGENTRE_UI_NAMESPACE })}${cliBound.label ? ` · ${cliBound.label}` : ""}`
       : boundState.resolutionLabel,
     boundProviderType: boundState.providerType,
     boundProviderLabel: boundState.providerLabel,
@@ -689,10 +557,5 @@ export function useProviderPill({
     disabledReason,
     executionLocation,
     deviceLabel: cliAvailable && executionLocation ? deviceLabel : undefined,
-    remoteCatalog,
-    supportsFixedModel,
-    remoteMissing,
-    syncProvider,
-    canSyncProvider: remoteDeviceID > 0,
   };
 }

@@ -354,6 +354,94 @@ describe("session-index-store", () => {
     );
   });
 
+  // ── 在飞期间又要重拉 ──────────────────────────────────────────────────────
+
+  function pendingPages() {
+    const resolvers: (() => void)[] = [];
+    listIndex.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(() =>
+            resolve({ sessions: [], total: 0, hasMore: false }),
+          );
+        }),
+    );
+    return resolvers;
+  }
+
+  // 替身只用微任务：下一个宏任务开始时，该发的请求都已经发出。多发的那一次停在没有回应的
+  // 请求上，等它本身会卡住，所以只看它有没有发出来。
+  const microtasks = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("Given a reload is in flight, When it is asked for twice more, Then exactly one more read follows and both callers wait for it", async () => {
+    listIndex.mockResolvedValueOnce({ sessions: [], total: 0, hasMore: false });
+    await useSessionIndexStore.getState().loadFirstPage(projectScope(7));
+    listIndex.mockClear();
+    const resolvers = pendingPages();
+    const { reloadLoaded } = useSessionIndexStore.getState();
+
+    const first = reloadLoaded();
+    let settled = 0;
+    const second = reloadLoaded().then(() => settled++);
+    const third = reloadLoaded().then(() => settled++);
+    resolvers[0]();
+    await first;
+    await microtasks();
+    expect(listIndex).toHaveBeenCalledTimes(2);
+    expect(settled).toBe(0);
+    resolvers[1]();
+    await Promise.all([second, third]);
+    expect(listIndex).toHaveBeenCalledTimes(2);
+
+    // 排队的那一次跑完之后，再要重拉仍会发新的请求。
+    const later = reloadLoaded();
+    await microtasks();
+    expect(listIndex).toHaveBeenCalledTimes(3);
+    resolvers[2]();
+    await later;
+  });
+
+  it("Given a queued reload of a search, When the keyword changes before it starts, Then the old keyword is not read again", async () => {
+    const old = projectScope(7, "hap");
+    listIndex.mockResolvedValueOnce({ sessions: [], total: 0, hasMore: false });
+    await useSessionIndexStore.getState().loadFirstPage(old);
+    listIndex.mockClear();
+    const resolvers = pendingPages();
+
+    const first = useSessionIndexStore.getState().reloadLoaded();
+    void useSessionIndexStore.getState().reloadLoaded();
+    const next = useSessionIndexStore
+      .getState()
+      .loadFirstPage(projectScope(7, "happy"));
+    resolvers.forEach((resolve) => resolve());
+    await Promise.all([first, next]);
+    await microtasks();
+
+    expect(listIndex.mock.calls.map(([req]) => req.keyword)).toEqual([
+      "hap",
+      "happy",
+    ]);
+  });
+
+  it("Given a queued reload, When the store is reset and loaded again, Then the old queue does not add a read", async () => {
+    listIndex.mockResolvedValueOnce({ sessions: [], total: 0, hasMore: false });
+    await useSessionIndexStore.getState().loadFirstPage(projectScope(7));
+    listIndex.mockClear();
+    const resolvers = pendingPages();
+
+    const first = useSessionIndexStore.getState().reloadLoaded();
+    void useSessionIndexStore.getState().reloadLoaded();
+    useSessionIndexStore.getState().__reset();
+    const again = useSessionIndexStore
+      .getState()
+      .loadFirstPage(projectScope(7));
+    resolvers.forEach((resolve) => resolve());
+    await Promise.all([first, again]);
+    await microtasks();
+
+    expect(listIndex).toHaveBeenCalledTimes(2);
+  });
+
   // ── 搜索：关键词是 scope 的一部分 ──────────────────────────────────────────
   //
   // 搜索此前只在前端已加载的那一页上做子串匹配，命中范围等于首屏窗口。把关键词并进

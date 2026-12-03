@@ -10,7 +10,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/daemon/state"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/mock_agentruntime"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -26,7 +26,7 @@ type cliModelRuntime struct {
 func TestProtobufCLIModelsList(t *testing.T) {
 	Convey("Given agentred's production registry, When querying CLI models, Then authentication is required and the local runtime answers with original errors", t, func() {
 		q := mock_agentruntime.NewMockCLIModelQuerier(gomock.NewController(t))
-		bt := agent_backend_entity.BackendType("test-cli-models")
+		bt := engine_profile_entity.BackendType("test-cli-models")
 		defer agentruntime.SwapRuntimeForTest(bt, cliModelRuntime{CLIModelQuerier: q})()
 		q.EXPECT().QueryCLIModels(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, req agentruntime.CLIModelQueryRequest) (agentruntime.CLIModelCatalog, error) {
 			require.Equal(t, "/device/cli", req.Backend.CLIPath)

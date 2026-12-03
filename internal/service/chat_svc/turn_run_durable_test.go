@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
@@ -86,9 +86,14 @@ func newDurableSegmentationRig(t *testing.T, expectSegment bool) *durableSegment
 	// 而不是靠一个 nil dispatcher 炸出「没分段」的假象。
 	svc := NewChat(rig.emitter).(*chatSvc)
 	rig.tr = &turnRun{
-		svc:          svc,
-		sess:         sess,
-		be:           &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"},
+		svc:  svc,
+		sess: sess,
+		be: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		},
 		assistantMsg: rig.assistant,
 		acc:          turn.New(),
 		segmentStart: time.Now(),

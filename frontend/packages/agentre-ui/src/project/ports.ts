@@ -15,6 +15,8 @@ export interface PickerMachine {
   /** 只影响图标与文案，不影响能不能选。 */
   kind: "agentred" | "desktop";
   online: boolean;
+  /** 同名设备靠它再分一次；宿主给不出时不加这一截。 */
+  fingerprint?: string;
 }
 
 /** 目录里的一条。`size` / `mtime` 本轮没有呈现件用得上，故不进这个契约。 */
@@ -210,6 +212,17 @@ export interface ProjectMachineView {
    * —— 包拿得到全集，才画得出那颗「＋」里能挑什么。
    */
   hasMember?: boolean;
+  /**
+   * 这台是项目默认设备（规格 2026-11-25「项目」）：新会话派发时排在账号设备顺序之前。
+   * 宿主挂了 `setDefaultMachine` 才有意义。
+   */
+  isDefault?: boolean;
+  /**
+   * 这台机器的设备指纹。宿主给了，`focusDevice`（「添加路径」直落到这台设备）才对得上
+   * 它；行 id 在两端不同源（桌面端是配对表数字 id / 本机哨兵，server 是指纹），所以
+   * 不拿 id 当指纹用。
+   */
+  fingerprint?: string;
 }
 
 export interface ProjectMemberView {
@@ -218,8 +231,6 @@ export interface ProjectMemberView {
   name: string;
   /** 颜色 token，画身份方块用。 */
   color?: string;
-  /** 宿主提供的图标节点，保留旧消费者的插槽契约。 */
-  avatarIcon?: React.ReactNode;
   /** 图标或预设的持久化 key。 */
   avatarIconKey?: string;
   avatarDataUrl?: string;
@@ -233,8 +244,6 @@ export interface ProjectCandidateView {
   id: string;
   name: string;
   color?: string;
-  /** 宿主提供的图标节点，保留旧消费者的插槽契约。 */
-  avatarIcon?: React.ReactNode;
   /** 图标或预设的持久化 key。 */
   avatarIconKey?: string;
   avatarDataUrl?: string;
@@ -307,6 +316,14 @@ export interface ProjectSettingsPorts {
   clearMachinePath(
     projectId: string,
     machine: ProjectMachineView,
+  ): Promise<ProjectWriteOutcome>;
+  /**
+   * 设项目默认设备；`null` = 取消。只有有路径的设备能设（宿主那一侧也会拒）；移除默认
+   * 设备的路径时宿主一并清掉默认。缺席 = 这一端没有默认设备的概念，不画那颗按钮。
+   */
+  setDefaultMachine?(
+    projectId: string,
+    machine: ProjectMachineView | null,
   ): Promise<ProjectWriteOutcome>;
   /** 挑目录用的传输，递给包里的目录选择器。 */
   fs: ProjectFsPort;

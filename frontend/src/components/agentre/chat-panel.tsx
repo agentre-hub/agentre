@@ -5,12 +5,14 @@ import { useShallow } from "zustand/react/shallow";
 import {
   ContextMeter,
   MachineOfflineBanner,
+  MachineRemovedBanner,
   PermissionModePill,
   QueuedMessagesBar,
   SessionLocationProvider,
   TooltipProvider,
   TranscriptJumpControl,
   TranscriptSkeleton,
+  type PickerEngineSection,
   type ReasoningEffortValue,
   useTranscriptScroll,
 } from "@agentre-hub/agentre-ui";
@@ -66,10 +68,10 @@ import {
 import { ChatContextToolWindows } from "./chat-context-sidebar";
 import { ChatPanelHeader } from "./chat-panel/chat-panel-header";
 import { ChatPanelConfirmDialogs } from "./chat-panel/confirm-dialogs";
-import { NewSessionChatGuard } from "./chat-panel/new-session-chat-guard";
 import type { ChatPanelNotice } from "./chat-panel/notice";
 import { ChatPanelNoticeAlert } from "./chat-panel/notice-alert";
 import { SessionLoadError } from "./chat-panel/session-load-error";
+import { UnsavedTurnNotice } from "./chat-panel/unsaved-turn-notice";
 import { toLinkRoots } from "./transcript-ports-desktop";
 import { liveContentByMessageId } from "./chat-panel/stream-view";
 import { useAutonomousTurnEvents } from "./chat-panel/use-autonomous-turn-events";
@@ -90,12 +92,15 @@ import { computeComposerContextUsage } from "./chat-panel-context-usage";
 import { deriveComposerCapabilities } from "./chat-panel/composer-capabilities";
 import { usePermissionMode } from "./permission-mode";
 import { ProviderPill, useProviderPill } from "./model-pill";
-import { draftCLIModelBinding } from "./model-pill/draft-cli-binding";
 import {
   ReasoningEffortPill,
   useReasoningEffortPill,
 } from "./reasoning-effort";
-import { NewSessionExecTargetLine } from "./session-exec-target";
+import {
+  NewSessionDeviceHost,
+  type NewSessionTarget,
+} from "./chat-panel/new-session-device-host";
+import { useEngineProfiles } from "./chat-panel/use-engine-profiles";
 import { deriveBackgroundTasks } from "./background-tasks/derive";
 import type { SessionProcess } from "./background-tasks/types";
 import { useSessionProcesses } from "./background-tasks/use-session-processes";
@@ -239,8 +244,8 @@ function ChatPanel({
 }: ChatPanelProps) {
   const { t } = useTranslation();
   // 流式状态(streams / queuedBySession / liveBlocks ...)全部托管在跨路由长存的
-  // zustand store 里。ChatPanel 只做「读 + 派发」,不再持有状态副本,这样切到 /projects
-  // 等其它路由再切回来时,store 里累积的 liveDelta / liveBlocks / queued 都能直接还原。
+  // zustand store 里。ChatPanel 只做「读 + 派发」,不再持有状态副本,这样切到其它路由
+  // 再切回来时,store 里累积的 liveDelta / liveBlocks / queued 都能直接还原。
   const openStream = useChatStreamsStore((s) => s.openStream);
   // 本会话的全部在流(用户轮 / 自主续轮 / 后台 subagent 活动轮),按 assistantMessageId
   // 索引。引用只在本会话有流增删 / 内容变动时才变,别的会话在流不会触发本 panel 重渲染;
@@ -264,37 +269,24 @@ function ChatPanel({
   // QueuedMessagesBar —— 别 tab 的丢弃横幅不该贴在本 tab 的 composer 上。
   const droppedQueue = useQueuedMessagesStore((s) => s.dropped);
   const [notice, setNotice] = React.useState<ChatPanelNotice | null>(null);
-  // R15a 手动指定执行目标：只在空会话态（showNewSessionPrompt）生效的瞬态选择，
-  // 随首发 Send 透传给后端（SendRequest.ExecTargetOverride，与 ModelOverride 同一
-  // 条规则）。每个 tab 独立的 ChatPanel 实例天然随 tab 切换重新挂载，不需要额外
-  // 按 agent/session 手动重置。
-  const [execTargetOverride, setExecTargetOverride] = React.useState<
-    number | null
-  >(
-    // 种子点名的执行后端；与 Agent 自己的后端相同就不算覆盖。不可用时由
-    // NewSessionExecTargetLine 照常回落到自动挑选。
-    newSessionSeed?.backendId &&
-      newSessionSeed.backendId !== newSessionAgent?.agentBackendId
-      ? newSessionSeed.backendId
-      : null,
+  // 新会话「在哪台设备上跑」与「这次改用」的引擎配置（规格 2026-11-25「会话」）：只在空
+  // 会话态生效的瞬态选择，随首发 Send 透传（SendRequest.ExecDevice / EngineProfileID）。
+  // 看板任务的种子点名了就从它起手。每个 tab 独立的 ChatPanel 实例随 tab 重新挂载，不必
+  // 手动按 agent / session 重置。
+  const [manualDevice, setManualDevice] = React.useState(
+    newSessionSeed?.execDevice ?? "",
   );
-  // 改选后生效档的 backend type（由 NewSessionExecTargetLine 报上来）。新建会话且
-  // 手动指定了执行目标时，permission mode 的 allowed 集合/默认值是 runtime 维度的，
-  // 必须跟随实际后端而不是 agent 主后端 —— 否则从 claudecode 主后端改到 codex 后端
-  // 后，pill 与 Send payload 还会带上 claudecode 才合法的 mode。
-  const [overrideBackendType, setOverrideBackendType] = React.useState<
-    string | null
-  >(null);
-  // 改选后实际生效档的目标种类与设备身份（R18）：空会话态首发时据此决定走本地 Send
-  // 还是 peer RunFresh（桌面派发）。由 NewSessionExecTargetLine 报上来。
-  const [effectiveTarget, setEffectiveTarget] = React.useState<{
-    kind: "local" | "desktop" | "daemon";
-    deviceId: string;
-    deviceName: string;
-    backendType: string;
-    llmProviderKey: string;
-    llmModelKey: string;
-  } | null>(null);
+  const [engineOverride, setEngineOverride] = React.useState(
+    newSessionSeed?.engineProfileId ?? 0,
+  );
+  // 设备芯片报上来的派发结果：undefined = 还没算出来（不拦发送），null = 所有设备都不
+  // 通过（禁用发送），否则是选中的设备与所用引擎配置。
+  const [newSessionTarget, setNewSessionTarget] = React.useState<
+    NewSessionTarget | null | undefined
+  >(undefined);
+  // 设备芯片的参数变了、新方案还没回来：手里的派发结果是旧参数算的，先拦住发送。
+  const [newSessionTargetPending, setNewSessionTargetPending] =
+    React.useState(false);
 
   const {
     session,
@@ -451,19 +443,16 @@ function ChatPanel({
   // CLI mode 控件：claudecode 使用 permission mode，codex 使用 collaboration
   // mode 的 default/plan 子集。DB 是 source-of-truth；新会话还没有 sessionId
   // 时先保存在本地 state，首发 Send payload 会把 mode 写入新 session 行。
-  // 空会话态改选了执行目标时，以该档的 backend type 为准（overrideBackendType 由
-  // NewSessionExecTargetLine 报上来），caps / pill 与 Send 都跟随实际后端。
+  // 空会话态以派发所用引擎配置的运行时为准（设备芯片报上来），caps / pill 与 Send 都跟随
+  // 它；还没算出来时先用成员行上的后端类型。
   const newSessionBackendType =
-    effectiveTarget?.backendType ||
-    (execTargetOverride && overrideBackendType
-      ? overrideBackendType
-      : (newSessionAgent?.backendType ?? ""));
+    newSessionTarget?.backendType || (newSessionAgent?.backendType ?? "");
   const activeBackendType = session?.backendType ?? newSessionBackendType;
 
   // Claude Code OAuth 配额 HUD:仅 claudecode backend 显示。device 维度优先 session
-  // (已存在的会话),sessionId=0 新建态回退到 newSessionAgent —— 否则远端 agent 起的
-  // 新会话还没发送时,quotaDeviceKey 会落到 "local" 把桌面本机配额错画上去。
-  const activeDeviceID = session?.deviceID ?? newSessionAgent?.deviceID ?? "";
+  // (已存在的会话);新会话以设备芯片选中的那台为准(还没算出来时按本机)。
+  const activeDeviceID =
+    session?.deviceID ?? (newSessionTarget ? newSessionTarget.deviceId : "");
   // 本地命令那一族(起停 PTY、命令卡结算、命令历史检索范围、未首发会话的惰性建会
   // 话)整块住在 useLocalCommandLauncher 里。
   const {
@@ -482,14 +471,8 @@ function ChatPanel({
     setNotice,
   });
   const activeDeviceName =
-    session?.deviceName ?? newSessionAgent?.deviceName ?? "";
-  const quotaDeviceKey =
-    activeBackendType === "claudecode"
-      ? activeDeviceID
-        ? `remote:${activeDeviceID}`
-        : "local"
-      : "";
-  const quotaUsage = useCCUsage(quotaDeviceKey);
+    session?.deviceName ??
+    (newSessionTarget ? newSessionTarget.deviceName : "");
   const quotaDeviceLabel = activeDeviceID
     ? activeDeviceName || `device #${activeDeviceID}`
     : t("chatPanel.localDevice");
@@ -497,7 +480,7 @@ function ChatPanel({
   // 已有 session 走 GetSessionCapabilities;新对话(sessionId<=0)按
   // newSessionBackendType 走 GetBackendCapabilities — 这样 PermissionModePill
   // 在新对话首发前就能正确渲染并落定 backend 预设的 defaultPermissionMode。改选
-  // 执行目标后 newSessionBackendType 跟随实际后端，caps 也随之更新。
+  // 设备或引擎配置后 newSessionBackendType 跟随实际后端，caps 也随之更新。
   const { caps: sessionCaps } = useSessionCapabilities(
     sessionId > 0 ? sessionId : undefined,
   );
@@ -640,6 +623,65 @@ function ChatPanel({
     },
     [sessionId, t],
   );
+  // 引擎配置（规格 2026-11-25「会话」）：新会话所用的那份（换用的，否则成员生效的）决定
+  // 模型胶囊跟随谁、CLI 目录与权限预设；首发派到另一台桌面端时带它的账号级同步身份。
+  // 模型胶囊弹层顶部的「引擎配置」一节在新会话里可换，第一轮发出后只读显示钉住的那份。
+  const { profiles: engineProfiles, loaded: engineProfilesLoaded } =
+    useEngineProfiles(Boolean(newSessionAgent) || sessionId > 0);
+  // 种子（看板任务）点名的引擎配置已经删了：丢掉它，按成员生效的那份派发 —— 带着它首发
+  // 只会换来「引擎配置不存在」。
+  React.useEffect(() => {
+    if (
+      engineProfilesLoaded &&
+      engineOverride > 0 &&
+      !engineProfiles.some((p) => p.id === engineOverride)
+    ) {
+      setEngineOverride(0);
+    }
+  }, [engineProfilesLoaded, engineProfiles, engineOverride]);
+  const newSessionEngineId =
+    newSessionTarget?.engineProfileId || engineOverride;
+  const newSessionEngine = React.useMemo(
+    () =>
+      sessionId > 0 || !newSessionEngineId
+        ? undefined
+        : engineProfiles.find((p) => p.id === newSessionEngineId),
+    [engineProfiles, newSessionEngineId, sessionId],
+  );
+  const memberEngineId = newSessionTarget?.memberEngineProfileId ?? 0;
+  const pinnedEngineId = session?.engineProfileId ?? 0;
+  const engineSection = React.useMemo<PickerEngineSection | undefined>(() => {
+    if (engineProfiles.length === 0) return undefined;
+    const options = engineProfiles.map((p) => ({
+      id: String(p.id),
+      name: p.name,
+      runtime: p.type,
+      detail: p.llmProviderName || undefined,
+    }));
+    if (sessionId > 0) {
+      return pinnedEngineId > 0
+        ? { options, selectedId: String(pinnedEngineId), locked: true }
+        : undefined;
+    }
+    if (!newSessionEngineId) return undefined;
+    return {
+      options,
+      selectedId: String(newSessionEngineId),
+      memberDefaultId: memberEngineId ? String(memberEngineId) : undefined,
+      onSelect: (id) => {
+        const next = Number(id);
+        // 选回成员默认的那份 = 不再换用。
+        setEngineOverride(next === memberEngineId ? 0 : next);
+      },
+    };
+  }, [
+    engineProfiles,
+    sessionId,
+    pinnedEngineId,
+    newSessionEngineId,
+    memberEngineId,
+  ]);
+
   // PermissionMode pill 数据从 caps.permissionModeMeta 拉;caps 未到位时
   // 用空 meta 做 placeholder(pill 整体被 isModeSwitchable 守护)。
   const permissionModeMeta =
@@ -654,7 +696,9 @@ function ChatPanel({
     // 新会话场景下 session 还不存在 → initialMode 是 undefined；
     // 这里把 backend 管理员预设透下去，让 pill 起手值和 chat_svc.Send
     // spawn 时的 mode 一致（否则会被硬编码默认值覆盖）。
-    backendDefaultMode: newSessionAgent?.defaultPermissionMode,
+    backendDefaultMode:
+      newSessionEngine?.defaultPermissionMode ??
+      newSessionAgent?.defaultPermissionMode,
   });
   // switchableDuringTurn=false 的 runtime(典型 codex)在 turn 进行中不允许切 mode。
   const modeSwitchingDisabled =
@@ -673,14 +717,15 @@ function ChatPanel({
   // 选中后立即持久化（SetChatSessionModelTarget），成功再 reloadSession() 把新追加的
   // switch notice 拉进 transcript。
   const providerPill = useProviderPill({
-    backendId:
-      sessionId > 0
-        ? session?.agentBackendId
-        : execTargetOverride || newSessionAgent?.agentBackendId,
+    // CLI 自带模型目录按会话钉住的引擎配置（新会话：所用的那份）在它那台设备上取
+    // （规格 2026-11-25「会话」）。
+    engineProfileId:
+      sessionId > 0 ? session?.engineProfileId : newSessionEngine?.id,
+    engineSection,
     boundCLIModel:
       sessionId > 0
         ? session?.agentCLIModel
-        : draftCLIModelBinding(newSessionAgent, execTargetOverride),
+        : (newSessionEngine?.defaultModel ?? newSessionAgent?.agentCLIModel),
     persistedCLIModelMode: session?.cliModelMode,
     persistedCLIModel: session?.cliModel,
     actualCLIModel: session?.actualCLIModel,
@@ -691,20 +736,17 @@ function ChatPanel({
     boundProviderKey:
       sessionId > 0
         ? session?.agentProviderKey
-        : (effectiveTarget?.llmProviderKey ?? newSessionAgent?.llmProviderKey),
+        : (newSessionTarget?.llmProviderKey ?? newSessionAgent?.llmProviderKey),
     boundModelKey:
       sessionId > 0
         ? session?.agentModelKey
-        : (effectiveTarget?.llmModelKey ?? undefined),
+        : (newSessionTarget?.llmModelKey ?? undefined),
     sessionId,
     persistedProviderKey: sessionId > 0 ? session?.providerKey : undefined,
     persistedModelKey: sessionId > 0 ? session?.modelKey : undefined,
-    // 远端执行时以目标 daemon 目录为可运行事实源（task 6 决策 12）：pill 据此禁用
-    // daemon 上缺失/未同步的目标，并对旧 daemon 禁用 fixed-model。
-    executionLocation:
-      sessionId > 0
-        ? (session?.deviceID ?? "")
-        : (effectiveTarget?.deviceId ?? newSessionAgent?.deviceID ?? ""),
+    // 远端执行时只看目标设备公布的 fixed-model 能力位（供应商随这一轮带租约，不再按设备
+    // 目录门控）；最近使用按执行位置隔离。
+    executionLocation: activeDeviceID,
     onSwitched: reloadAfterChange,
   });
 
@@ -721,7 +763,7 @@ function ChatPanel({
   const reasoningEffortPill = useReasoningEffortPill({
     sessionId,
     // 两格在 DTO 上是裸 string(落库前已按 entity 那张六档表校验过),窄化成档位
-    // 联合类型的做法与后端编辑器里那一处一致(agentre-ui/engine/agent-backends.tsx)。
+    // 联合类型的做法与后端编辑器里那一处一致(agentre-ui/engine/engine-profiles.tsx)。
     persistedReasoningEffort:
       sessionId > 0
         ? ((session?.reasoningEffort ?? "") as ReasoningEffortValue)
@@ -815,8 +857,10 @@ function ChatPanel({
     permissionModeValue: permissionMode.mode,
     supportsImageInput,
     supportsCompactRPC,
-    execTargetOverride,
-    effectiveTarget,
+    newSessionTarget: newSessionTarget ?? null,
+    execDevice: manualDevice,
+    engineProfileId: engineOverride,
+    engineProfileSyncId: newSessionEngine?.syncId,
     cliModelMode: providerPill.cliModelMode,
     cliModel: providerPill.cliModel,
     providerKey: providerPill.providerKey,
@@ -866,7 +910,8 @@ function ChatPanel({
   // 看板「开始会话」的种子：输入框预填一次（不发送），模型目标在生效后端落定后预选
   // 一次——后端落定前预选会被 pill 随后端类型变化的重置抹掉。
   const seedTextAppliedRef = React.useRef<NewSessionSeed | null>(null);
-  const seedModelAppliedRef = React.useRef<NewSessionSeed | null>(null);
+  const [seedModelApplied, setSeedModelApplied] =
+    React.useState<NewSessionSeed | null>(null);
   const setProviderTarget = providerPill.setTarget;
   React.useEffect(() => {
     if (!newSessionSeed || sessionId > 0) return;
@@ -875,33 +920,50 @@ function ChatPanel({
       if (newSessionSeed.text)
         composerRef.current?.appendDraft(newSessionSeed.text);
     }
-    if (seedModelAppliedRef.current === newSessionSeed) return;
-    if (!newSessionSeed.providerKey) {
-      seedModelAppliedRef.current = newSessionSeed;
+    if (seedModelApplied === newSessionSeed || !newSessionSeed.providerKey) {
       return;
     }
-    if (!effectiveTarget) return;
-    seedModelAppliedRef.current = newSessionSeed;
-    // 点名的执行后端不可用而被回落时，模型属于那个后端，不再套到默认后端上。
-    if (
-      newSessionSeed.backendId &&
-      newSessionSeed.backendId !== newSessionAgent?.agentBackendId &&
-      !execTargetOverride
-    ) {
-      return;
-    }
+    // 派发结果（所用引擎配置的运行时）落定后再预选，否则会被 pill 随后端类型变化的重置抹掉。
+    if (!newSessionTarget) return;
+    setSeedModelApplied(newSessionSeed);
     setProviderTarget({
       providerKey: newSessionSeed.providerKey,
       modelKey: newSessionSeed.modelKey ?? "",
     });
   }, [
     newSessionSeed,
+    seedModelApplied,
     sessionId,
-    effectiveTarget,
-    execTargetOverride,
-    newSessionAgent?.agentBackendId,
+    newSessionTarget,
     setProviderTarget,
   ]);
+
+  // Claude 配额只描述下一轮会用 Claude 账号登录的那次运行：claudecode 且没有供应商。
+  // 供应商取 providerPill 已经算好的 effectiveKey（会话 override > 引擎绑定，新会话再
+  // 叠加瞬态选择），这里不另写一套优先级。轮中改供应商只影响下一轮
+  // （SetChatSessionModelTarget），所以跟用户眼前选中的那一项走。
+  const newSessionRouteUnknown =
+    sessionId === 0 &&
+    (newSessionTarget === undefined ||
+      newSessionTarget === null ||
+      newSessionTargetPending);
+  // 看板种子点名了供应商：pill 还没把种子应用上时，不能先按 CLI 登录取一次配额。
+  const seedProviderPending =
+    sessionId === 0 &&
+    Boolean(newSessionSeed?.providerKey) &&
+    seedModelApplied !== newSessionSeed;
+  const quotaRouteKnown =
+    sessionId > 0 ? Boolean(session) : !newSessionRouteUnknown;
+  const quotaDeviceKey =
+    quotaRouteKnown &&
+    !seedProviderPending &&
+    activeBackendType === "claudecode" &&
+    providerPill.effectiveKey === ""
+      ? activeDeviceID
+        ? `remote:${activeDeviceID}`
+        : "local"
+      : "";
+  const quotaUsage = useCCUsage(quotaDeviceKey);
   const stableProviderPill = useShallowStable(providerPill);
   const stableReasoningEffortPill = useShallowStable(reasoningEffortPill);
   const queuedItems = currentQueued ?? EMPTY_QUEUED;
@@ -956,7 +1018,9 @@ function ChatPanel({
   const composerTrailingControls = React.useMemo(
     () => (
       <>
-        <QuotaMeter data={quotaUsage} deviceLabel={quotaDeviceLabel} />
+        {quotaDeviceKey ? (
+          <QuotaMeter data={quotaUsage} deviceLabel={quotaDeviceLabel} />
+        ) : null}
         {composerContextUsage && composerContextUsage.max > 0 ? (
           <ContextMeter
             used={composerContextUsage.used}
@@ -973,6 +1037,7 @@ function ChatPanel({
     ),
     [
       composerContextUsage,
+      quotaDeviceKey,
       quotaDeviceLabel,
       quotaUsage,
       stableReasoningEffortPill,
@@ -1091,12 +1156,12 @@ function ChatPanel({
 
   // ── render ──
   const showNewSessionPrompt = !sessionId && newSessionAgent;
-  // 不可对话 Agent（chattable===false）的新 tab：输入框上方内联引导块 + 禁用 composer。
-  // 用 === false 判定：newSessionAgent 缺 chattable 字段（如测试/部分数据）时保持现状可用。
-  const showNewSessionGuard = Boolean(
-    showNewSessionPrompt && newSessionAgent?.chattable === false,
-  );
   const showEmpty = !sessionId && !newSessionAgent;
+  // 所有设备都不通过（设备芯片报 null）：空态说清原因与修复，发送按钮禁用。
+  const noDeviceCanRun =
+    Boolean(showNewSessionPrompt) && newSessionTarget === null;
+  const newSessionTargetSettling =
+    Boolean(showNewSessionPrompt) && newSessionTargetPending;
 
   // ── 头部 ──
   // 头部在「已有会话 / 新建未首发 / 加载中 / 加载失败」四态都渲染，高度写死为两行
@@ -1171,7 +1236,6 @@ function ChatPanel({
             file={
               <FilePreviewPanel
                 sessionId={session?.id ?? 0}
-                messages={messages}
                 cwd={session?.cwd ?? ""}
                 actions={
                   <EditorSplitFileActions sessionId={session?.id ?? 0} />
@@ -1250,14 +1314,18 @@ function ChatPanel({
                             })}
                       </div>
                       {newSessionAgent ? (
-                        <NewSessionExecTargetLine
+                        <NewSessionDeviceHost
                           agentId={newSessionAgent.id}
                           agentName={newSessionAgent.name}
                           projectId={newSessionContext?.projectId ?? 0}
-                          overrideBackendId={execTargetOverride}
-                          onOverride={setExecTargetOverride}
-                          onOverrideBackendType={setOverrideBackendType}
-                          onEffectiveTarget={setEffectiveTarget}
+                          projectName={newSessionProjectName}
+                          engineProfileId={engineOverride}
+                          manualDevice={manualDevice}
+                          profiles={engineProfiles}
+                          onManualDevice={setManualDevice}
+                          onUseEngineProfile={setEngineOverride}
+                          onTarget={setNewSessionTarget}
+                          onPending={setNewSessionTargetPending}
                         />
                       ) : null}
                     </div>
@@ -1375,10 +1443,31 @@ function ChatPanel({
                         onDismiss={() => setNotice(null)}
                       />
                     ) : null}
+                    <UnsavedTurnNotice sessionId={sessionId} />
+
+                    {/* 会话所在设备已移除（spec 2026-11-30）：与下面的离线二选一。 */}
+                    {session && session.deviceID && session.deviceRemoved ? (
+                      <MachineRemovedBanner
+                        machineName={session.deviceName}
+                        fingerprint={session.deviceID}
+                        onStartNew={() =>
+                          useChatTabsStore
+                            .getState()
+                            .openNewSession(
+                              session.projectId ?? 0,
+                              session.agentId,
+                              "",
+                            )
+                        }
+                      />
+                    ) : null}
 
                     {/* 会话所在机器离线（R15b）：钉住的档在远端且当前离线，续轮不会改派——
                   给一条走得通的路，而不是让用户对着卡死的输入框干等。 */}
-                    {session && session.deviceID && session.online === false ? (
+                    {session &&
+                    session.deviceID &&
+                    !session.deviceRemoved &&
+                    session.online === false ? (
                       <MachineOfflineBanner
                         machineName={session.deviceName || session.deviceID}
                         onStartNew={() =>
@@ -1394,9 +1483,6 @@ function ChatPanel({
                     ) : null}
 
                     {/* ── Composer ── */}
-                    {showNewSessionGuard && newSessionAgent ? (
-                      <NewSessionChatGuard agent={newSessionAgent} />
-                    ) : null}
                     <ChatComposer
                       ref={composerRef}
                       sending={sendInFlight}
@@ -1409,16 +1495,8 @@ function ChatPanel({
                       onCancelEdit={handleCancelEdit}
                       // 新建会话场景下，ChatPanel 的 key 变化让 Composer 重新挂载 → 自动抓焦点，
                       // 用户一进来就能直接打字。续聊已有会话不抢焦点，避免打断侧栏切换的鼠标交互。
-                      // 不可对话 Agent 的输入框已禁用，不再抢焦点。
-                      autoFocusOnMount={
-                        !!newSessionAgent && !showNewSessionGuard
-                      }
-                      disabled={showNewSessionGuard}
-                      placeholder={
-                        showNewSessionGuard
-                          ? t("chatPanel.newSession.guard.placeholder")
-                          : undefined
-                      }
+                      autoFocusOnMount={!!newSessionAgent}
+                      disabled={noDeviceCanRun || newSessionTargetSettling}
                       // 窄栏放不下底栏那排设置与计量，只留输入与发送。
                       leadingControls={
                         fileFull ? undefined : composerLeadingControls

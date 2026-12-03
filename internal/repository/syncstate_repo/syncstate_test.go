@@ -104,7 +104,7 @@ func TestSaveMeta(t *testing.T) {
 }
 
 // TestClaimForAccount_GivenUnownedRows R12a：登录前已有的行归入当前账号；没有同步
-// 标识的历史行就地补一个。只认领**存活**的行——本机已经软删的行不该被当成一次新建
+// 标识的行就地补一个。只认领**存活**的行——本机已经软删的行不该被当成一次新建
 // 推上账号（R6）。未归属的行版本号本来就是 0，认领不动它。
 func TestClaimForAccount_GivenUnownedRows(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
@@ -116,7 +116,7 @@ func TestClaimForAccount_GivenUnownedRows(t *testing.T) {
 			AddRow(int64(2), "", int64(0), int64(0)))
 	// 整批一个事务：认领了却没能入队的半截状态此后没有任何取数会看见（见
 	// TestClaimForAccount_GivenOneUpdateFails_RollsBackTheWholeBatch）。已有 sync_id
-	// 的行按集合 UPDATE 归户；没有 sync_id 的历史行现铸一个标识，只能逐行处理。
+	// 的行按集合 UPDATE 归户；没有 sync_id 的行现铸一个标识，只能逐行处理。
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE `projects` SET `sync_account_id`=\\? WHERE id IN \\(\\?\\)").
 		WithArgs(int64(7), int64(1)).WillReturnResult(sqlmock.NewResult(0, 1))
@@ -129,7 +129,7 @@ func TestClaimForAccount_GivenUnownedRows(t *testing.T) {
 	require.Len(t, rows, 2)
 	assert.Equal(t, "p-known", rows[0].SyncID)
 	assert.Zero(t, rows[0].Version, "未归属的行从没拿过版本号")
-	assert.NotEmpty(t, rows[1].SyncID, "历史行就地补一个标识")
+	assert.NotEmpty(t, rows[1].SyncID, "没有标识的行就地补一个")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -165,7 +165,7 @@ func TestClaimForAccount_GivenDriverReportsTheRowidUnderItsDeclaredName(t *testi
 	require.NoError(t, err)
 	require.Len(t, rows, 2)
 	assert.Equal(t, "p-known", rows[0].SyncID, "行序不动：两条 UPDATE 发的正是这两行的主键")
-	assert.NotEmpty(t, rows[1].SyncID, "历史行就地补一个标识")
+	assert.NotEmpty(t, rows[1].SyncID, "没有标识的行就地补一个")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -324,8 +324,7 @@ func TestClaimForAccount_GivenMoreRowsThanOneBatch_ClaimsTheTailInASecondUpdate(
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestClaimForAccount_GivenTableWithoutStatus_SkipsStatusFilter 成员关系与执行目标是
-// 硬删，没有 status 列——认领时不能把一个不存在的列拼进 SQL。
+// TestClaimForAccount_GivenTableWithoutStatus_SkipsStatusFilter 成员关系是硬删，没有 status 列——认领时不能把一个不存在的列拼进 SQL。
 func TestClaimForAccount_GivenTableWithoutStatus_SkipsStatusFilter(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := NewSyncState()
@@ -389,16 +388,16 @@ func TestListUnversioned(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestListUnversioned_GivenTableWithoutStatus_SkipsStatusFilter 成员关系与执行目标是
+// TestListUnversioned_GivenTableWithoutStatus_SkipsStatusFilter 成员关系与任务关联是
 // 硬删，没有 status 列——不能把一个不存在的列拼进 SQL。
 func TestListUnversioned_GivenTableWithoutStatus_SkipsStatusFilter(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := NewSyncState()
-	mock.ExpectQuery("SELECT sync_id FROM `agent_exec_targets` WHERE sync_account_id = \\? AND sync_version = 0 AND sync_deleted_at = 0 AND sync_id != ''").
+	mock.ExpectQuery("SELECT sync_id FROM `project_agents` WHERE sync_account_id = \\? AND sync_version = 0 AND sync_deleted_at = 0 AND sync_id != ''").
 		WithArgs(int64(7)).
 		WillReturnRows(sqlmock.NewRows([]string{"sync_id"}))
 
-	rows, err := repo.ListUnversioned(ctx, syncwire.KindAgentExecTarget, 7)
+	rows, err := repo.ListUnversioned(ctx, syncwire.KindProjectAgent, 7)
 	require.NoError(t, err)
 	assert.Empty(t, rows)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -410,23 +409,23 @@ func TestListUnversioned_GivenTableWithoutStatus_SkipsStatusFilter(t *testing.T)
 func TestListUnsyncedTombstones(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := NewSyncState()
-	mock.ExpectQuery("SELECT sync_id,sync_version FROM `agent_backends` WHERE \\(sync_account_id = \\? AND sync_version != 0 AND sync_deleted_at = 0 AND sync_id != ''\\) AND status = \\?").
+	mock.ExpectQuery("SELECT sync_id,sync_version FROM `engine_profiles` WHERE \\(sync_account_id = \\? AND sync_version != 0 AND sync_deleted_at = 0 AND sync_id != ''\\) AND status = \\?").
 		WithArgs(int64(7), consts.DELETE).
 		WillReturnRows(sqlmock.NewRows([]string{"sync_id", "sync_version"}).
 			AddRow("be-1", int64(42)).AddRow("be-2", int64(7)))
 
-	rows, err := repo.ListUnsyncedTombstones(ctx, syncwire.KindAgentBackend, 7)
+	rows, err := repo.ListUnsyncedTombstones(ctx, syncwire.KindEngineProfile, 7)
 	require.NoError(t, err)
 	assert.Equal(t, []ClaimedRow{{SyncID: "be-1", Version: 42}, {SyncID: "be-2", Version: 7}}, rows)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestListUnsyncedTombstones_GivenTableWithoutStatus_ReturnsNothing 成员关系与执行目标
+// TestListUnsyncedTombstones_GivenTableWithoutStatus_ReturnsNothing 成员关系与任务关联
 // 是硬删：行已经不在了，没有「软删但没上行」这个状态可查，也没有 status 列可拼。
 // 它们的删除靠父行的级联入队送达（notify.enqueue 的 children 分支）。
 func TestListUnsyncedTombstones_GivenTableWithoutStatus_ReturnsNothing(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
-	rows, err := NewSyncState().ListUnsyncedTombstones(ctx, syncwire.KindAgentExecTarget, 7)
+	rows, err := NewSyncState().ListUnsyncedTombstones(ctx, syncwire.KindProjectAgent, 7)
 	require.NoError(t, err)
 	assert.Empty(t, rows)
 	assert.NoError(t, mock.ExpectationsWereMet())
@@ -527,4 +526,47 @@ func TestListUnsyncedTombstones_GivenMemories_ReturnsNothing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, rows)
 	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+// 引擎配置、设备偏好、CLI 路径覆盖三张表都是软删表、有自增 id：每个同步入口都要认得它们，
+// 否则新类型的推拉第一步就以 ErrUnknownKind 打断整轮同步。
+func TestClaimForAccount_GivenEngineDeviceKinds_ResolvesEveryTable(t *testing.T) {
+	for _, tc := range []struct{ kind, table string }{
+		{syncwire.KindEngineProfile, "engine_profiles"},
+		{syncwire.KindDevicePref, "device_prefs"},
+		{syncwire.KindDeviceCLIPath, "device_cli_paths"},
+	} {
+		ctx, _, mock := testutils.Database(t)
+		mock.ExpectQuery("SELECT id,sync_id,sync_version,sync_account_id FROM `"+tc.table+
+			"` WHERE \\(\\(sync_account_id = 0 OR sync_account_id <> \\?\\) AND sync_deleted_at = 0\\) AND status = \\?").
+			WithArgs(int64(7), consts.ACTIVE).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "sync_id", "sync_version", "sync_account_id"}))
+
+		rows, err := NewSyncState().ClaimForAccount(ctx, tc.kind, 7)
+		require.NoError(t, err, tc.kind)
+		assert.Empty(t, rows)
+		assert.NoError(t, mock.ExpectationsWereMet(), tc.kind)
+	}
+}
+
+func TestFindLocalIDAndSaveMeta_GivenEngineDeviceKinds_ResolveTable(t *testing.T) {
+	for _, tc := range []struct{ kind, table string }{
+		{syncwire.KindEngineProfile, "engine_profiles"},
+		{syncwire.KindDevicePref, "device_prefs"},
+		{syncwire.KindDeviceCLIPath, "device_cli_paths"},
+	} {
+		ctx, _, mock := testutils.Database(t)
+		mock.ExpectQuery("SELECT id FROM `" + tc.table + "` WHERE sync_id = \\? AND sync_id != ''$").
+			WithArgs("x-1").
+			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(3)))
+		id, err := NewSyncState().FindLocalID(ctx, tc.kind, "x-1")
+		require.NoError(t, err, tc.kind)
+		assert.Equal(t, int64(3), id)
+
+		mock.ExpectBegin()
+		mock.ExpectExec("UPDATE `" + tc.table + "` SET").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectCommit()
+		require.NoError(t, NewSyncState().SaveMeta(ctx, tc.kind, "x-1", syncmeta_entity.SyncMeta{SyncVersion: 2}), tc.kind)
+		assert.NoError(t, mock.ExpectationsWereMet(), tc.kind)
+	}
 }

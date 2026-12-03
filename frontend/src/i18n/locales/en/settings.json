@@ -62,7 +62,8 @@
       "title": "Import Complete"
     },
     "scopes": {
-      "agent-backends": "Agent Backends",
+      "device-prefs": "Device Preferences",
+      "engine-profiles": "Engine Profiles",
       "llm-providers": "LLM Providers",
       "organization": "Organization",
       "remote-devices": "Remote Devices"
@@ -70,9 +71,9 @@
     "title": "Data & Backup"
   },
   "settings": {
-    "agentBackend": {
-      "description": "Configure agent execution engines and their models. Runtime options such as working directory and permission mode are configured per agent in Organization → Agent.",
-      "title": "Agent Backends"
+    "engineProfile": {
+      "description": "The execution engines that agents and departments reference: runtime, model source, permissions and environment. Which device runs a session is decided by the Devices page and the dispatch rules.",
+      "title": "Engine Profiles"
     },
     "appearance": {
       "colorMode": {
@@ -122,21 +123,11 @@
       }
     },
     "localProxy": {
-      "description": "Configure the app's built-in LLM Gateway. claudecode and codex subprocesses send HTTP requests here; the app authenticates them with a temporary token and forwards requests to the real LLM provider without exposing secrets outside the app.",
+      "description": "Configure the app's built-in LLM Gateway. claudecode and codex subprocesses send all HTTP requests here and authenticate with a token issued by the app; the CLI process never gets the provider key. When a session runs on agentred, the key is leased to it temporarily and kept only in memory there.",
       "title": "Local HTTP Proxy"
     },
     "llmProvider": {
       "description": "Configure available model sources. After saving, Agentre can fetch the models available under the account and fill in each model's capabilities automatically.",
-      "gapList": {
-        "configure": "Configure",
-        "configureAria": "Configure {{name}}",
-        "heading": "Needs setup · {{count}}",
-        "reasons": {
-          "providerInactive": "Provider not activated",
-          "backendRequiresProvider": "Backend has no provider"
-        },
-        "title": "Needs setup"
-      },
       "title": "LLM Providers"
     },
     "notifications": {
@@ -178,10 +169,10 @@
     },
     "nav": {
       "about": "About",
-      "agentBackend": "Agent Backends",
-      "agentBackendGap": "{{label}}, {{count}} agent has no backend yet",
-      "agentBackendGap_one": "{{label}}, {{count}} agent has no backend yet",
-      "agentBackendGap_other": "{{label}}, {{count}} agents have no backend yet",
+      "engineProfile": "Engine Profiles",
+      "engineProfileGap": "{{label}}, {{count}} agent has no engine profile yet",
+      "engineProfileGap_one": "{{label}}, {{count}} agent has no engine profile yet",
+      "engineProfileGap_other": "{{label}}, {{count}} agents have no engine profile yet",
       "appearance": "Appearance",
       "dataBackup": "Data & Backup",
       "engine": "Engine",
@@ -191,13 +182,10 @@
       "keyboardShortcuts": "Keyboard Shortcuts",
       "localProxy": "Local HTTP Proxy",
       "llmProvider": "LLM Providers",
-      "llmProviderGap": "{{label}}, {{count}} agent needs an activated LLM provider",
-      "llmProviderGap_one": "{{label}}, {{count}} agent needs an activated LLM provider",
-      "llmProviderGap_other": "{{label}}, {{count}} agents need an activated LLM provider",
       "mcpServers": "MCP Servers",
       "memory": "Memory",
       "notifications": "Notifications",
-      "remoteDevices": "Remote",
+      "remoteDevices": "Devices",
       "settings": "Settings",
       "skillsTools": "Skills / Tools",
       "sync": "Sync",
@@ -254,8 +242,8 @@
       "title": "Exposed Routes"
     },
     "security": {
-      "description": "Real LLM provider secrets stay in main-process memory. CLI subprocesses receive temporary tokens issued by the app. Tokens are valid for only 60 seconds, revoked immediately after tests, and never written to .env, config, or process args.",
-      "title": "Secrets Stay in the App"
+      "description": "The desktop keeps provider keys in the OS keychain. CLI subprocesses never get the provider key; they get a token issued by the app, and the local gateway swaps in the real key only when forwarding. Connection-test tokens expire after 60 seconds and are revoked as soon as the test ends.",
+      "title": "Keys and tokens"
     },
     "status": {
       "notStarted": "Not started",

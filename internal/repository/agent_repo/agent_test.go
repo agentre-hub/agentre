@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 )
 
@@ -24,10 +25,9 @@ func TestCreate(t *testing.T) {
 	ctx, mock, repo := setupRepo(t)
 	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO `agents`").WillReturnResult(sqlmock.NewResult(42, 1))
-	mock.ExpectExec("INSERT INTO `agent_exec_targets`").WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectCommit()
 
-	err := repo.Create(ctx, &agent_entity.Agent{Name: "Eva", DepartmentID: 1, AgentBackendID: 1, Status: consts.ACTIVE})
+	err := repo.Create(ctx, &agent_entity.Agent{Name: "Eva", DepartmentID: 1, Status: consts.ACTIVE})
 	require.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
@@ -37,7 +37,6 @@ func TestFindByName(t *testing.T) {
 	mock.ExpectQuery("SELECT \\* FROM `agents` WHERE name = \\? AND status = \\? ORDER BY `agents`.`id` LIMIT \\?").
 		WithArgs("Eva", consts.ACTIVE, 1).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name"}).AddRow(int64(42), "Eva"))
-	expectExecTargetHydration(mock, int64(42))
 
 	got, err := repo.FindByName(ctx, "Eva")
 	require.NoError(t, err)
@@ -52,7 +51,6 @@ func TestFindSystem(t *testing.T) {
 		WithArgs("DEFAULT", consts.ACTIVE, 1).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "name", "system_badge"}).
 			AddRow(int64(1), "CEO 助手", "DEFAULT"))
-	expectExecTargetHydration(mock, int64(1))
 
 	got, err := repo.FindSystem(ctx)
 	require.NoError(t, err)
@@ -66,7 +64,6 @@ func TestListByDepartment(t *testing.T) {
 	mock.ExpectQuery("SELECT \\* FROM `agents` WHERE department_id = \\? AND parent_agent_id = \\? AND status = \\? ORDER BY sort_order ASC, id ASC").
 		WithArgs(int64(7), int64(0), consts.ACTIVE).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(101)).AddRow(int64(102)))
-	expectExecTargetHydration(mock, int64(101), int64(102))
 
 	rows, err := repo.ListByDepartment(ctx, 7)
 	require.NoError(t, err)
@@ -79,33 +76,11 @@ func TestListByParent(t *testing.T) {
 	mock.ExpectQuery("SELECT \\* FROM `agents` WHERE parent_agent_id = \\? AND status = \\? ORDER BY sort_order ASC, id ASC").
 		WithArgs(int64(7), consts.ACTIVE).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(int64(101)).AddRow(int64(102)))
-	expectExecTargetHydration(mock, int64(101), int64(102))
 
 	rows, err := repo.ListByParent(ctx, 7)
 	require.NoError(t, err)
 	assert.Len(t, rows, 2)
 	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestCountByBackends(t *testing.T) {
-	ctx, mock, repo := setupRepo(t)
-	mock.ExpectQuery("SELECT agent_exec_targets.agent_backend_id AS agent_backend_id, COUNT\\(DISTINCT agent_exec_targets.agent_id\\) AS cnt FROM `agent_exec_targets` JOIN agents ON agents.id = agent_exec_targets.agent_id WHERE agent_exec_targets.agent_backend_id IN \\(\\?,\\?\\) AND agents.status = \\? GROUP BY `agent_exec_targets`.`agent_backend_id`").
-		WithArgs(int64(3), int64(7), consts.ACTIVE).
-		WillReturnRows(sqlmock.NewRows([]string{"agent_backend_id", "cnt"}).
-			AddRow(int64(3), int64(2)).
-			AddRow(int64(7), int64(5)))
-
-	counts, err := repo.CountByBackends(ctx, []int64{3, 7})
-	require.NoError(t, err)
-	assert.Equal(t, map[int64]int64{3: 2, 7: 5}, counts)
-	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-func TestCountByBackends_Empty(t *testing.T) {
-	ctx, _, repo := setupRepo(t)
-	counts, err := repo.CountByBackends(ctx, nil)
-	require.NoError(t, err)
-	assert.Empty(t, counts)
 }
 
 func TestUpdatePlacement(t *testing.T) {
@@ -217,5 +192,26 @@ func TestAgentSetMemoryEnabled(t *testing.T) {
 	mock.ExpectCommit()
 
 	require.NoError(t, repo.SetMemoryEnabled(ctx, 42, false))
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
+func TestAgentRepo_Create_GivenMemoryDisabled_ThenInsertKeepsZero(t *testing.T) {
+	ctx, mock, repo := setupRepo(t)
+	mock.ExpectBegin()
+	mock.ExpectExec("INSERT INTO `agents`").WithArgs(
+		"Memory off", "d", "", "", "", "", int64(1), int64(0), 0, "[]", "[]",
+		consts.ACTIVE, false, int64(1000), int64(2000),
+		"agent-memory-off", int64(0), int64(0), int64(0), "", int64(0),
+		false, int64(0), "{}", "", "[]",
+	).WillReturnResult(sqlmock.NewResult(42, 1))
+	mock.ExpectCommit()
+
+	err := repo.Create(ctx, &agent_entity.Agent{
+		Name: "Memory off", Description: "d", DepartmentID: 1, PromptJSON: "[]", ToolsJSON: "[]",
+		Status: consts.ACTIVE, Createtime: 1000, Updatetime: 2000,
+		SyncMeta:      syncmeta_entity.SyncMeta{SyncID: "agent-memory-off"},
+		MemoryEnabled: false, ExecConstraintJSON: "{}", SkillGrantsJSON: "[]",
+	})
+	require.NoError(t, err)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }

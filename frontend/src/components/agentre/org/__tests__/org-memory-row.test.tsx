@@ -7,6 +7,7 @@ import { OrgDetailAgent } from "../org-detail-agent";
 import { OrgDetailDepartment } from "../org-detail-department";
 import { OrgMemoryRow } from "../org-memory-row";
 import type { OrgAgent, OrgDepartment } from "../types";
+import { noEngineWrites } from "./engine-props";
 
 // 「记忆 N 条」是 agent 详情、部门详情、项目设置三处共有的一行：数字取自
 // MemoryCountsByOwner，点一下带着归属跳到记忆页。读数失败不能拖垮宿主页面。
@@ -119,11 +120,10 @@ const agent = {
   departmentName: "工程部",
   parentAgentId: 0,
   parentAgentName: "",
-  agentBackendId: 5,
+  engineProfileId: 5,
   sortOrder: 1,
   prompt: [],
   skills: [],
-  execTargets: [],
   tools: [],
   createtime: 0,
   updatetime: 0,
@@ -140,7 +140,8 @@ describe("detail pages carry the memory row", () => {
         agent={agent}
         departments={[dept]}
         agents={[]}
-        backends={[]}
+        engineProfiles={[]}
+        engineWrites={noEngineWrites()}
         isLeadOf={null}
         onUpdate={vi.fn()}
         onMove={vi.fn()}
@@ -168,6 +169,8 @@ describe("detail pages carry the memory row", () => {
         allDepartments={[dept]}
         allAgents={[]}
         leadCandidates={[]}
+        engineProfiles={[]}
+        onSetEngine={vi.fn()}
         onUpdate={vi.fn()}
         onMove={vi.fn()}
         onDelete={vi.fn()}
@@ -190,6 +193,8 @@ describe("detail pages carry the memory row", () => {
         allDepartments={[dept]}
         allAgents={[]}
         leadCandidates={[]}
+        engineProfiles={[]}
+        onSetEngine={vi.fn()}
         onUpdate={vi.fn()}
         onMove={vi.fn()}
         onDelete={vi.fn()}

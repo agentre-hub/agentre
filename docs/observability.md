@@ -45,13 +45,13 @@ There is no lint rule pinning this boundary — review new logging sites deliber
 
 - **Message: lowercase, with a `package.Method:` prefix**, so the emitting site is greppable.
 - **Dynamic values go into structured `zap.Xxx(...)` fields — never `fmt.Sprintf` into the message.** Concatenated, they cannot be filtered or aggregated.
-- **Field names are camelCase.** New or modified fields follow this rule. A few existing `hook_svc` sites still use the legacy `hook_id`; they are known exceptions, not a pattern to copy.
+- **Field names are camelCase.** New or modified fields follow this rule. A few existing `hook_svc` sites still use snake_case `hook_id`; they are known exceptions, not a pattern to copy.
 
 ```go
 // ✅ real usage, lifted from internal/service/chat_svc/stop.go
 logger.Ctx(ctx).Warn("chat_svc.Stop: local Pi abort failed",
     zap.Int64("sessionId", req.SessionID),
-    zap.String("backendType", string(agent_backend_entity.TypePiAgent)),
+    zap.String("backendType", string(engine_profile_entity.TypePiAgent)),
     zap.Error(abortErr))
 
 // ❌ concatenation — cannot be filtered or aggregated by sessionId
@@ -66,6 +66,8 @@ logger.Default().Warn(fmt.Sprintf("stop failed for %d: %v", req.SessionID, abort
 
 - Where an identifier is needed, log a **redacted form**. The existing precedent is `maskedTail` (`internal/daemon/handlers/llm.go`) for provider API keys, and `tunnelheader.Sanitize` (`internal/pkg/tunnelheader`) for forwarded headers — reuse them rather than writing a third.
 - Logs reach log files, issue attachments, and an AI agent's context — **far more readers than you imagine.**
+- **A decode error can quote the payload.** `encoding/json` puts the offending value in some of its errors, so code that decodes a provider payload returns a fixed error instead of wrapping it (`errProviderPayload` in `internal/service/sync_svc/adapter_llm_provider.go`).
+- The same line covers what sync writes to SQLite. Every inbound queue row goes through `enqueueInbound`, which stores no body for a kind whose payload carries a key. Every lost change goes through `stampLostChange`, which strips `api_key`. Add new writers behind these two functions.
 - Runtime Debug sites that serialize complete agent frames (e.g. `claudecode/session.go` and `codex/session.go`) are **sanctioned, intended behavior**, not debt: Debug Logging is an opt-in toggle (off by default), and turning it on exists precisely to capture the full frame for troubleshooting — redacting the payload there would remove the toggle's entire purpose. This does not relax the credential red line above: a full frame must still never carry a raw password / token / API key / cookie / private key: any producer that could embed one still owes the frame a redaction step before this site logs it.
 - `piagent`'s equivalent sink logs only metadata, not because it follows a different convention: `emitRawFrame` in `pkg/piagent/client.go` hands the sink a diagnostic projection that is already payload-free (see the comment on the `rawSink` field) — that layer never receives the raw frame to begin with. Do not read this difference between the three backends as drift awaiting consolidation.
 

@@ -12,7 +12,9 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
 	"github.com/agentre-hub/agentre/internal/pkg/relaypeer/relaypeertest"
+	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
 // 账号模式（agrctl login / 个人 token）下的 send / wait / stop：经 relay 直连承载会话的那台
@@ -46,8 +48,8 @@ func TestAccountSend_GivenALoginThenTheTurnRunsOnTheFirstAvailableBackendAndIsSa
 	assert.Equal(t, "/srv/PJ-1", run.GetCwd(), "cwd comes from the dispatch plan")
 	assert.Equal(t, "Nightly", run.GetTitle())
 	assert.Equal(t, "ship it", run.GetUserText())
-	assert.Equal(t, "codex", run.GetBackend().GetType())
-	assert.Equal(t, "BE-9", run.GetBackend().GetSyncId(), "an agentred target gets the backend's sync id")
+	assert.Equal(t, "codex", run.GetEngineProfile().GetType(), "the runtime rides a stub engine profile; the executor fills it from its snapshot")
+	assert.Equal(t, "EN-9", run.GetEngineProfileSyncId(), "the plan's engine profile names what the turn runs with")
 	assert.Equal(t, ownFP, run.GetSourceDevice(), "the source is the identity auth.account reported")
 	assert.Equal(t, "build-box", run.GetSourceDeviceName())
 	assert.Equal(t, "PV-4", run.GetLlmProviderKey())
@@ -88,21 +90,24 @@ func TestAccountSend_GivenIsolatedOrJSONThenTheOutputsMatchTheDesktop(t *testing
 	assert.Equal(t, "isolated answer\n", wr.stdout)
 }
 
-func TestAccountSend_GivenDeviceOrBackendThenTheyPickWithinTheAgentsBackends(t *testing.T) {
+func TestAccountSend_GivenDeviceOrEngineThenTheDispatchPlanPicksAndValidates(t *testing.T) {
 	cases := []struct {
 		name   string
 		args   []string
 		code   int
-		target string
+		device string // 第二次问 server 时带的 device（指纹）
+		engine string
 		stderr string
 	}{
-		{"device by name", []string{"--device", "build-box"}, exitOK, "BE-9", "build-box"},
-		{"device by fingerprint", []string{"--device", boxFP}, exitOK, "BE-9", "build-box"},
-		{"backend by name", []string{"--backend", "codex-remote"}, exitOK, "BE-9", "build-box"},
-		{"device offline", []string{"--device", "laptop"}, exitFailed, "BE-5", "offline"},
-		{"backend offline", []string{"--backend", "claude-local"}, exitFailed, "BE-5", "offline"},
-		{"device not the agent's", []string{"--device", "nowhere"}, exitUsage, "", "one of: laptop, build-box"},
-		{"backend not the agent's", []string{"--backend", "claw"}, exitUsage, "", "one of: claude-local, codex-remote"},
+		{"device by name", []string{"--device", "build-box"}, exitOK, boxFP, "", "build-box"},
+		{"device by fingerprint", []string{"--device", boxFP}, exitOK, boxFP, "", "build-box"},
+		{"engine by name", []string{"--engine", "claude-main"}, exitOK, "", "EN-5", "build-box"},
+		{"engine by id", []string{"--engine", "5"}, exitOK, "", "EN-5", "build-box"},
+		{"device and engine", []string{"--device", "build-box", "--engine", "claude-main"}, exitOK, boxFP, "EN-5", "build-box"},
+		{"device failing the rule says why", []string{"--device", "laptop"}, exitFailed, "", "", "laptop: offline"},
+		{"device not dispatchable", []string{"--device", "nowhere"}, exitUsage, "", "", "one of: laptop, build-box"},
+		{"unknown engine", []string{"--engine", "nope"}, exitUsage, "", "", "one of: claude-main, codex-main, claw"},
+		{"local is a desktop notion", []string{"--device", "local"}, exitUsage, "", "", "one of: laptop, build-box"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -110,25 +115,45 @@ func TestAccountSend_GivenDeviceOrBackendThenTheyPickWithinTheAgentsBackends(t *
 			r := runWith(append(append([]string{"send", "--agent", "reviewer"}, c.args...), "go"), envMap(), human)
 			assert.Equal(t, c.code, r.code, r.stderr)
 			assert.Contains(t, r.stderr, c.stderr)
-			plans := w.planQueries()
-			if c.target != "" {
-				q, _ := url.ParseQuery(plans[len(plans)-1])
-				assert.Equal(t, c.target, q.Get("target_backend_sync_id"))
-			}
 			if c.code != exitOK {
 				assert.Empty(t, w.box.runRequests(), "nothing ran")
+				return
+			}
+			plans := w.planQueries()
+			q, _ := url.ParseQuery(plans[len(plans)-1])
+			assert.Equal(t, c.device, q.Get("device"))
+			assert.Equal(t, c.engine, q.Get("engine_sync_id"))
+			assert.NotContains(t, strings.Join(plans, "\n"), "target_backend_sync_id", "the old backend-tier query is gone")
+			if c.engine != "" {
+				assert.Equal(t, c.engine, w.box.runRequests()[0].GetEngineProfileSyncId())
 			}
 		})
 	}
 }
 
-func TestAccountSend_GivenNoAvailableBackendThenEveryTierSaysWhy(t *testing.T) {
+func TestAccountSend_GivenBackendFlagThenItIsUnknown(t *testing.T) {
 	w := newWorld(t)
-	w.tiers["AG-12"][1].availability = "project_path_missing"
+	r := runWith([]string{"send", "--agent", "reviewer", "--backend", "codex-remote", "go"}, envMap(), human)
+	assert.Equal(t, exitUsage, r.code)
+	assert.Contains(t, r.stderr, "--backend")
+	assert.Empty(t, w.box.runRequests())
+}
+
+func TestAccountSend_GivenEngineWithSessionThenUsageError(t *testing.T) {
+	w := newWorld(t)
+	r := runWith([]string{"send", "--session", sessA, "--engine", "claude-main", "more"}, envMap(), human)
+	assert.Equal(t, exitUsage, r.code)
+	assert.Contains(t, r.stderr, "--engine")
+	assert.Empty(t, w.box.runRequests())
+}
+
+func TestAccountSend_GivenNoEligibleDeviceThenEveryDeviceSaysWhy(t *testing.T) {
+	w := newWorld(t)
+	w.enginePlans["AG-12"].devices[1].reasonCode = "no_project_path"
 	r := runWith([]string{"send", "--agent", "reviewer", "--project", "agentre", "go"}, envMap(), human)
 	assert.Equal(t, exitFailed, r.code)
-	assert.Contains(t, r.stderr, "laptop: the device is offline")
-	assert.Contains(t, r.stderr, "build-box: the project has no path on that device")
+	assert.Contains(t, r.stderr, "laptop: offline")
+	assert.Contains(t, r.stderr, "build-box: no path for project PJ-1")
 }
 
 func TestAccountSend_GivenBadOverridesThenUsageErrorsBeforeAnythingRuns(t *testing.T) {
@@ -175,7 +200,7 @@ func TestAccountSend_GivenASessionThenItContinuesUnderItsOriginPeer(t *testing.T
 	assert.Equal(t, "sha256:desk", run.GetPeerFingerprint(), "a session another peer started is named by its origin")
 	assert.Equal(t, "/srv/PJ-1", run.GetCwd())
 	assert.Equal(t, "AG-12", run.GetAgentSyncId())
-	assert.Equal(t, "codex", run.GetBackend().GetType())
+	assert.Equal(t, "codex", run.GetEngineProfile().GetType())
 	assert.Equal(t, "low", run.GetReasoningEffort())
 	assert.Equal(t, ownFP, run.GetSourceDevice())
 	assert.Equal(t, []string{"effort:low", "run"}, w.box.callLog(), "the override is pinned for later turns before this one runs")
@@ -387,6 +412,18 @@ func TestAccountStop_GivenARunningTurnThenUndeliveredSteersAreDroppedAndCounted(
 	assert.Contains(t, idle.stdout, `"running": false`)
 }
 
+// ACP 这类运行时不能排队，撤回一律答 Unsupported：没有插话可撤，这一轮照样要停。
+func TestAccountStop_GivenARuntimeThatCannotQueueSteersThenTheTurnIsStillAborted(t *testing.T) {
+	w := newWorld(t)
+	w.box.seed(sessA, "sha256:desk", "sha256:desk", "running")
+	w.box.withdrawErr = &rpcerror.Error{Code: rpcerror.CodeRuntimeUnsupported, Message: "agentruntime: unsupported"}
+	w.relay.Save(sessA, boxFP)
+	r := runWith([]string{"stop", sessA}, envMap(), human)
+	require.Equal(t, exitOK, r.code, r.stderr)
+	assert.Equal(t, []string{"abort:sha256:desk"}, w.box.callLog())
+	assert.Contains(t, r.stdout, "dropped 0 undelivered steer message(s)")
+}
+
 func TestAccountStop_GivenAnIdleSessionThenItSaysSo(t *testing.T) {
 	w := newWorld(t)
 	w.box.seed(sessA, ownFP, ownFP, "idle")
@@ -399,25 +436,28 @@ func TestAccountStop_GivenAnIdleSessionThenItSaysSo(t *testing.T) {
 
 // ─── 失败与恢复 ───
 
-// 失败与恢复「版本：…不满足时提示升级哪一端」：旧的那一端是要升级的那一端。
-func TestAccountSend_GivenTheDeviceRunsAnotherReleaseThenItNamesTheEndToUpgrade(t *testing.T) {
+// 失败与恢复「版本」：两端版本都摆出来,并说两端需要使用同一版本 —— 不判断哪一端更旧、
+// 也不提示升级哪一端。拒绝对端与被对端拒绝两个方向读到的是同一句话。
+func TestAccountSend_GivenTheDeviceRunsAnotherReleaseThenItNamesBothVersionsWithoutBlamingASide(t *testing.T) {
 	for name, c := range map[string]struct {
-		protocol string
-		says     string
-		not      string
+		machine *relaypeertest.Machine
 	}{
-		"an older device": {"0.0.1", "device build-box needs to be upgraded", "this agrctl needs to be upgraded"},
-		"a newer device":  {"99.0.0", "this agrctl needs to be upgraded to reach device build-box", "device build-box needs to be upgraded"},
+		"the device refuses us": {&relaypeertest.Machine{Fingerprint: boxFP, RejectVersion: true, Protocol: "0.0.1"}},
+		"we refuse the device":  {&relaypeertest.Machine{Fingerprint: boxFP, Protocol: "0.0.9"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			w.relay.AddMachine(&relaypeertest.Machine{Fingerprint: boxFP, Registry: w.box.registry(), Identify: identify,
-				RejectVersion: true, Protocol: c.protocol})
+			c.machine.Registry = w.box.registry()
+			c.machine.Identify = identify
+			w.relay.AddMachine(c.machine)
 			r := runWith([]string{"send", "--agent", "reviewer", "go"}, envMap(), human)
 			assert.Equal(t, exitFailed, r.code)
-			assert.Contains(t, r.stderr, c.says)
-			assert.NotContains(t, r.stderr, c.not)
-			assert.Contains(t, r.stderr, c.protocol, "the device's version is named")
+			assert.Contains(t, r.stderr, c.machine.Protocol, "the device's version is named")
+			assert.Contains(t, r.stderr, wireversion.Protocol, "this agrctl's version is named")
+			assert.Contains(t, r.stderr, "both sides must use the same version")
+			for _, blame := range []string{"needs to be upgraded", "upgrade the older", "older one"} {
+				assert.NotContains(t, r.stderr, blame, "no side is blamed: %q", blame)
+			}
 			assert.Empty(t, w.box.runRequests())
 		})
 	}
@@ -432,5 +472,70 @@ func TestAccountSend_GivenTheSessionsDeviceIsOfflineThenItFailsNamingIt(t *testi
 		r := runWith(args, envMap(), human)
 		assert.Equal(t, exitFailed, r.code, "%v", args)
 		assert.Contains(t, r.stderr, "offline")
+	}
+}
+
+// Given 一台设备在账号里有备注名，When send --device 用备注名，Then 选中它。
+func TestAccountSend_GivenADisplayNameThenItPicksThatDevice(t *testing.T) {
+	w := newWorld(t)
+	const box2FP = "sha256:box2"
+	box2 := newFakeAgentred()
+	w.relay.AddMachine(&relaypeertest.Machine{Fingerprint: box2FP, Registry: box2.registry(), Identify: identify})
+	w.extraDevices = []map[string]any{{"id": 3, "name": "host-3", "display_name": "gpu room", "kind": "agentred", "fingerprint": box2FP, "online": true}}
+	w.enginePlans["AG-12"].devices = []devSpec{
+		{deviceName: "build-box", fingerprint: boxFP, kind: "agentred", deviceID: 2},
+		{deviceName: "gpu", fingerprint: box2FP, kind: "agentred", deviceID: 3},
+	}
+	for i, ref := range []string{"gpu room", "host-3", "gpu"} {
+		r := runWith([]string{"send", "--agent", "reviewer", "--device", ref, "go"}, envMap(), human)
+		require.Equal(t, exitOK, r.code, r.stderr)
+		assert.Len(t, box2.runRequests(), i+1, ref)
+	}
+	assert.Empty(t, w.box.runRequests())
+}
+
+// Given 两台同名设备（都可用，或第一台不可用）When send --device 用这个名字 Then 用法错误（退出码
+// 2），列出两台设备与完整指纹，什么都不起；用完整指纹时选中的是那一台。
+func TestAccountSend_GivenTwoDevicesWithTheSameNameThenTheNameIsAmbiguous(t *testing.T) {
+	const box2FP = "sha256:box2"
+	cases := []struct {
+		name  string
+		first devSpec
+	}{
+		{"both eligible", devSpec{deviceName: "twin", fingerprint: box2FP, kind: "agentred", deviceID: 3}},
+		{"the first is ineligible", devSpec{deviceName: "twin", fingerprint: laptopFP, kind: "desktop", reasonCode: "offline", deviceID: 1}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			box2 := newFakeAgentred()
+			w.relay.AddMachine(&relaypeertest.Machine{Fingerprint: box2FP, Registry: box2.registry(), Identify: identify})
+			second := devSpec{deviceName: "twin", fingerprint: boxFP, kind: "agentred", deviceID: 2}
+			w.enginePlans["AG-12"].devices = []devSpec{c.first, second}
+
+			r := runWith([]string{"send", "--agent", "reviewer", "--device", "twin", "go"}, envMap(), human)
+			assert.Equal(t, exitUsage, r.code, r.stderr)
+			assert.Contains(t, r.stderr, "ambiguous")
+			assert.Contains(t, r.stderr, c.first.fingerprint)
+			assert.Contains(t, r.stderr, second.fingerprint)
+			assert.Empty(t, w.box.runRequests(), "nothing ran")
+			assert.Empty(t, box2.runRequests(), "nothing ran")
+			assert.Empty(t, w.savedBodies(), "nothing was saved")
+
+			r = runWith([]string{"send", "--agent", "reviewer", "--device", second.fingerprint, "go"}, envMap(), human)
+			require.Equal(t, exitOK, r.code, r.stderr)
+			assert.Len(t, w.box.runRequests(), 1, "the named device of the two ran")
+
+			r = runWith([]string{"send", "--agent", "reviewer", "--device", c.first.fingerprint, "go"}, envMap(), human)
+			if c.first.reasonCode != "" {
+				assert.Equal(t, exitFailed, r.code, r.stderr)
+				assert.Contains(t, r.stderr, "cannot run on the requested device")
+				assert.Contains(t, r.stderr, "offline")
+				assert.Len(t, w.box.runRequests(), 1, "it does not run on another device instead")
+				return
+			}
+			require.Equal(t, exitOK, r.code, r.stderr)
+			assert.Len(t, box2.runRequests(), 1, "the named device of the two ran")
+		})
 	}
 }

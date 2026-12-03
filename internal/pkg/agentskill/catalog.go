@@ -4,7 +4,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 )
 
-// CatalogEntry 是技能目录里的一行:包本身 + 这一档执行目标对它的标注。
+// CatalogEntry 是技能目录里的一行:包本身 + 这个成员对它的授权标注。
 //
 // Enabled 与 EffectiveEnabled 分开是刻意的:前者是用户在这一档上按下的那个开关
 // (「有没有显式说过话」),后者是最终真的传给 CLI 的生效态。没显式说过话的行,
@@ -25,7 +25,7 @@ type CatalogEntry struct {
 // (拿不到库,授权由调用方随请求带上)。合并规则只能有一份实现,不然两条路会各自漂开。
 //
 // overrides 用 agent_entity.AgentSkillItem 而不是另造一个同形结构:那就是桌面端
-// agent_exec_targets.skills_json 里存的东西,换个名字只会多一次没有意义的搬运。
+// agents.skill_grants_json 里存的东西,换个名字只会多一次没有意义的搬运。
 func MergeCatalog(recommended, installed []SkillPack, overrides []agent_entity.AgentSkillItem) []CatalogEntry {
 	overrideByID := make(map[string]bool, len(overrides))
 	for _, override := range overrides {

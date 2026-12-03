@@ -86,7 +86,7 @@ func TestPairedAgentred_IsAccountDirect(t *testing.T) {
 		p := &PairedAgentred{Origin: "manual", URL: "ws://h/rpc"}
 		So(p.IsAccountDirect(), ShouldBeFalse)
 	})
-	Convey("zero-value Origin (legacy rows built before this column existed) is not account-direct", t, func() {
+	Convey("zero-value Origin is not account-direct", t, func() {
 		p := &PairedAgentred{URL: "ws://h/rpc"}
 		So(p.IsAccountDirect(), ShouldBeFalse)
 	})

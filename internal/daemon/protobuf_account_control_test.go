@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/daemon/auth"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
@@ -202,7 +202,7 @@ func sendAndHangUp(t *testing.T, rig *scopeRig, rt *waitingRT, credential string
 	conv := convID(n)
 	conn := openAs(t, rig, credential)
 	_, err := wirecall.RuntimeRun(rig.ctx, conn, &agentrewire.RuntimeRunRequest{
-		ConversationId: conv, Cwd: t.TempDir(), UserText: "ask me a flavor", Backend: &agentrewire.AgentBackend{Type: "claudecode"},
+		ConversationId: conv, Cwd: t.TempDir(), UserText: "ask me a flavor", EngineProfile: &agentrewire.EngineProfile{Type: "claudecode", Name: "claudecode"},
 	})
 	require.NoError(t, err)
 	select {
@@ -222,7 +222,7 @@ func sendAndHangUp(t *testing.T, rig *scopeRig, rt *waitingRT, credential string
 func newAccountControlRig(t *testing.T) (*scopeRig, *waitingRT) {
 	t.Helper()
 	rt := newWaitingRT()
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 	return newScopeRig(t, cliIntrospection()), rt
 }
 
@@ -314,12 +314,12 @@ func TestDaemonAccountControl_GivenAnotherInitiatorsTurn_WhenAPersonalTokenActsO
 // connections, Then each reaches the live turn.
 func TestDaemonAccountControl_GivenAPersonalTokensOwnTurn_WhenItActsFromNewConnections_ThenTheTurnGetsEach(t *testing.T) {
 	rt := newWaitingRT()
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 	rig := newScopeRig(t, patIntrospection("read", "chat", "approve"))
 	conv := convID(6)
 	conn := openAs(t, rig, "pat-credential")
 	_, err := wirecall.RuntimeRun(rig.ctx, conn, &agentrewire.RuntimeRunRequest{
-		ConversationId: conv, Cwd: t.TempDir(), UserText: "ask me", Backend: &agentrewire.AgentBackend{Type: "claudecode"},
+		ConversationId: conv, Cwd: t.TempDir(), UserText: "ask me", EngineProfile: &agentrewire.EngineProfile{Type: "claudecode", Name: "claudecode"},
 	})
 	require.NoError(t, err)
 	<-rt.started

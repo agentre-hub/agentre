@@ -2,6 +2,7 @@ package sync_svc
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -126,6 +127,12 @@ func (f *fakeInboundQueue) Create(_ context.Context, row *syncqueue_entity.Inbou
 
 func (f *fakeInboundQueue) ListByAccount(_ context.Context, accountID int64) ([]*syncqueue_entity.InboundQueueItem, error) {
 	return f.list(func(row *syncqueue_entity.InboundQueueItem) bool { return row.SyncAccountID == accountID }), nil
+}
+
+func (f *fakeInboundQueue) ListByTypes(_ context.Context, accountID int64, entityTypes []string) ([]*syncqueue_entity.InboundQueueItem, error) {
+	return f.list(func(row *syncqueue_entity.InboundQueueItem) bool {
+		return row.SyncAccountID == accountID && slices.Contains(entityTypes, row.EntityType)
+	}), nil
 }
 
 func (f *fakeInboundQueue) ListExpired(_ context.Context, accountID, cutoff int64) ([]*syncqueue_entity.InboundQueueItem, error) {
@@ -325,10 +332,10 @@ type fakeSyncState struct {
 	// claimedBy 记下它们被收进了哪个账号，供断言。
 	unowned   map[string][]syncstate_repo.ClaimedRow
 	claimedBy map[string]int64
-	// hardDeleted 标出「这一类对象是硬删」（成员关系、执行目标——它们没有 status
+	// hardDeleted 标出「这一类对象是硬删」（成员关系没有 status
 	// 软删列）。真仓储的 SaveMeta 是一条 `UPDATE … WHERE sync_id = ?`：行被硬删之后
 	// 那条语句命中 0 行，**同步元数据根本落不下去**。替身要是无条件写，就等于凭空给了
-	// 这两类一个真实环境里不存在的版本记忆——版本守卫的漏洞在测试里就全都看不见。
+	// 这一类一个真实环境里不存在的版本记忆——版本守卫的漏洞在测试里就全都看不见。
 	hardDeleted map[string]bool
 	// softDeleted 标出「本机这一行已经软删（status = DELETE）」。替身没有业务列，
 	// 补删除那条取数在真仓储里按 status 判定，这里用一个显式集合表达同一件事。

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act, waitFor } from "@testing-library/react";
 
 vi.mock("../../../../wailsjs/go/app/App", () => ({
@@ -66,6 +66,7 @@ const lanDevice = (over: Partial<DeviceView> = {}): DeviceView => ({
   lastSeenAt: 1_700_000_000_000,
   lastError: "",
   online: true,
+  revokesOnRemove: true,
   ...over,
 });
 
@@ -310,6 +311,22 @@ describe("mergeDeviceSources (R15)", () => {
           name: "my-mac",
           fingerprint: "fp-desktop",
           isThisDevice: true,
+        }),
+      ],
+    });
+    expect(rows).toEqual([]);
+  });
+
+  // spec 2026-11-25「设备页」:agrctl login 登记的 cli 设备不参与派发,不进设备页。
+  it("leaves the account's cli devices out of the device page", () => {
+    const rows = mergeDeviceSources([], {
+      known: true,
+      devices: [
+        accountDevice({
+          id: 13,
+          kind: "cli",
+          name: "agrctl on laptop",
+          fingerprint: "fp-cli",
         }),
       ],
     });
@@ -620,5 +637,288 @@ describe("useRemoteDevices", () => {
     });
     expect(result.current.devices).toHaveLength(1);
     expect(result.current.devices[0].lan?.id).toBe(1);
+  });
+});
+
+// 只靠账号存在的配对行(收编来的纯中转行、账号直连行)离开账号后,后端在那一行上标
+// leftAccount;设备页不再把它列成一台配对设备。判据在后端,前端只照办。
+describe("useRemoteDevices paired rows that left the account", () => {
+  it("Given a paired row the backend marks as left the account, Then the page does not list it, and keeps the others", async () => {
+    mockList.mockResolvedValue([
+      lanDevice({
+        id: 5,
+        name: "gpu-node",
+        url: "",
+        daemonFingerprint: "fp-gpu",
+        leftAccount: true,
+      }),
+      lanDevice({ id: 3, name: "lan-box", daemonFingerprint: "fp-lan" }),
+    ]);
+    mockServerList.mockResolvedValue([]);
+
+    const { result } = renderHook(() => useRemoteDevices());
+
+    await waitFor(() => expect(result.current.loadState).toBe("ready"));
+    expect(result.current.devices.map((d) => d.name)).toEqual(["lan-box"]);
+  });
+
+  it("Given the same row is back in the account, When the page reloads, Then it is listed again", async () => {
+    mockList
+      .mockResolvedValueOnce([
+        lanDevice({
+          id: 5,
+          name: "gpu-node",
+          url: "",
+          daemonFingerprint: "fp-gpu",
+          leftAccount: true,
+        }),
+      ])
+      .mockResolvedValue([
+        lanDevice({
+          id: 5,
+          name: "gpu-node",
+          url: "",
+          daemonFingerprint: "fp-gpu",
+        }),
+      ]);
+    mockServerList
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([
+        accountDevice({ id: 21, name: "gpu-node", fingerprint: "fp-gpu" }),
+      ]);
+
+    const { result } = renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(result.current.loadState).toBe("ready"));
+    expect(result.current.devices.map((d) => d.name)).toEqual([]);
+
+    await act(async () => {
+      await result.current.reload();
+    });
+
+    expect(result.current.devices.map((d) => d.name)).toEqual(["gpu-node"]);
+  });
+
+  // 后端的 leftAccount 按最近一次成功读到的账号清单判定,而读账号清单(ServerListDevices)
+  // 正是刷新那份清单的地方:先读它,配对行才按这一轮的清单标,而不是上一轮的。
+  it("reads the account list before the paired rows in each reload", async () => {
+    const order: string[] = [];
+    mockServerList.mockImplementation(async () => {
+      order.push("account");
+      return [];
+    });
+    mockList.mockImplementation(async () => {
+      order.push("paired");
+      return [];
+    });
+
+    const { result } = renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(result.current.loadState).toBe("ready"));
+
+    expect(order).toEqual(["account", "paired"]);
+  });
+});
+
+// 账号设备集合在别处变化(一台已配对的 agentred 登录到同一个账号)时没有事件到前端:
+// 设备页开着、账号清单已知时按间隔重拉,不必等用户切走窗口再切回。
+describe("useRemoteDevices account list refresh while the page is open", () => {
+  const setVisibility = (state: DocumentVisibilityState) => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => state,
+    });
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    setVisibility("visible");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    setVisibility("visible");
+  });
+
+  it("Given a paired agentred not yet in the account list, When it logs into the account, Then its row stops saying signed out without a focus event", async () => {
+    mockList.mockResolvedValue([lanDevice()]);
+    mockServerList.mockReset();
+    mockServerList.mockResolvedValueOnce([]);
+    mockServerList.mockResolvedValue([accountDevice()]);
+
+    const { result } = renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(result.current.loadState).toBe("ready"));
+    expect(result.current.devices[0].signedOut).toBe(true);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+
+    await waitFor(() =>
+      expect(result.current.devices[0].signedOut).toBe(false),
+    );
+  });
+
+  it("Given the window is hidden, Then it does not poll, and becoming visible again reloads", async () => {
+    mockList.mockResolvedValue([lanDevice()]);
+    mockServerList.mockReset();
+    mockServerList.mockResolvedValue([]);
+
+    const { result } = renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(result.current.loadState).toBe("ready"));
+    const calls = mockServerList.mock.calls.length;
+
+    setVisibility("hidden");
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(90_000);
+    });
+    expect(mockServerList).toHaveBeenCalledTimes(calls);
+
+    setVisibility("visible");
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() =>
+      expect(mockServerList).toHaveBeenCalledTimes(calls + 1),
+    );
+  });
+
+  it("Given the account list is unknown (not logged in), Then it does not poll", async () => {
+    mockList.mockResolvedValue([lanDevice()]);
+
+    const { result } = renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(result.current.loadState).toBe("ready"));
+    const calls = mockServerList.mock.calls.length;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(90_000);
+    });
+    expect(mockServerList).toHaveBeenCalledTimes(calls);
+  });
+});
+
+// server 的设备上线通知、以及账号通道每次（重）连成功，都要求在打开的设备页上立刻
+// 重读一次。连续几条通知只重读一次；重读期间又来一条，要在那次之后再来一次（正在读
+// 的可能是旧数据）。窗口不可见时什么都不做——重新可见本身就会重读。
+describe("useRemoteDevices device list changed event", () => {
+  const EVENT = "remote.devices.changed";
+  const setVisibility = (state: DocumentVisibilityState) => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => state,
+    });
+  };
+  let handlers: Record<string, (payload?: unknown) => void>;
+  let offs: Record<string, ReturnType<typeof vi.fn>>;
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    setVisibility("visible");
+    handlers = {};
+    offs = {};
+    mockEventsOn.mockImplementation(
+      (name: string, fn: (payload?: unknown) => void) => {
+        handlers[name] = fn;
+        offs[name] = vi.fn();
+        return offs[name];
+      },
+    );
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    setVisibility("visible");
+  });
+
+  it("Given several events close together, Then it reloads once after a short delay", async () => {
+    mockList.mockResolvedValue([lanDevice()]);
+    renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(1));
+    const before = mockList.mock.calls.length;
+
+    act(() => {
+      handlers[EVENT]();
+      handlers[EVENT]();
+      handlers[EVENT]();
+    });
+    expect(mockList).toHaveBeenCalledTimes(before);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(before + 1));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(mockList).toHaveBeenCalledTimes(before + 1);
+  });
+
+  it("Given an event while a reload is running, Then it reloads once more after it", async () => {
+    mockList.mockResolvedValue([lanDevice()]);
+    renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(1));
+    const before = mockList.mock.calls.length;
+
+    let resolveRunning!: (devices: DeviceView[]) => void;
+    mockList.mockImplementationOnce(
+      () =>
+        new Promise<DeviceView[]>((resolve) => {
+          resolveRunning = resolve;
+        }),
+    );
+
+    act(() => {
+      handlers[EVENT]();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(mockList).toHaveBeenCalledTimes(before + 1);
+
+    // 加载还挂着时又来一条：不能并行，也不能丢。
+    act(() => {
+      handlers[EVENT]();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(mockList).toHaveBeenCalledTimes(before + 1);
+
+    await act(async () => {
+      resolveRunning([lanDevice()]);
+      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(before + 2));
+  });
+
+  it("Given the page is hidden, Then it does nothing until it is visible again", async () => {
+    mockList.mockResolvedValue([lanDevice()]);
+    renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(1));
+    const before = mockList.mock.calls.length;
+
+    setVisibility("hidden");
+    act(() => {
+      handlers[EVENT]();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(mockList).toHaveBeenCalledTimes(before);
+  });
+
+  it("Given a pending event when the page unmounts, Then it clears the timer and unsubscribes", async () => {
+    mockList.mockResolvedValue([lanDevice()]);
+    const { unmount } = renderHook(() => useRemoteDevices());
+    await waitFor(() => expect(mockList).toHaveBeenCalledTimes(1));
+    const before = mockList.mock.calls.length;
+
+    act(() => {
+      handlers[EVENT]();
+    });
+    unmount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(mockList).toHaveBeenCalledTimes(before);
+    expect(offs[EVENT]).toHaveBeenCalledTimes(1);
   });
 });

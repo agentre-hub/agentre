@@ -19,7 +19,7 @@ var (
 	listSessionsFlags = append([]*flagDef{
 		{name: "agent", value: "<name|id>", usage: "only sessions of this agent"},
 		{name: "project", value: "<ref>", usage: "only sessions of this project (name, parent/child path or id)"},
-		{name: "device", value: "<device>", usage: "only sessions running on this device (name or fingerprint; \"local\" = this desktop)"},
+		{name: "device", value: "<device>", usage: "only sessions on this device (name or full fingerprint; a shared name is an error; \"local\" = this desktop)"},
 		{name: "status", value: "<status>", usage: "only running, idle, waiting or failed sessions"},
 		{name: "mine", usage: "only sessions started by the caller (needs an account)"},
 		{name: "limit", value: "<n>", usage: "at most n sessions, most recently active first (default 50)"},

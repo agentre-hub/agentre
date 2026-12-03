@@ -198,6 +198,8 @@ func adoptedName(d AccountDevice, fingerprint devicefp.Carrier) string {
 //
 // LAN 配对的行一行不动：它是本机自己握手得来的，与账号无关。
 func (s *service) DiscardAdoptedDevices(ctx context.Context) (int, error) {
+	// 账号断了：上一份账号设备清单不再是任何结论的依据（见 session_device.go）。
+	s.forgetAccountDevices()
 	rows, err := s.repo.List(ctx)
 	if err != nil {
 		return 0, err

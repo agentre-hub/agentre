@@ -6,7 +6,11 @@ import { PickerTrigger } from "../../engine/model-target-picker/picker-trigger";
 import { TaskFormShell } from "../task-form";
 import { TASK_PILL_CLASS } from "../task-form-pills";
 import { initialTaskFormValue } from "../use-task-form";
-import type { ExecTargetPort, ModelTargetPort } from "../exec-ports";
+import type {
+  DevicePort,
+  EngineProfilePort,
+  ModelTargetPort,
+} from "../exec-ports";
 import type { LabelUsageView, TaskFormValue } from "../query-types";
 
 const LABELS: LabelUsageView[] = [
@@ -30,8 +34,13 @@ function renderForm(
   const onSave = vi.fn().mockResolvedValue(undefined);
   const onClose = vi.fn();
   const onDelete = vi.fn();
-  const execTargetPort = vi.fn<ExecTargetPort>(() => (
-    <button type="button" data-testid="exec-target-pill">
+  const enginePort = vi.fn<EngineProfilePort>(() => (
+    <button type="button" data-testid="engine-pill">
+      Standard
+    </button>
+  ));
+  const devicePort = vi.fn<DevicePort>(() => (
+    <button type="button" data-testid="device-pill">
       local
     </button>
   ));
@@ -50,7 +59,8 @@ function renderForm(
       projects={PROJECTS}
       labels={LABELS}
       agentOptions={AGENTS}
-      execTargetPort={execTargetPort}
+      enginePort={enginePort}
+      devicePort={devicePort}
       modelTargetPort={modelTargetPort}
       onSave={onSave}
       onClose={onClose}
@@ -59,7 +69,14 @@ function renderForm(
     />,
   );
 
-  return { onSave, onClose, onDelete, execTargetPort, modelTargetPort };
+  return {
+    onSave,
+    onClose,
+    onDelete,
+    enginePort,
+    devicePort,
+    modelTargetPort,
+  };
 }
 
 describe("默认值跟随上下文", () => {
@@ -219,39 +236,61 @@ describe("阶段与项目两颗属性 pill", () => {
   });
 });
 
-describe("执行归属三颗 pill", () => {
-  it("Given no agent yet, When the row renders, Then machine and model are disabled and the host is never asked to resolve them", () => {
-    const { execTargetPort, modelTargetPort } = renderForm();
+describe("执行归属：Agent · 引擎配置 · 设备 · 模型", () => {
+  it("Given an existing task, When the form opens, Then its engine profile and device come along", () => {
+    expect(
+      initialTaskFormValue({
+        issue: { title: "t", engineProfileId: 3, deviceFingerprint: "fp-box" },
+      }),
+    ).toMatchObject({ engineProfileId: 3, deviceFingerprint: "fp-box" });
+    expect(initialTaskFormValue({})).toMatchObject({
+      engineProfileId: null,
+      deviceFingerprint: "",
+    });
+  });
 
-    expect(screen.getByTestId("exec-target-pill")).toBeDisabled();
+  it("Given no agent yet, When the row renders, Then engine, device and model are disabled and the host is never asked to resolve them", () => {
+    const { enginePort, devicePort, modelTargetPort } = renderForm();
+
+    expect(screen.getByTestId("engine-pill")).toBeDisabled();
+    expect(screen.getByTestId("device-pill")).toBeDisabled();
     expect(screen.getByTestId("model-pill")).toBeDisabled();
-    expect(execTargetPort).not.toHaveBeenCalled();
+    expect(enginePort).not.toHaveBeenCalled();
+    expect(devicePort).not.toHaveBeenCalled();
     expect(modelTargetPort).not.toHaveBeenCalled();
   });
 
-  it("Given an agent is chosen, When the row renders, Then both ports get the shared pill shape and the resolving context", async () => {
+  it("Given an agent is chosen, When the row renders, Then every port gets the shared pill shape and the resolving context including the task's engine profile", async () => {
     const user = userEvent.setup();
-    const { execTargetPort, modelTargetPort } = renderForm();
+    const { enginePort, devicePort, modelTargetPort } = renderForm({
+      initial: initialTaskFormValue({
+        issue: { title: "t", projectId: 2, engineProfileId: 3 },
+      }),
+    });
 
     await user.click(screen.getByTestId("task-pill-agent"));
     await user.click(screen.getByTestId("task-agent-5"));
 
-    await waitFor(() => expect(execTargetPort).toHaveBeenCalled());
-    expect(execTargetPort).toHaveBeenLastCalledWith(
+    await waitFor(() => expect(enginePort).toHaveBeenCalled());
+    expect(enginePort).toHaveBeenLastCalledWith(
       expect.objectContaining({ agentId: 5, projectId: 2 }),
     );
-    expect(execTargetPort.mock.calls.at(-1)?.[0].className).toContain(
+    expect(enginePort.mock.calls.at(-1)?.[0].className).toContain(
       "rounded-full",
     );
+    // 换了 Agent，上一位的引擎配置与设备不再成立：交给端口的是清空后的值。
+    expect(devicePort).toHaveBeenLastCalledWith(
+      expect.objectContaining({ agentId: 5, engineProfileId: null }),
+    );
     expect(modelTargetPort).toHaveBeenLastCalledWith(
-      expect.objectContaining({ agentId: 5 }),
+      expect.objectContaining({ agentId: 5, engineProfileId: null }),
     );
   });
 
-  it("Given a save in flight, When the ports are asked again, Then machine and model are locked too, not just the agent", async () => {
+  it("Given a save in flight, When the ports are asked again, Then engine, device and model are locked too, not just the agent", async () => {
     const user = userEvent.setup();
     let release = () => {};
-    const { execTargetPort, modelTargetPort } = renderForm({
+    const { enginePort, devicePort, modelTargetPort } = renderForm({
       initial: initialTaskFormValue({ issue: { title: "t" } }),
       onSave: vi.fn(
         () =>
@@ -263,15 +302,16 @@ describe("执行归属三颗 pill", () => {
 
     await user.click(screen.getByTestId("task-pill-agent"));
     await user.click(screen.getByTestId("task-agent-5"));
-    await waitFor(() => expect(execTargetPort).toHaveBeenCalled());
+    await waitFor(() => expect(enginePort).toHaveBeenCalled());
     await user.click(screen.getByTestId("task-form-submit"));
 
-    // 「其余字段保持可读不可改」把这两颗也算在内 —— 提交在飞时还能换机器，
-    // 存下去的就不是提交的那一份。
     await waitFor(() =>
-      expect(execTargetPort).toHaveBeenLastCalledWith(
+      expect(enginePort).toHaveBeenLastCalledWith(
         expect.objectContaining({ disabled: true }),
       ),
+    );
+    expect(devicePort).toHaveBeenLastCalledWith(
+      expect.objectContaining({ disabled: true }),
     );
     expect(modelTargetPort).toHaveBeenLastCalledWith(
       expect.objectContaining({ disabled: true }),

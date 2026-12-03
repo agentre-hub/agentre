@@ -1,4 +1,3 @@
-import * as React from "react";
 import { ArrowRight, Info } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -18,15 +17,8 @@ import {
 import type { AgentSlim } from "@/hooks/use-chat-agents";
 import { openAgentSetup } from "@/lib/agent-setup-link";
 import { openSettings } from "@/stores/settings-dialog-store";
-import type { SettingsPageId } from "../settings/pages";
 
-import {
-  blockReasonToCta,
-  type BlockReason,
-  type GuidanceTarget,
-} from "./mapping";
-
-type NotChattableAgent = Pick<AgentSlim, "id" | "name" | "blockReason">;
+type NotChattableAgent = Pick<AgentSlim, "id" | "name">;
 
 type NotChattableDialogProps = {
   agent: NotChattableAgent;
@@ -34,50 +26,10 @@ type NotChattableDialogProps = {
   open: boolean;
 };
 
-type ChainState =
-  | "configured"
-  | "inactive"
-  | "missing"
-  | "possible"
-  | "unknown"
-  | "unavailable";
+type ChainState = "missing" | "possible";
 
-function getChainState(
-  blockReason: BlockReason | string,
-  node: "backend" | "provider",
-): ChainState {
-  if (node === "backend") {
-    if (blockReason === "no-backend") return "missing";
-    if (
-      blockReason === "gateway-not-running" ||
-      blockReason === "remote-openclaw-unavailable"
-    ) {
-      return "unavailable";
-    }
-    if (blockReason === "unknown-backend") return "unknown";
-    return "configured";
-  }
-
-  if (blockReason === "no-backend") return "possible";
-  if (blockReason === "backend-requires-provider") return "missing";
-  if (blockReason === "provider-inactive") return "inactive";
-  if (blockReason === "remote-provider-missing") return "missing";
-  return "configured";
-}
-
-function navigateToTarget(
-  navigate: ReturnType<typeof useNavigate>,
-  target: GuidanceTarget,
-  agentId: number,
-) {
-  if (target === "org-agent:<id>") {
-    openAgentSetup(navigate, agentId);
-    return;
-  }
-
-  openSettings(target.slice("settings:".length) as SettingsPageId);
-}
-
+// 不能对话只有一种原因：成员没有生效的引擎配置。供应商能否使用由派发在开跑时判断，
+// 不再进入这里。
 function NotChattableDialog({
   agent,
   onOpenChange,
@@ -85,29 +37,25 @@ function NotChattableDialog({
 }: NotChattableDialogProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const cta = blockReasonToCta(agent.blockReason);
-  const reasonKey = cta.copyKey;
-  const blockReason = agent.blockReason as BlockReason;
-  const backendState = getChainState(blockReason, "backend");
-  const providerState = getChainState(blockReason, "provider");
-
-  const closeAndNavigate = React.useCallback(
-    (target: GuidanceTarget) => {
-      onOpenChange(false);
-      navigateToTarget(navigate, target, agent.id);
-    },
-    [agent.id, navigate, onOpenChange],
-  );
+  // 先关弹窗再去修：它不能和设置对话框叠在一起，也不能带着自己落到组织页上。
+  const closeThen = (action: () => void) => {
+    onOpenChange(false);
+    action();
+  };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>
-            {t(`${reasonKey}.title`, { name: agent.name })}
+            {t("chatPage.notChattable.reasons.noBackend.title", {
+              name: agent.name,
+            })}
           </DialogTitle>
           <DialogDescription>
-            {t(`${reasonKey}.description`, { name: agent.name })}
+            {t("chatPage.notChattable.reasons.noBackend.description", {
+              name: agent.name,
+            })}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-4">
@@ -118,10 +66,8 @@ function NotChattableDialog({
           >
             <ChainNode
               label={t("chatPage.notChattable.chain.backend")}
-              state={backendState}
-              stateLabel={t(
-                `chatPage.notChattable.chain.states.${backendState}`,
-              )}
+              state="missing"
+              stateLabel={t("chatPage.notChattable.chain.states.missing")}
             />
             <ArrowRight
               className="size-4 shrink-0 text-muted-foreground"
@@ -129,18 +75,14 @@ function NotChattableDialog({
             />
             <ChainNode
               label={t("chatPage.notChattable.chain.provider")}
-              state={providerState}
-              stateLabel={t(
-                `chatPage.notChattable.chain.states.${providerState}`,
-              )}
+              state="possible"
+              stateLabel={t("chatPage.notChattable.chain.states.possible")}
             />
           </div>
-          {blockReason === "no-backend" ? (
-            <Alert className="border-primary/30 bg-primary-soft/60">
-              <Info aria-hidden="true" />
-              <AlertTitle>{t("chatPage.notChattable.info.title")}</AlertTitle>
-            </Alert>
-          ) : null}
+          <Alert className="border-primary/30 bg-primary-soft/60">
+            <Info aria-hidden="true" />
+            <AlertTitle>{t("chatPage.notChattable.info.title")}</AlertTitle>
+          </Alert>
         </DialogBody>
         <DialogFooter>
           <Button
@@ -153,15 +95,15 @@ function NotChattableDialog({
           <Button
             type="button"
             variant="outline"
-            onClick={() => closeAndNavigate("settings:agent-backend")}
+            onClick={() => closeThen(() => openSettings("engine-profile"))}
           >
-            {t(cta.secondaryLabel)}
+            {t("chatPage.notChattable.actions.backendSettings")}
           </Button>
           <Button
             type="button"
-            onClick={() => closeAndNavigate(cta.primaryTarget)}
+            onClick={() => closeThen(() => openAgentSetup(navigate, agent.id))}
           >
-            {t(cta.primaryLabel)}
+            {t("chatPage.notChattable.actions.configureBackend")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -181,11 +123,9 @@ function ChainNode({
   return (
     <span
       className={
-        state === "configured"
-          ? "rounded-md bg-status-running-bg px-2 py-1 text-status-running-text"
-          : state === "possible"
-            ? "rounded-md bg-sheet px-2 py-1 text-muted-foreground"
-            : "rounded-md bg-status-waiting-bg px-2 py-1 font-medium text-foreground"
+        state === "possible"
+          ? "rounded-md bg-sheet px-2 py-1 text-muted-foreground"
+          : "rounded-md bg-status-waiting-bg px-2 py-1 font-medium text-foreground"
       }
       data-chain-state={state}
     >
@@ -194,5 +134,5 @@ function ChainNode({
   );
 }
 
-export { NotChattableDialog, navigateToTarget };
+export { NotChattableDialog };
 export type { NotChattableAgent, NotChattableDialogProps };

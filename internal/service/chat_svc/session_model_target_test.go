@@ -10,8 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -42,7 +42,7 @@ func expectFixedModel(m *chatMocks, providerID int64, modelKey, modelID string) 
 }
 
 // runSendAndCapture 发一条已有会话的 Send 并抓回 RunRequest；错误直接使测试失败。
-func runSendAndCapture(t *testing.T, m *chatMocks, sess *chat_entity.Session, backendType agent_backend_entity.BackendType, agentProviderKey string) *agentruntime.RunRequest {
+func runSendAndCapture(t *testing.T, m *chatMocks, sess *chat_entity.Session, backendType engine_profile_entity.BackendType, agentProviderKey string) *agentruntime.RunRequest {
 	t.Helper()
 	runner := &recordingRunner{requests: make(chan agentruntime.RunRequest, 1)}
 	restore := agentruntime.SwapRuntimeForTest(backendType, runner)
@@ -50,10 +50,10 @@ func runSendAndCapture(t *testing.T, m *chatMocks, sess *chat_entity.Session, ba
 
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
 		ID: 12, Type: string(backendType), LLMProviderKey: agentProviderKey, Status: consts.ACTIVE,
 	}, nil)
-	// agent 绑定供应商也要可解析（resolveAgentBackend 查一次，ResolveTarget 再查一次）。
+	// agent 绑定供应商也要可解析（resolveBackend 查一次，ResolveTarget 再查一次）。
 	expectResolvableProvider(m, agentProviderKey, string(llm_provider_entity.TypeAnthropic))
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
 
@@ -97,7 +97,7 @@ func TestSend_ExistingSession_FixedModelResolvesSpecifiedChild(t *testing.T) {
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle",
 		ProviderKey: "key-99", ModelKey: "mk-fixed", Status: consts.ACTIVE}
 
-	req := runSendAndCapture(t, m, sess, agent_backend_entity.TypeBuiltin, "key-21")
+	req := runSendAndCapture(t, m, sess, engine_profile_entity.TypeBuiltin, "key-21")
 	require.NotNil(t, req.Effective)
 	assert.Equal(t, agentruntime.EffectiveModeFixedModel, req.Effective.Mode)
 	assert.Equal(t, "key-99", req.Effective.ProviderKey)
@@ -113,7 +113,7 @@ func TestSend_ExistingSession_ProviderDefaultFollowsSessionProvider(t *testing.T
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle",
 		ProviderKey: "key-99", Status: consts.ACTIVE}
 
-	req := runSendAndCapture(t, m, sess, agent_backend_entity.TypeBuiltin, "key-21")
+	req := runSendAndCapture(t, m, sess, engine_profile_entity.TypeBuiltin, "key-21")
 	require.NotNil(t, req.Effective)
 	assert.Equal(t, agentruntime.EffectiveModeProviderDefault, req.Effective.Mode)
 	assert.Equal(t, "key-99", req.Effective.ProviderKey)
@@ -125,8 +125,8 @@ func TestSend_ExistingSession_ProviderDefaultFollowsSessionProvider(t *testing.T
 // 跟随 agent 绑定；backend 钉了固定模型时沿用该固定模型。
 func TestSend_ExistingSession_InheritAgentUsesBackendFixedModel(t *testing.T) {
 	m := setupChatTest(t)
-	be := &agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21",
+	be := &engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeBuiltin), LLMProviderKey: "key-21",
 		LLMModelKey: "mk-be-fixed", Status: consts.ACTIVE,
 	}
 	expectResolvableProvider(m, "key-21", string(llm_provider_entity.TypeAnthropic))
@@ -134,12 +134,12 @@ func TestSend_ExistingSession_InheritAgentUsesBackendFixedModel(t *testing.T) {
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE}
 
 	runner := &recordingRunner{requests: make(chan agentruntime.RunRequest, 1)}
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeBuiltin, runner)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeBuiltin, runner)
 	t.Cleanup(restore)
 
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(be, nil)
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(be, nil)
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
 
 	m.dbMock.ExpectBegin()
@@ -180,7 +180,7 @@ func TestSend_ExistingSession_InheritAgentNoBackendModelUsesProviderDefault(t *t
 	expectResolvableProvider(m, "key-21", string(llm_provider_entity.TypeAnthropic))
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE}
 
-	req := runSendAndCapture(t, m, sess, agent_backend_entity.TypeBuiltin, "key-21")
+	req := runSendAndCapture(t, m, sess, engine_profile_entity.TypeBuiltin, "key-21")
 	require.NotNil(t, req.Effective)
 	assert.Equal(t, agentruntime.EffectiveModeProviderDefault, req.Effective.Mode)
 	assert.Equal(t, "key-21", req.Effective.ProviderKey)
@@ -202,8 +202,8 @@ func TestSend_ExistingSession_FixedModelStrictlyBlocksWhenSessionProviderGone(t 
 
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
 	}, nil)
 	m.provider.EXPECT().FindByKey(gomock.Any(), "key-21").Return(newActiveProvider("key-21", string(llm_provider_entity.TypeAnthropic)), nil).AnyTimes()
 

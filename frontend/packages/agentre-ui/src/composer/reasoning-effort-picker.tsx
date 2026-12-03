@@ -13,7 +13,7 @@ import * as React from "react";
 import { useUiTranslation } from "../i18n";
 // 档位枚举只有一份：后端编辑器那张表与这颗控件说的是同一个 reasoning_effort。
 // 纯类型引用，运行期不把引擎设置那棵模块树拖进 composer。
-import type { ReasoningEffortValue } from "../engine/agent-backends-shared";
+import type { ReasoningEffortValue } from "../engine/engine-profiles-shared";
 import {
   ICON_CONTROL_CELL,
   ICON_CONTROL_DROP,

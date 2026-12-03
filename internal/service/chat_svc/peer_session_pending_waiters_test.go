@@ -9,9 +9,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -66,16 +66,16 @@ func TestPendingPeerSessionWaiters_GivenBlockedLocalBackend_ThenReturnsLiveSnaps
 			RequestID: "ask-1", Questions: []agentruntime.AskQuestion{{ID: "q1", Question: "继续?"}},
 		}},
 	}}
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, fake))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, fake))
 
 	m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{
 		ID: 42, AgentID: 7, Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-		ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+		ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 	}, nil)
-	m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+	m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 	}, nil)
 
 	adapter, ok := m.svc.(peerWaiterAdapter)
@@ -99,16 +99,16 @@ func TestPendingPeerSessionWaiters_GivenBackendWithoutWaiterLister_ThenEmptyWith
 	m := setupChatTest(t)
 	wirePeerConversations(t, m.session, 42)
 
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, &fakePermRunner{}))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, &fakePermRunner{}))
 
 	m.session.EXPECT().Find(m.ctx, int64(42)).Return(&chat_entity.Session{
 		ID: 42, AgentID: 7, Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(m.ctx, int64(7)).Return(&agent_entity.Agent{
-		ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+		ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 	}, nil)
-	m.backend.EXPECT().Find(m.ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+	m.engine.EXPECT().Find(m.ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 	}, nil)
 
 	adapter, ok := m.svc.(peerWaiterAdapter)

@@ -10,6 +10,10 @@ import {
 } from "../org/types";
 import { OrgDetailAgent } from "../org/org-detail-agent";
 import { OrgDetailDepartment } from "../org/org-detail-department";
+import type {
+  DepartmentEngineWrite,
+  MemberEngineWrites,
+} from "../org/member-engine";
 import { useOrgData } from "../org/use-org-data";
 
 export type RenderDetailArgs = {
@@ -18,7 +22,7 @@ export type RenderDetailArgs = {
   departmentById: Record<number, OrgDepartment>;
   departments: OrgDepartment[];
   agents: OrgAgent[];
-  backends: ReturnType<typeof useOrgData>["backends"];
+  engineProfiles: ReturnType<typeof useOrgData>["engineProfiles"];
   availableTools: ReturnType<typeof useOrgData>["availableTools"];
   onSelect: (sel: OrgSelection) => void;
   onClose: () => void;
@@ -30,6 +34,8 @@ export type RenderDetailArgs = {
   deleteAgent: ReturnType<typeof useOrgData>["deleteAgent"];
   uploadAgentAvatar: ReturnType<typeof useOrgData>["uploadAgentAvatar"];
   deleteAgentAvatar: ReturnType<typeof useOrgData>["deleteAgentAvatar"];
+  engineWrites: MemberEngineWrites;
+  setDepartmentEngine: DepartmentEngineWrite;
   t: TFunction;
   onAddAgent: (deptId: number) => void;
   onAddSubDepartment: (deptId: number) => void;
@@ -47,6 +53,8 @@ export function renderDetail(args: RenderDetailArgs): React.ReactNode {
         leadCandidates={args.agents.filter(
           (a) => a.departmentId === selected.id && (a.parentAgentId ?? 0) === 0,
         )}
+        engineProfiles={args.engineProfiles}
+        onSetEngine={args.setDepartmentEngine}
         onUpdate={(req) => args.updateDepartment(req)}
         onMove={(req) => args.moveDepartment(req)}
         onDelete={(req) => args.deleteDepartment(req)}
@@ -64,7 +72,8 @@ export function renderDetail(args: RenderDetailArgs): React.ReactNode {
         agent={args.agentById[selected.id]}
         departments={args.departments}
         agents={args.agents}
-        backends={args.backends}
+        engineProfiles={args.engineProfiles}
+        engineWrites={args.engineWrites}
         availableTools={args.availableTools}
         isLeadOf={
           args.departments.find((d) => d.leadAgentId === selected.id) ?? null

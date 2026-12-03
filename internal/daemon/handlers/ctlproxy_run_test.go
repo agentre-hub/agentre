@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -61,21 +61,27 @@ func TestRuntime_Run_GivenCtlSessions_ThenCLIGetsASessionTokenThatRoutesByOwners
 	}
 	notif := newRecordingOutbound()
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess, Ctl: ctl,
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:   1,
+			Type: string(engine_profile_entity.TypeClaudeCode),
+			Name: "x",
+		},
+	}
 
 	// 与生产同形：带 agent sync id 的跨主机派发不带本地 agent id（remote.crossHostAgentID
 	// 把它置 0，浏览器派发同样是 0）。
 	_, err := h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(71), AgentSyncId: "01HXAGENTSYNCID0000000000A", UserText: "desktop",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(71), AgentSyncId: "01HXAGENTSYNCID0000000000A", UserText: "desktop",
 		DesktopCtlToken: desktopToken, DesktopSessionId: 55,
 	})
 	require.NoError(t, err)
 	_, err = h.Run(context.Background(), &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: convID(72), AgentSyncId: "01HXAGENTSYNCID0000000000A", UserText: "console",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(72), AgentSyncId: "01HXAGENTSYNCID0000000000A", UserText: "console",
 	})
 	require.NoError(t, err)
 	_ = notif.waitFrames(t, 4) // 两轮各 turnStarted + runResultDone

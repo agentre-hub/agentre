@@ -13,9 +13,9 @@ import (
 	context "context"
 	reflect "reflect"
 
-	agent_backend_entity "github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	agent_entity "github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	chat_entity "github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	engine_profile_entity "github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -217,41 +217,41 @@ func (mr *MockAgentPortMockRecorder) Find(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Find", reflect.TypeOf((*MockAgentPort)(nil).Find), ctx, id)
 }
 
-// MockAgentBackendPort is a mock of AgentBackendPort interface.
-type MockAgentBackendPort struct {
+// MockEnginePort is a mock of EnginePort interface.
+type MockEnginePort struct {
 	ctrl     *gomock.Controller
-	recorder *MockAgentBackendPortMockRecorder
+	recorder *MockEnginePortMockRecorder
 	isgomock struct{}
 }
 
-// MockAgentBackendPortMockRecorder is the mock recorder for MockAgentBackendPort.
-type MockAgentBackendPortMockRecorder struct {
-	mock *MockAgentBackendPort
+// MockEnginePortMockRecorder is the mock recorder for MockEnginePort.
+type MockEnginePortMockRecorder struct {
+	mock *MockEnginePort
 }
 
-// NewMockAgentBackendPort creates a new mock instance.
-func NewMockAgentBackendPort(ctrl *gomock.Controller) *MockAgentBackendPort {
-	mock := &MockAgentBackendPort{ctrl: ctrl}
-	mock.recorder = &MockAgentBackendPortMockRecorder{mock}
+// NewMockEnginePort creates a new mock instance.
+func NewMockEnginePort(ctrl *gomock.Controller) *MockEnginePort {
+	mock := &MockEnginePort{ctrl: ctrl}
+	mock.recorder = &MockEnginePortMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockAgentBackendPort) EXPECT() *MockAgentBackendPortMockRecorder {
+func (m *MockEnginePort) EXPECT() *MockEnginePortMockRecorder {
 	return m.recorder
 }
 
-// Find mocks base method.
-func (m *MockAgentBackendPort) Find(ctx context.Context, id int64) (*agent_backend_entity.AgentBackend, error) {
+// Effective mocks base method.
+func (m *MockEnginePort) Effective(ctx context.Context, a *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Find", ctx, id)
-	ret0, _ := ret[0].(*agent_backend_entity.AgentBackend)
+	ret := m.ctrl.Call(m, "Effective", ctx, a)
+	ret0, _ := ret[0].(*engine_profile_entity.EngineProfile)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// Find indicates an expected call of Find.
-func (mr *MockAgentBackendPortMockRecorder) Find(ctx, id any) *gomock.Call {
+// Effective indicates an expected call of Effective.
+func (mr *MockEnginePortMockRecorder) Effective(ctx, a any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Find", reflect.TypeOf((*MockAgentBackendPort)(nil).Find), ctx, id)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Effective", reflect.TypeOf((*MockEnginePort)(nil).Effective), ctx, a)
 }

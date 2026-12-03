@@ -1,8 +1,9 @@
 import type { ChatStreamEvent } from "@/hooks/use-chat-stream";
 import { isNoticeOnlyMessage } from "@agentre-hub/agentre-ui";
 import type { LiveStream } from "@/stores/chat-streams-store";
+import type { DoneEvent } from "@/stores/session-status-store";
 
-import type { SvcChatMessage } from "./optimistic";
+import { mergeTurnRows, type SvcChatMessage } from "./optimistic";
 
 import type { TranscriptLiveContent } from "../chat";
 
@@ -46,13 +47,40 @@ function applySteerConsumed(
   return next;
 }
 
-// applyStreamError 把 error 事件的文案落到「出错的那一轮」。事件自带 final message
-// 时调用方直接 upsertMessage，走不到这里。
+// applyTurnEnd 把一轮的终态（done / error / aborted）落到转录上：事件带着行就按行落（还没
+// 开始流式就结束的一轮连提问一起带），只带原因就写到失败的那一行。
+function applyTurnEnd(
+  messages: SvcChatMessage[],
+  ev: DoneEvent,
+): SvcChatMessage[] {
+  const { message, userMessages } = ev as {
+    message?: SvcChatMessage;
+    userMessages?: SvcChatMessage[];
+  };
+  if (message) {
+    return upsertMessage(
+      mergeTurnRows(messages, [...(userMessages ?? []), message]),
+      message,
+    );
+  }
+  return ev.kind === "error"
+    ? applyStreamError(messages, ev.error, ev.launchMessageId)
+    : messages;
+}
+
+// applyStreamError 把只带文案的 error 事件落到「出错的那一轮」。messageId 指明是哪一行时只认
+// 它 —— 迟到的失败不能写到更新的一轮上。
 function applyStreamError(
   messages: SvcChatMessage[],
   error?: string,
+  messageId?: number,
 ): SvcChatMessage[] {
   if (!error) return messages;
+  if (messageId) {
+    return messages.map((m) =>
+      m.id === messageId ? ({ ...m, errorText: error } as SvcChatMessage) : m,
+    );
+  }
 
   // 末条**真实** assistant:供应商切换 notice 的旁白行跳过(与 use-chat-session /
   // ChatTranscript / 后端 lastTurnAssistantIndex 同一口径)。轮中切换供应商会把它排在
@@ -111,9 +139,4 @@ function liveContentByMessageId(
   return out;
 }
 
-export {
-  applySteerConsumed,
-  applyStreamError,
-  liveContentByMessageId,
-  upsertMessage,
-};
+export { applySteerConsumed, applyTurnEnd, liveContentByMessageId };

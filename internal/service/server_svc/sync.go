@@ -46,7 +46,7 @@ func (s *service) SyncPush(ctx context.Context, items []syncwire.PushItem) ([]sy
 	var out []syncwire.PushResult
 	err := s.withAuth(ctx, func(ctx context.Context) error {
 		var env envelope[syncPushResp]
-		_, doErr := s.getClient().do(ctx, http.MethodPost, "/v1/sync/push", req, &env)
+		_, doErr := s.getClient().doGated(ctx, http.MethodPost, "/v1/sync/push", req, &env)
 		if env.Code == syncwire.CodeResyncRequired {
 			return localsync.ErrResyncRequired
 		}
@@ -84,7 +84,7 @@ func (s *service) SyncPull(ctx context.Context, cursor int64, limit int) (*syncw
 	page := &syncwire.PullPage{}
 	err := s.withAuth(ctx, func(ctx context.Context) error {
 		var env envelope[syncwire.PullPage]
-		_, doErr := s.getClient().do(ctx, http.MethodGet, path, nil, &env)
+		_, doErr := s.getClient().doGated(ctx, http.MethodGet, path, nil, &env)
 		if env.Code == syncwire.CodeCursorUnknown {
 			return localsync.ErrCursorUnknown
 		}
@@ -122,7 +122,7 @@ func (s *service) ReportLocalPaths(ctx context.Context, items []syncwire.LocalPa
 	req := reportLocalPathsReq{Items: items}
 	return s.withAuth(ctx, func(ctx context.Context) error {
 		var env envelope[struct{}]
-		_, doErr := s.getClient().do(ctx, http.MethodPost, "/v1/sync/local-paths", req, &env)
+		_, doErr := s.getClient().doGated(ctx, http.MethodPost, "/v1/sync/local-paths", req, &env)
 		if doErr != nil {
 			return doErr
 		}
@@ -131,6 +131,67 @@ func (s *service) ReportLocalPaths(ctx context.Context, items []syncwire.LocalPa
 		}
 		return nil
 	})
+}
+
+// ---------- 上报组：设备情况 ----------
+
+// DeviceFactsReporter 是设备情况的上报口,本包的 ServerSvc 实现满足它。
+//
+// 刻意不并进 ServerSvc:那是一张宽接口,别的包里有逐方法手写的测试替身,多一个方法就要
+// 它们一起改;设备情况的消费方(device_facts_svc)只需要这一个方法,由 bootstrap 取出
+// 装配。
+type DeviceFactsReporter interface {
+	ReportDeviceFacts(ctx context.Context, report *syncwire.DeviceFactsReport) error
+}
+
+// ReportDeviceFacts 把这台桌面端的设备情况整份上报给 server(规格「设备情况上报」);
+// 未登录不发任何请求。server 还没有这个端点时就是一个 404 错误,调用方下次触发时重试。
+// 情况里有本机路径,不进日志。
+func (s *service) ReportDeviceFacts(ctx context.Context, report *syncwire.DeviceFactsReport) error {
+	if err := s.requireLogin(ctx); err != nil {
+		return err
+	}
+	return s.withAuth(ctx, func(ctx context.Context) error {
+		var env envelope[struct{}]
+		_, doErr := s.getClient().doGated(ctx, http.MethodPost, syncwire.PathDeviceFacts, report, &env)
+		if doErr != nil {
+			return doErr
+		}
+		if env.Code != 0 {
+			return fmt.Errorf("server: report device facts rejected with code %d", env.Code)
+		}
+		return nil
+	})
+}
+
+// DeviceFactsReader 是读账号下各设备最后一次上报的口(与 DeviceFactsReporter 同理不并进
+// ServerSvc)。
+type DeviceFactsReader interface {
+	ListDeviceFacts(ctx context.Context) (syncwire.DeviceFactsList, error)
+}
+
+// ListDeviceFacts 读账号下全部设备最后一次上报与上报时间;未登录不发请求。server 不可达
+// 或还没有这个端点(404)就是一个错误,调用方据此保留已缓存的情况。
+func (s *service) ListDeviceFacts(ctx context.Context) (syncwire.DeviceFactsList, error) {
+	if err := s.requireLogin(ctx); err != nil {
+		return syncwire.DeviceFactsList{}, err
+	}
+	var out syncwire.DeviceFactsList
+	err := s.withAuth(ctx, func(ctx context.Context) error {
+		var env envelope[syncwire.DeviceFactsList]
+		if _, doErr := s.getClient().do(ctx, http.MethodGet, syncwire.PathDeviceFactsList, nil, &env); doErr != nil {
+			return doErr
+		}
+		if env.Code != 0 {
+			return fmt.Errorf("server: list device facts rejected with code %d", env.Code)
+		}
+		out = env.Data
+		return nil
+	})
+	if err != nil {
+		return syncwire.DeviceFactsList{}, err
+	}
+	return out, nil
 }
 
 // ---------- 头像 ----------
@@ -149,7 +210,7 @@ func (s *service) PutAvatar(ctx context.Context, contentHash, contentType, conte
 	}
 	return s.withAuth(ctx, func(ctx context.Context) error {
 		var env envelope[struct{}]
-		_, doErr := s.getClient().do(ctx, http.MethodPost, "/v1/sync/avatars",
+		_, doErr := s.getClient().doGated(ctx, http.MethodPost, "/v1/sync/avatars",
 			putAvatarReq{ContentHash: contentHash, ContentType: contentType, Content: content}, &env)
 		if doErr != nil {
 			return doErr
@@ -177,7 +238,7 @@ func (s *service) GetAvatar(ctx context.Context, contentHash string) (string, st
 	err := s.withAuth(ctx, func(ctx context.Context) error {
 		var env envelope[getAvatarResp]
 		path := "/v1/sync/avatars?content_hash=" + url.QueryEscape(contentHash)
-		_, doErr := s.getClient().do(ctx, http.MethodGet, path, nil, &env)
+		_, doErr := s.getClient().doGated(ctx, http.MethodGet, path, nil, &env)
 		if doErr != nil {
 			return doErr
 		}

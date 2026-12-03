@@ -21,7 +21,6 @@ import { safeAgentColor } from "../org/types";
 import { type AgentColor } from "../types";
 import { openSettings } from "@/stores/settings-dialog-store";
 import { type OrgAgent, type OrgDepartment } from "../org/types";
-import { useOrgData } from "../org/use-org-data";
 import { WriteFailureLine } from "../org/write-failure-line";
 import { useCreateSubmit } from "./create-submit";
 
@@ -30,7 +29,6 @@ export type NewAgentProps = {
   fromIntent?: boolean;
   departments: OrgDepartment[];
   agents: OrgAgent[];
-  backends: ReturnType<typeof useOrgData>["backends"];
   defaultDepartmentId?: number;
   onSubmit: (req: {
     name: string;
@@ -39,9 +37,7 @@ export type NewAgentProps = {
     avatarIcon?: string;
     departmentId: number;
     parentAgentId: number;
-    agentBackendId: number;
     prompt: string[];
-    skills: { label: string; enabled: boolean }[];
   }) => Promise<void>;
   onClose: () => void;
 };
@@ -93,12 +89,9 @@ export function NewAgentDialogBody(props: NewAgentProps) {
     props.fromIntent,
   ]);
   const [placement, setPlacement] = React.useState<string>(initialPlacement);
-  const [backendId, setBackendId] = React.useState<number>(
-    props.fromIntent ? 0 : (props.backends[0]?.id ?? 0),
-  );
-  // 草稿的基线是这次打开时落进表单的那两个初值，不随之后的列表重拉变：后台一次
-  // 重拉把别的部门 / 后端排到第一位，不等于用户填过东西。
-  const [opened] = React.useState({ placement, backendId });
+  // 草稿的基线是这次打开时落进表单的初值，不随之后的列表重拉变：后台一次重拉把
+  // 别的部门排到第一位，不等于用户填过东西。
+  const [opened] = React.useState({ placement });
   const parsedPlacement = parsePlacement(placement);
   const { busy, failure, run } = useCreateSubmit(
     t("org.chart.errors.createAgentFailed"),
@@ -113,8 +106,7 @@ export function NewAgentDialogBody(props: NewAgentProps) {
     description !== "" ||
     avatarIcon !== "" ||
     avatarColor !== "agent-1" ||
-    placement !== opened.placement ||
-    backendId !== opened.backendId;
+    placement !== opened.placement;
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -127,9 +119,7 @@ export function NewAgentDialogBody(props: NewAgentProps) {
         ...(avatarIcon ? { avatarIcon } : {}),
         departmentId: parsedPlacement.departmentId,
         parentAgentId: parsedPlacement.parentAgentId,
-        agentBackendId: backendId,
         prompt: [],
-        skills: [],
       }),
     );
   }
@@ -161,7 +151,7 @@ export function NewAgentDialogBody(props: NewAgentProps) {
               onClick={() => {
                 // 先关掉本对话框再开设置，不叠两层。
                 props.onClose();
-                openSettings("agent-backend");
+                openSettings("engine-profile");
               }}
             >
               {t("org.chart.newAgent.intentSettings")}
@@ -196,26 +186,6 @@ export function NewAgentDialogBody(props: NewAgentProps) {
               {placementOptions.map((option) => (
                 <SelectItem key={option.value} value={option.value}>
                   {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </label>
-        <label className="flex flex-col gap-1 text-xs">
-          <span className="text-2xs text-muted-foreground">
-            {t("org.chart.newAgent.backend")}
-          </span>
-          <Select
-            value={backendId > 0 ? String(backendId) : ""}
-            onValueChange={(v) => setBackendId(Number(v))}
-          >
-            <SelectTrigger aria-label={t("org.chart.newAgent.backend")}>
-              <SelectValue placeholder={t("org.chart.newAgent.backend")} />
-            </SelectTrigger>
-            <SelectContent>
-              {props.backends.map((b) => (
-                <SelectItem key={b.id} value={String(b.id)}>
-                  {b.name} · {b.type}
                 </SelectItem>
               ))}
             </SelectContent>

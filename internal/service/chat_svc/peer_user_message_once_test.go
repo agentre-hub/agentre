@@ -32,7 +32,7 @@ func TestEmitTurnStarted_GivenPeerSubmittedTurn_ThenTheUserMessageGoesOutExactly
 
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil)
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil)
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil)
 	deps.message.EXPECT().List(ctx, int64(41)).Return(nil, nil)
 
 	subscriber := newRecordingPeerSubscriber()

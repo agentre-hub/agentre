@@ -1,8 +1,17 @@
+import type { DeviceLabelParts } from "@agentre-hub/agentre-ui";
+
 import type { server_svc } from "../../../../wailsjs/go/models";
 import type { DeviceRowModel } from "./use-remote-devices";
 
 /** 交给 `@` 菜单的一台机器。形状与 agentre-ui 的 `buildMentionSources` 第三个入参一致。 */
-export type DeviceMentionItem = { fp: string; name: string; online: boolean };
+export type DeviceMentionItem = {
+  fp: string;
+  name: string;
+  online: boolean;
+  kind: "desktop" | "agentred";
+  /** 只给选择器看的识别后缀；写进正文的仍是 name。 */
+  displayParts?: DeviceLabelParts;
+};
 
 /** 一行设备的指纹:LAN 配对行与账号行各有一份,同一台机器上是同一个值。 */
 function rowFingerprint(row: DeviceRowModel): string {
@@ -14,7 +23,7 @@ function rowFingerprint(row: DeviceRowModel): string {
  *
  * 三条规矩:
  *
- *  1. **本机排最前** —— 与派发里「优先我面前这台」同一个落点(`ResolveExecTargetOrder`)。
+ *  1. **本机排最前** —— 与派发里「本机始终排第一」同一个落点(`dispatch.Input.LocalFirst`)。
  *     名字优先用账号清单里这台机器的名字;没登录时账号清单给不出名字,落回宿主给的
  *     文案。本机按定义可达,不去问在线态。
  *  2. **指纹是唯一身份**,没有指纹的机器不列 —— 设备提及在正文里只存指纹
@@ -48,11 +57,17 @@ export function buildDeviceMentionItems({
       fp: selfFingerprint,
       name: self?.name || selfFallbackName,
       online: true,
+      kind: "desktop",
     });
   }
 
   for (const row of rows) {
-    add({ fp: rowFingerprint(row), name: row.name, online: row.online });
+    add({
+      fp: rowFingerprint(row),
+      name: row.name,
+      online: row.online,
+      kind: "agentred",
+    });
   }
 
   for (const device of accountDevices) {
@@ -61,6 +76,7 @@ export function buildDeviceMentionItems({
       fp: device.fingerprint,
       name: device.name || device.fingerprint,
       online: device.online,
+      kind: "desktop",
     });
   }
 

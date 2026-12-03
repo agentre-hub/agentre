@@ -43,7 +43,7 @@ func TestResolveAgentCwd_PrefersLocalAgentID(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, filepath.Join(dataDir, "agents", "42"), got,
-		"本地 agentID 可用时目录不变——老会话的累积文件不许因为这次改动搬家")
+		"本地 agentID 可用时目录不变——已有会话的累积文件不许因为这次改动搬家")
 }
 
 func TestResolveAgentCwd_FallsBackToAgentSyncID(t *testing.T) {

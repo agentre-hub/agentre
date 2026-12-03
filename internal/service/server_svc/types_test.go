@@ -12,7 +12,7 @@ import (
 
 // TestDeviceSerialization 锁定 Device 经 Wails 到达前端时字段为 camelCase：
 // 该类型是 App.ServerListDevices 的返回形状，也是共享契约 AccountDeviceView
-// 描述的那一份载荷，与同层 chat_svc / agent_backend_svc 的 json tag 约定一致。
+// 描述的那一份载荷，与同层 chat_svc / engine_profile_svc 的 json tag 约定一致。
 func TestDeviceSerialization(t *testing.T) {
 	t.Parallel()
 

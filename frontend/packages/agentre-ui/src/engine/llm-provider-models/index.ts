@@ -52,7 +52,7 @@ export function totalReferences(
   counts: ReferenceCounts | null | undefined,
 ): number {
   if (!counts) return 0;
-  return counts.backends + counts.sessions + counts.routes;
+  return counts.engineProfiles + counts.sessions + counts.routes;
 }
 
 export type ModelDeleteability = { kind: "ok" } | { kind: "default" };

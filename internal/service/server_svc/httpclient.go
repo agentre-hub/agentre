@@ -15,6 +15,8 @@ import (
 
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
+
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 // serverClient 是一个薄薄的 net/http 封装，给 server_svc 各方法复用。
@@ -28,6 +30,13 @@ type serverClient struct {
 
 	mu          sync.RWMutex
 	accessToken string
+
+	// versionMu 护着这一条 server 连接自己的同步契约版本状态。它属于连接而不是
+	// server_svc：换 server / 重新登录会换掉整个 client，旧连接迟到的 426 或 healthz
+	// 结果因此改不到新连接的状态。
+	versionMu       sync.Mutex
+	versionMismatch *syncwire.VersionMismatch
+	onVersionChange func(*serverClient, *syncwire.VersionMismatch)
 }
 
 // NewHTTPClient 构造一个 serverClient。baseURL 末尾的 "/" 会被裁掉。
@@ -69,9 +78,24 @@ type httpErr struct {
 func (e *httpErr) Error() string   { return e.body }
 func (e *httpErr) HTTPStatus() int { return e.status }
 
-// do 发起一次请求；out 若非 nil，会把响应 JSON 解码进去。返回 HTTP 状态码与错误。
+// do 发起一次普通请求；out 若非 nil，会把响应 JSON 解码进去。返回 HTTP 状态码与错误。
 // 网络层失败统一返回 ErrServerUnreachable，便于上层一处处理。
 func (c *serverClient) do(ctx context.Context, method, path string, body any, out any) (int, error) {
+	return c.doRequest(ctx, method, path, body, out, false)
+}
+
+// doGated 是一次受同步契约版本约束的请求：带上版本头，版本不一致时暂停并返回
+// 类型化错误，而且暂停期间一个网络请求也不发。
+func (c *serverClient) doGated(ctx context.Context, method, path string, body any, out any) (int, error) {
+	return c.doRequest(ctx, method, path, body, out, true)
+}
+
+func (c *serverClient) doRequest(ctx context.Context, method, path string, body any, out any, gated bool) (int, error) {
+	if gated {
+		if mismatch := c.VersionMismatch(); mismatch != nil {
+			return http.StatusUpgradeRequired, &syncwire.VersionMismatchError{VersionMismatch: *mismatch}
+		}
+	}
 	started := time.Now()
 	u, err := url.Parse(c.baseURL + path)
 	if err != nil {
@@ -95,6 +119,9 @@ func (c *serverClient) do(ctx context.Context, method, path string, body any, ou
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json")
+	if gated {
+		req.Header.Set(syncwire.HeaderContractVersion, syncwire.ContractVersion)
+	}
 	if tok := c.AccessToken(); tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
@@ -111,6 +138,22 @@ func (c *serverClient) do(ctx context.Context, method, path string, body any, ou
 		return 0, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+
+	if gated && resp.StatusCode == http.StatusUpgradeRequired {
+		// 只有 HTTP 426 + 业务码 30506 才是同步契约版本不一致；反代自己发的 426、
+		// 或者读不出来的响应都只是普通错误。
+		var env envelope[syncwire.VersionMismatch]
+		if json.NewDecoder(resp.Body).Decode(&env) == nil && env.Code == syncwire.CodeVersionMismatch {
+			mismatch := syncwire.VersionMismatch{
+				ServerVersion: env.Data.ServerVersion,
+				// 本机版本只从自己的契约常量取，不信应答里回显的那个。
+				ClientVersion: syncwire.ContractVersion,
+			}
+			c.setVersionMismatch(&mismatch)
+			return resp.StatusCode, &syncwire.VersionMismatchError{VersionMismatch: mismatch}
+		}
+		return resp.StatusCode, &httpErr{status: resp.StatusCode, body: http.StatusText(resp.StatusCode)}
+	}
 
 	if out != nil {
 		if dErr := json.NewDecoder(resp.Body).Decode(out); dErr != nil {
@@ -129,4 +172,54 @@ func (c *serverClient) do(ctx context.Context, method, path string, body any, ou
 		zap.String("method", method), zap.String("path", u.Path),
 		zap.Int("statusCode", resp.StatusCode), zap.Duration("duration", time.Since(started)))
 	return resp.StatusCode, nil
+}
+
+// VersionMismatch 交回这一条连接当前记着的版本状态（没有则为 nil）。
+func (c *serverClient) VersionMismatch() *syncwire.VersionMismatch {
+	c.versionMu.Lock()
+	defer c.versionMu.Unlock()
+	return cloneVersionMismatch(c.versionMismatch)
+}
+
+func (c *serverClient) setVersionMismatch(m *syncwire.VersionMismatch) {
+	c.versionMu.Lock()
+	changed := !sameVersionMismatch(c.versionMismatch, m)
+	c.versionMismatch = cloneVersionMismatch(m)
+	cb := c.onVersionChange
+	c.versionMu.Unlock()
+	if changed && cb != nil {
+		cb(c, cloneVersionMismatch(m))
+	}
+}
+
+func (c *serverClient) clearVersionMismatch() {
+	c.versionMu.Lock()
+	changed := c.versionMismatch != nil
+	c.versionMismatch = nil
+	cb := c.onVersionChange
+	c.versionMu.Unlock()
+	if changed && cb != nil {
+		cb(c, nil)
+	}
+}
+
+func (c *serverClient) setVersionObserver(fn func(*serverClient, *syncwire.VersionMismatch)) {
+	c.versionMu.Lock()
+	c.onVersionChange = fn
+	c.versionMu.Unlock()
+}
+
+func cloneVersionMismatch(m *syncwire.VersionMismatch) *syncwire.VersionMismatch {
+	if m == nil {
+		return nil
+	}
+	cp := *m
+	return &cp
+}
+
+func sameVersionMismatch(a, b *syncwire.VersionMismatch) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }

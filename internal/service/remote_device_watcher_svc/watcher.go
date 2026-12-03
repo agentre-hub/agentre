@@ -154,7 +154,7 @@ func (w *Watcher) Run(ctx context.Context) {
 			logger.Default().Debug("remote_device_watcher_svc.Watcher: transient failure, will retry",
 				zap.Int64("deviceId", w.deviceID), zap.Error(err))
 			// 走 classifyMessage 而不是直接拼 "dial_failed:":协议层的拒绝要保住
-			// 自己的代号,设备面板据它给出「升级远端 agentred」而不是「查网络与端口」。
+			// 自己的代号,设备面板据它给出「两端版本不一致」而不是「查网络与端口」。
 			w.emitError(row, classifyMessage(err))
 			if !w.clock.Sleep(ctx, w.backoff.Next()) {
 				return
@@ -251,8 +251,8 @@ func (w *Watcher) heartbeat(ctx context.Context, c client.ProtobufConnection, ro
 	}
 }
 
-// recordHealth 把一次成功心跳的应答翻成缓存里的三样东西:provider 目录、能力位,
-// 以及 daemon 自报的构建标识(决策 4 的版本号 + 短 commit)。recorder 为 nil 时是
+// recordHealth 把一次成功心跳的应答翻成缓存里的三样东西:provider 目录、
+// daemon 自报的构建标识(决策 4 的版本号 + 短 commit),以及它跑在什么系统上。recorder 为 nil 时是
 // no-op —— 单测里不关心缓存的用例就传 nil。
 func recordHealth(recorder ProviderRecorder, deviceID int64, res *agentrewire.HealthPingResponse) {
 	if recorder == nil {
@@ -267,10 +267,10 @@ func recordHealth(recorder ProviderRecorder, deviceID int64, res *agentrewire.He
 		providers = append(providers, ProviderSummary{Key: provider.GetKey(), Name: provider.GetName(), Type: provider.GetType(), DefaultModelKey: provider.GetDefaultModelKey(), Models: models})
 	}
 	recorder.RecordDeviceProviders(deviceID, providers)
-	recorder.RecordDeviceCapabilities(deviceID, res.GetCapabilities())
 	// 短 commit 为空串是有意义的取值(非发布构建),照记不误:漏掉它,本地构建的机器
 	// 会被当成发布构建劝升(决策 5)。
 	recorder.RecordDeviceBuild(deviceID, res.GetDaemonVersion(), res.GetDaemonCommit())
+	recorder.RecordDeviceOS(deviceID, res.GetOs())
 }
 
 // markSeen 把「最后一次见到这台机器」推到 nowMs(只进不退),并交回推过之后的值。
@@ -344,14 +344,12 @@ func classify(err error) errKind {
 	return errKindTransient
 }
 
-// 协议层拒绝的判据。与 tofu mismatch 同一手法(字符串匹配,避免反向依赖
-// remote_device_svc),对应它的 ErrProtocolVersionMismatch / ErrProtocolUnsupported。
-const (
-	msgProtocolMismatch    = "speaks another agentre protocol version"
-	msgProtocolUnsupported = "speaks no agentre protobuf protocol"
-)
+// 与 tofu mismatch 同一手法(字符串匹配,避免反向依赖 remote_device_svc),对应它的
+// ErrProtocolUnsupported。版本对不上不走这里:直连与中转都带着 client 的类型化错误。
+const msgProtocolUnsupported = "speaks no agentre protobuf protocol"
 
 func classifyMessage(err error) string {
+	var mismatch *client.ProtocolVersionMismatchError
 	switch {
 	case errors.Is(err, errPermanentUnauthorized):
 		return "unauthorized"
@@ -360,10 +358,10 @@ func classifyMessage(err error) string {
 	case strings.Contains(err.Error(), "tofu mismatch"):
 		return "tofu_mismatch"
 	// 心跳与重连是 lastError 的常驻写者:把协议层的拒绝折进 "dial_failed:" 会
-	// 盖掉 refresh.go 刚落下的 protocol_mismatch,设备面板于是把「这台 agentred
-	// 太旧」说成一次普通的连接失败,把用户指去查网络与端口。
-	case strings.Contains(err.Error(), msgProtocolMismatch):
-		return "protocol_mismatch"
+	// 盖掉 refresh.go 刚落下的 protocol_mismatch,设备面板于是把「两端版本不一致」
+	// 说成一次普通的连接失败,把用户指去查网络与端口。
+	case errors.As(err, &mismatch):
+		return paired_agentred_entity.LastErrorProtocolMismatch(mismatch.Peer)
 	case strings.Contains(err.Error(), msgProtocolUnsupported):
 		return "protocol_unsupported"
 	default:

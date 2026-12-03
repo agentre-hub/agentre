@@ -40,6 +40,36 @@ docker pull ghcr.io/agentre-hub/agentred:nightly
 既慢又容易在那一步无谓地红。凭据只用内置的 `GITHUB_TOKEN`，不需要额外 secret；
 GHCR 上新建的 package 默认 private，第一次推完要手动改成 public 才能匿名拉取。
 
+## 安装首个版本之前
+
+首个版本不转换、也不清理更早的 agentred 写下的数据。机器上跑过旧的 agentred
+（容器、系统服务或手动启动的进程）时，**先做完下面几步再起新容器**。直接装在宿主上的
+旧 agentred 怎么停用，见
+[`cmd/agentred/README.md`](../cmd/agentred/README.md#before-installing-the-first-release)。
+
+1. **停掉旧的 agentred，包括它的服务。** 容器在原来的部署目录里用 `docker compose down`；
+   宿主上的服务要注销或禁用，只停止不够：重启机器后它会再起来，和容器抢同一个 7456
+   端口和同一份状态。
+2. **由数据的主人确认后，把旧数据目录整个移走或清空。** 移走还能找回，清空不能撤销。
+   容器用的是宿主上的 `AGENTRED_STATE_DIR`，没设就是 `${HOME}/.config/agentred`；它挂到
+   容器内的 `/root/.config/agentred`。如果设过 `AGENTRED_DATA_DIR`，以它指向的目录为准，
+   并找到它在宿主上的位置。旧的会话与转录、配对、账号登录、用 `agentred llm add` 加的
+   供应商、OpenClaw 与 Hermes 凭据都不会带到新版本。不要把 `state.json` 或其它任何文件
+   放回新目录。
+3. **用新镜像重新登录，再启动容器并配对。** 登录要在容器没有运行时做：
+   `docker compose run --rm agentred login --server=<账号服务器地址>`。启动容器后用
+   `docker compose exec agentred agentred pair` 取配对码。新的 agentred 是一台新设备，
+   还要在桌面端的设备页和账号的设备列表里移除旧的那台。在账号里移除会吊销它的
+   登录凭据。
+
+**移走的目录和所有备份里可能有明文的供应商 key**，还有账号、配对、OpenClaw 与 Hermes
+凭据。只允许目录的主人读取；打包或复制出来的文件不一定保留原来的权限，也要单独限制。
+不再需要时全部删除。
+
+不移走旧目录并不等于升级：有旧的 `agentred.db` 时，新版本拒绝启动，数据库不变。它也不
+清理旧的 `state.json`：旧版本存在 `llmProviders` 里的 key 不会被读取或使用，但会一直留在
+文件里，直到配对、登录、刷新凭据或修改运行参数等操作重写这个文件。
+
 ## 起
 
 ```bash
@@ -127,20 +157,10 @@ dev 流水线不保存也不校验目标机 host key；严格环境应由管理�
 等于本次构建。只看容器 `Up` 不够——起不来时它会反复重启，某一秒抓到的也是 `Up`。
 不自动回滚：坏状态应当可见。
 
-### 一次性迁移（只做一次，不进流水线）
+### 首次部署（每台机器只做一次，不进流水线）
 
-从 `systemd --user` 的裸进程切到容器，按顺序：
-
-1. **备份两个数据目录**，切换失败要能原样退回：
-   ```bash
-   tar -czf /root/agentred-backup-$(date +%F).tar.gz \
-     /root/.config/agentred /root/.config/agentre
-   ```
-2. **停掉并禁用现有单元**，否则它和容器会抢同一个 7456 端口和同一份状态：
-   ```bash
-   systemctl --user stop agentred && systemctl --user disable agentred
-   ```
-3. **建部署目录与 `.env`**：
+1. **机器上有旧的 agentred 时，先做完[安装首个版本之前](#安装首个版本之前)的前两步。**
+2. **建部署目录与 `.env`**：
    ```bash
    mkdir -p /srv/agentred-dev/bin
    cat > /srv/agentred-dev/.env <<'ENV'
@@ -152,14 +172,12 @@ dev 流水线不保存也不校验目标机 host key；严格环境应由管理�
    ```
    `AGENTRED_PULL_POLICY=never` 是必须的：dev 的镜像是本机打的，registry 上没有，
    不设 compose 会去 docker.io 找一个不存在的镜像。
-4. **确认要挂的文件都存在**（见上面那条 Docker 会建成目录的坑）：
+3. **确认要挂的文件都存在**（见上面那条 Docker 会建成目录的坑）：
    ```bash
    ls -la /root/.claude.json /root/.gitconfig
    ```
-5. **把桌面端三个后端的 `cli_path` 改成 `/usr/local/bin/{claude,codex,pi}`。**
-   宿主上它们在 `~/.local/bin` 和 nvm 目录下，容器里不在那个位置。
-6. 推一次 `dev` 触发部署，然后**开一个真实会话确认**挂载齐全、路径解析得通——
-   这件事只能靠真跑一次会话来确认。
+4. 推一次 `dev` 触发部署。登录要先用 `docker compose stop agentred` 停掉容器，再按
+   [安装首个版本之前](#安装首个版本之前)的第 3 步登录并配对。
+5. **开一个真实会话确认**挂载齐全、路径解析得通——这件事只能靠真跑一次会话来确认。
 
-第 2 步之后、第 6 步完成之前，agentred 是停的。重启 agentred 会中断进行中的会话，
-这是每次部署的固有代价。
+重启 agentred 会中断进行中的会话，这是每次部署的固有代价。

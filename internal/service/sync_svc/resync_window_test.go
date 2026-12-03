@@ -32,7 +32,7 @@ func TestPull_GivenLastPageHasRows_DrainsUntilEmptyPage(t *testing.T) {
 	// 一页就拉完了（HasMore=false），但这一页**有内容**。
 	h.transport.pages = []*syncwire.PullPage{{
 		Items: []syncwire.PullItem{
-			{Kind: "project", SyncID: "p-1", Version: 5, Payload: []byte(`{"name":"A"}`)},
+			{Kind: "project", SyncID: "p-1", Version: 5, Payload: []byte(`{"name":"A","default_device_fingerprint":""}`)},
 		},
 		NextCursor: 5,
 		HasMore:    false,
@@ -62,12 +62,12 @@ func TestPull_GivenMultiplePages_DrainsAfterTheLastNonEmptyPage(t *testing.T) {
 	h := newHarness(t, true)
 	h.transport.pages = []*syncwire.PullPage{
 		{
-			Items:      []syncwire.PullItem{{Kind: "project", SyncID: "p-1", Version: 3, Payload: []byte(`{"name":"A"}`)}},
+			Items:      []syncwire.PullItem{{Kind: "project", SyncID: "p-1", Version: 3, Payload: []byte(`{"name":"A","default_device_fingerprint":""}`)}},
 			NextCursor: 3,
 			HasMore:    true,
 		},
 		{
-			Items:      []syncwire.PullItem{{Kind: "project", SyncID: "p-2", Version: 7, Payload: []byte(`{"name":"B"}`)}},
+			Items:      []syncwire.PullItem{{Kind: "project", SyncID: "p-2", Version: 7, Payload: []byte(`{"name":"B","default_device_fingerprint":""}`)}},
 			NextCursor: 7,
 			HasMore:    false,
 		},

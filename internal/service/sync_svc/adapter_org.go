@@ -8,16 +8,15 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // ── 部门 ────────────────────────────────────────────────────────────────────
@@ -46,14 +45,19 @@ func (departmentAdapter) load(ctx context.Context, syncID string) (*outbound, er
 	if err != nil {
 		return nil, err
 	}
+	engineSyncID, err := engineProfileSyncIDOf(ctx, row.DefaultEngineProfileID)
+	if err != nil {
+		return nil, err
+	}
 	payload, err := json.Marshal(syncwire.DepartmentPayload{
-		Name:            row.Name,
-		Description:     row.Description,
-		Icon:            row.Icon,
-		AccentColor:     row.AccentColor,
-		ParentSyncID:    parentSyncID,
-		LeadAgentSyncID: leadSyncID,
-		SortOrder:       row.SortOrder,
+		Name:                       row.Name,
+		Description:                row.Description,
+		Icon:                       row.Icon,
+		AccentColor:                row.AccentColor,
+		ParentSyncID:               parentSyncID,
+		LeadAgentSyncID:            leadSyncID,
+		SortOrder:                  row.SortOrder,
+		DefaultEngineProfileSyncID: engineSyncID,
 	})
 	if err != nil {
 		return nil, err
@@ -80,6 +84,7 @@ func (departmentAdapter) refs(in *inbound) []ref {
 	_ = json.Unmarshal(in.Payload, &p)
 	return []ref{
 		{Kind: syncwire.KindDepartment, SyncID: p.ParentSyncID},
+		{Kind: syncwire.KindEngineProfile, SyncID: p.DefaultEngineProfileSyncID},
 	}
 }
 
@@ -111,6 +116,11 @@ func (departmentAdapter) apply(ctx context.Context, in *inbound, resolved map[st
 			return err
 		}
 	} else if err := department_repo.Department().Update(ctx, row); err != nil {
+		return err
+	}
+	// 成员默认引擎不在整行写口里：经窄写口落地。空串是明确的「跟随上级」。
+	engineID := resolvedID(resolved, ref{Kind: syncwire.KindEngineProfile, SyncID: p.DefaultEngineProfileSyncID})
+	if err := department_repo.Department().UpdateDefaultEngineProfile(ctx, row.ID, engineID); err != nil {
 		return err
 	}
 	if p.LeadAgentSyncID != "" && leadID == 0 {
@@ -166,7 +176,13 @@ func (a *agentAdapter) load(ctx context.Context, syncID string) (*outbound, erro
 	}
 	hash := avatarHash(row.AvatarDataURL)
 	if hash != "" {
-		a.putAvatarBestEffort(ctx, syncID, hash, row.AvatarDataURL)
+		if err := a.putAvatarBestEffort(ctx, syncID, hash, row.AvatarDataURL); err != nil {
+			return nil, err
+		}
+	}
+	engine, err := agentEnginePayload(ctx, row)
+	if err != nil {
+		return nil, err
 	}
 	payload, err := json.Marshal(syncwire.AgentPayload{
 		Name:              row.Name,
@@ -181,7 +197,8 @@ func (a *agentAdapter) load(ctx context.Context, syncID string) (*outbound, erro
 		PromptJSON:        row.PromptJSON,
 		ToolsJSON:         row.ToolsJSON,
 		Pinned:            row.Pinned,
-		MemoryEnabled:     &row.MemoryEnabled,
+		MemoryEnabled:     row.MemoryEnabled,
+		Engine:            engine,
 	})
 	if err != nil {
 		return nil, err
@@ -196,20 +213,26 @@ func (a *agentAdapter) load(ctx context.Context, syncID string) (*outbound, erro
 // putAvatarBestEffort 把本机持有的头像正文按内容哈希推给对端（server）。上传
 // 失败不影响 Agent 本身照常同步——load 仍然返回一份带 AvatarHash 的合法载荷，
 // 失败只记日志（R16a：头像取不到或传输失败时该 Agent 照常同步）。
-func (a *agentAdapter) putAvatarBestEffort(ctx context.Context, syncID, hash, dataURL string) {
+func (a *agentAdapter) putAvatarBestEffort(ctx context.Context, syncID, hash, dataURL string) error {
 	if a.avatar == nil {
-		return
+		return nil
 	}
 	// 同一份正文只推一次（R16a）：对端已经持有这个哈希，再推一遍只是白白重发几 MB。
 	if a.uploaded.mark(hash) {
-		return
+		return nil
 	}
 	if err := a.avatar.PutAvatar(ctx, hash, avatarContentType(dataURL), dataURL); err != nil {
 		// 没推成功就不算推过：撤销标记，下一轮同步再试（不阻塞本次 Agent 上行）。
 		a.uploaded.forget(hash)
+		if isVersionMismatch(err) {
+			// 版本不一致不是「这张图这次没传上去」：这一轮必须停在这里，不能把 Agent
+			// 载荷推上去、也不能把它的版本推进到最新，否则那张头像再也不会被下载。
+			return err
+		}
 		logger.Ctx(ctx).Debug("sync_svc.agentAdapter: avatar upload failed, agent still syncs",
 			zap.String("syncId", syncID), zap.Error(err))
 	}
+	return nil
 }
 
 func (*agentAdapter) refs(in *inbound) []ref {
@@ -218,6 +241,7 @@ func (*agentAdapter) refs(in *inbound) []ref {
 	return []ref{
 		{Kind: syncwire.KindDepartment, SyncID: p.DepartmentSyncID},
 		{Kind: syncwire.KindAgent, SyncID: p.ParentAgentSyncID},
+		{Kind: syncwire.KindEngineProfile, SyncID: p.Engine.EngineProfileSyncID},
 	}
 }
 
@@ -233,32 +257,73 @@ func (a *agentAdapter) apply(ctx context.Context, in *inbound, resolved map[stri
 	}
 	row.Name, row.Description = p.Name, p.Description
 	row.AvatarColor, row.AvatarIcon, row.SystemBadge = p.AvatarColor, p.AvatarIcon, p.SystemBadge
-	row.AvatarDataURL = a.resolveAvatarDataURL(ctx, in.SyncID, row.AvatarDataURL, p.AvatarHash)
+	avatarDataURL, err := a.resolveAvatarDataURL(ctx, in.SyncID, row.AvatarDataURL, p.AvatarHash)
+	if err != nil {
+		return err
+	}
+	row.AvatarDataURL = avatarDataURL
 	row.DepartmentID = resolvedID(resolved, ref{Kind: syncwire.KindDepartment, SyncID: p.DepartmentSyncID})
 	row.ParentAgentID = resolvedID(resolved, ref{Kind: syncwire.KindAgent, SyncID: p.ParentAgentSyncID})
 	row.SortOrder, row.PromptJSON, row.ToolsJSON, row.Pinned = p.SortOrder, p.PromptJSON, p.ToolsJSON, p.Pinned
 	row.Status = consts.ACTIVE
-	// 缺这个键 = 对端是不认识它的旧版本：保持本机现状（新行取库默认「开」）。
-	if p.MemoryEnabled != nil {
-		row.MemoryEnabled = *p.MemoryEnabled
+	row.MemoryEnabled = p.MemoryEnabled
+	// 执行设置先在内存里校验、落进行实体，真正的写在下面经窄写口：整行写口跳过这四列。
+	if err := applyAgentEngine(ctx, row, p.Engine, resolved); err != nil {
+		return err
 	}
 	if !found {
-		// 技能授权不在载荷里：它住在执行目标行上，作为独立的同步对象落地。
 		row.SyncID = in.SyncID
-		row.AgentBackendID = 0
 		if err := agent_repo.Agent().Create(ctx, row); err != nil {
 			return err
 		}
-		// MemoryEnabled 列带 default:1，gorm 建行时会把 false 当「没填」写成默认的开；
-		// 对端关着记忆的 agent 要在这里再落一次开关。
-		if p.MemoryEnabled != nil && !*p.MemoryEnabled {
-			return agent_repo.Agent().SetMemoryEnabled(ctx, row.ID, false)
-		}
-		return nil
+	} else if err := agent_repo.Agent().UpdateRow(ctx, row); err != nil {
+		return err
 	}
-	// UpdateRow 只写 Agent 这一行：执行目标是独立的同步对象，不能被 Agent 行的
-	// 派生字段重写掉（agent_repo.Update 会那么做）。
-	return agent_repo.Agent().UpdateRow(ctx, row)
+	return agent_repo.Agent().UpdateEngineSettings(ctx, row)
+}
+
+// agentEnginePayload 把成员的执行设置翻成载荷：引擎配置按同步标识引用，约束里的
+// 设备是指纹字符串，技能授权正文原样搬运。
+func agentEnginePayload(ctx context.Context, row *agent_entity.Agent) (syncwire.AgentEnginePayload, error) {
+	profileSyncID, err := engineProfileSyncIDOf(ctx, row.EngineProfileID)
+	if err != nil {
+		return syncwire.AgentEnginePayload{}, err
+	}
+	c := row.GetExecConstraint()
+	devices := make([]string, 0, len(c.Devices))
+	for _, d := range c.Devices {
+		devices = append(devices, string(d))
+	}
+	if len(devices) == 0 {
+		devices = nil
+	}
+	return syncwire.AgentEnginePayload{
+		EngineProfileSyncID: profileSyncID,
+		ExecConstraint:      syncwire.ExecConstraintPayload{Mode: c.Mode, Labels: c.Labels, Devices: devices},
+		SkillGrantsRuntime:  row.SkillGrantsRuntime,
+		SkillGrantsJSON:     row.SkillGrantsJSON,
+	}, nil
+}
+
+// applyAgentEngine 把下行的执行设置落进行实体（不写库）。约束过不了实体校验的载荷
+// 不落地，本地原值不变。
+func applyAgentEngine(ctx context.Context, row *agent_entity.Agent, e syncwire.AgentEnginePayload, resolved map[string]int64) error {
+	devices := make([]devicefp.Carrier, 0, len(e.ExecConstraint.Devices))
+	for _, d := range e.ExecConstraint.Devices {
+		devices = append(devices, devicefp.Carrier(d))
+	}
+	if err := row.SetExecConstraint(ctx, agent_entity.ExecConstraint{
+		Mode: e.ExecConstraint.Mode, Labels: e.ExecConstraint.Labels, Devices: devices,
+	}); err != nil {
+		return err
+	}
+	row.EngineProfileID = resolvedID(resolved, ref{Kind: syncwire.KindEngineProfile, SyncID: e.EngineProfileSyncID})
+	row.SkillGrantsRuntime = e.SkillGrantsRuntime
+	row.SkillGrantsJSON = e.SkillGrantsJSON
+	if row.SkillGrantsJSON == "" {
+		row.SkillGrantsJSON = "[]"
+	}
+	return nil
 }
 
 // resolveAvatarDataURL 落实 R16a 的下行一侧：
@@ -271,29 +336,39 @@ func (a *agentAdapter) apply(ctx context.Context, in *inbound, resolved map[stri
 //
 // 取不到时保留旧图而不是抹空：抹空是净损失（本机那张图是好的），而且 apply 成功后
 // SaveMeta 会把版本推到最新，这一条再也不会重投，用户从此看到占位字母头像。
-func (a *agentAdapter) resolveAvatarDataURL(ctx context.Context, syncID, existing, hash string) string {
+func (a *agentAdapter) resolveAvatarDataURL(ctx context.Context, syncID, existing, hash string) (string, error) {
 	if hash == "" {
-		return ""
+		return "", nil
 	}
 	if existing != "" && avatarHash(existing) == hash {
-		return existing
+		return existing, nil
 	}
 	if a.avatar == nil {
-		return existing
+		return existing, nil
 	}
 	content, _, err := a.avatar.GetAvatar(ctx, hash)
-	if err != nil || content == "" {
+	if err != nil {
+		if isVersionMismatch(err) {
+			// 版本不一致必须整行停下：写下去就等于把版本推到最新，这个头像再也
+			// 不会重投；调用方也不能把它当成一条普通失败去暂缓或推进游标。
+			return "", err
+		}
 		logger.Ctx(ctx).Debug("sync_svc.agentAdapter: avatar fetch failed, keeping the avatar already held",
 			zap.String("syncId", syncID), zap.Error(err))
-		return existing
+		return existing, nil
+	}
+	if content == "" {
+		logger.Ctx(ctx).Debug("sync_svc.agentAdapter: avatar fetch returned no content, keeping the avatar already held",
+			zap.String("syncId", syncID))
+		return existing, nil
 	}
 	// 内容寻址的正文必须验哈希：不验就等于让服务端决定这个 Agent 的头像是什么。
 	if avatarHash(content) != hash {
 		logger.Ctx(ctx).Warn("sync_svc.agentAdapter: avatar content does not match its hash, discarded",
 			zap.String("syncId", syncID))
-		return existing
+		return existing, nil
 	}
-	return content
+	return content, nil
 }
 
 func (*agentAdapter) remove(ctx context.Context, in *inbound) error {
@@ -307,11 +382,8 @@ func (*agentAdapter) remove(ctx context.Context, in *inbound) error {
 	return agent_repo.Agent().Delete(ctx, id)
 }
 
-// dependents Agent 的执行目标列表跟着 Agent 的写入路径变化（agent_repo 在同一个
-// 事务里落两张表），因此 Agent 一有改动就把它当前的目标行一并入队。
-func (*agentAdapter) dependents(ctx context.Context, syncID string) ([]relatedRow, error) {
-	return agentExecTargetRows(ctx, syncID)
-}
+// dependents Agent 没有随它一并上行的从属行：执行设置就在 Agent 载荷里。
+func (*agentAdapter) dependents(context.Context, string) ([]relatedRow, error) { return nil, nil }
 
 // dependentsOnClaim Agent 这一侧没有要补发的东西：引用它的成员关系在拼载荷时
 // （flush）读的就是它**已经被认领之后**的那一行——认领排在每一轮 flush 之前，所以
@@ -321,42 +393,20 @@ func (*agentAdapter) dependentsOnClaim(context.Context, string) ([]relatedRow, e
 	return nil, nil
 }
 
-// children 删 Agent 时它的成员关系与执行目标列表项一并落墓碑（R6）。
+// children 删 Agent 时它的成员关系一并落墓碑（R6）。
 func (*agentAdapter) children(ctx context.Context, syncID string) ([]relatedRow, error) {
-	out, err := agentExecTargetRows(ctx, syncID)
-	if err != nil {
-		return nil, err
-	}
 	id, err := syncstate_repo.SyncState().FindLocalID(ctx, syncwire.KindAgent, syncID)
 	if err != nil || id == 0 {
-		return out, err
+		return nil, err
 	}
 	members, err := project_repo.ProjectAgent().ListByAgent(ctx, id)
 	if err != nil {
 		return nil, err
 	}
+	out := make([]relatedRow, 0, len(members))
 	for _, row := range members {
 		out = append(out, relatedRow{
 			Kind: syncwire.KindProjectAgent, SyncID: row.SyncID, Version: row.SyncVersion,
-		})
-	}
-	return out, nil
-}
-
-func agentExecTargetRows(ctx context.Context, agentSyncID string) ([]relatedRow, error) {
-	id, err := syncstate_repo.SyncState().FindLocalID(ctx, syncwire.KindAgent, agentSyncID)
-	if err != nil || id == 0 {
-		return nil, err
-	}
-	targets, err := agent_repo.AgentExecTarget().ListByAgent(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]relatedRow, 0, len(targets))
-	for _, t := range targets {
-		out = append(out, relatedRow{
-			Kind: syncwire.KindAgentExecTarget, LocalID: t.ID,
-			SyncID: t.SyncID, Version: t.SyncVersion,
 		})
 	}
 	return out, nil
@@ -375,179 +425,4 @@ func agentSyncIDOfLocalID(ctx context.Context, id int64) (string, error) {
 		return "", nil
 	}
 	return syncIDOf(row.SyncMeta), nil
-}
-
-// ── backend ─────────────────────────────────────────────────────────────────
-
-type agentBackendAdapter struct{ baseAdapter }
-
-func (agentBackendAdapter) kind() string { return syncwire.KindAgentBackend }
-
-func (agentBackendAdapter) load(ctx context.Context, syncID string) (*outbound, error) {
-	row := &agent_backend_entity.AgentBackend{}
-	found, err := syncstate_repo.SyncState().FindRow(ctx, syncwire.KindAgentBackend, syncID, row)
-	if err != nil || !found {
-		return nil, err
-	}
-	// FindRow 是裸读：独占设置只在 config_json 列里，Go 字段未经解码恒为零。
-	if err := row.UnmarshalConfig(); err != nil {
-		return nil, err
-	}
-	payload, err := json.Marshal(syncwire.AgentBackendPayload{
-		Type:            row.Type,
-		Name:            row.Name,
-		ProviderKey:     row.LLMProviderKey,
-		ModelKey:        row.LLMModelKey,
-		EnvJSON:         row.EnvJSON,
-		ReasoningEffort: row.ReasoningEffort,
-		Config:          row.Config(),
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &outbound{
-		SyncID:              row.SyncID,
-		UpdatedAt:           row.Updatetime,
-		AgentredFingerprint: row.DeviceFingerprint,
-		Payload:             payload,
-	}, nil
-}
-
-// Backend identity's machine reference (DeviceID) travels via the outbound's
-// fingerprint column, not as a blocking ref: there is no separate device
-// object to resolve here, and a missing CLI overlay is PATH on that
-// installation while the account identity remains fully usable everywhere.
-func (agentBackendAdapter) refs(*inbound) []ref { return nil }
-
-func (agentBackendAdapter) apply(ctx context.Context, in *inbound, resolved map[string]int64) error {
-	var p syncwire.AgentBackendPayload
-	if err := json.Unmarshal(in.Payload, &p); err != nil {
-		return err
-	}
-	row := &agent_backend_entity.AgentBackend{}
-	found, err := syncstate_repo.SyncState().FindRow(ctx, syncwire.KindAgentBackend, in.SyncID, row)
-	if err != nil {
-		return err
-	}
-	row.Type, row.Name, row.LLMProviderKey = p.Type, p.Name, p.ProviderKey
-	row.LLMModelKey = p.ModelKey
-	// The backend's device is account-level sync identity (同步与身份): it
-	// travels on the push item's own agentred_fingerprint column and lands
-	// straight on DeviceID, so a backend set up on one desktop points at the
-	// same machine on every other end and on the server. cli_path stays a
-	// per-device overlay applied separately by agentBackendCLIAdapter.
-	row.DeviceFingerprint = in.AgentredFingerprint
-	row.EnvJSON, row.ReasoningEffort = p.EnvJSON, p.ReasoningEffort
-	// config 整体替换本地那一份：缺席的键变空，缺整个 config 等同 {}。仓储写口
-	// 从这些字段重编 config_json，列与字段因此一致。
-	row.SetConfig(p.Config)
-	row.Status = consts.ACTIVE
-	// 过不了既有后端校验的载荷不落库，本地原值不变。
-	if err := row.Check(ctx); err != nil {
-		return err
-	}
-	if !found {
-		row.SyncID = in.SyncID
-		return agent_backend_repo.AgentBackend().Create(ctx, row)
-	}
-	return agent_backend_repo.AgentBackend().Update(ctx, row)
-}
-
-func (agentBackendAdapter) remove(ctx context.Context, in *inbound) error {
-	id, err := syncstate_repo.SyncState().FindLocalID(ctx, syncwire.KindAgentBackend, in.SyncID)
-	if err != nil || id == 0 {
-		return err
-	}
-	return agent_backend_repo.AgentBackend().Delete(ctx, id)
-}
-
-// children 删 backend 时引用它的执行目标项落墓碑，Agent 本身不删——它可能还有
-// 别的档，全没了才按 R15 提示没有可用机器（R6）。
-func (agentBackendAdapter) children(ctx context.Context, syncID string) ([]relatedRow, error) {
-	id, err := syncstate_repo.SyncState().FindLocalID(ctx, syncwire.KindAgentBackend, syncID)
-	if err != nil || id == 0 {
-		return nil, err
-	}
-	targets, err := agent_repo.AgentExecTarget().ListByBackend(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]relatedRow, 0, len(targets))
-	for _, t := range targets {
-		out = append(out, relatedRow{
-			Kind: syncwire.KindAgentExecTarget, LocalID: t.ID,
-			SyncID: t.SyncID, Version: t.SyncVersion,
-		})
-	}
-	return out, nil
-}
-
-// ── 执行目标 ────────────────────────────────────────────────────────────────
-
-type agentExecTargetAdapter struct{ baseAdapter }
-
-func (agentExecTargetAdapter) kind() string { return syncwire.KindAgentExecTarget }
-
-func (agentExecTargetAdapter) load(ctx context.Context, syncID string) (*outbound, error) {
-	row := &agent_entity.AgentExecTarget{}
-	found, err := syncstate_repo.SyncState().FindRow(ctx, syncwire.KindAgentExecTarget, syncID, row)
-	if err != nil || !found {
-		return nil, err
-	}
-	agentSyncID, err := agentSyncIDOfLocalID(ctx, row.AgentID)
-	if err != nil {
-		return nil, err
-	}
-	backend, err := agent_backend_repo.AgentBackend().Find(ctx, row.AgentBackendID)
-	if err != nil {
-		return nil, err
-	}
-	if agentSyncID == "" || backend == nil {
-		return nil, nil
-	}
-	payload, err := json.Marshal(syncwire.AgentExecTargetPayload{
-		AgentSyncID:   agentSyncID,
-		BackendSyncID: syncIDOf(backend.SyncMeta),
-		SortOrder:     row.SortOrder,
-		SkillsJSON:    row.SkillsJSON,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &outbound{
-		SyncID:    row.SyncID,
-		UpdatedAt: row.SyncUpdatedAt,
-		Payload:   payload,
-	}, nil
-}
-
-func (agentExecTargetAdapter) refs(in *inbound) []ref {
-	var p syncwire.AgentExecTargetPayload
-	_ = json.Unmarshal(in.Payload, &p)
-	return []ref{
-		{Kind: syncwire.KindAgent, SyncID: p.AgentSyncID},
-		{Kind: syncwire.KindAgentBackend, SyncID: p.BackendSyncID},
-	}
-}
-
-func (agentExecTargetAdapter) apply(ctx context.Context, in *inbound, resolved map[string]int64) error {
-	var p syncwire.AgentExecTargetPayload
-	if err := json.Unmarshal(in.Payload, &p); err != nil {
-		return err
-	}
-	agentID := resolvedID(resolved, ref{Kind: syncwire.KindAgent, SyncID: p.AgentSyncID})
-	backendID := resolvedID(resolved, ref{Kind: syncwire.KindAgentBackend, SyncID: p.BackendSyncID})
-	if agentID == 0 || backendID == 0 {
-		return errRefMissing
-	}
-	row := &agent_entity.AgentExecTarget{
-		AgentID: agentID, AgentBackendID: backendID,
-		SortOrder: p.SortOrder, SkillsJSON: p.SkillsJSON,
-	}
-	row.SyncID = in.SyncID
-	return agent_repo.AgentExecTarget().UpsertFromSync(ctx, row)
-}
-
-func (agentExecTargetAdapter) remove(ctx context.Context, in *inbound) error {
-	return agent_repo.AgentExecTarget().DeleteBySyncID(ctx, in.SyncID)
 }

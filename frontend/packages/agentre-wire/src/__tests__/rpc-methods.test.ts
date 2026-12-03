@@ -16,12 +16,12 @@ const CONVERSATION_ID = "00000000-0000-7000-8000-000000000042";
 
 describe("typed protobuf RPC methods", () => {
   it("registers every stable production method ID exactly once", () => {
-    // ID 是 proto 枚举里的全局稳定值,不是本表的下标:52–56(转录导入四条 + 活动
+    // ID 是 proto 枚举里的全局稳定值,不是本表的下标:50–54(转录导入四条 + 活动
     // 汇总)至今只有桌面↔daemon 在走,浏览器侧没有调用方,所以这里是一段连号加上
-    // 会话思考力度那条(57)与 agentred 自更新那条(58)。
+    // 会话思考力度那条(55)与 agentred 自更新那条(56)。
     //
-    // 61–64 是端口转发的**声明族**(列举/新增/启停/删除):控制台的设备卡要列它、
-    // 改它,所以浏览器侧有调用方。同族的**流族**(65–68:open/write/close/ack)
+    // 59–62 是端口转发的**声明族**(列举/新增/启停/删除):控制台的设备卡要列它、
+    // 改它,所以浏览器侧有调用方。同族的**流族**(63–66:open/write/close/ack)
     // 刻意不在这张表里 —— 转发流由服务端那侧的 Go 代理与设备对接,浏览器发出的是
     // 普通 HTTP 请求,它一个字节都不经这条 RPC 通道。
     expect(
@@ -29,15 +29,17 @@ describe("typed protobuf RPC methods", () => {
         .map((method) => method.id)
         .sort((a, b) => a - b),
     ).toEqual([
-      ...Array.from({ length: 51 }, (_, index) => index + 1),
+      ...Array.from({ length: 49 }, (_, index) => index + 1),
+      55,
+      56,
       57,
       58,
       59,
       60,
       61,
       62,
-      63,
-      64,
+      68,
+      69,
       70,
       71,
       72,
@@ -46,9 +48,36 @@ describe("typed protobuf RPC methods", () => {
       75,
       76,
       77,
-      78,
-      79,
+      81,
     ]);
+  });
+
+  // 规格「设备页」：控制台展开一台设备点「刷新」，经中继叫它立即重探（refresh）并交回新情况。
+  it("Given the console refreshes a device, When encoding device.facts, Then refresh and the reported runtimes round-trip", () => {
+    expect(rpcMethods.deviceFacts.id).toBe(RpcMethod.DEVICE_FACTS);
+    const request = encodeRpcMethodRequest(9n, rpcMethods.deviceFacts, {
+      refresh: true,
+    });
+    expect(ProtobufRpcCodec.decode(request).body).toMatchObject({
+      case: "typedMethodRequest",
+      methodId: RpcMethod.DEVICE_FACTS,
+      method: "deviceFacts",
+      value: { refresh: true },
+    });
+    const response = ProtobufRpcCodec.encodeTypedMethodResponse(
+      9n,
+      rpcMethods.deviceFacts,
+      {
+        collectedAtMs: 1_800_000_000_000n,
+        runtimes: [{ runtime: "codex", found: true, version: "0.46.0" }],
+      },
+    );
+    expect(
+      decodeRpcMethodResponse(response, rpcMethods.deviceFacts),
+    ).toMatchObject({
+      collectedAtMs: 1_800_000_000_000n,
+      runtimes: [{ runtime: "codex", found: true, version: "0.46.0" }],
+    });
   });
 
   it("Given a device query, When encoding CLI models, Then device config and model identities round-trip including an empty catalog", () => {
@@ -162,7 +191,7 @@ describe("typed protobuf RPC methods", () => {
     }
   });
 
-  // 76(toolApproval.answer):控制台按 (对话, requestId) 答任意 toolKey 的工具审批卡。
+  // 75(toolApproval.answer):控制台按 (对话, requestId) 答任意 toolKey 的工具审批卡。
   it("pairs the tool approval answer descriptor with its generated proto ID", () => {
     expect(rpcMethods.toolApprovalAnswer.id).toBe(
       RpcMethod.TOOL_APPROVAL_ANSWER,
@@ -184,7 +213,7 @@ describe("typed protobuf RPC methods", () => {
     });
   });
 
-  // 设备本地后端凭据一族(70–75):控制台对绑定设备发这六个操作。69(auth.direct)不在
+  // 设备本地后端凭据一族(69–74):控制台对绑定设备发这六个操作。68(auth.direct)不在
   // 表里,只有桌面端的 Go 连接池发它。
   it("pairs every backend credential descriptor with its generated proto ID", () => {
     expect(rpcMethods.backendCredentialStatus.id).toBe(
@@ -328,7 +357,7 @@ describe("typed protobuf RPC methods", () => {
       id: 9n,
       body: {
         case: "typedMethodRequest",
-        methodId: 17,
+        methodId: 16,
         method: "runtimeRun",
         value: expect.objectContaining({
           conversationId: CONVERSATION_ID,
@@ -426,6 +455,19 @@ describe("typed protobuf RPC methods", () => {
     expect(
       decodeRpcMethodResponse(account, rpcMethods.authAccount),
     ).toMatchObject({ daemonVersion: "0.4.2", daemonCommit: "a1b2c3d" });
+  });
+
+  // 规格「设备页」每行显示系统：未登录账号时已配对 agentred 的系统只能从心跳里来，写法与
+  // 桌面端报给 server 的 platform 一致（GOOS/GOARCH）。
+  it("carries the daemon's OS as GOOS/GOARCH on the heartbeat", () => {
+    const ping = ProtobufRpcCodec.encodeTypedMethodResponse(
+      4n,
+      rpcMethods.healthPing,
+      { os: "linux/amd64" },
+    );
+    expect(decodeRpcMethodResponse(ping, rpcMethods.healthPing)).toMatchObject({
+      os: "linux/amd64",
+    });
   });
 
   // 决策 5 的协议前提:未注入 commit 的本地构建照报版本号(它自称 1.0.0),短 commit

@@ -22,11 +22,10 @@
       "loading": "Loading org chart...",
       "newAgent": {
         "agentOption": "Agent · {{name}}",
-        "backend": "Backend",
         "departmentOption": "Department · {{name}}",
-        "description": "Set the agent name, placement, and execution backend.",
-        "intentHint": "Configure the backend after creating the agent, then start chatting",
-        "intentSettings": "Go to settings → Agent backend",
+        "description": "Set the agent name and placement.",
+        "intentHint": "Pick an engine profile after creating the agent, then start chatting",
+        "intentSettings": "Go to settings → Engine profiles",
         "placement": "Select a department or parent agent"
       },
       "newDepartment": {
@@ -51,15 +50,15 @@
       "filters": {
         "entry": "Filter",
         "entryAria": "Filter agents",
-        "backendAria": "Filter by backend",
         "reportsToAria": "Filter by manager",
-        "backendLabel": "Backend: {{name}}",
         "reportsToLabel": "Reports to: {{name}}",
         "searchLabel": "Search: {{value}}",
         "clear": "Clear filter {{label}}",
         "clearAll": "Clear all filters",
         "needsSetup": "Needs setup",
-        "needsSetupAria": "Filter by setup status"
+        "needsSetupAria": "Filter by setup status",
+        "engineAria": "Filter by engine profile",
+        "engineLabel": "Engine profile: {{name}}"
       },
       "noMatch": {
         "title": "No agents found",
@@ -93,30 +92,6 @@
       "actions": {
         "deleteAgent": "Delete Agent"
       },
-      "backend": {
-        "configureProvider": "Configure LLM providers",
-        "goAgentBackendSettings": "Go to Agent backend settings",
-        "providerGapDescription": "The built-in SDK backend runs tasks through an LLM provider, but no active provider is linked yet.",
-        "providerGapTitle": "An LLM provider is still needed"
-      },
-      "execTargets": {
-        "title": "Execution Targets",
-        "add": "Add",
-        "addFull": "Add execution target",
-        "moved": "Moved to position {{position}} of {{total}}.",
-        "localMachine": "Local machine",
-        "emptyTitle": "This agent can't chat yet",
-        "emptyHint": "At least one is required before this agent can start a session.",
-        "saveRejected": "Save rejected: add at least one execution target.",
-        "allUnavailableTitle": "\"{{name}}\" has no available execution target right now",
-        "addPanel": {
-          "searchPlaceholder": "Search machine or backend…",
-          "alreadyInList": "Already in the list",
-          "unpaired": "Not paired"
-        },
-        "loading": "Loading execution targets…",
-        "emptyDescription": "Bind an agent backend to start chatting; the built-in backend also needs an LLM provider."
-      },
       "charCount": "{{count}} chars",
       "deleteDialog": {
         "description": "This also clears the agent's conversations, skills, and state records. This action cannot be undone.",
@@ -128,21 +103,15 @@
       },
       "departmentLead": "{{name}} department lead",
       "skills": {
-        "manage": "Manage skills",
         "count": "{{inherit}} inherited · {{on}} on · {{off}} off",
-        "countCompact": "{{inherit}} inherited · {{on}} on · {{off}} off",
-        "inheritNote": "Gray = inherited from global · Blue = forced on for this agent · Red = forced off for this agent (global untouched). Changes apply on the agent's next new session.",
-        "empty": "No skill packs granted",
-        "loadFailed": "Could not list the skill packs for this target",
-        "copyFrom": "Copy from",
-        "copyFromDisabledHint": "Different backend type — package ids don't match",
-        "offlineNote": "Machine is offline, can't list packs to add · already-granted ones can still be removed"
+        "loadFailed": "Could not list the available skill packs"
       },
       "skillPicker": {
         "title": "Add Skills · Skill Packs",
-        "subtitleForTarget": "Target #{{index}} · {{machine}} · {{backend}} — only affects this one",
         "searchPlaceholder": "Search skill packs / descriptions…",
-        "personalNote": "Personal skills (~/.claude/skills) are always available; the CLI can't toggle them individually"
+        "personalNote": "Personal skills (~/.claude/skills) are always available; the CLI can't toggle them individually",
+        "subtitleForMember": "{{runtime}} · read from {{device}}",
+        "subtitleNoDevice": "{{runtime}} · no online device can run it, so only recommended and granted packs are listed"
       },
       "skillCatalog": {
         "group": {
@@ -154,7 +123,8 @@
         "globalEnabled": "Globally enabled",
         "globalDisabled": "Globally disabled"
       },
-      "systemPrompt": "System Prompt"
+      "systemPrompt": "System Prompt",
+      "localMachine": "This computer"
     },
     "department": {
       "addGroup": "Add agent or sub-department",

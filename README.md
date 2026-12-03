@@ -45,7 +45,7 @@ Agentre gives that workflow one desktop home. Each **Agent** has a role, avatar,
 | **Board** | Track tasks across four columns, narrow the board to a project subtree, filter and edit in place; tasks record which agent, machine and model they are meant for. |
 | **Org** | Model agents as departments and sub-departments, with leads, colors, and role-specific profiles. |
 | **Hooks** | Run scripts on a cron schedule; each run's stdout emits events and carried-over state into the hook's run log. |
-| **Settings** | Configure agent backends, remote devices, project membership, and session permission modes. |
+| **Settings** | Configure model providers, engine profiles, devices, sync, and app preferences. |
 
 ## Core Concepts
 
@@ -73,10 +73,10 @@ build/bin/agentred service status
 
 Then connect the daemon to the desktop app:
 
-1. Open **Settings → Remote devices** and pair the `agentred` daemon.
-2. Open **Settings → Agent backends** and create a backend whose run device is the paired machine.
-3. In **Project → Settings → Members**, add an agent that uses that backend and points to the working path on the remote machine.
-4. Start a chat from the command palette. The session runs remotely, and the desktop app still shows tool approvals, questions, status, and output.
+1. Open **Settings → Devices** and pair the `agentred` daemon.
+2. Open **Settings → Engine Profiles** and create a profile for the CLI installed on that machine. A profile is not tied to a device; a department or an agent picks the profile it uses.
+3. In **Project settings**, set the project's path on that machine under **Machines and paths**, where you can also make it the project's default device, and add the agent under **Members**.
+4. Start a chat and pick that machine if it is not already selected. The session runs remotely, and the desktop app still shows tool approvals, questions, status, and output.
 
 ## Desktop Workflow
 

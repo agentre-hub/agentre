@@ -5,16 +5,12 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
-	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
-	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
@@ -206,9 +202,6 @@ func setupLoadSvc(t *testing.T) (
 	context.Context,
 	*mock_department_repo.MockDepartmentRepo,
 	*mock_deps.MockAgentPort,
-	*mock_deps.MockAgentBackendPort,
-	*mock_deps.MockLLMProviderPort,
-	*mock_deps.MockAgentExecTargetPort,
 	*departmentSvc,
 ) {
 	t.Helper()
@@ -216,23 +209,21 @@ func setupLoadSvc(t *testing.T) (
 	t.Cleanup(ctrl.Finish)
 	deptMock := mock_department_repo.NewMockDepartmentRepo(ctrl)
 	agentMock := mock_deps.NewMockAgentPort(ctrl)
-	backendMock := mock_deps.NewMockAgentBackendPort(ctrl)
-	providerMock := mock_deps.NewMockLLMProviderPort(ctrl)
-	execTargetMock := mock_deps.NewMockAgentExecTargetPort(ctrl)
+	// 生效引擎配置不是这些用例要看的：默认没有任何引擎配置，需要断言的用例自己换掉。
+	profileMock := mock_deps.NewMockEngineProfilePort(ctrl)
+	profileMock.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
 	department_repo.RegisterDepartment(deptMock)
-	return context.Background(), deptMock, agentMock, backendMock, providerMock, execTargetMock, &departmentSvc{
-		now:              func() int64 { return 1700000000 },
-		agents:           agentMock,
-		agentBackends:    backendMock,
-		llmProviders:     providerMock,
-		agentExecTargets: execTargetMock,
-		tx:               directTx{},
+	return context.Background(), deptMock, agentMock, &departmentSvc{
+		now:            func() int64 { return 1700000000 },
+		agents:         agentMock,
+		engineProfiles: profileMock,
+		tx:             directTx{},
 	}
 }
 
 func TestLoad_ToolsProjectionAndAvailableTools(t *testing.T) {
 	convey.Convey("Load 部门+Agent", t, func() {
-		ctx, deptMock, agentMock, backendMock, providerMock, execTargetMock, svc := setupLoadSvc(t)
+		ctx, deptMock, agentMock, svc := setupLoadSvc(t)
 
 		convey.Convey("AgentItem.Tools 投影 + LoadOrgResponse.AvailableTools == agenttool.Keys()", func() {
 			deptMock.EXPECT().List(gomock.Any()).Return([]*department_entity.Department{
@@ -241,13 +232,10 @@ func TestLoad_ToolsProjectionAndAvailableTools(t *testing.T) {
 			agentMock.EXPECT().List(gomock.Any()).Return([]*agent_entity.Agent{
 				{
 					ID: 10, Name: "Eva", DepartmentID: 1, Status: 1,
-					PromptJSON: "[]", SkillsJSON: "[]",
-					ToolsJSON: `[{"key":"org","enabled":true}]`,
+					PromptJSON: "[]",
+					ToolsJSON:  `[{"key":"org","enabled":true}]`,
 				},
 			}, nil)
-			backendMock.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.AgentBackend{}, nil)
-			providerMock.EXPECT().List(gomock.Any()).Return(nil, nil)
-			execTargetMock.EXPECT().ListByAgents(gomock.Any(), []int64{10}).Return(nil, nil)
 
 			resp, err := svc.Load(ctx, &LoadOrgRequest{})
 			assert.NoError(t, err)
@@ -263,15 +251,12 @@ func TestLoad_ToolsProjectionAndAvailableTools(t *testing.T) {
 // TestLoad_CarriesPinned 锁住 AgentItem.Pinned：agrctl 的 agent 视图读的就是它。
 func TestLoad_CarriesPinned(t *testing.T) {
 	convey.Convey("Given 一个置顶、一个未置顶的 Agent", t, func() {
-		ctx, deptMock, agentMock, backendMock, providerMock, execTargetMock, svc := setupLoadSvc(t)
+		ctx, deptMock, agentMock, svc := setupLoadSvc(t)
 		deptMock.EXPECT().List(gomock.Any()).Return(nil, nil)
 		agentMock.EXPECT().List(gomock.Any()).Return([]*agent_entity.Agent{
-			{ID: 10, Name: "Eva", Status: 1, Pinned: true, PromptJSON: "[]", SkillsJSON: "[]", ToolsJSON: "[]"},
-			{ID: 11, Name: "Bob", Status: 1, PromptJSON: "[]", SkillsJSON: "[]", ToolsJSON: "[]"},
+			{ID: 10, Name: "Eva", Status: 1, Pinned: true, PromptJSON: "[]", ToolsJSON: "[]"},
+			{ID: 11, Name: "Bob", Status: 1, PromptJSON: "[]", ToolsJSON: "[]"},
 		}, nil)
-		backendMock.EXPECT().List(gomock.Any()).Return(nil, nil)
-		providerMock.EXPECT().List(gomock.Any()).Return(nil, nil)
-		execTargetMock.EXPECT().ListByAgents(gomock.Any(), []int64{10, 11}).Return(nil, nil)
 
 		convey.Convey("When Load, Then 各自带出置顶状态", func() {
 			resp, err := svc.Load(ctx, &LoadOrgRequest{})
@@ -279,134 +264,6 @@ func TestLoad_CarriesPinned(t *testing.T) {
 			assert.Len(t, resp.Agents, 2)
 			assert.True(t, resp.Agents[0].Pinned)
 			assert.False(t, resp.Agents[1].Pinned)
-		})
-	})
-}
-
-// TestLoad_BackendSummaryModel 锁住组织页 Agent 卡片上的摘要模型：写供应商默认模型的
-// 展示名，没填展示名才回落 ModelID。
-func TestLoad_BackendSummaryModel(t *testing.T) {
-	convey.Convey("Load 的 BackendSummary.LLMProviderModel", t, func() {
-		ctx, deptMock, agentMock, backendMock, providerMock, execTargetMock, svc := setupLoadSvc(t)
-
-		expectLoad := func(model *llm_provider_model_entity.LLMProviderModel) {
-			deptMock.EXPECT().List(gomock.Any()).Return(nil, nil)
-			agentMock.EXPECT().List(gomock.Any()).Return([]*agent_entity.Agent{
-				{ID: 10, Name: "Eva", Status: 1, AgentBackendID: 51, PromptJSON: "[]", SkillsJSON: "[]", ToolsJSON: "[]"},
-			}, nil)
-			backendMock.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.AgentBackend{
-				{ID: 51, Name: "cc", Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "pk-1"},
-			}, nil)
-			providerMock.EXPECT().List(gomock.Any()).Return([]*llm_provider_entity.LLMProvider{
-				{ProviderKey: "pk-1", Name: "Anthropic", DefaultModelKey: "mk-1", Status: consts.ACTIVE},
-			}, nil)
-			providerMock.EXPECT().FindModelByKey(gomock.Any(), "mk-1").Return(model, nil)
-			execTargetMock.EXPECT().ListByAgents(gomock.Any(), []int64{10}).Return(nil, nil)
-		}
-
-		convey.Convey("默认模型有展示名 → 写展示名", func() {
-			expectLoad(&llm_provider_model_entity.LLMProviderModel{ModelKey: "mk-1", ModelID: "claude-sonnet-4-6", Name: "Sonnet 4.6"})
-
-			resp, err := svc.Load(ctx, &LoadOrgRequest{})
-			assert.NoError(t, err)
-			if assert.Len(t, resp.Agents, 1) && assert.NotNil(t, resp.Agents[0].Backend) {
-				assert.Equal(t, "Anthropic", resp.Agents[0].Backend.LLMProviderName)
-				assert.Equal(t, "Sonnet 4.6", resp.Agents[0].Backend.LLMProviderModel)
-			}
-		})
-
-		convey.Convey("默认模型没填展示名 → 回落 ModelID", func() {
-			expectLoad(&llm_provider_model_entity.LLMProviderModel{ModelKey: "mk-1", ModelID: "claude-sonnet-4-6"})
-
-			resp, err := svc.Load(ctx, &LoadOrgRequest{})
-			assert.NoError(t, err)
-			if assert.Len(t, resp.Agents, 1) && assert.NotNil(t, resp.Agents[0].Backend) {
-				assert.Equal(t, "claude-sonnet-4-6", resp.Agents[0].Backend.LLMProviderModel)
-			}
-		})
-	})
-}
-
-// TestLoad_ExecTargets 锁住 R15/R15e：AgentItem.ExecTargets 按 sort_order 给出有序
-// 执行目标列表，每一档带着自己的技能授权（存放位置已下沉到执行目标行）。
-func TestLoad_ExecTargets(t *testing.T) {
-	convey.Convey("Load 部门+Agent 的执行目标列表", t, func() {
-		ctx, deptMock, agentMock, backendMock, providerMock, execTargetMock, svc := setupLoadSvc(t)
-
-		convey.Convey("多档 → AgentItem.ExecTargets 按 sort_order 给出，各自带技能", func() {
-			deptMock.EXPECT().List(gomock.Any()).Return(nil, nil)
-			agentMock.EXPECT().List(gomock.Any()).Return([]*agent_entity.Agent{
-				{ID: 10, Name: "Eva", Status: 1, PromptJSON: "[]", SkillsJSON: "[]", ToolsJSON: "[]"},
-			}, nil)
-			backendMock.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.AgentBackend{}, nil)
-			providerMock.EXPECT().List(gomock.Any()).Return(nil, nil)
-			execTargetMock.EXPECT().ListByAgents(gomock.Any(), []int64{10}).Return(
-				map[int64][]*agent_entity.AgentExecTarget{
-					10: {
-						{ID: 1, AgentID: 10, AgentBackendID: 51, SortOrder: 0, SkillsJSON: `[{"id":"superpowers@x","enabled":true}]`},
-						{ID: 2, AgentID: 10, AgentBackendID: 52, SortOrder: 1, SkillsJSON: `[]`},
-					},
-				}, nil)
-
-			resp, err := svc.Load(ctx, &LoadOrgRequest{})
-			assert.NoError(t, err)
-			if assert.Len(t, resp.Agents, 1) && assert.Len(t, resp.Agents[0].ExecTargets, 2) {
-				assert.Equal(t, int64(51), resp.Agents[0].ExecTargets[0].AgentBackendID)
-				if assert.Len(t, resp.Agents[0].ExecTargets[0].Skills, 1) {
-					assert.Equal(t, "superpowers@x", resp.Agents[0].ExecTargets[0].Skills[0].ID)
-					assert.True(t, resp.Agents[0].ExecTargets[0].Skills[0].Enabled)
-				}
-				assert.Equal(t, int64(52), resp.Agents[0].ExecTargets[1].AgentBackendID)
-				assert.Empty(t, resp.Agents[0].ExecTargets[1].Skills)
-			}
-		})
-
-		// 守卫（R15e）：授权只能从执行目标行上读出来——Agent 实体上的 SkillsJSON 不落库，
-		// 可能与执行目标行不一致（同步落地走 UpdateRow / UpsertFromSync，只改执行目标行）。
-		convey.Convey("Agent 行的 skills_json 已过期 → 授权取执行目标行 ①", func() {
-			deptMock.EXPECT().List(gomock.Any()).Return(nil, nil)
-			agentMock.EXPECT().List(gomock.Any()).Return([]*agent_entity.Agent{
-				{
-					ID: 10, Name: "Eva", Status: 1, PromptJSON: "[]", ToolsJSON: "[]",
-					SkillsJSON: `[{"id":"stale@row","enabled":true}]`,
-				},
-			}, nil)
-			backendMock.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.AgentBackend{}, nil)
-			providerMock.EXPECT().List(gomock.Any()).Return(nil, nil)
-			execTargetMock.EXPECT().ListByAgents(gomock.Any(), []int64{10}).Return(
-				map[int64][]*agent_entity.AgentExecTarget{
-					10: {
-						{ID: 1, AgentID: 10, AgentBackendID: 51, SortOrder: 0, SkillsJSON: `[{"id":"fresh@target","enabled":true}]`},
-						{ID: 2, AgentID: 10, AgentBackendID: 52, SortOrder: 1, SkillsJSON: `[{"id":"other@target","enabled":true}]`},
-					},
-				}, nil)
-
-			resp, err := svc.Load(ctx, &LoadOrgRequest{})
-			assert.NoError(t, err)
-			if assert.Len(t, resp.Agents, 1) && assert.Len(t, resp.Agents[0].ExecTargets, 2) &&
-				assert.Len(t, resp.Agents[0].ExecTargets[0].Skills, 1) {
-				assert.Equal(t, "fresh@target", resp.Agents[0].ExecTargets[0].Skills[0].ID)
-			}
-		})
-
-		// 执行目标列表为空 → 一档授权都读不出来，而不是回落到 Agent 行的遗留列。
-		convey.Convey("没有执行目标行 → 一档授权都没有", func() {
-			deptMock.EXPECT().List(gomock.Any()).Return(nil, nil)
-			agentMock.EXPECT().List(gomock.Any()).Return([]*agent_entity.Agent{
-				{
-					ID: 11, Name: "Solo", Status: 1, PromptJSON: "[]", ToolsJSON: "[]",
-					SkillsJSON: `[{"id":"stale@row","enabled":true}]`,
-				},
-			}, nil)
-			backendMock.EXPECT().List(gomock.Any()).Return([]*agent_backend_entity.AgentBackend{}, nil)
-			providerMock.EXPECT().List(gomock.Any()).Return(nil, nil)
-			execTargetMock.EXPECT().ListByAgents(gomock.Any(), []int64{11}).Return(nil, nil)
-
-			resp, err := svc.Load(ctx, &LoadOrgRequest{})
-			assert.NoError(t, err)
-			if assert.Len(t, resp.Agents, 1) {
-				assert.Empty(t, resp.Agents[0].ExecTargets)
-			}
 		})
 	})
 }

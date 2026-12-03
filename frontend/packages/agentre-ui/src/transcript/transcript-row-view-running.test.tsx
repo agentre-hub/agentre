@@ -123,8 +123,8 @@ describe("TranscriptRowView 的运行态判据", () => {
     );
   });
 
-  it("Given 桌面端的旧喂法(liveBlocks 是数组、不传新入参), When 渲染, Then 活动块仍自动展开", () => {
-    // 向后兼容:消费方 pin 到新版本之前不能行为突变。
+  it("Given 宿主只喂 liveBlocks、不传新入参, When 渲染, Then 活动块仍自动展开", () => {
+    // 宿主没给 turnRunning 时,按「喂没喂 live 内容」判断。
     renderRow({ liveBlocks: [] });
 
     expect(screen.getByTestId("activity-header")).toHaveAttribute(

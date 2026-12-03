@@ -4,12 +4,12 @@ import (
 	"sort"
 	"sync"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 var (
 	registryMu sync.RWMutex
-	registry   = map[agent_backend_entity.BackendType]Source{}
+	registry   = map[engine_profile_entity.BackendType]Source{}
 )
 
 // Register 各 runtime 子包在 init() 时调用,把自己的磁盘读取器登记进来。
@@ -24,7 +24,7 @@ func Register(s Source) {
 }
 
 // SourceFor 按后端类型查询;未注册返回 nil。
-func SourceFor(t agent_backend_entity.BackendType) Source {
+func SourceFor(t engine_profile_entity.BackendType) Source {
 	registryMu.RLock()
 	defer registryMu.RUnlock()
 	return registry[t]
@@ -44,7 +44,7 @@ func Sources() []Source {
 }
 
 // SwapSourceForTest 单元测试临时替换注册表项,返回 restore 闭包。
-func SwapSourceForTest(t agent_backend_entity.BackendType, s Source) func() {
+func SwapSourceForTest(t engine_profile_entity.BackendType, s Source) func() {
 	registryMu.Lock()
 	old, existed := registry[t]
 	registry[t] = s

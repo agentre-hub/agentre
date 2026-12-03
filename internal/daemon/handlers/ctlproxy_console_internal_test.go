@@ -261,6 +261,29 @@ func TestCtlProxy_GivenConsoleOwnedSession_WhenTheAccountPeerRefuses_ThenTheSame
 	}
 }
 
+// Given 两台同名设备 When 控制台会话里的 agrctl send --device 用这个名字 Then 以用法错误回答
+// 422（agrctl 退出码 2），消息列出两台与完整指纹，什么都不起、不请求审批。
+func TestCtlProxy_GivenTwoDevicesWithTheSameName_ThenTheNameIsAUsageErrorAndNothingStarts(t *testing.T) {
+	_, err := ctlaccount.ResolveDevice([]ctlaccount.DeviceRef{
+		{Label: "build-box", Fingerprint: "sha256:aa", Names: []string{"build-box"}},
+		{Label: "build-box", Fingerprint: "sha256:bb", Names: []string{"build-box"}},
+	}, "build-box")
+	require.Error(t, err)
+
+	acct := newFakeAccount()
+	acct.sendErr = err
+	tt := bindTurn(t, shellCall("sh-1", bindTestCommand, false))
+	_, tok, srv := consoleOwnedWith(t, tt, acct)
+
+	status, got, _ := postCtl(t, srv.URL+"/ctl/v1/send", tok, `{"agent":"reviewer","text":"hi","device":"build-box"}`)
+
+	assert.Equal(t, http.StatusUnprocessableEntity, status, got)
+	assert.Contains(t, got, "ambiguous")
+	assert.Contains(t, got, "sha256:aa")
+	assert.Contains(t, got, "sha256:bb")
+	assert.Empty(t, nestedStepsOf(tt, "sh-1"), "no card was written")
+}
+
 func TestCtlProxy_GivenConsoleOwnedForegroundSendWait_WhenTheChildFinishes_ThenTheShellCallBecomesASettledSubagentCard(t *testing.T) {
 	tt := bindTurn(t, shellCall("sh-1", bindTestCommand, false))
 	acct := newFakeAccount()

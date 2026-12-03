@@ -211,7 +211,7 @@ type Event struct {
 
 	// EventInit / EventDone 时填写本轮 CLI 实际使用的模型 id（来自 system.init 帧）。
 	// 上游用它在不显式 --model 时回查模型 metadata（如 context window）。
-	// 老版本 CLI 不发 system.init.model → 留空，调用方需自己回退。
+	// CLI 没发 system.init.model 时留空，调用方需自己回退。
 	//
 	// EventSubagentModel 时复用本字段填写 subagent 内部帧 message.model 的值（与
 	// 上面两个 Kind 的取值来源、语义都不同，互不干扰）。

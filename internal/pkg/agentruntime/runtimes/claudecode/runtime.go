@@ -13,7 +13,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
@@ -24,7 +24,7 @@ import (
 var defaultRuntime = NewWithPool(agentruntime.DefaultCLISessionPool())
 
 func init() {
-	agentruntime.RegisterRuntime(agent_backend_entity.TypeClaudeCode, defaultRuntime)
+	agentruntime.RegisterRuntime(engine_profile_entity.TypeClaudeCode, defaultRuntime)
 }
 
 // Default 返回包级默认 *Runtime,供 bootstrap 注入 SteerInbox / app shutdown
@@ -93,7 +93,7 @@ func (r *Runtime) SetSteerInbox(ib *httpgateway.SteerInbox) { r.steer = ib }
 // 进程级单例,claudecode 与 codex 共用同一个实例,裸会话 id 会让两个后端上的同号
 // 会话互相顶掉。
 func sessionKey(id int64) string {
-	return agentruntime.SessionPoolKey(agent_backend_entity.TypeClaudeCode, id)
+	return agentruntime.SessionPoolKey(engine_profile_entity.TypeClaudeCode, id)
 }
 
 // Capabilities 返回 claudecode runtime 的能力矩阵 + permission mode 元数据。
@@ -165,7 +165,7 @@ func (r *Runtime) Steer(ctx context.Context, sessionID int64, queuedID, text str
 	if r.steer == nil {
 		return errors.New("agentruntime/runtimes/claudecode: steer inbox not configured")
 	}
-	if agentruntime.IsCompactCommand(string(agent_backend_entity.TypeClaudeCode), text) {
+	if agentruntime.IsCompactCommand(string(engine_profile_entity.TypeClaudeCode), text) {
 		// hook 只会把文字塞给模型,执行不了命令:压缩要自己占一轮,排在它后面的等它压完。
 		r.steer.PushSolo(a.sessionUUID, queuedID, text)
 	} else {
@@ -592,13 +592,14 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 				cur.modelMu.Lock()
 				cur.modelState.Error = err.Error()
 				cur.modelMu.Unlock()
+				// 这一轮没能开始:会话(连同 inTurn 标记)还回去。
+				r.markIdle(req.SessionID)
 				return nil, "", err
 			}
 		}
 		// 复用现有 CLI 子进程:不重新 spawn,因此本轮没有新的 --permission-mode
 		// 下发。回吐当前缓存的 mode 让 chat_svc 写库幂等(值不变即 noop)。
 		cur.inTurn.Store(true)
-		r.cache.MarkActive(key)
 		return cur, cur.permissionModeSnapshot(), nil
 	}
 
@@ -688,7 +689,6 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 	}
 	if req.SessionID > 0 {
 		r.cache.PutWithIdentity(key, identity, cur)
-		r.cache.MarkActive(key)
 	}
 	cur.inTurn.Store(true)
 	return cur, resolvedLaunchMode, nil

@@ -74,6 +74,16 @@ func TestAssets_RenderSubstitutesEveryPlaceholder(t *testing.T) {
 	}
 }
 
+// 新建供应商还没有模型：技能文档必须说明 create 不能带 --enable，以及下一步命令。
+func TestAssets_CreateProviderCannotEnable(t *testing.T) {
+	commands := assetCommandsMD()
+	for _, want := range []string{"`create provider` always creates it disabled", "`update provider <name> --enable`"} {
+		if !strings.Contains(commands, want) {
+			t.Fatalf("commands.md does not document %q", want)
+		}
+	}
+}
+
 // TestAssets_SkillDocumentsTheContract 守卫 spec「SKILL.md 的行为承诺」一节。
 func TestAssets_SkillDocumentsTheContract(t *testing.T) {
 	skill := assetSkillMD() + assetCommandsMD()
@@ -107,6 +117,18 @@ func TestAssets_SkillAdvisesBackgroundShellForLongWait(t *testing.T) {
 	for name, source := range map[string]string{"SKILL.md": assetSkillMD(), "commands.md": assetCommandsMD()} {
 		if !strings.Contains(source, "as a background shell command") {
 			t.Fatalf("%s does not advise a background shell command for a long --wait", name)
+		}
+	}
+}
+
+// 同名设备：`--device` 的名字对上多台时列出手指让用户改用指纹，技能文档说清这一点。
+func TestAssets_DeviceNameSharedByMoreThanOneDevice(t *testing.T) {
+	for name, source := range map[string]string{"SKILL.md": assetSkillMD(), "commands.md": assetCommandsMD()} {
+		if !strings.Contains(source, "shared by more than one device") {
+			t.Fatalf("%s does not describe a device name shared by more than one device", name)
+		}
+		if !strings.Contains(source, "fingerprint") {
+			t.Fatalf("%s does not say to use a fingerprint", name)
 		}
 	}
 }

@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agrctlinstall"
 )
@@ -58,7 +58,7 @@ func TestInstallCtlTools_GivenInstall_ThenAgrctlPathIsRegisteredForSessions(t *t
 	path, err := InstallCtlTools(CtlTools{Home: t.TempDir(), AppDataDir: appData, Source: src, Version: "1.2.3"})
 	require.NoError(t, err)
 
-	env, err := agentruntime.BuildCodexEnv(&agent_backend_entity.AgentBackend{},
+	env, err := agentruntime.BuildCodexEnv(&engine_profile_entity.Backend{},
 		agentruntime.CLIDeps{Ctl: agentruntime.CtlCredentials{Endpoint: "http://x", Token: "t"}})
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Dir(path)+string(os.PathListSeparator)+"/usr/bin", env["PATH"])
@@ -72,7 +72,7 @@ func TestInstallCtlTools_GivenNoBundledAgrctl_ThenNothingIsRegistered(t *testing
 	_, err := InstallCtlTools(CtlTools{Home: t.TempDir(), AppDataDir: t.TempDir(), Version: "1.2.3"})
 	require.NoError(t, err)
 
-	env, err := agentruntime.BuildCodexEnv(&agent_backend_entity.AgentBackend{},
+	env, err := agentruntime.BuildCodexEnv(&engine_profile_entity.Backend{},
 		agentruntime.CLIDeps{Ctl: agentruntime.CtlCredentials{Endpoint: "http://x", Token: "t"}})
 	require.NoError(t, err)
 	_, has := env["PATH"]

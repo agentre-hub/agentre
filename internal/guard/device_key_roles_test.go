@@ -13,8 +13,8 @@ import (
 // id 被当成同一个键比」。
 //
 // 两个键同源看起来像:
-//   - Agent 那侧的设备键是**承载者指纹**(chat_svc 把 AgentBackend.DeviceFingerprint
-//     经 remote_device_svc.ExternalDeviceID 交出来);
+//   - 会话那侧的设备键是**承载者指纹**(chat_svc 把会话钉住的设备经
+//     remote_device_svc.ExternalDeviceID 交出来;成员自己不再带设备,spec 2026-11-25);
 //   - 路径那侧的 ProjectLocationView.DeviceID 是 paired_agentreds 的**数字 id**
 //     字符串,而且只是个会被清空的本地缓存。
 //
@@ -40,12 +40,11 @@ func TestAgentDeviceKeyCannotBeComparedWithPairedRowID(t *testing.T) {
 		return f.Type
 	}
 
-	t.Run("Agent 与会话交出去的设备键是承载者指纹", func(t *testing.T) {
+	t.Run("会话交出去的设备键是承载者指纹", func(t *testing.T) {
 		for _, tc := range []struct {
 			value any
 			field string
 		}{
-			{chat_svc.ChatAgentItem{}, "DeviceID"},
 			{chat_svc.ChatSessionDetail{}, "DeviceID"},
 		} {
 			if got := fieldType(t, tc.value, tc.field); got != carrier {
@@ -67,22 +66,22 @@ func TestAgentDeviceKeyCannotBeComparedWithPairedRowID(t *testing.T) {
 	})
 
 	t.Run("两个键彼此不可赋值:那句比较编译不过", func(t *testing.T) {
-		agentKey := fieldType(t, chat_svc.ChatAgentItem{}, "DeviceID")
+		sessionKey := fieldType(t, chat_svc.ChatSessionDetail{}, "DeviceID")
 		pairedKey := fieldType(t, project_location_svc.ProjectLocationView{}, "DeviceID")
 
-		if agentKey.AssignableTo(pairedKey) || pairedKey.AssignableTo(agentKey) {
-			t.Fatalf("ChatAgentItem.DeviceID(%s) 与 ProjectLocationView.DeviceID(%s) 之间可以直接赋值;"+
-				"be367651 那句 `agent.DeviceID == loc.DeviceID` 会重新编译得过", agentKey, pairedKey)
+		if sessionKey.AssignableTo(pairedKey) || pairedKey.AssignableTo(sessionKey) {
+			t.Fatalf("ChatSessionDetail.DeviceID(%s) 与 ProjectLocationView.DeviceID(%s) 之间可以直接赋值;"+
+				"be367651 那类 `x.DeviceID == loc.DeviceID` 会重新编译得过", sessionKey, pairedKey)
 		}
 	})
 
 	t.Run("要对上必须拿指纹对指纹", func(t *testing.T) {
-		agentKey := fieldType(t, chat_svc.ChatAgentItem{}, "DeviceID")
+		sessionKey := fieldType(t, chat_svc.ChatSessionDetail{}, "DeviceID")
 		locFingerprint := fieldType(t, project_location_svc.ProjectLocationView{}, "DeviceFingerprint")
 
-		if agentKey != locFingerprint {
-			t.Fatalf("Agent 的设备键是 %s,路径行的指纹是 %s —— 两者必须是同一个类型,"+
-				"否则「这台机器配没配过路径」这个问题在类型上就问不出来", agentKey, locFingerprint)
+		if sessionKey != locFingerprint {
+			t.Fatalf("会话的设备键是 %s,路径行的指纹是 %s —— 两者必须是同一个类型,"+
+				"否则「这台机器配没配过路径」这个问题在类型上就问不出来", sessionKey, locFingerprint)
 		}
 	})
 }

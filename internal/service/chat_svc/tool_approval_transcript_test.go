@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
@@ -96,8 +96,8 @@ const approvalSessionID = int64(41)
 type approvalTurnOpts struct {
 	result          *agentruntime.RunResult
 	onSessionUpdate func()
-	// backend 是仓储 Find 交回的后端(nil = 没有):要在轮中调会话设置入口的用例给一个。
-	backend *agent_backend_entity.AgentBackend
+	// profile 是成员生效的引擎配置(nil = 没有):要在轮中调会话设置入口的用例给一个。
+	profile *engine_profile_entity.EngineProfile
 	// recoverPanic 像生产的 dispatchTurn(gogo.WithIgnorePanic)那样吞掉 runTurn 的 panic。
 	recoverPanic bool
 }
@@ -132,7 +132,7 @@ func startApprovalTurnWith(t *testing.T, opts approvalTurnOpts) *approvalTurnRig
 			return nil
 		}).AnyTimes()
 	deps.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	deps.backend.EXPECT().Find(gomock.Any(), int64(11)).Return(opts.backend, nil).AnyTimes()
+	deps.engine.EXPECT().Find(gomock.Any(), int64(11)).Return(opts.profile, nil).AnyTimes()
 	deps.message.EXPECT().List(gomock.Any(), approvalSessionID).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().UpsertBlocks(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, m *chat_entity.Message, _ []*transcript_entity.MessageBlock, _ int) error {
@@ -161,8 +161,13 @@ func startApprovalTurnWith(t *testing.T, opts approvalTurnOpts) *approvalTurnRig
 				_ = recover()
 			}
 		}()
-		deps.svc.runTurn(ctx, sess, &agent_entity.Agent{ID: 7, AgentBackendID: 11},
-			&agent_backend_entity.AgentBackend{ID: 11, Type: string(agent_backend_entity.TypeClaudeCode)}, nil,
+		deps.svc.runTurn(ctx, sess, &agent_entity.Agent{ID: 7, EngineProfileID: 11},
+			&engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					ID:   11,
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			}, nil,
 			userMsg, assistant, StreamName(approvalSessionID, 9001), "", false, prepared, turnExtras{})
 	}()
 	return rig

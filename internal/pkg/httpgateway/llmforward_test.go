@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,10 +16,11 @@ import (
 	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/stretchr/testify/assert"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/llmurl"
+	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
 // fakeLookup 测试用 provider+model lookup，返回构造时 inject 的 map，同时实现
@@ -73,7 +75,13 @@ func assertOpenAIForwarded(
 	f := NewForwarder(tokens, lookup)
 
 	w := issueAndRequest(t, handler(f), tokens,
-		&agent_backend_entity.AgentBackend{ID: backendID, Type: string(agent_backend_entity.TypeCodex), LLMProviderKey: provider.ProviderKey},
+		&engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:             backendID,
+				Type:           string(engine_profile_entity.TypeCodex),
+				LLMProviderKey: provider.ProviderKey,
+			},
+		},
 		path,
 		body,
 	)
@@ -143,7 +151,7 @@ func newRecordingUpstream(t *testing.T, response string) (*httptest.Server, *rec
 }
 
 // issueAndRequest 帮测试发一条带 token 的请求到 forwarder handler。
-func issueAndRequest(t *testing.T, h http.HandlerFunc, tokens *TokenRegistry, b *agent_backend_entity.AgentBackend, path string, body string) *httptest.ResponseRecorder {
+func issueAndRequest(t *testing.T, h http.HandlerFunc, tokens *TokenRegistry, b *engine_profile_entity.Backend, path string, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	tok, err := tokens.Issue(b, b.LLMProviderKey, "", time.Minute)
 	assert.NoError(t, err)
@@ -163,7 +171,13 @@ func TestForwarder_AnthropicHappyPath(t *testing.T) {
 	f := NewForwarder(tokens, lookup)
 
 	w := issueAndRequest(t, f.AnthropicHandler(), tokens,
-		&agent_backend_entity.AgentBackend{ID: 5, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-1"},
+		&engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:             5,
+				Type:           string(engine_profile_entity.TypeClaudeCode),
+				LLMProviderKey: "key-1",
+			},
+		},
 		"/v1/messages",
 		`{"model":"opus","messages":[{"role":"user","content":"hi"}]}`,
 	)
@@ -191,7 +205,13 @@ func TestForwarder_ProviderDefaultFollowsCurrentDefault(t *testing.T) {
 
 	tokens := NewTokenRegistry()
 	f := NewForwarder(tokens, lookup)
-	be := &agent_backend_entity.AgentBackend{ID: 5, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-1"}
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:             5,
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "key-1",
+		},
+	}
 	tok, err := tokens.Issue(be, "key-1", "", 0)
 	assert.NoError(t, err)
 
@@ -226,7 +246,13 @@ func TestForwarder_FixedModelRoutesToSpecifiedModel(t *testing.T) {
 
 	tokens := NewTokenRegistry()
 	f := NewForwarder(tokens, lookup)
-	be := &agent_backend_entity.AgentBackend{ID: 5, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-1"}
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:             5,
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "key-1",
+		},
+	}
 	// 主目标 = fixed-model（providerKey + modelKey），与 provider 默认模型（mk-a）不同。
 	tok, err := tokens.Issue(be, "key-1", "mk-b", 0)
 	assert.NoError(t, err)
@@ -258,9 +284,13 @@ func TestForwarder_AliasRoutingPicksTierProvider(t *testing.T) {
 	f := NewForwarder(tokens, lookup)
 
 	w := issueAndRequest(t, f.AnthropicHandler(), tokens,
-		&agent_backend_entity.AgentBackend{
-			ID: 5, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-1",
-			ModelRoutes: `{"OPUS":{"providerKey":"key-2"}}`,
+		&engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:             5,
+				Type:           string(engine_profile_entity.TypeClaudeCode),
+				LLMProviderKey: "key-1",
+				ModelRoutes:    `{"OPUS":{"providerKey":"key-2"}}`,
+			},
 		},
 		"/v1/messages",
 		`{"model":"opus","messages":[]}`,
@@ -322,16 +352,16 @@ func TestForwarder_EmptyBaseURLForwardsToTypeDefault(t *testing.T) {
 		name     string
 		provider *llm_provider_entity.LLMProvider
 		handler  func(*Forwarder) http.HandlerFunc
-		backend  agent_backend_entity.BackendType
+		backend  engine_profile_entity.BackendType
 		path     string
 		want     string
 	}{
 		{"anthropic", newAnthropicProvider("key-1", ""), (*Forwarder).AnthropicHandler,
-			agent_backend_entity.TypeClaudeCode, "/v1/messages", "https://api.anthropic.com/v1/messages"},
+			engine_profile_entity.TypeClaudeCode, "/v1/messages", "https://api.anthropic.com/v1/messages"},
 		{"openai responses", newOpenAIResponseProvider("key-1", "  "), (*Forwarder).OpenAIResponsesHandler,
-			agent_backend_entity.TypeCodex, "/v1/responses", "https://api.openai.com/v1/responses"},
+			engine_profile_entity.TypeCodex, "/v1/responses", "https://api.openai.com/v1/responses"},
 		{"openai chat", newOpenAIChatProvider("key-1", ""), (*Forwarder).OpenAIChatHandler,
-			agent_backend_entity.TypeCodex, "/v1/chat/completions", "https://api.openai.com/v1/chat/completions"},
+			engine_profile_entity.TypeCodex, "/v1/chat/completions", "https://api.openai.com/v1/chat/completions"},
 	}
 	for _, tc := range cases {
 		t.Run("Given a "+tc.name+" provider with an empty base URL, when a request is forwarded, then it goes to the type default", func(t *testing.T) {
@@ -342,7 +372,13 @@ func TestForwarder_EmptyBaseURLForwardsToTypeDefault(t *testing.T) {
 			f.transport = transport
 
 			w := issueAndRequest(t, tc.handler(f), tokens,
-				&agent_backend_entity.AgentBackend{ID: 9, Type: string(tc.backend), LLMProviderKey: "key-1"},
+				&engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						ID:             9,
+						Type:           string(tc.backend),
+						LLMProviderKey: "key-1",
+					},
+				},
 				tc.path, `{"model":"x"}`,
 			)
 
@@ -360,7 +396,13 @@ func TestForwarder_RejectsProviderTypeMismatch(t *testing.T) {
 	f := NewForwarder(tokens, lookup)
 
 	w := issueAndRequest(t, f.AnthropicHandler(), tokens,
-		&agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-1"},
+		&engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:             1,
+				Type:           string(engine_profile_entity.TypeClaudeCode),
+				LLMProviderKey: "key-1",
+			},
+		},
 		"/v1/messages",
 		`{"model":"opus"}`,
 	)
@@ -387,8 +429,12 @@ func TestForwarder_SwitchedProviderRoutesSameTokenToNewUpstream(t *testing.T) {
 	lookup.withModel(newModel("mk-key-old-default", "claude-old"))
 	lookup.withModel(newModel("mk-key-new-default", "claude-new"))
 	f := NewForwarder(tokens, lookup)
-	be := &agent_backend_entity.AgentBackend{
-		ID: 5, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-old",
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:             5,
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "key-old",
+		},
 	}
 	tok, err := tokens.Issue(be, "key-old", "", 0)
 	assert.NoError(t, err)
@@ -426,7 +472,12 @@ func TestForwarder_SwitchedToMissingProviderKeeps502(t *testing.T) {
 	f := NewForwarder(tokens, newFakeLookup(newAnthropicProvider("key-old", upstream.URL)))
 
 	tok, err := tokens.Issue(
-		&agent_backend_entity.AgentBackend{ID: 5, Type: string(agent_backend_entity.TypeClaudeCode)},
+		&engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:   5,
+				Type: string(engine_profile_entity.TypeClaudeCode),
+			},
+		},
 		"key-old", "", 0)
 	assert.NoError(t, err)
 	_, ok := tokens.SetTokenTarget(tok, "key-gone", "")
@@ -472,7 +523,13 @@ func TestForwarder_ProviderDefaultMissingModelKeeps502(t *testing.T) {
 	f := NewForwarder(tokens, newFakeLookup(provider))
 
 	tok, err := tokens.Issue(
-		&agent_backend_entity.AgentBackend{ID: 5, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "key-1"},
+		&engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:             5,
+				Type:           string(engine_profile_entity.TypeClaudeCode),
+				LLMProviderKey: "key-1",
+			},
+		},
 		"key-1", "", 0)
 	assert.NoError(t, err)
 	req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(`{"model":"opus"}`))
@@ -568,3 +625,32 @@ func TestExtractBearerOrAPIKey(t *testing.T) {
 
 // ensure url package import isn't dropped if test set shrinks
 var _ = url.Parse
+
+// leaseUnavailableLookup 是一个账号供应商此刻拿不到凭据租约的 lookup(agentred 上 server
+// 连不上、租约又过期了)。
+type leaseUnavailableLookup struct{}
+
+func (leaseUnavailableLookup) FindByKey(_ context.Context, key string) (*llm_provider_entity.LLMProvider, error) {
+	return nil, fmt.Errorf("provider %q: %w", key, rpcerror.ErrProviderLeaseUnavailable)
+}
+
+// Given 一轮还在跑,网关转发时供应商的凭据租约拿不到,When CLI 发来请求,Then 网关不转发、
+// 回 503 并说清是「凭据租约过期，账号服务器连不上」—— 不是笼统的 500「lookup provider」。
+func TestForwarder_GivenNoLease_WhenForwarding_ThenAnswers503NamingTheLease(t *testing.T) {
+	upstream, rec := newRecordingUpstream(t, `{"ok":true}`)
+	_ = upstream
+	tokens := NewTokenRegistry()
+	f := NewForwarder(tokens, leaseUnavailableLookup{})
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:             9,
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "pk-1",
+		},
+	}
+
+	resp := issueAndRequest(t, f.AnthropicHandler(), tokens, be, "/v1/messages", `{"model":"x"}`)
+	assert.Equal(t, http.StatusServiceUnavailable, resp.Code)
+	assert.Contains(t, resp.Body.String(), rpcerror.ErrProviderLeaseUnavailable.Message)
+	assert.Empty(t, rec.Path, "nothing reaches the upstream without a key")
+}

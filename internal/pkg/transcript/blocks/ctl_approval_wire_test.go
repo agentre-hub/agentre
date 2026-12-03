@@ -24,8 +24,6 @@ func TestRedactCtlCommand_GivenSecretInCommandThenMasked(t *testing.T) {
 		Resource: &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Provider{Provider: &agentrewire.CtlProvider{ApiKey: "sk-live-123"}}},
 	}
 	assert.Equal(t, "agrctl update provider x --api-key=… --token=gw-456", RedactCtlCommand(req))
-	req.Resource = &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Backend{Backend: &agentrewire.CtlBackend{Token: "gw-456"}}}
-	assert.Equal(t, "agrctl update provider x --api-key=sk-live-123 --token=…", RedactCtlCommand(req))
 }
 
 func TestNewCtlApprovalChange(t *testing.T) {
@@ -37,4 +35,15 @@ func TestNewCtlApprovalChange(t *testing.T) {
 	assert.Equal(t, CtlApprovalChange{Op: "update", Kind: "agent", ID: 12, Name: "reviewer", Fields: []CtlApprovalField{
 		{Field: "departmentId", After: &after}, {Field: "token", Secret: true},
 	}}, got)
+}
+
+func TestCtlKindNames_GivenEveryResourceKind_ThenEachHasAName(t *testing.T) {
+	for _, kind := range []agentrewire.CtlKind{
+		agentrewire.CtlKind_CTL_KIND_AGENT, agentrewire.CtlKind_CTL_KIND_DEPARTMENT, agentrewire.CtlKind_CTL_KIND_PROJECT,
+		agentrewire.CtlKind_CTL_KIND_PROVIDER, agentrewire.CtlKind_CTL_KIND_MODEL,
+		agentrewire.CtlKind_CTL_KIND_ENGINE, agentrewire.CtlKind_CTL_KIND_MEMORY,
+	} {
+		assert.NotEmpty(t, CtlKindNames[kind], kind.String())
+	}
+	assert.Equal(t, "engine", CtlKindNames[agentrewire.CtlKind_CTL_KIND_ENGINE])
 }

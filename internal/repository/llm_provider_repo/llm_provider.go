@@ -4,6 +4,7 @@ package llm_provider_repo
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/cago-frame/cago/database/db"
@@ -12,22 +13,23 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/repository/repoquery"
 )
 
 //go:generate mockgen -source llm_provider.go -destination mock_llm_provider_repo/mock_llm_provider.go
 
-// RefCounts 引用影响计数(Backend / Session / Route 三路),Provider 与 Model 共用同一形状。
+// RefCounts 引用影响计数(引擎配置 / Session / Route 三路),Provider 与 Model 共用同一形状。
 type RefCounts struct {
-	// Backends 主绑定到该 key 的 agent_backends 数。
-	Backends int64
+	// EngineProfiles 主绑定到该 key 的引擎配置（engine_profiles）数。
+	EngineProfiles int64
 	// Sessions 会话级钉住该 key 的 chat_sessions 数。
 	Sessions int64
-	// Routes 其 config_json.modelRoutes 结构化 target 引用了该 key 的 agent_backends 数。
+	// Routes 其 config_json.modelRoutes 结构化 target 引用了该 key 的引擎配置数。
 	Routes int64
 }
 
-// ProviderRefCounts 一个 Provider 的引用影响计数(Backend / Session / Route 三路)。
+// ProviderRefCounts 一个 Provider 的引用影响计数(引擎配置 / Session / Route 三路)。
 // 用于「改默认模型」或「删除 Provider」前的引用保护确认。
 type ProviderRefCounts = RefCounts
 
@@ -36,12 +38,15 @@ type ProviderRefCounts = RefCounts
 type ModelRefCounts = RefCounts
 
 // LLMProviderRepo LLM 供应商 + 模型仓储。单一口子覆盖 Provider CRUD、Model
-// CRUD/list/find、原子 create/import/default 变更与 Backend/Session/Route
+// CRUD/list/find、原子 create/import/default 变更与引擎配置 / Session / Route
 // 引用影响计数。ModelKey 不可变；展示读取不暴露明文 API Key（由实体 MaskedAPIKey
 // 承担脱敏边界）。
 type LLMProviderRepo interface {
 	// ── Provider CRUD ──
 	Update(ctx context.Context, p *llm_provider_entity.LLMProvider) error
+	// UpdateReach 只写「谁能连到」两列。它们不走本地整行回写 Update：回写一份读得早的
+	// 实体会把它们拍回旧值；下行 UpsertFromSync 则把校验过的 reach 和整行写在同一事务里。
+	UpdateReach(ctx context.Context, id int64, mode, devicesJSON string) error
 	Find(ctx context.Context, id int64) (*llm_provider_entity.LLMProvider, error)
 	FindByKey(ctx context.Context, key string) (*llm_provider_entity.LLMProvider, error)
 	BatchFindByKey(ctx context.Context, keys []string) (map[string]*llm_provider_entity.LLMProvider, error)
@@ -54,10 +59,14 @@ type LLMProviderRepo interface {
 	// DeleteWithModels 在同一事务内软删除一个 Provider 及其全部 Models（spec 决策 17：
 	// 无引用 Provider 的删除事务同时移除其 Models，任一步失败整体回滚，不留半批）。
 	DeleteWithModels(ctx context.Context, id int64) error
-	// UpsertFromSync replaces one provider's account payload and nested model
-	// catalog atomically. provider_key is its sync identity; missing local models
-	// are soft-deleted rather than left as stale entries.
-	UpsertFromSync(ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel) error
+	// UpsertFromSync replaces one provider's account payload, its validated reach
+	// and nested model catalog atomically. provider_key is its sync identity;
+	// missing local models are soft-deleted rather than left as stale entries.
+	UpsertFromSync(ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel, reachMode, reachDevicesJSON string) error
+
+	// CheckKeyStore 报告这家供应商的 key 现在读不读得了；读不了就是 ErrKeychainUnavailable，
+	// 没有 key 不算错。UpsertFromSync 的第一步就是这次读取，同步据此避免无用的补取。
+	CheckKeyStore(ctx context.Context, providerKey string) error
 
 	// ── Provider + Models 原子操作（成功或失败，不留半批） ──
 	// CreateWithModels 在同一事务内写 Provider、其全部 Models 并落 default_model_key。
@@ -95,14 +104,104 @@ func LLMProvider() LLMProviderRepo { return defaultLLMProvider }
 // RegisterLLMProvider 注入仓储实现，由 bootstrap 调用一次。
 func RegisterLLMProvider(impl LLMProviderRepo) { defaultLLMProvider = impl }
 
-type llmProviderRepo struct{}
+// ErrKeychainUnavailable 表示系统钥匙串读写失败：key 不会退回落进 SQLite 明文列。
+var ErrKeychainUnavailable = errors.New("llm_provider_repo: system keychain unavailable")
 
-// NewLLMProvider 构造默认 GORM 实现。
+type llmProviderRepo struct{ kc keychain.Keychain }
+
+// store 取钥匙串；没注册任何实现时为 nil。
+func (r *llmProviderRepo) store() keychain.Keychain {
+	if r.kc != nil {
+		return r.kc
+	}
+	return keychain.Default()
+}
+
+// saveKey 把 key 写进钥匙串（空 key = 删槽位）。钥匙串不可用就报
+// ErrKeychainUnavailable，调用方据此中止，绝不退回把明文写进 SQLite 列。
+func (r *llmProviderRepo) saveKey(providerKey, apiKey string) error {
+	account := keychain.LLMProviderAPIKeyAccount(providerKey)
+	if account == "" {
+		return nil
+	}
+	kc := r.store()
+	if kc == nil {
+		if apiKey == "" {
+			return nil // 没有钥匙串也就没有要清的槽位
+		}
+		return ErrKeychainUnavailable
+	}
+	var err error
+	if apiKey == "" {
+		err = kc.Delete(account)
+	} else {
+		err = kc.Set(account, apiKey)
+	}
+	if err != nil && !errors.Is(err, keychain.ErrNotFound) {
+		return fmt.Errorf("%w: %v", ErrKeychainUnavailable, err)
+	}
+	return nil
+}
+
+// hydrate 把钥匙串里的 key 回填到实体。供应商 key 在 SQLite 里没有列（首发基线起
+// llm_providers 只有钥匙串槽位这一个住处），槽位里没有就保持空串。读路径所有出口都
+// 经过它，调用方不感知 key 的住处。
+func (r *llmProviderRepo) hydrate(p *llm_provider_entity.LLMProvider) error {
+	if p == nil {
+		return nil
+	}
+	v, found, err := r.loadKey(p.ProviderKey)
+	if err != nil {
+		return err
+	}
+	if found {
+		p.APIKey = v
+	}
+	return nil
+}
+
+func (r *llmProviderRepo) hydrateAll(rows []*llm_provider_entity.LLMProvider) error {
+	for _, p := range rows {
+		if err := r.hydrate(p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// hydrateMap 回填按 provider_key 索引的 map。
+func (r *llmProviderRepo) hydrateMap(m map[string]*llm_provider_entity.LLMProvider) error {
+	for _, p := range m {
+		if err := r.hydrate(p); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// NewLLMProvider 构造默认 GORM 实现，key 存取走 keychain.Default()（调用时才取）。
 func NewLLMProvider() LLMProviderRepo { return &llmProviderRepo{} }
+
+// NewLLMProviderWithKeychain 构造把 key 放进指定钥匙串的实现。
+func NewLLMProviderWithKeychain(kc keychain.Keychain) LLMProviderRepo {
+	return &llmProviderRepo{kc: kc}
+}
 
 func (r *llmProviderRepo) Update(ctx context.Context, p *llm_provider_entity.LLMProvider) error {
 	p.SyncID = p.ProviderKey
-	return db.Ctx(ctx).Save(p).Error
+	if err := r.saveKey(p.ProviderKey, p.APIKey); err != nil {
+		return err
+	}
+	return db.Ctx(ctx).Omit(reachColumns...).Save(p).Error
+}
+
+// reachColumns 是本地整行回写（Update）跳过的列：它们只由 UpdateReach 或下行事务写。
+var reachColumns = []string{"reach_mode", "reach_devices_json"}
+
+func (r *llmProviderRepo) UpdateReach(ctx context.Context, id int64, mode, devicesJSON string) error {
+	return db.Ctx(ctx).Model(&llm_provider_entity.LLMProvider{}).Where("id = ?", id).Updates(map[string]any{
+		"reach_mode": mode, "reach_devices_json": devicesJSON, "updatetime": time.Now().UnixMilli(),
+	}).Error
 }
 
 func (r *llmProviderRepo) Find(ctx context.Context, id int64) (*llm_provider_entity.LLMProvider, error) {
@@ -114,13 +213,23 @@ func (r *llmProviderRepo) Find(ctx context.Context, id int64) (*llm_provider_ent
 	if err != nil {
 		return nil, err
 	}
+	if err := r.hydrate(out); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
 func (r *llmProviderRepo) BatchFindByKey(ctx context.Context, keys []string) (map[string]*llm_provider_entity.LLMProvider, error) {
-	return repoquery.ActiveMap[llm_provider_entity.LLMProvider](ctx, "provider_key", keys, func(p *llm_provider_entity.LLMProvider) string {
+	out, err := repoquery.ActiveMap[llm_provider_entity.LLMProvider](ctx, "provider_key", keys, func(p *llm_provider_entity.LLMProvider) string {
 		return p.ProviderKey
 	})
+	if err != nil {
+		return nil, err
+	}
+	if err := r.hydrateMap(out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (r *llmProviderRepo) FindByName(ctx context.Context, name string) (*llm_provider_entity.LLMProvider, error) {
@@ -130,6 +239,9 @@ func (r *llmProviderRepo) FindByName(ctx context.Context, name string) (*llm_pro
 		return nil, nil
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := r.hydrate(out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -142,6 +254,9 @@ func (r *llmProviderRepo) FindByKey(ctx context.Context, key string) (*llm_provi
 		return nil, nil
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := r.hydrate(out); err != nil {
 		return nil, err
 	}
 	return out, nil
@@ -159,6 +274,9 @@ func (r *llmProviderRepo) ListByKeysAnyStatus(ctx context.Context, keys []string
 	for _, row := range rows {
 		out[row.ProviderKey] = row
 	}
+	if err := r.hydrateMap(out); err != nil {
+		return nil, err
+	}
 	return out, nil
 }
 
@@ -167,11 +285,29 @@ func (r *llmProviderRepo) List(ctx context.Context) ([]*llm_provider_entity.LLMP
 	if err := db.Ctx(ctx).Where("status = ?", consts.ACTIVE).Order("id ASC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
+	if err := r.hydrateAll(rows); err != nil {
+		return nil, err
+	}
 	return rows, nil
 }
 
 // DeleteWithModels 在同一事务内软删除 Provider 及其全部 Models（spec 决策 17）。
 func (r *llmProviderRepo) DeleteWithModels(ctx context.Context, id int64) error {
+	var keys []string
+	if err := db.Ctx(ctx).Model(&llm_provider_entity.LLMProvider{}).Where("id = ?", id).Pluck("provider_key", &keys).Error; err != nil {
+		return err
+	}
+	if err := r.deleteWithModelsTx(ctx, id); err != nil {
+		return err
+	}
+	// 事务成功后清钥匙串槽位：尽力而为，槽位残留不影响正确性（行已软删，没人再按这个 key 取）。
+	for _, key := range keys {
+		_ = r.saveKey(key, "")
+	}
+	return nil
+}
+
+func (r *llmProviderRepo) deleteWithModelsTx(ctx context.Context, id int64) error {
 	return db.Ctx(ctx).Transaction(func(tx *gorm.DB) error {
 		ctx = db.WithContextDB(ctx, tx)
 		if err := db.Ctx(ctx).Model(&llm_provider_entity.LLMProvider{}).
@@ -188,7 +324,10 @@ func (r *llmProviderRepo) DeleteWithModels(ctx context.Context, id int64) error 
 // CreateWithModels 事务内原子写入 Provider + Models + 默认模型。
 func (r *llmProviderRepo) CreateWithModels(ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel, defaultModelKey string) error {
 	p.SyncID = p.ProviderKey
-	return db.Ctx(ctx).Transaction(func(tx *gorm.DB) error {
+	if err := r.saveKey(p.ProviderKey, p.APIKey); err != nil {
+		return err
+	}
+	err := db.Ctx(ctx).Transaction(func(tx *gorm.DB) error {
 		ctx = db.WithContextDB(ctx, tx)
 		if err := db.Ctx(ctx).Create(p).Error; err != nil {
 			return err
@@ -203,6 +342,11 @@ func (r *llmProviderRepo) CreateWithModels(ctx context.Context, p *llm_provider_
 			Where("id = ?", p.ID).
 			Update("default_model_key", defaultModelKey).Error
 	})
+	if err != nil {
+		// 没落库就别留下无主的 key。
+		_ = r.saveKey(p.ProviderKey, "")
+	}
+	return err
 }
 
 // UpsertFromSync applies the complete nested provider payload as one transaction.
@@ -217,10 +361,26 @@ func (r *llmProviderRepo) CreateWithModels(ctx context.Context, p *llm_provider_
 // which the lost-change restore path relies on as the next upload's base
 // version) and only gets a fresh updatetime; a brand-new row gets both stamps
 // set to this landing time and starts with zero sync metadata (Problem 4).
-func (r *llmProviderRepo) UpsertFromSync(ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel) error {
+func (r *llmProviderRepo) UpsertFromSync(ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel, reachMode, reachDevicesJSON string) error {
 	p.SyncID = p.ProviderKey
+	p.ReachMode, p.ReachDevicesJSON = reachMode, reachDevicesJSON
+
+	// 钥匙串与 SQLite 不能共用事务：先读旧 key，数据库全部写完、提交前删掉它，
+	// 提交成功后再写新 key。这样新 key 不会在旧（可能更宽的）reach 下短暂可用；
+	// 提交成功但写新 key 失败（或应用停在这中间）时，供应商手上没有任何 key（不会拿旧 key
+	// 请求新地址）。同步调用前留下的标记会挡住它上行，并从账号重新取完整的一版来落地。
+	// 数据库失败则恢复旧 key。
+	oldKey, hadOldKey, err := r.loadKey(p.ProviderKey)
+	if err != nil {
+		return err
+	}
+	if p.APIKey != "" && r.store() == nil {
+		return ErrKeychainUnavailable
+	}
+
 	now := time.Now().UnixMilli()
-	return db.Ctx(ctx).Transaction(func(tx *gorm.DB) error {
+	cleared := false
+	err = db.Ctx(ctx).Transaction(func(tx *gorm.DB) error {
 		var existing llm_provider_entity.LLMProvider
 		err := tx.Where("provider_key = ?", p.ProviderKey).First(&existing).Error
 		switch {
@@ -277,8 +437,50 @@ func (r *llmProviderRepo) UpsertFromSync(ctx context.Context, p *llm_provider_en
 		if len(keys) > 0 {
 			missing = missing.Where("model_key NOT IN ?", keys)
 		}
-		return missing.Update("status", consts.DELETE).Error
+		if err := missing.Update("status", consts.DELETE).Error; err != nil {
+			return err
+		}
+		// 提交前清掉旧 key：之后任何失败都不会让旧 key 搭配新设置。
+		if err := r.saveKey(p.ProviderKey, ""); err != nil {
+			return err
+		}
+		cleared = true
+		return nil
 	})
+	if err != nil {
+		// 只恢复自己删掉的：没删过时，读到的旧 key 可能已经过时，写回会盖掉用户刚换的 key。
+		if cleared && hadOldKey {
+			err = errors.Join(err, r.saveKey(p.ProviderKey, oldKey))
+		}
+		return err
+	}
+	if p.APIKey == "" {
+		return nil
+	}
+	return r.saveKey(p.ProviderKey, p.APIKey)
+}
+
+func (r *llmProviderRepo) CheckKeyStore(_ context.Context, providerKey string) error {
+	_, _, err := r.loadKey(providerKey)
+	return err
+}
+
+// loadKey 读钥匙串里的旧 key；没有槽位/没有钥匙串时 had=false。读取失败按钥匙串不可用处理。
+func (r *llmProviderRepo) loadKey(providerKey string) (string, bool, error) {
+	account := keychain.LLMProviderAPIKeyAccount(providerKey)
+	kc := r.store()
+	if account == "" || kc == nil {
+		return "", false, nil
+	}
+	v, err := kc.Get(account)
+	switch {
+	case err == nil:
+		return v, true, nil
+	case errors.Is(err, keychain.ErrNotFound):
+		return "", false, nil
+	default:
+		return "", false, fmt.Errorf("%w: %v", ErrKeychainUnavailable, err)
+	}
 }
 
 // ImportModels 原子导入：updates（已存在行补齐，Omit model_key 保留稳定 key）+ inserts
@@ -381,24 +583,24 @@ func (r *llmProviderRepo) DeleteModel(ctx context.Context, id int64) error {
 		Update("status", consts.DELETE).Error
 }
 
-// CountProviderReferences 统计某 Provider 被 Backend / Session / Route 引用的数量。
+// CountProviderReferences 统计某 Provider 被引擎配置 / Session / Route 引用的数量。
 // Route 引用按结构化 target 中出现的 provider_key 字符串匹配（provider_key 是稳定
 // UUID，LIKE 无歧义）。
 func (r *llmProviderRepo) CountProviderReferences(ctx context.Context, providerKey string) (ProviderRefCounts, error) {
 	return r.countRefs(ctx, "llm_provider_key", "provider_key", providerKey)
 }
 
-// CountModelReferences 统计某 Model（model_key）被 Backend / Session / Route 引用的数量。
+// CountModelReferences 统计某 Model（model_key）被引擎配置 / Session / Route 引用的数量。
 func (r *llmProviderRepo) CountModelReferences(ctx context.Context, modelKey string) (ModelRefCounts, error) {
 	return r.countRefs(ctx, "model_key", "model_key", modelKey)
 }
 
-// countRefs 按各表自己的列名（agent_backends / chat_sessions）统计三路引用。
+// countRefs 按各表自己的列名（engine_profiles / chat_sessions）统计三路引用。
 func (r *llmProviderRepo) countRefs(ctx context.Context, backendColumn, sessionColumn, key string) (RefCounts, error) {
 	var out RefCounts
-	if err := db.Ctx(ctx).Table("agent_backends").
+	if err := db.Ctx(ctx).Table("engine_profiles").
 		Where(backendColumn+" = ? AND status = ?", key, consts.ACTIVE).
-		Count(&out.Backends).Error; err != nil {
+		Count(&out.EngineProfiles).Error; err != nil {
 		return out, err
 	}
 	if err := db.Ctx(ctx).Table("chat_sessions").
@@ -406,7 +608,7 @@ func (r *llmProviderRepo) countRefs(ctx context.Context, backendColumn, sessionC
 		Count(&out.Sessions).Error; err != nil {
 		return out, err
 	}
-	if err := db.Ctx(ctx).Table("agent_backends").
+	if err := db.Ctx(ctx).Table("engine_profiles").
 		Where("status = ? AND json_extract(config_json, '$.modelRoutes') LIKE ?", consts.ACTIVE, "%"+key+"%").
 		Count(&out.Routes).Error; err != nil {
 		return out, err

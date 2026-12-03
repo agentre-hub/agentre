@@ -4,11 +4,10 @@ import (
 	"context"
 	"strings"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 	"github.com/agentre-hub/agentre/internal/service/llm_provider_svc"
 )
 
@@ -64,8 +63,8 @@ func (s *chatSvc) effectiveLLMForTurn(ctx context.Context, prov *llm_provider_en
 //
 // keys-only 配置只填 Mode / ProviderKey / ModelKey（task 6 决策 11）：daemon 按 wire
 // 的 key 从自家目录解析真实 Provider/Model，desktop 不透传解析结果或任何凭证。
-func (s *chatSvc) effectiveLLMForNonRemoteTurn(ctx context.Context, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend, prov *llm_provider_entity.LLMProvider) (*agentruntime.EffectiveLLMConfig, error) {
-	if exec_target_svc.BackendTargetsRemote(be) {
+func (s *chatSvc) effectiveLLMForNonRemoteTurn(ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend, prov *llm_provider_entity.LLMProvider) (*agentruntime.EffectiveLLMConfig, error) {
+	if backendTargetsRemote(be) {
 		return remoteKeysOnlyEffective(sess, be), nil
 	}
 	return s.effectiveLLMForTurn(ctx, prov, sessionModelKeyFor(sess, be, prov))
@@ -73,7 +72,7 @@ func (s *chatSvc) effectiveLLMForNonRemoteTurn(ctx context.Context, sess *chat_e
 
 // remoteKeysOnlyEffective 组装远端执行的 keys-only 目标（决策 11）：会话钉了
 // provider 时用会话的 ProviderKey/ModelKey，未钉时跟随 backend 主绑定。
-func remoteKeysOnlyEffective(sess *chat_entity.Session, be *agent_backend_entity.AgentBackend) *agentruntime.EffectiveLLMConfig {
+func remoteKeysOnlyEffective(sess *chat_entity.Session, be *engine_profile_entity.Backend) *agentruntime.EffectiveLLMConfig {
 	var providerKey, modelKey string
 	if sess != nil && strings.TrimSpace(sess.ProviderKey) != "" {
 		providerKey = sess.ProviderKey
@@ -95,7 +94,7 @@ func remoteKeysOnlyEffective(sess *chat_entity.Session, be *agent_backend_entity
 //
 // 回退分支特别重要：会话 ModelKey 属于那家已失效的供应商，绝不能在回退后拿去解析
 // （否则会解析出错误模型或 ModelNotOwned 硬失败）。
-func sessionModelKeyFor(sess *chat_entity.Session, be *agent_backend_entity.AgentBackend, prov *llm_provider_entity.LLMProvider) string {
+func sessionModelKeyFor(sess *chat_entity.Session, be *engine_profile_entity.Backend, prov *llm_provider_entity.LLMProvider) string {
 	if sess != nil && strings.TrimSpace(sess.ProviderKey) != "" &&
 		prov != nil && prov.ProviderKey == sess.ProviderKey {
 		return sess.ModelKey
@@ -106,7 +105,7 @@ func sessionModelKeyFor(sess *chat_entity.Session, be *agent_backend_entity.Agen
 // backendModelKeyFor 返回 backend 固定模型的 ModelKey；仅当 effective provider 就是
 // backend 自家绑定的 provider 时才适用。会话把 provider 覆盖到别家时，backend 的固定
 // 模型不适用于那家（避免把 fixed model 拿去解析另一家，造成 ModelNotOwned 硬失败）。
-func backendModelKeyFor(be *agent_backend_entity.AgentBackend, prov *llm_provider_entity.LLMProvider) string {
+func backendModelKeyFor(be *engine_profile_entity.Backend, prov *llm_provider_entity.LLMProvider) string {
 	if be == nil || prov == nil {
 		return ""
 	}

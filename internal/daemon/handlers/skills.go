@@ -7,8 +7,8 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentskill"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -37,7 +37,7 @@ func NewSkillsHandlers() *SkillsHandlers { return &SkillsHandlers{} }
 // desktop 给远端 agent 配 per-agent 技能时展 daemon 真实可用集(而非 desktop 的)。
 // 无对应发现器 → 空(向前兼容);CLIPath 缺省时解析 daemon 本机 CLI 路径。
 func (h *SkillsHandlers) List(ctx context.Context, p SkillsListParams) (SkillsListResult, error) {
-	bt := agent_backend_entity.BackendType(p.BackendType)
+	bt := engine_profile_entity.BackendType(p.BackendType)
 	d, ok := agentskill.DiscovererFor(bt)
 	if !ok {
 		return SkillsListResult{Packs: []agentskill.SkillPack{}}, nil
@@ -58,15 +58,15 @@ func (h *SkillsHandlers) List(ctx context.Context, p SkillsListParams) (SkillsLi
 	return SkillsListResult{Packs: packs}, nil
 }
 
-// Catalog 答 MethodSkillsCatalog:这台机器上某一档执行目标的技能目录 ——
+// Catalog 答 MethodSkillsCatalog:这台机器上某个成员的技能目录 ——
 // 本机已装包(含 CLI 全局启用态)并上 agentre 的推荐包,逐行标注调用方带来的授权。
 //
 // 它与 List 的分工:List 是原始发现结果(desktop 拿去自己合并),Catalog 是**画得出
 // 界面的那一份**(浏览器直接照着渲染)。浏览器没有 desktop 那套本地 Discoverer,也
 // 拿不到推荐表,少了这一层它就只能让用户手打 skill id。
 //
-// 授权来自请求而不是本机:执行目标与它的技能授权(R15e「一档一块」)存在组织架构库
-// 里,agentred 上没有那个库。这不是妥协 —— 谁掌握那一档的授权谁说出来,合并规则则
+// 授权来自请求而不是本机:成员的技能授权存在组织架构库里,agentred 上没有那个库。
+// 这不是妥协 —— 谁掌握那份授权谁说出来,合并规则则
 // 与 desktop 共用 agentskill.MergeCatalog 那一份实现,两条路不会各自漂开。
 //
 // 三种 discovery 判别值必须分得干净(见 wire 的常量注释):**空目录绝不能冒充
@@ -78,7 +78,7 @@ func (h *SkillsHandlers) Catalog(ctx context.Context, req *agentrewire.SkillCata
 	}
 
 	backendType := req.GetBackendType()
-	bt := agent_backend_entity.BackendType(backendType)
+	bt := engine_profile_entity.BackendType(backendType)
 	installed, _, discovery := h.discoverInstalled(ctx, backendType, req.GetCliPath())
 	if discovery != wire.SkillDiscoveryOK {
 		return empty(discovery), nil
@@ -105,7 +105,7 @@ func (h *SkillsHandlers) Catalog(ctx context.Context, req *agentrewire.SkillCata
 	return &agentrewire.SkillCatalogResponse{Packs: packs, Discovery: wire.SkillDiscoveryOK}, nil
 }
 
-// Commands 答 MethodSkillsCommands:这台机器上某一档执行目标此刻叫得动的 skill 名字。
+// Commands 答 MethodSkillsCommands:这台机器上某个成员此刻叫得动的 skill 名字。
 //
 // 它与 Catalog 的分工不是粒度而是**用途**:Catalog 答可配置的 plugin 包(组织架构页
 // 拿它画授权表),Commands 答输入框里打得出来的名字 —— 后者还含 CLI 自己解析的
@@ -121,7 +121,7 @@ func (h *SkillsHandlers) Commands(ctx context.Context, p wire.SkillCommandsParam
 		return wire.SkillCommandsResult{Commands: []wire.SkillCommand{}, Discovery: discovery}
 	}
 
-	bt := agent_backend_entity.BackendType(p.BackendType)
+	bt := engine_profile_entity.BackendType(p.BackendType)
 	installed, cliPath, discovery := h.discoverInstalled(ctx, p.BackendType, p.CLIPath)
 	if discovery != wire.SkillDiscoveryOK {
 		return empty(discovery), nil
@@ -162,7 +162,7 @@ func (h *SkillsHandlers) Commands(ctx context.Context, p wire.SkillCommandsParam
 func (h *SkillsHandlers) discoverInstalled(
 	ctx context.Context, backendType, requestedCLIPath string,
 ) (packs []agentskill.SkillPack, cliPath, discovery string) {
-	bt := agent_backend_entity.BackendType(backendType)
+	bt := engine_profile_entity.BackendType(backendType)
 	d, ok := agentskill.DiscovererFor(bt)
 	if !ok {
 		return nil, "", wire.SkillDiscoveryUnsupported

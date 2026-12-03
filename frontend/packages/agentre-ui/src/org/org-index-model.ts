@@ -1,3 +1,4 @@
+import { buildDepartmentTree } from "./department-tree";
 import { buildOrgReportToMap } from "./reporting";
 import {
   ORG_SYSTEM_BADGE,
@@ -17,7 +18,7 @@ import {
 
 export type OrgIndexFilters = {
   search: string;
-  backendId: number;
+  engineProfileId: number;
   reportsToId: number;
   /**
    * 「待配置」：只看这些 Agent（不能对话的那批，由宿主算）。不给 = 不按这一维筛；
@@ -120,37 +121,22 @@ export function buildOrgIndex(input: OrgIndexInput): OrgIndexModel {
   };
 
   // ── 组头：部门按 parent 递归，子部门缩在父部门里 ──
-  const childDepartments = new Map<number, OrgDepartmentModel[]>();
-  for (const department of [...departments].sort(bySortOrder)) {
-    const parentId = department.parentId ?? 0;
-    if (!childDepartments.has(parentId)) childDepartments.set(parentId, []);
-    childDepartments.get(parentId)!.push(department);
-  }
+  const tree = buildDepartmentTree(departments);
   const groups: OrgIndexGroup[] = [];
-  const seenDepartments = new Set<number>();
-  const walkDepartments = (parentId: number, depth: number): void => {
-    for (const department of childDepartments.get(parentId) ?? []) {
-      if (seenDepartments.has(department.id)) continue;
-      seenDepartments.add(department.id);
+  const walkDepartments = (
+    siblings: readonly OrgDepartmentModel[],
+    depth: number,
+  ): void => {
+    for (const department of [...siblings].sort(bySortOrder)) {
       const rows: OrgIndexRow[] = [];
       for (const agent of ordered) {
         if ((agent.departmentId ?? 0) === department.id) emit(agent, rows);
       }
       groups.push({ department, depth, rows });
-      walkDepartments(department.id, depth + 1);
+      walkDepartments(tree.childrenOf.get(department.id) ?? [], depth + 1);
     }
   };
-  walkDepartments(0, 0);
-  // 部门链自己成环时上面走不到，兜底摆在末尾 —— 组头丢失比缩进错更糟。
-  for (const department of [...departments].sort(bySortOrder)) {
-    if (seenDepartments.has(department.id)) continue;
-    seenDepartments.add(department.id);
-    const rows: OrgIndexRow[] = [];
-    for (const agent of ordered) {
-      if ((agent.departmentId ?? 0) === department.id) emit(agent, rows);
-    }
-    groups.push({ department, depth: 0, rows });
-  }
+  walkDepartments(tree.roots, 0);
 
   // ── 顶部：系统 Agent，然后是它的下属与无处可挂的行 ──
   const topRows: OrgIndexRow[] = [];
@@ -189,8 +175,8 @@ function matchedAgentIds(
   for (const agent of agents) {
     if (needsSetup && !needsSetup.has(agent.id)) continue;
     if (
-      filters.backendId > 0 &&
-      (agent.agentBackendId ?? 0) !== filters.backendId
+      filters.engineProfileId > 0 &&
+      (agent.engineProfileId ?? 0) !== filters.engineProfileId
     ) {
       continue;
     }

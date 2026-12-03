@@ -4,14 +4,12 @@
       "leader": "负责人",
       "reportsToInline": "↳ {{name}}",
       "systemBadge": "系统",
-      "noExecTarget": "无目标",
       "toggleGroup": "{{name}} 的收放",
       "drag": {
         "agentHandle": "拖拽 {{name}}（空格拾起）",
         "departmentHandle": "拖拽部门 {{name}}（空格拾起）"
       },
       "gapName": "{{name}}，{{reason}}",
-      "machineBackend": "{{machine}} · {{backend}}",
       "memberSummary": "{{count}} 人 ›",
       "memberSummary_one": "{{count}} 人 ›",
       "memberSummary_other": "{{count}} 人 ›"
@@ -57,33 +55,56 @@
       },
       "skills": {
         "title": "技能"
-      },
-      "skillsGate": {
-        "title": "这一档不做技能授权",
-        "description": "逐档开关技能包目前只有 Claude Code 与 Codex 支持。其它后端的技能由它自己的配置决定，Agentre 不接管——在那边已生效的技能，照样能在输入框用 / 调用。"
-      },
-      "execTargets": {
-        "dragHandle": "拖拽排序（也可按 ↑ / ↓ 方向键）",
-        "keyboardHandle": "按 ↑ / ↓ 方向键排序",
-        "remove": "移除",
-        "replace": "更换",
-        "localMachine": "本机",
-        "currentlyActive": "当前生效",
-        "skillsToggle": "{{machine}} 的技能",
-        "reasons": {
-          "orphanBackend": "该执行目标引用的后端已不存在",
-          "backendRequiresProvider": "需指定 LLM Provider",
-          "providerInactive": "LLM 供应商未激活",
-          "remoteProviderMissing": "远端缺少 LLM 供应商",
-          "gatewayNotRunning": "本地网关未启动",
-          "remoteOpenclawUnavailable": "远端 OpenClaw 暂不可用",
-          "remoteHermesUnavailable": "远端 Hermes 暂不可用",
-          "unknownBackend": "未知后端类型",
-          "unpaired": "这台电脑未配对它",
-          "offline": "离线",
-          "projectPathMissing": "这台机器上没有配置这个项目的路径"
-        }
       }
+    },
+    "engine": {
+      "followDepartment": "跟随 {{name}}",
+      "followParent": "跟随上级部门",
+      "followAccountDefault": "跟随账号默认",
+      "followOption": "{{follow}} · {{name}}",
+      "noneResolved": "无可用配置",
+      "noneAvailable": "没有可用的引擎配置",
+      "providerModel": "{{provider}} › {{model}}",
+      "referenceCount": "{{count}} 名成员引用",
+      "referenceCount_one": "{{count}} 名成员引用",
+      "referenceCount_other": "{{count}} 名成员引用",
+      "create": "新建引擎配置",
+      "pick": "选择引擎配置",
+      "memberTitle": "引擎",
+      "departmentTitle": "成员默认引擎"
+    },
+    "execConstraint": {
+      "title": "在哪跑",
+      "any": "任意设备",
+      "labels": "带标签",
+      "devices": "指定设备",
+      "addLabel": "标签",
+      "labelsHint": "设备须带全部所选标签",
+      "noLabelCandidates": "设备上还没有标签",
+      "removeLabel": "移除标签 {{label}}",
+      "pickLabel": "选一个标签后生效",
+      "pickDevice": "选一台设备后生效",
+      "noDevices": "还没有参与派发的设备",
+      "self": "本机"
+    },
+    "availability": {
+      "title": "现在能跑在",
+      "reorder": "调整顺序",
+      "default": "默认",
+      "viaProvider": "经 {{provider}}",
+      "native": "原生登录",
+      "empty": "还没有参与派发的设备",
+      "loadFailed": "读不到能跑在哪",
+      "self": "本机"
+    },
+    "skills": {
+      "manage": "管理技能",
+      "remove": "移除 {{name}}",
+      "empty": "还没有技能",
+      "missingOn": "{{devices}} 未装",
+      "invalidTitle": "这些授权是对另一种运行时做的，已失效",
+      "removeInvalid": "移除失效授权",
+      "unsupported": "{{runtime}} 的技能由它自己的配置决定，Agentre 不做逐成员的技能包授权"
     }
   }
 }

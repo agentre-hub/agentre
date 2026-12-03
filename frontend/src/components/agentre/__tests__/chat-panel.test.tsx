@@ -19,6 +19,8 @@ import * as React from "react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import i18n from "@/i18n";
+
 const sonnerMocks = vi.hoisted(() => ({
   toast: {
     error: vi.fn(),
@@ -45,6 +47,7 @@ const appMocks = vi.hoisted(() => ({
   GetChatGoal: vi.fn(),
   ListLLMProviders: vi.fn().mockResolvedValue({ items: [] }),
   ListLLMModels: vi.fn().mockResolvedValue({ items: [] }),
+  ListEngineProfiles: vi.fn().mockResolvedValue({ items: [] }),
   LoadChatSession: vi.fn(),
   PeerRunFresh: vi.fn(),
   RemoteDeviceFingerprint: vi.fn().mockResolvedValue("sha256:local-desktop"),
@@ -133,6 +136,7 @@ const componentMocks = vi.hoisted(() => ({
   // reasoning_effort 能力位（spec 2026-09-01 决策 6）：默认 false，只有专门测试
   // 显式打开它，避免既有用例平白多出这颗控件。
   capsReasoningEffort: false,
+  // 新会话设备芯片报上来的派发结果（NewSessionDeviceHost 的 onTarget）；null = 不报。
   effectiveExecTarget: null as null | {
     kind: "local" | "desktop" | "daemon";
     deviceId: string;
@@ -140,7 +144,12 @@ const componentMocks = vi.hoisted(() => ({
     backendType?: string;
     llmProviderKey?: string;
     llmModelKey?: string;
+    engineProfileId?: number;
+    memberEngineProfileId?: number;
   },
+  // true = 派发方案说所有设备都不通过（onTarget(null)）。
+  newSessionNoDevice: false,
+  deviceHostProps: [] as Array<Record<string, unknown>>,
   computeComposerContextUsage: vi.fn((..._args: unknown[]) => ({
     max: 0,
     used: 0,
@@ -220,14 +229,21 @@ vi.mock("@/hooks/use-chat-session", () => ({
 // 派给了 ChatComposer。返回值固定 undefined(未首探), 测试只关心 key 路由。
 const ccUsageMock = vi.hoisted(() => ({
   calls: [] as string[],
+  committed: [] as string[],
 }));
 
-vi.mock("@/hooks/use-cc-usage", () => ({
-  useCCUsage: (deviceKey: string) => {
-    ccUsageMock.calls.push(deviceKey);
-    return undefined;
-  },
-}));
+vi.mock("@/hooks/use-cc-usage", async () => {
+  const React = await import("react");
+  return {
+    useCCUsage: (deviceKey: string) => {
+      ccUsageMock.calls.push(deviceKey);
+      React.useLayoutEffect(() => {
+        ccUsageMock.committed.push(deviceKey);
+      });
+      return undefined;
+    },
+  };
+});
 
 // ── child component mocks ──────────────────────────────────────────────────
 
@@ -295,19 +311,20 @@ vi.mock("../project-merge-dialog", () => ({
       : null,
 }));
 
-vi.mock("../session-exec-target", async () => {
+vi.mock("../chat-panel/new-session-device-host", async () => {
   const React = await import("react");
   return {
-    NewSessionExecTargetLine: ({
-      onEffectiveTarget,
-    }: {
-      onEffectiveTarget?: (
-        target: typeof componentMocks.effectiveExecTarget,
-      ) => void;
+    NewSessionDeviceHost: (props: {
+      onTarget: (target: unknown) => void;
+      [key: string]: unknown;
     }) => {
+      componentMocks.deviceHostProps.push(props);
+      const { onTarget } = props;
       React.useEffect(() => {
-        onEffectiveTarget?.(componentMocks.effectiveExecTarget);
-      }, [onEffectiveTarget]);
+        if (componentMocks.newSessionNoDevice) onTarget(null);
+        else if (componentMocks.effectiveExecTarget)
+          onTarget(componentMocks.effectiveExecTarget);
+      }, [onTarget]);
       return null;
     },
   };
@@ -529,10 +546,15 @@ function resetStore() {
   componentMocks.capsImageInput = true;
   componentMocks.capsReasoningEffort = false;
   componentMocks.effectiveExecTarget = null;
+  componentMocks.newSessionNoDevice = false;
+  componentMocks.deviceHostProps.length = 0;
+  appMocks.ListEngineProfiles.mockReset();
+  appMocks.ListEngineProfiles.mockResolvedValue({ items: [] });
   componentMocks.computeComposerContextUsage.mockClear();
   componentMocks.cycleMode.mockClear();
   componentMocks.setMode.mockClear();
   ccUsageMock.calls.length = 0;
+  ccUsageMock.committed.length = 0;
   appMocks.SendChatMessage.mockReset();
   appMocks.PeerRunFresh.mockReset();
   appMocks.ListLLMModels.mockReset();
@@ -1471,7 +1493,7 @@ describe("ChatPanel · local command scope and execution", () => {
           {
             id: 7,
             name: "Remote Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             deviceID: "7",
           } as never
@@ -1515,7 +1537,7 @@ describe("ChatPanel · local command scope and execution", () => {
           {
             id: 8,
             name: "Local Eng",
-            agentBackendId: 2,
+            engineProfileId: 2,
             backendType: "codex",
             deviceID: "",
           } as never
@@ -1842,10 +1864,10 @@ describe("ChatPanel · local command scope and execution", () => {
     expect(appMocks.EnsureChatSession).not.toHaveBeenCalled();
   });
 
-  it("Given a running legacy card has no runtime controller, When Stop is clicked, Then the missing authority is reported without issuing an unowned duplicate close", async () => {
+  it("Given a running card this panel has no controller for, When Stop is clicked, Then the missing authority is reported without issuing an unowned duplicate close", async () => {
     resetStore();
     mockSessionStore.session = makeSession({ id: 42 });
-    const terminalId = "legacy-running-terminal";
+    const terminalId = "unowned-running-terminal";
     useLocalCommandsStore.getState().start({
       id: terminalId,
       sessionId: 42,
@@ -2583,7 +2605,7 @@ describe("ChatPanel · local command scope and execution", () => {
           {
             id: 7,
             name: "Remote Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             deviceID: "7",
           } as never
@@ -3419,9 +3441,15 @@ describe("ChatPanel · transcript scroll restoration", () => {
 // "remote:<id>", 否则前端会把本机 5h/7d 配额错画在远端 chat 上(bug repro: 用户
 // 用远端 agent 新建会话, agentred 那台没登录, 但 HUD 显示桌面本机的配额数字)。
 describe("ChatPanel · 新对话 QuotaMeter 路由", () => {
-  it("Given 远端 claudecode agent 起的新会话, When 还没首发, Then useCCUsage 用 remote:<id> 而不是 local", () => {
+  it("Given 新会话设备芯片选中一台远端设备, When 还没首发, Then useCCUsage 用 remote:<id> 而不是 local", () => {
     resetStore();
     mockSessionStore.session = null;
+    componentMocks.effectiveExecTarget = {
+      kind: "daemon",
+      deviceId: "5",
+      deviceName: "remote-box",
+      backendType: "claudecode",
+    };
     render(
       <ChatPanel
         sessionId={0}
@@ -3429,10 +3457,7 @@ describe("ChatPanel · 新对话 QuotaMeter 路由", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
             backendType: "claudecode",
-            deviceID: "5",
-            deviceName: "remote-box",
           } as never
         }
       />,
@@ -3441,9 +3466,15 @@ describe("ChatPanel · 新对话 QuotaMeter 路由", () => {
     expect(ccUsageMock.calls).not.toContain("local");
   });
 
-  it("Given 本地 claudecode agent 起的新会话, When 还没首发, Then useCCUsage 用 local", () => {
+  it("Given 新会话设备芯片选中本机, When 还没首发, Then useCCUsage 用 local", () => {
     resetStore();
     mockSessionStore.session = null;
+    componentMocks.effectiveExecTarget = {
+      kind: "local",
+      deviceId: "",
+      deviceName: "",
+      backendType: "claudecode",
+    };
     render(
       <ChatPanel
         sessionId={0}
@@ -3451,15 +3482,357 @@ describe("ChatPanel · 新对话 QuotaMeter 路由", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
             backendType: "claudecode",
-            // 本地 backend: deviceID 为空串
-            deviceID: "",
           } as never
         }
       />,
     );
     expect(ccUsageMock.calls).toContain("local");
+  });
+});
+
+// Claude 配额只在这次运行使用 Claude 账号登录（claudecode 且没有供应商）时出现。
+describe("ChatPanel · Claude 配额只跟随 Claude 账号登录", () => {
+  const PROVIDER = {
+    id: 11,
+    providerKey: "acme-anthropic",
+    name: "Acme Claude",
+    type: "anthropic",
+    enabled: true,
+    defaultModelKey: "",
+    model: "claude-sonnet-4-5",
+  };
+
+  function renderExisting(overrides: Record<string, unknown>) {
+    resetStore();
+    mockSessionStore.session = makeSession({
+      id: 42,
+      backendType: "claudecode",
+      ...overrides,
+    });
+    return render(<ChatPanel sessionId={42} />);
+  }
+
+  function renderNew(
+    target: Record<string, unknown> | null,
+    agent: Record<string, unknown> = {},
+  ) {
+    resetStore();
+    mockSessionStore.session = null;
+    componentMocks.effectiveExecTarget = target as never;
+    appMocks.ListLLMProviders.mockResolvedValue({ items: [PROVIDER] });
+    return render(
+      <ChatPanel
+        sessionId={0}
+        newSessionAgent={
+          {
+            id: 7,
+            name: "Eng",
+            engineProfileId: 1,
+            backendType: "claudecode",
+            llmProviderKey: "",
+            ...agent,
+          } as never
+        }
+      />,
+    );
+  }
+
+  function lastQuotaKey() {
+    return ccUsageMock.calls.at(-1);
+  }
+
+  /** 真正提交上屏的那些 key：渲染途中就被丢掉、没有提交的不算。 */
+  function committedQuotaKeys() {
+    return ccUsageMock.committed;
+  }
+
+  it("Given 已有 claudecode 会话没有供应商, When 面板渲染, Then 取该设备的 Claude 配额", async () => {
+    renderExisting({ agentProviderKey: "", providerKey: "" });
+    await waitFor(() => expect(lastQuotaKey()).toBe("local"));
+    expect(screen.getByTestId("quota-meter")).toBeInTheDocument();
+  });
+
+  it("Given 上一条会话用账号登录, When 切到用供应商的会话, Then 一帧都不按账号登录画", async () => {
+    appMocks.ListLLMProviders.mockResolvedValue({ items: [PROVIDER] });
+    const view = renderExisting({ agentProviderKey: "", providerKey: "" });
+    expect(await screen.findByTestId("quota-meter")).toBeInTheDocument();
+
+    ccUsageMock.committed.length = 0;
+    mockSessionStore.session = makeSession({
+      id: 43,
+      backendType: "claudecode",
+      agentProviderKey: "",
+      providerKey: "acme-anthropic",
+    });
+    view.rerender(<ChatPanel sessionId={43} />);
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+    expect(committedQuotaKeys().length).toBeGreaterThan(0);
+    expect(committedQuotaKeys()).not.toContain("local");
+  });
+
+  it("Given 会话还没加载, When 加载出来发现用供应商, Then 一帧都不按账号登录画", async () => {
+    appMocks.ListLLMProviders.mockResolvedValue({ items: [PROVIDER] });
+    resetStore();
+    mockSessionStore.session = null;
+    const view = render(<ChatPanel sessionId={42} />);
+    ccUsageMock.committed.length = 0;
+    mockSessionStore.session = makeSession({
+      id: 42,
+      backendType: "claudecode",
+      agentProviderKey: "",
+      providerKey: "acme-anthropic",
+    });
+    view.rerender(<ChatPanel sessionId={42} />);
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+    expect(committedQuotaKeys()).not.toContain("local");
+  });
+
+  it("Given 草稿刚变成会话、会话还没加载, When 面板渲染, Then 不拿草稿的后端当成账号登录", async () => {
+    resetStore();
+    mockSessionStore.session = null;
+    render(
+      <ChatPanel
+        sessionId={42}
+        newSessionAgent={
+          { id: 7, name: "Eng", backendType: "claudecode" } as never
+        }
+      />,
+    );
+    await screen.findByTestId("provider-pill");
+    expect(committedQuotaKeys()).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+  });
+
+  it("Given 引擎绑定了供应商, When 面板渲染, Then 不显示也不取配额", async () => {
+    appMocks.ListLLMProviders.mockResolvedValue({ items: [PROVIDER] });
+    renderExisting({ agentProviderKey: "acme-anthropic", providerKey: "" });
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-pill")).toHaveTextContent(
+        "Acme Claude",
+      ),
+    );
+    expect(ccUsageMock.calls).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+    expect(ccUsageMock.calls.every((key) => key === "")).toBe(true);
+  });
+
+  it("Given 会话自己选了供应商, When 面板渲染, Then 不显示也不取配额", async () => {
+    appMocks.ListLLMProviders.mockResolvedValue({ items: [PROVIDER] });
+    renderExisting({ agentProviderKey: "", providerKey: "acme-anthropic" });
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-pill")).toHaveTextContent(
+        "Acme Claude",
+      ),
+    );
+    expect(ccUsageMock.calls).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+  });
+
+  it("Given 新会话的引擎配置绑定供应商, When 面板渲染, Then 不显示也不取配额", async () => {
+    const view = renderNew({
+      kind: "local",
+      deviceId: "",
+      deviceName: "",
+      backendType: "claudecode",
+      llmProviderKey: "acme-anthropic",
+      engineProfileId: 1,
+      memberEngineProfileId: 1,
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-pill")).toHaveTextContent(
+        "Acme Claude",
+      ),
+    );
+    expect(ccUsageMock.calls).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+    view.unmount();
+  });
+
+  it("Given 非 claudecode 会话没有供应商, When 面板渲染, Then 不显示也不取配额", async () => {
+    renderExisting({
+      backendType: "codex",
+      agentProviderKey: "",
+      providerKey: "",
+    });
+    await screen.findByTestId("provider-pill");
+    expect(ccUsageMock.calls).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+    expect(ccUsageMock.calls.every((key) => key === "")).toBe(true);
+  });
+
+  it("Given 新会话的设备还没算出来, When 面板渲染, Then 不显示也不取配额", async () => {
+    renderNew(null);
+    await screen.findByTestId("provider-pill");
+    expect(ccUsageMock.calls).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+    expect(ccUsageMock.calls.every((key) => key === "")).toBe(true);
+  });
+
+  it("Given 新会话还没选中任何设备, When 面板渲染, Then 不显示也不取配额", async () => {
+    resetStore();
+    mockSessionStore.session = null;
+    componentMocks.newSessionNoDevice = true;
+    render(
+      <ChatPanel
+        sessionId={0}
+        newSessionAgent={
+          { id: 7, name: "Eng", backendType: "claudecode" } as never
+        }
+      />,
+    );
+    await screen.findByTestId("provider-pill");
+    expect(ccUsageMock.calls).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+  });
+
+  it("Given 看板种子点名了供应商, When 新会话打开, Then 首次渲染就不取 Claude 配额", async () => {
+    resetStore();
+    mockSessionStore.session = null;
+    componentMocks.effectiveExecTarget = {
+      kind: "local",
+      deviceId: "",
+      deviceName: "",
+      backendType: "claudecode",
+      llmProviderKey: "",
+      engineProfileId: 1,
+      memberEngineProfileId: 1,
+    };
+    appMocks.ListLLMProviders.mockResolvedValue({ items: [PROVIDER] });
+    render(
+      <ChatPanel
+        sessionId={0}
+        newSessionAgent={
+          {
+            id: 7,
+            name: "Eng",
+            engineProfileId: 1,
+            backendType: "claudecode",
+            llmProviderKey: "",
+          } as never
+        }
+        newSessionSeed={
+          {
+            text: "t",
+            providerKey: "acme-anthropic",
+            modelKey: "claude-sonnet-4-5",
+          } as never
+        }
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("provider-pill")).not.toHaveTextContent(
+        "CLI login state",
+      ),
+    );
+    expect(ccUsageMock.calls).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+  });
+
+  it("Given 账号登录的会话选了供应商, When 切换完成, Then 配额隐藏", async () => {
+    appMocks.ListLLMProviders.mockResolvedValue({ items: [PROVIDER] });
+    renderExisting({ agentProviderKey: "", providerKey: "" });
+    await waitFor(() => expect(lastQuotaKey()).toBe("local"));
+
+    const pill = await screen.findByTestId("provider-pill");
+    await waitFor(() => expect(pill).not.toBeDisabled());
+    const user = userEvent.setup();
+    await user.click(pill);
+    await user.click(
+      within(screen.getByRole("listbox")).getByRole("option", {
+        name: /Follow this provider's default/,
+      }),
+    );
+    await waitFor(() => expect(lastQuotaKey()).toBe(""));
+    await waitFor(() => expect(pill).not.toBeDisabled());
+  });
+
+  it("Given 会话本来选了供应商, When 改回 CLI 登录, Then 配额立即出现", async () => {
+    appMocks.ListLLMProviders.mockResolvedValue({ items: [PROVIDER] });
+    renderExisting({ agentProviderKey: "", providerKey: "acme-anthropic" });
+    const pill = await screen.findByTestId("provider-pill");
+    await waitFor(() => expect(pill).not.toBeDisabled());
+    expect(ccUsageMock.calls).not.toContain("local");
+    expect(screen.queryByTestId("quota-meter")).not.toBeInTheDocument();
+
+    const user = userEvent.setup();
+    await user.click(pill);
+    await user.click(
+      within(screen.getByRole("listbox")).getByRole("option", {
+        name: /Follow agent binding/i,
+      }),
+    );
+    await waitFor(() => expect(lastQuotaKey()).toBe("local"));
+  });
+
+  it("Given 新会话换了设备、引擎或供应商, When 派发结果变化, Then 配额立即换成新选择且不残留旧设备", async () => {
+    renderNew({
+      kind: "local",
+      deviceId: "",
+      deviceName: "",
+      backendType: "claudecode",
+      llmProviderKey: "",
+      engineProfileId: 1,
+      memberEngineProfileId: 1,
+    });
+    await waitFor(() => expect(lastQuotaKey()).toBe("local"));
+    await waitFor(() =>
+      expect(componentMocks.deviceHostProps.length).toBeGreaterThan(0),
+    );
+    const host = () =>
+      componentMocks.deviceHostProps.at(-1) as {
+        onTarget: (target: unknown) => void;
+        onPending: (pending: boolean) => void;
+      };
+    const target = (overrides: Record<string, unknown>) => ({
+      kind: "local",
+      deviceId: "",
+      deviceName: "",
+      backendType: "claudecode",
+      llmProviderKey: "",
+      engineProfileId: 1,
+      memberEngineProfileId: 1,
+      ...overrides,
+    });
+
+    act(() =>
+      host().onTarget(
+        target({ kind: "daemon", deviceId: "5", deviceName: "box" }),
+      ),
+    );
+    await waitFor(() => expect(lastQuotaKey()).toBe("remote:5"));
+
+    act(() => host().onTarget(target({ backendType: "codex" })));
+    await waitFor(() => expect(lastQuotaKey()).toBe(""));
+
+    act(() => host().onTarget(target({ llmProviderKey: "acme-anthropic" })));
+    await waitFor(() => expect(lastQuotaKey()).toBe(""));
+
+    act(() => host().onTarget(target({})));
+    await waitFor(() => expect(lastQuotaKey()).toBe("local"));
+  });
+
+  it("Given 新会话换了参数而新派发结果还没回来, When 等待中, Then 不显示也不取配额", async () => {
+    renderNew({
+      kind: "local",
+      deviceId: "",
+      deviceName: "",
+      backendType: "claudecode",
+      llmProviderKey: "",
+      engineProfileId: 1,
+      memberEngineProfileId: 1,
+    });
+    await waitFor(() => expect(lastQuotaKey()).toBe("local"));
+    await waitFor(() =>
+      expect(componentMocks.deviceHostProps.length).toBeGreaterThan(0),
+    );
+    const host = componentMocks.deviceHostProps.at(-1) as {
+      onPending: (pending: boolean) => void;
+    };
+    act(() => host.onPending(true));
+    await waitFor(() => expect(lastQuotaKey()).toBe(""));
+    act(() => host.onPending(false));
+    await waitFor(() => expect(lastQuotaKey()).toBe("local"));
   });
 });
 
@@ -3474,7 +3847,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             defaultPermissionMode: "plan",
           } as never
@@ -3524,7 +3897,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             llmProviderKey: "",
           } as never
@@ -3583,7 +3956,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             llmProviderKey: "",
           } as never
@@ -3669,7 +4042,6 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
         name: "Peer Desktop",
         daemonFingerprint: "sha256:peer-desktop",
         online: true,
-        supportsLLMModelTarget: true,
       },
     ]);
     appMocks.ListLLMModels.mockResolvedValue({
@@ -3722,7 +4094,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             llmProviderKey: "",
           } as never
@@ -3795,7 +4167,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             llmProviderKey: "acme-anthropic",
           } as never
@@ -3821,7 +4193,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
           {
             id: 8,
             name: "Claw",
-            agentBackendId: 2,
+            engineProfileId: 2,
             backendType: "openclaw",
             llmProviderKey: "",
           } as never
@@ -3905,7 +4277,7 @@ describe("ChatPanel · 新对话 PermissionModePill", () => {
     expect(pill).toBeDisabled();
     expect(pill).toHaveAttribute(
       "title",
-      "This backend does not use agentre providers",
+      "This runtime does not use agentre providers",
     );
   });
 
@@ -3965,7 +4337,7 @@ describe("ChatPanel · 新对话空白态文案", () => {
   const newSessionAgent = {
     id: 7,
     name: "Eng",
-    agentBackendId: 1,
+    engineProfileId: 1,
     backendType: "claudecode",
   } as never;
 
@@ -4194,7 +4566,7 @@ describe("ChatPanel · Codex collaboration mode", () => {
     expect(appMocks.SendChatMessage).not.toHaveBeenCalled();
     expect(
       await screen.findByText(
-        "The current agent backend does not support image input",
+        "The current engine does not support image input",
       ),
     ).toBeInTheDocument();
   });
@@ -4326,7 +4698,7 @@ describe("ChatPanel · Codex collaboration mode", () => {
           {
             id: 7,
             name: "Codex",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "codex",
             defaultPermissionMode: "default",
           } as never
@@ -4478,7 +4850,7 @@ describe("ChatPanel · Codex collaboration mode", () => {
           {
             id: 7,
             name: "Codex",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "codex",
             defaultPermissionMode: "default",
           } as never
@@ -4553,7 +4925,7 @@ describe("ChatPanel · Codex collaboration mode", () => {
           {
             id: 7,
             name: "Codex",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "codex",
             defaultPermissionMode: "default",
           } as never
@@ -4622,7 +4994,7 @@ describe("ChatPanel · doSend error surfacing", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             defaultPermissionMode: "default",
           } as never
@@ -5735,7 +6107,7 @@ describe("ChatPanel · T33 自主续轮落库失败的会话级错误事件", ()
       "database is locked (5) (SQLITE_BUSY)",
     );
     // 后端只把 error 落了库、没有 emit session_status,前端不补这一刀,tab / sidebar
-    // 会停在上一状态(同 markSessionRunning 的既有理由)。
+    // 会停在上一状态(同 beginTurn 的既有理由)。
     expect(
       useSessionStatusStore.getState().statuses.get(2627)?.agentStatus,
     ).toBe("error");
@@ -5902,95 +6274,41 @@ describe("ChatPanel · notice 错误详情", () => {
   });
 });
 
-// ─── 任务 3：新会话 tab 输入守卫 ─────────────────────────────────────────────
+// ─── 新会话 tab：能不能发只由设备方案决定 ─────────────────────────────────────
 //
-// 不可对话 Agent 的 kind:"new" tab：输入框上方内联引导块 + ChatComposer 禁用 +
-// 占位「请先配置 Agent 后端」；可对话 Agent 的新 tab 现状不变。ChatComposer 在
-// 本文件被 mock 成桩，props 记录在 componentMocks.chatComposerProps，据此断言
-// disabled / placeholder 是否传导。引导块内含 useNavigate，测试用 MemoryRouter 包一层。
-describe("ChatPanel · 新会话 tab 输入守卫（非可对话 Agent）", () => {
-  function newSessionAgentFor(overrides: Record<string, unknown>) {
-    return {
-      id: 7,
-      name: "CEO 助手",
-      backendType: "builtin",
-      chattable: true,
-      chattableHint: "",
-      blockReason: "",
-      ...overrides,
-    } as never;
-  }
-
-  it("Given 非可对话 Agent 的新 tab, When 渲染, Then 显示内联引导块（徽标+标题+原因+主/次按钮）且 ChatComposer 被禁用并提示先配置", () => {
+// 旧的「不可对话 Agent」内联引导块（读 ChatAgentItem.chattable）已被新会话设备芯片与
+// 「无处可跑」空态取代（规格 2026-11-25「会话」）：成员列表上的 chattable 不再在新会话
+// tab 里拦输入框。ChatComposer 在本文件被 mock 成桩，props 记录在
+// componentMocks.chatComposerProps。
+describe("ChatPanel · 新会话 tab 不再读成员的 chattable", () => {
+  it("Given 成员列表把 Agent 标成不可对话, When 它的新 tab 渲染, Then 没有旧引导块，输入框不因 chattable 被禁用或改占位", () => {
     resetStore();
     mockSessionStore.session = null;
     render(
       <MemoryRouter>
         <ChatPanel
           sessionId={0}
-          newSessionAgent={newSessionAgentFor({
-            chattable: false,
-            blockReason: "no-backend",
-          })}
-        />
-      </MemoryRouter>,
-    );
-
-    const guard = screen.getByTestId("new-session-guard");
-    expect(guard).toBeInTheDocument();
-    expect(guard).toHaveAttribute("role", "alert");
-    expect(guard).toHaveAttribute("aria-live", "polite");
-    // 徽标（复用 agent-list 的未配置后端徽标文案）
-    expect(
-      within(guard).getByText(/Backend not configured/i),
-    ).toBeInTheDocument();
-    // 标题：配置完成后即可与 {{name}} 对话
-    expect(
-      within(guard).getByText(/start chatting with CEO 助手 once configured/i),
-    ).toBeInTheDocument();
-    // 原因描述（复用任务 2 的 no-backend 原因）
-    expect(
-      within(guard).getByText(/no Agent backend configured/i),
-    ).toBeInTheDocument();
-    // 主按钮 + 次按钮（复用任务 2 的 CTA 文案）
-    expect(
-      within(guard).getByRole("button", {
-        name: /Configure Agent backend/i,
-      }),
-    ).toBeInTheDocument();
-    expect(
-      within(guard).getByRole("button", {
-        name: /Go to Agent backend settings/i,
-      }),
-    ).toBeInTheDocument();
-
-    const composer = componentMocks.chatComposerProps.at(-1);
-    expect(composer?.disabled).toBe(true);
-    expect(composer?.placeholder).toBe("Configure the Agent backend first");
-  });
-
-  it("Given 可对话 Agent 的新 tab, When 渲染, Then 不显示引导块且 ChatComposer 保持可用", () => {
-    resetStore();
-    mockSessionStore.session = null;
-    render(
-      <MemoryRouter>
-        <ChatPanel
-          sessionId={0}
-          newSessionAgent={newSessionAgentFor({
-            chattable: true,
-            blockReason: "",
-          })}
+          newSessionAgent={
+            {
+              id: 7,
+              name: "CEO 助手",
+              backendType: "builtin",
+              chattable: false,
+              blockReason: "no-backend",
+            } as never
+          }
         />
       </MemoryRouter>,
     );
 
     expect(screen.queryByTestId("new-session-guard")).toBeNull();
     const composer = componentMocks.chatComposerProps.at(-1);
-    expect(composer?.disabled).toBeFalsy();
+    expect(composer?.placeholder).toBeUndefined();
+    expect(composer?.autoFocusOnMount).toBe(true);
   });
 });
 
-describe("ChatPanel · 远端 ModelTarget Picker 门控（gap 1：ProviderPill 接收 daemon 目录/能力）", () => {
+describe("ChatPanel · 远端 ModelTarget Picker（ProviderPill 不按设备目录 / 能力位门控）", () => {
   it("Given the effective new-session backend has a different binding from the Agent primary backend, When the Composer loads, Then follow-binding resolves from the effective backend", async () => {
     resetStore();
     mockSessionStore.session = null;
@@ -6030,7 +6348,7 @@ describe("ChatPanel · 远端 ModelTarget Picker 门控（gap 1：ProviderPill �
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             llmProviderKey: "primary-provider",
           } as never
@@ -6043,7 +6361,7 @@ describe("ChatPanel · 远端 ModelTarget Picker 门控（gap 1：ProviderPill �
     );
   });
 
-  it("Given a new chat overrides the Agent default to another remote target, When the Composer loads, Then model gating uses the effective target", async () => {
+  it("Given a new chat dispatched to another remote target than the Agent's, When the Composer loads, Then the pill does not probe the device capability", async () => {
     resetStore();
     mockSessionStore.session = null;
     componentMocks.effectiveExecTarget = {
@@ -6057,7 +6375,6 @@ describe("ChatPanel · 远端 ModelTarget Picker 门控（gap 1：ProviderPill �
         name: "Target B",
         daemonFingerprint: "sha256:target-b",
         online: true,
-        supportsLLMModelTarget: false,
       },
     ]);
     appMocks.RemoteDeviceListProviders.mockResolvedValue([]);
@@ -6069,7 +6386,7 @@ describe("ChatPanel · 远端 ModelTarget Picker 门控（gap 1：ProviderPill �
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             deviceID: "sha256:target-a",
           } as never
@@ -6077,12 +6394,16 @@ describe("ChatPanel · 远端 ModelTarget Picker 门控（gap 1：ProviderPill �
       />,
     );
 
-    await waitFor(() => {
-      expect(appMocks.RemoteDeviceListProviders).toHaveBeenCalledWith(9);
-    });
+    const pill = await screen.findByTestId("provider-pill");
+    await waitFor(() =>
+      expect(componentMocks.chatComposerProps.at(-1)?.disabled).toBeFalsy(),
+    );
+    expect(pill).toBeInTheDocument();
+    expect(appMocks.RemoteDeviceList).not.toHaveBeenCalled();
+    expect(appMocks.RemoteDeviceListProviders).not.toHaveBeenCalled();
   });
 
-  it("Given 会话绑定了远端设备, When 渲染 composer, Then ProviderPill 按该设备拉取 daemon 目录/能力做远端门控", async () => {
+  it("Given 会话绑定了远端设备, When 渲染 composer, Then ProviderPill 既不探能力位、也不读它的供应商目录", async () => {
     resetStore();
     mockSessionStore.session = makeSession({
       id: 42,
@@ -6090,16 +6411,17 @@ describe("ChatPanel · 远端 ModelTarget Picker 门控（gap 1：ProviderPill �
       backendType: "claudecode",
     });
     appMocks.RemoteDeviceList.mockResolvedValue([
-      { id: 7, name: "Build box", online: true, supportsLLMModelTarget: false },
+      { id: 7, name: "Build box", online: true },
     ]);
     appMocks.RemoteDeviceListProviders.mockResolvedValue([]);
 
     render(<ChatPanel sessionId={42} />);
 
     await waitFor(() => {
-      expect(appMocks.RemoteDeviceList).toHaveBeenCalled();
-      expect(appMocks.RemoteDeviceListProviders).toHaveBeenCalledWith(7);
+      expect(componentMocks.chatComposerProps.length).toBeGreaterThan(0);
     });
+    expect(appMocks.RemoteDeviceList).not.toHaveBeenCalled();
+    expect(appMocks.RemoteDeviceListProviders).not.toHaveBeenCalled();
   });
 
   it("Given 本机会话（无设备）, When 渲染 composer, Then ProviderPill 不拉远端目录（无远端门控）", async () => {
@@ -6392,13 +6714,140 @@ describe("ChatPanel · R15b 会话所在机器离线", () => {
   });
 });
 
+// ─── spec 2026-11-30 · 会话所在设备已移除 ──────────────────────────────────────
+//
+// 设备被移除之后，会话头与提示条要说「已移除」，并显示它最后的名称；没有名称时显示
+// 指纹前 12 位、悬停看全指纹。两处都不许再说「离线」「等它上线」——那是「还在、只是
+// 没上线」那一档的话，对着一条永远等不回来的机器说等于让人干等。
+//
+// 「已移除」是**后端**的结论（`ChatSessionDetail.deviceRemoved`），前端不自己比对设备
+// 清单：未登录、清单还没加载、读失败都不是「已移除」。
+//
+// 那一档的标题/正文文案与禁词归共享包的 `machine-removed-banner.test.tsx` 守；这里只守
+// 宿主的接线：头部 chip 是不是这一档、出口按下去往哪走、两档互斥。
+describe("ChatPanel · 会话所在设备已移除", () => {
+  const GONE = `sha256:${"a".repeat(64)}`;
+
+  function removedSession(overrides: Record<string, unknown> = {}) {
+    return makeSession({
+      id: 42,
+      agentId: 7,
+      projectId: 2,
+      deviceID: GONE,
+      deviceName: "Build box",
+      online: false,
+      deviceRemoved: true,
+      ...overrides,
+    });
+  }
+
+  it("Given 设备已移除且留着名字, When 渲染, Then 头部 chip 标成已移除、写着那个名字", () => {
+    resetStore();
+    mockSessionStore.session = removedSession();
+
+    render(<ChatPanel sessionId={42} />);
+
+    const chip = screen
+      .getByTestId("chat-header-device")
+      .querySelector('[data-removed="true"]');
+    expect(chip).not.toBeNull();
+    expect(chip).toHaveTextContent(/^Build box$/);
+  });
+
+  it("Given 设备已移除, When 渲染, Then 头部不挂离线图标（那是离线那一档的事）", () => {
+    resetStore();
+    mockSessionStore.session = removedSession();
+
+    render(<ChatPanel sessionId={42} />);
+
+    expect(screen.queryByRole("img", { name: "Offline" })).toBeNull();
+  });
+
+  it("Given 设备已移除且没有留下名字, When 渲染, Then 头部显示指纹前 12 位, 悬停看全指纹", () => {
+    resetStore();
+    mockSessionStore.session = removedSession({ deviceName: "" });
+
+    render(<ChatPanel sessionId={42} />);
+
+    const short = `sha256:${"a".repeat(12)}`;
+    const chip = screen
+      .getByTestId("chat-header-device")
+      .querySelector('[data-removed="true"]');
+    expect(chip).toHaveTextContent(new RegExp(`^${short}$`));
+    expect(chip?.getAttribute("title")).toBe(GONE);
+  });
+
+  it("Given 设备已移除, When 按下出口, Then 仍能就地开一条同项目同 Agent 的新会话", async () => {
+    resetStore();
+    mockSessionStore.session = removedSession();
+    const openNewSession = vi.fn();
+    useChatTabsStore.setState({ openNewSession });
+
+    render(<ChatPanel sessionId={42} />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Start a new conversation" }),
+    );
+
+    expect(openNewSession).toHaveBeenCalledWith(2, 7, "");
+  });
+
+  it("Given 设备没有移除、只是离线, When 渲染, Then 头部与提示条与今天完全一致", () => {
+    resetStore();
+    mockSessionStore.session = removedSession({
+      deviceRemoved: false,
+      deviceName: "Build box",
+    });
+
+    render(<ChatPanel sessionId={42} />);
+
+    expect(screen.getByText("Build box is offline")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Offline" })).toBeInTheDocument();
+    const header = screen.getByTestId("chat-header-device");
+    expect(header.querySelector('[data-removed="true"]')).toBeNull();
+    expect(header).toHaveTextContent(/Build box$/);
+  });
+
+  it("Given 界面语言是中文, When 设备已移除, Then 头部 chip 仍是已移除那一档, 不说「离线」", async () => {
+    onTestFinished(async () => {
+      await i18n.changeLanguage("en");
+    });
+    await i18n.changeLanguage("zh-CN");
+    resetStore();
+    mockSessionStore.session = removedSession();
+
+    render(<ChatPanel sessionId={42} />);
+
+    const header = screen.getByTestId("chat-header-device");
+    expect(header.querySelector('[data-removed="true"]')).not.toBeNull();
+    expect(header).not.toHaveTextContent(/离线/);
+  });
+
+  it("Given 界面语言是中文且没有留下名字, When 设备已移除, Then 头部显示指纹前 12 位", async () => {
+    onTestFinished(async () => {
+      await i18n.changeLanguage("en");
+    });
+    await i18n.changeLanguage("zh-CN");
+    resetStore();
+    mockSessionStore.session = removedSession({ deviceName: "" });
+
+    render(<ChatPanel sessionId={42} />);
+
+    const short = `sha256:${"a".repeat(12)}`;
+    expect(
+      screen
+        .getByTestId("chat-header-device")
+        .querySelector('[data-removed="true"]'),
+    ).toHaveTextContent(new RegExp(`^${short}$`));
+  });
+});
+
 // ─── 2026-08-23 对话页外壳收口 · 头部 ─────────────────────────────────────────
 
 describe("ChatPanel · 头部在四态都在位且恒高", () => {
   const newSessionAgent = {
     id: 7,
     name: "Eng",
-    agentBackendId: 1,
+    engineProfileId: 1,
     backendType: "claudecode",
   } as never;
 
@@ -6685,63 +7134,6 @@ describe("ChatPanel · 输入框与对话流同列、输入带边界跟随贴底
       true,
     );
   });
-
-  it("Given 不可对话 Agent 的新 tab, When 渲染, Then 那条引导块也落在输入带的同一条列里", () => {
-    resetStore();
-
-    render(
-      <MemoryRouter>
-        <ChatPanel
-          sessionId={0}
-          newSessionAgent={
-            {
-              id: 7,
-              name: "Eng",
-              agentBackendId: 1,
-              backendType: "claudecode",
-              chattable: false,
-              blockReason: "no-backend",
-            } as never
-          }
-        />
-      </MemoryRouter>,
-    );
-
-    const column = screen.getByTestId("chat-composer-column");
-    expect(column.contains(screen.getByTestId("new-session-guard"))).toBe(true);
-  });
-
-  it("Given 不可对话 Agent 的新 tab, When 渲染, Then 那条引导块与输入框左右对齐 —— 列已经给了内边距,它不再自己缩一圈", () => {
-    resetStore();
-
-    render(
-      <MemoryRouter>
-        <ChatPanel
-          sessionId={0}
-          newSessionAgent={
-            {
-              id: 7,
-              name: "Eng",
-              agentBackendId: 1,
-              backendType: "claudecode",
-              chattable: false,
-              blockReason: "no-backend",
-            } as never
-          }
-        />
-      </MemoryRouter>,
-    );
-
-    // 这一条列的左右内边距由 chat-composer-band / chat-composer-column 一次给全;
-    // 引导块再叠自己的 mx-*,就会比紧挨着它的输入框每边多缩一截(决策 5)。
-    expect(screen.getByTestId("new-session-guard").className).not.toMatch(
-      /(^|\s)mx-\d/,
-    );
-    // 规格「结构线」：提示条去掉外框，只靠状态软底。
-    expect(screen.getByTestId("new-session-guard").className).not.toMatch(
-      /(^|\s)border(\s|$)/,
-    );
-  });
 });
 
 // ─── 2026-08-23 对话页外壳收口 · 加载与失败 ───────────────────────────────────
@@ -6841,7 +7233,7 @@ describe("ChatPanel · 会话级思考力度控件（trailing 侧，决策 6/9�
 
     render(<ChatPanel sessionId={42} />);
 
-    await screen.findByTestId("quota-meter");
+    await screen.findByTestId("provider-pill");
     expect(
       screen.queryByTestId("reasoning-effort-pill"),
     ).not.toBeInTheDocument();
@@ -6924,7 +7316,7 @@ describe("ChatPanel · 会话级思考力度控件（trailing 侧，决策 6/9�
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "codex",
             llmProviderKey: "",
           } as never
@@ -6974,7 +7366,7 @@ describe("ChatPanel · 会话级思考力度控件（trailing 侧，决策 6/9�
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "codex",
             llmProviderKey: "",
           } as never
@@ -7185,7 +7577,7 @@ describe("ChatPanel · 工具窗渲染在聊天内容页之外", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
           } as never
         }
@@ -7428,11 +7820,253 @@ describe("ChatPanel · 会话进程与端口", () => {
   });
 });
 
+// 新会话「将在 [设备] 上运行」与模型胶囊的「引擎配置」一节（规格 2026-11-25「会话」）。
+describe("ChatPanel · 新会话的设备与引擎配置", () => {
+  const AGENT = {
+    id: 7,
+    name: "Eng",
+    engineProfileId: 1,
+    backendType: "claudecode",
+    llmProviderKey: "",
+  };
+  const PROFILES = [
+    {
+      id: 1,
+      syncId: "ep-1",
+      name: "Standard",
+      type: "claudecode",
+      llmProviderKey: "",
+      llmProviderName: "",
+      llmModelKey: "",
+      defaultModel: "",
+      defaultPermissionMode: "",
+      active: true,
+    },
+    {
+      id: 2,
+      syncId: "ep-2",
+      name: "Review",
+      type: "codex",
+      llmProviderKey: "",
+      llmProviderName: "",
+      llmModelKey: "",
+      defaultModel: "",
+      defaultPermissionMode: "",
+      active: true,
+    },
+  ];
+
+  // 夹具在 resetStore() 之后设：resetStore 会把设备芯片的桩与引擎配置清单一起复位。
+  function renderNew() {
+    mockSessionStore.session = null;
+    appMocks.SendChatMessage.mockResolvedValue({
+      assistantMessageId: 1001,
+      sessionId: 42,
+      stream: "chat:event:42:1001",
+      userMessageId: 1000,
+    });
+    return render(<ChatPanel sessionId={0} newSessionAgent={AGENT as never} />);
+  }
+
+  function submit(text = "hello") {
+    const onSubmit = componentMocks.chatComposerProps.at(-1)?.onSubmit as
+      | ((text: string) => void)
+      | undefined;
+    act(() => onSubmit?.(text));
+  }
+
+  it("Given no device can run the member, When the panel renders, Then the composer is disabled", async () => {
+    resetStore();
+    componentMocks.newSessionNoDevice = true;
+    renderNew();
+    await waitFor(() =>
+      expect(componentMocks.chatComposerProps.at(-1)?.disabled).toBe(true),
+    );
+  });
+
+  it("Given the user picks a device and another engine profile for this session, When the first message is sent, Then the send carries both", async () => {
+    resetStore();
+    appMocks.ListEngineProfiles.mockResolvedValue({ items: PROFILES });
+    componentMocks.effectiveExecTarget = {
+      kind: "local",
+      deviceId: "",
+      deviceName: "",
+      backendType: "claudecode",
+      engineProfileId: 1,
+      memberEngineProfileId: 1,
+    };
+    renderNew();
+    await waitFor(() =>
+      expect(componentMocks.deviceHostProps.length).toBeGreaterThan(0),
+    );
+    const host = componentMocks.deviceHostProps.at(-1) as {
+      onManualDevice: (fp: string) => void;
+      onUseEngineProfile: (id: number) => void;
+    };
+    act(() => host.onManualDevice("sha256:box"));
+    act(() => host.onUseEngineProfile(2));
+    await waitFor(() =>
+      expect(componentMocks.deviceHostProps.at(-1)).toEqual(
+        expect.objectContaining({
+          manualDevice: "sha256:box",
+          engineProfileId: 2,
+        }),
+      ),
+    );
+
+    submit();
+
+    await waitFor(() =>
+      expect(appMocks.SendChatMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionId: 0,
+          execDevice: "sha256:box",
+          engineProfileId: 2,
+        }),
+      ),
+    );
+  });
+
+  it("Given the chosen device is another desktop, When the first message is sent, Then PeerRunFresh carries the engine profile's sync id", async () => {
+    resetStore();
+    appMocks.ListEngineProfiles.mockResolvedValue({ items: PROFILES });
+    appMocks.PeerRunFresh.mockResolvedValue({ conversationId: "c-1" });
+    componentMocks.effectiveExecTarget = {
+      kind: "desktop",
+      deviceId: "sha256:peer",
+      deviceName: "Peer",
+      backendType: "claudecode",
+      engineProfileId: 1,
+      memberEngineProfileId: 1,
+    };
+    renderNew();
+    const pill = await screen.findByTestId("provider-pill");
+    await waitFor(() => expect(pill).not.toBeDisabled());
+
+    submit("hello peer");
+
+    await waitFor(() =>
+      expect(appMocks.PeerRunFresh).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fingerprint: "sha256:peer",
+          engineProfileSyncId: "ep-1",
+        }),
+      ),
+    );
+    expect(appMocks.SendChatMessage).not.toHaveBeenCalled();
+  });
+
+  it("Given a session pinned to an engine profile at its first turn, When the model capsule opens, Then the engine section shows that profile read-only", async () => {
+    resetStore();
+    appMocks.ListEngineProfiles.mockResolvedValue({ items: PROFILES });
+    mockSessionStore.session = makeSession({
+      id: 42,
+      backendType: "claudecode",
+      engineProfileId: 2,
+      engineProfileSyncId: "ep-2",
+    });
+    appMocks.ListLLMProviders.mockResolvedValue({
+      items: [
+        {
+          id: 11,
+          providerKey: "acme-anthropic",
+          name: "Acme Claude",
+          type: "anthropic",
+          enabled: true,
+          defaultModelKey: "",
+        },
+      ],
+    });
+    render(<ChatPanel sessionId={42} />);
+
+    const pill = await screen.findByTestId("provider-pill");
+    await waitFor(() => expect(pill).not.toBeDisabled());
+    const user = userEvent.setup();
+    await user.click(pill);
+    const section = await screen.findByTestId("picker-engine-section");
+    expect(section).toHaveTextContent("Review");
+    expect(section).toHaveTextContent("Fixed after the first turn");
+    expect(within(section).queryByRole("radio")).toBeNull();
+  });
+
+  it("Given a session not pinned yet, When the model capsule opens, Then there is no engine section", async () => {
+    resetStore();
+    appMocks.ListEngineProfiles.mockResolvedValue({ items: PROFILES });
+    mockSessionStore.session = makeSession({
+      id: 42,
+      backendType: "claudecode",
+    });
+    appMocks.ListLLMProviders.mockResolvedValue({
+      items: [
+        {
+          id: 11,
+          providerKey: "acme-anthropic",
+          name: "Acme Claude",
+          type: "anthropic",
+          enabled: true,
+          defaultModelKey: "",
+        },
+      ],
+    });
+    render(<ChatPanel sessionId={42} />);
+
+    const pill = await screen.findByTestId("provider-pill");
+    await waitFor(() => expect(pill).not.toBeDisabled());
+    const user = userEvent.setup();
+    await user.click(pill);
+    await screen.findByRole("listbox");
+    expect(screen.queryByTestId("picker-engine-section")).toBeNull();
+  });
+
+  it("Given engine profiles, When the model capsule opens on a new session, Then its engine section marks the member default and picking another hands it to the device chip", async () => {
+    resetStore();
+    appMocks.ListEngineProfiles.mockResolvedValue({ items: PROFILES });
+    componentMocks.effectiveExecTarget = {
+      kind: "local",
+      deviceId: "",
+      deviceName: "",
+      backendType: "claudecode",
+      engineProfileId: 1,
+      memberEngineProfileId: 1,
+    };
+    renderNew();
+
+    const pill = await screen.findByTestId("provider-pill");
+    await waitFor(() => expect(pill).not.toBeDisabled());
+    const user = userEvent.setup();
+    await user.click(pill);
+    const group = await screen.findByRole("radiogroup", {
+      name: "Engine profile",
+    });
+    const radios = within(group).getAllByRole("radio");
+    expect(radios[0]).toHaveAttribute("aria-checked", "true");
+    expect(radios[0]).toHaveTextContent("Member default");
+    await user.click(radios[1]);
+
+    await waitFor(() =>
+      expect(componentMocks.deviceHostProps.at(-1)).toEqual(
+        expect.objectContaining({ engineProfileId: 2 }),
+      ),
+    );
+  });
+});
+
 // 看板「开始会话」：新建会话标签带一份「种子」——输入框预填、执行后端 / 模型预选。
 // 预填不自动发送；预选只在种子点名了才覆盖，没点名的维持新建会话的默认。
 describe("新建会话种子（看板「开始会话」）", () => {
-  function renderSeeded(seed?: Record<string, unknown>) {
+  const SEED_PROFILE = {
+    id: 9,
+    syncId: "ep-9",
+    name: "Task engine",
+    type: "claudecode",
+  };
+
+  function renderSeeded(
+    seed?: Record<string, unknown>,
+    profiles: unknown[] = [],
+  ) {
     resetStore();
+    appMocks.ListEngineProfiles.mockResolvedValue({ items: profiles });
     mockSessionStore.session = null;
     componentMocks.effectiveExecTarget = {
       kind: "local",
@@ -7466,7 +8100,7 @@ describe("新建会话种子（看板「开始会话」）", () => {
           {
             id: 7,
             name: "Eng",
-            agentBackendId: 1,
+            engineProfileId: 1,
             backendType: "claudecode",
             llmProviderKey: "",
           } as never
@@ -7495,14 +8129,18 @@ describe("新建会话种子（看板「开始会话」）", () => {
     expect(appMocks.SendChatMessage).not.toHaveBeenCalled();
   });
 
-  it("Given a seed naming backend and model, When the first message is sent, Then the send carries them", async () => {
-    renderSeeded({
-      text: "t",
-      issueId: 5,
-      backendId: 9,
-      providerKey: "acme-anthropic",
-      modelKey: "claude-sonnet-4-5",
-    });
+  it("Given a seed naming engine profile, device and model, When the first message is sent, Then the send carries them", async () => {
+    renderSeeded(
+      {
+        text: "t",
+        issueId: 5,
+        engineProfileId: 9,
+        execDevice: "sha256:box",
+        providerKey: "acme-anthropic",
+        modelKey: "claude-sonnet-4-5",
+      },
+      [SEED_PROFILE],
+    );
     await waitFor(() =>
       expect(componentMocks.composerHandle.appendDraft).toHaveBeenCalled(),
     );
@@ -7514,7 +8152,8 @@ describe("新建会话种子（看板「开始会话」）", () => {
         expect.objectContaining({
           sessionId: 0,
           agentId: 7,
-          execTargetOverride: 9,
+          engineProfileId: 9,
+          execDevice: "sha256:box",
           providerKey: "acme-anthropic",
           modelKey: "claude-sonnet-4-5",
         }),
@@ -7535,22 +8174,40 @@ describe("新建会话种子（看板「开始会话」）", () => {
       string,
       unknown
     >;
-    expect(payload.execTargetOverride).toBeUndefined();
+    expect(payload.engineProfileId).toBeUndefined();
+    expect(payload.execDevice).toBeUndefined();
     expect(payload.providerKey ?? "").toBe("");
   });
 
-  it("Given a seed naming the agent's own backend, When sent, Then no override is carried", async () => {
-    renderSeeded({ text: "t", issueId: 5, backendId: 1 });
-    await waitFor(() =>
-      expect(componentMocks.composerHandle.appendDraft).toHaveBeenCalled(),
+  it("Given a seed naming engine profile and device, When the panel opens, Then the device chip is asked with them", async () => {
+    renderSeeded(
+      { text: "t", issueId: 5, engineProfileId: 9, execDevice: "sha256:box" },
+      [SEED_PROFILE],
     );
+    await waitFor(() =>
+      expect(componentMocks.deviceHostProps.at(-1)).toEqual(
+        expect.objectContaining({
+          engineProfileId: 9,
+          manualDevice: "sha256:box",
+        }),
+      ),
+    );
+  });
 
+  it("Given a seed naming an engine profile that no longer exists, When profiles load, Then it is dropped and the first send does not carry it", async () => {
+    renderSeeded({ text: "t", issueId: 5, engineProfileId: 99 }, [
+      { id: 1, syncId: "ep-1", name: "Standard", type: "claudecode" },
+    ]);
+    await waitFor(() =>
+      expect(componentMocks.deviceHostProps.at(-1)).toEqual(
+        expect.objectContaining({ engineProfileId: 0 }),
+      ),
+    );
     submitHello();
-
     await waitFor(() => expect(appMocks.SendChatMessage).toHaveBeenCalled());
     expect(
       (appMocks.SendChatMessage.mock.calls[0][0] as Record<string, unknown>)
-        .execTargetOverride,
+        .engineProfileId,
     ).toBeUndefined();
   });
 

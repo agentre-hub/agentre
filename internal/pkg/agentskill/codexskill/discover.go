@@ -7,13 +7,13 @@ import (
 	"os"
 	"strings"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentskill"
 	"github.com/agentre-hub/agentre/pkg/codex"
 )
 
 func init() {
-	agentskill.RegisterDiscoverer(agent_backend_entity.TypeCodex, Discoverer{})
+	agentskill.RegisterDiscoverer(engine_profile_entity.TypeCodex, Discoverer{})
 }
 
 type commandRunner = agentskill.CommandRunner

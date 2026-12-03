@@ -1,3 +1,7 @@
-export { AgentBackendsPanel } from "./agent-backends";
+export { EngineProfilesPanel } from "./engine-profiles";
 export { LlmProvidersPanel } from "./llm-providers";
-export type { BackendView, EngineSettingsPorts, ProviderView } from "./ports";
+export type {
+  EngineProfileView,
+  EngineSettingsPorts,
+  ProviderView,
+} from "./ports";

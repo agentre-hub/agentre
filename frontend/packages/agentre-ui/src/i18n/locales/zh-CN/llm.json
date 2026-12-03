@@ -7,7 +7,7 @@
       "confirmHint": "确定将「{{model}}」设为「{{provider}}」的默认模型吗？",
       "impactTitle": "动态影响",
       "impactDetail": "此改动会动态影响 {{refs}}，它们将在下一轮解析新的默认模型。",
-      "refBackends": "个 Backend",
+      "refEngineProfiles": "份引擎配置",
       "refSessions": "个会话",
       "refRoutes": "个路由",
       "noRefs": "没有已保存的引用",
@@ -16,9 +16,9 @@
     },
     "empty": {
       "addFirst": "新增第一个供应商",
-      "chain": "LLM 供应商 → Agent 后端 → Agent 对话",
+      "chain": "LLM 供应商 → 引擎配置 → Agent 对话",
       "description": "先添加一个供应商（Anthropic、OpenAI 或兼容端点），并选择默认模型即可使用。",
-      "goToBackend": "去 Agent 后端",
+      "goToEngineProfiles": "去引擎配置",
       "title": "还没有配置任何 LLM 供应商"
     },
     "fields": {
@@ -35,7 +35,7 @@
       "name": "名称",
       "namePlaceholder": "例如：production / 本地 Ollama",
       "providerKey": "Provider Key",
-      "providerKeyHint": "稳定标识符，供 Agent 后端、远端设备引用此供应商使用",
+      "providerKeyHint": "稳定标识符，供引擎配置、远端设备引用此供应商使用",
       "showApiKey": "显示 API Key",
       "type": "类型",
       "models": "模型",
@@ -163,9 +163,9 @@
       "more": "更多",
       "metaDefaultModel": "默认模型",
       "metaReferenced": "被引用",
-      "refBackends": "{{count}} 个后端",
-      "refBackends_one": "{{count}} 个后端",
-      "refBackends_other": "{{count}} 个后端",
+      "refEngineProfiles": "{{count}} 份引擎配置",
+      "refEngineProfiles_one": "{{count}} 份引擎配置",
+      "refEngineProfiles_other": "{{count}} 份引擎配置",
       "refSessions": "{{count}} 个会话",
       "refSessions_one": "{{count}} 个会话",
       "refSessions_other": "{{count}} 个会话",
@@ -238,7 +238,7 @@
       "modelConfirmButton": "删除模型",
       "disableInstead": "改为停用",
       "disableInsteadHint": "停用会保留全部引用，之后随时可以恢复。",
-      "refBackends": "个后端",
+      "refEngineProfiles": "份引擎配置",
       "refSessions": "个会话",
       "refRoutes": "条路由",
       "noRefs": "无引用"
@@ -264,14 +264,14 @@
       "title": "编辑模型 · {{model}}",
       "description": "Model ID 是发送给上游的字符串；Model Key 是稳定标识符，创建后不可修改。",
       "modelKey": "Model Key",
-      "modelKeyHint": "稳定标识符，供 Agent 后端、会话与路由引用；创建后不可修改。",
+      "modelKeyHint": "稳定标识符，供引擎配置、会话与路由引用；创建后不可修改。",
       "modelId": "Model ID",
       "name": "显示名称",
       "namePlaceholder": "可选",
       "contextWindow": "上下文窗口",
       "maxOutput": "最大输出 Token",
       "referenceImpactTitle": "该模型正被引用",
-      "referenceImpactDescription": "修改 Model ID 会影响 {{backends}} 个后端、{{sessions}} 个会话和 {{routes}} 条路由；从下一轮生效。",
+      "referenceImpactDescription": "修改 Model ID 会影响 {{engineProfiles}} 份引擎配置、{{sessions}} 个会话和 {{routes}} 条路由；从下一轮生效。",
       "confirmLabel": "我了解影响，确认修改"
     },
     "discover": {
@@ -320,6 +320,18 @@
       "description": "手动添加一个上游未列出的私有、preview 或代理别名模型。",
       "catalogMatched": "内置目录命中了这个 ID，已自动填好上下文窗口与最大输出，可以改。",
       "submit": "添加"
+    },
+    "reach": {
+      "label": "谁能连到",
+      "any": "任何设备",
+      "devices": "只有这些设备",
+      "add": "添加设备",
+      "addShort": "设备",
+      "remove": "移除 {{name}}",
+      "unknownDevice": "已移除的设备",
+      "noDevice": "没有设备能连到这家供应商：请添加设备，或改为任何设备",
+      "saveFailed": "保存「谁能连到」失败",
+      "loadFailed": "读取「谁能连到」失败"
     }
   },
   "modelTargetPicker": {
@@ -349,7 +361,7 @@
       "useManual": "使用",
       "effective": "生效模型：{{model}}",
       "follows": "CLI 默认变化会跟着变",
-      "saveFirst": "保存后可读取此后端的 CLI 模型列表",
+      "saveFirst": "保存后可读取这份引擎配置的 CLI 模型列表",
       "saveChanges": "保存配置更改后可重新读取 CLI 模型列表",
       "unavailable": "此宿主暂不支持查询 CLI 模型"
     },
@@ -364,7 +376,7 @@
     "loading": "正在加载模型目录…",
     "error": "模型目录加载失败",
     "empty": "暂无可用供应商，请先到 LLM 供应商管理页创建。",
-    "noCompatibleProviders": "没有与当前后端类型兼容的供应商。",
+    "noCompatibleProviders": "没有与当前运行时类型兼容的供应商。",
     "defaultLabel": "跟随默认模型",
     "followDefault": "跟随该供应商默认",
     "defaultCurrentPrefix": "当前",
@@ -379,17 +391,15 @@
     "invalidHint": "该目标已失效（供应商或模型缺失/停用），请重新选择。",
     "invalidCurrent": "当前选择 · 已失效",
     "invalidChip": "失效",
-    "remoteMissing": "目标设备缺少该供应商，请在远端同步后再选择。",
     "noDefaultModel": "未设置默认模型",
-    "remoteSyncNeeded": "本机独有，同步到该设备后可用",
-    "fixedModelUnsupported": "该设备不支持固定模型，请升级 agentred",
     "remoteDeviceHeader": "在 {{device}} 上执行 —— 以该设备的配置为准",
-    "providerOnDevice": "设备上已有",
-    "syncInline": "同步过去",
-    "syncFootnote": "同步会把 API Key 复制到该设备，需要你明确确认",
-    "syncProviderNamed": "同步 {{provider}} 到该设备"
+    "engine": {
+      "title": "引擎配置",
+      "memberDefault": "成员默认",
+      "locked": "第一轮发出后不能再换"
+    }
   },
-  "agentBackends": {
+  "engineProfiles": {
     "actions": {
       "cancelTest": "取消测试",
       "cancelTestNamed": "取消测试 {{name}}",
@@ -424,17 +434,6 @@
         "on-request": "模型请求时人工确认",
         "untrusted": "仅信任的工具自动执行"
       }
-    },
-    "autoScan": {
-      "button": "自动扫描",
-      "buttonTitle": "扫描系统 PATH 中的 Claude Code / Codex / Pi Agent CLI 并自动创建后端",
-      "created": "已创建 {{count}} 个后端: {{names}}",
-      "nothingFound": "未在系统 PATH 中找到 claude / codex / pi 可执行文件",
-      "onDevice": "{{device}}：{{message}}",
-      "partialFound": "已创建 {{createdCount}} 个后端: {{createdNames}}。{{skippedCount}} 个已存在: {{skippedNames}}",
-      "pickDevice": "扫描哪台设备？",
-      "scanning": "扫描中...",
-      "skipped": "{{count}} 个后端已存在: {{names}}"
     },
     "backendType": {
       "antigravity": {
@@ -471,36 +470,11 @@
         "probing": "探测中"
       }
     },
-    "cli": {
-      "detect": "自动识别",
-      "detectTitle": "在 $PATH 中查找 {{bin}} 并覆盖填入",
-      "emptyHint": "空 = $PATH 中的 {{bin}}",
-      "explicitHint": "显式 binary 路径",
-      "label": "CLI 路径",
-      "notFound": "$PATH 中未找到 {{bin}}，请手动填写"
-    },
     "credential": {
-      "deviceRequired": "先选定这个后端运行在哪台设备上。",
-      "deviceOffline": "那台设备当前离线，登录状态未知。",
-      "deviceUnknown": "那台设备已不在账号内，请改选一台。"
-    },
-    "deleteDialog": {
-      "description": "确认删除「{{name}}」？引用它的执行目标会一并删除，Agent 本身保留。",
-      "title": "删除 Agent 后端"
-    },
-    "device": {
-      "builtinLocalOnly": "builtin 后端只能在本地运行",
-      "local": "📍 本地（当前机器）",
-      "localShort": "本机",
-      "noneAvailable": "账号下还没有可用的运行设备",
-      "placeholder": "选择运行设备",
-      "revoked": "设备已撤销",
-      "unspecified": "未指定设备"
+      "localOnly": "凭据只保存在各台设备本机上，不在账号里。请到那台设备的 Agentre 桌面端设置。"
     },
     "editor": {
-      "createTitle": "新增 Agent 后端",
-      "description": "选择执行引擎并关联 LLM 供应商；CLI 后端通过本地 HTTP 代理转发请求，无需 claude/codex login。",
-      "editTitle": "编辑 Agent 后端",
+      "description": "选择执行引擎并关联 LLM 供应商；CLI 引擎通过本地 HTTP 代理转发请求，无需 claude/codex login。",
       "groups": {
         "advanced": "高级",
         "basics": "基本",
@@ -508,10 +482,7 @@
       }
     },
     "empty": {
-      "addFirst": "新增第一个后端",
-      "addProvider": "先配置 LLM 供应商",
-      "description": "每个 Agent 都要绑定一个后端才能执行任务；内置 SDK 还需要一个已激活的 LLM 供应商；Claude Code / Codex 也可直接用 CLI 登录态。",
-      "title": "还没有 Agent 后端"
+      "addProvider": "先配置 LLM 供应商"
     },
     "env": {
       "count": "{{count}} 项",
@@ -548,31 +519,24 @@
       }
     },
     "fields": {
-      "device": "运行设备",
       "name": "名称",
       "namePlaceholder": "例如：本机 · Claude Code",
       "type": "类型",
       "typeLocked": "创建后不可更改"
     },
     "flash": {
-      "cliPathReadFailed": "没读到这台设备上的 CLI 路径",
       "close": "关闭提示",
-      "created": "已新增 Agent 后端",
+      "created": "已新建引擎配置",
       "deleteFailed": "没有删除成功",
       "deleted": "已删除",
-      "loadFailed": "Agent 后端没有加载出来",
-      "providerSynced": "已同步远端 Provider",
+      "loadFailed": "引擎配置没有加载出来",
       "saveFailed": "没有保存成功",
       "saved": "已保存",
-      "scanFailed": "扫描没有完成",
       "testFailed": "没连上"
     },
-    "list": {
-      "ariaLabel": "Agent 后端列表"
-    },
     "loadFailed": {
-      "description": "没有读到后端清单，不代表还没添加；请先重试，避免重复新建。",
-      "title": "Agent 后端没有加载出来"
+      "description": "没有读到引擎配置清单，不代表还没添加；请先重试，避免重复新建。",
+      "title": "引擎配置没有加载出来"
     },
     "modelRoutes": {
       "hint": "Claude Code 会把请求按 OPUS / SONNET / HAIKU 三档发出；没有单独设置的档位全部走上面的主绑定（对应 CLI 的 ANTHROPIC_DEFAULT_*_MODEL）。",
@@ -582,9 +546,6 @@
       "inheritsSummary": "继承主绑定 → {{target}}",
       "fixedSummary": "固定 → {{target}}",
       "invalid": "目标失效"
-    },
-    "name": {
-      "deviceDefault": "{{device}} · {{name}}"
     },
     "openclaw": {
       "agent": "Agent",
@@ -604,7 +565,7 @@
         "secretUnavailable": "本机安全密钥存储不可用。",
         "timeout": "Gateway 连接测试超时。",
         "notPaired": "该 Gateway 需要先完成设备配对才会授予所申请的权限范围。请在 Gateway 上批准此设备后重试。",
-        "nameRequired": "请先填写后端名称再测试连接。",
+        "nameRequired": "请先填写引擎配置名称再测试连接。",
         "urlRequired": "请填写 Gateway WebSocket 地址。",
         "urlInvalid": "不是合法的 Gateway WebSocket 地址。",
         "urlScheme": "Gateway 地址必须以 ws:// 或 wss:// 开头。",
@@ -622,7 +583,7 @@
       "probePassed": "Gateway 验证通过 · {{latency}}ms",
       "probeVerified": "Gateway 连接已验证",
       "protocol": "Protocol {{protocol}}",
-      "remoteUnavailable": "Token 只保存在该后端绑定的那台设备上，不经过账号服务器。远端 agentred 上跑对话尚未支持。",
+      "remoteUnavailable": "Token 只保存在录入它的这台桌面端上，不经过账号服务器。OpenClaw 只在桌面端运行，不会派发到远端 agentred。",
       "sessionMode": "Session 映射",
       "sessionModeHint": "每条 AgentRE 聊天会话稳定映射一条 OpenClaw session key。",
       "sessionPerAgentRE": "每条 AgentRE 聊天对应一条 OpenClaw session",
@@ -632,9 +593,6 @@
       "tokenSavedHint": "除非输入新值替换或明确清除，否则保留已保存 Token。",
       "tokenSavedPlaceholder": "Token 已安全保存；输入新值可替换。",
       "modelOverrideUnauthorized": "该 Gateway 不允许当前 operator 连接覆盖模型,实际会使用 agent 自身的模型。"
-    },
-    "page": {
-      "add": "新增后端"
     },
     "permission": {
       "addIsSandbox": "添加 IS_SANDBOX=1",
@@ -660,31 +618,18 @@
       "modelRequiredTitle": "该供应商未配置默认模型",
       "noMatchTitle": "没有匹配类型的 LLM 供应商",
       "noModel": "（未选模型）",
-      "noneDescription": "请先到「LLM 供应商」页面新增一个，再回来配置后端。",
+      "noneDescription": "请先到「LLM 供应商」页面新增一个，再回来配置引擎。",
       "optionalSuffix": "· 可选",
       "staleDescription": "请从下方重新挑选一个启用中的供应商{{optionalClause}}。",
       "staleOptionalClause": "，或清除关联走 CLI 自身登录",
       "staleTitle": "原 LLM 供应商已停用或与当前类型不匹配"
     },
-    "providerSync": {
-      "descriptionOnly": "同步会把该 Provider 的 BaseURL、协议、API Key、默认模型与模型目录复制到远端 agentred 状态文件；不会保存表单其它改动。",
-      "descriptionSave": "所选远端 agentred 尚未配置这些 Provider。同步会把 BaseURL、协议、API Key、默认模型与模型目录复制到远端 agentred 状态文件，然后继续保存 Agent 后端。",
-      "failedTitle": "同步失败",
-      "inlineDescription": "当前后端会在远端 agentred 运行；可先把所选 LLM Provider 同步到远端状态文件。",
-      "inlineTitle": "远端 Provider 同步",
-      "requiredDescription": "远端运行时只能读取它自己状态文件中的 Provider；未同步时会触发 provider not configured。",
-      "requiredTitle": "需要先同步 Provider",
-      "syncAndSave": "同步并保存",
-      "syncRemote": "同步到远端",
-      "syncing": "同步中...",
-      "title": "同步远端 LLM Provider"
-    },
     "proxy": {
       "notRunning": "本地 HTTP 代理未启动",
       "openSettings": "前往设置",
-      "running": "通过本地 HTTP 代理 ({{url}}) 转发请求，密钥不出 App",
+      "running": "通过本地 HTTP 代理 ({{url}}) 转发请求；CLI 进程只拿到 App 颁发的 token，拿不到供应商密钥",
       "stopped": "{{label}}{{reasonSuffix}}",
-      "unlinked": "未关联供应商，将直接使用 CLI 自身的 login 状态，密钥不经 App。"
+      "unlinked": "未关联供应商，将直接使用 CLI 自身的 login 状态，此时没有供应商密钥。"
     },
     "reasoning": {
       "label": "思考力度",
@@ -702,7 +647,7 @@
       "agentCount_one": "{{count}} 个 Agent 使用中",
       "agentCount_other": "{{count}} 个 Agent 使用中",
       "needsAction": "需处理",
-      "unused": "暂未被 Agent 使用",
+      "noDirectReferences": "没有成员直接引用",
       "bindingCliLogin": "走 CLI 自身登录态",
       "bindingHermes": "Hermes 自带模型配置",
       "bindingInvalid": "模型绑定已失效",
@@ -732,7 +677,7 @@
         "hermes": "Hermes 自带配置"
       },
       "reasons": {
-        "nameRequired": "请填写后端名称",
+        "nameRequired": "请填写引擎配置名称",
         "invalidTarget": "请选择有效的模型绑定",
         "bindingRequired": "当前没有兼容供应商，请先配置并选择模型绑定",
         "hermesUrlRequired": "请填写 Hermes Server URL"
@@ -745,6 +690,54 @@
     },
     "test": {
       "passed": "测试通过 · {{latency}}ms · {{message}}"
+    },
+    "profile": {
+      "add": "新建引擎配置",
+      "listAriaLabel": "引擎配置列表",
+      "createTitle": "新建引擎配置",
+      "editTitle": "编辑引擎配置",
+      "accountDefault": "账号默认",
+      "setAccountDefault": "设为账号默认",
+      "setAccountDefaultFailed": "设为账号默认失败",
+      "defaultUndeletable": "账号默认的引擎配置不能删除，请先把别的设为账号默认。",
+      "empty": {
+        "title": "还没有引擎配置",
+        "description": "成员与部门引用一份引擎配置，决定会话用哪个引擎、哪个模型。",
+        "addFirst": "添加第一份引擎配置"
+      },
+      "deleteDialog": {
+        "title": "删除引擎配置",
+        "description": "删除「{{name}}」？已钉在它上面的会话按它最后的设置继续对话；新会话不能再选它。",
+        "referencesIntro": "下列对象改为跟随上一级的引擎配置：",
+        "agents": "成员",
+        "departments": "部门",
+        "referencesFailed": "无法确认哪些成员与部门在使用这份配置。"
+      },
+      "devices": {
+        "title": "各设备上",
+        "empty": "还没有设备上报",
+        "loadFailed": "读取设备情况失败",
+        "runnableNative": "可运行 · 原生登录",
+        "runnableProvider": "可运行 · 经 {{provider}}"
+      },
+      "reason": {
+        "offline": "离线 · 上次在线 {{time}}",
+        "offlineNever": "离线",
+        "app_not_running": "那台电脑上的 Agentre 没开",
+        "not_paired": "这台电脑未配对它",
+        "label_missing": "不带标签 {{labels}}",
+        "not_in_devices": "不在限定的设备里",
+        "runtime_desktop_only": "{{runtime}} 只能在桌面端运行",
+        "runtime_missing": "没装 {{runtime}}",
+        "runtime_too_old": "{{runtime}} 版本过低",
+        "not_logged_in": "{{runtime}} 未登录",
+        "provider_not_found": "找不到供应商 {{provider}}",
+        "provider_disabled": "{{provider}} 已停用",
+        "provider_unreachable": "{{provider}} 连不到这台设备",
+        "no_credential": "这台设备没有 {{engine}} 的凭据",
+        "no_project_path": "没有 {{project}} 的路径",
+        "unknown": "这里跑不了"
+      }
     }
   },
   "providerPill": {

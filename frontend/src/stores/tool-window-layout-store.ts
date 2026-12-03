@@ -1,9 +1,5 @@
 import { create } from "zustand";
-import {
-  createJSONStorage,
-  persist,
-  type StateStorage,
-} from "zustand/middleware";
+import { persist } from "zustand/middleware";
 
 /**
  * 对话页的七个工具窗（spec 决策 2）。顺序就是图标条同一组里的排列顺序。
@@ -159,9 +155,6 @@ export function resolvePresentation(mode: ToolWindowMode): {
 }
 
 export const TOOL_WINDOW_LAYOUT_KEY = "tool-window-layout";
-
-/** 旧侧栏（chat-sidebar-store）的持久化键：升级时从它读「开没开、停在哪个 tab」。 */
-const LEGACY_SIDEBAR_KEY = "chat-sidebar-state";
 
 type PersistedLayout = {
   /** 每个工具窗住在哪个槽位。 */
@@ -390,65 +383,6 @@ function defaultLayoutParts(): Omit<
   };
 }
 
-const LEGACY_TABS: ReadonlySet<string> = new Set([
-  "outline",
-  "changes",
-  "directory",
-]);
-
-/**
- * 从旧侧栏状态推出第一份布局：旧侧栏开着 → 显示旧一级 tab 对应的工具窗；关着 →
- * 什么都不显示。开关与 tab 的取值按旧 store 自己的回落规则解读（开关缺省为开、
- * 非法 tab 回落到「大纲」），用户升级前看到的是什么，升级后就还是什么。
- * 没有旧状态（全新安装）或读不懂时返回 null，交给默认值。
- */
-function layoutFromLegacySidebar(
-  raw: string | null,
-): Pick<PersistedLayout, "slotOf" | "shown"> | null {
-  if (raw === null) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return null;
-  }
-  const state = asRecord(asRecord(parsed).state);
-  // 同一个键现在还存着侧栏 store 的偏好（显示忽略项、「变更」的显示方式）：没动过
-  // 布局的新用户也会有它，只有带旧侧栏自己字段的才是升级。
-  if (!("open" in state) && !("activeTab" in state)) return null;
-  const open = typeof state.open === "boolean" ? state.open : true;
-  const shown: Record<SlotId, ToolWindowId | null> = { ...EMPTY_SHOWN };
-  if (open) {
-    const tab =
-      typeof state.activeTab === "string" && LEGACY_TABS.has(state.activeTab)
-        ? (state.activeTab as ToolWindowId)
-        : "outline";
-    shown[DEFAULT_TOOL_WINDOW_SLOTS[tab]] = tab;
-  }
-  return { slotOf: { ...DEFAULT_TOOL_WINDOW_SLOTS }, shown };
-}
-
-/**
- * 布局键还不存在时从旧侧栏迁移一次，并**立刻**把结果写成新键：旧键之后会被侧栏
- * store 改写成只剩它自己的偏好，迁移只能发生在那之前，
- * 且只发生一次。迁移放在存储层而不是 merge 里，是因为 merge 不会触发落盘。
- */
-const layoutStorage: StateStorage = {
-  getItem: (name) => {
-    const own = localStorage.getItem(name);
-    if (own !== null) return own;
-    const migrated = layoutFromLegacySidebar(
-      localStorage.getItem(LEGACY_SIDEBAR_KEY),
-    );
-    if (migrated === null) return null;
-    const value = JSON.stringify({ state: migrated, version: 0 });
-    localStorage.setItem(name, value);
-    return value;
-  },
-  setItem: (name, value) => localStorage.setItem(name, value),
-  removeItem: (name) => localStorage.removeItem(name),
-};
-
 /**
  * 对话页工具窗的布局，全局一份（spec 决策 7）：换会话、换标签页、重启都保持。
  */
@@ -593,7 +527,6 @@ export const useToolWindowLayout = create<ToolWindowLayoutState>()(
     }),
     {
       name: TOOL_WINDOW_LAYOUT_KEY,
-      storage: createJSONStorage(() => layoutStorage),
       partialize: (s): PersistedLayout => ({
         slotOf: s.slotOf,
         shown: s.shown,

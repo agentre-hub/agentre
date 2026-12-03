@@ -6,11 +6,11 @@ import (
 	"strings"
 
 	"github.com/cago-frame/cago/pkg/i18n"
+	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 )
@@ -31,24 +31,31 @@ func (s *chatSvc) ResolveExecApproval(ctx context.Context, req *ResolveExecAppro
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
 	session, err := chat_repo.Session().Find(ctx, req.SessionID)
-	if err != nil || session == nil {
+	if err != nil {
+		return nil, operationFailedWithCause(ctx, err, zap.Int64("sessionId", req.SessionID))
+	}
+	if session == nil {
 		return nil, i18n.NewError(ctx, code.ChatSessionNotFound)
 	}
 	agent, err := agent_repo.Agent().Find(ctx, session.AgentID)
 	if err != nil || agent == nil {
 		return nil, i18n.NewError(ctx, code.AgentNotFound)
 	}
-	backend, err := agent_backend_repo.AgentBackend().Find(ctx, agent.AgentBackendID)
-	if err != nil || backend == nil {
-		return nil, i18n.NewError(ctx, code.AgentBackendNotFound)
+	// 审批投递给这条会话实际跑在的那个运行时：钉住的引擎配置与设备。
+	backend, err := sessionExecBackend(ctx, session, agent)
+	if err != nil {
+		return nil, err
+	}
+	if backend == nil {
+		return nil, i18n.NewError(ctx, code.EngineProfileNotFound)
 	}
 	runner, err := s.selectRunner(ctx, backend, session.ID)
 	if err != nil {
-		return nil, i18n.NewError(ctx, code.AgentBackendTypeUnsupported)
+		return nil, runnerUnavailable(ctx, err)
 	}
 	sink, ok := runner.(agentruntime.ExecApprovalSink)
 	if !ok {
-		return nil, i18n.NewError(ctx, code.AgentBackendTypeUnsupported)
+		return nil, i18n.NewError(ctx, code.EngineProfileTypeUnsupported)
 	}
 	resolution, err := sink.ResolveExecApproval(ctx, session.ID, strings.TrimSpace(req.ApprovalID), req.Decision)
 	if err != nil {

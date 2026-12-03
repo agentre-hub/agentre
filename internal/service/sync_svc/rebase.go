@@ -2,12 +2,18 @@ package sync_svc
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/app_setting_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
+	localsync "github.com/agentre-hub/agentre/internal/pkg/syncwire"
+	"github.com/agentre-hub/agentre/internal/repository/app_setting_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // 本文件只处置一种失效：**server 不认识本端的下行游标**（internal/pkg/syncwire.ErrCursorUnknown）。
@@ -32,19 +38,113 @@ import (
 // 三步的次序不能改。先忘版本号，快照才落得下去（applyInbound 的版本守卫是「本机
 // 版本 >= 来的版本就不落」，而新序列的版本号普遍比旧序列小）；快照先落地，重推才
 // 挑得对（server 认识的行已经拿到新版本号，被删的行已经不在了）。
+//
+// 分成两步：beginRebase 只动本机、不联网；finishRebase 从已保存的游标接着拉。第二步可能
+// 被版本不一致或网络打断，之后的任何一轮都只接着做第二步（见 resumeRebase）。
 func (s *service) rebase(ctx context.Context, accountID int64) error {
-	logger.Ctx(ctx).Warn("sync_svc.rebase: server does not recognize our cursor, rebuilding from a full snapshot",
+	if err := s.beginRebase(ctx, accountID); err != nil {
+		return err
+	}
+	return s.finishRebase(ctx, accountID)
+}
+
+// beginRebase 摘掉本机的旧坐标，并记下「重建还没做完」。
+//
+// 待续标记写在忘掉版本号之后、清游标之前：只要标记在，版本号就一定已经清过，接着拉才
+// 落得下去；而游标还没清时，接着拉会再次得到「不认识游标」，从头再来。
+func (s *service) beginRebase(ctx context.Context, accountID int64) error {
+	logger.Ctx(ctx).Warn("sync_svc.beginRebase: server does not recognize our cursor, rebuilding from a full snapshot",
 		zap.Int64("accountId", accountID))
 	if err := s.forgetServerVersions(ctx); err != nil {
+		return err
+	}
+	if err := s.forgetHeldVersions(ctx, accountID); err != nil {
 		return err
 	}
 	if err := s.forgetLocalPathReport(ctx, accountID); err != nil {
 		return err
 	}
-	if err := s.pullFrom(ctx, accountID, 0); err != nil {
+	if err := s.saveRebasePending(ctx, accountID); err != nil {
 		return err
 	}
-	return s.requeueUnknownRows(ctx, accountID)
+	return s.saveCursor(ctx, cursorState{AccountID: accountID})
+}
+
+// finishRebase 把快照拉完，再重推 server 不认识的本地行。标记最后才清：清了它就等于说
+// 这次重建已经做完，没推出去的本地行不会再有人补。
+func (s *service) finishRebase(ctx context.Context, accountID int64) error {
+	_, err := s.pull(ctx, accountID)
+	if errors.Is(err, localsync.ErrCursorUnknown) {
+		// 打断期间 server 的历史又换了一次。
+		if err = s.beginRebase(ctx, accountID); err == nil {
+			_, err = s.pull(ctx, accountID)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.requeueUnknownRows(ctx, accountID); err != nil {
+		return err
+	}
+	return s.clearRebasePending(ctx)
+}
+
+// resumeRebase 接上被打断的重建；没有待续的就什么都不做，返回 false。返回 true 且没有错误
+// 时，本机已经重建到当前账号上。
+//
+// 打断可能持续很久（版本不一致要等用户换版本），期间的编辑都在出站队列里，所以先上行
+// 再接着拉：反过来的话，快照会先把这些行盖成 server 的内容，随后上行的也成了那一份。
+// 同理不能再忘一次版本号——已经落地的行会被快照重新盖一遍。
+func (s *service) resumeRebase(ctx context.Context, accountID int64, origin devicefp.LastWriter) (bool, error) {
+	pending, err := s.loadRebasePending(ctx)
+	if err != nil || pending == 0 {
+		return false, err
+	}
+	if pending != accountID {
+		// 那是为别的账号做的：它清掉的版本号是全部账号共用的，这个账号的游标因此也作废。
+		return true, s.rebase(ctx, accountID)
+	}
+	if err := s.flush(ctx, accountID, origin); err != nil {
+		return false, err
+	}
+	return true, s.finishRebase(ctx, accountID)
+}
+
+// rebasePendingSettingKey 记着哪个账号的重建还没做完；账号键按 server 地址区分，所以够用。
+const rebasePendingSettingKey = "sync.rebase.pending"
+
+type rebasePendingState struct {
+	AccountID int64 `json:"account_id"`
+}
+
+func (s *service) saveRebasePending(ctx context.Context, accountID int64) error {
+	body, err := json.Marshal(rebasePendingState{AccountID: accountID})
+	if err != nil {
+		return err
+	}
+	return app_setting_repo.AppSetting().Set(ctx, &app_setting_entity.AppSetting{
+		Key:        rebasePendingSettingKey,
+		Value:      string(body),
+		Updatetime: s.now(),
+	})
+}
+
+// loadRebasePending 交回没做完的那次重建是为哪个账号做的；0 = 没有。
+func (s *service) loadRebasePending(ctx context.Context) (int64, error) {
+	row, err := app_setting_repo.AppSetting().Get(ctx, rebasePendingSettingKey)
+	if err != nil || row == nil || row.Value == "" {
+		return 0, err
+	}
+	var pending rebasePendingState
+	if err := json.Unmarshal([]byte(row.Value), &pending); err != nil {
+		return 0, nil //nolint:nilerr // 存坏了当成「没有待续的重建」
+	}
+	return pending.AccountID, nil
+}
+
+func (s *service) clearRebasePending(ctx context.Context) error {
+	_, err := app_setting_repo.AppSetting().Delete(ctx, rebasePendingSettingKey)
+	return err
 }
 
 // forgetServerVersions 清掉本机**存活**行的同步版本号，不分账号。

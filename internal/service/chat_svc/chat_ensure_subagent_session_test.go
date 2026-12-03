@@ -8,37 +8,38 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 )
 
-// registerAgentBackendForSubagentSession 让 createSubagentSession 的创建分支能解析出会话的
+// registerEngineProfileForSubagentSession 让 createSubagentSession 的创建分支能解析出会话的
 // 默认权限模式。用 AnyTimes 容忍创建路径调用一次、早退路径零次。
-func registerAgentBackendForSubagentSession(t *testing.T, ctrl *gomock.Controller, agentID int64, defaultMode string) {
+func registerEngineProfileForSubagentSession(t *testing.T, ctrl *gomock.Controller, agentID int64, defaultMode string) {
 	t.Helper()
 	agentRepo := mock_agent_repo.NewMockAgentRepo(ctrl)
 	prevA := agent_repo.Agent()
 	agent_repo.RegisterAgent(agentRepo)
 	t.Cleanup(func() { agent_repo.RegisterAgent(prevA) })
 	agentRepo.EXPECT().Find(gomock.Any(), agentID).
-		Return(&agent_entity.Agent{ID: agentID, AgentBackendID: 12}, nil).AnyTimes()
+		Return(&agent_entity.Agent{ID: agentID, EngineProfileID: 12}, nil).AnyTimes()
 
-	beRepo := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-	prevB := agent_backend_repo.AgentBackend()
-	agent_backend_repo.RegisterAgentBackend(beRepo)
-	t.Cleanup(func() { agent_backend_repo.RegisterAgentBackend(prevB) })
-	beRepo.EXPECT().Find(gomock.Any(), int64(12)).
-		Return(&agent_backend_entity.AgentBackend{
+	// 成员生效的引擎配置 = 它自己引用的那份(testmain_test.go 的 memberOwnProfile)。
+	profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
+	prevP := engine_profile_repo.EngineProfile()
+	engine_profile_repo.RegisterEngineProfile(profiles)
+	t.Cleanup(func() { engine_profile_repo.RegisterEngineProfile(prevP) })
+	profiles.EXPECT().Find(gomock.Any(), int64(12)).
+		Return(&engine_profile_entity.EngineProfile{
 			ID:                    12,
-			Type:                  string(agent_backend_entity.TypeClaudeCode),
+			Type:                  string(engine_profile_entity.TypeClaudeCode),
 			DefaultPermissionMode: defaultMode,
 			Status:                consts.ACTIVE,
 		}, nil).AnyTimes()
@@ -53,7 +54,7 @@ func TestEnsureSession_SubagentCall(t *testing.T) {
 		prev := chat_repo.Session()
 		chat_repo.RegisterSession(sessRepo)
 		t.Cleanup(func() { chat_repo.RegisterSession(prev) })
-		registerAgentBackendForSubagentSession(t, ctrl, int64(7), "acceptEdits")
+		registerEngineProfileForSubagentSession(t, ctrl, int64(7), "acceptEdits")
 
 		ctx := context.Background()
 

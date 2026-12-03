@@ -4,7 +4,7 @@ import "sync"
 
 // ConfigChangeEmitter pushes「本机刚成功写完这几类资源」给上层（生产是 Wails
 // EventsEmit，单测是 spy）。与 Emitter（sync:applied）的区别是：这条通知**不**依赖
-// 登录态或同步引擎——Wails、orgtool、ctl 三条写入路径直接从五个域服务里调用它，
+// 登录态或同步引擎——Wails、orgtool、ctl 三条写入路径直接从各域服务里调用它，
 // 未登录（R12 的「什么都没有」）时它照样要响，因为它刷的是本机自己的界面，不是在
 // 汇报「上行了什么」（docs/specs/2026-09-22-agrctl-resource-management.md「Real-time
 // refresh」、design decision 11）。

@@ -153,19 +153,22 @@ function collectPackageI18nKeys(): {
  * 每条后面注明是哪段代码在拼。
  */
 const DYNAMIC_KEY_PREFIXES = [
-  // engine/agent-backends-fields.tsx: t(`agentBackends.approval.options.${opt.value}`)
-  "agentBackends.approval.options.",
-  // engine/agent-backends-{list,badges}.tsx / agent-backends.tsx:
-  //   t(`agentBackends.backendType.${typ}.label`) / `.shortLabel` / `.probe.${state}`
-  "agentBackends.backendType.",
-  // engine/agent-backends-fields.tsx: t(`agentBackends.reasoning.options.${opt || "default"}`)
-  "agentBackends.reasoning.options.",
-  // engine/backend-editor/draft.ts: translate(`agentBackends.openclaw.errors.${key}`)
+  // engine/engine-profiles-fields.tsx: t(`engineProfiles.approval.options.${opt.value}`)
+  "engineProfiles.approval.options.",
+  // engine/engine-profiles-{list,badges}.tsx / engine-profiles.tsx:
+  //   t(`engineProfiles.backendType.${typ}.label`) / `.shortLabel` / `.probe.${state}`
+  "engineProfiles.backendType.",
+  // engine/engine-profiles-fields.tsx: t(`engineProfiles.reasoning.options.${opt || "default"}`)
+  "engineProfiles.reasoning.options.",
+  // engine/engine-profile-editor/draft.ts: translate(`engineProfiles.openclaw.errors.${key}`)
   // （宿主把 `t` 注进来，键仍是包自己的 namespace）
-  "agentBackends.openclaw.errors.",
-  // engine/backend-editor/draft.ts: translate(`agentBackends.hermes.errors.${normalized}`)
+  "engineProfiles.openclaw.errors.",
+  // engine/engine-profile-editor/draft.ts: translate(`engineProfiles.hermes.errors.${normalized}`)
   // 登录/测试连接受结构化 Code，这里按码拼 key。
-  "agentBackends.hermes.errors.",
+  "engineProfiles.hermes.errors.",
+  // engine/engine-device-reason.ts: t(`engineProfiles.profile.reason.${reason.code}`)
+  // 键名就是派发原因码（pkg/syncwire/dispatch 的 ReasonCode）。
+  "engineProfiles.profile.reason.",
   // project/directory-picker.tsx: t(`directoryPicker.failure.${key}`)
   "directoryPicker.failure.",
   // org/icon-registry.ts: t(`${AGENTRE_UI_NAMESPACE}:iconRegistry.categories.${key}`)
@@ -187,8 +190,6 @@ const DYNAMIC_KEY_PREFIXES = [
   //   t(`openclawExecApproval.decision.${value}`) / `.decisionResult.${decision}`
   "openclawExecApproval.decision.",
   "openclawExecApproval.decisionResult.",
-  // org/exec-target-reasons.ts: t(`org.agent.execTargets.reasons.${key}`)
-  "org.agent.execTargets.reasons.",
   // org/tool-catalog.ts: t(`org.agent.tools.names.${key}`) / `.descriptions.${key}`
   "org.agent.tools.names.",
   "org.agent.tools.descriptions.",
@@ -214,10 +215,9 @@ const HOST_CONSUMER_KEYS = [
   // frontend/src/components/agentre/session-index/index-group-row.tsx:
   //   uiT("sessionIndex.machine.empty")
   "sessionIndex.machine.empty",
-  // frontend/src/components/agentre/org/exec-target-list.tsx:
-  //   uiT("org.agent.execTargets.localMachine") / uiT("org.agent.execTargets.reasons.unpaired")
-  "org.agent.execTargets.localMachine",
-  "org.agent.execTargets.reasons.unpaired",
+  // frontend/src/components/agentre/remote-devices/device-list.tsx:
+  //   uiT("devices.order.moved")
+  "devices.order.moved",
 ];
 
 /** 包内所有 ts/tsx 里出现过的点分路径（含测试，排除 `src/i18n` 自身的示例）。 */
@@ -239,7 +239,7 @@ function collectReferencedPackageKeyPaths(): Set<string> {
       for (const match of source.matchAll(tokenPattern)) {
         const token = match[0];
         paths.add(token);
-        // 逐级剥前缀：`agentreUiResources.en.agentBackends.x` 要能覆盖 `agentBackends.x`。
+        // 逐级剥前缀：`agentreUiResources.en.engineProfiles.x` 要能覆盖 `engineProfiles.x`。
         let dot = token.indexOf(".");
         while (dot !== -1) {
           paths.add(token.slice(dot + 1));
@@ -504,7 +504,7 @@ describe("useUiTranslation", () => {
       const instance = createHostInstance(language);
 
       expect(
-        instance.t("agentBackends.row.agentCount", {
+        instance.t("engineProfiles.row.agentCount", {
           ns: AGENTRE_UI_NAMESPACE,
           count,
         }),

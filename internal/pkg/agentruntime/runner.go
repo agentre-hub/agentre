@@ -9,7 +9,7 @@ import (
 	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/agents/provider"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -120,14 +120,15 @@ const (
 )
 
 // SubagentInfo 是 runtime 层的 backend-neutral subagent 快照，由 EventSubagent*
-// 事件以及外层 Agent 工具的 ToolUseEvent 携带。legacy 字段镜像
-// claudecode.SubagentMeta；Mode/Runs 承载 Pi 的 normalized 单/并行/链式运行模型。
-// Runs 是全量快照：消费者在非 nil 时整片替换，nil 表示 legacy 事件省略、不得清空
-// 已有 runs。Status 是所有 runs 的 aggregate 状态，单个 run 状态保存在 Runs[i]。
+// 事件以及外层 Agent 工具的 ToolUseEvent 携带。TaskID / SubagentType / Summary 这几格
+// 镜像 claudecode.SubagentMeta；Mode/Runs 承载 Pi 的 normalized 单/并行/链式运行模型。
+// Runs 是全量快照：消费者在非 nil 时整片替换，nil 表示这一档没有 runs（claudecode /
+// local_bash 的卡就是这样）、不得清空已有 runs。Status 是所有 runs 的 aggregate 状态，
+// 单个 run 状态保存在 Runs[i]。
 type SubagentInfo struct {
 	TaskID          string        `json:"taskId,omitempty"`
 	SubagentType    string        `json:"subagentType,omitempty"`
-	Kind            string        `json:"kind,omitempty"` // local_bash | local_agent | agrctl_send（区分后台 bash、subagent 与前台 agrctl send 卡；空=未知/旧帧）
+	Kind            string        `json:"kind,omitempty"` // local_bash | local_agent | agrctl_send（区分后台 bash、subagent 与前台 agrctl send 卡；空=未知）
 	TaskDescription string        `json:"taskDescription,omitempty"`
 	Prompt          string        `json:"prompt,omitempty"`
 	LastToolName    string        `json:"lastToolName,omitempty"`
@@ -177,7 +178,7 @@ const (
 const SubagentOriginAgrctl = "agrctl"
 
 // SubagentRun is one normalized child execution scoped by the outer tool call.
-// Legacy Claude producers may leave SubagentInfo.Runs empty.
+// Claude Code producers leave SubagentInfo.Runs empty: that runtime has no runs.
 type SubagentRun struct {
 	ID             string `json:"id"`
 	Index          int    `json:"index"`
@@ -205,8 +206,8 @@ type SubagentRun struct {
 type ConsumedSteer struct {
 	QueuedID string
 	Text     string
-	// 新增字段走 lowerCamelCase(现有 QueuedID/Text 无 tag、线上是 PascalCase,不能改:
-	// 老桌面端按字段名解,改名会让老客户端把 QueuedID/Text 解成空)。
+	// 新增字段走 lowerCamelCase(QueuedID/Text 无 tag,线上就是 PascalCase;给它们补
+	// tag 会改掉这两个字段的线上名)。
 	SourcePeer devicefp.Initiator `json:"sourcePeer,omitempty"`
 	SourceName string             `json:"sourceName,omitempty"`
 }
@@ -347,8 +348,12 @@ type RunRequest struct {
 	// CLIModelMode/CLIModel 是会话三态选择，仅 native 模式消费，不进入启动身份。
 	CLIModelMode string
 	CLIModel     string
-	Backend      *agent_backend_entity.AgentBackend
-	Provider     *llm_provider_entity.LLMProvider // 可为 nil（CLI 后端走自身 login）
+	Backend      *engine_profile_entity.Backend
+	// EngineProfileID 是这一轮钉住的引擎配置（spec 2026-11-25 决策 10）；Backend 此时是它摊成
+	// 的后端视图。读它的有远端 runtime（runtime.run 带引擎配置）与 OpenClaw（头一轮按它推导
+	// 网关会话 key，后端视图的 ID 恒为零）。
+	EngineProfileID int64
+	Provider        *llm_provider_entity.LLMProvider // 可为 nil（CLI 后端走自身 login）
 	// Effective 是本轮执行侧唯一解析结果（EffectiveLLMConfig v1 seam）。
 	// chat_svc 通过 ResolveTarget 解析产生；runtime 读取它决定实际 ModelID，
 	// 不再各自从 Provider 旧单模型字段取值。native（无供应商）时为 nil 或
@@ -675,7 +680,7 @@ type BackgroundTaskStopper interface {
 //
 // 这是「活着的子进程此刻真能停什么」的第一手来源 —— claudecode 由 CLI 的
 // system{subtype:"task_started"} 帧(同时带 tool_use_id 与 task_id)填出这张表,比持久化
-// 的 subagent_state overlay 权威:overlay 可能压根没写(帧丢了 / 老会话),也可能留着上一个
+// 的 subagent_state overlay 权威:overlay 可能压根没写(帧丢了 / 会话没走过派遣卡),也可能留着上一个
 // 子进程的旧值。chat_svc.StopBackgroundTask 先问这里,拿不到才退回 overlay。
 //
 // 声明成独立的窄接口(ISP)而不是塞进 BackgroundTaskStopper:能停任务与能反查 tool_use

@@ -11,21 +11,21 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	chatblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo/mock_llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
@@ -54,7 +54,7 @@ func (r *directRunRunner) Run(_ context.Context, req agentruntime.RunRequest) (<
 
 type directRunMocks struct {
 	agent    *mock_agent_repo.MockAgentRepo
-	backend  *mock_agent_backend_repo.MockAgentBackendRepo
+	engine   *mock_engine_profile_repo.MockEngineProfileRepo
 	provider *mock_llm_provider_repo.MockLLMProviderRepo
 	session  *mock_chat_repo.MockSessionRepo
 	message  *mock_transcript_repo.MockMessageRepo
@@ -66,13 +66,13 @@ func setupDirectRunTest(t *testing.T) (*directRunMocks, context.Context) {
 	t.Cleanup(ctrl.Finish)
 	m := &directRunMocks{
 		agent:    mock_agent_repo.NewMockAgentRepo(ctrl),
-		backend:  mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl),
+		engine:   mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl),
 		provider: mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl),
 		session:  mock_chat_repo.NewMockSessionRepo(ctrl),
 		message:  mock_transcript_repo.NewMockMessageRepo(ctrl),
 	}
 	agent_repo.RegisterAgent(m.agent)
-	agent_backend_repo.RegisterAgentBackend(m.backend)
+	engine_profile_repo.RegisterEngineProfile(m.engine)
 	llm_provider_repo.RegisterLLMProvider(m.provider)
 	chat_repo.RegisterSession(m.session)
 	transcript_repo.RegisterMessage(m.message)
@@ -111,17 +111,22 @@ func TestRunTurn_ProviderFallbackAppendsPersistentNotice(t *testing.T) {
 		request:     make(chan agentruntime.RunRequest, 1),
 		actualModel: "actual-model",
 	}
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeBuiltin, runner)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeBuiltin, runner)
 	t.Cleanup(restore)
 
 	sess := &chat_entity.Session{
 		ID: 100, AgentID: 7, ProviderKey: "gone-provider", Status: consts.ACTIVE,
 	}
-	a := &agent_entity.Agent{ID: 7, AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`}
-	be := &agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
+	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`}
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:             12,
+			Type:           string(engine_profile_entity.TypeBuiltin),
+			LLMProviderKey: "key-21",
+			Status:         consts.ACTIVE,
+		},
 	}
-	prov := &llm_provider_entity.LLMProvider{
+	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "key-21", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21",
 	}
@@ -185,17 +190,22 @@ func TestRunTurn_NoModelDeviationNotice(t *testing.T) {
 		request:     make(chan agentruntime.RunRequest, 1),
 		actualModel: "actual-model",
 	}
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeBuiltin, runner)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeBuiltin, runner)
 	t.Cleanup(restore)
 
 	sess := &chat_entity.Session{
 		ID: 100, AgentID: 7, ProviderKey: "key-99", Status: consts.ACTIVE,
 	}
-	a := &agent_entity.Agent{ID: 7, AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`}
-	be := &agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-99", Status: consts.ACTIVE,
+	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`}
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:             12,
+			Type:           string(engine_profile_entity.TypeBuiltin),
+			LLMProviderKey: "key-99",
+			Status:         consts.ACTIVE,
+		},
 	}
-	prov := &llm_provider_entity.LLMProvider{
+	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "key-99", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-99",
 	}
@@ -237,17 +247,22 @@ func TestRunTurn_RemoteFallbackSignalAppendsPersistentNotice(t *testing.T) {
 		request:             make(chan agentruntime.RunRequest, 1),
 		providerFallbackKey: "gone-provider",
 	}
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeBuiltin, runner)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeBuiltin, runner)
 	t.Cleanup(restore)
 
 	sess := &chat_entity.Session{
 		ID: 100, AgentID: 7, ProviderKey: "gone-provider", Status: consts.ACTIVE,
 	}
-	a := &agent_entity.Agent{ID: 7, AgentBackendID: 12, Status: consts.ACTIVE, PromptJSON: `[]`}
-	be := &agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21", Status: consts.ACTIVE,
+	a := &agent_entity.Agent{ID: 7, EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`}
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:             12,
+			Type:           string(engine_profile_entity.TypeBuiltin),
+			LLMProviderKey: "key-21",
+			Status:         consts.ACTIVE,
+		},
 	}
-	prov := &llm_provider_entity.LLMProvider{
+	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "key-21", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE,
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-key-21",
 	}
@@ -291,10 +306,14 @@ func TestRunTurn_RemoteFallbackSignalAppendsPersistentNotice(t *testing.T) {
 func TestSessionProviderOverride_FallbackNoticeCarriesProviderName(t *testing.T) {
 	m, ctx := setupDirectRunTest(t)
 	s := NewChat(NoopEmitter{}).(*chatSvc)
-	be := &agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:     12,
+			Type:   string(engine_profile_entity.TypeClaudeCode),
+			Status: consts.ACTIVE,
+		},
 	}
-	m.provider.EXPECT().FindByKey(ctx, "stale-key").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(ctx, "stale-key").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ProviderKey: "stale-key", Name: "中转 · GLM 5.2",
 		Type: string(llm_provider_entity.TypeAnthropic), Status: consts.DELETE,
 	}, nil)
@@ -312,8 +331,12 @@ func TestSessionProviderOverride_FallbackNoticeCarriesProviderName(t *testing.T)
 func TestSessionProviderOverride_FallbackNoticeOmitsNameWhenProviderGone(t *testing.T) {
 	m, ctx := setupDirectRunTest(t)
 	s := NewChat(NoopEmitter{}).(*chatSvc)
-	be := &agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:     12,
+			Type:   string(engine_profile_entity.TypeClaudeCode),
+			Status: consts.ACTIVE,
+		},
 	}
 	m.provider.EXPECT().FindByKey(ctx, "gone-key").Return(nil, nil)
 

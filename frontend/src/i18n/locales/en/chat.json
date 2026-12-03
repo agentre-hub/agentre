@@ -7,7 +7,6 @@
       "empty": "Nothing available",
       "searchEmpty": "No matches",
       "selected": "{{count}} selected · applies on the agent's next new session after save",
-      "remove": "Remove {{name}}",
       "close": "Close"
     },
     "triState": {
@@ -152,68 +151,26 @@
   "chatPage": {
     "notChattable": {
       "actions": {
-        "backendSettings": "Go to Agent backend settings",
-        "configureBackend": "Configure Agent backend",
-        "configureProvider": "Configure LLM provider",
-        "configureRemoteDevice": "Configure remote device",
-        "startGateway": "Start local gateway"
+        "backendSettings": "Go to engine profile settings",
+        "configureBackend": "Configure an engine profile"
       },
       "chain": {
         "aria": "Chat configuration chain",
-        "backend": "Agent backend",
+        "backend": "Engine profile",
         "provider": "LLM provider",
         "states": {
-          "configured": "Configured",
-          "inactive": "Inactive",
           "missing": "Not configured",
-          "possible": "May be needed",
-          "unknown": "Unknown",
-          "unavailable": "Unavailable"
+          "possible": "May be needed"
         }
       },
       "info": {
-        "title": "Built-in backends need an additional LLM provider"
+        "title": "The built-in engine needs an additional LLM provider"
       },
       "reasons": {
         "noBackend": {
           "title": "{{name}} cannot chat yet",
-          "description": "This Agent has no Agent backend configured. Bind a backend to start chatting.",
-          "short": "No agent backend configured"
-        },
-        "backendRequiresProvider": {
-          "title": "Configure an LLM provider first",
-          "description": "The built-in Agent backend needs an active LLM provider to run tasks.",
-          "short": "An LLM provider is required"
-        },
-        "providerInactive": {
-          "title": "Activate the LLM provider first",
-          "description": "The LLM provider bound to this Agent is inactive, possibly because its API key is missing or it is disabled.",
-          "short": "LLM provider not active"
-        },
-        "remoteProviderMissing": {
-          "title": "Configure the remote LLM provider",
-          "description": "The remote agentred does not have the LLM provider required by this Agent backend.",
-          "short": "Remote LLM provider missing"
-        },
-        "gatewayNotRunning": {
-          "title": "The local gateway is not running",
-          "description": "This CLI backend uses the local gateway to forward requests. Start it before chatting.",
-          "short": "Local gateway not running"
-        },
-        "remoteOpenclawUnavailable": {
-          "title": "Remote OpenClaw is unavailable",
-          "description": "The remote OpenClaw gateway for this Agent is unavailable. Check the remote device connection and configuration.",
-          "short": "Remote OpenClaw unavailable"
-        },
-        "remoteHermesUnavailable": {
-          "title": "Remote Hermes is unavailable",
-          "description": "Hermes backends run on an Agentre desktop and cannot be dispatched to a remote agentred. Point this backend at a Hermes server running on this computer.",
-          "short": "Remote Hermes unavailable"
-        },
-        "unknownBackend": {
-          "title": "The Agent backend is unavailable",
-          "description": "This Agent uses an unrecognized backend type. Check the Agent backend configuration.",
-          "short": "Unknown backend type"
+          "description": "This Agent has no engine profile yet. Pick one to start chatting.",
+          "short": "No engine profile yet"
         }
       }
     }
@@ -241,7 +198,7 @@
       "copyLaunchCommand": "Failed to copy launch command: {{msg}}",
       "edit": "Edit failed: {{msg}}",
       "enqueue": "Failed to insert message: {{msg}}",
-      "imageUnsupported": "The current agent backend does not support image input",
+      "imageUnsupported": "The current engine does not support image input",
       "imageWhileStreaming": "The current chat is running. Send images after this turn finishes.",
       "goal": "Goal operation failed: {{msg}}",
       "noActiveConversation": "No in-flight conversation",
@@ -252,31 +209,6 @@
       "steerUnsupported": "This engine cannot accept messages mid-turn. Wait for the current turn to finish.",
       "stop": "Stop failed: {{msg}}",
       "stopBackgroundTask": "Failed to stop background task: {{msg}}"
-    },
-    "execTarget": {
-      "willRunPrefix": "Will run on",
-      "willRunSuffix": "",
-      "droppedPrefix": "{{name}} is unavailable — will run on",
-      "pickChipAria": "Choose where it runs: {{label}}",
-      "pickerTitle": "Which machine to run on",
-      "pickerScope": "Only affects this session",
-      "stickyHint": "Always want to use it? Drag it to first.",
-      "goAdjust": "Adjust order",
-      "allUnavailableTitle": "\"{{name}}\" has no available execution machine right now",
-      "reasons": {
-        "orphanBackend": "The backend this target refers to no longer exists",
-        "backendRequiresProvider": "LLM provider required",
-        "providerInactive": "LLM provider not active",
-        "remoteProviderMissing": "Remote is missing this LLM provider",
-        "gatewayNotRunning": "Local gateway is not running",
-        "remoteOpenclawUnavailable": "Remote OpenClaw is not available yet",
-        "remoteHermesUnavailable": "Remote Hermes is not available",
-        "unknownBackend": "Unknown backend type",
-        "unpaired": "This computer isn't paired with it",
-        "offline": "Offline",
-        "projectPathMissing": "This machine has no path configured for this project",
-        "desktopNotRunning": "Agentre is not running on that computer"
-      }
     },
     "header": {
       "newSessionTitle": "New chat · {{name}}",
@@ -300,11 +232,7 @@
     },
     "localDevice": "Local",
     "newSession": {
-      "title": "Start a chat with {{name}}",
-      "guard": {
-        "title": "You can start chatting with {{name}} once configured",
-        "placeholder": "Configure the Agent backend first"
-      }
+      "title": "Start a chat with {{name}}"
     },
     "newProjectSession": {
       "title": "Start a project chat with {{agentName}} in {{projectName}}"
@@ -368,6 +296,12 @@
       "retry": "Retry send",
       "discard": "Discard draft"
     },
+    "unsavedTurn": {
+      "text": "A message sent from elsewhere wasn't saved, and its turn didn't start: {{msg}}",
+      "images": "{{count}} images",
+      "images_one": "{{count}} image",
+      "images_other": "{{count}} images"
+    },
     "loading": {
       "aria": "Loading session…"
     },
@@ -399,28 +333,20 @@
         "title_other": "{{count}} steps to your first conversation",
         "description": "Agentre only connects to services you run yourself — it never starts them for you.",
         "backend": {
-          "title": "Connect an Agent backend",
-          "description": "No Agent is connected to a backend yet",
-          "descriptionDone": "An Agent is connected to a backend"
-        },
-        "provider": {
-          "title": "Choose an LLM provider",
-          "description": "This step decides which model answers",
-          "descriptionDone": "A provider is selected"
+          "title": "Set up an engine profile",
+          "description": "No Agent has an engine profile yet"
         },
         "start": {
           "title": "Send your first message",
-          "description": "Available once the first two steps are done"
+          "description": "Available once the step above is done"
         },
         "actions": {
           "configure": "Configure",
-          "view": "View",
-          "waiting": "Waiting",
-          "start": "Start"
+          "waiting": "Waiting"
         }
       },
       "unconfigured": {
-        "count": "{{count}} Agent(s) without a backend",
+        "count": "{{count}} Agent(s) without an engine profile",
         "goOrg": "Go to org chart setup →"
       }
     },
@@ -525,7 +451,7 @@
     "label": "Session info",
     "rows": {
       "agent": "Agent",
-      "backend": "Backend",
+      "engine": "Engine profile",
       "model": "Model & reasoning effort",
       "permission": "Permission mode",
       "context": "Context usage",

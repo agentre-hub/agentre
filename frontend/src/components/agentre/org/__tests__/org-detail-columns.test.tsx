@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OrgDetailAgent } from "../org-detail-agent";
 import { OrgDetailDepartment } from "../org-detail-department";
 import type { OrgAgent, OrgDepartment } from "../types";
+import { noEngineWrites } from "./engine-props";
 
 // 详情落在主区，分三栏：身份 / 行为 / 执行。部门没有第二组身份字段，它的名字 / 描述 /
 // 记号 / 主题色全在共享身份区那一行里，往下只剩 结构 / 成员 两栏。
@@ -40,11 +41,16 @@ const agent = (overrides: Partial<OrgAgent> = {}): OrgAgent =>
     departmentName: "工程部",
     parentAgentId: 0,
     parentAgentName: "",
-    agentBackendId: 5,
+    engineProfileId: 5,
     sortOrder: 1,
     prompt: ["你是 Eva。"],
     skills: [],
-    execTargets: [{ id: 1, agentBackendId: 5, skills: [] }],
+    effectiveEngine: {
+      engineProfileId: 5,
+      engineProfileName: "Claude Code",
+      runtimeType: "claudecode",
+      source: "account_default",
+    },
     tools: [],
     createtime: 0,
     updatetime: 0,
@@ -58,12 +64,6 @@ beforeEach(() => {
         GetBackendCapabilities: vi
           .fn()
           .mockResolvedValue({ capabilities: ["mcp_tools"] }),
-        ListAgentSkillPacks: vi.fn().mockResolvedValue({ packs: [] }),
-        ListAgentExecTargetAvailability: vi
-          .fn()
-          .mockResolvedValue([
-            { agentBackendId: 5, available: true, reason: "", hint: "" },
-          ]),
       },
     },
   };
@@ -80,7 +80,8 @@ function renderAgent(overrides: Partial<OrgAgent> = {}) {
         agent={agent(overrides)}
         departments={[dept]}
         agents={[agent(overrides)]}
-        backends={[{ id: 5, type: "claudecode", name: "Claude Code" } as never]}
+        engineProfiles={[]}
+        engineWrites={noEngineWrites()}
         isLeadOf={null}
         availableTools={["org"]}
         onUpdate={vi.fn().mockResolvedValue(undefined)}
@@ -131,7 +132,7 @@ describe("agent detail columns", () => {
 
     const execution = screen.getByRole("region", { name: "Execution" });
     expect(
-      within(execution).getByRole("heading", { name: "Execution Targets" }),
+      within(execution).getByRole("heading", { name: "Engine" }),
     ).toBeInTheDocument();
   });
 });
@@ -144,6 +145,8 @@ describe("department detail columns", () => {
         allDepartments={[dept]}
         allAgents={[]}
         leadCandidates={[]}
+        engineProfiles={[]}
+        onSetEngine={vi.fn()}
         onUpdate={vi.fn().mockResolvedValue(undefined)}
         onMove={vi.fn().mockResolvedValue(undefined)}
         onDelete={vi.fn().mockResolvedValue(undefined)}

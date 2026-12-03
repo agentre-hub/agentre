@@ -10,24 +10,17 @@
     "unpin": "Unpin {{name}}",
     "running": "Running",
     "runningAria": "{{name}} has running sessions",
-    "backendNotConfigured": "Backend not configured",
-    "notConfigured": "Not configured"
+    "backendNotConfigured": "No engine configured"
   },
   "modelTargetPicker": {
     "special": {
       "chat": "Follow agent binding"
-    },
-    "syncDialog": {
-      "title": "Sync provider to device",
-      "description": "Sync {{provider}} and its model catalog to the target device.",
-      "confirmation": "This copies the provider API key to the target device. Confirm before continuing.",
-      "confirm": "Confirm sync"
     }
   },
   "providerPill": {
     "aria": "Provider: {{provider}}",
-    "disabledNoCompatibleProviders": "No available provider matches this backend type",
-    "disabledUnsupportedBackend": "This backend does not use agentre providers",
+    "disabledNoCompatibleProviders": "No available provider matches this runtime type",
+    "disabledUnsupportedBackend": "This runtime does not use agentre providers",
     "errorFetch": "Failed to load providers. Please try again.",
     "mode": {
       "fixed": "Fixed model",

@@ -2,11 +2,13 @@ package ctlcmd
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/agentre-hub/agentre/internal/pkg/ctlendpoint"
@@ -70,10 +72,10 @@ func TestList_GivenAgentsWhenListedThenTableStartsWithIDAndShowsNamesNotIDs(t *t
 	r := runWith([]string{"list", "agents"}, envFor(srv, tok), term{})
 	wantCode(t, r, 0)
 	rows := tableRows(r.stdout)
-	if got := rows[0]; !slices.Equal(got, []string{"ID", "NAME", "DEPARTMENT", "BACKENDS", "PINNED"}) {
+	if got := rows[0]; !slices.Equal(got, []string{"ID", "NAME", "DEPARTMENT", "ENGINE", "PINNED"}) {
 		t.Fatalf("header = %v", got)
 	}
-	if got := rows[1]; !slices.Equal(got, []string{"3", "architect", "研发部", "claude-local", "yes"}) {
+	if got := rows[1]; !slices.Equal(got, []string{"3", "architect", "研发部", "claude-main", "yes"}) {
 		t.Fatalf("first row = %v", got)
 	}
 	if len(rows) != 4 {
@@ -259,13 +261,13 @@ func TestGet_GivenProviderThenMaskedKeyModelsAndReferences(t *testing.T) {
 			Key string `json:"key"`
 		} `json:"models"`
 		References struct {
-			AgentBackends int `json:"agentBackends"`
+			EngineProfiles int `json:"engineProfiles"`
 		} `json:"references"`
 	}
 	if err := json.Unmarshal([]byte(r.stdout), &got); err != nil {
 		t.Fatal(err)
 	}
-	if !got.APIKeySet || got.DefaultModel != "openai/gpt-5.1" || len(got.Models) != 2 || got.References.AgentBackends != 2 {
+	if !got.APIKeySet || got.DefaultModel != "openai/gpt-5.1" || len(got.Models) != 2 || got.References.EngineProfiles != 2 {
 		t.Fatalf("json = %+v", got)
 	}
 	assertNoKeyCharacters(t, r.stdout)
@@ -323,12 +325,33 @@ func TestCreate_GivenDepartmentWithReferencesWhenCreatedThenResolvedIDsAndCreate
 	}
 }
 
-func TestCreate_GivenAgentWithRepeatedBackendThenAllExecTargetsInOrder(t *testing.T) {
+// 执行目标随旧执行模型取消（spec 2026-11-25 决策 15）：agent 不再有 --backend，给了是用法错误。
+func TestCreate_GivenTheRemovedBackendFlagThenUsageErrorAndNoWrite(t *testing.T) {
 	f, srv := newFakeExecutor(t, tok)
-	r := runWith([]string{"create", "agent", "--name", "helper", "--backend", "codex-remote", "--backend", "claude-local"}, envFor(srv, tok), term{})
-	wantCode(t, r, 0)
-	if got := f.onlyWrite(t).GetResource().GetAgent().GetBackendIds(); !slices.Equal(got, []int64{9, 5}) {
-		t.Fatalf("backendIds = %v, want [9 5]", got)
+	r := runWith([]string{"create", "agent", "--name", "helper", "--backend", "codex-main"}, envFor(srv, tok), term{})
+	wantCode(t, r, 2)
+	if f.writeCount() != 0 {
+		t.Fatal("no write must be sent")
+	}
+}
+
+// Given reviewer 自己没指定引擎配置（继承部门的 claude-main），architect 自己指定了 claude-main
+// When get agent Then engine 写生效的那份引擎配置的名字，engineFollows 说它是不是继承来的。
+func TestGet_GivenAgentsThenEngineIsTheEffectiveProfileAndWhetherItIsInherited(t *testing.T) {
+	_, srv := newFakeExecutor(t, tok)
+	for name, follows := range map[string]bool{"reviewer": true, "architect": false} {
+		r := runWith([]string{"get", "agent", name}, envFor(srv, tok), term{})
+		wantCode(t, r, 0)
+		var got struct {
+			Engine        string `json:"engine"`
+			EngineFollows bool   `json:"engineFollows"`
+		}
+		if err := json.Unmarshal([]byte(r.stdout), &got); err != nil {
+			t.Fatalf("stdout = %q: %v", r.stdout, err)
+		}
+		if got.Engine != "claude-main" || got.EngineFollows != follows {
+			t.Fatalf("%s: engine = %q follows = %v, want claude-main %v", name, got.Engine, got.EngineFollows, follows)
+		}
 	}
 }
 
@@ -382,6 +405,92 @@ func TestModel_GivenKeyFlagThenUsageErrorAndNoWrite(t *testing.T) {
 	}
 	if f.writeCount() != 0 {
 		t.Fatal("no write must be sent")
+	}
+}
+
+// 新建的供应商还没有模型，启用不可能成功：带 --enable 在审批前以参数错误退出，什么都不写。
+func TestProvider_GivenCreateWithEnableThenUsageErrorBeforeApprovalAndHint(t *testing.T) {
+	f, srv := newFakeExecutor(t, tok)
+	const secret = "sk-MUST-NOT-LEAK" //nolint:gosec // 测试用假密钥，断言它不会出现在错误里。
+	for _, args := range [][]string{
+		{"create", "provider", "--type", "openai-chat", "--name", "my provider", "--enable", "--api-key=" + secret},
+		{"create", "provider", "--type", "openai-chat", "--name", "my provider", "--enable=true", "--api-key=" + secret},
+		{"create", "provider", "--type", "openai-chat", "--name", "my provider", "--enable=false", "--api-key=" + secret},
+	} {
+		r := runWith(args, envFor(srv, tok), term{})
+		wantCode(t, r, 2)
+		if !strings.Contains(strings.ToLower(r.stderr), "create a model first") {
+			t.Fatalf("%v: stderr = %q, want the create-a-model-first hint", args, r.stderr)
+		}
+		if !strings.Contains(r.stderr, "agrctl update provider 'my provider' --enable") {
+			t.Fatalf("%v: stderr = %q, want a copyable update-provider command with the quoted name", args, r.stderr)
+		}
+		if strings.Contains(r.stdout+r.stderr, secret) {
+			t.Fatalf("%v: the API key was echoed: %q", args, r.stderr)
+		}
+	}
+	noName := runWith([]string{"create", "provider", "--type", "openai-chat", "--enable"}, envFor(srv, tok), term{})
+	wantCode(t, noName, 2)
+	if !strings.Contains(noName.stderr, "agrctl update provider <name> --enable") {
+		t.Fatalf("stderr = %q, want a placeholder when --name was not given", noName.stderr)
+	}
+	if f.writeCount() != 0 {
+		t.Fatal("no write must be sent")
+	}
+}
+
+// 会话、桌面与账号 server 三个执行者都在 agrctl 侧被同一道检查拦下：连请求都不发。
+func TestProvider_GivenCreateWithEnableThenNoExecutorIsContacted(t *testing.T) {
+	t.Run("session and desktop", func(t *testing.T) {
+		var hits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			hits.Add(1)
+			http.Error(w, "unexpected request", http.StatusInternalServerError)
+		}))
+		t.Cleanup(srv.Close)
+		args := []string{"create", "provider", "--type", "openai-chat", "--name", "p", "--enable"}
+
+		session := runWith(args, envMap("AGENTRE_CTL_ENDPOINT", srv.URL, "AGENTRE_CTL_TOKEN", tok), term{})
+		wantCode(t, session, 2)
+
+		desktop := runWith(args, handshakeEnv(t, srv), term{})
+		wantCode(t, desktop, 2)
+
+		if hits.Load() != 0 {
+			t.Fatalf("executor received %d requests; the usage error must be decided before connecting", hits.Load())
+		}
+	})
+	t.Run("account", func(t *testing.T) {
+		dir := accountDirs(t)
+		f := newFakeServer(t)
+		f.saveLogin(t, dir)
+		r := runWith([]string{"create", "provider", "--type", "openai-chat", "--name", "p", "--enable"}, envMap(), human)
+		wantCode(t, r, 2)
+		if f.serverHits() != 0 || f.exec.writeCount() != 0 {
+			t.Fatalf("account server hits = %d, writes = %d; nothing may be sent", f.serverHits(), f.exec.writeCount())
+		}
+	})
+}
+
+// update 仍然可以启用：先建模型，再用这条命令。
+func TestProvider_GivenUpdateWithEnableThenSendsEnabled(t *testing.T) {
+	f, srv := newFakeExecutor(t, tok)
+	r := runWith([]string{"update", "provider", "openrouter", "--enable"}, envFor(srv, tok), term{})
+	wantCode(t, r, 0)
+	w := f.onlyWrite(t)
+	if !slices.Contains(w.GetFields(), "enabled") || !w.GetResource().GetProvider().GetEnabled() {
+		t.Fatalf("write = %v, want enabled=true", w)
+	}
+}
+
+// --disable 在 create 上继续可用（新供应商本来就是停用的），脚本照旧不被打断。
+func TestProvider_GivenCreateWithDisableThenCreatesDisabled(t *testing.T) {
+	f, srv := newFakeExecutor(t, tok)
+	r := runWith([]string{"create", "provider", "--type", "openai-chat", "--name", "p2", "--api-key=sk-x", "--disable"}, envFor(srv, tok), term{})
+	wantCode(t, r, 0)
+	w := f.onlyWrite(t)
+	if w.GetResource().GetProvider().GetEnabled() {
+		t.Fatalf("provider enabled = true, want the new provider disabled: %v", w)
 	}
 }
 
@@ -455,15 +564,15 @@ func TestWrite_GivenExecutorRejectsThenMessagePassedThroughExit1(t *testing.T) {
 	}
 }
 
-// ─── backends and --config ─────────────────────────────────────────────
+// ─── engines and --config ─────────────────────────────────────────────
 
-func TestBackend_GivenConfigOfItsTypeThenSentAsConfigJSON(t *testing.T) {
+func TestEngine_GivenConfigOfItsTypeThenSentAsConfigJSON(t *testing.T) {
 	f, srv := newFakeExecutor(t, tok)
-	r := runWith([]string{"create", "backend", "--type", "codex", "--name", "codex-2", "--device", "build-box", "--provider", "openrouter", "--model", "openai/gpt-5.1",
+	r := runWith([]string{"create", "engine", "--type", "codex", "--name", "codex-2", "--provider", "openrouter", "--model", "openai/gpt-5.1",
 		"--env", "A=1", "--config", `{"sandbox":"workspace-write","approval":"on-request"}`}, envFor(srv, tok), term{})
 	wantCode(t, r, 0)
-	b := f.onlyWrite(t).GetResource().GetBackend()
-	if b.GetType() != "codex" || b.GetDevice() != "build-box" || b.GetProviderId() != 4 || b.GetModelId() != 21 || b.GetEnv()["A"] != "1" {
+	b := f.onlyWrite(t).GetResource().GetEngine()
+	if b.GetType() != "codex" || b.GetProviderId() != 4 || b.GetModelId() != 21 || b.GetEnv()["A"] != "1" {
 		t.Fatalf("backend = %v", b)
 	}
 	var cfg map[string]string
@@ -474,37 +583,37 @@ func TestBackend_GivenConfigOfItsTypeThenSentAsConfigJSON(t *testing.T) {
 
 // 规格「用户能新建一个 Antigravity 后端」：agrctl 认得 antigravity 这个类型，create 与
 // list --type 都不报未知类型。
-func TestBackend_GivenAntigravityTypeThenCreatedAndFilterable(t *testing.T) {
+func TestEngine_GivenAntigravityTypeThenCreatedAndFilterable(t *testing.T) {
 	f, srv := newFakeExecutor(t, tok)
-	r := runWith([]string{"create", "backend", "--type", "antigravity", "--name", "agy", "--provider", "openrouter"}, envFor(srv, tok), term{})
+	r := runWith([]string{"create", "engine", "--type", "antigravity", "--name", "agy", "--provider", "openrouter"}, envFor(srv, tok), term{})
 	wantCode(t, r, 0)
-	if b := f.onlyWrite(t).GetResource().GetBackend(); b.GetType() != "antigravity" || b.GetProviderId() != 4 {
+	if b := f.onlyWrite(t).GetResource().GetEngine(); b.GetType() != "antigravity" || b.GetProviderId() != 4 {
 		t.Fatalf("backend = %v", b)
 	}
-	r = runWith([]string{"list", "backends", "--type", "antigravity"}, envFor(srv, tok), term{})
+	r = runWith([]string{"list", "engines", "--type", "antigravity"}, envFor(srv, tok), term{})
 	wantCode(t, r, 0)
 }
 
-func TestBackend_GivenConfigFileThenReadFromFile(t *testing.T) {
+func TestEngine_GivenConfigFileThenReadFromFile(t *testing.T) {
 	f, srv := newFakeExecutor(t, tok)
 	path := filepath.Join(t.TempDir(), "cfg.json")
 	if err := os.WriteFile(path, []byte(`{"approval":"never"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r := runWith([]string{"update", "backend", "codex-remote", "--config-file", path}, envFor(srv, tok), term{})
+	r := runWith([]string{"update", "engine", "codex-main", "--config-file", path}, envFor(srv, tok), term{})
 	wantCode(t, r, 0)
 	w := f.onlyWrite(t)
-	if !slices.Equal(w.GetFields(), []string{"configJson"}) || !strings.Contains(w.GetResource().GetBackend().GetConfigJson(), "never") {
+	if !slices.Equal(w.GetFields(), []string{"configJson"}) || !strings.Contains(w.GetResource().GetEngine().GetConfigJson(), "never") {
 		t.Fatalf("write = %v", w)
 	}
 }
 
-func TestBackend_GivenConfigKeyOfAnotherTypeThenUsageErrorAndNoWrite(t *testing.T) {
+func TestEngine_GivenConfigKeyOfAnotherTypeThenUsageErrorAndNoWrite(t *testing.T) {
 	f, srv := newFakeExecutor(t, tok)
 	for _, args := range [][]string{
-		{"update", "backend", "codex-remote", "--config", `{"hermesUrl":"http://x"}`},
-		{"create", "backend", "--type", "codex", "--name", "x", "--config", `not json`},
-		{"create", "backend", "--type", "nope", "--name", "x"},
+		{"update", "engine", "codex-main", "--config", `{"hermesUrl":"http://x"}`},
+		{"create", "engine", "--type", "codex", "--name", "x", "--config", `not json`},
+		{"create", "engine", "--type", "nope", "--name", "x"},
 	} {
 		r := runWith(args, envFor(srv, tok), term{})
 		wantCode(t, r, 2)
@@ -574,27 +683,6 @@ func TestSecret_GivenExplicitEmptyAPIKeyThenUsageErrorAndNoWrite(t *testing.T) {
 	}
 }
 
-func TestSecret_GivenEmptyTokenOnOpenClawThenClearsIt(t *testing.T) {
-	f, srv := newFakeExecutor(t, tok)
-	r := runWith([]string{"update", "backend", "claw", "--token="}, envFor(srv, tok), term{})
-	wantCode(t, r, 0)
-	w := f.onlyWrite(t)
-	if !slices.Equal(w.GetFields(), []string{"token"}) || w.GetResource().GetBackend().GetToken() != "" {
-		t.Fatalf("write = %v", w)
-	}
-}
-
-// 纯空白的 --token（如 --token="   "）不是「留空清除」，是拿不准意图的用法错误：在规划
-// 阶段（连接执行者之前）就拒绝，退出码 2，不发请求——不能让空白悄悄当清除指令发出去。
-func TestSecret_GivenBlankTokenOnOpenClawThenUsageErrorAndNoWriteSent(t *testing.T) {
-	f, srv := newFakeExecutor(t, tok)
-	r := runWith([]string{"update", "backend", "claw", "--token=   "}, envFor(srv, tok), term{})
-	wantCode(t, r, 2)
-	if f.writeCount() != 0 {
-		t.Fatal("no write must be sent")
-	}
-}
-
 func TestSecret_GivenSpaceSeparatedAPIKeyThenUsageError(t *testing.T) {
 	f, srv := newFakeExecutor(t, tok)
 	r := runWith([]string{"update", "provider", "openrouter", "--api-key", "sk-x"}, envFor(srv, tok), term{})
@@ -604,74 +692,48 @@ func TestSecret_GivenSpaceSeparatedAPIKeyThenUsageError(t *testing.T) {
 	}
 }
 
-func TestSecret_GivenBareTokenOnOpenClawWithoutTTYThenExit3(t *testing.T) {
+// ─── 引擎配置不带设备，也不带任何凭据 ────────────────────────────────────────
+
+func TestEngine_GivenListThenNoDeviceOrTokenColumnAndNoSecretField(t *testing.T) {
 	_, srv := newFakeExecutor(t, tok)
-	r := runWith([]string{"update", "backend", "claw", "--token"}, envFor(srv, tok), term{})
-	wantCode(t, r, 3)
-	if !strings.HasPrefix(r.stderr, "NEEDS TTY: --token") {
-		t.Fatalf("stderr = %q", r.stderr)
-	}
-}
-
-func TestSecret_GivenTokenOnNonOpenClawBackendThenUsageError(t *testing.T) {
-	_, srv := newFakeExecutor(t, tok)
-	r := runWith([]string{"update", "backend", "codex-remote", "--token=abc"}, envFor(srv, tok), term{})
-	wantCode(t, r, 2)
-}
-
-// ─── token 三态（spec「token 只显示是否已设置」；执行者问不到绑定设备时报 unknown）──
-
-// withTokenStateBackends 在假执行者里补两个 openclaw 后端：一个确定未设置、一个状态未知。
-func withTokenStateBackends(f *fakeExecutor) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.items[agentrewire.CtlKind_CTL_KIND_BACKEND] = append(f.items[agentrewire.CtlKind_CTL_KIND_BACKEND],
-		backendDoc(&agentrewire.CtlBackend{Id: 11, Name: "claw-unset", Type: "openclaw", TokenState: agentrewire.CtlTokenState_CTL_TOKEN_STATE_UNSET}),
-		backendDoc(&agentrewire.CtlBackend{Id: 12, Name: "claw-far", Type: "openclaw", Device: "far-box", TokenState: agentrewire.CtlTokenState_CTL_TOKEN_STATE_UNKNOWN}))
-}
-
-func TestList_GivenBackendsThenTokenColumnShowsSetDashOrUnknown(t *testing.T) {
-	f, srv := newFakeExecutor(t, tok)
-	withTokenStateBackends(f)
-	r := runWith([]string{"list", "backends"}, envFor(srv, tok), term{})
+	r := runWith([]string{"list", "engines"}, envFor(srv, tok), term{})
 	wantCode(t, r, 0)
 	rows := tableRows(r.stdout)
-	if got := rows[0]; !slices.Equal(got, []string{"ID", "NAME", "TYPE", "DEVICE", "PROVIDER", "MODEL", "TOKEN"}) {
+	if got := rows[0]; !slices.Equal(got, []string{"ID", "NAME", "TYPE", "PROVIDER", "MODEL"}) {
 		t.Fatalf("header = %v", got)
 	}
-	token := map[string]string{}
-	for _, row := range rows[1:] {
-		token[row[1]] = row[len(row)-1]
-	}
-	want := map[string]string{"claude-local": "-", "codex-remote": "-", "claw": "set", "claw-unset": "-", "claw-far": "unknown"}
-	for name, w := range want {
-		if token[name] != w {
-			t.Fatalf("token of %s = %q, want %q (stdout=%q)", name, token[name], w, r.stdout)
+	r = runWith([]string{"get", "engine", "claw"}, envFor(srv, tok), term{})
+	wantCode(t, r, 0)
+	for _, banned := range []string{`"token"`, `"device"`, `"cliPath"`, "apiKey"} {
+		if strings.Contains(r.stdout, banned) {
+			t.Fatalf("engine output must not carry %s: %q", banned, r.stdout)
 		}
 	}
 }
 
-func TestGet_GivenOpenClawBackendThenTokenIsSetUnsetOrUnknown(t *testing.T) {
+func TestEngine_GivenTokenOrDeviceFlagThenUnknownFlagAndNoWrite(t *testing.T) {
 	f, srv := newFakeExecutor(t, tok)
-	withTokenStateBackends(f)
-	for name, want := range map[string]string{"claw": "set", "claw-unset": "unset", "claw-far": "unknown"} {
-		r := runWith([]string{"get", "backend", name}, envFor(srv, tok), term{})
-		wantCode(t, r, 0)
-		var got struct {
-			Token *string `json:"token"`
-		}
-		if err := json.Unmarshal([]byte(r.stdout), &got); err != nil {
-			t.Fatal(err)
-		}
-		if got.Token == nil || *got.Token != want {
-			t.Fatalf("get %s: token = %v, want %q (stdout=%q)", name, got.Token, want, r.stdout)
+	for _, args := range [][]string{
+		{"update", "engine", "claw", "--token=abc"},
+		{"create", "engine", "--type", "codex", "--name", "x", "--device", "build-box"},
+	} {
+		r := runWith(args, envFor(srv, tok), term{})
+		wantCode(t, r, 2)
+		if !strings.Contains(r.stderr, "unknown flag") {
+			t.Fatalf("%v: stderr = %q", args, r.stderr)
 		}
 	}
-	// 没有 token 的类型不出现这个字段。
-	r := runWith([]string{"get", "backend", "codex-remote"}, envFor(srv, tok), term{})
-	wantCode(t, r, 0)
-	if strings.Contains(r.stdout, `"token"`) {
-		t.Fatalf("codex backend must not show a token field: %q", r.stdout)
+	if f.writeCount() != 0 {
+		t.Fatal("no write must be sent")
+	}
+}
+
+func TestBackend_GivenTheOldResourceNameThenUnknownResource(t *testing.T) {
+	_, srv := newFakeExecutor(t, tok)
+	r := runWith([]string{"list", "backends"}, envFor(srv, tok), term{})
+	wantCode(t, r, 2)
+	if !strings.Contains(r.stderr, "engine") {
+		t.Fatalf("stderr = %q, want the resource list to name engine", r.stderr)
 	}
 }
 
@@ -837,6 +899,21 @@ func TestConnection_GivenUnreachableExecutorThenExit1(t *testing.T) {
 
 // ─── help ──────────────────────────────────────────────────────────────
 
+func TestHelp_GivenProviderThenEnableIsUpdateOnly(t *testing.T) {
+	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
+	r := runWith([]string{"help", "provider"}, noEnv, term{})
+	wantCode(t, r, 0)
+	for _, line := range strings.Split(r.stdout, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "--enable") {
+			if !strings.Contains(line, "update only") {
+				t.Fatalf("--enable line = %q, want (update only)", line)
+			}
+			return
+		}
+	}
+	t.Fatalf("stdout has no --enable line:\n%s", r.stdout)
+}
+
 func TestHelp_GivenResourceThenFlagsAndSecretsWithoutConnecting(t *testing.T) {
 	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
 	r := runWith([]string{"help", "provider"}, noEnv, term{})
@@ -848,9 +925,9 @@ func TestHelp_GivenResourceThenFlagsAndSecretsWithoutConnecting(t *testing.T) {
 	}
 }
 
-func TestHelp_GivenBackendTypeThenItsConfigFieldsOnly(t *testing.T) {
+func TestHelp_GivenEngineTypeThenItsConfigFieldsOnly(t *testing.T) {
 	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
-	r := runWith([]string{"help", "backend", "codex"}, noEnv, term{})
+	r := runWith([]string{"help", "engine", "codex"}, noEnv, term{})
 	wantCode(t, r, 0)
 	if !strings.Contains(r.stdout, "sandbox") || !strings.Contains(r.stdout, "approval") {
 		t.Fatalf("stdout = %q", r.stdout)
@@ -860,15 +937,13 @@ func TestHelp_GivenBackendTypeThenItsConfigFieldsOnly(t *testing.T) {
 	}
 }
 
-// openclaw 的帮助说明 get / list 里 token 状态的三种写法，unknown 的含义要说清。
-func TestHelp_GivenOpenClawThenTokenStatesExplained(t *testing.T) {
+// openclaw 的帮助不再有 token：引擎配置不带凭据，凭据属于设备。
+func TestHelp_GivenOpenClawThenNoTokenFlagButTheDeviceOwnsCredentials(t *testing.T) {
 	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
-	r := runWith([]string{"help", "backend", "openclaw"}, noEnv, term{})
+	r := runWith([]string{"help", "engine", "openclaw"}, noEnv, term{})
 	wantCode(t, r, 0)
-	for _, want := range []string{"set / unset / unknown", "cannot be asked"} {
-		if !strings.Contains(r.stdout, want) {
-			t.Fatalf("stdout = %q, want %q", r.stdout, want)
-		}
+	if strings.Contains(r.stdout, "--token") || !strings.Contains(r.stdout, "a device keeps its own") {
+		t.Fatalf("stdout = %q", r.stdout)
 	}
 }
 
@@ -881,7 +956,7 @@ func TestHelp_GivenTypeNeedingProviderThenExampleCarriesIt(t *testing.T) {
 		// antigravity 必须绑定 gemini 供应商（规格「建后端：必须绑定一个 gemini 供应商」）。
 		"antigravity": {"--provider "},
 	} {
-		r := runWith([]string{"help", "backend", typ}, noEnv, term{})
+		r := runWith([]string{"help", "engine", typ}, noEnv, term{})
 		wantCode(t, r, 0)
 		_, example, _ := strings.Cut(r.stdout, "Example:")
 		for _, want := range wants {
@@ -893,7 +968,7 @@ func TestHelp_GivenTypeNeedingProviderThenExampleCarriesIt(t *testing.T) {
 }
 
 func TestHelp_GivenUnknownResourceOrTypeThenUsageError(t *testing.T) {
-	for _, args := range [][]string{{"help", "widget"}, {"help", "backend", "nope"}} {
+	for _, args := range [][]string{{"help", "widget"}, {"help", "engine", "nope"}, {"help", "backend"}} {
 		r := runWith(args, noEnv, term{})
 		wantCode(t, r, 2)
 	}
@@ -1006,7 +1081,6 @@ func TestGet_GivenDigitOnlyNameThenLocatedByName(t *testing.T) {
 func TestWrite_GivenEmptyRepeatableReferenceThenUsageErrorAndNoWrite(t *testing.T) {
 	f, srv := newFakeExecutor(t, tok)
 	for _, args := range [][]string{
-		{"create", "agent", "--name", "h", "--backend="},
 		{"update", "project", "agentre", "--add-member="},
 		{"update", "project", "agentre", "--remove-member="},
 	} {
@@ -1052,11 +1126,11 @@ func TestGet_GivenProviderThenBaseURLFieldNamedLikeItsFlag(t *testing.T) {
 }
 
 // CLI 路径覆盖不在本 spec 范围内：没有 --cli-path。
-func TestBackend_GivenCLIPathFlagThenUnknownFlag(t *testing.T) {
+func TestEngine_GivenCLIPathFlagThenUnknownFlag(t *testing.T) {
 	f, srv := newFakeExecutor(t, tok)
 	for _, args := range [][]string{
-		{"create", "backend", "--name", "b", "--type", "codex", "--cli-path", "/usr/bin/codex"},
-		{"update", "backend", "codex-remote", "--cli-path", "/usr/bin/codex"},
+		{"create", "engine", "--name", "b", "--type", "codex", "--cli-path", "/usr/bin/codex"},
+		{"update", "engine", "codex-main", "--cli-path", "/usr/bin/codex"},
 	} {
 		r := runWith(args, envFor(srv, tok), term{})
 		wantCode(t, r, 2)

@@ -42,7 +42,10 @@ func TestGivenStatusWithVersionWhenPrintingThenShowsDaemonBuildIdentity(t *testi
 	assert.Contains(t, buf.String(), "Version: v1.2.3 (abcdef1)\n")
 }
 
-func TestGivenOlderStatusWithoutVersionWhenPrintingThenStillRenders(t *testing.T) {
+// TestGivenStatusWithoutVersionWhenPrintingThenStillRenders 钉住缺值那一档：应答是一张
+// map，取不出某一项时那一行整行不印，其余照常印。证书就是今天真会缺席的一项——只用 ws
+// 的 LAN 端口不报它。
+func TestGivenStatusWithoutVersionWhenPrintingThenStillRenders(t *testing.T) {
 	var buf bytes.Buffer
 	printStatus(&buf, map[string]any{
 		"pid":              float64(1),

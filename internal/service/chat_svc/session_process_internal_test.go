@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/protorpctest"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 )
@@ -38,8 +38,13 @@ func TestListRemoteSessionProcesses_GivenNoCachedRuntime_ThenDoesNotCreateOne(t 
 	svc := &chatSvc{emitter: NoopEmitter{}}
 	svc.setConnPoolForTest(pool)
 
-	be := &agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), DeviceFingerprint: testDeviceFingerprint(7), Status: consts.ACTIVE,
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:     12,
+			Type:   string(engine_profile_entity.TypeClaudeCode),
+			Status: consts.ACTIVE,
+		},
+		DeviceFingerprint: testDeviceFingerprint(7),
 	}
 	sess := &chat_entity.Session{ID: 42, ConversationID: convID(42)}
 

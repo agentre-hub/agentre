@@ -81,3 +81,21 @@ func TestHookEventRepo_CreateIfAbsent_Error(t *testing.T) {
 	assert.False(t, created)
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
+
+func TestHookRepo_Create_GivenDisabled_ThenInsertKeepsZero(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	mock.ExpectBegin()
+	mock.ExpectExec("INSERT INTO `hooks`").WithArgs(
+		"disabled", "bash", "", "echo hi", "0 * * * *", "UTC", "[]", "{}", int64(0), 0,
+		int64(0), "", "", int64(0), int64(0), consts.ACTIVE, int64(1000), int64(1000),
+	).WillReturnResult(sqlmock.NewResult(5, 1))
+	mock.ExpectCommit()
+
+	err := hook_repo.NewHook().Create(ctx, &hook_entity.Hook{
+		Name: "disabled", Interpreter: "bash", Command: "echo hi", ScheduleExpr: "0 * * * *",
+		Timezone: "UTC", EnvJSON: "[]", StateJSON: "{}", Enabled: 0,
+		Status: consts.ACTIVE, Createtime: 1000, Updatetime: 1000,
+	})
+	require.NoError(t, err)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}

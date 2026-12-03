@@ -11,7 +11,7 @@ import {
   fallbackPermissionModeMetaUI,
   formatTokens,
 } from "@agentre-hub/agentre-ui";
-import { ListAgentBackends } from "@/../wailsjs/go/app/App";
+import { ListEngineProfiles } from "@/../wailsjs/go/app/App";
 import { useSessionRoot } from "@/stores/session-root-store";
 
 import type { chat_svc } from "../../../../wailsjs/go/models";
@@ -49,17 +49,17 @@ type Props = {
 /** 与标题栏菜单一致：只有这三类 CLI 后端有「启动命令」。 */
 const LAUNCH_COMMAND_BACKENDS = new Set(["claudecode", "codex", "piagent"]);
 
-/** 用户给这个后端起的名字。查不到（没有这个后端 / 请求失败）返回 null，该行不显示。 */
-function useBackendName(agentBackendId: number): string | null {
+/** 会话钉住的那份引擎配置的名字。查不到（没有这份配置 / 请求失败）返回 null，该行不显示。 */
+function useEngineProfileName(engineProfileId: number): string | null {
   const [name, setName] = React.useState<string | null>(null);
   React.useEffect(() => {
     let cancelled = false;
     setName(null);
-    if (agentBackendId <= 0) return;
-    ListAgentBackends()
+    if (engineProfileId <= 0) return;
+    ListEngineProfiles()
       .then((res) => {
         if (cancelled) return;
-        const found = res?.items?.find((b) => b.id === agentBackendId);
+        const found = res?.items?.find((p) => p.id === engineProfileId);
         setName(found?.name ? found.name : null);
       })
       .catch(() => {
@@ -68,7 +68,7 @@ function useBackendName(agentBackendId: number): string | null {
     return () => {
       cancelled = true;
     };
-  }, [agentBackendId]);
+  }, [engineProfileId]);
   return name;
 }
 
@@ -171,7 +171,7 @@ function CarriedMemory({ sections }: { sections: string[][] }) {
 export function SessionInfoToolWindow({ sessionId, info }: Props) {
   const { t } = useTranslation();
   const { session } = info;
-  const backendName = useBackendName(session?.agentBackendId ?? 0);
+  const engineName = useEngineProfileName(session?.engineProfileId ?? 0);
   const { roots, currentRoot } = useSessionRoot(sessionId);
 
   if (!session) return null;
@@ -214,9 +214,9 @@ export function SessionInfoToolWindow({ sessionId, info }: Props) {
             <span>{session.agentName}</span>
           </span>
         </Row>
-        {backendName ? (
-          <Row rowKey="backend" label={t("sessionInfoToolWindow.rows.backend")}>
-            {backendName} ·{" "}
+        {engineName ? (
+          <Row rowKey="engine" label={t("sessionInfoToolWindow.rows.engine")}>
+            {engineName} ·{" "}
             {session.deviceID
               ? session.deviceName || session.deviceID
               : t("deviceTag.local")}

@@ -159,7 +159,7 @@ func Vectors() []Vector {
 		// ── 运行族 ──────────────────────────────────────────────────────────
 		// map<string,bool> / 嵌套 repeated / bytes 透传都在这一条上。
 		{"runtime-run-request", &agentrewire.RuntimeRunRequest{
-			Backend: &agentrewire.AgentBackend{
+			EngineProfile: &agentrewire.EngineProfile{
 				Id: 7, Type: "claudecode", Name: "Claude",
 				LlmProviderKey: "11111111-2222-3333-4444-555555555555",
 			},
@@ -187,7 +187,7 @@ func Vectors() []Vector {
 		}},
 		// 无锚点恢复:provider_session_id 留空 + fresh_session=true。
 		{"runtime-run-request-fresh", &agentrewire.RuntimeRunRequest{
-			Backend:        &agentrewire.AgentBackend{Type: "claudecode"},
+			EngineProfile:  &agentrewire.EngineProfile{Type: "claudecode"},
 			AgentId:        7,
 			ConversationId: sid,
 			Cwd:            "/home/agent/proj",

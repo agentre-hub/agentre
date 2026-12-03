@@ -52,7 +52,7 @@ type ToolCall struct {
 	ParentToolCallID string
 	SubagentRunID    string
 	// Cwd 是执行侧(本机进程或 agentred)产生这次调用时 AI 所在的目录;空 = 执行侧
-	// 没有这项信息(旧 agentred / 尚未产出它的后端),消费方回落到会话工作目录。
+	// 没有这项信息(尚未产出它的后端),消费方回落到会话工作目录。
 	Cwd string
 }
 

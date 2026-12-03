@@ -384,15 +384,13 @@ describe("「变更」页 · 空态、错误与自动重拉", () => {
 
   it("surfaces the backend failure verbatim with a retry that refetches", async () => {
     gitChangesMock.mockRejectedValueOnce(
-      new Error("Remote agentred is too old; please upgrade to use this view"),
+      new Error("Remote device refused the request"),
     );
     gitChangesMock.mockResolvedValue(changesView([{ path: "a.go" }]));
     renderSidebar({});
 
     expect(
-      await screen.findByText(
-        "Remote agentred is too old; please upgrade to use this view",
-      ),
+      await screen.findByText("Remote device refused the request"),
     ).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: /retry/i }));

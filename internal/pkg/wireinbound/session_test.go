@@ -32,7 +32,7 @@ func TestProtobufDurableNotificationCarriesCreatetime(t *testing.T) {
 	require.NotNil(t, got.GetPayload())
 }
 
-// 没报过时刻的对端(还没升级的 agentred)交出 0。0 必须原样过去而不是被就地补成当下:
+// 没有时刻的通知交出 0。0 必须原样过去而不是被就地补成当下:
 // 「不知道」与「刚刚」在下游要走两条路,后者会给一条两天前的对话盖上今天的时间。
 func TestProtobufDurableNotificationKeepsAnUnreportedCreatetimeZero(t *testing.T) {
 	entry := remotewire.DurableNotification{

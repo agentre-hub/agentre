@@ -1,3 +1,5 @@
+import type { DeviceLabelParts } from "../../device/device-label";
+
 import type { MentionSources } from "./types";
 
 // 只依赖字段子集(结构化类型),避免耦合完整 AgentSlim / ProjectFlat 形状。
@@ -11,7 +13,12 @@ type ProjectLike = {
 };
 // 设备只按指纹认人 —— 两个宿主的设备 id 是各自的、含义不同,指纹才是同一台机器
 // 在哪儿都成立的身份(见 mentions/xml.ts 的 MentionRef.fp)。
-type DeviceLike = { fp: string; name: string; online?: boolean };
+type DeviceLike = {
+  fp: string;
+  name: string;
+  online?: boolean;
+  displayParts?: DeviceLabelParts;
+};
 
 export function buildMentionSources(
   agents: AgentLike[],
@@ -37,6 +44,7 @@ export function buildMentionSources(
       kind: "device",
       refId: 0,
       label: d.name,
+      displayParts: d.displayParts,
       fp: d.fp,
       online: d.online ?? false,
     })),

@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -15,11 +15,24 @@ const appMocks = vi.hoisted(() => ({
 
 vi.mock("../../../../../wailsjs/go/app/App", () => appMocks);
 
+const runtimeMocks = vi.hoisted(() => ({
+  handlers: new Map<string, (payload: unknown) => void>(),
+}));
+
+vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
+  EventsOn: (name: string, handler: (payload: unknown) => void) => {
+    runtimeMocks.handlers.set(name, handler);
+    return () => runtimeMocks.handlers.delete(name);
+  },
+}));
+
 const sonnerMocks = vi.hoisted(() => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
 vi.mock("sonner", () => sonnerMocks);
+
+import i18n from "@/i18n";
 
 import { SyncPanel } from "../sync-panel";
 
@@ -107,6 +120,98 @@ describe("SyncPanel", () => {
       expect(await screen.findByText("3 pending")).toBeInTheDocument();
       expect(screen.getByText("14m ago")).toBeInTheDocument();
       expect(screen.queryByText("Pending")).not.toBeInTheDocument();
+    });
+
+    it("shows its own version-mismatch state with both versions and keeps pending + retry visible", async () => {
+      const user = userEvent.setup();
+      appMocks.SyncStatus.mockResolvedValueOnce({
+        ...IDLE_STATUS,
+        pendingCount: 2,
+        versionMismatch: { serverVersion: "0.2.0", clientVersion: "0.1.0" },
+      });
+      appMocks.SyncNow.mockResolvedValueOnce(undefined);
+      appMocks.SyncStatus.mockResolvedValueOnce(IDLE_STATUS);
+      render(<SyncPanel />);
+
+      expect(
+        await screen.findByText("Sync version mismatch"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "The server uses 0.2.0; this computer uses 0.1.0. Both sides must use the same version.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Pending")).toBeInTheDocument();
+      expect(screen.getByText("2")).toBeInTheDocument();
+      expect(
+        screen.queryByText("Can't reach the account server"),
+      ).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole("button", { name: "Retry now" }));
+      expect(appMocks.SyncNow).toHaveBeenCalledTimes(1);
+      await waitFor(() =>
+        expect(screen.getByText("Up to date")).toBeInTheDocument(),
+      );
+      expect(
+        screen.queryByText("Sync version mismatch"),
+      ).not.toBeInTheDocument();
+    });
+
+    it("clears by itself when the versions match again, without focus or retry", async () => {
+      appMocks.SyncStatus.mockResolvedValueOnce({
+        ...IDLE_STATUS,
+        versionMismatch: { serverVersion: "0.2.0", clientVersion: "0.1.0" },
+      });
+      appMocks.SyncStatus.mockResolvedValueOnce(IDLE_STATUS);
+      render(<SyncPanel />);
+      await screen.findByText("Sync version mismatch");
+
+      act(() => {
+        runtimeMocks.handlers.get("server.state")?.({
+          kind: "sync_version_ok",
+        });
+      });
+      expect(await screen.findByText("Up to date")).toBeInTheDocument();
+      expect(
+        screen.queryByText("Sync version mismatch"),
+      ).not.toBeInTheDocument();
+    });
+
+    it("says the server did not report a version when that side is empty", async () => {
+      appMocks.SyncStatus.mockResolvedValue({
+        ...IDLE_STATUS,
+        versionMismatch: { serverVersion: "", clientVersion: "0.1.0" },
+      });
+      render(<SyncPanel />);
+
+      expect(
+        await screen.findByText("Sync version mismatch"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "The server did not report a version; this computer uses 0.1.0. Both sides must use the same version.",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("shows the version-mismatch state in Chinese from the real locale file", async () => {
+      await i18n.changeLanguage("zh-CN");
+      appMocks.SyncStatus.mockResolvedValue({
+        ...IDLE_STATUS,
+        pendingCount: 1,
+        versionMismatch: { serverVersion: "0.2.0", clientVersion: "0.1.0" },
+      });
+      render(<SyncPanel />);
+
+      expect(await screen.findByText("同步版本不一致")).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "服务端版本 0.2.0，本机版本 0.1.0。两端需要使用同一版本。",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByText("待同步")).toBeInTheDocument();
+      expect(screen.getByText("1 项")).toBeInTheDocument();
+      expect(screen.queryByText("连不上账号服务器")).not.toBeInTheDocument();
     });
 
     it("shows the unreachable reason and a retry button that re-syncs", async () => {

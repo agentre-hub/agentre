@@ -175,7 +175,7 @@ func TestReplay_LegacyClaudeAgentAndLocalBashStayCompatible(t *testing.T) {
 	assert.Equal(t, "inspect", got.Blocks[0].Canonical.AgentSpawn.Prompt)
 	assert.Empty(t, got.Blocks[0].Canonical.AgentSpawn.Mode)
 	assert.Empty(t, got.Blocks[0].Canonical.AgentSpawn.Runs)
-	assert.Nil(t, got.Blocks[1].Canonical, "legacy local_bash state alone must not prove AgentSpawn")
+	assert.Nil(t, got.Blocks[1].Canonical, "a local_bash state alone must not prove AgentSpawn")
 }
 
 func TestReplay_PlanBlockSetsCanonicalPlanUpdate(t *testing.T) {

@@ -398,7 +398,7 @@ func TestSessionRepo_Create(t *testing.T) {
 			"", "", // cli_model_mode, cli_model
 			"max",                  // reasoning_effort —— 草稿态选好的档位随建档一并落库(spec 2026-09-01「新建会话」)
 			int64(0), "", int64(0), // exec_device_id, exec_device_fingerprint, event_cursor —— 新建会话默认本机执行、无游标
-			int64(0),  // exec_agent_backend_id —— 新建会话默认未钉住任何一档
+			int64(0),  // engine_profile_id —— 新建会话默认未钉住引擎配置
 			"", false, // memory_snapshot, memory_snapshot_taken —— 新建会话等首个回合再取记忆快照
 			consts.ACTIVE, sqlmock.AnyArg(), sqlmock.AnyArg(), // status, createtime, updatetime
 		).
@@ -621,23 +621,147 @@ func TestSessionRepo_UpdateContextWindow(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestSessionRepo_UpdateExecDaemon 钉死「这条会话跑在哪台 daemon 上、钉在哪一档」的
-// 写入 SQL(R15b / 决策36)。关键不变式:(实例标识, 游标) 必须始终是同一个 daemon 实例上
-// 的一对 —— 改绑到另一台 daemon 时,老游标指的是老 daemon 帧编号里的位置,必须在同一
-// 条语句里归零;换成两次写(先改绑再清游标)会留下一个「游标看起来对新 daemon 有效」
-// 的崩溃窗口。exec_agent_backend_id 与设备/实例标识同一条语句一并写。
+// TestSessionRepo_UpdateExecDaemon 钉死「这条会话跑在哪台 daemon 上」的写入 SQL(R12)。两条不变式
+// 都在**同一条**语句里:
+//   - (实例标识, 游标) 始终是同一个 daemon 实例上的一对:实例标识变了,老游标指的是老实例
+//     帧编号里的位置,必须归零;拆成两次写会留下一个「游标看起来对新 daemon 有效」的崩溃窗口。
+//   - 只更新已经钉住、且仍是这台设备的会话(同一个配对行,或同一个实例标识):没钉住的会话只
+//     写设备就成了只钉一半,已钉住的会话不能换设备。先查再写挡不住中间的并发写入,所以在 WHERE 里。
 func TestSessionRepo_UpdateExecDaemon(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := chat_repo.NewSession()
 
 	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE `chat_sessions` SET `event_cursor`=CASE WHEN exec_device_fingerprint = \\? THEN event_cursor ELSE 0 END,`exec_agent_backend_id`=\\?,`exec_device_fingerprint`=\\?,`exec_device_id`=\\?,`updatetime`=\\? WHERE id = \\? AND status = \\?").
-		WithArgs("sha256:beef", int64(51), "sha256:beef", int64(3), sqlmock.AnyArg(), int64(42), consts.ACTIVE).
+	mock.ExpectExec("^UPDATE `chat_sessions` SET `event_cursor`=CASE WHEN exec_device_fingerprint = \\? THEN event_cursor ELSE 0 END,`exec_device_fingerprint`=\\?,`exec_device_id`=\\?,`updatetime`=\\? "+
+		"WHERE \\(id = \\? AND status = \\? AND engine_profile_id > \\?\\) AND \\(exec_device_id = \\? OR exec_device_fingerprint = \\?\\)$").
+		WithArgs("sha256:beef", "sha256:beef", int64(3), sqlmock.AnyArg(), int64(42), consts.ACTIVE, 0, int64(3), "sha256:beef").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
-	require.NoError(t, repo.UpdateExecDaemon(ctx, 42, 3, "sha256:beef", 51))
+	require.NoError(t, repo.UpdateExecDaemon(ctx, 42, 3, "sha256:beef"))
 	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// 没有一行符合(没钉住 / 已钉在别的设备 / 已软删)不是错误:那条会话本来就不该动。写库失败照常报出。
+func TestSessionRepo_UpdateExecDaemon_GivenNoMatchingRowOrAFailure(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	repo := chat_repo.NewSession()
+
+	mock.ExpectBegin()
+	mock.ExpectExec("^UPDATE `chat_sessions`").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+	require.NoError(t, repo.UpdateExecDaemon(ctx, 42, 3, "sha256:beef"))
+
+	mock.ExpectBegin()
+	mock.ExpectExec("^UPDATE `chat_sessions`").WillReturnError(errors.New("disk I/O error"))
+	mock.ExpectRollback()
+	require.Error(t, repo.UpdateExecDaemon(ctx, 42, 3, "sha256:beef"))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestSessionRepo_PinSession 钉死第一轮钉住的写入(spec 2026-11-25 决策 10):引擎配置与设备
+// 三列(连同换设备时归零的游标)在**一条**语句里写,先写先得 —— WHERE 只放行未软删、还没钉
+// 引擎配置、且设备列为空或就是这台设备的会话;没写进去时报出是哪一种,不能当成已保存。
+func TestSessionRepo_PinSession(t *testing.T) {
+	const update = "^UPDATE `chat_sessions` SET `engine_profile_id`=\\?," +
+		"`event_cursor`=CASE WHEN exec_device_fingerprint = \\? THEN event_cursor ELSE 0 END," +
+		"`exec_device_fingerprint`=\\?,`exec_device_id`=\\?,`updatetime`=\\? " +
+		"WHERE id = \\? AND status = \\? AND engine_profile_id = \\? AND exec_device_fingerprint IN \\(\\?,\\?\\)$"
+	const reread = "^SELECT \\* FROM `chat_sessions` WHERE id = \\? AND status = \\?"
+	remote := chat_repo.SessionPin{EngineProfileID: 51, ExecDeviceID: 3, ExecDeviceFingerprint: "sha256:beef"}
+
+	expectUpdate := func(mock sqlmock.Sqlmock, pin chat_repo.SessionPin, affected int64) {
+		mock.ExpectBegin()
+		mock.ExpectExec(update).
+			WithArgs(pin.EngineProfileID, string(pin.ExecDeviceFingerprint), string(pin.ExecDeviceFingerprint),
+				pin.ExecDeviceID, sqlmock.AnyArg(), int64(42), consts.ACTIVE, 0, "", string(pin.ExecDeviceFingerprint)).
+			WillReturnResult(sqlmock.NewResult(0, affected))
+		mock.ExpectCommit()
+	}
+	columns := []string{"id", "status", "engine_profile_id", "exec_device_id", "exec_device_fingerprint"}
+
+	for _, tc := range []struct {
+		name string
+		pin  chat_repo.SessionPin
+	}{
+		{"Given an unpinned session, When pinning a remote device, Then one statement writes every pin column", remote},
+		{"Given an unpinned session, When pinning this computer, Then the device columns are written as local in the same statement",
+			chat_repo.SessionPin{EngineProfileID: 51}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, _, mock := testutils.Database(t)
+			expectUpdate(mock, tc.pin, 1)
+
+			res, err := chat_repo.NewSession().PinSession(ctx, 42, tc.pin)
+			require.NoError(t, err)
+			assert.Equal(t, chat_repo.SessionPinResult{Outcome: chat_repo.SessionPinSaved, Stored: tc.pin}, res)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+
+	for _, tc := range []struct {
+		name   string
+		row    []any // nil = 这一行查不到
+		want   chat_repo.SessionPinOutcome
+		stored chat_repo.SessionPin
+	}{
+		{"Given the session is already pinned to the same target, Then nothing is written and it reports unchanged with the stored row id",
+			[]any{42, consts.ACTIVE, 51, 9, "sha256:beef"}, chat_repo.SessionPinUnchanged,
+			chat_repo.SessionPin{EngineProfileID: 51, ExecDeviceID: 9, ExecDeviceFingerprint: "sha256:beef"}},
+		{"Given a concurrent first turn pinned another profile, Then it reports a conflict with the stored pin",
+			[]any{42, consts.ACTIVE, 52, 3, "sha256:beef"}, chat_repo.SessionPinConflict,
+			chat_repo.SessionPin{EngineProfileID: 52, ExecDeviceID: 3, ExecDeviceFingerprint: "sha256:beef"}},
+		{"Given a concurrent first turn pinned the same profile on this computer, Then it reports a conflict",
+			[]any{42, consts.ACTIVE, 51, 0, ""}, chat_repo.SessionPinConflict,
+			chat_repo.SessionPin{EngineProfileID: 51}},
+		{"Given the device column already names another device and no profile is pinned, Then it reports a conflict",
+			[]any{42, consts.ACTIVE, 0, 4, "sha256:other"}, chat_repo.SessionPinConflict,
+			chat_repo.SessionPin{ExecDeviceID: 4, ExecDeviceFingerprint: "sha256:other"}},
+		{"Given the session is missing or soft-deleted, Then it reports missing instead of success",
+			nil, chat_repo.SessionPinMissing, chat_repo.SessionPin{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, _, mock := testutils.Database(t)
+			expectUpdate(mock, remote, 0)
+			rows := sqlmock.NewRows(columns)
+			if tc.row != nil {
+				values := make([]driver.Value, len(tc.row))
+				for i, v := range tc.row {
+					values[i] = v
+				}
+				rows.AddRow(values...)
+			}
+			mock.ExpectQuery(reread).WithArgs(int64(42), consts.ACTIVE, 1).WillReturnRows(rows)
+
+			res, err := chat_repo.NewSession().PinSession(ctx, 42, remote)
+			require.NoError(t, err)
+			assert.Equal(t, chat_repo.SessionPinResult{Outcome: tc.want, Stored: tc.stored}, res)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+
+	t.Run("Given the write fails, Then the error is returned and no outcome is claimed", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		mock.ExpectBegin()
+		mock.ExpectExec(update).WillReturnError(errors.New("disk full"))
+		mock.ExpectRollback()
+
+		res, err := chat_repo.NewSession().PinSession(ctx, 42, remote)
+		require.ErrorContains(t, err, "disk full")
+		assert.Zero(t, res)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("Given nothing was written and the row cannot be read back, Then the error is returned and no outcome is claimed", func(t *testing.T) {
+		ctx, _, mock := testutils.Database(t)
+		expectUpdate(mock, remote, 0)
+		mock.ExpectQuery(reread).WillReturnError(errors.New("read failed"))
+
+		res, err := chat_repo.NewSession().PinSession(ctx, 42, remote)
+		require.ErrorContains(t, err, "read failed")
+		assert.Zero(t, res)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
 }
 
 // TestSessionRepo_SaveMemorySnapshot 钉死会话记忆快照的写入(spec 2026-11-11 决策 11):
@@ -704,7 +828,7 @@ func TestSessionRepo_SaveMemorySnapshot(t *testing.T) {
 // TestSessionRepo_UpdateEventCursor 钉死游标推进的写入 SQL:只动 event_cursor,
 // 不能把执行位置或实例标识一起改掉(否则游标与 daemon 的绑定关系就断了);
 // 且 WHERE 必须带上实例标识 —— 会话已改绑到别的 daemon 后,老连接上迟到的一条
-// 通知不得把老 daemon 的 seq 写到新 daemon 的记录上。
+// 通知不得把先前那个 daemon 实例的 seq 写到新实例的记录上。
 func TestSessionRepo_UpdateEventCursor(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 	repo := chat_repo.NewSession()
@@ -745,19 +869,18 @@ func TestSessionRepo_UpdateKeepsRemoteExecColumns(t *testing.T) {
 		"agent_status":            "running",
 		"exec_device_id":          int64(0),
 		"exec_device_fingerprint": "",
-		"exec_agent_backend_id":   int64(0),
 		"event_cursor":            int64(0),
 	}
 	captureUpdatedRow(t, gdb, row)
 
-	// 轮次开始时读出来的实体:还没 borrow 到远端,四列都是零值。
+	// 轮次开始时读出来的实体:还没 borrow 到远端,三列都是零值。
 	sess := &chat_entity.Session{ID: 42, AgentStatus: "running", Status: consts.ACTIVE}
 
-	// 写 1:borrow 到 daemon 2 时记下执行位置与钉住的档(chat_svc.recordExecDaemon)。
+	// 写 1:borrow 到 daemon 2 时记下执行位置(chat_svc.recordExecDaemon)。
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE `chat_sessions`").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
-	require.NoError(t, repo.UpdateExecDaemon(ctx, 42, 2, "sha256:beef", 51))
+	require.NoError(t, repo.UpdateExecDaemon(ctx, 42, 2, "sha256:beef"))
 
 	// 写 2:消费到 seq 33 时推进游标(chat_svc 的游标端口 SaveCursor)。
 	mock.ExpectBegin()
@@ -774,36 +897,34 @@ func TestSessionRepo_UpdateKeepsRemoteExecColumns(t *testing.T) {
 
 	assert.Equal(t, int64(2), row["exec_device_id"], "收尾不得把执行位置抹回本机")
 	assert.Equal(t, devicefp.Carrier("sha256:beef"), row["exec_device_fingerprint"], "收尾不得抹掉 daemon 实例标识")
-	assert.Equal(t, int64(51), row["exec_agent_backend_id"], "收尾不得把钉住的执行目标档抹回未钉住")
 	assert.Equal(t, int64(33), row["event_cursor"], "收尾不得把游标冲回 0")
 	assert.Equal(t, "idle", row["agent_status"], "收尾本来要写的状态照常落库")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
-// TestSessionRepo_UpdateKeepsExecAgentBackendID 单独锁住会话粘性回归守卫
-// (R15b / 决策36):exec_agent_backend_id 是与 exec_device_id / exec_device_fingerprint
-// 并列的第四列,由同一条 UpdateExecDaemon 语句一并写入、一并加进 Update 的 Omit 清单;
-// 轮次收尾的整行 Save 用的是轮次开始时读出的旧实体(那时这一列还是 0),若它没被 Omit,
-// 收尾会把刚钉住的档抹回 0 —— 下一轮又变成重挑,直接违反决策36「不因为它离线就改派」
-// 的前提(钉住的值本身就会消失)。
-func TestSessionRepo_UpdateKeepsExecAgentBackendID(t *testing.T) {
+// TestSessionRepo_UpdateKeepsEngineProfileID 单独锁住会话粘性回归守卫(spec 2026-11-25
+// 决策 10):engine_profile_id 只由 PinSession 窄写、不在 Update 的白名单里;
+// 轮次收尾的整行 Save 用的是轮次开始时读出的旧实体(那时这一列还是 0),若它混进了
+// SET,收尾会把刚钉住的引擎配置抹回 0 —— 下一轮又按成员当前生效的配置重新派发。
+func TestSessionRepo_UpdateKeepsEngineProfileID(t *testing.T) {
 	ctx, gdb, mock := testutils.Database(t)
 	repo := chat_repo.NewSession()
 
 	row := map[string]any{
-		"agent_status":          "running",
-		"exec_agent_backend_id": int64(0),
+		"agent_status":      "running",
+		"engine_profile_id": int64(0),
 	}
 	captureUpdatedRow(t, gdb, row)
 
 	// 轮次开始时读出来的实体:还没钉住,这一列是零值。
 	sess := &chat_entity.Session{ID: 42, AgentStatus: "running", Status: consts.ACTIVE}
 
-	// 写 1:首轮挑到 backend 51,PickExecTarget 的结果钉住并写回。
+	// 写 1:首轮派发选中引擎配置 51,钉住并写回。
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE `chat_sessions`").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
-	require.NoError(t, repo.UpdateExecDaemon(ctx, 42, 0, "", 51))
+	_, err := repo.PinSession(ctx, 42, chat_repo.SessionPin{EngineProfileID: 51})
+	require.NoError(t, err)
 
 	// 写 2:running → idle 收尾,用的是上面那份**没跟着变**的内存实体。
 	sess.AgentStatus = "idle"
@@ -812,7 +933,7 @@ func TestSessionRepo_UpdateKeepsExecAgentBackendID(t *testing.T) {
 	mock.ExpectCommit()
 	require.NoError(t, repo.Update(ctx, sess))
 
-	assert.Equal(t, int64(51), row["exec_agent_backend_id"], "收尾不得把钉住的执行目标档抹回未钉住")
+	assert.Equal(t, int64(51), row["engine_profile_id"], "收尾不得把钉住的引擎配置抹回未钉住")
 	assert.Equal(t, "idle", row["agent_status"], "收尾本来要写的状态照常落库")
 	require.NoError(t, mock.ExpectationsWereMet())
 }
@@ -997,7 +1118,7 @@ func TestSessionRepo_UpdateWritesOnlyWhitelistedColumns(t *testing.T) {
 		"context_window":            999,
 		"exec_device_id":            int64(77),
 		"exec_device_fingerprint":   "sentinel-fingerprint",
-		"exec_agent_backend_id":     int64(88),
+		"engine_profile_id":         int64(88),
 		"event_cursor":              int64(66),
 		"status":                    consts.DELETE,
 		"last_read_at":              int64(55),
@@ -1024,7 +1145,7 @@ func TestSessionRepo_UpdateWritesOnlyWhitelistedColumns(t *testing.T) {
 		ContextWindow:          1,
 		ExecDeviceID:           1,
 		ExecDeviceFingerprint:  "stale-fingerprint",
-		ExecAgentBackendID:     1,
+		EngineProfileID:        1,
 		EventCursor:            1,
 		LastReadAt:             1,
 	}
@@ -1048,7 +1169,7 @@ func TestSessionRepo_UpdateWritesOnlyWhitelistedColumns(t *testing.T) {
 	assert.Equal(t, 999, row["context_window"], "context_window 有专用窄写,整行回写不得碰它")
 	assert.Equal(t, int64(77), row["exec_device_id"], "exec_device_id 有专用窄写,整行回写不得碰它")
 	assert.Equal(t, "sentinel-fingerprint", row["exec_device_fingerprint"], "exec_device_fingerprint 有专用窄写,整行回写不得碰它")
-	assert.Equal(t, int64(88), row["exec_agent_backend_id"], "exec_agent_backend_id 有专用窄写,整行回写不得碰它")
+	assert.Equal(t, int64(88), row["engine_profile_id"], "engine_profile_id 有专用窄写,整行回写不得碰它")
 	assert.Equal(t, int64(66), row["event_cursor"], "event_cursor 有专用窄写,整行回写不得碰它")
 	assert.Equal(t, consts.DELETE, row["status"], "status 由 SoftDelete 专用窄写,整行回写不得把软删的会话拍回 ACTIVE")
 	assert.Equal(t, int64(55), row["last_read_at"], "last_read_at 由 MarkRead 专用窄写,整行回写不得碰它")
@@ -1100,7 +1221,7 @@ func applySetClause(row map[string]any, sql string, vars []any) {
 // 取材还必须**有界**:补齐会为每条会话装一个消费方、加一份池连接引用、开一条自主轮
 // 监视,而这条查询原本返回「历史上曾远端执行过的每一条」会话 —— 用得久了就是几千条。
 // 界只有条数(catchUpLimit),没有时间截止:agentred 不回收转录(规格决策 8)——
-// 一条本地停在 idle、远端却由后台任务续过轮的老会话,转录还在,
+// 一条本地停在 idle、远端却由后台任务续过轮的会话,转录还在,
 // 不该因为「上次本地写它是 40 天前」就永远补不回来。
 //
 // 因此这里连**带不带** updatetime 截止一起钉:多出那半个条件就是把还能补的内容挡在
@@ -1124,29 +1245,6 @@ func TestSessionRepo_ListRemoteExecSessions(t *testing.T) {
 	assert.Equal(t, int64(17), got[0].EventCursor)
 	assert.Equal(t, int64(4), got[1].ExecDeviceID)
 	assert.NoError(t, mock.ExpectationsWereMet())
-}
-
-// TestSessionRepo_ListExecAgentBackendRefs 回归决策 24:后端墓碑回收判据与悬空
-// 引用巡检都要知道"这个 backend id 有没有被任何会话提到过"——包含软删的会话
-// (不限 status),否则回收会把一个仍被某条(哪怕已软删的)会话记着的后端墓碑
-// 物理删掉,巡检也会漏报。
-func TestSessionRepo_ListExecAgentBackendRefs(t *testing.T) {
-	ctx, _, mock := testutils.Database(t)
-
-	mock.ExpectQuery("SELECT id AS session_id, exec_agent_backend_id AS agent_backend_id FROM `chat_sessions` WHERE exec_agent_backend_id > \\?").
-		WithArgs(int64(0)).
-		WillReturnRows(sqlmock.NewRows([]string{"session_id", "agent_backend_id"}).
-			AddRow(int64(1), int64(51)).
-			AddRow(int64(2), int64(52)))
-
-	got, err := chat_repo.NewSession().ListExecAgentBackendRefs(ctx)
-	require.NoError(t, err)
-	require.Len(t, got, 2)
-	assert.Equal(t, int64(1), got[0].SessionID)
-	assert.Equal(t, int64(51), got[0].AgentBackendID)
-	assert.Equal(t, int64(2), got[1].SessionID)
-	assert.Equal(t, int64(52), got[1].AgentBackendID)
-	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 // TestSessionRepo_ReassignProject 钉死 R11a 的一句：合并后不允许留下任何指向已消失
@@ -1421,7 +1519,7 @@ func TestSessionRepo_Create_GivenNoConversationID_ThenMintsOne(t *testing.T) {
 			"", "", // cli_model_mode, cli_model
 			"", // reasoning_effort —— 未选档位的新建会话跟随后端配置
 			int64(0), "", int64(0),
-			int64(0),
+			int64(0),  // engine_profile_id
 			"", false, // memory_snapshot, memory_snapshot_taken
 			consts.ACTIVE, sqlmock.AnyArg(), sqlmock.AnyArg(),
 		).
@@ -1453,7 +1551,7 @@ func TestSessionRepo_Create_GivenACallerSuppliedConversationID_ThenKeepsItVerbat
 			"", "", // cli_model_mode, cli_model
 			"", // reasoning_effort —— 未选档位的新建会话跟随后端配置
 			int64(0), "", int64(0),
-			int64(0),
+			int64(0),  // engine_profile_id
 			"", false, // memory_snapshot, memory_snapshot_taken
 			consts.ACTIVE, sqlmock.AnyArg(), sqlmock.AnyArg(),
 		).
@@ -1597,4 +1695,22 @@ func TestSessionRepo_ListForCleanup(t *testing.T) {
 		assert.Len(t, rows, 1)
 		assert.NoError(t, mock.ExpectationsWereMet())
 	})
+}
+
+// TestSessionRepo_UpdateKeepsEngineProfile 整行回写不得碰钉住的引擎配置：轮次开始时读出
+// 的旧实体上这一列可能还是 0，收尾整行 Save 会把首轮刚钉好的配置抹掉。
+func TestSessionRepo_UpdateKeepsEngineProfile(t *testing.T) {
+	ctx, gdb, mock := testutils.Database(t)
+	repo := chat_repo.NewSession()
+
+	row := map[string]any{"agent_status": "running", "engine_profile_id": int64(5)}
+	captureUpdatedRow(t, gdb, row)
+
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE `chat_sessions`").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	require.NoError(t, repo.Update(ctx, &chat_entity.Session{ID: 42, AgentStatus: "idle", Status: consts.ACTIVE}))
+
+	assert.Equal(t, int64(5), row["engine_profile_id"], "整行回写不得抹掉钉住的引擎配置")
+	require.NoError(t, mock.ExpectationsWereMet())
 }

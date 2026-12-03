@@ -814,7 +814,7 @@ describe("ModelTargetPicker", () => {
     );
     await user.click(screen.getByRole("button", { name: "LLM Provider" }));
     expect(
-      await screen.findByText(/No providers compatible with this backend type/),
+      await screen.findByText(/No providers compatible with this runtime type/),
     ).toBeInTheDocument();
   });
 
@@ -1167,61 +1167,10 @@ describe("ModelTargetPicker", () => {
   });
 });
 
-describe("ModelTargetPicker remote gating (task 6)", () => {
-  function remoteCatalogWith() {
-    return [
-      {
-        providerKey: "k-anthropic",
-        id: 0,
-        name: "Anthropic",
-        type: "anthropic",
-        enabled: true,
-        defaultModel: {
-          modelKey: "mk-1",
-          modelId: "claude-sonnet-4-6",
-          enabled: true,
-        },
-        models: [
-          { modelKey: "mk-1", modelId: "claude-sonnet-4-6", enabled: true },
-        ],
-      },
-    ];
-  }
-
-  it("旧 daemon（不支持 fixed-model）禁用所有 fixed-model，provider-default 仍可选", async () => {
+describe("ModelTargetPicker remote execution", () => {
+  it("Given remote execution on a device that supports fixed models, When the picker opens, Then every fixed model and fixed recent stays selectable — the device's own provider catalog is not a gate", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
-    render(
-      <ModelTargetPicker
-        scenario="backend"
-        aria-label="LLM Provider"
-        backendType="claudecode"
-        selected={null}
-        onChange={onChange}
-        catalog={catalog()}
-        executionLocation="7"
-        supportsFixedModel={false}
-        remoteCatalog={remoteCatalogWith()}
-      />,
-    );
-
-    await user.click(screen.getByRole("button", { name: "LLM Provider" }));
-    const list = await screen.findByRole("listbox", { name: "LLM Provider" });
-    const options = within(list).getAllByRole("option");
-    // provider-default（Anthropic）可选；所有 fixed-model（包括当前默认模型）被禁用。
-    expect(options[1]).not.toHaveAttribute("aria-disabled", "true");
-    expect(options[2]).toHaveAttribute("aria-disabled", "true");
-    expect(options[3]).toHaveAttribute("aria-disabled", "true");
-    expect(options[3]).toHaveAttribute("title");
-    expect(options[3]).toHaveTextContent(
-      "This device does not support fixed models",
-    );
-  });
-
-  it("模型在 daemon 上不存在 → fixed-model、最近使用都禁用，并提供重新同步入口", async () => {
-    const user = userEvent.setup();
-    const onChange = vi.fn();
-    const onSyncProvider = vi.fn();
     recordRecentTarget("backend", "7", {
       providerKey: "k-anthropic",
       modelKey: "mk-opus",
@@ -1233,79 +1182,24 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
         backendType="claudecode"
         selected={null}
         onChange={onChange}
-        onSyncProvider={onSyncProvider}
         catalog={catalog()}
         executionLocation="7"
-        supportsFixedModel
-        remoteCatalog={remoteCatalogWith()}
       />,
     );
 
     await user.click(screen.getByRole("button", { name: "LLM Provider" }));
     const list = await screen.findByRole("listbox", { name: "LLM Provider" });
     const options = within(list).getAllByRole("option");
-    // daemon 上存在 k-anthropic 的默认模型，但没有 mk-opus → 该 fixed-model 需同步。
     expect(options[1]).not.toHaveAttribute("aria-disabled", "true");
-    // 当前默认模型在 daemon 上存在，可固定；mk-opus 缺失，需先同步。
     expect(options[2]).not.toHaveAttribute("aria-disabled", "true");
-    expect(options[3]).toHaveAttribute("aria-disabled", "true");
-    expect(options[3]).toHaveTextContent(
-      "Local only — sync to this device first",
-    );
-
-    // 最近使用不能绕过同一远端门控。
-    const recent = screen.getByRole("button", { name: "Opus" });
-    expect(recent).toBeDisabled();
-    await user.click(recent);
-    expect(onChange).not.toHaveBeenCalled();
-
-    // Provider 已存在但目录过期时仍需提供整包重新同步入口。
-    const sync = screen.getByRole("button", {
-      name: "Sync Anthropic to this device",
-    });
-    await user.click(sync);
-    expect(onSyncProvider).toHaveBeenCalledWith(
-      expect.objectContaining({ providerKey: "k-anthropic" }),
-    );
-  });
-
-  it("daemon 的默认模型与本机不一致时，provider-default 禁用并要求同步", async () => {
-    const user = userEvent.setup();
-    const localCatalog = catalog();
-    localCatalog[0] = {
-      ...localCatalog[0],
-      defaultModel: localCatalog[0].models[1],
-    };
-    render(
-      <ModelTargetPicker
-        scenario="backend"
-        aria-label="LLM Provider"
-        backendType="claudecode"
-        selected={null}
-        onChange={vi.fn()}
-        onSyncProvider={vi.fn()}
-        catalog={localCatalog}
-        executionLocation="7"
-        supportsFixedModel
-        remoteCatalog={remoteCatalogWith()}
-      />,
-    );
-
-    await user.click(screen.getByRole("button", { name: "LLM Provider" }));
-    const list = await screen.findByRole("listbox", { name: "LLM Provider" });
-    const providerDefault = within(list).getByRole("option", {
-      name: /Follow this provider's default/i,
-    });
-    expect(providerDefault).toHaveAttribute("aria-disabled", "true");
-    expect(providerDefault).toHaveTextContent(
-      "Local only — sync to this device first",
-    );
+    expect(options[3]).not.toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Opus" })).toBeEnabled();
     expect(
-      screen.getByRole("button", { name: "Sync Anthropic to this device" }),
-    ).toBeInTheDocument();
+      screen.queryByRole("button", { name: /Sync .* to this device/ }),
+    ).not.toBeInTheDocument();
   });
 
-  it("远端场景顶部说明以目标设备的配置为准，设备上已有的供应商组带标记；未传设备名时不渲染说明", async () => {
+  it("远端场景顶部说明以目标设备的配置为准；未传设备名时不渲染说明", async () => {
     const user = userEvent.setup();
     const { unmount } = render(
       <ModelTargetPicker
@@ -1316,8 +1210,6 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
         onChange={vi.fn()}
         catalog={catalog()}
         executionLocation="7"
-        supportsFixedModel
-        remoteCatalog={remoteCatalogWith()}
         deviceLabel="build-01"
       />,
     );
@@ -1326,21 +1218,6 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
     const header = await screen.findByTestId("remote-device-header");
     expect(header).toHaveTextContent("build-01");
     expect(header).toHaveTextContent(/configuration/i);
-    // 设备上已有的供应商组标注，只在设备上真有的那一组出现。
-    const list = screen.getByRole("listbox", { name: "LLM Provider" });
-    const groups = within(list).getAllByTestId("picker-group");
-    const anthropic = groups.find(
-      (g) => g.getAttribute("data-provider-key") === "k-anthropic",
-    );
-    const openai = groups.find(
-      (g) => g.getAttribute("data-provider-key") === "k-openai",
-    );
-    expect(
-      within(anthropic as HTMLElement).getByText("Already on this device"),
-    ).toBeInTheDocument();
-    expect(
-      within(openai as HTMLElement).queryByText("Already on this device"),
-    ).not.toBeInTheDocument();
     unmount();
 
     // 本机 / 未传设备名 → 不渲染设备说明（既有消费方保持原形态）。
@@ -1353,8 +1230,6 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
         onChange={vi.fn()}
         catalog={catalog()}
         executionLocation="7"
-        supportsFixedModel
-        remoteCatalog={remoteCatalogWith()}
       />,
     );
     await user.click(screen.getByRole("button", { name: "LLM Provider" }));
@@ -1364,68 +1239,7 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("「同步过去」落在需要同步的那一行内，而不是列表底部聚合", async () => {
-    const user = userEvent.setup();
-    const onSyncProvider = vi.fn();
-    render(
-      <ModelTargetPicker
-        scenario="backend"
-        aria-label="LLM Provider"
-        backendType="piagent"
-        selected={null}
-        onChange={vi.fn()}
-        onSyncProvider={onSyncProvider}
-        catalog={catalog()}
-        executionLocation="7"
-        supportsFixedModel
-        remoteCatalog={remoteCatalogWith()}
-      />,
-    );
-
-    await user.click(screen.getByRole("button", { name: "LLM Provider" }));
-    const list = await screen.findByRole("listbox", { name: "LLM Provider" });
-    // 按钮在列表里、与它会修复的那一行同处一个 li；每个供应商只出现一次。
-    const syncs = within(list).getAllByRole("button", {
-      name: "Sync OpenAI to this device",
-    });
-    expect(syncs).toHaveLength(1);
-    const row = syncs[0].closest("li") as HTMLElement;
-    expect(within(row).getByRole("option")).toHaveTextContent(
-      "Follow this provider's default",
-    );
-    expect(within(row).getByRole("option")).toHaveAttribute(
-      "aria-disabled",
-      "true",
-    );
-    await user.click(syncs[0]);
-    expect(onSyncProvider).toHaveBeenCalledWith(
-      expect.objectContaining({ providerKey: "k-openai" }),
-    );
-  });
-
-  it("没有真实同步入口（未传 onSyncProvider）时不渲染任何同步按钮", async () => {
-    const user = userEvent.setup();
-    render(
-      <ModelTargetPicker
-        scenario="backend"
-        aria-label="LLM Provider"
-        backendType="piagent"
-        selected={null}
-        onChange={vi.fn()}
-        catalog={catalog()}
-        executionLocation="7"
-        supportsFixedModel
-        remoteCatalog={remoteCatalogWith()}
-      />,
-    );
-    await user.click(screen.getByRole("button", { name: "LLM Provider" }));
-    await screen.findByRole("listbox", { name: "LLM Provider" });
-    expect(
-      screen.queryByRole("button", { name: /Sync .* to this device/ }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("本机（无 remoteCatalog）fixed-model 照常可选，不受门控影响", async () => {
+  it("本机 fixed-model 照常可选，不受门控影响", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
     render(
@@ -1450,34 +1264,8 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
     });
   });
 
-  it("远端底部只留「同步会复制 API Key」一句，不再总述灰色项原因；无同步入口时整块不渲染", async () => {
+  it("远端底部没有「同步会复制 API Key」的说明，也不总述灰色项原因", async () => {
     const user = userEvent.setup();
-    const { unmount } = render(
-      <ModelTargetPicker
-        scenario="backend"
-        aria-label="LLM Provider"
-        backendType="piagent"
-        selected={null}
-        onChange={vi.fn()}
-        onSyncProvider={vi.fn()}
-        catalog={catalog()}
-        executionLocation="7"
-        supportsFixedModel
-        remoteCatalog={remoteCatalogWith()}
-      />,
-    );
-    await user.click(screen.getByRole("button", { name: "LLM Provider" }));
-    await screen.findByRole("listbox", { name: "LLM Provider" });
-    expect(
-      screen.getByText(/Syncing copies the API key to that device/),
-    ).toBeInTheDocument();
-    // 行内每条已写自己的原因，底部不再总述一遍。
-    expect(screen.queryByText(/Disabled items need sync/)).toBeNull();
-    expect(
-      screen.getByRole("button", { name: "Sync OpenAI to this device" }),
-    ).toHaveClass("cursor-pointer");
-    unmount();
-
     render(
       <ModelTargetPicker
         scenario="backend"
@@ -1487,17 +1275,18 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
         onChange={vi.fn()}
         catalog={catalog()}
         executionLocation="7"
-        supportsFixedModel
-        remoteCatalog={remoteCatalogWith()}
       />,
     );
     await user.click(screen.getByRole("button", { name: "LLM Provider" }));
     await screen.findByRole("listbox", { name: "LLM Provider" });
     expect(screen.queryByText(/Syncing copies the API key/)).toBeNull();
+    expect(screen.queryByText(/Disabled items need sync/)).toBeNull();
   });
 
   it("禁用项收敛成两行：行内原因取代模型标识副行，不在 modelId 之下再叠第三行", async () => {
     const user = userEvent.setup();
+    const disabledOpus = catalog();
+    disabledOpus[0].models[1].enabled = false;
     render(
       <ModelTargetPicker
         scenario="backend"
@@ -1505,10 +1294,7 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
         backendType="claudecode"
         selected={null}
         onChange={vi.fn()}
-        catalog={catalog()}
-        executionLocation="7"
-        supportsFixedModel
-        remoteCatalog={remoteCatalogWith()}
+        catalog={disabledOpus}
       />,
     );
 
@@ -1517,9 +1303,7 @@ describe("ModelTargetPicker remote gating (task 6)", () => {
     const options = within(list).getAllByRole("option");
     // mockup 的停用行是「模型名 / 原因」两行 —— 原因取代 modelId 副行。
     expect(options[3]).toHaveTextContent("Opus");
-    expect(options[3]).toHaveTextContent(
-      "Local only — sync to this device first",
-    );
+    expect(options[3]).toHaveTextContent("This model is disabled");
     expect(
       within(options[3] as HTMLElement).queryByText("claude-opus-4-8"),
     ).not.toBeInTheDocument();
@@ -1753,7 +1537,7 @@ describe("ModelTargetPicker mockup 结构对齐", () => {
     );
     await user.click(screen.getByRole("button", { name: "LLM Provider" }));
     expect(
-      await screen.findByText(/No providers compatible with this backend type/),
+      await screen.findByText(/No providers compatible with this runtime type/),
     ).toBeInTheDocument();
   });
 

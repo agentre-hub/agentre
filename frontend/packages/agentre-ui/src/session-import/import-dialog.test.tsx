@@ -1,4 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { ImportSessionDialog } from "./import-dialog";
@@ -132,6 +139,79 @@ function renderDialog(
   );
   return { onImported, onOpenChange };
 }
+
+describe("设备选择器", () => {
+  it("Given two machines share a name, Then the closed trigger and every option use the kind plus fingerprint label", async () => {
+    const user = userEvent.setup();
+    const p = ports({
+      devices: [
+        {
+          id: "1",
+          name: "box",
+          online: true,
+          local: false,
+          kind: "agentred",
+          fingerprint: "sha256:aaaaaa1111",
+        },
+        {
+          id: "2",
+          name: "box",
+          online: true,
+          local: false,
+          kind: "agentred",
+          fingerprint: "sha256:bbbbbb2222",
+        },
+      ],
+    });
+    renderDialog(p, { deviceId: "1" });
+
+    const trigger = await screen.findByTestId("import-device-select");
+    expect(trigger).toHaveTextContent("box (agentred · aaaaaa)");
+    await user.click(trigger);
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent?.trim())).toEqual([
+      "box (agentred · aaaaaa)",
+      "box (agentred · bbbbbb)",
+    ]);
+  });
+
+  it("Given a local machine without a fingerprint and an agentred with the same name, Then the trigger and options add only their kind", async () => {
+    const user = userEvent.setup();
+    const p = ports({
+      devices: [
+        {
+          id: "1",
+          name: "box",
+          online: true,
+          local: true,
+          kind: "desktop",
+          fingerprint: "",
+        },
+        {
+          id: "2",
+          name: "box",
+          online: true,
+          local: false,
+          kind: "agentred",
+          fingerprint: "sha256:aaaaaa1111",
+        },
+      ],
+    });
+    renderDialog(p, { deviceId: "1" });
+
+    const trigger = await screen.findByTestId("import-device-select");
+    expect(trigger).toHaveTextContent("box (Desktop)");
+    const suffix = within(trigger).getByText("(Desktop)");
+    expect(suffix).toHaveClass("shrink-0");
+    expect(suffix).not.toHaveClass("truncate");
+    await user.click(trigger);
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent?.trim())).toEqual([
+      "box (Desktop)",
+      "box (agentred)",
+    ]);
+  });
+});
 
 describe("扫描中 / 空 / 单后端失败 / 远端不支持 五个非主态", () => {
   it("Given 扫描还没回来, When 对话框打开, Then 左栏是「正在扫描」而不是空态（说成「没有会话」是在撒谎）", async () => {

@@ -6,7 +6,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
 
@@ -36,7 +36,7 @@ func (r *Runtime) holdsForNextTurnLocked(sessionID int64, text string) bool {
 		return r.held.HandedOff(sessionID)
 	}
 	return a.compact || r.held.Blocked(sessionID) ||
-		agentruntime.IsCompactCommand(string(agent_backend_entity.TypePiAgent), text)
+		agentruntime.IsCompactCommand(string(engine_profile_entity.TypePiAgent), text)
 }
 
 // SteerNextTurn 把一条排队消息扣下留给下一轮（不送进 pi 当前这一轮）。没有在飞的

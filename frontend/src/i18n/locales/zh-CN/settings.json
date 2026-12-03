@@ -62,7 +62,8 @@
       "title": "导入完成"
     },
     "scopes": {
-      "agent-backends": "Agent 后端",
+      "device-prefs": "设备偏好",
+      "engine-profiles": "引擎配置",
       "llm-providers": "LLM 供应商",
       "organization": "组织架构",
       "remote-devices": "远端设备"
@@ -70,9 +71,9 @@
     "title": "数据 & 备份"
   },
   "settings": {
-    "agentBackend": {
-      "description": "配置 Agent 的执行引擎与对应模型。工作目录 / 权限模式等运行时参数下放到「组织架构 → Agent」单独配置。",
-      "title": "Agent 后端"
+    "engineProfile": {
+      "description": "Agent 与部门引用的执行引擎：运行时、模型来源、权限与环境。在哪台设备上跑由设备页与派发规则决定。",
+      "title": "引擎配置"
     },
     "appearance": {
       "colorMode": {
@@ -122,21 +123,11 @@
       }
     },
     "localProxy": {
-      "description": "给 App 内置的 LLM Gateway。claudecode / codex 子进程把所有 HTTP 请求打到这里，App 用临时 token 鉴权后转发到真实 LLM 供应商，密钥不出 App。",
+      "description": "给 App 内置的 LLM Gateway。claudecode / codex 子进程把所有 HTTP 请求打到这里，用 App 颁发的 token 鉴权后转发到真实 LLM 供应商；CLI 进程拿不到供应商密钥。会话在 agentred 上运行时，密钥以租约形式临时交给它，只保存在内存里。",
       "title": "本地 HTTP 代理"
     },
     "llmProvider": {
       "description": "配置可用模型来源。保存后可拉取该账号下的可用模型，并自动补全各模型的能力参数。",
-      "gapList": {
-        "configure": "去配置",
-        "configureAria": "去配置 {{name}}",
-        "heading": "待补齐 · {{count}}",
-        "reasons": {
-          "providerInactive": "供应商未激活",
-          "backendRequiresProvider": "后端未关联供应商"
-        },
-        "title": "待补齐"
-      },
       "title": "LLM 供应商"
     },
     "notifications": {
@@ -178,10 +169,10 @@
     },
     "nav": {
       "about": "关于",
-      "agentBackend": "Agent 后端",
-      "agentBackendGap": "{{label}}，有 {{count}} 个 Agent 未配置",
-      "agentBackendGap_one": "{{label}}，有 {{count}} 个 Agent 未配置",
-      "agentBackendGap_other": "{{label}}，有 {{count}} 个 Agent 未配置",
+      "engineProfile": "引擎配置",
+      "engineProfileGap": "{{label}}，有 {{count}} 个 Agent 未配置",
+      "engineProfileGap_one": "{{label}}，有 {{count}} 个 Agent 未配置",
+      "engineProfileGap_other": "{{label}}，有 {{count}} 个 Agent 未配置",
       "appearance": "外观",
       "dataBackup": "数据 & 备份",
       "engine": "引擎",
@@ -191,13 +182,10 @@
       "keyboardShortcuts": "键盘快捷键",
       "localProxy": "本地 HTTP 代理",
       "llmProvider": "LLM 供应商",
-      "llmProviderGap": "{{label}}，有 {{count}} 个 Agent 缺已激活的 LLM 供应商",
-      "llmProviderGap_one": "{{label}}，有 {{count}} 个 Agent 缺已激活的 LLM 供应商",
-      "llmProviderGap_other": "{{label}}，有 {{count}} 个 Agent 缺已激活的 LLM 供应商",
       "mcpServers": "MCP 服务器",
       "memory": "记忆",
       "notifications": "通知",
-      "remoteDevices": "远端",
+      "remoteDevices": "设备",
       "settings": "设置",
       "skillsTools": "技能 / 工具",
       "sync": "同步",
@@ -254,8 +242,8 @@
       "title": "路由暴露"
     },
     "security": {
-      "description": "LLM 供应商的真实密钥只在主进程内存里，CLI 子进程拿到的是 App 颁发的临时 token；token 仅 60 秒有效、测试结束后立即撤销，绝不写到 .env / config / 进程参数。",
-      "title": "密钥不出 App"
+      "description": "桌面端把供应商密钥保存在系统钥匙串里。CLI 子进程拿不到供应商密钥，只拿到 App 颁发的 token；本地网关转发请求时才换成真实密钥。连接测试的 token 60 秒后失效，测试结束立即撤销。",
+      "title": "密钥与令牌"
     },
     "status": {
       "notStarted": "未启动",

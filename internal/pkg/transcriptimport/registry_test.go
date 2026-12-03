@@ -7,14 +7,14 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 type fakeSource struct {
-	backend agent_backend_entity.BackendType
+	backend engine_profile_entity.BackendType
 }
 
-func (f fakeSource) Backend() agent_backend_entity.BackendType { return f.backend }
+func (f fakeSource) Backend() engine_profile_entity.BackendType { return f.backend }
 
 func (f fakeSource) Scan(context.Context, Filter) ([]Candidate, error) { return nil, nil }
 
@@ -23,19 +23,19 @@ func (f fakeSource) Open(context.Context, Locator) (Transcript, error) { return 
 // TestRegistry 消费方只依赖注册表,不引用任何后端的具体构造器。
 func TestRegistry(t *testing.T) {
 	Convey("Given 一个注册进来的 source", t, func() {
-		restore := SwapSourceForTest(agent_backend_entity.TypeBuiltin, fakeSource{backend: agent_backend_entity.TypeBuiltin})
+		restore := SwapSourceForTest(engine_profile_entity.TypeBuiltin, fakeSource{backend: engine_profile_entity.TypeBuiltin})
 		defer restore()
 
 		Convey("When 按后端类型查询, Then 拿到同一个实例", func() {
-			src := SourceFor(agent_backend_entity.TypeBuiltin)
+			src := SourceFor(engine_profile_entity.TypeBuiltin)
 			So(src, ShouldNotBeNil)
-			So(src.Backend(), ShouldEqual, agent_backend_entity.TypeBuiltin)
+			So(src.Backend(), ShouldEqual, engine_profile_entity.TypeBuiltin)
 		})
 
 		Convey("When 列举全部, Then 快照里含它", func() {
 			var found bool
 			for _, s := range Sources() {
-				if s.Backend() == agent_backend_entity.TypeBuiltin {
+				if s.Backend() == engine_profile_entity.TypeBuiltin {
 					found = true
 				}
 			}
@@ -44,7 +44,7 @@ func TestRegistry(t *testing.T) {
 	})
 
 	Convey("Given 没注册过的后端, When 查询, Then 返回 nil 而不是 panic", t, func() {
-		So(SourceFor(agent_backend_entity.BackendType("nope")), ShouldBeNil)
+		So(SourceFor(engine_profile_entity.BackendType("nope")), ShouldBeNil)
 	})
 }
 

@@ -45,14 +45,14 @@ func (r *Runtime) QueryCLIModels(ctx context.Context, req agentruntime.CLIModelQ
 			return c.QueryModels(ctx)
 		}
 	}
-	logger.Ctx(ctx).Debug("piagent.QueryCLIModels: starting query process", zap.Int64("backendId", backend.ID))
+	logger.Ctx(ctx).Debug("piagent.QueryCLIModels: starting query process", zap.Int64("engineProfileId", backend.ID))
 	queryCtx, cancel := context.WithTimeout(ctx, agentruntime.CLIModelQueryTimeout)
 	defer cancel()
 	result, err := query(queryCtx, client)
 	if err != nil {
 		return agentruntime.CLIModelCatalog{}, err
 	}
-	logger.Ctx(ctx).Debug("piagent.QueryCLIModels: query process completed", zap.Int64("backendId", backend.ID))
+	logger.Ctx(ctx).Debug("piagent.QueryCLIModels: query process completed", zap.Int64("engineProfileId", backend.ID))
 	catalog := agentruntime.CLIModelCatalog{Models: make([]agentruntime.CLIModel, 0, len(result.Models))}
 	for _, m := range result.Models {
 		value := piModelValue(m)

@@ -1,0 +1,245 @@
+package chat_svc
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/cago-frame/cago/pkg/consts"
+	"github.com/cago-frame/cago/pkg/i18n"
+	"github.com/cago-frame/cago/pkg/utils/httputils"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
+	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo/mock_llm_provider_repo"
+	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
+	"github.com/agentre-hub/agentre/internal/repository/project_location_repo/mock_project_location_repo"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
+)
+
+// 本文件锁住「会话落在哪台机器、在那里的工作目录、能不能对话」这几个判定（session_place.go）：
+// 它们与执行目标域一起从 exec_target_svc 搬进 chat_svc，规则本身不变。
+
+// ── 工作目录 ────────────────────────────────────────────────────────────────
+
+func swapCwdResolver(t *testing.T, fn CwdResolver) {
+	t.Helper()
+	prev := CurrentCwdResolver()
+	RegisterCwdResolver(fn)
+	t.Cleanup(func() { RegisterCwdResolver(prev) })
+}
+
+func installProjectLocations(t *testing.T) *mock_project_location_repo.MockProjectLocationRepo {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	repo := mock_project_location_repo.NewMockProjectLocationRepo(ctrl)
+	prev := project_location_repo.ProjectLocation()
+	project_location_repo.RegisterProjectLocation(repo)
+	t.Cleanup(func() { project_location_repo.RegisterProjectLocation(prev) })
+	return repo
+}
+
+// Given 本机会话（空设备，或本机自己的指纹），Then 工作目录走本机规则。
+func TestSessionCwd_GivenThisComputer_ThenUsesTheLocalRule(t *testing.T) {
+	swapCwdResolver(t, func(context.Context, *chat_entity.Session) (string, error) { return "/Users/me/proj", nil })
+	installPairedDevice(t, gomock.NewController(t), 7) // 本机指纹是 sha256:self
+	sess := &chat_entity.Session{ID: 1, ProjectID: 10, AgentID: 7}
+
+	cwd, err := sessionCwd(context.Background(), sess, "")
+	require.NoError(t, err)
+	assert.Equal(t, "/Users/me/proj", cwd)
+
+	cwd, err = sessionCwd(context.Background(), sess, "sha256:self")
+	require.NoError(t, err)
+	assert.Equal(t, "/Users/me/proj", cwd)
+}
+
+// Given 落在远端设备上的项目会话，Then 工作目录是那台设备上登记的项目路径；没登记时报
+// ProjectLocationMissing。
+func TestSessionCwd_GivenRemoteProjectSession_ThenUsesThatDevicesProjectLocation(t *testing.T) {
+	repo := installProjectLocations(t)
+	remote := testDeviceFingerprint(7)
+	repo.EXPECT().ListByProject(gomock.Any(), int64(10)).Return([]*project_location_entity.ProjectLocation{
+		{ID: 41, ProjectID: 10, DeviceFingerprint: testDeviceFingerprint(8), Path: "/other/proj", Status: consts.ACTIVE},
+		{ID: 42, ProjectID: 10, DeviceFingerprint: remote, Path: "/home/me/proj", Status: consts.ACTIVE},
+	}, nil)
+
+	cwd, err := sessionCwd(context.Background(), &chat_entity.Session{ID: 1, ProjectID: 10}, remote)
+	require.NoError(t, err)
+	assert.Equal(t, "/home/me/proj", cwd)
+
+	repo.EXPECT().ListByProject(gomock.Any(), int64(11)).Return(nil, nil)
+	_, err = sessionCwd(context.Background(), &chat_entity.Session{ID: 2, ProjectID: 11}, remote)
+	var httpErr *httputils.Error
+	require.ErrorAs(t, err, &httpErr)
+	assert.Equal(t, code.ProjectLocationMissing, httpErr.Code)
+}
+
+// Given 远端的自由会话（ProjectID=0），Then 交回空串、把兜底交给远端 runtime，不查项目路径
+// （mock 没有期望，查了就红）。
+func TestSessionCwd_GivenRemoteFreeSession_ThenEmptyWithoutLookup(t *testing.T) {
+	installProjectLocations(t)
+	cwd, err := sessionCwd(context.Background(), &chat_entity.Session{ID: 1, AgentID: 7}, testDeviceFingerprint(7))
+	require.NoError(t, err)
+	assert.Empty(t, cwd)
+}
+
+// Given 本机未配置项目路径，Then CwdResolver 的确定错误原样透出，不折叠成别的「没有 cwd」。
+func TestSessionCwd_GivenLocalPathMissing_ThenPropagatesThatError(t *testing.T) {
+	swapCwdResolver(t, func(ctx context.Context, _ *chat_entity.Session) (string, error) {
+		return "", i18n.NewError(ctx, code.ProjectLocalPathMissing)
+	})
+	cwd, err := sessionCwd(context.Background(), &chat_entity.Session{ID: 1, ProjectID: 10}, "")
+	assert.Empty(t, cwd)
+	var httpErr *httputils.Error
+	require.ErrorAs(t, err, &httpErr)
+	assert.Equal(t, code.ProjectLocalPathMissing, httpErr.Code)
+}
+
+// Given 会话行上存着工作目录（导入的磁盘转录记下的 cwd），Then 本机与远端两条路都先认这一列。
+func TestSessionCwd_GivenStoredCwd_ThenPrefersItOnBothPaths(t *testing.T) {
+	swapCwdResolver(t, func(context.Context, *chat_entity.Session) (string, error) { return "/from/resolver", nil })
+
+	cwd, err := sessionCwd(context.Background(), &chat_entity.Session{ID: 1, Cwd: "/disk/transcript/cwd"}, "")
+	require.NoError(t, err)
+	assert.Equal(t, "/disk/transcript/cwd", cwd)
+
+	cwd, err = sessionCwd(context.Background(), &chat_entity.Session{ID: 2, Cwd: "/box/repo"}, testDeviceFingerprint(4))
+	require.NoError(t, err)
+	assert.Equal(t, "/box/repo", cwd)
+}
+
+// 三种「没有 cwd」映射到彼此可区分的取值，未归类的落空串。
+func TestCwdUnavailableReasonFor(t *testing.T) {
+	ctx := context.Background()
+	assert.Equal(t, "local-path-missing", cwdUnavailableReasonFor(i18n.NewError(ctx, code.ProjectLocalPathMissing)))
+	assert.Equal(t, "location-missing", cwdUnavailableReasonFor(i18n.NewError(ctx, code.ProjectLocationMissing)))
+	assert.Equal(t, "", cwdUnavailableReasonFor(i18n.NewError(ctx, code.WorkspaceFsNoCwd)))
+	assert.Equal(t, "", cwdUnavailableReasonFor(errors.New("unrelated failure")))
+	assert.Equal(t, "", cwdUnavailableReasonFor(nil))
+}
+
+// ── 能不能对话 ──────────────────────────────────────────────────────────────
+
+// 开跑前的「运行要求」仍在这里拦：类型必须匹配、antigravity 必须绑供应商、本机经网关的
+// CLI 后端要求网关在跑。供应商存在 / 启用 / 连得到不在这里判（共享规则负责）。
+func TestValidateTurnBackend_GivenRequirementsThatAreNotProviderAvailability(t *testing.T) {
+	installPairedDevice(t, gomock.NewController(t), 97)
+	ctx := context.Background()
+	gemini := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ID: 1, ProviderKey: "gem", Type: string(llm_provider_entity.TypeGemini), Status: consts.ACTIVE}
+	anthropic := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny, ID: 2, ProviderKey: "anth", Type: string(llm_provider_entity.TypeAnthropic), Status: consts.ACTIVE}
+	providers := mock_llm_provider_repo.NewMockLLMProviderRepo(gomock.NewController(t))
+	providers.EXPECT().FindByKey(gomock.Any(), "gem").Return(gemini, nil).AnyTimes()
+	providers.EXPECT().FindByKey(gomock.Any(), "anth").Return(anthropic, nil).AnyTimes()
+	prevProviders := llm_provider_repo.LLMProvider()
+	llm_provider_repo.RegisterLLMProvider(providers)
+	t.Cleanup(func() { llm_provider_repo.RegisterLLMProvider(prevProviders) })
+
+	requireCode := func(t *testing.T, err error, want int) {
+		t.Helper()
+		var httpErr *httputils.Error
+		require.ErrorAs(t, err, &httpErr)
+		assert.Equal(t, want, httpErr.Code)
+	}
+
+	svc := &chatSvc{gateway: newRecordingGateway()}
+	_, err := svc.validateTurnBackend(ctx, &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeAntigravity),
+			LLMProviderKey: "gem",
+		},
+	})
+	require.NoError(t, err)
+
+	_, err = svc.validateTurnBackend(ctx, &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeAntigravity),
+			LLMProviderKey: "anth",
+		},
+	})
+	requireCode(t, err, code.ChatAgentNotChattable)
+
+	unbound := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeAntigravity),
+		},
+	}
+	_, err = svc.validateTurnBackend(ctx, unbound)
+	requireCode(t, err, code.ChatAgentNotChattable)
+
+	svc.gateway = newStoppedGateway()
+	_, err = svc.validateTurnBackend(ctx, &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "anth",
+		},
+	})
+	requireCode(t, err, code.ChatBackendGatewayUnavailable)
+
+	// 远端设备不需要本机网关。
+	_, err = svc.validateTurnBackend(ctx, &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "anth",
+		},
+		DeviceFingerprint: testDeviceFingerprint(97),
+	})
+	require.NoError(t, err)
+
+	// Hermes 不能派到远端的运行要求也还在。
+	_, err = svc.validateTurnBackend(ctx, &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeHermes),
+		},
+		DeviceFingerprint: testDeviceFingerprint(97),
+	})
+	requireCode(t, err, code.ChatBackendRemoteHermesUnavailable)
+}
+
+// Given 一台局域网配对、没登录账号、自己也没加过供应商的 agentred（心跳报来的供应商清单
+// 是空的,不是 nil),When 一个绑了本机供应商的 CLI 引擎配置要派到它上面,Then 既能对话、
+// 也能开这一轮:直连派发时桌面端随这一轮附带本机这份供应商的租约,agentred 用它跑;
+// 真缺凭据时由 agentred 如实报(租约不可用 / 供应商缺失),桌面端不按清单预先拦下。
+func TestRemoteTurn_GivenAPairedAgentredWithNoProvidersOfItsOwn_ThenTheDesktopLeaseCarriesTheTurn(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	view := &remote_device_svc.DeviceView{ID: 97, DaemonFingerprint: testDeviceFingerprint(97), Online: true}
+	rds := mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl)
+	rds.EXPECT().DeviceFingerprint().Return(devicefp.Carrier("sha256:self"), nil).AnyTimes()
+	rds.EXPECT().List(gomock.Any()).Return([]*remote_device_svc.DeviceView{view}, nil).AnyTimes()
+	rds.EXPECT().Get(gomock.Any(), int64(97)).Return(view, nil).AnyTimes()
+	rds.EXPECT().ListDeviceProviders(gomock.Any()).Return([]remote_device_svc.ProviderSummary{}).AnyTimes()
+	prev := remote_device_svc.Default()
+	remote_device_svc.SetDefault(rds)
+	t.Cleanup(func() { remote_device_svc.SetDefault(prev) })
+
+	prov := &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
+		ID: 3, ProviderKey: "pk-desk", Type: string(llm_provider_entity.TypeAnthropic),
+		Enabled: llm_provider_entity.EnabledOn, Status: consts.ACTIVE,
+	}
+	providers := mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl)
+	providers.EXPECT().FindByKey(gomock.Any(), "pk-desk").Return(prov, nil).AnyTimes()
+	prevProviders := llm_provider_repo.LLMProvider()
+	llm_provider_repo.RegisterLLMProvider(providers)
+	t.Cleanup(func() { llm_provider_repo.RegisterLLMProvider(prevProviders) })
+
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:           string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "pk-desk",
+		},
+		DeviceFingerprint: testDeviceFingerprint(97),
+	}
+	ctx := context.Background()
+
+	_, err := (&chatSvc{gateway: newStoppedGateway()}).validateTurnBackend(ctx, be)
+	assert.NoError(t, err, "远端一轮不该被本机心跳清单或本机网关拦下")
+}

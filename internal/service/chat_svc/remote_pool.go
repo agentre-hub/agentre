@@ -9,12 +9,11 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/daemon/client"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/remotepool"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -38,8 +37,15 @@ type remotePoolHost struct{ s *chatSvc }
 
 func (h remotePoolHost) ConnPool() remote_device_svc.ConnPool { return h.s.pool() }
 
-func (h remotePoolHost) PairedDeviceID(ctx context.Context, deviceRef devicefp.Carrier) (int64, bool) {
-	return exec_target_svc.LocalPairedDeviceID(ctx, deviceRef)
+func (h remotePoolHost) PairedDeviceID(ctx context.Context, deviceRef devicefp.Carrier) (int64, error) {
+	view, err := lookupPairedDevice(ctx, deviceRef)
+	if err != nil {
+		return 0, operationFailedWithCause(ctx, err, zap.String("deviceFingerprint", string(deviceRef)))
+	}
+	if view == nil {
+		return 0, remotepool.ErrInvalidDevice
+	}
+	return view.ID, nil
 }
 
 func (h remotePoolHost) DaemonFingerprint(ctx context.Context, deviceID int64) devicefp.Carrier {
@@ -47,9 +53,9 @@ func (h remotePoolHost) DaemonFingerprint(ctx context.Context, deviceID int64) d
 }
 
 func (h remotePoolHost) RecordExecDaemon(
-	ctx context.Context, sessionID, deviceID int64, fingerprint devicefp.Carrier, agentBackendID int64,
+	ctx context.Context, sessionID, deviceID int64, fingerprint devicefp.Carrier,
 ) {
-	h.s.recordExecDaemon(ctx, sessionID, deviceID, fingerprint, agentBackendID)
+	h.s.recordExecDaemon(ctx, sessionID, deviceID, fingerprint)
 }
 
 func (h remotePoolHost) NewRuntime(
@@ -68,6 +74,8 @@ func (h remotePoolHost) NewRuntime(
 		remote.WithReconnect(remote.ReconnectFunc(func(rctx context.Context) (client.ProtobufConnection, devicefp.Carrier, error) {
 			return h.s.reconnectRemote(rctx, deviceID, entry)
 		})),
+		// 经局域网直连派发的一轮随行附带本机的供应商租约(经中继时 agentred 自己去租)。
+		remote.WithProviderLeases(desktopProviderLeases{}),
 	)
 }
 
@@ -82,9 +90,9 @@ func (s *chatSvc) pool() remote_device_svc.ConnPool {
 // borrowRemoteRuntime 借该 backend 所指设备上共享的 *remote.Runtime,并同步预取一次
 // 能力矩阵。预取失败不阻断借用 —— rt.Capabilities() 回退到占位值,UI gating 不挂死。
 func (s *chatSvc) borrowRemoteRuntime(
-	ctx context.Context, be *agent_backend_entity.AgentBackend, sessionID int64,
+	ctx context.Context, be *engine_profile_entity.Backend, sessionID int64,
 ) (*remote.Runtime, error) {
-	rt, err := s.remotePool().Borrow(ctx, be.DeviceFingerprint, sessionID, be.ID)
+	rt, err := s.remotePool().Borrow(ctx, be.DeviceFingerprint, sessionID)
 	if err != nil {
 		return nil, s.mapBorrowError(ctx, err)
 	}
@@ -95,7 +103,7 @@ func (s *chatSvc) borrowRemoteRuntime(
 // holdRemoteRuntime 与 borrowRemoteRuntime 相同,但占的是一个不属于任何会话的引用,
 // 由调用方在用完时释放(见 remotepool.Pool.Hold)。出错时 release 是可安全调用的 no-op。
 func (s *chatSvc) holdRemoteRuntime(
-	ctx context.Context, be *agent_backend_entity.AgentBackend,
+	ctx context.Context, be *engine_profile_entity.Backend,
 ) (*remote.Runtime, func(), error) {
 	rt, release, err := s.remotePool().Hold(ctx, be.DeviceFingerprint)
 	if err != nil {
@@ -113,9 +121,9 @@ func (s *chatSvc) holdRemoteRuntime(
 // 在错误路径上直接 return、从不调 release,正是靠这条契约才不泄漏租约。
 // 由 TestBorrowRemoteRuntimeForTurn_DialFailure_HoldsNothingAndReleaseIsANoop 守住。
 func (s *chatSvc) borrowRemoteRuntimeForTurn(
-	ctx context.Context, be *agent_backend_entity.AgentBackend, sessionID int64,
+	ctx context.Context, be *engine_profile_entity.Backend, sessionID int64,
 ) (*remote.Runtime, func(), error) {
-	rt, release, err := s.remotePool().BorrowForTurn(ctx, be.DeviceFingerprint, sessionID, be.ID)
+	rt, release, err := s.remotePool().BorrowForTurn(ctx, be.DeviceFingerprint, sessionID)
 	if err != nil {
 		return nil, func() {}, s.mapBorrowError(ctx, err)
 	}
@@ -127,10 +135,10 @@ func (s *chatSvc) borrowRemoteRuntimeForTurn(
 // 之后 rt.Capabilities() 直接返实际能力。已缓存过的 backendType 直接 noop
 // (cache 命中不会再发 RPC)。
 func (s *chatSvc) prefetchRemoteCapabilities(
-	ctx context.Context, rt *remote.Runtime, be *agent_backend_entity.AgentBackend,
+	ctx context.Context, rt *remote.Runtime, be *engine_profile_entity.Backend,
 ) {
-	if err := rt.Prefetch(ctx, agent_backend_entity.BackendType(be.Type)); err != nil {
-		deviceID, _ := exec_target_svc.LocalPairedDeviceID(ctx, be.DeviceFingerprint)
+	if err := rt.Prefetch(ctx, engine_profile_entity.BackendType(be.Type)); err != nil {
+		deviceID, _ := localPairedDeviceID(ctx, be.DeviceFingerprint)
 		logger.Ctx(ctx).Warn("borrowRemoteRuntime: capability prefetch failed",
 			zap.Int64("deviceID", deviceID),
 			zap.String("backendType", be.Type),
@@ -141,7 +149,7 @@ func (s *chatSvc) prefetchRemoteCapabilities(
 // mapBorrowError 把池的哨兵错误翻成 chat_svc 的 i18n 错误码。
 func (s *chatSvc) mapBorrowError(ctx context.Context, err error) error {
 	if errors.Is(err, remotepool.ErrInvalidDevice) {
-		return i18n.NewError(ctx, code.AgentBackendInvalidDevice)
+		return i18n.NewError(ctx, code.EngineProfileInvalidDevice)
 	}
 	var dial *remotepool.DialError
 	if errors.As(err, &dial) {

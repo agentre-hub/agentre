@@ -180,7 +180,7 @@ func TestRun_AgentredHostWithoutSessionToken(t *testing.T) {
 	}
 }
 
-// TestRun_StaleHandshakeFileOnAgentredHost 覆盖 T27：agentred 主机上留着旧桌面端的握手
+// TestRun_StaleHandshakeFileOnAgentredHost 覆盖 T27：agentred 主机上留着上一次桌面端的握手
 // 文件（desktop 曾经跑过、后来停了，文件从不删），但桌面已经不在跑了。连不上握手端点时
 // 该给出与「压根没有握手文件」一样的提示，而不是把拨号失败的原始错误甩给用户。
 func TestRun_StaleHandshakeFileOnAgentredHost(t *testing.T) {

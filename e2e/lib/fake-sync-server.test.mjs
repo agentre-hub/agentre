@@ -28,6 +28,7 @@ async function api(server, path, init = {}) {
     headers: {
       authorization: `Bearer ${server.accessToken}`,
       "content-type": "application/json",
+      "X-Agentre-Sync-Version": "0.1.0",
       ...init.headers,
     },
   });
@@ -49,7 +50,7 @@ test("Given a loopback fake, when refresh, multi-item push, pull, and local-path
 
   const pushed = [
     {
-      kind: "agent_backend",
+      kind: "engine_profile",
       sync_id: "incidental-backend",
       base_version: 0,
       updated_at: 11,
@@ -62,7 +63,7 @@ test("Given a loopback fake, when refresh, multi-item push, pull, and local-path
       base_version: 0,
       updated_at: 12,
       deleted_at: 0,
-      payload: { name: "sync-smoke-local", sort_order: 0 },
+      payload: { name: "sync-smoke-local", sort_order: 0, default_device_fingerprint: "" },
     },
   ];
   const push = await api(server, "/v1/sync/push", {
@@ -86,6 +87,7 @@ test("Given a loopback fake, when refresh, multi-item push, pull, and local-path
       color: "agent-2",
       description: "from peer",
       sort_order: 3,
+      default_device_fingerprint: "",
     },
     origin_fingerprint: "fp-peer-7202",
   };
@@ -126,33 +128,96 @@ test("Given a loopback fake, when refresh, multi-item push, pull, and local-path
   );
 });
 
-test("Given runner control authorization and configured protocol faults, when an unknown caller or sync client acts, then control is denied and two 401s or invalid JSON remain observable", async (t) => {
+test("Given runner control authorization and configured protocol faults, when an unknown caller or sync client acts, then control is denied and every matching request fails until the fault is changed or cleared", async (t) => {
   const server = await startFakeSyncServer({ controlToken, identity });
   t.after(() => server.close());
 
   const denied = await fetch(`${server.url}/__control/requests`);
   assert.equal(denied.status, 401);
 
-  await control(server, "/faults", {
-    method: "POST",
-    body: JSON.stringify({ push401: 2 }),
-  });
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const response = await api(server, "/v1/sync/push", {
+  const configure = (faults) =>
+    control(server, "/faults", { method: "POST", body: JSON.stringify(faults) });
+  const push = () =>
+    api(server, "/v1/sync/push", {
       method: "POST",
       body: JSON.stringify({ items: [{ kind: "project", sync_id: "queued" }] }),
     });
-    assert.equal(response.status, 401);
+
+  // 客户端试几次由它自己决定（401 会刷新凭据再试，30 秒轮询也会再推），故障不能被用完。
+  await configure({ push401: true });
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    assert.equal((await push()).status, 401, `push ${attempt}`);
   }
 
-  await control(server, "/faults", {
+  await configure({ invalidPush: true });
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const invalid = await push();
+    assert.equal(invalid.status, 200, `push ${attempt}`);
+    await assert.rejects(() => invalid.json(), SyntaxError);
+  }
+
+  await configure({ invalidPull: true });
+  assert.equal((await (await push()).json()).data.results[0].status, "accepted");
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const invalid = await api(server, "/v1/sync/pull?cursor=0");
+    assert.equal(invalid.status, 200, `pull ${attempt}`);
+    await assert.rejects(() => invalid.json(), SyntaxError);
+  }
+
+  await configure({});
+  assert.equal((await (await api(server, "/v1/sync/pull?cursor=0")).json()).code, 0);
+});
+
+
+test("Given the fake speaks the current sync contract, when healthz, a gated request, and a version switch are exercised, then the version is reported and a mismatched request is rejected before its body is read", async (t) => {
+  const server = await startFakeSyncServer({ controlToken, identity });
+  t.after(() => server.close());
+
+  const health = await fetch(`${server.url}/v1/healthz`);
+  assert.equal(health.status, 200);
+  assert.equal((await health.json()).data.sync_version, "0.1.0");
+
+  const switched = await control(server, "/sync-version", {
     method: "POST",
-    body: JSON.stringify({ invalidPush: 1 }),
+    body: JSON.stringify({ version: "0.2.0" }),
   });
-  const invalid = await api(server, "/v1/sync/push", {
+  assert.equal(switched.status, 200);
+  assert.equal((await switched.json()).syncVersion, "0.2.0");
+
+  // 版本不符时必须在读请求体之前拒绝：这份请求体甚至不是 JSON。
+  const gated = await api(server, "/v1/sync/push", {
     method: "POST",
-    body: JSON.stringify({ items: [{ kind: "project", sync_id: "still-queued" }] }),
+    body: "{not-json",
   });
-  assert.equal(invalid.status, 200);
-  assert.rejects(() => invalid.json(), SyntaxError);
+  assert.equal(gated.status, 426);
+  const rejected = await gated.json();
+  assert.equal(rejected.code, 30506);
+  assert.equal(rejected.data.server_version, "0.2.0");
+  assert.equal(rejected.data.client_version, "0.1.0");
+  assert.equal((await fetch(`${server.url}/v1/healthz`)).status, 200);
+
+  // 切回一致之后同一个端点恢复读取请求体（坏 JSON 得到 400，而不是 426）。
+  await control(server, "/sync-version", {
+    method: "POST",
+    body: JSON.stringify({ version: "0.1.0" }),
+  });
+  const readable = await api(server, "/v1/sync/push", {
+    method: "POST",
+    body: "{not-json",
+  });
+  assert.equal(readable.status, 400);
+});
+
+test("Given a gated request without the contract header, when it arrives, then the fake refuses it with 426 and the missing client version", async (t) => {
+  const server = await startFakeSyncServer({ controlToken, identity });
+  t.after(() => server.close());
+
+  const response = await fetch(`${server.url}/v1/sync/pull?cursor=0`, {
+    headers: { authorization: `Bearer ${server.accessToken}` },
+  });
+  assert.equal(response.status, 426);
+  const body = await response.json();
+  assert.equal(body.code, 30506);
+  assert.equal(body.data.server_version, "0.1.0");
+  assert.equal(body.data.client_version, "");
 });

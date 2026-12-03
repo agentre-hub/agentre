@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -24,7 +25,7 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
@@ -86,7 +87,12 @@ func TestRun_ForksAndReturnsNativeSessionState(t *testing.T) {
 
 		Convey("When the runtime runs the prompt Then it forwards the anchor and returns native session state", func() {
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend:           &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				SessionID:         1,
 				ProviderSessionID: "session-old",
 				ForkAnchor:        "fork-user",
@@ -122,7 +128,12 @@ func TestRun_InjectsSessionCtlCredentials(t *testing.T) {
 	t.Cleanup(restore)
 
 	events, _, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:    string(engine_profile_entity.TypePiAgent),
+				EnvJSON: "{}",
+			},
+		},
 		AgentID:   7,
 		SessionID: 42,
 		Cwd:       t.TempDir(),
@@ -159,7 +170,12 @@ func TestRun_CanceledAcceptedTurnReturnsSettledUserAnchor(t *testing.T) {
 	runtime := NewWithPool(nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	events, result, err := runtime.Run(ctx, agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:    string(engine_profile_entity.TypePiAgent),
+				EnvJSON: "{}",
+			},
+		},
 		SessionID: 2,
 		Cwd:       t.TempDir(),
 		UserText:  "stop after acceptance",
@@ -202,7 +218,12 @@ func TestPrepareRunWithholdsPromptUntilStart(t *testing.T) {
 
 		Convey("When the service preflights Then the forked ID is available while prompt waits for Start", func() {
 			prepared, err := runtime.PrepareRun(context.Background(), agentruntime.RunRequest{
-				Backend:           &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				SessionID:         3,
 				ProviderSessionID: "session-old",
 				ForkAnchor:        "fork-user",
@@ -244,7 +265,12 @@ func TestPreparedRunCloseBeforeStartSendsNoPrompt(t *testing.T) {
 		restore := SetSessionFactoryForTest(runtimeRPCSessionFactory(proc))
 		defer restore()
 		prepared, err := NewWithPool(nil).PrepareRun(context.Background(), agentruntime.RunRequest{
-			Backend:           &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypePiAgent),
+					EnvJSON: "{}",
+				},
+			},
 			SessionID:         4,
 			ProviderSessionID: "session-old",
 			ForkAnchor:        "fork-user",
@@ -273,7 +299,12 @@ func TestRun_PreservesCompletedAnswerWhenUserAnchorMetadataFails(t *testing.T) {
 
 		Convey("When the runtime drains Then it keeps Done and leaves the user anchor empty", func() {
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend:           &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				SessionID:         2,
 				ProviderSessionID: "session-old",
 				Cwd:               t.TempDir(),
@@ -312,9 +343,11 @@ func TestPiModelFallback(t *testing.T) {
 	Convey("Given 未绑 provider(CLI 登录态)的 pi-agent 后端", t, func() {
 		Convey("Then 回落默认(空 = pi 用自身配置;#26 override 已移除)", func() {
 			m := piModelFallback(agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					Type:            string(agent_backend_entity.TypePiAgent),
-					ReasoningEffort: "high",
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:            string(engine_profile_entity.TypePiAgent),
+						ReasoningEffort: "high",
+					},
 				},
 			})
 			So(m, ShouldEqual, "")
@@ -334,11 +367,19 @@ func TestPiResultModelPlaceholder(t *testing.T) {
 
 		Convey("When 绑 provider Then 占位 = 解析出的 ModelID", func() {
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				Effective: &agentruntime.EffectiveLLMConfig{ModelID: "gpt-5.4", ProviderType: string(llm_provider_entity.TypeOpenAIChat), ProviderKey: "provabc", APIKey: "tok-super-secret"},
 				SessionID: 1,
 				Cwd:       t.TempDir(),
 				UserText:  "hello",
+
+				GatewayURL:   "http://127.0.0.1:60080",
+				GatewayToken: "gw-session-token",
 			})
 			So(err, ShouldBeNil)
 			for range events {
@@ -385,7 +426,12 @@ func TestRun_DefaultModelWhenProviderMissing(t *testing.T) {
 
 		Convey("When running without provider Then result has Pi default model and session id", func() {
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				SessionID: 1,
 				Cwd:       t.TempDir(),
 				UserText:  "hello",
@@ -409,7 +455,12 @@ func TestRun_MapsMissingNativeSession(t *testing.T) {
 
 		Convey("When the runtime starts the turn Then it returns the backend-neutral sentinel", func() {
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend:           &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				SessionID:         1,
 				ProviderSessionID: "pi-native-gone",
 				ForkAnchor:        "fork-user",
@@ -421,7 +472,7 @@ func TestRun_MapsMissingNativeSession(t *testing.T) {
 			So(result, ShouldBeNil)
 			So(errors.Is(err, agentruntime.ErrSessionNotFound), ShouldBeTrue)
 			So(sess.gotForkAnchor, ShouldEqual, "fork-user")
-			So(sess.closed, ShouldBeTrue)
+			So(sess.closed.Load(), ShouldBeTrue)
 		})
 	})
 }
@@ -441,7 +492,12 @@ func TestRun_GivenDrainedTurn_WhenItEnds_ThenTheSessionSurvivesOnlyIfTheTurnWasC
 
 			pool := agentruntime.NewCLISessionPool(8)
 			events, _, err := NewWithPool(pool).Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				SessionID: 1,
 				Cwd:       t.TempDir(),
 				UserText:  "hello",
@@ -450,7 +506,7 @@ func TestRun_GivenDrainedTurn_WhenItEnds_ThenTheSessionSurvivesOnlyIfTheTurnWasC
 			for range events {
 			}
 
-			So(sess.closed, ShouldBeFalse)
+			So(sess.closed.Load(), ShouldBeFalse)
 			So(pool.IdleLen(), ShouldEqual, 1)
 		})
 
@@ -468,7 +524,12 @@ func TestRun_GivenDrainedTurn_WhenItEnds_ThenTheSessionSurvivesOnlyIfTheTurnWasC
 
 			pool := agentruntime.NewCLISessionPool(8)
 			events, _, err := NewWithPool(pool).Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				SessionID: 1,
 				Cwd:       t.TempDir(),
 				UserText:  "hello",
@@ -523,7 +584,12 @@ func TestRun_StaleCleanupCannotUnregisterNewerGeneration(t *testing.T) {
 	defer restore()
 	runtime := NewWithPool(nil)
 	req := agentruntime.RunRequest{
-		Backend:           &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:    string(engine_profile_entity.TypePiAgent),
+				EnvJSON: "{}",
+			},
+		},
 		SessionID:         91,
 		ProviderSessionID: "shared-native-session",
 		Cwd:               t.TempDir(),
@@ -557,19 +623,31 @@ func TestRun_StaleCleanupCannotUnregisterNewerGeneration(t *testing.T) {
 // Given 一条会话上有一代已经被更新的一代顶掉, When 陈旧的那一代收尾, Then 新一代
 // 手上的 RPC 会话与它的 MCP 配置一个都不能动。
 //
-// 跨轮复用之后这条更要紧了:两代共用池里同一个会话,陈旧的收尾要是照样 Remove,
-// 摘掉的就是新一代正在用的那个进程。
+// 跨轮复用之后这条更要紧了:两代共用池里同一个会话及其那份进程私有配置,陈旧的收尾要是
+// 照样 Remove,删掉的就是新一代正在用的那个进程的配置。替身像真适配器一样,关掉的会话会
+// 删自己那份配置,所以这条断言是真能变红的。
 func TestPreparedRun_GivenStaleGeneration_WhenItCloses_ThenTheNewerGenerationKeepsItsSession(t *testing.T) {
 	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
 	shared := &fakeSession{stream: &emptyStream{}, sid: "shared-native-session"}
-	restore := SetSessionFactoryForTest(func(_ agentruntime.RunRequest, _ map[string]string, _ string) (sessionHandle, error) {
-		return shared, nil
+	var cfgPaths []string
+	restore := SetSessionFactoryForTest(func(req agentruntime.RunRequest, _ map[string]string, _ string) (sessionHandle, error) {
+		cfgPath, err := mcpbridge.RenderConfig(req.MCPServers, req.SessionID)
+		if err != nil {
+			return nil, err
+		}
+		cfgPaths = append(cfgPaths, cfgPath)
+		return &mcpConfigSession{fakeSession: shared, cfgPath: cfgPath}, nil
 	})
 	defer restore()
 	pool := agentruntime.NewCLISessionPool(8)
 	runtime := NewWithPool(pool)
 	req := agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:    string(engine_profile_entity.TypePiAgent),
+				EnvJSON: "{}",
+			},
+		},
 		SessionID: 92,
 		Cwd:       t.TempDir(),
 		MCPServers: []agentruntime.MCPServerSpec{{
@@ -581,36 +659,37 @@ func TestPreparedRun_GivenStaleGeneration_WhenItCloses_ThenTheNewerGenerationKee
 	require.NoError(t, err)
 	currentPrepared, err := runtime.PrepareRun(context.Background(), req)
 	require.NoError(t, err)
-	configPath, err := mcpbridge.RenderConfig(req.MCPServers, req.SessionID)
-	require.NoError(t, err)
+	require.Len(t, cfgPaths, 1, "两代本该共用池里同一个会话")
+	configPath := cfgPaths[0]
 
 	require.NoError(t, stalePrepared.Close(context.Background()))
 
-	assert.False(t, shared.closed, "陈旧一代不得关掉新一代还在用的会话")
+	assert.False(t, shared.closed.Load(), "陈旧一代不得关掉新一代还在用的会话")
 	assert.Equal(t, 1, pool.Len(), "陈旧一代不得把新一代的池条目摘掉")
 	_, err = os.Stat(configPath)
 	require.NoError(t, err, "陈旧一代不得删掉新一代的 MCP 配置")
 
 	require.NoError(t, currentPrepared.Close(context.Background()))
-	assert.True(t, shared.closed, "属主一代收尾时会话才该被关掉")
+	assert.True(t, shared.closed.Load(), "属主一代收尾时会话才该被关掉")
 	assert.Equal(t, 0, pool.Len())
+	_, err = os.Stat(configPath)
+	assert.ErrorIs(t, err, os.ErrNotExist, "属主一代收尾时配置才该跟着没")
 }
 
 // Given 一条会话渲染过 MCP 桥配置, When 它的 RPC 会话被关掉, Then 配置跟着一起没。
 //
-// 配置的寿命从「某一轮」改成了「进程」:进程跨轮活着,轮末删配置会把还在用的那份删掉。
+// 配置的寿命从「某一轮」改成了「进程」:进程跨轮活着,轮末删配置会把还在用的那份删掉;
+// 而每条进程删的只是自己渲染的那份路径。
 func TestClientAdapter_GivenMCPConfig_WhenTheSessionCloses_ThenTheConfigGoesWithIt(t *testing.T) {
 	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
-	const chatSessionID = int64(93)
 	configPath, err := mcpbridge.RenderConfig([]agentruntime.MCPServerSpec{{
 		Name: "group", URL: "http://127.0.0.1:1/mcp/group/",
-	}}, chatSessionID)
+	}}, 93)
 	require.NoError(t, err)
 
 	adapter := &clientAdapter{
 		client:        pkgpiagent.New(),
-		chatSessionID: chatSessionID,
-		ownsMCPConfig: true,
+		mcpConfigPath: configPath,
 	}
 	require.NoError(t, adapter.Close(context.Background()))
 
@@ -637,7 +716,12 @@ func TestRun_ClosesOutputAfterSessionClose(t *testing.T) {
 
 		Convey("When the stream has drained Then output remains open until session cleanup returns", func() {
 			events, _, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				SessionID: 1,
 				Cwd:       t.TempDir(),
 				UserText:  "hello",
@@ -660,7 +744,7 @@ func TestRun_ClosesOutputAfterSessionClose(t *testing.T) {
 			close(allowClose)
 			for range events {
 			}
-			So(sess.closed, ShouldBeTrue)
+			So(sess.closed.Load(), ShouldBeTrue)
 		})
 	})
 }
@@ -675,7 +759,12 @@ func TestRun_ForwardsUserBlockImagesToStream(t *testing.T) {
 
 		Convey("When Run executes Then the image reaches Pi as a multimodal attachment", func() {
 			events, _, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				SessionID: 1,
 				Cwd:       t.TempDir(),
 				UserText:  "what is this?",
@@ -767,7 +856,12 @@ func TestRun_PiFailuresStayRedactedAtStartupAndDownstream(t *testing.T) {
 			ctx := logger.WithContextLogger(context.Background(), zap.New(core))
 
 			events, result, err := NewWithPool(nil).Run(ctx, agentruntime.RunRequest{
-				Backend:           &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				SessionID:         689,
 				AgentID:           8,
 				ProviderSessionID: "pi-session-689",
@@ -887,7 +981,12 @@ func TestRun_LogsPiStreamFailureDiagnostics(t *testing.T) {
 
 		Convey("When the turn drains Then diagnostics remain available to the result stream but not operational logs", func() {
 			events, result, err := NewWithPool(nil).Run(ctx, agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				SessionID: 689,
 				AgentID:   8,
 				Cwd:       t.TempDir(),
@@ -947,7 +1046,7 @@ func observedPiLogText(logs *observer.ObservedLogs) string {
 	return out.String()
 }
 
-func TestRun_ProviderInjectsAPIKeyEnvAndBareModel(t *testing.T) {
+func TestRun_ProviderInjectsGatewayTokenNotRealKeyAndBareModel(t *testing.T) {
 	Convey("Given a turn bound to a custom LLM provider", t, func() {
 		prov := &agentruntime.EffectiveLLMConfig{
 			ProviderKey: "provabc", APIKey: "tok-super-secret", ModelID: "deepseek-v3",
@@ -960,19 +1059,34 @@ func TestRun_ProviderInjectsAPIKeyEnvAndBareModel(t *testing.T) {
 		})
 		defer restore()
 
-		Convey("When running Then the APIKey reaches the factory env and result.Model stays bare", func() {
+		Convey("When running Then only the gateway token reaches the factory env and result.Model stays bare", func() {
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				Effective: prov,
 				SessionID: 1,
 				Cwd:       t.TempDir(),
 				UserText:  "hello",
+
+				GatewayURL:   "http://127.0.0.1:60080",
+				GatewayToken: "gw-session-token",
 			})
 			So(err, ShouldBeNil)
 			for range events {
 			}
 			So(gotEnv, ShouldNotBeNil)
-			So(gotEnv[agentruntime.PiAgentProviderEnvKey(prov.ProviderKey)], ShouldEqual, "tok-super-secret")
+			So(gotEnv[agentruntime.PiAgentGatewayTokenEnvKey], ShouldEqual, "gw-session-token")
+			// 真实 key 不在 Pi 进程树的任何 env 键值里（含子进程注册表）。
+			for k, v := range gotEnv {
+				So(strings.HasPrefix(k, "AGENTRE_PI_API_KEY_"), ShouldBeFalse)
+				So(v, ShouldNotContainSubstring, "tok-super-secret")
+			}
+			// 子进程注册表指向网关，subagent 注册的 provider 同样拿不到上游地址与真实 key。
+			So(gotEnv[agentruntime.PiAgentProviderRegistryEnvKey], ShouldContainSubstring, "http://127.0.0.1:60080")
 			// result.Model 保持裸解析出的 ModelID，不加 agentre-<key>/ 前缀。
 			So(result.Model, ShouldEqual, "deepseek-v3")
 		})
@@ -990,7 +1104,12 @@ func TestRun_ProviderAPIKeyEmpty_ReturnsConfigErrorWithoutSpawning(t *testing.T)
 
 		Convey("When running Then Run returns a config error naming the provider and never spawns", func() {
 			_, _, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				Effective: &agentruntime.EffectiveLLMConfig{ProviderKey: "provx", APIKey: "", ModelID: "m1"},
 				SessionID: 1,
 				Cwd:       t.TempDir(),
@@ -998,6 +1117,38 @@ func TestRun_ProviderAPIKeyEmpty_ReturnsConfigErrorWithoutSpawning(t *testing.T)
 			})
 			So(err, ShouldNotBeNil)
 			So(err.Error(), ShouldContainSubstring, "provx")
+			So(spawned, ShouldBeFalse)
+		})
+	})
+}
+
+func TestRun_ProviderWithoutGateway_ReturnsConfigErrorWithoutSpawning(t *testing.T) {
+	Convey("Given a bound provider with a key but no gateway token", t, func() {
+		spawned := false
+		restore := SetSessionFactoryForTest(func(_ agentruntime.RunRequest, _ map[string]string, _ string) (sessionHandle, error) {
+			spawned = true
+			return &fakeSession{stream: &emptyStream{}, sid: "pi-session"}, nil
+		})
+		defer restore()
+
+		Convey("When running Then Run fails naming the provider, never spawns and never leaks the key", func() {
+			_, _, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
+				Effective: &agentruntime.EffectiveLLMConfig{
+					ProviderKey: "provx", APIKey: "sk-real", ModelID: "m1", ProviderType: string(llm_provider_entity.TypeAnthropic),
+				},
+				SessionID: 1,
+				Cwd:       t.TempDir(),
+				UserText:  "hello",
+			})
+			So(err, ShouldNotBeNil)
+			So(err.Error(), ShouldContainSubstring, "provx")
+			So(err.Error(), ShouldNotContainSubstring, "sk-real")
 			So(spawned, ShouldBeFalse)
 		})
 	})
@@ -1016,7 +1167,12 @@ func TestRun_NativeEffectiveConfig_UsesCLILoginWithoutProviderAPIKey(t *testing.
 
 		Convey("When running Then Pi uses CLI login without requiring or injecting a provider API key", func() {
 			events, _, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				Effective: &agentruntime.EffectiveLLMConfig{Mode: agentruntime.EffectiveModeNative},
 				SessionID: 1,
 				Cwd:       t.TempDir(),
@@ -1044,7 +1200,12 @@ func TestRun_NoProvider_NoEnvInjection(t *testing.T) {
 
 		Convey("When running Then no provider env key is injected and model stays default", func() {
 			events, result, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				SessionID: 1,
 				Cwd:       t.TempDir(),
 				UserText:  "hello",
@@ -1071,7 +1232,7 @@ func TestProviderRunConfig(t *testing.T) {
 		Convey("When assembling the session config Then model is agentre-<key>/<model> and extension path is returned", func() {
 			model, extPath, err := providerRunConfig(&agentruntime.EffectiveLLMConfig{
 				ProviderKey: "provabc", ModelID: "deepseek-v3", ProviderType: string(llm_provider_entity.TypeOpenAIChat),
-			}, nil)
+			}, "http://gw", nil)
 			So(err, ShouldBeNil)
 			So(model, ShouldEqual, "agentre-provabc/deepseek-v3")
 			So(extPath, ShouldEqual, "/ext/agentre-provider-abc.mjs")
@@ -1098,7 +1259,7 @@ func TestProviderRunConfig(t *testing.T) {
 		}
 
 		Convey("Then the extension registers 解析出的 ModelID, matching --model", func() {
-			model, _, err := providerRunConfig(prov(), nil)
+			model, _, err := providerRunConfig(prov(), "http://gw", nil)
 			So(err, ShouldBeNil)
 			So(model, ShouldEqual, "agentre-provabc/deepseek-v3")
 			So(source, ShouldContainSubstring, `"agentre-provabc"`)
@@ -1115,7 +1276,7 @@ func TestProviderRunConfig(t *testing.T) {
 		defer restore()
 
 		Convey("When the provider is nil Then zero values are returned without error", func() {
-			model, extPath, err := providerRunConfig(nil, nil)
+			model, extPath, err := providerRunConfig(nil, "http://gw", nil)
 			So(err, ShouldBeNil)
 			So(model, ShouldEqual, "")
 			So(extPath, ShouldEqual, "")
@@ -1124,7 +1285,7 @@ func TestProviderRunConfig(t *testing.T) {
 		Convey("When the provider model is empty Then no model or extension is produced", func() {
 			model, extPath, err := providerRunConfig(&agentruntime.EffectiveLLMConfig{
 				ProviderKey: "provabc", ProviderType: string(llm_provider_entity.TypeOpenAIChat),
-			}, nil)
+			}, "http://gw", nil)
 			So(err, ShouldBeNil)
 			So(model, ShouldEqual, "")
 			So(extPath, ShouldEqual, "")
@@ -1133,7 +1294,7 @@ func TestProviderRunConfig(t *testing.T) {
 		Convey("When the provider type is unsupported Then an error is returned instead of silently running unbound", func() {
 			_, _, err := providerRunConfig(&agentruntime.EffectiveLLMConfig{
 				ProviderKey: "provabc", ModelID: "deepseek-v3", ProviderType: "deepseek",
-			}, nil)
+			}, "http://gw", nil)
 			So(err, ShouldNotBeNil)
 		})
 	})
@@ -1147,7 +1308,7 @@ func TestProviderRunConfig(t *testing.T) {
 		Convey("When materializing Then the error propagates", func() {
 			_, _, err := providerRunConfig(&agentruntime.EffectiveLLMConfig{
 				ProviderKey: "provabc", ModelID: "deepseek-v3", ProviderType: string(llm_provider_entity.TypeOpenAIChat),
-			}, nil)
+			}, "http://gw", nil)
 			So(err, ShouldNotBeNil)
 			So(err.Error(), ShouldContainSubstring, "disk full")
 		})
@@ -1178,7 +1339,7 @@ func TestProviderRunConfig(t *testing.T) {
 
 		Convey("When the provider is bound Then the child provider extension is installed once with the run env", func() {
 			runEnv := map[string]string{"PI_CODING_AGENT_DIR": "/run/env/dir"}
-			_, _, err := providerRunConfig(bound(), runEnv)
+			_, _, err := providerRunConfig(bound(), "http://gw", runEnv)
 			So(err, ShouldBeNil)
 			So(installs, ShouldEqual, 1)
 			// 安装落点按本次运行下发给 pi 的 env 解析：agent 后端 env_json 会覆盖它，
@@ -1187,9 +1348,9 @@ func TestProviderRunConfig(t *testing.T) {
 		})
 
 		Convey("When the provider is unbound Then nothing is installed", func() {
-			_, _, err := providerRunConfig(nil, nil)
+			_, _, err := providerRunConfig(nil, "http://gw", nil)
 			So(err, ShouldBeNil)
-			_, _, err = providerRunConfig(&agentruntime.EffectiveLLMConfig{ProviderKey: "provabc", ProviderType: string(llm_provider_entity.TypeOpenAIChat)}, nil)
+			_, _, err = providerRunConfig(&agentruntime.EffectiveLLMConfig{ProviderKey: "provabc", ProviderType: string(llm_provider_entity.TypeOpenAIChat)}, "http://gw", nil)
 			So(err, ShouldBeNil)
 			So(installs, ShouldEqual, 0)
 		})
@@ -1200,7 +1361,7 @@ func TestProviderRunConfig(t *testing.T) {
 			})
 			defer restoreFail()
 
-			model, extPath, err := providerRunConfig(bound(), nil)
+			model, extPath, err := providerRunConfig(bound(), "http://gw", nil)
 			So(err, ShouldBeNil)
 			So(model, ShouldEqual, "agentre-provabc/deepseek-v3")
 			So(extPath, ShouldEqual, "/ext/agentre-provider-abc.mjs")
@@ -1217,14 +1378,14 @@ type fakeSession struct {
 	gotForkAnchor    string
 	streamCall       int
 	streamErr        error
-	closed           bool
+	closed           atomic.Bool
 	closeStarted     chan struct{}
 	closeStartedOnce sync.Once
 	allowClose       <-chan struct{}
 }
 
-// Close 幂等:真适配器的 Close 也是(失败路径同步关一次、池的收尾又异步关一次),
-// 替身不跟上就会在第二次调用时 panic。
+// Close 幂等且可并发:真适配器的 Close 也是(失败路径同步关一次、池的收尾又异步关一次,
+// 两次在不同的 goroutine 上),替身不跟上就会 panic 或报数据竞争。
 func (s *fakeSession) Close(context.Context) error {
 	if s.closeStarted != nil {
 		s.closeStartedOnce.Do(func() { close(s.closeStarted) })
@@ -1232,7 +1393,7 @@ func (s *fakeSession) Close(context.Context) error {
 	if s.allowClose != nil {
 		<-s.allowClose
 	}
-	s.closed = true
+	s.closed.Store(true)
 	return nil
 }
 func (s *fakeSession) ID() string { return s.sid }
@@ -1250,6 +1411,20 @@ func (s *fakeSession) Compact(context.Context) (stream, error)          { return
 func (s *fakeSession) RewindTo(context.Context, string) (string, error) { return s.sid, nil }
 func (s *fakeSession) ActiveStream() steerStream                        { return nil }
 func (s *fakeSession) ActiveInterruptor() interruptable                 { return s.interrupter }
+
+// mcpConfigSession 是「收尾会删自己那份 MCP 配置」的会话替身:和真适配器一样,关掉进程才删,
+// 删的只是它自己渲染的路径。
+type mcpConfigSession struct {
+	*fakeSession
+	cfgPath string
+}
+
+func (s *mcpConfigSession) Close(ctx context.Context) error {
+	if err := s.fakeSession.Close(ctx); err != nil {
+		return err
+	}
+	return mcpbridge.RemoveConfig(s.cfgPath)
+}
 
 type recordingInterruptor struct {
 	called chan<- struct{}
@@ -1451,8 +1626,11 @@ func TestRun_WebInitiatedFreeSessionResolvesCwdFromSyncID(t *testing.T) {
 
 		Convey("When 起这一轮, Then 起得来,工作目录落在该 Agent 的账号级同步标识下", func() {
 			events, _, err := NewWithPool(nil).Run(context.Background(), agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}",
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
 				},
 				SessionID:   1,
 				AgentID:     0,
@@ -1484,7 +1662,12 @@ func TestCloseAllSessions_GivenInFlightRun_WhenHostShutsDown_ThenTheRPCProcessIs
 
 		r := NewWithPool(nil)
 		_, err := r.PrepareRun(context.Background(), agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypePiAgent),
+					EnvJSON: "{}",
+				},
+			},
 			SessionID: 11,
 			Cwd:       t.TempDir(),
 			UserText:  "hello",
@@ -1493,7 +1676,7 @@ func TestCloseAllSessions_GivenInFlightRun_WhenHostShutsDown_ThenTheRPCProcessIs
 
 		Convey("When 宿主关机 Then 它的 RPC 进程被收掉", func() {
 			r.CloseAllSessions(context.Background())
-			So(sess.closed, ShouldBeTrue)
+			So(sess.closed.Load(), ShouldBeTrue)
 		})
 	})
 }
@@ -1514,7 +1697,12 @@ func TestCloseSession_GivenDeletedSession_WhenReleasing_ThenOnlyThatSessionIsRel
 		r := NewWithPool(nil)
 		for id := range sessions {
 			_, err := r.PrepareRun(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				SessionID: id,
 				Cwd:       t.TempDir(),
 				UserText:  "hello",
@@ -1524,8 +1712,8 @@ func TestCloseSession_GivenDeletedSession_WhenReleasing_ThenOnlyThatSessionIsRel
 
 		Convey("When 只删掉其中一条 Then 只有它被放掉", func() {
 			r.CloseSession(context.Background(), 21)
-			So(sessions[21].closed, ShouldBeTrue)
-			So(sessions[22].closed, ShouldBeFalse)
+			So(sessions[21].closed.Load(), ShouldBeTrue)
+			So(sessions[22].closed.Load(), ShouldBeFalse)
 		})
 	})
 }
@@ -1547,7 +1735,12 @@ func TestRun_GivenIdleSessionInPool_WhenRunningAgain_ThenTheRPCSessionIsReused(t
 
 		r := NewWithPool(pool)
 		req := agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypePiAgent),
+					EnvJSON: "{}",
+				},
+			},
 			SessionID: 31,
 			Cwd:       t.TempDir(),
 			UserText:  "one",
@@ -1587,7 +1780,13 @@ func TestRun_GivenLaunchIdentityChanged_WhenRunningAgain_ThenTheOldSessionIsEvic
 		defer restore()
 
 		r := NewWithPool(pool)
-		backend := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}", ReasoningEffort: "low"}
+		backend := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:            string(engine_profile_entity.TypePiAgent),
+				EnvJSON:         "{}",
+				ReasoningEffort: "low",
+			},
+		}
 		req := agentruntime.RunRequest{Backend: backend, SessionID: 32, Cwd: t.TempDir(), UserText: "one"}
 		events, _, err := r.Run(context.Background(), req)
 		So(err, ShouldBeNil)
@@ -1627,7 +1826,12 @@ func TestCloseSession_GivenIdlePooledSession_WhenDeleted_ThenItIsReleased(t *tes
 		pool := agentruntime.NewCLISessionPool(8)
 		r := NewWithPool(pool)
 		events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type:    string(engine_profile_entity.TypePiAgent),
+					EnvJSON: "{}",
+				},
+			},
 			SessionID: 41,
 			Cwd:       t.TempDir(),
 			UserText:  "hello",
@@ -1674,7 +1878,12 @@ func TestRun_GivenUnrecordedLaunchIdentity_WhenRunningAgain_ThenTheOldSessionIsE
 
 		Convey("When 这条会话又来一轮 Then 旧会话被收掉并重新 spawn", func() {
 			events, _, err := r.Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), EnvJSON: "{}"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:    string(engine_profile_entity.TypePiAgent),
+						EnvJSON: "{}",
+					},
+				},
 				SessionID: 33,
 				Cwd:       t.TempDir(),
 				UserText:  "hi",

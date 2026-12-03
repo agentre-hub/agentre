@@ -30,7 +30,7 @@ export type SettingsNavSection = {
 };
 
 export type SettingsPageId =
-  | "agent-backend"
+  | "engine-profile"
   | "appearance"
   | "remote-devices"
   | "data-backup"
@@ -76,7 +76,16 @@ export const settingsNavSections: SettingsNavSection[] = [
         id: "llm-providers",
         labelKey: "settings.nav.llmProvider",
       },
-      { icon: Cpu, id: "agent-backend", labelKey: "settings.nav.agentBackend" },
+      {
+        icon: Cpu,
+        id: "engine-profile",
+        labelKey: "settings.nav.engineProfile",
+      },
+      {
+        icon: Cable,
+        id: "remote-devices",
+        labelKey: "settings.nav.remoteDevices",
+      },
     ],
   },
   {
@@ -89,11 +98,6 @@ export const settingsNavSections: SettingsNavSection[] = [
         icon: Wrench,
         id: "skills-tools",
         labelKey: "settings.nav.skillsTools",
-      },
-      {
-        icon: Cable,
-        id: "remote-devices",
-        labelKey: "settings.nav.remoteDevices",
       },
       { icon: RefreshCw, id: "sync", labelKey: "settings.nav.sync" },
     ],
@@ -109,7 +113,7 @@ export const settingsNavSections: SettingsNavSection[] = [
 export const underConstructionSettingsPages: Record<
   Exclude<
     SettingsPageId,
-    | "agent-backend"
+    | "engine-profile"
     | "appearance"
     | "remote-devices"
     | "keyboard-shortcuts"

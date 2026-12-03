@@ -91,7 +91,7 @@ func (r *Runtime) resolveCLIDefault(ctx context.Context, req agentruntime.RunReq
 	if err != nil {
 		logger.Ctx(ctx).Warn("codex.Runtime: resolve CLI default model failed",
 			zap.Int64("sessionId", req.SessionID),
-			zap.Int64("backendId", req.Backend.ID), zap.Error(err))
+			zap.Int64("engineProfileId", req.Backend.ID), zap.Error(err))
 		return "", err
 	}
 	return strings.TrimSpace(catalog.EffectiveValue), nil

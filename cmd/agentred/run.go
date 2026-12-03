@@ -216,8 +216,9 @@ func resolveLogLevel(cmd *cobra.Command, flagValue string) (string, error) {
 // 闸门与 login 那条路同源（已登录必须先 logout），措辞也保持一致：换 server 是
 // 一次重新登录，不是改一个配置项。
 //
-// 只在两边都有地址且**确实不同**时拒：登录时没记下地址的旧状态照常放行，让这一次
-// run 把地址补上。
+// 只在两边都有地址且**确实不同**时拒：已登录、地址那一格却是空的，是今天真会发生
+// 的状态 —— `--server ""`（或空的 AGENTRED_SERVER_URL）这种「设了但设成空」的
+// 覆盖会把记下的地址清掉，而凭据留着。这时照常放行，让这一次 run 把地址补上。
 func requireServerMatchesLogin(st *state.State, serverURL string) error {
 	if !st.IsLoggedIn() {
 		return nil

@@ -11,11 +11,7 @@ import {
 import { useCommandPaletteStore } from "@/stores/command-palette-store";
 import { useNewChatContextStore } from "@/stores/new-chat-context-store";
 
-import {
-  ProjectGet,
-  ProjectLocationList,
-} from "../../../../../wailsjs/go/app/App";
-import { DeviceTag } from "../../device-tag";
+import { ProjectGet } from "../../../../../wailsjs/go/app/App";
 import { AgentAvatar } from "../../primitives";
 import type { AgentColor } from "../../types";
 import { scoreSuggestion as scoreItem } from "@agentre-hub/agentre-ui";
@@ -36,12 +32,6 @@ export type NewProjectChatItem = {
   agentId: number;
   agent: AgentSlim;
   isMember: boolean;
-  // location path for this agent's device on the active project.
-  // Empty/undefined when:
-  //   - no active project context (item.isMember=true degenerate case)
-  //   - agent is local (deviceID === "") — local sessions use project.path natively
-  //   - agent is remote but no project_location row exists → user needs to configure
-  locationPath?: string;
 };
 
 // 平铺：过滤 chattable；有 members 时把成员排前，非成员排后；同组内 pinned 先。
@@ -52,9 +42,6 @@ export function flattenAgents(
   agents: AgentSlim[],
   members: Set<number> | null,
   lastAgentId: number | null = null,
-  // deviceID → path map for remote agents; localPath for local agents.
-  // When undefined, no path preview is rendered (degenerate / non-project context).
-  paths?: { localPath?: string; byDeviceID?: Record<string, string> },
   // 拆两个 subHeading group:成员 / 其它 Agent。没有 projectName 时
   // (无 project context)整体不带 subHeading。
   projectName?: string,
@@ -68,12 +55,6 @@ export function flattenAgents(
   const otherHeading = projectName
     ? i18n.t("commandPalette.newProjectChat.otherHeading")
     : undefined;
-
-  const resolvePath = (agent: AgentSlim): string | undefined => {
-    if (!paths) return undefined;
-    if (!agent.deviceID) return paths.localPath;
-    return paths.byDeviceID?.[agent.deviceID];
-  };
 
   const pinSort = (list: AgentSlim[]) => {
     const pinned = list.filter((a) => a.pinned);
@@ -97,7 +78,6 @@ export function flattenAgents(
       agentId: agent.id,
       agent,
       isMember: true,
-      locationPath: resolvePath(agent),
     }));
   }
 
@@ -110,7 +90,6 @@ export function flattenAgents(
       agentId: agent.id,
       agent,
       isMember: true,
-      locationPath: resolvePath(agent),
     })),
     ...n.map((agent) => ({
       key: `new-project-chat-agent-${agent.id}`,
@@ -118,7 +97,6 @@ export function flattenAgents(
       agentId: agent.id,
       agent,
       isMember: false,
-      locationPath: resolvePath(agent),
     })),
   ];
 }
@@ -170,51 +148,18 @@ function useItems(): { items: NewProjectChatItem[]; loading: boolean } {
     paletteOpen,
   );
 
-  // Fetch this project's remote-device paths (deviceID → path map).
-  const [byDeviceID, setByDeviceID] = React.useState<Record<string, string>>(
-    {},
-  );
-  React.useEffect(() => {
-    const projectID = projectContext?.projectID ?? 0;
-    if (projectID <= 0) {
-      setByDeviceID({});
-      return;
-    }
-    let cancelled = false;
-    void ProjectLocationList(projectID)
-      .then((rows) => {
-        if (cancelled) return;
-        const map: Record<string, string> = {};
-        for (const r of rows ?? []) {
-          if (r?.deviceId && r?.path) map[r.deviceId] = r.path;
-        }
-        setByDeviceID(map);
-      })
-      .catch(() => {
-        if (!cancelled) setByDeviceID({});
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [projectContext?.projectID]);
-
   // useState 懒初始化：本次面板打开期间锁定值。
   const [lastAgentId] = React.useState(() => readLastAgentId());
 
-  // Note: ProjectContext in the store only has projectID + projectName, not projectPath.
-  // Fetching the project detail just for localPath here would add a second waterfall RPC;
-  // we defer that to a follow-up. For now, local agents don't show a path preview —
-  // local users already know their project path from the sidebar.
   const items = React.useMemo(
     () =>
       flattenAgents(
         agents,
         projectContext ? members : null,
         lastAgentId,
-        projectContext ? { localPath: undefined, byDeviceID } : undefined,
         projectContext?.projectName,
       ),
-    [agents, projectContext, members, lastAgentId, byDeviceID],
+    [agents, projectContext, members, lastAgentId],
   );
   return { items, loading };
 }
@@ -255,12 +200,11 @@ type AgentRowProps = { item: NewProjectChatItem };
 function AgentRow({ item }: AgentRowProps) {
   const { t } = useTranslation();
   const a = item.agent;
-  const offline = !!a.deviceID && a.online === false;
   return (
     <div
       className={cn(
         "flex w-full items-center gap-3",
-        (!item.isMember || offline) && "opacity-55",
+        !item.isMember && "opacity-55",
       )}
     >
       <AgentAvatar
@@ -284,24 +228,6 @@ function AgentRow({ item }: AgentRowProps) {
           </span>
           <span className="font-medium">{a.name}</span>
         </div>
-        {/* Device chip + cwd preview on the subline */}
-        <div className="flex items-center gap-2 text-2xs">
-          <DeviceTag
-            deviceId={a.deviceID ?? ""}
-            deviceName={a.deviceName ?? ""}
-            online={a.online ?? true}
-          />
-          {item.locationPath && (
-            <span className="truncate font-mono text-muted-foreground">
-              {item.locationPath}
-            </span>
-          )}
-        </div>
-        {a.chattableHint && item.isMember ? (
-          <div className="truncate text-2xs text-muted-foreground">
-            {a.chattableHint}
-          </div>
-        ) : null}
       </div>
       {!item.isMember ? (
         <span className="rounded-sm bg-muted px-2 py-0.5 text-2xs text-muted-foreground">
@@ -356,12 +282,6 @@ function onSelect(item: NewProjectChatItem, ctx: OnSelectCtx): void {
     dispatchFreeChat(item, ctx);
     return;
   }
-
-  // R15：这一行的 chip 只展示 Agent 有序执行目标列表里"第一档"的设备/路径，不再是
-  // 唯一能跑的地方——离线或没配路径的档现在会被 chat_svc.PickExecTarget 自动跳过、
-  // 落到列表里下一个可用的档（全部不可用时 Send 明确报错，不是静默失败）。这里
-  // 因此不再拿"第一档的离线/无路径"当硬性拦截：命令面板只负责起会话，真正跑在
-  // 哪一档由后端在首发 Send 时按 R15 顺序解析。
 
   // 项目内成员 + handler 已注册 → 让 project-page 把 selection 翻成 {kind:"new"}。
   // 此处 item 必为成员（非成员已被开头 isDisabled 守卫拦截）。

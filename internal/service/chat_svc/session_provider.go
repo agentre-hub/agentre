@@ -9,18 +9,20 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
+	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
 
 // 会话级 LLM 供应商：切换入口 + 有效供应商解析的唯一口径。
@@ -35,7 +37,7 @@ import (
 // 正是「会话选了供应商却打到 agent 绑定那家」的成因。goal 尤其不能漏：它与 turn 共用同
 // 一个 CLI 会话池，两边解析不一致会让启动期比对键（决策 4）反复翻转、把在用的子进程
 // evict 掉重 spawn。
-func effectiveProviderKey(sess *chat_entity.Session, be *agent_backend_entity.AgentBackend) string {
+func effectiveProviderKey(sess *chat_entity.Session, be *engine_profile_entity.Backend) string {
 	var sessKey, agentKey string
 	if sess != nil {
 		sessKey = sess.ProviderKey
@@ -75,7 +77,7 @@ func providerKeyOf(prov *llm_provider_entity.LLMProvider) string {
 func (s *chatSvc) resolveEffectiveProvider(
 	ctx context.Context,
 	sess *chat_entity.Session,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 ) (*llm_provider_entity.LLMProvider, error) {
 	if be == nil {
 		return nil, nil
@@ -105,7 +107,7 @@ func (s *chatSvc) resolveEffectiveProvider(
 // SetChatSessionModelTarget 切换已有会话的 LLM ModelTarget（spec 2026-08-11 决策 1）。
 //
 // 只写 chat_sessions.provider_key + model_key 两列（同一原子语句）：agent / backend /
-// cli_path / reasoning_effort / permission mode / cwd / 钉住的执行目标一律不动（硬不变量
+// cli_path / reasoning_effort / permission mode / cwd / 钉住的引擎配置与设备一律不动（硬不变量
 // 2），也不写回 agent 绑定。允许在轮中调用：本轮已 spawn 的子进程不受影响，新 target 自
 // 下一轮生效（决策 8），所以这里不加 turn 锁、也不 evict 任何东西。
 //
@@ -185,7 +187,7 @@ func (s *chatSvc) SetChatSessionModelTarget(ctx context.Context, req *SetChatSes
 // SetChatSessionReasoningEffort 切换已有会话的思考力度（spec 2026-09-01 决策 1）。
 //
 // 只写 chat_sessions.reasoning_effort 一列：agent / backend 配置 / ModelTarget /
-// permission mode / 钉住的执行目标一律不动 —— 用户在会话里选的档位不该悄悄改掉别的
+// permission mode / 钉住的引擎配置与设备一律不动 —— 用户在会话里选的档位不该悄悄改掉别的
 // 会话（决策 1 否决了「下拉框直接改后端行」）。允许在轮中调用：本轮已 spawn 的子进程
 // 不受影响，新档位自下一轮 spawn 生效（「生效时机」），所以这里不加 turn 锁、也不
 // evict 任何东西 —— 下一轮 launchIdentity 因力度变化而与池里那条不符，池自己会驱逐。
@@ -199,7 +201,7 @@ func (s *chatSvc) SetChatSessionModelTarget(ctx context.Context, req *SetChatSes
 //
 // 错误码（一律复用既有码，本功能不新增）：
 //   - SessionID <= 0 → InvalidParameter
-//   - 档位不在六档表里 → AgentBackendInvalidReasoningEffort
+//   - 档位不在六档表里 → EngineProfileInvalidReasoningEffort
 //   - 会话不存在 → ChatSessionNotFound（不折成成功）
 //   - agent/backend 解析不出来 → AgentNotFound / ChatAgentNoBackend
 func (s *chatSvc) SetChatSessionReasoningEffort(ctx context.Context, req *SetChatSessionReasoningEffortRequest) (*SetChatSessionReasoningEffortResponse, error) {
@@ -210,8 +212,8 @@ func (s *chatSvc) SetChatSessionReasoningEffort(ctx context.Context, req *SetCha
 	// 档位校验走 entity 那张唯一的六档表：与后端级配置、agentred 侧同一口径，非法值
 	// 拒绝写库而不是靠下游 runtime 静默丢弃（「失败与恢复」：非法值原样报错，会话保持
 	// 原档位）。查库之前先判——非法请求不值得一次 IO。
-	if !agent_backend_entity.IsValidReasoningEffort(effort) {
-		return nil, i18n.NewError(ctx, code.AgentBackendInvalidReasoningEffort)
+	if !engine_profile_entity.IsValidReasoningEffort(effort) {
+		return nil, i18n.NewError(ctx, code.EngineProfileInvalidReasoningEffort)
 	}
 	sess, err := chat_repo.Session().Find(ctx, req.SessionID)
 	if err != nil {
@@ -238,7 +240,7 @@ func (s *chatSvc) SetChatSessionReasoningEffort(ctx context.Context, req *SetCha
 	logger.Ctx(ctx).Info("chat_svc.SetChatSessionReasoningEffort: session reasoning effort switched",
 		zap.Int64("sessionId", sess.ID),
 		zap.String("reasoningEffort", effort),
-		zap.String("backendReasoningEffort", be.ReasoningEffort),
+		zap.String("engineProfileReasoningEffort", be.ReasoningEffort),
 		zap.String("backendType", be.Type))
 	// notice 写失败只记日志、不改变这里的返回值（「失败与恢复」）。
 	s.appendSessionNotice(ctx, sess, be, "chat_svc.appendReasoningEffortSwitchNotice",
@@ -251,12 +253,12 @@ func (s *chatSvc) SetChatSessionReasoningEffort(ctx context.Context, req *SetCha
 // validateSessionModelTarget 校验一个将要持久化的会话 ModelTarget（新建随首条消息落库、
 // 已有会话经 SetChatSessionModelTarget），spec 2026-08-11 决策 2/3：
 //   - 双空（inherit-agent）→ 不校验，返回 (nil, nil, nil)；
-//   - providerKey 非空 → provider 必须存在、IsActive、IsEnabled 且与后端 kind 兼容；
+//   - providerKey 非空 → provider 必须可用（共享规则）且与后端 kind 兼容；
 //   - 双非空（fixed-model）→ 再校验 model 存在、IsEnabled 且归属该 provider。
 //
 // 返回解析出的 provider 与 model（仅 fixed-model 时有值），供 notice 展示名使用 —— 校验
 // 已查过一次，不再为取名字重复查询。
-func (s *chatSvc) validateSessionModelTarget(ctx context.Context, be *agent_backend_entity.AgentBackend, providerKey, modelKey string) (*llm_provider_entity.LLMProvider, *llm_provider_model_entity.LLMProviderModel, error) {
+func (s *chatSvc) validateSessionModelTarget(ctx context.Context, be *engine_profile_entity.Backend, providerKey, modelKey string) (*llm_provider_entity.LLMProvider, *llm_provider_model_entity.LLMProviderModel, error) {
 	key := strings.TrimSpace(providerKey)
 	mk := strings.TrimSpace(modelKey)
 	if key == "" {
@@ -270,12 +272,6 @@ func (s *chatSvc) validateSessionModelTarget(ctx context.Context, be *agent_back
 	prov, err := s.validateNewSessionProvider(ctx, be, key)
 	if err != nil {
 		return nil, nil, err
-	}
-	// provider-default / fixed-model 都要在下一轮经 ResolveTarget 解析：那里看的是
-	// IsEnabled（独立于 status 软删除），切换时就把停用的供应商拦下，避免写进去但下一轮
-	// 必然失败。
-	if !prov.IsEnabled() {
-		return nil, nil, i18n.NewError(ctx, code.ChatAgentNotChattable)
 	}
 	if mk == "" {
 		return prov, nil, nil
@@ -296,10 +292,83 @@ func (s *chatSvc) validateSessionModelTarget(ctx context.Context, be *agent_back
 	return prov, m, nil
 }
 
-// sessionProviderBackend 解析这条会话「下一轮落在哪一档」的 backend：钉住的那一档优先
-// （R15b / 决策36），否则 Agent 的默认档 —— 与 GetLaunchCommand / LoadSession 展示取的
-// 是同一档，切换校验因此对的是用户真正会跑的那个后端 kind。只读仓储，无副作用。
-func sessionProviderBackend(ctx context.Context, sess *chat_entity.Session) (*agent_backend_entity.AgentBackend, error) {
+// validateNewSessionTarget 在 validateSessionModelTarget 之上再检查所选供应商会用到的路由
+// 供应商：引擎自己没绑供应商时派发不看路由，选了供应商之后请求经网关、路由才生效。
+func (s *chatSvc) validateNewSessionTarget(
+	ctx context.Context, be *engine_profile_entity.Backend, providerKey, modelKey string,
+) (*llm_provider_entity.LLMProvider, error) {
+	prov, _, err := s.validateSessionModelTarget(ctx, be, providerKey, modelKey)
+	if err != nil {
+		return nil, err
+	}
+	if err := requireProvidersAvailable(ctx, be, providerKeyOf(prov)); err != nil {
+		return nil, err
+	}
+	return prov, nil
+}
+
+// providerBlock 用派发、租约共用的规则判断 be 所在的设备（空 = 本机）能不能用这家供应商，
+// 可用时是零值。
+func providerBlock(
+	key string, prov *llm_provider_entity.LLMProvider, be *engine_profile_entity.Backend,
+) dispatch.Reason {
+	device := be.DeviceFingerprint
+	if device == "" {
+		device = dispatch_svc.SelfOnce()()
+	}
+	return dispatch.CheckProvider(key, prov.ForDispatch(), string(device), syncwire.LeasePurposeTurn)
+}
+
+// requireProvidersAvailable 要求主供应商 providerKey 与模型分级路由用到的全部供应商都可用，
+// 否则报第一个共享原因。providerKey 为空（CLI 自身登录）时没有要检查的。
+func requireProvidersAvailable(
+	ctx context.Context, be *engine_profile_entity.Backend, providerKey string,
+) error {
+	engine := dispatch.EngineFrom(be.SyncID, syncwire.EngineProfilePayload{
+		Type: be.Type, Name: be.Name, ProviderKey: providerKey, Config: be.Config(),
+	})
+	for _, key := range engine.ProviderKeys {
+		prov, err := llm_provider_repo.LLMProvider().FindByKey(ctx, key)
+		if err != nil {
+			return operationFailedWithCause(ctx, err, zap.String("providerKey", key))
+		}
+		if reason := providerBlock(key, prov, be); reason.Code != dispatch.ReasonNone {
+			return providerBlockedError(ctx, reason)
+		}
+	}
+	return nil
+}
+
+// remoteRunProviderKey 是远端这一轮会用的主供应商：会话选的优先，否则引擎绑定的。与 daemon
+// 的解析一致：会话没固定模型、所选那家又不存在时，它会回退到引擎绑定的那家；停用或连不到
+// 不会回退，只会在申请租约时失败。
+func remoteRunProviderKey(
+	ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend,
+) (string, error) {
+	if sess == nil || strings.TrimSpace(sess.ProviderKey) == "" {
+		return be.LLMProviderKey, nil
+	}
+	key := strings.TrimSpace(sess.ProviderKey)
+	if strings.TrimSpace(sess.ModelKey) != "" {
+		return key, nil
+	}
+	prov, err := llm_provider_repo.LLMProvider().FindByKey(ctx, key)
+	if err != nil {
+		return "", operationFailedWithCause(ctx, err, zap.String("providerKey", key))
+	}
+	if !prov.IsActive() {
+		return be.LLMProviderKey, nil
+	}
+	return key, nil
+}
+
+// sessionProviderBackend 解析这条会话「下一轮用哪份引擎配置」的后端视图：钉住的那份优先
+// （决策 10），还没钉的会话是成员此刻生效的那份（sessionengine.ForSession）。设备只取会话行上
+// 已经记着的：改设置看的是引擎配置，没有设备能跑时也要能改，所以这里不派发；还没定设备的会话从没
+// 跑过、哪台设备上都没有它的进程，设置只落库、留给第一轮 ——
+// 与会话头 / 工具审批取的是同一份，切换校验因此对的是用户真正会跑的那个后端 kind。只读仓储，
+// 无副作用。
+func sessionProviderBackend(ctx context.Context, sess *chat_entity.Session) (*engine_profile_entity.Backend, error) {
 	a, err := agent_repo.Agent().Find(ctx, sess.AgentID)
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err, zap.Int64("agentId", sess.AgentID))
@@ -307,18 +376,14 @@ func sessionProviderBackend(ctx context.Context, sess *chat_entity.Session) (*ag
 	if a == nil {
 		return nil, i18n.NewError(ctx, code.AgentNotFound)
 	}
-	backendID := exec_target_svc.SessionBackendID(sess, a)
-	if backendID <= 0 {
-		return nil, i18n.NewError(ctx, code.ChatAgentNoBackend)
-	}
-	be, err := agent_backend_repo.AgentBackend().Find(ctx, backendID)
+	profile, err := sessionengine.ForSession(ctx, sess, a)
 	if err != nil {
-		return nil, operationFailedWithCause(ctx, err, zap.Int64("agentBackendId", backendID))
+		return nil, err
 	}
-	if be == nil {
+	if profile == nil {
 		return nil, i18n.NewError(ctx, code.ChatAgentNoBackend)
 	}
-	return be, nil
+	return engine_profile_entity.NewBackend(profile, recordedRemoteDevice(sess, dispatch_svc.SelfOnce())), nil
 }
 
 // appendProviderSwitchNotice 在 transcript 追加一条持久 notice，标出「从这里起换了
@@ -331,7 +396,7 @@ func sessionProviderBackend(ctx context.Context, sess *chat_entity.Session) (*ag
 func (s *chatSvc) appendProviderSwitchNotice(
 	ctx context.Context,
 	sess *chat_entity.Session,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 	providerKey string,
 	modelKey string,
 	providerName string,
@@ -357,7 +422,7 @@ func (s *chatSvc) appendProviderSwitchNotice(
 func (s *chatSvc) appendSessionNotice(
 	ctx context.Context,
 	sess *chat_entity.Session,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 	where string,
 	text string,
 ) {

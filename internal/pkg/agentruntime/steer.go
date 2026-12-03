@@ -3,7 +3,7 @@ package agentruntime
 import (
 	"strings"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 const compactCommand = "/compact"
@@ -15,11 +15,11 @@ const compactCommand = "/compact"
 // 不收参数,带参数的一句按普通消息处理。
 func IsCompactCommand(backendType, text string) bool {
 	text = strings.TrimSpace(text)
-	switch agent_backend_entity.BackendType(backendType) {
-	case agent_backend_entity.TypeClaudeCode:
+	switch engine_profile_entity.BackendType(backendType) {
+	case engine_profile_entity.TypeClaudeCode:
 		fields := strings.Fields(text)
 		return len(fields) > 0 && fields[0] == compactCommand
-	case agent_backend_entity.TypeCodex, agent_backend_entity.TypePiAgent:
+	case engine_profile_entity.TypeCodex, engine_profile_entity.TypePiAgent:
 		return text == compactCommand
 	default:
 		return false

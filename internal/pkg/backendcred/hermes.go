@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/hermes/hermesauth"
 )
 
@@ -76,7 +76,7 @@ func (c *HermesCredentials) currentStore() Store {
 // Login runs the native PKCE password chain against baseURL and persists only
 // the refresh token. Auth failures are the hermesauth sentinels.
 func (c *HermesCredentials) Login(ctx context.Context, req HermesLogin) (*HermesIdentity, error) {
-	base, err := agent_backend_entity.NormalizeHermesURL(req.BaseURL)
+	base, err := engine_profile_entity.NormalizeHermesURL(req.BaseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +120,7 @@ func (c *HermesCredentials) storeLogin(base string, tokens *hermesauth.AuthToken
 // Logout drops both the stored refresh token and the cached access token of the
 // serve. Logging out a serve that has no credential is not an error.
 func (c *HermesCredentials) Logout(baseURL string) error {
-	base, err := agent_backend_entity.NormalizeHermesURL(baseURL)
+	base, err := engine_profile_entity.NormalizeHermesURL(baseURL)
 	if err != nil {
 		return err
 	}
@@ -138,7 +138,7 @@ func (c *HermesCredentials) Logout(baseURL string) error {
 // AccessToken returns a valid bearer for baseURL, refreshing it from the stored
 // refresh token when the cache is empty or near expiry.
 func (c *HermesCredentials) AccessToken(ctx context.Context, baseURL, provider string) (string, error) {
-	base, err := agent_backend_entity.NormalizeHermesURL(baseURL)
+	base, err := engine_profile_entity.NormalizeHermesURL(baseURL)
 	if err != nil {
 		return "", err
 	}
@@ -184,7 +184,7 @@ func (c *HermesCredentials) AccessToken(ctx context.Context, baseURL, provider s
 
 // Invalidate drops the cached access token so the next AccessToken refreshes.
 func (c *HermesCredentials) Invalidate(baseURL string) {
-	base, err := agent_backend_entity.NormalizeHermesURL(baseURL)
+	base, err := engine_profile_entity.NormalizeHermesURL(baseURL)
 	if err != nil {
 		return
 	}

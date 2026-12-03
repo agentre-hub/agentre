@@ -62,6 +62,41 @@ type AccountChannelDialer interface {
 	DialAccountChannel(ctx context.Context) (<-chan localsync.AccountChannelFrame, error)
 }
 
+// AccountChannelObserver 是「连上账号中继」的旁听口,本包的引擎实现满足它。设备情况
+// 在每一次(重)连上时整份上报一次(规格「设备与设备情况上报 › 上报时机」),由
+// bootstrap 把它接上。刻意不并进 SyncSvc:那是一张宽接口,别处有逐方法的测试替身。
+type AccountChannelObserver interface {
+	// OnAccountChannelConnected 登记一个旁听者:账号级实时通道每一次拨号成功(首次与
+	// 重连一视同仁)都在后台调它一次,拨号失败不调。fn 拿到的是引擎的长期 ctx。
+	OnAccountChannelConnected(fn func(ctx context.Context))
+}
+
+// DevicePresenceObserver 是 sync_svc 的可选能力：账号的设备清单变了时（有设备上线、
+// 配对或移除，server 的 device_presence 信号）通知旁听者。它不代表同步版本变了，不触发下行。
+type DevicePresenceObserver interface {
+	OnDevicePresence(fn func())
+}
+
+// SyncVersionGate 是同步出入口的**可选**版本状态口（server_svc 实现它）。引擎只在
+// 已暂停时用它做恢复：先问 healthz，一致就清掉暂停并照常跑这一轮。出入口没有它
+// （单机构建、测试替身）就没有版本暂停。
+type SyncVersionGate interface {
+	SyncVersionMismatch() *syncwire.VersionMismatch
+	CheckSyncVersion(ctx context.Context) (*syncwire.VersionMismatch, error)
+}
+
+// LocalPathSnapshotter 交出「本机为哪些项目配了路径」,本包的引擎实现满足它。两份清单
+// 用的是与本机路径上报同一套过滤,不另写一份:
+//
+//   - LocalPathSnapshot 是**上报给 server** 的那份(规格「上报的内容」末项):与本机路径
+//     上报同一条换账号边界(R13a),未登录时为空;
+//   - ThisComputerLocalPaths 是这台电脑**显示自己**的那份(设备页「项目路径」):登录时与
+//     上面同一份,未登录时没有账号可越界,本机全部配了路径的项目都在。
+type LocalPathSnapshotter interface {
+	LocalPathSnapshot(ctx context.Context) ([]syncwire.LocalPathItem, error)
+	ThisComputerLocalPaths(ctx context.Context) ([]syncwire.LocalPathItem, error)
+}
+
 // LocalChange 是一次本地增删改的同步侧描述。域服务在改动**落库成功之后**交出它，
 // 由同步层决定入队与上行；同步层的任何失败都不回传给域服务（R8）。
 type LocalChange struct {
@@ -74,6 +109,13 @@ type LocalChange struct {
 	// Meta 是改动落库后这一行的同步元数据：同步标识必须已经生成（仓储层的
 	// Create/Update 会 EnsureSyncID），基版本取 SyncVersion（R4a）。
 	Meta syncmeta_entity.SyncMeta
+}
+
+// SyncVersionMismatchView 是版本不一致在界面上的那一份数据：server 报告的版本与
+// 这台电脑自己的版本。server 没报告时 ServerVersion 为空。
+type SyncVersionMismatchView struct {
+	ServerVersion string `json:"serverVersion"`
+	ClientVersion string `json:"clientVersion"`
 }
 
 // Status 是设置里同步区要展示的状态（R5 的列表另有读口）。
@@ -96,6 +138,9 @@ type Status struct {
 	// BoardJoinNoticePending 看板首次并入同步组的那条一次性说明还欠着没给：界面
 	// 据此弹一次说明，随后调 AcknowledgeBoardJoinNotice 把它销掉。
 	BoardJoinNoticePending bool `json:"boardJoinNoticePending"`
+	// VersionMismatch 非 nil = 与 server 的同步契约版本不一致，同步与上报已暂停。
+	// 界面只读这个字段，不从 LastError 里猜。
+	VersionMismatch *SyncVersionMismatchView `json:"versionMismatch,omitempty"`
 }
 
 // LostChangeView 是「没能同步的改动」列表的一行（R5）。
@@ -133,7 +178,7 @@ type outbound struct {
 	Payload             json.RawMessage
 }
 
-// inbound 是一条下行项在落地前的样子；暂缓落地时整个被存进入站队列（R2a）。
+// inbound 是一条下行项在落地前的样子；暂缓落地时存进入站队列（R2a，见 enqueueInbound）。
 type inbound struct {
 	Kind                string           `json:"kind"`
 	SyncID              string           `json:"sync_id"`
@@ -146,6 +191,9 @@ type inbound struct {
 	OriginFingerprint devicefp.LastWriter `json:"origin_fingerprint"`
 	// DeletedAt 非零 = 墓碑，值是删除时刻（决策 20）。
 	DeletedAt int64 `json:"deleted_at"`
+	// Refetched 表示这一份是为了补落地专门重取的：本机同一版可能只落地了一半，版本守卫
+	// 因此放行同版本，只挡更旧的。
+	Refetched bool `json:"-"`
 }
 
 // IsTombstone 说这一行是不是墓碑。判据是删除时刻非零（决策 20）。
@@ -165,7 +213,7 @@ func inboundOf(it syncwire.PullItem) *inbound {
 	}
 }
 
-// relatedRow 是随某一行一并入队的从属行：Agent 的执行目标随 Agent 一起上行，
+// relatedRow 是随某一行一并入队的从属行：只跟着该行写入路径变化的行随它一起上行，
 // 删除时子行一并落墓碑（R6）。
 type relatedRow struct {
 	Kind    string
@@ -180,4 +228,6 @@ var (
 	ErrNotLoggedIn = errors.New("sync: not logged in")
 	// ErrLostChangeNotFound 「没能同步的改动」里没有这一条（可能刚被别处清掉）。
 	ErrLostChangeNotFound = errors.New("sync: lost change not found")
+	// ErrAccountVersionPending 账号里这一行的当前版本还没在本机落地，此刻不能恢复它。
+	ErrAccountVersionPending = errors.New("sync: the account's current version has not been applied on this device yet")
 )

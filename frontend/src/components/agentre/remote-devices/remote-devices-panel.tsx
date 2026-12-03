@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { ArrowRight, CircleCheck, Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, CircleCheck, Plus, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -20,17 +20,28 @@ import {
 } from "@agentre-hub/agentre-ui";
 import { classifyAppError, type AppError } from "@/lib/app-error";
 
-import { DesktopDeviceRow } from "./desktop-device-row";
+import { useDeviceFocusStore } from "../settings/device-focus";
+
 import { AgentredOnboarding } from "./agentred-onboarding";
-import { DeviceRow } from "./device-row";
+import { composeDeviceEntries } from "./device-entries";
+import { DeviceList } from "./device-list";
 import { hostOf } from "./format";
 import { LoginDialog } from "./login-dialog";
 import { RemovedDevices } from "./removed-devices";
 import { FailureCallout } from "../failure-toast";
 import { TLSTrustDialog } from "./tls-trust-dialog";
 import { useLatestAgentredVersion } from "./use-latest-agentred-version";
-import { useRemoteDevices, type DeviceView } from "./use-remote-devices";
+import { useDevicePage } from "./use-device-page";
+import {
+  useRemoteDevices,
+  type DeviceRowModel,
+  type DeviceView,
+} from "./use-remote-devices";
 import { useServerLogin } from "./use-server-login";
+import {
+  syncVersionMismatchText,
+  type SyncVersionMismatch,
+} from "../sync/version-mismatch";
 
 // 规格「界面与交互 › 登录」: entry point for the standard device-authorization
 // flow, and the signed-in identity + sign-out affordance once connected. The
@@ -40,6 +51,7 @@ function AccountStatus({
   loading,
   loggedIn,
   serverOffline,
+  syncVersionMismatch,
   serverURL,
   onSignIn,
   onSignOut,
@@ -47,6 +59,7 @@ function AccountStatus({
   loading: boolean;
   loggedIn: boolean;
   serverOffline: boolean;
+  syncVersionMismatch: SyncVersionMismatch | null;
   serverURL: string;
   onSignIn: () => void;
   onSignOut: () => void;
@@ -64,25 +77,33 @@ function AccountStatus({
   }
 
   return (
-    <div className="flex items-center gap-2 text-sm text-muted-foreground">
-      <span>
-        {t("remoteDevices.login.status.signedIn", {
-          server: hostOf(serverURL),
-        })}
-      </span>
-      {/* 服务端够不着:登录还在,后端在退避重试。说清是服务端的事,别让用户去重登。 */}
-      {serverOffline && (
-        <Badge
-          variant="outline"
-          className="text-status-waiting-text"
-          title={t("remoteDevices.login.status.serverOfflineHint")}
-        >
-          {t("remoteDevices.login.status.serverOffline")}
-        </Badge>
-      )}
-      <Button variant="ghost" size="sm" onClick={onSignOut}>
-        {t("remoteDevices.login.actions.signOut")}
-      </Button>
+    <div className="flex flex-col items-end gap-1">
+      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+        <span>
+          {t("remoteDevices.login.status.signedIn", {
+            server: hostOf(serverURL),
+          })}
+        </span>
+        {/* 服务端够不着:登录还在,后端在退避重试。说清是服务端的事,别让用户去重登。
+            版本不一致不是断网,此时只展示两端版本,不摆「连不上」。 */}
+        {serverOffline && !syncVersionMismatch && (
+          <Badge
+            variant="outline"
+            className="text-status-waiting-text"
+            title={t("remoteDevices.login.status.serverOfflineHint")}
+          >
+            {t("remoteDevices.login.status.serverOffline")}
+          </Badge>
+        )}
+        <Button variant="ghost" size="sm" onClick={onSignOut}>
+          {t("remoteDevices.login.actions.signOut")}
+        </Button>
+      </div>
+      {syncVersionMismatch ? (
+        <p className="max-w-md text-right text-xs leading-relaxed text-status-waiting-text">
+          {syncVersionMismatchText(syncVersionMismatch, t)}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -112,11 +133,11 @@ function useDialogWrite() {
 }
 
 export type RemoteDevicesPanelProps = {
-  onOpenAgentBackends?: () => void;
+  onOpenEngineProfiles?: () => void;
 };
 
 export function RemoteDevicesPanel({
-  onOpenAgentBackends = () => {},
+  onOpenEngineProfiles = () => {},
 }: RemoteDevicesPanelProps) {
   const { t } = useTranslation();
   const {
@@ -146,6 +167,8 @@ export function RemoteDevicesPanel({
     id: number;
     draft: string;
   } | null>(null);
+  // 解除配对没能连上那台 agentred 时,记下它的名字,在页上说清它那边还留着配对。
+  const [stillPairedName, setStillPairedName] = useState<string | null>(null);
   const removeWrite = useDialogWrite();
   const renameWrite = useDialogWrite();
   const openRemove = (device: DeviceView) => {
@@ -164,8 +187,12 @@ export function RemoteDevicesPanel({
   };
   const confirmRemove = async () => {
     if (!removeFor) return;
-    const { id } = removeFor;
-    if (await removeWrite.run(() => remove(id))) setRemoveFor(null);
+    const { id, name } = removeFor;
+    const removed = await removeWrite.run(async () => {
+      const { agentredStillPaired } = await remove(id);
+      setStillPairedName(agentredStillPaired ? name : null);
+    });
+    if (removed) setRemoveFor(null);
   };
   const confirmRename = async () => {
     if (!renameFor) return;
@@ -179,6 +206,59 @@ export function RemoteDevicesPanel({
     const t = window.setInterval(() => setNow(Date.now()), 60_000);
     return () => window.clearInterval(t);
   }, []);
+
+  // 设备页的另一半：账号设备顺序、本机优先开关、各设备上报的情况。配对或收编出新设备
+  // 时（行集合变了）顺序与情况跟着重读——新配对的设备追加在顺序末尾。
+  const page = useDevicePage();
+  const { reload: reloadPage } = page;
+  const rowKeys = devices.map((d) => d.key).join(",");
+  useEffect(() => {
+    if (loadState === "ready") void reloadPage();
+  }, [rowKeys, loadState, reloadPage]);
+
+  const entries = useMemo(
+    () =>
+      composeDeviceEntries({
+        prefs: page.prefs,
+        rows: devices,
+        account: { known: true, devices: accountDevices ?? [] },
+        facts: page.facts,
+      }),
+    [page.prefs, page.facts, devices, accountDevices],
+  );
+
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const setRowExpanded = useCallback((fingerprint: string, open: boolean) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (open) next.add(fingerprint);
+      else next.delete(fingerprint);
+      return next;
+    });
+  }, []);
+
+  // 引擎配置编辑框「各设备上」点了一台：展开它并滚进视野。请求只取一次，等那台设备
+  // 出现在列表里再取（配对行与顺序是分头到的）。
+  const rowNodes = useRef(new Map<string, HTMLElement>());
+  const registerRow = useCallback(
+    (fingerprint: string, node: HTMLElement | null) => {
+      if (!fingerprint) return;
+      if (node) rowNodes.current.set(fingerprint, node);
+      else rowNodes.current.delete(fingerprint);
+    },
+    [],
+  );
+  const focusRequest = useDeviceFocusStore((s) => s.fingerprint);
+  useEffect(() => {
+    if (!focusRequest || loadState !== "ready") return;
+    if (!entries.some((e) => e.fingerprint === focusRequest)) return;
+    const fingerprint = useDeviceFocusStore.getState().consume();
+    if (!fingerprint) return;
+    setRowExpanded(fingerprint, true);
+    rowNodes.current.get(fingerprint)?.scrollIntoView?.({ block: "nearest" });
+  }, [focusRequest, loadState, entries, setRowExpanded]);
 
   const onlineCount = devices.filter((d) => d.online).length;
   // 账号设备清单里的桌面端（R19）：不参与 LAN 配对行合并，单独作为可展开行。
@@ -196,6 +276,22 @@ export function RemoteDevicesPanel({
   const guideOpen = !hasDeviceRow || guideRequested;
   const reloadInBackground = () => {
     void reload().catch(() => {});
+  };
+  // 作用在 LAN 配对行上的那组动作；账号独有的行没有配对行，这组动作无处落脚。
+  const actionsFor = (d: DeviceRowModel) => {
+    // 用 const 接住,窄化才进得了下面那几个闭包。
+    const lan = d.lan;
+    if (!lan) return undefined;
+    // 「刷新直连」与「TLS 信任」作用在**直连地址**上,不是在配对行上:账号
+    // 收编来的行(IsRelayOnly)有配对行、url 却是空的,给了这两个动作等于让
+    // 用户去刷新一条不存在的直连 —— 点下去只会拿到一个无意义的失败。
+    const hasLanAddress = !!lan.url;
+    return {
+      onRefresh: hasLanAddress ? () => void refresh(lan.id) : undefined,
+      onRename: () => openRename(lan.id, lan.name),
+      onEditTLS: hasLanAddress ? () => setEditTLSFor(lan) : undefined,
+      onRemove: () => openRemove(lan),
+    };
   };
 
   if (loadState === "loading") {
@@ -254,6 +350,7 @@ export function RemoteDevicesPanel({
             loading={serverLogin.loading}
             loggedIn={serverLogin.loggedIn}
             serverOffline={serverLogin.serverOffline}
+            syncVersionMismatch={serverLogin.syncVersionMismatch}
             serverURL={serverLogin.state?.ServerURL ?? ""}
             onSignIn={() => setLoginOpen(true)}
             onSignOut={() => {
@@ -283,7 +380,7 @@ export function RemoteDevicesPanel({
           onSubmit={async (request) => {
             await add(request);
             setGuideRequested(false);
-            // 决策 7:每一台配对成功都衔接到 Agent 后端,不只有第一台。
+            // 决策 7:每一台配对成功都衔接到引擎配置,不只有第一台。
             setShowBackendGuide(true);
           }}
         />
@@ -297,7 +394,7 @@ export function RemoteDevicesPanel({
           </AlertTitle>
           <AlertDescription className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
             <span>{t("remoteDevices.onboarding.complete.description")}</span>
-            <Button type="button" size="sm" onClick={onOpenAgentBackends}>
+            <Button type="button" size="sm" onClick={onOpenEngineProfiles}>
               {t("remoteDevices.onboarding.complete.action")}
               <ArrowRight data-icon="inline-end" aria-hidden="true" />
             </Button>
@@ -305,52 +402,39 @@ export function RemoteDevicesPanel({
         </Alert>
       ) : null}
 
-      {devices.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          {devices.map((d) => {
-            // 用 const 接住,窄化才进得了下面那几个闭包。
-            const lan = d.lan;
-            // 「刷新直连」与「TLS 信任」作用在**直连地址**上,不是在配对行上:账号
-            // 收编来的行(IsRelayOnly)有配对行、url 却是空的,给了这两个动作等于让
-            // 用户去刷新一条不存在的直连 —— 点下去只会拿到一个无意义的失败。
-            const hasLanAddress = !!lan?.url;
-            return (
-              <DeviceRow
-                key={d.key}
-                device={d}
-                now={now}
-                actions={
-                  lan
-                    ? {
-                        onRefresh: hasLanAddress
-                          ? () => void refresh(lan.id)
-                          : undefined,
-                        onRename: () => openRename(lan.id, lan.name),
-                        onEditTLS: hasLanAddress
-                          ? () => setEditTLSFor(lan)
-                          : undefined,
-                        onRemove: () => openRemove(lan),
-                      }
-                    : undefined
-                }
-                latestVersion={latestVersion}
-              />
-            );
-          })}
-        </div>
+      {stillPairedName !== null ? (
+        <Alert>
+          <TriangleAlert aria-hidden="true" />
+          <AlertDescription className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
+            <span>
+              {t("remoteDevices.actions.removeAgentredStillPaired", {
+                name: stillPairedName,
+              })}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setStillPairedName(null)}
+            >
+              {t("common.close")}
+            </Button>
+          </AlertDescription>
+        </Alert>
       ) : null}
+
+      <DeviceList
+        entries={entries}
+        page={page}
+        now={now}
+        latestVersion={latestVersion}
+        actionsFor={actionsFor}
+        expanded={expanded}
+        onExpandedChange={setRowExpanded}
+        registerRow={registerRow}
+      />
 
       <RemovedDevices devices={removedDevices} onRestore={restore} />
-
-      {desktopDevices.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          {/* 账号设备清单里 kind=desktop 的行（R19）：正在运行的桌面端可展开出会话
-              列表，未运行时按 R2 说明「Agentre 未运行」而不是「离线」。 */}
-          {desktopDevices.map((d) => (
-            <DesktopDeviceRow key={d.id} device={d} now={now} />
-          ))}
-        </div>
-      ) : null}
 
       <Dialog
         open={removeFor !== null}
@@ -366,9 +450,12 @@ export function RemoteDevicesPanel({
           </DialogHeader>
           <DialogBody className="flex flex-col gap-3">
             <p className="text-sm text-muted-foreground">
-              {t("remoteDevices.actions.removeConfirm", {
-                name: removeFor?.name ?? "",
-              })}
+              {t(
+                removeFor?.revokesOnRemove
+                  ? "remoteDevices.actions.removeConfirm"
+                  : "remoteDevices.actions.removeConfirmLocalOnly",
+                { name: removeFor?.name ?? "" },
+              )}
             </p>
             {removeWrite.error ? (
               <FailureCallout

@@ -10,7 +10,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
 
@@ -30,7 +30,7 @@ type piCLIRecord struct {
 	// sess 是记账时的 RPC 会话；换了进程说明重新 spawn 过，新进程按会话选择 --model 启动。
 	sess sessionHandle
 	// backend 是最近一轮的后端，回到 CLI 默认时要用它起查询进程解析默认值。
-	backend *agent_backend_entity.AgentBackend
+	backend *engine_profile_entity.Backend
 	// appliedValue 是会话口径的选择值（cli-default 记空串，与 chat_svc 判「挂起」的
 	// wanted 同源），不拿解析出的默认模型冒充它。
 	appliedValue string
@@ -116,7 +116,7 @@ func (r *Runtime) applyPendingCLIModel(ctx context.Context, req agentruntime.Run
 // switchCLIModel 把 value 发给进程并记账；空串 = 回到 CLI 默认：pi 没有「取消固定」，
 // 只能先用短命查询进程解析出默认模型再 set_model 到它（绝不问会话在跑的进程）。
 // 失败时账不动。
-func (r *Runtime) switchCLIModel(ctx context.Context, sessionID int64, sess sessionHandle, backend *agent_backend_entity.AgentBackend, value string) error {
+func (r *Runtime) switchCLIModel(ctx context.Context, sessionID int64, sess sessionHandle, backend *engine_profile_entity.Backend, value string) error {
 	switcher, ok := sess.(cliModelSwitcher)
 	if !ok {
 		return agentruntime.ErrUnsupported

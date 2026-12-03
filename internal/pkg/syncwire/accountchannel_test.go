@@ -4,6 +4,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 
 	"github.com/agentre-hub/agentre/internal/pkg/syncwire"
 )
@@ -22,4 +25,46 @@ func TestDecodeAccountChannelFrameProtobufCompatibility(t *testing.T) {
 		Type:    syncwire.AccountChannelSyncVersion,
 		Version: 42,
 	}, frame)
+}
+
+// 设备上线通知不带数据，只需要「去重读一次设备清单」。它必须被认识：丢弃它，
+// 桌面端就只能等 20 秒轮询，agentred 也会把它当成未知帧。
+func TestDecodeAccountChannelFrameDevicePresence(t *testing.T) {
+	// Given a device-presence notification and no sync version.
+	payload, err := proto.Marshal(&agentrewire.WireFrame{
+		Body: &agentrewire.WireFrame_Notification{Notification: &agentrewire.Notification{
+			Payload: &agentrewire.Notification_AccountDevicePresence{
+				AccountDevicePresence: &agentrewire.AccountDevicePresence{},
+			},
+		}},
+	})
+	require.NoError(t, err)
+
+	// When the account-channel boundary decodes the frame.
+	frame, known, err := syncwire.DecodeAccountChannelFrame(payload)
+
+	// Then it is the device-presence signal, with no version.
+	require.NoError(t, err)
+	require.True(t, known)
+	require.Equal(t, syncwire.AccountChannelDevicePresence, frame.Type)
+	require.Zero(t, frame.Version)
+}
+
+// 通道上还有别的通知（镜像变化、租约撤销由各自的解码器管）。不认识的一律忽略，
+// 但**不能**报错——那会把这条通道判死。
+func TestDecodeAccountChannelFrameGivenAnotherKnownNotification_ThenItIsIgnored(t *testing.T) {
+	payload, err := proto.Marshal(&agentrewire.WireFrame{
+		Body: &agentrewire.WireFrame_Notification{Notification: &agentrewire.Notification{
+			Payload: &agentrewire.Notification_AccountMirrorChanged{
+				AccountMirrorChanged: &agentrewire.AccountMirrorChanged{},
+			},
+		}},
+	})
+	require.NoError(t, err)
+
+	frame, known, err := syncwire.DecodeAccountChannelFrame(payload)
+
+	require.NoError(t, err)
+	require.False(t, known)
+	require.Empty(t, frame.Type)
 }

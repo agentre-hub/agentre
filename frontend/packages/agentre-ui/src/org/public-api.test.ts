@@ -19,6 +19,9 @@ describe("组织索引与详情的对外契约", () => {
     const missing = [
       // 索引投影 + 落点判据（纯函数）
       "buildOrgIndex",
+      "buildDepartmentTree",
+      "departmentPath",
+      "departmentChainReaches",
       "buildOrgReportsToOptions",
       "resolveOrgReportTo",
       "isValidOrgDrop",
@@ -31,8 +34,14 @@ describe("组织索引与详情的对外契约", () => {
       // 详情呈现件
       "OrgPlacementField",
       "OrgToolList",
-      "OrgExecTargetRow",
-      "orgExecTargetReasonLabel",
+      // 成员「执行」栏 + 部门「成员默认引擎」（规格 2026-11-25）
+      "OrgEngineField",
+      "resolveOrgEngineCard",
+      "orgRuntimeLabel",
+      "OrgExecConstraintField",
+      "OrgMemberAvailability",
+      "OrgSkillGrants",
+      "buildOrgSkillChips",
       // 部门记号：与 AgentAvatar / ProjectGlyph 同一套预设优先级
       "DepartmentMark",
     ].filter((name) => !(name in pkg));

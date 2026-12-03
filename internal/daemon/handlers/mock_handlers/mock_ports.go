@@ -16,7 +16,7 @@ import (
 
 	handlers "github.com/agentre-hub/agentre/internal/daemon/handlers"
 	state "github.com/agentre-hub/agentre/internal/daemon/state"
-	agent_backend_entity "github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	engine_profile_entity "github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	llm_provider_entity "github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	transcript_entity "github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	agentruntime "github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -935,7 +935,7 @@ func (m *MockGatewayPort) EXPECT() *MockGatewayPortMockRecorder {
 }
 
 // IssueToken mocks base method.
-func (m *MockGatewayPort) IssueToken(ctx context.Context, b *agent_backend_entity.AgentBackend, ttl time.Duration) (string, error) {
+func (m *MockGatewayPort) IssueToken(ctx context.Context, b *engine_profile_entity.Backend, ttl time.Duration) (string, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "IssueToken", ctx, b, ttl)
 	ret0, _ := ret[0].(string)
@@ -950,7 +950,7 @@ func (mr *MockGatewayPortMockRecorder) IssueToken(ctx, b, ttl any) *gomock.Call 
 }
 
 // IssueTokenFor mocks base method.
-func (m *MockGatewayPort) IssueTokenFor(ctx context.Context, b *agent_backend_entity.AgentBackend, providerKey, modelKey string, ttl time.Duration) (string, error) {
+func (m *MockGatewayPort) IssueTokenFor(ctx context.Context, b *engine_profile_entity.Backend, providerKey, modelKey string, ttl time.Duration) (string, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "IssueTokenFor", ctx, b, providerKey, modelKey, ttl)
 	ret0, _ := ret[0].(string)

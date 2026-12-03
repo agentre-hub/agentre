@@ -2,10 +2,10 @@
 //
 // 后端 entity.Check 对所有配置问题一律返回 code.InvalidParameter,跨 Wails 边界只剩
 // 一句后端 i18n 的中文「参数错误」——既分不清错在哪个字段,又会把中文糊进英文 UI。
-// 服务端现在对 OpenClaw 草稿返回结构化 Code(见 agent_backend_svc.openClawDraftIssue),
+// 服务端现在对 OpenClaw 草稿返回结构化 Code(见 engine_profile_svc.openClawDraftIssue),
 // 这里负责把 Code 翻成本地化文案;同时在提交前用同一套规则做一次前端预校验,
 // 避免 Create/Update 这条仍然只回字符串的路径把中文错误漏出来。
-// 规则必须与 agent_backend_entity.NormalizeOpenClawGatewayURL 保持一致。
+// 规则必须与 engine_profile_entity.NormalizeOpenClawGatewayURL 保持一致。
 
 export const OPENCLAW_SESSION_MODE = "per-agentre-session";
 
@@ -19,7 +19,7 @@ export type OpenClawIssueCode =
   | "OPENCLAW_URL_PLAINTEXT_REMOTE"
   | "OPENCLAW_SESSION_MODE_INVALID";
 
-// 结构化错误码 → agentBackends.openclaw.errors.<key>。探测响应码与草稿校验码共用一张表。
+// 结构化错误码 → engineProfiles.openclaw.errors.<key>。探测响应码与草稿校验码共用一张表。
 export const OPENCLAW_ERROR_KEY_BY_CODE: Record<string, string> = {
   OPENCLAW_SCOPE_MISSING: "scopeMissing",
   OPENCLAW_PROTOCOL_MISMATCH: "protocolMismatch",

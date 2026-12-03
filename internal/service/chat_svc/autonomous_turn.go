@@ -6,8 +6,8 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
@@ -24,7 +24,7 @@ import (
 // 不到锁。自主轮与用户 turn 的串行由底层 Session 单活跃槽位天然保证(FIFO);跨 turn
 // 的 session 行写按 last-write-wins,极少数重叠(用户在自主轮进行中又发消息)靠
 // 前端 StreamDone→reloadSession 收敛。
-func (s *chatSvc) startAutonomousWatcher(sessionID int64, be *agent_backend_entity.AgentBackend, src agentruntime.AutonomousTurnSource) {
+func (s *chatSvc) startAutonomousWatcher(sessionID int64, be *engine_profile_entity.Backend, src agentruntime.AutonomousTurnSource) {
 	if sessionID <= 0 || be == nil || src == nil {
 		return
 	}
@@ -57,7 +57,7 @@ func (s *chatSvc) startAutonomousWatcher(sessionID int64, be *agent_backend_enti
 // 一起推给前端。
 //
 // 任何一步加载/落库失败 → log + 把 at.Events 抽干(别让 Session reader 阻塞)+ 返回。
-func (s *chatSvc) driveAutonomousTurn(ctx context.Context, sessionID int64, be *agent_backend_entity.AgentBackend, at agentruntime.AutonomousTurn) {
+func (s *chatSvc) driveAutonomousTurn(ctx context.Context, sessionID int64, be *engine_profile_entity.Backend, at agentruntime.AutonomousTurn) {
 	sess, err := chat_repo.Session().Find(ctx, sessionID)
 	if err != nil || sess == nil {
 		logger.Ctx(ctx).Warn("chat_svc: driveAutonomousTurn load session failed; draining events",
@@ -70,7 +70,7 @@ func (s *chatSvc) driveAutonomousTurn(ctx context.Context, sessionID int64, be *
 	// 来源),要另开一条通道接住并呈现,见 preview_stream.go。登记必须赶在读首条
 	// 事件之前:预览帧与持久帧走同一条读循环,晚一步登记就会漏掉开头那几个 token。
 	var previews <-chan agentruntime.Event
-	if sess.ExecDeviceID != 0 {
+	if recordedRemoteDevice(sess, s.ownFingerprint) != "" {
 		ch, unregister := s.registerPreviewStream(sessionID)
 		defer unregister()
 		previews = ch
@@ -133,7 +133,7 @@ func (s *chatSvc) failAutonomousTurnPersist(
 	ctx context.Context,
 	sessionID int64,
 	sess *chat_entity.Session,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 	persistErr error,
 	events <-chan agentruntime.Event,
 	turnToken uint64,

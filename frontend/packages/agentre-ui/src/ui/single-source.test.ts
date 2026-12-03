@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
  * 时一切正常，等有人改了其中一份才分叉，而那时谁都不知道该改哪份。所以这里不测
  * 行为，只测「另外两份确实没了、引用确实改指了」。
  *
- * 引擎面板（LlmProvidersPanel / AgentBackendsPanel）此前吃的是 engine/ui/ 下的
+ * 引擎面板（LlmProvidersPanel / EngineProfilesPanel）此前吃的是 engine/ui/ 下的
  * 私有副本，那份带着调色板字面色的遮罩——于是 agentre-server 的设置页弹窗和它
  * 自己其它弹窗压暗的颜色不一样，而宿主的 lint 管不到 node_modules。
  *

@@ -110,8 +110,8 @@ vi.mock("../chat", async (importOriginal) => {
   };
 });
 vi.mock("../project-merge-dialog", () => ({ ProjectMergeDialog: () => null }));
-vi.mock("../session-exec-target", () => ({
-  NewSessionExecTargetLine: () => null,
+vi.mock("../chat-panel/new-session-device-host", () => ({
+  NewSessionDeviceHost: () => null,
 }));
 vi.mock("../task-progress/task-progress-bar", () => ({
   TaskProgressBar: () => null,

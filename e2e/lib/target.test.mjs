@@ -28,6 +28,7 @@ import {
   prepareDirs,
   resolveTarget,
   sessionPath,
+  wailsDevArgs,
 } from "./target.mjs";
 import {
   describePid,
@@ -109,6 +110,16 @@ test("Given a live verification target, when a URL is checked, then only its own
   assert.throws(() => assertSanctionedURL(target, "http://localhost:34115/"), IsolationError);
   assert.throws(() => assertSanctionedURL(target, "https://agentre.ai/"), IsolationError);
   assert.throws(() => assertSanctionedURL(target, "file:///etc/passwd"), IsolationError);
+});
+
+// wails dev 默认会把 go.mod 里的 wails 改成 CLI 的版本(-nosyncgomod 关掉),再跑一次 go mod tidy
+// (-m 关掉)。两个都关,它就不写 go.mod / go.sum,怎么退出都不用还原。
+test("Given the verification launcher starts wails dev, when its arguments are built, then wails neither syncs nor tidies go.mod", () => {
+  const args = wailsDevArgs({ devserverPort: 40123 });
+  assert.equal(args[0], "dev");
+  assert.equal(args[args.indexOf("-devserver") + 1], "localhost:40123");
+  assert.ok(args.includes("-nosyncgomod"), args.join(" "));
+  assert.ok(args.includes("-m"), args.join(" "));
 });
 
 // 这条用例**不许碰 wipe**。它验的是 `launchEnv` 的环境变量清洗与 `prepareDirs` 的

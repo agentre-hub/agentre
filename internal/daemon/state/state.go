@@ -29,6 +29,8 @@ func newInstanceUUID() (string, error) {
 // Load reads <dir>/state.json. When absent, a fresh default state is written and
 // returned. When schemaVersion does not match CurrentSchemaVersion the call
 // returns an error containing "schemaVersion" rather than silently migrating.
+// An existing file is never written here; fields this version does not know are
+// ignored and go away with the next write.
 func Load(dir string) (*State, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, fmt.Errorf("mkdir state dir: %w", err)
@@ -99,12 +101,45 @@ func (s *State) IsLoggedIn() bool {
 	return s.AccountID != ""
 }
 
+// AccountKey 认定这台 daemon 此刻所属的账号,只用来比较是否同一个;空串 = 未登录。
+// AccountID 是各 server 自己的用户编号,两台 server 上可能相同,所以连 server 一起认。
+func (s *State) AccountKey() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.accountKeyLocked()
+}
+
+func (s *State) accountKeyLocked() string {
+	if s.AccountID == "" {
+		return ""
+	}
+	return s.AccountServerURL + "\n" + s.AccountID
+}
+
+// AccountConnection 交回此刻的账号连接(见类型注释)。刷新凭据不换连接。
+func (s *State) AccountConnection() AccountConnection {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.accountConnectionLocked()
+}
+
+func (s *State) accountConnectionLocked() AccountConnection {
+	return AccountConnection{key: s.accountKeyLocked(), logins: s.logins}
+}
+
+// GateAccountProviders 装上「账号供应商元数据此刻能不能用」的判断。判断为否时,之后的
+// Snapshot 一律查不到账号供应商(内存与盘上的内容都不动),本机添加的不受影响。
+func (s *State) GateAccountProviders(usable func() bool) {
+	s.Mutate(func(st *State) { st.accountDataUsable = usable })
+}
+
 // Login records the opaque account identity and the refreshable credential
 // obtained from the device flow.
 func (s *State) Login(accountID string, credential AccountCredential) {
 	s.Mutate(func(st *State) {
 		st.AccountID = accountID
 		st.Credential = credential
+		st.logins++
 	})
 }
 
@@ -115,7 +150,7 @@ func (s *State) Login(accountID string, credential AccountCredential) {
 // 字段时，**新加的账号绑定字段默认被留下**，而那正是本方法两次漏掉东西的原因：
 // accountServerURL（登录时由 login 写入，logout 从没清过，于是 run 的持久化回退会把
 // 一台已经离开账号的机器又指回旧 server）与 llmProviders（enginesnapshot 从账号
-// 拉下来的整份供应商配置，含 API key）。倒过来写之后，往 State 上加字段的默认
+// 拉下来的整份供应商元数据）。倒过来写之后，往 State 上加字段的默认
 // 结局是「跟着登录一起走」，要留下必须在这里明写并说明理由。
 //
 // 留下的只有与账号无关的本机状态：结构版本、这台机器的身份、监听配置、LAN 配对
@@ -128,10 +163,16 @@ func (s *State) Logout() {
 			Listen:             st.Listen,
 			PairedPeers:        st.PairedPeers,
 			Preferences:        st.Preferences,
+			// 本机添加的供应商不来自账号:用户在这台机器上的明确操作,离开账号也留着。
+			LocalLLMProviders: st.LocalLLMProviders,
 			// 两个未导出字段是这份 State 与磁盘、与自己那把锁的绑定，不属于状态本身。
 			// 锁必须是同一个指针：Mutate 正持着它，换掉就解不开了。
 			mu:  st.mu,
 			dir: st.dir,
+			// 这两个归这个进程,不随账号走:登录次数继续往上数,判断账号数据能不能用的
+			// 那一个由 daemon 只装一次。
+			logins:            st.logins,
+			accountDataUsable: st.accountDataUsable,
 		}
 		if kept.PairedPeers == nil {
 			kept.PairedPeers = map[string]PairedPeer{}
@@ -196,6 +237,7 @@ func (s *State) AdoptLoginFromDisk() (bool, error) {
 		st.AccountID = onDisk.AccountID
 		st.AccountServerURL = onDisk.AccountServerURL
 		st.Credential = onDisk.Credential
+		st.logins++
 		adopted = true
 	})
 	return adopted, nil
@@ -205,9 +247,16 @@ func (s *State) AdoptLoginFromDisk() (bool, error) {
 // value's internal mutex is nil; calling Mutate or Save on a snapshot will
 // panic by design (snapshots are read-only).
 func (s *State) Snapshot() State {
+	// 先问能不能用再拿锁:判断那一侧会反过来读 state。
+	s.mu.RLock()
+	usable := s.accountDataUsable
+	s.mu.RUnlock()
+	hidden := usable != nil && !usable()
+
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	out := *s
+	out.accountProvidersHidden = hidden
 	// Drop the lock pointer on the copy so the snapshot cannot share the
 	// live state's mutex. Snapshots are strictly read-only data bags.
 	out.mu = nil
@@ -216,6 +265,7 @@ func (s *State) Snapshot() State {
 		out.PairedPeers[k] = v
 	}
 	out.LLMProviders = cloneLLMProviders(s.LLMProviders)
+	out.LocalLLMProviders = cloneLocalLLMProviders(s.LocalLLMProviders)
 	out.DirectCredentials = maps.Clone(s.DirectCredentials)
 	out.BackendCredentials = maps.Clone(s.BackendCredentials)
 	out.HermesIdentities = maps.Clone(s.HermesIdentities)
@@ -372,6 +422,78 @@ func cloneLLMProviders(in map[string]LLMProviderMeta) map[string]LLMProviderMeta
 	return out
 }
 
+func cloneLocalLLMProviders(in map[string]LocalLLMProvider) map[string]LocalLLMProvider {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]LocalLLMProvider, len(in))
+	for key, provider := range in {
+		provider.Models = append([]LLMModelMeta(nil), provider.Models...)
+		provider.ModelRoutes = cloneStrings(provider.ModelRoutes)
+		out[key] = provider
+	}
+	return out
+}
+
+// LookupProvider 按 provider key 查供应商:本机添加的优先(它自带 key),其次是账号快照里
+// 的元数据(不带 key)。只读快照上调用。
+func (s State) LookupProvider(key string) (ProviderEntry, bool) {
+	if local, ok := s.LocalLLMProviders[key]; ok {
+		return ProviderEntry{LLMProviderMeta: local.LLMProviderMeta, APIKey: local.APIKey, Local: true}, true
+	}
+	if meta, ok := s.AccountProviders()[key]; ok {
+		return ProviderEntry{LLMProviderMeta: meta}, true
+	}
+	return ProviderEntry{}, false
+}
+
+// AccountProviders 是此刻能用的账号供应商元数据;账号数据暂停时为空(见
+// GateAccountProviders)。只读快照上调用,读账号供应商都走它。
+func (s State) AccountProviders() map[string]LLMProviderMeta {
+	if s.accountProvidersHidden {
+		return nil
+	}
+	return s.LLMProviders
+}
+
+// ProviderCatalog 是这台 agentred 知道的全部供应商元数据(本机添加的与账号快照里的,
+// 同 key 时本机的优先)。不带任何 key。只读快照上调用。
+func (s State) ProviderCatalog() map[string]LLMProviderMeta {
+	out := make(map[string]LLMProviderMeta, len(s.LLMProviders)+len(s.LocalLLMProviders))
+	for key, meta := range s.AccountProviders() {
+		out[key] = meta
+	}
+	for key, local := range s.LocalLLMProviders {
+		out[key] = local.LLMProviderMeta
+	}
+	return out
+}
+
+// UpsertLocalLLMProvider 记下一个本机添加的供应商并落盘;写不下来时内存不变。
+func (s *State) UpsertLocalLLMProvider(key string, provider LocalLLMProvider) error {
+	return s.persistChange(func(next *State) {
+		next.LocalLLMProviders = cloneLocalLLMProviders(next.LocalLLMProviders)
+		if next.LocalLLMProviders == nil {
+			next.LocalLLMProviders = map[string]LocalLLMProvider{}
+		}
+		next.LocalLLMProviders[key] = provider
+	})
+}
+
+// DeleteLocalLLMProvider 删掉一个本机添加的供应商并落盘;不存在时什么都不写。
+func (s *State) DeleteLocalLLMProvider(key string) error {
+	s.mu.RLock()
+	_, ok := s.LocalLLMProviders[key]
+	s.mu.RUnlock()
+	if !ok {
+		return nil
+	}
+	return s.persistChange(func(next *State) {
+		next.LocalLLMProviders = cloneLocalLLMProviders(next.LocalLLMProviders)
+		delete(next.LocalLLMProviders, key)
+	})
+}
+
 func cloneStrings(in map[string]string) map[string]string {
 	if in == nil {
 		return nil
@@ -383,15 +505,23 @@ func cloneStrings(in map[string]string) map[string]string {
 	return out
 }
 
-// ReplaceLLMProviders atomically replaces the complete provider snapshot in
-// memory and on disk. If persistence fails, the live map is left untouched.
-func (s *State) ReplaceLLMProviders(providers map[string]LLMProviderMeta) error {
+// ErrAccountChanged 是要写的账号数据不属于此刻的账号连接。
+var ErrAccountChanged = errors.New("state: the account connection changed")
+
+// ReplaceLLMProviders atomically replaces the complete account provider
+// metadata in memory and on disk; LocalLLMProviders are never touched. If persistence fails, the live map is left untouched.
+// connection is the account connection the metadata was fetched for; the write
+// fails with ErrAccountChanged when that is no longer the current one.
+func (s *State) ReplaceLLMProviders(connection AccountConnection, providers map[string]LLMProviderMeta) error {
 	if s.dir == "" {
 		return errors.New("state: dir not bound; load via Load(dir) first")
 	}
 	replacement := cloneLLMProviders(providers)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.accountConnectionLocked() != connection {
+		return ErrAccountChanged
+	}
 
 	next := *s
 	next.LLMProviders = replacement

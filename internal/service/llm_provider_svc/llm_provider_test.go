@@ -20,6 +20,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo/mock_llm_provider_repo"
+
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 type fakeDoer struct {
@@ -292,7 +294,7 @@ func TestDeleteProvider(t *testing.T) {
 				ID: 1, ProviderKey: "pk", Status: 1,
 			}, nil)
 			mockRepo.EXPECT().CountProviderReferences(gomock.Any(), "pk").Return(llm_provider_repo.ProviderRefCounts{
-				Backends: 1,
+				EngineProfiles: 1,
 			}, nil)
 			_, err := svc.Delete(ctx, &DeleteProviderRequest{ID: 1})
 			assertCode(t, err, code.LLMProviderReferenced)
@@ -303,7 +305,7 @@ func TestDeleteProvider(t *testing.T) {
 				ID: 1, ProviderKey: "pk", Status: 1,
 			}, nil)
 			mockRepo.EXPECT().CountProviderReferences(gomock.Any(), "pk").Return(llm_provider_repo.ProviderRefCounts{
-				Backends: 1, Sessions: 2, Routes: 3,
+				EngineProfiles: 1, Sessions: 2, Routes: 3,
 			}, nil)
 			mockRepo.EXPECT().DeleteWithModels(gomock.Any(), int64(1)).Return(nil)
 			_, err := svc.Delete(ctx, &DeleteProviderRequest{ID: 1, ConfirmReference: true})
@@ -471,7 +473,7 @@ func TestUpdateModel(t *testing.T) {
 			mockRepo.EXPECT().FindModel(gomock.Any(), int64(1)).Return(&llm_provider_model_entity.LLMProviderModel{
 				ID: 1, ProviderID: 1, ModelKey: "mk1", ModelID: "a", Status: 1,
 			}, nil)
-			mockRepo.EXPECT().CountModelReferences(gomock.Any(), "mk1").Return(llm_provider_repo.ModelRefCounts{Backends: 1}, nil)
+			mockRepo.EXPECT().CountModelReferences(gomock.Any(), "mk1").Return(llm_provider_repo.ModelRefCounts{EngineProfiles: 1}, nil)
 			_, err := svc.UpdateModel(ctx, &UpdateModelRequest{ID: 1, ModelID: "b"})
 			assertCode(t, err, code.LLMProviderModelConfirmRequired)
 		})
@@ -647,7 +649,7 @@ func TestDeleteModel(t *testing.T) {
 				ID: 1, DefaultModelKey: "other", Status: 1,
 			}, nil)
 			mockRepo.EXPECT().CountModelReferences(gomock.Any(), "mk1").Return(llm_provider_repo.ModelRefCounts{
-				Backends: 1, Sessions: 1, Routes: 1,
+				EngineProfiles: 1, Sessions: 1, Routes: 1,
 			}, nil)
 			mockRepo.EXPECT().DeleteModel(gomock.Any(), int64(1)).Return(nil)
 			_, err := svc.DeleteModel(ctx, &DeleteModelRequest{ID: 1, ConfirmReference: true})
@@ -663,6 +665,57 @@ func TestDeleteModel(t *testing.T) {
 			}, nil)
 			_, err := svc.DeleteModel(ctx, &DeleteModelRequest{ID: 1, ConfirmReference: true})
 			assertCode(t, err, code.LLMProviderModelIsDefault)
+		})
+	})
+}
+
+func TestProviderReach(t *testing.T) {
+	convey.Convey("供应商「谁能连到」", t, func() {
+		ctx, mockRepo, _, svc := setupSvcTest(t)
+
+		convey.Convey("任何设备", func() {
+			mockRepo.EXPECT().Find(gomock.Any(), int64(3)).Return(&llm_provider_entity.LLMProvider{ID: 3, Status: consts.ACTIVE, ReachMode: llm_provider_entity.ReachAny}, nil)
+			res, err := svc.GetProviderReach(ctx, &GetProviderReachRequest{ID: 3})
+			assert.NoError(t, err)
+			assert.Equal(t, llm_provider_entity.ReachAny, res.Mode)
+			assert.Empty(t, res.Devices)
+		})
+
+		convey.Convey("空的或不认识的模式：照原样读出，不说成任何设备；重新设置就能修好", func() {
+			for _, mode := range []string{"", "nearby"} {
+				mockRepo.EXPECT().Find(gomock.Any(), int64(3)).Return(&llm_provider_entity.LLMProvider{
+					ID: 3, Status: consts.ACTIVE, ReachMode: mode, ReachDevicesJSON: `["sha256:a"]`,
+				}, nil).Times(2)
+				res, err := svc.GetProviderReach(ctx, &GetProviderReachRequest{ID: 3})
+				assert.NoError(t, err)
+				assert.Equal(t, mode, res.Mode)
+				assert.Equal(t, []devicefp.Carrier{}, res.Devices)
+
+				mockRepo.EXPECT().UpdateReach(gomock.Any(), int64(3), llm_provider_entity.ReachAny, "[]").Return(nil)
+				res, err = svc.SetProviderReach(ctx, &SetProviderReachRequest{ID: 3, Mode: llm_provider_entity.ReachAny})
+				assert.NoError(t, err)
+				assert.Equal(t, llm_provider_entity.ReachAny, res.Mode)
+			}
+		})
+
+		convey.Convey("设成只有这些设备：归一后只写 reach 两列", func() {
+			mockRepo.EXPECT().Find(gomock.Any(), int64(3)).Return(&llm_provider_entity.LLMProvider{ID: 3, Status: consts.ACTIVE}, nil)
+			mockRepo.EXPECT().UpdateReach(gomock.Any(), int64(3), llm_provider_entity.ReachDevices, `["sha256:a"]`).Return(nil)
+			res, err := svc.SetProviderReach(ctx, &SetProviderReachRequest{ID: 3, Mode: llm_provider_entity.ReachDevices, Devices: []devicefp.Carrier{"sha256:a", " sha256:a"}})
+			assert.NoError(t, err)
+			assert.Equal(t, []devicefp.Carrier{"sha256:a"}, res.Devices)
+		})
+
+		convey.Convey("只有这些设备却一台都没选：拒绝且不写库", func() {
+			mockRepo.EXPECT().Find(gomock.Any(), int64(3)).Return(&llm_provider_entity.LLMProvider{ID: 3, Status: consts.ACTIVE}, nil)
+			_, err := svc.SetProviderReach(ctx, &SetProviderReachRequest{ID: 3, Mode: llm_provider_entity.ReachDevices})
+			assertCode(t, err, code.LLMProviderReachInvalid)
+		})
+
+		convey.Convey("供应商不存在", func() {
+			mockRepo.EXPECT().Find(gomock.Any(), int64(9)).Return(nil, nil)
+			_, err := svc.SetProviderReach(ctx, &SetProviderReachRequest{ID: 9, Mode: llm_provider_entity.ReachAny})
+			assertCode(t, err, code.LLMProviderNotFound)
 		})
 	})
 }

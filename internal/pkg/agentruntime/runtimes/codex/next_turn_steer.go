@@ -6,7 +6,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
 
@@ -27,7 +27,7 @@ func (r *Runtime) holdSteer(ctx context.Context, sessionID int64, queuedID, text
 			return false
 		}
 	} else if !a.compact && !r.held.Blocked(sessionID) &&
-		!agentruntime.IsCompactCommand(string(agent_backend_entity.TypeCodex), text) {
+		!agentruntime.IsCompactCommand(string(engine_profile_entity.TypeCodex), text) {
 		return false
 	}
 	r.held.Hold(sessionID, queuedID, text)

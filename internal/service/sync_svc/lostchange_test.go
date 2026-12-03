@@ -30,8 +30,9 @@ type capturingLLMProviderRepo struct {
 
 func (c *capturingLLMProviderRepo) UpsertFromSync(
 	ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel,
+	reachMode, reachDevicesJSON string,
 ) error {
-	err := c.LLMProviderRepo.UpsertFromSync(ctx, p, models)
+	err := c.LLMProviderRepo.UpsertFromSync(ctx, p, models, reachMode, reachDevicesJSON)
 	cp := *p
 	c.lastProvider = &cp
 	return err
@@ -98,9 +99,9 @@ func TestRestoreLostChange_GivenExistingProvider_UploadsWithPreRestoreVersionAsB
 	mock.ExpectExec("UPDATE `llm_provider_models` SET `status`=\\?").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectCommit()
-
 	payload, err := json.Marshal(syncwire.LLMProviderPayload{
 		Name: "claude-restored", Type: string(llm_provider_entity.TypeAnthropic), Enabled: true,
+		Reach: syncwire.LLMProviderReach{Mode: syncwire.ReachAny},
 	})
 	require.NoError(t, err)
 	in := &inbound{Kind: syncwire.KindLLMProvider, SyncID: "provider-1", Payload: payload}

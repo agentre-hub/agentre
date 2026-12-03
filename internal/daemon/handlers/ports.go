@@ -10,7 +10,7 @@ import (
 	"github.com/cago-frame/agents/agent/blocks"
 
 	"github.com/agentre-hub/agentre/internal/daemon/state"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -148,9 +148,9 @@ type DBStatPort interface {
 // (PeerFingerprint, PeerSessionID) 的组合；AgentID / Cwd / BackendType 原样透传
 // 客户端起手时报的值,供重连后的清单重建界面。
 //
-// Title / AgentSyncID 是 R7 的新列:会话标题与所属 Agent 的账号级同步标识,每轮由
-// 调用方随 RunParams 携带、幂等覆盖,老会话缺字段时保持空串。ProviderSessionID 是
-// 决策 8 的新列:daemon 每轮从 RunAck 路径收回并落库,续话不再需要调用方提供。
+// Title / AgentSyncID 是会话标题与所属 Agent 的账号级同步标识,每轮由调用方随
+// RunParams 携带、幂等覆盖;调用方没报这两格时保持空串。ProviderSessionID 是
+// daemon 每轮从 RunAck 路径收回并落库的那一格,续话不再需要调用方提供。
 //
 // 它**不含**「最新 seq」与「是否正在等待输入」:前者由帧编号台账报出(见 DurableFrameReaderPort),
 // 后者由实时 waiter 状态叠加计算、永不落库。
@@ -167,6 +167,9 @@ type SessionRecord struct {
 	// 由调用方随 RunParams 携带、幂等覆盖。空串 = 发起方没报,不是「未知待推导」。
 	ProjectSyncID     string
 	ProviderSessionID string
+	// EngineProfileSyncID 是这条会话建立时钉住的账号级引擎配置(同步身份);只有 ID,
+	// 设置本体从不落库。每轮起手随 Upsert 携带,库上先到先得(见 session_repo.Upsert)。
+	EngineProfileSyncID string
 	// LastMessageAt 是这条会话最后一次活动的时刻(Unix 毫秒),R5 的「最后活动时间」。
 	LastMessageAt int64
 	// Createtime 是这条会话建立的时刻(Unix 毫秒)。它在起手那一次落下,此后每轮
@@ -207,7 +210,7 @@ type SessionLifecyclePort interface {
 }
 
 // SessionListFilter 是会话清单的收窄条件。零值 = 不收窄,那是协议里「整份」那一档
-// (不带任何收窄字段的老客户端拿到的形态)。
+// (不带任何收窄字段时就是这个形态)。
 //
 // 两格合成一个结构体而不是各占一个参数:清单与它的 COUNT 必须收**同一份**条件,
 // 否则「查看全部 N」下面挂着的是另一批行。一个值传两处,两者天然对得上;拆成并列
@@ -229,8 +232,8 @@ type SessionQueryPort interface {
 	// 内存里过一遍 —— 对端要的往往只是其中几条,整份取出来再筛既白读一遍库,
 	// 也没省下任何东西。
 	//
-	// offset / limit 同理下推。limit<=0 = 不分页,那是协议里「老客户端不带 limit」
-	// 那一档要保留的行为(见 wire.ClampSessionListLimit),不是「一条都不要」。
+	// offset / limit 同理下推。limit<=0 = 不分页(见 wire.ClampSessionListLimit),
+	// 不是「一条都不要」—— 不传 limit 就是这个形态。
 	List(ctx context.Context, peerFingerprint devicefp.Initiator, filter SessionListFilter, offset, limit int) ([]SessionRecord, error)
 	// Count 是 List 在**同一个 filter** 下的总数,供应答里的「一共 N 条」。分页之后
 	// 清单只剩一页,N 就只有它数得出;两者收的条件必须一个字不差。
@@ -370,9 +373,9 @@ type DurableFrameReaderPort interface {
 // 它立刻 401。
 type GatewayPort interface {
 	URL() string
-	IssueToken(ctx context.Context, b *agent_backend_entity.AgentBackend, ttl time.Duration) (string, error)
+	IssueToken(ctx context.Context, b *engine_profile_entity.Backend, ttl time.Duration) (string, error)
 	IssueTokenFor(
-		ctx context.Context, b *agent_backend_entity.AgentBackend, providerKey, modelKey string, ttl time.Duration,
+		ctx context.Context, b *engine_profile_entity.Backend, providerKey, modelKey string, ttl time.Duration,
 	) (string, error)
 	SetTokenTarget(token, providerKey, modelKey string) (previous string, ok bool)
 	RevokeToken(token string)

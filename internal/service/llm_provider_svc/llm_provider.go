@@ -31,8 +31,11 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/llmcatalog"
 	"github.com/agentre-hub/agentre/internal/pkg/llmurl"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // httpDoer 抽象 http.Client，方便在单测里替换实现。
@@ -51,6 +54,10 @@ type LLMProviderSvc interface {
 	Delete(ctx context.Context, req *DeleteProviderRequest) (*DeleteProviderResponse, error)
 	SetProviderEnabled(ctx context.Context, req *SetProviderEnabledRequest) (*SetProviderEnabledResponse, error)
 	ProviderRefCounts(ctx context.Context, req *ProviderRefCountsRequest) (*ProviderRefCountsResponse, error)
+	// GetProviderReach / SetProviderReach 供应商「谁能连到」：任何设备（默认）/ 只有这些设备
+	// （spec 决策 14）。派发与供应商测试遵守它由后续任务接上。
+	GetProviderReach(ctx context.Context, req *GetProviderReachRequest) (*ProviderReachResponse, error)
+	SetProviderReach(ctx context.Context, req *SetProviderReachRequest) (*ProviderReachResponse, error)
 
 	ListModels(ctx context.Context, req *ListModelsRequest) (*ListModelsResponse, error)
 	ImportModels(ctx context.Context, req *ImportModelsRequest) (*ImportModelsResponse, error)
@@ -69,6 +76,8 @@ type LLMProviderSvc interface {
 type llmProviderSvc struct {
 	http httpDoer
 	now  func() int64
+	// self 本机设备指纹(「谁能连到」按它判);nil = 读 remote_device_svc。
+	self func() (devicefp.Carrier, error)
 }
 
 var defaultLLMProvider LLMProviderSvc = &llmProviderSvc{
@@ -139,7 +148,7 @@ func (s *llmProviderSvc) Create(ctx context.Context, req *CreateProviderRequest)
 	}
 
 	if err := llm_provider_repo.LLMProvider().CreateWithModels(ctx, p, models, defaultKey); err != nil {
-		return nil, err
+		return nil, keychainError(ctx, err)
 	}
 	sync_svc.NotifyCreate(ctx, syncwire.KindLLMProvider, p.ID, p.SyncMeta)
 	sync_svc.NotifyConfigChanged(syncwire.KindLLMProvider)
@@ -151,6 +160,15 @@ func (s *llmProviderSvc) Create(ctx context.Context, req *CreateProviderRequest)
 		zap.Bool("enabled", p.IsEnabled()),
 		zap.String("maskedApiKey", p.MaskedAPIKey()))
 	return &CreateProviderResponse{Item: toItem(p)}, nil
+}
+
+// keychainError 把仓储的「钥匙串不可用」换成面向用户的错误码；其它错误原样返回。
+func keychainError(ctx context.Context, err error) error {
+	if errors.Is(err, llm_provider_repo.ErrKeychainUnavailable) {
+		logger.Ctx(ctx).Warn("llmProviderSvc: system keychain unavailable, provider not saved", zap.Error(err))
+		return i18n.NewError(ctx, code.LLMProviderKeychainUnavailable)
+	}
+	return err
 }
 
 // buildCreateModels 把请求里的 ModelInput 转成实体，mint 稳定 ModelKey，并校验默认模型
@@ -220,7 +238,7 @@ func (s *llmProviderSvc) Update(ctx context.Context, req *UpdateProviderRequest)
 		return nil, err
 	}
 	if err := llm_provider_repo.LLMProvider().Update(ctx, p); err != nil {
-		return nil, err
+		return nil, keychainError(ctx, err)
 	}
 	sync_svc.NotifyUpdate(ctx, syncwire.KindLLMProvider, p.ID, p.SyncMeta)
 	sync_svc.NotifyConfigChanged(syncwire.KindLLMProvider)
@@ -262,7 +280,7 @@ func (s *llmProviderSvc) SetProviderEnabled(ctx context.Context, req *SetProvide
 	}
 	p.Updatetime = s.now()
 	if err := llm_provider_repo.LLMProvider().Update(ctx, p); err != nil {
-		return nil, err
+		return nil, keychainError(ctx, err)
 	}
 	sync_svc.NotifyUpdate(ctx, syncwire.KindLLMProvider, p.ID, p.SyncMeta)
 	sync_svc.NotifyConfigChanged(syncwire.KindLLMProvider)
@@ -273,7 +291,7 @@ func (s *llmProviderSvc) SetProviderEnabled(ctx context.Context, req *SetProvide
 	return &SetProviderEnabledResponse{Item: toItem(p)}, nil
 }
 
-// Delete 软删除 Provider 及其全部 Models。被 Backend / Session / Route 引用不阻止删除，
+// Delete 软删除 Provider 及其全部 Models。被引擎配置 / Session / Route 引用不阻止删除，
 // 只要求 ConfirmReference=true —— 调用方先看过影响再删；删除后引用方一行不改，由既有的
 // 「目标已失效」语义承接（fixed-model 严格阻止下一轮、provider-default 回退 Agent 绑定）。
 func (s *llmProviderSvc) Delete(ctx context.Context, req *DeleteProviderRequest) (*DeleteProviderResponse, error) {
@@ -289,7 +307,7 @@ func (s *llmProviderSvc) Delete(ctx context.Context, req *DeleteProviderRequest)
 	if err != nil {
 		return nil, err
 	}
-	referenced := refs.Backends > 0 || refs.Sessions > 0 || refs.Routes > 0
+	referenced := refs.EngineProfiles > 0 || refs.Sessions > 0 || refs.Routes > 0
 	if referenced && !req.ConfirmReference {
 		return nil, i18n.NewError(ctx, code.LLMProviderReferenced)
 	}
@@ -303,7 +321,7 @@ func (s *llmProviderSvc) Delete(ctx context.Context, req *DeleteProviderRequest)
 	logger.Ctx(ctx).Info("llmProviderSvc.Delete: provider deleted",
 		zap.Int64("id", p.ID),
 		zap.String("providerKey", p.ProviderKey),
-		zap.Int64("refBackends", refs.Backends),
+		zap.Int64("refEngineProfiles", refs.EngineProfiles),
 		zap.Int64("refSessions", refs.Sessions),
 		zap.Int64("refRoutes", refs.Routes))
 	return &DeleteProviderResponse{}, nil
@@ -450,7 +468,7 @@ func (s *llmProviderSvc) UpdateModel(ctx context.Context, req *UpdateModelReques
 		if err != nil {
 			return nil, err
 		}
-		if (refs.Backends > 0 || refs.Sessions > 0 || refs.Routes > 0) && !req.ConfirmReference {
+		if (refs.EngineProfiles > 0 || refs.Sessions > 0 || refs.Routes > 0) && !req.ConfirmReference {
 			return nil, i18n.NewError(ctx, code.LLMProviderModelConfirmRequired)
 		}
 	}
@@ -526,7 +544,7 @@ func (s *llmProviderSvc) SetModelDefault(ctx context.Context, req *SetModelDefau
 	p.Enabled = llm_provider_entity.EnabledOn
 	p.Updatetime = s.now()
 	if err := llm_provider_repo.LLMProvider().Update(ctx, p); err != nil {
-		return nil, err
+		return nil, keychainError(ctx, err)
 	}
 	sync_svc.NotifyUpdate(ctx, syncwire.KindLLMProvider, p.ID, p.SyncMeta)
 	sync_svc.NotifyConfigChanged(syncwire.KindLLMProvider)
@@ -576,7 +594,7 @@ func (s *llmProviderSvc) SetModelEnabled(ctx context.Context, req *SetModelEnabl
 }
 
 // DeleteModel 软删除一个模型。默认模型始终拒绝（Provider 自身不变量：删了它，该 Provider
-// 下所有 provider-default 目标都解析不出模型）；被 Backend / Session / Route 引用不阻止删除，
+// 下所有 provider-default 目标都解析不出模型）；被引擎配置 / Session / Route 引用不阻止删除，
 // 只要求 ConfirmReference=true。
 func (s *llmProviderSvc) DeleteModel(ctx context.Context, req *DeleteModelRequest) (*DeleteModelResponse, error) {
 	m, err := llm_provider_repo.LLMProvider().FindModel(ctx, req.ID)
@@ -600,7 +618,7 @@ func (s *llmProviderSvc) DeleteModel(ctx context.Context, req *DeleteModelReques
 	if err != nil {
 		return nil, err
 	}
-	referenced := refs.Backends > 0 || refs.Sessions > 0 || refs.Routes > 0
+	referenced := refs.EngineProfiles > 0 || refs.Sessions > 0 || refs.Routes > 0
 	if referenced && !req.ConfirmReference {
 		return nil, i18n.NewError(ctx, code.LLMProviderModelReferenced)
 	}
@@ -612,7 +630,7 @@ func (s *llmProviderSvc) DeleteModel(ctx context.Context, req *DeleteModelReques
 	logger.Ctx(ctx).Info("llmProviderSvc.DeleteModel: model deleted",
 		zap.Int64("id", m.ID),
 		zap.String("modelKey", m.ModelKey),
-		zap.Int64("refBackends", refs.Backends),
+		zap.Int64("refEngineProfiles", refs.EngineProfiles),
 		zap.Int64("refSessions", refs.Sessions),
 		zap.Int64("refRoutes", refs.Routes))
 	return &DeleteModelResponse{}, nil
@@ -743,6 +761,14 @@ func (s *llmProviderSvc) TestConnection(ctx context.Context, req *TestConnection
 	if err != nil {
 		return nil, err
 	}
+	// 与派发同一条可用性规则,用途是测试:停用的供应商照样能测,这台桌面端连不到的不从这里
+	// 发请求。查不到供应商在 providerForTest 里已经报错,这里剩下的原因只有连不到。
+	if self := s.selfFingerprint(); self != "" {
+		r := dispatch.CheckProvider(p.ProviderKey, p.ForDispatch(), string(self), syncwire.LeasePurposeTest)
+		if r.Code != dispatch.ReasonNone {
+			return &TestConnectionResponse{OK: false, Message: i18n.NewError(ctx, code.LLMProviderUnreachableHere, r.Provider).Error()}, nil
+		}
+	}
 	if err := s.sendTestMessage(ctx, p, modelID); err != nil {
 		// 测试连通性时上游错误属于"用户可读结果"，不上抛 i18n error，让前端
 		// 拿 message 展示。nilerr 的 lint 由此豁免。
@@ -754,6 +780,23 @@ func (s *llmProviderSvc) TestConnection(ctx context.Context, req *TestConnection
 		zap.String("modelId", modelID),
 		zap.String("maskedApiKey", p.MaskedAPIKey()))
 	return &TestConnectionResponse{OK: true, Message: "模型调用成功"}, nil
+}
+
+// selfFingerprint 本机设备指纹;读不出(钥匙串缺失、服务未就绪)时为空,不做可达判定。
+func (s *llmProviderSvc) selfFingerprint() devicefp.Carrier {
+	self := s.self
+	if self == nil {
+		rds := remote_device_svc.Default()
+		if rds == nil {
+			return ""
+		}
+		self = rds.DeviceFingerprint
+	}
+	fp, err := self()
+	if err != nil {
+		return ""
+	}
+	return fp
 }
 
 // providerForTest 解析 TestConnection 的目标 Provider + ModelID。已保存路径按 ModelKey
@@ -789,7 +832,8 @@ func (s *llmProviderSvc) providerForTest(ctx context.Context, req *TestConnectio
 }
 
 func mergeProviderDraft(saved *llm_provider_entity.LLMProvider, typ, apiKey, baseURL string) *llm_provider_entity.LLMProvider {
-	out := &llm_provider_entity.LLMProvider{}
+	// 没保存过的草稿与新建的供应商一样:在用、任何设备都连得到。
+	out := &llm_provider_entity.LLMProvider{Status: consts.ACTIVE, ReachMode: llm_provider_entity.ReachAny}
 	if saved != nil {
 		*out = *saved
 	}
@@ -879,11 +923,11 @@ func toModelItem(m *llm_provider_model_entity.LLMProviderModel, p *llm_provider_
 }
 
 func providerRefCountsToDTO(c llm_provider_repo.ProviderRefCounts) *ReferenceCounts {
-	return &ReferenceCounts{Backends: c.Backends, Sessions: c.Sessions, Routes: c.Routes}
+	return &ReferenceCounts{EngineProfiles: c.EngineProfiles, Sessions: c.Sessions, Routes: c.Routes}
 }
 
 func modelRefCountsToDTO(c llm_provider_repo.ModelRefCounts) *ReferenceCounts {
-	return &ReferenceCounts{Backends: c.Backends, Sessions: c.Sessions, Routes: c.Routes}
+	return &ReferenceCounts{EngineProfiles: c.EngineProfiles, Sessions: c.Sessions, Routes: c.Routes}
 }
 
 // enrichModel 用 cago agents 内置目录补全已知模型的元数据；命中失败时只携带 id。
@@ -924,4 +968,47 @@ func toStrings(ms []models.Modality) []string {
 		out = append(out, string(m))
 	}
 	return out
+}
+
+func (s *llmProviderSvc) GetProviderReach(ctx context.Context, req *GetProviderReachRequest) (*ProviderReachResponse, error) {
+	p, err := s.findActive(ctx, req.ID)
+	if err != nil {
+		return nil, err
+	}
+	return reachResponse(p), nil
+}
+
+func (s *llmProviderSvc) SetProviderReach(ctx context.Context, req *SetProviderReachRequest) (*ProviderReachResponse, error) {
+	p, err := s.findActive(ctx, req.ID)
+	if err != nil {
+		return nil, err
+	}
+	if err := p.SetReach(ctx, req.Mode, req.Devices); err != nil {
+		return nil, err
+	}
+	if err := llm_provider_repo.LLMProvider().UpdateReach(ctx, p.ID, p.ReachMode, p.ReachDevicesJSON); err != nil {
+		return nil, err
+	}
+	sync_svc.NotifyUpdate(ctx, syncwire.KindLLMProvider, p.ID, p.SyncMeta)
+	sync_svc.NotifyConfigChanged(syncwire.KindLLMProvider)
+	return reachResponse(p), nil
+}
+
+func (s *llmProviderSvc) findActive(ctx context.Context, id int64) (*llm_provider_entity.LLMProvider, error) {
+	p, err := llm_provider_repo.LLMProvider().Find(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if p == nil {
+		return nil, i18n.NewError(ctx, code.LLMProviderNotFound)
+	}
+	return p, nil
+}
+
+func reachResponse(p *llm_provider_entity.LLMProvider) *ProviderReachResponse {
+	mode, devices := p.Reach()
+	if devices == nil {
+		devices = []devicefp.Carrier{}
+	}
+	return &ProviderReachResponse{Mode: mode, Devices: devices}
 }

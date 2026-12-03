@@ -14,10 +14,9 @@ import i18n from "@/i18n";
 export type FilePreviewSegment = "render" | "text" | "split";
 
 /**
- * 打开预览的行来自哪里：目录页 / 「未提交」档 / 「本次会话」档。首视图由它决定
- * （spec 决策 9）。
+ * 打开预览的行来自哪里：目录页 / 「未提交」档。首视图由它决定（spec 决策 9）。
  */
-export type PreviewSourceMode = "directory" | "git" | "session";
+export type PreviewSourceMode = "directory" | "git";
 
 /**
  * 一个预览标签。path 是会话级 relPath，也是标签在会话内的唯一键（同一文件至多一个
@@ -77,7 +76,7 @@ function initialSegment(
  * 这个口径，由后续任务逐个改成显式传入。
  */
 export type PreviewTarget = { root?: string; path: string };
-/** 兼容入参：裸字符串 = 主根下的相对路径。 */
+/** 裸字符串 = 主根下的相对路径（转录里的相对链接就这样传）。 */
 export type PreviewTargetInput = string | PreviewTarget;
 
 type TabRef = { root: string; path: string };
@@ -180,7 +179,6 @@ const VALID_PREVIEW_SEGMENTS: ReadonlySet<FilePreviewSegment> = new Set([
 const VALID_SOURCE_MODES: ReadonlySet<PreviewSourceMode> = new Set([
   "directory",
   "git",
-  "session",
 ]);
 
 // sanitizeTab 校验单个持久化标签：任一字段非法或缺失就返回 null，调用方据此丢弃它所在
@@ -190,7 +188,7 @@ function sanitizeTab(value: unknown): FilePreviewTab | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
   const tab = value as Record<string, unknown>;
   if (typeof tab.path !== "string" || tab.path === "") return null;
-  // 没有 root 字段的持久化标签来自绑定工作根之前的版本：不为旧形态写兼容层，整条丢弃。
+  // root 必须显式存在（主根是空串）：缺了就说明数据被改坏了，不能当成主根。
   if (typeof tab.root !== "string") return null;
   const sourceMode =
     typeof tab.sourceMode === "string"
@@ -253,7 +251,7 @@ function sanitizeSessionTabs(value: unknown): SessionPreviewTabs | null {
 // 上限（超出时先淘汰最久未被激活的会话）。JSON 往返后键必然是字符串。
 //
 // 它恒定返回重建后的表，从不把传入的对象原样放回去：sanitizeTab 不只是判合法，
-// 还会归一（已废弃的来源模式回落到合法值），原样返回会把归一的结果丢掉。
+// 还会归一（清掉 reveal、只留认得的字段），原样返回会把归一的结果丢掉。
 function sanitizePreviewTabs(
   value: unknown,
 ): Record<number, SessionPreviewTabs> {
@@ -655,9 +653,8 @@ export const useFilePreviewTabsStore = create<FilePreviewTabsState>()(
     }),
     {
       name: "file-preview-tabs-state",
-      // 只从持久化数据里取本 store 现在还认的字段；取回来的值仍要过 sanitize——
-      // 它们可能来自更早的版本或被手改过的 localStorage（决策 13，不为旧的持久化
-      // 形态写兼容层）。
+      // 只从持久化数据里取本 store 认得的字段；取回来的值仍要过 sanitize——
+      // localStorage 里的值可能坏了或被手改过。
       merge: (persisted, current) => {
         const saved = (persisted ?? {}) as Partial<FilePreviewTabsState>;
         return {

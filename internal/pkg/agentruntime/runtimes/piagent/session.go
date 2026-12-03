@@ -51,25 +51,33 @@ type turnStreamPreparer interface {
 type clientAdapter struct {
 	client *piagent.Client
 	sid    string
-	// chatSessionID 只为收尾时删掉这条会话的 MCP 桥配置:配置的寿命跟着 RPC 进程,
-	// 而进程现在跨轮活着,不能再随某一轮的结束被删掉。
-	chatSessionID int64
-	ownsMCPConfig bool
+	// mcpConfigPath 是这条 RPC 进程自己的 MCP 桥配置（含 token）。寿命跟着进程:进程还在
+	// 时 pi 就还在用它,进程没了才删;删的也只是这一份路径,顶替它的新进程写的是另一个文件。
+	mcpConfigPath string
 
 	sessionMu sync.Mutex
 	session   *piagent.Session
+	// closed 与 session 同受 sessionMu 保护:关闭只做一次,之后才开出来的进程没有人会收。
+	closed    bool
 	closeOnce sync.Once
 
 	streamMu sync.Mutex
 	stream   *piagent.Stream
 }
 
+// errSessionClosed 表示这条会话已经关掉,不再为它开 RPC 进程。
+var errSessionClosed = errors.New("piagent runtime: session closed")
+
 func (a *clientAdapter) ID() string { return a.sid }
 
-// ensureSession 惰性开出常驻 RPC 会话:进程在这里起一次,之后每轮都在它上面开。
+// ensureSession 惰性开出常驻 RPC 会话:进程在这里起一次,之后每轮都在它上面开;会话关掉
+// 之后不再开。
 func (a *clientAdapter) ensureSession(ctx context.Context) (*piagent.Session, error) {
 	a.sessionMu.Lock()
 	defer a.sessionMu.Unlock()
+	if a.closed {
+		return nil, errSessionClosed
+	}
 	if a.session != nil {
 		return a.session, nil
 	}
@@ -101,15 +109,16 @@ func (a *clientAdapter) shutdown(ctx context.Context) error {
 	a.sessionMu.Lock()
 	session := a.session
 	a.session = nil
+	a.closed = true
 	a.sessionMu.Unlock()
 	if session != nil {
 		if err := session.Close(ctx); closeErr == nil && err != nil {
 			closeErr = err
 		}
 	}
-	// MCP 桥配置随进程一起走:进程没了才删得。
-	if a.ownsMCPConfig && a.chatSessionID > 0 {
-		if err := mcpbridge.RemoveConfig(a.chatSessionID); closeErr == nil && err != nil {
+	// MCP 桥配置随进程一起走:进程没了才删得,删的也只是本进程那份。
+	if a.mcpConfigPath != "" {
+		if err := mcpbridge.RemoveConfig(a.mcpConfigPath); closeErr == nil && err != nil {
 			closeErr = err
 		}
 	}
@@ -355,7 +364,7 @@ func safePiResponseCommand(command string) (string, bool) {
 // ModelID 为空（保存时已拦截，此处仅兜底）时沿用现状：返回零值不报错，不注入模型也不物化扩展。
 // 模型名（Type 不可识别 / 模型空）出错一律显式返回，不静默吞掉后走无绑定运行。
 // cfg 是执行侧解析结果（EffectiveLLMConfig v1 seam）：模型 id 取解析出的 ModelID。
-func providerRunConfig(cfg *agentruntime.EffectiveLLMConfig, env map[string]string) (model string, extPath string, err error) {
+func providerRunConfig(cfg *agentruntime.EffectiveLLMConfig, gatewayURL string, env map[string]string) (model string, extPath string, err error) {
 	if cfg == nil {
 		return "", "", nil
 	}
@@ -371,7 +380,7 @@ func providerRunConfig(cfg *agentruntime.EffectiveLLMConfig, env map[string]stri
 	// 扩展与 --model 必须出自同一个 effectiveModel(都用 cfg):PiAgentProviderExtension
 	// 渲染的 registerProvider 只声明 models:[<cfg.ModelID>]。扩展按内容哈希落盘。
 	// env 是本次运行下发给 pi 的覆盖：子进程扩展要装到同一份 env 解析出的 Pi 配置目录。
-	extPath, err = MaterializeProviderExtension(cfg)
+	extPath, err = MaterializeProviderExtension(cfg, gatewayURL)
 	if err != nil {
 		return "", "", err
 	}
@@ -433,7 +442,7 @@ var sessionFactory = func(req agentruntime.RunRequest, env map[string]string, cw
 	var providerExtPath string
 	if req.Effective != nil {
 		var err error
-		model, providerExtPath, err = providerRunConfig(req.Effective, env)
+		model, providerExtPath, err = providerRunConfig(req.Effective, req.GatewayURL, env)
 		if err != nil {
 			return nil, err
 		}
@@ -441,8 +450,9 @@ var sessionFactory = func(req agentruntime.RunRequest, env map[string]string, cw
 	if model == "" {
 		model = piModelFallback(req)
 	}
-	// MCP 注入：有 RunRequest.MCPServers 时，materialize 内嵌桥扩展 + 渲染会话私有
+	// MCP 注入：有 RunRequest.MCPServers 时，materialize 内嵌桥扩展 + 渲染本进程私有的
 	// config，扩展路径走 --extension、config 路径走 AGENTRE_PI_MCP_CONFIG env。
+	var mcpConfigPath string
 	var extPaths []string
 	if len(req.MCPServers) > 0 {
 		p, err := mcpbridge.Materialize()
@@ -453,6 +463,7 @@ var sessionFactory = func(req agentruntime.RunRequest, env map[string]string, cw
 		if err != nil {
 			return nil, err
 		}
+		mcpConfigPath = cfgPath
 		extPaths = append(extPaths, p)
 		env = withEnv(env, mcpbridge.ConfigEnvVar, cfgPath)
 	}
@@ -484,8 +495,7 @@ var sessionFactory = func(req agentruntime.RunRequest, env map[string]string, cw
 	return &clientAdapter{
 		client:        client,
 		sid:           req.ProviderSessionID,
-		chatSessionID: req.SessionID,
-		ownsMCPConfig: len(req.MCPServers) > 0,
+		mcpConfigPath: mcpConfigPath,
 	}, nil
 }
 

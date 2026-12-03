@@ -1,5 +1,4 @@
 import * as React from "react";
-import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 
 import { Badge, groupAgentsForPicking } from "@agentre-hub/agentre-ui";
@@ -12,14 +11,14 @@ import {
   writeLastAgentId,
 } from "@/stores/last-agent-persistence";
 
-import { blockReasonToCta } from "../../not-chattable";
 import { AgentAvatar } from "../../primitives";
 import type { AgentColor } from "../../types";
 import { scoreSuggestion as scoreItem } from "@agentre-hub/agentre-ui";
 import type { CommandSource, OnSelectCtx } from "../types";
 
 // 命令面板的 "New chat with <agent>" 命令源 —— 自由会话版。
-// 仅在非 /projects 路由激活（项目路由用 newProjectChatSource，命令名 "New project chat with"）。
+// 仅在命令面板没有项目上下文时激活（有项目上下文时用 newProjectChatSource，
+// 命令名 "New project chat with"）。
 // 不读 useNewChatContextStore：即便残留 projectContext 也忽略，
 // 该 source 的语义就是"不带项目作用域的新会话"。
 export type NewChatItem = {
@@ -120,17 +119,6 @@ function renderItem(item: NewChatItem): React.ReactNode {
 
 type AgentRowProps = { item: NewChatItem };
 
-// 不可对话行：原因优先取 blockReason 映射的短文案（复用 task 2 的 copyKey），
-// blockReason 缺失时兜底用 chattableHint（后端总在同一点位设置二者）。
-function reasonText(agent: AgentSlim, t: TFunction): string {
-  if (agent.blockReason) {
-    const key = `${blockReasonToCta(agent.blockReason).copyKey}.short`;
-    const resolved = t(key);
-    if (resolved !== key) return resolved;
-  }
-  return agent.chattableHint || "";
-}
-
 function AgentRow({ item }: AgentRowProps) {
   const { t } = useTranslation();
   const a = item.agent;
@@ -182,11 +170,7 @@ function AgentRow({ item }: AgentRowProps) {
         </div>
         {needSetup ? (
           <div className="truncate text-2xs text-muted-foreground">
-            {reasonText(a, t)}
-          </div>
-        ) : a.chattableHint ? (
-          <div className="truncate text-2xs text-muted-foreground">
-            {a.chattableHint}
+            {t("chatPage.notChattable.reasons.noBackend.short")}
           </div>
         ) : null}
       </div>

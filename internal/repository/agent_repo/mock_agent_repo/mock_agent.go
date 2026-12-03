@@ -41,6 +41,20 @@ func (m *MockAgentRepo) EXPECT() *MockAgentRepoMockRecorder {
 	return m.recorder
 }
 
+// ClearEngineProfile mocks base method.
+func (m *MockAgentRepo) ClearEngineProfile(ctx context.Context, engineProfileID int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ClearEngineProfile", ctx, engineProfileID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// ClearEngineProfile indicates an expected call of ClearEngineProfile.
+func (mr *MockAgentRepoMockRecorder) ClearEngineProfile(ctx, engineProfileID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClearEngineProfile", reflect.TypeOf((*MockAgentRepo)(nil).ClearEngineProfile), ctx, engineProfileID)
+}
+
 // ClearLeadOfDepartment mocks base method.
 func (m *MockAgentRepo) ClearLeadOfDepartment(ctx context.Context, agentID int64) error {
 	m.ctrl.T.Helper()
@@ -55,19 +69,19 @@ func (mr *MockAgentRepoMockRecorder) ClearLeadOfDepartment(ctx, agentID any) *go
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClearLeadOfDepartment", reflect.TypeOf((*MockAgentRepo)(nil).ClearLeadOfDepartment), ctx, agentID)
 }
 
-// CountByBackends mocks base method.
-func (m *MockAgentRepo) CountByBackends(ctx context.Context, backendIDs []int64) (map[int64]int64, error) {
+// CountByEngineProfiles mocks base method.
+func (m *MockAgentRepo) CountByEngineProfiles(ctx context.Context, engineProfileIDs []int64) (map[int64]int64, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CountByBackends", ctx, backendIDs)
+	ret := m.ctrl.Call(m, "CountByEngineProfiles", ctx, engineProfileIDs)
 	ret0, _ := ret[0].(map[int64]int64)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// CountByBackends indicates an expected call of CountByBackends.
-func (mr *MockAgentRepoMockRecorder) CountByBackends(ctx, backendIDs any) *gomock.Call {
+// CountByEngineProfiles indicates an expected call of CountByEngineProfiles.
+func (mr *MockAgentRepoMockRecorder) CountByEngineProfiles(ctx, engineProfileIDs any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountByBackends", reflect.TypeOf((*MockAgentRepo)(nil).CountByBackends), ctx, backendIDs)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CountByEngineProfiles", reflect.TypeOf((*MockAgentRepo)(nil).CountByEngineProfiles), ctx, engineProfileIDs)
 }
 
 // Create mocks base method.
@@ -171,6 +185,21 @@ func (m *MockAgentRepo) ListByDepartment(ctx context.Context, departmentID int64
 func (mr *MockAgentRepoMockRecorder) ListByDepartment(ctx, departmentID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByDepartment", reflect.TypeOf((*MockAgentRepo)(nil).ListByDepartment), ctx, departmentID)
+}
+
+// ListByEngineProfile mocks base method.
+func (m *MockAgentRepo) ListByEngineProfile(ctx context.Context, engineProfileID int64) ([]*agent_entity.Agent, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListByEngineProfile", ctx, engineProfileID)
+	ret0, _ := ret[0].([]*agent_entity.Agent)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListByEngineProfile indicates an expected call of ListByEngineProfile.
+func (mr *MockAgentRepoMockRecorder) ListByEngineProfile(ctx, engineProfileID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByEngineProfile", reflect.TypeOf((*MockAgentRepo)(nil).ListByEngineProfile), ctx, engineProfileID)
 }
 
 // ListByParent mocks base method.
@@ -288,6 +317,20 @@ func (mr *MockAgentRepoMockRecorder) UpdateAvatar(ctx, id, avatarDataURL, update
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateAvatar", reflect.TypeOf((*MockAgentRepo)(nil).UpdateAvatar), ctx, id, avatarDataURL, updatetime)
 }
 
+// UpdateEngineSettings mocks base method.
+func (m *MockAgentRepo) UpdateEngineSettings(ctx context.Context, a *agent_entity.Agent) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateEngineSettings", ctx, a)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateEngineSettings indicates an expected call of UpdateEngineSettings.
+func (mr *MockAgentRepoMockRecorder) UpdateEngineSettings(ctx, a any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateEngineSettings", reflect.TypeOf((*MockAgentRepo)(nil).UpdateEngineSettings), ctx, a)
+}
+
 // UpdatePlacement mocks base method.
 func (m *MockAgentRepo) UpdatePlacement(ctx context.Context, id, departmentID, parentAgentID int64, sortOrder int) error {
 	m.ctrl.T.Helper()
@@ -314,18 +357,4 @@ func (m *MockAgentRepo) UpdateRow(ctx context.Context, a *agent_entity.Agent) er
 func (mr *MockAgentRepoMockRecorder) UpdateRow(ctx, a any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateRow", reflect.TypeOf((*MockAgentRepo)(nil).UpdateRow), ctx, a)
-}
-
-// UpdateWithTargets mocks base method.
-func (m *MockAgentRepo) UpdateWithTargets(ctx context.Context, a *agent_entity.Agent, targets []*agent_entity.AgentExecTarget) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpdateWithTargets", ctx, a, targets)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// UpdateWithTargets indicates an expected call of UpdateWithTargets.
-func (mr *MockAgentRepoMockRecorder) UpdateWithTargets(ctx, a, targets any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateWithTargets", reflect.TypeOf((*MockAgentRepo)(nil).UpdateWithTargets), ctx, a, targets)
 }

@@ -11,15 +11,15 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo/mock_issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
@@ -29,6 +29,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo/mock_syncstate_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // indexOfSyncKind 报告某个对象类型在 syncKinds 里的位置；不在其中返回 -1。
@@ -57,7 +58,7 @@ func TestSyncKinds_GivenTheBoard_PlacesEveryReferencedKindFirst(t *testing.T) {
 	assert.Less(t, indexOfSyncKind(syncwire.KindIssue), indexOfSyncKind(syncwire.KindIssueLabel),
 		"任务是关联行的被引用者")
 	for _, referenced := range []string{
-		syncwire.KindProject, syncwire.KindAgent, syncwire.KindAgentBackend,
+		syncwire.KindProject, syncwire.KindAgent, syncwire.KindEngineProfile,
 	} {
 		assert.Less(t, indexOfSyncKind(referenced), indexOfSyncKind(syncwire.KindIssue),
 			"任务引用 %s，它必须排在前面", referenced)
@@ -186,7 +187,7 @@ func TestIssueAdapter_LoadTranslatesEveryLocalIDIntoASyncIdentifier(t *testing.T
 			*dest.(*issue_entity.Issue) = issue_entity.Issue{
 				ID: 3, ProjectID: 4, Title: "Ship it", Body: "why",
 				State: issue_entity.StateOpen, Stage: issue_entity.StageDoing, Position: 2.5,
-				AssigneeAgentID: 5, AgentBackendID: 6,
+				AssigneeAgentID: 5, EngineProfileID: 6, DeviceFingerprint: "sha256:laptop",
 				LLMProviderKey: "anthropic-main", LLMModelKey: "opus",
 				SessionID: 77, AgentStatus: issue_entity.AgentStatusIdle,
 				Updatetime: 1700, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "issue-1"},
@@ -205,11 +206,11 @@ func TestIssueAdapter_LoadTranslatesEveryLocalIDIntoASyncIdentifier(t *testing.T
 		ID: 5, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "agent-1"},
 	}, nil)
 	agent_repo.RegisterAgent(agents)
-	backends := mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl)
-	backends.EXPECT().Find(gomock.Any(), int64(6)).Return(&agent_backend_entity.AgentBackend{
-		ID: 6, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "backend-1"},
+	profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
+	profiles.EXPECT().Find(gomock.Any(), int64(6)).Return(&engine_profile_entity.EngineProfile{
+		ID: 6, SyncMeta: syncmeta_entity.SyncMeta{SyncID: "engine-1"},
 	}, nil)
-	agent_backend_repo.RegisterAgentBackend(backends)
+	engine_profile_repo.RegisterEngineProfile(profiles)
 
 	out, err := issueAdapter{}.load(context.Background(), "issue-1")
 	require.NoError(t, err)
@@ -219,14 +220,16 @@ func TestIssueAdapter_LoadTranslatesEveryLocalIDIntoASyncIdentifier(t *testing.T
 	require.NoError(t, json.Unmarshal(out.Payload, &payload))
 	assert.Equal(t, "proj-1", payload["project_sync_id"])
 	assert.Equal(t, "agent-1", payload["agent_sync_id"])
-	assert.Equal(t, "backend-1", payload["agent_backend_sync_id"])
+	assert.Equal(t, "engine-1", payload["engine_profile_sync_id"], "任务的引擎配置用它的同步标识上行")
+	assert.NotContains(t, payload, "agent_backend_sync_id", "旧的执行后端引用不再上行")
 	assert.Equal(t, "Ship it", payload["title"])
 	assert.Equal(t, "why", payload["description"])
 	assert.Equal(t, issue_entity.StageDoing, payload["stage"])
 	assert.EqualValues(t, 2.5, payload["position"])
 	assert.Equal(t, "anthropic-main", payload["llm_provider_key"])
 	assert.Equal(t, "opus", payload["llm_model_key"])
-	for _, absent := range []string{"project_id", "assignee_agent_id", "agent_backend_id",
+	assert.Equal(t, "sha256:laptop", payload["device_fingerprint"], "指定设备是指纹字符串，跨机原样有效")
+	for _, absent := range []string{"project_id", "assignee_agent_id", "engine_profile_id",
 		"session_id", "agent_status", "id"} {
 		assert.NotContains(t, payload, absent, "载荷里不出现任何本地自增 ID 或运行态")
 	}
@@ -237,10 +240,10 @@ func TestIssueAdapter_LoadTranslatesEveryLocalIDIntoASyncIdentifier(t *testing.T
 // 先解析出来，解析不出这一行暂缓落地，绝不写悬空引用。
 func TestIssueAdapter_RefsBlockOnEveryReferencedObject(t *testing.T) {
 	refs := issueAdapter{}.refs(&inbound{Kind: syncwire.KindIssue, Payload: []byte(
-		`{"project_sync_id":"p","agent_sync_id":"a","agent_backend_sync_id":"b"}`)})
+		`{"project_sync_id":"p","agent_sync_id":"a","engine_profile_sync_id":"e"}`)})
 	assert.Contains(t, refs, ref{Kind: syncwire.KindProject, SyncID: "p"})
 	assert.Contains(t, refs, ref{Kind: syncwire.KindAgent, SyncID: "a"})
-	assert.Contains(t, refs, ref{Kind: syncwire.KindAgentBackend, SyncID: "b"})
+	assert.Contains(t, refs, ref{Kind: syncwire.KindEngineProfile, SyncID: "e"})
 }
 
 // TestIssueAdapter_ApplyResolvesSyncIdentifiersBackToLocalRows 下行的反方向：
@@ -260,19 +263,21 @@ func TestIssueAdapter_ApplyResolvesSyncIdentifiersBackToLocalRows(t *testing.T) 
 	require.NoError(t, issueAdapter{}.apply(context.Background(), &inbound{
 		Kind: syncwire.KindIssue, SyncID: "issue-1", Version: 9,
 		Payload: []byte(`{"title":"Ship it","description":"why","stage":"doing","position":2.5,` +
-			`"project_sync_id":"proj-1","agent_sync_id":"agent-1","agent_backend_sync_id":"backend-1",` +
-			`"llm_provider_key":"anthropic-main","llm_model_key":"opus","closed_at":0}`),
+			`"project_sync_id":"proj-1","agent_sync_id":"agent-1","engine_profile_sync_id":"engine-1",` +
+			`"llm_provider_key":"anthropic-main","llm_model_key":"opus","closed_at":0,` +
+			`"device_fingerprint":"sha256:laptop"}`),
 	}, map[string]int64{
 		"project:proj-1":          40,
 		"agent:agent-1":           50,
-		"agent_backend:backend-1": 60,
+		"engine_profile:engine-1": 60,
 	}))
 
 	require.NotNil(t, created)
 	assert.Equal(t, "issue-1", created.SyncID)
 	assert.Equal(t, int64(40), created.ProjectID)
 	assert.Equal(t, int64(50), created.AssigneeAgentID)
-	assert.Equal(t, int64(60), created.AgentBackendID)
+	assert.Equal(t, int64(60), created.EngineProfileID, "引擎配置引用解析回本机那份配置")
+	assert.Equal(t, devicefp.Carrier("sha256:laptop"), created.DeviceFingerprint)
 	assert.Equal(t, issue_entity.StageDoing, created.Stage)
 	assert.Equal(t, issue_entity.StateOpen, created.State)
 	assert.EqualValues(t, 2.5, created.Position)
@@ -295,12 +300,50 @@ func TestIssueAdapter_ApplyGivenTheDoneStage_ClosesTheTask(t *testing.T) {
 
 	require.NoError(t, issueAdapter{}.apply(context.Background(), &inbound{
 		Kind: syncwire.KindIssue, SyncID: "issue-2",
-		Payload: []byte(`{"title":"done","stage":"done","closed_at":1699}`),
+		Payload: []byte(`{"title":"done","stage":"done","closed_at":1699,"device_fingerprint":""}`),
 	}, map[string]int64{}))
 
 	require.NotNil(t, created)
 	assert.Equal(t, issue_entity.StateClosed, created.State)
 	assert.Equal(t, int64(1699), created.ClosedAt)
+}
+
+// TestIssueAdapter_ApplyGivenTheDevice_ThenTheExplicitValueWins 指定设备只有一个含义：
+// 载荷里的值。空串是明确的「清除」，有值就是覆盖。
+func TestIssueAdapter_ApplyGivenTheDevice_ThenTheExplicitValueWins(t *testing.T) {
+	for name, tc := range map[string]struct {
+		payload string
+		want    devicefp.Carrier
+	}{
+		"空串 = 清除": {`{"title":"t","stage":"todo","device_fingerprint":""}`, ""},
+		"有值 = 覆盖": {`{"title":"t","stage":"todo","device_fingerprint":"sha256:desk"}`, "sha256:desk"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
+			state.EXPECT().FindRow(gomock.Any(), syncwire.KindIssue, "issue-3", gomock.Any()).
+				DoAndReturn(func(_ context.Context, _, _ string, dest any) (bool, error) {
+					*dest.(*issue_entity.Issue) = issue_entity.Issue{
+						ID: 3, DeviceFingerprint: "sha256:laptop",
+						SyncMeta: syncmeta_entity.SyncMeta{SyncID: "issue-3"},
+					}
+					return true, nil
+				})
+			syncstate_repo.RegisterSyncState(state)
+			issues := mock_issue_repo.NewMockIssueRepo(ctrl)
+			var updated *issue_entity.Issue
+			issues.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(
+				func(_ context.Context, i *issue_entity.Issue) error { updated = i; return nil })
+			issue_repo.RegisterIssue(issues)
+
+			require.NoError(t, issueAdapter{}.apply(context.Background(), &inbound{
+				Kind: syncwire.KindIssue, SyncID: "issue-3", Payload: []byte(tc.payload),
+			}, map[string]int64{}))
+
+			require.NotNil(t, updated)
+			assert.Equal(t, tc.want, updated.DeviceFingerprint)
+		})
+	}
 }
 
 // TestIssueAdapter_RemoveSoftDeletes 墓碑到达：任务在本机软删（R6）。
@@ -481,7 +524,7 @@ func TestIssueLabelAdapter_RemoveDeletesBySyncID(t *testing.T) {
 //
 // 规格 2026-09-04 之后，本端发起的删除**会**把关联行的墓碑一起下发（任务走
 // issueAdapter.children，标签走 issue_svc.DeleteLabel 的删前快照），所以孤儿不再从
-// 这里产生。但它仍然会到达：旧版本客户端推上来的、以及那之前就留在账号里的存量。
+// 这里产生。但它仍然可能到达：删除与关联行乱序，或者引用目标缺失的损坏数据。
 // 落不了地时必须被**跳过**——一条落不了地的行如果让整轮下行报错，一个孤儿就能把此后
 // 每一轮、每一种对象类型全部卡死，正是表名白名单那一类的故障形状。
 //
@@ -493,12 +536,12 @@ func TestPull_GivenAnIssueLabelPointingAtNothing_StillCompletesTheRound(t *testi
 	h.svc.adapters[syncwire.KindIssueLabel] = issueLabelAdapter{}
 	h.transport.pages = []*syncwire.PullPage{{
 		Items: []syncwire.PullItem{
-			{Kind: "project", SyncID: "p-1", Version: 1, Payload: []byte(`{"name":"A"}`)},
+			{Kind: "project", SyncID: "p-1", Version: 1, Payload: []byte(`{"name":"A","default_device_fingerprint":""}`)},
 			{
 				Kind: syncwire.KindIssueLabel, SyncID: "link-orphan", Version: 2,
 				Payload: []byte(`{"issue_sync_id":"issue-gone","label_sync_id":"label-gone"}`),
 			},
-			{Kind: "project", SyncID: "p-2", Version: 3, Payload: []byte(`{"name":"C"}`)},
+			{Kind: "project", SyncID: "p-2", Version: 3, Payload: []byte(`{"name":"C","default_device_fingerprint":""}`)},
 		},
 		NextCursor: 3,
 	}}

@@ -4,12 +4,12 @@ import (
 	"context"
 
 	"github.com/cago-frame/cago/pkg/i18n"
+	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
@@ -95,7 +95,10 @@ func (s *chatSvc) AnswerToolPermission(ctx context.Context, req *AnswerToolPermi
 	}
 
 	sess, err := chat_repo.Session().Find(ctx, req.SessionID)
-	if err != nil || sess == nil {
+	if err != nil {
+		return nil, operationFailedWithCause(ctx, err, zap.Int64("sessionId", req.SessionID))
+	}
+	if sess == nil {
 		return nil, i18n.NewError(ctx, code.ChatSessionNotFound)
 	}
 
@@ -103,25 +106,22 @@ func (s *chatSvc) AnswerToolPermission(ctx context.Context, req *AnswerToolPermi
 	if err != nil || a == nil {
 		return nil, i18n.NewError(ctx, code.AgentNotFound)
 	}
-	backendID := a.AgentBackendID
-	if sess.ExecAgentBackendID > 0 {
-		backendID = sess.ExecAgentBackendID
+	// 投回这一轮正在跑的那个 runner：会话钉住的引擎配置、钉住的那台设备（决策 10）。
+	be, err := sessionExecBackend(ctx, sess, a)
+	if err != nil {
+		return nil, err
 	}
-	if backendID <= 0 {
-		return nil, i18n.NewError(ctx, code.AgentBackendRequired)
-	}
-	be, err := agent_backend_repo.AgentBackend().Find(ctx, backendID)
-	if err != nil || be == nil {
-		return nil, i18n.NewError(ctx, code.AgentBackendNotFound)
+	if be == nil {
+		return nil, i18n.NewError(ctx, code.EngineProfileRequired)
 	}
 
 	runner, err := s.selectRunner(ctx, be, sess.ID)
 	if err != nil {
-		return nil, i18n.NewError(ctx, code.AgentBackendTypeUnsupported)
+		return nil, runnerUnavailable(ctx, err)
 	}
 	sink, ok := runner.(agentruntime.ToolPermissionSink)
 	if !ok {
-		return nil, i18n.NewError(ctx, code.AgentBackendTypeUnsupported)
+		return nil, i18n.NewError(ctx, code.EngineProfileTypeUnsupported)
 	}
 
 	if err := sink.SubmitToolPermission(ctx, req.SessionID, req.RequestID, req.Allow, req.AlwaysAllowSession, req.DenyReason); err != nil {

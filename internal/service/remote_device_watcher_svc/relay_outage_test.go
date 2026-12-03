@@ -28,7 +28,7 @@ var fastHeartbeatCfg = remote_device_watcher_svc.WatcherConfig{
 // 必须停在「最后一次真的见到它」那一刻,而不能被倒拨回拨号那一刻读到的旧值。
 //
 // 倒拨是 F11 里「面板瞬间 0 在线、发消息被判『这台 agentred 当前离线』」的成因:
-// DeviceView.Online 与 exec_target_svc 的可用性判据都从这一列推出来(5 分钟窗口),
+// DeviceView.Online 与派发的在线判据都从这一列推出来(5 分钟窗口),
 // 把它写回一个几小时前的值,等于在中转断开的那一秒直接宣告这台机器不可用 ——
 // 而它此刻在同一个局域网里活得好好的。
 func TestWatcher_GivenAHeartbeatAlreadySucceeded_WhenTheConnectionDrops_ThenLastSeenIsNotRewound(t *testing.T) {

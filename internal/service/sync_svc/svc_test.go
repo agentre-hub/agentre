@@ -23,7 +23,7 @@ import (
 func serverOnlyChange() []*syncwire.PullPage {
 	return []*syncwire.PullPage{{
 		Items: []syncwire.PullItem{{
-			Kind: "project", SyncID: "p-1", Version: 11, Payload: []byte(`{"name":"A"}`),
+			Kind: "project", SyncID: "p-1", Version: 11, Payload: []byte(`{"name":"A","default_device_fingerprint":""}`),
 		}},
 		NextCursor: 11,
 	}}

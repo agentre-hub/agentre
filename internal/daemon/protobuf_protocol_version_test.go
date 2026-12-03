@@ -27,6 +27,10 @@ func protobufHandshakeConns(t *testing.T) (*protorpc.Conn, *Daemon, context.Cont
 	return client, daemon, ctx
 }
 
+// notThisBuild 是本 build 之外、每一个都「看起来像」的版本号:缺失、少一段、带后缀、
+// 补丁号不同、小版本写成 0.10、以及一个更旧的号。相等判据下它们全是同一件事:不是这个号。
+var notThisBuild = []string{"", "0.1", "0.1.0-dev", "0.1.1", "0.10.0", "0.0.9"}
+
 // Given a desktop built from the same wire package, When it pairs, Then the
 // daemon accepts it and answers with its own protocol version — the desktop
 // verifies us in the same breath, so a silent response is a failed handshake.
@@ -36,85 +40,48 @@ func TestAuthPair_GivenCallerAdvertisesTheSameProtocolVersion_WhenPairing_ThenAc
 	require.NoError(t, err)
 
 	response, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_PAIR),
-		&agentrewire.AuthPairRequest{Code: code, DeviceName: "desktop", DeviceFingerprint: "device-1", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported},
+		&agentrewire.AuthPairRequest{Code: code, DeviceName: "desktop", DeviceFingerprint: "device-1", ProtocolVersion: wireversion.Protocol},
 		func() *agentrewire.AuthPairResponse { return &agentrewire.AuthPairResponse{} })
 
 	require.NoError(t, err)
 	require.NotEmpty(t, response.GetDeviceToken())
 	require.Equal(t, wireversion.Protocol, response.GetProtocolVersion())
-	require.Equal(t, wireversion.MinSupported, response.GetMinSupportedProtocolVersion())
 }
 
-// newerThanThisBuild 是**相对本 build 的 Protocol** 往上的一档,用来演「对端比我新」。
-// 它写死成字面量(推算出来的值会随 Protocol 一起漂),所以每次抬协议版本都要跟着抬 ——
-// 忘了抬就等于本 build 自己的版本,下面那条用例会从「拒绝」退化成同义反复,因此用例里
-// 先断言它确实不等于本 build 的号。
-const newerThanThisBuild = "0.10.0"
-
-// Given 一台比 daemon 新一档的桌面端,它出示的 min_supported 还能覆盖 daemon 的版本
-// (这正是从前的区间协商会放行的那一形态),When 它来配对,Then daemon 照样拒绝 ——
-// 本轮判据降成相等,`make agentred-deploy` 造成的版本漂移不再被悄悄放过,而是在握手处
-// 说出来。
-func TestAuthPair_GivenCallerAdvertisesANewerProtocolVersion_WhenPairing_ThenRefusedWithProtocolVersionCode(t *testing.T) {
-	client, daemon, ctx := protobufHandshakeConns(t)
-	code, err := daemon.pairing.Generate()
-	require.NoError(t, err)
-	require.NotEqual(t, wireversion.Protocol, newerThanThisBuild,
-		"抬协议版本时要把 newerThanThisBuild 一并抬:与本 build 相等就不再是「更新的对端」")
-
-	_, err = protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_PAIR),
-		&agentrewire.AuthPairRequest{
-			Code: code, DeviceName: "desktop", DeviceFingerprint: "device-1",
-			ProtocolVersion: newerThanThisBuild, MinSupportedProtocolVersion: wireversion.MinSupported,
-		},
-		func() *agentrewire.AuthPairResponse { return &agentrewire.AuthPairResponse{} })
-
-	var rpcErr *protorpc.Error
-	require.ErrorAs(t, err, &rpcErr)
-	require.Equal(t, rpcerror.CodeProtocolVersion, rpcErr.Code)
-	require.Contains(t, rpcErr.Message, newerThanThisBuild)
-}
-
-// Given a desktop from another revision, When it pairs, Then the daemon refuses
-// under a code of its own rather than "invalid params" — the desktop folds that
-// code back into its version-mismatch sentinel, so an old desktop talking to a
-// new agentred gets the same story as the reverse.
+// Given 每一个不是本 build 的协议号,
+// When  桌面端用它配对,
+// Then  daemon 以协议版本码拒绝,原话里带上两端版本与「需要使用同一版本」,且不判断新旧。
 func TestAuthPair_GivenCallerAdvertisesAnotherProtocolVersion_WhenPairing_ThenRefusedWithProtocolVersionCode(t *testing.T) {
-	client, daemon, ctx := protobufHandshakeConns(t)
-	code, err := daemon.pairing.Generate()
-	require.NoError(t, err)
+	for _, peer := range notThisBuild {
+		t.Run("peer="+peer, func(t *testing.T) {
+			client, daemon, ctx := protobufHandshakeConns(t)
+			code, err := daemon.pairing.Generate()
+			require.NoError(t, err)
 
-	_, err = protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_PAIR),
-		&agentrewire.AuthPairRequest{Code: code, DeviceName: "desktop", DeviceFingerprint: "device-1", ProtocolVersion: "0.0.9"},
-		func() *agentrewire.AuthPairResponse { return &agentrewire.AuthPairResponse{} })
+			_, err = protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_PAIR),
+				&agentrewire.AuthPairRequest{
+					Code: code, DeviceName: "desktop", DeviceFingerprint: "device-1",
+					ProtocolVersion: peer,
+				},
+				func() *agentrewire.AuthPairResponse { return &agentrewire.AuthPairResponse{} })
 
-	var rpcErr *protorpc.Error
-	require.ErrorAs(t, err, &rpcErr)
-	require.Equal(t, rpcerror.CodeProtocolVersion, rpcErr.Code)
-	require.Contains(t, rpcErr.Message, "0.0.9")
-	require.Contains(t, rpcErr.Message, wireversion.Protocol,
-		"the rejection must name this build's own version, so the operator knows which release to deploy")
-}
-
-// Given a caller that leaves the protocol version field unset, When it
-// authenticates, Then proto3's zero value must be refused rather than waved
-// through — an empty field is otherwise indistinguishable from a matching one.
-func TestAuthConnect_GivenCallerOmitsTheProtocolVersion_WhenConnecting_ThenRefusedAsTooOld(t *testing.T) {
-	client, _, ctx := protobufHandshakeConns(t)
-
-	_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_CONNECT),
-		&agentrewire.AuthConnectRequest{DeviceFingerprint: "device-1", DeviceToken: "token"},
-		func() *agentrewire.AuthConnectResponse { return &agentrewire.AuthConnectResponse{} })
-
-	var rpcErr *protorpc.Error
-	require.ErrorAs(t, err, &rpcErr)
-	require.Equal(t, rpcerror.CodeProtocolVersion, rpcErr.Code)
-	require.Contains(t, rpcErr.Message, wireversion.MinSupported)
+			var rpcErr *protorpc.Error
+			require.ErrorAs(t, err, &rpcErr)
+			require.Equal(t, rpcerror.CodeProtocolVersion, rpcErr.Code)
+			require.Contains(t, rpcErr.Message, wireversion.Protocol,
+				"the rejection names this build's own version")
+			require.Contains(t, rpcErr.Message, "same version",
+				"the rejection asks for the same version without blaming a side")
+			if peer != "" {
+				require.Contains(t, rpcErr.Message, peer, "the rejection names the peer's version")
+			}
+		})
+	}
 }
 
 // The account handshake carries the same version field and must gate on it too;
 // it is the one the relay and the web console use.
-func TestAuthAccount_GivenCallerOmitsTheProtocolVersion_WhenAuthenticating_ThenRefusedAsTooOld(t *testing.T) {
+func TestAuthAccount_GivenCallerOmitsTheProtocolVersion_WhenAuthenticating_ThenRefusedWithProtocolVersionCode(t *testing.T) {
 	client, _, ctx := protobufHandshakeConns(t)
 
 	_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT),
@@ -124,5 +91,42 @@ func TestAuthAccount_GivenCallerOmitsTheProtocolVersion_WhenAuthenticating_ThenR
 	var rpcErr *protorpc.Error
 	require.ErrorAs(t, err, &rpcErr)
 	require.Equal(t, rpcerror.CodeProtocolVersion, rpcErr.Code)
-	require.Contains(t, rpcErr.Message, wireversion.MinSupported)
+	require.Contains(t, rpcErr.Message, wireversion.Protocol)
+}
+
+// Given 每一个不是本 build 的协议号,
+// When  它以设备 token(auth.connect)或账号凭据(auth.account,中继与控制台走这条)握手,
+// Then  agentred 以协议版本码拒绝;只有逐字相同才通过。
+func TestAuth_GivenADesktopOnAnotherProtocolVersion_WhenItHandshakes_ThenRefusedWithProtocolVersionCode(t *testing.T) {
+	calls := map[string]func(ctx context.Context, client *protorpc.Conn, version string) error{
+		"auth.connect": func(ctx context.Context, client *protorpc.Conn, version string) error {
+			_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_CONNECT),
+				&agentrewire.AuthConnectRequest{DeviceFingerprint: "device-1", DeviceToken: "token",
+					ProtocolVersion: version},
+				func() *agentrewire.AuthConnectResponse { return &agentrewire.AuthConnectResponse{} })
+			return err
+		},
+		"auth.account": func(ctx context.Context, client *protorpc.Conn, version string) error {
+			_, err := protorpc.CallMethod(ctx, client, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT),
+				&agentrewire.AuthAccountRequest{Credential: "token", ProtocolVersion: version},
+				func() *agentrewire.AuthAccountResponse { return &agentrewire.AuthAccountResponse{} })
+			return err
+		},
+	}
+	for name, call := range calls {
+		for _, peer := range notThisBuild {
+			t.Run(name+"/peer="+peer, func(t *testing.T) {
+				client, _, ctx := protobufHandshakeConns(t)
+				err := call(ctx, client, peer)
+
+				var rpcErr *protorpc.Error
+				require.ErrorAs(t, err, &rpcErr)
+				require.Equal(t, rpcerror.CodeProtocolVersion, rpcErr.Code)
+				require.Contains(t, rpcErr.Message, wireversion.Protocol)
+				if peer != "" {
+					require.Contains(t, rpcErr.Message, peer)
+				}
+			})
+		}
+	}
 }

@@ -6,7 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	agentrewire "github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
@@ -15,9 +15,13 @@ import (
 func TestRuntime_Run_GivenConversationID_WhenExecuting_ThenRunRequestCarriesItForSessionMarker(t *testing.T) {
 	rt := &fullRT{}
 	ctx, notif, h := setupRuntimeTestWithCLIOverlay(t, rt, func(string) (string, bool) { return "", false })
-	be := agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode)}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
 
-	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{Backend: backendProto(t, be), ConversationId: convID(91)})
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(91)})
 	require.NoError(t, err)
 	_ = notif.waitFrames(t, 1)
 	rt.mu.Lock()
@@ -37,8 +41,12 @@ func TestRuntime_SetGoal_GivenConversationID_WhenExecuting_ThenGoalRequestCarrie
 	_, err := h.SetGoal(ctx, &agentrewire.RuntimeGoalRequest{
 		ConversationId: convID(92),
 		AgentId:        7,
-		Backend:        backendProto(t, agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex)}),
-		Objective:      &objective,
+		EngineProfile: engineProfileProto(t, engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeCodex),
+			},
+		}),
+		Objective: &objective,
 	})
 	require.NoError(t, err)
 	require.Len(t, rt.setGoalCalls, 1)

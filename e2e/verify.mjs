@@ -17,6 +17,7 @@ import {
   prepareDirs,
   readSession,
   resolveTarget,
+  wailsDevArgs,
   writeSession,
 } from "./lib/target.mjs";
 import { verificationBrowserArgs } from "./lib/browser.mjs";
@@ -126,7 +127,7 @@ async function up(flags) {
   mkdirSync(distDir, { recursive: true });
   writeFileSync(join(distDir, ".keep"), "");
 
-  const wailsArgs = ["dev", "-devserver", `localhost:${target.devserverPort}`];
+  const wailsArgs = wailsDevArgs(target);
   rmSync(target.logFile, { force: true });
   const logFd = openSync(target.logFile, "a");
   const app = spawn(wailsBin(), wailsArgs, {

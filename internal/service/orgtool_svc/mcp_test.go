@@ -146,11 +146,13 @@ func TestOrgMCP_InitializeAndToolsList(t *testing.T) {
 		}
 		// 写工具描述注明需审批
 		So(body, ShouldContainSubstring, "需要用户审批")
+		// 成员不再挂执行后端：新建 agent 跟随所在部门的引擎配置，工具不再收 backendId。
+		So(body, ShouldNotContainSubstring, "backendId")
 	})
 }
 
 func TestOrgMCP_OrgGetReturnsLoadResult(t *testing.T) {
-	Convey("org_get → content[0].text 是 LLM 投影:含部门/agent 挂载关系,不含头像 base64 等前端专用字段", t, func() {
+	Convey("org_get → content[0].text 是 LLM 投影:含部门/agent 挂载关系与各 agent 生效的引擎配置,不含头像 base64 等前端专用字段", t, func() {
 		ctrl := gomock.NewController(t)
 		defer ctrl.Finish()
 		lookup := mock_orgtool_svc.NewMockAgentLookup(ctrl)
@@ -162,7 +164,10 @@ func TestOrgMCP_OrgGetReturnsLoadResult(t *testing.T) {
 				ID: 7, Name: "前端工程师", DepartmentID: 1, DepartmentName: "研发部",
 				AvatarDataURL: "data:image/png;base64,AAAAAAAA", // 数百 KB 级头像,绝不能进 tool result
 				Prompt:        []string{"你是前端"},
-				Backend:       &department_svc.BackendSummary{ID: 3, Type: "claude-code", Name: "默认后端"},
+				EffectiveEngine: &department_svc.EffectiveEngineView{
+					EngineProfileID: 8, EngineProfileName: "工程 Codex", RuntimeType: "codex",
+					Source: department_svc.EngineSourceDepartment, SourceDepartmentID: 1, SourceDepartmentName: "研发部",
+				},
 			}},
 			AvailableTools: []string{"org"},
 		}, nil)
@@ -175,7 +180,10 @@ func TestOrgMCP_OrgGetReturnsLoadResult(t *testing.T) {
 		body := w.Body.String()
 		So(body, ShouldContainSubstring, "研发部")
 		So(body, ShouldContainSubstring, "前端工程师")
-		So(body, ShouldContainSubstring, "claude-code")
+		So(body, ShouldContainSubstring, `\"engine\":{`)
+		So(body, ShouldContainSubstring, "工程 Codex")
+		So(body, ShouldContainSubstring, `\"runtimeType\":\"codex\"`)
+		So(body, ShouldContainSubstring, `\"source\":\"department\"`)
 		So(body, ShouldContainSubstring, `"type":"text"`)
 		// LoadOrgResponse 是给 Wails 前端渲染的 DTO;LLM 投影必须丢弃前端专用字段。
 		So(body, ShouldNotContainSubstring, "base64")

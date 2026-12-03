@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -43,10 +43,16 @@ func TestRuntime_AdoptDoesNotSilenceTheTurnAlreadyStreaming(t *testing.T) {
 		return events, &agentruntime.RunResult{ProviderSessionID: "psid-adopt"}, nil
 	}
 	ctx, notif, _, _, h := setupRuntimeTest(t, rt)
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:   1,
+			Type: string(engine_profile_entity.TypeClaudeCode),
+			Name: "x",
+		},
+	}
 
 	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{
-		Backend:        backendProto(t, be),
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath,
 		ConversationId: convID(91),
 		Cwd:            "/tmp",
 		UserText:       "看看目录",
@@ -65,7 +71,7 @@ func TestRuntime_AdoptDoesNotSilenceTheTurnAlreadyStreaming(t *testing.T) {
 	notif.waitFrames(t, 2)
 
 	// 详情页在**同一条连接**上接管这条会话。
-	h.Adopt(ctx, convID(91), agent_backend_entity.TypeClaudeCode)
+	h.Adopt(ctx, convID(91), engine_profile_entity.TypeClaudeCode)
 
 	// 接管之后的那一条:这才是被丢掉的那些。
 	events <- agentruntime.TextDelta{Text: "after"}

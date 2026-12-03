@@ -22,20 +22,13 @@ export type OrgAgentModel = {
   departmentId?: number;
   parentAgentId?: number;
   parentAgentName?: string;
-  agentBackendId?: number;
+  engineProfileId?: number;
   sortOrder?: number;
-  /** 行尾那枚后端徽标读的就这一个字段（桌面端是 `AgentItem.backend` 的摘要）。 */
-  backend?: { name: string };
   /**
-   * 这个 Agent **确定**一档执行目标都没有 —— 行尾因此画成拒绝色的「无目标」。
-   *
-   * 刻意不从 `backend` 为空反推：`backend` 只是「行尾那枚徽标读哪个字段」，宿主
-   * **没喂**与「真的没有」在包里长得一模一样，而这两件事的后果相反 —— 后者是
-   * 「这个 Agent 起不了会话」。按文件头那条判据（这一维是画出来的，还是宿主自己
-   * 算的），它属于后者：桌面端读 `agent.execTargets.length === 0`，agentre-server
-   * 读它自己那份 DTO。**宿主不说就不画**，缺省永远不当告警。
+   * 成员生效的引擎配置（跟随部门 / 账号默认时同样给名字）；`null` / 不给 = 解析不到任何
+   * 一份，行尾不写（规格 2026-11-25「组织索引」）。
    */
-  noExecTarget?: boolean;
+  engine?: { name: string } | null;
 };
 
 export type OrgDepartmentModel = {
@@ -49,16 +42,6 @@ export type OrgDepartmentModel = {
   leadAgentName?: string;
   sortOrder?: number;
   memberCount?: number;
-};
-
-/** 执行目标那一档指向的后端；行上要画机器名与类型。 */
-export type OrgBackendModel = {
-  id: number;
-  type: string;
-  name: string;
-  /** 空 = 本机；非空 = 远端设备（未解析出名字时不把这串指纹当机器名显示）。 */
-  deviceId?: string;
-  deviceName?: string;
 };
 
 /** 索引里选中的是谁；`null` = 没选。 */

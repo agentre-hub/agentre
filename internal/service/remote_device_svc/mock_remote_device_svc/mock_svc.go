@@ -238,6 +238,18 @@ func (mr *MockRemoteDeviceSvcMockRecorder) Pool() *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Pool", reflect.TypeOf((*MockRemoteDeviceSvc)(nil).Pool))
 }
 
+// RecordAccountDevices mocks base method.
+func (m *MockRemoteDeviceSvc) RecordAccountDevices(devices []server_svc.Device) {
+	m.ctrl.T.Helper()
+	m.ctrl.Call(m, "RecordAccountDevices", devices)
+}
+
+// RecordAccountDevices indicates an expected call of RecordAccountDevices.
+func (mr *MockRemoteDeviceSvcMockRecorder) RecordAccountDevices(devices any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordAccountDevices", reflect.TypeOf((*MockRemoteDeviceSvc)(nil).RecordAccountDevices), devices)
+}
+
 // RecordAccountDirect mocks base method.
 func (m *MockRemoteDeviceSvc) RecordAccountDirect(ctx context.Context, d remote_device_svc.AccountDirectDelivery) error {
 	m.ctrl.T.Helper()
@@ -264,16 +276,16 @@ func (mr *MockRemoteDeviceSvcMockRecorder) RecordDeviceBuild(deviceID, version, 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordDeviceBuild", reflect.TypeOf((*MockRemoteDeviceSvc)(nil).RecordDeviceBuild), deviceID, version, commit)
 }
 
-// RecordDeviceCapabilities mocks base method.
-func (m *MockRemoteDeviceSvc) RecordDeviceCapabilities(deviceID int64, caps []string) {
+// RecordDeviceOS mocks base method.
+func (m *MockRemoteDeviceSvc) RecordDeviceOS(deviceID int64, os string) {
 	m.ctrl.T.Helper()
-	m.ctrl.Call(m, "RecordDeviceCapabilities", deviceID, caps)
+	m.ctrl.Call(m, "RecordDeviceOS", deviceID, os)
 }
 
-// RecordDeviceCapabilities indicates an expected call of RecordDeviceCapabilities.
-func (mr *MockRemoteDeviceSvcMockRecorder) RecordDeviceCapabilities(deviceID, caps any) *gomock.Call {
+// RecordDeviceOS indicates an expected call of RecordDeviceOS.
+func (mr *MockRemoteDeviceSvcMockRecorder) RecordDeviceOS(deviceID, os any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordDeviceCapabilities", reflect.TypeOf((*MockRemoteDeviceSvc)(nil).RecordDeviceCapabilities), deviceID, caps)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RecordDeviceOS", reflect.TypeOf((*MockRemoteDeviceSvc)(nil).RecordDeviceOS), deviceID, os)
 }
 
 // RecordDeviceProviders mocks base method.
@@ -318,11 +330,12 @@ func (mr *MockRemoteDeviceSvcMockRecorder) Refresh(ctx, id any) *gomock.Call {
 }
 
 // Remove mocks base method.
-func (m *MockRemoteDeviceSvc) Remove(ctx context.Context, id int64) error {
+func (m *MockRemoteDeviceSvc) Remove(ctx context.Context, id int64) (*remote_device_svc.RemoveResult, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "Remove", ctx, id)
-	ret0, _ := ret[0].(error)
-	return ret0
+	ret0, _ := ret[0].(*remote_device_svc.RemoveResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
 // Remove indicates an expected call of Remove.
@@ -359,6 +372,21 @@ func (mr *MockRemoteDeviceSvcMockRecorder) Restore(ctx, fingerprint any) *gomock
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Restore", reflect.TypeOf((*MockRemoteDeviceSvc)(nil).Restore), ctx, fingerprint)
 }
 
+// SessionDevice mocks base method.
+func (m *MockRemoteDeviceSvc) SessionDevice(ctx context.Context, fingerprint devicefp.Carrier) (*remote_device_svc.SessionDeviceState, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SessionDevice", ctx, fingerprint)
+	ret0, _ := ret[0].(*remote_device_svc.SessionDeviceState)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SessionDevice indicates an expected call of SessionDevice.
+func (mr *MockRemoteDeviceSvcMockRecorder) SessionDevice(ctx, fingerprint any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SessionDevice", reflect.TypeOf((*MockRemoteDeviceSvc)(nil).SessionDevice), ctx, fingerprint)
+}
+
 // SetWatcher mocks base method.
 func (m *MockRemoteDeviceSvc) SetWatcher(w remote_device_svc.WatcherPort) {
 	m.ctrl.T.Helper()
@@ -369,34 +397,6 @@ func (m *MockRemoteDeviceSvc) SetWatcher(w remote_device_svc.WatcherPort) {
 func (mr *MockRemoteDeviceSvcMockRecorder) SetWatcher(w any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetWatcher", reflect.TypeOf((*MockRemoteDeviceSvc)(nil).SetWatcher), w)
-}
-
-// SupportsLLMModelTarget mocks base method.
-func (m *MockRemoteDeviceSvc) SupportsLLMModelTarget(deviceID int64) bool {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SupportsLLMModelTarget", deviceID)
-	ret0, _ := ret[0].(bool)
-	return ret0
-}
-
-// SupportsLLMModelTarget indicates an expected call of SupportsLLMModelTarget.
-func (mr *MockRemoteDeviceSvcMockRecorder) SupportsLLMModelTarget(deviceID any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SupportsLLMModelTarget", reflect.TypeOf((*MockRemoteDeviceSvc)(nil).SupportsLLMModelTarget), deviceID)
-}
-
-// SyncProvider mocks base method.
-func (m *MockRemoteDeviceSvc) SyncProvider(ctx context.Context, deviceID int64, providerKey string) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SyncProvider", ctx, deviceID, providerKey)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// SyncProvider indicates an expected call of SyncProvider.
-func (mr *MockRemoteDeviceSvcMockRecorder) SyncProvider(ctx, deviceID, providerKey any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SyncProvider", reflect.TypeOf((*MockRemoteDeviceSvc)(nil).SyncProvider), ctx, deviceID, providerKey)
 }
 
 // UpdateTLS mocks base method.

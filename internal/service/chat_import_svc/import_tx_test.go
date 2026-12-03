@@ -8,8 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 // TestImport_ReadsTranscriptOutsideTx 读转录(磁盘解析 / 远端 RPC)与回放都不能占着
@@ -24,7 +24,7 @@ func TestImport_ReadsTranscriptOutsideTx(t *testing.T) {
 		turnsReads++
 		require.False(t, m.tx.inTx, "Turns 不得在写事务内执行")
 	}
-	installSource(t, &fakeSource{backend: agent_backend_entity.TypeClaudeCode, transcript: tr})
+	installSource(t, &fakeSource{backend: engine_profile_entity.TypeClaudeCode, transcript: tr})
 
 	m.session.EXPECT().ListIDsByProviderSessions(gomock.Any(), []string{testSession}).
 		Return(map[string]int64{}, nil)
@@ -66,7 +66,7 @@ func TestImport_TurnsErrorNeverOpensTx(t *testing.T) {
 	claudeAgentAndBackend(m)
 	tr := twoTurnTranscript()
 	tr.turnsErr = errBoom
-	installSource(t, &fakeSource{backend: agent_backend_entity.TypeClaudeCode, transcript: tr})
+	installSource(t, &fakeSource{backend: engine_profile_entity.TypeClaudeCode, transcript: tr})
 
 	m.session.EXPECT().ListIDsByProviderSessions(gomock.Any(), []string{testSession}).
 		Return(map[string]int64{}, nil)

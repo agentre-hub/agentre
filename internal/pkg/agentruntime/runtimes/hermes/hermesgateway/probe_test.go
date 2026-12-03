@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/hermes/hermesauth"
 )
@@ -19,7 +19,7 @@ import (
 // TestHermesgatewayRegistersNoRuntime pins the leaf property agentred relies on
 // to probe a serve without advertising the Hermes runtime.
 func TestHermesgatewayRegistersNoRuntime(t *testing.T) {
-	assert.Nil(t, agentruntime.RuntimeFor(agent_backend_entity.TypeHermes))
+	assert.Nil(t, agentruntime.RuntimeFor(engine_profile_entity.TypeHermes))
 }
 
 type scriptedCreds struct {

@@ -34,8 +34,8 @@ import {
 } from "./directory";
 import { memoryWriteFailure, runMemoryWrite } from "./memory-errors";
 import { OwnerMark } from "./owner-mark";
-import { RestrictedTargets } from "./restricted-targets";
-import { useRestrictedTargets } from "./use-restricted-targets";
+import { EngineRestriction } from "./engine-restriction";
+import { useEngineRestriction } from "./use-engine-restriction";
 import { toEntryView, type CreatorContext } from "./to-entry-view";
 import { useOwnerMemory } from "./use-owner-memory";
 
@@ -84,7 +84,7 @@ export function MemoryOwnerPanel({
   const { t } = useTranslation();
   const owner = entry.owner;
   const { state, reload, retry } = useOwnerMemory(owner);
-  const restrictedTargets = useRestrictedTargets(
+  const engineRestriction = useEngineRestriction(
     owner.kind === "agent" ? owner.id : null,
   );
   // 正在编辑哪一条归页面持有：后台重拉只换数据，不关掉编辑中的行。
@@ -190,7 +190,7 @@ export function MemoryOwnerPanel({
         </p>
       ) : null}
       {owner.kind === "agent" ? (
-        <RestrictedTargets targets={restrictedTargets} />
+        <EngineRestriction restriction={engineRestriction} />
       ) : null}
 
       <div className="px-6 pb-4">

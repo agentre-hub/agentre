@@ -11,6 +11,8 @@ package llm_provider_entity
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/cago-frame/cago/pkg/consts"
@@ -18,6 +20,10 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
+
+	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // ProviderType 供应商实现类型。值与 cago agents/provider.Provider.Name() 对齐。
@@ -50,17 +56,24 @@ const (
 // Enabled 独立于 Status（软删除）表示可运行状态；DefaultModelKey 指向属于本 Provider
 // 的一个启用 Model（llm_provider_model_entity.LLMProviderModel.ModelKey）。
 type LLMProvider struct {
-	ID              int64  `gorm:"column:id;primaryKey;autoIncrement"`
-	ProviderKey     string `gorm:"column:provider_key;type:text;not null;uniqueIndex:uniq_llm_providers_provider_key;default:''" json:"providerKey"`
-	Type            string `gorm:"column:type;type:text;not null"`
-	Name            string `gorm:"column:name;type:text;not null"`
-	APIKey          string `gorm:"column:api_key;type:text;not null;default:''"`
-	BaseURL         string `gorm:"column:base_url;type:text;not null;default:''"`
-	Enabled         int    `gorm:"column:enabled;type:int;not null;default:1"`
+	ID          int64  `gorm:"column:id;primaryKey;autoIncrement"`
+	ProviderKey string `gorm:"column:provider_key;type:text;not null;uniqueIndex:uniq_llm_providers_provider_key;default:''" json:"providerKey"`
+	Type        string `gorm:"column:type;type:text;not null"`
+	Name        string `gorm:"column:name;type:text;not null"`
+	APIKey      string `gorm:"-"` // 只在内存里：SQLite 没有这一列，值存在钥匙串
+	BaseURL     string `gorm:"column:base_url;type:text;not null;default:''"`
+	// 不带 default 标注：gorm 会把零值当成未填并用默认值写回，EnabledOff 会被写成 1。
+	// 库上的 DEFAULT 1 仍留给 INSERT 省略这一列时使用。
+	Enabled         int    `gorm:"column:enabled;type:int;not null"`
 	DefaultModelKey string `gorm:"column:default_model_key;type:text;not null;default:''"`
-	Status          int    `gorm:"column:status;type:int;not null;default:1"`
-	Createtime      int64  `gorm:"column:createtime;type:bigint;not null;default:0"`
-	Updatetime      int64  `gorm:"column:updatetime;type:bigint;not null;default:0"`
+	// ReachMode / ReachDevicesJSON 是「谁能连到」（spec 2026-11-25 决策 14）：任何设备
+	// （默认）或只有这些设备（本地端点只在特定机器上可达）。本地整行回写不碰它们；
+	// 下行由 UpsertFromSync 把校验过的值随整行写在同一事务里。
+	ReachMode        string `gorm:"column:reach_mode;type:text;not null;default:'any'"`
+	ReachDevicesJSON string `gorm:"column:reach_devices_json;type:text;not null;default:'[]'"`
+	Status           int    `gorm:"column:status;type:int;not null;default:1"`
+	Createtime       int64  `gorm:"column:createtime;type:bigint;not null;default:0"`
+	Updatetime       int64  `gorm:"column:updatetime;type:bigint;not null;default:0"`
 	// SyncMeta uses ProviderKey as the account-sync identity. Models travel nested
 	// in the provider payload, so their local rows deliberately have no separate
 	// sync identity.
@@ -126,4 +139,75 @@ func (p *LLMProvider) MaskedAPIKey() string {
 		return strings.Repeat("•", len(key))
 	}
 	return key[:4] + strings.Repeat("•", 6) + key[len(key)-4:]
+}
+
+// 「谁能连到」的取值，即同步载荷的那两个字面量。
+const (
+	ReachAny     = syncwire.ReachAny     // 任何设备（默认）
+	ReachDevices = syncwire.ReachDevices // 只有 ReachDevicesJSON 里列出的设备
+)
+
+// Reach 按存的样子解出「谁能连到」。空的或不认识的模式是坏数据，原样交出，不换成任何设备：
+// 同步、导出与设置页照这个值走，就不会把限定了设备的供应商放开。设备列表只在 ReachDevices
+// 时有，读不出时为空，即没有设备。
+func (p *LLMProvider) Reach() (mode string, devices []devicefp.Carrier) {
+	if p == nil {
+		return "", nil
+	}
+	if p.ReachMode != ReachDevices {
+		return p.ReachMode, nil
+	}
+	if err := json.Unmarshal([]byte(p.ReachDevicesJSON), &devices); err != nil {
+		return ReachDevices, nil
+	}
+	return ReachDevices, devices
+}
+
+// SetReach 写入「谁能连到」：设备列表去空白、去重、保持首次出现顺序；任何设备时清空列表；
+// 只有这些设备却没有任何设备是不合法的（等于谁都连不到）。
+func (p *LLMProvider) SetReach(ctx context.Context, mode string, devices []devicefp.Carrier) error {
+	switch mode {
+	case ReachAny:
+		p.ReachMode, p.ReachDevicesJSON = ReachAny, "[]"
+		return nil
+	case ReachDevices:
+		clean := make([]devicefp.Carrier, 0, len(devices))
+		for _, d := range devices {
+			d = devicefp.Carrier(strings.TrimSpace(string(d)))
+			if d != "" && !slices.Contains(clean, d) {
+				clean = append(clean, d)
+			}
+		}
+		if len(clean) == 0 {
+			return i18n.NewError(ctx, code.LLMProviderReachInvalid)
+		}
+		raw, _ := json.Marshal(clean)
+		p.ReachMode, p.ReachDevicesJSON = ReachDevices, string(raw)
+		return nil
+	default:
+		return i18n.NewError(ctx, code.LLMProviderReachInvalid)
+	}
+}
+
+// ForDispatch 换成共享可用性规则（dispatch.CheckProvider）要看的几项。查不到（nil）与已
+// 软删的都是不存在，后者保留名称。
+func (p *LLMProvider) ForDispatch() dispatch.Provider {
+	if p == nil {
+		return dispatch.Provider{}
+	}
+	mode, devices := p.Reach()
+	reach := syncwire.LLMProviderReach{Mode: mode}
+	for _, d := range devices {
+		reach.Devices = append(reach.Devices, string(d))
+	}
+	return dispatch.Provider{Found: p.IsActive(), Name: p.Name, Enabled: p.IsEnabled(), Reach: reach}
+}
+
+// AllForDispatch 把按 key 索引的供应商逐家换成 ForDispatch 的结果。
+func AllForDispatch(rows map[string]*LLMProvider) map[string]dispatch.Provider {
+	out := make(map[string]dispatch.Provider, len(rows))
+	for key, row := range rows {
+		out[key] = row.ForDispatch()
+	}
+	return out
 }

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { OrgDetailAgent } from "../org-detail-agent";
 import { OrgDetailDepartment } from "../org-detail-department";
 import type { OrgAgent, OrgDepartment } from "../types";
+import { noEngineWrites } from "./engine-props";
 
 // 三处删除确认里的第一处和第二处：agent 与部门。确认框要写明会一并删掉多少条记忆，
 // 数取自 MemoryCountOwned（名下全部条目，含已归档——级联删的就是这么多）；部门按所选
@@ -89,11 +90,10 @@ const agent = (over: Partial<OrgAgent>): OrgAgent =>
     departmentName: "工程部",
     parentAgentId: 0,
     parentAgentName: "",
-    agentBackendId: 5,
+    engineProfileId: 5,
     sortOrder: 1,
     prompt: [],
     skills: [],
-    execTargets: [],
     tools: [],
     createtime: 0,
     updatetime: 0,
@@ -106,7 +106,8 @@ function renderAgent() {
       agent={agent({})}
       departments={[dept({})]}
       agents={[]}
-      backends={[]}
+      engineProfiles={[]}
+      engineWrites={noEngineWrites()}
       isLeadOf={null}
       onUpdate={vi.fn()}
       onMove={vi.fn()}
@@ -132,6 +133,8 @@ function renderDepartment() {
         agent({ id: 10, departmentId: 9 }),
       ]}
       leadCandidates={[]}
+      engineProfiles={[]}
+      onSetEngine={vi.fn()}
       onUpdate={vi.fn()}
       onMove={vi.fn()}
       onDelete={vi.fn()}

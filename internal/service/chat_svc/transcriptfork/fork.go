@@ -19,8 +19,8 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/svcerr"
 
@@ -212,7 +212,7 @@ func cleanupRecovery(
 func Reconcile(
 	ctx context.Context,
 	sess *chat_entity.Session,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 ) (bool, error) {
 	if sess == nil || be == nil ||
 		(!be.IsPiAgent() && (sess.AgentStatus != "running" || !sess.HasProviderSession())) {
@@ -306,7 +306,7 @@ func MessageHasImage(m *chat_entity.Message) bool {
 func BackendForkAnchor(
 	ctx context.Context,
 	sess *chat_entity.Session,
-	be *agent_backend_entity.AgentBackend,
+	be *engine_profile_entity.Backend,
 	userMsg *chat_entity.Message,
 ) (string, error) {
 	if !sess.HasProviderSession() {
@@ -321,25 +321,25 @@ func BackendForkAnchor(
 		}
 		return "", nil
 	}
-	switch agent_backend_entity.BackendType(be.Type) {
-	case agent_backend_entity.TypeBuiltin:
+	switch engine_profile_entity.BackendType(be.Type) {
+	case engine_profile_entity.TypeBuiltin:
 		return "", nil
-	case agent_backend_entity.TypeClaudeCode:
+	case engine_profile_entity.TypeClaudeCode:
 		anchor := userMsg.ForkAnchor
 		if anchor == "" {
 			sess.SetProviderSession("")
 		}
 		return anchor, nil
-	case agent_backend_entity.TypeCodex:
+	case engine_profile_entity.TypeCodex:
 		return codexRollbackAnchor(ctx, sess, userMsg)
-	case agent_backend_entity.TypePiAgent:
+	case engine_profile_entity.TypePiAgent:
 		anchor, ok := normalizedPiForkAnchor(userMsg)
 		if !ok {
 			return "", i18n.NewError(ctx, code.ChatRegenerateNoUserAnchor)
 		}
 		return anchor, nil
 	default:
-		runner := agentruntime.RuntimeFor(agent_backend_entity.BackendType(be.Type))
+		runner := agentruntime.RuntimeFor(engine_profile_entity.BackendType(be.Type))
 		if _, ok := runner.(agentruntime.Rewinder); !ok {
 			return "", i18n.NewError(ctx, code.ChatRegenerateUnsupported)
 		}

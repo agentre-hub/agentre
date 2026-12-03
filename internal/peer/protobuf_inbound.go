@@ -9,6 +9,7 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/daemon/auth"
+	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/pkg/activityrollup"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -72,6 +73,9 @@ type ProtobufInboundDeps struct {
 	// toolKey)。与 SubmitToolPermission 不是一回事:那一条答的是 CLI 自己发起的权限
 	// 请求,这一条答的是本机工具服务(orgtool / hooktool / ctl)挂起的写操作。
 	AnswerToolApproval func(ctx context.Context, conversationID, requestID string, allow bool) error
+	// DeviceFacts 是这台桌面端自己的设备情况(device_facts_svc 的本机上报器):另一台桌面端在
+	// 设备页点这台电脑的「刷新」时经账号中继调 device.facts。nil = 不注册。
+	DeviceFacts handlers.DeviceFactsSource
 }
 
 type protobufPeerSubscriber struct{ conn *protorpc.Conn }
@@ -133,9 +137,7 @@ func NewProtobufInboundRegistry(deps ProtobufInboundDeps) *protorpc.Registry {
 			if reason := wireversion.Reject(request.ProtocolVersion); reason != "" {
 				logger.Ctx(ctx).Warn("peer.authAccount: rejected handshake",
 					zap.String("peerProtocolVersion", request.ProtocolVersion),
-					zap.String("peerMinSupportedProtocolVersion", request.MinSupportedProtocolVersion),
-					zap.String("localProtocolVersion", wireversion.Protocol),
-					zap.String("localMinSupportedProtocolVersion", wireversion.MinSupported))
+					zap.String("localProtocolVersion", wireversion.Protocol))
 				return nil, &protorpc.Error{Code: rpcerror.CodeProtocolVersion, Message: reason}
 			}
 			if request.Credential == "" {
@@ -169,13 +171,29 @@ func NewProtobufInboundRegistry(deps ProtobufInboundDeps) *protorpc.Registry {
 			// 的身份(conversation_id 的派生输入)只能由这里说了算。
 			return &agentrewire.AuthAccountResponse{
 				Ok: true, PeerFingerprint: verified.PeerFingerprint,
-				ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+				ProtocolVersion: wireversion.Protocol,
 			}, nil
 		})
 	wireinbound.RegisterPeripheralMethods(registry, deps.Peripheral)
 	wireinbound.RegisterEngineMethods(registry, deps.Engine)
 	wireinbound.RegisterCLIModelsList(registry, deps.CLIModelsList)
 	wireinbound.RegisterSessionMethods(registry, peerSessionPorts(deps))
+	if deps.DeviceFacts != nil {
+		// 答话与 agentred 是同一份 handler:刷新即重探,登录了账号时同时上报。
+		facts := handlers.NewDeviceFactsHandlers(deps.DeviceFacts)
+		protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_DEVICE_FACTS),
+			func() *agentrewire.DeviceFactsRequest { return &agentrewire.DeviceFactsRequest{} },
+			func(ctx context.Context, request *agentrewire.DeviceFactsRequest) (*agentrewire.DeviceFactsResponse, error) {
+				if err := wireinbound.RequireAuthenticated(ctx); err != nil {
+					return nil, err
+				}
+				response, err := facts.Facts(ctx, request)
+				if err != nil {
+					return nil, protobufPeerError(err)
+				}
+				return response, nil
+			})
+	}
 	return registry
 }
 

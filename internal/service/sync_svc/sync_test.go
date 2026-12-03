@@ -160,8 +160,23 @@ func (f *fakeAdapter) load(_ context.Context, syncID string) (*outbound, error) 
 	if !ok {
 		return nil, nil
 	}
-	payload, _ := json.Marshal(map[string]any{"name": name})
-	return &outbound{SyncID: syncID, UpdatedAt: 1, Payload: payload}, nil
+	// 替身也要发一份完整的载荷:上行守卫对必填字段的要求与真实 adapter 相同。
+	payload := map[string]any{"name": name}
+	switch f.name {
+	case syncwire.KindProject:
+		payload["default_device_fingerprint"] = ""
+	case syncwire.KindDepartment:
+		payload["default_engine_profile_sync_id"] = ""
+	case syncwire.KindAgent:
+		payload["memory_enabled"] = false
+		payload["engine"] = map[string]any{"exec_constraint": map[string]any{"mode": "any"}}
+	case syncwire.KindIssue:
+		payload["device_fingerprint"] = ""
+	case syncwire.KindLLMProvider:
+		payload["reach"] = map[string]any{"mode": "any"}
+	}
+	encoded, _ := json.Marshal(payload)
+	return &outbound{SyncID: syncID, UpdatedAt: 1, Payload: encoded}, nil
 }
 
 func (f *fakeAdapter) refs(*inbound) []ref { return []ref{f.needRef} }
@@ -232,8 +247,8 @@ func newHarness(t *testing.T, loggedIn bool) *harness {
 	server_state_repo.RegisterServerState(stateRepo)
 
 	app_setting_repo.RegisterAppSetting(newFakeSettings())
-	// 账号键的替身。播成 (serverA, 7) → 7，与迁移 202608080013 的播种同构：存量行
-	// 盖着的就是那个数，所有既有用例里的账号 7 因此原样继续成立。
+	// 账号键的替身。播成 (serverA, 7) → 7，登录后就该有这一行：所有用例里的账号 7
+	// 因此原样成立。
 	accounts := newFakeSyncAccounts()
 	accounts.keys[serverA+"|7"] = 7
 	accounts.next = 7
@@ -550,11 +565,11 @@ func TestFlush_GivenOfflineBacklog_UploadsInOrderOnce(t *testing.T) {
 func TestApplyInbound_ConvergesUnderBothArrivalOrders(t *testing.T) {
 	older := syncwire.PullItem{
 		Kind: "project", SyncID: "p-1", Version: 5, OriginFingerprint: "fp-1",
-		Payload: []byte(`{"name":"from-A"}`),
+		Payload: []byte(`{"name":"from-A","default_device_fingerprint":""}`),
 	}
 	newer := syncwire.PullItem{
 		Kind: "project", SyncID: "p-1", Version: 6, OriginFingerprint: "fp-2",
-		Payload: []byte(`{"name":"from-B"}`),
+		Payload: []byte(`{"name":"from-B","default_device_fingerprint":""}`),
 	}
 
 	for _, tc := range []struct {
@@ -589,7 +604,7 @@ func TestPull_GivenSomethingLanded_AnnouncesTheKinds(t *testing.T) {
 	})
 	h.transport.pages = []*syncwire.PullPage{{
 		Items: []syncwire.PullItem{{
-			Kind: "project", SyncID: "p-1", Version: 5, Payload: []byte(`{"name":"A"}`),
+			Kind: "project", SyncID: "p-1", Version: 5, Payload: []byte(`{"name":"A","default_device_fingerprint":""}`),
 		}},
 		NextCursor: 5,
 	}}
@@ -609,7 +624,7 @@ func TestPull_GivenNothingLanded_StaysQuiet(t *testing.T) {
 		announced = append(announced, kinds)
 	})
 	item := syncwire.PullItem{
-		Kind: "project", SyncID: "p-1", Version: 5, Payload: []byte(`{"name":"A"}`),
+		Kind: "project", SyncID: "p-1", Version: 5, Payload: []byte(`{"name":"A","default_device_fingerprint":""}`),
 	}
 	h.transport.pages = []*syncwire.PullPage{
 		{Items: []syncwire.PullItem{item}, NextCursor: 5},
@@ -628,7 +643,7 @@ func TestPull_GivenNothingLanded_StaysQuiet(t *testing.T) {
 func TestApplyInbound_GivenDuplicateDelivery_AppliesOnce(t *testing.T) {
 	h := newHarness(t, true)
 	item := syncwire.PullItem{
-		Kind: "project", SyncID: "p-1", Version: 5, Payload: []byte(`{"name":"A"}`),
+		Kind: "project", SyncID: "p-1", Version: 5, Payload: []byte(`{"name":"A","default_device_fingerprint":""}`),
 	}
 	h.transport.pages = []*syncwire.PullPage{
 		{Items: []syncwire.PullItem{item}, NextCursor: 5},
@@ -700,7 +715,7 @@ func TestFlush_GivenPushRejectedAsDeleted_DoesNotResurrect(t *testing.T) {
 	assert.NotContains(t, h.adapter.rows, "p-1", "被拒的这一条不复活对象")
 	require.Len(t, h.lost.rows, 1)
 	assert.Equal(t, syncqueue_entity.ReasonRejected, h.lost.rows[0].Reason)
-	assert.JSONEq(t, `{"name":"Alpha"}`, h.lost.rows[0].PayloadJSON, "内容留住，供「按这份内容新建」")
+	assert.JSONEq(t, `{"name":"Alpha","default_device_fingerprint":""}`, h.lost.rows[0].PayloadJSON, "内容留住，供「按这份内容新建」")
 	assert.Empty(t, h.outbound.rows)
 }
 
@@ -731,7 +746,7 @@ func TestApplyInbound_GivenMissingReference_DefersInsteadOfDanglingWrite(t *test
 	h.adapter.needRef = ref{Kind: "project", SyncID: "parent-1"}
 	h.transport.pages = []*syncwire.PullPage{{
 		Items: []syncwire.PullItem{{
-			Kind: "project", SyncID: "child-1", Version: 5, Payload: []byte(`{"name":"Child"}`),
+			Kind: "project", SyncID: "child-1", Version: 5, Payload: []byte(`{"name":"Child","default_device_fingerprint":""}`),
 		}},
 		NextCursor: 5,
 	}}
@@ -759,7 +774,7 @@ func TestGCDeferred_GivenExpiredRow_DiscardsWithLostChange(t *testing.T) {
 	h.adapter.needRef = ref{Kind: "project", SyncID: "parent-1"}
 	h.transport.pages = []*syncwire.PullPage{{
 		Items: []syncwire.PullItem{{
-			Kind: "project", SyncID: "child-1", Version: 5, Payload: []byte(`{"name":"Child"}`),
+			Kind: "project", SyncID: "child-1", Version: 5, Payload: []byte(`{"name":"Child","default_device_fingerprint":""}`),
 		}},
 		NextCursor: 5,
 	}}
@@ -927,7 +942,7 @@ func TestDefer_GivenRowDeferredAgain_KeepsTheFirstReceivedAt(t *testing.T) {
 	first := h.nowMs
 	h.transport.pages = []*syncwire.PullPage{{
 		Items: []syncwire.PullItem{{
-			Kind: "project", SyncID: "child-1", Version: 5, Payload: []byte(`{"name":"Child"}`),
+			Kind: "project", SyncID: "child-1", Version: 5, Payload: []byte(`{"name":"Child","default_device_fingerprint":""}`),
 		}},
 		NextCursor: 5,
 	}}
@@ -946,7 +961,7 @@ func TestDefer_GivenRowDeferredAgain_KeepsTheFirstReceivedAt(t *testing.T) {
 	h.nowMs += int64(time.Hour / time.Millisecond)
 	h.transport.pages = []*syncwire.PullPage{{
 		Items: []syncwire.PullItem{{
-			Kind: "project", SyncID: "child-1", Version: 6, Payload: []byte(`{"name":"Child v6"}`),
+			Kind: "project", SyncID: "child-1", Version: 6, Payload: []byte(`{"name":"Child v6","default_device_fingerprint":""}`),
 		}},
 		NextCursor: 6,
 	}}
@@ -984,9 +999,9 @@ func TestGCDeferred_GivenReceivedAtAtTheCutoff_DiscardsItAndKeepsOneMsLater(t *t
 	h.adapter.needRef = ref{Kind: "project", SyncID: "never-arrives"}
 	cutoff := h.nowMs - TombstoneWindow.Milliseconds()
 	seedDeferred(t, h, &inbound{Kind: "project", SyncID: "c-at-cutoff", Version: 1,
-		Payload: json.RawMessage(`{"name":"A"}`)}, cutoff)
+		Payload: json.RawMessage(`{"name":"A","default_device_fingerprint":""}`)}, cutoff)
 	seedDeferred(t, h, &inbound{Kind: "project", SyncID: "c-one-ms-later", Version: 2,
-		Payload: json.RawMessage(`{"name":"B"}`)}, cutoff+1)
+		Payload: json.RawMessage(`{"name":"B","default_device_fingerprint":""}`)}, cutoff+1)
 	h.transport.pages = []*syncwire.PullPage{{NextCursor: 1}}
 
 	require.NoError(t, h.svc.SyncOnce(context.Background()))
@@ -1063,7 +1078,7 @@ func replayCost(t *testing.T, n int) *fakeInboundQueue {
 	for i := range n {
 		seedDeferred(t, h, &inbound{
 			Kind: "project", SyncID: fmt.Sprintf("child-%d", i), Version: int64(i + 1),
-			Payload: json.RawMessage(`{"name":"Child"}`),
+			Payload: json.RawMessage(`{"name":"Child","default_device_fingerprint":""}`),
 		}, h.nowMs)
 	}
 	h.inbound.resetCounters()
@@ -1095,7 +1110,7 @@ func TestReplayDeferred_GivenRowsThatLand_DequeuesThemInOneWrite(t *testing.T) {
 	for i := range 5 {
 		seedDeferred(t, h, &inbound{
 			Kind: "project", SyncID: fmt.Sprintf("child-%d", i), Version: int64(i + 1),
-			Payload: json.RawMessage(fmt.Sprintf(`{"name":"Child %d"}`, i)),
+			Payload: json.RawMessage(fmt.Sprintf(`{"name":"Child %d","default_device_fingerprint":""}`, i)),
 		}, h.nowMs)
 	}
 	h.inbound.resetCounters()
@@ -1171,7 +1186,7 @@ func TestGCDeferred_GivenTwoExpiredRows_RecordsBothThenDeletesInOneWrite(t *test
 func TestPull_AdvancesCursorAcrossRuns(t *testing.T) {
 	h := newHarness(t, true)
 	h.transport.pages = []*syncwire.PullPage{{
-		Items:      []syncwire.PullItem{{Kind: "project", SyncID: "p-1", Version: 11, Payload: []byte(`{"name":"A"}`)}},
+		Items:      []syncwire.PullItem{{Kind: "project", SyncID: "p-1", Version: 11, Payload: []byte(`{"name":"A","default_device_fingerprint":""}`)}},
 		NextCursor: 11,
 	}}
 	ctx := context.Background()
@@ -1187,6 +1202,33 @@ func TestPull_AdvancesCursorAcrossRuns(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(11), st.Cursor)
 	assert.Equal(t, h.nowMs, st.LastSuccessAt)
+}
+
+// TestPull_GivenItemsOfUnknownKinds_DropsThemAndKeepsPulling 不认识的对象类型落不了地，
+// 也不该进暂缓队列或「没能同步的改动」——那只会每一轮重试、30 天后再报一次失败；游标
+// 照常越过它们（不论是改动还是删除），同一页里认识的行照常落地。
+func TestPull_GivenItemsOfUnknownKinds_DropsThemAndKeepsPulling(t *testing.T) {
+	h := newHarness(t, true)
+	h.transport.pages = []*syncwire.PullPage{{
+		Items: []syncwire.PullItem{
+			{Kind: "unknown_kind", SyncID: "u-1", Version: 8, Payload: []byte(`{"name":"A"}`)},
+			{Kind: "unknown_scoped_kind", SyncID: "u-2", Version: 9, ScopeSyncID: "u-1",
+				AgentredFingerprint: "fp-1", Payload: []byte(`{"name":"B"}`)},
+			{Kind: "unknown_kind", SyncID: "u-3", Version: 10, DeletedAt: 1},
+			{Kind: "project", SyncID: "p-1", Version: 11, Payload: []byte(`{"name":"A","default_device_fingerprint":""}`)},
+		},
+		NextCursor: 11,
+	}}
+	ctx := context.Background()
+
+	require.NoError(t, h.svc.SyncOnce(ctx), "不认识的对象类型不该让这一轮失败")
+
+	assert.Equal(t, []string{"p-1@A"}, h.adapter.applied, "同一页里认识的行照常落地")
+	assert.Empty(t, h.inbound.rows, "不认识的对象类型不进暂缓队列")
+	assert.Empty(t, h.lost.rows, "也不进「没能同步的改动」")
+	st, err := h.svc.Status(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, int64(11), st.Cursor, "游标越过它们，下一轮不会再拉回来")
 }
 
 // TestPollIntervalIsThirtySeconds R3：下行按 30 秒周期轮询。
@@ -1262,7 +1304,7 @@ func TestFlush_GivenResyncRequired_PullsSnapshotThenFiltersQueue(t *testing.T) {
 	}
 	h.transport.pages = []*syncwire.PullPage{{
 		Items: []syncwire.PullItem{{
-			Kind: "project", SyncID: "p-old", Version: 9, Payload: []byte(`{"name":"Theirs"}`),
+			Kind: "project", SyncID: "p-old", Version: 9, Payload: []byte(`{"name":"Theirs","default_device_fingerprint":""}`),
 		}},
 		NextCursor: 9,
 	}, {NextCursor: 9}}
@@ -1430,7 +1472,8 @@ func TestFlush_GivenDownlinkBetweenEditAndPush_CarriesEditTimeBaseVersion(t *tes
 	// 他端的一次更新在这中间落地：行上的 SyncVersion 已经被推到了 server 分配的 9。
 	h.state.meta["project:p-1"] = syncmeta_entity.SyncMeta{SyncID: "p-1", SyncVersion: 9}
 	h.adapter.loadFn = func(syncID string) (*outbound, error) {
-		return &outbound{SyncID: syncID, UpdatedAt: 2, Payload: []byte(`{"name":"Mine"}`)}, nil
+		return &outbound{SyncID: syncID, UpdatedAt: 2,
+			Payload: []byte(`{"name":"Mine","default_device_fingerprint":""}`)}, nil
 	}
 	h.svc.transport = h.transport
 
@@ -1447,7 +1490,7 @@ func TestRestoreLostChange_GivenTombstonedTarget_RefusesAndOffersRecreate(t *tes
 	h := newHarness(t, true)
 	h.lost.rows = []*syncqueue_entity.LostChange{{
 		ID: 1, SyncAccountID: 7, EntityType: "project", EntitySyncID: "p-1",
-		Reason: syncqueue_entity.ReasonRejected, PayloadJSON: `{"name":"Alpha"}`,
+		Reason: syncqueue_entity.ReasonRejected, PayloadJSON: `{"name":"Alpha","default_device_fingerprint":""}`,
 	}}
 	h.state.meta["project:p-1"] = syncmeta_entity.SyncMeta{SyncID: "p-1", SyncVersion: 9, SyncDeletedAt: 1}
 	ctx := context.Background()

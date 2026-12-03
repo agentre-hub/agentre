@@ -10,15 +10,7 @@
     "labelsTitle": "Labels",
     "syncJoined": "The board now syncs with your account: tasks and labels travel between your devices from here on.",
     "exec": {
-      "followAgent": "Follow agent binding",
-      "machineAria": "Choose the machine this task runs on",
-      "modelAria": "Choose the model this task uses",
-      "pickerTitle": "Which machine to run on",
-      "kinds": {
-        "local": "This computer",
-        "desktop": "Another desktop",
-        "daemon": "Compute node"
-      }
+      "modelAria": "Choose the model this task uses"
     },
     "errors": {
       "loadFailed": "The board could not be loaded",
@@ -66,9 +58,6 @@
   "projectSettings": {
     "basic": {
       "localPath": "Local path"
-    },
-    "members": {
-      "configureRemotePath": "⚠ Configure Remote Paths first"
     }
   },
   "projects": {

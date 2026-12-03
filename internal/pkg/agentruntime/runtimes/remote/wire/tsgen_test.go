@@ -2,7 +2,7 @@
 //
 // 为什么要生成:wire 协议此前有两份实现 —— Go 侧的 wire.go 与浏览器侧一份逐字段
 // 手抄的 wire.ts。手抄本没有任何机械保证覆盖了 Go 会发出的全部字段:codec 刻意
-// 保留未知字段(为兼容老版本 agentred,设计本身正确),所以 Go 新增字段后往返测试
+// 保留未知字段(设计本身正确),所以 Go 新增字段后往返测试
 // 照样绿,新字段被当未知键原样带过,在 TS 侧静默消失。让 wire.go 成为唯一真理、
 // TS 侧单向生成,手写副本归零,就没有东西可漂。
 //
@@ -132,8 +132,6 @@ func tsRootTypes() []reflect.Type {
 		reflect.TypeOf(SteerResult{}),
 		reflect.TypeOf(CancelSteerParams{}),
 		reflect.TypeOf(CancelSteerResult{}),
-		reflect.TypeOf(DrainParams{}),
-		reflect.TypeOf(DrainResult{}),
 		reflect.TypeOf(AbortParams{}),
 		reflect.TypeOf(AbortResult{}),
 		reflect.TypeOf(StopBackgroundTaskParams{}),
@@ -194,7 +192,6 @@ func tsConstDecls() []tsConstDecl {
 		{"MethodRun", MethodRun},
 		{"MethodSteer", MethodSteer},
 		{"MethodCancelSteer", MethodCancelSteer},
-		{"MethodDrainPending", MethodDrainPending},
 		{"MethodAbort", MethodAbort},
 		{"MethodStopBackgroundTask", MethodStopBackgroundTask},
 		{"MethodSetPermissionMode", MethodSetPermissionMode},
@@ -227,7 +224,6 @@ func tsConstDecls() []tsConstDecl {
 		{"NotifyTurnStarted", NotifyTurnStarted},
 		{"NotifyAutonomousTurnEvent", NotifyAutonomousTurnEvent},
 		{"NotifyAutonomousTurnDone", NotifyAutonomousTurnDone},
-		{"CapLLMModelTargetV1", CapLLMModelTargetV1},
 		{"SessionLifecycleRunning", SessionLifecycleRunning},
 		{"SessionLifecycleIdle", SessionLifecycleIdle},
 		{"SessionLifecycleFailed", SessionLifecycleFailed},
@@ -272,6 +268,7 @@ func tsRPCErrorDecls() []tsRPCErrorDecl {
 			rpcerror.CodeRuntimePeerExecutionUnavailable,
 		},
 		{"ErrCodeSessionRunning", "CodeRuntimeSessionRunning", rpcerror.CodeRuntimeSessionRunning},
+		{"ErrCodeEngineProfileUnavailable", "CodeRuntimeEngineProfileUnavailable", rpcerror.CodeRuntimeEngineProfileUnavailable},
 
 		// ── remotefs.*(-32030..-32035)──
 		{"ErrCodeRemoteFSPathRefused", "CodeRemoteFSPathRefused", rpcerror.CodeRemoteFSPathRefused},
@@ -317,7 +314,7 @@ func tsRPCErrorDecls() []tsRPCErrorDecl {
 		// ── 会话进程(-32080)──
 		{"ErrCodeSessionProcessNotOwned", "CodeSessionProcessNotOwned", rpcerror.CodeSessionProcessNotOwned},
 
-		// ── daemon 会话/鉴权(-32001..-32007)与 JSON-RPC 标准码 ──
+		// ── daemon 会话/鉴权/凭据租约/同步版本(-32001..-32009)与 JSON-RPC 标准码 ──
 		//
 		// 这一批在 Go 侧是 int32 有类型常量(住在 error.go),上面几族是无类型的。
 		// 差别到 TS 就消失了 —— number 只有一种,tsLiteral 两种都渲染成同一个十进制
@@ -330,6 +327,8 @@ func tsRPCErrorDecls() []tsRPCErrorDecl {
 		{"ErrCodeScopeDenied", "CodeScopeDenied", rpcerror.CodeScopeDenied},
 		{"ErrCodeProtocolVersion", "CodeProtocolVersion", rpcerror.CodeProtocolVersion},
 		{"ErrCodeAccountServerUnreachable", "CodeAccountServerUnreachable", rpcerror.CodeAccountServerUnreachable},
+		{"ErrCodeProviderLeaseUnavailable", "CodeProviderLeaseUnavailable", rpcerror.CodeProviderLeaseUnavailable},
+		{"ErrCodeSyncVersionMismatch", "CodeSyncVersionMismatch", rpcerror.CodeSyncVersionMismatch},
 		{"ErrCodeMethodNotFound", "CodeMethodNotFound", rpcerror.CodeMethodNotFound},
 		{"ErrCodeInvalidParams", "CodeInvalidParams", rpcerror.CodeInvalidParams},
 		{"ErrCodeInternal", "CodeInternal", rpcerror.CodeInternal},
@@ -420,11 +419,11 @@ func tsHostMethodDecls() []tsHostMethodDecl {
 		{agentrewire.RpcMethod_RPC_METHOD_AUTH_DIRECT, ""},
 		{agentrewire.RpcMethod_RPC_METHOD_HEALTH_PING, "healthPing"},
 		{agentrewire.RpcMethod_RPC_METHOD_CLAUDE_CODE_USAGE, "claudeCodeUsage"},
-		{agentrewire.RpcMethod_RPC_METHOD_LLM_UPSERT, "llmUpsert"},
+		// 控制台设备页的「刷新」经中继叫那台设备立即重探;平时浏览器读 server 存的那份。
+		{agentrewire.RpcMethod_RPC_METHOD_DEVICE_FACTS, "deviceFacts"},
 		{agentrewire.RpcMethod_RPC_METHOD_SKILLS_LIST, "skillsList"},
 		{agentrewire.RpcMethod_RPC_METHOD_CLI_MODELS_LIST, "cliModelsList"},
 		{agentrewire.RpcMethod_RPC_METHOD_CLI_PROBE, "cliProbe"},
-		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_DRAIN_PENDING, "runtimeDrainPending"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK, "runtimeStopBackgroundTask"},
 		// 会话进程两条只有桌面端的 Go 远程 runtime 在发,浏览器没有调用点。
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES, ""},
@@ -1330,8 +1329,11 @@ func rpcMethodConstName(t *testing.T, expr ast.Expr) string {
 //
 //	engineScan: method(
 //	  "engineScan",
-//	  46,
-var rpcMethodDescriptorRe = regexp.MustCompile(`(?m)^  (\w+): method\(\n    "(\w+)",\n    (\d+),`)
+//	  pb.RpcMethod.ENGINE_SCAN,
+var rpcMethodDescriptorRe = regexp.MustCompile(`(?m)^  (\w+): method\(\n    "(\w+)",\n    ([^,\n]+),`)
+
+// rpcMethodEnumPrefix 是 TS 侧引用生成枚举的写法;编号只能这样写,不许手写数字。
+const rpcMethodEnumPrefix = "pb.RpcMethod."
 
 // parseRpcMethodDescriptors 从 rpc-methods.ts 读出「键名 → method ID」。
 //
@@ -1351,10 +1353,12 @@ func parseRpcMethodDescriptors(t *testing.T) map[string]int32 {
 		key, name, raw := m[1], m[2], m[3]
 		require.Equalf(t, key, name,
 			"%s 里键名 %s 与它 descriptor 的 name %q 不一致,产物没法确定该导出哪一个", rpcMethodsTSRel, key, name)
-		id, err := strconv.ParseInt(raw, 10, 32)
-		require.NoError(t, err, "%s 里 %s 的 method ID %q 不是数字", rpcMethodsTSRel, key, raw)
+		enumName, ok := strings.CutPrefix(raw, rpcMethodEnumPrefix)
+		require.Truef(t, ok, "%s 里 %s 的编号要写成 %s…,不能是 %q", rpcMethodsTSRel, key, rpcMethodEnumPrefix, raw)
+		id, ok := agentrewire.RpcMethod_value["RPC_METHOD_"+enumName]
+		require.Truef(t, ok, "%s 里 %s 用了 schema 里没有的枚举值 %s", rpcMethodsTSRel, key, enumName)
 		require.NotContainsf(t, out, key, "%s 里 %s 出现了两次", rpcMethodsTSRel, key)
-		out[key] = int32(id)
+		out[key] = id
 	}
 	return out
 }

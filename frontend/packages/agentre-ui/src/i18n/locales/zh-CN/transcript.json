@@ -107,21 +107,6 @@
     "fileEdit": {
       "fileCount": "{{count}} 个文件",
       "noChanges": "无实际变更",
-      "replay": {
-        "wholeWrite": "全量写入 · 未与写入前的内容比较",
-        "truncatedCalls": "有 {{n}} 次调用被产出方截断 · 这份 diff 不完整",
-        "emptyResult": "这些改动最终互相抵消 · 与会话开始前没有差异",
-        "fallbackIntro": "这些改动没能合并成一个连续 diff，下面按调用顺序分段列出。",
-        "reason": {
-          "writeOverEdits": "增量改动之后又来了一次全量写入，写入前的内容无从得知。",
-          "anchorNotFound": "某次改动的原文与重放出的内容对不上 —— 文件在这些工具之外被改过。",
-          "ambiguousAnchor": "某次改动的原文在重放出的内容里出现多处，改的是哪一处无从判断。",
-          "truncatedMidway": "被截断的调用后面还有别的改动，缺掉的那一段让它们无从对位。"
-        },
-        "segmentLabel": "第 {{index}} 次改动",
-        "segmentTruncated": "被产出方截断 · 这次改动不完整",
-        "segmentWholeWrite": "全量写入 · 未与写入前的内容比较"
-      },
       "truncated": "部分行已截断 · 完整 diff 共 {{count}} 行(展示前 {{shown}} 行)"
     },
     "fileWrite": {

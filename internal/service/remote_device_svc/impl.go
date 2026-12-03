@@ -3,7 +3,6 @@ package remote_device_svc
 import (
 	"sync"
 
-	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/repository/remote_device_repo"
 
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -19,15 +18,19 @@ type service struct {
 	providerCacheMu sync.RWMutex
 	providerCache   map[int64][]ProviderSummary
 
-	// capabilitiesMu / capabilities 是 watcher 从 health.ping 记下的能力位（决策 11）。
-	// 与 providerCache 一样是进程内缓存:描述当前那个 daemon 进程,重启桌面后重新探。
-	capabilitiesMu sync.RWMutex
-	capabilities   map[int64][]string
-
 	// buildsMu / builds 是 watcher 从 health.ping 记下的构建标识（决策 4）。
 	// 同为进程内缓存:daemon 换了版本,下一次心跳直接覆盖。
 	buildsMu sync.RWMutex
 	builds   map[int64]daemonBuild
+
+	// osesMu / oses 是 watcher 从 health.ping 记下的系统(GOOS/GOARCH)。同为进程内缓存。
+	osesMu sync.RWMutex
+	oses   map[int64]string
+
+	// accountMu / accountDevices 是最近一次**成功**读到的账号设备指纹集合（见
+	// session_device.go）。nil = 还没成功读过，或已登出：那时「账号里没有这台机器」不成立。
+	accountMu      sync.RWMutex
+	accountDevices map[devicefp.Carrier]struct{}
 }
 
 // daemonBuild 是远端 agentred 自报的一对构建标识。Commit 为空串是有意义的取值
@@ -46,8 +49,8 @@ func New(repo remote_device_repo.PairedAgentredRepo, dial DaemonDialPort, kc Key
 		keychain:      kc,
 		pool:          pool,
 		providerCache: make(map[int64][]ProviderSummary),
-		capabilities:  make(map[int64][]string),
 		builds:        make(map[int64]daemonBuild),
+		oses:          make(map[int64]string),
 	}
 	// pool 由 bootstrap 先于 service 构造完成（NewConnPool 在 New 之前调用），
 	// 账号握手下发内容（D3/D4,task 9）的落地端口就是 service 自己——用一次性
@@ -70,20 +73,17 @@ func (s *service) RecordDeviceProviders(deviceID int64, ps []ProviderSummary) {
 	s.providerCacheMu.Unlock()
 }
 
-// RecordDeviceCapabilities overwrites the cached capability list for deviceID.
-func (s *service) RecordDeviceCapabilities(deviceID int64, caps []string) {
-	cp := make([]string, len(caps))
-	copy(cp, caps)
-	s.capabilitiesMu.Lock()
-	s.capabilities[deviceID] = cp
-	s.capabilitiesMu.Unlock()
-}
-
-// RecordDeviceBuild overwrites the cached build identity for deviceID.
+// RecordDeviceBuild overwrites the cached build identity for deviceID and, when
+// it changed, tells the open device page to read the list again.
 func (s *service) RecordDeviceBuild(deviceID int64, version, commit string) {
+	build := daemonBuild{version: version, commit: commit}
 	s.buildsMu.Lock()
-	s.builds[deviceID] = daemonBuild{version: version, commit: commit}
+	changed := s.builds[deviceID] != build
+	s.builds[deviceID] = build
 	s.buildsMu.Unlock()
+	if changed {
+		NotifyDevicesChanged()
+	}
 }
 
 // DeviceBuild returns the cached build identity for deviceID; 未探过 → 两个空串。
@@ -94,21 +94,23 @@ func (s *service) DeviceBuild(deviceID int64) (string, string) {
 	return b.version, b.commit
 }
 
-// SupportsLLMModelTarget reports whether deviceID's daemon advertises the
-// llm-model-target-v1 capability（决策 11）。未探过 → false（保守禁用 fixed-model）。
-func (s *service) SupportsLLMModelTarget(deviceID int64) bool {
-	s.capabilitiesMu.RLock()
-	caps, ok := s.capabilities[deviceID]
-	s.capabilitiesMu.RUnlock()
-	if !ok {
-		return false
+// RecordDeviceOS overwrites the cached OS for deviceID, announcing a change like
+// RecordDeviceBuild.
+func (s *service) RecordDeviceOS(deviceID int64, os string) {
+	s.osesMu.Lock()
+	changed := s.oses[deviceID] != os
+	s.oses[deviceID] = os
+	s.osesMu.Unlock()
+	if changed {
+		NotifyDevicesChanged()
 	}
-	for _, c := range caps {
-		if c == wire.CapLLMModelTargetV1 {
-			return true
-		}
-	}
-	return false
+}
+
+// deviceOS returns the cached OS for deviceID; 未探过 → 空串。
+func (s *service) deviceOS(deviceID int64) string {
+	s.osesMu.RLock()
+	defer s.osesMu.RUnlock()
+	return s.oses[deviceID]
 }
 
 // ListDeviceProviders returns a defensive copy of the cached provider list for
@@ -136,7 +138,7 @@ func (s *service) DeviceFingerprint() (devicefp.Carrier, error) {
 	return s.ensureDeviceFingerprint()
 }
 
-// Pool 返回 chat_svc / agent_backend_svc 共享的 per-device 连接池。
+// Pool 返回 chat_svc / engine_profile_svc 共享的 per-device 连接池。
 func (s *service) Pool() ConnPool { return s.pool }
 
 // keychainAccountForToken returns the keychain account name for a paired

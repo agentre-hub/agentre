@@ -1,5 +1,10 @@
 import type { TFunction } from "i18next";
 
+import { PROTOCOL_VERSION } from "@agentre-hub/agentre-wire";
+import { parseCodedError } from "@/lib/app-error";
+
+import { protocolMismatchPeer } from "./agentred-version";
+
 // frontend/src/components/agentre/remote-devices/format.ts
 
 const IP_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
@@ -30,13 +35,22 @@ export function friendlyLastError(le: string, t: TFunction): string {
   if (!le) return "";
   if (le === "tofu_mismatch") return t("remoteDevices.errors.tofuMismatch");
   if (le === "unauthorized") return t("remoteDevices.errors.unauthorized");
-  // agentred 是用 `make agentred-deploy` 单独推到远端机器的,版本歪斜是常态。
-  // 「不认识这套协议」与「版本对不上」的处置一样(重装远端 agentred),但原因
-  // 不同,所以各说各的。
+  // 协议层的拒绝写明两端的版本,不判断哪一端更旧。对端没报版本、或根本不认这套协议时,
+  // 只摆得出桌面端自己的。
   if (le === "protocol_unsupported")
-    return t("remoteDevices.errors.protocolUnsupported");
-  if (le === "protocol_mismatch")
-    return t("remoteDevices.errors.protocolMismatch");
+    return t("remoteDevices.errors.protocolUnsupported", {
+      version: PROTOCOL_VERSION,
+    });
+  const peer = protocolMismatchPeer(le);
+  if (peer)
+    return t("remoteDevices.errors.protocolMismatch", {
+      agentred: peer,
+      desktop: PROTOCOL_VERSION,
+    });
+  if (peer === "")
+    return t("remoteDevices.errors.protocolMissing", {
+      version: PROTOCOL_VERSION,
+    });
   if (le.startsWith("dial_failed:"))
     return t("remoteDevices.errors.dialFailed", {
       message: le.slice("dial_failed:".length),
@@ -76,7 +90,11 @@ export function friendlyLoginError(e: unknown, t: TFunction): string {
       return t("remoteDevices.login.errors.expired");
     case "server: login already in progress":
       return t("remoteDevices.login.errors.inProgress");
-    default:
-      return msg || t("remoteDevices.login.errors.generic");
+    default: {
+      // server_svc 的登录错误可能带 `agentre-code:<码> ` 前缀（codedError 过桥）；
+      // 前缀是内部记号，不上面。业务文案本身已经按界面语言渲染好了。
+      const coded = parseCodedError(msg);
+      return coded?.message || msg || t("remoteDevices.login.errors.generic");
+    }
   }
 }

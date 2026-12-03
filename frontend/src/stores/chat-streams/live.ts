@@ -3,7 +3,12 @@
 // 全部是 (旧值, 现在) → 新值 的形状,不认识 store 也不改 store —— 变更点只在 store
 // 的 action 里发生(见 updateStream 的注释)。
 
-import { ChatBlockData, LiveStream, type State } from "./types";
+import {
+  ChatBlockData,
+  LiveStream,
+  type State,
+  type StreamsState,
+} from "./types";
 
 // flushLiveSegment 把当前段(thinking → text)冻成 block。thinking 先于 text ——
 // 与流序(thinking_delta... text_delta...)一致,同段内 thinking 永远在 text 前。
@@ -97,7 +102,7 @@ export function flushLiveSegment(s: LiveStream): LiveStream {
 /** sessionStreamMap 取某会话的全部在流(引用稳定,可直接喂 zustand selector)。 */
 
 export function sessionStreamMap(
-  state: State,
+  state: StreamsState,
   sessionId: number,
 ): Map<number, LiveStream> | null {
   return state.streams.get(sessionId) ?? null;
@@ -106,7 +111,7 @@ export function sessionStreamMap(
 /** streamForMessage 取绑在某条 assistant 消息上的流。 */
 
 export function streamForMessage(
-  state: State,
+  state: StreamsState,
   sessionId: number,
   assistantMessageId: number,
 ): LiveStream | null {
@@ -122,7 +127,7 @@ export function streamForMessage(
  */
 
 export function primaryStream(
-  state: State,
+  state: StreamsState,
   sessionId: number,
 ): LiveStream | null {
   const perMessage = state.streams.get(sessionId);
@@ -136,7 +141,10 @@ export function primaryStream(
 
 /** hasSessionStream 判会话是否有任意一条流在跑。 */
 
-export function hasSessionStream(state: State, sessionId: number): boolean {
+export function hasSessionStream(
+  state: StreamsState,
+  sessionId: number,
+): boolean {
   const perMessage = state.streams.get(sessionId);
   return !!perMessage && perMessage.size > 0;
 }
@@ -147,11 +155,11 @@ export function hasSessionStream(state: State, sessionId: number): boolean {
  */
 
 export function updateStream(
-  state: State,
+  state: StreamsState,
   sessionId: number,
   assistantMessageId: number,
   updater: (cur: LiveStream) => LiveStream | null,
-): State {
+): StreamsState {
   const perMessage = state.streams.get(sessionId);
   const cur = perMessage?.get(assistantMessageId);
   if (!perMessage || !cur) return state;
@@ -167,10 +175,10 @@ export function updateStream(
 /** dropStream 删掉一条流;会话最后一条被删时连会话的空 Map 一起摘掉。 */
 
 export function dropStream(
-  state: State,
+  state: StreamsState,
   sessionId: number,
   assistantMessageId: number,
-): State {
+): StreamsState {
   const perMessage = state.streams.get(sessionId);
   if (!perMessage || !perMessage.has(assistantMessageId)) return state;
   const streams = new Map(state.streams);
@@ -179,4 +187,29 @@ export function dropStream(
   if (nextPerMessage.size === 0) streams.delete(sessionId);
   else streams.set(sessionId, nextPerMessage);
   return { streams };
+}
+
+/** turnEnded 判一轮（按 assistant 消息）是不是已经宣布结束，见 State.endedTurns。 */
+
+export function turnEnded(
+  state: State,
+  sessionId: number,
+  assistantMessageId: number,
+): boolean {
+  return state.endedTurns.get(sessionId)?.has(assistantMessageId) ?? false;
+}
+
+/** markTurnEnded 记下一轮已经结束；已经记过就原样返回。 */
+
+export function markTurnEnded(
+  endedTurns: State["endedTurns"],
+  sessionId: number,
+  assistantMessageId: number,
+): State["endedTurns"] {
+  const ids = endedTurns.get(sessionId);
+  if (ids?.has(assistantMessageId)) return endedTurns;
+  return new Map(endedTurns).set(
+    sessionId,
+    new Set(ids ?? []).add(assistantMessageId),
+  );
 }

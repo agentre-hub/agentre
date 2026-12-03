@@ -118,8 +118,11 @@ func IsDevMode() bool {
 // AppDataDir 返回 Agentre 本地状态的根目录：<平台配置根>/<渠道 DataDirName>。
 //
 //	macOS    ~/Library/Application Support/agentre[-beta|-nightly|-dev]/
-//	Windows  %LOCALAPPDATA%\agentre[-beta|-nightly|-dev]\
+//	Windows  %APPDATA%\agentre[-beta|-nightly|-dev]\   (Roaming，不是 %LOCALAPPDATA%)
 //	Linux    ~/.config/agentre[-beta|-nightly|-dev]/
+//
+// 三处根都取自 os.UserConfigDir —— Windows 上它就是 %APPDATA%(Roaming)，而不是
+// %LOCALAPPDATA%。
 //
 // 构建标记非法时先报错(即使设置了覆盖)，让进程拒绝启动。否则：
 //  1. AGENTRE_DATA_DIR 显式覆盖(测试 / 排查 / 自定义)——优先级最高，只改数据目录。
@@ -148,10 +151,10 @@ func DefaultAppDataDir(base string, c Channel) string {
 // AgentredDataDir 返回 agentred daemon 的本地状态根目录。
 //
 //	macOS    ~/Library/Application Support/agentred/
-//	Windows  %LOCALAPPDATA%\agentred\
+//	Windows  %APPDATA%\agentred\   (Roaming，不是 %LOCALAPPDATA%)
 //	Linux    ~/.config/agentred/
 //
-// 测试 / 排查可用 AGENTRED_DATA_DIR 覆盖（绕过平台默认）。
+// 根同样取自 os.UserConfigDir。测试 / 排查可用 AGENTRED_DATA_DIR 覆盖（绕过平台默认）。
 func AgentredDataDir() (string, error) {
 	if dir := strings.TrimSpace(os.Getenv("AGENTRED_DATA_DIR")); dir != "" {
 		return dir, nil

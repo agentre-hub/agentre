@@ -449,6 +449,31 @@ describe("ProjectGroupHeader new-terminal submenu", () => {
     expect(props.onOpenTerminal).toHaveBeenCalledWith(1, "42", "MacMini");
   });
 
+  it("Given two same-name devices without fingerprints, Then each item keeps its own name and the kind is a separate element", async () => {
+    const user = setupUser();
+    appMocks.RemoteDeviceList.mockResolvedValue([
+      { id: 42, name: "box", online: true, daemonFingerprint: "" },
+      { id: 43, name: "box", online: true, daemonFingerprint: "" },
+    ]);
+    appMocks.ProjectLocationList.mockResolvedValue([
+      { id: 1, projectId: 1, deviceId: "42", path: "/tmp/a", online: true },
+      { id: 2, projectId: 1, deviceId: "43", path: "/tmp/b", online: true },
+    ]);
+    renderHeader();
+
+    await openTerminalSub(user);
+    const names = await screen.findAllByText("box");
+    expect(names).toHaveLength(2);
+    for (const name of names) expect(name).toHaveClass("truncate");
+    const suffixes = screen.getAllByText("(agentred)");
+    expect(suffixes).toHaveLength(2);
+    for (const suffix of suffixes) {
+      expect(suffix).toHaveClass("shrink-0");
+      expect(suffix).not.toHaveClass("truncate");
+    }
+    expect(screen.queryByText(/undefined|device:/)).toBeNull();
+  });
+
   it("Given an online device with no configured path, Then its item is disabled — there is nowhere to cd to", async () => {
     const user = setupUser();
     appMocks.RemoteDeviceList.mockResolvedValue([
@@ -475,7 +500,7 @@ describe("ProjectGroupHeader new-terminal submenu", () => {
 
     await openTerminalSub(user);
 
-    const item = await screen.findByText(/OfflineBox/);
+    const item = await screen.findByRole("menuitem", { name: /OfflineBox/ });
     expect(within(item).getByRole("img", { name: "Offline" })).toBeTruthy();
     expect(item).toHaveTextContent(/^OfflineBox$/);
     // 禁用与悬停说明不变。

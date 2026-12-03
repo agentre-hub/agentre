@@ -36,7 +36,6 @@ const MOCK_AGENTS = [
     backendType: "",
     chattable: true,
     pinned: true,
-    chattableHint: "",
     activeCount: 1,
     recentCount: 2,
     totalSessions: 2,
@@ -77,7 +76,7 @@ function LocationProbe() {
 
 function renderPalette() {
   return render(
-    <MemoryRouter initialEntries={["/projects"]}>
+    <MemoryRouter initialEntries={["/chat"]}>
       <LocationProbe />
       <ShortcutsProvider platform="darwin">
         <CommandPalette />
@@ -164,7 +163,7 @@ describe("CommandPalette — Footer 新建对话快捷键提示（快捷键 Prov
 
   function renderPaletteWithRebind(chord: KeyChord) {
     return render(
-      <MemoryRouter initialEntries={["/projects"]}>
+      <MemoryRouter initialEntries={["/chat"]}>
         <ShortcutsProvider platform="darwin">
           <RebindNewChat chord={chord} />
           <CommandPalette />

@@ -73,6 +73,20 @@ func (mr *MockLLMProviderRepoMockRecorder) BatchFindModelsByKey(ctx, keys any) *
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BatchFindModelsByKey", reflect.TypeOf((*MockLLMProviderRepo)(nil).BatchFindModelsByKey), ctx, keys)
 }
 
+// CheckKeyStore mocks base method.
+func (m *MockLLMProviderRepo) CheckKeyStore(ctx context.Context, providerKey string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CheckKeyStore", ctx, providerKey)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CheckKeyStore indicates an expected call of CheckKeyStore.
+func (mr *MockLLMProviderRepoMockRecorder) CheckKeyStore(ctx, providerKey any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckKeyStore", reflect.TypeOf((*MockLLMProviderRepo)(nil).CheckKeyStore), ctx, providerKey)
+}
+
 // CountModelReferences mocks base method.
 func (m *MockLLMProviderRepo) CountModelReferences(ctx context.Context, modelKey string) (llm_provider_repo.ModelRefCounts, error) {
 	m.ctrl.T.Helper()
@@ -336,16 +350,30 @@ func (mr *MockLLMProviderRepoMockRecorder) UpdateModel(ctx, m any) *gomock.Call 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateModel", reflect.TypeOf((*MockLLMProviderRepo)(nil).UpdateModel), ctx, m)
 }
 
-// UpsertFromSync mocks base method.
-func (m *MockLLMProviderRepo) UpsertFromSync(ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel) error {
+// UpdateReach mocks base method.
+func (m *MockLLMProviderRepo) UpdateReach(ctx context.Context, id int64, mode, devicesJSON string) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "UpsertFromSync", ctx, p, models)
+	ret := m.ctrl.Call(m, "UpdateReach", ctx, id, mode, devicesJSON)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateReach indicates an expected call of UpdateReach.
+func (mr *MockLLMProviderRepoMockRecorder) UpdateReach(ctx, id, mode, devicesJSON any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateReach", reflect.TypeOf((*MockLLMProviderRepo)(nil).UpdateReach), ctx, id, mode, devicesJSON)
+}
+
+// UpsertFromSync mocks base method.
+func (m *MockLLMProviderRepo) UpsertFromSync(ctx context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel, reachMode, reachDevicesJSON string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpsertFromSync", ctx, p, models, reachMode, reachDevicesJSON)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // UpsertFromSync indicates an expected call of UpsertFromSync.
-func (mr *MockLLMProviderRepoMockRecorder) UpsertFromSync(ctx, p, models any) *gomock.Call {
+func (mr *MockLLMProviderRepoMockRecorder) UpsertFromSync(ctx, p, models, reachMode, reachDevicesJSON any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertFromSync", reflect.TypeOf((*MockLLMProviderRepo)(nil).UpsertFromSync), ctx, p, models)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpsertFromSync", reflect.TypeOf((*MockLLMProviderRepo)(nil).UpsertFromSync), ctx, p, models, reachMode, reachDevicesJSON)
 }

@@ -42,7 +42,8 @@ func rateLimitsFromProto(value *agentrewire.ClaudeCodeRateLimits) *RateLimits {
 		WeeklyPercent:  value.GetWeeklyPercent(),
 		WeeklyResetsAt: timeFromMillis(value.WeeklyResetsAtMs),
 	}
-	// 缺席标记是后加的:老 daemon 从不设它,它们的 five_hour_percent 照旧当数值读。
+	// 缺席标记由 RateLimitsToProto 在「没有 5 小时窗口」时设;不设它就是一档有数值的
+	// 窗口,照旧读 five_hour_percent。
 	if !value.GetFiveHourAbsent() {
 		result.FiveHourPercent = new(value.GetFiveHourPercent())
 		result.FiveHourResetsAt = timeFromMillis(value.FiveHourResetsAtMs)

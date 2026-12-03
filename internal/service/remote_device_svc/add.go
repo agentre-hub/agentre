@@ -13,10 +13,12 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
+	"github.com/agentre-hub/agentre/internal/daemon/client"
 	"github.com/agentre-hub/agentre/internal/daemon/identity"
 	"github.com/agentre-hub/agentre/internal/model/entity/paired_agentred_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/deviceidentity"
+	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
 
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -179,17 +181,22 @@ var (
 	// ErrProtocolUnsupported: 那台机器上的 agentred 根本不说 agentre 的
 	// Protobuf 子协议(WebSocket 升级被 426 挡回)。
 	ErrProtocolUnsupported = errors.New("remote agentred speaks no agentre protobuf protocol")
-	// ErrProtocolVersionMismatch: 它说这套协议,但版本与本桌面对不上——包括
-	// 「压根没报版本」的更老 agentred。
+	// ErrProtocolVersionMismatch: 它说这套协议,但版本与本桌面对不上——版本缺失
+	// 同样按对不上处理。
 	ErrProtocolVersionMismatch = errors.New("remote agentred speaks another agentre protocol version")
 )
 
 func translatePairError(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(err, ErrProtocolUnsupported):
-		return i18n.NewError(ctx, code.RemoteDeviceProtocolUnsupported)
+		// 对端根本不认这套协议时它没报版本,只说桌面端自己的。
+		return i18n.NewError(ctx, code.RemoteDeviceProtocolUnsupported, wireversion.Protocol)
 	case errors.Is(err, ErrProtocolVersionMismatch):
-		return i18n.NewError(ctx, code.RemoteDeviceProtocolVersionMismatch)
+		var mismatch *client.ProtocolVersionMismatchError
+		if errors.As(err, &mismatch) && mismatch.Peer != "" {
+			return i18n.NewError(ctx, code.RemoteDeviceProtocolVersionMismatch, mismatch.Peer, mismatch.Self)
+		}
+		return i18n.NewError(ctx, code.RemoteDeviceProtocolVersionMissing, wireversion.Protocol)
 	case errors.Is(err, ErrPairingInvalid):
 		return i18n.NewError(ctx, code.RemoteDevicePairingInvalid)
 	case errors.Is(err, ErrUnauthorized):

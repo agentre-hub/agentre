@@ -117,6 +117,34 @@ describe("isValidOrgDepartmentDrop", () => {
     ).toBe(false);
     expect(isValidOrgDepartmentDrop(2, reorderTarget, ctx)).toBe(false);
   });
+
+  it("现有数据已经成环时：环里的另一个部门还是不能选，挪出去却可以", () => {
+    const cyclic: OrgDropContext = {
+      agents: [],
+      departments: [
+        dept({ id: 1, parentId: 2 }),
+        dept({ id: 2, parentId: 1 }),
+        dept({ id: 3 }),
+      ],
+    };
+
+    // 把 1 挂到 2 底下仍然是环。
+    expect(
+      isValidOrgDepartmentDrop(
+        1,
+        { kind: "department", departmentId: 2 },
+        cyclic,
+      ),
+    ).toBe(false);
+    // 用户的出路：环上的部门挪到环外 / 顶层。
+    expect(
+      isValidOrgDepartmentDrop(
+        1,
+        { kind: "department", departmentId: 3 },
+        cyclic,
+      ),
+    ).toBe(true);
+  });
 });
 
 describe("resolveOrgDrop 三种落点各自发出的写操作", () => {

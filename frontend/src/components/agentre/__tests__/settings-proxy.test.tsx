@@ -235,3 +235,70 @@ describe("SettingsProxyPanel port validation", () => {
     expect(appMocks.UpdateAppSettings).not.toHaveBeenCalled();
   });
 });
+
+describe("SettingsProxyPanel key handling copy", () => {
+  const copy = [
+    {
+      language: "en",
+      proxyFacts: [
+        "CLI process never gets the provider key",
+        "agentred",
+        "leased",
+        "memory",
+      ],
+      securityFacts: [
+        "OS keychain",
+        "CLI subprocesses never get the provider key",
+        "token issued by the app",
+        "60 seconds",
+      ],
+      securityTitle: "Keys and tokens",
+      wrong: [/密钥不出 App/, /Secrets Stay in the App/i, /outside the app/i],
+    },
+    {
+      language: "zh-CN",
+      proxyFacts: ["CLI 进程拿不到供应商密钥", "agentred", "租约", "内存"],
+      securityFacts: [
+        "系统钥匙串",
+        "CLI 子进程拿不到供应商密钥",
+        "App 颁发的 token",
+        "60 秒",
+      ],
+      securityTitle: "密钥与令牌",
+      wrong: [/密钥不出 App/, /Secrets Stay in the App/i, /只在主进程内存/],
+    },
+  ] as const;
+
+  it.each(copy)(
+    "Given $language, When the local proxy description is read, Then it names the CLI boundary and the agentred lease",
+    async ({ language, proxyFacts, wrong }) => {
+      await i18n.changeLanguage(language);
+      const text = i18n.t("settings.localProxy.description");
+
+      for (const fact of proxyFacts) expect(text).toContain(fact);
+      for (const claim of wrong) expect(text).not.toMatch(claim);
+    },
+  );
+
+  it.each(copy)(
+    "Given $language, When the security card renders, Then it says where keys live and what the CLI gets",
+    async ({ language, securityFacts, securityTitle, wrong }) => {
+      await i18n.changeLanguage(language);
+      bridge();
+      await renderLoaded();
+
+      expect(screen.getByText(securityTitle)).toBeInTheDocument();
+      const description = screen.getByText(
+        (content, element) =>
+          element?.getAttribute("data-slot") === "alert-description" &&
+          content.includes(securityFacts[0]),
+      );
+      for (const fact of securityFacts)
+        expect(description).toHaveTextContent(fact);
+      for (const claim of wrong)
+        expect(description).not.toHaveTextContent(claim);
+      expect(screen.queryByText(/Secrets Stay in the App/i)).toBeNull();
+      expect(screen.queryByText(/密钥不出 App/)).toBeNull();
+    },
+  );
+});

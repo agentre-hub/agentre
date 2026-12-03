@@ -7,8 +7,8 @@ import (
 
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
@@ -26,7 +26,7 @@ func (s *chatImportSvc) Preview(ctx context.Context, req *PreviewRequest) (*Prev
 	if req == nil || strings.TrimSpace(req.Locator) == "" || strings.TrimSpace(req.Backend) == "" {
 		return nil, errInvalid(ctx)
 	}
-	backend := agent_backend_entity.BackendType(req.Backend)
+	backend := engine_profile_entity.BackendType(req.Backend)
 	tr, err := s.open(ctx, req.DeviceID, backend, transcriptimport.Locator(req.Locator))
 	if err != nil {
 		return nil, err
@@ -67,10 +67,10 @@ func (s *chatImportSvc) Preview(ctx context.Context, req *PreviewRequest) (*Prev
 		return nil
 	})
 	if replayErr != nil && !errors.Is(replayErr, errPreviewEnough) {
-		return nil, failed(ctx, code.ChatImportTranscriptReplayFailed, replayErr, zap.String("backend", req.Backend))
+		return nil, failed(ctx, code.ChatImportTranscriptReplayFailed, replayErr, zap.String("backendType", req.Backend))
 	}
 	if out.PreviewedTurns == 0 {
-		return nil, failed(ctx, code.ChatImportTranscriptEmpty, nil, zap.String("backend", req.Backend))
+		return nil, failed(ctx, code.ChatImportTranscriptEmpty, nil, zap.String("backendType", req.Backend))
 	}
 
 	imported, err := s.importedSessionIDs(ctx, []string{meta.ProviderSessionID})

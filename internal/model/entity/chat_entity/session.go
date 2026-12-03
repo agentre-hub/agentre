@@ -35,9 +35,8 @@ const SessionPurposeSubagent = "subagent_call"
 type Session struct {
 	ID int64 `gorm:"column:id;primaryKey;autoIncrement"`
 	// ConversationID 是这条对话的**全局身份**(uuid 字符串):同一条对话在桌面端、
-	// agentred 与 server 三套库以及线格式上都用这一个值指称。新对话在建档那一刻由
-	// chat_repo.Session().Create 铸 UUIDv7,存量行由迁移按 UUIDv5 确定性回填
-	// (spec 2026-08-31 决策 1/2)。
+	// agentred 与 server 三套库以及线格式上都用这一个值指称。它在建档那一刻由
+	// chat_repo.Session().Create 铸成 UUIDv7(spec 2026-08-31 决策 1/2)。
 	//
 	// 它与 ID 是两件事,不合并(决策 12):ID 是被 chat_messages 等表引用的本地主键,
 	// 只在本进程/本库内有意义;桌面端因此永久存在一层「conversation_id ↔ 本地主键」
@@ -111,15 +110,16 @@ type Session struct {
 	CLIModel     string `gorm:"column:cli_model;type:text;not null;default:''"`
 	// ReasoningEffort 是会话级思考力度档位（chat_sessions.reasoning_effort，spec
 	// 2026-09-01 决策 1）。空串 = 跟随该会话那一档 backend 的配置；非空时在合成本轮
-	// 有效力度时覆盖它。取值与 agent_backend_entity 的六档表同一张
-	// （"" / low / medium / high / xhigh / max，见 agent_backend_entity.effort.go）。
+	// 有效力度时覆盖它。取值与 engine_profile_entity 的六档表同一张
+	// （"" / low / medium / high / xhigh / max，见 engine_profile_entity.effort.go）。
 	// 新建会话随首条消息落库，此后由 chat_svc.SetChatSessionReasoningEffort 单列改写，
 	// 自下一轮 spawn 生效（不打断正在跑的那一轮）。与 provider_key / model_key 同理：
 	// 普通 Session Save 必须不碰这一列，否则轮中切好的档位会被轮次开始时读出的旧实体
 	// 冲掉（sessionUpdateWhitelist 是白名单，不列它即不写）。
 	ReasoningEffort string `gorm:"column:reasoning_effort;type:text;not null;default:''"`
-	// ExecDeviceID 执行该会话的配对 daemon(paired_agentreds.id)。0 = 本机执行 ——
-	// 也是老数据的默认值，语义与远端执行落地前完全一致。
+	// ExecDeviceID 是下面那台设备在本机配对表里的行号(paired_agentreds.id)，只用来寻址(借哪条
+	// 连接、补齐按哪台分组)。0 = 没有配对行：在本机，或那台设备没在本机配对。它回答不了「会话在
+	// 哪台设备上」。
 	ExecDeviceID int64 `gorm:"column:exec_device_id;type:bigint;not null;default:0"`
 	// ExecDeviceFingerprint 是上面那台 daemon 的实例标识：daemon 由自己的 instance
 	// uuid 派生出的 "sha256:<hex>"(见 internal/daemon/identity.DaemonFingerprint)，与
@@ -129,20 +129,15 @@ type Session struct {
 	// EventCursor 桌面端已消费到的 daemon 通知 seq(daemon 侧帧编号里单调递增)。
 	// 0 = 尚未消费。只有配合 ExecDeviceFingerprint 一起看才有意义，见 CursorValidFor。
 	EventCursor int64 `gorm:"column:event_cursor;type:bigint;not null;default:0"`
-	// ExecAgentBackendID 是这条会话钉住的执行目标档（R15b / 决策36）：Agent 有序
-	// 执行目标列表（agent_exec_targets）里被选中的那一行的 agent_backend_id。
-	// 0 = 尚未钉住 —— 首轮与全部老会话的默认值；"落到"发生在第一轮实际起在哪台，
-	// 此后续轮一律回到这一档，不因排序里有更靠前的档现在可用而改派。
-	//
-	// 与 ExecDeviceID / ExecDeviceFingerprint 语义正交：那两列回答"哪台机器 /
-	// 哪个 daemon 实例"，这一列回答"哪一档"——同一台机器上可以有多档，钉住的是档
-	// 本身（连带它的 backend 配置与技能授权），不是机器。三列由同一条专用单列
-	// 更新 UpdateExecDaemon 一并写入、一并加进 Update 的 Omit 清单，同生共死。
-	ExecAgentBackendID int64 `gorm:"column:exec_agent_backend_id;type:bigint;not null;default:0"`
+	// EngineProfileID 是这条会话钉住的引擎配置（spec 2026-11-25 决策 10）：建会话时与设备
+	// 一起钉住，此后配置的模型 / 力度改动按「跟随」规则影响后续轮次；配置被删后会话仍按它
+	// 最后的设置继续。0 = 尚未钉住。与 exec_* 列同理不在 sessionUpdateWhitelist 里，只由
+	// 建会话的 INSERT 与 chat_repo.PinSession 写。
+	EngineProfileID int64 `gorm:"column:engine_profile_id;type:bigint;not null;default:0"`
 	// MemorySnapshot 是会话首个回合取下的记忆段落(spec 2026-11-11 决策 11),此后每个
 	// 回合原样接在 agent 提示词之后 —— 回退、重新生成、编辑重发、进程与应用重启都不重取。
-	// 空串 + MemorySnapshotTaken = 这条会话不带记忆(开关为关、后端不支持、设备太旧,
-	// 或升级前就已开始)。两列只由 chat_repo.SaveMemorySnapshot 写一次,不在整行回写
+	// 空串 + MemorySnapshotTaken = 这条会话不带记忆(开关为关、后端不报 CapMemory)。
+	// 两列只由 chat_repo.SaveMemorySnapshot 写一次,不在整行回写
 	// 的白名单里;只存本机,不同步(决策 15)。
 	MemorySnapshot      string `gorm:"column:memory_snapshot;type:text;not null;default:''"`
 	MemorySnapshotTaken bool   `gorm:"column:memory_snapshot_taken;type:boolean;not null;default:0"`
@@ -183,8 +178,9 @@ func (s *Session) SetProviderSession(id string) {
 	s.ProviderSessionID = id
 }
 
-// RanOnDaemon 会话是否记录了远端执行位置。ExecDeviceID 为 0 表示本机执行(含老数据)。
-func (s *Session) RanOnDaemon() bool { return s != nil && s.ExecDeviceID > 0 }
+// Pinned 报告会话是否已经钉住（spec 2026-11-25 决策 10）：引擎配置与设备在第一轮开跑前一起写入，
+// 所以看引擎配置这一列。会话在哪台设备上由 dispatch_svc 的会话位置规则回答，不要直接看设备列。
+func (s *Session) Pinned() bool { return s != nil && s.EngineProfileID > 0 }
 
 // CursorValidFor 判断 EventCursor 相对当前连上的这台 daemon 是否仍然有效。
 // daemonFingerprint 是本次连接上的 daemon 实例标识；与会话记录的不一致(daemon 重装、

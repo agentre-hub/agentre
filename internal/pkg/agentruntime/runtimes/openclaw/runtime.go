@@ -14,20 +14,23 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/openclawgateway"
 )
 
+// ConfigResolver 把这一轮的后端视图（引擎配置摊成的那份）解成 Gateway 连接配置：地址取自
+// 它，设备本地的 token 按它的同步身份找槽位。交的是视图本身而不是一个 ID —— 视图不是
+// 哪张表的一行，没有可查的 ID。
 type ConfigResolver interface {
-	ResolveOpenClawConfig(ctx context.Context, backendID int64) (openclawgateway.Config, error)
+	ResolveOpenClawConfig(ctx context.Context, backend *engine_profile_entity.Backend) (openclawgateway.Config, error)
 }
 
-type ConfigResolverFunc func(context.Context, int64) (openclawgateway.Config, error)
+type ConfigResolverFunc func(context.Context, *engine_profile_entity.Backend) (openclawgateway.Config, error)
 
-func (f ConfigResolverFunc) ResolveOpenClawConfig(ctx context.Context, backendID int64) (openclawgateway.Config, error) {
-	return f(ctx, backendID)
+func (f ConfigResolverFunc) ResolveOpenClawConfig(ctx context.Context, backend *engine_profile_entity.Backend) (openclawgateway.Config, error) {
+	return f(ctx, backend)
 }
 
 type Runtime struct {
@@ -46,7 +49,7 @@ type Runtime struct {
 var defaultRuntime = New(nil)
 
 func init() {
-	agentruntime.RegisterRuntime(agent_backend_entity.TypeOpenClaw, defaultRuntime)
+	agentruntime.RegisterRuntime(engine_profile_entity.TypeOpenClaw, defaultRuntime)
 }
 
 func RegisterConfigResolver(resolver ConfigResolver) {
@@ -77,11 +80,22 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 	}
 	// 本地 runtime 只收得到本机网关的档：指向本机指纹的档（R13 认领后本地 backend 的
 	// DeviceID == 本机指纹）在这里不是「远端」，而另一台机器的 OpenClaw 档在
-	// resolveAgentBackend 就已拒绝、也到不了本地 runtime。是否拿得到远端 secret 由
+	// resolveBackend 就已拒绝、也到不了本地 runtime。是否拿得到远端 secret 由
 	// config resolver 定夺（远端档的 resolver 会回 ErrOpenClawRemoteSecretUnavailable），
 	// 这里不再用 DeviceID 非空当「远端」拦——那会把本机档误杀。
-	if req.SessionID <= 0 || req.Backend.ID <= 0 {
-		return nil, nil, fmt.Errorf("openclaw runtime: backend and chat session IDs are required")
+	if req.SessionID <= 0 {
+		return nil, nil, fmt.Errorf("openclaw runtime: chat session ID is required")
+	}
+	// 已有网关会话的会话带着持久化的 key 续上,存的是什么值就原样用什么。新会话的 key
+	// 来自这条对话的全局身份:引擎配置 id 与会话 id 都是本地
+	// 编号,两台桌面端会重号,不能拿来命名网关会话。
+	sessionKey := strings.TrimSpace(req.ProviderSessionID)
+	if sessionKey == "" {
+		conversationID := strings.TrimSpace(req.ConversationID)
+		if conversationID == "" {
+			return nil, nil, fmt.Errorf("openclaw runtime: conversation id is required to create a session key")
+		}
+		sessionKey = "agentre:" + conversationID
 	}
 	r.resolverMu.RLock()
 	resolver := r.resolver
@@ -89,7 +103,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 	if resolver == nil {
 		return nil, nil, fmt.Errorf("openclaw runtime: config resolver is unavailable")
 	}
-	config, err := resolver.ResolveOpenClawConfig(ctx, req.Backend.ID)
+	config, err := resolver.ResolveOpenClawConfig(ctx, req.Backend)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -137,10 +151,6 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 	default:
 	}
 
-	sessionKey := strings.TrimSpace(req.ProviderSessionID)
-	if sessionKey == "" {
-		sessionKey = fmt.Sprintf("agentre:%d:%d", req.Backend.ID, req.SessionID)
-	}
 	runID := uuid.NewString()
 	agentID := strings.TrimSpace(req.Backend.OpenClawAgentID)
 	// 开轮默认走 chat.send:网关只在这条路径上把「发起该轮的设备」记成审批 reviewer

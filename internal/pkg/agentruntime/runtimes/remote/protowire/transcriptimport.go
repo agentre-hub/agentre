@@ -5,7 +5,7 @@ import (
 
 	"github.com/cago-frame/agents/agent/blocks"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	pkgimport "github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport/wire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -85,7 +85,7 @@ func TranscriptScanResultFromProto(response *agentrewire.TranscriptImportScanRes
 		}
 		for _, c := range entry.GetCandidates() {
 			backend.Candidates = append(backend.Candidates, pkgimport.Candidate{
-				Backend:           agent_backend_entity.BackendType(c.GetBackend()),
+				Backend:           engine_profile_entity.BackendType(c.GetBackend()),
 				ProviderSessionID: c.GetProviderSessionId(),
 				Title:             c.GetTitle(),
 				Cwd:               c.GetCwd(),
@@ -130,7 +130,7 @@ func TranscriptOpenResultToProto(result wire.OpenResult) *agentrewire.Transcript
 func TranscriptOpenResultFromProto(response *agentrewire.TranscriptImportOpenResponse) wire.OpenResult {
 	meta := response.GetMeta()
 	out := pkgimport.Meta{
-		Backend:           agent_backend_entity.BackendType(meta.GetBackend()),
+		Backend:           engine_profile_entity.BackendType(meta.GetBackend()),
 		ProviderSessionID: meta.GetProviderSessionId(),
 		Title:             meta.GetTitle(),
 		Cwd:               meta.GetCwd(),

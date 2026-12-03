@@ -18,7 +18,8 @@ import {
 } from "./commands";
 import type { SetChatPanelNotice } from "./notice";
 import {
-  markSessionRunning,
+  beginTurn,
+  mergeTurnRows,
   optimisticAssistantPlaceholder,
   optimisticUser,
 } from "./optimistic";
@@ -45,15 +46,12 @@ import { copyTextWithToast } from "@agentre-hub/agentre-ui";
 type ChatSession = ReturnType<typeof useChatSession>;
 type ChatAgentItem = chat_svc.ChatAgentItem;
 
-// 改选后实际生效档的目标种类与设备身份（R18）：空会话态首发时据此决定走本地 Send
-// 还是 peer RunFresh（桌面派发）。由 NewSessionExecTargetLine 报上来。
-type EffectiveExecTarget = {
+// 新会话派发结果的种类与设备身份：空会话态首发时据此决定走本地 Send 还是派到另一台桌面端
+// （PeerRunFresh）。由新会话设备芯片（NewSessionDeviceHost）报上来。
+type NewSessionDispatchTarget = {
   kind: "local" | "desktop" | "daemon";
   deviceId: string;
   deviceName: string;
-  backendType: string;
-  llmProviderKey: string;
-  llmModelKey: string;
 };
 
 type UseChatActionsOptions = {
@@ -90,12 +88,21 @@ type UseChatActionsOptions = {
   permissionModeValue: string;
   supportsImageInput: boolean;
   supportsCompactRPC: boolean;
-  execTargetOverride: number | null;
-  effectiveTarget: EffectiveExecTarget | null;
+  /** 新会话的派发结果；null = 还没算出来或无处可跑（都走本地 Send，由后端派发）。 */
+  newSessionTarget: NewSessionDispatchTarget | null;
+  /** 新会话「只影响这一次」手动指定的设备指纹；空 = 自动。仅首发随 Send 透传。 */
+  execDevice: string;
+  /** 新会话「这次改用」的引擎配置；0 = 成员生效的那份。仅首发随 Send 透传。 */
+  engineProfileId: number;
   providerKey: string;
   modelKey: string;
   cliModelMode?: string;
   cliModel?: string;
+  /**
+   * 新会话所用引擎配置的账号级同步身份（本地 ID 在两台桌面端上不同）。派到另一台桌面端时
+   * 随首条消息过线，对端复核自己通过后照此执行、不重挑；省略 = 对端按成员生效的那份。
+   */
+  engineProfileSyncId?: string;
   /** 草稿态选中的思考力度；空串 = 跟随后端配置。仅新建会话随首条消息落库。 */
   reasoningEffort: string;
   /** 新建会话建成（首发 / /goal 起头）后调用：瞬态 ModelTarget 此刻才随会话落库。 */
@@ -150,12 +157,14 @@ function useChatActions({
   permissionModeValue,
   supportsImageInput,
   supportsCompactRPC,
-  execTargetOverride,
-  effectiveTarget,
+  newSessionTarget,
+  execDevice,
+  engineProfileId,
   providerKey,
   modelKey,
   cliModelMode,
   cliModel,
+  engineProfileSyncId,
   reasoningEffort,
   recordDraftTarget,
   editing,
@@ -190,16 +199,15 @@ function useChatActions({
     // 否则 RPC 失败时 UI 完全无声（用户在 composer 干瞪眼）。doEnqueue 的 fallback
     // 也走这里，set notice 后不 rethrow，正好顶替 doEnqueue 原本的 setNotice。
     try {
-      // R18 桌面派发：空会话态且生效目标是另一台桌面端（kind=desktop）时，新建会话
-      // 走 peer RunFresh（对端真实会话 id 回传），不走本地 EnsureChatSession/Send。
-      // agentred 与本机行为不变（R22）。
+      // 派到另一台桌面端：空会话态且派发选中的是另一台桌面端（kind=desktop）时，新建
+      // 会话走 peer RunFresh（对端真实会话 id 回传），不走本地 Send。agentred 与本机不变。
       if (
         targetSessionId === 0 &&
-        effectiveTarget?.kind === "desktop" &&
-        effectiveTarget.deviceId
+        newSessionTarget?.kind === "desktop" &&
+        newSessionTarget.deviceId
       ) {
         const ack = await PeerRunFresh({
-          fingerprint: effectiveTarget.deviceId,
+          fingerprint: newSessionTarget.deviceId,
           agentId,
           projectId: newSessionContext?.projectId ?? 0,
           title: text,
@@ -208,16 +216,20 @@ function useChatActions({
             permissionModeOverride ??
             (isModeSwitchable ? permissionModeValue : ""),
           ...(providerKey ? { providerKey, modelKey } : {}),
+          ...(cliModelMode ? { cliModelMode, cliModel: cliModel ?? "" } : {}),
+          // 选定的设备就是 fingerprint；引擎配置与会话级覆盖随同过线，对端复核通过后照此
+          // 执行、不通过把原因返回（上面的 catch 把它显示成 notice），绝不重挑。
+          ...(engineProfileSyncId ? { engineProfileSyncId } : {}),
           // 派到另一台桌面端的新对话同样只在这一次（恒为新建）随首条消息过线，
           // 与上面那对瞬态 ModelTarget 同一条规则。
           ...(reasoningEffort ? { reasoningEffort } : {}),
         } as Parameters<typeof PeerRunFresh>[0]);
         recordDraftTarget();
         onPeerSessionCreated?.({
-          fingerprint: effectiveTarget.deviceId,
+          fingerprint: newSessionTarget.deviceId,
           conversationId: ack?.conversationId ?? "",
           title: text,
-          deviceName: effectiveTarget.deviceName,
+          deviceName: newSessionTarget.deviceName,
         });
         onSidebarShouldReload?.();
         return;
@@ -248,10 +260,11 @@ function useChatActions({
         ...(targetSessionId === 0 && reasoningEffort
           ? { reasoningEffort }
           : {}),
-        // R15a 手动指定执行目标：同一条规则，仅新建会话生效；0/未选时不传，
-        // 后端按 R15 顺序自动挑第一个可用的档。
-        ...(targetSessionId === 0 && execTargetOverride
-          ? { execTargetOverride }
+        // 新会话「只影响这一次」的设备与「这次改用」的引擎配置：同一条规则，仅新建会话
+        // 生效；没选时不传，后端按派发规则选设备、用成员生效的那份引擎配置。
+        ...(targetSessionId === 0 && execDevice ? { execDevice } : {}),
+        ...(targetSessionId === 0 && engineProfileId > 0
+          ? { engineProfileId }
           : {}),
       };
       if (images.length > 0) {
@@ -268,16 +281,19 @@ function useChatActions({
         recordDraftTarget();
         onSessionCreated?.(resp.sessionId, agentId);
       }
-      setMessages((prev) => [
-        ...prev,
-        optimisticUser(resp.userMessageId, resp.sessionId, text, images),
-        optimisticAssistantPlaceholder(resp.assistantMessageId, resp.sessionId),
-      ]);
+      setMessages((prev) =>
+        mergeTurnRows(prev, [
+          optimisticUser(resp.userMessageId, resp.sessionId, text, images),
+          optimisticAssistantPlaceholder(
+            resp.assistantMessageId,
+            resp.sessionId,
+          ),
+        ]),
+      );
       // 乐观写 running: 后端 Send 已把 sess.AgentStatus="running" 落库, 但 turn
       // 起手没 emit session_status 事件, tab / 详情 toolbar 单纯读 store 会停在
       // 上一轮的 idle。这里同步翻成 running, 让所有订阅者一帧内看到运行态。
-      markSessionRunning(resp.sessionId);
-      openStream({
+      beginTurn(openStream, {
         name: resp.stream,
         sessionId: resp.sessionId,
         assistantMessageId: resp.assistantMessageId,
@@ -326,18 +342,15 @@ function useChatActions({
     try {
       followTranscriptBottom();
       const resp = await CompactChatSession({ sessionId: sid });
-      setMessages((prev) => {
-        if (prev.some((m) => m.id === resp.assistantMessageId)) return prev;
-        return [
-          ...prev,
+      setMessages((prev) =>
+        mergeTurnRows(prev, [
           optimisticAssistantPlaceholder(
             resp.assistantMessageId,
             resp.sessionId,
           ),
-        ];
-      });
-      markSessionRunning(resp.sessionId);
-      openStream({
+        ]),
+      );
+      beginTurn(openStream, {
         name: resp.stream,
         sessionId: resp.sessionId,
         assistantMessageId: resp.assistantMessageId,
@@ -760,4 +773,3 @@ function useChatActions({
 }
 
 export { useChatActions };
-export type { EffectiveExecTarget };

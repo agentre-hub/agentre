@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import {
-  AgentBackendLogo,
+  BackendLogo,
   LlmModelLogo,
   LlmProviderLogo,
   resolveModelBrand,
@@ -12,11 +12,11 @@ describe("AI brand logos", () => {
   it("Given supported backends, when rendered, then official brand artwork identifies them", () => {
     render(
       <>
-        <AgentBackendLogo backendType="claudecode" />
-        <AgentBackendLogo backendType="codex" />
-        <AgentBackendLogo backendType="piagent" />
-        <AgentBackendLogo backendType="hermes" />
-        <AgentBackendLogo backendType="openclaw" />
+        <BackendLogo backendType="claudecode" />
+        <BackendLogo backendType="codex" />
+        <BackendLogo backendType="piagent" />
+        <BackendLogo backendType="hermes" />
+        <BackendLogo backendType="openclaw" />
       </>,
     );
 
@@ -33,7 +33,7 @@ describe("AI brand logos", () => {
 
   // 没有随仓品牌素材的后端才退成文字 logo，而不是画一个假商标。
   it("Given an unregistered backend type, when rendered, then it falls back to a text logo", () => {
-    render(<AgentBackendLogo backendType="unknown-backend" />);
+    render(<BackendLogo backendType="unknown-backend" />);
 
     const logo = screen.getByRole("img", { name: "Unknown backend" });
     expect(logo).toHaveTextContent("U");

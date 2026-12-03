@@ -7,12 +7,13 @@ import (
 	"github.com/cago-frame/cago/pkg/consts"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/issue_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo"
 	"github.com/agentre-hub/agentre/internal/repository/syncstate_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // 看板的三个适配器（规格 2026-08-27-issues-board-project-scope「数据与迁移 ›
@@ -128,27 +129,28 @@ func (issueAdapter) load(ctx context.Context, syncID string) (*outbound, error) 
 	if err != nil {
 		return nil, err
 	}
-	backendSyncID := ""
-	if row.AgentBackendID > 0 {
-		backend, ferr := agent_backend_repo.AgentBackend().Find(ctx, row.AgentBackendID)
+	engineSyncID := ""
+	if row.EngineProfileID > 0 {
+		profile, ferr := engine_profile_repo.EngineProfile().Find(ctx, row.EngineProfileID)
 		if ferr != nil {
 			return nil, ferr
 		}
-		if backend != nil {
-			backendSyncID = syncIDOf(backend.SyncMeta)
+		if profile != nil {
+			engineSyncID = syncIDOf(profile.SyncMeta)
 		}
 	}
 	payload, err := json.Marshal(syncwire.IssuePayload{
-		Title:              row.Title,
-		Description:        row.Body,
-		Stage:              row.Stage,
-		Position:           row.Position,
-		ProjectSyncID:      projectSyncID,
-		AgentSyncID:        agentSyncID,
-		AgentBackendSyncID: backendSyncID,
-		LLMProviderKey:     row.LLMProviderKey,
-		LLMModelKey:        row.LLMModelKey,
-		ClosedAt:           row.ClosedAt,
+		Title:               row.Title,
+		Description:         row.Body,
+		Stage:               row.Stage,
+		Position:            row.Position,
+		ProjectSyncID:       projectSyncID,
+		AgentSyncID:         agentSyncID,
+		EngineProfileSyncID: engineSyncID,
+		LLMProviderKey:      row.LLMProviderKey,
+		LLMModelKey:         row.LLMModelKey,
+		ClosedAt:            row.ClosedAt,
+		DeviceFingerprint:   string(row.DeviceFingerprint),
 	})
 	if err != nil {
 		return nil, err
@@ -160,7 +162,7 @@ func (issueAdapter) load(ctx context.Context, syncID string) (*outbound, error) 
 	}, nil
 }
 
-// refs 三个引用都是阻塞的（R2a）：任务落地前项目 / Agent / 机器必须都已经在本机
+// refs 三个引用都是阻塞的（R2a）：任务落地前项目 / Agent / 引擎配置必须都已经在本机
 // 有行，否则写下去就是三个悬空引用。空引用（未归属项目、没指定执行归属）不参与
 // 解析，resolveRefs 直接跳过。
 func (issueAdapter) refs(in *inbound) []ref {
@@ -169,7 +171,7 @@ func (issueAdapter) refs(in *inbound) []ref {
 	return []ref{
 		{Kind: syncwire.KindProject, SyncID: p.ProjectSyncID},
 		{Kind: syncwire.KindAgent, SyncID: p.AgentSyncID},
-		{Kind: syncwire.KindAgentBackend, SyncID: p.AgentBackendSyncID},
+		{Kind: syncwire.KindEngineProfile, SyncID: p.EngineProfileSyncID},
 	}
 }
 
@@ -187,9 +189,10 @@ func (issueAdapter) apply(ctx context.Context, in *inbound, resolved map[string]
 	row.Stage, row.Position = p.Stage, p.Position
 	row.ProjectID = resolvedID(resolved, ref{Kind: syncwire.KindProject, SyncID: p.ProjectSyncID})
 	row.AssigneeAgentID = resolvedID(resolved, ref{Kind: syncwire.KindAgent, SyncID: p.AgentSyncID})
-	row.AgentBackendID = resolvedID(resolved,
-		ref{Kind: syncwire.KindAgentBackend, SyncID: p.AgentBackendSyncID})
+	row.EngineProfileID = resolvedID(resolved,
+		ref{Kind: syncwire.KindEngineProfile, SyncID: p.EngineProfileSyncID})
 	row.LLMProviderKey, row.LLMModelKey = p.LLMProviderKey, p.LLMModelKey
+	row.DeviceFingerprint = devicefp.Carrier(p.DeviceFingerprint)
 	// 状态轴消失之后 state 只是 stage 的投影，两端各自推导即可，不进载荷。
 	row.State = issue_entity.StateOpen
 	if p.Stage == issue_entity.StageDone {

@@ -5,9 +5,7 @@
 // 协议 module 里:谁 import 这个 module 谁就直接拿到版本号,不必各自复述一份再靠守卫
 // 事后判红。agentre-server 钉的那个不可变 revision 因此同时含着 schema 与它的版本号。
 //
-// **窗口的另一端不在这里。**「这个 build 还接受多老的对端」(MinSupported)是宿主的
-// 策略,不是协议的属性:同一份协议,桌面端可以只认自己这一档,另一个消费方可以把地板
-// 放低。它留在各宿主的 wireversion 包里,和 Match/Reject 一起。
+// 兼容判据是两端的版本逐字相等,没有「支持窗口」可填:握手就是 Match/Reject。
 //
 // 它和生成代码放在同一个 module 里、却不在 agentrewire/ 目录下:buf.gen.yaml 的
 // clean: true 每次生成前会清空那个目录(eventkind、guard 同理)。
@@ -25,7 +23,7 @@ var protocol = fromSchema()
 
 // Protocol 交出这份协议声明的版本号,形如 MAJOR.MINOR.PATCH。
 //
-// 宿主拿它填握手消息的 protocol_version,并用它作为自己版本窗口的上沿。
+// 宿主拿它填握手消息的 protocol_version,并拿它做相等比较。
 // schema 上那一格缺失或写错形状时它会交回一个握手认不出的值 —— 由
 // protocolversion_test.go 的守卫在 CI 挡住,而不是留到运行期每次握手都被拒。
 func Protocol() string { return protocol }

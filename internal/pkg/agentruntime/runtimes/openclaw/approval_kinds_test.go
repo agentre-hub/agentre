@@ -43,7 +43,7 @@ func TestRuntimePluginApprovalRequestedAndExpiresAtTurnEnd(t *testing.T) {
 
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), SessionID: 71, UserText: "send a whatsapp message",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 71, ConversationID: runtimeConversationID(71), UserText: "send a whatsapp message",
 	})
 	require.NoError(t, err)
 	<-approvalSent
@@ -109,7 +109,7 @@ func TestRuntimePluginApprovalResolvedViaPluginMethod(t *testing.T) {
 
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), SessionID: 74, UserText: "send a whatsapp message",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 74, ConversationID: runtimeConversationID(74), UserText: "send a whatsapp message",
 	})
 	require.NoError(t, err)
 	<-approvalSent
@@ -177,7 +177,7 @@ func TestRuntimeSystemAgentApprovalRequestedAndResolvedViaGenericMethod(t *testi
 
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), SessionID: 72, UserText: "change the default model",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 72, ConversationID: runtimeConversationID(72), UserText: "change the default model",
 	})
 	require.NoError(t, err)
 	<-approvalSent
@@ -260,7 +260,7 @@ func TestRuntimeReconnectReconcilesAllThreeApprovalKinds(t *testing.T) {
 
 	runtime := New(runtimeResolver(t, gatewayURL))
 	events, _, err := runtime.Run(context.Background(), agentruntime.RunRequest{
-		Backend: runtimeBackend(), SessionID: 73, UserText: "reconnect covers three kinds",
+		Backend: runtimeBackend(), EngineProfileID: runtimeEngineProfileID, SessionID: 73, ConversationID: runtimeConversationID(73), UserText: "reconnect covers three kinds",
 	})
 	require.NoError(t, err)
 	// The restored approvals are never answered before the turn's single

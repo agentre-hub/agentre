@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -49,7 +49,7 @@ func TestLeftoverTurn_GivenAttachedPeer_ThenPeerLearnsTheBatchWasTaken(t *testin
 	previous := &chat_entity.Message{ID: 71, SessionID: 41, Role: "assistant", Seq: 2, BlocksJSON: "[]"}
 	next := &leftoverTurn{
 		svc: deps.svc, sess: &running, runner: compactCapableRuntime{}, previous: previous,
-		be:      &agent_backend_entity.AgentBackend{ID: 11, Type: string(agent_backend_entity.TypeCodex)},
+		be:      &engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{ID: 11, Type: string(engine_profile_entity.TypeCodex)}},
 		stream:  StreamName(41, previous.ID),
 		pending: []agentruntime.ConsumedSteer{{QueuedID: "q-c", Text: "/compact"}},
 	}

@@ -8,6 +8,11 @@
  */
 import { Loader2, TriangleAlert } from "lucide-react";
 
+import {
+  DeviceLabel,
+  deviceLabels,
+  type DeviceLabelParts,
+} from "../device/device-label";
 import { useUiTranslation } from "../i18n";
 import { FailureDetail } from "../transcript/failure-detail";
 import { Button } from "../ui/button";
@@ -80,6 +85,14 @@ export function CandidateColumn({
 }: CandidateColumnProps) {
   const { t } = useUiTranslation();
   const backendLabel = useBackendLabel();
+  const labels = deviceLabels(devices, (device) => ({
+    fingerprint: device.fingerprint,
+    name: device.name,
+    kind: device.kind,
+  }));
+  const partsOf = (device: ImportDeviceView): DeviceLabelParts =>
+    labels(device);
+  const selectedDevice = devices.find((device) => device.id === deviceId);
 
   return (
     <div className="flex w-[360px] shrink-0 flex-col">
@@ -124,12 +137,22 @@ export function CandidateColumn({
               aria-label={t("importSession.deviceAria")}
               className="h-8 w-full text-xs"
             >
-              <SelectValue />
+              <SelectValue>
+                {selectedDevice ? (
+                  <DeviceLabel
+                    parts={partsOf(selectedDevice)}
+                    suffixClassName="text-muted-foreground"
+                  />
+                ) : null}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               {devices.map((d) => (
                 <SelectItem key={d.id} value={d.id}>
-                  {d.name}
+                  <DeviceLabel
+                    parts={partsOf(d)}
+                    suffixClassName="text-muted-foreground"
+                  />
                 </SelectItem>
               ))}
             </SelectContent>

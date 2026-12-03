@@ -205,17 +205,6 @@ func registerLegacyTestMethods(reg *protorpc.Registry, legacy legacyTestPort) {
 		}
 		return &agentrewire.RuntimeCancelSteerResponse{Removed: out.Removed}, nil
 	})
-	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_DRAIN_PENDING), func() *agentrewire.RuntimeDrainPendingRequest { return &agentrewire.RuntimeDrainPendingRequest{} }, func(ctx context.Context, req *agentrewire.RuntimeDrainPendingRequest) (*agentrewire.RuntimeDrainPendingResponse, error) {
-		var out wire.DrainResult
-		if err := legacy.Call(ctx, wire.MethodDrainPending, wire.DrainParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint())}, &out); err != nil {
-			return nil, testRPCError(err)
-		}
-		response := &agentrewire.RuntimeDrainPendingResponse{}
-		for _, steer := range out.Steers {
-			response.Steers = append(response.Steers, &agentrewire.ConsumedSteer{QueuedId: steer.QueuedID, Text: steer.Text, SourcePeer: string(steer.SourcePeer), SourceName: steer.SourceName})
-		}
-		return response, nil
-	})
 	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_RUNTIME_ABORT), func() *agentrewire.RuntimeAbortRequest { return &agentrewire.RuntimeAbortRequest{} }, func(ctx context.Context, req *agentrewire.RuntimeAbortRequest) (*agentrewire.RuntimeAbortResponse, error) {
 		var out wire.AbortResult
 		if err := legacy.Call(ctx, wire.MethodAbort, wire.AbortParams{ConversationID: req.GetConversationId(), PeerFingerprint: devicefp.Initiator(req.GetPeerFingerprint()), TurnToken: req.GetTurnToken()}, &out); err != nil {

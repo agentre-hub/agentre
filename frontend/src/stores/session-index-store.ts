@@ -127,6 +127,10 @@ type Actions = {
 
 // 每个 scope 一把 inflight 锁：两个项目组同时首屏加载不该互相 dedupe 掉。
 const inflight = new Map<string, Promise<void>>();
+// 在飞期间又要重拉时排好的那一轮（每个 scope 至多一轮）。在飞的请求读的是「发起那一刻」的数据，
+// 并到它上面的重拉会停在旧状态：一轮刚开始就失败时，起轮那次读到的「运行中」晚到，会一直盖着
+// 后来的「出错」。与 chat-agents-store 的 reload 同一口径。
+const followUps = new Map<string, Promise<void>>();
 
 type IndexSessionLite = {
   id: number;
@@ -293,6 +297,23 @@ export const useSessionIndexStore = create<State & Actions>((set, get) => {
     return run;
   }
 
+  /** 重拉一个 scope：交回的一定是这次调用之后读到的。 */
+  function refetch(scope: IndexScope, limit: number): Promise<void> {
+    const key = scopeKey(scope);
+    const queued = followUps.get(key);
+    if (queued) return queued;
+    const current = inflight.get(key);
+    if (!current) return fetchPage(scope, 0, limit, false);
+    const next: Promise<void> = current.then(() => {
+      // 期间 __reset 过，或关键词换了、这一页已经丢掉：不再重拉。
+      if (followUps.get(key) !== next) return;
+      followUps.delete(key);
+      return fetchPage(scope, 0, limit, false);
+    });
+    followUps.set(key, next);
+    return next;
+  }
+
   /** 丢掉「关键词不是 keep 的那一个」的搜索页。未搜索的页（keyword 为空）不动。 */
   function pruneOtherKeywords(keep: string): void {
     set((state) => {
@@ -302,6 +323,8 @@ export const useSessionIndexStore = create<State & Actions>((set, get) => {
         if (page.scope.keyword && page.scope.keyword !== keep) {
           pages.delete(key);
           inflight.delete(key);
+          // 排好的重拉一并作废。不能等轮到它时再看这一页还在不在：在飞的请求落地时会把页写回来。
+          followUps.delete(key);
           changed = true;
         }
       }
@@ -328,13 +351,14 @@ export const useSessionIndexStore = create<State & Actions>((set, get) => {
           // 重拉时把已经翻出来的那么多条一次拉回来，避免用户滚到一半被截回首屏。
           // 超过单次上限的部分会被截掉 —— 侧栏没有这么长的组，时间轴滚回去即可。
           const limit = clampLimit(page.ids.length || INDEX_PAGE_SIZE);
-          return fetchPage(page.scope, 0, limit, false);
+          return refetch(page.scope, limit);
         }),
       );
     },
 
     __reset: () => {
       inflight.clear();
+      followUps.clear();
       set({ pages: new Map() });
     },
   };

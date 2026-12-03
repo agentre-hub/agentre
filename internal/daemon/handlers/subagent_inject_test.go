@@ -13,7 +13,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
@@ -159,21 +159,27 @@ func (c *cardTranscript) storedTypeCount(t *testing.T, messageID int64, blockTyp
 	return n
 }
 
-func newInjectHandlers(store *cardTranscript, notif *recordingOutbound, rt *fullRT) *handlers.RuntimeHandlers {
+func newInjectHandlers(t *testing.T, store *cardTranscript, notif *recordingOutbound, rt *fullRT) *handlers.RuntimeHandlers {
 	sess := newRecordingSessions()
-	return handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	return handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		Transcript: store, SubagentCards: store,
 		Ctl:        handlers.NewCtlSessions(func() string { return "" }),
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
 }
 
 func runRequest(t *testing.T, conv string) *agentrewire.RuntimeRunRequest {
 	t.Helper()
-	be := agent_backend_entity.AgentBackend{ID: 1, Type: string(agent_backend_entity.TypeClaudeCode), Name: "x"}
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			ID:   1,
+			Type: string(engine_profile_entity.TypeClaudeCode),
+			Name: "x",
+		},
+	}
 	return &agentrewire.RuntimeRunRequest{
-		Backend: backendProto(t, be), ConversationId: conv, AgentId: 7, Cwd: "/tmp", UserText: "跑 agrctl send",
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: conv, AgentId: 7, Cwd: "/tmp", UserText: "跑 agrctl send",
 	}
 }
 
@@ -189,7 +195,7 @@ func liveShellRig(t *testing.T, command string, background bool) *injectRig {
 	rt.runFn = func(context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
 		return rig.events, &agentruntime.RunResult{}, nil
 	}
-	rig.h = newInjectHandlers(rig.store, rig.notif, rt)
+	rig.h = newInjectHandlers(t, rig.store, rig.notif, rt)
 	_, err := rig.h.Run(context.Background(), runRequest(t, rig.conv))
 	require.NoError(t, err)
 	input, err := json.Marshal(map[string]any{"command": command, "run_in_background": background})
@@ -300,7 +306,7 @@ func TestRuntime_GivenLiveParentTurn_WhenInjectionNamesUnknownToolCall_ThenSilen
 // Then 同样是不报错的空操作
 func TestRuntime_GivenNoTurnAndNoCard_WhenSubagentEventsInjected_ThenSilentNoOp(t *testing.T) {
 	store, notif := newCardTranscript(), newRecordingOutbound()
-	h := newInjectHandlers(store, notif, &fullRT{})
+	h := newInjectHandlers(t, store, notif, &fullRT{})
 
 	_, err := h.InjectSubagentEvents(context.Background(),
 		injectRequest(t, convID(7), injShellCall, injectionEvents(t, foregroundStarted(), true)))
@@ -518,11 +524,11 @@ func TestRuntime_GivenTwoCardsInOneEndedMessage_WhenInjectedConcurrently_ThenNei
 		return events, &agentruntime.RunResult{}, nil
 	}
 	sess := newRecordingSessions()
-	h := handlers.NewRuntimeHandlers(handlers.RuntimeDeps{
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
 		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
 		Transcript: store, SubagentCards: cards,
 		Ctl:        handlers.NewCtlSessions(func() string { return "" }),
-		RuntimeFor: func(agent_backend_entity.BackendType) agentruntime.Runtime { return rt },
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
 	})
 	conv := convID(42)
 	_, err := h.Run(context.Background(), runRequest(t, conv))

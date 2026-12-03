@@ -4,15 +4,17 @@ import { useTranslation } from "react-i18next";
 import { Badge, Button, formatRelativeTime } from "@agentre-hub/agentre-ui";
 
 import type { SyncStatusView } from "./use-sync-status";
+import { syncVersionMismatchText } from "./version-mismatch";
 
 // server_svc.ErrServerUnreachable —— 网络层失败统一归一到这个哨兵串
 // (internal/service/server_svc/httpclient.go),值得给一句更友好的文案；
 // 别的错误原样显示 LastError,不吞掉细节。
 const UNREACHABLE_ERROR = "server: unreachable";
 
-type BadgeKind = "up-to-date" | "waiting" | "unreachable";
+type BadgeKind = "up-to-date" | "waiting" | "unreachable" | "mismatch";
 
 function badgeKindOf(status: SyncStatusView): BadgeKind {
+  if (status.versionMismatch) return "mismatch";
   if (status.lastError) return "unreachable";
   if (status.pendingCount > 0) return "waiting";
   return "up-to-date";
@@ -76,6 +78,13 @@ export function SyncStatusCard({ status, onRetry, now }: SyncStatusCardProps) {
           >
             {t("sync.status.badge.pending", { count: status.pendingCount })}
           </Badge>
+        ) : kind === "mismatch" ? (
+          <Badge
+            variant="secondary"
+            className="rounded-sm bg-status-waiting-bg px-1.5 py-0.5 text-2xs font-medium text-status-waiting-text"
+          >
+            {t("sync.status.badge.versionMismatch")}
+          </Badge>
         ) : (
           <Badge
             variant="secondary"
@@ -99,6 +108,35 @@ export function SyncStatusCard({ status, onRetry, now }: SyncStatusCardProps) {
                 ? t("sync.status.unreachableDetail")
                 : status.lastError}
             </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-1 h-7 w-fit text-2xs"
+            onClick={() => void handleRetry()}
+            disabled={retrying}
+          >
+            {retrying ? t("sync.status.retrying") : t("sync.status.retry")}
+          </Button>
+        </div>
+      ) : kind === "mismatch" && status.versionMismatch ? (
+        <div className="flex flex-col gap-2 p-4">
+          <div className="flex flex-col gap-0.5">
+            <span className="text-sm font-medium">
+              {t("sync.status.versionMismatchTitle")}
+            </span>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {syncVersionMismatchText(status.versionMismatch, t)}
+            </p>
+          </div>
+          <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-sm font-medium">
+              {t("sync.status.pending")}
+            </span>
+            <span className="text-sm tabular-nums text-muted-foreground">
+              {t("sync.status.pendingCount", { count: status.pendingCount })}
+            </span>
           </div>
           <Button
             type="button"

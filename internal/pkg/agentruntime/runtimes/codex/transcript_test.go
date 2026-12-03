@@ -12,7 +12,7 @@ import (
 
 	. "github.com/smartystreets/goconvey/convey"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
@@ -74,7 +74,7 @@ func TestTranscriptSource_ScanOpenTurns(t *testing.T) {
 	ctx := context.Background()
 
 	Convey("Given 注册表里的 codex 读取器", t, func() {
-		src := transcriptimport.SourceFor(agent_backend_entity.TypeCodex)
+		src := transcriptimport.SourceFor(engine_profile_entity.TypeCodex)
 		So(src, ShouldNotBeNil)
 
 		Convey("When 扫描, Then 候选的标题与结束时间来自 session_index.jsonl, 而不是解全文", func() {
@@ -82,7 +82,7 @@ func TestTranscriptSource_ScanOpenTurns(t *testing.T) {
 			So(err, ShouldBeNil)
 			So(len(cands), ShouldEqual, 1)
 			c := cands[0]
-			So(c.Backend, ShouldEqual, agent_backend_entity.TypeCodex)
+			So(c.Backend, ShouldEqual, engine_profile_entity.TypeCodex)
 			So(c.ProviderSessionID, ShouldEqual, fixtureProviderSessionID)
 			So(c.Cwd, ShouldEqual, "/tmp/fixture-meadow")
 			So(c.Origin, ShouldEqual, transcriptimport.OriginAgentre)
@@ -240,7 +240,7 @@ this line is not json and would blow up any full-body parser
 	t.Setenv("AGENTRE_CODEX_HOME_DIR", root)
 
 	Convey("Given 主体除首行外全是坏数据", t, func() {
-		src := transcriptimport.SourceFor(agent_backend_entity.TypeCodex)
+		src := transcriptimport.SourceFor(engine_profile_entity.TypeCodex)
 		So(src, ShouldNotBeNil)
 
 		Convey("When 扫描, Then 仍然出候选, 标题与结束时间来自索引", func() {
@@ -283,7 +283,7 @@ func TestTranscriptSource_TurnModelFallsBackToMeta(t *testing.T) {
 	}
 	t.Setenv("AGENTRE_CODEX_HOME_DIR", home)
 
-	src := transcriptimport.SourceFor(agent_backend_entity.TypeCodex)
+	src := transcriptimport.SourceFor(engine_profile_entity.TypeCodex)
 	tr, err := src.Open(context.Background(), transcriptimport.Locator("sessions/2026/08/20/"+name))
 	if err != nil {
 		t.Fatal(err)
@@ -393,7 +393,7 @@ func TestTranscriptScaffoldBaseline(t *testing.T) {
 	}
 	t.Setenv("AGENTRE_CODEX_HOME_DIR", root)
 
-	src := transcriptimport.SourceFor(agent_backend_entity.TypeCodex)
+	src := transcriptimport.SourceFor(engine_profile_entity.TypeCodex)
 	if src == nil {
 		t.Fatal("codex 读取器没注册进来")
 	}

@@ -24,6 +24,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc/mock_remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 )
 
@@ -34,6 +35,9 @@ const (
 	propLocalSessID  = int64(41)
 	propRemoteSessID = int64(42)
 )
+
+// noSelf 本机指纹读不出：这里的会话记着的都是别的设备。
+func noSelf() devicefp.Carrier { return "" }
 
 // fakeDeleteServer 只实现 DeleteSavedSession；其余方法靠嵌入的接口占位，被调到即 panic
 // —— 删除传播除了这一个方法不该碰 server_svc 的任何别的东西。
@@ -133,7 +137,7 @@ func (m *deletePropMocks) expectLocalDelete(id int64) {
 func remoteSession() *chat_entity.Session {
 	return &chat_entity.Session{
 		ID: propRemoteSessID, ConversationID: propConvID,
-		ExecDeviceID: propExecDevice, ExecDeviceFingerprint: propCarrierFP,
+		EngineProfileID: 31, ExecDeviceID: propExecDevice, ExecDeviceFingerprint: propCarrierFP,
 	}
 }
 
@@ -222,7 +226,7 @@ func TestPropagateDelete(t *testing.T) {
 		Convey("已登录：server 答执行端 pending → carrierOffline，不在本地记待删除（server 自己记了待办）", func() {
 			m.server.status = server_svc.MachineStatusPending
 
-			out := m.svc.propagateDelete(m.ctx, remoteSession())
+			out := m.svc.propagateDelete(m.ctx, remoteSession(), noSelf)
 
 			So(m.server.calls, ShouldResemble, [][2]string{{propConvID, propCarrierFP}})
 			So(out, ShouldResemble, deletePropagation{carrierFingerprint: propCarrierFP, carrierOffline: true})
@@ -231,7 +235,7 @@ func TestPropagateDelete(t *testing.T) {
 		Convey("已登录、本机执行的对话：也请求 server（可能存过），执行端指纹留空", func() {
 			m.server.status = server_svc.MachineStatusDeleted
 
-			out := m.svc.propagateDelete(m.ctx, localSession())
+			out := m.svc.propagateDelete(m.ctx, localSession(), noSelf)
 
 			So(m.server.calls, ShouldResemble, [][2]string{{propConvID, ""}})
 			So(out, ShouldResemble, deletePropagation{})
@@ -248,7 +252,7 @@ func TestPropagateDelete(t *testing.T) {
 						return nil
 					})
 
-				out := m.svc.propagateDelete(m.ctx, remoteSession())
+				out := m.svc.propagateDelete(m.ctx, remoteSession(), noSelf)
 
 				So(out, ShouldResemble, deletePropagation{serverPending: true, carrierFingerprint: propCarrierFP})
 			}
@@ -263,7 +267,7 @@ func TestPropagateDelete(t *testing.T) {
 			lease.EXPECT().Release()
 			m.pool.EXPECT().Borrow(gomock.Any(), propExecDevice).Return(lease, nil)
 
-			out := m.svc.propagateDelete(m.ctx, remoteSession())
+			out := m.svc.propagateDelete(m.ctx, remoteSession(), noSelf)
 
 			So(out, ShouldResemble, deletePropagation{carrierFingerprint: propCarrierFP})
 			req := <-got
@@ -283,7 +287,7 @@ func TestPropagateDelete(t *testing.T) {
 					return nil
 				})
 
-			out := m.svc.propagateDelete(m.ctx, remoteSession())
+			out := m.svc.propagateDelete(m.ctx, remoteSession(), noSelf)
 
 			So(out, ShouldResemble, deletePropagation{carrierFingerprint: propCarrierFP, carrierOffline: true})
 		})
@@ -291,7 +295,7 @@ func TestPropagateDelete(t *testing.T) {
 		Convey("没登录、本机执行的对话：只删本机，什么都不发、不记", func() {
 			m.server.err = server_svc.ErrNotLoggedIn
 
-			out := m.svc.propagateDelete(m.ctx, localSession())
+			out := m.svc.propagateDelete(m.ctx, localSession(), noSelf)
 
 			So(out, ShouldResemble, deletePropagation{})
 		})
@@ -299,7 +303,7 @@ func TestPropagateDelete(t *testing.T) {
 		Convey("登录在这次请求里被 server 作废（凭据被拒）：按没登录处理，不给 server 记待删除", func() {
 			m.server.err = server_svc.ErrRefreshRejected
 
-			out := m.svc.propagateDelete(m.ctx, localSession())
+			out := m.svc.propagateDelete(m.ctx, localSession(), noSelf)
 
 			So(out, ShouldResemble, deletePropagation{})
 		})
@@ -308,10 +312,34 @@ func TestPropagateDelete(t *testing.T) {
 			sess := remoteSession()
 			sess.ConversationID = ""
 
-			out := m.svc.propagateDelete(m.ctx, sess)
+			out := m.svc.propagateDelete(m.ctx, sess, noSelf)
 
 			So(m.server.callCount(), ShouldEqual, 0)
 			So(out, ShouldResemble, deletePropagation{carrierFingerprint: propCarrierFP})
 		})
 	})
+}
+
+// 别的设备上有没有这条对话的一份，看它钉在哪台：导入后还没跑过的没有；钉在没配对的设备上的有，
+// 但没有连接可走；钉在本机自己指纹上的在本机。
+func TestRemoteCopy(t *testing.T) {
+	self := func() devicefp.Carrier { return "sha256:self" }
+	for name, c := range map[string]struct {
+		sess    chat_entity.Session
+		carrier devicefp.Carrier
+		row     int64
+	}{
+		"pinned to a paired device":           {*remoteSession(), propCarrierFP, propExecDevice},
+		"pinned to an unpaired device":        {chat_entity.Session{EngineProfileID: 31, ExecDeviceFingerprint: propCarrierFP}, propCarrierFP, 0},
+		"imported, never ran":                 {chat_entity.Session{ExecDeviceID: propExecDevice, ExecDeviceFingerprint: propCarrierFP}, "", 0},
+		"pinned here":                         {chat_entity.Session{EngineProfileID: 31}, "", 0},
+		"pinned with this computer's own one": {chat_entity.Session{EngineProfileID: 31, ExecDeviceID: 7, ExecDeviceFingerprint: "sha256:self"}, "", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			carrier, row := remoteCopy(&c.sess, self)
+			if carrier != c.carrier || row != c.row {
+				t.Fatalf("remoteCopy() = (%q, %d), want (%q, %d)", carrier, row, c.carrier, c.row)
+			}
+		})
+	}
 }

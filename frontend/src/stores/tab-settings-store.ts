@@ -9,7 +9,7 @@ export type TabSettings = {
   groupNewByProject: boolean;
 };
 
-// 默认关闭：升级后不得悄悄改变任何人的标签顺序（spec 决策 7）。
+// 默认关闭：用户自己打开才改标签顺序（spec 决策 7）。
 export const DEFAULT_TAB_SETTINGS: TabSettings = {
   groupNewByProject: false,
 };

@@ -5,17 +5,15 @@ import (
 	"time"
 
 	"github.com/cago-frame/cago/pkg/i18n"
+	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/workspacefs"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
 )
 
@@ -31,54 +29,50 @@ func (s *chatSvc) GetSessionGitState(ctx context.Context, req *GetSessionGitStat
 	if sess == nil {
 		return nil, i18n.NewError(ctx, code.ChatSessionNotFound)
 	}
-	a, err := agent_repo.Agent().Find(ctx, sess.AgentID)
+	place, err := sessionPlace(ctx, sess)
 	if err != nil {
-		return nil, operationFailedWithCause(ctx, err)
+		return nil, err
 	}
-	var be *agent_backend_entity.AgentBackend
-	if a != nil && a.AgentBackendID > 0 {
-		be, err = agent_backend_repo.AgentBackend().Find(ctx, a.AgentBackendID)
-		if err != nil {
-			return nil, operationFailedWithCause(ctx, err)
-		}
-	}
-	return s.getSessionGitStateForSession(ctx, sess, be)
+	return s.gitStateOn(ctx, sess, place.Device)
 }
 
-// getSessionGitStateForSession 按 backend 走本地 / 远端两条路径:
-//   - 本地(含 R13 认领后的本机指纹档):直接调叶子包 workspacefs.GitState 读 cwd。
+// gitStateOn 读会话在 device(空 = 本机)上的 git 状态:
+//   - 本地:直接调叶子包 workspacefs.GitState 读 cwd。
 //   - 远端(claudecode/codex on agentred):经设备连接池调 workspacefs.gitState
 //     RPC,daemon 侧调的是同一份叶子包实现(硬不变量 5:本地会话与远端 agentred
 //     会话行为一致)。
 //
-// 两条路径都遵循同一条容错约定:cwd 解析不出 / 设备未配对 / RPC 调用失败(含
-// 旧 daemon 报「方法不存在」)一律降级为 notARepo=true 让前端折叠 chip 区,不
-// 冒泡 error —— session git chip 是纯展示区域,不应该因为这些情形而挂掉。
-func (s *chatSvc) getSessionGitStateForSession(ctx context.Context, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend) (*GetSessionGitStateResponse, error) {
-	if exec_target_svc.BackendTargetsRemote(be) {
-		return s.getSessionGitStateRemote(ctx, sess, be), nil
+// 在哪台、哪个目录答不出来(无处可跑、项目没有路径、读取失败)时报错,与会话文件同一个错误。
+// 已经知道在哪、只是那里够不着(设备没配对、连不上、RPC 失败)或没有目录时降级为 notARepo=true,
+// 让前端折叠 chip 区。
+func (s *chatSvc) gitStateOn(ctx context.Context, sess *chat_entity.Session, device devicefp.Carrier) (*GetSessionGitStateResponse, error) {
+	var deviceID int64
+	if device != "" {
+		view, err := lookupPairedDevice(ctx, device)
+		if err != nil {
+			return nil, operationFailedWithCause(ctx, err, zap.Int64("sessionId", sess.ID))
+		}
+		if view == nil {
+			return notARepoResponse(), nil
+		}
+		deviceID = view.ID
 	}
-	cwd, err := exec_target_svc.ResolveSessionCwd(ctx, sess, be)
-	if err != nil || cwd == "" {
-		// by-design: cwd 解析失败时 UI chip 不应崩,降级为 notARepo 让前端折叠。
-		return notARepoResponse(), nil //nolint:nilerr // 见上方注释
+	cwd, err := sessionCwd(ctx, sess, device)
+	if err != nil {
+		return nil, err
 	}
-	return &GetSessionGitStateResponse{State: viewFromGitState(workspacefs.GitState(ctx, cwd))}, nil
+	if cwd == "" {
+		return notARepoResponse(), nil
+	}
+	if device == "" {
+		return &GetSessionGitStateResponse{State: viewFromGitState(workspacefs.GitState(ctx, cwd))}, nil
+	}
+	return s.remoteGitState(ctx, deviceID, cwd), nil
 }
 
-// getSessionGitStateRemote 走 workspacefs.gitState RPC 取远端机器上 cwd 的只读
-// git 状态快照。租约借不到(未配对/离线)、cwd 解析失败、RPC 调用失败(含旧
-// daemon 报「方法不存在」)一律降级为 notARepo,与本机分支的容错约定一致。
-func (s *chatSvc) getSessionGitStateRemote(ctx context.Context, sess *chat_entity.Session, be *agent_backend_entity.AgentBackend) *GetSessionGitStateResponse {
-	deviceID, ok := exec_target_svc.LocalPairedDeviceID(ctx, be.DeviceFingerprint)
-	if !ok {
-		return notARepoResponse()
-	}
-	cwd, err := exec_target_svc.ResolveSessionCwd(ctx, sess, be)
-	if err != nil || cwd == "" {
-		return notARepoResponse()
-	}
-
+// remoteGitState 走 workspacefs.gitState RPC 取那台设备上 cwd 的只读 git 状态快照。
+// 租约借不到、RPC 调用失败一律降级为 notARepo。
+func (s *chatSvc) remoteGitState(ctx context.Context, deviceID int64, cwd string) *GetSessionGitStateResponse {
 	lease, err := s.pool().Borrow(ctx, deviceID)
 	if err != nil {
 		return notARepoResponse()

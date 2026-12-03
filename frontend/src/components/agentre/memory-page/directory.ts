@@ -3,7 +3,10 @@
 // 数据来自组织（部门、agent）与项目树两份既有绑定；记忆服务只回 owner 的 kind + id，
 // 名字与身份记号由这里补上。纯函数，不认识组件。
 
-import type { MemoryOwnerRef } from "@agentre-hub/agentre-ui";
+import {
+  buildDepartmentTree,
+  type MemoryOwnerRef,
+} from "@agentre-hub/agentre-ui";
 
 import type { app, department_svc } from "../../../../wailsjs/go/models";
 
@@ -54,18 +57,12 @@ function bySortOrder(a: Sortable, b: Sortable): number {
 function flattenDepartments(
   departments: department_svc.DepartmentItem[],
 ): MemoryDirectoryEntry[] {
-  const ids = new Set(departments.map((d) => d.id));
-  const children = new Map<number, department_svc.DepartmentItem[]>();
-  for (const dept of departments) {
-    // 上级不在列表里（不该发生）的部门按顶层画，免得整枝消失。
-    const parent = ids.has(dept.parentId) ? dept.parentId : 0;
-    const list = children.get(parent) ?? [];
-    list.push(dept);
-    children.set(parent, list);
-  }
+  // 父链成环时环上的部门当场当根（见 department-tree）：每个部门仍然只出现一次，
+  // 也不会因为进不了树而消失。
+  const tree = buildDepartmentTree(departments);
   const out: MemoryDirectoryEntry[] = [];
-  const visit = (parent: number, depth: number) => {
-    for (const dept of [...(children.get(parent) ?? [])].sort(bySortOrder)) {
+  const visit = (nodes: department_svc.DepartmentItem[], depth: number) => {
+    for (const dept of [...nodes].sort(bySortOrder)) {
       out.push({
         key: ownerKey({ kind: "department", id: dept.id }),
         owner: { kind: "department", id: dept.id },
@@ -77,10 +74,10 @@ function flattenDepartments(
           accentColor: dept.accentColor ?? "",
         },
       });
-      visit(dept.id, depth + 1);
+      visit(tree.childrenOf.get(dept.id) ?? [], depth + 1);
     }
   };
-  visit(0, 0);
+  visit(tree.roots, 0);
   return out;
 }
 

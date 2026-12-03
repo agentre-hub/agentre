@@ -8,12 +8,14 @@ import {
   ServerOffline,
   ServerPollLoginToken,
   ServerStartLogin,
+  SyncStatus,
 } from "../../../../wailsjs/go/app/App";
 import { EventsOn } from "../../../../wailsjs/runtime/runtime";
 import type { server_state_entity } from "../../../../wailsjs/go/models";
+import type { SyncVersionMismatch } from "../sync/version-mismatch";
 
 /** 后端 server_svc 发在这个频道上的联机状态变化。 */
-const SERVER_STATE_EVENT = "server.state";
+export const SERVER_STATE_EVENT = "server.state";
 
 export type ServerState = server_state_entity.ServerState;
 
@@ -42,6 +44,10 @@ export function useServerLogin() {
   const [loading, setLoading] = useState(true);
   // 服务端够不着 ≠ 登出:登录态原样留着,后端在退避重试,界面只标「服务端离线」。
   const [serverOffline, setServerOffline] = useState(false);
+  // 同步契约版本不一致也属于账号区要显示的状态:数据源与设置里的同步页是同一个
+  // sync_svc.Status,不从 lastError 里解析。
+  const [syncVersionMismatch, setSyncVersionMismatch] =
+    useState<SyncVersionMismatch | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -51,6 +57,12 @@ export function useServerLogin() {
       // Fresh install / DB hiccup: treat as logged-out rather than crash the
       // panel — matches useRemoteDevices' account.known=false precedent.
       setState(null);
+    }
+    try {
+      const status = await SyncStatus();
+      setSyncVersionMismatch(status?.versionMismatch ?? null);
+    } catch {
+      setSyncVersionMismatch(null);
     }
   }, []);
 
@@ -74,7 +86,8 @@ export function useServerLogin() {
         setServerOffline(false);
         return;
       }
-      // logged_in / logged_out:身份变了,重读 server_state —— 它才是登录态的事实源。
+      // logged_in / logged_out:身份变了,重读 server_state —— 它才是登录态的事实源;
+      // sync_version_*:同步版本变得不一致或恢复一致,随 refresh 一起重读。
       void refresh().catch(() => {});
     });
     return () => off?.();
@@ -84,6 +97,7 @@ export function useServerLogin() {
     state,
     loggedIn: isLoggedIn(state),
     serverOffline,
+    syncVersionMismatch,
     loading,
     refresh,
     // refresh 放在 finally:ServerLogout 会真的失败(logout.go 的 ClearLoginFields

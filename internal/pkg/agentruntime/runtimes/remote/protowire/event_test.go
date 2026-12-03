@@ -187,9 +187,9 @@ func convID(n int64) string {
 	return fmt.Sprintf("00000000-0000-7000-8000-%012d", n)
 }
 
-// Given 旧 agentred 发来的工具调用 / 结果帧(它不认识 cwd,线上就没有这一格);
-// When 桌面端解码;Then Cwd 为空 —— 消费方据此回落到会话工作目录 —— 其余字段照常。
-func TestEventNotification_ToolEventsFromAnOldPeerDecodeWithEmptyCwd(t *testing.T) {
+// Given 不带 cwd 的工具调用 / 结果帧(线上帧没有这一格);When 桌面端解码;
+// Then Cwd 为空 —— 消费方据此回落到会话工作目录 —— 其余字段照常。
+func TestEventNotification_ToolEventsWithoutCwdDecodeWithEmptyCwd(t *testing.T) {
 	for _, frame := range []*agentrewire.RuntimeEventNotification{
 		{ConversationId: convID(1), Seq: 1, Event: &agentrewire.RuntimeEventNotification_ToolCall{
 			ToolCall: &agentrewire.ToolCall{Id: "t1", Name: "Bash"},

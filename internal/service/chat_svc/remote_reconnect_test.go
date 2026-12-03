@@ -13,8 +13,8 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/daemon/client"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -92,7 +92,7 @@ func TestReconnectRemote_SwapsLeaseAndKeepsCacheEntry(t *testing.T) {
 	installPairedDevice(t, ctrl, 7)
 	installExecDaemonRecorder(t, ctrl)
 
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: testDeviceFingerprint(7)}
 	_, err := svc.borrowRemoteRuntime(context.Background(), be, 100)
 	require.NoError(t, err)
 
@@ -140,7 +140,7 @@ func TestBorrowRemoteRuntime_ReusesRuntimeWhilePooledConnLives(t *testing.T) {
 	svc.setConnPoolForTest(pool)
 	installPairedDevice(t, ctrl, 7)
 	installExecDaemonRecorder(t, ctrl)
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: testDeviceFingerprint(7)}
 
 	first, release, err := svc.borrowRemoteRuntimeForTurn(context.Background(), be, 100)
 	require.NoError(t, err)
@@ -184,7 +184,7 @@ func TestBorrowRemoteRuntime_RebuildsRuntimeAfterPooledConnEvicted(t *testing.T)
 	svc.setConnPoolForTest(pool)
 	installPairedDevice(t, ctrl, 7)
 	installExecDaemonRecorder(t, ctrl)
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: testDeviceFingerprint(7)}
 
 	first, release, err := svc.borrowRemoteRuntimeForTurn(context.Background(), be, 100)
 	require.NoError(t, err)
@@ -228,7 +228,7 @@ func TestBorrowRemoteRuntime_RebuildsWhenBorrowLandsOnAnotherPooledConn(t *testi
 	svc.setConnPoolForTest(pool)
 	installPairedDevice(t, ctrl, 7)
 	installExecDaemonRecorder(t, ctrl)
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: testDeviceFingerprint(7)}
 
 	first, release, err := svc.borrowRemoteRuntimeForTurn(context.Background(), be, 100)
 	require.NoError(t, err)
@@ -302,7 +302,7 @@ type noopExecDaemonRecorder struct {
 	chat_repo.SessionRepo
 }
 
-func (noopExecDaemonRecorder) UpdateExecDaemon(context.Context, int64, int64, devicefp.Carrier, int64) error {
+func (noopExecDaemonRecorder) UpdateExecDaemon(context.Context, int64, int64, devicefp.Carrier) error {
 	return nil
 }
 
@@ -313,7 +313,7 @@ func TestReleaseRemoteRuntimeGeneration_ReleasesTheLeaseItHeld(t *testing.T) {
 	svc := &chatSvc{emitter: NoopEmitter{}}
 	svc.setConnPoolForTest(pool)
 	installLockFreePairedDevice(t, 7)
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: testDeviceFingerprint(7)}
 
 	for range rounds {
 		_, release, err := svc.borrowRemoteRuntimeForTurn(context.Background(), be, 100)
@@ -387,7 +387,7 @@ func TestBorrowRemoteRuntime_ConcurrentColdPathsShareOneRuntime(t *testing.T) {
 		svc := &chatSvc{emitter: NoopEmitter{}}
 		svc.setConnPoolForTest(pool)
 		installLockFreePairedDevice(t, 7)
-		be := &agent_backend_entity.AgentBackend{DeviceFingerprint: testDeviceFingerprint(7)}
+		be := &engine_profile_entity.Backend{DeviceFingerprint: testDeviceFingerprint(7)}
 
 		stop := make(chan struct{})
 		var hog sync.WaitGroup
@@ -478,9 +478,6 @@ func (l *coldPathLease) Client() client.ProtobufConnection {
 }
 func (l *coldPathLease) Closed() <-chan struct{} { return l.conn }
 func (l *coldPathLease) Release()                { l.releases.Add(1) }
-func (l *coldPathLease) LLMUpsert(context.Context, *agentrewire.LLMUpsertRequest) (*agentrewire.LLMUpsertResponse, error) {
-	return &agentrewire.LLMUpsertResponse{}, nil
-}
 func (l *coldPathLease) SelfUpdate(context.Context, *agentrewire.AgentredSelfUpdateRequest) (*agentrewire.AgentredSelfUpdateResponse, error) {
 	return &agentrewire.AgentredSelfUpdateResponse{}, nil
 }
@@ -518,9 +515,6 @@ type raceLease struct {
 func (l *raceLease) Client() client.ProtobufConnection { return &noopDaemonClient{} }
 func (l *raceLease) Closed() <-chan struct{}           { return l.conn }
 func (l *raceLease) Release()                          { l.releases.Add(1) }
-func (l *raceLease) LLMUpsert(context.Context, *agentrewire.LLMUpsertRequest) (*agentrewire.LLMUpsertResponse, error) {
-	return &agentrewire.LLMUpsertResponse{}, nil
-}
 func (l *raceLease) SelfUpdate(context.Context, *agentrewire.AgentredSelfUpdateRequest) (*agentrewire.AgentredSelfUpdateResponse, error) {
 	return &agentrewire.AgentredSelfUpdateResponse{}, nil
 }
@@ -580,13 +574,13 @@ func TestBorrowRemoteRuntime_CacheHit_StillRecordsExecDaemon(t *testing.T) {
 	prevRepo := chat_repo.Session()
 	chat_repo.RegisterSession(sessRepo)
 	t.Cleanup(func() { chat_repo.RegisterSession(prevRepo) })
-	sessRepo.EXPECT().UpdateExecDaemon(gomock.Any(), int64(100), int64(7), devicefp.Carrier("sha256:beef"), int64(0)).Return(nil)
-	sessRepo.EXPECT().UpdateExecDaemon(gomock.Any(), int64(101), int64(7), devicefp.Carrier("sha256:beef"), int64(0)).Return(nil)
+	sessRepo.EXPECT().UpdateExecDaemon(gomock.Any(), int64(100), int64(7), devicefp.Carrier("sha256:beef")).Return(nil)
+	sessRepo.EXPECT().UpdateExecDaemon(gomock.Any(), int64(101), int64(7), devicefp.Carrier("sha256:beef")).Return(nil)
 
 	svc := &chatSvc{emitter: NoopEmitter{}}
 	svc.setConnPoolForTest(pool)
 
-	be := &agent_backend_entity.AgentBackend{DeviceFingerprint: "sha256:beef"}
+	be := &engine_profile_entity.Backend{DeviceFingerprint: "sha256:beef"}
 	first, err := svc.borrowRemoteRuntime(context.Background(), be, 100)
 	require.NoError(t, err)
 	second, err := svc.borrowRemoteRuntime(context.Background(), be, 101)
@@ -743,14 +737,13 @@ func TestLoadSession_DoesNotRememberConnStateWithoutActiveTurn(t *testing.T) {
 		"上一轮遗留的重连态泄漏到下一轮 = 一条连接正常的 turn 全程顶着断连指示器")
 }
 
-// Given 某台配对设备上的 daemon 版本过旧(补齐族 RPC 一律 method-not-found),
-// When 桌面端在它上面开一轮 —— 开轮前的能力探测因此落空,
-// Then 这个结论要记到该配对设备上(R18:「且配对设备状态里说明该 daemon 版本过旧」),
-// 而不是只在日志里留一行 Warn。
+// Given 开轮前的高水位探测失败了(session.list 答 method-not-found),
+// When 桌面端在它上面开一轮,
+// Then 这一轮照常开跑 —— 探测只用来给本轮在 seq 时间线上定位,失败时退化成不设下限,
+// 不该把一轮吊死。
 //
-// 这条用例连着钉住整条通路:runtime 的探测 → chat_svc 注入的观察端口 → 设备状态。
-// 少了 remoteRuntimeForDevice 里那行注入,探测结果就永远出不了 internal/pkg。
-func TestRemoteRuntime_OldDaemon_MarksPairedDeviceOutdated(t *testing.T) {
+// 同版本对端一定会答 session.list;这条守的是探测失败时的降级路径,不是版本兼容。
+func TestRemoteRuntime_GivenSessionListProbeFails_WhenRunStarts_ThenTheTurnStillStarts(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	t.Cleanup(ctrl.Finish)
 
@@ -784,8 +777,13 @@ func TestRemoteRuntime_OldDaemon_MarksPairedDeviceOutdated(t *testing.T) {
 	svc.setConnPoolForTest(pool)
 	installExecDaemonRecorder(t, ctrl)
 
-	be := &agent_backend_entity.AgentBackend{
-		DeviceFingerprint: "sha256:beef", Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "x",
+	be := &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+			ID:   1,
+			Name: "x",
+		},
+		DeviceFingerprint: "sha256:beef",
 	}
 	rt, err := svc.borrowRemoteRuntime(context.Background(), be, 100)
 	require.NoError(t, err)

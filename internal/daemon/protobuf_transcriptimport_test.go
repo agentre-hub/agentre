@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	daemonimport "github.com/agentre-hub/agentre/internal/daemon/transcriptimport"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	remotewire "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -28,13 +28,13 @@ func TestProtobufTranscriptImportScanCarriesPerBackendState(t *testing.T) {
 	client, ctx := transcriptImportPeers(t, daemonimport.NewHandlers(daemonimport.Options{
 		Sources: func() []pkgimport.Source {
 			return []pkgimport.Source{
-				&transcriptFakeSource{backend: agent_backend_entity.TypeClaudeCode, candidates: []pkgimport.Candidate{{
-					Backend: agent_backend_entity.TypeClaudeCode, ProviderSessionID: "s-1", Title: "远端那条",
+				&transcriptFakeSource{backend: engine_profile_entity.TypeClaudeCode, candidates: []pkgimport.Candidate{{
+					Backend: engine_profile_entity.TypeClaudeCode, ProviderSessionID: "s-1", Title: "远端那条",
 					Cwd: "/srv/work", EndedAt: time.Date(2026, 8, 3, 12, 0, 0, 0, time.UTC), Turns: 6,
 					Origin: pkgimport.OriginTerminal, Locator: "loc-1",
 				}}},
-				&transcriptFakeSource{backend: agent_backend_entity.TypeCodex},
-				&transcriptFakeSource{backend: agent_backend_entity.TypePiAgent, scanErr: errors.New("permission denied")},
+				&transcriptFakeSource{backend: engine_profile_entity.TypeCodex},
+				&transcriptFakeSource{backend: engine_profile_entity.TypePiAgent, scanErr: errors.New("permission denied")},
 			}
 		},
 	}))
@@ -70,7 +70,7 @@ func TestProtobufTranscriptImportStreamsTurnsPageByPage(t *testing.T) {
 	client, ctx := transcriptImportPeers(t, daemonimport.NewHandlers(daemonimport.Options{
 		Sources: func() []pkgimport.Source {
 			return []pkgimport.Source{&transcriptFakeSource{
-				backend:    agent_backend_entity.TypeClaudeCode,
+				backend:    engine_profile_entity.TypeClaudeCode,
 				transcript: &transcriptFakeTranscript{meta: pkgimport.Meta{ProviderSessionID: "s-1", Turns: 3}, turns: turns},
 			}}
 		},
@@ -162,13 +162,13 @@ func (f *transcriptFakeTranscript) Turns(ctx context.Context, yield func(pkgimpo
 func (f *transcriptFakeTranscript) Close() error { return nil }
 
 type transcriptFakeSource struct {
-	backend    agent_backend_entity.BackendType
+	backend    engine_profile_entity.BackendType
 	candidates []pkgimport.Candidate
 	scanErr    error
 	transcript *transcriptFakeTranscript
 }
 
-func (f *transcriptFakeSource) Backend() agent_backend_entity.BackendType { return f.backend }
+func (f *transcriptFakeSource) Backend() engine_profile_entity.BackendType { return f.backend }
 
 func (f *transcriptFakeSource) Scan(_ context.Context, _ pkgimport.Filter) ([]pkgimport.Candidate, error) {
 	if f.scanErr != nil {
@@ -190,11 +190,11 @@ func (f *transcriptFakeSource) Open(_ context.Context, _ pkgimport.Locator) (pkg
 // 目录里、对着那条原生会话续跑),回放出的轮次落成与跑一轮同形的转录 ——
 // 导入的会话因此和别的会话走同一条镜像通路,不需要第二条。
 func TestProtobufTranscriptImportExecuteOwnsTheSessionAndFeedsCatchup(t *testing.T) {
-	restore := pkgimport.SwapSourceForTest(agent_backend_entity.TypeClaudeCode, &transcriptFakeSource{
-		backend: agent_backend_entity.TypeClaudeCode,
+	restore := pkgimport.SwapSourceForTest(engine_profile_entity.TypeClaudeCode, &transcriptFakeSource{
+		backend: engine_profile_entity.TypeClaudeCode,
 		transcript: &transcriptFakeTranscript{
 			meta: pkgimport.Meta{
-				Backend: agent_backend_entity.TypeClaudeCode, ProviderSessionID: "prov-e2e",
+				Backend: engine_profile_entity.TypeClaudeCode, ProviderSessionID: "prov-e2e",
 				Title: "磁盘上那条", Cwd: "/srv/imported", Turns: 2,
 			},
 			turns: []pkgimport.Turn{
@@ -215,7 +215,7 @@ func TestProtobufTranscriptImportExecuteOwnsTheSessionAndFeedsCatchup(t *testing
 		response, err := protorpc.CallMethod(ctx, rig.cli.Conn(),
 			uint32(agentrewire.RpcMethod_RPC_METHOD_TRANSCRIPT_IMPORT_EXECUTE),
 			protowire.TranscriptExecuteParamsToProto(wire.ExecuteParams{
-				Backend: string(agent_backend_entity.TypeClaudeCode), Locator: "loc-1",
+				Backend: string(engine_profile_entity.TypeClaudeCode), Locator: "loc-1",
 				ConversationID: conversationID, AgentID: 7, AgentSyncID: "agent-sync-e2e",
 			}),
 			func() *agentrewire.TranscriptImportExecuteResponse {
@@ -237,7 +237,7 @@ func TestProtobufTranscriptImportExecuteOwnsTheSessionAndFeedsCatchup(t *testing
 	assert.Equal(t, convID(4242), session.ConversationID)
 	assert.Equal(t, "/srv/imported", session.Cwd, "续跑要回到转录记的那个目录")
 	assert.Equal(t, "prov-e2e", session.ProviderSessionID, "续跑要对上那条 provider 原生会话")
-	assert.Equal(t, string(agent_backend_entity.TypeClaudeCode), session.BackendType)
+	assert.Equal(t, string(engine_profile_entity.TypeClaudeCode), session.BackendType)
 	assert.Equal(t, "磁盘上那条", session.Title)
 	assert.Equal(t, "agent-sync-e2e", session.AgentSyncID)
 	assert.Equal(t, remotewire.SessionLifecycleIdle, session.LifecycleState, "导完在等下一轮,不是在跑")

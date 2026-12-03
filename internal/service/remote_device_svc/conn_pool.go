@@ -29,7 +29,7 @@ import (
 // shutdown 后才会出现,正常调用方记 warn 即可。
 var ErrPoolClosed = errors.New("conn pool closed")
 
-// ErrDeviceNotFound 在 repo 拿不到 device row 时返回。上层(agent_backend_svc
+// ErrDeviceNotFound 在 repo 拿不到 device row 时返回。上层(engine_profile_svc
 // / chat_svc 等)拿到后通常映射成自己的 i18n 错误码。
 var ErrDeviceNotFound = errors.New("remote device not found")
 
@@ -55,7 +55,7 @@ func MapBorrowErr(ctx context.Context, err error, offlineCode int) error {
 	return i18n.NewError(ctx, offlineCode)
 }
 
-// ConnPool 给上层(chat_svc / agent_backend_svc)提供 device-shared 的已鉴权
+// ConnPool 给上层(chat_svc / engine_profile_svc)提供 device-shared 的已鉴权
 // daemon 连接。并发安全;Borrow 与 Lease.Release 可在任意 goroutine 调用。
 //
 // 与 remote_device_watcher_svc 并存,但**不共享 WS** —— watcher 的 WS 只跑
@@ -81,7 +81,6 @@ const defaultDialTimeout = 15 * time.Second
 //   - Release() 幂等。
 type Lease interface {
 	Client() client.ProtobufConnection
-	LLMUpsert(context.Context, *agentrewire.LLMUpsertRequest) (*agentrewire.LLMUpsertResponse, error)
 	// SelfUpdate 触发远程一键升级 RPC(spec「远程一键升级」)。应答只回受理结果:
 	// 受理之后 daemon 会重启,这条连接大概率立刻失效,调用方不应该在这次调用里
 	// 依赖 lease 还能继续用。
@@ -230,9 +229,6 @@ type lease struct {
 func (l *lease) Client() client.ProtobufConnection {
 	return noopCloseClient{ProtobufConnection: l.e.client}
 }
-func (l *lease) LLMUpsert(ctx context.Context, request *agentrewire.LLMUpsertRequest) (*agentrewire.LLMUpsertResponse, error) {
-	return wirecall.LLMUpsert(ctx, l.e.client, request)
-}
 func (l *lease) SelfUpdate(ctx context.Context, request *agentrewire.AgentredSelfUpdateRequest) (*agentrewire.AgentredSelfUpdateResponse, error) {
 	return wirecall.AgentredSelfUpdate(ctx, l.e.client, request)
 }
@@ -249,6 +245,14 @@ type noopCloseClient struct {
 }
 
 func (noopCloseClient) Close() error { return nil }
+
+// DirectRoute reports whether the pooled connection is dialed straight to the
+// agentred (LAN) rather than a channel through the account relay. It is
+// forwarded explicitly because an embedded interface hides optional methods.
+func (c noopCloseClient) DirectRoute() bool {
+	routed, ok := c.ProtobufConnection.(interface{ DirectRoute() bool })
+	return ok && routed.DirectRoute()
+}
 
 // acquire 在 p.mu 已持有时被调。同时取消 idleTimer。
 func (e *entry) acquire() {

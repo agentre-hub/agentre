@@ -5,7 +5,7 @@
 
 import * as React from "react";
 import { DndContext } from "@dnd-kit/core";
-import { CircleAlert, CornerDownRight, Search, Server, X } from "lucide-react";
+import { CircleAlert, CornerDownRight, Cpu, Search, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -13,10 +13,11 @@ import {
   Input,
   buildOrgIndex,
   buildOrgReportsToOptions,
+  buildDepartmentTree,
   type OrgIndexGroup,
 } from "@agentre-hub/agentre-ui";
 
-import type { agent_backend_svc } from "../../../../wailsjs/go/models";
+import type { engine_profile_svc } from "../../../../wailsjs/go/models";
 import { type OrgAgent, type OrgDepartment, type OrgSelection } from "./types";
 import { type DragState } from "./org-index-units";
 import { useOrgIndexDrag } from "./use-org-index-drag";
@@ -29,7 +30,8 @@ import { GroupHeader, InsertLine } from "./org-index-group-header";
 export type OrgIndexProps = {
   departments: OrgDepartment[];
   agents: OrgAgent[];
-  backends: agent_backend_svc.BackendItem[];
+  /** 引擎配置清单：「按引擎配置筛选」那一维的选项。 */
+  engineProfiles: engine_profile_svc.EngineProfileItem[];
   selected: OrgSelection;
   onSelect: (sel: OrgSelection) => void;
   onMoveAgent: (
@@ -62,7 +64,7 @@ export type OrgIndexProps = {
 
 export function OrgIndex(props: OrgIndexProps) {
   const { t } = useTranslation();
-  const { agents, departments, backends, needsSetupReasons } = props;
+  const { agents, departments, engineProfiles, needsSetupReasons } = props;
   const needsSetupAgentIds = React.useMemo(
     () => (needsSetupReasons ? [...needsSetupReasons.keys()] : undefined),
     [needsSetupReasons],
@@ -71,7 +73,7 @@ export function OrgIndex(props: OrgIndexProps) {
   const setNeedsSetup = (on: boolean) => props.onNeedsSetupChange?.(on);
 
   const [search, setSearch] = React.useState("");
-  const [backendId, setBackendId] = React.useState(0);
+  const [engineId, setEngineId] = React.useState(0);
   const [reportsToId, setReportsToId] = React.useState(0);
   const [drag, setDrag] = React.useState<DragState | null>(null);
   const [announcement, setAnnouncement] = React.useState("");
@@ -84,25 +86,25 @@ export function OrgIndex(props: OrgIndexProps) {
   const filters = React.useMemo(
     () => ({
       search,
-      backendId,
+      // 共享投影的这一维按 engineProfileId 过滤；桌面端喂的是生效引擎配置 id（见下）。
+      engineProfileId: engineId,
       reportsToId,
       needsSetupAgentIds: needsSetup ? needsSetupAgentIds : undefined,
     }),
-    [search, backendId, reportsToId, needsSetup, needsSetupAgentIds],
+    [search, engineId, reportsToId, needsSetup, needsSetupAgentIds],
   );
-  // 「一档执行目标都没有」是宿主算的，不由包从 backend 缺席反推（见共享包
-  // types.ts 的 noExecTarget）。LoadOrg 每个 Agent 都带 execTargets（空也是 `[]`），
-  // 所以这里只在**真的收到了一个空列表**时才说没有。
+  // 引擎配置口径（规格 2026-11-25「组织索引」）：行尾写 LoadOrg 解析好的生效配置名，
+  // 跟随时同样写名字；解析不到给 null（不画行尾）。成员不再因没有执行目标而告警。
   const indexAgents = React.useMemo(
     () =>
       agents.map((a) => ({
         ...a,
-        // 包的 OrgAgentModel.agentBackendId 是「按后端筛选」那一维的视图契约，由
-        // 宿主喂。桌面端的真源是 execTargets，①（sort_order 最小的那一档）就是
-        // 这一维要的那个后端。
-        agentBackendId: a.execTargets?.[0]?.agentBackendId ?? 0,
-        noExecTarget:
-          Array.isArray(a.execTargets) && a.execTargets.length === 0,
+        // 包的 OrgAgentModel.engineProfileId 是索引那一维筛选的视图契约，由宿主喂：
+        // 桌面端按生效引擎配置筛。
+        engineProfileId: a.effectiveEngine?.engineProfileId ?? 0,
+        engine: a.effectiveEngine
+          ? { name: a.effectiveEngine.engineProfileName }
+          : null,
       })),
     [agents],
   );
@@ -189,7 +191,7 @@ export function OrgIndex(props: OrgIndexProps) {
   );
 
   // ── 顶栏的两个筛选 + 命中后的 chip ──
-  const backendName = backends.find((b) => b.id === backendId)?.name ?? "";
+  const engineName = engineProfiles.find((p) => p.id === engineId)?.name ?? "";
   const reportsToName =
     reportsToOptions.find((a) => a.id === reportsToId)?.name ?? "";
   const conditions = [
@@ -200,11 +202,11 @@ export function OrgIndex(props: OrgIndexProps) {
           clear: () => setSearch(""),
         }
       : null,
-    backendId > 0
+    engineId > 0
       ? {
-          key: "backend",
-          label: t("org.index.filters.backendLabel", { name: backendName }),
-          clear: () => setBackendId(0),
+          key: "engine",
+          label: t("org.index.filters.engineLabel", { name: engineName }),
+          clear: () => setEngineId(0),
         }
       : null,
     reportsToId > 0
@@ -226,7 +228,7 @@ export function OrgIndex(props: OrgIndexProps) {
   );
   const clearAll = () => {
     setSearch("");
-    setBackendId(0);
+    setEngineId(0);
     setReportsToId(0);
     setNeedsSetup(false);
   };
@@ -262,12 +264,12 @@ export function OrgIndex(props: OrgIndexProps) {
           activeCount={filterChips.length}
           sections={[
             {
-              key: "backend",
-              heading: t("org.index.filters.backendAria"),
-              icon: <Server className="size-3.5" aria-hidden="true" />,
-              value: String(backendId),
-              onValueChange: (value) => setBackendId(Number(value)),
-              options: backends.map((b) => ({ id: b.id, label: b.name })),
+              key: "engine",
+              heading: t("org.index.filters.engineAria"),
+              icon: <Cpu className="size-3.5" aria-hidden="true" />,
+              value: String(engineId),
+              onValueChange: (value) => setEngineId(Number(value)),
+              options: engineProfiles.map((p) => ({ id: p.id, label: p.name })),
             },
             {
               key: "reportsTo",
@@ -440,13 +442,14 @@ function ancestorsInIndex(
   model: ReturnType<typeof buildOrgIndex>,
   departments: OrgDepartment[],
 ): number[] | null {
-  const parentOf = new Map(departments.map((d) => [d.id, d.parentId]));
+  const tree = buildDepartmentTree(departments);
   const chainAbove = (departmentId: number) => {
+    // 树的上级链已经把环断开了，走到根就停。
     const out: number[] = [];
-    let parent = parentOf.get(departmentId) ?? 0;
-    while (parent > 0 && !out.includes(parent)) {
+    let parent = tree.parentOf.get(departmentId) ?? 0;
+    while (parent > 0) {
       out.push(parent);
-      parent = parentOf.get(parent) ?? 0;
+      parent = tree.parentOf.get(parent) ?? 0;
     }
     return out;
   };

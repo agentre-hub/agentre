@@ -42,6 +42,26 @@ describe("ImportPreviewDialog", () => {
     expect(screen.getByText("所属后端不在范围内")).toBeInTheDocument();
   });
 
+  it("引擎配置与设备偏好两个范围显示范围名称，而不是原始范围键", () => {
+    render(
+      <ImportPreviewDialog
+        open
+        onOpenChange={() => {}}
+        preview={{
+          secretsIncluded: true,
+          items: [
+            makeItem({ scope: "engine-profiles", sourceKey: "e1", name: "E1" }),
+            makeItem({ scope: "device-prefs", sourceKey: "d1", name: "D1" }),
+          ],
+        }}
+        onApply={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Engine Profiles")).toBeInTheDocument();
+    expect(screen.getByText("Device Preferences")).toBeInTheDocument();
+    expect(screen.queryByText(/dataBackup\.scopes\./)).toBeNull();
+  });
+
   it("应用时把 actions 传出去", () => {
     const apply = vi.fn().mockResolvedValue(undefined);
     render(

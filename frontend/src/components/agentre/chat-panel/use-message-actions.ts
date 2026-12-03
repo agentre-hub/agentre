@@ -6,7 +6,7 @@ import { useChatStreamsStore } from "@/stores/chat-streams-store";
 
 import type { SetChatPanelNotice } from "./notice";
 import {
-  markSessionRunning,
+  beginTurn,
   optimisticAssistantPlaceholder,
   optimisticUser,
   textOfChatMessage,
@@ -20,6 +20,7 @@ import {
   RegenerateChatMessage,
   RenameChatSession,
 } from "../../../../wailsjs/go/app/App";
+import type { chat_svc } from "../../../../wailsjs/go/models";
 
 type PendingRename = {
   id: number;
@@ -101,6 +102,23 @@ function useMessageActions({
       ? editingMessage
       : null;
 
+  // replaceFrom 把转录截到 kept，后面换成新的一轮。这一轮的行可能已经在表里（它的终态先于
+  // 响应到达），那样的行带着失败原因，比占位新。
+  function replaceFrom(
+    kept: SvcChatMessage[],
+    resp: chat_svc.SendResponse,
+    userText: string,
+  ) {
+    const rows = [
+      optimisticUser(resp.userMessageId, resp.sessionId, userText),
+      optimisticAssistantPlaceholder(resp.assistantMessageId, resp.sessionId),
+    ];
+    setMessages((prev) => [
+      ...kept,
+      ...rows.map((row) => prev.find((m) => m.id === row.id) ?? row),
+    ]);
+  }
+
   function handleRegenerate(messageId: number) {
     if (!sessionId) return;
     setPendingRegenId(messageId);
@@ -146,18 +164,13 @@ function useMessageActions({
         messageId,
         permissionMode: isModeSwitchable ? permissionModeValue : "",
       });
-      markSessionRunning(resp.sessionId);
-      openStream({
+      beginTurn(openStream, {
         name: resp.stream,
         sessionId: resp.sessionId,
         assistantMessageId: resp.assistantMessageId,
         streamStartedAt: Date.now(),
       });
-      setMessages([
-        ...snapshot.slice(0, userIdx),
-        optimisticUser(resp.userMessageId, resp.sessionId, userText),
-        optimisticAssistantPlaceholder(resp.assistantMessageId, resp.sessionId),
-      ]);
+      replaceFrom(snapshot.slice(0, userIdx), resp, userText);
       onSidebarShouldReload?.();
     } catch (e: unknown) {
       console.error("[chat] regenerate failed", e);
@@ -242,18 +255,13 @@ function useMessageActions({
         text: trimmed,
         permissionMode: isModeSwitchable ? permissionModeValue : "",
       });
-      markSessionRunning(resp.sessionId);
-      openStream({
+      beginTurn(openStream, {
         name: resp.stream,
         sessionId: resp.sessionId,
         assistantMessageId: resp.assistantMessageId,
         streamStartedAt: Date.now(),
       });
-      setMessages([
-        ...snapshot.slice(0, targetIdx),
-        optimisticUser(resp.userMessageId, resp.sessionId, trimmed),
-        optimisticAssistantPlaceholder(resp.assistantMessageId, resp.sessionId),
-      ]);
+      replaceFrom(snapshot.slice(0, targetIdx), resp, trimmed);
       onSidebarShouldReload?.();
     } catch (e: unknown) {
       console.error("[chat] edit failed", e);

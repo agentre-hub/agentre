@@ -9,7 +9,7 @@ import (
 	. "github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	pkgcodex "github.com/agentre-hub/agentre/pkg/codex"
 )
@@ -75,7 +75,7 @@ func cliModelCatalog(effective string) func(context.Context, *pkgcodex.Client) (
 	}
 }
 
-func cliModelRunRequest(be *agent_backend_entity.AgentBackend, sessionID int64, mode, value, cwd string) agentruntime.RunRequest {
+func cliModelRunRequest(be *engine_profile_entity.Backend, sessionID int64, mode, value, cwd string) agentruntime.RunRequest {
 	return agentruntime.RunRequest{
 		Backend:      be,
 		SessionID:    sessionID,
@@ -97,7 +97,12 @@ func TestCLIModelSwitch_AppliesOnNextTurnStart(t *testing.T) {
 		})
 		defer restore()
 		r := NewWithPool(pool)
-		be := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}"}
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:    string(engine_profile_entity.TypeCodex),
+				EnvJSON: "{}",
+			},
+		}
 		cwd := t.TempDir()
 		run := func(mode, value string) *agentruntime.RunResult {
 			events, result, err := r.Run(context.Background(), cliModelRunRequest(be, 21, mode, value, cwd))
@@ -155,7 +160,12 @@ func TestCLIModelSwitch_TurnStartRejectionFailsTheTurn(t *testing.T) {
 		})
 		defer restore()
 		r := NewWithPool(nil)
-		be := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}"}
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:    string(engine_profile_entity.TypeCodex),
+				EnvJSON: "{}",
+			},
+		}
 
 		Convey("When 下一轮应用失败, Then 这一轮不开始, 原文交回 chat_svc 的失败通道", func() {
 			events, result, err := r.Run(context.Background(), cliModelRunRequest(be, 22, "fixed", "bad-model", t.TempDir()))
@@ -177,7 +187,12 @@ func TestCLIModelDefaultResolutionFailure(t *testing.T) {
 		})
 		defer restore()
 		r := NewWithPool(nil)
-		be := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}"}
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:    string(engine_profile_entity.TypeCodex),
+				EnvJSON: "{}",
+			},
+		}
 		cwd := t.TempDir()
 		first, _, err := r.Run(context.Background(), cliModelRunRequest(be, 27, "fixed", "gpt-6-luna", cwd))
 		require.NoError(t, err)
@@ -208,7 +223,12 @@ func TestCLIModelState(t *testing.T) {
 		})
 		defer restore()
 		r := NewWithPool(nil)
-		be := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}"}
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:    string(engine_profile_entity.TypeCodex),
+				EnvJSON: "{}",
+			},
+		}
 		cwd := t.TempDir()
 		run := func(mode, value string) error {
 			events, _, err := r.Run(context.Background(), cliModelRunRequest(be, 24, mode, value, cwd))
@@ -278,7 +298,12 @@ func TestCLIModelDefaultResolutionIsReused(t *testing.T) {
 			return sess, nil
 		})
 		defer restore()
-		be := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), EnvJSON: "{}"}
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:    string(engine_profile_entity.TypeCodex),
+				EnvJSON: "{}",
+			},
+		}
 		cwd := t.TempDir()
 		run := func() *agentruntime.RunResult {
 			events, result, err := r.Run(context.Background(), cliModelRunRequest(be, 26, "cli-default", "", cwd))
@@ -301,7 +326,12 @@ func TestCLIModelDefaultResolutionIsReused(t *testing.T) {
 // 同一个 app-server 进程（决策 6），否则每次切换都重启 CLI。
 func TestCLIModelChoiceKeepsLaunchIdentity(t *testing.T) {
 	Convey("Given a codex backend with its own default model", t, func() {
-		be := &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), DefaultModel: "gpt-5.5"}
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:         string(engine_profile_entity.TypeCodex),
+				DefaultModel: "gpt-5.5",
+			},
+		}
 		base := cliModelRunRequest(be, 23, "", "", "/tmp/work")
 		identity := launchIdentity(base)
 

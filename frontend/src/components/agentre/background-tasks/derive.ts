@@ -47,7 +47,7 @@ export function deriveBackgroundTasks(
     const sa = block.subagent;
     const toolUseId = block.toolUseId;
     if (!toolUseId || !sa) return;
-    // 只收后台 Bash(local_bash)与后台 subagent(local_agent);空/未知 kind(旧帧)
+    // 只收后台 Bash(local_bash)与后台 subagent(local_agent);空/未知 kind
     // 排除,避免展示无法归类的神秘块。
     if (sa.kind !== "local_bash" && sa.kind !== "local_agent") return;
     // CLI 对每一次 Bash / 每个 subagent 都发 task 帧,kind 不足以判定「后台」;还要看工具

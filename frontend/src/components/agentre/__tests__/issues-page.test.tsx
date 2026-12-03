@@ -31,9 +31,8 @@ const appMocks = vi.hoisted(() => ({
   ListChatAgents: vi.fn(),
   SyncStatus: vi.fn(),
   SyncAcknowledgeBoardJoinNotice: vi.fn(),
-  ListAgentExecTargetAvailability: vi.fn(),
-  ListAgentBackends: vi.fn(),
-  ServerListDevices: vi.fn(),
+  ListNewSessionCandidates: vi.fn(),
+  ListEngineProfiles: vi.fn(),
   ListLLMProviders: vi.fn(),
   ListLLMModels: vi.fn(),
 }));
@@ -97,9 +96,24 @@ beforeEach(() => {
     enabled: true,
     boardJoinNoticePending: false,
   });
-  appMocks.ListAgentExecTargetAvailability.mockResolvedValue([]);
-  appMocks.ListAgentBackends.mockResolvedValue({ items: [] });
-  appMocks.ServerListDevices.mockResolvedValue([]);
+  appMocks.ListNewSessionCandidates.mockResolvedValue({
+    found: true,
+    chosen: "fp-self",
+    chosenBy: "account_order",
+    engine: { id: 1, name: "Standard", runtime: "claudecode" },
+    devices: [
+      {
+        fingerprint: "fp-self",
+        name: "",
+        kind: "desktop",
+        isSelf: true,
+        eligible: true,
+        chosen: true,
+        projectPath: "/p",
+      },
+    ],
+  });
+  appMocks.ListEngineProfiles.mockResolvedValue({ items: [] });
   appMocks.ListLLMProviders.mockResolvedValue({ items: [] });
   appMocks.ListLLMModels.mockResolvedValue({ items: [] });
 });
@@ -345,7 +359,7 @@ describe("IssuesPage", () => {
     );
   });
 
-  it("Given the new task button, When a title is typed and saved, Then the task is created with the three execution fields", async () => {
+  it("Given the new task button, When a title is typed and saved, Then the task is created with the execution fields empty", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     appMocks.IssueCreate.mockResolvedValue({ id: 9 });
     render(<IssuesPage />);
@@ -360,7 +374,8 @@ describe("IssuesPage", () => {
         expect.objectContaining({
           title: "ship it",
           assigneeAgentID: 0,
-          agentBackendID: 0,
+          engineProfileId: 0,
+          deviceFingerprint: "",
           llmProviderKey: "",
           llmModelKey: "",
         }),
@@ -396,18 +411,19 @@ describe("IssuesPage", () => {
     expect(excerpt).toHaveTextContent("the callback drops it");
   });
 
-  it("Given no agent on the task form, When the execution pills render, Then the machine and model pills are disabled", async () => {
+  it("Given no agent on the task form, When the execution pills render, Then the engine, device and model pills are disabled", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     render(<IssuesPage />);
     await screen.findByTestId("board-card-142");
 
     await user.click(screen.getByRole("button", { name: "New task" }));
 
-    expect(await screen.findByTestId("exec-target-pill")).toBeDisabled();
+    expect(await screen.findByTestId("engine-pill")).toBeDisabled();
+    expect(screen.getByTestId("device-pill")).toBeDisabled();
     expect(screen.getByTestId("model-pill")).toBeDisabled();
   });
 
-  it("Given a task that already has an agent, machine and model, When the agent is cleared, Then none of the three is saved", async () => {
+  it("Given a task that already has an agent, engine profile, device and model, When the agent is cleared, Then none of them is saved", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     appMocks.IssueList.mockResolvedValue(
       boardResponse({
@@ -415,7 +431,8 @@ describe("IssuesPage", () => {
           {
             ...card,
             assigneeAgentID: 7,
-            agentBackendID: 11,
+            engineProfileId: 2,
+            deviceFingerprint: "fp-self",
             llmProviderKey: "prov",
             llmModelKey: "model",
           },
@@ -427,18 +444,8 @@ describe("IssuesPage", () => {
         { id: 7, name: "Ada", color: "agent-1", backendType: "claudecode" },
       ],
     });
-    appMocks.ListAgentExecTargetAvailability.mockResolvedValue([
-      {
-        agentBackendId: 11,
-        available: true,
-        reason: "",
-        hint: "",
-        projectPath: "/p",
-        kind: "local",
-      },
-    ]);
-    appMocks.ListAgentBackends.mockResolvedValue({
-      items: [{ id: 11, type: "claudecode", name: "本机", deviceId: "" }],
+    appMocks.ListEngineProfiles.mockResolvedValue({
+      items: [{ id: 2, name: "Review", type: "codex", active: true }],
     });
     appMocks.IssueUpdate.mockResolvedValue({});
     render(<IssuesPage />);
@@ -455,7 +462,8 @@ describe("IssuesPage", () => {
       expect(appMocks.IssueUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
           assigneeAgentID: 0,
-          agentBackendID: 0,
+          engineProfileId: 0,
+          deviceFingerprint: "",
           llmProviderKey: "",
           llmModelKey: "",
         }),
@@ -463,25 +471,15 @@ describe("IssuesPage", () => {
     );
   });
 
-  it("Given a machine whose backend type differs from the agent's, When it is picked, Then the model pill follows the machine", async () => {
+  it("Given an engine profile whose runtime differs from the agent's, When it is picked, Then the model pill follows the engine profile", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     appMocks.ListChatAgents.mockResolvedValue({
       agents: [
         { id: 7, name: "Ada", color: "agent-1", backendType: "claudecode" },
       ],
     });
-    appMocks.ListAgentExecTargetAvailability.mockResolvedValue([
-      {
-        agentBackendId: 11,
-        available: true,
-        reason: "",
-        hint: "",
-        projectPath: "/p",
-        kind: "local",
-      },
-    ]);
-    appMocks.ListAgentBackends.mockResolvedValue({
-      items: [{ id: 11, type: "openclaw", name: "OpenClaw", deviceId: "" }],
+    appMocks.ListEngineProfiles.mockResolvedValue({
+      items: [{ id: 11, name: "OpenClaw", type: "openclaw", active: true }],
     });
     render(<IssuesPage />);
     await screen.findByTestId("board-card-142");
@@ -489,16 +487,51 @@ describe("IssuesPage", () => {
     await user.click(screen.getByRole("button", { name: "New task" }));
     await user.click(await screen.findByTestId("task-pill-agent"));
     await user.click(await screen.findByTestId("task-agent-7"));
-    // claudecode 的 Agent → 模型可选；换到一台 openclaw 的机器 → 那一颗关掉。
+    // claudecode 的 Agent → 模型可选；换到一份 openclaw 的引擎配置 → 那一颗关掉。
     await waitFor(() =>
       expect(screen.getByTestId("board-model-pill")).not.toBeDisabled(),
     );
 
-    await user.click(await screen.findByTestId("board-exec-target-pill"));
-    await user.click(await screen.findByTestId("board-exec-target-row-11"));
+    await user.click(await screen.findByTestId("board-engine-pill"));
+    await user.click(await screen.findByTestId("board-engine-row-11"));
 
     await waitFor(() =>
       expect(screen.getByTestId("board-model-pill")).toBeDisabled(),
+    );
+  });
+
+  it("Given an agent, engine profile and device are picked, When the task is saved, Then the write carries them", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    appMocks.IssueCreate.mockResolvedValue({ id: 9 });
+    appMocks.ListChatAgents.mockResolvedValue({
+      agents: [
+        { id: 7, name: "Ada", color: "agent-1", backendType: "claudecode" },
+      ],
+    });
+    appMocks.ListEngineProfiles.mockResolvedValue({
+      items: [{ id: 2, name: "Review", type: "codex", active: true }],
+    });
+    render(<IssuesPage />);
+    await screen.findByTestId("board-card-142");
+
+    await user.click(screen.getByRole("button", { name: "New task" }));
+    await user.type(await screen.findByTestId("task-title"), "ship it");
+    await user.click(await screen.findByTestId("task-pill-agent"));
+    await user.click(await screen.findByTestId("task-agent-7"));
+    await user.click(await screen.findByTestId("board-engine-pill"));
+    await user.click(await screen.findByTestId("board-engine-row-2"));
+    await user.click(await screen.findByTestId("board-device-pill"));
+    await user.click(await screen.findByTestId("board-device-row-fp-self"));
+    await user.click(screen.getByTestId("task-form-submit"));
+
+    await waitFor(() =>
+      expect(appMocks.IssueCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          assigneeAgentID: 7,
+          engineProfileId: 2,
+          deviceFingerprint: "fp-self",
+        }),
+      ),
     );
   });
 
@@ -567,7 +600,7 @@ describe("IssuesPage 开始会话与关联会话", () => {
     return tab?.meta;
   }
 
-  it("Given a task with assigned agent, backend and model, When Start session is chosen, Then the new-session tab is pre-selected from the task and seeded with title and description", async () => {
+  it("Given a task with assigned agent, engine profile, device and model, When Start session is chosen, Then the new-session tab is pre-selected from the task and seeded with title and description", async () => {
     appMocks.ListChatAgents.mockResolvedValue({ agents });
     appMocks.IssueList.mockResolvedValue(
       boardResponse({
@@ -575,7 +608,8 @@ describe("IssuesPage 开始会话与关联会话", () => {
           {
             ...card,
             assigneeAgentID: 7,
-            agentBackendID: 9,
+            engineProfileId: 9,
+            deviceFingerprint: "fp-box",
             llmProviderKey: "acme",
             llmModelKey: "m1",
           },
@@ -594,7 +628,8 @@ describe("IssuesPage 开始会话与关联会话", () => {
       seed: {
         text: "fix OAuth state loss\n\nthe callback drops it",
         issueId: 142,
-        backendId: 9,
+        engineProfileId: 9,
+        execDevice: "fp-box",
         providerKey: "acme",
         modelKey: "m1",
       },
@@ -616,7 +651,8 @@ describe("IssuesPage 开始会话与关联会话", () => {
     expect(meta).toMatchObject({ kind: "new", projectId: 4, agentId: 3 });
     const seed = (meta as { seed: Record<string, unknown> }).seed;
     expect(seed.text).toBe("fix OAuth state loss");
-    expect(seed.backendId).toBeUndefined();
+    expect(seed.engineProfileId).toBeUndefined();
+    expect(seed.execDevice).toBeUndefined();
     expect(seed.providerKey).toBeUndefined();
   });
 

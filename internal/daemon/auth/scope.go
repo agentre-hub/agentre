@@ -46,13 +46,13 @@ var methodScopes = map[agentrewire.RpcMethod]Scope{
 	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CAPABILITIES:    ScopeRead,
 	agentrewire.RpcMethod_RPC_METHOD_HEALTH_PING:             ScopeRead,
 	agentrewire.RpcMethod_RPC_METHOD_CLI_MODELS_LIST:         ScopeRead,
+	agentrewire.RpcMethod_RPC_METHOD_DEVICE_FACTS:            ScopeRead,
 
 	// chat: start, continue, steer, stop, answer questions, per-session overrides.
 	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_RUN:                  ScopeChat,
 	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_STEER:                ScopeChat,
 	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_CANCEL_STEER:         ScopeChat,
 	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_ABORT:                ScopeChat,
-	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_DRAIN_PENDING:        ScopeChat,
 	agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SUBMIT_ANSWER:        ScopeChat,
 	agentrewire.RpcMethod_RPC_METHOD_SET_MODEL_TARGET:             ScopeChat,
 	agentrewire.RpcMethod_RPC_METHOD_SET_SESSION_REASONING_EFFORT: ScopeChat,

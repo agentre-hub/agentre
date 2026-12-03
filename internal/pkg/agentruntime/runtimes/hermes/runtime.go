@@ -14,7 +14,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 )
@@ -94,7 +94,7 @@ func (a *activeTurn) closeOut() {
 var defaultRuntime = New()
 
 func init() {
-	agentruntime.RegisterRuntime(agent_backend_entity.TypeHermes, defaultRuntime)
+	agentruntime.RegisterRuntime(engine_profile_entity.TypeHermes, defaultRuntime)
 }
 
 // New returns a Runtime wired to the real gateway dialer and the process-wide

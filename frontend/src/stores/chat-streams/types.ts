@@ -3,7 +3,11 @@
 //
 // 纯类型,没有实现。
 
-import type { ChatStreamEvent, ChatStreamUsage } from "@/hooks/use-chat-stream";
+import type {
+  ChatStreamEvent,
+  ChatStreamUsage,
+  TurnEndEvent,
+} from "@/hooks/use-chat-stream";
 
 import type { chat_svc, view } from "../../../wailsjs/go/models";
 
@@ -134,8 +138,16 @@ export type LiveStream = {
 // 嵌套而非 `Map<`${sid}:${mid}`, LiveStream>` 复合键:会话级 selector
 // (`s.streams.get(sessionId)`)保持 O(1) 且引用稳定 —— 别的会话在流不会让本
 // panel 重渲染。
-export type State = {
+export type StreamsState = {
   streams: Map<number, Map<number, LiveStream>>;
+};
+
+export type State = StreamsState & {
+  // endedTurns：后端宣布过结束的轮（应用级终态，见 endTurn），会话 → assistant 消息 id。它让
+  // 后到的、重复的终态不再收口一次，并拦住晚到的开流（终态先于 Send 的响应、旧快照还报着流名）——
+  // 那样的流再也等不到终态。只认应用级终态：后台 subagent 活动可能与在跑的那一轮共用一条流，
+  // 流上的 done 不一定是那一轮的。消息 id 不复用，条目不清。
+  endedTurns: ReadonlyMap<number, ReadonlySet<number>>;
 };
 
 export type Actions = {
@@ -317,6 +329,9 @@ export type Actions = {
     assistantMessageId: number,
     event: ChatStreamEvent,
   ) => void;
+  // endTurn 按应用级终态收口一轮，幂等：这一轮的流还开着就收掉它；流从没开过、也没收过它自己
+  // 的终态时补记一次结束。会话状态只在没有更新的一轮时写。
+  endTurn: (event: TurnEndEvent) => void;
   // consumeSteer 处理后端确认已消费的排队消息：清掉对应 queue chip，
   // 把 live stream 切到新的 assistant 占位，并 bump tick 让 ChatPanel reload 消息段。
   consumeSteer: (

@@ -337,8 +337,8 @@ func eventError(prefix, message string) error {
 }
 
 // matchesSession 判断一条帧是否属于本轮。网关把请求 key 规范化成
-// agent:<agentId>:<key>,而 chat.send 的应答不回报规范化结果 —— 认领之前用后缀
-// 匹配认自己的会话(请求 key 形如 agentre:<backendID>:<sessionID>,全局唯一)。
+// agent:<agentId>:<key>,而 chat.send 的应答不回报规范化结果 —— 认领之前用规范
+// 前缀匹配认自己的会话。
 func (a *activeTurn) matchesSession(key string) bool {
 	key = strings.TrimSpace(key)
 	if key == "" || key == a.sessionKey {
@@ -347,7 +347,22 @@ func (a *activeTurn) matchesSession(key string) bool {
 	if a.sessionKeyCanonical {
 		return false
 	}
-	return strings.HasSuffix(key, ":"+a.sessionKey)
+	return a.isOwnCanonicalKey(key)
+}
+
+// isOwnCanonicalKey 判断 key 是否是网关为本轮请求的会话 key 加的规范前缀形式
+// agent:<agentId>:<sessionKey>。agentId 不含冒号 —— 否则另一条更长的会话 key
+// 只要以 ":<本会话 key>" 结尾就会被误认(一个 key 是另一个的后缀)。
+func (a *activeTurn) isOwnCanonicalKey(key string) bool {
+	rest, ok := strings.CutPrefix(key, "agent:")
+	if !ok {
+		return false
+	}
+	suffix := ":" + a.sessionKey
+	if !strings.HasSuffix(rest, suffix) {
+		return false
+	}
+	return !strings.Contains(strings.TrimSuffix(rest, suffix), ":")
 }
 
 // adoptSessionKey 记下网关规范化后的会话 key,并同步到 RunResult —— chat_svc 据此
@@ -358,7 +373,7 @@ func (a *activeTurn) adoptSessionKey(key string) {
 	if key == "" || a.sessionKeyCanonical || key == a.sessionKey {
 		return
 	}
-	if !strings.HasSuffix(key, ":"+a.sessionKey) {
+	if !a.isOwnCanonicalKey(key) {
 		return
 	}
 	a.sessionKey = key

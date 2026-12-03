@@ -4,12 +4,14 @@
 // 任何想知道一个 session 当前 agentStatus / needsAttention / permissionMode 的
 // 渲染处（tab / sidebar 行 / 详情 toolbar）都从这里读，不再各自维护 overlay。
 //
-// 写入路径有 4 条，全部往这里汇：
+// 写入路径有 5 条，全部往这里汇：
 //   1. chat-agents-store.reload() 拉回 ListChatAgents 后 bulkUpsert 所有 sessions。
 //   2. useChatSession.reload() 拉回 LoadChatSession 后 upsert 单条。
-//   3. ChatPanel.doSend / Regenerate / Edit 成功后乐观 upsert("running")，
-//      不依赖后端在 turn 起手时 emit session_status。
+//   3. 一轮起手时 chat-panel 的 beginTurn 乐观 upsert("running")，不依赖后端在
+//      turn 起手时 emit session_status。
 //   4. ChatStreamsHost 收到 session_status 事件后 upsert。
+//   5. ChatStreamsHost 收到应用级终态（chat:turn-end）：终态经 chat-streams-store 的 endTurn
+//      写入，没能开跑的一轮经 noteUnsavedTurn 记在内存里。
 //
 // 同值短路（upsert 内、bulkUpsert 逐条）保证只有真的字段变化才换 Map 引用，
 // 避免 ListChatAgents 一刷就让所有订阅者集体 re-render。
@@ -19,7 +21,7 @@ import { create } from "zustand";
 import type { chat_svc } from "../../wailsjs/go/models";
 
 // SessionStatusPatch 类型定义已统一到 @/stores/types，此处 import 供内部用 + re-export。
-import type { AgentStatus, SessionStatusPatch } from "./types";
+import type { AgentStatus, SessionStatusPatch, UnsavedTurn } from "./types";
 export type { SessionStatusPatch };
 
 // DoneEvent 对应 turn 结束时的各种终态事件。
@@ -36,6 +38,9 @@ export type DoneEvent =
       kind: "error";
       error?: string;
       message?: chat_svc.ChatMessage;
+      // 还没开始流式就结束的一轮随应用级终态带上的用户消息；launchMessageId 是失败的那一行。
+      userMessages?: chat_svc.ChatMessage[];
+      launchMessageId?: number;
       [key: string]: unknown;
     }
   | { kind: "aborted"; message?: chat_svc.ChatMessage; [key: string]: unknown }
@@ -56,6 +61,9 @@ export type SessionStatusValue = {
   doneTick: number;
   // lastDoneEvent 缓存最近一次结束事件，供 ChatPanel 做副作用（MarkRead/错误文案等）。
   lastDoneEvent: DoneEvent | null;
+  // unsavedTurn 非空时，会话行是空闲的也显示成出错，直到新的一轮开始或结束、或用户关掉提示
+  // （库里没有这次失败，快照不能把它抹掉）。
+  unsavedTurn?: UnsavedTurn | null;
 };
 
 type State = {
@@ -72,17 +80,55 @@ type Actions = {
   remove: (sessionId: number) => void;
   // bumpDone 自增 doneTick 并记录最近事件；由 chat-streams-store 调用。
   bumpDone: (sessionId: number, ev: DoneEvent) => void;
+  // noteUnsavedTurn 记下一轮没能开跑、什么都没保存的失败。会话正在跑时不记；在等用户处理时
+  // 只给提示、不盖掉等待。
+  noteUnsavedTurn: (
+    sessionId: number,
+    turn: Omit<UnsavedTurn, "savedStatus">,
+  ) => void;
+  // clearUnsavedTurn 撤掉上面那条，状态回到会话行真正的那个。
+  clearUnsavedTurn: (sessionId: number) => void;
   // 测试隔离用，生产代码不该调。
   __reset: () => void;
 };
 
-function isSamePatch(a: SessionStatusValue, b: SessionStatusPatch): boolean {
-  return (
-    a.agentStatus === b.agentStatus &&
-    a.needsAttention === b.needsAttention &&
-    (a.permissionMode ?? "") === (b.permissionMode ?? "") &&
-    (b.bgRunning ?? a.bgRunning ?? false) === (a.bgRunning ?? false)
-  );
+// shownStatus：会话行是 saved 时该显示的状态。
+function shownStatus(saved: AgentStatus, unsaved: boolean): AgentStatus {
+  return unsaved && saved === "idle" ? "error" : saved;
+}
+
+// applyPatch 把一次写入合进条目；没有字段变化时交回原对象（订阅者不动）。
+// 新的一轮开始（running）时，上一次没保存的失败作废。
+function applyPatch(
+  prev: SessionStatusValue | undefined,
+  patch: SessionStatusPatch,
+): SessionStatusValue {
+  let unsavedTurn =
+    patch.agentStatus === "running" ? null : (prev?.unsavedTurn ?? null);
+  if (unsavedTurn && unsavedTurn.savedStatus !== patch.agentStatus) {
+    unsavedTurn = { ...unsavedTurn, savedStatus: patch.agentStatus };
+  }
+  const agentStatus = shownStatus(patch.agentStatus, unsavedTurn !== null);
+  const bgRunning = patch.bgRunning ?? prev?.bgRunning ?? false;
+  if (
+    prev &&
+    prev.agentStatus === agentStatus &&
+    prev.needsAttention === patch.needsAttention &&
+    (prev.permissionMode ?? "") === (patch.permissionMode ?? "") &&
+    bgRunning === (prev.bgRunning ?? false) &&
+    (prev.unsavedTurn ?? null) === unsavedTurn
+  ) {
+    return prev;
+  }
+  return {
+    agentStatus,
+    needsAttention: patch.needsAttention,
+    permissionMode: patch.permissionMode,
+    bgRunning,
+    doneTick: prev?.doneTick ?? 0,
+    lastDoneEvent: prev?.lastDoneEvent ?? null,
+    unsavedTurn,
+  };
 }
 
 export const useSessionStatusStore = create<State & Actions>((set) => ({
@@ -91,16 +137,10 @@ export const useSessionStatusStore = create<State & Actions>((set) => ({
   upsert: (sessionId, patch) =>
     set((state) => {
       const prev = state.statuses.get(sessionId);
-      if (prev && isSamePatch(prev, patch)) return state;
+      const next = applyPatch(prev, patch);
+      if (next === prev) return state;
       const statuses = new Map(state.statuses);
-      statuses.set(sessionId, {
-        agentStatus: patch.agentStatus,
-        needsAttention: patch.needsAttention,
-        permissionMode: patch.permissionMode,
-        bgRunning: patch.bgRunning ?? prev?.bgRunning ?? false,
-        doneTick: prev?.doneTick ?? 0,
-        lastDoneEvent: prev?.lastDoneEvent ?? null,
-      });
+      statuses.set(sessionId, next);
       return { statuses };
     }),
 
@@ -110,15 +150,9 @@ export const useSessionStatusStore = create<State & Actions>((set) => ({
       const statuses = new Map(state.statuses);
       for (const [sid, patch] of entries) {
         const prev = statuses.get(sid);
-        if (prev && isSamePatch(prev, patch)) continue;
-        statuses.set(sid, {
-          agentStatus: patch.agentStatus,
-          needsAttention: patch.needsAttention,
-          permissionMode: patch.permissionMode,
-          bgRunning: patch.bgRunning ?? prev?.bgRunning ?? false,
-          doneTick: prev?.doneTick ?? 0,
-          lastDoneEvent: prev?.lastDoneEvent ?? null,
-        });
+        const next = applyPatch(prev, patch);
+        if (next === prev) continue;
+        statuses.set(sid, next);
         changed = true;
       }
       return changed ? { statuses } : state;
@@ -142,9 +176,42 @@ export const useSessionStatusStore = create<State & Actions>((set) => ({
         bgRunning: prev?.bgRunning ?? false,
         doneTick: (prev?.doneTick ?? 0) + 1,
         lastDoneEvent: ev,
+        unsavedTurn: prev?.unsavedTurn ?? null,
       };
       const statuses = new Map(state.statuses);
       statuses.set(sessionId, next);
+      return { statuses };
+    }),
+
+  noteUnsavedTurn: (sessionId, turn) =>
+    set((state) => {
+      const prev = state.statuses.get(sessionId);
+      if (prev?.agentStatus === "running") return state;
+      const savedStatus =
+        prev?.unsavedTurn?.savedStatus ?? prev?.agentStatus ?? "idle";
+      const statuses = new Map(state.statuses);
+      statuses.set(sessionId, {
+        needsAttention: false,
+        bgRunning: false,
+        doneTick: 0,
+        lastDoneEvent: null,
+        ...prev,
+        agentStatus: shownStatus(savedStatus, true),
+        unsavedTurn: { ...turn, savedStatus },
+      });
+      return { statuses };
+    }),
+
+  clearUnsavedTurn: (sessionId) =>
+    set((state) => {
+      const prev = state.statuses.get(sessionId);
+      if (!prev?.unsavedTurn) return state;
+      const statuses = new Map(state.statuses);
+      statuses.set(sessionId, {
+        ...prev,
+        agentStatus: prev.unsavedTurn.savedStatus,
+        unsavedTurn: null,
+      });
       return { statuses };
     }),
 
@@ -182,18 +249,4 @@ export function normalizeSessionSnapshot(
     agentStatus: live.agentStatus,
     needsAttention: live.needsAttention,
   };
-}
-
-// markSessionRunning 在 Send / Regenerate / Edit 成功返回后乐观把 session 翻成
-// running 态。后端落库已经是 running,但 turn 起手没 emit session_status 事件,
-// 不补一刀的话 tab / toolbar / sidebar 读 session-status-store 会停在 idle。
-// permissionMode 取 store 当前值,避免覆盖刚 set 的 plan/default 等。
-export function markSessionRunning(sessionId: number): void {
-  if (!sessionId) return;
-  const prev = useSessionStatusStore.getState().statuses.get(sessionId);
-  useSessionStatusStore.getState().upsert(sessionId, {
-    agentStatus: "running",
-    needsAttention: false,
-    permissionMode: prev?.permissionMode,
-  });
 }

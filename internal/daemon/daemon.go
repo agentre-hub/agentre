@@ -25,6 +25,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"github.com/glebarez/sqlite"
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/proto"
 	"gorm.io/gorm"
 
 	"github.com/agentre-hub/agentre/internal/daemon/auth"
@@ -33,6 +34,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/identity"
 	"github.com/agentre-hub/agentre/internal/daemon/lancert"
+	"github.com/agentre-hub/agentre/internal/daemon/leases"
 	daemonmigrations "github.com/agentre-hub/agentre/internal/daemon/migrations"
 	"github.com/agentre-hub/agentre/internal/daemon/pairing"
 	"github.com/agentre-hub/agentre/internal/daemon/portforward"
@@ -40,8 +42,10 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/repository/session_repo"
 	"github.com/agentre-hub/agentre/internal/daemon/sessions"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
+	"github.com/agentre-hub/agentre/internal/daemon/syncgate"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/devicefacts"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/claudecode"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
@@ -56,6 +60,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/port_forward_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
@@ -94,6 +99,11 @@ type Options struct {
 	// 集成测试传入 stub 屏蔽真实网络 / 真实 keychain。
 	CCUsageFetcher handlers.CCUsageFetcher
 
+	// DeviceFactsRuntimes 替换设备情况里的运行时探测(四种已知 CLI 的路径 / 版本 /
+	// 登录态)。留空 → devicefacts.DefaultRuntimeProbe;测试传入替身,免得真的去跑
+	// 本机 CLI 的 --version。
+	DeviceFactsRuntimes func(ctx context.Context) []syncwire.RuntimeFact
+
 	// directAddressReachable decides whether another machine can reach a direct
 	// address host; nil means reachableFromAnotherMachine. Unexported on purpose:
 	// only this package's tests replace it, so a daemon bound to 127.0.0.1 can
@@ -110,6 +120,15 @@ type Daemon struct {
 	ratelim        *pairing.RateLimiter
 	auth           *auth.AuthHandlers
 	engineSnapshot *enginesnapshot.Manager
+	// leases 是账号供应商 key 的内存租约(向账号服务器申请的,与桌面端随一轮附带的),
+	// 从不落盘;重启即空,第一次用时重新申请。
+	leases *leases.Manager
+	// syncGate 是与账号 server 的同步契约版本状态,只在内存里:引擎快照、租约与设备情况
+	// 上报共用这一份,state 里的账号供应商元数据能不能用也由它决定。
+	syncGate *syncgate.Gate
+	// deviceFacts 是这台机器的设备情况:device.facts 读它,连上中继 / 快照变化 /
+	// 周期检查时它决定要不要报给账号 server。
+	deviceFacts *accountDeviceFacts
 
 	// db is agentred's own SQLite handle (session durability: daemon_sessions
 	// + the transcript tables chat_messages / chat_message_blocks /
@@ -944,11 +963,20 @@ func New(opts Options) (*Daemon, error) {
 	hubOpts.RefreshCredential = d.credRefresher.refreshNow
 	d.hub = relaytransport.NewHubLink(hubOpts)
 	d.mux = relaytransport.NewMultiplexer(d.hub)
+	d.syncGate = syncgate.New(d.state.AccountConnection)
+	d.state.GateAccountProviders(func() bool { return d.syncGate.Refusal() == nil })
 	d.engineSnapshot = enginesnapshot.New(enginesnapshot.Options{
 		State:       d.state,
 		ServerURL:   d.relayServerURL,
 		AccessToken: d.currentAccessToken,
+		Gate:        d.syncGate,
+		// 账号引擎可能变了:ACP 命令能否解析、服务型引擎有没有凭据要重新核对。
+		OnApplied: func() { go func() { _ = d.deviceFacts.CheckForChange(context.Background()) }() },
+		// 暂停期间连上中继也没有上报,恢复后补报整份。
+		OnRecovered: func() { go func() { _ = d.deviceFacts.Connected(context.Background()) }() },
 	})
+	d.leases = leases.New(leases.Options{ServerURL: d.relayServerURL, AccessToken: d.currentAccessToken, Gate: d.syncGate})
+	d.deviceFacts = d.newDeviceFactsReporter()
 	d.catchup = handlers.NewSessionCatchupHandlers(handlers.SessionCatchupDeps{
 		Sessions:          d.sessionStore,
 		DurableFrames:     durableFrameReader{db: gormDB},
@@ -978,7 +1006,7 @@ func New(opts Options) (*Daemon, error) {
 		Transcript:        transcriptPurger{db: gormDB, backlog: backlog},
 		LoggedInAccountID: d.loggedInAccountID,
 	})
-	d.gateway = httpgateway.New("127.0.0.1", 0, NewProviderLookup(st))
+	d.gateway = httpgateway.New("127.0.0.1", 0, d.providerLookup())
 	// 内置工具 MCP(org/subagent/group/workflow)隧道:daemon 上 CLI 子进程把请求打到
 	// 本机 gateway 的 /mcp/*(URL 已由 runtime.Run 改写成 daemon base),这里捕获后反向
 	// 请求回 desktop 执行(真 handler 在 desktop)。仅一条 catch-all,serveMCP 最长前缀
@@ -1008,8 +1036,7 @@ func New(opts Options) (*Daemon, error) {
 			DialSelf:          d.dialSelf,
 			HostsConversation: d.hostsConversation,
 		},
-		Self:           identity.DaemonFingerprint(st.InstanceUUID()),
-		OpenClawTokens: d.backendCredentials,
+		Self: identity.DaemonFingerprint(st.InstanceUUID()),
 		// 与 runtime.injectSubagentEvents 同一份父转录写入口:承载 send 的连接断开时给卡收尾。
 		Cards: &handlers.SubagentCardInjector{
 			NotifyFor: d.notifierForPeer, Ctl: d.ctl, Transcript: d.transcript, Cards: d.subagentCards,
@@ -1225,6 +1252,14 @@ func (d *Daemon) startEngineSnapshotPulls(ctx context.Context) {
 	// any outage. Pull asynchronously so snapshot latency/failure cannot block
 	// relay registration or an in-flight round.
 	d.hub.AddLifecycleListener(func() {
+		// Revoke signals sent while disconnected are lost, so everything leased
+		// from the server goes first: this runs before the link reads its first
+		// frame, and the server subscribes to the signals before it accepts the
+		// connection, so none is missed after it.
+		d.leases.DropServerIssued()
+		// While paused for a version mismatch this pull rechecks the version; the
+		// facts are then neither collected nor reported here — recovery reports them.
+		paused := d.syncGate.Refusal() != nil
 		d.engineSnapshot.PullAsync(ctx, "relay_connected")
 		// D12: reconcile local direct credentials immediately on every
 		// (re)connect, not just on the next one-minute tick — a desktop
@@ -1233,7 +1268,18 @@ func (d *Daemon) startEngineSnapshotPulls(ctx context.Context) {
 		// reason PullAsync is: a slow or stuck account server must not block
 		// relay registration or an in-flight round.
 		go d.directReconciler.reconcileOnce(ctx)
+		// 连上账号中继就整份报一次设备情况(规格「上报时机」)。失败只记日志,由
+		// 下一次触发重试 —— server 可能还没有这个端点。
+		if !paused {
+			go func() { _ = d.deviceFacts.Connected(ctx) }()
+		}
 	}, nil)
+	// 本机探测结果变了(装了 / 升级了 CLI、登录态变化)就报一次;内容没变不发请求。
+	go func() {
+		ticker := time.NewTicker(devicefacts.ChangeCheckInterval)
+		defer ticker.Stop()
+		d.runAccountChecks(ctx, ticker.C)
+	}()
 	// 账号信号(决策 13)不再是一条独立连接:它现在是同一条中继连接上的保留通道,
 	// 由 serveRelayChannels → serveAccountSignal 消费,天然只在 auth.account 握手
 	// 成功之后才可能出现——不需要再像旧的 /v1/account/channel 那样额外等
@@ -1380,9 +1426,8 @@ func (r *credentialRefresher) run(ctx context.Context, stopRelay context.CancelF
 		credential := r.state.Snapshot().Credential
 		now := r.now()
 		if credential.RefreshToken == "" {
-			// Legacy/edge credential with nothing to refresh. Leave the hub alone
-			// (it keeps using whatever access token it has) rather than tearing
-			// down a link that may still work.
+			// 凭据里没有刷新令牌（可选字段）：没有可续期的东西。不动中继——
+			// 它继续用手上那个 access token，一条还能用的链路不值得拆掉。
 			r.logf("daemon.refresh: no refresh token; relay renewal disabled")
 			return
 		}
@@ -1804,11 +1849,36 @@ func (d *Daemon) serveAccountSignal(ctx context.Context, channel relaytransport.
 		if len(payload) == 0 {
 			return
 		}
-		if _, known, err := localsync.DecodeAccountChannelFrame(payload); err != nil || !known {
+		if providerKeys, revoked := decodeLeaseRevoked(payload); revoked {
+			// 设备被移除、供应商被删或改了 key:内存里的租约立即作废,下次要用时重新申请。
+			d.leases.Revoke(providerKeys...)
+			continue
+		}
+		frame, known, err := localsync.DecodeAccountChannelFrame(payload)
+		if err != nil || !known {
+			continue
+		}
+		// 设备上线通知只让桌面端重读设备清单；只有 sync_version 说明账号快照变了。
+		if frame.Type != localsync.AccountChannelSyncVersion {
 			continue
 		}
 		d.engineSnapshot.PullAsync(ctx, "account_signal")
 	}
+}
+
+// decodeLeaseRevoked recognizes the account channel's lease-revoked signal
+// (syncwire.AccountSignalLeaseRevoked, carried as Notification.account_lease_revoked)
+// and returns the providers it names; none means every lease.
+func decodeLeaseRevoked(payload []byte) ([]string, bool) {
+	var envelope agentrewire.WireFrame
+	if err := proto.Unmarshal(payload, &envelope); err != nil {
+		return nil, false
+	}
+	revoked := envelope.GetNotification().GetAccountLeaseRevoked()
+	if revoked == nil {
+		return nil, false
+	}
+	return revoked.GetProviderKeys(), true
 }
 
 // bindProtobufConn is called once per LAN or relay connection.
@@ -1838,14 +1908,24 @@ func (d *Daemon) newRuntimeHandlers() *handlers.RuntimeHandlers {
 		// 「这个 handler 从没拥有过这条会话」(见 idempotentSubmitResult)。
 		SessionQuery:       d.sessionStore,
 		Gateway:            d.gateway,
-		Lookup:             NewProviderLookup(d.state),
+		Lookup:             d.providerLookup(),
 		LoggedInAccountID:  d.loggedInAccountID,
+		AccountData:        d.syncGate,
 		GenerationRegistry: d.generations,
 		Ctl:                d.ctl,
-		CLIPathForBackend:  d.engineSnapshot.ResolveCLIPath,
-		// 账号级后端配置与每设备 CLI 覆盖是两条路:前者整份替换独占设置(浏览器/云派发
-		// 只带 {type, sync_id}),后者只改可执行文件路径。
-		BackendConfigForSyncID: d.engineSnapshot.ResolveBackendConfig,
+		CLIPathForRuntime:  d.engineSnapshot.ResolveCLIPath,
+		// 账号级引擎配置与这台设备按运行时的 CLI 覆盖是两条路:前者整份替换独占设置
+		// (账号侧派发只点名引擎配置),后者只改可执行文件路径。
+		EngineProfileForSyncID: d.engineSnapshot.ResolveEngineProfile,
+		// 「被删配置的最后一份副本」只经这条钉住解析路交出去:已钉住它的会话按最后的
+		// 设置继续,新会话拿不到(见 enginesnapshot.ResolvePinnedEngineProfile)。
+		PinnedEngineProfileForSyncID: d.engineSnapshot.ResolvePinnedEngineProfile,
+		ConversationExists: func(ctx context.Context, conversationID string) (bool, error) {
+			_, found, err := d.sessionStore.OwnerOf(ctx, conversationID)
+			return found, err
+		},
+		// 桌面端经直连随一轮附带的租约,只在这一轮里有效。
+		RunLeases: d.leases,
 	})
 }
 
@@ -2329,7 +2409,7 @@ type daemonSessionStore struct{ db *gorm.DB }
 // steerSourceStore 是「queuedID → 提交方对端」的映射(R17),Daemon 级一份(见
 // Daemon.steerSource 注释)。queuedID 是桌面端生成的 UUID v4,跨对端天然唯一,所以可以
 // 用裸 ID 做键而不必按会话/对端隔离。映射在 Steer RPC 时写入、SteerConsumed / 轮末
-// DrainPending 消费后删除;撤回的 steer 由 CancelSteer 显式 Forget,不会无界增长。
+// 补发时消费后删除;撤回的 steer 由 CancelSteer 显式 Forget,不会无界增长。
 // 实现满足 handlers.SteerSourcePort(按 DIP 声明在消费方)。
 type steerSourceStore struct {
 	mu sync.Mutex
@@ -2383,16 +2463,17 @@ var (
 // 名还没跟着改,是本轮之外的一笔命名欠账。
 func (s daemonSessionStore) Start(ctx context.Context, rec handlers.SessionRecord) error {
 	return session_repo.Session().Upsert(dbpkg.WithContextDB(ctx, s.db), &session_repo.DaemonSession{
-		ConversationID:    rec.PeerSessionID,
-		PeerFingerprint:   rec.PeerFingerprint,
-		AgentID:           rec.AgentID,
-		Cwd:               rec.Cwd,
-		BackendType:       rec.BackendType,
-		LifecycleState:    rec.LifecycleState,
-		Title:             rec.Title,
-		AgentSyncID:       rec.AgentSyncID,
-		ProjectSyncID:     rec.ProjectSyncID,
-		ProviderSessionID: rec.ProviderSessionID,
+		ConversationID:      rec.PeerSessionID,
+		PeerFingerprint:     rec.PeerFingerprint,
+		AgentID:             rec.AgentID,
+		Cwd:                 rec.Cwd,
+		BackendType:         rec.BackendType,
+		LifecycleState:      rec.LifecycleState,
+		Title:               rec.Title,
+		AgentSyncID:         rec.AgentSyncID,
+		ProjectSyncID:       rec.ProjectSyncID,
+		ProviderSessionID:   rec.ProviderSessionID,
+		EngineProfileSyncID: rec.EngineProfileSyncID,
 	})
 }
 
@@ -2546,23 +2627,24 @@ func (s daemonSessionStore) SetReasoningEffort(
 
 func sessionRecordOf(row *session_repo.DaemonSession) handlers.SessionRecord {
 	return handlers.SessionRecord{
-		PeerFingerprint:   row.PeerFingerprint,
-		PeerSessionID:     row.ConversationID,
-		AgentID:           row.AgentID,
-		Cwd:               row.Cwd,
-		BackendType:       row.BackendType,
-		LifecycleState:    row.LifecycleState,
-		Title:             row.Title,
-		AgentSyncID:       row.AgentSyncID,
-		ProjectSyncID:     row.ProjectSyncID,
-		ProviderSessionID: row.ProviderSessionID,
-		LastMessageAt:     row.LastMessageAt,
-		Createtime:        row.Createtime,
-		ProviderKey:       row.ProviderKey,
-		ModelKey:          row.ModelKey,
-		ReasoningEffort:   row.ReasoningEffort,
-		CLIModelMode:      row.CLIModelMode,
-		CLIModel:          row.CLIModel,
+		PeerFingerprint:     row.PeerFingerprint,
+		PeerSessionID:       row.ConversationID,
+		AgentID:             row.AgentID,
+		Cwd:                 row.Cwd,
+		BackendType:         row.BackendType,
+		LifecycleState:      row.LifecycleState,
+		Title:               row.Title,
+		AgentSyncID:         row.AgentSyncID,
+		ProjectSyncID:       row.ProjectSyncID,
+		ProviderSessionID:   row.ProviderSessionID,
+		EngineProfileSyncID: row.EngineProfileSyncID,
+		LastMessageAt:       row.LastMessageAt,
+		Createtime:          row.Createtime,
+		ProviderKey:         row.ProviderKey,
+		ModelKey:            row.ModelKey,
+		ReasoningEffort:     row.ReasoningEffort,
+		CLIModelMode:        row.CLIModelMode,
+		CLIModel:            row.CLIModel,
 	}
 }
 

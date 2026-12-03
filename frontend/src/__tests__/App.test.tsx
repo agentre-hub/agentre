@@ -14,6 +14,16 @@ import App from "../App";
 import { useSettingsDialogStore } from "@/stores/settings-dialog-store";
 import { useToolWindowLayout } from "@/stores/tool-window-layout-store";
 
+// 这些视图在 App 里按需加载。测试里第一次加载要现场转换一整片模块,机器忙时会超过
+// findBy 默认等的 1 秒。在这里静态导入,让转换发生在收集阶段,用例里只剩一次已缓存的
+// import()。按需加载本身由 app-lazy-load.test.tsx 测。
+import "@/components/agentre/command-palette/command-palette";
+import "@/components/agentre/hooks-page";
+import "@/components/agentre/issues-page";
+import "@/components/agentre/memory-page";
+import "@/components/agentre/org-chart-page";
+import "@/components/agentre/settings/page";
+
 // App 渲染 <TurnCompleteNotifier/>，它在 mount 时通过 wailsjs runtime 订阅
 // "notification:click"。这些 App 用例不关心该订阅、也不一定设置 window.runtime，
 // 故把 Events* 桩成安全 no-op；Window*/Environment 仍走真实实现委托到 window.runtime。
@@ -332,7 +342,6 @@ function mockOrgData() {
       app: {
         App: {
           ...existing,
-          ListAgentBackends: vi.fn(() => Promise.resolve({ items: [] })),
           LoadOrg: vi.fn(() =>
             Promise.resolve({
               departments: [
@@ -363,7 +372,7 @@ function mockOrgData() {
                   systemBadge: "DEFAULT",
                   departmentId: 0,
                   departmentName: "",
-                  agentBackendId: 0,
+                  engineProfileId: 0,
                   sortOrder: 0,
                   prompt: [],
                   skills: [],
@@ -379,7 +388,7 @@ function mockOrgData() {
                   systemBadge: "",
                   departmentId: 1,
                   departmentName: "工程部",
-                  agentBackendId: 0,
+                  engineProfileId: 0,
                   sortOrder: 1,
                   prompt: [],
                   skills: [],
@@ -395,7 +404,8 @@ function mockOrgData() {
   });
 }
 
-function mockAgentBackends() {
+// 设置 › 引擎 › 引擎配置页读的是 ListEngineProfiles（不再是 ListEngineProfiles）。
+function mockEngineProfiles() {
   const existing =
     (window as unknown as { go?: { app?: { App?: Record<string, unknown> } } })
       .go?.app?.App ?? {};
@@ -405,32 +415,38 @@ function mockAgentBackends() {
       app: {
         App: {
           ...existing,
-          ListAgentBackends: vi.fn(() =>
+          ListEngineProfiles: vi.fn(() =>
             Promise.resolve({
               items: [
                 {
                   id: 1,
+                  syncId: "ep-default",
                   type: "builtin",
                   name: "默认助手",
-                  llmProviderId: 1,
+                  llmProviderKey: "pk-anthropic",
                   llmProviderName: "Anthropic",
                   llmProviderType: "anthropic",
                   llmProviderModel: "sonnet-4-6",
                   llmProviderActive: true,
-                  cliPath: "",
+                  llmModelKey: "",
+                  isAccountDefault: true,
+                  agentCount: 0,
                   createtime: 0,
                   updatetime: 0,
                 },
                 {
                   id: 2,
+                  syncId: "ep-bedrock",
                   type: "builtin",
                   name: "AWS Bedrock",
-                  llmProviderId: 2,
+                  llmProviderKey: "pk-bedrock",
                   llmProviderName: "AWS Bedrock",
                   llmProviderType: "anthropic",
                   llmProviderModel: "sonnet-4-6",
                   llmProviderActive: true,
-                  cliPath: "",
+                  llmModelKey: "",
+                  isAccountDefault: false,
+                  agentCount: 0,
                   createtime: 0,
                   updatetime: 0,
                 },
@@ -721,22 +737,6 @@ describe("App", () => {
     );
   });
 
-  it("Given a stored /projects path, When the app starts, Then it lands on the merged index instead of a dead route", () => {
-    // 「项目」不再是一个导航项 —— 它退化成会话索引的一个分组维度（规格决策 1）。
-    // 老用户 localStorage 里存着 /projects，重定向必须把他们带到 /chat。
-    localStorage.setItem(lastPathStorageKey, "/projects");
-
-    render(<App />);
-
-    expect(screen.getByRole("button", { name: "Chat" })).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
-    expect(
-      screen.queryByRole("button", { name: "Projects" }),
-    ).not.toBeInTheDocument();
-  });
-
   it("falls back to the chat page when the stored last path is unknown", async () => {
     localStorage.setItem(lastPathStorageKey, "/does-not-exist");
 
@@ -784,8 +784,8 @@ describe("App", () => {
     expect(localStorage.getItem(lastPathStorageKey)).toBe("/issues");
   });
 
-  it("Given an older build stored lastPath=/settings, When the app starts, Then it lands on chat with settings closed", async () => {
-    // 规格「路由与恢复」：/settings 不再是页面，旧值按未知路径落到默认页；不迁移、不删 key。
+  it("Given lastPath holds a path that is not a page, When the app starts, Then it lands on chat with settings closed", async () => {
+    // 规格「路由与恢复」：设置是弹窗不是页面，/settings 按未知路径落到默认页。
     localStorage.setItem(lastPathStorageKey, "/settings");
 
     render(<App />);
@@ -1072,14 +1072,14 @@ describe("App", () => {
     // 空聊天态: 测试环境没有可对话 Agent (ListChatAgents 未 mock, agents=[]),
     // 因此显示 spec §7 组 1B 的带状态引导清单而非旧占位。
     expect(
-      screen.getByText("3 steps to your first conversation"),
+      screen.getByText("2 steps to your first conversation"),
     ).toBeInTheDocument();
     // TabStrip + ChatPanelHost right pane is visible on /chat
     expect(
       document.querySelector('[data-page-has-chat="true"]'),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("heading", { name: "Agent Backends" }),
+      screen.queryByRole("heading", { name: "Engine Profiles" }),
     ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
@@ -1243,12 +1243,8 @@ describe("App", () => {
     expect(descInput).toBeInTheDocument();
   });
 
-  // 画布与列表两个视图收敛成一套索引后，`agentre.orgView.mode` 作废：存量里的旧值
-  // 只应被忽略 —— 既不报错、不改变渲染，也不顺手清掉其他状态。
-  it("ignores the retired organization view-mode value and keeps the detail in the main area", async () => {
+  it("keeps the organization index beside the detail in the main area", async () => {
     const user = userEvent.setup();
-    localStorage.setItem("agentre.orgView.mode", "list");
-    localStorage.setItem("agentre.orgTree.collapse", '{"1":true}');
     mockOrgData();
     const { container } = render(<App />);
 
@@ -1280,13 +1276,7 @@ describe("App", () => {
       ),
     ).toBeInTheDocument();
 
-    // 旧值不影响渲染：只有一套索引，没有视图切换开关
-    expect(screen.queryByRole("button", { name: "List view" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Tree view" })).toBeNull();
     expect(container.querySelector('[data-slot="org-index"]')).not.toBeNull();
-    // 也没有被顺手抹掉，更没有连累同期存下来的选中态
-    expect(localStorage.getItem("agentre.orgView.mode")).toBe("list");
-    expect(localStorage.getItem("agentre.orgTree.collapse")).toBe('{"1":true}');
 
     const evaRow = screen.getByText("Eva").closest("button");
     if (!evaRow) throw new Error("Eva row not found");
@@ -1298,18 +1288,21 @@ describe("App", () => {
     ).toBeNull();
   });
 
-  it("renders only backend management on the Agent backend page", async () => {
+  it("renders only engine profile management on the Engine Profiles page", async () => {
     const user = userEvent.setup();
 
-    mockAgentBackends();
+    mockEngineProfiles();
     mockLlmProviders();
     render(<App />);
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
-    await user.click(screen.getByRole("button", { name: "Agent Backends" }));
+    // 设置对话框是懒加载的 chunk：等导航出现再点，不依赖前面的用例已经把它加载过。
+    await user.click(
+      await screen.findByRole("button", { name: "Engine Profiles" }),
+    );
 
     const backendList = await screen.findByRole("list", {
-      name: "Agent backend list",
+      name: "Engine profile list",
     });
 
     // 新版列表不再横向滚动：无 table-container 包裹，自身也不 overflow-x-auto。
@@ -1341,14 +1334,17 @@ describe("App", () => {
 
     render(<App />);
 
-    mockAgentBackends();
+    mockEngineProfiles();
     mockLlmProviders();
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
-    await user.click(screen.getByRole("button", { name: "Agent Backends" }));
+    // 设置对话框是懒加载的 chunk：等导航出现再点，不依赖前面的用例已经把它加载过。
+    await user.click(
+      await screen.findByRole("button", { name: "Engine Profiles" }),
+    );
 
     const backendList = await screen.findByRole("list", {
-      name: "Agent backend list",
+      name: "Engine profile list",
     });
     await waitFor(() => {
       expect(within(backendList).getByText("默认助手")).toBeInTheDocument();
@@ -1368,7 +1364,9 @@ describe("App", () => {
     render(<App />);
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
-    await user.click(screen.getByRole("button", { name: "LLM Providers" }));
+    await user.click(
+      await screen.findByRole("button", { name: "LLM Providers" }),
+    );
 
     // 供应商导航按类型分组，展示端点 + 启用状态
     const nav = await screen.findByRole("complementary", {
@@ -1394,10 +1392,10 @@ describe("App", () => {
       screen.getByRole("button", { name: "LLM Providers" }),
     ).toHaveAttribute("aria-current", "page");
     expect(
-      screen.getByRole("button", { name: "Agent Backends" }),
+      screen.getByRole("button", { name: "Engine Profiles" }),
     ).not.toHaveAttribute("aria-current");
     expect(
-      screen.queryByRole("list", { name: "Agent backend list" }),
+      screen.queryByRole("list", { name: "Engine profile list" }),
     ).not.toBeInTheDocument();
 
     // 选中供应商的工作区展示连接配置 + 默认模型行
@@ -1440,7 +1438,9 @@ describe("App", () => {
     render(<App />);
 
     await user.click(screen.getByRole("button", { name: "Settings" }));
-    await user.click(screen.getByRole("button", { name: "LLM Providers" }));
+    await user.click(
+      await screen.findByRole("button", { name: "LLM Providers" }),
+    );
 
     const workspace = await screen.findByRole("region", {
       name: /Production models/,

@@ -1,7 +1,7 @@
 // Package llm_provider_model_entity 维护 LLM 供应商下稳定模型（1 → N）的充血实体。
 //
 // 一条 LLMProviderModel = 一个属于某 Provider 的稳定模型：
-//   - ModelKey 永久稳定、不可修改，承担 Backend / Session / Route 的跨实体引用；
+//   - ModelKey 永久稳定、不可修改，承担引擎配置 / Session / Route 的跨实体引用；
 //   - ModelID  是执行时发送给上游的字符串，可编辑（被引用时由 service 先做影响确认）；
 //   - Enabled  独立于 Status（软删除），表示该模型当前是否可被选择 / 执行。
 package llm_provider_model_entity
@@ -32,10 +32,11 @@ type LLMProviderModel struct {
 	Name          string `gorm:"column:name;type:text;not null;default:''"`
 	ContextWindow int    `gorm:"column:context_window;type:int;not null;default:0"`
 	MaxOutput     int    `gorm:"column:max_output;type:int;not null;default:0"`
-	Enabled       int    `gorm:"column:enabled;type:int;not null;default:1"`
-	Status        int    `gorm:"column:status;type:int;not null;default:1"`
-	Createtime    int64  `gorm:"column:createtime;type:bigint;not null;default:0"`
-	Updatetime    int64  `gorm:"column:updatetime;type:bigint;not null;default:0"`
+	// 不带 default 标注：gorm 会把零值当成未填并用默认值写回，EnabledOff 会被写成 1。
+	Enabled    int   `gorm:"column:enabled;type:int;not null"`
+	Status     int   `gorm:"column:status;type:int;not null;default:1"`
+	Createtime int64 `gorm:"column:createtime;type:bigint;not null;default:0"`
+	Updatetime int64 `gorm:"column:updatetime;type:bigint;not null;default:0"`
 }
 
 // TableName 绑定表名。

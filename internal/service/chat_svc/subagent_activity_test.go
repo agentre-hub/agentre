@@ -11,8 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/mock_agentruntime"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
@@ -40,7 +40,12 @@ func TestDriveSubagentActivity_NestsChildrenAndPersists(t *testing.T) {
 		const sid = int64(100)
 		const launchID = int64(2001)
 		const toolCallID = "toolu_agent"
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		sess := &chat_entity.Session{ID: sid, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
 		m.session.EXPECT().Find(gomock.Any(), sid).Return(sess, nil).AnyTimes()
@@ -171,7 +176,12 @@ func TestDriveSubagentActivity_ProgressUpdatesSpawnCard(t *testing.T) {
 		const sid = int64(100)
 		const launchID = int64(2001)
 		const toolCallID = "toolu_agent"
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		sess := &chat_entity.Session{ID: sid, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
 		m.session.EXPECT().Find(gomock.Any(), sid).Return(sess, nil).AnyTimes()
@@ -264,7 +274,12 @@ func TestDriveSubagentActivity_ModelUpdatesSpawnCard(t *testing.T) {
 		const sid = int64(100)
 		const launchID = int64(2001)
 		const toolCallID = "toolu_agent"
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		sess := &chat_entity.Session{ID: sid, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
 		m.session.EXPECT().Find(gomock.Any(), sid).Return(sess, nil).AnyTimes()
@@ -321,7 +336,12 @@ func TestDriveSubagentActivity_ModelMirroredToSessionStream(t *testing.T) {
 		const sid = int64(100)
 		const launchID = int64(2001)
 		const toolCallID = "toolu_agent"
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		sess := &chat_entity.Session{ID: sid, AgentID: 7, AgentStatus: "idle"}
 		m.session.EXPECT().Find(gomock.Any(), sid).Return(sess, nil).AnyTimes()
@@ -368,7 +388,12 @@ func TestDriveSubagentActivity_ModelAlreadyRecorded_NoRedundantPatch(t *testing.
 		const sid = int64(100)
 		const launchID = int64(2001)
 		const toolCallID = "toolu_agent"
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		sess := &chat_entity.Session{ID: sid, AgentID: 7, AgentStatus: "idle"}
 		m.session.EXPECT().Find(gomock.Any(), sid).Return(sess, nil).AnyTimes()
@@ -406,7 +431,12 @@ func TestDriveSubagentActivity_NoProgressSkipsPatch(t *testing.T) {
 		const sid = int64(100)
 		const launchID = int64(2001)
 		const toolCallID = "toolu_agent"
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		sess := &chat_entity.Session{ID: sid, AgentID: 7, AgentStatus: "idle"}
 		m.session.EXPECT().Find(gomock.Any(), sid).Return(sess, nil).AnyTimes()
@@ -436,7 +466,12 @@ func TestDriveSubagentActivity_NoLaunchMessageDrains(t *testing.T) {
 
 		const sid = int64(100)
 		const toolCallID = "toolu_missing"
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		m.message.EXPECT().
 			FindAssistantBySubagentToolCallID(gomock.Any(), sid, toolCallID).
@@ -475,7 +510,12 @@ func TestStartSubagentActivityWatcher_DedupesAndExitsOnClose(t *testing.T) {
 		t.Cleanup(ctrl.Finish)
 
 		src := mock_agentruntime.NewMockSubagentActivitySource(ctrl)
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:   12,
+				Type: "claudecode",
+			},
+		}
 
 		ch := make(chan agentruntime.SubagentActivity) // 不带值,保持 open
 		called := make(chan struct{})

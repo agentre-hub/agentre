@@ -1,6 +1,6 @@
 // Package cliprober 把「按类型在 $PATH 中找 CLI binary」与「fork CLI 子进程跑一轮 ping」
 // 抽到一个无 GORM、无 cago db、无 entity 依赖的纯函数包。
-// 主进程 agent_backend_svc 与 daemon handlers 共用,让远端 device 也能复用同一套 prober 逻辑。
+// 主进程 engine_profile_svc 与 daemon handlers 共用,让远端 device 也能复用同一套 prober 逻辑。
 package cliprober
 
 import (
@@ -13,7 +13,7 @@ import (
 // ErrInvalidType 调用方传了 cliprober 不识别的 type 字面量。
 var ErrInvalidType = errors.New("cliprober: invalid backend type")
 
-// 与 agent_backend_entity.TypeClaudeCode / TypeCodex 一致;
+// 与 engine_profile_entity.TypeClaudeCode / TypeCodex 一致;
 // 此处用字面量是为了把 cliprober 与 entity 解耦。
 var cliBinaryForType = map[string]string{
 	"claudecode": "claude",

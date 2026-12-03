@@ -39,7 +39,6 @@ function mkAgent(over: Partial<AgentSlim> = {}): AgentSlim {
     backendType: "",
     chattable: true,
     pinned: false,
-    chattableHint: "",
     activeCount: 0,
     recentCount: 0,
     totalSessions: 0,

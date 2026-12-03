@@ -46,7 +46,7 @@ func TestDialProtobuf_GivenBinaryDaemon_WhenCallingTypedMethod_ThenNegotiatesPro
 			return
 		}
 		gotRequest <- request
-		encodedResponse, err := proto.Marshal(&agentrewire.AuthAccountResponse{Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported})
+		encodedResponse, err := proto.Marshal(&agentrewire.AuthAccountResponse{Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: wireversion.Protocol})
 		if err != nil {
 			return
 		}
@@ -243,7 +243,7 @@ func TestAuthAccount_GivenResponderStatesTheCallerIdentity_ThenSelfFingerprintCo
 			return
 		}
 		encodedResponse, err := proto.Marshal(&agentrewire.AuthAccountResponse{
-			Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+			Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: wireversion.Protocol,
 			PeerFingerprint: "sha256:as-the-peer-sees-me",
 		})
 		if err != nil {
@@ -289,7 +289,7 @@ func TestAuthAccount_GivenTheResponseCarriesAutomaticDirectDelivery_ThenTheConne
 			return
 		}
 		encodedResponse, err := proto.Marshal(&agentrewire.AuthAccountResponse{
-			Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+			Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: wireversion.Protocol,
 			DirectUrls:       []string{"wss://10.0.0.5:7456/rpc", "wss://192.168.1.9:7456/rpc"},
 			TlsCertPem:       "-----BEGIN CERTIFICATE-----\nstub\n-----END CERTIFICATE-----",
 			DirectCredential: "direct-cred-1",
@@ -340,7 +340,7 @@ func TestAuthAccount_GivenTheResponseCarriesNoDelivery_ThenAccountDirectDelivery
 			return
 		}
 		encodedResponse, err := proto.Marshal(&agentrewire.AuthAccountResponse{
-			Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+			Ok: true, InstanceUuid: "uuid-1", ProtocolVersion: wireversion.Protocol,
 		})
 		if err != nil {
 			return
@@ -363,4 +363,13 @@ func TestAuthAccount_GivenTheResponseCarriesNoDelivery_ThenAccountDirectDelivery
 
 	_, _, _, ok := client.AccountDirectDelivery()
 	assert.False(t, ok)
+}
+
+// ProtobufClient 是桌面端直接拨到 agentred 监听口的那条 WebSocket(局域网直连),不是账号
+// 中继上的一条虚拟通道 —— 直连派发的一轮据此附带供应商租约。
+func TestProtobufClient_IsADirectRoute(t *testing.T) {
+	var c ProtobufConnection = &ProtobufClient{}
+	routed, ok := c.(interface{ DirectRoute() bool })
+	require.True(t, ok)
+	assert.True(t, routed.DirectRoute())
 }

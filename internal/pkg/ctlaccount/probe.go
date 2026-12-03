@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/agentre-hub/agentre/internal/pkg/relaypeer"
@@ -23,7 +22,7 @@ type ProbeInput struct {
 	ProviderKey string
 	// ModelKey 只用于测试：空 = 供应商的默认模型。
 	ModelKey string
-	// Device 是 --device：设备的 id、备注名或自报名字；空 = 第一台在线且已收到这个供应商的设备。
+	// Device 是 --device：设备的 id、完整指纹、备注名或自报名字；空 = 第一台在线且已收到这个供应商的设备。
 	Device string
 }
 
@@ -90,14 +89,7 @@ func (a *Client) onDevice(ctx context.Context, in ProbeInput, call func(*relaype
 		return "", err
 	}
 	if in.Device != "" {
-		// 只有 agentred 与桌面能跑供应商请求；同名的 cli 设备（与主机同名）不参与定位。
-		var runners []Device
-		for _, d := range devices {
-			if d.Kind == "agentred" || d.Kind == "desktop" {
-				runners = append(runners, d)
-			}
-		}
-		d, err := LocateDevice(runners, in.Device)
+		d, err := LocateDevice(runners(devices), in.Device)
 		if err != nil {
 			return "", err
 		}
@@ -105,15 +97,18 @@ func (a *Client) onDevice(ctx context.Context, in ProbeInput, call func(*relaype
 			return "", fmt.Errorf("device %s is offline", d.Label())
 		}
 		err = a.callOn(ctx, d, call)
-		if rpcCode(err) == rpcerror.CodeProviderMissing {
+		switch rpcCode(err) {
+		case rpcerror.CodeProviderMissing:
 			return "", &NotSyncedError{Device: d.Label()}
+		case rpcerror.CodeSyncVersionMismatch:
+			return "", a.ReachErr(err, d.Label(), "")
 		}
 		return d.Label(), err
 	}
 	var candidates, missing int
-	var lastErr error
+	var lastErr, versionErr error
 	for _, d := range devices {
-		if !d.Online || (d.Kind != "agentred" && d.Kind != "desktop") {
+		if !d.Online || !isRunner(d) {
 			continue
 		}
 		candidates++
@@ -123,6 +118,8 @@ func (a *Client) onDevice(ctx context.Context, in ProbeInput, call func(*relaype
 			return d.Label(), nil
 		case rpcCode(err) == rpcerror.CodeProviderMissing:
 			missing++
+		case rpcCode(err) == rpcerror.CodeSyncVersionMismatch:
+			versionErr = a.ReachErr(err, d.Label(), "")
 		case errors.Is(err, context.Canceled):
 			return "", err
 		default:
@@ -132,6 +129,8 @@ func (a *Client) onDevice(ctx context.Context, in ProbeInput, call func(*relaype
 	switch {
 	case candidates == 0:
 		return "", errors.New("no online device to run this on — start agentred or the desktop, or name a device with --device")
+	case versionErr != nil: // 稍后再试没有用，先说它
+		return "", versionErr
 	case lastErr != nil && missing == 0:
 		return "", lastErr
 	default:
@@ -155,36 +154,18 @@ func (a *Client) callOn(ctx context.Context, d Device, call func(*relaypeer.Conn
 	return nil
 }
 
-// LocateDevice 把定位（数字 id、备注名、自报名字）解析成一台设备。找不到是执行失败；
-// 多个匹配是用法错误。
+// LocateDevice 把设备参数（完整指纹、数字 id、备注名或自报名字，规则见 ResolveDevice）解析成
+// 一台设备。找不到是执行失败；名字对上多台是用法错误。
 func LocateDevice(devices []Device, ref string) (Device, error) {
-	ref = strings.TrimSpace(ref)
-	if ref == "" {
+	if strings.TrimSpace(ref) == "" {
 		return Device{}, Usagef("empty device reference")
 	}
-	if id, err := strconv.ParseInt(ref, 10, 64); err == nil {
-		for _, d := range devices {
-			if d.ID == id {
-				return d, nil
-			}
-		}
+	i, err := ResolveDevice(accountDeviceRefs(devices, true), ref)
+	if err != nil {
+		return Device{}, err
 	}
-	var matches []Device
-	for _, d := range devices {
-		if d.DisplayName == ref || d.Name == ref {
-			matches = append(matches, d)
-		}
+	if i < 0 {
+		return Device{}, fmt.Errorf("device %q not found", strings.TrimSpace(ref))
 	}
-	switch len(matches) {
-	case 0:
-		return Device{}, fmt.Errorf("device %q not found", ref)
-	case 1:
-		return matches[0], nil
-	default:
-		ids := make([]string, len(matches))
-		for i, d := range matches {
-			ids[i] = strconv.FormatInt(d.ID, 10)
-		}
-		return Device{}, Usagef("device %q is ambiguous — %d matches (ids %s); use an id", ref, len(matches), strings.Join(ids, ", "))
-	}
+	return devices[i], nil
 }

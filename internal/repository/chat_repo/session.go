@@ -17,6 +17,7 @@ import (
 	"github.com/cago-frame/cago/database/db"
 	"github.com/cago-frame/cago/pkg/consts"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
@@ -26,10 +27,38 @@ import (
 
 //go:generate mockgen -source session.go -destination mock_chat_repo/mock_session.go
 
-// SessionBackendRef 是一条「会话 → 它钉住的执行目标档」引用(决策 24)。
-type SessionBackendRef struct {
-	SessionID      int64 `gorm:"column:session_id"`
-	AgentBackendID int64 `gorm:"column:agent_backend_id"`
+// SessionPin 是会话第一轮钉住的全部内容:引擎配置,以及在哪台设备上跑。设备为空 = 本机
+// (ExecDeviceID 也为 0);ExecDeviceID 是这台设备在本机配对表里的行号,没有配对行时为 0。
+type SessionPin struct {
+	EngineProfileID       int64
+	ExecDeviceID          int64
+	ExecDeviceFingerprint devicefp.Carrier
+}
+
+// SameTarget 报告两份钉住是不是同一份引擎配置、同一台设备。配对行号只是设备在本机的寻址
+// 方式(重新配对会变),不参与比较。
+func (p SessionPin) SameTarget(other SessionPin) bool {
+	return p.EngineProfileID == other.EngineProfileID && p.ExecDeviceFingerprint == other.ExecDeviceFingerprint
+}
+
+// SessionPinOutcome 是 PinSession 的结果。零值不是任何一种结果:漏填不会被当成已保存。
+type SessionPinOutcome int
+
+const (
+	// SessionPinSaved 这次写入钉住了会话。
+	SessionPinSaved SessionPinOutcome = iota + 1
+	// SessionPinUnchanged 会话早已钉成同一份(重试或重放),什么都没写。
+	SessionPinUnchanged
+	// SessionPinConflict 会话已钉在别的引擎配置或设备上(例如并发的另一个第一轮),什么都没写。
+	SessionPinConflict
+	// SessionPinMissing 会话不存在或已软删,什么都没写。
+	SessionPinMissing
+)
+
+// SessionPinResult 是 PinSession 的结果与会话行此刻的钉住(SessionPinMissing 时为零值)。
+type SessionPinResult struct {
+	Outcome SessionPinOutcome
+	Stored  SessionPin
 }
 
 type SessionRepo interface {
@@ -120,19 +149,30 @@ type SessionRepo interface {
 	// saved=false 表示这条会话早已有快照(或已不存在),调用方应改用库里那份。快照两列
 	// 不在 sessionUpdateWhitelist 里,整行回写碰不到它们。
 	SaveMemorySnapshot(ctx context.Context, sessionID int64, snapshot string) (saved bool, err error)
-	// UpdateExecDaemon 记录执行该会话的配对 daemon(paired_agentreds.id)及其实例标识
-	// (sha256:<hex>)、以及这条会话钉住的执行目标档(agentBackendID,R15b / 决策36)。
-	// deviceID=0 + 空标识表示回到本机执行；agentBackendID=0 表示尚未钉住。三列同一条
-	// 语句一并写入、一并加进 Update 的 Omit 清单，不拆成两个写入点——这是已经踩过的坑
-	// (见 session.go Update 上的注释)。实例标识变了(改绑到别的 daemon / 改回本机)时,
-	// event_cursor 在同一条语句里归零 —— 游标只在签发它的那个 daemon 实例里有意义,不能
-	// 跟着会话漂到另一台 daemon 上。标识不变则原样保留游标。
-	UpdateExecDaemon(ctx context.Context, sessionID int64, deviceID int64, daemonFingerprint devicefp.Carrier, agentBackendID int64) error
+	// UpdateExecDaemon 更新一条**已经钉住**的会话此刻所在的配对行(paired_agentreds.id)与 daemon
+	// 实例标识(sha256:<hex>)。两列同一条语句一并写入、都不在 Update 的白名单里,不拆成两个写入点
+	// ——这是已经踩过的坑(见 session.go Update 上的注释)。实例标识变了时,event_cursor 在同一条
+	// 语句里归零 —— 游标只在签发它的那个 daemon 实例里有意义。标识不变则原样保留游标。
+	//
+	// 条件在同一条语句的 WHERE 里,不靠先查再写:
+	//   - 没钉住(engine_profile_id = 0)的会话不动:钉住只由 PinSession / 建行的 INSERT 写,只补
+	//     设备就是只钉一半;
+	//   - 已钉住的会话只在「同一个配对行」(daemon 重装后的新实例)或「同一个实例标识」(重新配对
+	//     后的新行)时更新,不会被换到另一台设备。配对行号自增、不复用。
+	// 一行都不符合不算错误。
+	UpdateExecDaemon(ctx context.Context, sessionID int64, deviceID int64, daemonFingerprint devicefp.Carrier) error
 	// UpdateEventCursor 记录桌面端已消费到的 daemon 通知 seq。只碰这一列,执行位置与
 	// 实例标识由 UpdateExecDaemon 负责。daemonFingerprint 是签发这个 seq 的
 	// daemon 实例标识,进 WHERE 做守卫:会话已改绑后老连接迟到的写入落空(不报错,同
 	// MarkRead 的「写不进也算成功」),下次重连至多重复拉取,而不会跳过新实例的开头。
 	UpdateEventCursor(ctx context.Context, sessionID int64, daemonFingerprint devicefp.Carrier, seq int64) error
+	// PinSession 把第一轮派发出来的引擎配置与设备一次写进会话行(spec 2026-11-25 决策 10)。
+	// engine_profile_id、exec_device_id、exec_device_fingerprint 在同一条语句里写,不会只写
+	// 一半;换了设备时 event_cursor 在同一条语句里归零(与 UpdateExecDaemon 同一条规则)。
+	//
+	// 先写先得:只写未软删、还没钉引擎配置、且设备列为空或就是这台设备的会话;其余情况一列
+	// 都不改,由 SessionPinResult.Outcome 说明原因。出错时调用方按「没钉上」处理。
+	PinSession(ctx context.Context, sessionID int64, pin SessionPin) (SessionPinResult, error)
 	// ListRemoteExecSessions 列出记录了远端执行位置的活跃会话(exec_device_id > 0 且
 	// 带实例标识)。App 启动后的补齐靠它回答「该连谁」——(会话, daemon, 游标) 三者
 	// 都在这一行上,不必再回头遍历 agent / backend 才知道会话跑在哪。
@@ -142,17 +182,11 @@ type SessionRepo interface {
 	//
 	// 取材是**有界**的(见 catchUpLimit):补齐会为每条会话装一个轮次消费方、加一份池
 	// 连接引用、开一条自主轮监视,所以它不能返回「历史上曾远端执行过的每一条」。界是
-	// 条数,不是时间 —— 一条本地停在 idle、远端却由后台任务续过轮的老会话,日志今天还
+	// 条数,不是时间 —— 一条本地停在 idle、远端却由后台任务续过轮的会话,日志今天还
 	// 在(agentred 不再回收),按时间挡掉它就是永远补不回来。落在界外的会话不会被补齐、
 	// 也不会被判定(一行都不碰),下次用户在它上面发消息时照常走 borrow → attach,该拉
 	// 的日志一条不少。
 	ListRemoteExecSessions(ctx context.Context) ([]*chat_entity.Session, error)
-	// ListExecAgentBackendRefs 列出全部钉住了执行目标档的会话引用
-	// (exec_agent_backend_id > 0),不限会话自身 status —— 决策 24 的后端墓碑回收
-	// 判据("无任何会话/执行目标引用")与悬空引用巡检都要看"这个 backend id 有
-	// 没有被任何会话提到过"，而不只是活跃会话；软删的会话仍然算一次引用，回收
-	// 不能因为会话本身被删了就当作没人提过这个 backend。
-	ListExecAgentBackendRefs(ctx context.Context) ([]SessionBackendRef, error)
 	// MarkRead 单调推进 last_read_at: 仅当 ts 严格大于当前值时写入。
 	// 避免 stream-done 与 LoadSession 乱序时把已读时间冲回旧值。
 	// 会话不存在 / 已软删 / ts 不更新 都算成功（不返回 ErrRecordNotFound）。
@@ -647,10 +681,11 @@ func (r *sessionRepo) Create(ctx context.Context, s *chat_entity.Session) error 
 // 而不是像黑名单那样静默覆盖别人的并发写入:
 //   - permission_mode / permission_mode_at_launch —— 运行中切换的模式与 spawn 快照,
 //     由 UpdatePermissionMode(AtLaunch) 窄写;
-//   - exec_device_id / exec_device_fingerprint / exec_agent_backend_id /
-//     event_cursor(R12 / R15b)—— 轮次开始时读出的实体这四列还是零值,轮次中途
-//     UpdateExecDaemon / UpdateEventCursor 才把真值写进去,整行回写若碰它们会把
-//     「这条会话跑在哪台 daemon 上、钉在哪一档、消费到哪」一起抹成 0 / 空串 / 0;
+//   - exec_device_id / exec_device_fingerprint / event_cursor(R12)/
+//     engine_profile_id —— 轮次开始时读出的实体这几列还是零值,轮次中途
+//     PinSession / UpdateExecDaemon / UpdateEventCursor 才把真值写进去,整行
+//     回写若碰它们会把「这条会话跑在哪台 daemon 上、钉住哪份引擎配置、消费到哪」一起
+//     抹成 0 / 空串 / 0;
 //   - provider_key / model_key —— 会话级 ModelTarget 允许在轮中切换(2026-08-10
 //     决策 8 / 2026-08-11 决策 1),由 UpdateModelTarget 窄写;
 //   - reasoning_effort —— 会话级思考力度同样允许在轮中切换(2026-09-01 决策 1),
@@ -745,22 +780,24 @@ func (r *sessionRepo) SaveMemorySnapshot(ctx context.Context, sessionID int64, s
 	return res.RowsAffected > 0, nil
 }
 
-func (r *sessionRepo) UpdateExecDaemon(ctx context.Context, sessionID int64, deviceID int64, daemonFingerprint devicefp.Carrier, agentBackendID int64) error {
+func (r *sessionRepo) UpdateExecDaemon(ctx context.Context, sessionID int64, deviceID int64, daemonFingerprint devicefp.Carrier) error {
 	return db.Ctx(ctx).Model(&chat_entity.Session{}).
-		Where("id = ? AND status = ?", sessionID, consts.ACTIVE).
+		Where("id = ? AND status = ? AND engine_profile_id > ?", sessionID, consts.ACTIVE, 0).
+		Where("exec_device_id = ? OR exec_device_fingerprint = ?", deviceID, daemonFingerprint).
 		Updates(map[string]any{
 			"exec_device_id":          deviceID,
 			"exec_device_fingerprint": daemonFingerprint,
-			// 会话钉住的执行目标档(R15b / 决策36):与设备/实例标识同一条语句一并写,
-			// 三列同生共死,不拆成两个写入点。
-			"exec_agent_backend_id": agentBackendID,
-			// 换了一台 daemon 实例(含改回本机的空标识)就在同一条语句里把游标归零:
-			// 老游标指的是老 daemon 实例上的位置,留着会被下次 LoadCursor 当成对新
-			// daemon 有效。SQL 的 SET 右值一律读改写前的行值,所以这里比的是老标识。
-			"event_cursor": gorm.Expr(
-				"CASE WHEN exec_device_fingerprint = ? THEN event_cursor ELSE 0 END", daemonFingerprint),
-			"updatetime": time.Now().UnixMilli(),
+			"event_cursor":            cursorKeptFor(daemonFingerprint),
+			"updatetime":              time.Now().UnixMilli(),
 		}).Error
+}
+
+// cursorKeptFor 是改写执行设备时 event_cursor 的取值:换了一台 daemon 实例(含改回本机的空
+// 标识)就在同一条语句里归零 —— 记下的游标指的是上一台 daemon 实例上的位置,留着会被下次
+// LoadCursor 当成对新 daemon 有效。SQL 的 SET 右值一律读改写前的行值,所以这里比的是改写
+// 前的标识。
+func cursorKeptFor(fingerprint devicefp.Carrier) clause.Expr {
+	return gorm.Expr("CASE WHEN exec_device_fingerprint = ? THEN event_cursor ELSE 0 END", fingerprint)
 }
 
 // catchUpLimit 一次启动补齐最多认领多少条会话。补齐会为**每条**会话装一个轮次消费方、
@@ -787,13 +824,42 @@ func (r *sessionRepo) ListRemoteExecSessions(ctx context.Context) ([]*chat_entit
 	return rows, err
 }
 
-func (r *sessionRepo) ListExecAgentBackendRefs(ctx context.Context) ([]SessionBackendRef, error) {
-	var refs []SessionBackendRef
-	err := db.Ctx(ctx).Model(&chat_entity.Session{}).
-		Select("id AS session_id, exec_agent_backend_id AS agent_backend_id").
-		Where("exec_agent_backend_id > ?", 0).
-		Find(&refs).Error
-	return refs, err
+func (r *sessionRepo) PinSession(ctx context.Context, sessionID int64, pin SessionPin) (SessionPinResult, error) {
+	res := db.Ctx(ctx).Model(&chat_entity.Session{}).
+		// 设备列可能在第一轮之前就有值(从别的设备导入的会话):会话不能换设备,只有还没有设备、
+		// 或就是这台时才写。
+		Where("id = ? AND status = ? AND engine_profile_id = ? AND exec_device_fingerprint IN ?",
+			sessionID, consts.ACTIVE, 0, []devicefp.Carrier{"", pin.ExecDeviceFingerprint}).
+		Updates(map[string]any{
+			"engine_profile_id":       pin.EngineProfileID,
+			"exec_device_id":          pin.ExecDeviceID,
+			"exec_device_fingerprint": pin.ExecDeviceFingerprint,
+			"event_cursor":            cursorKeptFor(pin.ExecDeviceFingerprint),
+			"updatetime":              time.Now().UnixMilli(),
+		})
+	if res.Error != nil {
+		return SessionPinResult{}, res.Error
+	}
+	if res.RowsAffected > 0 {
+		return SessionPinResult{Outcome: SessionPinSaved, Stored: pin}, nil
+	}
+	// 一行都没写:读回来看是哪一种。读不回来就报错,不猜。
+	sess, err := r.Find(ctx, sessionID)
+	if err != nil {
+		return SessionPinResult{}, err
+	}
+	if sess == nil {
+		return SessionPinResult{Outcome: SessionPinMissing}, nil
+	}
+	stored := SessionPin{
+		EngineProfileID:       sess.EngineProfileID,
+		ExecDeviceID:          sess.ExecDeviceID,
+		ExecDeviceFingerprint: sess.ExecDeviceFingerprint,
+	}
+	if stored.SameTarget(pin) {
+		return SessionPinResult{Outcome: SessionPinUnchanged, Stored: stored}, nil
+	}
+	return SessionPinResult{Outcome: SessionPinConflict, Stored: stored}, nil
 }
 
 func (r *sessionRepo) UpdateEventCursor(ctx context.Context, sessionID int64, daemonFingerprint devicefp.Carrier, seq int64) error {

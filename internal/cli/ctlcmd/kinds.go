@@ -17,6 +17,8 @@ type kindSpec struct {
 	// createFlags / updateFlags 是写入 flag；它们的 field 进 CtlWriteRequest.fields。
 	createFlags []*flagDef
 	updateFlags []*flagDef
+	// createRejects 只在 create 时解析，用来给出比「unknown flag」更具体的用法错误（不进 help）。
+	createRejects []*flagDef
 	// required 是 create 必须给出的 flag。
 	required []string
 	// deleteFlags 是 delete 接受的 flag（--cascade / --force）。
@@ -37,10 +39,10 @@ var (
 	kindProject    = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_PROJECT, name: "project", plural: "projects", short: []string{"proj", "projs"}, hierarchical: true}
 	kindProvider   = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_PROVIDER, name: "provider", plural: "providers"}
 	kindModel      = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_MODEL, name: "model", plural: "models"}
-	kindBackend    = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_BACKEND, name: "backend", plural: "backends"}
+	kindEngine     = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_ENGINE, name: "engine", plural: "engines"}
 	kindMemory     = &kindSpec{kind: agentrewire.CtlKind_CTL_KIND_MEMORY, name: "memory", plural: "memories"}
 
-	allKinds = []*kindSpec{kindAgent, kindDepartment, kindProject, kindProvider, kindModel, kindBackend, kindMemory}
+	allKinds = []*kindSpec{kindAgent, kindDepartment, kindProject, kindProvider, kindModel, kindEngine, kindMemory}
 )
 
 // lookupKind 接受单数、复数与短名。
@@ -73,7 +75,7 @@ func init() {
 	initProjectFlags()
 	initProviderFlags()
 	initModelFlags()
-	initBackendFlags()
+	initEngineFlags()
 	initMemoryFlags()
 }
 
@@ -111,15 +113,6 @@ func initAgentFlags() {
 		strField("name", "<name>", "name", "agent name (unique)", func(w *writeCtx, v string) { a(w).Name = v }),
 		strField("description", "<text>", "description", "what the agent does", func(w *writeCtx, v string) { a(w).Description = v }),
 		refField("department", kindDepartment, "departmentId", "department (name, path or id; empty = none)", func(w *writeCtx, id int64) { a(w).DepartmentId = id }),
-		{name: "backend", value: "<backend>", field: "backendIds", repeat: true,
-			usage: "execution target; repeat for several, in order; replaces all targets",
-			apply: func(w *writeCtx, v string) error {
-				id, err := w.memberRef(kindBackend, v)
-				if err == nil {
-					a(w).BackendIds = append(a(w).BackendIds, id)
-				}
-				return err
-			}},
 		boolField("pinned", "pinned", "pin in the sidebar (--pinned=false to unpin)", true, func(w *writeCtx, v bool) { a(w).Pinned = v }),
 		strField("color", "<color>", "avatarColor", "avatar color", func(w *writeCtx, v string) { a(w).AvatarColor = v }),
 		strField("icon", "<icon>", "avatarIcon", "avatar icon", func(w *writeCtx, v string) { a(w).AvatarIcon = v }),
@@ -128,7 +121,7 @@ func initAgentFlags() {
 	kindAgent.required = []string{"name"}
 	kindAgent.filters = []*flagDef{{name: "department", value: "<department>", usage: "only agents of this department"}}
 	kindAgent.examples = []string{
-		"agrctl create agent --name reviewer --department 研发部 --backend claude-local --description \"reviews diffs\"",
+		"agrctl create agent --name reviewer --department 研发部 --description \"reviews diffs\"",
 		"agrctl update agent reviewer --department 质量部",
 		"agrctl delete agent reviewer",
 	}
@@ -222,7 +215,17 @@ func initProviderFlags() {
 			return err
 		}}
 	typeFlag := strField("type", "<type>", "type", "anthropic | openai-chat | openai-response | gemini (create only)", func(w *writeCtx, v string) { p(w).Type = v })
-	kindProvider.createFlags = append([]*flagDef{typeFlag}, common...)
+	// 新供应商还没有模型，创建时不能启用；--enable 只留给 update。--disable 继续接受，
+	// 新供应商本来就是停用的。
+	createFlags := make([]*flagDef, 0, len(common))
+	for _, d := range common {
+		if d.name == "enable" {
+			kindProvider.createRejects = []*flagDef{d}
+			continue
+		}
+		createFlags = append(createFlags, d)
+	}
+	kindProvider.createFlags = append([]*flagDef{typeFlag}, createFlags...)
 	kindProvider.updateFlags = append(append([]*flagDef{}, common...), defaultModel)
 	kindProvider.required = []string{"name", "type"}
 	kindProvider.deleteFlags = []*flagDef{forceFlag("provider")}

@@ -88,7 +88,7 @@ export const useEditorSplitStore = create<EditorSplitState>()(
     {
       name: EDITOR_SPLIT_KEY,
       partialize: (s) => ({ fileRatio: s.fileRatio }),
-      // 读回值非法（手改、旧版本）时回落到默认比例。
+      // 读回值非法（坏存储、手改）时回落到默认比例。
       merge: (persisted, current) => {
         const saved = (persisted ?? {}) as { fileRatio?: unknown };
         return {

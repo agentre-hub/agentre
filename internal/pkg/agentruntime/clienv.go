@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 )
 
 const (
@@ -35,7 +35,7 @@ type CLIDeps struct {
 	//
 	// BuildClaudeCodeEnv 在 ProviderKey 为空时回落 backend.LLMProviderKey：会话级
 	// turn 路径总是显式传 ProviderKey（req.EffectiveProviderKey()，已含 backend 回落，
-	// 决策 2 的唯一口径）；连通性探测类调用点（daemon cli.probe、agent_backend_svc
+	// 决策 2 的唯一口径）；连通性探测类调用点（daemon cli.probe、engine_profile_svc
 	// 的 Test）没有会话概念，只按 backend 自身绑定探测，继续只传 Token/GatewayURL 即可，
 	// 不必每处都重复解析一遍 effective provider。
 	ProviderKey string
@@ -77,7 +77,7 @@ type CLIDeps struct {
 //   - ANTHROPIC_AUTH_TOKEN 走 `Authorization: Bearer <token>`，是 anthropic 官方文档里
 //     压住 OAuth、把请求转到自定义代理的标准开关，用户参考脚本里也是只设 AUTH_TOKEN。
 //   - 两个都写会让上游同时收到 Bearer + x-api-key，部分代理对冲突 auth header 会直接 400。
-func BuildClaudeCodeEnv(b *agent_backend_entity.AgentBackend, deps CLIDeps) (map[string]string, error) {
+func BuildClaudeCodeEnv(b *engine_profile_entity.Backend, deps CLIDeps) (map[string]string, error) {
 	env := map[string]string{}
 	if deps.GatewayURL != "" && deps.Token != "" {
 		// hook 子进程总能拿到这两个，无论是否 CLI 登录模式。
@@ -91,7 +91,7 @@ func BuildClaudeCodeEnv(b *agent_backend_entity.AgentBackend, deps CLIDeps) (map
 			env["ANTHROPIC_AUTH_TOKEN"] = deps.Token
 		}
 	}
-	routes, err := agent_backend_entity.ParseModelRoutes(b.ModelRoutes)
+	routes, err := engine_profile_entity.ParseModelRoutes(b.ModelRoutes)
 	if err != nil {
 		return nil, fmt.Errorf("parse model_routes: %w", err)
 	}
@@ -108,7 +108,7 @@ func BuildClaudeCodeEnv(b *agent_backend_entity.AgentBackend, deps CLIDeps) (map
 	if deps.ContextWindow > 0 {
 		env[ClaudeCodeMaxContextTokensEnv] = strconv.Itoa(deps.ContextWindow)
 	}
-	user, err := agent_backend_entity.ParseEnvJSON(b.EnvJSON)
+	user, err := engine_profile_entity.ParseEnvJSON(b.EnvJSON)
 	if err != nil {
 		return nil, fmt.Errorf("parse env_json: %w", err)
 	}
@@ -124,12 +124,12 @@ func BuildClaudeCodeEnv(b *agent_backend_entity.AgentBackend, deps CLIDeps) (map
 //   - 未关联 provider 时（deps 空）：不写 API_KEY，让 codex CLI 自身的 login 状态生效；
 //   - 用户自定义 env_json 追加；
 //   - 会话级 agrctl 凭证（deps.Ctl → AGENTRE_CTL_*）最后写入，与是否关联 provider 无关。
-func BuildCodexEnv(b *agent_backend_entity.AgentBackend, deps CLIDeps) (map[string]string, error) {
+func BuildCodexEnv(b *engine_profile_entity.Backend, deps CLIDeps) (map[string]string, error) {
 	env := map[string]string{}
 	if deps.GatewayURL != "" && deps.Token != "" {
 		env[codexGatewayAPIKeyEnv] = deps.Token
 	}
-	user, err := agent_backend_entity.ParseEnvJSON(b.EnvJSON)
+	user, err := engine_profile_entity.ParseEnvJSON(b.EnvJSON)
 	if err != nil {
 		return nil, fmt.Errorf("parse env_json: %w", err)
 	}
@@ -144,9 +144,9 @@ func BuildCodexEnv(b *agent_backend_entity.AgentBackend, deps CLIDeps) (map[stri
 //   - Pi 自行读取 ~/.pi/agent/models.json / settings.json / auth.json，不走 Agentre gateway；
 //   - 用户自定义 env_json 追加（保留键已被 entity.Check 拒入）；
 //   - 会话级 agrctl 凭证（deps.Ctl）最后写入。deps 只用这一项。
-func BuildPiAgentEnv(b *agent_backend_entity.AgentBackend, deps CLIDeps) (map[string]string, error) {
+func BuildPiAgentEnv(b *engine_profile_entity.Backend, deps CLIDeps) (map[string]string, error) {
 	env := map[string]string{"PI_OFFLINE": "1"}
-	user, err := agent_backend_entity.ParseEnvJSON(b.EnvJSON)
+	user, err := engine_profile_entity.ParseEnvJSON(b.EnvJSON)
 	if err != nil {
 		return nil, fmt.Errorf("parse env_json: %w", err)
 	}
@@ -161,9 +161,9 @@ func BuildPiAgentEnv(b *agent_backend_entity.AgentBackend, deps CLIDeps) (map[st
 //     AGENTRE_GATEWAY_* / ANTHROPIC_* / OPENAI_* 任何变量；
 //   - 用户自定义 env_json 追加（保留键已被 entity.Check 拒入）；
 //   - 会话级 agrctl 凭证（deps.Ctl）最后写入。deps 只用这一项。
-func BuildACPEnv(b *agent_backend_entity.AgentBackend, deps CLIDeps) (map[string]string, error) {
+func BuildACPEnv(b *engine_profile_entity.Backend, deps CLIDeps) (map[string]string, error) {
 	env := map[string]string{}
-	user, err := agent_backend_entity.ParseEnvJSON(b.EnvJSON)
+	user, err := engine_profile_entity.ParseEnvJSON(b.EnvJSON)
 	if err != nil {
 		return nil, fmt.Errorf("parse env_json: %w", err)
 	}
@@ -202,7 +202,7 @@ func AntigravityClearedEnv() []string { return slices.Clone(antigravityClearedEn
 // 继承来的 Google 凭证变量不在这里处理（map 只能加不能删），由调用方把
 // AntigravityClearedEnv() 交给 cliprocess.Options.UnsetEnv。
 // 没有网关 token 时报错：agy 只认这一条路，退回它自己的登录态就打不到用户选的供应商。
-func BuildAntigravityEnv(b *agent_backend_entity.AgentBackend, deps CLIDeps) (map[string]string, error) {
+func BuildAntigravityEnv(b *engine_profile_entity.Backend, deps CLIDeps) (map[string]string, error) {
 	baseURL := strings.TrimRight(strings.TrimSpace(deps.GatewayURL), "/")
 	if baseURL == "" || strings.TrimSpace(deps.Token) == "" {
 		return nil, errors.New("antigravity needs the Agentre gateway: bind a gemini provider and make sure the local gateway is running")
@@ -212,7 +212,7 @@ func BuildAntigravityEnv(b *agent_backend_entity.AgentBackend, deps CLIDeps) (ma
 		"GOOGLE_GEMINI_BASE_URL":      baseURL,
 		"AGY_CLI_DISABLE_AUTO_UPDATE": "1",
 	}
-	user, err := agent_backend_entity.ParseEnvJSON(b.EnvJSON)
+	user, err := engine_profile_entity.ParseEnvJSON(b.EnvJSON)
 	if err != nil {
 		return nil, fmt.Errorf("parse env_json: %w", err)
 	}

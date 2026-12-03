@@ -13,22 +13,24 @@ import {
 import { TASK_PILL_CLASS } from "./task-form-pills";
 import type {
   BoardAgentOption,
-  ExecTargetPort,
+  DevicePort,
+  EngineProfilePort,
   ModelTargetPort,
 } from "./exec-ports";
 
 export interface TaskExecPillsProps {
   agentId: number | null;
   projectId: number | null;
-  backendId: number | null;
+  engineProfileId: number | null;
   agentOptions: BoardAgentOption[];
   onAgentChange: (agentId: number | null) => void;
-  execTargetPort?: ExecTargetPort;
+  enginePort?: EngineProfilePort;
+  devicePort?: DevicePort;
   modelTargetPort?: ModelTargetPort;
   disabled?: boolean;
 }
 
-/** 未选 Agent 时那两颗禁用 pill：形状照旧在，只是按不动。 */
+/** 未选 Agent 时那几颗禁用 pill：形状照旧在，只是按不动。 */
 function DisabledPill({ testId, label }: { testId: string; label: string }) {
   return (
     <button
@@ -45,18 +47,19 @@ function DisabledPill({ testId, label }: { testId: string; label: string }) {
 /**
  * 「谁在哪台机器上用什么模型做它」。
  *
- * 三者有**由接口本身决定的依赖顺序**：执行目标要 `(agentId, projectId)` 才算得出
- * 候选，模型要用生效档的 backendType 过兼容判据。所以未选 Agent 时后两颗是禁用态，
+ * 三者有**由接口本身决定的依赖顺序**：设备要 `(agentId, projectId)` 才算得出
+ * 候选，模型要用生效引擎的 backendType 过兼容判据。所以未选 Agent 时后两颗是禁用态，
  * 端口**根本不被调用** —— 让宿主拿着 `agentId: null` 去解析一遍再自己发现解不出来，
  * 等于把这条顺序在两端各写一遍。
  */
 export function TaskExecPills({
   agentId,
   projectId,
-  backendId,
+  engineProfileId,
   agentOptions,
   onAgentChange,
-  execTargetPort,
+  enginePort,
+  devicePort,
   modelTargetPort,
   disabled,
 }: TaskExecPillsProps) {
@@ -125,16 +128,18 @@ export function TaskExecPills({
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
-      {agentId && execTargetPort ? (
-        execTargetPort({ ...context, agentId })
+      {agentId && enginePort ? (
+        enginePort({ ...context, agentId })
       ) : (
-        <DisabledPill
-          testId="exec-target-pill"
-          label={t("board.form.machine")}
-        />
+        <DisabledPill testId="engine-pill" label={t("board.form.engine")} />
+      )}
+      {agentId && devicePort ? (
+        devicePort({ ...context, agentId, engineProfileId })
+      ) : (
+        <DisabledPill testId="device-pill" label={t("board.form.device")} />
       )}
       {agentId && modelTargetPort ? (
-        modelTargetPort({ ...context, agentId, backendId })
+        modelTargetPort({ ...context, agentId, engineProfileId })
       ) : (
         <DisabledPill testId="model-pill" label={t("board.form.model")} />
       )}

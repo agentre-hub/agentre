@@ -115,7 +115,7 @@ afterEach(() => {
 
 describe("ShortcutsProvider chord dispatch — darwin", () => {
   it("dispatches ⌘E to chat", () => {
-    renderHarness({ platform: "darwin", initialPath: "/projects" });
+    renderHarness({ platform: "darwin", initialPath: "/settings" });
     press("e", { metaKey: true });
     expect(screen.getByTestId("loc").textContent).toBe("/chat");
     release("Meta");
@@ -150,10 +150,10 @@ describe("ShortcutsProvider chord dispatch — darwin", () => {
   });
 
   it("ignores chords belonging to the chat scope when no scope is mounted", () => {
-    renderHarness({ platform: "darwin", initialPath: "/projects" });
+    renderHarness({ platform: "darwin", initialPath: "/settings" });
     press("1", { metaKey: true });
-    // No scope → not consumed, no navigation side-effect; remain on /projects.
-    expect(screen.getByTestId("loc").textContent).toBe("/projects");
+    // No scope → not consumed, no navigation side-effect; remain on /settings.
+    expect(screen.getByTestId("loc").textContent).toBe("/settings");
     release("Meta");
   });
 

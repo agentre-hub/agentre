@@ -1,5 +1,6 @@
 // Package syncwire 承载桌面端**本端**对工作区同步协议的那几样东西：业务码的客户端
-// 表达（ErrResyncRequired / ErrCursorUnknown）与账号级实时通道的解码。
+// 表达（ErrResyncRequired / ErrCursorUnknown）、版本不一致的本地化文案与账号级实时
+// 通道的解码。
 //
 // 协议本身——线上结构、对象类型词表、状态字面量、上限、载荷守卫与载荷类型——归共享
 // module github.com/agentre-hub/agentre/pkg/syncwire 所有，桌面端与 agentre-server
@@ -39,9 +40,14 @@ var ErrCursorUnknown = errors.New("sync: server does not recognize this cursor")
 
 // ── 账号级实时通道 ─────────────────────────────────────────────────────────
 
-// AccountChannelSyncVersion 是账号级实时通道上目前唯一的一种信号：这个账号的
-// 同步版本推进到了 AccountChannelFrame.Version。
+// AccountChannelSyncVersion 是「这个账号的同步版本推进到了
+// AccountChannelFrame.Version」的信号。
 const AccountChannelSyncVersion = "sync_version"
+
+// AccountChannelDevicePresence 是「账号的设备清单变了」的信号：有设备上线、新配对或
+// 已移除。它不带数据，也不带版本，只说明该重读一次设备清单。离线不发这个信号，仍靠
+// 设备页可见时的 20 秒轮询发现。
+const AccountChannelDevicePresence = "device_presence"
 
 // AccountChannelFrame 是账号级实时通道交给同步引擎的业务信号。线上由统一
 // Protobuf Codec 承载，transport 与业务结构不直接依赖线上表示。
@@ -49,8 +55,8 @@ const AccountChannelSyncVersion = "sync_version"
 // 通道**只送信号，不送对象内容**：收到之后照常走 Pull。因此漏帧、乱序、重复都
 // 无害，通道断了也只退化成 30 秒轮询（规格「账号级实时通道 · 失败处理」）。
 type AccountChannelFrame struct {
-	// Type 是信号种类，取值见 AccountChannelSyncVersion。不认识的种类一律忽略：
-	// 通道日后会承载别的通知，旧客户端不该因此断连。
+	// Type 是信号种类，取值见 AccountChannelSyncVersion / AccountChannelDevicePresence。
+	// 不认识的种类一律忽略：通道日后会承载别的通知，多出别的种类不该让连接断开。
 	Type string `json:"type"`
 	// Version 是该账号同步版本序列推进到的位置。它**只**用于「该拉了」的判断——
 	// 拉哪些由本端自己的游标决定，绝不拿它当游标用，否则乱序信号就会跳过变更。
@@ -58,7 +64,7 @@ type AccountChannelFrame struct {
 }
 
 // DecodeAccountChannelFrame 解账号通知。未知通知返回 known=false，调用方应忽略
-// 该帧但保持连接。Protobuf 未知字段由运行时忽略，以允许新端向旧端追加字段。
+// 该帧但保持连接。
 func DecodeAccountChannelFrame(payload []byte) (frame AccountChannelFrame, known bool, err error) {
 	var envelope agentrewire.WireFrame
 	if err := proto.Unmarshal(payload, &envelope); err != nil {
@@ -67,6 +73,9 @@ func DecodeAccountChannelFrame(payload []byte) (frame AccountChannelFrame, known
 	notification := envelope.GetNotification()
 	if notification == nil {
 		return frame, false, nil
+	}
+	if notification.GetAccountDevicePresence() != nil {
+		return AccountChannelFrame{Type: AccountChannelDevicePresence}, true, nil
 	}
 	syncVersion := notification.GetAccountSyncVersion()
 	if syncVersion == nil {

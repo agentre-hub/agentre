@@ -12,7 +12,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/handlers/mock_handlers"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -132,7 +132,7 @@ func (r *sessionReleaseRecorder) Released() []int64 {
 // 任何一轮会用到它。桌面端删会话时是放的(chat_svc.Delete),daemon 这一侧缺了。
 func TestSessionDelete_GivenPooledCLISession_WhenDeleted_ThenTheSubprocessIsReleased(t *testing.T) {
 	recorder := &sessionReleaseRecorder{}
-	defer agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, recorder)()
+	defer agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, recorder)()
 
 	ctx, sessions, transcriptPurge, h := setupSessionDeleteTest(t, nil)
 	sessions.EXPECT().Delete(gomock.Any(), devicefp.Initiator(""), convID(7)).Return(int64(1), nil)
@@ -144,6 +144,32 @@ func TestSessionDelete_GivenPooledCLISession_WhenDeleted_ThenTheSubprocessIsRele
 	// 释放用的会话键与 runtime.run 交给 backend 的是同一个 —— 由对话身份折算出来的
 	// 那个进程内键,而不是随手编的数字。
 	assert.Equal(t, []int64{handlers.RuntimeSessionKey(convID(7))}, recorder.Released())
+}
+
+// Given 一条对话最近一次的开轮请求(系统提示、会话 token、MCP 的请求头、环境变量)还留在内存里,
+// When 它被删除, Then 那份请求一起丢掉;删了 0 行(不是调用方的对话)时不动。
+func TestSessionDelete_GivenARecordedTurn_WhenDeleted_ThenItsRequestIsForgotten(t *testing.T) {
+	for name, tc := range map[string]struct {
+		rows int64
+		kept bool
+	}{
+		"the caller's conversation": {rows: 1, kept: false},
+		"someone else's":            {rows: 0, kept: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, sessions, transcriptPurge, h := setupSessionDeleteTest(t, nil)
+			conversation := convID(7001 + tc.rows)
+			handlers.RecordTurnOriginForTest(conversation, agentruntime.RunRequest{GatewayToken: "session-token"})
+			require.True(t, handlers.HasTurnOrigin(conversation))
+			sessions.EXPECT().Delete(gomock.Any(), devicefp.Initiator(""), conversation).Return(tc.rows, nil)
+			transcriptPurge.EXPECT().DeleteAll(gomock.Any(), devicefp.Initiator(""), conversation).Return(tc.rows, nil)
+
+			_, err := h.Delete(ctx, &agentrewire.SessionDeleteRequest{ConversationId: conversation})
+			require.NoError(t, err)
+
+			assert.Equal(t, tc.kept, handlers.HasTurnOrigin(conversation))
+		})
+	}
 }
 
 // pairedConnContext 是一条只完成了配对的连接:有设备指纹("fp-account-wide",沿用
@@ -210,7 +236,7 @@ func TestSessionDelete_GivenAccountCallerNamingAnInitiator_ThenDeletesForThatPee
 // 折算的进程内键走、不分对端,删 0 行时照发就等于让配对身份打断别人的会话。
 func TestSessionDelete_GivenPairedCallerWithoutInitiator_ThenStaysScopedToItsOwnPeer(t *testing.T) {
 	recorder := &sessionReleaseRecorder{}
-	defer agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, recorder)()
+	defer agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, recorder)()
 
 	_, sessions, transcriptPurge, h := setupSessionDeleteTest(t, func() string { return "acct-1" })
 	// OwnerOf 没有期望:严格 mock 上调用到即失败。

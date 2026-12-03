@@ -20,6 +20,35 @@ var ErrPayloadNotObject = errors.New("sync payload must be a json object")
 // ErrPayloadAvatarContent 表示载荷里出现了头像正文而不是内容哈希（R16a）。
 var ErrPayloadAvatarContent = errors.New("sync payload carries avatar content instead of a content hash")
 
+// ErrPayloadMissingField 表示载荷少了该 kind 的必填字段。字段是否在场只看原始 JSON:
+// 结构体零值证明不了「键在」,只有键在且非 null 才是显式的空值。
+var ErrPayloadMissingField = errors.New("sync payload is missing a required field")
+
+// MissingPayloadFieldError 点名缺的是哪个 kind 的哪个字段。它不携带载荷内容——
+// 错误文本会进日志,可能被上传或贴进对话。
+type MissingPayloadFieldError struct {
+	Kind  string
+	Field string
+}
+
+func (e *MissingPayloadFieldError) Error() string {
+	return fmt.Sprintf("sync payload kind %s is missing required field %s", e.Kind, e.Field)
+}
+
+// Unwrap 让调用方可以用 errors.Is(err, ErrPayloadMissingField) 统一判断。
+func (e *MissingPayloadFieldError) Unwrap() error { return ErrPayloadMissingField }
+
+// requiredPayloadFields 是每个 kind 必须在场的字段，点号表示嵌套；判断只看原始 JSON。
+// 嵌套的模式键也在此列：缺了会解成零值，可能被读成放宽。正常业务里可以缺席的字段
+// （父引用、没有归属、配置里没设的键等）不在此列。
+var requiredPayloadFields = map[string][]string{
+	KindProject:     {"default_device_fingerprint"},
+	KindDepartment:  {"default_engine_profile_sync_id"},
+	KindAgent:       {"memory_enabled", "engine", "engine.exec_constraint.mode"},
+	KindIssue:       {"device_fingerprint"},
+	KindLLMProvider: {"reach", "reach.mode"},
+}
+
 // GuardPayload 是同步载荷的结构守卫。kind 让唯一可携带 API Key 的
 // llm_provider 与所有其它对象明确分开；调用者不可省略它。它按**键名**挡住三类东西：
 //
@@ -28,13 +57,13 @@ var ErrPayloadAvatarContent = errors.New("sync payload carries avatar content in
 //     在别的机器上指向完全不同的对象。
 //   - `api_key` 这个键，以及整行 provider 正文（`provider` / `providers` 取值是
 //     对象或数组）。只有 kind=llm_provider 能携带 api_key；其它对象只传
-//     provider_key 这个字符串。agent_backend 身份载荷也不得含 cli_path。
+//     provider_key 这个字符串。engine_profile 身份载荷也不得含 cli_path。
 //   - `avatar_data_url`：头像正文按内容哈希单独传，不进同步载荷。
 //
 // **它挡不住、也没打算挡的：载荷里以 JSON 字符串形式携带的正文。** 最要紧的一处是
 // backend 的 `env_json`——它是用户自填的透传环境变量表，是 backend 配置的一部分，
 // 按设计随 backend 上行，在账号下明文存放。里面不会有 App 自管的那 15 个保留键
-// （ANTHROPIC_API_KEY / OPENAI_API_KEY 等，由桌面端的 agent_backend_entity.Check
+// （ANTHROPIC_API_KEY / OPENAI_API_KEY 等，由桌面端的 engine_profile_entity.Check
 // 拒绝入库），但用户自己往里放的任何别的密钥都会原样过机。
 //
 // 这条守卫不是凭据扫描器，别把它当成一个——要挡住 env_json 就得整个字段不上行，
@@ -63,7 +92,57 @@ func GuardPayload(kind string, payload []byte) error {
 	if !ok {
 		return ErrPayloadNotObject
 	}
-	return walkPayload(kind, obj)
+	// 先跑原有的键名黑名单:既带本地 ID / 凭据又缺必填字段的载荷仍然按原来的
+	// 原因拒绝,黑名单的判定次序与错误类型都不变。
+	if err := walkPayload(kind, obj); err != nil {
+		return err
+	}
+	return checkRequiredPayloadFields(kind, obj)
+}
+
+// RequirePayloadFields 只检查有效条目（非墓碑）的必填字段，不看键名黑名单；没有正文
+// 等于必填字段全缺。写入本地前用它；墓碑不带正文，不要传进来。
+func RequirePayloadFields(kind string, payload []byte) error {
+	fields := requiredPayloadFields[kind]
+	if len(fields) == 0 {
+		return nil
+	}
+	trimmed := bytes.TrimSpace(payload)
+	if len(trimmed) == 0 {
+		return &MissingPayloadFieldError{Kind: kind, Field: fields[0]}
+	}
+	var root any
+	if err := json.Unmarshal(trimmed, &root); err != nil {
+		return fmt.Errorf("decode sync payload: %w", err)
+	}
+	obj, ok := root.(map[string]any)
+	if !ok {
+		return ErrPayloadNotObject
+	}
+	return checkRequiredPayloadFields(kind, obj)
+}
+
+// checkRequiredPayloadFields 按原始 JSON 的键判断必填字段。键不在、值为 null、上层不是
+// 对象都算缺失。
+func checkRequiredPayloadFields(kind string, obj map[string]any) error {
+	for _, field := range requiredPayloadFields[kind] {
+		if !payloadFieldPresent(obj, field) {
+			return &MissingPayloadFieldError{Kind: kind, Field: field}
+		}
+	}
+	return nil
+}
+
+func payloadFieldPresent(obj map[string]any, field string) bool {
+	var node any = obj
+	for _, key := range strings.Split(field, ".") {
+		parent, ok := node.(map[string]any)
+		if !ok {
+			return false
+		}
+		node = parent[key]
+	}
+	return node != nil
 }
 
 func walkPayload(kind string, node any) error {
@@ -92,7 +171,7 @@ func checkPayloadKey(kind, key string, value any) error {
 	if norm == "apikey" && kind != KindLLMProvider {
 		return ErrPayloadCredential
 	}
-	if norm == "clipath" && kind == KindAgentBackend {
+	if norm == "clipath" && kind == KindEngineProfile {
 		return ErrPayloadCredential
 	}
 	// 头像正文只按内容哈希单独传（R16a）；这个键名一旦出现在载荷里，不论值是
@@ -116,7 +195,7 @@ func checkPayloadKey(kind, key string, value any) error {
 	return nil
 }
 
-// normalizePayloadKey 把 agent_backend_id / agentBackendId / agent-backend-id 归一成
+// normalizePayloadKey 把 engine_profile_id / engineProfileId / engine-profile-id 归一成
 // 同一个形状，免得换个命名风格就绕过守卫。
 func normalizePayloadKey(key string) string {
 	var b strings.Builder

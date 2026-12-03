@@ -35,7 +35,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/agentre-hub/agentre/internal/daemon/client"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	piagentrt "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/piagent"
@@ -53,7 +53,7 @@ import (
 // 是 client/daemon 共享的 int64(daemon 侧不再分配额外的 string sid),所以一个 map 就够。
 type remoteSession struct {
 	id          int64
-	backendType agent_backend_entity.BackendType
+	backendType engine_profile_entity.BackendType
 	// events 这一轮的事件流。走 orderedpipe 而不是有界 channel:投递方是 protorpc
 	// 读循环,它绝不能因为消费方的节奏而停下(见 handleEvent 的注释)。
 	events *orderedpipe.Pipe[agentruntime.Event]
@@ -65,7 +65,7 @@ type remoteSession struct {
 	// 不在那条时间线上(RunAck 不带 seq,持久帧载荷里也没有轮次身份),少了它就分不出
 	// 补齐回放上来的一条终态帧到底是谁的。见 handleRunResultDone 与 turnStartFloor。
 	//
-	// 0 表示未知(没装重连端口 / 老 daemon / 这一次没读到),此时守卫退化成今天的行为。
+	// 0 表示未知(没装重连端口 / 这一次没读到),此时守卫退化成今天的行为。
 	// 发布进 r.sessions 之前赋值,之后不再改写;读方一律在 r.mu 下。
 	startSeq int64
 
@@ -78,6 +78,12 @@ type remoteSession struct {
 	abortOnce         sync.Once
 	abortErr          error
 	abortOutcome      agentruntime.AbortOutcome
+
+	// runPending 标记直连一轮的 runtime.run 还在等应答。agentred 的 fanout 先于应答写出,
+	// 秒结束的一轮(CLI 秒退、只有 Done)的终态帧就会排在应答**前面**到达:那一帧收尾这一轮,
+	// 但不能取消 ctx —— 在途的 runtime.run 正是靠它等应答的,取消就把一轮已经跑完的 turn
+	// 报成 context canceled,还丢掉应答里的用户消息帧号。Abort / 断连不看它,照旧取消。
+	runPending bool
 }
 
 func fromProtobufError(err error) error {
@@ -111,13 +117,10 @@ type Runtime struct {
 	cliModelMu sync.Mutex
 	cliModels  map[int64]agentruntime.CLIModelState
 
-	// legacy 给旧 agentred 没盖 Cwd 的工具事件补上位置(见 legacy_location.go)。
-	legacy legacyLocations
-
 	mu              sync.RWMutex
 	sessions        map[int64]*remoteSession
 	generationGates map[int64]*generationGate
-	caps            map[agent_backend_entity.BackendType]capability.Capabilities
+	caps            map[engine_profile_entity.BackendType]capability.Capabilities
 	// autoSessions 是「自主续轮」(AutonomousTurnSource)的会话级镜像,**独立于**
 	// per-Run 的 sessions(后者在 runResultDone 时删除,而自主续轮发生在 Run 收尾
 	// *之后*)。按 sessionID 持久(跨 turn / 子进程 evict 复用),conn close 时统一拆。
@@ -140,8 +143,8 @@ type Runtime struct {
 	backoff      []time.Duration
 	cursorFlush  time.Duration
 
-	// connMu 只保护「当前这条连接」相关的三个字段:client / daemonFP / 能力探测
-	// 结果。它与 mu 分开,是因为重连期间要在不持有会话表锁的前提下换连接。
+	// connMu 只保护「当前这条连接」相关的三个字段:client / daemonFP / connGen。
+	// 它与 mu 分开,是因为重连期间要在不持有会话表锁的前提下换连接。
 	connMu   sync.Mutex
 	daemonFP devicefp.Carrier
 	// connGen 是「第几条连接」的代号,adoptConn 每换一条连接 +1。开轮位置的探测结果
@@ -171,7 +174,7 @@ type Runtime struct {
 	// originMu / origins 记录每条**对话**的发起对端 —— sessionSummaries 从清单里学到的
 	// SessionSummary.PeerFingerprint(R12 桌面侧)。已登录 daemon 上同账号客户端要操作
 	// 别的对端发起的会话,attach / pull / pendingWaiters / 控制请求必须把 origin 原样
-	// 带过去;空 = 自己对端(未登录 daemon 恒空),省略该字段即向后兼容。
+	// 带过去;空 = 自己对端(未登录 daemon 恒空),这时省略该字段。
 	//
 	// 键是 conversation_id 而不是裸会话号:同一个号在两个对端上是两条毫不相干的对话,
 	// 按号索引会让别的对端那条把自己的顶掉(那正是本轮由构造消灭掉的那类并轨)。
@@ -186,6 +189,9 @@ type Runtime struct {
 	// conversations 是「本地会话键 → 线上 conversation_id」的注入式翻译,
 	// 见 conversation.go。
 	conversations ConversationIDResolver
+
+	// leaseSource 给经直连派发的一轮附带供应商租约(见 provider_lease.go);nil = 不附带。
+	leaseSource ProviderLeaseSource
 
 	stopOnce sync.Once
 	stopped  chan struct{}
@@ -217,7 +223,7 @@ func New(c client.ProtobufConnection, opts ...Option) *Runtime {
 		client:          c,
 		sessions:        map[int64]*remoteSession{},
 		generationGates: map[int64]*generationGate{},
-		caps:            map[agent_backend_entity.BackendType]capability.Capabilities{},
+		caps:            map[engine_profile_entity.BackendType]capability.Capabilities{},
 		autoSessions:    map[int64]*autoSession{},
 		sessionState:    map[int64]*sessionSync{},
 		origins:         map[string]devicefp.Initiator{},
@@ -308,7 +314,7 @@ func (r *Runtime) Close() error {
 // borrow 完成后调一次,避免 turn 启动时再走异步 RPC。
 //
 // 已缓存的 backendType 重复调直接 noop。
-func (r *Runtime) Prefetch(ctx context.Context, bt agent_backend_entity.BackendType) error {
+func (r *Runtime) Prefetch(ctx context.Context, bt engine_profile_entity.BackendType) error {
 	r.mu.RLock()
 	_, ok := r.caps[bt]
 	r.mu.RUnlock()
@@ -333,7 +339,7 @@ func (r *Runtime) Prefetch(ctx context.Context, bt agent_backend_entity.BackendT
 }
 
 func (r *Runtime) callRun(ctx context.Context, params wire.RunParams) (wire.RunAck, error) {
-	request, err := protowire.RunRequestToProto(params)
+	request, err := r.buildRunRequest(ctx, params)
 	if err != nil {
 		return wire.RunAck{}, err
 	}
@@ -367,7 +373,7 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 // CachedCapabilities 只读返回 bt 这个后端类型已缓存的能力矩阵；没有缓存返回 (空, false)。
 // 与 Capabilities 不同：它不回落到占位矩阵、不取别的类型的缓存，也不拨号 —— 调用方要的是
 // 「那台设备到底有没有报这个能力」，占位矩阵在这里会被误读成「设备没有报」。
-func (r *Runtime) CachedCapabilities(bt agent_backend_entity.BackendType) (capability.Capabilities, bool) {
+func (r *Runtime) CachedCapabilities(bt engine_profile_entity.BackendType) (capability.Capabilities, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	caps, ok := r.caps[bt]
@@ -434,11 +440,10 @@ func (r *Runtime) PrepareRun(ctx context.Context, req agentruntime.RunRequest) (
 	// constructing the real Pi RunRequest. This avoids a new wire field while
 	// letting delayed preparation/start requests fail closed against a retry.
 	params.PermissionMode = "remote-pi-generation-" + strconv.FormatUint(r.piGenerationSeq.Add(1), 10)
-	r.legacy.noteRun(req.SessionID, agent_backend_entity.TypePiAgent, req.Cwd)
 	generationCtx, cancel := context.WithCancel(ctx)
 	sess := &remoteSession{
 		id:               req.SessionID,
-		backendType:      agent_backend_entity.TypePiAgent,
+		backendType:      engine_profile_entity.TypePiAgent,
 		events:           orderedpipe.New[agentruntime.Event](),
 		result:           &agentruntime.RunResult{},
 		ctx:              generationCtx,
@@ -581,25 +586,33 @@ func (r *Runtime) runDirect(ctx context.Context, req agentruntime.RunRequest) (<
 		return nil, nil, err
 	}
 	generationCtx, cancel := context.WithCancel(ctx)
-	// 开轮前读一眼帧高水位(顺带完成 R18 的能力探测),把这一轮钉在 seq 时间线上:
+	// 开轮前读一眼帧高水位,把这一轮钉在 seq 时间线上:
 	// 不比它新的终态帧都属于已经结束的轮次。见 turnStartFloor。
 	floor := r.turnStartFloor(ctx, req.SessionID)
-	r.legacy.noteRun(req.SessionID, agent_backend_entity.BackendType(req.Backend.Type), req.Cwd)
 	sess := &remoteSession{
 		id:          req.SessionID,
-		backendType: agent_backend_entity.BackendType(req.Backend.Type),
+		backendType: engine_profile_entity.BackendType(req.Backend.Type),
 		events:      orderedpipe.New[agentruntime.Event](),
 		result:      &agentruntime.RunResult{},
 		ctx:         generationCtx,
 		cancel:      cancel,
 		started:     true,
 		startSeq:    floor,
+		runPending:  true,
 	}
 	r.mu.Lock()
 	r.sessions[req.SessionID] = sess
 	r.mu.Unlock()
 
 	ack, err := r.callRun(generationCtx, params)
+	sess.mu.Lock()
+	sess.runPending = false
+	endedBeforeAck := sess.closed
+	sess.mu.Unlock()
+	if endedBeforeAck {
+		// 终态帧先于应答到过(见 runPending):它没取消 ctx,这里替它释放。
+		cancel()
+	}
 	if err != nil {
 		r.finishSession(sess, nil)
 		fields := make([]zap.Field, 0, 3)
@@ -636,7 +649,7 @@ func (r *Runtime) runDirect(ctx context.Context, req agentruntime.RunRequest) (<
 	r.adoptDispatchedUserMessageSeq(ctx, ackSid, ack.UserMessageMinSeq, ack.UserMessageSeq)
 	logger.Ctx(ctx).Info("remote.Runtime: session started",
 		zap.Int64("sessionId", ackSid), zap.String("conversationId", ack.ConversationID),
-		zap.String("backend", req.Backend.Type))
+		zap.String("backendType", req.Backend.Type))
 	return sess.events.Out(), sess.result, nil
 }
 
@@ -684,6 +697,7 @@ func (r *Runtime) buildRunParams(req agentruntime.RunRequest) (wire.RunParams, e
 	desktopCtlToken, desktopSessionID := desktopCtlCredentials(req)
 	return wire.RunParams{
 		Backend:           backendJSON,
+		EngineProfileID:   req.EngineProfileID,
 		AgentID:           crossHostAgentID(req.AgentID, req.AgentSyncID),
 		ConversationID:    r.conversationID(req.SessionID),
 		Cwd:               req.Cwd,
@@ -771,9 +785,7 @@ func encodeHistory(in []agentruntime.HistoryMessage) ([]wire.HistoryMessageWire,
 }
 
 // withoutToolCwd 去掉历史里的目录记录(transcriptblocks.ToolCwdBlock)。它只给界面
-// 看,执行侧用不上;而早于它构建的 agentred 不认识这个块类型,blocks.DecodeAll 会让
-// 整轮拒跑(spec 2026-11-24-chat-right-toolwindows 决策 18:新字段对旧端无害)。
-// 这里是落库历史编给 agentred 的唯一出口,所以只在这里滤一次。
+// 看,执行侧用不上,不随历史发过去。这里是落库历史编给 agentred 的唯一出口,所以只在这里滤一次。
 func withoutToolCwd(in []blocks.ContentBlock) []blocks.ContentBlock {
 	out := make([]blocks.ContentBlock, 0, len(in))
 	for _, b := range in {
@@ -862,9 +874,8 @@ func (r *Runtime) handleEvent(ctx context.Context, params any) (any, error) {
 	}
 	r.mu.RUnlock()
 	if sess == nil && frame.Seq <= 0 {
-		// Legacy/live frames without a replay sequence cannot belong to a catch-up
-		// turn. Drop them before decoding, while logging only bounded metadata from
-		// the untrusted payload.
+		// 帧上没有重放序号(seq <= 0)就不属于任何补齐轮:发它的对端没给这一格。解码
+		// 前丢掉,只记有序的元数据,不把不可信载荷写进日志。
 		fields := make([]zap.Field, 0, 4)
 		fields = append(fields,
 			zap.Int64("frameSid", sid),
@@ -874,7 +885,7 @@ func (r *Runtime) handleEvent(ctx context.Context, params any) (any, error) {
 		logger.Ctx(ctx).Warn("remote.handleEvent: event for unknown session dropped", fields...)
 		return nil, nil
 	}
-	ev := r.legacy.infer(sid, frame.Event)
+	ev := frame.Event
 	if sess != nil && frame.Seq > 0 && frame.Seq <= sess.startSeq {
 		// 补齐回放上来的、属于**已结束轮次**的事件:它在开轮之前就落库了。放进当前
 		// 这一轮的 events,上一轮的 TextDelta 会一字不差地追加到用户刚发出的那条消息
@@ -887,7 +898,7 @@ func (r *Runtime) handleEvent(ctx context.Context, params any) (any, error) {
 	if sess == nil {
 		// 带 seq 的事件必定来自认得补齐族的 daemon:它要么是重放上来的历史,要么是
 		// 一条本进程还没有轮次去接的实时通知(App 刚重启)。两种都是用户没见过的
-		// 转录内容,交给补齐轮落成一轮,而不是像老 daemon 那样丢掉。
+		// 转录内容,交给补齐轮落成一轮,不丢掉。
 		if frame.Seq > 0 && r.deliverToCatchUpTurn(ctx, sid, ev) {
 			return nil, nil
 		}
@@ -984,7 +995,7 @@ func (r *Runtime) handleRunResultDone(ctx context.Context, params any) (any, err
 	// and leave the events channel open forever; the map-identity check below
 	// already guards against a replaced generation for those runs.
 	sess.mu.Lock()
-	piGeneration := sess.backendType == agent_backend_entity.TypePiAgent
+	piGeneration := sess.backendType == engine_profile_entity.TypePiAgent
 	expectedProviderSessionID := sess.providerSessionID
 	sess.mu.Unlock()
 	if piGeneration && expectedProviderSessionID != "" && frame.ProviderSessionID != "" &&
@@ -1006,7 +1017,9 @@ func (r *Runtime) handleRunResultDone(ctx context.Context, params any) (any, err
 	r.mu.Unlock()
 
 	sess.mu.Lock()
-	if sess.cancel != nil {
+	// 终态帧只说明这一轮结束了,不是放弃它:runtime.run 的应答还在路上时,ctx 留给
+	// runDirect 收到应答后再释放(见 runPending)。
+	if sess.cancel != nil && !sess.runPending {
 		sess.cancel()
 	}
 	sess.result.ProviderSessionID = frame.ProviderSessionID
@@ -1084,7 +1097,7 @@ func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) 
 	sess := r.sessions[sessionID]
 	r.mu.RUnlock()
 	// 本进程在跑 Pi generation:走本地收尾路径(main 的 Pi abort)。
-	if sess != nil && sess.backendType == agent_backend_entity.TypePiAgent {
+	if sess != nil && sess.backendType == engine_profile_entity.TypePiAgent {
 		return r.abortGeneration(ctx, sess, turnToken)
 	}
 	// 其余会话(含补齐进 tracked / autoSessions 的 R12 远端会话):用 HEAD 的
@@ -1456,7 +1469,7 @@ func callSession[Req proto.Message, Resp proto.Message](
 ) (Resp, error) {
 	resp, err := callSentinel(ctx, r, method, request)
 	// canReconnect 同时管住两件事:没装重连端口的调用方(老接线、单测)一律走今天
-	// 的路径,不会凭空多出一次 attach;已被证伪的老 daemon 也不再白试。
+	// 的路径,不会凭空多出一次 attach。
 	if err == nil || !errors.Is(err, agentruntime.ErrNoActiveTurn) || !r.canReconnect() {
 		return resp, err
 	}

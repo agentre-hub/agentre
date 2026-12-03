@@ -132,7 +132,7 @@ func Contract() []Requirement {
 
 		// ── 外围族 ──
 		{agentrewire.RpcMethod_RPC_METHOD_SKILLS_CATALOG, []Caller{CallerConsole}, both,
-			"skillCatalog.ts:109,执行目标档的设备不筛 kind(dispatch.ts:44)"},
+			"skillCatalog.ts 按控制台所选的设备查询,不筛 kind"},
 		{agentrewire.RpcMethod_RPC_METHOD_SKILLS_COMMANDS, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
 			"skillCatalog.ts:214,fingerprint 来自会话目标机,不筛 kind"},
 		{agentrewire.RpcMethod_RPC_METHOD_REMOTE_FS_LIST_DIR, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
@@ -188,11 +188,14 @@ func Contract() []Requirement {
 			"remote_device_svc/dial.go:164 来自账号的直连行出示本地直连凭据"},
 		{agentrewire.RpcMethod_RPC_METHOD_HEALTH_PING, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote_device_watcher_svc/watcher.go:188"},
 		{agentrewire.RpcMethod_RPC_METHOD_CLAUDE_CODE_USAGE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "internal/app/cc_usage.go:60"},
-		{agentrewire.RpcMethod_RPC_METHOD_LLM_UPSERT, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote_device_svc/conn_pool.go:154"},
-		{agentrewire.RpcMethod_RPC_METHOD_SKILLS_LIST, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "agent_backend_svc/remote_skills.go:49"},
-		{agentrewire.RpcMethod_RPC_METHOD_CLI_PROBE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "agent_backend_svc/remote_cli.go:81"},
+		// 设备情况:未登录(或要即时答案)的桌面端直接问一台已配对的 agentred;设备页点「刷新」
+		// 一台只在账号里出现的设备(其它桌面端、本机没配对的账号 agentred)时经账号中继问它,
+		// 让它立即重探并上报。控制台设备页的「刷新」同样按设备指纹拨号、不筛 kind。
+		{agentrewire.RpcMethod_RPC_METHOD_DEVICE_FACTS, []Caller{CallerDesktopToAgentred, CallerDesktopToDesktop, CallerConsole}, []HostKind{HostAgentred, HostDesktop},
+			"device_facts_svc/remote.go:42;bootstrap/device_facts.go relayDeviceFacts;控制台设备页「刷新」经 rpcMethods.deviceFacts"},
+		{agentrewire.RpcMethod_RPC_METHOD_SKILLS_LIST, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "engine_profile_svc/remote_skills.go:49"},
+		{agentrewire.RpcMethod_RPC_METHOD_CLI_PROBE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "engine_profile_svc/remote_cli.go:81"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_SET_CLI_MODEL, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote.Runtime.SetCLIModel:已附着会话的即时切换"},
-		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_DRAIN_PENDING, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote/runtime.go:1006"},
 		{agentrewire.RpcMethod_RPC_METHOD_RUNTIME_STOP_BACKGROUND_TASK, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "remote/runtime.go:1041"},
 		// 会话进程两条只由桌面端发给远程会话的执行设备;本机会话桌面端自己扫描,不经 RPC,
 		// 控制台没有后台任务弹层(spec 2026-11-03-session-process-ports 决策 10)。
@@ -217,7 +220,8 @@ func Contract() []Requirement {
 		// 而设备表里两种 kind 混在一起,所以这一族两侧都必须答得出。
 		{agentrewire.RpcMethod_RPC_METHOD_BACKEND_CREDENTIAL_STATUS, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
 			"规格 2026-09-17-device-local-backend-credentials「设备操作」:编辑器打开时向绑定设备查询凭据状态;enginePorts.ts:435 按指纹拨号不筛 kind"},
-		{agentrewire.RpcMethod_RPC_METHOD_OPENCLAW_TOKEN_SET, []Caller{CallerConsole, CallerDesktopToAgentred}, both, "同 status"},
+		// 桌面端不再向设备推 OpenClaw token(OpenClaw 不在 agentred 上跑),只剩控制台这一个调用方。
+		{agentrewire.RpcMethod_RPC_METHOD_OPENCLAW_TOKEN_SET, []Caller{CallerConsole}, both, "同 status"},
 		{agentrewire.RpcMethod_RPC_METHOD_HERMES_AUTH_PROVIDERS, []Caller{CallerConsole, CallerDesktopToAgentred}, both, "同 status"},
 		{agentrewire.RpcMethod_RPC_METHOD_HERMES_LOGIN, []Caller{CallerConsole, CallerDesktopToAgentred}, both, "同 status"},
 		{agentrewire.RpcMethod_RPC_METHOD_HERMES_LOGOUT, []Caller{CallerConsole, CallerDesktopToAgentred}, both, "同 status"},

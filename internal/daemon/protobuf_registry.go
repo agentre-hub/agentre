@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	goruntime "runtime"
 
 	"github.com/cago-frame/cago/configs"
 	"github.com/cago-frame/cago/pkg/logger"
@@ -13,12 +14,12 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/notifier"
 	"github.com/agentre-hub/agentre/internal/daemon/remotefs"
-	"github.com/agentre-hub/agentre/internal/daemon/state"
 	"github.com/agentre-hub/agentre/internal/daemon/transcriptimport"
 	"github.com/agentre-hub/agentre/internal/daemon/workspacefs"
 	"github.com/agentre-hub/agentre/internal/pkg/ccoauth"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
 	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
@@ -31,7 +32,7 @@ func protobufError(err error) error {
 	}
 	var rpcErr *rpcerror.Error
 	if errors.As(err, &rpcErr) {
-		return &protorpc.Error{Code: int32(rpcErr.Code), Message: rpcErr.Message}
+		return &protorpc.Error{Code: int32(rpcErr.Code), Message: rpcErr.Message, Details: rpcErr.Details}
 	}
 	return &protorpc.Error{Code: protorpc.CodeInternal, Message: err.Error()}
 }
@@ -41,15 +42,14 @@ func protobufError(err error) error {
 //
 // It runs first on purpose: a version-skewed peer that fails on "device
 // fingerprint required" or "unauthorized" sends the operator after credentials
-// when the real answer is `make agentred-deploy`.
-func requireProtocolVersion(ctx context.Context, peerProtocol, peerMinSupported string) error {
+// when the real problem is that the two sides run different versions.
+func requireProtocolVersion(ctx context.Context, peerProtocol string) error {
 	reason := wireversion.Reject(peerProtocol)
 	if reason == "" {
 		return nil
 	}
 	logger.Ctx(ctx).Warn("daemon.requireProtocolVersion: rejected handshake",
-		zap.String("peerProtocolVersion", peerProtocol), zap.String("peerMinSupportedProtocolVersion", peerMinSupported),
-		zap.String("daemonProtocolVersion", wireversion.Protocol), zap.String("daemonMinSupportedProtocolVersion", wireversion.MinSupported))
+		zap.String("peerProtocolVersion", peerProtocol), zap.String("daemonProtocolVersion", wireversion.Protocol))
 	return &protorpc.Error{Code: rpcerror.CodeProtocolVersion, Message: reason}
 }
 
@@ -70,7 +70,7 @@ func (d *Daemon) registerProtobufMethods() {
 	protorpc.RegisterMethod(d.protobufRegistry, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_PAIR),
 		func() *agentrewire.AuthPairRequest { return &agentrewire.AuthPairRequest{} },
 		func(ctx context.Context, request *agentrewire.AuthPairRequest) (*agentrewire.AuthPairResponse, error) {
-			if err := requireProtocolVersion(ctx, request.ProtocolVersion, request.MinSupportedProtocolVersion); err != nil {
+			if err := requireProtocolVersion(ctx, request.ProtocolVersion); err != nil {
 				return nil, err
 			}
 			if request.DeviceFingerprint == "" {
@@ -82,6 +82,8 @@ func (d *Daemon) registerProtobufMethods() {
 			if err != nil {
 				return nil, protobufError(err)
 			}
+			// 重新配对换掉了这台桌面端的设备 token:旧配对担保的、它随各轮附带的租约一并作废。
+			d.leases.RevokeAttachedBy(request.DeviceFingerprint)
 			if conn := protorpc.ConnFromContext(ctx); conn != nil {
 				conn.SetAuth(protorpc.AuthState{Authenticated: true, DeviceFingerprint: request.DeviceFingerprint, DeviceName: request.DeviceName})
 				d.conns.add(conn, notifier.NewProtobuf(conn))
@@ -89,14 +91,13 @@ func (d *Daemon) registerProtobufMethods() {
 			return &agentrewire.AuthPairResponse{
 				DeviceToken: result.DeviceToken, DaemonFingerprint: result.DaemonFingerprint,
 				InstanceUuid: result.InstanceUUID, ProtocolVersion: wireversion.Protocol,
-				MinSupportedProtocolVersion: wireversion.MinSupported,
 			}, nil
 		})
 
 	protorpc.RegisterMethod(d.protobufRegistry, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_CONNECT),
 		func() *agentrewire.AuthConnectRequest { return &agentrewire.AuthConnectRequest{} },
 		func(ctx context.Context, request *agentrewire.AuthConnectRequest) (*agentrewire.AuthConnectResponse, error) {
-			if err := requireProtocolVersion(ctx, request.ProtocolVersion, request.MinSupportedProtocolVersion); err != nil {
+			if err := requireProtocolVersion(ctx, request.ProtocolVersion); err != nil {
 				return nil, err
 			}
 			if request.DeviceFingerprint == "" {
@@ -114,13 +115,13 @@ func (d *Daemon) registerProtobufMethods() {
 				conn.SetAuth(protorpc.AuthState{Authenticated: true, DeviceFingerprint: request.DeviceFingerprint, DeviceName: peer.DeviceName})
 				d.conns.add(conn, notifier.NewProtobuf(conn))
 			}
-			return &agentrewire.AuthConnectResponse{Ok: result.OK, InstanceUuid: result.InstanceUUID, ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported}, nil
+			return &agentrewire.AuthConnectResponse{Ok: result.OK, InstanceUuid: result.InstanceUUID, ProtocolVersion: wireversion.Protocol}, nil
 		})
 
 	protorpc.RegisterMethod(d.protobufRegistry, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_ACCOUNT),
 		func() *agentrewire.AuthAccountRequest { return &agentrewire.AuthAccountRequest{} },
 		func(ctx context.Context, request *agentrewire.AuthAccountRequest) (*agentrewire.AuthAccountResponse, error) {
-			if err := requireProtocolVersion(ctx, request.ProtocolVersion, request.MinSupportedProtocolVersion); err != nil {
+			if err := requireProtocolVersion(ctx, request.ProtocolVersion); err != nil {
 				return nil, err
 			}
 			// 对端身份不从请求体读(决策 8):HandleAccount 经 server 在线核验后交出
@@ -150,7 +151,7 @@ func (d *Daemon) registerProtobufMethods() {
 	protorpc.RegisterMethod(d.protobufRegistry, uint32(agentrewire.RpcMethod_RPC_METHOD_AUTH_DIRECT),
 		func() *agentrewire.AuthDirectRequest { return &agentrewire.AuthDirectRequest{} },
 		func(ctx context.Context, request *agentrewire.AuthDirectRequest) (*agentrewire.AuthDirectResponse, error) {
-			if err := requireProtocolVersion(ctx, request.ProtocolVersion, request.MinSupportedProtocolVersion); err != nil {
+			if err := requireProtocolVersion(ctx, request.ProtocolVersion); err != nil {
 				return nil, err
 			}
 			result, err := d.auth.HandleDirect(ctx, auth.DirectParams{Credential: request.Credential})
@@ -160,7 +161,7 @@ func (d *Daemon) registerProtobufMethods() {
 			d.authenticateAccountConn(ctx, protorpc.AuthState{DeviceFingerprint: result.PeerFingerprint})
 			return &agentrewire.AuthDirectResponse{
 				Ok: result.OK, InstanceUuid: result.InstanceUUID, PeerFingerprint: result.PeerFingerprint,
-				ProtocolVersion: wireversion.Protocol, MinSupportedProtocolVersion: wireversion.MinSupported,
+				ProtocolVersion: wireversion.Protocol,
 			}, nil
 		})
 
@@ -170,29 +171,23 @@ func (d *Daemon) registerProtobufMethods() {
 			if err := requireProtobufAuth(ctx); err != nil {
 				return nil, err
 			}
-			if err := d.auth.HandleRevoke(ctx, request.DeviceFingerprint); err != nil {
+			// 只能解除自己的配对;拒绝时配对与租约都不动。
+			if self := protorpc.ConnFromContext(ctx).Auth().DeviceFingerprint; self == "" || request.DeviceFingerprint != self {
+				logger.Ctx(ctx).Warn("daemon.authRevoke: refused, a device may only revoke its own pairing",
+					zap.String("peerFingerprint", self), zap.String("targetFingerprint", request.DeviceFingerprint))
+				return nil, protobufError(auth.ErrRevokeNotSelf)
+			}
+			err := d.auth.HandleRevoke(ctx, request.DeviceFingerprint)
+			// 配对没了:这台桌面端随各轮附带的租约立即作废,不论此刻被哪条会话进程持着。
+			// 先于错误返回:写盘失败时内存里的配对已经删了,租约不能比它活得久。
+			d.leases.RevokeAttachedBy(request.DeviceFingerprint)
+			if err != nil {
 				return nil, protobufError(err)
 			}
 			return &agentrewire.AuthRevokeResponse{Ok: true}, nil
 		})
 
 	llmHandlers := handlers.NewLLMHandlers(d.state)
-	protorpc.RegisterMethod(d.protobufRegistry, uint32(agentrewire.RpcMethod_RPC_METHOD_LLM_UPSERT),
-		func() *agentrewire.LLMUpsertRequest { return &agentrewire.LLMUpsertRequest{} },
-		func(ctx context.Context, request *agentrewire.LLMUpsertRequest) (*agentrewire.LLMUpsertResponse, error) {
-			if err := requireProtobufAuth(ctx); err != nil {
-				return nil, err
-			}
-			models := make([]state.LLMModelMeta, 0, len(request.Models))
-			for _, model := range request.Models {
-				models = append(models, state.LLMModelMeta{ModelKey: model.ModelKey, ModelID: model.ModelId, Name: model.Name, Enabled: model.Enabled, ContextWindow: model.ContextWindow, MaxOutput: model.MaxOutput})
-			}
-			result, err := llmHandlers.Upsert(ctx, handlers.LLMUpsertParams{ProviderKey: request.ProviderKey, Name: request.Name, Type: request.Type, BaseURL: request.BaseUrl, Model: request.Model, DefaultModelKey: request.DefaultModelKey, Models: models, APIKey: request.ApiKey, ModelRoutes: request.ModelRoutes, UpdatedAt: request.UpdatedAt})
-			if err != nil {
-				return nil, protobufError(err)
-			}
-			return &agentrewire.LLMUpsertResponse{Ok: result.OK}, nil
-		})
 	protorpc.RegisterMethod(d.protobufRegistry, uint32(agentrewire.RpcMethod_RPC_METHOD_LLM_DELETE),
 		func() *agentrewire.LLMDeleteRequest { return &agentrewire.LLMDeleteRequest{} },
 		func(ctx context.Context, request *agentrewire.LLMDeleteRequest) (*agentrewire.LLMDeleteResponse, error) {
@@ -226,8 +221,10 @@ func (d *Daemon) registerProtobufMethods() {
 			return response, nil
 		})
 
-	engineHandlers := handlers.NewEngineHandlers(handlers.EngineDeps{State: d.state})
-	cliHandlers := handlers.NewCLIHandlers(d.gateway, NewProviderLookup(d.state))
+	engineHandlers := handlers.NewEngineHandlers(handlers.EngineDeps{
+		State: d.state, Credentials: leaseCredentials{leases: d.leases}, AccountRefusal: d.syncGate.Refusal,
+	})
+	cliHandlers := handlers.NewCLIHandlers(d.gateway, d.providerLookup().ForPurpose(syncwire.LeasePurposeTest))
 	// 引擎探测一族走共用注册面(wireinbound):方法号↔类型的配对因此只有一处,
 	// 两种执行端不会再一边有、一边没有 —— 这正是控制台对桌面机器空转过的那一族。
 	//
@@ -310,6 +307,20 @@ func (d *Daemon) registerProtobufMethods() {
 				return nil, protobufError(err)
 			}
 			return protobufHealthPingResponse(&result), nil
+		})
+
+	deviceFactsHandlers := handlers.NewDeviceFactsHandlers(d.deviceFacts)
+	protorpc.RegisterMethod(d.protobufRegistry, uint32(agentrewire.RpcMethod_RPC_METHOD_DEVICE_FACTS),
+		func() *agentrewire.DeviceFactsRequest { return &agentrewire.DeviceFactsRequest{} },
+		func(ctx context.Context, request *agentrewire.DeviceFactsRequest) (*agentrewire.DeviceFactsResponse, error) {
+			if err := requireProtobufAuth(ctx); err != nil {
+				return nil, err
+			}
+			response, err := deviceFactsHandlers.Facts(ctx, request)
+			if err != nil {
+				return nil, protobufError(err)
+			}
+			return response, nil
 		})
 
 	ccFetcher := d.opts.CCUsageFetcher
@@ -438,11 +449,10 @@ func (d *Daemon) answerToolApproval(ctx context.Context, request *agentrewire.To
 func protobufAuthAccountResponse(result *auth.AccountResult) *agentrewire.AuthAccountResponse {
 	response := &agentrewire.AuthAccountResponse{
 		Ok: result.OK, InstanceUuid: result.InstanceUUID,
-		PeerFingerprint:             result.PeerFingerprint,
-		ProtocolVersion:             wireversion.Protocol,
-		MinSupportedProtocolVersion: wireversion.MinSupported,
-		DaemonVersion:               configs.Version,
-		DaemonCommit:                buildinfo.ShortCommitID(),
+		PeerFingerprint: result.PeerFingerprint,
+		ProtocolVersion: wireversion.Protocol,
+		DaemonVersion:   configs.Version,
+		DaemonCommit:    buildinfo.ShortCommitID(),
 	}
 	if result.Direct != nil {
 		response.DirectUrls = result.Direct.URLs
@@ -483,9 +493,11 @@ func protobufAgentredSelfUpdateResponse(result *handlers.SelfUpdateResult) *agen
 func protobufHealthPingResponse(result *handlers.HealthPingResult) *agentrewire.HealthPingResponse {
 	response := &agentrewire.HealthPingResponse{
 		InstanceUuid: result.InstanceUUID, ServerTimeMs: result.ServerTimeMs,
-		Capabilities: append([]string(nil), result.Capabilities...), DbSizeBytes: result.DBSizeBytes,
+		DbSizeBytes:   result.DBSizeBytes,
 		DaemonVersion: configs.Version,
 		DaemonCommit:  buildinfo.ShortCommitID(),
+		// 与桌面端登录时报给 server 的 platform 同一种写法(server_svc.runtimePlatform)。
+		Os: goruntime.GOOS + "/" + goruntime.GOARCH,
 	}
 	for _, provider := range result.Providers {
 		out := &agentrewire.HealthProvider{Key: provider.Key, Name: provider.Name, Type: provider.Type, DefaultModelKey: provider.DefaultModelKey}

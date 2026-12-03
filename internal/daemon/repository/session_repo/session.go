@@ -33,7 +33,7 @@ import (
 // DaemonSession 对应 daemon_sessions 的一行。主键 (ConversationID)。
 //
 // Title / AgentSyncID 是 R7 的新列:会话标题与所属 Agent 的账号级同步标识,每轮由调用
-// 方携带、幂等覆盖;老会话缺字段时保持空串。ProviderSessionID 是决策 8 的新列:daemon
+// 方携带、幂等覆盖;调用方没报时保持空串。ProviderSessionID 是决策 8 的新列:daemon
 // 每轮从 RunAck 路径收回并落库,续话不再需要调用方提供。
 type DaemonSession struct {
 	// ID 是这条对话在**本机**的数字主键,与全局标识 ConversationID 是两件事
@@ -60,9 +60,14 @@ type DaemonSession struct {
 	// 决策 12)。反推那条路要求 cwd 上行,而日活跃统计走的是一条不带任何路径的纯计数
 	// 通道 —— 项目因此必须在发起那一刻就记下来,而不是事后从路径猜。
 	//
-	// 空串 = 发起方没报(老会话,或那条会话本来就不属于任何项目),不是「未知待推导」。
+	// 空串 = 发起方没报(那条会话本来就不属于任何项目),不是「未知待推导」。
 	ProjectSyncID     string `gorm:"column:project_sync_id"`
 	ProviderSessionID string `gorm:"column:provider_session_id"`
+	// EngineProfileSyncID 是这条会话**建立时**钉住的账号级引擎配置(同步身份)。
+	// 只存同步身份这一个字符串:配置本体(可能带 argv / 环境变量 / 凭据)只在内存里。
+	// 空串 = 这条会话还没有钉住任何账号配置(桌面端直连的第一轮)。写入是**先到先得**:
+	// 之后每轮起手的 Upsert 只能补空,不能改写或清空 —— 一条会话从不换配置。
+	EngineProfileSyncID string `gorm:"column:engine_profile_sync_id"`
 	// ProviderKey / ModelKey 是会话级 ModelTarget 的两格(两者皆空 = 跟随 Agent
 	// 绑定)。它们**不在 Upsert 的赋值列里**:每轮起手都幂等覆盖会把轮中刚选好的
 	// 模型冲回旧值 —— 桌面端 chat_entity 的 ModelKey 注释写的是同一条纪律。改这
@@ -236,12 +241,21 @@ func (r *sessionRepo) Upsert(ctx context.Context, s *DaemonSession) error {
 	// 本包的 sqlmock 单测按 SQL 文本匹配,对面没有 schema,这一格由
 	// daemon_test.go 的真库用例守着。peer_fingerprint 不在赋值列里:它标的是这条对话
 	// 最初交进来的那个对端,不随后来的每一轮改写。
+	assignments := clause.Set(clause.AssignmentColumns([]string{
+		"agent_id", "cwd", "backend_type", "lifecycle_state", "title", "agent_sync_id",
+		"project_sync_id", "provider_session_id", "last_message_at",
+	}))
+	// engine_profile_sync_id 是**先到先得**:第一条非空值就是这条会话钉住的配置,之后
+	// 每一轮起手的 Upsert 只能补空,既不改写也不清空(一条会话从不换配置)。
+	if strings.TrimSpace(s.EngineProfileSyncID) != "" {
+		assignments = append(assignments, clause.Assignment{
+			Column: clause.Column{Name: "engine_profile_sync_id"},
+			Value:  gorm.Expr("CASE WHEN engine_profile_sync_id = '' THEN excluded.engine_profile_sync_id ELSE engine_profile_sync_id END"),
+		})
+	}
 	return db.Ctx(ctx).Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "conversation_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{
-			"agent_id", "cwd", "backend_type", "lifecycle_state", "title", "agent_sync_id",
-			"project_sync_id", "provider_session_id", "last_message_at",
-		}),
+		Columns:   []clause.Column{{Name: "conversation_id"}},
+		DoUpdates: assignments,
 	}).Create(s).Error
 }
 

@@ -13,10 +13,8 @@ import (
 	context "context"
 	reflect "reflect"
 
-	agent_backend_entity "github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	agent_entity "github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
-	llm_provider_entity "github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
-	llm_provider_model_entity "github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
+	engine_profile_entity "github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -132,134 +130,71 @@ func (mr *MockAgentPortMockRecorder) UpdatePlacement(ctx, id, departmentID, pare
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdatePlacement", reflect.TypeOf((*MockAgentPort)(nil).UpdatePlacement), ctx, id, departmentID, parentAgentID, sortOrder)
 }
 
-// MockAgentExecTargetPort is a mock of AgentExecTargetPort interface.
-type MockAgentExecTargetPort struct {
+// MockEngineProfilePort is a mock of EngineProfilePort interface.
+type MockEngineProfilePort struct {
 	ctrl     *gomock.Controller
-	recorder *MockAgentExecTargetPortMockRecorder
+	recorder *MockEngineProfilePortMockRecorder
 	isgomock struct{}
 }
 
-// MockAgentExecTargetPortMockRecorder is the mock recorder for MockAgentExecTargetPort.
-type MockAgentExecTargetPortMockRecorder struct {
-	mock *MockAgentExecTargetPort
+// MockEngineProfilePortMockRecorder is the mock recorder for MockEngineProfilePort.
+type MockEngineProfilePortMockRecorder struct {
+	mock *MockEngineProfilePort
 }
 
-// NewMockAgentExecTargetPort creates a new mock instance.
-func NewMockAgentExecTargetPort(ctrl *gomock.Controller) *MockAgentExecTargetPort {
-	mock := &MockAgentExecTargetPort{ctrl: ctrl}
-	mock.recorder = &MockAgentExecTargetPortMockRecorder{mock}
+// NewMockEngineProfilePort creates a new mock instance.
+func NewMockEngineProfilePort(ctrl *gomock.Controller) *MockEngineProfilePort {
+	mock := &MockEngineProfilePort{ctrl: ctrl}
+	mock.recorder = &MockEngineProfilePortMockRecorder{mock}
 	return mock
 }
 
 // EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockAgentExecTargetPort) EXPECT() *MockAgentExecTargetPortMockRecorder {
+func (m *MockEngineProfilePort) EXPECT() *MockEngineProfilePortMockRecorder {
 	return m.recorder
 }
 
-// ListByAgents mocks base method.
-func (m *MockAgentExecTargetPort) ListByAgents(ctx context.Context, agentIDs []int64) (map[int64][]*agent_entity.AgentExecTarget, error) {
+// Find mocks base method.
+func (m *MockEngineProfilePort) Find(ctx context.Context, id int64) (*engine_profile_entity.EngineProfile, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListByAgents", ctx, agentIDs)
-	ret0, _ := ret[0].(map[int64][]*agent_entity.AgentExecTarget)
+	ret := m.ctrl.Call(m, "Find", ctx, id)
+	ret0, _ := ret[0].(*engine_profile_entity.EngineProfile)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// ListByAgents indicates an expected call of ListByAgents.
-func (mr *MockAgentExecTargetPortMockRecorder) ListByAgents(ctx, agentIDs any) *gomock.Call {
+// Find indicates an expected call of Find.
+func (mr *MockEngineProfilePortMockRecorder) Find(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByAgents", reflect.TypeOf((*MockAgentExecTargetPort)(nil).ListByAgents), ctx, agentIDs)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Find", reflect.TypeOf((*MockEngineProfilePort)(nil).Find), ctx, id)
 }
 
-// MockAgentBackendPort is a mock of AgentBackendPort interface.
-type MockAgentBackendPort struct {
-	ctrl     *gomock.Controller
-	recorder *MockAgentBackendPortMockRecorder
-	isgomock struct{}
+// FindAccountDefault mocks base method.
+func (m *MockEngineProfilePort) FindAccountDefault(ctx context.Context) (*engine_profile_entity.EngineProfile, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindAccountDefault", ctx)
+	ret0, _ := ret[0].(*engine_profile_entity.EngineProfile)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
 }
 
-// MockAgentBackendPortMockRecorder is the mock recorder for MockAgentBackendPort.
-type MockAgentBackendPortMockRecorder struct {
-	mock *MockAgentBackendPort
-}
-
-// NewMockAgentBackendPort creates a new mock instance.
-func NewMockAgentBackendPort(ctrl *gomock.Controller) *MockAgentBackendPort {
-	mock := &MockAgentBackendPort{ctrl: ctrl}
-	mock.recorder = &MockAgentBackendPortMockRecorder{mock}
-	return mock
-}
-
-// EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockAgentBackendPort) EXPECT() *MockAgentBackendPortMockRecorder {
-	return m.recorder
+// FindAccountDefault indicates an expected call of FindAccountDefault.
+func (mr *MockEngineProfilePortMockRecorder) FindAccountDefault(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindAccountDefault", reflect.TypeOf((*MockEngineProfilePort)(nil).FindAccountDefault), ctx)
 }
 
 // List mocks base method.
-func (m *MockAgentBackendPort) List(ctx context.Context) ([]*agent_backend_entity.AgentBackend, error) {
+func (m *MockEngineProfilePort) List(ctx context.Context) ([]*engine_profile_entity.EngineProfile, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "List", ctx)
-	ret0, _ := ret[0].([]*agent_backend_entity.AgentBackend)
+	ret0, _ := ret[0].([]*engine_profile_entity.EngineProfile)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // List indicates an expected call of List.
-func (mr *MockAgentBackendPortMockRecorder) List(ctx any) *gomock.Call {
+func (mr *MockEngineProfilePortMockRecorder) List(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockAgentBackendPort)(nil).List), ctx)
-}
-
-// MockLLMProviderPort is a mock of LLMProviderPort interface.
-type MockLLMProviderPort struct {
-	ctrl     *gomock.Controller
-	recorder *MockLLMProviderPortMockRecorder
-	isgomock struct{}
-}
-
-// MockLLMProviderPortMockRecorder is the mock recorder for MockLLMProviderPort.
-type MockLLMProviderPortMockRecorder struct {
-	mock *MockLLMProviderPort
-}
-
-// NewMockLLMProviderPort creates a new mock instance.
-func NewMockLLMProviderPort(ctrl *gomock.Controller) *MockLLMProviderPort {
-	mock := &MockLLMProviderPort{ctrl: ctrl}
-	mock.recorder = &MockLLMProviderPortMockRecorder{mock}
-	return mock
-}
-
-// EXPECT returns an object that allows the caller to indicate expected use.
-func (m *MockLLMProviderPort) EXPECT() *MockLLMProviderPortMockRecorder {
-	return m.recorder
-}
-
-// FindModelByKey mocks base method.
-func (m *MockLLMProviderPort) FindModelByKey(ctx context.Context, modelKey string) (*llm_provider_model_entity.LLMProviderModel, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "FindModelByKey", ctx, modelKey)
-	ret0, _ := ret[0].(*llm_provider_model_entity.LLMProviderModel)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// FindModelByKey indicates an expected call of FindModelByKey.
-func (mr *MockLLMProviderPortMockRecorder) FindModelByKey(ctx, modelKey any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindModelByKey", reflect.TypeOf((*MockLLMProviderPort)(nil).FindModelByKey), ctx, modelKey)
-}
-
-// List mocks base method.
-func (m *MockLLMProviderPort) List(ctx context.Context) ([]*llm_provider_entity.LLMProvider, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "List", ctx)
-	ret0, _ := ret[0].([]*llm_provider_entity.LLMProvider)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// List indicates an expected call of List.
-func (mr *MockLLMProviderPortMockRecorder) List(ctx any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockLLMProviderPort)(nil).List), ctx)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockEngineProfilePort)(nil).List), ctx)
 }

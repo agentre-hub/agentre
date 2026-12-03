@@ -6,11 +6,6 @@ import { useUiTranslation } from "../i18n";
 import { previewKind, type PreviewKind } from "../lib/previewable";
 import { cn } from "../lib/utils";
 import { MarkdownText } from "../transcript/markdown-text";
-import { collectReplayCalls } from "../transcript/canonical-tool/file-edit/replay-calls";
-import { replayPatches } from "../transcript/canonical-tool/file-edit/replay";
-import type { ReplayResult } from "../transcript/canonical-tool/file-edit/replay";
-import { ReplayedFileDiff } from "../transcript/canonical-tool/file-edit/replay-view";
-import type { TranscriptMessage } from "../transcript/dto";
 import { Button } from "../ui/button";
 import type { PreviewRevealTarget } from "./anchor";
 import { CodePreview } from "./code-view";
@@ -44,9 +39,9 @@ export type FilePreviewSegment = "render" | "text" | "split";
 
 /**
  * 这个标签是从哪儿点开的 —— 它决定首视图（spec 决策 9）：
- * `directory` 只读内容，`git` 直接与 HEAD 对比，`session` 画本会话的工具 diff。
+ * `directory` 只读内容，`git` 直接与 HEAD 对比。
  */
-export type FilePreviewSourceMode = "directory" | "git" | "session";
+export type FilePreviewSourceMode = "directory" | "git";
 
 /**
  * 文件身份图标由宿主注入（图标目录是宿主自己的资产，两端各有一套）。
@@ -78,8 +73,8 @@ export type FilePreviewPanelProps = {
   /**
    * 活动标签要定位到的那一段（转录里点了一条带行号的链接）。缺席 = 不定位。
    *
-   * 只有真正渲染 Monaco 的档位用得上它：图片、`session` 工具 diff、markdown 的
-   * render 档都没有可定位的行，收到了也一并忽略（规格「不参与定位的档位」）。
+   * 只有真正渲染 Monaco 的档位用得上它：图片和 markdown 的 render 档都没有可定位
+   * 的行，收到了也一并忽略（规格「不参与定位的档位」）。
    */
   revealTarget?: PreviewRevealTarget;
   /** 取数端口（见 ./ports）。 */
@@ -121,13 +116,6 @@ export type FilePreviewPanelProps = {
    * null：内容容器留空。用 `previewNeedsMonaco` 决定要不要装载。
    */
   monaco?: MonacoNS | null;
-  /**
-   * 本会话的消息。只有 `session` 档用它：那一档的内容全部来自消息里的 canonical
-   * 块，一次取数都不打（spec「与『有没有提交』无关」）。
-   */
-  messages?: TranscriptMessage[];
-  /** 工作根绝对路径：`session` 档判定工具调用的路径归属时用，与「变更」行同源。 */
-  root?: string;
   onSegmentChange: (segment: FilePreviewSegment) => void;
   onActivate: PreviewTabStripProps["onActivate"];
   onPromote: PreviewTabStripProps["onPromote"];
@@ -150,20 +138,17 @@ type GitState =
   | { status: "error"; kind: FilePreviewFailureKind | null; message: string }
   | { status: "loaded"; view: GitFileContentResult };
 
-/** 稳定的空数组：默认值写成行内 `[]` 会让重放的 memo 每次渲染都重算。 */
-const NO_MESSAGES: TranscriptMessage[] = [];
-
 /**
  * 这个标签的内容要不要 Monaco。宿主据此决定装不装载那个几 MB 的 chunk ——
- * 工具 diff（画的是重放出来的行 diff）与图片（就是个 `<img>`）两档永远不碰它。
+ * 图片（就是个 `<img>`）永远不碰它。
  *
  * 判据留在包里是因为「哪一档用 Monaco」本来就是面板的渲染决定；宿主只负责装载。
  */
 export function previewNeedsMonaco(
-  tab: { path: string; sourceMode: FilePreviewSourceMode } | null | undefined,
+  tab: { path: string } | null | undefined,
 ): boolean {
   if (!tab) return false;
-  return tab.sourceMode !== "session" && previewKind(tab.path) !== "image";
+  return previewKind(tab.path) !== "image";
 }
 
 /** 一次取数的目标身份：宿主给的身份 + 文件。 */
@@ -191,10 +176,6 @@ function targetKey(sourceKey: string, path: string): string {
  * 各出各自的说明且不给动作（文件不会自己变小、二进制不会自己变成文本、删掉的
  * 文件不会自己回来）；只有对端离线 / 中继断开那一态给重试。归类不到的失败如实
  * 显示它自己的文案 + 重试。
- *
- * 「本次会话」档（sourceMode = "session"）是唯一不走端口的入口：它画的是**工具
- * diff** —— 该文件本会话每一次工具调用重放出的那一个连续 diff（spec 决策 4），
- * 与该文件此后有没有被提交无关，因此不读文件、不读 git，也没有档位控件。
  */
 export function FilePreviewPanel({
   tabs,
@@ -207,8 +188,6 @@ export function FilePreviewPanel({
   sourceKey,
   refreshToken = 0,
   monaco = null,
-  messages = NO_MESSAGES,
-  root = "",
   onSegmentChange,
   onActivate,
   onPromote,
@@ -258,33 +237,15 @@ export function FilePreviewPanel({
     // 代码文件的首视图一致；其余入口先看渲染。
     return kind === "html" && sourceMode === "git" ? "text" : "render";
   }, [kind, storedSegment, sourceMode]);
-  // 从「本次会话」点开的一行看的是**工具 diff**：把该文件本会话每一次工具调用
-  // 按调用先后重放成一个连续 diff（spec 决策 4）。这一档不读文件也不读 git ——
-  // 内容全部来自消息里的 canonical 块，因此 AI 中途提交、rebase 或 amend 都不
-  // 影响它；文件类型也不参与（markdown / 图片同样看这份 diff，档位控件随之隐藏）。
-  const isToolDiff = sourceMode === "session";
   // 代码 / 文本从「未提交」档打开 → 直接展示与 git HEAD 的对比；目录模式打开
   // → 只读内容。html 从「未提交」打开时源码档与双栏左侧同样是这份对比，渲染档
   // 不对比。markdown / 图片从任何模式都不对比（spec 决策 9）。
   const showDiff =
     sourceMode === "git" &&
     (kind === "code" || (kind === "html" && effectiveSegment !== "render"));
-  const isHtml = kind === "html" && !isToolDiff;
+  const isHtml = kind === "html";
   // 「重新渲染」只重挂 iframe（重跑页面脚本），不重读文件。
   const [frameKey, setFrameKey] = React.useState(0);
-
-  // 归属判定与「变更」行同源（collectReplayCalls 里做一次路径解析）：同一个文件
-  // 被绝对与相对两种写法改过时行只有一条，这份 diff 也必须两次都算进去。
-  const replayCalls = React.useMemo(
-    () => (isToolDiff && path ? collectReplayCalls(messages, root, path) : []),
-    [isToolDiff, messages, root, path],
-  );
-  // 一次调用都没有 ≠ 改动互相抵消：前者是「这一档没有这个文件」，画一个空 diff
-  // 会把它说成后者。toolDiff 为 null 时由 PanelBody 出那句专门的说明。
-  const toolDiff: ReplayResult | null = React.useMemo(
-    () => (replayCalls.length > 0 ? replayPatches(replayCalls) : null),
-    [replayCalls],
-  );
 
   const [readState, setReadState] = React.useState<ReadState>({
     status: "loading",
@@ -318,8 +279,7 @@ export function FilePreviewPanel({
     // 代际先于 return 自增:标签全关掉时此前在途的读取同样要作废。
     readGenRef.current += 1;
     const gen = readGenRef.current;
-    // 工具 diff 不看工作区里现在是什么样：这一档一次取数都不打。
-    if (!path || isToolDiff) return;
+    if (!path) return;
     setReadTarget(targetKey(sourceKey, path));
     setReadState({ status: "loading" });
     portsRef.current.readFile(path).then(
@@ -336,7 +296,7 @@ export function FilePreviewPanel({
         });
       },
     );
-  }, [sourceKey, path, isToolDiff, refreshToken, reloadKey]);
+  }, [sourceKey, path, refreshToken, reloadKey]);
 
   React.useEffect(() => {
     // 代际先于 return 自增:切到一个不做对比的标签(markdown / 图片 / 目录模式打
@@ -378,7 +338,7 @@ export function FilePreviewPanel({
   // markdown 与 html 有分段控件（渲染/文本或源码/双栏）；代码 / 文本与图片都
   // 没有（首视图由入口模式决定，spec 决策 9）。
   const segments =
-    (kind === "markdown" || kind === "html") && !isToolDiff
+    kind === "markdown" || kind === "html"
       ? (["render", "text", "split"] as const)
       : [];
   const SEGMENT_LABEL_KEY: Record<FilePreviewSegment, string> = {
@@ -392,19 +352,16 @@ export function FilePreviewPanel({
 
   const readSettled = readTarget === target;
   const gitSettled = gitTarget === target;
-  // 工具 diff 是同步算出来的，没有在途取数可等 —— 骨架屏在这一档下永远不该出现，
-  // 否则上一个标签留下的 readTarget 会把它按在加载态上。
   const isLoading =
-    !isToolDiff &&
-    (readState.status === "loading" ||
-      !readSettled ||
-      (showDiff &&
-        (gitState.status === "idle" ||
-          gitState.status === "loading" ||
-          !gitSettled)));
+    readState.status === "loading" ||
+    !readSettled ||
+    (showDiff &&
+      (gitState.status === "idle" ||
+        gitState.status === "loading" ||
+        !gitSettled));
 
   // 正文容器按内容变化重挂载 → 150ms 淡入(motion-reduce 停用);骨架屏不参与。
-  const contentKey = `${path}|${effectiveSegment}|${showDiff}|${isToolDiff}|${readState.status}|${gitState.status}`;
+  const contentKey = `${path}|${effectiveSegment}|${showDiff}|${readState.status}|${gitState.status}`;
 
   return (
     /*
@@ -526,7 +483,7 @@ export function FilePreviewPanel({
             <RotateCw className="size-3.5" aria-hidden="true" />
           </button>
         ) : null}
-        {/* 「用浏览器打开」跟着文件类型走，不看入口：从「本次会话」打开的 HTML
+        {/* 「用浏览器打开」跟着文件类型走，不看入口：从「变更」打开的 HTML
             标签同样给。 */}
         {kind === "html" && openPath ? (
           <button
@@ -563,8 +520,6 @@ export function FilePreviewPanel({
               segment={effectiveSegment}
               revealTarget={revealTarget}
               showDiff={showDiff}
-              toolDiff={toolDiff}
-              isToolDiff={isToolDiff}
               readState={readState}
               gitState={gitState}
               path={path}
@@ -584,8 +539,6 @@ function PanelBody({
   segment,
   revealTarget,
   showDiff,
-  toolDiff,
-  isToolDiff,
   readState,
   gitState,
   path,
@@ -597,8 +550,6 @@ function PanelBody({
   segment: FilePreviewSegment | null;
   revealTarget?: PreviewRevealTarget;
   showDiff: boolean;
-  toolDiff: ReplayResult | null;
-  isToolDiff: boolean;
   readState: ReadState;
   gitState: GitState;
   path: string;
@@ -606,29 +557,6 @@ function PanelBody({
   onRetry: () => void;
 }) {
   const { t } = useUiTranslation();
-
-  if (isToolDiff) {
-    // 本会话没有一次工具调用动过这个文件（例如调用落在工作根子树之外，或消息
-    // 还没加载完）：说出来，而不是画一个看起来「没有差异」的空 diff。
-    if (!toolDiff) {
-      return (
-        <PreviewNotice
-          text={t("filePreview.noToolChanges")}
-          hint={t("filePreview.noToolChangesHint")}
-        />
-      );
-    }
-    return (
-      <>
-        <div className="flex h-8 shrink-0 items-center gap-2 bg-muted px-3 text-3xs text-muted-foreground">
-          <span className="font-mono">{t("filePreview.toolDiffHeader")}</span>
-        </div>
-        <div className="min-h-0 flex-1 overflow-auto text-xs">
-          <ReplayedFileDiff path={path} result={toolDiff} />
-        </div>
-      </>
-    );
-  }
 
   if (readState.status === "error") {
     return (

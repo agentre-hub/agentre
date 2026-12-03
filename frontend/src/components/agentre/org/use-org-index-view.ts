@@ -4,10 +4,9 @@ import { ORG_SELECTED_STORAGE_KEY } from "@/lib/agent-setup-link";
 
 import type { OrgSelection } from "./types";
 
-// 索引的视图状态只剩一件：选中了哪一行。缩放 / 平移 / 折叠随画布一起没了，
-// `agentre.orgView.mode`（tree|list）随两个视图一并作废 —— 这里**不读它**，
-// 存量的任何旧值因此都只是 localStorage 里一条无人问津的记录，既不会报错，
-// 也不会连累其他键（不主动删除：忽略就是忽略）。
+// 索引的视图状态只剩一件：选中了哪一行。这条页面**只读写选择态那一个键**，
+// localStorage 里别的键一概不读——不认识的值只是一条无人问津的记录，既不报错，
+// 也不连累其它键（不主动删除：忽略就是忽略）。
 //
 // 选中态的键与「缺配置」深链共用（@/lib/agent-setup-link 先写这个键再跳到 /org）。
 //

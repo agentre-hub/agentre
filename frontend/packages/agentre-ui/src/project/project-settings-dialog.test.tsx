@@ -1,3 +1,4 @@
+import "@testing-library/jest-dom/vitest";
 import {
   fireEvent,
   render,
@@ -102,6 +103,7 @@ type Over = {
   ports?: Partial<ProjectSettingsPorts>;
   project?: ProjectSettingsView;
   focus?: "members" | "paths";
+  focusDevice?: string;
 };
 
 function open(over: Over = {}) {
@@ -118,6 +120,7 @@ function open(over: Over = {}) {
       ]}
       ports={p}
       focus={over.focus}
+      focusDevice={over.focusDevice}
       onChanged={onChanged}
     />,
   );
@@ -186,34 +189,7 @@ describe("即时保存", () => {
     );
   });
 
-  it("Given legacy host-rendered member and candidate icons When rows render Then both custom nodes remain supported", async () => {
-    open({
-      project: {
-        ...PROJECT,
-        members: [
-          {
-            id: "m1",
-            name: "Reviewer",
-            avatarIcon: <span>member custom icon</span>,
-          },
-        ],
-        candidates: [
-          {
-            id: "a9",
-            name: "Builder",
-            avatarIcon: <span>candidate custom icon</span>,
-          },
-        ],
-      },
-    });
-    expect(await screen.findByText("member custom icon")).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("project-member-add-open"));
-    expect(
-      await screen.findByText("candidate custom icon"),
-    ).toBeInTheDocument();
-  });
-
-  it("Given member and candidate icon keys When rows render Then presets and legacy icons render by key", async () => {
+  it("Given member and candidate icon keys When rows render Then presets and plain icon names render by key", async () => {
     open({
       project: {
         ...PROJECT,
@@ -441,6 +417,67 @@ describe("机器与路径", () => {
   });
 });
 
+describe("默认设备（规格 2026-11-25「项目」）", () => {
+  const WITH_DEFAULT: ProjectMachineView[] = MACHINES.map((m) =>
+    m.id === "farm" ? { ...m, isDefault: true } : m,
+  );
+
+  it("Given the host can set a default device, When the rows render, Then rows with a path offer 设为默认, the default one carries the mark, and a row without a path offers nothing", async () => {
+    open({
+      ports: {
+        listMachines: vi.fn(async () => WITH_DEFAULT),
+        setDefaultMachine: vi.fn(async () => OK),
+      },
+    });
+    const self = await screen.findByTestId("project-path-row-self");
+    expect(
+      within(self).getByRole("button", { name: "Set as default" }),
+    ).toBeTruthy();
+    const farm = screen.getByTestId("project-path-row-farm");
+    const mark = within(farm).getByRole("button", { name: "Default" });
+    expect(mark).toHaveAttribute("aria-pressed", "true");
+    const peer = screen.getByTestId("project-path-row-peer");
+    expect(within(peer).queryByRole("button", { name: "Set as default" })).toBe(
+      null,
+    );
+  });
+
+  it("Given a device that is not the default, When 设为默认 is clicked, Then the host sets it and the list reloads; When the default mark is clicked again, Then the default is cleared", async () => {
+    const user = userEvent.setup();
+    const { ports: p } = open({
+      ports: {
+        listMachines: vi.fn(async () => WITH_DEFAULT),
+        setDefaultMachine: vi.fn(async () => OK),
+      },
+    });
+    const self = await screen.findByTestId("project-path-row-self");
+    await user.click(
+      within(self).getByRole("button", { name: "Set as default" }),
+    );
+    await waitFor(() =>
+      expect(p.setDefaultMachine).toHaveBeenCalledWith(
+        "p1",
+        expect.objectContaining({ id: "self" }),
+      ),
+    );
+    await waitFor(() => expect(p.listMachines).toHaveBeenCalledTimes(2));
+
+    const farm = screen.getByTestId("project-path-row-farm");
+    await user.click(within(farm).getByRole("button", { name: "Default" }));
+    await waitFor(() =>
+      expect(p.setDefaultMachine).toHaveBeenLastCalledWith("p1", null),
+    );
+  });
+
+  it("Given a host without the default-device port, When the rows render, Then there is no default control", async () => {
+    open();
+    const self = await screen.findByTestId("project-path-row-self");
+    expect(
+      within(self).queryByRole("button", { name: "Set as default" }),
+    ).toBeNull();
+  });
+});
+
 describe("中继写失败按错误码分四类", () => {
   const cases: [string, string][] = [
     ["notSynced", "That machine has not synced this project yet"],
@@ -603,6 +640,67 @@ describe("机器口径：只列相关的", () => {
     removable: false,
   };
 
+  it("Given the whole machine list has the same name, Then the listed row and the filtered ＋ picker keep the same kind and fingerprint label", async () => {
+    const twins: ProjectMachineView[] = [
+      {
+        ...MACHINES[0],
+        name: "box",
+        fingerprint: "sha256:aaaaaa1111",
+      },
+      {
+        ...MACHINES[1],
+        name: "box",
+        fingerprint: "sha256:bbbbbb2222",
+      },
+      {
+        ...MACHINES[2],
+        name: "box",
+        fingerprint: "sha256:cccccc3333",
+      },
+      {
+        ...SPARE,
+        name: "box",
+        fingerprint: "sha256:dddddd4444",
+      },
+    ];
+    open({ ports: { listMachines: vi.fn(async () => twins) } });
+
+    expect(
+      await screen.findByTestId("project-path-row-self"),
+    ).toHaveTextContent("box (Desktop · aaaaaa)");
+    expect(screen.getByTestId("project-path-row-farm")).toHaveTextContent(
+      "box (agentred · cccccc)",
+    );
+
+    fireEvent.click(screen.getByTestId("project-paths-add-open"));
+    fireEvent.change(screen.getByTestId("project-paths-machine-search"), {
+      target: { value: "box" },
+    });
+    expect(
+      await screen.findByTestId("project-paths-add-spare"),
+    ).toHaveTextContent("box (agentred · dddddd)");
+  });
+
+  it("Given a local machine without a fingerprint and an agentred with the same name, Then each keeps its own name and adds only its kind", async () => {
+    const machines: ProjectMachineView[] = [
+      { ...MACHINES[0], name: "box", fingerprint: undefined },
+      { ...MACHINES[2], name: "box", fingerprint: undefined },
+    ];
+    open({ ports: { listMachines: vi.fn(async () => machines) } });
+
+    const selfRow = await screen.findByTestId("project-path-row-self");
+    const farmRow = screen.getByTestId("project-path-row-farm");
+    const selfName = within(selfRow).getByText("box");
+    const selfSuffix = within(selfRow).getByText("(Desktop)");
+    const farmSuffix = within(farmRow).getByText("(agentred)");
+    expect(selfName).toHaveClass("truncate");
+    for (const suffix of [selfSuffix, farmSuffix]) {
+      expect(suffix).toHaveClass("shrink-0");
+      expect(suffix).not.toHaveClass("truncate");
+    }
+    expect(screen.queryByText(/undefined/)).toBeNull();
+  });
+
   it("没路径、没成员、又不是本机的机器不直接列出来", async () => {
     open({ ports: { listMachines: vi.fn(async () => [...MACHINES, SPARE]) } });
     await screen.findByTestId("project-path-row-self");
@@ -617,6 +715,53 @@ describe("机器口径：只列相关的", () => {
     fireEvent.click(await screen.findByTestId("project-paths-add-spare"));
     // 挑完那台还没有路径；不留住它，用户挑完一台机器版面上什么都没发生。
     expect(await screen.findByTestId("project-path-row-spare")).toBeTruthy();
+  });
+
+  it("Given 「添加路径」 for a device hidden behind ＋, When the dialog opens focused on that device, Then its row is listed, the paths section is the focused one and its path input has focus", async () => {
+    const spare = { ...SPARE, fingerprint: "fp-spare" };
+    open({
+      focusDevice: "fp-spare",
+      ports: { listMachines: vi.fn(async () => [...MACHINES, spare]) },
+    });
+    const row = await screen.findByTestId("project-path-row-spare");
+    expect(screen.getByTestId("project-section-paths").dataset.focused).toBe(
+      "true",
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("project-path-input-spare")).toHaveFocus(),
+    );
+    expect(row.dataset.focused).toBe("true");
+  });
+
+  it("Given a focused device that already has a row, When the dialog opens, Then that row's input has focus and no other row is marked", async () => {
+    open({
+      focusDevice: "fp-farm",
+      ports: {
+        listMachines: vi.fn(async () =>
+          MACHINES.map((m) =>
+            m.id === "farm" ? { ...m, fingerprint: "fp-farm" } : m,
+          ),
+        ),
+      },
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("project-path-input-farm")).toHaveFocus(),
+    );
+    expect(
+      screen.getByTestId("project-path-row-self").dataset.focused,
+    ).toBeUndefined();
+  });
+
+  it("Given a focused device the host does not list, When the dialog opens, Then it falls back to the paths section without hiding anything", async () => {
+    open({
+      focusDevice: "fp-gone",
+      ports: { listMachines: vi.fn(async () => [...MACHINES, SPARE]) },
+    });
+    await screen.findByTestId("project-path-row-self");
+    expect(screen.getByTestId("project-section-paths").dataset.focused).toBe(
+      "true",
+    );
+    expect(screen.queryByTestId("project-path-row-spare")).toBeNull();
   });
 
   it("「＋」菜单里离线的机器用离线图标顶替机器图标，不写「离线」", async () => {

@@ -18,7 +18,7 @@ import (
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/mock_agentruntime"
@@ -139,7 +139,11 @@ func TestPrepareRun_PiExposesIdentityBeforePromptAndStartsThroughExistingRunRPC(
 		}).Times(3)
 
 	prepared, err := rt.PrepareRun(context.Background(), agentruntime.RunRequest{
-		Backend:           &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypePiAgent),
+			},
+		},
 		SessionID:         42,
 		ProviderSessionID: "pi-session-old",
 		ForkAnchor:        "pi-entry-1",
@@ -200,7 +204,11 @@ func TestPrepareRun_PreAckBurstReturnsAckBeforeConsumerDrainsAndPreservesOrder(t
 		}).Times(3)
 
 	prepared, err := rt.PrepareRun(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypePiAgent),
+			},
+		},
 		SessionID: 164,
 	})
 	require.NoError(t, err)
@@ -278,7 +286,11 @@ func TestPrepareRun_FinalizedGenerationDropsStaleFramesAndAllowsRetry(t *testing
 		}).AnyTimes()
 
 	first, err := rt.PrepareRun(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypePiAgent),
+			},
+		},
 		SessionID: sessionID,
 	})
 	require.NoError(t, err)
@@ -307,7 +319,11 @@ func TestPrepareRun_FinalizedGenerationDropsStaleFramesAndAllowsRetry(t *testing
 	})
 
 	second, err := rt.PrepareRun(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypePiAgent),
+			},
+		},
 		SessionID: sessionID,
 	})
 	require.NoError(t, err)
@@ -352,7 +368,11 @@ func TestPrepareRun_StopDuringRegistrationWaitsForOwnerAckThenAborts(t *testing.
 	prepareErrC := make(chan error, 1)
 	go func() {
 		_, err := rt.PrepareRun(context.Background(), agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypePiAgent),
+				},
+			},
 			SessionID: 72,
 		})
 		prepareErrC <- err
@@ -402,7 +422,11 @@ func TestPrepareRun_PendingPiAbortCancelsTheRegisteredGeneration(t *testing.T) {
 	errC := make(chan error, 1)
 	go func() {
 		_, err := rt.PrepareRun(context.Background(), agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypePiAgent),
+				},
+			},
 			SessionID: 73,
 		})
 		errC <- err
@@ -444,7 +468,11 @@ func TestPrepareRun_RequestCancellationAbortsPendingDaemonGeneration(t *testing.
 	errC := make(chan error, 1)
 	go func() {
 		_, err := rt.PrepareRun(ctx, agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypePiAgent),
+				},
+			},
 			SessionID: 74,
 		})
 		errC <- err
@@ -488,7 +516,11 @@ func TestPrepareRun_StartCancellationAbortsPromptAcknowledgement(t *testing.T) {
 		})
 
 	prepared, err := rt.PrepareRun(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypePiAgent),
+			},
+		},
 		SessionID: 75,
 	})
 	require.NoError(t, err)
@@ -530,7 +562,11 @@ func TestPrepareRun_CurrentPiCompletionIsNotConsumedWhenAbortedOwnerEmitsNoTermi
 	cli.EXPECT().Call(gomock.Any(), wire.MethodAbort, wire.AbortParams{ConversationID: convOf(83)}, gomock.Any()).Return(nil)
 
 	first, err := rt.PrepareRun(context.Background(), agentruntime.RunRequest{
-		Backend:           &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypePiAgent),
+			},
+		},
 		SessionID:         83,
 		ProviderSessionID: "shared-native-session",
 	})
@@ -542,7 +578,11 @@ func TestPrepareRun_CurrentPiCompletionIsNotConsumedWhenAbortedOwnerEmitsNoTermi
 	assert.False(t, open)
 
 	second, err := rt.PrepareRun(context.Background(), agentruntime.RunRequest{
-		Backend:           &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypePiAgent),
+			},
+		},
 		SessionID:         83,
 		ProviderSessionID: "shared-native-session",
 	})
@@ -610,7 +650,11 @@ func TestPrepareRun_StaleCloseCannotOverlapNewRegistrationWhenTerminalIdentityIs
 		})
 
 	first, err := rt.PrepareRun(context.Background(), agentruntime.RunRequest{
-		Backend:           &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypePiAgent),
+			},
+		},
 		SessionID:         82,
 		ProviderSessionID: "shared-native-session",
 	})
@@ -631,7 +675,11 @@ func TestPrepareRun_StaleCloseCannotOverlapNewRegistrationWhenTerminalIdentityIs
 	errC := make(chan error, 1)
 	go func() {
 		prepared, prepareErr := rt.PrepareRun(context.Background(), agentruntime.RunRequest{
-			Backend:           &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent)},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypePiAgent),
+				},
+			},
 			SessionID:         82,
 			ProviderSessionID: "shared-native-session",
 		})
@@ -750,7 +798,13 @@ func TestRun_Success_DispatchesEventsThenCloses(t *testing.T) {
 		}).Times(3)
 
 	events, runResult, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypePiAgent), ID: 1, Name: "x"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypePiAgent),
+				ID:   1,
+				Name: "x",
+			},
+		},
 		SessionID: 42,
 		UserText:  "hello",
 		Compact:   true,
@@ -941,7 +995,13 @@ func TestRun_DeliversEventArrivingBeforeRunAckReturns(t *testing.T) {
 		})
 
 	events, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: "claudecode", ID: 1, Name: "x"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+				ID:   1,
+				Name: "x",
+			},
+		},
 		SessionID: 42,
 		UserText:  "hello",
 	})
@@ -959,6 +1019,51 @@ func TestRun_DeliversEventArrivingBeforeRunAckReturns(t *testing.T) {
 	capture.deliver(t, wire.NotifyRunResultDone, wire.RunResultDoneFrame{ConversationID: convOf(42)})
 }
 
+// Given agentred 起完一轮就立刻收尾(CLI 秒退、一轮只有 Done):它的 fanout 协程在
+//
+//	runtime.run 的应答写出**之前**就把 runResultDone 推了过来 —— 同一条有序连接上,
+//	通知排在应答前面;
+//
+// When  桌面端的 Run 还在等这条应答;
+// Then  Run 照样拿到应答、返回这一轮(事件流已收口、结果带着终态帧的内容),而不是
+//
+//	因为终态帧收尾时取消了这一轮的上下文、把在途的 runtime.run 一并取消,报
+//	context canceled 判这一轮失败 —— 那一轮在 agentred 上已经跑完了。
+func TestRun_TerminalFrameArrivingBeforeRunAck_StillReturnsTheTurn(t *testing.T) {
+	_, cli, capture, rt := setupRemote(t)
+	cli.EXPECT().Call(gomock.Any(), wire.MethodRun, gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, _ string, params any, result any) error {
+			rp := params.(wire.RunParams)
+			capture.deliver(t, wire.NotifyRunResultDone, wire.RunResultDoneFrame{
+				ConversationID: rp.ConversationID, ProviderSessionID: "provider-early", Model: "model-early",
+			})
+			*(result.(*wire.RunAck)) = wire.RunAck{ConversationID: rp.ConversationID, ProviderSessionID: "provider-early"}
+			return nil
+		})
+
+	events, runResult, err := rt.Run(context.Background(), agentruntime.RunRequest{
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+				ID:   1,
+				Name: "x",
+			},
+		},
+		SessionID: 43,
+		UserText:  "hello",
+	})
+	require.NoError(t, err, "终态帧先于应答到达不得把在途的 runtime.run 取消掉")
+	require.NotNil(t, runResult)
+	select {
+	case _, ok := <-events:
+		require.False(t, ok, "终态帧已经到过,事件流应当已经收口")
+	case <-time.After(time.Second):
+		t.Fatal("终态帧先到的一轮,事件流没有收口")
+	}
+	assert.Equal(t, "model-early", runResult.Model)
+	assert.NoError(t, runResult.StopErr)
+}
+
 func TestRun_StopErrAborted_Rehydrates(t *testing.T) {
 	_, cli, capture, rt := setupRemote(t)
 	cli.EXPECT().Call(gomock.Any(), wire.MethodRun, gomock.Any(), gomock.Any()).
@@ -967,7 +1072,11 @@ func TestRun_StopErrAborted_Rehydrates(t *testing.T) {
 			return nil
 		})
 	events, runResult, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: "claudecode"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		},
 		SessionID: 7,
 	})
 	require.NoError(t, err)
@@ -993,7 +1102,11 @@ func TestRun_RPCError_PropagatesAndDoesNotRegister(t *testing.T) {
 	cli.EXPECT().Call(gomock.Any(), wire.MethodRun, gomock.Any(), gomock.Any()).
 		Return(errors.New("transport down"))
 	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: "claudecode"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		},
 		SessionID: 5,
 	})
 	require.Error(t, err)
@@ -1055,7 +1168,11 @@ func TestRuntimeNotificationLogsRedactFramesWhileDeliveryAndStopErrorStayLossles
 			return nil
 		})
 	events, runResult, err := rt.Run(ctx, agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{Type: "claudecode"}, SessionID: 7,
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		}, SessionID: 7,
 	})
 	require.NoError(t, err)
 
@@ -1123,7 +1240,11 @@ func TestSteer_Success(t *testing.T) {
 			return nil
 		})
 	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: "claudecode"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		},
 		SessionID: 9,
 	})
 	require.NoError(t, err)
@@ -1150,7 +1271,7 @@ func TestSteer_CancellableFollowsTheAnswerForThatMessage(t *testing.T) {
 			return nil
 		})
 	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: "codex"},
+		Backend:   &engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{Type: "codex"}},
 		SessionID: 9,
 	})
 	require.NoError(t, err)
@@ -1181,7 +1302,11 @@ func TestSteer_ServerSentinel_Rehydrates(t *testing.T) {
 			return nil
 		})
 	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: "claudecode"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		},
 		SessionID: 3,
 	})
 	require.NoError(t, err)
@@ -1202,7 +1327,11 @@ func TestCancelSteer_HappyAndSentinel(t *testing.T) {
 			return nil
 		})
 	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: "claudecode"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		},
 		SessionID: 1,
 	})
 	require.NoError(t, err)
@@ -1240,7 +1369,11 @@ func TestAbort_SuccessAndNoSession(t *testing.T) {
 			return nil
 		})
 	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: "claudecode"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		},
 		SessionID: 4,
 	})
 	require.NoError(t, err)
@@ -1267,7 +1400,11 @@ func TestAbort_PassesTurnTokenAndReturnsInterruptedTurnKind(t *testing.T) {
 			return nil
 		})
 	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: "claudecode"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		},
 		SessionID: 4,
 	})
 	require.NoError(t, err)
@@ -1292,7 +1429,11 @@ func TestStopBackgroundTask_SuccessAndNoSession(t *testing.T) {
 			return nil
 		})
 	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: "claudecode"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		},
 		SessionID: 4,
 	})
 	require.NoError(t, err)
@@ -1319,7 +1460,11 @@ func TestSetPermissionMode_Success(t *testing.T) {
 			return nil
 		})
 	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: "claudecode"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		},
 		SessionID: 6,
 	})
 	require.NoError(t, err)
@@ -1341,7 +1486,11 @@ func TestSubmitAnswer_Success(t *testing.T) {
 			return nil
 		})
 	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: "claudecode"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		},
 		SessionID: 8,
 	})
 	require.NoError(t, err)
@@ -1364,7 +1513,11 @@ func TestSubmitToolPermission_Success(t *testing.T) {
 			return nil
 		})
 	_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: "claudecode"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+			},
+		},
 		SessionID: 10,
 	})
 	require.NoError(t, err)
@@ -1409,7 +1562,11 @@ func TestSubmitControls_GivenAlreadyHandledResult_WhenSubmitted_ThenReturnsWaite
 					return nil
 				})
 			_, _, err := rt.Run(context.Background(), agentruntime.RunRequest{
-				Backend:   &agent_backend_entity.AgentBackend{Type: "claudecode"},
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type: "claudecode",
+					},
+				},
 				SessionID: 18,
 			})
 			require.NoError(t, err)
@@ -1475,8 +1632,6 @@ func peerFingerprintOf(t *testing.T, method string, params any) devicefp.Initiat
 		return p.PeerFingerprint
 	case wire.CancelSteerParams:
 		return p.PeerFingerprint
-	case wire.DrainParams:
-		return p.PeerFingerprint
 	case wire.AbortParams:
 		return p.PeerFingerprint
 	case wire.StopBackgroundTaskParams:
@@ -1497,7 +1652,7 @@ func peerFingerprintOf(t *testing.T, method string, params any) devicefp.Initiat
 
 // Given 已登录 daemon 上同账号客户端要操作另一对端发起的会话,When 桌面端提交一条控制
 // 请求,Then 请求把清单里学到的 PeerFingerprint 原样带过去 —— daemon 据此解析到发起对端
-// (R12);本客户端自己的会话(origin 空)则省略该字段(向后兼容)。
+// (R12);本客户端自己的会话(origin 空)则省略该字段。
 func TestControlRequests_CarryPeerOrigin(t *testing.T) {
 	conn, rt := peerOriginRig(t)
 
@@ -1577,13 +1732,13 @@ func TestPrefetch_CachesAndCapabilitiesReturnsIt(t *testing.T) {
 			*(result.(*wire.CapabilitiesResult)) = wire.CapabilitiesResult{Capabilities: wantCaps}
 			return nil
 		})
-	require.NoError(t, rt.Prefetch(context.Background(), agent_backend_entity.TypeClaudeCode))
+	require.NoError(t, rt.Prefetch(context.Background(), engine_profile_entity.TypeClaudeCode))
 
 	caps := rt.Capabilities()
 	assert.Equal(t, wantCaps, caps)
 
 	// Second Prefetch with same backend type must hit cache → no extra RPC.
-	require.NoError(t, rt.Prefetch(context.Background(), agent_backend_entity.TypeClaudeCode))
+	require.NoError(t, rt.Prefetch(context.Background(), engine_profile_entity.TypeClaudeCode))
 }
 
 // CachedCapabilities 只回答「这个后端类型的能力矩阵已经缓存了吗」：没有缓存就是 (空, false)，
@@ -1591,7 +1746,7 @@ func TestPrefetch_CachesAndCapabilitiesReturnsIt(t *testing.T) {
 func TestCachedCapabilities_OnlyAfterPrefetchAndPerBackendType(t *testing.T) {
 	_, cli, _, rt := setupRemote(t)
 
-	_, ok := rt.CachedCapabilities(agent_backend_entity.TypeClaudeCode)
+	_, ok := rt.CachedCapabilities(engine_profile_entity.TypeClaudeCode)
 	assert.False(t, ok, "未 Prefetch：不是占位矩阵，而是未知")
 
 	cli.EXPECT().Call(gomock.Any(), wire.MethodCapabilities, gomock.Any(), gomock.Any()).
@@ -1601,13 +1756,13 @@ func TestCachedCapabilities_OnlyAfterPrefetchAndPerBackendType(t *testing.T) {
 			}}
 			return nil
 		})
-	require.NoError(t, rt.Prefetch(context.Background(), agent_backend_entity.TypeClaudeCode))
+	require.NoError(t, rt.Prefetch(context.Background(), engine_profile_entity.TypeClaudeCode))
 
-	caps, ok := rt.CachedCapabilities(agent_backend_entity.TypeClaudeCode)
+	caps, ok := rt.CachedCapabilities(engine_profile_entity.TypeClaudeCode)
 	require.True(t, ok)
 	assert.True(t, caps.Has(capability.CapMemory))
 
-	_, ok = rt.CachedCapabilities(agent_backend_entity.TypeCodex)
+	_, ok = rt.CachedCapabilities(engine_profile_entity.TypeCodex)
 	assert.False(t, ok, "别的后端类型没缓存")
 }
 
@@ -1628,7 +1783,13 @@ func TestRun_LaunchPermissionMode_PassThrough(t *testing.T) {
 		})
 
 	_, runResult, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: "claudecode", ID: 1, Name: "x"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+				ID:   1,
+				Name: "x",
+			},
+		},
 		SessionID: 77,
 		UserText:  "go",
 	})
@@ -1661,7 +1822,13 @@ func TestWatchClose_InjectsStopErrAndClosesEvents(t *testing.T) {
 		})
 
 	events, runResult, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: "claudecode", ID: 1, Name: "x"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "claudecode",
+				ID:   1,
+				Name: "x",
+			},
+		},
 		SessionID: 99,
 		UserText:  "hi",
 	})
@@ -1691,7 +1858,7 @@ func TestBuildRunParams_ForwardsMCPServers(t *testing.T) {
 		Tools:   []string{"group_send"},
 	}}
 	params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
-		Backend:    &agent_backend_entity.AgentBackend{},
+		Backend:    &engine_profile_entity.Backend{},
 		SessionID:  9,
 		MCPServers: specs,
 	})
@@ -1716,12 +1883,33 @@ func TestBuildRunParams_ForwardsMCPServers(t *testing.T) {
 	}
 }
 
+// TestBuildRunParams_ForwardsEngineProfile 钉死「开一轮的请求带引擎配置」（spec 2026-11-25）：
+// chat_svc 交来的这一轮钉在哪份引擎配置上，必须随 wire 过线 —— 漏传则执行端只看得到旧的
+// backend 那一格。
+func TestBuildRunParams_ForwardsEngineProfile(t *testing.T) {
+	params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: "codex",
+			},
+		},
+		SessionID:       9,
+		EngineProfileID: 31,
+	})
+	if err != nil {
+		t.Fatalf("buildRunParams: %v", err)
+	}
+	if params.EngineProfileID != 31 {
+		t.Fatalf("buildRunParams dropped EngineProfileID: %+v", params)
+	}
+}
+
 // TestBuildRunParams_ForwardsFreshSession 钉死挂账修复(2026-08-11)的映射:chat_svc 在
 // 本地 sess.ProviderSessionID 为空时置 RunRequest.FreshSession=true,必须随 wire 过线到
 // daemon —— 漏传则 daemon 拿落库旧 id 续话,regenerate / provider 会话失效恢复又变回坏路径。
 func TestBuildRunParams_ForwardsFreshSession(t *testing.T) {
 	params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
-		Backend:      &agent_backend_entity.AgentBackend{},
+		Backend:      &engine_profile_entity.Backend{},
 		SessionID:    9,
 		FreshSession: true,
 	})
@@ -1752,7 +1940,11 @@ func TestBuildRunParams_ForwardsFreshSession(t *testing.T) {
 // 的副本,所以这里直接取它那一格。
 func TestBuildRunParams_ForwardsReasoningEffort(t *testing.T) {
 	params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{ReasoningEffort: "xhigh"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ReasoningEffort: "xhigh",
+			},
+		},
 		SessionID: 9,
 	})
 	if err != nil {
@@ -1780,7 +1972,7 @@ func TestBuildRunParams_ForwardsReasoningEffort(t *testing.T) {
 // backend 负载,而不是把缺省读成「用户选了默认档」。
 func TestBuildRunParams_OmitsReasoningEffortWithoutBackendValue(t *testing.T) {
 	params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{},
+		Backend:   &engine_profile_entity.Backend{},
 		SessionID: 9,
 	})
 	if err != nil {
@@ -1809,7 +2001,7 @@ func TestBuildRunParams_CarriesDesktopCtlCredentials(t *testing.T) {
 	})
 
 	params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{}, AgentID: 3, SessionID: 9,
+		Backend: &engine_profile_entity.Backend{}, AgentID: 3, SessionID: 9,
 	})
 	if err != nil {
 		t.Fatalf("buildRunParams: %v", err)
@@ -1828,7 +2020,7 @@ func TestBuildRunParams_CarriesDesktopCtlCredentials(t *testing.T) {
 func TestBuildRunParams_OmitsDesktopCtlCredentialsWithoutSource(t *testing.T) {
 	agentruntime.RegisterCtlCredentialSource(nil)
 	params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
-		Backend: &agent_backend_entity.AgentBackend{}, AgentID: 3, SessionID: 9,
+		Backend: &engine_profile_entity.Backend{}, AgentID: 3, SessionID: 9,
 	})
 	if err != nil {
 		t.Fatalf("buildRunParams: %v", err)
@@ -1846,7 +2038,7 @@ func TestBuildRunParams_ForwardsEnabledPlugins(t *testing.T) {
 		"superpowers@openai-curated": false,
 	}
 	params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
-		Backend:        &agent_backend_entity.AgentBackend{},
+		Backend:        &engine_profile_entity.Backend{},
 		SessionID:      9,
 		EnabledPlugins: plugins,
 	})
@@ -1875,7 +2067,7 @@ func TestBuildRunParams_ForwardsEnabledPlugins(t *testing.T) {
 // wire.RunParams.LLMProviderKey,daemon 才能按它自解。
 func TestBuildRunParams_ForwardsLLMProviderKey(t *testing.T) {
 	params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
-		Backend:        &agent_backend_entity.AgentBackend{},
+		Backend:        &engine_profile_entity.Backend{},
 		SessionID:      9,
 		LLMProviderKey: "session-key",
 	})
@@ -1912,7 +2104,13 @@ func TestRun_SurfacesProviderFallbackKeyFromAck(t *testing.T) {
 		}).Times(1)
 
 	events, runResult, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "x"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "x",
+			},
+		},
 		SessionID: 42,
 		UserText:  "hello",
 	})
@@ -1934,11 +2132,17 @@ func TestGoal_DispatchesWireRPCsWithBackendMetadata(t *testing.T) {
 		SessionID:         42,
 		AgentID:           7,
 		ProviderSessionID: "thread-goal",
-		Backend:           &agent_backend_entity.AgentBackend{ID: 3, Type: string(agent_backend_entity.TypeCodex), Name: "codex"},
-		Cwd:               "/tmp/work",
-		Objective:         &objective,
-		Status:            &status,
-		TokenBudget:       &budget,
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				ID:   3,
+				Type: string(engine_profile_entity.TypeCodex),
+				Name: "codex",
+			},
+		},
+		Cwd:         "/tmp/work",
+		Objective:   &objective,
+		Status:      &status,
+		TokenBudget: &budget,
 	}
 
 	cli.EXPECT().Call(gomock.Any(), wire.MethodSetGoal, gomock.Any(), gomock.Any()).
@@ -1949,7 +2153,6 @@ func TestGoal_DispatchesWireRPCsWithBackendMetadata(t *testing.T) {
 			assert.Equal(t, int64(7), gp.AgentID)
 			assert.Equal(t, "thread-goal", gp.ProviderSessionID)
 			assert.Equal(t, "/tmp/work", gp.Cwd)
-			assert.Contains(t, string(gp.Backend), `"ID":3`)
 			assert.Contains(t, string(gp.Backend), `"Name":"codex"`)
 			assert.Contains(t, string(gp.Backend), `"Type":"codex"`)
 			require.NotNil(t, gp.Objective)
@@ -1971,7 +2174,6 @@ func TestGoal_DispatchesWireRPCsWithBackendMetadata(t *testing.T) {
 			gp, ok := params.(wire.GoalParams)
 			require.True(t, ok, "expected wire.GoalParams, got %T", params)
 			assert.Equal(t, "thread-goal", gp.ProviderSessionID)
-			assert.Contains(t, string(gp.Backend), `"ID":3`)
 			assert.Contains(t, string(gp.Backend), `"Name":"codex"`)
 			assert.Contains(t, string(gp.Backend), `"Type":"codex"`)
 			*(result.(*wire.GoalResult)) = wire.GoalResult{Goal: &agentruntime.Goal{ThreadID: "thread-goal", Objective: "ship goal rpc", Status: "active"}}
@@ -1985,7 +2187,6 @@ func TestGoal_DispatchesWireRPCsWithBackendMetadata(t *testing.T) {
 			gp, ok := params.(wire.GoalParams)
 			require.True(t, ok, "expected wire.GoalParams, got %T", params)
 			assert.Equal(t, "thread-goal", gp.ProviderSessionID)
-			assert.Contains(t, string(gp.Backend), `"ID":3`)
 			assert.Contains(t, string(gp.Backend), `"Name":"codex"`)
 			assert.Contains(t, string(gp.Backend), `"Type":"codex"`)
 			*(result.(*wire.GoalClearResult)) = wire.GoalClearResult{Cleared: true}
@@ -2010,7 +2211,13 @@ func TestRun_DirectForkTurnAcceptsChangedProviderSessionID(t *testing.T) {
 		}).Times(1)
 
 	events, runResult, err := rt.Run(context.Background(), agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeClaudeCode), ID: 1, Name: "cc"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeClaudeCode),
+				ID:   1,
+				Name: "cc",
+			},
+		},
 		SessionID: 42,
 		UserText:  "hello",
 	})
@@ -2042,7 +2249,11 @@ func TestRun_DirectForkTurnAcceptsChangedProviderSessionID(t *testing.T) {
 func TestBuildRunParams_ForwardsLLMModelKey(t *testing.T) {
 	t.Run("from effective config", func(t *testing.T) {
 		params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{LLMModelKey: "backend-model"},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					LLMModelKey: "backend-model",
+				},
+			},
 			SessionID: 9,
 			Effective: &agentruntime.EffectiveLLMConfig{
 				Mode:     agentruntime.EffectiveModeFixedModel,
@@ -2055,7 +2266,11 @@ func TestBuildRunParams_ForwardsLLMModelKey(t *testing.T) {
 
 	t.Run("fallback to backend fixed model", func(t *testing.T) {
 		params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{LLMModelKey: "backend-model"},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					LLMModelKey: "backend-model",
+				},
+			},
 			SessionID: 9,
 		})
 		require.NoError(t, err)
@@ -2064,7 +2279,11 @@ func TestBuildRunParams_ForwardsLLMModelKey(t *testing.T) {
 
 	t.Run("provider-default stays empty", func(t *testing.T) {
 		params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{LLMProviderKey: "pk"},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					LLMProviderKey: "pk",
+				},
+			},
 			SessionID: 9,
 		})
 		require.NoError(t, err)
@@ -2076,7 +2295,12 @@ func TestBuildRunParams_ForwardsLLMModelKey(t *testing.T) {
 		// backend 主绑定同家并固定了模型，wire 也必须保持空 model key（provider-default），
 		// 不能被 backend 的固定模型带偏 —— 远端与本地同一解析语义（sessionModelKeyFor）。
 		params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
-			Backend:   &agent_backend_entity.AgentBackend{LLMProviderKey: "pk", LLMModelKey: "backend-model"},
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					LLMProviderKey: "pk",
+					LLMModelKey:    "backend-model",
+				},
+			},
 			SessionID: 9,
 			Effective: &agentruntime.EffectiveLLMConfig{
 				Mode:        agentruntime.EffectiveModeProviderDefault,
@@ -2096,7 +2320,12 @@ func TestGoalParams_ForwardsLLMTargetKeys(t *testing.T) {
 	_, cli, _, rt := setupRemote(t)
 	req := agentruntime.GoalRequest{
 		SessionID: 42,
-		Backend:   &agent_backend_entity.AgentBackend{Type: string(agent_backend_entity.TypeCodex), Name: "codex"},
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type: string(engine_profile_entity.TypeCodex),
+				Name: "codex",
+			},
+		},
 		Effective: &agentruntime.EffectiveLLMConfig{
 			Mode:        agentruntime.EffectiveModeFixedModel,
 			ProviderKey: "session-provider",
@@ -2125,7 +2354,11 @@ func TestGoalParams_ForwardsLLMTargetKeys(t *testing.T) {
 			*(result.(*wire.GoalResult)) = wire.GoalResult{}
 			return nil
 		})
-	_, err = rt.GetGoal(context.Background(), agentruntime.GoalRequest{SessionID: 42, Backend: &agent_backend_entity.AgentBackend{Type: "codex"}})
+	_, err = rt.GetGoal(context.Background(), agentruntime.GoalRequest{SessionID: 42, Backend: &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: "codex",
+		},
+	}})
 	require.NoError(t, err)
 }
 
@@ -2141,7 +2374,7 @@ func TestGoalParams_ForwardsLLMTargetKeys(t *testing.T) {
 // 账号级同步标识是跨机唯一的那一个,过线只发它,让对端走 agents/sync-<syncID>/ 分支。
 func TestBuildRunParams_OmitsLocalAgentIDWhenSyncIDPresent(t *testing.T) {
 	params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
-		Backend:     &agent_backend_entity.AgentBackend{},
+		Backend:     &engine_profile_entity.Backend{},
 		SessionID:   9,
 		AgentID:     3,
 		AgentSyncID: "01JAGENTSYNCID0000000000AA",
@@ -2166,7 +2399,7 @@ func TestBuildRunParams_OmitsLocalAgentIDWhenSyncIDPresent(t *testing.T) {
 // 不制造新的失败路径。
 func TestBuildRunParams_KeepsLocalAgentIDWithoutSyncID(t *testing.T) {
 	params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).buildRunParams(agentruntime.RunRequest{
-		Backend:   &agent_backend_entity.AgentBackend{},
+		Backend:   &engine_profile_entity.Backend{},
 		SessionID: 9,
 		AgentID:   3,
 	})
@@ -2183,7 +2416,7 @@ func TestBuildRunParams_KeepsLocalAgentIDWithoutSyncID(t *testing.T) {
 // 的口径必须一致，否则同一条会话的 goal 与 turn 会落进两个目录。
 func TestGoalParams_OmitsLocalAgentIDWhenSyncIDPresent(t *testing.T) {
 	params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).goalParams(agentruntime.GoalRequest{
-		Backend:     &agent_backend_entity.AgentBackend{},
+		Backend:     &engine_profile_entity.Backend{},
 		SessionID:   9,
 		AgentID:     3,
 		AgentSyncID: "01JAGENTSYNCID0000000000AA",
@@ -2203,7 +2436,7 @@ func TestGoalParams_OmitsLocalAgentIDWhenSyncIDPresent(t *testing.T) {
 // 时照旧发本地主键，不制造新的失败路径。
 func TestGoalParams_KeepsLocalAgentIDWithoutSyncID(t *testing.T) {
 	params, err := New(newFakeConn(), WithConversationIDResolver(convOf)).goalParams(agentruntime.GoalRequest{
-		Backend:   &agent_backend_entity.AgentBackend{},
+		Backend:   &engine_profile_entity.Backend{},
 		SessionID: 9,
 		AgentID:   3,
 	})

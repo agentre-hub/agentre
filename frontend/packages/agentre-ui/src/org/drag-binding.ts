@@ -23,7 +23,7 @@ export type OrgDragHandleBinding = {
 };
 
 /**
- * 可排序行（执行目标一档一行）的绑定：整行的 ref/位移样式由宿主的 `useSortable`
+ * 可排序行的绑定：整行的 ref/位移样式由宿主的 `useSortable`
  * 给，拖拽柄单独一份 —— 柄是唯一的激活器，避免整行都变成拖拽热区把里面的按钮吞掉。
  */
 export type OrgSortableRowBinding = {

@@ -14,10 +14,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/agentre-hub/agentre/internal/daemon/state"
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
@@ -34,42 +35,40 @@ const (
 	modelProviderKey = "01M8CD7TF7KFF4FR3708SQ5SZ8"
 	sonnetModelKey   = "1eb9b868-5d2c-4c43-9d8e-0f3e6b1a2c11"
 	opusModelKey     = "7a10c2f4-9b1e-4d7a-8c3f-2e5d6f7a8b90"
-	ccVerifySyncID   = "01M8CDBACKENDCCVERIFY00000"
+	ccVerifySyncID   = "01M8CDENGINECCVERIFY000000"
 	verifierSyncID   = "01M8CDAGENTVERIFIER0000000"
 	verifyBoxFP      = "sha256:verify-box"
 )
 
-// serverSnapshot is the /v1/engine/snapshot response data exactly as agentre-server
-// serves it over HTTP — it mirrors agentre-server internal/api/engine.SnapshotResponse
-// (SnapshotProvider / SnapshotCLIOverlay / SnapshotBackend), written as a literal because
-// agentre cannot import the server type — for backend cc-verify (claudecode, --provider
-// relay-anthropic, --model claude-sonnet-5-5, --reasoning-effort low). SnapshotBackend
-// leaves empty provider/model/effort/env out (omitempty) and always carries config.
+// serverSnapshot is the /v1/engine/snapshot response data in the shared contract's
+// shape (pkg/syncwire.EngineSnapshot) — for engine profile cc-verify (claudecode,
+// --provider relay-anthropic, --model claude-sonnet-5-5, --reasoning-effort low).
+// Providers carry metadata only; the key comes from /v1/engine/leases.
 const serverSnapshot = `{
   "providers": [{
     "provider_key": "` + modelProviderKey + `", "name": "relay-anthropic", "type": "anthropic",
-    "base_url": "https://relay.example/v1", "api_key": "sk-relay", "default_model_key": "` + opusModelKey + `",
+    "base_url": "https://relay.example/v1", "default_model_key": "` + opusModelKey + `",
     "models": [
       {"model_key": "` + opusModelKey + `", "model_id": "claude-opus-5-5", "name": "Opus", "enabled": true},
       {"model_key": "` + sonnetModelKey + `", "model_id": "claude-sonnet-5-5", "name": "Sonnet", "enabled": true}
     ]
   }],
-  "cli_overlays": [],
-  "backends": [{
-    "backend_sync_id": "` + ccVerifySyncID + `", "provider_key": "` + modelProviderKey + `",
-    "model_key": "` + sonnetModelKey + `", "reasoning_effort": "low", "config": {}
+  "cli_paths": [],
+  "engine_profiles": [{
+    "sync_id": "` + ccVerifySyncID + `", "type": "claudecode", "name": "cc-verify", "provider_key": "` + modelProviderKey + `",
+    "model_key": "` + sonnetModelKey + `", "reasoning_effort": "low", "env_json": "", "config": {}
   }]
 }`
 
 // dispatchPlanJSON is /v1/workspace/dispatch-target for agent verifier: its one
-// tier is cc-verify on the agentred verify-box.
+// eligible device is the agentred verify-box, running engine profile cc-verify.
 const dispatchPlanJSON = `{
-  "agent_sync_id": "` + verifierSyncID + `",
-  "tiers": [{"rank": 1, "backend_sync_id": "` + ccVerifySyncID + `", "device_id": 7, "device_name": "verify-box",
-    "backend_type": "claudecode", "kind": "agentred", "availability": "available", "current": true}],
-  "chosen": {"device_fingerprint": "` + verifyBoxFP + `", "device_id": 7, "device_name": "verify-box",
-    "backend_sync_id": "` + ccVerifySyncID + `", "backend_type": "claudecode", "kind": "agentred"},
-  "projects": []
+  "found": true,
+  "engine": {"sync_id": "` + ccVerifySyncID + `", "name": "cc-verify", "runtime": "claudecode"},
+  "devices": [{"device_id": 7, "device_fingerprint": "` + verifyBoxFP + `", "device_name": "verify-box",
+    "kind": "agentred", "eligible": true, "chosen": true}],
+  "chosen": {"device_fingerprint": "` + verifyBoxFP + `", "device_name": "verify-box",
+    "kind": "agentred", "engine_sync_id": "` + ccVerifySyncID + `", "runtime": "claudecode"}
 }`
 
 func envelope(data string) []byte {
@@ -137,19 +136,19 @@ func (s *accountServer) PostRaw(_ context.Context, path string, body []byte) ([]
 }
 
 // modelCatalog is the account's resources as agrctl lists them: agent verifier
-// on backend cc-verify, provider relay-anthropic with its two models.
+// on engine profile cc-verify, provider relay-anthropic with its two models.
 type modelCatalog struct{}
 
 func (modelCatalog) items(kind agentrewire.CtlKind) []*agentrewire.CtlResource {
 	switch kind {
 	case agentrewire.CtlKind_CTL_KIND_AGENT:
 		return []*agentrewire.CtlResource{{Doc: &agentrewire.CtlResource_Agent{Agent: &agentrewire.CtlAgent{
-			Id: 1, Name: "verifier", SyncId: verifierSyncID, BackendIds: []int64{3},
+			Id: 1, Name: "verifier", SyncId: verifierSyncID, EngineId: 3,
 		}}}}
-	case agentrewire.CtlKind_CTL_KIND_BACKEND:
-		return []*agentrewire.CtlResource{{Doc: &agentrewire.CtlResource_Backend{Backend: &agentrewire.CtlBackend{
+	case agentrewire.CtlKind_CTL_KIND_ENGINE:
+		return []*agentrewire.CtlResource{{Doc: &agentrewire.CtlResource_Engine{Engine: &agentrewire.CtlEngine{
 			Id: 3, Name: "cc-verify", Type: "claudecode", ProviderId: 2, ModelId: 21, ReasoningEffort: "low",
-			SyncId: ccVerifySyncID, DeviceFingerprint: verifyBoxFP, Device: "verify-box",
+			SyncId: ccVerifySyncID,
 		}}}}
 	case agentrewire.CtlKind_CTL_KIND_PROVIDER:
 		return []*agentrewire.CtlResource{{Doc: &agentrewire.CtlResource_Provider{Provider: &agentrewire.CtlProvider{
@@ -193,8 +192,8 @@ func ctlResourceID(it *agentrewire.CtlResource) int64 {
 	switch {
 	case it.GetAgent() != nil:
 		return it.GetAgent().GetId()
-	case it.GetBackend() != nil:
-		return it.GetBackend().GetId()
+	case it.GetEngine() != nil:
+		return it.GetEngine().GetId()
 	case it.GetProvider() != nil:
 		return it.GetProvider().GetId()
 	case it.GetModel() != nil:
@@ -216,14 +215,20 @@ type modelRig struct {
 func newModelRig(t *testing.T) *modelRig {
 	t.Helper()
 	rt := &recordingRT{ran: make(chan ranConfig, 4)}
-	t.Cleanup(agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeClaudeCode, rt))
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
 	d, err := New(Options{DataDir: t.TempDir()})
 	require.NoError(t, err)
 	t.Cleanup(func() { closeDB(d.db) })
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/v1/engine/snapshot" {
+		if r.URL.Path == syncwire.PathEngineSnapshot {
 			_, _ = w.Write(envelope(serverSnapshot))
+			return
+		}
+		if r.URL.Path == syncwire.PathProviderLease {
+			_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "msg": "ok", "data": syncwire.LeaseResponse{
+				ProviderKey: modelProviderKey, APIKey: "sk-relay", ExpiresAt: time.Now().Add(30 * time.Minute).UnixMilli(),
+			}})
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "msg": "ok", "data": cliIntrospection()})
@@ -263,7 +268,7 @@ func TestDaemonAccountModel_GivenABackendWithAFixedModel_WhenSentWithoutOverride
 	assert.Equal(t, ranConfig{provider: "relay-anthropic", modelID: "claude-sonnet-5-5", effort: "low"}, rig.ran(t))
 	detail, err := rig.client.GetSession(rig.ctx, reply.ConversationID)
 	require.NoError(t, err)
-	assert.Equal(t, "claude-sonnet-5-5", detail.Model, "get session names the backend's fixed model the session follows")
+	assert.Equal(t, "claude-sonnet-5-5", detail.Model, "get session names the engine profile's fixed model the session follows")
 }
 
 // Given the same backend, When agrctl sends with --model and --effort, Then the

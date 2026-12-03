@@ -107,8 +107,8 @@ export function encodeOK(v: OK): string {
 
 /**
  * PeerSessionControlResult reports that another endpoint won the race to answer
- * a pending ask or tool permission. Older peers return an empty object, whose
- * zero value preserves the original successful outcome.
+ * a pending ask or tool permission. The zero value means this answer was the
+ * one that took effect.
  */
 export interface PeerSessionControlResult extends WireObject {
   alreadyHandled?: boolean;
@@ -303,8 +303,8 @@ export interface RunParams extends WireObject {
    * 由 daemon 幂等覆盖。
    *
    * 之所以要发起端报而不是让服务端从 cwd 推:日活跃统计按项目分组,而那条通道只
-   * 上行计数、不上行任何路径 —— 推不出来。空串 = 这一轮不属于任何项目(或调用方
-   * 是老版本),不是「未知待推导」。
+   * 上行计数、不上行任何路径 —— 推不出来。空串 = 这一轮不属于任何项目,不是
+   * 「未知待推导」。
    */
   projectSyncId?: string;
   systemPrompt?: string;
@@ -351,7 +351,7 @@ export interface RunParams extends WireObject {
   /**
    * LLMModelKey 是执行侧目标的稳定 ModelKey（决策 11）：空 = provider-default
    * （daemon 解析该 Provider 当前默认模型），非空 = fixed-model（daemon 精确解析
-   * 该模型，缺失/停用/旧 daemon 一律严格拒绝，绝不静默降级为默认模型）。
+   * 该模型，缺失或停用一律严格拒绝，绝不静默降级为默认模型）。
    */
   llmModelKey?: string;
 
@@ -363,10 +363,9 @@ export interface RunParams extends WireObject {
    * 路径上恒为空(spec 2026-09-01 决策 4)。
    *
    * 空串在这里是「调用方什么都没说」,**不是**「用户选了默认档」:执行侧取值时
-   * run 参数非空优先、为空回落 backend 负载里的力度(硬不变量 6)。留空的是**同代**
-   * 调用方 —— 没有会话级覆盖的轮次,以及尚未接线该字段的浏览器派发;跨代对端不在
-   * 此列:方法集变更已把协议窗口收成单点(MinSupported == Protocol),握手期即被拒。会话真的改回
-   * 「跟随后端配置」时,发起端合成出来的仍是后端配置那个值,两者不冲突。
+   * run 参数非空优先、为空回落 backend 负载里的力度(硬不变量 6)。留空的是没有会话级
+   * 覆盖的轮次,以及尚未接线该字段的浏览器派发。会话真的改回「跟随后端配置」时,
+   * 发起端合成出来的仍是后端配置那个值,两者不冲突。
    */
   reasoningEffort?: string;
 
@@ -397,6 +396,21 @@ export interface RunParams extends WireObject {
    */
   desktopCtlToken?: string;
   desktopSessionId?: number;
+
+  /**
+   * EngineProfileID 点名这一轮跑在哪份引擎配置上（spec 2026-11-25 决策 10：会话钉住的那份）。
+   * 非零时 Backend 就是这份配置摊成的后端视图（设置是本轮的有效值，带着目标设备上这种运行时
+   * 的 CLI 路径），线上据此另带一份不含设备的引擎配置与单列的 CLI 路径；0 = 这一轮只有
+   * Backend（浏览器派发、钉在旧后端行上的会话）。
+   */
+  engineProfileId?: number;
+
+  /**
+   * EngineProfileSyncID 是桌面端派到另一台桌面端的新会话点名的「这次改用」引擎配置的账号级
+   * 同步身份（两台机器的本地 ID 不同，只有同步身份能对上）。接收方复核自己对「成员 + 这份
+   * 配置 + 项目」通过派发后照此钉住执行，绝不重挑；空 = 成员生效的那份。
+   */
+  engineProfileSyncId?: string;
 }
 
 export function decodeRunParams(v: unknown): RunParams {
@@ -444,6 +458,11 @@ export function decodeRunParams(v: unknown): RunParams {
     o.desktopSessionId = optNum(
       o.desktopSessionId,
       "RunParams.desktopSessionId",
+    );
+    o.engineProfileId = optNum(o.engineProfileId, "RunParams.engineProfileId");
+    o.engineProfileSyncId = optStr(
+      o.engineProfileSyncId,
+      "RunParams.engineProfileSyncId",
     );
   });
 }
@@ -608,7 +627,7 @@ export function encodeSteerParams(v: SteerParams): string {
  * 两个号根本不是同一个。
  *
  * Cancellable 说的是这条链路上撤不撤得掉(runner 实现了 SteerCanceler 没有),界面
- * 据此决定摆撤回键还是锁。空 QueuedID = 对端还没升级到这一版(应答仍是 OK)。
+ * 据此决定摆撤回键还是锁。
  */
 export interface SteerResult extends WireObject {
   queuedId?: string;
@@ -666,44 +685,6 @@ export function decodeCancelSteerResult(v: unknown): CancelSteerResult {
 }
 
 export function encodeCancelSteerResult(v: CancelSteerResult): string {
-  return encodeWire(v);
-}
-
-/** DrainParams 等同 agentruntime.SteerDrainer.DrainPending 的入参。 */
-export interface DrainParams extends WireObject {
-  conversationId: string;
-  peerFingerprint?: string;
-}
-
-export function decodeDrainParams(v: unknown): DrainParams {
-  return decodeWire<DrainParams>(v, "DrainParams", (o) => {
-    o.conversationId = reqStr(o.conversationId, "DrainParams.conversationId");
-    o.peerFingerprint = optStr(
-      o.peerFingerprint,
-      "DrainParams.peerFingerprint",
-    );
-  });
-}
-
-export function encodeDrainParams(v: DrainParams): string {
-  return encodeWire(v);
-}
-
-/**
- * DrainResult 返本轮 daemon 已 ack 但 hook 没拉走的 mid-turn steer 列表,
- * chat_svc 拿来 emit StreamSteerConsumed + persistAutoContinueTurn。
- */
-export interface DrainResult extends WireObject {
-  steers?: unknown[];
-}
-
-export function decodeDrainResult(v: unknown): DrainResult {
-  return decodeWire<DrainResult>(v, "DrainResult", (o) => {
-    o.steers = optArr(o.steers, "DrainResult.steers");
-  });
-}
-
-export function encodeDrainResult(v: DrainResult): string {
   return encodeWire(v);
 }
 
@@ -1107,7 +1088,7 @@ export interface SessionSummary extends WireObject {
 
   /**
    * CarrierFingerprint 是实际执行这条会话的 agentred 的承载者指纹。只有桌面端上报
-   * 远端执行的会话时才填;本机执行的会话留空。老对端不发,解出来是空串。
+   * 远端执行的会话时才填;本机执行的会话留空。
    */
   carrierFingerprint?: string;
 }
@@ -1164,8 +1145,7 @@ export function encodeSessionSummary(v: SessionSummary): string {
 /**
  * SessionListParams 是 MethodSessionList 的请求:一页会话。
  *
- * 三个字段都可以缺省,缺省即「整份、从头、不收窄」—— 那是分页出现之前的形态,也是
- * 不带这些字段的老客户端拿到的形态。
+ * 三个字段都可以缺省,缺省即「整份、从头、不收窄」—— 不传这几个字段要的就是这个形态。
  */
 export interface SessionListParams extends WireObject {
   /** Keyword 按标题的大小写不敏感子串收窄(宿主可以再宽一格,见 proto 的注释)。 */
@@ -1559,8 +1539,8 @@ export function encodeSessionDeleteResult(v: SessionDeleteResult): string {
 }
 
 /**
- * SkillAuthorization 是这一档执行目标上的一条技能授权(桌面端 agent_exec_targets
- * 那一行的 skills_json 里的一项,字段名逐字相同,好让调用方原样搬运)。
+ * SkillAuthorization 是成员的一条技能授权(桌面端 agents.skill_grants_json 里的一项,字段名
+ * 逐字相同,好让调用方原样搬运)。
  */
 export interface SkillAuthorization extends WireObject {
   id: string;
@@ -1581,9 +1561,8 @@ export function encodeSkillAuthorization(v: SkillAuthorization): string {
 /**
  * SkillCatalogParams 是 MethodSkillsCatalog 的请求。
  *
- * 请求里没有 agentId / execTargetId:执行端上没有组织架构库,那两个号码在它这里
- * 什么都指不到。要答的那一档由**调用方**限定 —— 它连的这台机器 + 它带上来的这份
- * 授权集,合起来就是「一档」。
+ * 请求里没有 agentId:执行端上没有组织架构库,它在那里什么都指不到。要答的范围由
+ * **调用方**限定:它连的这台机器 + 这里的运行时 + 它带上来的这份授权集。
  */
 export interface SkillCatalogParams extends WireObject {
   /** BackendType 决定用哪个发现器、以及推荐包那半边取哪一张表。 */

@@ -1,12 +1,14 @@
 package chat_svc
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -16,22 +18,24 @@ import (
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
+	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/ipc"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
+	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
+	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 // CtlConversationStatus 是 agrctl 看到的会话运行态(spec「等待」「跟随输出」)。
@@ -56,8 +60,11 @@ type CtlConversation struct {
 	ConversationID string
 	AgentID        int64
 	AgentName      string
-	// Device 是执行这条会话的配对设备名;空 = 本机桌面。
+	// Device 是会话所在设备的展示名，总是写明的：CtlLocalDevice 是本机桌面，CtlDeviceUndecided 是
+	// 还没定（第一轮派发时才定），其余是设备名（没有名字时是它的指纹）。
 	Device string
+	// Pinned 会话已经钉住设备与引擎配置。
+	Pinned bool
 	Status CtlConversationStatus
 	// LastAssistantMessageID / LastError 是最近一条 assistant 消息与它落库的错误文本(没有 = 0 / "")。
 	LastAssistantMessageID int64
@@ -122,18 +129,47 @@ type CtlTail struct {
 	LatestSeq int64
 }
 
-// CtlExecTarget 是 agent 的一档执行目标,供 agrctl send --device / --backend 挑选。
-type CtlExecTarget struct {
-	AgentBackendID int64
-	// Backend 是后端名。
-	Backend string
-	// Device 是它所在设备的展示名(本机为 "this desktop");DeviceRefs 是 --device 能
-	// 选中它的全部写法(设备名、指纹;本机另有 "local" 与主机名)。
-	Device     string
-	DeviceRefs []string
-	Available  bool
-	// Reason 是不可用的原因(Available 时为空)。
-	Reason string
+// CtlEngine 是 agrctl --engine 点名的一份引擎配置。
+type CtlEngine struct {
+	ID   int64
+	Name string
+}
+
+// CtlEngineNotFoundError 是 --engine 点名的引擎配置不存在（或已删除）；Options 是可选的引擎
+// 配置名，命令行据此给出用法错误。
+type CtlEngineNotFoundError struct {
+	Ref     string
+	Options []string
+}
+
+func (e *CtlEngineNotFoundError) Error() string {
+	return fmt.Sprintf("--engine %q is not an engine profile (one of: %s)", e.Ref, strings.Join(e.Options, ", "))
+}
+
+// CtlDevice 是共享派发函数对一台设备的结果，加上 --device 能选中它的名字（规则见
+// ctlaccount.ResolveDevice；指纹总能选中）。
+type CtlDevice struct {
+	// Name 是展示名（本机没有账号名时为 "this desktop"）。
+	Name string
+	// Names 是普通名字，可能与别的设备相同；本机的主机名也在其中。
+	Names []string
+	// Reserved 是只指本机的写法，只有本机有。
+	Reserved    []string
+	Fingerprint devicefp.Carrier
+	Eligible    bool
+	Chosen      bool
+	// Reason 是不通过时第一条不满足的检查；通过时为 nil。
+	Reason *dispatch_svc.ReasonView
+}
+
+// CtlDispatch 是一次新会话的派发方案：用的引擎配置、选中的设备，与每台设备的结果。
+type CtlDispatch struct {
+	// Found 为 false = 没有任何设备通过（无处可跑），Devices 带着逐台的原因。
+	Found           bool
+	EngineProfileID int64
+	// Chosen 是自动选中的设备（Found 时有值）。
+	Chosen  devicefp.Carrier
+	Devices []CtlDevice
 }
 
 // CtlPendingApproval 是一张还挂着的审批卡,形状与 agentred 的 PendingApproval 相同:Kind 是卡的
@@ -155,13 +191,16 @@ type CtlConversationGateway interface {
 	LookupCtlConversation(ctx context.Context, conversationID string) (*CtlConversation, error)
 	// DescribeCtlConversation 同上,按本机主键。
 	DescribeCtlConversation(ctx context.Context, sessionID int64) (*CtlConversation, error)
-	// CheckCtlOverrides 只校验不写:sessionID>0 按该会话下一轮的后端;否则按新会话将落到
-	// 的那一档 —— agentBackendID>0 是 --device / --backend 挑中的一档,0 是 agent 的默认档。
-	CheckCtlOverrides(ctx context.Context, agentID, agentBackendID, sessionID int64, o CtlOverrides) error
-	// CtlExecTargets 按生效顺序列出 agent 的执行目标,每档带设备、可用性与不可用的原因。
-	CtlExecTargets(ctx context.Context, agentID, projectID int64) ([]CtlExecTarget, error)
-	// PinCtlExecTarget 在新会话首轮之前把它钉到选中的那一档后端上。
-	PinCtlExecTarget(ctx context.Context, sessionID, agentBackendID int64) error
+	// CheckCtlOverrides 只校验不写:sessionID>0 按该会话下一轮用的引擎配置;否则按新会话将用的
+	// 那份 —— engineProfileID>0 是 --engine 点名的,0 是成员生效的那份。
+	CheckCtlOverrides(ctx context.Context, agentID, engineProfileID, sessionID int64, o CtlOverrides) error
+	// ResolveCtlEngine 把 --engine(名字或 id)解析成一份活的引擎配置;找不到报 *CtlEngineNotFoundError。
+	ResolveCtlEngine(ctx context.Context, ref string) (*CtlEngine, error)
+	// CtlDispatchPlan 按共享派发函数给新会话出方案(与控制台、新会话界面同一份判定):
+	// engineProfileID>0 是本会话换用的引擎配置,0 是成员生效的那份。
+	CtlDispatchPlan(ctx context.Context, agentID, projectID, engineProfileID int64) (*CtlDispatch, error)
+	// PinCtlDispatch 在新会话首轮之前把方案选中的引擎配置与设备钉到会话上(会话不能换设备)。
+	PinCtlDispatch(ctx context.Context, sessionID, engineProfileID int64, device devicefp.Carrier) error
 	// ApplyCtlOverrides 把覆盖写到会话上(自下一轮生效),与桌面端会话设置同一条路径。
 	ApplyCtlOverrides(ctx context.Context, sessionID int64, o CtlOverrides) error
 	// SteerCtlConversation 把一条插话排进正在跑的这一轮(与桌面端插话同一个队列),交回排队 id。
@@ -249,8 +288,13 @@ func (s *chatSvc) describeCtlConversation(ctx context.Context, sess *chat_entity
 	if last != nil {
 		out.LastAssistantMessageID, out.LastError = last.ID, last.ErrorText
 	}
-	if sess.RanOnDaemon() {
-		out.Device = ctlDeviceName(ctx, sess.ExecDeviceID)
+	// 等待与 tail 会反复读它：只看会话行上记着的位置，不派发。
+	place := dispatch_svc.ReadRecordedPlace(sess, s.ownFingerprint)
+	out.Pinned, out.Device = place.Pinned(), CtlDeviceUndecided
+	if device, decided := place.Device(); decided {
+		if out.Device, err = new(ctlDeviceLabels).of(ctx, device); err != nil {
+			return nil, err
+		}
 	}
 	return out, nil
 }
@@ -275,32 +319,105 @@ func (s *chatSvc) ctlStatus(sess *chat_entity.Session) CtlConversationStatus {
 	return CtlStatusIdle
 }
 
-// ctlDeviceName 是执行这条会话的配对设备的展示名;查不到时退回它的编号。
-func ctlDeviceName(ctx context.Context, deviceID int64) string {
-	fallback := fmt.Sprintf("device #%d", deviceID)
-	rds := remote_device_svc.Default()
-	if rds == nil {
-		return fallback
-	}
-	views, err := rds.List(ctx)
-	if err != nil {
-		logger.Ctx(ctx).Warn("chat_svc.ctlDeviceName: list paired devices failed",
-			zap.Int64("deviceId", deviceID), zap.Error(err))
-		return fallback
-	}
-	for _, v := range views {
-		if v != nil && v.ID == deviceID && strings.TrimSpace(v.Name) != "" {
-			return v.Name
-		}
-	}
-	return fallback
+const (
+	// CtlLocalDevice 是本机桌面在 agrctl 里的展示名。
+	CtlLocalDevice = "this desktop"
+	// CtlDeviceUndecided 是还没定设备的会话在 agrctl 里的写法。它不是本机，--device 也选不中。
+	CtlDeviceUndecided = "not decided yet"
+)
+
+// ctlDeviceLabels 把设备换成展示名，也交出 --device 的候选；配对表最多读一次，读不出来时报错。
+// 零值可用。
+type ctlDeviceLabels struct {
+	names  map[devicefp.Carrier]string
+	paired []*remote_device_svc.DeviceView
 }
 
-func (s *chatSvc) CheckCtlOverrides(ctx context.Context, agentID, agentBackendID, sessionID int64, o CtlOverrides) error {
+// load 读一次配对表（没有配对服务时为空），之后复用。
+func (l *ctlDeviceLabels) load(ctx context.Context) ([]*remote_device_svc.DeviceView, error) {
+	if l.names != nil {
+		return l.paired, nil
+	}
+	names := map[devicefp.Carrier]string{}
+	if rds := remote_device_svc.Default(); rds != nil {
+		views, err := rds.List(ctx)
+		if err != nil {
+			return nil, operationFailedWithCause(ctx, err)
+		}
+		l.paired = views
+		for _, v := range views {
+			if v != nil {
+				names[v.DaemonFingerprint] = strings.TrimSpace(v.Name)
+			}
+		}
+	}
+	l.names = names
+	return l.paired, nil
+}
+
+// of 空 = 本机；没有配对、或没有名字的设备写它的指纹。
+func (l *ctlDeviceLabels) of(ctx context.Context, device devicefp.Carrier) (string, error) {
+	if device == "" {
+		return CtlLocalDevice, nil
+	}
+	if _, err := l.load(ctx); err != nil {
+		return "", err
+	}
+	if name := l.names[device]; name != "" {
+		return name, nil
+	}
+	return string(device), nil
+}
+
+// onDevice 把 list sessions 的 --device 变成对会话所在设备（空 = 本机）的判断：在本机与全部已配对
+// 的设备里找，不只看有会话的那些。没对上时仍当成完整指纹，已经不再配对的设备照样选得中。
+func (l *ctlDeviceLabels) onDevice(
+	ctx context.Context, ref string, self func() devicefp.Carrier,
+) (func(device devicefp.Carrier) bool, error) {
+	views, err := l.load(ctx)
+	if err != nil {
+		return nil, err
+	}
+	own := string(self())
+	candidates := []ctlaccount.DeviceRef{{
+		Fingerprint: own, Label: CtlLocalDevice, Names: ctlHostName(), Reserved: []string{CtlLocalDevice, "local"},
+	}}
+	for _, v := range views {
+		if v != nil {
+			candidates = append(candidates, ctlaccount.DeviceRef{
+				Fingerprint: string(v.DaemonFingerprint), Label: v.Name, Names: []string{v.Name},
+			})
+		}
+	}
+	i, err := ctlaccount.ResolveDevice(candidates, ref)
+	if err != nil {
+		return nil, err
+	}
+	want := strings.TrimSpace(ref)
+	if i >= 0 {
+		want = candidates[i].Fingerprint
+	}
+	if i == 0 || (i > 0 && want != "" && want == own) {
+		return func(device devicefp.Carrier) bool { return device == "" }, nil
+	}
+	// 没有指纹的设备上不会有会话；空串是本机，不能拿来比。
+	return func(device devicefp.Carrier) bool { return want != "" && string(device) == want }, nil
+}
+
+// ctlHostName 是本机的主机名，它只是本机的一个普通名字。
+func ctlHostName() []string {
+	host, err := os.Hostname()
+	if err != nil || host == "" {
+		return nil
+	}
+	return []string{host}
+}
+
+func (s *chatSvc) CheckCtlOverrides(ctx context.Context, agentID, engineProfileID, sessionID int64, o CtlOverrides) error {
 	if o.Empty() {
 		return nil
 	}
-	sess := &chat_entity.Session{AgentID: agentID, ExecAgentBackendID: agentBackendID}
+	var be *engine_profile_entity.Backend
 	if sessionID > 0 {
 		found, err := chat_repo.Session().Find(ctx, sessionID)
 		if err != nil {
@@ -309,13 +426,24 @@ func (s *chatSvc) CheckCtlOverrides(ctx context.Context, agentID, agentBackendID
 		if found == nil {
 			return i18n.NewError(ctx, code.ChatSessionNotFound)
 		}
-		sess = found
+		if be, err = sessionProviderBackend(ctx, found); err != nil {
+			return err
+		}
+	} else {
+		a, err := agent_repo.Agent().Find(ctx, agentID)
+		if err != nil {
+			return operationFailedWithCause(ctx, err, zap.Int64("agentId", agentID))
+		}
+		if a == nil {
+			return i18n.NewError(ctx, code.AgentNotFound)
+		}
+		profile, err := s.turnEngineProfile(ctx, a, engineProfileID)
+		if err != nil {
+			return err
+		}
+		be = engine_profile_entity.NewBackend(profile, "")
 	}
-	be, err := sessionProviderBackend(ctx, sess)
-	if err != nil {
-		return err
-	}
-	_, err = s.resolveCtlOverrides(ctx, be, o)
+	_, err := s.resolveCtlOverrides(ctx, be, o)
 	return err
 }
 
@@ -378,12 +506,12 @@ type ctlModelTarget struct {
 }
 
 // resolveCtlOverrides 按这一档后端校验每一项覆盖,并把 --model 解析成 ModelTarget。
-func (s *chatSvc) resolveCtlOverrides(ctx context.Context, be *agent_backend_entity.AgentBackend, o CtlOverrides) (ctlModelTarget, error) {
-	if o.Effort != "" && !agent_backend_entity.IsValidReasoningEffort(o.Effort) {
+func (s *chatSvc) resolveCtlOverrides(ctx context.Context, be *engine_profile_entity.Backend, o CtlOverrides) (ctlModelTarget, error) {
+	if o.Effort != "" && !engine_profile_entity.IsValidReasoningEffort(o.Effort) {
 		return ctlModelTarget{}, &CtlOverrideError{Flag: "effort", Value: o.Effort, Options: ctlEffortLevels}
 	}
 	if o.PermissionMode != "" {
-		meta, ok := ipc.PermissionModeMetaFor(agent_backend_entity.BackendType(be.Type))
+		meta, ok := ipc.PermissionModeMetaFor(engine_profile_entity.BackendType(be.Type))
 		if !ok {
 			return ctlModelTarget{}, &CtlOverrideError{Flag: "permission-mode", Value: o.PermissionMode,
 				Reason: "this backend has no permission modes"}
@@ -397,8 +525,8 @@ func (s *chatSvc) resolveCtlOverrides(ctx context.Context, be *agent_backend_ent
 			return ctlModelTarget{}, &CtlOverrideError{Flag: "cli-model", Value: o.CLIModel,
 				Reason: "this backend runs on a provider; use --model <provider>/<model>"}
 		}
-		if !exec_target_svc.BackendTargetsRemote(be) {
-			if _, ok := agentruntime.RuntimeFor(agent_backend_entity.BackendType(be.Type)).(agentruntime.CLIModelSetter); !ok {
+		if !backendTargetsRemote(be) {
+			if _, ok := agentruntime.RuntimeFor(engine_profile_entity.BackendType(be.Type)).(agentruntime.CLIModelSetter); !ok {
 				return ctlModelTarget{}, &CtlOverrideError{Flag: "cli-model", Value: o.CLIModel,
 					Reason: "this backend has no CLI model choice"}
 			}
@@ -412,10 +540,10 @@ func (s *chatSvc) resolveCtlOverrides(ctx context.Context, be *agent_backend_ent
 
 // resolveCtlModel 把 <provider>/<model> 解析成与这一档后端兼容、启用着的 ModelTarget;
 // 只给提供方时是 provider-default。解析不出来时列出全部可选的 <provider>/<model>。
-func (s *chatSvc) resolveCtlModel(ctx context.Context, be *agent_backend_entity.AgentBackend, ref string) (ctlModelTarget, error) {
+func (s *chatSvc) resolveCtlModel(ctx context.Context, be *engine_profile_entity.Backend, ref string) (ctlModelTarget, error) {
 	kind := be.Kind()
 	if kind == nil {
-		return ctlModelTarget{}, i18n.NewError(ctx, code.AgentBackendInvalidType)
+		return ctlModelTarget{}, i18n.NewError(ctx, code.EngineProfileInvalidType)
 	}
 	providers, err := llm_provider_repo.LLMProvider().List(ctx)
 	if err != nil {
@@ -579,82 +707,71 @@ func ctlNotificationSeq(params any) int64 {
 	return 0
 }
 
-// ctlLocalDevice 是本机桌面在 --device 里的展示名。
-const ctlLocalDevice = "this desktop"
-
-// CtlExecTargets 按 R15 的生效顺序列出 agent 的执行目标与每档此刻的可用性(与新会话
-// 自动挑选同一份判定)。agent 没有显式执行目标时只有它的主档,按可用处理 —— 自动挑选
-// 对这种 agent 也不做逐档判定。
-func (s *chatSvc) CtlExecTargets(ctx context.Context, agentID, projectID int64) ([]CtlExecTarget, error) {
-	a, err := agent_repo.Agent().Find(ctx, agentID)
+// ResolveCtlEngine 见 CtlConversationGateway。
+func (s *chatSvc) ResolveCtlEngine(ctx context.Context, ref string) (*CtlEngine, error) {
+	ref = strings.TrimSpace(ref)
+	profiles, err := engine_profile_repo.EngineProfile().List(ctx)
 	if err != nil {
-		return nil, operationFailedWithCause(ctx, err, zap.Int64("agentId", agentID))
+		return nil, operationFailedWithCause(ctx, err)
 	}
-	if a == nil {
-		return nil, i18n.NewError(ctx, code.AgentNotFound)
+	var options []string
+	for _, p := range profiles {
+		if !p.IsActive() {
+			continue
+		}
+		options = append(options, p.Name)
+		if ref != "" && (p.Name == ref || strconv.FormatInt(p.ID, 10) == ref) {
+			return &CtlEngine{ID: p.ID, Name: p.Name}, nil
+		}
 	}
-	views, err := s.execTargets().ListExecTargetAvailability(ctx, agentID, projectID)
+	return nil, &CtlEngineNotFoundError{Ref: ref, Options: options}
+}
+
+// CtlDispatchPlan 见 CtlConversationGateway。
+func (s *chatSvc) CtlDispatchPlan(ctx context.Context, agentID, projectID, engineProfileID int64) (*CtlDispatch, error) {
+	dispatcher := dispatch_svc.Dispatch()
+	if dispatcher == nil {
+		return nil, operationFailedWithCause(ctx, errors.New("dispatch service unavailable"), zap.Int64("agentId", agentID))
+	}
+	plan, err := dispatcher.Plan(ctx, &dispatch_svc.PlanRequest{AgentID: agentID, ProjectID: projectID, EngineProfileID: engineProfileID})
 	if err != nil {
 		return nil, err
 	}
-	if len(views) == 0 && a.AgentBackendID > 0 {
-		views = []exec_target_svc.ExecTargetAvailabilityView{{AgentBackendID: a.AgentBackendID, Available: true}}
-	}
-	out := make([]CtlExecTarget, 0, len(views))
-	for _, v := range views {
-		be, err := agent_backend_repo.AgentBackend().Find(ctx, v.AgentBackendID)
-		if err != nil {
-			return nil, operationFailedWithCause(ctx, err, zap.Int64("agentBackendId", v.AgentBackendID))
-		}
-		t := CtlExecTarget{AgentBackendID: v.AgentBackendID, Available: v.Available && be != nil}
-		if !t.Available {
-			t.Reason = v.Hint
-			if t.Reason == "" {
-				t.Reason = string(v.Reason)
-			}
-		}
-		if be == nil {
-			t.Backend = fmt.Sprintf("#%d", v.AgentBackendID)
-			out = append(out, t)
+	out := &CtlDispatch{Found: plan.Found, EngineProfileID: plan.Engine.ID, Chosen: plan.Chosen}
+	for _, d := range plan.Devices {
+		if d == nil {
 			continue
 		}
-		t.Backend = be.Name
-		t.Device, t.DeviceRefs = ctlExecDevice(ctx, be)
-		out = append(out, t)
+		device := CtlDevice{
+			Name: strings.TrimSpace(d.Name), Fingerprint: d.Fingerprint,
+			Eligible: d.Eligible, Chosen: d.Chosen, Reason: d.Reason,
+		}
+		if device.Name != "" {
+			device.Names = []string{device.Name}
+		}
+		if d.IsSelf {
+			device.Name = cmp.Or(device.Name, CtlLocalDevice)
+			device.Names = append(device.Names, ctlHostName()...)
+			device.Reserved = []string{CtlLocalDevice, "本机", "local"}
+		}
+		device.Name = cmp.Or(device.Name, string(d.Fingerprint))
+		out.Devices = append(out.Devices, device)
 	}
 	return out, nil
 }
 
-// ctlExecDevice 是一档后端所在设备的展示名,以及 --device 能选中它的写法。
-func ctlExecDevice(ctx context.Context, be *agent_backend_entity.AgentBackend) (string, []string) {
-	if exec_target_svc.BackendTargetsRemote(be) {
-		fp := string(be.DeviceFingerprint)
-		name := fp
-		if view := exec_target_svc.LocalPairedDeviceView(ctx, be.DeviceFingerprint); view != nil && strings.TrimSpace(view.Name) != "" {
-			name = view.Name
-		}
-		return name, []string{name, fp}
+// PinCtlDispatch 见 CtlConversationGateway。与桌面端第一轮同一个写入（pinTurn）；钉成同一份
+// 再来一次是安全的重试。
+func (s *chatSvc) PinCtlDispatch(ctx context.Context, sessionID, engineProfileID int64, device devicefp.Carrier) error {
+	sess, err := chat_repo.Session().Find(ctx, sessionID)
+	if err != nil {
+		return operationFailedWithCause(ctx, err, zap.Int64("sessionId", sessionID))
 	}
-	refs := []string{ctlLocalDevice, "local"}
-	if host, err := os.Hostname(); err == nil && host != "" {
-		refs = append(refs, host)
+	if sess == nil {
+		return i18n.NewError(ctx, code.ChatSessionNotFound)
 	}
-	if rds := remote_device_svc.Default(); rds != nil {
-		if fp, err := rds.DeviceFingerprint(); err == nil && fp != "" {
-			refs = append(refs, string(fp))
-		}
+	if !remote_device_svc.TargetsAnotherMachine(device) {
+		device = ""
 	}
-	return ctlLocalDevice, refs
-}
-
-// PinCtlExecTarget 把新会话钉到选中的那一档(R15b 的会话粘性):此后每一轮的后端解析
-// 都短路到它。远端档的设备列不在这里写 —— 真正借到连接时由 recordExecDaemon 带着当下
-// 的 daemon 实例标识一并写上(与 pinExecTargetIfUnset 同一条约定)。
-func (s *chatSvc) PinCtlExecTarget(ctx context.Context, sessionID, agentBackendID int64) error {
-	if err := chat_repo.Session().UpdateExecDaemon(ctx, sessionID, 0, "", agentBackendID); err != nil {
-		return operationFailedWithCause(ctx, err, zap.Int64("sessionId", sessionID), zap.Int64("agentBackendId", agentBackendID))
-	}
-	logger.Ctx(ctx).Info("chat_svc.PinCtlExecTarget: session pinned to the chosen exec target",
-		zap.Int64("sessionId", sessionID), zap.Int64("agentBackendId", agentBackendID))
-	return nil
+	return s.pinTurn(ctx, sess, &turnPin{engineProfileID: engineProfileID, device: device})
 }

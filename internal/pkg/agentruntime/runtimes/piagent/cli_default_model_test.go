@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
@@ -34,11 +34,13 @@ func launchModelOf(t *testing.T, req agentruntime.RunRequest) string {
 	return adapter.client.Model()
 }
 
-func piBackend(defaultModel string) *agent_backend_entity.AgentBackend {
-	return &agent_backend_entity.AgentBackend{
-		Type:         string(agent_backend_entity.TypePiAgent),
-		EnvJSON:      "{}",
-		DefaultModel: defaultModel,
+func piBackend(defaultModel string) *engine_profile_entity.Backend {
+	return &engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type:         string(engine_profile_entity.TypePiAgent),
+			EnvJSON:      "{}",
+			DefaultModel: defaultModel,
+		},
 	}
 }
 
@@ -79,8 +81,9 @@ func TestPiCLIEffectiveModel(t *testing.T) {
 	Convey("Given 绑定了 Agentre 供应商的 pi 后端", t, func() {
 		Convey("When 还有一份后端默认模型 Then 该值被忽略,仍下发 provider 模型", func() {
 			So(launchModelOf(t, agentruntime.RunRequest{
-				Backend:   piBackend("zhipu/glm-5.3"),
-				Effective: boundProvider(),
+				Backend:    piBackend("zhipu/glm-5.3"),
+				Effective:  boundProvider(),
+				GatewayURL: "http://127.0.0.1:60080",
 			}), ShouldEqual, "agentre-provabc/deepseek-v3")
 		})
 	})
@@ -128,10 +131,12 @@ func TestPiLaunchArgsCLIModel(t *testing.T) {
 			argsFile := filepath.Join(dir, "args.txt")
 			binary := writeFakePiRPC(t, dir)
 			sess, err := sessionFactory(agentruntime.RunRequest{
-				Backend: &agent_backend_entity.AgentBackend{
-					Type:         string(agent_backend_entity.TypePiAgent),
-					CLIPath:      binary,
-					DefaultModel: tc.defaultMode,
+				Backend: &engine_profile_entity.Backend{
+					EngineProfile: engine_profile_entity.EngineProfile{
+						Type:         string(engine_profile_entity.TypePiAgent),
+						DefaultModel: tc.defaultMode,
+					},
+					CLIPath: binary,
 				},
 				SessionID: 78,
 			}, map[string]string{

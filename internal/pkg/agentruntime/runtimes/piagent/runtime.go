@@ -13,7 +13,7 @@ import (
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/shellloc"
@@ -23,7 +23,7 @@ import (
 var defaultRuntime = NewWithPool(agentruntime.DefaultCLISessionPool())
 
 func init() {
-	agentruntime.RegisterRuntime(agent_backend_entity.TypePiAgent, defaultRuntime)
+	agentruntime.RegisterRuntime(engine_profile_entity.TypePiAgent, defaultRuntime)
 }
 
 type activeSession struct {
@@ -107,7 +107,7 @@ func NewWithPool(pool *agentruntime.CLISessionPool) *Runtime {
 	return &Runtime{
 		active:     map[int64]*activeSession{},
 		prepared:   map[int64]*preparedRun{},
-		held:       agentruntime.NewNextTurnSteers(agent_backend_entity.TypePiAgent),
+		held:       agentruntime.NewNextTurnSteers(engine_profile_entity.TypePiAgent),
 		pool:       pool,
 		cliRecords: map[int64]*piCLIRecord{},
 		// Pi 的 bash 工具每条命令都在会话工作目录新起一个进程:cd 只作用于它所在的那次调用。
@@ -117,7 +117,7 @@ func NewWithPool(pool *agentruntime.CLISessionPool) *Runtime {
 
 // sessionKey 把 chat session ID 翻成池键;形状由 agentruntime 统一决定。
 func sessionKey(id int64) string {
-	return agentruntime.SessionPoolKey(agent_backend_entity.TypePiAgent, id)
+	return agentruntime.SessionPoolKey(engine_profile_entity.TypePiAgent, id)
 }
 
 // launchIdentity 拼出「这个 RPC 进程是拿什么参数起来的」:model / thinking /
@@ -172,7 +172,6 @@ func (r *Runtime) acquireSession(req agentruntime.RunRequest, env map[string]str
 			// --session 钉在旧的那条上的,复用它等于往错的会话里写。
 			r.pool.Remove(key)
 		} else {
-			r.pool.MarkActive(key)
 			return sess, key, nil
 		}
 	}
@@ -181,8 +180,17 @@ func (r *Runtime) acquireSession(req agentruntime.RunRequest, env map[string]str
 		return nil, "", err
 	}
 	r.pool.PutWithIdentity(key, identity, sess)
-	r.pool.MarkActive(key)
 	return sess, key, nil
+}
+
+// returnUnstarted 归还一条取出后没能开轮的会话;上一代还登记着时会话归它用,不动。判断与
+// 归还在同一把锁里,见 registerPrepared。
+func (r *Runtime) returnUnstarted(sessionID int64, poolKey string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if poolKey != "" && r.prepared[sessionID] == nil {
+		r.pool.MarkIdle(poolKey)
+	}
 }
 
 func (r *Runtime) Capabilities() capability.Capabilities {
@@ -232,8 +240,8 @@ func (r *Runtime) PrepareRun(ctx context.Context, req agentruntime.RunRequest) (
 		logger.Ctx(ctx).Error("piagent runtime: BuildPiAgentEnv failed", zap.Int64("sessionID", req.SessionID), zap.Error(err))
 		return nil, err
 	}
-	// 绑定供应商：APIKey 空视为配置错误（消息只含 provider key，不含密钥）；
-	// 否则把 AGENTRE_PI_API_KEY_* 注入本次子进程 env（密钥永不落盘）。
+	// 绑定供应商：APIKey 空视为配置错误（消息只含 provider key，不含密钥）；Pi 自己只拿会话
+	// 网关 token 与网关地址（真实 key 只在网关里），没有网关同样是配置错误、不 spawn。
 	// Effective 在 CLI 登录态也会以 Mode=native 的非 nil 配置下发，因此必须按
 	// ProviderKey 判断是否真的绑定了 Agentre Provider，不能把非 nil 等同于已绑定。
 	if effective := req.Effective; effective != nil {
@@ -241,7 +249,10 @@ func (r *Runtime) PrepareRun(ctx context.Context, req agentruntime.RunRequest) (
 			if strings.TrimSpace(effective.APIKey) == "" {
 				return nil, fmt.Errorf("piagent runtime: provider %q has empty APIKey", providerKey)
 			}
-			env = agentruntime.BuildPiAgentProviderEnv(env, effective)
+			env, err = agentruntime.BuildPiAgentProviderEnv(env, effective, agentruntime.CLIDeps{Token: req.GatewayToken, GatewayURL: req.GatewayURL})
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	if req.SessionID > 0 {
@@ -250,33 +261,37 @@ func (r *Runtime) PrepareRun(ctx context.Context, req agentruntime.RunRequest) (
 		lk.Lock()
 		defer lk.Unlock()
 	}
-	sess, poolKey, err := r.acquireSession(req, env, cwd)
-	if err != nil {
-		r.noteCLIModelFailure(req, err)
-		logger.Ctx(ctx).Error("piagent runtime: session factory failed", zap.Int64("sessionID", req.SessionID), zap.String("cwd", cwd), providerKeyField(req), zap.Error(err))
-		return nil, err
-	}
-	if err := r.applyPendingCLIModel(ctx, req, sess); err != nil {
-		// 进程本身没坏(还在旧模型上),留在池里;这一轮不开始。
-		r.modelFailures.Store(req.SessionID, err.Error())
-		if poolKey != "" {
-			r.pool.MarkIdle(poolKey)
-		}
-		return nil, err
-	}
 	modelID := piResultModelPlaceholder(req)
-	prepared := &preparedRun{
-		runtime:           r,
-		req:               req,
-		sess:              sess,
-		poolKey:           poolKey,
-		cwd:               cwd,
-		modelID:           modelID,
-		providerSessionID: strings.TrimSpace(sess.ID()),
+	var prepared *preparedRun
+	for prepared == nil {
+		sess, poolKey, err := r.acquireSession(req, env, cwd)
+		if err != nil {
+			r.noteCLIModelFailure(req, err)
+			logger.Ctx(ctx).Error("piagent runtime: session factory failed", zap.Int64("sessionID", req.SessionID), zap.String("cwd", cwd), providerKeyField(req), zap.Error(err))
+			return nil, err
+		}
+		if err := r.applyPendingCLIModel(ctx, req, sess); err != nil {
+			// 进程本身没坏(还在旧模型上),留在池里;这一轮不开始。
+			r.modelFailures.Store(req.SessionID, err.Error())
+			r.returnUnstarted(req.SessionID, poolKey)
+			return nil, err
+		}
+		candidate := &preparedRun{
+			runtime:           r,
+			req:               req,
+			sess:              sess,
+			poolKey:           poolKey,
+			cwd:               cwd,
+			modelID:           modelID,
+			providerSessionID: strings.TrimSpace(sess.ID()),
+		}
+		// 登记不上说明会话在取出之后被上一代的收尾或释放摘出了池(池会关掉它),另取一个。
+		if r.registerPrepared(req.SessionID, candidate) {
+			prepared = candidate
+		}
 	}
-	r.registerPrepared(req.SessionID, prepared)
 	if !req.Compact {
-		if preparer, ok := sess.(turnStreamPreparer); ok {
+		if preparer, ok := prepared.sess.(turnStreamPreparer); ok {
 			preparedStream, err := preparer.PrepareStreamTurn(
 				ctx,
 				req.UserText,
@@ -289,7 +304,9 @@ func (r *Runtime) PrepareRun(ctx context.Context, req agentruntime.RunRequest) (
 				_ = prepared.Close(context.Background())
 				return nil, mapSessionError(err)
 			}
-			prepared.prepared = preparedStream
+			if !prepared.attachStream(preparedStream) {
+				return nil, errPreparedRunClosed
+			}
 			prepared.providerSessionID = strings.TrimSpace(preparedStream.SessionID())
 			if prepared.providerSessionID == "" {
 				_ = prepared.Close(context.Background())
@@ -309,6 +326,24 @@ func (r *Runtime) noteCLIModelFailure(req agentruntime.RunRequest, err error) {
 	}
 }
 
+// errPreparedRunClosed 表示这一轮在开始之前就被收掉了(会话被删除 / 宿主关机)。
+var errPreparedRunClosed = errors.New("piagent runtime: prepared run closed")
+
+// attachStream 把准备好的流交给这一轮。登记之后这一轮随时可能被别的 goroutine 收掉:收尾
+// 没看到的流由这里收掉,并返回 false。
+func (p *preparedRun) attachStream(prepared preparedTurnStream) bool {
+	p.startMu.Lock()
+	closed := p.closed
+	if !closed {
+		p.prepared = prepared
+	}
+	p.startMu.Unlock()
+	if closed {
+		_ = prepared.Close(context.Background())
+	}
+	return !closed
+}
+
 func (p *preparedRun) ProviderSessionID() string {
 	if p == nil {
 		return ""
@@ -320,7 +355,7 @@ func (p *preparedRun) Start(ctx context.Context) (<-chan agentruntime.Event, *ag
 	p.startMu.Lock()
 	if p.closed {
 		p.startMu.Unlock()
-		return nil, nil, errors.New("piagent runtime: prepared run closed")
+		return nil, nil, errPreparedRunClosed
 	}
 	if p.started {
 		p.startMu.Unlock()
@@ -394,9 +429,7 @@ func (p *preparedRun) release(result *agentruntime.RunResult, active *activeSess
 			active.mu.Unlock()
 			p.runtime.noteTurnModel(p.req.SessionID, p.sess, reported)
 		}
-		if p.closeTurn(context.Background()) {
-			p.runtime.pool.MarkIdle(p.poolKey)
-		}
+		p.closeTurn(context.Background())
 		return
 	}
 	_ = p.Close(context.Background())
@@ -418,20 +451,17 @@ func (p *preparedRun) reusable(result *agentruntime.RunResult, active *activeSes
 	return true
 }
 
-// closeTurn 只收这一轮:关掉本轮的 stream,注销 prepared 登记,RPC 进程留给池。
-// 返回值表示收尾时这一代**仍然是**这条会话的属主 —— 陈旧的收尾不得动池里的条目。
-func (p *preparedRun) closeTurn(ctx context.Context) bool {
+// closeTurn 只收这一轮:关掉本轮的 stream,注销 prepared 登记并把 RPC 会话还给池。
+func (p *preparedRun) closeTurn(ctx context.Context) {
 	p.startMu.Lock()
 	p.closed = true
 	p.startMu.Unlock()
-	owns := false
 	p.close.Do(func() {
 		if p.prepared != nil {
 			_ = p.prepared.Close(ctx)
 		}
-		owns = p.runtime.unregisterPrepared(p.req.SessionID, p)
+		p.runtime.unregisterPrepared(p.req.SessionID, p, p.runtime.pool.MarkIdle)
 	})
-	return owns
 }
 
 func (p *preparedRun) Close(ctx context.Context) error {
@@ -449,13 +479,10 @@ func (p *preparedRun) Close(ctx context.Context) error {
 		// 归属守卫:一条会话上可能有一代已经被更新的一代顶掉(重连 / 抢跑),而池里那个
 		// 条目此刻属于**新的**那一代。陈旧的收尾只收自己那一轮的 stream,绝不能把还在
 		// 用的会话连同它的 RPC 进程和 MCP 配置一起收掉。
-		if !p.runtime.unregisterPrepared(p.req.SessionID, p) {
+		// 注销的同时把条目从池里摘掉,免得下一轮捡到一个正在被收尾的会话。池自己也会关它
+		// (带「优雅关闭 → 超时硬杀」的升级),但那是异步的。
+		if !p.runtime.unregisterPrepared(p.req.SessionID, p, p.runtime.pool.Remove) {
 			return
-		}
-		if p.poolKey != "" {
-			// 先把条目从池里摘掉,免得下一轮捡到一个正在被收尾的会话。池自己也会关它
-			// (带「优雅关闭 → 超时硬杀」的升级),但那是异步的。
-			p.runtime.pool.Remove(p.poolKey)
 		}
 		// 同步再关一次:失败路径要的是确定性的收尾,调用方返回时进程就该没了。
 		// Close 是幂等的。
@@ -579,17 +606,25 @@ func (r *Runtime) CloseAllSessions(ctx context.Context) {
 	}
 }
 
-func (r *Runtime) registerPrepared(sessionID int64, owner *preparedRun) {
+// registerPrepared 让这一代成为会话的属主,前提是它手上的会话仍在池里;不在则不登记并返回
+// false。这里与 unregisterPrepared 都在 r.mu 下改池的状态:注销与归还(或摘除)是一步,
+// 上一代的收尾要么整个在登记之前,要么发现自己已不是属主。
+func (r *Runtime) registerPrepared(sessionID int64, owner *preparedRun) bool {
 	if sessionID <= 0 || owner == nil {
-		return
+		return true
 	}
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	if owner.poolKey != "" && !r.pool.Claim(owner.poolKey, owner.sess) {
+		return false
+	}
 	r.prepared[sessionID] = owner
 	r.held.EndHandoff(sessionID)
-	r.mu.Unlock()
+	return true
 }
 
-func (r *Runtime) unregisterPrepared(sessionID int64, owner *preparedRun) bool {
+// unregisterPrepared 在这一代仍是属主时注销它,并用 settle 归还或摘除它的池条目。
+func (r *Runtime) unregisterPrepared(sessionID int64, owner *preparedRun, settle func(poolKey string)) bool {
 	if sessionID <= 0 || owner == nil {
 		return false
 	}
@@ -599,6 +634,9 @@ func (r *Runtime) unregisterPrepared(sessionID int64, owner *preparedRun) bool {
 		return false
 	}
 	delete(r.prepared, sessionID)
+	if owner.poolKey != "" {
+		settle(owner.poolKey)
+	}
 	return true
 }
 

@@ -11,7 +11,7 @@ function isResolvedAsk(ask: {
 }
 
 // 一个块若是仍未回答的审批 / 提问,返回它的 requestId,否则 null。
-// 覆盖 canonical 与旧形态两套载荷;与卡片自己的「已决」判据同口径。
+// canonical 载荷与块级字段两条路都认;与卡片自己的「已决」判据同口径。
 export function pendingDecisionId(block: TranscriptBlock): string | null {
   const c = block.canonical;
   if (c?.kind === "tool.permission" && c.toolPermission) {

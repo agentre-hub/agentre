@@ -84,6 +84,8 @@ func TestAccountListSessions_GivenFiltersThenOnlyMatchingRowsRemain(t *testing.T
 		{"status", []string{"--status", "running"}, envMap(), sessB + "," + sessC},
 		{"agent", []string{"--agent", "reviewer"}, envMap(), sessA + "," + sessC + "," + sessP},
 		{"device", []string{"--device", "laptop"}, envMap(), sessC},
+		{"a cli device with the machine's name does not count", []string{"--device", "build-box"}, envMap(), sessA + "," + sessB + "," + sessP},
+		{"a blank device is no filter", []string{"--device", "  "}, envMap(), sessA + "," + sessB + "," + sessC + "," + sessP},
 		{"limit", []string{"--limit", "2"}, envMap(), sessA + "," + sessB},
 	}
 	for _, c := range cases {
@@ -190,28 +192,33 @@ func TestAccountGetSession_GivenAPinnedModelThenModelIsTheModelIDNotItsKey(t *te
 	}
 }
 
-// Given 会话没钉模型（跟随后端配置），它那位 agent 在 build-box 上的 codex 后端固定在
-// openai/gpt-5.1、在笔记本上的 codex 后端固定在 openai/gpt-5.1-mini When get session Then
-// model 写的是这条会话所在机器上那个后端的固定模型 id —— 在线读机器、离线读保存的那一行；
-// 会话钉了 CLI 模型时不冒充后端的模型。
-func TestAccountGetSession_GivenTheSessionFollowsItsBackendThenModelIsTheBackendsFixedModel(t *testing.T) {
+// Given 会话没钉模型（跟随成员的引擎配置），reviewer 生效的引擎配置是 codex-main（固定在
+// openai/gpt-5.1，继承自部门） When get session Then model 写的是那份引擎配置的固定模型 id
+// —— 在线读机器、离线读保存的那一行都一样（引擎配置不分设备）；引擎配置跟随供应商默认、或者
+// 会话的运行时不是它的运行时（这条会话跑的不是它）时交回空 —— 不猜；会话钉了 CLI 模型时不冒充
+// 引擎配置的模型。
+func TestAccountGetSession_GivenTheSessionFollowsItsEngineThenModelIsTheEnginesFixedModel(t *testing.T) {
 	w := listWorld(t)
 	e := w.srv.exec
-	e.mu.Lock()
-	for _, it := range e.items[agentrewire.CtlKind_CTL_KIND_BACKEND] {
-		if b := it.GetBackend(); b.GetId() == 9 {
-			b.DeviceFingerprint = boxFP
+	setAgentEngine := func(id int64) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		for _, it := range e.items[agentrewire.CtlKind_CTL_KIND_AGENT] {
+			if a := it.GetAgent(); a.GetName() == "reviewer" {
+				a.EngineId, a.EngineFollows = id, true
+			}
 		}
 	}
-	e.items[agentrewire.CtlKind_CTL_KIND_BACKEND] = append(e.items[agentrewire.CtlKind_CTL_KIND_BACKEND],
-		backendDoc(&agentrewire.CtlBackend{Id: 11, Name: "codex-laptop", Type: "codex", Device: "laptop", DeviceFingerprint: laptopFP,
-			ProviderId: 4, ModelId: 22, SyncId: "BE-11"}))
-	for _, it := range e.items[agentrewire.CtlKind_CTL_KIND_AGENT] {
-		if a := it.GetAgent(); a.GetName() == "reviewer" {
-			a.BackendIds = []int64{5, 9, 11}
+	setEngineModel := func(id, modelID int64) {
+		e.mu.Lock()
+		defer e.mu.Unlock()
+		for _, it := range e.items[agentrewire.CtlKind_CTL_KIND_ENGINE] {
+			if en := it.GetEngine(); en.GetId() == id {
+				en.ModelId = modelID
+			}
 		}
 	}
-	e.mu.Unlock()
+	setAgentEngine(9)
 
 	model := func(id string) any {
 		r := runWith([]string{"get", "session", id}, envMap(), term{})
@@ -221,15 +228,22 @@ func TestAccountGetSession_GivenTheSessionFollowsItsBackendThenModelIsTheBackend
 		return out["model"]
 	}
 	assert.Equal(t, "openai/gpt-5.1", model(sessA), "live, on build-box")
-	assert.Equal(t, "openai/gpt-5.1-mini", model(sessC), "offline, on the laptop")
+	assert.Equal(t, "openai/gpt-5.1", model(sessC), "offline, on the laptop: the same profile, devices do not matter")
+
+	setEngineModel(9, 0)
+	assert.Nil(t, model(sessA), "the profile follows its provider's default: not known here")
+	setEngineModel(9, 21)
+	setAgentEngine(5)
+	assert.Nil(t, model(sessA), "the agent's profile is claudecode, the session runs codex: not this session's model")
+	setAgentEngine(9)
 
 	live := w.box.session(sessA).summary
 	live.CliModelMode, live.CliModel = "fixed", "gpt-5.1-codex"
-	assert.Equal(t, "gpt-5.1-codex", model(sessA), "a pinned CLI model is the session's model, not the backend's")
+	assert.Equal(t, "gpt-5.1-codex", model(sessA), "a pinned CLI model is the session's model, not the profile's")
 	live.CliModelMode, live.CliModel = "cli-default", ""
 	assert.Nil(t, model(sessA), "the CLI's own default is not known here")
 
-	// 离线时读保存过的那一行：它同样记着会话自己钉的供应商与 CLI 模型，不冒充后端的模型。
+	// 离线时读保存过的那一行：它同样记着会话自己钉的供应商与 CLI 模型，不冒充引擎配置的模型。
 	setRow := func(fields map[string]any) {
 		w.mu.Lock()
 		defer w.mu.Unlock()
@@ -242,7 +256,7 @@ func TestAccountGetSession_GivenTheSessionFollowsItsBackendThenModelIsTheBackend
 		}
 	}
 	setRow(map[string]any{"provider_key": "PV-4"})
-	assert.Nil(t, model(sessC), "offline, pinned to the provider's default: not the backend's model")
+	assert.Nil(t, model(sessC), "offline, pinned to the provider's default: not the profile's model")
 	setRow(map[string]any{"provider_key": "", "cli_model_mode": "fixed", "cli_model": "gpt-5.1-codex"})
 	assert.Equal(t, "gpt-5.1-codex", model(sessC), "offline, a pinned CLI model")
 }
@@ -516,4 +530,39 @@ func TestAccountAnswer_GivenAPersonalTokenOnAForeignSessionThenTheRefusalIsPasse
 	assert.Equal(t, exitFailed, r.code)
 	assert.Contains(t, r.stderr, "token may only act on sessions it started")
 	assert.Empty(t, w.box.answered().permissions)
+}
+
+// Given 账号索引里有一条没有设备的会话，以及一台没有指纹的设备，When 按设备筛选，Then 都不会把那条
+// 会话选出来；When 用已从账号移走的设备的指纹，Then 选中它的会话。
+func TestAccountListSessions_GivenSessionsWithoutAKnownDeviceThenOnlyAFingerprintSelectsThem(t *testing.T) {
+	w := listWorld(t)
+	w.extraDevices = []map[string]any{{"id": 3, "name": "no-fp", "kind": "agentred", "fingerprint": "", "online": false}}
+	w.indexRow("conv-no-device", ownFP, "", "no device", "idle", 1)
+	w.indexRow("conv-removed", ownFP, "sha256:removed", "removed device", "idle", 2)
+	for ref, want := range map[string]string{"no-fp": "", "laptop": sessC, "sha256:removed": "conv-removed"} {
+		r := runWith([]string{"list", "sessions", "--device", ref, "-o", "json"}, envMap(), term{})
+		require.Equal(t, exitOK, r.code, r.stderr)
+		assert.Equal(t, want, rowIDs(decodeRows(r.stdout)), ref)
+	}
+}
+
+// Given 账号里两台同名设备（只有一台有会话）When list sessions --device 用这个名字 Then 用法错误
+// （退出码 2），列出两台与完整指纹，即使另一台没有会话；用完整指纹时只留下那一台的会话。
+func TestAccountListSessions_GivenTwoDevicesWithTheSameNameThenTheNameIsAmbiguous(t *testing.T) {
+	const box2FP = "sha256:box2"
+	w := listWorld(t)
+	w.extraDevices = []map[string]any{{"id": 3, "name": "build-box", "kind": "agentred", "fingerprint": box2FP, "online": true}}
+
+	r := runWith([]string{"list", "sessions", "--device", "build-box", "-o", "json"}, envMap(), term{})
+	assert.Equal(t, exitUsage, r.code, r.stderr)
+	assert.Contains(t, r.stderr, "ambiguous")
+	assert.Contains(t, r.stderr, `2 devices match: build-box (`+boxFP+`), build-box (`+box2FP+`)`, "the cli device with the same name is not a choice")
+	assert.Empty(t, r.stdout, "nothing is listed")
+
+	r = runWith([]string{"list", "sessions", "--device", boxFP, "-o", "json"}, envMap(), term{})
+	require.Equal(t, exitOK, r.code, r.stderr)
+	assert.Equal(t, sessA+","+sessB+","+sessP, rowIDs(decodeRows(r.stdout)), "only the named device's sessions")
+
+	r = runWith([]string{"list", "sessions", "--device", "  build-box  ", "-o", "json"}, envMap(), term{})
+	assert.Equal(t, exitUsage, r.code, "spaces around the reference are ignored and it is still ambiguous")
 }

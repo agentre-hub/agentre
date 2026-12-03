@@ -12,9 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
@@ -32,14 +32,14 @@ func expectSwitchBackend(
 	m *chatMocks,
 	ctx context.Context,
 	sess *chat_entity.Session,
-	backendType agent_backend_entity.BackendType,
+	backendType engine_profile_entity.BackendType,
 	agentProviderKey string,
 ) {
 	m.session.EXPECT().Find(ctx, sess.ID).Return(sess, nil)
 	m.agent.EXPECT().Find(ctx, sess.AgentID).Return(&agent_entity.Agent{
-		ID: sess.AgentID, AgentBackendID: 12, Status: consts.ACTIVE,
+		ID: sess.AgentID, EngineProfileID: 12, Status: consts.ACTIVE,
 	}, nil)
-	m.backend.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
+	m.engine.EXPECT().Find(ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
 		ID: 12, Type: string(backendType), LLMProviderKey: agentProviderKey, Status: consts.ACTIVE,
 	}, nil)
 }
@@ -95,8 +95,8 @@ func TestSetChatSessionModelTarget_PersistsAndAppendsNotice(t *testing.T) {
 	ctx := context.Background()
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "running", Status: consts.ACTIVE}
-	expectSwitchBackend(m, ctx, sess, agent_backend_entity.TypeClaudeCode, "agent-bound")
-	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{
+	expectSwitchBackend(m, ctx, sess, engine_profile_entity.TypeClaudeCode, "agent-bound")
+	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 33, ProviderKey: "session-key", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, Status: consts.ACTIVE,
 	}, nil)
@@ -123,8 +123,8 @@ func TestSetChatSessionModelTarget_FixedModelPersistsAndAppendsNotice(t *testing
 	ctx := context.Background()
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "running", Status: consts.ACTIVE}
-	expectSwitchBackend(m, ctx, sess, agent_backend_entity.TypeClaudeCode, "agent-bound")
-	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{
+	expectSwitchBackend(m, ctx, sess, engine_profile_entity.TypeClaudeCode, "agent-bound")
+	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 33, ProviderKey: "session-key", Name: "中转 · GLM 5.2", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, Status: consts.ACTIVE,
 	}, nil)
@@ -151,7 +151,7 @@ func TestSetChatSessionModelTarget_ClearsBackToAgentBinding(t *testing.T) {
 	ctx := context.Background()
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, Status: consts.ACTIVE, ProviderKey: "session-key", ModelKey: "mk-haiku"}
-	expectSwitchBackend(m, ctx, sess, agent_backend_entity.TypeClaudeCode, "")
+	expectSwitchBackend(m, ctx, sess, engine_profile_entity.TypeClaudeCode, "")
 	m.session.EXPECT().UpdateModelTarget(ctx, int64(100), "", "").Return(nil)
 	notice := expectNoticeAppended(t, m)
 
@@ -173,7 +173,7 @@ func TestSetChatSessionModelTarget_NoOpWhenUnchanged(t *testing.T) {
 	ctx := context.Background()
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, Status: consts.ACTIVE, ProviderKey: "session-key", ModelKey: "mk-haiku"}
-	expectSwitchBackend(m, ctx, sess, agent_backend_entity.TypeClaudeCode, "agent-bound")
+	expectSwitchBackend(m, ctx, sess, engine_profile_entity.TypeClaudeCode, "agent-bound")
 
 	resp, err := m.svc.SetChatSessionModelTarget(ctx, &chat_svc.SetChatSessionModelTargetRequest{
 		SessionID: 100, ProviderKey: "session-key", ModelKey: "mk-haiku",
@@ -192,8 +192,8 @@ func TestSetChatSessionModelTarget_NoOpComparesCompletePair(t *testing.T) {
 	ctx := context.Background()
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, Status: consts.ACTIVE, ProviderKey: "session-key", ModelKey: "mk-haiku"}
-	expectSwitchBackend(m, ctx, sess, agent_backend_entity.TypeClaudeCode, "agent-bound")
-	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{
+	expectSwitchBackend(m, ctx, sess, engine_profile_entity.TypeClaudeCode, "agent-bound")
+	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 33, ProviderKey: "session-key", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, Status: consts.ACTIVE,
 	}, nil)
@@ -214,30 +214,30 @@ func TestSetChatSessionModelTarget_NoOpComparesCompletePair(t *testing.T) {
 func TestSetChatSessionModelTarget_RejectsUnusableProvider(t *testing.T) {
 	cases := []struct {
 		name     string
-		backend  agent_backend_entity.BackendType
+		backend  engine_profile_entity.BackendType
 		provider *llm_provider_entity.LLMProvider
 	}{
-		{name: "供应商不存在", backend: agent_backend_entity.TypeClaudeCode, provider: nil},
+		{name: "供应商不存在", backend: engine_profile_entity.TypeClaudeCode, provider: nil},
 		{
 			name:    "供应商已停用",
-			backend: agent_backend_entity.TypeClaudeCode,
-			provider: &llm_provider_entity.LLMProvider{
+			backend: engine_profile_entity.TypeClaudeCode,
+			provider: &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 				ID: 33, ProviderKey: "session-key", Type: string(llm_provider_entity.TypeAnthropic),
 				Status: consts.DELETE,
 			},
 		},
 		{
 			name:    "供应商类型与后端 kind 不兼容",
-			backend: agent_backend_entity.TypeClaudeCode,
-			provider: &llm_provider_entity.LLMProvider{
+			backend: engine_profile_entity.TypeClaudeCode,
+			provider: &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 				ID: 34, ProviderKey: "session-key", Type: string(llm_provider_entity.TypeOpenAIResponse),
 				Status: consts.ACTIVE,
 			},
 		},
 		{
 			name:    "供应商已禁用(Enabled=Off)",
-			backend: agent_backend_entity.TypeClaudeCode,
-			provider: &llm_provider_entity.LLMProvider{
+			backend: engine_profile_entity.TypeClaudeCode,
+			provider: &llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 				ID: 35, ProviderKey: "session-key", Type: string(llm_provider_entity.TypeAnthropic),
 				Enabled: llm_provider_entity.EnabledOff, Status: consts.ACTIVE,
 			},
@@ -291,8 +291,8 @@ func TestSetChatSessionModelTarget_RejectsUnusableModel(t *testing.T) {
 			ctx := context.Background()
 
 			sess := &chat_entity.Session{ID: 100, AgentID: 7, Status: consts.ACTIVE}
-			expectSwitchBackend(m, ctx, sess, agent_backend_entity.TypeClaudeCode, "agent-bound")
-			m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{
+			expectSwitchBackend(m, ctx, sess, engine_profile_entity.TypeClaudeCode, "agent-bound")
+			m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 				ID: 33, ProviderKey: "session-key", Type: string(llm_provider_entity.TypeAnthropic),
 				Enabled: llm_provider_entity.EnabledOn, Status: consts.ACTIVE,
 			}, nil)
@@ -327,7 +327,7 @@ func TestSetChatSessionModelTarget_RejectsModelWithoutProvider(t *testing.T) {
 	ctx := context.Background()
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, Status: consts.ACTIVE}
-	expectSwitchBackend(m, ctx, sess, agent_backend_entity.TypeClaudeCode, "agent-bound")
+	expectSwitchBackend(m, ctx, sess, engine_profile_entity.TypeClaudeCode, "agent-bound")
 
 	_, err := m.svc.SetChatSessionModelTarget(ctx, &chat_svc.SetChatSessionModelTargetRequest{
 		SessionID: 100, ProviderKey: "", ModelKey: "mk-fixed",
@@ -346,19 +346,19 @@ func TestLoadSession_DisplaysEffectiveProvider(t *testing.T) {
 		ID: 100, AgentID: 7, Status: consts.ACTIVE, ProviderKey: "session-key", ModelKey: "mk-session-key",
 	}, nil)
 	m.agent.EXPECT().Find(ctx, int64(7)).Return(&agent_entity.Agent{
-		ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+		ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 	}, nil)
-	m.backend.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "agent-bound", LLMModelKey: "mk-agent-bound", Status: consts.ACTIVE,
+	m.engine.EXPECT().Find(ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), LLMProviderKey: "agent-bound", LLMModelKey: "mk-agent-bound", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(ctx, "agent-bound").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(ctx, "agent-bound").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 33, ProviderKey: "agent-bound", Type: string(llm_provider_entity.TypeOpenAIChat),
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-agent-bound", Status: consts.ACTIVE,
 	}, nil).AnyTimes()
 	m.provider.EXPECT().FindModelByKey(ctx, "mk-agent-bound").Return(
 		&llm_provider_model_entity.LLMProviderModel{ModelKey: "mk-agent-bound", ModelID: "gpt-5", ContextWindow: 111_000, Enabled: llm_provider_model_entity.EnabledOn, Status: consts.ACTIVE},
 		nil).AnyTimes()
-	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 34, ProviderKey: "session-key", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-session-key", Status: consts.ACTIVE,
 	}, nil).AnyTimes()
@@ -385,8 +385,8 @@ func TestLoadSession_FallsBackToAgentBindingForDisplay(t *testing.T) {
 	m := setupChatTest(t)
 	ctx := context.Background()
 
-	expectLoadSessionBackend(m, ctx, 100, 7, 12, agent_backend_entity.TypeClaudeCode,
-		&llm_provider_entity.LLMProvider{
+	expectLoadSessionBackend(m, ctx, 100, 7, 12, engine_profile_entity.TypeClaudeCode,
+		&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 			ID: 33, ProviderKey: "agent-bound", Type: string(llm_provider_entity.TypeAnthropic),
 			Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-agent-bound", Status: consts.ACTIVE,
 		})
@@ -418,19 +418,19 @@ func TestGetLaunchCommand_UsesEffectiveProvider(t *testing.T) {
 		ID: 3, AgentID: 7, ProviderSessionID: "sess-uuid", Status: consts.ACTIVE, ProviderKey: "session-key",
 	}, nil)
 	m.agent.EXPECT().Find(ctx, int64(7)).Return(&agent_entity.Agent{
-		ID: 7, AgentBackendID: 22, Status: consts.ACTIVE,
+		ID: 7, EngineProfileID: 22, Status: consts.ACTIVE,
 	}, nil)
-	m.backend.EXPECT().Find(ctx, int64(22)).Return(&agent_backend_entity.AgentBackend{
-		ID: 22, Type: string(agent_backend_entity.TypeClaudeCode), LLMProviderKey: "agent-bound", Status: consts.ACTIVE,
+	m.engine.EXPECT().Find(ctx, int64(22)).Return(&engine_profile_entity.EngineProfile{
+		ID: 22, Type: string(engine_profile_entity.TypeClaudeCode), LLMProviderKey: "agent-bound", Status: consts.ACTIVE,
 	}, nil)
-	m.provider.EXPECT().FindByKey(ctx, "agent-bound").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(ctx, "agent-bound").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 33, ProviderKey: "agent-bound", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-agent-bound", Status: consts.ACTIVE,
 	}, nil).AnyTimes()
 	m.provider.EXPECT().FindModelByKey(ctx, "mk-agent-bound").Return(
 		&llm_provider_model_entity.LLMProviderModel{ModelKey: "mk-agent-bound", ModelID: "claude-opus-4-1", Enabled: llm_provider_model_entity.EnabledOn, Status: consts.ACTIVE},
 		nil).AnyTimes()
-	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{
+	m.provider.EXPECT().FindByKey(ctx, "session-key").Return(&llm_provider_entity.LLMProvider{ReachMode: llm_provider_entity.ReachAny,
 		ID: 34, ProviderKey: "session-key", Type: string(llm_provider_entity.TypeAnthropic),
 		Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "mk-session-key", Status: consts.ACTIVE,
 	}, nil).AnyTimes()
@@ -455,7 +455,7 @@ func TestSetChatSessionReasoningEffort_PersistsAndAppendsNotice(t *testing.T) {
 	ctx := context.Background()
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "running", Status: consts.ACTIVE}
-	expectSwitchBackend(m, ctx, sess, agent_backend_entity.TypeCodex, "agent-bound")
+	expectSwitchBackend(m, ctx, sess, engine_profile_entity.TypeCodex, "agent-bound")
 	m.session.EXPECT().UpdateReasoningEffort(ctx, int64(100), "max").Return(nil)
 	notice := expectNoticeAppended(t, m)
 
@@ -481,10 +481,10 @@ func TestSetChatSessionReasoningEffort_ClearsBackToBackendDefault(t *testing.T) 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, Status: consts.ACTIVE, ReasoningEffort: "high"}
 	m.session.EXPECT().Find(ctx, sess.ID).Return(sess, nil)
 	m.agent.EXPECT().Find(ctx, sess.AgentID).Return(&agent_entity.Agent{
-		ID: sess.AgentID, AgentBackendID: 12, Status: consts.ACTIVE,
+		ID: sess.AgentID, EngineProfileID: 12, Status: consts.ACTIVE,
 	}, nil)
-	m.backend.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeCodex), ReasoningEffort: "medium", Status: consts.ACTIVE,
+	m.engine.EXPECT().Find(ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeCodex), ReasoningEffort: "medium", Status: consts.ACTIVE,
 	}, nil)
 	m.session.EXPECT().UpdateReasoningEffort(ctx, int64(100), "").Return(nil)
 	notice := expectNoticeAppended(t, m)
@@ -507,7 +507,7 @@ func TestSetChatSessionReasoningEffort_NoOpWhenUnchanged(t *testing.T) {
 	ctx := context.Background()
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, Status: consts.ACTIVE, ReasoningEffort: "high"}
-	expectSwitchBackend(m, ctx, sess, agent_backend_entity.TypeCodex, "agent-bound")
+	expectSwitchBackend(m, ctx, sess, engine_profile_entity.TypeCodex, "agent-bound")
 
 	resp, err := m.svc.SetChatSessionReasoningEffort(ctx, &chat_svc.SetChatSessionReasoningEffortRequest{
 		SessionID: 100, ReasoningEffort: "high",
@@ -526,10 +526,10 @@ func TestSetChatSessionReasoningEffort_ComparesSessionRowNotEffective(t *testing
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, Status: consts.ACTIVE, ReasoningEffort: ""}
 	m.session.EXPECT().Find(ctx, sess.ID).Return(sess, nil)
 	m.agent.EXPECT().Find(ctx, sess.AgentID).Return(&agent_entity.Agent{
-		ID: sess.AgentID, AgentBackendID: 12, Status: consts.ACTIVE,
+		ID: sess.AgentID, EngineProfileID: 12, Status: consts.ACTIVE,
 	}, nil)
-	m.backend.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeCodex), ReasoningEffort: "high", Status: consts.ACTIVE,
+	m.engine.EXPECT().Find(ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeCodex), ReasoningEffort: "high", Status: consts.ACTIVE,
 	}, nil)
 	m.session.EXPECT().UpdateReasoningEffort(ctx, int64(100), "high").Return(nil)
 	expectNoticeAppended(t, m)
@@ -578,7 +578,7 @@ func TestSetChatSessionReasoningEffort_NoticeFailureStillSucceeds(t *testing.T) 
 	ctx := context.Background()
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, Status: consts.ACTIVE}
-	expectSwitchBackend(m, ctx, sess, agent_backend_entity.TypeCodex, "agent-bound")
+	expectSwitchBackend(m, ctx, sess, engine_profile_entity.TypeCodex, "agent-bound")
 	m.session.EXPECT().UpdateReasoningEffort(ctx, int64(100), "low").Return(nil)
 	m.message.EXPECT().CreateAtNextSeq(gomock.Any(), gomock.Any()).Return(errors.New("boom")).Times(1)
 
@@ -596,7 +596,7 @@ func TestSetChatSessionReasoningEffort_PropagatesWriteFailure(t *testing.T) {
 	ctx := context.Background()
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, Status: consts.ACTIVE}
-	expectSwitchBackend(m, ctx, sess, agent_backend_entity.TypeCodex, "agent-bound")
+	expectSwitchBackend(m, ctx, sess, engine_profile_entity.TypeCodex, "agent-bound")
 	m.session.EXPECT().UpdateReasoningEffort(ctx, int64(100), "low").Return(errors.New("db down"))
 
 	_, err := m.svc.SetChatSessionReasoningEffort(ctx, &chat_svc.SetChatSessionReasoningEffortRequest{
@@ -617,10 +617,10 @@ func TestLoadSession_ReportsSessionAndBackendReasoningEffort(t *testing.T) {
 		ID: 100, AgentID: 7, Status: consts.ACTIVE, ReasoningEffort: "high",
 	}, nil)
 	m.agent.EXPECT().Find(ctx, int64(7)).Return(&agent_entity.Agent{
-		ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+		ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 	}, nil)
-	m.backend.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeCodex), ReasoningEffort: "medium", Status: consts.ACTIVE,
+	m.engine.EXPECT().Find(ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeCodex), ReasoningEffort: "medium", Status: consts.ACTIVE,
 	}, nil)
 	expectTranscriptWindowFilled(m)
 	m.message.EXPECT().ListMeta(ctx, int64(100)).Return(nil, nil)
@@ -643,10 +643,10 @@ func TestLoadSession_ReasoningEffortEmptyMeansFollowsBackend(t *testing.T) {
 		ID: 100, AgentID: 7, Status: consts.ACTIVE,
 	}, nil)
 	m.agent.EXPECT().Find(ctx, int64(7)).Return(&agent_entity.Agent{
-		ID: 7, AgentBackendID: 12, Status: consts.ACTIVE,
+		ID: 7, EngineProfileID: 12, Status: consts.ACTIVE,
 	}, nil)
-	m.backend.EXPECT().Find(ctx, int64(12)).Return(&agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeCodex), ReasoningEffort: "xhigh", Status: consts.ACTIVE,
+	m.engine.EXPECT().Find(ctx, int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeCodex), ReasoningEffort: "xhigh", Status: consts.ACTIVE,
 	}, nil)
 	expectTranscriptWindowFilled(m)
 	m.message.EXPECT().ListMeta(ctx, int64(100)).Return(nil, nil)
@@ -663,12 +663,12 @@ func TestLoadSession_ReasoningEffortEmptyMeansFollowsBackend(t *testing.T) {
 func TestSend_NewSession_PersistsDraftReasoningEffort(t *testing.T) {
 	m := setupChatTest(t)
 	runner := &recordingRunner{requests: make(chan agentruntime.RunRequest, 1)}
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeBuiltin, runner)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeBuiltin, runner)
 	t.Cleanup(restore)
 
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21",
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeBuiltin), LLMProviderKey: "key-21",
 		ReasoningEffort: "medium", Status: consts.ACTIVE,
 	}, nil)
 	expectResolvableProvider(m, "key-21", string(llm_provider_entity.TypeAnthropic))
@@ -702,8 +702,8 @@ func TestSend_NewSession_PersistsDraftReasoningEffort(t *testing.T) {
 func TestSend_NewSession_RejectsInvalidDraftReasoningEffort(t *testing.T) {
 	m := setupChatTest(t)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeClaudeCode), Status: consts.ACTIVE,
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 	}, nil)
 
 	resp, err := m.svc.Send(m.ctx, &chat_svc.SendRequest{AgentID: 7, Text: "hi", ReasoningEffort: "ultra"})
@@ -718,14 +718,14 @@ func TestSend_NewSession_RejectsInvalidDraftReasoningEffort(t *testing.T) {
 func TestSend_ExistingSession_IgnoresRequestReasoningEffort(t *testing.T) {
 	m := setupChatTest(t)
 	runner := &recordingRunner{requests: make(chan agentruntime.RunRequest, 1)}
-	restore := agentruntime.SwapRuntimeForTest(agent_backend_entity.TypeBuiltin, runner)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeBuiltin, runner)
 	t.Cleanup(restore)
 
 	sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE}
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(newBuiltinAgent(7, 12), nil)
-	m.backend.EXPECT().Find(gomock.Any(), int64(12)).Return(&agent_backend_entity.AgentBackend{
-		ID: 12, Type: string(agent_backend_entity.TypeBuiltin), LLMProviderKey: "key-21",
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeBuiltin), LLMProviderKey: "key-21",
 		ReasoningEffort: "medium", Status: consts.ACTIVE,
 	}, nil)
 	expectResolvableProvider(m, "key-21", string(llm_provider_entity.TypeAnthropic))

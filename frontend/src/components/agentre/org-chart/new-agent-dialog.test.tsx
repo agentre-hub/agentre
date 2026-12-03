@@ -28,7 +28,6 @@ function renderDialog(overrides: Partial<NewAgentProps> = {}) {
     open: true,
     departments: [DEPARTMENT],
     agents: [CEO],
-    backends: [],
     onSubmit: vi.fn().mockResolvedValue(undefined),
     onClose: vi.fn(),
     ...overrides,
@@ -83,12 +82,23 @@ describe("NewAgentDialog accessibility", () => {
       avatarColor: "agent-1",
       departmentId: 1,
       parentAgentId: 0,
-      agentBackendId: 0,
       prompt: [],
-      skills: [],
     });
+    // 新成员不带引擎与技能：它跟随所在部门的成员默认引擎，引擎与技能在成员「执行」栏里设。
+    expect(payload).not.toHaveProperty("engineProfileId");
+    expect(payload).not.toHaveProperty("skills");
     expect(payload).not.toHaveProperty("avatarIcon");
     expect(payload).not.toHaveProperty("description");
+  });
+
+  it("Given a new draft, When rendered, Then there is no backend picker (the new member follows its department's engine)", () => {
+    renderDialog();
+    expect(screen.queryByRole("combobox", { name: "Backend" })).toBeNull();
+    expect(
+      screen.getByRole("combobox", {
+        name: "Select a department or parent agent",
+      }),
+    ).toBeInTheDocument();
   });
 
   it("Given identity edits, When a preset and color are picked, Then only the draft changes until submit includes them", async () => {
@@ -123,7 +133,7 @@ describe("NewAgentDialog settings entry", () => {
     useSettingsDialogStore.setState({ open: false, page: "appearance" });
   });
 
-  it("closes itself first, then opens the settings dialog on the agent-backend page", () => {
+  it("closes itself first, then opens the settings dialog on the engine-profile page", () => {
     let settingsOpenWhenClosed: boolean | null = null;
     const onClose = vi.fn(() => {
       settingsOpenWhenClosed = useSettingsDialogStore.getState().open;
@@ -136,7 +146,7 @@ describe("NewAgentDialog settings entry", () => {
     expect(settingsOpenWhenClosed).toBe(false);
     expect(useSettingsDialogStore.getState()).toMatchObject({
       open: true,
-      page: "agent-backend",
+      page: "engine-profile",
     });
   });
 });
@@ -223,15 +233,12 @@ describe("NewAgentDialog submit", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
-  it("Given an untouched form, When a background reload puts another backend and department first, Then the overlay click still closes", async () => {
+  it("Given an untouched form, When a background reload puts another department first, Then the overlay click still closes", async () => {
     const onClose = vi.fn();
-    const backend = (id: number) =>
-      ({ id, name: `backend-${id}` }) as NewAgentProps["backends"][number];
     const props: NewAgentProps = {
       open: true,
       departments: [DEPARTMENT],
       agents: [CEO],
-      backends: [backend(7)],
       onSubmit: vi.fn().mockResolvedValue(undefined),
       onClose,
     };
@@ -248,7 +255,6 @@ describe("NewAgentDialog submit", () => {
             { id: 2, name: "设计部", parentId: 0 } as unknown as OrgDepartment,
             DEPARTMENT,
           ]}
-          backends={[backend(3), backend(7)]}
         />
       </MemoryRouter>,
     );

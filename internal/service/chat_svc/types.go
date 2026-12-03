@@ -8,7 +8,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
-	"github.com/agentre-hub/agentre/internal/service/exec_target_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -87,31 +86,26 @@ const (
 	// StreamRuntimeStatus runtime 中间状态通知（如 compacting）。
 	// 前端 chat-streams-host 据此切 typing indicator 样式。
 	StreamRuntimeStatus ChatStreamEventKind = "runtime_status"
-	// StreamAutonomousStarted 经会话级流 AutonomousStreamName(sessionID) 推送：CLI 在
-	// run_in_background 任务完成后**自主**跑的一轮(无用户输入)被捕获时,通知前端有一条
-	// 非用户发起的 assistant 轮开始。携带 AssistantMessage(前端据此插入新行)+ Stream
-	// (该自主轮的 per-turn 事件名,前端 openStream 后续 chunk/done 走它实时渲染)。
-	// Trigger="background_task"。前端渲染 AutoTriggerBanner +「自动」badge。
+	// StreamAutonomousStarted 经会话级流 AutonomousStreamName(sessionID) 推送：有一轮不是由看着
+	// 这条会话的界面发起的 —— CLI 自己跑的一轮(run_in_background 任务完成等),或 agrctl / 子
+	// agent / 账号对端发起的一轮(SendRequest.EmitTurnStartedBypass)。携带 AssistantMessage
+	// (前端据此插入新行)、UserMessages(这一轮有用户消息时)与 Stream(这一轮的 per-turn 事件
+	// 名,前端 openStream 后续 chunk/done 走它实时渲染)。自主轮另带 Trigger。
 	StreamAutonomousStarted ChatStreamEventKind = "autonomous_started"
 	// StreamSubagentActivityStarted:后台 subagent 在空闲态开始产出内部活动。前端据此对
 	// 发起消息(LaunchMessageID)重开 per-turn 流(Stream),把活动块嵌套渲染回 AgentSpawnCard。
 	// 与 StreamAutonomousStarted 不同:不插入新 assistant 行(发起消息已存在)。
 	StreamSubagentActivityStarted ChatStreamEventKind = "subagent_activity_started"
-	// StreamAutonomousFinished 是自主轮 / 后台 subagent 活动轮收尾时,在**会话级**流
-	// AutonomousStreamName(sessionID) 上补发的终态兜底。
+	// StreamAutonomousFinished 是后台活动(空闲态的 subagent 活动、写回 agrctl 卡)收尾时,在
+	// **会话级**流 AutonomousStreamName(sessionID) 上补发的收尾兜底。
 	//
-	// 为什么需要它:这两类"非用户发起"的轮子,前端拿到 per-turn 流名的唯一入口是
-	// StreamAutonomousStarted / StreamSubagentActivityStarted —— 前端收到后才 openStream,
-	// ChatStreamsHost 也要等下一次 render 才 EventsOn 订阅该 per-turn 流。而后端可能在这个
-	// "openStream→EventsOn" 窗口内就把 per-turn StreamDone/StreamClosed 发完了(典型:零子块
-	// 的活动轮 started→done 背靠背)。fire-and-forget 事件对迟到的订阅者不重放 → 前端漏掉
-	// 终态 → LiveStream 永远留在 store → streaming 卡死(输入框被逼走 Enqueue 发不出、
-	// 自主轮那条空 assistant 行也不再 reload 回填内容)。用户轮没这个病:Send 的 RPC 响应
-	// 同步给出流名,订阅早于任何帧。
+	// 前端拿到活动流名的唯一入口是 StreamSubagentActivityStarted,收到后才 openStream,
+	// ChatStreamsHost 也要等下一次 render 才 EventsOn 订阅。后端可能在这个窗口内就把
+	// StreamDone 发完了(典型:零子块的活动 started→done 背靠背),而 Wails 事件不对迟到的
+	// 订阅者重放 —— 漏掉收尾,那条 LiveStream 就永远留在 store。会话级流由 ChatPanel 挂载即
+	// 订阅,不存在这个竞态;前端据 LaunchMessageID 兜底 finishStream(幂等)。
 	//
-	// AutonomousStreamName 这条会话级流由 ChatPanel 挂载即订阅、常驻,先于任何 bypass 轮,
-	// 不存在 subscribe-after-emit race。收尾在此补一发,前端据 LaunchMessageID 兜底
-	// finishStream(幂等:per-turn 已收到 done 时该流已不在,直接 no-op)。
+	// 后台活动不是一轮:它不动会话状态。一轮的终态有同样的竞态,走应用级的 TurnEndEvent。
 	StreamAutonomousFinished ChatStreamEventKind = "autonomous_finished"
 
 	// StreamConnectionState 会话与执行它那台远端 daemon 之间的**通道**状态
@@ -217,8 +211,8 @@ type ChatStreamEvent struct {
 	// StreamSubagentActivityStarted 事件填充：LaunchMessageID 是后台 subagent 所属的
 	// 发起消息 ID,前端据此定位 AgentSpawnCard 并重开 per-turn 流(Stream 字段)。
 	// ToolCallID 复用上方字段,标识具体的 subagent tool_use block。
-	// StreamAutonomousFinished 复用 LaunchMessageID 携带该收尾的 assistant / 发起消息
-	// ID,前端据此定位并兜底 finishStream 那条 per-turn 流。
+	// StreamAutonomousFinished 复用 LaunchMessageID 携带发起消息 ID,前端据此定位并兜底
+	// finishStream 那条 per-turn 流;TurnEndEvent 复用它携带收尾的 assistant 行 ID。
 	LaunchMessageID int64 `json:"launchMessageId,omitempty"`
 
 	// StreamAutonomousStarted 时,若该自主轮由后台命令完成触发,带上完成任务身份,
@@ -317,10 +311,10 @@ type ChatBlock struct {
 	// ModelName 是 ModelKey 对应模型的展示名（后端产出 notice 时已解析到的实体），查不
 	// 到时留空；前端渲染时优先用它，空则回退到 ModelKey。
 	ModelName string `json:"modelName,omitempty"`
-	// NoticeKind 区分 notice 的来源:""=供应商回退提示(含全部旧数据),"switch"=用户
+	// NoticeKind 区分 notice 的来源:""=供应商回退提示(不写 kind),"switch"=用户
 	// 切换了会话供应商,"reasoning_effort"=用户切换了会话思考力度(2026-09-01 决策 7)。
 	// 前端据它选 t() 文案 —— 切回「跟随 agent 绑定」/「跟随后端配置」时 ProviderKey /
-	// ReasoningEffort 都为空,只有这个字段能把它与「无结构化负载的旧 notice」区分开。
+	// ReasoningEffort 都为空,只有这个字段能把它与「没有 kind 的 notice」区分开。
 	NoticeKind string `json:"noticeKind,omitempty"`
 	// NoticePurpose 仅 noticeKind="hermes_unsupported_request" 时有值(spec
 	// 2026-09-17):Hermes 反向请求的只读用途分类(agentruntime.UnsupportedRequestPurpose
@@ -351,7 +345,7 @@ type ChatBlock struct {
 	SubagentRunID string `json:"subagentRunId,omitempty"`
 	// Cwd 仅工具卡(tool_use / tool_result)上填:产生它时 AI 所在的目录,由执行侧
 	// 产生、随工具事件传来并落库(spec 2026-11-24-chat-right-toolwindows 决策 17)。
-	// 空 = 没有这项记录(旧消息 / 旧 agentred),消费方回落到会话工作目录。
+	// 空 = 没有这项记录(执行侧没有给出位置),消费方回落到会话工作目录。
 	Cwd string `json:"cwd,omitempty"`
 	// ResultCwd 仅外层 tool_use 卡上填:这次调用跑完之后 AI 所在的目录(结果的记录)。
 	// 派生视图按类型只取 tool_use、不取 tool_result,前端靠它推出加载窗口之前 AI 最后
@@ -482,7 +476,7 @@ type ChatBlockToolApproval struct {
 // task_notification 给 status + 最终 usage。所有字段对老数据自动为零值，向前兼容。
 type ChatBlockSubagent struct {
 	TaskID          string                     `json:"taskId,omitempty"`
-	Kind            string                     `json:"kind,omitempty"` // local_bash | local_agent（区分后台 bash 与 subagent；空=未知/旧帧）
+	Kind            string                     `json:"kind,omitempty"` // local_bash | local_agent（区分后台 bash 与 subagent；空=未知）
 	SubagentType    string                     `json:"subagentType,omitempty"`
 	TaskDescription string                     `json:"taskDescription,omitempty"`
 	Prompt          string                     `json:"prompt,omitempty"`
@@ -498,7 +492,7 @@ type ChatBlockSubagent struct {
 	// blocks.SubagentStateBlock.Resumes；长度即恢复次数,空=从未中断过。
 	Resumes []blocks.SubagentInterruption `json:"resumes,omitempty"`
 	// Model 是子代理内部 assistant 帧解析出的实际模型(R2),first-wins(R3)。镜像
-	// blocks.SubagentStateBlock.Model；空值表示尚未有内部帧到达 / 老会话数据。
+	// blocks.SubagentStateBlock.Model；空值表示尚未有内部帧到达。
 	Model string `json:"model,omitempty"`
 	// Origin / ChildSessionID / Isolated / FinalText 镜像 blocks.SubagentStateBlock 同名字段：
 	// Origin 非空(agentruntime.SubagentOriginAgrctl)表示这张卡由 `agrctl send --wait` 升级而来，
@@ -594,7 +588,6 @@ type ChatSessionDetail struct {
 	// 类型 / 不同上下文窗口的供应商后，用量条与上下文占比会按另一个供应商算错。
 	LLMProviderType string `json:"llmProviderType"`
 	// CLI 选择与这条会话自己上报的模型分开返回，目录默认不是会话实际模型。
-	AgentBackendID  int64  `json:"agentBackendId"`
 	AgentCLIModel   string `json:"agentCLIModel"`
 	CLIModelMode    string `json:"cliModelMode"`
 	CLIModel        string `json:"cliModel"`
@@ -658,7 +651,7 @@ type ChatSessionDetail struct {
 	PermissionMode string `json:"permissionMode"`
 	// PermissionModeAtLaunch 是 claudecode CLI 子进程 spawn 时下发的 mode 快照；
 	// runtime Shift+Tab 切换不动它。前端 pill 用它判定 bypass 选项是否还可点。
-	// 空串表示「还没 spawn 过 / 老会话」。
+	// 空串表示「还没 spawn 过」。
 	PermissionModeAtLaunch string `json:"permissionModeAtLaunch"`
 	// 远端 device 归属 + 远端 cwd, 给前端 chat header 渲染"远端运行"小字使用。
 	// 空 DeviceID = 本机 —— 含 R13 认领后 DeviceID 是本机指纹的档,它们在这里一律
@@ -668,23 +661,26 @@ type ChatSessionDetail struct {
 	// DeviceName 来自 paired_agentreds.display_name;Online 由 LastSeenAt 推算;
 	// 本机档两者都留零值(前端按空 DeviceID 走本机分支,不读它们)。
 	// Cwd 是该 session 真正的工作目录:本地 = project.path (或 AgentCwd 兜底);
-	// 远端 = project_locations.path (resolveSessionCwd 已经做完路由)。
+	// 远端 = project_locations.path (规则见 dispatch_svc.SessionCwd)。
 	DeviceID   devicefp.Carrier `json:"deviceID"`
 	DeviceName string           `json:"deviceName"`
 	Online     bool             `json:"online"`
-	Cwd        string           `json:"cwd"`
+	// DeviceRemoved 为真表示这台机器已被移除（spec 2026-11-30「会话所在设备已移除」）：
+	// 判据只在 remote_device_svc.SessionDevice。为真时前端把会话头与提示条从「离线」换成
+	// 「已移除」，名称取 DeviceName（没有时显示指纹前 12 位）。
+	DeviceRemoved bool   `json:"deviceRemoved,omitempty"`
+	Cwd           string `json:"cwd"`
 	// ProjectID = 0 表示自由会话；> 0 时受 project_svc 管控。
 	// 前端 ChatPanel 用它派生 breadcrumb 路径。
 	ProjectID int64 `json:"projectId,omitempty"`
-	// ExecTargetCount 是这个会话所属 Agent 的有序执行目标列表长度（R15）。前端聊天头
-	// 用它放宽 chip 显示守卫：多档 Agent 的会话总是显示机器 chip（含本机），单档维持
-	// 今天「只有远端会话才显示」的行为（R20）。0/1 与「未绑执行目标列表」（老 Agent）
-	// 在这里不做区分——两者都不该显示 chip。
+	// ExecTargetCount 是本机会话此刻还能派到的设备数（LoadSession 用 dispatchableDeviceCount
+	// 填）。前端聊天头用它放宽 chip 显示守卫：远端会话总显示机器 chip；本机会话在还能派到
+	// 别的设备时也显示。0/1 不做区分——两者都不该显示 chip。
 	ExecTargetCount int `json:"execTargetCount"`
 	// CwdUnavailableReason 在 Cwd 为空时给出结构化原因（R10）：Wails 边界只过
 	// Error() 字符串，没有结构化通道，前端因此没法从一个失败的 RPC 反推出"是本机
 	// 未配置路径,还是远端没配,还是自由会话压根没有 cwd"——这个字段把
-	// resolveSessionCwd 的错误分类透出来，供会话文件面板据此展示 R10 专用的
+	// sessionCwd 的错误分类透出来，供会话文件面板据此展示 R10 专用的
 	// 空态文案而不是一律笼统的"没有工作目录"。取值：""(Cwd 非空，或没有可归类的
 	// 原因) / "local-path-missing"（本机未配置路径，ProjectLocalPathMissing）/
 	// "location-missing"（远端机器未配置路径，ProjectLocationMissing）。
@@ -697,35 +693,25 @@ type ChatSessionDetail struct {
 	// 前端据此显示「无」。用 [][]string 而不是结构体切片：嵌套结构会让 wails 给
 	// ChatSessionDetail 生成 convertValues 方法，破坏前端按展开对象构造它的既有写法。
 	CarriedMemory [][]string `json:"carriedMemory"`
+	// EngineProfileID / EngineProfileSyncID 是这条会话钉住的引擎配置（spec 2026-11-25 决策 10）：
+	// 本机 id 与账号级同步标识。第一轮发出前（还没钉住）两项都是零值 —— 模型胶囊据此在第一轮
+	// 之后把引擎配置显示为锁定。钉住的配置后来被删时照样给出（会话按它最后的设置继续）。
+	EngineProfileID     int64  `json:"engineProfileId"`
+	EngineProfileSyncID string `json:"engineProfileSyncId"`
 }
 
 // BlockReason 是不可对话 Agent 的结构化原因枚举；空串 = 可对话（与 Chattable=true 一致）。
-// 判定规则与取值都归执行目标域所有（exec_target_svc.BlockReasonForBackend 是唯一判定点）；
-// 这里别名过来，是因为 ChatAgentItem 把它当自己的 DTO 字段透给前端。
-type BlockReason = exec_target_svc.BlockReason
+// 唯一的原因是「没有生效的引擎配置」：有配置就一定能选来新建会话，实际能不能跑只由派发
+// 结果决定（spec 2026-11-30「能否对话」）。
+type BlockReason string
 
 const (
-	// BlockReasonNoBackend 该 Agent 没绑后端（含 CEO）。
-	BlockReasonNoBackend = exec_target_svc.BlockReasonNoBackend
-	// BlockReasonBackendRequiresProvider 后端需要但找不到绑定的 LLM 供应商。
-	BlockReasonBackendRequiresProvider = exec_target_svc.BlockReasonBackendRequiresProvider
-	// BlockReasonProviderInactive 后端绑的供应商存在但未激活/缺 Key。
-	BlockReasonProviderInactive = exec_target_svc.BlockReasonProviderInactive
-	// BlockReasonRemoteProviderMissing 远端 agentred 未配置该供应商。
-	BlockReasonRemoteProviderMissing = exec_target_svc.BlockReasonRemoteProviderMissing
-	// BlockReasonGatewayNotRunning 本地网关未启动，CLI 后端暂不可用。
-	BlockReasonGatewayNotRunning = exec_target_svc.BlockReasonGatewayNotRunning
-	// BlockReasonRemoteOpenClawUnavailable 远端 OpenClaw 暂不可用。
-	BlockReasonRemoteOpenClawUnavailable = exec_target_svc.BlockReasonRemoteOpenClawUnavailable
-	// BlockReasonRemoteHermesUnavailable 远端 Hermes 暂不可用（不能在 agentred 上运行）。
-	BlockReasonRemoteHermesUnavailable = exec_target_svc.BlockReasonRemoteHermesUnavailable
-	// BlockReasonUnknownBackend 未知 Agent 后端类型。
-	BlockReasonUnknownBackend = exec_target_svc.BlockReasonUnknownBackend
+	// BlockReasonNoBackend 该 Agent 没有生效的引擎配置（含 CEO）。
+	BlockReasonNoBackend BlockReason = "no-backend"
 )
 
 type ChatAgentItem struct {
-	AgentBackendID int64  `json:"agentBackendId"`
-	AgentCLIModel  string `json:"agentCLIModel"`
+	AgentCLIModel string `json:"agentCLIModel"`
 
 	ID            int64  `json:"id"`
 	Name          string `json:"name"`
@@ -744,28 +730,15 @@ type ChatAgentItem struct {
 	LLMProviderKey string `json:"llmProviderKey"`
 	Chattable      bool   `json:"chattable"`
 	Pinned         bool   `json:"pinned"`
-	ChattableHint  string `json:"chattableHint"`
 	// BlockReason 是结构化不可对话原因；空串 = 可对话。取值见 BlockReason 常量，
 	// 由 ListAgents 与 Chattable 同一判定点位设置，保持二者一致。
-	BlockReason BlockReason `json:"blockReason"`
-	// HasBackendTarget 表示 Agent 的执行目标列表里仍有后端引用。目标所指后端被
-	// 软删除后 BlockReason 仍是 no-backend，但设置导航不应把这个不可见的残留
-	// 关联当成一个可操作的“尚未配置”缺口。
-	HasBackendTarget  bool              `json:"hasBackendTarget"`
+	BlockReason       BlockReason       `json:"blockReason"`
 	ActiveCount       int               `json:"activeCount"`
 	RecentCount       int               `json:"recentCount"`
 	TotalSessions     int64             `json:"totalSessions"`
 	SessionIDs        []int64           `json:"sessionIds"`
 	Sessions          []ChatSessionLite `json:"sessions"`
 	AttentionSessions []ChatSessionLite `json:"attentionSessions"`
-
-	// 远端 device 归属 — 给前端 DeviceTag 渲染本地/远端 chip 用。口径与
-	// ChatSessionDetail 一致：空 DeviceID = 本机（含 R13 认领后带本机指纹的档，经
-	// remote_device_svc.ExternalDeviceID 收敛）；非空 = 真正的另一台机器。
-	// DeviceName 来自 paired_agentreds.display_name；Online 由 LastSeenAt 推算。
-	DeviceID   devicefp.Carrier `json:"deviceID"`
-	DeviceName string           `json:"deviceName"`
-	Online     bool             `json:"online"`
 }
 
 // ChatSessionGitState 是一次 git 状态快照。Branch 为空 + NotARepo=true 意味着 cwd
@@ -982,12 +955,13 @@ type SendRequest struct {
 	//   - codex: default / plan
 	// 空串表示不改已有会话；新建 codex 会话空串按 default 落库。
 	PermissionMode string `json:"permissionMode,omitempty"`
-	// ExecTargetOverride 是 R15a 的手动指定：仅新建会话时生效（与 ProviderKey 同一条
-	// 规则），值是用户在空会话态「改选」浮层里选中的 agentBackendID。0 = 不指定，按
-	// R15 顺序自动挑第一个可用的档。非零时必须在该 Agent 的执行目标列表里且此刻可用，
-	// 否则整个 Send 失败（不静默回落自动挑选）——拒绝指定一个不可用的档。已有会话
-	// （SessionID>0）忽略这个字段：会话早已按 R15b 钉在它落到的那一档上，不可能再改。
-	ExecTargetOverride int64 `json:"execTargetOverride,omitempty"`
+	// ExecDevice 是新会话「在哪台设备上跑」弹层里手动选中的设备（spec「会话」）：仅新建会话
+	// 生效，空 = 按派发规则自动选。它此刻不能跑时派发回落到自动结果，不报错。第一轮发出后
+	// 会话已钉在它落到的设备上，这个字段不再起作用。
+	ExecDevice devicefp.Carrier `json:"execDevice,omitempty"`
+	// EngineProfileID 是新会话模型胶囊弹层里「这次改用」的引擎配置：仅新建会话生效，0 =
+	// 成员生效的那份。只改本会话，第一轮发出后锁定。
+	EngineProfileID int64 `json:"engineProfileId,omitempty"`
 	// ProviderKey 仅新建会话（SessionID=0）生效：所选 LLM ModelTarget 的 ProviderKey，
 	// 随首条消息与 Session 一同 Create 落库（spec 决策 2）。空串 = 跟随 agent 绑定
 	// （inherit-agent）。已有会话在这里忽略——改 target 走 SetChatSessionModelTarget
@@ -1005,11 +979,12 @@ type SendRequest struct {
 	// 否则 Send 报错——非法值不落库，也不留给下游 runtime 静默丢弃。已有会话忽略
 	// 这个字段：改档位走 SetChatSessionReasoningEffort（自下一轮生效 + 转录留痕）。
 	ReasoningEffort string `json:"reasoningEffort,omitempty"`
-	// EmitTurnStartedBypass 表示本轮由"非查看者"发起(子 agent 调用经 subagent_svc
-	// 阻塞起轮),需经会话级旁路 chat:autonomous:<sessionId> 把 per-turn 流名推给该会话
-	// 已打开(可能在后台)的 ChatPanel, 让它翻 running + openStream —— 否则只有发起者
-	// (前端 Send 响应)能拿到流名。
-	// 前端 Send 默认 false: 发起者自己已从响应拿到流名, 重复推会双开流。子 agent 调用用; 普通会话空。
+	// EmitTurnStartedBypass 表示本轮由"非查看者"发起:没有界面从响应里拿到它。
+	//   - 起轮时经会话级旁路 chat:autonomous:<sessionId> 把用户消息与 per-turn 流名推给该会话
+	//     已打开(可能在后台)的 ChatPanel,让它画出提问、翻 running、openStream;
+	//   - 没能开跑、什么都没保存时,经 TurnEndEvent 通知(见 announceTurnRefused)。
+	// 前端 Send 为 false:发起者自己从响应拿到流名或错误,重复推会双开流。无头运行方由
+	// HeadlessRunnerSvcGateway 统一设为 true,账号对端由 RunPeerSession 设。
 	EmitTurnStartedBypass bool `json:"-"`
 	// peerSource is populated only by the account-peer adapter. Keeping it out
 	// of Wails JSON prevents a local caller from forging a source pill.

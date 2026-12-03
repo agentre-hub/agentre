@@ -2,7 +2,7 @@ package chat_svc
 
 import (
 	"context"
-	"strconv"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -12,13 +12,12 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
-	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo"
-	"github.com/agentre-hub/agentre/internal/repository/agent_backend_repo/mock_agent_backend_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo/mock_project_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
@@ -97,7 +96,7 @@ func (l *fakeFrameSeqLedger) DeleteBySession(_ context.Context, sessionID int64)
 
 type peerSessionTestDeps struct {
 	agent   *mock_agent_repo.MockAgentRepo
-	backend *mock_agent_backend_repo.MockAgentBackendRepo
+	engine  *mock_engine_profile_repo.MockEngineProfileRepo
 	session *mock_chat_repo.MockSessionRepo
 	message *mock_transcript_repo.MockMessageRepo
 	device  *mock_remote_device_svc.MockRemoteDeviceSvc
@@ -116,7 +115,7 @@ func setupPeerSessionTest(t *testing.T) *peerSessionTestDeps {
 	ctrl := gomock.NewController(t)
 	deps := &peerSessionTestDeps{
 		agent:   mock_agent_repo.NewMockAgentRepo(ctrl),
-		backend: mock_agent_backend_repo.NewMockAgentBackendRepo(ctrl),
+		engine:  mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl),
 		session: mock_chat_repo.NewMockSessionRepo(ctrl),
 		message: mock_transcript_repo.NewMockMessageRepo(ctrl),
 		device:  mock_remote_device_svc.NewMockRemoteDeviceSvc(ctrl),
@@ -124,12 +123,12 @@ func setupPeerSessionTest(t *testing.T) *peerSessionTestDeps {
 		ledger:  &fakeFrameSeqLedger{},
 		svc:     NewChat(NoopEmitter{}).(*chatSvc),
 	}
-	prevAgent, prevBackend, prevSession, prevMessage, prevDevice := agent_repo.Agent(), agent_backend_repo.AgentBackend(), chat_repo.Session(), transcript_repo.Message(), remote_device_svc.Default()
+	prevAgent, prevProfiles, prevSession, prevMessage, prevDevice := agent_repo.Agent(), engine_profile_repo.EngineProfile(), chat_repo.Session(), transcript_repo.Message(), remote_device_svc.Default()
 	prevProject := project_repo.Project()
 	prevFrameSeq := transcript_repo.FrameSeq()
 	transcript_repo.RegisterFrameSeq(deps.ledger)
 	agent_repo.RegisterAgent(deps.agent)
-	agent_backend_repo.RegisterAgentBackend(deps.backend)
+	engine_profile_repo.RegisterEngineProfile(deps.engine)
 	chat_repo.RegisterSession(deps.session)
 	transcript_repo.RegisterMessage(deps.message)
 	remote_device_svc.SetDefault(deps.device)
@@ -155,7 +154,7 @@ func setupPeerSessionTest(t *testing.T) *peerSessionTestDeps {
 		}).AnyTimes()
 	t.Cleanup(func() {
 		agent_repo.RegisterAgent(prevAgent)
-		agent_backend_repo.RegisterAgentBackend(prevBackend)
+		engine_profile_repo.RegisterEngineProfile(prevProfiles)
 		chat_repo.RegisterSession(prevSession)
 		transcript_repo.RegisterMessage(prevMessage)
 		remote_device_svc.SetDefault(prevDevice)
@@ -166,17 +165,17 @@ func setupPeerSessionTest(t *testing.T) *peerSessionTestDeps {
 	return deps
 }
 
-// convID 是这些用例里本机第 n 条会话**落库的那个** conversation_id。取值形态无所谓
-// (库里存什么就是什么),这里沿用一个确定性派生,只是为了让「同一条会话」在用例的
-// 多处写出同一个字面值。
+// convID 是这些用例里本机第 n 条会话**落库的那个** conversation_id。生产上它是建档时
+// 铸的 uuidv7,库里存什么就是什么;这里按会话号造一个同样形态的合法值(后 12 位随会话号
+// 递增),让「同一条会话」在用例的多处写出同一个字面值。
 const testDesktopFingerprint devicefp.Carrier = "sha256:desktop"
 
 func convID(n int64) string {
-	return conversationid.Derive(conversationid.Namespace, string(testDesktopFingerprint), strconv.FormatInt(n, 10))
+	return fmt.Sprintf("018f4c1a-0000-7000-8000-%012x", n)
 }
 
 func agentForPeerSession() *agent_entity.Agent {
-	return &agent_entity.Agent{ID: 7, AgentBackendID: 11}
+	return &agent_entity.Agent{ID: 7, EngineProfileID: 11}
 }
 
 type peerNotification struct {

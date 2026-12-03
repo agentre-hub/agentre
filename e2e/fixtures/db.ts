@@ -66,14 +66,44 @@ export function seededLocalAgentID(): number {
   const row = query<{ id: number }>(
     `SELECT a.id
        FROM agents a
-       JOIN agent_exec_targets t ON t.agent_id = a.id
-       JOIN agent_backends b ON b.id = t.agent_backend_id
-      WHERE b.name = 'E2E Local Backend' AND a.status = 1 AND b.status = 1
-   ORDER BY t.sort_order, a.id
+       JOIN engine_profiles p ON p.id = a.engine_profile_id
+      WHERE p.name = 'E2E Local Backend' AND a.status = 1 AND p.status = 1
+   ORDER BY a.id
       LIMIT 1`,
   )[0];
   if (!row) throw new Error("E2E composition must seed the local agent");
   return row.id;
+}
+
+/** 按名字找一份活的引擎配置的 id（E2E composition seed 的那几份）。 */
+export function engineProfileIDByName(name: string): number {
+  const row = query<{ id: number }>(
+    "SELECT id FROM engine_profiles WHERE name = ? AND status = 1",
+    name,
+  )[0];
+  if (!row) throw new Error(`E2E composition must seed engine profile ${name}`);
+  return row.id;
+}
+
+export type PinnedSession = {
+  id: number;
+  agent_status: string;
+  engine_profile_id: number;
+  exec_device_fingerprint: string;
+};
+
+/** 会话钉住的引擎配置与执行设备（首轮派发写进会话行）。 */
+export function pinnedSessionByPrompt(prompt: string): PinnedSession | undefined {
+  return query<PinnedSession>(
+    `SELECT s.id, s.agent_status, s.engine_profile_id, s.exec_device_fingerprint
+       FROM chat_sessions s
+       JOIN chat_messages m ON m.session_id = s.id AND m.role = 'user'
+       JOIN chat_message_blocks b ON b.message_id = m.id
+      WHERE b.codec = 0 AND b.data LIKE '%' || ? || '%'
+   ORDER BY s.id DESC
+      LIMIT 1`,
+    prompt,
+  )[0];
 }
 
 export type LocalSession = {

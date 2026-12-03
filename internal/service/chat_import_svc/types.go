@@ -152,7 +152,7 @@ type ImportRequest struct {
 	Cwd string `json:"cwd"`
 	// RequestID 由前端生成,用来在写库途中通过 Cancel 主动中断这一笔导入
 	// (spec「导入过程给出按轮计的进度,可取消」)。留空 = 不可中断,沿用
-	// agent_backend_svc.CancelTest 的同一条约定。
+	// engine_profile_svc.CancelTest 的同一条约定。
 	RequestID string `json:"requestId"`
 }
 

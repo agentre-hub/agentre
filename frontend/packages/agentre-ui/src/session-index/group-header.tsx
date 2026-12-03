@@ -74,6 +74,8 @@ export type IndexGroupHeaderProps = Omit<
   /** 画那一格字形；`className` 是这一档的尺寸与圆角，照着用。 */
   glyph?: (className: string) => React.ReactNode;
   label: React.ReactNode;
+  /** 名字是否由外壳负责截断；传进来的标签自己会截断时关掉，免得外层把后缀一起裁掉。 */
+  labelTruncate?: boolean;
   /**
    * 名字退一档颜色（离线的机器 / 整棵树都没配路径的项目）。**只是颜色**：组头照样
    * 展得开——会话本体读得到，把组头做成打不开会让一台机器一离线历史就全够不着。
@@ -109,6 +111,7 @@ export function IndexGroupHeader({
   onToggle,
   glyph,
   label,
+  labelTruncate = true,
   labelMuted,
   attentionCount = 0,
   attentionTone = null,
@@ -155,7 +158,8 @@ export function IndexGroupHeader({
         <span
           data-testid={testId ? `${testId}-label` : undefined}
           className={cn(
-            "min-w-0 flex-1 truncate text-left",
+            "min-w-0 flex-1 text-left",
+            labelTruncate && "truncate",
             groupLabelClassName(depth),
             labelMuted && "text-muted-foreground",
           )}

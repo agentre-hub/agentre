@@ -61,7 +61,7 @@ func attachReadyCoalescingPeer(t *testing.T, clock *manualClock) (*peerSessionTe
 	ctx := context.Background()
 	deps.session.EXPECT().Find(ctx, int64(41)).Return(&chat_entity.Session{ID: 41, AgentID: 7, AgentStatus: "idle"}, nil).AnyTimes()
 	deps.agent.EXPECT().Find(ctx, int64(7)).Return(agentForPeerSession(), nil).AnyTimes()
-	deps.backend.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
+	deps.engine.EXPECT().Find(ctx, int64(11)).Return(nil, nil).AnyTimes()
 	deps.message.EXPECT().List(ctx, int64(41)).Return(nil, nil).AnyTimes()
 	sub := newRecordingPeerSubscriber()
 	_, err := deps.svc.AttachPeerSession(ctx, wire.SessionAttachParams{ConversationID: convID(41)}, sub)

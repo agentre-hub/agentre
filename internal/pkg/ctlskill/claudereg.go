@@ -11,7 +11,7 @@ import (
 // registerPlugin 把插件登记进 Claude Code 的三份用户级 JSON：
 // installed_plugins.json（scope user + installPath + 版本与时间戳）、
 // known_marketplaces.json（directory 源）、settings.json（enabledPlugins 写 false —
-// 全局关闭，逐档授权由「组织架构 → 管理技能」写进各 agent 的 skills_json）。
+// 全局关闭，逐个成员的授权由「组织架构 → 管理技能」写进各 agent 的 skill_grants_json）。
 //
 // 三份文件先全部读+解析、再全部写回：任何一份坏了都直接返回错误，一个字节也不落，
 // 用户原有的插件/marketplace/设置项因此不会被半途覆盖。合并式写入，只碰自己的键。
@@ -43,7 +43,7 @@ func registerPlugin(home string, opts Options) error {
 		"installLocation": marketplace,
 		"lastUpdated":     now,
 	}
-	// 全局默认关闭（逐档授权由各 agent 的 skills_json 决定），但只在这个键还不存在时写：
+	// 全局默认关闭（逐个成员的授权由各 agent 的 skill_grants_json 决定），但只在这个键还不存在时写：
 	// 用户后来自己在 CLI 里打开过，版本升级重新登记不能把他的选择拍回 false。
 	if enabled := subObject(config, "enabledPlugins"); !hasKey(enabled, pluginID) {
 		enabled[pluginID] = false

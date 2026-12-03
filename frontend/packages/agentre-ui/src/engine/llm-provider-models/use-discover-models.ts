@@ -13,7 +13,7 @@ import { useUiTranslation as useTranslation } from "../../i18n";
 import { llm_provider_svc } from "../port-bridge";
 import { useEngineSettingsBridge } from "../port-bridge";
 import { type Model, type ModelInfo, type Provider } from "./index";
-import { messageFromError } from "../agent-backends-utils";
+import { messageFromError } from "../engine-profiles-utils";
 import { type VendorGroup } from "./discover-failure";
 import { brandLabel } from "../ai-brand-logo";
 

@@ -6,11 +6,11 @@ import (
 
 	"gorm.io/gorm/schema"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/app_setting_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/department_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/hook_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/issue_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
@@ -31,11 +31,8 @@ import (
 // migrations 包的 TestEveryTableHasAutoIncrementIDPrimaryKey 独立钉住。
 func allEntities() []any {
 	return []any{
-		&agent_backend_entity.AgentBackend{},
-		&agent_backend_entity.CLIOverlay{},
+		&engine_profile_entity.EngineProfile{},
 		&agent_entity.Agent{},
-		&agent_entity.AgentExecTarget{},
-		&agent_entity.AgentExecTargetOverride{},
 		&app_setting_entity.AppSetting{},
 		&chat_entity.PendingDelete{},
 		&chat_entity.Session{},

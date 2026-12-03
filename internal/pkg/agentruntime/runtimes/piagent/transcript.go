@@ -14,7 +14,7 @@ import (
 
 	"github.com/cago-frame/agents/provider"
 
-	"github.com/agentre-hub/agentre/internal/model/entity/agent_backend_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 	pkgpi "github.com/agentre-hub/agentre/pkg/piagent"
@@ -30,8 +30,8 @@ func init() { transcriptimport.Register(transcriptSource{}) }
 // (测试经 AGENTRE_PI_SESSIONS_DIR 指向 fixture)。
 type transcriptSource struct{}
 
-func (transcriptSource) Backend() agent_backend_entity.BackendType {
-	return agent_backend_entity.TypePiAgent
+func (transcriptSource) Backend() engine_profile_entity.BackendType {
+	return engine_profile_entity.TypePiAgent
 }
 
 // sessionsRoot 是 pi CLI 的默认会话根目录,可经 AGENTRE_PI_SESSIONS_DIR 覆盖。
@@ -125,7 +125,7 @@ func scanCandidate(path, rel string) (transcriptimport.Candidate, bool) {
 	defer func() { _ = f.Close() }()
 
 	cand := transcriptimport.Candidate{
-		Backend: agent_backend_entity.TypePiAgent,
+		Backend: engine_profile_entity.TypePiAgent,
 		Locator: transcriptimport.Locator(filepath.ToSlash(rel)),
 	}
 	sc := transcriptimport.NewRecordScanner(f)
@@ -476,7 +476,7 @@ func indexTranscript(path string) (*transcriptIndex, error) {
 		skeletons = map[string]*recordSkeleton{}
 		order     []string
 		badLines  int
-		meta      = transcriptimport.Meta{Backend: agent_backend_entity.TypePiAgent}
+		meta      = transcriptimport.Meta{Backend: engine_profile_entity.TypePiAgent}
 	)
 	sc := transcriptimport.NewRecordScanner(f)
 	for sc.Scan() {
