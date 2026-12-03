@@ -295,15 +295,23 @@ func TestConfirmQuit_GivenNativeQuitDoesNotTerminate_WhenGracePeriodExpires_Then
 func TestOnBeforeClose_NilChatServiceFailsOpen(t *testing.T) {
 	withQuitGateChat(t, nil)
 
-	a, _ := newQuitTestApp(t)
+	a, rec := newQuitTestApp(t)
+	a.forcedExitDelay = time.Minute
 	// quitConfirmed defaults to false → OnBeforeClose has to count active sessions.
+	a.OnBeforeClose(context.Background())
+	select {
+	case <-rec.nativeQuit:
+	case <-time.After(time.Second):
+		t.Fatal("early quit before chat service registration must fail open (the quit goes ahead)")
+	}
 	if prevent := a.OnBeforeClose(context.Background()); prevent {
-		t.Fatal("early quit before chat service registration must fail open (prevent=false)")
+		t.Fatal("the quit requested again after the agents ended must be let through")
 	}
 }
 
 // Given 退出被放行(没有活动会话的直接退出,或已确认的退出), When OnBeforeClose 返回,
-// Then 主窗口已经隐藏、不再开新轮,并且装好了强制退出的兜底。
+// Then 主窗口已经隐藏、不再开新轮、装好了强制退出的兜底;这次退出先拦下,agent 结束后
+// 用同一个 Wails ctx 再请求一次原生退出,那一次放行。
 func TestOnBeforeClose_GivenQuitAllowed_ThenHidesWindowBeginsShutdownAndArmsForcedExit(t *testing.T) {
 	cases := []struct {
 		name      string
@@ -320,9 +328,14 @@ func TestOnBeforeClose_GivenQuitAllowed_ThenHidesWindowBeginsShutdownAndArmsForc
 			a.quitConfirmed.Store(tc.confirmed)
 			a.forcedExitDelay = time.Millisecond
 			ctx := context.WithValue(context.Background(), quitCtxKey{}, "wails")
+			var quitCtx atomic.Value
+			a.finalQuit = func(ctx context.Context) {
+				quitCtx.Store(ctx)
+				rec.quitOnce.Do(func() { close(rec.nativeQuit) })
+			}
 
-			if prevent := a.OnBeforeClose(ctx); prevent {
-				t.Fatal("quit must be allowed")
+			if prevent := a.OnBeforeClose(ctx); !prevent {
+				t.Fatal("the allowed quit must be held until the agents end")
 			}
 			if got := rec.hides.Load(); got != 1 {
 				t.Fatalf("window hidden %d times by the time OnBeforeClose returned, want 1", got)
@@ -341,7 +354,80 @@ func TestOnBeforeClose_GivenQuitAllowed_ThenHidesWindowBeginsShutdownAndArmsForc
 			case <-time.After(time.Second):
 				t.Fatal("an allowed quit must arm the forced-exit fallback")
 			}
+			select {
+			case <-rec.nativeQuit:
+			case <-time.After(time.Second):
+				t.Fatal("the native quit was not requested again after the agents ended")
+			}
+			if got := rec.agentStops.Load(); got != 1 {
+				t.Fatalf("agents stopped %d times before the quit was requested again, want 1", got)
+			}
+			if got, _ := quitCtx.Load().(context.Context); got == nil || got.Value(quitCtxKey{}) != "wails" {
+				t.Fatal("the native quit must be requested again through the Wails context")
+			}
+			if prevent := a.OnBeforeClose(ctx); prevent {
+				t.Fatal("the quit requested again after the agents ended must be let through")
+			}
 		})
+	}
+}
+
+// Given 退出已放行、agent 还在结束, When 又来一次退出请求(再按 cmd+Q), Then 直接拦下:
+// 不数会话、不弹确认、不再请求原生退出。
+func TestOnBeforeClose_GivenAgentsStillStopping_WhenQuitRequestedAgain_ThenHoldsItSilently(t *testing.T) {
+	withQuitGateChat(t, &quitGateChat{active: 0})
+	a, rec := newQuitTestApp(t)
+	a.forcedExitDelay = time.Minute
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	a.shutdownAgents = func(context.Context) { <-release }
+	var emits atomic.Int32
+	a.emit = func(context.Context, string, ...any) { emits.Add(1) }
+
+	a.OnBeforeClose(context.Background())
+	withQuitGateChat(t, &quitGateChat{active: 2})
+	if prevent := a.OnBeforeClose(context.Background()); !prevent {
+		t.Fatal("a quit request while the agents are still ending must be held")
+	}
+	if got := emits.Load(); got != 0 {
+		t.Fatalf("emitted %d events, want 0 (no confirmation once the quit is under way)", got)
+	}
+	select {
+	case <-rec.nativeQuit:
+		t.Fatal("the native quit was requested again before the agents ended")
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+// Given 结束 agent 卡死, When 应用退出, Then 到硬时限就照常请求原生退出,Shutdown 与之共用
+// 同一个时限,不再从头等一遍。
+func TestQuit_GivenAgentStopHangs_WhenNativeQuitRuns_ThenTheHardLimitIsSharedAndTheQuitEnds(t *testing.T) {
+	withQuitGateChat(t, &quitGateChat{active: 0})
+	a, rec := newQuitTestApp(t)
+	a.forcedExitDelay = time.Minute
+	a.agentStopLimit = 300 * time.Millisecond
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	a.shutdownAgents = func(context.Context) {
+		rec.agentStops.Add(1)
+		<-release
+	}
+	f := newFakeNativeQuit(a)
+	f.run()
+	start := time.Now()
+
+	f.quit()
+
+	select {
+	case <-f.exited:
+	case <-time.After(3 * time.Second):
+		t.Fatal("a hung agent stop kept the quit from ending")
+	}
+	if elapsed := time.Since(start); elapsed > a.agentStopLimit+200*time.Millisecond {
+		t.Fatalf("the quit took %s, want about one agent stop limit (%s), not one per waiter", elapsed, a.agentStopLimit)
+	}
+	if got := rec.agentStops.Load(); got != 1 {
+		t.Fatalf("agents stopped %d times, want exactly once", got)
 	}
 }
 
@@ -479,4 +565,125 @@ func withQuitGateChat(t *testing.T, chat chat_svc.ChatSvc) {
 	prev := chat_svc.Chat()
 	t.Cleanup(func() { chat_svc.RegisterChat(prev) })
 	chat_svc.RegisterChat(chat)
+}
+
+// fakeNativeQuit 按 Wails v2.17.1 在 darwin 上的退出时序模拟原生一侧,让「窗口真的隐藏了」
+// 可观察:
+//   - WindowHide 只是把 orderOut 投递到主线程队列(Application.m Hide 的 ON_MAIN_THREAD =
+//     dispatch_async),由主线程上的事件循环执行;
+//   - runtime.Quit 在新 goroutine 里问 OnBeforeClose,放行就停掉事件循环(frontend.go Quit,
+//     Application.m Quit 的 [NSApp stop:]);
+//   - 事件循环返回后,同一条主线程接着跑 OnShutdown(app_production.go Run),此后主线程
+//     队列里没执行的活不会再有人执行。
+type fakeNativeQuit struct {
+	app     *App
+	ctx     context.Context
+	jobs    chan func()
+	stop    chan struct{}
+	stopper sync.Once
+	hidden  chan struct{}
+	hider   sync.Once
+	exited  chan struct{}
+}
+
+func newFakeNativeQuit(a *App) *fakeNativeQuit {
+	f := &fakeNativeQuit{
+		app:    a,
+		ctx:    context.WithValue(context.Background(), quitCtxKey{}, "wails"),
+		jobs:   make(chan func(), 16),
+		stop:   make(chan struct{}),
+		hidden: make(chan struct{}),
+		exited: make(chan struct{}),
+	}
+	a.hideWindow = func(context.Context) {
+		f.jobs <- func() { f.hider.Do(func() { close(f.hidden) }) }
+	}
+	a.finalQuit = func(context.Context) { f.quit() }
+	return f
+}
+
+// quit 是 runtime.Quit:OnBeforeClose 拿到的是 Wails 自己的 ctx,与调用方传的无关。
+func (f *fakeNativeQuit) quit() {
+	go func() {
+		if !f.app.OnBeforeClose(f.ctx) {
+			f.stopper.Do(func() { close(f.stop) })
+		}
+	}()
+}
+
+// run 是 Wails 的 App.Run:主线程跑事件循环,循环一停就在同一线程上跑 OnShutdown。
+func (f *fakeNativeQuit) run() {
+	go func() {
+		defer close(f.exited)
+		tick := time.NewTicker(2 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			<-tick.C
+			select {
+			case <-f.stop:
+				f.app.Shutdown(f.ctx)
+				return
+			default:
+			}
+			for drained := false; !drained; {
+				select {
+				case job := <-f.jobs:
+					job()
+				default:
+					drained = true
+				}
+			}
+		}
+	}()
+}
+
+// Given 退出被放行(直接退出、确认退出、更新重启), When 原生一侧按 Wails 的时序走完退出,
+// Then 结束 agent 那一步完成之前,主窗口已经真的隐藏(事件循环执行了隐藏),进程照常结束,
+// agent 只结束一次。
+func TestQuit_GivenQuitAllowed_WhenNativeQuitRuns_ThenWindowIsHiddenBeforeAgentsFinishStopping(t *testing.T) {
+	cases := []struct {
+		name    string
+		active  int
+		trigger func(a *App, f *fakeNativeQuit)
+	}{
+		{name: "direct quit", trigger: func(_ *App, f *fakeNativeQuit) { f.quit() }},
+		{name: "confirmed quit", active: 2, trigger: func(a *App, _ *fakeNativeQuit) { a.ConfirmQuit() }},
+		{name: "update restart", active: 2, trigger: func(a *App, _ *fakeNativeQuit) {
+			if err := a.RestartApp(); err != nil {
+				t.Errorf("RestartApp: %v", err)
+			}
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			withQuitGateChat(t, &quitGateChat{active: tc.active})
+			a, rec := newQuitTestApp(t)
+			a.forcedExitDelay = time.Minute
+			f := newFakeNativeQuit(a)
+			var hiddenWhenAgentsEnded atomic.Bool
+			a.shutdownAgents = func(context.Context) {
+				rec.agentStops.Add(1)
+				select {
+				case <-f.hidden:
+					hiddenWhenAgentsEnded.Store(true)
+				case <-time.After(500 * time.Millisecond):
+				}
+			}
+			f.run()
+
+			tc.trigger(a, f)
+
+			select {
+			case <-f.exited:
+			case <-time.After(3 * time.Second):
+				t.Fatal("the quit never reached the end of the native run")
+			}
+			if !hiddenWhenAgentsEnded.Load() {
+				t.Fatal("the main window was still on screen when the agents finished stopping")
+			}
+			if got := rec.agentStops.Load(); got != 1 {
+				t.Fatalf("agents stopped %d times, want exactly once", got)
+			}
+		})
+	}
 }

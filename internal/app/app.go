@@ -75,12 +75,22 @@ type App struct {
 	// forcedExitDelay 是退出放行(或确认退出)之后进程最多还能活多久,见 armForcedExit。
 	forcedExitDelay time.Duration
 
+	// quitHeld 标记退出已放行、正等 agent 结束;quitReady 标记 agent 已结束,再次请求的
+	// 原生退出可以过 OnBeforeClose 了。见 beginQuit。
+	quitHeld  atomic.Bool
+	quitReady atomic.Bool
+
+	// 唯一一次结束 agent 的开始时刻与结束信号,所有等待方共用,见 stopAgents。
+	agentStopOnce  sync.Once
+	agentStopStart time.Time
+	agentStopDone  chan struct{}
+
 	// 以下是退出流程碰外部世界的接缝,NewApp 接上真实实现,单测替换。
 	hideWindow     func(context.Context)
 	emit           func(ctx context.Context, name string, data ...any)
 	beginShutdown  func()
 	shutdownAgents func(context.Context)
-	// agentStopLimit 是 Shutdown 等 shutdownAgents 的硬时限,见 stopAgents。
+	// agentStopLimit 是等 shutdownAgents 的硬时限,所有等待方共用,见 stopAgents。
 	agentStopLimit time.Duration
 	relaunch       func(pid int, target relaunchTarget) error
 
@@ -351,9 +361,10 @@ func (a *App) resetStaleSessionsOnStartup(ctx context.Context) {
 // update restart all end here (Wails stops the main loop, closes the window, then
 // calls it), and it is the last point before the process exits.
 //
-// 先不再开新轮次,再结束所有 agent(stopAgents):有 agent 时最多等 ShutdownTimeout(5 秒,
-// 所有 agent 共用),没有时立刻返回。其余资源清理放进 goroutine,不等 —— 卡住的连接或外部
-// 进程不得拖住退出;整个进程的存活上限由 armForcedExit 兜底。
+// 先不再开新轮次,再结束所有 agent(stopAgents):正常退出时 beginQuit 已经在事件循环停下之前
+// 结束了它们,这里立刻返回;没经过 beginQuit 的退出在这里结束,最多等 ShutdownTimeout(5 秒,
+// 所有 agent 共用)。其余资源清理放进 goroutine,不等 —— 卡住的连接或外部进程不得拖住退出;
+// 整个进程的存活上限由 armForcedExit 兜底。
 func (a *App) Shutdown(ctx context.Context) {
 	quitConfirmed := a.quitConfirmed.Load()
 	logger.Ctx(ctx).Info("app.Shutdown: shutdown started",
@@ -387,23 +398,26 @@ const agentStopHardLimit = agentruntime.ShutdownTimeout + time.Second
 // 的硬时限余量,再给原生退出和进程收尾留一点时间,但总时间仍有上限。
 const forcedExitDelay = agentStopHardLimit + 2*time.Second
 
-// stopAgents 结束本机所有 agent,最多等 agentStopLimit。agent 先于其余资源清理:
-// 此时连接还在,收尾中的事件仍能送出去。
+// stopAgents 结束本机所有 agent,最多等到第一次调用后 agentStopLimit:只结束一次,后来的
+// 调用等同一次结束、共用同一个时限,不重新计时。agent 先于其余资源清理:此时连接还在,
+// 收尾中的事件仍能送出去。
 func (a *App) stopAgents(ctx context.Context) {
-	startedAt := time.Now()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		a.shutdownAgents(ctx)
-	}()
-	timer := time.NewTimer(a.agentStopLimit)
+	a.agentStopOnce.Do(func() {
+		a.agentStopStart = time.Now()
+		a.agentStopDone = make(chan struct{})
+		go func() {
+			defer close(a.agentStopDone)
+			a.shutdownAgents(ctx)
+		}()
+	})
+	timer := time.NewTimer(a.agentStopLimit - time.Since(a.agentStopStart))
 	defer timer.Stop()
 	select {
-	case <-done:
-		logger.Ctx(ctx).Info("app.Shutdown: agents stopped",
-			zap.Duration("elapsed", time.Since(startedAt)))
+	case <-a.agentStopDone:
+		logger.Ctx(ctx).Info("app.stopAgents: agents stopped",
+			zap.Duration("elapsed", time.Since(a.agentStopStart)))
 	case <-timer.C:
-		logger.Ctx(ctx).Warn("app.Shutdown: agent stop exceeded its hard limit",
+		logger.Ctx(ctx).Warn("app.stopAgents: agent stop exceeded its hard limit",
 			zap.Duration("limit", a.agentStopLimit))
 	}
 }
@@ -452,9 +466,20 @@ func (a *App) cleanupResources(ctx context.Context) {
 // (macOS cmd+Q / menu, Windows close button / Alt+F4, programmatic Quit).
 // Returning true prevents the quit. If active sessions exist it emits
 // "app:quit-blocked" so the frontend can show a confirmation dialog.
+//
+// 放行的退出先拦下一次(beginQuit 收尾完再请求一次原生退出),第二次才真正放行;收尾期间
+// 再来的退出请求直接拦下,不再数会话、不再弹确认。
 func (a *App) OnBeforeClose(ctx context.Context) (prevent bool) {
 	confirmed := a.quitConfirmed.Load()
 	logger.Ctx(ctx).Info("app.OnBeforeClose: close requested", zap.Bool("quitConfirmed", confirmed))
+	if a.quitReady.Load() {
+		logger.Ctx(ctx).Info("app.OnBeforeClose: agents ended, letting the quit through")
+		return false
+	}
+	if a.quitHeld.Load() {
+		logger.Ctx(ctx).Info("app.OnBeforeClose: quit already ending agents, holding this request")
+		return true
+	}
 	prevent = shouldPreventQuit(ctx, confirmed,
 		countActiveSessions,
 		func(n int) {
@@ -465,19 +490,29 @@ func (a *App) OnBeforeClose(ctx context.Context) (prevent bool) {
 	if !prevent {
 		a.beginQuit(ctx)
 	}
-	return prevent
+	return true
 }
 
 // beginQuit 在退出一经放行时运行,确认退出、直接退出和更新重启都经过这里(Wails 在
-// 每条退出路上先问 OnBeforeClose,放行后必然退出)。主窗口立刻隐藏 —— 后面 Shutdown
-// 还要等 agent 最多 5 秒,不能停在一个没有响应的窗口上;同时不再开新轮次,并装上
-// 强制退出的兜底。ctx 是 Wails 交给 OnBeforeClose 的那个,a.ctx 此时可能还没就绪。
+// 每条退出路上先问 OnBeforeClose)。主窗口立刻隐藏、不再开新轮次、装上强制退出的兜底,
+// 然后在事件循环还在跑的时候结束 agent,结束后再请求一次原生退出。
+//
+// 不能放行后让 Shutdown 去等 agent:Wails 放行后就停掉主线程的事件循环,在同一条主线程上
+// 跑 OnShutdown;隐藏窗口只是投递给那个循环的活,循环停了就没人执行,窗口会在屏幕上
+// 停到进程退出。ctx 是 Wails 交给 OnBeforeClose 的那个,a.ctx 此时可能还没就绪。
 func (a *App) beginQuit(ctx context.Context) {
 	a.quitBeginOnce.Do(func() {
-		logger.Ctx(ctx).Info("app.OnBeforeClose: quit allowed, hiding window")
+		logger.Ctx(ctx).Info("app.OnBeforeClose: quit allowed, hiding window and ending agents")
+		a.quitHeld.Store(true)
 		a.hideWindow(ctx)
 		a.beginShutdown()
 		a.armForcedExit()
+		go func() {
+			a.stopAgents(context.WithoutCancel(ctx))
+			a.quitReady.Store(true)
+			logger.Ctx(ctx).Info("app.beginQuit: agents ended, requesting the native quit again")
+			a.finalQuit(ctx)
+		}()
 	})
 }
 
