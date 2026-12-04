@@ -326,6 +326,10 @@ type chatSvc struct {
 	// session 重复起 watcher goroutine(每会话一个,惰性启动);watcher 在底层
 	// AutonomousTurns channel close(子进程 evict / CloseSession)时退出并清这条。
 	autoWatchers sync.Map
+	// autoTurnsInFlight：sessionID(int64) → *int32 计数。driveAutonomousTurn 从读首条事件
+	// 前到收尾登记一次 —— 「此刻有一轮自主续轮在往最后那条 assistant 上写」。与
+	// autoWatchers 不同：监听器在会话整段生命周期都挂着，挂着 ≠ 有轮在跑。
+	autoTurnsInFlight sync.Map
 	// catchUpPending：deviceID(int64) → struct{}。启动补齐时拨不通(或补齐半途出错)的
 	// 设备记在这里 —— 那一刻拿不到任何判据,会话一行都不能碰。设备监视报它重新上线时
 	// 由 CatchUpRemoteDevice 重来一次并清掉这条。

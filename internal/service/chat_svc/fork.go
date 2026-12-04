@@ -120,11 +120,13 @@ func (s *chatSvc) forkBackend(ctx context.Context, sess *chat_entity.Session) (*
 // 判据是内存里的在跑轮次登记表,不拿库里的 agent_status 或消息耗时代替:导入的历史消息
 // 没写耗时,崩溃后没清掉的状态还会一直留着 running,两者都会把可分叉的回复判错。
 // 自主轮(CLI 自己起的一轮、后台任务续轮)不走 activeCancels,但它同样在往最后那条
-// assistant 上写内容,所以两个登记表一起看。
+// assistant 上写内容,所以再看自主轮的在跑登记(autoTurnsInFlight)。不能看 autoWatchers:
+// 监听器在 Claude Code 会话起过一轮后整段生命周期都挂着,挂着 ≠ 有轮在跑,拿它当判据
+// 会让最新那条回复永远「还在生成中」。
 func (s *chatSvc) liveForkAssistantID(sessionID int64, msgs []*chat_entity.Message) int64 {
 	_, running := s.activeCancels.Load(sessionID)
 	if !running {
-		_, running = s.autoWatchers.Load(sessionID)
+		running = s.autonomousTurnInFlight(sessionID)
 	}
 	return liveAssistantMessageID(running, msgs)
 }

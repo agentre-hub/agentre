@@ -126,8 +126,9 @@ func (l *sessionWriteLog) snapshots() []chat_entity.Session {
 
 // providerSessions 交回所有整行回写里出现过的 provider_session_id。
 func (l *sessionWriteLog) providerSessions() []string {
-	var out []string
-	for _, row := range l.snapshots() {
+	rows := l.snapshots()
+	out := make([]string, 0, len(rows))
+	for _, row := range rows {
 		out = append(out, row.ProviderSessionID)
 	}
 	return out

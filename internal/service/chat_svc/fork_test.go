@@ -524,6 +524,27 @@ func TestLoadSession_ForkableMessageIDs(t *testing.T) {
 		assert.Contains(t, resp.ForkableMessageIDs, int64(104), "更早的已完成回复仍可分叉")
 	})
 
+	// 回归（e2e 抓到）：Claude Code 会话起过一轮后整段生命周期都挂着自主续轮监听器，
+	// 监听器在 ≠ 有轮在跑 —— 否则最新那条回复永远「还在生成中」，不能分叉。
+	convey.Convey("挂着自主续轮监听器但没有自主轮在跑,最后一条回复照样可分叉", t, func() {
+		m := setupChatTest(t)
+		f := newForkFixture(t)
+		release := chat_svc.MarkAutonomousWatcherForTest(m.svc, f.sess.ID)
+		t.Cleanup(release)
+		resp := loadForkedSession(t, m, f.sess, f.msgs, engine_profile_entity.TypeClaudeCode)
+		assert.Contains(t, resp.ForkableMessageIDs, int64(106))
+	})
+
+	convey.Convey("自主续轮正在落库时,它写的那条回复不分叉", t, func() {
+		m := setupChatTest(t)
+		f := newForkFixture(t)
+		release := chat_svc.MarkAutonomousTurnInFlightForTest(m.svc, f.sess.ID)
+		t.Cleanup(release)
+		resp := loadForkedSession(t, m, f.sess, f.msgs, engine_profile_entity.TypeClaudeCode)
+		assert.NotContains(t, resp.ForkableMessageIDs, int64(106))
+		assert.Contains(t, resp.ForkableMessageIDs, int64(104))
+	})
+
 	convey.Convey("不支持分叉的后端一条都不给分叉", t, func() {
 		m := setupChatTest(t)
 		f := newForkFixture(t)

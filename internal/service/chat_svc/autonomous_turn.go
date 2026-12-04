@@ -2,6 +2,7 @@ package chat_svc
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
@@ -58,6 +59,7 @@ func (s *chatSvc) startAutonomousWatcher(sessionID int64, be *engine_profile_ent
 //
 // 任何一步加载/落库失败 → log + 把 at.Events 抽干(别让 Session reader 阻塞)+ 返回。
 func (s *chatSvc) driveAutonomousTurn(ctx context.Context, sessionID int64, be *engine_profile_entity.Backend, at agentruntime.AutonomousTurn) {
+	defer s.enterAutonomousTurn(sessionID)()
 	sess, err := chat_repo.Session().Find(ctx, sessionID)
 	if err != nil || sess == nil {
 		logger.Ctx(ctx).Warn("chat_svc: driveAutonomousTurn load session failed; draining events",
@@ -172,4 +174,23 @@ func (s *chatSvc) failAutonomousTurnPersist(
 func drainAndDiscard(events <-chan agentruntime.Event) {
 	for range events { //nolint:revive // 故意抽干丢弃
 	}
+}
+
+// enterAutonomousTurn 登记「这个会话此刻有一轮自主续轮在跑」，交回撤销函数。按计数登记：
+// 同一会话的两轮自主续轮理论上不会重叠，但计数让撤销与登记一一对应，不会被另一轮提前清掉。
+func (s *chatSvc) enterAutonomousTurn(sessionID int64) func() {
+	v, _ := s.autoTurnsInFlight.LoadOrStore(sessionID, new(int32))
+	n := v.(*int32)
+	atomic.AddInt32(n, 1)
+	return func() {
+		if atomic.AddInt32(n, -1) <= 0 {
+			s.autoTurnsInFlight.CompareAndDelete(sessionID, n)
+		}
+	}
+}
+
+// autonomousTurnInFlight 报告这个会话此刻是否有一轮自主续轮在跑。
+func (s *chatSvc) autonomousTurnInFlight(sessionID int64) bool {
+	v, ok := s.autoTurnsInFlight.Load(sessionID)
+	return ok && atomic.LoadInt32(v.(*int32)) > 0
 }

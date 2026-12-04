@@ -87,3 +87,17 @@ func MarkTurnActiveForTest(svc ChatSvc, sessionID int64) func() {
 	s.activeCancels.Store(sessionID, &activeTurnControl{})
 	return func() { s.activeCancels.Delete(sessionID) }
 }
+
+// MarkAutonomousWatcherForTest 登记一个会话「挂着自主续轮监听器」(Claude Code 会话起过
+// 一轮之后整段生命周期都挂着),但不代表此刻有自主轮在跑。返回的函数撤销这次登记。
+func MarkAutonomousWatcherForTest(svc ChatSvc, sessionID int64) func() {
+	s := svc.(*chatSvc)
+	s.autoWatchers.Store(sessionID, struct{}{})
+	return func() { s.autoWatchers.Delete(sessionID) }
+}
+
+// MarkAutonomousTurnInFlightForTest 登记「此刻有一轮自主续轮正在落库」。返回的函数撤销。
+func MarkAutonomousTurnInFlightForTest(svc ChatSvc, sessionID int64) func() {
+	s := svc.(*chatSvc)
+	return s.enterAutonomousTurn(sessionID)
+}
