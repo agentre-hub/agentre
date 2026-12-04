@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	acpsdk "github.com/coder/acp-go-sdk"
 
@@ -40,12 +42,15 @@ type launchSpec struct {
 
 // agentTransport 是一条到 ACP agent 的字节通道(读 agent stdout / 写 agent stdin)
 // 加收尾控制。生产实现是 cliprocess 子进程;单测换成内存管道对(seam 见
-// dialAgentTransport)。Close 的超时升级由 CLISessionPool.closeWithTimeout 负责,
-// 实现只做「关 stdin → 等退出」。
+// dialAgentTransport)。
+//
+// Close 是平时关闭:关 stdin → 等 3 秒 → SIGTERM → 最多等 5 秒 → 强杀。Terminate 是退出
+// 流程用的直接收尾:跳过 stdin 那一步,立刻 SIGTERM。两者都等到进程结束才返回。
 type agentTransport interface {
 	io.Reader
 	io.Writer
 	Close(ctx context.Context) error
+	Terminate(ctx context.Context) error
 	Kill() error
 	PID() int
 	// StderrTail 交回 stderr 有界缓冲的当前内容,进程死亡时的错误信息用。
@@ -74,38 +79,141 @@ var dialAgentTransport = func(ctx context.Context, spec launchSpec) (agentTransp
 }
 
 // procTransport 把 cliprocess.Handle 适配成 agentTransport。
+//
+// 进程是否退出以「stdout 读到头、Wait 返回」为准:os/exec 的 Wait 会关掉 stdout 管道,
+// 读取方(SDK 的读循环)没读完就 Wait 会丢掉进程退出前写出的输出,所以 Wait 只在读到
+// EOF 之后(或强杀之后)才调。
 type procTransport struct {
 	proc   cliprocess.Handle
 	stderr *cliprocess.LockedBuffer
 
+	readDone     chan struct{} // 读到 EOF / 读错误时关闭
+	readDoneOnce sync.Once
+	killed       chan struct{} // 强杀后关闭:没人读时也要能收尾
+	killedOnce   sync.Once
+	exited       chan struct{} // Wait 返回后关闭
+	waitErr      error         // exited 关闭后有效
+
 	closeOnce sync.Once
-	closeErr  error
+	// termOnce 保证 SIGTERM 那一步只做一次;terminating 在发 SIGTERM 前置位,随后死于
+	// SIGTERM 是有意的关闭,不算失败。
+	termOnce    sync.Once
+	terminating atomic.Bool
 }
 
+// 关闭的两段时限,见 agentTransport。单测覆写成毫秒级。
+var (
+	closeStdinWait = 3 * time.Second
+	terminateWait  = 5 * time.Second
+)
+
 func newProcTransport(proc cliprocess.Handle) *procTransport {
-	t := &procTransport{proc: proc, stderr: &cliprocess.LockedBuffer{}}
+	t := &procTransport{
+		proc:     proc,
+		stderr:   &cliprocess.LockedBuffer{},
+		readDone: make(chan struct{}),
+		killed:   make(chan struct{}),
+		exited:   make(chan struct{}),
+	}
 	// stderr 同时进有界环形缓冲(给错误信息用)和 Debug 日志。
 	go pumpStderr(t.stderr, proc.Stderr())
+	go t.reap()
 	return t
 }
 
-func (t *procTransport) Read(p []byte) (int, error)  { return t.proc.Stdout().Read(p) }
-func (t *procTransport) Write(p []byte) (int, error) { return t.proc.Stdin().Write(p) }
-
-// Close 优雅收尾:关 stdin → 等子进程退出。卡死(不读 stdin)的 agent 由池的
-// closeWithTimeout 在宽限期后 Kill 兜底 —— 那一刀落下后 Wait 自然返回。
-func (t *procTransport) Close(ctx context.Context) error {
-	t.closeOnce.Do(func() {
-		if c, ok := t.proc.Stdin().(io.Closer); ok {
-			_ = c.Close()
-		}
-		t.closeErr = t.proc.Wait()
-	})
-	return t.closeErr
+// reap 等 stdout 读到头(或已强杀)后回收进程。
+func (t *procTransport) reap() {
+	select {
+	case <-t.readDone:
+	case <-t.killed:
+	}
+	t.waitErr = t.proc.Wait()
+	close(t.exited)
 }
 
+func (t *procTransport) Read(p []byte) (int, error) {
+	n, err := t.proc.Stdout().Read(p)
+	if err != nil {
+		t.readDoneOnce.Do(func() { close(t.readDone) })
+	}
+	return n, err
+}
+
+func (t *procTransport) Write(p []byte) (int, error) { return t.proc.Stdin().Write(p) }
+
+// Close 平时关闭:关 stdin,等 closeStdinWait 让 agent 自己退出;没退出就发 SIGTERM,
+// 再最多等 terminateWait,仍没退出就强杀整组。进程提前退出就立刻返回、不再发信号;
+// 重复调用只生效一次。Windows 没有 SIGTERM,维持「关 stdin → 等 3 秒 → 强杀」。
+func (t *procTransport) Close(ctx context.Context) error {
+	t.closeOnce.Do(func() {
+		t.closeStdin()
+		timer := time.NewTimer(closeStdinWait)
+		select {
+		case <-t.exited:
+		case <-timer.C:
+		case <-ctx.Done():
+		}
+		timer.Stop()
+		limit := terminateWait
+		if cliprocess.GracefulCloseClosesStdin {
+			limit = 0
+		}
+		t.terminate(ctx, limit)
+	})
+	return t.awaitExit(ctx)
+}
+
+// Terminate 直接收尾:不经关 stdin、等 3 秒那一步,立刻发 SIGTERM,最多等 terminateWait,
+// 仍没退出就强杀整组。给所有 agent 共用一个时限的退出流程用;与 Close 并发或重复调用时
+// SIGTERM 只发一次。Windows 先关 stdin(没有 SIGTERM)。
+func (t *procTransport) Terminate(ctx context.Context) error {
+	if cliprocess.GracefulCloseClosesStdin {
+		t.closeStdin()
+	}
+	t.terminate(ctx, terminateWait)
+	return t.awaitExit(ctx)
+}
+
+func (t *procTransport) terminate(ctx context.Context, limit time.Duration) {
+	t.termOnce.Do(func() {
+		t.terminating.Store(true)
+		cliprocess.TerminateGracefully(ctx, transportHandle{Handle: t.proc, t: t}, t.exited, limit)
+	})
+}
+
+func (t *procTransport) awaitExit(ctx context.Context) error {
+	select {
+	case <-t.exited:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if t.terminating.Load() && cliprocess.IsSIGTERMExit(t.waitErr) {
+		return nil
+	}
+	return t.waitErr
+}
+
+func (t *procTransport) closeStdin() {
+	if c, ok := t.proc.Stdin().(io.Closer); ok {
+		_ = c.Close()
+	}
+}
+
+// transportHandle 让 TerminateGracefully 的强杀也走 procTransport.Kill(进而放行 reap)。
+type transportHandle struct {
+	cliprocess.Handle
+	t *procTransport
+}
+
+func (h transportHandle) Kill() error { return h.t.Kill() }
+
 // Kill 整组 SIGKILL(cliprocess 自带进程组投递,连 MCP server 等孙进程一起带走)。
-func (t *procTransport) Kill() error { return t.proc.Kill() }
+// 强杀后不再等读取方读到 EOF,直接回收。
+func (t *procTransport) Kill() error {
+	err := t.proc.Kill()
+	t.killedOnce.Do(func() { close(t.killed) })
+	return err
+}
 
 // PID 交出子进程号;拿不到时为 0。池快照用它把进程与会话对上。
 func (t *procTransport) PID() int {

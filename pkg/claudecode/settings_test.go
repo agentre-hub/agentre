@@ -116,6 +116,72 @@ func TestClient_SettingsEnvironment(t *testing.T) {
 	})
 }
 
+// The CLI applies settings env to its own process env, so a PATH written there replaces the
+// PATH clienv.BuildEnv resolved for the process: every Bash tool call then runs with the
+// GUI app's bare launchd PATH and loses Homebrew / ~/go/bin (sess-5328: "go: command not found").
+func TestClient_SettingsEnvironmentLeavesPathToProcess(t *testing.T) {
+	t.Run("Given a session env with PATH, when a stream runs, then the settings env omits PATH and the process env keeps it", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		env := map[string]string{
+			"PATH":                 "/agentre/bin:/usr/bin:/bin",
+			"Path":                 `C:\agentre\bin`,
+			"AGENTRE_CTL_ENDPOINT": "http://127.0.0.1:1",
+		}
+		var processEnv map[string]string
+		var settingsEnv map[string]string
+		c := New(
+			WithEnv(env),
+			WithSettingsEnv(env),
+			func(c *Client) {
+				c.spawner = func(ctx context.Context, spec processSpec) (*process, error) {
+					processEnv = spec.env
+					data, err := os.ReadFile(argValue(spec.args, string(flagSettings))) //nolint:gosec // test-owned temporary settings
+					require.NoError(t, err)
+					var settings struct {
+						Env map[string]string `json:"env"`
+					}
+					require.NoError(t, json.Unmarshal(data, &settings))
+					settingsEnv = settings.Env
+					return newPipeProcess(t, ctx, fakeStreamHappy), nil
+				}
+			},
+		)
+		stream, err := c.Stream(ctx, "hello")
+		require.NoError(t, err)
+		for stream.Next() {
+		}
+		require.NoError(t, stream.Close(ctx))
+
+		assert.Equal(t, map[string]string{"AGENTRE_CTL_ENDPOINT": "http://127.0.0.1:1"}, settingsEnv)
+		assert.Equal(t, "/agentre/bin:/usr/bin:/bin", processEnv["PATH"])
+	})
+
+	t.Run("Given a settings env holding only PATH, when a stream runs, then no settings file is written", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		var args []string
+		c := New(
+			WithSettingsEnv(map[string]string{"PATH": "/usr/bin:/bin"}),
+			func(c *Client) {
+				c.spawner = func(ctx context.Context, spec processSpec) (*process, error) {
+					args = spec.args
+					return newPipeProcess(t, ctx, fakeStreamHappy), nil
+				}
+			},
+		)
+		stream, err := c.Stream(ctx, "hello")
+		require.NoError(t, err)
+		for stream.Next() {
+		}
+		require.NoError(t, stream.Close(ctx))
+
+		assert.NotContains(t, args, string(flagSettings))
+	})
+}
+
 func argValue(args []string, flag string) string {
 	for i := 0; i+1 < len(args); i++ {
 		if args[i] == flag {

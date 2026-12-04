@@ -96,14 +96,14 @@ func (c *Client) Stream(ctx context.Context, prompt string, opts ...RunOption) (
 	// 与历史实现字节级一致。
 	enc, err := buildUserFrame(prompt, nil)
 	if err != nil {
-		_ = p.stdin.Close()
-		_, _ = p.wait(ctx)
+		p.discardStdout()
+		_ = p.shutdown(ctx, true)
 		cleanupSettings()
 		return nil, err
 	}
 	if _, err := fmt.Fprintf(p.stdin, "%s\n", enc); err != nil {
-		_ = p.stdin.Close()
-		_, _ = p.wait(ctx)
+		p.discardStdout()
+		_ = p.shutdown(ctx, true)
 		cleanupSettings()
 		return nil, err
 	}
@@ -191,15 +191,13 @@ func (s *Stream) Event() Event { return s.dec.Event() }
 
 func (s *Stream) SessionID() string { return s.dec.SessionID() }
 
-// Close 关闭 stdin/stdout pipe 并 wait 子进程，回收 stderr 错误诊断。
+// Close 照平时关闭的规则结束子进程（关 stdin → 3 秒 → SIGTERM → 最多 5 秒 → 强杀），
+// 回收 stderr 错误诊断。Close 之后不再读事件，stdout 读空丢弃。
 func (s *Stream) Close(ctx context.Context) error {
 	defer s.cleanupSettings()
 	if s.proc != nil {
-		if s.proc.stdin != nil {
-			_ = s.proc.stdin.Close()
-		}
-		_ = s.proc.stdout.Close()
-		_, werr := s.proc.wait(ctx)
+		s.proc.discardStdout()
+		werr := s.proc.shutdown(ctx, true)
 		if s.err == nil {
 			s.err = werr
 		}

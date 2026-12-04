@@ -334,6 +334,25 @@ describe("RawToolCard background running pill", () => {
     );
     expect(screen.queryByText(/后台运行|Background/)).toBeNull();
   });
+
+  // unknown = 进程已经没了、结果无从得知:已结束,与活动组的后台计数同一条判断。
+  it("hides the 后台运行 pill when the background task's result is unknown", () => {
+    render(
+      <RawToolCard
+        toolBlock={bashBlock({
+          subagent: {
+            kind: "local_bash",
+            taskId: "b3875slp0",
+            status: "unknown",
+          },
+        })}
+        resultBlock={undefined}
+        cwd="/tmp"
+        sessionId={1}
+      />,
+    );
+    expect(screen.queryByTestId("bg-running-pill")).toBeNull();
+  });
 });
 
 describe("RawToolCard permission integration", () => {

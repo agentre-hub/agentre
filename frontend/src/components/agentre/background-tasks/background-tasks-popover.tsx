@@ -16,6 +16,7 @@ import {
   AGRCTL_ASYNC_KIND,
   cn,
   shortenModelName,
+  StatusMark,
 } from "@agentre-hub/agentre-ui";
 
 import type { BackgroundTask, SessionProcess } from "./types";
@@ -633,6 +634,8 @@ function StatusGlyph({ status }: { status: BackgroundTask["status"] }) {
       <Ban className={cn(base, "text-muted-foreground")} aria-hidden="true" />
     );
   }
+  if (status === "unknown")
+    return <StatusMark state="unknown" className="mt-px" />;
   return (
     <Check className={cn(base, "text-muted-foreground")} aria-hidden="true" />
   );
@@ -666,6 +669,16 @@ function StatusLabel({ status }: { status: BackgroundTask["status"] }) {
       <>
         <span className="whitespace-nowrap">
           {t("chatPanel.backgroundTasks.canceled")}
+        </span>
+        {dot}
+      </>
+    );
+  }
+  if (status === "unknown") {
+    return (
+      <>
+        <span className="whitespace-nowrap">
+          {t("chatPanel.backgroundTasks.unknown")}
         </span>
         {dot}
       </>

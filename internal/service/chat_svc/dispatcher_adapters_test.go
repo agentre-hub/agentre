@@ -18,7 +18,7 @@ func TestNewTurnContext_PopulatesAllAdapters(t *testing.T) {
 		assistantMsg := &chat_entity.Message{}
 		sess := &chat_entity.Session{}
 
-		tc := svc.newTurnContext(assistantMsg, sess, "chat:event:1:2", "claudecode")
+		tc := svc.newTurnContext(assistantMsg, sess, "chat:event:1:2", "claudecode", 0)
 
 		So(tc, ShouldNotBeNil)
 		So(tc.AssistantMsg, ShouldEqual, assistantMsg)

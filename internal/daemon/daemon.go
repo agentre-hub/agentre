@@ -144,6 +144,15 @@ type Daemon struct {
 	transcript handlers.TranscriptPort
 	// subagentCards 是同一份转录仓储的轮外那一格:找回住在已收口消息里的后台任务派遣卡。
 	subagentCards handlers.SubagentCardPort
+	// cardSettle / taskCards 是同一份转录仓储的「点停止而 agent 已不在」那一格:按 task_id
+	// 找到卡,按共用规则收尾。
+	cardSettle handlers.SubagentCardSettlePort
+	taskCards  handlers.SubagentTaskCardPort
+	// openCards 是同一份转录仓储的「agent 进程退出」那一格:列出一条对话里没有结果的卡。
+	openCards handlers.SubagentOpenCardPort
+	// processes 是本机 agent 进程账(任务归属、进程退出收尾、每个进程的自主续轮转发),Daemon 级
+	// 一份:进程与它的流活过发起它的那条连接,停止也常落在另一条连接上。
+	processes *handlers.AgentProcesses
 
 	// sessionStore 是会话身份与生命周期的存取口,同样 Daemon 级。
 	sessionStore daemonSessionStore
@@ -229,6 +238,14 @@ type Daemon struct {
 }
 
 const daemonConnectionCleanupTimeout = 3 * time.Second
+
+// shutdownAgents 是 daemon 停止时结束所有 agent 的那一步(见 stopAgents);包级变量只为
+// 让本包的用例能替换它。
+var shutdownAgents = agentruntime.ShutdownAll
+
+// agentStopHardLimit 是 stopAgents 等 shutdownAgents 的硬时限:ShutdownAll 自己按
+// ShutdownTimeout 返回,这里在它之上留一点余量,万一它卡住也不会拖死后面的连接清理。
+var agentStopHardLimit = agentruntime.ShutdownTimeout + 2*time.Second
 
 // cliSessionSweepInterval 是 idle CLI 会话清扫的巡检间隔。
 const cliSessionSweepInterval = time.Minute
@@ -916,10 +933,23 @@ func New(opts Options) (*Daemon, error) {
 
 	backlog := newBacklogMemo()
 	transcripts := transcriptStore{db: gormDB, backlog: backlog}
+
+	// 收尾上一个进程留下的原生任务卡:它们的 agent 进程随上一个 daemon 进程消亡,没有
+	// 结果的卡再没有谁会写终态。放在这里(接受连接之前、新进程还不存在)才不会碰到新进程叫起的
+	// 任务。读不出卡清单即 New 失败,理由同上一步。
+	if _, err := settleUnfinishedCards(context.Background(), gormDB, transcripts); err != nil {
+		closeDB(gormDB)
+		return nil, fmt.Errorf("settle unfinished native cards: %w", err)
+	}
+
 	d := &Daemon{
 		opts: opts, state: st, db: gormDB,
 		transcript:    transcripts,
 		subagentCards: transcripts,
+		cardSettle:    transcripts,
+		taskCards:     transcripts,
+		openCards:     transcripts,
+		processes:     &handlers.AgentProcesses{},
 		sessionStore:  daemonSessionStore{db: gormDB},
 		pairing:       pm, ratelim: rl,
 		protobufRegistry: protorpc.NewRegistry(),
@@ -1117,9 +1147,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 	d.lanCertFile = lanCertFile
 	d.mu.Unlock()
 	runErr := lan.Run(ctx)
-	cleanupCtx, cancelCleanup := context.WithTimeout(context.Background(), daemonConnectionCleanupTimeout)
-	defer cancelCleanup()
-	d.shutdown(cleanupCtx)
+	d.shutdown(context.Background())
 	return runErr
 }
 
@@ -1899,7 +1927,13 @@ func (d *Daemon) newRuntimeHandlers() *handlers.RuntimeHandlers {
 		// 同一份转录仓储的轮外那一格:后台任务的终态晚于发起它的那一轮到达时,据它找回
 		// 那张派遣卡所在的消息。
 		SubagentCards: d.subagentCards,
-		Sessions:      d.sessionStore,
+		// 点停止而 agent 已不在:按 task_id 找到那张卡并收尾。
+		CardSettle: d.cardSettle,
+		TaskCards:  d.taskCards,
+		// agent 进程退出:列出这条对话里没有结果的卡,按归属收尾。归属表与退出收尾跨连接共用。
+		OpenCards: d.openCards,
+		Processes: d.processes,
+		Sessions:  d.sessionStore,
 		// R17:queuedID → 提交方对端映射是 Daemon 级的 —— Steer RPC 可能落在任意一条
 		// 连接(同设备多条连接 / 他端接管),而 SteerConsumed 由发起会话那条连接的
 		// fanout 发出,两者必须共享同一张表。
@@ -1929,22 +1963,46 @@ func (d *Daemon) newRuntimeHandlers() *handlers.RuntimeHandlers {
 	})
 }
 
-// shutdown 是关机时的资源收尾:先收每条连接名下的 Pi generation,再释放跨轮常驻的
-// claude / codex 子进程会话。
+// shutdown 是关机时的收尾,分两段,各有各的时限、谁也占不了谁的:
 //
-// 后一半此前是缺的。那些子进程自成进程组,不会被 daemon 退出时的 SIGHUP 连坐 ——
-// 每重启一次 agentred 就在机器上多留一批孤儿 CLI,还各自握着 MCP server 与网关 token。
-// 用 CloseAll 而不是 RemoveAll:关机需要的是「收干净了」的保证,而不是一堆随进程一起
-// 消失的 goroutine;ctx 是它的上界。
+//  1. 结束 agent(stopAgents):先不再开新轮次 / goal / 插话补发 / agent 进程,再让所有
+//     agent 共用 agentruntime.ShutdownTimeout(5 秒)收尾 —— 池里常驻的、按需起的、Pi、
+//     注册了 AllSessionsCloser 的后端一并在内。
+//  2. 清理连接(closeRuntimeConnections):daemonConnectionCleanupTimeout(3 秒)。
+//
+// 从前两段共用一个 3 秒的上下文:连接清理先占掉它,agent 就只剩零头;而且那一版只会
+// 关池,不会终止池外在跑的进程。agent 先于连接:此时连接还在,收尾中的事件仍能送出去,
+// 但被收尾打断的轮次不再报终态(见 handlers 的 interruptedByShutdown)。ctx 只提供上下文
+// 的值,不提供截止时间 —— 调用方传进来的时限已用尽,也不影响两段各自的预算。
 func (d *Daemon) shutdown(ctx context.Context) {
-	if err := d.closeRuntimeConnections(ctx); err != nil {
+	ctx = context.WithoutCancel(ctx)
+	d.stopAgents(ctx)
+	cleanupCtx, cancel := context.WithTimeout(ctx, daemonConnectionCleanupTimeout)
+	defer cancel()
+	if err := d.closeRuntimeConnections(cleanupCtx); err != nil {
 		log.Printf("daemon.shutdown: connection cleanup failed errorType=%T", err)
 	}
-	if err := agentruntime.DefaultCLISessionPool().CloseAll(ctx); err != nil {
-		log.Printf("daemon.shutdown: CLI session release failed errorType=%T", err)
+}
+
+// stopAgents 开始收尾并结束所有 agent。shutdownAgents 自己按 ShutdownTimeout 返回;
+// agentStopHardLimit 是它之上的最后一道防线,它卡住时放弃等待,让连接清理照常进行。
+func (d *Daemon) stopAgents(ctx context.Context) {
+	agentruntime.BeginShutdown()
+	// 两个包级接缝都在启动 goroutine 之前读成局部值:硬时限触发后 goroutine 仍可能卡着,
+	// 它不能再碰包级变量(否则与调用方事后还原接缝的写入构成数据竞争)。
+	stop, hardLimit := shutdownAgents, agentStopHardLimit
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		stop(ctx)
+	}()
+	timer := time.NewTimer(hardLimit)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		log.Printf("daemon.shutdown: agent stop exceeded its hard limit")
 	}
-	// 池外的后端(pi 每轮一个进程,不进池)由注册表广播收尾。
-	agentruntime.CloseAllSessionsEverywhere(ctx)
 }
 
 func (d *Daemon) closeRuntimeConnections(ctx context.Context) error {
@@ -2383,6 +2441,36 @@ func (t transcriptStore) FindSubagentCard(
 		return nil, err
 	}
 	return transcript_repo.Message().FindAssistantBySubagentToolCallID(ctx, sessionID, toolCallID)
+}
+
+// FindSubagentCardFor 同 FindSubagentCard,交回状态为 update 的一次改写会落到的那张卡所在的消息
+// (同一条对话里几张卡共用 toolCallID 时按共用规则挑)。
+func (t transcriptStore) FindSubagentCardFor(
+	ctx context.Context, conversationID, toolCallID, update string,
+) (*transcript_entity.Message, error) {
+	if toolCallID == "" {
+		return nil, nil
+	}
+	ctx = dbpkg.WithContextDB(ctx, t.db)
+	sessionID, err := session_repo.Session().LocalID(ctx, conversationID)
+	if err != nil || sessionID == 0 {
+		return nil, err
+	}
+	return transcript_repo.Message().FindAssistantForSubagentUpdate(ctx, sessionID, toolCallID, update)
+}
+
+// FindSubagentCardByTaskID 按 CLI task_id 认出这条对话里那张派遣卡的 tool_call_id(点停止而
+// agent 已不在时,停止请求只带 task_id)。对话不在本机 / 找不到时 ("", nil)。
+func (t transcriptStore) FindSubagentCardByTaskID(ctx context.Context, conversationID, taskID string) (string, error) {
+	if taskID == "" {
+		return "", nil
+	}
+	ctx = dbpkg.WithContextDB(ctx, t.db)
+	sessionID, err := session_repo.Session().LocalID(ctx, conversationID)
+	if err != nil || sessionID == 0 {
+		return "", err
+	}
+	return transcript_repo.Message().FindSubagentToolCallIDByTaskID(ctx, sessionID, taskID)
 }
 
 // FinishTurn 收口:元数据整行写库,块行只写 rows / truncateFrom(收尾那一发的增量写集合,

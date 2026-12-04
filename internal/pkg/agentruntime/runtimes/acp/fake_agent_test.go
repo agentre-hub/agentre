@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -69,6 +70,8 @@ type fakeTransport struct {
 	r      *os.File // client 读(agent 写)
 	w      *os.File // client 写(agent 读)
 	stderr string
+	// terminateCalls 记 Terminate 被调用的次数(区分退出流程的直接收尾与平时关闭)。
+	terminateCalls atomic.Int32
 }
 
 func (t *fakeTransport) Read(p []byte) (int, error)  { return t.r.Read(p) }
@@ -77,6 +80,10 @@ func (t *fakeTransport) Close(context.Context) error {
 	_ = t.r.Close()
 	_ = t.w.Close()
 	return nil
+}
+func (t *fakeTransport) Terminate(ctx context.Context) error {
+	t.terminateCalls.Add(1)
+	return t.Close(ctx)
 }
 func (t *fakeTransport) Kill() error {
 	_ = t.r.Close()

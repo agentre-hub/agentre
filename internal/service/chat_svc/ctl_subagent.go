@@ -908,13 +908,16 @@ type cardWriteBack struct {
 	toolCallID  string
 	liveStream  string
 	apply       func(*blocks.SubagentStateBlock, agentruntime.Event) map[string]any
+	// update 是卡片帧写下的状态(不带结果的帧为空):同一会话里几张卡共用这个 tool_call_id 时,
+	// 仓储在会话锁里按它挑出能接住这次改写的那张(PatchSubagentStateFor)。
+	update string
 }
 
 // writeBackCard 把一组帧写回卡所在的原消息,与后台 subagent 的空闲活动同一条路
 // (driveSubagentActivity):经会话级旁路告诉前端「发起卡所在的消息又有活动」,嵌套步骤经
 // dispatcher 产出实时事件并跨消息追加进原消息,卡片本身在仓储的会话锁下读-改-写(patch)。
-// 调用方负责嵌套步骤的去重。
-func (s *chatSvc) writeBackCard(ctx context.Context, w cardWriteBack, events []agentruntime.Event) {
+// 调用方负责嵌套步骤的去重。交回卡片帧是否落了库(找到了卡且读-改-写成功;没有卡片帧时为 true)。
+func (s *chatSvc) writeBackCard(ctx context.Context, w cardWriteBack, events []agentruntime.Event) bool {
 	ctx = context.WithoutCancel(ctx) // 已经流出去的内容必须落库
 	stream := StreamName(w.sessionID, w.launchMsgID)
 	activity := stream != w.liveStream
@@ -944,15 +947,16 @@ func (s *chatSvc) writeBackCard(ctx context.Context, w cardWriteBack, events []a
 		}
 	}
 	w.appendChildren(ctx, acc)
-	w.patch(ctx, emit, stream, frames)
+	patched := w.patch(ctx, emit, stream, frames)
 	if !activity {
-		return
+		return patched
 	}
 	s.emitter.Emit(ctx, stream, ChatStreamEvent{Kind: StreamDone})
 	s.emitter.Emit(ctx, AutonomousStreamName(w.sessionID), ChatStreamEvent{
 		Kind:            StreamAutonomousFinished,
 		LaunchMessageID: w.launchMsgID,
 	})
+	return patched
 }
 
 // appendChildren 把这一批的嵌套块追加进原消息(块行 + 卡片的 nested_tool_call_ids,同一事务)。
@@ -976,34 +980,41 @@ func (w cardWriteBack) appendChildren(ctx context.Context, acc *turn.Accumulator
 
 // patch 把卡片帧(模型 / 进度 / 收尾)按 w.apply 落到原消息里那张卡上。在仓储的会话锁下
 // 读-改-写,所以比的是库里此刻的那一份 —— 别人刚写下的状态不会被这里手上的旧值盖掉。实际
-// 生效的部分随后作为实时事件发出。
-func (w cardWriteBack) patch(ctx context.Context, emit turn.Emitter, stream string, frames []agentruntime.Event) {
+// 生效的部分随后作为实时事件发出。交回是否落了库(没有帧时为 true)。
+func (w cardWriteBack) patch(ctx context.Context, emit turn.Emitter, stream string, frames []agentruntime.Event) bool {
 	if len(frames) == 0 {
-		return
+		return true
 	}
 	var payloads []map[string]any
-	found, err := transcript_repo.Message().PatchSubagentState(ctx, w.sessionID, w.toolCallID,
-		func(sb *blocks.SubagentStateBlock) bool {
-			payloads = payloads[:0]
-			for _, ev := range frames {
-				if p := w.apply(sb, ev); p != nil {
-					p["toolUseId"] = w.toolCallID
-					payloads = append(payloads, p)
-				}
+	mutate := func(sb *blocks.SubagentStateBlock) bool {
+		payloads = payloads[:0]
+		for _, ev := range frames {
+			if p := w.apply(sb, ev); p != nil {
+				p["toolUseId"] = w.toolCallID
+				payloads = append(payloads, p)
 			}
-			return len(payloads) > 0
-		})
+		}
+		return len(payloads) > 0
+	}
+	var found bool
+	var err error
+	if w.update != "" {
+		found, err = transcript_repo.Message().PatchSubagentStateFor(ctx, w.sessionID, w.toolCallID, w.update, mutate)
+	} else {
+		found, err = transcript_repo.Message().PatchSubagentState(ctx, w.sessionID, w.toolCallID, mutate)
+	}
 	if err != nil || !found {
 		logger.Ctx(ctx).Warn("chat_svc.writeBackCard: card not written back",
 			zap.Int64("sessionId", w.sessionID),
 			zap.String("toolCallId", w.toolCallID),
 			zap.Bool("found", found),
 			zap.Error(err))
-		return
+		return false
 	}
 	for _, p := range payloads {
 		emit.Emit(ctx, stream, p)
 	}
+	return true
 }
 
 // applyCardFrame 本机注入方的写回规则(handlers.ApplyAgrctlInfo):后台卡的状态归 CLI;已收尾
@@ -1028,22 +1039,20 @@ func applyCardFrame(sb *blocks.SubagentStateBlock, ev agentruntime.Event) map[st
 	return nil
 }
 
-// ── 持久帧里落在更早消息的 agrctl 卡(远端父会话)──────────────────────────────────────
+// ── 持久帧里落在更早消息的卡(远端父会话)──────────────────────────────────────────────
 //
-// 远端父会话的转录归 agentred:父轮结束后它在原消息里改写卡片(注入方的内容、CLI 的状态),
-// 变化的块以新 seq 的持久帧发来。桌面端此刻的那一轮(进行中的轮、补齐轮)不拥有这张卡,
+// 远端父会话的转录归 agentred:父轮结束后它在原消息里改写卡片(agrctl 卡:注入方的内容、
+// CLI 的状态;原生卡:在别的轮完成、agent 退出或 agentred 重启时收尾),变化的块以新 seq
+// 的持久帧发来。桌面端此刻的那一轮(进行中的轮、补齐轮)不拥有这张卡,
 // durableCards.restore 把这些帧交到这里写回原消息。
 
-// earlierCardOf 交回这一帧要改的那张卡的发起调用 ID:仅当它可能是 agrctl 卡、且发起调用
-// 不在本轮;否则为空。SubagentDone 自带归属(Info.Origin),模型帧与嵌套步骤不带,要看库里
-// 那张卡。
+// earlierCardOf 交回这一帧要改的那张卡的发起调用 ID:仅当发起调用不在本轮;否则为空。
+// 卡片快照(SubagentDone)、模型帧与嵌套步骤是哪种卡要看库里那张卡。
 func earlierCardOf(acc *turn.Accumulator, ev agentruntime.Event) string {
 	var id string
 	switch e := ev.(type) {
 	case agentruntime.SubagentDone:
-		if e.Info.Origin == agentruntime.SubagentOriginAgrctl {
-			id = e.ToolCallID
-		}
+		id = e.ToolCallID
 	case agentruntime.SubagentModel:
 		id = e.ToolCallID
 	case agentruntime.ToolCall:
@@ -1057,18 +1066,18 @@ func earlierCardOf(acc *turn.Accumulator, ev agentruntime.Event) string {
 	return id
 }
 
-// writeBackEarlierCard 把一帧写回 toolCallID 那张 agrctl 卡所在的原消息,交回是否已处理。
-// 那里没有这张卡、或它不是 agrctl 卡时记进 notAgrctl 并交回 false,走原有路径。原消息里
-// 已有的嵌套步骤不再追加(补齐会重放、改写会重发)。定位失败时这一帧丢掉并记 warn:缺一步
-// 好过把它落进不拥有它的这一轮。
+// writeBackEarlierCard 把一帧写回 toolCallID 那张卡所在的原消息,交回是否已处理。
+// 那里没有这张卡时记进 passOn 并交回 false,走原有路径;原生卡只收快照(writeBackNativeCard),
+// 别的帧同样交回原有路径。agrctl 卡原消息里已有的嵌套步骤不再追加(补齐会重放、改写会重发)。
+// 定位失败时这一帧丢掉并记 warn:缺一步好过把它落进不拥有它的这一轮。
 //
 // 原消息若正是另一轮还没收尾的当前那一行(父轮在 agentred 上已结束,桌面端那一轮还在
 // finalize),先等它整条落库再按落库后的那一份写 —— 收尾那一发整条保存,会把先写进去的
 // 改动覆盖回去(r2 报告 R4)。本机那一路同理等 persistedSignal(ctlSendBinding.underTurn)。
 func (c *durableCards) writeBackEarlierCard(ctx context.Context, toolCallID string, ev agentruntime.Event) bool {
-	msg, card, err := locateAgrctlCard(ctx, c.sessionID, toolCallID)
+	msg, card, err := locateEarlierCard(ctx, c.sessionID, toolCallID)
 	if err == nil && msg != nil && c.awaitFinalSave(msg.ID) {
-		msg, card, err = locateAgrctlCard(ctx, c.sessionID, toolCallID)
+		msg, card, err = locateEarlierCard(ctx, c.sessionID, toolCallID)
 	}
 	if err != nil {
 		logger.Ctx(ctx).Warn("chat_svc.writeBackEarlierCard: locate the card's message failed; frame dropped",
@@ -1079,8 +1088,16 @@ func (c *durableCards) writeBackEarlierCard(ctx context.Context, toolCallID stri
 		return true
 	}
 	if card == nil {
-		c.notAgrctl[toolCallID] = true
+		c.passOn[toolCallID] = earlierCardMissing
 		return false
+	}
+	if !card.agrctl {
+		c.passOn[toolCallID] = earlierCardNative
+		done, ok := ev.(agentruntime.SubagentDone)
+		if ok {
+			c.writeBackNativeCard(ctx, msg, card.status, done)
+		}
+		return ok
 	}
 	if key := nestedStepKey(ev); key != "" && card.steps[key] {
 		return true
@@ -1092,13 +1109,13 @@ func (c *durableCards) writeBackEarlierCard(ctx context.Context, toolCallID stri
 	return true
 }
 
-// locateAgrctlCard 找回 toolCallID 那张卡所在的消息与它里面那张 agrctl 卡(不是 agrctl 卡时为 nil)。
-func locateAgrctlCard(ctx context.Context, sessionID int64, toolCallID string) (*chat_entity.Message, *heldAgrctlCard, error) {
+// locateEarlierCard 找回 toolCallID 那张卡所在的消息与它里面那张卡(没有时为 nil)。
+func locateEarlierCard(ctx context.Context, sessionID int64, toolCallID string) (*chat_entity.Message, *heldCard, error) {
 	msg, err := transcript_repo.Message().FindAssistantBySubagentToolCallID(ctx, sessionID, toolCallID)
 	if err != nil {
 		return nil, nil, err
 	}
-	card, err := agrctlCardIn(msg, toolCallID)
+	card, err := cardIn(msg, toolCallID)
 	return msg, card, err
 }
 
@@ -1118,13 +1135,16 @@ func (c *durableCards) awaitFinalSave(messageID int64) bool {
 	return true
 }
 
-// heldAgrctlCard 原消息里那张 agrctl 卡已有的嵌套步骤(去重键同 nestedStepKey)。
-type heldAgrctlCard struct {
-	steps map[string]bool
+// heldCard 原消息里的那张卡:是不是 agrctl 卡、它此刻的状态,以及它已有的嵌套步骤(去重键同
+// nestedStepKey)。
+type heldCard struct {
+	agrctl bool
+	status string
+	steps  map[string]bool
 }
 
-// agrctlCardIn 在 msg 里找 toolCallID 那张 agrctl 卡;没有这张卡或它不是 agrctl 卡时为 nil。
-func agrctlCardIn(msg *chat_entity.Message, toolCallID string) (*heldAgrctlCard, error) {
+// cardIn 在 msg 里找 toolCallID 那张卡;没有这张卡时为 nil。
+func cardIn(msg *chat_entity.Message, toolCallID string) (*heldCard, error) {
 	if msg == nil {
 		return nil, nil
 	}
@@ -1132,7 +1152,7 @@ func agrctlCardIn(msg *chat_entity.Message, toolCallID string) (*heldAgrctlCard,
 	if err := json.Unmarshal([]byte(msg.BlocksJSON), &stored); err != nil {
 		return nil, err
 	}
-	var card *heldAgrctlCard
+	var card *heldCard
 	steps := map[string]bool{}
 	for _, b := range stored {
 		switch b.Type {
@@ -1141,8 +1161,8 @@ func agrctlCardIn(msg *chat_entity.Message, toolCallID string) (*heldAgrctlCard,
 			if err := json.Unmarshal(b.Data, &sb); err != nil {
 				return nil, err
 			}
-			if sb.ParentToolCallID == toolCallID && sb.Origin == agentruntime.SubagentOriginAgrctl {
-				card = &heldAgrctlCard{steps: steps}
+			if sb.ParentToolCallID == toolCallID {
+				card = &heldCard{agrctl: sb.Origin == agentruntime.SubagentOriginAgrctl, status: sb.Status, steps: steps}
 			}
 		case "nested_tool_use":
 			var nb blocks.NestedToolUseBlock

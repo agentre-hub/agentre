@@ -457,3 +457,46 @@ describe("BackgroundTasksPopoverContent stop async agrctl task", () => {
     expect(onStopTask).not.toHaveBeenCalled();
   });
 });
+
+describe("BackgroundTasksPopoverContent unknown tasks", () => {
+  const unknownBash: BackgroundTask = {
+    toolUseId: "tu-unknown",
+    kind: "local_bash",
+    description: "lost job",
+    status: "unknown",
+  };
+
+  it("Given only an unknown task, When rendered, Then it is listed under ended with the shared mark, no spinner and no Stop", () => {
+    const onClear = vi.fn();
+    render(
+      <BackgroundTasksPopoverContent
+        tasks={[{ ...unknownBash, taskId: "bg9" }]}
+        onClearCompleted={onClear}
+        onStopTask={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Ended")).toBeVisible();
+    expect(screen.getByText("lost job")).toBeVisible();
+    expect(screen.getByRole("img", { name: "Result unknown" })).toHaveAttribute(
+      "data-state",
+      "unknown",
+    );
+    expect(screen.getByText("Result unknown")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    expect(screen.queryByText("Running")).toBeNull();
+    expect(document.querySelector(".animate-spin")).toBeNull();
+  });
+
+  it("Given a running task and an unknown task, When rendered, Then only running counts and unknown sits behind the ended row", () => {
+    render(
+      <BackgroundTasksPopoverContent tasks={[runningBash, unknownBash]} />,
+    );
+    expect(screen.getByRole("region", { name: "Commands" })).toHaveTextContent(
+      "1 running",
+    );
+    expect(screen.queryByText("lost job")).toBeNull();
+    expect(screen.getByRole("button", { name: /Ended/ })).toHaveTextContent(
+      "1",
+    );
+  });
+});

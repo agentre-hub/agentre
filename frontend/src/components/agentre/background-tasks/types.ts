@@ -10,7 +10,8 @@ export type BackgroundTaskStatus =
   | "running"
   | "completed"
   | "failed"
-  | "canceled";
+  | "canceled"
+  | "unknown"; // 进程已不在、结果无从得知:算已结束
 
 // isSubagentKind 判定一行是否按「子代理」渲染(类型 / 模型 / 步数,不标 CLI task id)。
 export function isSubagentKind(kind: BackgroundTaskKind): boolean {

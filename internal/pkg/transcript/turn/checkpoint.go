@@ -91,7 +91,7 @@ func (a *Accumulator) PrepareCheckpoint(baseline string) (*Checkpoint, error) {
 // 要落库的整份正文 —— Finalize 交回的块(必须是它的前缀),外加收尾时追加在末尾的 notice。
 //
 // 与 PrepareCheckpoint 不同,它把 final 的每一块都重新编码、与已提交版本逐块比较:收尾时
-// 有不经累加器的就地改写(MarkRunningSubagentsCancelled / MarkUnansweredUserAsksExpired
+// 有不经累加器的就地改写(SettleInterruptedTurnCards / MarkUnansweredUserAsksExpired
 // 直接改 Finalize 交回的块指针),只看脏标记会漏掉它们。一轮只做一次,编码代价与原先
 // SetBlocks(final) 相同;省下的是写:只交出内容变了的块,不再整条删了重插。
 //

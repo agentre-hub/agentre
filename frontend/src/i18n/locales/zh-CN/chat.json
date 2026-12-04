@@ -260,6 +260,7 @@
       "completed": "已完成",
       "failed": "失败",
       "canceled": "已停止",
+      "unknown": "结果未知",
       "bash": "bash",
       "subagent": "子代理",
       "steps": "{{count}} 步",

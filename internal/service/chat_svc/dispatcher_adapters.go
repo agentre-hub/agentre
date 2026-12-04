@@ -211,7 +211,7 @@ func (a sessionTransitionerAdapter) MarkRunning(ctx context.Context, sess any, s
 // subagentFlipperAdapter 实现 turn.SubagentFlipper:把一个「不属于本轮」的后台任务
 // 终态落到它派遣卡真正所在的那条更早的消息上。
 //
-// 三步一致地收尾一次后台完成,与自主续轮那条路(driveAutonomousTurn 收尾处)同款:
+// 三步一致地收尾一次后台完成,与自主续轮那条路(autonomousTurnRun.settleCompletedTask)同款:
 // 定向重写持久化态 → 会话级流镜像让已打开的界面即时翻转 → 退出 bgRunning 集合让
 // 后台任务胶囊收敛。落库失败则整步放弃,不镜像也不清集合 —— 界面显示 completed 而
 // 库里还是 running,重开会话又变回去,比一直显示 running 更难排查。
@@ -219,6 +219,8 @@ type subagentFlipperAdapter struct {
 	svc    *chatSvc
 	sess   *chat_entity.Session
 	stream string
+	// pid 是这一轮所在的进程:重新叫起的任务回到后台运行集合时记在它名下。
+	pid agentruntime.ProcessID
 }
 
 func (a subagentFlipperAdapter) FlipSubagentStatus(ctx context.Context, toolCallID, taskID, status, summary string) error {
@@ -227,7 +229,7 @@ func (a subagentFlipperAdapter) FlipSubagentStatus(ctx context.Context, toolCall
 	}
 	// summary 是 CLI task_notification.summary(成功时子代理交回的报告,失败时中断
 	// 原因)。空串读作「这一帧没带」,FlipSubagentStatus 对空 summary 保持原值不动。
-	flipped, err := transcript_repo.Message().FlipSubagentStatus(ctx, a.sess.ID, toolCallID, taskID, status, summary)
+	flipped, err := a.svc.flipCard(ctx, a.sess.ID, toolCallID, taskID, status, summary)
 	if err != nil {
 		return err
 	}
@@ -236,40 +238,72 @@ func (a subagentFlipperAdapter) FlipSubagentStatus(ctx context.Context, toolCall
 	if flipped != "" {
 		toolCallID = flipped
 	}
-	// 镜像到**会话级**流:派遣卡随更早那条消息早已落库,不在任何 liveBlocks 里,
-	// per-turn 流那一路合并必然落空(同 subagentActivityEmitter 的理由)。
-	(&dispatcherEmitter{svc: a.svc}).Emit(ctx, AutonomousStreamName(a.sess.ID), map[string]any{
-		"kind":      string(StreamSubagentDone),
-		"toolUseId": toolCallID,
-		"info":      agentruntime.SubagentInfo{Status: status, Summary: summary},
-	})
+	a.svc.emitEarlierCardStatus(ctx, a.sess.ID, toolCallID, status, summary)
 	a.svc.reconcileBgRunningOnComplete(ctx, a.sess, toolCallID, a.stream)
 	return nil
+}
+
+// emitEarlierCardStatus 告诉打开着的界面:更早那条消息里的 toolCallID 那张卡改成了 status
+// (summary 非空时连同结论)。镜像到**会话级**流:派遣卡随更早那条消息早已落库,不在任何
+// liveBlocks 里,per-turn 流那一路合并必然落空(同 subagentActivityEmitter 的理由)。
+func (s *chatSvc) emitEarlierCardStatus(ctx context.Context, sessionID int64, toolCallID, status, summary string) {
+	s.emitEarlierCardInfo(ctx, sessionID, toolCallID, agentruntime.SubagentInfo{Status: status, Summary: summary})
+}
+
+// emitEarlierCardInfo 同 emitEarlierCardStatus,带一份完整的卡片快照(info 里带 Runs 时界面
+// 整段替换运行列表,省略时保留旧值)。
+func (s *chatSvc) emitEarlierCardInfo(ctx context.Context, sessionID int64, toolCallID string, info agentruntime.SubagentInfo) {
+	(&dispatcherEmitter{svc: s}).Emit(ctx, AutonomousStreamName(sessionID), map[string]any{
+		"kind":      string(StreamSubagentDone),
+		"toolUseId": toolCallID,
+		"info":      info,
+	})
 }
 
 // ResumeSubagentByTaskID 见 turn.SubagentFlipper:跨轮恢复时把更早那条消息里的派遣卡
 // 推回运行态,交回它所在的 tool_call_id。仓储那一步找不到就交回空串,调用方据此退回
 // 「在本轮另起一块」的既有行为。
+//
+// 与 FlipSubagentStatus 对称的三步:落库 → 会话级流镜像 → 回到 bgRunning 集合。完成时后两样
+// 都收掉了,只改库的话已打开的界面一直显示「已完成」(sess-5258)。落库失败 / 找不到卡时
+// 后两步都不做。
 func (a subagentFlipperAdapter) ResumeSubagentByTaskID(
 	ctx context.Context, taskID, status string,
 ) (string, error) {
 	if a.svc == nil || a.sess == nil || a.sess.ID <= 0 || taskID == "" {
 		return "", nil
 	}
-	return transcript_repo.Message().ResumeSubagentByTaskID(ctx, a.sess.ID, taskID, status)
+	owner, err := a.svc.resumeCard(ctx, a.sess.ID, taskID, status)
+	if err != nil || owner == "" {
+		return "", err
+	}
+	// 显式带上 status:CLI 的 task_started 帧不带它,只转发原帧的话界面上的卡还停在终态。
+	(&dispatcherEmitter{svc: a.svc}).Emit(ctx, AutonomousStreamName(a.sess.ID), map[string]any{
+		"kind":      string(StreamSubagentStarted),
+		"toolUseId": owner,
+		"info":      agentruntime.SubagentInfo{Status: status},
+	})
+	if a.svc.addProcessBgRunning(a.sess.ID, a.pid, owner) {
+		a.svc.emitBgRunningStatus(ctx, a.sess, a.stream)
+	}
+	return owner, nil
 }
 
 // newTurnContext 构造每轮 turn 的 TurnContext。stream 由调用方填(每轮 chat
-// session 不同)。
+// session 不同)。pid 是跑这一轮的本机 agent 进程(runner 不报时为 0),开始帧据它与
+// 宿主的任务归属表判断能否认领任务。
 func (s *chatSvc) newTurnContext(
 	assistantMsg *chat_entity.Message,
 	sess *chat_entity.Session,
 	stream string,
 	backendType string,
+	pid agentruntime.ProcessID,
 ) *turn.TurnContext {
 	launch := ""
+	var sessionID int64
 	if sess != nil {
 		launch = sess.PermissionModeAtLaunch
+		sessionID = sess.ID
 	}
 	tc := &turn.TurnContext{
 		AssistantMsg:         assistantMsg,
@@ -278,7 +312,10 @@ func (s *chatSvc) newTurnContext(
 		LaunchPermissionMode: launch,
 		SessionTransitioner:  sessionTransitionerAdapter{svc: s},
 		Waits:                turn.NewWaitTracker(),
-		SubagentFlipper:      subagentFlipperAdapter{svc: s, sess: sess, stream: stream},
+		SubagentFlipper:      subagentFlipperAdapter{svc: s, sess: sess, stream: stream, pid: pid},
+		SessionID:            sessionID,
+		ProcessID:            pid,
+		TaskOwners:           &s.taskOwners,
 	}
 	// 这一段 assistant 从此刻开始计时,生成表同时开走(工具空档由 tool 事件停/开)。
 	tc.StartGenerationAt(time.Now())

@@ -200,7 +200,7 @@ func newApprovalTurn(t *testing.T) (*turnTranscript, *memTranscript, *eventSink)
 		NotifyFor:  func(devicefp.Initiator) NotifierPort { return sink },
 	})
 	em := h.newEmitterFor(context.Background(), ctlTestConversation, "sha256:browser")
-	scribe, _, _ := h.beginTranscript(em, "", nil, transcript.UserSource{})
+	scribe, _, _ := h.beginTranscript(em, "", nil, transcript.UserSource{}, 0)
 	require.NotNil(t, scribe)
 	return scribe, mem, sink
 }
@@ -265,7 +265,7 @@ func TestTurnTranscript_GivenTurnFinishes_ThenCtlSessionsLetGoOfIt(t *testing.T)
 	})
 	em := h.newEmitterFor(context.Background(), ctlTestConversation, "sha256:browser")
 	ctl.bind(em.rid, em.peer, em.conversationID, DesktopCtlSession{}, false)
-	scribe, _, _ := h.beginTranscript(em, "", nil, transcript.UserSource{})
+	scribe, _, _ := h.beginTranscript(em, "", nil, transcript.UserSource{}, 0)
 	require.NotNil(t, scribe)
 	tok := ctl.Credentials(0, em.rid).Token
 	owner, ok := ctl.resolve(tok)

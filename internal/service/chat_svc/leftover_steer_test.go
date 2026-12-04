@@ -17,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
@@ -83,6 +84,8 @@ type leftoverRig struct {
 	mu      sync.Mutex
 	status  string
 	created []chat_entity.Message
+	// errors 落到消息上的非空 error_text,按写入顺序。
+	errors []string
 }
 
 func newLeftoverRig(t *testing.T, backendType engine_profile_entity.BackendType, runner agentruntime.Runtime) *leftoverRig {
@@ -123,7 +126,15 @@ func newLeftoverRig(t *testing.T, backendType engine_profile_entity.BackendType,
 	m.message.EXPECT().List(gomock.Any(), int64(100)).Return(nil, nil).AnyTimes()
 	m.message.EXPECT().LatestAssistant(gomock.Any(), int64(100)).Return(nil, nil).AnyTimes()
 	m.message.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
-	m.message.EXPECT().UpsertBlocks(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+	m.message.EXPECT().UpsertBlocks(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, msg *chat_entity.Message, _ []*transcript_entity.MessageBlock, _ int) error {
+			rig.mu.Lock()
+			defer rig.mu.Unlock()
+			if msg.ErrorText != "" {
+				rig.errors = append(rig.errors, msg.ErrorText)
+			}
+			return nil
+		}).AnyTimes()
 	m.message.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, msg *chat_entity.Message) error {
 		rig.mu.Lock()
 		defer rig.mu.Unlock()
@@ -142,6 +153,12 @@ func (rig *leftoverRig) roles() []string {
 		out = append(out, msg.Role)
 	}
 	return out
+}
+
+func (rig *leftoverRig) errorTexts() []string {
+	rig.mu.Lock()
+	defer rig.mu.Unlock()
+	return append([]string(nil), rig.errors...)
 }
 
 func (rig *leftoverRig) sessionStatus() string {

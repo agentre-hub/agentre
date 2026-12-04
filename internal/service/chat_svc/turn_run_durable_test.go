@@ -97,7 +97,7 @@ func newDurableSegmentationRig(t *testing.T, expectSegment bool) *durableSegment
 		assistantMsg: rig.assistant,
 		acc:          turn.New(),
 		segmentStart: time.Now(),
-		turnCtx:      svc.newTurnContext(rig.assistant, sess, "chat:100:9001", "claudecode"),
+		turnCtx:      svc.newTurnContext(rig.assistant, sess, "chat:100:9001", "claudecode", 0),
 		stream:       "chat:100:9001",
 	}
 	rig.ctx = ctx

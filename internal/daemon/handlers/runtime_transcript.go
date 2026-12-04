@@ -24,6 +24,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	transcripthandlers "github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 )
 
@@ -71,6 +72,11 @@ type turnTranscript struct {
 	pendingSteers []agentruntime.ConsumedSteer
 	// cards 改写住在更早消息里的后台任务派遣卡(轮外翻转)。nil = 没接 SubagentCardPort。
 	cards *finishedCards
+	// rid / pid / owners 进每一段的 TurnContext:这一轮所在会话的 backend 会话键、跑它的本机
+	// agent 进程(runtime 不报时为 0),以及 Daemon 级的任务归属表 —— 开始帧据此认领任务。
+	rid    int64
+	pid    agentruntime.ProcessID
+	owners *taskowner.Registry
 }
 
 // ctlApprovalCard 是一张审批卡连同它落在的那一段:消息与承接它的累加器。分段后 t.msg /
@@ -105,8 +111,11 @@ func (discardEmitter) Emit(context.Context, string, any) {}
 // 2026-09-07-host-transcript-user-input 决策 4)。带附件的一条用户消息占不止一帧,
 // 所以这里必须是区间而不是单个号。
 // 正因为这两个号要随应答走,本函数必须在 Run 的**同步段**跑完,不能留在 fanout 协程里。
+//
+// pid 是跑这一轮的本机 agent 进程(runtime 不报时为 0):这一轮的开始帧以它的名义认领任务。
 func (h *RuntimeHandlers) beginTranscript(
 	em *sessionEmitter, userText string, userBlocks []blocks.ContentBlock, source transcript.UserSource,
+	pid agentruntime.ProcessID,
 ) (*turnTranscript, int64, int64) {
 	if h.deps.Transcript == nil {
 		return nil, 0, 0
@@ -134,13 +143,11 @@ func (h *RuntimeHandlers) beginTranscript(
 		publish:        publish,
 		publisher:      transcript.NewFramePublisher(),
 		done:           make(chan struct{}),
+		rid:            em.rid,
+		pid:            pid,
+		owners:         &h.procs.owners,
 	}
-	if h.deps.SubagentCards != nil {
-		t.cards = &finishedCards{
-			finder: h.deps.SubagentCards, port: h.deps.Transcript,
-			conversationID: em.conversationID, publish: publish,
-		}
-	}
+	t.cards = h.cardsFor(em)
 	t.turnCtx = t.newTurnContext()
 	// 用户那一行起手就定稿了:它现在就该以持久帧的身份出去,取到的号排在这一轮的
 	// 最前面。晚发(等到补齐才编号)会让它排到这一轮的正文之后 —— 对端的转录里
@@ -154,14 +161,27 @@ func (h *RuntimeHandlers) beginTranscript(
 
 // newTurnContext 开一段的 TurnContext。Waits 是待决策 handler 要的那本账;SubagentFlipper
 // 让共用的 SubagentDone handler 把「不属于本轮」的后台任务终态翻到它派遣卡所在的那条更早
-// 的消息上。宿主那几格(AssistantMsg / Session)留空 —— 它们是桌面端的接线,不共用
-// (规格「复用边界」)。
+// 的消息上;SessionID / ProcessID / TaskOwners 让开始帧按进程认领任务(会话键用 backend 会话键,
+// 进程退出与点停止时按同一个键判断归属)。宿主那几格(AssistantMsg / Session)留空 —— 它们是
+// 桌面端的接线,不共用(规格「复用边界」)。
 func (t *turnTranscript) newTurnContext() *turn.TurnContext {
-	tc := &turn.TurnContext{Waits: turn.NewWaitTracker()}
+	tc := &turn.TurnContext{Waits: turn.NewWaitTracker(), SessionID: t.rid, ProcessID: t.pid, TaskOwners: t.owners}
 	if t.cards != nil {
 		tc.SubagentFlipper = t.cards
 	}
 	return tc
+}
+
+// cardsFor 交回这条会话改写更早消息里派遣卡的出口,改动作为持久帧推给 em 的对端。没接
+// SubagentCardPort 或转录出口时交回 nil。
+func (h *RuntimeHandlers) cardsFor(em *sessionEmitter) *finishedCards {
+	if h.deps.SubagentCards == nil || h.deps.Transcript == nil {
+		return nil
+	}
+	return &finishedCards{
+		finder: h.deps.SubagentCards, port: h.deps.Transcript, conversationID: em.conversationID,
+		publish: func(frame wire.EventFrame) { em.emit(wire.NotifyEvent, &frame) },
+	}
 }
 
 // finishBackgroundTask 把触发这一轮自主续轮的那个后台任务的终态翻到它的派遣卡上。
@@ -170,16 +190,25 @@ func (t *turnTranscript) newTurnContext() *turn.TurnContext {
 //
 // 不取 t.mu:卡住在更早那条消息里,不碰这一轮的累积状态。
 func (t *turnTranscript) finishBackgroundTask(ctx context.Context, task *agentruntime.CompletedBackgroundTask) {
-	if t == nil || t.cards == nil || task == nil || task.ToolCallID == "" {
+	if t == nil || t.cards == nil {
+		return
+	}
+	t.cards.finishBackgroundTask(ctx, task)
+}
+
+// finishBackgroundTask 见 turnTranscript.finishBackgroundTask;不依附任何一轮,agentred 收尾时
+// 拒开的自主续轮也用它写下触发那一轮的完成通知。
+func (c *finishedCards) finishBackgroundTask(ctx context.Context, task *agentruntime.CompletedBackgroundTask) {
+	if task == nil || task.ToolCallID == "" {
 		return
 	}
 	status := task.Status
 	if status == "" {
 		status = "completed"
 	}
-	if err := t.cards.FlipSubagentStatus(ctx, task.ToolCallID, task.TaskID, status, task.Summary); err != nil {
+	if err := c.FlipSubagentStatus(ctx, task.ToolCallID, task.TaskID, status, task.Summary); err != nil {
 		logger.Ctx(ctx).Warn("handlers.turnTranscript.finishBackgroundTask: flip failed",
-			zap.String("conversationId", t.conversationID),
+			zap.String("conversationId", c.conversationID),
 			zap.String("toolUseId", task.ToolCallID),
 			zap.String("taskId", task.TaskID),
 			zap.Error(err))
@@ -258,13 +287,14 @@ func (t *turnTranscript) publishDurable(
 }
 
 // publishMessageFrames 是 publishDurable 的本体:按 publisher 的台账挑出 msg 此刻该发的持久帧,
-// 取号、发布、记账。轮外改写一张更早的派遣卡(finishedCards)也走这一条 —— 只是那时的台账
+// 取号、发布、记账。publish 为 nil(没有对端在线)照样取号并记账:号落进台账,之后重连的对端
+// 从游标之后补得到。轮外改写一张更早的派遣卡(finishedCards)也走这一条 —— 只是那时的台账
 // 由改写前的正文现场种出来。
 func publishMessageFrames(
 	ctx context.Context, port TranscriptPort, publisher *transcript.FramePublisher,
 	publish func(frame wire.EventFrame), conversationID string, msg *transcript_entity.Message, final bool,
 ) (int64, int64) {
-	if msg == nil || publish == nil {
+	if msg == nil {
 		return 0, 0
 	}
 	keyed, err := transcript.ProjectKeyedMessage(conversationID, msg)
@@ -294,7 +324,9 @@ func publishMessageFrames(
 			lowest = seqs[index]
 		}
 		highest = max(highest, seqs[index])
-		publish(pending[index].Frame)
+		if publish != nil {
+			publish(pending[index].Frame)
+		}
 	}
 	publisher.Commit(pending)
 	return lowest, highest
@@ -556,6 +588,7 @@ func (t *turnTranscript) finish(ctx context.Context, frame wire.RunResultDoneFra
 // 这两样造一个来用。
 type finishedCards struct {
 	finder         SubagentCardPort
+	settler        SubagentCardSettlePort
 	port           TranscriptPort
 	conversationID string
 	publish        func(frame wire.EventFrame)
@@ -574,7 +607,7 @@ func (c *finishedCards) FlipSubagentStatus(ctx context.Context, toolCallID, _, s
 	if status == "" {
 		return nil
 	}
-	_, err := c.Patch(ctx, toolCallID, func(card *transcriptblocks.SubagentStateBlock) bool {
+	_, err := c.patchFor(ctx, toolCallID, status, func(card *transcriptblocks.SubagentStateBlock) bool {
 		if card.Origin == agentruntime.SubagentOriginAgrctl {
 			return transcripthandlers.FlipAgrctlCard(card, status, summary)
 		}
@@ -605,7 +638,15 @@ func (c *finishedCards) ResumeSubagentByTaskID(context.Context, string, string) 
 func (c *finishedCards) Patch(
 	ctx context.Context, toolCallID string, mutate func(card *transcriptblocks.SubagentStateBlock) bool,
 ) (bool, error) {
-	return c.rewrite(ctx, toolCallID, func(stored []blocks.StoredBlock, index int, card *transcriptblocks.SubagentStateBlock) ([]blocks.StoredBlock, bool, error) {
+	return c.patchFor(ctx, toolCallID, "", mutate)
+}
+
+// patchFor 同 Patch,update 是这次改写写下的状态(不带结果的改写为空):同一条对话里几张卡共用
+// toolCallID 时,改的是按共用规则能接住它的那张(SubagentCardPort.FindSubagentCardFor)。
+func (c *finishedCards) patchFor(
+	ctx context.Context, toolCallID, update string, mutate func(card *transcriptblocks.SubagentStateBlock) bool,
+) (bool, error) {
+	return c.rewriteFor(ctx, toolCallID, update, func(stored []blocks.StoredBlock, index int, card *transcriptblocks.SubagentStateBlock) ([]blocks.StoredBlock, bool, error) {
 		if !mutate(card) {
 			return stored, false, nil
 		}
@@ -616,6 +657,87 @@ func (c *finishedCards) Patch(
 		stored[index] = encoded
 		return stored, true, nil
 	})
+}
+
+// Settle 把 toolCallID 那张卡按共用的收尾规则改成终态(agent 进程已不在),并把改动作为持久帧
+// 取号、发布。交回是否改了卡:找不到卡、卡已有结果时都是 false,且既不取号也不发布。
+//
+// 落库走 settler(原始 JSON 写入,保留未知字段),所以这里不经 rewrite 的「解码重编」;取号与
+// 发布的口径与 rewrite 一致 —— 台账由改写前的正文现场种出来,只交出变了的帧。publish 为 nil
+// (启动清理时没有对端在线)也取号:之后重连的桌面端从台账里按游标补得到这次改动。
+func (c *finishedCards) Settle(ctx context.Context, toolCallID string) (bool, error) {
+	if c == nil || c.settler == nil || toolCallID == "" {
+		return false, nil
+	}
+	return c.settleWith(ctx, toolCallID,
+		func(ctx context.Context) (*transcript_entity.Message, error) {
+			return c.finder.FindSubagentCard(ctx, c.conversationID, toolCallID)
+		},
+		func(ctx context.Context) (bool, error) {
+			return c.settler.SettleSubagentCard(ctx, c.conversationID, toolCallID)
+		})
+}
+
+// settleWith 是 Settle 与 CardSettler.SettleListed 共用的收尾:在对话锁里 find 读出改写前的那条
+// 消息,settle 落库,再读一次、把变了的帧取号发布。find 交回 nil 时不调 settle。
+func (c *finishedCards) settleWith(
+	ctx context.Context, toolCallID string,
+	find func(context.Context) (*transcript_entity.Message, error), settle func(context.Context) (bool, error),
+) (bool, error) {
+	unlock := lockFinishedCards(c.conversationID)
+	defer unlock()
+	before, err := find(ctx)
+	if err != nil || before == nil {
+		return false, err
+	}
+	changed, err := settle(ctx)
+	if err != nil || !changed {
+		return false, err
+	}
+	after, err := find(ctx)
+	if err != nil || after == nil {
+		return true, err
+	}
+	c.publishRewritten(ctx, before, after, toolCallID)
+	return true, nil
+}
+
+// CardSettler 是 finishedCards 收尾的对外入口:daemon 在启动清理、进程退出与停止里用它收尾卡,
+// 不依附任何一轮。Publish 为 nil = 没有对端在线,只取号不发布。
+//
+// Settle 按 tool_call_id 找卡(停止请求只认得它),用 Cards / Settler;SettleListed 按清单给出的块
+// 身份收尾,用 Open。
+type CardSettler struct {
+	Cards      SubagentCardPort
+	Settler    SubagentCardSettlePort
+	Open       SubagentOpenCardPort
+	Transcript TranscriptPort
+	Publish    func(frame wire.EventFrame)
+}
+
+// Settle 收尾 conversationID 里 toolCallID 那张卡,见 finishedCards.Settle。
+func (s CardSettler) Settle(ctx context.Context, conversationID, toolCallID string) (bool, error) {
+	cards := &finishedCards{
+		finder: s.Cards, settler: s.Settler, port: s.Transcript,
+		conversationID: conversationID, publish: s.Publish,
+	}
+	return cards.Settle(ctx, toolCallID)
+}
+
+// SettleListed 收尾清单交出的那一张卡(按它的块身份,不按 tool_call_id 另找:同一条对话里几张卡
+// 可能共用一个 tool_call_id,按它找只认得最新的那张)。取号与发布同 Settle。
+func (s CardSettler) SettleListed(ctx context.Context, conversationID string, card UnfinishedSubagentCard) (bool, error) {
+	if s.Open == nil || card.ToolCallID == "" {
+		return false, nil
+	}
+	cards := &finishedCards{port: s.Transcript, conversationID: conversationID, publish: s.Publish}
+	return cards.settleWith(ctx, card.ToolCallID,
+		func(ctx context.Context) (*transcript_entity.Message, error) {
+			return s.Open.FindUnfinishedCardMessage(ctx, conversationID, card)
+		},
+		func(ctx context.Context) (bool, error) {
+			return s.Open.SettleUnfinishedSubagentCard(ctx, conversationID, card)
+		})
 }
 
 // Inject 把一批注入方事件(见 ctlbind:agrctl 绑定的 Subagent 帧与嵌套的 ToolCall / ToolResult)
@@ -703,6 +825,23 @@ func (c *finishedCards) rewrite(
 	ctx context.Context, toolCallID string,
 	edit func(stored []blocks.StoredBlock, index int, card *transcriptblocks.SubagentStateBlock) ([]blocks.StoredBlock, bool, error),
 ) (bool, error) {
+	return c.rewriteFor(ctx, toolCallID, "", edit)
+}
+
+// findCard 找回状态为 update 的改写会落到的那张卡所在的消息。不带结果的改写(update 为空)
+// 就是 FindSubagentCard 那一张。
+func (c *finishedCards) findCard(ctx context.Context, toolCallID, update string) (*transcript_entity.Message, error) {
+	if update == "" {
+		return c.finder.FindSubagentCard(ctx, c.conversationID, toolCallID)
+	}
+	return c.finder.FindSubagentCardFor(ctx, c.conversationID, toolCallID, update)
+}
+
+// rewriteFor 同 rewrite,找卡按状态为 update 的改写挑(见 patchFor)。
+func (c *finishedCards) rewriteFor(
+	ctx context.Context, toolCallID, update string,
+	edit func(stored []blocks.StoredBlock, index int, card *transcriptblocks.SubagentStateBlock) ([]blocks.StoredBlock, bool, error),
+) (bool, error) {
 	if c == nil || toolCallID == "" {
 		return false, nil
 	}
@@ -711,7 +850,7 @@ func (c *finishedCards) rewrite(
 	// 先写的(与桌面端仓储 transcript_repo.lockForSession 同一要求)。
 	unlock := lockFinishedCards(c.conversationID)
 	defer unlock()
-	msg, err := c.finder.FindSubagentCard(ctx, c.conversationID, toolCallID)
+	msg, err := c.findCard(ctx, toolCallID, update)
 	if err != nil || msg == nil {
 		return false, err
 	}
@@ -736,20 +875,25 @@ func (c *finishedCards) rewrite(
 	if err := c.port.Checkpoint(ctx, msg, before.BlocksJSON); err != nil {
 		return true, err
 	}
-	// 台账种成「改写前的正文已经全部发过」:它确实发过 —— 那条消息收口时整条都发了。
-	seeded, err := transcript.ProjectKeyedMessage(c.conversationID, &before)
+	c.publishRewritten(ctx, &before, msg, toolCallID)
+	return true, nil
+}
+
+// publishRewritten 把 before → msg 这次改写变了的持久帧取号并发布。台账种成「改写前的正文已经
+// 全部发过」:它确实发过 —— 那条消息收口时整条都发了。
+func (c *finishedCards) publishRewritten(ctx context.Context, before, msg *transcript_entity.Message, toolCallID string) {
+	seeded, err := transcript.ProjectKeyedMessage(c.conversationID, before)
 	if err != nil {
-		logger.Ctx(ctx).Warn("handlers.finishedCards.rewrite: project previous body failed; frames withheld",
+		logger.Ctx(ctx).Warn("handlers.finishedCards.publishRewritten: project previous body failed; frames withheld",
 			zap.Int64("messageId", msg.ID), zap.String("toolUseId", toolCallID), zap.Error(err))
-		return true, nil
+		return
 	}
 	publisher := transcript.NewFramePublisher()
 	publisher.Commit(seeded)
 	_, _ = publishMessageFrames(ctx, c.port, publisher, c.publish, c.conversationID, msg, true)
-	logger.Ctx(ctx).Info("handlers.finishedCards.rewrite: subagent card message rewritten",
+	logger.Ctx(ctx).Info("handlers.finishedCards.publishRewritten: subagent card message rewritten",
 		zap.String("conversationId", c.conversationID), zap.Int64("messageId", msg.ID),
 		zap.String("toolUseId", toolCallID))
-	return true, nil
 }
 
 // finishedCardLocks 是 finishedCards 轮外改写的对话级锁:conversation_id → *sync.Mutex。

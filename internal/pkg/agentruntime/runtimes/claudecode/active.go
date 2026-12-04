@@ -21,6 +21,11 @@ import (
 // 与现有顶层 claudecode.go.claudeActive 平行,emit channel 类型由
 // chan<- RuntimeEvent 换成 chan<- agentruntime.Event(其它字段一致)。
 type claudeActive struct {
+	// pid 是这个 claude 进程在宿主里的身份,spawn 时分配,随它的每条流报给宿主。
+	pid agentruntime.ProcessID
+	// exit 报这个进程何时退出、它交出的各类流何时交完(随 RunResult 交给宿主)。每交出一条
+	// 流(Run 的一轮、自主续轮 / 后台活动桥接)之前 Open,那条流关闭之后交回。
+	exit        *agentruntime.ProcessExitSource
 	sessionUUID string
 	handle      ccSessionHandle
 	steer       *httpgateway.SteerInbox
@@ -71,7 +76,8 @@ type claudeActive struct {
 	modeMu         sync.Mutex
 	permissionMode string
 
-	// contextWindow 是 spawn 时下发给 CLI 的 CLAUDE_CODE_MAX_CONTEXT_TOKENS(0 = 未下发)。
+	// contextWindow 是 CLI 这次启动实际按它压缩的窗口:下发的 CLAUDE_CODE_MAX_CONTEXT_TOKENS,
+	// 没下发时是 Claude 设置里的 autoCompactWindow(0 = 都没有)。
 	// 发布前直赋、之后只读;drainStream 在 init 帧上以它为准上报窗口。
 	contextWindow int
 
@@ -120,13 +126,34 @@ func (a *claudeActive) enterOutOfBand() {
 func (a *claudeActive) leaveOutOfBand() {
 	a.outOfBand.Add(-1)
 	a.mainThreadOutOfBand.Add(-1)
+	a.evictIfExited()
 }
 
 // enterSubagentActivity / leaveSubagentActivity 圈住一轮后台 subagent 活动轮的
 // drain 期。它同样占着帧流(空闲清扫要据此认为会话忙),
 // 但**不占主线** —— 见 mainThreadOutOfBand 的注释。
 func (a *claudeActive) enterSubagentActivity() { a.outOfBand.Add(1) }
-func (a *claudeActive) leaveSubagentActivity() { a.outOfBand.Add(-1) }
+func (a *claudeActive) leaveSubagentActivity() {
+	a.outOfBand.Add(-1)
+	a.evictIfExited()
+}
+
+// evictIfExited 在进程已退出、且没有任何一轮占着帧流时,把这条会话从池里摘掉。
+// 空闲时退出的进程留在池里,下一次下发权限模式会写进已关闭的 stdin、下一轮则报退出错误,
+// 白白失败一次;摘掉后前者得到 ErrNoActiveTurn、后者另起新进程。有一轮在跑时不动:
+// 那一轮的收尾自己会逐出死进程,而此刻 Close 会清掉它还要用的插话和等待表。
+// 退出信号、每一轮的收尾都会调到这里,所以不论进程在轮内还是轮外退出,总有一次看到「已退出且空闲」。
+// 池里已是别的进程(RemoveIf 比对身份)时不动。
+func (a *claudeActive) evictIfExited() {
+	if a.pool == nil || a.poolKey == "" || a.handle == nil || a.inTurn.Load() || a.outOfBand.Load() > 0 {
+		return
+	}
+	select {
+	case <-a.handle.Exited():
+		a.pool.RemoveIf(a.poolKey, a)
+	default:
+	}
+}
 
 // outOfBandActive 报告此刻是否有带外轮在流。
 func (a *claudeActive) outOfBandActive() bool { return a.outOfBand.Load() > 0 }
@@ -227,9 +254,8 @@ func (a *claudeActive) PID() int {
 	return 0
 }
 
-// Kill 硬杀底层子进程(整组 SIGKILL),是 CLISessionPool 在优雅关闭超出宽限期后的
-// 升级口。Close 走的是「关 stdin 等 CLI 自己退出」,对卡在 MCP 初始化、根本不读
-// stdin 的 CLI 永不返回 —— 那种条目只能靠这一刀收尾。
+// Kill 硬杀底层子进程(整组 SIGKILL),是 CLISessionPool 在关闭仍收不住时的兜底。
+// Close / Terminate 自己会在时限后强杀,这一刀只留给它们之外卡住的情形。
 func (a *claudeActive) Kill(ctx context.Context) error {
 	if a == nil || a.handle == nil {
 		return nil
@@ -237,10 +263,30 @@ func (a *claudeActive) Kill(ctx context.Context) error {
 	return a.handle.Kill(ctx)
 }
 
+// Close 平时关闭:关 stdin → 3 秒 → SIGTERM → 最多 5 秒 → 强杀,再清掉会话级登记。
 func (a *claudeActive) Close(ctx context.Context) error {
 	if a.handle != nil {
 		_ = a.handle.Close(ctx)
 	}
+	a.forget()
+	return nil
+}
+
+// Terminate 是退出流程用的直接收尾:跳过关 stdin 那一步,立刻 SIGTERM,最多 5 秒后强杀,
+// 再清掉会话级登记。与 Close 并发或重复调用时 SIGTERM 只发一次。
+func (a *claudeActive) Terminate(ctx context.Context) error {
+	if a == nil {
+		return nil
+	}
+	if a.handle != nil {
+		_ = a.handle.Terminate(ctx)
+	}
+	a.forget()
+	return nil
+}
+
+// forget 清掉这条会话在 steer / hook 定位 / 审批等待上的登记,关闭路径共用。
+func (a *claudeActive) forget() {
 	if a.steer != nil && a.sessionUUID != "" {
 		a.steer.Forget(a.sessionUUID)
 	}
@@ -253,7 +299,6 @@ func (a *claudeActive) Close(ctx context.Context) error {
 	a.permMu.Lock()
 	a.permWaiters = nil
 	a.permMu.Unlock()
-	return nil
 }
 
 func (a *claudeActive) registerPermWaiter(reqID, toolName string, rawInput json.RawMessage, out chan<- agentruntime.Event) {

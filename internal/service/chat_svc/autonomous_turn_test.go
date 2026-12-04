@@ -29,6 +29,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/mock_agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -938,7 +939,7 @@ func TestDriveAutonomousTurn_PersistFailure_InterruptDoesNotBlockWatcher(t *test
 
 // TestDriveAutonomousTurn_BackgroundTaskCompletionFlipsAndEmits 验证 Phase 3:
 // 自主轮带 CompletedTask 时,(a) emit 的 StreamAutonomousStarted 携带 CompletedTask
-// 身份(toolUseId+status),(b) finalize 后定向调 FlipSubagentStatus 把上一条消息里
+// 身份(toolUseId+status),(b) 开轮后定向调 FlipSubagentStatus 把上一条消息里
 // 的 subagent_state 块翻成 completed。
 func TestDriveAutonomousTurn_BackgroundTaskCompletionFlipsAndEmits(t *testing.T) {
 	convey.Convey("后台任务完成的自主轮回流完成 + 定向翻转", t, func() {
@@ -967,7 +968,9 @@ func TestDriveAutonomousTurn_BackgroundTaskCompletionFlipsAndEmits(t *testing.T)
 		m.message.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 		m.message.EXPECT().UpsertBlocks(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 
-		// 关键断言:finalize 后定向翻转上一条消息里的 subagent_state（含 summary）。
+		// 关键断言:定向翻转上一条消息里的 subagent_state（含 summary）。
+		// 卡所在的消息在这里不关心:读不到就不发给对端,落库照做。
+		m.message.EXPECT().FindAssistantForSubagentUpdate(gomock.Any(), int64(100), "tu1", gomock.Any()).Return(nil, nil)
 		m.message.EXPECT().
 			FlipSubagentStatus(gomock.Any(), int64(100), "tu1", "", "completed", "Background command completed").
 			Return("tu1", nil).Times(1)
@@ -1040,6 +1043,9 @@ func TestDriveAutonomousTurn_CompletionOfAResumedTask_FlipsTheOriginalCard(t *te
 		m.message.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 		m.message.EXPECT().UpsertBlocks(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 
+		// 卡所在的消息在这里不关心:读不到就不发给对端,落库照做。
+		m.message.EXPECT().FindAssistantForSubagentUpdate(gomock.Any(), int64(100), "tu-B", gomock.Any()).Return(nil, nil)
+		m.message.EXPECT().FindAssistantBySubagentTaskID(gomock.Any(), int64(100), "T").Return(nil, nil)
 		m.message.EXPECT().
 			FlipSubagentStatus(gomock.Any(), int64(100), "tu-B", "T", "completed", "报告").
 			Return("tu-A", nil).Times(1)
@@ -1064,6 +1070,110 @@ func TestDriveAutonomousTurn_CompletionOfAResumedTask_FlipsTheOriginalCard(t *te
 		}
 		require.NotNil(t, done, "应通知界面翻转那张卡")
 		assert.Equal(t, "tu-A", done.ToolCallID)
+	})
+}
+
+// TestDriveAutonomousTurn_TaskResumedWithinItsOwnCompletionTurn_StaysRunning 是 sess-5258 的
+// 回归:子代理完成触发自主轮,主代理在**这一轮里**又用 SendMessage 把它叫起来。完成先发生、
+// 恢复后发生,最后落库的必须是恢复后的 running;此前「完成」拖到收尾才写,把恢复盖掉,
+// 卡片显示已完成而子代理还在跑,后台任务列表里也少了它。
+func TestDriveAutonomousTurn_TaskResumedWithinItsOwnCompletionTurn_StaysRunning(t *testing.T) {
+	convey.Convey("Given 子代理完成触发的自主轮,When 同一轮里它又被恢复,Then 收尾后仍是运行中", t, func() {
+		m := setupChatTest(t)
+		ctx := m.ctx
+
+		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
+		be := &engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{ID: 12, Type: "claudecode"}}
+
+		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
+		m.dbMock.ExpectBegin()
+		m.message.EXPECT().NextSeq(gomock.Any(), int64(100)).Return(5, nil)
+		m.message.EXPECT().Create(gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, msg *chat_entity.Message) error {
+				msg.ID = 2001
+				return nil
+			}).Times(1)
+		m.session.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+		m.dbMock.ExpectCommit()
+		m.message.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+		m.message.EXPECT().UpsertBlocks(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+
+		// 更早那条消息里的派遣卡:按仓储真正的改写规则,依调用次序就地改写。
+		card := []byte(`{"parent_tool_call_id":"tu-A","task_id":"T","kind":"local_agent","status":"running"}`)
+		// 卡所在的消息在这里不关心:读不到就不发给对端,落库照做。
+		m.message.EXPECT().FindAssistantForSubagentUpdate(gomock.Any(), int64(100), "tu-A", gomock.Any()).Return(nil, nil)
+		m.message.EXPECT().FindAssistantBySubagentTaskID(gomock.Any(), int64(100), "T").Return(nil, nil)
+		m.message.EXPECT().
+			FlipSubagentStatus(gomock.Any(), int64(100), "tu-A", "T", "completed", "第一段报告").
+			DoAndReturn(func(_ context.Context, _ int64, _, _, status, summary string) (string, error) {
+				next, _, err := transcript_repo.FlipSubagentInBlockData(card, status, summary)
+				card = next
+				return "tu-A", err
+			}).Times(1)
+		// 卡所在的消息在这里不关心:读不到就不发给对端,落库照做。
+		m.message.EXPECT().FindAssistantBySubagentTaskID(gomock.Any(), int64(100), "T").Return(nil, nil)
+		m.message.EXPECT().
+			ResumeSubagentByTaskID(gomock.Any(), int64(100), "T", "running").
+			DoAndReturn(func(_ context.Context, _ int64, taskID, status string) (string, error) {
+				next, _, err := transcript_repo.ResumeSubagentInBlockData(card, taskID, status)
+				card = next
+				return "tu-A", err
+			}).Times(1)
+
+		evs := make(chan agentruntime.Event, 3)
+		evs <- agentruntime.TextDelta{Text: "报告看完了,让它接着改"}
+		evs <- agentruntime.ToolCall{ID: "tu-B", Name: "SendMessage", Input: json.RawMessage(`{"to":"T"}`)}
+		// 真实 task_started 帧不带 status。
+		evs <- agentruntime.SubagentStarted{
+			ToolCallID: "tu-B",
+			Info:       agentruntime.SubagentInfo{TaskID: "T", Kind: "local_agent"},
+		}
+		close(evs)
+		chat_svc.DriveAutonomousTurnForTest(ctx, m.svc, 100, be, agentruntime.AutonomousTurn{
+			Events:  evs,
+			Result:  &agentruntime.RunResult{ProviderSessionID: "sess-abc"},
+			Trigger: "background_task",
+			CompletedTask: &agentruntime.CompletedBackgroundTask{
+				ToolCallID: "tu-A", TaskID: "T", Status: "completed", Summary: "第一段报告",
+			},
+		})
+
+		var got struct {
+			Status  string `json:"status"`
+			Summary string `json:"summary"`
+			Resumes []struct {
+				Status  string `json:"status"`
+				Summary string `json:"summary"`
+			} `json:"resumes"`
+		}
+		require.NoError(t, json.Unmarshal(card, &got))
+		assert.Equal(t, "running", got.Status, "恢复发生在完成之后,卡片应停在运行中")
+		assert.Empty(t, got.Summary, "恢复后还在跑,不该显示上一段的结论")
+		require.Len(t, got.Resumes, 1)
+		assert.Equal(t, "completed", got.Resumes[0].Status, "被恢复的那一段是正常完成的")
+		assert.Equal(t, "第一段报告", got.Resumes[0].Summary)
+
+		// 已打开的界面按会话级流的先后合并:最后一次状态同样得是运行中。
+		var shown string
+		var ended *chat_svc.ChatStreamEvent
+		for _, ev := range m.events {
+			p, ok := ev.Payload.(chat_svc.ChatStreamEvent)
+			if !ok {
+				continue
+			}
+			if p.Kind == chat_svc.StreamSessionStatus {
+				cp := p
+				ended = &cp
+			}
+			if ev.Name == chat_svc.AutonomousStreamName(100) && p.ToolCallID == "tu-A" &&
+				p.Subagent != nil && p.Subagent.Status != "" {
+				shown = p.Subagent.Status
+			}
+		}
+		assert.Equal(t, "running", shown)
+		require.NotNil(t, ended)
+		require.NotNil(t, ended.SessionStatus)
+		assert.True(t, ended.SessionStatus.BgRunning, "会话收尾时仍有后台子代理在跑")
 	})
 }
 
@@ -1197,10 +1307,10 @@ func TestDriveAutonomousTurn_KeepsBackgroundSubagentRunning(t *testing.T) {
 	})
 }
 
-// 轮被截断(StopErr)时 CLI 已经不在了,后台任务也等不到 SubagentDone —— 此时仍要
-// 全部翻 canceled,否则卡片永远转。
-func TestDriveAutonomousTurn_TruncatedTurn_CancelsBackgroundSubagent(t *testing.T) {
-	convey.Convey("自主轮被截断时后台 subagent 也翻 canceled", t, func() {
+// 轮被截断(StopErr)不等于进程退出,这里也不知道是哪个进程:后台任务不随这一轮收尾,
+// 交给进程退出时按归属处理,归属不明的留到下次启动(规格 2026-12-01「什么时候处理」)。
+func TestDriveAutonomousTurn_TruncatedTurn_LeavesBackgroundSubagentRunning(t *testing.T) {
+	convey.Convey("自主轮被截断时后台 subagent 不随这一轮收尾", t, func() {
 		m := setupChatTest(t)
 		ctx := m.ctx
 
@@ -1250,9 +1360,9 @@ func TestDriveAutonomousTurn_TruncatedTurn_CancelsBackgroundSubagent(t *testing.
 
 		chat_svc.DriveAutonomousTurnForTest(ctx, m.svc, 100, be, at)
 
-		convey.Convey("后台 subagent_state 落库为 canceled", func() {
+		convey.Convey("后台 subagent_state 仍落库为 running", func() {
 			require.NotEmpty(t, finalBlocksJSON, "应落库 assistant blocks")
-			assert.Equal(t, "canceled", subagentStatusInBlocks(t, finalBlocksJSON, "sub-bg"))
+			assert.Equal(t, "running", subagentStatusInBlocks(t, finalBlocksJSON, "sub-bg"))
 		})
 	})
 }
@@ -1831,6 +1941,11 @@ func setupCatchUpTurn(t *testing.T) *catchUpTurnMocks {
 			return &chat_entity.Message{ID: 6300, SessionID: 100, Role: "assistant", BlocksJSON: `[` +
 				`{"type":"tool_use","data":{"id":"T","name":"Bash","input":{"command":"agrctl send --wait","run_in_background":true}}},` +
 				`{"type":"subagent_state","data":` + string(data) + `}]`}, nil
+		}).AnyTimes()
+	// 一次改写之前读它所在的消息:只有一张卡,与不带结果的读是同一张。
+	m.message.EXPECT().FindAssistantForSubagentUpdate(gomock.Any(), int64(100), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, sessionID int64, toolCallID, _ string) (*chat_entity.Message, error) {
+			return m.message.FindAssistantBySubagentToolCallID(ctx, sessionID, toolCallID)
 		}).AnyTimes()
 	m.message.EXPECT().PatchSubagentState(gomock.Any(), int64(100), "T", gomock.Any()).DoAndReturn(
 		func(_ context.Context, _ int64, _ string, mutate func(*transcriptblocks.SubagentStateBlock) bool) (bool, error) {

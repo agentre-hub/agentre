@@ -65,6 +65,9 @@ type Runtime struct {
 
 	// locations 按会话给工具事件标上所在目录(Pi 没有结构化位置信号,从 bash 命令文本识别)。
 	locations shellloc.Registry
+
+	// exitWatches 让池里每个 RPC 进程只挂一个退出等待者(进程跨轮复用,见 evictIfExited)。
+	exitWatches agentruntime.ExitWatches
 }
 
 type PreparedRun interface {
@@ -364,6 +367,12 @@ func (p *preparedRun) Start(ctx context.Context) (<-chan agentruntime.Event, *ag
 	p.started = true
 	p.startMu.Unlock()
 
+	// 先登记这一轮的流再发 prompt:进程在这一轮里退出时,宿主要等这一轮交完。
+	var exit *agentruntime.ProcessExitSource
+	if reporter, ok := p.sess.(processExitReporter); ok {
+		exit = reporter.ProcessExit()
+	}
+	closeTurn := exit.Open(agentruntime.ProcessStreamTurns)
 	var (
 		s   stream
 		err error
@@ -383,8 +392,20 @@ func (p *preparedRun) Start(ctx context.Context) (<-chan agentruntime.Event, *ag
 		)
 	}
 	if err != nil {
+		closeTurn()
 		_ = p.Close(context.Background())
 		return nil, nil, mapSessionError(err)
+	}
+	if exit == nil {
+		// 进程在这一轮开流时才起来(没有预先准备的那条路):这时才拿得到它的记录。
+		if reporter, ok := p.sess.(processExitReporter); ok {
+			exit = reporter.ProcessExit()
+			closeTurn = exit.Open(agentruntime.ProcessStreamTurns)
+		}
+	}
+	if exit != nil && p.poolKey != "" {
+		rt, sessionID, poolKey, sess := p.runtime, p.req.SessionID, p.poolKey, p.sess
+		rt.exitWatches.Arm(exit.Exited(), func() { rt.evictIfExited(sessionID, poolKey, sess) })
 	}
 	active := &activeSession{stream: p.sess.ActiveStream(), interrupter: p.sess.ActiveInterruptor(), compact: p.req.Compact}
 	p.runtime.register(p.req.SessionID, active)
@@ -395,6 +416,10 @@ func (p *preparedRun) Start(ctx context.Context) (<-chan agentruntime.Event, *ag
 		providerSessionID = strings.TrimSpace(p.sess.ID())
 	}
 	result := &agentruntime.RunResult{ProviderSessionID: providerSessionID, Model: p.modelID, TurnToken: active.turnToken.Add(1)}
+	if exit != nil {
+		result.ProcessID = exit.ProcessID()
+		result.ProcessExit = exit
+	}
 	logFields := make([]zap.Field, 0, 7)
 	logFields = append(logFields,
 		zap.Int64("sessionId", p.req.SessionID),
@@ -408,6 +433,7 @@ func (p *preparedRun) Start(ctx context.Context) (<-chan agentruntime.Event, *ag
 	logger.Ctx(ctx).Info("piagent.Runtime: turn started", logFields...)
 
 	go func() {
+		defer closeTurn()
 		defer close(out)
 		defer p.runtime.unregister(p.req.SessionID, active)
 		defer func() { p.release(result, active) }()
@@ -461,6 +487,7 @@ func (p *preparedRun) closeTurn(ctx context.Context) {
 			_ = p.prepared.Close(ctx)
 		}
 		p.runtime.unregisterPrepared(p.req.SessionID, p, p.runtime.pool.MarkIdle)
+		p.runtime.evictIfExited(p.req.SessionID, p.poolKey, p.sess)
 	})
 }
 
@@ -640,6 +667,30 @@ func (r *Runtime) unregisterPrepared(sessionID int64, owner *preparedRun, settle
 	return true
 }
 
+// evictIfExited 在 sess 的 RPC 进程已退出、且这条会话没有一轮占着它时,把它从池里摘掉。
+// 空闲时退出的进程留在池里,下一次切换模型会写进已关闭的 stdin、下一轮则在死进程上失败,
+// 白白失败一次;摘掉后前者得到 ErrNoActiveTurn、后者另起新进程。有一轮占着时不动:那一轮
+// 的收尾自己会处理,而关掉会话会打断它。退出信号与每一轮的收尾都会调到这里。池键下已是
+// 别的会话(新进程顶替了旧的)时 RemoveIf 不动。
+func (r *Runtime) evictIfExited(sessionID int64, poolKey string, sess sessionHandle) {
+	if poolKey == "" || r.turnInFlight(sessionID) {
+		return
+	}
+	reporter, ok := sess.(processExitReporter)
+	if !ok {
+		return
+	}
+	exit := reporter.ProcessExit()
+	if exit == nil {
+		return
+	}
+	select {
+	case <-exit.Exited():
+		r.pool.RemoveIf(poolKey, sess)
+	default:
+	}
+}
+
 func (a *activeSession) setAbortRequested(requested bool) {
 	a.mu.Lock()
 	a.abortRequested = requested
@@ -762,7 +813,9 @@ func drainStream(ctx context.Context, req agentruntime.RunRequest, loc *shellloc
 	if stopErr != nil {
 		stopErr = mapSessionError(stopErr)
 		result.StopErr = stopErr
-		if errors.Is(stopErr, agentruntime.ErrAborted) {
+		if errors.Is(stopErr, agentruntime.ErrAborted) || pkgpi.IsProcessExit(stopErr) {
+			// Pi 的子代理跑在它自己的进程里:进程退出后没结束的运行不会再有结果,
+			// 和用户中断一样记为已停止。
 			finalizeAbortedSubagents(out, trackers)
 		} else {
 			finalizeIncompleteSubagents(out, trackers, true)

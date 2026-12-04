@@ -137,6 +137,10 @@ type MessageRepo interface {
 	// 读-改-写之间对方的写入不会丢,mutate 看到的总是最新那份。mutate 在锁内运行,不得做 IO。
 	// 交回是否定位到了那块;toolCallID 空 / 无命中时 (false, nil),mutate 不被调用。
 	PatchSubagentState(ctx context.Context, sessionID int64, toolCallID string, mutate func(*blocks.SubagentStateBlock) bool) (bool, error)
+	// PatchSubagentStateFor 同 PatchSubagentState,update 是这次改写写下的状态(不带结果的改写为空):
+	// 同一会话里几张卡共用这个 tool_call_id 时,在同一把会话锁里按共用规则(handlers.RouteSharedCard)
+	// 挑出能接住它的那张再改。卡在、但没有一张能接住时 (true, nil),mutate 不被调用。
+	PatchSubagentStateFor(ctx context.Context, sessionID int64, toolCallID, update string, mutate func(*blocks.SubagentStateBlock) bool) (bool, error)
 	// AppendSubagentChildren 把后台 subagent 内部产生的子块追加进发起消息里对应
 	// subagent_state 块的 nested_tool_call_ids,同时把 childBlocksJSON 里的 StoredBlock
 	// 作为新块行追加到该消息正文末尾。childIDs 自动去重(跳过已在数组中的 id)。
@@ -146,6 +150,17 @@ type MessageRepo interface {
 	// tool_call_id==toolCallID 的块,返回它的宿主消息(后台 subagent 的发起卡所在消息)。
 	// toolCallID 空 / 无命中 / 该会话没有这类块时返回 (nil, nil)。仅读取定位,不改写。
 	FindAssistantBySubagentToolCallID(ctx context.Context, sessionID int64, toolCallID string) (*transcript_entity.Message, error)
+	// FindAssistantForSubagentUpdate 同 FindAssistantBySubagentToolCallID,但交回的是一次状态为 update
+	// 的改写会落到的那张卡所在的消息:同一会话里几张卡共用这个 tool_call_id 时,按共用规则
+	// (handlers.RouteSharedCard)挑。没有一张能接住它时 (nil, nil)。
+	FindAssistantForSubagentUpdate(ctx context.Context, sessionID int64, toolCallID, update string) (*transcript_entity.Message, error)
+	// FindAssistantBySubagentTaskID 按 CLI task_id 找回承载它的 subagent_state 块所在的消息
+	// (连同全部正文),认的是按 task_id 翻转 / 恢复会改写的那同一张卡(新消息在前的第一张)。
+	// 调用方在改写之前读出它,改写之后才比得出哪些帧变了。taskID 空 / 无命中时 (nil, nil)。
+	FindAssistantBySubagentTaskID(ctx context.Context, sessionID int64, taskID string) (*transcript_entity.Message, error)
+	// FindSubagentToolCallIDByTaskID 按 CLI task_id 认出承载它的 subagent_state 块的 tool_call_id,
+	// 认的是同一张卡(新消息在前的第一张)。只读定位。taskID 空 / 无命中时 ("", nil)。
+	FindSubagentToolCallIDByTaskID(ctx context.Context, sessionID int64, taskID string) (string, error)
 	// LatestAssistant 取某会话 seq 最大的一条 assistant 消息(无 → nil,nil)。
 	// 用于 peek 运行中子任务的当前输出（read 工具的 running 分支）。
 	LatestAssistant(ctx context.Context, sessionID int64) (*transcript_entity.Message, error)
@@ -160,12 +175,47 @@ type MessageRepo interface {
 	// 块表按 type 点查、JSON 判据在 SQL 里收窄,不读任何消息正文。解不开的块跳过
 	// (记 warn),不挡住其余的卡。
 	ListOpenAgrctlCards(ctx context.Context) ([]OpenAgrctlCard, error)
+	// ListUnfinishedNativeCards 列出**本机执行**的会话里、宿主消息建于 createdBefore 之前、
+	// 状态为 running / waiting 或旧值 stopped 的原生卡(origin 不是 agrctl)的定位键。桌面
+	// 启动清理用它找上一个进程留下、再没有人会给它写终态的卡。界限看宿主消息的 createtime:
+	// 改卡会推宿主消息的版本(updatetime),那一列说明不了卡是什么时候建的。本机判据与
+	// ListOpenAgrctlCards 相同;压缩过的块在 Go 里解码再判,解不开的块跳过(记 warn)。
+	ListUnfinishedNativeCards(ctx context.Context, createdBefore time.Time) ([]UnfinishedCard, error)
+	// ListAllUnfinishedNativeCards 同上,给没有 chat_sessions 的 agentred 库用:不限会话、
+	// 不设时间界限(它在接受连接之前清扫,此时库里没有这次运行的卡)。
+	ListAllUnfinishedNativeCards(ctx context.Context) ([]UnfinishedCard, error)
+	// ListSessionUnfinishedNativeCards 同上,只列 sessionID 这一条会话(不看执行位置、不设时间
+	// 界限):agent 进程退出时宿主据它找这个进程在那条会话里可能还拥有的卡。
+	ListSessionUnfinishedNativeCards(ctx context.Context, sessionID int64) ([]UnfinishedCard, error)
+	// SettleSubagentState 把本会话里 tool_call_id==toolCallID 的那张卡按
+	// handlers.SettleUnfinishedSubagent 收尾(agent 进程已不在、任务没有结果时的终态),在同一把
+	// 会话锁里读-判-写:只改卡与各运行的 status,块里其余字段(含本版本不认识的)原样保留,
+	// 压缩过的块照样解出再按阈值写回;改了才写,并推宿主消息的版本。交回收尾后的卡;找不到卡
+	// 或卡不需要改时 (nil, nil)。
+	SettleSubagentState(ctx context.Context, sessionID int64, toolCallID string) (*blocks.SubagentStateBlock, error)
+	// SettleUnfinishedCard 与 SettleSubagentState 同一规则、同一种写法,但认的是清单交出的那一块
+	// (card 的会话、消息与下标,tool_call_id 也要对上),不按 tool_call_id 另找:同一会话里可能有
+	// 好几张卡共用一个 tool_call_id,按它找只认得最新的那张。块已不在或已有结果时 (nil, nil)。
+	SettleUnfinishedCard(ctx context.Context, card UnfinishedCard) (*blocks.SubagentStateBlock, error)
 }
 
 // MessageVersion 是一条消息的 id 与它当前的版本(chat_messages.updatetime)。
 type MessageVersion struct {
 	ID      int64 `gorm:"column:id"`
 	Version int64 `gorm:"column:updatetime"`
+}
+
+// UnfinishedCard 是一张没有结果的原生卡的定位键(可直接交给 SettleUnfinishedCard),连同它的
+// CLI task_id(可能为空),宿主据此判断这次运行里有没有进程接手过这个任务。
+//
+// 块自己的身份是 MessageID + BlockIdx:同一会话里几张卡可能共用一个 tool_call_id(常见的是一张
+// 已完成、一张仍在运行中),只凭 tool_call_id 分不出它们。
+type UnfinishedCard struct {
+	SessionID  int64
+	MessageID  int64
+	BlockIdx   int
+	ToolCallID string
+	TaskID     string
 }
 
 // OpenAgrctlCard 是一张未收尾 agrctl 卡的定位键,可直接交给 PatchSubagentState。
@@ -483,8 +533,12 @@ func SubagentStateFromBlockData(data []byte) (string, string, error) {
 // 改写后的正文写回**那一个块行**,不再读出并重写宿主消息的全部块。rewrite 返回
 // (重写后的正文, 是否改写过, error)。命中不到目标块时静默返回 (false, nil):任务可能已
 // evict / 非本会话。
+//
+// update 是这次改写写下的状态(不带结果的改写为空):同一会话里几张卡共用这个 tool_call_id 时,
+// 按它挑出能合法接住的那张(findRoutedSubagentStateBlock)。卡在、但没有一张能接住时 (true, nil),
+// 什么都不写。
 func (r *messageRepo) rewriteSubagentBlock(
-	ctx context.Context, sessionID int64, toolCallID string,
+	ctx context.Context, sessionID int64, toolCallID, update string,
 	rewrite func(data []byte) ([]byte, bool, error),
 ) (bool, error) {
 	// serialize read-modify-write per session to avoid lost-update races between
@@ -493,9 +547,9 @@ func (r *messageRepo) rewriteSubagentBlock(
 	mu.Lock()
 	defer mu.Unlock()
 
-	row, err := findSubagentStateBlock(ctx, sessionID, toolCallID)
+	row, located, err := findRoutedSubagentStateBlock(ctx, sessionID, toolCallID, update)
 	if err != nil || row == nil {
-		return false, err
+		return located && err == nil, err
 	}
 	return true, rewriteBlockRow(ctx, row, rewrite)
 }
@@ -545,7 +599,7 @@ func (r *messageRepo) FlipSubagentStatus(
 	flip := func(data []byte) ([]byte, bool, error) {
 		return FlipSubagentInBlockData(data, status, summary)
 	}
-	hit, err := r.rewriteSubagentBlock(ctx, sessionID, toolCallID, flip)
+	hit, err := r.rewriteSubagentBlock(ctx, sessionID, toolCallID, status, flip)
 	if err != nil {
 		return "", err
 	}
@@ -570,29 +624,38 @@ func (r *messageRepo) flipSubagentByTaskID(
 	mu.Lock()
 	defer mu.Unlock()
 
-	rows, err := findSubagentStateBlocks(ctx, sessionID)
-	if err != nil {
+	row, err := findSubagentStateBlockByTaskID(ctx, sessionID, taskID)
+	if err != nil || row == nil {
 		return "", err
 	}
+	logger.Ctx(ctx).Info("chat_repo.FlipSubagentStatus: located subagent card by task id",
+		zap.Int64("sessionId", sessionID), zap.String("taskId", taskID),
+		zap.String("toolUseId", row.ToolCallID))
+	return row.ToolCallID, rewriteBlockRow(ctx, row, rewrite)
+}
+
+// findSubagentStateBlockByTaskID 交回本会话里承载 taskID 的第一个 subagent_state 块行(新消息
+// 在前);没有时 nil。按 task_id 翻转与找回宿主消息共用这一处,ResumeSubagentByTaskID 按同一
+// 顺序认的也是这第一张 —— 改写之前读出的宿主消息因此正是会被改写的那一条。
+func findSubagentStateBlockByTaskID(ctx context.Context, sessionID int64, taskID string) (*transcript_entity.MessageBlock, error) {
+	rows, err := findSubagentStateBlocks(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
 	for i := range rows {
-		row := &rows[i]
-		data, err := transcript_entity.DecodeBlockData(row.Codec, row.Data)
+		data, err := transcript_entity.DecodeBlockData(rows[i].Codec, rows[i].Data)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		got, _, err := SubagentStateFromBlockData(data)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		if got != taskID {
-			continue
+		if got == taskID {
+			return &rows[i], nil
 		}
-		logger.Ctx(ctx).Info("chat_repo.FlipSubagentStatus: located subagent card by task id",
-			zap.Int64("sessionId", sessionID), zap.String("taskId", taskID),
-			zap.String("toolUseId", row.ToolCallID))
-		return row.ToolCallID, rewriteBlockRow(ctx, row, rewrite)
 	}
-	return "", nil
+	return nil, nil
 }
 
 func (r *messageRepo) ResumeSubagentByTaskID(
@@ -660,7 +723,7 @@ func (r *messageRepo) PatchSubagentProgress(ctx context.Context, sessionID int64
 	if toolCallID == "" || p.IsZero() {
 		return nil
 	}
-	_, err := r.rewriteSubagentBlock(ctx, sessionID, toolCallID, func(data []byte) ([]byte, bool, error) {
+	_, err := r.rewriteSubagentBlock(ctx, sessionID, toolCallID, "", func(data []byte) ([]byte, bool, error) {
 		return PatchSubagentProgressInBlockData(data, p)
 	})
 	return err
@@ -669,10 +732,21 @@ func (r *messageRepo) PatchSubagentProgress(ctx context.Context, sessionID int64
 func (r *messageRepo) PatchSubagentState(
 	ctx context.Context, sessionID int64, toolCallID string, mutate func(*blocks.SubagentStateBlock) bool,
 ) (bool, error) {
+	return r.PatchSubagentStateFor(ctx, sessionID, toolCallID, "", mutate)
+}
+
+func (r *messageRepo) PatchSubagentStateFor(
+	ctx context.Context, sessionID int64, toolCallID, update string, mutate func(*blocks.SubagentStateBlock) bool,
+) (bool, error) {
 	if toolCallID == "" || mutate == nil {
 		return false, nil
 	}
-	return r.rewriteSubagentBlock(ctx, sessionID, toolCallID, func(data []byte) ([]byte, bool, error) {
+	return r.rewriteSubagentBlock(ctx, sessionID, toolCallID, update, mutateSubagentState(mutate))
+}
+
+// mutateSubagentState 把块正文解成 SubagentStateBlock 交给 mutate,mutate 交回 true 才重新编码写回。
+func mutateSubagentState(mutate func(*blocks.SubagentStateBlock) bool) func(data []byte) ([]byte, bool, error) {
+	return func(data []byte) ([]byte, bool, error) {
 		var sb blocks.SubagentStateBlock
 		if err := json.Unmarshal(data, &sb); err != nil {
 			return data, false, err
@@ -685,7 +759,7 @@ func (r *messageRepo) PatchSubagentState(
 			return data, false, err
 		}
 		return buf, true, nil
-	})
+	}
 }
 
 // decodeBlockObject 把一个块的正文解成 map。数字字段(total_tokens / duration_ms /
@@ -872,6 +946,39 @@ func (r *messageRepo) FindAssistantBySubagentToolCallID(ctx context.Context, ses
 		return nil, err
 	}
 	return r.Find(ctx, row.MessageID)
+}
+
+func (r *messageRepo) FindAssistantForSubagentUpdate(ctx context.Context, sessionID int64, toolCallID, update string) (*transcript_entity.Message, error) {
+	if toolCallID == "" {
+		return nil, nil
+	}
+	row, _, err := findRoutedSubagentStateBlock(ctx, sessionID, toolCallID, update)
+	if err != nil || row == nil {
+		return nil, err
+	}
+	return r.Find(ctx, row.MessageID)
+}
+
+func (r *messageRepo) FindAssistantBySubagentTaskID(ctx context.Context, sessionID int64, taskID string) (*transcript_entity.Message, error) {
+	if taskID == "" {
+		return nil, nil
+	}
+	row, err := findSubagentStateBlockByTaskID(ctx, sessionID, taskID)
+	if err != nil || row == nil {
+		return nil, err
+	}
+	return r.Find(ctx, row.MessageID)
+}
+
+func (r *messageRepo) FindSubagentToolCallIDByTaskID(ctx context.Context, sessionID int64, taskID string) (string, error) {
+	if taskID == "" {
+		return "", nil
+	}
+	row, err := findSubagentStateBlockByTaskID(ctx, sessionID, taskID)
+	if err != nil || row == nil {
+		return "", err
+	}
+	return row.ToolCallID, nil
 }
 
 func (r *messageRepo) DeleteFromSeq(ctx context.Context, sessionID int64, fromSeq int) (int64, error) {

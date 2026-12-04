@@ -132,6 +132,11 @@ func TestNewWailsOptionsPreservesInteractiveDesktopBehavior(t *testing.T) {
 		if !opts.StartHidden {
 			t.Fatal("desktop must start hidden until the interactive frontend restores and shows it")
 		}
+		// The page loads only in the primary instance (on Linux Wails takes the lock after
+		// OnStartup), so DomReady is what confirms primary for the startup card cleanup.
+		if opts.OnDomReady == nil {
+			t.Fatal("OnDomReady must be wired")
+		}
 	})
 
 	t.Run("Given Wails dev Then the lock is omitted", func(t *testing.T) {

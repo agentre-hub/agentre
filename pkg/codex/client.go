@@ -24,7 +24,10 @@ type Client struct {
 	config       []string
 	extraArgs    []string
 	killGrace    time.Duration
-	runner       appServerRunner
+	// interruptGrace 是点「停止」发出 turn/interrupt 之后等 Codex 收尾这一轮的时限(沿用
+	// 原来的 10 秒);等不到才结束进程,结束进程用 killGrace。
+	interruptGrace time.Duration
+	runner         appServerRunner
 
 	// rawSink 若非 nil,app-server 每读到一行原始 stdout(未解析的 JSON-RPC 帧)就同步
 	// 回调一次。debug 级原始帧转储用;经 startApp → newAppClient 注入 appClient.readLoop。
@@ -50,10 +53,11 @@ type Session struct {
 
 func New(opts ...Option) *Client {
 	c := &Client{
-		binary:    "codex",
-		approval:  ApprovalNever,
-		killGrace: 10 * time.Second,
-		runner:    execAppServerRunner{},
+		binary:         "codex",
+		approval:       ApprovalNever,
+		killGrace:      5 * time.Second,
+		interruptGrace: 10 * time.Second,
+		runner:         execAppServerRunner{},
 	}
 	for _, o := range opts {
 		o(c)
@@ -105,7 +109,7 @@ func (c *Client) StreamInput(ctx context.Context, input []UserInput, opts ...Run
 		cleanup()
 		return nil, errors.New("codex: turn/start response missing id")
 	}
-	stream := newStream(app, c.killGrace, thread.ThreadID, turn.Turn.ID, "")
+	stream := c.newStream(app, thread.ThreadID, turn.Turn.ID, "")
 	// The stream is intentionally scoped to the caller's context so cancellation interrupts the active turn.
 	go stream.drain(ctx) //nolint:gosec // G118: request context defines this goroutine's lifecycle.
 	return stream, nil
@@ -191,7 +195,7 @@ func (s *Session) StreamInput(ctx context.Context, input []UserInput, opts ...Ru
 		s.model = spec.turnModel
 		s.mu.Unlock()
 	}
-	stream := newStream(s.app, s.client.killGrace, thread.ThreadID, turn.Turn.ID, "")
+	stream := s.client.newStream(s.app, thread.ThreadID, turn.Turn.ID, "")
 	stream.closeAppOnDrain = false
 	stream.history = s.history
 	s.setActive(stream)
@@ -232,7 +236,7 @@ func (s *Session) Compact(ctx context.Context) (*Stream, error) {
 		s.turnMu.Unlock()
 		return nil, err
 	}
-	stream := newStream(s.app, s.client.killGrace, thread.ThreadID, "", "manual")
+	stream := s.client.newStream(s.app, thread.ThreadID, "", "manual")
 	stream.closeAppOnDrain = false
 	stream.history = s.history
 	s.setActive(stream)
@@ -279,6 +283,10 @@ func (s *Session) ActiveStream() *Stream {
 	defer s.mu.Unlock()
 	return s.active
 }
+
+// Exited 在这条会话的 app-server 进程退出(无论谁让它退的)时关闭。会话空闲时进程被杀,
+// 靠它才能在下一次使用之前发现。
+func (s *Session) Exited() <-chan struct{} { return s.app.Done() }
 
 func (s *Session) Close(ctx context.Context) error {
 	s.mu.Lock()
@@ -480,7 +488,9 @@ func (s *Session) clearActive(stream *Stream) {
 type Stream struct {
 	app       *appClient
 	killGrace time.Duration
-	events    chan Event
+	// interruptWait 是中断之后等这一轮收尾的时限,0 = 沿用 killGrace(见 interruptGrace)。
+	interruptWait time.Duration
+	events        chan Event
 
 	mu            sync.RWMutex
 	sessionID     string
@@ -504,6 +514,13 @@ type Stream struct {
 
 	closeOnce       sync.Once
 	closeAppOnDrain bool
+}
+
+// newStream 用这个客户端的时限开一条 Stream。
+func (c *Client) newStream(app *appClient, threadID, turnID, compactTrigger string) *Stream {
+	s := newStream(app, c.killGrace, threadID, turnID, compactTrigger)
+	s.interruptWait = c.interruptGrace
+	return s
 }
 
 func newStream(app *appClient, killGrace time.Duration, threadID, turnID, compactTrigger string) *Stream {

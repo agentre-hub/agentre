@@ -49,6 +49,14 @@ describe("deriveBackgroundTasks", () => {
     ]);
   });
 
+  it("maps an unknown status to unknown, not running", () => {
+    const tasks = deriveBackgroundTasks(
+      [],
+      [tu({ subagent: { kind: "local_bash", status: "unknown" } })],
+    );
+    expect(tasks[0].status).toBe("unknown");
+  });
+
   // CLI 的英式 "cancelled" 由后端 normalizeTaskStatus 在边界归一,前端只认 canceled。
   it("maps a stopped subagent status to canceled", () => {
     const stopped = deriveBackgroundTasks(

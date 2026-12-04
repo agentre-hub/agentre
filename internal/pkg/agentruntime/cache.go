@@ -17,8 +17,8 @@ type ctxCloser interface {
 	Close(context.Context) error
 }
 
-// ctxKiller 是缓存条目可选实现的硬杀口:优雅关闭在宽限期内没收住时,由 closeWithTimeout
-// 升级到它。claudecode / codex 的会话适配器都实现了它(底层是整组 SIGKILL)。
+// ctxKiller 是缓存条目可选实现的硬杀口:Close 过了宽限期还没返回时,由 closeWithTimeout
+// 升级到它。claudecode / ACP 的会话条目实现了它(底层是整组 SIGKILL)。
 type ctxKiller interface {
 	Kill(context.Context) error
 }
@@ -391,6 +391,54 @@ func (p *CLISessionPool) Remove(key string) {
 	go p.closeWithTimeout(ent.val)
 }
 
+// RemoveIf 只在池里这个键下仍是 v 时摘掉并关闭它;键已空、或已换成别的会话(新进程顶替了
+// 退出的旧进程)时什么都不动,返回 false。进程自己退出的那条路径用它,不会误伤顶替者。
+func (p *CLISessionPool) RemoveIf(key string, v ctxCloser) bool {
+	p.mu.Lock()
+	el, ok := p.index[key]
+	if !ok || el.Value.(*cliSessionEntry).val != v {
+		p.mu.Unlock()
+		return false
+	}
+	p.ll.Remove(el)
+	delete(p.index, key)
+	p.mu.Unlock()
+	go p.closeWithTimeout(v)
+	return true
+}
+
+// ExitWatches 给每个进程的退出信号只挂一个等待者。池里的进程跨轮复用,每一轮都要在它退出时
+// 做同一件事(把它逐出池);每轮各挂一个的话,等待者(连同它们捕获的那一轮的请求)随轮数累积,
+// 直到进程退出才放掉。零值可用,可并发使用。
+type ExitWatches struct {
+	mu    sync.Mutex
+	armed map[<-chan struct{}]struct{}
+}
+
+// Arm 在 exited 关闭时调一次 fn;同一个 exited 已经挂着等待者时什么都不做。exited 为 nil 时不挂。
+func (w *ExitWatches) Arm(exited <-chan struct{}, fn func()) {
+	if exited == nil || fn == nil {
+		return
+	}
+	w.mu.Lock()
+	if _, ok := w.armed[exited]; ok {
+		w.mu.Unlock()
+		return
+	}
+	if w.armed == nil {
+		w.armed = map[<-chan struct{}]struct{}{}
+	}
+	w.armed[exited] = struct{}{}
+	w.mu.Unlock()
+	go func() {
+		<-exited
+		w.mu.Lock()
+		delete(w.armed, exited)
+		w.mu.Unlock()
+		fn()
+	}()
+}
+
 // RemoveAll 摘空池并在后台关闭每个条目,不等收尾。需要「收干净了」的保证时用 CloseAll。
 func (p *CLISessionPool) RemoveAll() {
 	for _, v := range p.drainAll() {
@@ -437,20 +485,6 @@ func (p *CLISessionPool) CloseAll(ctx context.Context) error {
 	}
 }
 
-// KillAll 摘空池并当场硬杀每个条目,不等任何一个 Close 返回。
-//
-// 给「宿主马上就要退出」那条路用:桌面端确认退出后 Shutdown 必须在 100ms 内返回
-// (见 internal/app 的退出契约),把优雅关闭放进异步 goroutine 等于进程先退、子进程
-// 被留下 —— 它们自带进程组,不会被连坐。收尾(Close)照旧在后台跑完。
-func (p *CLISessionPool) KillAll() {
-	for _, v := range p.drainAll() {
-		if killer, ok := v.(ctxKiller); ok {
-			_ = killer.Kill(context.Background())
-		}
-		go p.closeWithTimeout(v)
-	}
-}
-
 // drainAll 原子地摘空池并交回原来的条目。
 func (p *CLISessionPool) drainAll() []ctxCloser {
 	p.mu.Lock()
@@ -486,15 +520,18 @@ func (p *CLISessionPool) idleLenLocked() int {
 	return n
 }
 
-// defaultCloseGrace 是池默认的优雅关闭宽限期(见 CLISessionPool.closeGrace)。
-const defaultCloseGrace = 3 * time.Second
-
-// closeWithTimeout 关掉一个被 evict 的 session,优雅关闭救不回来时升级到硬杀。
+// defaultCloseGrace 是池默认的宽限期(见 CLISessionPool.closeGrace):Close 过了它还没
+// 返回就升级到硬杀。
 //
-// 优雅关闭对卡死的 CLI 无效:claudecode.Session.Close 是「关 stdin → 等子进程退出」,
-// 而卡在 MCP 初始化里的 CLI 根本不读 stdin,这一步永不返回 —— 不设宽限期的话,
-// goroutine 连同它的整棵子进程树会被永久留下。宽限期一到就调 Kill(整组 SIGKILL):
-// 进程死亡后 Close 那一路自然收尾。
+// 它只是兜底,必须长过条目自己的关闭时限:Claude / ACP 的 Close 是「关 stdin → 3 秒 →
+// SIGTERM → 最多 5 秒 → 强杀」,池若更早下手,agent 就没机会收拾自己启动的命令。
+const defaultCloseGrace = 10 * time.Second
+
+// closeWithTimeout 关掉一个被 evict 的 session,Close 过了宽限期还没返回时升级到硬杀。
+//
+// 条目的 Close 自己会在时限后强杀(见 defaultCloseGrace),这里的硬杀只兜它之外卡住的
+// 情形 —— 不设兜底的话,goroutine 连同它的整棵子进程树会被永久留下。宽限期一到就调
+// Kill(整组 SIGKILL):进程死亡后 Close 那一路自然收尾。
 //
 // 不实现 ctxKiller 的实现体(测试替身、纯内存 Runner)只等 Close 自己返回,不做别的。
 func (p *CLISessionPool) closeWithTimeout(c ctxCloser) {

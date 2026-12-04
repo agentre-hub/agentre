@@ -55,6 +55,9 @@ func TestDriveSubagentActivity_NestsChildrenAndPersists(t *testing.T) {
 		m.message.EXPECT().
 			FindAssistantBySubagentToolCallID(gomock.Any(), sid, toolCallID).
 			Return(launchMsg, nil).Times(1)
+		// 写回之后重读发起消息,把变了的帧发给对端;这里交回同一份,不取号。
+		m.message.EXPECT().Find(gomock.Any(), launchID).Return(launchMsg, nil)
+		m.frameSeq.EXPECT().Load(gomock.Any(), sid).Return(map[transcript_repo.FrameKey]int64{{MessageID: launchID}: 1}, nil)
 
 		// 关键断言:收尾把新嵌套子块跨消息落库进发起消息。
 		var gotChildJSON string
@@ -197,6 +200,9 @@ func TestDriveSubagentActivity_ProgressUpdatesSpawnCard(t *testing.T) {
 		m.message.EXPECT().
 			FindAssistantBySubagentToolCallID(gomock.Any(), sid, toolCallID).
 			Return(launchMsg, nil).Times(1)
+		// 写回之后重读发起消息,把变了的帧发给对端;这里交回同一份,不取号。
+		m.message.EXPECT().Find(gomock.Any(), launchID).Return(launchMsg, nil)
+		m.frameSeq.EXPECT().Load(gomock.Any(), sid).Return(map[transcript_repo.FrameKey]int64{{MessageID: launchID}: 1}, nil)
 		m.message.EXPECT().
 			AppendSubagentChildren(gomock.Any(), sid, toolCallID, gomock.Any(), gomock.Any()).
 			Return(nil).AnyTimes()
@@ -295,6 +301,9 @@ func TestDriveSubagentActivity_ModelUpdatesSpawnCard(t *testing.T) {
 		m.message.EXPECT().
 			FindAssistantBySubagentToolCallID(gomock.Any(), sid, toolCallID).
 			Return(launchMsg, nil).Times(1)
+		// 写回之后重读发起消息,把变了的帧发给对端;这里交回同一份,不取号。
+		m.message.EXPECT().Find(gomock.Any(), launchID).Return(launchMsg, nil)
+		m.frameSeq.EXPECT().Load(gomock.Any(), sid).Return(map[transcript_repo.FrameKey]int64{{MessageID: launchID}: 1}, nil)
 		m.message.EXPECT().
 			AppendSubagentChildren(gomock.Any(), sid, toolCallID, gomock.Any(), gomock.Any()).
 			Return(nil).AnyTimes()
@@ -350,6 +359,9 @@ func TestDriveSubagentActivity_ModelMirroredToSessionStream(t *testing.T) {
 		m.message.EXPECT().
 			FindAssistantBySubagentToolCallID(gomock.Any(), sid, toolCallID).
 			Return(launchMsg, nil).Times(1)
+		// 写回之后重读发起消息,把变了的帧发给对端;这里交回同一份,不取号。
+		m.message.EXPECT().Find(gomock.Any(), launchID).Return(launchMsg, nil)
+		m.frameSeq.EXPECT().Load(gomock.Any(), sid).Return(map[transcript_repo.FrameKey]int64{{MessageID: launchID}: 1}, nil)
 		m.message.EXPECT().
 			AppendSubagentChildren(gomock.Any(), sid, toolCallID, gomock.Any(), gomock.Any()).
 			Return(nil).AnyTimes()
@@ -443,6 +455,9 @@ func TestDriveSubagentActivity_NoProgressSkipsPatch(t *testing.T) {
 		m.message.EXPECT().
 			FindAssistantBySubagentToolCallID(gomock.Any(), sid, toolCallID).
 			Return(launchMessageWithSubagentState(launchID, sid, toolCallID), nil).Times(1)
+		// 写回之后重读发起消息,把变了的帧发给对端;这里交回同一份,不取号。
+		m.message.EXPECT().Find(gomock.Any(), launchID).Return(launchMessageWithSubagentState(launchID, sid, toolCallID), nil)
+		m.frameSeq.EXPECT().Load(gomock.Any(), sid).Return(map[transcript_repo.FrameKey]int64{{MessageID: launchID}: 1}, nil)
 		m.message.EXPECT().
 			AppendSubagentChildren(gomock.Any(), sid, toolCallID, gomock.Any(), gomock.Any()).
 			Return(nil).AnyTimes()

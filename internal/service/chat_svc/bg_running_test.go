@@ -13,6 +13,11 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
 )
 
+// addBgRunning 把 ids 加入会话集合、不记在任何进程名下(进程身份为 0),见 addProcessBgRunning。
+func (s *chatSvc) addBgRunning(sessionID int64, ids ...string) bool {
+	return s.addProcessBgRunning(sessionID, 0, ids...)
+}
+
 func TestBgRunningSet_AddRemoveClearActive(t *testing.T) {
 	s := &chatSvc{}
 	if s.bgRunningActive(7) {
@@ -36,13 +41,13 @@ func TestBgRunningSet_AddRemoveClearActive(t *testing.T) {
 	if !s.bgRunningActive(7) {
 		t.Fatal("still active: tu-2 remains")
 	}
-	if !s.clearBgRunning(7) {
+	if !s.clearProcessBgRunning(7, 0) {
 		t.Fatal("clear non-empty should report changed")
 	}
 	if s.bgRunningActive(7) {
 		t.Fatal("inactive after clear")
 	}
-	if s.clearBgRunning(7) {
+	if s.clearProcessBgRunning(7, 0) {
 		t.Fatal("clear empty should be no-op")
 	}
 }
@@ -89,7 +94,7 @@ func TestReconcileBgRunningOnFinalize_AddsAndEmits(t *testing.T) {
 		&cagoblocks.ToolUseBlock{ID: "bg-1", Input: map[string]any{"run_in_background": true}},
 		&blocks.SubagentStateBlock{ParentToolCallID: "bg-1", Kind: "local_agent", Status: "running"},
 	}
-	s.reconcileBgRunningOnFinalize(context.Background(), sess, final, "stream-5")
+	s.reconcileBgRunningOnFinalize(context.Background(), sess, final, "stream-5", 0)
 	if !s.bgRunningActive(5) {
 		t.Fatal("want active after finalize with running bg subagent")
 	}
@@ -114,6 +119,26 @@ func TestReconcileBgRunningOnComplete_RemovesAndEmits(t *testing.T) {
 	}
 	if len(rec.events) != 1 || rec.events[0].SessionStatus.BgRunning {
 		t.Fatalf("want 1 session_status event with BgRunning=false, got %+v", rec.events)
+	}
+}
+
+// Given 一张后台任务卡在没有任何一轮在流的时候结束(agentred 补齐时整批写回更早的消息、
+// 没开出新的一轮), When 它退出后台运行集合, Then 新的后台运行标记推到会话级流上 ——
+// 没有流名就什么都不推,打开着的界面会一直显示「后台运行中」。
+func TestReconcileBgRunningOnComplete_GivenNoTurnStream_ThenItEmitsOnTheSessionStream(t *testing.T) {
+	rec := &recordingEmitter{}
+	s := &chatSvc{emitter: rec}
+	s.addBgRunning(12, "bg-done")
+	sess := &chat_entity.Session{ID: 12, AgentStatus: "idle"}
+
+	s.reconcileBgRunningOnComplete(context.Background(), sess, "bg-done", "")
+
+	got := rec.events()
+	if len(got) != 1 {
+		t.Fatalf("want 1 session_status event, got %+v", got)
+	}
+	if got[0].Name != AutonomousStreamName(12) || got[0].Payload.Kind != StreamSessionStatus || got[0].Payload.SessionStatus.BgRunning {
+		t.Fatalf("want BgRunning=false session_status on %s, got %+v", AutonomousStreamName(12), got[0])
 	}
 }
 
@@ -150,15 +175,35 @@ func TestRunningBgSubagentIDs(t *testing.T) {
 	}
 }
 
-func TestClearBgRunningOnSourceClosed_ClearsSet(t *testing.T) {
-	s := &chatSvc{}
+// Given 会话的后台运行集合里有进程 pid 名下的任务, When 这个进程已不在(后台活动 channel 关闭),
+// Then 它的任务清出集合,新的标记推到会话级流上(这时没有在流的一轮);集合里没有它的任务时什么都不推。
+func TestClearBgRunningOnSourceClosed_ClearsSetAndPushesTheFlag(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	t.Cleanup(ctrl.Finish)
+	sessRepo := mock_chat_repo.NewMockSessionRepo(ctrl)
+	prev := chat_repo.Session()
+	chat_repo.RegisterSession(sessRepo)
+	t.Cleanup(func() { chat_repo.RegisterSession(prev) })
+	sessRepo.EXPECT().Find(gomock.Any(), int64(3)).Return(&chat_entity.Session{ID: 3, AgentStatus: "idle"}, nil).Times(1)
+
+	rec := &recordingEmitter{}
+	s := &chatSvc{emitter: rec}
 	s.addBgRunning(3, "bg-x")
 	if !s.bgRunningActive(3) {
 		t.Fatal("precondition: session 3 should be active")
 	}
-	s.clearBgRunningOnSourceClosed(3)
+	s.clearBgRunningOnSourceClosed(context.Background(), 3, 0)
 	if s.bgRunningActive(3) {
 		t.Fatal("want inactive after source closed")
+	}
+	got := rec.events()
+	if len(got) != 1 || got[0].Name != AutonomousStreamName(3) || got[0].Payload.Kind != StreamSessionStatus || got[0].Payload.SessionStatus.BgRunning {
+		t.Fatalf("want 1 BgRunning=false session_status on %s, got %+v", AutonomousStreamName(3), got)
+	}
+
+	s.clearBgRunningOnSourceClosed(context.Background(), 3, 0)
+	if n := len(rec.events()); n != 1 {
+		t.Fatalf("want nothing pushed when the process had no task left, got %d events", n)
 	}
 }
 

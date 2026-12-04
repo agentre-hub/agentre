@@ -260,6 +260,7 @@
       "completed": "Done",
       "failed": "Failed",
       "canceled": "Stopped",
+      "unknown": "Result unknown",
       "bash": "bash",
       "subagent": "subagent",
       "steps": "{{count}} steps",

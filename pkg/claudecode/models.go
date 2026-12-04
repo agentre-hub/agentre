@@ -25,24 +25,14 @@ func (c *Client) QueryModels(ctx context.Context) (ModelCatalog, error) {
 	query := *c
 	query.model = ""
 	query.sessionID = ""
-	// 启动健康检查尚未返回 Session 时也已拥有进程，取消必须一并回收。
-	var spawned *process
-	query.spawner = func(ctx context.Context, spec processSpec) (*process, error) {
-		p, err := c.spawn(ctx, spec)
-		spawned = p
-		return p, err
-	}
-	defer func() {
-		if spawned != nil {
-			spawned.kill()
-		}
-	}()
+	// 启动期间取消时，OpenSession 自己照平时关闭的规则收掉已经起来的进程。
 	sess, err := query.OpenSession(ctx)
 	if err != nil {
 		return ModelCatalog{}, err
 	}
-	// 查询不需要优雅等待后台任务，确保取消或协议不兼容时也不会留下进程。
-	defer func() { _ = sess.Close(ctx) }()
+	// 结果不依赖进程怎么退出：照平时关闭的规则在后台收尾，不让调用方多等关 stdin 那几秒；
+	// 取消或协议不兼容时也不会留下进程。
+	defer func() { go func() { _ = sess.Close(context.WithoutCancel(ctx)) }() }()
 	payload, err := sess.queryControl(ctx, "initialize")
 	if err != nil {
 		return ModelCatalog{}, err
