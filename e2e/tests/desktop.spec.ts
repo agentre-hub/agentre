@@ -279,7 +279,7 @@ test.describe.serial("desktop smoke", () => {
     const subagents = page.getByRole("region", { name: "Subagents" });
     await expect(subagents).toBeVisible();
     await expect(subagents.getByText(childTask)).toBeVisible();
-    await subagents.getByRole("button", { name: "Stop" }).click();
+    await subagents.getByRole("button", { name: "Stop", exact: true }).click();
 
     // 停止 = 停掉子会话:卡片收成已停止,后台任务胶囊也不再报有东西在跑。
     await expect(card.getByTestId("agent-spawn-status-pill").getByRole("img", { name: "Stopped" })).toBeVisible();
