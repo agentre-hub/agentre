@@ -117,7 +117,7 @@ function ChatPanelHeader({
      头部窄了这一段的「分叉自」与来源标题一起收起（640px，与其它段同一套 hideAt
      规则），只留图标；整段的原生 tooltip 写全「分叉自 <标题>」。来源还在时点它去
      那条对话（已开着就切过去，否则新开一条 tab，分支自己的 tab 留着）；来源已被
-     删除时只是文本，用分叉当时保存下来的标题。 */
+     删除时只是文本，标题是它删除那一刻的（后端给出）。 */
   if (session && session.forkedFromSessionId > 0) {
     const forkOriginTitle = t("chatPanel.header.forkedFromTitle", {
       title: session.forkedFromTitle,

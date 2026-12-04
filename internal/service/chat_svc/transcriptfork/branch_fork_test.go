@@ -293,6 +293,7 @@ func TestBackendForkAnchor_PendingBranch(t *testing.T) {
 		assert.Equal(t, "3", anchor, "分支里被重写的 1 轮 + 源会话分叉点之后此刻的 2 轮")
 	})
 	t.Run("piagent:用复制过来的 user 消息上的源会话 entry id", func(t *testing.T) {
+		registerMessages(t).EXPECT().ListMeta(gomock.Any(), int64(100)).Return(msgs, nil)
 		sess := pendingBranch("")
 		anchor, err := transcriptfork.BackendForkAnchor(ctx, sess, piBackend, msgs[2])
 		require.NoError(t, err)
@@ -300,6 +301,7 @@ func TestBackendForkAnchor_PendingBranch(t *testing.T) {
 		assert.True(t, sess.HasPendingFork())
 	})
 	t.Run("claudecode:用复制过来的 user 消息上的源会话锚点", func(t *testing.T) {
+		registerMessages(t).EXPECT().ListMeta(gomock.Any(), int64(100)).Return(msgs, nil)
 		sess := pendingBranch("")
 		anchor, err := transcriptfork.BackendForkAnchor(ctx, sess, claudeBackend, msgs[2])
 		require.NoError(t, err)
@@ -456,4 +458,28 @@ func TestBackendForkAnchor_PendingBranchAfterAFailedTurn(t *testing.T) {
 		assert.Equal(t, "pi-entry-2", anchor)
 		assert.True(t, sess.HasPendingFork())
 	})
+	// 首轮派生其实已经发生(CLI 建出了新会话、记下了这一轮 user 消息的锚点),这一轮却以
+	// 错误收场:新会话没被认领,锚点照样落在了那条 user 消息上。它是那个**没被认领的**
+	// 会话里的位置,源会话里没有 —— 拿它从源会话派生,每一次重试都必然失败。
+	for _, tc := range []struct {
+		name    string
+		backend *engine_profile_entity.Backend
+		pending string
+	}{
+		{"claudecode", claudeBackend, "cc-anchor-2"},
+		{"piagent", piBackend, "pi-entry-2"},
+	} {
+		t.Run(tc.name+":分叉之后才有的那一轮带着没认领的派生会话里的锚点,仍从分叉点派生", func(t *testing.T) {
+			sess, msgs := pendingBranchAfterFailedTurn(t, tc.pending)
+			msgs[4].ForkAnchor = "anchor-in-the-unclaimed-derived-session"
+			sourceGone(t)
+			repo := registerMessages(t)
+			repo.EXPECT().ListMeta(gomock.Any(), int64(100)).Return(msgs, nil)
+
+			anchor, err := transcriptfork.BackendForkAnchor(ctx, sess, tc.backend, msgs[4])
+			require.NoError(t, err)
+			assert.Equal(t, tc.pending, anchor, "派生点是分叉点,不是没认领的会话里的位置")
+			assert.True(t, sess.HasPendingFork())
+		})
+	}
 }

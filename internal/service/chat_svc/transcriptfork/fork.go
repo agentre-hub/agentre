@@ -374,24 +374,15 @@ func pendingBranchRewindAnchor(
 		return "", i18n.NewError(ctx, code.ChatRegenerateNoUserAnchor)
 	}
 	backendType := engine_profile_entity.BackendType(be.Type)
-	// claudecode / piagent 的锚点就记在被重写那条 user 消息上:有锚点 = 复制过来的非首轮,
-	// 直接用它,不必读整条转录。
 	switch backendType {
-	case engine_profile_entity.TypeClaudeCode:
-		if userMsg.ForkAnchor != "" {
-			return userMsg.ForkAnchor, nil
-		}
-	case engine_profile_entity.TypePiAgent:
-		if anchor, ok := normalizedPiForkAnchor(userMsg); ok {
-			return anchor, nil
-		}
-	case engine_profile_entity.TypeCodex:
+	case engine_profile_entity.TypeClaudeCode, engine_profile_entity.TypePiAgent, engine_profile_entity.TypeCodex:
 	default:
 		return "", i18n.NewError(ctx, code.ChatRegenerateUnsupported)
 	}
 
-	// 走到这里说明这条 user 消息身上没有能用的锚点(claudecode / piagent),或者后端的位置
-	// 本来就是按源 thread 数出来的(codex):两种都得先回答「它是不是分叉之后才有的那一轮」。
+	// 先回答「它是不是分叉之后才有的那一轮」,再看消息身上的锚点:分支首轮派生过、却以错误
+	// 收场时,CLI 照样给那一轮 user 消息记下了锚点 —— 那是**没被认领的**派生会话里的位置,
+	// 源会话里没有,拿它从源会话派生每一次都必然失败。只有复制过来的消息,锚点才是源会话的。
 	msgs, err := transcript_repo.Message().ListMeta(ctx, sess.ID)
 	if err != nil {
 		return "", operationFailedWithCause(ctx, err)
@@ -402,12 +393,19 @@ func pendingBranchRewindAnchor(
 		return ResolvePendingForkAnchor(ctx, sess, be)
 	}
 
+	// 复制过来的那一轮:claudecode / piagent 的锚点就记在这条 user 消息上(源会话里的位置)。
 	switch backendType {
 	case engine_profile_entity.TypeClaudeCode:
+		if userMsg.ForkAnchor != "" {
+			return userMsg.ForkAnchor, nil
+		}
 		// 复制过来的源会话首轮:没有更早的源内容要带过去。
 		sess.PendingForkProviderSessionID, sess.PendingForkAnchor = "", ""
 		return "", nil
 	case engine_profile_entity.TypePiAgent:
+		if anchor, ok := normalizedPiForkAnchor(userMsg); ok {
+			return anchor, nil
+		}
 		return "", i18n.NewError(ctx, code.ChatRegenerateNoUserAnchor)
 	}
 

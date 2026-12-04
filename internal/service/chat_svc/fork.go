@@ -164,7 +164,8 @@ func forkedSession(
 		EngineProfileID:        sess.EngineProfileID,
 		ForkedFromSessionID:    sess.ID,
 		ForkedFromMessageID:    at.ID,
-		// 来源标题存分叉那一刻的:来源改名后读路径取来源的当前标题,来源删了才用这一列。
+		// 来源标题存分叉那一刻的:读路径取来源行上的标题(还在 = 当前标题,软删 = 删除时的
+		// 标题),来源行都读不到时才用这一列。
 		ForkedFromTitle: sess.Title,
 	}
 	// CLI 后端的第一轮要从原 provider 会话的锚点派生(空锚点 = 整段派生);builtin 没有
