@@ -129,7 +129,6 @@ func TestRun_ForwardsForkSessionToTheTurnSpec(t *testing.T) {
 			{name: "regenerate or ordinary", forkSession: false, want: false},
 		}
 		for _, c := range cases {
-			c := c
 			Convey("When the runtime starts the turn for "+c.name+" Then the turn spec carries ForkSession", func() {
 				sess := &fakeSession{stream: &scriptedStream{anchor: "new-user"}, sid: "session-new"}
 				restore := SetSessionFactoryForTest(func(_ agentruntime.RunRequest, _ map[string]string, _ string) (sessionHandle, error) {

@@ -160,7 +160,7 @@ func TestFork_CopiesTranscriptUpToChosenReply(t *testing.T) {
 
 		convey.Convey("转录复制到分叉点为止(含),之后的轮不复制", func() {
 			require.Len(t, *copied, 4)
-			var seqs []int
+			seqs := make([]int, 0, len(*copied))
 			for _, msg := range *copied {
 				seqs = append(seqs, msg.Seq)
 				assert.Equal(t, int64(900), msg.SessionID, "复制的消息挂在新会话上")
@@ -475,19 +475,18 @@ func TestLoadSession_ReportsForkOrigin(t *testing.T) {
 			}, nil)
 			resp, err := m.svc.LoadSession(ctx, &chat_svc.LoadSessionRequest{SessionID: 200})
 			require.NoError(t, err)
-			require.NotNil(t, resp.Session.ForkedFrom)
-			assert.Equal(t, int64(100), resp.Session.ForkedFrom.SessionID)
-			assert.Equal(t, "Renamed source", resp.Session.ForkedFrom.Title, "来源改名后跟着当前标题")
-			assert.False(t, resp.Session.ForkedFrom.Deleted)
+			assert.Equal(t, int64(100), resp.Session.ForkedFromSessionID)
+			assert.Equal(t, "Renamed source", resp.Session.ForkedFromTitle, "来源改名后跟着当前标题")
+			assert.False(t, resp.Session.ForkedFromDeleted)
 		})
 
 		convey.Convey("来源已删时显示分叉时保存的标题并标 deleted", func() {
 			m.session.EXPECT().Find(ctx, int64(100)).Return(nil, nil)
 			resp, err := m.svc.LoadSession(ctx, &chat_svc.LoadSessionRequest{SessionID: 200})
 			require.NoError(t, err)
-			require.NotNil(t, resp.Session.ForkedFrom)
-			assert.Equal(t, "Old at fork time", resp.Session.ForkedFrom.Title)
-			assert.True(t, resp.Session.ForkedFrom.Deleted)
+			assert.Equal(t, int64(100), resp.Session.ForkedFromSessionID)
+			assert.Equal(t, "Old at fork time", resp.Session.ForkedFromTitle)
+			assert.True(t, resp.Session.ForkedFromDeleted)
 		})
 	})
 
@@ -495,7 +494,8 @@ func TestLoadSession_ReportsForkOrigin(t *testing.T) {
 		m := setupChatTest(t)
 		branch := &chat_entity.Session{ID: 201, AgentID: 7, Title: "Plain"}
 		resp := loadForkedSession(t, m, branch, nil, engine_profile_entity.TypeClaudeCode)
-		assert.Nil(t, resp.Session.ForkedFrom)
+		assert.Zero(t, resp.Session.ForkedFromSessionID)
+		assert.Empty(t, resp.Session.ForkedFromTitle)
 	})
 }
 

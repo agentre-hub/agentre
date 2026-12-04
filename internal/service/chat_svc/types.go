@@ -568,17 +568,6 @@ type ChatSessionLite struct {
 	LastReadAt int64 `json:"lastReadAt"`
 }
 
-// ForkOrigin 是分支对话的来源(spec 2026-12-04「新对话的来源标识」):从哪条会话分出来,
-// 会话头那一段写什么、能不能点。
-//
-// Title 是来源**此刻**的标题 —— 来源改名后不必回写分支;Deleted 为真表示来源已经删了,
-// 此时 Title 是分叉那一刻保存的标题,那一段不可点。
-type ForkOrigin struct {
-	SessionID int64  `json:"sessionId"`
-	Title     string `json:"title"`
-	Deleted   bool   `json:"deleted"`
-}
-
 type ChatSessionDetail struct {
 	ID                 int64  `json:"id"`
 	AgentID            int64  `json:"agentId"`
@@ -709,9 +698,16 @@ type ChatSessionDetail struct {
 	// 之后把引擎配置显示为锁定。钉住的配置后来被删时照样给出（会话按它最后的设置继续）。
 	EngineProfileID     int64  `json:"engineProfileId"`
 	EngineProfileSyncID string `json:"engineProfileSyncId"`
-	// ForkedFrom 是这条会话的来源(非分支会话为 nil):会话头据此渲染「分叉自」那一段,
-	// 点它切到来源会话的 tab。
-	ForkedFrom *ForkOrigin `json:"forkedFrom,omitempty"`
+	// 分支对话的来源(spec 2026-12-04「新对话的来源标识」;非分支会话三格皆零值):会话头据此
+	// 渲染「分叉自」那一段,点它切到来源会话的 tab。ForkedFromTitle 是来源**此刻**的标题
+	// (来源改名后跟着变);ForkedFromDeleted 为真表示来源已删,此时标题是分叉那一刻保存的,
+	// 那一段不可点。
+	//
+	// 刻意摊平成三格而不是嵌一个结构体:Wails 给带嵌套结构体字段的模型类生成
+	// convertValues 方法,前端多处以对象展开构造会话详情,展开后的对象就不再能赋给该类。
+	ForkedFromSessionID int64  `json:"forkedFromSessionId"`
+	ForkedFromTitle     string `json:"forkedFromTitle"`
+	ForkedFromDeleted   bool   `json:"forkedFromDeleted"`
 }
 
 // BlockReason 是不可对话 Agent 的结构化原因枚举；空串 = 可对话（与 Chattable=true 一致）。

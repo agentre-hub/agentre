@@ -737,7 +737,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 	// 此刻是不是断着的,否则整个退避窗口里只剩打字指示器。
 	resp.Session.ConnectionState = string(s.sessionConnState(sess.ID))
 	// 分支会话的来源(非分支为 nil):会话头据此渲染「分叉自」。
-	resp.Session.ForkedFrom = s.forkOrigin(ctx, sess)
+	s.applyForkOrigin(ctx, sess, &resp.Session)
 	if activeTurn &&
 		sess.AgentStatus != "running" && sess.AgentStatus != "waiting" {
 		logger.Ctx(ctx).Warn("chat_svc: LoadSession served non-running status while turn active",
@@ -884,28 +884,29 @@ func forkableMessageIDs(
 	return ids
 }
 
-// forkOrigin 组装分支会话的「分叉自」:来源还在就用它此刻的标题(改名后跟着改),不在
-// (或读不出来)就用分叉那一刻保存的标题并标 deleted —— 那一段据此显示为不可点。
-func (s *chatSvc) forkOrigin(ctx context.Context, sess *chat_entity.Session) *ForkOrigin {
+// applyForkOrigin 填分支会话的「分叉自」:来源还在就用它此刻的标题(改名后跟着改),不在
+// (或读不出来)就用分叉那一刻保存的标题并标 deleted —— 那一段据此显示为不可点。非分支会话
+// 三格保持零值。
+func (s *chatSvc) applyForkOrigin(ctx context.Context, sess *chat_entity.Session, detail *ChatSessionDetail) {
 	if !sess.IsBranch() {
-		return nil
+		return
 	}
-	origin := &ForkOrigin{SessionID: sess.ForkedFromSessionID, Title: sess.ForkedFromTitle}
+	detail.ForkedFromSessionID = sess.ForkedFromSessionID
+	detail.ForkedFromTitle = sess.ForkedFromTitle
 	source, err := chat_repo.Session().Find(ctx, sess.ForkedFromSessionID)
 	if err != nil {
 		logger.Ctx(ctx).Debug("chat_svc.LoadSession: fork origin lookup degraded",
 			zap.Int64("sessionId", sess.ID),
 			zap.Int64("forkedFromSessionId", sess.ForkedFromSessionID),
 			zap.Error(err))
-		origin.Deleted = true
-		return origin
+		detail.ForkedFromDeleted = true
+		return
 	}
 	if source == nil {
-		origin.Deleted = true
-		return origin
+		detail.ForkedFromDeleted = true
+		return
 	}
-	origin.Title = source.Title
-	return origin
+	detail.ForkedFromTitle = source.Title
 }
 
 // dispatchableDeviceCount 这台桌面端此刻能把这名成员的会话派到几台设备：成员派发方案里
