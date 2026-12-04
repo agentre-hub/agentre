@@ -914,16 +914,16 @@ func forkableMessageIDs(
 	return forkable, untilNextTurn
 }
 
-// applyForkOrigin 填分支会话的「分叉自」:来源还在就用它此刻的标题(改名后跟着改),不在
-// (或读不出来)就用分叉那一刻保存的标题并标 deleted —— 那一段据此显示为不可点。非分支会话
-// 三格保持零值。
+// applyForkOrigin 填分支会话的「分叉自」:标题一律取来源会话行上的那一格 —— 来源还在就是它
+// 此刻的标题(改名后跟着改);来源已删(软删,行还在)就是删除那一刻的标题,并标 deleted,那一段
+// 据此显示为不可点。来源行都读不到时才退回分叉那一刻保存的标题。非分支会话三格保持零值。
 func (s *chatSvc) applyForkOrigin(ctx context.Context, sess *chat_entity.Session, detail *ChatSessionDetail) {
 	if !sess.IsBranch() {
 		return
 	}
 	detail.ForkedFromSessionID = sess.ForkedFromSessionID
 	detail.ForkedFromTitle = sess.ForkedFromTitle
-	source, err := chat_repo.Session().Find(ctx, sess.ForkedFromSessionID)
+	source, err := chat_repo.Session().FindAnyStatus(ctx, sess.ForkedFromSessionID)
 	if err != nil {
 		logger.Ctx(ctx).Debug("chat_svc.LoadSession: fork origin lookup degraded",
 			zap.Int64("sessionId", sess.ID),
@@ -937,6 +937,7 @@ func (s *chatSvc) applyForkOrigin(ctx context.Context, sess *chat_entity.Session
 		return
 	}
 	detail.ForkedFromTitle = source.Title
+	detail.ForkedFromDeleted = source.Status != consts.ACTIVE
 }
 
 // dispatchableDeviceCount 这台桌面端此刻能把这名成员的会话派到几台设备：成员派发方案里

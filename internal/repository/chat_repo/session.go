@@ -63,6 +63,9 @@ type SessionPinResult struct {
 
 type SessionRepo interface {
 	Find(ctx context.Context, id int64) (*chat_entity.Session, error)
+	// FindAnyStatus 不看状态:软删的会话行照样交回(行不存在时是 nil)。只给要说出「已删的那条
+	// 会话删除时叫什么」的读路径用 —— 分支会话头的「分叉自」(spec 2026-12-04)。
+	FindAnyStatus(ctx context.Context, id int64) (*chat_entity.Session, error)
 	// FindByIDs 一条 IN 查询取一组仍在的会话(已软删的不返回);没有 ID 时不查库。
 	FindByIDs(ctx context.Context, ids []int64) ([]*chat_entity.Session, error)
 	// FindByConversationID 按对话的全局身份取本机这一行(spec 2026-08-31 决策 12 那
@@ -253,6 +256,19 @@ type sessionRepo struct{}
 func (r *sessionRepo) Find(ctx context.Context, id int64) (*chat_entity.Session, error) {
 	out := &chat_entity.Session{}
 	err := db.Ctx(ctx).Where("id = ? AND status = ?", id, consts.ACTIVE).First(out).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out.ApplyDerivedFields()
+	return out, nil
+}
+
+func (r *sessionRepo) FindAnyStatus(ctx context.Context, id int64) (*chat_entity.Session, error) {
+	out := &chat_entity.Session{}
+	err := db.Ctx(ctx).Where("id = ?", id).First(out).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}

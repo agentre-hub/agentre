@@ -501,7 +501,8 @@ func loadForkedSession(
 }
 
 // TestLoadSession_ReportsForkOrigin 钉住会话头「分叉自」的数据(spec「新对话的来源标识」):
-// 来源还在 → 当前标题、可点;来源已删 → 分叉时保存的标题 + deleted。
+// 来源还在 → 当前标题、可点;来源已删 → 删除时的原标题 + deleted(改名后再删,显示的是
+// 删除那一刻的名字);来源行都已不在时才退回分叉时保存的标题。
 func TestLoadSession_ReportsForkOrigin(t *testing.T) {
 	convey.Convey("分支会话报出来源", t, func() {
 		m := setupChatTest(t)
@@ -521,7 +522,7 @@ func TestLoadSession_ReportsForkOrigin(t *testing.T) {
 		m.message.EXPECT().ListMeta(ctx, int64(200)).Return(nil, nil)
 
 		convey.Convey("来源还在时显示它的当前标题", func() {
-			m.session.EXPECT().Find(ctx, int64(100)).Return(&chat_entity.Session{
+			m.session.EXPECT().FindAnyStatus(ctx, int64(100)).Return(&chat_entity.Session{
 				ID: 100, Title: "Renamed source", Status: consts.ACTIVE,
 			}, nil)
 			resp, err := m.svc.LoadSession(ctx, &chat_svc.LoadSessionRequest{SessionID: 200})
@@ -531,8 +532,19 @@ func TestLoadSession_ReportsForkOrigin(t *testing.T) {
 			assert.False(t, resp.Session.ForkedFromDeleted)
 		})
 
-		convey.Convey("来源已删时显示分叉时保存的标题并标 deleted", func() {
-			m.session.EXPECT().Find(ctx, int64(100)).Return(nil, nil)
+		convey.Convey("来源改名后被删时显示删除时的原标题并标 deleted", func() {
+			m.session.EXPECT().FindAnyStatus(ctx, int64(100)).Return(&chat_entity.Session{
+				ID: 100, Title: "Renamed then deleted", Status: consts.DELETE,
+			}, nil)
+			resp, err := m.svc.LoadSession(ctx, &chat_svc.LoadSessionRequest{SessionID: 200})
+			require.NoError(t, err)
+			assert.Equal(t, int64(100), resp.Session.ForkedFromSessionID)
+			assert.Equal(t, "Renamed then deleted", resp.Session.ForkedFromTitle, "删除时的原标题,不是分叉那一刻的")
+			assert.True(t, resp.Session.ForkedFromDeleted)
+		})
+
+		convey.Convey("来源行已不在时退回分叉时保存的标题并标 deleted", func() {
+			m.session.EXPECT().FindAnyStatus(ctx, int64(100)).Return(nil, nil)
 			resp, err := m.svc.LoadSession(ctx, &chat_svc.LoadSessionRequest{SessionID: 200})
 			require.NoError(t, err)
 			assert.Equal(t, int64(100), resp.Session.ForkedFromSessionID)

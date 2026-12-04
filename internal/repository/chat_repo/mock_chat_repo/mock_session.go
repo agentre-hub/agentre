@@ -176,6 +176,21 @@ func (mr *MockSessionRepoMockRecorder) Find(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Find", reflect.TypeOf((*MockSessionRepo)(nil).Find), ctx, id)
 }
 
+// FindAnyStatus mocks base method.
+func (m *MockSessionRepo) FindAnyStatus(ctx context.Context, id int64) (*chat_entity.Session, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindAnyStatus", ctx, id)
+	ret0, _ := ret[0].(*chat_entity.Session)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindAnyStatus indicates an expected call of FindAnyStatus.
+func (mr *MockSessionRepoMockRecorder) FindAnyStatus(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindAnyStatus", reflect.TypeOf((*MockSessionRepo)(nil).FindAnyStatus), ctx, id)
+}
+
 // FindByConversationID mocks base method.
 func (m *MockSessionRepo) FindByConversationID(ctx context.Context, conversationID string) (*chat_entity.Session, error) {
 	m.ctrl.T.Helper()

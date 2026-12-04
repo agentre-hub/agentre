@@ -51,6 +51,31 @@ func TestSessionRepo_Find(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+// FindAnyStatus 不看状态:软删的会话行照样交回(分支的「分叉自」要显示来源删除时的标题),
+// 行不存在时是 (nil, nil)。
+func TestSessionRepo_FindAnyStatus(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+
+	mock.ExpectQuery("SELECT \\* FROM `chat_sessions` WHERE id = \\? ORDER BY `chat_sessions`.`id` LIMIT \\?").
+		WithArgs(int64(1), 1).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "title", "status"}).
+			AddRow(1, "Renamed then deleted", consts.DELETE))
+	mock.ExpectQuery("SELECT \\* FROM `chat_sessions` WHERE id = \\? ORDER BY `chat_sessions`.`id` LIMIT \\?").
+		WithArgs(int64(2), 1).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	got, err := chat_repo.NewSession().FindAnyStatus(ctx, 1)
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, "Renamed then deleted", got.Title)
+	assert.Equal(t, consts.DELETE, got.Status)
+
+	missing, err := chat_repo.NewSession().FindAnyStatus(ctx, 2)
+	require.NoError(t, err)
+	assert.Nil(t, missing)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
 // FindByIDs 一条 IN 查询取一组仍在的会话(已软删的不返回),派生字段照 Find 补齐。
 func TestSessionRepo_FindByIDs(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)

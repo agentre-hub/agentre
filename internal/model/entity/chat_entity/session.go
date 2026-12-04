@@ -143,8 +143,9 @@ type Session struct {
 	MemorySnapshotTaken bool   `gorm:"column:memory_snapshot_taken;type:boolean;not null;default:0"`
 	// ForkedFromSessionID / ForkedFromMessageID / ForkedFromTitle 记录这条会话是从哪条
 	// 会话的哪条回复分叉出来的(spec 2026-12-04「新对话的来源标识」)。非分支会话三列恒为
-	// 零值。ForkedFromTitle 是**分叉那一刻**的来源标题:来源还在时界面显示来源的当前标题,
-	// 来源被删后显示这一列 —— 来源改名因此不必回写分支,少一条跨会话写路径。
+	// 零值。ForkedFromTitle 是**分叉那一刻**的来源标题,只在来源行已读不到时兜底:界面取来源
+	// 行上的标题(还在 = 当前标题,软删 = 删除时的标题) —— 来源改名因此不必回写分支,少一条
+	// 跨会话写路径。
 	// 三列只在建档时写入(chat_svc.Fork 的 INSERT),不在整行回写的白名单里。
 	ForkedFromSessionID int64  `gorm:"column:forked_from_session_id;type:bigint;not null;default:0"`
 	ForkedFromMessageID int64  `gorm:"column:forked_from_message_id;type:bigint;not null;default:0"`

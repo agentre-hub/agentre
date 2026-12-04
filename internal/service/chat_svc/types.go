@@ -700,8 +700,8 @@ type ChatSessionDetail struct {
 	EngineProfileSyncID string `json:"engineProfileSyncId"`
 	// 分支对话的来源(spec 2026-12-04「新对话的来源标识」;非分支会话三格皆零值):会话头据此
 	// 渲染「分叉自」那一段,点它切到来源会话的 tab。ForkedFromTitle 是来源**此刻**的标题
-	// (来源改名后跟着变);ForkedFromDeleted 为真表示来源已删,此时标题是分叉那一刻保存的,
-	// 那一段不可点。
+	// (来源改名后跟着变);ForkedFromDeleted 为真表示来源已删,此时标题是它删除那一刻的标题
+	// (来源行已读不到时退回分叉那一刻保存的),那一段不可点。
 	//
 	// 刻意摊平成三格而不是嵌一个结构体:Wails 给带嵌套结构体字段的模型类生成
 	// convertValues 方法,前端多处以对象展开构造会话详情,展开后的对象就不再能赋给该类。
