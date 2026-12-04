@@ -862,12 +862,17 @@ func (b *ctlSendBinding) applyLive(ctx context.Context, events []agentruntime.Ev
 // writeBack 父轮结束之后那一段:扇出给对端,再经 writeBackCard 写回原消息。只在镜像
 // goroutine / Finish 上跑,从不碰 CLI 的读循环,也不持会话锁去等任何东西。
 func (b *ctlSendBinding) writeBack(ctx context.Context, events []agentruntime.Event) {
-	svc := b.turn.svc
+	writeBackCtlSendFrames(ctx, b.turn.svc, b.sessionID, b.msg.ID, b.toolCallID, events)
+}
+
+// writeBackCtlSendFrames 把一组卡片帧写回卡所在的原消息(父轮已收口的那一段,重启后继续
+// 跟一张卡也走这里):先扇出给对端,再经 writeBackCard 追加嵌套步骤并改写卡片。
+func writeBackCtlSendFrames(ctx context.Context, svc *chatSvc, sessionID, launchMsgID int64, toolCallID string, events []agentruntime.Event) {
 	for _, ev := range events {
-		svc.publishPeerEvent(b.sessionID, ev)
+		svc.publishPeerEvent(sessionID, ev)
 	}
 	svc.writeBackCard(ctx, cardWriteBack{
-		sessionID: b.sessionID, launchMsgID: b.msg.ID, toolCallID: b.toolCallID, apply: applyCardFrame,
+		sessionID: sessionID, launchMsgID: launchMsgID, toolCallID: toolCallID, apply: applyCardFrame,
 	}, events)
 }
 
@@ -1384,4 +1389,79 @@ func (r *ctlSendRemote) logSettled(ctx context.Context, out CtlSendOutcome, msg 
 		zap.Int64("childSessionId", r.child),
 		zap.String("toolCallId", r.toolCallID),
 		zap.String("status", string(out.Status)))
+}
+
+// ── 重启后继续跟一张已绑定的异步卡(spec 2026-12-04「重启与重载」)─────────────
+
+// ctlSendResumePort 是重启后继续跟远端父会话那张卡时的注入端口(生产值;用例可换)。
+var ctlSendResumePort = func(s *chatSvc) ctlSendRemotePort {
+	return ctlSendRemotePort{
+		resolve: s.ctlSendInjector, hold: s.ctlSendHold,
+		backoff: ctlSendRetryBackoff, window: ctlSendRetryWindow,
+	}
+}
+
+// resumeCtlSendSink 为一张重启后仍未收尾的卡造写入端:本机父会话写回原消息,远端父会话
+// 经注入 RPC 推给 agentred。startedAt 取本轮跟进的起点(耗时从重启后算)。
+func (s *chatSvc) resumeCtlSendSink(ctx context.Context, card transcript_repo.OpenAgrctlCard, host *chat_entity.Message) ctlSendSink {
+	binding := ctlbind.Binding{ToolCallID: card.ToolCallID, Async: true}
+	if card.Remote {
+		port := ctlSendResumePort(s)
+		release := func() {}
+		if port.hold != nil {
+			if held, err := port.hold(ctx, card.SessionID); err != nil {
+				// 连不上不挡住跟进:收尾帧仍会按退避重试,重连后照样送达。
+				logger.Ctx(ctx).Warn("chat_svc.resumeCtlSendSink: cannot hold the remote parent's connection",
+					zap.Int64("sessionId", card.SessionID),
+					zap.Int64("childSessionId", card.ChildSessionID),
+					zap.Error(err))
+			} else {
+				release = held
+			}
+		}
+		return &ctlSendRemote{
+			port: port, release: sync.OnceFunc(release), sessionID: card.SessionID, child: card.ChildSessionID,
+			toolCallID: card.ToolCallID, startedAt: time.Now(), ctlSendProgress: newCtlSendProgress(binding),
+		}
+	}
+	return &ctlSendResumedBinding{
+		svc: s, sessionID: card.SessionID, launchMsgID: host.ID, toolCallID: card.ToolCallID,
+		startedAt: time.Now(), ctlSendProgress: newCtlSendProgress(binding),
+	}
+}
+
+// ctlSendResumedBinding 是本机父会话上一张重启后继续跟的卡:父轮早已收口,每一步都写回
+// 原消息(与父轮结束后的写回同一条路)。
+type ctlSendResumedBinding struct {
+	svc         *chatSvc
+	sessionID   int64
+	launchMsgID int64
+	toolCallID  string
+	startedAt   time.Time
+
+	ctlSendProgress
+}
+
+func (b *ctlSendResumedBinding) mirror(ctx context.Context, batch []agentruntime.Event, model string) {
+	var events []agentruntime.Event
+	if m := b.takeModel(model); m != "" {
+		events = append(events, agentruntime.SubagentModel{ToolCallID: b.toolCallID, Model: m})
+	}
+	events = append(events, b.steps(b.toolCallID, batch)...)
+	if len(events) > 0 {
+		b.write(ctx, events)
+	}
+}
+
+func (b *ctlSendResumedBinding) finish(ctx context.Context, _ int64, out CtlSendOutcome) {
+	var events []agentruntime.Event
+	if m := b.takeModel(b.finalModel(ctx, out)); m != "" {
+		events = append(events, agentruntime.SubagentModel{ToolCallID: b.toolCallID, Model: m})
+	}
+	events = append(events, b.done(b.toolCallID, out, b.startedAt))
+	b.write(ctx, events)
+}
+
+func (b *ctlSendResumedBinding) write(ctx context.Context, events []agentruntime.Event) {
+	writeBackCtlSendFrames(ctx, b.svc, b.sessionID, b.launchMsgID, b.toolCallID, events)
 }

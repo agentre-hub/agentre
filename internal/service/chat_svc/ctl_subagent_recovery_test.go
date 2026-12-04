@@ -3,15 +3,20 @@ package chat_svc
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	. "github.com/smartystreets/goconvey/convey"
 	"go.uber.org/mock/gomock"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
 )
@@ -174,5 +179,309 @@ func TestSettleOrphanedAgrctlCards_SkipsCardsCreatedAfterCutoff(t *testing.T) {
 		n, err := SettleOrphanedAgrctlCards(context.Background(), settleCutoff)
 		So(err, ShouldBeNil)
 		So(n, ShouldEqual, 1)
+	})
+}
+
+// ── 异步卡重启后跟着子会话(spec 2026-12-04 决策 7、「重启与重载」)───────────────
+
+const resumeChildID = int64(99)
+
+// resumeFix 是异步卡重启收尾的夹具:仓储替身 + 已注册为生产 Chat() 的服务实例。
+type resumeFix struct {
+	message *mock_transcript_repo.MockMessageRepo
+	session *mock_chat_repo.MockSessionRepo
+	svc     *chatSvc
+}
+
+func setupResume(t *testing.T) *resumeFix {
+	t.Helper()
+	ctrl := gomock.NewController(t)
+	f := &resumeFix{
+		message: mock_transcript_repo.NewMockMessageRepo(ctrl),
+		session: mock_chat_repo.NewMockSessionRepo(ctrl),
+		svc:     NewChat(NoopEmitter{}).(*chatSvc),
+	}
+	prevMessage, prevSession, prevChat := transcript_repo.Message(), chat_repo.Session(), Chat()
+	transcript_repo.RegisterMessage(f.message)
+	chat_repo.RegisterSession(f.session)
+	RegisterChat(f.svc)
+	t.Cleanup(func() {
+		transcript_repo.RegisterMessage(prevMessage)
+		chat_repo.RegisterSession(prevSession)
+		RegisterChat(prevChat)
+	})
+	return f
+}
+
+// lockedCard 是库里的那张卡:启动收尾与后台跟进都会改写它,用例只通过锁读。
+type lockedCard struct {
+	mu   sync.Mutex
+	card blocks.SubagentStateBlock
+}
+
+func (c *lockedCard) load() blocks.SubagentStateBlock {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	cp := c.card
+	cp.Runs = append([]agentruntime.SubagentRun(nil), c.card.Runs...)
+	return cp
+}
+
+func (c *lockedCard) patch(_ context.Context, _ int64, _ string, mutate func(*blocks.SubagentStateBlock) bool) (bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	next := c.card
+	next.Runs = append([]agentruntime.SubagentRun(nil), c.card.Runs...)
+	if mutate(&next) {
+		c.card = next
+	}
+	return true, nil
+}
+
+// asyncResumeCard 让仓储交回一张启动前留下的异步卡:本机父会话(remote=false)或远端父会话。
+func asyncResumeCard(f *resumeFix, card *lockedCard, remote bool) {
+	card.card = *agrctlCard(agentruntime.SubagentKindAgrctlAsync, "running")
+	card.card.ChildSessionID = resumeChildID
+	f.message.EXPECT().ListOpenAgrctlCards(gomock.Any()).Return([]transcript_repo.OpenAgrctlCard{{
+		SessionID: 7, ToolCallID: "tu1", Kind: agentruntime.SubagentKindAgrctlAsync,
+		ChildSessionID: resumeChildID, Remote: remote,
+	}}, nil)
+	f.message.EXPECT().FindAssistantBySubagentToolCallID(gomock.Any(), int64(7), "tu1").
+		Return(&transcript_entity.Message{ID: 700, Createtime: 999_000}, nil).AnyTimes()
+	f.message.EXPECT().PatchSubagentState(gomock.Any(), int64(7), "tu1", gomock.Any()).
+		DoAndReturn(card.patch).AnyTimes()
+}
+
+// childRow 让子会话行报出给定状态(status 为函数时每次读都现取,用例据此推进子轮)。
+func childRow(f *resumeFix, status func() string) {
+	f.session.EXPECT().Find(gomock.Any(), resumeChildID).DoAndReturn(
+		func(context.Context, int64) (*chat_entity.Session, error) {
+			s := status()
+			if s == "deleted" {
+				return nil, nil
+			}
+			return &chat_entity.Session{ID: resumeChildID, AgentID: 8, AgentStatus: s, ExecDeviceID: 3, ExecDeviceFingerprint: "sha256:box"}, nil
+		}).AnyTimes()
+}
+
+func childLastMessage(f *resumeFix, msg *transcript_entity.Message) {
+	f.message.EXPECT().LatestAssistant(gomock.Any(), resumeChildID).Return(msg, nil).AnyTimes()
+	if msg != nil {
+		f.message.EXPECT().Find(gomock.Any(), msg.ID).Return(msg, nil).AnyTimes()
+	}
+}
+
+func fixedStatus(s string) func() string { return func() string { return s } }
+
+// withResumePoll 缩短跟进间隔;生产默认一秒一轮。
+func withResumePoll(t *testing.T) {
+	t.Helper()
+	prev := ctlSendResumePollInterval
+	ctlSendResumePollInterval = time.Millisecond
+	t.Cleanup(func() { ctlSendResumePollInterval = prev })
+}
+
+func withResumePort(t *testing.T, port ctlSendRemotePort) {
+	t.Helper()
+	prev := ctlSendResumePort
+	ctlSendResumePort = func(*chatSvc) ctlSendRemotePort { return port }
+	t.Cleanup(func() { ctlSendResumePort = prev })
+}
+
+func TestSettleOrphanedAgrctlCards_GivenAsyncCard_WhenTheChildTurnAlreadyEnded_ThenSettlesFromTheChildRow(t *testing.T) {
+	withResumePoll(t)
+	Convey("given a local parent's async card left running and a child whose turn already ended", t, func() {
+		cases := []struct {
+			name   string
+			status string
+			last   *transcript_entity.Message
+			want   string
+			text   string
+		}{
+			{"child idle → completed with the child's final text", "idle",
+				&transcript_entity.Message{ID: 991, BlocksJSON: `[{"type":"text","data":{"text":"LGTM"}}]`}, "completed", "LGTM"},
+			{"child error → failed with the session's last error", "error",
+				&transcript_entity.Message{ID: 991, ErrorText: "rate limited"}, "failed", "rate limited"},
+			{"child error without a message → failed with a short reason", "error", nil, "failed", "the session ended with an error"},
+		}
+		for _, tc := range cases {
+			Convey("when "+tc.name+", then the card is settled and not followed", func() {
+				f := setupResume(t)
+				card := &lockedCard{}
+				asyncResumeCard(f, card, false)
+				childRow(f, fixedStatus(tc.status))
+				childLastMessage(f, tc.last)
+
+				n, err := SettleOrphanedAgrctlCards(context.Background(), settleCutoff)
+				So(err, ShouldBeNil)
+				So(n, ShouldEqual, 1)
+				got := card.load()
+				So(got.Status, ShouldEqual, tc.want)
+				So(got.FinalText, ShouldEqual, tc.text)
+				So(got.Runs, ShouldHaveLength, 1)
+				So(got.Runs[0].Status, ShouldEqual, tc.want)
+			})
+		}
+	})
+}
+
+func TestSettleOrphanedAgrctlCards_GivenAsyncCard_WhenTheChildSessionIsGone_ThenSettlesCanceled(t *testing.T) {
+	withResumePoll(t)
+	Convey("given a child session that was deleted while the desktop was away", t, func() {
+		f := setupResume(t)
+		card := &lockedCard{}
+		asyncResumeCard(f, card, false)
+		childRow(f, fixedStatus("deleted"))
+
+		n, err := SettleOrphanedAgrctlCards(context.Background(), settleCutoff)
+		So(err, ShouldBeNil)
+		So(n, ShouldEqual, 1)
+		got := card.load()
+		So(got.Status, ShouldEqual, "canceled")
+		So(got.Runs[0].Status, ShouldEqual, "canceled")
+	})
+}
+
+func TestSettleOrphanedAgrctlCards_GivenAsyncCard_WhenTheChildIsStillRunning_ThenFollowsItUntilItEnds(t *testing.T) {
+	withResumePoll(t)
+	for _, start := range []string{"running", "waiting"} {
+		Convey("given a remote-executed child still "+start+" when the desktop restarts", t, func() {
+			f := setupResume(t)
+			card := &lockedCard{}
+			asyncResumeCard(f, card, false)
+			card.card.Status = start
+			card.card.Runs[0].Status = start
+			var status atomic.Value
+			status.Store(start)
+			childRow(f, func() string { return status.Load().(string) })
+			childLastMessage(f, &transcript_entity.Message{ID: 991, BlocksJSON: `[{"type":"text","data":{"text":"done"}}]`})
+
+			n, err := SettleOrphanedAgrctlCards(context.Background(), settleCutoff)
+			So(err, ShouldBeNil)
+			So(n, ShouldEqual, 0)
+			So(card.load().Status, ShouldEqual, start)
+
+			Convey("when the child turn ends, then the card is settled from its final session row", func() {
+				status.Store("idle")
+				So(eventually(func() bool { return card.load().Status == "completed" }), ShouldBeTrue)
+				So(card.load().FinalText, ShouldEqual, "done")
+			})
+		})
+	}
+}
+
+// resumeInjector 记下注入批次;第一次失败由用例确认之后再放行,用来钉住重试路径。
+type resumeInjector struct {
+	mu       sync.Mutex
+	down     bool
+	batches  [][]agentruntime.Event
+	attempts chan struct{}
+}
+
+func newResumeInjector() *resumeInjector {
+	return &resumeInjector{down: true, attempts: make(chan struct{}, 1)}
+}
+
+func (f *resumeInjector) InjectSubagentEvents(_ context.Context, _ int64, _ string, events []agentruntime.Event) error {
+	select {
+	case f.attempts <- struct{}{}:
+	default:
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.down {
+		return errors.New("daemon disconnected")
+	}
+	f.batches = append(f.batches, append([]agentruntime.Event(nil), events...))
+	return nil
+}
+
+func (f *resumeInjector) setDown(down bool) {
+	f.mu.Lock()
+	f.down = down
+	f.mu.Unlock()
+}
+
+func (f *resumeInjector) done() []agentruntime.SubagentDone {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]agentruntime.SubagentDone, 0, len(f.batches))
+	for _, b := range f.batches {
+		out = append(out, countEvents[agentruntime.SubagentDone](b)...)
+	}
+	return out
+}
+
+func TestSettleOrphanedAgrctlCards_GivenRemoteParentAsyncCard_WhenTheChildEnds_ThenSettlesThroughTheInjector(t *testing.T) {
+	withResumePoll(t)
+	Convey("given the parent transcript lives on agentred and the child's turn ends while the injector is down", t, func() {
+		f := setupResume(t)
+		card := &lockedCard{}
+		asyncResumeCard(f, card, true)
+		var status atomic.Value
+		status.Store("running")
+		childRow(f, func() string { return status.Load().(string) })
+		childLastMessage(f, &transcript_entity.Message{ID: 991, BlocksJSON: `[{"type":"text","data":{"text":"LGTM"}}]`})
+
+		logs := observeChatLogs(t)
+		inj := newResumeInjector()
+		withResumePort(t, ctlSendRemotePort{
+			resolve: func(context.Context, int64) (ctlSubagentInjector, error) { return inj, nil },
+			hold:    func(context.Context, int64) (func(), error) { return func() {}, nil },
+			backoff: time.Millisecond, window: 2 * time.Second,
+		})
+
+		n, err := SettleOrphanedAgrctlCards(context.Background(), settleCutoff)
+		So(err, ShouldBeNil)
+		So(n, ShouldEqual, 0)
+		So(card.load().Status, ShouldEqual, "running")
+		So(card.load().Status, ShouldNotEqual, "completed")
+		So(card.load().Status, ShouldNotEqual, "canceled")
+
+		status.Store("idle")
+		select {
+		case <-inj.attempts:
+		case <-time.After(2 * time.Second):
+			t.Fatal("the injector was never called")
+		}
+		So(inj.done(), ShouldBeEmpty)
+
+		Convey("when the injector is reachable again, then the completion frame including the final text is delivered by the retry", func() {
+			inj.setDown(false)
+			So(eventually(func() bool { return len(inj.done()) == 1 }), ShouldBeTrue)
+			done := inj.done()[0]
+			So(done.Info.Status, ShouldEqual, "completed")
+			So(done.Info.FinalText, ShouldEqual, "LGTM")
+			// 等后台重试真正退出:不把还在跑的 goroutine 留给下一个用例。
+			So(retrySettled(logs), ShouldBeTrue)
+		})
+	})
+}
+
+func TestSettleOrphanedAgrctlCards_GivenRemoteParentAsyncCard_WhenTheChildAlreadyEnded_ThenSettlesThroughTheInjector(t *testing.T) {
+	withResumePoll(t)
+	Convey("given the parent transcript lives on agentred and the child's turn already ended", t, func() {
+		f := setupResume(t)
+		card := &lockedCard{}
+		asyncResumeCard(f, card, true)
+		childRow(f, fixedStatus("idle"))
+		childLastMessage(f, &transcript_entity.Message{ID: 991, BlocksJSON: `[{"type":"text","data":{"text":"LGTM"}}]`})
+
+		inj := newResumeInjector()
+		inj.setDown(false)
+		withResumePort(t, ctlSendRemotePort{
+			resolve: func(context.Context, int64) (ctlSubagentInjector, error) { return inj, nil },
+			hold:    func(context.Context, int64) (func(), error) { return func() {}, nil },
+			backoff: time.Millisecond, window: 2 * time.Second,
+		})
+
+		n, err := SettleOrphanedAgrctlCards(context.Background(), settleCutoff)
+		So(err, ShouldBeNil)
+		So(n, ShouldEqual, 1)
+		done := inj.done()
+		So(done, ShouldHaveLength, 1)
+		So(done[0].Info.Status, ShouldEqual, "completed")
+		So(done[0].Info.FinalText, ShouldEqual, "LGTM")
+		So(card.load().Status, ShouldEqual, "running")
 	})
 }

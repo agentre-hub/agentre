@@ -1095,25 +1095,37 @@ func TestMessageRepo_PatchSubagentState_RewritesTheCardUnderMutate(t *testing.T)
 }
 
 func openCardRows() *sqlmock.Rows {
-	return sqlmock.NewRows([]string{"session_id", "tool_call_id", "codec", "data"})
+	return sqlmock.NewRows([]string{"session_id", "tool_call_id", "codec", "data", "exec_device_id", "exec_device_fingerprint"})
 }
 
+// TestMessageRepo_ListOpenAgrctlCards_QueriesLocalSessionsByJSONPredicate 钉住启动清理的取材:
+// 本机父会话里的任何 agrctl 卡,外加远端父会话里的异步卡(远端 --wait 卡归 agentred)。
+// 每行还要交回卡片 kind 与子会话,重启后按子会话的真实状态收尾。
 func TestMessageRepo_ListOpenAgrctlCards_QueriesLocalSessionsByJSONPredicate(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
 
-	// 本机判据与 ResetActiveSessions 同源(exec_device_id<=0 OR 指纹为空);JSON 判据在
-	// SQL 里收窄,不读消息正文。
+	// 本机判据与 ResetActiveSessions 同源(exec_device_id<=0 OR 指纹为空);远端只放行
+	// kind=agrctl_async 的行。JSON 判据在 SQL 里收窄,不读消息正文。
 	mock.ExpectQuery("SELECT .* FROM `chat_message_blocks` JOIN `chat_messages` .* JOIN `chat_sessions` .*"+
 		"`chat_sessions`.`exec_device_id` <= \\? OR `chat_sessions`.`exec_device_fingerprint` = \\?.*"+
+		"json_extract\\(CAST\\(`chat_message_blocks`.`data` AS TEXT\\), '\\$.kind'\\) = \\?.*"+
 		"json_extract\\(CAST\\(`chat_message_blocks`.`data` AS TEXT\\), '\\$.origin'\\) = \\?.*'\\$.status'\\) IN \\(\\?,\\?\\)").
-		WithArgs("subagent_state", 1, int64(0), "", transcript_entity.BlockCodecRaw, "agrctl", "running", "waiting").
+		WithArgs("subagent_state", 1, int64(0), "", transcript_entity.BlockCodecRaw, agentruntime.SubagentKindAgrctlAsync,
+			transcript_entity.BlockCodecRaw, "agrctl", "running", "waiting").
 		WillReturnRows(openCardRows().
 			AddRow(7, "tu1", transcript_entity.BlockCodecRaw,
-				[]byte(`{"parent_tool_call_id":"tu1","kind":"local_bash","status":"running","origin":"agrctl"}`)))
+				[]byte(`{"parent_tool_call_id":"tu1","kind":"local_bash","status":"running","origin":"agrctl","child_session_id":21}`), 0, "").
+			AddRow(8, "tu2", transcript_entity.BlockCodecRaw,
+				[]byte(`{"parent_tool_call_id":"tu2","kind":"agrctl_async","status":"waiting","origin":"agrctl","child_session_id":22}`), 3, "sha256:box").
+			AddRow(9, "tu3", transcript_entity.BlockCodecRaw,
+				[]byte(`{"parent_tool_call_id":"tu3","kind":"agrctl_send","status":"running","origin":"agrctl","child_session_id":23}`), 3, "sha256:box"))
 
 	got, err := transcript_repo.NewMessage().ListOpenAgrctlCards(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, []transcript_repo.OpenAgrctlCard{{SessionID: 7, ToolCallID: "tu1"}}, got)
+	assert.Equal(t, []transcript_repo.OpenAgrctlCard{
+		{SessionID: 7, ToolCallID: "tu1", Kind: "local_bash", ChildSessionID: 21},
+		{SessionID: 8, ToolCallID: "tu2", Kind: agentruntime.SubagentKindAgrctlAsync, ChildSessionID: 22, Remote: true},
+	}, got, "远端父会话只收异步卡,远端 --wait 卡不归桌面端清理")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -1127,7 +1139,7 @@ func TestMessageRepo_ListOpenAgrctlCards_ChecksCompressedBlocksInGo(t *testing.T
 	for i, raw := range []struct{ id, data string }{{"tu-open", big}, {"tu-done", done}, {"tu-native", native}} {
 		codec, enc := transcript_entity.EncodeBlockData([]byte(raw.data))
 		require.NotEqual(t, transcript_entity.BlockCodecRaw, codec)
-		rows.AddRow(int64(10+i), raw.id, codec, enc)
+		rows.AddRow(int64(10+i), raw.id, codec, enc, 0, "")
 	}
 	mock.ExpectQuery("SELECT .* FROM `chat_message_blocks`").WillReturnRows(rows)
 
@@ -1154,8 +1166,8 @@ func TestMessageRepo_ListOpenAgrctlCards_SkipsABlockThatCannotBeDecoded(t *testi
 	codec, enc := transcript_entity.EncodeBlockData([]byte(open))
 	require.NotEqual(t, transcript_entity.BlockCodecRaw, codec)
 	mock.ExpectQuery("SELECT .* FROM `chat_message_blocks`").WillReturnRows(openCardRows().
-		AddRow(int64(9), "tu-broken", codec, []byte("not a compressed block")).
-		AddRow(int64(10), "tu-open", codec, enc))
+		AddRow(int64(9), "tu-broken", codec, []byte("not a compressed block"), 0, "").
+		AddRow(int64(10), "tu-open", codec, enc, 0, ""))
 
 	got, err := transcript_repo.NewMessage().ListOpenAgrctlCards(ctx)
 	require.NoError(t, err)
