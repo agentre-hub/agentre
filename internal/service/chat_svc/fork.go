@@ -142,12 +142,13 @@ func forkedSession(
 	// 分叉那一刻就是分支的最后活动：侧栏按它倒序，分支要排在最上面；复制来的历史
 	// 用户都看过，所以同时标为已读。
 	now := time.Now().UnixMilli()
+	// Purpose 不继承(留空):分支是用户自己开的顶层对话,侧栏里要出现它(spec「分叉流程」3);
+	// 委派会话(subagent_call)的 purpose 会让它在所有会话列表里隐藏。
 	branch := &chat_entity.Session{
 		LastMessageAt:          now,
 		LastReadAt:             now,
 		AgentID:                sess.AgentID,
 		ProjectID:              sess.ProjectID,
-		Purpose:                sess.Purpose,
 		Title:                  title,
 		AgentStatus:            "idle",
 		Status:                 consts.ACTIVE,

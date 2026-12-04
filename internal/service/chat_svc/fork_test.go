@@ -458,6 +458,25 @@ func TestFork_UntitledSourceLeavesTheBranchUntitled(t *testing.T) {
 	}
 }
 
+// Given 原对话是一条子 agent 委派会话(agent_call / agrctl send --isolated 建的隔离会话,
+// 从「关联」工具窗能在 tab 里打开), When 用户从它的回复分叉, Then 分支是用户自己的顶层
+// 对话(purpose 为空):spec「分叉流程」3 要求侧栏里出现这条会话,而委派会话的 purpose
+// 会让它在所有会话列表里隐藏 —— 新对话只剩那个 tab 能找到。
+func TestFork_BranchOfDelegatedSessionIsTopLevel(t *testing.T) {
+	m := setupChatTest(t)
+	ctx := m.ctx
+	f := newForkFixture(t)
+	f.sess.Purpose = chat_entity.SessionPurposeSubagent
+	expectForkReads(m, ctx, f)
+	expectForkBackend(m, ctx, f.sess, engine_profile_entity.TypeClaudeCode)
+	created, _ := expectForkWrites(t, m, 900)
+
+	_, err := m.svc.Fork(ctx, &chat_svc.ForkRequest{SessionID: f.sess.ID, MessageID: f.at.ID})
+
+	require.NoError(t, err)
+	assert.Empty(t, created.Purpose, "分支是侧栏里可见的顶层用户对话")
+}
+
 // TestFork_RejectsInvalidRequest 缺参不查库。
 func TestFork_RejectsInvalidRequest(t *testing.T) {
 	m := setupChatTest(t)
