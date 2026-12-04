@@ -174,6 +174,14 @@ export interface TranscriptPorts {
    */
   openSession?(sessionId: number): void;
   /**
+   * 停掉某个会话正在跑的这一轮(异步 agrctl 卡的停止键)。宿主不提供时停止键不渲染：
+   * 「会话能不能被停」是宿主的能力，例如 agentre-server 网页端没有接这条路径。
+   *
+   * 失败一律 reject：卡片据此把停止键复原。resolve 只表示请求已被接受，卡片继续
+   * 显示进行态直到会话状态真的变化。
+   */
+  stopSession?(sessionId: number): Promise<void>;
+  /**
    * 请宿主接手预览这个文件（`path` 是会话级 relPath，与 `readWorkspaceFile`
    * 同一种形状）。返回 `true` 表示宿主已接手（例如桌面端开/复用了右侧栏预览
    * 标签）；返回 `false` 表示宿主眼下谢绝接手（例如设置为「用外部应用打开」），
