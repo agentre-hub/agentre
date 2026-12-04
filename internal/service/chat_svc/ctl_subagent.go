@@ -131,6 +131,23 @@ func (s *chatSvc) mirrorCtlSendChild(childSessionID int64, model string, ev agen
 	v.(*ctlSendWatch).enqueue(model, ev)
 }
 
+// 子会话等用户输入 / 恢复运行时卡片的状态(spec 2026-12-04「升级与运行中」)。
+const (
+	ctlSendChildWaiting = "waiting"
+	ctlSendChildRunning = "running"
+)
+
+// mirrorCtlSendStatus 是子会话「等用户输入 / 恢复运行」的接入点(markSessionWaiting /
+// markSessionRunning):有登记就把状态排进它的队列 —— 与子会话的工具事件同一条路径,排在
+// 它前面的步骤先落。只有异步卡收这两帧,由写入端按 kind 判定。
+func (s *chatSvc) mirrorCtlSendStatus(childSessionID int64, status string) {
+	v, ok := s.ctlSendWatches.Load(childSessionID)
+	if !ok {
+		return
+	}
+	v.(*ctlSendWatch).enqueueStatus(status)
+}
+
 // ctlSendWatch 一次 send 的登记。队列由子会话事件循环写、由镜像 goroutine(或 Finish)读,
 // 只在 mu 下碰;绑定后的写入交给 binding:本机父轮在父轮的 t.mu 下写(ctlSendBinding),远端
 // 父轮经注入 RPC 推给 agentred(ctlSendRemote)。绑定待定期间(pending)事件照样攒着。
@@ -192,6 +209,24 @@ func (w *ctlSendWatch) signal() {
 	case w.wake <- struct{}{}:
 	default:
 	}
+}
+
+// enqueueStatus 子会话开始 / 结束等用户输入:状态排进同一条队列,不另起 goroutine,排在它
+// 前面的步骤照旧先落。绑定仍待定时先攒着,绑定后按卡片的 kind 判定要不要写。
+func (w *ctlSendWatch) enqueueStatus(status string) {
+	if status == "" {
+		return
+	}
+	w.mu.Lock()
+	if w.finished {
+		w.mu.Unlock()
+		return
+	}
+	w.queue = append(w.queue, agentruntime.SubagentProgress{Info: agentruntime.SubagentInfo{
+		Origin: agentruntime.SubagentOriginAgrctl, Status: status,
+	}})
+	w.mu.Unlock()
+	w.signal()
 }
 
 func (w *ctlSendWatch) Bind(ctx context.Context, req CtlSendBindRequest) bool {
@@ -500,7 +535,7 @@ func (t *turnRun) upgradeCtlSend(ctx context.Context, p *ctlSendPendingBind, bin
 	b := &ctlSendBinding{
 		turn: t, acc: t.acc, msg: t.assistantMsg, sessionID: t.sess.ID, toolCallID: binding.ToolCallID,
 		startedAt:       time.Now(),
-		ctlSendProgress: newCtlSendProgress(),
+		ctlSendProgress: newCtlSendProgress(binding),
 	}
 	b.apply(ctx, ctlSendStarted(binding, child, p.req))
 	t.svc.checkpointAssistantNew(ctx, b.msg, b.acc)
@@ -596,6 +631,9 @@ type ctlSendBinding struct {
 
 // ctlSendProgress 注入方自己累计的子会话进度与嵌套步骤去重表(本机与远端父轮共用)。
 type ctlSendProgress struct {
+	// async 卡片状态归注入方(agrctl_async):子会话等用户输入 / 恢复运行时跟着翻。--wait
+	// 卡的运行中状态照旧归 CLI,这两帧不写。
+	async        bool
 	seen         map[string]bool // 已计数的子会话外层工具调用 ID
 	delivered    map[string]bool // 已投递的嵌套步骤:块类型 + 嵌套 ID(跨批去重)
 	toolUses     int
@@ -605,15 +643,24 @@ type ctlSendProgress struct {
 	model        string
 }
 
-func newCtlSendProgress() ctlSendProgress {
-	return ctlSendProgress{seen: map[string]bool{}, delivered: map[string]bool{}}
+func newCtlSendProgress(binding ctlbind.Binding) ctlSendProgress {
+	return ctlSendProgress{async: binding.Async, seen: map[string]bool{}, delivered: map[string]bool{}}
 }
 
-// steps 把一批子会话事件翻成卡上的帧:嵌套步骤(按 ID 去重)与进度(变了才发)。
+// steps 把一批子会话事件翻成卡上的帧:嵌套步骤(按 ID 去重)、子会话等用户输入 / 恢复运行
+// 的状态(只对异步卡)与进度(变了才发)。
 func (p *ctlSendProgress) steps(toolCallID string, batch []agentruntime.Event) []agentruntime.Event {
 	var events []agentruntime.Event
 	progressed := false
 	for _, ev := range batch {
+		if status := childStatusOf(ev); status != "" {
+			if p.async {
+				events = append(events, agentruntime.SubagentProgress{ToolCallID: toolCallID, Info: agentruntime.SubagentInfo{
+					Origin: agentruntime.SubagentOriginAgrctl, Status: status,
+				}})
+			}
+			continue
+		}
 		if nested, ok := ctlbind.NestChildEvent(toolCallID, ev); ok && p.firstDelivery(nested) {
 			events = append(events, nested)
 		}
@@ -628,6 +675,15 @@ func (p *ctlSendProgress) steps(toolCallID string, batch []agentruntime.Event) [
 		}})
 	}
 	return events
+}
+
+// childStatusOf 子会话等用户输入 / 恢复运行的状态帧(ctlSendWatch.enqueueStatus 排进队列的
+// 那一种);其余事件交回空串。
+func childStatusOf(ev agentruntime.Event) string {
+	if p, ok := ev.(agentruntime.SubagentProgress); ok {
+		return p.Info.Status
+	}
+	return ""
 }
 
 // done 是收尾那一帧:子轮最终文本、工具数、用量与耗时。
@@ -1182,7 +1238,7 @@ func (s *chatSvc) bindCtlSendRemote(ctx context.Context, child int64, req CtlSen
 	r := &ctlSendRemote{
 		port: port, release: sync.OnceFunc(release), inj: inj, sessionID: req.CallerSessionID, child: child, toolCallID: binding.ToolCallID,
 		startedAt:       time.Now(),
-		ctlSendProgress: newCtlSendProgress(),
+		ctlSendProgress: newCtlSendProgress(binding),
 		pending:         []agentruntime.Event{ctlSendStarted(binding, child, req)},
 	}
 	logger.Ctx(ctx).Info("chat_svc.bindCtlSend: subagent card bound on the remote parent",

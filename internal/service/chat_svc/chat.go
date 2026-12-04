@@ -2486,6 +2486,7 @@ func (s *chatSvc) markSessionWaiting(ctx context.Context, sess *chat_entity.Sess
 			BgRunning:      s.bgRunningActive(sess.ID),
 		},
 	})
+	s.mirrorCtlSendStatus(sess.ID, ctlSendChildWaiting)
 }
 
 // markSessionRunning 把 session 从 waiting 翻回 running：清掉 NeedsAttention。
@@ -2511,6 +2512,7 @@ func (s *chatSvc) markSessionRunning(ctx context.Context, sess *chat_entity.Sess
 			BgRunning:      s.bgRunningActive(sess.ID),
 		},
 	})
+	s.mirrorCtlSendStatus(sess.ID, ctlSendChildRunning)
 }
 
 // persistSessionStatus 持久化 turn 收尾的 session 状态翻转(idle/error/waiting)：
