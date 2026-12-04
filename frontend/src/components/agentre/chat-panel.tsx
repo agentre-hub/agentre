@@ -499,6 +499,10 @@ function ChatPanel({
   const supportsImageInput = composerCaps.supportsImageInput;
   const supportsCompactRPC = composerCaps.supportsCompact;
   const canSteer = composerCaps.canSteer;
+  // 重新生成 / 编辑 / 分叉同属 fork_session 一组（spec 2026-12-04 决策 5/6）：
+  // 不传处理函数，共享转录行就不画图标，ACP / Hermes / OpenClaw 会话不再出现
+  // 点了才报错的按钮。
+  const supportsForkSession = composerCaps.supportsForkSession;
 
   // composerContextUsage：当前会话 inputBox 底栏的「上下文用量」数据。
   //   - max  = session.contextWindow（解析顺序见 chat_svc.resolveContextWindowWithRuntime；为 0 时整块隐藏）。
@@ -1380,8 +1384,16 @@ function ChatPanel({
                             handleRetryTurn(messageId)
                           }
                           backendType={session?.backendType}
-                          onRerun={(messageId) => handleRegenerate(messageId)}
-                          onEdit={(messageId) => handleEdit(messageId)}
+                          onRerun={
+                            supportsForkSession
+                              ? (messageId) => handleRegenerate(messageId)
+                              : undefined
+                          }
+                          onEdit={
+                            supportsForkSession
+                              ? (messageId) => handleEdit(messageId)
+                              : undefined
+                          }
                           onPlanActionStarted={handlePlanActionStarted}
                           onStopSubagent={
                             canStopBackgroundTask ? stopSubagent : undefined

@@ -101,7 +101,9 @@ func (r *Runtime) CloseSession(_ context.Context, sessionID int64) {
 // Capabilities 返回 builtin runtime 的能力矩阵。
 //
 // 见 runtime_test.go 的 TestBuiltinCapabilities 注释:steer / cancel / abort
-// 是 in-process 单 provider 模式天生支持的,其它 cap 都不参与。
+// 是 in-process 单 provider 模式天生支持的;fork_session 也成立 —— 重新生成 /
+// 编辑与分叉都靠重建历史,转录就在库里,分叉只是复制到分叉点的转录。其它 cap
+// 都不参与。
 func (r *Runtime) Capabilities() capability.Capabilities {
 	return capability.Capabilities{
 		Set: map[capability.Capability]bool{
@@ -111,6 +113,8 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 			capability.CapImageInput:  true,
 			// 力度直接交给 cago runner 的模型参数(见 Run 里的 ReasoningEffort 分支)。
 			capability.CapReasoningEffort: true,
+			// 没有常驻 provider 会话要派生:历史全在仓库里。
+			capability.CapForkSession: true,
 		},
 	}
 }

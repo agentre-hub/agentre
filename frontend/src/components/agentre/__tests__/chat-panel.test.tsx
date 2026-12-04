@@ -136,6 +136,9 @@ const componentMocks = vi.hoisted(() => ({
   // reasoning_effort 能力位（spec 2026-09-01 决策 6）：默认 false，只有专门测试
   // 显式打开它，避免既有用例平白多出这颗控件。
   capsReasoningEffort: false,
+  // fork_session 能力位（spec 2026-12-04 决策 5/6）：默认 true（claudecode / builtin
+  // 都声明），只有专门验门控的用例才关掉它。
+  capsForkSession: true,
   // 新会话设备芯片报上来的派发结果（NewSessionDeviceHost 的 onTarget）；null = 不报。
   effectiveExecTarget: null as null | {
     kind: "local" | "desktop" | "daemon";
@@ -386,7 +389,8 @@ function makeCapsStub(backendType?: string | null) {
       c === "set_permission_mode" ||
       (c === "image_input" && componentMocks.capsImageInput) ||
       (c === "compact" && supportsCompact) ||
-      (c === "reasoning_effort" && componentMocks.capsReasoningEffort),
+      (c === "reasoning_effort" && componentMocks.capsReasoningEffort) ||
+      (c === "fork_session" && componentMocks.capsForkSession),
     permissionModeMeta: {
       allowedModes: componentMocks.capsAllowedModes,
       defaultMode: "default",
