@@ -1,6 +1,7 @@
 package agentskill
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -8,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/agentre-hub/agentre/internal/pkg/clienv"
+	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
 )
 
 // CommandRunner 执行 CLI 并返回 stdout。测试注入假命令,生产走 ExecRunner。
@@ -25,9 +27,16 @@ func ExecRunner() CommandRunner {
 			return nil, exec.ErrNotFound
 		}
 		//nolint:gosec // G204: binary 来自 agent backend 配置的 CLIPath(或类型默认名),经 clienv 解析,非请求输入
-		cmd := exec.CommandContext(ctx, binary, args...)
+		cmd := exec.Command(binary, args...)
 		cmd.Env = clienv.BuildEnv(nil, binary)
-		return cmd.Output()
+		var stdout bytes.Buffer
+		cmd.Stdout = &stdout
+		// 走 cliprocess.Run:这也是一次 agent CLI 进程,要纳入 agent 收尾(收尾时拒绝启动、
+		// 正在跑的一起收到 SIGTERM);ctx 取消时照旧强杀。
+		if err := cliprocess.Run(ctx, cmd); err != nil {
+			return nil, err
+		}
+		return stdout.Bytes(), nil
 	}
 }
 

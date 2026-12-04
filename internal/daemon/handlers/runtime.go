@@ -43,6 +43,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
 	"github.com/agentre-hub/agentre/internal/pkg/turnstats"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
@@ -64,6 +65,18 @@ type RuntimeDeps struct {
 	// SubagentCards 找回住在已收口消息里的后台任务派遣卡(Daemon 级),供轮外翻转它的终态。
 	// nil = 不接,后台卡停在它收口时的样子。
 	SubagentCards SubagentCardPort
+	// CardSettle 与 TaskCards 是「点停止而 agent 已不在」那一条路:按 task_id 找到卡
+	// (TaskCards),按共用规则收尾(CardSettle)。任一为 nil = 不接,停止照旧只回答
+	// 「没有活跃轮次」。
+	CardSettle SubagentCardSettlePort
+	TaskCards  SubagentTaskCardPort
+	// OpenCards 是「agent 进程退出」那一条路:列出这条对话里没有结果的卡,按归属逐张收尾
+	// (CardSettle)。nil = 不接,进程退出时不收尾,卡留给下次启动清理。
+	OpenCards SubagentOpenCardPort
+	// Processes 是 Daemon 级的本机 agent 进程账(任务归属、退出收尾、每个进程的自主续轮转发)。
+	// 它必须 Daemon 级:进程与它的流活过发起它的那条连接,停止也常落在另一条连接上。nil 时
+	// NewRuntimeHandlers 给这个 handler 自己建一份(单测 / 旧调用)。
+	Processes *AgentProcesses
 	// Sessions 是会话生命周期的写入口,同样 Daemon 级。它落的那一行是重连客户端
 	// 拿会话清单的唯一来源,也是 daemon 启动时把非终态会话标成中断(R10)的对象。
 	Sessions SessionLifecyclePort
@@ -188,13 +201,12 @@ type RuntimeHandlers struct {
 	// daemon 侧没有 session 关闭钩子(故不调用 Revoke),token 随 daemon 进程退出释放
 	// (内存级、有界)。
 	sessionTokens *agentruntime.SessionTokenCache
-	// autoSubs 防同一 session 重复起「自主续轮转发」goroutine(每会话一个)。
-	// goroutine 在真实 runtime 的 AutonomousTurns(sid) channel close(子进程 evict)时
-	// 退出并清这条,下次 Run 复用 / 重 spawn 时再起。
-	autoSubs sync.Map // sessionID(int64) → struct{}
 	// background 计着本 handler 起的、还没退出的轮次 goroutine(fanout 与自主续轮转发)。
 	// 它们有意活过发起它们的请求与连接,所以谁要换掉它们还在用的东西,得先等它归零。
 	background sync.WaitGroup
+	// procs 是 deps.Processes(没注入时这个 handler 自己一份):任务归属、进程退出收尾、每个
+	// 进程的自主续轮转发去重,见 AgentProcesses。
+	procs *AgentProcesses
 }
 
 type runtimeSession struct {
@@ -423,11 +435,15 @@ func NewRuntimeHandlers(deps RuntimeDeps) *RuntimeHandlers {
 	if deps.SteerSource == nil {
 		deps.SteerSource = noopSteerSource{}
 	}
+	if deps.Processes == nil {
+		deps.Processes = &AgentProcesses{}
+	}
 	h := &RuntimeHandlers{
 		deps:        deps,
 		sessions:    map[int64]*runtimeSession{},
 		runtimeFor:  deps.RuntimeFor,
 		cleanupDone: make(chan struct{}),
+		procs:       deps.Processes,
 	}
 	h.sessionTokens = agentruntime.NewSessionTokenCache(
 		"handlers.ensureSessionToken",
@@ -813,6 +829,10 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	if err := ErrInvalidConversationID(request.GetConversationId()); err != nil {
 		return nil, err
 	}
+	// agentred 开始停止后不再开新一轮:这里拒掉,会话行与转录都还没碰。
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return nil, err
+	}
 	// 按请求带的引擎配置建这一轮（加单列的 CLI 路径）。不带引擎配置的请求说不出要跑哪种运行时，
 	// 在边界上拒掉 —— 这是唯一一条路，没有别的字段可退。
 	backend := protowire.RunBackendFromProto(request)
@@ -1094,22 +1114,25 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	//
 	// 位置也不是随便挑的:startSession 之后(会话行得先在,StartTurn 才解得出本机主键),
 	// turnStarted 之后(用户那一帧要排在开轮帧后面,与本轮之前的帧序一字不差)。
-	scribe, userMessageMinSeq, userMessageSeq := h.beginTranscript(em, request.GetUserText(), userBlocks, userSourceFor(request))
+	scribe, userMessageMinSeq, userMessageSeq := h.beginTranscript(em, request.GetUserText(), userBlocks, userSourceFor(request), processIDOf(result))
 	ack.UserMessageMinSeq, ack.UserMessageSeq = userMessageMinSeq, userMessageSeq
 	origin := &turnOrigin{rt: rt, req: req, engineProfile: engineProfile}
 	latestTurnOrigins.record(em.rid, origin)
-	// 真实 runtime 若支持自主续轮(claudecode),起每会话一个转发 goroutine 把
+	// 跑这一轮的进程退出时,收尾它仍拥有的卡;这一轮与下面的自主续轮转发都处理完才收。
+	// 必须先于两者登记:转发的那份消费挂在这里建出的条目上。
+	processHold := h.watchProcessExit(em, result)
+	// 真实 runtime 若支持自主续轮(claudecode),起每个进程一个转发 goroutine 把
 	// AutonomousTurns(sid) 推到 client。session 已 spawn,此刻订阅才拿得到 channel。
 	// 它先于 fanout 起:会话进程活着这件事要在这一轮收尾之前就记下(见 endTurnLeases)。
 	if src, ok := rt.(agentruntime.AutonomousTurnSource); ok {
-		h.startAutonomousFanout(em, src)
+		h.startAutonomousFanout(em, src, processIDOf(result))
 	}
 	// 这一轮(连同它续出来的残留插话轮)收尾:会话进程还在时,桌面端随它附带的租约留给
 	// 进程,否则随之丢掉。
 	leaseToken := h.claimRunLeases(em.rid)
 	h.background.Go(func() {
 		defer h.endTurnLeases(em.rid, leaseToken)
-		h.fanout(em, owner, events, result, scribe, origin)
+		h.fanout(em, owner, events, result, scribe, origin, processHold)
 	})
 	return ack, nil
 }
@@ -1288,12 +1311,13 @@ func (h *RuntimeHandlers) startPreparedPi(
 	if err != nil {
 		return nil, fmt.Errorf("decode user blocks: %w", err)
 	}
-	scribe, userMessageMinSeq, userMessageSeq := h.beginTranscript(em, request.GetUserText(), piUserBlocks, userSourceFor(request))
+	scribe, userMessageMinSeq, userMessageSeq := h.beginTranscript(em, request.GetUserText(), piUserBlocks, userSourceFor(request), processIDOf(result))
 	ack.UserMessageMinSeq, ack.UserMessageSeq = userMessageMinSeq, userMessageSeq
+	processHold := h.watchProcessExit(em, result)
 	leaseToken := h.claimRunLeases(em.rid)
 	h.background.Go(func() {
 		defer h.endTurnLeases(em.rid, leaseToken)
-		h.fanout(em, owner, events, result, scribe, nil)
+		h.fanout(em, owner, events, result, scribe, nil, processHold)
 	})
 	return ack, nil
 }
@@ -1369,6 +1393,19 @@ func (h *RuntimeHandlers) settleSession(em *sessionEmitter, frame wire.RunResult
 	h.finishSession(em)
 }
 
+// interruptedByShutdown 认出「因 agentred 停止而被打断」的一轮:收尾已开始、这一轮却以错误
+// 收场(进程收到 SIGTERM / 被强杀,错误文案是 signal: terminated / exit status 143 这类)。
+// 这样的一轮不留错误文案(清空 frame 上的错误,转录据此不写信号名与退出码),
+// 调用方也不再落会话行、不再向对端发终态帧:行保持 running,下次启动由 InterruptAll
+// 标成 interrupted —— 与「进程被系统强杀」同一条恢复路径。
+func interruptedByShutdown(frame *wire.RunResultDoneFrame) bool {
+	if frame.StopErrMsg == "" || agentruntime.AdmitTurn() == nil {
+		return false
+	}
+	frame.StopErrMsg, frame.StopErrCode = "", 0
+	return true
+}
+
 // markAbortedStop 把「被 runtime.abort 打断、却以未分类错误收场」的一轮认作用户停止:
 // 补上 stop sentinel 码,settleSession 与转录据 wire.IsTurnFailure 同一句话落 idle。
 // 没有 abort 请求的错误原样保留,仍是故障。
@@ -1416,7 +1453,10 @@ func userSourceFor(request *agentrewire.RuntimeRunRequest) transcript.UserSource
 //
 // origin 是开这一轮的 runtime 与请求,收尾时据它续跑残留插话(openSteerReplay)。Pi 的
 // generation 由客户端逐步驱动,传 nil:它的 origin 记在属主上,收尾见 settlePiTurn。
-func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <-chan agentruntime.Event, result *agentruntime.RunResult, scribe *turnTranscript, origin *turnOrigin) {
+//
+// processHold 是这一轮对跑它的进程的那份消费登记(watchProcessExit):这一轮收尾之后调,进程
+// 退出时的卡片收尾才能进行。
+func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <-chan agentruntime.Event, result *agentruntime.RunResult, scribe *turnTranscript, origin *turnOrigin, processHold func()) {
 	startedAt := time.Now()
 	cid, rid := em.conversationID, em.rid
 	count := 0
@@ -1482,9 +1522,10 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 		// 残留插话要在落行**之前**取:取到了,下一轮就已经占住这条会话,行不落回 idle ——
 		// 否则「落回 idle」与「下一轮开起来」之间进来的 runtime.run 会被放行,同一条会话
 		// 上又塞进一轮。
+		interrupted := interruptedByShutdown(&frame)
 		leftover, next := h.replayLeftoverSteers(em, origin, owner.stop, result, frame)
 		liveTurnStops.close(rid, owner.stop)
-		if next == nil {
+		if next == nil && !interrupted {
 			h.settleSession(em, frame)
 		}
 		scribe.finish(em.ctx, frame)
@@ -1499,10 +1540,14 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 		} else {
 			removed = h.unregister(rid, owner)
 		}
-		em.emit(origin.doneMethod(), &frame)
+		if !interrupted {
+			em.emit(origin.doneMethod(), &frame)
+		}
 		h.logFanoutSummary(em, owner, startedAt, removed, count, kindHist, frame)
 		if next != nil {
-			h.runSteerReplay(em, next)
+			h.runSteerReplay(em, next, h.handOverProcessHold(em, next, processHold))
+		} else {
+			processHold()
 		}
 		return
 	}
@@ -1519,8 +1564,22 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 	}
 	h.logFanoutSummary(em, owner, startedAt, current, count, kindHist, frame)
 	if next != nil {
-		h.runSteerReplay(em, next)
+		h.runSteerReplay(em, next, h.handOverProcessHold(em, next, processHold))
+	} else {
+		processHold()
 	}
+}
+
+// handOverProcessHold 先给续跑的那一轮 next 登记它对进程的那份消费,再交回这一轮的 processHold,
+// 交回 next 的那份(由 runSteerReplay 跑完那一轮后撤销)。
+//
+// 顺序不能反:续跑那一轮多半还在同一个进程上,这一轮先交回的话,进程若已退出,收尾会在
+// 那一轮还没处理(甚至还没认领它的卡)时就开始 —— 那一轮里有结果的卡先被收成已停止,
+// 那一轮认领的卡又被这次收尾末尾的 Release 抹掉归属,它自己的收尾再也认不出来。
+func (h *RuntimeHandlers) handOverProcessHold(em *sessionEmitter, next *steerReplay, processHold func()) func() {
+	nextHold := h.watchProcessExit(em, next.result)
+	processHold()
+	return nextHold
 }
 
 // settlePiTurn 给已经认领了终态的 Pi generation 收尾,交回据残留插话开起来的下一轮
@@ -1534,16 +1593,21 @@ func (h *RuntimeHandlers) settlePiTurn(em *sessionEmitter, owner *runtimeSession
 	if frame.StopErrMsg == "" && !h.piAbortRequested(owner) && h.canReplaySteers(em, owner.origin, result) {
 		leftover = h.takeLeftoverSteers(em, owner.origin)
 	}
+	interrupted := interruptedByShutdown(&frame)
 	var holder *runtimeSession
 	if len(leftover) == 0 {
-		h.settleSession(em, frame)
+		if !interrupted {
+			h.settleSession(em, frame)
+		}
 	} else {
 		holder = newTurnOwner(owner.backendType, liveTurnStops.open(em.rid))
 		h.handOver(em.rid, owner, holder)
 	}
 	scribe.finish(em.ctx, frame)
 	emitLeftoverConsumed(em, owner.origin, leftover)
-	em.emit(wire.NotifyRunResultDone, &frame)
+	if !interrupted {
+		em.emit(wire.NotifyRunResultDone, &frame)
+	}
 	if cleanupErr := h.finalizePiGeneration(context.Background(), em.rid, owner); cleanupErr != nil {
 		logger.Ctx(em.ctx).Error("handlers.RuntimeHandlers.fanout: generation finalization failed",
 			zap.String("conversationId", em.conversationID),
@@ -1682,7 +1746,8 @@ func (h *RuntimeHandlers) canReplaySteers(em *sessionEmitter, origin *turnOrigin
 // takeLeftoverSteers 取走 backend 里还没送进去的插话,按原顺序交回,每条盖上提交方来源
 // (R17,与实时消费那一路同一张映射表)。
 func (h *RuntimeHandlers) takeLeftoverSteers(em *sessionEmitter, origin *turnOrigin) []agentruntime.ConsumedSteer {
-	if origin == nil {
+	// 收尾开始后不补发:插话留在 backend 里没送出,不能被当成已送达。
+	if origin == nil || agentruntime.AdmitTurn() != nil {
 		return nil
 	}
 	drainer, ok := origin.rt.(agentruntime.SteerDrainer)
@@ -1763,7 +1828,9 @@ func (h *RuntimeHandlers) openSteerReplay(em *sessionEmitter, origin *turnOrigin
 // runSteerReplay 宣告并跑完 openSteerReplay 开起来的那一轮:先 autonomousTurn.started,
 // 再起手转录(用户那一行就是合并后的插话),然后与任何一轮一样 fanout —— 收尾时同样会
 // 再取一次残留,所以续跑能一轮接一轮地串下去,直到排队清空。
-func (h *RuntimeHandlers) runSteerReplay(em *sessionEmitter, next *steerReplay) {
+//
+// processHold 是调用方已经为这一轮登记好的那份进程消费(watchProcessExit),这一轮收尾后撤销。
+func (h *RuntimeHandlers) runSteerReplay(em *sessionEmitter, next *steerReplay, processHold func()) {
 	var turnToken uint64
 	if next.result != nil {
 		turnToken = next.result.TurnToken
@@ -1773,12 +1840,13 @@ func (h *RuntimeHandlers) runSteerReplay(em *sessionEmitter, next *steerReplay) 
 		Trigger:        steerReplayTrigger,
 		TurnToken:      turnToken,
 	})
-	scribe, _, _ := h.beginTranscript(em, next.origin.req.UserText, nil, next.source)
-	// 续跑的 Run 可能重新 spawn 了子进程:与 Run 一样,此刻订阅才拿得到新的那条 channel。
+	scribe, _, _ := h.beginTranscript(em, next.origin.req.UserText, nil, next.source, processIDOf(next.result))
+	// 续跑的 Run 可能重新 spawn 了子进程:与 Run 一样,这一轮对它的消费已先登记(processHold),
+	// 此刻订阅才拿得到新的那条 channel。
 	if src, ok := next.origin.rt.(agentruntime.AutonomousTurnSource); ok {
-		h.startAutonomousFanout(em, src)
+		h.startAutonomousFanout(em, src, processIDOf(next.result))
 	}
-	h.fanout(em, next.owner, next.events, next.result, scribe, next.origin)
+	h.fanout(em, next.owner, next.events, next.result, scribe, next.origin, processHold)
 }
 
 // joinSteerTexts 把多条插话按原顺序合成一段提示,段落之间空一行 —— 与桌面端补发本机
@@ -1832,23 +1900,32 @@ func stampSteerSources(src SteerSourcePort, sc agentruntime.SteerConsumed) agent
 	return sc
 }
 
-// startAutonomousFanout 每会话起一个 goroutine,把真实 runtime 的自主续轮转发到
-// client(每轮:Started → Event* → Done)。去重防重复订阅;AutonomousTurns(sid)
-// channel close(子进程 evict)时 goroutine 退出并清去重位。
-func (h *RuntimeHandlers) startAutonomousFanout(em *sessionEmitter, src agentruntime.AutonomousTurnSource) {
+// startAutonomousFanout 为会话上的进程 pid 起一个 goroutine,把真实 runtime 的自主续轮转发到
+// client(每轮:Started → Event* → Done)。按会话 + 进程去重(Daemon 级,跨连接):新进程可能
+// 在旧进程收尾时就起来了,两个进程的流都要有人转发。AutonomousTurns(sid) channel close(子进程
+// evict)时 goroutine 退出并清去重位。这个进程退出时的卡片收尾要等这里把它的自主续轮都转发完。
+//
+// 订阅必须在这里同步做完、不能挪进 goroutine:runtime 按会话交出「此刻这条会话的进程」的流,
+// 拖到 Run 交回之后才订,会话可能已换成新进程 —— pid 这一格就挂在新进程的流上,直到新进程
+// 退出才放手,旧进程的卡片收尾被它拖住。
+func (h *RuntimeHandlers) startAutonomousFanout(em *sessionEmitter, src agentruntime.AutonomousTurnSource, pid agentruntime.ProcessID) {
 	// 订阅的是 backend 那边的会话键(按对端隔离);日志里报的仍是客户端自己那个 id。
 	rid := em.rid
-	if _, loaded := h.autoSubs.LoadOrStore(rid, struct{}{}); loaded {
+	key := processKey{rid: rid, pid: pid}
+	if !h.procs.subscribeAutonomous(key) {
 		return
 	}
 	// 订阅活着 = 这条会话的进程活着:桌面端附带的租约留到它退出(见 holdRunLeases)。
 	h.sessionProcessStarted(rid)
+	release := h.procs.holds.HoldExisting(key)
+	turns := src.AutonomousTurns(rid)
 	h.background.Go(func() {
+		defer release()
 		defer func() {
-			h.autoSubs.Delete(rid)
+			h.procs.unsubscribeAutonomous(key)
 			h.sessionProcessEnded(rid)
 		}()
-		for at := range src.AutonomousTurns(rid) {
+		for at := range turns {
 			h.forwardAutonomousTurn(em, at)
 		}
 		log.Printf("runtime.autonomousTurn: source closed conversation=%s", em.conversationID)
@@ -1861,6 +1938,10 @@ func (h *RuntimeHandlers) startAutonomousFanout(em *sessionEmitter, src agentrun
 // 生命周期同 fanout 一样两端推进:自主续轮同样是「一轮执行中」,不这么做的话一条正在
 // 产出事件的会话会在清单里显示成闲置。
 func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentruntime.AutonomousTurn) {
+	if agentruntime.AdmitTurn() != nil {
+		h.refuseAutonomousTurnWhileShuttingDown(em, at)
+		return
+	}
 	cid := em.conversationID
 	// 这一轮的停止记号:用户停掉它之后不替用户续跑残留插话。
 	stop := liveTurnStops.openIfIdle(em.rid)
@@ -1872,7 +1953,7 @@ func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentrunt
 	})
 	count := 0
 	// 自主续轮同样是一轮转录,只是没有用户那一行 —— 它不是任何人发起的。
-	scribe, _, _ := h.beginTranscript(em, "", nil, transcript.UserSource{})
+	scribe, _, _ := h.beginTranscript(em, "", nil, transcript.UserSource{}, at.ProcessID)
 	// 触发这一轮的后台任务已经完成:它的派遣卡住在更早那条消息里,完成身份只骑在
 	// CompletedTask 上(那一帧本身不进事件流),这里是它唯一的落点。与桌面端
 	// driveAutonomousTurn 同一条路:定向翻转那张卡。
@@ -1887,6 +1968,8 @@ func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentrunt
 		})
 	}
 	frame := runResultToFrame(cid, at.Result)
+	// 同 fanout:因 agentred 停止被打断的一轮不留信号名、不落会话行、不发终态帧。
+	interrupted := interruptedByShutdown(&frame)
 	// 同 fanout:残留插话在落行之前取,取到了会话行就不落回 idle;先落行,再发终态帧。
 	var (
 		leftover []agentruntime.ConsumedSteer
@@ -1897,29 +1980,46 @@ func (h *RuntimeHandlers) forwardAutonomousTurn(em *sessionEmitter, at agentrunt
 		leftover, next = h.replayLeftoverSteers(em, origin, stop, at.Result, frame)
 		liveTurnStops.close(em.rid, stop)
 	}
-	if next == nil {
-		h.settleSession(em, frame)
-	} else {
+	if next != nil {
 		h.register(em.rid, next.owner)
+	} else if !interrupted {
+		h.settleSession(em, frame)
 	}
 	scribe.finish(em.ctx, frame)
 	emitLeftoverConsumed(em, origin, leftover)
-	em.emit(wire.NotifyAutonomousTurnDone, &frame)
+	if !interrupted {
+		em.emit(wire.NotifyAutonomousTurnDone, &frame)
+	}
 	if next != nil {
 		// 另起协程:这一个还要接着收下一轮自主续轮。留给进程的租约由那一轮接着占着。此刻
-		// 进程的订阅还在,它们还没丢(见 sessionProcessEnded)。
+		// 进程的订阅还在,它们还没丢(见 sessionProcessEnded)。续跑那一轮对进程的登记在这里
+		// 同步做完:转发协程的那份登记随自主续轮流关闭而交回,不能拖到新协程里才登记。
 		leaseTokens := h.resumeParkedLeases(em.rid)
+		processHold := h.watchProcessExit(em, next.result)
 		h.background.Go(func() {
 			defer func() {
 				for _, token := range leaseTokens {
 					h.endTurnLeases(em.rid, token)
 				}
 			}()
-			h.runSteerReplay(em, next)
+			h.runSteerReplay(em, next, processHold)
 		})
 	}
 	log.Printf("runtime.autonomousTurn: forwarded conversation=%s trigger=%s events=%d hasStopErr=%t stopErrBytes=%d stopErrCode=%d",
 		cid, at.Trigger, count, frame.StopErrMsg != "", len(frame.StopErrMsg), frame.StopErrCode)
+}
+
+// refuseAutonomousTurnWhileShuttingDown 在 agentred 收尾开始后不开 agent 自己起的这一轮(与桌面端
+// 退出应用同一条规则):不翻 running、不落转录、不向对端发开轮帧,事件流抽干(别让 CLI 的读循环
+// 卡住)。触发它的那条任务完成通知是收尾之前就到了的事实,照常写进派遣卡并推给对端。
+func (h *RuntimeHandlers) refuseAutonomousTurnWhileShuttingDown(em *sessionEmitter, at agentruntime.AutonomousTurn) {
+	logger.Ctx(em.ctx).Info("handlers.RuntimeHandlers.forwardAutonomousTurn: autonomous turn not opened; agentred is shutting down",
+		zap.String("conversationId", em.conversationID), zap.String("trigger", at.Trigger))
+	if cards := h.cardsFor(em); cards != nil {
+		cards.finishBackgroundTask(em.ctx, at.CompletedTask)
+	}
+	for range at.Events {
+	}
 }
 
 // ── 会话通知出口(实时推送)──────────────────────────────────────────────────
@@ -2326,10 +2426,64 @@ func (h *RuntimeHandlers) StopBackgroundTask(ctx context.Context, req *agentrewi
 	if err != nil {
 		return nil, err
 	}
-	if err := s.StopBackgroundTask(ctx, rid, req.GetTaskId()); err != nil {
+	err = s.StopBackgroundTask(ctx, rid, req.GetTaskId())
+	if errors.Is(err, agentruntime.ErrNoActiveTurn) {
+		err = h.settleGoneAgentTask(ctx, req)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return &agentrewire.Empty{}, nil
+}
+
+// settleGoneAgentTask 处理「点停止而 agent 已不在」(规格 2026-12-01「什么时候处理」):按 task_id
+// 找到那张卡,按「任务的最终状态」收尾(子代理已停止,命令与认不出的任务结果未知),改动取号并推给
+// 对端,然后才回答。不查找也不结束任何 OS 进程。
+//
+// 收尾成功(或没有要改的卡)时仍回答 ErrNoActiveTurn:桌面端据此当「任务已不在」,不再自己把卡
+// 翻成已停止 —— 远端的卡归 agentred,它的状态随这里推出去的持久帧到达,桌面端若自己再写一次
+// 「已停止」就会盖掉「结果未知」。找卡或落库失败时回答那个错误,界面按现有方式提示。
+func (h *RuntimeHandlers) settleGoneAgentTask(ctx context.Context, req *agentrewire.RuntimeStopBackgroundTaskRequest) error {
+	conversationID, taskID := req.GetConversationId(), req.GetTaskId()
+	if taskID == "" || h.deps.TaskCards == nil || h.deps.CardSettle == nil || h.deps.SubagentCards == nil {
+		return agentruntime.ErrNoActiveTurn
+	}
+	peer, err := ResolveSessionPeer(ctx, devicefp.Initiator(req.GetPeerFingerprint()), h.deps.LoggedInAccountID)
+	if err != nil {
+		return err
+	}
+	toolCallID, err := h.deps.TaskCards.FindSubagentCardByTaskID(ctx, conversationID, taskID)
+	if err != nil {
+		logger.Ctx(ctx).Warn("handlers.RuntimeHandlers.StopBackgroundTask: find card of gone agent failed",
+			zap.String("conversationId", conversationID), zap.String("taskId", taskID), zap.Error(err))
+		return err
+	}
+	if toolCallID == "" {
+		return agentruntime.ErrNoActiveTurn
+	}
+	em := newSessionEmitter(ctx, h.deps.NotifyFor, conversationID, peer)
+	settler := CardSettler{
+		Cards: h.deps.SubagentCards, Settler: h.deps.CardSettle, Transcript: h.deps.Transcript,
+		Publish: func(frame wire.EventFrame) { em.emit(wire.NotifyEvent, &frame) },
+	}
+	// agent 已不在,这次运行里仍有进程认领这个任务,就是更新的进程接了手(或旧进程自己的退出收尾
+	// 会处理):不写。点停止的人不知道是哪个进程,所以用 WriteIfUnclaimed 而不是 WriteIfOwned。
+	changed := false
+	written, err := h.procs.owners.WriteIfUnclaimed(taskowner.KeyFor(runtimeSessionID(conversationID), taskID, toolCallID), func() error {
+		var err error
+		changed, err = settler.Settle(em.ctx, conversationID, toolCallID)
+		return err
+	})
+	if err != nil {
+		logger.Ctx(ctx).Warn("handlers.RuntimeHandlers.StopBackgroundTask: settle card of gone agent failed",
+			zap.String("conversationId", conversationID), zap.String("taskId", taskID),
+			zap.String("toolUseId", toolCallID), zap.Error(err))
+		return err
+	}
+	logger.Ctx(ctx).Info("handlers.RuntimeHandlers.StopBackgroundTask: agent gone; card settled",
+		zap.String("conversationId", conversationID), zap.String("taskId", taskID),
+		zap.String("toolUseId", toolCallID), zap.Bool("claimedByAProcess", !written), zap.Bool("changed", changed))
+	return agentruntime.ErrNoActiveTurn
 }
 
 // SetCLIModel 只路由到已附着的本地 runtime，不改写 CLI 的拒绝原文。
@@ -2464,6 +2618,10 @@ func (h *RuntimeHandlers) GetGoal(ctx context.Context, request *agentrewire.Runt
 }
 
 func (h *RuntimeHandlers) SetGoal(ctx context.Context, request *agentrewire.RuntimeGoalRequest) (*agentrewire.RuntimeGoalResponse, error) {
+	// 设置 goal 会让后端自己开轮:收尾开始后与 Run 一样拒绝。
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return nil, err
+	}
 	g, req, release, err := h.resolveGoalController(ctx, request)
 	if err != nil {
 		return nil, err

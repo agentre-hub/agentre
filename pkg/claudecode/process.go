@@ -3,9 +3,13 @@ package claudecode
 import (
 	"context"
 	"io"
+	"os"
 	"os/exec"
+	"sync"
+	"sync/atomic"
 
 	"github.com/agentre-hub/agentre/internal/pkg/clienv"
+	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
 	"github.com/agentre-hub/agentre/internal/pkg/procattr"
 	"github.com/agentre-hub/agentre/internal/pkg/procscan"
 )
@@ -34,6 +38,14 @@ type process struct {
 	exit     chan struct{} // reaper goroutine 退出后 close
 	exitCode int           // exit channel close 之后有效
 	exitErr  error         // exit channel close 之后有效（已经过 classifyStderr 包装）
+
+	// termOnce 保证 SIGTERM 那一步对一个进程只做一次(见 shutdown)。terminating 在发
+	// SIGTERM 前置位:随后死于 SIGTERM 是我们有意的关闭,不算失败。
+	termOnce    sync.Once
+	terminating atomic.Bool
+
+	// lease 是这个进程在 agent 收尾登记表里的位置(见 cliprocess.Lease),reaper 收尾后撤销。
+	lease *cliprocess.Lease
 }
 
 const maxStderrBytes = 64 << 10 // 64KB；超出后丢弃前面内容
@@ -44,6 +56,24 @@ func startProcess(ctx context.Context, spec processSpec) (*process, error) {
 		return nil, ctx.Err()
 	default:
 	}
+	// 先在 agent 收尾登记表里占位:收尾开始后不再起进程,而已经过了这一步的进程起来后
+	// 同样会被收尾。
+	lease, err := cliprocess.Admit()
+	if err != nil {
+		return nil, err
+	}
+	p, err := spawnProcess(spec, lease)
+	if err != nil {
+		lease.Exited()
+		return nil, err
+	}
+	// 收尾时直接 SIGTERM,不经「关 stdin、等 3 秒」那一步。
+	lease.Started(func(ctx context.Context) { _ = p.shutdown(ctx, false) })
+	return p, nil
+}
+
+// spawnProcess 起子进程并挂好 stdout 转发与 reaper;reaper 收尾后撤销 lease。
+func spawnProcess(spec processSpec, lease *cliprocess.Lease) (*process, error) {
 	searchEnv := clienv.BuildEnv(spec.env, spec.binary)
 	binary, ok := clienv.ResolveBinaryForEnv(spec.binary, searchEnv)
 	if !ok {
@@ -97,6 +127,7 @@ func startProcess(ctx context.Context, spec processSpec) (*process, error) {
 		stdout:    stdout,
 		stderrBuf: stderrBuf,
 		exit:      make(chan struct{}),
+		lease:     lease,
 	}
 	// reaper：阻塞等子进程退出，分类 stderr，存到 process 然后 close(exit)。
 	// 多次 wait / hasExited / exitErrIfDone 从这份 cached 结果读。
@@ -114,8 +145,13 @@ func startProcess(ctx context.Context, spec processSpec) (*process, error) {
 			exit = -1
 		}
 		p.exitCode = exit
-		p.exitErr = classifyStderr(p.stderrBuf.String(), exit)
+		classified := exit
+		if p.terminating.Load() && cliprocess.IsSIGTERMExit(werr) {
+			classified = 0 // 我们自己发的 SIGTERM 让它退出,不是失败
+		}
+		p.exitErr = classifyStderr(p.stderrBuf.String(), classified)
 		close(p.exit)
+		p.lease.Exited()
 	}()
 	return p, nil
 }
@@ -173,6 +209,14 @@ func (p *process) kill() {
 	if p.cmd != nil && p.cmd.Process != nil {
 		_ = killProcessGroup(p.cmd)
 	}
+}
+
+// signal 给子进程所在进程组投递 sig(优雅关闭的 SIGTERM 要传到 CLI 派生的孙进程)。
+func (p *process) signal(sig os.Signal) error {
+	if p.cmd == nil || p.cmd.Process == nil {
+		return nil
+	}
+	return signalProcessGroup(p.cmd, sig)
 }
 
 // boundedBuffer 是一个上限可丢前的 io.Writer，避免 stderr 把内存吃爆。

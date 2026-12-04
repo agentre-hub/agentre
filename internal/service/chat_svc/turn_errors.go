@@ -227,6 +227,14 @@ func persistUnstreamedAssistant(ctx context.Context, msg *chat_entity.Message) e
 func (s *chatSvc) failTurn(
 	ctx context.Context, sess *chat_entity.Session, userMsg, msg *chat_entity.Message, stream string, err error,
 ) {
+	// 因退出应用被打断的一轮:不留信号名 / 退出码,也不改会话行、不发终态(见 interruptedByShutdown)。
+	if interruptedByShutdown(err) {
+		logger.Ctx(ctx).Info("chat_svc.failTurn: turn interrupted by app shutdown; session status left for next startup",
+			zap.Int64("sessionId", sess.ID),
+			zap.Int64("messageId", msg.ID),
+			zap.String("stream", stream))
+		return
+	}
 	// 一次落地点收所有 turn 级别错误(selectRunner / sessionCwd / runner.Run /
 	// stream loop streamStopErr 等),给运维保留安全分类与定位 ID；完整错误仅继续走
 	// 既有前端 StreamError 与持久化 ErrorText 边界。

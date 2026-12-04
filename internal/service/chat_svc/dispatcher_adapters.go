@@ -219,6 +219,8 @@ type subagentFlipperAdapter struct {
 	svc    *chatSvc
 	sess   *chat_entity.Session
 	stream string
+	// pid 是这一轮所在的进程:重新叫起的任务回到后台运行集合时记在它名下。
+	pid agentruntime.ProcessID
 }
 
 func (a subagentFlipperAdapter) FlipSubagentStatus(ctx context.Context, toolCallID, taskID, status, summary string) error {
@@ -227,7 +229,7 @@ func (a subagentFlipperAdapter) FlipSubagentStatus(ctx context.Context, toolCall
 	}
 	// summary 是 CLI task_notification.summary(成功时子代理交回的报告,失败时中断
 	// 原因)。空串读作「这一帧没带」,FlipSubagentStatus 对空 summary 保持原值不动。
-	flipped, err := transcript_repo.Message().FlipSubagentStatus(ctx, a.sess.ID, toolCallID, taskID, status, summary)
+	flipped, err := a.svc.flipCard(ctx, a.sess.ID, toolCallID, taskID, status, summary)
 	if err != nil {
 		return err
 	}
@@ -236,15 +238,26 @@ func (a subagentFlipperAdapter) FlipSubagentStatus(ctx context.Context, toolCall
 	if flipped != "" {
 		toolCallID = flipped
 	}
-	// 镜像到**会话级**流:派遣卡随更早那条消息早已落库,不在任何 liveBlocks 里,
-	// per-turn 流那一路合并必然落空(同 subagentActivityEmitter 的理由)。
-	(&dispatcherEmitter{svc: a.svc}).Emit(ctx, AutonomousStreamName(a.sess.ID), map[string]any{
-		"kind":      string(StreamSubagentDone),
-		"toolUseId": toolCallID,
-		"info":      agentruntime.SubagentInfo{Status: status, Summary: summary},
-	})
+	a.svc.emitEarlierCardStatus(ctx, a.sess.ID, toolCallID, status, summary)
 	a.svc.reconcileBgRunningOnComplete(ctx, a.sess, toolCallID, a.stream)
 	return nil
+}
+
+// emitEarlierCardStatus 告诉打开着的界面:更早那条消息里的 toolCallID 那张卡改成了 status
+// (summary 非空时连同结论)。镜像到**会话级**流:派遣卡随更早那条消息早已落库,不在任何
+// liveBlocks 里,per-turn 流那一路合并必然落空(同 subagentActivityEmitter 的理由)。
+func (s *chatSvc) emitEarlierCardStatus(ctx context.Context, sessionID int64, toolCallID, status, summary string) {
+	s.emitEarlierCardInfo(ctx, sessionID, toolCallID, agentruntime.SubagentInfo{Status: status, Summary: summary})
+}
+
+// emitEarlierCardInfo 同 emitEarlierCardStatus,带一份完整的卡片快照(info 里带 Runs 时界面
+// 整段替换运行列表,省略时保留旧值)。
+func (s *chatSvc) emitEarlierCardInfo(ctx context.Context, sessionID int64, toolCallID string, info agentruntime.SubagentInfo) {
+	(&dispatcherEmitter{svc: s}).Emit(ctx, AutonomousStreamName(sessionID), map[string]any{
+		"kind":      string(StreamSubagentDone),
+		"toolUseId": toolCallID,
+		"info":      info,
+	})
 }
 
 // ResumeSubagentByTaskID 见 turn.SubagentFlipper:跨轮恢复时把更早那条消息里的派遣卡
@@ -260,7 +273,7 @@ func (a subagentFlipperAdapter) ResumeSubagentByTaskID(
 	if a.svc == nil || a.sess == nil || a.sess.ID <= 0 || taskID == "" {
 		return "", nil
 	}
-	owner, err := transcript_repo.Message().ResumeSubagentByTaskID(ctx, a.sess.ID, taskID, status)
+	owner, err := a.svc.resumeCard(ctx, a.sess.ID, taskID, status)
 	if err != nil || owner == "" {
 		return "", err
 	}
@@ -270,23 +283,27 @@ func (a subagentFlipperAdapter) ResumeSubagentByTaskID(
 		"toolUseId": owner,
 		"info":      agentruntime.SubagentInfo{Status: status},
 	})
-	if a.svc.addBgRunning(a.sess.ID, owner) {
+	if a.svc.addProcessBgRunning(a.sess.ID, a.pid, owner) {
 		a.svc.emitBgRunningStatus(ctx, a.sess, a.stream)
 	}
 	return owner, nil
 }
 
 // newTurnContext 构造每轮 turn 的 TurnContext。stream 由调用方填(每轮 chat
-// session 不同)。
+// session 不同)。pid 是跑这一轮的本机 agent 进程(runner 不报时为 0),开始帧据它与
+// 宿主的任务归属表判断能否认领任务。
 func (s *chatSvc) newTurnContext(
 	assistantMsg *chat_entity.Message,
 	sess *chat_entity.Session,
 	stream string,
 	backendType string,
+	pid agentruntime.ProcessID,
 ) *turn.TurnContext {
 	launch := ""
+	var sessionID int64
 	if sess != nil {
 		launch = sess.PermissionModeAtLaunch
+		sessionID = sess.ID
 	}
 	tc := &turn.TurnContext{
 		AssistantMsg:         assistantMsg,
@@ -295,7 +312,10 @@ func (s *chatSvc) newTurnContext(
 		LaunchPermissionMode: launch,
 		SessionTransitioner:  sessionTransitionerAdapter{svc: s},
 		Waits:                turn.NewWaitTracker(),
-		SubagentFlipper:      subagentFlipperAdapter{svc: s, sess: sess, stream: stream},
+		SubagentFlipper:      subagentFlipperAdapter{svc: s, sess: sess, stream: stream, pid: pid},
+		SessionID:            sessionID,
+		ProcessID:            pid,
+		TaskOwners:           &s.taskOwners,
 	}
 	// 这一段 assistant 从此刻开始计时,生成表同时开走(工具空档由 tool 事件停/开)。
 	tc.StartGenerationAt(time.Now())

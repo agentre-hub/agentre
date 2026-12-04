@@ -466,11 +466,16 @@ func (a *Client) Tail(ctx context.Context, w io.Writer, id, from string, untilId
 }
 
 // Follow 把一条会话 from 之后的每一条持久帧按序交给 fn，直到这条会话空闲或失败（等待输入
-// 不算收口），交回那时的状态。断线从最后一个帧号重连续接；ctx 取消时交回空状态、nil。
-func (a *Client) Follow(ctx context.Context, id string, from int64, fn func(*agentrewire.DurableNotification)) (string, error) {
+// 不算收口），交回那时的状态。每次读到的会话状态（运行中 / 等待输入 / 收口）交给 status
+// （nil = 不关心）。断线从最后一个帧号重连续接；ctx 取消时交回空状态、nil。
+func (a *Client) Follow(ctx context.Context, id string, from int64, fn func(*agentrewire.DurableNotification), status func(string)) (string, error) {
+	onStatus := func(int64, string) error { return nil }
+	if status != nil {
+		onStatus = func(_ int64, s string) error { status(s); return nil }
+	}
 	return a.follow(ctx, id, from, true, followSink{
 		note:   func(n *agentrewire.DurableNotification) error { fn(n); return nil },
-		status: func(int64, string) error { return nil },
+		status: onStatus,
 		done:   func(status string) bool { return status == StatusIdle || status == StatusFailed },
 	})
 }

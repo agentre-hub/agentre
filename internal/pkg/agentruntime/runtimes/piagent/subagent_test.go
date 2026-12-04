@@ -2,6 +2,7 @@ package piagent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -846,4 +847,48 @@ func drainForTestWithActive(t *testing.T, stream *scriptedStream, active *active
 		got = append(got, event)
 	}
 	return got
+}
+
+func TestDrainStream_ProcessExitCancelsUnfinishedSubagentRuns(t *testing.T) {
+	events := func() []pkgpi.Event {
+		return []pkgpi.Event{
+			{Kind: pkgpi.EventPreToolUse, Tool: pkgpi.ToolEvent{
+				ID: "outer", Name: "subagent",
+				Input: []byte(`{"tasks":[{"agent":"a","task":"one"},{"agent":"b","task":"two"}]}`),
+			}},
+			{Kind: pkgpi.EventToolUseUpdate, Tool: pkgpi.ToolEvent{
+				ID: "outer", Name: "subagent",
+				PartialResult: []byte(`{"details":{"mode":"parallel","results":[
+					{"messages":[{"role":"assistant","content":[{"type":"text","text":"done"}],"stopReason":"stop"}]},
+					{"messages":[{"role":"assistant","content":[{"type":"toolCall","id":"inner","name":"read","arguments":{}}],"stopReason":"toolUse"}]}
+				]}}`),
+			}},
+		}
+	}
+	cases := map[string]struct {
+		err           error
+		wantRun       string
+		wantAggregate string
+	}{
+		"process dead":      {err: pkgpi.ErrProcessDead, wantRun: "canceled", wantAggregate: "canceled"},
+		"killed":            {err: &pkgpi.ExitError{Err: errors.New("signal: killed")}, wantRun: "canceled", wantAggregate: "canceled"},
+		"sigterm":           {err: &pkgpi.ExitError{Err: errors.New("signal: terminated")}, wantRun: "canceled", wantAggregate: "canceled"},
+		"crash exit status": {err: &pkgpi.ExitError{Err: errors.New("exit status 1")}, wantRun: "canceled", wantAggregate: "canceled"},
+		"ordinary error":    {err: errors.New("provider overloaded"), wantRun: "unknown", wantAggregate: "failed"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := drainForTest(t, &scriptedStream{events: events(), err: tc.err})
+			var final *agentruntime.SubagentDone
+			for _, event := range got {
+				if done, ok := event.(agentruntime.SubagentDone); ok {
+					final = &done
+				}
+			}
+			require.NotNil(t, final)
+			assert.Equal(t, "completed", final.Info.Runs[0].Status, "a finished run keeps its result")
+			assert.Equal(t, tc.wantRun, final.Info.Runs[1].Status)
+			assert.Equal(t, tc.wantAggregate, final.Info.Status)
+		})
+	}
 }

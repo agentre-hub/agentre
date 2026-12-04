@@ -1,3 +1,5 @@
+import { isAsyncAgrctl } from "@agentre-hub/agentre-ui";
+
 import type { ChatBlockData } from "@/stores/chat-streams-store";
 
 import type { chat_svc } from "../../../../wailsjs/go/models";
@@ -47,15 +49,21 @@ export function deriveBackgroundTasks(
     const sa = block.subagent;
     const toolUseId = block.toolUseId;
     if (!toolUseId || !sa) return;
-    // 只收后台 Bash(local_bash)与后台 subagent(local_agent);空/未知 kind
+    // 异步 agrctl 卡起的子会话也算「派出去还在跑的活」:它常在前台 shell 调用里跑,
+    // 不看 run_in_background,并且停止走子会话(见 popover 的 onStopSession)。
+    const asyncAgrctl = isAsyncAgrctl(block);
+    const kind = sa.kind;
+    // 其余只收后台 Bash(local_bash)与后台 subagent(local_agent);空/未知 kind
     // 排除,避免展示无法归类的神秘块。
-    if (sa.kind !== "local_bash" && sa.kind !== "local_agent") return;
     // CLI 对每一次 Bash / 每个 subagent 都发 task 帧,kind 不足以判定「后台」;还要看工具
     // 入参 run_in_background —— 但两种工具的默认相反,判据必须按 kind 分叉:
     //   - Bash 默认前台,仅显式 run_in_background===true 为后台;
     //   - Agent(subagent)默认后台,run_in_background 缺省即后台,仅显式 ===false 才是
     //     前台(同步)。(真实 CLI 实测:后台 Agent 根本不带此入参。)
-    if (!isBackground(sa.kind, block.toolInput?.run_in_background)) return;
+    if (!asyncAgrctl) {
+      if (kind !== "local_bash" && kind !== "local_agent") return;
+      if (!isBackground(kind, block.toolInput?.run_in_background)) return;
+    }
     if (clearedToolUseIds?.has(toolUseId)) return;
     const prev = byId.get(toolUseId);
     // 子代理的类型 / 模型 / 步数与转录里的子代理卡片同一口径(agent-spawn/card.tsx
@@ -78,9 +86,15 @@ export function deriveBackgroundTasks(
       summary: (sa.summary || undefined) ?? prev?.summary,
       messageId: messageId ?? prev?.messageId,
       subagentType:
-        spawn?.subagentType || sa.subagentType || prev?.subagentType,
+        spawn?.subagentType ||
+        sa.subagentType ||
+        // 异步卡的派遣方是 shell 调用(没有 agent.spawn canonical),目标 agent 也可能
+        // 只落在子轮的 run 上。
+        (asyncAgrctl ? sa.runs?.[0]?.agent : undefined) ||
+        prev?.subagentType,
       model: sa.model || spawn?.model || prev?.model,
       toolUses: sa.toolUses ?? spawn?.toolUses ?? prev?.toolUses,
+      childSessionId: sa.childSessionId ?? prev?.childSessionId,
     });
   };
 
@@ -112,5 +126,7 @@ function mapStatus(raw: string | undefined): BackgroundTaskStatus {
   if (raw === "failed") return "failed";
   // 用户停止 → canceled;英式 cancelled 由后端在边界归一,到不了这里。
   if (raw === "canceled") return "canceled";
+  // 进程已不在、结果无从得知:已结束,不是运行中。
+  if (raw === "unknown") return "unknown";
   return "running";
 }

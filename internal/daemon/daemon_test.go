@@ -18,6 +18,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	agentblocks "github.com/cago-frame/agents/agent/blocks"
 	dbpkg "github.com/cago-frame/cago/database/db"
 	"github.com/glebarez/sqlite"
 	"github.com/gorilla/websocket"
@@ -34,6 +35,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/handlers"
 	"github.com/agentre-hub/agentre/internal/daemon/notifier"
 	"github.com/agentre-hub/agentre/internal/daemon/relaytransport"
+	"github.com/agentre-hub/agentre/internal/daemon/repository/session_repo"
 	"github.com/agentre-hub/agentre/internal/daemon/state"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
@@ -43,8 +45,10 @@ import (
 	piagentrt "github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/piagent"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
+	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
@@ -52,6 +56,7 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
+	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
 	"github.com/agentre-hub/agentre/pkg/wire/wirelimits"
 )
 
@@ -2668,6 +2673,84 @@ func TestDaemon_GivenPooledCLISessions_WhenShuttingDown_ThenTheyAreReleased(t *t
 	}
 }
 
+// ctxRecordingSession 记下 Close 被调用那一刻收到的 ctx 是否已经失效。
+type ctxRecordingSession struct {
+	called chan error
+}
+
+func (s *ctxRecordingSession) Close(ctx context.Context) error {
+	s.called <- ctx.Err()
+	return nil
+}
+
+// Given daemon 停止时传进来的上下文已经用尽(连接清理占光了它的预算), When 关机,
+// Then 结束 agent 仍拿到自己的新预算:收尾 agent 的上下文没有失效。
+func TestDaemon_GivenExhaustedCleanupContext_WhenShuttingDown_ThenAgentsStillGetTheirOwnBudget(t *testing.T) {
+	d, err := New(Options{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(d.db) })
+	session := &ctxRecordingSession{called: make(chan error, 4)}
+	agentruntime.DefaultCLISessionPool().Put("daemon-shutdown-budget-test", session)
+	t.Cleanup(func() { agentruntime.DefaultCLISessionPool().Remove("daemon-shutdown-budget-test") })
+	t.Cleanup(cliprocess.ResetShutdownForTest)
+
+	useRealAgentShutdown(t)
+	spent, cancel := context.WithCancel(context.Background())
+	cancel()
+	d.shutdown(spent)
+
+	select {
+	case ctxErr := <-session.called:
+		require.NoError(t, ctxErr, "agents are closed under their own budget, not the exhausted one")
+	case <-time.After(2 * time.Second):
+		t.Fatal("the pooled session was never closed")
+	}
+}
+
+// Given daemon 关机, When 关机开始, Then 不再开新一轮(AdmitTurn 拒绝),
+// 即使连接清理还在进行。
+func TestDaemon_WhenShuttingDown_ThenNewTurnsAreRefused(t *testing.T) {
+	d, err := New(Options{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(d.db) })
+	t.Cleanup(cliprocess.ResetShutdownForTest)
+	require.NoError(t, agentruntime.AdmitTurn())
+	useRealAgentShutdown(t)
+
+	d.shutdown(context.Background())
+
+	require.ErrorIs(t, agentruntime.AdmitTurn(), agentruntime.ErrShuttingDown)
+}
+
+// Given 结束 agent 的那一步卡住不返回, When 关机, Then 它被自己的硬时限截断,
+// 关机仍然返回(连接清理不会被它拖死)。
+func TestDaemon_GivenAgentStopHangs_WhenShuttingDown_ThenShutdownStillReturnsWithinItsBound(t *testing.T) {
+	d, err := New(Options{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(d.db) })
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	t.Cleanup(cliprocess.ResetShutdownForTest)
+	prevStop, prevLimit := shutdownAgents, agentStopHardLimit
+	t.Cleanup(func() { shutdownAgents, agentStopHardLimit = prevStop, prevLimit })
+	shutdownAgents = func(context.Context) { <-release }
+	agentStopHardLimit = 100 * time.Millisecond
+
+	returned := make(chan struct{})
+	go func() { d.shutdown(context.Background()); close(returned) }()
+
+	select {
+	case <-returned:
+	case <-time.After(2 * time.Second):
+		t.Fatal("a hung agent stop blocked daemon shutdown past its hard limit")
+	}
+}
+
+// Given 结束 agent 的预算是 ShutdownTimeout, When 看硬时限, Then 它在预算之上留了余量。
+func TestDaemon_AgentStopHardLimitExceedsTheSharedBudget(t *testing.T) {
+	require.Greater(t, agentStopHardLimit, agentruntime.ShutdownTimeout)
+}
+
 // Given daemon 装配中继链路,When 读取它配下去的帧上限,Then 与直连那条 WebSocket
 // 同值。
 //
@@ -3561,4 +3644,310 @@ func TestDaemon_GivenRelayReconnects_ThenReconcilesDirectCredentialsImmediately(
 		_, ok := d.state.Snapshot().DirectCredentials["sha256:desk-a"]
 		return !ok
 	}, 2*time.Second, 10*time.Millisecond, "the immediate post-connect reconcile must prune the stale direct credential")
+}
+
+// seedSettleCards 往 agentred 库里一条会话写一条 assistant 消息,里面是给定状态的卡
+// (tool_call_id 即键),交回会话数字主键与消息 id。
+func seedSettleCards(t *testing.T, gdb *gorm.DB, conversationID string, cards map[string]*transcriptblocks.SubagentStateBlock, order []string) (int64, int64) {
+	t.Helper()
+	ctx := dbpkg.WithContextDB(context.Background(), gdb)
+	require.NoError(t, session_repo.Session().Upsert(ctx, &session_repo.DaemonSession{
+		ConversationID: conversationID, PeerFingerprint: "peerA", LifecycleState: wire.SessionLifecycleIdle,
+	}))
+	sessionID, err := session_repo.Session().LocalID(ctx, conversationID)
+	require.NoError(t, err)
+	bs := make([]agentblocks.ContentBlock, 0, len(order))
+	for _, id := range order {
+		bs = append(bs, cards[id])
+	}
+	msg := &transcript_entity.Message{SessionID: sessionID, Role: "assistant", Seq: 1}
+	require.NoError(t, msg.SetBlocks(bs))
+	require.NoError(t, transcript_repo.Message().Create(ctx, msg))
+	return sessionID, msg.ID
+}
+
+func settleCardStatuses(t *testing.T, gdb *gorm.DB, messageID int64) map[string]string {
+	t.Helper()
+	msg, err := transcript_repo.Message().Find(dbpkg.WithContextDB(context.Background(), gdb), messageID)
+	require.NoError(t, err)
+	bs, err := msg.GetBlocks()
+	require.NoError(t, err)
+	out := map[string]string{}
+	for _, b := range bs {
+		switch c := b.(type) {
+		case *transcriptblocks.SubagentStateBlock:
+			out[c.ParentToolCallID] = c.Status
+		case transcriptblocks.SubagentStateBlock:
+			out[c.ParentToolCallID] = c.Status
+		}
+	}
+	return out
+}
+
+// Given 上一个 agentred 进程留下没有结果的原生卡(子代理、命令、旧状态 stopped)、已完成的卡和
+// agrctl 卡,且没有任何对端在线;When 新进程启动(接受连接之前);Then 原生卡按共用规则收尾,
+// 其余不变,改过的卡取到新的持久序号(重连的桌面端从台账补得到),第二次启动什么都不再变。
+func TestDaemon_GivenUnfinishedNativeCards_WhenStarting_ThenSettledWithDurableSeqsAndIdempotent(t *testing.T) {
+	dir := t.TempDir()
+	first, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	cards := map[string]*transcriptblocks.SubagentStateBlock{
+		"agent":   {ParentToolCallID: "agent", Kind: "local_agent", Status: "running", TaskID: "t-agent"},
+		"bash":    {ParentToolCallID: "bash", Kind: "local_bash", Status: "running", TaskID: "t-bash"},
+		"legacy":  {ParentToolCallID: "legacy", Kind: "local_bash", Status: "stopped"},
+		"done":    {ParentToolCallID: "done", Kind: "local_agent", Status: "completed"},
+		"agrctl":  {ParentToolCallID: "agrctl", Status: "running", Origin: agentruntime.SubagentOriginAgrctl},
+		"waiting": {ParentToolCallID: "waiting", Kind: "local_agent", Status: "waiting"},
+	}
+	sessionID, messageID := seedSettleCards(t, first.db, "conv-settle", cards,
+		[]string{"agent", "bash", "legacy", "done", "agrctl", "waiting"})
+	closeDB(first.db)
+
+	second, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(second.db) })
+
+	assert.Equal(t, map[string]string{
+		"agent": "canceled", "bash": "unknown", "legacy": "canceled",
+		"done": "completed", "agrctl": "running", "waiting": "canceled",
+	}, settleCardStatuses(t, second.db, messageID))
+	ctx := dbpkg.WithContextDB(context.Background(), second.db)
+	ledger, err := transcript_repo.FrameSeq().Load(ctx, sessionID)
+	require.NoError(t, err)
+	assert.NotEmpty(t, ledger, "没有对端在线,改动也要取到持久序号")
+	versionBefore, err := transcript_repo.Message().Find(ctx, messageID)
+	require.NoError(t, err)
+
+	closeDB(second.db)
+	third, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(third.db) })
+	ctx = dbpkg.WithContextDB(context.Background(), third.db)
+	again, err := transcript_repo.FrameSeq().Load(ctx, sessionID)
+	require.NoError(t, err)
+	assert.Equal(t, ledger, again, "第二次启动不再取号")
+	versionAfter, err := transcript_repo.Message().Find(ctx, messageID)
+	require.NoError(t, err)
+	assert.Equal(t, versionBefore.Updatetime, versionAfter.Updatetime, "第二次启动不再改卡")
+}
+
+// Given 库里有一张解不开的卡和一张正常的没有结果的卡;When 启动;Then 坏卡被跳过(记日志),
+// 正常的卡照样收尾,启动不失败。
+func TestDaemon_GivenAnUndecodableCard_WhenStarting_ThenItIsSkippedAndTheRestSettled(t *testing.T) {
+	dir := t.TempDir()
+	first, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	_, messageID := seedSettleCards(t, first.db, "conv-bad", map[string]*transcriptblocks.SubagentStateBlock{
+		"ok": {ParentToolCallID: "ok", Kind: "local_agent", Status: "running"},
+	}, []string{"ok"})
+	// 坏块放在另一条消息里:测试自己读回「ok」那条消息时不能被它绊倒。
+	_, badMessageID := seedSettleCards(t, first.db, "conv-bad", map[string]*transcriptblocks.SubagentStateBlock{
+		"fine": {ParentToolCallID: "fine", Kind: "local_agent", Status: "completed"},
+	}, []string{"fine"})
+	require.NoError(t, first.db.Create(&transcript_entity.MessageBlock{
+		MessageID: badMessageID, Idx: 99, Type: transcript_entity.BlockTypeSubagentState, ToolCallID: "broken",
+		Codec: transcript_entity.BlockCodecDeflate, Data: []byte("not a compressed block"),
+	}).Error)
+	closeDB(first.db)
+
+	second, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(second.db) })
+
+	assert.Equal(t, "canceled", settleCardStatuses(t, second.db, messageID)["ok"])
+}
+
+// Given 一条对话里两张卡共用同一个 tool_call_id —— 较早的那张没有结果、较新的已完成,以及另一对
+// 两张都没有结果;When 新进程启动;Then 每张没有结果的卡都按它自己的块收尾,已完成的那张不变。
+// 按 (对话, tool_call_id) 找卡只认得较新的一张,较早那张会永远停在运行中。
+func TestDaemon_GivenCardsSharingAToolCallID_WhenStarting_ThenEachUnfinishedCardIsSettled(t *testing.T) {
+	dir := t.TempDir()
+	first, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	const conv = "conv-shared-id"
+	_, olderRunning := seedSettleCards(t, first.db, conv, map[string]*transcriptblocks.SubagentStateBlock{
+		"dup":  {ParentToolCallID: "dup", Kind: "local_bash", Status: "running"},
+		"both": {ParentToolCallID: "both", Kind: "local_agent", Status: "running"},
+	}, []string{"dup", "both"})
+	_, newerDone := seedSettleCards(t, first.db, conv, map[string]*transcriptblocks.SubagentStateBlock{
+		"dup":  {ParentToolCallID: "dup", Kind: "local_bash", Status: "completed"},
+		"both": {ParentToolCallID: "both", Kind: "local_agent", Status: "waiting"},
+	}, []string{"dup", "both"})
+	closeDB(first.db)
+
+	second, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(second.db) })
+
+	assert.Equal(t, map[string]string{"dup": "unknown", "both": "canceled"}, settleCardStatuses(t, second.db, olderRunning),
+		"较早那条消息里的卡也要收尾")
+	assert.Equal(t, map[string]string{"dup": "completed", "both": "canceled"}, settleCardStatuses(t, second.db, newerDone),
+		"已有结果的卡不变,另一张没有结果的照样收尾")
+}
+
+// Given 库里有一张未压缩、正文却不是合法 JSON 的卡;When 启动;Then 同样只跳过它,其余的卡照样
+// 收尾,启动不失败 —— 一张坏卡不能让整个清单读不出来。
+func TestDaemon_GivenAMalformedUncompressedCard_WhenStarting_ThenItIsSkippedAndTheRestSettled(t *testing.T) {
+	dir := t.TempDir()
+	first, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	_, messageID := seedSettleCards(t, first.db, "conv-malformed", map[string]*transcriptblocks.SubagentStateBlock{
+		"ok": {ParentToolCallID: "ok", Kind: "local_agent", Status: "running"},
+	}, []string{"ok"})
+	_, badMessageID := seedSettleCards(t, first.db, "conv-malformed", map[string]*transcriptblocks.SubagentStateBlock{
+		"fine": {ParentToolCallID: "fine", Kind: "local_agent", Status: "completed"},
+	}, []string{"fine"})
+	require.NoError(t, first.db.Create(&transcript_entity.MessageBlock{
+		MessageID: badMessageID, Idx: 99, Type: transcript_entity.BlockTypeSubagentState, ToolCallID: "broken",
+		Codec: transcript_entity.BlockCodecRaw, Data: []byte(`{"status":"running"`),
+	}).Error)
+	closeDB(first.db)
+
+	second, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(second.db) })
+
+	assert.Equal(t, "canceled", settleCardStatuses(t, second.db, messageID)["ok"])
+}
+
+// Given 库里读不出卡清单(表结构坏了);When 启动;Then 启动失败 —— 与上一次启动留下的
+// 中断标记同一条纪律,不带着坏库继续跑。
+func TestDaemon_GivenAnUnreadableCardList_WhenStarting_ThenStartupFails(t *testing.T) {
+	dir := t.TempDir()
+	first, err := New(Options{DataDir: dir})
+	require.NoError(t, err)
+	require.NoError(t, first.db.Exec("ALTER TABLE chat_message_blocks RENAME COLUMN tool_call_id TO tool_call_id_gone").Error)
+	closeDB(first.db)
+
+	_, err = New(Options{DataDir: dir})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "settle unfinished native cards")
+}
+
+// goneAgentStopper 是 agent 已不在的 claudecode 后端:停后台任务一律答「没有活跃轮次」。
+type goneAgentStopper struct{}
+
+func (goneAgentStopper) Capabilities() capability.Capabilities { return capability.Capabilities{} }
+
+func (goneAgentStopper) Run(context.Context, agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+	return nil, nil, errors.New("not used")
+}
+
+func (goneAgentStopper) StopBackgroundTask(context.Context, int64, string) error {
+	return agentruntime.ErrNoActiveTurn
+}
+
+// Given agentred 库里有一张仍在运行的命令卡,它的 agent 已不在;When 桌面端点停止(只带 task_id,
+// 停止前重新接管了会话);Then agentred 自己的库里那张卡按 task_id 被找到并改为结果未知、取到新的
+// 持久序号,回答仍是「没有活跃轮次」,同一会话里别的卡不动。
+func TestDaemon_GivenAgentGone_WhenStoppingATask_ThenItsCardIsSettledInAgentredsDB(t *testing.T) {
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, goneAgentStopper{}))
+	d, err := New(Options{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(d.db) })
+	conv := convID(616)
+	sessionID, messageID := seedSettleCards(t, d.db, conv, map[string]*transcriptblocks.SubagentStateBlock{
+		"bash":  {ParentToolCallID: "bash", Kind: "local_bash", Status: "running", TaskID: "t-bash"},
+		"other": {ParentToolCallID: "other", Kind: "local_agent", Status: "running", TaskID: "t-other"},
+	}, []string{"bash", "other"})
+	h := d.newRuntimeHandlers()
+	h.Adopt(context.Background(), conv, engine_profile_entity.TypeClaudeCode)
+
+	_, err = h.StopBackgroundTask(context.Background(), &agentrewire.RuntimeStopBackgroundTaskRequest{
+		ConversationId: conv, TaskId: "t-bash",
+	})
+
+	require.ErrorIs(t, err, agentruntime.ErrNoActiveTurn)
+	assert.Equal(t, map[string]string{"bash": "unknown", "other": "running"}, settleCardStatuses(t, d.db, messageID))
+	ledger, err := transcript_repo.FrameSeq().Load(dbpkg.WithContextDB(context.Background(), d.db), sessionID)
+	require.NoError(t, err)
+	assert.NotEmpty(t, ledger, "改动取到了新的持久序号")
+}
+
+// exitingAgentRT 是一个报进程身份的 claudecode 后端:一轮里派出一条后台命令,进程由测试决定何时
+// 退出。停后台任务一律答「没有活跃轮次」(agent 自己认不出这个任务)。
+type exitingAgentRT struct {
+	exit *agentruntime.ProcessExitSource
+	ran  chan struct{}
+}
+
+func (*exitingAgentRT) Capabilities() capability.Capabilities { return capability.Capabilities{} }
+
+func (r *exitingAgentRT) Run(context.Context, agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+	closeTurn := r.exit.Open(agentruntime.ProcessStreamTurns)
+	input, _ := json.Marshal(map[string]any{"command": "sleep 100", "run_in_background": true})
+	events := []agentruntime.Event{
+		agentruntime.ToolCall{ID: "bash", Name: "Bash", Input: input},
+		agentruntime.SubagentStarted{ToolCallID: "bash", Info: agentruntime.SubagentInfo{
+			TaskID: "t-bash", Kind: agentruntime.SubagentKindLocalBash, TaskDescription: "sleep", Status: "running",
+		}},
+		agentruntime.ToolResult{ToolCallID: "bash", Content: "Command running in background"},
+		agentruntime.Done{},
+	}
+	ch := make(chan agentruntime.Event, len(events))
+	for _, ev := range events {
+		ch <- ev
+	}
+	close(ch)
+	closeTurn()
+	close(r.ran)
+	return ch, &agentruntime.RunResult{ProcessID: r.exit.ProcessID(), ProcessExit: r.exit}, nil
+}
+
+func (*exitingAgentRT) StopBackgroundTask(context.Context, int64, string) error {
+	return agentruntime.ErrNoActiveTurn
+}
+
+// Given 一条账号连接在 agentred 上起了一轮、派出一条后台命令后挂断;When 另一条连接点停止
+// 而 agent 进程仍认领着这个任务;Then 卡不动。When 之后 agent 进程退出;Then agentred 自己库里
+// 那张卡改为结果未知,取到新的持久序号 —— 发起它的连接早已不在。
+func TestDaemon_GivenAgentProcessExits_ThenItsOwnedCardsAreSettledInAgentredsDB(t *testing.T) {
+	rt := &exitingAgentRT{exit: agentruntime.NewProcessExitSource(agentruntime.NewProcessID()), ran: make(chan struct{})}
+	t.Cleanup(agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, rt))
+	rig := newScopeRig(t, cliIntrospection())
+	d := rig.daemon
+	conv := convID(717)
+	conn := openAs(t, rig, "cli-credential")
+	_, err := wirecall.RuntimeRun(rig.ctx, conn, &agentrewire.RuntimeRunRequest{
+		ConversationId: conv, Cwd: t.TempDir(), UserText: "run it in the background",
+		EngineProfile: &agentrewire.EngineProfile{Type: "claudecode", Name: "claudecode"},
+	})
+	require.NoError(t, err)
+	<-rt.ran
+	ctx := dbpkg.WithContextDB(context.Background(), d.db)
+	var cardMsg *transcript_entity.Message
+	require.Eventually(t, func() bool {
+		cardMsg, err = d.subagentCards.FindSubagentCard(ctx, conv, "bash")
+		return err == nil && cardMsg != nil && settleCardStatuses(t, d.db, cardMsg.ID)["bash"] == "running"
+	}, 5*time.Second, 10*time.Millisecond, "前提:后台命令卡落进 agentred 的库")
+	require.NoError(t, conn.Close())
+	<-conn.Done()
+
+	other := d.newRuntimeHandlers()
+	other.Adopt(context.Background(), conv, engine_profile_entity.TypeClaudeCode)
+	_, err = other.StopBackgroundTask(context.Background(), &agentrewire.RuntimeStopBackgroundTaskRequest{
+		ConversationId: conv, TaskId: "t-bash",
+	})
+	require.ErrorIs(t, err, agentruntime.ErrNoActiveTurn)
+	assert.Equal(t, "running", settleCardStatuses(t, d.db, cardMsg.ID)["bash"], "仍被 agent 进程认领的任务不由停止收尾")
+	before, err := transcript_repo.FrameSeq().Load(ctx, cardMsg.SessionID)
+	require.NoError(t, err)
+
+	rt.exit.MarkExited()
+
+	require.Eventually(t, func() bool { return settleCardStatuses(t, d.db, cardMsg.ID)["bash"] == "unknown" },
+		5*time.Second, 10*time.Millisecond, "agent 进程退出后后台命令结果未知")
+	// 取号紧跟在改卡之后(同一次收尾里),所以也等它。
+	require.Eventually(t, func() bool {
+		after, err := transcript_repo.FrameSeq().Load(ctx, cardMsg.SessionID)
+		return err == nil && maxFrameSeq(after) > maxFrameSeq(before)
+	}, 5*time.Second, 10*time.Millisecond, "改动取到新的持久序号")
+}
+
+func maxFrameSeq(ledger map[transcript_repo.FrameKey]int64) int64 {
+	var top int64
+	for _, seq := range ledger {
+		top = max(top, seq)
+	}
+	return top
 }

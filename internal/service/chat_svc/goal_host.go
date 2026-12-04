@@ -35,6 +35,10 @@ func (s *chatSvc) GetGoal(ctx context.Context, req *GoalRequest) (*GoalResponse,
 }
 
 func (s *chatSvc) SetGoal(ctx context.Context, req *SetGoalRequest) (*GoalResponse, error) {
+	// 设置目标会让 codex 自己开轮:退出应用的收尾开始后与发消息一样拒绝。
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return nil, err
+	}
 	if req == nil || req.SessionID <= 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -53,6 +57,10 @@ func (s *chatSvc) SetGoal(ctx context.Context, req *SetGoalRequest) (*GoalRespon
 }
 
 func (s *chatSvc) StartGoal(ctx context.Context, req *StartGoalRequest) (*StartGoalResponse, error) {
+	// 设置目标会让 codex 自己开轮:退出应用的收尾开始后与发消息一样拒绝。
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return nil, err
+	}
 	if req == nil || req.AgentID <= 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}

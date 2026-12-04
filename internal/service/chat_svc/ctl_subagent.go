@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	cagoblocks "github.com/cago-frame/agents/agent/blocks"
@@ -16,19 +17,22 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/session_dispatch_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/ctlbind"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/session_dispatch_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
 
-// ctl_subagent.go 把 `agrctl send --wait` 的子会话挂到父转录里(spec 2026-10-27
-// 「agrctl send 子代理卡」的「Binding」「Card lifecycle」):父 agent 跑 send 的那条外层
-// shell 调用原地升级成子代理卡,子会话的工具调用 / 结果实时镜像成卡片的嵌套步骤,进度、
-// 模型、用量跟着子会话走,终态在 serveSend 写响应(即 shell 调用拿到结果)之前落定。
+// ctl_subagent.go 把 `agrctl send` 建出的子会话挂到父转录里(spec 2026-10-27
+// 「agrctl send 子代理卡」的「Binding」「Card lifecycle」;2026-12-04 起带不带 --wait 都挂):
+// 父 agent 跑 send 的那条外层 shell 调用原地升级成子代理卡,子会话的工具调用 / 结果实时
+// 镜像成卡片的嵌套步骤,进度、模型、用量跟着子会话走。--wait 的终态在 serveSend 写响应
+// (即 shell 调用拿到结果)之前落定;异步 send 的终态跟着子轮,在响应之后落定。
 //
 // 本机父轮:前台与 Claude 后台(run_in_background)调用都绑定;父轮先结束、子任务还在跑时
 // (后台 Bash、Codex 的命令在父轮结束后仍在运行),卡片在原消息里继续更新并由子任务的真实结果
@@ -60,6 +64,9 @@ type CtlSendBindRequest struct {
 	Task string
 	// Isolated 子会话是 --isolated 一次性会话(不在侧栏里)。
 	Isolated bool
+	// Async 是这次 send 没带 --wait(异步 send):卡片的 kind 是 agrctl_async,状态只归
+	// 注入方,跟着子会话这一轮收尾(spec 2026-12-04 决策 2、5)。
+	Async bool
 	// HostToolCallID / HostBackground 是父轮的宿主(agentred)在它的父转录里替这次 send
 	// 绑定的那条 shell 调用(spec「Remote sessions」第 1 条)。只在父会话于 agentred 上执行时
 	// 采信:本机父轮由桌面端自己匹配,忽略它们。
@@ -77,8 +84,9 @@ type CtlSendOutcome struct {
 	AssistantMessageID int64
 }
 
-// CtlSendWatch 是一次 send --wait 的子会话登记。用法:Send 之前 WatchCtlSend,起轮成功后
-// Bind,拿到结果后先 Finish 再写响应,最后 Close。不绑定之后 Finish 是空操作。
+// CtlSendWatch 是一次 send 的子会话登记。用法:Send 之前 WatchCtlSend,起轮成功后 Bind,
+// 拿到结果后先 Finish 再写响应,最后 Close。--wait 的收尾在响应之前,异步 send 的收尾在
+// 响应之后跟着子轮(finishCardLater)。不绑定之后 Finish 是空操作。
 type CtlSendWatch interface {
 	// Bind 在调用方会话当前这一轮里找发出这次 send 的 shell 调用并把它升级成子代理卡,
 	// 交回此刻是否已经绑定。本机进行中的父轮里还没有候选时(send 早于它的 shell 调用登记)
@@ -126,6 +134,23 @@ func (s *chatSvc) mirrorCtlSendChild(childSessionID int64, model string, ev agen
 	v.(*ctlSendWatch).enqueue(model, ev)
 }
 
+// 子会话等用户输入 / 恢复运行时卡片的状态(spec 2026-12-04「升级与运行中」)。
+const (
+	ctlSendChildWaiting = "waiting"
+	ctlSendChildRunning = "running"
+)
+
+// mirrorCtlSendStatus 是子会话「等用户输入 / 恢复运行」的接入点(markSessionWaiting /
+// markSessionRunning):有登记就把状态排进它的队列 —— 与子会话的工具事件同一条路径,排在
+// 它前面的步骤先落。只有异步卡收这两帧,由写入端按 kind 判定。
+func (s *chatSvc) mirrorCtlSendStatus(childSessionID int64, status string) {
+	v, ok := s.ctlSendWatches.Load(childSessionID)
+	if !ok {
+		return
+	}
+	v.(*ctlSendWatch).enqueueStatus(status)
+}
+
 // ctlSendWatch 一次 send 的登记。队列由子会话事件循环写、由镜像 goroutine(或 Finish)读,
 // 只在 mu 下碰;绑定后的写入交给 binding:本机父轮在父轮的 t.mu 下写(ctlSendBinding),远端
 // 父轮经注入 RPC 推给 agentred(ctlSendRemote)。绑定待定期间(pending)事件照样攒着。
@@ -146,6 +171,9 @@ type ctlSendWatch struct {
 	binding  ctlSendSink
 	pending  *ctlSendPendingBind // 挂在父轮上、还没解析的绑定
 	finished bool
+	// stopRequested 用户停过这条子会话(noteCtlSendChildStop)。只有重启后继续跟的卡读它:
+	// 那一轮没有进程内的轮次结果,会话行只会落成 idle,分不出完成还是被停。
+	stopRequested atomic.Bool
 
 	wake   chan struct{}
 	quit   chan struct{}
@@ -187,6 +215,36 @@ func (w *ctlSendWatch) signal() {
 	case w.wake <- struct{}{}:
 	default:
 	}
+}
+
+// noteCtlSendChildStop 是 Stop 的接入点:有登记就记下「这条子会话被用户停了」,交回撤销
+// 函数(停止没生效时撤回)。必须先于停止本身落库 —— 跟进方一看到会话行收口就会收尾。
+func (s *chatSvc) noteCtlSendChildStop(childSessionID int64) (undo func()) {
+	v, ok := s.ctlSendWatches.Load(childSessionID)
+	if !ok {
+		return func() {}
+	}
+	w := v.(*ctlSendWatch)
+	w.stopRequested.Store(true)
+	return func() { w.stopRequested.Store(false) }
+}
+
+// enqueueStatus 子会话开始 / 结束等用户输入:状态排进同一条队列,不另起 goroutine,排在它
+// 前面的步骤照旧先落。绑定仍待定时先攒着,绑定后按卡片的 kind 判定要不要写。
+func (w *ctlSendWatch) enqueueStatus(status string) {
+	if status == "" {
+		return
+	}
+	w.mu.Lock()
+	if w.finished {
+		w.mu.Unlock()
+		return
+	}
+	w.queue = append(w.queue, agentruntime.SubagentProgress{Info: agentruntime.SubagentInfo{
+		Origin: agentruntime.SubagentOriginAgrctl, Status: status,
+	}})
+	w.mu.Unlock()
+	w.signal()
 }
 
 func (w *ctlSendWatch) Bind(ctx context.Context, req CtlSendBindRequest) bool {
@@ -342,8 +400,10 @@ const (
 // 在升级前变化。此刻还没有候选时绑定挂在父轮上待定(turnRun.resolveCtlSends)。
 //
 // 后台(run_in_background)调用同样绑定:它的结果会立刻返回,与 send 请求谁先到是竞争的
-// (Design 9)。后台卡保留 local_bash(binding.Kind),后台面板、停止按钮与轮结束保护照常;
-// 它的状态归 CLI,注入方只写子会话带来的内容(handlers.ApplyAgrctlInfo)。
+// (Design 9)。--wait 的后台卡保留 local_bash(binding.Kind),后台面板、停止按钮与轮结束
+// 保护照常;它的状态归 CLI,注入方只写子会话带来的内容(handlers.ApplyAgrctlInfo)。
+// 异步 send 的卡一律是 agrctl_async:后台与否都不改它,状态只归注入方(spec 2026-12-04
+// 决策 5)。
 //
 // 父会话在 agentred 上执行时(本机那一轮只是持久帧的回放,或本机根本没有那一轮)不在本地
 // 匹配,改走 bindCtlSendRemote。
@@ -391,12 +451,20 @@ type ctlSendPendingBind struct {
 	waited bool
 }
 
-// match 到达时那一次照 Binding 规则匹配;等过之后用严格版。
+// match 到达时那一次照 Binding 规则匹配;等过之后用严格版。匹配结果带上这次 send 是不是
+// 异步的(卡片 kind 与收尾归属由它决定)。
 func (p *ctlSendPendingBind) match(calls []turn.OuterToolUse, bound map[string]bool) (ctlbind.Binding, ctlbind.Reason) {
+	var (
+		b ctlbind.Binding
+		r ctlbind.Reason
+	)
 	if p.waited {
-		return ctlbind.MatchPending(calls, bound, p.target())
+		b, r = ctlbind.MatchPending(calls, bound, p.target())
+	} else {
+		b, r = ctlbind.Match(calls, bound, p.target())
 	}
-	return ctlbind.Match(calls, bound, p.target())
+	b.Async = p.req.Async
+	return b, r
 }
 
 func (p *ctlSendPendingBind) target() ctlbind.Target {
@@ -485,7 +553,7 @@ func (t *turnRun) upgradeCtlSend(ctx context.Context, p *ctlSendPendingBind, bin
 	b := &ctlSendBinding{
 		turn: t, acc: t.acc, msg: t.assistantMsg, sessionID: t.sess.ID, toolCallID: binding.ToolCallID,
 		startedAt:       time.Now(),
-		ctlSendProgress: newCtlSendProgress(),
+		ctlSendProgress: newCtlSendProgress(binding),
 	}
 	b.apply(ctx, ctlSendStarted(binding, child, p.req))
 	t.svc.checkpointAssistantNew(ctx, b.msg, b.acc)
@@ -581,6 +649,9 @@ type ctlSendBinding struct {
 
 // ctlSendProgress 注入方自己累计的子会话进度与嵌套步骤去重表(本机与远端父轮共用)。
 type ctlSendProgress struct {
+	// async 卡片状态归注入方(agrctl_async):子会话等用户输入 / 恢复运行时跟着翻。--wait
+	// 卡的运行中状态照旧归 CLI,这两帧不写。
+	async        bool
 	seen         map[string]bool // 已计数的子会话外层工具调用 ID
 	delivered    map[string]bool // 已投递的嵌套步骤:块类型 + 嵌套 ID(跨批去重)
 	toolUses     int
@@ -590,15 +661,24 @@ type ctlSendProgress struct {
 	model        string
 }
 
-func newCtlSendProgress() ctlSendProgress {
-	return ctlSendProgress{seen: map[string]bool{}, delivered: map[string]bool{}}
+func newCtlSendProgress(binding ctlbind.Binding) ctlSendProgress {
+	return ctlSendProgress{async: binding.Async, seen: map[string]bool{}, delivered: map[string]bool{}}
 }
 
-// steps 把一批子会话事件翻成卡上的帧:嵌套步骤(按 ID 去重)与进度(变了才发)。
+// steps 把一批子会话事件翻成卡上的帧:嵌套步骤(按 ID 去重)、子会话等用户输入 / 恢复运行
+// 的状态(只对异步卡)与进度(变了才发)。
 func (p *ctlSendProgress) steps(toolCallID string, batch []agentruntime.Event) []agentruntime.Event {
 	var events []agentruntime.Event
 	progressed := false
 	for _, ev := range batch {
+		if status := childStatusOf(ev); status != "" {
+			if p.async {
+				events = append(events, agentruntime.SubagentProgress{ToolCallID: toolCallID, Info: agentruntime.SubagentInfo{
+					Origin: agentruntime.SubagentOriginAgrctl, Status: status,
+				}})
+			}
+			continue
+		}
 		if nested, ok := ctlbind.NestChildEvent(toolCallID, ev); ok && p.firstDelivery(nested) {
 			events = append(events, nested)
 		}
@@ -615,16 +695,29 @@ func (p *ctlSendProgress) steps(toolCallID string, batch []agentruntime.Event) [
 	return events
 }
 
-// done 是收尾那一帧:子轮最终文本、工具数、用量与耗时。
+// childStatusOf 子会话等用户输入 / 恢复运行的状态帧(ctlSendWatch.enqueueStatus 排进队列的
+// 那一种);其余事件交回空串。
+func childStatusOf(ev agentruntime.Event) string {
+	if p, ok := ev.(agentruntime.SubagentProgress); ok {
+		return p.Info.Status
+	}
+	return ""
+}
+
+// done 是收尾那一帧:子轮最终文本、工具数、用量与耗时。startedAt 为零(重启后查不到这次
+// send 何时派发)时不报耗时,不拿重启时刻冒充。
 func (p *ctlSendProgress) done(toolCallID string, out CtlSendOutcome, startedAt time.Time) agentruntime.SubagentDone {
-	return agentruntime.SubagentDone{ToolCallID: toolCallID, Info: agentruntime.SubagentInfo{
+	info := agentruntime.SubagentInfo{
 		Origin:      agentruntime.SubagentOriginAgrctl,
 		Status:      string(out.Status),
 		FinalText:   out.FinalText,
 		ToolUses:    p.toolUses,
 		TotalTokens: p.inputTokens + p.outputTokens,
-		DurationMs:  int(time.Since(startedAt).Milliseconds()),
-	}}
+	}
+	if !startedAt.IsZero() {
+		info.DurationMs = int(time.Since(startedAt).Milliseconds())
+	}
+	return agentruntime.SubagentDone{ToolCallID: toolCallID, Info: info}
 }
 
 // apply 把一帧经 dispatcher 落进卡所在的累加器(带实时事件),并照 applyLive 的口径扇出给
@@ -791,12 +884,17 @@ func (b *ctlSendBinding) applyLive(ctx context.Context, events []agentruntime.Ev
 // writeBack 父轮结束之后那一段:扇出给对端,再经 writeBackCard 写回原消息。只在镜像
 // goroutine / Finish 上跑,从不碰 CLI 的读循环,也不持会话锁去等任何东西。
 func (b *ctlSendBinding) writeBack(ctx context.Context, events []agentruntime.Event) {
-	svc := b.turn.svc
+	writeBackCtlSendFrames(ctx, b.turn.svc, b.sessionID, b.msg.ID, b.toolCallID, events)
+}
+
+// writeBackCtlSendFrames 把一组卡片帧写回卡所在的原消息(父轮已收口的那一段,重启后继续
+// 跟一张卡也走这里):先扇出给对端,再经 writeBackCard 追加嵌套步骤并改写卡片。
+func writeBackCtlSendFrames(ctx context.Context, svc *chatSvc, sessionID, launchMsgID int64, toolCallID string, events []agentruntime.Event) {
 	for _, ev := range events {
-		svc.publishPeerEvent(b.sessionID, ev)
+		svc.publishPeerEvent(sessionID, ev)
 	}
 	svc.writeBackCard(ctx, cardWriteBack{
-		sessionID: b.sessionID, launchMsgID: b.msg.ID, toolCallID: b.toolCallID, apply: applyCardFrame,
+		sessionID: sessionID, launchMsgID: launchMsgID, toolCallID: toolCallID, apply: applyCardFrame,
 	}, events)
 }
 
@@ -810,13 +908,16 @@ type cardWriteBack struct {
 	toolCallID  string
 	liveStream  string
 	apply       func(*blocks.SubagentStateBlock, agentruntime.Event) map[string]any
+	// update 是卡片帧写下的状态(不带结果的帧为空):同一会话里几张卡共用这个 tool_call_id 时,
+	// 仓储在会话锁里按它挑出能接住这次改写的那张(PatchSubagentStateFor)。
+	update string
 }
 
 // writeBackCard 把一组帧写回卡所在的原消息,与后台 subagent 的空闲活动同一条路
 // (driveSubagentActivity):经会话级旁路告诉前端「发起卡所在的消息又有活动」,嵌套步骤经
 // dispatcher 产出实时事件并跨消息追加进原消息,卡片本身在仓储的会话锁下读-改-写(patch)。
-// 调用方负责嵌套步骤的去重。
-func (s *chatSvc) writeBackCard(ctx context.Context, w cardWriteBack, events []agentruntime.Event) {
+// 调用方负责嵌套步骤的去重。交回卡片帧是否落了库(找到了卡且读-改-写成功;没有卡片帧时为 true)。
+func (s *chatSvc) writeBackCard(ctx context.Context, w cardWriteBack, events []agentruntime.Event) bool {
 	ctx = context.WithoutCancel(ctx) // 已经流出去的内容必须落库
 	stream := StreamName(w.sessionID, w.launchMsgID)
 	activity := stream != w.liveStream
@@ -846,15 +947,16 @@ func (s *chatSvc) writeBackCard(ctx context.Context, w cardWriteBack, events []a
 		}
 	}
 	w.appendChildren(ctx, acc)
-	w.patch(ctx, emit, stream, frames)
+	patched := w.patch(ctx, emit, stream, frames)
 	if !activity {
-		return
+		return patched
 	}
 	s.emitter.Emit(ctx, stream, ChatStreamEvent{Kind: StreamDone})
 	s.emitter.Emit(ctx, AutonomousStreamName(w.sessionID), ChatStreamEvent{
 		Kind:            StreamAutonomousFinished,
 		LaunchMessageID: w.launchMsgID,
 	})
+	return patched
 }
 
 // appendChildren 把这一批的嵌套块追加进原消息(块行 + 卡片的 nested_tool_call_ids,同一事务)。
@@ -878,34 +980,41 @@ func (w cardWriteBack) appendChildren(ctx context.Context, acc *turn.Accumulator
 
 // patch 把卡片帧(模型 / 进度 / 收尾)按 w.apply 落到原消息里那张卡上。在仓储的会话锁下
 // 读-改-写,所以比的是库里此刻的那一份 —— 别人刚写下的状态不会被这里手上的旧值盖掉。实际
-// 生效的部分随后作为实时事件发出。
-func (w cardWriteBack) patch(ctx context.Context, emit turn.Emitter, stream string, frames []agentruntime.Event) {
+// 生效的部分随后作为实时事件发出。交回是否落了库(没有帧时为 true)。
+func (w cardWriteBack) patch(ctx context.Context, emit turn.Emitter, stream string, frames []agentruntime.Event) bool {
 	if len(frames) == 0 {
-		return
+		return true
 	}
 	var payloads []map[string]any
-	found, err := transcript_repo.Message().PatchSubagentState(ctx, w.sessionID, w.toolCallID,
-		func(sb *blocks.SubagentStateBlock) bool {
-			payloads = payloads[:0]
-			for _, ev := range frames {
-				if p := w.apply(sb, ev); p != nil {
-					p["toolUseId"] = w.toolCallID
-					payloads = append(payloads, p)
-				}
+	mutate := func(sb *blocks.SubagentStateBlock) bool {
+		payloads = payloads[:0]
+		for _, ev := range frames {
+			if p := w.apply(sb, ev); p != nil {
+				p["toolUseId"] = w.toolCallID
+				payloads = append(payloads, p)
 			}
-			return len(payloads) > 0
-		})
+		}
+		return len(payloads) > 0
+	}
+	var found bool
+	var err error
+	if w.update != "" {
+		found, err = transcript_repo.Message().PatchSubagentStateFor(ctx, w.sessionID, w.toolCallID, w.update, mutate)
+	} else {
+		found, err = transcript_repo.Message().PatchSubagentState(ctx, w.sessionID, w.toolCallID, mutate)
+	}
 	if err != nil || !found {
 		logger.Ctx(ctx).Warn("chat_svc.writeBackCard: card not written back",
 			zap.Int64("sessionId", w.sessionID),
 			zap.String("toolCallId", w.toolCallID),
 			zap.Bool("found", found),
 			zap.Error(err))
-		return
+		return false
 	}
 	for _, p := range payloads {
 		emit.Emit(ctx, stream, p)
 	}
+	return true
 }
 
 // applyCardFrame 本机注入方的写回规则(handlers.ApplyAgrctlInfo):后台卡的状态归 CLI;已收尾
@@ -930,22 +1039,20 @@ func applyCardFrame(sb *blocks.SubagentStateBlock, ev agentruntime.Event) map[st
 	return nil
 }
 
-// ── 持久帧里落在更早消息的 agrctl 卡(远端父会话)──────────────────────────────────────
+// ── 持久帧里落在更早消息的卡(远端父会话)──────────────────────────────────────────────
 //
-// 远端父会话的转录归 agentred:父轮结束后它在原消息里改写卡片(注入方的内容、CLI 的状态),
-// 变化的块以新 seq 的持久帧发来。桌面端此刻的那一轮(进行中的轮、补齐轮)不拥有这张卡,
+// 远端父会话的转录归 agentred:父轮结束后它在原消息里改写卡片(agrctl 卡:注入方的内容、
+// CLI 的状态;原生卡:在别的轮完成、agent 退出或 agentred 重启时收尾),变化的块以新 seq
+// 的持久帧发来。桌面端此刻的那一轮(进行中的轮、补齐轮)不拥有这张卡,
 // durableCards.restore 把这些帧交到这里写回原消息。
 
-// earlierCardOf 交回这一帧要改的那张卡的发起调用 ID:仅当它可能是 agrctl 卡、且发起调用
-// 不在本轮;否则为空。SubagentDone 自带归属(Info.Origin),模型帧与嵌套步骤不带,要看库里
-// 那张卡。
+// earlierCardOf 交回这一帧要改的那张卡的发起调用 ID:仅当发起调用不在本轮;否则为空。
+// 卡片快照(SubagentDone)、模型帧与嵌套步骤是哪种卡要看库里那张卡。
 func earlierCardOf(acc *turn.Accumulator, ev agentruntime.Event) string {
 	var id string
 	switch e := ev.(type) {
 	case agentruntime.SubagentDone:
-		if e.Info.Origin == agentruntime.SubagentOriginAgrctl {
-			id = e.ToolCallID
-		}
+		id = e.ToolCallID
 	case agentruntime.SubagentModel:
 		id = e.ToolCallID
 	case agentruntime.ToolCall:
@@ -959,18 +1066,18 @@ func earlierCardOf(acc *turn.Accumulator, ev agentruntime.Event) string {
 	return id
 }
 
-// writeBackEarlierCard 把一帧写回 toolCallID 那张 agrctl 卡所在的原消息,交回是否已处理。
-// 那里没有这张卡、或它不是 agrctl 卡时记进 notAgrctl 并交回 false,走原有路径。原消息里
-// 已有的嵌套步骤不再追加(补齐会重放、改写会重发)。定位失败时这一帧丢掉并记 warn:缺一步
-// 好过把它落进不拥有它的这一轮。
+// writeBackEarlierCard 把一帧写回 toolCallID 那张卡所在的原消息,交回是否已处理。
+// 那里没有这张卡时记进 passOn 并交回 false,走原有路径;原生卡只收快照(writeBackNativeCard),
+// 别的帧同样交回原有路径。agrctl 卡原消息里已有的嵌套步骤不再追加(补齐会重放、改写会重发)。
+// 定位失败时这一帧丢掉并记 warn:缺一步好过把它落进不拥有它的这一轮。
 //
 // 原消息若正是另一轮还没收尾的当前那一行(父轮在 agentred 上已结束,桌面端那一轮还在
 // finalize),先等它整条落库再按落库后的那一份写 —— 收尾那一发整条保存,会把先写进去的
 // 改动覆盖回去(r2 报告 R4)。本机那一路同理等 persistedSignal(ctlSendBinding.underTurn)。
 func (c *durableCards) writeBackEarlierCard(ctx context.Context, toolCallID string, ev agentruntime.Event) bool {
-	msg, card, err := locateAgrctlCard(ctx, c.sessionID, toolCallID)
+	msg, card, err := locateEarlierCard(ctx, c.sessionID, toolCallID)
 	if err == nil && msg != nil && c.awaitFinalSave(msg.ID) {
-		msg, card, err = locateAgrctlCard(ctx, c.sessionID, toolCallID)
+		msg, card, err = locateEarlierCard(ctx, c.sessionID, toolCallID)
 	}
 	if err != nil {
 		logger.Ctx(ctx).Warn("chat_svc.writeBackEarlierCard: locate the card's message failed; frame dropped",
@@ -981,8 +1088,16 @@ func (c *durableCards) writeBackEarlierCard(ctx context.Context, toolCallID stri
 		return true
 	}
 	if card == nil {
-		c.notAgrctl[toolCallID] = true
+		c.passOn[toolCallID] = earlierCardMissing
 		return false
+	}
+	if !card.agrctl {
+		c.passOn[toolCallID] = earlierCardNative
+		done, ok := ev.(agentruntime.SubagentDone)
+		if ok {
+			c.writeBackNativeCard(ctx, msg, card.status, done)
+		}
+		return ok
 	}
 	if key := nestedStepKey(ev); key != "" && card.steps[key] {
 		return true
@@ -994,13 +1109,13 @@ func (c *durableCards) writeBackEarlierCard(ctx context.Context, toolCallID stri
 	return true
 }
 
-// locateAgrctlCard 找回 toolCallID 那张卡所在的消息与它里面那张 agrctl 卡(不是 agrctl 卡时为 nil)。
-func locateAgrctlCard(ctx context.Context, sessionID int64, toolCallID string) (*chat_entity.Message, *heldAgrctlCard, error) {
+// locateEarlierCard 找回 toolCallID 那张卡所在的消息与它里面那张卡(没有时为 nil)。
+func locateEarlierCard(ctx context.Context, sessionID int64, toolCallID string) (*chat_entity.Message, *heldCard, error) {
 	msg, err := transcript_repo.Message().FindAssistantBySubagentToolCallID(ctx, sessionID, toolCallID)
 	if err != nil {
 		return nil, nil, err
 	}
-	card, err := agrctlCardIn(msg, toolCallID)
+	card, err := cardIn(msg, toolCallID)
 	return msg, card, err
 }
 
@@ -1020,13 +1135,16 @@ func (c *durableCards) awaitFinalSave(messageID int64) bool {
 	return true
 }
 
-// heldAgrctlCard 原消息里那张 agrctl 卡已有的嵌套步骤(去重键同 nestedStepKey)。
-type heldAgrctlCard struct {
-	steps map[string]bool
+// heldCard 原消息里的那张卡:是不是 agrctl 卡、它此刻的状态,以及它已有的嵌套步骤(去重键同
+// nestedStepKey)。
+type heldCard struct {
+	agrctl bool
+	status string
+	steps  map[string]bool
 }
 
-// agrctlCardIn 在 msg 里找 toolCallID 那张 agrctl 卡;没有这张卡或它不是 agrctl 卡时为 nil。
-func agrctlCardIn(msg *chat_entity.Message, toolCallID string) (*heldAgrctlCard, error) {
+// cardIn 在 msg 里找 toolCallID 那张卡;没有这张卡时为 nil。
+func cardIn(msg *chat_entity.Message, toolCallID string) (*heldCard, error) {
 	if msg == nil {
 		return nil, nil
 	}
@@ -1034,7 +1152,7 @@ func agrctlCardIn(msg *chat_entity.Message, toolCallID string) (*heldAgrctlCard,
 	if err := json.Unmarshal([]byte(msg.BlocksJSON), &stored); err != nil {
 		return nil, err
 	}
-	var card *heldAgrctlCard
+	var card *heldCard
 	steps := map[string]bool{}
 	for _, b := range stored {
 		switch b.Type {
@@ -1043,8 +1161,8 @@ func agrctlCardIn(msg *chat_entity.Message, toolCallID string) (*heldAgrctlCard,
 			if err := json.Unmarshal(b.Data, &sb); err != nil {
 				return nil, err
 			}
-			if sb.ParentToolCallID == toolCallID && sb.Origin == agentruntime.SubagentOriginAgrctl {
-				card = &heldAgrctlCard{steps: steps}
+			if sb.ParentToolCallID == toolCallID {
+				card = &heldCard{agrctl: sb.Origin == agentruntime.SubagentOriginAgrctl, status: sb.Status, steps: steps}
 			}
 		case "nested_tool_use":
 			var nb blocks.NestedToolUseBlock
@@ -1163,11 +1281,11 @@ func (s *chatSvc) bindCtlSendRemote(ctx context.Context, child int64, req CtlSen
 			return nil, ctlSendParentUnreachable
 		}
 	}
-	binding := ctlbind.Binding{ToolCallID: req.HostToolCallID, Background: req.HostBackground}
+	binding := ctlbind.Binding{ToolCallID: req.HostToolCallID, Background: req.HostBackground, Async: req.Async}
 	r := &ctlSendRemote{
 		port: port, release: sync.OnceFunc(release), inj: inj, sessionID: req.CallerSessionID, child: child, toolCallID: binding.ToolCallID,
 		startedAt:       time.Now(),
-		ctlSendProgress: newCtlSendProgress(),
+		ctlSendProgress: newCtlSendProgress(binding),
 		pending:         []agentruntime.Event{ctlSendStarted(binding, child, req)},
 	}
 	logger.Ctx(ctx).Info("chat_svc.bindCtlSend: subagent card bound on the remote parent",
@@ -1313,4 +1431,106 @@ func (r *ctlSendRemote) logSettled(ctx context.Context, out CtlSendOutcome, msg 
 		zap.Int64("childSessionId", r.child),
 		zap.String("toolCallId", r.toolCallID),
 		zap.String("status", string(out.Status)))
+}
+
+// ── 重启后继续跟一张已绑定的异步卡(spec 2026-12-04「重启与重载」)─────────────
+
+// ctlSendResumePort 是重启后继续跟远端父会话那张卡时的注入端口(生产值;用例可换)。
+var ctlSendResumePort = func(s *chatSvc) ctlSendRemotePort {
+	return ctlSendRemotePort{
+		resolve: s.ctlSendInjector, hold: s.ctlSendHold,
+		backoff: ctlSendRetryBackoff, window: ctlSendRetryWindow,
+	}
+}
+
+// resumeCtlSendSink 为一张重启后仍未收尾的卡造写入端:本机父会话写回原消息,远端父会话
+// 经注入 RPC 推给 agentred。步数接着卡上已记下的数往下记,耗时从这次 send 派发的时刻算
+// (ctlSendDispatchedAt),都不从重启那一刻重来。
+func (s *chatSvc) resumeCtlSendSink(ctx context.Context, card transcript_repo.OpenAgrctlCard, host *chat_entity.Message) ctlSendSink {
+	binding := ctlbind.Binding{ToolCallID: card.ToolCallID, Async: true}
+	progress := newCtlSendProgress(binding)
+	progress.toolUses = card.ToolUses
+	startedAt := ctlSendDispatchedAt(ctx, card)
+	if card.Remote {
+		port := ctlSendResumePort(s)
+		release := func() {}
+		if port.hold != nil {
+			if held, err := port.hold(ctx, card.SessionID); err != nil {
+				// 连不上不挡住跟进:收尾帧仍会按退避重试,重连后照样送达。
+				logger.Ctx(ctx).Warn("chat_svc.resumeCtlSendSink: cannot hold the remote parent's connection",
+					zap.Int64("sessionId", card.SessionID),
+					zap.Int64("childSessionId", card.ChildSessionID),
+					zap.Error(err))
+			} else {
+				release = held
+			}
+		}
+		return &ctlSendRemote{
+			port: port, release: sync.OnceFunc(release), sessionID: card.SessionID, child: card.ChildSessionID,
+			toolCallID: card.ToolCallID, startedAt: startedAt, ctlSendProgress: progress,
+		}
+	}
+	return &ctlSendResumedBinding{
+		svc: s, sessionID: card.SessionID, launchMsgID: host.ID, toolCallID: card.ToolCallID,
+		startedAt: startedAt, ctlSendProgress: progress,
+	}
+}
+
+// ctlSendDispatchedAt 是这张卡那次 send 派发的时刻:父会话派给子会话的最近一条 agrctl send
+// 派发记录(登记先于起轮)。查不到交回零值 —— 收尾时不报耗时。
+func ctlSendDispatchedAt(ctx context.Context, card transcript_repo.OpenAgrctlCard) time.Time {
+	rows, err := session_dispatch_repo.SessionDispatch().ListByDispatched(ctx, card.ChildSessionID)
+	if err != nil {
+		logger.Ctx(ctx).Warn("chat_svc.resumeCtlSendSink: read the send's dispatch record failed; the card reports no duration",
+			zap.Int64("sessionId", card.SessionID),
+			zap.Int64("childSessionId", card.ChildSessionID),
+			zap.Error(err))
+		return time.Time{}
+	}
+	var at int64
+	for _, r := range rows {
+		if r.DispatcherSessionID == card.SessionID && r.Method == session_dispatch_entity.MethodAgrctlSend && r.Createtime > at {
+			at = r.Createtime
+		}
+	}
+	if at == 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(at)
+}
+
+// ctlSendResumedBinding 是本机父会话上一张重启后继续跟的卡:父轮早已收口,每一步都写回
+// 原消息(与父轮结束后的写回同一条路)。
+type ctlSendResumedBinding struct {
+	svc         *chatSvc
+	sessionID   int64
+	launchMsgID int64
+	toolCallID  string
+	startedAt   time.Time
+
+	ctlSendProgress
+}
+
+func (b *ctlSendResumedBinding) mirror(ctx context.Context, batch []agentruntime.Event, model string) {
+	var events []agentruntime.Event
+	if m := b.takeModel(model); m != "" {
+		events = append(events, agentruntime.SubagentModel{ToolCallID: b.toolCallID, Model: m})
+	}
+	events = append(events, b.steps(b.toolCallID, batch)...)
+	if len(events) > 0 {
+		b.write(ctx, events)
+	}
+}
+
+func (b *ctlSendResumedBinding) finish(ctx context.Context, _ int64, out CtlSendOutcome) {
+	var events []agentruntime.Event
+	if m := b.takeModel(b.finalModel(ctx, out)); m != "" {
+		events = append(events, agentruntime.SubagentModel{ToolCallID: b.toolCallID, Model: m})
+	}
+	events = append(events, b.done(b.toolCallID, out, b.startedAt))
+	b.write(ctx, events)
+}
+
+func (b *ctlSendResumedBinding) write(ctx context.Context, events []agentruntime.Event) {
+	writeBackCtlSendFrames(ctx, b.svc, b.sessionID, b.launchMsgID, b.toolCallID, events)
 }

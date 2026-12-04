@@ -3,6 +3,7 @@
 package claudecode
 
 import (
+	"os"
 	"os/exec"
 	"syscall"
 )
@@ -28,4 +29,17 @@ func killProcessGroup(cmd *exec.Cmd) error {
 		return cmd.Process.Kill()
 	}
 	return nil
+}
+
+// signalProcessGroup 给整个子进程组投递 sig,组已不存在时退化为单进程。
+func signalProcessGroup(cmd *exec.Cmd, sig os.Signal) error {
+	if cmd.Process == nil {
+		return nil
+	}
+	if num, ok := sig.(syscall.Signal); ok {
+		if err := syscall.Kill(-cmd.Process.Pid, num); err == nil {
+			return nil
+		}
+	}
+	return cmd.Process.Signal(sig)
 }

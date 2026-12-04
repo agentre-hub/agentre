@@ -5,6 +5,11 @@ const navigate = vi.fn();
 
 vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }));
 
+const sonnerMocks = vi.hoisted(() => ({
+  toast: { error: vi.fn(), success: vi.fn() },
+}));
+vi.mock("sonner", () => sonnerMocks);
+
 vi.mock("../../../wailsjs/go/app/App", () => ({
   AnswerToolApproval: vi.fn(),
   AnswerToolPermission: vi.fn(),
@@ -13,6 +18,7 @@ vi.mock("../../../wailsjs/go/app/App", () => ({
   ResolveSessionURL: vi.fn(),
   ResolveExecApproval: vi.fn(),
   ResolvePlanAction: vi.fn(),
+  StopChatMessage: vi.fn(),
   WorkspaceFsClaimPath: vi.fn(),
   WorkspaceFsReadFile: vi.fn(),
 }));
@@ -23,9 +29,10 @@ vi.mock("../../../wailsjs/runtime/runtime", () => ({
 
 import {
   ResolveSessionURL,
+  StopChatMessage,
   WorkspaceFsClaimPath,
 } from "../../../wailsjs/go/app/App";
-import type { workspace_fs_svc } from "../../../wailsjs/go/models";
+import type { chat_svc, workspace_fs_svc } from "../../../wailsjs/go/models";
 import { BrowserOpenURL } from "../../../wailsjs/runtime/runtime";
 
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
@@ -52,6 +59,8 @@ beforeEach(() => {
   vi.mocked(ResolveSessionURL).mockReset();
   vi.mocked(BrowserOpenURL).mockReset();
   vi.mocked(WorkspaceFsClaimPath).mockReset();
+  sonnerMocks.toast.error.mockReset();
+  sonnerMocks.toast.success.mockReset();
   useChatTabsStore.setState({ tabs: [], activeTabId: null });
   useFilePreviewTabsStore.setState({ previewTabsBySession: {} });
   useFileSettingsStore.setState({ settings: { openAction: "preview" } });
@@ -273,6 +282,29 @@ describe("useDesktopTranscriptPorts 的 previewURL", () => {
     ).toBe(true);
     expect(BrowserOpenURL).not.toHaveBeenCalled();
     expect(ResolveSessionURL).not.toHaveBeenCalled();
+  });
+});
+
+describe("useDesktopTranscriptPorts 的 stopSession", () => {
+  it("Given a child session id, When an async card stops it, Then StopChatMessage stops that session and a failure surfaces", async () => {
+    vi.mocked(StopChatMessage).mockReset();
+    vi.mocked(StopChatMessage).mockResolvedValue({
+      stopped: true,
+    } as chat_svc.StopResponse);
+    const { result } = renderHook(() => useDesktopTranscriptPorts());
+
+    await result.current.stopSession?.(42);
+
+    expect(StopChatMessage).toHaveBeenCalledWith({ sessionId: 42 });
+    expect(sonnerMocks.toast.error).not.toHaveBeenCalled();
+
+    vi.mocked(StopChatMessage).mockRejectedValue(new Error("no active turn"));
+    await expect(result.current.stopSession?.(42)).rejects.toThrow(
+      "no active turn",
+    );
+    expect(sonnerMocks.toast.error).toHaveBeenCalledWith(
+      "Couldn't stop the session: no active turn",
+    );
   });
 });
 

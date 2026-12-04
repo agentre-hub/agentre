@@ -2,6 +2,7 @@ package chat_svc
 
 import (
 	"context"
+	"sync"
 
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
@@ -53,19 +54,18 @@ func (s *chatSvc) CatchUpRemoteSessions(ctx context.Context) error {
 	return nil
 }
 
-// CatchUpRemoteDevice 在某台配对 daemon 重新上线时,把启动那会儿欠下的补齐补上。
+// CatchUpRemoteDevice 在某台配对 daemon 重新上线时补齐它上面的会话。
 //
 // 启动补齐只跑一次(App.Startup 的一个 goroutine)。开机自启早于 Wi-Fi/VPN 就绪、或
-// daemon 恰好在重启时,那一次拨号必然失败 —— 少了这个入口,那台设备上的会话在本进程内
-// 就再也不会被补齐或接管了。重试挂在设备监视本来就在报的上线信号上(见
-// app.onRemoteDeviceOnline),不另起轮询。
+// daemon 恰好在重启时,那一次拨号必然失败;补成过的设备之后断开又连上(agentred 重启、
+// 网络断了又通),remote.Runtime 只为本进程里还在飞的一轮重连,空闲会话没有任何东西去接 ——
+// 而 agentred 恰在这时改写卡片(重启清理、它的 agent 退出),新的持久帧就一直到不了桌面端。
+// 所以每次上线都补一次,挂在设备监视本来就在报的上线信号上(见 app.onRemoteDeviceOnline),
+// 不另起轮询。代价是一次会话清单:只有落下内容、或 daemon 说还在跑的会话才会 attach + pull。
 //
-// 只补「上一次没拿到判据」的设备:补成过的设备此后的断连由 remote.Runtime 自己的重连
-// 接管负责,再补一次只是白发一轮 attach。
+// 本进程里正跑着一轮的会话不在这里补:那一轮的 remote.Runtime 自己重连、接管、补齐,这里
+// 再按 daemon 的清单判它收尾,会把一轮还在收尾的会话判成失败。
 func (s *chatSvc) CatchUpRemoteDevice(ctx context.Context, deviceID int64) error {
-	if _, pending := s.catchUpPending.Load(deviceID); !pending {
-		return nil
-	}
 	sessions, err := chat_repo.Session().ListRemoteExecSessions(ctx)
 	if err != nil {
 		logger.Ctx(ctx).Warn("chat_svc.CatchUpRemoteDevice: list remote sessions failed",
@@ -74,16 +74,18 @@ func (s *chatSvc) CatchUpRemoteDevice(ctx context.Context, deviceID int64) error
 	}
 	mine := make([]*chat_entity.Session, 0, len(sessions))
 	for _, sess := range ranSessions(sessions) {
-		if sess.ExecDeviceID == deviceID {
-			mine = append(mine, sess)
+		if sess.ExecDeviceID != deviceID {
+			continue
 		}
+		if _, busy := s.activeCancels.Load(sess.ID); busy {
+			continue
+		}
+		mine = append(mine, sess)
 	}
 	if len(mine) == 0 {
-		// 这台设备上已经没有待补齐的会话了(都被删了/改回本机跑了)。
-		s.catchUpPending.Delete(deviceID)
 		return nil
 	}
-	logger.Ctx(ctx).Info("chat_svc.CatchUpRemoteDevice: device back online, retrying catch-up",
+	logger.Ctx(ctx).Info("chat_svc.CatchUpRemoteDevice: device online, catching up",
 		zap.Int64("deviceId", deviceID), zap.Int("sessions", len(mine)))
 	s.catchUpDevice(ctx, deviceID, mine)
 	return nil
@@ -101,13 +103,18 @@ func ranSessions(sessions []*chat_entity.Session) []*chat_entity.Session {
 	return out
 }
 
-// catchUpDevice 补齐一台 daemon 上的会话。
+// catchUpDevice 补齐一台 daemon 上的会话。同一台设备的补齐一次只跑一趟(catchUpLocks):
+// App 启动时启动补齐与设备监视的第一次上线几乎同时到达,并发的两趟会各自借连接、各自还
+// 引用,把对方还在用的那份一起还掉;串起来之后,后一趟只剩一次会话清单。
 //
-// 拿不到判据就不下结论:拨不通、或补齐半途出错,都只把这台设备记成待补齐(等它重新
-// 上线由 CatchUpRemoteDevice 重来),一行都不碰。反过来做是个**永久**的假失败 ——
+// 拿不到判据就不下结论:拨不通、或补齐半途出错,一行都不碰,等这台设备下一次上线再来
+// (CatchUpRemoteDevice)。反过来做是个**永久**的假失败 ——
 // blanket 的 ResetStaleActiveSessions 已经不碰远端行,这条路是该状态此后唯一的写方,
 // 而一条在桌面端离线期间没产出新内容的会话也不会被重放改写。
 func (s *chatSvc) catchUpDevice(ctx context.Context, deviceID int64, sessions []*chat_entity.Session) {
+	lock, _ := s.catchUpLocks.LoadOrStore(deviceID, &sync.Mutex{})
+	lock.(*sync.Mutex).Lock()
+	defer lock.(*sync.Mutex).Unlock()
 	sids := make([]int64, 0, len(sessions))
 	for _, sess := range sessions {
 		sids = append(sids, sess.ID)
@@ -116,7 +123,6 @@ func (s *chatSvc) catchUpDevice(ctx context.Context, deviceID int64, sessions []
 	if err != nil {
 		logger.Ctx(ctx).Warn("chat_svc.catchUpDevice: daemon unreachable, deferring catch-up",
 			zap.Int64("deviceId", deviceID), zap.Int64s("sessionIds", sids), zap.Error(err))
-		s.catchUpPending.Store(deviceID, struct{}{})
 		return
 	}
 	// 消费方必须在补齐**之前**接上:没人 drain 就会把通知读循环顶住,内容也永远进不了
@@ -138,10 +144,8 @@ func (s *chatSvc) catchUpDevice(ctx context.Context, deviceID int64, sessions []
 	if err != nil {
 		logger.Ctx(ctx).Warn("chat_svc.catchUpDevice: catch-up failed, deferring",
 			zap.Int64("deviceId", deviceID), zap.Int64s("sessionIds", ready), zap.Error(err))
-		s.catchUpPending.Store(deviceID, struct{}{})
 		return
 	}
-	s.catchUpPending.Delete(deviceID)
 	// 判据只覆盖**真的问过 daemon 的那批**:解析不出后端的会话没进 ready,daemon 也就
 	// 没为它表过态 —— 拿全量来判等于把「我补不了它」当成「daemon 说它没在跑」。
 	s.failSessionsNotLiveOnDaemon(ctx, ready, live)
@@ -234,7 +238,7 @@ func (s *chatSvc) watchCatchUpTurns(
 			zap.Int64("sessionId", sess.ID), zap.Int64("agentId", sess.AgentID))
 		return false
 	}
-	s.startAutonomousWatcher(sess.ID, be, src)
+	s.startAutonomousWatcher(sess.ID, 0, be, src)
 	return true
 }
 

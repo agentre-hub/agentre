@@ -84,11 +84,11 @@ func TestRunStateEvent_GivenBackgroundSetFlips_ThenEmittedOnlyOnTheFlip(t *testi
 	assert.Equal(t, []int64{7, 7}, rec.got(), "非空 → 空:后台活动全部结束")
 
 	s.removeBgRunning(7, "b")
-	s.clearBgRunning(7)
+	s.clearProcessBgRunning(7, 0)
 	assert.Equal(t, []int64{7, 7}, rec.got(), "本来就空:不发")
 
 	s.addBgRunning(7, "c")
-	s.clearBgRunning(7)
+	s.clearProcessBgRunning(7, 0)
 	assert.Equal(t, []int64{7, 7, 7, 7}, rec.got(), "清空非空集合(子进程退出)也是一次翻转")
 }
 

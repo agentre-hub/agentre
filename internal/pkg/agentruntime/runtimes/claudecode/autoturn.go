@@ -35,7 +35,9 @@ func (r *Runtime) AutonomousTurns(sessionID int64) <-chan agentruntime.Autonomou
 		close(out)
 		return out
 	}
+	closeStream := a.exit.Open(agentruntime.ProcessStreamAutonomousTurns)
 	go func() {
+		defer closeStream()
 		defer close(out)
 		for at := range src {
 			evOut := make(chan agentruntime.Event, 32)
@@ -82,7 +84,9 @@ func (r *Runtime) AutonomousTurns(sessionID int64) <-chan agentruntime.Autonomou
 			// 先把这一轮交给 consumer(它并发 drain evOut),随后 inline 翻译填 evOut。
 			// inline(非 goroutine)保证多个自主轮之间顺序处理、不重叠。
 			token := a.nextTurnToken(agentruntime.TurnKindAutonomous)
-			out <- agentruntime.AutonomousTurn{Events: evOut, Result: result, Trigger: at.Trigger, CompletedTask: completed, TurnToken: token}
+			out <- agentruntime.AutonomousTurn{
+				Events: evOut, Result: result, Trigger: at.Trigger, CompletedTask: completed, TurnToken: token, ProcessID: a.pid,
+			}
 			stream := &ccChanStream{ch: at.Events, sidFn: func() string { return at.SessionID }}
 			drainStream(stream, evOut, result, a)
 			a.leaveOutOfBand()
@@ -136,7 +140,9 @@ func (r *Runtime) SubagentActivity(sessionID int64) <-chan agentruntime.Subagent
 		close(out)
 		return out
 	}
+	closeStream := a.exit.Open(agentruntime.ProcessStreamSubagentActivity)
 	go func() {
+		defer closeStream()
 		defer close(out)
 		for sa := range src {
 			evOut := make(chan agentruntime.Event, 32)
@@ -147,7 +153,9 @@ func (r *Runtime) SubagentActivity(sessionID int64) <-chan agentruntime.Subagent
 			a.enterSubagentActivity()
 			// 先把这一轮活动交给 consumer(它并发 drain evOut),随后 inline 翻译填 evOut。
 			// inline(非 goroutine)保证多个活动轮之间顺序处理、不重叠。
-			out <- agentruntime.SubagentActivity{ToolCallID: sa.ToolUseID, Events: evOut, TurnToken: a.nextTurnToken(agentruntime.TurnKindSubagentActivity)}
+			out <- agentruntime.SubagentActivity{
+				ToolCallID: sa.ToolUseID, Events: evOut, TurnToken: a.nextTurnToken(agentruntime.TurnKindSubagentActivity), ProcessID: a.pid,
+			}
 			stream := &ccChanStream{ch: sa.Events, sidFn: func() string { return sa.SessionID }}
 			drainStream(stream, evOut, result, a)
 			a.leaveSubagentActivity()

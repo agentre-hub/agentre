@@ -263,11 +263,10 @@ func (c *CtlSessions) endWait(requestID string) {
 	c.mu.Unlock()
 }
 
-// ── agrctl send --wait 的子代理卡绑定(远端父会话)────────────────────────────
+// ── agrctl send 的子代理卡绑定(远端父会话)────────────────────────────
 
 // 不绑定的原因里由本代理判出的那几种(其余取 ctlbind.Reason)。
 const (
-	ctlSendNoWait          = "no_wait"
 	ctlSendExistingSession = "existing_session"
 	ctlSendNoActiveTurn    = "no_active_turn"
 )

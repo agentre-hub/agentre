@@ -25,8 +25,9 @@ import (
 
 // ctlproxy_console_internal_test.go 钉住控制台拥有的会话里的 agrctl 会话命令(spec 2026-11-25
 // 「控制台会话里的 agrctl send」、Design 12/18):会话所在的这台 agentred 以账号对端身份(ctlaccount,
-// 与 agrctl 账号模式同一份逻辑)发起子会话、代为查询与跟随;send --wait 照 2026-10-27 的规则把
-// 父转录里那条 shell 调用升级成子代理卡;承载 send 的连接断开时停掉子会话。
+// 与 agrctl 账号模式同一份逻辑)发起子会话、代为查询与跟随;send 照 2026-10-27 的规则把父转录里
+// 那条 shell 调用升级成子代理卡(2026-12-04 起异步 send 也绑,卡片 kind 是 agrctl_async);承载
+// send 的连接断开时停掉子会话。
 
 const consoleChild = "00000000-0000-7000-8000-0000000000c1"
 
@@ -46,6 +47,9 @@ type fakeAccount struct {
 	followed chan struct{}
 	// hold 非 nil 时 Follow 交完帧后等它关上(或 ctx 取消)再收口。
 	hold chan struct{}
+	// statuses 是 Follow 交完帧、收口之前读到的会话状态(等待输入 / 恢复运行),逐个交给
+	// 状态回调;只在 hold 非 nil 时读。
+	statuses chan string
 
 	sessions []ctlaccount.SessionRow
 	filters  []ctlaccount.SessionFilter
@@ -84,17 +88,23 @@ func (f *fakeAccount) Stop(_ context.Context, id string) (ctlaccount.StopReply, 
 	return ctlaccount.StopReply{Stopped: true, Running: true}, nil
 }
 
-func (f *fakeAccount) Follow(ctx context.Context, _ string, _ int64, fn func(*agentrewire.DurableNotification)) (string, error) {
+func (f *fakeAccount) Follow(ctx context.Context, _ string, _ int64, fn func(*agentrewire.DurableNotification), status func(string)) (string, error) {
 	for _, n := range f.frames {
 		fn(n)
 	}
 	close(f.followed)
-	if f.hold != nil {
+	for f.hold != nil {
 		select {
+		case s := <-f.statuses:
+			if status != nil {
+				status(s)
+			}
+			continue
 		case <-f.hold:
 		case <-ctx.Done():
 			return "", nil
 		}
+		break
 	}
 	return ctlaccount.StatusIdle, nil
 }
@@ -341,6 +351,118 @@ func TestCtlProxy_GivenConsoleOwnedBackgroundSendWait_WhenTheChildFinishes_ThenT
 	assert.Equal(t, "LGTM", card.FinalText)
 }
 
+// Given 控制台拥有的父轮里有一条不带 --wait 的 send When 子会话还没跑完 Then 应答立刻就是账号
+// 对端的派发应答(与今天逐字节相同),卡片已经以 agrctl_async 起在 shell 调用上,并跟着子会话
+// 收尾到它的真实结果(spec 2026-12-04「Card lifecycle」远端)。
+func TestCtlProxy_GivenConsoleOwnedAsyncSend_WhenTheChildRuns_ThenTheReplyReturnsAtOnceAndTheCardFollowsToItsEnd(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		background bool
+	}{
+		{"foreground shell call", false},
+		{"background shell call", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tt := bindTurn(t, shellCall("sh-1", bindTestAsyncCommand, tc.background))
+			acct := newFakeAccount()
+			acct.reply = ctlaccount.Reply{ConversationID: consoleChild, Agent: "reviewer", Status: ctlaccount.StatusRunning}
+			acct.frames = []*agentrewire.DurableNotification{
+				childFrame(t, 1, &agentrewire.RuntimeEventNotification{Event: &agentrewire.RuntimeEventNotification_ToolCall{
+					ToolCall: &agentrewire.ToolCall{Id: "c-1", Name: "Read", Input: []byte(`{"path":"a.go"}`)}}}),
+			}
+			acct.hold = make(chan struct{}) // 子会话这一轮还没收口
+			acct.wait = func(context.Context) (ctlaccount.Reply, error) {
+				return ctlaccount.Reply{ConversationID: consoleChild, Status: ctlaccount.StatusIdle, Text: "LGTM"}, nil
+			}
+			_, tok, srv := consoleOwnedWith(t, tt, acct)
+
+			status, got, _ := postCtl(t, srv.URL+"/ctl/v1/send", tok, reviewerAsyncBody)
+
+			require.Equal(t, http.StatusOK, status, got)
+			want, err := json.Marshal(acct.reply)
+			require.NoError(t, err)
+			assert.JSONEq(t, string(want), got, "an async send answers with the account reply itself, before the child ends")
+
+			card := agrctlCardOf(t, tt, "sh-1")
+			assert.Equal(t, agentruntimeKindAgrctlAsync, card.Kind,
+				"an async card's status belongs to the injector, even inside a background Bash")
+			assert.Equal(t, "running", card.Status, "the child is still running: the card keeps following it")
+			assert.Equal(t, "审一下 PR 42", card.Description)
+			require.Eventually(t, func() bool { return len(nestedStepsOf(tt, "sh-1")) == 1 },
+				5*time.Second, 5*time.Millisecond, "the child's steps are mirrored onto the card")
+			assert.Equal(t, []string{"use:" + ctlbind.NestedToolCallID("sh-1", "c-1") + ":Read"}, nestedStepsOf(tt, "sh-1"))
+
+			close(acct.hold) // 子会话这一轮真正收口
+			require.Eventually(t, func() bool { return agrctlCardStatus(tt, "sh-1") == "completed" },
+				5*time.Second, 5*time.Millisecond)
+			assert.Equal(t, "LGTM", agrctlCardOf(t, tt, "sh-1").FinalText, "the card settles with the child's final text")
+			require.Eventually(t, func() bool {
+				acct.mu.Lock()
+				defer acct.mu.Unlock()
+				return acct.closed == 1
+			}, 5*time.Second, 5*time.Millisecond, "the detached card ends the account peer when it settles")
+		})
+	}
+}
+
+// Given 控制台拥有的会话里一条已绑卡的异步 send When 子会话开始等用户输入、随后恢复运行
+// Then 卡片跟着显示等待中、再回到运行中,最后照常收尾(spec 2026-12-04「升级与运行中」
+// 「远端」:表现与本机一致)。
+func TestCtlProxy_GivenConsoleOwnedAsyncSend_WhenTheChildWaitsForInput_ThenTheCardShowsWaitingAndRunningAgain(t *testing.T) {
+	tt := bindTurn(t, shellCall("sh-1", bindTestAsyncCommand, false))
+	acct := newFakeAccount()
+	acct.reply = ctlaccount.Reply{ConversationID: consoleChild, Agent: "reviewer", Status: ctlaccount.StatusRunning}
+	acct.hold = make(chan struct{})
+	acct.statuses = make(chan string)
+	acct.wait = func(context.Context) (ctlaccount.Reply, error) {
+		return ctlaccount.Reply{ConversationID: consoleChild, Status: ctlaccount.StatusIdle, Text: "LGTM"}, nil
+	}
+	_, tok, srv := consoleOwnedWith(t, tt, acct)
+
+	status, got, _ := postCtl(t, srv.URL+"/ctl/v1/send", tok, reviewerAsyncBody)
+	require.Equal(t, http.StatusOK, status, got)
+	require.Equal(t, "running", agrctlCardStatus(tt, "sh-1"))
+
+	acct.statuses <- ctlaccount.StatusWaiting
+	require.Eventually(t, func() bool { return agrctlCardStatus(tt, "sh-1") == "waiting" },
+		5*time.Second, 5*time.Millisecond, "the child waits for input: the card shows waiting")
+
+	acct.statuses <- ctlaccount.StatusRunning
+	require.Eventually(t, func() bool { return agrctlCardStatus(tt, "sh-1") == "running" },
+		5*time.Second, 5*time.Millisecond, "the child runs again: so does the card")
+
+	close(acct.hold)
+	require.Eventually(t, func() bool { return agrctlCardStatus(tt, "sh-1") == "completed" },
+		5*time.Second, 5*time.Millisecond)
+	// 等脱离的卡片收完尾、放掉账号对端:不把还在写卡的 goroutine 留给下一个用例。
+	require.Eventually(t, func() bool {
+		acct.mu.Lock()
+		defer acct.mu.Unlock()
+		return acct.closed == 1
+	}, 5*time.Second, 5*time.Millisecond)
+}
+
+// Given 控制台拥有的会话里一条 --session 续写的异步 send When 它被派发 Then 照今天执行、
+// 不绑卡(规则 3),应答不变、账号对端随请求结束。
+func TestCtlProxy_GivenConsoleOwnedAsyncSendContinuingASession_ThenItRunsUnbound(t *testing.T) {
+	logs := observeHandlerLogs(t)
+	tt := bindTurn(t, shellCall("sh-1", `agrctl send --session `+consoleChild+` "再看看"`, false))
+	acct := newFakeAccount()
+	acct.reply = ctlaccount.Reply{ConversationID: consoleChild, Agent: "reviewer", Status: ctlaccount.StatusRunning}
+	_, tok, srv := consoleOwnedWith(t, tt, acct)
+
+	status, got, _ := postCtl(t, srv.URL+"/ctl/v1/send", tok,
+		`{"conversationId":"`+consoleChild+`","text":"再看看","wait":false}`)
+
+	require.Equal(t, http.StatusOK, status, got)
+	assert.Empty(t, agrctlCardStatus(tt, "sh-1"), "a --session continuation is never upgraded")
+	assert.Empty(t, nestedStepsOf(tt, "sh-1"))
+	assert.Contains(t, logText(logs), "reason=existing_session")
+	acct.mu.Lock()
+	defer acct.mu.Unlock()
+	assert.Equal(t, 1, acct.closed, "without a card the account peer ends with the request")
+}
+
 func TestCtlProxy_GivenConsoleOwnedSendWait_WhenTheChildWaitsForInput_ThenTheReplyReturnsAndTheCardFollowsTheChildToItsEnd(t *testing.T) {
 	tt := bindTurn(t, shellCall("sh-1", bindTestCommand, false))
 	acct := newFakeAccount()
@@ -484,6 +606,9 @@ func TestCtlProxy_GivenConsoleOwnedSessionToken_WhenAnsweringOrStopping_ThenStil
 // ── 小工具 ──────────────────────────────────────────────────────────────────
 
 const agentruntimeKindAgrctl = "agrctl_send"
+
+// agentruntimeKindAgrctlAsync 是不带 --wait 的异步 send 绑定出来的卡片 kind:状态只归注入方。
+const agentruntimeKindAgrctlAsync = "agrctl_async"
 
 func agrctlCardStatus(tt *turnTranscript, toolCallID string) string {
 	tt.mu.Lock()

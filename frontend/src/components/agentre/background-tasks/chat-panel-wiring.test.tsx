@@ -6,7 +6,7 @@
  * 进行态与两段式确认由 background-tasks-popover.test.tsx 覆盖。
  */
 
-import { act, render as rtlRender } from "@testing-library/react";
+import { act, render as rtlRender, screen } from "@testing-library/react";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -98,6 +98,10 @@ vi.mock("@/hooks/use-project-tree", () => ({
 const sessionStore = vi.hoisted(() => ({
   session: null as Record<string, unknown> | null,
 }));
+// 后端的 stop_background_task 能力位:异步子会话的停止与它无关。
+const capMocks = vi.hoisted(() => ({
+  flags: new Set<string>(["steer", "stop_background_task"]),
+}));
 vi.mock("@/hooks/use-chat-session", () => ({
   useChatSession: () => ({
     session: sessionStore.session,
@@ -134,7 +138,7 @@ vi.mock("../task-progress/derive", () => ({
 }));
 vi.mock("../capability/use-capabilities", () => {
   const caps = {
-    has: (c: string) => c === "steer" || c === "stop_background_task",
+    has: (c: string) => capMocks.flags.has(c),
     permissionModeMeta: {
       allowedModes: [],
       defaultMode: "default",
@@ -241,9 +245,21 @@ const task: BackgroundTask = {
   status: "running",
 };
 
+// 异步 agrctl 卡:没有 CLI task_id,停止 = 停掉子会话。
+const asyncTask: BackgroundTask = {
+  toolUseId: "toolu-async",
+  kind: "agrctl_async",
+  description: "map the repo",
+  status: "running",
+  subagentType: "Explore",
+  childSessionId: 5343,
+};
+
 describe("ChatPanel · background tasks popover wiring", () => {
   beforeEach(() => {
     headerProps.length = 0;
+    capMocks.flags = new Set(["steer", "stop_background_task"]);
+    appMocks.StopChatMessage.mockReset();
     appMocks.StopBackgroundTask.mockReset();
     appMocks.KillSessionProcess.mockReset();
     appMocks.OpenSessionProcessPort.mockReset();
@@ -269,6 +285,32 @@ describe("ChatPanel · background tasks popover wiring", () => {
       sessionId: 42,
       toolUseId: "toolu-1",
     });
+  });
+
+  it("Given a backend without stop_background_task, When the popover stops an async task, Then it stops the child session", async () => {
+    capMocks.flags.delete("stop_background_task");
+    appMocks.StopChatMessage.mockResolvedValue({ stopped: true });
+    render(<ChatPanel sessionId={42} />);
+    const onStopSession =
+      lastHeaderProp<(t: BackgroundTask) => Promise<void>>("onStopSession");
+    await expect(
+      settled(() => onStopSession(asyncTask)),
+    ).resolves.toBeUndefined();
+    expect(appMocks.StopChatMessage).toHaveBeenCalledWith({ sessionId: 5343 });
+    expect(appMocks.StopBackgroundTask).not.toHaveBeenCalled();
+  });
+
+  it("Given the child stop fails, When the popover stops an async task, Then it reports the failure and rejects", async () => {
+    appMocks.StopChatMessage.mockRejectedValue(new Error("no active turn"));
+    render(<ChatPanel sessionId={42} />);
+    const onStopSession =
+      lastHeaderProp<(t: BackgroundTask) => Promise<void>>("onStopSession");
+    await expect(settled(() => onStopSession(asyncTask))).rejects.toThrow(
+      "no active turn",
+    );
+    expect(
+      screen.getByText("Couldn't stop the session: no active turn"),
+    ).toBeInTheDocument();
   });
 
   it("Given the kill succeeds, When the popover kills a process, Then it resolves and a toast names the command", async () => {

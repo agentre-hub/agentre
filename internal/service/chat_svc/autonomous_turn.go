@@ -14,10 +14,15 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 )
 
-// startAutonomousWatcher 为某 claudecode 会话惰性启动一个 watcher goroutine,订阅
-// runtime 的「自主续轮」(CLI 在 run_in_background 任务完成后**自主**跑的一轮),
-// 逐轮落成纯 assistant 轮。每会话只起一个(autoWatchers 去重);底层 AutonomousTurns
-// channel 在子进程 evict / CloseSession 时 close,watcher 随之退出并清去重位。
+// startAutonomousWatcher 为某 claudecode 会话上的进程 pid 惰性启动一个 watcher goroutine,
+// 订阅 runtime 的「自主续轮」(CLI 在 run_in_background 任务完成后**自主**跑的一轮),
+// 逐轮落成纯 assistant 轮。每个进程只起一个(autoWatchers 按会话 + 进程去重):新进程可能在
+// 旧进程收尾时就起来了,两个进程的流都要有人消费。底层 AutonomousTurns channel 在子进程
+// evict / CloseSession 时 close,watcher 随之退出并清去重位。
+//
+// 订阅必须在这里同步做完、不能挪进 goroutine:runtime 按会话交出「此刻这条会话的进程」的流,
+// 拖到 Run 交回之后才订,会话可能已换成新进程 —— pid 这个 watcher 就挂在新进程的流上,直到
+// 新进程退出才放手,旧进程退出时的任务收尾被它拖住。
 //
 // 并发约束(关键):watcher 在 driveAutonomousTurn 里 **绝不持 chat 会话锁** drain。
 // 否则与 pkg/claudecode.Session 常驻 reader 死锁 —— evOut 不被 drain → Session 活跃
@@ -25,17 +30,22 @@ import (
 // 不到锁。自主轮与用户 turn 的串行由底层 Session 单活跃槽位天然保证(FIFO);跨 turn
 // 的 session 行写按 last-write-wins,极少数重叠(用户在自主轮进行中又发消息)靠
 // 前端 StreamDone→reloadSession 收敛。
-func (s *chatSvc) startAutonomousWatcher(sessionID int64, be *engine_profile_entity.Backend, src agentruntime.AutonomousTurnSource) {
+func (s *chatSvc) startAutonomousWatcher(sessionID int64, pid agentruntime.ProcessID, be *engine_profile_entity.Backend, src agentruntime.AutonomousTurnSource) {
 	if sessionID <= 0 || be == nil || src == nil {
 		return
 	}
-	if _, loaded := s.autoWatchers.LoadOrStore(sessionID, struct{}{}); loaded {
+	key := processWatcherKey{sessionID: sessionID, pid: pid}
+	if _, loaded := s.autoWatchers.LoadOrStore(key, struct{}{}); loaded {
 		return
 	}
 	beCopy := *be
+	// 这个进程退出时的任务收尾要等这里把它的自主续轮都处理完。
+	release := s.holdProcess(sessionID, pid)
+	turns := src.AutonomousTurns(sessionID)
 	go func() {
-		defer s.autoWatchers.Delete(sessionID)
-		for at := range src.AutonomousTurns(sessionID) {
+		defer release()
+		defer s.autoWatchers.Delete(key)
+		for at := range turns {
 			s.driveAutonomousTurn(context.Background(), sessionID, &beCopy, at)
 		}
 	}()
@@ -65,6 +75,9 @@ func (s *chatSvc) driveAutonomousTurn(ctx context.Context, sessionID int64, be *
 		logger.Ctx(ctx).Warn("chat_svc: driveAutonomousTurn load session failed; draining events",
 			zap.Int64("sessionId", sessionID), zap.Error(err))
 		drainAndDiscard(at.Events)
+		return
+	}
+	if s.refuseAutonomousTurnWhileShuttingDown(ctx, sess, be, at) {
 		return
 	}
 
@@ -106,6 +119,26 @@ func (s *chatSvc) driveAutonomousTurn(ctx context.Context, sessionID int64, be *
 	}
 	t.consumeEvents(ctx)
 	t.finalize(ctx)
+}
+
+// refuseAutonomousTurnWhileShuttingDown 在退出应用的收尾开始后不开本机 CLI 自己起的这一轮:
+// 不落行、不翻 running、前端不收到开轮,事件流抽干(别让 CLI 的读循环卡住)。触发它的那条
+// 任务完成通知是收尾之前就到了的事实,照常写进派遣卡。交回 true 表示已经拒掉。
+//
+// 远端会话(agentred 执行)不拒:那一轮是 agentred 自己的,桌面端只是记录者 —— 远端读循环
+// 交来这些帧时游标已经推进,拒收就永远丢掉了它的转录。
+func (s *chatSvc) refuseAutonomousTurnWhileShuttingDown(
+	ctx context.Context, sess *chat_entity.Session, be *engine_profile_entity.Backend, at agentruntime.AutonomousTurn,
+) bool {
+	if recordedRemoteDevice(sess, s.ownFingerprint) != "" || agentruntime.AdmitTurn() == nil {
+		return false
+	}
+	logger.Ctx(ctx).Info("chat_svc: autonomous turn not opened; app is shutting down",
+		zap.Int64("sessionId", sess.ID), zap.String("trigger", at.Trigger))
+	t := &autonomousTurnRun{svc: s, sessionID: sess.ID, be: be, at: at, sess: sess, completedRef: completedTaskRef(at)}
+	t.settleCompletedTask(ctx)
+	drainAndDiscard(at.Events)
+	return true
 }
 
 // failAutonomousTurnPersist 处理"新建 assistant 消息的事务最终失败"这一分支
@@ -193,4 +226,11 @@ func (s *chatSvc) enterAutonomousTurn(sessionID int64) func() {
 func (s *chatSvc) autonomousTurnInFlight(sessionID int64) bool {
 	v, ok := s.autoTurnsInFlight.Load(sessionID)
 	return ok && atomic.LoadInt32(v.(*int32)) > 0
+}
+
+// processWatcherKey 是一个进程在一条会话上的流订阅(pid 为 0:runner 不报进程身份,
+// 一条会话只有一个)。
+type processWatcherKey struct {
+	sessionID int64
+	pid       agentruntime.ProcessID
 }

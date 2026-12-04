@@ -35,7 +35,7 @@ type ctlHandler struct {
 	conversations Conversations
 	// pollInterval 是 wait / tail 复查会话运行态的间隔(0 = defaultPollInterval)。
 	pollInterval time.Duration
-	// cards 把 send --wait 的子会话升级成调用方转录里的子代理卡(nil = 不升级)。
+	// cards 把 send 建出的子会话升级成调用方转录里的子代理卡(nil = 不升级)。
 	cards SubagentCards
 	// dispatches 登记会话间的派发关系(nil = 不登记),见 dispatch.go。
 	dispatches chat_svc.DispatchRecorder
@@ -456,16 +456,19 @@ func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred crede
 	// 派发关系:登记同样先于起轮;只有会话 token 才有派发方。
 	dispatch := h.beginDispatch(r.Context(), cred, req, sessionID)
 
-	// --wait 要等结果,要登记派发的也要知道这一轮何时收尾：订阅必须在 Send 之前(快 turn 的回执会丢)。
+	// 子代理卡:登记同样必须在 Send 之前(子会话起轮第一时间的步骤要攒住)。带不带 --wait
+	// 都登记:异步 send 的卡片跟着子轮收尾。
+	card, carded := h.watchSubagentCard(r.Context(), cred, req, sessionID)
+	// --wait 要等结果,要登记派发的、有卡片的异步 send 也要知道这一轮何时收尾:订阅必须在
+	// Send 之前(快 turn 的回执会丢)。
+	followDetached := !req.Wait && (carded || dispatch.recorded())
 	var (
 		turnCh        <-chan chat_svc.TurnResult
 		cancelObserve = func() {}
 	)
-	if req.Wait || dispatch.recorded() {
+	if req.Wait || followDetached {
 		turnCh, cancelObserve = h.chat.ObserveTurn(sessionID)
 	}
-	// 子代理卡:登记同样必须在 Send 之前(子会话起轮第一时间的步骤要攒住)。
-	card := h.watchSubagentCard(r.Context(), cred, req, sessionID)
 	// 交给后台 goroutine 的那一份由它释放:卡片与订阅各自记着是否已移交。
 	cardDetached, observeDetached := false, false
 	defer func() {
@@ -510,8 +513,28 @@ func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred crede
 		AssistantMessageID: sendResp.AssistantMessageID, Stream: sendResp.Stream,
 		outcomeDTO: outcomeDTO{Status: string(chat_svc.CtlStatusRunning)},
 	}
+
+	// 绑定以起轮成功为准(spec「Binding」规则 4)。不绑定时句柄的后续操作都是空操作。
+	// 异步 send 也在写响应之前判定:shell 调用拿到结果时,已绑上的那条已经是子代理卡;
+	// 父轮里还没有那条调用时绑定保持待定,不等它(Bind 不阻塞响应)。
+	card.Bind(r.Context(), chat_svc.CtlSendBindRequest{
+		CallerSessionID: cred.ref.SessionID,
+		AgentName:       target.AgentName,
+		AgentID:         req.AgentID,
+		Task:            req.Text,
+		Isolated:        req.Isolated,
+		Async:           !req.Wait,
+		HostToolCallID:  r.Header.Get(HostBindToolCallHeader),
+		HostBackground:  r.Header.Get(HostBindBackgroundHeader) == "true",
+	})
+
 	if !req.Wait {
-		if dispatch.recorded() {
+		switch {
+		case carded:
+			// 卡片与派发行跟着子轮收口:同一个后台收尾,派发行只落一次终态。
+			cardDetached, observeDetached = true, true
+			go h.finishCardLater(context.WithoutCancel(r.Context()), card, dispatch, turnCh, cancelObserve, sessionID)
+		case dispatch.recorded():
 			// 响应不等收尾:后台盯着这一轮,收尾时把派发行落成终态。
 			observeDetached = true
 			go dispatch.track(context.WithoutCancel(r.Context()), turnCh, cancelObserve)
@@ -519,17 +542,6 @@ func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred crede
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
-
-	// 绑定以起轮成功为准(spec「Binding」规则 4)。不绑定时句柄的后续操作都是空操作。
-	card.Bind(r.Context(), chat_svc.CtlSendBindRequest{
-		CallerSessionID: cred.ref.SessionID,
-		AgentName:       target.AgentName,
-		AgentID:         req.AgentID,
-		Task:            req.Text,
-		Isolated:        req.Isolated,
-		HostToolCallID:  r.Header.Get(HostBindToolCallHeader),
-		HostBackground:  r.Header.Get(HostBindBackgroundHeader) == "true",
-	})
 
 	res, err := h.awaitConversation(r.Context(), sessionID, millis(req.TimeoutMs), turnCh)
 	if err != nil {
@@ -561,8 +573,9 @@ func (h *ctlHandler) dispatch(w http.ResponseWriter, r *http.Request, cred crede
 	writeJSON(w, http.StatusOK, out)
 }
 
-// finishCardLater 在 send --wait 提前返回(等待输入 / 超时)之后,等子会话这一轮真正
-// 收口再把子代理卡与派发行落成终态。
+// finishCardLater 在 send 提前返回(--wait 等到等待输入或超时;异步 send 回完响应)之后,
+// 等子会话这一轮真正收口再把子代理卡与派发行落成终态 —— 一次 send 只有一个跟这一轮的人,
+// 派发行与卡片不会各收尾一遍。
 // ctx 不随请求结束而取消:响应已经写出,卡片还要跟着这一轮。
 func (h *ctlHandler) finishCardLater(
 	ctx context.Context, card chat_svc.CtlSendWatch, dispatch dispatchHandle,

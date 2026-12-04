@@ -592,9 +592,14 @@ export { CanonicalToolRouter } from "./transcript/canonical-tool/registry";
 // 模型短名(剥 claude- 前缀与结尾日期段):转录里的子代理卡片与宿主的后台任务面板
 // 用同一条规则,不各写一份。
 export { shortenModelName } from "./transcript/canonical-tool/agent-spawn/card";
-// agrctl send --wait 升级出的子代理卡的来源标记(overlay.origin):宿主的 store 认它决定
-// 能否原地升级一条还没有 overlay 的 shell 块,不另写一份字面量。
-export { AGRCTL_ORIGIN } from "./transcript/canonical-tool/agrctl";
+// agrctl send 升级出的子代理卡的来源标记与异步 kind(overlay.origin / overlay.kind):宿主的
+// store 认它决定能否原地升级一条还没有 overlay 的 shell 块,后台任务面板认它决定停止走
+// 子会话,不另写一份字面量。
+export {
+  AGRCTL_ORIGIN,
+  AGRCTL_ASYNC_KIND,
+  isAsyncAgrctl,
+} from "./transcript/canonical-tool/agrctl";
 // 工作根的显示名：该行、浮窗与预览标签共用一份（AGENTS.md 约束 6）。
 export { pathBasename } from "./lib/work-root-path";
 export type { PlanActionStream } from "./transcript/canonical-tool/props";

@@ -57,10 +57,12 @@ func WithConfig(expr string) Option {
 	}
 }
 
+// WithKillGrace 同时设定结束进程的时限与中断之后等这一轮收尾的时限(测试用来把两者一起缩短)。
 func WithKillGrace(d time.Duration) Option {
 	return func(c *Client) {
 		if d > 0 {
 			c.killGrace = d
+			c.interruptGrace = d
 		}
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/agentre-hub/agentre/internal/pkg/clienv"
 	"github.com/agentre-hub/agentre/internal/pkg/procattr"
@@ -40,6 +41,15 @@ type execHandle struct {
 	stderr io.ReadCloser
 	// release 撤销 procscan 的 CLI pid 登记，幂等。
 	release func()
+	// lease 是这个进程在 agent 收尾登记表里的位置(见 Lease),Wait 返回后撤销。
+	lease *Lease
+	// exited 在 Wait 返回后关闭,收尾据此判断进程已经退出。
+	exited   chan struct{}
+	exitOnce sync.Once
+	// termOnce 保证优雅关闭信号对一个进程只发一次(平时关闭与收尾可能同时来);
+	// terminating 在发出它之前置位:随后死于 SIGTERM 是有意的关闭,Wait 不报失败。
+	termOnce    sync.Once
+	terminating atomic.Bool
 }
 
 func (h *execHandle) Stdin() io.Writer  { return h.stdin }
@@ -47,8 +57,26 @@ func (h *execHandle) Stdout() io.Reader { return h.stdout }
 func (h *execHandle) Stderr() io.Reader { return h.stderr }
 func (h *execHandle) Wait() error {
 	err := h.cmd.Wait()
-	h.release()
+	if h.release != nil {
+		h.release()
+	}
+	if h.terminating.Load() && IsSIGTERMExit(err) {
+		err = nil
+	}
+	if h.exited != nil {
+		h.exitOnce.Do(func() { close(h.exited) })
+	}
+	h.lease.Exited()
 	return err
+}
+
+// shutdown 是登记给 agent 收尾的方法:直接发优雅关闭信号(Windows 先关 stdin),进程
+// 退出就返回,ctx 结束时强杀整棵树。进程退出以调用方的 Wait 返回为准。
+func (h *execHandle) shutdown(ctx context.Context) {
+	if GracefulCloseClosesStdin && h.stdin != nil {
+		_ = h.stdin.Close()
+	}
+	TerminateGracefully(ctx, h, h.exited, commandTerminateLimit)
 }
 
 // Kill 收掉整棵进程树:CLI 自己派生的孙进程握着 stdout 写端,只杀父进程会让读端
@@ -60,20 +88,47 @@ func (h *execHandle) Kill() error {
 	return killProcessTree(h.cmd.Process)
 }
 
-// Signal 同样按树投递(优雅中断要能传到孙进程),拒收时退回单进程。
+// Signal 同样按树投递(优雅中断要能传到孙进程),拒收时退回单进程。优雅关闭信号
+// (SIGTERM)对一个进程只发一次,重复的直接忽略。
 func (h *execHandle) Signal(sig os.Signal) error {
 	if h.cmd.Process == nil {
 		return nil
 	}
-	return signalProcessTree(h.cmd.Process, sig)
+	if sig != gracefulSignal {
+		return signalProcessTree(h.cmd.Process, sig)
+	}
+	var err error
+	h.termOnce.Do(func() {
+		h.terminating.Store(true)
+		err = signalProcessTree(h.cmd.Process, sig)
+	})
+	return err
 }
 
+// Start 起一个 agent CLI 进程并把它登记进 agent 收尾(见 Lease):收尾开始后返回
+// ErrShuttingDown;起来的进程在收尾时直接收到 SIGTERM。调用方必须 Wait,收尾以 Wait
+// 返回判断进程已经退出。
 func Start(ctx context.Context, opts Options, binaryNotFound error) (Handle, error) {
 	select {
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	default:
 	}
+	lease, err := Admit()
+	if err != nil {
+		return nil, err
+	}
+	h, err := start(opts, binaryNotFound)
+	if err != nil {
+		lease.Exited()
+		return nil, err
+	}
+	h.lease = lease
+	lease.Started(h.shutdown)
+	return h, nil
+}
+
+func start(opts Options, binaryNotFound error) (*execHandle, error) {
 	extraEnv := envListToMap(opts.Env)
 	searchEnv := clienv.BuildEnvWithout(extraEnv, opts.UnsetEnv, opts.Binary)
 	binary, ok := clienv.ResolveBinaryForEnv(opts.Binary, searchEnv)
@@ -112,7 +167,7 @@ func Start(ctx context.Context, opts Options, binaryNotFound error) (Handle, err
 		return nil, err
 	}
 	// 登记宿主自己的 CLI pid，认领会话进程时据此排除；Wait 返回（进程被回收）后释放。
-	return &execHandle{cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr, release: procscan.TrackCLI(cmd.Process.Pid)}, nil
+	return &execHandle{cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr, release: procscan.TrackCLI(cmd.Process.Pid), exited: make(chan struct{})}, nil
 }
 
 func envListToMap(items []string) map[string]string {

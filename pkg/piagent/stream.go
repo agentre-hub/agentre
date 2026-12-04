@@ -262,10 +262,10 @@ func (s *Stream) terminateCanceledProcess(ctx context.Context) {
 	if s == nil || s.proc == nil || ctx.Err() == nil || !s.ownsProcess {
 		return
 	}
-	// Settlement has either completed or exhausted its bound. Kill the whole
-	// process group now rather than applying the ordinary graceful Close delay,
-	// so descendant tool work cannot continue beyond the Stop window.
-	_ = s.proc.terminate(context.Background(), 0)
+	// Settlement has either completed or exhausted its bound. End the process the
+	// way every close does: SIGTERM so Pi can clean up its commands, force-kill
+	// after the shared limit.
+	_ = s.proc.terminate(context.Background(), s.killGrace)
 }
 
 func boundedSettlementContext(ctx context.Context, grace time.Duration, onCancel func()) (context.Context, func()) {

@@ -229,8 +229,10 @@ func (c *Client) OpenSession(ctx context.Context, opts ...RunOption) (*Session, 
 	case <-time.After(claudeStartupCheckTimeout):
 		// 进程仍存活 → 视为健康，由后续 Turn 接管 stdout。
 	case <-ctx.Done():
-		// 调用方取消（极少见）→ 关 stdin 触发 CLI 退出，再返 ctx.Err。
-		_ = p.stdin.Close()
+		// 调用方取消（极少见）→ 照平时关闭的规则在后台收掉进程，调用方立刻拿到 ctx.Err。
+		// 读循环还没起，stdout 由收尾自己读空。
+		p.discardStdout()
+		go func() { _ = p.shutdown(context.WithoutCancel(ctx), true) }()
 		cleanupSettings()
 		return nil, ctx.Err()
 	}
@@ -364,6 +366,10 @@ func (s *Session) readLoop() {
 		}
 		s.route(f, events, done)
 	}
+	// scanner 也会因读错(如一行超过 maxFrameBytes)提前收场,此时进程可能还活着、还在写:
+	// 此后没人读 stdout,转发 goroutine 就卡在无缓冲的管道上,reaper 等不到它、进程永远不被
+	// 回收 —— Close / Exited 一起挂住。读循环不再读了,就由它把剩下的输出读空。
+	s.proc.discardStdout()
 	if exitErr := s.proc.exitErrIfDone(); exitErr != nil {
 		s.rememberExitErr(exitErr)
 	}
@@ -1271,6 +1277,15 @@ func newControlRequestID() string {
 	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
+// Exited 在这个会话背后的 CLI 子进程退出(被回收)后关闭。宿主据此判断进程已不在:事件流
+// 关了不等于进程退出。读循环先把进程退出前写出的帧读完,进程才算被回收。
+func (s *Session) Exited() <-chan struct{} {
+	if s == nil || s.proc == nil {
+		return nil
+	}
+	return s.proc.exit
+}
+
 // PID 交出这个会话背后的 CLI 子进程号,进程已退时为 0。排查用:把机器上的 claude
 // 进程和界面上的会话对上。
 func (s *Session) PID() int {
@@ -1280,8 +1295,8 @@ func (s *Session) PID() int {
 	return s.proc.pid()
 }
 
-// Kill 硬杀子进程（SIGKILL），用于 Close 的「关 stdin → 优雅退出」对卡死子进程
-// 无效的场景（CLI 卡在 MCP 初始化、阻塞在 socket 上、不读 stdin）。SIGKILL 不可
+// Kill 硬杀子进程（SIGKILL），用于 Close / Terminate 之外要立刻收掉进程的场景（如池的
+// 兜底：CLI 卡在 MCP 初始化、阻塞在 socket 上、不读 stdin）。SIGKILL 不可
 // 被忽略 → 子进程死亡 → reaper 关 stdout pipe → readLoop 拿 EOF → shutdownReader
 // 收尾所有未决轮，等在 Turn channel 上的消费方解阻塞。重入安全。
 func (s *Session) Kill() {
@@ -1292,8 +1307,9 @@ func (s *Session) Kill() {
 	s.removeSettings()
 }
 
-// Close 关 stdin（触发 CLI exit）并 wait 子进程。
-// 重入安全：多次调用只第一次生效。
+// Close 平时关闭:关 stdin,等 3 秒让 CLI 自己退出;没退出就发 SIGTERM,再最多等
+// 5 秒,仍没退出就强杀整个进程组(见 process.shutdown)。stdout 一直读到进程退出,
+// 退出前写出的帧照常投递。重入安全：多次调用只第一次生效。
 func (s *Session) Close(ctx context.Context) error {
 	s.stdinMu.Lock()
 	if s.closed {
@@ -1302,16 +1318,9 @@ func (s *Session) Close(ctx context.Context) error {
 		return nil
 	}
 	s.closed = true
-	stdin := s.proc.stdin
 	s.stdinMu.Unlock()
 	defer s.removeSettings()
-
-	if stdin != nil {
-		_ = stdin.Close()
-	}
-	_ = s.proc.stdout.Close()
-	_, err := s.proc.wait(ctx)
-	return err
+	return s.proc.shutdown(ctx, true)
 }
 
 func (s *Session) removeSettings() {

@@ -322,17 +322,7 @@ func (t *autonomousTurnRun) emitStarted(ctx context.Context) {
 	// 若本自主轮由后台命令完成触发,带上完成任务身份,供前端即时翻转上一条消息里
 	// 的 subagent_state 块,随后由 settleCompletedTask 落库定向翻转。remote 转发当前不携带 CompletedTask
 	// (v1 已知限制),此处对 nil/空 ToolCallID 全程 no-op。
-	if t.at.CompletedTask != nil && t.at.CompletedTask.ToolCallID != "" {
-		st := t.at.CompletedTask.Status
-		if st == "" {
-			st = "completed"
-		}
-		t.completedRef = &CompletedTaskRef{
-			ToolCallID: t.at.CompletedTask.ToolCallID,
-			Status:     st,
-			Summary:    t.at.CompletedTask.Summary,
-		}
-	}
+	t.completedRef = completedTaskRef(t.at)
 
 	t.stream = StreamName(t.sessionID, t.assistantMsg.ID)
 	// 这一轮的 assistant 行已落库:此后的切换 notice 在桌面端排在它之后,对端同样扣到
@@ -371,11 +361,28 @@ func (t *autonomousTurnRun) emitStarted(ctx context.Context) {
 	})
 }
 
+// completedTaskRef 交回触发这一轮的那个后台任务的完成身份;不是后台任务完成触发的
+// (含 remote 不携带 CompletedTask 的情形)交回 nil。
+func completedTaskRef(at agentruntime.AutonomousTurn) *CompletedTaskRef {
+	if at.CompletedTask == nil || at.CompletedTask.ToolCallID == "" {
+		return nil
+	}
+	st := at.CompletedTask.Status
+	if st == "" {
+		st = "completed"
+	}
+	return &CompletedTaskRef{
+		ToolCallID: at.CompletedTask.ToolCallID,
+		Status:     st,
+		Summary:    at.CompletedTask.Summary,
+	}
+}
+
 // initSegment 初始化本轮第一个 assistant 分段的轮上下文与计时口径。累加器开轮前就在:
 // 懒开的一轮落行之前,持久帧已经往里累积了。
 func (t *autonomousTurnRun) initSegment() {
 	t.dispEmit = &dispatcherEmitter{svc: t.svc}
-	t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type)
+	t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type, t.at.ProcessID)
 	t.segmentStart = time.Now()
 }
 
@@ -405,7 +412,7 @@ func (t *autonomousTurnRun) flushPendingSteers(ctx context.Context) {
 		// 呈现那一路也从这个分段起重新攒:两只累加器都是「这一段」的状态。
 		t.previewAcc = nil
 		t.segmentStart = time.Now()
-		t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type)
+		t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type, t.at.ProcessID)
 		t.svc.emitter.Emit(ctx, t.stream, *payload)
 	}
 }
@@ -548,7 +555,7 @@ func (t *autonomousTurnRun) applyDurable(ctx context.Context, ev agentruntime.Ev
 		t.durableCtx = &turn.TurnContext{Waits: turn.NewWaitTracker()}
 	}
 	if t.cards == nil {
-		t.cards = t.svc.newDurableCards(t.sessionID, t.stream, nil)
+		t.cards = t.svc.newDurableCards(t.sess, t.stream, nil)
 	}
 	t.svc.observeToolEvent(ctx, t.sessionID, ev)
 	if t.cards.restore(ctx, t.acc, ev) {
@@ -618,16 +625,15 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 	}
 	finalBlocks := t.acc.Finalize()
 	// 镜像 Send 路径(chat.go):本自主轮结束时仍 running 的 subagent(没等到
-	// SubagentDone,如轮被中断)翻成 "canceled",否则原样落 DB 让前端后台任务芯片
-	// 永远 spin。只动本轮 finalBlocks,不碰更早消息里的后台 bash 块(那条由
-	// FlipSubagentStatus 定向翻转)。
+	// SubagentDone,如轮被中断)收尾,否则原样落 DB 让前端后台任务芯片永远 spin。只动本轮
+	// finalBlocks,不碰更早消息里的后台 bash 块(那条由 FlipSubagentStatus 定向翻转)。
 	//
-	// 但「本轮结束」不等于「任务结束」:轮被截断(StopErr)时 CLI 已经不在了,谁都
-	// 等不到 SubagentDone,全翻;正常收尾时后台任务本就活过这一轮 —— runtime 随后
-	// 会为它另开旁路活动轮继续收帧 —— 只能翻前台的,否则卡片显示「已停止」而任务
-	// 还在跑(sess-3275)。
+	// 但「本轮结束」不等于「任务结束」:正常收尾时后台任务本就活过这一轮 —— runtime 随后
+	// 会为它另开旁路活动轮继续收帧 —— 只能翻前台的,否则卡片显示「已停止」而任务还在跑
+	// (sess-3275)。轮被截断(StopErr)时同样只有前台的随这一轮结束;后台的交给跑它的进程:
+	// 它退出时按归属收尾,不知道是哪个进程的留到下次启动(见 SettleInterruptedTurnCards)。
 	if t.at.Result != nil && t.at.Result.StopErr != nil {
-		handlers.MarkRunningSubagentsCancelled(finalBlocks)
+		handlers.SettleInterruptedTurnCards(t.acc, finalBlocks)
 	} else {
 		handlers.MarkRunningForegroundSubagentsCancelled(t.acc, finalBlocks)
 	}
@@ -660,7 +666,9 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 	// emit StreamDone —— 用户看到一条戛然而止却「成功」的回答,分不出发生了什么。
 	// 文案由 mapTurnError 统一给(与用户发起的那条轮次同一套),这里只负责落成终态。
 	var stopErr error
-	if t.at.Result != nil && t.at.Result.StopErr != nil {
+	// 因退出应用被打断的一轮:不留信号名 / 退出码,也不改会话行、不发终态(见 interruptedByShutdown)。
+	interrupted := t.at.Result != nil && interruptedByShutdown(t.at.Result.StopErr)
+	if t.at.Result != nil && t.at.Result.StopErr != nil && !interrupted {
 		stopErr = t.svc.mapTurnError(finalCtx, t.sess, t.be, t.at.Result.StopErr)
 		t.assistantMsg.ErrorText = stopErr.Error()
 		logger.Ctx(finalCtx).Warn("chat_svc: autonomous turn terminated",
@@ -676,6 +684,12 @@ func (t *autonomousTurnRun) finalize(ctx context.Context) {
 			zap.Error(err))
 	}
 	t.svc.publishPeerTurnDone(finalCtx, t.sessionID, t.stream, t.assistantMsg)
+	if interrupted {
+		logger.Ctx(finalCtx).Info("chat_svc: autonomous turn interrupted by app shutdown; session status left for next startup",
+			zap.Int64("sessionId", t.sessionID),
+			zap.Int64("assistantMsgId", t.assistantMsg.ID))
+		return
+	}
 
 	// 这一轮里排的消息,最后一次主线工具调用之后就再没有 hook 来取,只能由收尾送出去。
 	// 故障之后不续,理由同用户轮的收尾。取到了就已经占住会话:状态不落回 idle,免得

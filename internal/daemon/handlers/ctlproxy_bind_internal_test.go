@@ -30,12 +30,16 @@ import (
 )
 
 // ctlproxy_bind_internal_test.go 钉住远端父会话的绑定(spec 2026-10-27「agrctl send 子代理卡」
-// 「Remote sessions」第 1 条、Binding 规则 1-5、Design 12):父轮的宿主是 agentred,所以由 ctl
-// 代理在转发 `send --wait` 之前,在这条会话当前这一轮里匹配那条外层 shell 调用,把调用 ID
-// (与是否后台)附在转给桌面端的请求头里;控制台拥有的会话一律不绑;调用方自带的同名头一律
-// 不放行 —— 不能确定时宁可不绑,也不挂错卡。
+// 「Remote sessions」第 1 条、Binding 规则 1-5、Design 12,spec 2026-12-04 把异步 send 也纳入):
+// 父轮的宿主是 agentred,所以由 ctl 代理在转发 `send`(带不带 --wait 一样)之前,在这条会话当前
+// 这一轮里匹配那条外层 shell 调用,把调用 ID(与是否后台)附在转给桌面端的请求头里;控制台拥有
+// 的会话一律不绑;调用方自带的同名头一律不放行 —— 不能确定时宁可不绑,也不挂错卡。
 
 const bindTestCommand = `agrctl send --wait --agent reviewer "审一下 PR 42"`
+
+// bindTestAsyncCommand 是不带 --wait 的同一个 send:异步 send 与 --wait 走同一套匹配(spec
+// 2026-12-04「Binding」规则 1),卡片 kind 由桌面端按请求里的 wait 决定。
+const bindTestAsyncCommand = `agrctl send --agent reviewer "审一下 PR 42"`
 
 // recordingCtlTunnel 记下每一次经隧道转给桌面端的请求;answer 给应答(缺席 = 200)。
 type recordingCtlTunnel struct {
@@ -137,6 +141,8 @@ func ctlProxyNotBoundReasons(logs *observer.ObservedLogs) []string {
 
 const reviewerWaitBody = `{"agent":"reviewer","agentId":0,"text":"审一下 PR 42","wait":true}`
 
+const reviewerAsyncBody = `{"agent":"reviewer","agentId":0,"text":"审一下 PR 42","wait":false}`
+
 func TestCtlProxy_GivenDesktopOwnedForegroundShellCall_WhenSendWaitIsForwarded_ThenTheCallIdTravelsToTheDesktopOnlyOnce(t *testing.T) {
 	logs := observeHandlerLogs(t)
 	tunnel := &recordingCtlTunnel{}
@@ -178,14 +184,14 @@ func TestCtlProxy_GivenNoSafeBinding_WhenSendIsForwarded_ThenNoBindingTravelsAnd
 		body   string
 		reason string
 	}{
-		{"no wait", []agentruntime.ToolCall{shellCall("sh-1", bindTestCommand, false)},
-			`{"agent":"reviewer","text":"审一下 PR 42","wait":false}`, "no_wait"},
 		{"no candidate", []agentruntime.ToolCall{shellCall("sh-1", "ls -la", false)}, reviewerWaitBody, "no_candidate"},
 		{"ambiguous", []agentruntime.ToolCall{
 			shellCall("sh-1", bindTestCommand, false), shellCall("sh-2", bindTestCommand, false),
 		}, reviewerWaitBody, "ambiguous"},
 		{"existing session", []agentruntime.ToolCall{shellCall("sh-1", bindTestCommand, false)},
 			`{"conversationId":"00000000-0000-7000-8000-000000000012","text":"审一下 PR 42","wait":true}`, "existing_session"},
+		{"async existing session", []agentruntime.ToolCall{shellCall("sh-1", bindTestAsyncCommand, false)},
+			`{"conversationId":"00000000-0000-7000-8000-000000000012","text":"审一下 PR 42","wait":false}`, "existing_session"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -209,6 +215,54 @@ func TestCtlProxy_GivenNoSafeBinding_WhenSendIsForwarded_ThenNoBindingTravelsAnd
 			assert.Equal(t, []string{tc.reason}, ctlProxyNotBoundReasons(logs))
 		})
 	}
+}
+
+// Given 桌面端拥有的父轮里有一条不带 --wait 的 send When 它被转发 Then 绑定与 --wait 相同:
+// 调用 ID(与是否后台)照样附上,卡片 kind 由桌面端按请求里的 wait 决定。
+func TestCtlProxy_GivenDesktopOwnedAsyncSend_WhenItIsForwarded_ThenTheCallIdTravelsJustLikeAWaitSend(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		background bool
+	}{
+		{"foreground shell call", false},
+		{"background shell call", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := observeHandlerLogs(t)
+			tunnel := &recordingCtlTunnel{}
+			_, tok, srv := desktopOwnedWithTurn(t, bindTurn(t, shellCall("sh-1", bindTestAsyncCommand, tc.background)), tunnel)
+
+			status, _, _ := postCtl(t, srv.URL+"/ctl/v1/send", tok, reviewerAsyncBody)
+			require.Equal(t, http.StatusOK, status)
+
+			fwd := tunnel.forwarded(t, 0)
+			assert.Equal(t, []string{"sh-1"}, fwd.Headers[ctlBindToolCallHeader],
+				"an async send binds its shell call exactly like a --wait one")
+			if tc.background {
+				assert.Equal(t, []string{"true"}, fwd.Headers[ctlBindBackgroundHeader])
+			} else {
+				assert.Empty(t, fwd.Headers[ctlBindBackgroundHeader])
+			}
+			assert.JSONEq(t, reviewerAsyncBody, string(fwd.Body), "the request body itself is untouched")
+			assert.NotEmpty(t, logs.FilterMessage("handlers.ctlProxy.forwardToDesktop: subagent card bound").All())
+		})
+	}
+}
+
+// Given 不带 --wait 的 send 先于它那条 shell 调用到达(Codex)When 调用随后出现 Then 照样在
+// SendBindWait 之内等它、带着绑定转发 —— 与 --wait 相同。
+func TestCtlProxy_GivenAsyncSendArrivesBeforeItsShellCall_ThenItWaitsForTheCallLikeAWaitSend(t *testing.T) {
+	tunnel := &recordingCtlTunnel{}
+	tt := bindTurn(t)
+	c, tok, srv := desktopOwnedWithTurnWaiting(t, tt, tunnel, longBindWait)
+
+	done := postCtlAsync(t, srv.URL+"/ctl/v1/send", tok, reviewerAsyncBody)
+	awaitHeldSends(t, c, 1)
+	tt.observe(context.Background(), shellCall("sh-late", bindTestAsyncCommand, false))
+
+	require.Equal(t, http.StatusOK, awaitCtlStatus(t, done, promptly))
+	assert.Equal(t, []string{"sh-late"}, tunnel.forwarded(t, 0).Headers[ctlBindToolCallHeader],
+		"the async send waited for its shell call and bound it")
 }
 
 func TestCtlProxy_GivenNoTurnRunning_WhenSendWaitIsForwarded_ThenNothingIsBound(t *testing.T) {

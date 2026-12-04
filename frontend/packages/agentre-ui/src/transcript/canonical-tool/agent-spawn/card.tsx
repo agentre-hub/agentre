@@ -21,7 +21,7 @@ import { useCollapsible } from "../../../hooks/use-collapsible";
 import { useTranscriptBooleanState } from "../../transcript-ui-state";
 import { useUiTranslation } from "../../../i18n";
 import { useOptionalPortIfProvided } from "../../ports-context";
-import { isAgrctlSpawn } from "../agrctl";
+import { isAgrctlSpawn, isAsyncAgrctl } from "../agrctl";
 
 import { ActivityBlock } from "../../activity-block/block";
 import type { PendingOutcome } from "../../activity-block/facts";
@@ -322,18 +322,18 @@ function isGroupedSpawn(spawn: AgentSpawnDTO): boolean {
   );
 }
 
-// StopSubagentButton —— 卡头的停止键(不加确认,设计决策 3)。宿主回调返回 Promise 时
-// 点下即进入进行态:禁用 + spinner,直到卡片状态变化(按 statusKey 判定)或调用失败
-// (Promise reject)才复原;成功 resolve 后继续转,等状态落定把它换掉。回调不返回
-// Promise 的宿主拿不到失败信号,保持旧行为(不进入进行态),免得 spinner 永远卡住。
+// StopSubagentButton —— 卡头的停止键(不加确认,设计决策 3)。onStop 不带参数:后台卡
+// 停的是 CLI 任务(tool_use_id),异步 agrctl 卡停的是子会话,由调用方闭包进来。
+// 回调返回 Promise 时点下即进入进行态:禁用 + spinner,直到卡片状态变化(按 statusKey
+// 判定)或调用失败(Promise reject)才复原;成功 resolve 后继续转,等状态落定把它换掉。
+// 回调不返回 Promise 的宿主拿不到失败信号,保持旧行为(不进入进行态),免得 spinner
+// 永远卡住。
 function StopSubagentButton({
-  toolUseId,
   statusKey,
   onStop,
 }: {
-  toolUseId: string;
   statusKey: string;
-  onStop: NonNullable<CanonicalCardProps["onStopSubagent"]>;
+  onStop: () => void | Promise<void>;
 }): React.ReactElement {
   const { t } = useUiTranslation();
   const [pendingFor, setPendingFor] = React.useState<string | null>(null);
@@ -351,7 +351,7 @@ function StopSubagentButton({
       onClick={(event) => {
         event.stopPropagation();
         if (pending) return;
-        const result = onStop(toolUseId);
+        const result = onStop();
         if (!result || typeof result.then !== "function") return;
         setPendingFor(statusKey);
         // 失败由宿主报告;卡片只负责把按钮复原。
@@ -389,6 +389,7 @@ export const AgentSpawnCard: React.FC<CanonicalCardProps> = ({
   const [expanded, setExpanded] = useTranscriptBooleanState(uiStateKey, false);
   const { mounted, onTransitionEnd } = useCollapsible(expanded);
   const openSession = useOptionalPortIfProvided("openSession");
+  const stopSession = useOptionalPortIfProvided("stopSession");
 
   if (!spawn) return null;
 
@@ -499,6 +500,17 @@ export const AgentSpawnCard: React.FC<CanonicalCardProps> = ({
   const openSessionTarget =
     openSession && agrctl && !toolBlock.subagent?.isolated
       ? toolBlock.subagent?.childSessionId
+      : undefined;
+  // 异步 agrctl 卡停止 = 停掉子会话(不需要 taskId,也不走 onStopSubagent);宿主不
+  // 提供 stopSession 就不出停止键。前台 --wait 卡与后台 local_bash 卡的规则不变。
+  const asyncStopTarget =
+    isAsyncAgrctl(toolBlock) && stopSession
+      ? toolBlock.subagent?.childSessionId
+      : undefined;
+  // 后台卡(kind 保留 local_bash)沿用既有的停止链路:停的是 CLI 任务,入参是 tool_use_id。
+  const backgroundStopId =
+    singleSpawn.taskId && onStopSubagent && !isForegroundAgrctl(toolBlock)
+      ? toolBlock.toolUseId
       : undefined;
   const hasMetaRow =
     !!singleSpawn.model ||
@@ -621,14 +633,19 @@ export const AgentSpawnCard: React.FC<CanonicalCardProps> = ({
           </span>
         ) : null}
         {(status === "running" || status === "waiting") &&
-          singleSpawn.taskId &&
-          onStopSubagent &&
-          toolBlock.toolUseId &&
-          !isForegroundAgrctl(toolBlock) && (
+          asyncStopTarget !== undefined &&
+          stopSession && (
             <StopSubagentButton
-              toolUseId={toolBlock.toolUseId}
               statusKey={status}
-              onStop={onStopSubagent}
+              onStop={() => stopSession(asyncStopTarget)}
+            />
+          )}
+        {(status === "running" || status === "waiting") &&
+          backgroundStopId &&
+          onStopSubagent && (
+            <StopSubagentButton
+              statusKey={status}
+              onStop={() => onStopSubagent(backgroundStopId)}
             />
           )}
         {resumeCount > 0 ? (
@@ -912,6 +929,9 @@ function GroupedAgentSpawnCard({
         )
       : "";
 
+  const backgroundStopId =
+    spawn.taskId && onStopSubagent ? toolBlock.toolUseId : undefined;
+
   return (
     <TranscriptCard
       data-testid="agent-spawn-card"
@@ -961,16 +981,12 @@ function GroupedAgentSpawnCard({
           {terminalCount}/{runs.length}
         </span>
         <span className="min-w-0 flex-1" />
-        {outerStatus === "running" &&
-          spawn.taskId &&
-          onStopSubagent &&
-          toolBlock.toolUseId && (
-            <StopSubagentButton
-              toolUseId={toolBlock.toolUseId}
-              statusKey={outerStatus}
-              onStop={onStopSubagent}
-            />
-          )}
+        {outerStatus === "running" && backgroundStopId && onStopSubagent && (
+          <StopSubagentButton
+            statusKey={outerStatus}
+            onStop={() => onStopSubagent(backgroundStopId)}
+          />
+        )}
         {outerStatus === "completed" ? (
           outcomeSummary ? (
             <span
@@ -1267,8 +1283,9 @@ function isForegroundAgrctl(toolBlock: TranscriptBlock): boolean {
 }
 
 // agrctl 卡的 SUMMARY 是子任务的最终文本，而不是 CLI 的退出码 summary，也不是后台
-// shell 调用立刻拿到的启动 ACK。没有最终文本时(失败)退到那一路的错误原因；前台卡
-// 最后才退到 shell 自己的结果(stdout 就是最终文本)。
+// shell 调用立刻拿到的启动 ACK。没有最终文本时(失败)退到那一路的错误原因；前台 --wait
+// 卡最后才退到 shell 自己的结果(stdout 就是最终文本)。异步卡的 shell 结果只是派发出去
+// 的会话 id,永远不是结论,所以不退。
 function agrctlSummaryBlock(
   toolBlock: TranscriptBlock,
   run: AgentSpawnRunDTO | undefined,
@@ -1283,6 +1300,7 @@ function agrctlSummaryBlock(
       isError: status === "error",
     } as TranscriptBlock;
   }
+  if (isAsyncAgrctl(toolBlock)) return undefined;
   return isForegroundAgrctl(toolBlock) ? resultBlock : undefined;
 }
 

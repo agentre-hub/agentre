@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/agentre-hub/agentre/internal/pkg/clienv"
+	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
 )
 
 // antigravityBinary 是 Antigravity CLI 安装后的命令名（下载包内的可执行文件叫 antigravity，
@@ -43,11 +44,12 @@ func probeAntigravity(ctx context.Context, req ProbeRequest) (*ProbeResponse, er
 	}
 
 	//nolint:gosec // G204: binary 来自 agent backend 配置的 CLIPath(或默认 agy),经 clienv 解析,非请求输入
-	cmd := exec.CommandContext(ctx, binary, "--version")
+	cmd := exec.Command(binary, "--version")
 	cmd.Env = clienv.BuildEnv(req.Env, binary)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
+	// 走 cliprocess.Run:探测进程同样纳入 agent 收尾;ctx 取消时照旧强杀。
+	if err := cliprocess.Run(ctx, cmd); err != nil {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("未安装 agy（Antigravity CLI）: %s", binary)
 		}

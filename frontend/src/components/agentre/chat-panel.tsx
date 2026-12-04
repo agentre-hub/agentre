@@ -102,7 +102,7 @@ import {
 } from "./chat-panel/new-session-device-host";
 import { useEngineProfiles } from "./chat-panel/use-engine-profiles";
 import { deriveBackgroundTasks } from "./background-tasks/derive";
-import type { SessionProcess } from "./background-tasks/types";
+import type { BackgroundTask, SessionProcess } from "./background-tasks/types";
 import { useSessionProcesses } from "./background-tasks/use-session-processes";
 import { openWebPreview } from "./tool-windows/web-preview-store";
 import { usePanelShown } from "./chat-panel/panel-shown";
@@ -116,6 +116,7 @@ import {
   MarkChatSessionRead,
   OpenSessionProcessPort,
   StopBackgroundTask,
+  StopChatMessage,
 } from "../../../wailsjs/go/app/App";
 import { BrowserOpenURL } from "../../../wailsjs/runtime/runtime";
 import type { chat_svc } from "../../../wailsjs/go/models";
@@ -595,6 +596,27 @@ function ChatPanel({
       }
     },
     [sessionId, reloadSession, t],
+  );
+  // stopChildSession 停掉一条异步 agrctl 卡托管的子会话(弹层那一行没有 CLI task_id,
+  // 停的是子会话本身)。失败时报错并把错误抛回调用方,让行上的停止键从进行态复原;
+  // 成功只代表请求已被接受,卡片继续显示进行态到子会话状态变化。
+  const stopChildSession = React.useCallback(
+    async (task: BackgroundTask) => {
+      if (task.childSessionId == null) return;
+      try {
+        await StopChatMessage({ sessionId: task.childSessionId });
+      } catch (e: unknown) {
+        const { msg, detail } = splitErrorDetail(e);
+        console.error("[chat] stop child session failed", e);
+        setNotice({
+          kind: "error",
+          text: t("chatPanel.errors.stopChildSession", { msg }),
+          detail,
+        });
+        throw e;
+      }
+    },
+    [t],
   );
   // 会话进程:面板真摆在眼前且有会话时才轮询;弹层打开立刻补拉,结束后立刻刷新。
   const panelShown = usePanelShown();
@@ -1309,6 +1331,7 @@ function ChatPanel({
                       ? (task) => stopSubagent(task.toolUseId)
                       : undefined
                   }
+                  onStopSession={stopChildSession}
                   onLocateTask={(task) => {
                     if (task.messageId != null) {
                       transcriptHandleRef.current?.scrollToMessage(

@@ -25,7 +25,10 @@ type ccStream interface {
 // ccSessionHandle 包装一次 Stream + Close + 控制协议入口(Interrupt /
 // SetPermissionMode / RespondToControl)。
 type ccSessionHandle interface {
+	// Close 平时关闭:关 stdin → 3 秒 → SIGTERM → 最多 5 秒 → 强杀。
 	Close(context.Context) error
+	// Terminate 退出流程用的直接收尾:跳过关 stdin 那一步,立刻 SIGTERM,最多 5 秒后强杀。
+	Terminate(context.Context) error
 	ID() string
 	// Stream 发起一轮 Turn。images 非空时透传到 user frame 的 base64 image
 	// content block(CLI stream-json 原生支持);为空时退化成 text-only。
@@ -37,9 +40,8 @@ type ccSessionHandle interface {
 	// CLI 回 control_response 后 Session 收到 result 帧让本轮 Turn 自然返 done,
 	// **子进程保留**。失败时 runner 走 Close + cache.Remove 兜底。
 	Interrupt(ctx context.Context) error
-	// Kill 硬杀子进程(SIGKILL)。CLISessionPool 优雅关闭超出宽限期后的升级口 ——
-	// Interrupt/Close 的优雅路径对卡在 socket 上、不读 stdin 的 CLI 无效, 只有 SIGKILL
-	// 能让 drainStream 解阻塞。
+	// Kill 硬杀子进程(SIGKILL)。CLISessionPool 在关闭仍收不住时的兜底 —— Close /
+	// Terminate 自己会在时限后强杀,这一刀只留给它们之外卡住的情形。
 	Kill(ctx context.Context) error
 	// SetPermissionMode 写一帧 control_request{subtype:"set_permission_mode"}
 	// 让 CLI 在两个 Turn 之间切换 permission mode。mode 取
@@ -68,6 +70,8 @@ type ccSessionHandle interface {
 	// SubagentActivity 返回底层 Session 的后台 subagent 活动流 channel(后台 subagent 在
 	// 空闲态产生的内部活动)。子进程退出时 close。Runtime.SubagentActivity 桥接它成 agentruntime 流。
 	SubagentActivity() <-chan *claudecode.SubagentActivity
+	// Exited 在子进程退出(被回收)后关闭;nil 表示没有进程可等。
+	Exited() <-chan struct{}
 }
 
 // ccLaunchSpec 是 ccSessionFactory 的全部入参;具名结构体避免每次新增可选
@@ -102,6 +106,13 @@ func (a *ccClientAdapter) Close(ctx context.Context) error {
 	return a.sess.Close(ctx)
 }
 
+func (a *ccClientAdapter) Terminate(ctx context.Context) error {
+	if a.sess == nil {
+		return nil
+	}
+	return a.sess.Terminate(ctx)
+}
+
 // Interrupt 把 control_request{interrupt} 写到 CLI stdin;CLI 软中断当前 turn
 // 后会发 result 帧让 Session.Turn 自然收尾。**子进程不动**。
 func (a *ccClientAdapter) Interrupt(ctx context.Context) error {
@@ -111,14 +122,21 @@ func (a *ccClientAdapter) Interrupt(ctx context.Context) error {
 	return a.sess.Interrupt(ctx)
 }
 
-// Kill 硬杀底层子进程(SIGKILL)。CLISessionPool 优雅关闭超出宽限期后调用 —— 优雅
-// Interrupt/Close 对卡在 socket 上的 CLI 无效, 只有 SIGKILL 能保证 drainStream 解阻塞收尾。
+// Kill 硬杀底层子进程(SIGKILL)。CLISessionPool 在关闭仍收不住时的兜底。
 func (a *ccClientAdapter) Kill(_ context.Context) error {
 	if a.sess == nil {
 		return nil
 	}
 	a.sess.Kill()
 	return nil
+}
+
+// Exited 转发到底层 claudecode.Session.Exited。
+func (a *ccClientAdapter) Exited() <-chan struct{} {
+	if a.sess == nil {
+		return nil
+	}
+	return a.sess.Exited()
 }
 
 // PID 转发到底层 claudecode.Session.PID(池快照的排查字段)。

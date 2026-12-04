@@ -75,12 +75,17 @@ type builtinActive struct {
 	// RunResult 暴露给 chat_svc。Abort(turnToken!=0) 只在该 token 仍是当前活跃轮时
 	// 才中断,否则 stale no-op。builtin 每会话同时至多一轮、只有用户轮。
 	turnToken atomic.Uint64
+	// done 在本轮的收尾协程(含关闭 runner / 应用、即 bash 命令已结束)退出后关闭,
+	// CloseAllSessions 靠它等轮次真正结束。
+	done chan struct{}
 }
 
 // Runtime in-process cago runtime 实现。
 type Runtime struct {
 	mu     sync.Mutex
 	active map[int64]*builtinActive
+	// turns 是所有在跑的轮次,含 SessionID<=0 的(它们不进 active);宿主收尾时据此取消并等待。
+	turns map[*builtinActive]struct{}
 	// locations 按会话给工具事件标上所在目录(builtin 没有结构化位置信号,从 bash 命令
 	// 文本识别)。
 	locations shellloc.Registry
@@ -89,13 +94,38 @@ type Runtime struct {
 // New 构造一个新 Runtime。
 func New() *Runtime {
 	// cago 的 bash 工具每次调用都是新进程、cwd 固定在会话工作目录:cd 只作用于它所在的那次调用。
-	return &Runtime{active: map[int64]*builtinActive{}, locations: shellloc.Registry{Fresh: true}}
+	return &Runtime{active: map[int64]*builtinActive{}, turns: map[*builtinActive]struct{}{}, locations: shellloc.Registry{Fresh: true}}
 }
 
 // CloseSession 在会话被删除时由释放广播调到(agentruntime.CloseSessionEverywhere):
 // builtin 没有常驻子进程,只丢掉这条会话的位置跟踪。
 func (r *Runtime) CloseSession(_ context.Context, sessionID int64) {
 	r.locations.Forget(sessionID)
+}
+
+// CloseAllSessions 在宿主收尾(退出应用 / 停止 agentred)时取消每一个在跑的轮次,并等它们
+// 结束 —— 轮次结束时才算它启动的 bash 命令(各自一个进程组)已经被现有的取消机制收掉。
+// 含 SessionID<=0 的轮次(不进 active 表,Abort 够不着)。ctx 到期就不再等。
+func (r *Runtime) CloseAllSessions(ctx context.Context) {
+	r.mu.Lock()
+	turns := make([]*builtinActive, 0, len(r.turns))
+	for a := range r.turns {
+		turns = append(turns, a)
+	}
+	r.mu.Unlock()
+
+	for _, a := range turns {
+		if a.cancel != nil {
+			a.cancel()
+		}
+	}
+	for _, a := range turns {
+		select {
+		case <-a.done:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // Capabilities 返回 builtin runtime 的能力矩阵。
@@ -185,20 +215,20 @@ func (r *Runtime) CancelSteer(_ context.Context, sessionID int64, queuedID strin
 }
 
 func (r *Runtime) register(sessionID int64, a *builtinActive) {
-	if sessionID <= 0 {
-		return
-	}
 	r.mu.Lock()
-	r.active[sessionID] = a
+	r.turns[a] = struct{}{}
+	if sessionID > 0 {
+		r.active[sessionID] = a
+	}
 	r.mu.Unlock()
 }
 
-func (r *Runtime) unregister(sessionID int64) {
-	if sessionID <= 0 {
-		return
-	}
+func (r *Runtime) unregister(sessionID int64, a *builtinActive) {
 	r.mu.Lock()
-	delete(r.active, sessionID)
+	delete(r.turns, a)
+	if sessionID > 0 {
+		delete(r.active, sessionID)
+	}
 	r.mu.Unlock()
 }
 
@@ -212,6 +242,9 @@ func (r *Runtime) unregister(sessionID int64) {
 // chat history 由 chat_svc 透传,cago Session 无持久化,所以每轮 LoadConversation
 // 重建。
 func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return nil, nil, err
+	}
 	if req.Backend == nil {
 		return nil, nil, fmt.Errorf("agentruntime/runtimes/builtin: nil backend")
 	}
@@ -294,8 +327,13 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		zap.String("convID", convID),
 		zap.Int("historyLen", len(history)))
 
-	ba := &builtinActive{runner: runner, cancel: cancelTurn}
+	ba := &builtinActive{runner: runner, cancel: cancelTurn, done: make(chan struct{})}
 	r.register(req.SessionID, ba)
+	// 收尾可能恰好在上面的检查之后开始、且 CloseAllSessions 已经取过快照:登记之后再看一次,
+	// 此时收尾标志必已先于快照置位,直接取消本轮,不让它漏网。
+	if agentruntime.AdmitTurn() != nil {
+		cancelTurn()
+	}
 
 	out := make(chan agentruntime.Event, 32)
 	result := &agentruntime.RunResult{
@@ -304,8 +342,9 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		TurnToken:         ba.turnToken.Add(1),
 	}
 	go func() {
+		defer close(ba.done)
 		defer close(out)
-		defer r.unregister(req.SessionID)
+		defer r.unregister(req.SessionID, ba)
 		defer cancelTurn()
 		defer func() { _ = runner.Close() }()
 		defer func() { _ = sysApp.Close(ctx) }()

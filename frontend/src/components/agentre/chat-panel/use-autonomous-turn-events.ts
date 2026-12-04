@@ -6,6 +6,8 @@ import {
   streamForMessage,
   useChatStreamsStore,
 } from "@/stores/chat-streams-store";
+import { useSessionStatusStore } from "@/stores/session-status-store";
+import type { AgentStatus } from "@/stores/types";
 
 import {
   flipSubagentStatusInMessages,
@@ -101,6 +103,24 @@ function useAutonomousTurnEvents({
             model,
           } as chat_svc.ChatBlockSubagent),
         );
+        return;
+      }
+      // session_status:没有在流的一轮时(agent 已退出、卡被收尾;补齐时整批写回更早的
+      // 消息),后端把新的后台运行标记推到会话级流上。这里只取 bgRunning —— 会话状态与
+      // 提醒以 per-turn 流(ChatStreamsHost)为准,不让这一帧覆盖它们。
+      if (ev.kind === "session_status") {
+        if (!ev.sessionStatus) return;
+        const statusStore = useSessionStatusStore.getState();
+        const prev = statusStore.statuses.get(sessionId);
+        statusStore.upsert(sessionId, {
+          agentStatus:
+            prev?.agentStatus ??
+            ((ev.sessionStatus.agentStatus || "idle") as AgentStatus),
+          needsAttention:
+            prev?.needsAttention ?? ev.sessionStatus.needsAttention ?? false,
+          permissionMode: prev?.permissionMode,
+          bgRunning: ev.sessionStatus.bgRunning ?? false,
+        });
         return;
       }
       // autonomous_finished:后台 subagent 活动收尾时会话级流补发的收尾兜底。

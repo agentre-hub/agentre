@@ -48,6 +48,8 @@ type ChatPanelHeaderProps = {
   onProcessesOpenChange?: (open: boolean) => void;
   onClearCompletedTasks: () => void;
   onStopTask?: (task: BackgroundTask) => void | Promise<void>;
+  /** 异步 agrctl 卡的停止 = 停掉它托管的子会话(不需要 CLI taskId)。 */
+  onStopSession?: (task: BackgroundTask) => void | Promise<void>;
   onLocateTask?: (task: BackgroundTask) => void;
   canStop: boolean;
   /** 已点停止、这一轮还没结束。与输入框提交位的停止键共用同一份。 */
@@ -83,6 +85,7 @@ function ChatPanelHeader({
   onProcessesOpenChange,
   onClearCompletedTasks,
   onStopTask,
+  onStopSession,
   onLocateTask,
   canStop,
   stopping = false,
@@ -270,6 +273,7 @@ function ChatPanelHeader({
                 onOpenChange={onProcessesOpenChange}
                 onClearCompleted={onClearCompletedTasks}
                 onStopTask={onStopTask}
+                onStopSession={onStopSession}
                 onLocateTask={onLocateTask}
               />
             ) : null}

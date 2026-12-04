@@ -95,6 +95,9 @@ func (s *Session) Compact(ctx context.Context) (*Stream, error) {
 	return s.client.compactOn(ctx, s.proc, false, s.resume())
 }
 
+// Exited 在本会话的 RPC 进程退出(被回收)后关闭,不论它是被 Close、崩溃还是被杀。
+func (s *Session) Exited() <-chan struct{} { return s.proc.exited() }
+
 // Close 终止本会话的 RPC 进程。重入安全。
 func (s *Session) Close(ctx context.Context) error {
 	s.mu.Lock()

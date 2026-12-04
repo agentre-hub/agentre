@@ -57,11 +57,11 @@ const (
 	ctlBindBackgroundHeader = "Agentre-Ctl-Bind-Background"
 	// ctlMaxBody 是请求正文上限:一次写入只是一份资源文档。
 	ctlMaxBody = 1 << 20
-	// ctlSendBindWait 是 send --wait 在父轮里还找不到那条 shell 调用时,转发前最多等它出现
-	// 的时长(awaitCtlSendBinding)。实测 Codex 的 command_execution 比 send 晚约 63ms 开始
-	// (运行时验证 V10),2s 留出三十倍的余量盖住本机负载与事件流转;代价只落在始终匹配不上
-	// 的 send(命令写法认不出)上,而 --wait 本身要等子会话跑完整整一轮,多出的至多 2s
-	// 不改变用户的体感。命中、有歧义、已绑过的 send 都不等。
+	// ctlSendBindWait 是 send 在父轮里还找不到那条 shell 调用时,转发前最多等它出现的
+	// 时长(awaitCtlSendBinding);带不带 --wait 都一样。实测 Codex 的 command_execution
+	// 比 send 晚约 63ms 开始(运行时验证 V10),2s 留出三十倍的余量盖住本机负载与事件
+	// 流转;代价只落在始终匹配不上的 send(命令写法认不出)上,而 --wait 本身要等子会话
+	// 跑完整整一轮,多出的至多 2s 不改变用户的体感。命中、有歧义、已绑过的 send 都不等。
 	ctlSendBindWait = 2 * time.Second
 )
 
@@ -80,7 +80,7 @@ type CtlProxyDeps struct {
 	// Tunnel 解出发起会话的那条桌面端连接(daemon.tunnelTargetFor);nil = 不在线。
 	Tunnel func(peer devicefp.Initiator, conversationID string) NotifierPort
 	Server CtlServerPort
-	// SendBindWait 是 send --wait 转发前等它那条 shell 调用出现的上限;0 = ctlSendBindWait。
+	// SendBindWait 是 send 转发前等它那条 shell 调用出现的上限;0 = ctlSendBindWait。
 	SendBindWait time.Duration
 	// Cards 是父转录里子代理卡的写入口:承载一次已绑定 send 的连接断开时,经它给卡收尾
 	// (settleDroppedSend)。nil = 不收尾。
@@ -267,14 +267,11 @@ func (p *ctlProxy) bindSend(ctx context.Context, owner ctlSession, body []byte, 
 	return binding.ToolCallID
 }
 
-// matchSend 是两条路径共用的绑定判定:只绑 --wait 的新会话;那条调用还没出现时至多等
-// SendBindWait(见 awaitCtlSendBinding)。不绑定时以 where 为前缀记一条 info 说明原因。
+// matchSend 是两条路径共用的绑定判定:只绑新会话(带不带 --wait 一样,异步 send 的
+// binding.Async 让卡片 kind 是 agrctl_async);那条调用还没出现时至多等 SendBindWait
+// (见 awaitCtlSendBinding)。不绑定时以 where 为前缀记一条 info 说明原因。
 func (p *ctlProxy) matchSend(ctx context.Context, where string, owner ctlSession, req ctlSendBody) (ctlbind.Binding, bool) {
-	switch {
-	case !req.Wait:
-		logCtlNotBound(ctx, where, owner, ctlSendNoWait)
-		return ctlbind.Binding{}, false
-	case req.continuing():
+	if req.continuing() {
 		logCtlNotBound(ctx, where, owner, ctlSendExistingSession)
 		return ctlbind.Binding{}, false
 	}
@@ -289,10 +286,12 @@ func (p *ctlProxy) matchSend(ctx context.Context, where string, owner ctlSession
 		logCtlNotBound(ctx, where, owner, reason)
 		return ctlbind.Binding{}, false
 	}
+	binding.Async = !req.Wait
 	logger.Ctx(ctx).Info(where+": subagent card bound",
 		zap.String("conversationId", owner.conversationID),
 		zap.String("toolCallId", binding.ToolCallID),
-		zap.Bool("background", binding.Background))
+		zap.Bool("background", binding.Background),
+		zap.Bool("async", binding.Async))
 	return binding, true
 }
 

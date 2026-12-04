@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
 	"github.com/agentre-hub/agentre/internal/pkg/turnstats"
 )
 
@@ -61,6 +62,12 @@ type TurnContext struct {
 	// SubagentFlipper 把一个「不属于本轮」的后台任务终态,落到它派遣卡真正所在的那条
 	// 更早的消息上。nil 时 handler 退回静默忽略。chat_svc 在 newTurnContext 注入。
 	SubagentFlipper SubagentFlipper
+
+	// SessionID / ProcessID / TaskOwners:这一轮属于哪条会话、由哪个本机 agent 进程跑出,
+	// 以及宿主那份任务归属表。TaskOwners 为 nil 时不判归属。
+	SessionID  int64
+	ProcessID  agentruntime.ProcessID
+	TaskOwners *taskowner.Registry
 
 	// resumedSubagents 记「本轮的新 tool call → 它认领到的、更早那条消息里那张派遣卡
 	// 的 tool call」。跨轮恢复(SendMessage 沿用同一个 task_id 换新 tool_use_id)时由

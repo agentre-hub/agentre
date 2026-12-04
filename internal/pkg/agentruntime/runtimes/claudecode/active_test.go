@@ -135,6 +135,27 @@ func TestClaudeActive_GivenPoolEscalatesAfterGrace_WhenKilled_ThenSubprocessGets
 	})
 }
 
+// Given claudeActive 是池里的条目, When 退出流程直接收尾它, Then 走底层会话的
+// Terminate(跳过关 stdin 那一步、立刻 SIGTERM),而不是平时关闭的 Close。
+func TestClaudeActive_GivenPoolEntry_WhenTerminated_ThenTheSessionTerminatesWithoutTheStdinStep(t *testing.T) {
+	Convey("claudeActive 作为池条目", t, func() {
+		handle := &fakeCCHandle{}
+		active := &claudeActive{handle: handle}
+
+		terminator, ok := any(active).(interface{ Terminate(context.Context) error })
+		So(ok, ShouldBeTrue)
+		So(terminator.Terminate(context.Background()), ShouldBeNil)
+		So(atomic.LoadInt32(&handle.terminateCalls), ShouldEqual, 1)
+		So(atomic.LoadInt32(&handle.closeCalls), ShouldEqual, 0)
+
+		Convey("handle 缺席时不 panic", func() {
+			bare, ok := any(&claudeActive{}).(interface{ Terminate(context.Context) error })
+			So(ok, ShouldBeTrue)
+			So(bare.Terminate(context.Background()), ShouldBeNil)
+		})
+	})
+}
+
 // Given 一条常驻会话正握着一个 claude 子进程, When 池的快照问它的进程号, Then 拿到
 // 的是那个子进程的号 —— 「机器上这堆 claude」和「界面上这些会话」靠它对上。
 func TestClaudeActive_GivenLiveSubprocess_WhenSnapshotAsksForPID_ThenItNamesTheChild(t *testing.T) {

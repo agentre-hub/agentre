@@ -555,11 +555,17 @@ export function isFailedStep(
 //
 // 它不能靠「有没有结果」判:后台命令立刻拿到启动 ACK,一到就有结果。只能看后台
 // 任务的状态 sidecar,终态之外(含状态缺失 = 刚派出去还没回报)一律算还在跑。
+// unknown 是「进程已经没了、结果无从得知」,属于已结束。
 export function isBackgroundRunningBlock(block?: TranscriptBlock): boolean {
   const input = block?.toolInput as Record<string, unknown> | undefined;
   if (input?.run_in_background !== true) return false;
   const status = block?.subagent?.status;
-  return status !== "completed" && status !== "failed" && status !== "canceled";
+  return (
+    status !== "completed" &&
+    status !== "failed" &&
+    status !== "canceled" &&
+    status !== "unknown"
+  );
 }
 
 // summarizeActivity 汇总组头:类目计数按固定顺序输出并截断,写操作额外报出对象

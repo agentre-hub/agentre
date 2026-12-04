@@ -38,9 +38,11 @@ type leftoverTurn struct {
 }
 
 // takeLeftover 取走 runner 里的下一批残留插话。
+//
+// 退出应用的收尾开始后不取:插话留在 backend 里没送出,不能被当成已送达、补发成下一轮。
 func takeLeftover(ctx context.Context, runner agentruntime.Runtime, sessionID int64) []agentruntime.ConsumedSteer {
 	drainer, ok := runner.(agentruntime.SteerDrainer)
-	if !ok {
+	if !ok || agentruntime.AdmitTurn() != nil {
 		return nil
 	}
 	return nonEmptyConsumedSteers(drainer.DrainPending(ctx, sessionID))

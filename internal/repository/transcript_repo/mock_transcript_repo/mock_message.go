@@ -12,6 +12,7 @@ package mock_transcript_repo
 import (
 	context "context"
 	reflect "reflect"
+	time "time"
 
 	transcript_entity "github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	blocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
@@ -162,6 +163,21 @@ func (mr *MockMessageRepoMockRecorder) Find(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Find", reflect.TypeOf((*MockMessageRepo)(nil).Find), ctx, id)
 }
 
+// FindAssistantBySubagentTaskID mocks base method.
+func (m *MockMessageRepo) FindAssistantBySubagentTaskID(ctx context.Context, sessionID int64, taskID string) (*transcript_entity.Message, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindAssistantBySubagentTaskID", ctx, sessionID, taskID)
+	ret0, _ := ret[0].(*transcript_entity.Message)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindAssistantBySubagentTaskID indicates an expected call of FindAssistantBySubagentTaskID.
+func (mr *MockMessageRepoMockRecorder) FindAssistantBySubagentTaskID(ctx, sessionID, taskID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindAssistantBySubagentTaskID", reflect.TypeOf((*MockMessageRepo)(nil).FindAssistantBySubagentTaskID), ctx, sessionID, taskID)
+}
+
 // FindAssistantBySubagentToolCallID mocks base method.
 func (m *MockMessageRepo) FindAssistantBySubagentToolCallID(ctx context.Context, sessionID int64, toolCallID string) (*transcript_entity.Message, error) {
 	m.ctrl.T.Helper()
@@ -175,6 +191,21 @@ func (m *MockMessageRepo) FindAssistantBySubagentToolCallID(ctx context.Context,
 func (mr *MockMessageRepoMockRecorder) FindAssistantBySubagentToolCallID(ctx, sessionID, toolCallID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindAssistantBySubagentToolCallID", reflect.TypeOf((*MockMessageRepo)(nil).FindAssistantBySubagentToolCallID), ctx, sessionID, toolCallID)
+}
+
+// FindAssistantForSubagentUpdate mocks base method.
+func (m *MockMessageRepo) FindAssistantForSubagentUpdate(ctx context.Context, sessionID int64, toolCallID, update string) (*transcript_entity.Message, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindAssistantForSubagentUpdate", ctx, sessionID, toolCallID, update)
+	ret0, _ := ret[0].(*transcript_entity.Message)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindAssistantForSubagentUpdate indicates an expected call of FindAssistantForSubagentUpdate.
+func (mr *MockMessageRepoMockRecorder) FindAssistantForSubagentUpdate(ctx, sessionID, toolCallID, update any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindAssistantForSubagentUpdate", reflect.TypeOf((*MockMessageRepo)(nil).FindAssistantForSubagentUpdate), ctx, sessionID, toolCallID, update)
 }
 
 // FindSubagentState mocks base method.
@@ -192,6 +223,21 @@ func (m *MockMessageRepo) FindSubagentState(ctx context.Context, sessionID int64
 func (mr *MockMessageRepoMockRecorder) FindSubagentState(ctx, sessionID, toolCallID any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindSubagentState", reflect.TypeOf((*MockMessageRepo)(nil).FindSubagentState), ctx, sessionID, toolCallID)
+}
+
+// FindSubagentToolCallIDByTaskID mocks base method.
+func (m *MockMessageRepo) FindSubagentToolCallIDByTaskID(ctx context.Context, sessionID int64, taskID string) (string, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindSubagentToolCallIDByTaskID", ctx, sessionID, taskID)
+	ret0, _ := ret[0].(string)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindSubagentToolCallIDByTaskID indicates an expected call of FindSubagentToolCallIDByTaskID.
+func (mr *MockMessageRepoMockRecorder) FindSubagentToolCallIDByTaskID(ctx, sessionID, taskID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindSubagentToolCallIDByTaskID", reflect.TypeOf((*MockMessageRepo)(nil).FindSubagentToolCallIDByTaskID), ctx, sessionID, taskID)
 }
 
 // FlipSubagentStatus mocks base method.
@@ -254,6 +300,21 @@ func (mr *MockMessageRepoMockRecorder) List(ctx, sessionID any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockMessageRepo)(nil).List), ctx, sessionID)
 }
 
+// ListAllUnfinishedNativeCards mocks base method.
+func (m *MockMessageRepo) ListAllUnfinishedNativeCards(ctx context.Context) ([]transcript_repo.UnfinishedCard, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListAllUnfinishedNativeCards", ctx)
+	ret0, _ := ret[0].([]transcript_repo.UnfinishedCard)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListAllUnfinishedNativeCards indicates an expected call of ListAllUnfinishedNativeCards.
+func (mr *MockMessageRepoMockRecorder) ListAllUnfinishedNativeCards(ctx any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListAllUnfinishedNativeCards", reflect.TypeOf((*MockMessageRepo)(nil).ListAllUnfinishedNativeCards), ctx)
+}
+
 // ListMeta mocks base method.
 func (m *MockMessageRepo) ListMeta(ctx context.Context, sessionID int64) ([]*transcript_entity.Message, error) {
 	m.ctrl.T.Helper()
@@ -312,6 +373,36 @@ func (m *MockMessageRepo) ListOpenAgrctlCards(ctx context.Context) ([]transcript
 func (mr *MockMessageRepoMockRecorder) ListOpenAgrctlCards(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListOpenAgrctlCards", reflect.TypeOf((*MockMessageRepo)(nil).ListOpenAgrctlCards), ctx)
+}
+
+// ListSessionUnfinishedNativeCards mocks base method.
+func (m *MockMessageRepo) ListSessionUnfinishedNativeCards(ctx context.Context, sessionID int64) ([]transcript_repo.UnfinishedCard, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListSessionUnfinishedNativeCards", ctx, sessionID)
+	ret0, _ := ret[0].([]transcript_repo.UnfinishedCard)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListSessionUnfinishedNativeCards indicates an expected call of ListSessionUnfinishedNativeCards.
+func (mr *MockMessageRepoMockRecorder) ListSessionUnfinishedNativeCards(ctx, sessionID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListSessionUnfinishedNativeCards", reflect.TypeOf((*MockMessageRepo)(nil).ListSessionUnfinishedNativeCards), ctx, sessionID)
+}
+
+// ListUnfinishedNativeCards mocks base method.
+func (m *MockMessageRepo) ListUnfinishedNativeCards(ctx context.Context, createdBefore time.Time) ([]transcript_repo.UnfinishedCard, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListUnfinishedNativeCards", ctx, createdBefore)
+	ret0, _ := ret[0].([]transcript_repo.UnfinishedCard)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListUnfinishedNativeCards indicates an expected call of ListUnfinishedNativeCards.
+func (mr *MockMessageRepoMockRecorder) ListUnfinishedNativeCards(ctx, createdBefore any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListUnfinishedNativeCards", reflect.TypeOf((*MockMessageRepo)(nil).ListUnfinishedNativeCards), ctx, createdBefore)
 }
 
 // ListVersions mocks base method.
@@ -373,6 +464,21 @@ func (mr *MockMessageRepoMockRecorder) PatchSubagentState(ctx, sessionID, toolCa
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PatchSubagentState", reflect.TypeOf((*MockMessageRepo)(nil).PatchSubagentState), ctx, sessionID, toolCallID, mutate)
 }
 
+// PatchSubagentStateFor mocks base method.
+func (m *MockMessageRepo) PatchSubagentStateFor(ctx context.Context, sessionID int64, toolCallID, update string, mutate func(*blocks.SubagentStateBlock) bool) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PatchSubagentStateFor", ctx, sessionID, toolCallID, update, mutate)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PatchSubagentStateFor indicates an expected call of PatchSubagentStateFor.
+func (mr *MockMessageRepoMockRecorder) PatchSubagentStateFor(ctx, sessionID, toolCallID, update, mutate any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PatchSubagentStateFor", reflect.TypeOf((*MockMessageRepo)(nil).PatchSubagentStateFor), ctx, sessionID, toolCallID, update, mutate)
+}
+
 // ResumeSubagentByTaskID mocks base method.
 func (m *MockMessageRepo) ResumeSubagentByTaskID(ctx context.Context, sessionID int64, taskID, status string) (string, error) {
 	m.ctrl.T.Helper()
@@ -386,6 +492,36 @@ func (m *MockMessageRepo) ResumeSubagentByTaskID(ctx context.Context, sessionID 
 func (mr *MockMessageRepoMockRecorder) ResumeSubagentByTaskID(ctx, sessionID, taskID, status any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResumeSubagentByTaskID", reflect.TypeOf((*MockMessageRepo)(nil).ResumeSubagentByTaskID), ctx, sessionID, taskID, status)
+}
+
+// SettleSubagentState mocks base method.
+func (m *MockMessageRepo) SettleSubagentState(ctx context.Context, sessionID int64, toolCallID string) (*blocks.SubagentStateBlock, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SettleSubagentState", ctx, sessionID, toolCallID)
+	ret0, _ := ret[0].(*blocks.SubagentStateBlock)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SettleSubagentState indicates an expected call of SettleSubagentState.
+func (mr *MockMessageRepoMockRecorder) SettleSubagentState(ctx, sessionID, toolCallID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SettleSubagentState", reflect.TypeOf((*MockMessageRepo)(nil).SettleSubagentState), ctx, sessionID, toolCallID)
+}
+
+// SettleUnfinishedCard mocks base method.
+func (m *MockMessageRepo) SettleUnfinishedCard(ctx context.Context, card transcript_repo.UnfinishedCard) (*blocks.SubagentStateBlock, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SettleUnfinishedCard", ctx, card)
+	ret0, _ := ret[0].(*blocks.SubagentStateBlock)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SettleUnfinishedCard indicates an expected call of SettleUnfinishedCard.
+func (mr *MockMessageRepoMockRecorder) SettleUnfinishedCard(ctx, card any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SettleUnfinishedCard", reflect.TypeOf((*MockMessageRepo)(nil).SettleUnfinishedCard), ctx, card)
 }
 
 // Update mocks base method.
