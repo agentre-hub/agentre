@@ -1078,7 +1078,7 @@ func TestDriveAutonomousTurn_TaskResumedWithinItsOwnCompletionTurn_StaysRunning(
 		ctx := m.ctx
 
 		sess := &chat_entity.Session{ID: 100, AgentID: 7, AgentStatus: "idle", ProviderSessionID: "sess-abc"}
-		be := &agent_backend_entity.AgentBackend{ID: 12, Type: "claudecode"}
+		be := &engine_profile_entity.Backend{ID: 12, Type: "claudecode"}
 
 		m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil).AnyTimes()
 		m.dbMock.ExpectBegin()
