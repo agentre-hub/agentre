@@ -147,7 +147,8 @@ function useMessageActions({
   }
 
   // 分叉不改写原对话：后端复制到这条回复为止的转录并开一条新会话，这里只负责把
-  // 新会话开成新 tab 并切过去，原 tab 留着不动。失败不建 tab，错误提示写后端原因。
+  // 新会话开成新 tab 并切过去，原 tab 留着不动。新 tab 一打开就把焦点交给它的输入框
+  // （spec 2026-12-04「分叉流程」3），失败不建 tab，错误提示写后端原因。
   async function confirmFork() {
     const messageId = pendingForkId;
     if (messageId == null || !sessionId) return;
@@ -155,7 +156,9 @@ function useMessageActions({
     try {
       const resp = await ForkChatSession({ sessionId, messageId });
       setPendingForkId(null);
-      useChatTabsStore.getState().openSessionInNewTab(resp.sessionId);
+      useChatTabsStore
+        .getState()
+        .openSessionInNewTab(resp.sessionId, { focusComposer: true });
       onSidebarShouldReload?.();
     } catch (e: unknown) {
       console.error("[chat] fork failed", e);

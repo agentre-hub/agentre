@@ -103,13 +103,23 @@ vi.mock("@/hooks/use-chat-session", () => ({
 vi.mock("@/hooks/use-cc-usage", () => ({ useCCUsage: () => undefined }));
 
 // 输入框桩掉；转录换成真的 ChatTranscript，只关掉虚拟化。
+// 输入框只记录每次挂载收到的 autoFocusOnMount：ChatComposer 自己的用例已经证明
+// autoFocusOnMount=true 会把编辑器接上焦点，这里断言的是「谁被要求抓焦点」这一边界。
+const composerMounts = vi.hoisted(() => [] as boolean[]);
 vi.mock("../chat", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../chat")>();
   const React = await import("react");
+  function ChatComposerStub(props: { autoFocusOnMount?: boolean }) {
+    const autoFocusAtMount = React.useRef(props.autoFocusOnMount);
+    React.useEffect(() => {
+      composerMounts.push(Boolean(autoFocusAtMount.current));
+    }, []);
+    return null;
+  }
   return {
     ...actual,
     QuotaMeter: () => null,
-    ChatComposer: React.forwardRef(() => null),
+    ChatComposer: React.forwardRef(ChatComposerStub),
     ChatTranscript: (
       props: React.ComponentProps<typeof actual.ChatTranscript>,
     ) =>
@@ -268,7 +278,12 @@ describe("ChatPanel · 分叉入口与确认框", () => {
     sessionStore.messages = completedTurn;
     sessionStore.forkableMessageIds = new Set([2]);
     appMocks.ForkChatSession.mockReset();
-    useChatTabsStore.setState({ tabs: [], activeTabId: null });
+    composerMounts.length = 0;
+    useChatTabsStore.setState({
+      tabs: [],
+      activeTabId: null,
+      pendingComposerFocusSessionId: null,
+    });
   });
 
   it("Given a fork_session backend and a forkable reply, Then the fork icon renders", async () => {
@@ -344,8 +359,79 @@ describe("ChatPanel · 确认分叉后打开新 tab", () => {
     sessionStore.messages = completedTurn;
     sessionStore.forkableMessageIds = new Set([2]);
     appMocks.ForkChatSession.mockReset();
-    useChatTabsStore.setState({ tabs: [], activeTabId: null });
+    composerMounts.length = 0;
+    useChatTabsStore.setState({
+      tabs: [],
+      activeTabId: null,
+      pendingComposerFocusSessionId: null,
+    });
     useChatTabsStore.getState().openSessionInNewTab(42);
+  });
+
+  // spec「分叉流程」3：新对话的 tab 打开后输入框获得焦点。新 tab 的面板由宿主按 tab
+  // 挂载，所以「该不该抢焦点」这件事必须由分叉流程点名，而不是靠所有已有会话都抓一遍。
+  it("Given a confirmed fork, When the new tab's panel appears, Then only its composer is asked to focus on mount", async () => {
+    appMocks.ForkChatSession.mockResolvedValue({ sessionId: 77 });
+    const user = userEvent.setup();
+
+    const view = render(<ChatPanel active sessionId={42} />);
+    await waitFor(() => expect(screen.getByText("done")).toBeInTheDocument());
+    expect(composerMounts).toEqual([false]);
+
+    await user.click(screen.getByRole("button", { name: /Fork to new chat/ }));
+    await user.click(screen.getByRole("button", { name: "Fork" }));
+    await waitFor(() => expect(sessionTabIds()).toEqual([42, 77]));
+
+    // 切到分叉出来的 tab：宿主给新会话挂一块自己的 ChatPanel（同一组件、新 sessionId）。
+    view.rerender(
+      <>
+        <ChatPanel active={false} sessionId={42} />
+        <ChatPanel active sessionId={77} />
+      </>,
+    );
+
+    await waitFor(() => expect(composerMounts).toHaveLength(2));
+    expect(composerMounts).toEqual([false, true]);
+  });
+
+  it("Given the forked tab was already opened, When its panel mounts again, Then the composer is not asked to focus again", async () => {
+    appMocks.ForkChatSession.mockResolvedValue({ sessionId: 77 });
+    const user = userEvent.setup();
+
+    const view = render(<ChatPanel active sessionId={42} />);
+    await waitFor(() => expect(screen.getByText("done")).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /Fork to new chat/ }));
+    await user.click(screen.getByRole("button", { name: "Fork" }));
+    await waitFor(() => expect(sessionTabIds()).toEqual([42, 77]));
+
+    view.rerender(
+      <>
+        <ChatPanel active={false} sessionId={42} />
+        <ChatPanel active sessionId={77} />
+      </>,
+    );
+    await waitFor(() => expect(composerMounts).toHaveLength(2));
+
+    // 重复挂载（如关闭后从侧栏重开）不能再抢一次焦点。
+    view.rerender(
+      <>
+        <ChatPanel active={false} sessionId={42} />
+        <ChatPanel key="remount" active sessionId={77} />
+      </>,
+    );
+    await waitFor(() => expect(composerMounts).toHaveLength(3));
+    expect(composerMounts).toEqual([false, true, false]);
+  });
+
+  it("Given a session opened from the sidebar, Then its panel's composer is not asked to focus", async () => {
+    useChatTabsStore.getState().openSessionInNewTab(88);
+    expect(
+      useChatTabsStore.getState().pendingComposerFocusSessionId,
+    ).toBeNull();
+
+    render(<ChatPanel active sessionId={88} />);
+    await waitFor(() => expect(screen.getByText("done")).toBeInTheDocument());
+    expect(composerMounts).toEqual([false]);
   });
 
   it("Given a confirmed fork, Then ForkChatSession runs, the new session opens in its own active tab, and the sidebar reloads", async () => {
@@ -434,5 +520,9 @@ describe("ChatPanel · 确认分叉后打开新 tab", () => {
     );
     expect(sessionTabIds()).toEqual([42]);
     expect(screen.queryByText("Fork to a new chat")).toBeNull();
+    // 失败不建 tab，也不替任何输入框要焦点。
+    expect(
+      useChatTabsStore.getState().pendingComposerFocusSessionId,
+    ).toBeNull();
   });
 });

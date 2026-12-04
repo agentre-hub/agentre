@@ -312,6 +312,20 @@ function ChatPanel({
   // ChatComposer 命令式句柄:doSend 失败时用它恢复草稿（restoreDraft）/ 丢弃草稿
   // （clearDraft）。ChatComposer 内部已清空输入框,不恢复用户刚打的内容会永久丢失。
   const composerRef = React.useRef<ChatComposerHandle>(null);
+  // 分叉成功打开的新 tab 一进来就能打字（spec 2026-12-04「分叉流程」3）：chat-tabs
+  // store 给这条会话记过一条一次性的「打开后聚焦输入框」请求，本次挂载读一次就消费掉。
+  // 用 state 初值而不是订阅，是因为请求只对“挂载这一下”有意义：之后 Composer 的
+  // autoFocusOnMount 翻回去不该触发任何动作，重挂载（关掉再从侧栏打开）也不该再抢焦点。
+  const [focusComposerOnMount] = React.useState(
+    () =>
+      sessionId > 0 &&
+      useChatTabsStore.getState().pendingComposerFocusSessionId === sessionId,
+  );
+  React.useEffect(() => {
+    if (focusComposerOnMount) {
+      useChatTabsStore.getState().consumeComposerFocus(sessionId);
+    }
+  }, [focusComposerOnMount, sessionId]);
   // 发送 RPC 在途时禁用发送按钮并显示 spinner。
   const [sendInFlight, setSendInFlight] = React.useState(false);
 
@@ -1527,8 +1541,12 @@ function ChatPanel({
                       editDraft={activeEditing?.text}
                       onCancelEdit={handleCancelEdit}
                       // 新建会话场景下，ChatPanel 的 key 变化让 Composer 重新挂载 → 自动抓焦点，
-                      // 用户一进来就能直接打字。续聊已有会话不抢焦点，避免打断侧栏切换的鼠标交互。
-                      autoFocusOnMount={!!newSessionAgent}
+                      // 用户一进来就能直接打字。分叉成功打开的新 tab 同样要点名抓一次
+                      // （见 focusComposerOnMount）。除此之外续聊已有会话不抢焦点，避免打断侧栏
+                      // 切换的鼠标交互。
+                      autoFocusOnMount={
+                        !!newSessionAgent || focusComposerOnMount
+                      }
                       disabled={noDeviceCanRun || newSessionTargetSettling}
                       // 窄栏放不下底栏那排设置与计量，只留输入与发送。
                       leadingControls={
