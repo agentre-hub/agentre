@@ -973,6 +973,46 @@ describe("useChatSession", () => {
     expect(result.current.session?.id).toBe(5);
   });
 
+  // 分叉资格是会话级、由后端每次 LoadSession 按整条转录重算的：翻页 / 新一轮开始后
+  // 旧回复的资格会变，增量读也必须用响应里的新列表整体替换手上的那份。
+  it("Given a later LoadChatSession response, When an incremental reload lands, Then forkableMessageIds replaces the previous list", async () => {
+    loadChatSession.mockResolvedValueOnce({
+      session: {
+        id: 9,
+        agentId: 1,
+        agentName: "Eng",
+        title: "x",
+        agentStatus: "idle",
+        lastMessageAt: 0,
+        createtime: 0,
+      },
+      messages: [],
+      forkableMessageIds: [2, 3],
+    });
+    const { result } = renderHook(() => useChatSession(9));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.forkableMessageIds).toEqual(new Set([2, 3]));
+
+    loadChatSession.mockResolvedValueOnce({
+      session: {
+        id: 9,
+        agentId: 1,
+        agentName: "Eng",
+        title: "x",
+        agentStatus: "idle",
+        lastMessageAt: 0,
+        createtime: 0,
+      },
+      messages: [],
+      forkableMessageIds: [4],
+    });
+    await act(async () => {
+      await result.current.reload();
+    });
+
+    expect(result.current.forkableMessageIds).toEqual(new Set([4]));
+  });
+
   // 被动 ExitPlanMode 流程：CLI 自己切到 default 之后后端推
   // session_status 带 permissionMode，前端 hook 必须 overlay 到 session 上，
   // pill 才能跟着变。无 permissionMode 时不动 session.permissionMode（避免污染）。

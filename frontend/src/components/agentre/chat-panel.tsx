@@ -124,6 +124,8 @@ type ChatAgentItem = chat_svc.ChatAgentItem;
 
 const EMPTY_CLEARED: string[] = [];
 const EMPTY_QUEUED: QueuedMessage[] = [];
+// 无分叉资格时的空集合同一身份（测试里 mock 的 useChatSession 可能不提供这一项）。
+const EMPTY_FORKABLE_MESSAGE_IDS: ReadonlySet<number> = new Set();
 // caps 未到位时的占位 meta。模块级常量:内联字面量每次渲染都是新身份,会让
 // usePermissionMode 的重置 effect 每次都跑、cycleMode 每次都换身份。
 const EMPTY_PERMISSION_MODE_META = {
@@ -295,6 +297,7 @@ function ChatPanel({
     loading: sessionLoading,
     error: sessionError,
     reload: reloadSession,
+    forkableMessageIds = EMPTY_FORKABLE_MESSAGE_IDS,
     hasEarlierBlocks,
     loadingEarlierBlocks,
     loadEarlierBlocks,
@@ -503,6 +506,11 @@ function ChatPanel({
   // 不传处理函数，共享转录行就不画图标，ACP / Hermes / OpenClaw 会话不再出现
   // 点了才报错的按钮。
   const supportsForkSession = composerCaps.supportsForkSession;
+  // 分叉资格是会话级列表：每次 LoadSession（含增量）都由后端按整条转录重算。
+  const canForkMessage = React.useCallback(
+    (messageId: number) => forkableMessageIds.has(messageId),
+    [forkableMessageIds],
+  );
 
   // composerContextUsage：当前会话 inputBox 底栏的「上下文用量」数据。
   //   - max  = session.contextWindow（解析顺序见 chat_svc.resolveContextWindowWithRuntime；为 0 时整块隐藏）。
@@ -786,6 +794,11 @@ function ChatPanel({
     setPendingRegenId,
     handleRegenerate,
     confirmRegenerate,
+    pendingForkId,
+    setPendingForkId,
+    forkInFlight,
+    handleFork,
+    confirmFork,
     handleRetryTurn,
     pendingDeleteId,
     setPendingDeleteId,
@@ -1394,6 +1407,12 @@ function ChatPanel({
                               ? (messageId) => handleEdit(messageId)
                               : undefined
                           }
+                          onFork={
+                            supportsForkSession
+                              ? (messageId) => handleFork(messageId)
+                              : undefined
+                          }
+                          canFork={canForkMessage}
                           onPlanActionStarted={handlePlanActionStarted}
                           onStopSubagent={
                             canStopBackgroundTask ? stopSubagent : undefined
@@ -1543,6 +1562,10 @@ function ChatPanel({
         pendingRegenId={pendingRegenId}
         setPendingRegenId={setPendingRegenId}
         onConfirmRegenerate={() => void confirmRegenerate()}
+        pendingForkId={pendingForkId}
+        setPendingForkId={setPendingForkId}
+        forkInFlight={forkInFlight}
+        onConfirmFork={() => void confirmFork()}
         pendingDeleteId={pendingDeleteId}
         setPendingDeleteId={setPendingDeleteId}
         onConfirmDelete={() => void confirmDelete()}

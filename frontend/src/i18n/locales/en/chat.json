@@ -197,6 +197,7 @@
       "compact": "Failed to compact context: {{msg}}",
       "copyLaunchCommand": "Failed to copy launch command: {{msg}}",
       "edit": "Edit failed: {{msg}}",
+      "fork": "Fork failed: {{msg}}",
       "enqueue": "Failed to insert message: {{msg}}",
       "imageUnsupported": "The current engine does not support image input",
       "imageWhileStreaming": "The current chat is running. Send images after this turn finishes.",
@@ -209,6 +210,11 @@
       "steerUnsupported": "This engine cannot accept messages mid-turn. Wait for the current turn to finish.",
       "stop": "Stop failed: {{msg}}",
       "stopBackgroundTask": "Failed to stop background task: {{msg}}"
+    },
+    "forkDialog": {
+      "confirm": "Fork",
+      "description": "Copies everything up to this reply into a new chat. This chat stays as it is.",
+      "title": "Fork to a new chat"
     },
     "header": {
       "newSessionTitle": "New chat · {{name}}",

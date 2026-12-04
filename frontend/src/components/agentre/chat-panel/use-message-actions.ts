@@ -17,10 +17,12 @@ import { deleteChatSession } from "../session-index/delete-chat-session";
 
 import {
   EditChatMessage,
+  ForkChatSession,
   RegenerateChatMessage,
   RenameChatSession,
 } from "../../../../wailsjs/go/app/App";
 import type { chat_svc } from "../../../../wailsjs/go/models";
+import { useChatTabsStore } from "../../../stores/chat-tabs-store";
 
 type PendingRename = {
   id: number;
@@ -53,6 +55,11 @@ type MessageActions = {
   setPendingRegenId: React.Dispatch<React.SetStateAction<number | null>>;
   handleRegenerate: (messageId: number) => void;
   confirmRegenerate: () => Promise<void>;
+  pendingForkId: number | null;
+  setPendingForkId: React.Dispatch<React.SetStateAction<number | null>>;
+  forkInFlight: boolean;
+  handleFork: (messageId: number) => void;
+  confirmFork: () => Promise<void>;
   handleRetryTurn: (messageId: number) => void;
   pendingDeleteId: number | null;
   setPendingDeleteId: React.Dispatch<React.SetStateAction<number | null>>;
@@ -88,6 +95,9 @@ function useMessageActions({
   const [pendingRegenId, setPendingRegenId] = React.useState<number | null>(
     null,
   );
+  // 分叉弹窗的待确认消息；forkInFlight 让确认键在 RPC 在途时保持禁用。
+  const [pendingForkId, setPendingForkId] = React.useState<number | null>(null);
+  const [forkInFlight, setForkInFlight] = React.useState(false);
   const [pendingDeleteId, setPendingDeleteId] = React.useState<number | null>(
     null,
   );
@@ -129,6 +139,36 @@ function useMessageActions({
     setPendingRegenId(null);
     if (messageId == null) return;
     await regenerate(messageId);
+  }
+
+  function handleFork(messageId: number) {
+    if (!sessionId) return;
+    setPendingForkId(messageId);
+  }
+
+  // 分叉不改写原对话：后端复制到这条回复为止的转录并开一条新会话，这里只负责把
+  // 新会话开成新 tab 并切过去，原 tab 留着不动。失败不建 tab，错误提示写后端原因。
+  async function confirmFork() {
+    const messageId = pendingForkId;
+    if (messageId == null || !sessionId) return;
+    setForkInFlight(true);
+    try {
+      const resp = await ForkChatSession({ sessionId, messageId });
+      setPendingForkId(null);
+      useChatTabsStore.getState().openSessionInNewTab(resp.sessionId);
+      onSidebarShouldReload?.();
+    } catch (e: unknown) {
+      console.error("[chat] fork failed", e);
+      const { msg, detail } = splitErrorDetail(e);
+      setPendingForkId(null);
+      setNotice({
+        kind: "error",
+        text: t("chatPanel.errors.fork", { msg }),
+        detail,
+      });
+    } finally {
+      setForkInFlight(false);
+    }
   }
 
   // 瞬态失败（过载 / 限流 / 网络）的「重试这一轮」：同一条用户消息原样再跑一次。
@@ -279,6 +319,11 @@ function useMessageActions({
     setPendingRegenId,
     handleRegenerate,
     confirmRegenerate,
+    pendingForkId,
+    setPendingForkId,
+    forkInFlight,
+    handleFork,
+    confirmFork,
     handleRetryTurn,
     pendingDeleteId,
     setPendingDeleteId,

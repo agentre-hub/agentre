@@ -7,6 +7,7 @@ type UseTranscriptCallbacksOptions = {
   onContinue?: (messageId: number) => void;
   onRetryTurn?: (messageId: number) => void;
   onEdit?: (messageId: number) => void;
+  onFork?: (messageId: number) => void;
   onPlanActionStarted?: (stream: PlanActionStream, userText: string) => void;
   onStopSubagent?: (toolUseId: string) => void | Promise<void>;
   onStopLocalCommand?: (terminalId: string) => void | Promise<void>;
@@ -17,6 +18,7 @@ type TranscriptCallbacks = {
   stableOnContinue: (id: number) => void;
   stableOnRetryTurn: (id: number) => void;
   stableOnEdit: (id: number) => void;
+  stableOnFork: (id: number) => void;
   stableOnPlanActionStarted: (
     stream: PlanActionStream,
     userText: string,
@@ -26,14 +28,15 @@ type TranscriptCallbacks = {
   hasStopLocalCommand: boolean;
 };
 
-// useEvent 模式：把 onRerun/onEdit/onPlanActionStarted 包成稳定引用,让行组件的
-// React.memo / TranscriptRenderContext 不会被 ChatPanel 传入的 inline lambda 击穿。
+// useEvent 模式：把 onRerun/onEdit/onFork/onPlanActionStarted 包成稳定引用,让行组件
+// 的 React.memo / TranscriptRenderContext 不会被 ChatPanel 传入的 inline lambda 击穿。
 // 父侧每次重渲都换新函数,但 ref 内部更新后稳定代理捕获最新值,语义不变。
 function useTranscriptCallbacks({
   onRerun,
   onContinue,
   onRetryTurn,
   onEdit,
+  onFork,
   onPlanActionStarted,
   onStopSubagent,
   onStopLocalCommand,
@@ -42,6 +45,7 @@ function useTranscriptCallbacks({
   const onContinueRef = React.useRef(onContinue);
   const onRetryTurnRef = React.useRef(onRetryTurn);
   const onEditRef = React.useRef(onEdit);
+  const onForkRef = React.useRef(onFork);
   const onPlanActionStartedRef = React.useRef(onPlanActionStarted);
   const onStopSubagentRef = React.useRef(onStopSubagent);
   const onStopLocalCommandRef = React.useRef(onStopLocalCommand);
@@ -50,6 +54,7 @@ function useTranscriptCallbacks({
     onContinueRef.current = onContinue;
     onRetryTurnRef.current = onRetryTurn;
     onEditRef.current = onEdit;
+    onForkRef.current = onFork;
     onPlanActionStartedRef.current = onPlanActionStarted;
     onStopSubagentRef.current = onStopSubagent;
     onStopLocalCommandRef.current = onStopLocalCommand;
@@ -65,6 +70,9 @@ function useTranscriptCallbacks({
   }, []);
   const stableOnEdit = React.useCallback((id: number) => {
     onEditRef.current?.(id);
+  }, []);
+  const stableOnFork = React.useCallback((id: number) => {
+    onForkRef.current?.(id);
   }, []);
   const stableOnPlanActionStarted = React.useCallback(
     (stream: PlanActionStream, userText: string) => {
@@ -86,6 +94,7 @@ function useTranscriptCallbacks({
     stableOnContinue,
     stableOnRetryTurn,
     stableOnEdit,
+    stableOnFork,
     stableOnPlanActionStarted,
     stableOnStopSubagent,
     stableOnStopLocalCommand,

@@ -197,6 +197,7 @@
       "compact": "压缩上下文失败：{{msg}}",
       "copyLaunchCommand": "复制启动命令失败：{{msg}}",
       "edit": "编辑失败：{{msg}}",
+      "fork": "分叉失败：{{msg}}",
       "enqueue": "插入消息失败：{{msg}}",
       "imageUnsupported": "当前引擎不支持图片输入",
       "imageWhileStreaming": "当前对话正在运行，图片请等本轮结束后发送",
@@ -209,6 +210,11 @@
       "steerUnsupported": "当前引擎不支持在生成中追加消息，请等本轮结束后再发送",
       "stop": "停止失败：{{msg}}",
       "stopBackgroundTask": "停止后台任务失败：{{msg}}"
+    },
+    "forkDialog": {
+      "confirm": "分叉",
+      "description": "把到这条回复为止的内容复制成一个新对话，原对话保持不变。",
+      "title": "分叉到新对话"
     },
     "header": {
       "newSessionTitle": "新对话 · {{name}}",

@@ -4,7 +4,7 @@
 // 只会让这批入参在组件里出现两遍:
 //   1. `renderCtx` —— 交给共享包的 <TranscriptRenderContext.Provider>。头像节点由宿主
 //      给(包里的 MessageRow / ChatMessage 不认识桌面端的 16 色 agent 调色板与
-//      icon-registry,只借包的 MESSAGE_AVATAR_CLASS 对齐头像列尺寸);六个回调先过
+//      icon-registry,只借包的 MESSAGE_AVATAR_CLASS 对齐头像列尺寸);这批回调先过
 //      useTranscriptCallbacks 的稳定代理(useEvent 模式),只读调用方不传的按存在性门控。
 //   2. `renderRowView` —— 单个虚拟行的内容。非 live 行的 live* prop 全部收敛到稳定空值,
 //      让 TranscriptRowView 的 React.memo shallow 比较恒命中 —— 每个流式 chunk 只有
@@ -39,6 +39,8 @@ export function useTranscriptRowView({
   onContinue,
   onRetryTurn,
   onEdit,
+  onFork,
+  canFork,
   onPlanActionStarted,
   onStopSubagent,
   onStopLocalCommand,
@@ -63,6 +65,9 @@ export function useTranscriptRowView({
   onContinue?: (messageId: number) => void;
   onRetryTurn?: (messageId: number) => void;
   onEdit?: (messageId: number) => void;
+  onFork?: (messageId: number) => void;
+  /** 这条回复此刻是否可分叉（后端按整条转录重算的会话级列表）。 */
+  canFork?: (messageId: number) => boolean;
   onPlanActionStarted?: (stream: PlanActionStream, userText: string) => void;
   onStopSubagent?: (toolUseId: string) => void;
   onStopLocalCommand?: (terminalId: string) => void | Promise<void>;
@@ -80,12 +85,13 @@ export function useTranscriptRowView({
   renderCtx: TranscriptRenderContextValue;
   renderRowView: (row: TranscriptRow) => React.ReactElement;
 } {
-  // 六个回调的稳定代理(useEvent 模式)住在 useTranscriptCallbacks 里。
+  // 这批回调的稳定代理(useEvent 模式)住在 useTranscriptCallbacks 里。
   const {
     stableOnRerun,
     stableOnContinue,
     stableOnRetryTurn,
     stableOnEdit,
+    stableOnFork,
     stableOnPlanActionStarted,
     stableOnStopSubagent,
     stableOnStopLocalCommand,
@@ -95,6 +101,7 @@ export function useTranscriptRowView({
     onContinue,
     onRetryTurn,
     onEdit,
+    onFork,
     onPlanActionStarted,
     onStopSubagent,
     onStopLocalCommand,
@@ -137,6 +144,8 @@ export function useTranscriptRowView({
         : undefined,
       onStopSubagent: onStopSubagent ? stableOnStopSubagent : undefined,
       onRerun: onRerun ? stableOnRerun : undefined,
+      onFork: onFork ? stableOnFork : undefined,
+      canFork,
       sessionId: sessionId ?? 0,
       tabStateKey,
     }),
@@ -144,6 +153,7 @@ export function useTranscriptRowView({
       agentColor,
       agentName,
       backendType,
+      canFork,
       cwd,
       identity,
       hasStopLocalCommand,
@@ -151,6 +161,7 @@ export function useTranscriptRowView({
       onContinue,
       onRetryTurn,
       onRerun,
+      onFork,
       onStopSubagent,
       sessionId,
       stableOnEdit,
@@ -160,6 +171,7 @@ export function useTranscriptRowView({
       stableOnStopLocalCommand,
       stableOnStopSubagent,
       stableOnRerun,
+      stableOnFork,
       tabStateKey,
     ],
   );
