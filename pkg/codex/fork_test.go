@@ -299,7 +299,7 @@ func TestSessionForkThread_GivenTheSourceThreadIsGone_WhenForking_ThenItWrapsErr
 			// When forking it.
 			threadID, err := sess.ForkThread(ctx, tc.turnsAfter)
 
-			// Then the error is recognisable as a gone source thread and still
+			// Then the error is recognizable as a gone source thread and still
 			// carries the app-server's own message.
 			require.Error(t, err)
 			assert.ErrorIs(t, err, ErrThreadNotFound)
