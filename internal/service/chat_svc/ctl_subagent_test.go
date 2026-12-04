@@ -1001,6 +1001,8 @@ func TestCtlSend_GivenClaudeBackgroundBashWithAsyncSend_ThenTheAdoptedCardBecome
 		// CLI 的 task_started 带 task_id,父轮里没有同 id 的卡,仓储回「没有」。
 		rig.deps.message.EXPECT().ResumeSubagentByTaskID(gomock.Any(), approvalSessionID, "bg-1", "running").
 			Return("", nil).AnyTimes()
+		rig.deps.message.EXPECT().FindAssistantBySubagentTaskID(gomock.Any(), approvalSessionID, "bg-1").
+			Return(nil, nil).AnyTimes()
 		rig.feed(bashCall("sh-bg", asyncCommand, true), StreamToolUse)
 		rig.feed(agentruntime.SubagentStarted{ToolCallID: "sh-bg", Info: agentruntime.SubagentInfo{
 			Kind: agentruntime.SubagentKindLocalBash, TaskID: "bg-1", TaskDescription: "agrctl send",
