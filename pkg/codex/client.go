@@ -281,6 +281,10 @@ func (s *Session) RewindTo(ctx context.Context, anchor string) (string, error) {
 // 其后那 N 轮留在原线程。派生成功后会话切到新线程,下一轮 turn/start 落在新线程上。
 //
 // 绝不调用 thread/revert:那是原地截断,会改写原对话(见 spec 2026-12-04 决策 9)。
+//
+// 也绝不调用 thread/resume 源线程:resume 会把本进程变成该线程的 active writer,
+// 于是源对话自己的 app-server 再续聊就报 "thread <id> already has an active writer"。
+// thread/fork 自己按 threadId 从磁盘装载线程,不需要先 resume(实机 codex-cli 0.172.0 验证)。
 func (s *Session) ForkThread(ctx context.Context, turnsAfter string) (string, error) {
 	s.turnMu.Lock()
 	defer s.turnMu.Unlock()
@@ -292,24 +296,21 @@ func (s *Session) ForkThread(ctx context.Context, turnsAfter string) (string, er
 	if err != nil {
 		return "", err
 	}
-	thread, err := s.ensureThread(ctx, runSpec{
-		resumeID: sourceID,
-		cwd:      s.client.cwd,
-		sandbox:  s.client.sandbox,
-		approval: s.client.approval,
-	})
-	if err != nil {
-		return "", err
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return "", errors.New("codex: session closed")
 	}
 	params := threadParams(s.client, runSpec{
 		cwd:      s.client.cwd,
 		sandbox:  s.client.sandbox,
 		approval: s.client.approval,
 	})
-	params["threadId"] = thread.ThreadID
+	params["threadId"] = sourceID
 	if turns > 0 {
 		// fork 到倒数第 turns+1 轮为止,其后的 turns 轮不带过去。
-		lastTurnID, err := nthNewestTurnID(ctx, s.app, thread.ThreadID, turns+1)
+		lastTurnID, err := nthNewestTurnID(ctx, s.app, sourceID, turns+1)
 		if err != nil {
 			return "", err
 		}
@@ -329,6 +330,8 @@ func (s *Session) ForkThread(ctx context.Context, turnsAfter string) (string, er
 	}
 	s.mu.Lock()
 	s.sid = forkedID
+	// 与 thread/resume 后一致:后续 turn 按分叉响应回报的 model 跑。
+	s.model = strings.TrimSpace(res.Model)
 	s.threadReady = true
 	s.mu.Unlock()
 	return forkedID, nil

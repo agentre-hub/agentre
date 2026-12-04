@@ -13,13 +13,16 @@ import (
 )
 
 func TestSessionForkThread_GivenWholeThread_WhenForking_ThenThreadForkOmitsLastTurnIDAndNextTurnRunsOnTheNewThread(t *testing.T) {
-	// Given a persistent session resumed on an existing thread.
+	// Given a session opened on an existing thread that some other process is the
+	// writer of: this process must not thread/resume it, because the source
+	// conversation's own app-server may hold that thread's active writer.
 	runner := &fakeAppServerRunner{t: t}
 	runner.handler = func(t *testing.T, h *fakeAppServerHandle) {
 		sc := bufio.NewScanner(h.stdinR)
 		respondAppServerInit(t, h, sc)
-		respondThreadResume(t, h, sc, `{"threadId":"thread-source","excludeTurns":true,"cwd":"/tmp/work","approvalPolicy":"never"}`, "thread-source")
 
+		// Then the first request after initialize forks the source thread by id,
+		// without ever resuming it.
 		forkReq := readRPCReq(t, sc)
 		assert.Equal(t, appMethodThreadFork, forkReq.Method)
 		var params map[string]any
@@ -74,8 +77,8 @@ func TestSessionForkThread_GivenTwoTurnsAfterTheForkPoint_WhenForking_ThenLastTu
 	runner.handler = func(t *testing.T, h *fakeAppServerHandle) {
 		sc := bufio.NewScanner(h.stdinR)
 		respondAppServerInit(t, h, sc)
-		respondThreadResume(t, h, sc, `{"threadId":"thread-source","excludeTurns":true,"cwd":"/tmp/work","approvalPolicy":"never"}`, "thread-source")
 
+		// Then the source thread is read by id, never resumed.
 		listReq := readRPCReq(t, sc)
 		assert.Equal(t, appMethodThreadTurnsList, listReq.Method)
 		assert.JSONEq(t,
@@ -128,12 +131,10 @@ func TestSessionForkThread_GivenFewerTurnsThanTheForkPointNeeds_WhenForking_Then
 		record(initReq.Method)
 		respondRPC(h, initReq, map[string]any{})
 		_ = readRPCReq(t, sc) // initialized
-		resumeReq := readRPCReq(t, sc)
-		record(resumeReq.Method)
-		respondRPC(h, resumeReq, map[string]any{"thread": map[string]any{"id": "thread-source"}})
 
 		listReq := readRPCReq(t, sc)
 		record(listReq.Method)
+		assert.Equal(t, appMethodThreadTurnsList, listReq.Method)
 		respondRPC(h, listReq, map[string]any{"data": []map[string]any{
 			{"id": "turn-2"}, {"id": "turn-1"},
 		}})
@@ -164,5 +165,77 @@ func TestSessionForkThread_GivenFewerTurnsThanTheForkPointNeeds_WhenForking_Then
 	assert.Equal(t, "thread-source", sess.ID())
 	mu.Lock()
 	assert.NotContains(t, methods, appMethodThreadFork)
+	assert.NotContains(t, methods, appMethodThreadResume)
 	mu.Unlock()
+}
+
+func TestSessionForkThread_GivenAClosedSession_WhenForking_ThenItFailsWithoutTalkingToTheAppServer(t *testing.T) {
+	// Given a session whose app-server has already been terminated.
+	runner := &fakeAppServerRunner{t: t}
+	runner.handler = func(t *testing.T, h *fakeAppServerHandle) {
+		sc := bufio.NewScanner(h.stdinR)
+		respondAppServerInit(t, h, sc)
+		for sc.Scan() {
+			var req rpcReq
+			if err := json.Unmarshal(sc.Bytes(), &req); err != nil {
+				return
+			}
+			t.Errorf("unexpected request on a closed session: %s", req.Method)
+		}
+	}
+
+	client := New(WithCwd("/tmp/work"), WithAppServerRunnerForTesting(runner))
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	sess, err := client.OpenSession(ctx, Resume("thread-source"))
+	require.NoError(t, err)
+	require.NoError(t, sess.Close(context.Background()))
+
+	// When forking it.
+	threadID, err := sess.ForkThread(ctx, "0")
+
+	// Then it reports the session is closed and stays on the source thread.
+	require.ErrorContains(t, err, "session closed")
+	assert.Empty(t, threadID)
+	assert.Equal(t, "thread-source", sess.ID())
+}
+
+func TestSessionForkThread_GivenForkResponseReportsAModel_WhenForking_ThenSessionReportsThatModel(t *testing.T) {
+	// Given a session opened on an existing thread.
+	runner := &fakeAppServerRunner{t: t}
+	runner.handler = func(t *testing.T, h *fakeAppServerHandle) {
+		sc := bufio.NewScanner(h.stdinR)
+		respondAppServerInit(t, h, sc)
+
+		forkReq := readRPCReq(t, sc)
+		assert.Equal(t, appMethodThreadFork, forkReq.Method)
+		respondRPC(h, forkReq, map[string]any{
+			"thread": map[string]any{"id": "thread-forked", "forkedFromId": "thread-source"},
+			"model":  "gpt-5.1-codex",
+		})
+		// Drain anything the session still sends so a wrong script cannot block
+		// the write side of the pipe.
+		for sc.Scan() {
+			var req rpcReq
+			if err := json.Unmarshal(sc.Bytes(), &req); err != nil {
+				return
+			}
+			respondRPC(h, req, map[string]any{})
+		}
+	}
+
+	client := New(WithCwd("/tmp/work"), WithAppServerRunnerForTesting(runner))
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	sess, err := client.OpenSession(ctx, Resume("thread-source"))
+	require.NoError(t, err)
+	defer func() { _ = sess.Close(context.Background()) }()
+
+	// When forking the thread.
+	_, err = sess.ForkThread(ctx, "0")
+	require.NoError(t, err)
+
+	// Then the session reports the model the fork response carried, exactly as
+	// after a thread/resume.
+	assert.Equal(t, "gpt-5.1-codex", sess.Model())
 }
