@@ -297,7 +297,7 @@ func (r *Runtime) PrepareRun(ctx context.Context, req agentruntime.RunRequest) (
 				req.UserText,
 				req.CollaborationMode,
 				extractImages(req.UserBlocks),
-				turnSpec{forkAnchor: req.ForkAnchor},
+				turnSpec{forkAnchor: req.ForkAnchor, forkSession: req.ForkSession},
 			)
 			if err != nil {
 				r.noteCLIModelFailure(req, err)
@@ -379,7 +379,7 @@ func (p *preparedRun) Start(ctx context.Context) (<-chan agentruntime.Event, *ag
 			p.req.UserText,
 			p.req.CollaborationMode,
 			extractImages(p.req.UserBlocks),
-			turnSpec{forkAnchor: p.req.ForkAnchor},
+			turnSpec{forkAnchor: p.req.ForkAnchor, forkSession: p.req.ForkSession},
 		)
 	}
 	if err != nil {

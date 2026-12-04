@@ -28,6 +28,9 @@ type userAnchorStream interface {
 
 type turnSpec struct {
 	forkAnchor string
+	// forkSession 是 RunRequest.ForkSession：本轮必须从 ProviderSessionID 派生出新的
+	// 原生会话。有锚点时在锚点处 fork，无锚点时 clone 整个活动分支；原会话不可改写。
+	forkSession bool
 }
 
 type steerStream interface {
@@ -179,15 +182,21 @@ func (a *clientAdapter) PrepareStreamTurn(
 func turnRunOptions(mode string, images []piagent.Image, turn *turnSpec) ([]piagent.RunOption, error) {
 	// Resume 不在这里下发：会话复用走 Client 级 --session（WithSession）。每个
 	// runtime turn 都记录原生 user anchor；分叉 turn 由同一个 per-turn option
-	// 在当前 RPC 进程里先 fork，再发送 prompt。
+	// 在当前 RPC 进程里先 fork / clone，再发送 prompt。
 	var opts []piagent.RunOption
 	if turn != nil {
 		switch {
-		case turn.forkAnchor == "":
-			opts = append(opts, piagent.RunCaptureUserAnchor())
 		case strings.TrimSpace(turn.forkAnchor) != turn.forkAnchor:
 			return nil, errors.New("piagent runtime: invalid fork anchor")
+		case turn.forkSession && turn.forkAnchor != "":
+			opts = append(opts, piagent.RunForkAnchor(turn.forkAnchor))
+		case turn.forkSession:
+			// 分支首轮没有分叉点：clone 整个活动分支，同样要求会话 id 变化。
+			opts = append(opts, piagent.RunClone())
+		case turn.forkAnchor == "":
+			opts = append(opts, piagent.RunCaptureUserAnchor())
 		default:
+			// 「重新生成 / 编辑」保持就地 fork。
 			opts = append(opts, piagent.RunForkAnchor(turn.forkAnchor))
 		}
 	}

@@ -21,6 +21,11 @@ type Session struct {
 	// 扫描器吃掉。
 	turnMu sync.Mutex
 
+	// current 是本进程当前所在的 Pi 原生会话标识,受 turnMu 保护。fork / clone 会在
+	// 同一进程里换到派生出来的会话,下一轮必须按新的 id 校验,否则会以为进程还在
+	// 原会话上而拒开轮。空串回退到 Client 的 --session。
+	current string
+
 	mu     sync.Mutex
 	closed bool
 }
@@ -34,7 +39,7 @@ func (c *Client) OpenSession(ctx context.Context) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Session{client: c, proc: proc}, nil
+	return &Session{client: c, proc: proc, current: c.session}, nil
 }
 
 // Stream 在本会话的进程上开一轮,语义同 Client.Stream。
@@ -60,7 +65,21 @@ func (s *Session) prepare(ctx context.Context, prompt string, requireExactBounda
 	}
 	s.turnMu.Lock()
 	defer s.turnMu.Unlock()
-	return s.client.prepareStreamOn(ctx, s.proc, false, prompt, requireExactBoundary, opts...)
+	prepared, err := s.client.prepareStreamOn(ctx, s.proc, false, s.resume(), prompt, requireExactBoundary, opts...)
+	if err != nil {
+		return nil, err
+	}
+	// 派生(fork / clone)之后这一轮跑在新会话上,后续轮从那里继续。
+	s.current = prepared.SessionID()
+	return prepared, nil
+}
+
+// resume 返回这一轮开始时进程应在的原生会话标识。受 turnMu 保护。
+func (s *Session) resume() string {
+	if s.current != "" {
+		return s.current
+	}
+	return s.client.session
 }
 
 // Compact 在本会话的进程上做一次压缩,语义同 Client.Compact。
@@ -73,7 +92,7 @@ func (s *Session) Compact(ctx context.Context) (*Stream, error) {
 	}
 	s.turnMu.Lock()
 	defer s.turnMu.Unlock()
-	return s.client.compactOn(ctx, s.proc, false)
+	return s.client.compactOn(ctx, s.proc, false, s.resume())
 }
 
 // Close 终止本会话的 RPC 进程。重入安全。
