@@ -3293,6 +3293,20 @@ public nonisolated struct Agentre_Wire_RuntimeRunRequest: @unchecked Sendable {
     set {_uniqueStorage()._providerLeases = newValue}
   }
 
+  /// fork_session makes this turn derive a NEW provider session from
+  /// provider_session_id instead of continuing it: the executor must never write
+  /// the source session (Claude Code's jsonl, Codex's thread, Pi's session file).
+  /// fork_anchor is the fork point; empty means the whole source session is the
+  /// context. Only the first turn of a branched conversation sets it, so the
+  /// source session's provider_session_id here is the branch's origin, not this
+  /// conversation's own session. An agentred that ignores this field would resume
+  /// and rewrite the source session, which is why the protocol version moved with
+  /// it.
+  public var forkSession: Bool {
+    get {_storage._forkSession}
+    set {_uniqueStorage()._forkSession = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -12380,7 +12394,7 @@ nonisolated extension Agentre_Wire_MCPServer: SwiftProtobuf.Message, SwiftProtob
 
 nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".RuntimeRunRequest"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}agent_id\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{1}cwd\0\u{1}title\0\u{3}agent_sync_id\0\u{3}system_prompt\0\u{3}provider_session_id\0\u{3}fresh_session\0\u{3}user_text\0\u{3}user_blocks\0\u{1}history\0\u{1}compact\0\u{3}fork_anchor\0\u{3}permission_mode\0\u{3}collaboration_mode\0\u{3}mcp_servers\0\u{3}enabled_plugins\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}source_device\0\u{3}source_device_name\0\u{3}project_sync_id\0\u{3}reasoning_effort\0\u{3}desktop_ctl_token\0\u{3}desktop_session_id\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}engine_profile\0\u{3}cli_path\0\u{3}engine_profile_sync_id\0\u{3}provider_leases\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}agent_id\0\u{3}conversation_id\0\u{3}peer_fingerprint\0\u{1}cwd\0\u{1}title\0\u{3}agent_sync_id\0\u{3}system_prompt\0\u{3}provider_session_id\0\u{3}fresh_session\0\u{3}user_text\0\u{3}user_blocks\0\u{1}history\0\u{1}compact\0\u{3}fork_anchor\0\u{3}permission_mode\0\u{3}collaboration_mode\0\u{3}mcp_servers\0\u{3}enabled_plugins\0\u{3}llm_provider_key\0\u{3}llm_model_key\0\u{3}source_device\0\u{3}source_device_name\0\u{3}project_sync_id\0\u{3}reasoning_effort\0\u{3}desktop_ctl_token\0\u{3}desktop_session_id\0\u{3}cli_model_mode\0\u{3}cli_model\0\u{3}engine_profile\0\u{3}cli_path\0\u{3}engine_profile_sync_id\0\u{3}provider_leases\0\u{3}fork_session\0")
 
   fileprivate class _StorageClass {
     var _agentID: Int64 = 0
@@ -12415,6 +12429,7 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
     var _cliPath: String = String()
     var _engineProfileSyncID: String = String()
     var _providerLeases: [Agentre_Wire_ProviderLease] = []
+    var _forkSession: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -12457,6 +12472,7 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
       _cliPath = source._cliPath
       _engineProfileSyncID = source._engineProfileSyncID
       _providerLeases = source._providerLeases
+      _forkSession = source._forkSession
     }
   }
 
@@ -12507,6 +12523,7 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
         case 30: try { try decoder.decodeSingularStringField(value: &_storage._cliPath) }()
         case 31: try { try decoder.decodeSingularStringField(value: &_storage._engineProfileSyncID) }()
         case 32: try { try decoder.decodeRepeatedMessageField(value: &_storage._providerLeases) }()
+        case 33: try { try decoder.decodeSingularBoolField(value: &_storage._forkSession) }()
         default: break
         }
       }
@@ -12615,6 +12632,9 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
       if !_storage._providerLeases.isEmpty {
         try visitor.visitRepeatedMessageField(value: _storage._providerLeases, fieldNumber: 32)
       }
+      if _storage._forkSession != false {
+        try visitor.visitSingularBoolField(value: _storage._forkSession, fieldNumber: 33)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -12656,6 +12676,7 @@ nonisolated extension Agentre_Wire_RuntimeRunRequest: SwiftProtobuf.Message, Swi
         if _storage._cliPath != rhs_storage._cliPath {return false}
         if _storage._engineProfileSyncID != rhs_storage._engineProfileSyncID {return false}
         if _storage._providerLeases != rhs_storage._providerLeases {return false}
+        if _storage._forkSession != rhs_storage._forkSession {return false}
         return true
       }
       if !storagesAreEqual {return false}

@@ -410,6 +410,28 @@ func TestParams_FieldShape(t *testing.T) {
 // 编译时确认 *rpcerror.Error 满足 error,这样 ToRPCError 返回的可以直接 return。
 var _ error = (*rpcerror.Error)(nil)
 
+// TestRunParams_ForkSessionRoundTrip 钉住分叉轮在 JSON 领域结构里的两个格子:
+// forkSession 声明「这一轮从 providerSessionId 派生新会话」,forkAnchor 是分叉点(空 =
+// 整段)。缺省一轮不带它——旧端读不到这一格，就仍然是普通续轮。
+func TestRunParams_ForkSessionRoundTrip(t *testing.T) {
+	in := RunParams{ConversationID: convID(42), ProviderSessionID: "sess-source", ForkSession: true, ForkAnchor: "anchor-1"}
+	b, err := json.Marshal(in)
+	require.NoError(t, err)
+	assert.Contains(t, string(b), `"forkSession":true`)
+	assert.Contains(t, string(b), `"forkAnchor":"anchor-1"`)
+
+	var out RunParams
+	require.NoError(t, json.Unmarshal(b, &out))
+	assert.True(t, out.ForkSession)
+	assert.Equal(t, "anchor-1", out.ForkAnchor)
+	assert.Equal(t, "sess-source", out.ProviderSessionID)
+
+	// 普通一轮（以及旧的发送方）不带这一格。
+	none, err := json.Marshal(RunParams{ConversationID: convID(1)})
+	require.NoError(t, err)
+	assert.NotContains(t, string(none), "forkSession")
+}
+
 // TestRunParams_LLMTargetKeysRoundTrip 钉死决策 11:RunParams 同时携带
 // LLMProviderKey 与 LLMModelKey,且空值因 omitempty 不落字节流。
 func TestRunParams_LLMTargetKeysRoundTrip(t *testing.T) {

@@ -2625,6 +2625,77 @@ func TestRuntime_Run_FreshSessionSkipsStoredProviderSessionID(t *testing.T) {
 		"freshSession=true 时 daemon 不得用落库的 provider_session_id 续话,必须保持为空起全新会话")
 }
 
+// TestRuntime_Run_ForkSessionPassesTheRequestProviderSessionAsTheSource covers
+// 分叉的首轮：daemon 落库的 provider_session_id 属于**分支自己**，而这一轮要的是
+// 请求里那个**来源**会话。fork_session=true 时 daemon 不得拿落库那份顶掉它，
+// 也不得把这一轮当成全新会话（fresh_session 不动）；分叉点随 ForkAnchor 一起交给 runtime。
+func TestRuntime_Run_ForkSessionPassesTheRequestProviderSessionAsTheSource(t *testing.T) {
+	rt := &fullRT{}
+	rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+		ch := make(chan agentruntime.Event, 1)
+		ch <- agentruntime.Done{}
+		close(ch)
+		return ch, &agentruntime.RunResult{ProviderSessionID: "claude-stored"}, nil
+	}
+	ctx, notif, _, h := setupRuntimeTestWithSessions(t, rt)
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
+	// 第一轮：分支自己的 provider_session_id 落库。
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 7, Cwd: "/work"})
+	require.NoError(t, err)
+	notif.waitTurnsDone(t, 1)
+
+	// 分叉首轮：请求点名来源会话，落库里那条是本分支自己的新会话。
+	_, err = h.Run(ctx, &agentrewire.RuntimeRunRequest{
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 7, Cwd: "/work",
+		ProviderSessionId: "claude-source", ForkSession: true, ForkAnchor: "anchor-1",
+	})
+	require.NoError(t, err)
+	notif.waitTurnsDone(t, 2)
+	require.Len(t, rt.runReqs, 2)
+	source := rt.runReqs[1].req
+	assert.Equal(t, "claude-source", source.ProviderSessionID, "分叉轮的 provider_session_id 是请求里的来源会话，不是落库的分支自己")
+	assert.True(t, source.ForkSession, "fork_session 必须原样交给 runtime")
+	assert.Equal(t, "anchor-1", source.ForkAnchor, "分叉点随 ForkAnchor 一起过线")
+	assert.False(t, source.FreshSession, "分叉不是全新会话：它从来源会话派生")
+}
+
+// TestRuntime_Run_ForkSessionDoesNotFallBackToTheStoredProviderSession covers.
+// 分叉轮没有指明来源会话时，daemon 绝不能拿自己落库那份顶上去：那是分支自己的会话，
+// 拿它派生等于把新一轮挂回分支上。保持为空，让这一轮明确失败。
+func TestRuntime_Run_ForkSessionDoesNotFallBackToTheStoredProviderSession(t *testing.T) {
+	rt := &fullRT{}
+	rt.runFn = func(_ context.Context) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+		ch := make(chan agentruntime.Event, 1)
+		ch <- agentruntime.Done{}
+		close(ch)
+		return ch, &agentruntime.RunResult{ProviderSessionID: "claude-stored"}, nil
+	}
+	ctx, notif, _, h := setupRuntimeTestWithSessions(t, rt)
+	be := engine_profile_entity.Backend{
+		EngineProfile: engine_profile_entity.EngineProfile{
+			Type: string(engine_profile_entity.TypeClaudeCode),
+		},
+	}
+	_, err := h.Run(ctx, &agentrewire.RuntimeRunRequest{EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 7, Cwd: "/work"})
+	require.NoError(t, err)
+	notif.waitTurnsDone(t, 1)
+
+	_, err = h.Run(ctx, &agentrewire.RuntimeRunRequest{
+		EngineProfile: engineProfileProto(t, be), CliPath: be.CLIPath, ConversationId: convID(5), AgentId: 7, Cwd: "/work",
+		ForkSession: true,
+	})
+	require.NoError(t, err)
+	notif.waitTurnsDone(t, 2)
+	require.Len(t, rt.runReqs, 2)
+	assert.Empty(t, rt.runReqs[1].req.ProviderSessionID,
+		"分叉轮没给来源会话时必须保持为空，不得用落库的分支会话顶替")
+	assert.True(t, rt.runReqs[1].req.ForkSession)
+}
+
 // TestRuntime_Run_AutonomousTurnMovesLifecycleBackToRunning 覆盖自主续轮:backend
 // 自发跑的一轮同样是「一轮执行中」,会话必须在这段时间报 running 而不是停在 idle ——
 // 否则重连的客户端会把一条正在产出事件的会话显示成闲置。

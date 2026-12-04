@@ -44,6 +44,29 @@ func TestDescriptorMatchesImportPath(t *testing.T) {
 	}
 }
 
+// TestForkSessionIsFieldThirtyThree 钉住分叉标志的线上位置：RuntimeRunRequest 的
+// 33 号 bool 字段 fork_session。号一旦被别的字段占用（或这个字段换号），一端的
+// 分叉轮在另一端就会被读成普通续轮 —— 没有这个字段的 agentred 会把新派生的一轮写回
+// 原会话，而线路上看不出任何差别。
+func TestForkSessionIsFieldThirtyThree(t *testing.T) {
+	t.Parallel()
+
+	message := agentrewire.File_agentre_wire_wire_proto.Messages().ByName("RuntimeRunRequest")
+	if message == nil {
+		t.Fatal("RuntimeRunRequest descriptor is missing")
+	}
+	field := message.Fields().ByName("fork_session")
+	if field == nil {
+		t.Fatal("RuntimeRunRequest 必须声明 fork_session：没有它，远端会把这轮当成续轮写进原会话")
+	}
+	if got := field.Number(); got != 33 {
+		t.Errorf("fork_session number = %d, want 33 (provider_leases 之后的下一个空号)", got)
+	}
+	if got := field.Kind(); got != protoreflect.BoolKind {
+		t.Errorf("fork_session kind = %v, want bool", got)
+	}
+}
+
 // TestRenamedFieldsCarryTheAlignedNames 守的是「跨进程的字段名」这一类:改名保号的
 // 协议字段在二进制编码上看不出任何差别(号不变),编译期也抓不到——两端各自的生成
 // 代码都会照自己那份 .proto 编译通过,只有 JSON 名与 TS 产物会悄悄分家。

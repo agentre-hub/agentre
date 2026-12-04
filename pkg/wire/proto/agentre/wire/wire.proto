@@ -41,7 +41,7 @@ extend google.protobuf.FileOptions {
   string protocol_version = 60002;
 }
 
-option (agentre.wire.protocol_version) = "0.1.0";
+option (agentre.wire.protocol_version) = "0.2.0";
 
 enum RpcMethod {
   RPC_METHOD_UNSPECIFIED = 0;
@@ -1034,6 +1034,16 @@ message RuntimeRunRequest {
   // this run ends. Secrets — never log or persist them. Empty = the caller attached
   // none (relay dispatch, console, agrctl); the agentred leases on its own.
   repeated ProviderLease provider_leases = 32;
+  // fork_session makes this turn derive a NEW provider session from
+  // provider_session_id instead of continuing it: the executor must never write
+  // the source session (Claude Code's jsonl, Codex's thread, Pi's session file).
+  // fork_anchor is the fork point; empty means the whole source session is the
+  // context. Only the first turn of a branched conversation sets it, so the
+  // source session's provider_session_id here is the branch's origin, not this
+  // conversation's own session. An agentred that ignores this field would resume
+  // and rewrite the source session, which is why the protocol version moved with
+  // it.
+  bool fork_session = 33;
 }
 
 // ProviderLease is one provider's credential for a bounded time: the key, the

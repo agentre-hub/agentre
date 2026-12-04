@@ -1001,6 +1001,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		GatewayURL:        gatewayURL,
 		GatewayToken:      gatewayToken,
 		ForkAnchor:        request.GetForkAnchor(),
+		ForkSession:       request.GetForkSession(),
 		PermissionMode:    request.GetPermissionMode(),
 		CollaborationMode: request.GetCollaborationMode(),
 		CLIModelMode:      request.GetCliModelMode(),
@@ -1039,7 +1040,10 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 	// 挂账修复(2026-08-11):FreshSession=true 声明这一轮**必须全新**(regenerate 无锚点
 	// 时 / provider 会话失效恢复),即使落库有旧 id 也不许续 —— 否则这两条路径的空字段
 	// 被重载成「续话」,regenerate 退化成续旧上下文、gone 恢复永远撞同一个失效 id。
-	if !request.GetFreshSession() && strings.TrimSpace(req.ProviderSessionID) == "" && h.deps.SessionQuery != nil {
+	// 分叉(fork_session=true)同理不走这条回落:请求里的 provider_session_id 是**来源**
+	// 会话,落库那份却是分支自己的会话 —— 拿它顶上去就等于把新一轮挂回分支上,
+	// 而这一轮本该从来源会话派生。分叉轮没给来源 id 时保持为空,让它明确失败。
+	if !request.GetFreshSession() && !request.GetForkSession() && strings.TrimSpace(req.ProviderSessionID) == "" && h.deps.SessionQuery != nil {
 		if row, err := h.deps.SessionQuery.Find(ctx, em.peer, em.peerSessionID); err == nil && row != nil && row.ProviderSessionID != "" {
 			req.ProviderSessionID = row.ProviderSessionID
 		}
@@ -1706,7 +1710,7 @@ func (h *RuntimeHandlers) openSteerReplay(em *sessionEmitter, origin *turnOrigin
 	req := origin.req
 	req.UserText = joinSteerTexts(steers)
 	req.UserBlocks, req.History = nil, nil
-	req.Compact, req.ForkAnchor = false, ""
+	req.Compact, req.ForkAnchor, req.ForkSession = false, "", false
 	if len(steers) == 1 && agentruntime.IsCompactCommand(req.Backend.Type, req.UserText) &&
 		origin.rt.Capabilities().Has(capability.CapCompact) {
 		req.UserText, req.Compact = "", true

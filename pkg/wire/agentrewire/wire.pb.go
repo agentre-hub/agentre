@@ -8064,8 +8064,18 @@ type RuntimeRunRequest struct {
 	// this run ends. Secrets — never log or persist them. Empty = the caller attached
 	// none (relay dispatch, console, agrctl); the agentred leases on its own.
 	ProviderLeases []*ProviderLease `protobuf:"bytes,32,rep,name=provider_leases,json=providerLeases,proto3" json:"provider_leases,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// fork_session makes this turn derive a NEW provider session from
+	// provider_session_id instead of continuing it: the executor must never write
+	// the source session (Claude Code's jsonl, Codex's thread, Pi's session file).
+	// fork_anchor is the fork point; empty means the whole source session is the
+	// context. Only the first turn of a branched conversation sets it, so the
+	// source session's provider_session_id here is the branch's origin, not this
+	// conversation's own session. An agentred that ignores this field would resume
+	// and rewrite the source session, which is why the protocol version moved with
+	// it.
+	ForkSession   bool `protobuf:"varint,33,opt,name=fork_session,json=forkSession,proto3" json:"fork_session,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RuntimeRunRequest) Reset() {
@@ -8320,6 +8330,13 @@ func (x *RuntimeRunRequest) GetProviderLeases() []*ProviderLease {
 		return x.ProviderLeases
 	}
 	return nil
+}
+
+func (x *RuntimeRunRequest) GetForkSession() bool {
+	if x != nil {
+		return x.ForkSession
+	}
+	return false
 }
 
 // ProviderLease is one provider's credential for a bounded time: the key, the
@@ -20954,7 +20971,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x05tools\x18\x04 \x03(\tR\x05tools\x1a:\n" +
 	"\fHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb2\v\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd5\v\n" +
 	"\x11RuntimeRunRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\x03R\aagentId\x12'\n" +
 	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\x12)\n" +
@@ -20991,7 +21008,8 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x0eengine_profile\x18\x1d \x01(\v2\x1b.agentre.wire.EngineProfileR\rengineProfile\x12\x19\n" +
 	"\bcli_path\x18\x1e \x01(\tR\acliPath\x123\n" +
 	"\x16engine_profile_sync_id\x18\x1f \x01(\tR\x13engineProfileSyncId\x12D\n" +
-	"\x0fprovider_leases\x18  \x03(\v2\x1b.agentre.wire.ProviderLeaseR\x0eproviderLeases\x1aA\n" +
+	"\x0fprovider_leases\x18  \x03(\v2\x1b.agentre.wire.ProviderLeaseR\x0eproviderLeases\x12!\n" +
+	"\ffork_session\x18! \x01(\bR\vforkSession\x1aA\n" +
 	"\x13EnabledPluginsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\bR\x05value:\x028\x01\"\x89\x02\n" +
@@ -22095,7 +22113,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x10CTL_CALLER_HUMAN\x10\x03:>\n" +
 	"\n" +
 	"event_kind\x12\x1d.google.protobuf.FieldOptions\x18\xe1\xd4\x03 \x01(\tR\teventKind:I\n" +
-	"\x10protocol_version\x12\x1c.google.protobuf.FileOptions\x18\xe2\xd4\x03 \x01(\tR\x0fprotocolVersionBJ\x92\xa6\x1d\x050.1.0Z?github.com/agentre-hub/agentre/pkg/wire/agentrewire;agentrewireb\x06proto3"
+	"\x10protocol_version\x12\x1c.google.protobuf.FileOptions\x18\xe2\xd4\x03 \x01(\tR\x0fprotocolVersionBJ\x92\xa6\x1d\x050.2.0Z?github.com/agentre-hub/agentre/pkg/wire/agentrewire;agentrewireb\x06proto3"
 
 var (
 	file_agentre_wire_wire_proto_rawDescOnce sync.Once
