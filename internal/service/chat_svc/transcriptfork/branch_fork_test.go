@@ -14,6 +14,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/transcriptfork"
 )
 
@@ -211,10 +212,12 @@ func TestBranchForkPoints(t *testing.T) {
 }
 
 // pendingBranch 是一条还没派生出自己 CLI 会话的分支:provider_session_id 为空,待派生指向源会话。
+// Createtime 是分叉那一刻(chat_repo.Session().Create 在建分支行时写),复制过来的消息都早于它。
 func pendingBranch(anchor string) *chat_entity.Session {
 	return &chat_entity.Session{
 		ID: 100, AgentID: 7, AgentStatus: "idle", ForkedFromSessionID: 90, ForkedFromMessageID: 50,
 		PendingForkProviderSessionID: "src", PendingForkAnchor: anchor,
+		Createtime: 10_000,
 	}
 }
 
@@ -239,10 +242,10 @@ func sourceGone(t *testing.T) {
 func TestBackendForkAnchor_PendingBranch(t *testing.T) {
 	ctx := context.Background()
 	msgs := []*chat_entity.Message{
-		{ID: 1, SessionID: 100, Role: "user", Seq: 1, ForkAnchor: "u1"},
-		{ID: 2, SessionID: 100, Role: "assistant", Seq: 2},
-		{ID: 3, SessionID: 100, Role: "user", Seq: 3, ForkAnchor: "u3"},
-		{ID: 4, SessionID: 100, Role: "assistant", Seq: 4},
+		{ID: 1, SessionID: 100, Role: "user", Seq: 1, ForkAnchor: "u1", Createtime: 1_000},
+		{ID: 2, SessionID: 100, Role: "assistant", Seq: 2, Createtime: 2_000},
+		{ID: 3, SessionID: 100, Role: "user", Seq: 3, ForkAnchor: "u3", Createtime: 3_000},
+		{ID: 4, SessionID: 100, Role: "assistant", Seq: 4, Createtime: 4_000},
 	}
 
 	t.Run("codex:源 thread 末尾要丢掉的轮数 = 分支里被重写起的轮数 + 分叉时已丢的轮数", func(t *testing.T) {
@@ -331,5 +334,126 @@ func TestResolvePendingForkAnchor_Boundaries(t *testing.T) {
 		anchor, err := transcriptfork.ResolvePendingForkAnchor(ctx, &chat_entity.Session{ID: 100}, codexBackend)
 		require.NoError(t, err)
 		assert.Empty(t, anchor)
+	})
+}
+
+// pendingBranchAfterFailedTurn 是一条分叉之后**第一轮就没跑成**的分支:seq 1..4 是分叉时
+// 从源会话复制过来的那一段(创建时间早于分叉那一刻),seq 5/6 是分叉之后才有的那一轮
+// —— 用户消息在源会话里根本没有、失败的回复带着错误卡。分叉点(源会话那条回复 50)在源
+// 会话里是第 1 轮,之后源会话还有 1 轮(待派生锚点 "1")。
+func pendingBranchAfterFailedTurn(t *testing.T, anchor string) (*chat_entity.Session, []*chat_entity.Message) {
+	t.Helper()
+	sess := pendingBranch(anchor)
+	msgs := []*chat_entity.Message{
+		{ID: 11, SessionID: 100, Role: "user", Seq: 1, Createtime: 1_000},
+		{ID: 12, SessionID: 100, Role: "assistant", Seq: 2, Createtime: 2_000},
+		{ID: 13, SessionID: 100, Role: "user", Seq: 3, ForkAnchor: "u3", Createtime: 3_000},
+		{ID: 14, SessionID: 100, Role: "assistant", Seq: 4, Createtime: 4_000},
+		{ID: 15, SessionID: 100, Role: "user", Seq: 5, Createtime: 11_000},
+		{ID: 16, SessionID: 100, Role: "assistant", Seq: 6, Createtime: 12_000,
+			ErrorText: "codex: cannot fork 2 turns after the fork point: thread contains 2"},
+	}
+	return sess, msgs
+}
+
+// sourceStillThere 让分叉的来源(90)此刻仍是当初那个 CLI 会话,转录两轮、分叉点是第 1 轮的
+// 回复(50):待派生锚点按它重新定位仍是 "1"。
+func sourceStillThere(t *testing.T, repo *mock_transcript_repo.MockMessageRepo) {
+	t.Helper()
+	registerSessions(t).EXPECT().Find(gomock.Any(), int64(90)).
+		Return(&chat_entity.Session{ID: 90, ProviderSessionID: "src"}, nil).AnyTimes()
+	repo.EXPECT().ListMeta(gomock.Any(), int64(90)).Return([]*chat_entity.Message{
+		{ID: 49, SessionID: 90, Role: "user", Seq: 1},
+		{ID: 50, SessionID: 90, Role: "assistant", Seq: 2},
+		{ID: 51, SessionID: 90, Role: "user", Seq: 3},
+		{ID: 52, SessionID: 90, Role: "assistant", Seq: 4},
+	}, nil).AnyTimes()
+}
+
+// TestBackendForkAnchor_PendingBranchAfterAFailedTurn 钉住「分支首轮没跑成之后重写其中一轮」
+// 的派生点。分叉之后才有的那一轮(分支自己跑出来的、失败的那一轮)从没进过源 CLI 会话,
+// 派生点就是分叉点本身(与分支发第一条消息时同一个位置);重写复制过来的那一轮时,派生点
+// 仍在它之前,并按源 thread 数轮数(实机:源 thread 两轮、分叉点后一轮,重写分支那一轮时
+// 算出 2 > 2)。
+func TestBackendForkAnchor_PendingBranchAfterAFailedTurn(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("codex:分叉之后才有的那一轮按分叉点派生,不再往回多丢一轮", func(t *testing.T) {
+		sess, msgs := pendingBranchAfterFailedTurn(t, "1")
+		repo := registerMessages(t)
+		repo.EXPECT().ListMeta(gomock.Any(), int64(100)).Return(msgs, nil)
+		sourceStillThere(t, repo)
+
+		anchor, err := transcriptfork.BackendForkAnchor(ctx, sess, codexBackend, msgs[4])
+		require.NoError(t, err)
+		assert.Equal(t, "1", anchor, "源 thread 两轮、派生点是第 1 轮之后 = 往回丢 1 轮")
+		assert.True(t, sess.HasPendingFork(), "待派生保留:下一轮仍从源会话派生")
+		assert.Equal(t, "1", sess.PendingForkAnchor)
+	})
+	t.Run("codex:源对话已删,分叉之后才有的那一轮仍按分叉时记下的位置派生", func(t *testing.T) {
+		sess, msgs := pendingBranchAfterFailedTurn(t, "1")
+		sourceGone(t)
+		repo := registerMessages(t)
+		repo.EXPECT().ListMeta(gomock.Any(), int64(100)).Return(msgs, nil)
+
+		anchor, err := transcriptfork.BackendForkAnchor(ctx, sess, codexBackend, msgs[4])
+		require.NoError(t, err)
+		assert.Equal(t, "1", anchor)
+		assert.True(t, sess.HasPendingFork())
+	})
+	t.Run("codex:重写复制过来的第二轮,派生点仍在它之前并算上分叉点之后的轮数", func(t *testing.T) {
+		sess, msgs := pendingBranchAfterFailedTurn(t, "1")
+		sourceGone(t)
+		repo := registerMessages(t)
+		repo.EXPECT().ListMeta(gomock.Any(), int64(100)).Return(msgs, nil)
+
+		anchor, err := transcriptfork.BackendForkAnchor(ctx, sess, codexBackend, msgs[2])
+		require.NoError(t, err)
+		assert.Equal(t, "2", anchor, "分支里被重写的 1 轮 + 分叉点之后源会话的 1 轮")
+		assert.True(t, sess.HasPendingFork())
+	})
+	t.Run("codex:重写复制过来的第一轮仍从头开新 thread 并清掉待派生", func(t *testing.T) {
+		sess, msgs := pendingBranchAfterFailedTurn(t, "1")
+		sourceGone(t)
+		repo := registerMessages(t)
+		repo.EXPECT().ListMeta(gomock.Any(), int64(100)).Return(msgs, nil)
+
+		anchor, err := transcriptfork.BackendForkAnchor(ctx, sess, codexBackend, msgs[0])
+		require.NoError(t, err)
+		assert.Empty(t, anchor)
+		assert.False(t, sess.HasPendingFork(), "第一轮重写 = 全新 thread,不再派生")
+	})
+	t.Run("claudecode:分叉之后才有的那一轮(没有锚点)从分叉点派生,不是空白会话", func(t *testing.T) {
+		sess, msgs := pendingBranchAfterFailedTurn(t, "cc-anchor-2")
+		sourceGone(t) // 源对话已删:只剩分叉那一刻记下的位置
+		repo := registerMessages(t)
+		repo.EXPECT().ListMeta(gomock.Any(), int64(100)).Return(msgs, nil)
+
+		anchor, err := transcriptfork.BackendForkAnchor(ctx, sess, claudeBackend, msgs[4])
+		require.NoError(t, err)
+		assert.Equal(t, "cc-anchor-2", anchor, "从分叉点派生,与分支发第一条消息时同一个位置")
+		assert.True(t, sess.HasPendingFork(), "待派生保留:复制过来的上下文不许丢")
+	})
+	t.Run("claudecode:分叉最后一条回复(整段派生、锚点为空)的分支重写失败那一轮,仍保留待派生", func(t *testing.T) {
+		sess, msgs := pendingBranchAfterFailedTurn(t, "")
+		sourceGone(t)
+		repo := registerMessages(t)
+		repo.EXPECT().ListMeta(gomock.Any(), int64(100)).Return(msgs, nil)
+
+		anchor, err := transcriptfork.BackendForkAnchor(ctx, sess, claudeBackend, msgs[4])
+		require.NoError(t, err)
+		assert.Empty(t, anchor, "整段派生不带位置")
+		assert.True(t, sess.HasPendingFork(), "空锚点不等于「没有源内容可带」:仍要从源会话派生")
+	})
+	t.Run("piagent:分叉之后才有的那一轮(没有锚点)从分叉点派生,不是空白会话", func(t *testing.T) {
+		sess, msgs := pendingBranchAfterFailedTurn(t, "pi-entry-2")
+		sourceGone(t)
+		repo := registerMessages(t)
+		repo.EXPECT().ListMeta(gomock.Any(), int64(100)).Return(msgs, nil)
+
+		anchor, err := transcriptfork.BackendForkAnchor(ctx, sess, piBackend, msgs[4])
+		require.NoError(t, err)
+		assert.Equal(t, "pi-entry-2", anchor)
+		assert.True(t, sess.HasPendingFork())
 	})
 }

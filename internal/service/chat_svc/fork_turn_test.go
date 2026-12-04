@@ -59,12 +59,14 @@ func (r *branchForkRunner) Run(_ context.Context, req agentruntime.RunRequest) (
 }
 
 // branchSession 是一条刚分叉出来、还没派生过 CLI 会话的分支:provider_session_id 留空,
-// 待派生的来源记在 pending_fork_* 上(chat_svc.Fork 的落点)。
+// 待派生的来源记在 pending_fork_* 上(chat_svc.Fork 的落点)。Createtime 是分叉那一刻,
+// 复制过来的消息都早于它 —— 「重写的是哪一段」按这条界线分(见 transcriptfork)。
 func branchSession(anchor string) *chat_entity.Session {
 	return &chat_entity.Session{
 		ID: 100, AgentID: 7, Title: "Old · 分支", AgentStatus: "idle", Status: consts.ACTIVE,
 		ForkedFromSessionID: 90, ForkedFromMessageID: 900,
 		PendingForkProviderSessionID: "cc-source", PendingForkAnchor: anchor,
+		Createtime: 10_000,
 	}
 }
 
@@ -364,21 +366,32 @@ func TestSend_NonBranchSessionDoesNotFork(t *testing.T) {
 	})
 }
 
-// branchRegenerateEnv 配好「分支还没发过第一条消息时重新生成某条回复」的环境:转录是分叉
-// 复制过来的两轮,user 消息上带着**源会话**里的锚点(复制原样保留),源会话末尾就是分叉点。
-func branchRegenerateEnv(t *testing.T, sess *chat_entity.Session, runner *branchForkRunner, deleteFromSeq int) *chatMocks {
+// branchRegenerateMsgs 是分叉复制过来的两轮转录:user 消息上带着**源会话**里的锚点(复制
+// 原样保留),创建时间早于分叉那一刻。
+func branchRegenerateMsgs() []*chat_entity.Message {
+	return []*chat_entity.Message{
+		{ID: 1, SessionID: 100, Role: "user", Seq: 1, BlocksJSON: encodeText("first"), Createtime: 1_000},
+		{ID: 2, SessionID: 100, Role: "assistant", Seq: 2, BlocksJSON: encodeText("a1"), Createtime: 2_000},
+		{ID: 3, SessionID: 100, Role: "user", Seq: 3, BlocksJSON: encodeText("second"), ForkAnchor: "anchor-2", Createtime: 3_000},
+		{ID: 4, SessionID: 100, Role: "assistant", Seq: 4, BlocksJSON: encodeText("a2"), Createtime: 4_000},
+	}
+}
+
+// branchRegenerateEnv 配好「分支还没发过第一条消息时重新生成某条回复」的环境:转录是 msgs,
+// 源会话末尾就是分叉点。
+func branchRegenerateEnv(
+	t *testing.T,
+	sess *chat_entity.Session,
+	msgs []*chat_entity.Message,
+	runner *branchForkRunner,
+	deleteFromSeq int,
+) *chatMocks {
 	t.Helper()
 	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
 	m := setupChatTest(t)
 	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner)
 	t.Cleanup(restore)
 
-	msgs := []*chat_entity.Message{
-		{ID: 1, SessionID: 100, Role: "user", Seq: 1, BlocksJSON: encodeText("first")},
-		{ID: 2, SessionID: 100, Role: "assistant", Seq: 2, BlocksJSON: encodeText("a1")},
-		{ID: 3, SessionID: 100, Role: "user", Seq: 3, BlocksJSON: encodeText("second"), ForkAnchor: "anchor-2"},
-		{ID: 4, SessionID: 100, Role: "assistant", Seq: 4, BlocksJSON: encodeText("a2")},
-	}
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
 	m.message.EXPECT().Find(gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, id int64) (*chat_entity.Message, error) {
@@ -423,7 +436,7 @@ func TestRegenerate_PendingBranchDerivesFromSourceAtTheRegeneratedTurn(t *testin
 	convey.Convey("Given 分支还没发过消息, When 重新生成第二轮的回复, Then 从源会话在那一轮之前派生", t, func() {
 		sess := branchSession("")
 		runner := &branchForkRunner{requests: make(chan agentruntime.RunRequest, 1), newID: "cc-branch-new"}
-		m := branchRegenerateEnv(t, sess, runner, 3)
+		m := branchRegenerateEnv(t, sess, branchRegenerateMsgs(), runner, 3)
 		m.session.EXPECT().CompleteFork(gomock.Any(), int64(100), "cc-branch-new").Return(nil).Times(1)
 
 		resp, err := m.svc.Regenerate(m.ctx, &chat_svc.RegenerateRequest{SessionID: 100, MessageID: 4})
@@ -447,7 +460,7 @@ func TestRegenerate_PendingBranchFirstTurnStartsFresh(t *testing.T) {
 	convey.Convey("Given 分支还没发过消息, When 重新生成第一轮的回复, Then 开新会话并清掉待派生", t, func() {
 		sess := branchSession("")
 		runner := &branchForkRunner{requests: make(chan agentruntime.RunRequest, 1), newID: "cc-fresh"}
-		m := branchRegenerateEnv(t, sess, runner, 1)
+		m := branchRegenerateEnv(t, sess, branchRegenerateMsgs(), runner, 1)
 		m.session.EXPECT().CompleteFork(gomock.Any(), int64(100), "").Return(nil).Times(1)
 
 		resp, err := m.svc.Regenerate(m.ctx, &chat_svc.RegenerateRequest{SessionID: 100, MessageID: 2})
@@ -461,5 +474,33 @@ func TestRegenerate_PendingBranchFirstTurnStartsFresh(t *testing.T) {
 		assert.Empty(t, req.ForkAnchor)
 		assert.False(t, sess.HasPendingFork(), "待派生已清:下一条消息续在这个新会话上")
 		assert.Equal(t, "cc-fresh", sess.ProviderSessionID)
+	})
+}
+
+// TestRegenerate_PendingBranchBranchOnlyTurnDerivesFromTheForkPoint 钉住「分支首轮失败后重新
+// 生成那一条失败的回复」:那一轮只在分支里存在、源 CLI 会话里从来没有它,派生点就是分叉点
+// 本身(与分支发第一条消息时同一个位置),待派生列原样保留 —— 下一轮仍从源会话派。
+func TestRegenerate_PendingBranchBranchOnlyTurnDerivesFromTheForkPoint(t *testing.T) {
+	convey.Convey("Given 分支首轮没跑成, When 重新生成那条失败的回复, Then 从分叉点派生并保留待派生", t, func() {
+		sess := branchSession("fork-point-anchor")
+		msgs := append(branchRegenerateMsgs(),
+			&chat_entity.Message{ID: 5, SessionID: 100, Role: "user", Seq: 5, BlocksJSON: encodeText("third"), Createtime: 11_000},
+			&chat_entity.Message{ID: 6, SessionID: 100, Role: "assistant", Seq: 6, Createtime: 12_000, ErrorText: "derive failed"},
+		)
+		runner := &branchForkRunner{requests: make(chan agentruntime.RunRequest, 1), newID: "cc-branch-derived", stopErr: errors.New("derive failed")}
+		m := branchRegenerateEnv(t, sess, msgs, runner, 5)
+		// 原对话已删:待派生的位置只剩分叉那一刻记下的那一份。
+		m.session.EXPECT().Find(gomock.Any(), int64(90)).Return(nil, nil).AnyTimes()
+
+		resp, err := m.svc.Regenerate(m.ctx, &chat_svc.RegenerateRequest{SessionID: 100, MessageID: 6})
+		require.NoError(t, err)
+		req := awaitRunRequest(t, runner)
+		chat_svc.WaitForStreamForTest(m.svc, resp.AssistantMessageID)
+
+		assert.Equal(t, "third", req.UserText)
+		assert.Equal(t, "cc-source", req.ProviderSessionID, "仍从源会话派生")
+		assert.True(t, req.ForkSession, "源会话一行都不许改")
+		assert.Equal(t, "fork-point-anchor", req.ForkAnchor, "派生点是分叉点,不是这一轮之前")
+		assert.True(t, sess.HasPendingFork(), "待派生保留:这一轮又没派成,下一轮再派")
 	})
 }

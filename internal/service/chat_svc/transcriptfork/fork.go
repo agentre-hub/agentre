@@ -353,9 +353,14 @@ func BackendForkAnchor(
 // pendingBranchRewindAnchor 是「分支还没派生出自己的 CLI 会话时,重新生成 / 编辑其中一轮」
 // 的锚点(spec 2026-12-04「分叉流程」第 6 步:分支里的回复同样可以重新生成和编辑)。
 //
-// 此刻分支的 CLI 上下文就是**源会话**到分叉点为止的那一段,复制过来的 user 消息原样带着
-// 它们在源会话里的锚点 —— 所以锚点按源会话算,由首轮派生(ForkSession)从源会话在被重写
-// 那一轮之前派生出新会话。不能沿用分叉点:那样转录截掉了这一轮,agent 却还记得它。
+// 此刻分支的 CLI 上下文就是**源会话**到分叉点为止的那一段,所以派生点按源会话算,分两种:
+//
+//   - 被重写的是**复制过来**的那一段:复制时原样留着 user 消息在源会话里的锚点,由首轮
+//     派生(ForkSession)从源会话在那一轮之前派生出新会话。不能沿用分叉点:那样转录截掉了
+//     这一轮,agent 却还记得它。
+//   - 被重写的是**分叉之后才有的**那一轮(分支自己跑出来的、失败的那一轮):这一轮从没
+//     进过源会话,派生点和分支发出第一条消息时是同一个位置 —— 沿用 ResolvePendingForkAnchor,
+//     待派生列原样保留。
 //
 // 被重写的是分支的**第一轮**时没有任何源内容要带过去:与普通会话首轮重新生成一样开一个
 // 全新 CLI 会话,并清掉内存里的待派生(调用方在截断转录的同一个事务里把这两列落库清空)。
@@ -368,55 +373,101 @@ func pendingBranchRewindAnchor(
 	if userMsg == nil {
 		return "", i18n.NewError(ctx, code.ChatRegenerateNoUserAnchor)
 	}
-	switch engine_profile_entity.BackendType(be.Type) {
+	backendType := engine_profile_entity.BackendType(be.Type)
+	// claudecode / piagent 的锚点就记在被重写那条 user 消息上:有锚点 = 复制过来的非首轮,
+	// 直接用它,不必读整条转录。
+	switch backendType {
 	case engine_profile_entity.TypeClaudeCode:
-		if userMsg.ForkAnchor == "" {
-			sess.PendingForkProviderSessionID, sess.PendingForkAnchor = "", ""
-			return "", nil
+		if userMsg.ForkAnchor != "" {
+			return userMsg.ForkAnchor, nil
 		}
-		return userMsg.ForkAnchor, nil
 	case engine_profile_entity.TypePiAgent:
-		anchor, ok := normalizedPiForkAnchor(userMsg)
-		if !ok {
-			return "", i18n.NewError(ctx, code.ChatRegenerateNoUserAnchor)
+		if anchor, ok := normalizedPiForkAnchor(userMsg); ok {
+			return anchor, nil
 		}
-		return anchor, nil
 	case engine_profile_entity.TypeCodex:
-		// codex 的派生位置是「源 thread 末尾往回丢掉几轮」:分支里从被重写那一轮起的
-		// user 轮数,再加上分叉时就已丢掉的源会话轮数(待派生锚点)。
-		msgs, err := transcript_repo.Message().ListMeta(ctx, sess.ID)
-		if err != nil {
-			return "", operationFailedWithCause(ctx, err)
-		}
-		dropped, users := 0, 0
-		for _, m := range msgs {
-			if m.Role != "user" {
-				continue
-			}
-			users++
-			if m.Seq >= userMsg.Seq {
-				dropped++
-			}
-		}
-		if dropped <= 0 {
-			return "", i18n.NewError(ctx, code.ChatRegenerateNoUserAnchor)
-		}
-		if dropped == users {
-			sess.PendingForkProviderSessionID, sess.PendingForkAnchor = "", ""
-			return "", nil
-		}
-		pending, err := ResolvePendingForkAnchor(ctx, sess, be)
-		if err != nil {
-			return "", err
-		}
-		afterFork, err := strconv.Atoi(strings.TrimSpace(pending))
-		if err != nil || afterFork < 0 {
-			return "", i18n.NewError(ctx, code.ChatForkNoAnchor)
-		}
-		return strconv.Itoa(dropped + afterFork), nil
 	default:
 		return "", i18n.NewError(ctx, code.ChatRegenerateUnsupported)
 	}
+
+	// 走到这里说明这条 user 消息身上没有能用的锚点(claudecode / piagent),或者后端的位置
+	// 本来就是按源 thread 数出来的(codex):两种都得先回答「它是不是分叉之后才有的那一轮」。
+	msgs, err := transcript_repo.Message().ListMeta(ctx, sess.ID)
+	if err != nil {
+		return "", operationFailedWithCause(ctx, err)
+	}
+	copiedEnd := branchCopiedPrefixEnd(sess, msgs)
+	if userMsg.Seq > copiedEnd {
+		// 这一轮只在分支里存在:从分叉点派生,待派生保留。
+		return ResolvePendingForkAnchor(ctx, sess, be)
+	}
+
+	switch backendType {
+	case engine_profile_entity.TypeClaudeCode:
+		// 复制过来的源会话首轮:没有更早的源内容要带过去。
+		sess.PendingForkProviderSessionID, sess.PendingForkAnchor = "", ""
+		return "", nil
+	case engine_profile_entity.TypePiAgent:
+		return "", i18n.NewError(ctx, code.ChatRegenerateNoUserAnchor)
+	}
+
+	// codex 的派生位置是「源 thread 末尾往回丢掉几轮」:复制过来的 user 轮里从被重写那一轮
+	// 起的轮数,再加上分叉那一刻源 thread 末尾之后还有的轮数(待派生锚点)。分叉之后才有
+	// 的轮不在源 thread 里,一条都不能算进去 —— 算进去就会从源 thread 的分叉点之后再往回
+	// 丢,派生越界(实机:源 thread 两轮、分叉点后一轮,重写分支那一轮时算出 2 > 2)。
+	dropped, copied := 0, 0
+	for _, m := range msgs {
+		if m.Role != "user" || m.Seq > copiedEnd {
+			continue
+		}
+		copied++
+		if m.Seq >= userMsg.Seq {
+			dropped++
+		}
+	}
+	if dropped <= 0 {
+		return "", i18n.NewError(ctx, code.ChatRegenerateNoUserAnchor)
+	}
+	if dropped == copied {
+		// 分支的第一轮:全新 thread。
+		sess.PendingForkProviderSessionID, sess.PendingForkAnchor = "", ""
+		return "", nil
+	}
+	pending, err := ResolvePendingForkAnchor(ctx, sess, be)
+	if err != nil {
+		return "", err
+	}
+	afterFork, err := strconv.Atoi(strings.TrimSpace(pending))
+	if err != nil || afterFork < 0 {
+		return "", i18n.NewError(ctx, code.ChatForkNoAnchor)
+	}
+	return strconv.Itoa(dropped + afterFork), nil
+}
+
+// branchCopiedPrefixEnd 交回分支转录里「分叉那一刻从源会话复制过来的那一段」的最后一条
+// 消息 seq;之后的都是分叉之后分支自己跑出来的轮。判定不出复制段时交回 0。
+//
+// 判据是创建时间,不看源对话:复制过来的消息原样保留它们在**源会话**里的 createtime
+// (chat_svc.copyMessageForFork),而分支行是分叉那一刻新建的,chat_repo.Session().Create
+// 写下的 createtime 就是分叉那一刻。于是「创建时间不晚于分支行」= 分叉时就已经存在的那
+// 一段,晚于它的都是分叉之后才写进来的轮。分支自己的轮至少要等用户看到分支、输入、发出,
+// 不可能与分叉落在同一毫秒,所以比较取 <=,把同一毫秒判给复制段。
+//
+// 复用这两列是刻意的:复制段与分支自己的轮在 seq 上首尾相接,没有别的界线;按
+// forked_from_message_id 回源对话查分叉点那条消息的 seq 则不行 —— 源对话一删,它的消息
+// 一起没了,而这条判据只用分支自己的数据,删了照样成立。分支行只由 chat_svc.Fork 建
+// (forked_from_session_id 没有第二个写入口),createtime 因此总是有值。
+func branchCopiedPrefixEnd(branch *chat_entity.Session, msgs []*chat_entity.Message) int {
+	if branch == nil || branch.Createtime <= 0 {
+		return 0
+	}
+	end := 0
+	for _, m := range msgs {
+		if m.Seq > end && m.Createtime > 0 && m.Createtime <= branch.Createtime {
+			end = m.Seq
+		}
+	}
+	return end
 }
 
 // ResolvePendingForkAnchor 交回一条待派生的分支此刻该从源 CLI 会话的哪个位置派生。
