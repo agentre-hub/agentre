@@ -136,6 +136,10 @@ function ChatPanelHeader({
     metaParts.push({
       key: "fork-origin",
       testId: "chat-header-fork-origin",
+      // 这一段是整行里唯一可以变窄的：宽了就由来源标题先收成省略号，图标与
+      // 「分叉自」不跟着挤，其余各段也不被压低（压低会让不缩小的时间 / 名字
+      // 画到邻居身上）。
+      shrink: true,
       node: session.forkedFromDeleted ? (
         <span
           role="note"
