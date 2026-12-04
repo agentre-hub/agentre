@@ -168,12 +168,12 @@ type MessageRepo interface {
 	// 记录的 CLI task_id + 当前 status(供 StopBackgroundTask 下发 stop_task)。定位方式同
 	// FlipSubagentStatus(块表索引点查),只读不改。toolCallID 空 / 无命中时返回 (found=false)。
 	FindSubagentState(ctx context.Context, sessionID int64, toolCallID string) (taskID, status string, found bool, err error)
-	// ListOpenAgrctlCards 列出**本机执行**的会话里仍处于 running / waiting 的 agrctl 绑定卡
-	// (subagent_state 块,origin=agrctl)的定位键。桌面启动清理用它找「承载 agrctl 的进程
-	// 已随上一个桌面进程死掉」的孤儿卡。执行位置在 agentred 的会话(带 exec 设备与指纹)
-	// 不在其列:那些卡归 agentred 与 CatchUpRemoteSessions,与 ResetActiveSessions 同一判据。
-	// 块表按 type 点查、JSON 判据在 SQL 里收窄,不读任何消息正文。解不开的块跳过(记 warn),
-	// 不挡住其余的卡。
+	// ListOpenAgrctlCards 列出仍处于 running / waiting 的 agrctl 绑定卡(subagent_state
+	// 块,origin=agrctl)的定位键。桌面启动清理用它决定哪些卡要收尾、哪些异步卡还要
+	// 按子会话的真实状态继续跟。本机父会话的卡全部列出;执行位置在 agentred 的会话只
+	// 列异步卡 —— 远端 --wait 卡的状态归 agentred,与 ResetActiveSessions 同一判据。
+	// 块表按 type 点查、JSON 判据在 SQL 里收窄,不读任何消息正文。解不开的块跳过
+	// (记 warn),不挡住其余的卡。
 	ListOpenAgrctlCards(ctx context.Context) ([]OpenAgrctlCard, error)
 	// ListUnfinishedNativeCards 列出**本机执行**的会话里、宿主消息建于 createdBefore 之前、
 	// 状态为 running / waiting 或旧值 stopped 的原生卡(origin 不是 agrctl)的定位键。桌面
@@ -222,6 +222,14 @@ type UnfinishedCard struct {
 type OpenAgrctlCard struct {
 	SessionID  int64
 	ToolCallID string
+	// Kind 是卡片的 kind:agrctl_async 表示异步 send,重启后要跟着子会话。
+	Kind string
+	// ChildSessionID 是 send 建出的子会话;重启后按它的真实状态收尾。
+	ChildSessionID int64
+	// Remote 表示父会话在 agentred 上执行(卡片归远端转录)。
+	Remote bool
+	// ToolUses 是卡片此刻已记下的子会话步数;重启后继续跟时接着这个数往下记。
+	ToolUses int
 }
 
 var defaultMessage MessageRepo
@@ -994,29 +1002,36 @@ func (r *messageRepo) DeleteFromSeq(ctx context.Context, sessionID int64, fromSe
 	return deleted, nil
 }
 
-// openAgrctlCardRow 是 ListOpenAgrctlCards 的取材行:定位键 + 块正文(要解码确认)。
+// openAgrctlCardRow 是 ListOpenAgrctlCards 的取材行:定位键 + 块正文(要解码确认)+ 父会话
+// 的执行位置(本地判据与远端 async 放行都要它)。
 type openAgrctlCardRow struct {
-	SessionID  int64  `gorm:"column:session_id"`
-	ToolCallID string `gorm:"column:tool_call_id"`
-	Codec      int    `gorm:"column:codec"`
-	Data       []byte `gorm:"column:data"`
+	SessionID             int64  `gorm:"column:session_id"`
+	ToolCallID            string `gorm:"column:tool_call_id"`
+	Codec                 int    `gorm:"column:codec"`
+	Data                  []byte `gorm:"column:data"`
+	ExecDeviceID          int64  `gorm:"column:exec_device_id"`
+	ExecDeviceFingerprint string `gorm:"column:exec_device_fingerprint"`
 }
 
 func (r *messageRepo) ListOpenAgrctlCards(ctx context.Context) ([]OpenAgrctlCard, error) {
 	// 判据都在 SQL 里收窄,只取少数几行块:subagent_state 块本身很小(未压缩的 JSON),
-	// origin / status 用 json_extract 判。压缩过的块(codec≠0)SQL 判不了,放行到 Go 里
-	// 解码再判,不因此漏掉。会话侧的本机判据与 ResetActiveSessions 同源。
+	// origin / status / kind / 会话执行位置用 json_extract 判。压缩过的块(codec≠0)SQL
+	// 判不了,放行到 Go 里解码再判,不因此漏掉。本机父会话与 ResetActiveSessions 同源;
+	// 远端父会话只放行异步卡(压缩行在 Go 里再筛)。
 	var rows []openAgrctlCardRow
 	err := db.Ctx(ctx).
 		Model(&transcript_entity.MessageBlock{}).
 		Select("`chat_messages`.`session_id` AS session_id, `chat_message_blocks`.`tool_call_id` AS tool_call_id, "+
-			"`chat_message_blocks`.`codec` AS codec, `chat_message_blocks`.`data` AS data").
+			"`chat_message_blocks`.`codec` AS codec, `chat_message_blocks`.`data` AS data, "+
+			"`chat_sessions`.`exec_device_id` AS exec_device_id, `chat_sessions`.`exec_device_fingerprint` AS exec_device_fingerprint").
 		Joins("JOIN `chat_messages` ON `chat_messages`.`id` = `chat_message_blocks`.`message_id`").
 		Joins("JOIN `chat_sessions` ON `chat_sessions`.`id` = `chat_messages`.`session_id`").
 		Where("`chat_message_blocks`.`type` = ? AND `chat_message_blocks`.`tool_call_id` <> ''",
 			transcript_entity.BlockTypeSubagentState).
-		Where("`chat_sessions`.`status` = ? AND (`chat_sessions`.`exec_device_id` <= ? OR `chat_sessions`.`exec_device_fingerprint` = ?)",
-			consts.ACTIVE, int64(0), "").
+		Where("`chat_sessions`.`status` = ? AND (`chat_sessions`.`exec_device_id` <= ? OR `chat_sessions`.`exec_device_fingerprint` = ? OR "+
+			"`chat_message_blocks`.`codec` <> ? OR "+
+			"json_extract(CAST(`chat_message_blocks`.`data` AS TEXT), '$.kind') = ?)",
+			consts.ACTIVE, int64(0), "", transcript_entity.BlockCodecRaw, agentruntime.SubagentKindAgrctlAsync).
 		Where("(`chat_message_blocks`.`codec` <> ? OR ("+
 			"json_extract(CAST(`chat_message_blocks`.`data` AS TEXT), '$.origin') = ? AND "+
 			"json_extract(CAST(`chat_message_blocks`.`data` AS TEXT), '$.status') IN ?))",
@@ -1046,7 +1061,28 @@ func (r *messageRepo) ListOpenAgrctlCards(ctx context.Context) ([]OpenAgrctlCard
 		if origin != agentruntime.SubagentOriginAgrctl || (status != "running" && status != "waiting") {
 			continue
 		}
-		out = append(out, OpenAgrctlCard{SessionID: row.SessionID, ToolCallID: row.ToolCallID})
+		kind, _ := decoded["kind"].(string)
+		remote := row.ExecDeviceID > 0 && row.ExecDeviceFingerprint != ""
+		if remote && kind != agentruntime.SubagentKindAgrctlAsync {
+			continue
+		}
+		out = append(out, OpenAgrctlCard{
+			SessionID: row.SessionID, ToolCallID: row.ToolCallID, Kind: kind,
+			ChildSessionID: decodedInt64(decoded["child_session_id"]), Remote: remote,
+			ToolUses: int(decodedInt64(decoded["tool_uses"])),
+		})
 	}
 	return out, nil
+}
+
+// decodedInt64 读 JSON 里的整数(decodeBlockObject 用 UseNumber,数字是 json.Number)。
+func decodedInt64(v any) int64 {
+	switch n := v.(type) {
+	case json.Number:
+		i, _ := n.Int64()
+		return i
+	case float64:
+		return int64(n)
+	}
+	return 0
 }

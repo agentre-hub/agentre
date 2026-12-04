@@ -6,6 +6,10 @@ import type {
   TranscriptPorts,
 } from "@agentre-hub/agentre-ui";
 
+import { toast } from "sonner";
+
+import i18n from "@/i18n";
+import { splitErrorDetail } from "@/lib/error-detail";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { useFilePreviewTabsStore } from "@/stores/file-preview-tabs-store";
 import { useFileSettingsStore } from "@/stores/file-settings-store";
@@ -35,6 +39,7 @@ import {
   ResolveExecApproval,
   ResolvePlanAction,
   ResolveSessionURL,
+  StopChatMessage,
   WorkspaceFsClaimPath,
   WorkspaceFsReadFile,
 } from "../../../wailsjs/go/app/App";
@@ -165,6 +170,22 @@ export const desktopTranscriptPorts = {
       binary: view.binary,
       tooLarge: view.tooLarge,
     };
+  },
+
+  // 异步 agrctl 卡的停止键：停掉子会话正在跑的这一轮。失败报出来再照实抛出（卡片把
+  // 停止键复原），成功只代表请求已被接受，卡片继续显示进行态直到子会话状态变化。
+  async stopSession(sessionId) {
+    try {
+      await StopChatMessage({ sessionId });
+    } catch (e: unknown) {
+      // 模块级端口拿不到 hook：走 i18n 实例取同一份文案。
+      toast.error(
+        i18n.t("chatPanel.errors.stopChildSession", {
+          msg: splitErrorDetail(e).msg,
+        }),
+      );
+      throw e;
+    }
   },
 
   // 接入进程是在转录卡片上点的，而端口不带会话号：落在此刻最前面的会话标签上——

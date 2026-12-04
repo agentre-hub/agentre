@@ -554,6 +554,31 @@ func TestSettleInterruptedTurnCards_TerminalCards(t *testing.T) {
 	})
 }
 
+func TestSettleInterruptedTurnCards_SparesAsyncAgrctl(t *testing.T) {
+	Convey("Given 父轮被中止时三张未收尾的卡:异步 agrctl 卡 / --wait 卡 / 前台子代理", t, func() {
+		async := &blocks.SubagentStateBlock{
+			ParentToolCallID: "sh-async", Kind: agentruntime.SubagentKindAgrctlAsync,
+			Origin: agentruntime.SubagentOriginAgrctl, Status: "running",
+			Mode: "single", Runs: []agentruntime.SubagentRun{{ID: "agrctl:1", Status: "running"}},
+		}
+		wait := &blocks.SubagentStateBlock{
+			ParentToolCallID: "sh-wait", Kind: agentruntime.SubagentKindAgrctl,
+			Origin: agentruntime.SubagentOriginAgrctl, Status: "waiting",
+		}
+		plain := &blocks.SubagentStateBlock{ParentToolCallID: "fg-1", Status: "running"}
+		SettleInterruptedTurnCards(nil, []cagoblocks.ContentBlock{async, wait, plain})
+
+		Convey("Then 异步 agrctl 卡照旧跑,等子会话自己的结果(异步 send 不随父轮停止)", func() {
+			So(async.Status, ShouldEqual, "running")
+			So(async.Runs[0].Status, ShouldEqual, "running")
+		})
+		Convey("Then --wait 卡与前台子代理照旧被取消", func() {
+			So(wait.Status, ShouldEqual, "canceled")
+			So(plain.Status, ShouldEqual, "canceled")
+		})
+	})
+}
+
 // fakeSubagentFlipper 记录跨消息定向翻转的调用。
 type fakeSubagentFlipper struct {
 	calls []flipCall
@@ -1489,6 +1514,79 @@ func TestAgrctlOverlay_SingleRunSnapshot(t *testing.T) {
 			sb := overlaysOf(acc.Snapshot())[0]
 			So(sb.Model, ShouldEqual, "m")
 			So(sb.Runs, ShouldResemble, []agentruntime.SubagentRun{{ID: "r1", Agent: "scout", Task: "看看", Status: "running"}})
+		})
+	})
+}
+
+// TestAgrctlOverlay_Async 钉住 spec 决策 5、6 与 Card lifecycle「与父轮无关」:异步 send 的
+// 卡状态一律归注入方 —— 承载它的后台 Bash 在 send 返回后立刻结束,CLI 为这条 shell 调用
+// 发的 local_bash 帧(完成 / 停止 / 跨消息翻转)都不能改它。
+func TestAgrctlOverlay_Async(t *testing.T) {
+	Convey("Given CLI 先为后台 Bash 建了 local_bash overlay,注入方的异步 Started 随后绑定", t, func() {
+		ctx := context.Background()
+		tc := &turn.TurnContext{}
+		acc := turn.New()
+		agrctlShell(acc, "sh-bg", true)
+		cliStarted := agentruntime.SubagentStarted{
+			ToolCallID: "sh-bg", Info: agentruntime.SubagentInfo{Kind: "local_bash", TaskID: "bg1", TaskDescription: "Run agrctl"},
+		}
+		So(SubagentStartedHandler{}.Apply(ctx, cliStarted, acc, nil, tc), ShouldBeNil)
+		So(SubagentStartedHandler{}.Apply(ctx, agentruntime.SubagentStarted{
+			ToolCallID: "sh-bg",
+			Info: injected(agentruntime.SubagentInfo{
+				Kind: agentruntime.SubagentKindAgrctlAsync, SubagentType: "reviewer",
+				TaskDescription: "审一下", ChildSessionID: 11,
+			}),
+		}, acc, nil, tc), ShouldBeNil)
+		card := func() *blocks.SubagentStateBlock {
+			got := overlaysOf(acc.Snapshot())
+			So(got, ShouldHaveLength, 1)
+			return got[0]
+		}
+
+		Convey("Then 认领的那块被改写成 agrctl_async,CLI 的 task_id 保留", func() {
+			sb := card()
+			So(sb.Kind, ShouldEqual, agentruntime.SubagentKindAgrctlAsync)
+			So(sb.Origin, ShouldEqual, agentruntime.SubagentOriginAgrctl)
+			So(sb.TaskID, ShouldEqual, "bg1")
+			So(sb.ChildSessionID, ShouldEqual, 11)
+			So(sb.Status, ShouldEqual, "running")
+		})
+
+		Convey("When CLI 为这条后台 Bash 发来进度 / 完成 / 停止帧, Then 状态与 summary 都不动", func() {
+			So(SubagentProgressHandler{}.Apply(ctx, agentruntime.SubagentProgress{
+				ToolCallID: "sh-bg", Info: agentruntime.SubagentInfo{ToolUses: 1, Status: "running"},
+			}, acc, nil, tc), ShouldBeNil)
+			So(SubagentDoneHandler{}.Apply(ctx, agentruntime.SubagentDone{
+				ToolCallID: "sh-bg", Info: agentruntime.SubagentInfo{Status: "completed", Summary: "Background command completed (exit code 0)"},
+			}, acc, nil, tc), ShouldBeNil)
+			So(SubagentDoneHandler{}.Apply(ctx, agentruntime.SubagentDone{
+				ToolCallID: "sh-bg", Info: agentruntime.SubagentInfo{Status: "canceled", Summary: "stopped"},
+			}, acc, nil, tc), ShouldBeNil)
+
+			sb := card()
+			So(sb.Status, ShouldEqual, "running")
+			So(sb.Summary, ShouldBeEmpty)
+			So(sb.ToolUses, ShouldEqual, 0)
+		})
+
+		Convey("When CLI 跨消息翻转这张卡, Then FlipAgrctlCard 不落任何改动", func() {
+			sb := card()
+			So(FlipAgrctlCard(sb, "completed", "Background command completed (exit code 0)"), ShouldBeFalse)
+			So(FlipAgrctlCard(sb, "canceled", "stopped"), ShouldBeFalse)
+			So(sb.Status, ShouldEqual, "running")
+		})
+
+		Convey("Given 换成 --wait 的后台绑定同样认领这一块, Then kind 保持 local_bash(状态仍归 CLI)", func() {
+			waitAcc := turn.New()
+			agrctlShell(waitAcc, "sh-bg", true)
+			So(SubagentStartedHandler{}.Apply(ctx, cliStarted, waitAcc, nil, tc), ShouldBeNil)
+			So(SubagentStartedHandler{}.Apply(ctx, agentruntime.SubagentStarted{
+				ToolCallID: "sh-bg",
+				Info:       injected(agentruntime.SubagentInfo{Kind: agentruntime.SubagentKindLocalBash, ChildSessionID: 9}),
+			}, waitAcc, nil, tc), ShouldBeNil)
+
+			So(overlaysOf(waitAcc.Snapshot())[0].Kind, ShouldEqual, agentruntime.SubagentKindLocalBash)
 		})
 	})
 }

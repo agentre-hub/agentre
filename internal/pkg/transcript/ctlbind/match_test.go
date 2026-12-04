@@ -329,6 +329,10 @@ func TestBinding_Kind(t *testing.T) {
 		Convey("后台保留 local_bash,沿用后台面板/停止/轮结束保护", func() {
 			So(Binding{ToolCallID: "a", Background: true}.Kind(), ShouldEqual, agentruntime.SubagentKindLocalBash)
 		})
+		Convey("异步 send 不论前后台都是 agrctl_async,状态只归注入方", func() {
+			So(Binding{ToolCallID: "a", Async: true}.Kind(), ShouldEqual, agentruntime.SubagentKindAgrctlAsync)
+			So(Binding{ToolCallID: "a", Async: true, Background: true}.Kind(), ShouldEqual, agentruntime.SubagentKindAgrctlAsync)
+		})
 	})
 }
 

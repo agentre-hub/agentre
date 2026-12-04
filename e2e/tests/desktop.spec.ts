@@ -214,6 +214,79 @@ test.describe.serial("desktop smoke", () => {
     });
   }
 
+  // 异步:不带 --wait 的 send —— 父轮的 shell 调用拿到会话 id 就收尾,子会话在自己的轮次里
+  // 继续跑,卡片跟着它更新到收口。
+  test("Given an async agrctl send, when the parent turn ends and the child keeps working, then the shell call is upgraded in place into one subagent card that keeps taking steps after the parent stopped running, settles with the child's final text, and survives a reload", async ({ page }) => {
+    const label = `ctl-async-${runID}`;
+    const prompt = `e2e-agrctl-send:async:${seededLocalAgentID()}:${label}`;
+    const overlaysBefore = agrctlOverlayCountOfKind("agrctl_async");
+    await page.goto("/");
+    await expect(page.getByTestId("new-chat-button")).toBeVisible();
+    await createChat(page);
+    await send(page, prompt);
+
+    // 升级:父轮的 shell 调用原地变成一张子代理卡(且只有一张),卡片还在跑。
+    const card = page.getByTestId("agent-spawn-card");
+    await expect(card).toHaveCount(1);
+    await card.locator('[aria-expanded]').first().click();
+    await expect(card.getByTestId("agent-spawn-status-pill").getByRole("img", { name: "Running" })).toBeVisible();
+
+    // 父轮已收尾(异步 send 不等子会话),此刻只有子会话在跑。
+    await expect.poll(() => sessionByPrompt(prompt)?.agent_status).toBe("idle");
+    await expect.poll(() => runningSessionCount()).toBe(1);
+    await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
+
+    // 父轮结束后子会话继续跑:后面那步嵌套步骤这时才出现。
+    await expect(card.getByText("echo e2e-step-2").first()).toBeVisible();
+
+    // 收尾:最终文本进 SUMMARY,且从不退回成 shell 输出(会话 id)。
+    await expect(card.getByText(new RegExp(`${ReplyPattern}.*${label}`))).toBeVisible();
+    await expect(card.getByTestId("agent-spawn-outcome")).toBeVisible();
+    await expect(card.getByText(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-/)).toHaveCount(0);
+    await expect.poll(() => runningSessionCount()).toBe(0);
+
+    // 落库形态:异步卡的 overlay kind 是 agrctl_async。
+    await expect.poll(() => agrctlOverlayCountOfKind("agrctl_async")).toBe(overlaysBefore + 1);
+
+    // 重载:卡片仍是同一张,步骤与最终文本都在。
+    await page.reload();
+    const reloaded = page.getByTestId("agent-spawn-card");
+    await expect(reloaded).toHaveCount(1);
+    await reloaded.locator('[aria-expanded]').first().click();
+    await expect(reloaded.getByText("echo e2e-step-2").first()).toBeVisible();
+    await expect(reloaded.getByText(new RegExp(`${ReplyPattern}.*${label}`))).toBeVisible();
+  });
+
+  test("Given a long-running async agrctl send, when its row in the background-tasks popover is stopped, then the child stops and the card settles as Stopped", async ({ page }) => {
+    const label = `ctl-async-stop-${runID}`;
+    const childTask = `e2e-child-steps:8 ${label}`;
+    const prompt = `e2e-agrctl-send:async:${seededLocalAgentID()}:${label}:8`;
+    await page.goto("/");
+    await expect(page.getByTestId("new-chat-button")).toBeVisible();
+    await createChat(page);
+    await send(page, prompt);
+
+    const card = page.getByTestId("agent-spawn-card");
+    await expect(card).toHaveCount(1);
+    await card.locator('[aria-expanded]').first().click();
+    // 父轮结束、子会话还在跑(8 步要跑很久),卡片仍是运行中。
+    await expect.poll(() => sessionByPrompt(prompt)?.agent_status).toBe("idle");
+    await expect(card.getByText("echo e2e-step-1").first()).toBeVisible();
+    await expect(card.getByTestId("agent-spawn-status-pill").getByRole("img", { name: "Running" })).toBeVisible();
+
+    // 会话头部的后台任务弹层:「子代理」一节列出这条子会话,行上有 Stop。
+    await page.getByRole("button", { name: /^Background tasks: \d+ running$/ }).first().click();
+    const subagents = page.getByRole("region", { name: "Subagents" });
+    await expect(subagents).toBeVisible();
+    await expect(subagents.getByText(childTask)).toBeVisible();
+    await subagents.getByRole("button", { name: "Stop", exact: true }).click();
+
+    // 停止 = 停掉子会话:卡片收成已停止,后台任务胶囊也不再报有东西在跑。
+    await expect(card.getByTestId("agent-spawn-status-pill").getByRole("img", { name: "Stopped" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Background tasks:/ })).toHaveCount(0);
+    await expect.poll(() => runningSessionCount()).toBe(0);
+  });
+
   test("Given the desktop's control channel, when agrctl send names --device local and --engine, then the turn runs on this desktop with that engine profile and the session is pinned to both", async () => {
     const prompt = `agrctl-engine-device-${runID}`;
     const engineID = engineProfileIDByName("E2E Remote Backend");

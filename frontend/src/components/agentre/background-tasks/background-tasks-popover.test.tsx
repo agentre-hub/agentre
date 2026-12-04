@@ -379,6 +379,85 @@ describe("BackgroundTasksPopoverContent stop task", () => {
   });
 });
 
+// 异步 agrctl 卡没有 CLI task_id:停止 = 停掉子会话,走 onStopSession。
+describe("BackgroundTasksPopoverContent stop async agrctl task", () => {
+  const asyncTask: BackgroundTask = {
+    toolUseId: "tu-async",
+    kind: "agrctl_async",
+    description: "map the repo",
+    status: "running",
+    subagentType: "Explore",
+    childSessionId: 5343,
+  };
+
+  it("Given a running async task without a taskId, When onStopSession is given, Then it sits under Subagents and its stop stops the child session", async () => {
+    const onStopSession = vi.fn(() => new Promise<void>(() => {}));
+    render(
+      <BackgroundTasksPopoverContent
+        tasks={[asyncTask]}
+        onStopSession={onStopSession}
+      />,
+    );
+    expect(
+      screen.getByRole("region", { name: "Subagents" }),
+    ).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Stop" });
+    await userEvent.click(button);
+    await userEvent.click(button);
+    expect(onStopSession).toHaveBeenCalledTimes(1);
+    expect(onStopSession).toHaveBeenCalledWith(asyncTask);
+    expect(button).toBeDisabled();
+    expect(button.querySelector("svg.animate-spin")).not.toBeNull();
+  });
+
+  it("Given the child stop fails, When it settles, Then the stop button is usable again", async () => {
+    let reject!: (e: Error) => void;
+    const onStopSession = vi.fn(
+      () =>
+        new Promise<void>((_, r) => {
+          reject = r;
+        }),
+    );
+    render(
+      <BackgroundTasksPopoverContent
+        tasks={[asyncTask]}
+        onStopSession={onStopSession}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Stop" });
+    await userEvent.click(button);
+    expect(button).toBeDisabled();
+    await act(async () => {
+      reject(new Error("no active turn"));
+    });
+    expect(button).toBeEnabled();
+    expect(button.querySelector("svg.animate-spin")).toBeNull();
+  });
+
+  it("Given no onStopSession, When a running async task is rendered, Then no stop button is offered", () => {
+    render(<BackgroundTasksPopoverContent tasks={[asyncTask]} />);
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("Given an async task that carries a CLI taskId, When both callbacks are given, Then stop goes to the child session and never to the CLI task", async () => {
+    const onStopTask = vi.fn();
+    const onStopSession = vi.fn();
+    const withTaskId: BackgroundTask = { ...asyncTask, taskId: "b3875slp0" };
+    render(
+      <BackgroundTasksPopoverContent
+        tasks={[withTaskId]}
+        onStopTask={onStopTask}
+        onStopSession={onStopSession}
+      />,
+    );
+    const stops = screen.getAllByRole("button", { name: "Stop" });
+    expect(stops).toHaveLength(1);
+    await userEvent.click(stops[0]);
+    expect(onStopSession).toHaveBeenCalledWith(withTaskId);
+    expect(onStopTask).not.toHaveBeenCalled();
+  });
+});
+
 describe("BackgroundTasksPopoverContent unknown tasks", () => {
   const unknownBash: BackgroundTask = {
     toolUseId: "tu-unknown",

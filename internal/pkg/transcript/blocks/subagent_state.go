@@ -14,7 +14,7 @@ import (
 type SubagentStateBlock struct {
 	ParentToolCallID  string                     `json:"parent_tool_call_id"`
 	TaskID            string                     `json:"task_id,omitempty"`
-	Kind              string                     `json:"kind,omitempty"`        // local_bash | local_agent | agrctl_send
+	Kind              string                     `json:"kind,omitempty"`        // local_bash | local_agent | agrctl_send | agrctl_async
 	Description       string                     `json:"description,omitempty"` // 任务名（task_started.description）
 	TotalTokens       int                        `json:"total_tokens,omitempty"`
 	DurationMs        int                        `json:"duration_ms,omitempty"`
@@ -36,11 +36,12 @@ type SubagentStateBlock struct {
 	// 落 blocks_json,replay 时随 subagentStateToChatBlockSubagent 一并投影(R6)。
 	Model string `json:"model,omitempty"`
 
-	// Origin 非空(agentruntime.SubagentOriginAgrctl)表示这张卡是把 `agrctl send --wait`
-	// 的子会话绑到父轮那条 shell 调用上得来的,ParentToolCallID 就是那条 shell 调用。
-	// 写入分工:嵌套步骤、模型、用量、工具数、FinalText 归注入方;前台卡(Kind =
-	// agentruntime.SubagentKindAgrctl)不再接受 CLI 为这条调用发的任何 local_bash 帧;
-	// 后台卡(Kind = local_bash)的状态 / task_id / summary 仍归 CLI。
+	// Origin 非空(agentruntime.SubagentOriginAgrctl)表示这张卡是把 agrctl send 的子会话
+	// 绑到父轮那条 shell 调用上得来的(带 --wait 或异步 send),ParentToolCallID 就是那条
+	// shell 调用。写入分工:嵌套步骤、模型、用量、工具数、FinalText 归注入方;前台卡
+	// (Kind = agentruntime.SubagentKindAgrctl)与异步卡(Kind = agentruntime.SubagentKindAgrctlAsync)
+	// 不再接受 CLI 为这条调用发的任何 local_bash 帧,状态也归注入方;后台卡
+	// (Kind = local_bash)的状态 / task_id / summary 仍归 CLI。
 	Origin string `json:"origin,omitempty"`
 	// ChildSessionID 是 send 建出的子会话 ID(卡片的「打开会话」入口)。
 	ChildSessionID int64 `json:"child_session_id,omitempty"`

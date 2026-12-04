@@ -559,3 +559,131 @@ func TestRemotePoolHold_GivenParentTurnReleased_ThenTheHoldKeepsTheLeaseUntilRel
 	assert.Equal(t, 0, svc.remoteRuntimeCount(7))
 	assert.Nil(t, svc.remotePool().Cached(7), "after release the lease goes back to the pool and may be evicted")
 }
+
+// 异步 send(不带 --wait)的远端父会话:绑定由 agentred 附来,注入的起始帧 kind 是
+// agrctl_async(spec 2026-12-04 决策 2、5)。
+func TestCtlSend_GivenRemoteParentWithAsyncSend_ThenStartedIsAgrctlAsyncAndTheChildSettlesIt(t *testing.T) {
+	Convey("Given 父会话在 agentred 上执行, agentred 附来了它绑定的 shell 调用、这次 send 没带 --wait", t, func() {
+		deps := setupPeerSessionTest(t)
+		ctx := context.Background()
+		parent := remoteParent(t, deps.svc)
+		inj := &fakeInjector{}
+		w := remoteWatch(deps.svc, inj, nil)
+		defer w.Close()
+		req := remoteBind()
+		req.Async = true
+
+		So(w.Bind(ctx, req), ShouldBeTrue)
+
+		Convey("Then 起始帧的 kind 是 agrctl_async,归属与子会话照旧,本地累加器不动", func() {
+			So(eventually(func() bool { return len(countEvents[agentruntime.SubagentStarted](inj.all())) == 1 }), ShouldBeTrue)
+			started := countEvents[agentruntime.SubagentStarted](inj.all())[0]
+			So(started.ToolCallID, ShouldEqual, remoteHostCall)
+			So(started.Info.Kind, ShouldEqual, agentruntime.SubagentKindAgrctlAsync)
+			So(started.Info.Origin, ShouldEqual, agentruntime.SubagentOriginAgrctl)
+			So(started.Info.ChildSessionID, ShouldEqual, ctlChildSessionID)
+			So(localOverlays(parent), ShouldEqual, 0)
+
+			Convey("When 子会话收尾, Then 收尾帧照旧推给 agentred,状态是子轮的真实结果", func() {
+				w.Finish(ctx, CtlSendOutcome{Status: CtlSendCompleted, FinalText: "LGTM"})
+				done := countEvents[agentruntime.SubagentDone](inj.all())
+				So(done, ShouldHaveLength, 1)
+				So(done[0].Info.Status, ShouldEqual, "completed")
+				So(done[0].Info.FinalText, ShouldEqual, "LGTM")
+			})
+		})
+	})
+}
+
+// 子会话等用户输入:异步卡的状态经注入 RPC 推给 agentred(与嵌套步骤同一条队列,排在它
+// 后面的帧不会越过它)。--wait 卡不发这种帧。
+func TestCtlSend_GivenRemoteAsyncCard_WhenChildWaitsForInput_ThenWaitingAndRunningAreInjected(t *testing.T) {
+	Convey("Given 父会话在 agentred 上执行,异步卡已绑定", t, func() {
+		deps := setupPeerSessionTest(t)
+		ctx := context.Background()
+		remoteParent(t, deps.svc)
+		deps.session.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+		inj := &fakeInjector{}
+		w := remoteWatch(deps.svc, inj, nil)
+		defer w.Close()
+		childSess := childSession()
+		req := remoteBind()
+		req.Async = true
+		So(w.Bind(ctx, req), ShouldBeTrue)
+		So(eventually(func() bool { return len(countEvents[agentruntime.SubagentStarted](inj.all())) == 1 }), ShouldBeTrue)
+
+		Convey("When 子会话开始等用户输入, Then 注入一帧带 waiting 的进度帧,方向与归属照旧", func() {
+			// 步骤与状态同时排进队列:状态不能越过排在它前面的步骤。
+			deps.svc.mirrorCtlSendChild(ctlChildSessionID, "", agentruntime.ToolCall{ID: "c-1", Name: "Read"})
+			deps.svc.markSessionWaiting(ctx, childSess, StreamName(ctlChildSessionID, 9901))
+
+			So(eventually(func() bool {
+				for _, p := range countEvents[agentruntime.SubagentProgress](inj.all()) {
+					if p.Info.Status == "waiting" {
+						return true
+					}
+				}
+				return false
+			}), ShouldBeTrue)
+			for _, p := range countEvents[agentruntime.SubagentProgress](inj.all()) {
+				So(p.ToolCallID, ShouldEqual, remoteHostCall)
+				So(p.Info.Origin, ShouldEqual, agentruntime.SubagentOriginAgrctl)
+			}
+			nestedAt, waitingAt := -1, -1
+			for i, ev := range inj.all() {
+				switch e := ev.(type) {
+				case agentruntime.ToolCall:
+					nestedAt = i
+				case agentruntime.SubagentProgress:
+					if e.Info.Status == "waiting" {
+						waitingAt = i
+					}
+				}
+			}
+			So(nestedAt, ShouldBeGreaterThanOrEqualTo, 0)
+			So(waitingAt, ShouldBeGreaterThan, nestedAt)
+
+			Convey("When 子会话恢复运行, Then 再注入一帧 running", func() {
+				deps.svc.markSessionRunning(ctx, childSess, StreamName(ctlChildSessionID, 9901))
+				So(eventually(func() bool {
+					var statuses []string
+					for _, p := range countEvents[agentruntime.SubagentProgress](inj.all()) {
+						if p.Info.Status != "" {
+							statuses = append(statuses, p.Info.Status)
+						}
+					}
+					return len(statuses) == 2
+				}), ShouldBeTrue)
+				var statuses []string
+				for _, p := range countEvents[agentruntime.SubagentProgress](inj.all()) {
+					if p.Info.Status != "" {
+						statuses = append(statuses, p.Info.Status)
+					}
+				}
+				So(statuses, ShouldResemble, []string{"waiting", "running"})
+			})
+		})
+	})
+}
+
+func TestCtlSend_GivenRemoteWaitCard_WhenChildWaitsForInput_ThenNoStatusFrameIsInjected(t *testing.T) {
+	Convey("Given 远端父会话的 --wait 卡已绑定, When 子会话开始等用户输入, Then 不注入状态帧", t, func() {
+		deps := setupPeerSessionTest(t)
+		ctx := context.Background()
+		remoteParent(t, deps.svc)
+		deps.session.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+		inj := &fakeInjector{}
+		w := remoteWatch(deps.svc, inj, nil)
+		defer w.Close()
+		So(w.Bind(ctx, remoteBind()), ShouldBeTrue)
+		So(eventually(func() bool { return len(countEvents[agentruntime.SubagentStarted](inj.all())) == 1 }), ShouldBeTrue)
+
+		deps.svc.markSessionWaiting(ctx, childSession(), StreamName(ctlChildSessionID, 9901))
+		deps.svc.mirrorCtlSendChild(ctlChildSessionID, "", agentruntime.ToolCall{ID: "c-1", Name: "Read"})
+		So(eventually(func() bool { return len(countEvents[agentruntime.ToolCall](inj.all())) == 1 }), ShouldBeTrue)
+
+		for _, p := range countEvents[agentruntime.SubagentProgress](inj.all()) {
+			So(p.Info.Status, ShouldBeEmpty)
+		}
+	})
+}

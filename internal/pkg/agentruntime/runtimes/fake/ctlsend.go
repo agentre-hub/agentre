@@ -15,8 +15,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 )
 
-// CtlSendDirectivePrefix 触发「会话 token 的 agrctl send --wait」接缝的用户指令:
-// e2e-agrctl-send:<fg|bg|late>:<agentID>:<label>。
+// CtlSendDirectivePrefix 触发「会话 token 的 agrctl send」接缝:
+// e2e-agrctl-send:<fg|bg|late|async>:<agentID>:<label>[:<steps>]。
 //
 // 本轮回显后,fake 像 Claude Code 那样发出一条外层 Bash ToolCall(命令文本含
 // `agrctl send --agent-id <id> --wait`;bg 变体入参带 run_in_background:true),紧接着
@@ -25,6 +25,11 @@ import (
 //
 // late 变体是 Codex 的顺序:先 POST,等子会话开始出步骤之后才登记那条前台 shell 调用
 // (Codex 的 command_execution 在命令跑起来、send 已经到达之后才开始)。
+//
+// async 变体是不带 --wait 的异步 send(命令文本没有 --wait,POST {wait:false}):响应
+// 一到就给 shell 调用结果(响应里的会话 id)并收尾父轮,不等子会话;子会话仍在自己的
+// 轮次里跑,因而父轮结束后还会往卡片上写嵌套步骤。它可带可选的步骤数(默认 2),
+// 供 E2E 要一条更长的子会话。
 //
 // 子会话的任务文本是 ChildStepsDirectivePrefix+<label>:目标 agent 的子会话由本 fake 执行,
 // 因而会产出嵌套 Bash 步骤。
@@ -41,8 +46,12 @@ type ctlSendDirective struct {
 	background bool
 	// callAfterSend shell 调用在 send 发出、子会话开始出步骤之后才登记(late 变体)。
 	callAfterSend bool
-	agentID       int64
-	label         string
+	// async 不带 --wait 的异步 send:shell 调用拿到响应就收尾,不等子会话。
+	async   bool
+	agentID int64
+	label   string
+	// steps 是派给子会话的步骤数;只有异步变体可以在指令里指定。
+	steps int
 }
 
 func parseCtlSendDirective(text string) (ctlSendDirective, bool) {
@@ -51,17 +60,35 @@ func parseCtlSendDirective(text string) (ctlSendDirective, bool) {
 		return ctlSendDirective{}, false
 	}
 	parts := strings.SplitN(raw, ":", 3)
-	if len(parts) != 3 || (parts[0] != "fg" && parts[0] != "bg" && parts[0] != "late") {
+	if len(parts) != 3 {
+		return ctlSendDirective{}, false
+	}
+	mode := parts[0]
+	if mode != "fg" && mode != "bg" && mode != "late" && mode != "async" {
 		return ctlSendDirective{}, false
 	}
 	id, err := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64)
 	label := strings.TrimSpace(parts[2])
-	if err != nil || id <= 0 || label == "" {
+	if err != nil || id <= 0 {
 		return ctlSendDirective{}, false
 	}
-	return ctlSendDirective{
-		background: parts[0] == "bg", callAfterSend: parts[0] == "late", agentID: id, label: label,
-	}, true
+	d := ctlSendDirective{
+		background: mode == "bg", callAfterSend: mode == "late", async: mode == "async",
+		agentID: id, label: label, steps: childStepsPerSend,
+	}
+	// 异步变体可带可选的步骤数:async:<agentID>:<label>:<steps>(尾段不是正整数时
+	// 仍算标签的一部分)。
+	if d.async {
+		if i := strings.LastIndexByte(label, ':'); i > 0 {
+			if n, convErr := strconv.Atoi(strings.TrimSpace(label[i+1:])); convErr == nil && n > 0 {
+				d.steps, d.label = n, strings.TrimSpace(label[:i])
+			}
+		}
+	}
+	if d.label == "" {
+		return ctlSendDirective{}, false
+	}
+	return d, true
 }
 
 // childStarts 是 late 变体的会合点:子会话标签 → 子会话出完第一步时关闭的 channel。父子两轮
@@ -89,17 +116,23 @@ type ctlSendResult struct {
 
 // runCtlSend 执行 ctl-send 接缝。返回 false 表示 ctx 已取消,调用方应直接收尾。
 func runCtlSend(ctx context.Context, out chan<- agentruntime.Event, req agentruntime.RunRequest, d ctlSendDirective) bool {
-	task := fmt.Sprintf("%s%d %s", ChildStepsDirectivePrefix, childStepsPerSend, d.label)
+	task := fmt.Sprintf("%s%d %s", ChildStepsDirectivePrefix, d.steps, d.label)
 	callID := fmt.Sprintf("e2e-ctl-send-%d", req.SessionID)
-	input := map[string]any{
-		"command":     fmt.Sprintf("agrctl send --agent-id %d --wait %q", d.agentID, task),
-		"description": "e2e agrctl send --wait",
+	command := fmt.Sprintf("agrctl send --agent-id %d --wait %q", d.agentID, task)
+	description := "e2e agrctl send --wait"
+	if d.async {
+		command = fmt.Sprintf("agrctl send --agent-id %d %q", d.agentID, task)
+		description = "e2e agrctl send"
 	}
+	input := map[string]any{"command": command, "description": description}
 	if d.background {
 		input["run_in_background"] = true
 	}
 	raw, _ := json.Marshal(input)
 	call := agentruntime.ToolCall{ID: callID, Name: "Bash", Input: raw}
+	if d.async {
+		return runAsyncCtlSend(ctx, out, req, d, task, call)
+	}
 	if d.callAfterSend {
 		return runLateCtlSend(ctx, out, req, d, task, call)
 	}
@@ -154,28 +187,25 @@ func runLateCtlSend(ctx context.Context, out chan<- agentruntime.Event, req agen
 	return emit(ctx, out, agentruntime.ToolResult{ToolCallID: call.ID, Content: res.text, IsError: res.err != nil})
 }
 
+// runAsyncCtlSend 是不带 --wait 的异步 send:shell 调用拿到响应(会话 id)就给结果并
+// 收尾父轮,不等子会话——子会话在自己的轮次里继续跑,父轮结束后仍会往卡片上写步骤。
+func runAsyncCtlSend(ctx context.Context, out chan<- agentruntime.Event, req agentruntime.RunRequest,
+	d ctlSendDirective, task string, call agentruntime.ToolCall) bool {
+	if !emit(ctx, out, call) {
+		return false
+	}
+	text, err := postCtlSendAsync(ctx, req.CtlCredentials(), d.agentID, task)
+	if ctx.Err() != nil {
+		return false
+	}
+	return emit(ctx, out, agentruntime.ToolResult{ToolCallID: call.ID, Content: text, IsError: err != nil})
+}
+
 // postCtlSend 与 `agrctl send --wait` 同一请求;失败返回错误描述文本供前台结果展示。
 func postCtlSend(ctx context.Context, c agentruntime.CtlCredentials, agentID int64, task string) (string, error) {
-	if c.Endpoint == "" || c.Token == "" {
-		err := fmt.Errorf("no agrctl session credentials")
-		return err.Error(), err
-	}
-	body, _ := json.Marshal(map[string]any{"agentId": agentID, "text": task, "wait": true})
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Endpoint+"/ctl/v1/send", bytes.NewReader(body))
+	raw, message, err := postCtlSendHTTP(ctx, c, agentID, task, true)
 	if err != nil {
-		return err.Error(), err
-	}
-	httpReq.Header.Set("Authorization", "Bearer "+c.Token)
-	httpReq.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(httpReq)
-	if err != nil {
-		return err.Error(), err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode >= 300 {
-		err := fmt.Errorf("send: unexpected status %d: %s", resp.StatusCode, raw)
-		return err.Error(), err
+		return message, err
 	}
 	var out struct {
 		Status string `json:"status"`
@@ -191,6 +221,55 @@ func postCtlSend(ctx context.Context, c agentruntime.CtlCredentials, agentID int
 		return err.Error(), err
 	}
 	return out.Text, nil
+}
+
+// postCtlSendAsync 与不带 --wait 的 `agrctl send` 同一请求:响应只带会话 id
+// (conversationId,即 agrctl 打到 stdout 的那一行),没有子轮结果。失败返回错误描述
+// 文本供前台结果展示。
+func postCtlSendAsync(ctx context.Context, c agentruntime.CtlCredentials, agentID int64, task string) (string, error) {
+	raw, message, err := postCtlSendHTTP(ctx, c, agentID, task, false)
+	if err != nil {
+		return message, err
+	}
+	var out struct {
+		ConversationID string `json:"conversationId"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return err.Error(), err
+	}
+	if out.ConversationID == "" {
+		err := fmt.Errorf("send: no conversation id in the response")
+		return err.Error(), err
+	}
+	return out.ConversationID, nil
+}
+
+// postCtlSendHTTP 发出一次会话 token 的 POST /ctl/v1/send,返回原始响应体。message 在
+// 失败时是错误描述文本,同时就是前台结果要展示的内容。
+func postCtlSendHTTP(ctx context.Context, c agentruntime.CtlCredentials,
+	agentID int64, task string, wait bool) (raw []byte, message string, err error) {
+	if c.Endpoint == "" || c.Token == "" {
+		err := fmt.Errorf("no agrctl session credentials")
+		return nil, err.Error(), err
+	}
+	body, _ := json.Marshal(map[string]any{"agentId": agentID, "text": task, "wait": wait})
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.Endpoint+"/ctl/v1/send", bytes.NewReader(body))
+	if err != nil {
+		return nil, err.Error(), err
+	}
+	httpReq.Header.Set("Authorization", "Bearer "+c.Token)
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(httpReq)
+	if err != nil {
+		return nil, err.Error(), err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ = io.ReadAll(resp.Body)
+	if resp.StatusCode >= 300 {
+		err := fmt.Errorf("send: unexpected status %d: %s", resp.StatusCode, raw)
+		return raw, err.Error(), err
+	}
+	return raw, "", nil
 }
 
 // runChildSteps 产出 n 对 Bash 步骤(调用+结果),每对之后停一个步骤间隔。第一对出完时

@@ -10,6 +10,7 @@ import type { TranscriptPorts } from "../../ports";
 import { TranscriptPortsProvider } from "../../ports-context";
 
 import { AgentSpawnCard, shortenModelName } from "./card";
+import { AGRCTL_ASYNC_KIND, isAsyncAgrctl } from "../agrctl";
 
 // 卡片文案已随 canonical 子树搬进共享包,只剩包这一份;宿主 common.json 里再也
 // 没有 canonical.*,断言必须改看包的 bundle 才还盯着真正生效的那份文案。
@@ -2033,6 +2034,221 @@ describe("AgentSpawnCard for agrctl-upgraded shell calls", () => {
       />,
     );
     expect(native.queryByRole("button", { name: "Open session" })).toBeNull();
+  });
+});
+
+// 不带 --wait 的 agrctl send 也升级成子代理卡(2026-12-04 spec):卡片跟着子会话收尾,
+// 停止 = 停掉子会话(宿主提供 stopSession 端口),SUMMARY 不退回 shell 的派发结果。
+describe("AgentSpawnCard for async agrctl cards", () => {
+  const asyncCard = (sub: Record<string, unknown> = {}): TranscriptBlock =>
+    ({
+      type: "tool_use",
+      toolName: "Bash",
+      toolUseId: "sh-async",
+      toolInput: { command: "agrctl send reviewer" },
+      subagent: {
+        origin: "agrctl",
+        kind: AGRCTL_ASYNC_KIND,
+        taskId: "",
+        childSessionId: 42,
+        runs: [
+          {
+            id: "r0",
+            index: 0,
+            agent: "reviewer",
+            task: "审查 diff",
+            status: "running",
+          },
+        ],
+        ...sub,
+      },
+    }) as unknown as TranscriptBlock;
+
+  const withPorts = (ports: Partial<TranscriptPorts>, ui: React.ReactElement) =>
+    render(
+      <TranscriptPortsProvider ports={ports as TranscriptPorts}>
+        {ui}
+      </TranscriptPortsProvider>,
+    );
+
+  function deferred() {
+    let resolve!: () => void;
+    let reject!: (e: unknown) => void;
+    const promise = new Promise<void>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  it("isAsyncAgrctl is true only for an agrctl-origin block of the async kind", () => {
+    expect(isAsyncAgrctl(asyncCard())).toBe(true);
+    expect(isAsyncAgrctl(asyncCard({ kind: "agrctl_send" }))).toBe(false);
+    expect(isAsyncAgrctl(asyncCard({ kind: "local_bash" }))).toBe(false);
+    expect(isAsyncAgrctl(asyncCard({ origin: "native" }))).toBe(false);
+    expect(
+      isAsyncAgrctl({ type: "tool_use" } as unknown as TranscriptBlock),
+    ).toBe(false);
+  });
+
+  it("Given a running async card without taskId or onStopSubagent, When the host provides stopSession, Then Stop stops the child session", () => {
+    const stopSession = vi.fn(() => Promise.resolve());
+    withPorts(
+      { stopSession },
+      <AgentSpawnCard toolBlock={asyncCard({ status: "running" })} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+    expect(stopSession).toHaveBeenCalledTimes(1);
+    expect(stopSession).toHaveBeenCalledWith(42);
+  });
+
+  it("Given a pending async stop, When the call rejects, Then the button returns to an enabled Stop", async () => {
+    const call = deferred();
+    const stopSession = vi.fn(() => call.promise);
+    withPorts(
+      { stopSession },
+      <AgentSpawnCard toolBlock={asyncCard({ status: "running" })} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(
+      await screen.findByRole("button", { name: "Stopping" }),
+    ).toBeDisabled();
+
+    call.reject(new Error("session gone"));
+    expect(await screen.findByRole("button", { name: "Stop" })).toBeEnabled();
+  });
+
+  it("Given a pending async stop, When it resolves, Then it stays pending until the card status changes", async () => {
+    const call = deferred();
+    const stopSession = vi.fn(() => call.promise);
+    const ports: Partial<TranscriptPorts> = { stopSession };
+    const { rerender } = withPorts(
+      ports,
+      <AgentSpawnCard toolBlock={asyncCard({ status: "running" })} />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    call.resolve();
+    expect(
+      await screen.findByRole("button", { name: "Stopping" }),
+    ).toBeDisabled();
+
+    rerender(
+      <TranscriptPortsProvider ports={ports as TranscriptPorts}>
+        <AgentSpawnCard
+          toolBlock={asyncCard({
+            status: "completed",
+            finalText: "done",
+            runs: [
+              {
+                id: "r0",
+                index: 0,
+                agent: "reviewer",
+                task: "审查 diff",
+                status: "completed",
+              },
+            ],
+          })}
+        />
+      </TranscriptPortsProvider>,
+    );
+    expect(screen.queryByRole("button", { name: "Stopping" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("Given a host without stopSession, When an async card runs, Then no stop button renders", () => {
+    withPorts(
+      {},
+      <AgentSpawnCard toolBlock={asyncCard({ status: "running" })} />,
+    );
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("Given a completed async card, When the host provides stopSession, Then no stop button renders", () => {
+    const stopSession = vi.fn(() => Promise.resolve());
+    withPorts(
+      { stopSession },
+      <AgentSpawnCard
+        toolBlock={asyncCard({
+          status: "completed",
+          finalText: "done",
+          runs: [
+            {
+              id: "r0",
+              index: 0,
+              agent: "reviewer",
+              task: "审查 diff",
+              status: "completed",
+            },
+          ],
+        })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("Given a foreground --wait card, When the host provides stopSession, Then no stop button renders", () => {
+    const stopSession = vi.fn(() => Promise.resolve());
+    withPorts(
+      { stopSession },
+      <AgentSpawnCard
+        toolBlock={asyncCard({ kind: "agrctl_send", status: "running" })}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+
+  it("Given a running async card whose shell result is only the dispatched session id, When there is no final text yet, Then SUMMARY shows the running placeholder and never the shell text", () => {
+    const { container } = withPorts(
+      { stopSession: vi.fn(() => Promise.resolve()) },
+      <AgentSpawnCard
+        toolBlock={asyncCard({ status: "running" })}
+        resultBlock={
+          {
+            type: "tool_result",
+            text: "0193b6f0-7c5e-7d2a-9f4b-3c1d2e5f6a7b",
+          } as unknown as TranscriptBlock
+        }
+      />,
+    );
+    const details = expandCard(container);
+    expect(
+      within(details).getByText(enCommon.canonical.agentSpawn.summaryRunning),
+    ).toBeDefined();
+    expect(within(details).queryByText(/0193b6f0/)).toBeNull();
+  });
+
+  it("Given a completed async card with the child's final text, Then SUMMARY is that final text", () => {
+    const { container } = withPorts(
+      { stopSession: vi.fn(() => Promise.resolve()) },
+      <AgentSpawnCard
+        toolBlock={asyncCard({
+          status: "completed",
+          finalText: "LGTM, ship it",
+          runs: [
+            {
+              id: "r0",
+              index: 0,
+              agent: "reviewer",
+              task: "审查 diff",
+              status: "completed",
+            },
+          ],
+        })}
+        resultBlock={
+          {
+            type: "tool_result",
+            text: "0193b6f0-7c5e-7d2a-9f4b-3c1d2e5f6a7b",
+          } as unknown as TranscriptBlock
+        }
+      />,
+    );
+    const details = expandCard(container);
+    expect(within(details).getByText(/LGTM, ship it/)).toBeDefined();
+    expect(within(details).queryByText(/0193b6f0/)).toBeNull();
   });
 });
 
