@@ -93,7 +93,8 @@ func (p *ctlProxy) account() (CtlAccount, error) {
 
 // serveConsoleSend:控制台拥有的会话里的 `agrctl send`(spec「控制台会话里的 agrctl send」)——
 // 这台 agentred 以账号对端身份为目标 agent 选设备(可以就是自己)、发起子会话并保存进账号;
-// --wait 时把父转录里那条 shell 调用升级成子代理卡,子会话跑完再回;承载它的连接断开时停掉子会话。
+// 父转录里那条 shell 调用升级成子代理卡(带不带 --wait 一样),承载它的连接断开时停掉子会话。
+// --wait 时子会话跑完(或提前返回)再回;异步 send 先回派发应答,卡片自己跟到子会话收口。
 func (p *ctlProxy) serveConsoleSend(w http.ResponseWriter, r *http.Request, owner ctlSession, body []byte) {
 	ctx := r.Context()
 	var req ctlSendBody
@@ -130,7 +131,12 @@ func (p *ctlProxy) serveConsoleSend(w http.ResponseWriter, r *http.Request, owne
 		zap.String("conversationId", owner.conversationID), zap.String("childConversationId", child),
 		zap.Bool("continue", req.continuing()), zap.Bool("steered", reply.Steered), zap.Bool("wait", req.Wait))
 	if !req.Wait {
-		acct.Close()
+		// 异步 send:卡片起来就脱离,跟着子会话到它真正收口;应答与今天逐字节相同。
+		if bound {
+			p.startConsoleCard(ctx, owner, binding, req, reply, acct).detach()
+		} else {
+			acct.Close()
+		}
 		writeCtlJSON(w, http.StatusOK, reply)
 		return
 	}
