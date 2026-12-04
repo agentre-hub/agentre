@@ -71,7 +71,8 @@ type claudeActive struct {
 	modeMu         sync.Mutex
 	permissionMode string
 
-	// contextWindow 是 spawn 时下发给 CLI 的 CLAUDE_CODE_MAX_CONTEXT_TOKENS(0 = 未下发)。
+	// contextWindow 是 CLI 这次启动实际按它压缩的窗口:下发的 CLAUDE_CODE_MAX_CONTEXT_TOKENS,
+	// 没下发时是 Claude 设置里的 autoCompactWindow(0 = 都没有)。
 	// 发布前直赋、之后只读;drainStream 在 init 帧上以它为准上报窗口。
 	contextWindow int
 

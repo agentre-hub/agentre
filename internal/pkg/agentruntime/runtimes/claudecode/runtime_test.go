@@ -268,6 +268,101 @@ func TestRun_ConfiguredContextWindowReachesCLIAndDisplay(t *testing.T) {
 	})
 }
 
+// TestRun_ClaudeSettingsAutoCompactWindowDrivesDisplay 锁住 sess-5346:CLI 登录态、
+// Agentre 没配窗口,用户在 Claude 自己的设置里写了 autoCompactWindow=600000 —— CLI
+// 按 600k 压缩,界面却按模型目录报 claude-opus-5-5 的 1M。没配窗口时展示要报 CLI
+// 实际读到的那个设置值,层级与 CLI 一致:settings.local.json > 项目 settings.json >
+// 用户级(CLAUDE_CONFIG_DIR,缺省 ~/.claude)。
+func TestRun_ClaudeSettingsAutoCompactWindowDrivesDisplay(t *testing.T) {
+	Convey("Given CLI init 帧报 model=claude-opus-5-5(目录里是 1M)", t, func() {
+		var spawnEnvs []map[string]string
+		restore := SetSessionFactoryForTest(func(spec ccLaunchSpec) (ccSessionHandle, error) {
+			spawnEnvs = append(spawnEnvs, spec.Env)
+			return &fakeCCHandle{
+				id: "native-claude-session",
+				stream: &eventCCStream{events: []claudecode.Event{
+					{Kind: claudecode.EventInit, Model: "claude-opus-5-5"},
+					{Kind: claudecode.EventDone},
+				}},
+			}, nil
+		})
+		defer restore()
+
+		userDir := t.TempDir()
+		t.Setenv("CLAUDE_CONFIG_DIR", userDir)
+		cwd := t.TempDir()
+		writeSettings := func(path, body string) {
+			So(os.MkdirAll(filepath.Dir(path), 0o755), ShouldBeNil)
+			So(os.WriteFile(path, []byte(body), 0o600), ShouldBeNil)
+		}
+		run := func(envJSON string, contextWindow int) (int, []int) {
+			b := &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{Type: string(engine_profile_entity.TypeClaudeCode)},
+			}
+			b.EnvJSON = envJSON
+			events, result, err := New().Run(context.Background(), agentruntime.RunRequest{
+				Backend:   b,
+				Effective: &agentruntime.EffectiveLLMConfig{ContextWindow: contextWindow},
+				SessionID: 5346,
+				Cwd:       cwd,
+				UserText:  "hi",
+			})
+			So(err, ShouldBeNil)
+			var windows []int
+			for ev := range events {
+				if cw, ok := ev.(agentruntime.ContextWindowUpdated); ok {
+					windows = append(windows, cw.Tokens)
+				}
+			}
+			return result.ContextWindow, windows
+		}
+
+		Convey("用户级设置 autoCompactWindow=600000 → 报 600000,不往子进程 env 塞窗口", func() {
+			writeSettings(filepath.Join(userDir, "settings.json"), `{"autoCompactWindow": 600000}`)
+			got, windows := run("", 0)
+			So(windows, ShouldResemble, []int{600000})
+			So(got, ShouldEqual, 600000)
+			_, has := spawnEnvs[0]["CLAUDE_CODE_MAX_CONTEXT_TOKENS"]
+			So(has, ShouldBeFalse)
+		})
+
+		Convey("项目 settings.json 盖过用户级,settings.local.json 再盖过项目级", func() {
+			writeSettings(filepath.Join(userDir, "settings.json"), `{"autoCompactWindow": 600000}`)
+			writeSettings(filepath.Join(cwd, ".claude", "settings.json"), `{"autoCompactWindow": 400000}`)
+			_, windows := run("", 0)
+			So(windows, ShouldResemble, []int{400000})
+
+			writeSettings(filepath.Join(cwd, ".claude", "settings.local.json"), `{"autoCompactWindow": 300000}`)
+			_, windows = run("", 0)
+			So(windows, ShouldResemble, []int{300000})
+		})
+
+		Convey("后端 env_json 把 CLAUDE_CONFIG_DIR 指到别处 → 读那个目录", func() {
+			other := t.TempDir()
+			writeSettings(filepath.Join(userDir, "settings.json"), `{"autoCompactWindow": 600000}`)
+			writeSettings(filepath.Join(other, "settings.json"), `{"autoCompactWindow": 700000}`)
+			envJSON, err := json.Marshal(map[string]string{"CLAUDE_CONFIG_DIR": other})
+			So(err, ShouldBeNil)
+			_, windows := run(string(envJSON), 0)
+			So(windows, ShouldResemble, []int{700000})
+		})
+
+		Convey("Agentre 配了窗口 → 下发并上报配置值,不看 Claude 设置", func() {
+			writeSettings(filepath.Join(userDir, "settings.json"), `{"autoCompactWindow": 600000}`)
+			_, windows := run("", 500000)
+			So(windows, ShouldResemble, []int{500000})
+		})
+
+		Convey("设置里没有 / 不是正整数 / 文件坏了 → 仍按模型目录兜底", func() {
+			for _, body := range []string{`{}`, `{"autoCompactWindow": 0}`, `{"autoCompactWindow": "600000"}`, `{not json`} {
+				writeSettings(filepath.Join(userDir, "settings.json"), body)
+				_, windows := run("", 0)
+				So(windows, ShouldResemble, []int{1000000})
+			}
+		})
+	})
+}
+
 // TestRun_InjectsSessionCtlCredentials 钉死 spec「会话级 token」：claude 子进程 env 带着
 // 按本轮 (agent, session) 签的 agrctl 凭证，CLI 登录态（没绑 provider）也一样。
 func TestRun_InjectsSessionCtlCredentials(t *testing.T) {
