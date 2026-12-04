@@ -138,8 +138,10 @@ function ChatPanelHeader({
       testId: "chat-header-fork-origin",
       node: session.forkedFromDeleted ? (
         <span
+          role="note"
           className="inline-flex min-w-0 items-center gap-1"
           title={forkOriginTitle}
+          aria-label={forkOriginTitle}
         >
           {forkOriginContent}
         </span>

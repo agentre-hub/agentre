@@ -859,7 +859,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 			}
 		}
 	}
-	resp.ForkableMessageIDs = forkableMessageIDs(sess, forkBackendView, msgs, s.liveForkAssistantID(sess.ID, msgs))
+	resp.ForkableMessageIDs = forkableMessageIDs(sess, forkBackendView, msgs, s.forkTurnRunning(sess.ID))
 	for _, m := range served {
 		cm, err := toChatMessage(m)
 		if err != nil {
@@ -898,10 +898,10 @@ func forkableMessageIDs(
 	sess *chat_entity.Session,
 	be *engine_profile_entity.Backend,
 	msgs []*chat_entity.Message,
-	liveAssistantID int64,
+	turnRunning bool,
 ) []int64 {
 	ids := []int64{}
-	for i, point := range transcriptfork.BranchForkPoints(sess, be, msgs, liveAssistantID) {
+	for i, point := range transcriptfork.BranchForkPoints(sess, be, msgs, turnRunning) {
 		if point.Forkable {
 			ids = append(ids, msgs[i].ID)
 		}
@@ -2864,7 +2864,12 @@ func (s *chatSvc) buildRunRequest(
 	if sess.HasPendingFork() {
 		req.ProviderSessionID = sess.PendingForkProviderSessionID
 		if forkAnchor == "" {
-			req.ForkAnchor = sess.PendingForkAnchor
+			// 分叉时记下的位置按源会话此刻的状态重新定位(分叉之后原对话可能又聊了几轮)。
+			anchor, err := transcriptfork.ResolvePendingForkAnchor(ctx, sess, be)
+			if err != nil {
+				return agentruntime.RunRequest{}, err
+			}
+			req.ForkAnchor = anchor
 		}
 		req.ForkSession = true
 		req.FreshSession = false

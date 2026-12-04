@@ -976,17 +976,20 @@ describe("useChatSession", () => {
   // 分叉资格是会话级、由后端每次 LoadSession 按整条转录重算的：翻页 / 新一轮开始后
   // 旧回复的资格会变，增量读也必须用响应里的新列表整体替换手上的那份。
   it("Given a later LoadChatSession response, When an incremental reload lands, Then forkableMessageIds replaces the previous list", async () => {
+    const session = {
+      id: 9,
+      agentId: 1,
+      agentName: "Eng",
+      title: "x",
+      agentStatus: "idle",
+      lastMessageAt: 0,
+      createtime: 0,
+    };
     loadChatSession.mockResolvedValueOnce({
-      session: {
-        id: 9,
-        agentId: 1,
-        agentName: "Eng",
-        title: "x",
-        agentStatus: "idle",
-        lastMessageAt: 0,
-        createtime: 0,
-      },
+      session,
       messages: [],
+      messageIds: [],
+      version: 5,
       forkableMessageIds: [2, 3],
     });
     const { result } = renderHook(() => useChatSession(9));
@@ -994,22 +997,21 @@ describe("useChatSession", () => {
     expect(result.current.forkableMessageIds).toEqual(new Set([2, 3]));
 
     loadChatSession.mockResolvedValueOnce({
-      session: {
-        id: 9,
-        agentId: 1,
-        agentName: "Eng",
-        title: "x",
-        agentStatus: "idle",
-        lastMessageAt: 0,
-        createtime: 0,
-      },
+      session,
       messages: [],
+      messageIds: [],
+      version: 5,
       forkableMessageIds: [4],
     });
     await act(async () => {
       await result.current.reload();
     });
 
+    // 第二次读必须真的是增量读(带游标),否则这条用例证明不了「增量读也整体替换」。
+    expect(loadChatSession).toHaveBeenLastCalledWith({
+      sessionId: 9,
+      sinceVersion: 5,
+    });
     expect(result.current.forkableMessageIds).toEqual(new Set([4]));
   });
 

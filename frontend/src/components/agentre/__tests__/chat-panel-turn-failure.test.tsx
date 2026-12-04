@@ -120,8 +120,9 @@ vi.mock("../task-progress/derive", () => ({
   deriveTaskProgress: () => ({ total: 0, done: 0 }),
 }));
 vi.mock("../capability/use-capabilities", () => {
+  // 失败卡的「重试这一轮」只给能重写一轮的后端(fork_session),这里桩的就是那样的后端。
   const caps = {
-    has: () => false,
+    has: (cap: string) => cap === "fork_session",
     permissionModeMeta: {
       allowedModes: [],
       defaultMode: "default",

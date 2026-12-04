@@ -177,3 +177,40 @@ func TestRun_ForkSessionReportsForkedSessionID(t *testing.T) {
 		})
 	})
 }
+
+// TestCCLaunchSessionID_ForkReportsTheNewSession 锁住:分叉起的子进程从一开始就接在新会话
+// (--fork-session 配的 --session-id)上,不是源会话。这个进程会常驻给分支后面几轮复用,
+// 每一轮起步都把它当 provider 会话报出去(chat_svc 在 runner-start 就落库、agentred 记进
+// 自家会话行)—— 报成源会话 id,分支就指回原对话,下一次续聊写进原对话的 CLI 会话。
+func TestCCLaunchSessionID_ForkReportsTheNewSession(t *testing.T) {
+	Convey("Given 分叉起进程:请求里是源会话,--session-id 是新会话", t, func() {
+		spec := ccLaunchSpec{
+			Req:         agentruntime.RunRequest{ProviderSessionID: "sess-source", ForkSession: true},
+			SessionUUID: "sess-forked",
+		}
+		Convey("Then 进程报的是新会话", func() {
+			So(ccLaunchSessionID(spec), ShouldEqual, "sess-forked")
+		})
+	})
+	Convey("Given 重新生成(带锚点分叉)", t, func() {
+		spec := ccLaunchSpec{
+			Req:         agentruntime.RunRequest{ProviderSessionID: "sess-old", ForkAnchor: "uuid-1"},
+			SessionUUID: "sess-regen",
+		}
+		Convey("Then 同样报新会话", func() {
+			So(ccLaunchSessionID(spec), ShouldEqual, "sess-regen")
+		})
+	})
+	Convey("Given 纯 resume(不传 --session-id)", t, func() {
+		spec := ccLaunchSpec{Req: agentruntime.RunRequest{ProviderSessionID: "sess-old"}}
+		Convey("Then 报的就是续写的那个会话", func() {
+			So(ccLaunchSessionID(spec), ShouldEqual, "sess-old")
+		})
+	})
+	Convey("Given 全新会话", t, func() {
+		spec := ccLaunchSpec{SessionUUID: "sess-new"}
+		Convey("Then 报 --session-id", func() {
+			So(ccLaunchSessionID(spec), ShouldEqual, "sess-new")
+		})
+	})
+}

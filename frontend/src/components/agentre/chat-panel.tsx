@@ -1393,8 +1393,10 @@ function ChatPanel({
                               text: t("chatPanel.errorCard.continueMessage"),
                             });
                           }}
-                          onRetryTurn={(messageId) =>
-                            handleRetryTurn(messageId)
+                          onRetryTurn={
+                            supportsForkSession
+                              ? (messageId) => handleRetryTurn(messageId)
+                              : undefined
                           }
                           backendType={session?.backendType}
                           onRerun={

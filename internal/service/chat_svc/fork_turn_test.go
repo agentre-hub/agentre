@@ -73,6 +73,9 @@ func branchSession(anchor string) *chat_entity.Session {
 func expectBranchSendMocks(t *testing.T, m *chatMocks, sess *chat_entity.Session) *sessionWriteLog {
 	t.Helper()
 	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
+	// branchSession 的来源(90)已删:派生只能按分叉那一刻记下的锚点。来源还在的用例换一个
+	// 来源 id 自己声明。
+	m.session.EXPECT().Find(gomock.Any(), int64(90)).Return(nil, nil).AnyTimes()
 	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
 		ID: 7, Name: "Claude", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
 	}, nil)
@@ -216,6 +219,34 @@ func TestSend_BranchFirstTurnDerivesFromSourceProviderSession(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestSend_BranchFirstTurnResolvesTheForkPointAgainstTheSourceAsItIsNow 钉住:分叉时记下的
+// 「整段派生」只对分叉那一刻的源会话成立。分叉之后原对话照常续聊(spec 硬不变量:原对话不受
+// 影响),源 CLI 会话的末尾早已不是分叉点 —— 首轮仍按「整段」派生,分支的 agent 会记得分叉点
+// 之后原对话里的每一轮,而分支的转录里没有它们。派生点要按源会话**此刻**的转录重新定位。
+func TestSend_BranchFirstTurnResolvesTheForkPointAgainstTheSourceAsItIsNow(t *testing.T) {
+	convey.Convey("Given 分叉的是当时最后一条回复,之后原对话又聊了一轮, When 分支发第一条消息, Then 派生点是分叉点之后那条 user 消息记的位置", t, func() {
+		sess := branchSession("")
+		sess.ForkedFromSessionID = 91
+		runner := &branchForkRunner{requests: make(chan agentruntime.RunRequest, 1), newID: "cc-branch-new"}
+		m, _ := branchSendEnv(t, sess, runner)
+		m.session.EXPECT().Find(gomock.Any(), int64(91)).Return(&chat_entity.Session{
+			ID: 91, AgentID: 7, ProviderSessionID: "cc-source", Status: consts.ACTIVE,
+		}, nil).AnyTimes()
+		m.message.EXPECT().ListMeta(gomock.Any(), int64(91)).Return([]*chat_entity.Message{
+			{ID: 899, SessionID: 91, Role: "user", Seq: 1},
+			{ID: 900, SessionID: 91, Role: "assistant", Seq: 2, DurationMs: 10},
+			{ID: 901, SessionID: 91, Role: "user", Seq: 3, ForkAnchor: "cc-uuid-900"},
+			{ID: 902, SessionID: 91, Role: "assistant", Seq: 4, DurationMs: 10},
+		}, nil).AnyTimes()
+		m.session.EXPECT().CompleteFork(gomock.Any(), int64(100), "cc-branch-new").Return(nil).Times(1)
+		req := sendBranchFirstTurn(t, m, runner)
+
+		assert.Equal(t, "cc-source", req.ProviderSessionID)
+		assert.True(t, req.ForkSession)
+		assert.Equal(t, "cc-uuid-900", req.ForkAnchor, "派生到分叉点为止,不带上原对话之后那一轮")
+	})
 }
 
 // TestSend_BranchFirstTurnSuccessClaimsForkedSession 钉住派生成功的落地:派出新 id 时认领它,

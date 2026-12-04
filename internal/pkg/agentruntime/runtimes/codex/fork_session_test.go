@@ -18,12 +18,14 @@ import (
 type forkSession struct {
 	*cliModelRuntimeSession
 
-	mu        sync.Mutex
-	forks     []string
-	rewinds   []string
-	turnSids  []string
-	forkErr   error
-	forkedSid string
+	mu    sync.Mutex
+	forks []string
+	// forkSources 是每次派生时「从哪条线程派生」(派生前的当前线程)。
+	forkSources []string
+	rewinds     []string
+	turnSids    []string
+	forkErr     error
+	forkedSid   string
 }
 
 func newForkSession(sid string) *forkSession {
@@ -33,6 +35,7 @@ func newForkSession(sid string) *forkSession {
 func (s *forkSession) ForkThread(_ context.Context, turnsAfter string) (string, error) {
 	s.mu.Lock()
 	s.forks = append(s.forks, turnsAfter)
+	s.forkSources = append(s.forkSources, s.sid)
 	err, next := s.forkErr, s.forkedSid
 	s.mu.Unlock()
 	if err != nil {
@@ -163,6 +166,53 @@ func TestRun_GivenForkFails_WhenTheTurnCannotStart_ThenTheSessionIsAbandoned(t *
 	require.ErrorContains(t, err, "thread/fork failed")
 	assert.Empty(t, sess.startedThreads(), "派生失败时不能开轮")
 	assert.Zero(t, r.pool.Len())
+}
+
+// Given 分支首轮派生成功、开轮之后失败(chat_svc 不认领新线程,待派生留着), When 下一次
+// 发送再带 ForkSession 从源线程派生, Then 必须从请求里的源线程派生 —— 池里那条会话此刻
+// 指着上一次派生出来的线程,从它派生会把失败那一轮(以及按它数的分叉位置)带进分支。
+func TestRun_GivenPooledSessionFromAnEarlierFork_WhenForkSessionRetries_ThenItForksFromTheRequestedSource(t *testing.T) {
+	var (
+		mu       sync.Mutex
+		sessions []*forkSession
+	)
+	t.Cleanup(SetSessionFactoryForTest(func(req agentruntime.RunRequest, _ map[string]string, _ string) (cxSessionHandle, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		sess := newForkSession(req.ProviderSessionID)
+		sess.forkedSid = "thread-forked-" + string(rune('1'+len(sessions)))
+		sessions = append(sessions, sess)
+		return sess, nil
+	}))
+	r := NewWithPool(nil)
+	req := agentruntime.RunRequest{
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:    string(engine_profile_entity.TypeCodex),
+				EnvJSON: "{}",
+			},
+		},
+		SessionID: 74, Cwd: t.TempDir(), UserText: "hi",
+		ProviderSessionID: "thread-source", ForkSession: true, ForkAnchor: "1",
+	}
+
+	out, _, err := r.Run(context.Background(), req)
+	require.NoError(t, err)
+	drainRun(t, out)
+	out, _, err = r.Run(context.Background(), req)
+	require.NoError(t, err)
+	drainRun(t, out)
+
+	mu.Lock()
+	defer mu.Unlock()
+	var sources []string
+	for _, sess := range sessions {
+		sess.mu.Lock()
+		sources = append(sources, sess.forkSources...)
+		sess.mu.Unlock()
+	}
+	assert.Equal(t, []string{"thread-source", "thread-source"}, sources,
+		"每次派生都从请求里的源线程开始")
 }
 
 // 编译期确认测试替身满足 runtime 依赖的会话接口。

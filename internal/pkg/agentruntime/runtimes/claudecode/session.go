@@ -90,7 +90,7 @@ type ccLaunchSpec struct {
 // Stream 实际上调用 Session.Turn,跨多个 turn 复用同一个子进程。
 type ccClientAdapter struct {
 	sess *claudecode.Session
-	sid  string // 由 OpenSession 时的 --session-id 决定;首个 turn 后用 sess.SessionID() 覆盖
+	sid  string // 启动时接上的会话,见 ccLaunchSessionID
 }
 
 func (a *ccClientAdapter) ID() string { return a.sid }
@@ -455,11 +455,20 @@ var ccSessionFactory = func(spec ccLaunchSpec) (ccSessionHandle, error) {
 	if err != nil {
 		return nil, err
 	}
-	sid := spec.Req.ProviderSessionID
-	if sid == "" {
-		sid = spec.SessionUUID
+	return &ccClientAdapter{sess: sess, sid: ccLaunchSessionID(spec)}, nil
+}
+
+// ccLaunchSessionID 是新起的子进程「此刻接在哪个 provider 会话上」:进程常驻复用时,
+// 之后每一轮的 RunResult 起步都报它(帧流走完才换成 CLI 报回的 id)。
+//
+// 只有纯 resume 接在请求里的那个会话上;分叉(分支首轮 / 带锚点的重新生成)与全新会话
+// 都落在 --session-id 指定的新会话上 —— 分叉时把源会话 id 报出去,会让分支 / 被重写的
+// 会话指回源会话,下一轮在源会话上续写。
+func ccLaunchSessionID(spec ccLaunchSpec) string {
+	if ccResumePlanFor(spec.Req).pureResume() || spec.SessionUUID == "" {
+		return spec.Req.ProviderSessionID
 	}
-	return &ccClientAdapter{sess: sess, sid: sid}, nil
+	return spec.SessionUUID
 }
 
 // SetSessionFactoryForTest 仅测试用;restore 闭包恢复默认。

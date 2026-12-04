@@ -250,7 +250,9 @@ describe("ErrorCard · exits per failure kind", () => {
     },
   );
 
-  it("Given the footer already offers 重新生成, When an unknown failure renders, Then the card keeps 继续 and the page shows 重新生成 once", () => {
+  // 桌面默认档的页脚图标只在悬停 / 聚焦时显形:失败卡是这一轮唯一一直看得见的出口,
+  // 「重新生成」不能因为页脚藏着一个图标就从卡上消失。
+  it("Given the footer icons only appear on hover, When an unknown failure renders, Then the card itself keeps 重新生成", () => {
     const card = renderFailed(
       failedRow("API error 500: upstream exploded", {
         durationMs: 12_400,
@@ -262,6 +264,22 @@ describe("ErrorCard · exits per failure kind", () => {
     expect(
       within(card).getByText(t("chat.errorCard.fact.unknown")),
     ).toBeInTheDocument();
+    expect(buttonNames(card)).toEqual([
+      t("chat.errorCard.continue"),
+      t("chat.actions.regenerate"),
+      t("chat.errorCard.details"),
+    ]);
+  });
+
+  it("Given the footer icons are always visible (compact density), When an unknown failure renders, Then the card keeps 继续 and the page shows 重新生成 once", () => {
+    const card = renderFailed(
+      failedRow("API error 500: upstream exploded", {
+        durationMs: 12_400,
+        model: "claude-sonnet-4-5",
+      }),
+      { onRerun: vi.fn(), onContinue: vi.fn(), metaDensity: "compact" },
+    );
+
     expect(buttonNames(card)).toEqual([
       t("chat.errorCard.continue"),
       t("chat.errorCard.details"),

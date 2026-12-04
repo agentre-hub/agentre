@@ -390,6 +390,31 @@ describe("ChatPanel · 确认分叉后打开新 tab", () => {
     );
   });
 
+  // 请求一旦发出,新对话就会在后端建出来:此刻关掉确认框既撤不回分叉,还会让结果回来时
+  // 悄悄切到新 tab(或把用户刚为另一条回复打开的确认框一起关掉)。在途时框必须留着。
+  it("Given a fork request in flight, When Esc or Cancel is used, Then the dialog stays until the request settles", async () => {
+    const pending = deferred<{ sessionId: number }>();
+    appMocks.ForkChatSession.mockReturnValue(pending.promise);
+    const user = userEvent.setup();
+
+    render(<ChatPanel active sessionId={42} />);
+    await waitFor(() => expect(screen.getByText("done")).toBeInTheDocument());
+
+    await user.click(screen.getByRole("button", { name: /Fork to new chat/ }));
+    await user.click(screen.getByRole("button", { name: "Fork" }));
+    await waitFor(() => expect(appMocks.ForkChatSession).toHaveBeenCalled());
+
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(screen.getByText("Fork to a new chat")).toBeInTheDocument();
+
+    pending.resolve({ sessionId: 78 });
+    await waitFor(() =>
+      expect(screen.queryByText("Fork to a new chat")).toBeNull(),
+    );
+    expect(sessionTabIds()).toEqual([42, 78]);
+  });
+
   it("Given ForkChatSession rejects, Then the error shows the backend reason and no new tab opens", async () => {
     appMocks.ForkChatSession.mockRejectedValue(
       new Error("fork source session is gone"),

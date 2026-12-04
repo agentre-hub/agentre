@@ -81,7 +81,8 @@ function ChatPanelConfirmDialogs({
       <Dialog
         open={pendingForkId !== null}
         onOpenChange={(open) => {
-          if (!open) setPendingForkId(null);
+          // 请求在途时新对话已经在建:关框撤不回分叉,框留到请求落定再由 confirmFork 收起。
+          if (!open && !forkInFlight) setPendingForkId(null);
         }}
       >
         <DialogContent className="sm:max-w-md">
@@ -97,6 +98,7 @@ function ChatPanelConfirmDialogs({
             <Button
               variant="outline"
               size="sm"
+              disabled={forkInFlight}
               onClick={() => setPendingForkId(null)}
             >
               {t("common.cancel")}

@@ -25,7 +25,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/transcriptfork"
-	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
 )
 
 // forkTitleSuffix 是分支会话的标题后缀。标题是**数据**(会话标题从不翻译),所以后缀写
@@ -66,7 +65,7 @@ func (s *chatSvc) Fork(ctx context.Context, req *ForkRequest) (*ForkResponse, er
 	if err != nil {
 		return nil, err
 	}
-	anchor, err := transcriptfork.BranchForkAnchor(ctx, sess, be, msgs, s.liveForkAssistantID(sess.ID, msgs), at)
+	anchor, err := transcriptfork.BranchForkAnchor(ctx, sess, be, msgs, s.forkTurnRunning(sess.ID), at)
 	if err != nil {
 		return nil, err
 	}
@@ -116,30 +115,18 @@ func (s *chatSvc) forkBackend(ctx context.Context, sess *chat_entity.Session) (*
 	return engine_profile_entity.NewBackend(profile, ""), nil
 }
 
-// liveForkAssistantID 交回此刻正在生成的那条 assistant 消息 id(0 = 没有在跑的轮)。
-// 判据是内存里的在跑轮次登记表,不拿库里的 agent_status 或消息耗时代替:导入的历史消息
-// 没写耗时,崩溃后没清掉的状态还会一直留着 running,两者都会把可分叉的回复判错。
-// 自主轮(CLI 自己起的一轮、后台任务续轮)不走 activeCancels,但它同样在往最后那条
-// assistant 上写内容,所以再看自主轮的在跑登记(autoTurnsInFlight)。不能看 autoWatchers:
-// 监听器在 Claude Code 会话起过一轮后整段生命周期都挂着,挂着 ≠ 有轮在跑,拿它当判据
-// 会让最新那条回复永远「还在生成中」。
-func (s *chatSvc) liveForkAssistantID(sessionID int64, msgs []*chat_entity.Message) int64 {
-	_, running := s.activeCancels.Load(sessionID)
-	if !running {
-		running = s.autonomousTurnInFlight(sessionID)
+// forkTurnRunning 报告这条会话此刻有没有一轮在跑(在跑那一轮的回复不能分叉)。判据是
+// 内存里的在跑轮次登记表,不拿库里的 agent_status 或消息耗时代替:导入的历史消息没写耗时,
+// 崩溃后没清掉的状态还会一直留着 running,两者都会把可分叉的回复判错。
+// 自主轮(CLI 自己起的一轮、后台任务续轮)不走 activeCancels,但它同样在往转录末尾写内容,
+// 所以再看自主轮的在跑登记(autoTurnsInFlight)。不能看 autoWatchers:监听器在 Claude Code
+// 会话起过一轮后整段生命周期都挂着,挂着 ≠ 有轮在跑,拿它当判据会让最新那条回复永远
+// 「还在生成中」。
+func (s *chatSvc) forkTurnRunning(sessionID int64) bool {
+	if _, running := s.activeCancels.Load(sessionID); running {
+		return true
 	}
-	return liveAssistantMessageID(running, msgs)
-}
-
-// liveAssistantMessageID 是「在跑的那一轮的 assistant 消息」的唯一一处判据。
-func liveAssistantMessageID(activeTurn bool, msgs []*chat_entity.Message) int64 {
-	if !activeTurn {
-		return 0
-	}
-	if i := view.LastTurnAssistantIndex(msgs); i >= 0 {
-		return msgs[i].ID
-	}
-	return 0
+	return s.autonomousTurnInFlight(sessionID)
 }
 
 // forkedSession 按原会话造出新会话行:归属与执行配置整份继承(决策 8:CLI 会话只在执行

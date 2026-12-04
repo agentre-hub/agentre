@@ -494,7 +494,11 @@ func (r *Runtime) acquireSession(req agentruntime.RunRequest, env map[string]str
 		return cxSessionFactory(req, env, cwd)
 	}
 	identity := launchIdentity(req)
-	if req.SessionID > 0 {
+	if req.SessionID > 0 && req.ForkSession {
+		// 分支首轮派生的来源是请求里的源线程。池里的会话(上一次派生没被认领、或别的线程)
+		// 指着的不是它,复用会从错的线程派生 —— 摘掉,按请求重开。
+		r.pool.Remove(sessionKey(req.SessionID))
+	} else if req.SessionID > 0 {
 		key := sessionKey(req.SessionID)
 		// 启动身份未变才复用池内 app-server;变了(含池里那条从没记过身份)由池当场
 		// 驱逐,见 CLISessionPool.GetWithIdentity。

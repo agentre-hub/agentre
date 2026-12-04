@@ -254,6 +254,40 @@ describe("ChatPanel · 重新生成 / 编辑按 fork_session 门控", () => {
     expect(screen.queryByRole("button", { name: /^Edit$/ })).toBeNull();
   });
 
+  // 「重试这一轮」走的同样是 RegenerateChatMessage:不支持重写一轮的后端点了只会被后端拒掉。
+  it("Given a backend without fork_session and a transiently failed turn, Then the error card offers no retry", async () => {
+    capsStore.set = ["abort"];
+    sessionStore.messages = [
+      completedTurn[0],
+      { ...completedTurn[1], errorText: "API Error: 529 overloaded" },
+    ];
+
+    render(<ChatPanel active sessionId={42} />);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("turn-error-card")).toBeInTheDocument(),
+    );
+    expect(
+      screen.queryByRole("button", { name: "Retry this turn" }),
+    ).toBeNull();
+  });
+
+  it("Given a backend with fork_session and a transiently failed turn, Then the error card offers retry", async () => {
+    capsStore.set = ["abort", "fork_session"];
+    sessionStore.messages = [
+      completedTurn[0],
+      { ...completedTurn[1], errorText: "API Error: 529 overloaded" },
+    ];
+
+    render(<ChatPanel active sessionId={42} />);
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Retry this turn" }),
+      ).toBeInTheDocument(),
+    );
+  });
+
   it("Given a backend that advertises fork_session, Then regenerate and edit both render", async () => {
     capsStore.set = ["abort", "fork_session"];
 

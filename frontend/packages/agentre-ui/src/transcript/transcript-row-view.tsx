@@ -692,8 +692,8 @@ function CompactMessageMeta({
   );
 }
 
-// 页脚的 meta 段（模型 · token · 耗时 · 速度）出不出现。页脚没有这一段时也不画图标组，
-// 所以它同时决定这一行要不要出现。
+// 页脚的 meta 段（模型 · token · 耗时 · 速度）出不出现。图标组不看它：有可复制的输出、
+// 或给了重新生成 / 分叉就画（见 AssistantMessageActions 的 hasIcons）。
 function showsMessageMeta({
   durationMs,
   liveTurn,
@@ -1584,6 +1584,9 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
   fallbackModel = "",
 }: TranscriptRowViewProps) {
   const ctx = React.useContext(TranscriptRenderContext);
+  // 页脚图标组常显(触屏 / 紧凑档)还是悬停才显形 —— 与 AssistantMessageActions 同一判据。
+  // 钩子要在下面任何提前返回之前调用。
+  const touch = useTouch();
   // local_command 行无 message 引用,独立成卡(无头像/footer chrome)在此提前返回。
   if (row.item.type === "local_command") {
     return (
@@ -1644,9 +1647,13 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
     row.isLastOfMessage &&
     isAssistant &&
     (m.durationMs > 0 || copyText !== "" || liveTurn != null);
-  // 「重新生成」现在住在页脚图标组里：页脚在、处理函数在，它就有一个。错误卡据此
-  // 不在自己身上再画一份。
-  const footerHasRerun = showsAssistantFooter && rerunHandler !== undefined;
+  // 「重新生成」住在页脚图标组里。错误卡只在页脚那一个**一直看得见**时(触屏 / 紧凑档)
+  // 不再画自己那份;桌面默认档的图标悬停才显形,失败卡是唯一常显的出口,得留着。
+  const footerIconsAlwaysVisible = touch || ctx?.metaDensity === "compact";
+  const footerHasRerun =
+    showsAssistantFooter &&
+    rerunHandler !== undefined &&
+    footerIconsAlwaysVisible;
 
   const tailAttachments = row.isLastOfMessage ? (
     <>

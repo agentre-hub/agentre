@@ -184,4 +184,16 @@ describe("对话头部 · 分叉自", () => {
       within(forkOrigin()).getByTitle(`Forked from ${SOURCE_TITLE}`),
     ).toBeVisible();
   });
+
+  // 窄头部把标签与标题都收起、图标又 aria-hidden 时,读屏只剩这段的可访问名:来源已删的
+  // 纯文本段与可点的那段一样,自己带着「分叉自 <标题>」,而不是靠读屏不一定念的 title。
+  it("names the deleted-source segment for assistive technology", () => {
+    renderHeader(branch({ forkedFromDeleted: true }));
+
+    expect(
+      within(forkOrigin()).getByRole("note", {
+        name: `Forked from ${SOURCE_TITLE}`,
+      }),
+    ).toBeInTheDocument();
+  });
 });

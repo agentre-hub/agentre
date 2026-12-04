@@ -524,6 +524,21 @@ func TestLoadSession_ForkableMessageIDs(t *testing.T) {
 		assert.Contains(t, resp.ForkableMessageIDs, int64(104), "更早的已完成回复仍可分叉")
 	})
 
+	// 回归:轮中切换模型会在正在生成的回复之后立刻落一条旁白行(assistant 角色、只有 notice
+	// 块)。读路径只拿元数据判资格,旁白行没有正文,不能被当成「在跑的那条回复」—— 否则真正
+	// 在生成的那条(codex 的分叉位置恒定得出)会被放行分叉。
+	convey.Convey("轮中切换模型落了旁白行,正在生成的那条回复仍然不分叉", t, func() {
+		m := setupChatTest(t)
+		f := newForkFixture(t)
+		notice := &chat_entity.Message{ID: 107, SessionID: f.sess.ID, Role: "assistant", Seq: 7}
+		release := chat_svc.MarkTurnActiveForTest(m.svc, f.sess.ID)
+		t.Cleanup(release)
+		resp := loadForkedSession(t, m, f.sess, append(f.msgs, notice), engine_profile_entity.TypeCodex)
+
+		assert.NotContains(t, resp.ForkableMessageIDs, int64(106), "正在生成的那条回复不能分叉")
+		assert.Contains(t, resp.ForkableMessageIDs, int64(104), "更早的已完成回复仍可分叉")
+	})
+
 	// 回归（e2e 抓到）：Claude Code 会话起过一轮后整段生命周期都挂着自主续轮监听器，
 	// 监听器在 ≠ 有轮在跑 —— 否则最新那条回复永远「还在生成中」，不能分叉。
 	convey.Convey("挂着自主续轮监听器但没有自主轮在跑,最后一条回复照样可分叉", t, func() {
