@@ -208,7 +208,8 @@
       "send": "发送失败：{{msg}}",
       "steerUnsupported": "当前引擎不支持在生成中追加消息，请等本轮结束后再发送",
       "stop": "停止失败：{{msg}}",
-      "stopBackgroundTask": "停止后台任务失败：{{msg}}"
+      "stopBackgroundTask": "停止后台任务失败：{{msg}}",
+      "stopChildSession": "停止子会话失败：{{msg}}"
     },
     "header": {
       "newSessionTitle": "新对话 · {{name}}",

@@ -5,6 +5,11 @@ const navigate = vi.fn();
 
 vi.mock("react-router-dom", () => ({ useNavigate: () => navigate }));
 
+const sonnerMocks = vi.hoisted(() => ({
+  toast: { error: vi.fn(), success: vi.fn() },
+}));
+vi.mock("sonner", () => sonnerMocks);
+
 vi.mock("../../../wailsjs/go/app/App", () => ({
   AnswerToolApproval: vi.fn(),
   AnswerToolPermission: vi.fn(),
@@ -54,6 +59,8 @@ beforeEach(() => {
   vi.mocked(ResolveSessionURL).mockReset();
   vi.mocked(BrowserOpenURL).mockReset();
   vi.mocked(WorkspaceFsClaimPath).mockReset();
+  sonnerMocks.toast.error.mockReset();
+  sonnerMocks.toast.success.mockReset();
   useChatTabsStore.setState({ tabs: [], activeTabId: null });
   useFilePreviewTabsStore.setState({ previewTabsBySession: {} });
   useFileSettingsStore.setState({ settings: { openAction: "preview" } });
@@ -289,10 +296,14 @@ describe("useDesktopTranscriptPorts 的 stopSession", () => {
     await result.current.stopSession?.(42);
 
     expect(StopChatMessage).toHaveBeenCalledWith({ sessionId: 42 });
+    expect(sonnerMocks.toast.error).not.toHaveBeenCalled();
 
     vi.mocked(StopChatMessage).mockRejectedValue(new Error("no active turn"));
     await expect(result.current.stopSession?.(42)).rejects.toThrow(
       "no active turn",
+    );
+    expect(sonnerMocks.toast.error).toHaveBeenCalledWith(
+      "Couldn't stop the session: no active turn",
     );
   });
 });

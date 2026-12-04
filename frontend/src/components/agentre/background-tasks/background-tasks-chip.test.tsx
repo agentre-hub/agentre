@@ -865,3 +865,29 @@ describe("BackgroundTasksChip processes", () => {
     expect(onKill).toHaveBeenCalledWith(proc);
   });
 });
+
+// 异步 agrctl 卡的停止键由芯片原样转交给 onStopSession(行上没有 CLI taskId)。
+describe("BackgroundTasksChip — async agrctl stop", () => {
+  it("Given a running async task, When the popover is opened with onStopSession, Then the row stops the child session", async () => {
+    const onStopSession = vi.fn();
+    const asyncTask: BackgroundTask = {
+      toolUseId: "tu-async",
+      kind: "agrctl_async",
+      description: "map the repo",
+      status: "running",
+      subagentType: "Explore",
+      childSessionId: 5343,
+    };
+    render(
+      <PanelShownContext.Provider value={true}>
+        <BackgroundTasksChip
+          tasks={[asyncTask]}
+          onStopSession={onStopSession}
+        />
+      </PanelShownContext.Provider>,
+    );
+    await openChip();
+    await userEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(onStopSession).toHaveBeenCalledWith(asyncTask);
+  });
+});

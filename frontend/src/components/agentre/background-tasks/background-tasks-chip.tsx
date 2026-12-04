@@ -25,6 +25,8 @@ type BackgroundTasksChipProps = {
   tasks: BackgroundTask[];
   onClearCompleted?: () => void;
   onStopTask?: PendingAction<BackgroundTask>;
+  // 异步 agrctl 卡托管的子会话的停止键;与 onStopTask 分开,它不需要 CLI taskId。
+  onStopSession?: PendingAction<BackgroundTask>;
   onLocateTask?: (task: BackgroundTask) => void;
   // 会话留下的存活进程;有进程时按钮即使没有运行中的任务也保留。
   processes?: SessionProcess[];
@@ -43,6 +45,7 @@ export function BackgroundTasksChip({
   tasks,
   onClearCompleted,
   onStopTask,
+  onStopSession,
   onLocateTask,
   processes,
   onOpenProcess,
@@ -195,6 +198,7 @@ export function BackgroundTasksChip({
           tasks={tasks}
           onClearCompleted={onClearCompleted}
           onStopTask={onStopTask}
+          onStopSession={onStopSession}
           processes={processes}
           onOpenProcess={onOpenProcess}
           onPreviewProcess={onPreviewProcess}

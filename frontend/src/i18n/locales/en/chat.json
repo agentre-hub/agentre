@@ -208,7 +208,8 @@
       "send": "Send failed: {{msg}}",
       "steerUnsupported": "This engine cannot accept messages mid-turn. Wait for the current turn to finish.",
       "stop": "Stop failed: {{msg}}",
-      "stopBackgroundTask": "Failed to stop background task: {{msg}}"
+      "stopBackgroundTask": "Failed to stop background task: {{msg}}",
+      "stopChildSession": "Couldn't stop the session: {{msg}}"
     },
     "header": {
       "newSessionTitle": "New chat · {{name}}",

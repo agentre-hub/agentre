@@ -463,4 +463,84 @@ describe("deriveBackgroundTasks: agrctl 子代理卡", () => {
       deriveBackgroundTasks([makeMessage(1, [card("agrctl_send", false)])], []),
     ).toEqual([]);
   });
+
+  // 异步 send 常跑在前台 shell 调用里(没有 run_in_background),它仍然算「派出去还在
+  // 跑的活」:归在「子代理」一节,停止走子会话。
+  const asyncCard = (
+    subagent: Record<string, unknown>,
+    extra: Record<string, unknown> = {},
+  ) =>
+    ({
+      type: "tool_use",
+      toolUseId: "tu-async",
+      toolName: "Bash",
+      toolInput: { command: 'agrctl send --agent Explore "map repo"' },
+      subagent: {
+        origin: "agrctl",
+        kind: "agrctl_async",
+        status: "running",
+        taskDescription: "map repo",
+        childSessionId: 5343,
+        toolUses: 3,
+        model: "claude-sonnet-4-5",
+        subagentType: "Explore",
+        ...subagent,
+      },
+      ...extra,
+    }) as unknown as chat_svc.ChatBlock;
+
+  it("Given an async agrctl card in a foreground shell call, When derived, Then it is a subagent task carrying the agent, task, child session and runtime facts", () => {
+    const [task] = deriveBackgroundTasks(
+      [makeMessage(1700000000000, [asyncCard({})])],
+      [],
+    );
+    expect(task).toMatchObject({
+      toolUseId: "tu-async",
+      kind: "agrctl_async",
+      description: "map repo",
+      status: "running",
+      startedAt: 1700000000000,
+      childSessionId: 5343,
+      subagentType: "Explore",
+      model: "claude-sonnet-4-5",
+      toolUses: 3,
+    });
+  });
+
+  it("Given an async agrctl card without a dispatch canonical or a subagent type, When derived, Then the target agent comes from its child run", () => {
+    const [task] = deriveBackgroundTasks(
+      [],
+      [
+        asyncCard({
+          subagentType: undefined,
+          runs: [
+            {
+              id: "r1",
+              index: 0,
+              agent: "general-purpose",
+              task: "map repo",
+              status: "running",
+            },
+          ],
+        }),
+      ],
+    );
+    expect(task.subagentType).toBe("general-purpose");
+  });
+
+  it("Given an async agrctl card that settled, When derived, Then it keeps its child session so the row clears like any ended task", () => {
+    const [task] = deriveBackgroundTasks(
+      [makeMessage(1, [asyncCard({ status: "completed" })])],
+      [],
+    );
+    expect(task.status).toBe("completed");
+    expect(task.childSessionId).toBe(5343);
+    expect(
+      deriveBackgroundTasks(
+        [makeMessage(1, [asyncCard({ status: "completed" })])],
+        [],
+        new Set(["tu-async"]),
+      ),
+    ).toEqual([]);
+  });
 });

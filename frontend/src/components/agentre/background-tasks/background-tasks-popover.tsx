@@ -15,6 +15,7 @@ import { useTranslation } from "react-i18next";
 import { cn, shortenModelName } from "@agentre-hub/agentre-ui";
 
 import type { BackgroundTask, SessionProcess } from "./types";
+import { isSubagentKind } from "./types";
 
 // formatElapsed 将毫秒数格式化为紧凑耗时字符串（computed — 不走 t()）。
 // < 60s → "12s"  |  < 60m → "3m 05s"  |  else → "1h 02m"
@@ -44,6 +45,9 @@ type BackgroundTasksPopoverContentProps = {
   onClearCompleted?: () => void;
   // onStopTask 停掉一个正在运行的后台任务/子 agent(仅当 backend 支持且该行有 taskId)。
   onStopTask?: PendingAction<BackgroundTask>;
+  // onStopSession 停掉一条异步 agrctl 卡托管的子会话:它没有 CLI taskId,与
+  // onStopTask 互斥(异步行只走这里)。
+  onStopSession?: PendingAction<BackgroundTask>;
   // onLocateTask 把对话滚到发起这个任务的那张卡片(仅当该任务的消息已落库)。
   onLocateTask?: (task: BackgroundTask) => void;
   // 会话留下的存活进程;按钮回调只在宿主提供时才渲染对应按钮。
@@ -79,6 +83,7 @@ export function BackgroundTasksPopoverContent({
   tasks,
   onClearCompleted,
   onStopTask,
+  onStopSession,
   onLocateTask,
   processes,
   onOpenProcess,
@@ -104,8 +109,8 @@ export function BackgroundTasksPopoverContent({
   const running = tasks.filter((tk) => tk.status === "running");
   // tasks 按发起顺序给进来;已结束页把最近的放最上面。
   const ended = tasks.filter((tk) => tk.status !== "running").reverse();
-  const agents = running.filter((tk) => tk.kind === "local_agent");
-  const commands = running.filter((tk) => tk.kind === "local_bash");
+  const agents = running.filter((tk) => isSubagentKind(tk.kind));
+  const commands = running.filter((tk) => !isSubagentKind(tk.kind));
 
   const renderRow = (task: BackgroundTask) => (
     <TaskRow
@@ -113,6 +118,7 @@ export function BackgroundTasksPopoverContent({
       task={task}
       now={now}
       onStopTask={onStopTask}
+      onStopSession={onStopSession}
       onLocateTask={onLocateTask}
     />
   );
@@ -248,15 +254,17 @@ function TaskRow({
   task,
   now,
   onStopTask,
+  onStopSession,
   onLocateTask,
 }: {
   task: BackgroundTask;
   now: number;
   onStopTask?: PendingAction<BackgroundTask>;
+  onStopSession?: PendingAction<BackgroundTask>;
   onLocateTask?: (task: BackgroundTask) => void;
 }) {
   const { t } = useTranslation();
-  const isSubagent = task.kind === "local_agent";
+  const isSubagent = isSubagentKind(task.kind);
   const [stopping, runStop] = usePendingAction();
 
   let elapsedLabel: string | undefined;
@@ -341,6 +349,14 @@ function TaskRow({
 
   const bodyClassName = "flex min-w-0 flex-1 items-start gap-2.5 px-2 py-1.5";
   const canLocate = task.messageId != null && onLocateTask != null;
+  // 异步 agrctl 卡没有 CLI task_id:停的是子会话;CLI 任务仍然只走 onStopTask。
+  const stopChildSession =
+    task.kind === "agrctl_async" && task.childSessionId != null
+      ? onStopSession
+      : undefined;
+  const stopCliTask =
+    task.kind !== "agrctl_async" && task.taskId ? onStopTask : undefined;
+  const stopTask = stopChildSession ?? stopCliTask;
 
   return (
     <li
@@ -364,10 +380,10 @@ function TaskRow({
       ) : (
         <div className={bodyClassName}>{body}</div>
       )}
-      {task.status === "running" && task.taskId && onStopTask && (
+      {task.status === "running" && stopTask && (
         <button
           type="button"
-          onClick={() => runStop(() => onStopTask(task))}
+          onClick={() => runStop(() => stopTask(task))}
           disabled={stopping}
           aria-busy={stopping || undefined}
           aria-label={t("chatPanel.backgroundTasks.stop")}
