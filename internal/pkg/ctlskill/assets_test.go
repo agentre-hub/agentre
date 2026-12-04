@@ -132,3 +132,21 @@ func TestAssets_DeviceNameSharedByMoreThanOneDevice(t *testing.T) {
 		}
 	}
 }
+
+// TestAssets_SkillSaysOneSendPerShellCommand：会话里一条 shell 命令只有第一个 send 出子代理卡，
+// 两份技能文档都要提醒一条命令只放一个 send，--session 续写没有卡。
+func TestAssets_SkillSaysOneSendPerShellCommand(t *testing.T) {
+	for name, source := range map[string]string{"SKILL.md": assetSkillMD(), "commands.md": assetCommandsMD()} {
+		flat := strings.Join(strings.Fields(source), " ")
+		for _, want := range []string{
+			"as a subagent card",
+			"only the first `send` in one shell command gets a card",
+			"one send per shell command",
+			"`--session` continuation gets no card",
+		} {
+			if !strings.Contains(flat, want) {
+				t.Fatalf("%s does not say %q", name, want)
+			}
+		}
+	}
+}

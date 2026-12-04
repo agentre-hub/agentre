@@ -259,6 +259,10 @@ running as deadlocks both sides, and `send --session` to your own session is ref
 Foreground shell tools time out (Claude Code's foreground Bash stops after 10 minutes), so for a
 long turn dispatch without `--wait` and run `wait <session>` as a background shell command.
 
+In an Agentre session the shell command that runs `send` shows in this session's transcript as a
+subagent card for the new session; only the first `send` in one shell command gets a card, so put
+one send per shell command. A `--session` continuation gets no card.
+
 ## `wait`
 
 ```

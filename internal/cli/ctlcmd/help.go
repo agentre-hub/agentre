@@ -73,6 +73,11 @@ const shellTimeoutNote = `Waiting holds the shell command open until the session
 foreground Bash stops after 10 minutes), so for a long task dispatch it without --wait and run
 agrctl wait as a background shell command (or give --timeout and wait again on exit 5).`
 
+// sendCardNote 只在 send 的帮助里：一条 shell 命令里只有第一个 send 出子代理卡。
+const sendCardNote = `Inside an Agentre session the shell command that runs agrctl send shows in this session's
+transcript as a subagent card for the new session; only the first send in one shell command gets
+a card, so put one send per shell command. A --session continuation gets no card.`
+
 func sendUsage() string {
 	var b strings.Builder
 	b.WriteString(`agrctl send --agent <name|id> [--device <device>] [--engine <ref>] [--project <ref>] [--title <title>] [--isolated]
@@ -108,6 +113,8 @@ fails with exit 1.
 
 `)
 	b.WriteString(shellTimeoutNote)
+	b.WriteString("\n\n")
+	b.WriteString(sendCardNote)
 	return b.String()
 }
 

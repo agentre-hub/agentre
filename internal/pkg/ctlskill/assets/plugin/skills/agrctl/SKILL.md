@@ -168,6 +168,10 @@ the command returns as soon as the task is dispatched and prints the **session i
 UUID; every other session command takes exactly that id. The target agent keeps working inside
 the desktop.
 
+In an Agentre session the shell command that runs `send` shows in this session's transcript as a
+subagent card for the new session; only the first `send` in one shell command gets a card, so put
+one send per shell command. A `--session` continuation gets no card.
+
 A running session refuses a plain `send --session` (exit `1`, "session is running"): add
 `--steer` to interject, or `wait` first. Steers not delivered when the turn ends go out, in
 order, at the start of the next one.
