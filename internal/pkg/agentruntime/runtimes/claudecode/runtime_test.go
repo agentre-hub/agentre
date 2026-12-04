@@ -1321,8 +1321,46 @@ func TestRun_SessionNotFoundEventReachesStopErr(t *testing.T) {
 
 		So(result.StopErr, ShouldNotBeNil)
 		So(errors.Is(result.StopErr, claudecode.ErrSessionNotFound), ShouldBeTrue)
+		// agentred 上跑的 Claude 轮把 StopErr 经 remotewire.CodeForSentinel 过线,那张表
+		// 只认 agentruntime 的哨兵:只带 claudecode 的哨兵,桌面端收到的就是一段原文。
+		So(errors.Is(result.StopErr, agentruntime.ErrSessionNotFound), ShouldBeTrue)
 		So(result.StopErr.Error(), ShouldContainSubstring, "No conversation found")
 		r.CloseAllSessions(ctx)
+	})
+}
+
+// TestRun_SessionNotFoundAtLaunchIsRuntimeSentinel 是上一条的起步通道:`--resume <gone>`
+// 的进程在健康检查窗口里就退出时,Run 直接交回错误(没有 RunResult)。它在 agentred 上
+// 经 remotewire.ToRPCError 过线,同样只认 agentruntime.ErrSessionNotFound —— Codex / Pi
+// 的 runtime 都在自己这一层叠上这个哨兵,Claude 不叠,远端分支的派生失败就说不出
+// 「原对话的 CLI 会话已不存在」。
+func TestRun_SessionNotFoundAtLaunchIsRuntimeSentinel(t *testing.T) {
+	Convey("Given the CLI refuses to resume a session that no longer exists", t, func() {
+		restore := SetSessionFactoryForTest(func(ccLaunchSpec) (ccSessionHandle, error) {
+			return nil, fmt.Errorf("%w: No conversation found with session ID: gone-id", claudecode.ErrSessionNotFound)
+		})
+		defer restore()
+
+		r := New()
+		ctx := context.Background()
+		defer r.CloseAllSessions(ctx)
+		_, _, err := r.Run(ctx, agentruntime.RunRequest{
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
+			SessionID:         44,
+			ProviderSessionID: "gone-id",
+			ForkSession:       true,
+			Cwd:               t.TempDir(),
+			UserText:          "branch first turn",
+		})
+
+		So(err, ShouldNotBeNil)
+		So(errors.Is(err, agentruntime.ErrSessionNotFound), ShouldBeTrue)
+		So(errors.Is(err, claudecode.ErrSessionNotFound), ShouldBeTrue)
+		So(err.Error(), ShouldContainSubstring, "gone-id")
 	})
 }
 
