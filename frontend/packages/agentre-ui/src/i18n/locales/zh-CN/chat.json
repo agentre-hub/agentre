@@ -89,7 +89,8 @@
       "copyOutput": "复制 AI 输出原文",
       "copyOutputDone": "已复制 AI 输出原文",
       "copyOutputFailed": "复制 AI 输出原文失败",
-      "regenerate": "重新生成"
+      "regenerate": "重新生成",
+      "fork": "分叉到新对话"
     },
     "image": {
       "alt": "图片"

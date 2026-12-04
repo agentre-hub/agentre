@@ -1,10 +1,16 @@
 import * as React from "react";
-import { Copy } from "lucide-react";
+import { Copy, type LucideIcon } from "lucide-react";
 
 import { useUiTranslation } from "../i18n";
 import { copyTextWithToast } from "../lib/clipboard-toast";
 import { cn } from "../lib/utils";
 import { Button } from "../ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "../ui/tooltip";
 
 // MESSAGE_AVATAR_CLASS：头像列的**尺寸契约**(以单聊为准)。MessageRow 自己不画头像,
 // 但整行的排版(以及后续分片行的幽灵 gutter)按这个尺寸对齐,所以调用方渲染头像时
@@ -94,8 +100,11 @@ type MessageCopyButtonProps = {
   successTitle?: string;
   /** 复制失败 toast 标题，默认走 copyTextWithToast 内置的 common.copyFailed。 */
   errorTitle?: string;
-  /** 纯图标、44px 命中区(触屏)；可见文案不渲染，名字只靠 aria-label。 */
+  /** 纯图标（消息操作栏里用）：名字只进 aria-label + tooltip，可见文案不渲染。
+   *  只能放在 `MessageActionIcons` 里 —— tooltip 需要它自带的 Provider。 */
   iconOnly?: boolean;
+  /** iconOnly 时用 44px 命中区（触屏 / 紧凑档），负外边距不撑高所在行。 */
+  large?: boolean;
 };
 
 // MessageCopyButton：通用「复制消息正文」按钮。text 为空时不渲染。
@@ -106,6 +115,7 @@ function MessageCopyButton({
   successTitle,
   errorTitle,
   iconOnly = false,
+  large = false,
 }: MessageCopyButtonProps) {
   const { t } = useUiTranslation();
   if (text.length === 0) return null;
@@ -116,28 +126,101 @@ function MessageCopyButton({
       errorTitle,
     });
   }
+  if (iconOnly) {
+    return (
+      <MessageActionIcon
+        label={visible}
+        ariaLabel={ariaLabel}
+        icon={Copy}
+        large={large}
+        onClick={() => void handleCopy()}
+      />
+    );
+  }
   return (
     <Button
       type="button"
       variant="ghost"
-      size={iconOnly ? "icon" : "xs"}
-      className={
-        iconOnly
-          ? // 命中区 44px，负外边距让它不把所在那一行撑高。
-            "-my-3 size-11 text-muted-foreground"
-          : "h-6 gap-1 px-1.5 text-meta text-muted-foreground"
-      }
+      size="xs"
+      className="h-6 gap-1 px-1.5 text-meta text-muted-foreground"
       aria-label={ariaLabel ?? visible}
       onClick={() => void handleCopy()}
     >
-      <Copy
-        data-icon={iconOnly ? undefined : "inline-start"}
-        className={iconOnly ? "size-3.5" : undefined}
-        aria-hidden="true"
-      />
-      {iconOnly ? null : visible}
+      <Copy data-icon="inline-start" aria-hidden="true" />
+      {visible}
     </Button>
   );
 }
 
-export { MessageRow, MessageCopyButton };
+// 消息操作栏的图标按钮：24px ghost 图标按钮，名字只走 aria-label + 悬停 tooltip。
+const ACTION_ICON_CLASS = "text-muted-foreground hover:text-foreground";
+// 触屏 / 紧凑档：44px 命中区，负外边距抵消，不把所在那一行撑高。
+const ACTION_ICON_LARGE_CLASS = "-my-3 size-11";
+
+type MessageActionIconProps = {
+  /** 按钮名：tooltip 写它；不给 ariaLabel 时 aria-label 也是它。 */
+  label: string;
+  /** 比 tooltip 更具体的无障碍名（如「复制 AI 输出原文」，与代码块的「复制」区分）。 */
+  ariaLabel?: string;
+  icon: LucideIcon;
+  onClick: () => void;
+  /** 触屏 / 紧凑档：44px 命中区（负外边距，不撑高所在行）。 */
+  large?: boolean;
+};
+
+function MessageActionIcon({
+  label,
+  ariaLabel,
+  icon: Icon,
+  onClick,
+  large = false,
+}: MessageActionIconProps) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-xs"
+          className={cn(ACTION_ICON_CLASS, large && ACTION_ICON_LARGE_CLASS)}
+          aria-label={ariaLabel ?? label}
+          onClick={onClick}
+        >
+          <Icon className="size-3.5" aria-hidden="true" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+// MessageActionIcons：一条消息的操作图标组。桌面档平时不可见但仍占位，鼠标移到
+// 消息上（或键盘聚焦进组里）渐显；触屏 / 紧凑档常显。
+//
+// 自带 TooltipProvider：宿主（SaaS 前端等）不保证树上有 Provider，radix-ui 1.4 的
+// Tooltip Root 没有祖先 Provider 会在 render 阶段直接抛错。
+function MessageActionIcons({
+  alwaysVisible = false,
+  children,
+}: {
+  /** 触屏 / 紧凑档：不靠悬停，图标组常显。 */
+  alwaysVisible?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <TooltipProvider delayDuration={200}>
+      <div
+        data-testid="message-action-icons"
+        className={cn(
+          "ml-auto flex items-center gap-0.5",
+          !alwaysVisible &&
+            "opacity-0 transition-opacity group-hover/msg:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100",
+        )}
+      >
+        {children}
+      </div>
+    </TooltipProvider>
+  );
+}
+
+export { MessageRow, MessageCopyButton, MessageActionIcon, MessageActionIcons };

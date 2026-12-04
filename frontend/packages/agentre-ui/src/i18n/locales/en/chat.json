@@ -89,7 +89,8 @@
       "copyOutput": "Copy AI output",
       "copyOutputDone": "AI output copied",
       "copyOutputFailed": "Failed to copy AI output",
-      "regenerate": "Regenerate"
+      "regenerate": "Regenerate",
+      "fork": "Fork to new chat"
     },
     "image": {
       "alt": "Image"
