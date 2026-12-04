@@ -8,6 +8,7 @@ import (
 
 	"github.com/cago-frame/agents/agent/blocks"
 	"github.com/cago-frame/cago/pkg/consts"
+	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"github.com/smartystreets/goconvey/convey"
 	"github.com/stretchr/testify/assert"
@@ -407,6 +408,34 @@ func TestFork_WriteFailureLeavesNothing(t *testing.T) {
 	}
 }
 
+// TestFork_BranchTitleSuffixFollowsLanguage 钉住「新文案都走 i18n，中英文都要有」(spec
+// 「兼容与安全」):分支标题的后缀是落库的新文案,与导入缺口说明同一条 i18n.T 出口,
+// 原标题(动态内容)原样保留。
+func TestFork_BranchTitleSuffixFollowsLanguage(t *testing.T) {
+	cases := []struct {
+		lang string
+		want string
+	}{
+		{lang: "zh-cn", want: "Old · 分支"},
+		{lang: "en", want: "Old · Branch"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.lang, func(t *testing.T) {
+			m := setupChatTest(t)
+			ctx := i18n.WithLanguage(m.ctx, tc.lang)
+			f := newForkFixture(t)
+			expectForkReads(m, ctx, f)
+			expectForkBackend(m, ctx, f.sess, engine_profile_entity.TypeClaudeCode)
+			created, _ := expectForkWrites(t, m, 900)
+
+			_, err := m.svc.Fork(ctx, &chat_svc.ForkRequest{SessionID: f.sess.ID, MessageID: f.at.ID})
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, created.Title)
+		})
+	}
+}
+
 // TestFork_RejectsInvalidRequest 缺参不查库。
 func TestFork_RejectsInvalidRequest(t *testing.T) {
 	m := setupChatTest(t)
@@ -558,6 +587,28 @@ func TestLoadSession_ForkableMessageIDs(t *testing.T) {
 		resp := loadForkedSession(t, m, f.sess, f.msgs, engine_profile_entity.TypeClaudeCode)
 		assert.NotContains(t, resp.ForkableMessageIDs, int64(106))
 		assert.Contains(t, resp.ForkableMessageIDs, int64(104))
+	})
+
+	// 回归:Claude Code / Pi 分叉最后一条回复是「整段派生」,位置就是 CLI 会话的末尾。下一轮
+	// 一开始,末尾就后移了,而那一轮 user 消息上的锚点要等这一轮收尾才落库 —— 这段时间里这条
+	// 回复不可分叉(Fork 会以「定不下位置」拒绝)。前端的可分叉列表是上一次加载时算的,轮中
+	// 不重拉,所以读路径要把「下一轮开始就失效」的那几条单独交出去,前端在有轮在跑时据此收起
+	// 图标。codex 的位置按轮数数,新一轮开始后照样定得出,不在其中。
+	convey.Convey("整段派生的最后一条回复报为「下一轮开始就失效」", t, func() {
+		m := setupChatTest(t)
+		f := newForkFixture(t)
+		resp := loadForkedSession(t, m, f.sess, f.msgs, engine_profile_entity.TypeClaudeCode)
+		assert.Contains(t, resp.ForkableMessageIDs, int64(106))
+		assert.Equal(t, []int64{106}, resp.ForkableUntilNextTurnIDs)
+	})
+
+	convey.Convey("codex 的分叉位置按轮数计,没有「下一轮开始就失效」的回复", t, func() {
+		m := setupChatTest(t)
+		f := newForkFixture(t)
+		f.sess.ProviderSessionID = "codex-source"
+		resp := loadForkedSession(t, m, f.sess, f.msgs, engine_profile_entity.TypeCodex)
+		assert.Contains(t, resp.ForkableMessageIDs, int64(106))
+		assert.Empty(t, resp.ForkableUntilNextTurnIDs)
 	})
 
 	convey.Convey("不支持分叉的后端一条都不给分叉", t, func() {

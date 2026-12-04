@@ -241,6 +241,8 @@ const (
 	ChatForkNoAnchor                                  // 无法确定这条回复在原 CLI 会话里的位置，不能分叉
 	ChatForkUnsupported                               // 当前后端暂不支持分叉
 	ChatForkSourceGone                                // 分支首轮派生时,原对话的 CLI 会话已不存在
+	// 分支对话标题的后缀(不是错误):走 i18n.T 拼在原标题后落库。
+	ChatForkBranchTitleSuffix
 )
 
 // Chat 排队消息（Enqueue / Steer / Cancel）17050~ 留段

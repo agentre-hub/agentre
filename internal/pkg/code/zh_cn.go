@@ -171,6 +171,7 @@ var zhCN = map[int]string{
 	ChatForkNoAnchor:                   "无法确定这条回复在原会话里的位置，不能分叉",
 	ChatForkUnsupported:                "当前后端暂不支持分叉",
 	ChatForkSourceGone:                 "原对话的 CLI 会话已不存在，无法分叉",
+	ChatForkBranchTitleSuffix:          " · 分支",
 
 	ChatExecTargetDeviceLocal: "本机",
 

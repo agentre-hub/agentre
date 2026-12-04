@@ -859,7 +859,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 			}
 		}
 	}
-	resp.ForkableMessageIDs = forkableMessageIDs(sess, forkBackendView, msgs, s.forkTurnRunning(sess.ID))
+	resp.ForkableMessageIDs, resp.ForkableUntilNextTurnIDs = forkableMessageIDs(sess, forkBackendView, msgs, s.forkTurnRunning(sess.ID))
 	for _, m := range served {
 		cm, err := toChatMessage(m)
 		if err != nil {
@@ -893,20 +893,25 @@ func dropPendingForkInTx(
 
 // forkableMessageIDs 给整条转录一次性列出「此刻可以作为分叉点」的回复 id:判据是 Fork
 // 用的同一份(transcriptfork.BranchForkPoints),所以分叉图标只在点击一定会成功的地方出现。
+// 第二份是其中「下一轮一开始就失效」的那几条(见 BranchForkPoint.UntilNextTurn)。
 // 它只读已经取回来的整条元数据,不额外查库;增量读只交回一段消息时结果也覆盖整条会话。
 func forkableMessageIDs(
 	sess *chat_entity.Session,
 	be *engine_profile_entity.Backend,
 	msgs []*chat_entity.Message,
 	turnRunning bool,
-) []int64 {
-	ids := []int64{}
+) (forkable, untilNextTurn []int64) {
+	forkable, untilNextTurn = []int64{}, []int64{}
 	for i, point := range transcriptfork.BranchForkPoints(sess, be, msgs, turnRunning) {
-		if point.Forkable {
-			ids = append(ids, msgs[i].ID)
+		if !point.Forkable {
+			continue
+		}
+		forkable = append(forkable, msgs[i].ID)
+		if point.UntilNextTurn {
+			untilNextTurn = append(untilNextTurn, msgs[i].ID)
 		}
 	}
-	return ids
+	return forkable, untilNextTurn
 }
 
 // applyForkOrigin 填分支会话的「分叉自」:来源还在就用它此刻的标题(改名后跟着改),不在

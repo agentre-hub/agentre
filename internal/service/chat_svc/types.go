@@ -805,6 +805,11 @@ type LoadSessionResponse struct {
 	// 放在会话级而不是挂在单条消息上:往上翻页取回的更早回复不经过 LoadSession,新一轮
 	// 开始后旧回复的资格也会变 —— 每次 LoadSession(含增量读)都按整条转录重算这一份。
 	ForkableMessageIDs []int64 `json:"forkableMessageIds"`
+	// ForkableUntilNextTurnIDs 是 ForkableMessageIDs 里「下一轮一开始就失效」的那几条:
+	// Claude Code / Pi 分叉最后一条回复是整段派生,位置就是 CLI 会话的末尾;新一轮开始后末尾
+	// 后移,而那一轮 user 消息上的锚点要等它收尾才落库,其间 Fork 定不下位置。前端的可分叉
+	// 列表在轮中不重拉,所以有一轮在跑时这几条不给分叉图标,轮次收尾的那次加载再按新转录重算。
+	ForkableUntilNextTurnIDs []int64 `json:"forkableUntilNextTurnIds"`
 }
 
 // LoadMessageBlocksRequest 是「向上滚动继续取更早的正文」的入参。

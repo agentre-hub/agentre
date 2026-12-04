@@ -88,6 +88,7 @@ const sessionStore = vi.hoisted(() => ({
   session: null as Record<string, unknown> | null,
   messages: [] as Array<Record<string, unknown>>,
   forkableMessageIds: new Set<number>(),
+  forkableUntilNextTurnIds: new Set<number>(),
 }));
 vi.mock("@/hooks/use-chat-session", () => ({
   useChatSession: () => ({
@@ -98,6 +99,7 @@ vi.mock("@/hooks/use-chat-session", () => ({
     reload: () => Promise.resolve(),
     setMessages: vi.fn(),
     forkableMessageIds: sessionStore.forkableMessageIds,
+    forkableUntilNextTurnIds: sessionStore.forkableUntilNextTurnIds,
   }),
 }));
 vi.mock("@/hooks/use-cc-usage", () => ({ useCCUsage: () => undefined }));
@@ -179,6 +181,7 @@ import {
   TerminalTransportProvider,
 } from "@agentre-hub/agentre-ui";
 import { useChatTabsStore } from "@/stores/chat-tabs-store";
+import { useChatStreamsStore } from "@/stores/chat-streams-store";
 import { desktopLocalCommandsAccess } from "../local-commands-access-desktop";
 import { desktopTerminalTransport } from "../terminal/terminal-transport-desktop";
 
@@ -349,6 +352,82 @@ describe("ChatPanel · 分叉入口与确认框", () => {
       expect(screen.queryByText("Fork to a new chat")).toBeNull(),
     );
     expect(appMocks.ForkChatSession).not.toHaveBeenCalled();
+  });
+});
+
+// 有一轮在跑时（spec「分叉入口与可见性」：正在生成新一轮时，更早的、已完成的回复仍然可以
+// 分叉；但要能确定锚点）：可分叉列表是上一次加载时算的，轮中不重拉。Claude Code / Pi 的
+// 最后一条回复是整段派生，新一轮一开始位置就定不下来了（后端报在 forkableUntilNextTurnIds
+// 里），图标得收起来，不然点了只会报「无法确定位置」。
+describe("ChatPanel · 新一轮在跑时的分叉图标", () => {
+  const runningTurn = [
+    ...completedTurn,
+    {
+      ...completedTurn[0],
+      blocks: [{ type: "text", text: "next one" }],
+      id: 3,
+      seq: 3,
+    },
+    {
+      ...completedTurn[1],
+      blocks: [],
+      durationMs: 0,
+      id: 4,
+      seq: 4,
+    },
+  ];
+
+  beforeEach(() => {
+    capsStore.set = ["abort", "fork_session"];
+    sessionStore.session = makeSession();
+    sessionStore.messages = runningTurn;
+    sessionStore.forkableMessageIds = new Set([2]);
+    sessionStore.forkableUntilNextTurnIds = new Set();
+    useChatStreamsStore.setState({ streams: new Map() });
+  });
+
+  function startTurn() {
+    useChatStreamsStore.getState().openStream({
+      assistantMessageId: 4,
+      name: "chat:event:42:4",
+      sessionId: 42,
+      streamStartedAt: Date.now(),
+    });
+  }
+
+  it("Given the reply was forkable only as the end of the CLI session, When a new turn is running, Then it shows no fork icon", async () => {
+    sessionStore.forkableUntilNextTurnIds = new Set([2]);
+    startTurn();
+
+    render(<ChatPanel active sessionId={42} />);
+
+    await waitFor(() => expect(screen.getByText("done")).toBeInTheDocument());
+    expect(
+      screen.queryByRole("button", { name: /Fork to new chat/ }),
+    ).toBeNull();
+  });
+
+  it("Given a forkable reply whose position survives a new turn, When a new turn is running, Then it keeps its fork icon", async () => {
+    startTurn();
+
+    render(<ChatPanel active sessionId={42} />);
+
+    await waitFor(() => expect(screen.getByText("done")).toBeInTheDocument());
+    expect(
+      screen.getByRole("button", { name: /Fork to new chat/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("Given the reply was forkable only as the end of the CLI session, When no turn is running, Then it shows the fork icon", async () => {
+    sessionStore.messages = completedTurn;
+    sessionStore.forkableUntilNextTurnIds = new Set([2]);
+
+    render(<ChatPanel active sessionId={42} />);
+
+    await waitFor(() => expect(screen.getByText("done")).toBeInTheDocument());
+    expect(
+      screen.getByRole("button", { name: /Fork to new chat/ }),
+    ).toBeInTheDocument();
   });
 });
 

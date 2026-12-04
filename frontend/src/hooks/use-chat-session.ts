@@ -289,6 +289,11 @@ export function useChatSession(sessionId: number) {
   const [forkableMessageIds, setForkableMessageIds] = useState<
     ReadonlySet<number>
   >(() => new Set());
+  // 其中「下一轮一开始就失效」的那几条（Claude Code / Pi 整段派生的最后一条回复）：轮中
+  // 不重拉，宿主在有轮在跑时据此收起它们的分叉图标。
+  const [forkableUntilNextTurnIds, setForkableUntilNextTurnIds] = useState<
+    ReadonlySet<number>
+  >(() => new Set());
   const [loading, setLoading] = useState(false);
   const [loadingEarlierBlocks, setLoadingEarlierBlocks] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -335,6 +340,7 @@ export function useChatSession(sessionId: number) {
       setSession(null);
       setMessages([]);
       setForkableMessageIds(new Set());
+      setForkableUntilNextTurnIds(new Set());
       setLoading(false);
       return;
     }
@@ -636,6 +642,7 @@ export function useChatSession(sessionId: number) {
       // (真实大库上这次点查要几秒,转录区整段空白)。
       setSession(resp.session);
       setForkableMessageIds(new Set(resp.forkableMessageIds ?? []));
+      setForkableUntilNextTurnIds(new Set(resp.forkableUntilNextTurnIds ?? []));
       setMessages((prev) => {
         // 游标与消息表在同一个 updater 里推进(见 cursorRef)。
         cursorRef.current =
@@ -751,6 +758,7 @@ export function useChatSession(sessionId: number) {
     reload,
     setMessages,
     forkableMessageIds,
+    forkableUntilNextTurnIds,
     hasEarlierBlocks,
     loadingEarlierBlocks,
     loadEarlierBlocks,

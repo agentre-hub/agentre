@@ -975,7 +975,7 @@ describe("useChatSession", () => {
 
   // 分叉资格是会话级、由后端每次 LoadSession 按整条转录重算的：翻页 / 新一轮开始后
   // 旧回复的资格会变，增量读也必须用响应里的新列表整体替换手上的那份。
-  it("Given a later LoadChatSession response, When an incremental reload lands, Then forkableMessageIds replaces the previous list", async () => {
+  it("Given a later LoadChatSession response, When an incremental reload lands, Then forkableMessageIds and forkableUntilNextTurnIds replace the previous lists", async () => {
     const session = {
       id: 9,
       agentId: 1,
@@ -991,10 +991,12 @@ describe("useChatSession", () => {
       messageIds: [],
       version: 5,
       forkableMessageIds: [2, 3],
+      forkableUntilNextTurnIds: [3],
     });
     const { result } = renderHook(() => useChatSession(9));
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.forkableMessageIds).toEqual(new Set([2, 3]));
+    expect(result.current.forkableUntilNextTurnIds).toEqual(new Set([3]));
 
     loadChatSession.mockResolvedValueOnce({
       session,
@@ -1002,6 +1004,7 @@ describe("useChatSession", () => {
       messageIds: [],
       version: 5,
       forkableMessageIds: [4],
+      forkableUntilNextTurnIds: [4],
     });
     await act(async () => {
       await result.current.reload();
@@ -1013,6 +1016,7 @@ describe("useChatSession", () => {
       sinceVersion: 5,
     });
     expect(result.current.forkableMessageIds).toEqual(new Set([4]));
+    expect(result.current.forkableUntilNextTurnIds).toEqual(new Set([4]));
   });
 
   // 被动 ExitPlanMode 流程：CLI 自己切到 default 之后后端推

@@ -27,10 +27,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/transcriptfork"
 )
 
-// forkTitleSuffix 是分支会话的标题后缀。标题是**数据**(会话标题从不翻译),所以后缀写
-// 在这里而不是走 i18n;与其它后端写入的标题一样原样落库。
-const forkTitleSuffix = " · 分支"
-
 // Fork 从 req.MessageID 这条已完成的回复分叉出一条新会话。
 //
 // 顺序是刻意的:先把「能不能分叉」全部判在写事务之前(不支持的、失败的、生成中的、
@@ -81,7 +77,9 @@ func (s *chatSvc) Fork(ctx context.Context, req *ForkRequest) (*ForkResponse, er
 		return nil, operationFailedWithCause(ctx, err, zap.Int64("sessionId", sess.ID))
 	}
 
-	branch := forkedSession(sess, at, be, anchor)
+	// 标题后缀是新文案,建档那一刻按语言取一次落库(与导入缺口说明同一条 i18n.T 出口);
+	// 原标题是动态内容,原样保留。
+	branch := forkedSession(sess, at, be, anchor, i18n.T(ctx, code.ChatForkBranchTitleSuffix))
 	if err := copyForkedTranscript(ctx, branch, prefix); err != nil {
 		return nil, operationFailedWithCause(ctx, err,
 			zap.Int64("sessionId", sess.ID), zap.Int64("messageId", at.ID))
@@ -137,6 +135,7 @@ func forkedSession(
 	at *chat_entity.Message,
 	be *engine_profile_entity.Backend,
 	anchor string,
+	titleSuffix string,
 ) *chat_entity.Session {
 	// 分叉那一刻就是分支的最后活动：侧栏按它倒序，分支要排在最上面；复制来的历史
 	// 用户都看过，所以同时标为已读。
@@ -147,7 +146,7 @@ func forkedSession(
 		AgentID:                sess.AgentID,
 		ProjectID:              sess.ProjectID,
 		Purpose:                sess.Purpose,
-		Title:                  sess.Title + forkTitleSuffix,
+		Title:                  sess.Title + titleSuffix,
 		AgentStatus:            "idle",
 		Status:                 consts.ACTIVE,
 		Cwd:                    sess.Cwd,

@@ -608,6 +608,10 @@ type BranchForkPoint struct {
 	// (claudecode / piagent 分叉最后一条回复),builtin 恒为空(直接用复制过来的转录)。
 	Forkable bool
 	Anchor   string
+	// UntilNextTurn 为真表示这份资格只到下一轮开始为止:位置是「CLI 会话的末尾」(claudecode /
+	// piagent 整段派生)。新一轮一开始末尾就后移,而那一轮 user 消息上的锚点要等它收尾才落库,
+	// 其间这条回复定不下位置。前端在有轮在跑时据此收起图标(它的列表轮中不重拉)。
+	UntilNextTurn bool
 	// Code 是 Forkable 为假时的业务错误码,Fork 直接把它翻成 i18n 错误。
 	Code int
 }
@@ -722,7 +726,7 @@ func branchForkPointAt(
 		// claudecode / piagent 分叉最后一条回复 = 整段派生,不需要位置。codex 不用这个
 		// 约简:它的位置是一个「之后还有几轮」的十进制数,整段派生就是 "0"(runtime 那侧
 		// 把 0 当成没带 lastTurnId)。
-		return BranchForkPoint{Forkable: true}
+		return BranchForkPoint{Forkable: true, UntilNextTurn: true}
 	case backendType == engine_profile_entity.TypeCodex:
 		// codex 的派生位置按「分叉点之后的轮数」表达(runtime 那边翻成 thread/fork 的
 		// lastTurnId),所以这里只数 user 消息。

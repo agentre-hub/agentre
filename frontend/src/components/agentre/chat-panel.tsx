@@ -298,6 +298,7 @@ function ChatPanel({
     error: sessionError,
     reload: reloadSession,
     forkableMessageIds = EMPTY_FORKABLE_MESSAGE_IDS,
+    forkableUntilNextTurnIds = EMPTY_FORKABLE_MESSAGE_IDS,
     hasEarlierBlocks,
     loadingEarlierBlocks,
     loadEarlierBlocks,
@@ -520,10 +521,14 @@ function ChatPanel({
   // 不传处理函数，共享转录行就不画图标，ACP / Hermes / OpenClaw 会话不再出现
   // 点了才报错的按钮。
   const supportsForkSession = composerCaps.supportsForkSession;
-  // 分叉资格是会话级列表：每次 LoadSession（含增量）都由后端按整条转录重算。
+  // 分叉资格是会话级列表：每次 LoadSession（含增量）都由后端按整条转录重算。列表轮中不
+  // 重拉，所以有一轮在跑时，「下一轮一开始就失效」的那几条（Claude Code / Pi 整段派生的
+  // 最后一条回复：位置随新一轮后移，锚点要等这一轮收尾才落库）不给分叉。
   const canForkMessage = React.useCallback(
-    (messageId: number) => forkableMessageIds.has(messageId),
-    [forkableMessageIds],
+    (messageId: number) =>
+      forkableMessageIds.has(messageId) &&
+      !(streaming && forkableUntilNextTurnIds.has(messageId)),
+    [forkableMessageIds, forkableUntilNextTurnIds, streaming],
   );
 
   // composerContextUsage：当前会话 inputBox 底栏的「上下文用量」数据。
