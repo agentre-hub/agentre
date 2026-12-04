@@ -1,6 +1,7 @@
 package chat_svc
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -22,6 +23,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	transcripthandlers "github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
@@ -53,7 +55,7 @@ func replayDurable(t *testing.T, blocksJSON string) []cagoblocks.ContentBlock {
 			},
 		},
 		acc:     turn.New(),
-		turnCtx: svc.newTurnContext(&chat_entity.Message{ID: 9001, SessionID: 100}, sess, "chat:100:9001", "claudecode"),
+		turnCtx: svc.newTurnContext(&chat_entity.Message{ID: 9001, SessionID: 100}, sess, "chat:100:9001", "claudecode", 0),
 		stream:  "chat:100:9001",
 	}
 	for i, frame := range frames {
@@ -132,14 +134,17 @@ func TestApplyDurable_GivenRemoteNativeSubagentCard_ThenDesktopRestoresIt(t *tes
 	assert.Equal(t, "explorer", cards[0].Runs[0].Agent)
 }
 
-// Given 一帧原生(非 agrctl)subagent_state 对应的发起调用不在这条消息里(后台任务在别的轮
-// 完成),When 桌面端回放,Then 不凭空在本轮长出一张孤儿卡 —— 它仍交回 dispatcher 走原有
-// 路径,不去仓储找原消息(agrctl 卡的跨消息写回见下文)。
+// Given 一帧原生(非 agrctl)subagent_state 对应的发起调用不在这条消息里,而桌面端库里也
+// 找不到那张卡,When 桌面端回放,Then 不凭空在本轮长出一张孤儿卡 —— 它交回 dispatcher 走
+// 原有路径。库里找得到时写回原消息,见下文「原生卡」一节。
 func TestApplyDurable_GivenSubagentStateWithoutItsToolUse_ThenNoOrphanCard(t *testing.T) {
+	store := registerCardMessages(t)
+
 	cards := replayedSubagentCards(replayDurable(t, `[`+
 		`{"type":"subagent_state","data":{"parent_tool_call_id":"EARLIER","kind":"local_bash","status":"completed"}}]`))
 
 	assert.Empty(t, cards)
+	assert.Equal(t, 1, store.finds, "去库里找过原消息")
 }
 
 // ── tool_use 在更早消息里的 agrctl 卡(V16)───────────────────────────────────────────
@@ -216,6 +221,10 @@ func registerEarlierCardMessage(t *testing.T, card transcriptblocks.SubagentStat
 				return nil, err
 			}
 			return &transcript_entity.Message{ID: earlierMessageID, SessionID: earlierSessionID, Role: "assistant", BlocksJSON: string(body)}, nil
+		}).AnyTimes()
+	repo.EXPECT().FindAssistantForSubagentUpdate(gomock.Any(), earlierSessionID, gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, sessionID int64, toolCallID, _ string) (*transcript_entity.Message, error) {
+			return repo.FindAssistantBySubagentToolCallID(ctx, sessionID, toolCallID)
 		}).AnyTimes()
 	repo.EXPECT().PatchSubagentState(gomock.Any(), earlierSessionID, gomock.Any(), gomock.Any()).DoAndReturn(
 		func(_ context.Context, _ int64, toolCallID string, mutate func(*transcriptblocks.SubagentStateBlock) bool) (bool, error) {
@@ -555,4 +564,483 @@ func TestApplyDurable_GivenTheCardMessagesTurnIsStillFinalizing_ThenWriteBackWai
 		}
 		assert.Equal(t, "failed", store.card(t).Status)
 	})
+}
+
+// ── tool_use 在更早消息里的原生卡 ─────────────────────────────────────────────────────
+//
+// agentred 在发起它的那一轮结束后改写一张原生卡(后台任务在别的轮完成、agent 退出 / 重启时
+// 收尾),变化的卡以新 seq 的 SubagentDone 持久帧发来。桌面端在线时、重连补齐时、重启后
+// 补齐时都经同一条 applyDurable 到达:写回原消息里那张卡,连同桌面端按 task_id 重新叫起过的
+// 那张更早的卡,并让后台运行集合跟上;这一轮自己不长块。
+
+// sessionCardMessage 是会话里一条 assistant 消息的块。
+type sessionCardMessage struct {
+	id     int64
+	seq    int
+	blocks []storedBlock
+}
+
+// sessionCards 是一条会话里几条消息的仓储替身:按 tool_call_id 定位卡所在的消息、读-改-写
+// 卡片、取消息元数据与按类型补块,与仓储的会话锁语义一致。
+type sessionCards struct {
+	mu      sync.Mutex
+	msgs    []*sessionCardMessage
+	finds   int
+	patches []string // 真的改写过的卡:tool_call_id
+	// ledger 是这条会话的帧编号台账:改写过的卡在这里取新的持久序号。
+	ledger *fakeFrameSeqLedger
+}
+
+// allocated 交回台账里给 messageID 那条消息第 blockIdx 块取过的号。
+func (s *sessionCards) allocated(messageID int64, blockIdx int) []int64 {
+	s.ledger.mu.Lock()
+	defer s.ledger.mu.Unlock()
+	var out []int64
+	for _, row := range s.ledger.rows {
+		if row.MessageID == messageID && row.BlockIdx == blockIdx {
+			out = append(out, row.Seq)
+		}
+	}
+	return out
+}
+
+func (s *sessionCards) card(t *testing.T, toolCallID string) transcriptblocks.SubagentStateBlock {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, m := range s.msgs {
+		for _, b := range m.blocks {
+			var sb transcriptblocks.SubagentStateBlock
+			if b.Type == "subagent_state" && json.Unmarshal(b.Data, &sb) == nil && sb.ParentToolCallID == toolCallID {
+				return sb
+			}
+		}
+	}
+	t.Fatalf("库里没有卡 %s", toolCallID)
+	return transcriptblocks.SubagentStateBlock{}
+}
+
+// cardOf 交回 messageID 那条消息里的卡 toolCallID(同一会话里几张卡可能共用一个 tool_call_id)。
+func (s *sessionCards) cardOf(t *testing.T, messageID int64, toolCallID string) transcriptblocks.SubagentStateBlock {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, m := range s.msgs {
+		if m.id != messageID {
+			continue
+		}
+		for _, b := range m.blocks {
+			var sb transcriptblocks.SubagentStateBlock
+			if b.Type == "subagent_state" && json.Unmarshal(b.Data, &sb) == nil && sb.ParentToolCallID == toolCallID {
+				return sb
+			}
+		}
+	}
+	t.Fatalf("消息 %d 里没有卡 %s", messageID, toolCallID)
+	return transcriptblocks.SubagentStateBlock{}
+}
+
+// newestFirst 交回新消息在前的消息,与仓储按 tool_call_id 定位时的顺序一致(调用方持锁)。
+func (s *sessionCards) newestFirst() []*sessionCardMessage {
+	out := slices.Clone(s.msgs)
+	slices.SortFunc(out, func(a, b *sessionCardMessage) int { return cmp.Compare(b.id, a.id) })
+	return out
+}
+
+// route 与仓储按 tool_call_id 定位同一规则(transcripthandlers.RouteSharedCard):交回状态为 update
+// 的改写会落到的那张卡所在的消息;located 报告有没有这个 tool_call_id 的卡(调用方持锁)。
+func (s *sessionCards) route(toolCallID, update string) (msg *sessionCardMessage, located bool) {
+	var hosts []*sessionCardMessage
+	var statuses []string
+	for _, m := range s.newestFirst() {
+		for _, b := range m.blocks {
+			var sb transcriptblocks.SubagentStateBlock
+			if b.Type == "subagent_state" && json.Unmarshal(b.Data, &sb) == nil && sb.ParentToolCallID == toolCallID {
+				hosts = append(hosts, m)
+				statuses = append(statuses, sb.Status)
+			}
+		}
+	}
+	if i := transcripthandlers.RouteSharedCard(statuses, update); i >= 0 {
+		return hosts[i], true
+	}
+	return nil, len(hosts) > 0
+}
+
+// patchIn 在 m 里按 toolCallID 读-改-写那张卡,交回是否找到了它(调用方持锁)。
+func (s *sessionCards) patchIn(m *sessionCardMessage, toolCallID string, mutate func(*transcriptblocks.SubagentStateBlock) bool) (bool, error) {
+	for i, b := range m.blocks {
+		var sb transcriptblocks.SubagentStateBlock
+		if b.Type != "subagent_state" || json.Unmarshal(b.Data, &sb) != nil || sb.ParentToolCallID != toolCallID {
+			continue
+		}
+		if mutate(&sb) {
+			data, err := json.Marshal(sb)
+			if err != nil {
+				return true, err
+			}
+			m.blocks[i].Data = data
+			s.patches = append(s.patches, toolCallID)
+		}
+		return true, nil
+	}
+	return false, nil
+}
+
+func (s *sessionCards) patched() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.patches...)
+}
+
+func (s *sessionCards) entity(m *sessionCardMessage, withBlocks bool) (*transcript_entity.Message, error) {
+	out := &transcript_entity.Message{ID: m.id, SessionID: earlierSessionID, Role: "assistant", Seq: m.seq}
+	if withBlocks {
+		body, err := json.Marshal(m.blocks)
+		if err != nil {
+			return nil, err
+		}
+		out.BlocksJSON = string(body)
+	}
+	return out, nil
+}
+
+// cardMessage 造一条消息:一次后台调用 toolCallID(name 是工具名)加它的卡。
+func cardMessage(t *testing.T, id int64, seq int, name string, card transcriptblocks.SubagentStateBlock) *sessionCardMessage {
+	t.Helper()
+	cardJSON, err := json.Marshal(card)
+	require.NoError(t, err)
+	m := &sessionCardMessage{id: id, seq: seq}
+	require.NoError(t, json.Unmarshal([]byte(`[`+
+		`{"type":"tool_use","data":{"id":"`+card.ParentToolCallID+`","name":"`+name+`","input":{"run_in_background":true}}},`+
+		`{"type":"subagent_state","data":`+string(cardJSON)+`}]`), &m.blocks))
+	return m
+}
+
+// registerCardMessages 把 msgs 注册成会话 earlierSessionID 的消息仓储。每条消息都已发布过:
+// 台账里有它开头那一帧(调用那一块)的号,轮外改写才会给变了的帧另取新号。
+func registerCardMessages(t *testing.T, msgs ...*sessionCardMessage) *sessionCards {
+	t.Helper()
+	store := &sessionCards{msgs: msgs, ledger: &fakeFrameSeqLedger{}}
+	for i, m := range msgs {
+		store.ledger.rows = append(store.ledger.rows, transcript_repo.FrameSeqRow{
+			SessionID: earlierSessionID, MessageID: m.id, Seq: int64(i + 1)})
+	}
+	ctrl := gomock.NewController(t)
+	repo := mock_transcript_repo.NewMockMessageRepo(ctrl)
+	repo.EXPECT().Find(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, id int64) (*transcript_entity.Message, error) {
+			store.mu.Lock()
+			defer store.mu.Unlock()
+			for _, m := range store.msgs {
+				if m.id == id {
+					return store.entity(m, true)
+				}
+			}
+			return nil, nil
+		}).AnyTimes()
+	repo.EXPECT().FindAssistantBySubagentToolCallID(gomock.Any(), earlierSessionID, gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ int64, toolCallID string) (*transcript_entity.Message, error) {
+			store.mu.Lock()
+			defer store.mu.Unlock()
+			store.finds++
+			if m, _ := store.route(toolCallID, ""); m != nil {
+				return store.entity(m, true)
+			}
+			return nil, nil
+		}).AnyTimes()
+	repo.EXPECT().FindAssistantForSubagentUpdate(gomock.Any(), earlierSessionID, gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ int64, toolCallID, update string) (*transcript_entity.Message, error) {
+			store.mu.Lock()
+			defer store.mu.Unlock()
+			if m, _ := store.route(toolCallID, update); m != nil {
+				return store.entity(m, true)
+			}
+			return nil, nil
+		}).AnyTimes()
+	patchFor := func(toolCallID, update string, mutate func(*transcriptblocks.SubagentStateBlock) bool) (bool, error) {
+		store.mu.Lock()
+		defer store.mu.Unlock()
+		m, located := store.route(toolCallID, update)
+		if m == nil {
+			return located, nil
+		}
+		return store.patchIn(m, toolCallID, mutate)
+	}
+	repo.EXPECT().PatchSubagentState(gomock.Any(), earlierSessionID, gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ int64, toolCallID string, mutate func(*transcriptblocks.SubagentStateBlock) bool) (bool, error) {
+			return patchFor(toolCallID, "", mutate)
+		}).AnyTimes()
+	repo.EXPECT().PatchSubagentStateFor(gomock.Any(), earlierSessionID, gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, _ int64, toolCallID, update string, mutate func(*transcriptblocks.SubagentStateBlock) bool) (bool, error) {
+			return patchFor(toolCallID, update, mutate)
+		}).AnyTimes()
+	repo.EXPECT().ListMeta(gomock.Any(), earlierSessionID).DoAndReturn(
+		func(_ context.Context, _ int64) ([]*transcript_entity.Message, error) {
+			store.mu.Lock()
+			defer store.mu.Unlock()
+			out := make([]*transcript_entity.Message, 0, len(store.msgs))
+			for _, m := range store.msgs {
+				e, err := store.entity(m, false)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, e)
+			}
+			return out, nil
+		}).AnyTimes()
+	repo.EXPECT().FillBlocksByType(gomock.Any(), gomock.Any(), []string{"subagent_state"}).DoAndReturn(
+		func(_ context.Context, msgs []*transcript_entity.Message, _ []string) error {
+			store.mu.Lock()
+			defer store.mu.Unlock()
+			for _, want := range msgs {
+				for _, m := range store.msgs {
+					if m.id != want.ID {
+						continue
+					}
+					var only []storedBlock
+					for _, b := range m.blocks {
+						if b.Type == "subagent_state" {
+							only = append(only, b)
+						}
+					}
+					body, err := json.Marshal(only)
+					if err != nil {
+						return err
+					}
+					want.BlocksJSON = string(body)
+				}
+			}
+			return nil
+		}).AnyTimes()
+	prev, prevFrameSeq := transcript_repo.Message(), transcript_repo.FrameSeq()
+	transcript_repo.RegisterMessage(repo)
+	transcript_repo.RegisterFrameSeq(store.ledger)
+	t.Cleanup(func() {
+		transcript_repo.RegisterMessage(prev)
+		transcript_repo.RegisterFrameSeq(prevFrameSeq)
+	})
+	return store
+}
+
+func nativeBackgroundCard(toolCallID, taskID, status string) transcriptblocks.SubagentStateBlock {
+	return transcriptblocks.SubagentStateBlock{
+		ParentToolCallID: toolCallID, Kind: agentruntime.SubagentKindLocalAgent, TaskID: taskID,
+		Description: "查资料", Status: status, ToolUses: 3,
+	}
+}
+
+// snapshotOf 是 agentred 改写那张卡之后发来的持久帧。
+func snapshotOf(card transcriptblocks.SubagentStateBlock) agentruntime.SubagentDone {
+	return agentruntime.SubagentDone{ToolCallID: card.ParentToolCallID, Info: agentruntime.SubagentInfo{
+		TaskID: card.TaskID, Kind: card.Kind, TaskDescription: card.Description, Status: card.Status,
+		Summary: card.Summary, ToolUses: card.ToolUses, Runs: card.Runs,
+	}}
+}
+
+// sessionDoneStatuses 收集会话级流上每张卡收到的 subagent_done 状态。
+func sessionDoneStatuses(rec *streamRecorder) map[string][]string {
+	out := map[string][]string{}
+	for _, e := range rec.of(StreamSubagentDone) {
+		if e.stream == AutonomousStreamName(earlierSessionID) && e.ev.Subagent != nil {
+			out[e.ev.ToolCallID] = append(out[e.ev.ToolCallID], e.ev.Subagent.Status)
+		}
+	}
+	return out
+}
+
+// Given 一张原生后台子代理卡在更早那条消息里(running,在后台运行集合里),
+// When agentred 把它改成已停止后发来的持久帧到达(当前那一轮、补齐 / 自主续轮两条路),
+// Then 原消息里那张卡被改写、打开着的界面收到它的状态、它离开后台运行集合,本轮一块都不长。
+func TestApplyDurable_GivenNativeCardInAnEarlierMessage_WhenItsSnapshotArrives_ThenTheOriginalCardIsUpdated(t *testing.T) {
+	for _, idx := range []int{0, 1} {
+		rec := &streamRecorder{}
+		svc := NewChat(rec).(*chatSvc)
+		run := durableRuns(svc)[idx]
+		t.Run(run.name, func(t *testing.T) {
+			store := registerCardMessages(t, cardMessage(t, earlierMessageID, 4, "Agent", nativeBackgroundCard("A", "t-1", "running")))
+			svc.addBgRunning(earlierSessionID, "A")
+			canceled := nativeBackgroundCard("A", "t-1", "canceled")
+
+			run.apply(snapshotOf(canceled))
+
+			card := store.card(t, "A")
+			assert.Equal(t, "canceled", card.Status, "agentred 的结果落到原卡上")
+			assert.Equal(t, 3, card.ToolUses)
+			assert.Empty(t, run.acc.Snapshot(), "本轮(追帧那一行)不长任何块:没有空白回复,也没有新卡")
+			assert.Equal(t, []string{"canceled"}, sessionDoneStatuses(rec)["A"], "打开着的界面跟着变")
+			assert.False(t, svc.bgRunningActive(earlierSessionID), "离开后台运行集合")
+			assert.Len(t, store.allocated(earlierMessageID, 1), 1,
+				"改写过的卡取了一个新的持久序号,网页与 server 的会话副本才看得到")
+		})
+	}
+}
+
+// Given 原卡已是 agentred 发来的那一份(重复投递),When 同一帧再到, Then 不再改写、不再通知界面。
+func TestApplyDurable_GivenTheSameNativeSnapshotTwice_ThenTheSecondChangesNothing(t *testing.T) {
+	rec := &streamRecorder{}
+	svc := NewChat(rec).(*chatSvc)
+	store := registerCardMessages(t, cardMessage(t, earlierMessageID, 4, "Agent", nativeBackgroundCard("A", "t-1", "running")))
+	run := durableRuns(svc)[1]
+	frame := snapshotOf(nativeBackgroundCard("A", "t-1", "canceled"))
+
+	run.apply(frame)
+	run.apply(frame)
+
+	assert.Equal(t, []string{"A"}, store.patched())
+	assert.Equal(t, []string{"canceled"}, sessionDoneStatuses(rec)["A"])
+	assert.Len(t, store.allocated(earlierMessageID, 1), 1, "第二次内容没变,不再取号")
+}
+
+// Given 桌面端在后一轮按 task_id 把更早那张卡 A 重新叫起(running,带恢复记录),agentred 那边
+// 恢复段是后一条消息里的卡 B(同一个 task_id),
+// When agentred 把 B 改成已停止的持久帧到达,
+// Then B 与 A 都改成已停止(A 的恢复记录不丢),界面两张都收到,A 离开后台运行集合。
+func TestApplyDurable_GivenTheDesktopResumedAnEarlierCard_WhenTheResumedSegmentsCardChanges_ThenBothCardsFollow(t *testing.T) {
+	rec := &streamRecorder{}
+	svc := NewChat(rec).(*chatSvc)
+	reopened := nativeBackgroundCard("A", "t-1", "running")
+	reopened.Resumes = []transcriptblocks.SubagentInterruption{{Status: "completed", Summary: "第一段"}}
+	store := registerCardMessages(t,
+		cardMessage(t, earlierMessageID-1, 2, "Agent", reopened),
+		cardMessage(t, earlierMessageID, 4, "SendMessage", nativeBackgroundCard("B", "t-1", "running")),
+	)
+	svc.addBgRunning(earlierSessionID, "A")
+	run := durableRuns(svc)[1]
+
+	run.apply(snapshotOf(nativeBackgroundCard("B", "t-1", "canceled")))
+
+	assert.Equal(t, "canceled", store.card(t, "B").Status)
+	a := store.card(t, "A")
+	assert.Equal(t, "canceled", a.Status, "桌面端重新叫起的那张卡跟着收尾")
+	assert.Equal(t, reopened.Resumes, a.Resumes, "恢复记录原样保留")
+	statuses := sessionDoneStatuses(rec)
+	assert.Equal(t, []string{"canceled"}, statuses["A"])
+	assert.Equal(t, []string{"canceled"}, statuses["B"])
+	assert.False(t, svc.bgRunningActive(earlierSessionID))
+	assert.Empty(t, run.acc.Snapshot())
+	assert.Len(t, store.allocated(earlierMessageID, 1), 1, "B 的卡取了新号")
+	assert.Len(t, store.allocated(earlierMessageID-1, 1), 1, "跟着收尾的 A 的卡也取了新号")
+}
+
+// Given 同一个 task_id 还有别的卡,When 一张卡的持久帧到达,
+// Then 已有结果的更早卡、后面消息里的卡、agrctl 卡都不动 —— 跟着走的只有更早消息里还没有
+// 结果的那张。
+func TestApplyDurable_GivenOtherCardsShareTheTaskID_ThenOnlyAnEarlierOpenNativeCardFollows(t *testing.T) {
+	agrctl := nativeBackgroundCard("G", "t-1", "running")
+	agrctl.Origin = agentruntime.SubagentOriginAgrctl
+	store := registerCardMessages(t,
+		cardMessage(t, earlierMessageID-2, 1, "Bash", agrctl),
+		cardMessage(t, earlierMessageID-1, 2, "Agent", nativeBackgroundCard("A", "t-1", "completed")),
+		cardMessage(t, earlierMessageID, 4, "SendMessage", nativeBackgroundCard("B", "t-1", "running")),
+		cardMessage(t, earlierMessageID+1, 6, "SendMessage", nativeBackgroundCard("C", "t-1", "running")),
+	)
+	run := durableRuns(NewChat(&captureEmitter{}).(*chatSvc))[1]
+
+	run.apply(snapshotOf(nativeBackgroundCard("B", "t-1", "canceled")))
+
+	assert.Equal(t, "canceled", store.card(t, "B").Status)
+	assert.Equal(t, "completed", store.card(t, "A").Status, "已有结果的不被改写")
+	assert.Equal(t, "running", store.card(t, "C").Status, "后面消息里的那张可能属于新进程,不动")
+	assert.Equal(t, "running", store.card(t, "G").Status, "agrctl 卡按它自己的规则")
+	assert.Equal(t, []string{"B"}, store.patched())
+}
+
+// ── 同一会话里几张卡共用一个 tool_call_id ─────────────────────────────────────────────
+//
+// 持久帧不带块的归属,只带 tool_call_id。几张卡共用它时(常见的是一张已完成、一张仍在运行中),
+// 帧落到能合法接住它的那张:优先最新的还没有结果的卡;收尾一类的结果(已停止、结果未知)不改写
+// 已有结果的卡;明确的结果(已完成、失败)仍可替换「已停止」「结果未知」。只有一张卡时照旧。
+
+// Given 更早那条消息里一张仍在运行中的卡 A,后一条消息里一张已完成、也叫 A 的卡,
+// When agentred 把更早那张收尾成已停止的持久帧到达,
+// Then 已完成的那张不被改写,还在运行中的那张收尾;只有它所在的消息取新号,界面只收到一次。
+func TestApplyDurable_GivenCardsShareTheToolCallID_WhenASettleSnapshotArrives_ThenTheOpenCardTakesItAndTheCompletedOneIsKept(t *testing.T) {
+	rec := &streamRecorder{}
+	svc := NewChat(rec).(*chatSvc)
+	older, newer := earlierMessageID-1, earlierMessageID
+	store := registerCardMessages(t,
+		cardMessage(t, older, 2, "Agent", nativeBackgroundCard("A", "t-1", "running")),
+		cardMessage(t, newer, 4, "Agent", nativeBackgroundCard("A", "t-1", "completed")),
+	)
+	run := durableRuns(svc)[1]
+
+	run.apply(snapshotOf(nativeBackgroundCard("A", "t-1", "canceled")))
+
+	assert.Equal(t, "completed", store.cardOf(t, newer, "A").Status, "已有结果的卡不被改写")
+	assert.Equal(t, "canceled", store.cardOf(t, older, "A").Status, "还在运行中的那张收尾")
+	assert.Equal(t, []string{"canceled"}, sessionDoneStatuses(rec)["A"])
+	assert.Len(t, store.allocated(older, 1), 1, "改过的那张卡取新号")
+	assert.Empty(t, store.allocated(newer, 1), "没改的那张不取号")
+	assert.Empty(t, run.acc.Snapshot())
+}
+
+// Given 共用 A 的两张卡都已有结果(新的已完成、旧的已停止),
+// When 又到一帧收尾成已停止的持久帧, Then 哪张都不改写、不通知界面、不取号。
+func TestApplyDurable_GivenCardsShareTheToolCallIDAndAllHaveResults_WhenASettleSnapshotArrives_ThenNothingIsRewritten(t *testing.T) {
+	rec := &streamRecorder{}
+	svc := NewChat(rec).(*chatSvc)
+	older, newer := earlierMessageID-1, earlierMessageID
+	store := registerCardMessages(t,
+		cardMessage(t, older, 2, "Agent", nativeBackgroundCard("A", "t-1", "canceled")),
+		cardMessage(t, newer, 4, "Agent", nativeBackgroundCard("A", "t-1", "completed")),
+	)
+	run := durableRuns(svc)[1]
+
+	run.apply(snapshotOf(nativeBackgroundCard("A", "t-1", "canceled")))
+
+	assert.Equal(t, "completed", store.cardOf(t, newer, "A").Status)
+	assert.Equal(t, "canceled", store.cardOf(t, older, "A").Status)
+	assert.Empty(t, store.patched())
+	assert.Empty(t, sessionDoneStatuses(rec)["A"])
+	assert.Empty(t, store.allocated(newer, 1))
+	assert.Empty(t, run.acc.Snapshot(), "帧不落进本轮")
+}
+
+// Given 共用 A 的两张卡:新的已完成,旧的被收尾成结果未知,
+// When 带着明确结果(已完成)的持久帧到达, Then 它替换「结果未知」的那张,已完成的那张不动。
+func TestApplyDurable_GivenCardsShareTheToolCallID_WhenAnExplicitResultArrives_ThenItReplacesTheUnknownCard(t *testing.T) {
+	rec := &streamRecorder{}
+	svc := NewChat(rec).(*chatSvc)
+	older, newer := earlierMessageID-1, earlierMessageID
+	kept := nativeBackgroundCard("A", "t-1", "completed")
+	kept.Summary = "第二次"
+	store := registerCardMessages(t,
+		cardMessage(t, older, 2, "Agent", nativeBackgroundCard("A", "t-1", "unknown")),
+		cardMessage(t, newer, 4, "Agent", kept),
+	)
+	run := durableRuns(svc)[1]
+	result := nativeBackgroundCard("A", "t-1", "completed")
+	result.Summary = "第一次"
+
+	run.apply(snapshotOf(result))
+
+	assert.Equal(t, kept, store.cardOf(t, newer, "A"), "已完成的那张原样保留")
+	got := store.cardOf(t, older, "A")
+	assert.Equal(t, "completed", got.Status)
+	assert.Equal(t, "第一次", got.Summary)
+	assert.Equal(t, []string{"completed"}, sessionDoneStatuses(rec)["A"])
+}
+
+// Given 只有一张卡 A, When agentred 发来它的快照, Then 照旧整份写上去(与共用 tool_call_id 之前
+// 一样):明确结果替换「已停止」「结果未知」,agentred 改过的已有结果也照写。
+func TestApplyDurable_GivenASingleCard_WhenItsSnapshotArrives_ThenItIsWrittenAsBefore(t *testing.T) {
+	cases := []struct{ name, from, to string }{
+		{"结果未知 → 已完成", "unknown", "completed"},
+		{"已停止 → 失败", "canceled", "failed"},
+		{"已完成 → 已停止", "completed", "canceled"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &streamRecorder{}
+			svc := NewChat(rec).(*chatSvc)
+			store := registerCardMessages(t, cardMessage(t, earlierMessageID, 4, "Agent", nativeBackgroundCard("A", "t-1", tc.from)))
+			run := durableRuns(svc)[1]
+
+			run.apply(snapshotOf(nativeBackgroundCard("A", "t-1", tc.to)))
+
+			assert.Equal(t, tc.to, store.cardOf(t, earlierMessageID, "A").Status)
+			assert.Equal(t, []string{tc.to}, sessionDoneStatuses(rec)["A"])
+		})
+	}
 }

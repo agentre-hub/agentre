@@ -2,6 +2,7 @@ package agentruntime
 
 import (
 	"context"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -176,6 +177,44 @@ func TestCloseWithTimeout_GivenCloseReturnsPromptly_WhenEvicted_ThenSessionIsNot
 	assert.False(t, s.WasKilled(), "正常关闭的会话不该被硬杀")
 }
 
+// slowClosingSession 的 Close 像 Claude / ACP 的平时关闭那样要过一阵才收尾:关 stdin 后
+// 等满 3 秒才发 SIGTERM,进程再花一点时间退出。它认领硬杀口,记下有没有被硬杀。
+type slowClosingSession struct {
+	killableSession
+	closeTakes time.Duration
+	closed     chan struct{}
+}
+
+func (s *slowClosingSession) Close(context.Context) error {
+	time.Sleep(s.closeTakes)
+	close(s.closed)
+	return nil
+}
+
+// Given 一个按「关 stdin → 3 秒 → SIGTERM」收尾、3 秒多才退出的会话, When 池用默认宽限期
+// 把它 evict 掉, Then 池不会抢在会话自己的 SIGTERM 时限之前硬杀它。
+//
+// 回归的是 3 秒就硬杀的宽限期:它正好卡在 SIGTERM 发出的那一刻,agent 根本没有机会
+// 收拾自己启动的命令。
+func TestCloseWithTimeout_GivenSessionStillInItsSIGTERMWait_WhenEvictedWithDefaultGrace_ThenItIsNotKilled(t *testing.T) {
+	p := NewCLISessionPool(8)
+	s := &slowClosingSession{
+		killableSession: killableSession{fakeSession: newFakeSession("slow")},
+		closeTakes:      3*time.Second + 300*time.Millisecond,
+		closed:          make(chan struct{}),
+	}
+	p.Put("slow", s)
+
+	p.Remove("slow")
+
+	select {
+	case <-s.closed:
+	case <-time.After(6 * time.Second):
+		t.Fatal("会话没有收尾")
+	}
+	assert.False(t, s.WasKilled(), "会话还在自己的 SIGTERM 时限内,池不该硬杀它")
+}
+
 type killableSession struct {
 	*fakeSession
 	mu     sync.Mutex
@@ -266,26 +305,6 @@ func TestCloseAll_GivenContextExpiresBeforeGrace_WhenClosing_ThenOutstandingSess
 	case <-time.After(2 * time.Second):
 		t.Fatal("ctx 到期后没有硬杀掉还没收尾的会话:它会被留成孤儿")
 	}
-}
-
-// Given 池里有常驻会话, When 宿主要立刻退出而调 KillAll, Then 每个条目当场被硬杀、
-// 池清空,且调用方不必等任何一个 Close 返回。
-//
-// 桌面端「确认退出」这条路上 Shutdown 必须在 100ms 内返回(见 app_quit_test),优雅
-// 关闭放在异步 goroutine 里等于进程先退、子进程被留下 —— 那条路要的就是这一刀。
-func TestKillAll_GivenPooledSessions_WhenHostExitsNow_ThenEverySessionIsKilledSynchronously(t *testing.T) {
-	p := NewCLISessionPool(8)
-	wedged := newWedgedSession()
-	p.Put("wedged", wedged)
-
-	p.KillAll()
-
-	select {
-	case <-wedged.killed:
-	default:
-		t.Fatal("KillAll 返回时会话还没被硬杀")
-	}
-	assert.Equal(t, 0, p.Len())
 }
 
 // Given 一个已经闲置超过存活期的会话, When 清扫跑过, Then 它被关掉并移出池。
@@ -583,6 +602,45 @@ func TestClaim_GivenPooledEntry_WhenClaiming_ThenOnlyTheSameSessionIsMarkedActiv
 	assert.True(t, p.Claim("piagent:1", other))
 	assert.Zero(t, p.IdleLen())
 	assert.Zero(t, p.PruneIdleOlderThan(0))
+}
+
+// Given 池里的条目, When 按身份摘除, Then 只有键下仍是它才摘掉;已出池或被顶替的什么都不动。
+func TestRemoveIf_GivenPooledEntry_WhenRemoving_ThenOnlyTheSameSessionLeaves(t *testing.T) {
+	p := NewCLISessionPool(8)
+	old, replacement := newFakeSession("old"), newFakeSession("replacement")
+	assert.False(t, p.RemoveIf("piagent:1", old), "键下没有条目")
+
+	p.Put("piagent:1", replacement)
+	assert.False(t, p.RemoveIf("piagent:1", old), "顶替者不能被旧会话的摘除带走")
+	assert.Equal(t, 1, p.Len())
+
+	assert.True(t, p.RemoveIf("piagent:1", replacement))
+	assert.Zero(t, p.Len())
+}
+
+// Given 一个被池跨轮复用的进程, When 每一轮都要在它退出时做事, Then 同一个退出信号只挂一个
+// 等待者,退出时只做一次;没有退出信号时不挂。
+func TestExitWatches_GivenTheSameExitSignal_WhenArmedEveryTurn_ThenOneWaiterRunsOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var w ExitWatches
+		exited := make(chan struct{})
+		var runs atomic.Int32
+		before := runtime.NumGoroutine()
+		for range 20 {
+			w.Arm(exited, func() { runs.Add(1) })
+		}
+		synctest.Wait()
+		assert.Equal(t, before+1, runtime.NumGoroutine(), "每轮各挂一个等待者会随轮数累积")
+
+		close(exited)
+		synctest.Wait()
+		assert.Equal(t, int32(1), runs.Load())
+		assert.Equal(t, before, runtime.NumGoroutine())
+
+		w.Arm(nil, func() { runs.Add(1) })
+		synctest.Wait()
+		assert.Equal(t, int32(1), runs.Load(), "没有退出信号时不挂")
+	})
 }
 
 // Given 一条会话在等用户回答, When 回答送达, Then 它回到等待之前的状态;不在等待中的会话

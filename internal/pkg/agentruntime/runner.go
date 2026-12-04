@@ -484,6 +484,13 @@ type RunResult struct {
 	// 在每轮入口递增一次;remote 侧由 daemon 生成后经 wire 透传回来。
 	TurnToken uint64
 
+	// ProcessID 是跑这一轮的本机 agent 进程(见 ProcessID)。Run 返回前填好;0 = runner
+	// 不报进程身份(远端、内置、网关等)。
+	ProcessID ProcessID
+	// ProcessExit 报这个进程何时退出、它的各类流何时交完(见 ProcessExitSource),与
+	// ProcessID 一起在 Run 返回前填好;nil = runner 不报(ProcessID 为 0 时总是 nil)。
+	ProcessExit *ProcessExitSource
+
 	// UserAnchor 是 provider 端对本轮 user prompt 的稳定标识，用于将来
 	// 「重新生成 assistant N」时反向定位到 user N 之前的会话点。
 	//
@@ -733,6 +740,8 @@ type AutonomousTurn struct {
 	Trigger string // "background_task"
 	// TurnToken 是本自主轮的 per-turn token,供 Abort 精确寻址(决策 1)。
 	TurnToken uint64
+	// ProcessID 是自主跑出这一轮的进程,同 RunResult.ProcessID。
+	ProcessID ProcessID
 	// CompletedTask 镜像 claudecode.CompletedBackgroundTask:触发本自主轮的后台命令身份。
 	CompletedTask *CompletedBackgroundTask
 }
@@ -757,6 +766,8 @@ type SubagentActivity struct {
 	Events     <-chan Event
 	// TurnToken 是本活动轮的 per-turn token,供 Abort 精确寻址(决策 1)。
 	TurnToken uint64
+	// ProcessID 是产出这段活动的进程,同 RunResult.ProcessID。
+	ProcessID ProcessID
 }
 
 // Errors live in errors.go; registry / RuntimeFor / RegisterRuntime / SwapRuntimeForTest live in registry.go.

@@ -81,6 +81,10 @@ type PeerSessionControlResult struct {
 // 会话行/标题/转录都在这台机器上新建并跑首轮（见 runFreshPeerSession）。会话存在时
 // 原样续轮，行为不变。
 func (s *chatSvc) RunPeerSession(ctx context.Context, params wire.RunParams, source PeerSessionSource) (*SendResponse, error) {
+	// 退出应用的收尾开始后不再开新一轮:在碰会话行与转录之前拒掉。
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return nil, err
+	}
 	if source.Device == "" {
 		return nil, fmt.Errorf("invalid peer session run")
 	}

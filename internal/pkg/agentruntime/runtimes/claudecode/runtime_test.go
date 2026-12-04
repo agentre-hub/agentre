@@ -667,6 +667,8 @@ type fakeCCHandle struct {
 	interruptErr error
 	// closeCalls 原子计数 Close 调用次数,断言 ErrInterruptPending 不走 Close+evict 兜底。
 	closeCalls int32
+	// terminateCalls 原子计数 Terminate(退出流程的直接收尾)调用次数。
+	terminateCalls int32
 	// pid 是这个替身上报的子进程号(池快照的排查字段)。
 	pid int
 	// exitErr 非 nil 时 ExitErr 返回它 —— 模拟「子进程已经退出」,断言死 handle 被逐出。
@@ -674,7 +676,11 @@ type fakeCCHandle struct {
 	// backgroundTasks 模拟子进程最近一次报出的后台任务全集非空(主线空闲、后台 Bash /
 	// subagent 还在跑)。
 	backgroundTasks atomic.Bool
+	// exited 是这个替身的「进程已退出」信号;nil 表示进程一直活着。
+	exited chan struct{}
 }
+
+func (f *fakeCCHandle) Exited() <-chan struct{} { return f.exited }
 
 func (f *fakeCCHandle) HasBackgroundTasks() bool { return f.backgroundTasks.Load() }
 
@@ -683,6 +689,10 @@ func (f *fakeCCHandle) PID() int { return f.pid }
 func (f *fakeCCHandle) ID() string { return f.id }
 func (f *fakeCCHandle) Close(context.Context) error {
 	atomic.AddInt32(&f.closeCalls, 1)
+	return nil
+}
+func (f *fakeCCHandle) Terminate(context.Context) error {
+	atomic.AddInt32(&f.terminateCalls, 1)
 	return nil
 }
 func (f *fakeCCHandle) Interrupt(context.Context) error {
@@ -1143,6 +1153,11 @@ func TestRuntime_StopBackgroundTask(t *testing.T) {
 
 	Convey("会话不在缓存(已 evict/未 spawn)→ ErrNoActiveTurn", t, func() {
 		err := New().StopBackgroundTask(context.Background(), 999, "b0n82mqaj")
+		So(errors.Is(err, agentruntime.ErrNoActiveTurn), ShouldBeTrue)
+	})
+
+	Convey("会话不在缓存时,空 taskID 也报 ErrNoActiveTurn(进程已不在,不是参数错)", t, func() {
+		err := New().StopBackgroundTask(context.Background(), 999, "")
 		So(errors.Is(err, agentruntime.ErrNoActiveTurn), ShouldBeTrue)
 	})
 }
@@ -2039,7 +2054,8 @@ func TestRun_UnrecordedLaunchIdentityEvictsAndRespawns(t *testing.T) {
 			So(atomic.LoadInt32(&spawnCount), ShouldEqual, 1)
 			v, ok := r.cache.Get(sessionKey(91))
 			So(ok, ShouldBeTrue)
-			// 只比指针：ShouldNotEqual 会反射打印两条会话，与池在后台关 stale 竞争。
+			// 只比指针：ShouldNotEqual 会反射打印两条会话，与池在后台关 stale 竞争；这一轮的收尾
+			// goroutine 此刻也可能还在登记流交完。
 			So(v != stale, ShouldBeTrue)
 		})
 	})

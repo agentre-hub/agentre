@@ -141,6 +141,9 @@ func TestPortForwardDeleteClosesOnlyThatMappingsListener(t *testing.T) {
 func TestShutdownReleasesEveryPortForwardListener(t *testing.T) {
 	a, devices := withForwards(t, &stubPortForwardSvc{})
 	a.shutdownCleanup = func(context.Context) {}
+	a.beginShutdown = func() {}
+	a.shutdownAgents = func(context.Context) {}
+	a.agentStopLimit = time.Second
 
 	first, err := a.PortForwardOpen("7", "11")
 	require.NoError(t, err)

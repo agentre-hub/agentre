@@ -11,17 +11,29 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 )
 
-// MarkRunningSubagentsCancelled 在 turn abort 收尾时把外层累计态和 normalized runs
-// 中仍未终止的 waiting/running 状态改成 canceled。已完成、失败、取消、跳过或 unknown
-// 的证据原样保留，避免 abort 覆盖已经到达的终态。
+// SettleInterruptedTurnCards 在一轮被用户停止、或被截断(以错误收场)时收尾本轮里还没有结果的
+// 卡(规格 2026-12-01 问题 8 / 决策 6)。已完成、失败、取消、跳过或 unknown 的证据原样保留。
 //
-// 这一版不加区分:轮被中断/截断时 CLI 已经不在了,后台任务同样等不到 SubagentDone。
+//   - 前台任务随这一轮结束:改为已停止(canceled),连同没有结果的运行。
+//   - agrctl 卡按它现有的规则,同样改为已停止。
+//   - 后台任务不随这一轮结束,不动:中断一轮不等于进程退出,进程还在就还在跑;进程真的退出时
+//     宿主按归属收尾它仍拥有的卡,不知道是哪个进程的留到下次启动处理。
+//
 // 正常收尾请用 MarkRunningForegroundSubagentsCancelled。
-func MarkRunningSubagentsCancelled(finalBlocks []cagoblocks.ContentBlock) {
-	markRunningSubagentsCancelled(finalBlocks, func(*blocks.SubagentStateBlock) bool { return true })
+func SettleInterruptedTurnCards(acc *turn.Accumulator, finalBlocks []cagoblocks.ContentBlock) {
+	for _, b := range finalBlocks {
+		sb, ok := b.(*blocks.SubagentStateBlock)
+		if !ok {
+			continue
+		}
+		if sb.Origin == agentruntime.SubagentOriginAgrctl || !isBackgroundSubagent(acc, sb) {
+			markSubagentCancelled(sb)
+		}
+	}
 }
 
 // MarkRunningForegroundSubagentsCancelled 是**正常**收尾用的同款补救,但只翻前台
@@ -32,24 +44,21 @@ func MarkRunningSubagentsCancelled(finalBlocks []cagoblocks.ContentBlock) {
 // 判据与前端 background-tasks/derive.ts 的 isBackground 同源,读的是发起它的
 // tool_use 入参;判不出来(kind 未知)时按前台处理,宁可翻 canceled 也不让卡片永远转。
 func MarkRunningForegroundSubagentsCancelled(acc *turn.Accumulator, finalBlocks []cagoblocks.ContentBlock) {
-	markRunningSubagentsCancelled(finalBlocks, func(sb *blocks.SubagentStateBlock) bool {
-		return !isBackgroundSubagent(acc, sb)
-	})
+	for _, b := range finalBlocks {
+		if sb, ok := b.(*blocks.SubagentStateBlock); ok && !isBackgroundSubagent(acc, sb) {
+			markSubagentCancelled(sb)
+		}
+	}
 }
 
-func markRunningSubagentsCancelled(finalBlocks []cagoblocks.ContentBlock, cancel func(*blocks.SubagentStateBlock) bool) {
-	for _, b := range finalBlocks {
-		sb, ok := b.(*blocks.SubagentStateBlock)
-		if !ok || !cancel(sb) {
-			continue
-		}
-		if isNonTerminalSubagentStatus(sb.Status) {
-			sb.Status = "canceled"
-		}
-		for i := range sb.Runs {
-			if isNonTerminalSubagentStatus(sb.Runs[i].Status) {
-				sb.Runs[i].Status = "canceled"
-			}
+// markSubagentCancelled 把卡与它没有结果的运行改为已停止,已有结果的不动。
+func markSubagentCancelled(sb *blocks.SubagentStateBlock) {
+	if isNonTerminalSubagentStatus(sb.Status) {
+		sb.Status = "canceled"
+	}
+	for i := range sb.Runs {
+		if isNonTerminalSubagentStatus(sb.Runs[i].Status) {
+			sb.Runs[i].Status = "canceled"
 		}
 	}
 }
@@ -161,6 +170,45 @@ func (SubagentStartedHandler) Apply(ctx context.Context, ev agentruntime.Event, 
 	if !trackSubagentState(acc, r.ToolCallID, r.Info.Kind) {
 		return nil // 前台 bash:不建 overlay,也不 emit(后续 progress/done 经 Mutate 未命中自然静默)
 	}
+	// 开始 / 重新叫起一个任务 = 这一轮所在的进程认领它。已有更新的进程认领过它时,这是
+	// 旧进程迟到的帧:不建卡、不推回运行态、不通知界面。认领与写卡(本轮的块或更早那条
+	// 消息里的卡)在同一次归属判断里完成。
+	owner := r.ToolCallID
+	claimed, err := claimTask(tc, r.Info.TaskID, r.ToolCallID, func() error {
+		owner = startSubagentCard(ctx, r, acc, tc)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if !claimed {
+		logger.Ctx(ctx).Info("handlers.SubagentStarted: late start from an older process ignored",
+			zap.Int64("sessionId", tc.SessionID), zap.Uint64("processId", uint64(tc.ProcessID)),
+			zap.String("taskId", r.Info.TaskID), zap.String("toolUseId", r.ToolCallID))
+		return nil
+	}
+	if emit != nil {
+		emit.Emit(ctx, streamOf(tc), map[string]any{
+			"kind":      "subagent_started",
+			"toolUseId": owner,
+			"info":      r.Info,
+		})
+	}
+	return nil
+}
+
+// claimTask 让本轮所在的进程认领任务并写卡(taskowner.Registry.Claim)。宿主没接入归属表
+// 时(TurnContext.TaskOwners 为 nil)照常写入,不判归属。
+func claimTask(tc *turn.TurnContext, taskID, toolCallID string, write func() error) (bool, error) {
+	if tc == nil || tc.TaskOwners == nil {
+		return true, write()
+	}
+	return tc.TaskOwners.Claim(taskowner.KeyFor(tc.SessionID, taskID, toolCallID), tc.ProcessID, write)
+}
+
+// startSubagentCard 落一次开始帧,交回承载它的卡的 tool_use_id:同一个 task 的又一段认领到
+// 原卡上(推回运行态),否则在本轮新建一块。
+func startSubagentCard(ctx context.Context, r agentruntime.SubagentStarted, acc *turn.Accumulator, tc *turn.TurnContext) string {
 	status := r.Info.Status
 	if status == "" {
 		status = "running"
@@ -173,14 +221,7 @@ func (SubagentStartedHandler) Apply(ctx context.Context, ev agentruntime.Event, 
 	}
 	if resumed {
 		// 恢复 / 重开:同一个 task 的又一段,已认领到原卡上,不另起第二块。
-		if emit != nil {
-			emit.Emit(ctx, streamOf(tc), map[string]any{
-				"kind":      "subagent_started",
-				"toolUseId": owner,
-				"info":      r.Info,
-			})
-		}
-		return nil
+		return owner
 	}
 	blk := &blocks.SubagentStateBlock{
 		ParentToolCallID: r.ToolCallID,
@@ -192,15 +233,7 @@ func (SubagentStartedHandler) Apply(ctx context.Context, ev agentruntime.Event, 
 		Runs:             cloneSubagentRuns(r.Info.Runs),
 	}
 	acc.AddBlock(blk, "subagent_state:"+r.ToolCallID)
-
-	if emit != nil {
-		emit.Emit(ctx, streamOf(tc), map[string]any{
-			"kind":      "subagent_started",
-			"toolUseId": r.ToolCallID,
-			"info":      r.Info,
-		})
-	}
-	return nil
+	return r.ToolCallID
 }
 
 // adoptResumedSubagent 认领本轮已有 overlay 的那个 task 再发的 task_started —— 无论它换了
@@ -285,11 +318,20 @@ func (SubagentProgressHandler) Apply(ctx context.Context, ev agentruntime.Event,
 		return nil
 	}
 	owner := r.ToolCallID
+	info := r.Info
+	backfilled := ""
 	// task_progress 帧不带 task_type,无法自己判前台/后台;靠 Mutate 是否命中既有
 	// overlay 来判定 —— 前台 bash 在 Started 已被跳过,这里命中不到 → 不 emit 孤儿事件。
 	hit := turn.Mutate[blocks.SubagentStateBlock](acc, "subagent_state:"+r.ToolCallID, func(b *blocks.SubagentStateBlock) {
 		owner = b.ParentToolCallID
-		mergeNormalizedSnapshot(b, r.Info)
+		// 进度不是重新叫起:已有结果的卡只收明确的结果,迟到的运行中 / 等待中快照不让它
+		// 变回运行中(连同各运行的状态),也不让打开着的界面把它显示成运行中。重新叫起走
+		// SubagentStarted。
+		if !isTerminalSubagentStatus(b.Status) || isTerminalSubagentStatus(r.Info.Status) {
+			mergeNormalizedSnapshot(b, r.Info)
+		} else {
+			info.Status, info.Runs = b.Status, nil
+		}
 		// R4/R10:TotalTokens/ToolUses/DurationMs 三者来自同一个 CLI usage 对象
 		// (taskUsage,值类型无存在性区分)。task_progress 帧偶尔缺 usage,解码成
 		// 零值后若无条件赋值,会把已经攒起来的 token 数 / 工具数 / 耗时抹回 0——
@@ -303,6 +345,7 @@ func (SubagentProgressHandler) Apply(ctx context.Context, ev agentruntime.Event,
 		}
 		if b.TaskID == "" && r.Info.TaskID != "" {
 			b.TaskID = r.Info.TaskID // task_started 缺 task_id 时由 task_progress 回填
+			backfilled = r.Info.TaskID
 		}
 		if r.Info.DurationMs != 0 {
 			b.DurationMs = r.Info.DurationMs
@@ -311,11 +354,18 @@ func (SubagentProgressHandler) Apply(ctx context.Context, ev agentruntime.Event,
 	if !hit {
 		return nil
 	}
+	if backfilled != "" {
+		// 开始帧缺 task_id 时任务是按 tool call 认领的;卡从此带着 task_id,进程退出与点停止都按
+		// 它取键,所以开始它的这个进程在 task_id 下同样认领(更新的进程已认领时不动)。
+		if _, err := claimTask(tc, backfilled, "", func() error { return nil }); err != nil {
+			return err
+		}
+	}
 	if emit != nil {
 		emit.Emit(ctx, streamOf(tc), map[string]any{
 			"kind":      "subagent_progress",
 			"toolUseId": owner,
-			"info":      r.Info,
+			"info":      info,
 		})
 	}
 	return nil

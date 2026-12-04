@@ -5271,6 +5271,77 @@ describe("chat-panel · 终端 toggle 已移除", () => {
   });
 });
 
+// ─── 会话级流上的后台运行标记 ─────────────────────────────────────────────────
+// 没有在流的一轮时(agent 已退出、卡被收尾;补齐时整批写回更早的消息),后端把新的后台运行
+// 标记以 session_status 推到 "chat:autonomous:<sessionId>"。界面只取其中的 bgRunning,
+// 会话状态仍以 per-turn 流为准。
+describe("ChatPanel · 会话级流上的后台运行标记", () => {
+  function getAutonomousHandler(
+    sessionId: number,
+  ): ((ev: import("@/hooks/use-chat-stream").ChatStreamEvent) => void) | null {
+    const calls = runtimeMocks.EventsOn.mock.calls as unknown as Array<
+      [string, (ev: import("@/hooks/use-chat-stream").ChatStreamEvent) => void]
+    >;
+    const found = calls.find(
+      ([name]) => name === `chat:autonomous:${sessionId}`,
+    );
+    return found ? found[1] : null;
+  }
+
+  async function mountIdleSessionRunningInBackground() {
+    resetStore();
+    useSessionStatusStore.getState().__reset();
+    useSessionStatusStore.getState().upsert(1, {
+      agentStatus: "idle",
+      needsAttention: false,
+      bgRunning: true,
+    });
+    mockSessionStore.session = makeSession({ id: 1, agentStatus: "idle" });
+    render(<ChatPanel sessionId={1} />);
+    await waitFor(() =>
+      expect(runtimeMocks.EventsOn).toHaveBeenCalledWith(
+        "chat:autonomous:1",
+        expect.any(Function),
+      ),
+    );
+    return getAutonomousHandler(1)!;
+  }
+
+  it("Given the session runs a task in the background, When a session_status with bgRunning=false arrives on the autonomous channel, Then the background flag clears and the session status is kept", async () => {
+    const handler = await mountIdleSessionRunningInBackground();
+
+    act(() => {
+      handler({
+        kind: "session_status",
+        sessionStatus: {
+          agentStatus: "error",
+          needsAttention: true,
+          bgRunning: false,
+        },
+      } as import("@/hooks/use-chat-stream").ChatStreamEvent);
+    });
+
+    const status = useSessionStatusStore.getState().statuses.get(1);
+    expect(status?.bgRunning).toBe(false);
+    expect(status?.agentStatus).toBe("idle");
+    expect(status?.needsAttention).toBe(false);
+  });
+
+  it("Given the session runs a task in the background, When a session_status without a status patch arrives, Then nothing changes", async () => {
+    const handler = await mountIdleSessionRunningInBackground();
+
+    act(() => {
+      handler({
+        kind: "session_status",
+      } as import("@/hooks/use-chat-stream").ChatStreamEvent);
+    });
+
+    expect(useSessionStatusStore.getState().statuses.get(1)?.bgRunning).toBe(
+      true,
+    );
+  });
+});
+
 // ─── T29: subagent_activity_started 旁路事件 ─────────────────────────────────
 // 后台 subagent 开始产生内部活动时，后端经 "chat:autonomous:<sessionId>" 推
 // subagent_activity_started 事件。前端必须仅调 openStream（指向发起消息），

@@ -112,5 +112,7 @@ function mapStatus(raw: string | undefined): BackgroundTaskStatus {
   if (raw === "failed") return "failed";
   // 用户停止 → canceled;英式 cancelled 由后端在边界归一,到不了这里。
   if (raw === "canceled") return "canceled";
+  // 进程已不在、结果无从得知:已结束,不是运行中。
+  if (raw === "unknown") return "unknown";
   return "running";
 }

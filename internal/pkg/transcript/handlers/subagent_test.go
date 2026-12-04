@@ -414,7 +414,7 @@ func TestSubagentDoneHandler_ZeroTotalTokensAndToolUsesDoesNotClobber(t *testing
 	})
 }
 
-// MarkRunningSubagentsCancelled 是 turn abort 收尾的补救：用户 Stop 后 runtime 不会
+// SettleInterruptedTurnCards 是 turn abort 收尾的补救：用户 Stop 后 runtime 不会
 // 再来 SubagentDone，外层累计态和 normalized runs 的 waiting/running 都必须落为
 // canceled；已经 terminal 的证据保持不动。
 func TestSubagentLifecycle_NormalizedSnapshotsReplaceAtomically(t *testing.T) {
@@ -480,7 +480,7 @@ func TestSubagentLifecycle_NormalizedSnapshotsReplaceAtomically(t *testing.T) {
 	})
 }
 
-func TestMarkRunningSubagentsCancelled_NormalizedRuns(t *testing.T) {
+func TestSettleInterruptedTurnCards_NormalizedRuns(t *testing.T) {
 	Convey("abort cancels only waiting/running normalized runs and preserves terminal evidence", t, func() {
 		state := &blocks.SubagentStateBlock{
 			ParentToolCallID: "outer",
@@ -496,7 +496,7 @@ func TestMarkRunningSubagentsCancelled_NormalizedRuns(t *testing.T) {
 				{ID: "unknown", Status: "unknown"},
 			},
 		}
-		MarkRunningSubagentsCancelled([]cagoblocks.ContentBlock{state})
+		SettleInterruptedTurnCards(nil, []cagoblocks.ContentBlock{state})
 
 		So(state.Status, ShouldEqual, "canceled")
 		So(state.Runs[0].Status, ShouldEqual, "canceled")
@@ -509,7 +509,7 @@ func TestMarkRunningSubagentsCancelled_NormalizedRuns(t *testing.T) {
 	})
 }
 
-func TestMarkRunningSubagentsCancelled(t *testing.T) {
+func TestSettleInterruptedTurnCards_TerminalCards(t *testing.T) {
 	Convey("abort 时将 running 改成 canceled,其它终态不动", t, func() {
 		acc := turn.New()
 		_ = SubagentStartedHandler{}.Apply(context.Background(),
@@ -524,7 +524,7 @@ func TestMarkRunningSubagentsCancelled(t *testing.T) {
 			acc, nil, nil)
 
 		final := acc.Finalize()
-		MarkRunningSubagentsCancelled(final)
+		SettleInterruptedTurnCards(acc, final)
 
 		var running, done *blocks.SubagentStateBlock
 		for _, b := range final {
@@ -546,9 +546,9 @@ func TestMarkRunningSubagentsCancelled(t *testing.T) {
 	})
 
 	Convey("空切片 / 无 SubagentStateBlock 不 panic", t, func() {
-		MarkRunningSubagentsCancelled(nil)
-		MarkRunningSubagentsCancelled([]cagoblocks.ContentBlock{})
-		MarkRunningSubagentsCancelled([]cagoblocks.ContentBlock{
+		SettleInterruptedTurnCards(nil, nil)
+		SettleInterruptedTurnCards(nil, []cagoblocks.ContentBlock{})
+		SettleInterruptedTurnCards(nil, []cagoblocks.ContentBlock{
 			&cagoblocks.TextBlock{Text: "hi"},
 		})
 	})
@@ -1180,7 +1180,7 @@ func TestAgrctlOverlay_Foreground(t *testing.T) {
 		})
 
 		Convey("When 父轮被中止、卡片已标成取消, Then 注入方迟到的运行中更新不能把它写回运行中", func() {
-			MarkRunningSubagentsCancelled(acc.Snapshot())
+			SettleInterruptedTurnCards(acc, acc.Snapshot())
 			So(SubagentProgressHandler{}.Apply(ctx, agentruntime.SubagentProgress{
 				ToolCallID: "sh-1", Info: injected(agentruntime.SubagentInfo{Status: "running", ToolUses: 3}),
 			}, acc, emit, tc), ShouldBeNil)

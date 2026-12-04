@@ -93,6 +93,7 @@ func newWailsOptions(a *app.App, assets fs.FS, goos, dataDir string) *options.Ap
 		AssetServer:      &assetserver.Options{Assets: assets},
 		BackgroundColour: &options.RGBA{R: 27, G: 38, B: 54, A: 1},
 		OnStartup:        a.Startup,
+		OnDomReady:       a.DomReady,
 		OnShutdown:       a.Shutdown,
 		OnBeforeClose:    a.OnBeforeClose,
 		Mac: &mac.Options{

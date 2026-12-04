@@ -214,7 +214,9 @@ func (r *Runtime) markIdle(sessionID int64) {
 	key := sessionKey(sessionID)
 	v, ok := r.cache.Get(key)
 	if ok {
-		v.(*claudeActive).inTurn.Store(false)
+		a := v.(*claudeActive)
+		a.inTurn.Store(false)
+		a.evictIfExited()
 	}
 	r.cache.MarkIdle(key)
 }
@@ -300,9 +302,8 @@ func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) 
 // 子进程还在 LRU 缓存里(还没 evict)就下发 control_request{stop_task}。子进程已 evict
 // (任务随之消失)→ ErrNoActiveTurn,由 chat_svc 当「任务已不在」处理。
 func (r *Runtime) StopBackgroundTask(ctx context.Context, sessionID int64, taskID string) error {
-	if taskID == "" {
-		return fmt.Errorf("agentruntime/runtimes/claudecode: empty taskID")
-	}
+	// 先判进程在不在:调用方靠 ErrNoActiveTurn 知道「agent 已不在」,没有 task_id 的卡
+	// 也要能得到这个答案;空 taskID 只在进程还活着时才算参数错。
 	v, ok := r.cache.Get(sessionKey(sessionID))
 	if !ok {
 		return agentruntime.ErrNoActiveTurn
@@ -310,6 +311,9 @@ func (r *Runtime) StopBackgroundTask(ctx context.Context, sessionID int64, taskI
 	a := v.(*claudeActive)
 	if a.handle == nil {
 		return agentruntime.ErrNoActiveTurn
+	}
+	if taskID == "" {
+		return fmt.Errorf("agentruntime/runtimes/claudecode: empty taskID")
 	}
 	return a.handle.StopTask(ctx, taskID)
 }
@@ -406,8 +410,11 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		zap.String("providerSessionId", a.handle.ID()),
 		zap.String("cwd", req.Cwd), zap.Int("userTextBytes", len(req.UserText)))
 
+	// 先登记这一轮的流再写 prompt:进程在这一轮里退出时,宿主要等这一轮交完。
+	closeTurn := a.exit.Open(agentruntime.ProcessStreamTurns)
 	stream, err := a.handle.Stream(ctx, req.UserText, extractImages(req.UserBlocks))
 	if err != nil {
+		closeTurn()
 		logger.Ctx(ctx).Error("claudecode.Runtime: handleStream failed",
 			zap.Int64("sessionId", req.SessionID),
 			zap.String("providerSessionId", a.handle.ID()),
@@ -427,9 +434,12 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		ProviderSessionID:    a.handle.ID(),
 		LaunchPermissionMode: launchMode,
 		TurnToken:            token,
+		ProcessID:            a.pid,
+		ProcessExit:          a.exit,
 	}
 
 	go func() {
+		defer closeTurn()
 		var (
 			steerDrain  <-chan []httpgateway.SteerItem
 			cancelDrain func()
@@ -674,7 +684,10 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 			runtimeMode = req.PermissionMode
 		}
 	}
+	pid := agentruntime.NewProcessID()
 	cur = &claudeActive{
+		pid:            pid,
+		exit:           watchProcessExit(pid, handle.Exited()),
 		sessionUUID:    inboxKey,
 		handle:         handle,
 		steer:          r.steer,
@@ -689,9 +702,29 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 	}
 	if req.SessionID > 0 {
 		r.cache.PutWithIdentity(key, identity, cur)
+		if exited := handle.Exited(); exited != nil {
+			active := cur
+			go func() {
+				<-exited
+				active.evictIfExited()
+			}()
+		}
 	}
 	cur.inTurn.Store(true)
 	return cur, resolvedLaunchMode, nil
+}
+
+// watchProcessExit 给身份为 pid 的进程建一份终局记录,并在 exited 关闭(进程被回收)时报告
+// 退出。exited 为 nil 时没有进程可等,记录永远不报退出。
+func watchProcessExit(pid agentruntime.ProcessID, exited <-chan struct{}) *agentruntime.ProcessExitSource {
+	src := agentruntime.NewProcessExitSource(pid)
+	if exited != nil {
+		go func() {
+			<-exited
+			src.MarkExited()
+		}()
+	}
+	return src
 }
 
 // launchIdentity 拼出 claudecode 的启动身份:--effort、--model(effectiveModel)、

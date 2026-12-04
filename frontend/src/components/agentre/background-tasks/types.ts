@@ -3,7 +3,8 @@ export type BackgroundTaskStatus =
   | "running"
   | "completed"
   | "failed"
-  | "canceled";
+  | "canceled"
+  | "unknown"; // 进程已不在、结果无从得知:算已结束
 
 export interface BackgroundTask {
   toolUseId: string;

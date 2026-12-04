@@ -48,6 +48,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/llmcatalog"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	chatblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
@@ -169,9 +170,13 @@ type ChatSvc interface {
 	// CatchUpRemoteSessions 在 App 启动后按 chat_sessions.exec_device_id 连回各台配对
 	// daemon,把桌面端离线期间远端产生的转录与待决策补回来。见 remote_catchup.go。
 	CatchUpRemoteSessions(ctx context.Context) error
-	// CatchUpRemoteDevice 在某台 daemon 重新上线时补上启动那次没做成的补齐(启动补齐
-	// 只跑一次,开机自启早于网络就绪的那一次拨号失败否则就是终局)。见 remote_catchup.go。
+	// CatchUpRemoteDevice 在某台 daemon 每次重新上线时补齐它上面本进程没有轮次在跑的会话
+	// (启动那次没做成的补齐,以及断连期间 agentred 发来的卡片改写)。见 remote_catchup.go。
 	CatchUpRemoteDevice(ctx context.Context, deviceID int64) error
+	// SettleUnfinishedNativeCards 是桌面端启动清理收尾原生任务卡的那一步:本机会话里、建于
+	// cutoff(启动时刻)之前、没有结果或旧状态 stopped 的原生卡,按「任务的最终状态」收尾,
+	// 这次运行里已被进程认领的任务不动。交回改了的张数。见 unfinished_card_settle.go。
+	SettleUnfinishedNativeCards(ctx context.Context, cutoff time.Time) (int, error)
 	// ObserveAILocation 是不随工具事件到达的位置信号的入口(Claude Code init 帧目录、
 	// PostToolUse hook 的 cwd、ExitWorktree 选择删除),与工具事件上的 Cwd 走同一条路:
 	// 更新 AI 当前位置(子代理信号只认领)、认领、按需撤销,变化时推 chat:workroots:<sid>。
@@ -318,17 +323,15 @@ type chatSvc struct {
 	// peerSteerSources maps an existing queued steer to its authenticated caller
 	// until that queue entry is consumed; it is metadata, never a second queue.
 	peerSteerSources sync.Map
-	// autoWatchers：sessionID(int64) → struct{}。startAutonomousWatcher 用它防同一
-	// session 重复起 watcher goroutine(每会话一个,惰性启动);watcher 在底层
+	// autoWatchers：processWatcherKey → struct{}。startAutonomousWatcher 用它防同一会话上的
+	// 同一进程重复起 watcher goroutine(每进程一个,惰性启动);watcher 在底层
 	// AutonomousTurns channel close(子进程 evict / CloseSession)时退出并清这条。
 	autoWatchers sync.Map
-	// catchUpPending：deviceID(int64) → struct{}。启动补齐时拨不通(或补齐半途出错)的
-	// 设备记在这里 —— 那一刻拿不到任何判据,会话一行都不能碰。设备监视报它重新上线时
-	// 由 CatchUpRemoteDevice 重来一次并清掉这条。
-	catchUpPending sync.Map
-	// subagentActivityWatchers：sessionID(int64) → struct{}。startSubagentActivityWatcher
-	// 用它防同一 session 重复起后台 subagent 活动 watcher(每会话一个,惰性启动);watcher
-	// 在底层 SubagentActivity channel close(子进程 evict / CloseSession)时退出并清这条。
+	// catchUpLocks：deviceID(int64) → *sync.Mutex。同一台设备的补齐一次只跑一趟,见 catchUpDevice。
+	catchUpLocks sync.Map
+	// subagentActivityWatchers：processWatcherKey → struct{}。startSubagentActivityWatcher
+	// 用它防同一会话上的同一进程重复起后台 subagent 活动 watcher(每进程一个,惰性启动);
+	// watcher 在底层 SubagentActivity channel close(子进程 evict / CloseSession)时退出并清这条。
 	subagentActivityWatchers sync.Map
 	// bgRunning: sessionID(int64) → *bgRunningSet。per-session「运行中后台 subagent 的
 	// tool_use_id 集合」。集合非空 = 该会话有后台 subagent 在跑。后台 subagent 易失
@@ -340,6 +343,13 @@ type chatSvc struct {
 	// 构造 chatSvc,拿不到 NewChat 的构造时机。
 	tokenCacheOnce sync.Once
 	chatTokens     *agentruntime.SessionTokenCache
+
+	// taskOwners 记本机 agent 进程对任务卡的归属(哪个进程开始或重新叫起了它),零值可用。
+	// 每轮的 TurnContext 带上它,开始帧按它判断能否认领任务,见 internal/pkg/transcript/taskowner。
+	taskOwners taskowner.Registry
+	// processExits 记每个本机 agent 进程(会话 + 进程)还有几份消费没处理完,进程退出且这些
+	// 都处理完之后才收尾它的任务,零值可用。见 process_exit.go。
+	processExits agentruntime.ProcessHolds[processWatcherKey]
 
 	// goalsImpl 惰性构造,见「目标」一节。
 	goalsOnce sync.Once
@@ -974,6 +984,10 @@ func (s *chatSvc) Send(ctx context.Context, req *SendRequest) (*SendResponse, er
 }
 
 func (s *chatSvc) Compact(ctx context.Context, req *CompactRequest) (*CompactResponse, error) {
+	// 退出应用的收尾开始后不再开新一轮:在碰会话行与转录之前拒掉。
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return nil, err
+	}
 	if req == nil || req.SessionID <= 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -1044,6 +1058,10 @@ type chatGoalHost struct{ s *chatSvc }
 var _ goal.Host = chatGoalHost{}
 
 func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) (_ *SendResponse, err error) {
+	// 退出应用的收尾开始后不再开新一轮:在碰会话行与转录之前拒掉。
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return nil, err
+	}
 	if req == nil {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -2010,6 +2028,10 @@ func newQueuedID() string {
 //   - codex: 根据目标 user 到末尾的 user 消息数计算 thread/rollback 的 numTurns。
 //   - piagent: 透传持久化的精确 user entry ID；旧空 anchor 显式拒绝。
 func (s *chatSvc) Regenerate(ctx context.Context, req *RegenerateRequest) (*SendResponse, error) {
+	// 退出应用的收尾开始后不再开新一轮:在碰会话行与转录之前拒掉。
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return nil, err
+	}
 	if req == nil || req.SessionID <= 0 || req.MessageID <= 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -2116,6 +2138,10 @@ func (s *chatSvc) Regenerate(ctx context.Context, req *RegenerateRequest) (*Send
 //   - 用 req.Text 替换原始文本（Regenerate 是回放原文）
 //   - fork anchor 直接拿 target.ForkAnchor（Regenerate 是先找上一条 user）
 func (s *chatSvc) Edit(ctx context.Context, req *EditRequest) (*SendResponse, error) {
+	// 退出应用的收尾开始后不再开新一轮:在碰会话行与转录之前拒掉。
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return nil, err
+	}
 	if req == nil || req.SessionID <= 0 || req.MessageID <= 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -2570,8 +2596,12 @@ func (p *preparedTurnRun) providerSessionIDBeforeStart() (string, error) {
 }
 
 func (p *preparedTurnRun) start(ctx context.Context) error {
-	if p == nil {
+	if p == nil || (p.deferred == nil && !p.deferStart) {
 		return nil
+	}
+	// 扣着的 prompt 一发出去就是开了一轮:退出应用的收尾开始后不再发。
+	if err := agentruntime.AdmitTurn(); err != nil {
+		return err
 	}
 	var err error
 	switch {
@@ -2966,6 +2996,7 @@ func (s *chatSvc) runTurn(
 	s.activeTurns.Store(sess.ID, t)
 	defer s.activeTurns.CompareAndDelete(sess.ID, t)
 	t.attachRuntime(ctx)
+	defer t.releaseProcessHold()
 	t.initSegment(startedAt)
 	t.consumeEvents(ctx)
 	t.finalize(ctx)

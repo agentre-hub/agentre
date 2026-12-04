@@ -154,7 +154,7 @@ func newTurnEndRig(t *testing.T) *turnEndRig {
 		assistantMsg: assistant,
 		acc:          turn.New(),
 		segmentStart: time.Now(),
-		turnCtx:      svc.newTurnContext(assistant, sess, "chat:100:9001", "claudecode"),
+		turnCtx:      svc.newTurnContext(assistant, sess, "chat:100:9001", "claudecode", 0),
 		dispEmit:     &dispatcherEmitter{svc: svc},
 		stream:       "chat:100:9001",
 	}

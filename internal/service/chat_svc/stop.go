@@ -13,6 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 
 	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/taskowner"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
@@ -266,7 +267,7 @@ func (s *chatSvc) StopBackgroundTask(ctx context.Context, req *StopBackgroundTas
 	if err != nil {
 		return nil, err
 	}
-	if found && status != "" && status != "running" {
+	if found && status != "" && status != "running" && status != "waiting" {
 		// overlay 明确记着任务已终态:当已停处理,幂等,连 runtime 都不必问。
 		return &StopBackgroundTaskResponse{Stopped: true}, nil
 	}
@@ -282,7 +283,16 @@ func (s *chatSvc) StopBackgroundTask(ctx context.Context, req *StopBackgroundTas
 	// 定位在「后端支持不支持停」之前判,保持与旧实现同一优先级:定位不到就是
 	// ChatStopBgTaskUnknown,不因为顺序调整改成 ChatStopBgUnsupported。
 	taskID := s.resolveBackgroundTaskID(ctx, runner, req.SessionID, req.ToolCallID, overlayTaskID)
+	local := !backendTargetsRemote(be)
 	if taskID == "" {
+		// 本机会话:没有 task_id 也要先弄清 agent 还在不在。stopper 对空 task_id 在进程
+		// 不在时答 ErrNoActiveTurn,在时才拒绝参数;「不认识」本身不等于「已不在」。
+		if local {
+			if stopper, ok := runner.(agentruntime.BackgroundTaskStopper); ok &&
+				errors.Is(stopper.StopBackgroundTask(ctx, req.SessionID, ""), agentruntime.ErrNoActiveTurn) {
+				return s.settleStoppedGoneAgent(ctx, req, overlayTaskID)
+			}
+		}
 		return nil, i18n.NewError(ctx, code.ChatStopBgTaskUnknown)
 	}
 	stopper, ok := runner.(agentruntime.BackgroundTaskStopper)
@@ -297,7 +307,12 @@ func (s *chatSvc) StopBackgroundTask(ctx context.Context, req *StopBackgroundTas
 
 	if serr := stopper.StopBackgroundTask(ctx, req.SessionID, taskID); serr != nil {
 		if errors.Is(serr, agentruntime.ErrNoActiveTurn) {
-			// 子进程已 evict → 任务随之消失,当已停处理(幂等)。
+			// 子进程已 evict → 任务随之消失,当已停处理(幂等)。本机会话先把卡收尾,
+			// 否则界面上它永远停在运行中;远端的卡归 agentred,这里不动 —— agentred 在答出
+			// 这一句之前已按 task_id 把卡收尾并推来持久帧,桌面端再翻「已停止」会盖掉「结果未知」。
+			if local {
+				return s.settleStoppedGoneAgent(ctx, req, overlayTaskID)
+			}
 			return &StopBackgroundTaskResponse{Stopped: true}, nil
 		}
 		logger.Ctx(ctx).Warn("chat_svc.StopBackgroundTask: runner stop failed",
@@ -308,11 +323,31 @@ func (s *chatSvc) StopBackgroundTask(ctx context.Context, req *StopBackgroundTas
 	}
 
 	// 主动翻 canceled(summary 留空:不写后端硬编码文案,「已停止」由前端 StatusPill 出 i18n)。
-	if _, ferr := transcript_repo.Message().FlipSubagentStatus(ctx, req.SessionID, req.ToolCallID, "", "canceled", ""); ferr != nil {
+	if _, ferr := s.flipCard(ctx, req.SessionID, req.ToolCallID, "", "canceled", ""); ferr != nil {
 		logger.Ctx(ctx).Warn("chat_svc.StopBackgroundTask: flip subagent_state failed",
 			zap.Int64("sessionId", req.SessionID),
 			zap.String("toolUseId", req.ToolCallID),
 			zap.Error(ferr))
+	}
+	return &StopBackgroundTaskResponse{Stopped: true}, nil
+}
+
+// settleStoppedGoneAgent 处理「点停止时本机 agent 已不在」:把卡按共享规则收尾(子代理已停止、
+// 命令与认不出的任务结果未知),成功后才交回成功;落库失败交回错误,界面按现有方式提示。
+// 不查找也不结束任何 OS 进程。
+//
+// 用 WriteIfUnclaimed:agent 已不在,这次运行里仍有进程认领这个任务,就是更新的进程接了手
+// (或旧进程自己的退出收尾会处理),此时不写,也当成功。WriteIfOwned 需要知道「是哪个进程」,
+// 而点停止的人并不知道,所以不合用。
+func (s *chatSvc) settleStoppedGoneAgent(ctx context.Context, req *StopBackgroundTaskRequest, taskID string) (*StopBackgroundTaskResponse, error) {
+	_, err := s.taskOwners.WriteIfUnclaimed(taskowner.KeyFor(req.SessionID, taskID, req.ToolCallID), func() error {
+		_, err := s.settleCard(ctx, req.SessionID, req.ToolCallID)
+		return err
+	})
+	if err != nil {
+		logger.Ctx(ctx).Warn("chat_svc.StopBackgroundTask: settle card of gone agent failed",
+			zap.Int64("sessionId", req.SessionID), zap.String("toolUseId", req.ToolCallID), zap.Error(err))
+		return nil, i18n.NewError(ctx, code.ChatStopInternal)
 	}
 	return &StopBackgroundTaskResponse{Stopped: true}, nil
 }

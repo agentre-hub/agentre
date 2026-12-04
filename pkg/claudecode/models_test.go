@@ -3,7 +3,6 @@ package claudecode
 import (
 	"bufio"
 	"context"
-	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -14,30 +13,6 @@ import (
 )
 
 func TestQueryModels(t *testing.T) {
-	Convey("Given a CLI stuck before initialization, When the query is cancelled during startup, Then its process is terminated", t, func() {
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-		var spawned *process
-		c := New()
-		c.spawner = func(context.Context, processSpec) (*process, error) {
-			// 固定 shell 只模拟卡住的 CLI，不调用真实 Claude。
-			p, err := startProcess(context.Background(), processSpec{binary: "/bin/sh", args: []string{"-c", "sleep 60 & wait"}})
-			require.NoError(t, err)
-			spawned = p
-			t.Cleanup(p.kill)
-			cancel()
-			return p, nil
-		}
-		_, err := c.QueryModels(ctx)
-		So(errors.Is(err, context.Canceled), ShouldBeTrue)
-		exited := false
-		select {
-		case <-spawned.exit:
-			exited = true
-		case <-time.After(time.Second):
-		}
-		So(exited, ShouldBeTrue)
-	})
 	Convey("Given a query-only Claude CLI, When models are requested, Then initialize and applied settings are returned without a user turn or model argument", t, func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()

@@ -11,7 +11,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/clienv"
 	"github.com/agentre-hub/agentre/internal/pkg/cliprober"
-	"github.com/agentre-hub/agentre/internal/pkg/procattr"
+	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
@@ -83,12 +83,13 @@ func (p RuntimeProbe) Probe(ctx context.Context) []syncwire.RuntimeFact {
 func ReadVersion(ctx context.Context, path string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, versionProbeTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "--version")
+	cmd := exec.Command(path, "--version")
 	cmd.Env = clienv.BuildEnv(nil, path)
-	procattr.ApplyNoConsoleWindow(cmd)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
-	if err := cmd.Run(); err != nil {
+	// 走 cliprocess.Run:版本探测同样纳入 agent 收尾(收尾后拒绝启动,在跑的随收尾终止);
+	// ctx 超时或取消时照旧强杀。
+	if err := cliprocess.Run(ctx, cmd); err != nil {
 		return "", err
 	}
 	return stdout.String(), nil

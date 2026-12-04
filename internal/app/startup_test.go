@@ -84,6 +84,97 @@ func TestRunStartupRecovery_SettlesOrphanedAgrctlCardsInBackgroundAfterReset(t *
 	}
 }
 
+// stubStartupRecovery 把启动清理的三步换成记录器:重置什么都不做,agrctl 卡收尾跑完时往
+// agrctlDone 报一声(用例收尾前要等它,替身才能安全换回),原生卡收尾把它拿到的 cutoff 送进
+// settled。
+func stubStartupRecovery(t *testing.T) (settled <-chan time.Time, agrctlDone <-chan struct{}) {
+	t.Helper()
+	native := make(chan time.Time, 4)
+	agrctl := make(chan struct{}, 4)
+	origReset, origAgrctl, origNative := resetStaleActiveSessions, settleOrphanedAgrctlCards, settleUnfinishedNativeCards
+	resetStaleActiveSessions = func(context.Context) error { return nil }
+	settleOrphanedAgrctlCards = func(context.Context, time.Time) (int, error) {
+		agrctl <- struct{}{}
+		return 0, nil
+	}
+	settleUnfinishedNativeCards = func(_ context.Context, cutoff time.Time) (int, error) {
+		native <- cutoff
+		return 0, errors.New("one card failed")
+	}
+	t.Cleanup(func() {
+		resetStaleActiveSessions, settleOrphanedAgrctlCards, settleUnfinishedNativeCards = origReset, origAgrctl, origNative
+	})
+	return native, agrctl
+}
+
+func waitAgrctlSettled(t *testing.T, done <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("agrctl 卡收尾没有跑起来")
+	}
+}
+
+// 规格 2026-12-01「桌面端启动时」:原生卡的启动清理只在主实例上跑。Linux 上 Wails 先起
+// OnStartup、后抢单实例锁,第二个实例在页面加载之前就退出了 —— 页面加载完(DomReady)才证明
+// 本进程是主实例。清理跑在后台,不挡启动;界限是启动那一刻,不是确认主实例那一刻。
+func TestRunStartupRecovery_SettlesUnfinishedNativeCardsOnlyOnceConfirmedPrimary(t *testing.T) {
+	settled, agrctlDone := stubStartupRecovery(t)
+	a := &App{}
+	ctx := context.Background()
+
+	before := time.Now()
+	registered := false
+	a.runStartupRecovery(ctx, func() { registered = true })
+	startedBy := time.Now()
+	if !registered {
+		t.Fatal("chat service was not registered")
+	}
+	waitAgrctlSettled(t, agrctlDone)
+
+	select {
+	case <-settled:
+		t.Fatal("原生卡清理在确认主实例之前就跑了:Linux 上将要退出的第二个实例会改掉主实例正在跑的卡")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	time.Sleep(5 * time.Millisecond)
+	a.DomReady(ctx)
+	select {
+	case cutoff := <-settled:
+		if cutoff.Before(before) || cutoff.After(startedBy) {
+			t.Fatalf("cleanup cutoff %v is not the startup instant (%v .. %v)", cutoff, before, startedBy)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("确认主实例之后原生卡清理没有在后台跑起来")
+	}
+
+	// 页面重新加载会再报一次 DomReady:清理每次启动只跑一次。
+	a.DomReady(ctx)
+	select {
+	case <-settled:
+		t.Fatal("原生卡清理随第二次 DomReady 又跑了一次")
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// Linux 上 OnStartup 跑在 goroutine 里,DomReady 可能先到:清理仍要等聊天服务就绪之后才跑。
+func TestRunStartupRecovery_SettlesUnfinishedNativeCardsWhenPrimaryConfirmedFirst(t *testing.T) {
+	settled, agrctlDone := stubStartupRecovery(t)
+	a := &App{}
+	ctx := context.Background()
+
+	a.DomReady(ctx)
+	a.runStartupRecovery(ctx, func() {})
+	waitAgrctlSettled(t, agrctlDone)
+	select {
+	case <-settled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("DomReady 先于启动清理到达时,原生卡清理再没跑起来")
+	}
+}
+
 // catchUpChatSvc 只实现补齐那一个方法;其余靠嵌入接口占位(测试里不会被调到)。
 type catchUpChatSvc struct {
 	chat_svc.ChatSvc

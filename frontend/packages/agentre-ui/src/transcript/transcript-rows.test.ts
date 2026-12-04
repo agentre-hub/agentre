@@ -1640,6 +1640,21 @@ describe("活动块聚合", () => {
     expect(summary.failures).toBe(0);
   });
 
+  // unknown = 进程已经没了、结果无从得知:已结束,不再算「还在后台跑」。
+  it("状态为 unknown 的后台命令不算在跑,running 仍算", () => {
+    const items = buildRenderItems({
+      messageId: 1,
+      blocks: [
+        backgroundUse("toolu-bg1", "unknown"),
+        toolResult("toolu-bg1", "Command running in background with ID: bg1"),
+        backgroundUse("toolu-bg2", "running"),
+        toolResult("toolu-bg2", "Command running in background with ID: bg2"),
+      ],
+    });
+
+    expect(activityAt(items, 0).summary.backgroundRunning).toBe(1);
+  });
+
   // 刚派出去、启动 ACK 还没回的一步没有 subagent 状态。此时它最需要被报出来
   // (用户刚看到 agent 起了个后台任务),状态缺失当成「还在跑」而不是「不算」。
   it("后台命令连启动 ACK 都还没回时也算在跑", () => {

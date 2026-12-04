@@ -48,6 +48,9 @@ type turnRun struct {
 	previews <-chan agentruntime.Event
 	result   *agentruntime.RunResult
 	req      agentruntime.RunRequest
+	// releaseProcess 撤销这一轮对跑它的进程的那份消费登记(见 watchProcessExit):这一轮
+	// 收尾之后,进程退出时的任务收尾才能进行。attachRuntime 填,runTurn 收尾后调。
+	releaseProcess func()
 
 	acc *turn.Accumulator
 	// previewAcc 是预览帧用完即弃的累加器:呈现要的那点上下文攒在它里面,它不落库。
@@ -116,26 +119,37 @@ func (t *turnRun) persistedLocked() chan struct{} {
 	return t.persisted
 }
 
+// processID 是跑这一轮的本机 agent 进程;runner 不报时为 0。
+func (t *turnRun) processID() agentruntime.ProcessID {
+	if t.result == nil {
+		return 0
+	}
+	return t.result.ProcessID
+}
+
 // attachRuntime 落 runner-start 侧效果:回吐 provider session id、按 runtime 能力
 // 惰性起自主续轮 / 后台 subagent 活动 watcher、把实际下发的 permission mode 落库。
 func (t *turnRun) attachRuntime(ctx context.Context) {
 	if t.result != nil && (t.be.IsClaudeCode() || t.be.IsCodex() || t.be.IsPiAgent()) {
 		t.svc.persistProviderSessionID(ctx, t.sess, t.result.ProviderSessionID, "runner-start")
 	}
+	// 跑这一轮的本机进程退出时,收尾它仍拥有的任务卡;这一轮与下面起的 watcher 都处理完
+	// 才收。必须先于 watcher 登记:watcher 的那份消费挂在这里建出的条目上。
+	t.watchProcessExit()
 	// runtime 若支持「自主续轮」(claudecode / remote claudecode 在 run_in_background
 	// 任务完成后**自主**跑一轮),惰性起每会话 watcher 把它落成纯 assistant 轮。session
-	// 已在 Run 内 spawn,此刻订阅 AutonomousTurns 才能拿到该会话的 channel;每会话去重,
-	// 重复调用幂等。watcher 在子进程 evict / CloseSession(channel close)时自行退出。
+	// 已在 Run 内 spawn,此刻订阅 AutonomousTurns 才能拿到该会话的 channel;按会话 + 进程
+	// 去重,重复调用幂等。watcher 在子进程 evict / CloseSession(channel close)时自行退出。
 	if src, ok := t.runner.(agentruntime.AutonomousTurnSource); ok {
-		t.svc.startAutonomousWatcher(t.sess.ID, t.be, src)
+		t.svc.startAutonomousWatcher(t.sess.ID, t.processID(), t.be, src)
 	}
 	// runtime 若支持「后台 subagent 内部活动流」(本地 claudecode 在
-	// run_in_background subagent 空闲态产出内部工具调用),惰性起每会话 watcher 把每轮活动
-	// 嵌套渲染回发起卡并跨消息落库。每会话去重,channel close 时自行退出。
+	// run_in_background subagent 空闲态产出内部工具调用),惰性起每进程 watcher 把每轮活动
+	// 嵌套渲染回发起卡并跨消息落库。按会话 + 进程去重,channel close 时自行退出。
 	// 注: remote claudecode (agentred) 目前未实现 SubagentActivitySource,
 	// 仅本地 claudecode runtime 走这条路径。
 	if src, ok := t.runner.(agentruntime.SubagentActivitySource); ok {
-		t.svc.startSubagentActivityWatcher(t.sess.ID, t.be, src)
+		t.svc.startSubagentActivityWatcher(t.sess.ID, t.processID(), t.be, src)
 	}
 	// runtime spawn 新 CLI 子进程时把实际下发的 --permission-mode 同步回吐到
 	// result.LaunchPermissionMode(claudecode 专用,其它 runtime 留空);这里把
@@ -155,12 +169,35 @@ func (t *turnRun) attachRuntime(ctx context.Context) {
 	}
 }
 
+// watchProcessExit 把这一轮登记成跑它的进程的一份消费(见 chatSvc.watchProcessExit),等的流是
+// 这一轮的 runner 交给宿主的那几类。runner 不报进程时什么都不做。
+func (t *turnRun) watchProcessExit() {
+	if t.result == nil || t.result.ProcessExit == nil {
+		return
+	}
+	streams := []agentruntime.ProcessStream{agentruntime.ProcessStreamTurns}
+	if _, ok := t.runner.(agentruntime.AutonomousTurnSource); ok {
+		streams = append(streams, agentruntime.ProcessStreamAutonomousTurns)
+	}
+	if _, ok := t.runner.(agentruntime.SubagentActivitySource); ok {
+		streams = append(streams, agentruntime.ProcessStreamSubagentActivity)
+	}
+	t.releaseProcess = t.svc.watchProcessExit(t.sess.ID, t.result.ProcessExit, streams...)
+}
+
+// releaseProcessHold 撤销 watchProcessExit 的登记;没登记过时什么都不做。
+func (t *turnRun) releaseProcessHold() {
+	if t.releaseProcess != nil {
+		t.releaseProcess()
+	}
+}
+
 // initSegment 初始化本轮第一个 assistant 分段的计时口径与轮上下文。累加器不在这里建:
 // 它随 turnRun 一起建好,这一轮登记之后打进来的审批卡已经写在里面了。
 func (t *turnRun) initSegment(startedAt time.Time) {
 	t.segmentStart = startedAt
 	t.dispEmit = &dispatcherEmitter{svc: t.svc}
-	t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type)
+	t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type, t.processID())
 }
 
 // flushPendingSteers 把 pendingSteers 落成「收口当前 assistant + 插 user 行 +
@@ -189,7 +226,7 @@ func (t *turnRun) flushPendingSteers(ctx context.Context) {
 		// 呈现那一路也从这个分段起重新攒:两只累加器都是「这一段」的状态。
 		t.previewAcc = nil
 		t.segmentStart = time.Now()
-		t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type)
+		t.turnCtx = t.svc.newTurnContext(t.assistantMsg, t.sess, t.stream, t.be.Type, t.processID())
 		t.svc.emitter.Emit(ctx, t.stream, *payload)
 	}
 }
@@ -264,7 +301,7 @@ func (t *turnRun) applyDurable(ctx context.Context, ev agentruntime.Event) {
 		t.durableCtx = &turn.TurnContext{Waits: turn.NewWaitTracker()}
 	}
 	if t.cards == nil {
-		t.cards = t.svc.newDurableCards(t.sess.ID, t.stream, t)
+		t.cards = t.svc.newDurableCards(t.sess, t.stream, t)
 	}
 	// 远端那一路的位置信号以持久帧为准(预览帧可能被丢)。
 	t.svc.observeToolEvent(ctx, t.sess.ID, ev)
@@ -436,15 +473,15 @@ func (t *turnRun) finalize(ctx context.Context) {
 	}
 	finalBlocks := t.acc.Finalize()
 	// abort flag 提前到这里取(原在下方 LoadAndDelete) —— 若已 abort,需要在落库
-	// 之前把仍 running 的 subagent 状态改成 "canceled"。否则 CLI 被 interrupt
-	// 后没有 SubagentDone 事件到达,running 会被原样落 DB 让前端 AgentSpawnCard
-	// 永远 spin。
+	// 之前收尾本轮仍 running 的卡(前台的已停止;后台的见 SettleInterruptedTurnCards)。
+	// 否则 CLI 被 interrupt 后没有 SubagentDone 事件到达,running 会被原样落 DB 让前端
+	// AgentSpawnCard 永远 spin。
 	_, aborted := t.svc.aborted.LoadAndDelete(t.sess.ID)
 	if aborted {
-		handlers.MarkRunningSubagentsCancelled(finalBlocks)
+		handlers.SettleInterruptedTurnCards(t.acc, finalBlocks)
 	}
 	// 未答的 AskUserQuestion 在 turn 结束后会变死卡(runner 已 Close，再提交走
-	// ErrNoActiveTurn / 无 waiter 必然失败)。与 MarkRunningSubagentsCancelled /
+	// ErrNoActiveTurn / 无 waiter 必然失败)。与 SettleInterruptedTurnCards /
 	// closeApprovals 同模式标 expired：落库让 reload 可见，下方 finalCtx 就绪后
 	// 对被标记的 block emit 锁定 patch，让在屏活卡不用 reload 立即锁。
 	expiredAsks := handlers.MarkUnansweredUserAsksExpired(finalBlocks)
@@ -545,14 +582,16 @@ func (t *turnRun) finalize(ctx context.Context) {
 		}
 	}
 	t.assistantMsg.TokensPerSec = t.turnCtx.TokensPerSec(t.assistantMsg.CompletionTokens)
-	// aborted 已在 acc.Finalize() 之后取出(见上方 MarkRunningSubagentsCancelled 调用)；
+	// aborted 已在 acc.Finalize() 之后取出(见上方 SettleInterruptedTurnCards 调用)；
 	// 这里的判定决定 StreamAborted vs StreamError/Done,以及 abort 路径跳过自动接续。
 	awaitingPlanAction := stopErr == nil && !aborted &&
 		!t.compact &&
 		t.req.CollaborationMode == ipc.ModePlan &&
 		hasActionablePlanBlock(finalBlocks)
 
-	if stopErr != nil && (!aborted || anchorPersistErr != nil) {
+	// 因退出应用被打断的一轮:不留信号名 / 退出码,也不改会话行、不发终态(见 interruptedByShutdown)。
+	interrupted := !aborted && interruptedByShutdown(stopErr)
+	if stopErr != nil && (!aborted || anchorPersistErr != nil) && !interrupted {
 		t.assistantMsg.ErrorText = stopErr.Error()
 	}
 	// finalCtx：去掉 cancel 信号但保留 DB 句柄。abort 路径下 turnCtx 已 cancel，
@@ -570,6 +609,13 @@ func (t *turnRun) finalize(ctx context.Context) {
 	// 落库之后立刻把同一份统计发给对端订阅者:Peer Tab 的 meta 与本机看到的是
 	// 同一条 assistant 消息,数不该只有本机有。
 	t.svc.publishPeerTurnDone(finalCtx, t.sess.ID, t.stream, t.assistantMsg)
+	if interrupted {
+		logger.Ctx(finalCtx).Info("chat_svc.runTurn: turn interrupted by app shutdown; session status left for next startup",
+			zap.Int64("sessionId", t.sess.ID),
+			zap.Int64("assistantMsgId", t.assistantMsg.ID),
+			zap.String("agentStatus", t.sess.AgentStatus))
+		return
+	}
 
 	// 对 finalize 时标 expired 的 AskUserQuestion emit 锁定 patch(形态同
 	// UserAskResolvedHandler):前端按 requestId merge,把在屏活卡立即翻到失效态,
@@ -623,13 +669,9 @@ func (t *turnRun) finalize(ctx context.Context) {
 		}
 		t.svc.publishPeerTurnEnded(t.sess.ID, t.assistantMsg, peerStopErr)
 	}
-	if aborted || stopErr != nil {
-		if t.svc.clearBgRunning(t.sess.ID) {
-			t.svc.emitBgRunningStatus(finalCtx, t.sess, t.stream)
-		}
-	} else {
-		t.svc.reconcileBgRunningOnFinalize(finalCtx, t.sess, finalBlocks, t.stream)
-	}
+	// 停止或出错收场与正常收尾一样:这一轮起的后台任务仍在运行(中断一轮不等于进程退出),记进
+	// 跑它的进程名下,进程退出时由退出收尾清走;别的进程名下的不动。
+	t.svc.reconcileBgRunningOnFinalize(finalCtx, t.sess, finalBlocks, t.stream, t.processID())
 	// 诊断: 落库的最终(或自动接续中间态)agent_status。下面那段只在 error/waiting 时
 	// emit+log;这一条覆盖所有终态(含 pending>0 自动接续仍 running 的中间态),排查
 	// 「状态停在 running / 被过期快照盖回 idle」时才对得上时间线。
@@ -703,35 +745,58 @@ func (t *turnRun) finalize(ctx context.Context) {
 // 自主续轮)各持一只:
 //
 //   - 发起它的调用在本轮:SubagentDone 当整份快照还原进本轮(restoreSubagentSnapshot);
-//   - 发起它的调用在更早的消息里、那是一张 agrctl 卡:写回那条原消息(writeBackEarlierCard,
-//     ctl_subagent.go)。agentred 在父轮结束后改写原消息里的卡,变化的块以新 seq 的持久帧发来,
-//     帧不带消息归属 —— 不认领的话卡片停在旧状态,嵌套步骤落进这一轮新长的那一行。
+//   - 发起它的调用在更早的消息里:写回那条原消息(writeBackEarlierCard,ctl_subagent.go)。
+//     agentred 在父轮结束后改写原消息里的卡(agrctl 卡的步骤与收尾;原生卡在别的轮完成、
+//     agent 退出或 agentred 重启时收尾),变化的块以新 seq 的持久帧发来,帧不带消息归属 ——
+//     不认领的话卡片停在旧状态,嵌套步骤落进这一轮新长的那一行。原生卡只认领 SubagentDone
+//     (整份快照,writeBackNativeCard);它的嵌套步骤与模型帧照旧走原有路径。
 //
-// 其余(原生卡、找不到卡)走原有路径。
+// 其余(找不到卡)走原有路径。
 type durableCards struct {
 	svc       *chatSvc
+	sess      *chat_entity.Session
 	sessionID int64
 	// liveStream 这一轮自己的流。
 	liveStream string
-	// notAgrctl 已知不归这里写回的发起调用(库里没有这张卡,或它不是 agrctl 卡):同一轮里
-	// 它们的帧不再查库,直接走原有路径 —— 一个原生后台子代理的嵌套步骤可以有成百上千帧。
-	notAgrctl map[string]bool
+	// passOn 已知交回原有路径的发起调用(库里没有这张卡;或它是原生卡,对快照以外的帧):
+	// 同一轮里它们的帧不再查库 —— 一个原生后台子代理的嵌套步骤可以有成百上千帧。
+	passOn map[string]earlierCardKind
 	// owner 持有这只的那一轮(当前那一轮);补齐 / 自主续轮那一路为 nil。
 	owner *turnRun
 }
 
-func (s *chatSvc) newDurableCards(sessionID int64, liveStream string, owner *turnRun) *durableCards {
-	return &durableCards{svc: s, sessionID: sessionID, liveStream: liveStream, notAgrctl: map[string]bool{}, owner: owner}
+// earlierCardKind 更早那条消息里那张卡查下来是什么。
+type earlierCardKind int
+
+const (
+	earlierCardMissing earlierCardKind = iota + 1
+	earlierCardNative
+)
+
+func (s *chatSvc) newDurableCards(sess *chat_entity.Session, liveStream string, owner *turnRun) *durableCards {
+	return &durableCards{
+		svc: s, sess: sess, sessionID: sess.ID, liveStream: liveStream,
+		passOn: map[string]earlierCardKind{}, owner: owner,
+	}
 }
 
 // restore 交回 true 表示这一帧已处理、不再进 dispatcher。
 func (c *durableCards) restore(ctx context.Context, acc *turn.Accumulator, ev agentruntime.Event) bool {
-	if done, ok := ev.(agentruntime.SubagentDone); ok && restoreSubagentSnapshot(acc, done) {
+	done, isSnapshot := ev.(agentruntime.SubagentDone)
+	if isSnapshot && restoreSubagentSnapshot(acc, done) {
 		return true
 	}
 	toolCallID := earlierCardOf(acc, ev)
-	if toolCallID == "" || c.notAgrctl[toolCallID] {
+	if toolCallID == "" {
 		return false
+	}
+	switch c.passOn[toolCallID] {
+	case earlierCardMissing:
+		return false
+	case earlierCardNative:
+		if !isSnapshot {
+			return false
+		}
 	}
 	return c.writeBackEarlierCard(ctx, toolCallID, ev)
 }

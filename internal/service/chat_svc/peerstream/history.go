@@ -485,16 +485,34 @@ func (s *Publisher) PublishMessageFrames(
 	if len(pending) == 0 {
 		return 0, 0
 	}
-	keys := make([]transcript_repo.FrameKey, 0, len(pending))
-	for _, frame := range pending {
+	seqs, ok := allocateFrameSeqs(ctx, sessionID, msg.ID, pending)
+	if !ok {
+		return 0, 0
+	}
+	return s.appendDurable(publication, pending, seqs)
+}
+
+// allocateFrameSeqs 给 frames 依次取号并落库。取不到(落库失败、数目不符)时交回 false,
+// 调用方据此不发布这批帧 —— 对端不得持有一个宿主认不回来的号(spec「帧编号」)。
+func allocateFrameSeqs(ctx context.Context, sessionID, messageID int64, frames []transcript.KeyedFrame) ([]int64, bool) {
+	keys := make([]transcript_repo.FrameKey, 0, len(frames))
+	for _, frame := range frames {
 		keys = append(keys, frame.Key)
 	}
 	seqs, err := transcript_repo.FrameSeq().Allocate(context.WithoutCancel(ctx), sessionID, keys)
-	if err != nil || len(seqs) != len(pending) {
+	if err != nil || len(seqs) != len(frames) {
 		logger.Ctx(ctx).Warn("chat_svc: allocate peer frame seq failed; frames withheld",
-			zap.Int64("sessionId", sessionID), zap.Int64("messageId", msg.ID), zap.Error(err))
-		return 0, 0
+			zap.Int64("sessionId", sessionID), zap.Int64("messageId", messageID), zap.Error(err))
+		return nil, false
 	}
+	return seqs, true
+}
+
+// appendDurable 把配好号的持久帧装进这份宇宙的日志、记账,并排给每个订阅者,交回这一发的
+// 最低号与最高号。调用方持 publication.publishMu(取号 → 发布不可交错)。
+func (s *Publisher) appendDurable(
+	publication *peerSessionPublication, pending []transcript.KeyedFrame, seqs []int64,
+) (int64, int64) {
 	var lowest, highest int64
 	publication.mu.Lock()
 	// 攒着的预览文本先于这批持久帧排队,对端看到的相对顺序与不合帧时一致。

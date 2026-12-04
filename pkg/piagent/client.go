@@ -8,12 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/cago-frame/agents/provider"
+
+	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
 )
 
 const (
@@ -59,7 +60,7 @@ type Client struct {
 func New(opts ...Option) *Client {
 	c := &Client{
 		binary:    "pi",
-		killGrace: 10 * time.Second,
+		killGrace: 5 * time.Second,
 		runner:    execProcessRunner{},
 	}
 	for _, o := range opts {
@@ -625,6 +626,7 @@ func (c *Client) startRPC(ctx context.Context) (*rpcProcess, error) {
 		stderr:         &lockedBuffer{},
 		stderrDone:     make(chan struct{}),
 		done:           make(chan struct{}),
+		waited:         make(chan struct{}),
 	}
 	go func() {
 		defer close(p.stderrDone)
@@ -738,6 +740,9 @@ type rpcProcess struct {
 	stderrDone   chan struct{}
 	done         chan struct{} // closed when waitErr is available to every observer
 	waitErr      error         // immutable after done is closed
+	// waited 在进程被回收(Wait 返回)时关闭,早于 done —— done 还要等 stdout 读完。优雅
+	// 关闭据此判断「进程已退出」,不依赖有没有人在读输出。零值(手搓的 rpcProcess)退回 done。
+	waited chan struct{}
 
 	writerOnce     sync.Once
 	writerStopOnce sync.Once
@@ -752,10 +757,20 @@ func (p *rpcProcess) awaitExit() {
 	// 被 "file already closed" 抢走，进而丢失可分类的退出原因。
 	<-p.stderrDone
 	p.waitErr = p.handle.Wait()
+	if p.waited != nil {
+		close(p.waited)
+	}
 	if p.linesDone != nil {
 		<-p.linesDone
 	}
 	close(p.done)
+}
+
+func (p *rpcProcess) exited() <-chan struct{} {
+	if p.waited != nil {
+		return p.waited
+	}
+	return p.done
 }
 
 func (p *rpcProcess) waitResult() error {
@@ -891,39 +906,39 @@ func (p *rpcProcess) terminate(ctx context.Context, grace time.Duration) error {
 		p.waitForWrites()
 		return nil
 	}
-	if grace == 0 {
-		// Cancellation settlement has already exhausted its grace window. Kill the
-		// tree while both process pipes still keep the group leader addressable;
-		// tearing either pipe down first can strand a descendant in the old group.
-		_ = p.handle.Signal(os.Interrupt)
-		_ = p.handle.Kill()
+	// Windows 先关 stdin(没有 SIGTERM);Unix 直接 SIGTERM,不再先拆 stdin / 扫描器,
+	// 这样进程退出前写出的输出仍能送到读取方。
+	if cliprocess.GracefulCloseClosesStdin {
 		stopLines()
 		p.stopWriter()
-		p.waitForWrites()
-		select {
-		case <-p.done:
-			return wrapExitError(p.waitErr, p.stderr.String())
-		case <-ctx.Done():
-			return ctx.Err()
+	}
+	// 强杀必须趁两条管道还连着组长时进行:先拆管道会让组长先退出,把后代留在旧进程组里。
+	exited := p.exited()
+	forced := cliprocess.TerminateGracefully(ctx, p.handle, exited, grace)
+	if !forced {
+		// 组长可能先干净退出而同组的工具子进程还在:照旧按组补一刀。
+		_ = p.handle.Kill()
+		// 让读取方把进程退出前写出的最后几行取走(没人读时最多等一小会儿),再拆扫描器。
+		if p.linesDone != nil {
+			select {
+			case <-p.linesDone:
+			case <-time.After(100 * time.Millisecond):
+			}
 		}
 	}
 	stopLines()
-	_ = p.handle.Signal(os.Interrupt)
 	p.stopWriter()
 	p.waitForWrites()
-	timer := time.NewTimer(grace)
-	defer timer.Stop()
+	if ctx.Err() != nil && forced {
+		return ctx.Err()
+	}
+	if !forced {
+		return wrapTerminateExitError(p.waitResult(), p.stderr.String())
+	}
 	select {
 	case <-p.done:
-		// The group leader can exit cleanly after stdin closes while a tool child
-		// remains in the same process group. Reap the exact tree even on this branch.
-		_ = p.handle.Kill()
-		return wrapTerminateExitError(p.waitErr, p.stderr.String())
-	case <-timer.C:
-		_ = p.handle.Kill()
-		return wrapExitError(p.waitResult(), p.stderr.String())
+		return wrapExitError(p.waitErr, p.stderr.String())
 	case <-ctx.Done():
-		_ = p.handle.Kill()
 		return ctx.Err()
 	}
 }
@@ -952,7 +967,7 @@ func isInterruptExit(err error) bool {
 	if err == nil {
 		return false
 	}
-	return strings.TrimSpace(err.Error()) == "signal: interrupt"
+	return strings.TrimSpace(err.Error()) == "signal: interrupt" || cliprocess.IsSIGTERMExit(err)
 }
 
 func failureResponseError(r rpcResponse) error {

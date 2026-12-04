@@ -1112,11 +1112,15 @@ func (r *Runtime) Abort(ctx context.Context, sessionID int64, turnToken uint64) 
 	return agentruntime.AbortOutcome{TurnKind: agentruntime.TurnKind(res.GetTurnKind())}, nil
 }
 
+// StopBackgroundTask 不看本机是否还登记着这条会话的轮次:后台任务活过发起它的那一轮,
+// agent 已不在时也只有 agentred 能按 task_id 找到它的卡并收尾(规格 2026-12-01「点停止而
+// agent 已经不在时」)。没有对话身份 = 从没在 agentred 上跑过,那里没有它的任务。
 func (r *Runtime) StopBackgroundTask(ctx context.Context, sessionID int64, taskID string) error {
-	if !r.hasSession(sessionID) {
+	conversationID := r.conversationID(sessionID)
+	if conversationID == "" {
 		return agentruntime.ErrNoActiveTurn
 	}
-	_, err := callSession(ctx, r, sessionID, wirecall.RuntimeStopBackgroundTask, wire.MethodStopBackgroundTask, &agentrewire.RuntimeStopBackgroundTaskRequest{ConversationId: r.conversationID(sessionID), PeerFingerprint: string(r.originFor(sessionID)), TaskId: taskID})
+	_, err := callSession(ctx, r, sessionID, wirecall.RuntimeStopBackgroundTask, wire.MethodStopBackgroundTask, &agentrewire.RuntimeStopBackgroundTaskRequest{ConversationId: conversationID, PeerFingerprint: string(r.originFor(sessionID)), TaskId: taskID})
 	return err
 }
 
