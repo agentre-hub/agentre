@@ -217,6 +217,8 @@
       "title": "Fork to a new chat"
     },
     "header": {
+      "forkedFrom": "Forked from",
+      "forkedFromTitle": "Forked from {{title}}",
       "newSessionTitle": "New chat · {{name}}",
       "unavailableTitle": "Session unavailable"
     },

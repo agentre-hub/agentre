@@ -217,6 +217,8 @@
       "title": "分叉到新对话"
     },
     "header": {
+      "forkedFrom": "分叉自",
+      "forkedFromTitle": "分叉自 {{title}}",
       "newSessionTitle": "新对话 · {{name}}",
       "unavailableTitle": "会话不可用"
     },
