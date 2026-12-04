@@ -571,6 +571,7 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 	defer lk.Unlock()
 
 	identity := launchIdentity(req)
+	plan := ccResumePlanFor(req)
 
 	var cur *claudeActive
 	if req.SessionID > 0 {
@@ -581,7 +582,10 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 		}
 	}
 
-	if req.ForkAnchor != "" && cur != nil {
+	// 分叉（带锚点的「重新生成」、或 ForkSession 的分支首轮）必须逐出原会话的常驻进程：
+	// 它的 stdin 接在原 provider 会话上，复用等于把这一轮写进原会话（spec 2026-12-04
+	// 的硬约束）。即使分叉点就在原会话末尾（无锚点）也不能纯 resume。
+	if plan.ForkSession && cur != nil {
 		r.cache.Remove(key)
 		cur = nil
 	}
@@ -615,7 +619,7 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 	settingsJSON = buildSkillsSettings(req.EnabledPlugins, settingsJSON)
 	settingsJSON = buildAutoMemorySettings(req.DisableNativeAutoMemory, settingsJSON)
 
-	pureResume := req.ProviderSessionID != "" && req.ForkAnchor == ""
+	pureResume := plan.pureResume()
 	var cliSessionUUID, inboxKey string
 	if pureResume {
 		cliSessionUUID = ""

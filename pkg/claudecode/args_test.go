@@ -138,3 +138,15 @@ func indexOf(xs []string, target string) int {
 	}
 	return -1
 }
+
+// TestBuildArgs_ForkWithoutAnchor_NoResumeSessionAt 锁住分支对话首轮的 argv:「分叉点
+// 是原会话末尾」没有锚点,只能 `--resume <src> --fork-session`;多带一个空的
+// --resume-session-at 会让 CLI 把 fork 点退到会话开头(丢上下文),不加 --fork-session
+// 则直接改写源会话(spec 2026-12-04 决策 9 的硬约束)。
+func TestBuildArgs_ForkWithoutAnchor_NoResumeSessionAt(t *testing.T) {
+	got := buildArgs(runSpec{resumeID: "sess-old", forkSession: true})
+	joined := strings.Join(got, " ")
+	assert.Contains(t, joined, "--resume sess-old")
+	assert.Contains(t, joined, "--fork-session")
+	assert.NotContains(t, joined, "--resume-session-at")
+}

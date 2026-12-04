@@ -638,6 +638,9 @@ func (s *fakeCCStream) SessionID() string       { return "" }
 type eventCCStream struct {
 	events []claudecode.Event
 	idx    int
+	// sessionID 非空时扮演「子进程已报出新会话 id」(分叉 / resume 之后 CLI 的
+	// system init 帧),Run 收尾时用它覆盖 RunResult.ProviderSessionID。
+	sessionID string
 }
 
 func (s *eventCCStream) Next() bool {
@@ -649,7 +652,7 @@ func (s *eventCCStream) Next() bool {
 }
 
 func (s *eventCCStream) Event() claudecode.Event { return s.events[s.idx-1] }
-func (s *eventCCStream) SessionID() string       { return "" }
+func (s *eventCCStream) SessionID() string       { return s.sessionID }
 
 // TestRun_SilentStartupIsNotKilled 钉死「不替用户设起步时限」:turn 起步后 CLI 很久都
 // 没有首帧(MCP 初始化慢、机器负载高)也不是 Agentre 判死的理由 —— 子进程不被杀,首帧
