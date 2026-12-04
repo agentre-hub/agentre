@@ -870,6 +870,27 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 	return resp, nil
 }
 
+// dropPendingForkInTx:重写还没派生的分支的**第一轮**时,BackendForkAnchor 已把内存里的
+// 待派生清掉(这一轮从头开新 CLI 会话)。两列在截断转录的同一个事务里落库清空 —— 留着的话
+// 下一条消息会再从分叉点派生,把刚被重写掉的内容带回来。其余情况原样交回 preTx。
+func dropPendingForkInTx(
+	sess *chat_entity.Session,
+	hadPendingFork bool,
+	preTx func(txCtx context.Context) error,
+) func(txCtx context.Context) error {
+	if !hadPendingFork || sess.HasPendingFork() {
+		return preTx
+	}
+	return func(txCtx context.Context) error {
+		if preTx != nil {
+			if err := preTx(txCtx); err != nil {
+				return err
+			}
+		}
+		return chat_repo.Session().CompleteFork(txCtx, sess.ID, "")
+	}
+}
+
 // forkableMessageIDs 给整条转录一次性列出「此刻可以作为分叉点」的回复 id:判据是 Fork
 // 用的同一份(transcriptfork.BranchForkPoints),所以分叉图标只在点击一定会成功的地方出现。
 // 它只读已经取回来的整条元数据,不额外查库;增量读只交回一段消息时结果也覆盖整条会话。
@@ -2134,6 +2155,7 @@ func (s *chatSvc) Regenerate(ctx context.Context, req *RegenerateRequest) (*Send
 		return nil, i18n.NewError(ctx, code.ChatBlocksMalformed)
 	}
 
+	hadPendingFork := sess.HasPendingFork()
 	forkAnchor, ferr := transcriptfork.BackendForkAnchor(ctx, sess, be, userAnchor)
 	if ferr != nil {
 		return nil, ferr
@@ -2151,6 +2173,7 @@ func (s *chatSvc) Regenerate(ctx context.Context, req *RegenerateRequest) (*Send
 		replacement = transcriptfork.NewLifecycle(sess.ID, anchorSeq, req.MessageID)
 		preTx = nil
 	}
+	preTx = dropPendingForkInTx(sess, hadPendingFork, preTx)
 	// 会话 provider_key 优先于 agent 绑定解析（决策 3），与 send 同源；provider-default
 	// 所选供应商缺失/停用/禁用/不兼容 → 回退 agent 绑定并追加一条持久 notice（决策 8）；
 	// fixed-model 目标失效 → 严格阻止本轮（决策 7）。
@@ -2238,6 +2261,7 @@ func (s *chatSvc) Edit(ctx context.Context, req *EditRequest) (*SendResponse, er
 		return nil, i18n.NewError(ctx, code.ChatBlocksMalformed)
 	}
 
+	hadPendingFork := sess.HasPendingFork()
 	forkAnchor, ferr := transcriptfork.BackendForkAnchor(ctx, sess, be, target)
 	if ferr != nil {
 		return nil, ferr
@@ -2253,6 +2277,7 @@ func (s *chatSvc) Edit(ctx context.Context, req *EditRequest) (*SendResponse, er
 		replacement = transcriptfork.NewLifecycle(sess.ID, anchorSeq, req.MessageID)
 		preTx = nil
 	}
+	preTx = dropPendingForkInTx(sess, hadPendingFork, preTx)
 	// 会话 provider_key 优先于 agent 绑定解析（决策 3），与 send 同源；provider-default
 	// 所选供应商缺失/停用/禁用/不兼容 → 回退 agent 绑定并追加一条持久 notice（决策 8）；
 	// fixed-model 目标失效 → 严格阻止本轮（决策 7）。
@@ -2833,9 +2858,14 @@ func (s *chatSvc) buildRunRequest(
 	// 一直这么起轮 —— 首轮失败时它不清,下一次发送重新从源会话派,直到真的拿到
 	// 一个新会话(见 turnRun.finalize 的认领)。builtin 分支没有源会话可派生(待派生
 	// 列为空),直接用复制过来的历史,这里不动它。
+	//
+	// 重新生成 / 编辑落在还没派生的分支上时,forkAnchor 已经按源会话算成「被重写那一轮
+	// 之前」(transcriptfork.BackendForkAnchor),派生点用它而不是分叉点。
 	if sess.HasPendingFork() {
 		req.ProviderSessionID = sess.PendingForkProviderSessionID
-		req.ForkAnchor = sess.PendingForkAnchor
+		if forkAnchor == "" {
+			req.ForkAnchor = sess.PendingForkAnchor
+		}
 		req.ForkSession = true
 		req.FreshSession = false
 	}

@@ -7,6 +7,7 @@ import (
 	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
@@ -80,6 +81,33 @@ func TestBranchForkAnchor(t *testing.T) {
 		msgs[2].ForkAnchor = ""
 		_, err := transcriptfork.BranchForkAnchor(ctx, branchSession(), claudeBackend, msgs, 0, msgs[1])
 		assert.Equal(t, code.ChatForkNoAnchor, codeOf(t, err))
+	})
+	t.Run("claudecode:回复之后跟着一轮自主续轮再到 user 消息时不可分叉(那条 user 的锚点在续轮之后)", func(t *testing.T) {
+		msgs := []*chat_entity.Message{
+			{ID: 1, Role: "user", Seq: 1},
+			{ID: 2, Role: "assistant", Seq: 2, DurationMs: 1200},
+			{ID: 3, Role: "assistant", Seq: 3, DurationMs: 300, TurnTrigger: "background_task"},
+			{ID: 4, Role: "user", Seq: 4, ForkAnchor: "cc-uuid-3"},
+			{ID: 5, Role: "assistant", Seq: 5, DurationMs: 700},
+		}
+		_, err := transcriptfork.BranchForkAnchor(ctx, branchSession(), claudeBackend, msgs, 0, msgs[1])
+		assert.Equal(t, code.ChatForkNoAnchor, codeOf(t, err),
+			"cc-uuid-3 记的是续轮之后的位置:从它派生会让分支记得分叉点之后的内容")
+		anchor, err := transcriptfork.BranchForkAnchor(ctx, branchSession(), claudeBackend, msgs, 0, msgs[2])
+		require.NoError(t, err)
+		assert.Equal(t, "cc-uuid-3", anchor, "续轮那条回复本身的分叉点就是下一条 user 的锚点")
+	})
+	t.Run("claudecode:中间夹着用户发起的旁白行(切换供应商 notice)不影响分叉", func(t *testing.T) {
+		msgs := []*chat_entity.Message{
+			{ID: 1, Role: "user", Seq: 1},
+			{ID: 2, Role: "assistant", Seq: 2, DurationMs: 1200},
+			{ID: 3, Role: "assistant", Seq: 3},
+			{ID: 4, Role: "user", Seq: 4, ForkAnchor: "cc-uuid-2"},
+			{ID: 5, Role: "assistant", Seq: 5, DurationMs: 700},
+		}
+		anchor, err := transcriptfork.BranchForkAnchor(ctx, branchSession(), claudeBackend, msgs, 0, msgs[1])
+		require.NoError(t, err)
+		assert.Equal(t, "cc-uuid-2", anchor, "旁白行不进 CLI 会话")
 	})
 	t.Run("claudecode:源会话没有 provider 会话不可分叉", func(t *testing.T) {
 		msgs := branchMsgs()
@@ -169,4 +197,63 @@ func TestBranchForkPoints(t *testing.T) {
 	assert.False(t, points[5].Forkable, "在跑的那一轮不可分叉")
 	assert.True(t, points[1].Forkable, "更早的已完成回复可分叉")
 	assert.Equal(t, "cc-uuid-2", points[1].Anchor)
+}
+
+// pendingBranch 是一条还没派生出自己 CLI 会话的分支:provider_session_id 为空,待派生指向源会话。
+func pendingBranch(anchor string) *chat_entity.Session {
+	return &chat_entity.Session{
+		ID: 100, AgentID: 7, AgentStatus: "idle", ForkedFromSessionID: 90,
+		PendingForkProviderSessionID: "src", PendingForkAnchor: anchor,
+	}
+}
+
+// TestBackendForkAnchor_PendingBranch 钉住「分支还没发过消息时重新生成 / 编辑」的锚点:按源会话
+// 算到被重写那一轮之前(spec 2026-12-04「分叉流程」第 6 步),重写第一轮时从头开新会话。
+func TestBackendForkAnchor_PendingBranch(t *testing.T) {
+	ctx := context.Background()
+	msgs := []*chat_entity.Message{
+		{ID: 1, SessionID: 100, Role: "user", Seq: 1, ForkAnchor: "u1"},
+		{ID: 2, SessionID: 100, Role: "assistant", Seq: 2},
+		{ID: 3, SessionID: 100, Role: "user", Seq: 3, ForkAnchor: "u3"},
+		{ID: 4, SessionID: 100, Role: "assistant", Seq: 4},
+	}
+
+	t.Run("codex:源 thread 末尾要丢掉的轮数 = 分支里被重写起的轮数 + 分叉时已丢的轮数", func(t *testing.T) {
+		repo := registerMessages(t)
+		repo.EXPECT().ListMeta(gomock.Any(), int64(100)).Return(msgs, nil)
+		sess := pendingBranch("2")
+		anchor, err := transcriptfork.BackendForkAnchor(ctx, sess, codexBackend, msgs[2])
+		require.NoError(t, err)
+		assert.Equal(t, "3", anchor)
+		assert.True(t, sess.HasPendingFork(), "仍从源会话派生")
+	})
+	t.Run("codex:重写第一轮 = 全新 thread,清掉待派生", func(t *testing.T) {
+		repo := registerMessages(t)
+		repo.EXPECT().ListMeta(gomock.Any(), int64(100)).Return(msgs, nil)
+		sess := pendingBranch("2")
+		anchor, err := transcriptfork.BackendForkAnchor(ctx, sess, codexBackend, msgs[0])
+		require.NoError(t, err)
+		assert.Empty(t, anchor)
+		assert.False(t, sess.HasPendingFork())
+	})
+	t.Run("codex:分叉时记下的锚点不是轮数就不猜", func(t *testing.T) {
+		repo := registerMessages(t)
+		repo.EXPECT().ListMeta(gomock.Any(), int64(100)).Return(msgs, nil)
+		_, err := transcriptfork.BackendForkAnchor(ctx, pendingBranch("x"), codexBackend, msgs[2])
+		assert.Equal(t, code.ChatForkNoAnchor, codeOf(t, err))
+	})
+	t.Run("piagent:用复制过来的 user 消息上的源会话 entry id", func(t *testing.T) {
+		sess := pendingBranch("")
+		anchor, err := transcriptfork.BackendForkAnchor(ctx, sess, piBackend, msgs[2])
+		require.NoError(t, err)
+		assert.Equal(t, "u3", anchor)
+		assert.True(t, sess.HasPendingFork())
+	})
+	t.Run("claudecode:用复制过来的 user 消息上的源会话锚点", func(t *testing.T) {
+		sess := pendingBranch("")
+		anchor, err := transcriptfork.BackendForkAnchor(ctx, sess, claudeBackend, msgs[2])
+		require.NoError(t, err)
+		assert.Equal(t, "u3", anchor)
+		assert.True(t, sess.HasPendingFork())
+	})
 }

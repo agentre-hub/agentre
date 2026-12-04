@@ -153,7 +153,10 @@ function MessageCopyButton({
 }
 
 // 消息操作栏的图标按钮：24px ghost 图标按钮，名字只走 aria-label + 悬停 tooltip。
-const ACTION_ICON_CLASS = "text-muted-foreground hover:text-foreground";
+// 主指针不能悬停的设备（宿主没声明触屏的横屏平板等）兜底：与触屏档一样 44px 命中区、
+// 负外边距不撑高所在行 —— 图标组在那里常显，点击区也要跟着放大。
+const ACTION_ICON_CLASS =
+  "text-muted-foreground hover:text-foreground [@media(hover:none)]:-my-3 [@media(hover:none)]:size-11";
 // 触屏 / 紧凑档：44px 命中区，负外边距抵消，不把所在那一行撑高。
 const ACTION_ICON_LARGE_CLASS = "-my-3 size-11";
 

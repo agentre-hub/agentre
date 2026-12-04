@@ -227,7 +227,26 @@ describe("action icon visibility", () => {
     // 消息容器要认这个组名，悬停在页脚所在的那一段上才算悬停在消息上。
     expect(container.querySelector('[class*="group/msg"]')).toBeInTheDocument();
     for (const button of actionButtons()) {
-      expect(button.className).not.toContain("size-11");
+      expect(button.classList.contains("size-11")).toBe(false);
+    }
+  });
+
+  it("Given the desktop density on a device whose primary pointer cannot hover, When the footer renders, Then the group is always visible and every button gets the 44px hit area without growing the row", () => {
+    renderRow(assistantRow(), {
+      ctx: { onRerun: vi.fn(), onFork: vi.fn() },
+    });
+
+    const group = screen.getByTestId("message-action-icons");
+    expect(group.classList.contains("[@media(hover:none)]:opacity-100")).toBe(
+      true,
+    );
+    for (const button of actionButtons()) {
+      expect(button.classList.contains("[@media(hover:none)]:size-11")).toBe(
+        true,
+      );
+      expect(button.classList.contains("[@media(hover:none)]:-my-3")).toBe(
+        true,
+      );
     }
   });
 

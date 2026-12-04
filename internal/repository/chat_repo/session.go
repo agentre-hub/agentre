@@ -154,6 +154,8 @@ type SessionRepo interface {
 	// sessionUpdateWhitelist 里(轮次收尾的整行回写拿的是轮次开始时读出的旧实体,会把它们
 	// 拍回旧值),所以清空只能走这条窄写。三列必须一条语句:先写 id 再清待派生之间崩一次,
 	// 下一次发送就会从源会话再派生一个新会话,分支上一轮的上下文整段丢掉。
+	// providerSessionID 为空 = 不认领任何会话、只清待派生(重写还没派生的分支的第一轮,
+	// 这一轮从头开新会话)。
 	CompleteFork(ctx context.Context, sessionID int64, providerSessionID string) error
 	// UpdateExecDaemon 更新一条**已经钉住**的会话此刻所在的配对行(paired_agentreds.id)与 daemon
 	// 实例标识(sha256:<hex>)。两列同一条语句一并写入、都不在 Update 的白名单里,不拆成两个写入点

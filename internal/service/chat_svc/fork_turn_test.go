@@ -332,3 +332,103 @@ func TestSend_NonBranchSessionDoesNotFork(t *testing.T) {
 		assert.Equal(t, "cc-next", sess.ProviderSessionID, "普通轮的收口认领照旧")
 	})
 }
+
+// branchRegenerateEnv 配好「分支还没发过第一条消息时重新生成某条回复」的环境:转录是分叉
+// 复制过来的两轮,user 消息上带着**源会话**里的锚点(复制原样保留),源会话末尾就是分叉点。
+func branchRegenerateEnv(t *testing.T, sess *chat_entity.Session, runner *branchForkRunner, deleteFromSeq int) *chatMocks {
+	t.Helper()
+	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
+	m := setupChatTest(t)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner)
+	t.Cleanup(restore)
+
+	msgs := []*chat_entity.Message{
+		{ID: 1, SessionID: 100, Role: "user", Seq: 1, BlocksJSON: encodeText("first")},
+		{ID: 2, SessionID: 100, Role: "assistant", Seq: 2, BlocksJSON: encodeText("a1")},
+		{ID: 3, SessionID: 100, Role: "user", Seq: 3, BlocksJSON: encodeText("second"), ForkAnchor: "anchor-2"},
+		{ID: 4, SessionID: 100, Role: "assistant", Seq: 4, BlocksJSON: encodeText("a2")},
+	}
+	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
+	m.message.EXPECT().Find(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, id int64) (*chat_entity.Message, error) {
+			for _, msg := range msgs {
+				if msg.ID == id {
+					return msg, nil
+				}
+			}
+			return nil, nil
+		})
+	expectTranscriptReads(m, 100, msgs)
+	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
+		ID: 7, Name: "Claude", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+	}, nil)
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
+	}, nil)
+	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
+
+	m.dbMock.ExpectBegin()
+	m.message.EXPECT().DeleteFromSeq(gomock.Any(), int64(100), deleteFromSeq).Return(int64(2), nil)
+	m.message.EXPECT().NextSeq(gomock.Any(), int64(100)).Return(deleteFromSeq, nil)
+	newIDs := []int64{2000, 2001}
+	var calls int
+	m.message.EXPECT().Create(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, msg *chat_entity.Message) error {
+			msg.ID = newIDs[calls]
+			calls++
+			return nil
+		}).Times(2)
+	m.dbMock.ExpectCommit()
+	m.message.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
+	m.message.EXPECT().UpsertBlocks(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+	return m
+}
+
+// TestRegenerate_PendingBranchDerivesFromSourceAtTheRegeneratedTurn 钉住「分支里的回复同样
+// 可以重新生成」在分支还没派生过时的口径(spec 2026-12-04「分叉流程」第 6 步 + 硬不变量
+// 「现有的重新生成行为不变」):转录截到被重新生成的那一轮之前,CLI 也必须从源会话**在那一轮
+// 之前**派生 —— 不能从分叉点派生,否则 agent 仍记得被重新生成掉的那一轮。
+func TestRegenerate_PendingBranchDerivesFromSourceAtTheRegeneratedTurn(t *testing.T) {
+	convey.Convey("Given 分支还没发过消息, When 重新生成第二轮的回复, Then 从源会话在那一轮之前派生", t, func() {
+		sess := branchSession("")
+		runner := &branchForkRunner{requests: make(chan agentruntime.RunRequest, 1), newID: "cc-branch-new"}
+		m := branchRegenerateEnv(t, sess, runner, 3)
+		m.session.EXPECT().CompleteFork(gomock.Any(), int64(100), "cc-branch-new").Return(nil).Times(1)
+
+		resp, err := m.svc.Regenerate(m.ctx, &chat_svc.RegenerateRequest{SessionID: 100, MessageID: 4})
+		require.NoError(t, err)
+		req := awaitRunRequest(t, runner)
+		chat_svc.WaitForStreamForTest(m.svc, resp.AssistantMessageID)
+
+		assert.Equal(t, "second", req.UserText)
+		assert.Equal(t, "cc-source", req.ProviderSessionID, "分支还没有自己的 CLI 会话,只能从源会话派生")
+		assert.Equal(t, "anchor-2", req.ForkAnchor, "派生点是被重新生成那一轮之前,不是分叉点")
+		assert.True(t, req.ForkSession, "源会话一行都不许改")
+		assert.Equal(t, "cc-branch-new", sess.ProviderSessionID, "派生成功即认领")
+		assert.False(t, sess.HasPendingFork())
+	})
+}
+
+// TestRegenerate_PendingBranchFirstTurnStartsFresh 钉住同一窗口里重新生成**第一轮**:与普通
+// 会话一样从头开一个新 CLI 会话(没有任何源内容需要带过去),并在截断转录的同一个事务里清掉
+// 待派生 —— 否则下一条消息又会从分叉点派生,把被重新生成掉的内容带回来。
+func TestRegenerate_PendingBranchFirstTurnStartsFresh(t *testing.T) {
+	convey.Convey("Given 分支还没发过消息, When 重新生成第一轮的回复, Then 开新会话并清掉待派生", t, func() {
+		sess := branchSession("")
+		runner := &branchForkRunner{requests: make(chan agentruntime.RunRequest, 1), newID: "cc-fresh"}
+		m := branchRegenerateEnv(t, sess, runner, 1)
+		m.session.EXPECT().CompleteFork(gomock.Any(), int64(100), "").Return(nil).Times(1)
+
+		resp, err := m.svc.Regenerate(m.ctx, &chat_svc.RegenerateRequest{SessionID: 100, MessageID: 2})
+		require.NoError(t, err)
+		req := awaitRunRequest(t, runner)
+		chat_svc.WaitForStreamForTest(m.svc, resp.AssistantMessageID)
+
+		assert.Equal(t, "first", req.UserText)
+		assert.Empty(t, req.ProviderSessionID, "第一轮重新生成 = 全新 CLI 会话")
+		assert.False(t, req.ForkSession, "没有源内容可派生")
+		assert.Empty(t, req.ForkAnchor)
+		assert.False(t, sess.HasPendingFork(), "待派生已清:下一条消息续在这个新会话上")
+		assert.Equal(t, "cc-fresh", sess.ProviderSessionID)
+	})
+}
