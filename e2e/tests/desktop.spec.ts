@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import {
   agrctlOverlayCountOfKind,
@@ -21,6 +21,7 @@ import {
   sessionMessageCounts,
   userMessageCountContaining,
 } from "../fixtures/db";
+import { forkedSessionFrom, sessionForkState } from "../lib/fork-oracle.mjs";
 
 const runID = process.env.AGENTRE_E2E_RUN_ID;
 if (!runID) throw new Error("desktop smoke must be started by the E2E runner");
@@ -39,12 +40,12 @@ async function createChat(page: Page) {
   await expect(page.locator('[role="tab"][data-active="true"]')).toBeVisible();
 }
 
-async function send(page: Page, text: string) {
-  const editor = page.locator(".ProseMirror");
+async function send(page: Page, text: string, scope: Page | Locator = page) {
+  const editor = scope.locator(".ProseMirror");
   await expect(editor).toBeVisible();
   await editor.click();
   await editor.pressSequentially(text);
-  await page.getByRole("main").locator('button[type="submit"]').click();
+  await scope.getByRole("main").locator('button[type="submit"]').click();
 }
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -121,6 +122,86 @@ test.describe.serial("desktop smoke", () => {
     await expect(page.getByText(`e2e-fake-reply: ${SECOND_TURN_PROMPT}`)).toBeVisible();
     await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
     expect(sessionMessageCounts(firstTurnSession!.id)).toEqual({ user: 2, assistant: 2 });
+  });
+
+  test("Given a chat with one finished reply, when the user forks it and sends a new message in the branch, then the branch copies the transcript, derives its own provider session, and the source stays untouched", async ({ page }) => {
+    const sourcePrompt = `desktop-fork-source-${runID}`;
+    const branchPrompt = `desktop-fork-branch-${runID}`;
+    const databaseFile = join(e2eDataDir(), "agentre.db");
+
+    await page.goto("/");
+    await expect(page.getByTestId("new-chat-button")).toBeVisible();
+    await createChat(page);
+    await send(page, sourcePrompt);
+    await expect(page.getByText(`e2e-fake-reply: ${sourcePrompt}`)).toBeVisible();
+    await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
+    await expect.poll(() => runningSessionCount()).toBe(0);
+
+    const source = sessionByPrompt(sourcePrompt)!;
+    const sourceID = source.id;
+    const sourceProviderSessionID = `e2e-fake-${sourceID}`;
+    expect(source.provider_session_id).toBe(sourceProviderSessionID);
+    expect(sessionMessageCounts(sourceID)).toEqual({ user: 1, assistant: 1 });
+    const sourceTitle = sessionForkState(databaseFile, sourceID)!.title;
+    expect(sourceTitle).not.toBe("");
+
+    // 图标组平时 opacity-0、悬停才渐显：先停到这条回复上，分叉图标才可点（与用户操作一致）。
+    const replyRow = page.locator("article").filter({ hasText: `e2e-fake-reply: ${sourcePrompt}` });
+    await replyRow.hover();
+    const forkButton = replyRow.getByRole("button", { name: "Fork to new chat" });
+    await expect(forkButton).toBeVisible();
+    await forkButton.click();
+
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Fork to a new chat");
+    await dialog.getByRole("button", { name: "Fork", exact: true }).click();
+    await expect(dialog).toBeHidden();
+
+    // 新对话的 tab 立即成为当前 tab，头部标出来源，原对话的 tab 留着。
+    const activePanel = page.locator('[data-tab-id][data-active="true"]');
+    const forkOrigin = activePanel.getByTestId("chat-header-fork-origin");
+    await expect(forkOrigin).toContainText("Forked from");
+    await expect(forkOrigin).toContainText(sourceTitle);
+
+    // 落库形态：第二条会话、来源与分叉点已记、首轮待从原 provider 会话派生、转录已复制。
+    const branch = forkedSessionFrom(databaseFile, sourceID)!;
+    expect(branch.forked_from_session_id).toBe(sourceID);
+    expect(branch.forked_from_message_id).toBeGreaterThan(0);
+    expect(branch.pending_fork_provider_session_id).toBe(sourceProviderSessionID);
+    // 分叉点是最后一条回复 = claudecode 整段派生，不带位置。
+    expect(branch.pending_fork_anchor).toBe("");
+    expect(sessionMessageCounts(branch.id)).toEqual({ user: 1, assistant: 1 });
+    expect(branch.title).toBe(`${sourceTitle} · 分支`);
+    await expect(page.locator('[role="tab"][data-active="true"]')).toContainText(branch.title);
+
+    // 复制过来的历史原样出现在新对话里。头部「分叉自」那段也写着来源标题，所以按转录
+    // 段落找这两条消息，不按整页文字找。
+    await expect(
+      activePanel.getByRole("paragraph").filter({ hasText: sourcePrompt }).first(),
+    ).toHaveText(sourcePrompt);
+    await expect(
+      activePanel.getByRole("paragraph").filter({ hasText: `e2e-fake-reply: ${sourcePrompt}` }).first(),
+    ).toHaveText(`e2e-fake-reply: ${sourcePrompt}`);
+
+    // 在分支里续聊：fake 从复制的上下文起轮，派生出自己的 provider 会话后才认领并清空待派生。
+    await send(page, branchPrompt, activePanel);
+    await expect(activePanel.getByText(`e2e-fake-reply: ${branchPrompt}`)).toBeVisible();
+    await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
+    await expect.poll(() => runningSessionCount()).toBe(0);
+    await expect
+      .poll(() => sessionForkState(databaseFile, branch.id)?.provider_session_id)
+      .toBe(`e2e-fake-${branch.id}`);
+    expect(sessionForkState(databaseFile, branch.id)).toMatchObject({
+      pending_fork_provider_session_id: "",
+      pending_fork_anchor: "",
+    });
+
+    // 原对话一行不变：消息计数与 provider 会话都还是分叉前那份。
+    expect(sessionMessageCounts(sourceID)).toEqual({ user: 1, assistant: 1 });
+    expect(sessionForkState(databaseFile, sourceID)).toMatchObject({
+      provider_session_id: sourceProviderSessionID,
+      pending_fork_provider_session_id: "",
+    });
   });
 
   test("Given the deterministic runtime failure directive, when a turn fails, then the UI and SQLite reach an error terminal state instead of running forever", async ({ page }) => {
