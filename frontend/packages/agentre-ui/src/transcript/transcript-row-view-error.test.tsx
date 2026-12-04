@@ -295,3 +295,30 @@ describe("ErrorCard · exits per failure kind", () => {
     expect(buttonNames(card)).toEqual([t("chat.errorCard.details")]);
   });
 });
+
+// 分支首轮派生失败：原对话的 CLI 会话已不存在（internal/pkg/code 的
+// ChatForkSourceGone，落库成这一轮的 errorText）。
+const FORK_SOURCE_GONE_ZH = "原对话的 CLI 会话已不存在，无法分叉";
+const FORK_SOURCE_GONE_EN =
+  "The original chat's CLI session no longer exists, so it can't be forked";
+
+describe("ErrorCard · fork source gone", () => {
+  it.each([FORK_SOURCE_GONE_ZH, FORK_SOURCE_GONE_EN])(
+    "Given the %s errorText, When rendered, Then the headline states the source CLI session is gone instead of the generic sentence",
+    (errorText) => {
+      const card = renderFailed(failedRow(errorText), {
+        onContinue: vi.fn(),
+        onRerun: vi.fn(),
+      });
+
+      expect(
+        within(card).getByText(t("chat.errorCard.fact.forkSourceGone")),
+      ).toBeInTheDocument();
+      expect(
+        within(card).queryByText(t("chat.errorCard.fact.unknown")),
+      ).toBeNull();
+      // 原文仍然只在「详情」里。
+      expect(within(card).queryByText(errorText)).toBeNull();
+    },
+  );
+});

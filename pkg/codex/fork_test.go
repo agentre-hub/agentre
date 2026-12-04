@@ -239,3 +239,108 @@ func TestSessionForkThread_GivenForkResponseReportsAModel_WhenForking_ThenSessio
 	// after a thread/resume.
 	assert.Equal(t, "gpt-5.1-codex", sess.Model())
 }
+
+// 源线程已经不在 CLI 侧时的三种实机报文（codex-cli 0.172.0，全是 JSON-RPC -32600）：
+// 线程被清理后 thread/fork 找不到 rollout；分叉前读轮次时线程没被装载；线程曾经存在、
+// rollout 文件随后被删。ForkThread 必须把它们归成 ErrThreadNotFound —— 上层据此说
+// 「原对话的 CLI 会话已不存在，无法分叉」，而不是把英文 rpc 错误原样甩给用户。
+func TestSessionForkThread_GivenTheSourceThreadIsGone_WhenForking_ThenItWrapsErrThreadNotFound(t *testing.T) {
+	cases := []struct {
+		name       string
+		turnsAfter string
+		method     string
+		message    string
+	}{
+		{
+			name:       "thread fork cannot find the rollout",
+			turnsAfter: "0",
+			method:     appMethodThreadFork,
+			message:    "no rollout found for thread id 01a24099-0000-7000-8000-000000000000",
+		},
+		{
+			name:       "turns list reports the thread not loaded",
+			turnsAfter: "1",
+			method:     appMethodThreadTurnsList,
+			message:    "thread not loaded: 01a24099-0000-7000-8000-000000000000",
+		},
+		{
+			name:       "the source rollout file was removed",
+			turnsAfter: "0",
+			method:     appMethodThreadFork,
+			message:    "invalid paginated history lineage for 01a24099-0000-7000-8000-000000000000: missing source rollout",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a session whose source thread the app-server no longer holds.
+			runner := &fakeAppServerRunner{t: t}
+			runner.handler = func(t *testing.T, h *fakeAppServerHandle) {
+				sc := bufio.NewScanner(h.stdinR)
+				respondAppServerInit(t, h, sc)
+				req := readRPCReq(t, sc)
+				assert.Equal(t, tc.method, req.Method)
+				respondRPCError(h, req, -32600, tc.message)
+				for sc.Scan() {
+					var next rpcReq
+					if err := json.Unmarshal(sc.Bytes(), &next); err != nil {
+						return
+					}
+					respondRPC(h, next, map[string]any{})
+				}
+			}
+
+			client := New(WithCwd("/tmp/work"), WithAppServerRunnerForTesting(runner))
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			sess, err := client.OpenSession(ctx, Resume("thread-source"))
+			require.NoError(t, err)
+			defer func() { _ = sess.Close(context.Background()) }()
+
+			// When forking it.
+			threadID, err := sess.ForkThread(ctx, tc.turnsAfter)
+
+			// Then the error is recognisable as a gone source thread and still
+			// carries the app-server's own message.
+			require.Error(t, err)
+			assert.ErrorIs(t, err, ErrThreadNotFound)
+			assert.ErrorContains(t, err, tc.message)
+			assert.Empty(t, threadID)
+			assert.Equal(t, "thread-source", sess.ID())
+		})
+	}
+}
+
+// 别的 thread/fork 失败（协议/参数/线程忙）不是「源线程没了」：分类错了会让用户以为
+// 原对话的 CLI 会话被删了。
+func TestSessionForkThread_GivenAnUnrelatedForkFailure_WhenForking_ThenItIsNotClassifiedAsThreadNotFound(t *testing.T) {
+	// Given an app-server that rejects the fork for another reason.
+	runner := &fakeAppServerRunner{t: t}
+	runner.handler = func(t *testing.T, h *fakeAppServerHandle) {
+		sc := bufio.NewScanner(h.stdinR)
+		respondAppServerInit(t, h, sc)
+		req := readRPCReq(t, sc)
+		assert.Equal(t, appMethodThreadFork, req.Method)
+		respondRPCError(h, req, -32603, "thread is busy with an active writer")
+		for sc.Scan() {
+			var next rpcReq
+			if err := json.Unmarshal(sc.Bytes(), &next); err != nil {
+				return
+			}
+			respondRPC(h, next, map[string]any{})
+		}
+	}
+
+	client := New(WithCwd("/tmp/work"), WithAppServerRunnerForTesting(runner))
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	sess, err := client.OpenSession(ctx, Resume("thread-source"))
+	require.NoError(t, err)
+	defer func() { _ = sess.Close(context.Background()) }()
+
+	// When forking it.
+	_, err = sess.ForkThread(ctx, "0")
+
+	// Then the raw error passes through unclassified.
+	require.ErrorContains(t, err, "thread is busy with an active writer")
+	assert.NotErrorIs(t, err, ErrThreadNotFound)
+}

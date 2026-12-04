@@ -60,6 +60,13 @@ const SAMPLES: Array<[TurnFailureKind, string]> = [
     "interrupted",
     "This turn was interrupted here: the remote agentred restarted and the session was cut short — it did not fail. Everything above is kept; send a message to start a new turn.",
   ],
+  // 分支首轮派生时原对话的 CLI 会话已经不在（internal/pkg/code 的
+  // ChatForkSourceGone 中英两句）。它说的不是登录过期，也不该落进 unknown。
+  ["forkSourceGone", "原对话的 CLI 会话已不存在，无法分叉"],
+  [
+    "forkSourceGone",
+    "The original chat's CLI session no longer exists, so it can't be forked",
+  ],
   ["interrupted", "remote: run interrupted"],
   ["interrupted", "the session was interrupted by the daemon"],
   ["interrupted", "会话被中断，未完成"],
@@ -110,6 +117,7 @@ describe("turnFailureFact", () => {
     "processExited",
     "interrupted",
     "network",
+    "forkSourceGone",
     "unknown",
   ];
 

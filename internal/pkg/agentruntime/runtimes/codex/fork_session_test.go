@@ -3,6 +3,7 @@ package codex
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	pkgcodex "github.com/agentre-hub/agentre/pkg/codex"
 )
 
 // forkSession 记录 runtime 走的是派生(thread/fork)还是原地回退(thread/revert),并让
@@ -217,3 +219,39 @@ func TestRun_GivenPooledSessionFromAnEarlierFork_WhenForkSessionRetries_ThenItFo
 
 // 编译期确认测试替身满足 runtime 依赖的会话接口。
 var _ cxSessionHandle = (*forkSession)(nil)
+
+// Given 派生源线程在 CLI 侧已经不在了(ForkThread 把它包成 codex.ErrThreadNotFound),
+// When 分支首轮派生失败, Then 交出的错误带 agentruntime.ErrSessionNotFound —— chat_svc
+// 据此写「原对话的 CLI 会话已不存在,无法分叉」,而不是把英文 rpc 报文原样给用户。
+func TestRun_GivenForkSourceThreadIsGone_WhenTheForkFails_ThenTheErrorIsSessionNotFound(t *testing.T) {
+	sess := newForkSession("thread-source")
+	sess.forkErr = fmt.Errorf("%w: %w",
+		pkgcodex.ErrThreadNotFound,
+		errors.New("codex app-server: rpc error -32600: no rollout found for thread id thread-source"))
+	r, req := newForkFixture(t, sess)
+	req.ProviderSessionID = "thread-source"
+	req.ForkSession = true
+
+	_, _, err := r.Run(context.Background(), req)
+
+	require.Error(t, err)
+	assert.ErrorIs(t, err, agentruntime.ErrSessionNotFound)
+	assert.ErrorIs(t, err, pkgcodex.ErrThreadNotFound, "原错误留在链上")
+	assert.ErrorContains(t, err, "no rollout found for thread id thread-source")
+	assert.Zero(t, r.pool.Len())
+}
+
+// Given 派生失败但不是源线程不在(如线程忙), When 分支首轮失败, Then 不能冒充
+// ErrSessionNotFound —— 否则用户会被告知原对话的 CLI 会话被删了。
+func TestRun_GivenAnUnrelatedForkFailure_WhenTheForkFails_ThenItIsNotSessionNotFound(t *testing.T) {
+	sess := newForkSession("thread-source")
+	sess.forkErr = errors.New("codex app-server: rpc error -32603: thread is busy with an active writer")
+	r, req := newForkFixture(t, sess)
+	req.ProviderSessionID = "thread-source"
+	req.ForkSession = true
+
+	_, _, err := r.Run(context.Background(), req)
+
+	require.ErrorContains(t, err, "thread is busy")
+	assert.NotErrorIs(t, err, agentruntime.ErrSessionNotFound)
+}

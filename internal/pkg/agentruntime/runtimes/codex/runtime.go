@@ -354,6 +354,9 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		// 分支首轮:从原 thread 派生一条新 thread,原对话的 CLI 会话一行不动。
 		// 锚点为空 = 整段分叉,仍必须派生(不能退化成在原 thread 上续聊)。
 		if _, err := sess.ForkThread(ctx, req.ForkAnchor); err != nil {
+			// 原对话的 thread 在 CLI 侧已经不在了:交给 chat_svc 的既有分叉失败路径(错误卡
+			// 写「原对话的 CLI 会话已不存在,无法分叉」),而不是把 rpc 报文原样透出去。
+			err = mapSessionError(err)
 			r.abandonSession(req, sess, false) // 线程派生到哪一步说不准
 			logger.Ctx(ctx).Error("codex runtime: ForkThread failed",
 				zap.Int64("sessionID", req.SessionID),
@@ -527,6 +530,16 @@ func (r *Runtime) abandonSession(req agentruntime.RunRequest, sess cxSessionHand
 	default:
 		r.pool.Remove(sessionKey(req.SessionID))
 	}
+}
+
+// mapSessionError 把「派生源的 thread 已不在」翻成 agentruntime.ErrSessionNotFound,
+// 原错误留在链上(照 piagent 的 mapSessionError)。只在分支首轮派生失败上用 —— 普通轮次
+// 的同名报文语义不同,不能一律当成会话不存在。
+func mapSessionError(err error) error {
+	if err == nil || !errors.Is(err, codex.ErrThreadNotFound) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", agentruntime.ErrSessionNotFound, err)
 }
 
 func requiresEphemeralSession(req agentruntime.RunRequest) bool {

@@ -274,6 +274,36 @@ func (s *Session) RewindTo(ctx context.Context, anchor string) (string, error) {
 	return res.Thread.ID, nil
 }
 
+// ErrThreadNotFound 表示**派生源**的 thread 在 CLI 侧已经不在了:线程被清理、或它的
+// rollout 文件被删。只有 ForkThread 会用它标记源线程的报错 —— 普通轮次里的同类报文
+// 语义不同(那一轮自己的线程),不在这里归类。
+var ErrThreadNotFound = errors.New("codex: source thread no longer exists")
+
+// forkSourceGoneMarkers 是 app-server 报「源线程不在」的实测报文(codex-cli 0.172.0,
+// 都是 JSON-RPC -32600):thread/fork 找不到 rollout、分叉前读轮次时线程没被装载、
+// 线程曾经存在但 rollout 文件随后被删。
+var forkSourceGoneMarkers = []string{
+	"no rollout found for thread id",
+	"thread not loaded:",
+	"missing source rollout",
+}
+
+// classifyForkSourceGone 把「源线程已不在」的 rpc 报错包成 ErrThreadNotFound,原错误
+// 留在链上(errors.Is 仍命中 *rpcError);其余错误原样返回。
+func classifyForkSourceGone(err error) error {
+	var rpc *rpcError
+	if !errors.As(err, &rpc) {
+		return err
+	}
+	message := strings.ToLower(rpc.Message)
+	for _, marker := range forkSourceGoneMarkers {
+		if strings.Contains(message, marker) {
+			return fmt.Errorf("%w: %w", ErrThreadNotFound, err)
+		}
+	}
+	return err
+}
+
 // ForkThread 从当前 thread **派生**出一条新线程(thread/fork),原 thread 一行不动。
 //
 // turnsAfter 是分叉点**之后**的轮数(十进制,chat_svc 按 user msg count 算):空 / "0"
@@ -312,13 +342,13 @@ func (s *Session) ForkThread(ctx context.Context, turnsAfter string) (string, er
 		// fork 到倒数第 turns+1 轮为止,其后的 turns 轮不带过去。
 		lastTurnID, err := nthNewestTurnID(ctx, s.app, sourceID, turns+1)
 		if err != nil {
-			return "", err
+			return "", classifyForkSourceGone(err)
 		}
 		params["lastTurnId"] = lastTurnID
 	}
 	raw, err := s.app.Call(ctx, appMethodThreadFork, params)
 	if err != nil {
-		return "", err
+		return "", classifyForkSourceGone(err)
 	}
 	var res appThreadResponse
 	if err := json.Unmarshal(raw, &res); err != nil {
