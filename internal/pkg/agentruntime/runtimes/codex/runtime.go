@@ -127,7 +127,8 @@ func NewWithPool(pool *agentruntime.CLISessionPool) *Runtime {
 //   - CapCancelSteer / CapDrainSteer 只管扣在 agentre 这边、留给下一轮的那些;送进
 //     turn/steer 的撤不回来(逐条问 SteerCancellable)
 //   - CapToolPermission = true(codex app-server requestApproval 协议)
-//   - CapForkSession = true(走 thread/turns/list + thread/revert)
+//   - CapForkSession = true:ForkSession 走 thread/fork 派生新 thread(原 thread 不变);
+//     「重新生成 / 编辑」的锚点走 thread/turns/list + thread/revert
 //   - CapReportContextWindow = true(thread/tokenUsage/updated 推 modelContextWindow)
 //   - PermissionModeMeta:仅 default / plan;**禁运行时切换**(running/waiting 禁切)
 func (r *Runtime) Capabilities() capability.Capabilities {
@@ -349,7 +350,17 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		return nil, nil, err
 	}
 
-	if strings.TrimSpace(req.ForkAnchor) != "" {
+	if req.ForkSession {
+		// 分支首轮:从原 thread 派生一条新 thread,原对话的 CLI 会话一行不动。
+		// 锚点为空 = 整段分叉,仍必须派生(不能退化成在原 thread 上续聊)。
+		if _, err := sess.ForkThread(ctx, req.ForkAnchor); err != nil {
+			r.abandonSession(req, sess, false) // 线程派生到哪一步说不准
+			logger.Ctx(ctx).Error("codex runtime: ForkThread failed",
+				zap.Int64("sessionID", req.SessionID),
+				zap.String("forkAnchor", req.ForkAnchor), zap.Error(err))
+			return nil, nil, err
+		}
+	} else if strings.TrimSpace(req.ForkAnchor) != "" {
 		if _, err := sess.RewindTo(ctx, req.ForkAnchor); err != nil {
 			r.abandonSession(req, sess, false) // 线程回退到哪一步说不准
 			logger.Ctx(ctx).Error("codex runtime: RewindTo failed",

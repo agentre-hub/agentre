@@ -213,6 +213,27 @@ func (a *cxClientAdapter) RewindTo(ctx context.Context, anchor string) (string, 
 	return a.sid, nil
 }
 
+// ForkThread 从当前 thread 派生出一条新 thread(thread/fork),原 thread 一行不动。
+// turnsAfter 是分叉点之后的轮数(空 = 整段)。派生后会话指向新 thread,本轮的
+// turn/start 落在新线程上。
+func (a *cxClientAdapter) ForkThread(ctx context.Context, turnsAfter string) (string, error) {
+	if strings.TrimSpace(a.sid) == "" {
+		return "", fmt.Errorf("agentruntime/runtimes/codex: missing provider session id for fork")
+	}
+	sess, err := a.ensureSession(ctx)
+	if err != nil {
+		return "", err
+	}
+	sid, err := sess.ForkThread(ctx, turnsAfter)
+	if err != nil {
+		return "", err
+	}
+	a.streamMu.Lock()
+	a.sid = sid
+	a.streamMu.Unlock()
+	return sid, nil
+}
+
 func (a *cxClientAdapter) ActiveStream() cxSteerStream {
 	a.streamMu.Lock()
 	defer a.streamMu.Unlock()
@@ -322,6 +343,9 @@ type cxSessionHandle interface {
 	SetGoal(ctx context.Context, update codex.GoalUpdate) (*codex.Goal, error)
 	ClearGoal(ctx context.Context) (bool, error)
 	RewindTo(ctx context.Context, anchor string) (string, error)
+	// ForkThread 从当前线程派生一条新线程(thread/fork),返回新线程 id,原线程不变。
+	// turnsAfter 是分叉点之后的轮数(空 = 整段)。
+	ForkThread(ctx context.Context, turnsAfter string) (string, error)
 	ActiveStream() cxSteerStream
 	ActiveInterruptor() cxInterruptable
 }

@@ -1,0 +1,169 @@
+package codex
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+)
+
+// forkSession 记录 runtime 走的是派生(thread/fork)还是原地回退(thread/revert),并让
+// 「这一轮开在哪个线程上」可观测。
+type forkSession struct {
+	*cliModelRuntimeSession
+
+	mu        sync.Mutex
+	forks     []string
+	rewinds   []string
+	turnSids  []string
+	forkErr   error
+	forkedSid string
+}
+
+func newForkSession(sid string) *forkSession {
+	return &forkSession{cliModelRuntimeSession: newCLIModelRuntimeSession(sid, "gpt")}
+}
+
+func (s *forkSession) ForkThread(_ context.Context, turnsAfter string) (string, error) {
+	s.mu.Lock()
+	s.forks = append(s.forks, turnsAfter)
+	err, next := s.forkErr, s.forkedSid
+	s.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	if next == "" {
+		next = s.sid
+	}
+	s.sid = next
+	return next, nil
+}
+
+func (s *forkSession) RewindTo(_ context.Context, anchor string) (string, error) {
+	s.mu.Lock()
+	s.rewinds = append(s.rewinds, anchor)
+	s.mu.Unlock()
+	return s.sid, nil
+}
+
+func (s *forkSession) Stream(_ context.Context, _ string, _ string, model string) (cxStream, error) {
+	s.mu.Lock()
+	s.turnSids = append(s.turnSids, s.sid)
+	s.mu.Unlock()
+	return s.startTurn(model)
+}
+
+func (s *forkSession) forkCalls() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.forks...)
+}
+
+func (s *forkSession) rewindCalls() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.rewinds...)
+}
+
+func (s *forkSession) startedThreads() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.turnSids...)
+}
+
+func newForkFixture(t *testing.T, sess *forkSession) (*Runtime, agentruntime.RunRequest) {
+	t.Helper()
+	t.Cleanup(SetSessionFactoryForTest(func(agentruntime.RunRequest, map[string]string, string) (cxSessionHandle, error) {
+		return sess, nil
+	}))
+	return NewWithPool(nil), agentruntime.RunRequest{
+		Backend: &engine_profile_entity.Backend{
+			EngineProfile: engine_profile_entity.EngineProfile{
+				Type:    string(engine_profile_entity.TypeCodex),
+				EnvJSON: "{}",
+			},
+		},
+		SessionID: 73, Cwd: t.TempDir(), UserText: "hi",
+	}
+}
+
+func drainRun(t *testing.T, out <-chan agentruntime.Event) {
+	t.Helper()
+	for range out {
+	}
+}
+
+// Given 一条带锚点的分支首轮, When ForkSession=true, Then 走 thread/fork 派生新线程、
+// 这一轮开在新线程上,绝不走原地回退。
+func TestRun_GivenForkSessionWithAnchor_WhenTheTurnStarts_ThenItForksInsteadOfRewinding(t *testing.T) {
+	sess := newForkSession("thread-source")
+	sess.forkedSid = "thread-forked"
+	r, req := newForkFixture(t, sess)
+	req.ProviderSessionID = "thread-source"
+	req.ForkSession = true
+	req.ForkAnchor = "2"
+
+	out, result, err := r.Run(context.Background(), req)
+
+	require.NoError(t, err)
+	drainRun(t, out)
+	assert.Equal(t, []string{"2"}, sess.forkCalls())
+	assert.Empty(t, sess.rewindCalls(), "分叉绝不能原地回退原线程")
+	assert.Equal(t, []string{"thread-forked"}, sess.startedThreads())
+	assert.Equal(t, "thread-forked", result.ProviderSessionID)
+}
+
+// Given 整段分叉(没有锚点), When ForkSession=true, Then 仍然派生,锚点按空串交下去。
+func TestRun_GivenForkSessionWithoutAnchor_WhenTheTurnStarts_ThenItStillForksTheWholeThread(t *testing.T) {
+	sess := newForkSession("thread-source")
+	r, req := newForkFixture(t, sess)
+	req.ProviderSessionID = "thread-source"
+	req.ForkSession = true
+
+	out, _, err := r.Run(context.Background(), req)
+
+	require.NoError(t, err)
+	drainRun(t, out)
+	assert.Equal(t, []string{""}, sess.forkCalls())
+	assert.Empty(t, sess.rewindCalls())
+}
+
+// Given 只有锚点(「重新生成 / 编辑」), When ForkSession=false, Then 行为不变,仍走 RewindTo。
+func TestRun_GivenAnchorWithoutForkSession_WhenTheTurnStarts_ThenItStillRewinds(t *testing.T) {
+	sess := newForkSession("thread-source")
+	r, req := newForkFixture(t, sess)
+	req.ProviderSessionID = "thread-source"
+	req.ForkAnchor = "1"
+
+	out, _, err := r.Run(context.Background(), req)
+
+	require.NoError(t, err)
+	drainRun(t, out)
+	assert.Equal(t, []string{"1"}, sess.rewindCalls())
+	assert.Empty(t, sess.forkCalls())
+	assert.Equal(t, []string{"thread-source"}, sess.startedThreads())
+}
+
+// Given 派生失败, When 这一轮没能开始, Then 与回退失败同样处置:会话摘掉重开,错误原样交出。
+func TestRun_GivenForkFails_WhenTheTurnCannotStart_ThenTheSessionIsAbandoned(t *testing.T) {
+	sess := newForkSession("thread-source")
+	sess.forkErr = errors.New("thread/fork failed")
+	r, req := newForkFixture(t, sess)
+	req.ProviderSessionID = "thread-source"
+	req.ForkSession = true
+
+	_, _, err := r.Run(context.Background(), req)
+
+	require.ErrorContains(t, err, "thread/fork failed")
+	assert.Empty(t, sess.startedThreads(), "派生失败时不能开轮")
+	assert.Zero(t, r.pool.Len())
+}
+
+// 编译期确认测试替身满足 runtime 依赖的会话接口。
+var _ cxSessionHandle = (*forkSession)(nil)
