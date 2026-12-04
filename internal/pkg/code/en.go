@@ -170,6 +170,7 @@ var enUS = map[int]string{
 	ChatForkTurnRunning:                "This reply is still being generated, so it cannot be forked",
 	ChatForkNoAnchor:                   "This reply's position in the original session is unknown, so it cannot be forked",
 	ChatForkUnsupported:                "This backend does not support forking yet",
+	ChatForkSourceGone:                 "The original chat's CLI session no longer exists, so it can't be forked",
 
 	ChatExecTargetDeviceLocal: "this computer",
 

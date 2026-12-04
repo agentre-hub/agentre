@@ -1,0 +1,333 @@
+package chat_svc_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/cago-frame/cago/pkg/consts"
+	"github.com/smartystreets/goconvey/convey"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
+
+	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc"
+	"github.com/agentre-hub/agentre/pkg/claudecode"
+)
+
+// 本文件钉住 spec 2026-12-04「分叉流程」第 4 步在 chat_svc 这一侧的全部内容:分支对话的
+// **首轮**从原对话的 CLI 会话派生出一个新会话,此后只在新会话上续聊;派生不成时分支仍
+// 挂着待派生,下一轮再派;无论哪种结局,分支都**绝不能**指回原对话的 CLI 会话。
+//
+// 硬不变量的落点在这里,不在各 runtime:runtime 只知道「这一轮要派生」,认不认领派生出来
+// 的那个 session id 是会话归属的决定,只有 chat_svc 能做。
+
+// branchForkRunner 复刻 claudecode `--fork-session` 的现场:开跑时 result 里还是**源**会话
+// id(attachRuntime 那次读拿到的正是它 —— `--resume` 的就是源会话),派生的新 id 与 StopErr
+// 要等帧流走完、close(events) 之前才写进 result。newID 原样填源 id = 派生没有真的发生。
+type branchForkRunner struct {
+	requests chan agentruntime.RunRequest
+	newID    string
+	stopErr  error
+}
+
+func (*branchForkRunner) Capabilities() capability.Capabilities {
+	return (&recordingRunner{}).Capabilities()
+}
+
+func (r *branchForkRunner) Run(_ context.Context, req agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
+	r.requests <- req
+	result := &agentruntime.RunResult{ProviderSessionID: req.ProviderSessionID}
+	events := make(chan agentruntime.Event)
+	go func() {
+		// 无缓冲 channel:这条事件发得出去就说明 runTurn 已经过了 attachRuntime 那次读,
+		// 后面的写与那次读之间有 happens-before,不构成竞态。
+		events <- agentruntime.TextDelta{Text: ""}
+		result.ProviderSessionID = r.newID
+		result.StopErr = r.stopErr
+		close(events)
+	}()
+	return events, result, nil
+}
+
+// branchSession 是一条刚分叉出来、还没派生过 CLI 会话的分支:provider_session_id 留空,
+// 待派生的来源记在 pending_fork_* 上(chat_svc.Fork 的落点)。
+func branchSession(anchor string) *chat_entity.Session {
+	return &chat_entity.Session{
+		ID: 100, AgentID: 7, Title: "Old · 分支", AgentStatus: "idle", Status: consts.ACTIVE,
+		ForkedFromSessionID: 90, ForkedFromMessageID: 900,
+		PendingForkProviderSessionID: "cc-source", PendingForkAnchor: anchor,
+	}
+}
+
+// expectBranchSendMocks 配好分支首轮 Send 必经的读、事务写入与整行回写,并交回每一条
+// session.Update 的快照(断言「有没有把源 id 写进会话行」用它)。
+func expectBranchSendMocks(t *testing.T, m *chatMocks, sess *chat_entity.Session) *sessionWriteLog {
+	t.Helper()
+	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(sess, nil)
+	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
+		ID: 7, Name: "Claude", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+	}, nil)
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
+	}, nil)
+
+	m.dbMock.ExpectBegin()
+	m.message.EXPECT().NextSeq(gomock.Any(), int64(100)).Return(1, nil)
+	m.message.EXPECT().Create(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, msg *chat_entity.Message) error {
+			if msg.Role == "user" {
+				msg.ID = 1000
+			} else {
+				msg.ID = 1001
+			}
+			return nil
+		}).Times(2)
+	m.dbMock.ExpectCommit()
+
+	m.message.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
+	m.message.EXPECT().UpsertBlocks(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+		Return(nil).AnyTimes()
+
+	log := &sessionWriteLog{}
+	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, s *chat_entity.Session) error {
+			log.record(*s)
+			return nil
+		}).AnyTimes()
+	return log
+}
+
+// sessionWriteLog 收集整行回写的快照(turn goroutine 与调用方都会写,加锁)。
+type sessionWriteLog struct {
+	mu   sync.Mutex
+	rows []chat_entity.Session
+}
+
+func (l *sessionWriteLog) record(s chat_entity.Session) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.rows = append(l.rows, s)
+}
+
+func (l *sessionWriteLog) snapshots() []chat_entity.Session {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return append([]chat_entity.Session(nil), l.rows...)
+}
+
+// providerSessions 交回所有整行回写里出现过的 provider_session_id。
+func (l *sessionWriteLog) providerSessions() []string {
+	var out []string
+	for _, row := range l.snapshots() {
+		out = append(out, row.ProviderSessionID)
+	}
+	return out
+}
+
+// lastStatus 交回最后一次整行回写的 agent_status。
+func (l *sessionWriteLog) lastStatus() string {
+	rows := l.snapshots()
+	if len(rows) == 0 {
+		return ""
+	}
+	return rows[len(rows)-1].AgentStatus
+}
+
+// streamErrorText 交回本轮 StreamError 的文案(没有错误帧时为空串)。
+func streamErrorText(m *chatMocks) string {
+	for _, ev := range m.events {
+		if payload, ok := ev.Payload.(chat_svc.ChatStreamEvent); ok && payload.Kind == chat_svc.StreamError {
+			return payload.Error
+		}
+	}
+	return ""
+}
+
+// awaitRunRequest 等 runtime 收到本轮请求(它必定在流收尾之前到达)。
+func awaitRunRequest(t *testing.T, runner *branchForkRunner) agentruntime.RunRequest {
+	t.Helper()
+	select {
+	case req := <-runner.requests:
+		return req
+	case <-time.After(2 * time.Second):
+		t.Fatal("runtime never received the branch's first turn")
+		return agentruntime.RunRequest{}
+	}
+}
+
+// branchSendEnv 配好一条分支首轮的 Send 环境(读、事务写入、整行回写),交回 mock 与写入
+// 日志。认领那条窄写(CompleteFork)由用例自己声明期望 —— 它正是「认领什么、认不认领」
+// 的断言点,不能被宽松桩吃掉。
+func branchSendEnv(t *testing.T, sess *chat_entity.Session, runner *branchForkRunner) (*chatMocks, *sessionWriteLog) {
+	t.Helper()
+	t.Setenv("AGENTRE_DATA_DIR", t.TempDir())
+	m := setupChatTest(t)
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner)
+	t.Cleanup(restore)
+	return m, expectBranchSendMocks(t, m, sess)
+}
+
+// sendBranchFirstTurn 跑一次分支首轮的 Send 并等流收尾,交回本轮下发给 runtime 的请求。
+func sendBranchFirstTurn(t *testing.T, m *chatMocks, runner *branchForkRunner) agentruntime.RunRequest {
+	t.Helper()
+	resp, err := m.svc.Send(m.ctx, &chat_svc.SendRequest{SessionID: 100, AgentID: 7, Text: "hi"})
+	require.NoError(t, err)
+	req := awaitRunRequest(t, runner)
+	chat_svc.WaitForStreamForTest(m.svc, resp.AssistantMessageID)
+	return req
+}
+
+// TestSend_BranchFirstTurnDerivesFromSourceProviderSession 钉住首轮请求的派生形状:从源
+// CLI 会话派生(ForkSession=true,不是 fresh),分叉点就是分叉时记下的那个锚点;源会话没
+// 有锚点(整段派生)时锚点为空,但派生语义不变。
+func TestSend_BranchFirstTurnDerivesFromSourceProviderSession(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		anchor string
+	}{
+		{name: "带分叉点", anchor: "anchor-uuid"},
+		{name: "整段派生(无锚点)", anchor: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			convey.Convey("Given 分支首轮还没有自己的 CLI 会话, When 发第一条消息, Then 从源会话派生", t, func() {
+				sess := branchSession(tc.anchor)
+				runner := &branchForkRunner{requests: make(chan agentruntime.RunRequest, 1), newID: "cc-branch-new"}
+				m, written := branchSendEnv(t, sess, runner)
+				// 派生成功:认领新会话(这一轮的成功收口,断言在第 3 个用例)。
+				m.session.EXPECT().CompleteFork(gomock.Any(), int64(100), "cc-branch-new").Return(nil).Times(1)
+				req := sendBranchFirstTurn(t, m, runner)
+
+				assert.Equal(t, "cc-source", req.ProviderSessionID, "必须从原对话的 CLI 会话派生")
+				assert.Equal(t, tc.anchor, req.ForkAnchor, "分叉点就是分叉时记下的锚点")
+				assert.True(t, req.ForkSession, "派生语义:原会话一行都不许改")
+				assert.False(t, req.FreshSession, "派生不是「从头开新会话」:daemon 不能丢开源会话")
+				assert.NotContains(t, written.providerSessions(), "cc-source",
+					"runner-start 时 result 里还可能是源 id,分支绝不能把它落成自己的 provider 会话")
+			})
+		})
+	}
+}
+
+// TestSend_BranchFirstTurnSuccessClaimsForkedSession 钉住派生成功的落地:派出新 id 时认领它,
+// 并用一条窄写把 provider_session_id 换掉、两列待派生一起清空 —— 此后这一轮只在新会话上续聊,
+// 下一轮不再派生。
+func TestSend_BranchFirstTurnSuccessClaimsForkedSession(t *testing.T) {
+	convey.Convey("Given 分支首轮从源会话派生成功, When turn 收口, Then 认领新会话并清掉待派生", t, func() {
+		sess := branchSession("anchor-uuid")
+		runner := &branchForkRunner{requests: make(chan agentruntime.RunRequest, 1), newID: "cc-branch-new"}
+		m, written := branchSendEnv(t, sess, runner)
+		// 认领必须走那条窄写(三列一条语句),而不是整行回写。
+		m.session.EXPECT().CompleteFork(gomock.Any(), int64(100), "cc-branch-new").Return(nil).Times(1)
+		sendBranchFirstTurn(t, m, runner)
+
+		convey.Convey("认领的是派生出来的新会话", func() {
+			assert.Equal(t, "cc-branch-new", sess.ProviderSessionID)
+			assert.Contains(t, written.providerSessions(), "cc-branch-new",
+				"内存里的会话要跟着落库的那一行走,否则下一轮还会按待派生起轮")
+		})
+		convey.Convey("待派生清空:下一轮是普通续轮", func() {
+			assert.False(t, sess.HasPendingFork())
+			assert.Empty(t, sess.PendingForkAnchor)
+		})
+	})
+}
+
+// TestSend_BranchFirstTurnSourceGoneKeepsPendingAndExplains 钉住派生失败的两条口径:
+//   - 源 CLI 会话已经没了(与既有「provider 会话失效」同一个分类器):错误卡说清是**原对话**的
+//     CLI 会话没了、分叉不了,不是「本对话已重置」;
+//   - 分支仍挂着待派生,下一轮再试;这一轮什么都没认领。
+func TestSend_BranchFirstTurnSourceGoneKeepsPendingAndExplains(t *testing.T) {
+	convey.Convey("Given 原对话的 CLI 会话已被清理, When 分支首轮派生, Then 报「原对话的 CLI 会话已不存在」并保留待派生", t, func() {
+		sess := branchSession("anchor-uuid")
+		runner := &branchForkRunner{
+			requests: make(chan agentruntime.RunRequest, 1),
+			newID:    "cc-ghost",
+			stopErr:  fmt.Errorf("%w: No conversation found with session ID: cc-source", claudecode.ErrSessionNotFound),
+		}
+		m, written := branchSendEnv(t, sess, runner)
+		sendBranchFirstTurn(t, m, runner)
+
+		convey.Convey("错误卡写明是原对话的 CLI 会话没了", func() {
+			assert.Contains(t, streamErrorText(m), "原对话的 CLI 会话已不存在",
+				"分支自己的 provider 会话还是空的,不能拿「本对话已重置」搪塞")
+			assert.NotContains(t, streamErrorText(m), "No conversation found")
+		})
+		convey.Convey("待派生仍在:下一轮重新从源会话派生", func() {
+			assert.True(t, sess.HasPendingFork())
+			assert.Equal(t, "cc-source", sess.PendingForkProviderSessionID)
+			assert.Empty(t, sess.ProviderSessionID, "失败轮不得认领那个新铸的 id(它从没被建出来)")
+			assert.NotContains(t, written.providerSessions(), "cc-ghost")
+		})
+		convey.Convey("这一轮是失败的轮", func() {
+			assert.Equal(t, "error", written.lastStatus())
+		})
+	})
+}
+
+// TestSend_BranchFirstTurnNoNewProviderSessionIsAFailure 钉住「派生其实没有发生」:后端把源
+// id 原样报回来(既没有新 id,也没有报错)时,认领它等于让分支和原对话共用一个 CLI 会话 ——
+// 下一轮两边互相续在同一个会话上,原对话被改写。唯一安全的落点是当成失败:不认领、保留
+// 待派生、这一轮标错。
+func TestSend_BranchFirstTurnNoNewProviderSessionIsAFailure(t *testing.T) {
+	convey.Convey("Given runtime 没铸出新会话(报回源 id), When 分支首轮收口, Then 不认领、待派生保留、这一轮标错", t, func() {
+		sess := branchSession("anchor-uuid")
+		runner := &branchForkRunner{
+			requests: make(chan agentruntime.RunRequest, 1),
+			newID:    "cc-source",
+		}
+		m, written := branchSendEnv(t, sess, runner)
+		sendBranchFirstTurn(t, m, runner)
+
+		assert.Empty(t, sess.ProviderSessionID, "分支绝不能指回源会话")
+		assert.True(t, sess.HasPendingFork(), "待派生保留:下一轮再派")
+		assert.NotContains(t, written.providerSessions(), "cc-source")
+		assert.Contains(t, streamErrorText(m), "原对话的 CLI 会话已不存在")
+		assert.Equal(t, "error", written.lastStatus())
+	})
+}
+
+// TestSend_BranchFirstTurnClaimWriteFailureMarksTurnError 钉住认领写库失败的口径:不能静默
+// 当成功继续跑在源会话上 —— 内存里的会话不前移,待派生也不清,这一轮标错(与
+// persistUserAnchor 的硬失败同一种收口)。
+func TestSend_BranchFirstTurnClaimWriteFailureMarksTurnError(t *testing.T) {
+	convey.Convey("Given 认领那条窄写失败, When 分支首轮收口, Then 不认领、待派生保留、这一轮标错", t, func() {
+		sess := branchSession("anchor-uuid")
+		runner := &branchForkRunner{requests: make(chan agentruntime.RunRequest, 1), newID: "cc-branch-new"}
+		m, written := branchSendEnv(t, sess, runner)
+		m.session.EXPECT().CompleteFork(gomock.Any(), int64(100), "cc-branch-new").Return(errors.New("db down")).Times(1)
+
+		sendBranchFirstTurn(t, m, runner)
+
+		assert.Empty(t, sess.ProviderSessionID, "写库没成,内存里的会话不能前移")
+		assert.True(t, sess.HasPendingFork(), "待派生保留:下一轮再派")
+		assert.Contains(t, streamErrorText(m), "persist forked provider session")
+		assert.Equal(t, "error", written.lastStatus())
+	})
+}
+
+// TestSend_NonBranchSessionDoesNotFork 守住「非分支会话行为不变」:同一套 Send 路径在没有
+// 待派生时不下发派生语义 —— 既有的续轮 / 首轮规则原样。
+func TestSend_NonBranchSessionDoesNotFork(t *testing.T) {
+	convey.Convey("Given 普通会话, When 发消息, Then 不声明派生", t, func() {
+		sess := &chat_entity.Session{
+			ID: 100, AgentID: 7, AgentStatus: "idle", Status: consts.ACTIVE, ProviderSessionID: "cc-old",
+		}
+		runner := &branchForkRunner{requests: make(chan agentruntime.RunRequest, 1), newID: "cc-next"}
+		m, _ := branchSendEnv(t, sess, runner)
+		req := sendBranchFirstTurn(t, m, runner)
+
+		assert.Equal(t, "cc-old", req.ProviderSessionID)
+		assert.False(t, req.ForkSession, "普通续轮不是派生")
+		assert.False(t, req.FreshSession, "有可续的 CLI 会话时不声明 fresh")
+		assert.Equal(t, "cc-next", sess.ProviderSessionID, "普通轮的收口认领照旧")
+	})
+}

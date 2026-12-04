@@ -156,6 +156,13 @@ func (s *chatSvc) mapTurnError(ctx context.Context, sess *chat_entity.Session, b
 		return i18n.NewError(ctx, code.ChatRemoteDaemonUnreachable)
 	}
 	if providerSessionNotFound(src) {
+		// 分支首轮要派生的是**原对话**的 CLI 会话:它不在了,这个分支就派生不出来。分支
+		// 自己的 provider 会话还是空的(派生之后才有),既没有可重置的会话,也不能说成
+		// 「本对话已重置」—— 那句话会让用户以为分支自己坏了。待派生列照旧留着,下一轮
+		// 再试(用户也可以删掉这个分支)。
+		if sess != nil && sess.HasPendingFork() {
+			return i18n.NewError(ctx, code.ChatForkSourceGone)
+		}
 		return s.mapProviderSessionError(ctx, sess, src)
 	}
 	// 这台设备上没有这条会话的引擎配置:执行端拒绝按默认设置续跑。用户要做的是回桌面端

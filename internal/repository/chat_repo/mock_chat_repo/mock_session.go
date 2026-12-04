@@ -43,6 +43,20 @@ func (m *MockSessionRepo) EXPECT() *MockSessionRepoMockRecorder {
 	return m.recorder
 }
 
+// CompleteFork mocks base method.
+func (m *MockSessionRepo) CompleteFork(ctx context.Context, sessionID int64, providerSessionID string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CompleteFork", ctx, sessionID, providerSessionID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CompleteFork indicates an expected call of CompleteFork.
+func (mr *MockSessionRepoMockRecorder) CompleteFork(ctx, sessionID, providerSessionID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CompleteFork", reflect.TypeOf((*MockSessionRepo)(nil).CompleteFork), ctx, sessionID, providerSessionID)
+}
+
 // CountActive mocks base method.
 func (m *MockSessionRepo) CountActive(ctx context.Context, agentStatuses []string) (int64, error) {
 	m.ctrl.T.Helper()

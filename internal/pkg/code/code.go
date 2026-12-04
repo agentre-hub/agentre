@@ -240,6 +240,7 @@ const (
 	ChatForkTurnRunning                               // 这条回复还在生成中，不能分叉
 	ChatForkNoAnchor                                  // 无法确定这条回复在原 CLI 会话里的位置，不能分叉
 	ChatForkUnsupported                               // 当前后端暂不支持分叉
+	ChatForkSourceGone                                // 分支首轮派生时,原对话的 CLI 会话已不存在
 )
 
 // Chat 排队消息（Enqueue / Steer / Cancel）17050~ 留段

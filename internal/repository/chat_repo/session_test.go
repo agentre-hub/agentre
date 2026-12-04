@@ -622,6 +622,27 @@ func TestSessionRepo_UpdateContextWindow(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+// TestSessionRepo_CompleteFork 钉死分支首轮派生成功后的落地:provider_session_id 换成派生
+// 出来的新会话,两条**待派生**列在同一条语句里清空。
+//
+// 待派生两列刻意不在整行回写的白名单里(轮次收尾的整行 Save 拿的是轮次开始时读出的旧实体,
+// 会把它们写回旧值),所以必须有一条专用窄写:拆成「写新 id」「清待派生」两次的话,中间崩一次
+// 就留下「已经指向新会话、却还挂着待派生」的行,下一次发送会从源会话再派生一次 —— 分支的
+// 第二轮变成另一个新会话,上一轮的上下文整段丢掉。
+func TestSessionRepo_CompleteFork(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	repo := chat_repo.NewSession()
+
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE `chat_sessions` SET `pending_fork_anchor`=\\?,`pending_fork_provider_session_id`=\\?,`provider_session_id`=\\?,`updatetime`=\\? WHERE id = \\? AND status = \\?").
+		WithArgs("", "", "cc-branch", sqlmock.AnyArg(), int64(42), consts.ACTIVE).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	require.NoError(t, repo.CompleteFork(ctx, 42, "cc-branch"))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
 // TestSessionRepo_UpdateExecDaemon 钉死「这条会话跑在哪台 daemon 上」的写入 SQL(R12)。两条不变式
 // 都在**同一条**语句里:
 //   - (实例标识, 游标) 始终是同一个 daemon 实例上的一对:实例标识变了,老游标指的是老实例

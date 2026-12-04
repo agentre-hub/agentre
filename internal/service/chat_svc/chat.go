@@ -2824,6 +2824,17 @@ func (s *chatSvc) buildRunRequest(
 		EnabledPlugins: enabledPluginsForTurn(ctx, a, be.Type, runner.Capabilities().Has(capability.CapSkills)),
 	}
 	applySessionCLIModel(&req, sess)
+	// 分支的首轮从**原对话**的 CLI 会话派生一个新会话(spec 2026-12-04「续聊」):
+	// 请求指向源会话与分叉点,派生语义置位,而不是从空会话开始。待派生列只要还在就
+	// 一直这么起轮 —— 首轮失败时它不清,下一次发送重新从源会话派,直到真的拿到
+	// 一个新会话(见 turnRun.finalize 的认领)。builtin 分支没有源会话可派生(待派生
+	// 列为空),直接用复制过来的历史,这里不动它。
+	if sess.HasPendingFork() {
+		req.ProviderSessionID = sess.PendingForkProviderSessionID
+		req.ForkAnchor = sess.PendingForkAnchor
+		req.ForkSession = true
+		req.FreshSession = false
+	}
 	if userMsg != nil {
 		req.UserText = textOfMessage(userMsg)
 		if bs, err := userMsg.GetBlocks(); err == nil {
