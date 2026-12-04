@@ -459,19 +459,23 @@ func (t *turnRun) finalize(ctx context.Context) {
 	t.assistantMsg.DurationMs = int(time.Since(t.segmentStart).Milliseconds())
 	t.turnCtx.PauseGeneration()
 	t.assistantMsg.FirstTokenMs = t.turnCtx.FirstTokenMs()
-	stopErr := t.streamStopErr
-	// 终止原因的**唯一**翻译点:流里的 ErrorEvent(claudecode 的会话不存在就走这条 ——
-	// runtime 在帧流里交出它,result.StopErr 只是同一个错误的另一层包装)与
-	// RunResult.StopErr 在这里汇合,只翻一次。落在 ErrorText / StreamError / TurnResult 的
-	// 必须是翻过的那句话,否则分支源缺失(ChatForkSourceGone)这类分类永远不成立。
-	// 优先级不变:流里的错误赢过 result.StopErr。
+	// 终止原因的**唯一**翻译点:流里的 ErrorEvent 与 RunResult.StopErr 在这里汇合,只翻一次。
+	// 落在 ErrorText / StreamError / TurnResult 的必须是翻过的那句话,否则分支源缺失
+	// (ChatForkSourceGone)这类分类永远不成立。
+	//
+	// runtime 报了 StopErr 时以它为准:哨兵只走这一路(agentruntime/event_wire.go 的约定)——
+	// agentred 上的一轮,ErrorEvent 过线只剩 .Error() 原文,带领域码的是终态帧里的 StopErr。
+	// 拿流里那份去分类,远端的「会话不存在」就永远只剩英文。流里的错误只在 runtime 没报
+	// StopErr 时顶上(含宿主本地的落库失败,见 flushPendingSteers)。
+	rawStopErr := t.streamStopErr
 	promotedFromResult := false
-	if stopErr == nil && t.result != nil && t.result.StopErr != nil {
-		stopErr, promotedFromResult = t.result.StopErr, true
+	if t.result != nil && t.result.StopErr != nil {
+		rawStopErr, promotedFromResult = t.result.StopErr, t.streamStopErr == nil
 	}
-	if stopErr != nil {
-		stopErr = t.svc.mapTurnError(ctx, t.sess, t.be, stopErr)
-	}
+	stopErr := t.svc.mapTurnError(ctx, t.sess, t.be, rawStopErr)
+	// 这一轮要续 / 派生的 provider 会话已不存在:runtime 照样会报回一个会话 id(纯 resume 时就是
+	// 那个已不存在的 id),认领它等于把 mapTurnError 刚做的重置又撤回去,下一轮还是同一个报错。
+	providerSessionGone := providerSessionNotFound(rawStopErr)
 	if promotedFromResult {
 		fields := make([]zap.Field, 0, 6)
 		fields = append(fields,
@@ -523,7 +527,7 @@ func (t *turnRun) finalize(ctx context.Context) {
 			if claimErr := t.claimForkedSession(ctx, aborted); claimErr != nil {
 				stopErr = errors.Join(stopErr, claimErr)
 			}
-		case t.result.ProviderSessionID != "" && !forkFailed:
+		case t.result.ProviderSessionID != "" && !forkFailed && !providerSessionGone:
 			t.sess.SetProviderSession(t.result.ProviderSessionID)
 		}
 		// Runtime 抽到的本轮 user anchor 必须可靠落库；短暂写失败重试一次，

@@ -10898,6 +10898,9 @@ func TestSetPermissionMode_DBWriteFailure(t *testing.T) {
 type providerSessionGoneRunner struct {
 	mode string // "early" → Run 直接返 err；"stop" → result.StopErr；"stream" → ErrorEvent
 	err  error
+	// resultSID 是 RunResult.ProviderSessionID。真实 claudecode 纯 resume 时它就是那个要续的
+	// (已不存在的)会话 id(ccLaunchSessionID),失败轮也照样报回来。
+	resultSID string
 }
 
 func (providerSessionGoneRunner) Capabilities() capability.Capabilities {
@@ -10919,7 +10922,7 @@ func (r providerSessionGoneRunner) Run(_ context.Context, _ agentruntime.RunRequ
 		events := make(chan agentruntime.Event, 1)
 		events <- agentruntime.ErrorEvent{Err: wrapped}
 		close(events)
-		return events, &agentruntime.RunResult{}, nil
+		return events, &agentruntime.RunResult{ProviderSessionID: r.resultSID}, nil
 	}
 	panic("providerSessionGoneRunner: unknown mode " + r.mode)
 }
@@ -11151,7 +11154,8 @@ func TestSend_ClaudeCodeProviderSessionGoneViaStreamedErrorClearsAndSurfacesI18n
 	m := setupChatTest(t)
 	ctx := m.ctx
 
-	runner := providerSessionGoneRunner{mode: "stream"}
+	// 真实 claudecode 纯 resume 的失败轮照样把要续的那个 id 报回 RunResult。
+	runner := providerSessionGoneRunner{mode: "stream", resultSID: "cc-gone"}
 	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner)
 	t.Cleanup(restore)
 
@@ -11165,15 +11169,10 @@ func TestSend_ClaudeCodeProviderSessionGoneViaStreamedErrorClearsAndSurfacesI18n
 		ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
 	}, nil)
 
-	var (
-		clearedMu  sync.Mutex
-		clearedSID bool
-	)
+	written := &sessionWriteLog{}
 	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, s *chat_entity.Session) error {
-		if s.ID == 100 && s.ProviderSessionID == "" {
-			clearedMu.Lock()
-			clearedSID = true
-			clearedMu.Unlock()
+		if s.ID == 100 {
+			written.record(*s)
 		}
 		return nil
 	}).AnyTimes()
@@ -11217,9 +11216,12 @@ func TestSend_ClaudeCodeProviderSessionGoneViaStreamedErrorClearsAndSurfacesI18n
 			"落库的 error_text 也必须是 i18n 文案,不是英文 stderr")
 	}
 
-	clearedMu.Lock()
-	defer clearedMu.Unlock()
-	assert.True(t, clearedSID, "流式命中 ErrSessionNotFound 时同样必须清空 ProviderSessionID")
+	// 判的是收尾后会话行的终态,不是中途某一次写:文案说「本对话已重置」,下一轮就必须
+	// 真的开新会话,不能在收尾时又把那个已不存在的 id 认领回来。
+	rows := written.snapshots()
+	require.NotEmpty(t, rows)
+	assert.Empty(t, rows[len(rows)-1].ProviderSessionID,
+		"流式命中 ErrSessionNotFound 时会话行最终必须清空 ProviderSessionID")
 }
 
 // passivePermissionModeRunner 模拟 claudecode 后端在 turn 中途 emit
