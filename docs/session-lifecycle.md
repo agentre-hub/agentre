@@ -19,6 +19,10 @@ New domain-driven creation paths should use `EnsureSession`.
 
 Normal chat creation still happens through `chat_svc.Send` with `SessionID=0`. The first user message creates the session, persists the user and assistant rows, and starts the runtime turn.
 
+### Branch Sessions
+
+`chat_svc.Fork` creates a branch session from one finished assistant reply (spec `docs/specs/2026-12-04-chat-fork-branch.md`). One transaction creates the row and copies the source's messages up to that reply, inclusive; the branch inherits the execution binding (agent, project, device, engine profile, `cwd`, permission mode, model and reasoning effort) and gets fresh identity and run state — its own `conversation_id`, an empty `provider_session_id` and a zero `event_cursor`; `last_message_at` and `last_read_at` are set to the fork time, so the branch sorts to the top of the sidebar with no unread mark. `LoadSession` lists the replies that can be forked right now in `forkableMessageIds`, recomputed over the whole transcript on every load (including incremental reads). `forked_from_{session_id,message_id,title}` record the origin; `LoadSession` reports the source's current title, or the title stored at fork time with `deleted` once the source is gone. For the CLI backends the first turn must derive a new provider session from the source one, so `Fork` stores that source plus the fork position in `pending_fork_provider_session_id` / `pending_fork_anchor` (builtin forks nothing: the copied transcript is the history). The source is never written, and deleting it does not delete the branch.
+
 ### Sidebar Visibility For Out-Of-Band Sessions
 
 The left sidebar reads from `chat-agents-store`, a snapshot loaded by the `ListChatAgents` RPC. For normal chat it stays fresh because `ChatPanel` calls `onSidebarShouldReload` → `reloadSidebarSources()` on new-session / turn-done / steer.

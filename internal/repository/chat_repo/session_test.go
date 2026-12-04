@@ -400,6 +400,7 @@ func TestSessionRepo_Create(t *testing.T) {
 			int64(0), "", int64(0), // exec_device_id, exec_device_fingerprint, event_cursor —— 新建会话默认本机执行、无游标
 			int64(0),  // engine_profile_id —— 新建会话默认未钉住引擎配置
 			"", false, // memory_snapshot, memory_snapshot_taken —— 新建会话等首个回合再取记忆快照
+			int64(0), int64(0), "", "", "", // forked_from_session_id / forked_from_message_id / forked_from_title / pending_fork_provider_session_id / pending_fork_anchor —— 非分支会话零值
 			consts.ACTIVE, sqlmock.AnyArg(), sqlmock.AnyArg(), // status, createtime, updatetime
 		).
 		WillReturnResult(sqlmock.NewResult(99, 1))
@@ -1521,6 +1522,7 @@ func TestSessionRepo_Create_GivenNoConversationID_ThenMintsOne(t *testing.T) {
 			int64(0), "", int64(0),
 			int64(0),  // engine_profile_id
 			"", false, // memory_snapshot, memory_snapshot_taken
+			int64(0), int64(0), "", "", "", // forked_from_session_id / forked_from_message_id / forked_from_title / pending_fork_provider_session_id / pending_fork_anchor —— 非分支会话零值
 			consts.ACTIVE, sqlmock.AnyArg(), sqlmock.AnyArg(),
 		).
 		WillReturnResult(sqlmock.NewResult(99, 1))
@@ -1553,6 +1555,7 @@ func TestSessionRepo_Create_GivenACallerSuppliedConversationID_ThenKeepsItVerbat
 			int64(0), "", int64(0),
 			int64(0),  // engine_profile_id
 			"", false, // memory_snapshot, memory_snapshot_taken
+			int64(0), int64(0), "", "", "", // forked_from_session_id / forked_from_message_id / forked_from_title / pending_fork_provider_session_id / pending_fork_anchor —— 非分支会话零值
 			consts.ACTIVE, sqlmock.AnyArg(), sqlmock.AnyArg(),
 		).
 		WillReturnResult(sqlmock.NewResult(99, 1))

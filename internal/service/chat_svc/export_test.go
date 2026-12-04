@@ -79,3 +79,11 @@ func ResetFixtureEnginesForTest() {
 	clear(fixtureDevices)
 	installFixtureEngineDefaults()
 }
+
+// MarkTurnActiveForTest 把一个会话登记成「这一轮正在跑」(等外部测试包验证「生成中的
+// 那条回复不能分叉」)。返回的函数撤销这次登记。
+func MarkTurnActiveForTest(svc ChatSvc, sessionID int64) func() {
+	s := svc.(*chatSvc)
+	s.activeCancels.Store(sessionID, &activeTurnControl{})
+	return func() { s.activeCancels.Delete(sessionID) }
+}

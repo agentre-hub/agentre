@@ -165,6 +165,11 @@ var zhCN = map[int]string{
 	ChatRemoteDaemonUnreachable:        "本轮到此为止：连不上远端 agentred 了，多次重连都没成功，不是运行失败。以上内容已保留，等它恢复后可以继续",
 	ChatRemoteEngineProfileUnavailable: "这台设备上没有这个会话的引擎配置，请从桌面端继续",
 	ChatSessionPinFailed:               "会话没有保存成功，这一轮没有开始，请重新发送",
+	ChatForkNotAssistant:               "只能在 AI 回复上分叉",
+	ChatForkMessageFailed:              "这条回复失败了，不能分叉",
+	ChatForkTurnRunning:                "这条回复还在生成中，不能分叉",
+	ChatForkNoAnchor:                   "无法确定这条回复在原会话里的位置，不能分叉",
+	ChatForkUnsupported:                "当前后端暂不支持分叉",
 
 	ChatExecTargetDeviceLocal: "本机",
 

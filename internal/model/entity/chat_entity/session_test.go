@@ -70,3 +70,19 @@ func TestSession_ProviderSessionHelpers(t *testing.T) {
 		assert.NotPanics(t, func() { s.SetProviderSession("x") })
 	})
 }
+
+// TestSession_ForkOriginHelpers 钉住分支来源与「待派生」两条判据（spec 2026-12-04
+// 「新对话的来源标识」/「续聊」）：分支来源只看来源会话列，待派生只看待派生的 provider
+// 会话列 —— 两列各有含义，不能互相推断（builtin 分支有来源、没有待派生）。
+func TestSession_ForkOriginHelpers(t *testing.T) {
+	t.Run("IsBranch 只看来源会话", func(t *testing.T) {
+		assert.True(t, (&Session{ID: 2, ForkedFromSessionID: 1, ForkedFromMessageID: 9}).IsBranch())
+		assert.False(t, (&Session{ID: 2}).IsBranch(), "没有来源会话的不是分支")
+		assert.False(t, (*Session)(nil).IsBranch(), "nil receiver 应为 false")
+	})
+	t.Run("HasPendingFork 看待派生的 provider 会话", func(t *testing.T) {
+		assert.True(t, (&Session{PendingForkProviderSessionID: "cc-1", PendingForkAnchor: "uuid"}).HasPendingFork())
+		assert.False(t, (&Session{PendingForkAnchor: "uuid"}).HasPendingFork(), "空源 = 没有待派生")
+		assert.False(t, (*Session)(nil).HasPendingFork(), "nil receiver 应为 false")
+	})
+}

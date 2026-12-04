@@ -568,6 +568,17 @@ type ChatSessionLite struct {
 	LastReadAt int64 `json:"lastReadAt"`
 }
 
+// ForkOrigin 是分支对话的来源(spec 2026-12-04「新对话的来源标识」):从哪条会话分出来,
+// 会话头那一段写什么、能不能点。
+//
+// Title 是来源**此刻**的标题 —— 来源改名后不必回写分支;Deleted 为真表示来源已经删了,
+// 此时 Title 是分叉那一刻保存的标题,那一段不可点。
+type ForkOrigin struct {
+	SessionID int64  `json:"sessionId"`
+	Title     string `json:"title"`
+	Deleted   bool   `json:"deleted"`
+}
+
 type ChatSessionDetail struct {
 	ID                 int64  `json:"id"`
 	AgentID            int64  `json:"agentId"`
@@ -698,6 +709,9 @@ type ChatSessionDetail struct {
 	// 之后把引擎配置显示为锁定。钉住的配置后来被删时照样给出（会话按它最后的设置继续）。
 	EngineProfileID     int64  `json:"engineProfileId"`
 	EngineProfileSyncID string `json:"engineProfileSyncId"`
+	// ForkedFrom 是这条会话的来源(非分支会话为 nil):会话头据此渲染「分叉自」那一段,
+	// 点它切到来源会话的 tab。
+	ForkedFrom *ForkOrigin `json:"forkedFrom,omitempty"`
 }
 
 // BlockReason 是不可对话 Agent 的结构化原因枚举；空串 = 可对话（与 Chattable=true 一致）。
@@ -788,6 +802,13 @@ type LoadSessionResponse struct {
 	Messages   []ChatMessage     `json:"messages"`
 	Version    int64             `json:"version"`
 	MessageIDs []int64           `json:"messageIds"`
+	// ForkableMessageIDs 是整条会话里此刻可以作为「分叉到新对话」起点的回复 id(spec
+	// 2026-12-04):已完成、没失败的 assistant 回复,后端支持分叉,且定得出它在原 CLI 会话
+	// 里的位置。判据与 Fork 的拒绝条件同一份(transcriptfork.BranchForkPoints)。
+	//
+	// 放在会话级而不是挂在单条消息上:往上翻页取回的更早回复不经过 LoadSession,新一轮
+	// 开始后旧回复的资格也会变 —— 每次 LoadSession(含增量读)都按整条转录重算这一份。
+	ForkableMessageIDs []int64 `json:"forkableMessageIds"`
 }
 
 // LoadMessageBlocksRequest 是「向上滚动继续取更早的正文」的入参。
@@ -1215,6 +1236,18 @@ type RegenerateRequest struct {
 	SessionID      int64  `json:"sessionId"`
 	MessageID      int64  `json:"messageId"` // 目标 assistant 消息 id
 	PermissionMode string `json:"permissionMode,omitempty"`
+}
+
+// ForkRequest 是「把这条回复为止的内容分叉成一个新对话」(spec 2026-12-04)。
+// 原对话一个字都不改:新对话带它自己的会话行与复制过来的转录。
+type ForkRequest struct {
+	SessionID int64 `json:"sessionId"`
+	MessageID int64 `json:"messageId"` // 分叉点:目标 assistant 消息 id
+}
+
+// ForkResponse 只交回新对话的 id:前端据它打开并切到新 tab,再走 LoadChatSession 拉内容。
+type ForkResponse struct {
+	SessionID int64 `json:"sessionId"`
 }
 
 // EnqueueRequest 是 AI 还在回答时用户发的「下一条」消息。service 把它

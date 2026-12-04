@@ -122,6 +122,10 @@ type ChatSvc interface {
 	SetChatSessionReasoningEffort(ctx context.Context, req *SetChatSessionReasoningEffortRequest) (*SetChatSessionReasoningEffortResponse, error)
 	Regenerate(ctx context.Context, req *RegenerateRequest) (*SendResponse, error)
 	Edit(ctx context.Context, req *EditRequest) (*SendResponse, error)
+	// Fork 从一条已完成的回复分叉出一条新会话(spec 2026-12-04):新会话继承归属与执行
+	// 配置、拿到到这条回复为止(含)的整段转录,并记下来源与首轮要派生的位置。原对话
+	// 不被改写。见 fork.go。
+	Fork(ctx context.Context, req *ForkRequest) (*ForkResponse, error)
 	Rename(ctx context.Context, req *RenameRequest) (*RenameResponse, error)
 	// Delete 只删本机这一份，不往外传播 —— 入站删除（server / 别的设备发来的
 	// SESSION_DELETE）走它。
@@ -732,6 +736,8 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 	// 连接态随响应同步返回:重挂上来的前端要在订阅 chat:conn:<sid> 之前就知道这条会话
 	// 此刻是不是断着的,否则整个退避窗口里只剩打字指示器。
 	resp.Session.ConnectionState = string(s.sessionConnState(sess.ID))
+	// 分支会话的来源(非分支为 nil):会话头据此渲染「分叉自」。
+	resp.Session.ForkedFrom = s.forkOrigin(ctx, sess)
 	if activeTurn &&
 		sess.AgentStatus != "running" && sess.AgentStatus != "waiting" {
 		logger.Ctx(ctx).Warn("chat_svc: LoadSession served non-running status while turn active",
@@ -743,6 +749,8 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 			zap.Int64("sessionId", sess.ID),
 			zap.String("agentStatus", sess.AgentStatus))
 	}
+	// 分叉资格的后端视图:只有看到后端类型才判得出「这个后端支不支持分叉」。
+	var forkBackendView *engine_profile_entity.Backend
 	if a != nil {
 		resp.Session.AgentName = a.Name
 		resp.Session.AgentColor = a.AvatarColor
@@ -762,6 +770,8 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 		if profile, err := sessionengine.ForSession(ctx, sess, a); err == nil && profile != nil {
 			be = engine_profile_entity.NewBackend(profile, "")
 		}
+		// 分叉资格用同一份后端视图(只问类型):后端解析不出来时没有任何回复可分叉。
+		forkBackendView = be
 		place, placeErr := sessionPlace(ctx, sess)
 		if placeErr != nil {
 			logger.Ctx(ctx).Debug("chat_svc.LoadSession: place unresolved",
@@ -845,6 +855,7 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 			}
 		}
 	}
+	resp.ForkableMessageIDs = forkableMessageIDs(sess, forkBackendView, msgs, s.liveForkAssistantID(sess.ID, msgs))
 	for _, m := range served {
 		cm, err := toChatMessage(m)
 		if err != nil {
@@ -853,6 +864,48 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 		resp.Messages = append(resp.Messages, cm)
 	}
 	return resp, nil
+}
+
+// forkableMessageIDs 给整条转录一次性列出「此刻可以作为分叉点」的回复 id:判据是 Fork
+// 用的同一份(transcriptfork.BranchForkPoints),所以分叉图标只在点击一定会成功的地方出现。
+// 它只读已经取回来的整条元数据,不额外查库;增量读只交回一段消息时结果也覆盖整条会话。
+func forkableMessageIDs(
+	sess *chat_entity.Session,
+	be *engine_profile_entity.Backend,
+	msgs []*chat_entity.Message,
+	liveAssistantID int64,
+) []int64 {
+	ids := []int64{}
+	for i, point := range transcriptfork.BranchForkPoints(sess, be, msgs, liveAssistantID) {
+		if point.Forkable {
+			ids = append(ids, msgs[i].ID)
+		}
+	}
+	return ids
+}
+
+// forkOrigin 组装分支会话的「分叉自」:来源还在就用它此刻的标题(改名后跟着改),不在
+// (或读不出来)就用分叉那一刻保存的标题并标 deleted —— 那一段据此显示为不可点。
+func (s *chatSvc) forkOrigin(ctx context.Context, sess *chat_entity.Session) *ForkOrigin {
+	if !sess.IsBranch() {
+		return nil
+	}
+	origin := &ForkOrigin{SessionID: sess.ForkedFromSessionID, Title: sess.ForkedFromTitle}
+	source, err := chat_repo.Session().Find(ctx, sess.ForkedFromSessionID)
+	if err != nil {
+		logger.Ctx(ctx).Debug("chat_svc.LoadSession: fork origin lookup degraded",
+			zap.Int64("sessionId", sess.ID),
+			zap.Int64("forkedFromSessionId", sess.ForkedFromSessionID),
+			zap.Error(err))
+		origin.Deleted = true
+		return origin
+	}
+	if source == nil {
+		origin.Deleted = true
+		return origin
+	}
+	origin.Title = source.Title
+	return origin
 }
 
 // dispatchableDeviceCount 这台桌面端此刻能把这名成员的会话派到几台设备：成员派发方案里

@@ -432,3 +432,139 @@ var forkErrors = svcerr.Reporter{LogMessage: "chat_svc.transcriptfork: operation
 func operationFailedWithCause(ctx context.Context, cause error, fields ...zap.Field) error {
 	return forkErrors.OperationFailedWithCause(ctx, cause, fields...)
 }
+
+// BranchForkPoint 是一条消息作为「分叉点」时的资格与锚点(spec 2026-12-04「分叉入口与
+// 可见性」):chat_svc.Fork 用它决定能不能分叉、首轮从哪儿派生;LoadSession 用它给每条
+// 回复打 Forkable,让分叉图标只在 Fork 会接受的那些回复上出现 —— 两处是同一个答案,
+// 不是两份判据。
+type BranchForkPoint struct {
+	// Forkable 为真时 Anchor 是首轮派生要用的位置:空串 = 整段 provider 会话派生
+	// (claudecode / piagent 分叉最后一条回复),builtin 恒为空(直接用复制过来的转录)。
+	Forkable bool
+	Anchor   string
+	// Code 是 Forkable 为假时的业务错误码,Fork 直接把它翻成 i18n 错误。
+	Code int
+}
+
+// BranchForkAnchor 回答「按 at 这条回复分叉时,首轮要从 CLI 会话的哪个位置派生」。
+// msgs 必须是按 seq 升序的消息元数据(transcript_repo.Message().ListMeta 的形状);
+// liveAssistantID 是在跑的那一轮的 assistant 消息 id(0 = 没有在跑的轮),由宿主从它的
+// 轮次登记表给出 —— 不能拿 agent_status 或耗时代替:导入的历史消息没有写耗时,而崩溃后
+// 没清掉的 running 会一直留在会话行上。
+func BranchForkAnchor(
+	ctx context.Context,
+	sess *chat_entity.Session,
+	be *engine_profile_entity.Backend,
+	msgs []*chat_entity.Message,
+	liveAssistantID int64,
+	at *chat_entity.Message,
+) (string, error) {
+	if at == nil {
+		return "", i18n.NewError(ctx, code.ChatForkNoAnchor)
+	}
+	for i, point := range BranchForkPoints(sess, be, msgs, liveAssistantID) {
+		if msgs[i] != at && (at.ID <= 0 || msgs[i].ID != at.ID) {
+			continue
+		}
+		if !point.Forkable {
+			return "", i18n.NewError(ctx, point.Code)
+		}
+		return point.Anchor, nil
+	}
+	return "", i18n.NewError(ctx, code.ChatForkNoAnchor)
+}
+
+// BranchForkPoints 一次过判定整条会话里每条消息作为分叉点的资格,结果与 msgs 对齐。
+// 它只读传进来的元数据:不查库、不碰块表,所以 LoadSession 给一整条转录打 Forkable
+// 是一次从尾向头的扫描(O(消息数)),而不是每条回复再扫一遍。
+func BranchForkPoints(
+	sess *chat_entity.Session,
+	be *engine_profile_entity.Backend,
+	msgs []*chat_entity.Message,
+	liveAssistantID int64,
+) []BranchForkPoint {
+	points := make([]BranchForkPoint, len(msgs))
+	if len(msgs) == 0 {
+		return points
+	}
+	var backendType engine_profile_entity.BackendType
+	if be != nil {
+		backendType = engine_profile_entity.BackendType(be.Type)
+	}
+	// 从尾向头一次扫出「其后第一条 user 消息上记的锚点」与「其后的 user 消息条数」。
+	// 锚点只在下一条 user 消息上:它记的正是「到它前面那条回复为止」在 CLI 会话里的位置。
+	nextUserAnchor := make([]string, len(msgs))
+	usersAfter := make([]int, len(msgs))
+	nextAnchor, users := "", 0
+	for i := len(msgs) - 1; i >= 0; i-- {
+		nextUserAnchor[i], usersAfter[i] = nextAnchor, users
+		if msgs[i].Role == "user" {
+			nextAnchor, users = msgs[i].ForkAnchor, users+1
+		}
+	}
+	for i, m := range msgs {
+		points[i] = branchForkPointAt(sess, backendType, m, msgs, liveAssistantID, i, nextUserAnchor[i], usersAfter[i])
+	}
+	return points
+}
+
+// branchForkPointAt 是单条消息的判据。nextUserAnchor / usersAfter 是 BranchForkPoints
+// 扫出来的两格预计算值,免得每条消息再扫一遍整条转录。
+func branchForkPointAt(
+	sess *chat_entity.Session,
+	backendType engine_profile_entity.BackendType,
+	m *chat_entity.Message,
+	msgs []*chat_entity.Message,
+	liveAssistantID int64,
+	i int,
+	nextUserAnchor string,
+	usersAfter int,
+) BranchForkPoint {
+	switch {
+	case m.Role != "assistant":
+		return BranchForkPoint{Code: code.ChatForkNotAssistant}
+	case strings.TrimSpace(m.ErrorText) != "":
+		return BranchForkPoint{Code: code.ChatForkMessageFailed}
+	case liveAssistantID > 0 && m.ID == liveAssistantID:
+		return BranchForkPoint{Code: code.ChatForkTurnRunning}
+	case !branchForkSupported(backendType):
+		return BranchForkPoint{Code: code.ChatForkUnsupported}
+	case backendType == engine_profile_entity.TypeBuiltin:
+		// 内置后端没有 provider 会话可派生:新对话直接用复制过来的转录当历史。
+		return BranchForkPoint{Forkable: true}
+	case !sess.HasProviderSession():
+		// 没有原 CLI 会话就没有可派生的来源。
+		return BranchForkPoint{Code: code.ChatForkNoAnchor}
+	case i == len(msgs)-1 && backendType != engine_profile_entity.TypeCodex:
+		// claudecode / piagent 分叉最后一条回复 = 整段派生,不需要位置。codex 不用这个
+		// 约简:它的位置是一个「之后还有几轮」的十进制数,整段派生就是 "0"(runtime 那侧
+		// 把 0 当成没带 lastTurnId)。
+		return BranchForkPoint{Forkable: true}
+	case backendType == engine_profile_entity.TypeCodex:
+		// codex 的派生位置按「分叉点之后的轮数」表达(runtime 那边翻成 thread/fork 的
+		// lastTurnId),所以这里只数 user 消息。
+		return BranchForkPoint{Forkable: true, Anchor: strconv.Itoa(usersAfter)}
+	}
+	// claudecode / piagent:位置取分叉点之后第一条 user 消息上的锚点。
+	anchor := nextUserAnchor
+	if backendType == engine_profile_entity.TypePiAgent && (anchor == "" || strings.TrimSpace(anchor) != anchor) {
+		// Pi 的 entry id 是不透明的原生身份,不接受脏值(与 Regenerate 同一道)。
+		anchor = ""
+	}
+	if anchor == "" {
+		return BranchForkPoint{Code: code.ChatForkNoAnchor}
+	}
+	return BranchForkPoint{Forkable: true, Anchor: anchor}
+}
+
+// branchForkSupported 是「这个后端能不能分叉」的唯一一处判据(spec 决策 5:
+// Claude Code、Codex、Pi、内置;ACP / Hermes / OpenClaw 不出现分叉入口)。
+func branchForkSupported(backendType engine_profile_entity.BackendType) bool {
+	switch backendType {
+	case engine_profile_entity.TypeClaudeCode, engine_profile_entity.TypeCodex,
+		engine_profile_entity.TypePiAgent, engine_profile_entity.TypeBuiltin:
+		return true
+	default:
+		return false
+	}
+}
