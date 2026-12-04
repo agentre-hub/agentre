@@ -94,7 +94,7 @@ type ccLaunchSpec struct {
 // Stream 实际上调用 Session.Turn,跨多个 turn 复用同一个子进程。
 type ccClientAdapter struct {
 	sess *claudecode.Session
-	sid  string // 由 OpenSession 时的 --session-id 决定;首个 turn 后用 sess.SessionID() 覆盖
+	sid  string // 启动时接上的会话,见 ccLaunchSessionID
 }
 
 func (a *ccClientAdapter) ID() string { return a.sid }
@@ -415,6 +415,53 @@ func ccRawFrameSink(sessionID int64, providerSessionUUID string) func([]byte) {
 	}
 }
 
+// ccResumePlan 是本轮 CLI 子进程「怎么接上 provider 会话」的唯一判定。三格一起定，
+// 因为它们互相约束：
+//   - 纯 resume（Resume 有值、不分叉）：子进程接在原会话上继续写；
+//   - 分叉（ForkSession = true）：从 Resume 指向的会话复制一份到**新的** session id，
+//     原会话一个字都不改；ResumeSessionAt 空 = 复制整段。
+//
+// acquireSession 的 isolation uuid / inbox key 与 ccSessionFactory 的
+// --resume / --resume-session-at / --fork-session 都读这一份计划：两处各判一次的话，
+// 分叉请求被当成纯 resume 就会把分支那一轮写进原会话，违反分叉的硬约束。
+type ccResumePlan struct {
+	Resume          string // --resume：源会话 id
+	ResumeSessionAt string // --resume-session-at：分叉点；空 = 源会话全部内容
+	ForkSession     bool   // --fork-session：复制 prefix 到新 session id，源会话不动
+}
+
+// pureResume 报告本轮是否「原地续写源会话」。只有这种情况允许复用源会话的
+// 进程 / inbox；分叉即使没有锚点也不是纯 resume。
+func (p ccResumePlan) pureResume() bool {
+	return p.Resume != "" && !p.ForkSession && p.ResumeSessionAt == ""
+}
+
+// runOptions 把计划翻成 pkg/claudecode 的启动选项。
+func (p ccResumePlan) runOptions() []claudecode.RunOption {
+	var opts []claudecode.RunOption
+	if p.Resume != "" {
+		opts = append(opts, claudecode.Resume(p.Resume))
+	}
+	if p.ResumeSessionAt != "" {
+		opts = append(opts, claudecode.ResumeSessionAt(p.ResumeSessionAt))
+	}
+	if p.ForkSession {
+		opts = append(opts, claudecode.ForkSession())
+	}
+	return opts
+}
+
+func ccResumePlanFor(req agentruntime.RunRequest) ccResumePlan {
+	plan := ccResumePlan{Resume: req.ProviderSessionID}
+	// ForkAnchor 是「重新生成」的分叉点（旧路径，带锚点即分叉）；ForkSession 是分支
+	// 对话首轮的显式声明，可以没有锚点（分叉点 = 原会话末尾）。
+	if req.ForkSession || req.ForkAnchor != "" {
+		plan.ForkSession = true
+		plan.ResumeSessionAt = req.ForkAnchor
+	}
+	return plan
+}
+
 var ccSessionFactory = func(spec ccLaunchSpec) (ccSessionHandle, error) {
 	binary := strings.TrimSpace(spec.Req.Backend.CLIPath)
 	if binary == "" {
@@ -422,23 +469,24 @@ var ccSessionFactory = func(spec ccLaunchSpec) (ccSessionHandle, error) {
 	}
 	client := claudecode.New(ccBuildClientOpts(spec, binary)...)
 
-	var runOpts []claudecode.RunOption
-	if spec.Req.ProviderSessionID != "" {
-		runOpts = append(runOpts, claudecode.Resume(spec.Req.ProviderSessionID))
-	}
-	if spec.Req.ForkAnchor != "" {
-		runOpts = append(runOpts, claudecode.ResumeSessionAt(spec.Req.ForkAnchor), claudecode.ForkSession())
-	}
-
-	sess, err := client.OpenSession(context.Background(), runOpts...)
+	sess, err := client.OpenSession(context.Background(), ccResumePlanFor(spec.Req).runOptions()...)
 	if err != nil {
 		return nil, err
 	}
-	sid := spec.Req.ProviderSessionID
-	if sid == "" {
-		sid = spec.SessionUUID
+	return &ccClientAdapter{sess: sess, sid: ccLaunchSessionID(spec)}, nil
+}
+
+// ccLaunchSessionID 是新起的子进程「此刻接在哪个 provider 会话上」:进程常驻复用时,
+// 之后每一轮的 RunResult 起步都报它(帧流走完才换成 CLI 报回的 id)。
+//
+// 只有纯 resume 接在请求里的那个会话上;分叉(分支首轮 / 带锚点的重新生成)与全新会话
+// 都落在 --session-id 指定的新会话上 —— 分叉时把源会话 id 报出去,会让分支 / 被重写的
+// 会话指回源会话,下一轮在源会话上续写。
+func ccLaunchSessionID(spec ccLaunchSpec) string {
+	if ccResumePlanFor(spec.Req).pureResume() || spec.SessionUUID == "" {
+		return spec.Req.ProviderSessionID
 	}
-	return &ccClientAdapter{sess: sess, sid: sid}, nil
+	return spec.SessionUUID
 }
 
 // SetSessionFactoryForTest 仅测试用;restore 闭包恢复默认。

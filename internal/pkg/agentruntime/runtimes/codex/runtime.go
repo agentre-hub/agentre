@@ -129,7 +129,8 @@ func NewWithPool(pool *agentruntime.CLISessionPool) *Runtime {
 //   - CapCancelSteer / CapDrainSteer 只管扣在 agentre 这边、留给下一轮的那些;送进
 //     turn/steer 的撤不回来(逐条问 SteerCancellable)
 //   - CapToolPermission = true(codex app-server requestApproval 协议)
-//   - CapForkSession = true(走 thread/turns/list + thread/revert)
+//   - CapForkSession = true:ForkSession 走 thread/fork 派生新 thread(原 thread 不变);
+//     「重新生成 / 编辑」的锚点走 thread/turns/list + thread/revert
 //   - CapReportContextWindow = true(thread/tokenUsage/updated 推 modelContextWindow)
 //   - PermissionModeMeta:仅 default / plan;**禁运行时切换**(running/waiting 禁切)
 func (r *Runtime) Capabilities() capability.Capabilities {
@@ -351,7 +352,20 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		return nil, nil, err
 	}
 
-	if strings.TrimSpace(req.ForkAnchor) != "" {
+	if req.ForkSession {
+		// 分支首轮:从原 thread 派生一条新 thread,原对话的 CLI 会话一行不动。
+		// 锚点为空 = 整段分叉,仍必须派生(不能退化成在原 thread 上续聊)。
+		if _, err := sess.ForkThread(ctx, req.ForkAnchor); err != nil {
+			// 原对话的 thread 在 CLI 侧已经不在了:交给 chat_svc 的既有分叉失败路径(错误卡
+			// 写「原对话的 CLI 会话已不存在,无法分叉」),而不是把 rpc 报文原样透出去。
+			err = mapSessionError(err)
+			r.abandonSession(req, sess, false) // 线程派生到哪一步说不准
+			logger.Ctx(ctx).Error("codex runtime: ForkThread failed",
+				zap.Int64("sessionID", req.SessionID),
+				zap.String("forkAnchor", req.ForkAnchor), zap.Error(err))
+			return nil, nil, err
+		}
+	} else if strings.TrimSpace(req.ForkAnchor) != "" {
 		if _, err := sess.RewindTo(ctx, req.ForkAnchor); err != nil {
 			r.abandonSession(req, sess, false) // 线程回退到哪一步说不准
 			logger.Ctx(ctx).Error("codex runtime: RewindTo failed",
@@ -524,7 +538,11 @@ func (r *Runtime) acquireSession(req agentruntime.RunRequest, env map[string]str
 		return cxSessionFactory(req, env, cwd)
 	}
 	identity := launchIdentity(req)
-	if req.SessionID > 0 {
+	if req.SessionID > 0 && req.ForkSession {
+		// 分支首轮派生的来源是请求里的源线程。池里的会话(上一次派生没被认领、或别的线程)
+		// 指着的不是它,复用会从错的线程派生 —— 摘掉,按请求重开。
+		r.pool.Remove(sessionKey(req.SessionID))
+	} else if req.SessionID > 0 {
 		key := sessionKey(req.SessionID)
 		// 启动身份未变才复用池内 app-server;变了(含池里那条从没记过身份)由池当场
 		// 驱逐,见 CLISessionPool.GetWithIdentity。
@@ -553,6 +571,16 @@ func (r *Runtime) abandonSession(req agentruntime.RunRequest, sess cxSessionHand
 	default:
 		r.pool.Remove(sessionKey(req.SessionID))
 	}
+}
+
+// mapSessionError 把「派生源的 thread 已不在」翻成 agentruntime.ErrSessionNotFound,
+// 原错误留在链上(照 piagent 的 mapSessionError)。只在分支首轮派生失败上用 —— 普通轮次
+// 的同名报文语义不同,不能一律当成会话不存在。
+func mapSessionError(err error) error {
+	if err == nil || !errors.Is(err, codex.ErrThreadNotFound) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", agentruntime.ErrSessionNotFound, err)
 }
 
 func requiresEphemeralSession(req agentruntime.RunRequest) bool {

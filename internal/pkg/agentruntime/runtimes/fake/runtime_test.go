@@ -104,6 +104,71 @@ func TestCapabilities_DeclaresMCPTools(t *testing.T) {
 	assert.True(t, caps.Has(capability.CapSetPermission))
 }
 
+// CapForkSession 必须声明,否则 chat-panel 不传 onFork,回复上的分叉图标在 e2e 里
+// 永远不出现 —— 「点分叉 → 确认 → 新 tab」这条端到端链路就没有入口。
+func TestCapabilities_DeclaresForkSession(t *testing.T) {
+	assert.True(t, New().Capabilities().Has(capability.CapForkSession))
+}
+
+// 分支首轮(RunRequest.ForkSession)报告的必须是**新的** provider 会话 id:chat_svc 拿它
+// 认领分支,报回源 id 会被判成派生失败。fake 的 id 由会话 id 得来,分支是另一条会话行,
+// 所以与源不同。
+func TestRun_ForkSessionReportsFreshProviderSessionID(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	const source = "e2e-fake-42"
+	events, result, err := New().Run(ctx, agentruntime.RunRequest{
+		SessionID:         43,
+		UserText:          "ping",
+		ProviderSessionID: source,
+		ForkSession:       true,
+	})
+	require.NoError(t, err)
+	for range events { //nolint:revive // draining
+	}
+	require.NotNil(t, result)
+	assert.Equal(t, "e2e-fake-43", result.ProviderSessionID)
+	assert.NotEqual(t, source, result.ProviderSessionID)
+}
+
+// 源 id 与本轮拼出来的 id 撞上(同一个会话 id)时也不能认领源会话:分叉的硬不变量是
+// 原 CLI 会话一行不变,认领源 id 就是把分支钉回原会话。
+func TestRun_ForkSessionNeverClaimsSourceProviderSessionID(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	const source = "e2e-fake-42"
+	events, result, err := New().Run(ctx, agentruntime.RunRequest{
+		SessionID:         42,
+		UserText:          "ping",
+		ProviderSessionID: source,
+		ForkSession:       true,
+	})
+	require.NoError(t, err)
+	for range events { //nolint:revive // draining
+	}
+	require.NotNil(t, result)
+	assert.NotEqual(t, source, result.ProviderSessionID)
+}
+
+// 非分叉轮即便带着 ProviderSessionID 也照旧报 e2e-fake-<会话 id>:普通续聊不该换会话。
+func TestRun_NonForkRunKeepsDeterministicProviderSessionID(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	events, result, err := New().Run(ctx, agentruntime.RunRequest{
+		SessionID:         42,
+		UserText:          "ping",
+		ProviderSessionID: "e2e-fake-42",
+	})
+	require.NoError(t, err)
+	for range events { //nolint:revive // draining
+	}
+	require.NotNil(t, result)
+	assert.Equal(t, "e2e-fake-42", result.ProviderSessionID)
+}
+
 // System prompt 断言指令只服务本地 e2e:用真实 RunRequest.SystemPrompt 证明主持人提示确实
 // 注入,再经普通 fake 回复暴露成 UI/DB 可观测文本。
 func TestRun_ReportsSystemPromptNeedle(t *testing.T) {

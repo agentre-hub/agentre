@@ -10894,11 +10894,15 @@ func TestSetPermissionMode_DBWriteFailure(t *testing.T) {
 
 // providerSessionGoneRunner 模拟"claudecode CLI resume 失效"：runner.Run 直接
 // 返 wrapping ErrSessionNotFound 的 err（acquireSession 早退），或者通过
-// result.StopErr 抬到上层（0-frame fallback）。两个分支都要让 chat_svc 识别 +
-// 清掉 sess.ProviderSessionID + emit i18n 错误。
+// result.StopErr 抬到上层（0-frame fallback），或者由 runtime 在帧流里以 ErrorEvent
+// 交出（claudecode translator 把会话不存在的 stopErr 翻成 ErrorEvent，实机走的就是这条）。
+// 三个分支都要让 chat_svc 识别 + 清掉 sess.ProviderSessionID + emit i18n 错误。
 type providerSessionGoneRunner struct {
-	mode string // "early" → Run 直接返 err；"stop" → result.StopErr
+	mode string // "early" → Run 直接返 err；"stop" → result.StopErr；"stream" → ErrorEvent
 	err  error
+	// resultSID 是 RunResult.ProviderSessionID。真实 claudecode 纯 resume 时它就是那个要续的
+	// (已不存在的)会话 id(ccLaunchSessionID),失败轮也照样报回来。
+	resultSID string
 }
 
 func (providerSessionGoneRunner) Capabilities() capability.Capabilities {
@@ -10916,6 +10920,11 @@ func (r providerSessionGoneRunner) Run(_ context.Context, _ agentruntime.RunRequ
 		events := make(chan agentruntime.Event)
 		close(events)
 		return events, &agentruntime.RunResult{StopErr: wrapped}, nil
+	case "stream":
+		events := make(chan agentruntime.Event, 1)
+		events <- agentruntime.ErrorEvent{Err: wrapped}
+		close(events)
+		return events, &agentruntime.RunResult{ProviderSessionID: r.resultSID}, nil
 	}
 	panic("providerSessionGoneRunner: unknown mode " + r.mode)
 }
@@ -11136,6 +11145,85 @@ func TestSend_ClaudeCodeProviderSessionGoneViaStopErrClearsAndSurfacesI18n(t *te
 	clearedMu.Lock()
 	defer clearedMu.Unlock()
 	assert.True(t, clearedSID, "StopErr 命中 ErrSessionNotFound 时同样必须清空 ProviderSessionID")
+}
+
+// TestSend_ClaudeCodeProviderSessionGoneViaStreamedErrorClearsAndSurfacesI18n 修复点 ③
+// —— Claude Code 的会话不存在实际是由 runtime 在帧流里以 ErrorEvent 交出来的
+// (claudecode translator 把 stopErr 翻成 ErrorEvent),result.StopErr 只是同一个错误的
+// 另一层包装。chat_svc 的处理必须和 early err / StopErr 两条路径完全一致:同样清空
+// provider_session_id,同样落 / emit i18n 文案,而不是把英文 stderr 原样交给用户。
+func TestSend_ClaudeCodeProviderSessionGoneViaStreamedErrorClearsAndSurfacesI18n(t *testing.T) {
+	m := setupChatTest(t)
+	ctx := m.ctx
+
+	// 真实 claudecode 纯 resume 的失败轮照样把要续的那个 id 报回 RunResult。
+	runner := providerSessionGoneRunner{mode: "stream", resultSID: "cc-gone"}
+	restore := agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner)
+	t.Cleanup(restore)
+
+	m.session.EXPECT().Find(gomock.Any(), int64(100)).Return(&chat_entity.Session{
+		ID: 100, AgentID: 7, ProviderSessionID: "cc-gone", AgentStatus: "idle", Status: consts.ACTIVE,
+	}, nil)
+	m.agent.EXPECT().Find(gomock.Any(), int64(7)).Return(&agent_entity.Agent{
+		ID: 7, Name: "Eng", EngineProfileID: 12, Status: consts.ACTIVE, PromptJSON: `[]`,
+	}, nil)
+	m.engine.EXPECT().Find(gomock.Any(), int64(12)).Return(&engine_profile_entity.EngineProfile{
+		ID: 12, Type: string(engine_profile_entity.TypeClaudeCode), Status: consts.ACTIVE,
+	}, nil)
+
+	written := &sessionWriteLog{}
+	m.session.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(func(_ context.Context, s *chat_entity.Session) error {
+		if s.ID == 100 {
+			written.record(*s)
+		}
+		return nil
+	}).AnyTimes()
+
+	m.dbMock.ExpectBegin()
+	m.message.EXPECT().NextSeq(gomock.Any(), int64(100)).Return(1, nil)
+	m.message.EXPECT().Create(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(_ context.Context, msg *chat_entity.Message) error {
+			if msg.Role == "user" {
+				msg.ID = 1000
+			} else {
+				msg.ID = 1001
+			}
+			return nil
+		}).Times(2)
+	m.dbMock.ExpectCommit()
+
+	m.message.EXPECT().List(gomock.Any(), int64(100)).Return(nil, nil).AnyTimes()
+	m.message.EXPECT().Update(gomock.Any(), gomock.Any()).AnyTimes()
+	m.message.EXPECT().UpsertBlocks(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).AnyTimes()
+
+	resp, err := m.svc.Send(ctx, &chat_svc.SendRequest{SessionID: 100, AgentID: 7, Text: "hi"})
+	require.NoError(t, err)
+	chat_svc.WaitForStreamForTest(m.svc, resp.AssistantMessageID)
+
+	var errorEvent *chat_svc.ChatStreamEvent
+	for _, ev := range m.events {
+		payload, ok := ev.Payload.(chat_svc.ChatStreamEvent)
+		if ok && payload.Kind == chat_svc.StreamError {
+			cp := payload
+			errorEvent = &cp
+			break
+		}
+	}
+	require.NotNil(t, errorEvent, "流式 ErrSessionNotFound 路径必须 emit StreamError")
+	assert.Contains(t, errorEvent.Error, "CLI 会话已过期",
+		"流式错误同样走 i18n 替换分支，文案应当与 early / StopErr 两条路径一致")
+	assert.NotContains(t, errorEvent.Error, "No conversation found")
+	if assert.NotNil(t, errorEvent.Message) {
+		assert.Contains(t, errorEvent.Message.ErrorText, "CLI 会话已过期",
+			"落库的 error_text 也必须是 i18n 文案,不是英文 stderr")
+	}
+
+	// 判的是收尾后会话行的终态,不是中途某一次写:文案说「本对话已重置」,下一轮就必须
+	// 真的开新会话,不能在收尾时又把那个已不存在的 id 认领回来。
+	rows := written.snapshots()
+	require.NotEmpty(t, rows)
+	assert.Empty(t, rows[len(rows)-1].ProviderSessionID,
+		"流式命中 ErrSessionNotFound 时会话行最终必须清空 ProviderSessionID")
 }
 
 // passivePermissionModeRunner 模拟 claudecode 后端在 turn 中途 emit

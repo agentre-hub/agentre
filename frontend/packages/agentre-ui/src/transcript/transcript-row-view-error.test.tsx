@@ -250,7 +250,9 @@ describe("ErrorCard · exits per failure kind", () => {
     },
   );
 
-  it("Given the footer already offers 重新生成, When an unknown failure renders, Then the card keeps 继续 and the page shows 重新生成 once", () => {
+  // 桌面默认档的页脚图标只在悬停 / 聚焦时显形:失败卡是这一轮唯一一直看得见的出口,
+  // 「重新生成」不能因为页脚藏着一个图标就从卡上消失。
+  it("Given the footer icons only appear on hover, When an unknown failure renders, Then the card itself keeps 重新生成", () => {
     const card = renderFailed(
       failedRow("API error 500: upstream exploded", {
         durationMs: 12_400,
@@ -262,6 +264,22 @@ describe("ErrorCard · exits per failure kind", () => {
     expect(
       within(card).getByText(t("chat.errorCard.fact.unknown")),
     ).toBeInTheDocument();
+    expect(buttonNames(card)).toEqual([
+      t("chat.errorCard.continue"),
+      t("chat.actions.regenerate"),
+      t("chat.errorCard.details"),
+    ]);
+  });
+
+  it("Given the footer icons are always visible (compact density), When an unknown failure renders, Then the card keeps 继续 and the page shows 重新生成 once", () => {
+    const card = renderFailed(
+      failedRow("API error 500: upstream exploded", {
+        durationMs: 12_400,
+        model: "claude-sonnet-4-5",
+      }),
+      { onRerun: vi.fn(), onContinue: vi.fn(), metaDensity: "compact" },
+    );
+
     expect(buttonNames(card)).toEqual([
       t("chat.errorCard.continue"),
       t("chat.errorCard.details"),
@@ -276,4 +294,31 @@ describe("ErrorCard · exits per failure kind", () => {
 
     expect(buttonNames(card)).toEqual([t("chat.errorCard.details")]);
   });
+});
+
+// 分支首轮派生失败：原对话的 CLI 会话已不存在（internal/pkg/code 的
+// ChatForkSourceGone，落库成这一轮的 errorText）。
+const FORK_SOURCE_GONE_ZH = "原对话的 CLI 会话已不存在，无法分叉";
+const FORK_SOURCE_GONE_EN =
+  "The original chat's CLI session no longer exists, so it can't be forked";
+
+describe("ErrorCard · fork source gone", () => {
+  it.each([FORK_SOURCE_GONE_ZH, FORK_SOURCE_GONE_EN])(
+    "Given the %s errorText, When rendered, Then the headline states the source CLI session is gone instead of the generic sentence",
+    (errorText) => {
+      const card = renderFailed(failedRow(errorText), {
+        onContinue: vi.fn(),
+        onRerun: vi.fn(),
+      });
+
+      expect(
+        within(card).getByText(t("chat.errorCard.fact.forkSourceGone")),
+      ).toBeInTheDocument();
+      expect(
+        within(card).queryByText(t("chat.errorCard.fact.unknown")),
+      ).toBeNull();
+      // 原文仍然只在「详情」里。
+      expect(within(card).queryByText(errorText)).toBeNull();
+    },
+  );
 });

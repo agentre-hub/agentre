@@ -43,6 +43,20 @@ func (m *MockSessionRepo) EXPECT() *MockSessionRepoMockRecorder {
 	return m.recorder
 }
 
+// CompleteFork mocks base method.
+func (m *MockSessionRepo) CompleteFork(ctx context.Context, sessionID int64, providerSessionID string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CompleteFork", ctx, sessionID, providerSessionID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// CompleteFork indicates an expected call of CompleteFork.
+func (mr *MockSessionRepoMockRecorder) CompleteFork(ctx, sessionID, providerSessionID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CompleteFork", reflect.TypeOf((*MockSessionRepo)(nil).CompleteFork), ctx, sessionID, providerSessionID)
+}
+
 // CountActive mocks base method.
 func (m *MockSessionRepo) CountActive(ctx context.Context, agentStatuses []string) (int64, error) {
 	m.ctrl.T.Helper()
@@ -160,6 +174,21 @@ func (m *MockSessionRepo) Find(ctx context.Context, id int64) (*chat_entity.Sess
 func (mr *MockSessionRepoMockRecorder) Find(ctx, id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Find", reflect.TypeOf((*MockSessionRepo)(nil).Find), ctx, id)
+}
+
+// FindAnyStatus mocks base method.
+func (m *MockSessionRepo) FindAnyStatus(ctx context.Context, id int64) (*chat_entity.Session, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindAnyStatus", ctx, id)
+	ret0, _ := ret[0].(*chat_entity.Session)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindAnyStatus indicates an expected call of FindAnyStatus.
+func (mr *MockSessionRepoMockRecorder) FindAnyStatus(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindAnyStatus", reflect.TypeOf((*MockSessionRepo)(nil).FindAnyStatus), ctx, id)
 }
 
 // FindByConversationID mocks base method.

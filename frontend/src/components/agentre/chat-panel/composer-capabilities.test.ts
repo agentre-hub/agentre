@@ -26,7 +26,31 @@ describe("deriveComposerCapabilities", () => {
       supportsImageInput: false,
       canStopBackgroundTask: false,
       supportsCompact: false,
+      supportsForkSession: false,
     });
+  });
+
+  // fork_session 是「重新生成 / 编辑 / 分叉」三个入口的唯一开关（spec 决策 5/6）：
+  // 声明了才摆按钮，没声明（ACP / Hermes / OpenClaw）一个都不摆。
+  it("Given a backend that advertises fork_session, Then the fork/rerun/edit gate is on", () => {
+    expect(
+      deriveComposerCapabilities(capsWith(["abort", "fork_session"]))
+        .supportsForkSession,
+    ).toBe(true);
+  });
+
+  it("Given a backend without fork_session, Then the gate stays off", () => {
+    expect(
+      deriveComposerCapabilities(capsWith(["abort"])).supportsForkSession,
+    ).toBe(false);
+  });
+
+  // caps 未到位时不凭空断言支持：与其它控件同一条保守规则。
+  it("Given capabilities have not loaded yet, Then the fork gate stays off", () => {
+    expect(deriveComposerCapabilities(null).supportsForkSession).toBe(false);
+    expect(deriveComposerCapabilities(undefined).supportsForkSession).toBe(
+      false,
+    );
   });
 
   it("Given a claudecode capability set, Then the controls it implements are on", () => {

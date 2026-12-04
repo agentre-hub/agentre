@@ -125,6 +125,8 @@ type ChatAgentItem = chat_svc.ChatAgentItem;
 
 const EMPTY_CLEARED: string[] = [];
 const EMPTY_QUEUED: QueuedMessage[] = [];
+// 无分叉资格时的空集合同一身份（测试里 mock 的 useChatSession 可能不提供这一项）。
+const EMPTY_FORKABLE_MESSAGE_IDS: ReadonlySet<number> = new Set();
 // caps 未到位时的占位 meta。模块级常量:内联字面量每次渲染都是新身份,会让
 // usePermissionMode 的重置 effect 每次都跑、cycleMode 每次都换身份。
 const EMPTY_PERMISSION_MODE_META = {
@@ -296,6 +298,8 @@ function ChatPanel({
     loading: sessionLoading,
     error: sessionError,
     reload: reloadSession,
+    forkableMessageIds = EMPTY_FORKABLE_MESSAGE_IDS,
+    forkableUntilNextTurnIds = EMPTY_FORKABLE_MESSAGE_IDS,
     hasEarlierBlocks,
     loadingEarlierBlocks,
     loadEarlierBlocks,
@@ -310,6 +314,20 @@ function ChatPanel({
   // ChatComposer 命令式句柄:doSend 失败时用它恢复草稿（restoreDraft）/ 丢弃草稿
   // （clearDraft）。ChatComposer 内部已清空输入框,不恢复用户刚打的内容会永久丢失。
   const composerRef = React.useRef<ChatComposerHandle>(null);
+  // 分叉成功打开的新 tab 一进来就能打字（spec 2026-12-04「分叉流程」3）：chat-tabs
+  // store 给这条会话记过一条一次性的「打开后聚焦输入框」请求，本次挂载读一次就消费掉。
+  // 用 state 初值而不是订阅，是因为请求只对“挂载这一下”有意义：之后 Composer 的
+  // autoFocusOnMount 翻回去不该触发任何动作，重挂载（关掉再从侧栏打开）也不该再抢焦点。
+  const [focusComposerOnMount] = React.useState(
+    () =>
+      sessionId > 0 &&
+      useChatTabsStore.getState().pendingComposerFocusSessionId === sessionId,
+  );
+  React.useEffect(() => {
+    if (focusComposerOnMount) {
+      useChatTabsStore.getState().consumeComposerFocus(sessionId);
+    }
+  }, [focusComposerOnMount, sessionId]);
   // 发送 RPC 在途时禁用发送按钮并显示 spinner。
   const [sendInFlight, setSendInFlight] = React.useState(false);
 
@@ -500,6 +518,19 @@ function ChatPanel({
   const supportsImageInput = composerCaps.supportsImageInput;
   const supportsCompactRPC = composerCaps.supportsCompact;
   const canSteer = composerCaps.canSteer;
+  // 重新生成 / 编辑 / 分叉同属 fork_session 一组（spec 2026-12-04 决策 5/6）：
+  // 不传处理函数，共享转录行就不画图标，ACP / Hermes / OpenClaw 会话不再出现
+  // 点了才报错的按钮。
+  const supportsForkSession = composerCaps.supportsForkSession;
+  // 分叉资格是会话级列表：每次 LoadSession（含增量）都由后端按整条转录重算。列表轮中不
+  // 重拉，所以有一轮在跑时，「下一轮一开始就失效」的那几条（Claude Code / Pi 整段派生的
+  // 最后一条回复：位置随新一轮后移，锚点要等这一轮收尾才落库）不给分叉。
+  const canForkMessage = React.useCallback(
+    (messageId: number) =>
+      forkableMessageIds.has(messageId) &&
+      !(streaming && forkableUntilNextTurnIds.has(messageId)),
+    [forkableMessageIds, forkableUntilNextTurnIds, streaming],
+  );
 
   // composerContextUsage：当前会话 inputBox 底栏的「上下文用量」数据。
   //   - max  = session.contextWindow（解析顺序见 chat_svc.resolveContextWindowWithRuntime；为 0 时整块隐藏）。
@@ -804,6 +835,11 @@ function ChatPanel({
     setPendingRegenId,
     handleRegenerate,
     confirmRegenerate,
+    pendingForkId,
+    setPendingForkId,
+    forkInFlight,
+    handleFork,
+    confirmFork,
     handleRetryTurn,
     pendingDeleteId,
     setPendingDeleteId,
@@ -1399,12 +1435,28 @@ function ChatPanel({
                               text: t("chatPanel.errorCard.continueMessage"),
                             });
                           }}
-                          onRetryTurn={(messageId) =>
-                            handleRetryTurn(messageId)
+                          onRetryTurn={
+                            supportsForkSession
+                              ? (messageId) => handleRetryTurn(messageId)
+                              : undefined
                           }
                           backendType={session?.backendType}
-                          onRerun={(messageId) => handleRegenerate(messageId)}
-                          onEdit={(messageId) => handleEdit(messageId)}
+                          onRerun={
+                            supportsForkSession
+                              ? (messageId) => handleRegenerate(messageId)
+                              : undefined
+                          }
+                          onEdit={
+                            supportsForkSession
+                              ? (messageId) => handleEdit(messageId)
+                              : undefined
+                          }
+                          onFork={
+                            supportsForkSession
+                              ? (messageId) => handleFork(messageId)
+                              : undefined
+                          }
+                          canFork={canForkMessage}
                           onPlanActionStarted={handlePlanActionStarted}
                           onStopSubagent={
                             canStopBackgroundTask ? stopSubagent : undefined
@@ -1517,8 +1569,12 @@ function ChatPanel({
                       editDraft={activeEditing?.text}
                       onCancelEdit={handleCancelEdit}
                       // 新建会话场景下，ChatPanel 的 key 变化让 Composer 重新挂载 → 自动抓焦点，
-                      // 用户一进来就能直接打字。续聊已有会话不抢焦点，避免打断侧栏切换的鼠标交互。
-                      autoFocusOnMount={!!newSessionAgent}
+                      // 用户一进来就能直接打字。分叉成功打开的新 tab 同样要点名抓一次
+                      // （见 focusComposerOnMount）。除此之外续聊已有会话不抢焦点，避免打断侧栏
+                      // 切换的鼠标交互。
+                      autoFocusOnMount={
+                        !!newSessionAgent || focusComposerOnMount
+                      }
                       disabled={noDeviceCanRun || newSessionTargetSettling}
                       // 窄栏放不下底栏那排设置与计量，只留输入与发送。
                       leadingControls={
@@ -1554,6 +1610,10 @@ function ChatPanel({
         pendingRegenId={pendingRegenId}
         setPendingRegenId={setPendingRegenId}
         onConfirmRegenerate={() => void confirmRegenerate()}
+        pendingForkId={pendingForkId}
+        setPendingForkId={setPendingForkId}
+        forkInFlight={forkInFlight}
+        onConfirmFork={() => void confirmFork()}
         pendingDeleteId={pendingDeleteId}
         setPendingDeleteId={setPendingDeleteId}
         onConfirmDelete={() => void confirmDelete()}

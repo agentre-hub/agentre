@@ -55,11 +55,27 @@ export type ChatTab = {
 type State = {
   tabs: ChatTab[];
   activeTabId: string | null;
+  /**
+   * 分叉成功新开的那条会话要把输入框接上焦点（spec 2026-12-04「分叉流程」3）。
+   * 一次性请求：该会话的 ChatPanel 挂载时交给 Composer 的 autoFocusOnMount 并消费掉，
+   * 此后从侧栏打开 / 切到这条会话都不再抢焦点（续聊已有会话不打断鼠标交互）。
+   */
+  pendingComposerFocusSessionId: number | null;
+};
+
+export type OpenSessionInNewTabOptions = {
+  /** 打开后让这条会话的输入框拿焦点；不传就是普通打开，不抢焦点。 */
+  focusComposer?: boolean;
 };
 
 type Actions = {
   openSession: (sessionId: number) => void;
-  openSessionInNewTab: (sessionId: number) => void;
+  openSessionInNewTab: (
+    sessionId: number,
+    options?: OpenSessionInNewTabOptions,
+  ) => void;
+  /** 消费 `pendingComposerFocusSessionId`：只有点名的那条会话消费得掉。 */
+  consumeComposerFocus: (sessionId: number) => void;
   openNewSession: (
     projectId: number,
     agentId: number,
@@ -116,6 +132,7 @@ export const __setNowForTesting = (fn: () => number) => {
 export const useChatTabsStore = create<State & Actions>((set, _get) => ({
   tabs: [],
   activeTabId: null,
+  pendingComposerFocusSessionId: null,
 
   openSession: (sessionId) =>
     set((state) => {
@@ -141,13 +158,16 @@ export const useChatTabsStore = create<State & Actions>((set, _get) => ({
       }
       return { tabs: [...state.tabs, newTab], activeTabId: newTab.id };
     }),
-  openSessionInNewTab: (sessionId) =>
+  openSessionInNewTab: (sessionId, options) =>
     set((state) => {
+      const focusComposer = options?.focusComposer
+        ? { pendingComposerFocusSessionId: sessionId }
+        : {};
       const existing = state.tabs.find(
         (t) => t.meta.kind === "session" && t.meta.sessionId === sessionId,
       );
       if (existing) {
-        return { activeTabId: existing.id };
+        return { activeTabId: existing.id, ...focusComposer };
       }
       const newTab: ChatTab = {
         id: nextId(),
@@ -157,8 +177,18 @@ export const useChatTabsStore = create<State & Actions>((set, _get) => ({
         pinAt: 0,
         openedAt: now(),
       };
-      return { tabs: [...state.tabs, newTab], activeTabId: newTab.id };
+      return {
+        tabs: [...state.tabs, newTab],
+        activeTabId: newTab.id,
+        ...focusComposer,
+      };
     }),
+  consumeComposerFocus: (sessionId) =>
+    set((state) =>
+      state.pendingComposerFocusSessionId === sessionId
+        ? { pendingComposerFocusSessionId: null }
+        : state,
+    ),
   openNewSession: (projectId, agentId, workMode, seed) =>
     set((state) => {
       const newTab: ChatTab = {

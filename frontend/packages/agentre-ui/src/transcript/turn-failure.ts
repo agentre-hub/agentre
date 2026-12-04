@@ -8,6 +8,8 @@ import type { TFunction } from "i18next";
  * - `processExited`：agent 进程中途退出，接着做（继续）或重来。
  * - `interrupted`：这一轮被打断（如远端 agentred 重启），进程没出错、内容都保留，
  *   出口与 `processExited` 相同，但事实句不能说成进程退出。
+ * - `forkSourceGone`：分支首轮的派生源 CLI 会话已不存在（code.ChatForkSourceGone），
+ *   这个分支派生不出来，原对话不受影响。
  * - `unknown`：分不出类。
  */
 export type TurnFailureKind =
@@ -16,6 +18,7 @@ export type TurnFailureKind =
   | "authExpired"
   | "processExited"
   | "interrupted"
+  | "forkSourceGone"
   | "network"
   | "unknown";
 
@@ -27,6 +30,12 @@ export type TurnFailureKind =
 // 按顺序取第一条命中：错误串常常层层包裹（「进程退出: API Error: 529 …」），越具体、
 // 越决定出口的类别越靠前 —— 登录失效排最前，因为它在任何包裹下都只能靠重新登录修。
 const RULES: ReadonlyArray<readonly [TurnFailureKind, RegExp]> = [
+  // 「原对话的 CLI 会话已不存在」是已定性的事实，与登录/网络/进程都无关；它可能被包在
+  // 进程退出之类的前缀里，所以排最前，不能被那些通用匹配吃掉。
+  [
+    "forkSourceGone",
+    /原对话的 CLI 会话已不存在|original chat's CLI session no longer exists/i,
+  ],
   [
     "authExpired",
     /authentication_error|authentication_failed|failed to authenticate|oauth token (?:has )?expired|invalid api key|please run \/login|not logged in|refresh token has expired|\b401 unauthorized\b/i,
@@ -75,6 +84,8 @@ export function turnFailureFact(kind: TurnFailureKind, t: TFunction): string {
       return t("chat.errorCard.fact.processExited");
     case "interrupted":
       return t("chat.errorCard.fact.interrupted");
+    case "forkSourceGone":
+      return t("chat.errorCard.fact.forkSourceGone");
     case "network":
       return t("chat.errorCard.fact.network");
     case "unknown":

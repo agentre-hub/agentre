@@ -63,6 +63,9 @@ type SessionPinResult struct {
 
 type SessionRepo interface {
 	Find(ctx context.Context, id int64) (*chat_entity.Session, error)
+	// FindAnyStatus 不看状态:软删的会话行照样交回(行不存在时是 nil)。只给要说出「已删的那条
+	// 会话删除时叫什么」的读路径用 —— 分支会话头的「分叉自」(spec 2026-12-04)。
+	FindAnyStatus(ctx context.Context, id int64) (*chat_entity.Session, error)
 	// FindByIDs 一条 IN 查询取一组仍在的会话(已软删的不返回);没有 ID 时不查库。
 	FindByIDs(ctx context.Context, ids []int64) ([]*chat_entity.Session, error)
 	// FindByConversationID 按对话的全局身份取本机这一行(spec 2026-08-31 决策 12 那
@@ -149,6 +152,14 @@ type SessionRepo interface {
 	// saved=false 表示这条会话早已有快照(或已不存在),调用方应改用库里那份。快照两列
 	// 不在 sessionUpdateWhitelist 里,整行回写碰不到它们。
 	SaveMemorySnapshot(ctx context.Context, sessionID int64, snapshot string) (saved bool, err error)
+	// CompleteFork 把分支首轮派生出来的新 provider 会话落成这条会话的正式会话,并在同一条
+	// 语句里清空两列待派生(spec 2026-12-04「续聊」)。两列待派生刻意不在
+	// sessionUpdateWhitelist 里(轮次收尾的整行回写拿的是轮次开始时读出的旧实体,会把它们
+	// 拍回旧值),所以清空只能走这条窄写。三列必须一条语句:先写 id 再清待派生之间崩一次,
+	// 下一次发送就会从源会话再派生一个新会话,分支上一轮的上下文整段丢掉。
+	// providerSessionID 为空 = 不认领任何会话、只清待派生(重写还没派生的分支的第一轮,
+	// 这一轮从头开新会话)。
+	CompleteFork(ctx context.Context, sessionID int64, providerSessionID string) error
 	// UpdateExecDaemon 更新一条**已经钉住**的会话此刻所在的配对行(paired_agentreds.id)与 daemon
 	// 实例标识(sha256:<hex>)。两列同一条语句一并写入、都不在 Update 的白名单里,不拆成两个写入点
 	// ——这是已经踩过的坑(见 session.go Update 上的注释)。实例标识变了时,event_cursor 在同一条
@@ -245,6 +256,19 @@ type sessionRepo struct{}
 func (r *sessionRepo) Find(ctx context.Context, id int64) (*chat_entity.Session, error) {
 	out := &chat_entity.Session{}
 	err := db.Ctx(ctx).Where("id = ? AND status = ?", id, consts.ACTIVE).First(out).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out.ApplyDerivedFields()
+	return out, nil
+}
+
+func (r *sessionRepo) FindAnyStatus(ctx context.Context, id int64) (*chat_entity.Session, error) {
+	out := &chat_entity.Session{}
+	err := db.Ctx(ctx).Where("id = ?", id).First(out).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -763,6 +787,17 @@ func (r *sessionRepo) UpdateContextWindow(ctx context.Context, sessionID int64, 
 		Updates(map[string]any{
 			"context_window": tokens,
 			"updatetime":     time.Now().UnixMilli(),
+		}).Error
+}
+
+func (r *sessionRepo) CompleteFork(ctx context.Context, sessionID int64, providerSessionID string) error {
+	return db.Ctx(ctx).Model(&chat_entity.Session{}).
+		Where("id = ? AND status = ?", sessionID, consts.ACTIVE).
+		Updates(map[string]any{
+			"provider_session_id":              providerSessionID,
+			"pending_fork_provider_session_id": "",
+			"pending_fork_anchor":              "",
+			"updatetime":                       time.Now().UnixMilli(),
 		}).Error
 }
 

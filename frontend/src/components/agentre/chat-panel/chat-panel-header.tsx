@@ -1,5 +1,5 @@
 import * as React from "react";
-import { LoaderCircle, MoreHorizontal, Square } from "lucide-react";
+import { GitFork, LoaderCircle, MoreHorizontal, Square } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import {
   Button,
@@ -14,6 +14,7 @@ import {
 } from "@agentre-hub/agentre-ui";
 
 import type { ChatSessionDetail } from "@/hooks/use-chat-session";
+import { useChatTabsStore } from "@/stores/chat-tabs-store";
 import { cn } from "@agentre-hub/agentre-ui";
 
 import { BackgroundTasksChip } from "../background-tasks/background-tasks-chip";
@@ -112,6 +113,59 @@ function ChatPanelHeader({
         <span className="inline-flex min-w-0 items-center text-primary-text">
           {topline}
         </span>
+      ),
+    });
+  }
+  /* 分支对话的来源（spec 2026-12-04「新对话的来源标识」）：紧跟会话编号那段。
+     头部窄了这一段的「分叉自」与来源标题一起收起（640px，与其它段同一套 hideAt
+     规则），只留图标；整段的原生 tooltip 写全「分叉自 <标题>」。来源还在时点它去
+     那条对话（已开着就切过去，否则新开一条 tab，分支自己的 tab 留着）；来源已被
+     删除时只是文本，标题是它删除那一刻的（后端给出）。 */
+  if (session && session.forkedFromSessionId > 0) {
+    const forkOriginTitle = t("chatPanel.header.forkedFromTitle", {
+      title: session.forkedFromTitle,
+    });
+    const forkOriginContent = (
+      <>
+        <GitFork className="size-3 shrink-0" aria-hidden="true" />
+        <span className="@max-[640px]/header:hidden shrink-0">
+          {t("chatPanel.header.forkedFrom")}
+        </span>
+        <span className="@max-[640px]/header:hidden min-w-0 truncate text-foreground">
+          {session.forkedFromTitle}
+        </span>
+      </>
+    );
+    metaParts.push({
+      key: "fork-origin",
+      testId: "chat-header-fork-origin",
+      // 这一段是整行里唯一可以变窄的：宽了就由来源标题先收成省略号，图标与
+      // 「分叉自」不跟着挤，其余各段也不被压低（压低会让不缩小的时间 / 名字
+      // 画到邻居身上）。
+      shrink: true,
+      node: session.forkedFromDeleted ? (
+        <span
+          role="note"
+          className="inline-flex min-w-0 items-center gap-1"
+          title={forkOriginTitle}
+          aria-label={forkOriginTitle}
+        >
+          {forkOriginContent}
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="inline-flex min-w-0 cursor-pointer items-center gap-1 rounded hover:text-foreground"
+          title={forkOriginTitle}
+          aria-label={forkOriginTitle}
+          onClick={() =>
+            useChatTabsStore
+              .getState()
+              .openSessionInNewTab(session.forkedFromSessionId)
+          }
+        >
+          {forkOriginContent}
+        </button>
       ),
     });
   }

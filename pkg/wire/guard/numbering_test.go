@@ -10,12 +10,12 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/protocolversion"
 )
 
-// 首个版本只有一份编号：没有历史、没有退役号的空档。这三条守卫因此钉住的是
-// 「编号本身就是完整的」——不再有 reserved，字段按当前顺序从 1 连续排到 N、
-// 枚举从 0 连续排到 N-1，版本号是 0.1.0。
+// 协议仍有一份编号：没有退役号的空档。这三条守卫因此钉住的是「编号本身就是完整的」
+// ——不再有 reserved，字段按当前顺序从 1 连续排到 N、枚举从 0 连续排到 N-1，
+// 版本号是当前发布声明的那个（0.2.0：分叉把 fork_session 带上了线）。
 //
-// 它们只覆盖首个版本。之后某个版本若确有理由留空档（例如为了不改变已发布线路上的
-// 编号），可以在这里**明确地**放宽：改的是这几条用例的意图，而不是顺手删掉断言。
+// 某个版本若确有理由留空档（例如为了不改变已发布线路上的编号），可以在这里**明确地**
+// 放宽：改的是这几条用例的意图，而不是顺手删掉断言。
 
 // eachMessage 遍历文件里的每条消息,含 map 产生的嵌套入口消息与嵌套消息。
 func eachMessage(t *testing.T, visit func(protoreflect.MessageDescriptor)) {
@@ -128,14 +128,14 @@ func requireConsecutive(t *testing.T, name string, numbers []int, first int) {
 	}
 }
 
-// Given 首个版本声明自己是 0.1.0,并且只带着当前版本需要的字段,
+// Given 当前协议声明自己是 0.2.0,并且只带着当前版本需要的字段,
 // When  读 schema 上的版本号与几条已删除字段的 descriptor,
-// Then  版本逐字是 0.1.0,而旧的「最低支持版本」字段、HealthPingResponse.capabilities
+// Then  版本逐字是 0.2.0,而旧的「最低支持版本」字段、HealthPingResponse.capabilities
 // 都已经不在了 —— 兼容判据是相等,没有支持窗口可填,能力位也没有读方了。
-func TestSchema_GivenTheFirstReleaseIsVersion010_ThenTheRemovedFieldsAreGone(t *testing.T) {
+func TestSchema_GivenTheCurrentVersionIs020_ThenTheRemovedFieldsAreGone(t *testing.T) {
 	t.Parallel()
 
-	require.Equal(t, "0.1.0", protocolversion.Protocol())
+	require.Equal(t, "0.2.0", protocolversion.Protocol())
 
 	const removed protoreflect.Name = "min_supported_protocol_version"
 	eachMessage(t, func(message protoreflect.MessageDescriptor) {

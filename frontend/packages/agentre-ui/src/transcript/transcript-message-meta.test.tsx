@@ -456,9 +456,8 @@ describe("assistant message meta, compact density", () => {
       "1,300,000",
     );
     expect(screen.getByText("1m 32s")).toBeDefined();
-    expect(
-      screen.getByRole("button", { name: "Copy AI output" }).textContent,
-    ).toBe("Copy");
+    const copy = screen.getByRole("button", { name: "Copy AI output" });
+    expect(copy.textContent).toBe("");
   });
 });
 

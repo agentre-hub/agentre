@@ -141,9 +141,24 @@ type Session struct {
 	// 的白名单里;只存本机,不同步(决策 15)。
 	MemorySnapshot      string `gorm:"column:memory_snapshot;type:text;not null;default:''"`
 	MemorySnapshotTaken bool   `gorm:"column:memory_snapshot_taken;type:boolean;not null;default:0"`
-	Status              int    `gorm:"column:status;type:int;not null;default:1"`
-	Createtime          int64  `gorm:"column:createtime;type:bigint;not null;default:0"`
-	Updatetime          int64  `gorm:"column:updatetime;type:bigint;not null;default:0"`
+	// ForkedFromSessionID / ForkedFromMessageID / ForkedFromTitle 记录这条会话是从哪条
+	// 会话的哪条回复分叉出来的(spec 2026-12-04「新对话的来源标识」)。非分支会话三列恒为
+	// 零值。ForkedFromTitle 是**分叉那一刻**的来源标题,只在来源行已读不到时兜底:界面取来源
+	// 行上的标题(还在 = 当前标题,软删 = 删除时的标题) —— 来源改名因此不必回写分支,少一条
+	// 跨会话写路径。
+	// 三列只在建档时写入(chat_svc.Fork 的 INSERT),不在整行回写的白名单里。
+	ForkedFromSessionID int64  `gorm:"column:forked_from_session_id;type:bigint;not null;default:0"`
+	ForkedFromMessageID int64  `gorm:"column:forked_from_message_id;type:bigint;not null;default:0"`
+	ForkedFromTitle     string `gorm:"column:forked_from_title;type:text;not null;default:''"`
+	// PendingForkProviderSessionID / PendingForkAnchor 是分支首轮要派生的来源:从哪条 CLI
+	// 会话的哪个位置派生出新会话(spec 2026-12-04「续聊」)。两列一起看:非空即「待派生」,
+	// 首轮带 ForkSession 从它派生,成功后换成新 provider 会话 id 并清空。空源 = 没有待派生
+	// (builtin 分支直接用复制过来的转录)。
+	PendingForkProviderSessionID string `gorm:"column:pending_fork_provider_session_id;type:text;not null;default:''"`
+	PendingForkAnchor            string `gorm:"column:pending_fork_anchor;type:text;not null;default:''"`
+	Status                       int    `gorm:"column:status;type:int;not null;default:1"`
+	Createtime                   int64  `gorm:"column:createtime;type:bigint;not null;default:0"`
+	Updatetime                   int64  `gorm:"column:updatetime;type:bigint;not null;default:0"`
 }
 
 func (*Session) TableName() string { return "chat_sessions" }
@@ -165,6 +180,13 @@ func (s *Session) ApplyDerivedFields() {
 	}
 	s.NeedsAttention = s.IsWaitingForUser()
 }
+
+// IsBranch 报告这条会话是不是一条分叉出来的分支对话(来源会话记在 forked_from_session_id)。
+func (s *Session) IsBranch() bool { return s != nil && s.ForkedFromSessionID > 0 }
+
+// HasPendingFork 报告这条分支的首轮还在等从原 CLI 会话派生:待派生的来源会话非空。
+// builtin 分支没有 provider 会话可派生,因此恒为 false。
+func (s *Session) HasPendingFork() bool { return s != nil && s.PendingForkProviderSessionID != "" }
 
 // HasProviderSession 是否已绑定 cago cliagent / builtin Session id。
 // 空串视为未绑定 — 首条消息时由 runner 生成并回写。

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -743,6 +744,9 @@ func (s *fakeCCStream) SessionID() string       { return "" }
 type eventCCStream struct {
 	events []claudecode.Event
 	idx    int
+	// sessionID 非空时扮演「子进程已报出新会话 id」(分叉 / resume 之后 CLI 的
+	// system init 帧),Run 收尾时用它覆盖 RunResult.ProviderSessionID。
+	sessionID string
 }
 
 func (s *eventCCStream) Next() bool {
@@ -754,7 +758,7 @@ func (s *eventCCStream) Next() bool {
 }
 
 func (s *eventCCStream) Event() claudecode.Event { return s.events[s.idx-1] }
-func (s *eventCCStream) SessionID() string       { return "" }
+func (s *eventCCStream) SessionID() string       { return s.sessionID }
 
 // TestRun_SilentStartupIsNotKilled 钉死「不替用户设起步时限」:turn 起步后 CLI 很久都
 // 没有首帧(MCP 初始化慢、机器负载高)也不是 Agentre 判死的理由 —— 子进程不被杀,首帧
@@ -1385,6 +1389,88 @@ func TestRun_ErrorFollowedOnlyByMetadataKeepsStopErr(t *testing.T) {
 		So(result.StopErr, ShouldNotBeNil)
 		So(result.StopErr.Error(), ShouldContainSubstring, "temporary upstream hiccup")
 		r.CloseAllSessions(ctx)
+	})
+}
+
+// TestRun_SessionNotFoundEventReachesStopErr 钉住 claudecode runtime 的透传。
+//
+// 分支首轮的源 CLI 会话已被删除时,CLI 的失败先以 is_error 的终态帧到达,解码层
+// (pkg/claudecode.resultErrorEvent)已经把它分类成 ErrSessionNotFound。runtime 不能再
+// 把它折回一段普通文本 —— chat_svc 靠 errors.Is(Result.StopErr, claudecode.ErrSessionNotFound)
+// 把这一轮说成「原对话的 CLI 会话已不存在,无法分叉」。
+func TestRun_SessionNotFoundEventReachesStopErr(t *testing.T) {
+	Convey("Given the CLI stream reports the resumed session is gone", t, func() {
+		restore := SetSessionFactoryForTest(func(ccLaunchSpec) (ccSessionHandle, error) {
+			return &fakeCCHandle{
+				id: "fake-sid",
+				stream: &eventCCStream{events: []claudecode.Event{
+					{Kind: claudecode.EventError, Err: fmt.Errorf("%w: No conversation found with session ID: gone-id", claudecode.ErrSessionNotFound)},
+					{Kind: claudecode.EventDone},
+				}},
+			}, nil
+		})
+		defer restore()
+
+		r := New()
+		ctx := context.Background()
+		events, result, err := r.Run(ctx, agentruntime.RunRequest{
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
+			SessionID:         43,
+			ProviderSessionID: "gone-id",
+			ForkSession:       true,
+			Cwd:               t.TempDir(),
+			UserText:          "branch first turn",
+		})
+		So(err, ShouldBeNil)
+		for range events { //nolint:revive // drain
+		}
+
+		So(result.StopErr, ShouldNotBeNil)
+		So(errors.Is(result.StopErr, claudecode.ErrSessionNotFound), ShouldBeTrue)
+		// agentred 上跑的 Claude 轮把 StopErr 经 remotewire.CodeForSentinel 过线,那张表
+		// 只认 agentruntime 的哨兵:只带 claudecode 的哨兵,桌面端收到的就是一段原文。
+		So(errors.Is(result.StopErr, agentruntime.ErrSessionNotFound), ShouldBeTrue)
+		So(result.StopErr.Error(), ShouldContainSubstring, "No conversation found")
+		r.CloseAllSessions(ctx)
+	})
+}
+
+// TestRun_SessionNotFoundAtLaunchIsRuntimeSentinel 是上一条的起步通道:`--resume <gone>`
+// 的进程在健康检查窗口里就退出时,Run 直接交回错误(没有 RunResult)。它在 agentred 上
+// 经 remotewire.ToRPCError 过线,同样只认 agentruntime.ErrSessionNotFound —— Codex / Pi
+// 的 runtime 都在自己这一层叠上这个哨兵,Claude 不叠,远端分支的派生失败就说不出
+// 「原对话的 CLI 会话已不存在」。
+func TestRun_SessionNotFoundAtLaunchIsRuntimeSentinel(t *testing.T) {
+	Convey("Given the CLI refuses to resume a session that no longer exists", t, func() {
+		restore := SetSessionFactoryForTest(func(ccLaunchSpec) (ccSessionHandle, error) {
+			return nil, fmt.Errorf("%w: No conversation found with session ID: gone-id", claudecode.ErrSessionNotFound)
+		})
+		defer restore()
+
+		r := New()
+		ctx := context.Background()
+		defer r.CloseAllSessions(ctx)
+		_, _, err := r.Run(ctx, agentruntime.RunRequest{
+			Backend: &engine_profile_entity.Backend{
+				EngineProfile: engine_profile_entity.EngineProfile{
+					Type: string(engine_profile_entity.TypeClaudeCode),
+				},
+			},
+			SessionID:         44,
+			ProviderSessionID: "gone-id",
+			ForkSession:       true,
+			Cwd:               t.TempDir(),
+			UserText:          "branch first turn",
+		})
+
+		So(err, ShouldNotBeNil)
+		So(errors.Is(err, agentruntime.ErrSessionNotFound), ShouldBeTrue)
+		So(errors.Is(err, claudecode.ErrSessionNotFound), ShouldBeTrue)
+		So(err.Error(), ShouldContainSubstring, "gone-id")
 	})
 }
 

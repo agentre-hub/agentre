@@ -182,6 +182,12 @@ func (a *App) EditChatMessage(req *chat_svc.EditRequest) (*chat_svc.SendResponse
 	return chat_svc.Chat().Edit(a.ctx, req)
 }
 
+// ForkChatSession 从一条已完成的回复分叉出一个新对话：新对话继承归属与执行配置，
+// 带着到这条回复为止（含）的整段转录，原对话保持不变。返回新会话 id。
+func (a *App) ForkChatSession(req *chat_svc.ForkRequest) (*chat_svc.ForkResponse, error) {
+	return chat_svc.Chat().Fork(a.ctx, req)
+}
+
 // RenameChatSession 重命名会话。
 func (a *App) RenameChatSession(req *chat_svc.RenameRequest) (*chat_svc.RenameResponse, error) {
 	return chat_svc.Chat().Rename(a.ctx, req)

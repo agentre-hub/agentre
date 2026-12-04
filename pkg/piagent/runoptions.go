@@ -8,6 +8,7 @@ type runSpec struct {
 	permissionMode    PermissionMode
 	images            []Image
 	forkAnchor        string
+	clone             bool
 	captureUserAnchor bool
 }
 
@@ -24,6 +25,19 @@ func RunForkAnchor(anchor string) RunOption {
 		if strings.TrimSpace(anchor) != "" {
 			s.captureUserAnchor = true
 		}
+	}
+}
+
+// RunClone duplicates the resumed Pi session's active branch into a new session at
+// the current position before sending the prompt. It is the anchorless counterpart
+// of RunForkAnchor for a whole-session branch (ForkSession without a fork point):
+// the original session file is left untouched, and the turn continues in the cloned
+// session. Like a real fork it captures this turn's first native user entry so the
+// branch can later fork or regenerate.
+func RunClone() RunOption {
+	return func(s *runSpec) {
+		s.clone = true
+		s.captureUserAnchor = true
 	}
 }
 

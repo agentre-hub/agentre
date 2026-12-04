@@ -107,15 +107,18 @@ func (c *Client) prepareStream(ctx context.Context, prompt string, requireExactB
 		return nil, err
 	}
 	// 一次性用法:进程归这一轮所有,轮末由 Stream.Close 终止。
-	return c.prepareStreamOn(ctx, proc, true, prompt, requireExactBoundary, opts...)
+	return c.prepareStreamOn(ctx, proc, true, c.session, prompt, requireExactBoundary, opts...)
 }
 
 // prepareStreamOn 在一个**已经起来的** RPC 进程上开一轮。ownsProcess 决定这一轮结束时
 // 要不要连进程一起收掉:一次性用法(Client.Stream)归它自己,跨轮复用(Session)归会话。
+// resume 是这个进程当前所在的 Pi 原生会话标识;fork / clone 之后会话会换,由 Session
+// 把它更新成派生出来的那个 id。
 func (c *Client) prepareStreamOn(
 	ctx context.Context,
 	proc *rpcProcess,
 	ownsProcess bool,
+	resume string,
 	prompt string,
 	requireExactBoundary bool,
 	opts ...RunOption,
@@ -129,29 +132,21 @@ func (c *Client) prepareStreamOn(
 	if err := validateRunOptions(opts...); err != nil {
 		return nil, err
 	}
-	state, err := readSessionState(ctx, proc, c.session)
+	state, err := readSessionState(ctx, proc, resume)
 	if err != nil {
 		_ = proc.terminate(context.Background(), c.killGrace)
 		return nil, err
 	}
 	sessionID := state.SessionID
-	if spec.forkAnchor != "" {
-		if err := forkSession(ctx, proc, spec.forkAnchor); err != nil {
-			_ = proc.terminate(context.Background(), c.killGrace)
-			return nil, err
-		}
-		forkedState, err := readSessionState(ctx, proc, "")
+	if spec.clone || spec.forkAnchor != "" {
+		derived, err := deriveSession(ctx, proc, spec, sessionID)
 		if err != nil {
 			_ = proc.terminate(context.Background(), c.killGrace)
 			return nil, err
 		}
-		if forkedState.SessionID == sessionID {
-			_ = proc.terminate(context.Background(), c.killGrace)
-			return nil, fmt.Errorf("piagent: fork did not change session id %q", sessionID)
-		}
-		sessionID = forkedState.SessionID
-		if forkedState.Model != nil {
-			state.Model = forkedState.Model
+		sessionID = derived.SessionID
+		if derived.Model != nil {
+			state.Model = derived.Model
 		}
 	}
 	stream := newStream(proc, c.killGrace)
@@ -204,6 +199,9 @@ func validateRunOptions(opts ...RunOption) error {
 	}
 	if spec.forkAnchor != "" && strings.TrimSpace(spec.forkAnchor) != spec.forkAnchor {
 		return errors.New("piagent: invalid fork anchor")
+	}
+	if spec.clone && spec.forkAnchor != "" {
+		return errors.New("piagent: clone and fork anchor are mutually exclusive")
 	}
 	return nil
 }
@@ -289,10 +287,10 @@ func (c *Client) Text(ctx context.Context, prompt string, opts ...RunOption) (st
 	return b.String(), nil
 }
 
-// compactOn 在一个**已经起来的** RPC 进程上做一次压缩。ownsProcess 的含义同
+// compactOn 在一个**已经起来的** RPC 进程上做一次压缩。ownsProcess 与 resume 的含义同
 // prepareStreamOn。
-func (c *Client) compactOn(ctx context.Context, proc *rpcProcess, ownsProcess bool) (*Stream, error) {
-	state, err := readSessionState(ctx, proc, c.session)
+func (c *Client) compactOn(ctx context.Context, proc *rpcProcess, ownsProcess bool, resume string) (*Stream, error) {
+	state, err := readSessionState(ctx, proc, resume)
 	if err != nil {
 		if ownsProcess {
 			_ = proc.terminate(context.Background(), c.killGrace)
@@ -347,6 +345,30 @@ func readSessionState(ctx context.Context, proc *rpcProcess, expected string) (s
 	return state, nil
 }
 
+// deriveSession runs the requested native session duplication — fork at an entry or
+// clone of the whole active branch — and returns the state of the new session. Both
+// commands leave the original session file untouched; an unchanged session id means
+// the prompt would land in the original session, so it fails closed.
+func deriveSession(ctx context.Context, proc *rpcProcess, spec runSpec, current string) (sessionStateWire, error) {
+	command := "fork"
+	if spec.clone {
+		command = "clone"
+		if err := cloneSession(ctx, proc); err != nil {
+			return sessionStateWire{}, err
+		}
+	} else if err := forkSession(ctx, proc, spec.forkAnchor); err != nil {
+		return sessionStateWire{}, err
+	}
+	derived, err := readSessionState(ctx, proc, "")
+	if err != nil {
+		return sessionStateWire{}, err
+	}
+	if derived.SessionID == current {
+		return sessionStateWire{}, fmt.Errorf("piagent: %s did not change session id %q", command, current)
+	}
+	return derived, nil
+}
+
 func forkSession(ctx context.Context, proc *rpcProcess, entryID string) error {
 	const requestID = "session-fork"
 	response, err := callRPC(
@@ -368,6 +390,34 @@ func forkSession(ctx context.Context, proc *rpcProcess, entryID string) error {
 	}
 	if *result.Canceled {
 		return errors.New("piagent: fork was canceled")
+	}
+	return nil
+}
+
+// cloneSession duplicates the current active branch into a new session at the
+// current position. It is forkSession without a fork point: Pi opens a new session
+// and leaves the original session file untouched.
+func cloneSession(ctx context.Context, proc *rpcProcess) error {
+	const requestID = "session-clone"
+	response, err := callRPC(
+		ctx,
+		proc,
+		map[string]any{"id": requestID, "type": "clone"},
+		"clone",
+		requestID,
+	)
+	if err != nil {
+		return err
+	}
+	var result forkResultWire
+	if err := json.Unmarshal(response.Data, &result); err != nil {
+		return fmt.Errorf("piagent decode clone data: %w", err)
+	}
+	if result.Canceled == nil {
+		return errors.New("piagent: clone response omitted cancellation state")
+	}
+	if *result.Canceled {
+		return errors.New("piagent: clone was canceled")
 	}
 	return nil
 }
@@ -415,12 +465,12 @@ func callRPC(
 			emitRawFrame(proc, line)
 			continue
 		}
-		if command == "fork" && envelope.Type == "extension_ui_request" && extensionUIRequiresResponse(envelope.Method) {
+		if (command == "fork" || command == "clone") && envelope.Type == "extension_ui_request" && extensionUIRequiresResponse(envelope.Method) {
 			// A session_before_fork dialog may contain selected prompt text. Return
 			// only the method name and keep the full request out of diagnostics.
 			return rpcResponse{}, fmt.Errorf(
-				"piagent rpc fork requires unsupported extension UI response for method %q",
-				envelope.Method,
+				"piagent rpc %s requires unsupported extension UI response for method %q",
+				command, envelope.Method,
 			)
 		}
 		emitRawFrame(proc, line)

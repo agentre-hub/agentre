@@ -131,12 +131,17 @@ func New() *Runtime {
 // isModeSwitchable 为真,PermissionModePill 才会渲染出来供 e2e 观测
 // (fake 不真的执行权限模式,只是让这块 UI 有观测对象)。fake 实际消费注入的
 // MCPServers(调各 tool endpoint),但不真正执行 LLM,只回显文本。
+//
+// CapForkSession 让前端在回复上传 onFork,分叉图标才出现在 e2e 里(spec
+// 2026-12-04 决策 5 按能力门控);fake 不真的派生 CLI 会话,Run 只保证
+// ForkSession 那一轮报出的 provider 会话 id 与源不同(见 Run)。
 func (r *Runtime) Capabilities() capability.Capabilities {
 	return capability.Capabilities{
 		Set: map[capability.Capability]bool{
 			capability.CapAbort:         true,
 			capability.CapMCPTools:      true,
 			capability.CapSetPermission: true,
+			capability.CapForkSession:   true,
 		},
 	}
 }
@@ -144,8 +149,16 @@ func (r *Runtime) Capabilities() capability.Capabilities {
 // Run 把 ReplyPrefix+UserText 分片流式发送后 emit Done。
 func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan agentruntime.Event, *agentruntime.RunResult, error) {
 	out := make(chan agentruntime.Event, 8)
+	// 分支首轮(req.ForkSession)要从 req.ProviderSessionID 派生出**新的** provider
+	// 会话:chat_svc 拿报回的 id 认领分支,报回源 id 会被判成派生失败。fake 的 id 由
+	// 会话 id 得来(分支是另一条会话行,天然与源不同);两者撞上时退一步换个 id,
+	// 绝不把分支钉回源会话 —— 硬不变量是分叉不改写原会话。
+	providerSessionID := fmt.Sprintf("e2e-fake-%d", req.SessionID)
+	if req.ForkSession && providerSessionID == req.ProviderSessionID {
+		providerSessionID += "-fork"
+	}
 	result := &agentruntime.RunResult{
-		ProviderSessionID: fmt.Sprintf("e2e-fake-%d", req.SessionID),
+		ProviderSessionID: providerSessionID,
 		Model:             "e2e-fake-model",
 		ContextWindow:     ContextWindowTokens,
 	}

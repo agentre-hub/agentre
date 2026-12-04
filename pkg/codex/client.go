@@ -278,6 +278,99 @@ func (s *Session) RewindTo(ctx context.Context, anchor string) (string, error) {
 	return res.Thread.ID, nil
 }
 
+// ErrThreadNotFound 表示**派生源**的 thread 在 CLI 侧已经不在了:线程被清理、或它的
+// rollout 文件被删。只有 ForkThread 会用它标记源线程的报错 —— 普通轮次里的同类报文
+// 语义不同(那一轮自己的线程),不在这里归类。
+var ErrThreadNotFound = errors.New("codex: source thread no longer exists")
+
+// forkSourceGoneMarkers 是 app-server 报「源线程不在」的实测报文(codex-cli 0.172.0,
+// 都是 JSON-RPC -32600):thread/fork 找不到 rollout、分叉前读轮次时线程没被装载、
+// 线程曾经存在但 rollout 文件随后被删。
+var forkSourceGoneMarkers = []string{
+	"no rollout found for thread id",
+	"thread not loaded:",
+	"missing source rollout",
+}
+
+// classifyForkSourceGone 把「源线程已不在」的 rpc 报错包成 ErrThreadNotFound,原错误
+// 留在链上(errors.Is 仍命中 *rpcError);其余错误原样返回。
+func classifyForkSourceGone(err error) error {
+	var rpc *rpcError
+	if !errors.As(err, &rpc) {
+		return err
+	}
+	message := strings.ToLower(rpc.Message)
+	for _, marker := range forkSourceGoneMarkers {
+		if strings.Contains(message, marker) {
+			return fmt.Errorf("%w: %w", ErrThreadNotFound, err)
+		}
+	}
+	return err
+}
+
+// ForkThread 从当前 thread **派生**出一条新线程(thread/fork),原 thread 一行不动。
+//
+// turnsAfter 是分叉点**之后**的轮数(十进制,chat_svc 按 user msg count 算):空 / "0"
+// = 整条 thread 都带过去(省略 lastTurnId);N > 0 = 只带到倒数第 N 轮为止(含),
+// 其后那 N 轮留在原线程。派生成功后会话切到新线程,下一轮 turn/start 落在新线程上。
+//
+// 绝不调用 thread/revert:那是原地截断,会改写原对话(见 spec 2026-12-04 决策 9)。
+//
+// 也绝不调用 thread/resume 源线程:resume 会把本进程变成该线程的 active writer,
+// 于是源对话自己的 app-server 再续聊就报 "thread <id> already has an active writer"。
+// thread/fork 自己按 threadId 从磁盘装载线程,不需要先 resume(实机 codex-cli 0.172.0 验证)。
+func (s *Session) ForkThread(ctx context.Context, turnsAfter string) (string, error) {
+	s.turnMu.Lock()
+	defer s.turnMu.Unlock()
+	sourceID := strings.TrimSpace(s.ID())
+	if sourceID == "" {
+		return "", errors.New("codex: missing thread id for fork")
+	}
+	turns, err := forkTurnsAfter(turnsAfter)
+	if err != nil {
+		return "", err
+	}
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return "", errors.New("codex: session closed")
+	}
+	params := threadParams(s.client, runSpec{
+		cwd:      s.client.cwd,
+		sandbox:  s.client.sandbox,
+		approval: s.client.approval,
+	})
+	params["threadId"] = sourceID
+	if turns > 0 {
+		// fork 到倒数第 turns+1 轮为止,其后的 turns 轮不带过去。
+		lastTurnID, err := nthNewestTurnID(ctx, s.app, sourceID, turns+1)
+		if err != nil {
+			return "", classifyForkSourceGone(err)
+		}
+		params["lastTurnId"] = lastTurnID
+	}
+	raw, err := s.app.Call(ctx, appMethodThreadFork, params)
+	if err != nil {
+		return "", classifyForkSourceGone(err)
+	}
+	var res appThreadResponse
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return "", err
+	}
+	forkedID := strings.TrimSpace(res.Thread.ID)
+	if forkedID == "" {
+		return "", errors.New("codex: thread/fork response missing id")
+	}
+	s.mu.Lock()
+	s.sid = forkedID
+	// 与 thread/resume 后一致:后续 turn 按分叉响应回报的 model 跑。
+	s.model = strings.TrimSpace(res.Model)
+	s.threadReady = true
+	s.mu.Unlock()
+	return forkedID, nil
+}
+
 func (s *Session) ActiveStream() *Stream {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -336,28 +429,70 @@ type appThreadTurnsListResponse struct {
 	} `json:"data"`
 }
 
-func revertLastTurns(ctx context.Context, app *appClient, threadID string, numTurns int) (appThreadResponse, error) {
+// listTurnIDs 按最近在前(desc)读出最近 limit 轮 turn 的 id,第 0 项最新。
+func listTurnIDs(ctx context.Context, app *appClient, threadID string, limit int) ([]string, error) {
 	raw, err := app.Call(ctx, appMethodThreadTurnsList, map[string]any{
 		"threadId":      threadID,
-		"limit":         numTurns,
+		"limit":         limit,
 		"sortDirection": "desc",
 		"itemsView":     "summary",
 	})
 	if err != nil {
-		return appThreadResponse{}, err
+		return nil, err
 	}
 	var page appThreadTurnsListResponse
 	if err := json.Unmarshal(raw, &page); err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(page.Data))
+	for _, turn := range page.Data {
+		ids = append(ids, turn.ID)
+	}
+	return ids, nil
+}
+
+// nthNewestTurnID 取倒数第 nth 轮(1 = 最新)的 turn id。
+func nthNewestTurnID(ctx context.Context, app *appClient, threadID string, nth int) (string, error) {
+	ids, err := listTurnIDs(ctx, app, threadID, nth)
+	if err != nil {
+		return "", err
+	}
+	if len(ids) < nth {
+		return "", fmt.Errorf("codex: cannot fork %d turns after the fork point: thread contains %d", nth-1, len(ids))
+	}
+	id := strings.TrimSpace(ids[nth-1])
+	if id == "" {
+		return "", errors.New("codex: thread/turns/list response missing turn id")
+	}
+	return id, nil
+}
+
+// forkTurnsAfter 解析 ForkThread 的 turnsAfter:空串 = 0(整段分叉)。
+func forkTurnsAfter(raw string) (int, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, nil
+	}
+	turns, err := strconv.Atoi(raw)
+	if err != nil || turns < 0 {
+		return 0, fmt.Errorf("codex: invalid fork turns-after value %q", raw)
+	}
+	return turns, nil
+}
+
+func revertLastTurns(ctx context.Context, app *appClient, threadID string, numTurns int) (appThreadResponse, error) {
+	ids, err := listTurnIDs(ctx, app, threadID, numTurns)
+	if err != nil {
 		return appThreadResponse{}, err
 	}
-	if len(page.Data) < numTurns {
-		return appThreadResponse{}, fmt.Errorf("codex: cannot revert %d turns: thread contains %d", numTurns, len(page.Data))
+	if len(ids) < numTurns {
+		return appThreadResponse{}, fmt.Errorf("codex: cannot revert %d turns: thread contains %d", numTurns, len(ids))
 	}
-	beforeTurnID := strings.TrimSpace(page.Data[numTurns-1].ID)
+	beforeTurnID := strings.TrimSpace(ids[numTurns-1])
 	if beforeTurnID == "" {
 		return appThreadResponse{}, errors.New("codex: thread/turns/list response missing turn id")
 	}
-	raw, err = app.Call(ctx, appMethodThreadRevert, map[string]any{
+	raw, err := app.Call(ctx, appMethodThreadRevert, map[string]any{
 		"threadId":     threadID,
 		"beforeTurnId": beforeTurnID,
 	})
