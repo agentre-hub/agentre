@@ -23,8 +23,8 @@ func TestWatcher_GivenTheDaemonSpeaksAnotherProtocolVersion_WhenDialing_ThenRepo
 		kc.EXPECT().Get("agentre-daemon-token-7").Return("tok", nil).AnyTimes()
 		kc.EXPECT().Get("agentre-device-fingerprint").Return("fp", nil).AnyTimes()
 		dial.EXPECT().Open(gomock.Any(), gomock.Any()).
-			Return(nil, client.PeerProtocolVersionError("0.2.0")).AnyTimes()
-		repo.EXPECT().UpdateLastSeen(gomock.Any(), int64(7), gomock.Any(), "protocol_mismatch:0.2.0").
+			Return(nil, client.PeerProtocolVersionError("0.3.0")).AnyTimes()
+		repo.EXPECT().UpdateLastSeen(gomock.Any(), int64(7), gomock.Any(), "protocol_mismatch:0.3.0").
 			Return(nil).AnyTimes()
 
 		ctx, cancel := context.WithCancel(context.Background())
@@ -37,6 +37,6 @@ func TestWatcher_GivenTheDaemonSpeaksAnotherProtocolVersion_WhenDialing_ThenRepo
 		w.Wait()
 
 		So(got.Online, ShouldBeFalse)
-		So(got.LastError, ShouldEqual, "protocol_mismatch:0.2.0")
+		So(got.LastError, ShouldEqual, "protocol_mismatch:0.3.0")
 	})
 }
