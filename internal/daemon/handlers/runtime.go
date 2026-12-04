@@ -1531,7 +1531,7 @@ func (h *RuntimeHandlers) fanout(em *sessionEmitter, owner *runtimeSession, ch <
 // 占着会话表,到达的插话照样解得出会话,另起的一轮照样被拒。
 func (h *RuntimeHandlers) settlePiTurn(em *sessionEmitter, owner *runtimeSession, scribe *turnTranscript, result *agentruntime.RunResult, frame wire.RunResultDoneFrame) *steerReplay {
 	var leftover []agentruntime.ConsumedSteer
-	if frame.StopErrMsg == "" && !h.piAbortRequested(owner) && h.canReplaySteers(em, owner.origin) {
+	if frame.StopErrMsg == "" && !h.piAbortRequested(owner) && h.canReplaySteers(em, owner.origin, result) {
 		leftover = h.takeLeftoverSteers(em, owner.origin)
 	}
 	var holder *runtimeSession
@@ -1636,7 +1636,7 @@ func (h *RuntimeHandlers) replayLeftoverSteers(em *sessionEmitter, origin *turnO
 	if origin == nil || frame.StopErrMsg != "" {
 		return nil, nil
 	}
-	if !h.canReplaySteers(em, origin) {
+	if !h.canReplaySteers(em, origin, result) {
 		return nil, nil
 	}
 	stop, ok := liveTurnStops.succeed(em.rid, prev)
@@ -1651,11 +1651,25 @@ func (h *RuntimeHandlers) replayLeftoverSteers(em *sessionEmitter, origin *turnO
 	return leftover, next
 }
 
-// canReplaySteers 在取走插话之前问一句:这一轮用的账号配置还能不能再用。不能用就一条也不
-// 取 —— 续跑会拿失效的配置开新的一轮;插话留在 backend 里,等下一轮带上。
-func (h *RuntimeHandlers) canReplaySteers(em *sessionEmitter, origin *turnOrigin) bool {
+// canReplaySteers 在取走插话之前问一句:这一轮之后还能不能续跑。不能就一条也不取,插话留在
+// backend 里,等下一轮带上。两种情况不能续:
+//   - 这一轮用的账号配置已不能再用 —— 续跑会拿失效的配置开新的一轮;
+//   - 这一轮是分支首轮(fork_session),backend 却没报出一个**不同于来源**的新会话。续跑的那一轮
+//     不再分叉、只续 provider_session_id(见 openSteerReplay),那就是原对话的会话 —— 插话会被
+//     写进原对话,违反分叉的硬不变量。
+func (h *RuntimeHandlers) canReplaySteers(em *sessionEmitter, origin *turnOrigin, result *agentruntime.RunResult) bool {
 	if origin == nil {
 		return false
+	}
+	if origin.req.ForkSession {
+		source := strings.TrimSpace(origin.req.ProviderSessionID)
+		if derived := providerSessionIDOf(result); derived == "" || derived == source {
+			logger.Ctx(em.ctx).Error("handlers.RuntimeHandlers.canReplaySteers: fork turn reported no new provider session; leftover steers wait for the next turn",
+				zap.String("conversationId", em.conversationID),
+				zap.String("sourceProviderSessionId", source),
+				zap.String("reportedProviderSessionId", derived))
+			return false
+		}
 	}
 	if h.accountDataGone(origin.engineProfile) {
 		logger.Ctx(em.ctx).Warn("handlers.RuntimeHandlers.canReplaySteers: account data is no longer usable; leftover steers wait for the next turn",

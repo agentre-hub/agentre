@@ -125,8 +125,8 @@ export type TranscriptRenderContextValue = {
    */
   onFork?: (messageId: number) => void;
   /**
-   * 这条回复是否可分叉（后端能力集里有没有 fork）。不传视为可分叉 —— 只传
-   * `onFork` 的只读宿主不用额外判。
+   * 这条回复此刻是否可分叉：宿主按后端逐条判定的资格（桌面端是 LoadSession 交回的
+   * 可分叉回复列表）；后端是否支持分叉由宿主传不传 `onFork` 决定。不传视为可分叉。
    */
   canFork?: (messageId: number) => boolean;
   /**

@@ -436,6 +436,28 @@ func TestFork_BranchTitleSuffixFollowsLanguage(t *testing.T) {
 	}
 }
 
+// Given 原对话没有标题(首条消息只有图片时标题就是空的,界面显示「未命名会话」), When 分叉,
+// Then 分支标题同样留空 —— 不能只剩一截「 · 分支」:非空标题会绕过界面的「未命名」兜底,
+// 侧栏上就挂着一个以分隔符打头的标题。
+func TestFork_UntitledSourceLeavesTheBranchUntitled(t *testing.T) {
+	for _, title := range []string{"", "   "} {
+		t.Run("title="+title, func(t *testing.T) {
+			m := setupChatTest(t)
+			ctx := i18n.WithLanguage(m.ctx, "zh-cn")
+			f := newForkFixture(t)
+			f.sess.Title = title
+			expectForkReads(m, ctx, f)
+			expectForkBackend(m, ctx, f.sess, engine_profile_entity.TypeClaudeCode)
+			created, _ := expectForkWrites(t, m, 900)
+
+			_, err := m.svc.Fork(ctx, &chat_svc.ForkRequest{SessionID: f.sess.ID, MessageID: f.at.ID})
+
+			require.NoError(t, err)
+			assert.Empty(t, created.Title)
+		})
+	}
+}
+
 // TestFork_RejectsInvalidRequest 缺参不查库。
 func TestFork_RejectsInvalidRequest(t *testing.T) {
 	m := setupChatTest(t)

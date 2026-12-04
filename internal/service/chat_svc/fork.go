@@ -8,6 +8,7 @@ package chat_svc
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/cago-frame/cago/database/db"
@@ -78,8 +79,9 @@ func (s *chatSvc) Fork(ctx context.Context, req *ForkRequest) (*ForkResponse, er
 	}
 
 	// 标题后缀是新文案,建档那一刻按语言取一次落库(与导入缺口说明同一条 i18n.T 出口);
-	// 原标题是动态内容,原样保留。
-	branch := forkedSession(sess, at, be, anchor, i18n.T(ctx, code.ChatForkBranchTitleSuffix))
+	// 原标题是动态内容,原样保留。原对话没有标题时分支也不带标题:只剩一截后缀的标题
+	// 会绕过界面的「未命名会话」兜底,显示成以分隔符打头的一行。
+	branch := forkedSession(sess, at, be, anchor, branchTitle(ctx, sess.Title))
 	if err := copyForkedTranscript(ctx, branch, prefix); err != nil {
 		return nil, operationFailedWithCause(ctx, err,
 			zap.Int64("sessionId", sess.ID), zap.Int64("messageId", at.ID))
@@ -135,7 +137,7 @@ func forkedSession(
 	at *chat_entity.Message,
 	be *engine_profile_entity.Backend,
 	anchor string,
-	titleSuffix string,
+	title string,
 ) *chat_entity.Session {
 	// 分叉那一刻就是分支的最后活动：侧栏按它倒序，分支要排在最上面；复制来的历史
 	// 用户都看过，所以同时标为已读。
@@ -146,7 +148,7 @@ func forkedSession(
 		AgentID:                sess.AgentID,
 		ProjectID:              sess.ProjectID,
 		Purpose:                sess.Purpose,
-		Title:                  sess.Title + titleSuffix,
+		Title:                  title,
 		AgentStatus:            "idle",
 		Status:                 consts.ACTIVE,
 		Cwd:                    sess.Cwd,
@@ -172,6 +174,15 @@ func forkedSession(
 		branch.PendingForkAnchor = anchor
 	}
 	return branch
+}
+
+// branchTitle 是分支对话的标题:原标题 + 按语言取的「分支」后缀;原标题为空(或只有空白)
+// 时交回空串,让界面照常显示「未命名会话」。
+func branchTitle(ctx context.Context, sourceTitle string) string {
+	if strings.TrimSpace(sourceTitle) == "" {
+		return ""
+	}
+	return sourceTitle + i18n.T(ctx, code.ChatForkBranchTitleSuffix)
 }
 
 // copyForkedTranscript 在一个事务里建新会话并逐条写入复制过来的消息(连同正文块):
