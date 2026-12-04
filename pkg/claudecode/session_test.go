@@ -632,6 +632,51 @@ func TestSession_OpenSessionRejectsResumeMissing(t *testing.T) {
 		"错误文案必须包含 CLI 真实 stderr，方便用户排查")
 }
 
+// TestSession_TurnResultFrameSessionNotFound 复刻实机(Claude Code 2.1.332):分支首轮
+// `--resume <gone-id> --fork-session --session-id <new>` 的进程熬过了 OpenSession 的
+// 健康检查窗口,把失败写进一条 is_error 的终态帧(见 e2e/scratch/2026-12-04-chat-fork-branch-r3/
+// logs/claude-missing-fork.out),而不是先退出。
+//
+// 终态帧赢了与 exit/stderr 的竞速,所以「这是会话已不存在」必须在解码那一层就成立 ——
+// 否则这一轮交给上层的只是一段原始英文。
+func TestSession_TurnResultFrameSessionNotFound(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	const resultFrame = `{"type":"result","subtype":"error_during_execution","duration_ms":0,` +
+		`"duration_api_ms":0,"is_error":true,"num_turns":0,"session_id":"sess-new",` +
+		`"errors":["No conversation found with session ID: gone-id"]}`
+
+	c := New(WithBinary("fake"), pipeSpawner(t, func(stdin io.Reader, stdout io.Writer) {
+		// 先阻塞等 user frame,熬过 OpenSession 的健康检查窗口;拿到帧后按实机写终态
+		// 错误帧再 exit 1(与 stdout 帧同一句话的 stderr 也一并写上)。
+		sc := bufio.NewScanner(stdin)
+		if !sc.Scan() {
+			return
+		}
+		writeFrame(stdout, resultFrame)
+	}, withExitCode(1), withStderr("No conversation found with session ID: gone-id\n")))
+
+	sess, err := c.OpenSession(ctx, Resume("gone-id"), ForkSession())
+	require.NoError(t, err, "进程熬过了健康检查窗口,错误随终态帧到达")
+	t.Cleanup(func() { _ = sess.Close(context.Background()) })
+
+	ch, err := sess.Turn(ctx, "分支第一条")
+	require.NoError(t, err)
+
+	var errEvents []Event
+	for ev := range ch {
+		if ev.Kind == EventError {
+			errEvents = append(errEvents, ev)
+		}
+	}
+	require.Len(t, errEvents, 1, "终态帧的 is_error 要交出一张错误事件")
+	require.NotNil(t, errEvents[0].Err)
+	assert.ErrorIs(t, errEvents[0].Err, ErrSessionNotFound)
+	assert.ErrorIs(t, errEvents[0].Err, ErrAPIError)
+	assert.Contains(t, errEvents[0].Err.Error(), "No conversation found with session ID: gone-id")
+}
+
 // TestSession_OpenSessionHealthyPassesCheckWindow 健康路径回归：进程 spawn 后只
 // 阻塞读 stdin（典型的 claude --print 流式守护行为），200ms 健康检查窗口里没退出
 // 也没首帧 → OpenSession 必须正常返回 Session。
@@ -2524,6 +2569,68 @@ func TestSession_ResultIsError_ErrorsArrayOnly(t *testing.T) {
 	assert.Equal(t, []EventKind{EventError, EventDone}, kinds)
 	require.NotNil(t, events[0].Err)
 	assert.Contains(t, events[0].Err.Error(), "No message found with message.uuid")
+}
+
+// TestSession_ResultError_SessionNotFound 钉住「终态帧说源会话不存在」这条通道。
+//
+// 现场(Claude Code 2.1.332,分支首轮 --resume <missing> --fork-session):CLI 先用
+// stdout 回一条 is_error 的终态帧,失败原因只写在 errors[] 里:
+//
+//	{"type":"result","subtype":"error_during_execution","is_error":true,
+//	 "result":null,"errors":["No conversation found with session ID: <id>"]}
+//
+// stderr 里是同一句话、exit 1,但终态帧先到,resultErrorEvent 把它翻成裸
+// *APIError —— classifyStderr 认得的「会话已不存在」在 result 帧这条路上丢了,
+// 上层只能拿到一段英文原文,派生失败被当成普通错误。两条通道必须共用同一个
+// 匹配器:命中时 Err 既保留原文,也要让 errors.Is(err, ErrSessionNotFound) 命中。
+func TestSession_ResultError_SessionNotFound(t *testing.T) {
+	cases := []struct {
+		name string
+		line string
+	}{
+		{
+			name: "errors array",
+			line: `{"type":"result","subtype":"error_during_execution","is_error":true,"result":null,` +
+				`"session_id":"sess-new","errors":["No conversation found with session ID: gone-id"]}`,
+		},
+		{
+			name: "result text",
+			line: `{"type":"result","subtype":"success","is_error":true,` +
+				`"result":"No conversation found with session ID: gone-id","session_id":"sess-new"}`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &Session{}
+			events, isResult := s.parseLine([]byte(tc.line))
+
+			require.True(t, isResult)
+			require.NotEmpty(t, events)
+			require.Equal(t, EventError, events[0].Kind)
+			require.NotNil(t, events[0].Err)
+
+			assert.ErrorIs(t, events[0].Err, ErrSessionNotFound)
+			assert.ErrorIs(t, events[0].Err, ErrAPIError, "既有 API 错误分类不能被吞掉")
+			assert.Contains(t, events[0].Err.Error(), "No conversation found with session ID: gone-id")
+		})
+	}
+}
+
+// TestSession_ResultError_UnrelatedIsNotSessionNotFound 是上一条的对照:普通的终态
+// 失败(API 403)与「会话已不存在」是两件事,不能被同一个匹配器误伤 —— 误判成会话
+// 不存在会让 mapProviderSessionError 清掉一个其实还有效的 provider 会话 id。
+func TestSession_ResultError_UnrelatedIsNotSessionNotFound(t *testing.T) {
+	const line = `{"type":"result","subtype":"success","is_error":true,"terminal_reason":"api_error",` +
+		`"result":"Failed to authenticate. API Error: 403","session_id":"sess-403"}`
+
+	s := &Session{}
+	events, isResult := s.parseLine([]byte(line))
+
+	require.True(t, isResult)
+	require.NotEmpty(t, events)
+	require.NotNil(t, events[0].Err)
+	assert.NotErrorIs(t, events[0].Err, ErrSessionNotFound)
+	assert.ErrorIs(t, events[0].Err, ErrAPIError)
 }
 
 // fakeResumeBootstrap 复刻 CLI(2.1.x)用 --resume 重开一个会话后的真实首帧序列:第一条

@@ -1391,21 +1391,35 @@ func apiErrorEvent(f rawFrame, sid string) (Event, bool) {
 //
 // 正文有三处可能:`result` 正文、顶层 `error` 分类码、`errors` 数组。三处都空才
 // 认输 —— 少看一处,那一类失败就静默成一轮空回答(见 Errors 字段注释)。
+//
+// 分类:`result` 帧说的可能是「要恢复 / 派生的源会话已不存在」(真实 CLI 在
+// `--resume <missing> --fork-session` 时回 `errors:["No conversation found with
+// session ID: …"]`,与 stderr 同一句话、只是先到)。这条事实由 isSessionNotFoundText
+// 与 classifyStderr 共用:命中时 Err 仍带原文,同时 errors.Is 命中 ErrSessionNotFound,
+// 上层才能把分支首轮失败说成「原对话的 CLI 会话已不存在」。
 func resultErrorEvent(f rawFrame, sid string, sawError bool) (Event, bool) {
 	if !f.IsError || sawError {
 		return Event{}, false
 	}
-	text := f.resultText()
-	if text == "" {
-		text = f.errorCode()
-	}
-	if text == "" {
-		text = f.errorsText()
+	// 三个候选位置一次取出:第一个非空的当正文,分类则在三处里任找一处。
+	candidates := []string{f.resultText(), f.errorCode(), f.errorsText()}
+	text := ""
+	for _, candidate := range candidates {
+		if candidate != "" {
+			text = candidate
+			break
+		}
 	}
 	if text == "" {
 		return Event{}, false
 	}
-	return Event{Kind: EventError, SessionID: sid, Err: &APIError{Text: text, Code: f.errorCode()}}, true
+	err := &APIError{Text: text, Code: f.errorCode()}
+	if isSessionNotFoundText(candidates...) {
+		// 两个 sentinel 都要命中:ErrSessionNotFound 给「源会话已不存在」的分类,
+		// ErrAPIError 是这条通道既有的分类,不能因为分清来源就丢掉。
+		return Event{Kind: EventError, SessionID: sid, Err: fmt.Errorf("%w: %w", ErrSessionNotFound, err)}, true
+	}
+	return Event{Kind: EventError, SessionID: sid, Err: err}, true
 }
 
 // firstAssistantText 返回 assistant message.content 里第一个非空 text block 的文本;

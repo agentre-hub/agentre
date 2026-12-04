@@ -57,15 +57,35 @@ func (e *ProcessExitError) Error() string {
 	return fmt.Sprintf("claudecode: exit %d: %s", e.Code, e.Stderr)
 }
 
+// sessionNotFoundMarkers 是 CLI 说「要恢复的 provider 会话已经不存在」时用的文案。
+// stderr 与终态 result 帧两条通道报的是同一个事实，必须共用这一份匹配器：同一句
+// 话换条通道到达就换了分类，正是派生失败被当成普通错误的原因。
+var sessionNotFoundMarkers = []string{
+	// 真实 Claude Code CLI（resume 失效）输出："No conversation found with session ID: <id>"
+	// 历史变体保留兜底：旧版本 / SDK 直连可能写 "Conversation not found ..."。
+	"no conversation found",
+	"conversation not found",
+	"no resumable conversation",
+}
+
+// isSessionNotFoundText 报告这些 CLI 文案里是否有一条在说「要恢复的会话已不存在」。
+// 终态帧把同一句话分摊在 result / error 分类码 / errors[] 三处，任一命中即可。
+func isSessionNotFoundText(texts ...string) bool {
+	for _, text := range texts {
+		low := strings.ToLower(text)
+		for _, marker := range sessionNotFoundMarkers {
+			if strings.Contains(low, marker) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // classifyStderr 把 stderr 文本 + exit code 映射到 sentinel error。未识别且 exit
 // 非 0 时返回 *ProcessExitError 让上层结构化解析。
 func classifyStderr(stderr string, exitCode int) error {
-	low := strings.ToLower(stderr)
-	// 真实 Claude Code CLI（resume 失效）输出："No conversation found with session ID: <id>"
-	// 历史变体保留兜底：旧版本 / SDK 直连可能写 "Conversation not found ..."。
-	if strings.Contains(low, "no conversation found") ||
-		strings.Contains(low, "conversation not found") ||
-		strings.Contains(low, "no resumable conversation") {
+	if isSessionNotFoundText(stderr) {
 		return fmt.Errorf("%w: %s", ErrSessionNotFound, strings.TrimSpace(stderr))
 	}
 	if exitCode == 0 {
