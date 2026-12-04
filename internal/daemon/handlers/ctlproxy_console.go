@@ -28,7 +28,7 @@ type CtlAccount interface {
 	Send(ctx context.Context, in ctlaccount.SendInput) (ctlaccount.Reply, error)
 	Wait(ctx context.Context, id string, timeout time.Duration) (ctlaccount.Reply, error)
 	Stop(ctx context.Context, id string) (ctlaccount.StopReply, error)
-	Follow(ctx context.Context, id string, from int64, fn func(*agentrewire.DurableNotification)) (string, error)
+	Follow(ctx context.Context, id string, from int64, fn func(*agentrewire.DurableNotification), status func(string)) (string, error)
 	ListSessions(ctx context.Context, f ctlaccount.SessionFilter) ([]ctlaccount.SessionRow, error)
 	GetSession(ctx context.Context, id string) (*ctlaccount.SessionDetail, error)
 	Messages(ctx context.Context, id string, last int, before int64, full bool) (ctlaccount.MessagesPage, error)
@@ -223,6 +223,11 @@ type consoleCard struct {
 	stop       context.CancelFunc
 	startedAt  time.Time
 	progress   ctlCardProgress
+	// async 是异步 send 的卡(agrctl_async):状态归注入方,子会话等用户输入 / 恢复运行时
+	// 跟着翻(spec 2026-12-04「升级与运行中」)。shown 是卡上此刻的那个运行态,只由跟随
+	// goroutine 读写。
+	async bool
+	shown string
 
 	followed chan struct{} // 跟随结束时关上;status 此后可读
 	status   string
@@ -241,6 +246,7 @@ func (p *ctlProxy) startConsoleCard(
 	c := &consoleCard{
 		inj: p.deps.Cards, owner: owner, toolCallID: binding.ToolCallID, child: reply.ConversationID, acct: acct,
 		ctx: cctx, stop: stop, startedAt: time.Now(), progress: newCtlCardProgress(), followed: make(chan struct{}),
+		async: binding.Async, shown: ctlaccount.StatusRunning,
 	}
 	c.inject(agentruntime.SubagentStarted{ToolCallID: c.toolCallID, Info: agentruntime.SubagentInfo{
 		Kind: binding.Kind(), Origin: agentruntime.SubagentOriginAgrctl, Isolated: req.Isolated,
@@ -248,7 +254,7 @@ func (p *ctlProxy) startConsoleCard(
 	}})
 	go func() {
 		defer close(c.followed)
-		status, err := acct.Follow(cctx, c.child, 0, c.mirror)
+		status, err := acct.Follow(cctx, c.child, 0, c.mirror, c.followStatus)
 		if err != nil {
 			logger.Ctx(cctx).Warn("handlers.consoleCard.follow: following the child failed; steps until it ends may be missing",
 				zap.String("conversationId", owner.conversationID), zap.String("childConversationId", c.child), zap.Error(err))
@@ -263,6 +269,18 @@ func (c *consoleCard) mirror(n *agentrewire.DurableNotification) {
 	if events := c.progress.frame(c.toolCallID, n); len(events) > 0 {
 		c.inject(events...)
 	}
+}
+
+// followStatus 把跟随读到的子会话运行态落到异步卡上:等待输入 → 等待中,恢复 → 运行中;
+// 收口的状态留给 finish / detach 写终态。--wait 卡的运行中状态不归这里,不写。
+func (c *consoleCard) followStatus(status string) {
+	if !c.async || status == c.shown || (status != ctlaccount.StatusWaiting && status != ctlaccount.StatusRunning) {
+		return
+	}
+	c.shown = status
+	c.inject(agentruntime.SubagentProgress{ToolCallID: c.toolCallID, Info: agentruntime.SubagentInfo{
+		Origin: agentruntime.SubagentOriginAgrctl, Status: status,
+	}})
 }
 
 // finish 等跟随把子轮的最后几步交完,再写终态。

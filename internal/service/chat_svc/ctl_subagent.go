@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	cagoblocks "github.com/cago-frame/agents/agent/blocks"
@@ -16,12 +17,14 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/session_dispatch_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/ctlbind"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/session_dispatch_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
 
@@ -168,6 +171,9 @@ type ctlSendWatch struct {
 	binding  ctlSendSink
 	pending  *ctlSendPendingBind // 挂在父轮上、还没解析的绑定
 	finished bool
+	// stopRequested 用户停过这条子会话(noteCtlSendChildStop)。只有重启后继续跟的卡读它:
+	// 那一轮没有进程内的轮次结果,会话行只会落成 idle,分不出完成还是被停。
+	stopRequested atomic.Bool
 
 	wake   chan struct{}
 	quit   chan struct{}
@@ -209,6 +215,18 @@ func (w *ctlSendWatch) signal() {
 	case w.wake <- struct{}{}:
 	default:
 	}
+}
+
+// noteCtlSendChildStop 是 Stop 的接入点:有登记就记下「这条子会话被用户停了」,交回撤销
+// 函数(停止没生效时撤回)。必须先于停止本身落库 —— 跟进方一看到会话行收口就会收尾。
+func (s *chatSvc) noteCtlSendChildStop(childSessionID int64) (undo func()) {
+	v, ok := s.ctlSendWatches.Load(childSessionID)
+	if !ok {
+		return func() {}
+	}
+	w := v.(*ctlSendWatch)
+	w.stopRequested.Store(true)
+	return func() { w.stopRequested.Store(false) }
 }
 
 // enqueueStatus 子会话开始 / 结束等用户输入:状态排进同一条队列,不另起 goroutine,排在它
@@ -686,16 +704,20 @@ func childStatusOf(ev agentruntime.Event) string {
 	return ""
 }
 
-// done 是收尾那一帧:子轮最终文本、工具数、用量与耗时。
+// done 是收尾那一帧:子轮最终文本、工具数、用量与耗时。startedAt 为零(重启后查不到这次
+// send 何时派发)时不报耗时,不拿重启时刻冒充。
 func (p *ctlSendProgress) done(toolCallID string, out CtlSendOutcome, startedAt time.Time) agentruntime.SubagentDone {
-	return agentruntime.SubagentDone{ToolCallID: toolCallID, Info: agentruntime.SubagentInfo{
+	info := agentruntime.SubagentInfo{
 		Origin:      agentruntime.SubagentOriginAgrctl,
 		Status:      string(out.Status),
 		FinalText:   out.FinalText,
 		ToolUses:    p.toolUses,
 		TotalTokens: p.inputTokens + p.outputTokens,
-		DurationMs:  int(time.Since(startedAt).Milliseconds()),
-	}}
+	}
+	if !startedAt.IsZero() {
+		info.DurationMs = int(time.Since(startedAt).Milliseconds())
+	}
+	return agentruntime.SubagentDone{ToolCallID: toolCallID, Info: info}
 }
 
 // apply 把一帧经 dispatcher 落进卡所在的累加器(带实时事件),并照 applyLive 的口径扇出给
@@ -1402,9 +1424,13 @@ var ctlSendResumePort = func(s *chatSvc) ctlSendRemotePort {
 }
 
 // resumeCtlSendSink 为一张重启后仍未收尾的卡造写入端:本机父会话写回原消息,远端父会话
-// 经注入 RPC 推给 agentred。startedAt 取本轮跟进的起点(耗时从重启后算)。
+// 经注入 RPC 推给 agentred。步数接着卡上已记下的数往下记,耗时从这次 send 派发的时刻算
+// (ctlSendDispatchedAt),都不从重启那一刻重来。
 func (s *chatSvc) resumeCtlSendSink(ctx context.Context, card transcript_repo.OpenAgrctlCard, host *chat_entity.Message) ctlSendSink {
 	binding := ctlbind.Binding{ToolCallID: card.ToolCallID, Async: true}
+	progress := newCtlSendProgress(binding)
+	progress.toolUses = card.ToolUses
+	startedAt := ctlSendDispatchedAt(ctx, card)
 	if card.Remote {
 		port := ctlSendResumePort(s)
 		release := func() {}
@@ -1421,13 +1447,36 @@ func (s *chatSvc) resumeCtlSendSink(ctx context.Context, card transcript_repo.Op
 		}
 		return &ctlSendRemote{
 			port: port, release: sync.OnceFunc(release), sessionID: card.SessionID, child: card.ChildSessionID,
-			toolCallID: card.ToolCallID, startedAt: time.Now(), ctlSendProgress: newCtlSendProgress(binding),
+			toolCallID: card.ToolCallID, startedAt: startedAt, ctlSendProgress: progress,
 		}
 	}
 	return &ctlSendResumedBinding{
 		svc: s, sessionID: card.SessionID, launchMsgID: host.ID, toolCallID: card.ToolCallID,
-		startedAt: time.Now(), ctlSendProgress: newCtlSendProgress(binding),
+		startedAt: startedAt, ctlSendProgress: progress,
 	}
+}
+
+// ctlSendDispatchedAt 是这张卡那次 send 派发的时刻:父会话派给子会话的最近一条 agrctl send
+// 派发记录(登记先于起轮)。查不到交回零值 —— 收尾时不报耗时。
+func ctlSendDispatchedAt(ctx context.Context, card transcript_repo.OpenAgrctlCard) time.Time {
+	rows, err := session_dispatch_repo.SessionDispatch().ListByDispatched(ctx, card.ChildSessionID)
+	if err != nil {
+		logger.Ctx(ctx).Warn("chat_svc.resumeCtlSendSink: read the send's dispatch record failed; the card reports no duration",
+			zap.Int64("sessionId", card.SessionID),
+			zap.Int64("childSessionId", card.ChildSessionID),
+			zap.Error(err))
+		return time.Time{}
+	}
+	var at int64
+	for _, r := range rows {
+		if r.DispatcherSessionID == card.SessionID && r.Method == session_dispatch_entity.MethodAgrctlSend && r.Createtime > at {
+			at = r.Createtime
+		}
+	}
+	if at == 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(at)
 }
 
 // ctlSendResumedBinding 是本机父会话上一张重启后继续跟的卡:父轮早已收口,每一步都写回

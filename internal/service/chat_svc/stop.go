@@ -42,6 +42,9 @@ func (s *chatSvc) Stop(ctx context.Context, req *StopRequest) (*StopResponse, er
 	if req == nil || req.SessionID <= 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
+	// 重启后还跟着这条子会话的异步 agrctl 卡要知道这一轮是被停掉的;先记下再停,停止没
+	// 生效时撤回。
+	undoCtlSendStop := s.noteCtlSendChildStop(req.SessionID)
 	control, ok := s.takeActiveTurn(req.SessionID)
 	if !ok {
 		// 内存里没有活跃 turn,两种情况:
@@ -51,7 +54,11 @@ func (s *chatSvc) Stop(ctx context.Context, req *StopRequest) (*StopResponse, er
 		//      只在主实例 Startup 后才扫,这些路径漏网),而 activeCancels(内存)已空。
 		//      此时前端按 DB 状态把「停止」按钮亮着可点,旧逻辑直接返 ChatStopNoActive
 		//      被前端静默吞掉 → 会话永远停不掉。这里 reconcile 回 idle 让停止生效。
-		return s.reconcileOrphanStop(ctx, req.SessionID)
+		resp, err := s.reconcileOrphanStop(ctx, req.SessionID)
+		if err != nil {
+			undoCtlSendStop()
+		}
+		return resp, err
 	}
 	logger.Ctx(ctx).Info("chat_svc.Stop: aborting turn",
 		zap.Int64("sessionId", req.SessionID))

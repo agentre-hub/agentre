@@ -239,6 +239,10 @@ func (s *chatSvc) followResumedCtlSend(ctx context.Context, w *ctlSendWatch, chi
 		sess, err := chat_repo.Session().Find(ctx, childID)
 		if err == nil {
 			if out, ended := ctlSendResumeOutcome(ctx, childID, sess); ended {
+				if w.stopRequested.Load() {
+					// 会话行只说这一轮结束了;被用户停掉的那一轮收成已停止,不说成完成或失败。
+					out.Status = CtlSendCanceled
+				}
 				w.Finish(ctx, out)
 				s.ctlSendWatches.CompareAndDelete(childID, w)
 				return

@@ -1116,7 +1116,7 @@ func TestMessageRepo_ListOpenAgrctlCards_QueriesLocalSessionsByJSONPredicate(t *
 			AddRow(7, "tu1", transcript_entity.BlockCodecRaw,
 				[]byte(`{"parent_tool_call_id":"tu1","kind":"local_bash","status":"running","origin":"agrctl","child_session_id":21}`), 0, "").
 			AddRow(8, "tu2", transcript_entity.BlockCodecRaw,
-				[]byte(`{"parent_tool_call_id":"tu2","kind":"agrctl_async","status":"waiting","origin":"agrctl","child_session_id":22}`), 3, "sha256:box").
+				[]byte(`{"parent_tool_call_id":"tu2","kind":"agrctl_async","status":"waiting","origin":"agrctl","child_session_id":22,"tool_uses":4}`), 3, "sha256:box").
 			AddRow(9, "tu3", transcript_entity.BlockCodecRaw,
 				[]byte(`{"parent_tool_call_id":"tu3","kind":"agrctl_send","status":"running","origin":"agrctl","child_session_id":23}`), 3, "sha256:box"))
 
@@ -1124,8 +1124,8 @@ func TestMessageRepo_ListOpenAgrctlCards_QueriesLocalSessionsByJSONPredicate(t *
 	require.NoError(t, err)
 	assert.Equal(t, []transcript_repo.OpenAgrctlCard{
 		{SessionID: 7, ToolCallID: "tu1", Kind: "local_bash", ChildSessionID: 21},
-		{SessionID: 8, ToolCallID: "tu2", Kind: agentruntime.SubagentKindAgrctlAsync, ChildSessionID: 22, Remote: true},
-	}, got, "远端父会话只收异步卡,远端 --wait 卡不归桌面端清理")
+		{SessionID: 8, ToolCallID: "tu2", Kind: agentruntime.SubagentKindAgrctlAsync, ChildSessionID: 22, Remote: true, ToolUses: 4},
+	}, got, "远端父会话只收异步卡,远端 --wait 卡不归桌面端清理;卡上已记的步数一并交回,重启后接着记")
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 

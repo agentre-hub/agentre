@@ -12,11 +12,16 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/session_dispatch_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
+	"github.com/agentre-hub/agentre/internal/repository/agent_repo/mock_agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo/mock_chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/session_dispatch_repo"
+	"github.com/agentre-hub/agentre/internal/repository/session_dispatch_repo/mock_session_dispatch_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
 )
@@ -188,26 +193,40 @@ const resumeChildID = int64(99)
 
 // resumeFix 是异步卡重启收尾的夹具:仓储替身 + 已注册为生产 Chat() 的服务实例。
 type resumeFix struct {
-	message *mock_transcript_repo.MockMessageRepo
-	session *mock_chat_repo.MockSessionRepo
-	svc     *chatSvc
+	message  *mock_transcript_repo.MockMessageRepo
+	session  *mock_chat_repo.MockSessionRepo
+	dispatch *mock_session_dispatch_repo.MockSessionDispatchRepo
+	svc      *chatSvc
+
+	// dispatched 是子会话的派发记录(派发行建于 send 起轮之前,重启后卡片的耗时从它算起)。
+	mu         sync.Mutex
+	dispatched []*session_dispatch_entity.SessionDispatch
 }
 
 func setupResume(t *testing.T) *resumeFix {
 	t.Helper()
 	ctrl := gomock.NewController(t)
 	f := &resumeFix{
-		message: mock_transcript_repo.NewMockMessageRepo(ctrl),
-		session: mock_chat_repo.NewMockSessionRepo(ctrl),
-		svc:     NewChat(NoopEmitter{}).(*chatSvc),
+		message:  mock_transcript_repo.NewMockMessageRepo(ctrl),
+		session:  mock_chat_repo.NewMockSessionRepo(ctrl),
+		dispatch: mock_session_dispatch_repo.NewMockSessionDispatchRepo(ctrl),
+		svc:      NewChat(NoopEmitter{}).(*chatSvc),
 	}
-	prevMessage, prevSession, prevChat := transcript_repo.Message(), chat_repo.Session(), Chat()
+	f.dispatch.EXPECT().ListByDispatched(gomock.Any(), resumeChildID).DoAndReturn(
+		func(context.Context, int64) ([]*session_dispatch_entity.SessionDispatch, error) {
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			return f.dispatched, nil
+		}).AnyTimes()
+	prevMessage, prevSession, prevDispatch, prevChat := transcript_repo.Message(), chat_repo.Session(), session_dispatch_repo.SessionDispatch(), Chat()
 	transcript_repo.RegisterMessage(f.message)
 	chat_repo.RegisterSession(f.session)
+	session_dispatch_repo.RegisterSessionDispatch(f.dispatch)
 	RegisterChat(f.svc)
 	t.Cleanup(func() {
 		transcript_repo.RegisterMessage(prevMessage)
 		chat_repo.RegisterSession(prevSession)
+		session_dispatch_repo.RegisterSessionDispatch(prevDispatch)
 		RegisterChat(prevChat)
 	})
 	return f
@@ -242,10 +261,13 @@ func (c *lockedCard) patch(_ context.Context, _ int64, _ string, mutate func(*bl
 func asyncResumeCard(f *resumeFix, card *lockedCard, remote bool) {
 	card.card = *agrctlCard(agentruntime.SubagentKindAgrctlAsync, "running")
 	card.card.ChildSessionID = resumeChildID
-	f.message.EXPECT().ListOpenAgrctlCards(gomock.Any()).Return([]transcript_repo.OpenAgrctlCard{{
-		SessionID: 7, ToolCallID: "tu1", Kind: agentruntime.SubagentKindAgrctlAsync,
-		ChildSessionID: resumeChildID, Remote: remote,
-	}}, nil)
+	f.message.EXPECT().ListOpenAgrctlCards(gomock.Any()).DoAndReturn(
+		func(context.Context) ([]transcript_repo.OpenAgrctlCard, error) {
+			return []transcript_repo.OpenAgrctlCard{{
+				SessionID: 7, ToolCallID: "tu1", Kind: agentruntime.SubagentKindAgrctlAsync,
+				ChildSessionID: resumeChildID, Remote: remote, ToolUses: card.load().ToolUses,
+			}}, nil
+		})
 	f.message.EXPECT().FindAssistantBySubagentToolCallID(gomock.Any(), int64(7), "tu1").
 		Return(&transcript_entity.Message{ID: 700, Createtime: 999_000}, nil).AnyTimes()
 	f.message.EXPECT().PatchSubagentState(gomock.Any(), int64(7), "tu1", gomock.Any()).
@@ -483,5 +505,84 @@ func TestSettleOrphanedAgrctlCards_GivenRemoteParentAsyncCard_WhenTheChildAlread
 		So(done[0].Info.Status, ShouldEqual, "completed")
 		So(done[0].Info.FinalText, ShouldEqual, "LGTM")
 		So(card.load().Status, ShouldEqual, "running")
+	})
+}
+
+// Given 重启后正在跟的一张异步卡 When 用户从卡片(或后台弹层)停掉子会话 Then 卡片收成已停止
+// —— 重启后子会话这一轮没有进程内的轮次结果,会话行只会落成 idle,不能因此把它说成完成
+// (spec 2026-12-04「收尾」「重启与重载」:被停显示已停止)。
+func TestSettleOrphanedAgrctlCards_GivenFollowedAsyncCard_WhenTheChildIsStopped_ThenSettlesStopped(t *testing.T) {
+	withResumePoll(t)
+	Convey("given a remote-executed child still running when the desktop restarts", t, func() {
+		f := setupResume(t)
+		card := &lockedCard{}
+		asyncResumeCard(f, card, false)
+		var status atomic.Value
+		status.Store("running")
+		childRow(f, func() string { return status.Load().(string) })
+		childLastMessage(f, &transcript_entity.Message{ID: 991, BlocksJSON: `[{"type":"text","data":{"text":"half way"}}]`})
+		// 停止走遗孤路径:这条会话解析不出 agent,没有带外轮可中断,直接把会话行翻回 idle。
+		agents := mock_agent_repo.NewMockAgentRepo(gomock.NewController(t))
+		agents.EXPECT().Find(gomock.Any(), int64(8)).Return(nil, nil).AnyTimes()
+		prevAgents := agent_repo.Agent()
+		agent_repo.RegisterAgent(agents)
+		t.Cleanup(func() { agent_repo.RegisterAgent(prevAgents) })
+		f.session.EXPECT().Update(gomock.Any(), gomock.Any()).DoAndReturn(
+			func(_ context.Context, s *chat_entity.Session) error {
+				status.Store(s.AgentStatus)
+				return nil
+			}).AnyTimes()
+
+		n, err := SettleOrphanedAgrctlCards(context.Background(), settleCutoff)
+		So(err, ShouldBeNil)
+		So(n, ShouldEqual, 0)
+
+		Convey("when the child is stopped, then the card settles as stopped, not completed", func() {
+			resp, err := f.svc.Stop(context.Background(), &StopRequest{SessionID: resumeChildID})
+			So(err, ShouldBeNil)
+			So(resp.Stopped, ShouldBeTrue)
+			So(eventually(func() bool { s := card.load().Status; return s != "running" && s != "waiting" }), ShouldBeTrue)
+			So(card.load().Status, ShouldEqual, "canceled")
+			So(card.load().Runs[0].Status, ShouldEqual, "canceled")
+		})
+	})
+}
+
+// Given 重启前已镜像了几步的异步卡 When 重启后子会话又走了一步并收尾 Then 步数接着重启前的数,
+// 耗时从这次 send 派发算起 —— 不从重启那一刻重新计(spec 2026-12-04「收尾」成功显示
+// 「N 步 · 用量 · 耗时」)。
+func TestSettleOrphanedAgrctlCards_GivenFollowedAsyncCard_WhenTheChildEnds_ThenStepsAndDurationCoverTheWholeSend(t *testing.T) {
+	withResumePoll(t)
+	Convey("given an async card that mirrored three steps before the restart", t, func() {
+		f := setupResume(t)
+		card := &lockedCard{}
+		asyncResumeCard(f, card, false)
+		card.card.ToolUses = 3
+		sentAt := time.Now().Add(-90 * time.Second)
+		f.dispatched = []*session_dispatch_entity.SessionDispatch{{
+			ID: 1, DispatcherSessionID: 7, DispatchedSessionID: resumeChildID,
+			Method: session_dispatch_entity.MethodAgrctlSend, Createtime: sentAt.UnixMilli(),
+		}}
+		var status atomic.Value
+		status.Store("running")
+		childRow(f, func() string { return status.Load().(string) })
+		childLastMessage(f, &transcript_entity.Message{ID: 991, BlocksJSON: `[{"type":"text","data":{"text":"done"}}]`})
+		f.message.EXPECT().AppendSubagentChildren(gomock.Any(), int64(7), "tu1", gomock.Any(), gomock.Any()).
+			Return(nil).AnyTimes()
+
+		n, err := SettleOrphanedAgrctlCards(context.Background(), settleCutoff)
+		So(err, ShouldBeNil)
+		So(n, ShouldEqual, 0)
+
+		Convey("when the child takes one more step and ends, then the card counts four steps and the whole send's duration", func() {
+			f.svc.mirrorCtlSendChild(resumeChildID, "", agentruntime.ToolCall{ID: "c-4", Name: "Read"})
+			So(eventually(func() bool { return card.load().ToolUses != 3 }), ShouldBeTrue)
+			So(card.load().ToolUses, ShouldEqual, 4)
+			status.Store("idle")
+			So(eventually(func() bool { return card.load().Status == "completed" }), ShouldBeTrue)
+			got := card.load()
+			So(got.ToolUses, ShouldEqual, 4)
+			So(got.DurationMs, ShouldBeGreaterThanOrEqualTo, 90_000)
+		})
 	})
 }

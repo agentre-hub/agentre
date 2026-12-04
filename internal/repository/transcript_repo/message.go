@@ -178,6 +178,8 @@ type OpenAgrctlCard struct {
 	ChildSessionID int64
 	// Remote 表示父会话在 agentred 上执行(卡片归远端转录)。
 	Remote bool
+	// ToolUses 是卡片此刻已记下的子会话步数;重启后继续跟时接着这个数往下记。
+	ToolUses int
 }
 
 var defaultMessage MessageRepo
@@ -960,6 +962,7 @@ func (r *messageRepo) ListOpenAgrctlCards(ctx context.Context) ([]OpenAgrctlCard
 		out = append(out, OpenAgrctlCard{
 			SessionID: row.SessionID, ToolCallID: row.ToolCallID, Kind: kind,
 			ChildSessionID: decodedInt64(decoded["child_session_id"]), Remote: remote,
+			ToolUses: int(decodedInt64(decoded["tool_uses"])),
 		})
 	}
 	return out, nil

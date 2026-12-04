@@ -47,6 +47,9 @@ type fakeAccount struct {
 	followed chan struct{}
 	// hold 非 nil 时 Follow 交完帧后等它关上(或 ctx 取消)再收口。
 	hold chan struct{}
+	// statuses 是 Follow 交完帧、收口之前读到的会话状态(等待输入 / 恢复运行),逐个交给
+	// 状态回调;只在 hold 非 nil 时读。
+	statuses chan string
 
 	sessions []ctlaccount.SessionRow
 	filters  []ctlaccount.SessionFilter
@@ -85,17 +88,23 @@ func (f *fakeAccount) Stop(_ context.Context, id string) (ctlaccount.StopReply, 
 	return ctlaccount.StopReply{Stopped: true, Running: true}, nil
 }
 
-func (f *fakeAccount) Follow(ctx context.Context, _ string, _ int64, fn func(*agentrewire.DurableNotification)) (string, error) {
+func (f *fakeAccount) Follow(ctx context.Context, _ string, _ int64, fn func(*agentrewire.DurableNotification), status func(string)) (string, error) {
 	for _, n := range f.frames {
 		fn(n)
 	}
 	close(f.followed)
-	if f.hold != nil {
+	for f.hold != nil {
 		select {
+		case s := <-f.statuses:
+			if status != nil {
+				status(s)
+			}
+			continue
 		case <-f.hold:
 		case <-ctx.Done():
 			return "", nil
 		}
+		break
 	}
 	return ctlaccount.StatusIdle, nil
 }
@@ -394,6 +403,43 @@ func TestCtlProxy_GivenConsoleOwnedAsyncSend_WhenTheChildRuns_ThenTheReplyReturn
 			}, 5*time.Second, 5*time.Millisecond, "the detached card ends the account peer when it settles")
 		})
 	}
+}
+
+// Given 控制台拥有的会话里一条已绑卡的异步 send When 子会话开始等用户输入、随后恢复运行
+// Then 卡片跟着显示等待中、再回到运行中,最后照常收尾(spec 2026-12-04「升级与运行中」
+// 「远端」:表现与本机一致)。
+func TestCtlProxy_GivenConsoleOwnedAsyncSend_WhenTheChildWaitsForInput_ThenTheCardShowsWaitingAndRunningAgain(t *testing.T) {
+	tt := bindTurn(t, shellCall("sh-1", bindTestAsyncCommand, false))
+	acct := newFakeAccount()
+	acct.reply = ctlaccount.Reply{ConversationID: consoleChild, Agent: "reviewer", Status: ctlaccount.StatusRunning}
+	acct.hold = make(chan struct{})
+	acct.statuses = make(chan string)
+	acct.wait = func(context.Context) (ctlaccount.Reply, error) {
+		return ctlaccount.Reply{ConversationID: consoleChild, Status: ctlaccount.StatusIdle, Text: "LGTM"}, nil
+	}
+	_, tok, srv := consoleOwnedWith(t, tt, acct)
+
+	status, got, _ := postCtl(t, srv.URL+"/ctl/v1/send", tok, reviewerAsyncBody)
+	require.Equal(t, http.StatusOK, status, got)
+	require.Equal(t, "running", agrctlCardStatus(tt, "sh-1"))
+
+	acct.statuses <- ctlaccount.StatusWaiting
+	require.Eventually(t, func() bool { return agrctlCardStatus(tt, "sh-1") == "waiting" },
+		5*time.Second, 5*time.Millisecond, "the child waits for input: the card shows waiting")
+
+	acct.statuses <- ctlaccount.StatusRunning
+	require.Eventually(t, func() bool { return agrctlCardStatus(tt, "sh-1") == "running" },
+		5*time.Second, 5*time.Millisecond, "the child runs again: so does the card")
+
+	close(acct.hold)
+	require.Eventually(t, func() bool { return agrctlCardStatus(tt, "sh-1") == "completed" },
+		5*time.Second, 5*time.Millisecond)
+	// 等脱离的卡片收完尾、放掉账号对端:不把还在写卡的 goroutine 留给下一个用例。
+	require.Eventually(t, func() bool {
+		acct.mu.Lock()
+		defer acct.mu.Unlock()
+		return acct.closed == 1
+	}, 5*time.Second, 5*time.Millisecond)
 }
 
 // Given 控制台拥有的会话里一条 --session 续写的异步 send When 它被派发 Then 照今天执行、
