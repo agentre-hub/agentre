@@ -460,6 +460,28 @@ func (t *turnRun) finalize(ctx context.Context) {
 	t.turnCtx.PauseGeneration()
 	t.assistantMsg.FirstTokenMs = t.turnCtx.FirstTokenMs()
 	stopErr := t.streamStopErr
+	// 终止原因的**唯一**翻译点:流里的 ErrorEvent(claudecode 的会话不存在就走这条 ——
+	// runtime 在帧流里交出它,result.StopErr 只是同一个错误的另一层包装)与
+	// RunResult.StopErr 在这里汇合,只翻一次。落在 ErrorText / StreamError / TurnResult 的
+	// 必须是翻过的那句话,否则分支源缺失(ChatForkSourceGone)这类分类永远不成立。
+	// 优先级不变:流里的错误赢过 result.StopErr。
+	promotedFromResult := false
+	if stopErr == nil && t.result != nil && t.result.StopErr != nil {
+		stopErr, promotedFromResult = t.result.StopErr, true
+	}
+	if stopErr != nil {
+		stopErr = t.svc.mapTurnError(ctx, t.sess, t.be, stopErr)
+	}
+	if promotedFromResult {
+		fields := make([]zap.Field, 0, 6)
+		fields = append(fields,
+			zap.Int64("sessionId", t.sess.ID),
+			zap.Int64("assistantMsgId", t.assistantMsg.ID),
+			zap.String("stream", t.stream),
+		)
+		fields = append(fields, chatRuntimeErrorLogFields(stopErr)...)
+		logger.Ctx(ctx).Warn("chat_svc.runTurn: stopErr promoted from RunResult.StopErr", fields...)
+	}
 	var anchorPersistErr error
 	if t.result != nil {
 		if t.result.Usage != nil {
@@ -482,17 +504,6 @@ func (t *turnRun) finalize(ctx context.Context) {
 		// LoadSession 后续就能用这个字段查 cago catalog 解析 contextWindow。
 		if t.result.Model != "" {
 			t.assistantMsg.Model = t.result.Model
-		}
-		if stopErr == nil && t.result.StopErr != nil {
-			stopErr = t.svc.mapTurnError(ctx, t.sess, t.be, t.result.StopErr)
-			fields := make([]zap.Field, 0, 6)
-			fields = append(fields,
-				zap.Int64("sessionId", t.sess.ID),
-				zap.Int64("assistantMsgId", t.assistantMsg.ID),
-				zap.String("stream", t.stream),
-			)
-			fields = append(fields, chatRuntimeErrorLogFields(stopErr)...)
-			logger.Ctx(ctx).Warn("chat_svc.runTurn: stopErr promoted from RunResult.StopErr", fields...)
 		}
 		// Send 时 sess 之前没有 session id，runner 返回新 id 落库；
 		// Regenerate-fork 时 sess 有旧 id 但 runner 返回 fork 出来的新 id，必须覆盖。

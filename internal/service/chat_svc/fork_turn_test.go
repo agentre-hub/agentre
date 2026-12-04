@@ -37,6 +37,9 @@ type branchForkRunner struct {
 	requests chan agentruntime.RunRequest
 	newID    string
 	stopErr  error
+	// streamErr 在帧流里以 ErrorEvent 交出。Claude Code 的「会话不存在」走的正是这一路
+	// (claudecode translator 把 stopErr 翻成 ErrorEvent),它先于 result.StopErr 到达。
+	streamErr error
 }
 
 func (*branchForkRunner) Capabilities() capability.Capabilities {
@@ -51,6 +54,9 @@ func (r *branchForkRunner) Run(_ context.Context, req agentruntime.RunRequest) (
 		// 无缓冲 channel:这条事件发得出去就说明 runTurn 已经过了 attachRuntime 那次读,
 		// 后面的写与那次读之间有 happens-before,不构成竞态。
 		events <- agentruntime.TextDelta{Text: ""}
+		if r.streamErr != nil {
+			events <- agentruntime.ErrorEvent{Err: r.streamErr}
+		}
 		result.ProviderSessionID = r.newID
 		result.StopErr = r.stopErr
 		close(events)
@@ -146,6 +152,19 @@ func (l *sessionWriteLog) lastStatus() string {
 		return ""
 	}
 	return rows[len(rows)-1].AgentStatus
+}
+
+// terminalStreamError 交回本轮终态那一发 StreamError(带 assistant 整份快照,error_text 就是
+// 落库值);没有这样的帧时交回 nil。
+func terminalStreamError(m *chatMocks) *chat_svc.ChatStreamEvent {
+	for _, ev := range m.events {
+		payload, ok := ev.Payload.(chat_svc.ChatStreamEvent)
+		if ok && payload.Kind == chat_svc.StreamError && payload.Message != nil {
+			cp := payload
+			return &cp
+		}
+	}
+	return nil
 }
 
 // streamErrorText 交回本轮 StreamError 的文案(没有错误帧时为空串)。
@@ -302,6 +321,45 @@ func TestSend_BranchFirstTurnSourceGoneKeepsPendingAndExplains(t *testing.T) {
 			assert.NotContains(t, written.providerSessions(), "cc-ghost")
 		})
 		convey.Convey("这一轮是失败的轮", func() {
+			assert.Equal(t, "error", written.lastStatus())
+		})
+	})
+}
+
+// TestSend_BranchFirstTurnStreamedSourceGoneExplainsAndKeepsPending 钉住 spec 2026-12-04
+// 「失败处理」第 2 条在**流式错误**这一路的口径:Claude Code 的会话不存在是 runtime 在帧流里
+// 以 ErrorEvent 交出来的,result.StopErr 只是同一个错误的另一层包装。它落到 error_text /
+// StreamError 之前必须和 result.StopErr 一样过一遍 mapTurnError —— 否则用户看到的是
+// 「No conversation found with session ID: …」原文,而分支源缺失那句话根本不会出现。
+// 优先级不变:流里的错误赢过 result.StopErr(这里两条其实同源)。
+func TestSend_BranchFirstTurnStreamedSourceGoneExplainsAndKeepsPending(t *testing.T) {
+	convey.Convey("Given 原对话的 CLI 会话已被清理、runtime 在流里报出会话不存在, When 分支首轮派生, Then 错误卡与落库文案都是「原对话的 CLI 会话已不存在」并保留待派生", t, func() {
+		sess := branchSession("anchor-uuid")
+		raw := fmt.Errorf("%w: No conversation found with session ID: cc-source", claudecode.ErrSessionNotFound)
+		runner := &branchForkRunner{
+			requests:  make(chan agentruntime.RunRequest, 1),
+			newID:     "cc-ghost",
+			streamErr: raw,
+			// 实机上 RunResult.StopErr 是同一个错误再叠一层 agentruntime 哨兵。
+			stopErr: fmt.Errorf("%w: %w", agentruntime.ErrSessionNotFound, raw),
+		}
+		m, written := branchSendEnv(t, sess, runner)
+		sendBranchFirstTurn(t, m, runner)
+
+		convey.Convey("错误卡与落库的 error_text 都是分支源缺失那句话", func() {
+			ended := terminalStreamError(m)
+			require.NotNil(t, ended, "这一轮必须 emit 终态 StreamError")
+			assert.Contains(t, ended.Error, "原对话的 CLI 会话已不存在")
+			require.NotNil(t, ended.Message, "终态帧要带 assistant 整份快照")
+			assert.Contains(t, ended.Message.ErrorText, "原对话的 CLI 会话已不存在",
+				"落库的 error_text 也必须是那句话,不是英文原文")
+			assert.NotContains(t, ended.Message.ErrorText, "No conversation found")
+		})
+		convey.Convey("待派生仍在,这一轮什么都没认领", func() {
+			assert.True(t, sess.HasPendingFork())
+			assert.Equal(t, "cc-source", sess.PendingForkProviderSessionID)
+			assert.Empty(t, sess.ProviderSessionID, "失败轮不得认领那个新铸的 id(它从没被建出来)")
+			assert.NotContains(t, written.providerSessions(), "cc-ghost")
 			assert.Equal(t, "error", written.lastStatus())
 		})
 	})
