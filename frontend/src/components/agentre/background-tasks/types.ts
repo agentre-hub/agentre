@@ -1,6 +1,11 @@
+import type { AGRCTL_ASYNC_KIND } from "@agentre-hub/agentre-ui";
+
 // 后台任务的两类来源:CLI 的 local_bash / local_agent,以及异步 agrctl send 起的
 // 子会话(agrctl_async)。后者归在「子代理」一节,停止走子会话而不是 CLI task。
-export type BackgroundTaskKind = "local_bash" | "local_agent" | "agrctl_async";
+export type BackgroundTaskKind =
+  | "local_bash"
+  | "local_agent"
+  | typeof AGRCTL_ASYNC_KIND;
 export type BackgroundTaskStatus =
   | "running"
   | "completed"

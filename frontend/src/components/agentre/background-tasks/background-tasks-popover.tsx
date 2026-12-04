@@ -12,7 +12,11 @@ import {
 import React from "react";
 import { useTranslation } from "react-i18next";
 
-import { cn, shortenModelName } from "@agentre-hub/agentre-ui";
+import {
+  AGRCTL_ASYNC_KIND,
+  cn,
+  shortenModelName,
+} from "@agentre-hub/agentre-ui";
 
 import type { BackgroundTask, SessionProcess } from "./types";
 import { isSubagentKind } from "./types";
@@ -351,11 +355,11 @@ function TaskRow({
   const canLocate = task.messageId != null && onLocateTask != null;
   // 异步 agrctl 卡没有 CLI task_id:停的是子会话;CLI 任务仍然只走 onStopTask。
   const stopChildSession =
-    task.kind === "agrctl_async" && task.childSessionId != null
+    task.kind === AGRCTL_ASYNC_KIND && task.childSessionId != null
       ? onStopSession
       : undefined;
   const stopCliTask =
-    task.kind !== "agrctl_async" && task.taskId ? onStopTask : undefined;
+    task.kind !== AGRCTL_ASYNC_KIND && task.taskId ? onStopTask : undefined;
   const stopTask = stopChildSession ?? stopCliTask;
 
   return (
