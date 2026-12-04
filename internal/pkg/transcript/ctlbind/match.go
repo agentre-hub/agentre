@@ -1,10 +1,10 @@
-// Package ctlbind 把 `agrctl send --wait` 建出的子会话绑到父轮里发出这次 send 的那条
-// 外层 shell 调用上,并把子会话的事件转成挂在那条调用下的嵌套事件 —— 父转录里那条
-// shell 行因此原地升级成子代理卡。
+// Package ctlbind 把 agrctl send 建出的子会话(带 --wait 或异步 send)绑到父轮里发出
+// 这次 send 的那条外层 shell 调用上,并把子会话的事件转成挂在那条调用下的嵌套事件 ——
+// 父转录里那条 shell 行因此原地升级成子代理卡。
 //
 // 这里只有纯函数:调用方(父轮的宿主,本机是桌面端,远端是 agentred)负责在父轮的锁
 // 里取 Accumulator 快照、调用 Match、注入 overlay 与嵌套事件。服务端那一侧的前提
-// (会话级 token、带 --wait、目标会话由桌面端拥有)也由调用方先判,不在这里。
+// (会话级 token、目标会话由桌面端拥有)也由调用方先判,不在这里。
 package ctlbind
 
 import (
@@ -44,11 +44,17 @@ type Binding struct {
 	// Background 只按那条调用入参里的 run_in_background 判断,不看 send 请求与 shell
 	// 结果谁先到 —— 后台 Bash 会立刻拿到结果,与 send 请求到达是竞争关系。
 	Background bool
+	// Async 是这次 send 没带 --wait:卡片状态归注入方(跟子会话),与父轮无关。
+	Async bool
 }
 
 // Kind 是绑定出的 overlay 应当使用的 SubagentStateBlock.Kind:前台用 agrctl 专属
-// kind;后台保留 local_bash,后台面板、停止按钮、轮结束保护都依赖它。
+// kind;后台保留 local_bash,后台面板、停止按钮、轮结束保护都依赖它;异步(不看
+// Background)用 agrctl_async,状态只归注入方。
 func (b Binding) Kind() string {
+	if b.Async {
+		return agentruntime.SubagentKindAgrctlAsync
+	}
 	if b.Background {
 		return agentruntime.SubagentKindLocalBash
 	}

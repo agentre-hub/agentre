@@ -20,8 +20,13 @@ import (
 //
 // 这一版不加区分:轮被中断/截断时 CLI 已经不在了,后台任务同样等不到 SubagentDone。
 // 正常收尾请用 MarkRunningForegroundSubagentsCancelled。
+//
+// 唯一的例外是异步 agrctl 卡(SubagentKindAgrctlAsync):异步 send 的子会话不随父轮
+// 停止,真实结果还在路上,把卡片翻成 canceled 就是在说谎。
 func MarkRunningSubagentsCancelled(finalBlocks []cagoblocks.ContentBlock) {
-	markRunningSubagentsCancelled(finalBlocks, func(*blocks.SubagentStateBlock) bool { return true })
+	markRunningSubagentsCancelled(finalBlocks, func(sb *blocks.SubagentStateBlock) bool {
+		return sb.Kind != agentruntime.SubagentKindAgrctlAsync
+	})
 }
 
 // MarkRunningForegroundSubagentsCancelled 是**正常**收尾用的同款补救,但只翻前台
@@ -456,14 +461,17 @@ func flipSubagentOutsideTurn(
 		ctx, tc.ResolveSubagentToolCall(r.ToolCallID), r.Info.TaskID, status, r.Info.Summary)
 }
 
-// ---- agrctl send --wait 绑定的 overlay ----
+// ---- agrctl send 绑定的 overlay ----
 //
-// 父轮里 agent 跑 `agrctl send --wait` 时,父轮的宿主把子会话绑到那条外层 shell 调用上
-// (ctlbind.Match),并以 Info.Origin = SubagentOriginAgrctl 的 task 帧注入一块 overlay、
-// 推进度与收尾。同一个 tool call ID 上 CLI 也会发自己的 local_bash 帧,写入分工:
-//   - 注入方:嵌套步骤、用量、工具数、子任务最终文本(FinalText);前台卡的状态。
+// 父轮里 agent 跑 `agrctl send`(带 --wait 或异步 send)时,父轮的宿主把子会话绑到那条
+// 外层 shell 调用上 (ctlbind.Match),并以 Info.Origin = SubagentOriginAgrctl 的 task 帧
+// 注入一块 overlay、推进度与收尾。同一个 tool call ID 上 CLI 也会发自己的 local_bash 帧,
+// 写入分工:
+//   - 注入方:嵌套步骤、用量、工具数、子任务最终文本(FinalText);前台卡与异步卡的状
+//     态。
 //   - CLI:后台卡(Kind 仍是 local_bash)的状态、task_id、summary(退出码文本);
-//     前台卡(Kind = SubagentKindAgrctl)上 CLI 的帧一律不收。
+//     前台卡(Kind = SubagentKindAgrctl)与异步卡(Kind = SubagentKindAgrctlAsync)上
+//     CLI 的帧一律不收(异步 send 的后台 Bash 立刻结束,它的完成帧不代表子任务收尾)。
 //   - 终态之后,任何一方迟到的非终态更新都不能把卡片写回运行中(例如父轮被中止、卡片
 //     已标成取消后,注入方才到的进度),取消也不能覆盖已收尾的卡(resume 前奏补发的
 //     stopped)。
@@ -493,7 +501,7 @@ func startAgrctlOverlay(
 			alreadyBound = true
 			return
 		}
-		bindAgrctl(b, r.Info) // 后台卡的状态 / kind / task_id 仍归 CLI,不动
+		bindAgrctl(b, r.Info) // 后台卡的状态 / task_id 仍归 CLI;异步绑定会改写 kind
 		withAgrctlRun(&info, b)
 		adopted = true
 	})
@@ -534,6 +542,11 @@ func withAgrctlRun(info *agentruntime.SubagentInfo, b *blocks.SubagentStateBlock
 // 身份(子会话运行 ID、目标 agent 名、任务文本)。
 func bindAgrctl(b *blocks.SubagentStateBlock, info agentruntime.SubagentInfo) {
 	b.Origin = agentruntime.SubagentOriginAgrctl
+	// 异步卡认领 CLI 的 local_bash overlay 时要把 kind 改过来:状态归注入方,后台 Bash 的
+	// 完成帧不能翻它。--wait 的后台绑定保留 local_bash(kind 仍归 CLI)。
+	if info.Kind == agentruntime.SubagentKindAgrctlAsync {
+		b.Kind = info.Kind
+	}
 	b.ChildSessionID = info.ChildSessionID
 	b.Isolated = info.Isolated
 	if info.TaskDescription != "" {
@@ -597,6 +610,7 @@ func ApplyAgrctlInfo(
 		return false, false, applied
 	}
 	fromInjector := isAgrctlFrame(info)
+	// 只有 --wait 的后台卡把状态让给 CLI;前台卡与异步卡的状态都归注入方。
 	background := b.Kind == subagentKindLocalBash
 	if !fromInjector && !background {
 		return true, false, applied // 前台卡:CLI 为这条 shell 调用发的 local_bash 帧一律不收
@@ -625,10 +639,10 @@ func ApplyAgrctlInfo(
 }
 
 // FlipAgrctlCard 把 CLI 跨消息到达的一次状态翻转(后台任务的完成 / 停止通知落在发起它的
-// 那一轮之外)按 agrctl 卡的写入分工落到 b 上,交回是否改动:前台卡上 CLI 什么都不写;后台
-// 卡的状态与退出码文本归 CLI,但已收尾的卡不被取消覆盖,单运行快照跟着翻。两个宿主的轮外
-// 翻转(桌面端仓储、agentred 的已收口消息改写)都调它,不各写一份。b 不是 agrctl 卡时
-// 交回 false 且不改动,调用方走原有的翻转。
+// 那一轮之外)按 agrctl 卡的写入分工落到 b 上,交回是否改动:前台卡与异步卡上 CLI 什么都
+// 不写;后台卡(Kind = local_bash)的状态与退出码文本归 CLI,但已收尾的卡不被取消覆盖,
+// 单运行快照跟着翻。两个宿主的轮外翻转(桌面端仓储、agentred 的已收口消息改写)都调它,
+// 不各写一份。b 不是 agrctl 卡时交回 false 且不改动,调用方走原有的翻转。
 func FlipAgrctlCard(b *blocks.SubagentStateBlock, status, summary string) bool {
 	_, accepted, applied := ApplyAgrctlInfo(b, agentruntime.SubagentInfo{Status: status, Summary: summary}, status)
 	return accepted && (applied.Status != "" || applied.Summary != "" || applied.TaskID != "")

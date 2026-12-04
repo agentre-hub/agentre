@@ -148,7 +148,8 @@ type SubagentInfo struct {
 	// runtime 的 task 帧从不带它们。
 	//
 	// Origin 标出这一帧的来源:空 = 生产者(CLI / runtime)自己发的 task 帧;
-	// SubagentOriginAgrctl = 注入方把 `agrctl send --wait` 的子会话镜像到父 shell 调用上。
+	// SubagentOriginAgrctl = 注入方把 agrctl send(带 --wait 或异步 send)的子会话镜像到
+	// 父 shell 调用上。
 	// 绑定过的 overlay 按它分辨写入分工(嵌套步骤 / 用量 / 工具数 / 最终文本归注入方,
 	// 后台卡的状态归 CLI)。
 	Origin string `json:"origin,omitempty"`
@@ -167,14 +168,19 @@ type SubagentInfo struct {
 // 它既不能用 local_bash(前台 local_bash 在 Started 时就被丢弃),也不能用
 // local_agent(会被当成默认后台的任务)。后台(run_in_background)的 agrctl 卡保留
 // local_bash,后台面板 / 停止按钮 / 轮结束保护都依赖这个 kind。
+//
+// SubagentKindAgrctlAsync 是不带 --wait 的异步 send 绑定出来的子代理卡:它的状态只归
+// 注入方(跟着子会话那一轮),与父轮无关 —— CLI 为同一条 shell 调用发的 local_bash 帧
+// (后台 Bash 跑完就完成)一律不改它。
 const (
-	SubagentKindLocalBash  = "local_bash"
-	SubagentKindLocalAgent = "local_agent"
-	SubagentKindAgrctl     = "agrctl_send"
+	SubagentKindLocalBash   = "local_bash"
+	SubagentKindLocalAgent  = "local_agent"
+	SubagentKindAgrctl      = "agrctl_send"
+	SubagentKindAgrctlAsync = "agrctl_async"
 )
 
 // SubagentOriginAgrctl 是 SubagentInfo.Origin / SubagentStateBlock.Origin 的取值:
-// 这张卡(或这一帧)来自 agrctl send --wait 的绑定注入方。
+// 这张卡(或这一帧)来自 agrctl send(带 --wait 或异步 send)的绑定注入方。
 const SubagentOriginAgrctl = "agrctl"
 
 // SubagentRun is one normalized child execution scoped by the outer tool call.
