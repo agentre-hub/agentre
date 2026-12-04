@@ -10,8 +10,9 @@ import (
 )
 
 // SubagentCards 是 serveSend 对「子代理卡」的窄依赖(ISP,chat_svc 实现):把
-// `agrctl send --wait` 建出的子会话绑到调用方会话当前轮里发出这次 send 的那条 shell
-// 调用上,原地升级成子代理卡(spec 2026-10-27「Binding」「Card lifecycle」)。
+// `agrctl send` 建出的子会话绑到调用方会话当前轮里发出这次 send 的那条 shell 调用上,
+// 原地升级成子代理卡(spec 2026-10-27「Binding」「Card lifecycle」)。带不带 --wait 都绑:
+// 异步 send 的卡片 kind 是 agrctl_async,跟着子轮收尾(spec 2026-12-04 决策 1、2)。
 //
 // 刻意不并进 ChatGateway:那是 subagent_svc 也在用的 chat_svc.HeadlessRunnerGateway
 // 别名,拓宽它会让另一个消费方平白背上这项能力。
@@ -43,25 +44,24 @@ const (
 // 不绑定的原因(spec「Binding」规则 3),只进 info 日志。
 const (
 	notBoundHandshake       = "handshake_token"
-	notBoundNoWait          = "no_wait"
 	notBoundExistingSession = "existing_session"
 	notBoundUnavailable     = "unavailable"
 )
 
 // watchSubagentCard 判定这次 send 是否该绑卡,该绑就在起轮前登记子会话;否则记一条 info
-// 日志说明原因,交回什么都不做的句柄 —— 调用方的流程因此与今天逐字相同。
+// 日志说明原因,交回什么都不做的句柄 —— 调用方的流程因此与今天逐字相同。第二个返回值是
+// 否挂上了卡片端口(绑定可能还待定),调用方据此决定要不要在响应之后继续跟这一轮。
 //
-// 前提:会话 token(才知道是哪个会话发起的)、--wait(父 agent 在等结果,卡片的生命
-// 周期才有锚点)、新建的子会话(续写既有会话没有「派给哪个 agent」可匹配)。
+// 前提:会话 token(才知道是哪个会话发起的)、新建的子会话(续写既有会话没有「派给哪个
+// agent」可匹配)。带不带 --wait 都绑:异步 send 的子轮就是卡片的锚点(spec 2026-12-04
+// 「Binding」)。
 func (h *ctlHandler) watchSubagentCard(
 	ctx context.Context, cred credential, req sendRequest, childSessionID int64,
-) chat_svc.CtlSendWatch {
+) (chat_svc.CtlSendWatch, bool) {
 	reason := ""
 	switch {
 	case !cred.session:
 		reason = notBoundHandshake
-	case !req.Wait:
-		reason = notBoundNoWait
 	case req.continuing():
 		reason = notBoundExistingSession
 	case h.cards == nil:
@@ -72,9 +72,9 @@ func (h *ctlHandler) watchSubagentCard(
 			zap.String("reason", reason),
 			zap.Int64("callerSessionId", cred.ref.SessionID),
 			zap.Int64("sessionId", childSessionID))
-		return noSubagentCard{}
+		return noSubagentCard{}, false
 	}
-	return h.cards.WatchCtlSend(childSessionID)
+	return h.cards.WatchCtlSend(childSessionID), true
 }
 
 // noSubagentCard 是不绑卡时的句柄:所有操作都是空操作。

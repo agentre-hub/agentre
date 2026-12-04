@@ -559,3 +559,38 @@ func TestRemotePoolHold_GivenParentTurnReleased_ThenTheHoldKeepsTheLeaseUntilRel
 	assert.Equal(t, 0, svc.remoteRuntimeCount(7))
 	assert.Nil(t, svc.remotePool().Cached(7), "after release the lease goes back to the pool and may be evicted")
 }
+
+// 异步 send(不带 --wait)的远端父会话:绑定由 agentred 附来,注入的起始帧 kind 是
+// agrctl_async(spec 2026-12-04 决策 2、5)。
+func TestCtlSend_GivenRemoteParentWithAsyncSend_ThenStartedIsAgrctlAsyncAndTheChildSettlesIt(t *testing.T) {
+	Convey("Given 父会话在 agentred 上执行, agentred 附来了它绑定的 shell 调用、这次 send 没带 --wait", t, func() {
+		deps := setupPeerSessionTest(t)
+		ctx := context.Background()
+		parent := remoteParent(t, deps.svc)
+		inj := &fakeInjector{}
+		w := remoteWatch(deps.svc, inj, nil)
+		defer w.Close()
+		req := remoteBind()
+		req.Async = true
+
+		So(w.Bind(ctx, req), ShouldBeTrue)
+
+		Convey("Then 起始帧的 kind 是 agrctl_async,归属与子会话照旧,本地累加器不动", func() {
+			So(eventually(func() bool { return len(countEvents[agentruntime.SubagentStarted](inj.all())) == 1 }), ShouldBeTrue)
+			started := countEvents[agentruntime.SubagentStarted](inj.all())[0]
+			So(started.ToolCallID, ShouldEqual, remoteHostCall)
+			So(started.Info.Kind, ShouldEqual, agentruntime.SubagentKindAgrctlAsync)
+			So(started.Info.Origin, ShouldEqual, agentruntime.SubagentOriginAgrctl)
+			So(started.Info.ChildSessionID, ShouldEqual, ctlChildSessionID)
+			So(localOverlays(parent), ShouldEqual, 0)
+
+			Convey("When 子会话收尾, Then 收尾帧照旧推给 agentred,状态是子轮的真实结果", func() {
+				w.Finish(ctx, CtlSendOutcome{Status: CtlSendCompleted, FinalText: "LGTM"})
+				done := countEvents[agentruntime.SubagentDone](inj.all())
+				So(done, ShouldHaveLength, 1)
+				So(done[0].Info.Status, ShouldEqual, "completed")
+				So(done[0].Info.FinalText, ShouldEqual, "LGTM")
+			})
+		})
+	})
+}

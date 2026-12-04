@@ -51,6 +51,16 @@ func reviewBind() CtlSendBindRequest {
 	return CtlSendBindRequest{CallerSessionID: approvalSessionID, AgentName: "reviewer", Task: "审一下 PR 42"}
 }
 
+// asyncCommand / asyncBind 是不带 --wait 的异步 send(spec 2026-12-04):卡片 kind 是
+// agrctl_async,状态只归注入方。
+const asyncCommand = `agrctl send --agent reviewer "审一下 PR 42"`
+
+func asyncBind() CtlSendBindRequest {
+	req := reviewBind()
+	req.Async = true
+	return req
+}
+
 // newCtlChildTurn 起一只子会话的 turnRun(本机 runtime);事件经 feedChild 走生产的 applyLive。
 func newCtlChildTurn(svc *chatSvc, model string) *turnRun {
 	child := &turnRun{
@@ -926,6 +936,127 @@ func TestCtlSend_GivenPendingSend_WhenAnotherSendsCallToTheSameAgentArrives_Then
 			rig.events <- bashCall("sh-a", reviewCommand, false)
 			So(eventually(func() bool { return len(readParent(rig.svc).overlays) == 1 }), ShouldBeTrue)
 			So(readParent(rig.svc).overlays[0].ParentToolCallID, ShouldEqual, "sh-a")
+		})
+	})
+}
+
+// ── 异步 send(不带 --wait)的卡片(spec 2026-12-04)────────────────────────────
+
+func TestCtlSend_GivenLocalAsyncSend_WhenChildRuns_ThenTheCardIsAgrctlAsyncAndSettlesWithTheChild(t *testing.T) {
+	Convey("Given 本机父轮正在跑不带 --wait 的 `agrctl send` 的前台 Bash, 子会话先吐了一步才绑定", t, func() {
+		rig := startApprovalTurn(t)
+		ctx := context.Background()
+		rig.feed(bashCall("sh-async", asyncCommand, false), StreamToolUse)
+		watch := rig.svc.WatchCtlSend(ctlChildSessionID)
+		defer watch.Close()
+		child := newCtlChildTurn(rig.svc, "claude-sonnet-4")
+		feedChild(child, agentruntime.ToolCall{ID: "c-1", Name: "Read", Input: json.RawMessage(`{"file_path":"a.go"}`)})
+
+		Convey("When 绑定, Then 那条 shell 调用升级成 agrctl_async 卡,归属、子会话与任务照旧,Started 帧带 agrctl_async", func() {
+			So(watch.Bind(ctx, asyncBind()), ShouldBeTrue)
+
+			v := readParent(rig.svc)
+			So(v.overlays, ShouldHaveLength, 1)
+			o := v.overlays[0]
+			So(o.ParentToolCallID, ShouldEqual, "sh-async")
+			So(o.Kind, ShouldEqual, agentruntime.SubagentKindAgrctlAsync)
+			So(o.Origin, ShouldEqual, agentruntime.SubagentOriginAgrctl)
+			So(o.ChildSessionID, ShouldEqual, ctlChildSessionID)
+			So(o.Status, ShouldEqual, "running")
+			So(o.Runs[0].Agent, ShouldEqual, "reviewer")
+			So(o.Runs[0].Task, ShouldEqual, "审一下 PR 42")
+
+			started := rig.subagentEvents(StreamSubagentStarted)
+			So(started, ShouldHaveLength, 1)
+			So(started[0].ToolCallID, ShouldEqual, "sh-async")
+			So(started[0].Subagent, ShouldNotBeNil)
+			So(started[0].Subagent.Kind, ShouldEqual, agentruntime.SubagentKindAgrctlAsync)
+
+			So(eventually(func() bool { return len(readParent(rig.svc).nestedUses) == 1 }), ShouldBeTrue)
+
+			Convey("When 子轮成功收尾, Then 卡片在原位收成完成态并带最终文本", func() {
+				watch.Finish(ctx, CtlSendOutcome{Status: CtlSendCompleted, FinalText: "LGTM", AssistantMessageID: 9901})
+				o := readParent(rig.svc).overlays[0]
+				So(o.Kind, ShouldEqual, agentruntime.SubagentKindAgrctlAsync)
+				So(o.Status, ShouldEqual, "completed")
+				So(o.FinalText, ShouldEqual, "LGTM")
+				So(o.Runs[0].Status, ShouldEqual, "completed")
+				So(o.Runs[0].Summary, ShouldEqual, "LGTM")
+			})
+
+			Convey("When 子轮失败 / 被停, Then 卡片分别收成失败(带原因) / 已停止", func() {
+				watch.Finish(ctx, CtlSendOutcome{Status: CtlSendFailed, FinalText: "boom"})
+				o := readParent(rig.svc).overlays[0]
+				So(o.Status, ShouldEqual, "failed")
+				So(o.FinalText, ShouldEqual, "boom")
+			})
+		})
+	})
+}
+
+func TestCtlSend_GivenClaudeBackgroundBashWithAsyncSend_ThenTheAdoptedCardBecomesAgrctlAsync(t *testing.T) {
+	Convey("Given 父轮跑 run_in_background 的异步 `agrctl send`,CLI 已经为这条 Bash 建了 local_bash overlay", t, func() {
+		rig := startApprovalTurn(t)
+		ctx := context.Background()
+		// CLI 的 task_started 带 task_id,父轮里没有同 id 的卡,仓储回「没有」。
+		rig.deps.message.EXPECT().ResumeSubagentByTaskID(gomock.Any(), approvalSessionID, "bg-1", "running").
+			Return("", nil).AnyTimes()
+		rig.feed(bashCall("sh-bg", asyncCommand, true), StreamToolUse)
+		rig.feed(agentruntime.SubagentStarted{ToolCallID: "sh-bg", Info: agentruntime.SubagentInfo{
+			Kind: agentruntime.SubagentKindLocalBash, TaskID: "bg-1", TaskDescription: "agrctl send",
+		}}, StreamSubagentStarted)
+		watch := rig.svc.WatchCtlSend(ctlChildSessionID)
+		defer watch.Close()
+		child := newCtlChildTurn(rig.svc, "claude-sonnet-4")
+
+		Convey("When 绑定, Then 认领那块 overlay 并把 kind 改成 agrctl_async,不再另起一块", func() {
+			before := len(rig.subagentEvents(StreamSubagentStarted)) // CLI 自己那一帧
+			So(watch.Bind(ctx, asyncBind()), ShouldBeTrue)
+
+			v := readParent(rig.svc)
+			So(v.overlays, ShouldHaveLength, 1)
+			o := v.overlays[0]
+			So(o.ParentToolCallID, ShouldEqual, "sh-bg")
+			So(o.Kind, ShouldEqual, agentruntime.SubagentKindAgrctlAsync)
+			So(o.Origin, ShouldEqual, agentruntime.SubagentOriginAgrctl)
+			So(o.ChildSessionID, ShouldEqual, ctlChildSessionID)
+			So(o.Status, ShouldEqual, "running")
+			started := rig.subagentEvents(StreamSubagentStarted)[before:]
+			So(started, ShouldHaveLength, 1)
+			So(started[0].Subagent.Kind, ShouldEqual, agentruntime.SubagentKindAgrctlAsync)
+
+			Convey("When 子会话收尾, Then 状态归注入方:卡片收成完成态(后台 Bash 的 CLI 状态不参与)", func() {
+				feedChild(child, agentruntime.ToolCall{ID: "c-1", Name: "Grep"})
+				So(eventually(func() bool { return len(readParent(rig.svc).nestedUses) == 1 }), ShouldBeTrue)
+
+				watch.Finish(ctx, CtlSendOutcome{Status: CtlSendCompleted, FinalText: "LGTM"})
+				o := readParent(rig.svc).overlays[0]
+				So(o.Kind, ShouldEqual, agentruntime.SubagentKindAgrctlAsync)
+				So(o.Status, ShouldEqual, "completed")
+				So(o.FinalText, ShouldEqual, "LGTM")
+				So(rig.subagentEvents(StreamSubagentDone), ShouldHaveLength, 1)
+			})
+		})
+	})
+}
+
+func TestCtlSend_GivenAsyncSendArrivesBeforeItsShellCall_WhenTheCallReachesTheParentTurn_ThenTheCardIsAgrctlAsync(t *testing.T) {
+	Convey("Given 异步 send 早于它的 shell 调用到达(绑定待定)", t, func() {
+		rig := startApprovalTurn(t)
+		awaitParentTurn(rig)
+		ctx := context.Background()
+		watch := rig.svc.WatchCtlSend(ctlChildSessionID)
+		defer watch.Close()
+		So(watch.Bind(ctx, asyncBind()), ShouldBeFalse)
+
+		Convey("When 那条调用随后登记进父轮, Then 待定绑定也用 agrctl_async 升级", func() {
+			rig.feed(bashCall("sh-async", asyncCommand, false), StreamToolUse)
+			So(eventually(func() bool { return len(readParent(rig.svc).overlays) == 1 }), ShouldBeTrue)
+			o := readParent(rig.svc).overlays[0]
+			So(o.ParentToolCallID, ShouldEqual, "sh-async")
+			So(o.Kind, ShouldEqual, agentruntime.SubagentKindAgrctlAsync)
+			So(rig.subagentEvents(StreamSubagentStarted), ShouldHaveLength, 1)
+			So(rig.subagentEvents(StreamSubagentStarted)[0].Subagent.Kind, ShouldEqual, agentruntime.SubagentKindAgrctlAsync)
 		})
 	})
 }

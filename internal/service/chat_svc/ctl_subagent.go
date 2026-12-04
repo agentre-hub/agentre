@@ -25,10 +25,11 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 )
 
-// ctl_subagent.go 把 `agrctl send --wait` 的子会话挂到父转录里(spec 2026-10-27
-// 「agrctl send 子代理卡」的「Binding」「Card lifecycle」):父 agent 跑 send 的那条外层
-// shell 调用原地升级成子代理卡,子会话的工具调用 / 结果实时镜像成卡片的嵌套步骤,进度、
-// 模型、用量跟着子会话走,终态在 serveSend 写响应(即 shell 调用拿到结果)之前落定。
+// ctl_subagent.go 把 `agrctl send` 建出的子会话挂到父转录里(spec 2026-10-27
+// 「agrctl send 子代理卡」的「Binding」「Card lifecycle」;2026-12-04 起带不带 --wait 都挂):
+// 父 agent 跑 send 的那条外层 shell 调用原地升级成子代理卡,子会话的工具调用 / 结果实时
+// 镜像成卡片的嵌套步骤,进度、模型、用量跟着子会话走。--wait 的终态在 serveSend 写响应
+// (即 shell 调用拿到结果)之前落定;异步 send 的终态跟着子轮,在响应之后落定。
 //
 // 本机父轮:前台与 Claude 后台(run_in_background)调用都绑定;父轮先结束、子任务还在跑时
 // (后台 Bash、Codex 的命令在父轮结束后仍在运行),卡片在原消息里继续更新并由子任务的真实结果
@@ -60,6 +61,9 @@ type CtlSendBindRequest struct {
 	Task string
 	// Isolated 子会话是 --isolated 一次性会话(不在侧栏里)。
 	Isolated bool
+	// Async 是这次 send 没带 --wait(异步 send):卡片的 kind 是 agrctl_async,状态只归
+	// 注入方,跟着子会话这一轮收尾(spec 2026-12-04 决策 2、5)。
+	Async bool
 	// HostToolCallID / HostBackground 是父轮的宿主(agentred)在它的父转录里替这次 send
 	// 绑定的那条 shell 调用(spec「Remote sessions」第 1 条)。只在父会话于 agentred 上执行时
 	// 采信:本机父轮由桌面端自己匹配,忽略它们。
@@ -77,8 +81,9 @@ type CtlSendOutcome struct {
 	AssistantMessageID int64
 }
 
-// CtlSendWatch 是一次 send --wait 的子会话登记。用法:Send 之前 WatchCtlSend,起轮成功后
-// Bind,拿到结果后先 Finish 再写响应,最后 Close。不绑定之后 Finish 是空操作。
+// CtlSendWatch 是一次 send 的子会话登记。用法:Send 之前 WatchCtlSend,起轮成功后 Bind,
+// 拿到结果后先 Finish 再写响应,最后 Close。--wait 的收尾在响应之前,异步 send 的收尾在
+// 响应之后跟着子轮(finishCardLater)。不绑定之后 Finish 是空操作。
 type CtlSendWatch interface {
 	// Bind 在调用方会话当前这一轮里找发出这次 send 的 shell 调用并把它升级成子代理卡,
 	// 交回此刻是否已经绑定。本机进行中的父轮里还没有候选时(send 早于它的 shell 调用登记)
@@ -342,8 +347,10 @@ const (
 // 在升级前变化。此刻还没有候选时绑定挂在父轮上待定(turnRun.resolveCtlSends)。
 //
 // 后台(run_in_background)调用同样绑定:它的结果会立刻返回,与 send 请求谁先到是竞争的
-// (Design 9)。后台卡保留 local_bash(binding.Kind),后台面板、停止按钮与轮结束保护照常;
-// 它的状态归 CLI,注入方只写子会话带来的内容(handlers.ApplyAgrctlInfo)。
+// (Design 9)。--wait 的后台卡保留 local_bash(binding.Kind),后台面板、停止按钮与轮结束
+// 保护照常;它的状态归 CLI,注入方只写子会话带来的内容(handlers.ApplyAgrctlInfo)。
+// 异步 send 的卡一律是 agrctl_async:后台与否都不改它,状态只归注入方(spec 2026-12-04
+// 决策 5)。
 //
 // 父会话在 agentred 上执行时(本机那一轮只是持久帧的回放,或本机根本没有那一轮)不在本地
 // 匹配,改走 bindCtlSendRemote。
@@ -391,12 +398,20 @@ type ctlSendPendingBind struct {
 	waited bool
 }
 
-// match 到达时那一次照 Binding 规则匹配;等过之后用严格版。
+// match 到达时那一次照 Binding 规则匹配;等过之后用严格版。匹配结果带上这次 send 是不是
+// 异步的(卡片 kind 与收尾归属由它决定)。
 func (p *ctlSendPendingBind) match(calls []turn.OuterToolUse, bound map[string]bool) (ctlbind.Binding, ctlbind.Reason) {
+	var (
+		b ctlbind.Binding
+		r ctlbind.Reason
+	)
 	if p.waited {
-		return ctlbind.MatchPending(calls, bound, p.target())
+		b, r = ctlbind.MatchPending(calls, bound, p.target())
+	} else {
+		b, r = ctlbind.Match(calls, bound, p.target())
 	}
-	return ctlbind.Match(calls, bound, p.target())
+	b.Async = p.req.Async
+	return b, r
 }
 
 func (p *ctlSendPendingBind) target() ctlbind.Target {
@@ -1163,7 +1178,7 @@ func (s *chatSvc) bindCtlSendRemote(ctx context.Context, child int64, req CtlSen
 			return nil, ctlSendParentUnreachable
 		}
 	}
-	binding := ctlbind.Binding{ToolCallID: req.HostToolCallID, Background: req.HostBackground}
+	binding := ctlbind.Binding{ToolCallID: req.HostToolCallID, Background: req.HostBackground, Async: req.Async}
 	r := &ctlSendRemote{
 		port: port, release: sync.OnceFunc(release), inj: inj, sessionID: req.CallerSessionID, child: child, toolCallID: binding.ToolCallID,
 		startedAt:       time.Now(),
