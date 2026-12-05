@@ -58,7 +58,21 @@ func (h fakeTermHandle) Kill() error {
 
 func startShell(t *testing.T, script string, args ...string) (Handle, <-chan struct{}) {
 	t.Helper()
-	h, err := Start(context.Background(), Options{Binary: "/bin/sh", Args: append([]string{"-c", script, "sh"}, args...)}, errors.New("missing"))
+	return startScript(t, "/bin/sh", script, args...)
+}
+
+// startJobControlShell 用 bash 跑要 `set -m` 的脚本:dash(Linux 的 /bin/sh)没有终端时
+// 不开作业控制,后台任务留在父进程组里,造不出「命令在另一个进程组」的场景。
+func startJobControlShell(t *testing.T, script string, args ...string) (Handle, <-chan struct{}) {
+	t.Helper()
+	bash, err := exec.LookPath("bash")
+	require.NoError(t, err, "这个用例要 bash 的作业控制")
+	return startScript(t, bash, script, args...)
+}
+
+func startScript(t *testing.T, shell, script string, args ...string) (Handle, <-chan struct{}) {
+	t.Helper()
+	h, err := Start(context.Background(), Options{Binary: shell, Args: append([]string{"-c", script, "sh"}, args...)}, errors.New("missing"))
 	require.NoError(t, err)
 	exited := make(chan struct{})
 	go func() { _ = h.Wait(); close(exited) }()
@@ -72,7 +86,7 @@ func TestTerminateGracefully_GivenChildCleansUpOtherGroupCommandOnTerm_WhenTermi
 	pidFile := filepath.Join(t.TempDir(), "cmd.pid")
 	// set -m 让后台任务自成进程组,模拟 agent 启动的命令。
 	script := `set -m; sleep 60 & echo $! > "$1"; trap 'kill %1; exit 0' TERM; while :; do wait; done`
-	h, exited := startShell(t, script, pidFile)
+	h, exited := startJobControlShell(t, script, pidFile)
 	command := readPIDEventually(t, pidFile)
 	t.Cleanup(func() { _ = syscall.Kill(command, syscall.SIGKILL) })
 	require.NotEqual(t, h.(*execHandle).cmd.Process.Pid, pgidOf(t, command), "命令必须在另一个进程组里")

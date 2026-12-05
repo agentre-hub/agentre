@@ -21,8 +21,10 @@ import (
 // 后台部分起好后记一行 ready(startFakeCLI 等到它才返回,免得信号赶在 trap 之前)。
 // 读 stdin 的是后台的 cat,主循环不因 stdin 关闭而退出 —— 正是真实 Claude 的样子
 // (只关 stdin,15 秒内都不退出)。后台子进程不接 stdout/stderr:只有主进程退出才算 CLI 退出。
+// stdin 先存到 fd 3 再交给后台的 cat:dash(Linux 的 /bin/sh)不开作业控制时会先把后台任务的
+// stdin 换成 /dev/null,`<&0` 复制到的就是它,cat 一起来就读到 EOF。
 const (
-	fakeCLIStdinReader = `{ cat >/dev/null; echo eof >> "$1"; } <&0 >/dev/null 2>&1 & echo ready >> "$1"; `
+	fakeCLIStdinReader = `exec 3<&0; { cat <&3 >/dev/null; echo eof >> "$1"; } >/dev/null 2>&1 & echo ready >> "$1"; `
 	fakeCLIIdleLoop    = `while :; do sleep 1 >/dev/null 2>&1 & wait $!; done`
 	// cliExitsOnTerm 收到 SIGTERM 记一笔后按 SIGTERM 退出。
 	cliExitsOnTerm = `trap 'echo term >> "$1"; trap - TERM; kill -TERM $$' TERM; ` + fakeCLIStdinReader + fakeCLIIdleLoop
