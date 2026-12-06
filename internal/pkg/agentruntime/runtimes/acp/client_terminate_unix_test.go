@@ -22,8 +22,10 @@ import (
 // 假 agent 脚本:$1 是事件文件,stdin 读到 EOF 记一行 eof,每收到一次 SIGTERM 记一行 term;
 // 后台部分起好后记一行 ready(startFakeAgentProc 等到它才返回,免得信号赶在 trap 之前)。
 // 后台子进程不接 stdout/stderr:只有主进程退出才算 agent 退出。
+// stdin 先存到 fd 3 再交给后台的 cat:dash(Linux 的 /bin/sh)不开作业控制时会先把后台任务的
+// stdin 换成 /dev/null,`<&0` 复制到的就是它,cat 一起来就读到 EOF。
 const (
-	fakeAgentStdinReader = `{ cat >/dev/null; echo eof >> "$1"; } <&0 >/dev/null 2>&1 & echo ready >> "$1"; `
+	fakeAgentStdinReader = `exec 3<&0; { cat <&3 >/dev/null; echo eof >> "$1"; } >/dev/null 2>&1 & echo ready >> "$1"; `
 	fakeAgentIdleLoop    = `while :; do sleep 1 >/dev/null 2>&1 & wait $!; done`
 	// agentExitsOnTerm 不因 stdin 关闭而退出,收到 SIGTERM 记一笔后按 SIGTERM 退出。
 	agentExitsOnTerm = `trap 'echo term >> "$1"; trap - TERM; kill -TERM $$' TERM; ` + fakeAgentStdinReader + fakeAgentIdleLoop
