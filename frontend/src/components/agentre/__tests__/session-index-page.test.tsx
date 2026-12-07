@@ -734,8 +734,12 @@ describe("SessionIndexPage search and filter chips", () => {
       "designer",
     );
 
-    await waitFor(() => expect(querySessionRow("Running one")).toBeNull());
-    expect(sessionRow("Visual pass")).toBeInTheDocument();
+    // 同步点与上面那条搜索用例同一个：去抖后旧页先清空、新页还在路上，只等旧行消失
+    // 会在目标页提交之前读到空列表（CI 忙时这条曾以 364ms 红过一次）。
+    await waitFor(() => {
+      expect(sessionRow("Visual pass")).toBeInTheDocument();
+      expect(querySessionRow("Running one")).toBeNull();
+    });
     expect(querySessionRow("Background done")).toBeNull();
   });
 
