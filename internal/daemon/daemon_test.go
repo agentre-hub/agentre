@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -47,6 +46,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
 	"github.com/agentre-hub/agentre/internal/pkg/cliprocess"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
+	"github.com/agentre-hub/agentre/internal/pkg/sqlitesnap"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
@@ -2872,7 +2872,7 @@ func TestDaemon_SecondStartAddsNoRecordsOrSchemaChanges(t *testing.T) {
 	first, err := New(Options{DataDir: dir})
 	require.NoError(t, err)
 	t.Cleanup(func() { closeDB(first.db) })
-	before := snapshotAgentredDB(t, first.db)
+	before := sqlitesnap.Take(t, first.db)
 
 	var firstIDs []string
 	require.NoError(t, first.db.Raw("SELECT id FROM migrations ORDER BY id").Scan(&firstIDs).Error)
@@ -2880,13 +2880,13 @@ func TestDaemon_SecondStartAddsNoRecordsOrSchemaChanges(t *testing.T) {
 	second, err := New(Options{DataDir: dir})
 	require.NoError(t, err)
 	t.Cleanup(func() { closeDB(second.db) })
-	after := snapshotAgentredDB(t, second.db)
+	after := sqlitesnap.Take(t, second.db)
 
 	var secondIDs []string
 	require.NoError(t, second.db.Raw("SELECT id FROM migrations ORDER BY id").Scan(&secondIDs).Error)
 	assertAgentredLedgerStartsWithBaseline(t, secondIDs)
 	assert.Equal(t, firstIDs, secondIDs, "second start added or removed migration records")
-	for _, line := range diffAgentredDBSnapshots(before, after) {
+	for _, line := range sqlitesnap.Diff(before, after) {
 		t.Errorf("second start changed the database: %s", line)
 	}
 }
@@ -2943,7 +2943,7 @@ func TestDaemon_RefusesADatabaseThatAlreadyHasDaemonSessions(t *testing.T) {
 
 	// 重新打开同一份文件既是「再读一遍」也是「句柄已释放」:失败路径上 daemon.go 会关库。
 	after := snapshotAgentredDBFile(t, dbPath)
-	for _, line := range diffAgentredDBSnapshots(before, after) {
+	for _, line := range sqlitesnap.Diff(before, after) {
 		t.Errorf("failed startup changed the existing database: %s", line)
 	}
 
@@ -2971,19 +2971,12 @@ func TestDaemon_BaselineFailureRollsBackTheWholeChain(t *testing.T) {
 	require.Error(t, err, "New() succeeded with port_forwards already present")
 	assert.Contains(t, err.Error(), "table port_forwards already exists")
 
-	for _, line := range diffAgentredDBSnapshots(before, snapshotAgentredDBFile(t, dbPath)) {
+	for _, line := range sqlitesnap.Diff(before, snapshotAgentredDBFile(t, dbPath)) {
 		t.Errorf("a failed migration left changes behind: %s", line)
 	}
 }
 
-// agentredDBSnapshot 是一份库的快照:schema 对象(表 / 索引的建法)与每张表的全部行(按
-// rowid 排序)。用来断言「失败或重复启动之后什么都没变」。
-type agentredDBSnapshot struct {
-	schema []string
-	rows   map[string][]string
-}
-
-func snapshotAgentredDBFile(t *testing.T, path string) agentredDBSnapshot {
+func snapshotAgentredDBFile(t *testing.T, path string) sqlitesnap.Snapshot {
 	t.Helper()
 	gormDB, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
 	if err != nil {
@@ -2994,104 +2987,7 @@ func snapshotAgentredDBFile(t *testing.T, path string) agentredDBSnapshot {
 		t.Fatalf("DB() on %s: %v", path, err)
 	}
 	defer func() { _ = sqlDB.Close() }()
-	return snapshotAgentredDB(t, gormDB)
-}
-
-func snapshotAgentredDB(t *testing.T, gormDB *gorm.DB) agentredDBSnapshot {
-	t.Helper()
-	var objects []struct {
-		Type string `gorm:"column:type"`
-		Name string `gorm:"column:name"`
-		SQL  string `gorm:"column:sql"`
-	}
-	if err := gormDB.Raw(`SELECT type, name, COALESCE(sql, '') AS sql FROM sqlite_master
-WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name`).Scan(&objects).Error; err != nil {
-		t.Fatalf("read sqlite_master: %v", err)
-	}
-	snap := agentredDBSnapshot{rows: map[string][]string{}}
-	for _, object := range objects {
-		snap.schema = append(snap.schema, object.Type+" "+object.Name+": "+object.SQL)
-		if object.Type == "table" {
-			snap.rows[object.Name] = selectAllRowsForSnapshot(t, gormDB, object.Name)
-		}
-	}
-	return snap
-}
-
-func selectAllRowsForSnapshot(t *testing.T, gormDB *gorm.DB, table string) []string {
-	t.Helper()
-	rows, err := gormDB.Raw(`SELECT * FROM "` + table + `" ORDER BY rowid`).Rows()
-	if err != nil {
-		t.Fatalf("select %s: %v", table, err)
-	}
-	defer func() { _ = rows.Close() }()
-	columns, err := rows.Columns()
-	if err != nil {
-		t.Fatalf("columns of %s: %v", table, err)
-	}
-	var out []string
-	for rows.Next() {
-		values := make([]any, len(columns))
-		targets := make([]any, len(columns))
-		for i := range values {
-			targets[i] = &values[i]
-		}
-		if err := rows.Scan(targets...); err != nil {
-			t.Fatalf("scan %s: %v", table, err)
-		}
-		cells := make([]string, len(columns))
-		for i, value := range values {
-			switch v := value.(type) {
-			case nil:
-				cells[i] = "<null>"
-			case []byte:
-				cells[i] = string(v)
-			default:
-				cells[i] = fmt.Sprint(v)
-			}
-		}
-		out = append(out, strings.Join(cells, "|"))
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate %s: %v", table, err)
-	}
-	return out
-}
-
-func diffAgentredDBSnapshots(before, after agentredDBSnapshot) []string {
-	var out []string
-	if len(before.schema) != len(after.schema) {
-		out = append(out, fmt.Sprintf("schema object count %d -> %d", len(before.schema), len(after.schema)))
-	}
-	for i := 0; i < len(before.schema) && i < len(after.schema); i++ {
-		if before.schema[i] != after.schema[i] {
-			out = append(out, fmt.Sprintf("schema %q -> %q", before.schema[i], after.schema[i]))
-		}
-	}
-	names := make([]string, 0, len(before.rows)+len(after.rows))
-	seen := map[string]struct{}{}
-	for name := range before.rows {
-		seen[name] = struct{}{}
-		names = append(names, name)
-	}
-	for name := range after.rows {
-		if _, ok := seen[name]; !ok {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		want, wantOK := before.rows[name]
-		got, gotOK := after.rows[name]
-		if !wantOK || !gotOK {
-			out = append(out, fmt.Sprintf("table %s present %t -> %t", name, wantOK, gotOK))
-			continue
-		}
-		if strings.Join(want, "\n") != strings.Join(got, "\n") {
-			out = append(out, fmt.Sprintf("table %s rows %v -> %v", name, want, got))
-		}
-	}
-	return out
+	return sqlitesnap.Take(t, gormDB)
 }
 
 // ---- Task 7: direct-credential reconciliation (D12/D13) ----

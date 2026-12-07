@@ -234,7 +234,7 @@ func TestProtobufInboundRegistryServesSessionReasoningEffort(t *testing.T) {
 }
 
 // 浏览器插话之后要能管理自己那份排队清单:它拿自己造的号去对 SteerConsumed 是对不
-// 上的 —— 桌面端的 chat_svc 入队时会另造一个号(chat.go 的 newQueuedID)。所以这条路
+// 上的 —— 桌面端的 chat_svc 入队时会另造一个号。所以这条路
 // 的应答必须把**桌面端认的那个号**连同「撤不撤得掉」一起交回去。
 func TestProtobufInboundRegistrySteerReturnsQueuedHandle(t *testing.T) {
 	deps := ProtobufInboundDeps{

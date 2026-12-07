@@ -15,6 +15,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agenttool"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/internal/pkg/treecycle"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
 	"github.com/agentre-hub/agentre/internal/service/memory_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
@@ -501,27 +502,8 @@ func (s *departmentSvc) CascadeImpact(ctx context.Context, departmentID int64) (
 // hasCycle 从 startParentID 沿 parent 链向上爬，若命中 selfID 则形成环。
 // 现有数据里已经有环、而环不经过 selfID 时，爬到重复的部门就停（不会再走回自己）。
 func hasCycle(all []*department_entity.Department, startParentID, selfID int64) bool {
-	index := make(map[int64]*department_entity.Department, len(all))
-	for _, d := range all {
-		index[d.ID] = d
-	}
-	seen := make(map[int64]struct{}, len(all))
-	cur := startParentID
-	for cur > 0 {
-		if cur == selfID {
-			return true
-		}
-		if _, ok := seen[cur]; ok {
-			return false
-		}
-		seen[cur] = struct{}{}
-		next, ok := index[cur]
-		if !ok {
-			return false
-		}
-		cur = next.ParentID
-	}
-	return false
+	return treecycle.Has(all, func(d *department_entity.Department) int64 { return d.ID },
+		func(d *department_entity.Department) int64 { return d.ParentID }, startParentID, selfID)
 }
 
 // childDepartments 按上级分组，父链成环时也不会漏掉任何一条。

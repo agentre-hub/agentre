@@ -12,6 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/workspacefs"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
@@ -48,7 +49,7 @@ func (s *chatSvc) GetSessionGitState(ctx context.Context, req *GetSessionGitStat
 func (s *chatSvc) gitStateOn(ctx context.Context, sess *chat_entity.Session, device devicefp.Carrier) (*GetSessionGitStateResponse, error) {
 	var deviceID int64
 	if device != "" {
-		view, err := lookupPairedDevice(ctx, device)
+		view, err := remote_device_svc.ByDaemonFingerprint(ctx, device)
 		if err != nil {
 			return nil, operationFailedWithCause(ctx, err, zap.Int64("sessionId", sess.ID))
 		}

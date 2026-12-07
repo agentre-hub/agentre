@@ -705,7 +705,7 @@ func (s *engineDeviceSvc) toItem(ctx context.Context, b *engine_profile_entity.B
 	return s.buildItem(b, p, engineSettingsItemLookup{
 		model: repoModelLookup(ctx),
 		device: func(fingerprint devicefp.Carrier) *remote_device_svc.DeviceView {
-			dv, err := pairedDeviceView(ctx, fingerprint)
+			dv, err := remote_device_svc.ByDaemonFingerprint(ctx, fingerprint)
 			if err != nil {
 				return nil
 			}
@@ -744,7 +744,7 @@ func prefetchItemLookup(
 				if view == nil {
 					continue
 				}
-				// 同一指纹取第一条:与 pairedDeviceView 的取法一致。
+				// 同一指纹取第一条:与 remote_device_svc.ByDaemonFingerprint 的取法一致。
 				if _, seen := devices[view.DaemonFingerprint]; !seen {
 					devices[view.DaemonFingerprint] = view
 				}
@@ -910,25 +910,6 @@ func (s *engineDeviceSvc) secretStore() keychain.Keychain {
 	return keychain.Default()
 }
 
-// pairedDeviceView resolves a canonical fingerprint to this installation's
-// paired-device view. It is intentionally best-effort for presentation; an
-// unpaired named target remains a valid persisted/synced target.
-func pairedDeviceView(ctx context.Context, fingerprint devicefp.Carrier) (*remote_device_svc.DeviceView, error) {
-	if fingerprint == "" || remote_device_svc.Default() == nil {
-		return nil, nil
-	}
-	rows, err := remote_device_svc.Default().List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
-		if row != nil && row.DaemonFingerprint == fingerprint {
-			return row, nil
-		}
-	}
-	return nil, nil
-}
-
 // localPairedDeviceID translates a persisted fingerprint only at a local
 // dispatch boundary, where the daemon client still requires the paired-row ID.
 func localPairedDeviceID(ctx context.Context, fingerprint devicefp.Carrier) (int64, bool, error) {
@@ -938,7 +919,7 @@ func localPairedDeviceID(ctx context.Context, fingerprint devicefp.Carrier) (int
 	if !strings.HasPrefix(string(fingerprint), "sha256:") {
 		return 0, false, errors.New("invalid device fingerprint")
 	}
-	view, err := pairedDeviceView(ctx, fingerprint)
+	view, err := remote_device_svc.ByDaemonFingerprint(ctx, fingerprint)
 	if err != nil {
 		return 0, false, err
 	}

@@ -46,7 +46,6 @@ export {
   isLikelyValidPortForwardTarget,
   parsePortForwardTarget,
 } from "./port-forward/target";
-export type { ParsedPortForwardTarget } from "./port-forward/target";
 export { PermissionModePill } from "./permission-mode";
 export {
   PERMISSION_MODE_META_UI,
@@ -88,7 +87,6 @@ export {
 } from "./engine/model-target-picker";
 export type {
   ModelTarget,
-  PickerEngineProfileOption,
   PickerEngineSection,
   PickerProvider,
 } from "./engine/model-target-picker/types";
@@ -100,7 +98,6 @@ export type {
   EngineID,
   EngineProfilePorts,
   EngineReferencesView,
-  EngineReferenceView,
   EngineSettingsPorts,
   ModelView,
   ProviderReachMode,
@@ -114,7 +111,6 @@ export { engineDeviceReasonText } from "./engine/engine-device-reason";
 // 设置 › 设备页：行、展开的设备情况、本机优先开关与排序辅助（桌面端与控制台共用；拖动
 // 传感器、设备来源与写入都在宿主，经插槽 / DeviceDetailPorts 进来）。
 export { DeviceListRow } from "./device/device-list-row";
-export type { DeviceListRowProps } from "./device/device-list-row";
 export {
   DeviceLabel,
   deviceLabelSuffix,
@@ -124,7 +120,6 @@ export {
 export type {
   DeviceLabelEntry,
   DeviceLabelParts,
-  DeviceLabelProps,
   DeviceLabelTranslate,
 } from "./device/device-label";
 export { DeviceFactsDetail } from "./device/device-facts-detail";
@@ -140,7 +135,6 @@ export {
   deviceRuntimeSummary,
 } from "./device/device-runtimes";
 export type {
-  DeviceACPEngineFactDTO,
   DeviceDetailPorts,
   DeviceFactsReportDTO,
   DeviceKind,
@@ -149,8 +143,6 @@ export type {
   DeviceProjectOptionView,
   DeviceRowDragBinding,
   DeviceRuntimeFactDTO,
-  DeviceServiceEngineFactDTO,
-  DeviceSkillPacksDTO,
 } from "./device/types";
 // agent 调色板的 token 词汇表（与 tokens.css 同源）+ token → css 变量。
 export { agentColorOrder, tokenToCssColor } from "./lib/agent-color";
@@ -160,22 +152,14 @@ export {
   copyTextWithToast,
   setClipboardWriter,
 } from "./lib/clipboard-toast";
-export type { ClipboardWriter } from "./lib/clipboard-toast";
 export {
   copyImageToClipboard,
   copyImageWithToast,
   imageToPngBlob,
   setClipboardImageWriter,
 } from "./lib/clipboard-image";
-export type {
-  ClipboardImageWriter,
-  CopyableImage,
-} from "./lib/clipboard-image";
 export { ImageViewer } from "./image-viewer/image-viewer";
-export type {
-  ImageViewerProps,
-  ViewerImage,
-} from "./image-viewer/image-viewer";
+export type { ViewerImage } from "./image-viewer/image-viewer";
 export { AgentAvatar, getAgentInitials } from "./ui/agent-avatar";
 export { Alert, AlertTitle, AlertDescription } from "./ui/alert";
 export { Badge } from "./ui/badge";
@@ -328,7 +312,7 @@ export { isOpenInNewTabModifier } from "./lib/keyboard";
 export { StatusDot } from "./ui/status-dot";
 // 「状态 → 图标」的唯一实现：纯图标的状态标记，自带界面语言的可访问名与悬停提示。
 export { StatusMark } from "./ui/status-mark";
-export type { StatusMarkProps, StatusMarkState } from "./ui/status-mark";
+export type { StatusMarkState } from "./ui/status-mark";
 // ── 会话索引 ───────────────────────────────────────────────────────────────
 // 行、分组容器，以及**轴投影本身**（规格 2026-08-18「共享包承载什么」把它收了
 // 进来：组怎么分、怎么排、兜底组摆在哪只该有一份实现）。留在宿主的是各端的取数与
@@ -341,30 +325,18 @@ export {
   writeSidebarExpanded,
 } from "./session-index/expanded-state";
 export { SessionGroupOverflow } from "./session-index/session-group-overflow";
-export type {
-  SessionGroupOverflowPage,
-  SessionGroupOverflowProps,
-} from "./session-index/session-group-overflow";
+export type { SessionGroupOverflowPage } from "./session-index/session-group-overflow";
 // 紧凑列表容器：控制区与组集合之间的唯一列表边界（只拥有「组怎么连续排列」）。
 export { SessionGroupList } from "./session-index/session-group-list";
-export type { SessionGroupListProps } from "./session-index/session-group-list";
 export { SessionFilterChips } from "./session-index/session-filter-chips";
-export type {
-  SessionFilterChipsProps,
-  SessionFilterValue,
-} from "./session-index/session-filter-chips";
+export type { SessionFilterValue } from "./session-index/session-filter-chips";
 export { SessionIndexEmpty } from "./session-index/session-index-empty";
-export type { SessionIndexEmptyProps } from "./session-index/session-index-empty";
 export { SessionRow } from "./session-index/session-row";
 // 行的链接渲染端口：宿主拿到行的原始字符串身份，自己算导航目标；包不把宿主约定
 // 注入 DOM。
-export type {
-  SessionRowLinkProps,
-  SessionRowLinkRenderer,
-} from "./session-index/session-row";
+export type { SessionRowLinkRenderer } from "./session-index/session-row";
 // 会话行骨架：宿主取数时顶位，并抑制组内空态。
 export { SessionRowSkeleton } from "./session-index/session-row-skeleton";
-export type { SessionRowSkeletonProps } from "./session-index/session-row-skeleton";
 export type {
   SessionAttentionRank,
   SessionRowModel,
@@ -393,11 +365,7 @@ export { AgentGroupHeader } from "./session-index/agent-group-header";
 export { MachineGroupHeader } from "./session-index/machine-group-header";
 export { FreeGroupHeader } from "./session-index/free-group-header";
 export { phaseSections } from "./session-index/phase-sections";
-export type {
-  PhaseSection,
-  PhaseSectionInput,
-  PhaseSectionKey,
-} from "./session-index/phase-sections";
+export type { PhaseSectionKey } from "./session-index/phase-sections";
 // 手机形态的范围列表。ScopeProjectNode 的名字已被看板的查询面占用，这里换名导出。
 export { ScopeList } from "./session-index/scope-list";
 export type {
@@ -427,16 +395,13 @@ export type {
   CleanupBefore,
   CleanupCopyView,
   CleanupExecuteView,
-  CleanupFailureView,
   CleanupFilter,
   CleanupOption,
-  CleanupPendingView,
   CleanupPreviewView,
   SessionCleanupPorts,
 } from "./session-cleanup/ports";
 export { OwnSessionsHeader } from "./session-index/own-sessions-header";
 export { ProjectSessionGroup } from "./session-index/project-session-group";
-export type { ProjectSessionGroupProps } from "./session-index/project-session-group";
 export { nestProjectGroups } from "./session-index/project-group-tree";
 export type { IndexGroupNode } from "./session-index/project-group-tree";
 export { ProjectGlyph } from "./session-index/project-glyph";
@@ -503,7 +468,6 @@ export {
 export type {
   NewSessionAlternativeEngine,
   NewSessionDeviceFix,
-  NewSessionDeviceLineProps,
   NewSessionDeviceView,
   NewSessionPlanState,
   NewSessionPlanView,
@@ -515,27 +479,18 @@ export { usageLevel } from "./composer/usage-level";
 export type { UsageLevel } from "./composer/usage-level";
 export { formatTokens } from "./lib/format-tokens";
 export { ToolPermissionDock } from "./transcript/canonical-tool/tool-permission/dock";
-export type { ToolPermissionDockProps } from "./transcript/canonical-tool/tool-permission/dock";
 export { UserAskCard } from "./transcript/canonical-tool/user-ask/card";
-export type { UserAskCardProps } from "./transcript/canonical-tool/user-ask/card";
 export { ShortcutHintsProvider } from "./transcript/canonical-tool/tool-permission/shortcut-hints";
-export type { ShortcutHintsProviderProps } from "./transcript/canonical-tool/tool-permission/shortcut-hints";
 export { DecisionCardEnvProvider } from "./transcript/canonical-tool/tool-permission/decision-card-env";
-export type {
-  DecisionCardEnv,
-  DecisionCardEnvProviderProps,
-} from "./transcript/canonical-tool/tool-permission/decision-card-env";
 export { isPendingToolPermission } from "./transcript/canonical-tool/tool-permission/use-tool-permission-decision";
 export { groupAgentsForPicking } from "./lib/agent-picking";
 export { StatusBanner } from "./session-status/status-banner";
 export type { StatusBannerTone } from "./session-status/status-banner";
 export { MachineOfflineBanner } from "./session-status/machine-offline-banner";
 export { MachineRemovedBanner } from "./session-status/machine-removed-banner";
-export type { MachineRemovedBannerProps } from "./session-status/machine-removed-banner";
 export { removedMachineLabel } from "./session-status/removed-machine-label";
 export { SessionHeaderBand } from "./session-detail/header-band";
 export { SessionHeaderAgentMark } from "./session-detail/header-agent-mark";
-export type { SessionHeaderAgentMarkProps } from "./session-detail/header-agent-mark";
 export type { SessionHeaderMetaPart } from "./session-detail/header-band";
 export { buildMentionSources } from "./chat-input/mentions/build-sources";
 // `/` 命令：机制与清单都在包里，宿主只递「问哪台机器拿到的 Skill 目录」和它
@@ -558,7 +513,6 @@ export type {
   LocalCommandHistoryScope,
 } from "./chat-input/local-command-history/access";
 export { scoreSuggestion } from "./lib/suggestion-score";
-export type { SuggestionScoreInput } from "./lib/suggestion-score";
 export {
   __resetChatPanelScrollStateForTesting,
   COLLAPSED_RESTORE_GUARD_MS,
@@ -718,7 +672,6 @@ export {
   departmentChainReaches,
   departmentPath,
 } from "./org/department-tree";
-export type { DepartmentNode, DepartmentTree } from "./org/department-tree";
 export { buildOrgIndex, buildOrgReportsToOptions } from "./org/org-index-model";
 export type { OrgIndexGroup, OrgIndexRow } from "./org/org-index-model";
 export { resolveOrgReportTo } from "./org/reporting";
@@ -768,10 +721,8 @@ export type {
   OrgDepartmentModel,
   OrgSelection,
 } from "./org/types";
-export type { OrgSortableRowBinding } from "./org/drag-binding";
 export { OrgAgentRow } from "./org/org-agent-row";
 export { DepartmentMark } from "./org/department-mark";
-export type { DepartmentMarkProps } from "./org/department-mark";
 export { OrgGroupHeader } from "./org/org-group-header";
 export { LeaderMark } from "./org/leader-mark";
 export { OrgInsertLine } from "./org/org-insert-line";
@@ -786,29 +737,14 @@ export {
   resolveOrgEngineCard,
 } from "./org/org-engine-field";
 export type {
-  OrgEngineFieldProps,
   OrgEngineFollow,
   OrgEngineProfileOption,
 } from "./org/org-engine-field";
 export { OrgExecConstraintField } from "./org/org-exec-constraint-field";
-export type {
-  OrgConstraintDevice,
-  OrgExecConstraint,
-  OrgExecConstraintFieldProps,
-  OrgExecConstraintMode,
-} from "./org/org-exec-constraint-field";
+export type { OrgExecConstraint } from "./org/org-exec-constraint-field";
 export { OrgMemberAvailability } from "./org/org-member-availability";
-export type {
-  OrgAvailabilityState,
-  OrgMemberAvailabilityProps,
-} from "./org/org-member-availability";
+export type { OrgAvailabilityState } from "./org/org-member-availability";
 export { OrgSkillGrants, buildOrgSkillChips } from "./org/org-skill-grants";
-export type {
-  OrgSkillChip,
-  OrgSkillGrantsProps,
-  OrgSkillPackInput,
-  OrgSkillTone,
-} from "./org/org-skill-grants";
 
 // 主题:三态 + 存储端口 + 切换按钮。两个宿主原本各写一份,而 `.dark` 变体本来就
 // 由本包的 tokens.css 定义 —— 契约在包里、实现在宿主的倒挂到此为止。
@@ -819,7 +755,6 @@ export type { AppTheme, AppThemePreference } from "./theme";
 export {
   ICON_VOCABULARY,
   hasIcon,
-  iconCategories,
   iconForKey,
   iconList,
   iconMeta,
@@ -827,7 +762,6 @@ export {
   iconsByCategory,
   searchIcons,
 } from "./org/icon-registry";
-export type { IconCategory, IconMeta } from "./org/icon-registry";
 // 预设头像：64 张贴纸 webp 的注册表（key 为持久化值 `preset:<group>-<name>`）。
 export {
   isPresetKey,
@@ -925,22 +859,15 @@ export { AgentredServiceSection } from "./onboarding/agentred-service-section";
 // 记忆页的行、分组、预算条与就地编辑表单；对话里的记忆卡片复用同一份编辑表单。
 // 写入经 props 回到宿主（桌面端接 Wails、控制台接 HTTP），包不认识任何传输。
 export { MemoryBudgetMeter } from "./memory/memory-budget-meter";
-export type { MemoryBudgetMeterProps } from "./memory/memory-budget-meter";
 export { MemoryEditForm } from "./memory/memory-edit-form";
-export type { MemoryEditFormProps } from "./memory/memory-edit-form";
 export { MemoryEntryGroups } from "./memory/memory-entry-groups";
 export { MemoryEntryRow } from "./memory/memory-entry-row";
-export type { MemoryEntryRowProps } from "./memory/memory-entry-row";
 export { MemoryRow } from "./memory/memory-row";
 export { formatMemoryDate } from "./memory/format";
 export type {
-  MemoryChangeAction,
-  MemoryChangeView,
-  MemoryCreatorView,
   MemoryDraft,
   MemoryEntryGroupsProps,
   MemoryEntryView,
-  MemoryInheritedLayer,
   MemoryMoveTarget,
   MemoryOwnerKind,
   MemoryOwnerRef,

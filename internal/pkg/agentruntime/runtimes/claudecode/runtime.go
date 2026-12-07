@@ -17,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
+	"github.com/agentre-hub/agentre/internal/pkg/idgen"
 	"github.com/agentre-hub/agentre/pkg/claudecode"
 )
 
@@ -629,7 +630,7 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 		return cur, cur.permissionModeSnapshot(), nil
 	}
 
-	isolationUUID := newUUIDv4()
+	isolationUUID := idgen.New()
 	bin, err := r.hookBin()
 	if err != nil {
 		return nil, "", fmt.Errorf("agentruntime/runtimes/claudecode: resolve executable path: %w", err)

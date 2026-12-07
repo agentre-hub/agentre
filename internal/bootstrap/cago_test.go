@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -26,6 +25,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/deviceidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/keychain"
 	"github.com/agentre-hub/agentre/internal/pkg/paths"
+	"github.com/agentre-hub/agentre/internal/pkg/sqlitesnap"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_dispatch_repo"
@@ -1104,13 +1104,13 @@ func TestBaselineMigrationsSecondRunChangesNothing(t *testing.T) {
 	if err := migrations.RunMigrations(gormDB); err != nil {
 		t.Fatalf("first RunMigrations() error = %v", err)
 	}
-	before := snapshotCurrentSQLite(t, gormDB)
+	before := sqlitesnap.Take(t, gormDB)
 	if err := migrations.RunMigrations(gormDB); err != nil {
 		t.Fatalf("second RunMigrations() error = %v", err)
 	}
-	after := snapshotCurrentSQLite(t, gormDB)
+	after := sqlitesnap.Take(t, gormDB)
 
-	for _, line := range diffSQLiteSnapshots(before, after) {
+	for _, line := range sqlitesnap.Diff(before, after) {
 		t.Errorf("second migration run changed the database: %s", line)
 	}
 }
@@ -1410,7 +1410,7 @@ func TestInitRefusesADatabaseWithAnExistingSchema(t *testing.T) {
 	}
 
 	after := snapshotSQLiteFile(t, dbPath)
-	for _, line := range diffSQLiteSnapshots(before, after) {
+	for _, line := range sqlitesnap.Diff(before, after) {
 		t.Errorf("failed startup changed the existing database: %s", line)
 	}
 }
@@ -1435,21 +1435,21 @@ func TestInitSecondStartAddsNoRecordsOrRows(t *testing.T) {
 		t.Fatalf("first Init() error = %v", err)
 	}
 	t.Cleanup(first.Close)
-	before := snapshotCurrentSQLite(t, db.Default())
+	before := sqlitesnap.Take(t, db.Default())
 
 	second, err := Init(context.Background())
 	if err != nil {
 		t.Fatalf("second Init() error = %v", err)
 	}
 	t.Cleanup(second.Close)
-	after := snapshotCurrentSQLite(t, db.Default())
+	after := sqlitesnap.Take(t, db.Default())
 
 	var ids []string
 	if err := db.Default().Raw("SELECT id FROM migrations ORDER BY id").Scan(&ids).Error; err != nil {
 		t.Fatalf("read migrations ledger: %v", err)
 	}
 	assertLedgerStartsWithBaseline(t, ids)
-	for _, line := range diffSQLiteSnapshots(before, after) {
+	for _, line := range sqlitesnap.Diff(before, after) {
 		t.Errorf("second start changed the database: %s", line)
 	}
 }
@@ -1471,7 +1471,7 @@ func TestBaselineFailureRollsBackTheWholeChain(t *testing.T) {
 	if err := gormDB.Exec(`CREATE TABLE llm_provider_models (id INTEGER PRIMARY KEY AUTOINCREMENT)`).Error; err != nil {
 		t.Fatalf("seed table: %v", err)
 	}
-	before := snapshotCurrentSQLite(t, gormDB)
+	before := sqlitesnap.Take(t, gormDB)
 
 	err = migrations.RunMigrations(gormDB)
 	if err == nil {
@@ -1481,11 +1481,11 @@ func TestBaselineFailureRollsBackTheWholeChain(t *testing.T) {
 		t.Fatalf("RunMigrations() error = %q, want it to name the conflicting table llm_provider_models", err)
 	}
 
-	after := snapshotCurrentSQLite(t, gormDB)
+	after := sqlitesnap.Take(t, gormDB)
 	if err := sqlDB.Close(); err != nil {
 		t.Fatalf("close sqlite: %v", err)
 	}
-	for _, line := range diffSQLiteSnapshots(before, after) {
+	for _, line := range sqlitesnap.Diff(before, after) {
 		t.Errorf("a failed migration left changes behind: %s", line)
 	}
 }
@@ -1534,14 +1534,7 @@ VALUES ('anthropic', 'kept', 'old-plaintext', 'pk-kept')`,
 	}
 }
 
-// sqliteSnapshot 是一份库的快照：schema 对象（表 / 索引 / 视图的建法）与每张表的全部行
-// （按 rowid 排序）。用来断言「失败或重复启动之后什么都没变」。
-type sqliteSnapshot struct {
-	schema []string
-	rows   map[string][]string
-}
-
-func snapshotSQLiteFile(t *testing.T, path string) sqliteSnapshot {
+func snapshotSQLiteFile(t *testing.T, path string) sqlitesnap.Snapshot {
 	t.Helper()
 	gormDB, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
 	if err != nil {
@@ -1552,102 +1545,5 @@ func snapshotSQLiteFile(t *testing.T, path string) sqliteSnapshot {
 		t.Fatalf("DB() on %s: %v", path, err)
 	}
 	defer func() { _ = sqlDB.Close() }()
-	return snapshotCurrentSQLite(t, gormDB)
-}
-
-func snapshotCurrentSQLite(t *testing.T, gormDB *gorm.DB) sqliteSnapshot {
-	t.Helper()
-	var objects []struct {
-		Type string `gorm:"column:type"`
-		Name string `gorm:"column:name"`
-		SQL  string `gorm:"column:sql"`
-	}
-	if err := gormDB.Raw(`SELECT type, name, COALESCE(sql, '') AS sql FROM sqlite_master
-WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name`).Scan(&objects).Error; err != nil {
-		t.Fatalf("read sqlite_master: %v", err)
-	}
-	snap := sqliteSnapshot{rows: map[string][]string{}}
-	for _, object := range objects {
-		snap.schema = append(snap.schema, object.Type+" "+object.Name+": "+object.SQL)
-		if object.Type == "table" {
-			snap.rows[object.Name] = selectAllRows(t, gormDB, object.Name)
-		}
-	}
-	return snap
-}
-
-func selectAllRows(t *testing.T, gormDB *gorm.DB, table string) []string {
-	t.Helper()
-	rows, err := gormDB.Raw(`SELECT * FROM "` + table + `" ORDER BY rowid`).Rows()
-	if err != nil {
-		t.Fatalf("select %s: %v", table, err)
-	}
-	defer func() { _ = rows.Close() }()
-	columns, err := rows.Columns()
-	if err != nil {
-		t.Fatalf("columns of %s: %v", table, err)
-	}
-	var out []string
-	for rows.Next() {
-		values := make([]any, len(columns))
-		targets := make([]any, len(columns))
-		for i := range values {
-			targets[i] = &values[i]
-		}
-		if err := rows.Scan(targets...); err != nil {
-			t.Fatalf("scan %s: %v", table, err)
-		}
-		cells := make([]string, len(columns))
-		for i, value := range values {
-			switch v := value.(type) {
-			case nil:
-				cells[i] = "<null>"
-			case []byte:
-				cells[i] = string(v)
-			default:
-				cells[i] = fmt.Sprint(v)
-			}
-		}
-		out = append(out, strings.Join(cells, "|"))
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate %s: %v", table, err)
-	}
-	return out
-}
-
-func diffSQLiteSnapshots(before, after sqliteSnapshot) []string {
-	var out []string
-	if len(before.schema) != len(after.schema) {
-		out = append(out, fmt.Sprintf("schema object count %d -> %d", len(before.schema), len(after.schema)))
-	}
-	for i := 0; i < len(before.schema) && i < len(after.schema); i++ {
-		if before.schema[i] != after.schema[i] {
-			out = append(out, fmt.Sprintf("schema %q -> %q", before.schema[i], after.schema[i]))
-		}
-	}
-	names := make([]string, 0, len(before.rows)+len(after.rows))
-	seen := map[string]struct{}{}
-	for name := range before.rows {
-		seen[name] = struct{}{}
-		names = append(names, name)
-	}
-	for name := range after.rows {
-		if _, ok := seen[name]; !ok {
-			names = append(names, name)
-		}
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		want, wantOK := before.rows[name]
-		got, gotOK := after.rows[name]
-		if !wantOK || !gotOK {
-			out = append(out, fmt.Sprintf("table %s present %t -> %t", name, wantOK, gotOK))
-			continue
-		}
-		if strings.Join(want, "\n") != strings.Join(got, "\n") {
-			out = append(out, fmt.Sprintf("table %s rows %v -> %v", name, want, got))
-		}
-	}
-	return out
+	return sqlitesnap.Take(t, gormDB)
 }

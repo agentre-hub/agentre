@@ -12,6 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
+	"github.com/agentre-hub/agentre/internal/pkg/treecycle"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/department_repo"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
@@ -431,28 +432,8 @@ func (s *agentSvc) nextSortOrder(ctx context.Context, departmentID, parentAgentI
 }
 
 func hasAgentCycle(all []*agent_entity.Agent, startParentID, selfID int64) bool {
-	index := make(map[int64]*agent_entity.Agent, len(all))
-	for _, a := range all {
-		index[a.ID] = a
-	}
-	// 现有数据里可能已经有环（同步来的），环又不经过 selfID：走到重复的就停。
-	seen := make(map[int64]struct{}, len(all))
-	cur := startParentID
-	for cur > 0 {
-		if cur == selfID {
-			return true
-		}
-		if _, ok := seen[cur]; ok {
-			return false
-		}
-		seen[cur] = struct{}{}
-		next, ok := index[cur]
-		if !ok {
-			return false
-		}
-		cur = next.ParentAgentID
-	}
-	return false
+	return treecycle.Has(all, func(a *agent_entity.Agent) int64 { return a.ID },
+		func(a *agent_entity.Agent) int64 { return a.ParentAgentID }, startParentID, selfID)
 }
 
 func skillsFromDTO(items []department_svc.AgentSkillDTO) []agent_entity.AgentSkillItem {

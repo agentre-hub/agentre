@@ -2,16 +2,12 @@ package claudecode
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/binary"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/httpgateway"
@@ -384,17 +380,6 @@ func (a *claudeActive) pendingWaiters() agentruntime.WaiterSnapshot {
 	a.askMu.Unlock()
 
 	return snap
-}
-
-// newUUIDv4 generates a v4 UUID without adding a dependency.
-func newUUIDv4() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		binary.BigEndian.PutUint64(b[0:8], uint64(time.Now().UnixNano()))
-	}
-	b[6] = (b[6] & 0x0f) | 0x40 // version 4
-	b[8] = (b[8] & 0x3f) | 0x80 // variant 10
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
 // buildHookSettingsJSONString 生成注册 PostToolUse hook 的 settings JSON。

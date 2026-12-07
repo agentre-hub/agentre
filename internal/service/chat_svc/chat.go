@@ -3,9 +3,7 @@ package chat_svc
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/base64"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"regexp"
@@ -30,6 +28,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
+	"github.com/agentre-hub/agentre/internal/pkg/idgen"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 
 	// 显式 blank import 触发本地 runtime 子包 init() 把 *Runtime 注册到 RuntimeFor。
@@ -1582,7 +1581,7 @@ func sessionPinFor(ctx context.Context, pin *turnPin) (chat_repo.SessionPin, err
 		return chat_repo.SessionPin{}, errors.New("the pin has no engine profile")
 	}
 	out := chat_repo.SessionPin{EngineProfileID: pin.engineProfileID, ExecDeviceFingerprint: pin.device}
-	view, err := lookupPairedDevice(ctx, pin.device)
+	view, err := remote_device_svc.ByDaemonFingerprint(ctx, pin.device)
 	if err != nil {
 		return chat_repo.SessionPin{}, fmt.Errorf("look up the paired device: %w", err)
 	}
@@ -1943,7 +1942,7 @@ func (s *chatSvc) enqueue(ctx context.Context, req *EnqueueRequest) (*EnqueueRes
 	if !ok {
 		return nil, i18n.NewError(ctx, code.ChatSteerUnsupported)
 	}
-	queuedID := newQueuedID()
+	queuedID := idgen.New()
 	steer := queuedSteerFunc(ctx, runner, steerer, sess, be)
 	if err := steer(ctx, sess.ID, queuedID, text); err != nil {
 		if errors.Is(err, agentruntime.ErrNoActiveTurn) {
@@ -2089,20 +2088,6 @@ func (s *chatSvc) CancelQueued(ctx context.Context, req *CancelQueuedRequest) (*
 		removed = []string{}
 	}
 	return &CancelQueuedResponse{Removed: removed}, nil
-}
-
-// newQueuedID generates a UUID v4 string used as the SteerInbox / cago
-// pending-steer key. Same approach as agentruntime/claudecode.newUUIDv4 but
-// kept local to avoid leaking a public helper across packages — Enqueue is
-// the only caller that needs it.
-func newQueuedID() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		binary.BigEndian.PutUint64(b[0:8], uint64(time.Now().UnixNano()))
-	}
-	b[6] = (b[6] & 0x0f) | 0x40
-	b[8] = (b[8] & 0x3f) | 0x80
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
 // Regenerate 截到目标 assistant 消息之前，用同一段 user 文本重新走一遍 turn。

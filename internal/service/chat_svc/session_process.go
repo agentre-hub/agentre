@@ -15,6 +15,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/procscan"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
+	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 )
 
 // SessionProcessScanner 是本机会话进程扫描/结束的端口，生产实现是 *procscan.Scanner。
@@ -87,7 +88,7 @@ func (s *chatSvc) SessionExecDevice(ctx context.Context, sessionID int64) (int64
 		return 0, nil
 	}
 	// 配对行号按指纹现查：会话行上的那个在重新配对之后是旧的。
-	view, err := lookupPairedDevice(ctx, be.DeviceFingerprint)
+	view, err := remote_device_svc.ByDaemonFingerprint(ctx, be.DeviceFingerprint)
 	if err != nil {
 		return 0, operationFailedWithCause(ctx, err, zap.Int64("sessionId", sess.ID))
 	}
