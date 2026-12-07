@@ -30,9 +30,16 @@ func newVacuumTestDB(t *testing.T, autoVacuum string) *gorm.DB {
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	require.NoError(t, g.Exec("PRAGMA auto_vacuum = "+autoVacuum).Error)
 	require.NoError(t, g.Exec("CREATE TABLE blobs (id INTEGER PRIMARY KEY, b BLOB)").Error)
-	for i := 0; i < 200; i++ {
-		require.NoError(t, g.Exec("INSERT INTO blobs (b) VALUES (zeroblob(8192))").Error)
-	}
+	// 200 条逐条插入在文件库上是 200 次 fsync，一次 2 秒，而这条用例群有七个用例；
+	// 合成一个事务之后注入的是同一批行、同一个 freelist，只是不再为夹具付 14 秒。
+	require.NoError(t, g.Transaction(func(tx *gorm.DB) error {
+		for i := 0; i < 200; i++ {
+			if err := tx.Exec("INSERT INTO blobs (b) VALUES (zeroblob(8192))").Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
 	require.NoError(t, g.Exec("DELETE FROM blobs").Error)
 	return g
 }

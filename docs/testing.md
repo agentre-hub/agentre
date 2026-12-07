@@ -219,6 +219,7 @@ Placement and coverage notes not repeated in that command list:
 - **Go test output goes through `e2e/gotest`.** `make test-backend` and `make test-cover` run `go test -json` through it: output streams live, and a failure appends a per-package / per-test summary carrying that test's own output. The exit code stays `go test`'s; a run killed by a signal reports the signal.
 - Front-end tests live in a co-located `__tests__/` directory (the bulk) or beside the module as `<name>.test.ts(x)`.
 - **Coverage:** target ≥80% for the service/repository layers of new packages. Coverage is a floor to notice gaps, never the reason a test exists.
+- **文件库夹具要成批写。** 真实 SQLite 文件库上逐条 `INSERT` 就是逐次 fsync：`internal/bootstrap` 的回收用例造一次夹具要 2 秒，七个用例就是 14 秒。造数据用 `g.Transaction`（或 `BEGIN`/`COMMIT`）包起来，注入的行数与 freelist 一个不少，代价只剩一次落盘。`:memory:` 库不受此限。
 
 ### Finishing a Change
 
