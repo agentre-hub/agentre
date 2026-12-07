@@ -374,7 +374,7 @@ func peerSessionPorts(deps ProtobufInboundDeps) wireinbound.SessionPorts {
 			if err != nil {
 				return nil, err
 			}
-			// 交回**入队侧**认的那个号,不是请求里那个:chat_svc.enqueue 自己 newQueuedID()。
+			// 交回**入队侧**认的那个号,不是请求里那个:chat_svc 的 Enqueue 自己生成一个。
 			if enqueued == nil {
 				return wireinbound.RuntimeSteerResponseOf(remotewire.SteerResult{}), nil
 			}

@@ -19,6 +19,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/syncmeta_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/procattr"
+	"github.com/agentre-hub/agentre/internal/pkg/treecycle"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/service/memory_svc"
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
@@ -302,27 +303,8 @@ func (s *projectSvc) Move(ctx context.Context, req *MoveProjectRequest) (*projec
 // 走过的节点不再走第二遍：数据里已经有一个不经过 selfID 的环时，这条链永远到不了
 // 根，而调用方（Move / Merge）都攥着用户的一次操作在等——Merge 还在事务里。
 func hasProjectCycle(all []*project_entity.Project, startParentID, selfID int64) bool {
-	index := make(map[int64]*project_entity.Project, len(all))
-	for _, p := range all {
-		index[p.ID] = p
-	}
-	seen := make(map[int64]struct{}, len(all))
-	cur := startParentID
-	for cur > 0 {
-		if cur == selfID {
-			return true
-		}
-		if _, visited := seen[cur]; visited {
-			return false
-		}
-		seen[cur] = struct{}{}
-		next, ok := index[cur]
-		if !ok {
-			return false
-		}
-		cur = next.ParentID
-	}
-	return false
+	return treecycle.Has(all, func(p *project_entity.Project) int64 { return p.ID },
+		func(p *project_entity.Project) int64 { return p.ParentID }, startParentID, selfID)
 }
 
 // SetLocalPath 见 ProjectSvc 接口注释（R10）。

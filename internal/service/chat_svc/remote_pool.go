@@ -38,7 +38,7 @@ type remotePoolHost struct{ s *chatSvc }
 func (h remotePoolHost) ConnPool() remote_device_svc.ConnPool { return h.s.pool() }
 
 func (h remotePoolHost) PairedDeviceID(ctx context.Context, deviceRef devicefp.Carrier) (int64, error) {
-	view, err := lookupPairedDevice(ctx, deviceRef)
+	view, err := remote_device_svc.ByDaemonFingerprint(ctx, deviceRef)
 	if err != nil {
 		return 0, operationFailedWithCause(ctx, err, zap.String("deviceFingerprint", string(deviceRef)))
 	}
