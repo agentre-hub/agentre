@@ -2,7 +2,6 @@ package agentruntime
 
 import (
 	"context"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -620,27 +619,38 @@ func TestRemoveIf_GivenPooledEntry_WhenRemoving_ThenOnlyTheSameSessionLeaves(t *
 
 // Given 一个被池跨轮复用的进程, When 每一轮都要在它退出时做事, Then 同一个退出信号只挂一个
 // 等待者,退出时只做一次;没有退出信号时不挂。
+//
+// 这里断言的是登记表本身,不是 runtime.NumGoroutine():后者是整进程口径,GC worker 之类的
+// 运行时 goroutine 会在两次取样之间进出,整包跑时能把 before+1 变成 before,于是这条用例
+// 随机红(在 main 上同样复现)。「同一个退出信号只挂一个等待者」正是 armed 记录的内容。
 func TestExitWatches_GivenTheSameExitSignal_WhenArmedEveryTurn_ThenOneWaiterRunsOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var w ExitWatches
 		exited := make(chan struct{})
 		var runs atomic.Int32
-		before := runtime.NumGoroutine()
 		for range 20 {
 			w.Arm(exited, func() { runs.Add(1) })
 		}
 		synctest.Wait()
-		assert.Equal(t, before+1, runtime.NumGoroutine(), "每轮各挂一个等待者会随轮数累积")
+		assert.Equal(t, 1, w.armedCount(), "每轮各挂一个等待者会随轮数累积")
 
 		close(exited)
 		synctest.Wait()
 		assert.Equal(t, int32(1), runs.Load())
-		assert.Equal(t, before, runtime.NumGoroutine())
+		assert.Zero(t, w.armedCount(), "退出信号到了,等待者要摘干净")
 
 		w.Arm(nil, func() { runs.Add(1) })
 		synctest.Wait()
 		assert.Equal(t, int32(1), runs.Load(), "没有退出信号时不挂")
+		assert.Zero(t, w.armedCount())
 	})
+}
+
+// armedCount 是测试视角的登记表长度。放在测试文件里,不往生产代码加测试专用方法。
+func (w *ExitWatches) armedCount() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return len(w.armed)
 }
 
 // Given 一条会话在等用户回答, When 回答送达, Then 它回到等待之前的状态;不在等待中的会话
