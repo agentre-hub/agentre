@@ -2,7 +2,6 @@ package piagent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/transcripttest"
 	"github.com/agentre-hub/agentre/internal/pkg/transcriptimport"
 )
 
@@ -301,84 +301,7 @@ func TestTranscriptSource_LargeSubagentDoesNotWedge(t *testing.T) {
 	}
 }
 
-// ── 共享扫描脚手架的等价基线 ────────────────────────────────────────────────
-//
-// scaffoldBaseline 把 Scan → Open → Turns 的**全部可观察输出**(候选列表、元信息
-// 与缺口、逐轮的字段与事件序列)压成一段可逐字比对的文本。它钉的不是某一条判据,
-// 而是「这份固件读出来的东西一个字都没变」—— 三个读取器共用的 JSONL 扫描脚手架
-// 收敛进 transcriptimport 之前先落这条基线,收敛之后必须逐字相同。
-//
-// 目测两段函数体相同是不够的:matchesFilter 三抄里就藏过真实差异。
-func scaffoldBaseline(t *testing.T, src transcriptimport.Source) string {
-	t.Helper()
-	ctx := context.Background()
-	cands, err := src.Scan(ctx, transcriptimport.Filter{})
-	if err != nil {
-		t.Fatalf("Scan: %v", err)
-	}
-	var b strings.Builder
-	for i, c := range cands {
-		fmt.Fprintf(&b, "candidate[%d] backend=%s sid=%s title=%q cwd=%q started=%s ended=%s turns=%d origin=%q locator=%q\n",
-			i, c.Backend, c.ProviderSessionID, c.Title, c.Cwd, baselineTime(c.StartedAt), baselineTime(c.EndedAt), c.Turns, c.Origin, c.Locator)
-	}
-	for _, c := range cands {
-		tr, err := src.Open(ctx, c.Locator)
-		if err != nil {
-			t.Fatalf("Open(%q): %v", c.Locator, err)
-		}
-		m := tr.Meta()
-		fmt.Fprintf(&b, "meta[%s] backend=%s sid=%s title=%q cwd=%q model=%s turns=%d toolCalls=%d compactions=%d started=%s ended=%s origin=%q\n",
-			c.Locator, m.Backend, m.ProviderSessionID, m.Title, m.Cwd, m.Model, m.Turns, m.ToolCalls, m.Compactions,
-			baselineTime(m.StartedAt), baselineTime(m.EndedAt), m.Origin)
-		for i, g := range m.Gaps {
-			fmt.Fprintf(&b, "  gap[%d] kind=%s count=%d detail=%q\n", i, g.Kind, g.Count, g.Detail)
-		}
-		err = tr.Turns(ctx, func(turn transcriptimport.Turn) error {
-			fmt.Fprintf(&b, "  turn[%d] userText=%q model=%s started=%s ended=%s fork=%q err=%q usage=%s\n",
-				turn.Index, turn.UserText, turn.Model, baselineTime(turn.StartedAt), baselineTime(turn.EndedAt),
-				turn.ForkAnchor, turn.ErrorText, baselineJSON(turn.Usage))
-			for i, img := range turn.UserImages {
-				fmt.Fprintf(&b, "    image[%d] mediaType=%s inline=%q url=%q\n", i, img.MediaType, img.Source.Inline, img.Source.URL)
-			}
-			for i, ev := range turn.Events {
-				fmt.Fprintf(&b, "    event[%d] %s\n", i, baselineEvent(ev))
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatalf("Turns(%q): %v", c.Locator, err)
-		}
-		if err := tr.Close(); err != nil {
-			t.Fatalf("Close: %v", err)
-		}
-	}
-	return b.String()
-}
-
-func baselineTime(ts time.Time) string {
-	if ts.IsZero() {
-		return "-"
-	}
-	return ts.UTC().Format(time.RFC3339Nano)
-}
-
-func baselineJSON(v any) string {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return "<marshal error: " + err.Error() + ">"
-	}
-	return string(raw)
-}
-
-func baselineEvent(ev agentruntime.Event) string {
-	out := fmt.Sprintf("%T", ev)
-	if tc, ok := ev.(agentruntime.ToolCall); ok {
-		out += fmt.Sprintf(" canonical=%T", tc.Canonical)
-	}
-	return out + " " + baselineJSON(ev)
-}
-
-// TestTranscriptScaffoldBaseline 见 scaffoldBaseline 的说明。
+// TestTranscriptScaffoldBaseline 见 transcripttest.ScaffoldBaseline 的说明。
 func TestTranscriptScaffoldBaseline(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("testdata", "sessions"))
 	if err != nil {
@@ -390,7 +313,7 @@ func TestTranscriptScaffoldBaseline(t *testing.T) {
 	if src == nil {
 		t.Fatal("pi 读取器没注册进来")
 	}
-	if got := scaffoldBaseline(t, src); got != scaffoldBaselineWant {
+	if got := transcripttest.ScaffoldBaseline(t, src); got != scaffoldBaselineWant {
 		t.Errorf("扫描脚手架输出相对基线发生漂移\n--- got ---\n%s\n--- want ---\n%s", got, scaffoldBaselineWant)
 	}
 }
