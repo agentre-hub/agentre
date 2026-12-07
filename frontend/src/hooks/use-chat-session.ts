@@ -284,6 +284,16 @@ function retainLiveMessageBlocks(
 export function useChatSession(sessionId: number) {
   const [session, setSession] = useState<ChatSessionDetail | null>(null);
   const [messages, setMessagesState] = useState<ChatMessage[]>([]);
+  // 可分叉的回复由后端每次 LoadSession 按整条转录重算（会话级列表）；增量读也要
+  // 整体换上响应里的新列表 —— 旧列表会漏掉新一轮开始后才失去资格的回复。
+  const [forkableMessageIds, setForkableMessageIds] = useState<
+    ReadonlySet<number>
+  >(() => new Set());
+  // 其中「下一轮一开始就失效」的那几条（Claude Code / Pi 整段派生的最后一条回复）：轮中
+  // 不重拉，宿主在有轮在跑时据此收起它们的分叉图标。
+  const [forkableUntilNextTurnIds, setForkableUntilNextTurnIds] = useState<
+    ReadonlySet<number>
+  >(() => new Set());
   const [loading, setLoading] = useState(false);
   const [loadingEarlierBlocks, setLoadingEarlierBlocks] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -329,6 +339,8 @@ export function useChatSession(sessionId: number) {
       cursorRef.current = null;
       setSession(null);
       setMessages([]);
+      setForkableMessageIds(new Set());
+      setForkableUntilNextTurnIds(new Set());
       setLoading(false);
       return;
     }
@@ -629,6 +641,8 @@ export function useChatSession(sessionId: number) {
       // 详情与消息同一批落下:先落详情会让面板在派生块点查期间既无骨架也无内容
       // (真实大库上这次点查要几秒,转录区整段空白)。
       setSession(resp.session);
+      setForkableMessageIds(new Set(resp.forkableMessageIds ?? []));
+      setForkableUntilNextTurnIds(new Set(resp.forkableUntilNextTurnIds ?? []));
       setMessages((prev) => {
         // 游标与消息表在同一个 updater 里推进(见 cursorRef)。
         cursorRef.current =
@@ -743,6 +757,8 @@ export function useChatSession(sessionId: number) {
     error,
     reload,
     setMessages,
+    forkableMessageIds,
+    forkableUntilNextTurnIds,
     hasEarlierBlocks,
     loadingEarlierBlocks,
     loadEarlierBlocks,

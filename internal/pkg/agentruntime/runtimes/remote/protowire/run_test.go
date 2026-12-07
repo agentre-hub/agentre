@@ -52,6 +52,33 @@ func TestRunParamsProtobufDomainRoundTrip(t *testing.T) {
 	require.Equal(t, want, got)
 }
 
+// Given 分支对话的首轮要 agentred 从原 provider 会话派生新会话,
+// When  把这一轮翻上线再翻回来,
+// Then  fork_session 与 fork_anchor 原样到达执行侧,provider_session_id 仍是**来源**
+// 会话而不是新会话。普通一轮不置这一格。
+func TestRunParamsProtobufCarriesForkSession(t *testing.T) {
+	pb, err := RunRequestToProto(wire.RunParams{
+		ConversationID:    convID(42),
+		ProviderSessionID: "sess-source",
+		ForkSession:       true,
+		ForkAnchor:        "anchor-1",
+	})
+	require.NoError(t, err)
+	require.True(t, pb.GetForkSession(), "分叉轮必须把 fork_session 带上线")
+	require.Equal(t, "anchor-1", pb.GetForkAnchor())
+	require.Equal(t, "sess-source", pb.GetProviderSessionId(), "分叉轮的 provider_session_id 是来源会话")
+
+	got, err := RunRequestFromProto(pb)
+	require.NoError(t, err)
+	require.True(t, got.ForkSession)
+	require.Equal(t, "anchor-1", got.ForkAnchor)
+	require.Equal(t, "sess-source", got.ProviderSessionID)
+
+	ordinary, err := RunRequestToProto(wire.RunParams{ConversationID: convID(42), ProviderSessionID: "sess"})
+	require.NoError(t, err)
+	require.False(t, ordinary.GetForkSession(), "普通续轮不得带分叉标志")
+}
+
 // Given 这一轮跑在引擎配置上（RunParams 点名了配置 ID，Backend 是配置摊成的视图，带着这台
 // 目标设备上这种运行时的 CLI 路径），When 翻上线，Then runtime.run 带上引擎配置（设置与
 // 配置自己的同步身份，不带设备）与单列的 cli_path；翻回来 EngineProfileID 不丢。

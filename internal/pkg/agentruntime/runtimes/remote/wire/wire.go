@@ -397,14 +397,19 @@ type RunParams struct {
 	// 「全新」意图的显式出口。三种取值:ProviderSessionID 非空 = resume;空 +
 	// FreshSession=false(缺省)= 决策 8 续话(daemon 续落库那份);空 + FreshSession=true
 	// = 全新,忽略落库。浏览器续话不置它;桌面端在本地 sess.ProviderSessionID 为空时置它。
-	FreshSession      bool                 `json:"freshSession,omitempty"`
-	UserText          string               `json:"userText,omitempty"`
-	UserBlocks        []blocks.StoredBlock `json:"userBlocks,omitempty"`
-	History           []HistoryMessageWire `json:"history,omitempty"`
-	Compact           bool                 `json:"compact,omitempty"`
-	ForkAnchor        string               `json:"forkAnchor,omitempty"`
-	PermissionMode    string               `json:"permissionMode,omitempty"`
-	CollaborationMode string               `json:"collaborationMode,omitempty"`
+	FreshSession bool                 `json:"freshSession,omitempty"`
+	UserText     string               `json:"userText,omitempty"`
+	UserBlocks   []blocks.StoredBlock `json:"userBlocks,omitempty"`
+	History      []HistoryMessageWire `json:"history,omitempty"`
+	Compact      bool                 `json:"compact,omitempty"`
+	ForkAnchor   string               `json:"forkAnchor,omitempty"`
+	// ForkSession = true 时这一轮从 ProviderSessionID 派生出一个**新的 provider 会话**，
+	// 原会话不得被改写（与 agentruntime.RunRequest.ForkSession 同一语义）：ProviderSessionID
+	// 在这一轮是**来源**会话，ForkAnchor 是分叉点，空 = 整段。只在分支对话的首轮置位；
+	// 忽略这一格的执行端会把这一轮续写进原会话，所以协议版本随之抬升。
+	ForkSession       bool   `json:"forkSession,omitempty"`
+	PermissionMode    string `json:"permissionMode,omitempty"`
+	CollaborationMode string `json:"collaborationMode,omitempty"`
 	// MCPServers 注入给 runtime 的 MCP tool server（org/subagent/hook 工具等）。漏传会让
 	// 远程后端的 launch-time MCP 注入失效，故必须随 wire 过线。
 	MCPServers []agentruntime.MCPServerSpec `json:"mcpServers,omitempty"`

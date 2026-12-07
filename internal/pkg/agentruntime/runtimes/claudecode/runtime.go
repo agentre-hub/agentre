@@ -401,7 +401,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 			zap.Int64("agentId", req.AgentID),
 			zap.String("cwd", req.Cwd),
 			zap.Error(err))
-		return nil, nil, err
+		return nil, nil, mapSessionError(err)
 	}
 	r.modelFailures.Delete(req.SessionID)
 	logger.Ctx(ctx).Info("claudecode.Runtime: turn started",
@@ -425,7 +425,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		} else {
 			_ = a.Close(context.Background())
 		}
-		return nil, nil, err
+		return nil, nil, mapSessionError(err)
 	}
 
 	out := make(chan agentruntime.Event, 32)
@@ -500,6 +500,7 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		if req.CLIModelMode != "" && req.EffectiveProviderKey() == "" && result.Model == "" && result.StopErr != nil && ctx.Err() == nil {
 			r.modelFailures.Store(req.SessionID, result.StopErr.Error())
 		}
+		result.StopErr = mapSessionError(result.StopErr)
 		// 最佳努力地从 JSONL 抽 UserAnchor。
 		//
 		// 走反向扫描而不是整文件解析:这段跑在 close(out) **之前**,chat_svc 的
@@ -524,6 +525,17 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 		close(out)
 	}()
 	return out, result, nil
+}
+
+// mapSessionError 在 claudecode 的「要恢复 / 派生的会话已不存在」上叠加
+// agentruntime.ErrSessionNotFound,原错误留在链上(与 piagent / codex 的 mapSessionError
+// 同一口径)。本机的 chat_svc 两个哨兵都认,但 agentred 上的这一轮经 remotewire 过线时
+// 只有 agentruntime 的哨兵换得到领域码 —— 不叠,远端的分支派生失败与会话过期都只剩原文。
+func mapSessionError(err error) error {
+	if err == nil || !errors.Is(err, claudecode.ErrSessionNotFound) || errors.Is(err, agentruntime.ErrSessionNotFound) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", agentruntime.ErrSessionNotFound, err)
 }
 
 // logTurnDone 把一轮 claudecode turn 收尾时拿到的关键状态结构化写日志。
@@ -581,6 +593,7 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 	defer lk.Unlock()
 
 	identity := launchIdentity(req)
+	plan := ccResumePlanFor(req)
 
 	var cur *claudeActive
 	if req.SessionID > 0 {
@@ -591,7 +604,10 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 		}
 	}
 
-	if req.ForkAnchor != "" && cur != nil {
+	// 分叉（带锚点的「重新生成」、或 ForkSession 的分支首轮）必须逐出原会话的常驻进程：
+	// 它的 stdin 接在原 provider 会话上，复用等于把这一轮写进原会话（spec 2026-12-04
+	// 的硬约束）。即使分叉点就在原会话末尾（无锚点）也不能纯 resume。
+	if plan.ForkSession && cur != nil {
 		r.cache.Remove(key)
 		cur = nil
 	}
@@ -625,7 +641,7 @@ func (r *Runtime) acquireSession(ctx context.Context, req agentruntime.RunReques
 	settingsJSON = buildSkillsSettings(req.EnabledPlugins, settingsJSON)
 	settingsJSON = buildAutoMemorySettings(req.DisableNativeAutoMemory, settingsJSON)
 
-	pureResume := req.ProviderSessionID != "" && req.ForkAnchor == ""
+	pureResume := plan.pureResume()
 	var cliSessionUUID, inboxKey string
 	if pureResume {
 		cliSessionUUID = ""

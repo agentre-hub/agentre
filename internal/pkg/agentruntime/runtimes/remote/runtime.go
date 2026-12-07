@@ -712,6 +712,7 @@ func (r *Runtime) buildRunParams(req agentruntime.RunRequest) (wire.RunParams, e
 		History:           history,
 		Compact:           req.Compact,
 		ForkAnchor:        req.ForkAnchor,
+		ForkSession:       req.ForkSession,
 		PermissionMode:    req.PermissionMode,
 		CollaborationMode: req.CollaborationMode,
 		MCPServers:        req.MCPServers,

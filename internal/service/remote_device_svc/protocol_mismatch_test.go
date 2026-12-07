@@ -9,6 +9,7 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/daemon/client"
+	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 )
 
@@ -36,7 +37,7 @@ func TestRefresh_GivenProtocolDisagreement_WhenRefreshing_ThenRecordsItsOwnLastE
 
 	// 经真实的翻译走一遍:设备面板要显示两端的版本,对端报来的那个版本必须跟着落库。
 	for _, tc := range []struct{ name, peer, want string }{
-		{"远端说这套协议但版本对不上:连同对端版本落库", "0.2.0", "protocol_mismatch:0.2.0"},
+		{"远端说这套协议但版本对不上:连同对端版本落库", "0.3.0", "protocol_mismatch:0.3.0"},
 		{"远端没报版本:只落 protocol_mismatch", "", "protocol_mismatch"},
 	} {
 		Convey(tc.name, t, func() {
@@ -72,7 +73,7 @@ func TestAdd_GivenProtocolDisagreement_WhenPairing_ThenReportsTheProtocolCodeNot
 
 		So(err, ShouldNotBeNil)
 		So(err.Error(), ShouldContainSubstring, "agentred")
-		So(err.Error(), ShouldContainSubstring, "0.1.0")
+		So(err.Error(), ShouldContainSubstring, wireversion.Protocol)
 		So(err.Error(), ShouldContainSubstring, "两端需要使用同一版本")
 		So(err.Error(), ShouldNotContainSubstring, "网络与端口")
 	})
@@ -82,8 +83,8 @@ func TestAdd_GivenProtocolDisagreement_WhenPairing_ThenReportsTheProtocolCodeNot
 		peer string
 		want string
 	}{
-		"远端版本对不上": {peer: "0.2.0", want: "agentred 使用 0.2.0，桌面端使用 0.1.0"},
-		"远端没报版本":  {peer: "", want: "agentred 没有报告协议版本，桌面端使用 0.1.0"},
+		"远端版本对不上": {peer: "0.3.0", want: "agentred 使用 0.3.0，桌面端使用 " + wireversion.Protocol},
+		"远端没报版本":  {peer: "", want: "agentred 没有报告协议版本，桌面端使用 " + wireversion.Protocol},
 	} {
 		Convey(name, t, func() {
 			repo, dial, kc, _, svc := setupSvc(t)

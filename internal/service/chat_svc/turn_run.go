@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/cago-frame/agents/agent/blocks"
+	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/logger"
 	"go.uber.org/zap"
 
@@ -16,6 +18,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
+	"github.com/agentre-hub/agentre/internal/pkg/code"
 	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/turn"
@@ -130,7 +133,11 @@ func (t *turnRun) processID() agentruntime.ProcessID {
 // attachRuntime 落 runner-start 侧效果:回吐 provider session id、按 runtime 能力
 // 惰性起自主续轮 / 后台 subagent 活动 watcher、把实际下发的 permission mode 落库。
 func (t *turnRun) attachRuntime(ctx context.Context) {
-	if t.result != nil && (t.be.IsClaudeCode() || t.be.IsCodex() || t.be.IsPiAgent()) {
+	// 派生轮(分支首轮)在 runner 起步时 result 里还是**源**会话 id —— claudecode 的
+	// `--resume` 用的就是它,派生出来的新 id 要等帧流走完才回来。在这里把它落成这一轮的
+	// provider 会话,分支就会指着原对话的 CLI 会话,两个对话从此共用一个会话。派生轮只由
+	// 收尾处认领(见 claimForkedSession),这里一律不写。
+	if !t.req.ForkSession && t.result != nil && (t.be.IsClaudeCode() || t.be.IsCodex() || t.be.IsPiAgent()) {
 		t.svc.persistProviderSessionID(ctx, t.sess, t.result.ProviderSessionID, "runner-start")
 	}
 	// 跑这一轮的本机进程退出时,收尾它仍拥有的任务卡;这一轮与下面起的 watcher 都处理完
@@ -489,7 +496,33 @@ func (t *turnRun) finalize(ctx context.Context) {
 	t.assistantMsg.DurationMs = int(time.Since(t.segmentStart).Milliseconds())
 	t.turnCtx.PauseGeneration()
 	t.assistantMsg.FirstTokenMs = t.turnCtx.FirstTokenMs()
-	stopErr := t.streamStopErr
+	// 终止原因的**唯一**翻译点:流里的 ErrorEvent 与 RunResult.StopErr 在这里汇合,只翻一次。
+	// 落在 ErrorText / StreamError / TurnResult 的必须是翻过的那句话,否则分支源缺失
+	// (ChatForkSourceGone)这类分类永远不成立。
+	//
+	// runtime 报了 StopErr 时以它为准:哨兵只走这一路(agentruntime/event_wire.go 的约定)——
+	// agentred 上的一轮,ErrorEvent 过线只剩 .Error() 原文,带领域码的是终态帧里的 StopErr。
+	// 拿流里那份去分类,远端的「会话不存在」就永远只剩英文。流里的错误只在 runtime 没报
+	// StopErr 时顶上(含宿主本地的落库失败,见 flushPendingSteers)。
+	rawStopErr := t.streamStopErr
+	promotedFromResult := false
+	if t.result != nil && t.result.StopErr != nil {
+		rawStopErr, promotedFromResult = t.result.StopErr, t.streamStopErr == nil
+	}
+	stopErr := t.svc.mapTurnError(ctx, t.sess, t.be, rawStopErr)
+	// 这一轮要续 / 派生的 provider 会话已不存在:runtime 照样会报回一个会话 id(纯 resume 时就是
+	// 那个已不存在的 id),认领它等于把 mapTurnError 刚做的重置又撤回去,下一轮还是同一个报错。
+	providerSessionGone := providerSessionNotFound(rawStopErr)
+	if promotedFromResult {
+		fields := make([]zap.Field, 0, 6)
+		fields = append(fields,
+			zap.Int64("sessionId", t.sess.ID),
+			zap.Int64("assistantMsgId", t.assistantMsg.ID),
+			zap.String("stream", t.stream),
+		)
+		fields = append(fields, chatRuntimeErrorLogFields(stopErr)...)
+		logger.Ctx(ctx).Warn("chat_svc.runTurn: stopErr promoted from RunResult.StopErr", fields...)
+	}
 	var anchorPersistErr error
 	if t.result != nil {
 		if t.result.Usage != nil {
@@ -513,17 +546,6 @@ func (t *turnRun) finalize(ctx context.Context) {
 		if t.result.Model != "" {
 			t.assistantMsg.Model = t.result.Model
 		}
-		if stopErr == nil && t.result.StopErr != nil {
-			stopErr = t.svc.mapTurnError(ctx, t.sess, t.be, t.result.StopErr)
-			fields := make([]zap.Field, 0, 6)
-			fields = append(fields,
-				zap.Int64("sessionId", t.sess.ID),
-				zap.Int64("assistantMsgId", t.assistantMsg.ID),
-				zap.String("stream", t.stream),
-			)
-			fields = append(fields, chatRuntimeErrorLogFields(stopErr)...)
-			logger.Ctx(ctx).Warn("chat_svc.runTurn: stopErr promoted from RunResult.StopErr", fields...)
-		}
 		// Send 时 sess 之前没有 session id，runner 返回新 id 落库；
 		// Regenerate-fork 时 sess 有旧 id 但 runner 返回 fork 出来的新 id，必须覆盖。
 		// claudecode resume 同 session 时返回的 id 与原 id 相同，覆盖无副作用。
@@ -533,8 +555,16 @@ func (t *turnRun) finalize(ctx context.Context) {
 		// 而那个会话根本没被建出来——认领它等于把整段对话指向一个不存在的目标，
 		// 下一轮必然 SessionNotFound、上下文整段丢掉。fork **不改源会话**，
 		// 所以旧 id 此刻仍然可续，保留它是唯一安全的落点。
-		forkFailed := t.req.ForkAnchor != "" && stopErr != nil
-		if t.result.ProviderSessionID != "" && !forkFailed {
+		//
+		// 分支首轮(ForkSession)的认领另有一套口径 —— 认领与清空两列待派生是同一条窄写,
+		// 且只认领**不同于源会话**的新 id,见 claimForkedSession。
+		forkFailed := (t.req.ForkSession || t.req.ForkAnchor != "") && stopErr != nil
+		switch {
+		case t.req.ForkSession && !forkFailed:
+			if claimErr := t.claimForkedSession(ctx, aborted); claimErr != nil {
+				stopErr = errors.Join(stopErr, claimErr)
+			}
+		case t.result.ProviderSessionID != "" && !forkFailed && !providerSessionGone:
 			t.sess.SetProviderSession(t.result.ProviderSessionID)
 		}
 		// Runtime 抽到的本轮 user anchor 必须可靠落库；短暂写失败重试一次，
@@ -739,6 +769,49 @@ func (t *turnRun) finalize(ctx context.Context) {
 		Aborted:            aborted,
 		Err:                stopErr,
 	})
+}
+
+// claimForkedSession 是一轮派生成败的唯一判决点:交回非 nil 表示这一轮按失败收口。
+//
+// 三条口径:
+//   - 只有拿到一个**非空且不同于源会话**的新 id 才算派生成功。后端把源 id 原样报回来
+//     说明派生没有真的发生,认领它等于让分支与原对话共用一个 CLI 会话 —— 下一轮两边
+//     互相续在同一个会话上,原对话被改写(硬不变量);
+//   - 认领与清空两列待派生是**同一条**窄写(chat_repo.CompleteFork):待派生列不在整行
+//     回写的白名单里,拆成两次写中途崩一次就留下「已指向新会话、却还挂着待派生」的行,
+//     下一次发送会再派生一次,上一轮的上下文整段丢掉;
+//   - 写库失败按 persistUserAnchor 的硬失败处理:内存里的会话一并不动,交回错误让这一轮
+//     标错,而不是静默继续跑在源会话上。
+//
+// 用户自己停掉(aborted)的派生轮不报错,库与内存也都不动:待派生还在,下一轮再派。
+func (t *turnRun) claimForkedSession(ctx context.Context, aborted bool) error {
+	newID := strings.TrimSpace(t.result.ProviderSessionID)
+	sourceID := strings.TrimSpace(t.req.ProviderSessionID)
+	if newID == "" || newID == sourceID {
+		fields := []zap.Field{
+			zap.Int64("sessionId", t.sess.ID),
+			zap.String("sourceProviderSessionID", sourceID),
+			zap.String("reportedProviderSessionID", newID),
+			zap.Bool("aborted", aborted),
+		}
+		if aborted {
+			logger.Ctx(ctx).Warn("chat_svc.claimForkedSession: fork turn aborted before a new session appeared", fields...)
+			return nil
+		}
+		logger.Ctx(ctx).Error("chat_svc.claimForkedSession: fork produced no new provider session", fields...)
+		return i18n.NewError(ctx, code.ChatForkSourceGone)
+	}
+	if err := chat_repo.Session().CompleteFork(context.WithoutCancel(ctx), t.sess.ID, newID); err != nil {
+		logger.Ctx(ctx).Error("chat_svc.claimForkedSession: persist forked provider session failed",
+			zap.Int64("sessionId", t.sess.ID),
+			zap.String("providerSessionID", newID),
+			zap.Error(err))
+		return fmt.Errorf("persist forked provider session: %w", err)
+	}
+	t.sess.SetProviderSession(newID)
+	t.sess.PendingForkProviderSessionID = ""
+	t.sess.PendingForkAnchor = ""
+	return nil
 }
 
 // durableCards 一轮持久帧里的子代理卡帧怎么落,两条 applyDurable(当前那一轮、补齐 /

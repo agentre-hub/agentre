@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
+import { TooltipProvider } from "../ui/tooltip";
 import { MessageCopyButton, MessageRow } from "./message-row";
 
 // 隔离剪贴板副作用：只断言 copyTextWithToast 被以正文调用。
@@ -95,8 +96,12 @@ describe("MessageCopyButton", () => {
     expect(copySpy.mock.calls[0][1]).toMatchObject({ successTitle: "Copied" });
   });
 
-  it("Given iconOnly, When rendered, Then it is a 44px icon button named by its aria-label", () => {
-    render(<MessageCopyButton text="hello" ariaLabel="复制输出" iconOnly />);
+  it("Given iconOnly, When rendered, Then it is an icon button named only by its aria-label, 44px wide when large", () => {
+    render(
+      <TooltipProvider>
+        <MessageCopyButton text="hello" ariaLabel="复制输出" iconOnly large />
+      </TooltipProvider>,
+    );
 
     const button = screen.getByRole("button", { name: "复制输出" });
     expect(button.textContent).toBe("");

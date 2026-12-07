@@ -423,16 +423,26 @@ type RunRequest struct {
 	// 仅对本机执行目标置位,远程执行不带。
 	DisableNativeAutoMemory bool
 
-	// ForkAnchor 非空时 = "重新生成"路径：runner 应当把 provider 会话从 ForkAnchor
-	// 之后的所有内容丢弃，再以 UserText 重发一次。
+	// ForkAnchor 是 provider 会话里的**分叉点**（空 = 会话开头 / 整段，见 ForkSession）：
+	// 两条路径共用这一格 ——「重新生成 / 编辑」和 ForkSession 的分支派生。各 runtime 的
+	// 取值口径不同：
 	//
 	//   - claudecode: anchor 是 JSONL 里 user msg 的 parentUuid（来自上一轮 RunResult.UserAnchor）。
 	//     runner 用 `--resume <ProviderSessionID> --resume-session-at <ForkAnchor> --fork-session`
 	//     一次性完成 rewind + 新 turn；返回新的 ProviderSessionID（fork 出来的 sid）。
-	//   - codex: anchor 是十进制 numTurns；runner 先调用 `thread/rollback`，
+	//     ForkSession 且 anchor 为空时不带 --resume-session-at（分叉点就是原会话末尾）。
+	//   - codex: anchor 是十进制 numTurns；「重新生成」路径先调用 `thread/rollback`，
 	//     再 resume 同一个 thread 发起新 turn。
 	//   - builtin: 不使用 ForkAnchor；chat_svc 截 DB 后从 history 重建。
 	ForkAnchor string
+
+	// ForkSession = true 时本轮从 ProviderSessionID 派生出一个**新的 provider 会话**
+	// 来跑这一轮，原会话（Claude Code 的 jsonl、Codex 的 thread、Pi 的 session 文件）
+	// 不得被改写；ForkAnchor 为分叉点，空 = 原会话的全部内容。只在分支对话的首轮置位。
+	//
+	// 与只有 ForkAnchor 的「重新生成」区分开：那条路允许原地截断，本条是硬约束的
+	// 派生语义（哪怕分叉点就在会话末尾，也绝不能把这一轮追加进原会话）。
+	ForkSession bool
 
 	// PermissionMode 仅 claudecode runner 在 spawn 新 CLI 子进程时透传给
 	// --permission-mode；命中 LRU cache 的复用路径不重传（运行时切换走

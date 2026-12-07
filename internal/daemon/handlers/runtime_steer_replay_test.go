@@ -344,3 +344,89 @@ func TestRuntime_Fanout_GivenSteersLeftWhenTheTurnEnds_ThenTheReplayTurnTranscri
 	close(turns.turns[1].events)
 	sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
 }
+
+// Given 分支对话的首轮(fork_session)跑着时排进来一条插话, When 这一轮正常收尾、
+// agentred 把插话补成下一轮, Then 补出来的那一轮**不再分叉**:ForkSession / ForkAnchor
+// 归零,只续上一轮确认的新会话 —— 否则每条插话都会从原会话再派生一次,被写进另一条
+// 新会话,而分支自己的会话一行都没往下走。
+func TestRuntime_Fanout_GivenAForkTurnEndsWithLeftoverSteers_ThenTheReplayTurnDoesNotForkAgain(t *testing.T) {
+	turns := newScriptedTurns(2)
+	turns.turns[0].result.ProviderSessionID = "provider-session-forked"
+	rt := &fullRT{runFn: turns.run, drainFn: drainOnce(
+		agentruntime.ConsumedSteer{QueuedID: "q1", Text: "more"},
+	)}
+	notif, sess := newRecordingOutbound(), newRecordingSessions()
+	h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
+		NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
+		RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
+	})
+	cid := convID(66)
+	req := claudeRunRequest(t, cid)
+	req.ProviderSessionId, req.ForkSession, req.ForkAnchor = "claude-source", true, "anchor-1"
+	req.Cwd, req.AgentId, req.UserText = "/work", 7, "the first message in the branch"
+	_, err := h.Run(context.Background(), req)
+	require.NoError(t, err)
+
+	first := rt.runRequests()
+	require.Len(t, first, 1)
+	assert.Equal(t, "claude-source", first[0].ProviderSessionID)
+	assert.True(t, first[0].ForkSession)
+
+	close(turns.turns[0].events)
+	notif.waitFramesUntil(t, func(frames []notifyFrame) bool {
+		return frameIndex(frames, isMethod(wire.NotifyAutonomousTurnStarted)) >= 0
+	}, func() string { return "agentred to announce the steer replay turn" })
+
+	runs := rt.runRequests()
+	require.Len(t, runs, 2)
+	assert.False(t, runs[1].ForkSession, "重放的下一轮不得再分叉一次")
+	assert.Empty(t, runs[1].ForkAnchor, "重放的下一轮与分叉点无关")
+	assert.Equal(t, "provider-session-forked", runs[1].ProviderSessionID,
+		"重放轮续的是这一轮确认的新会话,不是又回到来源会话")
+
+	close(turns.turns[1].events)
+	notif.waitFramesUntil(t, func(frames []notifyFrame) bool {
+		return frameIndex(frames, isMethod(wire.NotifyAutonomousTurnDone)) >= 0
+	}, func() string { return "the replay turn to finish" })
+}
+
+// Given 分支首轮(fork_session)正常收尾、排队里还有插话,但 backend 没报出一个**不同于来源**
+// 的新会话(空,或原样报回来源会话), When agentred 考虑把插话补成下一轮, Then 不续跑、
+// 插话一条都不取:补出来的那一轮不再分叉,只能续 provider_session_id —— 那正是**原对话**
+// 的会话,插话会被写进原对话(分叉的硬不变量)。插话留在 backend 里,等下一轮带上。
+func TestRuntime_Fanout_GivenAForkTurnReportsNoNewSession_WhenItEndsWithLeftoverSteers_ThenTheSourceSessionIsNotResumed(t *testing.T) {
+	for name, reported := range map[string]string{
+		"empty":           "",
+		"source reported": "claude-source",
+	} {
+		t.Run(name, func(t *testing.T) {
+			turns := newScriptedTurns(2)
+			turns.turns[0].result.ProviderSessionID = reported
+			rt := &fullRT{runFn: turns.run, drainFn: drainOnce(
+				agentruntime.ConsumedSteer{QueuedID: "q1", Text: "more"},
+			)}
+			notif, sess := newRecordingOutbound(), newRecordingSessions()
+			h := handlers.NewRuntimeHandlersForTest(t, handlers.RuntimeDeps{
+				NotifyFor: notif.notifierFor, Sessions: sess, SessionQuery: sess,
+				RuntimeFor: func(engine_profile_entity.BackendType) agentruntime.Runtime { return rt },
+			})
+			cid := convID(67)
+			req := claudeRunRequest(t, cid)
+			req.ProviderSessionId, req.ForkSession = "claude-source", true
+			req.Cwd, req.AgentId, req.UserText = "/work", 7, "the first message in the branch"
+			_, err := h.Run(context.Background(), req)
+			require.NoError(t, err)
+
+			close(turns.turns[0].events)
+			notif.waitFramesUntil(t, func(frames []notifyFrame) bool {
+				return frameIndex(frames, isMethod(wire.NotifyRunResultDone)) >= 0
+			}, func() string { return "the fork turn to end" })
+			// 续跑那一轮在终态帧之前就已开起来(见 fanout),所以此刻的 Run 记录是定论。
+			runs := rt.runRequests()
+			require.Len(t, runs, 1, "no replay turn may resume the source session; got %+v", runs)
+			assert.Zero(t, rt.drainCount(), "the steers stay queued for the next turn")
+			sess.waitFor(t, func(steps []string) bool { return countStep(steps, "finish:"+cid) == 1 })
+			assert.Negative(t, frameIndex(notif.snapshot(), isMethod(wire.NotifyAutonomousTurnStarted)))
+		})
+	}
+}

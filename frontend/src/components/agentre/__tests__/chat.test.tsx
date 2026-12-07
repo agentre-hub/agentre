@@ -1786,9 +1786,11 @@ describe("ChatTranscript message tail attachments", () => {
     );
 
     expect(screen.getByText("This turn did not finish.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Regenerate/ }));
+    // 桌面默认档页脚的图标悬停才显形:失败卡自己带着「重新生成」。
+    const card = screen.getByTestId("turn-error-card");
+    fireEvent.click(within(card).getByRole("button", { name: /Regenerate/ }));
     expect(calls).toEqual([7]);
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Continue" }));
     expect(continueCalls).toEqual([7]);
   });
 

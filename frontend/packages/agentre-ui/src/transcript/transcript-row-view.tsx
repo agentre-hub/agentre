@@ -10,6 +10,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  GitFork,
   Pencil,
   RefreshCw,
   TriangleAlert,
@@ -42,6 +43,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "../ui/tooltip";
+import { useTouch } from "../ui/touch";
 
 import { ActivityBlock } from "./activity-block/block";
 import { AutoTriggerBanner } from "./auto-trigger-banner";
@@ -58,7 +60,12 @@ import type {
 } from "./dto";
 import { LocalCommandCard } from "./local-command/card";
 import { MarkdownText, StreamingMarkdown } from "./markdown-text";
-import { MessageCopyButton, MessageRow } from "./message-row";
+import {
+  MessageActionIcon,
+  MessageActionIcons,
+  MessageCopyButton,
+  MessageRow,
+} from "./message-row";
 import {
   compactTokenCount,
   fitMetaLine,
@@ -112,6 +119,16 @@ export type TranscriptRenderContextValue = {
   backendType?: string;
   /** 只读模式下不传；有值时才渲染「编辑」按钮。 */
   onEdit?: (messageId: number) => void;
+  /**
+   * 从这条已完成的回复分叉出一个新对话。不传就没有分叉图标；回复失败、或这一轮
+   * 还在生成中时也不给入口（见 spec「分叉入口与可见性」）。
+   */
+  onFork?: (messageId: number) => void;
+  /**
+   * 这条回复此刻是否可分叉：宿主按后端逐条判定的资格（桌面端是 LoadSession 交回的
+   * 可分叉回复列表）；后端是否支持分叉由宿主传不传 `onFork` 决定。不传视为可分叉。
+   */
+  canFork?: (messageId: number) => boolean;
   /**
    * 统计行的密度。`"compact"`（手机宽度）：一行、数字缩写、放不下按 tok/s → 用时 →
    * 截模型名的顺序让、点行开「这一轮」明细、复制只剩 44px 图标。不传即桌面那一档。
@@ -227,7 +244,6 @@ type MessageMetaProps = {
   firstTokenMs?: number;
   liveTurn?: LiveTurnInput | null;
   model: string;
-  onRerun?: () => void;
   promptTokens: number;
   reasoningTokens?: number;
   tokensPerSec?: number;
@@ -253,7 +269,6 @@ function MessageMeta({
   firstTokenMs = 0,
   liveTurn,
   model,
-  onRerun,
   promptTokens,
   reasoningTokens = 0,
   tokensPerSec = 0,
@@ -365,7 +380,6 @@ function MessageMeta({
         duration={formatCompactTurnDuration(displayDurationMs)}
         speed={showSpeed ? speedLabel : null}
         rows={rows}
-        onRerun={onRerun}
       />
     );
   }
@@ -441,28 +455,11 @@ function MessageMeta({
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>
-      {onRerun ? <RerunButton onRerun={onRerun} /> : null}
     </div>
   );
 }
 
 type MetaDetailRow = { label: string; value: string };
-
-function RerunButton({ onRerun }: { onRerun: () => void }) {
-  const { t } = useUiTranslation();
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="xs"
-      className="ml-1 h-6 gap-1 px-1.5 text-meta text-muted-foreground"
-      onClick={onRerun}
-    >
-      <RefreshCw data-icon="inline-start" aria-hidden="true" />
-      {t("chat.actions.regenerate")}
-    </Button>
-  );
-}
 
 type CompactMetaSegments = {
   /** 规整后的模型名；空串 = 没有模型名这一段。 */
@@ -508,10 +505,8 @@ function CompactMessageMeta({
   duration,
   speed,
   rows,
-  onRerun,
 }: CompactMetaSegments & {
   rows: MetaDetailRow[];
-  onRerun?: () => void;
 }) {
   const { t } = useUiTranslation();
   const [open, setOpen] = React.useState(false);
@@ -672,7 +667,6 @@ function CompactMessageMeta({
           </span>
         </span>
       </button>
-      {onRerun ? <RerunButton onRerun={onRerun} /> : null}
       <DialogShell open={open} onOpenChange={setOpen} size="sm">
         <DialogShellHeader
           title={t("chat.meta.turnDetails")}
@@ -698,8 +692,8 @@ function CompactMessageMeta({
   );
 }
 
-// 页脚的 meta 段（模型 · token · 耗时 · 重新生成）出不出现。错误卡要据此判断页脚
-// 是否已经有「重新生成」，所以与页脚共用这一个判据。
+// 页脚的 meta 段（模型 · token · 耗时 · 速度）出不出现。图标组不看它：有可复制的输出、
+// 或给了重新生成 / 分叉就画（见 AssistantMessageActions 的 hasIcons）。
 function showsMessageMeta({
   durationMs,
   liveTurn,
@@ -741,6 +735,8 @@ type AssistantMessageActionsProps = {
   firstTokenMs?: number;
   liveTurn?: LiveTurnInput | null;
   model: string;
+  /** 分叉入口；undefined = 不给（不支持后端的回复 / 失败 / 生成中）。 */
+  onFork?: () => void;
   onRerun?: () => void;
   promptTokens: number;
   reasoningTokens?: number;
@@ -757,12 +753,19 @@ function AssistantMessageActions({
   firstTokenMs,
   liveTurn,
   model,
+  onFork,
   onRerun,
   promptTokens,
   reasoningTokens,
   tokensPerSec,
 }: AssistantMessageActionsProps) {
   const { t } = useUiTranslation();
+  const touch = useTouch();
+  const compact = density === "compact";
+  // 触屏 / 紧凑档：图标常显，点击区 44px（不靠悬停才看得到）。
+  const largeIcons = compact || touch;
+  const hasIcons =
+    copyText !== "" || onRerun !== undefined || onFork !== undefined;
 
   return (
     <>
@@ -787,39 +790,63 @@ function AssistantMessageActions({
           firstTokenMs={firstTokenMs}
           tokensPerSec={tokensPerSec}
           liveTurn={liveTurn}
-          onRerun={onRerun}
           density={density}
         />
       ) : null}
-      <MessageCopyButton
-        text={copyText}
-        label={t("common.copy")}
-        ariaLabel={t("chat.actions.copyOutput")}
-        successTitle={t("chat.actions.copyOutputDone")}
-        errorTitle={t("chat.actions.copyOutputFailed")}
-        iconOnly={density === "compact"}
-      />
+      {hasIcons ? (
+        <MessageActionIcons alwaysVisible={largeIcons}>
+          <MessageCopyButton
+            text={copyText}
+            label={t("common.copy")}
+            ariaLabel={t("chat.actions.copyOutput")}
+            successTitle={t("chat.actions.copyOutputDone")}
+            errorTitle={t("chat.actions.copyOutputFailed")}
+            iconOnly
+            large={largeIcons}
+          />
+          {onRerun ? (
+            <MessageActionIcon
+              label={t("chat.actions.regenerate")}
+              icon={RefreshCw}
+              large={largeIcons}
+              onClick={onRerun}
+            />
+          ) : null}
+          {onFork ? (
+            <MessageActionIcon
+              label={t("chat.actions.fork")}
+              icon={GitFork}
+              large={largeIcons}
+              onClick={onFork}
+            />
+          ) : null}
+        </MessageActionIcons>
+      ) : null}
     </>
   );
 }
 
-// UserMessageActions 渲染 user 气泡的 action 行：目前只有「编辑」。
+// UserMessageActions 渲染 user 气泡的 action 行：目前只有「编辑」一个图标。
 // 作为 `meta` prop 传入 ChatMessage，常驻显示在消息下方。
-function UserMessageActions({ onEdit }: { onEdit: () => void }) {
+function UserMessageActions({
+  density,
+  onEdit,
+}: {
+  density?: MetaDensity;
+  onEdit: () => void;
+}) {
   const { t } = useUiTranslation();
+  const touch = useTouch();
+  const largeIcons = touch || density === "compact";
   return (
-    <div className="flex items-center gap-1.5">
-      <Button
-        type="button"
-        variant="ghost"
-        size="xs"
-        className="h-6 gap-1 px-1.5 text-meta text-muted-foreground"
+    <MessageActionIcons alwaysVisible={largeIcons}>
+      <MessageActionIcon
+        label={t("common.edit")}
+        icon={Pencil}
+        large={largeIcons}
         onClick={onEdit}
-      >
-        <Pencil data-icon="inline-start" aria-hidden="true" />
-        {t("common.edit")}
-      </Button>
-    </div>
+      />
+    </MessageActionIcons>
   );
 }
 
@@ -1557,6 +1584,9 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
   fallbackModel = "",
 }: TranscriptRowViewProps) {
   const ctx = React.useContext(TranscriptRenderContext);
+  // 页脚图标组常显(触屏 / 紧凑档)还是悬停才显形 —— 与 AssistantMessageActions 同一判据。
+  // 钩子要在下面任何提前返回之前调用。
+  const touch = useTouch();
   // local_command 行无 message 引用,独立成卡(无头像/footer chrome)在此提前返回。
   if (row.item.type === "local_command") {
     return (
@@ -1601,15 +1631,29 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
     row.isLastOfMessage &&
     (turnRunning ?? (liveBlocks !== undefined || liveTail.length > 0));
 
+  // 分叉只在「这条回复已完成」时给：不支持的后端(宿主不传处理函数)、失败回复、
+  // 此刻还在生成的那一轮都不显示。
+  const forkHandler =
+    isAssistant &&
+    ctx?.onFork &&
+    !m.errorText &&
+    !isTurnRunningRow &&
+    (ctx.canFork?.(m.id) ?? true)
+      ? () => ctx.onFork!(m.id)
+      : undefined;
+
   const footerModel = m.model || liveTurn?.model || fallbackModel;
   const showsAssistantFooter =
     row.isLastOfMessage &&
     isAssistant &&
     (m.durationMs > 0 || copyText !== "" || liveTurn != null);
+  // 「重新生成」住在页脚图标组里。错误卡只在页脚那一个**一直看得见**时(触屏 / 紧凑档)
+  // 不再画自己那份;桌面默认档的图标悬停才显形,失败卡是唯一常显的出口,得留着。
+  const footerIconsAlwaysVisible = touch || ctx?.metaDensity === "compact";
   const footerHasRerun =
     showsAssistantFooter &&
     rerunHandler !== undefined &&
-    showsMessageMeta({ ...m, liveTurn, model: footerModel });
+    footerIconsAlwaysVisible;
 
   const tailAttachments = row.isLastOfMessage ? (
     <>
@@ -1649,12 +1693,16 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
       firstTokenMs={m.firstTokenMs}
       tokensPerSec={m.tokensPerSec}
       liveTurn={liveTurn}
+      onFork={forkHandler}
       onRerun={rerunHandler}
       copyText={copyText}
       density={ctx?.metaDensity}
     />
   ) : !isAssistant && ctx?.onEdit ? (
-    <UserMessageActions onEdit={() => ctx.onEdit!(m.id)} />
+    <UserMessageActions
+      density={ctx?.metaDensity}
+      onEdit={() => ctx.onEdit!(m.id)}
+    />
   ) : undefined;
 
   const alignEnd = !isAssistant && ctx?.userMessageAlign === "end";
@@ -1670,6 +1718,7 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
           avatar={ctx?.agentAvatar}
           variant={isAssistant ? "assistant" : "user"}
           align={alignEnd ? "end" : undefined}
+          className="group/msg"
           time={formatHHmm(m.createtime)}
           source={isAssistant ? undefined : row.sourceDevice}
           meta={meta}
@@ -1691,7 +1740,10 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
   return (
     <div
       data-align={alignEnd ? "end" : undefined}
-      className={cn("flex gap-3 text-sm", alignEnd && "flex-row-reverse")}
+      className={cn(
+        "group/msg flex gap-3 text-sm",
+        alignEnd && "flex-row-reverse",
+      )}
     >
       <div aria-hidden className="w-7 shrink-0" />
       <div
@@ -1710,7 +1762,7 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
           {tailAttachments}
         </div>
         {meta ? (
-          <div className="mt-1 flex flex-wrap items-center gap-2 font-mono text-meta text-muted-foreground">
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-meta text-muted-foreground">
             {meta}
           </div>
         ) : null}

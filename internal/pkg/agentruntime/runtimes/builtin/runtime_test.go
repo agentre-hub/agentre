@@ -11,8 +11,8 @@ import (
 // TestBuiltinCapabilities 钉死 builtin runtime 的能力矩阵 —— 与 Capabilities 描述
 // 必须严格一致:steer / cancel_steer / abort 是 in-process 单 provider 模式天生
 // 支持的;其它(drain / set_permission / answer_user_ask / tool_permission /
-// fork / report_context_window)builtin 都不参与,前端 UI gating 与 chat_svc
-// dispatcher 据此决定要不要走对应路径。
+// report_context_window)builtin 都不参与,fork_session 却成立(历史重建 + 转录
+// 复制),前端 UI gating 与 chat_svc dispatcher 据此决定要不要走对应路径。
 func TestBuiltinCapabilities(t *testing.T) {
 	Convey("builtin Capabilities 矩阵", t, func() {
 		r := New()
@@ -25,7 +25,9 @@ func TestBuiltinCapabilities(t *testing.T) {
 		So(caps.Has(capability.CapSetPermission), ShouldBeFalse)
 		So(caps.Has(capability.CapAnswerUserAsk), ShouldBeFalse)
 		So(caps.Has(capability.CapToolPermission), ShouldBeFalse)
-		So(caps.Has(capability.CapForkSession), ShouldBeFalse)
+		// CapForkSession=true:重新生成 / 编辑靠重建历史(转录里就有),分叉只需要
+		// 复制到分叉点的转录,内置后端直接用复制过来的历史当上下文(spec 决策 5/6)。
+		So(caps.Has(capability.CapForkSession), ShouldBeTrue)
 		So(caps.Has(capability.CapReportContextWindow), ShouldBeFalse)
 		// CapMCPTools=false:builtin 不支持 RunRequest.MCPServers 注入。
 		So(caps.Has(capability.CapMCPTools), ShouldBeFalse)

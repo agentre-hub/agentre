@@ -1332,6 +1332,9 @@ func (*startFailRuntimeSession) ClearGoal(context.Context) (bool, error) { retur
 func (s *startFailRuntimeSession) RewindTo(context.Context, string) (string, error) {
 	return s.sid, nil
 }
+func (s *startFailRuntimeSession) ForkThread(context.Context, string) (string, error) {
+	return s.sid, nil
+}
 func (*startFailRuntimeSession) ActiveStream() cxSteerStream        { return nil }
 func (*startFailRuntimeSession) ActiveInterruptor() cxInterruptable { return nil }
 
@@ -1365,6 +1368,9 @@ func (s *fakeRuntimeSession) ClearGoal(context.Context) (bool, error)          {
 func (s *fakeRuntimeSession) RewindTo(context.Context, string) (string, error) { return s.sid, nil }
 func (s *fakeRuntimeSession) ActiveStream() cxSteerStream                      { return nil }
 func (s *fakeRuntimeSession) ActiveInterruptor() cxInterruptable               { return nil }
+func (s *fakeRuntimeSession) ForkThread(context.Context, string) (string, error) {
+	return s.sid, nil
+}
 
 type countingRuntimeSession struct {
 	streams     []cxStream
@@ -1406,6 +1412,9 @@ func (s *countingRuntimeSession) ClearGoal(context.Context) (bool, error)       
 func (s *countingRuntimeSession) RewindTo(context.Context, string) (string, error) { return s.sid, nil }
 func (s *countingRuntimeSession) ActiveStream() cxSteerStream                      { return nil }
 func (s *countingRuntimeSession) ActiveInterruptor() cxInterruptable               { return nil }
+func (s *countingRuntimeSession) ForkThread(context.Context, string) (string, error) {
+	return s.sid, nil
+}
 
 func (s *countingRuntimeSession) waitClosed(t *testing.T) {
 	t.Helper()

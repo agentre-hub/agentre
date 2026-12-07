@@ -235,6 +235,14 @@ const (
 	ChatBackendRemoteHermesUnavailable                // hermes 后端绑到了远端设备，但 hermes 不能派发到 agentred
 	ChatRemoteEngineProfileUnavailable                // 远端 agentred 上没有这条会话的引擎配置（配置已删且 daemon 重启过 / 不是当前账号）
 	ChatSessionPinFailed                              // 会话的设备与引擎配置没有保存成功，这一轮没有开跑，可以重新发送
+	ChatForkNotAssistant                              // 分叉只能从一条 AI 回复出发
+	ChatForkMessageFailed                             // 这条回复失败了，不能分叉
+	ChatForkTurnRunning                               // 这条回复还在生成中，不能分叉
+	ChatForkNoAnchor                                  // 无法确定这条回复在原 CLI 会话里的位置，不能分叉
+	ChatForkUnsupported                               // 当前后端暂不支持分叉
+	ChatForkSourceGone                                // 分支首轮派生时,原对话的 CLI 会话已不存在
+	// 分支对话标题的后缀(不是错误):走 i18n.T 拼在原标题后落库。
+	ChatForkBranchTitleSuffix
 )
 
 // Chat 排队消息（Enqueue / Steer / Cancel）17050~ 留段

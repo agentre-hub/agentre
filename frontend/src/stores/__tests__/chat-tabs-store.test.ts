@@ -82,7 +82,11 @@ describe("chat-tabs-store · openSession", () => {
 
 describe("chat-tabs-store · openSessionInNewTab", () => {
   beforeEach(() => {
-    useChatTabsStore.setState({ tabs: [], activeTabId: null });
+    useChatTabsStore.setState({
+      tabs: [],
+      activeTabId: null,
+      pendingComposerFocusSessionId: null,
+    });
     let nid = 1;
     __setNextIdFactoryForTesting(() => `t${nid++}`);
     __setNowForTesting(() => 1000);
@@ -104,6 +108,30 @@ describe("chat-tabs-store · openSessionInNewTab", () => {
     useChatTabsStore.getState().openSession(42);
     useChatTabsStore.getState().openSessionInNewTab(42);
     expect(useChatTabsStore.getState().tabs).toHaveLength(1);
+  });
+
+  // spec 2026-12-04「分叉流程」3：分叉出来的新 tab 一打开就把焦点交给输入框。
+  // 请求按会话记一条、只能被那一个会话消费一次，别的打开路径不受影响。
+  it("focusComposer 选项留下一条一次性聚焦请求，只有该会话能消费它", () => {
+    useChatTabsStore
+      .getState()
+      .openSessionInNewTab(43, { focusComposer: true });
+    expect(useChatTabsStore.getState().pendingComposerFocusSessionId).toBe(43);
+
+    useChatTabsStore.getState().consumeComposerFocus(42);
+    expect(useChatTabsStore.getState().pendingComposerFocusSessionId).toBe(43);
+
+    useChatTabsStore.getState().consumeComposerFocus(43);
+    expect(
+      useChatTabsStore.getState().pendingComposerFocusSessionId,
+    ).toBeNull();
+  });
+
+  it("不传 focusComposer 时不留聚焦请求", () => {
+    useChatTabsStore.getState().openSessionInNewTab(43);
+    expect(
+      useChatTabsStore.getState().pendingComposerFocusSessionId,
+    ).toBeNull();
   });
 });
 

@@ -165,6 +165,13 @@ var enUS = map[int]string{
 	ChatRemoteDaemonUnreachable:        "This turn stops here: the remote agentred is unreachable and every reconnect attempt failed — it did not fail. Everything above is kept; you can continue once it is back.",
 	ChatRemoteEngineProfileUnavailable: "This session's engine profile is not on that device. Continue it from the desktop app.",
 	ChatSessionPinFailed:               "The session could not be saved, so this turn did not start. Please send it again.",
+	ChatForkNotAssistant:               "Only an assistant reply can be forked",
+	ChatForkMessageFailed:              "This reply failed, so it cannot be forked",
+	ChatForkTurnRunning:                "This reply is still being generated, so it cannot be forked",
+	ChatForkNoAnchor:                   "This reply's position in the original session is unknown, so it cannot be forked",
+	ChatForkUnsupported:                "This backend does not support forking yet",
+	ChatForkSourceGone:                 "The original chat's CLI session no longer exists, so it can't be forked",
+	ChatForkBranchTitleSuffix:          " · Branch",
 
 	ChatExecTargetDeviceLocal: "this computer",
 

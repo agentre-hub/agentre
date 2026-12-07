@@ -33,6 +33,17 @@ export type SessionHeaderMetaPart = {
    * 收起的那一段必须在别处还说得出 —— 这一行不是它唯一的出处。
    */
   hideAt?: string;
+  /**
+   * 空间不够时允许这一段自己变窄 —— 只有内容里真有一处 `truncate`（省略号）、
+   * 能交代被截掉什么的那一段才声明。
+   *
+   * 不声明就 `shrink-0`：flex 子项默认会被压到内容宽以下，盒变窄了，里面不跟着
+   * 缩的东西（图标、名字、时间）照旧按原样画出去，于是压在相邻段上 —— 实机上
+   * 「分叉自」的分叉图标压在会话编号尾巴上、相对时间压在 Agent 名上，就是各段
+   * 都被压低、只有这一段的标题真的想缩。盒宽不被压低，才轮得到 hideAt 按宽度
+   * 逐段收起。
+   */
+  shrink?: boolean;
   /** 显式的 testId。不给就按 `${metaTestId}-${key}` 推。 */
   testId?: string;
 };
@@ -102,7 +113,10 @@ export function SessionHeaderBand({
                   (metaTestId ? `${metaTestId}-${part.key}` : undefined)
                 }
                 className={cn(
-                  "inline-flex min-w-0 items-center gap-1.5",
+                  "inline-flex items-center gap-1.5",
+                  // 能缩的那一段自己带着可截断的内容；其余各段盒宽即内容宽，
+                  // 不被压低就不会盖住邻居（见 `shrink` 的注释）。
+                  part.shrink ? "min-w-0" : "shrink-0",
                   part.hideAt,
                 )}
               >

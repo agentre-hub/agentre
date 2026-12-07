@@ -252,7 +252,7 @@ func TestAuth_GivenAnAgentredOnAnotherProtocolVersion_WhenTheDesktopHandshakes_T
 // Then  错误里对端的版本是 agentred 的,Self 是桌面端的,文字也按桌面端这一侧说 —— 照搬
 // 对方的原话会把两端说反。
 func TestClassifyHandshakeError_GivenAgentredRefusesUs_ThenTheVersionsAreNamedFromOurSide(t *testing.T) {
-	const agentred = "0.2.0"
+	const agentred = "0.1.0"
 	err := ClassifyHandshakeError(&rpcerror.Error{
 		Code: rpcerror.CodeProtocolVersion, Message: wireversion.Rejection(wireversion.Protocol, agentred),
 	})
@@ -269,7 +269,7 @@ func TestClassifyHandshakeError_GivenAgentredRefusesUs_ThenTheVersionsAreNamedFr
 // When  我们拒绝它,
 // Then  同一个错误类型带着两端的版本;没报版本时 Peer 为空。
 func TestPeerProtocolVersionError_GivenAnotherVersion_ThenItCarriesBothVersions(t *testing.T) {
-	for _, peer := range []string{"0.2.0", ""} {
+	for _, peer := range []string{"0.1.0", ""} {
 		err := PeerProtocolVersionError(peer)
 		assert.ErrorIs(t, err, ErrPeerProtocolVersionMismatch)
 		var mismatch *ProtocolVersionMismatchError

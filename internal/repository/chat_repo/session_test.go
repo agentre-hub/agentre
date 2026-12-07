@@ -51,6 +51,31 @@ func TestSessionRepo_Find(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+// FindAnyStatus 不看状态:软删的会话行照样交回(分支的「分叉自」要显示来源删除时的标题),
+// 行不存在时是 (nil, nil)。
+func TestSessionRepo_FindAnyStatus(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+
+	mock.ExpectQuery("SELECT \\* FROM `chat_sessions` WHERE id = \\? ORDER BY `chat_sessions`.`id` LIMIT \\?").
+		WithArgs(int64(1), 1).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "title", "status"}).
+			AddRow(1, "Renamed then deleted", consts.DELETE))
+	mock.ExpectQuery("SELECT \\* FROM `chat_sessions` WHERE id = \\? ORDER BY `chat_sessions`.`id` LIMIT \\?").
+		WithArgs(int64(2), 1).
+		WillReturnRows(sqlmock.NewRows([]string{"id"}))
+
+	got, err := chat_repo.NewSession().FindAnyStatus(ctx, 1)
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, "Renamed then deleted", got.Title)
+	assert.Equal(t, consts.DELETE, got.Status)
+
+	missing, err := chat_repo.NewSession().FindAnyStatus(ctx, 2)
+	require.NoError(t, err)
+	assert.Nil(t, missing)
+	assert.NoError(t, mock.ExpectationsWereMet())
+}
+
 // FindByIDs 一条 IN 查询取一组仍在的会话(已软删的不返回),派生字段照 Find 补齐。
 func TestSessionRepo_FindByIDs(t *testing.T) {
 	ctx, _, mock := testutils.Database(t)
@@ -400,6 +425,7 @@ func TestSessionRepo_Create(t *testing.T) {
 			int64(0), "", int64(0), // exec_device_id, exec_device_fingerprint, event_cursor —— 新建会话默认本机执行、无游标
 			int64(0),  // engine_profile_id —— 新建会话默认未钉住引擎配置
 			"", false, // memory_snapshot, memory_snapshot_taken —— 新建会话等首个回合再取记忆快照
+			int64(0), int64(0), "", "", "", // forked_from_session_id / forked_from_message_id / forked_from_title / pending_fork_provider_session_id / pending_fork_anchor —— 非分支会话零值
 			consts.ACTIVE, sqlmock.AnyArg(), sqlmock.AnyArg(), // status, createtime, updatetime
 		).
 		WillReturnResult(sqlmock.NewResult(99, 1))
@@ -618,6 +644,27 @@ func TestSessionRepo_UpdateContextWindow(t *testing.T) {
 	mock.ExpectCommit()
 
 	require.NoError(t, repo.UpdateContextWindow(ctx, 42, 1000000))
+	require.NoError(t, mock.ExpectationsWereMet())
+}
+
+// TestSessionRepo_CompleteFork 钉死分支首轮派生成功后的落地:provider_session_id 换成派生
+// 出来的新会话,两条**待派生**列在同一条语句里清空。
+//
+// 待派生两列刻意不在整行回写的白名单里(轮次收尾的整行 Save 拿的是轮次开始时读出的旧实体,
+// 会把它们写回旧值),所以必须有一条专用窄写:拆成「写新 id」「清待派生」两次的话,中间崩一次
+// 就留下「已经指向新会话、却还挂着待派生」的行,下一次发送会从源会话再派生一次 —— 分支的
+// 第二轮变成另一个新会话,上一轮的上下文整段丢掉。
+func TestSessionRepo_CompleteFork(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+	repo := chat_repo.NewSession()
+
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE `chat_sessions` SET `pending_fork_anchor`=\\?,`pending_fork_provider_session_id`=\\?,`provider_session_id`=\\?,`updatetime`=\\? WHERE id = \\? AND status = \\?").
+		WithArgs("", "", "cc-branch", sqlmock.AnyArg(), int64(42), consts.ACTIVE).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	require.NoError(t, repo.CompleteFork(ctx, 42, "cc-branch"))
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
@@ -1521,6 +1568,7 @@ func TestSessionRepo_Create_GivenNoConversationID_ThenMintsOne(t *testing.T) {
 			int64(0), "", int64(0),
 			int64(0),  // engine_profile_id
 			"", false, // memory_snapshot, memory_snapshot_taken
+			int64(0), int64(0), "", "", "", // forked_from_session_id / forked_from_message_id / forked_from_title / pending_fork_provider_session_id / pending_fork_anchor —— 非分支会话零值
 			consts.ACTIVE, sqlmock.AnyArg(), sqlmock.AnyArg(),
 		).
 		WillReturnResult(sqlmock.NewResult(99, 1))
@@ -1553,6 +1601,7 @@ func TestSessionRepo_Create_GivenACallerSuppliedConversationID_ThenKeepsItVerbat
 			int64(0), "", int64(0),
 			int64(0),  // engine_profile_id
 			"", false, // memory_snapshot, memory_snapshot_taken
+			int64(0), int64(0), "", "", "", // forked_from_session_id / forked_from_message_id / forked_from_title / pending_fork_provider_session_id / pending_fork_anchor —— 非分支会话零值
 			consts.ACTIVE, sqlmock.AnyArg(), sqlmock.AnyArg(),
 		).
 		WillReturnResult(sqlmock.NewResult(99, 1))

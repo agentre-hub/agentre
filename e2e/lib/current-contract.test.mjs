@@ -296,6 +296,7 @@ test("Given automated E2E and formal verification guards, when their test lists 
     "lib/browser.test.mjs",
     "lib/current-contract.test.mjs",
     "lib/fake-sync-server.test.mjs",
+    "lib/fork-oracle.test.mjs",
     "lib/guard-suite.test.mjs",
     "lib/run-context.test.mjs",
   ]);
@@ -305,6 +306,7 @@ test("Given automated E2E and formal verification guards, when their test lists 
     "lib/browser.test.mjs",
     "lib/current-contract.test.mjs",
     "lib/fake-sync-server.test.mjs",
+    "lib/fork-oracle.test.mjs",
     "lib/guard-suite.test.mjs",
     "lib/run-context.test.mjs",
     "lib/target.test.mjs",

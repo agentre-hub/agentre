@@ -1376,6 +1376,7 @@ type fakeSession struct {
 	gotImages        []pkgpiagent.Image
 	gotPrompt        string
 	gotForkAnchor    string
+	gotForkSession   bool
 	streamCall       int
 	streamErr        error
 	closed           atomic.Bool
@@ -1405,6 +1406,7 @@ func (s *fakeSession) Stream(_ context.Context, prompt, _ string, images []pkgpi
 }
 func (s *fakeSession) StreamTurn(ctx context.Context, prompt, mode string, images []pkgpiagent.Image, turn turnSpec) (stream, error) {
 	s.gotForkAnchor = turn.forkAnchor
+	s.gotForkSession = turn.forkSession
 	return s.Stream(ctx, prompt, mode, images)
 }
 func (s *fakeSession) Compact(context.Context) (stream, error)          { return s.stream, s.streamErr }

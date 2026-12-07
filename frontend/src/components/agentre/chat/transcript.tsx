@@ -76,6 +76,10 @@ type ChatTranscriptProps = {
   backendType?: string;
   /** 用户点某条 user 消息上的「编辑」时回调，参数是 user 消息 id。 */
   onEdit?: (messageId: number) => void;
+  /** 用户点某条回复上的「分叉」时回调，参数是 assistant 消息 id。 */
+  onFork?: (messageId: number) => void;
+  /** 这条回复此刻是否可分叉（会话级、每次加载重算）。 */
+  canFork?: (messageId: number) => boolean;
   /** stream 是否进行中。true 时在末尾 assistant 内挂 typing 指示器，覆盖首 chunk 前 / 工具返回后的空窗期。 */
   streaming?: boolean;
   /** claudecode CLI 正在跑 /compact 时为 true;末尾 assistant 的 typing indicator 替换为
@@ -139,6 +143,8 @@ export const ChatTranscript = React.forwardRef<
     backendType,
     onRerun,
     onEdit,
+    onFork,
+    canFork,
     onPlanActionStarted,
     onStopSubagent,
     onStopLocalCommand,
@@ -179,6 +185,8 @@ export const ChatTranscript = React.forwardRef<
     onContinue,
     onRetryTurn,
     onEdit,
+    onFork,
+    canFork,
     onPlanActionStarted,
     onStopSubagent,
     onStopLocalCommand,

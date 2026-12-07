@@ -17,6 +17,10 @@ type ChatPanelConfirmDialogsProps = {
   pendingRegenId: number | null;
   setPendingRegenId: React.Dispatch<React.SetStateAction<number | null>>;
   onConfirmRegenerate: () => void;
+  pendingForkId: number | null;
+  setPendingForkId: React.Dispatch<React.SetStateAction<number | null>>;
+  forkInFlight: boolean;
+  onConfirmFork: () => void;
   pendingDeleteId: number | null;
   setPendingDeleteId: React.Dispatch<React.SetStateAction<number | null>>;
   onConfirmDelete: () => void;
@@ -25,12 +29,16 @@ type ChatPanelConfirmDialogsProps = {
   onConfirmRename: () => void;
 };
 
-// ChatPanelConfirmDialogs:重生成 / 删除 / 改名三颗确认弹窗。三者都是受控的
+// ChatPanelConfirmDialogs:重生成 / 分叉 / 删除 / 改名四颗确认弹窗。四者都是受控的
 // ——「开不开」与「确认之后做什么」都由 ChatPanel 那边的 useMessageActions 持有。
 function ChatPanelConfirmDialogs({
   pendingRegenId,
   setPendingRegenId,
   onConfirmRegenerate,
+  pendingForkId,
+  setPendingForkId,
+  forkInFlight,
+  onConfirmFork,
   pendingDeleteId,
   setPendingDeleteId,
   onConfirmDelete,
@@ -66,6 +74,41 @@ function ChatPanelConfirmDialogs({
             </Button>
             <Button size="sm" onClick={() => onConfirmRegenerate()}>
               {t("chatPanel.regenerateDialog.confirm")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={pendingForkId !== null}
+        onOpenChange={(open) => {
+          // 请求在途时新对话已经在建:关框撤不回分叉,框留到请求落定再由 confirmFork 收起。
+          if (!open && !forkInFlight) setPendingForkId(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t("chatPanel.forkDialog.title")}</DialogTitle>
+          </DialogHeader>
+          <DialogBody>
+            <p className="text-sm text-muted-foreground">
+              {t("chatPanel.forkDialog.description")}
+            </p>
+          </DialogBody>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={forkInFlight}
+              onClick={() => setPendingForkId(null)}
+            >
+              {t("common.cancel")}
+            </Button>
+            <Button
+              size="sm"
+              disabled={forkInFlight}
+              onClick={() => onConfirmFork()}
+            >
+              {t("chatPanel.forkDialog.confirm")}
             </Button>
           </DialogFooter>
         </DialogContent>

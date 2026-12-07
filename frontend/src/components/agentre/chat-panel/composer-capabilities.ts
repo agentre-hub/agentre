@@ -15,6 +15,11 @@ export type ComposerCapabilities = {
   canStopBackgroundTask: boolean;
   /** `/compact` 的宿主压缩通路。 */
   supportsCompact: boolean;
+  /**
+   * 重新生成 / 编辑 / 分叉三个入口的唯一开关（spec 2026-12-04 决策 5/6）：
+   * 后端宣告 fork_session 才摆，ACP / Hermes / OpenClaw 一个都不摆。
+   */
+  supportsForkSession: boolean;
 };
 
 /**
@@ -39,5 +44,6 @@ export function deriveComposerCapabilities(
     supportsCompact: caps
       ? caps.has("compact")
       : fallbackBackendType === "codex" || fallbackBackendType === "piagent",
+    supportsForkSession: !!caps?.has("fork_session"),
   };
 }

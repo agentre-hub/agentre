@@ -326,6 +326,14 @@ export interface RunParams extends WireObject {
   history?: HistoryMessageWire[];
   compact?: boolean;
   forkAnchor?: string;
+
+  /**
+   * ForkSession = true 时这一轮从 ProviderSessionID 派生出一个**新的 provider 会话**，
+   * 原会话不得被改写（与 agentruntime.RunRequest.ForkSession 同一语义）：ProviderSessionID
+   * 在这一轮是**来源**会话，ForkAnchor 是分叉点，空 = 整段。只在分支对话的首轮置位；
+   * 忽略这一格的执行端会把这一轮续写进原会话，所以协议版本随之抬升。
+   */
+  forkSession?: boolean;
   permissionMode?: string;
   collaborationMode?: string;
 
@@ -437,6 +445,7 @@ export function decodeRunParams(v: unknown): RunParams {
     );
     o.compact = optBool(o.compact, "RunParams.compact");
     o.forkAnchor = optStr(o.forkAnchor, "RunParams.forkAnchor");
+    o.forkSession = optBool(o.forkSession, "RunParams.forkSession");
     o.permissionMode = optStr(o.permissionMode, "RunParams.permissionMode");
     o.collaborationMode = optStr(
       o.collaborationMode,
