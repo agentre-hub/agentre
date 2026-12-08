@@ -1040,9 +1040,12 @@ func (r *Runtime) sessionIDsLocked(withTracked bool) []int64 {
 // 一轮吊死 —— 高水位只可能偏小,永远不会把本轮自己的终态帧挡在外面。没装重连端口时连
 // 调用都不发:那些调用方没有重连,凭空给每一轮加一次 RPC 只是纯开销。
 //
-// 一条会话在**同一代连接**上只问一次,之后由游标接着跟(见 floorOnConn):清单在 daemon
-// 侧要对返回的**每条**会话各读一遍转录求最新 seq(LatestSeqs),外加逐条的 PendingWaiters
-// 探测,成本随返回的会话数增长,而这里唯一消费的只是这条会话的 LatestSeq。
+// 清单只点名这一条对话:daemon 要对返回的**每条**会话各读一遍转录求最新 seq
+// (LatestSeqs),外加逐条的 PendingWaiters 探测,不点名时成本随这个对端(账号级时是
+// 整台机器)的全部会话增长,而这里唯一消费的只是这条会话的 LatestSeq。
+//
+// 一条会话在**同一代连接**上只问一次,之后由游标接着跟(见 floorOnConn):即便点名了,
+// 这仍是开轮热路径上的一次往返。
 // 探过之后游标追得上高水位:本连接是该会话的推送属主,daemon 新增的每一行都推给它,
 // 推不动的那一刻这条连接就死了 —— 而换代重连(adoptConn)会把这份已知作废、重新探。
 func (r *Runtime) turnStartFloor(ctx context.Context, sid int64) int64 {
@@ -1058,36 +1061,62 @@ func (r *Runtime) turnStartFloor(ctx context.Context, sid int64) int64 {
 	if floor, known := ss.floorOnConn(gen); known {
 		return floor
 	}
-	summaries, err := r.sessionSummaries(ctx)
+	cid := r.conversationID(sid)
+	summaries, err := r.sessionSummaries(ctx, []string{cid})
 	if err != nil {
 		// 网络抖动之类:这一轮不设下限,下一轮再问。一次拨不通不该把持久化关掉。
 		logger.Ctx(ctx).Debug("remote.Runtime: session list before turn inconclusive", zap.Error(err))
 		return 0
 	}
 	// 清单里没有这条会话:它在这台 daemon 上还一条通知都没发过,高水位就是 0。
-	return ss.rememberFloor(gen, summaries[r.conversationID(sid)].LatestSeq)
+	return ss.rememberFloor(gen, summaries[cid].LatestSeq)
 }
 
-// sessionSummaries 是补齐三步的第一步:问一眼这个对端在这台 daemon 上有哪些会话、
-// 各自的生命周期状态、是否正在等输入、帧高水位到哪。规格明写它无副作用。
-func (r *Runtime) sessionSummaries(ctx context.Context) (map[string]wire.SessionSummary, error) {
-	res, err := wirecall.SessionList(ctx, r.conn(), &agentrewire.SessionListRequest{})
-	if err != nil {
-		return nil, wire.FromRPCError(err)
-	}
-	out := make(map[string]wire.SessionSummary, len(res.GetSessions()))
-	for _, value := range res.GetSessions() {
-		s := summaryFromProto(value)
-		if s.ConversationID == "" {
-			// 没有身份的行没法索引,也没法为它发 attach / pull。跳过它而不是让它顶掉
-			// 表里的零值格。
+// sessionSummaries 是补齐三步的第一步:问一眼点名的这几条对话在这台 daemon 上的
+// 生命周期状态、是否正在等输入、帧高水位到哪。规格明写它无副作用。
+//
+// 只问点名的那几条(SessionListRequest.conversation_ids):daemon 对返回的每条会话都要
+// 读一遍转录、探一次待决策,而调用方从来只消费自己点名的那几格。对话身份全局唯一,
+// daemon 在「只列调用方自己」与「账号级列全部对端」两支上收的是同一份条件,所以别的
+// 对端发起的会话照样点得到、照样记下 origin。不认这一格的老宿主回的是超集,按身份
+// 取格的调用方照样对。
+//
+// 空串(解不出身份的会话)不进名单;名单为空时一个请求都不发 —— 空名单在线上的意思是
+// 「不收窄」,发出去就是整台机器的清单。对端拒收超过 SessionListMaxIDs 条的名单(报错
+// 而不是截断),所以按上限分批,任何一批失败整体报错。
+func (r *Runtime) sessionSummaries(ctx context.Context, conversationIDs []string) (map[string]wire.SessionSummary, error) {
+	named := make([]string, 0, len(conversationIDs))
+	seen := make(map[string]struct{}, len(conversationIDs))
+	for _, cid := range conversationIDs {
+		if cid == "" {
 			continue
 		}
-		// 这张表按 conversation_id 索引。账号级清单(R12)里两个对端各有一条**同号**
-		// 会话曾经是常态,靠"自己那条胜出"的特判躲开并轨;对话身份全局唯一之后,那类
-		// 并轨由构造消失 —— 不是被更好地防住了,是没有了。
-		out[s.ConversationID] = s
-		r.rememberOrigin(s.ConversationID, s.PeerFingerprint)
+		if _, dup := seen[cid]; dup {
+			continue
+		}
+		seen[cid] = struct{}{}
+		named = append(named, cid)
+	}
+	out := make(map[string]wire.SessionSummary, len(named))
+	for start := 0; start < len(named); start += wire.SessionListMaxIDs {
+		batch := named[start:min(start+wire.SessionListMaxIDs, len(named))]
+		res, err := wirecall.SessionList(ctx, r.conn(), &agentrewire.SessionListRequest{ConversationIds: batch})
+		if err != nil {
+			return nil, wire.FromRPCError(err)
+		}
+		for _, value := range res.GetSessions() {
+			s := summaryFromProto(value)
+			if s.ConversationID == "" {
+				// 没有身份的行没法索引,也没法为它发 attach / pull。跳过它而不是让它顶掉
+				// 表里的零值格。
+				continue
+			}
+			// 这张表按 conversation_id 索引。账号级清单(R12)里两个对端各有一条**同号**
+			// 会话曾经是常态,靠"自己那条胜出"的特判躲开并轨;对话身份全局唯一之后,那类
+			// 并轨由构造消失 —— 不是被更好地防住了,是没有了。
+			out[s.ConversationID] = s
+			r.rememberOrigin(s.ConversationID, s.PeerFingerprint)
+		}
 	}
 	return out, nil
 }

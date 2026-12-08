@@ -118,9 +118,10 @@ func Barrier(ctx context.Context, conn interface{ Conn() *protorpc.Conn }) error
 }
 
 func registerLegacyTestMethods(reg *protorpc.Registry, legacy legacyTestPort) {
-	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_LIST), func() *agentrewire.SessionListRequest { return &agentrewire.SessionListRequest{} }, func(ctx context.Context, _ *agentrewire.SessionListRequest) (*agentrewire.SessionListResponse, error) {
+	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_SESSION_LIST), func() *agentrewire.SessionListRequest { return &agentrewire.SessionListRequest{} }, func(ctx context.Context, req *agentrewire.SessionListRequest) (*agentrewire.SessionListResponse, error) {
 		var out wire.SessionListResult
-		if err := legacy.Call(ctx, wire.MethodSessionList, struct{}{}, &out); err != nil {
+		params := wire.SessionListParams{Keyword: req.GetKeyword(), Cursor: req.GetCursor(), Limit: int(req.GetLimit()), ConversationIDs: req.GetConversationIds()}
+		if err := legacy.Call(ctx, wire.MethodSessionList, params, &out); err != nil {
 			return nil, testRPCError(err)
 		}
 		response := &agentrewire.SessionListResponse{}

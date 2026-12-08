@@ -1545,6 +1545,41 @@ func startProbeTurn(t *testing.T, rt *Runtime) {
 	require.NoError(t, err)
 }
 
+// Given 开轮前要探这条会话在 daemon 上的帧高水位,When turnStartFloor 发出
+// runtime.session.list,Then 请求只点名这一条对话 —— 不点名时 daemon 要为这个对端
+// (账号级时是整台机器)的**每条**会话各读一遍转录、各探一次待决策。
+//
+// 假件照旧回一份超集(多出一条别的会话),模拟不认这一格的老宿主:高水位仍只取自
+// 这条会话那一格。
+func TestTurnStartFloor_ListNamesOnlyThisConversation(t *testing.T) {
+	conn := newFakeConn()
+	conn.script(func(method string, _, result any) error {
+		if method == wire.MethodSessionList {
+			*(result.(*wire.SessionListResult)) = wire.SessionListResult{Sessions: []wire.SessionSummary{
+				{ConversationID: convOf(7), LifecycleState: wire.SessionLifecycleIdle, LatestSeq: 500},
+				{ConversationID: convOf(rigSessionID), LifecycleState: wire.SessionLifecycleIdle, LatestSeq: 9},
+			}}
+		}
+		return nil
+	})
+	rt := New(conn,
+		WithConversationIDResolver(convOf),
+		WithReconnect(ReconnectFunc(func(context.Context) (client.ProtobufConnection, devicefp.Carrier, error) {
+			return nil, "", ErrReconnectAbandoned
+		})),
+		WithDaemonFingerprint(rigFingerprint),
+		WithCursorFlushInterval(0),
+	)
+	t.Cleanup(func() { _ = rt.Close() })
+
+	assert.Equal(t, int64(9), rt.turnStartFloor(context.Background(), rigSessionID))
+
+	calls := conn.methodCalls(wire.MethodSessionList)
+	require.Len(t, calls, 1)
+	assert.Equal(t, wire.SessionListParams{ConversationIDs: []string{convOf(rigSessionID)}}, calls[0].Params,
+		"开轮只消费这一条会话的 LatestSeq,清单请求必须只点名它")
+}
+
 // Given 同一条连接上连开两轮,When 第二轮开轮,Then 不再发第二次 runtime.session.list,
 // 而这一轮的开轮位置仍然正确 —— 回放上来的、属于已结束轮次的终态帧照样被挡住。
 //
