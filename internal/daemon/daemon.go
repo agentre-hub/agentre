@@ -2065,7 +2065,12 @@ func openDB(dataDir string) (*gorm.DB, error) {
 	// 提交约 603µs,NORMAL 档约 213µs。WAL + NORMAL 仍然崩溃安全:进程崩溃不损坏数据库,
 	// 只在断电/内核崩溃时可能丢最后若干已提交事务。与 internal/bootstrap/cago.go 的
 	// sqliteDSN 同源取舍。
-	dsn := dbPath + "?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+	//
+	// journal_size_limit(67108864): 检查点把 WAL 并回主库之后把 -wal 文件截回 64 MiB 以内。
+	// SQLite 默认不限,一段开着的补齐读挡住检查点期间累积的 WAL、或一次大写入撑大的 WAL
+	// 会永远留在磁盘上(桌面端实测 1.38 GB)—— 与 internal/bootstrap/cago.go 的 sqliteDSN
+	// 同一条理由、同一个上限。
+	dsn := dbPath + "?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=journal_size_limit(67108864)"
 	return gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 }
 

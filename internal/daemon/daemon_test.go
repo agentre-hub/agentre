@@ -282,6 +282,25 @@ func TestDaemon_DatabaseUsesSynchronousNormalSoCommitsDoNotFsync(t *testing.T) {
 		"agentred 库必须以 synchronous=NORMAL 打开,否则每次提交都要 fsync 一次 WAL")
 }
 
+// TestDaemon_DatabaseCapsTheWALFileAfterCheckpoint 钉死 daemon 库的 journal_size_limit。
+//
+// SQLite 默认不限 -wal 文件大小:检查点把 WAL 并回主库后文件本身并不缩小,一段长补齐
+// 读撑住检查点期间累积的 WAL 会一直留在磁盘上(桌面端实测 1.38 GB,见
+// internal/bootstrap/cago.go 的 sqliteDSN)。设为 64 MiB 后,检查点写完就把 -wal 截回
+// 这个上限以内。
+func TestDaemon_DatabaseCapsTheWALFileAfterCheckpoint(t *testing.T) {
+	d, err := New(Options{DataDir: t.TempDir()})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeDB(d.db) })
+
+	// 用 Raw 直接问连接,而不是断言 DSN 字符串 —— pragma 是逐连接生效的,「连接上真的
+	// 生效了」才是这条测试要守的东西。
+	var limit int64
+	require.NoError(t, d.db.Raw("PRAGMA journal_size_limit").Scan(&limit).Error)
+	require.Equal(t, int64(64<<20), limit,
+		"agentred 库必须带 journal_size_limit=64MiB 打开,否则检查点之后 -wal 文件不会缩回")
+}
+
 // TestDaemon_NewRegistersTranscriptRepo 回归:New 是 agentred 的组装根,必须像
 // internal/bootstrap/cago.go 在 RunMigrations 之后注入仓储默认实现那样,把转录仓储的
 // GORM 实现注册进去。不注册的话 transcript_repo.Message() 永远是 nil,一轮执行的
