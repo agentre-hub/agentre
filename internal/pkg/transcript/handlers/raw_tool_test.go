@@ -83,7 +83,7 @@ func TestToolCallHandler_CanonicalKindInEmit(t *testing.T) {
 
 // claudecode v2.1.x:ExitPlanMode 的 input={},plan markdown 在前一个 Write 工具
 // 写到 ~/.claude/plans/<slug>.md 里。ToolCallHandler 见到 Write→plan 路径时把
-// content 寄存到 tc.LastPlanWriteContent,buildToolPermissionCanonical 兜底用。
+// content 寄存到 tc.LastPlanWriteContent,ToolPermissionRequestHandler 兜底用。
 func TestToolCallHandler_CapturesPlanWrite(t *testing.T) {
 	Convey("Write canonical 到 .claude/plans/*.md 把 content 寄到 tc.LastPlanWriteContent", t, func() {
 		acc := turn.New()

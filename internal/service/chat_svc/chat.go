@@ -743,6 +743,10 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 	// idle),但若 serve 时已有活跃 turn 却吐 非 running/waiting,就是后端侧能直接抓到
 	// 的不一致。配合前端 LogClient 上报的 apply 时刻能把竞态时间线对上。
 	_, activeTurn := s.activeCancels.Load(sess.ID)
+	// 自主续轮不占轮次锁、不进 activeCancels,它开着与否只记在开轮登记里(anyTurnOpen)。
+	// 只看 activeCancels 会让中途打开的前端拿不到它的流,这一轮之后的内容与审批卡全收
+	// 不到(sess-5405)。
+	activeTurn = activeTurn || s.anyTurnOpen(sess.ID)
 	// ActiveStream 让中途打开本会话的前端重挂到 per-turn 实时流(子 agent 调用轮 / 自主轮等
 	// 非前端发起的 turn 没有 Send 响应入口)。无活跃 turn 时为空,前端不重挂。
 	resp.Session.ActiveStream = activeStreamName(activeTurn, sess.ID, msgs)

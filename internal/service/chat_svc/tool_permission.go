@@ -7,20 +7,20 @@ import (
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
-	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/canonical"
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/internal/pkg/transcript/handlers"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
 )
 
 // toolPermissionBlockToChatBlock 历史回放路径：把 cago 持久化的
-// blocks.ToolPermissionBlock 投影到前端显示用的 ChatBlock。
-// ExitPlanMode 一并附 canonical.PlanApproveRequest,让前端 CanonicalToolRouter
-// 与 live 路径共用 PlanApproveCard。
+// blocks.ToolPermissionBlock 投影到前端显示用的 ChatBlock。canonical 与实时路径
+// 同源(handlers.ToolPermissionCanonical):ExitPlanMode 未决时带同一组按钮,重开会话
+// 后计划卡仍可审批。
 func toolPermissionBlockToChatBlock(b blocks.ToolPermissionBlock) ChatBlock {
-	cb := ChatBlock{
+	return ChatBlock{
 		Type: ChatBlockTypeToolPermissionRequest,
 		ToolPermission: &ChatBlockToolPermission{
 			RequestID:   b.RequestID,
@@ -30,26 +30,8 @@ func toolPermissionBlockToChatBlock(b blocks.ToolPermissionBlock) ChatBlock {
 			Allowed:     b.Allowed,
 			AlwaysAllow: b.AlwaysAllow,
 		},
+		Canonical: view.FromCanonical(handlers.ToolPermissionCanonical(b)),
 	}
-	if b.ToolName == "ExitPlanMode" {
-		planText, _ := b.ToolInput["plan"].(string)
-		cb.Canonical = view.FromCanonical(canonical.PlanApproveRequest{
-			RequestID: b.RequestID,
-			PlanText:  planText,
-			Resolved:  b.Resolved,
-			Allowed:   b.Allowed,
-		})
-	} else {
-		cb.Canonical = view.FromCanonical(canonical.ToolPermission{
-			RequestID:   b.RequestID,
-			ToolName:    b.ToolName,
-			ToolInput:   b.ToolInput,
-			Resolved:    b.Resolved,
-			Allowed:     b.Allowed,
-			AlwaysAllow: b.AlwaysAllow,
-		})
-	}
-	return cb
 }
 
 // AnswerToolPermissionRequest 前端审批后调 App.AnswerToolPermission 的 payload。
