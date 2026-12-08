@@ -954,6 +954,9 @@ type EnsureSessionRequest struct {
 	AgentID   int64
 	ProjectID int64
 	Title     string
+	// EngineProfileID 是这条会话随后会钉住的引擎配置(agrctl send 的派发结果);新会话的
+	// 权限模式按它的默认档算。0 = 按成员生效的那份。
+	EngineProfileID int64
 }
 
 type EnsureSessionResponse struct {

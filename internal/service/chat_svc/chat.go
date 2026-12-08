@@ -1279,7 +1279,7 @@ func (s *chatSvc) send(ctx context.Context, req *SendRequest, opts sendOptions) 
 		if perr != nil {
 			return nil, perr
 		}
-		permissionMode, perr := ipc.CreatePermissionMode(ctx, be, req.PermissionMode, true)
+		permissionMode, perr := ipc.CreatePermissionMode(ctx, be, req.PermissionMode)
 		if perr != nil {
 			return nil, perr
 		}

@@ -478,7 +478,7 @@ func TestCreatePermissionMode_DefaultFallback(t *testing.T) {
 				DefaultPermissionMode: "plan",
 			},
 		}
-		mode, err := ipc.CreatePermissionMode(ctx, be, "", true)
+		mode, err := ipc.CreatePermissionMode(ctx, be, "")
 		assert.NoError(t, err)
 		assert.Equal(t, "plan", mode)
 	})
@@ -490,7 +490,7 @@ func TestCreatePermissionMode_DefaultFallback(t *testing.T) {
 				Type: string(engine_profile_entity.TypeClaudeCode),
 			},
 		}
-		mode, err := ipc.CreatePermissionMode(ctx, be, "", true)
+		mode, err := ipc.CreatePermissionMode(ctx, be, "")
 		assert.NoError(t, err)
 		assert.Equal(t, "", mode)
 	})
@@ -503,21 +503,17 @@ func TestCreatePermissionMode_DefaultFallback(t *testing.T) {
 				DefaultPermissionMode: "plan",
 			},
 		}
-		mode, err := ipc.CreatePermissionMode(ctx, be, "bypassPermissions", true)
+		mode, err := ipc.CreatePermissionMode(ctx, be, "bypassPermissions")
 		assert.NoError(t, err)
 		assert.Equal(t, "bypassPermissions", mode)
 	})
 }
 
-// TestCreatePermissionMode_BypassDefaultStartsInPlan 覆盖 claudecode agent 配
-// DefaultPermissionMode=bypassPermissions 时, 新会话以 plan 起手的派生规则。
-//
-// session.PermissionMode 留 plan 是为了让前端 pill 显示 Plan + 让用户先做计划,
-// 真实 CLI 启动仍按 bypassPermissions(在 claudecode runtime 的 resolveLaunchMode
-// 强制), 这条规则与 spawn-after SetPermissionMode 同步链共同支撑「先 plan 后
-// bypass」工作流。
-func TestCreatePermissionMode_BypassDefaultStartsInPlan(t *testing.T) {
-	convey.Convey("Given claudecode + DefaultPermissionMode=bypass, When raw 空, Then 返 plan 起手", t, func() {
+// TestCreatePermissionMode_EmptyFollowsEngineDefault: 调用方没带模式(agrctl send、账号对端
+// 派发、! 命令占位会话、控制台没拿到模式元数据)就用引擎配置的默认模式 —— 配了 bypass 就是
+// bypass,不再替用户改成 plan 起手。
+func TestCreatePermissionMode_EmptyFollowsEngineDefault(t *testing.T) {
+	convey.Convey("Given claudecode + DefaultPermissionMode=bypass, When raw 空, Then 用 bypass 起手", t, func() {
 		ctx := context.Background()
 		be := &engine_profile_entity.Backend{
 			EngineProfile: engine_profile_entity.EngineProfile{
@@ -525,25 +521,12 @@ func TestCreatePermissionMode_BypassDefaultStartsInPlan(t *testing.T) {
 				DefaultPermissionMode: "bypassPermissions",
 			},
 		}
-		mode, err := ipc.CreatePermissionMode(ctx, be, "", true)
-		assert.NoError(t, err)
-		assert.Equal(t, "plan", mode)
-	})
-
-	convey.Convey("Given claudecode + bypass default, When planFirst=false (自律会话), Then 直接落 bypass 不强切 plan", t, func() {
-		ctx := context.Background()
-		be := &engine_profile_entity.Backend{
-			EngineProfile: engine_profile_entity.EngineProfile{
-				Type:                  string(engine_profile_entity.TypeClaudeCode),
-				DefaultPermissionMode: "bypassPermissions",
-			},
-		}
-		mode, err := ipc.CreatePermissionMode(ctx, be, "", false)
+		mode, err := ipc.CreatePermissionMode(ctx, be, "")
 		assert.NoError(t, err)
 		assert.Equal(t, "bypassPermissions", mode)
 	})
 
-	convey.Convey("Given claudecode + bypass default, When raw 显式非空, Then 尊重 raw 不强切 plan", t, func() {
+	convey.Convey("Given claudecode + bypass default, When raw 显式非空, Then 尊重 raw", t, func() {
 		ctx := context.Background()
 		be := &engine_profile_entity.Backend{
 			EngineProfile: engine_profile_entity.EngineProfile{
@@ -551,14 +534,14 @@ func TestCreatePermissionMode_BypassDefaultStartsInPlan(t *testing.T) {
 				DefaultPermissionMode: "bypassPermissions",
 			},
 		}
-		mode, err := ipc.CreatePermissionMode(ctx, be, "acceptEdits", true)
+		mode, err := ipc.CreatePermissionMode(ctx, be, "acceptEdits")
 		assert.NoError(t, err)
 		assert.Equal(t, "acceptEdits", mode)
 	})
 
-	convey.Convey("Given non-claudecode backend + bypass default, When raw 空, Then 不触发 plan 起手 (规则仅对 claudecode 生效)", t, func() {
-		// codex / builtin 不应被这条规则影响; entity.Check 实际禁止非 claudecode 配
-		// bypass, 这里用直接构造的实体跨过校验是为了断言推断分支的 backend 类型门禁。
+	convey.Convey("Given non-claudecode backend + bypass default, When raw 空, Then 按该后端校验报错", t, func() {
+		// entity.Check 实际禁止非 claudecode 配 bypass, 这里直接构造实体跨过校验,
+		// 断言默认档同样要过该后端的合法集合。
 		ctx := context.Background()
 		be := &engine_profile_entity.Backend{
 			EngineProfile: engine_profile_entity.EngineProfile{
@@ -566,9 +549,7 @@ func TestCreatePermissionMode_BypassDefaultStartsInPlan(t *testing.T) {
 				DefaultPermissionMode: "bypassPermissions",
 			},
 		}
-		mode, err := ipc.CreatePermissionMode(ctx, be, "", true)
-		// codex 不允许 bypassPermissions, validate 会回 ChatPermissionModeInvalid;
-		// 关键是这里没有走 plan 分支, 错误从 validateRequestedPermissionMode 抛出。
+		mode, err := ipc.CreatePermissionMode(ctx, be, "")
 		assert.Error(t, err)
 		assert.Equal(t, "", mode)
 	})
@@ -590,7 +571,7 @@ func TestCreatePermissionMode_CrossTypeOverrideFallsBack(t *testing.T) {
 				Type: string(engine_profile_entity.TypeCodex),
 			},
 		}
-		mode, err := ipc.CreatePermissionMode(ctx, be, "acceptEdits", true)
+		mode, err := ipc.CreatePermissionMode(ctx, be, "acceptEdits")
 		assert.NoError(t, err)
 		assert.Equal(t, "default", mode)
 	})
@@ -602,7 +583,7 @@ func TestCreatePermissionMode_CrossTypeOverrideFallsBack(t *testing.T) {
 				Type: string(engine_profile_entity.TypeCodex),
 			},
 		}
-		mode, err := ipc.CreatePermissionMode(ctx, be, "bypassPermissions", true)
+		mode, err := ipc.CreatePermissionMode(ctx, be, "bypassPermissions")
 		assert.NoError(t, err)
 		assert.Equal(t, "default", mode)
 	})
@@ -614,7 +595,7 @@ func TestCreatePermissionMode_CrossTypeOverrideFallsBack(t *testing.T) {
 				Type: string(engine_profile_entity.TypeCodex),
 			},
 		}
-		mode, err := ipc.CreatePermissionMode(ctx, be, "plan", true)
+		mode, err := ipc.CreatePermissionMode(ctx, be, "plan")
 		assert.NoError(t, err)
 		assert.Equal(t, "plan", mode)
 	})
@@ -626,7 +607,7 @@ func TestCreatePermissionMode_CrossTypeOverrideFallsBack(t *testing.T) {
 				Type: string(engine_profile_entity.TypeBuiltin),
 			},
 		}
-		mode, err := ipc.CreatePermissionMode(ctx, be, "acceptEdits", true)
+		mode, err := ipc.CreatePermissionMode(ctx, be, "acceptEdits")
 		assert.NoError(t, err)
 		assert.Equal(t, "", mode)
 	})

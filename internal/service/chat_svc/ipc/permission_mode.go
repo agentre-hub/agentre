@@ -95,12 +95,11 @@ func ValidateRequestedPermissionMode(
 	return mode, nil
 }
 
-// CreatePermissionMode 解析新建会话的初始权限模式。planFirst 决定是否套用
-// 「先 plan 后 bypass」派生: 交互式会话(有人审阅计划再批准)传 true, 自律会话
-// (subagent 调用, 没人审批)传 false —— 后者必须尊重配置的 bypass
-// 直接起手, 否则会卡在 plan mode 出计划等审批, 配的 bypass 从未生效。
+// CreatePermissionMode 解析新建会话的初始权限模式:调用方带了对该后端合法的模式就用它,
+// 否则用引擎配置的默认模式(配了 bypass 就是 bypass)。没带模式的调用方(agrctl send、
+// 账号对端派发、! 命令先坐实的会话)没人替用户改档,一律跟随引擎配置。
 func CreatePermissionMode(
-	ctx context.Context, be *engine_profile_entity.Backend, raw string, planFirst bool,
+	ctx context.Context, be *engine_profile_entity.Backend, raw string,
 ) (string, error) {
 	if be == nil {
 		return "", nil
@@ -115,14 +114,6 @@ func CreatePermissionMode(
 		if mode, err := ValidateRequestedPermissionMode(ctx, backendType, requested); err == nil {
 			return mode, nil
 		}
-	}
-	// claudecode + admin 配 bypass 时, 交互式新会话以 plan 起手: CLI 仍按 bypass 启动(由
-	// runtime resolveLaunchMode 保证), session.PermissionMode=plan 让前端 pill 显
-	// 示 Plan, spawn 后由 runtime SetPermissionMode 把 CLI 切到 plan。"先 plan 后
-	// bypass"工作流靠这条派生 + 现有 PlanApproveCard 主按钮(launch==bypass → Bypass)
-	// 完成闭环。自律会话(planFirst=false)跳过这条, 直接落 bypass。
-	if planFirst && be.IsClaudeCode() && strings.TrimSpace(be.DefaultPermissionMode) == ModeBypassPermissions {
-		return ModePlan, nil
 	}
 	// backend.DefaultPermissionMode 管理员预设兜底(目前 entity.Check 仅放行
 	// claudecode 写入);白名单门禁在 entity 层,chat_svc 不按 type 分支。
