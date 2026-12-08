@@ -204,8 +204,15 @@ func BlockRow(messageID int64, idx int, sb blocks.StoredBlock) *MessageBlock {
 
 // JoinBlocks 把块行按 idx 升序重组成正文 —— 与拆解前逐块字节等价。
 func JoinBlocks(rows []*MessageBlock) (string, error) {
+	_, body, err := joinStoredBlocks(rows)
+	return body, err
+}
+
+// joinStoredBlocks 是 JoinBlocks 的实现,同时交出重组途中解好的块数组(Message.FillBlocksFromRows
+// 把它附在实体上)。
+func joinStoredBlocks(rows []*MessageBlock) ([]blocks.StoredBlock, string, error) {
 	if len(rows) == 0 {
-		return "[]", nil
+		return nil, "[]", nil
 	}
 	sorted := make([]*MessageBlock, len(rows))
 	copy(sorted, rows)
@@ -215,15 +222,15 @@ func JoinBlocks(rows []*MessageBlock) (string, error) {
 	for _, row := range sorted {
 		data, err := DecodeBlockData(row.Codec, row.Data)
 		if err != nil {
-			return "", err
+			return nil, "", err
 		}
 		stored = append(stored, blocks.StoredBlock{Type: row.Type, Data: data})
 	}
 	buf, err := json.Marshal(stored)
 	if err != nil {
-		return "", err
+		return nil, "", err
 	}
-	return string(buf), nil
+	return stored, string(buf), nil
 }
 
 // BlockDiff 是「把一条消息的正文从上一版推到新版」所需的最小写集合。

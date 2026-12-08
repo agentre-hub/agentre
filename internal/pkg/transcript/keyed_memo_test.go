@@ -79,6 +79,11 @@ func TestFramePublisherProject_GivenAnyMessageFieldChanges_ThenMatchesTheReferen
 		if field.Name == "BlocksJSON" {
 			continue
 		}
+		// 未导出字段不是列、也不是投影的输入:实体上附带的解码只在 BlocksJSON 仍是它
+		// 对应的那个串时作数,投影读的是 BlocksJSON 本身。
+		if !field.IsExported() {
+			continue
+		}
 		t.Run(field.Name, func(t *testing.T) {
 			t.Parallel()
 			h := newMemoHarness(t)

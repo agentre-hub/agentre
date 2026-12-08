@@ -65,6 +65,11 @@ type Message struct {
 	Seq         int    `gorm:"column:seq;type:int;not null;default:0"`
 	Createtime  int64  `gorm:"column:createtime;type:bigint;not null;default:0"`
 	Updatetime  int64  `gorm:"column:updatetime;type:bigint;not null;default:0"`
+
+	// decoded 是 decodedFor 那份正文已经解好的块数组,省掉 GetBlocks 对整份正文的再解析。
+	// 只在 BlocksJSON 仍是 decodedFor 那个字符串时才作数(见 decodedBlocks)。
+	decoded    []blocks.StoredBlock
+	decodedFor string
 }
 
 func (*Message) TableName() string { return "chat_messages" }
@@ -90,15 +95,49 @@ func (m *Message) Check(ctx context.Context) error {
 }
 
 // GetBlocks decodes blocks_json through the cago/agents block registry.
+//
+// 每次都经注册表交出全新的块:调用方会改它拿到的块,所以缓存只到 StoredBlock 这一层。
+// 正文仍是仓储填进来(或 SetBlocks 写进来)的那一份时,直接用附带的解码,不再整份解析。
 func (m *Message) GetBlocks() ([]blocks.ContentBlock, error) {
 	if m == nil || m.BlocksJSON == "" {
 		return nil, nil
 	}
-	var stored []blocks.StoredBlock
-	if err := json.Unmarshal([]byte(m.BlocksJSON), &stored); err != nil {
-		return nil, err
+	stored, ok := m.decodedBlocks()
+	if !ok {
+		if err := json.Unmarshal([]byte(m.BlocksJSON), &stored); err != nil {
+			return nil, err
+		}
 	}
 	return blocks.DecodeAll(stored)
+}
+
+// FillBlocksFromRows 用块行重组出正文(与 JoinBlocks 逐字节相同),并把重组时已经解好的
+// 块数组附在实体上,省掉 GetBlocks 对整份正文的再解析。出错时实体不变。
+func (m *Message) FillBlocksFromRows(rows []*MessageBlock) error {
+	stored, body, err := joinStoredBlocks(rows)
+	if err != nil {
+		return err
+	}
+	m.BlocksJSON = body
+	m.decoded, m.decodedFor = stored, body
+	return nil
+}
+
+// decodedBlocks 交出附带的解码,只在 BlocksJSON 仍是它对应的那个字符串时作数。
+//
+// BlocksJSON 是公开字段,到处被直接赋值(checkpoint、编辑、分叉、`single := *msg` 拷贝),
+// 所以守卫比的是字符串本身而不是某个「脏」标记,没有哪次赋值能绕过它:长度不同立刻判否;
+// 长度相同时 runtime 的 memequal 先比数据指针,同一个串(填进来后没动过)常数时间命中,
+// 换成别的串才逐字节比、不同就回落解析。值拷贝带着缓存走也一样安全。
+//
+// 附带的 Data 是块行里的原始字节,BlocksJSON 里同一块是它经 json.Marshal 压缩、转义后的
+// 形态;两者解出的块相同 —— 注册表里每个工厂都把 Data json.Unmarshal 进类型化结构体。
+// 附带的块数组只读:DecodeAll 与各工厂都不改 Data。
+func (m *Message) decodedBlocks() ([]blocks.StoredBlock, bool) {
+	if m.decodedFor == "" || m.BlocksJSON != m.decodedFor {
+		return nil, false
+	}
+	return m.decoded, true
 }
 
 // SetBlocks encodes through the registry and stores as blocks_json.
@@ -112,5 +151,7 @@ func (m *Message) SetBlocks(bs []blocks.ContentBlock) error {
 		return err
 	}
 	m.BlocksJSON = string(buf)
+	// stored 的每块 Data 就是 json.Marshal 的产物,与 buf 里那一段逐字节相同。
+	m.decoded, m.decodedFor = stored, m.BlocksJSON
 	return nil
 }
