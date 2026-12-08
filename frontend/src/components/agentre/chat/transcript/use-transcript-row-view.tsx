@@ -114,6 +114,16 @@ export function useTranscriptRowView({
   );
   const identity = useAgentIdentity(agentId);
 
+  // 这几个回调在 context 里只看「传没传」(传了就递稳定代理,代理调用时转给最新那个),
+  // 所以 memo 依赖的是存在性而不是身份:ChatPanel 每个流式 flush 都给新的 inline
+  // 箭头函数,按身份依赖会让 context 逐帧换新、所有挂着的行跟着重渲。
+  const hasEdit = onEdit != null;
+  const hasContinue = onContinue != null;
+  const hasRetryTurn = onRetryTurn != null;
+  const hasRerun = onRerun != null;
+  const hasFork = onFork != null;
+  const hasStopSubagent = onStopSubagent != null;
+
   const renderCtx = React.useMemo<TranscriptRenderContextValue>(
     () => ({
       agentName,
@@ -134,17 +144,17 @@ export function useTranscriptRowView({
       cwd,
       // 只读调用方不传 onEdit/onRerun 时，上游 ref 为 undefined；
       // 此处有条件地传入稳定代理，让行视图能用 ctx?.onEdit 作存在性门控。
-      onEdit: onEdit ? stableOnEdit : undefined,
-      onContinue: onContinue ? stableOnContinue : undefined,
-      onRetryTurn: onRetryTurn ? stableOnRetryTurn : undefined,
+      onEdit: hasEdit ? stableOnEdit : undefined,
+      onContinue: hasContinue ? stableOnContinue : undefined,
+      onRetryTurn: hasRetryTurn ? stableOnRetryTurn : undefined,
       backendType,
       onPlanActionStarted: stableOnPlanActionStarted,
       onStopLocalCommand: hasStopLocalCommand
         ? stableOnStopLocalCommand
         : undefined,
-      onStopSubagent: onStopSubagent ? stableOnStopSubagent : undefined,
-      onRerun: onRerun ? stableOnRerun : undefined,
-      onFork: onFork ? stableOnFork : undefined,
+      onStopSubagent: hasStopSubagent ? stableOnStopSubagent : undefined,
+      onRerun: hasRerun ? stableOnRerun : undefined,
+      onFork: hasFork ? stableOnFork : undefined,
       canFork,
       sessionId: sessionId ?? 0,
       tabStateKey,
@@ -157,12 +167,12 @@ export function useTranscriptRowView({
       cwd,
       identity,
       hasStopLocalCommand,
-      onEdit,
-      onContinue,
-      onRetryTurn,
-      onRerun,
-      onFork,
-      onStopSubagent,
+      hasEdit,
+      hasContinue,
+      hasRetryTurn,
+      hasRerun,
+      hasFork,
+      hasStopSubagent,
       sessionId,
       stableOnEdit,
       stableOnContinue,

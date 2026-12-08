@@ -3724,4 +3724,49 @@ describe("ChatTranscript block window", () => {
       scroller.remove();
     }
   });
+
+  // ChatPanel 每个流式 flush 都递一个新的 inline onLoadEarlier;监听器按身份重挂
+  // 就是每帧一次摘挂。只按「传没传」挂,触发时转给最新那个。
+  it("keeps one scroll listener across new onLoadEarlier identities and calls the latest", () => {
+    const scroller = document.createElement("div");
+    document.body.appendChild(scroller);
+    const addSpy = vi.spyOn(scroller, "addEventListener");
+    const messages = [
+      {
+        ...textMessage(1, "user", "very old question"),
+        blocksLoaded: false,
+      } as chat_svc.ChatMessage,
+      textMessage(2, "assistant", "latest answer"),
+    ];
+    const renderWith = (onLoadEarlier: () => void) => (
+      <ChatTranscript
+        agentColor="agent-1"
+        agentName="CEO 助手"
+        hasEarlierMessages
+        messages={messages}
+        onLoadEarlier={onLoadEarlier}
+        scrollElement={scroller}
+        sessionId={1}
+      />
+    );
+    try {
+      const first = vi.fn();
+      const latest = vi.fn();
+      const { rerender } = render(renderWith(first));
+      const scrollAdds = () =>
+        addSpy.mock.calls.filter(([type]) => type === "scroll").length;
+      const before = scrollAdds();
+
+      rerender(renderWith(vi.fn()));
+      rerender(renderWith(latest));
+
+      expect(scrollAdds()).toBe(before);
+      first.mockClear();
+      fireEvent.scroll(scroller);
+      expect(latest).toHaveBeenCalled();
+      expect(first).not.toHaveBeenCalled();
+    } finally {
+      scroller.remove();
+    }
+  });
 });
