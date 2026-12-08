@@ -212,6 +212,43 @@ describe("user message action icons", () => {
     fireEvent.click(buttons[0]!);
     expect(onEdit).toHaveBeenCalledWith(3);
   });
+
+  it("Given an edit handler, When a user message renders, Then the pencil sits under the text in a footer that floats in the gap below and reserves no height", () => {
+    const { container } = renderRow(userRow(), { ctx: { onEdit: vi.fn() } });
+
+    const footer = screen.getByTestId("message-action-icons").parentElement!;
+    expect(footer.previousElementSibling?.textContent).toBe("hi");
+    expect(footer.classList.contains("absolute")).toBe(true);
+    expect(footer.classList.contains("top-full")).toBe(true);
+    expect(footer.parentElement?.classList.contains("relative")).toBe(true);
+    expect(container.querySelector("div.mt-1")).not.toBeInTheDocument();
+  });
+
+  it("Given a user message split into rows, When its last row renders, Then the pencil floats under that row too", () => {
+    renderRow({ ...userRow(), isFirstOfMessage: false } as TranscriptRow, {
+      ctx: { onEdit: vi.fn() },
+    });
+
+    const footer = screen.getByTestId("message-action-icons").parentElement!;
+    expect(footer.classList.contains("absolute")).toBe(true);
+    expect(footer.parentElement?.classList.contains("relative")).toBe(true);
+  });
+
+  it("Given a user message split into rows, When an earlier row renders, Then it carries no pencil", () => {
+    renderRow({ ...userRow(), isLastOfMessage: false } as TranscriptRow, {
+      ctx: { onEdit: vi.fn() },
+    });
+
+    expect(screen.queryByTestId("message-action-icons")).toBeNull();
+  });
+
+  it("Given an assistant reply, When its footer renders, Then the footer stays in flow under the text", () => {
+    renderRow(assistantRow(), { ctx: { onRerun: vi.fn() } });
+
+    const footer = screen.getByTestId("message-action-icons").parentElement!;
+    expect(footer.classList.contains("absolute")).toBe(false);
+    expect(footer.classList.contains("mt-1")).toBe(true);
+  });
 });
 
 describe("action icon visibility", () => {
@@ -229,6 +266,14 @@ describe("action icon visibility", () => {
     for (const button of actionButtons()) {
       expect(button.classList.contains("size-11")).toBe(false);
     }
+  });
+
+  it("Given the desktop density, When the 24px icon group shares a line with the meta text or timestamp, Then negative block margins keep it from making that line taller", () => {
+    renderRow(assistantRow(), { ctx: { onRerun: vi.fn() } });
+
+    expect(
+      screen.getByTestId("message-action-icons").classList.contains("-my-1"),
+    ).toBe(true);
   });
 
   it("Given the desktop density on a device whose primary pointer cannot hover, When the footer renders, Then the group is always visible and every button gets the 44px hit area without growing the row", () => {

@@ -61,6 +61,8 @@ import type {
 import { LocalCommandCard } from "./local-command/card";
 import { MarkdownText, StreamingMarkdown } from "./markdown-text";
 import {
+  FLOATING_FOOTER_CLASS,
+  IN_FLOW_FOOTER_CLASS,
   MessageActionIcon,
   MessageActionIcons,
   MessageCopyButton,
@@ -169,6 +171,8 @@ type ChatMessageProps = React.ComponentProps<"article"> & {
   avatar: React.ReactNode;
   children: React.ReactNode;
   meta?: React.ReactNode;
+  /** meta 悬在正文下方、不占行高（见 MessageRow.floatingFooter）。 */
+  floatingMeta?: boolean;
   /** R17:非本机发出的用户消息的来源设备显示名;undefined = 不渲染来源标识。 */
   source?: string;
   time: string;
@@ -186,6 +190,7 @@ function ChatMessage({
   avatar,
   children,
   className,
+  floatingMeta,
   meta,
   source,
   time,
@@ -225,6 +230,7 @@ function ChatMessage({
         </>
       }
       footer={meta}
+      floatingFooter={floatingMeta}
       {...props}
     >
       {children}
@@ -827,7 +833,7 @@ function AssistantMessageActions({
 }
 
 // UserMessageActions 渲染 user 气泡的 action 行：目前只有「编辑」一个图标。
-// 作为 `meta` prop 传入 ChatMessage，常驻显示在消息下方。
+// 作为 `meta` prop 传入 ChatMessage，悬在消息下方（floatingMeta），不另占一行。
 function UserMessageActions({
   density,
   onEdit,
@@ -1706,6 +1712,8 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
   ) : undefined;
 
   const alignEnd = !isAssistant && ctx?.userMessageAlign === "end";
+  // 用户消息的 footer 只有一颗悬停才显的「编辑」，占一整行就是正文下一整行空白。
+  const floatingMeta = !isAssistant;
 
   if (row.isFirstOfMessage) {
     return (
@@ -1722,6 +1730,7 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
           time={formatHHmm(m.createtime)}
           source={isAssistant ? undefined : row.sourceDevice}
           meta={meta}
+          floatingMeta={floatingMeta}
         >
           <RenderItemView
             item={row.item}
@@ -1750,6 +1759,7 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
         className={cn(
           "flex min-w-0 max-w-measure flex-1 flex-col gap-1",
           alignEnd && "items-end",
+          meta && floatingMeta && "relative",
         )}
       >
         <div data-selectable-text="true" className="flex flex-col gap-2">
@@ -1762,7 +1772,11 @@ export const TranscriptRowView = React.memo(function TranscriptRowView({
           {tailAttachments}
         </div>
         {meta ? (
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-meta text-muted-foreground">
+          <div
+            className={
+              floatingMeta ? FLOATING_FOOTER_CLASS : IN_FLOW_FOOTER_CLASS
+            }
+          >
             {meta}
           </div>
         ) : null}

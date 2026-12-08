@@ -35,12 +35,25 @@ type MessageRowProps = Omit<React.ComponentProps<"article">, "children"> & {
   /** 动作行 / token 行的挂载点(复制按钮)。 */
   footer?: React.ReactNode;
   /**
+   * footer 不占行高，悬在内容列下沿之外（落进消息之间的间距里）。只有一排悬停才显的
+   * 图标、没有常显文字的 footer（用户消息的「编辑」）用它，免得正文下面空出一整行。
+   */
+  floatingFooter?: boolean;
+  /**
    * 对齐：`"end"` 把整行镜像到尾侧(头像在右、内容列贴右，宿主拿来右对齐用户消息)。
    * 不传即 `"start"`，与原排版一致。
    */
   align?: "start" | "end";
   children: React.ReactNode;
 };
+
+// footer 两种摆法：常规在正文下面另起一行；floating 悬在内容列下沿之外、不计行高
+// （mt-0.5 + 24px 图标 < 消息末行的 28px 间距，不会压到下一条消息）。分片行复用这两个
+// 类名，和 MessageRow 的 footer 槽保持同构。
+export const IN_FLOW_FOOTER_CLASS =
+  "mt-1 flex flex-wrap items-center gap-2 text-meta text-muted-foreground";
+export const FLOATING_FOOTER_CLASS =
+  "absolute inset-x-0 top-full mt-0.5 flex items-center gap-2 text-meta text-muted-foreground";
 
 // MessageRow：单条消息的布局骨架(头像列 + 内容列)。纯展示，不取数据、不决定业务。
 // 单条聊天消息在不同 transcript 视图间共用，保证头像尺寸/布局一致，并提供 footer 槽。
@@ -49,6 +62,7 @@ function MessageRow({
   name,
   headerExtra,
   footer,
+  floatingFooter = false,
   align = "start",
   children,
   className,
@@ -67,6 +81,7 @@ function MessageRow({
         className={cn(
           "flex min-w-0 max-w-measure flex-1 flex-col gap-1",
           end && "items-end",
+          footer && floatingFooter && "relative",
         )}
       >
         {showHeader ? (
@@ -81,7 +96,11 @@ function MessageRow({
           {children}
         </div>
         {footer ? (
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-meta text-muted-foreground">
+          <div
+            className={
+              floatingFooter ? FLOATING_FOOTER_CLASS : IN_FLOW_FOOTER_CLASS
+            }
+          >
             {footer}
           </div>
         ) : null}
@@ -198,7 +217,8 @@ function MessageActionIcon({
 }
 
 // MessageActionIcons：一条消息的操作图标组。桌面档平时不可见但仍占位，鼠标移到
-// 消息上（或键盘聚焦进组里）渐显；触屏 / 紧凑档常显。
+// 消息上（或键盘聚焦进组里）渐显；触屏 / 紧凑档常显。组和 token 行 / 时间戳共用
+// 一行，-my-1 让 24px 的图标不把那一行撑得比文字高。
 //
 // 自带 TooltipProvider：宿主（SaaS 前端等）不保证树上有 Provider，radix-ui 1.4 的
 // Tooltip Root 没有祖先 Provider 会在 render 阶段直接抛错。
@@ -215,7 +235,7 @@ function MessageActionIcons({
       <div
         data-testid="message-action-icons"
         className={cn(
-          "ml-auto flex items-center gap-0.5",
+          "-my-1 ml-auto flex items-center gap-0.5",
           !alwaysVisible &&
             "opacity-0 transition-opacity group-hover/msg:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100",
         )}
