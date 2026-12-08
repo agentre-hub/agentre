@@ -665,6 +665,7 @@ export type {
 } from "./chat-streams/types";
 export {
   hasSessionStream,
+  hasTurnStream,
   primaryStream,
   sessionStreamMap,
   streamForMessage,

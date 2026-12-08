@@ -11,6 +11,7 @@ import { isNoticeOnlyMessage } from "@agentre-hub/agentre-ui";
 import { samePayload } from "@/lib/same-payload";
 import {
   hasSessionStream,
+  hasTurnStream,
   primaryStream,
   streamForMessage,
   useChatStreamsStore,
@@ -508,11 +509,10 @@ export function useChatSession(sessionId: number) {
               ),
             } as ChatMessage;
           }
-          // 已有活跃 LiveStream 时不覆盖(避免打断正常 Send 已开的流)。
-          if (
-            !hasSessionStream(streamsStore, sessionId) &&
-            lastAssistant.id > 0
-          ) {
+          // 已有一轮在跑的流时不覆盖(避免打断正常 Send 已开的流)。后台 subagent 活动流
+          // 不算:面板卸载时它可能残留在 store 里,把它当成活跃流会让在跑的那一轮永远挂不上,
+          // 这一轮之后的审批卡也就没人接(sess-5405)。
+          if (!hasTurnStream(streamsStore, sessionId) && lastAssistant.id > 0) {
             streamsStore.openStream({
               name: resp.session.activeStream,
               sessionId,
