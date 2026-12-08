@@ -20,6 +20,12 @@ export type SplitStreamingMarkdown = {
   committed: string[];
   /** 仍在生长的尾部(可能是半截段落或未闭合的 fence);为空表示无活跃尾巴。 */
   tail: string;
+  /**
+   * 尾巴是否停在未闭合的 fence 里(此时 tail 恰好就是那一个 fence)。调用方据此
+   * 跳过尾巴的语法高亮:fence 每 chunk 都在长,反复高亮是 O(n²);闭合后它进
+   * committed,只高亮一次。
+   */
+  tailInOpenFence: boolean;
 };
 
 // 围栏起始:最多 3 个前导空格 + 连续 3 个以上的 ` 或 ~。
@@ -75,5 +81,5 @@ export function splitStreamingMarkdown(text: string): SplitStreamingMarkdown {
   }
 
   // 残留在 current 里的就是仍在生长的尾巴(含未闭合的 fence)。
-  return { committed, tail: current.join("\n") };
+  return { committed, tail: current.join("\n"), tailInOpenFence: fenceOpen };
 }
