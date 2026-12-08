@@ -2783,9 +2783,10 @@ type durableFrameReader struct{ db *gorm.DB }
 
 var _ handlers.DurableFrameReaderPort = durableFrameReader{}
 
-// keyedFrames 是三个读方法共用的读取入口:解出本机会话、读回整段转录、投影出带位置
-// 的持久帧 —— **不取号**。三者必须读同一份计算结果,否则 List 报的高水位与 Pull 实际
-// 补到的末尾对不上,对端会把两者的差当成跳号。
+// keyedFrames 是清单探测(LatestSeq)的读取入口:解出本机会话、读回整段转录、投影出
+// 带位置的持久帧 —— **不取号**。它与补齐(ListSince)必须读同一份计算结果(同一个
+// projectSession),否则 List 报的高水位与 Pull 实际补到的末尾对不上,对端会把两者的
+// 差当成跳号。
 //
 // 解不出会话行时交回 0、不报错 —— 补齐一条从没在这台机器上跑过的会话是正常情况,
 // 不是故障。
@@ -2909,12 +2910,22 @@ func (j durableFrameReader) LatestSeq(ctx context.Context, peerFingerprint devic
 }
 
 // OldestSeq 报这条会话现存最老的持久帧号。当前版本从不回收帧(决策 8「永不回收」
-// 本轮不动),所以只要有帧,最老的那个恒是 1 —— 与桌面端 chat_svc 的
+// 本轮不动),所以只要发过号,最老的那个恒是 1 —— 与桌面端 chat_svc 的
 // PullPeerSession 同一条判据。
+//
+// 判据是帧台账里有没有行(一次索引上的存在性探测),而不是投影整段转录:session.pull
+// 每一页都先问它,投影只为得出「有没有帧」会让一次全量补齐对转录多做 O(页数) 遍投影。
+// 号从 1 起、只增不减,台账有行时 1 不可能高于现存任何一帧的号,下界因此不会报高
+// (报高会让客户端把真实存在的行当成已回收的区间跳过)。还没人补齐过的会话台账为空,
+// 报 0(=不知道),这一页随后的 ListSince 才给它编号。
 func (j durableFrameReader) OldestSeq(ctx context.Context, peerFingerprint devicefp.Initiator, peerSessionID string) (int64, error) {
 	ctx = dbpkg.WithContextDB(ctx, j.db)
-	_, keyed, err := j.keyedFrames(ctx, peerFingerprint, peerSessionID)
-	if err != nil || len(keyed) == 0 {
+	row, err := localSession(ctx, peerFingerprint, peerSessionID)
+	if err != nil || row == nil {
+		return 0, err
+	}
+	numbered, err := transcript_repo.FrameSeq().HasAny(ctx, row.ID)
+	if err != nil || !numbered {
 		return 0, err
 	}
 	return 1, nil

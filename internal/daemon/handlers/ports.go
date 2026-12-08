@@ -404,7 +404,7 @@ type DurableFrameReaderPort interface {
 	// 键出。
 	LatestSeqs(ctx context.Context, rows []SessionRecord) (map[string]int64, error)
 	// OldestSeq 是该会话现存最老那一帧的 seq,一条都没有时 0。agentred 不回收转录(规格
-	// 2026-08-18 决策 8),所以当前实现有帧就报 1;补齐的客户端拿它当下界,分辨「游标之后
+	// 2026-08-18 决策 8),所以当前实现发过号就报 1;补齐的客户端拿它当下界,分辨「游标之后
 	// 那一条还没写」与「它已经不在了」。库被从外部恢复或截断的情形,这个实现并不检测。
 	OldestSeq(ctx context.Context, peerFingerprint devicefp.Initiator, peerSessionID string) (int64, error)
 }

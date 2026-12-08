@@ -294,3 +294,62 @@ func TestDurableFrameReader_GivenALiveWriterAllocatesDuringAPull_ThenThePageNeve
 	require.Len(t, liveSeqs, 1)
 	assert.Greater(t, liveSeqs[0], rows[len(rows)-1].Seq, "实时那一帧的号排在这一页之后,随后实时送达")
 }
+
+// Given 一条编过号的会话(台账里有行);
+// When  补齐问它现存最老的 seq;
+// Then  报 1,且不读回、不投影整段转录。
+//
+// session.pull 每一页都先问它,投影整段转录只为得出「有没有帧」会让一次全量补齐对转录
+// 做 O(页数) 遍投影。
+//
+// 1 是这个答案能取的最大值:号从 1 起、永不回收,台账里只要有一行,1 就不会高于现存
+// 任何一帧的号 —— 下界报高了,客户端会把真实存在的行当成已被回收的区间跳过。
+func TestDurableFrameReader_GivenANumberedSession_WhenAskedForTheOldestSeq_ThenReportsOneWithoutReadingTheTranscript(t *testing.T) {
+	ctx, f := setupTranscriptStoreTest(t)
+	f.sessions.EXPECT().Find(gomock.Any(), storeTestPeer, storeTestConversationID).
+		Return(&session_repo.DaemonSession{ID: storeTestSessionID, LifecycleState: "running"}, nil)
+	f.frameSeqs.EXPECT().HasAny(gomock.Any(), storeTestSessionID).Return(true, nil)
+
+	oldest, err := durableFrameReader{}.OldestSeq(ctx, storeTestPeer, storeTestConversationID)
+
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), oldest)
+}
+
+// Given 一条还没发过任何号的会话(可能已有消息,只是还没人补齐过它);
+// When  问它现存最老的 seq;
+// Then  报 0(= 不知道),而不是猜一个号 —— 这一页随后的 ListSince 才给它编号。
+func TestDurableFrameReader_GivenASessionWithoutAnyNumberedFrame_WhenAskedForTheOldestSeq_ThenReportsZero(t *testing.T) {
+	ctx, f := setupTranscriptStoreTest(t)
+	f.sessions.EXPECT().Find(gomock.Any(), storeTestPeer, storeTestConversationID).
+		Return(&session_repo.DaemonSession{ID: storeTestSessionID, LifecycleState: "idle"}, nil)
+	f.frameSeqs.EXPECT().HasAny(gomock.Any(), storeTestSessionID).Return(false, nil)
+
+	oldest, err := durableFrameReader{}.OldestSeq(ctx, storeTestPeer, storeTestConversationID)
+
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), oldest)
+}
+
+// Given 这台机器上没有这条会话;When 问它现存最老的 seq;Then 0、不报错,也不去碰台账。
+func TestDurableFrameReader_GivenAnUnknownSession_WhenAskedForTheOldestSeq_ThenReportsZeroWithoutError(t *testing.T) {
+	ctx, f := setupTranscriptStoreTest(t)
+	f.sessions.EXPECT().Find(gomock.Any(), storeTestPeer, storeTestConversationID).Return(nil, nil)
+
+	oldest, err := durableFrameReader{}.OldestSeq(ctx, storeTestPeer, storeTestConversationID)
+
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), oldest)
+}
+
+// Given 读台账失败;When 问它现存最老的 seq;Then 把错误交出去(Pull 自己按 0 处理)。
+func TestDurableFrameReader_GivenTheLedgerProbeFails_WhenAskedForTheOldestSeq_ThenReturnsTheError(t *testing.T) {
+	ctx, f := setupTranscriptStoreTest(t)
+	f.sessions.EXPECT().Find(gomock.Any(), storeTestPeer, storeTestConversationID).
+		Return(&session_repo.DaemonSession{ID: storeTestSessionID, LifecycleState: "idle"}, nil)
+	f.frameSeqs.EXPECT().HasAny(gomock.Any(), storeTestSessionID).Return(false, errStoreTestBoom)
+
+	_, err := durableFrameReader{}.OldestSeq(ctx, storeTestPeer, storeTestConversationID)
+
+	require.ErrorIs(t, err, errStoreTestBoom)
+}

@@ -47,6 +47,11 @@ type FrameSeqRepo interface {
 	// Allocate 依次为 keys 取下一个号并落库，返回与 keys 一一对应的编号。
 	// keys 为空时不发查询。
 	Allocate(ctx context.Context, sessionID int64, keys []FrameKey) ([]int64, error)
+	// HasAny 报这条会话的台账里有没有任何一行，即它是否发过号。
+	//
+	// 它是一次索引上的存在性探测，不把台账读回来：补齐每一页都要问一次「现存最老的
+	// 号」，号从 1 起、永不回收，于是「发过号」就足以回答它（见 agentred 的 OldestSeq）。
+	HasAny(ctx context.Context, sessionID int64) (bool, error)
 	// DeleteBySession 清掉这条会话的整本台账，返回删除行数。
 	//
 	// 它是会话删除的一部分：转录消失了，给它的每一帧记号的那些行就没有主人了
@@ -177,6 +182,17 @@ func (r *frameSeqRepo) Allocate(ctx context.Context, sessionID int64, keys []Fra
 		return nil, err
 	}
 	return seqs, nil
+}
+
+func (r *frameSeqRepo) HasAny(ctx context.Context, sessionID int64) (bool, error) {
+	var ids []int64
+	if err := db.Ctx(ctx).Model(&FrameSeqRow{}).
+		Where("session_id = ?", sessionID).
+		Limit(1).
+		Pluck("id", &ids).Error; err != nil {
+		return false, err
+	}
+	return len(ids) > 0, nil
 }
 
 func (r *frameSeqRepo) DeleteBySession(ctx context.Context, sessionID int64) (int64, error) {
