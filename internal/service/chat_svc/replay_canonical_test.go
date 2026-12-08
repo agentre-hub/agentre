@@ -75,6 +75,45 @@ func TestReplay_ToolPermissionExitPlanModeSetsCanonicalPlanApprove(t *testing.T)
 		So(cb.Canonical.PlanApprove.PlanText, ShouldContainSubstring, "## Plan")
 	})
 
+	// sess-5405:重开会话后未决的计划卡没有按钮,用户无从审批。回放要与实时路径给出
+	// 同一组按钮,按块里记下的启动权限模式装配。
+	Convey("未决 ExitPlanMode 回放带按钮组;启动模式缺省(旧数据)时首项是 accept_edits", t, func() {
+		cb := toolPermissionBlockToChatBlock(blocks.ToolPermissionBlock{
+			RequestID: "p-3",
+			ToolName:  "ExitPlanMode",
+			ToolInput: map[string]any{"plan": "## Plan\n"},
+		})
+		So(cb.Canonical.PlanApprove, ShouldNotBeNil)
+		ids := make([]string, 0, 3)
+		for _, a := range cb.Canonical.PlanApprove.Actions {
+			ids = append(ids, a.ID)
+		}
+		So(ids, ShouldResemble, []string{"plan.approve.accept_edits", "plan.approve.manual", "plan.refine"})
+	})
+
+	Convey("未决 ExitPlanMode 回放按记下的 bypassPermissions 启动模式给 bypass 首项", t, func() {
+		cb := toolPermissionBlockToChatBlock(blocks.ToolPermissionBlock{
+			RequestID:            "p-4",
+			ToolName:             "ExitPlanMode",
+			ToolInput:            map[string]any{"plan": "## Plan\n"},
+			LaunchPermissionMode: "bypassPermissions",
+		})
+		So(cb.Canonical.PlanApprove.Actions, ShouldHaveLength, 3)
+		So(cb.Canonical.PlanApprove.Actions[0].ID, ShouldEqual, "plan.approve.bypass_permissions")
+	})
+
+	Convey("已决 ExitPlanMode 回放不带按钮", t, func() {
+		cb := toolPermissionBlockToChatBlock(blocks.ToolPermissionBlock{
+			RequestID: "p-5",
+			ToolName:  "ExitPlanMode",
+			ToolInput: map[string]any{"plan": "## Plan\n"},
+			Resolved:  true,
+			Allowed:   true,
+		})
+		So(cb.Canonical.PlanApprove.Resolved, ShouldBeTrue)
+		So(cb.Canonical.PlanApprove.Actions, ShouldBeEmpty)
+	})
+
 	Convey("非 ExitPlanMode 落 Canonical=ToolPermission", t, func() {
 		cb := toolPermissionBlockToChatBlock(blocks.ToolPermissionBlock{
 			RequestID:   "p-2",

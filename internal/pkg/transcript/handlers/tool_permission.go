@@ -33,10 +33,11 @@ func (ToolPermissionRequestHandler) Apply(ctx context.Context, ev agentruntime.E
 		}
 	}
 	blk := &blocks.ToolPermissionBlock{
-		RequestID:  r.RequestID,
-		ToolCallID: r.ToolCallID,
-		ToolName:   r.ToolName,
-		ToolInput:  input,
+		RequestID:            r.RequestID,
+		ToolCallID:           r.ToolCallID,
+		ToolName:             r.ToolName,
+		ToolInput:            input,
+		LaunchPermissionMode: launchModeOf(tc),
 	}
 	acc.AddBlock(blk, "tool_permission:"+r.RequestID)
 
@@ -48,7 +49,7 @@ func (ToolPermissionRequestHandler) Apply(ctx context.Context, ev agentruntime.E
 			"toolName":       r.ToolName,
 			"toolInput":      input,
 			"toolPermission": blk,
-			"canonical":      buildToolPermissionCanonical(r.RequestID, r.ToolName, input, false, false, false, tc),
+			"canonical":      ToolPermissionCanonical(*blk),
 		})
 	}
 	tc.BeginWait(ctx, "tool_permission", r.RequestID)
@@ -85,45 +86,38 @@ func (ToolPermissionResolvedHandler) Apply(ctx context.Context, ev agentruntime.
 			"alwaysAllow":    r.AlwaysAllow,
 			"denyReason":     r.DenyReason,
 			"toolPermission": captured,
-			// Actions=nil 由 buildToolPermissionCanonical 在 resolved=true 时兜底
-			// (前端拿到 resolved=true 直接切只读态,Actions 即便有也忽略)。
-			"canonical": buildToolPermissionCanonical(r.RequestID, captured.ToolName, captured.ToolInput, true, r.Allowed, r.AlwaysAllow, tc),
+			"canonical":      ToolPermissionCanonical(*captured),
 		})
 	}
 	tc.ResolveWait(ctx, "tool_permission", r.RequestID)
 	return nil
 }
 
-// buildToolPermissionCanonical 算 ev.Canonical 的载荷:ExitPlanMode 走
-// PlanApproveRequest(带 Actions),其它工具走 ToolPermission(无 Actions)。
-//
-// Resolved=true 时 Actions=nil(前端读到 resolved 切只读态)。
-func buildToolPermissionCanonical(
-	requestID, toolName string,
-	input map[string]any,
-	resolved, allowed, alwaysAllow bool,
-	tc *turn.TurnContext,
-) canonical.CanonicalTool {
-	if toolName == toolNameExitPlanMode {
-		planText, _ := input["plan"].(string)
+// ToolPermissionCanonical 是审批卡的唯一 canonical 装配:实时流(请求 / 决议)与回放
+// (chat_svc 的历史投影)都从同一份持久化块算,两条路给出的卡不会各说各话。
+// ExitPlanMode 走 PlanApproveRequest,未决时按块里记下的启动权限模式带上按钮组;
+// 其它工具走 ToolPermission(无按钮组)。已决时不带按钮,前端切只读态。
+func ToolPermissionCanonical(b blocks.ToolPermissionBlock) canonical.CanonicalTool {
+	if b.ToolName == toolNameExitPlanMode {
+		planText, _ := b.ToolInput["plan"].(string)
 		req := canonical.PlanApproveRequest{
-			RequestID: requestID,
+			RequestID: b.RequestID,
 			PlanText:  planText,
-			Resolved:  resolved,
-			Allowed:   allowed,
+			Resolved:  b.Resolved,
+			Allowed:   b.Allowed,
 		}
-		if !resolved {
-			req.Actions = BuildPlanApproveActions(launchModeOf(tc))
+		if !b.Resolved {
+			req.Actions = BuildPlanApproveActions(b.LaunchPermissionMode)
 		}
 		return req
 	}
 	return canonical.ToolPermission{
-		RequestID:   requestID,
-		ToolName:    toolName,
-		ToolInput:   input,
-		Resolved:    resolved,
-		Allowed:     allowed,
-		AlwaysAllow: alwaysAllow,
+		RequestID:   b.RequestID,
+		ToolName:    b.ToolName,
+		ToolInput:   b.ToolInput,
+		Resolved:    b.Resolved,
+		Allowed:     b.Allowed,
+		AlwaysAllow: b.AlwaysAllow,
 	}
 }
 

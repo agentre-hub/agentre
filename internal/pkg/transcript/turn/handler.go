@@ -49,7 +49,7 @@ type TurnContext struct {
 
 	// LastPlanWriteContent 本轮 turn 内最近一次 Write 到 *.claude/plans/*.md 的
 	// content。claudecode v2.1.x 起 ExitPlanMode 的 input 是 {}(plan 文本通过
-	// 先前的 Write 工具写到 ~/.claude/plans/<slug>.md),buildToolPermissionCanonical
+	// 先前的 Write 工具写到 ~/.claude/plans/<slug>.md),ToolPermissionRequestHandler
 	// 在 input["plan"] 为空时回退到这个字段。per-turn 单 goroutine 写入,无锁。
 	LastPlanWriteContent string
 

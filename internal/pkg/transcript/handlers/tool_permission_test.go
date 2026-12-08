@@ -154,7 +154,7 @@ func TestToolPermissionRequestHandler_ExitPlanMode_CanonicalActions(t *testing.T
 }
 
 // claudecode v2.1.x:ExitPlanMode 的 input={},plan markdown 在前一个 Write 工具里。
-// buildToolPermissionCanonical 在 input["plan"] 为空时回退到 tc.LastPlanWriteContent。
+// ToolPermissionRequestHandler 在 input["plan"] 为空时回退到 tc.LastPlanWriteContent。
 func TestToolPermissionRequestHandler_ExitPlanMode_FallbackToWriteCapture(t *testing.T) {
 	Convey("input={} 时 PlanText 取自 tc.LastPlanWriteContent + 持久化 block.ToolInput 也带 plan", t, func() {
 		acc := turn.New()
@@ -224,5 +224,28 @@ func TestToolPermissionResolvedHandler_ExitPlanMode_CanonicalNoActions(t *testin
 		So(c.Resolved, ShouldBeTrue)
 		So(c.Allowed, ShouldBeTrue)
 		So(c.Actions, ShouldBeNil)
+	})
+}
+
+// 回放路径只看持久化块:按钮组取决于这一轮的启动权限模式,它必须随块落库,
+// 否则重开会话后计划卡没有按钮可点(sess-5405)。
+func TestToolPermissionRequestHandler_RecordsLaunchPermissionMode(t *testing.T) {
+	Convey("ExitPlanMode 审批块落库时记下这一轮的启动权限模式", t, func() {
+		acc := turn.New()
+		input, _ := json.Marshal(map[string]any{"plan": "## P"})
+		tc := &turn.TurnContext{LaunchPermissionMode: "bypassPermissions"}
+		_ = ToolPermissionRequestHandler{}.Apply(context.Background(),
+			agentruntime.ToolPermissionRequest{RequestID: "perm-lm", ToolName: "ExitPlanMode", Input: input},
+			acc, &fakeEmit{}, tc)
+		blk := acc.Finalize()[0].(*blocks.ToolPermissionBlock)
+		So(blk.LaunchPermissionMode, ShouldEqual, "bypassPermissions")
+	})
+	Convey("没有 TurnContext 时留空(无 panic)", t, func() {
+		acc := turn.New()
+		_ = ToolPermissionRequestHandler{}.Apply(context.Background(),
+			agentruntime.ToolPermissionRequest{RequestID: "perm-lm2", ToolName: "ExitPlanMode"},
+			acc, nil, nil)
+		blk := acc.Finalize()[0].(*blocks.ToolPermissionBlock)
+		So(blk.LaunchPermissionMode, ShouldEqual, "")
 	})
 }
