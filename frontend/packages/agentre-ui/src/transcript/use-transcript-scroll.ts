@@ -112,6 +112,21 @@ export function useTranscriptScroll(
   const [bottomVisibleId, setBottomVisibleId] = React.useState<number | null>(
     null,
   );
+  // 这两份状态只经下面两个写口改:值没变就不 setState。贴底跟随每个流式增量都存一次
+  // 快照,值几乎总是原样;照样 setState 会让宿主(整个面板)每帧多跑一遍渲染再被
+  // React 丢弃。ref 记着最近一次写进去的值,比对不必等渲染。
+  const showBackToBottomRef = React.useRef(showBackToBottom);
+  const bottomVisibleIdRef = React.useRef<number | null>(null);
+  const writeShowBackToBottom = React.useCallback((next: boolean) => {
+    if (showBackToBottomRef.current === next) return;
+    showBackToBottomRef.current = next;
+    setShowBackToBottom(next);
+  }, []);
+  const writeBottomVisibleId = React.useCallback((next: number | null) => {
+    if (bottomVisibleIdRef.current === next) return;
+    bottomVisibleIdRef.current = next;
+    setBottomVisibleId(next);
+  }, []);
   const restoredScrollStateKeyRef = React.useRef<string | null>(null);
   const pendingScrollRestoreRef = React.useRef<{
     key: string;
@@ -172,17 +187,17 @@ export function useTranscriptScroll(
   const saveScrollSnapshot = React.useCallback(
     (snapshot: TranscriptScrollState) => {
       atBottomRef.current = snapshot.atBottom;
-      setShowBackToBottom(!snapshot.atBottom);
+      writeShowBackToBottom(!snapshot.atBottom);
       // 药丸报的「下面还有 N 轮」从视口下沿那条消息之后数起 —— 边界只随用户滚动
       // 而变,轮数则随 messages 增长自然重算(见下面的 turnsBelow)。贴底时没有
       // 「下面」可言,清掉边界。
       const el = transcriptRef.current;
-      setBottomVisibleId(
+      writeBottomVisibleId(
         snapshot.atBottom || !el ? null : computeBottomVisibleMessageId(el),
       );
       saveTranscriptScrollState(scrollStateKey, snapshot);
     },
-    [scrollStateKey],
+    [scrollStateKey, writeBottomVisibleId, writeShowBackToBottom],
   );
 
   const restoreCollapsedScrollPosition = React.useCallback(() => {
@@ -543,8 +558,8 @@ export function useTranscriptScroll(
   // 发送 / compact / 重跑 / 编辑:强制跟随到底部,无论用户当前在哪里。
   const followBottom = React.useCallback(() => {
     atBottomRef.current = true;
-    setShowBackToBottom(false);
-  }, []);
+    writeShowBackToBottom(false);
+  }, [writeShowBackToBottom]);
 
   // turnsBelow:视口下沿之后还开了几轮。边界只在用户滚动时更新,而轮数挂在 messages
   // 上 —— 用户停在原地不动、agent 又连出几轮时,这个数照样往上走(那正是它要说的事)。

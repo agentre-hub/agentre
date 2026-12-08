@@ -24,13 +24,11 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
-func durablePayload(t *testing.T, method string, params any) []byte {
+func durableNotification(t *testing.T, method string, params any) *agentrewire.RpcNotification {
 	t.Helper()
 	notification, err := protowire.WireNotificationToProto(method, params)
 	require.NoError(t, err)
-	payload, err := protowire.EncodeNotification(notification)
-	require.NoError(t, err)
-	return payload
+	return notification
 }
 
 func textDeltaFrame(t *testing.T, conversationID string, text string) wire.EventFrame {
@@ -486,8 +484,8 @@ func TestSessionCatchup_Pull_ReturnsPageAndAdvancesCursor(t *testing.T) {
 	ctx, _, durable, h := setupCatchupTest(t, bareRT{})
 	durable.EXPECT().ListSince(gomock.Any(), devicefp.Initiator(""), convID(5), int64(0), wire.DefaultSessionPullLimit).
 		Return([]handlers.DurableFrameRow{
-			{Seq: 1, Payload: durablePayload(t, wire.NotifyEvent, textDeltaFrame(t, convID(5), "x"))},
-			{Seq: 2, Payload: durablePayload(t, wire.NotifyRunResultDone, wire.RunResultDoneFrame{ConversationID: convID(5)})},
+			{Seq: 1, Notification: durableNotification(t, wire.NotifyEvent, textDeltaFrame(t, convID(5), "x"))},
+			{Seq: 2, Notification: durableNotification(t, wire.NotifyRunResultDone, wire.RunResultDoneFrame{ConversationID: convID(5)})},
 		}, true, nil)
 	durable.EXPECT().OldestSeq(gomock.Any(), devicefp.Initiator(""), convID(5)).Return(int64(1), nil)
 
@@ -495,12 +493,27 @@ func TestSessionCatchup_Pull_ReturnsPageAndAdvancesCursor(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got.Notifications, 2)
 	assert.Equal(t, int64(1), got.Notifications[0].Seq)
-	// 载荷就是这一帧的 protobuf 编码原样,不中途翻成 JSON 词表再翻回来。
+	// 载荷就是这一帧的 protobuf 通知原样,不中途翻成 JSON 词表再翻回来。
 	event := got.Notifications[0].GetPayload().GetRuntimeEvent()
 	require.NotNil(t, event, "got %T", got.Notifications[0].GetPayload().GetPayload())
 	assert.Equal(t, convID(5), event.GetConversationId())
+	assert.Equal(t, int64(1), event.GetSeq(), "行上的 seq 要盖到交出去的帧上")
+	assert.Equal(t, int64(2), got.Notifications[1].GetPayload().GetRunResultDone().GetSeq())
 	assert.Equal(t, int64(2), got.Cursor, "新游标 = 本页最后一条的 seq")
 	assert.True(t, got.HasMore)
+}
+
+// TestSessionCatchup_Pull_RowWithoutANotificationFailsThePage 覆盖读侧交出一行空通知
+// 的情形:整页报错,而不是交出一条没有内容的 seq —— 客户端会把游标推过它,那一帧就
+// 永久缺失了。
+func TestSessionCatchup_Pull_RowWithoutANotificationFailsThePage(t *testing.T) {
+	ctx, _, durable, h := setupCatchupTest(t, bareRT{})
+	durable.EXPECT().ListSince(gomock.Any(), devicefp.Initiator(""), convID(5), int64(0), wire.DefaultSessionPullLimit).
+		Return([]handlers.DurableFrameRow{{Seq: 1}}, false, nil)
+	durable.EXPECT().OldestSeq(gomock.Any(), devicefp.Initiator(""), convID(5)).Return(int64(1), nil)
+
+	_, err := h.Pull(ctx, &agentrewire.SessionPullRequest{ConversationId: convID(5), Cursor: 0})
+	require.Error(t, err)
 }
 
 // TestSessionCatchup_Pull_CarriesTheDurableRowsCreatetime 钉住转录时间戳的**唯一**
@@ -513,8 +526,8 @@ func TestSessionCatchup_Pull_CarriesTheDurableRowsCreatetime(t *testing.T) {
 	ctx, _, durable, h := setupCatchupTest(t, bareRT{})
 	durable.EXPECT().ListSince(gomock.Any(), devicefp.Initiator(""), convID(5), int64(0), wire.DefaultSessionPullLimit).
 		Return([]handlers.DurableFrameRow{
-			{Seq: 1, Createtime: 1700000000111, Payload: durablePayload(t, wire.NotifyEvent, textDeltaFrame(t, convID(5), "x"))},
-			{Seq: 2, Createtime: 1700000009222, Payload: durablePayload(t, wire.NotifyRunResultDone, wire.RunResultDoneFrame{ConversationID: convID(5)})},
+			{Seq: 1, Createtime: 1700000000111, Notification: durableNotification(t, wire.NotifyEvent, textDeltaFrame(t, convID(5), "x"))},
+			{Seq: 2, Createtime: 1700000009222, Notification: durableNotification(t, wire.NotifyRunResultDone, wire.RunResultDoneFrame{ConversationID: convID(5)})},
 		}, false, nil)
 	durable.EXPECT().OldestSeq(gomock.Any(), devicefp.Initiator(""), convID(5)).Return(int64(1), nil)
 
@@ -532,7 +545,7 @@ func TestSessionCatchup_Pull_KeepsAnUnreportedCreatetimeZero(t *testing.T) {
 	ctx, _, durable, h := setupCatchupTest(t, bareRT{})
 	durable.EXPECT().ListSince(gomock.Any(), devicefp.Initiator(""), convID(5), int64(0), wire.DefaultSessionPullLimit).
 		Return([]handlers.DurableFrameRow{
-			{Seq: 1, Payload: durablePayload(t, wire.NotifyEvent, textDeltaFrame(t, convID(5), "x"))},
+			{Seq: 1, Notification: durableNotification(t, wire.NotifyEvent, textDeltaFrame(t, convID(5), "x"))},
 		}, false, nil)
 	durable.EXPECT().OldestSeq(gomock.Any(), devicefp.Initiator(""), convID(5)).Return(int64(1), nil)
 
@@ -553,7 +566,7 @@ func TestSessionCatchup_Pull_ReportsTheSurvivingFloor(t *testing.T) {
 	ctx, _, durable, h := setupCatchupTest(t, bareRT{})
 	durable.EXPECT().ListSince(gomock.Any(), devicefp.Initiator(""), convID(5), int64(7), wire.DefaultSessionPullLimit).
 		Return([]handlers.DurableFrameRow{
-			{Seq: 10, Payload: durablePayload(t, wire.NotifyEvent, textDeltaFrame(t, convID(5), "x"))},
+			{Seq: 10, Notification: durableNotification(t, wire.NotifyEvent, textDeltaFrame(t, convID(5), "x"))},
 		}, false, nil)
 	durable.EXPECT().OldestSeq(gomock.Any(), devicefp.Initiator(""), convID(5)).Return(int64(10), nil)
 
@@ -578,8 +591,8 @@ func TestSessionCatchup_Pull_FloorNeverExceedsTheRowsInTheSamePage(t *testing.T)
 		DoAndReturn(func(context.Context, devicefp.Initiator, string, int64, int) ([]handlers.DurableFrameRow, bool, error) {
 			swept = true
 			return []handlers.DurableFrameRow{
-				{Seq: 10, Payload: durablePayload(t, wire.NotifyEvent, textDeltaFrame(t, convID(5), "x"))},
-				{Seq: 20, Payload: durablePayload(t, wire.NotifyEvent, textDeltaFrame(t, convID(5), "y"))},
+				{Seq: 10, Notification: durableNotification(t, wire.NotifyEvent, textDeltaFrame(t, convID(5), "x"))},
+				{Seq: 20, Notification: durableNotification(t, wire.NotifyEvent, textDeltaFrame(t, convID(5), "y"))},
 			}, false, nil
 		})
 	durable.EXPECT().OldestSeq(gomock.Any(), devicefp.Initiator(""), convID(5)).

@@ -71,6 +71,21 @@ func (mr *MockFrameSeqRepoMockRecorder) DeleteBySession(ctx, sessionID any) *gom
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteBySession", reflect.TypeOf((*MockFrameSeqRepo)(nil).DeleteBySession), ctx, sessionID)
 }
 
+// HasAny mocks base method.
+func (m *MockFrameSeqRepo) HasAny(ctx context.Context, sessionID int64) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "HasAny", ctx, sessionID)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// HasAny indicates an expected call of HasAny.
+func (mr *MockFrameSeqRepoMockRecorder) HasAny(ctx, sessionID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "HasAny", reflect.TypeOf((*MockFrameSeqRepo)(nil).HasAny), ctx, sessionID)
+}
+
 // Load mocks base method.
 func (m *MockFrameSeqRepo) Load(ctx context.Context, sessionID int64) (map[transcript_repo.FrameKey]int64, error) {
 	m.ctrl.T.Helper()

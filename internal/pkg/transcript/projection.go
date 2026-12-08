@@ -361,42 +361,67 @@ var toolCwdBlockType = transcriptblocks.ToolCwdBlock{}.Type()
 // toolCwdsOf 预扫一条 assistant 消息里的目录记录,按工具调用 id 索引。记录可能落在
 // 对应 tool_result 之后(只有结果报了目录时),所以必须先扫完整条消息。
 func toolCwdsOf(message *transcript_entity.Message, stored []cagoblocks.StoredBlock) (map[string]transcriptblocks.ToolCwdBlock, error) {
-	if message.Role != "assistant" {
-		return nil, nil
-	}
 	var out map[string]transcriptblocks.ToolCwdBlock
 	for _, block := range stored {
-		if block.Type != toolCwdBlockType {
-			continue
-		}
-		var data transcriptblocks.ToolCwdBlock
-		if err := json.Unmarshal(block.Data, &data); err != nil {
+		rec, err := toolCwdRecordOf(message, block)
+		if err != nil {
 			return nil, err
+		}
+		if rec == nil {
+			continue
 		}
 		if out == nil {
 			out = map[string]transcriptblocks.ToolCwdBlock{}
 		}
-		out[data.ToolCallID] = data
+		out[rec.ToolCallID] = *rec
 	}
 	return out, nil
+}
+
+// toolCwdRecordOf 交回块作为目录记录的内容;不是目录记录(或不是 assistant 消息)时为 nil。
+func toolCwdRecordOf(message *transcript_entity.Message, block cagoblocks.StoredBlock) (*transcriptblocks.ToolCwdBlock, error) {
+	if message.Role != "assistant" || block.Type != toolCwdBlockType {
+		return nil, nil
+	}
+	var data transcriptblocks.ToolCwdBlock
+	if err := json.Unmarshal(block.Data, &data); err != nil {
+		return nil, err
+	}
+	return &data, nil
 }
 
 // withToolCwd 把外层工具调用 / 结果帧补上它旁边那块记录里的目录;嵌套调用的目录
 // 在嵌套块自己身上,EventForStoredBlock 已经读出,这里不动。
 func withToolCwd(event agentruntime.Event, cwds map[string]transcriptblocks.ToolCwdBlock) agentruntime.Event {
+	cwd, ok := stampedToolCwd(event, cwds)
+	if !ok {
+		return event
+	}
+	switch ev := event.(type) {
+	case agentruntime.ToolCall:
+		ev.Cwd = cwd
+		return ev
+	case agentruntime.ToolResult:
+		ev.Cwd = cwd
+		return ev
+	}
+	return event
+}
+
+// stampedToolCwd 说出 withToolCwd 会给这一帧盖上哪个目录;第二个返回值为假表示原样不动。
+// withToolCwd 的结果只取决于帧本身与这两个返回值 —— 记忆版据此判断复用的帧要不要重盖。
+func stampedToolCwd(event agentruntime.Event, cwds map[string]transcriptblocks.ToolCwdBlock) (string, bool) {
 	switch ev := event.(type) {
 	case agentruntime.ToolCall:
 		if rec, ok := cwds[ev.ID]; ok && ev.ParentToolCallID == "" {
-			ev.Cwd = rec.Cwd
-			return ev
+			return rec.Cwd, true
 		}
 	case agentruntime.ToolResult:
 		if rec, ok := cwds[ev.ToolCallID]; ok && ev.ParentToolCallID == "" {
-			ev.Cwd = rec.ResultCwd
-			return ev
+			return rec.ResultCwd, true
 		}
 	}
-	return event
+	return "", false
 }
 
 func approvalRequestFromBlock(data transcriptblocks.ExecApprovalBlock) agentruntime.ExecApprovalRequested {

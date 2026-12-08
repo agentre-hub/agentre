@@ -376,11 +376,12 @@ type SteerSourcePort interface {
 	Forget(queuedID string)
 }
 
-// DurableFrameRow 是补齐交出的一行。Payload 是那条通知的 params 原样、**不含 seq**;
-// seq 是行自己的属性,推送时才盖到帧上。
+// DurableFrameRow 是补齐交出的一行。Notification 是那一帧已经转成的 protobuf 通知,
+// 补齐原样转交 —— 不先编码成字节再在 Pull 里解回来,那只是把同一帧多编解一遍;它上面
+// 的 seq 不算数,seq 是行自己的属性,交出去时由 Pull 盖到帧上。
 type DurableFrameRow struct {
-	Seq     int64
-	Payload []byte
+	Seq          int64
+	Notification *agentrewire.RpcNotification
 	// Createtime 是这一帧所在转录行落库的那一刻(Unix 毫秒),也就是这一帧真正发生的
 	// 时刻。补齐把它原样带出去:下游(浏览器
 	// 控制台的转录)除此之外只剩「收到的时刻」,而补齐是成批的,那会把一整段离线期间
@@ -392,7 +393,7 @@ type DurableFrameRow struct {
 // (写)分开声明是 ISP —— 跑一轮执行的一侧只写不读,补齐的一侧只读不写。
 //
 // 它的**数据源**是持久化的转录(块 → 帧的投影 + 帧编号台账),交出的是「(seq, 那条
-// 通知的 params 原样)」。它只服务持久帧 —— 预览帧
+// 通知)」。它只服务持久帧 —— 预览帧
 // 从不落库,补齐因此天然不重放逐 token 的过程(规格「两级帧与补齐」)。
 type DurableFrameReaderPort interface {
 	ListSince(ctx context.Context, peerFingerprint devicefp.Initiator, peerSessionID string, cursor int64, limit int) (rows []DurableFrameRow, hasMore bool, err error)
@@ -404,7 +405,7 @@ type DurableFrameReaderPort interface {
 	// 键出。
 	LatestSeqs(ctx context.Context, rows []SessionRecord) (map[string]int64, error)
 	// OldestSeq 是该会话现存最老那一帧的 seq,一条都没有时 0。agentred 不回收转录(规格
-	// 2026-08-18 决策 8),所以当前实现有帧就报 1;补齐的客户端拿它当下界,分辨「游标之后
+	// 2026-08-18 决策 8),所以当前实现发过号就报 1;补齐的客户端拿它当下界,分辨「游标之后
 	// 那一条还没写」与「它已经不在了」。库被从外部恢复或截断的情形,这个实现并不检测。
 	OldestSeq(ctx context.Context, peerFingerprint devicefp.Initiator, peerSessionID string) (int64, error)
 }

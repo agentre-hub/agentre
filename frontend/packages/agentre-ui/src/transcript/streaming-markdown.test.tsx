@@ -86,4 +86,55 @@ describe("StreamingMarkdown", () => {
       screen.getByText("tail growing").closest("[data-selectable-text='true']"),
     ).not.toBeNull();
   });
+
+  // 尾巴停在未闭合 fence 里时不跑语法高亮:fence 每 chunk 都在长,带 detect 的
+  // rehype-highlight 会对整段代码反复跑 highlightAuto(O(n²))。闭合后代码块进
+  // 已定稿段,由 memo 路径高亮一次;已定稿段本身不受影响。
+  describe("syntax highlighting of an open fence", () => {
+    const code = 'const x = 1;\nfunction greet() {\n  return "hi";\n}';
+    const tokens = (root: ParentNode) =>
+      root.querySelectorAll('[class*="hljs-"]');
+
+    it("Given the tail ends inside an unlabeled open fence, when rendered, then the tail code block carries no highlight tokens", () => {
+      const { container } = render(
+        <StreamingMarkdown text={"intro\n\n```\n" + code} />,
+      );
+      const block = container.querySelector("pre code");
+      expect(block?.textContent).toContain("function greet()");
+      expect(tokens(container)).toHaveLength(0);
+      expect(block?.className).not.toMatch(/\bhljs\b/);
+      // 仍是同一个 CodeBlock 外壳;无标注 fence 的标签退回默认值。
+      expect(screen.getByText("code")).toBeInTheDocument();
+    });
+
+    it("Given a labeled open fence, when rendered, then the label comes from the info string without highlighting", () => {
+      const { container } = render(
+        <StreamingMarkdown text={"```ts\n" + code} />,
+      );
+      expect(tokens(container)).toHaveLength(0);
+      expect(screen.getByText("ts")).toBeInTheDocument();
+    });
+
+    it("Given an open fence, when a later chunk closes it, then the same code is highlighted", () => {
+      const view = render(<StreamingMarkdown text={"```js\n" + code} />);
+      expect(tokens(view.container)).toHaveLength(0);
+
+      view.rerender(<StreamingMarkdown text={"```js\n" + code + "\n```\n"} />);
+
+      expect(tokens(view.container).length).toBeGreaterThan(0);
+      expect(view.container.querySelector("pre code")?.className).toMatch(
+        /\bhljs\b/,
+      );
+    });
+
+    it("Given a closed fence committed before an open tail fence, when rendered, then only the committed block is highlighted", () => {
+      const { container } = render(
+        <StreamingMarkdown text={"```js\n" + code + "\n```\n\n```\n" + code} />,
+      );
+      const blocks = container.querySelectorAll("pre code");
+      expect(blocks).toHaveLength(2);
+      expect(tokens(blocks[0]).length).toBeGreaterThan(0);
+      expect(tokens(blocks[1])).toHaveLength(0);
+    });
+  });
 });

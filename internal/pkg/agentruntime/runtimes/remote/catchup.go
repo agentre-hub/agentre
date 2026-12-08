@@ -31,7 +31,9 @@ const TriggerCatchUp = "catchup"
 //
 // 第一步的会话清单是**每次一问**而不是每条会话一问:重启后本地可能记着几十条会话
 // 都在同一台 daemon 上,而其中绝大多数一条新通知都没有。清单一次就把「谁落下了内容、
-// 谁已经被 daemon 重启标成中断」问清楚,后两步只对真的需要的那几条发。
+// 谁已经被 daemon 重启标成中断」问清楚,后两步只对真的需要的那几条发。清单只点名
+// sessionIDs 对应的对话(超过单次点名上限时分批),不把这台 daemon 上的其余会话也
+// 拖进来逐条读转录。
 //
 // 交回 live:清单上 daemon 报「还在跑 / 正等着用户拍板」的那些会话。它是给调用方判
 // **本地那一行该不该收尾**用的 —— 桌面 App 重启后,库里的 running 既可能是这台 daemon
@@ -43,7 +45,11 @@ func (r *Runtime) CatchUpSessions(ctx context.Context, sessionIDs []int64) (live
 	if len(sessionIDs) == 0 {
 		return nil, nil
 	}
-	summaries, err := r.sessionSummaries(ctx)
+	conversationIDs := make([]string, 0, len(sessionIDs))
+	for _, sid := range sessionIDs {
+		conversationIDs = append(conversationIDs, r.conversationID(sid))
+	}
+	summaries, err := r.sessionSummaries(ctx, conversationIDs)
 	if err != nil {
 		return nil, err
 	}

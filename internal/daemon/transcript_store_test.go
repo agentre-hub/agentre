@@ -17,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/repository/session_repo"
 	"github.com/agentre-hub/agentre/internal/daemon/repository/session_repo/mock_session_repo"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
@@ -293,4 +294,111 @@ func TestDurableFrameReader_GivenALiveWriterAllocatesDuringAPull_ThenThePageNeve
 	}
 	require.Len(t, liveSeqs, 1)
 	assert.Greater(t, liveSeqs[0], rows[len(rows)-1].Seq, "实时那一帧的号排在这一页之后,随后实时送达")
+}
+
+// Given 一条投影出 4 个持久帧的会话;
+// When  按不同游标与 limit 翻页补齐;
+// Then  每页只交游标之后的前 limit 帧、按 seq 升序,hasMore 只在 limit 之后**还有**帧时
+//
+//	为真 —— 剩下恰好 limit 帧的那一页是最后一页(差一错位会让客户端多拉一次空页,或
+//	漏掉最后一帧)。每一行都带着这一帧自己的通知。
+func TestDurableFrameReader_GivenAFourFrameSession_WhenPaging_ThenEachPageIsTheNextLimitFramesAndHasMoreMeansMoreRemain(t *testing.T) {
+	cases := []struct {
+		name     string
+		cursor   int64
+		limit    int
+		wantSeqs []int64
+		wantMore bool
+	}{
+		{name: "从头翻,后面还有", cursor: 0, limit: 3, wantSeqs: []int64{1, 2, 3}, wantMore: true},
+		{name: "剩下恰好 limit 帧", cursor: 1, limit: 3, wantSeqs: []int64{2, 3, 4}, wantMore: false},
+		{name: "剩下不足 limit 帧", cursor: 2, limit: 3, wantSeqs: []int64{3, 4}, wantMore: false},
+		{name: "游标已追平", cursor: 4, limit: 3, wantSeqs: nil, wantMore: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, f := setupTranscriptStoreTest(t)
+			ledger := &fakeFrameLedger{}
+			f.frameSeqs.EXPECT().Load(gomock.Any(), storeTestSessionID).DoAndReturn(ledger.load).AnyTimes()
+			f.frameSeqs.EXPECT().Allocate(gomock.Any(), storeTestSessionID, gomock.Any()).DoAndReturn(ledger.allocate).AnyTimes()
+			f.sessions.EXPECT().Find(gomock.Any(), storeTestPeer, storeTestConversationID).
+				Return(&session_repo.DaemonSession{ID: storeTestSessionID, LifecycleState: "idle"}, nil)
+			messages := make([]*transcript_entity.Message, 0, 4)
+			for id := int64(1); id <= 4; id++ {
+				messages = append(messages, &transcript_entity.Message{ID: id, SessionID: storeTestSessionID, Seq: int(id), Role: "assistant", BlocksJSON: "[]"})
+			}
+			f.messages.EXPECT().List(gomock.Any(), storeTestSessionID).Return(messages, nil)
+
+			rows, hasMore, err := durableFrameReader{}.ListSince(ctx, storeTestPeer, storeTestConversationID, tc.cursor, tc.limit)
+
+			require.NoError(t, err)
+			var seqs []int64
+			for _, row := range rows {
+				seqs = append(seqs, row.Seq)
+				require.NotNil(t, row.Notification, "seq %d 这一行必须带上它自己那一帧的通知", row.Seq)
+				assert.Equal(t, storeTestConversationID, protowire.NotificationConversationID(row.Notification))
+			}
+			assert.Equal(t, tc.wantSeqs, seqs)
+			assert.Equal(t, tc.wantMore, hasMore)
+		})
+	}
+}
+
+// Given 一条编过号的会话(台账里有行);
+// When  补齐问它现存最老的 seq;
+// Then  报 1,且不读回、不投影整段转录。
+//
+// session.pull 每一页都先问它,投影整段转录只为得出「有没有帧」会让一次全量补齐对转录
+// 做 O(页数) 遍投影。
+//
+// 1 是这个答案能取的最大值:号从 1 起、永不回收,台账里只要有一行,1 就不会高于现存
+// 任何一帧的号 —— 下界报高了,客户端会把真实存在的行当成已被回收的区间跳过。
+func TestDurableFrameReader_GivenANumberedSession_WhenAskedForTheOldestSeq_ThenReportsOneWithoutReadingTheTranscript(t *testing.T) {
+	ctx, f := setupTranscriptStoreTest(t)
+	f.sessions.EXPECT().Find(gomock.Any(), storeTestPeer, storeTestConversationID).
+		Return(&session_repo.DaemonSession{ID: storeTestSessionID, LifecycleState: "running"}, nil)
+	f.frameSeqs.EXPECT().HasAny(gomock.Any(), storeTestSessionID).Return(true, nil)
+
+	oldest, err := durableFrameReader{}.OldestSeq(ctx, storeTestPeer, storeTestConversationID)
+
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), oldest)
+}
+
+// Given 一条还没发过任何号的会话(可能已有消息,只是还没人补齐过它);
+// When  问它现存最老的 seq;
+// Then  报 0(= 不知道),而不是猜一个号 —— 这一页随后的 ListSince 才给它编号。
+func TestDurableFrameReader_GivenASessionWithoutAnyNumberedFrame_WhenAskedForTheOldestSeq_ThenReportsZero(t *testing.T) {
+	ctx, f := setupTranscriptStoreTest(t)
+	f.sessions.EXPECT().Find(gomock.Any(), storeTestPeer, storeTestConversationID).
+		Return(&session_repo.DaemonSession{ID: storeTestSessionID, LifecycleState: "idle"}, nil)
+	f.frameSeqs.EXPECT().HasAny(gomock.Any(), storeTestSessionID).Return(false, nil)
+
+	oldest, err := durableFrameReader{}.OldestSeq(ctx, storeTestPeer, storeTestConversationID)
+
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), oldest)
+}
+
+// Given 这台机器上没有这条会话;When 问它现存最老的 seq;Then 0、不报错,也不去碰台账。
+func TestDurableFrameReader_GivenAnUnknownSession_WhenAskedForTheOldestSeq_ThenReportsZeroWithoutError(t *testing.T) {
+	ctx, f := setupTranscriptStoreTest(t)
+	f.sessions.EXPECT().Find(gomock.Any(), storeTestPeer, storeTestConversationID).Return(nil, nil)
+
+	oldest, err := durableFrameReader{}.OldestSeq(ctx, storeTestPeer, storeTestConversationID)
+
+	require.NoError(t, err)
+	assert.Equal(t, int64(0), oldest)
+}
+
+// Given 读台账失败;When 问它现存最老的 seq;Then 把错误交出去(Pull 自己按 0 处理)。
+func TestDurableFrameReader_GivenTheLedgerProbeFails_WhenAskedForTheOldestSeq_ThenReturnsTheError(t *testing.T) {
+	ctx, f := setupTranscriptStoreTest(t)
+	f.sessions.EXPECT().Find(gomock.Any(), storeTestPeer, storeTestConversationID).
+		Return(&session_repo.DaemonSession{ID: storeTestSessionID, LifecycleState: "idle"}, nil)
+	f.frameSeqs.EXPECT().HasAny(gomock.Any(), storeTestSessionID).Return(false, errStoreTestBoom)
+
+	_, err := durableFrameReader{}.OldestSeq(ctx, storeTestPeer, storeTestConversationID)
+
+	require.ErrorIs(t, err, errStoreTestBoom)
 }

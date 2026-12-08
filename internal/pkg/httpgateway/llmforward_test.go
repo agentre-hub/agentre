@@ -582,8 +582,7 @@ func TestRewriteModelField(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			out, err := rewriteModelField([]byte(tc.body), tc.model)
-			assert.NoError(t, err)
+			out := parseRequestBody([]byte(tc.body)).withModel(tc.model)
 			// 字段顺序 unstable，用解析后比较；空字符串走原样断言
 			if tc.wantJSON == "" {
 				assert.Empty(t, string(out))
@@ -597,6 +596,131 @@ func TestRewriteModelField(t *testing.T) {
 			assert.NoError(t, json.Unmarshal(out, &got))
 			assert.NoError(t, json.Unmarshal([]byte(tc.wantJSON), &want))
 			assert.Equal(t, want, got)
+		})
+	}
+}
+
+// forwardedBody 把 body 经 Anthropic 转发一次,返回上游实际收到的字节。provider 当前默认模型的
+// 执行 id 是 claude-sonnet-4-6。
+func forwardedBody(t *testing.T, body string) []byte {
+	t.Helper()
+	upstream, rec := newRecordingUpstream(t, `{"ok":true}`)
+	lookup := newFakeLookup(newAnthropicProvider("key-1", upstream.URL))
+	lookup.withModel(newModel("mk-key-1-default", "claude-sonnet-4-6"))
+	tokens := NewTokenRegistry()
+	f := NewForwarder(tokens, lookup)
+	w := issueAndRequest(t, f.AnthropicHandler(), tokens,
+		&engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{
+			ID: 5, Type: string(engine_profile_entity.TypeClaudeCode), LLMProviderKey: "key-1",
+		}},
+		"/v1/messages", body)
+	if !assert.Equal(t, http.StatusOK, w.Code) {
+		return nil
+	}
+	return rec.Body
+}
+
+// Given 请求体里有超出 float64 精度的整数、带小数点的浮点数和 HTML 字符,When 网关把 model 改写成
+// 目标模型,Then 只有 model 变了,其它每个值都按原字节转发 —— 不被转成 float64 丢精度,
+// 不被重排数字格式,也不被转义。
+func TestForwarder_GivenNumbersAndText_WhenRewritingModel_ThenOtherValuesKeepTheirBytes(t *testing.T) {
+	got := forwardedBody(t, `{"model":"opus","max_tokens":12345678901234567890,"temperature":1.0,`+
+		`"metadata":{"n":1e3, "seed": 9007199254740993},"messages":[{"role":"user","content":"a<b>&c"}]}`)
+
+	assert.Equal(t, `{"max_tokens":12345678901234567890,"messages":[{"role":"user","content":"a<b>&c"}],`+
+		`"metadata":{"n":1e3, "seed": 9007199254740993},"model":"claude-sonnet-4-6","temperature":1.0}`, string(got))
+}
+
+// Given 请求体的 model 已经就是目标模型,When 转发,Then 上游收到的是原样字节(连空白都不动)。
+func TestForwarder_GivenModelAlreadyTarget_WhenForwarding_ThenBodyIsUntouched(t *testing.T) {
+	body := `{ "model": "claude-sonnet-4-6", "max_tokens": 12345678901234567890, "messages": [ ] }`
+
+	assert.Equal(t, body, string(forwardedBody(t, body)))
+}
+
+// Given 各种不需要/不能改写 model 的请求体,When 转发,Then 按既有约定处理:缺 model 字段时补上,
+// 非对象 / 非 JSON / 空体原样转发,model 不是字符串时照样改写成目标模型。
+func TestForwarder_GivenEdgeBodies_WhenForwarding_ThenModelRewriteFollowsContract(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"缺 model 字段时补上", `{"messages":[],"stream":true}`, `{"messages":[],"model":"claude-sonnet-4-6","stream":true}`},
+		{"非 JSON 原样转发", `not json`, `not json`},
+		{"JSON 数组原样转发", `[{"model":"opus"}]`, `[{"model":"opus"}]`},
+		{"空体原样转发", ``, ``},
+		{"model 不是字符串时改写", `{"model":7,"x":1}`, `{"model":"claude-sonnet-4-6","x":1}`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, string(forwardedBody(t, tc.body)))
+		})
+	}
+}
+
+// drainTransport 读完转发出去的请求体后回 200,不发生真实网络请求;基准用它只量网关自己的开销。
+type drainTransport struct{}
+
+func (drainTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Body != nil {
+		_, _ = io.Copy(io.Discard, r.Body)
+		_ = r.Body.Close()
+	}
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(`{"ok":true}`)),
+		Request:    r,
+	}, nil
+}
+
+// conversationBody 造一个约 size 字节的 Claude Code 风格请求体:整段对话随每轮请求重发。
+func conversationBody(model string, size int) string {
+	var b strings.Builder
+	b.WriteString(`{"model":"` + model + `","max_tokens":32000,"temperature":1.0,"stream":true,"messages":[`)
+	for i := 0; b.Len() < size; i++ {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		fmt.Fprintf(&b, `{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_%08d",`+
+			`"content":"line %d: func handle(w http.ResponseWriter, r *http.Request) { if err != nil { return } } \\n"}]}`, i, i)
+	}
+	b.WriteString(`]}`)
+	return b.String()
+}
+
+// BenchmarkForwarder_LargeBody 量一条约 2 MB 请求体经网关转发的开销:rewrite = model 需改写,
+// unchanged = model 已是目标模型。
+func BenchmarkForwarder_LargeBody(b *testing.B) {
+	for _, bc := range []struct{ name, model string }{{"rewrite", "opus"}, {"unchanged", "claude-sonnet-4-6"}} {
+		body := conversationBody(bc.model, 2<<20)
+		b.Run(bc.name, func(b *testing.B) {
+			lookup := newFakeLookup(newAnthropicProvider("key-1", "https://upstream.invalid"))
+			lookup.withModel(newModel("mk-key-1-default", "claude-sonnet-4-6"))
+			tokens := NewTokenRegistry()
+			f := NewForwarder(tokens, lookup)
+			f.transport = drainTransport{}
+			be := &engine_profile_entity.Backend{EngineProfile: engine_profile_entity.EngineProfile{
+				ID: 5, Type: string(engine_profile_entity.TypeClaudeCode), LLMProviderKey: "key-1",
+			}}
+			tok, err := tokens.Issue(be, "key-1", "", 0)
+			if err != nil {
+				b.Fatal(err)
+			}
+			h := f.AnthropicHandler()
+			b.ReportAllocs()
+			b.SetBytes(int64(len(body)))
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				req := httptest.NewRequest(http.MethodPost, "/v1/messages", strings.NewReader(body))
+				req.Header.Set("Authorization", "Bearer "+tok)
+				w := httptest.NewRecorder()
+				h(w, req)
+				if w.Code != http.StatusOK {
+					b.Fatalf("status %d: %s", w.Code, w.Body.String())
+				}
+			}
 		})
 	}
 }

@@ -2065,7 +2065,12 @@ func openDB(dataDir string) (*gorm.DB, error) {
 	// 提交约 603µs,NORMAL 档约 213µs。WAL + NORMAL 仍然崩溃安全:进程崩溃不损坏数据库,
 	// 只在断电/内核崩溃时可能丢最后若干已提交事务。与 internal/bootstrap/cago.go 的
 	// sqliteDSN 同源取舍。
-	dsn := dbPath + "?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)"
+	//
+	// journal_size_limit(67108864): 检查点把 WAL 并回主库之后把 -wal 文件截回 64 MiB 以内。
+	// SQLite 默认不限,一段开着的补齐读挡住检查点期间累积的 WAL、或一次大写入撑大的 WAL
+	// 会永远留在磁盘上(桌面端实测 1.38 GB)—— 与 internal/bootstrap/cago.go 的 sqliteDSN
+	// 同一条理由、同一个上限。
+	dsn := dbPath + "?_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=journal_size_limit(67108864)"
 	return gorm.Open(sqlite.Open(dsn), &gorm.Config{})
 }
 
@@ -2783,9 +2788,10 @@ type durableFrameReader struct{ db *gorm.DB }
 
 var _ handlers.DurableFrameReaderPort = durableFrameReader{}
 
-// keyedFrames 是三个读方法共用的读取入口:解出本机会话、读回整段转录、投影出带位置
-// 的持久帧 —— **不取号**。三者必须读同一份计算结果,否则 List 报的高水位与 Pull 实际
-// 补到的末尾对不上,对端会把两者的差当成跳号。
+// keyedFrames 是清单探测(LatestSeq)的读取入口:解出本机会话、读回整段转录、投影出
+// 带位置的持久帧 —— **不取号**。它与补齐(ListSince)必须读同一份计算结果(同一个
+// projectSession),否则 List 报的高水位与 Pull 实际补到的末尾对不上,对端会把两者的
+// 差当成跳号。
 //
 // 解不出会话行时交回 0、不报错 —— 补齐一条从没在这台机器上跑过的会话是正常情况,
 // 不是故障。
@@ -2858,25 +2864,23 @@ func (j durableFrameReader) ListSince(ctx context.Context, peerFingerprint devic
 	if err != nil {
 		return nil, false, err
 	}
-	rows := make([]handlers.DurableFrameRow, 0, len(frames))
+	// 只转换这一页真要交出去的帧:整段转录逐帧转换再截断,一次全量补齐的工作量就是
+	// 帧数²/limit。多看一帧只为回答「后面还有没有」,不转换它。
+	rows := make([]handlers.DurableFrameRow, 0, min(len(frames), max(limit, 0)))
+	hasMore := false
 	for i, frame := range frames {
 		if frame.Seq <= cursor {
 			continue
+		}
+		if limit > 0 && len(rows) == limit {
+			hasMore = true
+			break
 		}
 		notification, err := protowire.WireNotificationToProto(wire.NotifyEvent, &frame)
 		if err != nil {
 			return nil, false, fmt.Errorf("encode durable frame seq %d: %w", frame.Seq, err)
 		}
-		payload, err := protowire.EncodeNotification(notification)
-		if err != nil {
-			return nil, false, fmt.Errorf("encode durable frame seq %d: %w", frame.Seq, err)
-		}
-		rows = append(rows, handlers.DurableFrameRow{Seq: frame.Seq, Payload: payload, Createtime: createtimes[i]})
-	}
-	hasMore := false
-	if limit > 0 && len(rows) > limit {
-		rows = rows[:limit]
-		hasMore = true
+		rows = append(rows, handlers.DurableFrameRow{Seq: frame.Seq, Notification: notification, Createtime: createtimes[i]})
 	}
 	return rows, hasMore, nil
 }
@@ -2909,12 +2913,22 @@ func (j durableFrameReader) LatestSeq(ctx context.Context, peerFingerprint devic
 }
 
 // OldestSeq 报这条会话现存最老的持久帧号。当前版本从不回收帧(决策 8「永不回收」
-// 本轮不动),所以只要有帧,最老的那个恒是 1 —— 与桌面端 chat_svc 的
+// 本轮不动),所以只要发过号,最老的那个恒是 1 —— 与桌面端 chat_svc 的
 // PullPeerSession 同一条判据。
+//
+// 判据是帧台账里有没有行(一次索引上的存在性探测),而不是投影整段转录:session.pull
+// 每一页都先问它,投影只为得出「有没有帧」会让一次全量补齐对转录多做 O(页数) 遍投影。
+// 号从 1 起、只增不减,台账有行时 1 不可能高于现存任何一帧的号,下界因此不会报高
+// (报高会让客户端把真实存在的行当成已回收的区间跳过)。还没人补齐过的会话台账为空,
+// 报 0(=不知道),这一页随后的 ListSince 才给它编号。
 func (j durableFrameReader) OldestSeq(ctx context.Context, peerFingerprint devicefp.Initiator, peerSessionID string) (int64, error) {
 	ctx = dbpkg.WithContextDB(ctx, j.db)
-	_, keyed, err := j.keyedFrames(ctx, peerFingerprint, peerSessionID)
-	if err != nil || len(keyed) == 0 {
+	row, err := localSession(ctx, peerFingerprint, peerSessionID)
+	if err != nil || row == nil {
+		return 0, err
+	}
+	numbered, err := transcript_repo.FrameSeq().HasAny(ctx, row.ID)
+	if err != nil || !numbered {
 		return 0, err
 	}
 	return 1, nil

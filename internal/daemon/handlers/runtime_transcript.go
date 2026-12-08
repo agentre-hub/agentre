@@ -297,7 +297,7 @@ func publishMessageFrames(
 	if msg == nil {
 		return 0, 0
 	}
-	keyed, err := transcript.ProjectKeyedMessage(conversationID, msg)
+	keyed, err := publisher.Project(conversationID, msg)
 	if err != nil {
 		logger.Ctx(ctx).Warn("handlers.publishMessageFrames: project failed",
 			zap.Int64("messageId", msg.ID), zap.Error(err))
@@ -882,13 +882,15 @@ func (c *finishedCards) rewriteFor(
 // publishRewritten 把 before → msg 这次改写变了的持久帧取号并发布。台账种成「改写前的正文已经
 // 全部发过」:它确实发过 —— 那条消息收口时整条都发了。
 func (c *finishedCards) publishRewritten(ctx context.Context, before, msg *transcript_entity.Message, toolCallID string) {
-	seeded, err := transcript.ProjectKeyedMessage(c.conversationID, before)
+	// 种台账走同一只 publisher 的记忆投影:改写只动了一张卡,下面投影改写后的正文时其余的块
+	// 原样复用。
+	publisher := transcript.NewFramePublisher()
+	seeded, err := publisher.Project(c.conversationID, before)
 	if err != nil {
 		logger.Ctx(ctx).Warn("handlers.finishedCards.publishRewritten: project previous body failed; frames withheld",
 			zap.Int64("messageId", msg.ID), zap.String("toolUseId", toolCallID), zap.Error(err))
 		return
 	}
-	publisher := transcript.NewFramePublisher()
 	publisher.Commit(seeded)
 	_, _ = publishMessageFrames(ctx, c.port, publisher, c.publish, c.conversationID, msg, true)
 	logger.Ctx(ctx).Info("handlers.finishedCards.publishRewritten: subagent card message rewritten",

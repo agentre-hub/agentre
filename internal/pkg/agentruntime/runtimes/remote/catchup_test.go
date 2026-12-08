@@ -171,7 +171,7 @@ func TestSessionSummaries_GivenTwoPeersOnTheSameDaemon_ThenNeitherConversationDi
 	}, nil)
 	rt, _, _ := newRestartRuntime(t, conn, 0)
 
-	summaries, err := rt.sessionSummaries(context.Background())
+	summaries, err := rt.sessionSummaries(context.Background(), []string{convOf(own), peer})
 	require.NoError(t, err)
 	require.Len(t, summaries, 2, "两条对话必须各占一格")
 	assert.Equal(t, int64(3), summaries[convOf(own)].LatestSeq)
@@ -179,6 +179,122 @@ func TestSessionSummaries_GivenTwoPeersOnTheSameDaemon_ThenNeitherConversationDi
 	assert.Empty(t, rt.originFor(own),
 		"自己那条会话的 origin 必须是空,记成别的对端会让 attach/pull 点名别人的会话")
 	assert.Equal(t, devicefp.Initiator("peer-B"), rt.originForConversation(peer))
+}
+
+// namingListConn 像真 daemon 那样按请求点名的对话收窄清单(其余补齐步骤交给
+// restartConn),好让「哪一批点名了谁」在应答里看得出来。
+func namingListConn(summaries []wire.SessionSummary) *fakeConn {
+	c := restartConn(summaries, nil)
+	next := c.onCall
+	c.script(func(method string, params, result any) error {
+		if method != wire.MethodSessionList {
+			return next(method, params, result)
+		}
+		named := map[string]bool{}
+		for _, id := range params.(wire.SessionListParams).ConversationIDs {
+			named[id] = true
+		}
+		out := wire.SessionListResult{}
+		for _, s := range summaries {
+			if named[s.ConversationID] {
+				out.Sessions = append(out.Sessions, s)
+			}
+		}
+		*(result.(*wire.SessionListResult)) = out
+		return nil
+	})
+	return c
+}
+
+// newNamingRuntime 起一个补齐用的 runtime,会话号 → 对话身份由 resolve 决定。
+func newNamingRuntime(t *testing.T, conn *fakeConn, resolve func(int64) string) *Runtime {
+	t.Helper()
+	cursor := &fakeCursorPort{}
+	cursor.setLoad(func(int64, devicefp.Carrier) (int64, bool, error) { return 0, true, nil })
+	rt := New(conn,
+		WithConversationIDResolver(resolve),
+		WithReconnect(ReconnectFunc(func(context.Context) (client.ProtobufConnection, devicefp.Carrier, error) {
+			return nil, "", ErrReconnectAbandoned
+		})),
+		WithDaemonFingerprint(rigFingerprint),
+		WithSessionCursor(cursor),
+		WithReconnectBackoff([]time.Duration{time.Millisecond}),
+		WithCursorFlushInterval(0),
+	)
+	t.Cleanup(func() { _ = rt.Close() })
+	return rt
+}
+
+// Given 补齐点名了三条会话,其中一条解不出对话身份,When 跑补齐,Then 第一步的清单
+// 只点名解得出的那两条 —— 不点名时 daemon 要为这个对端(账号级时是整台机器)的**每条**
+// 会话各读一遍转录、各探一次待决策;解不出的那条照旧按「不在这台 daemon 上」跳过。
+func TestCatchUpSessions_ListNamesOnlyTheRequestedConversations(t *testing.T) {
+	const unresolved int64 = 99
+	conn := namingListConn([]wire.SessionSummary{
+		{ConversationID: convOf(1), LifecycleState: wire.SessionLifecycleRunning},
+		{ConversationID: convOf(2), LifecycleState: wire.SessionLifecycleIdle},
+		{ConversationID: convOf(3), LifecycleState: wire.SessionLifecycleRunning},
+	})
+	rt := newNamingRuntime(t, conn, func(sid int64) string {
+		if sid == unresolved {
+			return ""
+		}
+		return convOf(sid)
+	})
+
+	live, err := rt.CatchUpSessions(context.Background(), []int64{1, 2, unresolved})
+	require.NoError(t, err)
+	assert.Equal(t, []int64{1}, live, "没点名的会话 3 不该出现在 live 里")
+
+	calls := conn.methodCalls(wire.MethodSessionList)
+	require.Len(t, calls, 1)
+	assert.Equal(t, wire.SessionListParams{ConversationIDs: []string{convOf(1), convOf(2)}}, calls[0].Params)
+}
+
+// Given 点名的会话一条都解不出对话身份,When 跑补齐,Then 根本不发清单 —— 空名单在线上
+// 的意思是「不收窄」,发出去等于要整台机器的清单。
+func TestCatchUpSessions_NoResolvableConversation_DoesNotList(t *testing.T) {
+	conn := namingListConn(nil)
+	rt := newNamingRuntime(t, conn, func(int64) string { return "" })
+
+	live, err := rt.CatchUpSessions(context.Background(), []int64{1, 2})
+	require.NoError(t, err)
+	assert.Empty(t, live)
+	assert.Empty(t, conn.methodCalls(wire.MethodSessionList))
+}
+
+// Given 点名的会话多过一次请求的点名上限(SessionListMaxIDs,超了对端报错而不是截断),
+// When 跑补齐,Then 清单分批问、每批不超上限、合起来恰好是全部名单,且后一批里的会话
+// 照样被认出来。
+func TestCatchUpSessions_MoreThanMaxIDs_ListsInBatches(t *testing.T) {
+	n := wire.SessionListMaxIDs + 1
+	sids := make([]int64, 0, n)
+	for i := 1; i <= n; i++ {
+		sids = append(sids, int64(i))
+	}
+	last := sids[n-1]
+	conn := namingListConn([]wire.SessionSummary{
+		{ConversationID: convOf(last), LifecycleState: wire.SessionLifecycleRunning},
+	})
+	rt := newNamingRuntime(t, conn, convOf)
+
+	live, err := rt.CatchUpSessions(context.Background(), sids)
+	require.NoError(t, err)
+	assert.Equal(t, []int64{last}, live, "最后一批里的会话也得被认出来")
+
+	calls := conn.methodCalls(wire.MethodSessionList)
+	require.Len(t, calls, 2)
+	var named []string
+	for _, c := range calls {
+		ids := c.Params.(wire.SessionListParams).ConversationIDs
+		assert.LessOrEqual(t, len(ids), wire.SessionListMaxIDs)
+		named = append(named, ids...)
+	}
+	want := make([]string, 0, n)
+	for _, sid := range sids {
+		want = append(want, convOf(sid))
+	}
+	assert.Equal(t, want, named)
 }
 
 // Given 一条 agentred 回传的会话摘要带着它记下的思考力度,When 客户端解清单,Then 那一格

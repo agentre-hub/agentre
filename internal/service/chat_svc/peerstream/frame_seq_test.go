@@ -149,6 +149,17 @@ func (l *fakeFrameSeqLedger) Allocate(_ context.Context, sessionID int64, keys [
 	return seqs, nil
 }
 
+func (l *fakeFrameSeqLedger) HasAny(_ context.Context, sessionID int64) (bool, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, row := range l.rows {
+		if row.SessionID == sessionID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (l *fakeFrameSeqLedger) DeleteBySession(_ context.Context, sessionID int64) (int64, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

@@ -75,6 +75,33 @@ func TestFrameSeqRepo_LoadKeepsTheLatestSeqPerFramePosition(t *testing.T) {
 	require.NoError(t, mock.ExpectationsWereMet())
 }
 
+// Given 一条会话的台账;When 问它有没有编过号;Then 只做一次按 session_id 取一行的探测
+// —— 不把整本台账读回来(补齐每一页都问一次,读整本就是 O(帧数) 的白读)。
+func TestFrameSeqRepo_HasAnyProbesASingleLedgerRow(t *testing.T) {
+	cases := []struct {
+		name string
+		rows *sqlmock.Rows
+		want bool
+	}{
+		{name: "编过号的会话", rows: sqlmock.NewRows([]string{"id"}).AddRow(int64(3)), want: true},
+		{name: "一个号都没发过的会话", rows: sqlmock.NewRows([]string{"id"}), want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, _, mock := testutils.Database(t)
+			mock.ExpectQuery("SELECT `id` FROM `chat_frame_seqs` WHERE session_id = \\? LIMIT \\?").
+				WithArgs(int64(41), 1).
+				WillReturnRows(tc.rows)
+
+			got, err := transcript_repo.NewFrameSeq().HasAny(ctx, 41)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+			require.NoError(t, mock.ExpectationsWereMet())
+		})
+	}
+}
+
 // TestFrameSeqRowHasAutoIncrementIDPrimaryKey 把台账行纳入库级约定：每一张表都以单列
 // 自增 id 为主键（表侧见 migrations 包的 TestEveryTableHasAutoIncrementIDPrimaryKey）。
 //

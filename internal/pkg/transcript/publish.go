@@ -13,6 +13,7 @@ package transcript
 // 这里只回答「哪些帧现在该发」。
 type FramePublisher struct {
 	published map[FrameKey]string
+	memo      keyedMemo
 }
 
 func NewFramePublisher() *FramePublisher {

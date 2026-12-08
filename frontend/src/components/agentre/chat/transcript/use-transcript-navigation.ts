@@ -182,16 +182,18 @@ export function useTranscriptNavigation({
   );
   React.useEffect(() => () => cancelAnchorRestore(), [cancelAnchorRestore]);
 
+  // 监听器只看「传没传」:回调身份每次重渲都换,触发时经 ref 转给最新那个。
+  const hasLoadEarlier = onLoadEarlier != null;
   React.useEffect(() => {
     const el = scrollElement;
-    if (!el || !hasEarlierMessages || !onLoadEarlier) return;
+    if (!el || !hasEarlierMessages || !hasLoadEarlier) return;
     const handler = () => {
       if (el.scrollTop > EARLIER_MESSAGES_SCROLL_THRESHOLD_PX) return;
       onLoadEarlierRef.current?.();
     };
     el.addEventListener("scroll", handler, { passive: true });
     return () => el.removeEventListener("scroll", handler);
-  }, [hasEarlierMessages, onLoadEarlier, scrollElement]);
+  }, [hasEarlierMessages, hasLoadEarlier, scrollElement]);
 
   React.useImperativeHandle(
     ref,

@@ -337,11 +337,14 @@ const MarkdownInner = React.memo(function MarkdownInner({
   cwd,
   sessionId,
   decorator,
+  highlight = true,
 }: {
   text: string;
   cwd?: string;
   sessionId?: number;
   decorator?: MarkdownInlineDecorator;
+  /** false 时不跑 rehype-highlight;代码块外壳与语言标签(来自 fence 的 info string)不变。 */
+  highlight?: boolean;
 }) {
   const components = React.useMemo<Components>(() => {
     const base: Components = {
@@ -386,7 +389,8 @@ const MarkdownInner = React.memo(function MarkdownInner({
   const rehypePlugins = React.useMemo<
     ReactMarkdownOptions["rehypePlugins"]
   >(() => {
-    const plugins = [...(markdownRehypePlugins ?? [])];
+    // highlight=false 只给流式尾巴停在未闭合 fence 里时用(见 StreamingMarkdown)。
+    const plugins = highlight ? [...(markdownRehypePlugins ?? [])] : [];
     if (decorator) {
       plugins.push(
         rehypeInlineTokens(
@@ -398,7 +402,7 @@ const MarkdownInner = React.memo(function MarkdownInner({
     }
     plugins.push(rehypeMarkdownAutolinks(cwd, [INLINE_TOKEN_TAG]));
     return plugins;
-  }, [cwd, decorator]);
+  }, [cwd, decorator, highlight]);
 
   return (
     <ReactMarkdown
@@ -462,7 +466,7 @@ export const StreamingMarkdown = React.memo(function StreamingMarkdown({
   cwd?: string;
   sessionId?: number;
 }) {
-  const { committed, tail } = React.useMemo(
+  const { committed, tail, tailInOpenFence } = React.useMemo(
     () => splitStreamingMarkdown(text),
     [text],
   );
@@ -475,7 +479,16 @@ export const StreamingMarkdown = React.memo(function StreamingMarkdown({
         <MarkdownInner key={i} text={segment} cwd={cwd} sessionId={sessionId} />
       ))}
       {tail ? (
-        <MarkdownInner key="tail" text={tail} cwd={cwd} sessionId={sessionId} />
+        // 尾巴停在未闭合 fence 里时不高亮:它每 chunk 都在长,带 detect 的
+        // rehype-highlight 会对整段代码反复跑 highlightAuto(O(n²))。闭合后
+        // 它进 committed,由上面的 memo 段高亮一次。
+        <MarkdownInner
+          key="tail"
+          text={tail}
+          cwd={cwd}
+          sessionId={sessionId}
+          highlight={!tailInOpenFence}
+        />
       ) : null}
     </div>
   );

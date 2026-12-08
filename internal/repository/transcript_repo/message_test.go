@@ -1013,6 +1013,36 @@ func TestMessageRepo_FillBlocks(t *testing.T) {
 	assert.NoError(t, mock.ExpectationsWereMet())
 }
 
+// TestMessageRepo_FillBlocksAttachesDecodedBlocks 钉住读路径不再「解压 → 拼 JSON → 再整份
+// 解析」:填过正文的消息,GetBlocks 交出的块与照字面解析正文相同,但省掉了整份正文的
+// 再解析 —— 分配次数严格少于只带正文串的同一条消息。
+func TestMessageRepo_FillBlocksAttachesDecodedBlocks(t *testing.T) {
+	ctx, _, mock := testutils.Database(t)
+
+	rows := sqlmock.NewRows([]string{"message_id", "idx", "type", "tool_call_id", "codec", "data"})
+	for i := range 8 {
+		rows.AddRow(2, i, "text", "", transcript_entity.BlockCodecRaw, []byte(`{"text":"block `+strings.Repeat("x", i)+`"}`))
+	}
+	mock.ExpectQuery("SELECT \\* FROM `chat_message_blocks` WHERE message_id IN \\(\\?\\)").
+		WithArgs(int64(2)).
+		WillReturnRows(rows)
+
+	filled := &transcript_entity.Message{ID: 2, SessionID: 3, Role: "assistant", Seq: 2}
+	require.NoError(t, transcript_repo.NewMessage().FillBlocks(ctx, []*transcript_entity.Message{filled}))
+	assert.NoError(t, mock.ExpectationsWereMet())
+
+	bare := &transcript_entity.Message{BlocksJSON: strings.Clone(filled.BlocksJSON)}
+	want, err := bare.GetBlocks()
+	require.NoError(t, err)
+	got, err := filled.GetBlocks()
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+
+	parseAllocs := testing.AllocsPerRun(20, func() { _, _ = bare.GetBlocks() })
+	filledAllocs := testing.AllocsPerRun(20, func() { _, _ = filled.GetBlocks() })
+	assert.Less(t, filledAllocs, parseAllocs, "填过正文的消息不该再整份解析正文")
+}
+
 // TestMessageRepo_FillBlocksByType 钉住派生视图的取数口径:按类型点查,
 // 过滤在 SQL 里而不是把整条转录读回来再筛。
 func TestMessageRepo_FillBlocksByType(t *testing.T) {

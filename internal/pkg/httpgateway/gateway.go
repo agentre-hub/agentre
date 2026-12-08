@@ -100,29 +100,33 @@ func (g *Gateway) serveCtl(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveMCP 在 /mcp/<server>/* 上按最长前缀匹配 mcps map；没注册返 404。
+//
+// 只在挑 handler 时持读锁:MCP streamable HTTP 的 SSE 流可以挂很久,持锁跨 ServeHTTP 会把
+// 期间所有 RegisterMCP 挡到流结束。
 func (g *Gateway) serveMCP(w http.ResponseWriter, r *http.Request) {
-	g.mcpMu.RLock()
-	defer g.mcpMu.RUnlock()
-	if len(g.mcps) == 0 {
+	h := g.matchMCP(r.URL.Path)
+	if h == nil {
 		http.NotFound(w, r)
 		return
 	}
-	// 最长前缀匹配
+	h.ServeHTTP(w, r)
+}
+
+// matchMCP 返回最长前缀匹配 path 的 MCP handler;没有匹配返回 nil。
+func (g *Gateway) matchMCP(path string) http.Handler {
+	g.mcpMu.RLock()
+	defer g.mcpMu.RUnlock()
 	var (
 		bestPrefix string
 		best       http.Handler
 	)
 	for p, h := range g.mcps {
-		if strings.HasPrefix(r.URL.Path, p) && len(p) > len(bestPrefix) {
+		if strings.HasPrefix(path, p) && len(p) > len(bestPrefix) {
 			bestPrefix = p
 			best = h
 		}
 	}
-	if best == nil {
-		http.NotFound(w, r)
-		return
-	}
-	best.ServeHTTP(w, r)
+	return best
 }
 
 // Start 实际 net.Listen 并起 http.Server。失败时不返 error：把 state 置 stopped、reason 填错误，
