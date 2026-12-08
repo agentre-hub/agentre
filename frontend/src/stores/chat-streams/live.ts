@@ -150,17 +150,6 @@ export function hasSessionStream(
 }
 
 /**
- * hasTurnStream 判会话是否有一轮在跑的流。后台 subagent 活动流(background)不算:
- * 它是在一条早已收尾的消息上重开的,不代表有轮次在跑。
- */
-export function hasTurnStream(state: StreamsState, sessionId: number): boolean {
-  for (const s of state.streams.get(sessionId)?.values() ?? []) {
-    if (!s.background) return true;
-  }
-  return false;
-}
-
-/**
  * updateStream 对一条流做不可变更新。updater 返回 null 或原引用 → 整体 no-op
  * (返回原 state,不重建 Map,zustand 不会触发多余重渲染)。
  */
