@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httputil"
+	"sort"
 	"strings"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
@@ -175,8 +176,8 @@ func (f *Forwarder) handle(expected llm_provider_entity.ProviderType) http.Handl
 			return
 		}
 
-		modelField := extractModelField(body)
-		rt, _ := entry.ResolveModel(modelField)
+		reqBody := parseRequestBody(body)
+		rt, _ := entry.ResolveModel(reqBody.model)
 
 		provider, ok := f.resolveProvider(w, r, rt, expected)
 		if !ok {
@@ -188,11 +189,7 @@ func (f *Forwarder) handle(expected llm_provider_entity.ProviderType) http.Handl
 			writeJSONError(w, http.StatusBadGateway, "resolve model: "+err.Error())
 			return
 		}
-		rewritten, err := rewriteModelField(body, modelID)
-		if err != nil {
-			writeJSONError(w, http.StatusBadRequest, "rewrite model: "+err.Error())
-			return
-		}
+		rewritten := reqBody.withModel(modelID)
 
 		target, err := llmurl.Build(llmurl.EffectiveBaseURL(provider.Type, provider.BaseURL), r.URL.Path)
 		if err != nil {
@@ -312,33 +309,81 @@ func applyUpstreamAuth(h http.Header, t llm_provider_entity.ProviderType, key st
 	}
 }
 
-// extractModelField 从 body 里抓 "model" 字段；解析失败或缺字段返空串（→ 走主 provider）。
-func extractModelField(body []byte) string {
-	if len(body) == 0 {
-		return ""
-	}
-	var probe struct {
-		Model string `json:"model"`
-	}
-	if err := json.Unmarshal(body, &probe); err != nil {
-		return ""
-	}
-	return probe.Model
+// requestBody 是转发请求体的一次顶层解析:只拆顶层字段,每个字段的值保留原字节。
+//
+// Claude Code / Codex 每轮都把整段对话发上来(可达数 MB),所以只解析一次、只拆一层:
+// 读 model 用它,改写 model 也用它,其它值从不解码成 Go 值 —— 解成 map[string]any 会把
+// 大整数转成 float64 丢精度、重排数字格式。
+type requestBody struct {
+	raw []byte
+	// fields 为 nil 表示 body 不是 JSON 对象(空体、非 JSON、数组等):原样转发、不改写。
+	fields map[string]json.RawMessage
+	// model 是顶层 "model" 字段的字符串值;缺字段或不是字符串时为空(→ 走主 provider)。
+	model string
 }
 
-// rewriteModelField 把 body 里的 "model" 字段改写成目标 provider 的真实 model id。
-// 空 newModel 时不改 body。其它字段全部保留。
-func rewriteModelField(body []byte, newModel string) ([]byte, error) {
-	if len(body) == 0 || strings.TrimSpace(newModel) == "" {
-		return body, nil
+func parseRequestBody(body []byte) requestBody {
+	rb := requestBody{raw: body}
+	if len(body) == 0 {
+		return rb
 	}
-	var obj map[string]any
-	if err := json.Unmarshal(body, &obj); err != nil {
-		// body 不是 JSON 对象，原样转发。
-		return body, nil //nolint:nilerr
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(body, &fields); err != nil || fields == nil {
+		return rb
 	}
-	obj["model"] = newModel
-	return json.Marshal(obj)
+	rb.fields = fields
+	if v, ok := fields["model"]; ok {
+		var model string
+		if json.Unmarshal(v, &model) == nil {
+			rb.model = model
+		}
+	}
+	return rb
+}
+
+// withModel 返回把顶层 "model" 改写成 newModel 后要转发的字节。
+//
+// newModel 为空、body 不是 JSON 对象、或 model 已经是 newModel 时原样返回 raw;否则只替换
+// (缺字段时补上)model,其它顶层字段按键名排序写回,值逐字节保留。
+func (rb requestBody) withModel(newModel string) []byte {
+	if rb.fields == nil || strings.TrimSpace(newModel) == "" {
+		return rb.raw
+	}
+	if _, ok := rb.fields["model"]; ok && rb.model == newModel {
+		return rb.raw
+	}
+	keys := make([]string, 0, len(rb.fields)+1)
+	for k := range rb.fields {
+		if k != "model" {
+			keys = append(keys, k)
+		}
+	}
+	keys = append(keys, "model")
+	sort.Strings(keys)
+
+	var out bytes.Buffer
+	out.Grow(len(rb.raw) + len(newModel) + 16)
+	out.WriteByte('{')
+	for i, k := range keys {
+		if i > 0 {
+			out.WriteByte(',')
+		}
+		writeJSONString(&out, k)
+		out.WriteByte(':')
+		if k == "model" {
+			writeJSONString(&out, newModel)
+		} else {
+			out.Write(rb.fields[k])
+		}
+	}
+	out.WriteByte('}')
+	return out.Bytes()
+}
+
+// writeJSONString 把 s 编成 JSON 字符串写进 out。
+func writeJSONString(out *bytes.Buffer, s string) {
+	b, _ := json.Marshal(s) // 字符串的 Marshal 不会失败
+	out.Write(b)
 }
 
 // writeJSONError 输出 `{"error":"..."}` 的 JSON 错误响应。
