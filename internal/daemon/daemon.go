@@ -2859,10 +2859,17 @@ func (j durableFrameReader) ListSince(ctx context.Context, peerFingerprint devic
 	if err != nil {
 		return nil, false, err
 	}
-	rows := make([]handlers.DurableFrameRow, 0, len(frames))
+	// 只编码这一页真要交出去的帧:整段转录逐帧编码再截断,一次全量补齐的编码量就是
+	// 帧数²/limit。多看一帧只为回答「后面还有没有」,不编码它。
+	rows := make([]handlers.DurableFrameRow, 0, min(len(frames), max(limit, 0)))
+	hasMore := false
 	for i, frame := range frames {
 		if frame.Seq <= cursor {
 			continue
+		}
+		if limit > 0 && len(rows) == limit {
+			hasMore = true
+			break
 		}
 		notification, err := protowire.WireNotificationToProto(wire.NotifyEvent, &frame)
 		if err != nil {
@@ -2873,11 +2880,6 @@ func (j durableFrameReader) ListSince(ctx context.Context, peerFingerprint devic
 			return nil, false, fmt.Errorf("encode durable frame seq %d: %w", frame.Seq, err)
 		}
 		rows = append(rows, handlers.DurableFrameRow{Seq: frame.Seq, Payload: payload, Createtime: createtimes[i]})
-	}
-	hasMore := false
-	if limit > 0 && len(rows) > limit {
-		rows = rows[:limit]
-		hasMore = true
 	}
 	return rows, hasMore, nil
 }

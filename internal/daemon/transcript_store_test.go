@@ -17,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/repository/session_repo"
 	"github.com/agentre-hub/agentre/internal/daemon/repository/session_repo/mock_session_repo"
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/protowire"
 	"github.com/agentre-hub/agentre/internal/pkg/transcript"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
@@ -293,6 +294,55 @@ func TestDurableFrameReader_GivenALiveWriterAllocatesDuringAPull_ThenThePageNeve
 	}
 	require.Len(t, liveSeqs, 1)
 	assert.Greater(t, liveSeqs[0], rows[len(rows)-1].Seq, "实时那一帧的号排在这一页之后,随后实时送达")
+}
+
+// Given 一条投影出 4 个持久帧的会话;
+// When  按不同游标与 limit 翻页补齐;
+// Then  每页只交游标之后的前 limit 帧、按 seq 升序,hasMore 只在 limit 之后**还有**帧时
+//
+//	为真 —— 剩下恰好 limit 帧的那一页是最后一页(差一错位会让客户端多拉一次空页,或
+//	漏掉最后一帧)。每一行都带着这一帧自己的通知。
+func TestDurableFrameReader_GivenAFourFrameSession_WhenPaging_ThenEachPageIsTheNextLimitFramesAndHasMoreMeansMoreRemain(t *testing.T) {
+	cases := []struct {
+		name     string
+		cursor   int64
+		limit    int
+		wantSeqs []int64
+		wantMore bool
+	}{
+		{name: "从头翻,后面还有", cursor: 0, limit: 3, wantSeqs: []int64{1, 2, 3}, wantMore: true},
+		{name: "剩下恰好 limit 帧", cursor: 1, limit: 3, wantSeqs: []int64{2, 3, 4}, wantMore: false},
+		{name: "剩下不足 limit 帧", cursor: 2, limit: 3, wantSeqs: []int64{3, 4}, wantMore: false},
+		{name: "游标已追平", cursor: 4, limit: 3, wantSeqs: nil, wantMore: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, f := setupTranscriptStoreTest(t)
+			ledger := &fakeFrameLedger{}
+			f.frameSeqs.EXPECT().Load(gomock.Any(), storeTestSessionID).DoAndReturn(ledger.load).AnyTimes()
+			f.frameSeqs.EXPECT().Allocate(gomock.Any(), storeTestSessionID, gomock.Any()).DoAndReturn(ledger.allocate).AnyTimes()
+			f.sessions.EXPECT().Find(gomock.Any(), storeTestPeer, storeTestConversationID).
+				Return(&session_repo.DaemonSession{ID: storeTestSessionID, LifecycleState: "idle"}, nil)
+			messages := make([]*transcript_entity.Message, 0, 4)
+			for id := int64(1); id <= 4; id++ {
+				messages = append(messages, &transcript_entity.Message{ID: id, SessionID: storeTestSessionID, Seq: int(id), Role: "assistant", BlocksJSON: "[]"})
+			}
+			f.messages.EXPECT().List(gomock.Any(), storeTestSessionID).Return(messages, nil)
+
+			rows, hasMore, err := durableFrameReader{}.ListSince(ctx, storeTestPeer, storeTestConversationID, tc.cursor, tc.limit)
+
+			require.NoError(t, err)
+			var seqs []int64
+			for _, row := range rows {
+				seqs = append(seqs, row.Seq)
+				notification, err := protowire.DecodeNotification(row.Payload)
+				require.NoError(t, err, "seq %d 这一行必须带上它自己那一帧的通知", row.Seq)
+				assert.Equal(t, storeTestConversationID, protowire.NotificationConversationID(notification))
+			}
+			assert.Equal(t, tc.wantSeqs, seqs)
+			assert.Equal(t, tc.wantMore, hasMore)
+		})
+	}
 }
 
 // Given 一条编过号的会话(台账里有行);
