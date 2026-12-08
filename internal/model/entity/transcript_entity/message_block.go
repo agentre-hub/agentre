@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"sync"
 
 	"github.com/cago-frame/agents/agent/blocks"
 )
@@ -54,14 +55,14 @@ func EncodeBlockData(raw []byte) (int, []byte) {
 		return BlockCodecRaw, raw
 	}
 	var buf bytes.Buffer
-	w, err := flate.NewWriter(&buf, flate.DefaultCompression)
-	if err != nil {
-		return BlockCodecRaw, raw
-	}
-	if _, err := w.Write(raw); err != nil {
-		return BlockCodecRaw, raw
-	}
-	if err := w.Close(); err != nil {
+	d := deflaters.Get().(*deflater)
+	d.sink.out = &buf
+	d.w.Reset(&d.sink)
+	_, werr := d.w.Write(raw)
+	cerr := d.w.Close()
+	d.sink.out = nil
+	deflaters.Put(d)
+	if werr != nil || cerr != nil {
 		return BlockCodecRaw, raw
 	}
 	if buf.Len() >= len(raw) {
@@ -77,7 +78,12 @@ func DecodeBlockData(codec int, data []byte) ([]byte, error) {
 	case BlockCodecRaw:
 		return data, nil
 	case BlockCodecDeflate:
-		out, err := io.ReadAll(flate.NewReader(bytes.NewReader(data)))
+		i := inflaters.Get().(*inflater)
+		i.src.Reset(data)
+		_ = i.r.(flate.Resetter).Reset(&i.src, nil) // 无预置字典时 Reset 恒返回 nil
+		out, err := io.ReadAll(i.r)
+		i.src.Reset(nil)
+		inflaters.Put(i)
 		if err != nil {
 			return nil, fmt.Errorf("decode message block: %w", err)
 		}
@@ -86,6 +92,42 @@ func DecodeBlockData(codec int, data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("unknown message block codec %d", codec)
 	}
 }
+
+// deflater 是可复用的 DefaultCompression 压缩器。一台 compressor 自带几百 KB 的哈希表与窗口,
+// 逐块新建会让一次 checkpoint 的分配量随块数线性增长,所以经 deflaters 复用。
+//
+// 压缩器只经 sink 往外写:sink.out 在一次编码期间指向调用方自己的 buffer,用完即置空,
+// 池里的压缩器既不持有、也不共享任何交出去的字节。Reset 会清空上一块的全部状态,
+// 复用编出的字节与全新 writer 逐字节相同。
+type deflater struct {
+	w    *flate.Writer
+	sink bufferSink
+}
+
+// bufferSink 把压缩器的输出转发到当前这次编码的 buffer。
+type bufferSink struct{ out *bytes.Buffer }
+
+func (s *bufferSink) Write(p []byte) (int, error) { return s.out.Write(p) }
+
+var deflaters = sync.Pool{New: func() any {
+	d := &deflater{}
+	// DefaultCompression 是合法级别,NewWriter 不会报错。
+	d.w, _ = flate.NewWriter(&d.sink, flate.DefaultCompression)
+	return d
+}}
+
+// inflater 是可复用的解压器。src 在一次解码期间指向调用方的 data,用完即置空;
+// io.ReadAll 交出的是新分配的切片,不与池里的窗口共享内存。
+type inflater struct {
+	r   io.ReadCloser
+	src bytes.Reader
+}
+
+var inflaters = sync.Pool{New: func() any {
+	i := &inflater{}
+	i.r = flate.NewReader(&i.src)
+	return i
+}}
 
 // 定位键取法不同的三种块类型。
 const (
