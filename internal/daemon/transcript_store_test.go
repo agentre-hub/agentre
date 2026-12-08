@@ -335,9 +335,8 @@ func TestDurableFrameReader_GivenAFourFrameSession_WhenPaging_ThenEachPageIsTheN
 			var seqs []int64
 			for _, row := range rows {
 				seqs = append(seqs, row.Seq)
-				notification, err := protowire.DecodeNotification(row.Payload)
-				require.NoError(t, err, "seq %d 这一行必须带上它自己那一帧的通知", row.Seq)
-				assert.Equal(t, storeTestConversationID, protowire.NotificationConversationID(notification))
+				require.NotNil(t, row.Notification, "seq %d 这一行必须带上它自己那一帧的通知", row.Seq)
+				assert.Equal(t, storeTestConversationID, protowire.NotificationConversationID(row.Notification))
 			}
 			assert.Equal(t, tc.wantSeqs, seqs)
 			assert.Equal(t, tc.wantMore, hasMore)

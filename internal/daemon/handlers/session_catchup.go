@@ -269,15 +269,14 @@ func (h *SessionCatchupHandlers) Pull(ctx context.Context, request *agentrewire.
 	out := &agentrewire.SessionPullResponse{Cursor: request.GetCursor(), HasMore: hasMore, OldestSeq: oldest}
 	out.Notifications = make([]*agentrewire.DurableNotification, 0, len(rows))
 	for _, row := range rows {
-		// 行上交出的就是这一帧的 protobuf 编码:解出来盖上序号直接转交。
-		notification, err := protowire.DecodeNotification(row.Payload)
-		if err != nil {
-			return nil, fmt.Errorf("decode notification seq %d: %w", row.Seq, err)
+		// 行上交出的就是这一帧的 protobuf 通知:盖上序号直接转交。盖不上(空通知 / 没有
+		// 载荷)整页报错 —— 交出一个没有内容的号,客户端会把游标推过它,那一帧就永久缺失了。
+		if !protowire.SetNotificationSeq(row.Notification, row.Seq) {
+			return nil, fmt.Errorf("durable notification seq %d has no payload", row.Seq)
 		}
-		protowire.SetNotificationSeq(notification, row.Seq)
 		out.Notifications = append(out.Notifications, &agentrewire.DurableNotification{
 			Seq:     row.Seq,
-			Payload: notification,
+			Payload: row.Notification,
 			// 报不出时刻的对端交出 0,这里照样转交 0:「不知道」不能在中途被补成当下。
 			Createtime: row.Createtime,
 		})
