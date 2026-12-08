@@ -191,6 +191,48 @@ func TestGateway_RegisterMCP(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 }
 
+// Given 一条请求正停在某个 MCP handler 里(streamable HTTP 的 SSE 长连接会一直挂着),
+// When 另一个 MCP 服务注册自己的前缀,Then 注册立即返回、新前缀马上可用 —— 不被那条
+// 长请求挡到它结束为止。
+func TestGateway_GivenMCPRequestInFlight_WhenRegisteringAnotherMCP_ThenItReturnsPromptly(t *testing.T) {
+	g := New("127.0.0.1", 0, newFakeLookup())
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	g.RegisterMCP("/mcp/stream/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(entered)
+		<-release
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		g.serveMCP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/mcp/stream/sse", nil))
+	}()
+	defer func() {
+		close(release)
+		<-served
+	}()
+	<-entered
+
+	registered := make(chan struct{})
+	go func() {
+		defer close(registered)
+		g.RegisterMCP("/mcp/other/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusAccepted)
+		}))
+	}()
+	select {
+	case <-registered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("RegisterMCP 被进行中的 MCP 请求挡住了")
+	}
+
+	rec := httptest.NewRecorder()
+	g.serveMCP(rec, httptest.NewRequest(http.MethodPost, "/mcp/other/x", nil))
+	assert.Equal(t, http.StatusAccepted, rec.Code)
+}
+
 func TestGateway_RegisterMCPIgnoresBadPrefix(t *testing.T) {
 	g := New("127.0.0.1", 0, newFakeLookup())
 	g.RegisterMCP("/wrong/", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
