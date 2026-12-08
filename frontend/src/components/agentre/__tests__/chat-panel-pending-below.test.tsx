@@ -6,7 +6,7 @@
  * 药丸本身是真的。
  */
 
-import { render as rtlRender, screen } from "@testing-library/react";
+import { act, render as rtlRender, screen } from "@testing-library/react";
 import * as React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -68,6 +68,7 @@ vi.mock("@agentre-hub/agentre-ui", async (importOriginal) => {
       armCollapsedRestore: vi.fn(),
       bottomVisibleId: scrollState.bottomVisibleId,
       followBottom: vi.fn(),
+      followLiveContent: vi.fn(),
       onScroll: vi.fn(),
       scrollElement: null,
       scrollRef: React.createRef(),
@@ -265,6 +266,39 @@ describe("ChatPanel · pendingBelow", () => {
 
     render(<ChatPanel sessionId={42} />);
 
+    expect(screen.getByTestId("transcript-jump-pending")).toHaveTextContent(
+      "1 pending",
+    );
+  });
+
+  // 药丸挂着时一轮还在跑:新的未决审批随工具事件进 liveBlocks,计数要跟上;文字 delta
+  // 不改变它。
+  it("Given 药丸显示且一轮在流, When 到达一张未决审批再到达文字, Then 待处理数随审批更新", () => {
+    sessionStore.messages = [msg(1), msg(2)];
+    useChatStreamsStore.getState().__setDeltaFlushMs(0);
+    useChatStreamsStore.getState().openStream({
+      sessionId: 42,
+      assistantMessageId: 2,
+      name: "chat:event:42:2",
+      streamStartedAt: 1,
+    });
+
+    render(<ChatPanel sessionId={42} />);
+    expect(screen.queryByTestId("transcript-jump-pending")).toBeNull();
+
+    act(() => {
+      useChatStreamsStore.getState().appendLiveToolPermissionRequest(42, 2, {
+        requestId: "live-req",
+        toolName: "Bash",
+      } as never);
+    });
+    expect(screen.getByTestId("transcript-jump-pending")).toHaveTextContent(
+      "1 pending",
+    );
+
+    act(() => {
+      useChatStreamsStore.getState().appendLiveText(42, 2, "more");
+    });
     expect(screen.getByTestId("transcript-jump-pending")).toHaveTextContent(
       "1 pending",
     );

@@ -666,6 +666,7 @@ export type {
 export {
   hasSessionStream,
   primaryStream,
+  primaryTurnStream,
   sessionStreamMap,
   streamForMessage,
   turnEnded,

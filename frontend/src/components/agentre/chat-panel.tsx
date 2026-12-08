@@ -40,7 +40,6 @@ import { useClearedBackgroundTasksStore } from "@/stores/cleared-background-task
 import {
   useChatStreamsStore,
   useSessionLiveBlocks,
-  type LiveStream,
 } from "@/stores/chat-streams-store";
 import {
   useChatTabsStore,
@@ -60,7 +59,6 @@ import {
 } from "./capability/use-capabilities";
 import {
   ChatComposer,
-  ChatTranscript,
   QuotaMeter,
   type ChatComposerHandle,
   type ChatTranscriptHandle,
@@ -73,7 +71,11 @@ import { ChatPanelNoticeAlert } from "./chat-panel/notice-alert";
 import { SessionLoadError } from "./chat-panel/session-load-error";
 import { UnsavedTurnNotice } from "./chat-panel/unsaved-turn-notice";
 import { toLinkRoots } from "./transcript-ports-desktop";
-import { liveContentByMessageId } from "./chat-panel/stream-view";
+import { LiveChatTranscript } from "./chat-panel/live-transcript";
+import {
+  useLiveBlocksByMessage,
+  usePanelStreamSummary,
+} from "./chat-panel/use-panel-stream-summary";
 import { useAutonomousTurnEvents } from "./chat-panel/use-autonomous-turn-events";
 import { useChatActions } from "./chat-panel/use-chat-actions";
 import { useLocalCommandLauncher } from "./chat-panel/use-local-command-launcher";
@@ -81,7 +83,7 @@ import { useTranscriptCatchUp } from "./chat-panel/use-transcript-catchup";
 import { usePlanActionStarted } from "./chat-panel/use-plan-action-started";
 import { useTurnSettledCleanup } from "./chat-panel/use-turn-settled-cleanup";
 import { useMessageActions } from "./chat-panel/use-message-actions";
-import { ChatRailSummary } from "./editor-split/chat-rail";
+import { LiveChatRailSummary } from "./editor-split/chat-rail";
 import {
   EditorSplit,
   EditorSplitFileActions,
@@ -157,40 +159,6 @@ function useShallowStable<T>(value: T): T {
   return useShallow((v: T) => v)(value);
 }
 
-type SessionStreams = Map<number, LiveStream>;
-
-// 本会话在流的 assistantMessageId 集合，编码成原始值，只在流起停时变化。
-function streamIdsKey(streams: SessionStreams | undefined): string {
-  return streams ? Array.from(streams.keys()).join(",") : "";
-}
-
-/**
- * 本会话的全部在流。活动 tab 逐帧订阅；非活动 tab 只订阅「有哪些流」(起停)这一粗粒度
- * 变化,流内容(文字 delta 等)不触发重渲染 —— 它此刻看不见,读的是起停那一刻的快照。
- * 重新激活时换回逐帧订阅,那一帧直接读到 store 里的最新内容。
- */
-function usePanelSessionStreams(
-  sessionId: number,
-  active: boolean,
-): SessionStreams | null {
-  const live = useChatStreamsStore((s) =>
-    active && sessionId ? (s.streams.get(sessionId) ?? null) : null,
-  );
-  const idsKey = useChatStreamsStore((s) =>
-    sessionId ? streamIdsKey(s.streams.get(sessionId)) : "",
-  );
-  const snapshot = React.useMemo(
-    () =>
-      !active && sessionId
-        ? (useChatStreamsStore.getState().streams.get(sessionId) ?? null)
-        : null,
-    // idsKey 只作重取信号：流起停时重新拍一张快照。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [active, sessionId, idsKey],
-  );
-  return active ? live : snapshot;
-}
-
 // ─── ChatPanel ───────────────────────────────────────────────────────────────
 
 type NewSessionContext = {
@@ -250,21 +218,12 @@ function ChatPanel({
   // zustand store 里。ChatPanel 只做「读 + 派发」,不再持有状态副本,这样切到其它路由
   // 再切回来时,store 里累积的 liveDelta / liveBlocks / queued 都能直接还原。
   const openStream = useChatStreamsStore((s) => s.openStream);
-  // 本会话的全部在流(用户轮 / 自主续轮 / 后台 subagent 活动轮),按 assistantMessageId
-  // 索引。引用只在本会话有流增删 / 内容变动时才变,别的会话在流不会触发本 panel 重渲染;
-  // 非活动 tab 连本会话的内容变动也不跟(见 usePanelSessionStreams)。
-  const sessionStreams = usePanelSessionStreams(sessionId, active);
-  // 主流 = 最近开的那条**轮次**流,供会话级读数(进度条 / typing indicator / 停止按钮)。
-  // 后台 subagent 活动流不是一轮在跑(LiveStream.background),不参与。
-  const currentStream = React.useMemo(() => {
-    if (!sessionStreams || sessionStreams.size === 0) return null;
-    let best: LiveStream | null = null;
-    for (const s of sessionStreams.values()) {
-      if (s.background) continue;
-      if (!best || s.streamStartedAt >= best.streamStartedAt) best = s;
-    }
-    return best;
-  }, [sessionStreams]);
+  // 面板只订阅主轮次流的会话级读数(进度条 / typing indicator / 停止按钮),文字 delta
+  // 不改变它们 —— 面板(头部 / 工具窗外壳 / composer)因此不随每个 delta 重渲染。逐帧
+  // 的流式正文由 LiveChatTranscript 自己订阅。后台 subagent 活动流不是一轮在跑
+  // (LiveStream.background),不参与。
+  const { streaming, liveUsage, liveContextWindow, liveCompacting } =
+    usePanelStreamSummary(sessionId);
   const currentQueued = useQueuedMessagesStore(
     (s) => s.queuedBySession.get(sessionId)?.items ?? null,
   );
@@ -386,25 +345,16 @@ function ChatPanel({
   // ── Transcript 滚动跟随 ──
   // 滚动几何(贴底跟随意图 / 折叠恢复守卫 / 快照存取 / 回到底部 / 下面还有 N 轮)整块
   // 住在共享包的 useTranscriptScroll 里 —— 那是纯 DOM 工作,不认 Wails 也不认 store。
-  // 这里只留转录渲染器的句柄;接线在下面 liveByMessageId 备好之后。
+  // 这里只留转录渲染器的句柄。
   const transcriptHandleRef = React.useRef<ChatTranscriptHandle>(null);
 
-  // ── 当前选中会话的派生视图 ──
-  // 没有 LiveStream entry 表示该会话当前不在生成中；UI 的 typing indicator /
-  // liveDelta / liveThinking / liveBlocks 全部来自 store,天然按 sessionId 隔离。
-  // 逐条 assistant 消息的流式内容表 —— 多条流并存时各渲各的,喂给 ChatTranscript。
-  // 不能只喂主流:后台任务完成的自主续轮与用户轮会重叠,只喂一条会让另一条瞬间
-  // 掉回持久化态(用户可见症状:「已输出内容清空回退」,sess-1950)。
-  const liveByMessageId = React.useMemo(
-    () => liveContentByMessageId(sessionStreams),
-    [sessionStreams],
-  );
-
-  // 宿主只递 tab / 活跃态 / 消息与流式内容的身份进去,并把锚点恢复转交给转录渲染器
-  // (只有虚拟器知道某条消息此刻落在哪一行)。
+  // 宿主只递 tab / 活跃态 / 消息进去,并把锚点恢复转交给转录渲染器(只有虚拟器知道某条
+  // 消息此刻落在哪一行)。流式增量的贴底不走 liveRevision(那要面板随每个 delta 重渲染),
+  // 由订阅流的 LiveChatTranscript 在提交后调 followLiveContent。
   const {
     bottomVisibleId,
     followBottom: followTranscriptBottom,
+    followLiveContent,
     onScroll: handleTranscriptScroll,
     scrollElement: transcriptElement,
     scrollRef: transcriptRef,
@@ -414,7 +364,6 @@ function ChatPanel({
     turnsBelow,
   } = useTranscriptScroll({
     active: transcriptShown,
-    liveRevision: liveByMessageId,
     messages,
     scrollToAnchor: (anchorId, anchorOffset, anchorRowKey) =>
       transcriptHandleRef.current?.scrollToAnchor(
@@ -431,6 +380,8 @@ function ChatPanel({
   // 用户轮和后台流里起的任务都要收进来。
   // 只订阅块集合:文字 delta 不改变它,下面的会话级派生因此不随每帧重扫。
   const allLiveBlocks = useSessionLiveBlocks(sessionId);
+  // 逐条在流的块集合(同样不随文字 delta 变),给下面的「N 项待处理」按消息定位。
+  const liveBlocksByMessage = useLiveBlocksByMessage(sessionId);
   // 回到底部药丸的「N 项待处理」:视口下沿之后仍未决的审批 / 提问,按活状态现算,
   // 与补齐(catch-up)无关。
   const pendingBelow = React.useMemo(
@@ -440,21 +391,16 @@ function ChatPanel({
             [
               ...messages,
               // 在流消息的 liveBlocks 与持久化块按 requestId 去重(同一张卡可能两处都有)。
-              ...Array.from(sessionStreams ?? [], ([id, s]) => ({
+              ...Array.from(liveBlocksByMessage, ([id, blocks]) => ({
                 id,
-                blocks: s.liveBlocks,
+                blocks,
               })),
             ],
             bottomVisibleId,
           )
         : 0,
-    [bottomVisibleId, messages, sessionStreams, showBackToBottom],
+    [bottomVisibleId, liveBlocksByMessage, messages, showBackToBottom],
   );
-  // 会话级读数取主流。
-  const liveUsage = currentStream?.liveUsage ?? null;
-  const liveContextWindow = currentStream?.liveContextWindow ?? 0;
-  const liveCompacting = currentStream?.liveCompacting ?? false;
-  const streaming = currentStream !== null;
   // 连接态是会话级的(不挂在某条流上),由 ChatStreamsHost 订阅 chat:conn:<sid> 写入。
   // 断连期间会话仍然是「运行中」—— 这里只换活信号的形态,不碰 agentStatus。
   const reconnecting = useSessionConnectionState(sessionId) === "reconnecting";
@@ -870,15 +816,13 @@ function ChatPanel({
     (session?.agentStatus as AgentStatus) || "idle",
   );
   // canStop 双源：
-  //   1. currentStream !== null —— 本客户端刚起的 turn，openStream 是同步 store 写，
+  //   1. streaming(有一条轮次流) —— 本客户端刚起的 turn，openStream 是同步 store 写，
   //      比 useChatSession.reload 早；解决 Regenerate / Edit / Send-existing 的「服务端
   //      已 running 但前端 agentStatus 还是上轮 idle」窗口。
   //   2. status === running/waiting —— 服务端权威态，覆盖「app 重启时另一会话仍在跑」
   //      场景（store 里没 entry）。
   const canStop =
-    currentStream !== null ||
-    headerStatus === "running" ||
-    headerStatus === "waiting";
+    streaming || headerStatus === "running" || headerStatus === "waiting";
 
   // composer / 头部触发的那一族会话 RPC(首发与续发、压缩、goal、排队与撤销、软中断、
   // 复制启动命令)与回车的分派整块住在 useChatActions 里。停止的两个入口(提交位与
@@ -1353,9 +1297,9 @@ function ChatPanel({
               {/* ── Body: chat ── 输入框宽度 = transcript 宽度,与对话流同列。 */}
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
                 {fileFull ? (
-                  <ChatRailSummary
+                  <LiveChatRailSummary
+                    sessionId={sessionId}
                     messages={messages}
-                    stream={currentStream}
                     cwd={session?.cwd ?? ""}
                   />
                 ) : null}
@@ -1409,8 +1353,11 @@ function ChatPanel({
                       <TranscriptSkeleton className="ml-10 max-w-measure py-2" />
                     ) : (
                       <>
-                        <ChatTranscript
+                        <LiveChatTranscript
                           ref={transcriptHandleRef}
+                          liveSessionId={sessionId}
+                          liveActive={active}
+                          onLiveContentCommitted={followLiveContent}
                           agentName={session?.agentName ?? "Agent"}
                           agentColor={
                             (session?.agentColor as AgentColor) || "agent-1"
@@ -1424,7 +1371,6 @@ function ChatPanel({
                           hasEarlierMessages={hasEarlierBlocks}
                           loadingEarlier={loadingEarlierBlocks}
                           onLoadEarlier={() => void loadEarlierBlocks()}
-                          liveByMessageId={liveByMessageId}
                           fallbackModel={providerPill.resolvedModelId}
                           streaming={streaming}
                           liveCompacting={liveCompacting}

@@ -7,6 +7,7 @@
  */
 
 import {
+  act,
   fireEvent,
   render as rtlRender,
   screen,
@@ -200,6 +201,54 @@ describe("ChatPanel · stop entries", () => {
     sessionStore.session = makeSession({ agentStatus: "idle" });
 
     render(<ChatPanel sessionId={42} />);
+
+    expect(lastComposer().running).toBe(false);
+  });
+
+  // 本客户端刚起的一轮:服务端态还没跟上(idle),停止键靠在流的那条轮次流点亮,流一收
+  // 就熄;中间的文字 delta 不改变它。
+  it("Given an idle session, When a turn stream opens, streams text and closes, Then the composer shows the stop control exactly while the stream is open", () => {
+    sessionStore.session = makeSession({ agentStatus: "idle" });
+    useChatStreamsStore.getState().__setDeltaFlushMs(0);
+    render(<ChatPanel sessionId={42} />);
+    expect(lastComposer().running).toBe(false);
+
+    act(() => {
+      useChatStreamsStore.getState().openStream({
+        sessionId: 42,
+        assistantMessageId: 501,
+        name: "chat:event:42:501",
+        streamStartedAt: Date.now(),
+      });
+    });
+    expect(lastComposer().running).toBe(true);
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+
+    act(() => {
+      useChatStreamsStore.getState().appendLiveText(42, 501, "hello");
+    });
+    expect(lastComposer().running).toBe(true);
+
+    act(() => {
+      useChatStreamsStore.getState().closeStream(42, 501);
+    });
+    expect(lastComposer().running).toBe(false);
+  });
+
+  // 后台 subagent 活动流不是一轮在跑(LiveStream.background):不点亮停止键。
+  it("Given an idle session, When only a background subagent stream is open, Then the composer is told no turn is running", () => {
+    sessionStore.session = makeSession({ agentStatus: "idle" });
+    render(<ChatPanel sessionId={42} />);
+
+    act(() => {
+      useChatStreamsStore.getState().openStream({
+        sessionId: 42,
+        assistantMessageId: 300,
+        name: "chat:event:42:300",
+        streamStartedAt: Date.now(),
+        background: true,
+      });
+    });
 
     expect(lastComposer().running).toBe(false);
   });

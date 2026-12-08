@@ -3393,6 +3393,54 @@ describe("ChatPanel · transcript scroll restoration", () => {
     });
   });
 
+  // 面板不随文字 delta 重渲染之后,贴底跟随由订阅流的那一层推进:每个 delta 都要钉到
+  // 真实底部;用户上滚后不再拽回。
+  it("Given auto-follow at the bottom of a streaming turn, When text deltas land, Then each delta pins the transcript to the real bottom until the user scrolls up", () => {
+    resetStore();
+    mockSessionStore.session = makeSession({ id: 42, agentStatus: "running" });
+    mockSessionStore.messages = [
+      { blocks: [], createtime: 0, id: 1001, role: "assistant" },
+    ];
+    let height = 4_000;
+    const view = render(
+      <ChatPanel sessionId={42} scrollStateKey="chat-tab-live-follow" />,
+    );
+    const scroller = transcriptScrollerWithDynamicHeight(
+      view.container,
+      () => height,
+    );
+    act(() => {
+      useChatStreamsStore.getState().openStream({
+        sessionId: 42,
+        assistantMessageId: 1001,
+        name: "chat:event:42:1001",
+        streamStartedAt: Date.now(),
+      });
+    });
+    act(() => {
+      scroller.scrollTop = 3_520;
+      fireEvent.scroll(scroller);
+    });
+
+    for (const piece of ["a", "b", "c"]) {
+      act(() => {
+        height += 1_000;
+        useChatStreamsStore.getState().appendLiveText(42, 1001, piece);
+      });
+      expect(scroller.scrollTop).toBe(height - 480);
+    }
+
+    act(() => {
+      scroller.scrollTop = 1_000;
+      fireEvent.scroll(scroller);
+    });
+    act(() => {
+      height += 1_000;
+      useChatStreamsStore.getState().appendLiveText(42, 1001, "d");
+    });
+    expect(scroller.scrollTop).toBe(1_000);
+  });
+
   it("Given a different tab-scoped scroll key, When the same session opens in a new tab, Then it does not restore the old tab scrollTop", () => {
     resetStore();
     mockSessionStore.session = makeSession({ id: 42 });
@@ -4399,6 +4447,43 @@ describe("ChatPanel · Codex collaboration mode", () => {
       [],
       258400,
       null,
+    );
+  });
+
+  // 上下文用量是面板订阅的少数实时读数之一:usage 事件到达时要跟上(文字 delta 不改变它)。
+  it("Given a streaming turn already rendered, When a usage event lands mid-turn, Then the composer context usage follows the live usage and window", () => {
+    resetStore();
+    mockSessionStore.session = makeSession({
+      backendType: "codex",
+      contextWindow: 0,
+      id: 42,
+      permissionMode: "default",
+    });
+    act(() => {
+      useChatStreamsStore.getState().openStream({
+        assistantMessageId: 1001,
+        name: "chat:event:42:1001",
+        sessionId: 42,
+        streamStartedAt: Date.now(),
+      });
+    });
+    render(<ChatPanel sessionId={42} />);
+
+    const usage = {
+      messageId: 1001,
+      promptTokens: 1200,
+      completionTokens: 30,
+      totalInputTokens: 9000,
+      contextWindow: 200000,
+    };
+    act(() => {
+      useChatStreamsStore.getState().patchLiveUsage(42, 1001, usage as never);
+    });
+
+    expect(componentMocks.computeComposerContextUsage).toHaveBeenLastCalledWith(
+      [],
+      200000,
+      expect.objectContaining({ totalInputTokens: 9000 }),
     );
   });
 
