@@ -43,6 +43,13 @@ var guardedDeclarations = map[string]string{
 	"func clearMessageDerivedFields(":   "internal/pkg/transcript/keyed.go",
 	"func messageDerivedFrameCount(":    "internal/pkg/transcript/keyed.go",
 	"const MessageDerivedBlockIdx = -1": "internal/pkg/transcript/keyed.go",
+	// 单块投影与消息级派生帧各只有一份,参照实现与记忆版都调它;记忆版自己(哪些块复用、
+	// 复用的工具帧怎么按目录记录复查)也只能有这一份 —— 宿主另记一份就是另一套位置与指纹。
+	"func projectSingleBlock(":            "internal/pkg/transcript/keyed.go",
+	"func projectMessageDerived(":         "internal/pkg/transcript/keyed.go",
+	"func (p *FramePublisher) Project(":   "internal/pkg/transcript/keyed.go",
+	"func (m *keyedMemo) projectInScope(": "internal/pkg/transcript/keyed.go",
+	"func stampedToolCwd(":                "internal/pkg/transcript/projection.go",
 	// 「此刻该发哪些帧」：轮内哪些帧还不该发（结尾还会继续长的正文块 / 消息级派生
 	// 帧）、哪一次原地修补要重发。桌面端的对端发布与 agentred 的实时发布共用一份 ——
 	// 抄第二份就等于让两台机器在不同的时刻给同一段内容取号。

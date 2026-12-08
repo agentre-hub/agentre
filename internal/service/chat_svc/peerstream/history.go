@@ -473,7 +473,9 @@ func (s *Publisher) PublishMessageFrames(
 	if !initialized || closed {
 		return 0, 0
 	}
-	keyed, err := transcript.ProjectKeyedMessage(publication.conversationID, msg)
+	// 记忆投影只在 publishMu 之下碰(它串行化这份宇宙上全部的投影与取号),不占 mu:
+	// mu 也是逐 token 预览帧入队的那把锁。
+	keyed, err := publication.publisher.Project(publication.conversationID, msg)
 	if err != nil {
 		logger.Ctx(ctx).Warn("chat_svc: project peer durable frames failed",
 			zap.Int64("sessionId", sessionID), zap.Int64("messageId", msg.ID), zap.Error(err))

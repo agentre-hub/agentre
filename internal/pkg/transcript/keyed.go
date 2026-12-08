@@ -11,6 +11,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/transcript_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	transcriptblocks "github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 )
 
 // FrameKey 定位一个持久帧在转录里的位置：它由哪条消息的哪个块的第几帧投影而来。
@@ -56,6 +57,48 @@ func ProjectKeyedMessage(conversationID string, msg *transcript_entity.Message) 
 	if msg == nil {
 		return nil, nil
 	}
+	raw, err := splitMessageBlocks(msg)
+	if err != nil {
+		return nil, err
+	}
+	// 目录记录与它所属的工具块是同一条消息里的两块,而下面每个块是单独投影的 ——
+	// 先扫整条消息,再把目录补到单块投影出的工具帧上。
+	stored := make([]cagoblocks.StoredBlock, len(raw))
+	for idx, block := range raw {
+		if err := json.Unmarshal(block, &stored[idx]); err != nil {
+			return nil, fmt.Errorf("message %d block %d: %w", msg.ID, idx, err)
+		}
+	}
+	toolCwds, err := toolCwdsOf(msg, stored)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]KeyedFrame, 0, len(raw)+1)
+	for idx, block := range raw {
+		frames, createtimes, err := projectSingleBlock(conversationID, msg, block)
+		if err != nil {
+			return nil, err
+		}
+		for ordinal := range frames {
+			frames[ordinal].Event = withToolCwd(frames[ordinal].Event, toolCwds)
+			out = append(out, KeyedFrame{
+				Key:         FrameKey{MessageID: msg.ID, BlockIdx: idx, Ordinal: ordinal},
+				Frame:       frames[ordinal],
+				BlockType:   stored[idx].Type,
+				Fingerprint: FrameFingerprint(frames[ordinal]),
+				Createtime:  createtimes[ordinal],
+			})
+		}
+	}
+	derived, err := projectMessageDerived(conversationID, msg)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, derived...), nil
+}
+
+// splitMessageBlocks 把正文切成逐块的原始字节(整条消息唯一的一次整份解析)。
+func splitMessageBlocks(msg *transcript_entity.Message) ([]json.RawMessage, error) {
 	blocksJSON := msg.BlocksJSON
 	if blocksJSON == "" {
 		blocksJSON = "[]"
@@ -64,51 +107,38 @@ func ProjectKeyedMessage(conversationID string, msg *transcript_entity.Message) 
 	if err := json.Unmarshal([]byte(blocksJSON), &raw); err != nil {
 		return nil, fmt.Errorf("message %d blocks: %w", msg.ID, err)
 	}
-	// 目录记录与它所属的工具块是同一条消息里的两块,而下面每个块是单独投影的 ——
-	// 先扫整条消息,再把目录补到单块投影出的工具帧上。
-	var stored []cagoblocks.StoredBlock
-	if err := json.Unmarshal([]byte(blocksJSON), &stored); err != nil {
-		return nil, fmt.Errorf("message %d blocks: %w", msg.ID, err)
-	}
-	toolCwds, err := toolCwdsOf(msg, stored)
+	return raw, nil
+}
+
+// projectSingleBlock 把消息里的一个块**单独**装进一条同角色的消息交给 ProjectMessages,
+// 交回它投影出的帧(还没补目录)与各帧的时刻。
+//
+// 单块投影读到的正文之外的输入只有 conversationID 与消息的 Role / Createtime:派生那几格
+// 先清掉,尾部的 Done 再砍掉。keyedMemo 的作用域正是按这几格划的 —— 改这里读的东西,
+// 要一并改 memoScope(keyed_memo_test.go 逐格枚举消息字段对照参照,漏了会红)。
+func projectSingleBlock(conversationID string, msg *transcript_entity.Message, block json.RawMessage) ([]wire.EventFrame, []int64, error) {
+	single := *msg
+	single.BlocksJSON = "[" + string(block) + "]"
+	clearMessageDerivedFields(&single)
+	frames, createtimes, err := ProjectMessages(conversationID, []*transcript_entity.Message{&single})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := make([]KeyedFrame, 0, len(raw)+1)
-	for idx, block := range raw {
-		var head struct {
-			Type string `json:"type"`
-		}
-		if err := json.Unmarshal(block, &head); err != nil {
-			return nil, fmt.Errorf("message %d block %d: %w", msg.ID, idx, err)
-		}
-		single := *msg
-		single.BlocksJSON = "[" + string(block) + "]"
-		clearMessageDerivedFields(&single)
-		frames, createtimes, err := ProjectMessages(conversationID, []*transcript_entity.Message{&single})
-		if err != nil {
-			return nil, err
-		}
-		// 清空派生那几格之后,单块消息的尾巴是固定的:assistant 恒剩一帧 Done,user 没有。
-		frames = frames[:len(frames)-messageDerivedFrameCount(&single)]
-		for ordinal := range frames {
-			frames[ordinal].Event = withToolCwd(frames[ordinal].Event, toolCwds)
-			out = append(out, KeyedFrame{
-				Key:         FrameKey{MessageID: msg.ID, BlockIdx: idx, Ordinal: ordinal},
-				Frame:       frames[ordinal],
-				BlockType:   head.Type,
-				Fingerprint: FrameFingerprint(frames[ordinal]),
-				Createtime:  createtimes[ordinal],
-			})
-		}
-	}
-	// 消息级派生帧:同一条消息去掉全部块之后剩下的就是它们,顺序仍由投影器决定。
+	// 清空派生那几格之后,单块消息的尾巴是固定的:assistant 恒剩一帧 Done,user 没有。
+	n := len(frames) - messageDerivedFrameCount(&single)
+	return frames[:n], createtimes[:n], nil
+}
+
+// projectMessageDerived 投影消息级派生帧:同一条消息去掉全部块之后剩下的就是它们,顺序仍由
+// 投影器决定。
+func projectMessageDerived(conversationID string, msg *transcript_entity.Message) ([]KeyedFrame, error) {
 	derived := *msg
 	derived.BlocksJSON = "[]"
 	frames, createtimes, err := ProjectMessages(conversationID, []*transcript_entity.Message{&derived})
 	if err != nil {
 		return nil, err
 	}
+	out := make([]KeyedFrame, 0, len(frames))
 	for ordinal := range frames {
 		out = append(out, KeyedFrame{
 			Key:         FrameKey{MessageID: msg.ID, BlockIdx: MessageDerivedBlockIdx, Ordinal: ordinal},
@@ -118,6 +148,167 @@ func ProjectKeyedMessage(conversationID string, msg *transcript_entity.Message) 
 		})
 	}
 	return out, nil
+}
+
+// Project 是 ProjectKeyedMessage 的记忆版,结果与它逐格相同(位置、块类型、帧、指纹、时刻)。
+//
+// 轮内每个 ToolResult 都要 checkpoint 并发布一次,而每次都把整条消息重新摊开 —— 每块再
+// 解析一遍、每帧再编码一遍算指纹 —— 一轮就是 O(N²)(实测一条消息 1723 块 / 2 MB、
+// checkpoint 840 次)。这里记住上一次投影的那条消息每个块投影出的帧:字节没变的块原样
+// 复用,只有新增 / 被原地修补的块重新投影。
+//
+// 工具帧的内容不只取决于自己的块:withToolCwd 会把同一条消息里**别处**那块目录记录盖到
+// 它上面。所以复用的帧每次都按当前整条消息的目录记录复查一遍它该带的目录,变了就重盖、
+// 重算指纹 —— 只按「哪些块变了」复用会漏掉这些帧。
+//
+// 记忆只跨一条消息:换了消息(或对话、角色、时刻)就从头来过。桌面端的 publisher 跟会话
+// 同寿,记全部消息会让它随转录一起长。
+//
+// 与 Pending / Commit 一样不自带锁:同一只 publisher 上的 Project 由调用方串行化(桌面端
+// publication.publishMu,agentred 一轮的 turnTranscript.mu)。
+func (p *FramePublisher) Project(conversationID string, msg *transcript_entity.Message) ([]KeyedFrame, error) {
+	if p == nil {
+		return ProjectKeyedMessage(conversationID, msg)
+	}
+	return p.memo.project(conversationID, msg)
+}
+
+// keyedMemo 是 FramePublisher.Project 的记忆:上一条投影过的消息里每个块投影出的帧。
+type keyedMemo struct {
+	scope  memoScope
+	blocks []memoBlock
+	// projectedBlocks 数真正重新投影过的块,只给测试看复用是否成立。
+	projectedBlocks int
+}
+
+// memoScope 是单块投影在块字节之外读到的全部输入(见 projectSingleBlock)。任何一格变了,
+// 记下的帧就都不作数。
+type memoScope struct {
+	valid          bool
+	conversationID string
+	messageID      int64
+	role           string
+	createtime     int64
+}
+
+type memoBlock struct {
+	// raw 是这一块的原始字节:逐字节相同才复用。
+	raw       string
+	blockType string
+	// cwd 是这一块作为目录记录的内容;不是目录记录(或不是 assistant 消息)时为 nil。
+	cwd    *transcriptblocks.ToolCwdBlock
+	frames []memoFrame
+}
+
+type memoFrame struct {
+	// base 是单块投影出的、还没补目录的帧。
+	base       wire.EventFrame
+	createtime int64
+	// stamped / cwd 是 frame 上一次按目录记录盖上的结果;ready 为假时 frame 还没算过。
+	ready       bool
+	stamped     bool
+	cwd         string
+	frame       wire.EventFrame
+	fingerprint string
+}
+
+func (m *keyedMemo) project(conversationID string, msg *transcript_entity.Message) ([]KeyedFrame, error) {
+	if msg == nil {
+		return nil, nil
+	}
+	scope := memoScope{valid: true, conversationID: conversationID, messageID: msg.ID, role: msg.Role, createtime: msg.Createtime}
+	if scope != m.scope {
+		m.scope, m.blocks = scope, nil
+	}
+	out, err := m.projectInScope(conversationID, msg)
+	if err != nil {
+		// 坏正文不进记忆,错误交给参照实现报 —— 与它逐字相同。
+		m.scope, m.blocks = memoScope{}, nil
+		return ProjectKeyedMessage(conversationID, msg)
+	}
+	return out, nil
+}
+
+func (m *keyedMemo) projectInScope(conversationID string, msg *transcript_entity.Message) ([]KeyedFrame, error) {
+	raw, err := splitMessageBlocks(msg)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) < len(m.blocks) {
+		clear(m.blocks[len(raw):])
+		m.blocks = m.blocks[:len(raw)]
+	}
+	for idx, block := range raw {
+		if idx < len(m.blocks) && m.blocks[idx].raw == string(block) {
+			continue
+		}
+		entry, err := m.projectBlock(conversationID, msg, block)
+		if err != nil {
+			return nil, err
+		}
+		if idx < len(m.blocks) {
+			m.blocks[idx] = entry
+		} else {
+			m.blocks = append(m.blocks, entry)
+		}
+	}
+	// 与 toolCwdsOf 同一口径:按块序扫,同一个调用的后一条记录盖掉前一条。
+	var toolCwds map[string]transcriptblocks.ToolCwdBlock
+	for idx := range m.blocks {
+		if rec := m.blocks[idx].cwd; rec != nil {
+			if toolCwds == nil {
+				toolCwds = map[string]transcriptblocks.ToolCwdBlock{}
+			}
+			toolCwds[rec.ToolCallID] = *rec
+		}
+	}
+	out := make([]KeyedFrame, 0, len(raw)+1)
+	for idx := range m.blocks {
+		entry := &m.blocks[idx]
+		for ordinal := range entry.frames {
+			frame := &entry.frames[ordinal]
+			cwd, stamped := stampedToolCwd(frame.base.Event, toolCwds)
+			if !frame.ready || cwd != frame.cwd || stamped != frame.stamped {
+				frame.frame = frame.base
+				frame.frame.Event = withToolCwd(frame.base.Event, toolCwds)
+				frame.fingerprint = FrameFingerprint(frame.frame)
+				frame.ready, frame.cwd, frame.stamped = true, cwd, stamped
+			}
+			out = append(out, KeyedFrame{
+				Key:         FrameKey{MessageID: msg.ID, BlockIdx: idx, Ordinal: ordinal},
+				Frame:       frame.frame,
+				BlockType:   entry.blockType,
+				Fingerprint: frame.fingerprint,
+				Createtime:  frame.createtime,
+			})
+		}
+	}
+	derived, err := projectMessageDerived(conversationID, msg)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, derived...), nil
+}
+
+func (m *keyedMemo) projectBlock(conversationID string, msg *transcript_entity.Message, block json.RawMessage) (memoBlock, error) {
+	var stored cagoblocks.StoredBlock
+	if err := json.Unmarshal(block, &stored); err != nil {
+		return memoBlock{}, err
+	}
+	rec, err := toolCwdRecordOf(msg, stored)
+	if err != nil {
+		return memoBlock{}, err
+	}
+	frames, createtimes, err := projectSingleBlock(conversationID, msg, block)
+	if err != nil {
+		return memoBlock{}, err
+	}
+	m.projectedBlocks++
+	entry := memoBlock{raw: string(block), blockType: stored.Type, cwd: rec, frames: make([]memoFrame, len(frames))}
+	for ordinal := range frames {
+		entry.frames[ordinal] = memoFrame{base: frames[ordinal], createtime: createtimes[ordinal]}
+	}
+	return entry, nil
 }
 
 // ProjectKeyedMessages 把整条转录摊成带位置的持久帧,顺序与 ProjectMessages 一致

@@ -127,11 +127,23 @@ func publishReference(b *testing.B, publisher *transcript.FramePublisher, msg *t
 	return len(pending)
 }
 
+// publishMemo 是宿主现在走的那条:经 publisher 的记忆投影。
+func publishMemo(b *testing.B, publisher *transcript.FramePublisher, msg *transcript_entity.Message, final bool) int {
+	keyed, err := publisher.Project("conv-bench", msg)
+	if err != nil {
+		b.Fatal(err)
+	}
+	pending := publisher.Pending(keyed, final)
+	publisher.Commit(pending)
+	return len(pending)
+}
+
 var publishVariants = []struct {
 	name    string
 	publish publishFunc
 }{
 	{name: "reference", publish: publishReference},
+	{name: "memo", publish: publishMemo},
 }
 
 // BenchmarkProjectKeyedMessage_Large 量把一条 ~1500 块 / ~2 MB 的 assistant 消息整条摊成带
