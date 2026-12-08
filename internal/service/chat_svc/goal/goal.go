@@ -178,7 +178,7 @@ func (c *Controller) Start(ctx context.Context, in StartInput) (int64, *agentrun
 	if err != nil {
 		return 0, nil, err
 	}
-	permissionMode, err := ipc.CreatePermissionMode(ctx, be, in.PermissionMode, true)
+	permissionMode, err := ipc.CreatePermissionMode(ctx, be, in.PermissionMode)
 	if err != nil {
 		return 0, nil, err
 	}

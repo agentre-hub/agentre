@@ -275,7 +275,7 @@ func (h *ctlHandler) serveSend(w http.ResponseWriter, r *http.Request, cred cred
 		writeOverrideErr(w, err)
 		return
 	}
-	c, ok := h.createConversation(w, r, req, a)
+	c, ok := h.createConversation(w, r, req, a, target.engineProfileID)
 	if !ok {
 		return
 	}
@@ -377,9 +377,10 @@ func verdictOf(d chat_svc.CtlDevice) ctlaccount.DeviceVerdict {
 	return v
 }
 
-// createConversation 为一次新派发建会话并带回它的对话身份。
+// createConversation 为一次新派发建会话并带回它的对话身份。engineProfileID 是它随后要钉住的
+// 引擎配置(0 = 成员生效的那份),新会话的权限模式按它的默认档算。
 func (h *ctlHandler) createConversation(
-	w http.ResponseWriter, r *http.Request, req sendRequest, a agentResolved,
+	w http.ResponseWriter, r *http.Request, req sendRequest, a agentResolved, engineProfileID int64,
 ) (*chat_svc.CtlConversation, bool) {
 	purpose := chat_svc.SessionPurposeUserChat
 	if req.Isolated {
@@ -390,7 +391,7 @@ func (h *ctlHandler) createConversation(
 		title = "ctl: " + a.Name
 	}
 	ensured, err := h.chat.EnsureSession(r.Context(), &chat_svc.EnsureSessionRequest{
-		Purpose: purpose, AgentID: a.ID, ProjectID: req.ProjectID, Title: title,
+		Purpose: purpose, AgentID: a.ID, ProjectID: req.ProjectID, Title: title, EngineProfileID: engineProfileID,
 	})
 	if err != nil || ensured == nil || ensured.SessionID <= 0 {
 		writeErr(w, http.StatusInternalServerError, "create session failed")
@@ -677,7 +678,7 @@ func (h *ctlHandler) serveSessions(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
 	}
-	c, ok := h.createConversation(w, r, sendRequest{ProjectID: req.ProjectID}, a)
+	c, ok := h.createConversation(w, r, sendRequest{ProjectID: req.ProjectID}, a, 0)
 	if !ok {
 		return
 	}

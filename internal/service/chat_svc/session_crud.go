@@ -21,6 +21,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/chat_repo"
+	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_dispatch_repo"
 	"github.com/agentre-hub/agentre/internal/repository/session_issue_link_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
@@ -260,9 +261,9 @@ func (s *chatSvc) EnsureSession(ctx context.Context, req *EnsureSessionRequest) 
 	}
 	switch req.Purpose {
 	case SessionPurposeSubagentCall:
-		return s.createSubagentSession(ctx, req.AgentID, req.ProjectID, req.Title)
+		return s.createSubagentSession(ctx, req)
 	case SessionPurposeUserChat:
-		return s.createUserChatSession(ctx, req.AgentID, req.ProjectID, req.Title)
+		return s.createUserChatSession(ctx, req)
 	default:
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
@@ -270,71 +271,78 @@ func (s *chatSvc) EnsureSession(ctx context.Context, req *EnsureSessionRequest) 
 
 // createUserChatSession 建一个普通用户会话(每次新建)。与 createSubagentSession 同形, 唯一区别:
 // Purpose 留空 —— 这是用户在侧栏可见、可继续对话的正常会话, 不是隐藏的隔离子会话。
-// 供 ! 命令在「新会话占位态」(还没 sessionId)先坐实会话, 之后命令有 cwd 可解析、卡片有 transcript 可渲染。
-func (s *chatSvc) createUserChatSession(ctx context.Context, agentID, projectID int64, title string) (*EnsureSessionResponse, error) {
-	if agentID <= 0 {
+// 供 ! 命令在「新会话占位态」(还没 sessionId)先坐实会话, 之后命令有 cwd 可解析、卡片有 transcript 可渲染;
+// 也供 agrctl send 派发可见会话。
+func (s *chatSvc) createUserChatSession(ctx context.Context, req *EnsureSessionRequest) (*EnsureSessionResponse, error) {
+	if req.AgentID <= 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
-	// 普通用户会话是交互式的(有人审阅), 套用「先 plan 后 bypass」派生 → planFirst=true。
-	permissionMode := s.launchPermissionModeForAgent(ctx, agentID, true)
+	permissionMode := s.launchPermissionMode(ctx, req.AgentID, req.EngineProfileID)
 	sess := &chat_entity.Session{
-		AgentID:                agentID,
-		ProjectID:              projectID,
+		AgentID:                req.AgentID,
+		ProjectID:              req.ProjectID,
 		PermissionMode:         permissionMode,
 		PermissionModeAtLaunch: permissionMode,
-		Title:                  strings.TrimSpace(title),
+		Title:                  strings.TrimSpace(req.Title),
 		AgentStatus:            "idle",
 		Status:                 consts.ACTIVE,
 		// Purpose 留空 = 普通用户会话。
 	}
 	if err := chat_repo.Session().Create(ctx, sess); err != nil {
-		return nil, operationFailedWithCause(ctx, err, zap.Int64("agentId", agentID))
+		return nil, operationFailedWithCause(ctx, err, zap.Int64("agentId", req.AgentID))
 	}
 	return &EnsureSessionResponse{SessionID: sess.ID, Created: true}, nil
 }
 
 // createSubagentSession 为子 agent 调用建一个全新的一次性隔离会话(每次新建)。
 // 不做幂等复用 —— 每次 agent_call 都要干净的隔离上下文。
-func (s *chatSvc) createSubagentSession(ctx context.Context, agentID, projectID int64, title string) (*EnsureSessionResponse, error) {
-	if agentID <= 0 {
+func (s *chatSvc) createSubagentSession(ctx context.Context, req *EnsureSessionRequest) (*EnsureSessionResponse, error) {
+	if req.AgentID <= 0 {
 		return nil, i18n.NewError(ctx, code.InvalidParameter)
 	}
-	// 子 agent 调用是自律执行(没人审阅计划), 直接尊重配置的 bypass → planFirst=false。
-	permissionMode := s.launchPermissionModeForAgent(ctx, agentID, false)
+	permissionMode := s.launchPermissionMode(ctx, req.AgentID, req.EngineProfileID)
 	sess := &chat_entity.Session{
-		AgentID:                agentID,
-		ProjectID:              projectID,
+		AgentID:                req.AgentID,
+		ProjectID:              req.ProjectID,
 		Purpose:                chat_entity.SessionPurposeSubagent,
 		PermissionMode:         permissionMode,
 		PermissionModeAtLaunch: permissionMode,
-		Title:                  strings.TrimSpace(title),
+		Title:                  strings.TrimSpace(req.Title),
 		AgentStatus:            "idle",
 		Status:                 consts.ACTIVE,
 	}
 	if err := chat_repo.Session().Create(ctx, sess); err != nil {
-		return nil, operationFailedWithCause(ctx, err, zap.Int64("agentId", agentID))
+		return nil, operationFailedWithCause(ctx, err, zap.Int64("agentId", req.AgentID))
 	}
 	return &EnsureSessionResponse{SessionID: sess.ID, Created: true}, nil
 }
 
-// launchPermissionModeForAgent 解析某 agent 后端在新建会话时的默认权限模式。
-// 只做轻量只读解析(agent → 生效的引擎配置 → createPermissionMode), 不做 provider/gateway 可聊性校验
-// —— 那些属于 send 起手时的职责。解析不出(agent/后端缺失或后端无权限模式概念)时返回空串,
-// 由 runtime 首轮回填 at_launch 兜底。
-// planFirst: 交互式会话传 true(套用「先 plan 后 bypass」派生), 自律会话
-// (subagent 调用)传 false(直接尊重配置的 bypass)。
-func (s *chatSvc) launchPermissionModeForAgent(ctx context.Context, agentID int64, planFirst bool) string {
-	a, err := agent_repo.Agent().Find(ctx, agentID)
-	if err != nil || a == nil {
-		return ""
-	}
-	profile, err := sessionengine.Effective(ctx, a)
+// launchPermissionMode 解析新建会话的默认权限模式:engineProfileID>0 时按这条会话会钉住的
+// 那份引擎配置,否则按 agent 生效的那份。只做轻量只读解析(引擎配置 → CreatePermissionMode),
+// 不做 provider/gateway 可聊性校验 —— 那些属于 send 起手时的职责。解析不出(agent/后端缺失或
+// 后端无权限模式概念)时返回空串, 由 runtime 首轮回填 at_launch 兜底。
+func (s *chatSvc) launchPermissionMode(ctx context.Context, agentID, engineProfileID int64) string {
+	profile, err := s.newSessionEngineProfile(ctx, agentID, engineProfileID)
 	if err != nil || profile == nil {
 		return ""
 	}
-	mode, err := ipc.CreatePermissionMode(ctx, engine_profile_entity.NewBackend(profile, ""), "", planFirst)
+	mode, err := ipc.CreatePermissionMode(ctx, engine_profile_entity.NewBackend(profile, ""), "")
 	if err != nil {
 		return ""
 	}
 	return mode
+}
+
+// newSessionEngineProfile 是新会话起手用的引擎配置:点名了就是那份,否则是 agent 生效的那份。
+func (s *chatSvc) newSessionEngineProfile(
+	ctx context.Context, agentID, engineProfileID int64,
+) (*engine_profile_entity.EngineProfile, error) {
+	if engineProfileID > 0 {
+		return engine_profile_repo.EngineProfile().Find(ctx, engineProfileID)
+	}
+	a, err := agent_repo.Agent().Find(ctx, agentID)
+	if err != nil || a == nil {
+		return nil, err
+	}
+	return sessionengine.Effective(ctx, a)
 }

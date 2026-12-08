@@ -781,6 +781,9 @@ func TestSend_NewSessionPinsTheDispatchedDeviceAndEngine(t *testing.T) {
 			rec := do(t, rig.h, http.MethodPost, "/ctl/v1/send", testToken, c.body)
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 			assert.Equal(t, pinnedDispatch{c.wantEngine, c.wantDevice}, convs.pinned[100], "pinned before the first turn")
+			require.NotNil(t, rig.chat.lastEnsure)
+			assert.Equal(t, c.wantEngine, rig.chat.lastEnsure.EngineProfileID,
+				"the new session's permission mode follows the engine profile it is pinned to")
 			assert.Equal(t, []int64{c.wantPlanned}, convs.planned, "the dispatch rule is asked about the requested engine")
 			assert.Equal(t, []int64{c.wantEngine}, convs.checkedEngine, "overrides are checked against the final engine profile")
 			require.NotNil(t, rig.chat.lastSend)
