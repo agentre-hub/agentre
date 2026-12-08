@@ -13,6 +13,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import * as React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -23,6 +24,7 @@ import {
   isTranscriptAtBottom,
   loadTranscriptScrollState,
   readScrollMetrics,
+  saveTranscriptScrollState,
 } from "./chat-panel-scroll-state";
 import type { TurnMessage } from "./transcript-turns";
 import { useTranscriptScroll } from "./use-transcript-scroll";
@@ -163,13 +165,31 @@ type HarnessProps = {
   onRender?: () => void;
   sessionId?: number;
   tabKey?: string;
+  /** 挂一个自己订阅流式内容的子组件(宿主不随流式重渲染的那种接法)。 */
+  withLiveChild?: boolean;
 };
+
+// 流式内容的订阅方是宿主下面的一个子组件:它自己随增量重渲染,在 layout effect 里
+// 告诉 hook「新内容已经进了 DOM」—— 宿主(持有 hook 的整块面板)一次都不重渲染。
+let bumpLive: () => void = () => {};
+
+function LiveChild({ onCommit }: { onCommit: () => void }) {
+  const [rev, setRev] = React.useState(0);
+  React.useLayoutEffect(() => {
+    bumpLive = () => setRev((r) => r + 1);
+  }, []);
+  React.useLayoutEffect(() => {
+    onCommit();
+  }, [rev, onCommit]);
+  return <div data-live-rev={rev} />;
+}
 
 function Harness(props: HarnessProps) {
   props.onRender?.();
   const messages = props.messages ?? MESSAGES;
   const {
     followBottom,
+    followLiveContent,
     onScroll,
     scrollToBottom,
     setScrollElement,
@@ -187,6 +207,7 @@ function Harness(props: HarnessProps) {
       {messages.map((m) => (
         <article data-message-id={m.id} key={m.id} />
       ))}
+      {props.withLiveChild ? <LiveChild onCommit={followLiveContent} /> : null}
       {/* 「发送」那条强制跟随的入口:宿主在 send/compact/重跑/编辑 里调它。 */}
       <button data-testid="force-follow" onClick={followBottom} type="button">
         force-follow
@@ -379,6 +400,97 @@ describe("useTranscriptScroll", () => {
       expect(renders).toBe(1);
     }
     expect(queryPill()).toBeNull();
+  });
+
+  // 宿主不随流式重渲染时(只有订阅流的子组件重渲染),liveRevision 不会变;跟随要靠
+  // 那个子组件在提交后调 followLiveContent —— 每个增量都得钉到真实底部。
+  it("Given the host does not re-render on streaming, When the live child commits increments and calls followLiveContent, Then each increment pins to the real bottom", () => {
+    let height = 4_000;
+    let renders = 0;
+    const onRender = () => {
+      renders += 1;
+    };
+    const view = render(
+      <Harness onRender={onRender} tabKey="tab-live-child" withLiveChild />,
+    );
+    const el = scroller(view.container, () => height);
+    act(() => {
+      el.scrollTop = 3_520;
+      fireEvent.scroll(el);
+    });
+
+    for (let i = 1; i <= 3; i++) {
+      renders = 0;
+      act(() => {
+        height += 1_000;
+        bumpLive();
+      });
+      expect(el.scrollTop).toBe(height - CLIENT_HEIGHT);
+      expect(renders).toBe(0);
+    }
+    expect(queryPill()).toBeNull();
+  });
+
+  it("Given the user scrolled up, When the live child commits an increment, Then followLiveContent does not yank the view back to the bottom", () => {
+    let height = 4_000;
+    const view = render(<Harness tabKey="tab-live-child-up" withLiveChild />);
+    const el = scroller(view.container, () => height);
+    act(() => {
+      el.scrollTop = 3_520;
+      fireEvent.scroll(el);
+    });
+    act(() => {
+      el.scrollTop = 300;
+      fireEvent.scroll(el);
+    });
+
+    act(() => {
+      height = 9_000;
+      bumpLive();
+    });
+
+    expect(el.scrollTop).toBe(300);
+    expect(queryPill()).not.toBeNull();
+  });
+
+  // 锚点恢复挂起(锚点消息还没进可见集)时,流式增量也是一次重试的时机 —— 与 liveRevision
+  // 变化时同一条路。
+  it("Given an anchor restore is still pending, When the live child commits an increment, Then followLiveContent retries the restore", () => {
+    saveTranscriptScrollState("tab-live-anchor", {
+      anchorId: 3,
+      anchorOffset: 0,
+      atBottom: false,
+      scrollTop: 300,
+    });
+    const anchors: number[] = [];
+    let anchorReady = false;
+    function AnchorHarness() {
+      const { followLiveContent, setScrollElement } = useTranscriptScroll({
+        active: true,
+        messages: MESSAGES,
+        scrollToAnchor: (id) => {
+          anchors.push(id);
+          return anchorReady;
+        },
+        sessionId: 42,
+        tabKey: "tab-live-anchor",
+      });
+      return (
+        <section data-testid="scroller" ref={setScrollElement}>
+          <LiveChild onCommit={followLiveContent} />
+        </section>
+      );
+    }
+    render(<AnchorHarness />);
+    const tries = anchors.length;
+    expect(tries).toBeGreaterThan(0);
+
+    anchorReady = true;
+    act(() => {
+      bumpLive();
+    });
+
+    expect(anchors.length).toBe(tries + 1);
   });
 
   it("Given a tab resumes while the virtualized height is collapsed, Then it suppresses paint, ignores the collapsed scroll and restores once the height recovers", async () => {

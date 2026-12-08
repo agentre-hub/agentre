@@ -42,7 +42,11 @@ export type TranscriptAnchorScroller = (
 export type UseTranscriptScrollOptions = {
   /** 面板是否是当前活跃 tab。false→true 的那一跳会触发折叠恢复守卫。 */
   active: boolean;
-  /** 流式内容的身份。每变一次做一次「意图驱动」的贴底,值本身不被读。 */
+  /**
+   * 流式内容的身份。每变一次做一次「意图驱动」的贴底,值本身不被读。
+   * 宿主不想为推进它而在每个增量重渲染整块面板时,改由订阅流的子组件调返回值里的
+   * followLiveContent,两条路等价。
+   */
   liveRevision?: unknown;
   /** 用来数「下面还有 N 轮」;同时作为结构性变化(首屏/追加/落定)的信号。 */
   messages: readonly TurnMessage[];
@@ -59,6 +63,12 @@ export type UseTranscriptScrollResult = {
   bottomVisibleId: number | null;
   /** 发送、compact、重跑、编辑这类「无论用户在哪都强制跟随到底」的动作。 */
   followBottom: () => void;
+  /**
+   * 流式内容刚提交进 DOM:在订阅流的那个组件的 layout effect 里调,效果等同 liveRevision
+   * 变了一次(挂起的恢复重试一次 + 意图驱动的贴底)。让宿主不必为了跟随而随每个流式
+   * 增量重渲染持有本 hook 的整块面板。
+   */
+  followLiveContent: () => void;
   /** 挂到滚动容器的 onScroll 上。 */
   onScroll: () => void;
   /** 滚动容器的 DOM 节点(state),给需要它做 props 的子组件。 */
@@ -400,7 +410,9 @@ export function useTranscriptScroll(
     setTranscriptElement(node);
   }, []);
 
-  React.useLayoutEffect(() => {
+  // 存档恢复(锚点优先,像素回退 + 逐次重试)。结构性变化、流式增量、容器挂上都是
+  // 一次重试的时机,见下面的 effect 与 followLiveContent。
+  const restoreSavedScrollState = React.useCallback(() => {
     const el = transcriptRef.current;
     if (!el || !scrollStateKey) {
       return;
@@ -453,7 +465,18 @@ export function useTranscriptScroll(
     }
     pendingScrollRestoreRef.current = null;
     restoredScrollStateKeyRef.current = scrollStateKey;
-  }, [messages, liveRevision, scrollStateKey, sessionId, transcriptElement]);
+  }, [scrollStateKey]);
+
+  // messages / liveRevision / sessionId / transcriptElement 只作重试信号,值不被读。
+  React.useLayoutEffect(() => {
+    restoreSavedScrollState();
+  }, [
+    messages,
+    liveRevision,
+    restoreSavedScrollState,
+    sessionId,
+    transcriptElement,
+  ]);
 
   React.useLayoutEffect(() => {
     if (pendingScrollRestoreRef.current?.key === scrollStateKey) {
@@ -487,7 +510,7 @@ export function useTranscriptScroll(
   // 才解除,见 nextAutoFollow)为真,就随每个流式增量把滚动钉到真实底部。读的是已提交 DOM
   // 的实时 scrollHeight(readScrollMetrics 同步触发 reflow),不是慢一帧的虚拟器 getTotalSize
   // 估值,故不掉队;钉到真实底部后虚拟器的 anchorTo:"end" 也回到容差内、自然协同而非互抢。
-  React.useLayoutEffect(() => {
+  const followLiveIncrement = React.useCallback(() => {
     if (pendingScrollRestoreRef.current?.key === scrollStateKey) {
       return;
     }
@@ -499,7 +522,19 @@ export function useTranscriptScroll(
       return;
     }
     saveBottomScrollPosition(readScrollMetrics(el));
-  }, [liveRevision, scrollStateKey, saveBottomScrollPosition]);
+  }, [scrollStateKey, saveBottomScrollPosition]);
+
+  // liveRevision 只作信号,值不被读。
+  React.useLayoutEffect(() => {
+    followLiveIncrement();
+  }, [liveRevision, followLiveIncrement]);
+
+  // 不经 liveRevision 的同一条路:与上面两个 effect 在 liveRevision 变化时的顺序一致
+  // (先重试恢复,再贴底)。
+  const followLiveContent = React.useCallback(() => {
+    restoreSavedScrollState();
+    followLiveIncrement();
+  }, [followLiveIncrement, restoreSavedScrollState]);
 
   // 面板重新变成活跃 tab 时，由父层 HostedPanel 传入的 active 信号驱动恢复：
   // 若用户切走前停在底部，就补一次 scrollTop=scrollHeight。上面那个 useLayoutEffect
@@ -574,6 +609,7 @@ export function useTranscriptScroll(
     armCollapsedRestore: armCollapsedScrollRestore,
     bottomVisibleId,
     followBottom,
+    followLiveContent,
     onScroll: handleTranscriptScroll,
     scrollElement: transcriptElement,
     scrollRef: transcriptRef,
