@@ -1,9 +1,14 @@
 import { MessageSquare } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useShallow } from "zustand/react/shallow";
 
 import { StatusDot } from "@agentre-hub/agentre-ui";
 import type { chat_svc } from "@/../wailsjs/go/models";
-import type { LiveStream } from "@/stores/chat-streams-store";
+import {
+  primaryTurnStream,
+  useChatStreamsStore,
+  type LiveStream,
+} from "@/stores/chat-streams-store";
 
 /** 最后一条用户消息的正文（文字块拼起来）；还没有用户消息、或只有图片时为 null。 */
 export function lastUserMessageText(
@@ -110,4 +115,24 @@ export function ChatRailSummary({ messages, stream, cwd }: Props) {
       )}
     </div>
   );
+}
+
+type LiveProps = Omit<Props, "stream"> & { sessionId: number };
+
+/**
+ * ChatRailSummary 接上本会话的主轮次流。窄栏只读「正在执行的动作」(挂账的工具 + 块集合),
+ * 这两样只随工具事件变 —— 文字 delta 不让它重渲染,面板也不必为它订阅整条流。
+ */
+export function LiveChatRailSummary({ sessionId, ...props }: LiveProps) {
+  const stream = useChatStreamsStore(
+    useShallow((s) => {
+      const cur = primaryTurnStream(
+        sessionId ? s.streams.get(sessionId) : undefined,
+      );
+      return cur
+        ? { pendingTools: cur.pendingTools, liveBlocks: cur.liveBlocks }
+        : null;
+    }),
+  );
+  return <ChatRailSummary {...props} stream={stream} />;
 }

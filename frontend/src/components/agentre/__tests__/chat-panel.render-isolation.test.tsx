@@ -1,15 +1,18 @@
 /**
  * chat-panel.render-isolation.test.tsx — 流式输出期间的渲染隔离。
  *
- * 契约（spec 2026-11-05 perf-sweep「渲染」）：文字 delta 只重渲染转录区与依赖流状态
- * 的头部元素；composer 不因流更新重渲染；会话级派生（变更 / 后台任务 / 任务进度）
- * 只在块集合变化时重算。
+ * 契约（spec 2026-11-05 perf-sweep「渲染」）：文字 delta 只重渲染转录区（与它自己订阅的
+ * 实时读数）；面板本身（头部 / 工具窗外壳 / composer）不因文字 delta 重渲染；会话级派生
+ * （变更 / 后台任务 / 任务进度）只在块集合变化时重算。
  *
  * 观测点：
  *   - composer：宿主的 ChatComposer 适配层是真的（它的 memo 与回调稳定性正是被测
  *     对象），只把它往下递的共享包外壳换成计数桩 —— 外壳渲染一次就是 composer
  *     重渲染一次。
  *   - 派生：三个派生函数原样执行，外面包一层计数。
+ *   - 面板：头部是真的，外面包一层计数 —— 它是面板函数体每跑一次就重新创建的子元素，
+ *     数它就是数面板重渲染。
+ *   - 转录区：计数桩，数它收到的每一次渲染。
  */
 
 import { act, render, waitFor } from "@testing-library/react";
@@ -18,6 +21,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const probes = vi.hoisted(() => ({
   composerRenders: 0,
+  headerRenders: 0,
+  transcriptRenders: 0,
   lastLiveByMessageId: null as unknown,
 }));
 
@@ -204,8 +209,24 @@ vi.mock("../chat", async (importOriginal) => {
   return {
     ...actual,
     ChatTranscript: (props: { liveByMessageId?: unknown }) => {
+      probes.transcriptRenders += 1;
       probes.lastLiveByMessageId = props.liveByMessageId;
       return null;
+    },
+  };
+});
+
+vi.mock("../chat-panel/chat-panel-header", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../chat-panel/chat-panel-header")>();
+  const React = await import("react");
+  return {
+    ...actual,
+    ChatPanelHeader: (
+      props: React.ComponentProps<typeof actual.ChatPanelHeader>,
+    ) => {
+      probes.headerRenders += 1;
+      return React.createElement(actual.ChatPanelHeader, props);
     },
   };
 });
@@ -251,6 +272,8 @@ function Host({ children }: { children?: React.ReactNode }) {
 
 type Counts = {
   composer: number;
+  header: number;
+  transcript: number;
   backgroundTasks: number;
   taskProgress: number;
 };
@@ -258,6 +281,8 @@ type Counts = {
 function counts(): Counts {
   return {
     composer: probes.composerRenders,
+    header: probes.headerRenders,
+    transcript: probes.transcriptRenders,
     backgroundTasks: vi.mocked(deriveBackgroundTasks).mock.calls.length,
     taskProgress: vi.mocked(deriveTaskProgress).mock.calls.length,
   };
@@ -287,6 +312,8 @@ function liveTextOf(map: unknown): string {
 describe("ChatPanel 流式输出期间的渲染隔离", () => {
   beforeEach(() => {
     probes.composerRenders = 0;
+    probes.headerRenders = 0;
+    probes.transcriptRenders = 0;
     probes.lastLiveByMessageId = null;
     vi.mocked(deriveBackgroundTasks).mockClear();
     vi.mocked(deriveTaskProgress).mockClear();
@@ -335,6 +362,13 @@ describe("ChatPanel 流式输出期间的渲染隔离", () => {
   it("Given 正在流式输出的会话 When 连续到达 5 个文字 delta Then composer 不重渲染", async () => {
     const { before } = await streamFiveDeltas();
     expect(counts().composer).toBe(before.composer);
+  });
+
+  it("Given 正在流式输出的会话 When 连续到达 5 个文字 delta Then 面板（头部）不重渲染，转录区每个 delta 都重渲染", async () => {
+    const { before } = await streamFiveDeltas();
+    const after = counts();
+    expect(after.header).toBe(before.header);
+    expect(after.transcript - before.transcript).toBe(5);
   });
 
   it("Given 正在流式输出的会话 When 到达一个工具块 Then 会话级派生重算", async () => {

@@ -139,6 +139,25 @@ export function primaryStream(
   return best;
 }
 
+/**
+ * primaryTurnStream 取会话此刻的主**轮次**流 = 最近开的那条非后台流。
+ *
+ * 后台 subagent 活动流(LiveStream.background)不是一轮在跑,不参与「这个会话此刻有轮次在跑」
+ * 的会话级读数(typing 指示器 / 停止键 / 进度 / 窄栏的当前动作)。
+ */
+
+export function primaryTurnStream(
+  perMessage: ReadonlyMap<number, LiveStream> | null | undefined,
+): LiveStream | null {
+  if (!perMessage || perMessage.size === 0) return null;
+  let best: LiveStream | null = null;
+  for (const s of perMessage.values()) {
+    if (s.background) continue;
+    if (!best || s.streamStartedAt >= best.streamStartedAt) best = s;
+  }
+  return best;
+}
+
 /** hasSessionStream 判会话是否有任意一条流在跑。 */
 
 export function hasSessionStream(
