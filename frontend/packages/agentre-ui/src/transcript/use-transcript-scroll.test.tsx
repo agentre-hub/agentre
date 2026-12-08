@@ -159,11 +159,14 @@ type HarnessProps = {
   active?: boolean;
   liveRevision?: unknown;
   messages?: TurnMessage[];
+  /** 每次 Harness 函数体执行都调一次,用来数宿主的渲染次数。 */
+  onRender?: () => void;
   sessionId?: number;
   tabKey?: string;
 };
 
 function Harness(props: HarnessProps) {
+  props.onRender?.();
   const messages = props.messages ?? MESSAGES;
   const {
     followBottom,
@@ -345,6 +348,37 @@ describe("useTranscriptScroll", () => {
     });
 
     expect(el.scrollTop).toBe(300);
+  });
+
+  // 贴底跟随每个流式增量都会存一次快照;药丸状态与视口下沿边界此时都没变。照样
+  // setState 会让宿主(整个 ChatPanel)每帧多跑一遍函数体再被 React 丢弃。
+  it("Given the view follows the bottom, When streaming increments land, Then the host renders once per increment because the snapshot state did not change", () => {
+    let height = 4_000;
+    let renders = 0;
+    const onRender = () => {
+      renders += 1;
+    };
+    const view = render(
+      <Harness liveRevision={0} onRender={onRender} tabKey="tab-quiet" />,
+    );
+    const el = scroller(view.container, () => height);
+    act(() => {
+      el.scrollTop = 3_520;
+      fireEvent.scroll(el);
+    });
+
+    for (let rev = 1; rev <= 3; rev++) {
+      renders = 0;
+      act(() => {
+        height += 1_000;
+        view.rerender(
+          <Harness liveRevision={rev} onRender={onRender} tabKey="tab-quiet" />,
+        );
+      });
+      expect(el.scrollTop).toBe(height - CLIENT_HEIGHT);
+      expect(renders).toBe(1);
+    }
+    expect(queryPill()).toBeNull();
   });
 
   it("Given a tab resumes while the virtualized height is collapsed, Then it suppresses paint, ignores the collapsed scroll and restores once the height recovers", async () => {
