@@ -4,6 +4,10 @@ import (
 	"testing"
 
 	"github.com/cago-frame/agents/agent/blocks"
+	"github.com/cago-frame/cago/pkg/consts"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/view"
@@ -101,4 +105,44 @@ func noticeOnlyAssistantMessage(t *testing.T, id int64) *chat_entity.Message {
 		t.Fatalf("SetBlocks: %v", err)
 	}
 	return m
+}
+
+// sess-5405:自主续轮不占轮次锁(不进 activeCancels),中途打开会话时 LoadSession 曾回空
+// ActiveStream —— 前端没有流可挂,这一轮之后的实时内容(包括 ExitPlanMode 审批卡)
+// 全都收不到,界面只剩一个等待态。在跑的自主续轮也要给出它的流名;收口之后不再给。
+func TestLoadSession_ActiveStreamCoversAutonomousTurn(t *testing.T) {
+	cases := []struct {
+		name    string
+		settled bool
+		want    string
+	}{
+		{name: "autonomous turn in flight → its stream", want: StreamName(9, 42)},
+		{name: "autonomous turn settled → no stream", settled: true, want: ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m, ctx := setupDirectRunTest(t)
+			s := NewChat(NoopEmitter{}).(*chatSvc)
+
+			m.session.EXPECT().Find(ctx, int64(9)).Return(&chat_entity.Session{
+				ID: 9, AgentID: 7, AgentStatus: "waiting", Status: consts.ACTIVE,
+			}, nil)
+			m.agent.EXPECT().Find(ctx, int64(7)).Return(nil, nil)
+			m.message.EXPECT().FillBlocks(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
+			m.message.EXPECT().ListMeta(ctx, int64(9)).Return([]*chat_entity.Message{
+				{ID: 41, SessionID: 9, Role: "user", BlocksJSON: "[]", Seq: 1},
+				{ID: 42, SessionID: 9, Role: "assistant", BlocksJSON: "[]", Seq: 2, TurnTrigger: "background_task"},
+			}, nil)
+
+			// 自主续轮开轮时的登记(emitStarted → peerTurnOpened),没有 activeCancels。
+			s.peerTurnOpened(9, StreamName(9, 42))
+			if tc.settled {
+				s.peerTurnSettled(ctx, 9, StreamName(9, 42))
+			}
+
+			resp, err := s.LoadSession(ctx, &LoadSessionRequest{SessionID: 9})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, resp.Session.ActiveStream)
+		})
+	}
 }
