@@ -24,6 +24,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/syncgate"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
@@ -77,7 +78,8 @@ func engineProfileCarriesSettings(be *engine_profile_entity.Backend) bool {
 }
 
 // resolveTurnEngineProfile 决定这一轮用哪份账号引擎配置。run 与 goal 共用这一份,
-// 不另写第二份。
+// 不另写第二份。空壳一轮的 profile 已叠上 agentSyncID 那名成员的覆盖(见 withMemberOverride),
+// 所以缓存的也是叠好的那份。
 //
 // cached/hasCached 是 Pi 同一轮三次调用（register / prepare / start）第一次解出的结果:
 // 快照可能在三次之间到达或删掉这份配置,三次必须按同一份跑。它只给同一种请求用：登记时是
@@ -89,6 +91,7 @@ func (h *RuntimeHandlers) resolveTurnEngineProfile(
 	conversationID string,
 	be *engine_profile_entity.Backend,
 	requestSyncID string,
+	agentSyncID string,
 	cached turnEngineProfile,
 	hasCached bool,
 ) (turnEngineProfile, error) {
@@ -154,7 +157,37 @@ func (h *RuntimeHandlers) resolveTurnEngineProfile(
 		return turnEngineProfile{}, h.refuseEngineProfileInvalid(ctx, conversationID, target,
 			"type-mismatch", "runtime.run: the engine profile is a different runtime than the request")
 	}
+	profile = h.withMemberOverride(profile, target, agentSyncID)
 	return turnEngineProfile{syncID: target, profile: profile, overlay: true, stub: true, epoch: epoch}, nil
+}
+
+// withMemberOverride 给空壳一轮叠上成员那一层(规格「会话 > 成员 > 引擎配置」):快照里有这名
+// 成员、它生效的正是这一轮的配置时,按共享规则把适用的覆盖写进配置的模型 / CLI 模型 / 力度,
+// 不适用的那一项保持配置的值。会话那一层不在这里 —— 请求上的供应商与模型由 resolveTarget、
+// CLI 模型由 runtime、力度由 Run 在之后叠上,非空就胜过这里的值。
+//
+// 桌面端交来的完整配置不走这里:桌面端已经按三层解析好了。
+func (h *RuntimeHandlers) withMemberOverride(
+	profile enginesnapshot.Profile, profileSyncID, agentSyncID string,
+) enginesnapshot.Profile {
+	if h.deps.MemberForSyncID == nil {
+		return profile
+	}
+	member, ok := h.deps.MemberForSyncID(agentSyncID)
+	if !ok || !dispatch.SessionUsesMemberEngine(profileSyncID, member.EngineProfileSyncID) {
+		return profile
+	}
+	resolved := dispatch.ApplyMemberOverride(member.Override, dispatch.OverrideProfile{
+		Runtime:         profile.Type,
+		ProviderKey:     profile.ProviderKey,
+		ModelKey:        profile.ModelKey,
+		CLIDefaultModel: profile.DefaultModel,
+		ReasoningEffort: profile.ReasoningEffort,
+	})
+	profile.ModelKey = resolved.ModelKey
+	profile.DefaultModel = resolved.CLIModel
+	profile.ReasoningEffort = resolved.ReasoningEffort
+	return profile
 }
 
 // refuseUnsuppliedAccountProvider 在任何副作用之前拒绝一轮：版本不一致，而它要的供应商既不是
