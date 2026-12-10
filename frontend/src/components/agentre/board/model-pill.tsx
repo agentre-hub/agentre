@@ -1,6 +1,7 @@
 import * as React from "react";
 
 import {
+  ProviderPillResolution,
   ProviderPillTrigger,
   resolveProviderPillState,
   type ModelTarget,
@@ -24,6 +25,8 @@ export type BoardModelPillProps = {
   backendType: string;
   /** Agent 自己绑的供应商；`undefined` = 还不知道，不能当成「没绑」。 */
   boundProviderKey?: string | null;
+  /** Agent 生效的模型（已含成员覆盖，或所选引擎配置的模型）；空/null = 供应商默认。 */
+  boundModelKey?: string | null;
   providerKey: string;
   modelKey: string;
   onChange: (target: ModelTarget) => void;
@@ -44,6 +47,7 @@ export function BoardModelPill({
   className,
   backendType,
   boundProviderKey,
+  boundModelKey,
   providerKey,
   modelKey,
   onChange,
@@ -103,11 +107,21 @@ export function BoardModelPill({
     () =>
       resolveProviderPillState({
         boundProviderKey,
-        boundModelKey: null,
+        boundModelKey: boundModelKey ?? null,
         target,
         catalog,
       }),
-    [boundProviderKey, catalog, target],
+    [boundModelKey, boundProviderKey, catalog, target],
+  );
+  const boundState = React.useMemo(
+    () =>
+      resolveProviderPillState({
+        boundProviderKey,
+        boundModelKey: boundModelKey ?? null,
+        target: { providerKey: "", modelKey: "" },
+        catalog,
+      }),
+    [boundModelKey, boundProviderKey, catalog],
   );
 
   const invalid = pillState.mode === "invalid";
@@ -138,6 +152,15 @@ export function BoardModelPill({
       error={catalogError || failed}
       disabled={disabled || !isProviderSelectableBackend(backendType)}
       invalid={invalid}
+      specialSublabel={
+        <ProviderPillResolution
+          boundProviderType={boundState.providerType}
+          boundProviderLabel={boundState.providerLabel}
+          boundModelLabel={boundState.modelLabel}
+          boundCliLogin={boundState.cliLogin}
+          fallbackLabel={boundState.resolutionLabel}
+        />
+      }
       triggerLabel={<ProviderPillTrigger state={pillState} />}
       data-testid="board-model-pill"
       aria-label={t("issues.exec.modelAria")}

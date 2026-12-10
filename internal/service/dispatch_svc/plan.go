@@ -288,9 +288,14 @@ func (s *dispatchSvc) input(
 		Type: profile.Type, Name: profile.Name, ProviderKey: profile.LLMProviderKey,
 		Config: profile.Config(),
 	})
+	modelKey, cliModel, effort, err := s.engineFollowValues(ctx, req, agent, profile)
+	if err != nil {
+		return dispatch.Input{}, EngineView{}, err
+	}
 	engine := EngineView{
 		ID: profile.ID, Name: profile.Name, Runtime: profile.Type,
-		ModelSource: string(in.Engine.ModelSource), ProviderKey: profile.LLMProviderKey, ModelKey: profile.LLMModelKey,
+		ModelSource: string(in.Engine.ModelSource), ProviderKey: profile.LLMProviderKey,
+		ModelKey: modelKey, CLIModel: cliModel, ReasoningEffort: effort,
 	}
 	if len(in.Engine.ProviderKeys) > 0 {
 		rows, err := s.Providers.ListByKeysAnyStatus(ctx, in.Engine.ProviderKeys)
@@ -302,6 +307,40 @@ func (s *dispatchSvc) input(
 		engine.ProviderName = in.Providers[in.Engine.ProviderKeys[0]].Name
 	}
 	return in, engine, nil
+}
+
+// engineFollowValues 算新会话草稿「跟随」应显示的模型与力度：用的是成员生效的那份引擎配置
+// 时按共享规则叠上成员覆盖（spec 2026-12-10 决策 3/4）；改用别的配置或无成员时是配置本身的值。
+func (s *dispatchSvc) engineFollowValues(
+	ctx context.Context, req PlanRequest, agent *agent_entity.Agent, profile *engine_profile_entity.EngineProfile,
+) (modelKey, cliModel, effort string, err error) {
+	modelKey, cliModel, effort = profile.LLMModelKey, profile.DefaultModel, profile.ReasoningEffort
+	if agent == nil {
+		return modelKey, cliModel, effort, nil
+	}
+	o := agent.GetMemberOverride()
+	if o.Model == nil && o.ReasoningEffort == "" {
+		return modelKey, cliModel, effort, nil
+	}
+	usesMember := req.EngineProfileID == 0
+	if !usesMember {
+		member, err := s.Engines.Effective(ctx, agent.ID)
+		if err != nil {
+			return "", "", "", err
+		}
+		usesMember = member != nil && dispatch.SessionUsesMemberEngine(profile.ID, member.ID)
+	}
+	if !usesMember {
+		return modelKey, cliModel, effort, nil
+	}
+	m := agent.MemberModelFor(dispatch.OverrideProfileFrom(syncwire.EngineProfilePayload{
+		Type:            profile.Type,
+		ProviderKey:     profile.LLMProviderKey,
+		ModelKey:        profile.LLMModelKey,
+		ReasoningEffort: profile.ReasoningEffort,
+		Config:          profile.Config(),
+	}))
+	return m.ModelKey, m.CLIModel, m.ReasoningEffort, nil
 }
 
 // projectPaths 项目在每台设备上的路径：本机看项目自己的路径（判据是 LocalPathMissing 状态

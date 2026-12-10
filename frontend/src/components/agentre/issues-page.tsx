@@ -433,31 +433,43 @@ function TaskFormDialog({
   );
 
   const modelTargetPort = React.useCallback(
-    (ctx: ExecPillContext) => (
-      <BoardModelPill
-        className={ctx.className}
-        // 选了引擎配置就按它的运行时过兼容判据，「跟随成员」时才退回 Agent 自己那个。
-        // 拿 Agent 那个一路用到底的话，挑一份 codex 的引擎配置，模型仍按 claudecode 筛。
-        backendType={
-          engine?.type ?? agentByID.get(ctx.agentId)?.backendType ?? ""
-        }
-        boundProviderKey={
-          engine
-            ? engine.llmProviderKey
-            : agentByID.get(ctx.agentId)?.llmProviderKey
-        }
-        providerKey={exec.llmProviderKey}
-        modelKey={exec.llmModelKey}
-        onChange={(target) =>
-          setExec((current) => ({
-            ...current,
-            llmProviderKey: target.providerKey ?? "",
-            llmModelKey: target.modelKey ?? "",
-          }))
-        }
-        disabled={ctx.disabled}
-      />
-    ),
+    (ctx: ExecPillContext) => {
+      const agent = agentByID.get(ctx.agentId) as
+        | (AgentSlim & {
+            llmModelKey?: string;
+            engineProfileId?: number;
+          })
+        | undefined;
+      const usesMemberEngine =
+        !engine ||
+        (agent?.engineProfileId != null &&
+          agent.engineProfileId > 0 &&
+          engine.id === agent.engineProfileId);
+      return (
+        <BoardModelPill
+          className={ctx.className}
+          // 选了引擎配置就按它的运行时过兼容判据，「跟随成员」时才退回 Agent 自己那个。
+          // 拿 Agent 那个一路用到底的话，挑一份 codex 的引擎配置，模型仍按 claudecode 筛。
+          backendType={engine?.type ?? agent?.backendType ?? ""}
+          boundProviderKey={
+            engine ? engine.llmProviderKey : agent?.llmProviderKey
+          }
+          boundModelKey={
+            usesMemberEngine ? agent?.llmModelKey : engine.llmModelKey
+          }
+          providerKey={exec.llmProviderKey}
+          modelKey={exec.llmModelKey}
+          onChange={(target) =>
+            setExec((current) => ({
+              ...current,
+              llmProviderKey: target.providerKey ?? "",
+              llmModelKey: target.modelKey ?? "",
+            }))
+          }
+          disabled={ctx.disabled}
+        />
+      );
+    },
     [agentByID, engine, exec.llmModelKey, exec.llmProviderKey],
   );
 

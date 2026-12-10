@@ -29,6 +29,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/idgen"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 
 	// 显式 blank import 触发本地 runtime 子包 init() 把 *Runtime 注册到 RuntimeFor。
@@ -460,9 +461,19 @@ func (s *chatSvc) ListAgents(ctx context.Context, _ *ListAgentsRequest) (*ListAg
 			SessionIDs:    ids,
 		}
 		if p := profiles[a.ID]; p != nil {
+			m := a.MemberModelFor(dispatch.OverrideProfileFrom(syncwire.EngineProfilePayload{
+				Type:            p.Type,
+				ProviderKey:     p.LLMProviderKey,
+				ModelKey:        p.LLMModelKey,
+				ReasoningEffort: p.ReasoningEffort,
+				Config:          p.Config(),
+			}))
 			item.BackendType = p.Type
-			item.AgentCLIModel = p.DefaultModel
+			item.EngineProfileID = p.ID
+			item.AgentCLIModel = m.CLIModel
 			item.LLMProviderKey = p.LLMProviderKey
+			item.LLMModelKey = m.ModelKey
+			item.ReasoningEffort = m.ReasoningEffort
 			if engine_profile_entity.BackendType(p.Type) == engine_profile_entity.TypeClaudeCode {
 				// 仅 claudecode 透出；entity.Check 限定其它后端为空串。
 				item.DefaultPermissionMode = p.DefaultPermissionMode
