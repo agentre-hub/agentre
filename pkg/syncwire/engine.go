@@ -62,6 +62,17 @@ type EngineSnapshot struct {
 	EngineProfiles []SnapshotEngineProfile `json:"engine_profiles"`
 	// CLIPaths 是**这台设备**按运行时类型的 CLI 路径覆盖;没有的运行时走 PATH。
 	CLIPaths []SnapshotCLIPath `json:"cli_paths"`
+	// Members 是账号下每名成员生效的引擎配置与覆盖:只点名引擎配置的一轮据此补上成员的
+	// 模型 / 力度覆盖。
+	Members []SnapshotMember `json:"members"`
+}
+
+// SnapshotMember 是一名成员:同步标识、它**生效**的引擎配置(成员 → 部门链 → 账号默认解析后
+// 的结果,空 = 一份都没有)与它的覆盖(内嵌,与成员载荷同一组键)。
+type SnapshotMember struct {
+	SyncID              string `json:"sync_id"`
+	EngineProfileSyncID string `json:"engine_profile_sync_id"`
+	MemberOverride
 }
 
 // SnapshotProvider 是一个供应商的元数据:名称、类型、端点、模型目录与「谁能连到」。

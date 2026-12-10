@@ -17,6 +17,9 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
+// otherVersion 是 server 报告的另一个版本:由当前契约版本推导,升版本时永远不会与它相等。
+const otherVersion = syncwire.ContractVersion + "-other"
+
 // versionDoer 是进程内的 server：healthz 可以停住，按 version 答三种请求。
 type versionDoer struct {
 	mu       sync.Mutex
@@ -73,13 +76,13 @@ func versionManager(t *testing.T, d *versionDoer, opts Options) *Manager {
 // 全部到达之后才发出），没有别的请求；不是每个触发一次。
 func TestManager_GivenABurstOfTriggersWhilePaused_ThenTheyShareOneMoreCheck(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		d := &versionDoer{version: "0.2.0"}
+		d := &versionDoer{version: otherVersion}
 		m := versionManager(t, d, Options{})
 		require.Error(t, m.Pull(t.Context()))
 		d.take()
 
 		gate := make(chan struct{})
-		d.set("0.2.0", gate)
+		d.set(otherVersion, gate)
 		m.PullAsync(context.Background(), "first")
 		synctest.Wait()
 		require.Equal(t, []string{"/v1/healthz"}, d.take())
@@ -104,7 +107,7 @@ func TestManager_GivenRecovery_ThenItIsAnnouncedOnceInsteadOfAnOrdinaryApply(t *
 		OnApplied: func() { applied.Add(1) }, OnRecovered: func() { recovered.Add(1) },
 	})
 	require.NoError(t, m.Pull(t.Context()))
-	d.set("0.2.0", nil)
+	d.set(otherVersion, nil)
 	require.Error(t, m.Pull(t.Context()))
 	d.set(syncwire.ContractVersion, nil)
 	require.NoError(t, m.Pull(t.Context()))
@@ -113,7 +116,7 @@ func TestManager_GivenRecovery_ThenItIsAnnouncedOnceInsteadOfAnOrdinaryApply(t *
 
 	applied.Store(0)
 	m = versionManager(t, d, Options{OnApplied: func() { applied.Add(1) }})
-	d.set("0.2.0", nil)
+	d.set(otherVersion, nil)
 	require.Error(t, m.Pull(t.Context()))
 	d.set(syncwire.ContractVersion, nil)
 	require.NoError(t, m.Pull(t.Context()))
@@ -131,7 +134,7 @@ func TestManager_GivenALastCopy_WhenPausedAndResumed_ThenItIsHiddenAndThenServed
 	resolves := func() bool { _, ok := m.ResolvePinnedEngineProfile("eng-deleted"); return ok }
 	require.True(t, resolves())
 
-	d.set("0.2.0", nil)
+	d.set(otherVersion, nil)
 	require.Error(t, m.Pull(t.Context()))
 	assert.False(t, resolves())
 	d.set(syncwire.ContractVersion, nil)
@@ -155,7 +158,7 @@ func TestManager_GivenItsOwnGate_WhenTheAccountIsLoggedInAgain_ThenTheOldSnapsho
 // Given 暂停，When 取完 server 地址与凭据、还没核对版本时换了账号，Then 用旧凭据拉到的快照不落
 // 到新账号上：凭条认的是取凭据之前的那个连接。
 func TestManager_GivenTheAccountChangesBeforeTheRecheck_ThenTheOldAccountsSnapshotIsNotApplied(t *testing.T) {
-	d := &versionDoer{version: "0.2.0"}
+	d := &versionDoer{version: otherVersion}
 	m := versionManager(t, d, Options{})
 	require.Error(t, m.Pull(t.Context()))
 	d.set(syncwire.ContractVersion, nil)

@@ -20,6 +20,9 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
+// otherSyncVersion 是 server 报告的另一个同步契约版本:由当前版本推导,升版本时永远不会与它相等。
+const otherSyncVersion = syncwire.ContractVersion + "-other"
+
 // versionGateTransport 给 fakeTransport 接上引擎消费的版本状态口。
 type versionGateTransport struct {
 	*fakeTransport
@@ -60,7 +63,7 @@ func (v *versionGateTransport) setPaused(paused bool) {
 	defer v.mu.Unlock()
 	v.mismatch, v.next = nil, nil
 	if paused {
-		m := &syncwire.VersionMismatch{ServerVersion: "0.2.0", ClientVersion: syncwire.ContractVersion}
+		m := &syncwire.VersionMismatch{ServerVersion: otherSyncVersion, ClientVersion: syncwire.ContractVersion}
 		v.mismatch, v.next = m, m
 	}
 }
@@ -90,7 +93,7 @@ func withVersionGate(h *harness, mismatch *syncwire.VersionMismatch) *versionGat
 
 func TestSyncOnce_GivenPaused_RechecksHealthzBeforeDoingAnySyncWork(t *testing.T) {
 	h := newHarness(t, true)
-	gate := withVersionGate(h, &syncwire.VersionMismatch{ServerVersion: "0.2.0", ClientVersion: syncwire.ContractVersion})
+	gate := withVersionGate(h, &syncwire.VersionMismatch{ServerVersion: otherSyncVersion, ClientVersion: syncwire.ContractVersion})
 
 	// 仍然不同：这一轮一行都不发，展示的版本更新为最新一次 healthz 的答案。
 	gate.next = &syncwire.VersionMismatch{ServerVersion: "0.3.0", ClientVersion: syncwire.ContractVersion}
@@ -137,7 +140,7 @@ var ErrVersionNetworkForTest = errors.New("healthz down")
 // healthz；轮询 / 用户「立即重试」仍按既有节奏检查。
 func TestAccountChannelSignal_WhilePaused_DoesNotStormHealthz(t *testing.T) {
 	h := newHarness(t, true)
-	gate := withVersionGate(h, &syncwire.VersionMismatch{ServerVersion: "0.2.0", ClientVersion: syncwire.ContractVersion})
+	gate := withVersionGate(h, &syncwire.VersionMismatch{ServerVersion: otherSyncVersion, ClientVersion: syncwire.ContractVersion})
 
 	for i := 0; i < 10; i++ {
 		h.svc.syncOnceForSignal(context.Background(), "signal")
@@ -155,7 +158,7 @@ func TestPull_GivenVersionMismatch_ThenCursorAndDeferredQueueStayPut(t *testing.
 	h := newHarness(t, true)
 	withVersionGate(h, nil)
 	stopped := &syncwire.VersionMismatchError{VersionMismatch: syncwire.VersionMismatch{
-		ServerVersion: "0.2.0", ClientVersion: syncwire.ContractVersion,
+		ServerVersion: otherSyncVersion, ClientVersion: syncwire.ContractVersion,
 	}}
 
 	page := &syncwire.PullPage{
@@ -204,7 +207,7 @@ func TestPush_GivenVersionMismatch_ThenQueueIsNotDropped(t *testing.T) {
 	withVersionGate(h, nil)
 	h.transport.results = func([]syncwire.PushItem) ([]syncwire.PushResult, error) {
 		return nil, &syncwire.VersionMismatchError{VersionMismatch: syncwire.VersionMismatch{
-			ServerVersion: "0.2.0", ClientVersion: syncwire.ContractVersion,
+			ServerVersion: otherSyncVersion, ClientVersion: syncwire.ContractVersion,
 		}}
 	}
 
@@ -323,7 +326,7 @@ func TestRebase_GivenMismatchMidSnapshot_ThenTheNextRoundFinishesIt(t *testing.T
 		localsync.ErrCursorUnknown,
 		nil,
 		&syncwire.VersionMismatchError{VersionMismatch: syncwire.VersionMismatch{
-			ServerVersion: "0.2.0", ClientVersion: syncwire.ContractVersion,
+			ServerVersion: otherSyncVersion, ClientVersion: syncwire.ContractVersion,
 		}},
 	}
 	h.transport.pages = []*syncwire.PullPage{remote}

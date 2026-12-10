@@ -424,7 +424,7 @@ func TestAgentAdapter_LoadAvatarVersionMismatch_StopsBeforeAgentPayload(t *testi
 	syncstate_repo.RegisterSyncState(state)
 
 	mismatch := &syncwire.VersionMismatchError{VersionMismatch: syncwire.VersionMismatch{
-		ServerVersion: "0.2.0", ClientVersion: syncwire.ContractVersion,
+		ServerVersion: otherSyncVersion, ClientVersion: syncwire.ContractVersion,
 	}}
 	avatar := &stubAvatarTransport{putErrs: []error{mismatch, nil}}
 	ad := &agentAdapter{avatar: avatar}
@@ -467,7 +467,7 @@ func TestAgentAdapter_ApplyAvatarVersionMismatch_StopsBeforeTheRowIsWritten(t *t
 	agent_repo.RegisterAgent(agents)
 
 	mismatch := &syncwire.VersionMismatchError{VersionMismatch: syncwire.VersionMismatch{
-		ServerVersion: "0.2.0", ClientVersion: syncwire.ContractVersion,
+		ServerVersion: otherSyncVersion, ClientVersion: syncwire.ContractVersion,
 	}}
 	hash := avatarHash(testAvatarDataURL)
 	avatar := &stubAvatarTransport{getContent: testAvatarDataURL, getErrs: []error{mismatch, nil}}
