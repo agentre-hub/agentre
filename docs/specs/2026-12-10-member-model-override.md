@@ -2,7 +2,7 @@
 
 > Status: Approved
 > Owner: desktop app、agentre-server 维护者（同步契约 `pkg/syncwire` 成对交付）
-> Last updated: 2026-12-10
+> Last updated: 2026-12-10（修订：控制台 / 账号模式会话经账号快照解析）
 
 **Objective:** 成员在引用一份引擎配置的同时，可以只换这名成员用的型号与思考力度；不再为了「同一套设置、换个模型」复制整份引擎配置。
 
@@ -86,7 +86,7 @@
 
 - **本机与 agentred**：桌面端开一轮时把「会话 > 成员 > 引擎配置」解析好的模型与力度随开一轮的请求下发，与今天下发会话覆盖、引擎配置的方式相同。开一轮的请求不需要改动。
 - **派到另一台桌面端**：接收方用自己同步到的成员数据解析，规则相同。
-- **控制台、账号模式 agrctl 开的会话**：今天由 server 派到 agentred、只按账号快照里的引擎配置跑（`internal/daemon/handlers/engine_profile.go:86`），没有成员数据。本轮起 server 也按「会话 > 成员 > 引擎配置」解析，随开一轮的请求下发，与桌面端结果一致。
+- **控制台、账号模式 agrctl 开的会话**：开一轮的请求由浏览器与 agrctl 自己拼，只点名引擎配置，由 agentred 按账号快照补齐设置（`internal/pkg/ctlaccount/send.go:382-424`、`internal/daemon/handlers/engine_profile.go:270-289`）；请求里带着成员的同步 id。本轮起账号快照增加每名成员的覆盖与成员生效的引擎配置，agentred 按「会话 > 成员 > 引擎配置」与「不适用的判定」解析；改了覆盖，跟随的会话在 agentred 收到新快照后的下一轮生效。
 
 ## 控制台（agentre-server web）
 
@@ -96,6 +96,7 @@
 
 - 成员的同步载荷在引擎设置里增加：模型覆盖（来源、供应商的模型或 CLI 模型）与力度覆盖。键缺省表示没有覆盖。
 - server 把成员存为整份同步载荷，增加的只是载荷里的键，server 不需要迁移；控制台写成员时只合并它发来的键，不清掉别的键。
+- agentred 拉取的账号快照增加成员一节：每名成员的同步 id、生效的引擎配置与覆盖。快照仍不含任何 key。
 - 同步契约版本从 0.1.0 升到 0.2.0。版本不一致的两端沿用现有处理：同步请求被拒绝，界面显示两端版本、提示使用同一版本。
 - 协议（`pkg/wire`）：ctl 的成员消息增加模型与力度覆盖（读写）及其生效值，协议版本升一档。开一轮的请求不变。
 - 桌面端、agentred、agrctl、server 同一批升级；跨代对端沿用现有的版本不一致处理。
@@ -136,7 +137,8 @@
 | 成员服务（mockgen 注入仓储） | 设 / 清模型与力度覆盖；换引擎时来源不一致清模型、留力度，一致都留；覆盖写入后通知同步 | `internal/service/agent_svc` 现有引擎设置测试 |
 | 对话服务的一轮解析 | 会话 > 成员 > 引擎配置：供应商模型、CLI 模型、力度三项；会话改用别的引擎配置时不用成员覆盖；不适用的覆盖被忽略；本机与 agentred 下发的值；`LoadSession` 与新会话的「跟随」值 | `internal/service/chat_svc` 现有 effective_llm / cli_model / 力度测试 |
 | 同步契约与适配 | 载荷新键往返、键缺省 = 无覆盖、版本号 | `pkg/syncwire/payload_test.go`、`guard_test.go`，`internal/service/sync_svc` adapter 测试 |
-| server | 控制台写成员只合并发来的键；读接口字段守卫；控制台 / 账号模式开的一轮按成员覆盖解析 | `agentre-server/internal/repository/orgwrite`、`workspace_ctr` guard 测试 |
+| server | 控制台写成员只合并发来的键；读接口字段守卫；账号快照的成员一节（生效引擎配置与覆盖） | `agentre-server/internal/repository/orgwrite`、`workspace_ctr` guard 测试 |
+| agentred（daemon handlers） | 只点名引擎配置的一轮按快照里的成员覆盖解析；会话自己的值优先；成员生效配置不是这一份或覆盖不适用时不用；快照更新后下一轮生效 | `internal/daemon/handlers` 现有 engine_profile / runtime 测试 |
 | agrctl（ctlcmd + 桌面端 / server 的 ctl 服务） | `get agent` 的模型与力度显示（成员设定 / 跟随 / 不适用）；`update agent` 三个参数的取值、`follow` 清除与各条用法错误；账号模式写入 | `internal/cli/ctlcmd` 资源命令测试、`internal/service/ctl_svc`、`agentre-server/internal/service/ctl_svc` |
 | 共享 UI 组件（vitest） | 模型 / 力度两行的跟随、已覆盖、CLI 来源、不适用、不显示五种状态；力度「默认」的跟随文案；索引行尾型号 | `frontend/packages/agentre-ui` 的 org 与 model-target-picker 现有测试 |
 
