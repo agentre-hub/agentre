@@ -3,12 +3,24 @@ import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 
 import { cn } from "../lib/utils";
+import { releasePortalScrollLock } from "./scroll-lock";
 import { TOUCH_MENU_ROW, TouchProvider, useTouch } from "./touch";
 
+const DropdownMenuModalContext = React.createContext(true);
+
 function DropdownMenu({
+  modal = true,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Root>) {
-  return <DropdownMenuPrimitive.Root data-slot="dropdown-menu" {...props} />;
+  return (
+    <DropdownMenuModalContext.Provider value={modal}>
+      <DropdownMenuPrimitive.Root
+        data-slot="dropdown-menu"
+        modal={modal}
+        {...props}
+      />
+    </DropdownMenuModalContext.Provider>
+  );
 }
 
 function DropdownMenuPortal({
@@ -37,6 +49,8 @@ function DropdownMenuContent({
   collisionPadding = 8,
   sticky = "always",
   touch,
+  onWheel,
+  onTouchMove,
   children,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content> & {
@@ -44,6 +58,7 @@ function DropdownMenuContent({
   touch?: boolean;
 }) {
   const inherited = useTouch();
+  const modal = React.useContext(DropdownMenuModalContext);
   return (
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
@@ -53,9 +68,17 @@ function DropdownMenuContent({
         collisionPadding={collisionPadding}
         sticky={sticky}
         className={cn(
-          "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-[8rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-md bg-popover p-1 text-popover-foreground shadow-overlay motion-safe:data-[side=bottom]:slide-in-from-top-2 motion-safe:data-[side=left]:slide-in-from-right-2 motion-safe:data-[side=right]:slide-in-from-left-2 motion-safe:data-[side=top]:slide-in-from-bottom-2 motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0 motion-safe:data-[state=closed]:zoom-out-95 motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=open]:zoom-in-95",
+          "z-50 max-h-(--radix-dropdown-menu-content-available-height) min-w-[8rem] origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto overscroll-contain rounded-md bg-popover p-1 text-popover-foreground shadow-overlay motion-safe:data-[side=bottom]:slide-in-from-top-2 motion-safe:data-[side=left]:slide-in-from-right-2 motion-safe:data-[side=right]:slide-in-from-left-2 motion-safe:data-[side=top]:slide-in-from-bottom-2 motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0 motion-safe:data-[state=closed]:zoom-out-95 motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=open]:zoom-in-95",
           className,
         )}
+        onWheel={(event) => {
+          onWheel?.(event);
+          releasePortalScrollLock(event, modal);
+        }}
+        onTouchMove={(event) => {
+          onTouchMove?.(event);
+          releasePortalScrollLock(event, modal);
+        }}
         {...props}
       >
         <TouchProvider touch={touch ?? inherited}>{children}</TouchProvider>

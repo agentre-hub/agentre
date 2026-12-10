@@ -2,8 +2,20 @@ import * as React from "react";
 import { Popover as PopoverPrimitive } from "radix-ui";
 
 import { cn } from "../lib/utils";
+import { releasePortalScrollLock } from "./scroll-lock";
 
-const Popover = PopoverPrimitive.Root;
+const PopoverModalContext = React.createContext(false);
+
+function Popover({
+  modal = false,
+  ...props
+}: React.ComponentProps<typeof PopoverPrimitive.Root>) {
+  return (
+    <PopoverModalContext.Provider value={modal}>
+      <PopoverPrimitive.Root modal={modal} {...props} />
+    </PopoverModalContext.Provider>
+  );
+}
 const PopoverTrigger = PopoverPrimitive.Trigger;
 const PopoverAnchor = PopoverPrimitive.Anchor;
 
@@ -11,19 +23,30 @@ function PopoverContent({
   className,
   align = "start",
   sideOffset = 6,
+  onWheel,
+  onTouchMove,
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
+  const modal = React.useContext(PopoverModalContext);
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          "z-50 rounded-lg bg-popover p-3 text-popover-foreground shadow-md outline-none",
+          "z-50 overscroll-contain rounded-lg bg-popover p-3 text-popover-foreground shadow-md outline-none",
           "motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=open]:zoom-in-95",
           "motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0 motion-safe:data-[state=closed]:zoom-out-95",
           className,
         )}
+        onWheel={(event) => {
+          onWheel?.(event);
+          releasePortalScrollLock(event, modal);
+        }}
+        onTouchMove={(event) => {
+          onTouchMove?.(event);
+          releasePortalScrollLock(event, modal);
+        }}
         {...props}
       />
     </PopoverPrimitive.Portal>

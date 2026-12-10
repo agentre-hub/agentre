@@ -1,5 +1,12 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "./dialog";
 
 import {
   DropdownMenu,
@@ -172,5 +179,68 @@ describe("DropdownMenu 触屏档", () => {
     const item = row();
     expect(item).not.toHaveClass("min-h-11");
     expect(item).toHaveClass("text-sm");
+  });
+});
+
+describe("DropdownMenu 在模态 Dialog 内滚动", () => {
+  it("modal={false} 时允许滚轮与触摸滚动，不触发外层 Dialog 滚动锁", () => {
+    const onWheel = vi.fn();
+    render(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>配置</DialogTitle>
+          <DialogDescription>说明</DialogDescription>
+          <DropdownMenu open modal={false}>
+            <DropdownMenuTrigger>更多</DropdownMenuTrigger>
+            <DropdownMenuContent onWheel={onWheel}>
+              <DropdownMenuItem>重命名</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    const item = screen.getByRole("menuitem", { name: "重命名" });
+    const wheelEvent = new WheelEvent("wheel", {
+      deltaY: 120,
+      bubbles: true,
+      cancelable: true,
+    });
+    item.dispatchEvent(wheelEvent);
+    const touchEvent = new Event("touchmove", {
+      bubbles: true,
+      cancelable: true,
+    });
+    item.dispatchEvent(touchEvent);
+
+    expect(wheelEvent.defaultPrevented).toBe(false);
+    expect(touchEvent.defaultPrevented).toBe(false);
+    expect(onWheel).toHaveBeenCalledOnce();
+  });
+
+  it("不在模态 Dialog 内时 modal={false} 不拦截冒泡到 document 的滚轮事件", () => {
+    const onDocWheel = vi.fn();
+    document.addEventListener("wheel", onDocWheel);
+    try {
+      render(
+        <DropdownMenu open modal={false}>
+          <DropdownMenuTrigger>更多</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>重命名</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>,
+      );
+
+      screen.getByRole("menuitem", { name: "重命名" }).dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY: 120,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      expect(onDocWheel).toHaveBeenCalledOnce();
+    } finally {
+      document.removeEventListener("wheel", onDocWheel);
+    }
   });
 });

@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui";
 
 import { cn } from "../lib/utils";
+import { releasePortalScrollLock } from "./scroll-lock";
 import { TOUCH_MENU_ROW, TouchProvider, useTouch } from "./touch";
 
 type RowRect = Pick<DOMRect, "top" | "bottom">;
@@ -40,14 +41,23 @@ const AnchorRegistry = React.createContext<React.RefObject<AnchorRef | null>>({
   current: null,
 });
 
+const ContextMenuModalContext = React.createContext(true);
+
 function ContextMenu({
+  modal = true,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Root>) {
   const registryRef = React.useRef<AnchorRef | null>(null);
   return (
-    <AnchorRegistry value={registryRef}>
-      <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />
-    </AnchorRegistry>
+    <ContextMenuModalContext.Provider value={modal}>
+      <AnchorRegistry value={registryRef}>
+        <ContextMenuPrimitive.Root
+          data-slot="context-menu"
+          modal={modal}
+          {...props}
+        />
+      </AnchorRegistry>
+    </ContextMenuModalContext.Provider>
   );
 }
 
@@ -97,6 +107,7 @@ function ContextMenuContent({
   anchorRef?: AnchorRef;
 }) {
   const inherited = useTouch();
+  const modal = React.useContext(ContextMenuModalContext);
   const registryRef = React.useContext(AnchorRegistry);
   React.useLayoutEffect(() => {
     registryRef.current = anchorRef ?? null;
@@ -129,6 +140,7 @@ function ContextMenuContent({
     [anchorRef],
   );
 
+  const { onWheel, onTouchMove, ...restProps } = props;
   return (
     <ContextMenuPrimitive.Portal>
       <ContextMenuPrimitive.Content
@@ -137,10 +149,18 @@ function ContextMenuContent({
         data-anchor-side={placement?.side}
         alignOffset={placement?.alignOffset}
         className={cn(
-          "z-50 min-w-[10rem] overflow-hidden rounded-md bg-popover p-1 text-popover-foreground shadow-md motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0 motion-safe:data-[state=closed]:zoom-out-95 motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=open]:zoom-in-95",
+          "z-50 min-w-[10rem] overflow-hidden overscroll-contain rounded-md bg-popover p-1 text-popover-foreground shadow-md motion-safe:data-[state=closed]:animate-out motion-safe:data-[state=closed]:fade-out-0 motion-safe:data-[state=closed]:zoom-out-95 motion-safe:data-[state=open]:animate-in motion-safe:data-[state=open]:fade-in-0 motion-safe:data-[state=open]:zoom-in-95",
           className,
         )}
-        {...props}
+        onWheel={(event) => {
+          onWheel?.(event);
+          releasePortalScrollLock(event, modal);
+        }}
+        onTouchMove={(event) => {
+          onTouchMove?.(event);
+          releasePortalScrollLock(event, modal);
+        }}
+        {...restProps}
       >
         <TouchProvider touch={touch ?? inherited}>{children}</TouchProvider>
       </ContextMenuPrimitive.Content>

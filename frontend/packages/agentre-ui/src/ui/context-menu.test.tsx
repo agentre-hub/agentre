@@ -1,6 +1,13 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import * as React from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "./dialog";
 
 import {
   ContextMenu,
@@ -139,5 +146,48 @@ describe("ContextMenuContent anchorRef", () => {
       '[data-slot="context-menu-content"]',
     );
     expect(content).not.toHaveAttribute("data-anchor-side");
+  });
+});
+
+describe("ContextMenu 在模态 Dialog 内滚动", () => {
+  it("modal={false} 时允许滚轮与触摸滚动，不触发外层 Dialog 滚动锁", () => {
+    const onWheel = vi.fn();
+    render(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>配置</DialogTitle>
+          <DialogDescription>说明</DialogDescription>
+          <ContextMenu modal={false}>
+            <ContextMenuTrigger asChild>
+              <div data-testid="ctx-row">会话</div>
+            </ContextMenuTrigger>
+            <ContextMenuContent onWheel={onWheel}>
+              <ContextMenuItem>重命名</ContextMenuItem>
+            </ContextMenuContent>
+          </ContextMenu>
+        </DialogContent>
+      </Dialog>,
+    );
+
+    fireEvent.contextMenu(screen.getByTestId("ctx-row"), {
+      clientX: 5,
+      clientY: 5,
+    });
+    const item = screen.getByRole("menuitem", { name: "重命名" });
+    const wheelEvent = new WheelEvent("wheel", {
+      deltaY: 120,
+      bubbles: true,
+      cancelable: true,
+    });
+    item.dispatchEvent(wheelEvent);
+    const touchEvent = new Event("touchmove", {
+      bubbles: true,
+      cancelable: true,
+    });
+    item.dispatchEvent(touchEvent);
+
+    expect(wheelEvent.defaultPrevented).toBe(false);
+    expect(touchEvent.defaultPrevented).toBe(false);
+    expect(onWheel).toHaveBeenCalledOnce();
   });
 });

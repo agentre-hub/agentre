@@ -3,6 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  DialogShell,
+  DialogShellBody,
+  DialogShellHeader,
   Input,
   ModelTargetPicker,
   providerCompatibleForBackend,
@@ -1933,5 +1936,39 @@ describe("ModelTargetPicker 输入框的字号", () => {
       expect(classes).toContain("md:text-xs");
       expect(classes).not.toContain("text-xs");
     }
+  });
+});
+
+describe("ModelTargetPicker 在 DialogShell 内滚动", () => {
+  it("打开弹层后在选项列表上滚轮向下滚动不被外层 Dialog 滚动锁拦截", async () => {
+    const user = userEvent.setup();
+    render(
+      <DialogShell open onOpenChange={() => {}}>
+        <DialogShellHeader title="New Engine Profile" subtitle="Configure" />
+        <DialogShellBody>
+          <ModelTargetPicker
+            scenario="backend"
+            aria-label="LLM Provider"
+            backendType="claudecode"
+            selected={null}
+            onChange={vi.fn()}
+            catalog={catalog()}
+          />
+        </DialogShellBody>
+      </DialogShell>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "LLM Provider" }));
+    const list = await screen.findByRole("listbox", { name: "LLM Provider" });
+    const firstOption = within(list).getAllByRole("option")[0];
+
+    const wheelEvent = new WheelEvent("wheel", {
+      deltaY: 120,
+      bubbles: true,
+      cancelable: true,
+    });
+    firstOption.dispatchEvent(wheelEvent);
+
+    expect(wheelEvent.defaultPrevented).toBe(false);
   });
 });
