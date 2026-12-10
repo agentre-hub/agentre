@@ -14,6 +14,7 @@ import {
   buildOrgIndex,
   buildOrgReportsToOptions,
   buildDepartmentTree,
+  useUiTranslation,
   type OrgIndexGroup,
 } from "@agentre-hub/agentre-ui";
 
@@ -64,6 +65,7 @@ export type OrgIndexProps = {
 
 export function OrgIndex(props: OrgIndexProps) {
   const { t } = useTranslation();
+  const { t: tUi } = useUiTranslation();
   const { agents, departments, engineProfiles, needsSetupReasons } = props;
   const needsSetupAgentIds = React.useMemo(
     () => (needsSetupReasons ? [...needsSetupReasons.keys()] : undefined),
@@ -95,6 +97,9 @@ export function OrgIndex(props: OrgIndexProps) {
   );
   // 引擎配置口径（规格 2026-11-25「组织索引」）：行尾写 LoadOrg 解析好的生效配置名，
   // 跟随时同样写名字；解析不到给 null（不画行尾）。成员不再因没有执行目标而告警。
+  // 有适用的模型覆盖时（LoadOrg 只给适用的，型号名也已解析好）后接型号，规格 2026-12-10；
+  // CLI 默认那一项没有型号名，写「CLI 默认」。
+  const cliDefault = tUi("org.memberModel.cliDefault");
   const indexAgents = React.useMemo(
     () =>
       agents.map((a) => ({
@@ -103,10 +108,15 @@ export function OrgIndex(props: OrgIndexProps) {
         // 桌面端按生效引擎配置筛。
         engineProfileId: a.effectiveEngine?.engineProfileId ?? 0,
         engine: a.effectiveEngine
-          ? { name: a.effectiveEngine.engineProfileName }
+          ? {
+              name: a.effectiveEngine.engineProfileName,
+              model: a.modelOverride
+                ? a.modelOverride.label || cliDefault
+                : undefined,
+            }
           : null,
       })),
-    [agents],
+    [agents, cliDefault],
   );
   const model = React.useMemo(
     () => buildOrgIndex({ agents: indexAgents, departments, filters }),

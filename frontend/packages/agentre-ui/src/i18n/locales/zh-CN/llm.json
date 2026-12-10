@@ -369,6 +369,7 @@
       "backend": "CLI 自身登录态",
       "chat": "跟随 Agent 绑定",
       "route": "继承主绑定",
+      "member": "跟随引擎配置",
       "backendSublabel": "由 CLI 自身的登录账号决定"
     },
     "searchPlaceholder": "搜索供应商或模型…",

@@ -66,6 +66,8 @@ export const agent_svc = {
 
 export const department_svc = {
   AgentSkillDTO: ModelClass,
+  // LoadOrg 成员行上适用的模型覆盖（spec 2026-12-10「组织索引」）。
+  AgentModelOverrideView: ModelClass,
   AgentToolDTO: ModelClass,
   CreateDepartmentRequest: ModelClass,
   UpdateDepartmentRequest: ModelClass,

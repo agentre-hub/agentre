@@ -3,7 +3,8 @@
 // 三处复用同一主体，只替换顶部特殊项（scenario）：
 //   - backend：顶部特殊项 = CLI 自身登录态（native）；
 //   - chat：顶部特殊项 = 跟随 Agent 绑定（inherit-agent）；
-//   - route：顶部特殊项 = 继承主绑定（inherit-main）。
+//   - route：顶部特殊项 = 继承主绑定（inherit-main）；
+//   - member：顶部特殊项 = 跟随引擎配置（成员的模型覆盖）。
 //
 // 主体交互：搜索、最近使用（localStorage，按执行位置指纹隔离，单行横向可移除 chip，
 // 排在列表最上面）、
@@ -166,6 +167,12 @@ export function ModelTargetPicker({
     t,
   });
   const { compatible, flatOptions } = picker;
+  // CLI 目录与顶部特殊项同在一个 listbox 里（chat / member）：特殊项单起一行 CLI 行。
+  const cliInList =
+    Boolean(cliState) && (scenario === "chat" || scenario === "member");
+  // 成员覆盖只能在引擎配置那一个模型来源里选（规格 2026-12-10 决策 2）：CLI 来源下没有
+  // 供应商这一段，「没有兼容供应商」也就无从说起。
+  const providerSection = !(cliState && scenario === "member");
 
   const triggerText = triggerLabel ?? picker.selectedLabel;
 
@@ -232,7 +239,9 @@ export function ModelTargetPicker({
     <>
       {engineSection ? <EngineProfileSection section={engineSection} /> : null}
 
-      {invalid ? (
+      {/* 成员的覆盖「不适用」不会挡下一轮（按引擎配置跑），不用「已失效、下一轮被阻止」
+          这条警示；原因写在触发按钮副行。 */}
+      {invalid && scenario !== "member" ? (
         <InvalidTargetBanner
           targetLabel={selected ? resolveTargetLabel(selected, catalog) : ""}
         />
@@ -253,8 +262,8 @@ export function ModelTargetPicker({
       {/* 330px / 5px = mockup .pop .plistw。 */}
       <div
         className="max-h-[330px] overflow-y-auto p-[5px]"
-        role={cliState && scenario === "chat" ? "listbox" : undefined}
-        aria-label={cliState && scenario === "chat" ? ariaLabel : undefined}
+        role={cliInList ? "listbox" : undefined}
+        aria-label={cliInList ? ariaLabel : undefined}
       >
         {/* 最近使用是最常回头选的，放在最上面，不被特殊项 / CLI 模型列表压下去。 */}
         {picker.showChips ? (
@@ -264,10 +273,10 @@ export function ModelTargetPicker({
             onRemove={picker.handleRemoveRecent}
           />
         ) : null}
-        {cliState && scenario === "chat" ? (
+        {cliState && cliInList ? (
           <CliModelRow
             icon={specialIcon}
-            label={t("modelTargetPicker.special.chat")}
+            label={t(`modelTargetPicker.special.${scenario}`)}
             sublabel={specialSublabel}
             selected={!cliState.choice && isNativeTarget(selected)}
             onSelect={() => {
@@ -278,7 +287,7 @@ export function ModelTargetPicker({
         ) : null}
         {cliState ? (
           <CliModelSection
-            withinListbox={scenario === "chat"}
+            withinListbox={cliInList}
             backendType={backendType}
             state={cliState}
             search={picker.search}
@@ -301,7 +310,9 @@ export function ModelTargetPicker({
           <div className="px-2.5 py-3 text-xs text-muted-foreground">
             {t("modelTargetPicker.empty")}
           </div>
-        ) : (cliState || catalog.length > 0) && compatible.length === 0 ? (
+        ) : providerSection &&
+          (cliState || catalog.length > 0) &&
+          compatible.length === 0 ? (
           <div className="px-2.5 py-3 text-xs text-muted-foreground">
             {t("modelTargetPicker.noCompatibleProviders")}
             {emptyProviderAction}
@@ -310,7 +321,7 @@ export function ModelTargetPicker({
 
         {!loading && !error && flatOptions.length > 0 ? (
           <PickerOptionList
-            withinListbox={Boolean(cliState) && scenario === "chat"}
+            withinListbox={cliInList}
             listRef={picker.listRef}
             ariaLabel={ariaLabel}
             options={flatOptions}

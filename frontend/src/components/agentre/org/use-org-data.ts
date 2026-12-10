@@ -16,6 +16,8 @@ import {
   ReorderDepartments,
   SetDepartmentEngine,
   SetMemberEngine,
+  SetMemberModelOverride,
+  SetMemberReasoningEffortOverride,
   SetMemberExecConstraint,
   SetMemberSkillGrants,
   UpdateAgent,
@@ -33,6 +35,8 @@ import type {
   DepartmentEngineRequest,
   MemberEngineRequest,
   MemberExecConstraintRequest,
+  MemberModelOverrideRequest,
+  MemberReasoningEffortOverrideRequest,
   MemberSkillGrantsRequest,
 } from "./member-engine";
 import type { OrgAgent, OrgDepartment } from "./types";
@@ -175,6 +179,18 @@ export function useOrgData() {
     setMemberSkillGrants: (req: MemberSkillGrantsRequest) =>
       mutate(() =>
         SetMemberSkillGrants(req as agent_svc.SetMemberSkillGrantsRequest),
+      ),
+    setMemberModelOverride: (req: MemberModelOverrideRequest) =>
+      mutate(() =>
+        SetMemberModelOverride(req as agent_svc.SetMemberModelOverrideRequest),
+      ),
+    setMemberReasoningEffortOverride: (
+      req: MemberReasoningEffortOverrideRequest,
+    ) =>
+      mutate(() =>
+        SetMemberReasoningEffortOverride(
+          req as agent_svc.SetMemberReasoningEffortOverrideRequest,
+        ),
       ),
     setDepartmentEngine: (req: DepartmentEngineRequest) =>
       mutate(() => SetDepartmentEngine(req)),

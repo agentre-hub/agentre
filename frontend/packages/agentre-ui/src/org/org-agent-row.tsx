@@ -76,8 +76,15 @@ export function OrgAgentRow({
     onKeyDown: onHandleKeyDown,
   } = dragHandle ?? {};
   const agent = row.agent;
-  // 行尾只写生效的引擎配置名，解析不到就不写。
-  const tail = agent.engine?.name;
+  // 行尾写生效的引擎配置名，有生效的模型覆盖时后接型号；解析不到就不写。
+  const tail = agent.engine?.name
+    ? agent.engine.model
+      ? t("org.index.engineWithModel", {
+          engine: agent.engine.name,
+          model: agent.engine.model,
+        })
+      : agent.engine.name
+    : undefined;
   const stacked = density === "stacked";
   // 两行档的第二行：原因 > 引擎配置名。
   let second: string | undefined;
@@ -87,7 +94,7 @@ export function OrgAgentRow({
       second = gap;
       secondIsProblem = true;
     } else {
-      second = agent.engine?.name;
+      second = tail;
     }
   }
 

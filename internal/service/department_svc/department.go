@@ -60,6 +60,7 @@ type departmentSvc struct {
 	// agent_repo.AgentRepo / llm_provider_repo.LLMProviderRepo 等胖接口。
 	agents         AgentPort
 	engineProfiles EngineProfilePort
+	llmProviders   LLMProviderPort
 	tx             TxRunner
 }
 
@@ -67,6 +68,7 @@ var defaultDepartment DepartmentSvc = &departmentSvc{
 	now:            func() int64 { return time.Now().UnixMilli() },
 	agents:         agentRepoDelegate{},
 	engineProfiles: engineProfileRepoDelegate{},
+	llmProviders:   llmProviderRepoDelegate{},
 	tx:             dbTxRunner{},
 }
 
@@ -135,7 +137,13 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 			directAgents[d.ID], subdepts[d.ID], memberCount[d.ID],
 		))
 	}
+	var pendingLabels []*pendingOverrideLabel
 	for _, a := range agents {
+		effective := engines.member(a)
+		modelOverride, pending := memberModelOverride(a, effective)
+		if pending != nil {
+			pendingLabels = append(pendingLabels, pending)
+		}
 		item := &AgentItem{
 			ID:            a.ID,
 			Name:          a.Name,
@@ -154,7 +162,8 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 			Updatetime:    a.Updatetime,
 
 			EngineProfileID: a.EngineProfileID,
-			EffectiveEngine: engines.member(a).View(),
+			EffectiveEngine: effective.View(),
+			ModelOverride:   modelOverride,
 		}
 		if d := deptByID[a.DepartmentID]; d != nil {
 			item.DepartmentName = d.Name
@@ -163,6 +172,9 @@ func (s *departmentSvc) Load(ctx context.Context, _ *LoadOrgRequest) (*LoadOrgRe
 			item.ParentAgentName = p.Name
 		}
 		resp.Agents = append(resp.Agents, item)
+	}
+	if err := s.resolveOverrideLabels(ctx, pendingLabels); err != nil {
+		return nil, err
 	}
 	resp.AvailableTools = agenttool.Keys()
 	return resp, nil

@@ -5,7 +5,9 @@ import {
   OrgEngineField,
   OrgExecConstraintField,
   OrgMemberAvailability,
+  OrgMemberModelStrip,
   type OrgExecConstraint,
+  type OrgMemberModelOverride,
 } from "@agentre-hub/agentre-ui";
 
 import { openSettings } from "@/stores/settings-dialog-store";
@@ -21,18 +23,20 @@ import {
   effectiveOption,
   engineProfileOption,
   memberFollow,
+  memberModelProfile,
   type MemberEngineWrites,
 } from "./member-engine";
 import { MemberSkillsBlock } from "./member-skills-block";
 import type { OrgAgent, OrgDepartment } from "./types";
 import { useMemberExecution } from "./use-member-execution";
+import { useMemberModelCatalog } from "./use-member-model-catalog";
 
 type Wrap = <R>(fn: () => Promise<R>) => Promise<R | null>;
 
 /**
- * 三栏里的「执行」栏（规格 2026-11-25「成员详情『执行』栏」）：自上而下 引擎 / 技能 /
- * 在哪跑 / 现在能跑在。每一块改动立刻写（经 wrap 走成员页的自动保存状态），写完的执行
- * 设置就地换上，派发判定与技能目录跟着重读。
+ * 三栏里的「执行」栏（规格 2026-11-25「成员详情『执行』栏」）：自上而下 引擎（卡下沿接
+ * 「模型」「力度」两行，规格 2026-12-10）/ 技能 / 在哪跑 / 现在能跑在。每一块改动立刻写
+ * （经 wrap 走成员页的自动保存状态），写完的执行设置就地换上，派发判定与技能目录跟着重读。
  */
 export function OrgDetailAgentExecution({
   agent,
@@ -75,6 +79,17 @@ export function OrgDetailAgentExecution({
     devices: view?.constraint?.devices ?? [],
   };
 
+  // 卡下沿两行画的是成员生效的那份配置；执行设置没读到之前不知道覆盖，整块先不画。
+  const effectiveProfile = view?.effective
+    ? (engineProfiles.find((p) => p.id === view.effective?.engineProfileId) ??
+      null)
+    : null;
+  const modelOverride = view?.modelOverride ?? null;
+  const models = useMemberModelCatalog(
+    effectiveProfile,
+    modelOverride?.source === "provider" ? modelOverride.providerKey : "",
+  );
+
   const labelCandidates = React.useMemo(() => {
     const seen = new Set<string>();
     for (const d of exec.devices) for (const l of d.labels ?? []) seen.add(l);
@@ -89,6 +104,19 @@ export function OrgDetailAgentExecution({
       void reloadAvailability();
       void reloadCatalog(false);
     });
+
+  const setModelOverride = (model: OrgMemberModelOverride | null) =>
+    void wrap(() =>
+      writes.setMemberModelOverride({ agentId: agent.id, model }),
+    ).then(applyView);
+
+  const setEffortOverride = (reasoningEffort: string) =>
+    void wrap(() =>
+      writes.setMemberReasoningEffortOverride({
+        agentId: agent.id,
+        reasoningEffort,
+      }),
+    ).then(applyView);
 
   const setConstraint = (next: OrgExecConstraint) =>
     void wrap(() =>
@@ -115,19 +143,36 @@ export function OrgDetailAgentExecution({
       <h3 className="font-mono text-2xs font-semibold uppercase tracking-wide text-muted-foreground">
         {t("org.detail.columns.execution")}
       </h3>
-      <OrgEngineField
-        scope="member"
-        value={value}
-        profiles={options}
-        inherited={inherited}
-        follow={memberFollow(
-          agent.departmentId ?? 0,
-          departments,
-          agent.departmentName,
-        )}
-        onChange={setEngine}
-        onCreateProfile={openEngineProfileCreate}
-      />
+      {/* 布局 B：两行贴着引擎卡的下沿（1px 缝），读作卡的一部分。 */}
+      <div className="flex min-w-0 flex-col gap-px">
+        <OrgEngineField
+          scope="member"
+          value={value}
+          profiles={options}
+          inherited={inherited}
+          follow={memberFollow(
+            agent.departmentId ?? 0,
+            departments,
+            agent.departmentName,
+          )}
+          onChange={setEngine}
+          onCreateProfile={openEngineProfileCreate}
+        />
+        <OrgMemberModelStrip
+          profile={effectiveProfile && memberModelProfile(effectiveProfile)}
+          modelOverride={modelOverride}
+          modelOverrideApplicable={view?.modelOverrideApplicable ?? false}
+          reasoningEffortOverride={view?.reasoningEffortOverride ?? ""}
+          catalog={models.catalog}
+          catalogLoading={models.catalogLoading}
+          catalogError={models.catalogError}
+          cliCatalog={models.cliCatalog}
+          cliCatalogLoading={models.cliCatalogLoading}
+          onRefreshCliModels={models.refreshCliModels}
+          onModelChange={setModelOverride}
+          onReasoningEffortChange={setEffortOverride}
+        />
+      </div>
       <MemberSkillsBlock
         grants={grants}
         invalid={invalid}

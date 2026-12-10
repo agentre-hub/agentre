@@ -102,7 +102,7 @@ describe('OrgAgentRow 两行档（density="stacked"）', () => {
 // 组织索引（规格 2026-11-25「组织索引」）：行尾写成员生效的引擎配置名，跟随时同样写名字。
 // 解析不到任何一份时行尾不写。
 describe("OrgAgentRow 引擎配置行尾", () => {
-  const engineRow = (engine: { name: string } | null) =>
+  const engineRow = (engine: { name: string; model?: string } | null) =>
     ({
       agent: {
         id: 7,
@@ -149,6 +149,35 @@ describe("OrgAgentRow 引擎配置行尾", () => {
     );
     expect(screen.getByTestId("org-row-second-7")).toHaveTextContent(
       /^Team Codex$/,
+    );
+  });
+
+  // 规格 2026-12-10「组织索引」：有生效的模型覆盖时行尾在引擎配置名后接型号。
+  it("Given the member's model override applies, When the row renders in either density, Then the engine profile name is followed by the model", () => {
+    const { unmount } = render(
+      <OrgAgentRow
+        row={engineRow({ name: "Standard", model: "Sonnet 4.5" })}
+        indent={0}
+        selected={false}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("org-row-tail-7")).toHaveTextContent(
+      /^Standard · Sonnet 4\.5$/,
+    );
+    unmount();
+
+    render(
+      <OrgAgentRow
+        row={engineRow({ name: "Standard", model: "Sonnet 4.5" })}
+        indent={0}
+        selected={false}
+        onSelect={vi.fn()}
+        density="stacked"
+      />,
+    );
+    expect(screen.getByTestId("org-row-second-7")).toHaveTextContent(
+      /^Standard · Sonnet 4\.5$/,
     );
   });
 });

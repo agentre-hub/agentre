@@ -5,8 +5,11 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 )
 
 //go:generate mockgen -source deps.go -destination mock_deps/mock_deps.go -package mock_deps
@@ -32,6 +35,15 @@ type EngineProfilePort interface {
 	Find(ctx context.Context, id int64) (*engine_profile_entity.EngineProfile, error)
 	FindAccountDefault(ctx context.Context) (*engine_profile_entity.EngineProfile, error)
 	List(ctx context.Context) ([]*engine_profile_entity.EngineProfile, error)
+}
+
+// LLMProviderPort is department_svc's narrow view of llm_provider_repo.LLMProviderRepo (ISP):
+// LoadOrg resolves the display name of every applicable member model override (spec
+// 2026-12-10「组织索引」) in two batched reads. Both skip the keychain — only names are needed.
+// llm_provider_repo.LLMProvider() satisfies it structurally.
+type LLMProviderPort interface {
+	ListByKeysAnyStatus(ctx context.Context, keys []string) (map[string]*llm_provider_entity.LLMProvider, error)
+	BatchFindModelsByKey(ctx context.Context, keys []string) (map[string]*llm_provider_model_entity.LLMProviderModel, error)
 }
 
 // agentRepoDelegate / engineProfileRepoDelegate 生产实现:懒解析对应的仓储单例,兼容
@@ -75,4 +87,14 @@ func (engineProfileRepoDelegate) FindAccountDefault(ctx context.Context) (*engin
 
 func (engineProfileRepoDelegate) List(ctx context.Context) ([]*engine_profile_entity.EngineProfile, error) {
 	return engine_profile_repo.EngineProfile().List(ctx)
+}
+
+type llmProviderRepoDelegate struct{}
+
+func (llmProviderRepoDelegate) ListByKeysAnyStatus(ctx context.Context, keys []string) (map[string]*llm_provider_entity.LLMProvider, error) {
+	return llm_provider_repo.LLMProvider().ListByKeysAnyStatus(ctx, keys)
+}
+
+func (llmProviderRepoDelegate) BatchFindModelsByKey(ctx context.Context, keys []string) (map[string]*llm_provider_model_entity.LLMProviderModel, error) {
+	return llm_provider_repo.LLMProvider().BatchFindModelsByKey(ctx, keys)
 }

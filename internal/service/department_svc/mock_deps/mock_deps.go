@@ -15,6 +15,8 @@ import (
 
 	agent_entity "github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	engine_profile_entity "github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	llm_provider_entity "github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
+	llm_provider_model_entity "github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -197,4 +199,58 @@ func (m *MockEngineProfilePort) List(ctx context.Context) ([]*engine_profile_ent
 func (mr *MockEngineProfilePortMockRecorder) List(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockEngineProfilePort)(nil).List), ctx)
+}
+
+// MockLLMProviderPort is a mock of LLMProviderPort interface.
+type MockLLMProviderPort struct {
+	ctrl     *gomock.Controller
+	recorder *MockLLMProviderPortMockRecorder
+	isgomock struct{}
+}
+
+// MockLLMProviderPortMockRecorder is the mock recorder for MockLLMProviderPort.
+type MockLLMProviderPortMockRecorder struct {
+	mock *MockLLMProviderPort
+}
+
+// NewMockLLMProviderPort creates a new mock instance.
+func NewMockLLMProviderPort(ctrl *gomock.Controller) *MockLLMProviderPort {
+	mock := &MockLLMProviderPort{ctrl: ctrl}
+	mock.recorder = &MockLLMProviderPortMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockLLMProviderPort) EXPECT() *MockLLMProviderPortMockRecorder {
+	return m.recorder
+}
+
+// BatchFindModelsByKey mocks base method.
+func (m *MockLLMProviderPort) BatchFindModelsByKey(ctx context.Context, keys []string) (map[string]*llm_provider_model_entity.LLMProviderModel, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "BatchFindModelsByKey", ctx, keys)
+	ret0, _ := ret[0].(map[string]*llm_provider_model_entity.LLMProviderModel)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// BatchFindModelsByKey indicates an expected call of BatchFindModelsByKey.
+func (mr *MockLLMProviderPortMockRecorder) BatchFindModelsByKey(ctx, keys any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BatchFindModelsByKey", reflect.TypeOf((*MockLLMProviderPort)(nil).BatchFindModelsByKey), ctx, keys)
+}
+
+// ListByKeysAnyStatus mocks base method.
+func (m *MockLLMProviderPort) ListByKeysAnyStatus(ctx context.Context, keys []string) (map[string]*llm_provider_entity.LLMProvider, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListByKeysAnyStatus", ctx, keys)
+	ret0, _ := ret[0].(map[string]*llm_provider_entity.LLMProvider)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListByKeysAnyStatus indicates an expected call of ListByKeysAnyStatus.
+func (mr *MockLLMProviderPortMockRecorder) ListByKeysAnyStatus(ctx, keys any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListByKeysAnyStatus", reflect.TypeOf((*MockLLMProviderPort)(nil).ListByKeysAnyStatus), ctx, keys)
 }

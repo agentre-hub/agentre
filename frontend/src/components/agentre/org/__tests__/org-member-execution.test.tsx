@@ -14,6 +14,9 @@ const app = vi.hoisted(() => ({
   GetBackendCapabilities: vi.fn(),
   ListMemoriesByOwners: vi.fn(),
   CountMemoriesByOwners: vi.fn(),
+  ListLLMProviders: vi.fn(),
+  ListLLMModels: vi.fn(),
+  ListEngineProfileCLIModels: vi.fn(),
 }));
 vi.mock("../../../../../wailsjs/go/app/App", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
@@ -87,6 +90,27 @@ const PROFILES = [
     llmProviderModel: "gpt-5",
     reasoningEffort: "",
     agentCount: 1,
+  },
+  {
+    id: 3,
+    name: "Standard",
+    type: "claudecode",
+    llmProviderKey: "anthropic",
+    llmProviderName: "Anthropic",
+    llmProviderModel: "",
+    llmModelKey: "",
+    defaultModel: "",
+    reasoningEffort: "medium",
+    agentCount: 2,
+  },
+  {
+    id: 4,
+    name: "Gateway",
+    type: "openclaw",
+    llmProviderName: "",
+    llmProviderModel: "",
+    reasoningEffort: "",
+    agentCount: 0,
   },
 ] as unknown as engine_profile_svc.EngineProfileItem[];
 
@@ -183,6 +207,65 @@ beforeEach(() => {
   app.GetBackendCapabilities.mockResolvedValue({ capabilities: [] });
   app.ListMemoriesByOwners.mockResolvedValue([]);
   app.CountMemoriesByOwners.mockResolvedValue([]);
+  app.ListLLMProviders.mockResolvedValue({
+    items: [
+      {
+        id: 11,
+        providerKey: "anthropic",
+        name: "Anthropic",
+        type: "anthropic",
+        enabled: true,
+        defaultModelKey: "opus",
+      },
+      {
+        id: 12,
+        providerKey: "relay",
+        name: "Relay",
+        type: "anthropic",
+        enabled: true,
+        defaultModelKey: "",
+      },
+    ],
+  });
+  app.ListLLMModels.mockImplementation(({ id }: { id: number }) =>
+    Promise.resolve({
+      items:
+        id === 11
+          ? [
+              {
+                id: 1,
+                modelKey: "opus",
+                modelId: "claude-opus-4-5",
+                name: "Claude Opus 4.5",
+                enabled: true,
+              },
+              {
+                id: 2,
+                modelKey: "sonnet",
+                modelId: "claude-sonnet-4-5",
+                name: "Claude Sonnet 4.5",
+                enabled: true,
+              },
+            ]
+          : [
+              {
+                id: 3,
+                modelKey: "relay-haiku",
+                modelId: "claude-haiku-4-5",
+                name: "Relay Haiku",
+                enabled: true,
+              },
+            ],
+    }),
+  );
+  app.ListEngineProfileCLIModels.mockResolvedValue({
+    models: [
+      { value: "opus", displayName: "Opus", modelId: "claude-opus-4-5" },
+      { value: "sonnet", displayName: "Sonnet", modelId: "claude-sonnet-4-5" },
+    ],
+    effectiveValue: "opus",
+    effectiveModelId: "claude-opus-4-5",
+  });
   // 有的子树经 `@/../wailsjs` 走真实 App.js（读 window.go）：同一份替身挂上去。
   window.go = { app: { App: app } } as unknown as typeof window.go;
 });
@@ -196,6 +279,8 @@ function writes(): MemberEngineWrites {
     setMemberEngine: vi.fn().mockResolvedValue(undefined),
     setMemberExecConstraint: vi.fn().mockResolvedValue(undefined),
     setMemberSkillGrants: vi.fn().mockResolvedValue(undefined),
+    setMemberModelOverride: vi.fn().mockResolvedValue(undefined),
+    setMemberReasoningEffortOverride: vi.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -437,5 +522,173 @@ describe("成员详情「执行」栏", () => {
       agentId: 7,
       skills: [{ id: "global-off@m", enabled: false }],
     });
+  });
+});
+
+// 规格 2026-12-10「成员详情『执行』栏」：引擎卡下沿「模型」「力度」两行。读走 GetMemberEngine
+// 的覆盖 / 适用 / 生效字段与生效配置的目录，写经宿主递进来的两个窄写口（走自动保存状态）。
+describe("成员详情「执行」栏 · 模型与力度", () => {
+  const standard = {
+    engineProfileId: 3,
+    engineProfileName: "Standard",
+    runtimeType: "claudecode",
+    source: "member",
+    sourceDepartmentId: 0,
+    sourceDepartmentName: "",
+  };
+  const onStandard = (over: Record<string, unknown> = {}) =>
+    memberEngine({
+      engineProfileId: 3,
+      effective: standard,
+      effectiveModel: { providerKey: "anthropic", modelKey: "", cliModel: "" },
+      effectiveReasoningEffort: "medium",
+      ...over,
+    });
+  const modelRow = () =>
+    within(column()).findByRole("button", { name: "Model" });
+  const effortRow = () =>
+    within(column()).getByRole("combobox", { name: "Effort" });
+
+  it("Given a member following a CLI-login profile, When the column renders, Then both rows follow the profile and the CLI catalog of that profile is read", async () => {
+    renderDetail();
+    const model = await modelRow();
+    await waitFor(() => expect(model).toHaveTextContent("Opus"));
+    expect(model).toHaveTextContent("Follows engine profile");
+    expect(effortRow()).toHaveTextContent("high");
+    expect(effortRow()).toHaveTextContent("Follows");
+    expect(app.ListEngineProfileCLIModels).toHaveBeenCalledWith(
+      expect.objectContaining({ engineProfileId: 1 }),
+    );
+  });
+
+  it("Given a provider-bound profile with an applicable override, When the column renders, Then the model row shows the override from that provider's catalog without a badge", async () => {
+    app.GetMemberEngine.mockResolvedValue(
+      onStandard({
+        modelOverride: {
+          source: "provider",
+          providerKey: "anthropic",
+          modelKey: "sonnet",
+          runtime: "",
+          cliModel: "",
+        },
+        modelOverrideApplicable: true,
+        reasoningEffortOverride: "max",
+        reasoningEffortOverrideApplicable: true,
+        effectiveReasoningEffort: "max",
+      }),
+    );
+    renderDetail(agent({ engineProfileId: 3, effectiveEngine: standard }));
+    const model = await modelRow();
+    await waitFor(() => expect(model).toHaveTextContent("Claude Sonnet 4.5"));
+    expect(model).not.toHaveTextContent("Follows");
+    expect(effortRow()).toHaveTextContent("max");
+    expect(effortRow()).not.toHaveTextContent("Follows");
+  });
+
+  it("Given an override the current profile cannot use, When the column renders, Then the model row warns and says what runs now", async () => {
+    app.GetMemberEngine.mockResolvedValue(
+      memberEngine({
+        modelOverride: {
+          source: "provider",
+          providerKey: "anthropic",
+          modelKey: "sonnet",
+          runtime: "",
+          cliModel: "",
+        },
+        modelOverrideApplicable: false,
+      }),
+    );
+    renderDetail();
+    const model = await modelRow();
+    await waitFor(() =>
+      expect(model).toHaveTextContent(
+        "Not applicable to the current engine · now runs Opus",
+      ),
+    );
+  });
+
+  it("Given the effective profile is an OpenClaw gateway, When the column renders, Then there are no model and effort rows", async () => {
+    const gateway = {
+      engineProfileId: 4,
+      engineProfileName: "Gateway",
+      runtimeType: "openclaw",
+      source: "member",
+      sourceDepartmentId: 0,
+      sourceDepartmentName: "",
+    };
+    app.GetMemberEngine.mockResolvedValue(
+      memberEngine({ engineProfileId: 4, effective: gateway }),
+    );
+    renderDetail(agent({ engineProfileId: 4, effectiveEngine: gateway }));
+    await waitFor(() => expect(app.GetMemberEngine).toHaveBeenCalled());
+    await within(column()).findByRole("button", { name: /Gateway/ });
+    expect(
+      within(column()).queryByRole("button", { name: "Model" }),
+    ).toBeNull();
+    expect(
+      within(column()).queryByRole("combobox", { name: "Effort" }),
+    ).toBeNull();
+  });
+
+  it("Given the model picker, When the user picks a model, Then the model override write fires at once and the returned view is shown", async () => {
+    const user = userEvent.setup();
+    const w = writes();
+    vi.mocked(w.setMemberModelOverride).mockResolvedValue(
+      memberEngine({
+        modelOverride: {
+          source: "cli",
+          providerKey: "",
+          modelKey: "",
+          runtime: "claudecode",
+          cliModel: "sonnet",
+        },
+        modelOverrideApplicable: true,
+      }) as never,
+    );
+    renderDetail(agent(), w);
+    const model = await modelRow();
+    await waitFor(() => expect(model).toHaveTextContent("Opus"));
+    await user.click(model);
+    await user.click(await screen.findByRole("option", { name: /^Sonnet/ }));
+
+    expect(w.setMemberModelOverride).toHaveBeenCalledWith({
+      agentId: 7,
+      model: {
+        source: "cli",
+        providerKey: "",
+        modelKey: "",
+        runtime: "claudecode",
+        cliModel: "sonnet",
+      },
+    });
+    await waitFor(() => expect(model).toHaveTextContent("Sonnet"));
+    expect(model).not.toHaveTextContent("Follows");
+  });
+
+  it("Given the effort dropdown, When the user picks a level, Then the effort override write fires at once", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const w = writes();
+    renderDetail(agent(), w);
+    await modelRow();
+    await user.click(effortRow());
+    await user.click(screen.getByRole("option", { name: "max" }));
+    expect(w.setMemberReasoningEffortOverride).toHaveBeenCalledWith({
+      agentId: 7,
+      reasoningEffort: "max",
+    });
+  });
+
+  it("Given the override write fails, When the user picks a model, Then the page reports the failed save and the row stays on what was saved", async () => {
+    const user = userEvent.setup();
+    const w = writes();
+    vi.mocked(w.setMemberModelOverride).mockRejectedValue(new Error("boom"));
+    renderDetail(agent(), w);
+    const model = await modelRow();
+    await waitFor(() => expect(model).toHaveTextContent("Opus"));
+    await user.click(model);
+    await user.click(await screen.findByRole("option", { name: /^Sonnet/ }));
+
+    expect(await screen.findByText("Save failed")).toBeInTheDocument();
+    expect(model).toHaveTextContent("Follows engine profile");
   });
 });

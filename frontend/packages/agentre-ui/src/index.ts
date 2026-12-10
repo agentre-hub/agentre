@@ -741,6 +741,13 @@ export type {
   OrgEngineFollow,
   OrgEngineProfileOption,
 } from "./org/org-engine-field";
+// 引擎卡下沿的「模型」「力度」两行（规格 2026-12-10「成员的模型与思考力度」）。
+export { OrgMemberModelStrip } from "./org/org-member-model-strip";
+export type {
+  OrgMemberModelOverride,
+  OrgMemberModelProfile,
+  OrgMemberModelStripProps,
+} from "./org/org-member-model-strip";
 export { OrgExecConstraintField } from "./org/org-exec-constraint-field";
 export type { OrgExecConstraint } from "./org/org-exec-constraint-field";
 export { OrgMemberAvailability } from "./org/org-member-availability";
