@@ -744,7 +744,7 @@ type ChatAgentItem struct {
 	LLMModelKey     string `json:"llmModelKey"`
 	ReasoningEffort string `json:"reasoningEffort"`
 	Chattable       bool   `json:"chattable"`
-	Pinned         bool   `json:"pinned"`
+	Pinned          bool   `json:"pinned"`
 	// BlockReason 是结构化不可对话原因；空串 = 可对话。取值见 BlockReason 常量，
 	// 由 ListAgents 与 Chattable 同一判定点位设置，保持二者一致。
 	BlockReason       BlockReason       `json:"blockReason"`

@@ -79,10 +79,11 @@ func TestWrite_GivenMemberOverrideOnCreateOrReadOnlyOverrideFieldsThenRejected(t
 		op    agentrewire.CtlOp
 		field string
 	}
-	attempts := []attempt{
-		{agentrewire.CtlOp_CTL_OP_CREATE, "modelOverride"},
-		{agentrewire.CtlOp_CTL_OP_CREATE, "reasoningEffortOverride"},
-	}
+	attempts := make([]attempt, 0, 7)
+	attempts = append(attempts,
+		attempt{agentrewire.CtlOp_CTL_OP_CREATE, "modelOverride"},
+		attempt{agentrewire.CtlOp_CTL_OP_CREATE, "reasoningEffortOverride"},
+	)
 	for _, field := range []string{
 		"modelOverrideApplicable", "reasoningEffortOverrideApplicable",
 		"effectiveModelId", "effectiveCliModel", "effectiveReasoningEffort",
