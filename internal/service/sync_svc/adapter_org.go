@@ -302,6 +302,7 @@ func agentEnginePayload(ctx context.Context, row *agent_entity.Agent) (syncwire.
 		ExecConstraint:      syncwire.ExecConstraintPayload{Mode: c.Mode, Labels: c.Labels, Devices: devices},
 		SkillGrantsRuntime:  row.SkillGrantsRuntime,
 		SkillGrantsJSON:     row.SkillGrantsJSON,
+		MemberOverride:      row.GetMemberOverride(),
 	}, nil
 }
 
@@ -323,6 +324,8 @@ func applyAgentEngine(ctx context.Context, row *agent_entity.Agent, e syncwire.A
 	if row.SkillGrantsJSON == "" {
 		row.SkillGrantsJSON = "[]"
 	}
+	// 模型 / 力度覆盖：键不在 = 没有覆盖（整份替换，与技能授权同口径）。
+	row.SetMemberOverride(e.MemberOverride)
 	return nil
 }
 

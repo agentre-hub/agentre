@@ -138,9 +138,50 @@ type SetMemberSkillGrantsRequest struct {
 	Skills  []department_svc.AgentSkillDTO `json:"skills"`
 }
 
+// MemberModelOverrideDTO 是成员模型覆盖的线上形状，与 syncwire.ModelOverride 同形：
+//
+//   - source = provider：ProviderKey 是所选供应商，ModelKey 是它的固定模型；ModelKey 空 =
+//     该供应商的默认模型；
+//   - source = cli：Runtime 是选它时的运行时类型，CLIModel 是交给 CLI 的模型值；CLIModel
+//     空 = CLI 默认。
+type MemberModelOverrideDTO struct {
+	Source      string `json:"source"`
+	ProviderKey string `json:"providerKey"`
+	ModelKey    string `json:"modelKey"`
+	Runtime     string `json:"runtime"`
+	CLIModel    string `json:"cliModel"`
+}
+
+// SetMemberModelOverrideRequest 设 / 清成员的模型覆盖；Model 为 nil = 跟随引擎配置。
+type SetMemberModelOverrideRequest struct {
+	AgentID int64                   `json:"agentId" binding:"required"`
+	Model   *MemberModelOverrideDTO `json:"model"`
+}
+
+// SetMemberReasoningEffortOverrideRequest 设 / 清成员的力度覆盖；ReasoningEffort 空 =
+// 跟随引擎配置。取值 low / medium / high / xhigh / max。
+type SetMemberReasoningEffortOverrideRequest struct {
+	AgentID         int64  `json:"agentId" binding:"required"`
+	ReasoningEffort string `json:"reasoningEffort"`
+}
+
+// MemberModelView 是成员这一层之后的模型（覆盖生效时是覆盖的值，否则是引擎配置的值）。
+// 供应商来源看 ProviderKey + ModelKey（ModelKey 空 = 供应商默认）；CLI 来源看 CLIModel
+// （空 = CLI 默认，不下发模型参数）。
+type MemberModelView struct {
+	ProviderKey string `json:"providerKey"`
+	ModelKey    string `json:"modelKey"`
+	CLIModel    string `json:"cliModel"`
+}
+
 // MemberEngineView 成员的执行设置。EngineProfileID 是成员自己的引用（0 = 跟随）；Inherited
 // 是跟随时会落到的那份（选择弹层第一项「跟随 <部门> · <配置名>」），Effective 是现在生效的
 // 那份。SkillGrants 是与生效运行时对得上的授权，InvalidSkillGrants 是对不上、待移除的那些。
+//
+// ModelOverride / ReasoningEffortOverride 是存着的覆盖（nil / 空 = 跟随引擎配置）；
+// *OverrideApplicable 报告那一项对现在的生效引擎配置适不适用（不适用的覆盖保留在成员上，
+// 运行时按引擎配置跑，界面标为不适用）；EffectiveModel / EffectiveReasoningEffort 是这一层
+// 之后实际跑的值——跟随时就是引擎配置的值。
 type MemberEngineView struct {
 	AgentID            int64                               `json:"agentId"`
 	EngineProfileID    int64                               `json:"engineProfileId"`
@@ -149,4 +190,11 @@ type MemberEngineView struct {
 	InvalidSkillGrants []department_svc.AgentSkillDTO      `json:"invalidSkillGrants"`
 	Inherited          *department_svc.EffectiveEngineView `json:"inherited"`
 	Effective          *department_svc.EffectiveEngineView `json:"effective"`
+
+	ModelOverride                     *MemberModelOverrideDTO `json:"modelOverride"`
+	ModelOverrideApplicable           bool                    `json:"modelOverrideApplicable"`
+	ReasoningEffortOverride           string                  `json:"reasoningEffortOverride"`
+	ReasoningEffortOverrideApplicable bool                    `json:"reasoningEffortOverrideApplicable"`
+	EffectiveModel                    MemberModelView         `json:"effectiveModel"`
+	EffectiveReasoningEffort          string                  `json:"effectiveReasoningEffort"`
 }
