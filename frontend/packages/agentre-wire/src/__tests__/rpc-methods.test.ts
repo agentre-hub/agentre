@@ -49,7 +49,33 @@ describe("typed protobuf RPC methods", () => {
       76,
       77,
       81,
+      82,
     ]);
+  });
+
+  it("Given workspaceFsStat probes candidates, When encoded and decoded, Then root, relPaths, exists, relPath and isDir round-trip", () => {
+    expect(rpcMethods.workspaceFsStat.id).toBe(RpcMethod.WORKSPACE_FS_STAT);
+    const request = encodeRpcMethodRequest(10n, rpcMethods.workspaceFsStat, {
+      root: "/repo",
+      relPaths: ["frontend/shots", "shots"],
+    });
+    expect(ProtobufRpcCodec.decode(request).body).toMatchObject({
+      case: "typedMethodRequest",
+      methodId: RpcMethod.WORKSPACE_FS_STAT,
+      method: "workspaceFsStat",
+      value: { root: "/repo", relPaths: ["frontend/shots", "shots"] },
+    });
+    const response = ProtobufRpcCodec.encodeTypedMethodResponse(
+      10n,
+      rpcMethods.workspaceFsStat,
+      { exists: true, relPath: "shots", isDir: true },
+    );
+    expect(ProtobufRpcCodec.decode(response).body).toMatchObject({
+      case: "typedMethodResponse",
+      methodId: RpcMethod.WORKSPACE_FS_STAT,
+      method: "workspaceFsStat",
+      value: { exists: true, relPath: "shots", isDir: true },
+    });
   });
 
   // 规格「设备页」：控制台展开一台设备点「刷新」，经中继叫它立即重探（refresh）并交回新情况。

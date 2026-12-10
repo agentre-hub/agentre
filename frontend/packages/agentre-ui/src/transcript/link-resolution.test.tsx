@@ -47,6 +47,14 @@ const claimPath =
       absPath: string,
     ) => Promise<{ path: string; name?: string; primary?: boolean }[]>
   >();
+const statWorkspacePath =
+  vi.fn<
+    (
+      sessionId: number,
+      root: string,
+      relPaths: readonly string[],
+    ) => Promise<{ exists: boolean; relPath?: string; isDir?: boolean } | null>
+  >();
 
 function ports(overrides: Partial<TranscriptPorts> = {}): TranscriptPorts {
   return {
@@ -67,6 +75,7 @@ beforeEach(() => {
   openExternalURL.mockReset();
   previewFile.mockReset().mockReturnValue(true);
   claimPath.mockReset();
+  statWorkspacePath.mockReset();
   sonnerMocks.toast.error.mockReset();
   sonnerMocks.toast.success.mockReset();
 });
@@ -652,5 +661,134 @@ describe("宿主不提供工作根时（agentre-server）行为不变", () => {
 
     await screen.findByTestId("rich-link-popover");
     expect(screen.queryByTestId("rich-link-popover-root")).toBeNull();
+  });
+});
+
+describe("子目录 cd 后的相对路径探测消歧（sess-5515 回归）", () => {
+  it("Given AI cd'd into a subdirectory and wrote a repo-root-relative directory, When clicked, Then itemCwd candidate is checked first and owningRoot fallback opens the real directory", async () => {
+    statWorkspacePath.mockResolvedValue({
+      exists: true,
+      relPath: ".dev-kit/mockups/shots/",
+      isDir: true,
+    });
+    const all = rows([
+      message(1, [
+        ...bash("t1", `${PRIMARY}/.dev-kit/mockups`),
+        {
+          type: "text",
+          text: "截图都在 `.dev-kit/mockups/shots/` 目录里。",
+        },
+      ]),
+    ]);
+    renderRow(textRow(all, 1), {
+      roots: ROOTS,
+      ports: ports({ statWorkspacePath }),
+    });
+
+    const link = screen.getByRole("link", {
+      name: /\.dev-kit\/mockups\/shots\//,
+    });
+    fireEvent.click(link);
+
+    await waitFor(() =>
+      expect(openPath).toHaveBeenCalledWith(
+        `${PRIMARY}/.dev-kit/mockups/shots/`,
+      ),
+    );
+    expect(statWorkspacePath).toHaveBeenCalledWith(SESSION, PRIMARY, [
+      ".dev-kit/mockups/.dev-kit/mockups/shots/",
+      ".dev-kit/mockups/shots/",
+    ]);
+  });
+
+  it("Given AI cd'd into frontend/ and wrote src/a.ts which exists under frontend/, When clicked, Then itemCwd candidate wins", async () => {
+    statWorkspacePath.mockResolvedValue({
+      exists: true,
+      relPath: "frontend/src/a.ts",
+      isDir: false,
+    });
+    const all = rows([
+      message(1, [
+        ...bash("t1", `${PRIMARY}/frontend`),
+        { type: "text", text: "改了 `src/a.ts:12`" },
+      ]),
+    ]);
+    renderRow(textRow(all, 1), {
+      roots: ROOTS,
+      ports: ports({ statWorkspacePath }),
+    });
+
+    fireEvent.click(screen.getByRole("link", { name: /src\/a\.ts:12/ }));
+
+    await waitFor(() =>
+      expect(previewFile).toHaveBeenCalledWith(
+        SESSION,
+        { root: PRIMARY, path: "frontend/src/a.ts" },
+        { line: 12 },
+      ),
+    );
+    expect(statWorkspacePath).toHaveBeenCalledWith(SESSION, PRIMARY, [
+      "frontend/src/a.ts",
+      "src/a.ts",
+    ]);
+  });
+
+  it("Given a remote session where AI cd'd into a worktree subdirectory, When hovered then clicked, Then popover updates to the matched root-relative file and click reuses the cached result without a second probe", async () => {
+    statWorkspacePath.mockResolvedValue({
+      exists: true,
+      relPath: "docs/spec.md",
+      isDir: false,
+    });
+    const all = rows([
+      message(1, [
+        ...bash("t1", `${WT}/frontend`),
+        { type: "text", text: "看 `docs/spec.md`" },
+      ]),
+    ]);
+    renderRow(textRow(all, 1), {
+      roots: ROOTS,
+      location: "remote",
+      ports: ports({ statWorkspacePath }),
+    });
+
+    const link = screen.getByRole("link", { name: /docs\/spec\.md/ });
+    fireEvent.focus(link);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("rich-link-popover-path")).toHaveTextContent(
+        "docs/spec.md",
+      ),
+    );
+    expect(statWorkspacePath).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(link);
+    expect(previewFile).toHaveBeenCalledWith(SESSION, {
+      root: WT,
+      path: "docs/spec.md",
+    });
+    expect(statWorkspacePath).toHaveBeenCalledTimes(1);
+  });
+
+  it("Given statWorkspacePath rejects or reports missing, When clicked, Then it degrades gracefully to the default itemCwd target", async () => {
+    statWorkspacePath.mockRejectedValue(new Error("offline"));
+    const all = rows([
+      message(1, [
+        ...bash("t1", `${PRIMARY}/frontend`),
+        { type: "text", text: "看 `docs/missing.md`" },
+      ]),
+    ]);
+    renderRow(textRow(all, 1), {
+      roots: ROOTS,
+      ports: ports({ statWorkspacePath }),
+    });
+
+    fireEvent.click(screen.getByRole("link", { name: /docs\/missing\.md/ }));
+
+    await waitFor(() =>
+      expect(previewFile).toHaveBeenCalledWith(SESSION, {
+        root: PRIMARY,
+        path: "frontend/docs/missing.md",
+      }),
+    );
   });
 });

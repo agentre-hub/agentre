@@ -98,6 +98,9 @@ var WorkspaceFsSearchFiles = Define[*agentrewire.WorkspaceFsSearchFilesRequest](
 		return &agentrewire.WorkspaceFsSearchFilesResponse{}
 	})
 
+var WorkspaceFsStat = Define[*agentrewire.WorkspaceFsStatRequest](agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_STAT,
+	func() *agentrewire.WorkspaceFsStatResponse { return &agentrewire.WorkspaceFsStatResponse{} })
+
 // ── 终端 ────────────────────────────────────────────────────────
 
 var TerminalClose = Define[*agentrewire.TerminalCloseRequest](agentrewire.RpcMethod_RPC_METHOD_TERMINAL_CLOSE,

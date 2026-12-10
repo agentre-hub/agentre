@@ -26,6 +26,8 @@ import {
   HOME_ANCHORED,
   type LinkClass,
   type LinkRoot,
+  type LocalInternalLink,
+  relativeLinkProbe,
 } from "../lib/link-classify";
 import { loopbackURLPort } from "../lib/loopback-url";
 import { pathBasename } from "../lib/work-root-path";
@@ -62,6 +64,7 @@ const HOVER_CLOSE_DELAY_MS = 200;
  */
 function previewTarget(kind: LinkClass): string | PreviewFileTarget | null {
   if (kind.kind !== "local-internal") return null;
+  if (kind.pathKind === "folder") return null;
   if (kind.relPath === "" || previewKind(kind.relPath) === null) return null;
   return kind.root
     ? { root: kind.root.path, path: kind.relPath }
@@ -295,7 +298,11 @@ async function claimThenOpen(
     ? classifyLink(fullTarget(kind), { ...res, roots })
     : null;
   if (claimed?.kind === "local-internal") {
-    openLocalInternal(claimed, t, ports, sessionId, location);
+    const resolvedClaimed =
+      kind.pathKind === "folder" && claimed.pathKind !== "folder"
+        ? { ...claimed, pathKind: "folder" as const }
+        : claimed;
+    openLocalInternal(resolvedClaimed, t, ports, sessionId, location);
     return;
   }
   openUnclaimed(kind, t, ports, sessionId, location);
@@ -524,8 +531,71 @@ export function RichLink({
     () => (roots ? { cwd: itemCwd ?? cwd, roots } : { cwd }),
     [roots, itemCwd, cwd],
   );
-  const kind = React.useMemo(() => classifyLink(href, res), [href, res]);
+  const baseKind = React.useMemo(() => classifyLink(href, res), [href, res]);
+  const probePlan = React.useMemo(
+    () =>
+      roots &&
+      sessionId !== undefined &&
+      typeof ports.statWorkspacePath === "function"
+        ? relativeLinkProbe(href, res)
+        : null,
+    [href, res, roots, sessionId, ports.statWorkspacePath],
+  );
+  const probeKey = probePlan
+    ? `${sessionId}\0${probePlan.root.path}\0${probePlan.candidates[0].relPath}\0${probePlan.candidates[1].relPath}`
+    : "";
+  const [resolved, setResolved] = React.useState<{
+    key: string;
+    kind: LocalInternalLink;
+  } | null>(null);
+  const probeInFlightRef = React.useRef<{
+    key: string;
+    promise: Promise<LinkClass>;
+  } | null>(null);
+  const kind: LinkClass =
+    resolved !== null && resolved.key === probeKey ? resolved.kind : baseKind;
   const [open, setOpen] = React.useState(false);
+
+  const resolveProbe = React.useCallback((): Promise<LinkClass> => {
+    if (
+      !probePlan ||
+      sessionId === undefined ||
+      typeof ports.statWorkspacePath !== "function"
+    ) {
+      return Promise.resolve(baseKind);
+    }
+    if (resolved !== null && resolved.key === probeKey) {
+      return Promise.resolve(resolved.kind);
+    }
+    if (probeInFlightRef.current?.key === probeKey) {
+      return probeInFlightRef.current.promise;
+    }
+    const relPaths = probePlan.candidates.map((c) => c.relPath);
+    const promise = Promise.resolve(
+      ports.statWorkspacePath(sessionId, probePlan.root.path, relPaths),
+    )
+      .then((stat): LinkClass => {
+        if (!stat?.exists || !stat.relPath) return baseKind;
+        const hit = probePlan.candidates.find(
+          (c) => c.relPath === stat.relPath,
+        );
+        if (!hit) return baseKind;
+        const matched: LocalInternalLink = {
+          ...hit,
+          pathKind: stat.isDir ? "folder" : "file",
+        };
+        setResolved({ key: probeKey, kind: matched });
+        return matched;
+      })
+      .catch(() => baseKind)
+      .finally(() => {
+        if (probeInFlightRef.current?.key === probeKey) {
+          probeInFlightRef.current = null;
+        }
+      });
+    probeInFlightRef.current = { key: probeKey, promise };
+    return promise;
+  }, [baseKind, ports, probeKey, probePlan, resolved, sessionId]);
 
   if (kind.kind === "unknown") {
     // unknown 一律走原有 anchor 行为（target=_blank 兜底，不挂 popover）
@@ -563,7 +633,20 @@ export function RichLink({
 
   const onClick = (e: React.MouseEvent) => {
     e.preventDefault();
+    if (probePlan && resolved?.key !== probeKey) {
+      void resolveProbe().then((nextKind) => {
+        dispatchClick(nextKind, res, t, ports, sessionId, location);
+      });
+      return;
+    }
     dispatchClick(kind, res, t, ports, sessionId, location);
+  };
+
+  const onOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (nextOpen && probePlan && resolved?.key !== probeKey) {
+      void resolveProbe();
+    }
   };
 
   // 相反打开方式：两条路都在（能预览 + 宿主有系统打开）且宿主告知了默认方式。
@@ -598,7 +681,7 @@ export function RichLink({
   return (
     <HoverCard
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={onOpenChange}
       openDelay={HOVER_OPEN_DELAY_MS}
       closeDelay={HOVER_CLOSE_DELAY_MS}
     >

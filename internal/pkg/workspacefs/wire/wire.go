@@ -262,3 +262,19 @@ type SearchFilesResp struct {
 	Hits      []SearchHit `json:"hits"`
 	Truncated bool        `json:"truncated,omitempty"`
 }
+
+// ── Stat ────────────────────────────────────────────────────────────────────
+
+// StatReq 的 Root 契约同 ReadFileReq：必填绝对路径，root 为空 → ErrNoCwd；
+// RelPaths 按顺序探测，任一条越界 → ErrPathRefused。
+type StatReq struct {
+	Root     string   `json:"root"`
+	RelPaths []string `json:"relPaths"`
+}
+
+// StatResp 镜像 internal/pkg/workspacefs.StatResult：Exists 为 false 时其余字段恒为零值。
+type StatResp struct {
+	Exists  bool   `json:"exists"`
+	RelPath string `json:"relPath,omitempty"`
+	IsDir   bool   `json:"isDir,omitempty"`
+}

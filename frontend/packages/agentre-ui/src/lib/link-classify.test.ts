@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { classifyLink } from "./link-classify";
+import { classifyLink, relativeLinkProbe } from "./link-classify";
 
 const CWD = "/Users/me/proj";
 
@@ -401,5 +401,78 @@ describe("classifyLink with work roots", () => {
     for (const href of ["src/a.ts:3", "/Users/me/proj/a.ts", "/elsewhere/a"]) {
       expect(classifyLink(href, { cwd: CWD })).toEqual(classifyLink(href, CWD));
     }
+  });
+});
+
+describe("relativeLinkProbe", () => {
+  const PRIMARY = { path: "/repo", name: "repo", primary: true };
+  const WT = { path: "/repo-wt", name: "repo-wt" };
+  const ROOTS = [PRIMARY, WT];
+
+  it("Given a relative link when AI cwd is a subdirectory of a root, Then it produces [itemCwd-relative, owningRoot-relative] candidates in order", () => {
+    const plan = relativeLinkProbe(".dev-kit/mockups/shots/", {
+      cwd: "/repo/.dev-kit/mockups",
+      roots: ROOTS,
+    });
+    expect(plan).not.toBeNull();
+    expect(plan?.root).toEqual(PRIMARY);
+    expect(plan?.candidates.map((c) => c.relPath)).toEqual([
+      ".dev-kit/mockups/.dev-kit/mockups/shots/",
+      ".dev-kit/mockups/shots/",
+    ]);
+    expect(plan?.candidates.map((c) => c.fullPath)).toEqual([
+      "/repo/.dev-kit/mockups/.dev-kit/mockups/shots/",
+      "/repo/.dev-kit/mockups/shots/",
+    ]);
+  });
+
+  it("Given a relative link with line suffix inside a worktree subdirectory, Then both candidates stay inside that worktree and keep line info", () => {
+    const plan = relativeLinkProbe("docs/spec.md:12-20", {
+      cwd: "/repo-wt/frontend",
+      roots: ROOTS,
+    });
+    expect(plan?.root).toEqual(WT);
+    expect(plan?.candidates).toEqual([
+      expect.objectContaining({
+        relPath: "frontend/docs/spec.md",
+        fullPath: "/repo-wt/frontend/docs/spec.md",
+        line: 12,
+        endLine: 20,
+      }),
+      expect.objectContaining({
+        relPath: "docs/spec.md",
+        fullPath: "/repo-wt/docs/spec.md",
+        line: 12,
+        endLine: 20,
+      }),
+    ]);
+  });
+
+  it("Given AI cwd equals the root itself, Then no probe is needed", () => {
+    expect(
+      relativeLinkProbe("docs/spec.md", { cwd: "/repo", roots: ROOTS }),
+    ).toBeNull();
+  });
+
+  it("Given an absolute path, URL, or home-anchored link, Then no probe is needed", () => {
+    for (const href of [
+      "/repo/docs/spec.md",
+      "https://example.com",
+      "~/notes.md",
+      "#section",
+    ]) {
+      expect(
+        relativeLinkProbe(href, { cwd: "/repo/frontend", roots: ROOTS }),
+      ).toBeNull();
+    }
+  });
+
+  it("Given relative path with .. that escapes root from owningRoot, Then no probe is produced", () => {
+    expect(
+      relativeLinkProbe("../backend/main.go", {
+        cwd: "/repo/frontend",
+        roots: ROOTS,
+      }),
+    ).toBeNull();
   });
 });

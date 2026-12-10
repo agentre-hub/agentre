@@ -42,6 +42,7 @@ import {
   StopChatMessage,
   WorkspaceFsClaimPath,
   WorkspaceFsReadFile,
+  WorkspaceFsStat,
 } from "../../../wailsjs/go/app/App";
 import { chat_svc, type memory_svc } from "../../../wailsjs/go/models";
 import { BrowserOpenURL } from "../../../wailsjs/runtime/runtime";
@@ -237,6 +238,20 @@ export const desktopTranscriptPorts = {
     const entry = store.bySession[sessionId];
     if (entry) store.applyRoots(sessionId, entry.cwd, roots);
     return toLinkRoots(roots, entry?.cwd ?? "");
+  },
+
+  async statWorkspacePath(sessionId, root, relPaths) {
+    const view = await WorkspaceFsStat(
+      sessionId,
+      canonicalPreviewRoot(sessionId, root),
+      [...relPaths],
+    );
+    if (!view) return null;
+    return {
+      exists: view.exists,
+      relPath: view.relPath || undefined,
+      isDir: view.isDir,
+    };
   },
 
   // 对话里的记忆卡片。创建者在这里不需要可点：卡片只用摘要与详情，所以会话标题查询与

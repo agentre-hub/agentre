@@ -235,6 +235,11 @@ func registerWorkspaceTestMethods(registry *protorpc.Registry, r *rig) {
 		}
 		return resp, protoTestErr(err)
 	})
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_STAT), func() *agentrewire.WorkspaceFsStatRequest { return &agentrewire.WorkspaceFsStatRequest{} }, func(ctx context.Context, p *agentrewire.WorkspaceFsStatRequest) (*agentrewire.WorkspaceFsStatResponse, error) {
+		out := &wire.StatResp{}
+		err := r.invoke(ctx, "workspacefs.stat", wire.StatReq{Root: p.Root, RelPaths: p.RelPaths}, out)
+		return &agentrewire.WorkspaceFsStatResponse{Exists: out.Exists, RelPath: out.RelPath, IsDir: out.IsDir}, protoTestErr(err)
+	})
 }
 
 func protoTestErr(err error) error {
@@ -1064,6 +1069,56 @@ func TestReadFile_UnavailableReasonIsAViewField(t *testing.T) {
 			_, err := r.svc.GitFileContent(r.ctx, 42, "", "a.txt")
 			require.Error(t, err)
 			assert.Equal(t, i18n.NewError(r.ctx, code.WorkspaceFsDeviceOffline).Error(), err.Error())
+		})
+	})
+}
+
+func TestStat_RoutesByDeviceID(t *testing.T) {
+	convey.Convey("Stat 按 deviceID 路由", t, func() {
+		convey.Convey("deviceID=0 → 本机 in-process，先看第一候选再退回第二候选", func() {
+			dir := t.TempDir()
+			require.NoError(t, os.MkdirAll(filepath.Join(dir, ".dev-kit", "shots"), 0o755))
+			r := newRig(t, 0, dir)
+
+			view, err := r.svc.Stat(r.ctx, 42, "", []string{".dev-kit/mockups/.dev-kit/shots", ".dev-kit/shots"})
+			require.NoError(t, err)
+			assert.Equal(t, &StatView{Exists: true, RelPath: ".dev-kit/shots", IsDir: true}, view)
+		})
+
+		convey.Convey("deviceID=0 → 越界候选返回 WorkspaceFsPathRefused", func() {
+			r := newRig(t, 0, t.TempDir())
+
+			_, err := r.svc.Stat(r.ctx, 42, "", []string{"../outside"})
+			require.Error(t, err)
+			assert.Equal(t, i18n.NewError(r.ctx, code.WorkspaceFsPathRefused).Error(), err.Error())
+		})
+
+		convey.Convey("deviceID≠0 → 走 workspacefs.stat RPC", func() {
+			r := newRig(t, 7, "/remote/work")
+			r.expectCall("workspacefs.stat", wire.StatReq{
+				Root:     "/remote/work",
+				RelPaths: []string{"frontend/docs/a.md", "docs/a.md"},
+			}).DoAndReturn(func(_ context.Context, _ string, _ any, out any) error {
+				resp := out.(*wire.StatResp)
+				resp.Exists = true
+				resp.RelPath = "docs/a.md"
+				resp.IsDir = false
+				return nil
+			})
+
+			view, err := r.svc.Stat(r.ctx, 42, "", []string{"frontend/docs/a.md", "docs/a.md"})
+			require.NoError(t, err)
+			assert.Equal(t, &StatView{Exists: true, RelPath: "docs/a.md", IsDir: false}, view)
+		})
+
+		convey.Convey("deviceID≠0 → 远端越界返回 WorkspaceFsPathRefused", func() {
+			r := newRig(t, 7, "/remote/work")
+			r.expectCall("workspacefs.stat", gomock.Any()).
+				Return(&rpcerror.Error{Code: wire.ErrCodePathRefused, Message: "refused"})
+
+			_, err := r.svc.Stat(r.ctx, 42, "", []string{"../etc/passwd"})
+			require.Error(t, err)
+			assert.Equal(t, i18n.NewError(r.ctx, code.WorkspaceFsPathRefused).Error(), err.Error())
 		})
 	})
 }

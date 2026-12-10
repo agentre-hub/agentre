@@ -628,6 +628,7 @@ export type {
   AnswerToolPermissionInput,
   AnswerUserQuestionInput,
   ReadFileResult,
+  ResolvedWorkspacePath,
   TranscriptPorts,
 } from "./transcript/ports";
 export type {

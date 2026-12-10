@@ -92,3 +92,9 @@ func (a *App) WorkspaceFsClaimPath(sessionID int64, absPath string) ([]workspace
 	}
 	return svc.WorkRoots(a.ctx, sessionID)
 }
+
+// WorkspaceFsStat 在 root（空串即会话 cwd，非空须是 WorkspaceFsWorkRoots 给出的某个根）
+// 下按顺序探测 relPaths，返回第一个存在的候选及其目录标志。本地与远端会话走同一条路径。
+func (a *App) WorkspaceFsStat(sessionID int64, root string, relPaths []string) (*workspace_fs_svc.StatView, error) {
+	return workspace_fs_svc.Default().Stat(a.ctx, sessionID, root, relPaths)
+}

@@ -302,6 +302,13 @@ func registerProtobufWorkspaceFS(registry *protorpc.Registry, fs WorkspaceFSPort
 		}
 		return protowire.WorkspaceGitStateResponseToProto(*result), nil
 	}))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_STAT), func() *agentrewire.WorkspaceFsStatRequest { return &agentrewire.WorkspaceFsStatRequest{} }, Authenticated(func(ctx context.Context, request *agentrewire.WorkspaceFsStatRequest) (*agentrewire.WorkspaceFsStatResponse, error) {
+		result, err := fs.Stat(ctx, workspacewire.StatReq{Root: request.Root, RelPaths: request.RelPaths})
+		if err != nil {
+			return nil, workspaceFSError(err)
+		}
+		return &agentrewire.WorkspaceFsStatResponse{Exists: result.Exists, RelPath: result.RelPath, IsDir: result.IsDir}, nil
+	}))
 }
 
 func transcriptImportError(err error) error {

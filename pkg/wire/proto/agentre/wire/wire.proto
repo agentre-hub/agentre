@@ -41,7 +41,7 @@ extend google.protobuf.FileOptions {
   string protocol_version = 60002;
 }
 
-option (agentre.wire.protocol_version) = "0.2.0";
+option (agentre.wire.protocol_version) = "0.3.0";
 
 enum RpcMethod {
   RPC_METHOD_UNSPECIFIED = 0;
@@ -126,6 +126,7 @@ enum RpcMethod {
   RPC_METHOD_RUNTIME_LIST_SESSION_PROCESSES = 79;
   RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS = 80;
   RPC_METHOD_DEVICE_FACTS = 81;
+  RPC_METHOD_WORKSPACE_FS_STAT = 82;
 }
 
 message WireFrame {
@@ -1183,6 +1184,8 @@ message WorkspaceFsSearchHit { string path = 1; bool is_dir = 2; }
 message WorkspaceFsSearchFilesResponse { repeated WorkspaceFsSearchHit hits = 1; bool truncated = 2; }
 message WorkspaceFsGitStateRequest { string root = 1; }
 message WorkspaceFsGitStateResponse { bool not_a_repo = 1; string branch = 2; string worktree = 3; int32 dirty = 4; int32 ahead = 5; int32 behind = 6; bool has_upstream = 7; string common_dir = 8; }
+message WorkspaceFsStatRequest { string root = 1; repeated string rel_paths = 2; }
+message WorkspaceFsStatResponse { bool exists = 1; string rel_path = 2; bool is_dir = 3; }
 
 // transcriptimport.* — reading a CLI's on-disk sessions back from a paired
 // device. A new method family rather than fields on an existing one: extra

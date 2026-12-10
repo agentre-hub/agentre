@@ -352,6 +352,12 @@ export const rpcMethods = {
     pb.WorkspaceFsGitStateRequestSchema,
     pb.WorkspaceFsGitStateResponseSchema,
   ),
+  workspaceFsStat: method(
+    "workspaceFsStat",
+    pb.RpcMethod.WORKSPACE_FS_STAT,
+    pb.WorkspaceFsStatRequestSchema,
+    pb.WorkspaceFsStatResponseSchema,
+  ),
   authPair: method(
     "authPair",
     pb.RpcMethod.AUTH_PAIR,

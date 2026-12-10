@@ -99,6 +99,12 @@ export type MemoryUndoResult =
   | { status: "gone" }
   | { status: "failed"; reason?: string };
 
+export type ResolvedWorkspacePath = {
+  exists: boolean;
+  relPath?: string;
+  isDir?: boolean;
+};
+
 /**
  * 对话里记忆卡片的宿主端口（spec 2026-11-11「对话里」）。可选：宿主不提供时，记忆写入
  * 退回通用的命令呈现（agentre-server 今天就是这样）。
@@ -214,6 +220,17 @@ export interface TranscriptPorts {
    * 不认领。
    */
   claimPath?(sessionId: number, absPath: string): Promise<readonly LinkRoot[]>;
+
+  /**
+   * 在会话的某个工作根下按顺序探测候选相对路径，返回第一个存在的条目及其是否目录。
+   * 用于「AI 在子目录里执行过 `cd`，正文却写了相对仓库根的路径」时的悬浮与点击消歧；
+   * 宿主不提供时不探测。
+   */
+  statWorkspacePath?(
+    sessionId: number,
+    root: string,
+    relPaths: readonly string[],
+  ): Promise<ResolvedWorkspacePath | null>;
 
   /** 记忆卡片（见 `MemoryTranscriptPorts`）。宿主不提供时记忆写入按通用命令呈现。 */
   memory?: MemoryTranscriptPorts;

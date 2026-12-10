@@ -37,7 +37,7 @@ func TestRefresh_GivenProtocolDisagreement_WhenRefreshing_ThenRecordsItsOwnLastE
 
 	// 经真实的翻译走一遍:设备面板要显示两端的版本,对端报来的那个版本必须跟着落库。
 	for _, tc := range []struct{ name, peer, want string }{
-		{"远端说这套协议但版本对不上:连同对端版本落库", "0.3.0", "protocol_mismatch:0.3.0"},
+		{"远端说这套协议但版本对不上:连同对端版本落库", "9.9.9", "protocol_mismatch:9.9.9"},
 		{"远端没报版本:只落 protocol_mismatch", "", "protocol_mismatch"},
 	} {
 		Convey(tc.name, t, func() {
@@ -83,7 +83,7 @@ func TestAdd_GivenProtocolDisagreement_WhenPairing_ThenReportsTheProtocolCodeNot
 		peer string
 		want string
 	}{
-		"远端版本对不上": {peer: "0.3.0", want: "agentred 使用 0.3.0，桌面端使用 " + wireversion.Protocol},
+		"远端版本对不上": {peer: "9.9.9", want: "agentred 使用 9.9.9，桌面端使用 " + wireversion.Protocol},
 		"远端没报版本":  {peer: "", want: "agentred 没有报告协议版本，桌面端使用 " + wireversion.Protocol},
 	} {
 		Convey(name, t, func() {

@@ -24,6 +24,13 @@ type stubWorkspaceFs struct {
 		sessionID  int64
 		candidates []string
 	}
+	statView *workspace_fs_svc.StatView
+	statErr  error
+	gotStat  struct {
+		sessionID int64
+		root      string
+		relPaths  []string
+	}
 }
 
 func (s *stubWorkspaceFs) Claim(_ context.Context, sessionID int64, candidates []string) ([]workspace_fs_svc.WorkRootView, error) {
@@ -93,6 +100,25 @@ func TestWorkspaceFsWorkRoots_ReverifiesClaimedRoots(t *testing.T) {
 func (s *stubWorkspaceFs) RemovedWorkRoots(_ context.Context, sessionID int64) ([]workspace_fs_svc.WorkRootView, error) {
 	s.calls = append(s.calls, "RemovedWorkRoots")
 	return s.removed, nil
+}
+
+func (s *stubWorkspaceFs) Stat(_ context.Context, sessionID int64, root string, relPaths []string) (*workspace_fs_svc.StatView, error) {
+	s.calls = append(s.calls, "Stat")
+	s.gotStat.sessionID, s.gotStat.root, s.gotStat.relPaths = sessionID, root, relPaths
+	return s.statView, s.statErr
+}
+
+func TestWorkspaceFsStat_DelegatesToService(t *testing.T) {
+	want := &workspace_fs_svc.StatView{Exists: true, RelPath: "docs/a.md", IsDir: false}
+	stub := &stubWorkspaceFs{statView: want}
+	a := withStubWorkspaceFs(t, stub)
+
+	got, err := a.WorkspaceFsStat(42, "/repo", []string{"frontend/docs/a.md", "docs/a.md"})
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+	assert.Equal(t, int64(42), stub.gotStat.sessionID)
+	assert.Equal(t, "/repo", stub.gotStat.root)
+	assert.Equal(t, []string{"frontend/docs/a.md", "docs/a.md"}, stub.gotStat.relPaths)
 }
 
 // 界面取工作根时同时拿到从集合中消失的根(带 removed 标记,排在集合之后):

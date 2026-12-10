@@ -191,6 +191,66 @@ function ownerOf(
   return relPath === null ? null : { relPath };
 }
 
+export type LocalInternalLink = Extract<LinkClass, { kind: "local-internal" }>;
+
+/**
+ * 相对路径在「AI 当时所在目录是某个工作根的子目录」时的探测方案：按顺序先看
+ * `itemCwd + 相对路径`，不存在时再看 `所属工作根 + 相对路径`。两者落入同一个
+ * 工作根，交给宿主的 `statWorkspacePath` 一次往返即可消歧。
+ */
+export type RelativeLinkProbe = {
+  root: LinkRoot;
+  candidates: readonly [LocalInternalLink, LocalInternalLink];
+};
+
+function isRelativeHref(href: string): boolean {
+  if (
+    URL_PREFIX.test(href) ||
+    WWW_PREFIX.test(href) ||
+    isLocalFileURL(href) ||
+    ABS_POSIX.test(href) ||
+    ABS_WINDOWS.test(href) ||
+    HOME_ANCHORED.test(href) ||
+    SCHEME.test(href) ||
+    href.startsWith("#")
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * 判出一条链接是否需要做「子目录 vs 所属工作根」的存在性探测。
+ * 只在 `href` 是相对路径、且 `cwd` 严格位于某个已认领工作根之内（非根本身）
+ * 时产出两个候选；否则返回 null（无歧义，不必发 I/O）。
+ */
+export function relativeLinkProbe(
+  href: string | undefined,
+  options: ClassifyLinkOptions,
+): RelativeLinkProbe | null {
+  const { cwd, roots } = options;
+  if (!href || !cwd || !roots || roots.length === 0) return null;
+  if (!isRelativeHref(href)) return null;
+
+  const cwdOwner = owningRoot(cwd, roots);
+  if (!cwdOwner || cwdOwner.relPath === "") return null;
+
+  const first = classifyLink(href, { cwd, roots });
+  const second = classifyLink(href, { cwd: cwdOwner.root.path, roots });
+  if (first.kind !== "local-internal" || second.kind !== "local-internal") {
+    return null;
+  }
+  if (
+    first.root?.path !== cwdOwner.root.path ||
+    second.root?.path !== cwdOwner.root.path
+  ) {
+    return null;
+  }
+  if (first.relPath === second.relPath) return null;
+
+  return { root: cwdOwner.root, candidates: [first, second] };
+}
+
 export function classifyLink(
   href: string | undefined,
   cwdOrOptions?: string | ClassifyLinkOptions,

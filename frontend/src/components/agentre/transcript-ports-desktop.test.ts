@@ -21,6 +21,7 @@ vi.mock("../../../wailsjs/go/app/App", () => ({
   StopChatMessage: vi.fn(),
   WorkspaceFsClaimPath: vi.fn(),
   WorkspaceFsReadFile: vi.fn(),
+  WorkspaceFsStat: vi.fn(),
 }));
 
 vi.mock("../../../wailsjs/runtime/runtime", () => ({
@@ -31,6 +32,7 @@ import {
   ResolveSessionURL,
   StopChatMessage,
   WorkspaceFsClaimPath,
+  WorkspaceFsStat,
 } from "../../../wailsjs/go/app/App";
 import type { chat_svc, workspace_fs_svc } from "../../../wailsjs/go/models";
 import { BrowserOpenURL } from "../../../wailsjs/runtime/runtime";
@@ -320,5 +322,49 @@ describe("toLinkRoots", () => {
       { path: "/repo", name: "repo", primary: true },
       { path: "/repo-wt", name: "repo-wt", primary: false },
     ]);
+  });
+});
+
+describe("useDesktopTranscriptPorts 的 statWorkspacePath", () => {
+  it("Given primary root or worktree root, When statWorkspacePath runs, Then primary normalizes to empty string and result maps cleanly", async () => {
+    vi.mocked(WorkspaceFsStat).mockReset();
+    useSessionRootStore.getState().applyRoots(42, "/repo", [PRIMARY, WT]);
+    vi.mocked(WorkspaceFsStat).mockResolvedValue({
+      exists: true,
+      relPath: "docs/a.md",
+      isDir: false,
+    } as workspace_fs_svc.StatView);
+
+    const { result } = renderHook(() => useDesktopTranscriptPorts());
+    const primaryRes = await result.current.statWorkspacePath?.(42, "/repo", [
+      "frontend/docs/a.md",
+      "docs/a.md",
+    ]);
+    expect(WorkspaceFsStat).toHaveBeenCalledWith(42, "", [
+      "frontend/docs/a.md",
+      "docs/a.md",
+    ]);
+    expect(primaryRes).toEqual({
+      exists: true,
+      relPath: "docs/a.md",
+      isDir: false,
+    });
+
+    vi.mocked(WorkspaceFsStat).mockResolvedValue({
+      exists: false,
+    } as workspace_fs_svc.StatView);
+    const wtRes = await result.current.statWorkspacePath?.(42, "/repo-wt", [
+      "pkg/x",
+      "x",
+    ]);
+    expect(WorkspaceFsStat).toHaveBeenCalledWith(42, "/repo-wt", [
+      "pkg/x",
+      "x",
+    ]);
+    expect(wtRes).toEqual({
+      exists: false,
+      relPath: undefined,
+      isDir: undefined,
+    });
   });
 });

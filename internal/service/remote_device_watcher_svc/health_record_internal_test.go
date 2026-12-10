@@ -114,7 +114,7 @@ func TestRecordHealth_GivenSelfReportedBuild_WhenRecording_ThenBothFieldsReachTh
 func TestClassifyMessage_GivenAProtocolRejection_ThenKeepsItsOwnCode(t *testing.T) {
 	Convey("协议层的拒绝不折进 dial_failed", t, func() {
 		Convey("版本对不上:带上对端报来的版本", func() {
-			So(classifyMessage(client.PeerProtocolVersionError("0.3.0")), ShouldEqual, "protocol_mismatch:0.3.0")
+			So(classifyMessage(client.PeerProtocolVersionError("9.9.9")), ShouldEqual, "protocol_mismatch:9.9.9")
 		})
 
 		Convey("对端没报版本", func() {
@@ -122,9 +122,9 @@ func TestClassifyMessage_GivenAProtocolRejection_ThenKeepsItsOwnCode(t *testing.
 		})
 
 		Convey("直连与中转都失败时,版本不一致那一条不被网络错误盖掉", func() {
-			err := errors.Join(errors.New("connection refused"), client.PeerProtocolVersionError("0.3.0"))
+			err := errors.Join(errors.New("connection refused"), client.PeerProtocolVersionError("9.9.9"))
 
-			So(classifyMessage(err), ShouldEqual, "protocol_mismatch:0.3.0")
+			So(classifyMessage(err), ShouldEqual, "protocol_mismatch:9.9.9")
 		})
 
 		Convey("压根不认识这套协议", func() {
@@ -134,9 +134,9 @@ func TestClassifyMessage_GivenAProtocolRejection_ThenKeepsItsOwnCode(t *testing.
 		})
 
 		Convey("包着一层上下文也认得出来", func() {
-			err := fmt.Errorf("open ws://lab/rpc: %w", client.PeerProtocolVersionError("0.3.0"))
+			err := fmt.Errorf("open ws://lab/rpc: %w", client.PeerProtocolVersionError("9.9.9"))
 
-			So(classifyMessage(err), ShouldEqual, "protocol_mismatch:0.3.0")
+			So(classifyMessage(err), ShouldEqual, "protocol_mismatch:9.9.9")
 		})
 
 		Convey("真的网络失败仍旧是 dial_failed", func() {

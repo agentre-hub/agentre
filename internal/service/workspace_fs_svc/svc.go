@@ -105,6 +105,9 @@ type WorkspaceFsSvc interface {
 	// 忽略的目录整棵剪枝、被忽略的文件不计入。结果不完整(命中上限 / 目录数
 	// 预算)时 Truncated=true。
 	SearchFiles(ctx context.Context, sessionID int64, root, query string, includeIgnored bool) (*SearchFilesView, error)
+	// Stat 在 root（空串即会话 cwd，非空须命中已认领的工作根集合）下按顺序探测
+	// relPaths，返回第一个存在的候选及它是否为目录；都不存在时 Exists=false。
+	Stat(ctx context.Context, sessionID int64, root string, relPaths []string) (*StatView, error)
 }
 
 // ── views ───────────────────────────────────────────────────────────────────
@@ -218,6 +221,13 @@ type SearchHitView struct {
 type SearchFilesView struct {
 	Hits      []SearchHitView `json:"hits"`
 	Truncated bool            `json:"truncated"`
+}
+
+// StatView 是 Stat 的返回值：Exists 为 false 时 RelPath / IsDir 恒为零值。
+type StatView struct {
+	Exists  bool   `json:"exists"`
+	RelPath string `json:"relPath,omitempty"`
+	IsDir   bool   `json:"isDir,omitempty"`
 }
 
 // ── impl ────────────────────────────────────────────────────────────────────
@@ -459,6 +469,40 @@ func (s *workspaceFsImpl) SearchFiles(ctx context.Context, sessionID int64, root
 			zap.Bool("includeIgnored", includeIgnored))
 	}
 	return view, nil
+}
+
+// Stat 按 deviceID 路由：本机直接调叶子包 workspacefs.Stat；远端经租约调
+// workspacefs.stat RPC（daemon 侧是同一份叶子实现）。root 由 rootFor 校验。
+func (s *workspaceFsImpl) Stat(ctx context.Context, sessionID int64, root string, relPaths []string) (*StatView, error) {
+	deviceID, cwd, err := s.rootFor(ctx, sessionID, root)
+	if err != nil {
+		return nil, err
+	}
+
+	if deviceID == 0 {
+		res, lerr := workspacefs.Stat(ctx, cwd, relPaths)
+		if lerr != nil {
+			return nil, mapLocalErr(ctx, lerr)
+		}
+		return &StatView{
+			Exists:  res.Exists,
+			RelPath: res.RelPath,
+			IsDir:   res.IsDir,
+		}, nil
+	}
+
+	resp, cerr := callWorkspace(ctx, s, deviceID, wirecall.WorkspaceFsStat, &agentrewire.WorkspaceFsStatRequest{
+		Root:     cwd,
+		RelPaths: relPaths,
+	})
+	if cerr != nil {
+		return nil, cerr
+	}
+	return &StatView{
+		Exists:  resp.GetExists(),
+		RelPath: resp.GetRelPath(),
+		IsDir:   resp.GetIsDir(),
+	}, nil
 }
 
 // gitBranches 是 GitBranches 与「本分支」档基线解析共用的取数步骤。

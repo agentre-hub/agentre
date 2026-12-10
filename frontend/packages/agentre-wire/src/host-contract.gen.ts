@@ -136,6 +136,7 @@ export const agentredAnsweredMethods: readonly string[] = [
   "workspaceFsGitBranches",
   "workspaceFsGitState",
   "workspaceFsGitChanges",
+  "workspaceFsStat",
   "backendCredentialStatus",
   "openClawTokenSet",
   "hermesAuthProviders",

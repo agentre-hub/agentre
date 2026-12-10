@@ -47,6 +47,7 @@ type WorkspaceFSPort interface {
 	GitFileContent(ctx context.Context, req workspacewire.GitFileContentReq) (*workspacewire.GitFileContentResp, error)
 	SearchFiles(ctx context.Context, req workspacewire.SearchFilesReq) (*workspacewire.SearchFilesResp, error)
 	GitState(ctx context.Context, req workspacewire.GitStateReq) (*workspacewire.GitStateResp, error)
+	Stat(ctx context.Context, req workspacewire.StatReq) (*workspacewire.StatResp, error)
 }
 
 // TranscriptImportPort 读这台机器磁盘上的历史转录并导入。

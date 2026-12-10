@@ -215,6 +215,7 @@ func Contract() []Requirement {
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_BRANCHES, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "workspace_fs_svc/svc.go:459"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_STATE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "workspace_fs_svc/svc.go:506"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_CHANGES, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "workspace_fs_svc/svc.go:567"},
+		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_STAT, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "workspace_fs_svc/svc.go:Stat"},
 		// 设备本地后端凭据:凭据只存在后端绑定的那台设备上,两种执行端都可能是那台设备 ——
 		// 绑到 agentred 的后端由 agentred 答,绑到桌面端的由桌面端答。控制台按设备指纹拨号,
 		// 而设备表里两种 kind 混在一起,所以这一族两侧都必须答得出。
