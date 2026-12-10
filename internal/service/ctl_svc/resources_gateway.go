@@ -8,6 +8,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/memory_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
+	"github.com/agentre-hub/agentre/internal/service/agent_svc"
 	"github.com/agentre-hub/agentre/internal/service/department_svc"
 	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
 	"github.com/agentre-hub/agentre/internal/service/llm_provider_svc"
@@ -76,11 +77,41 @@ func (orgSvcResources) ListAgents(ctx context.Context) ([]*agentrewire.CtlAgent,
 	if err != nil {
 		return nil, err
 	}
+	ids, err := loadKeyIndex(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]*agentrewire.CtlAgent, 0, len(org.Agents))
 	for _, a := range org.Agents {
-		out = append(out, agentDocFrom(a))
+		doc := agentDocFrom(a)
+		engine, err := agent_svc.Agent().GetMemberEngine(ctx, &agent_svc.GetMemberEngineRequest{AgentID: a.ID})
+		if err != nil {
+			return nil, err
+		}
+		applyMemberEngine(doc, engine, ids)
+		out = append(out, doc)
 	}
 	return out, nil
+}
+
+// applyMemberEngine 把成员服务的执行视图投影到文档上：存着的覆盖、它们对生效引擎配置适不
+// 适用、这一层之后实际跑的值。引用换成 ctl 的数字 id；生效模型只写这一轮真用的那个来源。
+func applyMemberEngine(doc *agentrewire.CtlAgent, v *agent_svc.MemberEngineView, ids keyIndex) {
+	if o := v.ModelOverride; o != nil {
+		doc.ModelOverride = &agentrewire.CtlModelOverride{
+			Source: o.Source, ProviderId: ids.providers[o.ProviderKey], ModelId: ids.models[o.ModelKey],
+			Runtime: o.Runtime, CliModel: o.CLIModel,
+		}
+	}
+	doc.ReasoningEffortOverride = v.ReasoningEffortOverride
+	doc.ModelOverrideApplicable = v.ModelOverrideApplicable
+	doc.ReasoningEffortOverrideApplicable = v.ReasoningEffortOverrideApplicable
+	if v.EffectiveModel.ProviderKey != "" {
+		doc.EffectiveModelId = ids.models[v.EffectiveModel.ModelKey]
+	} else {
+		doc.EffectiveCliModel = v.EffectiveModel.CLIModel
+	}
+	doc.EffectiveReasoningEffort = v.EffectiveReasoningEffort
 }
 
 func (orgSvcResources) ListDepartments(ctx context.Context) ([]*agentrewire.CtlDepartment, error) {

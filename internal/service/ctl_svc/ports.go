@@ -35,6 +35,9 @@ type AgentService interface {
 	Move(ctx context.Context, req *agent_svc.MoveAgentRequest) (*agent_svc.MoveAgentResponse, error)
 	Delete(ctx context.Context, req *agent_svc.DeleteAgentRequest) (*agent_svc.DeleteAgentResponse, error)
 	SetPinned(ctx context.Context, req *agent_svc.SetPinnedRequest) (*agent_svc.SetPinnedResponse, error)
+	// 成员在引擎配置之上的模型 / 力度覆盖：来源与运行时的规则都在成员服务里判。
+	SetMemberModelOverride(ctx context.Context, req *agent_svc.SetMemberModelOverrideRequest) (*agent_svc.MemberEngineView, error)
+	SetMemberReasoningEffortOverride(ctx context.Context, req *agent_svc.SetMemberReasoningEffortOverrideRequest) (*agent_svc.MemberEngineView, error)
 }
 
 // ProjectService 项目写入（project_svc）。

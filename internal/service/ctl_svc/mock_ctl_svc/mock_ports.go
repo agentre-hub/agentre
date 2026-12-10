@@ -208,6 +208,36 @@ func (mr *MockAgentServiceMockRecorder) Move(ctx, req any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Move", reflect.TypeOf((*MockAgentService)(nil).Move), ctx, req)
 }
 
+// SetMemberModelOverride mocks base method.
+func (m *MockAgentService) SetMemberModelOverride(ctx context.Context, req *agent_svc.SetMemberModelOverrideRequest) (*agent_svc.MemberEngineView, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetMemberModelOverride", ctx, req)
+	ret0, _ := ret[0].(*agent_svc.MemberEngineView)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SetMemberModelOverride indicates an expected call of SetMemberModelOverride.
+func (mr *MockAgentServiceMockRecorder) SetMemberModelOverride(ctx, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetMemberModelOverride", reflect.TypeOf((*MockAgentService)(nil).SetMemberModelOverride), ctx, req)
+}
+
+// SetMemberReasoningEffortOverride mocks base method.
+func (m *MockAgentService) SetMemberReasoningEffortOverride(ctx context.Context, req *agent_svc.SetMemberReasoningEffortOverrideRequest) (*agent_svc.MemberEngineView, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SetMemberReasoningEffortOverride", ctx, req)
+	ret0, _ := ret[0].(*agent_svc.MemberEngineView)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SetMemberReasoningEffortOverride indicates an expected call of SetMemberReasoningEffortOverride.
+func (mr *MockAgentServiceMockRecorder) SetMemberReasoningEffortOverride(ctx, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetMemberReasoningEffortOverride", reflect.TypeOf((*MockAgentService)(nil).SetMemberReasoningEffortOverride), ctx, req)
+}
+
 // SetPinned mocks base method.
 func (m *MockAgentService) SetPinned(ctx context.Context, req *agent_svc.SetPinnedRequest) (*agent_svc.SetPinnedResponse, error) {
 	m.ctrl.T.Helper()

@@ -117,12 +117,17 @@ func initAgentFlags() {
 		strField("color", "<color>", "avatarColor", "avatar color", func(w *writeCtx, v string) { a(w).AvatarColor = v }),
 		strField("icon", "<icon>", "avatarIcon", "avatar icon", func(w *writeCtx, v string) { a(w).AvatarIcon = v }),
 	}
-	kindAgent.createFlags, kindAgent.updateFlags = common, common
+	// 模型与力度覆盖只在 update：新成员的生效引擎配置要等它落进部门之后才定。
+	kindAgent.createFlags = common
+	kindAgent.updateFlags = append(append([]*flagDef{}, common...), memberOverrideFlags()...)
 	kindAgent.required = []string{"name"}
+	kindAgent.notes = memberOverrideNotes
 	kindAgent.filters = []*flagDef{{name: "department", value: "<department>", usage: "only agents of this department"}}
 	kindAgent.examples = []string{
 		"agrctl create agent --name reviewer --department 研发部 --description \"reviews diffs\"",
 		"agrctl update agent reviewer --department 质量部",
+		"agrctl update agent reviewer --model openai/gpt-5.1-mini --effort high",
+		"agrctl update agent architect --cli-model opus --effort follow",
 		"agrctl delete agent reviewer",
 	}
 }

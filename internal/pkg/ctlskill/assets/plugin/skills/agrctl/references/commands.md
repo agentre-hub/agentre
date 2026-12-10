@@ -86,6 +86,14 @@ profiles that use the provider. API keys are never printed — `apiKeySet` says 
 set; `list providers` shows the same state in its last column: `set` or `-`.
 `get agent` prints `engine` (the engine profile the agent runs with) and `engineFollows`
 (`true` when the agent has none of its own and follows its department or the account default).
+After them come `model` and `reasoningEffort`, each `{ "value": …, "source": … }`: `value` is
+what actually runs (`<provider>/<model id>`, marked `(provider default)` when it is the
+provider's default; for an engine on the CLI's own login the model given to the CLI or
+`CLI default`; an effort level or `default`) and `source` is `member` (the agent's own
+override), `engine` (follows the engine profile) or `not-applicable` (the agent keeps an
+override that does not fit its current engine, so the engine's value runs). Both are absent
+when the agent has no engine profile or its engine is `openclaw`, `hermes` or `acp`, and
+`reasoningEffort` is absent for `antigravity`. `list agents` does not show them.
 
 ## `create`, `update`, `delete`
 
@@ -94,6 +102,10 @@ set; `list providers` shows the same state in its last column: `set` or `-`.
 department 研发部 created (id 5)
 
 {{AGRCTL_PATH}} update agent reviewer --department 质量部
+waiting for approval in session #231 …
+agent reviewer updated
+
+{{AGRCTL_PATH}} update agent reviewer --model openai/gpt-5.1-mini --effort high
 waiting for approval in session #231 …
 agent reviewer updated
 
@@ -111,7 +123,14 @@ department 临时小组 deleted
 - An API key cannot be emptied: `--api-key=""` is a usage error (exit `2`). Omit the flag to
   keep the current key.
 - Flags that set the same field cannot be combined (`--enable` with `--disable`,
-  `--config` with `--config-file`).
+  `--config` with `--config-file`, `--model` with `--cli-model`).
+- `update agent --model` / `--cli-model` / `--effort` (update only) follow the agent's engine
+  profile, and break these rules with a usage error (exit `2`): `--model` takes a model of the
+  provider the engine is bound to (its model id or numeric id) or `provider-default`, so it is
+  refused for an engine on the CLI's own login; `--cli-model` takes any model name the CLI
+  accepts or `cli-default`, so it is refused for an engine bound to a provider; neither works
+  for an `openclaw`, `hermes` or `acp` engine, and `--effort` not for `antigravity` either.
+  `follow` always works and clears the override.
 - `--config '<JSON>'` must be a JSON object whose keys are all listed by
   `help engine <type>`; `update` replaces only the keys it contains.
 - `delete department` moves sub-departments and agents up to the parent unless `--cascade`;

@@ -33,9 +33,11 @@ const (
 // writableFields 是每类资源可写的字段及其时机；不在表里的是只读字段（id、系统标识、引用数、
 // 密钥是否已设置、CLI 路径覆盖等——spec 把 CLI 路径覆盖划在范围外）。项目成员在 update 时走 add/remove，不能整体写。
 var writableFields = map[agentrewire.CtlKind]map[string]int{
+	// 成员的模型 / 力度覆盖只在 update：新成员的生效引擎配置要等它落进部门之后才定。
 	agentrewire.CtlKind_CTL_KIND_AGENT: {
 		"name": writeAlways, "description": writeAlways, "departmentId": writeAlways,
 		"pinned": writeAlways, "avatarColor": writeAlways, "avatarIcon": writeAlways,
+		"modelOverride": writeOnUpdate, "reasoningEffortOverride": writeOnUpdate,
 	},
 	agentrewire.CtlKind_CTL_KIND_DEPARTMENT: {
 		"name": writeAlways, "description": writeAlways, "icon": writeAlways, "accentColor": writeAlways,
@@ -136,7 +138,9 @@ func mergeDoc(kind agentrewire.CtlKind, op agentrewire.CtlOp, cur, req *agentrew
 			continue
 		}
 		v := rm.Get(fd)
-		if (fd.IsList() && v.List().Len() == 0) || (fd.IsMap() && v.Map().Len() == 0) {
+		// 消息字段缺席即「没有」（如成员的模型覆盖：缺席 = 跟随引擎配置）。
+		if (fd.IsList() && v.List().Len() == 0) || (fd.IsMap() && v.Map().Len() == 0) ||
+			(fd.Message() != nil && !fd.IsList() && !fd.IsMap() && !rm.Has(fd)) {
 			nm.Clear(fd)
 			continue
 		}

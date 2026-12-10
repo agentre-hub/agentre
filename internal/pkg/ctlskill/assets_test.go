@@ -150,3 +150,34 @@ func TestAssets_SkillSaysOneSendPerShellCommand(t *testing.T) {
 		}
 	}
 }
+
+// TestAssets_SkillDocumentsMemberModelOverrides 守卫 spec 2026-12-10「agrctl」：update agent
+// 的三个覆盖参数（含 follow / provider-default / cli-default）、它们的用法错误，以及 get agent
+// 里模型与力度的来源标记，都写进了技能。
+func TestAssets_SkillDocumentsMemberModelOverrides(t *testing.T) {
+	skill := strings.Join(strings.Fields(assetSkillMD()), " ")
+	for _, want := range []string{
+		"`--model <model id | provider-default | follow>`",
+		"`--cli-model <model | cli-default | follow>`",
+		"`--effort <low|medium|high|xhigh|max|follow>`",
+		"`follow` clears the override",
+	} {
+		if !strings.Contains(skill, want) {
+			t.Fatalf("SKILL.md does not document %q", want)
+		}
+	}
+	commands := strings.Join(strings.Fields(assetCommandsMD()), " ")
+	for _, want := range []string{
+		"update agent reviewer --model openai/gpt-5.1-mini --effort high",
+		"`--model` with `--cli-model`",
+		"usage error (exit `2`)",
+		"`source` is `member`",
+		"`engine`",
+		"`not-applicable`",
+		"`follow` always works and clears the override",
+	} {
+		if !strings.Contains(commands, want) {
+			t.Fatalf("commands.md does not document %q", want)
+		}
+	}
+}

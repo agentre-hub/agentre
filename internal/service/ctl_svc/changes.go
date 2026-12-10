@@ -11,6 +11,7 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 )
 
@@ -111,6 +112,13 @@ func (n *namer) format(kind agentrewire.CtlKind, m protoreflect.Message, fd prot
 		}
 		return nonEmpty(strings.Join(names, ", "))
 	}
+	if kind == agentrewire.CtlKind_CTL_KIND_AGENT && name == "modelOverride" {
+		if !m.Has(fd) {
+			return nil
+		}
+		s := n.modelOverrideLabel(v.Message().Interface().(*agentrewire.CtlModelOverride))
+		return &s
+	}
 	if kind == agentrewire.CtlKind_CTL_KIND_PROVIDER && name == "defaultModelKey" {
 		if v.String() == "" {
 			return nil
@@ -141,6 +149,23 @@ func (n *namer) format(kind agentrewire.CtlKind, m protoreflect.Message, fd prot
 	}
 	s := fmt.Sprint(v.Interface())
 	return &s
+}
+
+// modelOverrideLabel 把成员的模型覆盖写成 来源/值，取值的写法与 agrctl 的 flag 一致：
+// 提供方/ModelID、提供方/provider-default、运行时/CLI 模型、运行时/cli-default。
+func (n *namer) modelOverrideLabel(o *agentrewire.CtlModelOverride) string {
+	if o.GetSource() == syncwire.ModelOverrideSourceCLI {
+		model := o.GetCliModel()
+		if model == "" {
+			model = "cli-default"
+		}
+		return o.GetRuntime() + "/" + model
+	}
+	model := "provider-default"
+	if o.GetModelId() != 0 {
+		model = n.refName(agentrewire.CtlKind_CTL_KIND_MODEL, o.GetModelId())
+	}
+	return n.refName(agentrewire.CtlKind_CTL_KIND_PROVIDER, o.GetProviderId()) + "/" + model
 }
 
 func nonEmpty(s string) *string {

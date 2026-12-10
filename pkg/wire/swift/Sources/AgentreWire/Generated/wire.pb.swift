@@ -6663,38 +6663,149 @@ public nonisolated struct Agentre_Wire_BackendConnectionTestResponse: Sendable {
 }
 
 /// CtlAgent 是一个 Agent。
-public nonisolated struct Agentre_Wire_CtlAgent: Sendable {
+public nonisolated struct Agentre_Wire_CtlAgent: @unchecked Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var id: Int64 = 0
+  public var id: Int64 {
+    get {_storage._id}
+    set {_uniqueStorage()._id = newValue}
+  }
 
-  public var name: String = String()
+  public var name: String {
+    get {_storage._name}
+    set {_uniqueStorage()._name = newValue}
+  }
 
-  public var description_p: String = String()
+  public var description_p: String {
+    get {_storage._description_p}
+    set {_uniqueStorage()._description_p = newValue}
+  }
 
   /// 0 = 不属于任何部门。
-  public var departmentID: Int64 = 0
+  public var departmentID: Int64 {
+    get {_storage._departmentID}
+    set {_uniqueStorage()._departmentID = newValue}
+  }
 
-  public var pinned: Bool = false
+  public var pinned: Bool {
+    get {_storage._pinned}
+    set {_uniqueStorage()._pinned = newValue}
+  }
 
-  public var avatarColor: String = String()
+  public var avatarColor: String {
+    get {_storage._avatarColor}
+    set {_uniqueStorage()._avatarColor = newValue}
+  }
 
-  public var avatarIcon: String = String()
+  public var avatarIcon: String {
+    get {_storage._avatarIcon}
+    set {_uniqueStorage()._avatarIcon = newValue}
+  }
 
   /// 只读：非空表示系统 Agent。
-  public var systemBadge: String = String()
+  public var systemBadge: String {
+    get {_storage._systemBadge}
+    set {_uniqueStorage()._systemBadge = newValue}
+  }
 
   /// 只读：Agent 的账号级同步标识；账号执行者据它向 server 取派发计划、在执行端开会话。
-  public var syncID: String = String()
+  public var syncID: String {
+    get {_storage._syncID}
+    set {_uniqueStorage()._syncID = newValue}
+  }
 
   /// 只读：这位 Agent 生效的引擎配置（CtlEngine.id）——成员自己指定的，否则沿部门链的
   /// 成员默认引擎，再否则账号默认；0 = 哪一级都没有。
-  public var engineID: Int64 = 0
+  public var engineID: Int64 {
+    get {_storage._engineID}
+    set {_uniqueStorage()._engineID = newValue}
+  }
 
   /// 只读：true = engine_id 是继承来的（部门链或账号默认），成员自己没有指定。
-  public var engineFollows: Bool = false
+  public var engineFollows: Bool {
+    get {_storage._engineFollows}
+    set {_uniqueStorage()._engineFollows = newValue}
+  }
+
+  /// 成员的模型覆盖（spec 2026-12-10）；缺席 = 跟随引擎配置。只能在生效引擎配置的同一个
+  /// 模型来源里选；写入时缺席即清除。
+  public var modelOverride: Agentre_Wire_CtlModelOverride {
+    get {_storage._modelOverride ?? Agentre_Wire_CtlModelOverride()}
+    set {_uniqueStorage()._modelOverride = newValue}
+  }
+  /// Returns true if `modelOverride` has been explicitly set.
+  public var hasModelOverride: Bool {_storage._modelOverride != nil}
+  /// Clears the value of `modelOverride`. Subsequent reads from it will return its default value.
+  public mutating func clearModelOverride() {_uniqueStorage()._modelOverride = nil}
+
+  /// 成员的思考力度覆盖：low | medium | high | xhigh | max；空 = 跟随引擎配置。
+  public var reasoningEffortOverride: String {
+    get {_storage._reasoningEffortOverride}
+    set {_uniqueStorage()._reasoningEffortOverride = newValue}
+  }
+
+  /// 只读：存着的模型覆盖对现在生效的引擎配置适不适用。不适用的覆盖保留在成员上、运行时按
+  /// 引擎配置跑（来源对不上、运行时不支持成员覆盖）。没有覆盖时为 false。
+  public var modelOverrideApplicable: Bool {
+    get {_storage._modelOverrideApplicable}
+    set {_uniqueStorage()._modelOverrideApplicable = newValue}
+  }
+
+  /// 只读：存着的力度覆盖适不适用（运行时不下发思考力度时不适用）。没有覆盖时为 false。
+  public var reasoningEffortOverrideApplicable: Bool {
+    get {_storage._reasoningEffortOverrideApplicable}
+    set {_uniqueStorage()._reasoningEffortOverrideApplicable = newValue}
+  }
+
+  /// 只读：成员这一层之后实际跑的模型（会话没有自己的覆盖时）。生效引擎配置绑了提供方时是
+  /// 该提供方下的模型（CtlModel.id），0 = 提供方的默认模型；走 CLI 自身登录时为 0。
+  public var effectiveModelID: Int64 {
+    get {_storage._effectiveModelID}
+    set {_uniqueStorage()._effectiveModelID = newValue}
+  }
+
+  /// 只读：生效引擎配置走 CLI 自身登录时交给 CLI 的模型；空 = CLI 默认。绑了提供方时为空。
+  public var effectiveCliModel: String {
+    get {_storage._effectiveCliModel}
+    set {_uniqueStorage()._effectiveCliModel = newValue}
+  }
+
+  /// 只读：实际跑的思考力度；空 = 引擎的默认档。
+  public var effectiveReasoningEffort: String {
+    get {_storage._effectiveReasoningEffort}
+    set {_uniqueStorage()._effectiveReasoningEffort = newValue}
+  }
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// CtlModelOverride 是成员的模型覆盖，记着它是在哪个来源上选的（与同步契约的
+/// syncwire.ModelOverride 同形，引用换成 ctl 的数字 id）。
+public nonisolated struct Agentre_Wire_CtlModelOverride: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// provider = 在绑定的提供方上选；cli = 在 CLI 自身登录上选。
+  public var source: String = String()
+
+  /// source = provider：所选的提供方（CtlProvider.id）。
+  public var providerID: Int64 = 0
+
+  /// source = provider：该提供方下的固定模型（CtlModel.id）；0 = 跟随提供方的默认模型。
+  public var modelID: Int64 = 0
+
+  /// source = cli：选它时引擎配置的运行时类型。
+  public var runtime: String = String()
+
+  /// source = cli：交给 CLI 的模型；空 = CLI 默认。
+  public var cliModel: String = String()
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
@@ -19733,7 +19844,196 @@ nonisolated extension Agentre_Wire_BackendConnectionTestResponse: SwiftProtobuf.
 
 nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlAgent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}description\0\u{3}department_id\0\u{1}pinned\0\u{3}avatar_color\0\u{3}avatar_icon\0\u{3}system_badge\0\u{3}sync_id\0\u{3}engine_id\0\u{3}engine_follows\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}description\0\u{3}department_id\0\u{1}pinned\0\u{3}avatar_color\0\u{3}avatar_icon\0\u{3}system_badge\0\u{3}sync_id\0\u{3}engine_id\0\u{3}engine_follows\0\u{3}model_override\0\u{3}reasoning_effort_override\0\u{3}model_override_applicable\0\u{3}reasoning_effort_override_applicable\0\u{3}effective_model_id\0\u{3}effective_cli_model\0\u{3}effective_reasoning_effort\0")
+
+  fileprivate class _StorageClass {
+    var _id: Int64 = 0
+    var _name: String = String()
+    var _description_p: String = String()
+    var _departmentID: Int64 = 0
+    var _pinned: Bool = false
+    var _avatarColor: String = String()
+    var _avatarIcon: String = String()
+    var _systemBadge: String = String()
+    var _syncID: String = String()
+    var _engineID: Int64 = 0
+    var _engineFollows: Bool = false
+    var _modelOverride: Agentre_Wire_CtlModelOverride? = nil
+    var _reasoningEffortOverride: String = String()
+    var _modelOverrideApplicable: Bool = false
+    var _reasoningEffortOverrideApplicable: Bool = false
+    var _effectiveModelID: Int64 = 0
+    var _effectiveCliModel: String = String()
+    var _effectiveReasoningEffort: String = String()
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _id = source._id
+      _name = source._name
+      _description_p = source._description_p
+      _departmentID = source._departmentID
+      _pinned = source._pinned
+      _avatarColor = source._avatarColor
+      _avatarIcon = source._avatarIcon
+      _systemBadge = source._systemBadge
+      _syncID = source._syncID
+      _engineID = source._engineID
+      _engineFollows = source._engineFollows
+      _modelOverride = source._modelOverride
+      _reasoningEffortOverride = source._reasoningEffortOverride
+      _modelOverrideApplicable = source._modelOverrideApplicable
+      _reasoningEffortOverrideApplicable = source._reasoningEffortOverrideApplicable
+      _effectiveModelID = source._effectiveModelID
+      _effectiveCliModel = source._effectiveCliModel
+      _effectiveReasoningEffort = source._effectiveReasoningEffort
+    }
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
+    }
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularInt64Field(value: &_storage._id) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._name) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._description_p) }()
+        case 4: try { try decoder.decodeSingularInt64Field(value: &_storage._departmentID) }()
+        case 5: try { try decoder.decodeSingularBoolField(value: &_storage._pinned) }()
+        case 6: try { try decoder.decodeSingularStringField(value: &_storage._avatarColor) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._avatarIcon) }()
+        case 8: try { try decoder.decodeSingularStringField(value: &_storage._systemBadge) }()
+        case 9: try { try decoder.decodeSingularStringField(value: &_storage._syncID) }()
+        case 10: try { try decoder.decodeSingularInt64Field(value: &_storage._engineID) }()
+        case 11: try { try decoder.decodeSingularBoolField(value: &_storage._engineFollows) }()
+        case 12: try { try decoder.decodeSingularMessageField(value: &_storage._modelOverride) }()
+        case 13: try { try decoder.decodeSingularStringField(value: &_storage._reasoningEffortOverride) }()
+        case 14: try { try decoder.decodeSingularBoolField(value: &_storage._modelOverrideApplicable) }()
+        case 15: try { try decoder.decodeSingularBoolField(value: &_storage._reasoningEffortOverrideApplicable) }()
+        case 16: try { try decoder.decodeSingularInt64Field(value: &_storage._effectiveModelID) }()
+        case 17: try { try decoder.decodeSingularStringField(value: &_storage._effectiveCliModel) }()
+        case 18: try { try decoder.decodeSingularStringField(value: &_storage._effectiveReasoningEffort) }()
+        default: break
+        }
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if _storage._id != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._id, fieldNumber: 1)
+      }
+      if !_storage._name.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._name, fieldNumber: 2)
+      }
+      if !_storage._description_p.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._description_p, fieldNumber: 3)
+      }
+      if _storage._departmentID != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._departmentID, fieldNumber: 4)
+      }
+      if _storage._pinned != false {
+        try visitor.visitSingularBoolField(value: _storage._pinned, fieldNumber: 5)
+      }
+      if !_storage._avatarColor.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._avatarColor, fieldNumber: 6)
+      }
+      if !_storage._avatarIcon.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._avatarIcon, fieldNumber: 7)
+      }
+      if !_storage._systemBadge.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._systemBadge, fieldNumber: 8)
+      }
+      if !_storage._syncID.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._syncID, fieldNumber: 9)
+      }
+      if _storage._engineID != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._engineID, fieldNumber: 10)
+      }
+      if _storage._engineFollows != false {
+        try visitor.visitSingularBoolField(value: _storage._engineFollows, fieldNumber: 11)
+      }
+      try { if let v = _storage._modelOverride {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 12)
+      } }()
+      if !_storage._reasoningEffortOverride.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._reasoningEffortOverride, fieldNumber: 13)
+      }
+      if _storage._modelOverrideApplicable != false {
+        try visitor.visitSingularBoolField(value: _storage._modelOverrideApplicable, fieldNumber: 14)
+      }
+      if _storage._reasoningEffortOverrideApplicable != false {
+        try visitor.visitSingularBoolField(value: _storage._reasoningEffortOverrideApplicable, fieldNumber: 15)
+      }
+      if _storage._effectiveModelID != 0 {
+        try visitor.visitSingularInt64Field(value: _storage._effectiveModelID, fieldNumber: 16)
+      }
+      if !_storage._effectiveCliModel.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._effectiveCliModel, fieldNumber: 17)
+      }
+      if !_storage._effectiveReasoningEffort.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._effectiveReasoningEffort, fieldNumber: 18)
+      }
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_CtlAgent, rhs: Agentre_Wire_CtlAgent) -> Bool {
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._id != rhs_storage._id {return false}
+        if _storage._name != rhs_storage._name {return false}
+        if _storage._description_p != rhs_storage._description_p {return false}
+        if _storage._departmentID != rhs_storage._departmentID {return false}
+        if _storage._pinned != rhs_storage._pinned {return false}
+        if _storage._avatarColor != rhs_storage._avatarColor {return false}
+        if _storage._avatarIcon != rhs_storage._avatarIcon {return false}
+        if _storage._systemBadge != rhs_storage._systemBadge {return false}
+        if _storage._syncID != rhs_storage._syncID {return false}
+        if _storage._engineID != rhs_storage._engineID {return false}
+        if _storage._engineFollows != rhs_storage._engineFollows {return false}
+        if _storage._modelOverride != rhs_storage._modelOverride {return false}
+        if _storage._reasoningEffortOverride != rhs_storage._reasoningEffortOverride {return false}
+        if _storage._modelOverrideApplicable != rhs_storage._modelOverrideApplicable {return false}
+        if _storage._reasoningEffortOverrideApplicable != rhs_storage._reasoningEffortOverrideApplicable {return false}
+        if _storage._effectiveModelID != rhs_storage._effectiveModelID {return false}
+        if _storage._effectiveCliModel != rhs_storage._effectiveCliModel {return false}
+        if _storage._effectiveReasoningEffort != rhs_storage._effectiveReasoningEffort {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_CtlModelOverride: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".CtlModelOverride"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}source\0\u{3}provider_id\0\u{3}model_id\0\u{1}runtime\0\u{3}cli_model\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -19741,71 +20041,41 @@ nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobu
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularInt64Field(value: &self.id) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
-      case 3: try { try decoder.decodeSingularStringField(value: &self.description_p) }()
-      case 4: try { try decoder.decodeSingularInt64Field(value: &self.departmentID) }()
-      case 5: try { try decoder.decodeSingularBoolField(value: &self.pinned) }()
-      case 6: try { try decoder.decodeSingularStringField(value: &self.avatarColor) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self.avatarIcon) }()
-      case 8: try { try decoder.decodeSingularStringField(value: &self.systemBadge) }()
-      case 9: try { try decoder.decodeSingularStringField(value: &self.syncID) }()
-      case 10: try { try decoder.decodeSingularInt64Field(value: &self.engineID) }()
-      case 11: try { try decoder.decodeSingularBoolField(value: &self.engineFollows) }()
+      case 1: try { try decoder.decodeSingularStringField(value: &self.source) }()
+      case 2: try { try decoder.decodeSingularInt64Field(value: &self.providerID) }()
+      case 3: try { try decoder.decodeSingularInt64Field(value: &self.modelID) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.runtime) }()
+      case 5: try { try decoder.decodeSingularStringField(value: &self.cliModel) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    if self.id != 0 {
-      try visitor.visitSingularInt64Field(value: self.id, fieldNumber: 1)
+    if !self.source.isEmpty {
+      try visitor.visitSingularStringField(value: self.source, fieldNumber: 1)
     }
-    if !self.name.isEmpty {
-      try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
+    if self.providerID != 0 {
+      try visitor.visitSingularInt64Field(value: self.providerID, fieldNumber: 2)
     }
-    if !self.description_p.isEmpty {
-      try visitor.visitSingularStringField(value: self.description_p, fieldNumber: 3)
+    if self.modelID != 0 {
+      try visitor.visitSingularInt64Field(value: self.modelID, fieldNumber: 3)
     }
-    if self.departmentID != 0 {
-      try visitor.visitSingularInt64Field(value: self.departmentID, fieldNumber: 4)
+    if !self.runtime.isEmpty {
+      try visitor.visitSingularStringField(value: self.runtime, fieldNumber: 4)
     }
-    if self.pinned != false {
-      try visitor.visitSingularBoolField(value: self.pinned, fieldNumber: 5)
-    }
-    if !self.avatarColor.isEmpty {
-      try visitor.visitSingularStringField(value: self.avatarColor, fieldNumber: 6)
-    }
-    if !self.avatarIcon.isEmpty {
-      try visitor.visitSingularStringField(value: self.avatarIcon, fieldNumber: 7)
-    }
-    if !self.systemBadge.isEmpty {
-      try visitor.visitSingularStringField(value: self.systemBadge, fieldNumber: 8)
-    }
-    if !self.syncID.isEmpty {
-      try visitor.visitSingularStringField(value: self.syncID, fieldNumber: 9)
-    }
-    if self.engineID != 0 {
-      try visitor.visitSingularInt64Field(value: self.engineID, fieldNumber: 10)
-    }
-    if self.engineFollows != false {
-      try visitor.visitSingularBoolField(value: self.engineFollows, fieldNumber: 11)
+    if !self.cliModel.isEmpty {
+      try visitor.visitSingularStringField(value: self.cliModel, fieldNumber: 5)
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
-  public static func ==(lhs: Agentre_Wire_CtlAgent, rhs: Agentre_Wire_CtlAgent) -> Bool {
-    if lhs.id != rhs.id {return false}
-    if lhs.name != rhs.name {return false}
-    if lhs.description_p != rhs.description_p {return false}
-    if lhs.departmentID != rhs.departmentID {return false}
-    if lhs.pinned != rhs.pinned {return false}
-    if lhs.avatarColor != rhs.avatarColor {return false}
-    if lhs.avatarIcon != rhs.avatarIcon {return false}
-    if lhs.systemBadge != rhs.systemBadge {return false}
-    if lhs.syncID != rhs.syncID {return false}
-    if lhs.engineID != rhs.engineID {return false}
-    if lhs.engineFollows != rhs.engineFollows {return false}
+  public static func ==(lhs: Agentre_Wire_CtlModelOverride, rhs: Agentre_Wire_CtlModelOverride) -> Bool {
+    if lhs.source != rhs.source {return false}
+    if lhs.providerID != rhs.providerID {return false}
+    if lhs.modelID != rhs.modelID {return false}
+    if lhs.runtime != rhs.runtime {return false}
+    if lhs.cliModel != rhs.cliModel {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

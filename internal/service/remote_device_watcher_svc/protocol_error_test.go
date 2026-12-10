@@ -8,8 +8,13 @@ import (
 	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/daemon/client"
+	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_watcher_svc"
 )
+
+// otherProtocol 是一个与本端协议版本必然不同的对端版本：从当前版本派生（主版本号前补一位），
+// 协议升版本时不会撞上本端版本、让「对不上」变成「对得上」。
+var otherProtocol = "1" + wireversion.Protocol
 
 // 设备面板只读 lastError,而 watcher 每隔几秒就重写一次它 —— 拨号被对端以
 // 「协议版本对不上」拒掉时若照样落 "dial_failed:…",refresh.go 刚写下的
@@ -23,8 +28,8 @@ func TestWatcher_GivenTheDaemonSpeaksAnotherProtocolVersion_WhenDialing_ThenRepo
 		kc.EXPECT().Get("agentre-daemon-token-7").Return("tok", nil).AnyTimes()
 		kc.EXPECT().Get("agentre-device-fingerprint").Return("fp", nil).AnyTimes()
 		dial.EXPECT().Open(gomock.Any(), gomock.Any()).
-			Return(nil, client.PeerProtocolVersionError("9.9.9")).AnyTimes()
-		repo.EXPECT().UpdateLastSeen(gomock.Any(), int64(7), gomock.Any(), "protocol_mismatch:9.9.9").
+			Return(nil, client.PeerProtocolVersionError(otherProtocol)).AnyTimes()
+		repo.EXPECT().UpdateLastSeen(gomock.Any(), int64(7), gomock.Any(), "protocol_mismatch:"+otherProtocol).
 			Return(nil).AnyTimes()
 
 		ctx, cancel := context.WithCancel(context.Background())
@@ -37,6 +42,6 @@ func TestWatcher_GivenTheDaemonSpeaksAnotherProtocolVersion_WhenDialing_ThenRepo
 		w.Wait()
 
 		So(got.Online, ShouldBeFalse)
-		So(got.LastError, ShouldEqual, "protocol_mismatch:9.9.9")
+		So(got.LastError, ShouldEqual, "protocol_mismatch:"+otherProtocol)
 	})
 }
