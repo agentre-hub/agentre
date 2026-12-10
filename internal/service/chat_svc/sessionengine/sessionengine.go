@@ -21,6 +21,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/svcerr"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
@@ -120,7 +121,7 @@ func ForSessionWithMember(ctx context.Context, sess *chat_entity.Session, a *age
 	if err != nil || profile == nil {
 		return profile, err
 	}
-	return withMemberModel(a, profile), nil
+	return withMemberModel(ctx, a, profile)
 }
 
 // WithMemberOverride 把成员的模型 / 力度覆盖落到会话用的这份引擎配置上（spec 2026-12-10
@@ -149,15 +150,29 @@ func WithMemberOverride(
 	if member == nil || !dispatch.SessionUsesMemberEngine(p.ID, member.ID) {
 		return p, nil
 	}
-	return withMemberModel(a, p), nil
+	return withMemberModel(ctx, a, p)
 }
 
 // withMemberModel 把成员覆盖中适用的那几项写到 p 的副本上；一项都不适用时原样交回 p。
 // 调用方已确认 p 就是成员生效的那份。
-func withMemberModel(a *agent_entity.Agent, p *engine_profile_entity.EngineProfile) *engine_profile_entity.EngineProfile {
+//
+// 模型覆盖指向的固定模型已被停用 / 删除 / 不再属于该供应商时，这一轮的模型回落到跟随（规格
+// 「不适用的判定」末段）：不把失效的 key 交给这一轮去硬失败，力度覆盖照用。
+func withMemberModel(
+	ctx context.Context, a *agent_entity.Agent, p *engine_profile_entity.EngineProfile,
+) (*engine_profile_entity.EngineProfile, error) {
 	m := a.MemberModelFor(overrideProfileOf(p))
+	if m.ModelOverridden {
+		usable, err := providerModelUsable(ctx, a.GetMemberOverride().Model)
+		if err != nil {
+			return nil, err
+		}
+		if !usable {
+			m.ModelOverridden = false
+		}
+	}
 	if !m.ModelOverridden && !m.EffortOverridden {
-		return p
+		return p, nil
 	}
 	out := *p
 	if m.ModelOverridden {
@@ -166,7 +181,28 @@ func withMemberModel(a *agent_entity.Agent, p *engine_profile_entity.EngineProfi
 	if m.EffortOverridden {
 		out.ReasoningEffort = m.ReasoningEffort
 	}
-	return &out
+	return &out, nil
+}
+
+// providerModelUsable 报告模型覆盖还能不能跑：只有供应商来源的固定模型要查目录（模型在、已启用、
+// 属于所选供应商）；供应商默认与 CLI 来源（自由文本）没有可失效的目标。
+func providerModelUsable(ctx context.Context, o *syncwire.ModelOverride) (bool, error) {
+	if o == nil || o.Source != syncwire.ModelOverrideSourceProvider || o.ModelKey == "" {
+		return true, nil
+	}
+	repo := llm_provider_repo.LLMProvider()
+	model, err := repo.FindModelByKey(ctx, o.ModelKey)
+	if err != nil {
+		return false, operationFailedWithCause(ctx, err, zap.String("modelKey", o.ModelKey))
+	}
+	if !model.IsEnabled() {
+		return false, nil
+	}
+	provider, err := repo.FindByKey(ctx, o.ProviderKey)
+	if err != nil {
+		return false, operationFailedWithCause(ctx, err, zap.String("providerKey", o.ProviderKey))
+	}
+	return provider != nil && provider.ID == model.ProviderID, nil
 }
 
 // overrideProfileOf 把一份引擎配置换成共享判定要的那几项，与 agent_svc 视图、agentred / server

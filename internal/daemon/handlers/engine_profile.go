@@ -24,6 +24,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/daemon/syncgate"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/runtimes/remote/wire"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
@@ -157,7 +158,7 @@ func (h *RuntimeHandlers) resolveTurnEngineProfile(
 		return turnEngineProfile{}, h.refuseEngineProfileInvalid(ctx, conversationID, target,
 			"type-mismatch", "runtime.run: the engine profile is a different runtime than the request")
 	}
-	profile = h.withMemberOverride(profile, target, agentSyncID)
+	profile = h.withMemberOverride(ctx, profile, target, agentSyncID)
 	return turnEngineProfile{syncID: target, profile: profile, overlay: true, stub: true, epoch: epoch}, nil
 }
 
@@ -167,8 +168,11 @@ func (h *RuntimeHandlers) resolveTurnEngineProfile(
 // CLI 模型由 runtime、力度由 Run 在之后叠上,非空就胜过这里的值。
 //
 // 桌面端交来的完整配置不走这里:桌面端已经按三层解析好了。
+//
+// 覆盖指向的固定模型已不在这台机器看得到的供应商目录里(被删 / 停用)时,这一轮的模型回落到
+// 跟随(规格「不适用的判定」末段):不把失效的 key 交给这一轮去硬失败,力度覆盖照用。
 func (h *RuntimeHandlers) withMemberOverride(
-	profile enginesnapshot.Profile, profileSyncID, agentSyncID string,
+	ctx context.Context, profile enginesnapshot.Profile, profileSyncID, agentSyncID string,
 ) enginesnapshot.Profile {
 	if h.deps.MemberForSyncID == nil {
 		return profile
@@ -184,10 +188,23 @@ func (h *RuntimeHandlers) withMemberOverride(
 		CLIDefaultModel: profile.DefaultModel,
 		ReasoningEffort: profile.ReasoningEffort,
 	})
+	if resolved.ModelOverridden && !h.memberModelUsable(ctx, member.Override.Model) {
+		resolved.ModelKey, resolved.CLIModel = profile.ModelKey, profile.DefaultModel
+	}
 	profile.ModelKey = resolved.ModelKey
 	profile.DefaultModel = resolved.CLIModel
 	profile.ReasoningEffort = resolved.ReasoningEffort
 	return profile
+}
+
+// memberModelUsable 报告成员的模型覆盖还能不能跑:只有供应商来源的固定模型要查目录(与这一轮
+// 之后解析模型的是同一个 Lookup);供应商默认与 CLI 来源没有可失效的目标。
+func (h *RuntimeHandlers) memberModelUsable(ctx context.Context, o *syncwire.ModelOverride) bool {
+	if o == nil || o.Source != syncwire.ModelOverrideSourceProvider || o.ModelKey == "" || h.deps.Lookup == nil {
+		return true
+	}
+	_, err := h.deps.Lookup.ResolveModel(ctx, o.ProviderKey, o.ModelKey)
+	return err == nil
 }
 
 // refuseUnsuppliedAccountProvider 在任何副作用之前拒绝一轮：版本不一致，而它要的供应商既不是

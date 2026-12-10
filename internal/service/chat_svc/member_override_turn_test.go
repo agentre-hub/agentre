@@ -12,6 +12,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
@@ -45,13 +46,18 @@ func boundClaudeProfile(id int64) *engine_profile_entity.EngineProfile {
 	return p
 }
 
-// installProviderX 让 prov-x 是一家可用的 Anthropic 供应商（Claude Code 校验时会查它）。
+// installProviderX 让 prov-x 是一家可用的 Anthropic 供应商（Claude Code 校验时会查它），
+// model-y 是它名下启用的固定模型。
 func installProviderX(t *testing.T) {
 	t.Helper()
 	providers := mock_llm_provider_repo.NewMockLLMProviderRepo(gomock.NewController(t))
 	providers.EXPECT().FindByKey(gomock.Any(), "prov-x").Return(&llm_provider_entity.LLMProvider{
-		ReachMode: llm_provider_entity.ReachAny, ProviderKey: "prov-x", Type: string(llm_provider_entity.TypeAnthropic),
+		ID: 9, ReachMode: llm_provider_entity.ReachAny, ProviderKey: "prov-x", Type: string(llm_provider_entity.TypeAnthropic),
 		Status: consts.ACTIVE, Enabled: llm_provider_entity.EnabledOn,
+	}, nil).AnyTimes()
+	// 成员覆盖选的固定模型 model-y 在 prov-x 名下、已启用。
+	providers.EXPECT().FindModelByKey(gomock.Any(), "model-y").Return(&llm_provider_model_entity.LLMProviderModel{
+		ProviderID: 9, ModelKey: "model-y", Enabled: llm_provider_model_entity.EnabledOn,
 	}, nil).AnyTimes()
 	prev := llm_provider_repo.LLMProvider()
 	llm_provider_repo.RegisterLLMProvider(providers)

@@ -109,6 +109,14 @@ agent reviewer updated
 waiting for approval in session #231 …
 agent reviewer updated
 
+{{AGRCTL_PATH}} update agent coder --cli-model sonnet
+waiting for approval in session #231 …
+agent coder updated
+
+{{AGRCTL_PATH}} update agent reviewer --model follow --effort follow
+waiting for approval in session #231 …
+agent reviewer updated
+
 {{AGRCTL_PATH}} create model --provider openrouter --model-id qwen/qwen3-coder
 model openrouter/qwen/qwen3-coder created (id 31)
 

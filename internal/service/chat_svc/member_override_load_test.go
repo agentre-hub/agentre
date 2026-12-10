@@ -12,6 +12,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
@@ -76,6 +78,14 @@ func TestLoadSession_FollowValuesIncludeTheMemberOverride(t *testing.T) {
 		}
 		m.engine.EXPECT().FindAnyStatus(gomock.Any(), int64(memberProfile)).Return(bound(), nil)
 		m.engine.EXPECT().Find(gomock.Any(), int64(memberProfile)).Return(bound(), nil).AnyTimes()
+		// 成员选的固定模型在 prov-x 名下、已启用（失效时回落见 sessionengine 的测试）。
+		m.provider.EXPECT().FindModelByKey(gomock.Any(), "model-y").Return(&llm_provider_model_entity.LLMProviderModel{
+			ProviderID: 9, ModelKey: "model-y", Enabled: llm_provider_model_entity.EnabledOn,
+		}, nil).AnyTimes()
+		m.provider.EXPECT().FindByKey(gomock.Any(), "prov-x").Return(&llm_provider_entity.LLMProvider{
+			ID: 9, ProviderKey: "prov-x", Type: string(llm_provider_entity.TypeAnthropic),
+			Status: consts.ACTIVE, Enabled: llm_provider_entity.EnabledOn,
+		}, nil).AnyTimes()
 		got := load(t, m, &chat_entity.Session{ID: 403, EngineProfileID: memberProfile}, syncwire.MemberOverride{
 			Model: &syncwire.ModelOverride{Source: syncwire.ModelOverrideSourceProvider, ProviderKey: "prov-x", ModelKey: "model-y"},
 		})

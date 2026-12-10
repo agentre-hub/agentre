@@ -7,10 +7,13 @@ import (
 	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/chat_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
@@ -43,6 +46,62 @@ func memberEffectiveIs(p *engine_profile_entity.EngineProfile) {
 	sessionengine.RegisterEffective(func(context.Context, *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
 		return p, nil
 	})
+}
+
+// catalogHas 让供应商目录里 prov-x（id 9）存在，models 是它名下的模型（key → 是否启用）；
+// 目录里没有的 key 查出来是 nil。
+func catalogHas(r repos, models map[string]*llm_provider_model_entity.LLMProviderModel) {
+	r.providers.EXPECT().FindByKey(gomock.Any(), "prov-x").Return(&llm_provider_entity.LLMProvider{
+		ID: 9, ProviderKey: "prov-x", Status: consts.ACTIVE, Enabled: llm_provider_entity.EnabledOn,
+	}, nil).AnyTimes()
+	r.providers.EXPECT().FindModelByKey(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, key string) (*llm_provider_model_entity.LLMProviderModel, error) {
+			return models[key], nil
+		}).AnyTimes()
+}
+
+func catalogModel(providerID int64, key string, enabled bool) *llm_provider_model_entity.LLMProviderModel {
+	m := &llm_provider_model_entity.LLMProviderModel{ProviderID: providerID, ModelKey: key, Enabled: llm_provider_model_entity.EnabledOff}
+	if enabled {
+		m.Enabled = llm_provider_model_entity.EnabledOn
+	}
+	return m
+}
+
+// Given 成员的覆盖指向的固定模型已被停用 / 删除 / 不再属于该供应商（规格「不适用的判定」末段：
+// 「这一轮回落到跟随」），When 落到成员生效的那份配置上，Then 模型按引擎配置跑（不把失效的 key
+// 交给这一轮去硬失败），力度覆盖照用；未钉住的展示口径同一结果。
+func TestWithMemberOverride_GivenTheMembersFixedModelIsGone_ThenTheModelFollowsTheProfile(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name   string
+		models map[string]*llm_provider_model_entity.LLMProviderModel
+	}{
+		{name: "When 模型已删除", models: map[string]*llm_provider_model_entity.LLMProviderModel{}},
+		{name: "When 模型已停用", models: map[string]*llm_provider_model_entity.LLMProviderModel{
+			"model-y": catalogModel(9, "model-y", false),
+		}},
+		{name: "When 模型属于另一家供应商", models: map[string]*llm_provider_model_entity.LLMProviderModel{
+			"model-y": catalogModel(10, "model-y", true),
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := setup(t)
+			catalogHas(r, tc.models)
+			memberEffectiveIs(codexProfile(consts.ACTIVE))
+			a := memberWith(syncwire.MemberOverride{Model: providerModel("prov-x", "model-y"), ReasoningEffort: "max"})
+
+			got, err := sessionengine.WithMemberOverride(ctx, a, codexProfile(consts.ACTIVE))
+			require.NoError(t, err)
+			assert.Equal(t, "model-x", got.LLMModelKey, "回落到引擎配置的模型")
+			assert.Equal(t, "max", got.ReasoningEffort, "力度覆盖与模型无关，照样适用")
+
+			got, err = sessionengine.ForSessionWithMember(ctx, &chat_entity.Session{ID: 17, AgentID: 5}, a)
+			require.NoError(t, err)
+			assert.Equal(t, "model-x", got.LLMModelKey, "LoadSession 的跟随值与这一轮一致")
+		})
+	}
 }
 
 func TestWithMemberOverride_GivenTheMembersEffectiveProfile(t *testing.T) {
@@ -146,7 +205,9 @@ func TestWithMemberOverride_GivenTheMembersEffectiveProfile(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			setup(t)
+			catalogHas(setup(t), map[string]*llm_provider_model_entity.LLMProviderModel{
+				"model-y": catalogModel(9, "model-y", true),
+			})
 			memberEffectiveIs(tc.profile)
 			before := *tc.profile
 

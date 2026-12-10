@@ -2,6 +2,7 @@ package handlers_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/cago-frame/cago/pkg/consts"
@@ -87,7 +88,8 @@ func expectProviderModel(lookup *mock_handlers.MockLLMProviderLookupPort, modelK
 	lookup.EXPECT().FindByKey(gomock.Any(), "pk").Return(&llm_provider_entity.LLMProvider{
 		ProviderKey: "pk", Type: string(llm_provider_entity.TypeOpenAIResponse), Status: consts.ACTIVE,
 	}, nil)
-	lookup.EXPECT().ResolveModel(gomock.Any(), "pk", modelKey).Return(handlers.EffectiveModel{ModelKey: modelKey, ModelID: modelKey}, nil)
+	// 成员的固定模型在叠覆盖时先查一次目录(失效则回落),这一轮解析模型时再查一次。
+	lookup.EXPECT().ResolveModel(gomock.Any(), "pk", modelKey).Return(handlers.EffectiveModel{ModelKey: modelKey, ModelID: modelKey}, nil).MinTimes(1)
 }
 
 func providerProfile() map[string]enginesnapshot.Profile {
@@ -160,6 +162,8 @@ func TestRuntime_Run_GivenMemberOverrides_WhenTheSessionChoseItsOwnValues_ThenTh
 			Model:           &syncwire.ModelOverride{Source: syncwire.ModelOverrideSourceProvider, ProviderKey: "pk", ModelKey: "mk-member"},
 			ReasoningEffort: "high",
 		}))
+		// 成员的固定模型仍在目录里(叠覆盖时查一次),随后被会话的值盖过。
+		lookup.EXPECT().ResolveModel(gomock.Any(), "pk", "mk-member").Return(handlers.EffectiveModel{ModelKey: "mk-member"}, nil)
 		expectProviderModel(lookup, "mk-session")
 
 		runOneTurn(t, h, notif, stubRun(convID(9430), "codex", func(r *agentrewire.RuntimeRunRequest) {
@@ -259,6 +263,28 @@ func TestRuntime_Run_GivenTheMemberOverrideDoesNotReachTheTurn_ThenTheProfileVal
 
 		require.Len(t, rt.runReqs, 1)
 		assert.Equal(t, "mk-profile", rt.runReqs[0].req.Backend.LLMModelKey)
+	})
+
+	// 规格「不适用的判定」末段：覆盖指向的固定模型被停用或删除时，这一轮回落到跟随 —— 不把
+	// 失效的 key 交给这一轮去硬失败；力度覆盖与模型无关，照用。
+	t.Run("the member's fixed model is gone from the provider's catalog", func(t *testing.T) {
+		rt := &fullRT{}
+		_, notif, _, lookup, h := setupRuntimeTestWithMembers(t, rt, providerProfile(), memberOf("eng-1", syncwire.MemberOverride{
+			Model:           &syncwire.ModelOverride{Source: syncwire.ModelOverrideSourceProvider, ProviderKey: "pk", ModelKey: "mk-gone"},
+			ReasoningEffort: "high",
+		}))
+		lookup.EXPECT().ResolveModel(gomock.Any(), "pk", "mk-gone").
+			Return(handlers.EffectiveModel{}, errors.New(`model "mk-gone" not configured on provider "pk"`)).AnyTimes()
+		expectProviderModel(lookup, "mk-profile")
+
+		runOneTurn(t, h, notif, stubRun(convID(9459), "codex", nil), 1)
+
+		require.Len(t, rt.runReqs, 1)
+		req := rt.runReqs[0].req
+		assert.Equal(t, "mk-profile", req.Backend.LLMModelKey)
+		require.NotNil(t, req.Effective)
+		assert.Equal(t, "mk-profile", req.Effective.ModelKey)
+		assert.Equal(t, "high", req.Backend.ReasoningEffort)
 	})
 }
 

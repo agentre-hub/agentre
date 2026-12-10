@@ -16,21 +16,30 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo/mock_engine_profile_repo"
+	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
+	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo/mock_llm_provider_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
 type repos struct {
-	profiles *mock_engine_profile_repo.MockEngineProfileRepo
+	profiles  *mock_engine_profile_repo.MockEngineProfileRepo
+	providers *mock_llm_provider_repo.MockLLMProviderRepo
 }
 
 func setup(t *testing.T) repos {
 	t.Helper()
 	ctrl := gomock.NewController(t)
-	r := repos{profiles: mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)}
+	r := repos{
+		profiles:  mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl),
+		providers: mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl),
+	}
 	prevProfiles := engine_profile_repo.EngineProfile()
 	engine_profile_repo.RegisterEngineProfile(r.profiles)
 	t.Cleanup(func() { engine_profile_repo.RegisterEngineProfile(prevProfiles) })
+	prevProviders := llm_provider_repo.LLMProvider()
+	llm_provider_repo.RegisterLLMProvider(r.providers)
+	t.Cleanup(func() { llm_provider_repo.RegisterLLMProvider(prevProviders) })
 	sessionengine.RegisterEffective(nil)
 	sessionengine.RegisterEffectiveBatch(nil)
 	t.Cleanup(func() {

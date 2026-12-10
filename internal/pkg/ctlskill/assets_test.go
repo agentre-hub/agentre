@@ -169,6 +169,8 @@ func TestAssets_SkillDocumentsMemberModelOverrides(t *testing.T) {
 	commands := strings.Join(strings.Fields(assetCommandsMD()), " ")
 	for _, want := range []string{
 		"update agent reviewer --model openai/gpt-5.1-mini --effort high",
+		"update agent coder --cli-model sonnet",
+		"update agent reviewer --model follow --effort follow",
 		"`--model` with `--cli-model`",
 		"usage error (exit `2`)",
 		"`source` is `member`",
