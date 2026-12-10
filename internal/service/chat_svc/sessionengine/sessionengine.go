@@ -21,6 +21,8 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/pkg/svcerr"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
 
 var sessionEngineErrors = svcerr.Reporter{LogMessage: "chat_svc.sessionengine: operation failed", CallerSkip: 1}
@@ -100,4 +102,81 @@ func ForSession(ctx context.Context, sess *chat_entity.Session, a *agent_entity.
 		return profile, err
 	}
 	return Effective(ctx, a)
+}
+
+// ForSessionWithMember 是 ForSession 再叠上成员覆盖（WithMemberOverride）：会话「跟随」那一层
+// 实际会拿到的模型与力度。要读模型 / 力度的读者（LoadSession 的跟随值、改会话模型）用它；
+// 只看类型 / 名字的读者用 ForSession，不为此多解析一次成员生效的配置。
+func ForSessionWithMember(ctx context.Context, sess *chat_entity.Session, a *agent_entity.Agent) (*engine_profile_entity.EngineProfile, error) {
+	profile, pinned, err := Pinned(ctx, sess)
+	if err != nil {
+		return nil, err
+	}
+	if pinned {
+		return WithMemberOverride(ctx, a, profile)
+	}
+	// 还没钉住：用的就是成员生效的那份，不必再解析一次来比较。
+	profile, err = Effective(ctx, a)
+	if err != nil || profile == nil {
+		return profile, err
+	}
+	return withMemberModel(a, profile), nil
+}
+
+// WithMemberOverride 把成员的模型 / 力度覆盖落到会话用的这份引擎配置上（spec 2026-12-10
+// 决策 3：会话 > 成员 > 引擎配置；会话那一层由各消费点照旧叠在结果之上）。
+//
+// 只有这份正是成员此刻生效的那份时才用（决策 4：会话这次改用了别的配置、或钉住的配置后来
+// 不再是成员生效的那份，都完全按那份配置跑）；哪一项适用只有共享规则一份
+// （agent_entity.MemberModelFor → dispatch.ApplyMemberOverride），不适用的那一项按引擎配置跑。
+//
+// 覆盖写在交回的**副本**上，引擎配置的身份（ID、同步标识）不变 —— 钉住与派发看的仍是它；
+// 下游（本机 runtime、agentred 的线上引擎配置与 keys-only 目标）照旧只读 LLMModelKey /
+// DefaultModel / ReasoningEffort。成员没设任何覆盖时原样交回，不解析成员生效的配置。
+func WithMemberOverride(
+	ctx context.Context, a *agent_entity.Agent, p *engine_profile_entity.EngineProfile,
+) (*engine_profile_entity.EngineProfile, error) {
+	if p == nil || a == nil {
+		return p, nil
+	}
+	if o := a.GetMemberOverride(); o.Model == nil && o.ReasoningEffort == "" {
+		return p, nil
+	}
+	member, err := Effective(ctx, a)
+	if err != nil {
+		return nil, err
+	}
+	if member == nil || !dispatch.SessionUsesMemberEngine(p.ID, member.ID) {
+		return p, nil
+	}
+	return withMemberModel(a, p), nil
+}
+
+// withMemberModel 把成员覆盖中适用的那几项写到 p 的副本上；一项都不适用时原样交回 p。
+// 调用方已确认 p 就是成员生效的那份。
+func withMemberModel(a *agent_entity.Agent, p *engine_profile_entity.EngineProfile) *engine_profile_entity.EngineProfile {
+	m := a.MemberModelFor(overrideProfileOf(p))
+	if !m.ModelOverridden && !m.EffortOverridden {
+		return p
+	}
+	out := *p
+	if m.ModelOverridden {
+		out.LLMModelKey, out.DefaultModel = m.ModelKey, m.CLIModel
+	}
+	if m.EffortOverridden {
+		out.ReasoningEffort = m.ReasoningEffort
+	}
+	return &out
+}
+
+// overrideProfileOf 把一份引擎配置换成共享判定要的那几项，与 agent_svc 视图、agentred / server
+// 手里的载荷走同一条 dispatch.OverrideProfileFrom，字段口径不会分叉。
+func overrideProfileOf(p *engine_profile_entity.EngineProfile) dispatch.OverrideProfile {
+	return dispatch.OverrideProfileFrom(syncwire.EngineProfilePayload{
+		Type:            p.Type,
+		ProviderKey:     p.LLMProviderKey,
+		ModelKey:        p.LLMModelKey,
+		ReasoningEffort: p.ReasoningEffort,
+		Config:          p.Config(),
+	})
 }

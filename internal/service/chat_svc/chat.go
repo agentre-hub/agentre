@@ -781,10 +781,11 @@ func (s *chatSvc) LoadSession(ctx context.Context, req *LoadSessionRequest) (*Lo
 		// 查询失败一律不阻塞加载会话本身。
 		var prov *llm_provider_entity.LLMProvider
 		var be *engine_profile_entity.Backend
-		// 展示口径与执行口径同一份：会话钉住的引擎配置，还没钉住时是成员此刻生效的那份。
+		// 展示口径与执行口径同一份：会话钉住的引擎配置，还没钉住时是成员此刻生效的那份；成员
+		// 覆盖照轮次入口同一规则落在上面，「跟随」值因此就是下一轮会跑的值。
 		// 读不出时整组后端字段留空，不让 LoadSession 整体失败。引擎与「在哪」分开取：没有设备
 		// 能跑这条会话时，模型等引擎字段照常显示。
-		if profile, err := sessionengine.ForSession(ctx, sess, a); err == nil && profile != nil {
+		if profile, err := sessionengine.ForSessionWithMember(ctx, sess, a); err == nil && profile != nil {
 			be = engine_profile_entity.NewBackend(profile, "")
 		}
 		// 分叉资格用同一份后端视图(只问类型):后端解析不出来时没有任何回复可分叉。
@@ -1508,6 +1509,9 @@ func (s *chatSvc) resolveTurn(
 		if err != nil {
 			return nil, nil, nil, nil, err
 		}
+		if profile, err = sessionengine.WithMemberOverride(ctx, a, profile); err != nil {
+			return nil, nil, nil, nil, err
+		}
 		be = engine_profile_entity.NewBackend(profile, place.Device)
 	} else if be, pin, err = s.planTurn(ctx, sess, a, projectID, pick); err != nil {
 		return nil, nil, nil, nil, err
@@ -1549,6 +1553,9 @@ func (s *chatSvc) planTurn(
 			return nil, nil, newNoEligibleDeviceError(ctx, plan)
 		}
 		device = remote_device_svc.ExternalDeviceID(plan.Chosen)
+	}
+	if profile, err = sessionengine.WithMemberOverride(ctx, a, profile); err != nil {
+		return nil, nil, err
 	}
 	return engine_profile_entity.NewBackend(profile, device), &turnPin{engineProfileID: profile.ID, device: device}, nil
 }

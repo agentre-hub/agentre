@@ -22,6 +22,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo"
 	"github.com/agentre-hub/agentre/internal/repository/transcript_repo/mock_transcript_repo"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
 type cliSetterRunner struct {
@@ -103,6 +104,48 @@ func TestSessionCLIModelSwitch(t *testing.T) {
 			transcript_repo.RegisterMessage(oldM)
 			ctrl.Finish()
 		}
+	})
+}
+
+// spec 2026-12-10「会话」：会话 CLI 模型切回「跟随」时，交给活进程的是下一轮会跑的那个值 ——
+// 会话用的是成员生效的那份引擎配置时就是成员的 CLI 覆盖，而不是引擎配置本身的默认模型。
+func TestSessionCLIModelSwitch_FollowResolvesTheMemberOverride(t *testing.T) {
+	Convey("Given an idle native Claude session pinned to a fixed model and a member CLI override, When switching back to follow, Then the CLI gets the member's model", t, func() {
+		ctrl := gomock.NewController(t)
+		sessions := mock_chat_repo.NewMockSessionRepo(ctrl)
+		agents := mock_agent_repo.NewMockAgentRepo(ctrl)
+		profiles := mock_engine_profile_repo.NewMockEngineProfileRepo(ctrl)
+		messages := mock_transcript_repo.NewMockMessageRepo(ctrl)
+		oldS, oldA, oldP, oldM := chat_repo.Session(), agent_repo.Agent(), engine_profile_repo.EngineProfile(), transcript_repo.Message()
+		chat_repo.RegisterSession(sessions)
+		agent_repo.RegisterAgent(agents)
+		engine_profile_repo.RegisterEngineProfile(profiles)
+		transcript_repo.RegisterMessage(messages)
+		defer func() {
+			chat_repo.RegisterSession(oldS)
+			agent_repo.RegisterAgent(oldA)
+			engine_profile_repo.RegisterEngineProfile(oldP)
+			transcript_repo.RegisterMessage(oldM)
+			ctrl.Finish()
+		}()
+		sess := &chat_entity.Session{ID: 101, AgentID: 7, AgentStatus: "idle", CLIModelMode: "fixed", CLIModel: "haiku"}
+		a := &agent_entity.Agent{ID: 7, EngineProfileID: 12}
+		a.SetMemberOverride(syncwire.MemberOverride{Model: &syncwire.ModelOverride{
+			Source: syncwire.ModelOverrideSourceCLI, Runtime: "claudecode", CLIModel: "sonnet",
+		}})
+		sessions.EXPECT().Find(gomock.Any(), int64(101)).Return(sess, nil)
+		agents.EXPECT().Find(gomock.Any(), int64(7)).Return(a, nil)
+		profiles.EXPECT().Find(gomock.Any(), int64(12)).
+			Return(&engine_profile_entity.EngineProfile{ID: 12, Type: "claudecode", DefaultModel: "opus"}, nil).AnyTimes()
+		sessions.EXPECT().UpdateCLIModel(gomock.Any(), int64(101), "", "").Return(nil)
+		messages.EXPECT().CreateAtNextSeq(gomock.Any(), gomock.Any()).Return(nil)
+		runner := &cliSetterRunner{}
+		defer agentruntime.SwapRuntimeForTest(engine_profile_entity.TypeClaudeCode, runner)()
+
+		_, err := chat_svc.NewChat(nil).SetChatSessionCLIModel(context.Background(),
+			&chat_svc.SetChatSessionCLIModelRequest{SessionID: 101, Mode: "", Value: ""})
+		require.NoError(t, err)
+		So(runner.values, ShouldResemble, []string{"sonnet"})
 	})
 }
 
