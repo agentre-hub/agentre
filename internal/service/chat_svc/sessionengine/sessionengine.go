@@ -153,23 +153,14 @@ func WithMemberOverride(
 	return withMemberModel(ctx, a, p)
 }
 
-// withMemberModel 把成员覆盖中适用的那几项写到 p 的副本上；一项都不适用时原样交回 p。
-// 调用方已确认 p 就是成员生效的那份。
-//
-// 模型覆盖指向的固定模型已被停用 / 删除 / 不再属于该供应商时，这一轮的模型回落到跟随（规格
-// 「不适用的判定」末段）：不把失效的 key 交给这一轮去硬失败，力度覆盖照用。
+// withMemberModel 把成员覆盖中适用的那几项（MemberModel）写到 p 的副本上；一项都不适用时
+// 原样交回 p。调用方已确认 p 就是成员生效的那份。
 func withMemberModel(
 	ctx context.Context, a *agent_entity.Agent, p *engine_profile_entity.EngineProfile,
 ) (*engine_profile_entity.EngineProfile, error) {
-	m := a.MemberModelFor(overrideProfileOf(p))
-	if m.ModelOverridden {
-		usable, err := providerModelUsable(ctx, a.GetMemberOverride().Model)
-		if err != nil {
-			return nil, err
-		}
-		if !usable {
-			m.ModelOverridden = false
-		}
+	m, err := MemberModel(ctx, a, p)
+	if err != nil {
+		return nil, err
 	}
 	if !m.ModelOverridden && !m.EffortOverridden {
 		return p, nil
@@ -182,6 +173,31 @@ func withMemberModel(
 		out.ReasoningEffort = m.ReasoningEffort
 	}
 	return &out, nil
+}
+
+// MemberModel 是成员覆盖落到 p（调用方已确认是成员生效的那份）之后这一轮实际跑的值：哪一项
+// 适用由共享规则判定（agent_entity.MemberModelFor → dispatch.ApplyMemberOverride）；模型覆盖
+// 指向的固定模型已被停用 / 删除 / 不再属于该供应商时，这一轮的模型回落到跟随（规格「不适用的
+// 判定」末段：不把失效的 key 交给这一轮去硬失败），ModelOverridden 为 false、模型取 p 的，
+// 力度覆盖照用。轮次入口与所有「跟随」显示（会话列表、新会话草稿）都走这一份，显示的就是
+// 下一轮会跑的值。
+func MemberModel(
+	ctx context.Context, a *agent_entity.Agent, p *engine_profile_entity.EngineProfile,
+) (dispatch.MemberModel, error) {
+	profile := p.OverrideProfile()
+	m := a.MemberModelFor(profile)
+	if !m.ModelOverridden {
+		return m, nil
+	}
+	usable, err := providerModelUsable(ctx, a.GetMemberOverride().Model)
+	if err != nil {
+		return dispatch.MemberModel{}, err
+	}
+	if !usable {
+		m.ModelOverridden = false
+		m.ModelKey, m.CLIModel = profile.ModelKey, profile.CLIDefaultModel
+	}
+	return m, nil
 }
 
 // providerModelUsable 报告模型覆盖还能不能跑：只有供应商来源的固定模型要查目录（模型在、已启用、
@@ -203,16 +219,4 @@ func providerModelUsable(ctx context.Context, o *syncwire.ModelOverride) (bool, 
 		return false, operationFailedWithCause(ctx, err, zap.String("providerKey", o.ProviderKey))
 	}
 	return provider != nil && provider.ID == model.ProviderID, nil
-}
-
-// overrideProfileOf 把一份引擎配置换成共享判定要的那几项，与 agent_svc 视图、agentred / server
-// 手里的载荷走同一条 dispatch.OverrideProfileFrom，字段口径不会分叉。
-func overrideProfileOf(p *engine_profile_entity.EngineProfile) dispatch.OverrideProfile {
-	return dispatch.OverrideProfileFrom(syncwire.EngineProfilePayload{
-		Type:            p.Type,
-		ProviderKey:     p.LLMProviderKey,
-		ModelKey:        p.LLMModelKey,
-		ReasoningEffort: p.ReasoningEffort,
-		Config:          p.Config(),
-	})
 }

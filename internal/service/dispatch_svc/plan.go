@@ -333,13 +333,11 @@ func (s *dispatchSvc) engineFollowValues(
 	if !usesMember {
 		return modelKey, cliModel, effort, nil
 	}
-	m := agent.MemberModelFor(dispatch.OverrideProfileFrom(syncwire.EngineProfilePayload{
-		Type:            profile.Type,
-		ProviderKey:     profile.LLMProviderKey,
-		ModelKey:        profile.LLMModelKey,
-		ReasoningEffort: profile.ReasoningEffort,
-		Config:          profile.Config(),
-	}))
+	// 与轮次入口同一份解析：草稿的「跟随」就是首轮会跑的值。
+	m, err := s.Engines.MemberModel(ctx, agent, profile)
+	if err != nil {
+		return "", "", "", err
+	}
 	return m.ModelKey, m.CLIModel, m.ReasoningEffort, nil
 }
 

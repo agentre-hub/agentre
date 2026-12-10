@@ -18,11 +18,13 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/project_location_repo"
 	"github.com/agentre-hub/agentre/internal/repository/project_repo"
 	"github.com/agentre-hub/agentre/internal/service/agent_svc"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/internal/service/device_facts_svc"
 	"github.com/agentre-hub/agentre/internal/service/device_pref_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -160,6 +162,12 @@ func (enginesSource) Effective(ctx context.Context, agentID int64) (*engine_prof
 
 func (enginesSource) Profile(ctx context.Context, id int64) (*engine_profile_entity.EngineProfile, error) {
 	return engine_profile_repo.EngineProfile().FindAnyStatus(ctx, id)
+}
+
+func (enginesSource) MemberModel(
+	ctx context.Context, a *agent_entity.Agent, p *engine_profile_entity.EngineProfile,
+) (dispatch.MemberModel, error) {
+	return sessionengine.MemberModel(ctx, a, p)
 }
 
 type providersSource struct{}

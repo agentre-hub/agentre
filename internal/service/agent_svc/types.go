@@ -174,6 +174,18 @@ type MemberModelView struct {
 	CLIModel    string `json:"cliModel"`
 }
 
+// MemberModelState 是成员模型 / 力度覆盖那几项（与 MemberEngineView 的同名字段同口径）：
+// 存着的覆盖、对生效引擎配置适不适用、这一层之后实际跑的值。ListMemberModels 一批交出，
+// 给只要这几项的读者（agrctl 的成员清单）用，不必逐成员取整份执行设置。
+type MemberModelState struct {
+	ModelOverride                     *MemberModelOverrideDTO
+	ModelOverrideApplicable           bool
+	ReasoningEffortOverride           string
+	ReasoningEffortOverrideApplicable bool
+	EffectiveModel                    MemberModelView
+	EffectiveReasoningEffort          string
+}
+
 // MemberEngineView 成员的执行设置。EngineProfileID 是成员自己的引用（0 = 跟随）；Inherited
 // 是跟随时会落到的那份（选择弹层第一项「跟随 <部门> · <配置名>」），Effective 是现在生效的
 // 那份。SkillGrants 是与生效运行时对得上的授权，InvalidSkillGrants 是对不上、待移除的那些。

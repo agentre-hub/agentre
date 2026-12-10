@@ -7,9 +7,12 @@ import (
 	"github.com/cago-frame/cago/pkg/consts"
 	. "github.com/smartystreets/goconvey/convey"
 
+	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
+	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_entity"
 	"github.com/agentre-hub/agentre/internal/service/dispatch_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
 
 func TestPlan_EngineViewMemberOverride(t *testing.T) {
@@ -74,6 +77,16 @@ func TestPlan_EngineViewMemberOverride(t *testing.T) {
 			So(err, ShouldBeNil)
 			So(p.Engine.ModelKey, ShouldEqual, "")
 			So(p.Engine.ReasoningEffort, ShouldEqual, "medium")
+		})
+
+		Convey("跟随值取轮次入口那一份解析（固定模型 m-opus 已停用而回落到 m-sonnet）：草稿显示的就是首轮会跑的值", func() {
+			w.memberModel = func(*agent_entity.Agent, *engine_profile_entity.EngineProfile) dispatch.MemberModel {
+				return dispatch.MemberModel{ProviderKey: "prov-a", ModelKey: "m-sonnet", EffortOverridden: true, ReasoningEffort: "xhigh"}
+			}
+			p, err := w.svc(t).Plan(ctx, &dispatch_svc.PlanRequest{AgentID: 1})
+			So(err, ShouldBeNil)
+			So(p.Engine.ModelKey, ShouldEqual, "m-sonnet")
+			So(p.Engine.ReasoningEffort, ShouldEqual, "xhigh")
 		})
 
 		Convey("成员覆盖不适用（记的另一家供应商）：忽略模型覆盖，保留引擎配置模型与适用的力度覆盖", func() {

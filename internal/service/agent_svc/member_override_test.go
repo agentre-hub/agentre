@@ -536,3 +536,52 @@ func TestSetMemberEngine_MemberOverride(t *testing.T) {
 		})
 	})
 }
+
+func TestListMemberModels(t *testing.T) {
+	convey.Convey("一批成员的模型 / 力度覆盖视图", t, func() {
+		ctx, agentMock, deptMock, profiles, _, svc := setupOverrideSvc(t)
+
+		convey.Convey("Given 一名成员在供应商配置上设了覆盖、一名成员在 CLI 配置上没设 When ListMemberModels Then 生效配置一次批量解析（不逐成员查库），各项与 GetMemberEngine 同口径", func() {
+			a := member(42, 2, 5)
+			a.SetMemberOverride(syncwire.MemberOverride{
+				Model:           &syncwire.ModelOverride{Source: syncwire.ModelOverrideSourceProvider, ProviderKey: "p1", ModelKey: "m1"},
+				ReasoningEffort: "high",
+			})
+			b := member(43, 2, 6)
+			cli := engineProfile(6, "CLI", "codex")
+			cli.DefaultModel = "gpt-5"
+			cli.ReasoningEffort = "low"
+			agentMock.EXPECT().List(gomock.Any()).Return([]*agent_entity.Agent{a, b}, nil)
+			deptMock.EXPECT().List(gomock.Any()).Return([]*department_entity.Department{activeDept(2)}, nil)
+			profiles.EXPECT().List(gomock.Any()).Return([]*engine_profile_entity.EngineProfile{boundProfile(5, "claudecode", "p1"), cli}, nil)
+
+			got, err := svc.ListMemberModels(ctx)
+			require.NoError(t, err)
+			require.Len(t, got, 2)
+			assert.Equal(t, &MemberModelState{
+				ModelOverride:                     &MemberModelOverrideDTO{Source: syncwire.ModelOverrideSourceProvider, ProviderKey: "p1", ModelKey: "m1"},
+				ModelOverrideApplicable:           true,
+				ReasoningEffortOverride:           "high",
+				ReasoningEffortOverrideApplicable: true,
+				EffectiveModel:                    MemberModelView{ProviderKey: "p1", ModelKey: "m1"},
+				EffectiveReasoningEffort:          "high",
+			}, got[42])
+			assert.Equal(t, &MemberModelState{
+				EffectiveModel:           MemberModelView{CLIModel: "gpt-5"},
+				EffectiveReasoningEffort: "low",
+			}, got[43])
+		})
+
+		convey.Convey("Given 成员一级引擎配置都没有 When ListMemberModels Then 存着的覆盖照带、两项都不适用", func() {
+			a := member(42, 2, 0)
+			a.SetMemberOverride(syncwire.MemberOverride{ReasoningEffort: "max"})
+			agentMock.EXPECT().List(gomock.Any()).Return([]*agent_entity.Agent{a}, nil)
+			deptMock.EXPECT().List(gomock.Any()).Return([]*department_entity.Department{activeDept(2)}, nil)
+			profiles.EXPECT().List(gomock.Any()).Return(nil, nil)
+
+			got, err := svc.ListMemberModels(ctx)
+			require.NoError(t, err)
+			assert.Equal(t, &MemberModelState{ReasoningEffortOverride: "max"}, got[42])
+		})
+	})
+}

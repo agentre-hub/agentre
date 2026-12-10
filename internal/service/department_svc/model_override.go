@@ -4,9 +4,7 @@ import (
 	"context"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/agent_entity"
-	"github.com/agentre-hub/agentre/internal/model/entity/engine_profile_entity"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
-	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
 
 // pendingOverrideLabel 一名成员适用的供应商覆盖，型号名等整批读完供应商与模型再填。
@@ -23,7 +21,7 @@ func memberModelOverride(a *agent_entity.Agent, eff *EffectiveEngine) (*AgentMod
 	if o == nil || eff == nil || eff.Profile == nil {
 		return nil, nil
 	}
-	if !a.MemberModelFor(overrideProfileOf(eff.Profile)).ModelOverridden {
+	if !a.MemberModelFor(eff.Profile.OverrideProfile()).ModelOverridden {
 		return nil, nil
 	}
 	view := &AgentModelOverrideView{Source: o.Source}
@@ -32,18 +30,6 @@ func memberModelOverride(a *agent_entity.Agent, eff *EffectiveEngine) (*AgentMod
 		return view, nil
 	}
 	return view, &pendingOverrideLabel{view: view, providerKey: o.ProviderKey, modelKey: o.ModelKey}
-}
-
-// overrideProfileOf 把一份引擎配置换成共享判定要的那几项（与 agent_svc / agentred / server
-// 走同一条 dispatch.OverrideProfileFrom，字段口径不会分叉）。
-func overrideProfileOf(p *engine_profile_entity.EngineProfile) dispatch.OverrideProfile {
-	return dispatch.OverrideProfileFrom(syncwire.EngineProfilePayload{
-		Type:            p.Type,
-		ProviderKey:     p.LLMProviderKey,
-		ModelKey:        p.LLMModelKey,
-		ReasoningEffort: p.ReasoningEffort,
-		Config:          p.Config(),
-	})
 }
 
 // resolveOverrideLabels 两次批量读（供应商、模型）填出供应商覆盖的型号名，口径见

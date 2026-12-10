@@ -182,7 +182,7 @@ func TestMemberOverrideDoc_GivenTheMemberEngineViewThenOverridesApplicabilityAnd
 
 	t.Run("provider source", func(t *testing.T) {
 		doc := &agentrewire.CtlAgent{Id: 12}
-		applyMemberEngine(doc, &agent_svc.MemberEngineView{
+		applyMemberEngine(doc, &agent_svc.MemberModelState{
 			ModelOverride:           &agent_svc.MemberModelOverrideDTO{Source: "provider", ProviderKey: "pk-1", ModelKey: "mk-2"},
 			ModelOverrideApplicable: true,
 			ReasoningEffortOverride: "max",
@@ -200,7 +200,7 @@ func TestMemberOverrideDoc_GivenTheMemberEngineViewThenOverridesApplicabilityAnd
 	})
 	t.Run("cli source", func(t *testing.T) {
 		doc := &agentrewire.CtlAgent{Id: 12}
-		applyMemberEngine(doc, &agent_svc.MemberEngineView{
+		applyMemberEngine(doc, &agent_svc.MemberModelState{
 			ModelOverride:                     &agent_svc.MemberModelOverrideDTO{Source: "cli", Runtime: "claudecode", CLIModel: "opus"},
 			ModelOverrideApplicable:           true,
 			ReasoningEffortOverride:           "high",
@@ -217,7 +217,7 @@ func TestMemberOverrideDoc_GivenTheMemberEngineViewThenOverridesApplicabilityAnd
 	})
 	t.Run("no override, provider default → nothing stored, effective model 0", func(t *testing.T) {
 		doc := &agentrewire.CtlAgent{Id: 12}
-		applyMemberEngine(doc, &agent_svc.MemberEngineView{EffectiveModel: agent_svc.MemberModelView{ProviderKey: "pk-1"}}, ids)
+		applyMemberEngine(doc, &agent_svc.MemberModelState{EffectiveModel: agent_svc.MemberModelView{ProviderKey: "pk-1"}}, ids)
 		assert.True(t, proto.Equal(&agentrewire.CtlAgent{Id: 12}, doc), "doc = %v", doc)
 	})
 }

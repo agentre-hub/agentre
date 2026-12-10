@@ -29,7 +29,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime/capability"
 	"github.com/agentre-hub/agentre/internal/pkg/idgen"
-	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 
 	// 显式 blank import 触发本地 runtime 子包 init() 把 *Runtime 注册到 RuntimeFor。
@@ -461,13 +460,11 @@ func (s *chatSvc) ListAgents(ctx context.Context, _ *ListAgentsRequest) (*ListAg
 			SessionIDs:    ids,
 		}
 		if p := profiles[a.ID]; p != nil {
-			m := a.MemberModelFor(dispatch.OverrideProfileFrom(syncwire.EngineProfilePayload{
-				Type:            p.Type,
-				ProviderKey:     p.LLMProviderKey,
-				ModelKey:        p.LLMModelKey,
-				ReasoningEffort: p.ReasoningEffort,
-				Config:          p.Config(),
-			}))
+			// 「跟随」值与轮次入口同一口径（含固定模型失效时回落到引擎配置）。
+			m, err := sessionengine.MemberModel(ctx, a, p)
+			if err != nil {
+				return nil, operationFailedWithCause(ctx, err)
+			}
 			item.BackendType = p.Type
 			item.EngineProfileID = p.ID
 			item.AgentCLIModel = m.CLIModel

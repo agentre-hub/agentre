@@ -89,7 +89,7 @@ func (s *agentSvc) dropInapplicableModelOverride(ctx context.Context, a *agent_e
 	if eff == nil {
 		return nil
 	}
-	if a.MemberModelFor(overrideProfileOf(eff.Profile)).ModelOverridden {
+	if a.MemberModelFor(eff.Profile.OverrideProfile()).ModelOverridden {
 		return nil
 	}
 	o.Model = nil
@@ -122,7 +122,7 @@ func (s *agentSvc) SetMemberModelOverride(ctx context.Context, req *SetMemberMod
 		return nil, i18n.NewError(ctx, code.EngineProfileRequired)
 	}
 	m := req.Model.toEntity()
-	p := overrideProfileOf(eff.Profile)
+	p := eff.Profile.OverrideProfile()
 	// 来源一致性（供应商同 key / CLI 同运行时且该配置不绑供应商）与运行时是否支持覆盖
 	// 都只有共享规则一份；这里不重写一遍。
 	if !dispatch.ApplyMemberOverride(syncwire.MemberOverride{Model: m}, p).ModelOverridden {
@@ -246,12 +246,11 @@ func (s *agentSvc) memberEngineView(ctx context.Context, a *agent_entity.Agent) 
 	} else {
 		valid = a.GetSkillGrants()
 	}
-	o := a.GetMemberOverride()
-	// 两项各自判定。没有生效配置时无处可落，两项都是零值（不适用、没有生效值）。
-	var model dispatch.MemberModel
+	var profile *engine_profile_entity.EngineProfile
 	if effective != nil {
-		model = a.MemberModelFor(overrideProfileOf(effective.Profile))
+		profile = effective.Profile
 	}
+	model := memberModelState(a, profile)
 	return &MemberEngineView{
 		AgentID:            a.ID,
 		EngineProfileID:    a.EngineProfileID,
@@ -261,12 +260,12 @@ func (s *agentSvc) memberEngineView(ctx context.Context, a *agent_entity.Agent) 
 		Inherited:          inherited.View(),
 		Effective:          effective.View(),
 
-		ModelOverride:                     memberModelOverrideDTO(o.Model),
-		ReasoningEffortOverride:           o.ReasoningEffort,
-		ModelOverrideApplicable:           model.ModelOverridden,
-		ReasoningEffortOverrideApplicable: model.EffortOverridden,
-		EffectiveModel:                    MemberModelView{ProviderKey: model.ProviderKey, ModelKey: model.ModelKey, CLIModel: model.CLIModel},
-		EffectiveReasoningEffort:          model.ReasoningEffort,
+		ModelOverride:                     model.ModelOverride,
+		ReasoningEffortOverride:           model.ReasoningEffortOverride,
+		ModelOverrideApplicable:           model.ModelOverrideApplicable,
+		ReasoningEffortOverrideApplicable: model.ReasoningEffortOverrideApplicable,
+		EffectiveModel:                    model.EffectiveModel,
+		EffectiveReasoningEffort:          model.EffectiveReasoningEffort,
 	}, nil
 }
 
@@ -295,16 +294,40 @@ func skillsToDTO(items []agent_entity.AgentSkillItem) []department_svc.AgentSkil
 	return out
 }
 
-// overrideProfileOf 把一份引擎配置换成共享判定要的那几项（与 agentred / server 手里的
-// 载荷走同一条 dispatch.OverrideProfileFrom，字段口径不会分叉）。
-func overrideProfileOf(p *engine_profile_entity.EngineProfile) dispatch.OverrideProfile {
-	return dispatch.OverrideProfileFrom(syncwire.EngineProfilePayload{
-		Type:            p.Type,
-		ProviderKey:     p.LLMProviderKey,
-		ModelKey:        p.LLMModelKey,
-		ReasoningEffort: p.ReasoningEffort,
-		Config:          p.Config(),
-	})
+// memberModelState 成员覆盖落到它生效的那份引擎配置 profile 上的视图。两项各自判定（共享
+// 规则一份）；没有生效配置时无处可落，两项都不适用、没有生效值，存着的覆盖照带。
+func memberModelState(a *agent_entity.Agent, profile *engine_profile_entity.EngineProfile) MemberModelState {
+	o := a.GetMemberOverride()
+	var model dispatch.MemberModel
+	if profile != nil {
+		model = a.MemberModelFor(profile.OverrideProfile())
+	}
+	return MemberModelState{
+		ModelOverride:                     memberModelOverrideDTO(o.Model),
+		ModelOverrideApplicable:           model.ModelOverridden,
+		ReasoningEffortOverride:           o.ReasoningEffort,
+		ReasoningEffortOverrideApplicable: model.EffortOverridden,
+		EffectiveModel:                    MemberModelView{ProviderKey: model.ProviderKey, ModelKey: model.ModelKey, CLIModel: model.CLIModel},
+		EffectiveReasoningEffort:          model.ReasoningEffort,
+	}
+}
+
+// ListMemberModels 见接口注释。
+func (s *agentSvc) ListMemberModels(ctx context.Context) (map[int64]*MemberModelState, error) {
+	agents, err := agent_repo.Agent().List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	profiles, err := department_svc.Department().EffectiveEngines(ctx, agents)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[int64]*MemberModelState, len(agents))
+	for _, a := range agents {
+		st := memberModelState(a, profiles[a.ID])
+		out[a.ID] = &st
+	}
+	return out, nil
 }
 
 func (m *MemberModelOverrideDTO) toEntity() *syncwire.ModelOverride {

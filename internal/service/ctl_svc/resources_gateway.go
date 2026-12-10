@@ -81,22 +81,25 @@ func (orgSvcResources) ListAgents(ctx context.Context) ([]*agentrewire.CtlAgent,
 	if err != nil {
 		return nil, err
 	}
+	// 一批取完全部成员的覆盖视图：不逐成员取整份执行设置。
+	models, err := agent_svc.Agent().ListMemberModels(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]*agentrewire.CtlAgent, 0, len(org.Agents))
 	for _, a := range org.Agents {
 		doc := agentDocFrom(a)
-		engine, err := agent_svc.Agent().GetMemberEngine(ctx, &agent_svc.GetMemberEngineRequest{AgentID: a.ID})
-		if err != nil {
-			return nil, err
+		if m := models[a.ID]; m != nil {
+			applyMemberEngine(doc, m, ids)
 		}
-		applyMemberEngine(doc, engine, ids)
 		out = append(out, doc)
 	}
 	return out, nil
 }
 
-// applyMemberEngine 把成员服务的执行视图投影到文档上：存着的覆盖、它们对生效引擎配置适不
+// applyMemberEngine 把成员服务的覆盖视图投影到文档上：存着的覆盖、它们对生效引擎配置适不
 // 适用、这一层之后实际跑的值。引用换成 ctl 的数字 id；生效模型只写这一轮真用的那个来源。
-func applyMemberEngine(doc *agentrewire.CtlAgent, v *agent_svc.MemberEngineView, ids keyIndex) {
+func applyMemberEngine(doc *agentrewire.CtlAgent, v *agent_svc.MemberModelState, ids keyIndex) {
 	if o := v.ModelOverride; o != nil {
 		doc.ModelOverride = &agentrewire.CtlModelOverride{
 			Source: o.Source, ProviderId: ids.providers[o.ProviderKey], ModelId: ids.models[o.ModelKey],
