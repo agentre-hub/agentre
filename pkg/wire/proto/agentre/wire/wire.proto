@@ -41,7 +41,7 @@ extend google.protobuf.FileOptions {
   string protocol_version = 60002;
 }
 
-option (agentre.wire.protocol_version) = "0.3.0";
+option (agentre.wire.protocol_version) = "0.4.0";
 
 enum RpcMethod {
   RPC_METHOD_UNSPECIFIED = 0;
