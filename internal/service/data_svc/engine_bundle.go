@@ -16,6 +16,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/repository/device_pref_repo"
 	"github.com/agentre-hub/agentre/internal/repository/engine_profile_repo"
 	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -79,6 +80,14 @@ func applyAgentEngineToBundle(out *BundleAgent, a *agent_entity.Agent, engineKey
 	if a.SkillGrantsJSON != "" && a.SkillGrantsJSON != "[]" {
 		out.SkillGrantsJSON = a.SkillGrantsJSON
 	}
+	o := a.GetMemberOverride()
+	if o.Model != nil {
+		out.ModelOverride = &BundleModelOverride{
+			Source: o.Model.Source, ProviderKey: o.Model.ProviderKey, ModelKey: o.Model.ModelKey,
+			Runtime: o.Model.Runtime, CLIModel: o.Model.CLIModel,
+		}
+	}
+	out.ReasoningEffortOverride = o.ReasoningEffort
 }
 
 func (s *dataSvc) exportDevicePrefs(ctx context.Context, bundle *BundleV1) error {
@@ -296,13 +305,15 @@ func applyDepartmentEngine(ctx context.Context, deptID int64, d BundleDepartment
 }
 
 // applyAgentEngineSettings 经窄写口落成员的执行设置。bundle 没带任何执行设置、或带的
-// 引用都解析不出时不写；引用解析不出而其它设置在时，保留行上现有的引擎引用。
+// 引用都解析不出时不写；引用解析不出而其它设置在时，保留行上现有的引擎引用。包里缺席的
+// 那一项保留行上现有的值。
 func applyAgentEngineSettings(ctx context.Context, row *agent_entity.Agent, a BundleAgent, km *keyMap) error {
 	engineID, resolved := km.engines[a.EngineKey]
 	if a.EngineKey == "" {
 		resolved = false
 	}
-	if !resolved && a.ExecConstraint == nil && a.SkillGrantsRuntime == "" && a.SkillGrantsJSON == "" {
+	hasOverride := a.ModelOverride != nil || a.ReasoningEffortOverride != ""
+	if !resolved && a.ExecConstraint == nil && a.SkillGrantsRuntime == "" && a.SkillGrantsJSON == "" && !hasOverride {
 		return nil
 	}
 	if resolved {
@@ -325,6 +336,20 @@ func applyAgentEngineSettings(ctx context.Context, row *agent_entity.Agent, a Bu
 		if row.SkillGrantsJSON == "" {
 			row.SkillGrantsJSON = "[]"
 		}
+	}
+	// 覆盖原样落下：适不适用于成员此刻的引擎配置由运行时的共享规则判定，导入不清。
+	if hasOverride {
+		o := row.GetMemberOverride()
+		if m := a.ModelOverride; m != nil {
+			o.Model = &syncwire.ModelOverride{
+				Source: m.Source, ProviderKey: m.ProviderKey, ModelKey: m.ModelKey,
+				Runtime: m.Runtime, CLIModel: m.CLIModel,
+			}
+		}
+		if a.ReasoningEffortOverride != "" {
+			o.ReasoningEffort = a.ReasoningEffortOverride
+		}
+		row.SetMemberOverride(o)
 	}
 	return agent_repo.Agent().UpdateEngineSettings(ctx, row)
 }

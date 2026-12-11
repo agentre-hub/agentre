@@ -610,3 +610,72 @@ func TestApplyImport_AgentOverwrite_WritesRowThenEngineSettingsThroughTheNarrowS
 		So(settings.SkillGrantsJSON, ShouldEqual, `[{"id":"a@b","enabled":true}]`)
 	})
 }
+
+// TestExport_Organization_CarriesTheMembersModelAndEffortOverride 成员的模型 / 力度覆盖是
+// 执行设置的一部分（spec 2026-12-10），与引擎引用、约束、技能授权一起进包；没设时不带键。
+func TestExport_Organization_CarriesTheMembersModelAndEffortOverride(t *testing.T) {
+	m := setupDataSvcTest(t)
+	setupEngineMocks(t)
+	m.depts.EXPECT().List(gomock.Any()).Return(nil, nil)
+	m.agents.EXPECT().List(gomock.Any()).Return([]*agent_entity.Agent{
+		{ID: 20, Name: "Lead", ModelOverrideSource: syncwire.ModelOverrideSourceProvider,
+			ModelOverrideProviderKey: "p1", ModelOverrideModelKey: "m-sonnet", ReasoningEffortOverride: "max"},
+		{ID: 21, Name: "Coder", ModelOverrideSource: syncwire.ModelOverrideSourceCLI,
+			ModelOverrideRuntime: "claudecode", ModelOverrideCLIModel: "opus"},
+		{ID: 22, Name: "Plain"},
+	}, nil)
+
+	Convey("成员覆盖随执行设置进包", t, func() {
+		res, err := m.svc.Export(m.ctx, &data_svc.ExportRequest{Scopes: []string{string(data_svc.ScopeOrganization)}})
+		So(err, ShouldBeNil)
+		var b data_svc.BundleV1
+		So(json.Unmarshal(res.JSON, &b), ShouldBeNil)
+		So(b.Items.Agents, ShouldHaveLength, 3)
+		So(b.Items.Agents[0].ModelOverride, ShouldResemble, &data_svc.BundleModelOverride{
+			Source: "provider", ProviderKey: "p1", ModelKey: "m-sonnet"})
+		So(b.Items.Agents[0].ReasoningEffortOverride, ShouldEqual, "max")
+		So(b.Items.Agents[1].ModelOverride, ShouldResemble, &data_svc.BundleModelOverride{
+			Source: "cli", Runtime: "claudecode", CLIModel: "opus"})
+		So(b.Items.Agents[1].ReasoningEffortOverride, ShouldEqual, "")
+		So(b.Items.Agents[2].ModelOverride, ShouldBeNil)
+		So(string(res.JSON), ShouldNotContainSubstring, "reasoningEffortOverride\":\"\"")
+	})
+}
+
+// TestApplyImport_MemberOverrideLandsThroughTheNarrowSetter 包里成员的覆盖经执行设置的窄写口
+// 落下；引擎引用解析不出时覆盖照样落（适不适用由运行时判定，不在导入时清掉）。
+func TestApplyImport_MemberOverrideLandsThroughTheNarrowSetter(t *testing.T) {
+	m := setupDataSvcTest(t)
+	setupEngineMocks(t)
+	m.providers.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
+	m.devices.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
+	m.depts.EXPECT().List(gomock.Any()).Return(nil, nil)
+	m.agents.EXPECT().ListByDepartment(gomock.Any(), int64(0)).Return(nil, nil)
+	m.agents.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, a *agent_entity.Agent) error { a.ID = 200; return nil })
+	var settings *agent_entity.Agent
+	m.agents.EXPECT().UpdateEngineSettings(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, a *agent_entity.Agent) error { settings = a; return nil })
+	m.dbMock.ExpectBegin()
+	m.dbMock.ExpectCommit()
+
+	raw, _ := json.Marshal(data_svc.BundleV1{
+		Format: data_svc.BundleFormat, Version: 1, Scopes: []string{string(data_svc.ScopeOrganization)},
+		Items: data_svc.BundleItems{Agents: []data_svc.BundleAgent{{
+			ExportKey: "ag-1", Name: "Lead", EngineKey: "ep-missing",
+			ModelOverride:           &data_svc.BundleModelOverride{Source: "provider", ProviderKey: "p1", ModelKey: "m-sonnet"},
+			ReasoningEffortOverride: "high",
+		}}},
+	})
+	Convey("导入成员覆盖", t, func() {
+		res, err := m.svc.ApplyImport(m.ctx, &data_svc.ApplyImportRequest{Raw: raw, FallbackStrategy: data_svc.ActionCreate})
+		So(err, ShouldBeNil)
+		So(res.Counts["created"], ShouldEqual, 1)
+		So(settings, ShouldNotBeNil)
+		So(settings.ID, ShouldEqual, 200)
+		So(settings.GetMemberOverride(), ShouldResemble, syncwire.MemberOverride{
+			Model:           &syncwire.ModelOverride{Source: "provider", ProviderKey: "p1", ModelKey: "m-sonnet"},
+			ReasoningEffort: "high",
+		})
+	})
+}
