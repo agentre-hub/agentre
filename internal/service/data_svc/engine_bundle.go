@@ -337,8 +337,12 @@ func applyAgentEngineSettings(ctx context.Context, row *agent_entity.Agent, a Bu
 			row.SkillGrantsJSON = "[]"
 		}
 	}
-	// 覆盖原样落下：适不适用于成员此刻的引擎配置由运行时的共享规则判定，导入不清。
+	// 覆盖原样落下：适不适用于成员此刻的引擎配置由运行时的共享规则判定，导入不清。但档位与
+	// 来源要是这一版认识的——与引擎配置的力度同一口径整份拒绝，运行时会把力度原样交给 CLI。
 	if hasOverride {
+		if !bundleMemberOverrideKnown(a) {
+			return i18n.NewError(ctx, code.DataBundleFormatInvalid)
+		}
 		o := row.GetMemberOverride()
 		if m := a.ModelOverride; m != nil {
 			o.Model = &syncwire.ModelOverride{
@@ -352,6 +356,17 @@ func applyAgentEngineSettings(ctx context.Context, row *agent_entity.Agent, a Bu
 		row.SetMemberOverride(o)
 	}
 	return agent_repo.Agent().UpdateEngineSettings(ctx, row)
+}
+
+// bundleMemberOverrideKnown 报告包里成员覆盖的力度档位（缺席不算）与模型来源都是这一版认识的。
+func bundleMemberOverrideKnown(a BundleAgent) bool {
+	if a.ReasoningEffortOverride != "" && !syncwire.ValidReasoningEffort(a.ReasoningEffortOverride) {
+		return false
+	}
+	if m := a.ModelOverride; m != nil {
+		return m.Source == syncwire.ModelOverrideSourceProvider || m.Source == syncwire.ModelOverrideSourceCLI
+	}
+	return true
 }
 
 func applyDevicePrefs(ctx context.Context, b BundleV1, actions map[string]ItemAction, counts map[string]int, now int64) error {

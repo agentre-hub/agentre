@@ -679,3 +679,36 @@ func TestApplyImport_MemberOverrideLandsThroughTheNarrowSetter(t *testing.T) {
 		})
 	})
 }
+
+// TestApplyImport_GivenAMemberOverrideThisVersionDoesNotKnow_ThenTheImportIsRolledBack 包里成员的
+// 力度覆盖不是五档之一、或模型覆盖的来源不认识：与引擎配置的力度同一口径整份拒绝、回滚，
+// 不把 --effort banana 这类值经窄写口落进成员（运行时会原样交给 CLI）。
+func TestApplyImport_GivenAMemberOverrideThisVersionDoesNotKnow_ThenTheImportIsRolledBack(t *testing.T) {
+	for name, a := range map[string]data_svc.BundleAgent{
+		"unknown effort":     {ExportKey: "ag-1", Name: "Lead", ReasoningEffortOverride: "banana"},
+		"effort wrong case":  {ExportKey: "ag-1", Name: "Lead", ReasoningEffortOverride: "High"},
+		"unknown model kind": {ExportKey: "ag-1", Name: "Lead", ModelOverride: &data_svc.BundleModelOverride{Source: "gateway", ProviderKey: "p1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := setupDataSvcTest(t)
+			setupEngineMocks(t)
+			m.providers.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
+			m.devices.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
+			m.depts.EXPECT().List(gomock.Any()).Return(nil, nil).AnyTimes()
+			m.agents.EXPECT().ListByDepartment(gomock.Any(), int64(0)).Return(nil, nil).AnyTimes()
+			m.agents.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
+				func(_ context.Context, a *agent_entity.Agent) error { a.ID = 200; return nil }).AnyTimes()
+			// UpdateEngineSettings 没有期望：落一次用例就失败。
+			m.dbMock.ExpectBegin()
+			m.dbMock.ExpectRollback()
+
+			raw, _ := json.Marshal(data_svc.BundleV1{
+				Format: data_svc.BundleFormat, Version: 1, Scopes: []string{string(data_svc.ScopeOrganization)},
+				Items: data_svc.BundleItems{Agents: []data_svc.BundleAgent{a}},
+			})
+			_, err := m.svc.ApplyImport(m.ctx, &data_svc.ApplyImportRequest{Raw: raw, FallbackStrategy: data_svc.ActionCreate})
+			requireBundleError(t, err, code.DataBundleFormatInvalid)
+			require.NoError(t, m.dbMock.ExpectationsWereMet())
+		})
+	}
+}
