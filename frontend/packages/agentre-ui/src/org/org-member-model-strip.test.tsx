@@ -93,8 +93,11 @@ const CLI_CATALOG = {
 function renderStrip(over: Partial<OrgMemberModelStripProps> = {}) {
   const props: OrgMemberModelStripProps = {
     profile: PROVIDER_PROFILE,
+    modelOverrideSupported: true,
+    reasoningEffortOverrideSupported: true,
     modelOverride: null,
     modelOverrideApplicable: false,
+    modelOverrideUnavailable: false,
     reasoningEffortOverride: "",
     catalog: CATALOG,
     onModelChange: vi.fn(),
@@ -109,16 +112,15 @@ const modelTrigger = () => screen.getByRole("button", { name: "Model" });
 const effortTrigger = () => screen.getByRole("combobox", { name: "Effort" });
 
 describe("OrgMemberModelStrip — 不显示", () => {
-  it.each(["openclaw", "hermes", "acp"])(
-    "Given the effective profile runs on %s, When rendered, Then neither row is shown",
-    (runtime) => {
-      renderStrip({
-        profile: { ...PROVIDER_PROFILE, runtime, providerKey: "" },
-      });
-      expect(screen.queryByRole("button", { name: "Model" })).toBeNull();
-      expect(screen.queryByRole("combobox", { name: "Effort" })).toBeNull();
-    },
-  );
+  it("Given the view says the profile's runtime does not take member overrides, When rendered, Then neither row is shown", () => {
+    renderStrip({
+      profile: { ...PROVIDER_PROFILE, runtime: "openclaw", providerKey: "" },
+      modelOverrideSupported: false,
+      reasoningEffortOverrideSupported: false,
+    });
+    expect(screen.queryByRole("button", { name: "Model" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Effort" })).toBeNull();
+  });
 
   it("Given the member has no usable engine profile, When rendered, Then neither row is shown", () => {
     renderStrip({ profile: null });
@@ -126,9 +128,16 @@ describe("OrgMemberModelStrip — 不显示", () => {
     expect(screen.queryByRole("combobox", { name: "Effort" })).toBeNull();
   });
 
-  it("Given an antigravity profile that does not take a reasoning effort, When rendered, Then only the model row is shown", () => {
+  it("Given the view reports support for a runtime the UI has no table entry for, When rendered, Then both rows follow the view rather than a runtime list", () => {
+    renderStrip({ profile: { ...PROVIDER_PROFILE, runtime: "newcli" } });
+    expect(modelTrigger()).toBeInTheDocument();
+    expect(effortTrigger()).toBeInTheDocument();
+  });
+
+  it("Given a runtime that takes a model override but no reasoning effort and no stored effort override, When rendered, Then only the model row is shown", () => {
     renderStrip({
       profile: { ...PROVIDER_PROFILE, runtime: "antigravity", providerKey: "" },
+      reasoningEffortOverrideSupported: false,
       catalog: [],
     });
     expect(modelTrigger()).toBeInTheDocument();
@@ -409,6 +418,105 @@ describe("OrgMemberModelStrip — 力度下拉", () => {
     expect(props.onReasoningEffortChange).toHaveBeenLastCalledWith("max");
 
     await user.click(effortTrigger());
+    await user.click(
+      screen.getByRole("option", { name: /Follow engine profile/ }),
+    );
+    expect(props.onReasoningEffortChange).toHaveBeenLastCalledWith("");
+  });
+});
+
+describe("OrgMemberModelStrip — 目标失效", () => {
+  const unavailable = {
+    modelOverride: {
+      source: "provider" as const,
+      providerKey: "anthropic",
+      modelKey: "sonnet",
+      runtime: "",
+      cliModel: "",
+    },
+    modelOverrideApplicable: false,
+    modelOverrideUnavailable: true,
+    catalog: [
+      {
+        ...CATALOG[0],
+        models: [OPUS, { ...SONNET, enabled: false }],
+      },
+    ],
+  };
+
+  it("Given the fixed model of the override was disabled, When rendered, Then the row warns, keeps the stored model and says it is unavailable and what runs now", () => {
+    renderStrip(unavailable);
+    const trigger = modelTrigger();
+    expect(trigger).toHaveTextContent("Claude Sonnet 4.5");
+    expect(trigger).not.toHaveTextContent("Follows");
+    expect(
+      within(trigger).getByTestId("model-target-trigger-sub"),
+    ).toHaveTextContent("Target unavailable · now runs Claude Opus 4.5");
+  });
+
+  it("Given the unavailable override, When the picker opens, Then the stored target is listed as the invalid current selection, without the next-turn-blocked banner", async () => {
+    const user = userEvent.setup();
+    renderStrip(unavailable);
+    await user.click(modelTrigger());
+    const invalid = screen
+      .getAllByRole("option")
+      .find((o) => o.getAttribute("data-kind") === "invalid");
+    expect(invalid).toBeDefined();
+    expect(invalid).toHaveTextContent("Claude Sonnet 4.5");
+    expect(invalid).toBeDisabled();
+    expect(screen.queryByText(/next run will be blocked/)).toBeNull();
+  });
+
+  it("Given the unavailable override, When the user picks another model or Follow engine profile, Then that choice replaces or clears it", async () => {
+    const user = userEvent.setup();
+    const props = renderStrip(unavailable);
+    await user.click(modelTrigger());
+    await user.click(
+      screen.getByRole("option", { name: /Follow this provider's default/ }),
+    );
+    expect(props.onModelChange).toHaveBeenLastCalledWith({
+      source: "provider",
+      providerKey: "anthropic",
+      modelKey: "",
+      runtime: "",
+      cliModel: "",
+    });
+
+    await user.click(modelTrigger());
+    await user.click(
+      screen.getByRole("option", { name: /Follow engine profile/ }),
+    );
+    expect(props.onModelChange).toHaveBeenLastCalledWith(null);
+  });
+});
+
+describe("OrgMemberModelStrip — 力度不适用", () => {
+  const antigravity = {
+    profile: {
+      ...PROVIDER_PROFILE,
+      runtime: "antigravity",
+      reasoningEffort: "",
+    },
+    reasoningEffortOverrideSupported: false,
+    reasoningEffortOverride: "high",
+  };
+
+  it("Given an effort override stored on a runtime that takes no reasoning effort, When rendered, Then the effort row is shown as not applicable with the stored level and what runs now", () => {
+    renderStrip(antigravity);
+    const trigger = effortTrigger();
+    expect(trigger).toHaveTextContent("high");
+    expect(trigger).not.toHaveTextContent("Follows");
+    expect(trigger).toHaveTextContent(
+      "Not applicable to the current engine · now runs Default",
+    );
+  });
+
+  it("Given the inapplicable effort override, When the dropdown opens, Then it only offers following the engine profile, and picking it clears the override", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const props = renderStrip(antigravity);
+    await user.click(effortTrigger());
+    const labels = screen.getAllByRole("option").map((o) => o.textContent);
+    expect(labels).toEqual(["Follow engine profileDefault"]);
     await user.click(
       screen.getByRole("option", { name: /Follow engine profile/ }),
     );

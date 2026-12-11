@@ -200,3 +200,31 @@ func TestSessionUsesMemberEngine(t *testing.T) {
 	assert.True(t, dispatch.SessionUsesMemberEngine[int64](7, 7), "hosts keyed by local ids use the same rule")
 	assert.False(t, dispatch.SessionUsesMemberEngine[int64](0, 0))
 }
+
+// 覆盖指向的固定模型被停用 / 删除时(规格「不适用的判定」末段):宿主按自己的目录核对,目录
+// 判不可用就用 WithUnavailableModelTarget 落成「这一轮模型回落到引擎配置、标为目标失效」,
+// 力度覆盖照用。只有供应商来源的固定模型有可失效的目标。
+func TestModelTargetUnavailable(t *testing.T) {
+	t.Run("Given overrides of each kind, Then only a provider override naming a fixed model has a target to check", func(t *testing.T) {
+		assert.True(t, dispatch.HasModelTarget(providerOverride("pk-1", "mk-2")))
+		assert.False(t, dispatch.HasModelTarget(providerOverride("pk-1", "")), "provider default")
+		assert.False(t, dispatch.HasModelTarget(cliOverride("claudecode", "opus")), "CLI model is free text")
+		assert.False(t, dispatch.HasModelTarget(nil))
+	})
+
+	profile := dispatch.OverrideProfile{
+		Runtime: "claudecode", ProviderKey: "pk-1", ModelKey: "mk-1", CLIDefaultModel: "sonnet", ReasoningEffort: "medium",
+	}
+	t.Run("Given an applied fixed-model override whose target is unavailable, Then the turn runs the profile's model, flagged unavailable, and the effort override still applies", func(t *testing.T) {
+		m := dispatch.ApplyMemberOverride(syncwire.MemberOverride{Model: providerOverride("pk-1", "mk-2"), ReasoningEffort: "high"}, profile)
+		assert.Equal(t, dispatch.MemberModel{
+			ModelTargetUnavailable: true,
+			ProviderKey:            "pk-1", ModelKey: "mk-1", CLIModel: "sonnet",
+			EffortOverridden: true, ReasoningEffort: "high",
+		}, m.WithUnavailableModelTarget(profile))
+	})
+	t.Run("Given a model override that does not apply, Then marking the target unavailable changes nothing", func(t *testing.T) {
+		m := dispatch.ApplyMemberOverride(syncwire.MemberOverride{Model: providerOverride("pk-2", "mk-2")}, profile)
+		assert.Equal(t, m, m.WithUnavailableModelTarget(profile))
+	})
+}

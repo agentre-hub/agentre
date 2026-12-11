@@ -62,28 +62,35 @@ func TestLoad_ModelOverride(t *testing.T) {
 			return out
 		}
 
-		convey.Convey("Given applicable provider overrides (a fixed model, a missing model and the provider default) When Load Then each carries its source and the model name resolved once", func() {
+		convey.Convey("Given applicable provider overrides (a usable fixed model and the provider default) and fixed models that are deleted, disabled or moved to another provider When Load Then the usable ones carry their source and the model name resolved once, and the unavailable ones carry nothing", func() {
 			agentMock.EXPECT().List(gomock.Any()).Return([]*agent_entity.Agent{
 				member(10, 1, providerOverride("anthropic", "sonnet")),
 				member(11, 1, providerOverride("anthropic", "")),
 				member(12, 1, providerOverride("anthropic", "gone")),
+				member(13, 1, providerOverride("anthropic", "off")),
+				member(14, 1, providerOverride("anthropic", "moved")),
 			}, nil)
 			llm.EXPECT().ListByKeysAnyStatus(gomock.Any(), []string{"anthropic"}).Return(
 				map[string]*llm_provider_entity.LLMProvider{
-					"anthropic": {ProviderKey: "anthropic", Name: "Anthropic", DefaultModelKey: "opus"},
-				}, nil)
-			llm.EXPECT().BatchFindModelsByKey(gomock.Any(), gomock.InAnyOrder([]string{"sonnet", "opus", "gone"})).Return(
+					"anthropic": {ID: 7, ProviderKey: "anthropic", Name: "Anthropic", DefaultModelKey: "opus"},
+				}, nil).Times(1)
+			on := llm_provider_model_entity.EnabledOn
+			llm.EXPECT().BatchFindModelsByKey(gomock.Any(), gomock.InAnyOrder([]string{"sonnet", "opus", "gone", "off", "moved"})).Return(
 				map[string]*llm_provider_model_entity.LLMProviderModel{
-					"sonnet": {ModelKey: "sonnet", ModelID: "claude-sonnet-4-5", Name: "Sonnet 4.5"},
-					"opus":   {ModelKey: "opus", ModelID: "claude-opus-4-5"},
-				}, nil)
+					"sonnet": {ProviderID: 7, ModelKey: "sonnet", ModelID: "claude-sonnet-4-5", Name: "Sonnet 4.5", Enabled: on},
+					"opus":   {ProviderID: 7, ModelKey: "opus", ModelID: "claude-opus-4-5", Enabled: on},
+					"off":    {ProviderID: 7, ModelKey: "off", ModelID: "claude-off", Enabled: llm_provider_model_entity.EnabledOff},
+					"moved":  {ProviderID: 9, ModelKey: "moved", ModelID: "claude-moved", Enabled: on},
+				}, nil).Times(1)
 
 			resp, err := svc.Load(ctx, &LoadOrgRequest{})
 			require.NoError(t, err)
 			got := byID(resp)
 			assert.Equal(t, &AgentModelOverrideView{Source: "provider", Label: "Sonnet 4.5"}, got[10])
 			assert.Equal(t, &AgentModelOverrideView{Source: "provider", Label: "claude-opus-4-5"}, got[11])
-			assert.Equal(t, &AgentModelOverrideView{Source: "provider", Label: "gone"}, got[12])
+			for _, id := range []int64{12, 13, 14} {
+				assert.Nil(t, got[id], "agent %d: the target is unavailable, the turn follows the profile", id)
+			}
 		})
 
 		convey.Convey("Given applicable CLI overrides, inapplicable ones and none When Load Then CLI overrides carry the CLI model value, the rest carry nothing and no provider is read", func() {

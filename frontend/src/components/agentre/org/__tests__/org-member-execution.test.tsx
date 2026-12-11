@@ -133,6 +133,9 @@ function memberEngine(over: Record<string, unknown> = {}) {
       runtimeType: "claudecode",
       source: "account_default",
     },
+    // 生效配置 claudecode：两项覆盖都支持（视图上由共享派发规则算好）。
+    modelOverrideSupported: true,
+    reasoningEffortOverrideSupported: true,
     ...over,
   };
 }
@@ -607,6 +610,44 @@ describe("成员详情「执行」栏 · 模型与力度", () => {
     );
   });
 
+  it("Given an override whose fixed model was disabled, When the column renders, Then the model row keeps it, warns that the target is unavailable and says what runs now", async () => {
+    app.GetMemberEngine.mockResolvedValue(
+      onStandard({
+        modelOverride: {
+          source: "provider",
+          providerKey: "anthropic",
+          modelKey: "sonnet",
+          runtime: "",
+          cliModel: "",
+        },
+        modelOverrideApplicable: false,
+        modelOverrideUnavailable: true,
+      }),
+    );
+    renderDetail(agent({ engineProfileId: 3, effectiveEngine: standard }));
+    const model = await modelRow();
+    await waitFor(() =>
+      expect(model).toHaveTextContent(/Target unavailable · now runs/),
+    );
+    expect(model).not.toHaveTextContent("Not applicable");
+  });
+
+  it("Given an effort override stored while the profile's runtime takes no reasoning effort, When the column renders, Then the effort row shows it as not applicable", async () => {
+    app.GetMemberEngine.mockResolvedValue(
+      memberEngine({
+        reasoningEffortOverride: "high",
+        reasoningEffortOverrideSupported: false,
+      }),
+    );
+    renderDetail();
+    await modelRow();
+    await waitFor(() =>
+      expect(effortRow()).toHaveTextContent(
+        /high.*Not applicable to the current engine/,
+      ),
+    );
+  });
+
   it("Given the effective profile is an OpenClaw gateway, When the column renders, Then there are no model and effort rows", async () => {
     const gateway = {
       engineProfileId: 4,
@@ -617,7 +658,12 @@ describe("成员详情「执行」栏 · 模型与力度", () => {
       sourceDepartmentName: "",
     };
     app.GetMemberEngine.mockResolvedValue(
-      memberEngine({ engineProfileId: 4, effective: gateway }),
+      memberEngine({
+        engineProfileId: 4,
+        effective: gateway,
+        modelOverrideSupported: false,
+        reasoningEffortOverrideSupported: false,
+      }),
     );
     renderDetail(agent({ engineProfileId: 4, effectiveEngine: gateway }));
     await waitFor(() => expect(app.GetMemberEngine).toHaveBeenCalled());

@@ -104,6 +104,9 @@ const emptyMemberEngine = () =>
     reasoningEffortOverrideApplicable: false,
     effectiveModel: { providerKey: "", modelKey: "", cliModel: "" },
     effectiveReasoningEffort: "",
+    modelOverrideUnavailable: false,
+    modelOverrideSupported: false,
+    reasoningEffortOverrideSupported: false,
   });
 export const GetMemberEngine = windowBackedMock(
   "GetMemberEngine",

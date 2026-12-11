@@ -81,6 +81,7 @@
       "followBadge": "Follows",
       "followSublabel": "{{profile}} · {{model}}",
       "inapplicable": "Not applicable to the current engine · now runs {{model}}",
+      "unavailable": "Target unavailable · now runs {{model}}",
       "cliDefault": "CLI default",
       "effortDefault": "Default",
       "effortFollow": "Follow engine profile"

@@ -62,17 +62,39 @@ func OverrideProfileFrom(p syncwire.EngineProfilePayload) OverrideProfile {
 }
 
 // MemberModel 是成员这一层之后实际跑的值。ModelOverridden / EffortOverridden 报告该项是否
-// 用了成员的覆盖;成员设了覆盖而它为 false,即该项「不适用」。
+// 用了成员的覆盖;成员设了覆盖而它为 false,即该项「不适用」——或者 ModelTargetUnavailable
+// 为 true:来源对得上,但覆盖指向的固定模型已失效(见 WithUnavailableModelTarget)。
 //
 // 供应商来源看 ProviderKey + ModelKey(ModelKey 空 = 供应商默认),CLI 来源看 CLIModel
 // (空 = CLI 默认,不下发模型参数);另一来源的字段原样是引擎配置的值,不用于这一轮。
 type MemberModel struct {
-	ModelOverridden  bool
-	ProviderKey      string
-	ModelKey         string
-	CLIModel         string
-	EffortOverridden bool
-	ReasoningEffort  string
+	ModelOverridden        bool
+	ModelTargetUnavailable bool
+	ProviderKey            string
+	ModelKey               string
+	CLIModel               string
+	EffortOverridden       bool
+	ReasoningEffort        string
+}
+
+// HasModelTarget 报告模型覆盖是否指向一个要在宿主目录里核对的固定模型:只有供应商来源且选了
+// 具体模型的才有;「该供应商默认」与 CLI 来源(自由文本)没有可失效的目标。
+func HasModelTarget(o *syncwire.ModelOverride) bool {
+	return o != nil && o.Source == syncwire.ModelOverrideSourceProvider && o.ModelKey != ""
+}
+
+// WithUnavailableModelTarget 落下「覆盖指向的固定模型已被停用 / 删除 / 不再属于所选供应商」
+// (规格「不适用的判定」末段,与会话模型选择的失效目标同一处理):这一轮的模型回落到引擎配置
+// p 的值,ModelOverridden 为 false、ModelTargetUnavailable 为 true;力度覆盖照用。目标可不可用
+// 由宿主按自己的目录判定(HasModelTarget 的那一类才需要);模型覆盖本就没用上时原样交回。
+func (m MemberModel) WithUnavailableModelTarget(p OverrideProfile) MemberModel {
+	if !m.ModelOverridden {
+		return m
+	}
+	m.ModelOverridden = false
+	m.ModelTargetUnavailable = true
+	m.ModelKey, m.CLIModel = p.ModelKey, p.CLIDefaultModel
+	return m
 }
 
 // ApplyMemberOverride 把成员覆盖落到一份引擎配置上,两项各自判定:

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { AlertTriangle } from "lucide-react";
 
 import { BackendLogo, LlmModelLogo } from "../engine/ai-brand-logo";
 import { modelDisplayName } from "../engine/model-display-name";
@@ -52,10 +53,23 @@ export type OrgMemberModelProfile = {
 export type OrgMemberModelStripProps = {
   /** 成员生效的引擎配置；null = 没有可用配置，整块不显示。 */
   profile: OrgMemberModelProfile | null;
+  /**
+   * 生效配置的运行时支不支持成员覆盖（宿主取视图上由共享派发规则算好的值）；不支持时整块不显示。
+   */
+  modelOverrideSupported: boolean;
+  /**
+   * 生效配置的运行时下不下发思考力度。不下发时力度那一行只在存着力度覆盖时出现，显示为不适用。
+   */
+  reasoningEffortOverrideSupported: boolean;
   /** 存着的模型覆盖；null = 跟随引擎配置。 */
   modelOverride: OrgMemberModelOverride | null;
   /** 存着的模型覆盖对现在的生效配置适不适用（不适用 = 警告态，运行时按引擎配置跑）。 */
   modelOverrideApplicable: boolean;
+  /**
+   * 存着的模型覆盖指向的固定模型已停用 / 删除（目标失效）：选择器把它显示为失效目标，
+   * 这一轮按引擎配置跑。
+   */
+  modelOverrideUnavailable: boolean;
   /** 存着的力度覆盖；空 = 跟随引擎配置。 */
   reasoningEffortOverride: string;
   /**
@@ -75,23 +89,6 @@ export type OrgMemberModelStripProps = {
   onReasoningEffortChange: (next: string) => void;
   disabled?: boolean;
 };
-
-// 与共享派发规则 pkg/syncwire/dispatch/override.go 同一张表：成员覆盖只对 Agentre 选并下发
-// 模型的运行时有意义（openclaw / hermes / acp 的模型由对端决定，两行都不显示）；力度只对
-// 真的下发思考力度的运行时有意义（antigravity 不下发，力度那一行不显示）。
-const MODEL_OVERRIDE_RUNTIMES = new Set([
-  "antigravity",
-  "builtin",
-  "claudecode",
-  "codex",
-  "piagent",
-]);
-const EFFORT_OVERRIDE_RUNTIMES = new Set([
-  "builtin",
-  "claudecode",
-  "codex",
-  "piagent",
-]);
 
 const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 // heat 色阶与 composer 的思考力度控件同一张表；写成字面量是因为 Tailwind 只扫源码字面量。
@@ -155,14 +152,16 @@ function sameOverride(
 
 export function OrgMemberModelStrip(props: OrgMemberModelStripProps) {
   const { profile } = props;
-  if (!profile || !MODEL_OVERRIDE_RUNTIMES.has(profile.runtime)) return null;
+  if (!profile || !props.modelOverrideSupported) return null;
   return <MemberModelStrip {...props} profile={profile} />;
 }
 
 function MemberModelStrip({
   profile,
+  reasoningEffortOverrideSupported,
   modelOverride,
   modelOverrideApplicable,
+  modelOverrideUnavailable,
   reasoningEffortOverride,
   catalog,
   catalogLoading,
@@ -178,7 +177,15 @@ function MemberModelStrip({
   const providerSource = profile.providerKey !== "";
   const applied =
     modelOverride && modelOverrideApplicable ? modelOverride : null;
-  const inapplicable = Boolean(modelOverride) && !modelOverrideApplicable;
+  // 目标失效：来源对得上但固定模型没了，选择器里它仍是「当前选择」（失效项）。
+  const unavailable =
+    modelOverride && modelOverrideUnavailable ? modelOverride : null;
+  const inapplicable =
+    Boolean(modelOverride) && !modelOverrideApplicable && !unavailable;
+  const current = applied ?? unavailable;
+  // 力度：运行时不下发力度时，存着的覆盖显示为不适用；没存就不显示这一行。
+  const effortInapplicable =
+    !reasoningEffortOverrideSupported && reasoningEffortOverride !== "";
 
   const profileModel = providerSource
     ? providerModel(catalog, profile.providerKey, profile.modelKey)
@@ -219,8 +226,8 @@ function MemberModelStrip({
   };
 
   const selected: ModelTarget =
-    applied?.source === "provider"
-      ? { providerKey: applied.providerKey, modelKey: applied.modelKey }
+    current?.source === "provider"
+      ? { providerKey: current.providerKey, modelKey: current.modelKey }
       : { providerKey: "", modelKey: "" };
 
   const cliChoice: CliModelChoice | undefined =
@@ -302,7 +309,7 @@ function MemberModelStrip({
                 },
           )
         }
-        invalid={inapplicable}
+        invalid={inapplicable || Boolean(unavailable)}
         disabled={disabled}
         compact
         specialSublabel={
@@ -318,13 +325,15 @@ function MemberModelStrip({
         }
         triggerLabel={triggerLabel}
         triggerSub={
-          inapplicable
-            ? t("org.memberModel.inapplicable", { model: profileLabel })
-            : undefined
+          unavailable
+            ? t("org.memberModel.unavailable", { model: profileLabel })
+            : inapplicable
+              ? t("org.memberModel.inapplicable", { model: profileLabel })
+              : undefined
         }
         aria-label={t("org.memberModel.model")}
       />
-      {EFFORT_OVERRIDE_RUNTIMES.has(profile.runtime) ? (
+      {reasoningEffortOverrideSupported || effortInapplicable ? (
         <>
           <span
             aria-hidden="true"
@@ -335,6 +344,7 @@ function MemberModelStrip({
           <MemberEffortSelect
             value={reasoningEffortOverride}
             profileValue={profile.reasoningEffort}
+            inapplicable={effortInapplicable}
             onChange={onReasoningEffortChange}
             disabled={disabled}
           />
@@ -347,11 +357,14 @@ function MemberModelStrip({
 function MemberEffortSelect({
   value,
   profileValue,
+  inapplicable,
   onChange,
   disabled,
 }: {
   value: string;
   profileValue: string;
+  /** 存着的覆盖不适用于当前运行时：警告态，弹层只剩「跟随引擎配置」一项（选它即清掉）。 */
+  inapplicable: boolean;
   onChange: (next: string) => void;
   disabled?: boolean;
 }) {
@@ -371,15 +384,40 @@ function MemberEffortSelect({
     >
       <SelectTrigger
         aria-label={t("org.memberModel.effort")}
-        className="h-7! cursor-pointer rounded-lg px-2 text-xs"
+        className={cn(
+          "cursor-pointer rounded-lg px-2 text-xs",
+          inapplicable
+            ? "h-auto! min-h-9 bg-status-waiting-bg py-1 ring-2 ring-status-waiting"
+            : "h-7!",
+        )}
       >
-        <span className="flex min-w-0 items-center gap-1.5">
-          <EffortDot level={effective} />
-          <span className="truncate font-mono text-xs">
-            {levelText(effective)}
+        <span className="flex min-w-0 flex-col items-start gap-0.5">
+          <span className="flex min-w-0 items-center gap-1.5">
+            {inapplicable ? (
+              <AlertTriangle
+                className="size-3.5 shrink-0 text-status-waiting"
+                aria-hidden="true"
+              />
+            ) : null}
+            <EffortDot level={effective} />
+            <span
+              className={cn(
+                "truncate font-mono text-xs",
+                inapplicable && "text-status-waiting-text",
+              )}
+            >
+              {levelText(effective)}
+            </span>
+            {following ? (
+              <FollowBadge>{t("org.memberModel.followBadge")}</FollowBadge>
+            ) : null}
           </span>
-          {following ? (
-            <FollowBadge>{t("org.memberModel.followBadge")}</FollowBadge>
+          {inapplicable ? (
+            <span className="max-w-full truncate text-2xs text-muted-foreground">
+              {t("org.memberModel.inapplicable", {
+                model: levelText(profileValue),
+              })}
+            </span>
           ) : null}
         </span>
       </SelectTrigger>
@@ -390,7 +428,7 @@ function MemberEffortSelect({
             {levelText(profileValue)}
           </span>
         </SelectItem>
-        {EFFORT_LEVELS.map((level) => (
+        {(inapplicable ? [] : EFFORT_LEVELS).map((level) => (
           <SelectItem key={level} value={level}>
             <EffortDot level={level} />
             <span className="font-mono text-xs">{level}</span>

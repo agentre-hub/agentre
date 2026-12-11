@@ -180,10 +180,13 @@ type MemberModelView struct {
 type MemberModelState struct {
 	ModelOverride                     *MemberModelOverrideDTO
 	ModelOverrideApplicable           bool
+	ModelOverrideUnavailable          bool
 	ReasoningEffortOverride           string
 	ReasoningEffortOverrideApplicable bool
 	EffectiveModel                    MemberModelView
 	EffectiveReasoningEffort          string
+	ModelOverrideSupported            bool
+	ReasoningEffortOverrideSupported  bool
 }
 
 // MemberEngineView 成员的执行设置。EngineProfileID 是成员自己的引用（0 = 跟随）；Inherited
@@ -194,6 +197,12 @@ type MemberModelState struct {
 // *OverrideApplicable 报告那一项对现在的生效引擎配置适不适用（不适用的覆盖保留在成员上，
 // 运行时按引擎配置跑，界面标为不适用）；EffectiveModel / EffectiveReasoningEffort 是这一层
 // 之后实际跑的值——跟随时就是引擎配置的值。
+//
+// ModelOverrideUnavailable 报告模型覆盖来源对得上、但它指向的固定模型已停用 / 删除 / 不再属于
+// 所选供应商（目标失效）：这一轮模型回落到引擎配置（ModelOverrideApplicable 为 false，
+// EffectiveModel 是引擎配置的值），界面把存着的覆盖显示为失效目标。
+// ModelOverrideSupported / ReasoningEffortOverrideSupported 报告生效配置的运行时支不支持这两项
+// 覆盖（dispatch.MemberOverrideSupported / ReasoningEffortSupported）；没有生效配置时都为 false。
 type MemberEngineView struct {
 	AgentID            int64                               `json:"agentId"`
 	EngineProfileID    int64                               `json:"engineProfileId"`
@@ -209,4 +218,7 @@ type MemberEngineView struct {
 	ReasoningEffortOverrideApplicable bool                    `json:"reasoningEffortOverrideApplicable"`
 	EffectiveModel                    MemberModelView         `json:"effectiveModel"`
 	EffectiveReasoningEffort          string                  `json:"effectiveReasoningEffort"`
+	ModelOverrideUnavailable          bool                    `json:"modelOverrideUnavailable"`
+	ModelOverrideSupported            bool                    `json:"modelOverrideSupported"`
+	ReasoningEffortOverrideSupported  bool                    `json:"reasoningEffortOverrideSupported"`
 }

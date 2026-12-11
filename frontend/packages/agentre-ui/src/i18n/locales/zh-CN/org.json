@@ -81,6 +81,7 @@
       "followBadge": "跟随",
       "followSublabel": "{{profile}} · {{model}}",
       "inapplicable": "不适用于当前引擎 · 现在跑 {{model}}",
+      "unavailable": "目标已失效 · 现在跑 {{model}}",
       "cliDefault": "CLI 默认",
       "effortDefault": "默认",
       "effortFollow": "跟随引擎配置"

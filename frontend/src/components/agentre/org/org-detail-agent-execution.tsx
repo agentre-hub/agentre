@@ -160,8 +160,13 @@ export function OrgDetailAgentExecution({
         />
         <OrgMemberModelStrip
           profile={effectiveProfile && memberModelProfile(effectiveProfile)}
+          modelOverrideSupported={view?.modelOverrideSupported ?? false}
+          reasoningEffortOverrideSupported={
+            view?.reasoningEffortOverrideSupported ?? false
+          }
           modelOverride={modelOverride}
           modelOverrideApplicable={view?.modelOverrideApplicable ?? false}
+          modelOverrideUnavailable={view?.modelOverrideUnavailable ?? false}
           reasoningEffortOverride={view?.reasoningEffortOverride ?? ""}
           catalog={models.catalog}
           catalogLoading={models.catalogLoading}

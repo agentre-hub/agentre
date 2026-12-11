@@ -246,11 +246,15 @@ func (s *agentSvc) memberEngineView(ctx context.Context, a *agent_entity.Agent) 
 	} else {
 		valid = a.GetSkillGrants()
 	}
-	var profile *engine_profile_entity.EngineProfile
+	profiles := map[int64]*engine_profile_entity.EngineProfile{}
 	if effective != nil {
-		profile = effective.Profile
+		profiles[a.ID] = effective.Profile
 	}
-	model := memberModelState(a, profile)
+	models, err := department_svc.Department().MemberModels(ctx, []*agent_entity.Agent{a}, profiles)
+	if err != nil {
+		return nil, err
+	}
+	model := memberModelState(a, profiles[a.ID], models[a.ID])
 	return &MemberEngineView{
 		AgentID:            a.ID,
 		EngineProfileID:    a.EngineProfileID,
@@ -266,6 +270,9 @@ func (s *agentSvc) memberEngineView(ctx context.Context, a *agent_entity.Agent) 
 		ReasoningEffortOverrideApplicable: model.ReasoningEffortOverrideApplicable,
 		EffectiveModel:                    model.EffectiveModel,
 		EffectiveReasoningEffort:          model.EffectiveReasoningEffort,
+		ModelOverrideUnavailable:          model.ModelOverrideUnavailable,
+		ModelOverrideSupported:            model.ModelOverrideSupported,
+		ReasoningEffortOverrideSupported:  model.ReasoningEffortOverrideSupported,
 	}, nil
 }
 
@@ -294,22 +301,25 @@ func skillsToDTO(items []agent_entity.AgentSkillItem) []department_svc.AgentSkil
 	return out
 }
 
-// memberModelState 成员覆盖落到它生效的那份引擎配置 profile 上的视图。两项各自判定（共享
-// 规则一份）；没有生效配置时无处可落，两项都不适用、没有生效值，存着的覆盖照带。
-func memberModelState(a *agent_entity.Agent, profile *engine_profile_entity.EngineProfile) MemberModelState {
+// memberModelState 成员覆盖落到它生效的那份引擎配置 profile 上的视图；model 是
+// department_svc.MemberModels 给出的结果（两项各自判定，固定模型已核对过目录）。没有生效配置
+// 时无处可落，两项都不适用、不支持、没有生效值，存着的覆盖照带。
+func memberModelState(a *agent_entity.Agent, profile *engine_profile_entity.EngineProfile, model dispatch.MemberModel) MemberModelState {
 	o := a.GetMemberOverride()
-	var model dispatch.MemberModel
-	if profile != nil {
-		model = a.MemberModelFor(profile.OverrideProfile())
-	}
-	return MemberModelState{
+	st := MemberModelState{
 		ModelOverride:                     memberModelOverrideDTO(o.Model),
 		ModelOverrideApplicable:           model.ModelOverridden,
+		ModelOverrideUnavailable:          model.ModelTargetUnavailable,
 		ReasoningEffortOverride:           o.ReasoningEffort,
 		ReasoningEffortOverrideApplicable: model.EffortOverridden,
 		EffectiveModel:                    MemberModelView{ProviderKey: model.ProviderKey, ModelKey: model.ModelKey, CLIModel: model.CLIModel},
 		EffectiveReasoningEffort:          model.ReasoningEffort,
 	}
+	if profile != nil {
+		st.ModelOverrideSupported = dispatch.MemberOverrideSupported(profile.Type)
+		st.ReasoningEffortOverrideSupported = dispatch.ReasoningEffortSupported(profile.Type)
+	}
+	return st
 }
 
 // ListMemberModels 见接口注释。
@@ -322,9 +332,13 @@ func (s *agentSvc) ListMemberModels(ctx context.Context) (map[int64]*MemberModel
 	if err != nil {
 		return nil, err
 	}
+	models, err := department_svc.Department().MemberModels(ctx, agents, profiles)
+	if err != nil {
+		return nil, err
+	}
 	out := make(map[int64]*MemberModelState, len(agents))
 	for _, a := range agents {
-		st := memberModelState(a, profiles[a.ID])
+		st := memberModelState(a, profiles[a.ID], models[a.ID])
 		out[a.ID] = &st
 	}
 	return out, nil
