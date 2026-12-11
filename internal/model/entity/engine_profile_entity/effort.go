@@ -1,5 +1,7 @@
 package engine_profile_entity
 
+import "github.com/agentre-hub/agentre/pkg/syncwire"
+
 // ReasoningEffort 思考力度档位。
 //
 // 六档：空串 = 不设置（走模型/CLI 自身默认），其余五档 low / medium / high / xhigh / max
@@ -10,10 +12,5 @@ package engine_profile_entity
 // IsValidReasoningEffort 用于 service / 前端预校验，与 entity.Check 行为一致。
 // 注意：大小写敏感，前后空格不容忍——上游应规范化后再调用。
 func IsValidReasoningEffort(s string) bool {
-	switch s {
-	case "", "low", "medium", "high", "xhigh", "max":
-		return true
-	default:
-		return false
-	}
+	return s == "" || syncwire.ValidReasoningEffort(s)
 }

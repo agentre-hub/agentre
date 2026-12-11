@@ -25,7 +25,7 @@ const (
 )
 
 // effortLevels 是 --effort 接受的档位（与引擎配置的 reasoningEffort 同一组）。
-var effortLevels = []string{"low", "medium", "high", "xhigh", "max"}
+var effortLevels = syncwire.ReasoningEfforts()
 
 // 「来源」的三种标记：成员设定 / 跟随引擎配置 / 存着的覆盖不适用（值是引擎配置实际跑的）。
 const (
