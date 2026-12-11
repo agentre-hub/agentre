@@ -1,7 +1,11 @@
 import * as React from "react";
 import { AlertTriangle } from "lucide-react";
 
-import { BackendLogo, LlmModelLogo } from "../engine/ai-brand-logo";
+import {
+  BackendLogo,
+  LlmModelLogo,
+  resolveModelBrand,
+} from "../engine/ai-brand-logo";
 import { modelDisplayName } from "../engine/model-display-name";
 import {
   ModelTargetPicker,
@@ -137,6 +141,19 @@ function cliModelLabel(
   return resolved.label || t("org.memberModel.cliDefault");
 }
 
+/** CLI 模型解析出的型号 id，且能认出品牌才返回；否则空，主行退回运行时图标。 */
+function cliBrandModelId(
+  catalog: CliModelCatalog | undefined,
+  value: string,
+): string {
+  if (!catalog) return "";
+  const { modelId } = cliModelResolution(
+    catalog,
+    value ? { mode: "fixed", value } : { mode: "cli-default" },
+  );
+  return resolveModelBrand(modelId) ? modelId : "";
+}
+
 function sameOverride(
   a: OrgMemberModelOverride,
   b: OrgMemberModelOverride,
@@ -257,6 +274,16 @@ function MemberModelStrip({
         onRefresh: () => onRefreshCliModels?.(),
       };
 
+  // CLI 来源的主行：存着的 CLI 覆盖写覆盖的型号，跟随写引擎配置的 CLI 型号。
+  const shownCliModel: string | null =
+    shown?.source === "cli"
+      ? shown.cliModel
+      : !shown && !providerSource
+        ? profile.cliModel
+        : null;
+  const shownCliBrandModelId =
+    shownCliModel === null ? "" : cliBrandModelId(cliCatalog, shownCliModel);
+
   const triggerLabel = (
     <>
       <span aria-hidden="true" className="inline-flex shrink-0">
@@ -264,6 +291,12 @@ function MemberModelStrip({
           <LlmModelLogo
             model={shownProvider.modelId}
             providerType={shownProvider.providerType}
+            className="size-3.5"
+          />
+        ) : shownCliBrandModelId ? (
+          <LlmModelLogo
+            model={shownCliBrandModelId}
+            providerType=""
             className="size-3.5"
           />
         ) : (

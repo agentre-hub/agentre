@@ -332,6 +332,52 @@ describe("OrgMemberModelStrip — CLI 来源", () => {
   });
 });
 
+describe("OrgMemberModelStrip — CLI 来源的模型品牌标识", () => {
+  const brandOf = () =>
+    modelTrigger().querySelector("[data-brand]")?.getAttribute("data-brand");
+
+  it("Given a CLI-login profile following the CLI default whose catalog resolves the model, When rendered, Then the model row shows that model's brand logo instead of the runtime logo", () => {
+    renderStrip({ profile: CLI_PROFILE, catalog: [], cliCatalog: CLI_CATALOG });
+    expect(brandOf()).toBe("openai");
+  });
+
+  it("Given a CLI-login profile whose catalog resolves nothing, When rendered, Then the model row falls back to the runtime logo", () => {
+    renderStrip({
+      profile: CLI_PROFILE,
+      catalog: [],
+      cliCatalog: { models: [] },
+    });
+    expect(brandOf()).toBe("codex");
+  });
+
+  it("Given a CLI-login profile with no catalog at all, When rendered, Then the model row shows the runtime logo", () => {
+    renderStrip({ profile: CLI_PROFILE, catalog: [] });
+    expect(brandOf()).toBe("codex");
+  });
+
+  it("Given an applicable CLI override, When rendered, Then the model row shows the brand of the overridden model", () => {
+    renderStrip({
+      profile: CLI_PROFILE,
+      catalog: [],
+      cliCatalog: CLI_CATALOG,
+      modelOverride: {
+        source: "cli",
+        providerKey: "",
+        modelKey: "",
+        runtime: "codex",
+        cliModel: "gpt-5.5-mini",
+      },
+      modelOverrideApplicable: true,
+    });
+    expect(brandOf()).toBe("openai");
+  });
+
+  it("Given a provider-bound profile following its default, When rendered, Then the model row keeps the model brand logo of the provider model", () => {
+    renderStrip();
+    expect(brandOf()).toBe("claude");
+  });
+});
+
 describe("OrgMemberModelStrip — 不适用", () => {
   const stale = {
     modelOverride: {
