@@ -88,8 +88,11 @@ set; `list providers` shows the same state in its last column: `set` or `-`.
 (`true` when the agent has none of its own and follows its department or the account default).
 After them come `model` and `reasoningEffort`, each `{ "value": …, "source": … }`: `value` is
 what actually runs (`<provider>/<model id>`, marked `(provider default)` when it is the
-provider's default; for an engine on the CLI's own login the model given to the CLI or
-`CLI default`; an effort level or `default`) and `source` is `member` (the agent's own
+provider's default; for an engine on the CLI's own login the model given to the CLI, or the
+model the CLI's default resolves to, marked `(CLI default)` — looked up on this machine's CLI,
+or with an account on the first device that can run the agent — and
+`CLI default (model not resolved: <reason>)` when it cannot be looked up; an effort level or
+`default`) and `source` is `member` (the agent's own
 override), `engine` (follows the engine profile) or `not-applicable` (the agent keeps an
 override that does not fit its current engine, so the engine's value runs). Both are absent
 when the agent has no engine profile or its engine is `openclaw`, `hermes` or `acp`, and

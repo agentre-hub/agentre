@@ -2018,6 +2018,14 @@ message CtlAgent {
   string effective_cli_model = 17;
   // 只读：实际跑的思考力度；空 = 引擎的默认档。
   string effective_reasoning_effort = 18;
+  // 只读，只在 get 里有：生效引擎配置走 CLI 自身登录、交给 CLI 的模型为空（跟随 CLI 的默认
+  // 模型）时，CLI 默认实际是哪个型号——与成员详情同一份 CLI 模型目录：目录里默认那一项的显示
+  // 名，否则 CLI 报的模型标识。桌面按本机查；账号执行者不查，由 agrctl 经 relay 向派发计划里
+  // 第一台能跑它的设备查。空 = 不是这种情况，或没解析出来（原因见 cli_default_unresolved）。
+  string cli_default_model = 19;
+  // 只读，只在 get 里有：跟随 CLI 默认却没解析出实际型号时的简短原因（没有能查询的设备、
+  // CLI 不可用、查询出错）。
+  string cli_default_unresolved = 20;
 }
 
 // CtlModelOverride 是成员的模型覆盖，记着它是在哪个来源上选的（与同步契约的

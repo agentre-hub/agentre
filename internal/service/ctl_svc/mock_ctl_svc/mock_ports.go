@@ -712,6 +712,45 @@ func (mr *MockEngineProfileServiceMockRecorder) Update(ctx, req any) *gomock.Cal
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockEngineProfileService)(nil).Update), ctx, req)
 }
 
+// MockCLIModelCatalog is a mock of CLIModelCatalog interface.
+type MockCLIModelCatalog struct {
+	ctrl     *gomock.Controller
+	recorder *MockCLIModelCatalogMockRecorder
+	isgomock struct{}
+}
+
+// MockCLIModelCatalogMockRecorder is the mock recorder for MockCLIModelCatalog.
+type MockCLIModelCatalogMockRecorder struct {
+	mock *MockCLIModelCatalog
+}
+
+// NewMockCLIModelCatalog creates a new mock instance.
+func NewMockCLIModelCatalog(ctrl *gomock.Controller) *MockCLIModelCatalog {
+	mock := &MockCLIModelCatalog{ctrl: ctrl}
+	mock.recorder = &MockCLIModelCatalogMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockCLIModelCatalog) EXPECT() *MockCLIModelCatalogMockRecorder {
+	return m.recorder
+}
+
+// ListEngineProfileCLIModels mocks base method.
+func (m *MockCLIModelCatalog) ListEngineProfileCLIModels(ctx context.Context, req *engine_profile_svc.ListEngineProfileCLIModelsRequest) (*engine_profile_svc.ListCLIModelsResponse, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ListEngineProfileCLIModels", ctx, req)
+	ret0, _ := ret[0].(*engine_profile_svc.ListCLIModelsResponse)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ListEngineProfileCLIModels indicates an expected call of ListEngineProfileCLIModels.
+func (mr *MockCLIModelCatalogMockRecorder) ListEngineProfileCLIModels(ctx, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListEngineProfileCLIModels", reflect.TypeOf((*MockCLIModelCatalog)(nil).ListEngineProfileCLIModels), ctx, req)
+}
+
 // MockMemoryService is a mock of MemoryService interface.
 type MockMemoryService struct {
 	ctrl     *gomock.Controller

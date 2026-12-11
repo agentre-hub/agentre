@@ -255,6 +255,9 @@ type fakeAgentred struct {
 	engineTest     func(*agentrewire.EngineTestRequest) (*agentrewire.EngineTestResponse, error)
 	engineDiscover func(*agentrewire.EngineDiscoverRequest) (*agentrewire.EngineDiscoverResponse, error)
 	engine         []string
+	// cliModels 是 cli.models.list 的作答（nil = 方法未注册的设备一样答不出）；cliRequests 记下收到的请求。
+	cliModels   func(*agentrewire.CLIModelsListRequest) (*agentrewire.CLIModelsListResponse, error)
+	cliRequests []*agentrewire.CLIModelsListRequest
 	// withdrawErr 是 runtime.cancelSteer 的拒绝（nil = 照常撤回）：不能排队的运行时答 Unsupported。
 	withdrawErr error
 
@@ -600,6 +603,7 @@ func (f *fakeAgentred) registry() *protorpc.Registry {
 		})
 	f.registerAnswers(reg)
 	f.registerEngine(reg)
+	f.registerCLIModels(reg)
 	return reg
 }
 
@@ -628,6 +632,27 @@ func (f *fakeAgentred) registerEngine(reg *protorpc.Registry) {
 			}
 			return fn(req)
 		})
+}
+
+func (f *fakeAgentred) registerCLIModels(reg *protorpc.Registry) {
+	protorpc.RegisterMethod(reg, uint32(agentrewire.RpcMethod_RPC_METHOD_CLI_MODELS_LIST),
+		func() *agentrewire.CLIModelsListRequest { return &agentrewire.CLIModelsListRequest{} },
+		func(_ context.Context, req *agentrewire.CLIModelsListRequest) (*agentrewire.CLIModelsListResponse, error) {
+			f.mu.Lock()
+			f.cliRequests = append(f.cliRequests, req)
+			fn := f.cliModels
+			f.mu.Unlock()
+			if fn == nil {
+				return nil, &rpcerror.Error{Code: rpcerror.CodeInternal, Message: "CLI model discovery is not supported"}
+			}
+			return fn(req)
+		})
+}
+
+func (f *fakeAgentred) cliModelRequests() []*agentrewire.CLIModelsListRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]*agentrewire.CLIModelsListRequest(nil), f.cliRequests...)
 }
 
 func (f *fakeAgentred) engineCalls() []string {

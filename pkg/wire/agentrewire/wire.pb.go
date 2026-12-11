@@ -18474,8 +18474,16 @@ type CtlAgent struct {
 	EffectiveCliModel string `protobuf:"bytes,17,opt,name=effective_cli_model,json=effectiveCliModel,proto3" json:"effective_cli_model,omitempty"`
 	// 只读：实际跑的思考力度；空 = 引擎的默认档。
 	EffectiveReasoningEffort string `protobuf:"bytes,18,opt,name=effective_reasoning_effort,json=effectiveReasoningEffort,proto3" json:"effective_reasoning_effort,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// 只读，只在 get 里有：生效引擎配置走 CLI 自身登录、交给 CLI 的模型为空（跟随 CLI 的默认
+	// 模型）时，CLI 默认实际是哪个型号——与成员详情同一份 CLI 模型目录：目录里默认那一项的显示
+	// 名，否则 CLI 报的模型标识。桌面按本机查；账号执行者不查，由 agrctl 经 relay 向派发计划里
+	// 第一台能跑它的设备查。空 = 不是这种情况，或没解析出来（原因见 cli_default_unresolved）。
+	CliDefaultModel string `protobuf:"bytes,19,opt,name=cli_default_model,json=cliDefaultModel,proto3" json:"cli_default_model,omitempty"`
+	// 只读，只在 get 里有：跟随 CLI 默认却没解析出实际型号时的简短原因（没有能查询的设备、
+	// CLI 不可用、查询出错）。
+	CliDefaultUnresolved string `protobuf:"bytes,20,opt,name=cli_default_unresolved,json=cliDefaultUnresolved,proto3" json:"cli_default_unresolved,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *CtlAgent) Reset() {
@@ -18630,6 +18638,20 @@ func (x *CtlAgent) GetEffectiveCliModel() string {
 func (x *CtlAgent) GetEffectiveReasoningEffort() string {
 	if x != nil {
 		return x.EffectiveReasoningEffort
+	}
+	return ""
+}
+
+func (x *CtlAgent) GetCliDefaultModel() string {
+	if x != nil {
+		return x.CliDefaultModel
+	}
+	return ""
+}
+
+func (x *CtlAgent) GetCliDefaultUnresolved() string {
+	if x != nil {
+		return x.CliDefaultUnresolved
 	}
 	return ""
 }
@@ -22091,7 +22113,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x06events\x18\t \x03(\tR\x06events\x12J\n" +
 	"\x0fopenclaw_agents\x18\n" +
 	" \x03(\v2!.agentre.wire.OpenClawAgentOptionR\x0eopenclawAgents\x12J\n" +
-	"\x0fopenclaw_models\x18\v \x03(\v2!.agentre.wire.OpenClawModelOptionR\x0eopenclawModels\"\xfd\x05\n" +
+	"\x0fopenclaw_models\x18\v \x03(\v2!.agentre.wire.OpenClawModelOptionR\x0eopenclawModels\"\xdf\x06\n" +
 	"\bCtlAgent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -22112,7 +22134,9 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"$reasoning_effort_override_applicable\x18\x0f \x01(\bR!reasoningEffortOverrideApplicable\x12,\n" +
 	"\x12effective_model_id\x18\x10 \x01(\x03R\x10effectiveModelId\x12.\n" +
 	"\x13effective_cli_model\x18\x11 \x01(\tR\x11effectiveCliModel\x12<\n" +
-	"\x1aeffective_reasoning_effort\x18\x12 \x01(\tR\x18effectiveReasoningEffort\"\x9d\x01\n" +
+	"\x1aeffective_reasoning_effort\x18\x12 \x01(\tR\x18effectiveReasoningEffort\x12*\n" +
+	"\x11cli_default_model\x18\x13 \x01(\tR\x0fcliDefaultModel\x124\n" +
+	"\x16cli_default_unresolved\x18\x14 \x01(\tR\x14cliDefaultUnresolved\"\x9d\x01\n" +
 	"\x10CtlModelOverride\x12\x16\n" +
 	"\x06source\x18\x01 \x01(\tR\x06source\x12\x1f\n" +
 	"\vprovider_id\x18\x02 \x01(\x03R\n" +

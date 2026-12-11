@@ -1,11 +1,13 @@
 package ctlcmd
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/agentre-hub/agentre/internal/pkg/ctlaccount"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	syncdispatch "github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
@@ -225,13 +227,13 @@ func settingSource(overridden, applicable bool) string {
 }
 
 // effectiveModel 写出实际跑的模型：绑提供方时是 提供方/ModelID（提供方默认时写出那个默认
-// 模型并注明），走 CLI 登录时是交给 CLI 的模型或「CLI default」。
+// 模型并注明），走 CLI 登录时是交给 CLI 的模型，跟随 CLI 默认时是它实际解析成的型号并注明。
 func (c *catalog) effectiveModel(e *agentrewire.CtlEngine, a *agentrewire.CtlAgent) string {
 	if e.GetProviderId() == 0 {
 		if m := a.GetEffectiveCliModel(); m != "" {
 			return m
 		}
-		return "CLI default"
+		return cliDefaultValue(a)
 	}
 	if id := a.GetEffectiveModelId(); id != 0 {
 		return c.path(agentrewire.CtlKind_CTL_KIND_MODEL, id)
@@ -243,4 +245,29 @@ func (c *catalog) effectiveModel(e *agentrewire.CtlEngine, a *agentrewire.CtlAge
 		}
 	}
 	return provider + " (provider default)"
+}
+
+// cliDefaultValue 是跟随 CLI 默认时的那一项：执行者（账号模式下是 agrctl 自己）解析出的实际
+// 型号；解析不出时写 CLI default 与简短原因，执行者什么都没报（旧版本）时也照实说。
+func cliDefaultValue(a *agentrewire.CtlAgent) string {
+	if m := a.GetCliDefaultModel(); m != "" {
+		return m + " (CLI default)"
+	}
+	reason := a.GetCliDefaultUnresolved()
+	if reason == "" {
+		reason = "the executor did not report it"
+	}
+	return "CLI default (model not resolved: " + reason + ")"
+}
+
+// resolveCLIDefault 是账号模式 get agent 的那一步：账号 server 不查 CLI 目录，agrctl 与控制台
+// 同一个来源去查（派发计划里第一台能跑它的设备）。成员不跟随 CLI 默认时不连 relay。
+func (c *catalog) resolveCLIDefault(s *sys, a *agentrewire.CtlAgent) {
+	it := c.byID(agentrewire.CtlKind_CTL_KIND_ENGINE, a.GetEngineId())
+	if it == nil || !ctlaccount.FollowsCLIDefault(it.GetEngine(), a) {
+		return
+	}
+	acct := newAccountChat(s, c.x, c.args)
+	defer acct.Close()
+	acct.ResolveCLIDefault(context.Background(), a, it.GetEngine())
 }

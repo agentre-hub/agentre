@@ -150,6 +150,9 @@ func runGet(args []string, s *sys) error {
 	if err != nil {
 		return err
 	}
+	if a := detail.GetAgent(); a != nil && cat.x.kind == execAccount {
+		cat.resolveCLIDefault(s, a)
+	}
 	return printJSON(s.stdout, cat.view(detail, true))
 }
 

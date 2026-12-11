@@ -34,7 +34,15 @@ func ProductionResources() Resources {
 		Cascade:   departmentWriter{ports},
 		Memory:    liveMemory{},
 		Probes:    liveProbes{providers: ports.providers},
+		CLIModels: liveCLIModels{},
 	}
+}
+
+// liveCLIModels 每次调用现取引擎配置的设备服务单例。
+type liveCLIModels struct{}
+
+func (liveCLIModels) ListEngineProfileCLIModels(ctx context.Context, req *engine_profile_svc.ListEngineProfileCLIModelsRequest) (*engine_profile_svc.ListCLIModelsResponse, error) {
+	return engine_profile_svc.EngineDevice().ListEngineProfileCLIModels(ctx, req)
 }
 
 // liveMemory 每次调用现取 memory_svc 单例。

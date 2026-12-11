@@ -6778,6 +6778,22 @@ public nonisolated struct Agentre_Wire_CtlAgent: @unchecked Sendable {
     set {_uniqueStorage()._effectiveReasoningEffort = newValue}
   }
 
+  /// 只读，只在 get 里有：生效引擎配置走 CLI 自身登录、交给 CLI 的模型为空（跟随 CLI 的默认
+  /// 模型）时，CLI 默认实际是哪个型号——与成员详情同一份 CLI 模型目录：目录里默认那一项的显示
+  /// 名，否则 CLI 报的模型标识。桌面按本机查；账号执行者不查，由 agrctl 经 relay 向派发计划里
+  /// 第一台能跑它的设备查。空 = 不是这种情况，或没解析出来（原因见 cli_default_unresolved）。
+  public var cliDefaultModel: String {
+    get {_storage._cliDefaultModel}
+    set {_uniqueStorage()._cliDefaultModel = newValue}
+  }
+
+  /// 只读，只在 get 里有：跟随 CLI 默认却没解析出实际型号时的简短原因（没有能查询的设备、
+  /// CLI 不可用、查询出错）。
+  public var cliDefaultUnresolved: String {
+    get {_storage._cliDefaultUnresolved}
+    set {_uniqueStorage()._cliDefaultUnresolved = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -19844,7 +19860,7 @@ nonisolated extension Agentre_Wire_BackendConnectionTestResponse: SwiftProtobuf.
 
 nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlAgent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}description\0\u{3}department_id\0\u{1}pinned\0\u{3}avatar_color\0\u{3}avatar_icon\0\u{3}system_badge\0\u{3}sync_id\0\u{3}engine_id\0\u{3}engine_follows\0\u{3}model_override\0\u{3}reasoning_effort_override\0\u{3}model_override_applicable\0\u{3}reasoning_effort_override_applicable\0\u{3}effective_model_id\0\u{3}effective_cli_model\0\u{3}effective_reasoning_effort\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}description\0\u{3}department_id\0\u{1}pinned\0\u{3}avatar_color\0\u{3}avatar_icon\0\u{3}system_badge\0\u{3}sync_id\0\u{3}engine_id\0\u{3}engine_follows\0\u{3}model_override\0\u{3}reasoning_effort_override\0\u{3}model_override_applicable\0\u{3}reasoning_effort_override_applicable\0\u{3}effective_model_id\0\u{3}effective_cli_model\0\u{3}effective_reasoning_effort\0\u{3}cli_default_model\0\u{3}cli_default_unresolved\0")
 
   fileprivate class _StorageClass {
     var _id: Int64 = 0
@@ -19865,6 +19881,8 @@ nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobu
     var _effectiveModelID: Int64 = 0
     var _effectiveCliModel: String = String()
     var _effectiveReasoningEffort: String = String()
+    var _cliDefaultModel: String = String()
+    var _cliDefaultUnresolved: String = String()
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -19893,6 +19911,8 @@ nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobu
       _effectiveModelID = source._effectiveModelID
       _effectiveCliModel = source._effectiveCliModel
       _effectiveReasoningEffort = source._effectiveReasoningEffort
+      _cliDefaultModel = source._cliDefaultModel
+      _cliDefaultUnresolved = source._cliDefaultUnresolved
     }
   }
 
@@ -19929,6 +19949,8 @@ nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobu
         case 16: try { try decoder.decodeSingularInt64Field(value: &_storage._effectiveModelID) }()
         case 17: try { try decoder.decodeSingularStringField(value: &_storage._effectiveCliModel) }()
         case 18: try { try decoder.decodeSingularStringField(value: &_storage._effectiveReasoningEffort) }()
+        case 19: try { try decoder.decodeSingularStringField(value: &_storage._cliDefaultModel) }()
+        case 20: try { try decoder.decodeSingularStringField(value: &_storage._cliDefaultUnresolved) }()
         default: break
         }
       }
@@ -19995,6 +20017,12 @@ nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobu
       if !_storage._effectiveReasoningEffort.isEmpty {
         try visitor.visitSingularStringField(value: _storage._effectiveReasoningEffort, fieldNumber: 18)
       }
+      if !_storage._cliDefaultModel.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._cliDefaultModel, fieldNumber: 19)
+      }
+      if !_storage._cliDefaultUnresolved.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._cliDefaultUnresolved, fieldNumber: 20)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -20022,6 +20050,8 @@ nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobu
         if _storage._effectiveModelID != rhs_storage._effectiveModelID {return false}
         if _storage._effectiveCliModel != rhs_storage._effectiveCliModel {return false}
         if _storage._effectiveReasoningEffort != rhs_storage._effectiveReasoningEffort {return false}
+        if _storage._cliDefaultModel != rhs_storage._cliDefaultModel {return false}
+        if _storage._cliDefaultUnresolved != rhs_storage._cliDefaultUnresolved {return false}
         return true
       }
       if !storagesAreEqual {return false}

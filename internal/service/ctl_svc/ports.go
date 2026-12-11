@@ -78,6 +78,12 @@ type EngineProfileService interface {
 	Delete(ctx context.Context, req *engine_profile_svc.DeleteEngineProfileRequest) (*engine_profile_svc.DeleteEngineProfileResponse, error)
 }
 
+// CLIModelCatalog 引擎配置在某台设备上的 CLI 模型目录（engine_profile_svc 的设备服务）：get agent
+// 据它写出「跟随 CLI 默认」实际是哪个型号，按本机查——与成员详情同一条。
+type CLIModelCatalog interface {
+	ListEngineProfileCLIModels(ctx context.Context, req *engine_profile_svc.ListEngineProfileCLIModelsRequest) (*engine_profile_svc.ListCLIModelsResponse, error)
+}
+
 // MemoryService 记忆读写（memory_svc）。会话里的写入一律以 AI 写入者进行：只写它所属的
 // 层由 memory_svc 把关；会话以外（握手 token）以用户身份写、看得到所有层。删除即归档——
 // 这里根本没有彻底删除的方法。

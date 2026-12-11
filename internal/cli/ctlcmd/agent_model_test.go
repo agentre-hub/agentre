@@ -51,6 +51,14 @@ func newModelExecutor(t *testing.T) (*fakeExecutor, *httptest.Server) {
 		agentDoc(&agentrewire.CtlAgent{Id: 46, Name: "agy-agent", EngineId: 31, EffectiveModelId: 23}),
 		// 哪一级都没有引擎配置。
 		agentDoc(&agentrewire.CtlAgent{Id: 47, Name: "idle"}),
+		// CLI 登录、跟随 CLI 默认：执行者解析出了实际型号 / 没解析出来并说了原因。
+		agentDoc(&agentrewire.CtlAgent{Id: 48, Name: "cli-opus", EngineId: 30, EngineFollows: true, CliDefaultModel: "Opus"}),
+		agentDoc(&agentrewire.CtlAgent{Id: 49, Name: "cli-broken", EngineId: 30, EngineFollows: true,
+			CliDefaultUnresolved: "claude: command not found"}),
+		// 成员自己选了 cli-default：同样写出实际型号，来源是成员。
+		agentDoc(&agentrewire.CtlAgent{Id: 50, Name: "cli-chose-default", EngineId: 30,
+			ModelOverride:           &agentrewire.CtlModelOverride{Source: "cli", Runtime: "claudecode"},
+			ModelOverrideApplicable: true, CliDefaultModel: "Opus"}),
 	)
 	return f, srv
 }
@@ -94,8 +102,12 @@ func TestGetAgent_GivenMemberOverridesThenModelAndEffortShowTheRunningValueAndWh
 		{"drifted", "openrouter/openai/gpt-5.1", "not-applicable", "default", "engine"},
 		// 成员选了提供方默认：写出那个默认模型。
 		{"defaulter", "openrouter/openai/gpt-5.1 (provider default)", "member", "default", "engine"},
-		// CLI 登录、跟随：CLI 默认。
-		{"plain-cli", "CLI default", "engine", "default", "engine"},
+		// CLI 登录、跟随 CLI 默认：写出执行者解析出的实际型号（V33）。
+		{"cli-opus", "Opus (CLI default)", "engine", "default", "engine"},
+		{"cli-chose-default", "Opus (CLI default)", "member", "default", "engine"},
+		// 解析不出：CLI default 加上执行者给的简短原因；执行者什么都没报（旧版本）时也照实说。
+		{"cli-broken", "CLI default (model not resolved: claude: command not found)", "engine", "default", "engine"},
+		{"plain-cli", "CLI default (model not resolved: the executor did not report it)", "engine", "default", "engine"},
 	}
 	for _, c := range cases {
 		got, _ := getAgentModel(t, srv, c.agent)
