@@ -32,6 +32,8 @@ const (
 	settingFromMember        = "member"
 	settingFromEngine        = "engine"
 	settingFromNotApplicable = "not-applicable"
+	// settingFromMemberUnavailable：成员的固定模型已停用或删除，这一轮回落到引擎配置的值。
+	settingFromMemberUnavailable = "member (target unavailable)"
 )
 
 // memberOverrideNotes 是 help agent 里覆盖的规则（与成员详情相同）。
@@ -202,7 +204,11 @@ func (c *catalog) memberSettings(a *agentrewire.CtlAgent) (model, effort *settin
 		Value:  c.effectiveModel(e, a),
 		Source: settingSource(a.GetModelOverride() != nil, a.GetModelOverrideApplicable()),
 	}
-	if syncdispatch.ReasoningEffortSupported(e.GetType()) {
+	if a.GetModelOverrideUnavailable() {
+		model.Source = settingFromMemberUnavailable
+	}
+	// 运行时不下发力度时，存着的力度覆盖照样显示（标不适用）；什么都没存就没有这一项。
+	if syncdispatch.ReasoningEffortSupported(e.GetType()) || a.GetReasoningEffortOverride() != "" {
 		value := a.GetEffectiveReasoningEffort()
 		if value == "" {
 			value = "default"

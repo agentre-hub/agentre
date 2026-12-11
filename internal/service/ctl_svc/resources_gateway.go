@@ -116,6 +116,7 @@ func applyMemberEngine(doc *agentrewire.CtlAgent, v *agent_svc.MemberModelState,
 	}
 	doc.ReasoningEffortOverride = v.ReasoningEffortOverride
 	doc.ModelOverrideApplicable = v.ModelOverrideApplicable
+	doc.ModelOverrideUnavailable = v.ModelOverrideUnavailable
 	doc.ReasoningEffortOverrideApplicable = v.ReasoningEffortOverrideApplicable
 	if v.EffectiveModel.ProviderKey != "" {
 		doc.EffectiveModelId = ids.models[v.EffectiveModel.ModelKey]

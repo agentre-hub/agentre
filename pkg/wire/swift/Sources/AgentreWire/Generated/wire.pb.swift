@@ -6794,6 +6794,13 @@ public nonisolated struct Agentre_Wire_CtlAgent: @unchecked Sendable {
     set {_uniqueStorage()._cliDefaultUnresolved = newValue}
   }
 
+  /// 只读：存着的模型覆盖指向的固定模型已停用或删除（覆盖目标失效）。这一轮回落到跟随引擎配置，
+  /// 此时 model_override_applicable 为 false，effective_* 是现在实际跑的值。
+  public var modelOverrideUnavailable: Bool {
+    get {_storage._modelOverrideUnavailable}
+    set {_uniqueStorage()._modelOverrideUnavailable = newValue}
+  }
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -19860,7 +19867,7 @@ nonisolated extension Agentre_Wire_BackendConnectionTestResponse: SwiftProtobuf.
 
 nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".CtlAgent"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}description\0\u{3}department_id\0\u{1}pinned\0\u{3}avatar_color\0\u{3}avatar_icon\0\u{3}system_badge\0\u{3}sync_id\0\u{3}engine_id\0\u{3}engine_follows\0\u{3}model_override\0\u{3}reasoning_effort_override\0\u{3}model_override_applicable\0\u{3}reasoning_effort_override_applicable\0\u{3}effective_model_id\0\u{3}effective_cli_model\0\u{3}effective_reasoning_effort\0\u{3}cli_default_model\0\u{3}cli_default_unresolved\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}description\0\u{3}department_id\0\u{1}pinned\0\u{3}avatar_color\0\u{3}avatar_icon\0\u{3}system_badge\0\u{3}sync_id\0\u{3}engine_id\0\u{3}engine_follows\0\u{3}model_override\0\u{3}reasoning_effort_override\0\u{3}model_override_applicable\0\u{3}reasoning_effort_override_applicable\0\u{3}effective_model_id\0\u{3}effective_cli_model\0\u{3}effective_reasoning_effort\0\u{3}cli_default_model\0\u{3}cli_default_unresolved\0\u{3}model_override_unavailable\0")
 
   fileprivate class _StorageClass {
     var _id: Int64 = 0
@@ -19883,6 +19890,7 @@ nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobu
     var _effectiveReasoningEffort: String = String()
     var _cliDefaultModel: String = String()
     var _cliDefaultUnresolved: String = String()
+    var _modelOverrideUnavailable: Bool = false
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -19913,6 +19921,7 @@ nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobu
       _effectiveReasoningEffort = source._effectiveReasoningEffort
       _cliDefaultModel = source._cliDefaultModel
       _cliDefaultUnresolved = source._cliDefaultUnresolved
+      _modelOverrideUnavailable = source._modelOverrideUnavailable
     }
   }
 
@@ -19951,6 +19960,7 @@ nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobu
         case 18: try { try decoder.decodeSingularStringField(value: &_storage._effectiveReasoningEffort) }()
         case 19: try { try decoder.decodeSingularStringField(value: &_storage._cliDefaultModel) }()
         case 20: try { try decoder.decodeSingularStringField(value: &_storage._cliDefaultUnresolved) }()
+        case 21: try { try decoder.decodeSingularBoolField(value: &_storage._modelOverrideUnavailable) }()
         default: break
         }
       }
@@ -20023,6 +20033,9 @@ nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobu
       if !_storage._cliDefaultUnresolved.isEmpty {
         try visitor.visitSingularStringField(value: _storage._cliDefaultUnresolved, fieldNumber: 20)
       }
+      if _storage._modelOverrideUnavailable != false {
+        try visitor.visitSingularBoolField(value: _storage._modelOverrideUnavailable, fieldNumber: 21)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -20052,6 +20065,7 @@ nonisolated extension Agentre_Wire_CtlAgent: SwiftProtobuf.Message, SwiftProtobu
         if _storage._effectiveReasoningEffort != rhs_storage._effectiveReasoningEffort {return false}
         if _storage._cliDefaultModel != rhs_storage._cliDefaultModel {return false}
         if _storage._cliDefaultUnresolved != rhs_storage._cliDefaultUnresolved {return false}
+        if _storage._modelOverrideUnavailable != rhs_storage._modelOverrideUnavailable {return false}
         return true
       }
       if !storagesAreEqual {return false}

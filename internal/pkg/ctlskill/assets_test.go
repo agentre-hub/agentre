@@ -176,6 +176,7 @@ func TestAssets_SkillDocumentsMemberModelOverrides(t *testing.T) {
 		"`source` is `member`",
 		"`engine`",
 		"`not-applicable`",
+		"`member (target unavailable)`",
 		"`follow` always works and clears the override",
 	} {
 		if !strings.Contains(commands, want) {

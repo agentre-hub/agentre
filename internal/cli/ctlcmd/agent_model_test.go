@@ -49,6 +49,13 @@ func newModelExecutor(t *testing.T) (*fakeExecutor, *httptest.Server) {
 		// openclaw：成员覆盖不适用于它，get 不显示这两项。
 		agentDoc(&agentrewire.CtlAgent{Id: 45, Name: "claw-agent", EngineId: 10}),
 		agentDoc(&agentrewire.CtlAgent{Id: 46, Name: "agy-agent", EngineId: 31, EffectiveModelId: 23}),
+		// antigravity 上存着力度覆盖（换引擎前设的）：不下发力度，显示存着的值标不适用 + 实际跑的力度。
+		agentDoc(&agentrewire.CtlAgent{Id: 51, Name: "agy-stored-effort", EngineId: 31, EffectiveModelId: 23,
+			ReasoningEffortOverride: "high"}),
+		// 覆盖指向的固定模型已停用或删除：标目标失效，写出现在实际跑的模型（引擎配置的）。
+		agentDoc(&agentrewire.CtlAgent{Id: 52, Name: "gone-target", EngineId: 9, EngineFollows: true,
+			ModelOverride:    &agentrewire.CtlModelOverride{Source: "provider", ProviderId: 4, ModelId: 23},
+			EffectiveModelId: 21, ModelOverrideUnavailable: true}),
 		// 哪一级都没有引擎配置。
 		agentDoc(&agentrewire.CtlAgent{Id: 47, Name: "idle"}),
 		// CLI 登录、跟随 CLI 默认：执行者解析出了实际型号 / 没解析出来并说了原因。
@@ -107,6 +114,8 @@ func TestGetAgent_GivenMemberOverridesThenModelAndEffortShowTheRunningValueAndWh
 		{"cli-chose-default", "Opus (CLI default)", "member", "default", "engine"},
 		// 解析不出：CLI default 加上执行者给的简短原因；执行者什么都没报（旧版本）时也照实说。
 		{"cli-broken", "CLI default (model not resolved: claude: command not found)", "engine", "default", "engine"},
+		// 目标失效：来源写 member (target unavailable)，值是现在实际跑的。
+		{"gone-target", "openrouter/openai/gpt-5.1", "member (target unavailable)", "default", "engine"},
 		{"plain-cli", "CLI default (model not resolved: the executor did not report it)", "engine", "default", "engine"},
 	}
 	for _, c := range cases {
@@ -133,6 +142,9 @@ func TestGetAgent_GivenARuntimeWithoutMemberOverridesThenNoModelOrEffort(t *test
 			t.Fatalf("%s: want no model / reasoningEffort:\n%s", name, out)
 		}
 	}
+	// antigravity：存着的力度覆盖显示为不适用，实际跑默认档。
+	stored, _ := getAgentModel(t, srv, "agy-stored-effort")
+	wantSetting(t, "agy stored effort", stored.ReasoningEffort, "default", "not-applicable")
 	// antigravity：模型由 Agentre 决定，力度不下发。
 	got, out := getAgentModel(t, srv, "agy-agent")
 	wantSetting(t, "agy model", got.Model, "anthropic/claude-opus-5", "engine")

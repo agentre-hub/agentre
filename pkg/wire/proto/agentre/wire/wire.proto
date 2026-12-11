@@ -2026,6 +2026,9 @@ message CtlAgent {
   // 只读，只在 get 里有：跟随 CLI 默认却没解析出实际型号时的简短原因（没有能查询的设备、
   // CLI 不可用、查询出错）。
   string cli_default_unresolved = 20;
+  // 只读：存着的模型覆盖指向的固定模型已停用或删除（覆盖目标失效）。这一轮回落到跟随引擎配置，
+  // 此时 model_override_applicable 为 false，effective_* 是现在实际跑的值。
+  bool model_override_unavailable = 21;
 }
 
 // CtlModelOverride 是成员的模型覆盖，记着它是在哪个来源上选的（与同步契约的

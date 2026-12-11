@@ -18482,8 +18482,11 @@ type CtlAgent struct {
 	// 只读，只在 get 里有：跟随 CLI 默认却没解析出实际型号时的简短原因（没有能查询的设备、
 	// CLI 不可用、查询出错）。
 	CliDefaultUnresolved string `protobuf:"bytes,20,opt,name=cli_default_unresolved,json=cliDefaultUnresolved,proto3" json:"cli_default_unresolved,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// 只读：存着的模型覆盖指向的固定模型已停用或删除（覆盖目标失效）。这一轮回落到跟随引擎配置，
+	// 此时 model_override_applicable 为 false，effective_* 是现在实际跑的值。
+	ModelOverrideUnavailable bool `protobuf:"varint,21,opt,name=model_override_unavailable,json=modelOverrideUnavailable,proto3" json:"model_override_unavailable,omitempty"`
+	unknownFields            protoimpl.UnknownFields
+	sizeCache                protoimpl.SizeCache
 }
 
 func (x *CtlAgent) Reset() {
@@ -18654,6 +18657,13 @@ func (x *CtlAgent) GetCliDefaultUnresolved() string {
 		return x.CliDefaultUnresolved
 	}
 	return ""
+}
+
+func (x *CtlAgent) GetModelOverrideUnavailable() bool {
+	if x != nil {
+		return x.ModelOverrideUnavailable
+	}
+	return false
 }
 
 // CtlModelOverride 是成员的模型覆盖，记着它是在哪个来源上选的（与同步契约的
@@ -22113,7 +22123,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x06events\x18\t \x03(\tR\x06events\x12J\n" +
 	"\x0fopenclaw_agents\x18\n" +
 	" \x03(\v2!.agentre.wire.OpenClawAgentOptionR\x0eopenclawAgents\x12J\n" +
-	"\x0fopenclaw_models\x18\v \x03(\v2!.agentre.wire.OpenClawModelOptionR\x0eopenclawModels\"\xdf\x06\n" +
+	"\x0fopenclaw_models\x18\v \x03(\v2!.agentre.wire.OpenClawModelOptionR\x0eopenclawModels\"\x9d\a\n" +
 	"\bCtlAgent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
@@ -22136,7 +22146,8 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x13effective_cli_model\x18\x11 \x01(\tR\x11effectiveCliModel\x12<\n" +
 	"\x1aeffective_reasoning_effort\x18\x12 \x01(\tR\x18effectiveReasoningEffort\x12*\n" +
 	"\x11cli_default_model\x18\x13 \x01(\tR\x0fcliDefaultModel\x124\n" +
-	"\x16cli_default_unresolved\x18\x14 \x01(\tR\x14cliDefaultUnresolved\"\x9d\x01\n" +
+	"\x16cli_default_unresolved\x18\x14 \x01(\tR\x14cliDefaultUnresolved\x12<\n" +
+	"\x1amodel_override_unavailable\x18\x15 \x01(\bR\x18modelOverrideUnavailable\"\x9d\x01\n" +
 	"\x10CtlModelOverride\x12\x16\n" +
 	"\x06source\x18\x01 \x01(\tR\x06source\x12\x1f\n" +
 	"\vprovider_id\x18\x02 \x01(\x03R\n" +

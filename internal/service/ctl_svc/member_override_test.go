@@ -215,6 +215,19 @@ func TestMemberOverrideDoc_GivenTheMemberEngineViewThenOverridesApplicabilityAnd
 		}
 		assert.True(t, proto.Equal(want, doc), "doc = %v", doc)
 	})
+	t.Run("unavailable fixed target → flag carried, not applicable", func(t *testing.T) {
+		doc := &agentrewire.CtlAgent{Id: 12}
+		applyMemberEngine(doc, &agent_svc.MemberModelState{
+			ModelOverride:            &agent_svc.MemberModelOverrideDTO{Source: "provider", ProviderKey: "pk-1", ModelKey: "gone"},
+			ModelOverrideUnavailable: true,
+			EffectiveModel:           agent_svc.MemberModelView{ProviderKey: "pk-1", ModelKey: "mk-1"},
+		}, ids)
+		want := &agentrewire.CtlAgent{Id: 12,
+			ModelOverride:            &agentrewire.CtlModelOverride{Source: "provider", ProviderId: 1},
+			ModelOverrideUnavailable: true, EffectiveModelId: 21,
+		}
+		assert.True(t, proto.Equal(want, doc), "doc = %v", doc)
+	})
 	t.Run("no override, provider default → nothing stored, effective model 0", func(t *testing.T) {
 		doc := &agentrewire.CtlAgent{Id: 12}
 		applyMemberEngine(doc, &agent_svc.MemberModelState{EffectiveModel: agent_svc.MemberModelView{ProviderKey: "pk-1"}}, ids)

@@ -94,9 +94,12 @@ or with an account on the first device that can run the agent — and
 `CLI default (model not resolved: <reason>)` when it cannot be looked up; an effort level or
 `default`) and `source` is `member` (the agent's own
 override), `engine` (follows the engine profile) or `not-applicable` (the agent keeps an
-override that does not fit its current engine, so the engine's value runs). Both are absent
-when the agent has no engine profile or its engine is `openclaw`, `hermes` or `acp`, and
-`reasoningEffort` is absent for `antigravity`. `list agents` does not show them.
+override that does not fit its current engine, so the engine's value runs) or
+`member (target unavailable)` (the fixed model the override points at was disabled or deleted,
+so the engine's model runs — `value` is the model running now). Both are absent
+when the agent has no engine profile or its engine is `openclaw`, `hermes` or `acp`; on
+`antigravity` `reasoningEffort` is absent unless the agent still stores an effort override,
+which shows as `not-applicable` with the effort that actually runs (`default` when none). `list agents` does not show them.
 
 ## `create`, `update`, `delete`
 
