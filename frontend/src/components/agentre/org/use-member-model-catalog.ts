@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import type { CliModelCatalog } from "@agentre-hub/agentre-ui";
+import { useCLIModels } from "@agentre-hub/agentre-ui";
 
 import { ListLLMProviders } from "../../../../wailsjs/go/app/App";
 import type {
@@ -53,45 +53,19 @@ export function useMemberModelCatalog(
   );
   const providerCatalog = useModelTargetCatalog(providers);
 
-  const [cli, setCli] = React.useState<{
-    catalog?: CliModelCatalog;
-    loading: boolean;
-  }>({ loading: false });
-  const cliSeq = React.useRef(0);
-  const loadCli = React.useCallback(
-    async (refresh: boolean) => {
-      const seq = ++cliSeq.current;
-      if (!cliProfileId) {
-        setCli({ loading: false });
-        return;
-      }
-      setCli((s) => ({ ...s, loading: true }));
-      try {
-        const catalog = await listEngineProfileCLIModels({
-          engineProfileId: cliProfileId,
-          refresh,
-        });
-        if (seq === cliSeq.current) setCli({ catalog, loading: false });
-      } catch (err) {
-        if (seq === cliSeq.current)
-          setCli({
-            catalog: { models: [], error: String(err) },
-            loading: false,
-          });
-      }
-    },
-    [cliProfileId],
-  );
-  React.useEffect(() => {
-    void loadCli(false);
-  }, [loadCli]);
+  // CLI 目录与引擎配置编辑框同一个共享 hook：换配置时先清空再读，迟到的旧回包不落地。
+  const cli = useCLIModels({
+    engineProfileId: cliProfileId || undefined,
+    enabled: cliProfileId > 0,
+    listCLIModels: listEngineProfileCLIModels,
+  });
 
   return {
     catalog: providerCatalog.catalog,
     catalogLoading: providerCatalog.loading,
     catalogError: providerCatalog.error,
-    cliCatalog: cli.catalog,
-    cliCatalogLoading: cli.loading,
-    refreshCliModels: () => void loadCli(true),
+    cliCatalog: cliProfileId ? cli.catalog : undefined,
+    cliCatalogLoading: cliProfileId ? cli.loading : false,
+    refreshCliModels: cli.refresh,
   };
 }

@@ -413,6 +413,11 @@ func (s *chatSvc) ListAgents(ctx context.Context, _ *ListAgentsRequest) (*ListAg
 	if err != nil {
 		return nil, operationFailedWithCause(ctx, err)
 	}
+	// 「跟随」值与轮次入口同一口径（含固定模型失效时回落到引擎配置），同样一批解析完。
+	models, err := sessionengine.MemberModels(ctx, agents, profiles)
+	if err != nil {
+		return nil, operationFailedWithCause(ctx, err)
+	}
 	agentIDs := make([]int64, 0, len(agents))
 	for _, a := range agents {
 		agentIDs = append(agentIDs, a.ID)
@@ -460,11 +465,7 @@ func (s *chatSvc) ListAgents(ctx context.Context, _ *ListAgentsRequest) (*ListAg
 			SessionIDs:    ids,
 		}
 		if p := profiles[a.ID]; p != nil {
-			// 「跟随」值与轮次入口同一口径（含固定模型失效时回落到引擎配置）。
-			m, err := sessionengine.MemberModel(ctx, a, p)
-			if err != nil {
-				return nil, operationFailedWithCause(ctx, err)
-			}
+			m := models[a.ID]
 			item.BackendType = p.Type
 			item.EngineProfileID = p.ID
 			item.AgentCLIModel = m.CLIModel

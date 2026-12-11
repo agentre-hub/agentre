@@ -194,16 +194,50 @@ func MemberModel(
 		return dispatch.MemberModel{}, err
 	}
 	if !usable {
-		m.ModelOverridden = false
-		m.ModelKey, m.CLIModel = profile.ModelKey, profile.CLIDefaultModel
+		return m.WithUnavailableModelTarget(profile), nil
 	}
 	return m, nil
+}
+
+// MemberModelsBatchFunc 是 MemberModel 的批量形态：一批成员的覆盖落到各自生效的配置（profiles，
+// 按成员 id）之后的结果，与 MemberModel 同一口径；没有生效配置的成员不在结果里。读取次数与成员数
+// 无关。
+type MemberModelsBatchFunc func(
+	ctx context.Context, agents []*agent_entity.Agent, profiles map[int64]*engine_profile_entity.EngineProfile,
+) (map[int64]dispatch.MemberModel, error)
+
+var memberModelsBatch MemberModelsBatchFunc
+
+// RegisterMemberModelsBatch 由 bootstrap 接上 department_svc 的批量解析（MemberModels）。
+func RegisterMemberModelsBatch(fn MemberModelsBatchFunc) { memberModelsBatch = fn }
+
+// MemberModels 一批成员各自这一层之后实际跑的值（侧栏成员列表）。接了批量口就一次解析；没接时
+// 逐个走 MemberModel（单测与未装配的宿主），与 EffectiveAll 同理。
+func MemberModels(
+	ctx context.Context, agents []*agent_entity.Agent, profiles map[int64]*engine_profile_entity.EngineProfile,
+) (map[int64]dispatch.MemberModel, error) {
+	if memberModelsBatch != nil {
+		return memberModelsBatch(ctx, agents, profiles)
+	}
+	out := make(map[int64]dispatch.MemberModel, len(agents))
+	for _, a := range agents {
+		p := profiles[a.ID]
+		if p == nil {
+			continue
+		}
+		m, err := MemberModel(ctx, a, p)
+		if err != nil {
+			return nil, err
+		}
+		out[a.ID] = m
+	}
+	return out, nil
 }
 
 // providerModelUsable 报告模型覆盖还能不能跑：只有供应商来源的固定模型要查目录（模型在、已启用、
 // 属于所选供应商）；供应商默认与 CLI 来源（自由文本）没有可失效的目标。
 func providerModelUsable(ctx context.Context, o *syncwire.ModelOverride) (bool, error) {
-	if o == nil || o.Source != syncwire.ModelOverrideSourceProvider || o.ModelKey == "" {
+	if !dispatch.HasModelTarget(o) {
 		return true, nil
 	}
 	repo := llm_provider_repo.LLMProvider()

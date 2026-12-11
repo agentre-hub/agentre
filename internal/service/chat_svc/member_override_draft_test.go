@@ -16,7 +16,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/llm_provider_model_entity"
 	"github.com/agentre-hub/agentre/internal/pkg/agentruntime"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
+	"github.com/agentre-hub/agentre/internal/service/chat_svc/sessionengine"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 )
 
 func TestListAgents_FollowValuesIncludeTheMemberOverride(t *testing.T) {
@@ -124,6 +126,51 @@ func TestListAgents_FollowValuesIncludeTheMemberOverride(t *testing.T) {
 		got := resp.Agents[0]
 		assert.Equal(t, "sonnet", got.AgentCLIModel)
 		assert.Equal(t, "high", got.ReasoningEffort)
+	})
+
+	// 侧栏成员列表的 SQL 条数与成员数无关（与 EffectiveAll 同一条）：每名成员的固定模型覆盖不
+	// 逐个回仓储核对目录，而是一批交给批量口（生产由 department_svc.MemberModels 接上）。
+	t.Run("Given 两名成员都覆盖了固定模型 When ListAgents Then 覆盖之后的值一次批量解析，不逐成员读供应商目录", func(t *testing.T) {
+		m := setupChatTest(t)
+		override := syncwire.MemberOverride{Model: &syncwire.ModelOverride{
+			Source: syncwire.ModelOverrideSourceProvider, ProviderKey: "prov-x", ModelKey: "model-y",
+		}}
+		a := &agent_entity.Agent{ID: 70, Name: "A", EngineProfileID: 71, Status: consts.ACTIVE}
+		b := &agent_entity.Agent{ID: 80, Name: "B", EngineProfileID: 71, Status: consts.ACTIVE}
+		a.SetMemberOverride(override)
+		b.SetMemberOverride(override)
+		prof := &engine_profile_entity.EngineProfile{
+			ID: 71, Type: string(engine_profile_entity.TypeClaudeCode),
+			LLMProviderKey: "prov-x", LLMModelKey: "model-x", Status: consts.ACTIVE,
+		}
+		m.agent.EXPECT().List(ctx).Return([]*agent_entity.Agent{a, b}, nil)
+		expectEffectiveEngines(t, map[int64]*engine_profile_entity.EngineProfile{70: prof, 80: prof})
+		calls := 0
+		sessionengine.RegisterMemberModelsBatch(func(
+			_ context.Context, agents []*agent_entity.Agent, profiles map[int64]*engine_profile_entity.EngineProfile,
+		) (map[int64]dispatch.MemberModel, error) {
+			calls++
+			assert.Len(t, agents, 2)
+			assert.Same(t, prof, profiles[80])
+			return map[int64]dispatch.MemberModel{
+				70: {ModelOverridden: true, ProviderKey: "prov-x", ModelKey: "model-y"},
+				80: {ModelTargetUnavailable: true, ProviderKey: "prov-x", ModelKey: "model-x"},
+			}, nil
+		})
+		t.Cleanup(func() { sessionengine.RegisterMemberModelsBatch(nil) })
+		ids := []int64{70, 80}
+		m.session.EXPECT().CountRunningByAgents(ctx, ids).Return(map[int64]int{}, nil)
+		m.session.EXPECT().CountByAgents(ctx, ids).Return(map[int64]int64{}, nil)
+		m.session.EXPECT().ListIDsByAgents(ctx, ids).Return(map[int64][]int64{}, nil)
+		m.session.EXPECT().ListRecentByAgents(ctx, ids, 5).Return(map[int64][]*chat_entity.Session{}, nil)
+		m.session.EXPECT().ListAttentionByAgents(ctx, ids, 20).Return(map[int64][]*chat_entity.Session{}, nil)
+
+		resp, err := m.svc.ListAgents(ctx, &chat_svc.ListAgentsRequest{})
+		require.NoError(t, err)
+		require.Len(t, resp.Agents, 2)
+		assert.Equal(t, 1, calls, "一批成员只解析一次")
+		assert.Equal(t, "model-y", resp.Agents[0].LLMModelKey)
+		assert.Equal(t, "model-x", resp.Agents[1].LLMModelKey, "失效目标按批量口的回落值显示")
 	})
 }
 

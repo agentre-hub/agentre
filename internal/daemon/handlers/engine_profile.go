@@ -181,15 +181,16 @@ func (h *RuntimeHandlers) withMemberOverride(
 	if !ok || !dispatch.SessionUsesMemberEngine(profileSyncID, member.EngineProfileSyncID) {
 		return profile
 	}
-	resolved := dispatch.ApplyMemberOverride(member.Override, dispatch.OverrideProfile{
+	base := dispatch.OverrideProfile{
 		Runtime:         profile.Type,
 		ProviderKey:     profile.ProviderKey,
 		ModelKey:        profile.ModelKey,
 		CLIDefaultModel: profile.DefaultModel,
 		ReasoningEffort: profile.ReasoningEffort,
-	})
+	}
+	resolved := dispatch.ApplyMemberOverride(member.Override, base)
 	if resolved.ModelOverridden && !h.memberModelUsable(ctx, member.Override.Model) {
-		resolved.ModelKey, resolved.CLIModel = profile.ModelKey, profile.DefaultModel
+		resolved = resolved.WithUnavailableModelTarget(base)
 	}
 	profile.ModelKey = resolved.ModelKey
 	profile.DefaultModel = resolved.CLIModel
@@ -200,7 +201,7 @@ func (h *RuntimeHandlers) withMemberOverride(
 // memberModelUsable 报告成员的模型覆盖还能不能跑:只有供应商来源的固定模型要查目录(与这一轮
 // 之后解析模型的是同一个 Lookup);供应商默认与 CLI 来源没有可失效的目标。
 func (h *RuntimeHandlers) memberModelUsable(ctx context.Context, o *syncwire.ModelOverride) bool {
-	if o == nil || o.Source != syncwire.ModelOverrideSourceProvider || o.ModelKey == "" || h.deps.Lookup == nil {
+	if !dispatch.HasModelTarget(o) || h.deps.Lookup == nil {
 		return true
 	}
 	_, err := h.deps.Lookup.ResolveModel(ctx, o.ProviderKey, o.ModelKey)

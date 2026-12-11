@@ -103,6 +103,7 @@ import {
   type NewSessionTarget,
 } from "./chat-panel/new-session-device-host";
 import { useEngineProfiles } from "./chat-panel/use-engine-profiles";
+import { draftFollowValues } from "./chat-panel/draft-follow-values";
 import { deriveBackgroundTasks } from "./background-tasks/derive";
 import type { BackgroundTask, SessionProcess } from "./background-tasks/types";
 import { useSessionProcesses } from "./background-tasks/use-session-processes";
@@ -715,40 +716,17 @@ function ChatPanel({
   // ChatSessionDetail.agentProviderKey / agentModelKey / providerKey / modelKey。已有会话
   // 选中后立即持久化（SetChatSessionModelTarget），成功再 reloadSession() 把新追加的
   // switch notice 拉进 transcript。
-  const newSessionAgentModel = newSessionAgent as
-    | (NonNullable<typeof newSessionAgent> & {
-        llmModelKey?: string;
-        reasoningEffort?: string;
-      })
-    | undefined;
-  const usingOtherEngine =
-    engineOverride > 0 &&
-    memberEngineId > 0 &&
-    engineOverride !== memberEngineId;
-  const draftBoundCLIModel = newSessionTarget
-    ? newSessionTarget.cliModel
-    : usingOtherEngine
-      ? newSessionEngine?.defaultModel
-      : (newSessionAgent?.agentCLIModel ?? newSessionEngine?.defaultModel);
-  const draftBoundProviderKey = newSessionTarget
-    ? newSessionTarget.llmProviderKey
-    : usingOtherEngine
-      ? newSessionEngine?.llmProviderKey
-      : newSessionAgent?.llmProviderKey;
-  const draftBoundModelKey = newSessionTarget
-    ? newSessionTarget.llmModelKey
-    : usingOtherEngine
-      ? newSessionEngine?.llmModelKey
-      : newSessionAgentModel?.llmModelKey;
-  const draftBoundReasoningEffort = (
-    newSessionTarget
-      ? newSessionTarget.reasoningEffort
-      : usingOtherEngine
-        ? (newSessionEngine?.reasoningEffort ?? "")
-        : (newSessionAgentModel?.reasoningEffort ??
-          newSessionEngine?.reasoningEffort ??
-          "")
-  ) as ReasoningEffortValue;
+  const draftFollow = draftFollowValues({
+    target: newSessionTarget,
+    engineOverride,
+    agent: newSessionAgent ?? undefined,
+    engine: newSessionEngine,
+  });
+  const draftBoundCLIModel = draftFollow.cliModel;
+  const draftBoundProviderKey = draftFollow.providerKey;
+  const draftBoundModelKey = draftFollow.modelKey;
+  const draftBoundReasoningEffort =
+    draftFollow.reasoningEffort as ReasoningEffortValue;
 
   const providerPill = useProviderPill({
     // CLI 自带模型目录按会话钉住的引擎配置（新会话：所用的那份）在它那台设备上取
