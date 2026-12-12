@@ -102,7 +102,13 @@ describe('OrgAgentRow 两行档（density="stacked"）', () => {
 // 组织索引（规格 2026-11-25「组织索引」）：行尾写成员生效的引擎配置名，跟随时同样写名字。
 // 解析不到任何一份时行尾不写。
 describe("OrgAgentRow 引擎配置行尾", () => {
-  const engineRow = (engine: { name: string; model?: string } | null) =>
+  const engineRow = (
+    engine: {
+      name: string;
+      model?: string;
+      modelSource?: "provider" | "cli";
+    } | null,
+  ) =>
     ({
       agent: {
         id: 7,
@@ -178,6 +184,66 @@ describe("OrgAgentRow 引擎配置行尾", () => {
     );
     expect(screen.getByTestId("org-row-second-7")).toHaveTextContent(
       /^Standard · Sonnet 4\.5$/,
+    );
+  });
+
+  it("Given a CLI-source override following the CLI default, When the row renders, Then the tail names the CLI default", () => {
+    render(
+      <OrgAgentRow
+        row={engineRow({ name: "Codex", model: "", modelSource: "cli" })}
+        indent={0}
+        selected={false}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("org-row-tail-7")).toHaveTextContent(
+      /^Codex · CLI default$/,
+    );
+  });
+
+  it("Given a CLI-source override with a resolved model, When the row renders, Then the model is shown, not the CLI default", () => {
+    render(
+      <OrgAgentRow
+        row={engineRow({ name: "Codex", model: "gpt-5", modelSource: "cli" })}
+        indent={0}
+        selected={false}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("org-row-tail-7")).toHaveTextContent(
+      /^Codex · gpt-5$/,
+    );
+  });
+
+  it("Given a provider-source override, When the row renders, Then the tail is engine and model", () => {
+    render(
+      <OrgAgentRow
+        row={engineRow({
+          name: "Standard",
+          model: "Sonnet 4.5",
+          modelSource: "provider",
+        })}
+        indent={0}
+        selected={false}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("org-row-tail-7")).toHaveTextContent(
+      /^Standard · Sonnet 4\.5$/,
+    );
+  });
+
+  it("Given no applicable override, When the row renders, Then only the engine name shows (even with a provider source and empty model)", () => {
+    render(
+      <OrgAgentRow
+        row={engineRow({ name: "Standard", model: "", modelSource: "provider" })}
+        indent={0}
+        selected={false}
+        onSelect={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("org-row-tail-7")).toHaveTextContent(
+      /^Standard$/,
     );
   });
 });
