@@ -6,7 +6,7 @@ import "fmt"
 // 不从一个推导另一个，也不做 semver / 前缀 / 最低版本处理。
 const (
 	// ContractVersion 是桌面端与 server 的工作区同步契约版本。
-	ContractVersion = "0.1.0"
+	ContractVersion = "0.2.0"
 	// HeaderContractVersion 是每个受版本约束的同步请求都要带的头。
 	HeaderContractVersion = "X-Agentre-Sync-Version"
 	// CodeVersionMismatch 是 server 在读取请求体之前拒绝版本不符时返回的业务码。

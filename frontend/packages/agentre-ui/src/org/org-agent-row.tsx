@@ -76,8 +76,25 @@ export function OrgAgentRow({
     onKeyDown: onHandleKeyDown,
   } = dragHandle ?? {};
   const agent = row.agent;
-  // 行尾只写生效的引擎配置名，解析不到就不写。
-  const tail = agent.engine?.name;
+  // 行尾写生效的引擎配置名；有生效的模型覆盖时后接型号（规则归这一行，宿主只递进
+  // 解析好的人读名与来源）。CLI 来源且跟随 CLI 默认（型号名为空）写「CLI 默认」；
+  // 没有适用的覆盖（宿主不给 model）只写配置名；解析不到配置就不写。
+  const engine = agent.engine;
+  const tailModel = !engine
+    ? undefined
+    : engine.model
+      ? engine.model
+      : engine.model !== undefined && engine.modelSource === "cli"
+        ? t("org.memberModel.cliDefault")
+        : undefined;
+  const tail = engine?.name
+    ? tailModel
+      ? t("org.index.engineWithModel", {
+          engine: engine.name,
+          model: tailModel,
+        })
+      : engine.name
+    : undefined;
   const stacked = density === "stacked";
   // 两行档的第二行：原因 > 引擎配置名。
   let second: string | undefined;
@@ -87,7 +104,7 @@ export function OrgAgentRow({
       second = gap;
       secondIsProblem = true;
     } else {
-      second = agent.engine?.name;
+      second = tail;
     }
   }
 

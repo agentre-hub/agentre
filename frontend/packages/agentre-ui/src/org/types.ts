@@ -26,9 +26,16 @@ export type OrgAgentModel = {
   sortOrder?: number;
   /**
    * 成员生效的引擎配置（跟随部门 / 账号默认时同样给名字）；`null` / 不给 = 解析不到任何
-   * 一份，行尾不写（规格 2026-11-25「组织索引」）。
+   * 一份，行尾不写（规格 2026-11-25「组织索引」）。`model` 是成员生效的模型覆盖的人读名，
+   * 只在覆盖适用时给，行尾写成「配置名 · 型号」（规格 2026-12-10「组织索引」）。
+   * `modelSource` 是覆盖的来源：`"cli"` 且 `model` 为 `""`（跟随 CLI 默认，没有型号名）时
+   * 行写「CLI 默认」；不给 `model` = 没有适用的覆盖，只写配置名。
    */
-  engine?: { name: string } | null;
+  engine?: {
+    name: string;
+    model?: string;
+    modelSource?: "provider" | "cli";
+  } | null;
 };
 
 export type OrgDepartmentModel = {

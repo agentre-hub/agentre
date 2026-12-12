@@ -130,12 +130,12 @@ func requireConsecutive(t *testing.T, name string, numbers []int, first int) {
 
 // Given 当前协议已移除旧的兼容窗口字段，且只带着当前版本需要的字段,
 // When  读 schema 上的版本号与几条已删除字段的 descriptor,
-// Then  版本逐字是 0.3.0,而旧的「最低支持版本」字段、HealthPingResponse.capabilities
+// Then  版本逐字是 0.4.0,而旧的「最低支持版本」字段、HealthPingResponse.capabilities
 // 都已经不在了 —— 兼容判据是相等,没有支持窗口可填,能力位也没有读方了。
 func TestSchema_GivenTheCurrentVersion_ThenTheRemovedFieldsAreGone(t *testing.T) {
 	t.Parallel()
 
-	require.Equal(t, "0.3.0", protocolversion.Protocol())
+	require.Equal(t, "0.4.0", protocolversion.Protocol())
 
 	const removed protoreflect.Name = "min_supported_protocol_version"
 	eachMessage(t, func(message protoreflect.MessageDescriptor) {

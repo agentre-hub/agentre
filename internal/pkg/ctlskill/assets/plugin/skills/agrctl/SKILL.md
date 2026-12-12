@@ -77,6 +77,11 @@ candidate's id and path, and prints a corrected command to run instead.
 - `update` changes **only** the flags you pass and prints `<resource> <name> updated`.
   `update project … --add-member/--remove-member` edits members; `update model … --default`,
   `--enable`, `--disable`.
+- `update agent <a>` overrides the model and effort the agent runs on top of its engine
+  profile: `--model <model id | provider-default | follow>` when the engine is bound to a
+  provider, `--cli-model <model | cli-default | follow>` when it uses the CLI's own login,
+  `--effort <low|medium|high|xhigh|max|follow>`; `follow` clears the override. `get agent`
+  shows each as `model` / `reasoningEffort` with the value that runs and its `source`.
 - `delete` prints `<resource> <name> deleted`. Deleting a department moves its children up
   unless `--cascade`; a provider or model still used by an engine profile needs `--force`.
 - Complex engine settings go in `--config '<JSON>'` or `--config-file <file>`; only the

@@ -69,6 +69,18 @@ type Agent struct {
 	// ID 按运行时区分，换到另一种运行时的引擎配置后，这份授权整体失效（见 SkillGrantsFor）。
 	SkillGrantsRuntime string `gorm:"column:skill_grants_runtime;type:text;not null;default:''"`
 	SkillGrantsJSON    string `gorm:"column:skill_grants_json;type:text;not null;default:'[]'"`
+
+	// 成员在引擎配置之上的模型 / 力度覆盖（spec 2026-12-10 决策 1）。各自独立，空 = 跟随
+	// 引擎配置；哪个来源、适不适用于某一轮由共享规则 dispatch.ApplyMemberOverride 判定
+	// （见 GetMemberOverride / MemberModelFor）。模型覆盖按来源只填一组列：供应商来源填
+	// ProviderKey + ModelKey，CLI 来源填 Runtime + CLIModel。
+	ModelOverrideSource      string `gorm:"column:model_override_source;type:text;not null;default:''"`
+	ModelOverrideProviderKey string `gorm:"column:model_override_provider_key;type:text;not null;default:''"`
+	ModelOverrideModelKey    string `gorm:"column:model_override_model_key;type:text;not null;default:''"`
+	ModelOverrideRuntime     string `gorm:"column:model_override_runtime;type:text;not null;default:''"`
+	ModelOverrideCLIModel    string `gorm:"column:model_override_cli_model;type:text;not null;default:''"`
+	// ReasoningEffortOverride 力度覆盖档位；空 = 跟随引擎配置的 reasoning_effort。
+	ReasoningEffortOverride string `gorm:"column:reasoning_effort_override;type:text;not null;default:''"`
 }
 
 func (*Agent) TableName() string { return "agents" }

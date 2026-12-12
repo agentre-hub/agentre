@@ -32,7 +32,8 @@ import (
 )
 
 const (
-	otherVersion  = "0.2.0"
+	// otherVersion 是另一端的版本:由当前契约版本推导,升版本时永远不会与它相等。
+	otherVersion  = syncwire.ContractVersion + "-other"
 	accountKey    = "pk-acct"
 	accountSecret = "sk-account-lease"
 	healthPath    = "/v1/healthz"

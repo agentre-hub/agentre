@@ -103,6 +103,7 @@ import {
   type NewSessionTarget,
 } from "./chat-panel/new-session-device-host";
 import { useEngineProfiles } from "./chat-panel/use-engine-profiles";
+import { draftFollowValues } from "./chat-panel/draft-follow-values";
 import { deriveBackgroundTasks } from "./background-tasks/derive";
 import type { BackgroundTask, SessionProcess } from "./background-tasks/types";
 import { useSessionProcesses } from "./background-tasks/use-session-processes";
@@ -715,16 +716,25 @@ function ChatPanel({
   // ChatSessionDetail.agentProviderKey / agentModelKey / providerKey / modelKey。已有会话
   // 选中后立即持久化（SetChatSessionModelTarget），成功再 reloadSession() 把新追加的
   // switch notice 拉进 transcript。
+  const draftFollow = draftFollowValues({
+    target: newSessionTarget,
+    engineOverride,
+    agent: newSessionAgent ?? undefined,
+    engine: newSessionEngine,
+  });
+  const draftBoundCLIModel = draftFollow.cliModel;
+  const draftBoundProviderKey = draftFollow.providerKey;
+  const draftBoundModelKey = draftFollow.modelKey;
+  const draftBoundReasoningEffort =
+    draftFollow.reasoningEffort as ReasoningEffortValue;
+
   const providerPill = useProviderPill({
     // CLI 自带模型目录按会话钉住的引擎配置（新会话：所用的那份）在它那台设备上取
     // （规格 2026-11-25「会话」）。
     engineProfileId:
       sessionId > 0 ? session?.engineProfileId : newSessionEngine?.id,
     engineSection,
-    boundCLIModel:
-      sessionId > 0
-        ? session?.agentCLIModel
-        : (newSessionEngine?.defaultModel ?? newSessionAgent?.agentCLIModel),
+    boundCLIModel: sessionId > 0 ? session?.agentCLIModel : draftBoundCLIModel,
     persistedCLIModelMode: session?.cliModelMode,
     persistedCLIModel: session?.cliModel,
     actualCLIModel: session?.actualCLIModel,
@@ -733,13 +743,8 @@ function ChatPanel({
     deviceLabel: activeDeviceID ? quotaDeviceLabel : undefined,
     backendType: activeBackendType,
     boundProviderKey:
-      sessionId > 0
-        ? session?.agentProviderKey
-        : (newSessionTarget?.llmProviderKey ?? newSessionAgent?.llmProviderKey),
-    boundModelKey:
-      sessionId > 0
-        ? session?.agentModelKey
-        : (newSessionTarget?.llmModelKey ?? undefined),
+      sessionId > 0 ? session?.agentProviderKey : draftBoundProviderKey,
+    boundModelKey: sessionId > 0 ? session?.agentModelKey : draftBoundModelKey,
     sessionId,
     persistedProviderKey: sessionId > 0 ? session?.providerKey : undefined,
     persistedModelKey: sessionId > 0 ? session?.modelKey : undefined,
@@ -755,10 +760,11 @@ function ChatPanel({
   // (React Hooks 规则:hook 无条件调用,渲染与否由下面的 JSX 条件控制)。
   //
   // 两个持久化值来自 ChatSessionDetail,与 providerKey / agentProviderKey 那一组
-  // 同构:会话行上的值(空 = 跟随后端配置,同时是控件的 no-op 判据)与该会话那一档
-  // backend 配置的档位(弹层「→ 跟随后端配置 · <档位>」解析副行)。分开传:有效
-  // 档位由控件自己合成,宿主这里不再合成第二次(硬不变量 2)。
-  // 草稿态(sessionId===0)还没有会话行,两格都不传,所选档位随首条消息落库。
+  // 同构:会话行上的值(空 = 跟随 Agent,同时是控件的 no-op 判据)与该会话跟随的档位
+  // (弹层「→ 跟随 Agent · <档位>」解析副行)。分开传:有效档位由控件自己合成,宿主
+  // 这里不再合成第二次(硬不变量 2)。
+  // 草稿态(sessionId===0)还没有会话行,persistedReasoningEffort 留空(保证跟随时首发
+  // 不把成员覆盖写成会话覆盖),跟随档位取自派发计划/成员生效值。
   const reasoningEffortPill = useReasoningEffortPill({
     sessionId,
     // 两格在 DTO 上是裸 string(落库前已按 entity 那张六档表校验过),窄化成档位
@@ -770,7 +776,7 @@ function ChatPanel({
     persistedBackendReasoningEffort:
       sessionId > 0
         ? ((session?.agentReasoningEffort ?? "") as ReasoningEffortValue)
-        : undefined,
+        : draftBoundReasoningEffort,
     onSwitched: reloadAfterChange,
   });
 

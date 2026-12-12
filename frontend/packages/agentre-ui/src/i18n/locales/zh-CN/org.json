@@ -12,7 +12,8 @@
       "gapName": "{{name}}，{{reason}}",
       "memberSummary": "{{count}} 人 ›",
       "memberSummary_one": "{{count}} 人 ›",
-      "memberSummary_other": "{{count}} 人 ›"
+      "memberSummary_other": "{{count}} 人 ›",
+      "engineWithModel": "{{engine}} · {{model}}"
     },
     "department": {
       "departmentMemberCount": "{{count}} 名成员",
@@ -72,6 +73,18 @@
       "pick": "选择引擎配置",
       "memberTitle": "引擎",
       "departmentTitle": "成员默认引擎"
+    },
+    "memberModel": {
+      "model": "模型",
+      "effort": "力度",
+      "followEngineBadge": "跟随引擎配置",
+      "followBadge": "跟随",
+      "followSublabel": "{{profile}} · {{model}}",
+      "inapplicable": "不适用于当前引擎 · 现在跑 {{model}}",
+      "unavailable": "目标已失效 · 现在跑 {{model}}",
+      "cliDefault": "CLI 默认",
+      "effortDefault": "默认",
+      "effortFollow": "跟随引擎配置"
     },
     "execConstraint": {
       "title": "在哪跑",

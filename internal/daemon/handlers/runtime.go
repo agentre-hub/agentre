@@ -108,6 +108,10 @@ type RuntimeDeps struct {
 	// A new session can never reach it, and it never enters Engines()/device
 	// facts. nil = only the current snapshot is available.
 	PinnedEngineProfileForSyncID func(syncID string) (profile enginesnapshot.Profile, ok bool)
+	// MemberForSyncID resolves a member of the latest account snapshot by its
+	// sync ID: the engine profile it effectively runs with and its model /
+	// reasoning-effort override. nil = no member layer.
+	MemberForSyncID func(syncID string) (member enginesnapshot.Member, ok bool)
 	// ConversationExists reports whether this device has the conversation under
 	// any peer. A stub turn that finds no row under its own peer uses it to tell a
 	// new conversation from one it cannot see; only the latter is refused. nil =
@@ -909,7 +913,7 @@ func (h *RuntimeHandlers) Run(ctx context.Context, request *agentrewire.RuntimeR
 		cachedProfile, hasCachedProfile = h.cachedPiEngineProfile(piOwner)
 	}
 	engineProfile, err := h.resolveTurnEngineProfile(ctx, runPeer, em.conversationID, &be,
-		request.GetEngineProfileSyncId(), cachedProfile, hasCachedProfile)
+		request.GetEngineProfileSyncId(), request.GetAgentSyncId(), cachedProfile, hasCachedProfile)
 	if err != nil {
 		return nil, err
 	}
@@ -2666,7 +2670,8 @@ func (h *RuntimeHandlers) resolveGoalController(ctx context.Context, p *agentrew
 		// goal 与 run 共用同一个解析器:空壳 goal 同样按会话钉住的配置跑,解不出来就
 		// 拒绝这一轮目标操作(绝不按默认设置开一个目标线程)。goal 本身不建会话行,
 		// 因此这里只读钉住值、不回写。
-		engineProfile, rerr := h.resolveTurnEngineProfile(ctx, peer, p.GetConversationId(), req.Backend, "", turnEngineProfile{}, false)
+		engineProfile, rerr := h.resolveTurnEngineProfile(ctx, peer, p.GetConversationId(), req.Backend, "",
+			p.GetAgentSyncId(), turnEngineProfile{}, false)
 		if rerr != nil {
 			return nil, agentruntime.GoalRequest{}, func() {}, rerr
 		}

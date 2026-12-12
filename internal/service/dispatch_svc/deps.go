@@ -10,6 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/model/entity/project_entity"
 	"github.com/agentre-hub/agentre/internal/model/entity/project_location_entity"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -79,6 +80,9 @@ type Engines interface {
 	Effective(ctx context.Context, agentID int64) (*engine_profile_entity.EngineProfile, error)
 	// Profile 按 id 取一份引擎配置（不看状态）；不存在回 nil。
 	Profile(ctx context.Context, id int64) (*engine_profile_entity.EngineProfile, error)
+	// MemberModel 成员覆盖落到 p（成员生效的那份）之后这一轮实际跑的模型与力度，与轮次
+	// 入口同一份解析（固定模型失效时回落到引擎配置，见 sessionengine.MemberModel）。
+	MemberModel(ctx context.Context, a *agent_entity.Agent, p *engine_profile_entity.EngineProfile) (dispatch.MemberModel, error)
 }
 
 // Providers LLM 供应商。

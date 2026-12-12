@@ -78,6 +78,8 @@ type Resources struct {
 	Memory MemoryService
 	// Probes 是供应商测试 / 模型发现；缺席时这两个端点 503（不影响 ready）。
 	Probes ProviderProbes
+	// CLIModels 是 get agent 解析「跟随 CLI 默认」实际型号用的本机 CLI 目录；缺席时只写原因。
+	CLIModels CLIModelCatalog
 }
 
 func (r Resources) ready() bool {
@@ -130,6 +132,9 @@ func (h *ctlHandler) serveResources(w http.ResponseWriter, r *http.Request, cred
 		if err != nil {
 			h.writeResourceErr(w, r, err)
 			return
+		}
+		if a := res.GetAgent(); a != nil {
+			h.resolveCLIDefault(r.Context(), a)
 		}
 		writeCtl(w, &agentrewire.CtlResponse{Result: &agentrewire.CtlResponse_Get{Get: &agentrewire.CtlGetResponse{Resource: res}}})
 	case *agentrewire.CtlRequest_Write:

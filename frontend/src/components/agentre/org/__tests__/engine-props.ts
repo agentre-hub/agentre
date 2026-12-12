@@ -8,5 +8,7 @@ export function noEngineWrites(): MemberEngineWrites {
     setMemberEngine: vi.fn().mockResolvedValue(undefined),
     setMemberExecConstraint: vi.fn().mockResolvedValue(undefined),
     setMemberSkillGrants: vi.fn().mockResolvedValue(undefined),
+    setMemberModelOverride: vi.fn().mockResolvedValue(undefined),
+    setMemberReasoningEffortOverride: vi.fn().mockResolvedValue(undefined),
   };
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/cagoenvelope"
 	"github.com/agentre-hub/agentre/internal/pkg/conversationid"
 	"github.com/agentre-hub/agentre/internal/pkg/relaypeer"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
@@ -25,8 +26,8 @@ import (
 // 会话命令（send / wait / stop）：与控制台走同一套派发流程——dispatch-target 取计划、
 // machine:<指纹> 开通道、auth.account、runtime.run、保存进账号、再把模型与力度钉在会话上。
 
-// reasoningEfforts 是 --effort 的可选值（与执行端的六档相同，空 = 跟随后端配置）。
-var reasoningEfforts = []string{"low", "medium", "high", "xhigh", "max"}
+// reasoningEfforts 是 --effort 的可选值（词表只在 syncwire 一份；空 = 跟随后端配置）。
+var reasoningEfforts = syncwire.ReasoningEfforts()
 
 // Image 是一张随 send 附上的图片（与 /ctl/v1/send 的 images 同形）。
 type Image struct {
@@ -89,7 +90,7 @@ func (h *session) attach(ctx context.Context) error {
 
 // Send 派发一条任务给某个 agent，或继续一条会话。
 func (a *Client) Send(ctx context.Context, in SendInput) (Reply, error) {
-	if in.Effort != "" && !slices.Contains(reasoningEfforts, in.Effort) {
+	if in.Effort != "" && !syncwire.ValidReasoningEffort(in.Effort) {
 		return Reply{}, Usagef("--effort %q is not supported (one of: %s)", in.Effort, strings.Join(reasoningEfforts, ", "))
 	}
 	if in.Session != "" {

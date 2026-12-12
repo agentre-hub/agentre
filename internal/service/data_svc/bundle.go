@@ -139,11 +139,25 @@ type BundleAgent struct {
 	ParentAgentKey string `json:"parentAgentKey"`
 	SortOrder      int    `json:"sortOrder"`
 	PromptJSON     string `json:"promptJSON"`
-	// 成员的执行设置：引擎配置引用、「在哪跑」约束（缺席 = 任意设备）与技能授权。
-	EngineKey          string                `json:"engineKey,omitempty"`
-	ExecConstraint     *BundleExecConstraint `json:"execConstraint,omitempty"`
-	SkillGrantsRuntime string                `json:"skillGrantsRuntime,omitempty"`
-	SkillGrantsJSON    string                `json:"skillGrantsJSON,omitempty"`
+	// 成员的执行设置：引擎配置引用、「在哪跑」约束（缺席 = 任意设备）、技能授权与
+	// 模型 / 力度覆盖（缺席 = 跟随引擎配置）。
+	EngineKey               string                `json:"engineKey,omitempty"`
+	ExecConstraint          *BundleExecConstraint `json:"execConstraint,omitempty"`
+	SkillGrantsRuntime      string                `json:"skillGrantsRuntime,omitempty"`
+	SkillGrantsJSON         string                `json:"skillGrantsJSON,omitempty"`
+	ModelOverride           *BundleModelOverride  `json:"modelOverride,omitempty"`
+	ReasoningEffortOverride string                `json:"reasoningEffortOverride,omitempty"`
+}
+
+// BundleModelOverride 成员的模型覆盖，与同步载荷的 ModelOverride 同义：供应商来源记
+// providerKey / modelKey（modelKey 空 = 供应商默认），CLI 来源记 runtime / cliModel
+// （cliModel 空 = CLI 默认）。
+type BundleModelOverride struct {
+	Source      string `json:"source"`
+	ProviderKey string `json:"providerKey,omitempty"`
+	ModelKey    string `json:"modelKey,omitempty"`
+	Runtime     string `json:"runtime,omitempty"`
+	CLIModel    string `json:"cliModel,omitempty"`
 }
 
 // BundleRemoteDevice 一条远端设备记录。

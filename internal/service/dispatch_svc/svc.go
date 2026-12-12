@@ -73,16 +73,19 @@ type Plan struct {
 	Devices []*DeviceResult `json:"devices"`
 }
 
-// EngineView 判定所用的引擎配置。
+// EngineView 判定所用的引擎配置；当新会话用的是成员生效的那份配置时，ModelKey /
+// CLIModel / ReasoningEffort 为成员覆盖之后实际生效的值。
 type EngineView struct {
 	ID      int64  `json:"id"`
 	Name    string `json:"name"`
 	Runtime string `json:"runtime"`
 	// ModelSource native（CLI 原生登录）/ provider（经供应商）。
-	ModelSource  string `json:"modelSource"`
-	ProviderKey  string `json:"providerKey"`
-	ProviderName string `json:"providerName"`
-	ModelKey     string `json:"modelKey"`
+	ModelSource     string `json:"modelSource"`
+	ProviderKey     string `json:"providerKey"`
+	ProviderName    string `json:"providerName"`
+	ModelKey        string `json:"modelKey"`
+	CLIModel        string `json:"cliModel"`
+	ReasoningEffort string `json:"reasoningEffort"`
 }
 
 // DeviceResult 一台设备的判定结果。

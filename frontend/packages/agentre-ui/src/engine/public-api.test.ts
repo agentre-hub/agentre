@@ -82,6 +82,7 @@ describe("引擎配置的对外契约", () => {
       "BackendLogo",
       "ModelTargetPicker",
       "engineDeviceReasonText",
+      "followsMemberEngine",
     ].filter((name) => !(name in pkg));
 
     expect(missing).toEqual([]);

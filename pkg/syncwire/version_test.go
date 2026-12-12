@@ -14,7 +14,7 @@ import (
 // 同步契约版本是与 pkg/wire 的协议版本**各自独立**的一条声明；线上请求头、426
 // 业务码与 healthz 字段名都是两端逐字对齐的字面量。
 func TestSyncContract_WireNamesAndValues(t *testing.T) {
-	assert.Equal(t, "0.1.0", syncwire.ContractVersion)
+	assert.Equal(t, "0.2.0", syncwire.ContractVersion)
 	assert.Equal(t, "X-Agentre-Sync-Version", syncwire.HeaderContractVersion)
 	assert.Equal(t, 30506, syncwire.CodeVersionMismatch)
 	assert.Equal(t, "sync_version", syncwire.HealthzVersionField)

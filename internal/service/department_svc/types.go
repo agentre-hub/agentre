@@ -58,8 +58,22 @@ type AgentItem struct {
 	// EffectiveEngine 成员生效的引擎配置（成员 › 所在部门 › 上级部门 › 账号默认，与
 	// agent_svc.EffectiveEngine 同一条链）；无处可用时为 nil。组织索引行尾读它。
 	EffectiveEngine *EffectiveEngineView `json:"effectiveEngine"`
-	Createtime      int64                `json:"createtime"`
-	Updatetime      int64                `json:"updatetime"`
+	// ModelOverride 成员在生效引擎配置上**生效**的模型覆盖；没设、覆盖不适用或它指向的固定模型
+	// 已失效（spec 2026-12-10「不适用的判定」）时为 nil。组织索引行尾在引擎配置名后接它的型号。
+	ModelOverride *AgentModelOverrideView `json:"modelOverride"`
+	Createtime    int64                   `json:"createtime"`
+	Updatetime    int64                   `json:"updatetime"`
+}
+
+// AgentModelOverrideView 组织索引要的那一点模型覆盖：来源与型号的人读名（在 LoadOrg 解析
+// 一次）。Label 的口径：
+//
+//   - source = provider：固定模型取模型名（没名取模型 ID）；「该供应商默认」取供应商当前默认
+//     模型的名字，没有默认模型时取供应商名（供应商也不在时取 providerKey）；
+//   - source = cli：交给 CLI 的模型值；CLI 默认为空（「CLI 默认」由共享行 OrgAgentRow 按来源写）。
+type AgentModelOverrideView struct {
+	Source string `json:"source"`
+	Label  string `json:"label"`
 }
 
 // LoadOrgRequest 占位。

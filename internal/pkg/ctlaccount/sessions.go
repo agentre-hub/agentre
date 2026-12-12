@@ -541,9 +541,11 @@ func (a *Client) sessionModel(c modelChoice, agentSyncID, backendType string) st
 	return a.followedModelID(agentSyncID, backendType)
 }
 
-// followedModelID 是一条没钉模型（跟随引擎配置）的会话实际跑的固定模型 id：它那位 agent 生效
-// 的引擎配置（CtlAgent.engine_id；引擎配置不分设备）的固定模型。配置跟随供应商默认模型、找
-// 不到，或者它的运行时不是这条会话的运行时（这条会话跑的不是它）时交回空串 —— 不猜。
+// followedModelID 是一条没钉模型（跟随）的会话实际跑的模型：它那位 agent 这一层之后的模型
+// （spec 2026-12-10：成员覆盖适用时是成员设定的，否则是生效引擎配置 —— CtlAgent.engine_id，
+// 引擎配置不分设备 —— 的固定模型；执行者没报生效值时退回引擎配置的）。走 CLI 登录时是交给
+// CLI 的模型。提供方默认 / CLI 默认、找不到，或者引擎配置的运行时不是这条会话的运行时（这条
+// 会话跑的不是它）时交回空串 —— 不猜。
 func (a *Client) followedModelID(agentSyncID, backendType string) string {
 	if agentSyncID == "" {
 		return ""
@@ -559,10 +561,21 @@ func (a *Client) followedModelID(agentSyncID, backendType string) string {
 		}
 	}
 	engine := a.cat.ByID(agentrewire.CtlKind_CTL_KIND_ENGINE, agent.GetEngineId()).GetEngine()
-	if engine == nil || engine.GetType() != backendType || engine.GetModelId() == 0 {
+	if engine == nil || engine.GetType() != backendType {
 		return ""
 	}
-	return a.cat.ByID(agentrewire.CtlKind_CTL_KIND_MODEL, engine.GetModelId()).GetModel().GetModelId()
+	if engine.GetProviderId() == 0 {
+		return agent.GetEffectiveCliModel()
+	}
+	model := agent.GetEffectiveModelId()
+	// 成员覆盖适用时生效值就是它（0 = 成员选了提供方默认）；否则生效的就是引擎配置的模型。
+	if model == 0 && !agent.GetModelOverrideApplicable() {
+		model = engine.GetModelId()
+	}
+	if model == 0 {
+		return ""
+	}
+	return a.cat.ByID(agentrewire.CtlKind_CTL_KIND_MODEL, model).GetModel().GetModelId()
 }
 
 // ─── pending / answer ───

@@ -175,6 +175,8 @@ func Init(ctx context.Context) (*Runtime, error) {
 	sessionengine.RegisterEffective(memberEffectiveEngine)
 	// 一批成员各自生效的配置（侧栏成员列表、活跃统计）一次解析，与组织页同一条继承链。
 	sessionengine.RegisterEffectiveBatch(department_svc.Department().EffectiveEngines)
+	// 同一批成员这一层之后实际跑的值（侧栏成员列表的「跟随」），与组织页同一次目录核对。
+	sessionengine.RegisterMemberModelsBatch(department_svc.Department().MemberModels)
 	// 把会话的执行设备 / cwd 解析注入 workspace_fs_svc（它自己声明的窄接口），让它不必
 	// 跨域读会话、成员与设备。
 	workspace_fs_svc.RegisterSessionWorkspaceResolver(

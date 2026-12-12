@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
+	"github.com/agentre-hub/agentre/pkg/syncwire/dispatch"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
 
@@ -115,4 +116,54 @@ func (a *Agent) SkillGrantsFor(runtimeType string) (valid, invalid []AgentSkillI
 		return grants, nil
 	}
 	return nil, grants
+}
+
+// GetMemberOverride 读成员在引擎配置之上的模型 / 力度覆盖（spec 2026-12-10）。两项各自
+// 独立，载荷里的 nil / 空串就是「跟随引擎配置」。
+func (a *Agent) GetMemberOverride() syncwire.MemberOverride {
+	if a == nil {
+		return syncwire.MemberOverride{}
+	}
+	out := syncwire.MemberOverride{ReasoningEffort: a.ReasoningEffortOverride}
+	switch a.ModelOverrideSource {
+	case syncwire.ModelOverrideSourceProvider:
+		out.Model = &syncwire.ModelOverride{
+			Source:      syncwire.ModelOverrideSourceProvider,
+			ProviderKey: a.ModelOverrideProviderKey,
+			ModelKey:    a.ModelOverrideModelKey,
+		}
+	case syncwire.ModelOverrideSourceCLI:
+		out.Model = &syncwire.ModelOverride{
+			Source:   syncwire.ModelOverrideSourceCLI,
+			Runtime:  a.ModelOverrideRuntime,
+			CLIModel: a.ModelOverrideCLIModel,
+		}
+	}
+	// 来源列不认识（坏数据 / 更新版本写的）时当作没有模型覆盖：宁可按引擎配置跑，也不把
+	// 一组读不懂的列交给判定规则。
+	return out
+}
+
+// SetMemberOverride 整份写回两项覆盖（nil Model / 空力度 = 清掉那一项）。要改其中一项而
+// 保留另一项时，调用方先 Get 再改那一项。
+func (a *Agent) SetMemberOverride(o syncwire.MemberOverride) {
+	a.ModelOverrideSource, a.ModelOverrideProviderKey, a.ModelOverrideModelKey = "", "", ""
+	a.ModelOverrideRuntime, a.ModelOverrideCLIModel = "", ""
+	a.ReasoningEffortOverride = o.ReasoningEffort
+	if o.Model == nil {
+		return
+	}
+	a.ModelOverrideSource = o.Model.Source
+	a.ModelOverrideProviderKey = o.Model.ProviderKey
+	a.ModelOverrideModelKey = o.Model.ModelKey
+	a.ModelOverrideRuntime = o.Model.Runtime
+	a.ModelOverrideCLIModel = o.Model.CLIModel
+}
+
+// MemberModelFor 把成员的覆盖落到一份引擎配置上，报告这一层之后实际跑的值与哪一项用了
+// 覆盖（spec「不适用的判定」）。判定只有共享规则一份，这里只把实体的列读出来。
+//
+// 调用前宿主仍要确认这一轮跑的就是成员生效的那份配置（dispatch.SessionUsesMemberEngine）。
+func (a *Agent) MemberModelFor(p dispatch.OverrideProfile) dispatch.MemberModel {
+	return dispatch.ApplyMemberOverride(a.GetMemberOverride(), p)
 }

@@ -105,6 +105,13 @@ func payloadCases() []payloadCase {
 						Mode: "labels", Labels: []string{"gpu"}, Devices: []string{"sha256:dev-a"},
 					},
 					SkillGrantsRuntime: "claudecode", SkillGrantsJSON: `[{"id":"s"}]`,
+					MemberOverride: syncwire.MemberOverride{
+						Model: &syncwire.ModelOverride{
+							Source: syncwire.ModelOverrideSourceCLI, ProviderKey: "pk-1", ModelKey: "mk-1",
+							Runtime: "claudecode", CLIModel: "opus",
+						},
+						ReasoningEffort: "high",
+					},
 				},
 			},
 			zeroJSON: `{"name":"","description":"","avatar_color":"","avatar_icon":"",` +
@@ -116,7 +123,9 @@ func payloadCases() []payloadCase {
 				`"tools_json":"[\"bash\"]","pinned":true,"memory_enabled":false,` +
 				`"engine":{"engine_profile_sync_id":"engine-1",` +
 				`"exec_constraint":{"mode":"labels","labels":["gpu"],"devices":["sha256:dev-a"]},` +
-				`"skill_grants_runtime":"claudecode","skill_grants_json":"[{\"id\":\"s\"}]"}}`,
+				`"skill_grants_runtime":"claudecode","skill_grants_json":"[{\"id\":\"s\"}]",` +
+				`"model_override":{"source":"cli","provider_key":"pk-1","model_key":"mk-1",` +
+				`"runtime":"claudecode","cli_model":"opus"},"reasoning_effort_override":"high"}}`,
 		},
 		{
 			kind: syncwire.KindProjectAgent,
@@ -270,6 +279,76 @@ func TestPayloads_GivenEveryContractType_ThenItPassesItsOwnGuard(t *testing.T) {
 			require.NoError(t, syncwire.GuardPayload(c.kind, encoded))
 		})
 	}
+}
+
+// 成员的模型 / 力度覆盖在 engine 里过机:供应商来源与 CLI 来源各自往返无损;一份没有这些键的
+// 成员载荷(0.1.0 时代的、或成员没设覆盖的)解出来就是「没有覆盖」,而不是某个零值覆盖。
+func TestAgentEnginePayload_GivenAMemberOverride_ThenRoundTripsAndAbsentKeysMeanNone(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		sent syncwire.AgentEnginePayload
+		json string
+	}{
+		{
+			name: "Given a provider override with a fixed model and an effort, Then both round-trip",
+			sent: syncwire.AgentEnginePayload{
+				ExecConstraint: syncwire.ExecConstraintPayload{Mode: syncwire.ExecConstraintAny},
+				MemberOverride: syncwire.MemberOverride{
+					Model:           &syncwire.ModelOverride{Source: syncwire.ModelOverrideSourceProvider, ProviderKey: "pk-1", ModelKey: "mk-2"},
+					ReasoningEffort: "low",
+				},
+			},
+			json: `{"exec_constraint":{"mode":"any"},` +
+				`"model_override":{"source":"provider","provider_key":"pk-1","model_key":"mk-2"},"reasoning_effort_override":"low"}`,
+		},
+		{
+			name: "Given a provider-default override, Then the model key stays absent",
+			sent: syncwire.AgentEnginePayload{
+				ExecConstraint: syncwire.ExecConstraintPayload{Mode: syncwire.ExecConstraintAny},
+				MemberOverride: syncwire.MemberOverride{
+					Model: &syncwire.ModelOverride{Source: syncwire.ModelOverrideSourceProvider, ProviderKey: "pk-1"},
+				},
+			},
+			json: `{"exec_constraint":{"mode":"any"},"model_override":{"source":"provider","provider_key":"pk-1"}}`,
+		},
+		{
+			name: "Given a CLI-default override, Then it records the runtime it was chosen for",
+			sent: syncwire.AgentEnginePayload{
+				ExecConstraint: syncwire.ExecConstraintPayload{Mode: syncwire.ExecConstraintAny},
+				MemberOverride: syncwire.MemberOverride{
+					Model: &syncwire.ModelOverride{Source: syncwire.ModelOverrideSourceCLI, Runtime: "codex"},
+				},
+			},
+			json: `{"exec_constraint":{"mode":"any"},"model_override":{"source":"cli","runtime":"codex"}}`,
+		},
+		{
+			name: "Given no override, Then no override key is on the wire",
+			sent: syncwire.AgentEnginePayload{ExecConstraint: syncwire.ExecConstraintPayload{Mode: syncwire.ExecConstraintAny}},
+			json: `{"exec_constraint":{"mode":"any"}}`,
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			encoded, err := json.Marshal(c.sent)
+			require.NoError(t, err)
+			require.Equal(t, c.json, string(encoded))
+
+			var got syncwire.AgentEnginePayload
+			require.NoError(t, json.Unmarshal(encoded, &got))
+			require.Equal(t, c.sent, got)
+		})
+	}
+
+	t.Run("Given a member payload without the override keys, Then it decodes to no override", func(t *testing.T) {
+		t.Parallel()
+		var got syncwire.AgentPayload
+		require.NoError(t, json.Unmarshal([]byte(`{"memory_enabled":true,"engine":{"engine_profile_sync_id":"engine-1","exec_constraint":{"mode":"any"}}}`), &got))
+		require.Nil(t, got.Engine.Model)
+		require.Empty(t, got.Engine.ReasoningEffort)
+	})
 }
 
 // 独占设置作为嵌套对象 config 过机：编出去再解回来逐键无损（modelRoutes 仍是

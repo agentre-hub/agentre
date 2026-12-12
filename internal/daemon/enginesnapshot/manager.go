@@ -84,6 +84,9 @@ type Manager struct {
 	// 已钉住它的会话(spec 2026-11-25「被删的按最后的设置继续」),从不被列出、也不
 	// 提供给新会话;daemon 重启后自然消失。
 	removed map[string]Profile
+	// members 是快照成员一节,按成员同步标识存放,同样只在内存里。它只随整份快照换,不留
+	// 最后副本:成员没了,跟随它的会话就按引擎配置跑。
+	members map[string]Member
 }
 
 // Profile 是快照里一份账号级引擎配置:类型、独占设置(整份 syncwire.EngineProfileConfig)
@@ -101,6 +104,13 @@ type Profile struct {
 	// 默认、不透传);同样只在内存里。
 	ReasoningEffort string
 	EnvJSON         string
+}
+
+// Member 是快照成员一节里的一名成员:它**生效**的引擎配置(同步标识,空 = 一份都没有)与
+// 它的模型 / 力度覆盖。只点名引擎配置的一轮据此叠上成员那一层。
+type Member struct {
+	EngineProfileSyncID string
+	Override            syncwire.MemberOverride
 }
 
 // New constructs an engine snapshot manager.
@@ -125,7 +135,7 @@ func New(opts Options) *Manager {
 		state: opts.State, serverURL: opts.ServerURL, accessToken: opts.AccessToken,
 		httpClient: client, logf: logf, gate: gate,
 		onApplied: opts.OnApplied, onRecovered: opts.OnRecovered, paths: map[string]string{},
-		profiles: map[string]Profile{}, removed: map[string]Profile{},
+		profiles: map[string]Profile{}, removed: map[string]Profile{}, members: map[string]Member{},
 	}
 }
 
@@ -220,12 +230,21 @@ func (m *Manager) pull(ctx context.Context, arrived uint64) error {
 			}
 		}
 	}
+	members := make(map[string]Member, len(snapshot.Members))
+	for _, member := range snapshot.Members {
+		if key := strings.TrimSpace(member.SyncID); key != "" {
+			members[key] = Member{
+				EngineProfileSyncID: strings.TrimSpace(member.EngineProfileSyncID),
+				Override:            cloneMemberOverride(member.MemberOverride),
+			}
+		}
+	}
 
 	recovered, err := m.gate.Commit(ctx, request, func(epoch uint64) error {
 		if err := m.state.ReplaceLLMProviders(connection, providers); err != nil {
 			return fmt.Errorf("persist: %w", err)
 		}
-		m.replace(epoch, account, paths, profiles)
+		m.replace(epoch, account, paths, profiles, members)
 		return nil
 	})
 	if err != nil {
@@ -241,7 +260,9 @@ func (m *Manager) pull(ctx context.Context, arrived uint64) error {
 }
 
 // replace 换上一份新快照,并留下仍属同一账号、却已不在快照里的配置的最后副本。
-func (m *Manager) replace(epoch uint64, account string, paths map[string]string, profiles map[string]Profile) {
+func (m *Manager) replace(
+	epoch uint64, account string, paths map[string]string, profiles map[string]Profile, members map[string]Member,
+) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	// 账号换了就换一整套:上一账号的现有配置与最后副本都不能留给这一份快照。
@@ -260,6 +281,7 @@ func (m *Manager) replace(epoch uint64, account string, paths map[string]string,
 	m.paths = paths
 	m.profiles = profiles
 	m.removed = removed
+	m.members = members
 	m.account = account
 	m.epoch = epoch
 }
@@ -338,6 +360,36 @@ func (m *Manager) ResolvePinnedEngineProfile(syncID string) (Profile, bool) {
 	}
 	p.EngineProfileConfig = cloneEngineProfileConfig(p.EngineProfileConfig)
 	return p, true
+}
+
+// ResolveMember 按成员的同步标识查当前快照里的这名成员。没有快照、快照已不作数(见
+// usableEpoch)或快照里没有这名成员时为 false。交回的是副本,调用方改它碰不到快照。
+func (m *Manager) ResolveMember(syncID string) (Member, bool) {
+	key := strings.TrimSpace(syncID)
+	if key == "" {
+		return Member{}, false
+	}
+	epoch, usable := m.usableEpoch()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if !usable || m.epoch != epoch {
+		return Member{}, false
+	}
+	member, ok := m.members[key]
+	if !ok {
+		return Member{}, false
+	}
+	member.Override = cloneMemberOverride(member.Override)
+	return member, true
+}
+
+// cloneMemberOverride 复制覆盖里唯一的引用(模型覆盖),存进去的与交出去的互不相通。
+func cloneMemberOverride(o syncwire.MemberOverride) syncwire.MemberOverride {
+	if o.Model != nil {
+		model := *o.Model
+		o.Model = &model
+	}
+	return o
 }
 
 // usableEpoch 交回此刻能用的是哪一段的快照。没登录、或账号连接因版本不一致暂停时没有

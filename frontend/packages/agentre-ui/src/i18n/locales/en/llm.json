@@ -369,6 +369,7 @@
       "backend": "CLI login state",
       "chat": "Follow agent binding",
       "route": "Inherit main binding",
+      "member": "Follow engine profile",
       "backendSublabel": "Determined by the CLI's own login account"
     },
     "searchPlaceholder": "Search providers or models…",

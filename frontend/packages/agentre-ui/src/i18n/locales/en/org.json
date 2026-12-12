@@ -12,7 +12,8 @@
       "gapName": "{{name}}, {{reason}}",
       "memberSummary": "{{count}} people ›",
       "memberSummary_one": "{{count}} person ›",
-      "memberSummary_other": "{{count}} people ›"
+      "memberSummary_other": "{{count}} people ›",
+      "engineWithModel": "{{engine}} · {{model}}"
     },
     "department": {
       "departmentMemberCount": "{{count}} members",
@@ -72,6 +73,18 @@
       "pick": "Choose engine profile",
       "memberTitle": "Engine",
       "departmentTitle": "Default engine for members"
+    },
+    "memberModel": {
+      "model": "Model",
+      "effort": "Effort",
+      "followEngineBadge": "Follows engine profile",
+      "followBadge": "Follows",
+      "followSublabel": "{{profile}} · {{model}}",
+      "inapplicable": "Not applicable to the current engine · now runs {{model}}",
+      "unavailable": "Target unavailable · now runs {{model}}",
+      "cliDefault": "CLI default",
+      "effortDefault": "Default",
+      "effortFollow": "Follow engine profile"
     },
     "execConstraint": {
       "title": "Where it runs",

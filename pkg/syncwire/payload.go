@@ -145,6 +145,40 @@ type AgentEnginePayload struct {
 	ExecConstraint      ExecConstraintPayload `json:"exec_constraint"`
 	SkillGrantsRuntime  string                `json:"skill_grants_runtime,omitempty"`
 	SkillGrantsJSON     string                `json:"skill_grants_json,omitempty"`
+	// MemberOverride 是成员的模型 / 力度覆盖(内嵌,线上与上面是同一层的键)。键不在即没有覆盖。
+	MemberOverride
+}
+
+// 模型覆盖的来源(ModelOverride.Source):在引擎配置的哪一种模型来源上选的。
+const (
+	ModelOverrideSourceProvider = "provider" // 供应商:记供应商 key
+	ModelOverrideSourceCLI      = "cli"      // CLI 自身登录:记当时的运行时类型
+)
+
+// MemberOverride 是成员在引擎配置之上的两项覆盖,各自独立,缺席 = 跟随引擎配置。成员载荷
+// 与账号快照的成员一节共用这一组键;它适不适用于某份引擎配置由 dispatch.ApplyMemberOverride
+// 判定,这里只定形状。
+type MemberOverride struct {
+	// Model 为 nil = 没有模型覆盖。
+	Model *ModelOverride `json:"model_override,omitempty"`
+	// ReasoningEffort 为空 = 没有力度覆盖;取值与引擎配置的 reasoning_effort 同一词表。
+	ReasoningEffort string `json:"reasoning_effort_override,omitempty"`
+}
+
+// ModelOverride 是成员的模型覆盖,记着它是在哪个来源上选的(规格「不适用」的判定):
+//
+//   - Source=provider:ProviderKey 是所选的供应商,ModelKey 是它的某个模型;ModelKey 为空 =
+//     该供应商的「默认模型」(每轮按供应商当前默认解析)。
+//   - Source=cli:Runtime 是选它时的运行时类型(Claude Code 与 Codex 的模型目录互不通用),
+//     CLIModel 是交给 CLI 的模型值;CLIModel 为空 = 「CLI 默认」(不下发模型参数)。
+//
+// 没有一个键以 id 结尾:跨机引用只用 provider_key 与运行时类型名这样的字符串。
+type ModelOverride struct {
+	Source      string `json:"source"`
+	ProviderKey string `json:"provider_key,omitempty"`
+	ModelKey    string `json:"model_key,omitempty"`
+	Runtime     string `json:"runtime,omitempty"`
+	CLIModel    string `json:"cli_model,omitempty"`
 }
 
 // 成员「在哪跑」约束的模式(ExecConstraintPayload.Mode)。约束只做过滤,不做排序 ——

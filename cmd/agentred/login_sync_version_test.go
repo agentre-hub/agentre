@@ -19,6 +19,9 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
+// otherSyncVersion 是 server 报告的另一个同步契约版本:由当前版本推导,升版本时永远不会与它相等。
+const otherSyncVersion = syncwire.ContractVersion + "-other"
+
 // loginServer 是完整走一遍设备流的账号 server，记下每个请求及其同步契约版本头。
 type loginServer struct {
 	mu            sync.Mutex
@@ -125,7 +128,7 @@ func TestLogin_GivenTheSameSyncVersion_ThenHealthIsCheckedBeforeTheDeviceCodeAnd
 // 也不申请、不开浏览器、state.json 一个字节都不变，报错只摆出两端版本与「两端要用同一版本」。
 func TestLogin_GivenADifferentOrMissingSyncVersion_ThenItIsRefusedBeforeAnyDeviceCode(t *testing.T) {
 	for name, tc := range map[string]struct{ data, serverVersion string }{
-		"different":                   {`{"status":"ok","version":"v1","sync_version":"0.2.0"}`, `"0.2.0"`},
+		"different":                   {`{"status":"ok","version":"v1","sync_version":"` + otherSyncVersion + `"}`, `"` + otherSyncVersion + `"`},
 		"missing":                     {`{"status":"ok","version":"` + syncwire.ContractVersion + `"}`, "did not report"},
 		"almost equal (not trimmed)":  {`{"status":"ok","sync_version":" ` + syncwire.ContractVersion + `"}`, `" ` + syncwire.ContractVersion + `"`},
 		"a v prefix is not stripped":  {`{"status":"ok","sync_version":"v` + syncwire.ContractVersion + `"}`, `"v` + syncwire.ContractVersion + `"`},
@@ -208,12 +211,12 @@ func (f roundTripDoer) Do(r *http.Request) (*http.Response, error) { return f(r)
 func TestLogin_GivenTheFirstSnapshotIsRefusedForItsVersion_ThenLoginStandsAndBothVersionsAreShown(t *testing.T) {
 	server := newLoginServer(t, http.StatusOK,
 		`{"code":0,"data":{"status":"ok","sync_version":"`+syncwire.ContractVersion+`"}}`,
-		http.StatusUpgradeRequired, `{"code":30506,"msg":"x","data":{"server_version":"0.2.0","client_version":"echoed"}}`)
+		http.StatusUpgradeRequired, `{"code":30506,"msg":"x","data":{"server_version":"`+otherSyncVersion+`","client_version":"echoed"}}`)
 
 	run := runLogin(t, server.server.URL, server.server.Client())
 
 	require.NoError(t, run.err)
-	assert.Contains(t, run.errOut, `"0.2.0"`)
+	assert.Contains(t, run.errOut, `"`+otherSyncVersion+`"`)
 	assert.Contains(t, run.errOut, `"`+syncwire.ContractVersion+`"`)
 	assert.NotContains(t, run.errOut, "echoed")
 	got, err := state.Load(run.dir)

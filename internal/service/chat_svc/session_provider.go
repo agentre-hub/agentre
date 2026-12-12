@@ -376,7 +376,9 @@ func sessionProviderBackend(ctx context.Context, sess *chat_entity.Session) (*en
 	if a == nil {
 		return nil, i18n.NewError(ctx, code.AgentNotFound)
 	}
-	profile, err := sessionengine.ForSession(ctx, sess, a)
+	// 改会话模型要算「跟随」解析到什么（CLI 模型切回跟随时交给 CLI 的值），与轮次入口同一口径：
+	// 成员覆盖落在会话的引擎配置上。
+	profile, err := sessionengine.ForSessionWithMember(ctx, sess, a)
 	if err != nil {
 		return nil, err
 	}

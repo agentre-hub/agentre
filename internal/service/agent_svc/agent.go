@@ -49,6 +49,13 @@ type AgentSvc interface {
 	SetMemberEngine(ctx context.Context, req *SetMemberEngineRequest) (*MemberEngineView, error)
 	SetMemberExecConstraint(ctx context.Context, req *SetMemberExecConstraintRequest) (*MemberEngineView, error)
 	SetMemberSkillGrants(ctx context.Context, req *SetMemberSkillGrantsRequest) (*MemberEngineView, error)
+	// SetMemberModelOverride / SetMemberReasoningEffortOverride 设 / 清成员在引擎配置之上的
+	// 模型与力度覆盖（spec 2026-12-10）。
+	SetMemberModelOverride(ctx context.Context, req *SetMemberModelOverrideRequest) (*MemberEngineView, error)
+	SetMemberReasoningEffortOverride(ctx context.Context, req *SetMemberReasoningEffortOverrideRequest) (*MemberEngineView, error)
+	// ListMemberModels 全部成员的模型 / 力度覆盖视图，按成员 id；生效引擎配置一次批量解析，
+	// 读库次数与成员数无关。
+	ListMemberModels(ctx context.Context) (map[int64]*MemberModelState, error)
 	// EffectiveEngine 成员生效的引擎配置实体及来源（Go 侧调用方用）；无处可用时为 nil。
 	EffectiveEngine(ctx context.Context, agentID int64) (*department_svc.EffectiveEngine, error)
 }

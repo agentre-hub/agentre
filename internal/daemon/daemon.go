@@ -1954,6 +1954,8 @@ func (d *Daemon) newRuntimeHandlers() *handlers.RuntimeHandlers {
 		// 「被删配置的最后一份副本」只经这条钉住解析路交出去:已钉住它的会话按最后的
 		// 设置继续,新会话拿不到(见 enginesnapshot.ResolvePinnedEngineProfile)。
 		PinnedEngineProfileForSyncID: d.engineSnapshot.ResolvePinnedEngineProfile,
+		// 快照的成员一节:只点名引擎配置的一轮据此叠上成员的模型 / 力度覆盖。
+		MemberForSyncID: d.engineSnapshot.ResolveMember,
 		ConversationExists: func(ctx context.Context, conversationID string) (bool, error) {
 			_, found, err := d.sessionStore.OwnerOf(ctx, conversationID)
 			return found, err

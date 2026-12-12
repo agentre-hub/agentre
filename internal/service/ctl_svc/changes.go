@@ -12,6 +12,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/ctldoc"
 )
 
 // 变更清单由执行者对照当前数据自己算（spec 决策 7）：客户端给的只是「要改成什么」。
@@ -110,6 +111,13 @@ func (n *namer) format(kind agentrewire.CtlKind, m protoreflect.Message, fd prot
 			names = append(names, n.refName(ref, id))
 		}
 		return nonEmpty(strings.Join(names, ", "))
+	}
+	if kind == agentrewire.CtlKind_CTL_KIND_AGENT && name == "modelOverride" {
+		if !m.Has(fd) {
+			return nil
+		}
+		s := ctldoc.ModelOverrideLabel(v.Message().Interface().(*agentrewire.CtlModelOverride), n.refName)
+		return &s
 	}
 	if kind == agentrewire.CtlKind_CTL_KIND_PROVIDER && name == "defaultModelKey" {
 		if v.String() == "" {
