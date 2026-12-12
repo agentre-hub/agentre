@@ -69,6 +69,8 @@ export {
 } from "./engine/model-target-picker";
 export type { ProviderPillState } from "./engine/model-target-picker";
 export { useCLIModels } from "./engine/engine-profile-editor/use-cli-models";
+export { followsMemberEngine } from "./engine/member-engine-follow";
+export type { EngineKey } from "./engine/member-engine-follow";
 export { supportsCLIModel } from "./engine/engine-profile-editor/draft";
 export {
   resolveCLIPillState,

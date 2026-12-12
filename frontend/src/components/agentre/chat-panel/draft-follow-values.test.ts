@@ -86,4 +86,20 @@ describe("draftFollowValues", () => {
       }).modelKey,
     ).toBe("m-opus");
   });
+
+  it("Given 没换用配置且成员也没有生效配置 When 取跟随值 Then 不当作跟随成员（与 Go 同口径）", () => {
+    expect(
+      draftFollowValues({
+        target: undefined,
+        engineOverride: 0,
+        agent: { ...agent, engineProfileId: 0 },
+        engine: undefined,
+      }),
+    ).toEqual({
+      cliModel: undefined,
+      providerKey: undefined,
+      modelKey: undefined,
+      reasoningEffort: "",
+    });
+  });
 });

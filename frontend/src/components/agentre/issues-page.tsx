@@ -26,6 +26,7 @@ import {
   type LabelUsageView,
   type ScopeProjectNode,
   type TaskFormValue,
+  followsMemberEngine,
 } from "@agentre-hub/agentre-ui";
 
 import { useBoard } from "@/hooks/use-board";
@@ -440,11 +441,10 @@ function TaskFormDialog({
             engineProfileId?: number;
           })
         | undefined;
-      const usesMemberEngine =
-        !engine ||
-        (agent?.engineProfileId != null &&
-          agent.engineProfileId > 0 &&
-          engine.id === agent.engineProfileId);
+      const usesMemberEngine = followsMemberEngine(
+        engine?.id,
+        agent?.engineProfileId,
+      );
       return (
         <BoardModelPill
           className={ctx.className}
@@ -455,7 +455,7 @@ function TaskFormDialog({
             engine ? engine.llmProviderKey : agent?.llmProviderKey
           }
           boundModelKey={
-            usesMemberEngine ? agent?.llmModelKey : engine.llmModelKey
+            usesMemberEngine ? agent?.llmModelKey : engine?.llmModelKey
           }
           providerKey={exec.llmProviderKey}
           modelKey={exec.llmModelKey}

@@ -1,3 +1,5 @@
+import { followsMemberEngine } from "@agentre-hub/agentre-ui";
+
 import type { NewSessionTarget } from "./new-session-device-host";
 
 type DraftTarget = Pick<
@@ -53,7 +55,7 @@ export function draftFollowValues({
       reasoningEffort: target.reasoningEffort,
     };
   }
-  if (engineOverride > 0 && engineOverride !== (agent?.engineProfileId ?? 0)) {
+  if (!followsMemberEngine(engineOverride, agent?.engineProfileId)) {
     return {
       cliModel: engine?.defaultModel,
       providerKey: engine?.llmProviderKey,
