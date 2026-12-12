@@ -236,7 +236,11 @@ describe("OrgAgentRow 引擎配置行尾", () => {
   it("Given no applicable override, When the row renders, Then only the engine name shows (even with a provider source and empty model)", () => {
     render(
       <OrgAgentRow
-        row={engineRow({ name: "Standard", model: "", modelSource: "provider" })}
+        row={engineRow({
+          name: "Standard",
+          model: "",
+          modelSource: "provider",
+        })}
         indent={0}
         selected={false}
         onSelect={vi.fn()}
