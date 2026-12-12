@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/pkg/transcript/blocks"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/ctldoc"
 )
 
 // 写请求的字段合并：执行者只信字段集合里列出的字段，其余一律取当前数据（update）或
@@ -137,10 +138,12 @@ func mergeDoc(kind agentrewire.CtlKind, op agentrewire.CtlOp, cur, req *agentrew
 			nm.Set(fd, protoreflect.ValueOfString(merged))
 			continue
 		}
+		// 成员的模型 / 力度覆盖按两仓库共用的规则合并（缺席 / 空串 = 跟随引擎配置）。
+		if kind == agentrewire.CtlKind_CTL_KIND_AGENT && ctldoc.MergeAgentOverride(next.GetAgent(), req.GetAgent(), f) {
+			continue
+		}
 		v := rm.Get(fd)
-		// 消息字段缺席即「没有」（如成员的模型覆盖：缺席 = 跟随引擎配置）。
-		if (fd.IsList() && v.List().Len() == 0) || (fd.IsMap() && v.Map().Len() == 0) ||
-			(fd.Message() != nil && !fd.IsList() && !fd.IsMap() && !rm.Has(fd)) {
+		if (fd.IsList() && v.List().Len() == 0) || (fd.IsMap() && v.Map().Len() == 0) {
 			nm.Clear(fd)
 			continue
 		}
