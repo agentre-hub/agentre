@@ -70,7 +70,7 @@ type AgentItem struct {
 //
 //   - source = provider：固定模型取模型名（没名取模型 ID）；「该供应商默认」取供应商当前默认
 //     模型的名字，没有默认模型时取供应商名（供应商也不在时取 providerKey）；
-//   - source = cli：交给 CLI 的模型值；CLI 默认为空（宿主写「CLI 默认」）。
+//   - source = cli：交给 CLI 的模型值；CLI 默认为空（「CLI 默认」由共享行 OrgAgentRow 按来源写）。
 type AgentModelOverrideView struct {
 	Source string `json:"source"`
 	Label  string `json:"label"`
