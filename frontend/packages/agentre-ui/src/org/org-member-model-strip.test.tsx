@@ -372,6 +372,40 @@ describe("OrgMemberModelStrip — CLI 来源的模型品牌标识", () => {
     expect(brandOf()).toBe("openai");
   });
 
+  it("Given an inapplicable CLI override of another runtime following its CLI default, When rendered, Then the model row shows that runtime's logo instead of the current catalog's model brand", () => {
+    renderStrip({
+      profile: CLI_PROFILE,
+      catalog: [],
+      cliCatalog: CLI_CATALOG,
+      modelOverride: {
+        source: "cli",
+        providerKey: "",
+        modelKey: "",
+        runtime: "claudecode",
+        cliModel: "",
+      },
+      modelOverrideApplicable: false,
+    });
+    expect(brandOf()).toBe("claude");
+  });
+
+  it("Given an inapplicable CLI override of another runtime with a fixed model, When rendered, Then the model row shows that model's brand", () => {
+    renderStrip({
+      profile: CLI_PROFILE,
+      catalog: [],
+      cliCatalog: CLI_CATALOG,
+      modelOverride: {
+        source: "cli",
+        providerKey: "",
+        modelKey: "",
+        runtime: "claudecode",
+        cliModel: "gpt-5.5-mini",
+      },
+      modelOverrideApplicable: false,
+    });
+    expect(brandOf()).toBe("openai");
+  });
+
   it("Given a provider-bound profile following its default, When rendered, Then the model row keeps the model brand logo of the provider model", () => {
     renderStrip();
     expect(brandOf()).toBe("claude");

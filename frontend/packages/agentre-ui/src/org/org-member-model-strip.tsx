@@ -275,9 +275,12 @@ function MemberModelStrip({
       };
 
   // CLI 来源的主行：存着的 CLI 覆盖写覆盖的型号，跟随写引擎配置的 CLI 型号。
+  // 别的运行时的 CLI 默认覆盖：「CLI 默认」指那个运行时的目录，不能用当前配置的目录解析。
   const shownCliModel: string | null =
     shown?.source === "cli"
-      ? shown.cliModel
+      ? shown.runtime !== profile.runtime && !shown.cliModel
+        ? null
+        : shown.cliModel
       : !shown && !providerSource
         ? profile.cliModel
         : null;
