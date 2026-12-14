@@ -113,10 +113,13 @@ const CardSlot = React.memo(function CardSlot({
     [sessionId, messageId, segment.digest, ordinal],
   );
 
+  // 按 draftKey 绑定本地提交定格态，避免同一槽位原地切换到其他消息/会话时串用旧定格态。
   const [localSubmitted, setLocalSubmitted] = React.useState<
-    ResolvedCardAnswer | undefined
+    { draftKey: string; answer: ResolvedCardAnswer } | undefined
   >(undefined);
-  const effectiveAnswer = frozenAnswer ?? localSubmitted;
+  const effectiveAnswer =
+    frozenAnswer ??
+    (localSubmitted?.draftKey === draftKey ? localSubmitted.answer : undefined);
 
   const initialSeedKeyRef = React.useRef<string | null>(null);
   const [initialDraft] = React.useState<Record<string, unknown> | undefined>(
@@ -134,9 +137,15 @@ const CardSlot = React.memo(function CardSlot({
   const draftValuesRef = React.useRef<Record<string, unknown>>(
     initialDraft ? { ...initialDraft } : {},
   );
+  const activeDraftKeyRef = React.useRef(draftKey);
 
   // 未定格且非流式时从宿主草稿端口（或流式结束后的内存草稿）恢复未提交字段值。
   React.useEffect(() => {
+    if (activeDraftKeyRef.current !== draftKey) {
+      activeDraftKeyRef.current = draftKey;
+      draftValuesRef.current = {};
+      setSyncedDraft(undefined);
+    }
     if (effectiveAnswer || streaming) return;
     if (!loadCardDraft) {
       if (initialSeedKeyRef.current === draftKey) return;
@@ -282,11 +291,14 @@ const CardSlot = React.memo(function CardSlot({
         void Promise.resolve(saveCardDraft(draftKey, null)).catch(() => {});
       }
       setLocalSubmitted({
-        digest: segment.digest,
-        index: ordinal,
-        action,
-        ...(request.button_text ? { buttonText: request.button_text } : {}),
-        values,
+        draftKey,
+        answer: {
+          digest: segment.digest,
+          index: ordinal,
+          action,
+          ...(request.button_text ? { buttonText: request.button_text } : {}),
+          values,
+        },
       });
       const title =
         readTitleText(segment.card.header?.title).trim() || untitledLabel;

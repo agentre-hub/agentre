@@ -106,6 +106,8 @@ export const SandboxFrame = React.forwardRef<
   const [pendingLink, setPendingLink] = React.useState<PendingOpenLink | null>(
     null,
   );
+  // 同步追踪当前打开的外链确认框，防止隔离框在瞬态激活窗口内连发第二个 open-link 偷换确认地址。
+  const pendingLinkRef = React.useRef<PendingOpenLink | null>(null);
 
   const effectiveLang = lang ?? i18n.language ?? "zh-CN";
 
@@ -182,6 +184,8 @@ export const SandboxFrame = React.forwardRef<
     const iframe = iframeRef.current;
     initializedRef.current = false;
     hasInteractedRef.current = false;
+    pendingLinkRef.current = null;
+    setPendingLink(null);
     return () => {
       if (initializedRef.current) {
         teardownSeqRef.current += 1;
@@ -419,7 +423,24 @@ export const SandboxFrame = React.forwardRef<
             }
             return;
           }
-          setPendingLink({ url: parsed.url, id: parsed.id });
+          if (pendingLinkRef.current !== null) {
+            if (parsed.id !== undefined) {
+              postToFrame(
+                buildJsonRpcError(
+                  parsed.id,
+                  -32000,
+                  "Another link confirmation is already pending",
+                ),
+              );
+            }
+            return;
+          }
+          const nextPending: PendingOpenLink = {
+            url: parsed.url,
+            id: parsed.id,
+          };
+          pendingLinkRef.current = nextPending;
+          setPendingLink(nextPending);
           break;
         }
 
@@ -487,17 +508,19 @@ export const SandboxFrame = React.forwardRef<
   }, [minHeight, postToFrame]);
 
   const handleCancelOpenLink = React.useCallback(() => {
-    setPendingLink((current) => {
-      if (current?.id !== undefined) {
-        postToFrame(buildJsonRpcError(current.id, -32000, "User cancelled"));
-      }
-      return null;
-    });
+    const current = pendingLinkRef.current;
+    pendingLinkRef.current = null;
+    setPendingLink(null);
+    if (current?.id !== undefined) {
+      postToFrame(buildJsonRpcError(current.id, -32000, "User cancelled"));
+    }
   }, [postToFrame]);
 
   const handleConfirmOpenLink = React.useCallback(() => {
-    if (!pendingLink) return;
-    const { url, id } = pendingLink;
+    const current = pendingLinkRef.current;
+    if (!current) return;
+    const { url, id } = current;
+    pendingLinkRef.current = null;
     setPendingLink(null);
     const handler = callbacksRef.current.onOpenLink;
     if (!handler) return;
@@ -519,7 +542,7 @@ export const SandboxFrame = React.forwardRef<
         }
       },
     );
-  }, [pendingLink, postToFrame]);
+  }, [postToFrame]);
 
   return (
     <>

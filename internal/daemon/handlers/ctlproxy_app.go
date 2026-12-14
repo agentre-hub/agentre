@@ -246,20 +246,22 @@ func (p *ctlProxy) serveSessionAppWrite(w http.ResponseWriter, r *http.Request, 
 		writeCtlErr(w, http.StatusRequestTimeout, "approval canceled")
 		return
 	case !dec.Allowed():
-		owner.turn.resolveApproval(ctx, requestID, "denied", "", dec)
+		owner.turn.resolveApproval(context.WithoutCancel(ctx), requestID, "denied", "", dec)
 		writeCtlErr(w, http.StatusForbidden, "approval denied")
 		return
 	}
 
-	resp, execStatus, execErr := p.executeDaemonAppWrite(ctx, plan)
+	// 用户已批准：脱离请求 ctx 取消，保证即便调用方此刻断开也把写入做完并回写审批卡终态。
+	execCtx := context.WithoutCancel(ctx)
+	resp, execStatus, execErr := p.executeDaemonAppWrite(execCtx, plan)
 	if execErr != nil {
-		owner.turn.resolveApproval(ctx, requestID, "approved", "执行失败："+execErr.Error(), dec)
-		logger.Ctx(ctx).Warn("handlers.ctlProxy.serveSessionAppWrite: execute failed",
+		owner.turn.resolveApproval(execCtx, requestID, "approved", "执行失败："+execErr.Error(), dec)
+		logger.Ctx(execCtx).Warn("handlers.ctlProxy.serveSessionAppWrite: execute failed",
 			zap.String("conversationId", owner.conversationID), zap.Error(execErr))
 		writeCtlErr(w, execStatus, execErr.Error())
 		return
 	}
-	owner.turn.resolveApproval(ctx, requestID, "approved", transcriptblocks.CtlResultText(plan.change), dec)
+	owner.turn.resolveApproval(execCtx, requestID, "approved", transcriptblocks.CtlResultText(plan.change), dec)
 	raw, err := protojson.Marshal(resp)
 	if err != nil {
 		writeCtlErr(w, http.StatusInternalServerError, "encode response failed")

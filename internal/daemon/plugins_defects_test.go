@@ -1309,3 +1309,122 @@ func TestDaemonPlugins_DefectI_BoundedNotifiedLRUAndCloseRace(t *testing.T) {
 		}
 	})
 }
+
+func TestDaemonPlugins_LookupLocalStore_RejectsPathTraversal(t *testing.T) {
+	dir := t.TempDir()
+	// 在 plugins/<key>/ 之外放置一个合法插件目录，验证恶意 commit/sha256 不能借路径穿越命中它。
+	escapeDir := filepath.Join(dir, "escape-target")
+	require.NoError(t, os.MkdirAll(escapeDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(escapeDir, "plugin.json"), []byte(`{
+		"name": "escape-target",
+		"version": "1.0.0",
+		"mcpServers": {"main": {"command": "echo", "args": ["ok"]}}
+	}`), 0o600))
+
+	st, err := state.Load(dir)
+	require.NoError(t, err)
+	dp := newDaemonPlugins(daemonPluginsOptions{
+		DataDir:         dir,
+		SelfFingerprint: "sha256:self",
+		State:           st,
+		Snapshot:        &fakePluginSnapshot{},
+	})
+	t.Cleanup(func() { _ = dp.Close(context.Background()) })
+
+	cases := []struct {
+		name string
+		src  syncwire.PluginSourceRef
+	}{
+		{
+			name: "git commit traversal",
+			src:  syncwire.PluginSourceRef{Type: pluginstore.SourceTypeGit, Commit: "../../escape-target"},
+		},
+		{
+			name: "index sha256 traversal",
+			src:  syncwire.PluginSourceRef{Type: pluginstore.SourceTypeIndex, SHA256: "../../escape-target"},
+		},
+		{
+			name: "non-hex git commit",
+			src:  syncwire.PluginSourceRef{Type: pluginstore.SourceTypeGit, Commit: "not-a-valid-sha"},
+		},
+		{
+			name: "short index sha256",
+			src:  syncwire.PluginSourceRef{Type: pluginstore.SourceTypeIndex, SHA256: "deadbeef"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, ok := dp.lookupLocalStore(syncwire.SnapshotPlugin{
+				SyncID: "plg-escape",
+				PluginPayload: syncwire.PluginPayload{
+					Key:     "demo",
+					Name:    "Demo",
+					Enabled: true,
+					Source:  tc.src,
+				},
+			})
+			assert.False(t, ok, "lookupLocalStore must reject invalid or path-traversing revision")
+		})
+	}
+}
+
+func TestDaemonPlugins_LogoutAndAccountSwitch_ClearsPerAccountRuntimeState(t *testing.T) {
+	t.Run("Given notified and pending state on account A, When logging out and logging into account B, Then account A state is cleared", func(t *testing.T) {
+		dir := t.TempDir()
+		st, err := state.Load(dir)
+		require.NoError(t, err)
+		st.Mutate(func(s *state.State) { s.AccountServerURL = "https://example.test" })
+		st.Login("acc-a", state.AccountCredential{AccessToken: "tok-a"})
+
+		dp := newDaemonPlugins(daemonPluginsOptions{
+			DataDir:         dir,
+			SelfFingerprint: "sha256:self",
+			State:           st,
+			Snapshot:        &fakePluginSnapshot{},
+		})
+		t.Cleanup(func() { _ = dp.Close(context.Background()) })
+
+		dp.recordNotified("plg-1", "conv-a")
+		dp.MarkPendingOpen("conv-a", "req-a")
+		dp.mu.Lock()
+		dp.snapshotWaitAfter = time.Now().Add(time.Minute)
+		dp.mu.Unlock()
+
+		st.Logout()
+		st.Login("acc-b", state.AccountCredential{AccessToken: "tok-b"})
+
+		assert.False(t, dp.WasNotified("plg-1", "conv-a"), "logout must clear notified pairs before another account logs in")
+		assert.False(t, dp.isPendingOpen("conv-a", "req-a"), "logout must clear nativePending")
+		dp.mu.Lock()
+		waitAfter := dp.snapshotWaitAfter
+		dp.mu.Unlock()
+		assert.True(t, waitAfter.IsZero(), "logout must reset snapshotWaitAfter")
+	})
+
+	t.Run("Given notified and turn origin state on account A, When switching directly to account B, Then per-account state is cleared", func(t *testing.T) {
+		dir := t.TempDir()
+		st, err := state.Load(dir)
+		require.NoError(t, err)
+		st.Mutate(func(s *state.State) { s.AccountServerURL = "https://example.test" })
+		st.Login("acc-a", state.AccountCredential{AccessToken: "tok-a"})
+
+		dp := newDaemonPlugins(daemonPluginsOptions{
+			DataDir:         dir,
+			SelfFingerprint: "sha256:self",
+			State:           st,
+			Snapshot:        &fakePluginSnapshot{},
+		})
+		t.Cleanup(func() { _ = dp.Close(context.Background()) })
+
+		dp.recordNotified("plg-1", "conv-a")
+		dp.MarkPendingOpen("conv-a", "req-a")
+		dp.NotePluginTurn("conv-a", "plg-1", "ext-1")
+
+		st.Login("acc-b", state.AccountCredential{AccessToken: "tok-b"})
+
+		assert.False(t, dp.WasNotified("plg-1", "conv-a"), "account switch must clear notified pairs")
+		assert.False(t, dp.isPendingOpen("conv-a", "req-a"), "account switch must clear nativePending")
+		assert.Nil(t, dp.turnOrigins.Lookup("conv-a"), "account switch must clear turnOrigins")
+	})
+}

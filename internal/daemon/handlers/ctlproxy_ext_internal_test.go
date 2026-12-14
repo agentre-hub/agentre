@@ -143,6 +143,7 @@ type fakeExtAccount struct {
 	mu       sync.Mutex
 	sends    []ctlaccount.SendInput
 	sendErr  error
+	waitFn   func(ctx context.Context, id string, timeout time.Duration) (ctlaccount.Reply, error)
 	stops    []string
 	answers  []ctlaccount.AnswerInput
 	sessions []ctlaccount.SessionRow
@@ -168,7 +169,10 @@ func (a *fakeExtAccount) Send(_ context.Context, in ctlaccount.SendInput) (ctlac
 	return ctlaccount.Reply{ConversationID: cid, Agent: in.Agent, Status: ctlaccount.StatusRunning}, nil
 }
 
-func (a *fakeExtAccount) Wait(_ context.Context, id string, _ time.Duration) (ctlaccount.Reply, error) {
+func (a *fakeExtAccount) Wait(ctx context.Context, id string, timeout time.Duration) (ctlaccount.Reply, error) {
+	if a.waitFn != nil {
+		return a.waitFn(ctx, id, timeout)
+	}
 	return ctlaccount.Reply{ConversationID: id, Status: ctlaccount.StatusIdle, Text: "done"}, nil
 }
 
@@ -801,4 +805,162 @@ func TestCtlProxy_ExtSend_FailedContinueDropsPluginTurnMark(t *testing.T) {
 	_, stillMarked := host.pluginTurns["conv-human"]
 	host.mu.Unlock()
 	assert.False(t, stillMarked, "failed Send must drop the plugin turn mark")
+}
+
+func TestCtlProxy_ExtSend_WaitReleasesReserveBeforeWaiting(t *testing.T) {
+	issuer := extidentity.NewIssuer()
+	appSub := extidentity.Subject{Kind: extidentity.KindApp, ID: "wait-app"}
+	appTok, err := issuer.Issue(appSub)
+	require.NoError(t, err)
+
+	grants := &fakeExtGrants{
+		apps: map[string]extidentity.AppGrant{
+			"wait-app": {Enabled: true, AgentSyncIDs: []string{"ag-1"}},
+		},
+	}
+	sessions := &fakeExtSessions{
+		owners:  map[string]extidentity.Subject{},
+		running: map[extidentity.Subject]int{},
+	}
+	// RecordSessionOwner 把新会话记为运行中，模拟生产里 Sessions.Running 立刻计入已创建会话。
+	host := &fakeExtHost{}
+	waitEntered := make(chan string, 4)
+	releaseWait := make(chan struct{})
+	acct := &fakeExtAccount{
+		waitFn: func(_ context.Context, id string, _ time.Duration) (ctlaccount.Reply, error) {
+			sessions.mu.Lock()
+			sessions.running[appSub]++
+			sessions.mu.Unlock()
+			waitEntered <- id
+			<-releaseWait
+			return ctlaccount.Reply{ConversationID: id, Status: ctlaccount.StatusIdle, Text: "ok"}, nil
+		},
+	}
+	srv := &fakeAgentCatalogServer{
+		agents: []*agentrewire.CtlAgent{{Id: 1, SyncId: "ag-1", Name: "Worker"}},
+	}
+	h := NewCtlProxyHandler(CtlProxyDeps{
+		Sessions: NewCtlSessions(func() string { return "http://127.0.0.1:1" }),
+		Server:   srv,
+		Account:  func() (CtlAccount, error) { return acct, nil },
+		Ext: &CtlExtIdentity{
+			Verifier: issuer,
+			Gate:     extidentity.NewCtlGate(extidentity.NewPolicy(grants, sessions)),
+			Grants:   grants,
+			Sessions: sessions,
+			Host:     host,
+		},
+	})
+
+	// 默认并发上限为 3；发起 2 个带 wait=true 的并发请求并阻塞在 Wait 中后，
+	// 第 3 个并发创建必须成功（不能因为 Wait 期间继续占着 Reserve 槽位被双倍计数成 4 而 429）。
+	done := make(chan int, 2)
+	for range 2 {
+		go func() {
+			rec := doCtlReq(t, h, http.MethodPost, "/ctl/v1/send", appTok, map[string]any{
+				"agent": "Worker",
+				"text":  "task",
+				"wait":  true,
+			})
+			done <- rec.Code
+		}()
+	}
+	<-waitEntered
+	<-waitEntered
+
+	third := doCtlReq(t, h, http.MethodPost, "/ctl/v1/send", appTok, map[string]any{
+		"agent": "Worker",
+		"text":  "third task",
+	})
+	close(releaseWait)
+	code1 := <-done
+	code2 := <-done
+
+	assert.Equal(t, http.StatusOK, code1)
+	assert.Equal(t, http.StatusOK, code2)
+	assert.Equal(t, http.StatusOK, third.Code, "waiting sends must release Reserve before Wait so concurrency limit is not double-counted: %s", third.Body.String())
+}
+
+type ctxCheckingAppGateway struct {
+	fakeCtlAppGateway
+	onDelete     func()
+	mu           sync.Mutex
+	deleteCtxErr error
+}
+
+func (g *ctxCheckingAppGateway) Delete(ctx context.Context, appID string) error {
+	if g.onDelete != nil {
+		g.onDelete()
+	}
+	g.mu.Lock()
+	g.deleteCtxErr = ctx.Err()
+	g.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return g.fakeCtlAppGateway.Delete(ctx, appID)
+}
+
+func TestCtlProxy_SessionAppWrite_ApprovedCompletesWhenCallerDisconnects(t *testing.T) {
+	ctlSess := NewCtlSessions(func() string { return "http://127.0.0.1:1" }).
+		WithAnswerAuth(func(context.Context) error { return nil })
+	ctlSess.bind(43, "peer-a", "conv-app-cancel", DesktopCtlSession{}, false)
+	sink := &stubApprovalSink{doneCh: make(chan struct{}), opened: make(chan string, 2)}
+	ctlSess.attachTurn(43, sink)
+	tok := ctlSess.Credentials(1, 43).Token
+	require.NotEmpty(t, tok)
+
+	reqCtx, cancelReq := context.WithCancel(context.Background())
+	appsGW := &ctxCheckingAppGateway{
+		fakeCtlAppGateway: fakeCtlAppGateway{
+			apps: map[string]apphost.App{
+				"my-tool": {ID: "my-tool", Name: "My Tool", Kind: "program"},
+			},
+		},
+		// 批准后立即模拟调用方断开连接，验证执行阶段已脱离请求 ctx 取消。
+		onDelete: cancelReq,
+	}
+	h := NewCtlProxyHandler(CtlProxyDeps{
+		Sessions: ctlSess,
+		Apps:     appsGW,
+	})
+
+	delBody, _ := protojson.Marshal(&agentrewire.CtlRequest{
+		Op: &agentrewire.CtlRequest_Write{Write: &agentrewire.CtlWriteRequest{
+			Op:   agentrewire.CtlOp_CTL_OP_DELETE,
+			Kind: agentrewire.CtlKind_CTL_KIND_APP,
+			Resource: &agentrewire.CtlResource{
+				Doc: &agentrewire.CtlResource_App{App: &agentrewire.CtlApp{Id: "my-tool"}},
+			},
+		}},
+	})
+
+	req := httptest.NewRequest(http.MethodPost, ctlResourcesPath, bytes.NewReader(delBody)).WithContext(reqCtx)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	rec := httptest.NewRecorder()
+
+	served := make(chan struct{})
+	go func() {
+		h.ServeHTTP(rec, req)
+		close(served)
+	}()
+
+	var reqID string
+	select {
+	case reqID = <-sink.opened:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for approval card")
+	}
+
+	_, err := ctlSess.AnswerToolApproval(context.Background(), &agentrewire.ToolApprovalAnswerRequest{
+		ConversationId: "conv-app-cancel", RequestId: reqID, Allow: true,
+	})
+	require.NoError(t, err)
+
+	<-served
+	appsGW.mu.Lock()
+	ctxErr := appsGW.deleteCtxErr
+	appsGW.mu.Unlock()
+	assert.NoError(t, ctxErr, "approved app write must run with context.WithoutCancel(ctx)")
+	assert.Equal(t, []string{"my-tool"}, appsGW.deleted)
 }

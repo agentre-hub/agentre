@@ -156,4 +156,11 @@ describe("buildFrameHtml two-layer isolation and CSP", () => {
     );
     expect(built.innerHtml).toContain('<div data-x="1&2">ok</div>');
   });
+
+  it("clamps inner iframe height to MAX_SANDBOX_FRAME_HEIGHT in outer relay script", () => {
+    const built = buildFrameHtml("<p>tall</p>");
+    expect(built.outerHtml).toMatch(
+      /Math\.min\(\s*12000,\s*Math\.max\(\s*40,\s*Math\.ceil\(msg\.params\.height\)\)/,
+    );
+  });
 });

@@ -521,6 +521,8 @@ func (p *ctlProxy) serveExtSend(w http.ResponseWriter, r *http.Request, sub exti
 				zap.String("conversationId", reply.ConversationID), zap.Error(rerr))
 		}
 	}
+	// 会话已创建并登记归属、开始计入 Sessions.Running，立即归还在途预留名额，避免 Wait 期间重复计数。
+	release()
 	if !req.Wait {
 		writeCtlJSON(w, http.StatusOK, reply)
 		return

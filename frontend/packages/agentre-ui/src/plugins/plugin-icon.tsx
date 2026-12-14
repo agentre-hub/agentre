@@ -12,14 +12,13 @@ function stableColorForKey(seed: string): AgentColor {
   return agentColorOrder[hash % agentColorOrder.length] ?? "agent-1";
 }
 
-function isSafeImageSrc(icon?: string): boolean {
-  if (!icon) return false;
+// 仅允许后端校验落盘的图片 data URI，不加载外部 http/https 地址，避免隔离外触发网络请求。
+const SAFE_IMAGE_DATA_URL = /^data:image\/(?:png|jpeg|jpg|webp|gif|svg\+xml);/i;
+
+function safeImageDataUrl(icon?: string): string | null {
+  if (!icon) return null;
   const trimmed = icon.trim();
-  return (
-    trimmed.startsWith("https://") ||
-    trimmed.startsWith("http://") ||
-    trimmed.startsWith("data:image/")
-  );
+  return SAFE_IMAGE_DATA_URL.test(trimmed) ? trimmed : null;
 }
 
 export interface PluginIconProps {
@@ -54,7 +53,9 @@ export function PluginIcon({
     setBroken(false);
   }, [icon]);
 
-  if (isSafeImageSrc(icon) && !broken) {
+  const safeSrc = safeImageDataUrl(icon);
+
+  if (safeSrc && !broken) {
     return (
       <span
         aria-hidden="true"
@@ -65,7 +66,7 @@ export function PluginIcon({
         )}
       >
         <img
-          src={icon}
+          src={safeSrc}
           alt=""
           className="size-full object-cover"
           onError={() => setBroken(true)}

@@ -828,4 +828,34 @@ describe("CardMessage — 0.2.1 渐进流式预览、多卡无重 ID、Portal �
       "发布自检：核对变更 · 信心评分 4/5 · 确认发布",
     );
   });
+
+  it("does not bleed localSubmitted freeze state across different messages when rerendered in place", async () => {
+    const sendCardAnswer = vi.fn().mockResolvedValue(undefined);
+    const i18n = createI18n("zh-CN");
+    const ports = makePorts({ sendCardAnswer });
+    const { rerender } = render(
+      <I18nextProvider i18n={i18n}>
+        <TranscriptPortsProvider ports={ports}>
+          <CardMessage text={PLAN_CARD} sessionId={7} messageId={101} />
+        </TranscriptPortsProvider>
+      </I18nextProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "采用该方案" }));
+    await waitFor(() => {
+      expect(sendCardAnswer).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByRole("button", { name: "采用该方案" })).toBeDisabled();
+
+    // 同一 React 树位切换到另一条未提交的消息（或另一个会话）：新卡片必须保持可操作，不能被旧 localSubmitted 定格。
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <TranscriptPortsProvider ports={ports}>
+          <CardMessage text={PLAN_CARD} sessionId={7} messageId={102} />
+        </TranscriptPortsProvider>
+      </I18nextProvider>,
+    );
+
+    expect(screen.getByRole("button", { name: "采用该方案" })).toBeEnabled();
+  });
 });

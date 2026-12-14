@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -62,6 +63,11 @@ func isExistingDir(p string) bool {
 	return err == nil && info.IsDir()
 }
 
+var (
+	localStoreCommitPattern = regexp.MustCompile(`^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$`)
+	localStoreSHA256Pattern = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
+)
+
 // lookupLocalStore 在不发起任何网络或 git 调用的前提下检查插件文件是否已落盘在本地存储中。
 func (dp *daemonPlugins) lookupLocalStore(sp syncwire.SnapshotPlugin) (pluginstore.Fetched, bool) {
 	if sp.Key == "" || dp.dataDir == "" {
@@ -74,13 +80,13 @@ func (dp *daemonPlugins) lookupLocalStore(sp syncwire.SnapshotPlugin) (pluginsto
 	switch sp.Source.Type {
 	case pluginstore.SourceTypeGit:
 		commit = strings.ToLower(strings.TrimSpace(sp.Source.Commit))
-		if commit == "" {
+		if !localStoreCommitPattern.MatchString(commit) {
 			return pluginstore.Fetched{}, false
 		}
 		rev = commit
 	case pluginstore.SourceTypeIndex:
 		sha = strings.ToLower(strings.TrimSpace(sp.Source.SHA256))
-		if sha == "" {
+		if !localStoreSHA256Pattern.MatchString(sha) {
 			return pluginstore.Fetched{}, false
 		}
 		rev = sha

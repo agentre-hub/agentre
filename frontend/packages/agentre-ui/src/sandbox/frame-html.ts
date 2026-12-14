@@ -10,7 +10,11 @@
  * - 生成函数保持纯函数无副作用，浏览器隔离测试可直接复用。
  */
 
-import { MAX_SANDBOX_MESSAGE_LENGTH } from "./protocol";
+import {
+  MAX_SANDBOX_FRAME_HEIGHT,
+  MAX_SANDBOX_MESSAGE_LENGTH,
+  MIN_SANDBOX_FRAME_HEIGHT,
+} from "./protocol";
 import {
   buildThemeStyle,
   normalizeSandboxTheme,
@@ -353,7 +357,11 @@ const OUTER_RELAY_SCRIPT = safeInlineScript(`(() => {
       Number.isFinite(msg.params.height) &&
       msg.params.height >= 0
     ) {
-      frame.style.height = Math.max(40, Math.ceil(msg.params.height)) + "px";
+      frame.style.height =
+        Math.min(
+          ${MAX_SANDBOX_FRAME_HEIGHT},
+          Math.max(${MIN_SANDBOX_FRAME_HEIGHT}, Math.ceil(msg.params.height)),
+        ) + "px";
     }
 
     window.parent.postMessage(msg, "*");

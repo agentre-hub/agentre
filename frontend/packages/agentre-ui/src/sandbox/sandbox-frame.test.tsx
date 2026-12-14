@@ -480,4 +480,65 @@ describe("SandboxFrame", () => {
       "*",
     );
   });
+
+  it("rejects a concurrent ui/open-link instead of overwriting an open confirmation dialog", async () => {
+    const onOpenLink = vi.fn();
+    const { container } = renderWithI18n(
+      <SandboxFrame
+        html="<p>app</p>"
+        title="Plugin Page"
+        onOpenLink={onOpenLink}
+      />,
+    );
+
+    const iframe = container.querySelector("iframe")!;
+    const postMessage = vi.fn();
+    Object.defineProperty(iframe, "contentWindow", {
+      configurable: true,
+      value: { postMessage },
+    });
+
+    fireEvent.pointerDown(iframe);
+
+    // 第一个合法外链弹出确认框。
+    dispatchFrom(iframe.contentWindow, {
+      jsonrpc: "2.0",
+      id: "link-1",
+      method: "ui/open-link",
+      params: { url: "https://safe.example.com/docs" },
+    });
+    expect(
+      await screen.findByText("https://safe.example.com/docs"),
+    ).toBeInTheDocument();
+
+    // 确认框仍打开时收到第二个外链请求：绝不能偷偷替换弹窗里的 URL，并立即拒绝第二个请求。
+    dispatchFrom(iframe.contentWindow, {
+      jsonrpc: "2.0",
+      id: "link-2",
+      method: "ui/open-link",
+      params: { url: "https://evil.example.com/phish" },
+    });
+
+    expect(
+      screen.getByText("https://safe.example.com/docs"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("https://evil.example.com/phish"),
+    ).not.toBeInTheDocument();
+    expect(postMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        jsonrpc: "2.0",
+        id: "link-2",
+        error: expect.objectContaining({ code: -32000 }),
+      }),
+      "*",
+    );
+
+    // 用户确认后仍打开最初展示的 safe URL。
+    fireEvent.click(screen.getByRole("button", { name: "Open link" }));
+    await waitFor(() => {
+      expect(onOpenLink).toHaveBeenCalledWith("https://safe.example.com/docs");
+    });
+    expect(onOpenLink).toHaveBeenCalledTimes(1);
+  });
 });

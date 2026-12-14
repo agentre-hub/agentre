@@ -348,6 +348,10 @@ func newDaemonPlugins(opts daemonPluginsOptions) *daemonPlugins {
 	}
 
 	if opts.State != nil {
+		if opts.State.IsLoggedIn() {
+			dp.lastAccount = opts.State.AccountKey()
+			dp.lastConn = opts.State.AccountConnection()
+		}
 		opts.State.OnAccountChange(dp.OnAccountChange)
 	}
 
@@ -372,30 +376,26 @@ func (dp *daemonPlugins) OnAccountChange() {
 	dp.mu.Lock()
 	prevConn := dp.lastConn
 	prevAccount := dp.lastAccount
+	if prevConn == (state.AccountConnection{}) {
+		dp.lastAccount = accountKey
+		dp.lastConn = conn
+		dp.mu.Unlock()
+		return
+	}
 	dp.mu.Unlock()
-	if prevConn != (state.AccountConnection{}) && prevConn != conn {
+	if prevConn != conn {
 		dp.host.Apply(nil)
 		if prevAccount != "" && prevAccount != accountKey {
 			_ = dp.state.ClearPluginSecrets()
 		}
 		dp.mu.Lock()
-		dp.cancelAllFetchesLocked()
 		dp.lastAccount = accountKey
 		dp.lastConn = conn
-		dp.firstSnapshotSeen = false
-		dp.appliedSnapshotOnce = false
-		dp.fetched = make(map[string]pluginstore.Fetched)
-		dp.fetchedSourceKeys = make(map[string]string)
-		dp.fetchErrors = make(map[string]error)
-		dp.linkDigests = make(map[string]string)
-		dp.localToolAllows = make(map[string]map[string]time.Time)
-		dp.localBoundPeople = make(map[string][]localBoundPerson)
-		dp.appliedDefs = make(map[string]pluginhost.Definition)
-		if dp.notified != nil {
-			dp.notified.clear()
-		}
-		dp.broadcastStateLocked()
+		dp.resetAccountStateLocked()
 		dp.mu.Unlock()
+		if dp.turnOrigins != nil {
+			dp.turnOrigins.Clear()
+		}
 		if dp.relayDialer != nil {
 			dp.relayDialer.Close()
 		}
@@ -595,17 +595,11 @@ func (dp *daemonPlugins) ReconcileSnapshot(ctx context.Context) {
 			_ = dp.state.ClearPluginSecrets()
 		}
 		dp.mu.Lock()
-		dp.cancelAllFetchesLocked()
-		dp.firstSnapshotSeen = false
-		dp.appliedSnapshotOnce = false
-		dp.fetched = make(map[string]pluginstore.Fetched)
-		dp.fetchedSourceKeys = make(map[string]string)
-		dp.fetchErrors = make(map[string]error)
-		dp.linkDigests = make(map[string]string)
-		dp.localToolAllows = make(map[string]map[string]time.Time)
-		dp.localBoundPeople = make(map[string][]localBoundPerson)
-		dp.appliedDefs = make(map[string]pluginhost.Definition)
+		dp.resetAccountStateLocked()
 		dp.mu.Unlock()
+		if dp.turnOrigins != nil {
+			dp.turnOrigins.Clear()
+		}
 		if dp.relayDialer != nil {
 			dp.relayDialer.Close()
 		}
@@ -761,14 +755,12 @@ func isSafeChildName(name string) bool {
 		!strings.Contains(name, "/") && !strings.Contains(name, "\\") && !strings.Contains(name, "..")
 }
 
-func (dp *daemonPlugins) handleLoggedOut() {
-	dp.host.Apply(nil)
-	dp.mu.Lock()
+// resetAccountStateLocked 清空归属单个账号的内存态缓存与运行追踪（调用方须已持有 dp.mu）。
+func (dp *daemonPlugins) resetAccountStateLocked() {
 	dp.cancelAllFetchesLocked()
-	dp.lastAccount = ""
-	dp.lastConn = state.AccountConnection{}
 	dp.firstSnapshotSeen = false
 	dp.appliedSnapshotOnce = false
+	dp.snapshotWaitAfter = time.Time{}
 	dp.fetched = make(map[string]pluginstore.Fetched)
 	dp.fetchedSourceKeys = make(map[string]string)
 	dp.fetchErrors = make(map[string]error)
@@ -776,7 +768,19 @@ func (dp *daemonPlugins) handleLoggedOut() {
 	dp.localToolAllows = make(map[string]map[string]time.Time)
 	dp.localBoundPeople = make(map[string][]localBoundPerson)
 	dp.appliedDefs = make(map[string]pluginhost.Definition)
+	dp.nativePending = make(map[string]map[string]struct{})
+	if dp.notified != nil {
+		dp.notified.clear()
+	}
 	dp.broadcastStateLocked()
+}
+
+func (dp *daemonPlugins) handleLoggedOut() {
+	dp.host.Apply(nil)
+	dp.mu.Lock()
+	dp.lastAccount = ""
+	dp.lastConn = state.AccountConnection{}
+	dp.resetAccountStateLocked()
 	dp.mu.Unlock()
 	if dp.turnOrigins != nil {
 		dp.turnOrigins.Clear()
