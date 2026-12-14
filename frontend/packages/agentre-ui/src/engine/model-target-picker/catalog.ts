@@ -27,6 +27,7 @@ export function buildPickerCatalog(
         enabled: m.enabled,
         contextWindow: m.contextWindow,
         maxOutput: m.maxOutput,
+        textOnly: m.textOnly,
       }),
     );
     let defaultModel: PickerModel | null = null;

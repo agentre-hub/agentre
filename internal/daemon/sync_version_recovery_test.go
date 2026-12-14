@@ -581,10 +581,11 @@ func TestSyncVersion_LogsBothVersionsOncePerChangeAndNoSecrets(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(logs(), otherVersion), logs())
 	assert.Equal(t, 1, strings.Count(logs(), `"serverSyncVersion":"`+otherVersion+`","agentredSyncVersion":"`+syncwire.ContractVersion+`"`))
 
-	r.server.setVersion("9.9.9")
+	secondOtherVersion := syncwire.ContractVersion + "-v2"
+	r.server.setVersion(secondOtherVersion)
 	require.Error(t, r.daemon.engineSnapshot.Pull(r.ctx))
 	require.Error(t, r.daemon.engineSnapshot.Pull(r.ctx))
-	assert.Equal(t, 1, strings.Count(logs(), "9.9.9"))
+	assert.Equal(t, 1, strings.Count(logs(), secondOtherVersion))
 	r.server.setVersion(syncwire.ContractVersion)
 	r.pull()
 	assert.Equal(t, 1, strings.Count(logs(), "sync versions match again"))

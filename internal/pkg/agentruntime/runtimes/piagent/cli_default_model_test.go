@@ -184,6 +184,12 @@ func TestLaunchIdentityCLIModel(t *testing.T) {
 			So(launchIdentity(agentruntime.RunRequest{Backend: backend, Effective: boundProvider()}, cwd), ShouldNotEqual,
 				launchIdentity(agentruntime.RunRequest{Backend: backend, Effective: other}, cwd))
 		})
+		Convey("When 绑了供应商且同一模型切换了仅文本能力 Then 启动身份必须变化以重建 --extension 与子进程注册表", func() {
+			textOnly := boundProvider()
+			textOnly.TextOnly = true
+			So(launchIdentity(agentruntime.RunRequest{Backend: backend, Effective: boundProvider()}, cwd), ShouldNotEqual,
+				launchIdentity(agentruntime.RunRequest{Backend: backend, Effective: textOnly}, cwd))
+		})
 	})
 }
 

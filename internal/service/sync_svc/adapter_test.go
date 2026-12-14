@@ -173,6 +173,52 @@ func TestLLMProviderAdapter_ApplyKeepsDisabledProviderAndModelsDisabled(t *testi
 	require.NoError(t, err)
 }
 
+// Given 供应商下同时有仅文本模型与支持图片模型,
+// When  经同步适配器上行 load 与下行 apply（含旧载荷缺省 text_only 键）,
+// Then  仅文本标记在双向往返中保留，缺省一律落地为 false（支持图片）。
+func TestLLMProviderAdapter_PreservesTextOnlyBothDirections(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	state := mock_syncstate_repo.NewMockSyncStateRepo(ctrl)
+	state.EXPECT().FindRow(gomock.Any(), syncwire.KindLLMProvider, "provider-1", gomock.Any()).
+		DoAndReturn(func(_ context.Context, _, _ string, dest any) (bool, error) {
+			*dest.(*llm_provider_entity.LLMProvider) = llm_provider_entity.LLMProvider{
+				ID: 8, ProviderKey: "provider-1", Name: "Primary", Type: "anthropic",
+				BaseURL: "https://api.example", Enabled: llm_provider_entity.EnabledOn,
+				DefaultModelKey: "m-text", SyncMeta: syncmeta_entity.SyncMeta{SyncID: "provider-1"},
+				ReachMode: llm_provider_entity.ReachAny, ReachDevicesJSON: "[]",
+			}
+			return true, nil
+		})
+	syncstate_repo.RegisterSyncState(state)
+
+	providers := mock_llm_provider_repo.NewMockLLMProviderRepo(ctrl)
+	providers.EXPECT().FindByKey(gomock.Any(), "provider-1").Return(&llm_provider_entity.LLMProvider{
+		ID: 8, ProviderKey: "provider-1", APIKey: "sk-secret",
+	}, nil)
+	providers.EXPECT().ListModels(gomock.Any(), int64(8)).Return([]*llm_provider_model_entity.LLMProviderModel{
+		{ModelKey: "m-text", ModelID: "deepseek-r1", Name: "R1", Enabled: llm_provider_model_entity.EnabledOn, TextOnly: true},
+		{ModelKey: "m-img", ModelID: "claude-sonnet", Name: "Sonnet", Enabled: llm_provider_model_entity.EnabledOn, TextOnly: false},
+	}, nil)
+	providers.EXPECT().UpsertFromSync(gomock.Any(), gomock.Any(), gomock.Any(), "any", "[]").DoAndReturn(
+		func(_ context.Context, _ *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel, _, _ string) error {
+			require.Len(t, models, 2)
+			assert.True(t, models[0].TextOnly)
+			assert.False(t, models[1].TextOnly)
+			return nil
+		})
+	llm_provider_repo.RegisterLLMProvider(providers)
+
+	out, err := llmProviderAdapter{}.load(context.Background(), "provider-1")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"name":"Primary","type":"anthropic","base_url":"https://api.example","api_key":"sk-secret","default_model_key":"m-text","enabled":true,"models":[{"model_key":"m-text","model_id":"deepseek-r1","name":"R1","enabled":true,"text_only":true},{"model_key":"m-img","model_id":"claude-sonnet","name":"Sonnet","enabled":true}],"reach":{"mode":"any"}}`,
+		string(out.Payload))
+
+	err = llmProviderAdapter{}.apply(context.Background(), &inbound{
+		Kind: syncwire.KindLLMProvider, SyncID: "provider-1", Payload: out.Payload,
+	}, nil)
+	require.NoError(t, err)
+}
+
 // TestProjectAgentAdapter_TranslatesBothEnds R2：成员关系的项目与 Agent 双方都用
 // 同步标识表达。
 func TestProjectAgentAdapter_TranslatesBothEnds(t *testing.T) {

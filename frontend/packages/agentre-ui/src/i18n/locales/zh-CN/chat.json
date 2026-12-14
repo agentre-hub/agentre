@@ -309,6 +309,7 @@
       "tooMany": "最多可添加 {{count}} 张图片",
       "tooLarge": "附件总量超过 {{total}} MB,这一张没有加上",
       "unsupported": "仅支持不超过 5 MB 的 PNG、JPEG 或 WebP 图片",
+      "modelUnsupported": "{{model}} 不支持图片输入，图片可能不会被识别",
       "readFailed": "无法读取所选图片"
     },
     "dropHint": "松开以添加文件 / 文件夹路径",

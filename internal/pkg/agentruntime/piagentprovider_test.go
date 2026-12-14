@@ -317,3 +317,51 @@ func TestBuildPiAgentProviderEnv_UnresolvedModelInjectsTokenWithoutRegistry(t *t
 	assert.Equal(t, "gw-token-1", env[PiAgentGatewayTokenEnvKey])
 	assert.NotContains(t, env, PiAgentProviderRegistryEnvKey)
 }
+
+func TestPiAgentProvider_TextOnlyInput(t *testing.T) {
+	t.Run("TextOnly=true 时主进程扩展与子进程注册表都只声明 text 输入", func(t *testing.T) {
+		cfg := testProviderConfig(string(llm_provider_entity.TypeOpenAIChat), "deepseek-v4-flash")
+		cfg.TextOnly = true
+
+		// 底层共享渲染器
+		raw, err := piAgentProviderConfigJSON(cfg, testGatewayURL)
+		require.NoError(t, err)
+		got := decodeProviderConfig(t, raw)
+		require.Len(t, got.Models, 1)
+		assert.Equal(t, []string{"text"}, got.Models[0].Input)
+
+		// 主进程扩展（--extension）
+		ext, err := PiAgentProviderExtension(cfg, testGatewayURL)
+		require.NoError(t, err)
+		assert.Contains(t, ext, `"input":["text"]`)
+		assert.NotContains(t, ext, `"image"`)
+
+		// 子进程注册表（AGENTRE_PI_PROVIDERS env）
+		env, err := BuildPiAgentProviderEnv(nil, cfg, CLIDeps{Token: "gw-tok", GatewayURL: testGatewayURL})
+		require.NoError(t, err)
+		var registry map[string]providerConfigPayload
+		require.NoError(t, json.Unmarshal([]byte(env[PiAgentProviderRegistryEnvKey]), &registry))
+		childCfg, ok := registry["agentre-"+testProviderKey]
+		require.True(t, ok)
+		require.Len(t, childCfg.Models, 1)
+		assert.Equal(t, []string{"text"}, childCfg.Models[0].Input)
+	})
+
+	t.Run("TextOnly=false（默认）时主进程与子进程都声明 text + image", func(t *testing.T) {
+		cfg := testProviderConfig(string(llm_provider_entity.TypeAnthropic), "claude-sonnet-4")
+
+		raw, err := piAgentProviderConfigJSON(cfg, testGatewayURL)
+		require.NoError(t, err)
+		got := decodeProviderConfig(t, raw)
+		require.Len(t, got.Models, 1)
+		assert.Equal(t, []string{"text", "image"}, got.Models[0].Input)
+
+		env, err := BuildPiAgentProviderEnv(nil, cfg, CLIDeps{Token: "gw-tok", GatewayURL: testGatewayURL})
+		require.NoError(t, err)
+		var registry map[string]providerConfigPayload
+		require.NoError(t, json.Unmarshal([]byte(env[PiAgentProviderRegistryEnvKey]), &registry))
+		childCfg := registry["agentre-"+testProviderKey]
+		require.Len(t, childCfg.Models, 1)
+		assert.Equal(t, []string{"text", "image"}, childCfg.Models[0].Input)
+	})
+}

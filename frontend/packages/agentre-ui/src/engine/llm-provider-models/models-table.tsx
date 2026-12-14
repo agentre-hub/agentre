@@ -32,6 +32,7 @@ import { cn } from "../../lib/utils";
 
 import { LlmModelLogo } from "../ai-brand-logo";
 import { formatTokens } from "../../lib/format-tokens";
+import { TextOnlyBadge } from "./image-input-mark";
 import {
   type Model,
   type Provider,
@@ -177,6 +178,7 @@ export function ModelsTable({
                       <span className="truncate font-mono text-2xs text-muted-foreground">
                         {model.modelId}
                       </span>
+                      <TextOnlyBadge textOnly={model.textOnly} />
                       {passedDuration ? (
                         <span
                           className="shrink-0 rounded-sm bg-status-running/10 px-1.5 py-0.5 text-2xs font-medium text-status-running-text"

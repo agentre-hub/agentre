@@ -52,6 +52,7 @@ type ModelItem struct {
 	MaxOutput     int    `json:"maxOutput"`
 	Enabled       bool   `json:"enabled"`
 	IsDefault     bool   `json:"isDefault"`
+	TextOnly      bool   `json:"textOnly"`
 	Createtime    int64  `json:"createtime"`
 	Updatetime    int64  `json:"updatetime"`
 }
@@ -76,6 +77,7 @@ type ResolvedModel struct {
 	ModelID       string `json:"modelId"`
 	ContextWindow int    `json:"contextWindow"`
 	MaxOutput     int    `json:"maxOutput"`
+	TextOnly      bool   `json:"textOnly"`
 	BaseURL       string `json:"baseUrl"`
 	APIKey        string `json:"apiKey"`
 	HasAPIKey     bool   `json:"hasApiKey"`
@@ -97,6 +99,7 @@ type ModelInput struct {
 	Name          string `json:"name"`
 	ContextWindow int    `json:"contextWindow"`
 	MaxOutput     int    `json:"maxOutput"`
+	TextOnly      bool   `json:"textOnly"`
 }
 
 // CreateProviderRequest 新建供应商：连接配置 + 选中的 Models + 默认模型，作为一个业务操作。
@@ -194,6 +197,7 @@ type UpdateModelRequest struct {
 	Name             string `json:"name"`
 	ContextWindow    int    `json:"contextWindow"`
 	MaxOutput        int    `json:"maxOutput"`
+	TextOnly         *bool  `json:"textOnly"`
 	ConfirmReference bool   `json:"confirmReference"`
 }
 
@@ -256,6 +260,7 @@ type ModelInfo struct {
 	Modalities    []string `json:"modalities"`
 	Thinking      bool     `json:"thinking"`
 	KnownInCago   bool     `json:"knownInCago"`
+	TextOnly      bool     `json:"textOnly"`
 }
 
 // PreviewModelsRequest 按用户填写的临时凭证拉取模型列表（发现建议）。
@@ -284,6 +289,7 @@ type LookupModelResponse struct {
 	Vendor        string `json:"vendor"`
 	ContextWindow int    `json:"contextWindow"`
 	MaxOutput     int    `json:"maxOutput"`
+	TextOnly      bool   `json:"textOnly"`
 }
 
 // TestConnectionRequest 用明确目标执行一次真实最小调用（同能力两个入口）：

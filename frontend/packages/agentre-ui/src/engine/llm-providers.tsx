@@ -196,6 +196,7 @@ function LlmProvidersPanelBody({
                   name: m.name,
                   contextWindow: m.contextWindow,
                   maxOutput: m.maxOutput,
+                  textOnly: Boolean(m.textOnly),
                 }),
             ),
             defaultModelId: values.defaultModelId,

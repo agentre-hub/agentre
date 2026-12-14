@@ -83,6 +83,8 @@ type LLMModelMeta struct {
 	Enabled       bool   `json:"enabled,omitempty"`
 	ContextWindow *int64 `json:"contextWindow,omitempty"`
 	MaxOutput     *int64 `json:"maxOutput,omitempty"`
+	// TextOnly 为 true 表示该模型仅支持文本输入（不支持图片）；缺省 false 表示支持图片。
+	TextOnly bool `json:"textOnly,omitempty"`
 }
 
 // LLMProviderMeta 是一个供应商的非敏感元数据。它**没有** key 字段 —— 结构上就写不进

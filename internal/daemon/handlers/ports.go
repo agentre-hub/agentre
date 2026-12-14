@@ -439,6 +439,7 @@ type EffectiveModel struct {
 	ModelID       string
 	ContextWindow int
 	MaxOutput     int
+	TextOnly      bool
 }
 
 // LLMProviderLookupPort daemon-side LLM provider 查询端口：按稳定 UUID key 解出

@@ -230,6 +230,7 @@ func effectiveLLMForProbe(
 		ResolvedModelID:  resolved.ModelID,
 		ContextWindow:    resolved.ContextWindow,
 		MaxOutput:        resolved.MaxOutput,
+		TextOnly:         resolved.TextOnly,
 		BaseURL:          resolved.BaseURL,
 		APIKey:           resolved.APIKey,
 		HasAPIKey:        resolved.HasAPIKey,

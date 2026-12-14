@@ -43,9 +43,11 @@
       "fetchModels": "拉取模型",
       "addModel": "添加模型",
       "noModels": "还没有模型。点击“拉取模型”从远端发现，或“添加模型”手动填写。",
+      "noModelsManualOnly": "还没有模型。点击“添加模型”手动填写。",
       "modelIdPlaceholder": "例如：claude-opus-4-7",
       "ctxShort": "上下文",
       "outShort": "最大输出",
+      "imageInputAria": "{{model}} · 支持图片输入",
       "removeModel": "移除 {{model}}",
       "chooseDefaultHint": "标记一个模型作为默认模型；动态跟随 Provider 默认的目标会解析到它。"
     },
@@ -193,6 +195,7 @@
       "default": "默认",
       "defaultBadge": "默认",
       "disabled": "已停用",
+      "textOnly": "仅文本",
       "setDefaultAria": "将 {{model}} 设为默认",
       "currentDefaultAria": "{{model}} 是默认模型",
       "testModelNamed": "测试 {{model}}",
@@ -270,6 +273,7 @@
       "namePlaceholder": "可选",
       "contextWindow": "上下文窗口",
       "maxOutput": "最大输出 Token",
+      "imageInput": "支持图片输入",
       "referenceImpactTitle": "该模型正被引用",
       "referenceImpactDescription": "修改 Model ID 会影响 {{engineProfiles}} 份引擎配置、{{sessions}} 个会话和 {{routes}} 条路由；从下一轮生效。",
       "confirmLabel": "我了解影响，确认修改"
@@ -318,7 +322,7 @@
       "ariaLabel": "手动添加模型",
       "title": "添加模型 · {{name}}",
       "description": "手动添加一个上游未列出的私有、preview 或代理别名模型。",
-      "catalogMatched": "内置目录命中了这个 ID，已自动填好上下文窗口与最大输出，可以改。",
+      "catalogMatched": "内置目录命中了这个 ID，已自动填好上下文窗口、最大输出与图片输入，可以改。",
       "submit": "添加"
     },
     "reach": {

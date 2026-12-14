@@ -185,6 +185,7 @@ func buildCreateModels(ctx context.Context, req *CreateProviderRequest, provider
 			ContextWindow: clampTokens(mi.ContextWindow),
 			MaxOutput:     clampTokens(mi.MaxOutput),
 			Enabled:       llm_provider_model_entity.EnabledOn,
+			TextOnly:      mi.TextOnly,
 			Status:        consts.ACTIVE,
 			Createtime:    now,
 			Updatetime:    now,
@@ -398,6 +399,7 @@ func (s *llmProviderSvc) ImportModels(ctx context.Context, req *ImportModelsRequ
 			ContextWindow: clampTokens(mi.ContextWindow),
 			MaxOutput:     clampTokens(mi.MaxOutput),
 			Enabled:       llm_provider_model_entity.EnabledOn,
+			TextOnly:      mi.TextOnly,
 			Status:        consts.ACTIVE,
 			Createtime:    now,
 			Updatetime:    now,
@@ -484,6 +486,9 @@ func (s *llmProviderSvc) UpdateModel(ctx context.Context, req *UpdateModelReques
 	}
 	if req.MaxOutput >= 0 {
 		m.MaxOutput = req.MaxOutput
+	}
+	if req.TextOnly != nil {
+		m.TextOnly = *req.TextOnly
 	}
 	m.Updatetime = s.now()
 
@@ -701,6 +706,7 @@ func (s *llmProviderSvc) ResolveTarget(ctx context.Context, target ModelTarget) 
 		ModelID:       m.ModelID,
 		ContextWindow: m.ContextWindow,
 		MaxOutput:     m.MaxOutput,
+		TextOnly:      m.TextOnly,
 		BaseURL:       p.BaseURL,
 		APIKey:        p.APIKey,
 		HasAPIKey:     p.APIKey != "",
@@ -723,6 +729,7 @@ func (s *llmProviderSvc) LookupModel(_ context.Context, req *LookupModelRequest)
 		Vendor:        string(info.Vendor),
 		ContextWindow: info.ContextWindow,
 		MaxOutput:     info.MaxOutput,
+		TextOnly:      !info.Supports(models.ModalityImage),
 	}, nil
 }
 
@@ -912,6 +919,7 @@ func toModelItem(m *llm_provider_model_entity.LLMProviderModel, p *llm_provider_
 		ContextWindow: m.ContextWindow,
 		MaxOutput:     m.MaxOutput,
 		Enabled:       m.IsEnabled(),
+		TextOnly:      m.TextOnly,
 		Createtime:    m.Createtime,
 		Updatetime:    m.Updatetime,
 	}
@@ -940,6 +948,7 @@ func enrichModel(id string, p *llm_provider_entity.LLMProvider) *ModelInfo {
 		out.Modalities = toStrings(info.Modalities)
 		out.Thinking = info.Thinking
 		out.KnownInCago = true
+		out.TextOnly = !info.Supports(models.ModalityImage)
 		return out
 	}
 	// 未命中目录：vendor 退而用 provider type 推断。

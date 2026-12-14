@@ -13,6 +13,7 @@ import { Input } from "../../ui/input";
 import { RadioGroup, RadioGroupItem } from "../../ui/radio-group";
 
 import { LlmModelLogo } from "../ai-brand-logo";
+import { ImageInputToggle } from "./image-input-mark";
 import { providerTypeMeta } from "./index";
 import type { ProviderFormValues } from "./use-provider-form";
 
@@ -23,6 +24,7 @@ export interface ProviderModelRowsProps {
   defaultModelId: string;
   onDefaultModelIdChange(modelId: string): void;
   fetching: boolean;
+  canFetchModels?: boolean;
   onFetchModels(): void;
   onAddModel(): void;
   onRemoveModel(index: number): void;
@@ -39,6 +41,7 @@ export function ProviderModelRows({
   defaultModelId,
   onDefaultModelIdChange,
   fetching,
+  canFetchModels = true,
   onFetchModels,
   onAddModel,
   onRemoveModel,
@@ -61,29 +64,31 @@ export function ProviderModelRows({
           {t("llmProviders.fields.models")}
         </span>
         <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            className="h-7 gap-1.5 text-2xs"
-            onClick={onFetchModels}
-            disabled={fetching}
-          >
-            {fetching ? (
-              <Loader2
-                className="size-3 animate-spin"
-                data-icon="inline-start"
-                aria-hidden="true"
-              />
-            ) : (
-              <RefreshCw
-                className="size-3"
-                data-icon="inline-start"
-                aria-hidden="true"
-              />
-            )}
-            {t("llmProviders.fields.fetchModels")}
-          </Button>
+          {canFetchModels ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              className="h-7 gap-1.5 text-2xs"
+              onClick={onFetchModels}
+              disabled={fetching}
+            >
+              {fetching ? (
+                <Loader2
+                  className="size-3 animate-spin"
+                  data-icon="inline-start"
+                  aria-hidden="true"
+                />
+              ) : (
+                <RefreshCw
+                  className="size-3"
+                  data-icon="inline-start"
+                  aria-hidden="true"
+                />
+              )}
+              {t("llmProviders.fields.fetchModels")}
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"
@@ -106,7 +111,9 @@ export function ProviderModelRows({
 
       {models.length === 0 ? (
         <p className="text-2xs text-muted-foreground">
-          {t("llmProviders.fields.noModels")}
+          {canFetchModels
+            ? t("llmProviders.fields.noModels")
+            : t("llmProviders.fields.noModelsManualOnly")}
         </p>
       ) : (
         <RadioGroup
@@ -196,6 +203,13 @@ export function ProviderModelRows({
                     />
                   </span>
                 </div>
+                <ImageInputToggle
+                  model={rowLabel}
+                  textOnly={row.textOnly}
+                  onChange={(nextTextOnly) =>
+                    onUpdateModel(index, { textOnly: nextTextOnly })
+                  }
+                />
                 <Button
                   type="button"
                   variant="ghost"

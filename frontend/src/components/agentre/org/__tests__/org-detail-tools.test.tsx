@@ -7,6 +7,11 @@ import { OrgDetailAgent } from "../org-detail-agent";
 import type { OrgAgent, OrgDepartment } from "../types";
 import { noEngineWrites } from "./engine-props";
 
+// 模型目录随 config:changed / sync:applied 静默重读：这里只要事件订阅不真的碰 window.runtime。
+vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
+  EventsOn: vi.fn(() => vi.fn()),
+}));
+
 // 工具是**一份**清单：已授权的排在前面并标出，一行只有图标、名字、已授权时的
 // 「需审批」、一句话能力和动作按钮。清单以外没有第二处入口（没有添加弹窗）。
 // 需审批的已知集合是 {org, hook}，两项都要标，且只在已授权时出现。

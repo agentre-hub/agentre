@@ -8,6 +8,7 @@ import {
   MachineRemovedBanner,
   PermissionModePill,
   QueuedMessagesBar,
+  resolveTextOnlyModelName,
   SessionLocationProvider,
   TooltipProvider,
   TranscriptJumpControl,
@@ -264,13 +265,16 @@ function ChatPanel({
     loadingEarlierBlocks,
     loadEarlierBlocks,
   } = useChatSession(sessionId);
+  // 面板真正在屏幕上可见：切到其它 Tab 或切离 /chat 路由（外层 display:none）时均为 false。
+  const panelShown = usePanelShown();
   // 编辑区分屏（spec「编辑区与文件」）：会话开着文件时对话 | 文件 两栏；文件占满时
   // 内容页缩成左侧窄栏——头部让位、转录收起（不卸载），换成「最后一条用户消息 +
   // 正在执行的动作」，输入框还是原来那一个（同一个实例，草稿不丢）。
   const fileFull = useEditorSplit(session?.id ?? 0).layout === "file-full";
-  // 转录收起期间按「不在前台」处理（与隐藏 tab、路由收起同一条路）：虚拟器冻住、
-  // 贴底跟随跳过，还原时由 active 翻回 true 的那一跳恢复滚动位置。
-  const transcriptShown = active && !fileFull;
+  // 转录收起期间按「不在前台」处理（隐藏 tab、路由 display:none 收起、文件占满同一条路）：
+  // 虚拟器卸载可见行并冻住滚动几何，避免 display:none 触发 0px 测量污染行高缓存；
+  // 还原时由 active 翻回 true 的那一跳恢复滚动位置。
+  const transcriptShown = active && panelShown && !fileFull;
   // ChatComposer 命令式句柄:doSend 失败时用它恢复草稿（restoreDraft）/ 丢弃草稿
   // （clearDraft）。ChatComposer 内部已清空输入框,不恢复用户刚打的内容会永久丢失。
   const composerRef = React.useRef<ChatComposerHandle>(null);
@@ -566,7 +570,6 @@ function ChatPanel({
     [t],
   );
   // 会话进程:面板真摆在眼前且有会话时才轮询;弹层打开立刻补拉,结束后立刻刷新。
-  const panelShown = usePanelShown();
   const {
     processes: sessionProcesses,
     known: sessionProcessesKnown,
@@ -728,6 +731,11 @@ function ChatPanel({
   const draftBoundReasoningEffort =
     draftFollow.reasoningEffort as ReasoningEffortValue;
 
+  const boundProviderKey =
+    sessionId > 0 ? session?.agentProviderKey : draftBoundProviderKey;
+  const boundModelKey =
+    sessionId > 0 ? session?.agentModelKey : draftBoundModelKey;
+
   const providerPill = useProviderPill({
     // CLI 自带模型目录按会话钉住的引擎配置（新会话：所用的那份）在它那台设备上取
     // （规格 2026-11-25「会话」）。
@@ -742,9 +750,8 @@ function ChatPanel({
     cliModelPending: session?.cliModelPending,
     deviceLabel: activeDeviceID ? quotaDeviceLabel : undefined,
     backendType: activeBackendType,
-    boundProviderKey:
-      sessionId > 0 ? session?.agentProviderKey : draftBoundProviderKey,
-    boundModelKey: sessionId > 0 ? session?.agentModelKey : draftBoundModelKey,
+    boundProviderKey,
+    boundModelKey,
     sessionId,
     persistedProviderKey: sessionId > 0 ? session?.providerKey : undefined,
     persistedModelKey: sessionId > 0 ? session?.modelKey : undefined,
@@ -753,6 +760,21 @@ function ChatPanel({
     executionLocation: activeDeviceID,
     onSwitched: reloadAfterChange,
   });
+
+  // 生效目标优先取会话覆盖（新会话为瞬态选择）；providerKey 非空而 modelKey 为空
+  // 表示该供应商当前默认模型，不得回落到成员/引擎配置的 modelKey。
+  const textOnlyModelName = resolveTextOnlyModelName(
+    providerPill.catalog,
+    providerPill.providerKey
+      ? {
+          providerKey: providerPill.providerKey,
+          modelKey: providerPill.modelKey,
+        }
+      : {
+          providerKey: boundProviderKey ?? "",
+          modelKey: boundModelKey ?? "",
+        },
+  );
 
   // ReasoningEffortPill:composer 底栏 trailing 侧的会话级思考力度控件(spec
   // 2026-09-01 决策 6/9)。后端未声明 reasoning_effort 能力(openclaw)时
@@ -1362,7 +1384,7 @@ function ChatPanel({
                         <LiveChatTranscript
                           ref={transcriptHandleRef}
                           liveSessionId={sessionId}
-                          liveActive={active}
+                          liveActive={active && panelShown}
                           onLiveContentCommitted={followLiveContent}
                           agentName={session?.agentName ?? "Agent"}
                           agentColor={
@@ -1548,6 +1570,7 @@ function ChatPanel({
                       localCommandHistoryScope={localCommandHistoryScope}
                       onCommandModeChange={handleLocalCommandModeChange}
                       supportsImageInput={supportsImageInput}
+                      textOnlyModelName={textOnlyModelName}
                       onCommandSubmit={handleCommandSubmit}
                       onSlashRpc={handleSlashRpc}
                     />

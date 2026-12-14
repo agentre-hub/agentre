@@ -180,6 +180,7 @@ export function useDiscoverModels({
                   name: "",
                   contextWindow: m.contextWindow,
                   maxOutput: m.maxOutput,
+                  textOnly: Boolean(m.textOnly),
                 }),
             ),
         }),

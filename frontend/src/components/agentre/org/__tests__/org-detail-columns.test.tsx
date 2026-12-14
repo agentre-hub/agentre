@@ -7,6 +7,11 @@ import { OrgDetailDepartment } from "../org-detail-department";
 import type { OrgAgent, OrgDepartment } from "../types";
 import { noEngineWrites } from "./engine-props";
 
+// 模型目录随 config:changed / sync:applied 静默重读：这里只要事件订阅不真的碰 window.runtime。
+vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
+  EventsOn: vi.fn(() => vi.fn()),
+}));
+
 // 详情落在主区，分三栏：身份 / 行为 / 执行。部门没有第二组身份字段，它的名字 / 描述 /
 // 记号 / 主题色全在共享身份区那一行里，往下只剩 结构 / 成员 两栏。
 // 每一栏都是一个具名 region，读屏能直接跳；字段集合与今天一致，变的是它们落在哪一栏。

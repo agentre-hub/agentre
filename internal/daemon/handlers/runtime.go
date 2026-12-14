@@ -631,7 +631,7 @@ func attachedProviderMeta(lease *agentrewire.ProviderLease) *state.LLMProviderMe
 	for _, model := range lease.GetModels() {
 		models = append(models, state.LLMModelMeta{
 			ModelKey: model.GetModelKey(), ModelID: model.GetModelId(), Name: model.GetName(), Enabled: model.GetEnabled(),
-			ContextWindow: model.ContextWindow, MaxOutput: model.MaxOutput,
+			ContextWindow: model.ContextWindow, MaxOutput: model.MaxOutput, TextOnly: model.GetTextOnly(),
 		})
 	}
 	return &state.LLMProviderMeta{
@@ -2880,6 +2880,7 @@ func (h *RuntimeHandlers) resolveEffectiveModel(
 		ResolvedModelID:  eff.ModelID,
 		ContextWindow:    eff.ContextWindow,
 		MaxOutput:        eff.MaxOutput,
+		TextOnly:         eff.TextOnly,
 		BaseURL:          provider.BaseURL,
 		APIKey:           provider.APIKey,
 		HasAPIKey:        provider.APIKey != "",

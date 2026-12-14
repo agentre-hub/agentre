@@ -309,6 +309,7 @@
       "tooMany": "You can attach up to {{count}} images",
       "tooLarge": "Those attachments add up to more than {{total}} MB — this one was not added",
       "unsupported": "Use PNG, JPEG, or WebP images up to 5 MB",
+      "modelUnsupported": "{{model}} does not support image input; images may not be recognized",
       "readFailed": "Could not read the selected image"
     },
     "dropHint": "Drop to add files / folder paths",

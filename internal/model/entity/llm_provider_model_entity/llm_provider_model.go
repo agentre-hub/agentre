@@ -33,7 +33,9 @@ type LLMProviderModel struct {
 	ContextWindow int    `gorm:"column:context_window;type:int;not null;default:0"`
 	MaxOutput     int    `gorm:"column:max_output;type:int;not null;default:0"`
 	// 不带 default 标注：gorm 会把零值当成未填并用默认值写回，EnabledOff 会被写成 1。
-	Enabled    int   `gorm:"column:enabled;type:int;not null"`
+	Enabled int `gorm:"column:enabled;type:int;not null"`
+	// 不带 default 标注：显式落 0/1，避免 GORM 把零值 false 省略导致回写不一致。
+	TextOnly   bool  `gorm:"column:text_only;type:boolean;not null"`
 	Status     int   `gorm:"column:status;type:int;not null;default:1"`
 	Createtime int64 `gorm:"column:createtime;type:bigint;not null;default:0"`
 	Updatetime int64 `gorm:"column:updatetime;type:bigint;not null;default:0"`

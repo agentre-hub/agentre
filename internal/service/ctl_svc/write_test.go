@@ -361,6 +361,49 @@ func TestWrite_GivenCreateThenNewIDAndOnlyAfterValues(t *testing.T) {
 	assert.True(t, proto.Equal(fieldChange("parentId", nil, str("eng")), fields[1]))
 }
 
+// 模型的图片能力只在字段集合里才写：没带时沿用已存的值，存的是「不支持」不能被改回支持。
+func TestWrite_GivenModelTextOnlyThenWrittenOnlyWhenListed(t *testing.T) {
+	t.Run("update 带 textOnly → 网关拿到不支持，变更清单列出前后值", func(t *testing.T) {
+		f := newWriteFixture()
+		rec := postResources(t, f.h, testToken, writeBody(t, &agentrewire.CtlWriteRequest{
+			Op: agentrewire.CtlOp_CTL_OP_UPDATE, Kind: agentrewire.CtlKind_CTL_KIND_MODEL, Id: 22,
+			Caller:   agentrewire.CtlCaller_CTL_CALLER_HUMAN,
+			Resource: modelRes(&agentrewire.CtlModel{TextOnly: true}),
+			Fields:   []string{"textOnly"},
+		}))
+		resp := decodeWrite(t, rec.Code, rec.Body.Bytes())
+		w := f.writer(agentrewire.CtlKind_CTL_KIND_MODEL).onlyWrite(t, "update")
+		assert.True(t, w.Next.GetModel().GetTextOnly())
+		require.Len(t, resp.GetChanges(), 1)
+		assert.True(t, proto.Equal(fieldChange("textOnly", str("false"), str("true")), resp.GetChanges()[0].GetFields()[0]))
+	})
+	t.Run("update 不带 textOnly → 沿用已存的不支持", func(t *testing.T) {
+		f := newWriteFixture()
+		f.data.models[1].TextOnly = true
+		rec := postResources(t, f.h, testToken, writeBody(t, &agentrewire.CtlWriteRequest{
+			Op: agentrewire.CtlOp_CTL_OP_UPDATE, Kind: agentrewire.CtlKind_CTL_KIND_MODEL, Id: 22,
+			Caller:   agentrewire.CtlCaller_CTL_CALLER_HUMAN,
+			Resource: modelRes(&agentrewire.CtlModel{Name: "Sonnet"}),
+			Fields:   []string{"name"},
+		}))
+		decodeWrite(t, rec.Code, rec.Body.Bytes())
+		w := f.writer(agentrewire.CtlKind_CTL_KIND_MODEL).onlyWrite(t, "update")
+		assert.True(t, w.Next.GetModel().GetTextOnly(), "未列出的字段沿用当前值")
+	})
+	t.Run("create 带 textOnly → 网关拿到不支持", func(t *testing.T) {
+		f := newWriteFixture()
+		rec := postResources(t, f.h, testToken, writeBody(t, &agentrewire.CtlWriteRequest{
+			Op: agentrewire.CtlOp_CTL_OP_CREATE, Kind: agentrewire.CtlKind_CTL_KIND_MODEL,
+			Caller:   agentrewire.CtlCaller_CTL_CALLER_HUMAN,
+			Resource: modelRes(&agentrewire.CtlModel{ProviderId: 1, ModelId: "qwen3-coder", TextOnly: true}),
+			Fields:   []string{"providerId", "modelId", "textOnly"},
+		}))
+		decodeWrite(t, rec.Code, rec.Body.Bytes())
+		w := f.writer(agentrewire.CtlKind_CTL_KIND_MODEL).onlyWrite(t, "create")
+		assert.True(t, w.Next.GetModel().GetTextOnly())
+	})
+}
+
 // TestWrite_SecretsNeverEchoed 钉死 Hard invariant 1 在写路径上：密钥明文只交给网关，
 // 变更清单里只有 secret 标记；没写密钥时，当前的掩码值也不会被当成新值交下去。
 func TestWrite_SecretsNeverEchoed(t *testing.T) {

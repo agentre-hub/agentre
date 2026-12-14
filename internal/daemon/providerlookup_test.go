@@ -149,7 +149,7 @@ func TestProviderLookup_ResolveModel(t *testing.T) {
 				{ModelKey: "model-default", ModelID: "claude-sonnet-4-6", Enabled: true,
 					ContextWindow: ptrInt64(200000), MaxOutput: ptrInt64(8192)},
 				{ModelKey: "model-opus", ModelID: "claude-opus-4-5", Enabled: true,
-					ContextWindow: ptrInt64(500000), MaxOutput: ptrInt64(64000)},
+					ContextWindow: ptrInt64(500000), MaxOutput: ptrInt64(64000), TextOnly: true},
 				{ModelKey: "model-disabled", ModelID: "claude-haiku-gone", Enabled: false},
 			},
 		}
@@ -171,11 +171,13 @@ func TestProviderLookup_ResolveModel(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, 500000, eff.ContextWindow)
 		assert.Equal(t, 64000, eff.MaxOutput)
+		assert.True(t, eff.TextOnly)
 
 		def, err := lookup.ResolveModel(ctx, key, "")
 		require.NoError(t, err)
 		assert.Equal(t, 200000, def.ContextWindow)
 		assert.Equal(t, 8192, def.MaxOutput)
+		assert.False(t, def.TextOnly)
 	})
 
 	t.Run("model without metadata resolves to zero", func(t *testing.T) {

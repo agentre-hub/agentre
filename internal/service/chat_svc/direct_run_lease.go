@@ -77,6 +77,7 @@ func leaseModels(models []*llm_provider_model_entity.LLMProviderModel) []*agentr
 		out = append(out, &agentrewire.LLMModel{
 			ModelKey: m.ModelKey, ModelId: m.ModelID, Name: m.Name, Enabled: m.IsEnabled(),
 			ContextWindow: optionalCount(m.ContextWindow), MaxOutput: optionalCount(m.MaxOutput),
+			TextOnly: m.TextOnly,
 		})
 	}
 	return out

@@ -86,6 +86,7 @@ export {
 export {
   buildPickerCatalog,
   providerCompatibleForBackend,
+  resolveTextOnlyModelName,
 } from "./engine/model-target-picker";
 export type {
   ModelTarget,
@@ -94,6 +95,7 @@ export type {
 } from "./engine/model-target-picker/types";
 export type { BackendType } from "./engine/engine-profiles-shared";
 export type {
+  DiscoveredModel,
   EngineProfileView,
   EngineDeviceReasonView,
   EngineDeviceStatusView,
@@ -102,6 +104,7 @@ export type {
   EngineReferencesView,
   EngineSettingsPorts,
   ModelView,
+  PreviewModelsDraft,
   ProviderReachMode,
   ProviderReachPorts,
   ProviderReachView,

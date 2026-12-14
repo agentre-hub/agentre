@@ -38,6 +38,7 @@ export type Option = {
   // 行内不再重复）。
   contextWindow?: number;
   maxOutput?: number;
+  textOnly?: boolean;
 };
 
 export type RecentChip = {
@@ -188,6 +189,7 @@ export function buildCatalogOptions(args: {
         searchText: `${modelDisplayName(m)} ${m.modelId}`,
         contextWindow: m.contextWindow,
         maxOutput: m.maxOutput,
+        textOnly: m.textOnly,
         target: { providerKey: p.providerKey, modelKey: m.modelKey },
         disabled: !p.enabled || !m.enabled,
         disabledHint: !p.enabled
