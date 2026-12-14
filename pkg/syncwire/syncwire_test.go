@@ -73,6 +73,10 @@ func TestKinds_GivenTheVocabulary_ThenMembershipIsStatedOnce(t *testing.T) {
 		syncwire.KindLabel,
 		syncwire.KindIssue,
 		syncwire.KindIssueLabel,
+		syncwire.KindReview,
+		syncwire.KindReviewActivity,
+		syncwire.KindReviewThread,
+		syncwire.KindReviewComment,
 	}, syncwire.Kinds)
 
 	for _, kind := range syncwire.Kinds {
@@ -104,6 +108,14 @@ func TestKinds_GivenTheOrder_ThenReferencedKindsComeFirst(t *testing.T) {
 		{syncwire.KindProject, syncwire.KindMemory},
 		{syncwire.KindEngineProfile, syncwire.KindDepartment},
 		{syncwire.KindEngineProfile, syncwire.KindAgent},
+		{syncwire.KindProject, syncwire.KindReview},
+		{syncwire.KindAgent, syncwire.KindReview},
+		{syncwire.KindIssue, syncwire.KindReview},
+		{syncwire.KindReview, syncwire.KindReviewActivity},
+		{syncwire.KindReview, syncwire.KindReviewThread},
+		{syncwire.KindReview, syncwire.KindReviewComment},
+		{syncwire.KindReviewActivity, syncwire.KindReviewComment},
+		{syncwire.KindReviewThread, syncwire.KindReviewComment},
 	} {
 		require.Less(t, index[pair[0]], index[pair[1]], "%s 必须排在 %s 之前", pair[0], pair[1])
 	}

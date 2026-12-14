@@ -226,6 +226,74 @@ func payloadCases() []payloadCase {
 			zeroJSON: `{"issue_sync_id":"","label_sync_id":""}`,
 			fullJSON: `{"issue_sync_id":"issue-1","label_sync_id":"label-1"}`,
 		},
+		{
+			kind: syncwire.KindReview,
+			full: syncwire.ReviewPayload{
+				ProjectSyncID: "proj-1", Title: "Add review module", Description: "details",
+				SourceBranch: "feat/review", BaseBranch: "main",
+				OriginKind: "session", OriginAgentSyncID: "agent-1", OriginConversation: "conv-1",
+				OriginTitle: "Implement review", OriginDeviceFingerprint: "sha256:dev-a",
+				ReviewerKind: "agent", ReviewerAgentSyncID: "agent-2", ReviewerConversation: "conv-2",
+				ReviewerDeviceFingerprint: "sha256:dev-b",
+				HostKind:                  "machine", HostDeviceFingerprint: "sha256:dev-a", HostPath: "/code/app",
+				IssueSyncID: "issue-1", Status: "approved", Round: 2,
+				HeadSHA: "aaaa1111", ApprovedHead: "aaaa1111", MergedSHA: "bbbb2222", MergeMethod: "squash",
+				UpstreamState: "ok", UpstreamError: "none", HumanVerdictRound: 1,
+				Createtime: 1788748996601, Updatetime: 1788748996999,
+			},
+			zeroJSON: `{"project_sync_id":"","title":"","description":"","source_branch":"","base_branch":"",` +
+				`"origin_kind":"","reviewer_kind":"","host_kind":"","status":"","round":0,"head_sha":"",` +
+				`"human_verdict_round":0,"createtime":0,"updatetime":0}`,
+			fullJSON: `{"project_sync_id":"proj-1","title":"Add review module","description":"details",` +
+				`"source_branch":"feat/review","base_branch":"main","origin_kind":"session",` +
+				`"origin_agent_sync_id":"agent-1","origin_conversation":"conv-1","origin_title":"Implement review",` +
+				`"origin_device_fingerprint":"sha256:dev-a","reviewer_kind":"agent","reviewer_agent_sync_id":"agent-2",` +
+				`"reviewer_conversation":"conv-2","reviewer_device_fingerprint":"sha256:dev-b","host_kind":"machine",` +
+				`"host_device_fingerprint":"sha256:dev-a","host_path":"/code/app","issue_sync_id":"issue-1",` +
+				`"status":"approved","round":2,"head_sha":"aaaa1111","approved_head":"aaaa1111",` +
+				`"merged_sha":"bbbb2222","merge_method":"squash","upstream_state":"ok","upstream_error":"none",` +
+				`"human_verdict_round":1,"createtime":1788748996601,"updatetime":1788748996999}`,
+		},
+		{
+			kind: syncwire.KindReviewActivity,
+			full: syncwire.ReviewActivityPayload{
+				ReviewSyncID: "rev-1", Kind: "submitted", ActorKind: "agent", ActorAgentSyncID: "agent-2",
+				At: 1788748996601, Round: 1, HeadSHA: "aaaa1111", BaseSHA: "00001111",
+				Commits: []syncwire.ReviewCommitPayload{{SHA: "aaaa1111", Subject: "init"}},
+				Verdict: "changes", CommentCount: 3, Summary: "please fix", FixAgentSyncID: "agent-1",
+				MergeMethod: "squash", MergedSHA: "bbbb2222", OK: true, Reason: "pushed",
+			},
+			zeroJSON: `{"review_sync_id":"","kind":"","actor_kind":"","at":0,"round":0,"ok":false}`,
+			fullJSON: `{"review_sync_id":"rev-1","kind":"submitted","actor_kind":"agent","actor_agent_sync_id":"agent-2",` +
+				`"at":1788748996601,"round":1,"head_sha":"aaaa1111","base_sha":"00001111",` +
+				`"commits":[{"sha":"aaaa1111","subject":"init"}],"verdict":"changes","comment_count":3,` +
+				`"summary":"please fix","fix_agent_sync_id":"agent-1","merge_method":"squash",` +
+				`"merged_sha":"bbbb2222","ok":true,"reason":"pushed"}`,
+		},
+		{
+			kind: syncwire.KindReviewThread,
+			full: syncwire.ReviewThreadPayload{
+				ReviewSyncID: "rev-1", Round: 1, Path: "pkg/foo.go", Side: "source",
+				StartLine: 10, EndLine: 12, Snippet: "return nil", Resolved: true, Draft: true,
+				Createtime: 1788748996601, Updatetime: 1788748996999,
+			},
+			zeroJSON: `{"review_sync_id":"","round":0,"path":"","side":"","start_line":0,"end_line":0,` +
+				`"snippet":"","resolved":false,"draft":false,"createtime":0,"updatetime":0}`,
+			fullJSON: `{"review_sync_id":"rev-1","round":1,"path":"pkg/foo.go","side":"source",` +
+				`"start_line":10,"end_line":12,"snippet":"return nil","resolved":true,"draft":true,` +
+				`"createtime":1788748996601,"updatetime":1788748996999}`,
+		},
+		{
+			kind: syncwire.KindReviewComment,
+			full: syncwire.ReviewCommentPayload{
+				ReviewSyncID: "rev-1", ThreadSyncID: "thr-1", ActivitySyncID: "act-1",
+				ActorKind: "user", ActorAgentSyncID: "agent-1", Body: "looks good",
+				Createtime: 1788748996601,
+			},
+			zeroJSON: `{"review_sync_id":"","actor_kind":"","body":"","createtime":0}`,
+			fullJSON: `{"review_sync_id":"rev-1","thread_sync_id":"thr-1","activity_sync_id":"act-1",` +
+				`"actor_kind":"user","actor_agent_sync_id":"agent-1","body":"looks good","createtime":1788748996601}`,
+		},
 	}
 }
 

@@ -425,6 +425,98 @@ type MemoryPayload struct {
 	ChangedAt       int64  `json:"changed_at"`
 }
 
+// ── 审阅 ────────────────────────────────────────────────────────────────────
+
+// ReviewPayload 是 kind=review 的载荷。
+// 跨机引用全部使用同步标识与设备指纹，不含本机自增编号（#N 仅在桌面端本地有意义）。
+type ReviewPayload struct {
+	ProjectSyncID             string `json:"project_sync_id"`
+	Title                     string `json:"title"`
+	Description               string `json:"description"`
+	SourceBranch              string `json:"source_branch"`
+	BaseBranch                string `json:"base_branch"`
+	OriginKind                string `json:"origin_kind"`
+	OriginAgentSyncID         string `json:"origin_agent_sync_id,omitempty"`
+	OriginConversation        string `json:"origin_conversation,omitempty"`
+	OriginTitle               string `json:"origin_title,omitempty"`
+	OriginDeviceFingerprint   string `json:"origin_device_fingerprint,omitempty"`
+	ReviewerKind              string `json:"reviewer_kind"`
+	ReviewerAgentSyncID       string `json:"reviewer_agent_sync_id,omitempty"`
+	ReviewerConversation      string `json:"reviewer_conversation,omitempty"`
+	ReviewerDeviceFingerprint string `json:"reviewer_device_fingerprint,omitempty"`
+	HostKind                  string `json:"host_kind"`
+	HostDeviceFingerprint     string `json:"host_device_fingerprint,omitempty"`
+	HostPath                  string `json:"host_path,omitempty"`
+	IssueSyncID               string `json:"issue_sync_id,omitempty"`
+	Status                    string `json:"status"`
+	Round                     int    `json:"round"`
+	HeadSHA                   string `json:"head_sha"`
+	ApprovedHead              string `json:"approved_head,omitempty"`
+	MergedSHA                 string `json:"merged_sha,omitempty"`
+	MergeMethod               string `json:"merge_method,omitempty"`
+	UpstreamState             string `json:"upstream_state,omitempty"`
+	UpstreamError             string `json:"upstream_error,omitempty"`
+	// HumanVerdictRound 记录用户最近一次给出结论的轮次，用于判定同轮内审阅 agent
+	// 的结论是否应改变审阅状态。
+	HumanVerdictRound int   `json:"human_verdict_round"`
+	Createtime        int64 `json:"createtime"`
+	Updatetime        int64 `json:"updatetime"`
+}
+
+// ReviewCommitPayload 是审阅轮次里记录的一条提交摘要。
+type ReviewCommitPayload struct {
+	SHA     string `json:"sha"`
+	Subject string `json:"subject"`
+}
+
+// ReviewActivityPayload 是 kind=review_activity 的载荷（仅追加）。
+type ReviewActivityPayload struct {
+	ReviewSyncID     string                `json:"review_sync_id"`
+	Kind             string                `json:"kind"`
+	ActorKind        string                `json:"actor_kind"`
+	ActorAgentSyncID string                `json:"actor_agent_sync_id,omitempty"`
+	At               int64                 `json:"at"`
+	Round            int                   `json:"round"`
+	HeadSHA          string                `json:"head_sha,omitempty"`
+	BaseSHA          string                `json:"base_sha,omitempty"`
+	Commits          []ReviewCommitPayload `json:"commits,omitempty"`
+	Verdict          string                `json:"verdict,omitempty"`
+	CommentCount     int                   `json:"comment_count,omitempty"`
+	Summary          string                `json:"summary,omitempty"`
+	FixAgentSyncID   string                `json:"fix_agent_sync_id,omitempty"`
+	MergeMethod      string                `json:"merge_method,omitempty"`
+	MergedSHA        string                `json:"merged_sha,omitempty"`
+	OK               bool                  `json:"ok"`
+	Reason           string                `json:"reason,omitempty"`
+}
+
+// ReviewThreadPayload 是 kind=review_thread 的载荷：锚定在文件行范围的对话串。
+type ReviewThreadPayload struct {
+	ReviewSyncID string `json:"review_sync_id"`
+	Round        int    `json:"round"`
+	Path         string `json:"path"`
+	Side         string `json:"side"`
+	StartLine    int    `json:"start_line"`
+	EndLine      int    `json:"end_line"`
+	Snippet      string `json:"snippet"`
+	Resolved     bool   `json:"resolved"`
+	Draft        bool   `json:"draft"`
+	Createtime   int64  `json:"createtime"`
+	Updatetime   int64  `json:"updatetime"`
+}
+
+// ReviewCommentPayload 是 kind=review_comment 的载荷：挂在对话串或整体意见动态下的一条评论。
+// ThreadSyncID 与 ActivitySyncID 业务上二选一。
+type ReviewCommentPayload struct {
+	ReviewSyncID     string `json:"review_sync_id"`
+	ThreadSyncID     string `json:"thread_sync_id,omitempty"`
+	ActivitySyncID   string `json:"activity_sync_id,omitempty"`
+	ActorKind        string `json:"actor_kind"`
+	ActorAgentSyncID string `json:"actor_agent_sync_id,omitempty"`
+	Body             string `json:"body"`
+	Createtime       int64  `json:"createtime"`
+}
+
 // ── kind ↔ 载荷类型 ─────────────────────────────────────────────────────────
 
 // payloadTypes 是「哪种 kind 对应哪个载荷类型」这件事的唯一答案。
@@ -446,6 +538,10 @@ var payloadTypes = map[string]reflect.Type{
 	KindLabel:           reflect.TypeOf(LabelPayload{}),
 	KindIssue:           reflect.TypeOf(IssuePayload{}),
 	KindIssueLabel:      reflect.TypeOf(IssueLabelPayload{}),
+	KindReview:          reflect.TypeOf(ReviewPayload{}),
+	KindReviewActivity:  reflect.TypeOf(ReviewActivityPayload{}),
+	KindReviewThread:    reflect.TypeOf(ReviewThreadPayload{}),
+	KindReviewComment:   reflect.TypeOf(ReviewCommentPayload{}),
 }
 
 // PayloadFor 按对象类型造一份新的空载荷,返回的是**指针**,可以直接交给

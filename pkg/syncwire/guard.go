@@ -42,11 +42,15 @@ func (e *MissingPayloadFieldError) Unwrap() error { return ErrPayloadMissingFiel
 // 嵌套的模式键也在此列：缺了会解成零值，可能被读成放宽。正常业务里可以缺席的字段
 // （父引用、没有归属、配置里没设的键等）不在此列。
 var requiredPayloadFields = map[string][]string{
-	KindProject:     {"default_device_fingerprint"},
-	KindDepartment:  {"default_engine_profile_sync_id"},
-	KindAgent:       {"memory_enabled", "engine", "engine.exec_constraint.mode"},
-	KindIssue:       {"device_fingerprint"},
-	KindLLMProvider: {"reach", "reach.mode"},
+	KindProject:        {"default_device_fingerprint"},
+	KindDepartment:     {"default_engine_profile_sync_id"},
+	KindAgent:          {"memory_enabled", "engine", "engine.exec_constraint.mode"},
+	KindIssue:          {"device_fingerprint"},
+	KindLLMProvider:    {"reach", "reach.mode"},
+	KindReview:         {"project_sync_id", "source_branch", "base_branch", "status"},
+	KindReviewActivity: {"review_sync_id", "kind"},
+	KindReviewThread:   {"review_sync_id", "path", "side"},
+	KindReviewComment:  {"review_sync_id", "body"},
 }
 
 // GuardPayload 是同步载荷的结构守卫。kind 让唯一可携带 API Key 的

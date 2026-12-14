@@ -216,6 +216,56 @@ func requiredPayloadFieldCases() []requiredPayloadFieldCase {
 			empty:  map[string]any{"reach": map[string]any{"mode": "any"}},
 			values: map[string]any{"reach": map[string]any{"mode": "devices", "devices": []string{"sha256:dev-a"}}},
 		},
+		{
+			kind: syncwire.KindReview,
+			empty: map[string]any{
+				"project_sync_id": "",
+				"source_branch":   "",
+				"base_branch":     "",
+				"status":          "",
+			},
+			values: map[string]any{
+				"project_sync_id": "proj-1",
+				"source_branch":   "feat/review",
+				"base_branch":     "main",
+				"status":          "pending",
+			},
+		},
+		{
+			kind: syncwire.KindReviewActivity,
+			empty: map[string]any{
+				"review_sync_id": "",
+				"kind":           "",
+			},
+			values: map[string]any{
+				"review_sync_id": "rev-1",
+				"kind":           "created",
+			},
+		},
+		{
+			kind: syncwire.KindReviewThread,
+			empty: map[string]any{
+				"review_sync_id": "",
+				"path":           "",
+				"side":           "",
+			},
+			values: map[string]any{
+				"review_sync_id": "rev-1",
+				"path":           "pkg/foo.go",
+				"side":           "source",
+			},
+		},
+		{
+			kind: syncwire.KindReviewComment,
+			empty: map[string]any{
+				"review_sync_id": "",
+				"body":           "",
+			},
+			values: map[string]any{
+				"review_sync_id": "rev-1",
+				"body":           "nit: rename",
+			},
+		},
 	}
 }
 
