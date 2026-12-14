@@ -82,6 +82,7 @@ func defaultAdapters(avatar avatarTransport) map[string]adapter {
 		&agentAdapter{avatar: avatar},
 		&projectAgentAdapter{},
 		&projectLocationAdapter{},
+		&automationAdapter{},
 		&memoryAdapter{},
 		&llmProviderAdapter{},
 		&labelAdapter{},

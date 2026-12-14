@@ -171,6 +171,42 @@ func TestGuardPayload_GivenTheEngineAndDevicePayloads_PassesOnlyWithoutKeysOrLoc
 		[]byte(`{"engine":{"api_key":"sk"}}`)), syncwire.ErrPayloadCredential)
 }
 
+// TestGuardPayload_GivenAnAutomationSecretEnvValue_ThenRejected 密钥类环境变量的值只
+// 存在执行设备上（规格硬不变量）：下行载荷可以带键与「是否密钥」，但密钥项一旦
+// 带上了值，这一个载荷就带着一段本就不该离开执行设备的凭据。守卫是最后一道防线
+// ——桌面端上行前与 server 落库前跑的是同一份实现。
+func TestGuardPayload_GivenAnAutomationSecretEnvValue_ThenRejected(t *testing.T) {
+	for _, payload := range []string{
+		`{"enabled":false,"schedule_enabled":false,"schedule_timezone":"UTC","webhook_enabled":false,` +
+			`"source_enabled":false,"execution_device_fingerprint":"","session_device_fingerprint":"",` +
+			`"source_env":[{"key":"TOKEN","value":"sk-live","secret":true}]}`,
+		`{"enabled":false,"schedule_enabled":false,"schedule_timezone":"UTC","webhook_enabled":false,` +
+			`"source_enabled":false,"execution_device_fingerprint":"","session_device_fingerprint":"",` +
+			`"source_env":[{"key":"A","value":"x","secret":true},{"key":"B","value":"y","secret":false}]}`,
+		`{"enabled":false,"schedule_enabled":false,"schedule_timezone":"UTC","webhook_enabled":false,` +
+			`"source_enabled":false,"execution_device_fingerprint":"","session_device_fingerprint":"",` +
+			`"sourceEnv":[{"key":"TOKEN","value":"sk-live","secret":true}]}`,
+	} {
+		assert.ErrorIs(t, syncwire.GuardPayload(syncwire.KindAutomation, []byte(payload)),
+			syncwire.ErrPayloadSecretValue, payload)
+	}
+	for _, payload := range []string{
+		`{"enabled":false,"schedule_enabled":false,"schedule_timezone":"UTC","webhook_enabled":false,` +
+			`"source_enabled":false,"execution_device_fingerprint":"","session_device_fingerprint":"",` +
+			`"source_env":[{"key":"TOKEN","secret":true}]}`,
+		`{"enabled":false,"schedule_enabled":false,"schedule_timezone":"UTC","webhook_enabled":false,` +
+			`"source_enabled":false,"execution_device_fingerprint":"","session_device_fingerprint":"",` +
+			`"source_env":[{"key":"TOKEN","value":"","secret":true}]}`,
+		`{"enabled":false,"schedule_enabled":false,"schedule_timezone":"UTC","webhook_enabled":false,` +
+			`"source_enabled":false,"execution_device_fingerprint":"","session_device_fingerprint":"",` +
+			`"source_env":[{"key":"REGION","value":"us-east-1","secret":false}]}`,
+		`{"enabled":false,"schedule_enabled":false,"schedule_timezone":"UTC","webhook_enabled":false,` +
+			`"source_enabled":false,"execution_device_fingerprint":"","session_device_fingerprint":""}`,
+	} {
+		assert.NoError(t, syncwire.GuardPayload(syncwire.KindAutomation, []byte(payload)), payload)
+	}
+}
+
 // requiredPayloadFieldCases 是「哪些字段是必填」的唯一测试表：每个 kind 一份所有
 // 必填字段明确为空的最小载荷，以及一份带真实取值的载荷。缺失、JSON null、明确空值、
 // 有值四种情形由同一张表驱动。
@@ -215,6 +251,27 @@ func requiredPayloadFieldCases() []requiredPayloadFieldCase {
 			kind:   syncwire.KindLLMProvider,
 			empty:  map[string]any{"reach": map[string]any{"mode": "any"}},
 			values: map[string]any{"reach": map[string]any{"mode": "devices", "devices": []string{"sha256:dev-a"}}},
+		},
+		{
+			kind: syncwire.KindAutomation,
+			empty: map[string]any{
+				"enabled":                      false,
+				"schedule_enabled":             false,
+				"schedule_timezone":            "",
+				"webhook_enabled":              false,
+				"source_enabled":               false,
+				"execution_device_fingerprint": "",
+				"session_device_fingerprint":   "",
+			},
+			values: map[string]any{
+				"enabled":                      true,
+				"schedule_enabled":             true,
+				"schedule_timezone":            "Asia/Shanghai",
+				"webhook_enabled":              true,
+				"source_enabled":               true,
+				"execution_device_fingerprint": "sha256:dev-a",
+				"session_device_fingerprint":   "sha256:dev-b",
+			},
 		},
 	}
 }

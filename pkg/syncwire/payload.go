@@ -425,6 +425,60 @@ type MemoryPayload struct {
 	ChangedAt       int64  `json:"changed_at"`
 }
 
+// ── 自动化 ──────────────────────────────────────────────────────────────────
+
+// AutomationPayload 是 kind=automation 的载荷。
+//
+// 规格「同步范围」：除密钥类环境变量的值、数据源 state、去重记录、下次 / 上次检查
+// 时间与运行记录之外，定义的其余部分都随账号同步。那些本机列不进载荷（StateJSON /
+// NextRunAt / LastCheckedAt / runs / seen keys），密钥值也不进。
+//
+// 执行归属与任务同一套写法：项目 / Agent / 引擎配置用同步标识，会话设备用承载者
+// 指纹，供应商与模型是稳定字符串键。ExecutionDeviceFingerprint 是这条自动化的执行
+// 设备（定时、拉取远程触发、跑数据源脚本的那台桌面端）；空串是上行前就消掉的——
+// 上行端会把「未登录时创建」解释成本机指纹，不让一个空值在别的设备上变成「谁都能跑」。
+//
+// SourceEnv 是结构化数组而不是 JSON 字符串：密钥项只带 key 与 secret，value 在线上
+// 缺席（omitempty）。GuardPayload 把「secret 为真却带着非空值」单独拒掉。
+type AutomationPayload struct {
+	Name    string `json:"name"`
+	Enabled bool   `json:"enabled"`
+	// ExecutionDeviceFingerprint 是执行设备（承载者指纹）。必填：空串是明确的「用
+	// 本机」，键不在是损坏的载荷。
+	ExecutionDeviceFingerprint string `json:"execution_device_fingerprint"`
+
+	ScheduleEnabled  bool   `json:"schedule_enabled"`
+	ScheduleCron     string `json:"schedule_cron"`
+	ScheduleTimezone string `json:"schedule_timezone"`
+
+	WebhookEnabled bool `json:"webhook_enabled"`
+
+	SourceEnabled         bool               `json:"source_enabled"`
+	SourceInterpreter     string             `json:"source_interpreter"`
+	SourceInterpreterPath string             `json:"source_interpreter_path"`
+	SourceScript          string             `json:"source_script"`
+	SourceEnv             []AutomationEnvVar `json:"source_env"`
+
+	ProjectSyncID       string `json:"project_sync_id,omitempty"`
+	AgentSyncID         string `json:"agent_sync_id,omitempty"`
+	EngineProfileSyncID string `json:"engine_profile_sync_id,omitempty"`
+	// SessionDeviceFingerprint 是自动化开出的会话指派的设备（承载者指纹，空 = 按
+	// 派发规则自动选）。必填：空串是明确的「自动」，键不在是损坏的载荷。
+	SessionDeviceFingerprint string `json:"session_device_fingerprint"`
+	LLMProviderKey           string `json:"llm_provider_key"`
+	LLMModelKey              string `json:"llm_model_key"`
+	PermissionMode           string `json:"permission_mode"`
+	Prompt                   string `json:"prompt"`
+}
+
+// AutomationEnvVar 是数据源脚本环境变量的一项。Secret 为真时 Value 只存在于执行
+// 设备上，线上缺席。
+type AutomationEnvVar struct {
+	Key    string `json:"key"`
+	Value  string `json:"value,omitempty"`
+	Secret bool   `json:"secret"`
+}
+
 // ── kind ↔ 载荷类型 ─────────────────────────────────────────────────────────
 
 // payloadTypes 是「哪种 kind 对应哪个载荷类型」这件事的唯一答案。
@@ -441,6 +495,7 @@ var payloadTypes = map[string]reflect.Type{
 	KindDeviceCLIPath:   reflect.TypeOf(DeviceCLIPathPayload{}),
 	KindProjectAgent:    reflect.TypeOf(ProjectAgentPayload{}),
 	KindProjectLocation: reflect.TypeOf(ProjectLocationPayload{}),
+	KindAutomation:      reflect.TypeOf(AutomationPayload{}),
 	KindMemory:          reflect.TypeOf(MemoryPayload{}),
 	KindLLMProvider:     reflect.TypeOf(LLMProviderPayload{}),
 	KindLabel:           reflect.TypeOf(LabelPayload{}),

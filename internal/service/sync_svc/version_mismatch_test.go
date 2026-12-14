@@ -96,12 +96,12 @@ func TestSyncOnce_GivenPaused_RechecksHealthzBeforeDoingAnySyncWork(t *testing.T
 	gate := withVersionGate(h, &syncwire.VersionMismatch{ServerVersion: otherSyncVersion, ClientVersion: syncwire.ContractVersion})
 
 	// 仍然不同：这一轮一行都不发，展示的版本更新为最新一次 healthz 的答案。
-	gate.next = &syncwire.VersionMismatch{ServerVersion: "0.3.0", ClientVersion: syncwire.ContractVersion}
+	gate.next = &syncwire.VersionMismatch{ServerVersion: "9.9.9", ClientVersion: syncwire.ContractVersion}
 	err := h.svc.SyncOnce(context.Background())
 	require.Error(t, err)
 	var mismatch *syncwire.VersionMismatchError
 	require.ErrorAs(t, err, &mismatch)
-	assert.Equal(t, "0.3.0", mismatch.ServerVersion)
+	assert.Equal(t, "9.9.9", mismatch.ServerVersion)
 	assert.Equal(t, 1, gate.checkCount())
 	assert.Empty(t, h.transport.pushed)
 	assert.Empty(t, h.transport.pulledAt)
@@ -109,7 +109,7 @@ func TestSyncOnce_GivenPaused_RechecksHealthzBeforeDoingAnySyncWork(t *testing.T
 	status, err := h.svc.Status(context.Background())
 	require.NoError(t, err)
 	require.NotNil(t, status.VersionMismatch)
-	assert.Equal(t, "0.3.0", status.VersionMismatch.ServerVersion)
+	assert.Equal(t, "9.9.9", status.VersionMismatch.ServerVersion)
 	assert.Equal(t, syncwire.ContractVersion, status.VersionMismatch.ClientVersion)
 
 	// healthz 够不着：网络错误，保留暂停和上一次已知版本，不冒充新的版本不一致。
@@ -121,7 +121,7 @@ func TestSyncOnce_GivenPaused_RechecksHealthzBeforeDoingAnySyncWork(t *testing.T
 	status, err = h.svc.Status(context.Background())
 	require.NoError(t, err)
 	require.NotNil(t, status.VersionMismatch)
-	assert.Equal(t, "0.3.0", status.VersionMismatch.ServerVersion)
+	assert.Equal(t, "9.9.9", status.VersionMismatch.ServerVersion)
 
 	// healthz 一致：清掉暂停，这一轮照常跑。
 	gate.checkErr = nil
