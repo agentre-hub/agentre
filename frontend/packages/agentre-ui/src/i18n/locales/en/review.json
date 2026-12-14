@@ -1,0 +1,149 @@
+{
+  "review": {
+    "navBadge": "Reviews ({{count}} need you)",
+    "title": "Reviews",
+    "summary": "{{mine}} need you · {{open}} open",
+    "newReview": "New review",
+    "retry": "Retry",
+    "status": {
+      "pending": "Pending",
+      "changes": "Changes requested",
+      "approved": "Approved",
+      "merged": "Merged",
+      "closed": "Closed",
+      "all": "All"
+    },
+    "statusFilter": "Status",
+    "host": {
+      "server": "Agentre hosted",
+      "local": "This machine",
+      "device": "Device",
+      "offline": "Offline"
+    },
+    "me": "Me",
+    "reviewer": "Reviewer",
+    "reviewing": "reviewing",
+    "origin": "From",
+    "originMe": "Opened by me",
+    "round": "Round {{n}}",
+    "unresolved": "{{count}} unresolved",
+    "empty": {
+      "none": "No reviews yet",
+      "noMatches": "No reviews match",
+      "clear": "Clear filters"
+    },
+    "back": "Reviews",
+    "tabs": {
+      "overview": "Overview",
+      "files": "Files"
+    },
+    "range": {
+      "label": "Range",
+      "all": "All changes (round {{n}})",
+      "incremental": "Since last round ({{from}} → {{to}})",
+      "round": "Round {{n}}"
+    },
+    "noDescription": "No description",
+    "timeline": "Activity",
+    "description": "Description",
+    "tl": {
+      "created": "opened the review",
+      "pushed": "pushed round {{round}} · {{count}} commits",
+      "submittedChanges": "Round {{round}}: changes requested · {{count}} comments",
+      "submittedApprove": "Round {{round}}: approved · {{count}} comments",
+      "fixBy": "Handed to {{name}}",
+      "merged": "merged into {{base}} ({{method}})",
+      "upstreamOk": "pushed upstream",
+      "upstreamFail": "upstream push failed",
+      "closed": "closed the review",
+      "closedBy": "Closed by {{name}}",
+      "reopened": "reopened the review"
+    },
+    "method": {
+      "squash": "Squash and merge",
+      "merge": "Create a merge commit"
+    },
+    "thread": {
+      "replies": "{{count}} replies",
+      "collapse": "Collapse",
+      "outdated": "Outdated",
+      "replyPlaceholder": "Reply…",
+      "reply": "Reply"
+    },
+    "comment": {
+      "lineOne": "Line {{line}}",
+      "lineRange": "Lines {{start}}–{{end}}",
+      "base": "Left",
+      "draft": "Pending",
+      "staleHint": "These lines changed after this comment",
+      "resolved": "Resolved",
+      "resolve": "Resolve",
+      "reopen": "Reopen",
+      "edit": "Edit",
+      "delete": "Delete",
+      "placeholder": "Write a comment",
+      "cancel": "Cancel",
+      "add": "Add",
+      "save": "Save"
+    },
+    "submit": {
+      "title": "Submit review",
+      "collapse": "Collapse",
+      "fixer": "Fixed by",
+      "summary": "Overall comment",
+      "changes": "Request changes",
+      "approve": "Approve",
+      "pickFixer": "Pick an agent",
+      "sent": "Round {{round}} submitted",
+      "drafts": "{{count}} pending comments"
+    },
+    "ready": {
+      "button": "Request re-review",
+      "approvedNewCommits": "{{count}} new commits since approval"
+    },
+    "merge": {
+      "button": "Merge",
+      "refused": "Can't merge",
+      "conflict": "Conflicts with {{base}}: {{detail}}",
+      "baseCheckedOut": "Base is checked out: {{detail}}",
+      "sourceMoved": "Source branch has new commits; request re-review first",
+      "hostUnavailable": "Host is currently unavailable",
+      "done": "Merged into {{base}}",
+      "doneBy": "Merged into {{base}} by {{name}}",
+      "retry": "Retry push",
+      "upstreamOk": "Pushed upstream"
+    },
+    "hostUnavailable": {
+      "offline": "{{name}} is offline; changes are unavailable",
+      "outdated": "Upgrade {{name}} to view changes",
+      "hosting": "Hosted repository is temporarily unavailable",
+      "missing": "Branch or repository not found",
+      "retry": "Retry",
+      "threads": "Comments"
+    },
+    "actions": {
+      "more": "More",
+      "close": "Close review",
+      "reopen": "Reopen"
+    },
+    "newDialog": {
+      "title": "New review",
+      "source": "Source branch",
+      "base": "Base",
+      "titleField": "Title",
+      "titlePlaceholder": "What does this change do",
+      "description": "Description (optional)",
+      "reviewer": "Reviewer",
+      "reviewerMe": "Me",
+      "create": "Create",
+      "pickBranch": "Pick a branch"
+    },
+    "task": {
+      "label": "Task",
+      "pick": "Link task",
+      "search": "Search tasks",
+      "noMatch": "No matching tasks",
+      "chipTitle": "Show {{title}} on the board"
+    }
+  }
+}

@@ -1,0 +1,149 @@
+{
+  "review": {
+    "navBadge": "审阅（{{count}} 个待你处理）",
+    "title": "审阅",
+    "summary": "{{mine}} 个待你处理 · {{open}} 个进行中",
+    "newReview": "新建审阅",
+    "retry": "重试",
+    "status": {
+      "pending": "待审",
+      "changes": "需修改",
+      "approved": "已通过",
+      "merged": "已合并",
+      "closed": "已关闭",
+      "all": "全部"
+    },
+    "statusFilter": "状态",
+    "host": {
+      "server": "Agentre 托管",
+      "local": "本机",
+      "device": "设备",
+      "offline": "离线"
+    },
+    "me": "我",
+    "reviewer": "审阅人",
+    "reviewing": "审阅中",
+    "origin": "来源",
+    "originMe": "我发起",
+    "round": "第 {{n}} 轮",
+    "unresolved": "{{count}} 条未解决",
+    "empty": {
+      "none": "还没有审阅",
+      "noMatches": "没有符合条件的审阅",
+      "clear": "清除筛选"
+    },
+    "back": "审阅",
+    "tabs": {
+      "overview": "概览",
+      "files": "文件"
+    },
+    "range": {
+      "label": "看哪一段",
+      "all": "全部改动（第 {{n}} 轮）",
+      "incremental": "自上一轮以来（第 {{from}} → {{to}} 轮）",
+      "round": "第 {{n}} 轮"
+    },
+    "noDescription": "没有描述",
+    "timeline": "动态",
+    "description": "描述",
+    "tl": {
+      "created": "发起了审阅",
+      "pushed": "推送了第 {{round}} 轮 · {{count}} 个提交",
+      "submittedChanges": "第 {{round}} 轮：需修改 · {{count}} 条评论",
+      "submittedApprove": "第 {{round}} 轮：通过 · {{count}} 条评论",
+      "fixBy": "交给 {{name}} 修改",
+      "merged": "合并到 {{base}} · {{method}}",
+      "upstreamOk": "已推送到上游",
+      "upstreamFail": "推送上游失败",
+      "closed": "关闭了审阅",
+      "closedBy": "由 {{name}} 关闭",
+      "reopened": "重新打开了审阅"
+    },
+    "method": {
+      "squash": "Squash 合并",
+      "merge": "创建合并提交"
+    },
+    "thread": {
+      "replies": "{{count}} 条回复",
+      "collapse": "收起",
+      "outdated": "已过时",
+      "replyPlaceholder": "回复…",
+      "reply": "回复"
+    },
+    "comment": {
+      "lineOne": "第 {{line}} 行",
+      "lineRange": "第 {{start}}–{{end}} 行",
+      "base": "左侧",
+      "draft": "未提交",
+      "staleHint": "写下这条评论之后，这几行又被改过",
+      "resolved": "已解决",
+      "resolve": "标记已解决",
+      "reopen": "重新打开",
+      "edit": "编辑",
+      "delete": "删除",
+      "placeholder": "写评论",
+      "cancel": "取消",
+      "add": "添加",
+      "save": "保存"
+    },
+    "submit": {
+      "title": "提交意见",
+      "collapse": "收起",
+      "fixer": "修改人",
+      "summary": "整体意见",
+      "changes": "需修改",
+      "approve": "通过",
+      "pickFixer": "选择 Agent",
+      "sent": "已提交第 {{round}} 轮审阅",
+      "drafts": "{{count}} 条未提交的评论"
+    },
+    "ready": {
+      "button": "请求重审",
+      "approvedNewCommits": "通过后又有 {{count}} 个新提交"
+    },
+    "merge": {
+      "button": "合并",
+      "refused": "无法合并",
+      "conflict": "与 {{base}} 有冲突：{{detail}}",
+      "baseCheckedOut": "基线分支正被检出：{{detail}}",
+      "sourceMoved": "通过后源分支有新提交，请先请求重审",
+      "hostUnavailable": "宿主当前不可用",
+      "done": "已合并到 {{base}}",
+      "doneBy": "由 {{name}} 合并到 {{base}}",
+      "retry": "重试推送",
+      "upstreamOk": "已推送到上游"
+    },
+    "hostUnavailable": {
+      "offline": "{{name}} 离线，暂时看不到改动",
+      "outdated": "需要升级 {{name}} 才能查看改动",
+      "hosting": "托管仓库暂时无法访问",
+      "missing": "找不到该分支或仓库",
+      "retry": "重试",
+      "threads": "评论"
+    },
+    "actions": {
+      "more": "更多操作",
+      "close": "关闭审阅",
+      "reopen": "重新打开"
+    },
+    "newDialog": {
+      "title": "新建审阅",
+      "source": "源分支",
+      "base": "基线",
+      "titleField": "标题",
+      "titlePlaceholder": "这次改动做了什么",
+      "description": "描述（可选）",
+      "reviewer": "审阅人",
+      "reviewerMe": "我",
+      "create": "创建",
+      "pickBranch": "选择分支"
+    },
+    "task": {
+      "label": "任务",
+      "pick": "关联任务",
+      "search": "搜索任务",
+      "noMatch": "没有匹配的任务",
+      "chipTitle": "在看板中查看 {{title}}"
+    }
+  }
+}

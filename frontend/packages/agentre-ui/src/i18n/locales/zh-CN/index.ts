@@ -10,6 +10,7 @@ import onboarding from "./onboarding.json";
 import org from "./org.json";
 import portForward from "./port-forward.json";
 import projects from "./projects.json";
+import review from "./review.json";
 import sessionCleanup from "./session-cleanup.json";
 import session from "./session.json";
 import transcript from "./transcript.json";
@@ -25,6 +26,7 @@ export default {
   ...org,
   ...portForward,
   ...projects,
+  ...review,
   ...sessionCleanup,
   ...session,
   ...transcript,
