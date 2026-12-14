@@ -38,7 +38,10 @@ pkg/                           (externally reusable packages: agentred, claudeco
                                 pkg/syncwire is a second shared module — the desktop <-> server workspace-sync
                                 HTTP/JSON contract (version 0.2.0, shared header/code/healthz field) plus the
                                 device-facts, engine-snapshot and lease types and the shared dispatch function
-                                (syncwire/dispatch); two protocols, two modules)
+                                (syncwire/dispatch); two protocols, two modules.
+                                pkg/gitkit is a third shared module (stdlib only) — system git primitives
+                                (heads, commits, range diff, file-at-commit, worktree-free merge, fetch/push)
+                                shared by the desktop, agentred and agentre-server)
 frontend/                      (React 19 + TS + Vite + Tailwind; wailsjs/ is wails-generated, gitignored)
   packages/agentre-ui/         (@agentre-hub/agentre-ui —— the shared frontend layer, also consumed by agentre-server;
                                 design tokens + transcript renderer + data contract. See below and frontend.md)
