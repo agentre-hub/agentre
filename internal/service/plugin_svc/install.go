@@ -1,6 +1,7 @@
 package plugin_svc
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -1060,6 +1061,16 @@ func summarizeServers(servers []syncwire.PluginManifestServer) string {
 		}
 	}
 	return strings.Join(parts, "; ")
+}
+
+func summarizeRequiredConfig(items []syncwire.PluginConfigItem) string {
+	var names []string
+	for _, it := range items {
+		if it.Required {
+			names = append(names, cmp.Or(it.Title, it.Key))
+		}
+	}
+	return strings.Join(names, ", ")
 }
 
 func hasStdioServer(servers []syncwire.PluginManifestServer) bool {

@@ -506,7 +506,13 @@ func TestPluginSvc_SyncDeleteCleansOrphanedSecretsAndMarketCatalogInstall(t *tes
 	plugSubdir := filepath.Join(marketDir, "plugins", "demo-plug")
 	require.NoError(t, os.MkdirAll(plugSubdir, 0o755))
 	writePluginFiles(t, plugSubdir, "demo-plug", "1.0.0", []string{"network"}, nil)
-	indexRaw := `{"plugins":[{"id":"demo-plug","path":"plugins/demo-plug"}]}`
+	appSubdir := filepath.Join(marketDir, "apps", "demo-app")
+	require.NoError(t, os.MkdirAll(appSubdir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(appSubdir, "app.json"), []byte(`{
+		"id":"demo-app","name":"Demo App","version":"1.0.0","kind":"program","run":["node","server.mjs"],"entry":"/",
+		"config":{"REGION":{"title":"Region","type":"string","required":true},"NOTE":{"title":"Note","type":"string"}}
+	}`), 0o600))
+	indexRaw := `{"plugins":[{"id":"demo-plug","path":"plugins/demo-plug"}],"apps":[{"id":"demo-app","path":"apps/demo-app"}]}`
 	require.NoError(t, os.WriteFile(filepath.Join(marketDir, "index.json"), []byte(indexRaw), 0o600))
 	runGit(t, marketDir, "add", ".")
 	runGit(t, marketDir, "commit", "-m", "init market")
@@ -525,9 +531,16 @@ func TestPluginSvc_SyncDeleteCleansOrphanedSecretsAndMarketCatalogInstall(t *tes
 	// 1. 拉取市场目录并从市场安装插件。
 	cat, err := svc.GetCatalog(ctx, true)
 	require.NoError(t, err)
-	require.Len(t, cat.Items, 1)
+	require.Len(t, cat.Items, 2)
 	assert.Equal(t, "demo-plug", cat.Items[0].Key)
 	assert.True(t, cat.Items[0].Official)
+	assert.Equal(t, "Token", cat.Items[0].NeedsConfigSummary)
+
+	// 应用与插件一样会在设备上运行程序，安装确认要说得出命令与必填项。
+	assert.Equal(t, "demo-app", cat.Items[1].Key)
+	assert.Equal(t, "node server.mjs", cat.Items[1].RunsSummary)
+	assert.True(t, cat.Items[1].RunsSubprocess)
+	assert.Equal(t, "Region", cat.Items[1].NeedsConfigSummary)
 
 	inst, err := svc.InstallFromMarket(ctx, plugin_svc.InstallMarketInput{Item: cat.Items[0]})
 	require.NoError(t, err)

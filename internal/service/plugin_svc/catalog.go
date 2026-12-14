@@ -240,9 +240,16 @@ func (s *Service) catalogEntryToItem(
 		item.Events = slices.Clone(entry.Manifest.Events)
 		item.RunsSummary = summarizeServers(entry.Manifest.Servers)
 		item.RunsSubprocess = hasStdioServer(entry.Manifest.Servers)
+		item.NeedsConfigSummary = summarizeRequiredConfig(entry.Manifest.Config)
 		if manifestRequiresDevicePlacement(*entry.Manifest) {
 			item.PlacementRequired = syncwire.PluginPlacementDevice
 		}
+	}
+
+	if entry.AppKind == syncwire.AppKindProgram {
+		item.RunsSummary = strings.Join(entry.Run, " ")
+		item.RunsSubprocess = true
+		item.NeedsConfigSummary = summarizeRequiredConfig(entry.Config)
 	}
 
 	if entry.Kind == pluginstore.KindPlugin {
