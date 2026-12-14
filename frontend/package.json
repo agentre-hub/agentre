@@ -47,7 +47,6 @@
     "react-router-dom": "^7.15.0",
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1",
-    "simple-intelligent-ui": "github:agentre-hub/simple-intelligent-ui#55ef86f53559b303c0004ea5a90d4ab4715fabff",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.6.0",
     "zustand": "^5.0.13"

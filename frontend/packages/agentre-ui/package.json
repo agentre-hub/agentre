@@ -47,7 +47,6 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-i18next": "^17.0.0",
-    "simple-intelligent-ui": "*",
     "sonner": "^2.0.0"
   },
   "dependencies": {
@@ -66,6 +65,7 @@
     "react-markdown": "^10.1.0",
     "rehype-highlight": "^7.0.2",
     "remark-gfm": "^4.0.1",
+    "simple-intelligent-ui": "0.2.1",
     "tailwind-merge": "^3.6.0"
   },
   "devDependencies": {
@@ -88,7 +88,6 @@
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "react-i18next": "^17.0.8",
-    "simple-intelligent-ui": "github:agentre-hub/simple-intelligent-ui#55ef86f53559b303c0004ea5a90d4ab4715fabff",
     "sonner": "^2.0.7",
     "typescript": "^5.9.3",
     "vitest": "^4.1.1"

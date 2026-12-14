@@ -6,90 +6,68 @@ description: "Answer format for Agentre chat: how to put an interactive card ins
 # 在回答里画卡片
 
 <!-- outside-agentre:begin -->
-## 先确认标记
-
-运行 `printenv AGENTRE_UI`；没有输出就不在 Agentre 里，改用文字，不提卡片。
+先 `printenv AGENTRE_UI`；无输出改文字，不提卡片。
 
 <!-- outside-agentre:end -->
-## 什么时候画 / 不画
+## 什么时候画
 
-- **画**：结果依赖可调数字或条件；比较方案；看趋势、占比或异常；讲先后步骤；要用户选择或填写几项。
-- **不画**：一两句说清的回答、改代码、查错、执行任务；长报告和简单表格用 Markdown。
+- **画**：参数测算、对比、趋势/占比/区间/异常、分步/多视图、多项选填。**不画**：短答、改代码、查错、执行任务；长报告用 Markdown；长期/分享用 `agentre-app`。
+- **结论由算式从原始数据算出，不手写推断出的数字**；示例标明示例；无依据百分比不画；正文不复述卡片。
+- **禁 `type="password"`**（密码框关整卡算式）；密钥走插件配置。
 
-## 规则
+## 语法
 
-- **结论由算式从原始数据算出，不手写推断出的数字。** 可推导的数写 `{算式}` 或 `<calc>` 当场重算。
-- **示例数据标明是示例**；无依据的百分比不画；不在卡片里收集密钥、令牌或口令。
-- 正文不复述卡片已有内容。
-
-## 写法
-
-正文直接写 `<card title="…" subtitle="…" badge="…" tone="success|info|warning|danger|neutral">…</card>`（不要用代码围栏包住），与前后文字按序交错显示。卡内照常写 Markdown（段落、列表、表格、`---`、图片，外部图片默认点击加载）及组件：
+直写 `<card title subtitle badge tone="success|info|warning|danger|neutral">…</card>`（不加围栏），内可用 Markdown（表格、`---`、HTTPS 图点击加载）：
 
 - **展示**：
-  - `<stat label="名" value="数" unit="单位" note="说明" tone="good|bad|neutral" trend="1,2,3" />`
-  - `<badge tone="success|info|warning|danger|neutral">词</badge>`（可用于标题、条目、段落、列表或表格）
-  - `<item icon="图标" title="题" sub="小字" badge="状态" tone="…" />`（右侧选一：`badge`/`value`/子 `<button>`；图标：`check`/`alert`/`clock`/`user`/`doc`/`file`/`star`/`info`）
-  - `<progress steps="步1|步2|步3" current="2" />` 或 `<progress value="8" total="12" />`
-  - `<share unit="单位" style="ring|bar"><part label="名" value="数" sub="小字" /></share>`
-  - `<trend labels="1月|2月" values="12|15" unit="单位" style="line|bar" />` 或 `<trend x="字段" from="0" to="100" unit="单位"><series label="名" value="{算式}" /></trend>`
-  - `<bars unit="单位" sort="desc"><part label="名" value="数" sub="小字" /></bars>`
-  - `<timeline><event time="时间" title="事件" sub="说明" tone="success|warning|danger" /></timeline>`
-  - `<callout tone="info|warning|danger" title="题">内容</callout>`
-  - `<columns><col>…</col></columns>`、`<details><summary>题</summary>…</details>`、`<steps title="题"><step title="步名">…</step></steps>`
-- **交互**（字段 `name` 唯一）：
-  - `<slider name="…" label="…" min="0" max="100" step="1" default="50" unit="单位" />`
-  - `<input name="…" label="…" type="text|multiline|number" placeholder="…" required />`
-  - `<choice name="…" label="…" options="A|B|C" default="A" required />`（可选 `multiple`、`allow-custom`、`display="chips|dropdown"`）
-  - `<date name="…" label="…" />`、`<time name="…" label="…" />`、`<datetime name="…" label="…" />`、`<toggle name="…" label="…" checked />`
-  - `<button primary|danger|ghost submit action="…">动作</button>`、`<button ghost url="https://…">外链</button>`
-- **算式与模式**：
-  - `{算式}` 支持 `+ - * / % ^`、比较、`&& || !`、`?:` 和 `min/max/round/floor/ceil/abs/sqrt/pow/exp/ln/log10/sum/avg/if`；`<calc name="…" value="{…}" />` 声明隐藏中间量；`<when test="{…}">…</when>` 条件显示；算不出显示 `—`。
-  - 有按钮 = 提问卡（改字段仅重算存草稿，点按钮回话并定格）；无按钮有字段 = 实时测算（不定格）；仅一道单选无按钮 = 选项即按钮。
+  - `<stat label value unit note tone="good|bad|neutral" trend="1,2,3" icon badge badge-tone />`；`<stats layout="grid">`（2–6）。
+  - `<badge tone="success|info|warning|danger|neutral">词</badge>` / `<badge text tone />`（内联）。
+  - `<item icon|thumb title sub />` 右侧选一：`badge`+`tone`、`value`（`value-sub`/`value-tone`）、`rating="0–5"`、子 `<button>`。图标 `check/alert/clock/user/doc/file/star/info`。
+  - `<progress steps="a|b|c" current="2" />` 或 `value`+`total`；`<share unit style="ring|bar"><part label value sub /></share>`；`<bars unit sort="desc"><part label value sub /></bars>`；`<bars mode="range" unit><part label min max sub /></bars>`（2–30，min≤max，省 `sort`/`value`）。
+  - `<trend labels="1月|2月" values="12|15" unit style="line|bar" />` / `<trend x from to points unit><series label value="{…}" /></trend>`。
+  - `<timeline><event time title sub tone /></timeline>`；`<callout tone="info|success|warning|danger" title badge badge-tone>…<button /></callout>`（≤1 按钮）。
+  - `<columns weights="2 1"><col>…</col></columns>`；连续 `<details>` 手风琴，首项 `controls`、`subtitle`。
+  - 根级：`<tabs label><tab label>…</tab></tabs>`（2–6 纯展示）；`<steps initial="1"><step title>…</step></steps>`（2–10）；`<flashcards title><flash front back hint /></flashcards>`（2–30）；`<carousel title><slide title cover="https://…" source subtitle value rating badge points="a|b"><button /></slide></carousel>`（2–10）；`<collage>`（2–12 HTTPS 图，连续自动拼贴，`---` 隔开）。
+- **交互**（`name` 唯一，1–64）：
+  - `<slider name label min max step default unit />`（0/100/1，1–10000 格，刻度对齐）；`<rating name label default required />`（1–5 星）。
+  - `<input name label type="text|multiline|number" placeholder required />`；`<choice name label options="A|B" default multiple allow-custom display="chips|dropdown" required />`。
+  - `<date/>` `<time/>` `<datetime/>` `<toggle name label checked hint />`；`<checklist title reset="false"><toggle /></checklist>`（2–30）。
+  - `<button primary|danger|ghost submit action hint>动作</button>`、`<button ghost url="https://…">外链</button>`（url 勿混 action/submit）。
+  - 分页：`<card paged>` / 末尾 `<form name paged>`（2–20 题+1 `submit`）。有按钮=定格；无按钮=测算；单选无按钮=快捷按钮。
+- **算式与限制**：
+  - `{算式}`：`+ - * / % ^`、`== != < > <= >=`（禁连写，写 `1<x&&x<10`）、`&& || !`、`?:`、`min/max/round/floor/ceil/abs/sqrt/pow/exp/ln/log10/sum/avg/if`（`round` −10..10）；根级 `<calc name value="{…}" />`；错显 `—`。
+  - `<when test="{…}">`、`<steps>` 仅根级，每块 1–24 纯展示（禁字段/按钮/链接/图/开关/容器）。
+  - 上限：单式 ≤500、全卡 ≤200 槽/节点、≤100 KiB、深 ≤4；曲线用滑块/评分/数字，1–3 系列，2–100 点。
 
-## 3 个短例子
-
-### 1. 滑块换算
+## 示例
 
 ```xml
-<card title="对象存储费用估算" subtitle="示例单价，拖动滑块实时重算">
-<calc name="monthly" value="{round(gb * 0.12 + req * 0.01, 2)}" />
-<calc name="yearly" value="{round(monthly * 12, 2)}" />
-<slider name="gb" label="月均存储" min="100" max="5000" step="100" default="1000" unit="GB" />
-<slider name="req" label="月请求量" min="10" max="1000" step="10" default="200" unit="万次" />
-<stat label="预估月费" value="{monthly}" unit="元" note="年费约 {yearly} 元" tone="{monthly > 300 ? 'bad' : 'good'}" />
-<when test="{gb >= 2000}">
-<callout tone="info" title="冷热分层">容量达 {gb} GB，冷数据转归档可降本。</callout>
-</when>
-<trend title="月费曲线" unit="元" x="gb" from="100" to="5000">
-  <series label="标准存储" value="{monthly}" />
-</trend>
+<card title="存储估算" subtitle="示例">
+<calc name="m" value="{round(gb*0.12+req*0.01,2)}" />
+<slider name="gb" label="存储" min="100" max="5000" step="100" default="1000" unit="GB" />
+<slider name="req" label="请求" min="10" max="1000" step="10" default="200" unit="万" />
+<stat label="月费" value="{m}" unit="元" tone="{m>300?'bad':'good'}" />
+<when test="{gb>=2000}"><callout tone="info">{gb} GB 可归档。</callout></when>
+<trend title="曲线" unit="元" x="gb" from="100" to="5000"><series label="标准" value="{m}" /></trend>
 </card>
 ```
 
-### 2. 方案对比
-
 ```xml
-<card title="缓存方案对比" subtitle="示例指标，选定后继续出方案" badge="待选定" tone="info">
-| 方案 | 延迟 | 运维成本 | 适用场景 |
-| --- | --- | --- | --- |
-| 进程内 | 极低 | <badge tone="success">最低</badge> | 单机只读配置 |
-| Redis 单点 | 低 | <badge tone="info">中等</badge> | 多实例共享 |
-| Redis 集群 | 低 | <badge tone="warning">较高</badge> | 大容量高可用 |
-<choice name="plan" label="选择方案" options="进程内|Redis 单点|Redis 集群" default="Redis 单点" required />
-<button primary submit action="pick_cache">按此方案继续</button>
+<card title="缓存评估" subtitle="示例" badge="待选" tone="info">
+<tabs label="视角">
+<tab label="指标"><stats layout="grid"><stat label="延迟" value="1.2" unit="ms" icon="clock" badge="低" badge-tone="success" /><stat label="月费" value="320" unit="元" /></stats><bars mode="range" unit="ms"><part label="进程内" min="0.1" max="0.5" /><part label="Redis" min="0.8" max="2.4" /></bars></tab>
+<tab label="明细"><item title="运维" value="中" value-sub="需监控" value-tone="neutral" /></tab>
+</tabs>
+<choice name="plan" label="方案" options="进程内|Redis" default="Redis" required />
+<rating name="prio" label="优先级" default="4" required />
+<button primary submit action="pick">继续</button>
 </card>
 ```
 
-### 3. 分步讲解
-
 ```xml
-<card title="零停机数据库迁移">
-<steps title="执行顺序">
-<step title="双写新旧列">上线双写代码，读路径仍走旧列。</step>
-<step title="回填并切换">分批回填历史记录，校验后切读新列。</step>
-<step title="清理旧列">稳定运行一个周期后再删旧列。</step>
-</steps>
-<callout tone="warning" title="回滚前提">切换读路径前保持双写，便于随时回退。</callout>
+<card title="迁移">
+<steps initial="1"><step title="双写">写新旧列。</step><step title="切读">切新列。</step></steps>
+<checklist title="核对"><toggle name="d" label="双写" checked /><toggle name="b" label="备份" /></checklist>
+<callout tone="warning" badge="必看" badge-tone="warning">切读前双写。</callout>
 </card>
 ```

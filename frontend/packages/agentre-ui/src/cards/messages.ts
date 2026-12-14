@@ -3,12 +3,42 @@ import type { CardMessages } from "simple-intelligent-ui/react";
 
 import { useUiTranslation } from "../i18n";
 
-/** 把卡片库的全部提示词接入共享包 i18n（显式静态 key，供单测机械核对双语覆盖）。 */
-export function useCardMessages(): CardMessages {
+/** 把卡片库的全部提示词接入共享包 i18n（显式静态 key，供类型与单测机械核对双语全覆盖）。 */
+export function useCardMessages(): Required<CardMessages> {
   const { t, i18n } = useUiTranslation();
 
-  return React.useMemo<CardMessages>(
+  return React.useMemo<Required<CardMessages>>(
     () => ({
+      tabsLabel: t("cards.messages.tabsLabel"),
+      checklistProgress: t("cards.messages.checklistProgress"),
+      restoreChecks: t("cards.messages.restoreChecks"),
+      clearRating: t("cards.messages.clearRating"),
+      notRated: t("cards.messages.notRated"),
+      stars: t("cards.messages.stars"),
+      invalidStep: t("cards.messages.invalidStep"),
+      invalidValue: t("cards.messages.invalidValue"),
+      previousStep: t("cards.messages.previousStep"),
+      nextStep: t("cards.messages.nextStep"),
+      loadImage: t("cards.messages.loadImage"),
+      previous: t("cards.messages.previous"),
+      next: t("cards.messages.next"),
+      pageOf: t("cards.messages.pageOf"),
+      fixPage: t("cards.messages.fixPage"),
+      expandAll: t("cards.messages.expandAll"),
+      collapseAll: t("cards.messages.collapseAll"),
+      viewImage: t("cards.messages.viewImage"),
+      moreImages: t("cards.messages.moreImages"),
+      imageFailed: t("cards.messages.imageFailed"),
+      closePreview: t("cards.messages.closePreview"),
+      previousImage: t("cards.messages.previousImage"),
+      nextImage: t("cards.messages.nextImage"),
+      flip: t("cards.messages.flip"),
+      showHint: t("cards.messages.showHint"),
+      known: t("cards.messages.known"),
+      learning: t("cards.messages.learning"),
+      restart: t("cards.messages.restart"),
+      summary: t("cards.messages.summary"),
+      reviewAgain: t("cards.messages.reviewAgain"),
       empty: t("cards.messages.empty"),
       on: t("cards.messages.on"),
       off: t("cards.messages.off"),
@@ -44,10 +74,6 @@ export function useCardMessages(): CardMessages {
       customPlaceholder: t("cards.messages.customPlaceholder"),
       invalidLink: t("cards.messages.invalidLink"),
       invalidLinkTitle: t("cards.messages.invalidLinkTitle"),
-      loadImage: t("cards.messages.loadImage"),
-      prevStep: t("cards.messages.prevStep"),
-      nextStep: t("cards.messages.nextStep"),
-      stepOf: t("cards.messages.stepOf"),
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- i18n.language 切换时刷新整份文案映射
     [t, i18n.language],

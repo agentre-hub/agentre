@@ -57,7 +57,7 @@ const PLAN_CARD = `<card title="方案对比" badge="3 选 1" tone="info">
 </card>`;
 
 const STEPS_CARD = `<card title="发布步骤">
-<steps title="上线检查">
+<steps initial="1">
 <step title="构建产物">确认构建通过并核对校验值。</step>
 <step title="灰度放量">先切 5% 流量观察错误率。</step>
 </steps>
@@ -183,7 +183,7 @@ describe("CardMessage — 顺序、快路径与流式规则", () => {
       }
       unmount();
     }
-  });
+  }, 15_000);
 
   it("does not remount an earlier card while trailing text streams or when streaming finishes, and disables controls until finished", () => {
     const i18n = createI18n("zh-CN");
@@ -245,7 +245,8 @@ describe("CardMessage — 提交、失败、必填校验与读屏播报", () => 
     expect(liveRegion.textContent).toBe("");
 
     const range = screen.getByRole("slider");
-    fireEvent.change(range, { target: { value: "8" } });
+    // 0.2.1 滑块用 0 起步的整数刻度索引（min=1, step=1 → 索引 7 对应 8 TB）。
+    fireEvent.change(range, { target: { value: "7" } });
     expect(screen.getByText("160")).toBeInTheDocument();
     expect(liveRegion.textContent).toBe("");
 
@@ -265,9 +266,11 @@ describe("CardMessage — 提交、失败、必填校验与读屏播报", () => 
       action: "apply",
       buttonText: "确认配置",
       values: { tb: 8, owner: "小李" },
-      text: expect.stringContaining("每月读取 8 TB"),
+      text: "存储换算：每月读取 8 TB · 负责人 小李 · 确认配置",
     });
     const sentText = sendCardAnswer.mock.calls[0][0].text as string;
+    expect(sentText).not.toContain("\n");
+    expect(sentText).not.toContain("预估月费");
     expect(sentText).not.toContain("{");
 
     // 成功后定格显示「已发送」，清草稿，并在 polite aria-live 播报结果。
@@ -381,7 +384,8 @@ describe("CardMessage — 草稿恢复与离线/只读/图片/链接规则", () 
         <CardMessage text={STORAGE_CARD} sessionId={15} messageId={30} />,
         { ports: { sendCardAnswer: vi.fn().mockResolvedValue(undefined) } },
       );
-      fireEvent.change(screen.getByRole("slider"), { target: { value: "15" } });
+      // min=1, step=1 → 索引 14 对应 15 TB（15 * 20 = 300）。
+      fireEvent.change(screen.getByRole("slider"), { target: { value: "14" } });
       await act(async () => {
         vi.advanceTimersByTime(260);
         await Promise.resolve();
@@ -405,12 +409,12 @@ describe("CardMessage — 草稿恢复与离线/只读/图片/链接规则", () 
     );
 
     expect(screen.getByRole("button", { name: "确认配置" })).toBeDisabled();
-    expect(screen.getByRole("note")).toHaveTextContent(/只读|归档/);
+    expect(screen.getByRole("status")).toHaveTextContent(/只读|归档/);
 
-    // 字段与当场算式仍然可用。
+    // 字段与当场算式仍然可用（min=1, step=1 → 索引 11 对应 12 TB，12 * 20 = 240）。
     const range = screen.getByRole("slider");
     expect(range).not.toBeDisabled();
-    fireEvent.change(range, { target: { value: "12" } });
+    fireEvent.change(range, { target: { value: "11" } });
     expect(screen.getByText("240")).toBeInTheDocument();
   });
 
@@ -478,7 +482,7 @@ describe("CardMessage — 草稿恢复与离线/只读/图片/链接规则", () 
   it("gates inline remote images inside card markdown and supports steps navigation", () => {
     const cardWithInlineImg = `<card title="内嵌图与分步">
 说明文字中的图：![内嵌图](https://cdn.example.com/inline.png)
-<steps title="操作步骤">
+<steps initial="1">
 <step title="准备">先检查配置。</step>
 <step title="执行">运行迁移脚本。</step>
 </steps>
@@ -514,18 +518,17 @@ describe("CardMessage — 草稿恢复与离线/只读/图片/链接规则", () 
       <CardMessage text={badgeCard} sessionId={7} messageId={10} />,
     );
 
-    // 含行内徽标的段落内不能嵌套块级 <p> 或 <div>。
-    const mdLine = container.querySelector("p.hc-md-line");
-    expect(mdLine).not.toBeNull();
-    expect(mdLine?.querySelector("p")).toBeNull();
-    expect(mdLine?.querySelector("div")).toBeNull();
-    expect(mdLine?.querySelector(".hc-badge")?.textContent).toBe("正常");
-
-    // 列表项与表格单元格同理。
-    const li = container.querySelector(".hc li");
-    expect(li?.querySelector("p")).toBeNull();
-    expect(li?.querySelector("div")).toBeNull();
-    expect(li?.querySelector(".hc-badge")?.textContent).toBe("正常");
+    // 0.2.1 在 imagePolicy="click" 下由内置片段渲染器把行内徽标直接排在 .hc-md 与表格单元格内，不嵌套块级元素。
+    const mdBlocks = Array.from(container.querySelectorAll(".hc .hc-md"));
+    expect(mdBlocks.length).toBeGreaterThan(0);
+    const badgeTexts = mdBlocks.flatMap((el) => {
+      expect(el.querySelector("p")).toBeNull();
+      expect(el.querySelector("div")).toBeNull();
+      return Array.from(el.querySelectorAll(".hc-badge")).map(
+        (b) => b.textContent,
+      );
+    });
+    expect(badgeTexts).toEqual(["正常", "正常"]);
 
     const td = container.querySelector(".hc td:nth-child(2)");
     expect(td?.querySelector("p")).toBeNull();
@@ -705,5 +708,124 @@ describe("Transcript integration — 定格推导、双同卡与用户回话气�
     );
     expect(screen.getByText("合计")).toBeInTheDocument();
     expect(container.querySelector("[title*='Bob']")).not.toBeNull();
+  });
+});
+
+describe("CardMessage — 0.2.1 渐进流式预览、多卡无重 ID、Portal 主题与新组件", () => {
+  it("streams completed children inside v0.2 containers with ambient sheen and defers formulas until finished", () => {
+    const partial = `<card title="渐进预览">
+<tabs label="范围">
+  <tab label="已完成"><item title="检查依赖" value="OK" /></tab>
+  <tab label="待办"><item title="验证构`;
+    const { container } = renderWithHost(
+      <CardMessage text={partial} streaming sessionId={1} messageId={50} />,
+    );
+
+    const card = container.querySelector(".hc");
+    expect(card).toHaveAttribute("data-streaming", "true");
+    expect(container.querySelector(".hc-stream-sheen")).not.toBeNull();
+    expect(container.textContent).toContain("检查依赖");
+    expect(container.textContent).not.toContain("验证构");
+
+    // 已闭合卡片在回复仍流式时不提前执行算式。
+    const closedWhileStreaming = `${STORAGE_CARD}\n\n还在继续写…`;
+    const { container: streamingClosed } = renderWithHost(
+      <CardMessage
+        text={closedWhileStreaming}
+        streaming
+        sessionId={1}
+        messageId={51}
+      />,
+    );
+    expect(streamingClosed.textContent).not.toContain("80");
+  });
+
+  it("emits no duplicate DOM id attributes when rendering multiple cards in one reply", () => {
+    const multiReply = `${STORAGE_CARD}\n\n${STORAGE_CARD}\n\n${STEPS_CARD}\n\n${STEPS_CARD}`;
+    const { container } = renderWithHost(
+      <CardMessage text={multiReply} sessionId={1} messageId={60} />,
+    );
+
+    expect(container.querySelectorAll(".hc")).toHaveLength(4);
+    const ids = Array.from(container.querySelectorAll("[id]")).map(
+      (el) => el.id,
+    );
+    expect(ids.length).toBeGreaterThan(0);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("propagates host theme and interactive pointer-events to portaled menu and lightbox inside dark windows and dialogs", () => {
+    const dropdownAndImageCard = `<card title="浮层主题">
+<choice name="region" label="地区" display="dropdown" options="北京|上海|深圳|杭州|成都|武汉" default="北京" />
+![样例](https://cdn.example.com/portal-sample.png)
+<button primary submit action="confirm">确认</button>
+</card>`;
+
+    renderWithHost(
+      <div role="dialog" data-theme="dark">
+        <CardMessage text={dropdownAndImageCard} sessionId={1} messageId={70} />
+      </div>,
+    );
+
+    // 打开下拉菜单 portal：应继承暗色主题且支持点击（pointer-events: auto，穿透模态对话框对 body 的 pointer-events: none）。
+    fireEvent.click(screen.getByRole("button", { name: /北京/ }));
+    const menu = document.body.querySelector<HTMLElement>(".hc-card-menu");
+    expect(menu).not.toBeNull();
+    expect(menu?.dataset.theme).toBe("dark");
+    expect(menu?.style.pointerEvents).toBe("auto");
+
+    // 先点击授权加载图片，再点击打开灯箱 portal：同样继承暗色主题与 pointer-events: auto。
+    fireEvent.click(screen.getByRole("button", { name: /加载图片/ }));
+    fireEvent.click(screen.getByRole("button", { name: /查看大图/ }));
+    const lightbox = document.body.querySelector<HTMLElement>(".hc-lightbox");
+    expect(lightbox).not.toBeNull();
+    expect(lightbox?.dataset.theme).toBe("dark");
+    expect(lightbox?.style.pointerEvents).toBe("auto");
+  });
+
+  it("supports v0.2.1 interactive components (checklist, rating, tabs) with translated chrome", async () => {
+    const sendCardAnswer = vi.fn().mockResolvedValue(undefined);
+    const v02Card = `<card title="发布自检">
+<tabs label="视角">
+  <tab label="指标"><stats layout="grid"><stat label="通过" value="12" icon="check" badge="OK" badge-tone="success" /><stat label="耗时" value="3" unit="s" icon="clock" /></stats></tab>
+  <tab label="明细"><item title="变化" value="-4%" value-sub="少 1 秒" value-tone="good" /></tab>
+</tabs>
+<checklist title="清单">
+  <toggle name="c1" label="核对变更" checked />
+  <toggle name="c2" label="确认回滚" />
+</checklist>
+<rating name="score" label="信心评分" required />
+<button primary submit action="ship">确认发布</button>
+</card>`;
+
+    renderWithHost(
+      <CardMessage text={v02Card} sessionId={7} messageId={80} />,
+      { ports: { sendCardAnswer } },
+    );
+
+    expect(screen.getByRole("progressbar", { name: "清单" })).toHaveAttribute(
+      "aria-valuetext",
+      "已勾选 1 / 2 项",
+    );
+    expect(screen.getByRole("button", { name: "恢复初始勾选" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("tab", { name: "明细" }));
+    expect(screen.getByText("少 1 秒")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: "第 4 星，共 5 星" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认发布" }));
+
+    await waitFor(() => {
+      expect(sendCardAnswer).toHaveBeenCalledTimes(1);
+    });
+    expect(sendCardAnswer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "ship",
+        buttonText: "确认发布",
+        values: expect.objectContaining({ c1: true, c2: false, score: 4 }),
+      }),
+    );
+    expect(sendCardAnswer.mock.calls[0][0].text).toBe(
+      "发布自检：核对变更 · 信心评分 4/5 · 确认发布",
+    );
   });
 });

@@ -12,8 +12,7 @@ import { defineConfig } from "vitest/config";
  * wails mock 等宿主专属的东西，包按定义不该依赖它们（有 boundary.test.ts 机械保证）。
  */
 export default defineConfig({
-  // 依赖包（如 simple-intelligent-ui）直接导出使用 react-jsx 自动运行时的 .tsx 源码，
-  // 独立运行包单测时同样启用 automatic JSX，与桌面端 / server 宿主 Vite 保持一致。
+  // 本包直接由 Vitest 编译 .tsx 源码，独立跑包单测时启用 automatic JSX 运行时，与宿主 Vite 保持一致。
   esbuild: {
     jsx: "automatic",
   },

@@ -5,18 +5,20 @@ import {
   mayHaveInlineCards,
   type Card,
   type CardActionRequest,
+  type CardState,
   type CardText,
   type ReplySegment,
 } from "simple-intelligent-ui";
 import {
+  CardThemeProvider,
   CardView,
   type CardActionOutcome,
-  type CardMarkdownProps,
   type CardMessages,
+  type CardTheme,
 } from "simple-intelligent-ui/react";
 import { toast } from "sonner";
 
-import "simple-intelligent-ui/styles.css";
+import "simple-intelligent-ui/styles.layer.css";
 import "./cards.css";
 
 import { useUiTranslation } from "../i18n";
@@ -56,16 +58,27 @@ function readTitleText(
   return "";
 }
 
+const ThemedCardView = React.memo(function ThemedCardView({
+  theme,
+  ...props
+}: React.ComponentProps<typeof CardView> & { theme: CardTheme }) {
+  return (
+    <CardThemeProvider value={theme}>
+      <CardView {...props} />
+    </CardThemeProvider>
+  );
+});
+
 interface CardSlotProps {
   segment: CardSegment;
   ordinal: number;
   messageId: number;
   sessionId?: number;
-  cwd?: string;
   streaming: boolean;
   readOnlySession: boolean;
   frozenAnswer?: ResolvedCardAnswer;
-  cardMessages: CardMessages;
+  cardTheme: CardTheme;
+  untitledLabel: string;
   onRequestOpenUrl: (url: string) => void;
   onSubmittedAnnouncement: (title: string) => void;
 }
@@ -75,11 +88,11 @@ const CardSlot = React.memo(function CardSlot({
   ordinal,
   messageId,
   sessionId,
-  cwd,
   streaming,
   readOnlySession,
   frozenAnswer,
-  cardMessages,
+  cardTheme,
+  untitledLabel,
   onRequestOpenUrl,
   onSubmittedAnnouncement,
 }: CardSlotProps) {
@@ -88,6 +101,7 @@ const CardSlot = React.memo(function CardSlot({
   const loadCardDraft = useOptionalPortIfProvided("loadCardDraft");
   const saveCardDraft = useOptionalPortIfProvided("saveCardDraft");
 
+  const cardInstanceId = `${messageId}:${ordinal}`;
   const draftKey = React.useMemo(
     () =>
       buildCardDraftKey({
@@ -104,25 +118,36 @@ const CardSlot = React.memo(function CardSlot({
   >(undefined);
   const effectiveAnswer = frozenAnswer ?? localSubmitted;
 
-  const [restoredDraft, setRestoredDraft] = React.useState<
-    Record<string, unknown> | undefined
-  >(() =>
-    effectiveAnswer || loadCardDraft
-      ? undefined
-      : readInMemoryCardDraft(draftKey),
+  const initialSeedKeyRef = React.useRef<string | null>(null);
+  const [initialDraft] = React.useState<Record<string, unknown> | undefined>(
+    () => {
+      if (effectiveAnswer || loadCardDraft || streaming) return undefined;
+      const mem = readInMemoryCardDraft(draftKey);
+      if (mem) initialSeedKeyRef.current = draftKey;
+      return mem;
+    },
   );
+  const [syncedDraft, setSyncedDraft] = React.useState<
+    { values: Record<string, unknown>; updatedAt: string } | undefined
+  >(undefined);
+  const draftSeqRef = React.useRef(0);
   const draftValuesRef = React.useRef<Record<string, unknown>>(
-    restoredDraft ? { ...restoredDraft } : {},
+    initialDraft ? { ...initialDraft } : {},
   );
 
-  // 未定格且非流式时从宿主草稿端口恢复未提交的字段值。
+  // 未定格且非流式时从宿主草稿端口（或流式结束后的内存草稿）恢复未提交字段值。
   React.useEffect(() => {
     if (effectiveAnswer || streaming) return;
     if (!loadCardDraft) {
+      if (initialSeedKeyRef.current === draftKey) return;
       const mem = readInMemoryCardDraft(draftKey);
       if (mem) {
-        draftValuesRef.current = { ...mem };
-        setRestoredDraft(mem);
+        draftValuesRef.current = { ...mem, ...draftValuesRef.current };
+        draftSeqRef.current += 1;
+        setSyncedDraft({
+          values: { ...draftValuesRef.current },
+          updatedAt: `draft-${draftSeqRef.current}`,
+        });
       }
       return;
     }
@@ -131,7 +156,11 @@ const CardSlot = React.memo(function CardSlot({
       (loaded) => {
         if (cancelled || !loaded) return;
         draftValuesRef.current = { ...loaded, ...draftValuesRef.current };
-        setRestoredDraft({ ...draftValuesRef.current });
+        draftSeqRef.current += 1;
+        setSyncedDraft({
+          values: { ...draftValuesRef.current },
+          updatedAt: `draft-${draftSeqRef.current}`,
+        });
       },
       () => {
         // 草稿读取失败不影响卡片正常交互。
@@ -142,6 +171,22 @@ const CardSlot = React.memo(function CardSlot({
     };
   }, [draftKey, effectiveAnswer, loadCardDraft, streaming]);
 
+  // 流式阶段逐字到达时未闭合标签会被裁剪，解析结果常连续多个 chunk 不变；
+  // 稳定住 Card 引用配合 ThemedCardView，避免未增项时重复编译与整卡重渲。
+  const stableCardRef = React.useRef<{ json: string; card: Card } | null>(null);
+  const cardJson = streaming ? JSON.stringify(segment.card) : "";
+  const stableCard = React.useMemo(() => {
+    if (!streaming) {
+      stableCardRef.current = null;
+      return segment.card;
+    }
+    if (stableCardRef.current?.json === cardJson) {
+      return stableCardRef.current.card;
+    }
+    stableCardRef.current = { json: cardJson, card: segment.card };
+    return segment.card;
+  }, [cardJson, segment.card, streaming]);
+
   const cardReadOnly = Boolean(
     streaming ||
     segment.streaming ||
@@ -150,8 +195,8 @@ const CardSlot = React.memo(function CardSlot({
   );
 
   const isActionableCard = React.useMemo(
-    () => cardHasActionButtons(segment.card) || cardIsQuickChoice(segment.card),
-    [segment.card],
+    () => cardHasActionButtons(stableCard) || cardIsQuickChoice(stableCard),
+    [stableCard],
   );
 
   const disabledReason = React.useMemo(() => {
@@ -170,29 +215,26 @@ const CardSlot = React.memo(function CardSlot({
     t,
   ]);
 
-  const frozenRecord = React.useMemo(
-    () =>
-      effectiveAnswer
-        ? cardStateFromAnswer(segment.card, effectiveAnswer)
-        : undefined,
-    [effectiveAnswer, segment.card],
-  );
-
-  const remoteImageLoadLabel = t("cards.inlineImageLoad");
-  const renderCardMarkdown = React.useCallback(
-    ({ text, className, inline }: CardMarkdownProps) => (
-      <MarkdownText
-        text={text}
-        cwd={cwd}
-        sessionId={sessionId}
-        inline={inline}
-        className={className}
-        gateRemoteImages
-        remoteImageLoadLabel={remoteImageLoadLabel}
-      />
-    ),
-    [cwd, remoteImageLoadLabel, sessionId],
-  );
+  // 给 CardView 稳定的 record.id，确保渐进流式预览、流式结束与草稿恢复期间不重建实例。
+  const cardRecord = React.useMemo<CardState>(() => {
+    if (effectiveAnswer) {
+      return {
+        id: cardInstanceId,
+        ...cardStateFromAnswer(stableCard, effectiveAnswer),
+      };
+    }
+    return {
+      id: cardInstanceId,
+      card: stableCard,
+      status: "open",
+      ...(syncedDraft
+        ? {
+            values: syncedDraft.values,
+            valuesUpdatedAt: syncedDraft.updatedAt,
+          }
+        : {}),
+    };
+  }, [cardInstanceId, effectiveAnswer, stableCard, syncedDraft]);
 
   const handleValuesChange = React.useCallback(
     (delta: Record<string, unknown>) => {
@@ -247,13 +289,11 @@ const CardSlot = React.memo(function CardSlot({
         values,
       });
       const title =
-        readTitleText(segment.card.header?.title).trim() ||
-        cardMessages.untitled;
+        readTitleText(segment.card.header?.title).trim() || untitledLabel;
       onSubmittedAnnouncement(title);
       return { ok: true };
     },
     [
-      cardMessages.untitled,
       draftKey,
       onSubmittedAnnouncement,
       ordinal,
@@ -263,22 +303,21 @@ const CardSlot = React.memo(function CardSlot({
       sendCardAnswer,
       sessionId,
       t,
+      untitledLabel,
     ],
   );
 
   return (
     <div className="agentre-card-slot" data-selectable-text="true">
-      <CardView
-        card={frozenRecord ? undefined : segment.card}
-        record={frozenRecord}
+      <ThemedCardView
+        theme={cardTheme}
+        record={cardRecord}
         readOnly={cardReadOnly}
         skeleton={Boolean(segment.streaming)}
+        formulas={streaming ? false : undefined}
         imagePolicy="click"
         disabledReason={disabledReason}
-        values={effectiveAnswer ? undefined : restoredDraft}
-        messages={cardMessages}
-        renderIcon={renderCardIcon}
-        renderMarkdown={renderCardMarkdown}
+        initialValues={effectiveAnswer ? undefined : initialDraft}
         onOpenUrl={onRequestOpenUrl}
         onValuesChange={
           effectiveAnswer || cardReadOnly ? undefined : handleValuesChange
@@ -308,6 +347,14 @@ export interface CardMessageProps {
   renderText?: (text: string) => React.ReactNode;
 }
 
+const PORTAL_STYLES: CardTheme["styles"] = {
+  // 模态对话框（Radix Dialog）会把 body 置为 pointer-events: none，
+  // 挂在 body 上的可交互 portal 需要显式恢复可点性。
+  menu: { pointerEvents: "auto" },
+  sheet: { pointerEvents: "auto" },
+  lightbox: { pointerEvents: "auto" },
+};
+
 /**
  * 渲染可能含 `<card>…</card>` 的助手正文：
  * - 无卡片标签或卡片仅在代码围栏/行内代码中时，直接走现有 MarkdownText / StreamingMarkdown 快路径；
@@ -326,7 +373,16 @@ export const CardMessage = React.memo(function CardMessage({
 }: CardMessageProps) {
   const { t } = useUiTranslation();
   const openExternalURL = useOptionalPortIfProvided("openExternalURL");
-  const cardMessages = useCardMessages();
+  const cardMessages: Required<CardMessages> = useCardMessages();
+
+  const cardTheme = React.useMemo<CardTheme>(
+    () => ({
+      messages: cardMessages,
+      renderIcon: renderCardIcon,
+      styles: PORTAL_STYLES,
+    }),
+    [cardMessages],
+  );
 
   const [pendingLinkUrl, setPendingLinkUrl] = React.useState<string | null>(
     null,
@@ -417,11 +473,11 @@ export const CardMessage = React.memo(function CardMessage({
             ordinal={ordinal}
             messageId={messageId}
             sessionId={sessionId}
-            cwd={cwd}
             streaming={streaming}
             readOnlySession={readOnly}
             frozenAnswer={frozenAnswer}
-            cardMessages={cardMessages}
+            cardTheme={cardTheme}
+            untitledLabel={cardMessages.untitled}
             onRequestOpenUrl={handleRequestOpenUrl}
             onSubmittedAnnouncement={handleSubmittedAnnouncement}
           />

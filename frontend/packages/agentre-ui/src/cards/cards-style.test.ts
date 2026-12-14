@@ -26,24 +26,44 @@ describe("cards.css — 卡片库样式接入与主题映射", () => {
       "--siu-bg",
       "--siu-panel",
       "--siu-card",
+      "--siu-surface",
       "--siu-field",
+      "--siu-track",
       "--siu-sel",
       "--siu-line",
+      "--siu-border",
+      "--siu-divider",
       "--siu-text",
       "--siu-text2",
       "--siu-text3",
       "--siu-user",
       "--siu-utext",
       "--siu-accent",
+      "--siu-control",
+      "--siu-focus",
       "--siu-ok",
       "--siu-warn",
       "--siu-danger",
       "--siu-r-card",
       "--siu-fs-base",
+      "--siu-z-menu",
+      "--siu-z-sheet",
+      "--siu-z-lightbox",
+      "--siu-z-tooltip",
       "--siu-chart-0",
       "--siu-chart-7",
     ]) {
       expect(css).toContain(token);
+    }
+
+    // 四个 portal 浮层与暗色模式均接入同一套 --siu-* 令牌。
+    for (const portal of [
+      ".hc-card-menu",
+      ".hc-sheet-mask",
+      ".hc-lightbox",
+      ".hc-chart-tip",
+    ]) {
+      expect(css).toContain(portal);
     }
 
     // 亮暗双态均映射到 design tokens（含 agent 调色板）。
@@ -54,21 +74,63 @@ describe("cards.css — 卡片库样式接入与主题映射", () => {
     expect(css).toMatch(/var\(--agent-1\)/);
   });
 
-  it("enforces narrow container single-column (< 480px) and coarse pointer >= 44px touch targets", () => {
+  it("uses documented tokens without fighting library focus or stale touch-target overrides", () => {
     const css = declarationsOf("src/cards/cards.css");
 
     expect(css).toMatch(/container-type:\s*inline-size/);
     expect(css).toMatch(/@container\s*\(max-width:\s*479px\)/);
-    expect(css).toMatch(/@media\s*\(pointer:\s*coarse\)/);
-    expect(css).toMatch(/44px/);
+
+    // 焦点环改由 --siu-focus 控制，触屏 44px 与行内 Markdown 由 0.2.1 样式表原生提供，不再保留旧绕行。
+    expect(css).not.toContain(":focus-visible");
+    expect(css).not.toContain("markdown-inline");
+    expect(css).not.toContain("hc-stepper-tab");
+    expect(css).not.toContain("hc-slider-range");
+    expect(css).not.toContain("hc-thumb-gate");
+    expect(css).not.toContain("hc-img-load-btn");
   });
 
-  it("card-message.tsx imports both library styles.css and local cards.css", () => {
+  it("only defines --siu-* variables that simple-intelligent-ui 0.2.1 actually reads and aligns primary controls with --primary", () => {
+    const css = declarationsOf("src/cards/cards.css");
+    const upstreamCss = readFileSync(
+      locate("node_modules/simple-intelligent-ui/styles.css"),
+      "utf8",
+    );
+
+    const definedVars = [
+      ...new Set(css.match(/--siu-[a-z0-9-]+(?=\s*:)/g) ?? []),
+    ];
+    expect(definedVars.length).toBeGreaterThan(0);
+
+    const deadVars = definedVars.filter((v) => {
+      const internal = v.replace("--siu-", "--_siu-");
+      const directReads = upstreamCss
+        .split("\n")
+        .filter(
+          (line) =>
+            line.includes(`var(${v}`) &&
+            !line.trim().startsWith(`${internal}:`),
+        ).length;
+      const internalReads = (
+        upstreamCss.match(new RegExp(`var\\(${internal}[,)]`, "g")) ?? []
+      ).length;
+      return directReads === 0 && internalReads === 0;
+    });
+    expect(deadVars).toEqual([]);
+
+    // 主按钮、滑块、步骤底线沿用 --primary / --primary-foreground，焦点环保留 --ring。
+    expect(css).toMatch(/--siu-user:\s*var\(--primary\)/);
+    expect(css).toMatch(/--siu-utext:\s*var\(--primary-foreground\)/);
+    expect(css).toMatch(/--siu-control:\s*var\(--primary\)/);
+    expect(css).toMatch(/--siu-focus:\s*var\(--ring\)/);
+  });
+
+  it("card-message.tsx imports layered library stylesheet, local cards.css, and uses CardThemeProvider", () => {
     const source = readFileSync(locate("src/cards/card-message.tsx"), "utf8");
 
     expect(source).toMatch(
-      /import\s+["']simple-intelligent-ui\/styles\.css["']/,
+      /import\s+["']simple-intelligent-ui\/styles\.layer\.css["']/,
     );
     expect(source).toMatch(/import\s+["']\.\/cards\.css["']/);
+    expect(source).toContain("CardThemeProvider");
   });
 });

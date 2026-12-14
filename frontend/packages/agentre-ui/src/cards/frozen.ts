@@ -1,12 +1,14 @@
 import {
+  cardElementChildren,
   cardIsQuickChoice,
   cardPlainText,
   CUSTOM_OPTION_VALUE,
-  evaluateCardFormulas,
+  isCardField,
   mayHaveInlineCards,
   type Card,
   type CardActionRequest,
   type CardElement,
+  type CardField,
   type CardState,
   type CardText,
 } from "simple-intelligent-ui";
@@ -216,6 +218,18 @@ export function cardStateFromAnswer(
   };
 }
 
+function extractActionName(action: Record<string, unknown>): string {
+  for (const key of ["name", "action", "kind", "value"] as const) {
+    const val = action[key];
+    if (typeof val === "string" && val.trim()) return val.trim();
+  }
+  return "";
+}
+
+function collapseLine(raw: string): string {
+  return raw.replace(/\s*[\r\n]+\s*/g, " ").trim();
+}
+
 function readCardText(
   value: CardText | { content: CardText } | undefined,
 ): string {
@@ -225,129 +239,250 @@ function readCardText(
   return "";
 }
 
-function elementChildren(el: CardElement): CardElement[] {
-  switch (el.tag) {
-    case "form":
-    case "collapsible_panel":
-    case "interactive_container":
-    case "when":
-      return el.elements ?? [];
-    case "column_set":
-      return (el.columns ?? []).flatMap((col) => col.elements ?? []);
-    case "steps":
-      return (el.steps ?? []).flatMap((step) => step.elements ?? []);
-    default:
-      return [];
+const EVAL_MARKER = "\u001f";
+
+function toFormulaFieldStub(field: CardField): CardField {
+  const safeLabel = field.name || "field";
+  switch (field.tag) {
+    case "slider":
+      return {
+        tag: "slider",
+        name: field.name,
+        label: safeLabel,
+        ...(field.min !== undefined ? { min: field.min } : {}),
+        ...(field.max !== undefined ? { max: field.max } : {}),
+        ...(field.step !== undefined ? { step: field.step } : {}),
+        ...(field.default_value !== undefined
+          ? { default_value: field.default_value }
+          : {}),
+      };
+    case "rating":
+      return {
+        tag: "rating",
+        name: field.name,
+        label: safeLabel,
+        ...(field.default_value !== undefined
+          ? { default_value: field.default_value }
+          : {}),
+      };
+    case "input":
+      return {
+        tag: "input",
+        name: field.name,
+        ...(field.input_type ? { input_type: field.input_type } : {}),
+        ...(field.default_value !== undefined
+          ? { default_value: field.default_value }
+          : {}),
+      };
+    case "checker":
+      return {
+        tag: "checker",
+        name: field.name,
+        text: safeLabel,
+        ...(field.checked !== undefined ? { checked: field.checked } : {}),
+      };
+    case "select_static":
+      return {
+        tag: "select_static",
+        name: field.name,
+        options: field.options.map((o) => ({ value: o.value, text: o.value })),
+        ...(field.initial_option !== undefined
+          ? { initial_option: field.initial_option }
+          : {}),
+      };
+    case "multi_select_static":
+      return {
+        tag: "multi_select_static",
+        name: field.name,
+        options: field.options.map((o) => ({ value: o.value, text: o.value })),
+        ...(field.initial_options !== undefined
+          ? { initial_options: field.initial_options }
+          : {}),
+      };
+    case "overflow":
+      return {
+        tag: "overflow",
+        name: field.name,
+        options: field.options.map((o) => ({ value: o.value, text: o.value })),
+      };
+    case "date_picker":
+    case "picker_time":
+    case "picker_datetime":
+      return { tag: field.tag, name: field.name };
   }
 }
 
+function buildTemplateEvaluator(
+  card: Card,
+  calcs: readonly CardElement[],
+  fields: readonly CardField[],
+  values: Record<string, unknown>,
+  action: Record<string, unknown>,
+): (raw: string) => string {
+  const hasPassword = fields.some(
+    (f) => f.tag === "input" && f.input_type === "password",
+  );
+  const namedFields = fields.filter((f) => Boolean(f.name));
+  // 保留字段类型与数值边界以便公式正常求值，去掉原标签文案避免标签里的 {formula}
+  // 触发 0.2.1 的 protectedText 校验；不使用 hiddenExtraFieldKeys，否则公式读不到该字段值。
+  const fieldStubs: CardElement[] = namedFields.map(toFormulaFieldStub);
+
+  return (raw: string): string => {
+    if (!raw.includes("{") || hasPassword) return collapseLine(raw);
+    const reduced: Card = {
+      schema: card.schema,
+      ...(card.config ? { config: card.config } : {}),
+      body: {
+        elements: [
+          ...calcs,
+          ...fieldStubs,
+          {
+            tag: "div",
+            text: { tag: "plain_text", content: `${EVAL_MARKER}${raw}` },
+          },
+        ],
+      },
+    };
+    const evaluated = cardPlainText(reduced, {
+      mode: "snapshot",
+      values,
+      result: { action, values, fields: values },
+    });
+    const markerIdx = evaluated.lastIndexOf(EVAL_MARKER);
+    const extracted =
+      markerIdx >= 0 ? evaluated.slice(markerIdx + EVAL_MARKER.length) : raw;
+    return collapseLine(extracted);
+  };
+}
+
 /**
- * 把卡片提交时的标题、字段可读值与按钮文字拼成单行人类可读消息，供用户气泡显示，
- * 例如「存储换算：每月读取 8 TB · 确认」。绝不输出 JSON 或 `<calc>` 中间量。
+ * 把卡片提交时的标题、已填字段可读值与按钮文字拼成单行人类可读消息，供用户气泡显示，
+ * 例如「存储换算：每月读取 8 TB · 确认」。绝不输出静态内容、统计项、JSON、密码值或 `<calc>` 中间量。
  */
 export function formatCardAnswerText(
   card: Card,
   request: CardActionRequest,
 ): string {
-  const values = request.form_value ?? {};
-  const formulaCtx = evaluateCardFormulas(card, values);
-  const evalStr = (raw: string): string =>
-    raw.includes("{") ? formulaCtx.evalTemplate(raw).text : raw;
+  const values = request.form_value ? { ...request.form_value } : {};
+  const calcs: CardElement[] = [];
+  const fields: CardField[] = [];
 
-  const title = evalStr(readCardText(card.header?.title)).trim();
+  const collect = (elements: readonly CardElement[]) => {
+    for (const el of elements) {
+      // 0.2.1 约束 <when> 内只放纯展示内容，跳过即可。
+      if (el.tag === "when") continue;
+      if (el.tag === "calc") {
+        calcs.push(el);
+        continue;
+      }
+      if (isCardField(el)) {
+        fields.push(el);
+        continue;
+      }
+      collect(cardElementChildren(el));
+    }
+  };
+  collect(card.body.elements);
+
+  const evalStr = buildTemplateEvaluator(
+    card,
+    calcs,
+    fields,
+    values,
+    request.action,
+  );
+  const title = evalStr(readCardText(card.header?.title));
   const quickChoice = cardIsQuickChoice(card);
   const fieldParts: string[] = [];
 
-  const visit = (elements: CardElement[]) => {
-    for (const el of elements) {
-      if (el.tag === "when") {
-        if (formulaCtx.evalBoolean(el.test)) visit(el.elements);
-        continue;
+  for (const el of fields) {
+    if (!el.name || !(el.name in values)) continue;
+    const raw = values[el.name];
+    switch (el.tag) {
+      case "slider": {
+        if (raw === "" || raw == null) break;
+        const label = evalStr(readCardText(el.label)) || el.name;
+        const unit = el.unit ? evalStr(readCardText(el.unit)) : "";
+        fieldParts.push(
+          `${label} ${collapseLine(String(raw))}${unit ? ` ${unit}` : ""}`,
+        );
+        break;
       }
-      switch (el.tag) {
-        case "slider": {
-          if (!el.name || !(el.name in values)) break;
-          const v = values[el.name];
-          if (v === "" || v == null) break;
-          const label = evalStr(readCardText(el.label)).trim() || el.name;
-          const unit = el.unit ? evalStr(readCardText(el.unit)).trim() : "";
-          fieldParts.push(`${label} ${String(v)}${unit ? ` ${unit}` : ""}`);
-          break;
+      case "rating": {
+        if (raw === "" || raw == null || raw === 0) break;
+        const label = evalStr(readCardText(el.label)) || el.name;
+        fieldParts.push(`${label} ${collapseLine(String(raw))}/5`);
+        break;
+      }
+      case "input": {
+        if (raw === "" || raw == null) break;
+        const display =
+          el.input_type === "password" ? "••••••" : collapseLine(String(raw));
+        if (!display) break;
+        const label = evalStr(readCardText(el.label)) || el.name;
+        fieldParts.push(`${label} ${display}`);
+        break;
+      }
+      case "select_static":
+      case "overflow": {
+        if (raw === "" || raw == null) break;
+        let display: string;
+        if (raw === CUSTOM_OPTION_VALUE) {
+          display = collapseLine(String(values[`${el.name}__custom`] ?? ""));
+        } else {
+          const opt = el.options.find((o) => o.value === String(raw));
+          display = opt
+            ? evalStr(readCardText(opt.text))
+            : collapseLine(String(raw));
         }
-        case "input": {
-          if (!el.name || !(el.name in values)) break;
-          const v = values[el.name];
-          if (v === "" || v == null) break;
-          const label = evalStr(readCardText(el.label)).trim() || el.name;
-          const display = el.input_type === "password" ? "••••••" : String(v);
-          fieldParts.push(`${label} ${display}`);
-          break;
-        }
-        case "select_static":
-        case "overflow": {
-          if (!el.name || !(el.name in values)) break;
-          const raw = values[el.name];
-          if (raw === "" || raw == null) break;
-          let display: string;
-          if (raw === CUSTOM_OPTION_VALUE) {
-            display = String(values[`${el.name}__custom`] ?? "").trim();
-          } else {
-            const opt = el.options.find((o) => o.value === String(raw));
-            display = opt
-              ? evalStr(readCardText(opt.text)).trim()
-              : String(raw);
-          }
-          if (!display) break;
-          const label = evalStr(readCardText(el.label)).trim();
-          fieldParts.push(
-            quickChoice || !label ? display : `${label} ${display}`,
-          );
-          break;
-        }
-        case "multi_select_static": {
-          if (!el.name || !(el.name in values)) break;
-          const raw = values[el.name];
-          if (!Array.isArray(raw) || raw.length === 0) break;
-          const labels = raw
-            .map((v) => {
-              const opt = el.options.find((o) => o.value === String(v));
-              return opt ? evalStr(readCardText(opt.text)).trim() : String(v);
-            })
-            .filter(Boolean);
-          if (labels.length === 0) break;
-          const label = evalStr(readCardText(el.label)).trim() || el.name;
-          fieldParts.push(`${label} ${labels.join("、")}`);
-          break;
-        }
-        case "date_picker":
-        case "picker_time":
-        case "picker_datetime": {
-          if (!el.name || !(el.name in values)) break;
-          const v = values[el.name];
-          if (v === "" || v == null) break;
-          const label = evalStr(readCardText(el.label)).trim() || el.name;
-          fieldParts.push(`${label} ${String(v)}`);
-          break;
-        }
-        case "checker": {
-          if (!el.name || !(el.name in values)) break;
-          if (!values[el.name]) break;
-          const label =
-            evalStr(readCardText(el.text)).trim() ||
-            evalStr(readCardText(el.label)).trim() ||
-            el.name;
-          fieldParts.push(label);
-          break;
-        }
-        default:
-          visit(elementChildren(el));
+        if (!display) break;
+        const label = evalStr(readCardText(el.label));
+        fieldParts.push(
+          quickChoice || !label ? display : `${label} ${display}`,
+        );
+        break;
+      }
+      case "multi_select_static": {
+        if (!Array.isArray(raw) || raw.length === 0) break;
+        const labels = raw
+          .map((v) => {
+            if (v === CUSTOM_OPTION_VALUE) {
+              return collapseLine(String(values[`${el.name}__custom`] ?? ""));
+            }
+            const opt = el.options.find((o) => o.value === String(v));
+            return opt
+              ? evalStr(readCardText(opt.text))
+              : collapseLine(String(v));
+          })
+          .filter(Boolean);
+        if (labels.length === 0) break;
+        const label = evalStr(readCardText(el.label)) || el.name;
+        fieldParts.push(`${label} ${labels.join("、")}`);
+        break;
+      }
+      case "date_picker":
+      case "picker_time":
+      case "picker_datetime": {
+        if (raw === "" || raw == null) break;
+        const display = collapseLine(String(raw));
+        if (!display) break;
+        const label = evalStr(readCardText(el.label)) || el.name;
+        fieldParts.push(`${label} ${display}`);
+        break;
+      }
+      case "checker": {
+        if (raw !== true) break;
+        const label =
+          evalStr(readCardText(el.text)) ||
+          evalStr(readCardText(el.label)) ||
+          el.name;
+        if (label) fieldParts.push(label);
+        break;
       }
     }
-  };
+  }
 
-  visit(card.body.elements);
-
-  const buttonText = request.button_text?.trim();
+  const buttonText = collapseLine(request.button_text ?? "");
   const detailParts = [...fieldParts];
   if (buttonText && !quickChoice) {
     detailParts.push(buttonText);
@@ -356,5 +491,5 @@ export function formatCardAnswerText(
   if (title && detail) return `${title}：${detail}`;
   if (detail) return detail;
   if (title) return title;
-  return cardPlainText(card, { mode: "snapshot", values, status: "done" });
+  return collapseLine(extractActionName(request.action));
 }

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { auditCardFormulas, parseReply } from "simple-intelligent-ui";
+import { parseReply, validateCard } from "simple-intelligent-ui";
 import { describe, expect, it } from "vitest";
 
 const MAX_SKILL_BYTES = 6 * 1024;
@@ -57,9 +57,10 @@ describe("agentre-visualize SKILL.md — 卡片示例校验", () => {
         cardSeg.interactionBroken,
         `example #${idx + 1} interactionBroken`,
       ).toBeFalsy();
+      const validation = validateCard(cardSeg.card);
       expect(
-        auditCardFormulas(cardSeg.card),
-        `example #${idx + 1} formula audit issues`,
+        validation.ok ? [] : [validation.error],
+        `example #${idx + 1} validateCard`,
       ).toEqual([]);
     }
   });
