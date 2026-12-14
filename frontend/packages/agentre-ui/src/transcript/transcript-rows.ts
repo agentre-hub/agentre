@@ -777,6 +777,8 @@ export function buildSourceByMessageId(
     if (m.role !== "user") continue;
     const dev = m.sourceDevice;
     if (!dev || dev === localFingerprint) continue;
+    // 应用 / 插件发起的消息由 TurnOriginLabel 说明来源，再标一次执行它的设备只会添乱。
+    if (messageTurnOrigin(m)) continue;
     out.set(
       m.id,
       m.sourceDeviceName || resolveDeviceName?.(dev) || shortFingerprint(dev),
