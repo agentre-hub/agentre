@@ -63,10 +63,10 @@ const AskUserQuestionDirectivePrefix = "e2e-ask:"
 // 桌面,审批协议本身足够 —— ToolPermissionRequest/Resolved + ToolPermissionSink)。
 const ToolPermissionDirectivePrefix = "e2e-tool-permission:"
 
-// HookCreateDirectivePrefix 触发脚本 Hook 创作工具的用户指令:e2e-hook-create:<name>。
-// 需 agent 开启 hook 工具(注入 /mcp/hook/);hook_create 是写工具需审批,挂起等 UI 批准
-// (镜像 org_create_department 接缝)。
-const HookCreateDirectivePrefix = "e2e-hook-create:"
+// AutomationCreateDirectivePrefix 触发自动化创作工具的用户指令:e2e-automation-create:<name>。
+// 需 agent 开启自动化工具(注入 /mcp/automation/,存储键仍是 hook);automation_create 是写
+// 工具需审批,挂起等 UI 批准(镜像 org_create_department 接缝)。
+const AutomationCreateDirectivePrefix = "e2e-automation-create:"
 
 // BackgroundTaskDirectivePrefix 触发「后台任务完成 → CLI 自主续轮」接缝的用户指令:
 // e2e-bg-task:<label>。本轮照常回显收尾,随后延迟推一轮 agentruntime.AutonomousTurn
@@ -245,17 +245,24 @@ func (r *Runtime) Run(ctx context.Context, req agentruntime.RunRequest) (<-chan 
 				}
 			}
 		}
-		// hook 接缝:agent 开启 hook 工具时注入 /mcp/hook/;按 e2e-hook-create:<name> 指令调
-		// hook_create(写工具需审批,挂起等 UI 批准,镜像 org 接缝)。失败只写 stderr。
-		if spec, ok := findGroupToolServer(req.MCPServers, "hook_create"); ok {
-			if name, found := parseOnePartDirective(req.UserText, HookCreateDirectivePrefix); found {
-				if err := postToolCall(ctx, spec, "hook_create", map[string]any{
-					"name":         name,
-					"interpreter":  "bash",
-					"command":      "echo '{\"events\":[]}'",
-					"scheduleExpr": "*/5 * * * *",
+		// 自动化接缝:agent 开启自动化工具时注入 /mcp/automation/;按 e2e-automation-create:<name>
+		// 指令调 automation_create(写工具需审批,挂起等 UI 批准,镜像 org 接缝)。参数按工具 schema
+		// 的必填部分给(name + action.agentId + prompt),失败只写 stderr。
+		if spec, ok := findGroupToolServer(req.MCPServers, "automation_create"); ok {
+			if name, found := parseOnePartDirective(req.UserText, AutomationCreateDirectivePrefix); found {
+				if err := postToolCall(ctx, spec, "automation_create", map[string]any{
+					"name": name,
+					"action": map[string]any{
+						"agentId": 1,
+						"prompt":  "e2e: " + name,
+					},
+					"source": map[string]any{
+						"enabled":     true,
+						"interpreter": "bash",
+						"script":      `echo '{"items":[]}'`,
+					},
 				}); err != nil {
-					fmt.Fprintf(os.Stderr, "fake: hook_create failed: %v\n", err)
+					fmt.Fprintf(os.Stderr, "fake: automation_create failed: %v\n", err)
 				}
 			}
 		}

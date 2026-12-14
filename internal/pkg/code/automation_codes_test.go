@@ -48,6 +48,10 @@ func TestAutomationCodesHaveBothLanguages(t *testing.T) {
 		"AutomationDispatchModelUnsupported":          AutomationDispatchModelUnsupported,
 		"AutomationDispatchPermissionModeUnsupported": AutomationDispatchPermissionModeUnsupported,
 		"AutomationDispatchStartTurnFailed":           AutomationDispatchStartTurnFailed,
+
+		"AutomationNotSynced":      AutomationNotSynced,
+		"AutomationServerRejected": AutomationServerRejected,
+		"AutomationServerRefused":  AutomationServerRefused,
 	}
 	zh := i18n.WithLanguage(context.Background(), "zh-cn")
 	en := i18n.WithLanguage(context.Background(), "en")
