@@ -291,6 +291,16 @@ func (r Repo) computeMergeCommit(ctx context.Context, baseSHA, sourceSHA string,
 		return "", fmt.Errorf("git merge-tree: empty tree sha")
 	}
 
+	// 合并结果与基线内容完全相同，说明改动早已在基线里（例如上次合并成功但调用方没来得及
+	// 记录）。直接返回基线提交，重试才是幂等的，也不会留下空提交。
+	baseTree, err := r.run(ctx, runOpts{readOnly: true}, "rev-parse", "--verify", "--quiet", "--end-of-options", baseSHA+"^{tree}")
+	if err != nil {
+		return "", err
+	}
+	if baseTree.err == nil && strings.TrimSpace(string(baseTree.stdout)) == treeSHA {
+		return baseSHA, nil
+	}
+
 	commitArgs := []string{"commit-tree", treeSHA, "-p", baseSHA}
 	if spec.Method == MergeMethodMerge {
 		commitArgs = append(commitArgs, "-p", sourceSHA)

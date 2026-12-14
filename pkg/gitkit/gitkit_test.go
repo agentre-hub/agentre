@@ -727,6 +727,39 @@ func TestMergeIntoRef(t *testing.T) {
 	})
 }
 
+// 合并已落到宿主、但调用方没来得及记下结果就崩溃时，重试不能再叠一个空提交。
+func TestMergeIntoRefRepeatedIsNoop(t *testing.T) {
+	ctx := context.Background()
+	for _, method := range []string{gitkit.MergeMethodSquash, gitkit.MergeMethodMerge} {
+		t.Run(method, func(t *testing.T) {
+			work := initTestRepo(t)
+			writeRepoFile(t, work, "a.txt", []byte("a\n"))
+			commitAll(t, work, "base")
+			testGit(t, work, nil, "checkout", "-b", "feat")
+			writeRepoFile(t, work, "b.txt", []byte("b\n"))
+			sourceSHA := commitAll(t, work, "feat")
+			spec := gitkit.MergeSpec{
+				Base: "main", Source: "feat", ExpectedSource: sourceSHA, Method: method, Title: "t",
+				Author: gitkit.Ident{Name: "Tester", Email: "t@example.com"},
+			}
+			first, err := (gitkit.Repo{Dir: work}).MergeIntoRef(ctx, spec)
+			if err != nil {
+				t.Fatalf("first merge: %v", err)
+			}
+			second, err := (gitkit.Repo{Dir: work}).MergeIntoRef(ctx, spec)
+			if err != nil {
+				t.Fatalf("second merge: %v", err)
+			}
+			if second.SHA != first.SHA {
+				t.Fatalf("second merge created %s, want existing %s", second.SHA, first.SHA)
+			}
+			if got := strings.TrimSpace(testGit(t, work, nil, "rev-parse", "refs/heads/main")); got != first.SHA {
+				t.Fatalf("main = %s, want %s", got, first.SHA)
+			}
+		})
+	}
+}
+
 func TestMergeAndPush(t *testing.T) {
 	ctx := context.Background()
 
