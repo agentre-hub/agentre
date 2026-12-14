@@ -245,3 +245,24 @@ export function requiresShareVisitorAck(app: AppView): boolean {
   if (app.visitorAware) return false;
   return Boolean(app.usesAgents || app.agentAccess?.enabled);
 }
+
+/**
+ * 按桌面端同一规则把设备上报/RPC 返回的 `source` 字符串解析为 `AppOriginView`：
+ * - 空串或 `"directory"` → 本地目录（非托管）
+ * - `"agent"` → agent 创建（非托管）
+ * - `http://` 或 `https://` 链接 → 市场托管并附带仓库链接
+ * - 其他非空值 → 市场托管（不附带链接）
+ */
+export function appOriginFromDevice(source: string | undefined): AppOriginView {
+  const trimmed = (source ?? "").trim();
+  if (!trimmed || trimmed === "directory") {
+    return { type: "directory", managed: false };
+  }
+  if (trimmed === "agent") {
+    return { type: "agent", managed: false };
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    return { type: "market", managed: true, url: trimmed };
+  }
+  return { type: "market", managed: true };
+}

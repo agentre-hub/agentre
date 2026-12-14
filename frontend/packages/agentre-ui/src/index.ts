@@ -1108,6 +1108,7 @@ export { AppSecretDialog } from "./apps/app-secret-dialog";
 export type { AppSecretDialogProps } from "./apps/app-secret-dialog";
 export { decodeProgramAppId, encodeProgramAppId } from "./apps/program-app-id";
 export {
+  appOriginFromDevice,
   effectiveAppStatus,
   isCrashLoopStopped,
   isDirectoryApp,

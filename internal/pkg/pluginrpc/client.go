@@ -265,7 +265,7 @@ func (c *Client) Catalog(ctx context.Context, ref pluginstore.SourceRef, refresh
 
 // ── App Client Methods (7) ───────────────────────────────────────────────────
 
-func (c *Client) AppList(ctx context.Context) ([]syncwire.DeviceApp, error) {
+func (c *Client) AppList(ctx context.Context) ([]LiveApp, error) {
 	if err := c.requireConn(); err != nil {
 		return nil, err
 	}
@@ -273,19 +273,19 @@ func (c *Client) AppList(ctx context.Context) ([]syncwire.DeviceApp, error) {
 	if err != nil {
 		return nil, FromRPCError(err)
 	}
-	out := make([]syncwire.DeviceApp, 0, len(resp.Apps))
+	out := make([]LiveApp, 0, len(resp.Apps))
 	for _, a := range resp.Apps {
-		out = append(out, DeviceAppFromProto(a))
+		out = append(out, AppFromProto(a))
 	}
 	return out, nil
 }
 
-func (c *Client) AppInstall(ctx context.Context, src pluginstore.Source, config, secrets map[string]string) (syncwire.DeviceApp, error) {
+func (c *Client) AppInstall(ctx context.Context, src pluginstore.Source, config, secrets map[string]string) (LiveApp, error) {
 	if err := c.requireConn(); err != nil {
-		return syncwire.DeviceApp{}, err
+		return LiveApp{}, err
 	}
 	if err := validateSecretMapAndRemove(secrets, nil); err != nil {
-		return syncwire.DeviceApp{}, err
+		return LiveApp{}, err
 	}
 	// 安装要在对端取文件再等程序启动，默认请求预算不够。
 	ctx, cancel := context.WithTimeout(ctx, appInstallTimeout)
@@ -296,28 +296,28 @@ func (c *Client) AppInstall(ctx context.Context, src pluginstore.Source, config,
 		Secrets: maps.Clone(secrets),
 	})
 	if err != nil {
-		return syncwire.DeviceApp{}, scrubClientError(FromRPCError(err), mapValues(secrets)...)
+		return LiveApp{}, scrubClientError(FromRPCError(err), mapValues(secrets)...)
 	}
-	return DeviceAppFromProto(resp.App), nil
+	return AppFromProto(resp.App), nil
 }
 
-func (c *Client) AppControl(ctx context.Context, appID string, action apphost.Action) (syncwire.DeviceApp, error) {
+func (c *Client) AppControl(ctx context.Context, appID string, action apphost.Action) (LiveApp, error) {
 	if err := c.requireConn(); err != nil {
-		return syncwire.DeviceApp{}, err
+		return LiveApp{}, err
 	}
 	resp, err := wirecall.AppControl(ctx, c.conn, &agentrewire.AppControlRequest{
 		AppId:  appID,
 		Action: string(action),
 	})
 	if err != nil {
-		return syncwire.DeviceApp{}, FromRPCError(err)
+		return LiveApp{}, FromRPCError(err)
 	}
-	return DeviceAppFromProto(resp.App), nil
+	return AppFromProto(resp.App), nil
 }
 
-func (c *Client) AppUpdate(ctx context.Context, appID string, req apphost.UpdateRequest) (syncwire.DeviceApp, error) {
+func (c *Client) AppUpdate(ctx context.Context, appID string, req apphost.UpdateRequest) (LiveApp, error) {
 	if err := c.requireConn(); err != nil {
-		return syncwire.DeviceApp{}, err
+		return LiveApp{}, err
 	}
 	pbReq := &agentrewire.AppUpdateRequest{
 		AppId: appID,
@@ -338,9 +338,9 @@ func (c *Client) AppUpdate(ctx context.Context, appID string, req apphost.Update
 	}
 	resp, err := wirecall.AppUpdate(ctx, c.conn, pbReq)
 	if err != nil {
-		return syncwire.DeviceApp{}, FromRPCError(err)
+		return LiveApp{}, FromRPCError(err)
 	}
-	return DeviceAppFromProto(resp.App), nil
+	return AppFromProto(resp.App), nil
 }
 
 func (c *Client) AppLog(ctx context.Context, appID string) (string, error) {
@@ -365,9 +365,9 @@ func (c *Client) AppOpen(ctx context.Context, appID string) (apphost.OpenInfo, e
 	return AppOpenInfoFromProto(resp), nil
 }
 
-func (c *Client) AppAgentAnswer(ctx context.Context, appID string, allow bool, agentSyncIDs []string) (syncwire.DeviceApp, error) {
+func (c *Client) AppAgentAnswer(ctx context.Context, appID string, allow bool, agentSyncIDs []string) (LiveApp, error) {
 	if err := c.requireConn(); err != nil {
-		return syncwire.DeviceApp{}, err
+		return LiveApp{}, err
 	}
 	resp, err := wirecall.AppAgentAnswer(ctx, c.conn, &agentrewire.AppAgentAnswerRequest{
 		AppId:        appID,
@@ -375,9 +375,9 @@ func (c *Client) AppAgentAnswer(ctx context.Context, appID string, allow bool, a
 		AgentSyncIds: slices.Clone(agentSyncIDs),
 	})
 	if err != nil {
-		return syncwire.DeviceApp{}, FromRPCError(err)
+		return LiveApp{}, FromRPCError(err)
 	}
-	return DeviceAppFromProto(resp.App), nil
+	return AppFromProto(resp.App), nil
 }
 
 // ── DeviceClient (by device fingerprint) ────────────────────────────────────
@@ -531,8 +531,8 @@ func (d *DeviceClient) Catalog(ctx context.Context, deviceFingerprint string, re
 	return out, err
 }
 
-func (d *DeviceClient) AppList(ctx context.Context, deviceFingerprint string) ([]syncwire.DeviceApp, error) {
-	var out []syncwire.DeviceApp
+func (d *DeviceClient) AppList(ctx context.Context, deviceFingerprint string) ([]LiveApp, error) {
+	var out []LiveApp
 	err := d.WithDevice(ctx, deviceFingerprint, func(c *Client) error {
 		var callErr error
 		out, callErr = c.AppList(ctx)
@@ -541,11 +541,11 @@ func (d *DeviceClient) AppList(ctx context.Context, deviceFingerprint string) ([
 	return out, err
 }
 
-func (d *DeviceClient) AppInstall(ctx context.Context, deviceFingerprint string, src pluginstore.Source, config, secrets map[string]string) (syncwire.DeviceApp, error) {
+func (d *DeviceClient) AppInstall(ctx context.Context, deviceFingerprint string, src pluginstore.Source, config, secrets map[string]string) (LiveApp, error) {
 	if err := validateSecretMapAndRemove(secrets, nil); err != nil {
-		return syncwire.DeviceApp{}, err
+		return LiveApp{}, err
 	}
-	var out syncwire.DeviceApp
+	var out LiveApp
 	err := d.WithDevice(ctx, deviceFingerprint, func(c *Client) error {
 		var callErr error
 		out, callErr = c.AppInstall(ctx, src, config, secrets)
@@ -554,8 +554,8 @@ func (d *DeviceClient) AppInstall(ctx context.Context, deviceFingerprint string,
 	return out, err
 }
 
-func (d *DeviceClient) AppControl(ctx context.Context, deviceFingerprint, appID string, action apphost.Action) (syncwire.DeviceApp, error) {
-	var out syncwire.DeviceApp
+func (d *DeviceClient) AppControl(ctx context.Context, deviceFingerprint, appID string, action apphost.Action) (LiveApp, error) {
+	var out LiveApp
 	err := d.WithDevice(ctx, deviceFingerprint, func(c *Client) error {
 		var callErr error
 		out, callErr = c.AppControl(ctx, appID, action)
@@ -564,8 +564,8 @@ func (d *DeviceClient) AppControl(ctx context.Context, deviceFingerprint, appID 
 	return out, err
 }
 
-func (d *DeviceClient) AppUpdate(ctx context.Context, deviceFingerprint, appID string, req apphost.UpdateRequest) (syncwire.DeviceApp, error) {
-	var out syncwire.DeviceApp
+func (d *DeviceClient) AppUpdate(ctx context.Context, deviceFingerprint, appID string, req apphost.UpdateRequest) (LiveApp, error) {
+	var out LiveApp
 	err := d.WithDevice(ctx, deviceFingerprint, func(c *Client) error {
 		var callErr error
 		out, callErr = c.AppUpdate(ctx, appID, req)
@@ -594,8 +594,8 @@ func (d *DeviceClient) AppOpen(ctx context.Context, deviceFingerprint, appID str
 	return out, err
 }
 
-func (d *DeviceClient) AppAgentAnswer(ctx context.Context, deviceFingerprint, appID string, allow bool, agentSyncIDs []string) (syncwire.DeviceApp, error) {
-	var out syncwire.DeviceApp
+func (d *DeviceClient) AppAgentAnswer(ctx context.Context, deviceFingerprint, appID string, allow bool, agentSyncIDs []string) (LiveApp, error) {
+	var out LiveApp
 	err := d.WithDevice(ctx, deviceFingerprint, func(c *Client) error {
 		var callErr error
 		out, callErr = c.AppAgentAnswer(ctx, appID, allow, agentSyncIDs)

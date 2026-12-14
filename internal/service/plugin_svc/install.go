@@ -197,7 +197,7 @@ func (s *Service) InstallFromMarket(ctx context.Context, req InstallMarketInput)
 		SourceSyncID: req.Item.SourceSyncID,
 	}
 
-	row, err := buildPluginRowFromFetched(fetched.Plugin, manifest, sourceRef, resolvedPlacement, false, "")
+	row, err := buildPluginRowFromFetched(fetched, manifest, sourceRef, resolvedPlacement, false, "")
 	if err != nil {
 		return nil, err
 	}
@@ -294,9 +294,7 @@ func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string)
 	row.Name = displayName
 	row.Version = fetched.Plugin.Version
 	row.Description = fetched.Plugin.Description
-	if fetched.Plugin.Agentre.Icon != "" {
-		row.Icon = fetched.Plugin.Agentre.Icon
-	}
+	row.Icon = fetchedPluginIcon(*fetched)
 	if err := row.SetSource(src); err != nil {
 		s.rowMu.Unlock()
 		return nil, err
@@ -601,7 +599,7 @@ func (s *Service) prepareGitPlugin(ctx context.Context, req AddPluginInput) (*pl
 		Commit: fetched.Commit,
 		Path:   storeSrc.Path,
 	}
-	return buildPluginRowFromFetched(fetched.Plugin, manifest, srcRef, placement, false, "")
+	return buildPluginRowFromFetched(fetched, manifest, srcRef, placement, false, "")
 }
 
 func (s *Service) prepareDirectoryPlugin(ctx context.Context, req AddPluginInput) (*plugin_entity.Plugin, error) {
@@ -626,7 +624,7 @@ func (s *Service) prepareDirectoryPlugin(ctx context.Context, req AddPluginInput
 		Type: plugin_entity.SourceDirectory,
 		Path: fetched.Dir,
 	}
-	return buildPluginRowFromFetched(fetched.Plugin, manifest, srcRef, placement, true, fetched.Dir)
+	return buildPluginRowFromFetched(fetched, manifest, srcRef, placement, true, fetched.Dir)
 }
 
 func (s *Service) resolveInitialPlacement(manifest syncwire.PluginManifest, requested *PluginPlacementView) (plugin_entity.Placement, error) {
@@ -657,14 +655,25 @@ func (s *Service) resolveInitialPlacement(manifest syncwire.PluginManifest, requ
 	return plugin_entity.Placement{Mode: syncwire.PluginPlacementSession}, nil
 }
 
+// fetchedPluginIcon 把清单里声明的相对图标路径读成 data URI 随插件定义同步；
+// 别的设备与控制台读不到本机目录，读取失败时留空，由界面显示文字头像。
+func fetchedPluginIcon(fetched pluginstore.Fetched) string {
+	uri, err := pluginspec.LoadIconDataURI(fetched.Dir, fetched.Plugin.Agentre.Icon)
+	if err != nil {
+		return ""
+	}
+	return uri
+}
+
 func buildPluginRowFromFetched(
-	p *pluginspec.Plugin,
+	fetched pluginstore.Fetched,
 	manifest syncwire.PluginManifest,
 	src plugin_entity.Source,
 	placement plugin_entity.Placement,
 	localOnly bool,
 	localDir string,
 ) (*plugin_entity.Plugin, error) {
+	p := fetched.Plugin
 	displayName := manifest.DisplayName
 	if displayName == "" {
 		displayName = p.Name
@@ -674,7 +683,7 @@ func buildPluginRowFromFetched(
 		Name:        displayName,
 		Version:     p.Version,
 		Description: p.Description,
-		Icon:        p.Agentre.Icon,
+		Icon:        fetchedPluginIcon(fetched),
 		Enabled:     true,
 		LocalOnly:   localOnly,
 		LocalDir:    localDir,

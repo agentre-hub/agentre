@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -731,4 +732,135 @@ func buildProgramAppArchive(t *testing.T, id, name, version string) ([]byte, str
 	out := buf.Bytes()
 	sum := sha256.Sum256(out)
 	return out, hex.EncodeToString(sum[:])
+}
+
+func TestRemoteAppConfigFieldsIconOriginAndInbound(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. 远端设备安装一个带图标与配置项的市场应用（Source = 仓库 URL）。
+	remoteDir := writeHelperProgramAppDir(t, "status-panel", "Status Panel", "serve", true, "")
+	require.NoError(t, os.WriteFile(filepath.Join(remoteDir, "icon.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>`), 0o600))
+	rawManifest, err := os.ReadFile(filepath.Join(remoteDir, "app.json")) //nolint:gosec // G304: test temp dir
+	require.NoError(t, err)
+	var manifestMap map[string]any
+	require.NoError(t, json.Unmarshal(rawManifest, &manifestMap))
+	manifestMap["icon"] = "./icon.svg"
+	manifestMap["config"] = map[string]any{
+		"TITLE":   map[string]any{"title": "Title", "type": "string", "default": "Status"},
+		"API_KEY": map[string]any{"title": "API Key", "type": "string", "secret": true, "required": false},
+	}
+	patchedManifest, err := json.Marshal(manifestMap)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(remoteDir, "app.json"), patchedManifest, 0o600))
+
+	remoteMgr, err := apphost.New(ctx, apphost.Config{
+		Records: newInMemHostRecords(),
+		Secrets: app_svc.NewKeychainSecretStore(keychain.NewMemory(), t.TempDir()),
+		Mapper:  portforward.NewAppMapper(newMemPortForwardRepo()),
+		AppsDir: t.TempDir(),
+		DataDir: t.TempDir(),
+	})
+	require.NoError(t, err)
+	defer func() { _ = remoteMgr.Close(ctx) }()
+	_, err = remoteMgr.Install(ctx, apphost.InstallRequest{
+		Dir:     remoteDir,
+		Source:  "https://github.com/agentre-hub/extensions",
+		Managed: true,
+		Config:  map[string]string{"TITLE": "Remote Panel"},
+		Secrets: map[string]string{"API_KEY": "secret-val"},
+	})
+	require.NoError(t, err)
+
+	remoteHandlers := &pluginrpc.Handlers{
+		DeviceFingerprint: "sha256:remote-live",
+		Apps:              remoteMgr,
+		Store:             pluginstore.New(t.TempDir()),
+	}
+	dialer := newInProcAppDialer(t, "sha256:remote-live", remoteHandlers)
+
+	svc := newTestAppService(t, app_svc.Deps{
+		Dialer: dialer,
+		RemoteDevices: stubRemoteDevices{
+			selfFP: "sha256:self",
+		},
+		AccountDevices: stubAccountDevices{
+			devices: []app_svc.AccountDeviceSummary{
+				{Fingerprint: "sha256:self", Name: "Self", Kind: "desktop", Online: true, IsThisDevice: true},
+				{Fingerprint: "sha256:remote-live", Name: "Live Box", Kind: "agentred", Online: true},
+				{Fingerprint: "sha256:remote-off", Name: "Offline Box", Kind: "agentred", Online: false},
+			},
+		},
+		DeviceFacts: stubDeviceFacts{
+			views: []*device_facts_svc.DeviceFactsView{
+				{
+					Fingerprint: "sha256:remote-off",
+					Name:        "Offline Box",
+					Kind:        "agentred",
+					Facts: &syncwire.DeviceFactsReport{
+						Apps: []syncwire.DeviceApp{
+							{ID: "dir-app", Name: "Dir App", Kind: syncwire.AppKindProgram, State: syncwire.AppStateStopped, Source: "directory", Icon: "./icon.svg"},
+							{ID: "agent-app", Name: "Agent App", Kind: syncwire.AppKindProgram, State: syncwire.AppStateStopped, Source: "agent"},
+						},
+					},
+				},
+			},
+		},
+	})
+
+	list, err := svc.ListApps(ctx)
+	require.NoError(t, err)
+	byID := map[string]app_svc.AppView{}
+	for _, v := range list {
+		byID[v.ID] = v
+	}
+
+	// 实时远端应用必须带配置声明、普通配置值、密钥键名、data URI 图标与市场来源链接。
+	live := byID["status-panel"]
+	assert.True(t, strings.HasPrefix(live.Icon, "data:image/svg+xml;base64,"), "remote live app icon must be data URI")
+	require.Len(t, live.ConfigFields, 2, "remote live app must expose config fields")
+	assert.Equal(t, map[string]string{"TITLE": "Remote Panel"}, live.Config)
+	assert.Equal(t, []string{"API_KEY"}, live.SecretsSet)
+	assert.Equal(t, "market", live.Source.Type)
+	assert.True(t, live.Source.Managed)
+	assert.Equal(t, "https://github.com/agentre-hub/extensions", live.Source.URL)
+
+	// 离线设备目录应用与 agent 应用的来源规则：directory 不得把 "directory" 当作 URL；相对路径图标必须被过滤。
+	dirApp := byID["dir-app"]
+	assert.Equal(t, "directory", dirApp.Source.Type)
+	assert.False(t, dirApp.Source.Managed)
+	assert.Empty(t, dirApp.Source.URL, "directory source must not populate URL")
+	assert.Empty(t, dirApp.Icon, "relative path icon from stale facts must be omitted")
+
+	agentApp := byID["agent-app"]
+	assert.Equal(t, "agent", agentApp.Source.Type)
+	assert.False(t, agentApp.Source.Managed)
+	assert.Empty(t, agentApp.Source.URL)
+
+	// 2. 桌面端入站 InboundAppPort().List() 也必须填充配置声明、值、密钥键名与图标 data URI。
+	port := svc.InboundAppPort()
+	require.NotNil(t, port)
+	_, err = port.Install(ctx, &agentrewire.AppInstallRequest{
+		Source:  &agentrewire.AppInstallSource{Type: pluginstore.SourceTypeDirectory, Path: remoteDir},
+		Config:  map[string]string{"TITLE": "Desktop Inbound"},
+		Secrets: map[string]string{"API_KEY": "desk-secret"},
+	})
+	require.NoError(t, err)
+	inList, err := port.List(ctx, &agentrewire.AppListRequest{})
+	require.NoError(t, err)
+	require.Len(t, inList.GetApps(), 1)
+	assert.True(t, strings.HasPrefix(inList.GetApps()[0].GetIcon(), "data:image/svg+xml;base64,"))
+	require.Len(t, inList.GetApps()[0].GetConfigFields(), 2)
+	assert.Equal(t, map[string]string{"TITLE": "Desktop Inbound"}, inList.GetApps()[0].GetConfig())
+	assert.Equal(t, []string{"API_KEY"}, inList.GetApps()[0].GetSecretsSet())
+
+	// 3. 网页应用目录安装也应把 ./icon.svg 转为 data URI。
+	webDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(webDir, "index.html"), []byte("<html>ok</html>"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(webDir, "icon.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/></svg>`), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(webDir, "app.json"), []byte(`{"id":"web-icon","name":"Web Icon","version":"1.0.0","icon":"./icon.svg","kind":"web","html":"index.html"}`), 0o600))
+	webResp, err := port.Install(ctx, &agentrewire.AppInstallRequest{
+		Source: &agentrewire.AppInstallSource{Type: pluginstore.SourceTypeDirectory, Path: webDir},
+	})
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(webResp.GetApp().GetIcon(), "data:image/svg+xml;base64,"), "web app icon must be data URI")
 }

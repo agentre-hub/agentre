@@ -80,6 +80,12 @@ describe("AppsView", () => {
     expect(
       screen.queryByRole("button", { name: /Register local directory/i }),
     ).not.toBeInTheDocument();
+    expect(screen.queryByText(/local directory/i)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Install tools from the market, or let an agent build one\./i,
+      ),
+    ).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: /^Add$/i }));
     expect(
@@ -88,6 +94,43 @@ describe("AppsView", () => {
     expect(
       screen.queryByRole("menuitem", { name: /Register local directory/i }),
     ).not.toBeInTheDocument();
+  });
+
+  it("Given a market app with repository URL, Then Settings Origin shows Market and repository link", async () => {
+    const marketWithUrl: AppView = {
+      ...sampleRunningProgramApp,
+      id: "app-market-url",
+      name: "Status Panel",
+      source: {
+        type: "market",
+        managed: true,
+        url: "https://github.com/agentre-hub/extensions",
+      },
+    };
+    const port = createMockAppsPort({
+      listApps: vi.fn(async () => [marketWithUrl]),
+    });
+
+    render(
+      <AppsView port={port} selected="app-market-url" onSelect={vi.fn()} />,
+    );
+
+    await userEvent.click(
+      await screen.findByRole("tab", { name: /Settings/i }),
+    );
+
+    expect(screen.getByText(/Market/i)).toBeInTheDocument();
+    const link = screen.getByRole("link", {
+      name: "https://github.com/agentre-hub/extensions",
+    });
+    expect(link).toHaveAttribute(
+      "href",
+      "https://github.com/agentre-hub/extensions",
+    );
+    await userEvent.click(link);
+    expect(port.openExternalUrl).toHaveBeenCalledWith(
+      "https://github.com/agentre-hub/extensions",
+    );
   });
 
   it("Given apps in all states, Then list shows name, description, device, status, shared badge, and the single most useful action per state; offline apps cannot be operated", async () => {

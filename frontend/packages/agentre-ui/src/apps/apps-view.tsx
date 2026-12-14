@@ -181,11 +181,27 @@ export function AppsView({
     }
   };
 
+  const canAddMarket = Boolean(port.openMarket);
   const canAddDirectory = Boolean(port.registerDirectoryApp);
-  const canAddAny =
-    Boolean(port.openMarket) ||
-    canAddDirectory ||
-    Boolean(port.createWithAgent);
+  const canCreateWithAgent = Boolean(port.createWithAgent);
+  const canAddAny = canAddMarket || canAddDirectory || canCreateWithAgent;
+
+  const emptyDescription =
+    canAddMarket && canAddDirectory && canCreateWithAgent
+      ? t("apps.empty.description")
+      : canAddMarket && canCreateWithAgent
+        ? t("apps.empty.descriptionMarketAgent")
+        : canAddMarket && canAddDirectory
+          ? t("apps.empty.descriptionMarketDirectory")
+          : canAddDirectory && canCreateWithAgent
+            ? t("apps.empty.descriptionDirectoryAgent")
+            : canAddMarket
+              ? t("apps.empty.descriptionMarket")
+              : canAddDirectory
+                ? t("apps.empty.descriptionDirectory")
+                : canCreateWithAgent
+                  ? t("apps.empty.descriptionAgent")
+                  : t("apps.empty.descriptionNone");
 
   return (
     <div
@@ -430,7 +446,7 @@ export function AppsView({
                     {t("apps.empty.title")}
                   </h2>
                   <p className="max-w-md text-xs text-muted-foreground">
-                    {t("apps.empty.description")}
+                    {emptyDescription}
                   </p>
                 </div>
                 {canAddAny ? (

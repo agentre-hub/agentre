@@ -941,3 +941,84 @@ func TestManager_SuspendsMappingWhenLeavingRunningAndOnBoot(t *testing.T) {
 	defer func() { _ = mgr2.Close(context.Background()) }()
 	assert.False(t, mapper.isActive("suspend-app"), "New must suspend stale mappings for all recorded apps")
 }
+
+func TestManager_IconDataURI_InstallUpdateRetryAndLegacyRecord(t *testing.T) {
+	root := t.TempDir()
+	recs := newMemRecords()
+	secs := newMemSecrets()
+	ident := newFakeIdentity("http://127.0.0.1:19999/ctl")
+	mapper := newFakeMapper()
+
+	appDir := t.TempDir()
+	svgV1 := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/></svg>`
+	svgV2 := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="12" height="12"/></svg>`
+	require.NoError(t, os.WriteFile(filepath.Join(appDir, "icon.svg"), []byte(svgV1), 0o644))
+	writeAppManifest(t, appDir, map[string]any{
+		"id":      "icon-app",
+		"name":    "Icon App",
+		"icon":    "./icon.svg",
+		"version": "1.0.0",
+		"kind":    "program",
+		"run":     httpHelperRun(),
+		"config": map[string]any{
+			helperModeEnv: map[string]any{"type": "string", "default": modeHTTPServer},
+		},
+	})
+
+	mgr, err := New(context.Background(), Config{
+		Records:       recs,
+		Secrets:       secs,
+		Identity:      ident,
+		Mapper:        mapper,
+		AppsDir:       filepath.Join(root, "apps"),
+		DataDir:       filepath.Join(root, "data"),
+		StartTimeout:  5 * time.Second,
+		ProbeInterval: 15 * time.Millisecond,
+	})
+	require.NoError(t, err)
+	defer func() { _ = mgr.Close(context.Background()) }()
+
+	installed, err := mgr.Install(context.Background(), InstallRequest{Dir: appDir, Managed: false})
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(installed.Icon, "data:image/svg+xml;base64,"), "installed icon must be a data URI, got %q", installed.Icon)
+
+	// 修改目录内图标文件后，Update 应刷新为最新图标 data URI。
+	require.NoError(t, os.WriteFile(filepath.Join(appDir, "icon.svg"), []byte(svgV2), 0o644))
+	auto := true
+	updated, err := mgr.Update(context.Background(), "icon-app", UpdateRequest{Autostart: &auto})
+	require.NoError(t, err)
+	assert.True(t, strings.HasPrefix(updated.Icon, "data:image/svg+xml;base64,"), "updated icon must be a data URI")
+	assert.NotEqual(t, installed.Icon, updated.Icon, "Update must refresh icon after app directory changed")
+
+	// 再改一次图标并在停用状态下 Retry，Retry 后也应拿到最新图标。
+	require.NoError(t, os.WriteFile(filepath.Join(appDir, "icon.svg"), []byte(svgV1), 0o644))
+	_, err = mgr.Stop(context.Background(), "icon-app")
+	require.NoError(t, err)
+	retried, err := mgr.Control(context.Background(), "icon-app", ActionRetry)
+	require.NoError(t, err)
+	assert.Equal(t, installed.Icon, retried.Icon, "Retry must refresh icon from directory")
+
+	// 旧记录中残留相对路径且目录已失效时，快照必须暴露空串而非相对路径。
+	brokenRecs := newMemRecords()
+	require.NoError(t, brokenRecs.Save(context.Background(), Record{
+		ID:   "legacy-broken",
+		Dir:  filepath.Join(root, "does-not-exist"),
+		Name: "Legacy",
+		Icon: "./icon.svg",
+	}))
+	mgrBroken, err := New(context.Background(), Config{
+		Records:       brokenRecs,
+		Secrets:       secs,
+		Identity:      ident,
+		Mapper:        mapper,
+		AppsDir:       filepath.Join(root, "apps2"),
+		DataDir:       filepath.Join(root, "data2"),
+		StartTimeout:  5 * time.Second,
+		ProbeInterval: 15 * time.Millisecond,
+	})
+	require.NoError(t, err)
+	defer func() { _ = mgrBroken.Close(context.Background()) }()
+	gotBroken, err := mgrBroken.Get("legacy-broken")
+	require.NoError(t, err)
+	assert.Empty(t, gotBroken.Icon, "broken legacy record must never expose relative path as icon")
+}

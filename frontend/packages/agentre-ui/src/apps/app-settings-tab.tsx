@@ -257,9 +257,15 @@ export function AppSettingsTab({
       case "file":
         return t("apps.settings.sourceFile");
       case "git":
-        return src.url ?? src.type;
+        // 只有仓库地址可说，由下面的链接展示。
+        return src.url ? "" : src.type;
     }
   }, [app.source, t]);
+
+  const originUrl =
+    app.source.url && /^https?:\/\//i.test(app.source.url)
+      ? app.source.url
+      : undefined;
 
   const showAgentSection =
     Boolean(app.usesAgents) || Boolean(app.agentAccess) || sessions.length > 0;
@@ -602,6 +608,25 @@ export function AppSettingsTab({
         <div className="flex flex-col gap-2 rounded-lg bg-field-fill p-3.5 text-xs">
           <p className="select-text break-all font-mono text-2xs text-muted-foreground">
             {originText}
+            {originUrl ? (
+              <>
+                {originText ? " · " : null}
+                <a
+                  href={originUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline decoration-muted-foreground/50 underline-offset-2 hover:text-foreground"
+                  onClick={(event) => {
+                    // 桌面端的内嵌页面打不开新窗口，交给宿主用系统浏览器打开。
+                    if (!port.openExternalUrl) return;
+                    event.preventDefault();
+                    port.openExternalUrl(originUrl);
+                  }}
+                >
+                  {originUrl}
+                </a>
+              </>
+            ) : null}
           </p>
           {app.permissions && app.permissions.length > 0 ? (
             <p className="text-2xs text-muted-foreground">

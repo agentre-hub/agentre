@@ -3,7 +3,6 @@ package pluginstore
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -269,7 +268,7 @@ func buildGitPluginCatalogEntry(ie pluginspec.IndexEntry, dir string) (CatalogEn
 	norm := pluginspec.Normalize(p)
 	iconURI := ""
 	if p.Agentre.Icon != "" {
-		iconURI, _ = loadIconDataURI(dir, p.Agentre.Icon)
+		iconURI, _ = pluginspec.LoadIconDataURI(dir, p.Agentre.Icon)
 	}
 	return CatalogEntry{
 		ID:          ie.ID,
@@ -294,7 +293,7 @@ func buildGitAppCatalogEntry(ie pluginspec.IndexEntry, dir string) (CatalogEntry
 	}
 	iconURI := ""
 	if a.Icon != "" {
-		iconURI, _ = loadIconDataURI(dir, a.Icon)
+		iconURI, _ = pluginspec.LoadIconDataURI(dir, a.Icon)
 	}
 	return CatalogEntry{
 		ID:           ie.ID,
@@ -352,7 +351,7 @@ func (s *Store) fetchHTTPSIndexCatalog(ctx context.Context, ref SourceRef) (*Cat
 		entry.Path = pe.Path
 		entry.Archive = pe.Archive
 		entry.SHA256 = pe.SHA256
-		if !isValidIconDataURI(entry.Icon) {
+		if !pluginspec.IsValidIconDataURI(entry.Icon) {
 			entry.Icon = ""
 		}
 		cat.Plugins = append(cat.Plugins, entry)
@@ -365,7 +364,7 @@ func (s *Store) fetchHTTPSIndexCatalog(ctx context.Context, ref SourceRef) (*Cat
 		entry.Path = ae.Path
 		entry.Archive = ae.Archive
 		entry.SHA256 = ae.SHA256
-		if !isValidIconDataURI(entry.Icon) {
+		if !pluginspec.IsValidIconDataURI(entry.Icon) {
 			entry.Icon = ""
 		}
 		cat.Apps = append(cat.Apps, entry)
@@ -446,43 +445,6 @@ func convertEntryErrors(errs []pluginspec.EntryError) []CatalogError {
 		})
 	}
 	return out
-}
-
-// loadIconDataURI 把插件/应用目录内的 .svg/.png 图标转为不超过 64 KiB 的 data URI。
-func loadIconDataURI(dir, rel string) (string, error) {
-	ext := strings.ToLower(filepath.Ext(rel))
-	var mime string
-	switch ext {
-	case ".svg":
-		mime = "image/svg+xml"
-	case ".png":
-		mime = "image/png"
-	default:
-		return "", fmt.Errorf("unsupported icon extension %q", ext)
-	}
-	full := filepath.Join(dir, filepath.FromSlash(rel))
-	data, err := readLimitedFile(full, pluginspec.MaxIconBytes)
-	if err != nil {
-		return "", err
-	}
-	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(data), nil
-}
-
-func isValidIconDataURI(uri string) bool {
-	var encoded string
-	switch {
-	case strings.HasPrefix(uri, "data:image/svg+xml;base64,"):
-		encoded = strings.TrimPrefix(uri, "data:image/svg+xml;base64,")
-	case strings.HasPrefix(uri, "data:image/png;base64,"):
-		encoded = strings.TrimPrefix(uri, "data:image/png;base64,")
-	default:
-		return false
-	}
-	if base64.StdEncoding.DecodedLen(len(encoded)) > pluginspec.MaxIconBytes+3 {
-		return false
-	}
-	decoded, err := base64.StdEncoding.DecodeString(encoded)
-	return err == nil && len(decoded) > 0 && len(decoded) <= pluginspec.MaxIconBytes
 }
 
 func readLimitedFile(path string, maxBytes int64) ([]byte, error) {

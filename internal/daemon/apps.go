@@ -24,6 +24,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginevents"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/internal/pkg/wireinbound"
 	"github.com/agentre-hub/agentre/internal/repository/port_forward_repo"
@@ -360,7 +361,7 @@ func sanitizeDeviceAppFacts(apps []apphost.App, pendingFn func(appID string) boo
 			continue
 		}
 		icon := a.Icon
-		if len(icon) > maxFactAppIconBytes {
+		if !pluginspec.IsValidIconDataURI(icon) || len(icon) > maxFactAppIconBytes {
 			icon = ""
 		}
 		reason := strings.TrimSpace(a.Detail)

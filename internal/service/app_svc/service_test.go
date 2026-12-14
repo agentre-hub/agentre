@@ -2,6 +2,7 @@ package app_svc_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -925,8 +926,8 @@ func TestUpgradeApp_KeepsOldVersionRunningWhenDownloadFailsAndUpgradesOnSuccess(
 func TestDeviceFactsApps_EnforcesContractSection3LimitsOnRuneBoundary(t *testing.T) {
 	ctx := context.Background()
 	longChinese := strings.Repeat("中", 500) // 1500 字节，多字节 UTF-8
-	oversizeIcon := "data:image/svg+xml," + strings.Repeat("x", 9000)
-	exactIcon := strings.Repeat("y", 8192)
+	oversizeIcon := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", 7000)))
+	exactIcon := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(strings.Repeat("y", 6123))) // 26 + 8164 = 8190 <= 8192
 
 	deviceApps := newMemDeviceAppRepo()
 	for i := 0; i < 105; i++ {

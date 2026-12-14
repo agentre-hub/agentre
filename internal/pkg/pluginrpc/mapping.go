@@ -148,17 +148,32 @@ func DevicePluginToolsFromProto(tools []*agentrewire.DevicePluginTool) []syncwir
 	return out
 }
 
+// LiveApp 是通过实时 App RPC（APP_LIST / APP_INSTALL / APP_CONTROL / APP_UPDATE / APP_AGENT_ANSWER）
+// 读到的远端程序应用状态：除设备情况里的基本字段外，还附带配置项声明、非密钥配置值、
+// 已保存密钥的键名列表（绝不含明文）与缺失必填配置键名。
+type LiveApp struct {
+	syncwire.DeviceApp
+	ConfigFields  []pluginspec.ConfigField
+	Config        map[string]string
+	SecretsSet    []string
+	MissingConfig []string
+}
+
 // AppToSync 把 apphost.App 翻成 syncwire.DeviceApp，并附带当前授权待确认标记。
 func AppToSync(app apphost.App, pendingAccess bool) syncwire.DeviceApp {
 	kind := app.Kind
 	if kind == "" {
 		kind = pluginspec.AppKindProgram
 	}
+	icon := app.Icon
+	if !pluginspec.IsValidIconDataURI(icon) {
+		icon = ""
+	}
 	return syncwire.DeviceApp{
 		ID:           app.ID,
 		Name:         app.Name,
 		Description:  app.Description,
-		Icon:         app.Icon,
+		Icon:         icon,
 		Version:      app.Version,
 		Kind:         kind,
 		State:        string(app.State),
@@ -176,9 +191,86 @@ func AppToSync(app apphost.App, pendingAccess bool) syncwire.DeviceApp {
 	}
 }
 
-// AppToProto 把 apphost.App 翻成线上的 DeviceAppState。
+// AppToProto 把 apphost.App 翻成实时 App RPC 响应使用的 DeviceAppState，
+// 附带清单配置声明、过滤掉密钥键后的普通配置值、已保存密钥键名与缺失必填配置键名。
 func AppToProto(app apphost.App, pendingAccess bool) *agentrewire.DeviceAppState {
-	return DeviceAppToProto(AppToSync(app, pendingAccess))
+	out := DeviceAppToProto(AppToSync(app, pendingAccess))
+	if len(app.ConfigSchema) > 0 {
+		out.ConfigFields = make([]*agentrewire.DeviceAppConfigField, len(app.ConfigSchema))
+		for i, f := range app.ConfigSchema {
+			out.ConfigFields[i] = &agentrewire.DeviceAppConfigField{
+				Key:          sanitizeUTF8(f.Key),
+				Title:        sanitizeUTF8(f.Title),
+				Description:  sanitizeUTF8(f.Description),
+				Type:         sanitizeUTF8(f.Type),
+				Options:      sanitizeUTF8Slice(f.Options),
+				Secret:       f.Secret,
+				Required:     f.Required,
+				DefaultValue: sanitizeUTF8(f.Default),
+			}
+		}
+	}
+	secretKeys := declaredAppSecretKeys(app.ConfigSchema)
+	if len(app.Config) > 0 {
+		plain := make(map[string]string, len(app.Config))
+		for k, v := range app.Config {
+			if secretKeys[k] {
+				continue
+			}
+			plain[sanitizeUTF8(k)] = sanitizeUTF8(v)
+		}
+		if len(plain) > 0 {
+			out.Config = plain
+		}
+	}
+	out.SecretsSet = sanitizeUTF8Slice(app.SecretsSet)
+	out.MissingConfig = sanitizeUTF8Slice(app.MissingConfig)
+	return out
+}
+
+// AppFromProto 把实时 App RPC 响应中的 DeviceAppState 翻成 LiveApp，
+// 同时按清单配置声明剔除普通配置 map 中任何标为 secret 的键作为消费侧防线。
+func AppFromProto(a *agentrewire.DeviceAppState) LiveApp {
+	if a == nil {
+		return LiveApp{}
+	}
+	out := LiveApp{
+		DeviceApp:     DeviceAppFromProto(a),
+		SecretsSet:    slices.Clone(a.SecretsSet),
+		MissingConfig: slices.Clone(a.MissingConfig),
+	}
+	if len(a.ConfigFields) > 0 {
+		out.ConfigFields = make([]pluginspec.ConfigField, 0, len(a.ConfigFields))
+		for _, f := range a.ConfigFields {
+			if f == nil {
+				continue
+			}
+			out.ConfigFields = append(out.ConfigFields, pluginspec.ConfigField{
+				Key:         f.Key,
+				Title:       f.Title,
+				Description: f.Description,
+				Type:        f.Type,
+				Options:     slices.Clone(f.Options),
+				Secret:      f.Secret,
+				Required:    f.Required,
+				Default:     f.DefaultValue,
+			})
+		}
+	}
+	secretKeys := declaredAppSecretKeys(out.ConfigFields)
+	if len(a.Config) > 0 {
+		plain := make(map[string]string, len(a.Config))
+		for k, v := range a.Config {
+			if secretKeys[k] {
+				continue
+			}
+			plain[k] = v
+		}
+		if len(plain) > 0 {
+			out.Config = plain
+		}
+	}
+	return out
 }
 
 // DeviceAppToProto 把 syncwire.DeviceApp 翻成线上的 DeviceAppState。

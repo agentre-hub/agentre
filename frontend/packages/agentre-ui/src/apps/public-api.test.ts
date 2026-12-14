@@ -8,6 +8,7 @@ import {
   AppsView,
   DeleteAppDialog,
   ShareDialog,
+  appOriginFromDevice,
   decodeProgramAppId,
   effectiveAppStatus,
   encodeProgramAppId,
@@ -35,5 +36,37 @@ describe("apps public API", () => {
     expect(typeof isCrashLoopStopped).toBe("function");
     expect(typeof isShareExpired).toBe("function");
     expect(typeof requiresShareVisitorAck).toBe("function");
+    expect(typeof appOriginFromDevice).toBe("function");
+  });
+
+  it("maps device app source strings to AppOriginView with desktop rules", () => {
+    expect(appOriginFromDevice(undefined)).toEqual({
+      type: "directory",
+      managed: false,
+    });
+    expect(appOriginFromDevice("")).toEqual({
+      type: "directory",
+      managed: false,
+    });
+    expect(appOriginFromDevice("  directory  ")).toEqual({
+      type: "directory",
+      managed: false,
+    });
+    expect(appOriginFromDevice("agent")).toEqual({
+      type: "agent",
+      managed: false,
+    });
+    expect(
+      appOriginFromDevice("https://github.com/agentre-hub/extensions"),
+    ).toEqual({
+      type: "market",
+      managed: true,
+      url: "https://github.com/agentre-hub/extensions",
+    });
+    expect(appOriginFromDevice("http://example.com/repo")).toEqual({
+      type: "market",
+      managed: true,
+      url: "http://example.com/repo",
+    });
   });
 });

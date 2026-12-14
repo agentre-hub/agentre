@@ -8016,54 +8016,144 @@ public nonisolated struct Agentre_Wire_DeviceAppAgentAccess: Sendable {
   public init() {}
 }
 
-/// DeviceAppState 是某台设备上单个程序应用的实时状态。
-public nonisolated struct Agentre_Wire_DeviceAppState: Sendable {
+/// DeviceAppConfigField 描述应用清单声明的单个配置项，不含任何密钥值。
+public nonisolated struct Agentre_Wire_DeviceAppConfigField: Sendable {
   // SwiftProtobuf.Message conformance is added in an extension below. See the
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  public var id: String = String()
+  public var key: String = String()
 
-  public var name: String = String()
+  public var title: String = String()
 
   public var description_p: String = String()
 
-  public var icon: String = String()
+  /// "string" | "number" | "boolean" | "select"。
+  public var type: String = String()
 
-  public var version: String = String()
+  public var options: [String] = []
+
+  public var secret: Bool = false
+
+  public var required: Bool = false
+
+  public var defaultValue: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// DeviceAppState 是某台设备上单个程序应用的实时状态。
+public nonisolated struct Agentre_Wire_DeviceAppState: @unchecked Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var id: String {
+    get {_storage._id}
+    set {_uniqueStorage()._id = newValue}
+  }
+
+  public var name: String {
+    get {_storage._name}
+    set {_uniqueStorage()._name = newValue}
+  }
+
+  public var description_p: String {
+    get {_storage._description_p}
+    set {_uniqueStorage()._description_p = newValue}
+  }
+
+  public var icon: String {
+    get {_storage._icon}
+    set {_uniqueStorage()._icon = newValue}
+  }
+
+  public var version: String {
+    get {_storage._version}
+    set {_uniqueStorage()._version = newValue}
+  }
 
   /// "program" | "web"。
-  public var kind: String = String()
+  public var kind: String {
+    get {_storage._kind}
+    set {_uniqueStorage()._kind = newValue}
+  }
 
   /// "running" | "starting" | "stopped" | "failed"。
-  public var state: String = String()
+  public var state: String {
+    get {_storage._state}
+    set {_uniqueStorage()._state = newValue}
+  }
 
-  public var reason: String = String()
+  public var reason: String {
+    get {_storage._reason}
+    set {_uniqueStorage()._reason = newValue}
+  }
 
-  public var source: String = String()
+  public var source: String {
+    get {_storage._source}
+    set {_uniqueStorage()._source = newValue}
+  }
 
-  public var autostart: Bool = false
+  public var autostart: Bool {
+    get {_storage._autostart}
+    set {_uniqueStorage()._autostart = newValue}
+  }
 
-  public var usesAgents: Bool = false
+  public var usesAgents: Bool {
+    get {_storage._usesAgents}
+    set {_uniqueStorage()._usesAgents = newValue}
+  }
 
-  public var visitorAware: Bool = false
+  public var visitorAware: Bool {
+    get {_storage._visitorAware}
+    set {_uniqueStorage()._visitorAware = newValue}
+  }
 
   public var agentAccess: Agentre_Wire_DeviceAppAgentAccess {
-    get {_agentAccess ?? Agentre_Wire_DeviceAppAgentAccess()}
-    set {_agentAccess = newValue}
+    get {_storage._agentAccess ?? Agentre_Wire_DeviceAppAgentAccess()}
+    set {_uniqueStorage()._agentAccess = newValue}
   }
   /// Returns true if `agentAccess` has been explicitly set.
-  public var hasAgentAccess: Bool {self._agentAccess != nil}
+  public var hasAgentAccess: Bool {_storage._agentAccess != nil}
   /// Clears the value of `agentAccess`. Subsequent reads from it will return its default value.
-  public mutating func clearAgentAccess() {self._agentAccess = nil}
+  public mutating func clearAgentAccess() {_uniqueStorage()._agentAccess = nil}
 
-  public var entry: String = String()
+  public var entry: String {
+    get {_storage._entry}
+    set {_uniqueStorage()._entry = newValue}
+  }
+
+  /// 以下配置字段仅在实时 App RPC 响应中填充，设备情况（DeviceFacts）不携带。
+  public var configFields: [Agentre_Wire_DeviceAppConfigField] {
+    get {_storage._configFields}
+    set {_uniqueStorage()._configFields = newValue}
+  }
+
+  /// 仅包含非密钥配置项的当前值；清单标为 secret 的键绝不出现在此。
+  public var config: Dictionary<String,String> {
+    get {_storage._config}
+    set {_uniqueStorage()._config = newValue}
+  }
+
+  /// 已保存密钥的键名列表，绝不包含密钥明文。
+  public var secretsSet: [String] {
+    get {_storage._secretsSet}
+    set {_uniqueStorage()._secretsSet = newValue}
+  }
+
+  public var missingConfig: [String] {
+    get {_storage._missingConfig}
+    set {_uniqueStorage()._missingConfig = newValue}
+  }
 
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
-  fileprivate var _agentAccess: Agentre_Wire_DeviceAppAgentAccess? = nil
+  fileprivate var _storage = _StorageClass.defaultInstance
 }
 
 /// PluginSetSecretsRequest 在目标设备上写入或清除插件/应用的密钥；插件与应用共用此方法。
@@ -23450,9 +23540,9 @@ nonisolated extension Agentre_Wire_DeviceAppAgentAccess: SwiftProtobuf.Message, 
   }
 }
 
-nonisolated extension Agentre_Wire_DeviceAppState: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
-  public static let protoMessageName: String = _protobuf_package + ".DeviceAppState"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}description\0\u{1}icon\0\u{1}version\0\u{1}kind\0\u{1}state\0\u{1}reason\0\u{1}source\0\u{1}autostart\0\u{3}uses_agents\0\u{3}visitor_aware\0\u{3}agent_access\0\u{1}entry\0")
+nonisolated extension Agentre_Wire_DeviceAppConfigField: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeviceAppConfigField"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}key\0\u{1}title\0\u{1}description\0\u{1}type\0\u{1}options\0\u{1}secret\0\u{1}required\0\u{3}default_value\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -23460,90 +23550,245 @@ nonisolated extension Agentre_Wire_DeviceAppState: SwiftProtobuf.Message, SwiftP
       // allocates stack space for every case branch when no optimizations are
       // enabled. https://github.com/apple/swift-protobuf/issues/1034
       switch fieldNumber {
-      case 1: try { try decoder.decodeSingularStringField(value: &self.id) }()
-      case 2: try { try decoder.decodeSingularStringField(value: &self.name) }()
+      case 1: try { try decoder.decodeSingularStringField(value: &self.key) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.title) }()
       case 3: try { try decoder.decodeSingularStringField(value: &self.description_p) }()
-      case 4: try { try decoder.decodeSingularStringField(value: &self.icon) }()
-      case 5: try { try decoder.decodeSingularStringField(value: &self.version) }()
-      case 6: try { try decoder.decodeSingularStringField(value: &self.kind) }()
-      case 7: try { try decoder.decodeSingularStringField(value: &self.state) }()
-      case 8: try { try decoder.decodeSingularStringField(value: &self.reason) }()
-      case 9: try { try decoder.decodeSingularStringField(value: &self.source) }()
-      case 10: try { try decoder.decodeSingularBoolField(value: &self.autostart) }()
-      case 11: try { try decoder.decodeSingularBoolField(value: &self.usesAgents) }()
-      case 12: try { try decoder.decodeSingularBoolField(value: &self.visitorAware) }()
-      case 13: try { try decoder.decodeSingularMessageField(value: &self._agentAccess) }()
-      case 14: try { try decoder.decodeSingularStringField(value: &self.entry) }()
+      case 4: try { try decoder.decodeSingularStringField(value: &self.type) }()
+      case 5: try { try decoder.decodeRepeatedStringField(value: &self.options) }()
+      case 6: try { try decoder.decodeSingularBoolField(value: &self.secret) }()
+      case 7: try { try decoder.decodeSingularBoolField(value: &self.required) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.defaultValue) }()
       default: break
       }
     }
   }
 
   public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
-    // The use of inline closures is to circumvent an issue where the compiler
-    // allocates stack space for every if/case branch local when no optimizations
-    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
-    // https://github.com/apple/swift-protobuf/issues/1182
-    if !self.id.isEmpty {
-      try visitor.visitSingularStringField(value: self.id, fieldNumber: 1)
+    if !self.key.isEmpty {
+      try visitor.visitSingularStringField(value: self.key, fieldNumber: 1)
     }
-    if !self.name.isEmpty {
-      try visitor.visitSingularStringField(value: self.name, fieldNumber: 2)
+    if !self.title.isEmpty {
+      try visitor.visitSingularStringField(value: self.title, fieldNumber: 2)
     }
     if !self.description_p.isEmpty {
       try visitor.visitSingularStringField(value: self.description_p, fieldNumber: 3)
     }
-    if !self.icon.isEmpty {
-      try visitor.visitSingularStringField(value: self.icon, fieldNumber: 4)
+    if !self.type.isEmpty {
+      try visitor.visitSingularStringField(value: self.type, fieldNumber: 4)
     }
-    if !self.version.isEmpty {
-      try visitor.visitSingularStringField(value: self.version, fieldNumber: 5)
+    if !self.options.isEmpty {
+      try visitor.visitRepeatedStringField(value: self.options, fieldNumber: 5)
     }
-    if !self.kind.isEmpty {
-      try visitor.visitSingularStringField(value: self.kind, fieldNumber: 6)
+    if self.secret != false {
+      try visitor.visitSingularBoolField(value: self.secret, fieldNumber: 6)
     }
-    if !self.state.isEmpty {
-      try visitor.visitSingularStringField(value: self.state, fieldNumber: 7)
+    if self.required != false {
+      try visitor.visitSingularBoolField(value: self.required, fieldNumber: 7)
     }
-    if !self.reason.isEmpty {
-      try visitor.visitSingularStringField(value: self.reason, fieldNumber: 8)
+    if !self.defaultValue.isEmpty {
+      try visitor.visitSingularStringField(value: self.defaultValue, fieldNumber: 8)
     }
-    if !self.source.isEmpty {
-      try visitor.visitSingularStringField(value: self.source, fieldNumber: 9)
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Agentre_Wire_DeviceAppConfigField, rhs: Agentre_Wire_DeviceAppConfigField) -> Bool {
+    if lhs.key != rhs.key {return false}
+    if lhs.title != rhs.title {return false}
+    if lhs.description_p != rhs.description_p {return false}
+    if lhs.type != rhs.type {return false}
+    if lhs.options != rhs.options {return false}
+    if lhs.secret != rhs.secret {return false}
+    if lhs.required != rhs.required {return false}
+    if lhs.defaultValue != rhs.defaultValue {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Agentre_Wire_DeviceAppState: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".DeviceAppState"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}id\0\u{1}name\0\u{1}description\0\u{1}icon\0\u{1}version\0\u{1}kind\0\u{1}state\0\u{1}reason\0\u{1}source\0\u{1}autostart\0\u{3}uses_agents\0\u{3}visitor_aware\0\u{3}agent_access\0\u{1}entry\0\u{3}config_fields\0\u{1}config\0\u{3}secrets_set\0\u{3}missing_config\0")
+
+  fileprivate class _StorageClass {
+    var _id: String = String()
+    var _name: String = String()
+    var _description_p: String = String()
+    var _icon: String = String()
+    var _version: String = String()
+    var _kind: String = String()
+    var _state: String = String()
+    var _reason: String = String()
+    var _source: String = String()
+    var _autostart: Bool = false
+    var _usesAgents: Bool = false
+    var _visitorAware: Bool = false
+    var _agentAccess: Agentre_Wire_DeviceAppAgentAccess? = nil
+    var _entry: String = String()
+    var _configFields: [Agentre_Wire_DeviceAppConfigField] = []
+    var _config: Dictionary<String,String> = [:]
+    var _secretsSet: [String] = []
+    var _missingConfig: [String] = []
+
+      // This property is used as the initial default value for new instances of the type.
+      // The type itself is protecting the reference to its storage via CoW semantics.
+      // This will force a copy to be made of this reference when the first mutation occurs;
+      // hence, it is safe to mark this as `nonisolated(unsafe)`.
+      static nonisolated(unsafe) let defaultInstance = _StorageClass()
+
+    private init() {}
+
+    init(copying source: _StorageClass) {
+      _id = source._id
+      _name = source._name
+      _description_p = source._description_p
+      _icon = source._icon
+      _version = source._version
+      _kind = source._kind
+      _state = source._state
+      _reason = source._reason
+      _source = source._source
+      _autostart = source._autostart
+      _usesAgents = source._usesAgents
+      _visitorAware = source._visitorAware
+      _agentAccess = source._agentAccess
+      _entry = source._entry
+      _configFields = source._configFields
+      _config = source._config
+      _secretsSet = source._secretsSet
+      _missingConfig = source._missingConfig
     }
-    if self.autostart != false {
-      try visitor.visitSingularBoolField(value: self.autostart, fieldNumber: 10)
+  }
+
+  fileprivate mutating func _uniqueStorage() -> _StorageClass {
+    if !isKnownUniquelyReferenced(&_storage) {
+      _storage = _StorageClass(copying: _storage)
     }
-    if self.usesAgents != false {
-      try visitor.visitSingularBoolField(value: self.usesAgents, fieldNumber: 11)
+    return _storage
+  }
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    _ = _uniqueStorage()
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      while let fieldNumber = try decoder.nextFieldNumber() {
+        // The use of inline closures is to circumvent an issue where the compiler
+        // allocates stack space for every case branch when no optimizations are
+        // enabled. https://github.com/apple/swift-protobuf/issues/1034
+        switch fieldNumber {
+        case 1: try { try decoder.decodeSingularStringField(value: &_storage._id) }()
+        case 2: try { try decoder.decodeSingularStringField(value: &_storage._name) }()
+        case 3: try { try decoder.decodeSingularStringField(value: &_storage._description_p) }()
+        case 4: try { try decoder.decodeSingularStringField(value: &_storage._icon) }()
+        case 5: try { try decoder.decodeSingularStringField(value: &_storage._version) }()
+        case 6: try { try decoder.decodeSingularStringField(value: &_storage._kind) }()
+        case 7: try { try decoder.decodeSingularStringField(value: &_storage._state) }()
+        case 8: try { try decoder.decodeSingularStringField(value: &_storage._reason) }()
+        case 9: try { try decoder.decodeSingularStringField(value: &_storage._source) }()
+        case 10: try { try decoder.decodeSingularBoolField(value: &_storage._autostart) }()
+        case 11: try { try decoder.decodeSingularBoolField(value: &_storage._usesAgents) }()
+        case 12: try { try decoder.decodeSingularBoolField(value: &_storage._visitorAware) }()
+        case 13: try { try decoder.decodeSingularMessageField(value: &_storage._agentAccess) }()
+        case 14: try { try decoder.decodeSingularStringField(value: &_storage._entry) }()
+        case 15: try { try decoder.decodeRepeatedMessageField(value: &_storage._configFields) }()
+        case 16: try { try decoder.decodeMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: &_storage._config) }()
+        case 17: try { try decoder.decodeRepeatedStringField(value: &_storage._secretsSet) }()
+        case 18: try { try decoder.decodeRepeatedStringField(value: &_storage._missingConfig) }()
+        default: break
+        }
+      }
     }
-    if self.visitorAware != false {
-      try visitor.visitSingularBoolField(value: self.visitorAware, fieldNumber: 12)
-    }
-    try { if let v = self._agentAccess {
-      try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
-    } }()
-    if !self.entry.isEmpty {
-      try visitor.visitSingularStringField(value: self.entry, fieldNumber: 14)
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    try withExtendedLifetime(_storage) { (_storage: _StorageClass) in
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every if/case branch local when no optimizations
+      // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+      // https://github.com/apple/swift-protobuf/issues/1182
+      if !_storage._id.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._id, fieldNumber: 1)
+      }
+      if !_storage._name.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._name, fieldNumber: 2)
+      }
+      if !_storage._description_p.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._description_p, fieldNumber: 3)
+      }
+      if !_storage._icon.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._icon, fieldNumber: 4)
+      }
+      if !_storage._version.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._version, fieldNumber: 5)
+      }
+      if !_storage._kind.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._kind, fieldNumber: 6)
+      }
+      if !_storage._state.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._state, fieldNumber: 7)
+      }
+      if !_storage._reason.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._reason, fieldNumber: 8)
+      }
+      if !_storage._source.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._source, fieldNumber: 9)
+      }
+      if _storage._autostart != false {
+        try visitor.visitSingularBoolField(value: _storage._autostart, fieldNumber: 10)
+      }
+      if _storage._usesAgents != false {
+        try visitor.visitSingularBoolField(value: _storage._usesAgents, fieldNumber: 11)
+      }
+      if _storage._visitorAware != false {
+        try visitor.visitSingularBoolField(value: _storage._visitorAware, fieldNumber: 12)
+      }
+      try { if let v = _storage._agentAccess {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 13)
+      } }()
+      if !_storage._entry.isEmpty {
+        try visitor.visitSingularStringField(value: _storage._entry, fieldNumber: 14)
+      }
+      if !_storage._configFields.isEmpty {
+        try visitor.visitRepeatedMessageField(value: _storage._configFields, fieldNumber: 15)
+      }
+      if !_storage._config.isEmpty {
+        try visitor.visitMapField(fieldType: SwiftProtobuf._ProtobufMap<SwiftProtobuf.ProtobufString,SwiftProtobuf.ProtobufString>.self, value: _storage._config, fieldNumber: 16)
+      }
+      if !_storage._secretsSet.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._secretsSet, fieldNumber: 17)
+      }
+      if !_storage._missingConfig.isEmpty {
+        try visitor.visitRepeatedStringField(value: _storage._missingConfig, fieldNumber: 18)
+      }
     }
     try unknownFields.traverse(visitor: &visitor)
   }
 
   public static func ==(lhs: Agentre_Wire_DeviceAppState, rhs: Agentre_Wire_DeviceAppState) -> Bool {
-    if lhs.id != rhs.id {return false}
-    if lhs.name != rhs.name {return false}
-    if lhs.description_p != rhs.description_p {return false}
-    if lhs.icon != rhs.icon {return false}
-    if lhs.version != rhs.version {return false}
-    if lhs.kind != rhs.kind {return false}
-    if lhs.state != rhs.state {return false}
-    if lhs.reason != rhs.reason {return false}
-    if lhs.source != rhs.source {return false}
-    if lhs.autostart != rhs.autostart {return false}
-    if lhs.usesAgents != rhs.usesAgents {return false}
-    if lhs.visitorAware != rhs.visitorAware {return false}
-    if lhs._agentAccess != rhs._agentAccess {return false}
-    if lhs.entry != rhs.entry {return false}
+    if lhs._storage !== rhs._storage {
+      let storagesAreEqual: Bool = withExtendedLifetime((lhs._storage, rhs._storage)) { (_args: (_StorageClass, _StorageClass)) in
+        let _storage = _args.0
+        let rhs_storage = _args.1
+        if _storage._id != rhs_storage._id {return false}
+        if _storage._name != rhs_storage._name {return false}
+        if _storage._description_p != rhs_storage._description_p {return false}
+        if _storage._icon != rhs_storage._icon {return false}
+        if _storage._version != rhs_storage._version {return false}
+        if _storage._kind != rhs_storage._kind {return false}
+        if _storage._state != rhs_storage._state {return false}
+        if _storage._reason != rhs_storage._reason {return false}
+        if _storage._source != rhs_storage._source {return false}
+        if _storage._autostart != rhs_storage._autostart {return false}
+        if _storage._usesAgents != rhs_storage._usesAgents {return false}
+        if _storage._visitorAware != rhs_storage._visitorAware {return false}
+        if _storage._agentAccess != rhs_storage._agentAccess {return false}
+        if _storage._entry != rhs_storage._entry {return false}
+        if _storage._configFields != rhs_storage._configFields {return false}
+        if _storage._config != rhs_storage._config {return false}
+        if _storage._secretsSet != rhs_storage._secretsSet {return false}
+        if _storage._missingConfig != rhs_storage._missingConfig {return false}
+        return true
+      }
+      if !storagesAreEqual {return false}
+    }
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

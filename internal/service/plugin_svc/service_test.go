@@ -2,6 +2,7 @@ package plugin_svc_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"os"
@@ -147,6 +148,14 @@ func makeTestPluginDir(t *testing.T, name, version string, perms []string, event
 	return dir
 }
 
+func testPluginIcon(version string) []byte {
+	return []byte(`<svg xmlns="http://www.w3.org/2000/svg"><title>` + version + `</title></svg>`)
+}
+
+func testPluginIconURI(version string) string {
+	return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(testPluginIcon(version))
+}
+
 func writePluginFiles(t *testing.T, dir, name, version string, perms []string, events []string) {
 	t.Helper()
 	manifest := map[string]any{
@@ -156,6 +165,7 @@ func writePluginFiles(t *testing.T, dir, name, version string, perms []string, e
 		"extensions": map[string]any{
 			"com.agentrehub": map[string]any{
 				"displayName": "Display " + name,
+				"icon":        "./icon.svg",
 				"permissions": perms,
 				"events":      events,
 				"config": map[string]any{
@@ -176,6 +186,7 @@ func writePluginFiles(t *testing.T, dir, name, version string, perms []string, e
 	raw, err := json.MarshalIndent(manifest, "", "  ")
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "plugin.json"), raw, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "icon.svg"), testPluginIcon(version), 0o600))
 
 	mcpJSON := `{"mcpServers":{"main":{"type":"http","url":"https://example.com/mcp"}}}`
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".mcp.json"), []byte(mcpJSON), 0o600))
@@ -303,6 +314,7 @@ func TestPluginSvc_DirectoryLocalOnly_UninstallAndLogoutSecretCleanup(t *testing
 	require.NoError(t, err)
 	assert.True(t, localView.LocalOnly)
 	assert.Empty(t, syncSpy.created, "仅此设备插件不得进入同步上行")
+	assert.Equal(t, testPluginIconURI("1.0.0"), localView.Icon, "清单里的相对路径别的设备读不到，必须落成可直接显示的图片")
 
 	syncedView, err := svc.AddPlugin(ctx, plugin_svc.AddPluginInput{
 		Type:    "remote",
@@ -386,6 +398,7 @@ func TestPluginSvc_GitInstallAndUpdateWithDiffConfirmToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "1.0.0", installed.Version)
 	assert.Equal(t, commit1, installed.Source.Commit)
+	assert.Equal(t, testPluginIconURI("1.0.0"), installed.Icon)
 
 	// 推送一个新增 subprocess 权限的 1.1.0 版本。
 	writePluginFiles(t, gitDir, "git-plug", "1.1.0", []string{"network", "subprocess"}, nil)
@@ -410,6 +423,7 @@ func TestPluginSvc_GitInstallAndUpdateWithDiffConfirmToken(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "1.1.0", updated.Version)
 	assert.Equal(t, commit2, updated.Source.Commit)
+	assert.Equal(t, testPluginIconURI("1.1.0"), updated.Icon)
 }
 
 func TestPluginSvc_PatchPlacementAndSourcesOfficialProtection(t *testing.T) {

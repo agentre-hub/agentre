@@ -10,6 +10,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/extidentity"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginhost"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
@@ -87,6 +88,72 @@ func TestMapping_AppRoundTripAndPendingFlag(t *testing.T) {
 	pb := pluginrpc.AppToProto(app, true)
 	roundTripped := pluginrpc.DeviceAppFromProto(pb)
 	assert.Equal(t, syncApp, roundTripped)
+}
+
+func TestMapping_AppConfigFieldsAndNoSecretLeak(t *testing.T) {
+	t.Parallel()
+
+	app := apphost.App{
+		ID:    "status-panel",
+		Name:  "Status Panel",
+		Icon:  "./icon.svg",
+		Kind:  "program",
+		State: apphost.StateRunning,
+		ConfigSchema: []pluginspec.ConfigField{
+			{
+				Key:         "TITLE",
+				Title:       "Title",
+				Description: "Page title",
+				Type:        "string",
+				Default:     "Status",
+				Required:    true,
+			},
+			{
+				Key:     "MODE",
+				Title:   "Mode",
+				Type:    "select",
+				Options: []string{"compact", "full"},
+				Default: "compact",
+			},
+			{
+				Key:      "API_KEY",
+				Title:    "API Key",
+				Type:     "string",
+				Secret:   true,
+				Required: true,
+			},
+		},
+		// 即使普通配置 map 意外混入声明为 secret 的键，线上编码也必须剔除，绝不泄露密钥值。
+		Config: map[string]string{
+			"TITLE":   "My Panel",
+			"API_KEY": "super-secret-value",
+		},
+		SecretsSet:    []string{"API_KEY"},
+		MissingConfig: []string{"MODE"},
+	}
+
+	pb := pluginrpc.AppToProto(app, false)
+	assert.Empty(t, pb.Icon, "raw relative icon path must not be sent on wire")
+	require.Len(t, pb.ConfigFields, 3)
+	assert.Equal(t, "TITLE", pb.ConfigFields[0].Key)
+	assert.Equal(t, "Title", pb.ConfigFields[0].Title)
+	assert.Equal(t, "Page title", pb.ConfigFields[0].Description)
+	assert.Equal(t, "string", pb.ConfigFields[0].Type)
+	assert.Equal(t, "Status", pb.ConfigFields[0].DefaultValue)
+	assert.True(t, pb.ConfigFields[0].Required)
+	assert.Equal(t, []string{"compact", "full"}, pb.ConfigFields[1].Options)
+	assert.True(t, pb.ConfigFields[2].Secret)
+	assert.Equal(t, map[string]string{"TITLE": "My Panel"}, pb.Config)
+	assert.NotContains(t, pb.Config, "API_KEY", "secret value must never leak via config map")
+	assert.Equal(t, []string{"API_KEY"}, pb.SecretsSet)
+	assert.Equal(t, []string{"MODE"}, pb.MissingConfig)
+
+	// DeviceFacts 路径（DeviceAppToProto）绝不携带配置声明、值或密钥键名。
+	factsPB := pluginrpc.DeviceAppToProto(pluginrpc.AppToSync(app, false))
+	assert.Empty(t, factsPB.ConfigFields)
+	assert.Empty(t, factsPB.Config)
+	assert.Empty(t, factsPB.SecretsSet)
+	assert.Empty(t, factsPB.MissingConfig)
 }
 
 func TestMapping_StoreSourceAndOpenInfoAndBindAndEvents(t *testing.T) {

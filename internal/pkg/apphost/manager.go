@@ -297,7 +297,7 @@ func (m *Manager) Install(ctx context.Context, req InstallRequest) (App, error) 
 		Managed:     req.Managed,
 		Name:        manifest.Name,
 		Description: manifest.Description,
-		Icon:        manifest.Icon,
+		Icon:        resolveAppIconDataURI(targetDir, manifest.Icon),
 		Version:     manifest.Version,
 		Autostart:   autostart,
 		Config:      cfgCopy,
@@ -486,16 +486,17 @@ func (m *Manager) startLocked(ctx context.Context, appID string, cancellableBySt
 		m.revokeIdentity(appID)
 		return snap, context.Canceled
 	}
+	iconURI := resolveAppIconDataURI(dir, manifest.Icon)
 	entry.gen++
 	attempt.gen = entry.gen
 	entry.manifest = manifest
 	metaChanged := entry.rec.Name != manifest.Name ||
 		entry.rec.Description != manifest.Description ||
-		entry.rec.Icon != manifest.Icon ||
+		entry.rec.Icon != iconURI ||
 		entry.rec.Version != manifest.Version
 	entry.rec.Name = manifest.Name
 	entry.rec.Description = manifest.Description
-	entry.rec.Icon = manifest.Icon
+	entry.rec.Icon = iconURI
 	entry.rec.Version = manifest.Version
 	var updatedRec Record
 	if metaChanged {
@@ -667,14 +668,29 @@ func (m *Manager) Update(ctx context.Context, appID string, req UpdateRequest) (
 	if entry.manifest != nil {
 		fields = entry.manifest.Config
 	}
+	dir := entry.rec.Dir
+	nextRec := cloneRecord(entry.rec)
+	m.mu.Unlock()
+
+	// 目录内清单或图标可能已更新，Update 时顺带刷新元数据与图标 data URI。
+	var refreshedManifest *pluginspec.App
+	if parsed, perr := pluginspec.ParseApp(dir); perr == nil && parsed.Kind == pluginspec.AppKindProgram {
+		refreshedManifest = parsed
+		fields = parsed.Config
+		nextRec.Name = parsed.Name
+		nextRec.Description = parsed.Description
+		nextRec.Icon = resolveAppIconDataURI(dir, parsed.Icon)
+		nextRec.Version = parsed.Version
+	} else {
+		nextRec.Icon = sanitizeAppIconDataURI(nextRec.Icon)
+	}
+
 	if req.Config != nil {
 		if err := rejectSecretsInConfig(fields, req.Config); err != nil {
-			m.mu.Unlock()
 			return App{}, err
 		}
 	}
 
-	nextRec := cloneRecord(entry.rec)
 	if req.Autostart != nil {
 		nextRec.Autostart = *req.Autostart
 	}
@@ -692,7 +708,6 @@ func (m *Manager) Update(ctx context.Context, appID string, req UpdateRequest) (
 	if req.AgentAccess != nil {
 		nextRec.AgentAccess = cloneAgentAccess(*req.AgentAccess)
 	}
-	m.mu.Unlock()
 
 	if err := m.records.Save(ctx, nextRec); err != nil {
 		return App{}, err
@@ -703,6 +718,9 @@ func (m *Manager) Update(ctx context.Context, appID string, req UpdateRequest) (
 	if !ok {
 		m.mu.Unlock()
 		return App{}, fmt.Errorf("%w: %s", ErrNotFound, appID)
+	}
+	if refreshedManifest != nil {
+		entry.manifest = refreshedManifest
 	}
 	entry.rec = cloneRecord(nextRec)
 	if entry.manifest != nil {
@@ -860,7 +878,7 @@ func (m *Manager) Upgrade(ctx context.Context, appID string, req UpgradeRequest)
 	}
 	newRec.Name = newManifest.Name
 	newRec.Description = newManifest.Description
-	newRec.Icon = newManifest.Icon
+	newRec.Icon = resolveAppIconDataURI(stageDir, newManifest.Icon)
 	newRec.Version = newManifest.Version
 	newRec.Config = filterDeclaredConfig(newManifest.Config, oldRec.Config)
 
@@ -1446,7 +1464,7 @@ func (m *Manager) refreshManifestAndConfig(entry *appEntry) {
 	entry.manifest = manifest
 	entry.rec.Name = manifest.Name
 	entry.rec.Description = manifest.Description
-	entry.rec.Icon = manifest.Icon
+	entry.rec.Icon = resolveAppIconDataURI(entry.rec.Dir, manifest.Icon)
 	entry.rec.Version = manifest.Version
 	entry.secretsSet = m.readSecretKeys(entry.rec.ID)
 	_, entry.missingConfig = m.resolveConfigEnv(manifest.Config, entry.rec.Config, entry.rec.ID)
@@ -1652,7 +1670,7 @@ func (m *Manager) snapshotLocked(entry *appEntry) App {
 		ID:            entry.rec.ID,
 		Name:          entry.rec.Name,
 		Description:   entry.rec.Description,
-		Icon:          entry.rec.Icon,
+		Icon:          sanitizeAppIconDataURI(entry.rec.Icon),
 		Version:       entry.rec.Version,
 		Kind:          pluginspec.AppKindProgram,
 		Source:        entry.rec.Source,
@@ -1844,4 +1862,27 @@ func errorFromSuperviseState(s supervise.State) error {
 		}
 		return errors.New("apphost: process failed during startup")
 	}
+}
+
+// resolveAppIconDataURI 把清单中声明的相对图标路径读取为不超过 64 KiB 的 data URI；
+// 失败或空路径时返回空串，绝不把相对路径泄露到视图或线上消息。
+func resolveAppIconDataURI(dir, rel string) string {
+	if rel == "" {
+		return ""
+	}
+	if pluginspec.IsValidIconDataURI(rel) {
+		return rel
+	}
+	uri, err := pluginspec.LoadIconDataURI(dir, rel)
+	if err != nil {
+		return ""
+	}
+	return uri
+}
+
+func sanitizeAppIconDataURI(icon string) string {
+	if pluginspec.IsValidIconDataURI(icon) {
+		return icon
+	}
+	return ""
 }

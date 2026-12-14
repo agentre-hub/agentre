@@ -23,7 +23,14 @@
     },
     "empty": {
       "title": "还没有应用",
-      "description": "从市场安装常用工具、登记本地目录，或让 agent 为你做一个。"
+      "description": "从市场安装常用工具、登记本地目录，或让 agent 为你做一个。",
+      "descriptionMarketAgent": "从市场安装常用工具，或让 agent 为你做一个。",
+      "descriptionMarketDirectory": "从市场安装常用工具，或登记本地目录。",
+      "descriptionDirectoryAgent": "登记本地目录，或让 agent 为你做一个。",
+      "descriptionMarket": "从市场安装常用工具。",
+      "descriptionDirectory": "登记本地目录。",
+      "descriptionAgent": "让 agent 为你做一个。",
+      "descriptionNone": "暂无可用应用。"
     },
     "add": {
       "button": "添加",

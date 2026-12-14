@@ -163,6 +163,15 @@ func (s *Service) upsertWebAppFromDirectory(ctx context.Context, dir string, man
 		return nil, ErrWebAppTooLarge
 	}
 
+	iconURI := ""
+	if manifest.Icon != "" {
+		if pluginspec.IsValidIconDataURI(manifest.Icon) {
+			iconURI = manifest.Icon
+		} else if loaded, lerr := pluginspec.LoadIconDataURI(dir, manifest.Icon); lerr == nil {
+			iconURI = loaded
+		}
+	}
+
 	s.rowMu.Lock()
 	existing, err := s.findActiveWebAppByManifestID(ctx, manifest.ID)
 	if err != nil {
@@ -171,7 +180,7 @@ func (s *Service) upsertWebAppFromDirectory(ctx context.Context, dir string, man
 	}
 	if existing != nil {
 		existing.Name = manifest.Name
-		existing.Icon = manifest.Icon
+		existing.Icon = iconURI
 		existing.HTML = string(rawHTML)
 		if err := existing.Check(); err != nil {
 			s.rowMu.Unlock()
@@ -199,7 +208,7 @@ func (s *Service) upsertWebAppFromDirectory(ctx context.Context, dir string, man
 	}
 	row := &app_entity.WebApp{
 		Name:     manifest.Name,
-		Icon:     manifest.Icon,
+		Icon:     iconURI,
 		HTML:     string(rawHTML),
 		Status:   consts.ACTIVE,
 		SyncMeta: syncmeta_entity.SyncMeta{SyncID: nextSyncID},

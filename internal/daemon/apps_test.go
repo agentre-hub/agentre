@@ -447,6 +447,73 @@ func TestDaemonApps_GaveUpPublishesAppStoppedEventAndFactsSanitization(t *testin
 	assert.LessOrEqual(t, len(sanitized[0].Reason), maxFactReasonBytes)
 	assert.Empty(t, sanitized[0].Icon, "icon > 8 KiB must be omitted")
 	assert.True(t, sanitized[0].AgentAccess.Pending)
+
+	// 相对路径（非 data URI）也必须在设备情况里清空，绝不发给控制台。
+	rawPathSanitized := sanitizeDeviceAppFacts([]apphost.App{{
+		ID:    "path-app",
+		Name:  "Path App",
+		Icon:  "./icon.svg",
+		Kind:  syncwire.AppKindProgram,
+		State: apphost.StateRunning,
+	}}, nil)
+	require.Len(t, rawPathSanitized, 1)
+	assert.Empty(t, rawPathSanitized[0].Icon, "relative path icon must be omitted in facts")
+}
+
+func TestDaemonApps_AppListConfigFieldsAndIconLimits(t *testing.T) {
+	dir := t.TempDir()
+	st, err := state.Load(dir)
+	require.NoError(t, err)
+	g, dbCtx := testDaemonDB(t)
+
+	// 构造 > 8 KiB 但 ≤ 64 KiB 的合法 SVG 图标，验证 APP_LIST 保留而 DeviceFactsApps 省略。
+	largeSVG := `<svg xmlns="http://www.w3.org/2000/svg"><!--` + strings.Repeat("x", 9000) + `--></svg>`
+	appDir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(appDir, "icon.svg"), []byte(largeSVG), 0o644))
+	manifest := helperHTTPManifest("status-panel", "1.0.0", true)
+	manifest["icon"] = "./icon.svg"
+	rawManifest, err := json.Marshal(manifest)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(appDir, "app.json"), rawManifest, 0o644))
+
+	da, err := newDaemonApps(dbCtx, daemonAppsOptions{
+		DataDir:      dir,
+		State:        st,
+		DB:           g,
+		Issuer:       extidentity.NewIssuer(),
+		PortForwards: port_forward_repo.NewPortForward(),
+		GatewayURL:   func() string { return "http://127.0.0.1:19999" },
+		StartTimeout: 5 * time.Second,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = da.Close(context.Background()) })
+
+	_, err = da.AppPort().Install(dbCtx, &agentrewire.AppInstallRequest{
+		Source: &agentrewire.AppInstallSource{
+			Type: pluginstore.SourceTypeDirectory,
+			Path: appDir,
+		},
+		Config:  map[string]string{"APP_TEST_VERSION": "custom"},
+		Secrets: map[string]string{"APP_TOKEN": "top-secret-token"},
+	})
+	require.NoError(t, err)
+
+	listResp, err := da.AppPort().List(dbCtx, &agentrewire.AppListRequest{})
+	require.NoError(t, err)
+	require.Len(t, listResp.GetApps(), 1)
+	appPB := listResp.GetApps()[0]
+	assert.True(t, strings.HasPrefix(appPB.GetIcon(), "data:image/svg+xml;base64,"), "APP_LIST must carry icon data URI up to 64 KiB")
+	assert.Greater(t, len(appPB.GetIcon()), maxFactAppIconBytes)
+	require.Len(t, appPB.GetConfigFields(), 3)
+	assert.Equal(t, map[string]string{"APP_TEST_VERSION": "custom"}, appPB.GetConfig())
+	assert.NotContains(t, appPB.GetConfig(), "APP_TOKEN")
+	assert.Equal(t, []string{"APP_TOKEN"}, appPB.GetSecretsSet())
+	assert.Empty(t, appPB.GetMissingConfig())
+
+	// DeviceFactsApps 仍遵守 8 KiB 规则：超过 8 KiB 的图标必须省略。
+	facts := da.DeviceFactsApps()
+	require.Len(t, facts, 1)
+	assert.Empty(t, facts[0].Icon, "facts must omit icon larger than 8 KiB")
 }
 
 // Given 完整装配的 Daemon 实例，

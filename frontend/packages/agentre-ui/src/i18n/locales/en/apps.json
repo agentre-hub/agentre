@@ -23,7 +23,14 @@
     },
     "empty": {
       "title": "No apps yet",
-      "description": "Install tools from the market, register a local directory, or let an agent build one."
+      "description": "Install tools from the market, register a local directory, or let an agent build one.",
+      "descriptionMarketAgent": "Install tools from the market, or let an agent build one.",
+      "descriptionMarketDirectory": "Install tools from the market, or register a local directory.",
+      "descriptionDirectoryAgent": "Register a local directory, or let an agent build one.",
+      "descriptionMarket": "Install tools from the market.",
+      "descriptionDirectory": "Register a local directory.",
+      "descriptionAgent": "Let an agent build one.",
+      "descriptionNone": "No apps available yet."
     },
     "add": {
       "button": "Add",

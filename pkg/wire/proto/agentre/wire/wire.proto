@@ -2488,6 +2488,19 @@ message DeviceAppAgentAccess {
   bool pending = 3;
 }
 
+// DeviceAppConfigField 描述应用清单声明的单个配置项，不含任何密钥值。
+message DeviceAppConfigField {
+  string key = 1;
+  string title = 2;
+  string description = 3;
+  // "string" | "number" | "boolean" | "select"。
+  string type = 4;
+  repeated string options = 5;
+  bool secret = 6;
+  bool required = 7;
+  string default_value = 8;
+}
+
 // DeviceAppState 是某台设备上单个程序应用的实时状态。
 message DeviceAppState {
   string id = 1;
@@ -2506,6 +2519,13 @@ message DeviceAppState {
   bool visitor_aware = 12;
   DeviceAppAgentAccess agent_access = 13;
   string entry = 14;
+  // 以下配置字段仅在实时 App RPC 响应中填充，设备情况（DeviceFacts）不携带。
+  repeated DeviceAppConfigField config_fields = 15;
+  // 仅包含非密钥配置项的当前值；清单标为 secret 的键绝不出现在此。
+  map<string, string> config = 16;
+  // 已保存密钥的键名列表，绝不包含密钥明文。
+  repeated string secrets_set = 17;
+  repeated string missing_config = 18;
 }
 
 // PluginSetSecretsRequest 在目标设备上写入或清除插件/应用的密钥；插件与应用共用此方法。

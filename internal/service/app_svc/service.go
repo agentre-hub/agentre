@@ -53,7 +53,7 @@ const (
 )
 
 type cachedRemoteApps struct {
-	apps      []syncwire.DeviceApp
+	apps      []pluginrpc.LiveApp
 	fetchedAt time.Time
 }
 
@@ -61,7 +61,7 @@ type remoteDeviceAppsEntry struct {
 	fp     string
 	name   string
 	online bool
-	apps   []syncwire.DeviceApp
+	apps   []pluginrpc.LiveApp
 }
 
 type realSyncNotifier struct{}
@@ -982,8 +982,8 @@ func (s *Service) DeviceFactsApps(_ context.Context) []syncwire.DeviceApp {
 	out := make([]syncwire.DeviceApp, 0, len(apps))
 	for _, a := range apps {
 		icon := a.Icon
-		if len(icon) > maxDeviceAppIconBytes {
-			// 契约 §3：应用 icon 超过 8 KiB 时整体省略，绝不截断损坏。
+		if !pluginspec.IsValidIconDataURI(icon) || len(icon) > maxDeviceAppIconBytes {
+			// 契约 §3：应用 icon 须为合法 data URI 且超过 8 KiB 时整体省略，绝不截断损坏。
 			icon = ""
 		}
 		reason := string(a.Reason)
@@ -1232,13 +1232,28 @@ func (s *Service) localAppToView(a apphost.App) AppView {
 	}
 }
 
-func (s *Service) remoteAppToView(da syncwire.DeviceApp, fp, devName string, online bool) AppView {
+func (s *Service) remoteAppToView(da pluginrpc.LiveApp, fp, devName string, online bool) AppView {
 	reasonCode, crashLoop := ReasonCodeForApp(da.State, da.Reason, online)
-	originType := "directory"
-	managed := false
-	if da.Source != "" && da.Source != "directory" {
-		originType = "market"
-		managed = true
+	origin := remoteAppOriginFromSource(da.Source)
+	icon := da.Icon
+	if !pluginspec.IsValidIconDataURI(icon) {
+		icon = ""
+	}
+	var cfgFields []plugin_svc.PluginConfigFieldSpec
+	if len(da.ConfigFields) > 0 {
+		cfgFields = make([]plugin_svc.PluginConfigFieldSpec, 0, len(da.ConfigFields))
+		for _, f := range da.ConfigFields {
+			cfgFields = append(cfgFields, plugin_svc.PluginConfigFieldSpec{
+				Key:         f.Key,
+				Title:       f.Title,
+				Description: f.Description,
+				Type:        f.Type,
+				Options:     slices.Clone(f.Options),
+				Secret:      f.Secret,
+				Required:    f.Required,
+				Default:     f.Default,
+			})
+		}
 	}
 	var accessView *AppAgentAccessView
 	if da.AgentAccess != nil {
@@ -1256,7 +1271,7 @@ func (s *Service) remoteAppToView(da syncwire.DeviceApp, fp, devName string, onl
 		ID:                da.ID,
 		Name:              da.Name,
 		Description:       da.Description,
-		Icon:              da.Icon,
+		Icon:              icon,
 		Version:           da.Version,
 		Kind:              syncwire.AppKindProgram,
 		State:             da.State,
@@ -1266,17 +1281,36 @@ func (s *Service) remoteAppToView(da syncwire.DeviceApp, fp, devName string, onl
 		DeviceFingerprint: fp,
 		DeviceName:        devName,
 		DeviceOnline:      online,
-		Source: AppOriginView{
-			Type:    originType,
-			Managed: managed,
-			URL:     da.Source,
-		},
-		Autostart:    da.Autostart,
-		Entry:        da.Entry,
-		UsesAgents:   da.UsesAgents,
-		VisitorAware: da.VisitorAware,
-		AgentAccess:  accessView,
+		Source:            origin,
+		Autostart:         da.Autostart,
+		Entry:             da.Entry,
+		ConfigFields:      cfgFields,
+		Config:            maps.Clone(da.Config),
+		SecretsSet:        slices.Clone(da.SecretsSet),
+		MissingConfig:     slices.Clone(da.MissingConfig),
+		UsesAgents:        da.UsesAgents,
+		VisitorAware:      da.VisitorAware,
+		AgentAccess:       accessView,
 	}
+}
+
+func remoteAppOriginFromSource(source string) AppOriginView {
+	src := strings.TrimSpace(source)
+	switch {
+	case src == "" || src == "directory":
+		return AppOriginView{Type: "directory", Managed: false}
+	case src == "agent":
+		return AppOriginView{Type: "agent", Managed: false}
+	case hasHTTPURLScheme(src):
+		return AppOriginView{Type: "market", Managed: true, URL: src}
+	default:
+		return AppOriginView{Type: "market", Managed: true}
+	}
+}
+
+func hasHTTPURLScheme(s string) bool {
+	lower := strings.ToLower(s)
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
 }
 
 func (s *Service) invalidateRemoteAppsCache(fp string) {
@@ -1329,7 +1363,7 @@ func (s *Service) listRemoteDeviceApps(ctx context.Context) []remoteDeviceAppsEn
 	}
 
 	now := s.now()
-	liveByFP := map[string][]syncwire.DeviceApp{}
+	liveByFP := map[string][]pluginrpc.LiveApp{}
 	var toFetch []string
 
 	s.remoteAppsMu.Lock()
@@ -1388,7 +1422,11 @@ func (s *Service) listRemoteDeviceApps(ctx context.Context) []remoteDeviceAppsEn
 	for _, fp := range fps {
 		apps, hasLive := liveByFP[fp]
 		if !hasLive {
-			apps = factsByFP[fp]
+			factApps := factsByFP[fp]
+			apps = make([]pluginrpc.LiveApp, len(factApps))
+			for i, fa := range factApps {
+				apps[i] = pluginrpc.LiveApp{DeviceApp: fa}
+			}
 		}
 		devName := nameByFP[fp]
 		if devName == "" {
