@@ -2267,6 +2267,8 @@ type LLMModel struct {
 	Enabled       bool                   `protobuf:"varint,4,opt,name=enabled,proto3" json:"enabled,omitempty"`
 	ContextWindow *int64                 `protobuf:"varint,5,opt,name=context_window,json=contextWindow,proto3,oneof" json:"context_window,omitempty"`
 	MaxOutput     *int64                 `protobuf:"varint,6,opt,name=max_output,json=maxOutput,proto3,oneof" json:"max_output,omitempty"`
+	// true 表示该模型仅支持文本输入（不支持图片）；缺省 false 表示支持图片。
+	TextOnly      bool `protobuf:"varint,7,opt,name=text_only,json=textOnly,proto3" json:"text_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2341,6 +2343,13 @@ func (x *LLMModel) GetMaxOutput() int64 {
 		return *x.MaxOutput
 	}
 	return 0
+}
+
+func (x *LLMModel) GetTextOnly() bool {
+	if x != nil {
+		return x.TextOnly
+	}
+	return false
 }
 
 type LLMDeleteRequest struct {
@@ -19713,7 +19722,9 @@ type CtlModel struct {
 	// 读：是否为所属提供方的默认模型。写：true 表示把它设为默认模型。
 	IsDefault bool `protobuf:"varint,9,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
 	// 只读：引用它的引擎配置数。
-	BackendRefs   int32 `protobuf:"varint,10,opt,name=backend_refs,json=backendRefs,proto3" json:"backend_refs,omitempty"`
+	BackendRefs int32 `protobuf:"varint,10,opt,name=backend_refs,json=backendRefs,proto3" json:"backend_refs,omitempty"`
+	// true 表示该模型仅支持文本输入（不支持图片）；缺省 false 表示支持图片。
+	TextOnly      bool `protobuf:"varint,11,opt,name=text_only,json=textOnly,proto3" json:"text_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -19816,6 +19827,13 @@ func (x *CtlModel) GetBackendRefs() int32 {
 		return x.BackendRefs
 	}
 	return 0
+}
+
+func (x *CtlModel) GetTextOnly() bool {
+	if x != nil {
+		return x.TextOnly
+	}
+	return false
 }
 
 // CtlEngine 是一份引擎配置（运行时类型 + 模型来源 + 设置，不含设备）。任何响应里都没有密钥。
@@ -24413,7 +24431,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12#\n" +
 	"\rinstance_uuid\x18\x02 \x01(\tR\finstanceUuid\x12)\n" +
 	"\x10protocol_version\x18\x03 \x01(\tR\x0fprotocolVersion\x12)\n" +
-	"\x10peer_fingerprint\x18\x04 \x01(\tR\x0fpeerFingerprint\"\xe2\x01\n" +
+	"\x10peer_fingerprint\x18\x04 \x01(\tR\x0fpeerFingerprint\"\xff\x01\n" +
 	"\bLLMModel\x12\x1b\n" +
 	"\tmodel_key\x18\x01 \x01(\tR\bmodelKey\x12\x19\n" +
 	"\bmodel_id\x18\x02 \x01(\tR\amodelId\x12\x12\n" +
@@ -24421,7 +24439,8 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\aenabled\x18\x04 \x01(\bR\aenabled\x12*\n" +
 	"\x0econtext_window\x18\x05 \x01(\x03H\x00R\rcontextWindow\x88\x01\x01\x12\"\n" +
 	"\n" +
-	"max_output\x18\x06 \x01(\x03H\x01R\tmaxOutput\x88\x01\x01B\x11\n" +
+	"max_output\x18\x06 \x01(\x03H\x01R\tmaxOutput\x88\x01\x01\x12\x1b\n" +
+	"\ttext_only\x18\a \x01(\bR\btextOnlyB\x11\n" +
 	"\x0f_context_windowB\r\n" +
 	"\v_max_output\"5\n" +
 	"\x10LLMDeleteRequest\x12!\n" +
@@ -25823,7 +25842,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x11default_model_key\x18\b \x01(\tR\x0fdefaultModelKey\x12!\n" +
 	"\fbackend_refs\x18\t \x01(\x05R\vbackendRefs\x12\x17\n" +
 	"\async_id\x18\n" +
-	" \x01(\tR\x06syncId\"\x9e\x02\n" +
+	" \x01(\tR\x06syncId\"\xbb\x02\n" +
 	"\bCtlModel\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1f\n" +
 	"\vprovider_id\x18\x02 \x01(\x03R\n" +
@@ -25838,7 +25857,8 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\n" +
 	"is_default\x18\t \x01(\bR\tisDefault\x12!\n" +
 	"\fbackend_refs\x18\n" +
-	" \x01(\x05R\vbackendRefs\"\xd0\x02\n" +
+	" \x01(\x05R\vbackendRefs\x12\x1b\n" +
+	"\ttext_only\x18\v \x01(\bR\btextOnly\"\xd0\x02\n" +
 	"\tCtlEngine\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x12\n" +
@@ -26316,7 +26336,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x10CTL_CALLER_HUMAN\x10\x03:>\n" +
 	"\n" +
 	"event_kind\x12\x1d.google.protobuf.FieldOptions\x18\xe1\xd4\x03 \x01(\tR\teventKind:I\n" +
-	"\x10protocol_version\x12\x1c.google.protobuf.FileOptions\x18\xe2\xd4\x03 \x01(\tR\x0fprotocolVersionBJ\x92\xa6\x1d\x050.5.0Z?github.com/agentre-hub/agentre/pkg/wire/agentrewire;agentrewireb\x06proto3"
+	"\x10protocol_version\x12\x1c.google.protobuf.FileOptions\x18\xe2\xd4\x03 \x01(\tR\x0fprotocolVersionBJ\x92\xa6\x1d\x050.6.0Z?github.com/agentre-hub/agentre/pkg/wire/agentrewire;agentrewireb\x06proto3"
 
 var (
 	file_agentre_wire_wire_proto_rawDescOnce sync.Once

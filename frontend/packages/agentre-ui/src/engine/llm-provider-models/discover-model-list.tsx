@@ -10,6 +10,7 @@ import { Checkbox } from "../../ui/checkbox";
 import { LlmModelLogo } from "../ai-brand-logo";
 import { formatTokens } from "../../lib/format-tokens";
 import type { VendorGroup } from "./discover-failure";
+import { TextOnlyBadge } from "./image-input-mark";
 
 export interface DiscoverModelListProps {
   providerType: string;
@@ -84,6 +85,7 @@ export function DiscoverModelList({
                 <span className="min-w-0 flex-1 truncate font-mono text-xs">
                   {m.id}
                 </span>
+                <TextOnlyBadge textOnly={m.textOnly} />
                 {m.contextWindow > 0 || m.maxOutput > 0 ? (
                   <span className="shrink-0 font-mono text-2xs text-muted-foreground">
                     {m.contextWindow > 0 ? formatTokens(m.contextWindow) : "—"}{" "}

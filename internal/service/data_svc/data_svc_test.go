@@ -1122,3 +1122,106 @@ func TestApplyImport_Agent_DuplicateKeepsMemoryOn(t *testing.T) {
 		So(res.Counts["duplicated"], ShouldEqual, 1)
 	})
 }
+
+// Given 供应商下的模型含仅文本与支持图片两种标记,
+// When  导出备份，以及按新建、覆盖（已有与新增模型）与旧格式（无 textOnly 键）导入,
+// Then  仅文本标记往返保留，旧备份缺省一律按支持图片（false）导入。
+func TestExportAndImport_LLMProviders_TextOnlyRoundTripAndLegacyDefault(t *testing.T) {
+	Convey("导出携带仅文本标记，支持图片时省略该键", t, func() {
+		m := setupDataSvcTest(t)
+		m.providers.EXPECT().List(gomock.Any()).Return([]*llm_provider_entity.LLMProvider{
+			{ID: 1, ProviderKey: "k-rt", Type: "anthropic", Name: "P", Enabled: llm_provider_entity.EnabledOn, DefaultModelKey: "m-text", Status: consts.ACTIVE},
+		}, nil)
+		m.providers.EXPECT().ListModels(gomock.Any(), int64(1)).Return([]*llm_provider_model_entity.LLMProviderModel{
+			{ID: 10, ProviderID: 1, ModelKey: "m-text", ModelID: "deepseek-r1", Name: "R1", Enabled: llm_provider_model_entity.EnabledOn, TextOnly: true, Status: consts.ACTIVE},
+			{ID: 11, ProviderID: 1, ModelKey: "m-img", ModelID: "claude-sonnet", Name: "Sonnet", Enabled: llm_provider_model_entity.EnabledOn, TextOnly: false, Status: consts.ACTIVE},
+		}, nil)
+
+		res, err := m.svc.Export(m.ctx, &data_svc.ExportRequest{Scopes: []string{string(data_svc.ScopeLLMProviders)}})
+		So(err, ShouldBeNil)
+
+		var bundle data_svc.BundleV1
+		So(json.Unmarshal(res.JSON, &bundle), ShouldBeNil)
+		So(bundle.Items.LLMProviders, ShouldHaveLength, 1)
+		So(bundle.Items.LLMProviders[0].Models, ShouldHaveLength, 2)
+		So(bundle.Items.LLMProviders[0].Models[0].TextOnly, ShouldBeTrue)
+		So(bundle.Items.LLMProviders[0].Models[1].TextOnly, ShouldBeFalse)
+		So(string(res.JSON), ShouldContainSubstring, `"textOnly": true`)
+		So(string(res.JSON), ShouldNotContainSubstring, `"textOnly": false`)
+	})
+
+	Convey("新建导入保留仅文本，旧备份缺省 textOnly 键按支持图片导入", t, func() {
+		m := setupDataSvcTest(t)
+		m.providers.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
+		m.devices.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
+		m.depts.EXPECT().List(gomock.Any()).Return(nil, nil)
+		m.providers.EXPECT().CreateWithModels(gomock.Any(), gomock.Any(), gomock.Any(), "m-text").
+			DoAndReturn(func(_ context.Context, p *llm_provider_entity.LLMProvider, models []*llm_provider_model_entity.LLMProviderModel, _ string) error {
+				So(models, ShouldHaveLength, 2)
+				So(models[0].ModelKey, ShouldEqual, "m-text")
+				So(models[0].TextOnly, ShouldBeTrue)
+				So(models[1].ModelKey, ShouldEqual, "m-legacy")
+				So(models[1].TextOnly, ShouldBeFalse)
+				p.ID = 200
+				return nil
+			})
+		m.dbMock.ExpectBegin()
+		m.dbMock.ExpectCommit()
+
+		// 显式手写原始 JSON：m-legacy 完全不含 textOnly 键，模拟旧备份。
+		raw := []byte(`{"format":"agentre-data-bundle","version":1,"scopes":["llm-providers"],"items":{"llmProviders":[{"providerKey":"k-new","name":"P","type":"anthropic","enabled":true,"defaultModelKey":"m-text","models":[{"modelKey":"m-text","modelId":"deepseek-r1","name":"R1","enabled":true,"textOnly":true},{"modelKey":"m-legacy","modelId":"gpt-4o","name":"4o","enabled":true}]}]}}`)
+		res, err := m.svc.ApplyImport(m.ctx, &data_svc.ApplyImportRequest{
+			Raw:              raw,
+			FallbackStrategy: data_svc.ActionCreate,
+		})
+		So(err, ShouldBeNil)
+		So(res.Counts["created"], ShouldEqual, 1)
+	})
+
+	Convey("覆盖导入更新已有模型并新建缺失模型的仅文本标记", t, func() {
+		m := setupDataSvcTest(t)
+		existing := []*llm_provider_entity.LLMProvider{
+			{ID: 5, ProviderKey: "k-ov", Name: "Old", Type: "anthropic", Enabled: llm_provider_entity.EnabledOn, Status: consts.ACTIVE},
+		}
+		m.providers.EXPECT().List(gomock.Any()).Return(existing, nil).Times(2)
+		m.devices.EXPECT().List(gomock.Any()).Return(nil, nil).Times(2)
+		m.depts.EXPECT().List(gomock.Any()).Return(nil, nil)
+		m.providers.EXPECT().Update(gomock.Any(), gomock.Any()).Return(nil)
+		m.providers.EXPECT().FindModelByKey(gomock.Any(), "m-upd").Return(&llm_provider_model_entity.LLMProviderModel{
+			ID: 11, ProviderID: 5, ModelKey: "m-upd", ModelID: "deepseek-r1", TextOnly: false, Enabled: llm_provider_model_entity.EnabledOn,
+		}, nil)
+		m.providers.EXPECT().FindModelByKey(gomock.Any(), "m-add").Return(nil, nil)
+		m.providers.EXPECT().UpdateModel(gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, mdl *llm_provider_model_entity.LLMProviderModel) error {
+				So(mdl.ModelKey, ShouldEqual, "m-upd")
+				So(mdl.TextOnly, ShouldBeTrue)
+				return nil
+			})
+		m.providers.EXPECT().CreateModel(gomock.Any(), gomock.Any()).
+			DoAndReturn(func(_ context.Context, mdl *llm_provider_model_entity.LLMProviderModel) error {
+				So(mdl.ModelKey, ShouldEqual, "m-add")
+				So(mdl.TextOnly, ShouldBeTrue)
+				return nil
+			})
+		m.dbMock.ExpectBegin()
+		m.dbMock.ExpectCommit()
+
+		raw, _ := json.Marshal(data_svc.BundleV1{
+			Format: data_svc.BundleFormat, Version: 1,
+			Scopes: []string{string(data_svc.ScopeLLMProviders)},
+			Items: data_svc.BundleItems{LLMProviders: []data_svc.BundleLLMProvider{{
+				ProviderKey: "k-ov", Name: "New", Type: "anthropic", Enabled: true, DefaultModelKey: "m-upd",
+				Models: []data_svc.BundleLLMProviderModel{
+					{ModelKey: "m-upd", ModelID: "deepseek-r1", Enabled: true, TextOnly: true},
+					{ModelKey: "m-add", ModelID: "deepseek-chat", Enabled: true, TextOnly: true},
+				},
+			}}},
+		})
+		res, err := m.svc.ApplyImport(m.ctx, &data_svc.ApplyImportRequest{
+			Raw:              raw,
+			FallbackStrategy: data_svc.ActionOverwrite,
+		})
+		So(err, ShouldBeNil)
+		So(res.Counts["overwrote"], ShouldEqual, 1)
+	})
+}

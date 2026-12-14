@@ -17,6 +17,9 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
 
+// newerSyncVersion 是恢复检查时 healthz 报告的又一个版本：由当前版本推导，升版本时永远不会与它相等。
+const newerSyncVersion = syncwire.ContractVersion + "-newer"
+
 // otherSyncVersion 是 server 报告的另一个同步契约版本:由当前版本推导,升版本时永远不会与它相等。
 const otherSyncVersion = syncwire.ContractVersion + "-other"
 
@@ -193,15 +196,15 @@ func TestGate_Recheck_GivenANewVersionOrAFailure_ThenItUpdatesOrKeepsTheVersions
 	_, _ = send(t, g, begin(t, g), answer(http.StatusUpgradeRequired, refusal))
 	blocked, _ := g.Begin()
 
-	_, err := g.Recheck(t.Context(), blocked, func(context.Context) error { return syncwire.CheckVersion("99.0.0", syncwire.ContractVersion) })
+	_, err := g.Recheck(t.Context(), blocked, func(context.Context) error { return syncwire.CheckVersion(newerSyncVersion, syncwire.ContractVersion) })
 	require.Error(t, err)
 	server, _, _ := rpcerror.SyncVersions(g.Refusal())
-	assert.Equal(t, "99.0.0", server)
+	assert.Equal(t, newerSyncVersion, server)
 
 	_, err = g.Recheck(t.Context(), blocked, func(context.Context) error { return errors.New("unreachable") })
 	require.ErrorContains(t, err, "unreachable")
 	server, _, _ = rpcerror.SyncVersions(g.Refusal())
-	assert.Equal(t, "99.0.0", server, "a failure keeps the last known versions")
+	assert.Equal(t, newerSyncVersion, server, "a failure keeps the last known versions")
 }
 
 // 状态属于一个账号连接：换了连接（包括登出后重新登录同一个账号）就从零开始，旧连接上的

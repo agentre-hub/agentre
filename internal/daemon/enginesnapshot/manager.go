@@ -213,6 +213,7 @@ func (m *Manager) pull(ctx context.Context, arrived uint64) error {
 			models = append(models, state.LLMModelMeta{
 				ModelKey: model.ModelKey, ModelID: model.ModelID, Name: model.Name, Enabled: model.Enabled,
 				ContextWindow: optionalInt(model.ContextWindow), MaxOutput: optionalInt(model.MaxOutput),
+				TextOnly: model.TextOnly,
 			})
 		}
 		providers[key] = state.LLMProviderMeta{

@@ -602,10 +602,11 @@ func TestLLMProviderRepo_UpdateModel(t *testing.T) {
 			// 枚举 GORM Save+Omit(model_key) 的 SET 列，逐字不含 model_key —— 一旦
 			// 实现把 model_key 写进 UPDATE，这条 regex 匹配不到 → RED。
 			mock.ExpectBegin()
-			mock.ExpectExec("UPDATE `llm_provider_models` SET " +
-				"`provider_id`=\\?,`model_id`=\\?,`name`=\\?,`context_window`=\\?,`max_output`=\\?," +
-				"`enabled`=\\?,`status`=\\?,`createtime`=\\?,`updatetime`=\\? WHERE `id` = \\?" +
+			mock.ExpectExec("UPDATE `llm_provider_models` SET "+
+				"`provider_id`=\\?,`model_id`=\\?,`name`=\\?,`context_window`=\\?,`max_output`=\\?,"+
+				"`enabled`=\\?,`text_only`=\\?,`status`=\\?,`createtime`=\\?,`updatetime`=\\? WHERE `id` = \\?"+
 				"").
+				WithArgs(int64(3), "claude-haiku-4-5", "haiku", 0, 0, 0, true, consts.ACTIVE, int64(0), int64(0), int64(4)).
 				WillReturnResult(sqlmock.NewResult(0, 1))
 			mock.ExpectCommit()
 
@@ -615,6 +616,7 @@ func TestLLMProviderRepo_UpdateModel(t *testing.T) {
 				ModelKey:   "mk-immutable",
 				ModelID:    "claude-haiku-4-5",
 				Name:       "haiku",
+				TextOnly:   true,
 				Status:     consts.ACTIVE,
 			})
 			assert.NoError(t, err)
@@ -801,7 +803,7 @@ func TestLLMProviderRepo_CreateWithModels_GivenDisabledProvider_ThenInsertKeepsZ
 		"pk-off", int64(0), int64(0), int64(0), "", int64(0),
 	).WillReturnResult(sqlmock.NewResult(7, 1))
 	mock.ExpectExec("INSERT INTO `llm_provider_models`").WithArgs(
-		int64(7), "mk-on", "model-on", "on", 0, 0, 1, 1, int64(1000), int64(1000),
+		int64(7), "mk-on", "model-on", "on", 0, 0, 1, false, 1, int64(1000), int64(1000),
 	).WillReturnResult(sqlmock.NewResult(9, 1))
 	mock.ExpectExec("UPDATE `llm_providers` SET `default_model_key`=\\? WHERE id = \\?").
 		WithArgs("", int64(7)).WillReturnResult(sqlmock.NewResult(0, 1))
@@ -830,7 +832,7 @@ func TestLLMProviderRepo_CreateWithModels_GivenDisabledModel_ThenInsertKeepsZero
 		"pk-on", int64(0), int64(0), int64(0), "", int64(0),
 	).WillReturnResult(sqlmock.NewResult(8, 1))
 	mock.ExpectExec("INSERT INTO `llm_provider_models`").WithArgs(
-		int64(8), "mk-off", "model-off", "off", 0, 0, 0, 1, int64(1000), int64(1000),
+		int64(8), "mk-off", "model-off", "off", 0, 0, 0, false, 1, int64(1000), int64(1000),
 	).WillReturnResult(sqlmock.NewResult(10, 1))
 	mock.ExpectExec("UPDATE `llm_providers` SET `default_model_key`=\\? WHERE id = \\?").
 		WithArgs("", int64(8)).WillReturnResult(sqlmock.NewResult(0, 1))
@@ -1091,7 +1093,7 @@ func TestLLMProviderRepo_UpsertFromSync_GivenNewDisabledProviderAndModelWithNarr
 	mock.ExpectQuery("SELECT \\* FROM `llm_provider_models` WHERE model_key = \\? ORDER BY `llm_provider_models`.`id` LIMIT \\?").
 		WithArgs("mk-off", 1).WillReturnError(gorm.ErrRecordNotFound)
 	mock.ExpectExec("INSERT INTO `llm_provider_models`").WithArgs(
-		int64(9), "mk-off", "m", "", 0, 0, 0, 1, sqlmock.AnyArg(), sqlmock.AnyArg(),
+		int64(9), "mk-off", "m", "", 0, 0, 0, false, 1, sqlmock.AnyArg(), sqlmock.AnyArg(),
 	).WillReturnResult(sqlmock.NewResult(11, 1))
 	mock.ExpectExec("UPDATE `llm_provider_models` SET `status`=\\? WHERE \\(provider_id = \\? AND status = \\?\\) AND model_key NOT IN \\(\\?\\)").
 		WithArgs(consts.DELETE, int64(9), consts.ACTIVE, "mk-off").WillReturnResult(sqlmock.NewResult(0, 0))

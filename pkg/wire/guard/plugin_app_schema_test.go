@@ -12,14 +12,14 @@ import (
 	"github.com/agentre-hub/agentre/pkg/wire/protocolversion"
 )
 
-// Given 插件与应用协议面升级到 0.5.0，
+// Given 插件与应用协议面升级到 0.6.0，
 // When  读取 wire.proto 的 descriptor，
-// Then  版本号为 0.5.0，18 个新 RPC 连续排在 83..100，既有消息扩展字段、新转录事件与 ctl 扩展全部存在，
+// Then  版本号为 0.6.0，18 个新 RPC 连续排在 83..100，既有消息扩展字段、新转录事件与 ctl 扩展全部存在，
 // 且任何插件/应用应答消息都不携带密钥或令牌明文字段。
 func TestSchema_GivenPluginAndAppProtocol_ThenMethodsFieldsAndEventKindsMatchContract(t *testing.T) {
 	t.Parallel()
 
-	require.Equal(t, "0.5.0", protocolversion.Protocol())
+	require.Equal(t, "0.6.0", protocolversion.Protocol())
 
 	rpcEnum := agentrewire.File_agentre_wire_wire_proto.Enums().ByName("RpcMethod")
 	require.NotNil(t, rpcEnum)

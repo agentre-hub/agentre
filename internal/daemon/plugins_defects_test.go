@@ -102,7 +102,7 @@ func TestDaemonPlugins_DefectA_NonAuthoritativeSnapshotPreservesSecretsAndData(t
 			w.Header().Set("Content-Type", "application/json")
 			if returnMismatch.Load() {
 				w.WriteHeader(http.StatusUpgradeRequired)
-				_, _ = w.Write([]byte(`{"code":30506,"msg":"sync version mismatch","data":{"server_version":"9.9.9","client_version":"0.3.0"}}`))
+				_, _ = w.Write([]byte(`{"code":30506,"msg":"sync version mismatch","data":{"server_version":"9.9.9","client_version":"0.4.0"}}`))
 				return
 			}
 			_, _ = w.Write(encodeCagoSnapshot(t, syncwire.EngineSnapshot{
@@ -461,7 +461,7 @@ func TestDaemonPlugins_DefectC_FirstTurnWaitsForFirstSnapshotWithinBudget(t *tes
 		snapSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUpgradeRequired)
-			_, _ = w.Write([]byte(`{"code":30506,"msg":"sync version mismatch","data":{"server_version":"9.9.9","client_version":"0.3.0"}}`))
+			_, _ = w.Write([]byte(`{"code":30506,"msg":"sync version mismatch","data":{"server_version":"9.9.9","client_version":"0.4.0"}}`))
 		}))
 		defer snapSrv.Close()
 

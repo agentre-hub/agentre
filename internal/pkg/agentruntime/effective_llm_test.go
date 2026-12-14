@@ -71,7 +71,19 @@ func TestNewEffectiveLLMConfig_FixedModel(t *testing.T) {
 	assert.Equal(t, "claude-opus-4-5", got.ModelID)
 	assert.Equal(t, 100, got.ContextWindow)
 	assert.Equal(t, 20, got.MaxOutput)
+	assert.False(t, got.TextOnly)
 	assert.False(t, got.HasAPIKey)
+
+	gotTextOnly := NewEffectiveLLMConfig(EffectiveLLMConfigInput{
+		ProviderKey:      "pk",
+		ProviderType:     "openai-chat",
+		ProviderName:     "副号",
+		TargetModelKey:   "model-text",
+		ResolvedModelKey: "model-text",
+		ResolvedModelID:  "deepseek-v4-flash",
+		TextOnly:         true,
+	})
+	assert.True(t, gotTextOnly.TextOnly)
 }
 
 // TestNewKeysOnlyEffectiveLLMConfig 钉死 keys-only 变体（远端执行目标，决策 11）：

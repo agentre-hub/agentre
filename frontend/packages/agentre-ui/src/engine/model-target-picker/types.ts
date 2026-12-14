@@ -24,6 +24,7 @@ export type PickerModel = {
   enabled: boolean;
   contextWindow?: number;
   maxOutput?: number;
+  textOnly?: boolean;
 };
 
 // PickerProvider 一个 Provider 组。defaultModel 是 provider-default 项（当前默认模型的

@@ -151,7 +151,7 @@ func payloadCases() []payloadCase {
 				APIKey: apiKeyUnderTest, DefaultModelKey: "opus", Enabled: true,
 				Models: []syncwire.LLMProviderModel{{
 					ModelKey: "opus", ModelID: "claude-opus-5", Name: "Opus 5",
-					Enabled: true, ContextWindow: 200000, MaxOutput: 64000,
+					Enabled: true, ContextWindow: 200000, MaxOutput: 64000, TextOnly: true,
 				}},
 				Reach: syncwire.LLMProviderReach{Mode: "devices", Devices: []string{"sha256:dev-a"}},
 			},
@@ -160,7 +160,7 @@ func payloadCases() []payloadCase {
 			fullJSON: `{"name":"Anthropic","type":"anthropic","base_url":"https://api.anthropic.com",` +
 				`"api_key":"` + apiKeyUnderTest + `","default_model_key":"opus","enabled":true,` +
 				`"models":[{"model_key":"opus","model_id":"claude-opus-5","name":"Opus 5",` +
-				`"enabled":true,"context_window":200000,"max_output":64000}],` +
+				`"enabled":true,"context_window":200000,"max_output":64000,"text_only":true}],` +
 				`"reach":{"mode":"devices","devices":["sha256:dev-a"]}}`,
 		},
 		{
@@ -582,4 +582,32 @@ func TestPayloadFor_GivenThePayloadTypes_ThenTheyMatchTheVocabularyExactly(t *te
 		require.Equal(t, reflect.TypeOf(c.full), reflect.TypeOf(got).Elem(),
 			"PayloadFor(%s) 与用例里的类型必须是同一个", c.kind)
 	}
+}
+
+// Given 同步载荷里的模型带 text_only 标记（或旧载荷缺省该键）,
+// When  往返编解码 LLMProviderModel,
+// Then  true 往返保留且写出 "text_only":true；false 缺席不写键；缺少该键的 JSON 解为 false（支持图片）。
+func TestLLMProviderModel_TextOnlyRoundTripAndDefault(t *testing.T) {
+	t.Parallel()
+
+	textOnly := syncwire.LLMProviderModel{
+		ModelKey: "deepseek-r1", ModelID: "deepseek-reasoner", Name: "R1", Enabled: true, TextOnly: true,
+	}
+	encoded, err := json.Marshal(textOnly)
+	require.NoError(t, err)
+	require.Contains(t, string(encoded), `"text_only":true`)
+	var decoded syncwire.LLMProviderModel
+	require.NoError(t, json.Unmarshal(encoded, &decoded))
+	require.True(t, decoded.TextOnly)
+
+	withImages := syncwire.LLMProviderModel{
+		ModelKey: "sonnet", ModelID: "claude-sonnet", Name: "Sonnet", Enabled: true, TextOnly: false,
+	}
+	encodedImages, err := json.Marshal(withImages)
+	require.NoError(t, err)
+	require.NotContains(t, string(encodedImages), `"text_only"`)
+
+	var fromLegacy syncwire.LLMProviderModel
+	require.NoError(t, json.Unmarshal([]byte(`{"model_key":"legacy","model_id":"gpt-4o","name":"4o","enabled":true}`), &fromLegacy))
+	require.False(t, fromLegacy.TextOnly)
 }

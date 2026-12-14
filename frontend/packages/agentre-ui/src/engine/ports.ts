@@ -18,6 +18,7 @@ export type ModelView = {
   name: string;
   contextWindow: number;
   maxOutput: number;
+  textOnly?: boolean;
   enabled: boolean;
   isDefault?: boolean;
 };
@@ -97,6 +98,13 @@ export type DiscoveredModel = {
   vendor: string;
   contextWindow: number;
   maxOutput: number;
+  textOnly?: boolean;
+};
+
+export type PreviewModelsDraft = {
+  type: string;
+  apiKey: string;
+  baseUrl: string;
 };
 
 export type CliProbeResult = { path: string; found: boolean };
@@ -325,10 +333,7 @@ export interface EngineSettingsPorts {
   ): Promise<ProviderView>;
   providerReferenceCounts?(providerKey: string): Promise<ReferenceCounts>;
   modelReferenceCounts?(modelKey: string): Promise<ReferenceCounts>;
-  lookupModel?(
-    providerId: EngineID,
-    modelId: string,
-  ): Promise<DiscoveredModel | null>;
+  lookupModel?(modelId: string): Promise<DiscoveredModel | null>;
 
   /** Provider "who can reach" control; missing = the host hides it. */
   providerReach?: ProviderReachPorts;
@@ -351,6 +356,8 @@ export interface EngineSettingsPorts {
   /** Optional device-only actions. Missing means hide the action. */
   testProvider?(providerKey: string, modelKey?: string): Promise<TestResult>;
   discoverModels?(providerKey: string): Promise<DiscoveredModel[]>;
+  /** 用未保存草稿的凭证拉取上游模型列表；缺席时新建表单隐藏「拉取模型」按钮。 */
+  previewModels?(draft: PreviewModelsDraft): Promise<DiscoveredModel[]>;
   /** Host may expose the desktop-only EnvJSON editor. */
   canEditEnvJSON?: boolean;
   /**

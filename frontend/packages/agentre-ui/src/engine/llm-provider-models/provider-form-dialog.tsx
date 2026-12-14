@@ -20,6 +20,7 @@ import {
 } from "../../ui/dialog";
 
 import { useEngineSettingsBridge } from "../port-bridge";
+import { useEngineSettingsPorts } from "../ports-context";
 import { cn } from "../../lib/utils";
 import { ProviderIdentityFields } from "./provider-form-fields";
 import { ProviderModelRows } from "./provider-model-rows";
@@ -40,9 +41,11 @@ export function ProviderFormDialog({
     values: ProviderFormValues,
   ) => Promise<void>;
 }) {
+  const ports = useEngineSettingsPorts();
   const { PreviewLLMModels } = useEngineSettingsBridge();
   const { t } = useTranslation();
   const form = useProviderForm({ mode, onSubmit, PreviewLLMModels, t });
+  const canFetchModels = Boolean(ports.previewModels);
   const { isEdit, provider, submitting } = form;
 
   const title = isEdit
@@ -99,6 +102,7 @@ export function ProviderFormDialog({
                 defaultModelId={form.defaultModelId}
                 onDefaultModelIdChange={form.setDefaultModelId}
                 fetching={form.fetching}
+                canFetchModels={canFetchModels}
                 onFetchModels={() => void form.fetchModels()}
                 onAddModel={form.addModel}
                 onRemoveModel={form.removeModel}

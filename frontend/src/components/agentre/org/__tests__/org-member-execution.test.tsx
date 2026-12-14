@@ -38,6 +38,11 @@ vi.mock("@/stores/settings-dialog-store", async (importActual) => ({
   openSettings: nav.openSettings,
 }));
 
+// 模型目录随 config:changed / sync:applied 静默重读：这里只要事件订阅不真的碰 window.runtime。
+vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
+  EventsOn: vi.fn(() => vi.fn()),
+}));
+
 import { OrgDetailAgent } from "../org-detail-agent";
 import type { MemberEngineWrites } from "../member-engine";
 import type { OrgAgent, OrgDepartment } from "../types";

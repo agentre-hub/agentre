@@ -1767,3 +1767,135 @@ describe("ChatComposer · 查看器开着时宿主换掉附件", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
+
+describe("ChatComposer · 仅文本模型挂图提示", () => {
+  it("Given a text-only model and no images, When rendered, Then no warning status is shown", () => {
+    render(
+      <ChatComposer
+        supportsImageInput
+        textOnlyModelName="DeepSeek R1"
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("Given attached images and a text-only model, When rendered, Then shows a polite status hint under the thumbnails that wraps without truncating", async () => {
+    render(
+      <ChatComposer
+        supportsImageInput
+        textOnlyModelName="DeepSeek R1"
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    await attachPng("shot.png");
+
+    const hint = screen.getByRole("status");
+    expect(hint).toHaveTextContent(
+      "DeepSeek R1 does not support image input; images may not be recognized",
+    );
+    expect(hint.className).toContain("text-status-waiting-text");
+    expect(hint.querySelector("span")?.className ?? "").not.toContain(
+      "truncate",
+    );
+  });
+
+  it("Given the hint is visible, When the model switches to image-capable or back, Then the hint disappears and reappears immediately", async () => {
+    const { rerender } = render(
+      <ChatComposer
+        supportsImageInput
+        textOnlyModelName="DeepSeek R1"
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    await attachPng("shot.png");
+    expect(screen.getByRole("status")).toHaveTextContent("DeepSeek R1");
+
+    rerender(
+      <ChatComposer
+        supportsImageInput
+        textOnlyModelName={undefined}
+        onSubmit={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("status")).toBeNull();
+
+    rerender(
+      <ChatComposer
+        supportsImageInput
+        textOnlyModelName="deepseek-chat"
+        onSubmit={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("deepseek-chat");
+  });
+
+  it("Given the hint is visible, When all images are removed, Then the hint disappears immediately", async () => {
+    render(
+      <ChatComposer
+        supportsImageInput
+        textOnlyModelName="DeepSeek R1"
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    await attachPng("shot.png");
+    expect(screen.getByRole("status")).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove image shot.png" }),
+    );
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("Given the hint is visible, When sending by click or Enter, Then submission is never blocked and delivers the image payload", async () => {
+    const onSubmit = vi.fn();
+    const { container } = render(
+      <ChatComposer
+        supportsImageInput
+        textOnlyModelName="DeepSeek R1"
+        onSubmit={onSubmit}
+      />,
+    );
+
+    await attachPng("first.png");
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(sendButton()).toBeEnabled();
+    fireEvent.click(sendButton());
+
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({
+        images: [expect.objectContaining({ name: "first.png" })],
+        text: "",
+      }),
+    );
+
+    await attachPng("second.png");
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    fireEvent.keyDown(formOf(container), { key: "Enter" });
+
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({
+        images: [expect.objectContaining({ name: "second.png" })],
+        text: "",
+      }),
+    );
+  });
+
+  it("Given edit mode with a text-only model, When rendered, Then no image-unsupported hint is shown", () => {
+    render(
+      <ChatComposer
+        editing
+        editDraft="old text"
+        supportsImageInput
+        textOnlyModelName="DeepSeek R1"
+        onSubmit={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByText(/does not support image input/i)).toBeNull();
+  });
+});

@@ -36,7 +36,7 @@ func TestDesktopProviderLeases_GivenTheTurnsProviders_ThenEachUsableOneGetsARunS
 		DefaultModelKey: "mk-1", Enabled: llm_provider_entity.EnabledOn, Status: consts.ACTIVE, ReachMode: llm_provider_entity.ReachAny,
 	}, nil)
 	repo.EXPECT().ListModels(gomock.Any(), int64(3)).Return([]*llm_provider_model_entity.LLMProviderModel{
-		{ModelKey: "mk-1", ModelID: "claude-x", Name: "X", ContextWindow: 200000, Enabled: llm_provider_model_entity.EnabledOn, Status: consts.ACTIVE},
+		{ModelKey: "mk-1", ModelID: "claude-x", Name: "X", ContextWindow: 200000, TextOnly: true, Enabled: llm_provider_model_entity.EnabledOn, Status: consts.ACTIVE},
 		{ModelKey: "mk-2", ModelID: "claude-y", Enabled: llm_provider_model_entity.EnabledOff, Status: consts.ACTIVE},
 	}, nil)
 	repo.EXPECT().FindByKey(gomock.Any(), "pk-nokey").Return(&llm_provider_entity.LLMProvider{
@@ -64,7 +64,9 @@ func TestDesktopProviderLeases_GivenTheTurnsProviders_ThenEachUsableOneGetsARunS
 	assert.Equal(t, "claude-x", got[0].GetModels()[0].GetModelId())
 	assert.True(t, got[0].GetModels()[0].GetEnabled())
 	assert.Equal(t, int64(200000), got[0].GetModels()[0].GetContextWindow())
+	assert.True(t, got[0].GetModels()[0].GetTextOnly())
 	assert.False(t, got[0].GetModels()[1].GetEnabled())
+	assert.False(t, got[0].GetModels()[1].GetTextOnly())
 }
 
 // Given 一个只有别的设备连得到的供应商（「谁能连到」= 只有这些设备,不含目标 agentred）,

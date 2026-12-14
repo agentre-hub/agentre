@@ -52,6 +52,7 @@ func (llmProviderAdapter) load(ctx context.Context, syncID string) (*outbound, e
 		payloadModels = append(payloadModels, syncwire.LLMProviderModel{
 			ModelKey: model.ModelKey, ModelID: model.ModelID, Name: model.Name,
 			Enabled: model.IsEnabled(), ContextWindow: model.ContextWindow, MaxOutput: model.MaxOutput,
+			TextOnly: model.TextOnly,
 		})
 	}
 	reachMode, reachDevices := row.Reach()
@@ -100,7 +101,8 @@ func (llmProviderAdapter) apply(ctx context.Context, in *inbound, _ map[string]i
 	for _, model := range payload.Models {
 		entry := &llm_provider_model_entity.LLMProviderModel{
 			ModelKey: model.ModelKey, ModelID: model.ModelID, Name: model.Name,
-			ContextWindow: model.ContextWindow, MaxOutput: model.MaxOutput, Status: consts.ACTIVE,
+			ContextWindow: model.ContextWindow, MaxOutput: model.MaxOutput, TextOnly: model.TextOnly,
+			Status: consts.ACTIVE,
 		}
 		if model.Enabled {
 			entry.Enabled = llm_provider_model_entity.EnabledOn

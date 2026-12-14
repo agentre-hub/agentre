@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "../../ui/dialog";
 import { Input } from "../../ui/input";
+import { Switch } from "../../ui/switch";
 
 import { modelDisplayName } from "../model-display-name";
 import { useEngineSettingsBridge } from "../port-bridge";
@@ -37,6 +38,7 @@ export function ModelEditDialog({
   const [name, setName] = React.useState("");
   const [contextWindow, setContextWindow] = React.useState<number>(0);
   const [maxOutput, setMaxOutput] = React.useState<number>(0);
+  const [textOnly, setTextOnly] = React.useState(false);
   const [counts, setCounts] = React.useState<ReferenceCounts | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
@@ -49,6 +51,7 @@ export function ModelEditDialog({
     setName(model.name);
     setContextWindow(model.contextWindow);
     setMaxOutput(model.maxOutput);
+    setTextOnly(Boolean(model.textOnly));
     setCounts(null);
     setCheckedRefs(false);
     setError(null);
@@ -93,6 +96,7 @@ export function ModelEditDialog({
             name: name.trim(),
             contextWindow: contextWindow >= 0 ? contextWindow : 0,
             maxOutput: maxOutput >= 0 ? maxOutput : 0,
+            textOnly,
             confirmReference: needsConfirm,
           }),
         );
@@ -115,6 +119,7 @@ export function ModelEditDialog({
       onClose,
       onSaved,
       t,
+      textOnly,
     ],
   );
 
@@ -242,6 +247,18 @@ export function ModelEditDialog({
                 />
               </label>
             </div>
+
+            <label className="flex cursor-pointer items-center justify-between gap-3">
+              <span className="text-xs font-medium text-foreground">
+                {t("llmProviders.modelEdit.imageInput")}
+              </span>
+              <Switch
+                checked={!textOnly}
+                onCheckedChange={(checked) => setTextOnly(!checked)}
+                className="cursor-pointer"
+                aria-label={t("llmProviders.modelEdit.imageInput")}
+              />
+            </label>
 
             {/* Model Key 归到最后：它是给机器看的稳定引用，只读、可选中复制 */}
             <div className="flex flex-col gap-1.5">

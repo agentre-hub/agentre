@@ -5,11 +5,11 @@ import (
 	"gorm.io/gorm"
 )
 
-// migration202612140101 新增插件、市场来源、网页应用、本机程序应用、应用/插件会话关联五张表，
+// migration202612150101 新增插件、市场来源、网页应用、本机程序应用、应用/插件会话关联五张表，
 // 并为 agents 增加 ui_enabled 开关列（存量默认开启）。
-func migration202612140101() *gormigrate.Migration {
+func migration202612150101() *gormigrate.Migration {
 	return &gormigrate.Migration{
-		ID: "202612140101",
+		ID: "202612150101",
 		Migrate: func(tx *gorm.DB) error {
 			for _, stmt := range []string{
 				`ALTER TABLE agents ADD COLUMN ui_enabled BOOLEAN NOT NULL DEFAULT 1`,

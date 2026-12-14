@@ -214,7 +214,7 @@ func (d *Daemon) registerProtobufMethods() {
 			for _, provider := range result.Providers {
 				models := make([]*agentrewire.LLMModel, 0, len(provider.Models))
 				for _, model := range provider.Models {
-					models = append(models, &agentrewire.LLMModel{ModelKey: model.ModelKey, ModelId: model.ModelID, Name: model.Name, Enabled: model.Enabled, ContextWindow: model.ContextWindow, MaxOutput: model.MaxOutput})
+					models = append(models, &agentrewire.LLMModel{ModelKey: model.ModelKey, ModelId: model.ModelID, Name: model.Name, Enabled: model.Enabled, ContextWindow: model.ContextWindow, MaxOutput: model.MaxOutput, TextOnly: model.TextOnly})
 				}
 				response.Providers = append(response.Providers, &agentrewire.LLMProvider{ProviderKey: provider.ProviderKey, Name: provider.Name, Type: provider.Type, BaseUrl: provider.BaseURL, Model: provider.Model, DefaultModelKey: provider.DefaultModelKey, Models: models, MaskedTail: provider.MaskedTail, UpdatedAt: provider.UpdatedAt, ModelRoutes: provider.ModelRoutes})
 			}

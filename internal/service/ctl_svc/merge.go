@@ -54,7 +54,7 @@ var writableFields = map[agentrewire.CtlKind]map[string]int{
 	},
 	agentrewire.CtlKind_CTL_KIND_MODEL: {
 		"providerId": writeOnCreate, "modelId": writeAlways, "name": writeAlways, "contextWindow": writeAlways,
-		"maxOutput": writeAlways, "enabled": writeAlways, "isDefault": writeAlways,
+		"maxOutput": writeAlways, "enabled": writeAlways, "isDefault": writeAlways, "textOnly": writeAlways,
 	},
 	// 引擎配置没有设备、按设备的 CLI 路径与任何凭据：这些字段根本不可写。
 	agentrewire.CtlKind_CTL_KIND_ENGINE: {

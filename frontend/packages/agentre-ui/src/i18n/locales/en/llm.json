@@ -43,9 +43,11 @@
       "fetchModels": "Fetch models",
       "addModel": "Add model",
       "noModels": "No models yet. Use Fetch models to discover from the remote, or Add model to enter one manually.",
+      "noModelsManualOnly": "No models yet. Use Add model to enter one manually.",
       "modelIdPlaceholder": "Example: claude-opus-4-7",
       "ctxShort": "Context",
       "outShort": "Output",
+      "imageInputAria": "{{model}} · Supports image input",
       "removeModel": "Remove {{model}}",
       "chooseDefaultHint": "Mark one model as the default; targets that follow the provider default resolve to it."
     },
@@ -193,6 +195,7 @@
       "default": "Default",
       "defaultBadge": "Default",
       "disabled": "Disabled",
+      "textOnly": "Text only",
       "setDefaultAria": "Set {{model}} as default",
       "currentDefaultAria": "{{model}} is default",
       "testModelNamed": "Test {{model}}",
@@ -270,6 +273,7 @@
       "namePlaceholder": "Optional",
       "contextWindow": "Context Window",
       "maxOutput": "Max Output Tokens",
+      "imageInput": "Supports image input",
       "referenceImpactTitle": "This model is referenced",
       "referenceImpactDescription": "Changing the Model ID affects {{engineProfiles}} engine profiles, {{sessions}} sessions and {{routes}} routes; it takes effect from the next turn.",
       "confirmLabel": "I understand the impact, confirm the change"
@@ -318,7 +322,7 @@
       "ariaLabel": "Add model manually",
       "title": "Add model · {{name}}",
       "description": "Manually add a private, preview or proxy-alias model not listed upstream.",
-      "catalogMatched": "The built-in catalog matched this ID and filled in the context window and max output; both stay editable.",
+      "catalogMatched": "The built-in catalog matched this ID and filled in the context window, max output, and image input; all stay editable.",
       "submit": "Add"
     },
     "reach": {

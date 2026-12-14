@@ -7,6 +7,11 @@ import { OrgDetailAgent } from "../org-detail-agent";
 import type { OrgAgent, OrgDepartment } from "../types";
 import { noEngineWrites } from "./engine-props";
 
+// 模型目录随 config:changed / sync:applied 静默重读：这里只要事件订阅不真的碰 window.runtime。
+vi.mock("../../../../../wailsjs/runtime/runtime", () => ({
+  EventsOn: vi.fn(() => vi.fn()),
+}));
+
 // 归属是**一个**下拉、两组互斥选项（部门 / 上级 Agent）：选任一组即清空另一边。
 // 自己与自己的后代就地置灰并写明原因，判据与拖拽的非法落点是同一条（isValidOrgDrop）。
 // 移动端改归属全靠它，所以「回到顶层」（挂到系统 Agent 下）也必须在这里做得到 ——

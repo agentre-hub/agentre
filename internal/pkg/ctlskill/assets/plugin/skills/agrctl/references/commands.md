@@ -126,6 +126,10 @@ agent reviewer updated
 {{AGRCTL_PATH}} create model --provider openrouter --model-id qwen/qwen3-coder
 model openrouter/qwen/qwen3-coder created (id 31)
 
+{{AGRCTL_PATH}} update model openrouter/qwen/qwen3-coder --text-only
+waiting for approval in session #231 …
+model openrouter/qwen/qwen3-coder updated
+
 {{AGRCTL_PATH}} delete department 临时小组 --cascade
 department 临时小组 deleted
 ```
@@ -137,7 +141,12 @@ department 临时小组 deleted
 - An API key cannot be emptied: `--api-key=""` is a usage error (exit `2`). Omit the flag to
   keep the current key.
 - Flags that set the same field cannot be combined (`--enable` with `--disable`,
-  `--config` with `--config-file`, `--model` with `--cli-model`).
+  `--text-only` with `--image-input`, `--config` with `--config-file`, `--model` with
+  `--cli-model`).
+- A model accepts images unless it is marked `--text-only`; `--image-input` says it does and is
+  what a new model gets when neither flag is given (`create` never looks the model up in the
+  built-in catalog for this). `get model` always prints `imageInput`: `false` for a model that
+  is text only.
 - `update agent --model` / `--cli-model` / `--effort` (update only) follow the agent's engine
   profile, and break these rules with a usage error (exit `2`): `--model` takes a model of the
   provider the engine is bound to (its model id or numeric id) or `provider-default`, so it is

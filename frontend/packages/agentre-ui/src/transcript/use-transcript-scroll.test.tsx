@@ -710,6 +710,84 @@ describe("useTranscriptScroll", () => {
     expect(queryPill()).not.toBeNull();
   });
 
+  it("Given a tab resumes with intact height, When mounted rows subsequently re-measure shorter by more than 32px before the first rAF, Then it never suppresses paint", () => {
+    // 实测复现：Tab A 离开前高度 6072（scrollTop=5518），切到 Tab B 关掉右侧工具窗使
+    // 正文变宽，切回 Tab A 首帧 spacer 仍为 6072（未塌陷），但下一帧行重测后真实高度
+    // 缩为 5073（maxScrollTop=4519 < 5518-32）。若首帧未立刻销账而留着 3s 守卫，
+    // vsync 相位下 ResizeObserver 先于 rAF 跑完，rAF 会把合法变矮误判为塌陷并锁死
+    // visibility:hidden 整整 3 秒。
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      frames.push(cb);
+      return frames.length;
+    });
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    vi.useFakeTimers();
+    try {
+      let height = 6_072;
+      const view = render(<Harness tabKey="tab-remeasure-shrink" />);
+      const el = scroller(view.container, () => height);
+
+      act(() => {
+        el.scrollTop = 5_592;
+        fireEvent.scroll(el);
+      });
+
+      view.rerender(<Harness active={false} tabKey="tab-remeasure-shrink" />);
+      view.rerender(<Harness active tabKey="tab-remeasure-shrink" />);
+      expect(el.style.visibility).toBe("");
+
+      // 模拟切回后行挂载被 ResizeObserver 实测变矮（变宽/活动块折叠/短回复 < 估值）
+      height = 5_073;
+      act(() => {
+        for (const cb of frames.splice(0)) cb(16);
+        vi.advanceTimersByTime(200);
+      });
+
+      expect(el.style.visibility).toBe("");
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("Given a tab is paint-suppressed while collapsed, When it becomes inactive again before height recovers, Then visibility suppression is cleared", () => {
+    vi.useFakeTimers();
+    try {
+      let height = 8_392;
+      const view = render(<Harness tabKey="tab-hide-while-suppressed" />);
+      const el = scroller(view.container, () => height);
+
+      act(() => {
+        el.scrollTop = 7_912;
+        fireEvent.scroll(el);
+      });
+
+      vi.stubGlobal("requestAnimationFrame", () => 1);
+      vi.stubGlobal("cancelAnimationFrame", () => {});
+
+      view.rerender(
+        <Harness active={false} tabKey="tab-hide-while-suppressed" />,
+      );
+      act(() => {
+        height = 200;
+        el.scrollTop = 0;
+      });
+      view.rerender(<Harness active tabKey="tab-hide-while-suppressed" />);
+      expect(el.style.visibility).toBe("hidden");
+
+      view.rerender(
+        <Harness active={false} tabKey="tab-hide-while-suppressed" />,
+      );
+      expect(el.style.visibility).toBe("");
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("Given a different tab key, When the same session opens in another tab, Then the old tab position is not restored", () => {
     const first = render(<Harness tabKey="tab-1" />);
     const el = scroller(first.container);

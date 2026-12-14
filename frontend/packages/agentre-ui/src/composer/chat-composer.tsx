@@ -2,6 +2,7 @@ import {
   ArrowUp,
   Check,
   EyeOff,
+  ImageOff,
   ImagePlus,
   LoaderCircle,
   Pencil,
@@ -103,6 +104,8 @@ export type ChatComposerProps = Omit<
    */
   onDraftChange?: (draft: ChatComposerDraft) => void;
   supportsImageInput?: boolean;
+  /** 当前模型标为仅文本时给出其展示名；挂图且非编辑态时在缩略图下方提示，不拦发送。 */
+  textOnlyModelName?: string;
   inputHandleRef?: React.RefObject<AIChatInputHandle | null>;
   sendButtonTestId?: string;
   /** 底栏弹性空档**左侧**的宿主内容（例：permission mode / 模型 pill）。 */
@@ -268,6 +271,7 @@ export const ChatComposer = React.forwardRef<
     onSubmit,
     onDraftChange,
     supportsImageInput = true,
+    textOnlyModelName,
     sendButtonTestId,
     inputHandleRef,
     editing = false,
@@ -884,6 +888,19 @@ export const ChatComposer = React.forwardRef<
               </div>
             ))}
           </div>
+        ) : null}
+        {!editing && images.length > 0 && textOnlyModelName ? (
+          <p
+            role="status"
+            className="flex items-center gap-1.5 pb-1 text-xs text-status-waiting-text"
+          >
+            <ImageOff aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="min-w-0">
+              {t("chatComposer.images.modelUnsupported", {
+                model: textOnlyModelName,
+              })}
+            </span>
+          </p>
         ) : null}
         <ImageViewer
           images={images}

@@ -98,7 +98,7 @@ test.describe.serial("remote peer smoke", () => {
     await send(page, SUCCESS_PROMPT);
 
     await expect(page.getByText(SUCCESS_REPLY)).toBeVisible();
-    await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
+    await expect(page.getByTestId("tab-running-dot")).toHaveCount(0);
     await expect.poll(() => runningSessionCount()).toBe(0);
     await expect.poll(() => assistantMessageCountContaining(SUCCESS_REPLY)).toBe(1);
     const session = await expect.poll(() => remoteSessionByPrompt(SUCCESS_PROMPT)).not.toBeUndefined();
@@ -150,7 +150,7 @@ test.describe.serial("remote peer smoke", () => {
     await send(page, prompt);
 
     await expect(page.getByText(`remote-peer-reply: ${prompt}`)).toBeVisible();
-    await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
+    await expect(page.getByTestId("tab-running-dot")).toHaveCount(0);
     await expect.poll(() => runningSessionCount()).toBe(0);
     await expect.poll(() => pinnedSessionByPrompt(prompt)?.agent_status).toBe("idle");
     // 钉住：会话行记着那台 agentred，不是本机（空指纹）。
@@ -171,7 +171,7 @@ test.describe.serial("remote peer smoke", () => {
     await send(page, FAILURE_PROMPT);
 
     await expect(page.getByText(/interrupted|中断/i).last()).toBeVisible();
-    await expect(page.getByTestId("tab-spinner")).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByTestId("tab-running-dot")).toHaveCount(0, { timeout: 30_000 });
     await expect.poll(() => runningSessionCount(), { timeout: 30_000 }).toBe(0);
     await expect.poll(() => remoteSessionByPrompt(FAILURE_PROMPT)?.agent_status, { timeout: 30_000 }).toBe("error");
     expect(remoteSessionByPrompt(FAILURE_PROMPT)?.error_text).not.toBe("");
@@ -184,7 +184,7 @@ test.describe.serial("remote peer smoke", () => {
     await send(page, RECOVERY_PROMPT);
 
     await expect(page.getByText(RECOVERY_REPLY)).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId("tab-spinner")).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByTestId("tab-running-dot")).toHaveCount(0, { timeout: 30_000 });
     await expect.poll(() => runningSessionCount(), { timeout: 30_000 }).toBe(0);
     await expect.poll(() => assistantMessageCountContaining(RECOVERY_REPLY), { timeout: 30_000 }).toBe(1);
     const session = await expect.poll(() => remoteSessionByPrompt(RECOVERY_PROMPT), { timeout: 30_000 }).not.toBeUndefined();
@@ -217,7 +217,7 @@ test.describe.serial("remote peer smoke", () => {
     await expect(errorCard.getByText(/this turn did not finish|这一轮没有完成/i)).toBeVisible();
     await errorCard.getByRole("button", { name: /details|详情/i }).click();
     await expect(errorCard.getByText(/e2e remote protocol failure/i)).toBeVisible();
-    await expect(page.getByTestId("tab-spinner")).toHaveCount(0);
+    await expect(page.getByTestId("tab-running-dot")).toHaveCount(0);
     await expect.poll(() => runningSessionCount()).toBe(0);
     await expect.poll(() => remoteSessionByPrompt(prompt)?.agent_status).toBe("error");
     expect(remoteSessionByPrompt(prompt)?.error_text).toContain("e2e remote protocol failure");

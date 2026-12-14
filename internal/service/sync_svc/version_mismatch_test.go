@@ -20,6 +20,9 @@ import (
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 )
 
+// newerSyncVersion 是恢复检查时 healthz 报告的又一个版本：由当前版本推导，升版本时永远不会与它相等。
+const newerSyncVersion = syncwire.ContractVersion + "-newer"
+
 // otherSyncVersion 是 server 报告的另一个同步契约版本:由当前版本推导,升版本时永远不会与它相等。
 const otherSyncVersion = syncwire.ContractVersion + "-other"
 
@@ -96,12 +99,12 @@ func TestSyncOnce_GivenPaused_RechecksHealthzBeforeDoingAnySyncWork(t *testing.T
 	gate := withVersionGate(h, &syncwire.VersionMismatch{ServerVersion: otherSyncVersion, ClientVersion: syncwire.ContractVersion})
 
 	// 仍然不同：这一轮一行都不发，展示的版本更新为最新一次 healthz 的答案。
-	gate.next = &syncwire.VersionMismatch{ServerVersion: "99.0.0", ClientVersion: syncwire.ContractVersion}
+	gate.next = &syncwire.VersionMismatch{ServerVersion: newerSyncVersion, ClientVersion: syncwire.ContractVersion}
 	err := h.svc.SyncOnce(context.Background())
 	require.Error(t, err)
 	var mismatch *syncwire.VersionMismatchError
 	require.ErrorAs(t, err, &mismatch)
-	assert.Equal(t, "99.0.0", mismatch.ServerVersion)
+	assert.Equal(t, newerSyncVersion, mismatch.ServerVersion)
 	assert.Equal(t, 1, gate.checkCount())
 	assert.Empty(t, h.transport.pushed)
 	assert.Empty(t, h.transport.pulledAt)
@@ -109,7 +112,7 @@ func TestSyncOnce_GivenPaused_RechecksHealthzBeforeDoingAnySyncWork(t *testing.T
 	status, err := h.svc.Status(context.Background())
 	require.NoError(t, err)
 	require.NotNil(t, status.VersionMismatch)
-	assert.Equal(t, "99.0.0", status.VersionMismatch.ServerVersion)
+	assert.Equal(t, newerSyncVersion, status.VersionMismatch.ServerVersion)
 	assert.Equal(t, syncwire.ContractVersion, status.VersionMismatch.ClientVersion)
 
 	// healthz 够不着：网络错误，保留暂停和上一次已知版本，不冒充新的版本不一致。
@@ -121,7 +124,7 @@ func TestSyncOnce_GivenPaused_RechecksHealthzBeforeDoingAnySyncWork(t *testing.T
 	status, err = h.svc.Status(context.Background())
 	require.NoError(t, err)
 	require.NotNil(t, status.VersionMismatch)
-	assert.Equal(t, "99.0.0", status.VersionMismatch.ServerVersion)
+	assert.Equal(t, newerSyncVersion, status.VersionMismatch.ServerVersion)
 
 	// healthz 一致：清掉暂停，这一轮照常跑。
 	gate.checkErr = nil

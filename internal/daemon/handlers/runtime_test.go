@@ -1949,6 +1949,7 @@ func TestRuntime_Run_EffectiveConfig_MatchesDesktopFieldForField(t *testing.T) {
 		ModelID:       "claude-opus-4-5",
 		ContextWindow: 500000,
 		MaxOutput:     64000,
+		TextOnly:      true,
 	}, nil)
 	gw.EXPECT().URL().Return("").AnyTimes()
 
@@ -1971,6 +1972,7 @@ func TestRuntime_Run_EffectiveConfig_MatchesDesktopFieldForField(t *testing.T) {
 		ResolvedModelID:  "claude-opus-4-5",
 		ContextWindow:    500000,
 		MaxOutput:        64000,
+		TextOnly:         true,
 		BaseURL:          "https://api.example.com",
 		APIKey:           "sk-fixture",
 		HasAPIKey:        true,
