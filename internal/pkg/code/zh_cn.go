@@ -158,6 +158,7 @@ var zhCN = map[int]string{
 	AutomationNotSynced:                         "这条自动化还没同步到账号，同步完成后再试。",
 	AutomationServerRejected:                    "%s",
 	AutomationServerRefused:                     "服务器拒绝了这次请求",
+	AutomationQueueFull:                         "这条自动化的排队运行已经合并到上限，新事件先留在服务器上",
 
 	DepartmentNotFound:            "部门不存在",
 	DepartmentNameDuplicated:      "同级部门下已存在同名部门",

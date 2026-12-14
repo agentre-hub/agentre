@@ -34,9 +34,6 @@ type AutomationSvc interface {
 	Update(ctx context.Context, req *SaveAutomationRequest) (*AutomationItem, error)
 	Delete(ctx context.Context, id int64) error
 	SetEnabled(ctx context.Context, id int64, enabled bool) (*AutomationItem, error)
-	// RunSource 跑一次数据源脚本（触发管线调用它）。它只读：state / 去重 / 运行记录
-	// 都由调用方在派发成功之后自己落。
-	RunSource(ctx context.Context, a *automation_entity.Automation, trigger string, events []TriggerEvent) (*SourceResult, error)
 	// DryRun 在执行设备上用编辑中的草稿试运行一次，零副作用。
 	DryRun(ctx context.Context, req *DryRunRequest) (*DryRunResult, error)
 	ProbeInterpreters(ctx context.Context) ([]InterpreterOption, error)

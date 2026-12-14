@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1023,4 +1025,149 @@ func TestTrigger_GivenNoSourceAndDuplicateWebhookDelivery_ThenAgentNotCalled(t *
 	assert.Zero(t, res.RunID)
 	assert.Empty(t, e.startedRequests(), "重复的 Webhook 投递去重后无新条目，不得调用 Agent")
 	assert.Empty(t, e.runRowsCopy(), "无新条目时不写运行记录")
+}
+
+// queuedEventsJSON 是一条排队记录里的事件数组（就是落库的那份 JSON）。
+func queuedEventsJSON(t *testing.T, events []automation_svc.TriggerEvent) string {
+	t.Helper()
+	raw, err := json.Marshal(events)
+	require.NoError(t, err)
+	return string(raw)
+}
+
+// eventIDsOf 解析一段事件数组 JSON，只取事件 id（顺序照旧）。
+func eventIDsOf(t *testing.T, raw string) []string {
+	t.Helper()
+	var events []automation_svc.TriggerEvent
+	require.NoError(t, json.Unmarshal([]byte(raw), &events))
+	ids := make([]string, 0, len(events))
+	for _, ev := range events {
+		ids = append(ids, ev.ID)
+	}
+	return ids
+}
+
+// mergeCandidates 造 n 条远程事件，id 带前缀。
+func mergeCandidates(n int, prefix string) []automation_svc.TriggerEvent {
+	events := make([]automation_svc.TriggerEvent, 0, n)
+	for i := 0; i < n; i++ {
+		events = append(events, automation_svc.TriggerEvent{
+			ID: fmt.Sprintf("%s%d", prefix, i), Source: automation_entity.TriggerWebhook,
+		})
+	}
+	return events
+}
+
+// busyWithQueued 摆出「上一次运行还在跑 + 已经合并了这些事件的排队记录」。
+func (e *runEnv) busyWithQueued(automationID int64, events []automation_svc.TriggerEvent) *automation_entity.AutomationRun {
+	e.addRun(&automation_entity.AutomationRun{
+		AutomationID: automationID, RunStatus: automation_entity.RunStatusRunning,
+		TriggerSource: automation_entity.TriggerManual, SessionID: 9,
+		SessionTitle: "每日审查 · 12-10", FiredAt: now - 60_000,
+	})
+	return e.addRun(&automation_entity.AutomationRun{
+		AutomationID: automationID, RunStatus: automation_entity.RunStatusQueued,
+		TriggerSource: automation_entity.TriggerWebhook, FiredAt: now - 30_000,
+		PendingEventsJSON: queuedEventsJSON(e.t, events),
+	})
+}
+
+// 排队记录已经合并到条数上限时再来一个 Webhook：整批拒绝，什么都不写（记录原样、
+// 不开会话），事件留在 server 上等它自己的限流与 24 小时过期规则收尾。
+func TestTrigger_GivenQueuedRunAtTheEventLimit_ThenTheNextWebhookIsRefused(t *testing.T) {
+	e := newRunEnv(t)
+	a := storedAutomation(nil)
+	e.addAutomation(a)
+	queued := e.busyWithQueued(a.ID, mergeCandidates(200, "queued-"))
+	before := queued.PendingEventsJSON
+
+	_, err := e.svc.Trigger(e.ctx, &automation_svc.TriggerRequest{
+		AutomationID: a.ID, Source: automation_entity.TriggerWebhook,
+		Events: []automation_svc.TriggerEvent{{ID: "overflow", Source: automation_entity.TriggerWebhook}},
+	})
+	assert.Equal(t, code.AutomationQueueFull, errCode(t, err), "要交回专用错误，不是通用失败")
+	assert.Equal(t, before, queued.PendingEventsJSON, "拒绝必须发生在写库之前")
+	assert.Len(t, e.runRowsCopy(), 2, "不新增运行记录")
+	assert.Empty(t, e.startedRequests())
+}
+
+// 排队记录已经接近字节上限时，合并一个把总量推过 8 MiB 的事件被拒绝；小事件仍然并得进去
+// （挡的是体积，不是「排队记录已经有事件」）。
+func TestTrigger_GivenQueuedRunNearTheByteLimit_ThenMergingPastItIsRefused(t *testing.T) {
+	e := newRunEnv(t)
+	a := storedAutomation(nil)
+	e.addAutomation(a)
+	pending := []automation_svc.TriggerEvent{{
+		ID: "big", Source: automation_entity.TriggerWebhook,
+		Body: json.RawMessage(`"` + strings.Repeat("x", 7<<20) + `"`),
+	}}
+	queued := e.busyWithQueued(a.ID, pending)
+	before := queued.PendingEventsJSON
+
+	_, err := e.svc.Trigger(e.ctx, &automation_svc.TriggerRequest{
+		AutomationID: a.ID, Source: automation_entity.TriggerWebhook,
+		Events: []automation_svc.TriggerEvent{{
+			ID: "more", Source: automation_entity.TriggerWebhook,
+			Body: json.RawMessage(`"` + strings.Repeat("y", 2<<20) + `"`),
+		}},
+	})
+	assert.Equal(t, code.AutomationQueueFull, errCode(t, err))
+	assert.Equal(t, before, queued.PendingEventsJSON, "拒绝发生在写库之前")
+
+	merged, err := e.svc.Trigger(e.ctx, &automation_svc.TriggerRequest{
+		AutomationID: a.ID, Source: automation_entity.TriggerWebhook,
+		Events: []automation_svc.TriggerEvent{{ID: "small", Source: automation_entity.TriggerWebhook}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, automation_svc.TriggerOutcomeMerged, merged.Outcome, "没超上限的事件照常合并")
+	assert.Equal(t, []string{"big", "small"}, eventIDsOf(t, queued.PendingEventsJSON))
+}
+
+// 排队记录满了，但这次投递的事件 id 都已经合并过：算已接管（收件箱照常确认），不是错误。
+func TestTrigger_GivenFullQueueAndDuplicateEventID_ThenItCountsAsHandled(t *testing.T) {
+	e := newRunEnv(t)
+	a := storedAutomation(nil)
+	e.addAutomation(a)
+	e.busyWithQueued(a.ID, mergeCandidates(200, "queued-"))
+
+	res, err := e.svc.Trigger(e.ctx, &automation_svc.TriggerRequest{
+		AutomationID: a.ID, Source: automation_entity.TriggerWebhook,
+		Events: []automation_svc.TriggerEvent{{ID: "queued-7", Source: automation_entity.TriggerWebhook}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, automation_svc.TriggerOutcomeNoItems, res.Outcome)
+	assert.Zero(t, res.RunID)
+	assert.Len(t, e.runRowsCopy(), 2, "重复投递不新增记录")
+}
+
+// 满的只是远程事件数组：本机手动运行不带事件，照样并进排队记录。
+func TestTrigger_GivenFullQueue_ThenManualTriggerStillMerges(t *testing.T) {
+	e := newRunEnv(t)
+	a := storedAutomation(nil)
+	e.addAutomation(a)
+	queued := e.busyWithQueued(a.ID, mergeCandidates(200, "queued-"))
+
+	res, err := e.svc.Trigger(e.ctx, &automation_svc.TriggerRequest{
+		AutomationID: a.ID, Source: automation_entity.TriggerManual,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, automation_svc.TriggerOutcomeMerged, res.Outcome)
+	assert.Equal(t, queued.ID, res.RunID)
+	assert.Len(t, eventIDsOf(t, queued.PendingEventsJSON), 200, "手动运行不带来事件，队列不增长")
+}
+
+// 记录里已经存着超出上限的事件数组（旧版本写下的）：本机手动运行照样并得进去 —— 它一条
+// 事件都不带，不会让数组再变大。
+func TestTrigger_GivenQueueAlreadyOverTheLimit_ThenManualTriggerStillMerges(t *testing.T) {
+	e := newRunEnv(t)
+	a := storedAutomation(nil)
+	e.addAutomation(a)
+	queued := e.busyWithQueued(a.ID, mergeCandidates(201, "legacy-"))
+
+	res, err := e.svc.Trigger(e.ctx, &automation_svc.TriggerRequest{
+		AutomationID: a.ID, Source: automation_entity.TriggerManual,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, automation_svc.TriggerOutcomeMerged, res.Outcome)
+	assert.Equal(t, queued.ID, res.RunID)
 }

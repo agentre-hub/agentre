@@ -158,6 +158,7 @@ var enUS = map[int]string{
 	AutomationNotSynced:                         "This automation has not reached your account yet. Try again once it has synced.",
 	AutomationServerRejected:                    "%s",
 	AutomationServerRefused:                     "The server refused this request",
+	AutomationQueueFull:                         "The queued run for this automation already holds the maximum pending events; the new events stay on the server for now",
 
 	DepartmentNotFound:            "Department not found",
 	DepartmentNameDuplicated:      "A sibling department with this name already exists",

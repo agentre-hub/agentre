@@ -11,6 +11,7 @@ import (
 	"github.com/cago-frame/cago/pkg/consts"
 	"github.com/cago-frame/cago/pkg/i18n"
 	"github.com/cago-frame/cago/pkg/logger"
+	"github.com/cago-frame/cago/pkg/utils/httputils"
 	"go.uber.org/zap"
 
 	"github.com/agentre-hub/agentre/internal/model/entity/automation_entity"
@@ -200,6 +201,14 @@ func (s *automationSvc) handleInboxEvents(ctx context.Context, self devicefp.Car
 			Events:       triggerEventsOf(group),
 		})
 		if err != nil {
+			// 排队记录已经合并到上限：不是这次事件本身的问题，也不能确认（确认就等于丢
+			// 事件）。一条 warning 只说哪条自动化、多少条事件被留下，事件体 / 请求头不进
+			// 日志；server 的限流与 24 小时过期规则负责收尾，租约到期后这些事件会再交回。
+			if automationQueueFull(err) {
+				logger.Ctx(ctx).Warn("automation_svc.pullInbox: queued run is full, leaving the events on the server",
+					zap.Int64("automationId", a.ID), zap.String("automationSyncId", syncID), zap.Int("eventCount", len(group)))
+				continue
+			}
 			// 这次没有持久处理(数据库 / 派发还没走到落记录):保持已认领,等租约到期。
 			logger.Ctx(ctx).Warn("automation_svc.pullInbox: trigger inbox events failed",
 				zap.Int64("automationId", a.ID), zap.String("automationSyncId", syncID), zap.Int("eventCount", len(group)), zap.Error(err))
@@ -219,6 +228,12 @@ func (s *automationSvc) handleInboxEvents(ctx context.Context, self devicefp.Car
 		}
 	}
 	return nil
+}
+
+// automationQueueFull 报告这次触发是不是被排队运行的合并上限挡下了（见 queueEvents）。
+func automationQueueFull(err error) bool {
+	var httpErr *httputils.Error
+	return errors.As(err, &httpErr) && httpErr.Code == code.AutomationQueueFull
 }
 
 func triggerEventsOf(events []syncwire.AutomationTriggerEvent) []TriggerEvent {

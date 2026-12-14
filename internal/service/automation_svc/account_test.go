@@ -906,3 +906,87 @@ func TestAccountActions_GivenServerErrors_ThenLocalizedReadableErrors(t *testing
 	_, err = svc.GetWebhook(e.ctx, 7)
 	assert.Equal(t, code.AutomationLoginRequired, errCode(t, err))
 }
+
+// Given 一条自动化的排队记录已经合并到上限 When 拉取收件箱 Then 这一组不确认（事件留在
+// server 上，租约到期后再交回），同一批里别的自动化照常确认，也不把这次拒绝当成拉取失败。
+func TestPullInbox_GivenQueuedRunFull_ThenThatGroupStaysOnTheServer(t *testing.T) {
+	e := newRunEnv(t)
+	e.setAccount(true, 7)
+	full := storedAccountAutomation(7, "01FULL", 7, "")
+	full.Name = "已满"
+	other := storedAccountAutomation(8, "02OTHER", 7, "")
+	other.Name = "不受影响"
+	e.addAutomation(full)
+	e.addAutomation(other)
+	queued := e.busyWithQueued(full.ID, mergeCandidates(200, "queued-"))
+	before := queued.PendingEventsJSON
+	e.repo.EXPECT().FindBySyncID(gomock.Any(), "01FULL").Return(full, nil).AnyTimes()
+	e.repo.EXPECT().FindBySyncID(gomock.Any(), "02OTHER").Return(other, nil).AnyTimes()
+
+	inbox := &fakeInbox{claims: []*syncwire.AutomationInboxClaim{{Events: []syncwire.AutomationTriggerEvent{
+		{EventID: "f1", AutomationSyncID: "01FULL", Source: "webhook"},
+		{EventID: "o1", AutomationSyncID: "02OTHER", Source: "webhook"},
+	}}}}
+	svc := withAccountPorts(t, e, inbox, nil, nil)
+	startAccountScheduler(t, svc)
+
+	require.NoError(t, svc.PullInbox(e.ctx), "排队满不是拉取的失败")
+	assert.Equal(t, []string{"o1"}, inbox.acked(), "只确认真正持久处理过的那一组")
+	assert.Equal(t, before, queued.PendingEventsJSON, "被拒的这组一个字节都没写")
+	require.Len(t, e.startedRequests(), 1, "只有不受影响的那条自动化开了会话")
+}
+
+// Given 排队记录满了、这次认领的事件 id 都已经合并过 When 拉取收件箱 Then 照常确认它们：
+// 去重已经接管，不需要为它们腾地方。
+func TestPullInbox_GivenFullQueueAndDuplicateEvents_ThenTheyAreAcked(t *testing.T) {
+	e := newRunEnv(t)
+	e.setAccount(true, 7)
+	a := storedAccountAutomation(7, "01AUTO", 7, "")
+	e.addAutomation(a)
+	e.busyWithQueued(a.ID, mergeCandidates(200, "queued-"))
+	e.repo.EXPECT().FindBySyncID(gomock.Any(), "01AUTO").Return(a, nil).AnyTimes()
+
+	inbox := &fakeInbox{claims: []*syncwire.AutomationInboxClaim{{Events: []syncwire.AutomationTriggerEvent{
+		{EventID: "queued-7", AutomationSyncID: "01AUTO", Source: "webhook"},
+		{EventID: "queued-8", AutomationSyncID: "01AUTO", Source: "webhook"},
+	}}}}
+	svc := withAccountPorts(t, e, inbox, nil, nil)
+	startAccountScheduler(t, svc)
+
+	require.NoError(t, svc.PullInbox(e.ctx))
+	assert.Equal(t, []string{"queued-7", "queued-8"}, inbox.acked(), "已经合并过的 id 仍算已接管")
+}
+
+// Given 上一次运行结束后排队记录开始跑 When 再拉一次收件箱 Then 上次被拒的事件这次被收下
+// 并确认（拒绝只是把它留在 server 上，不是丢掉）。
+func TestPullInbox_GivenQueuedRunStarted_ThenRefusedEventsAreAcceptedOnTheNextPull(t *testing.T) {
+	e := newRunEnv(t)
+	e.setAccount(true, 7)
+	a := storedAccountAutomation(7, "01AUTO", 7, "")
+	e.addAutomation(a)
+	active := e.addRun(&automation_entity.AutomationRun{
+		AutomationID: a.ID, RunStatus: automation_entity.RunStatusRunning,
+		TriggerSource: automation_entity.TriggerManual, SessionID: 9, FiredAt: now - 60_000,
+	})
+	queued := e.addRun(&automation_entity.AutomationRun{
+		AutomationID: a.ID, RunStatus: automation_entity.RunStatusQueued,
+		TriggerSource: automation_entity.TriggerWebhook, FiredAt: now - 30_000,
+		PendingEventsJSON: queuedEventsJSON(t, mergeCandidates(200, "queued-")),
+	})
+	e.repo.EXPECT().FindBySyncID(gomock.Any(), "01AUTO").Return(a, nil).AnyTimes()
+	events := []syncwire.AutomationTriggerEvent{{EventID: "f1", AutomationSyncID: "01AUTO", Source: "webhook"}}
+	inbox := &fakeInbox{claims: []*syncwire.AutomationInboxClaim{{Events: events}, {Events: events}}}
+	svc := withAccountPorts(t, e, inbox, nil, nil)
+	startAccountScheduler(t, svc)
+
+	require.NoError(t, svc.PullInbox(e.ctx))
+	assert.Empty(t, inbox.acked(), "排队满时这组事件留在 server 上")
+
+	// 上一次运行收尾、排队记录开始跑：队列不再是「排队中」，这次触发走正常管线。
+	e.mu.Lock()
+	active.RunStatus = automation_entity.RunStatusCompleted
+	queued.RunStatus = automation_entity.RunStatusRunning
+	e.mu.Unlock()
+	require.NoError(t, svc.PullInbox(e.ctx))
+	assert.Equal(t, []string{"f1"}, inbox.acked(), "队列让开之后这次认领被收下并确认")
+}

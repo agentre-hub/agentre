@@ -52,6 +52,7 @@ func TestAutomationCodesHaveBothLanguages(t *testing.T) {
 		"AutomationNotSynced":      AutomationNotSynced,
 		"AutomationServerRejected": AutomationServerRejected,
 		"AutomationServerRefused":  AutomationServerRefused,
+		"AutomationQueueFull":      AutomationQueueFull,
 	}
 	zh := i18n.WithLanguage(context.Background(), "zh-cn")
 	en := i18n.WithLanguage(context.Background(), "en")

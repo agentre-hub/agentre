@@ -33,9 +33,9 @@ type scriptRun struct {
 	stateJSON       string
 }
 
-// RunSource 跑一次数据源脚本。它只读：去重判定是一次查询，state / 去重 / 运行记录
-// 都由触发管线在派发成功之后自己落。
-func (s *automationSvc) RunSource(ctx context.Context, a *automation_entity.Automation, trigger string, events []TriggerEvent) (*SourceResult, error) {
+// runSource 跑一次数据源脚本。它只读：去重判定是一次查询，state / 去重 / 运行记录
+// 都由触发管线在派发成功之后自己落。只有触发管线调用它，所以不放进 AutomationSvc 契约。
+func (s *automationSvc) runSource(ctx context.Context, a *automation_entity.Automation, trigger string, events []TriggerEvent) (*SourceResult, error) {
 	if a == nil {
 		return nil, i18n.NewError(ctx, code.AutomationNotFound)
 	}

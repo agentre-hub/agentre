@@ -31,6 +31,14 @@ const (
 	// terminalWriteMaxAttempts / terminalWriteBaseDelay 是收尾状态写库失败时的有界重试。
 	terminalWriteMaxAttempts = 5
 	terminalWriteBaseDelay   = 100 * time.Millisecond
+	// maxQueuedEvents / maxQueuedEventBytes 是一条排队运行能合并的触发事件上限（条数 /
+	// 落库的 JSON 字节）。上一次运行的会话可能挂着等人过夜，期间每个 Webhook 都被收下并
+	// 并进同一条排队记录：一条泄露的 Webhook 地址按 server 的限流（60 次/分、每次 256 KiB）
+	// 能往本地库里写上好几个 GB，而每次合并都要重写整个数组。两个数字都只在这里出现，
+	// 超限的那次触发整批拒绝（见 queueEvents），事件留在 server 上按它自己的 429 与 24 小时
+	// 过期规则收尾 —— 不丢事件。
+	maxQueuedEvents     = 200
+	maxQueuedEventBytes = 8 << 20
 )
 
 // automationLocks 是「按自动化串行决策」的键控锁：同一自动化同时只允许一个触发在跑，
@@ -153,7 +161,7 @@ func (s *automationSvc) triggerLocked(ctx context.Context, a *automation_entity.
 }
 
 // deferRun 处理「上一次运行还没收尾」：定时直接记跳过，其他来源排队；已经有一条排队
-// 记录时把事件并进去，不新增记录。
+// 记录时把事件并进去（超出合并上限的那次整批拒绝），不新增记录。
 func (s *automationSvc) deferRun(ctx context.Context, a *automation_entity.Automation, req *TriggerRequest,
 	events []TriggerEvent, active, queued *automation_entity.AutomationRun, now int64) (*TriggerResult, error) {
 	if req.Source == automation_entity.TriggerSchedule {
@@ -175,9 +183,19 @@ func (s *automationSvc) deferRun(ctx context.Context, a *automation_entity.Autom
 		return res, nil
 	}
 
+	var pending []TriggerEvent
 	if queued != nil {
-		pending := parseEvents(queued.PendingEventsJSON)
-		queued.PendingEventsJSON = string(marshalEvents(append(pending, events...)))
+		pending = parseEvents(queued.PendingEventsJSON)
+	}
+	// 合并前先量一次：超上限就整批拒绝，一个字节都不写（事件还在 server 的收件箱里，
+	// 收件箱拉取据此不确认这一组）。只合并零条事件的本机触发永远不会撞上上限。
+	eventsJSON, ok := queueEvents(pending, events)
+	if !ok {
+		return nil, i18n.NewError(ctx, code.AutomationQueueFull)
+	}
+
+	if queued != nil {
+		queued.PendingEventsJSON = eventsJSON
 		if err := automation_repo.AutomationRun().Update(ctx, queued); err != nil {
 			return nil, err
 		}
@@ -194,7 +212,7 @@ func (s *automationSvc) deferRun(ctx context.Context, a *automation_entity.Autom
 
 	run := newRun(a.ID, req.Source, now)
 	run.RunStatus = automation_entity.RunStatusQueued
-	run.PendingEventsJSON = string(marshalEvents(events))
+	run.PendingEventsJSON = eventsJSON
 	if err := automation_repo.AutomationRun().Create(ctx, run); err != nil {
 		return nil, err
 	}
@@ -204,11 +222,34 @@ func (s *automationSvc) deferRun(ctx context.Context, a *automation_entity.Autom
 	return res, nil
 }
 
+// queueEvents 把这次到的触发事件并进排队记录的事件数组，并交回要落库的那份 JSON；超出
+// maxQueuedEvents / maxQueuedEventBytes 时交回 false，调用方在写任何东西之前就拒绝这次触发。
+// 上限按合并后的整份数组算（记录里已有的 + 这次的），所以一条快满的记录不会被一个事件写成
+// 无限大；数组只序列化这一次，合并与上限量的是同一份字节。
+func queueEvents(pending, incoming []TriggerEvent) (string, bool) {
+	// 没有新事件（本机手动 / MCP / agrctl 的触发）不会让数组变大，也就不算合并：
+	// 旧版本写下的、已经超出上限的排队记录也照样让这些触发继续。
+	if len(incoming) == 0 {
+		return string(marshalEvents(pending)), true
+	}
+	merged := make([]TriggerEvent, 0, len(pending)+len(incoming))
+	merged = append(merged, pending...)
+	merged = append(merged, incoming...)
+	if len(merged) > maxQueuedEvents {
+		return "", false
+	}
+	raw := marshalEvents(merged)
+	if len(raw) > maxQueuedEventBytes {
+		return "", false
+	}
+	return string(raw), true
+}
+
 // startRun 跑数据源、渲染提示词并派发一次会话。run 为 nil 表示全新触发（按结果决定要不要
 // 建记录）；非 nil 是已经开始执行的排队记录（沿用同一个 id）。
 func (s *automationSvc) startRun(ctx context.Context, a *automation_entity.Automation,
 	run *automation_entity.AutomationRun, source string, events []TriggerEvent, firedAt int64) (*TriggerResult, error) {
-	res, err := s.RunSource(ctx, a, source, events)
+	res, err := s.runSource(ctx, a, source, events)
 	if err != nil {
 		return nil, err
 	}

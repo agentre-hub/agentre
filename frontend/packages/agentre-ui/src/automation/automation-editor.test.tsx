@@ -33,9 +33,7 @@ function makeDraft(overrides: Partial<AutomationDraft> = {}): AutomationDraft {
       interpreter: "python",
       commandPath: "",
       script: "print('{\"items\": []}')",
-      env: [
-        { key: "GH_TOKEN", value: "secret-val", secret: true, hasValue: true },
-      ],
+      env: [{ key: "GH_TOKEN", value: "secret-val", secret: true }],
     },
     projectId: 1,
     agentId: 10,
@@ -457,7 +455,7 @@ describe("AutomationEditor", () => {
           interpreter: "python",
           commandPath: "",
           script: "pass",
-          env: [{ key: "TOKEN", value: "", secret: true, hasValue: false }],
+          env: [{ key: "TOKEN", value: "", secret: true }],
         },
       }),
     });
@@ -469,7 +467,7 @@ describe("AutomationEditor", () => {
     expect(onEnvChange).toHaveBeenCalledWith(
       expect.objectContaining({
         source: expect.objectContaining({
-          env: [{ key: "TOKEN", value: "", secret: false, hasValue: false }],
+          env: [{ key: "TOKEN", value: "", secret: false }],
         }),
       }),
     );
@@ -479,7 +477,7 @@ describe("AutomationEditor", () => {
       expect.objectContaining({
         source: expect.objectContaining({
           env: [
-            { key: "TOKEN", value: "", secret: true, hasValue: false },
+            { key: "TOKEN", value: "", secret: true },
             { key: "", value: "", secret: false },
           ],
         }),
@@ -535,7 +533,7 @@ describe("AutomationEditor", () => {
           commandPath: "",
           script: "pass",
           env: [
-            { key: "GH_TOKEN", value: "", secret: true, hasValue: false },
+            { key: "GH_TOKEN", value: "", secret: true },
             { key: "REPO", value: "agentre", secret: false },
           ],
         },

@@ -24,8 +24,6 @@ export interface AutomationEnvRow {
   secret: boolean;
   /** 执行设备上缺少该密钥的值（例如切换执行设备后）。 */
   missing?: boolean;
-  /** 密钥在执行设备上是否已有值（预留字段；非执行设备上不可知时留空）。 */
-  hasValue?: boolean;
 }
 
 /** 数据源脚本配置草稿。 */

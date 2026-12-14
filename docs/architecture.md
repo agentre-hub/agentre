@@ -135,6 +135,39 @@ UI
 - Stopping `agentred` (`Daemon.shutdown`) runs two stages that cannot use up each other's time. First `agentruntime.BeginShutdown`, so `runtime.run`, `runtime.setGoal`, the leftover-steer replay and every agent process spawn refuse with `agentruntime.ErrShuttingDown` (a plain error; the wire protocol has no code for it, and unsent steers stay in the backend rather than being marked delivered). Then `agentruntime.ShutdownAll`, where every agent shares one `ShutdownTimeout` (5 s), guarded by a hard limit slightly above it so a hang cannot hold up the next stage. Only then are the per-connection handlers closed, under their own 3 s `daemonConnectionCleanupTimeout`. A turn interrupted by the stop reports no terminal frame and stores no error text (so no signal name or exit code such as 143), and its session row stays `running` for the next start's `InterruptAll` to mark `interrupted`. A killed `agentred` gets none of this; its leftovers are handled at the next start.
 - Quitting the desktop app has one path for the confirmed quit (`App.ConfirmQuit`), the direct quit with no active sessions and the update restart (`App.RestartApp` starts the relaunch helper, which waits for the old process to exit before starting the new one, then calls `ConfirmQuit`). Wails asks `App.OnBeforeClose` on every quit; once it allows the quit, it hides the main window, calls `chat_svc.BeginShutdown` so no new turn starts, and arms a forced exit `forcedExitDelay` (8 s) later; `ConfirmQuit` arms the same one in case the native quit never reaches that point. `App.Shutdown` (Wails `OnShutdown`, the last step before the process exits) then waits on `agentruntime.ShutdownAll` (every agent shares the 5 s `ShutdownTimeout`; with no agents it returns at once) under a 6 s `agentStopHardLimit`, and only afterwards starts the remaining resource cleanup in a goroutine it does not wait for, so a stuck connection or external process cannot hold up the exit.
 
+## Automation triggers (the server inbox)
+
+A remote trigger or a Webhook never runs on the server: it becomes an inbox event there, and the
+automation's **execution device** — the one desktop that runs its schedule and its data-source
+script — takes it and runs it through the same pipeline as a scheduled tick. The pull
+(`automation_svc.PullInbox`, wired in `internal/bootstrap/automation.go`) happens on three
+occasions: a successful login / account-channel (re)connection, the account channel's inbox
+reminder naming this desktop, and the ordinary sync cadence (30 s) as the fallback; all three
+only act while this process is the primary scheduler instance, and a pull already in flight
+folds further requests into one more pass after it finishes.
+
+A pull claims up to `AutomationInboxClaimLimit` (50) events, groups them **by automation** and
+triggers each group in arrival order, acknowledging that group as soon as it has been persisted
+locally — a slow data-source script in one group must not drag another group past the 10-minute
+claim lease. Events for an automation this desktop does not know yet, or no longer executes, are
+left unacknowledged on purpose: the lease expires and the server hands them back (also to a new
+execution device after the automation moves there). An event id already present in a recent run
+is treated as taken over and acknowledged without starting anything, because delivery is
+at-least-once.
+
+A trigger that lands while a run is still unfinished is queued, and everything that arrives
+meantime is merged into that one queued run (the spec's "queue and merge" rule). That merge is
+bounded: a queued run holds at most **200 events / 8 MiB of stored event JSON**
+(`maxQueuedEvents` / `maxQueuedEventBytes`, one place in `automation_svc/run.go`). A group that
+would push it past either limit is refused with `code.AutomationQueueFull` **before anything is
+written**, and the pull leaves that group unacknowledged: the server keeps the events, answers
+`429` to the source once 500 are waiting for that automation, writes the 「expired」 run record
+after the 24 h retention, and hands the same events out again once the lease runs out. Nothing is
+dropped, the queued run stops rewriting an ever-growing array, and the only trace is one warning
+line (automation id, sync id, event count — never bodies or headers). Zero-event triggers (the
+local manual run, MCP and `agrctl run automation` on the execution device) never hit the bound and
+keep merging; so do events whose ids were already merged.
+
 ## agrctl as an account peer
 
 `agrctl` is a slim client, not a host: it imports no service, repository, bootstrap, `internal/app`, Wails or cago package (guarded by `internal/guard/production_dependencies_test.go`). Each command picks one executor (`internal/cli/ctlcmd/executor.go`, shown by `agrctl whoami`):

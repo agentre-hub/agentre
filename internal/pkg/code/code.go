@@ -217,6 +217,7 @@ const (
 	AutomationNotSynced                         // 这条自动化还没同步到账号，稍后重试
 	AutomationServerRejected                    // server 拒绝并给出了自己的原因（%s）
 	AutomationServerRefused                     // server 拒绝了这次请求，没给原因
+	AutomationQueueFull                         // 排队运行合并的事件已到上限，这次触发整批拒绝
 )
 
 // Department 13000~13999

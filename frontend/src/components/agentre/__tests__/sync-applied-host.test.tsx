@@ -160,4 +160,52 @@ describe("SyncAppliedHost", () => {
       vi.useRealTimers();
     }
   });
+  it("Given automation:changed carries only an automationId today, When a payload with a stray sessionId arrives, Then it is ignored instead of reloading the sidebar", async () => {
+    vi.useFakeTimers();
+    try {
+      render(<SyncAppliedHost />);
+
+      // 发布方只发 {automationId}：载荷里的 sessionId 不是契约的一部分，不能被当成
+      // 「本机新开了会话」的捷径。
+      handlers.get("automation:changed")?.({ sessionId: 42 });
+      await vi.runAllTimersAsync();
+
+      expect(listAutomationRuns).not.toHaveBeenCalled();
+      expect(reloadSidebarSources).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("Given one automation has already opened two sessions, When an older session shows up again as its latest run, Then the host only remembers the latest session per automation and reloads again", async () => {
+    vi.useFakeTimers();
+    try {
+      render(<SyncAppliedHost />);
+
+      listAutomationRuns.mockResolvedValueOnce([
+        { id: 10, status: "running", session: { id: 42 } },
+      ]);
+      handlers.get("automation:changed")?.({ automationId: 7 });
+      await vi.runAllTimersAsync();
+      expect(reloadSidebarSources).toHaveBeenCalledTimes(1);
+
+      listAutomationRuns.mockResolvedValueOnce([
+        { id: 11, status: "running", session: { id: 43 } },
+      ]);
+      handlers.get("automation:changed")?.({ automationId: 7 });
+      await vi.runAllTimersAsync();
+      expect(reloadSidebarSources).toHaveBeenCalledTimes(2);
+
+      // 只记每条自动化最近一次看到的会话（今天 42，上面刚变成 43），所以再次看到 42 时
+      // 不能把它当成「已经处理过」而悄悄跳过刷新。
+      listAutomationRuns.mockResolvedValueOnce([
+        { id: 12, status: "running", session: { id: 42 } },
+      ]);
+      handlers.get("automation:changed")?.({ automationId: 7 });
+      await vi.runAllTimersAsync();
+      expect(reloadSidebarSources).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

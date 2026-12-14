@@ -11,8 +11,8 @@
 // （docs/specs/2026-09-22-agrctl-resource-management.md「Real-time refresh」）。
 //
 // automation:changed 每次运行会连续触发多次（记录创建、关联会话、写 state、相位切换、
-// 收尾），因此对同一自动化的突发事件做短窗口合并，并按会话 id 去重：只有确实在本机
-// 出现了一个侧栏尚未收录的新会话时，才调用一次 reloadSidebarSources()。
+// 收尾），因此对同一自动化的突发事件做短窗口合并：只有运行记录指向一个本机侧栏尚未收录的
+// 新会话时，才调用一次 reloadSidebarSources()。
 import * as React from "react";
 
 import { useChatAgentsStore } from "@/stores/chat-agents-store";
@@ -37,7 +37,6 @@ const AUTOMATION_COALESCE_MS = 80;
 
 type AutomationChangedPayload = {
   automationId?: number;
-  sessionId?: number;
 };
 
 function isSessionKnownInSidebar(sessionId: number): boolean {
@@ -48,14 +47,19 @@ function isSessionKnownInSidebar(sessionId: number): boolean {
 export function SyncAppliedHost() {
   React.useEffect(() => {
     let alive = true;
-    const seenAutomationSessions = new Set<number>();
+    // 每条自动化只记「最近一次看到的会话」：运行记录会一直增长，若记住历史上见过的每个
+    // 会话 id，这份集合就随运行次数无限变大（与它防的重复刷新次数无关）。
+    const lastAutomationSessions = new Map<number, number>();
     const pendingAutomationIds = new Set<number>();
     let coalesceTimer: number | null = null;
 
-    const recordAndCheckNewSession = (sessionId: number): boolean => {
+    const recordAndCheckNewSession = (
+      automationId: number,
+      sessionId: number,
+    ): boolean => {
       if (!(sessionId > 0)) return false;
-      if (seenAutomationSessions.has(sessionId)) return false;
-      seenAutomationSessions.add(sessionId);
+      if (lastAutomationSessions.get(automationId) === sessionId) return false;
+      lastAutomationSessions.set(automationId, sessionId);
       if (isSessionKnownInSidebar(sessionId)) return false;
       return true;
     };
@@ -72,7 +76,7 @@ export function SyncAppliedHost() {
           try {
             const runs = await ListAutomationRuns(automationId, 1);
             const sessionId = runs?.[0]?.session?.id ?? 0;
-            if (recordAndCheckNewSession(sessionId)) {
+            if (recordAndCheckNewSession(automationId, sessionId)) {
               shouldReload = true;
             }
           } catch {
@@ -86,12 +90,6 @@ export function SyncAppliedHost() {
     };
 
     const scheduleAutomationCheck = (payload?: AutomationChangedPayload) => {
-      if (payload?.sessionId && payload.sessionId > 0) {
-        if (recordAndCheckNewSession(payload.sessionId)) {
-          reloadSidebarSources();
-        }
-        return;
-      }
       const automationId = payload?.automationId ?? 0;
       if (!(automationId > 0)) return;
       pendingAutomationIds.add(automationId);
