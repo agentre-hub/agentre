@@ -212,9 +212,9 @@ describe("typed protobuf RPC methods", () => {
         descriptor,
         resp as never,
       );
-      expect(
-        decodeRpcMethodResponse(encodedResp, descriptor),
-      ).toMatchObject(resp as never);
+      expect(decodeRpcMethodResponse(encodedResp, descriptor)).toMatchObject(
+        resp as never,
+      );
     }
   });
 
@@ -277,12 +277,12 @@ describe("typed protobuf RPC methods", () => {
         ],
       },
     );
-    expect(decodeRpcMethodResponse(facts, rpcMethods.deviceFacts)).toMatchObject(
-      {
-        plugins: [{ syncId: "plg-1", key: "github", secretsSet: ["TOKEN"] }],
-        apps: [{ id: "status", kind: "program", state: "running" }],
-      },
-    );
+    expect(
+      decodeRpcMethodResponse(facts, rpcMethods.deviceFacts),
+    ).toMatchObject({
+      plugins: [{ syncId: "plg-1", key: "github", secretsSet: ["TOKEN"] }],
+      apps: [{ id: "status", kind: "program", state: "running" }],
+    });
   });
 
   it("Given workspaceFsStat probes candidates, When encoded and decoded, Then root, relPaths, exists, relPath and isDir round-trip", () => {
