@@ -179,6 +179,7 @@ func (d *dispatcherEmitter) Emit(ctx context.Context, stream string, raw any) {
 		ev.PluginPage = &ChatBlockPluginPage{
 			PluginSyncID: stringOf(m, "pluginSyncId"),
 			PluginName:   stringOf(m, "pluginName"),
+			PluginIcon:   stringOf(m, "pluginIcon"),
 			Tool:         stringOf(m, "tool"),
 			CallID:       stringOf(m, "callId"),
 			HTML:         stringOf(m, "html"),

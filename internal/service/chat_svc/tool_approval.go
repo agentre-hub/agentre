@@ -52,6 +52,7 @@ func pluginPageBlockToChatBlock(b blocks.PluginPageBlock) ChatBlock {
 		PluginPage: &ChatBlockPluginPage{
 			PluginSyncID: b.PluginSyncID,
 			PluginName:   b.PluginName,
+			PluginIcon:   b.PluginIcon,
 			Tool:         b.Tool,
 			CallID:       b.CallID,
 			HTML:         b.HTML,

@@ -225,6 +225,7 @@ type ToolApprovalResolved struct {
 type PluginPage struct {
 	PluginSyncID string
 	PluginName   string
+	PluginIcon   string
 	Tool         string
 	CallID       string
 	HTML         string

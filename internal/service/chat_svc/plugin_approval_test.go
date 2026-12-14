@@ -229,7 +229,7 @@ func TestAppendPluginPageAndNotice(t *testing.T) {
 		PluginSyncID: "plg-gh", PluginName: "GitHub", State: "needs_config", Reason: "缺少令牌",
 	}))
 	require.NoError(t, svc.AppendPluginPage(ctx, 42, blocks.PluginPageBlock{
-		PluginSyncID: "plg-db", PluginName: "数据库", Tool: "query", CallID: "c-1",
+		PluginSyncID: "plg-db", PluginName: "数据库", PluginIcon: "data:image/svg+xml;base64,PHN2Zy8+", Tool: "query", CallID: "c-1",
 		HTML:       "<table><tr><td>ok</td></tr></table>",
 		ResultJSON: json.RawMessage(`{"rows":1}`),
 		Domains:    []string{"cdn.example.com"},
@@ -249,6 +249,7 @@ func TestAppendPluginPageAndNotice(t *testing.T) {
 	assert.Equal(t, ChatBlockTypePluginPage, projected[1].Type)
 	require.NotNil(t, projected[1].PluginPage)
 	assert.Equal(t, "数据库", projected[1].PluginPage.PluginName)
+	assert.Equal(t, "data:image/svg+xml;base64,PHN2Zy8+", projected[1].PluginPage.PluginIcon)
 	assert.Equal(t, "<table><tr><td>ok</td></tr></table>", projected[1].PluginPage.HTML)
 	assert.Equal(t, []string{"cdn.example.com"}, projected[1].PluginPage.Domains)
 

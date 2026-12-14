@@ -594,6 +594,7 @@ func (a *gatePagesAdapter) Emit(ctx context.Context, page plugingate.PagePayload
 	return chat.AppendPluginPage(ctx, page.Session.SessionID, blocks.PluginPageBlock{
 		PluginSyncID: page.PluginSyncID,
 		PluginName:   page.PluginName,
+		PluginIcon:   page.PluginIcon,
 		Tool:         page.Tool,
 		CallID:       page.CallID,
 		HTML:         page.HTML,

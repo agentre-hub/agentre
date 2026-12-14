@@ -153,7 +153,7 @@ func TestEventNotificationPreservesEveryField(t *testing.T) {
 		},
 		agentruntime.ToolApprovalResolved{RequestID: "ta", Status: "approved", Result: "created", Decision: "session", AnsweredBy: "Telegram · Alice"},
 		agentruntime.PluginPage{
-			PluginSyncID: "plg-db", PluginName: "数据库查询", Tool: "run_query", CallID: "c1",
+			PluginSyncID: "plg-db", PluginName: "数据库查询", PluginIcon: "db.svg", Tool: "run_query", CallID: "c1",
 			HTML: "<div>ok</div>", ResultJSON: json.RawMessage(`{"rows":1}`), Domains: []string{"api.example.com"},
 		},
 		agentruntime.PluginNotice{PluginSyncID: "plg-gh", PluginName: "GitHub", State: "needs_config", Reason: "缺少令牌"},

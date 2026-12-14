@@ -404,6 +404,7 @@ func (g *Gate) tryEmitPage(
 		Session:      st.session,
 		PluginSyncID: grant.SyncID,
 		PluginName:   grant.DisplayName(),
+		PluginIcon:   grant.Icon,
 		Tool:         tool,
 		CallID:       callID,
 		HTML:         page.HTML,

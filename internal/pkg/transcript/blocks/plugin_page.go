@@ -21,6 +21,7 @@ var ErrPluginPageTooLarge = errors.New("plugin page html exceeds 1 MiB limit")
 type PluginPageBlock struct {
 	PluginSyncID string          `json:"plugin_sync_id"`
 	PluginName   string          `json:"plugin_name"`
+	PluginIcon   string          `json:"plugin_icon,omitempty"`
 	Tool         string          `json:"tool"`
 	CallID       string          `json:"call_id"`
 	HTML         string          `json:"html"`

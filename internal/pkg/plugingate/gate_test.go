@@ -1021,7 +1021,7 @@ func TestPagesPassThroughAndWireLimitTruncation(t *testing.T) {
 	}
 
 	grants := newFakeGrants(PluginGrant{
-		SyncID: "plg-ui", Key: "chart", Name: "Chart", Enabled: true,
+		SyncID: "plg-ui", Key: "chart", Name: "Chart", Icon: "chart.svg", Enabled: true,
 		AgentSyncIDs: []string{"ag-1"},
 		ToolModes:    map[string]string{"render": ToolModeAllow, "huge": ToolModeAllow},
 	})
@@ -1049,6 +1049,7 @@ func TestPagesPassThroughAndWireLimitTruncation(t *testing.T) {
 
 	require.Len(t, pages.pages, 1)
 	assert.Equal(t, "plg-ui", pages.pages[0].PluginSyncID)
+	assert.Equal(t, "chart.svg", pages.pages[0].PluginIcon, "页面标题与审批卡用同一个图标")
 	assert.Equal(t, "render", pages.pages[0].Tool)
 	assert.NotEmpty(t, pages.pages[0].CallID)
 	assert.Equal(t, "<html><body>chart</body></html>", pages.pages[0].HTML)

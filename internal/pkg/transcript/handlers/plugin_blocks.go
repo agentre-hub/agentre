@@ -18,6 +18,7 @@ func (PluginPageHandler) Apply(ctx context.Context, ev agentruntime.Event, acc *
 	blk := &blocks.PluginPageBlock{
 		PluginSyncID: p.PluginSyncID,
 		PluginName:   p.PluginName,
+		PluginIcon:   p.PluginIcon,
 		Tool:         p.Tool,
 		CallID:       p.CallID,
 		HTML:         p.HTML,
@@ -36,6 +37,7 @@ func (PluginPageHandler) Apply(ctx context.Context, ev agentruntime.Event, acc *
 			"kind":         "plugin_page",
 			"pluginSyncId": blk.PluginSyncID,
 			"pluginName":   blk.PluginName,
+			"pluginIcon":   blk.PluginIcon,
 			"tool":         blk.Tool,
 			"callId":       blk.CallID,
 			"html":         blk.HTML,

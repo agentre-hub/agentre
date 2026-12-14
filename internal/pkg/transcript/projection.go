@@ -357,7 +357,7 @@ func EventForStoredBlock(message *transcript_entity.Message, block cagoblocks.St
 		return agentruntime.PluginPage{
 			PluginSyncID: data.PluginSyncID, PluginName: data.PluginName,
 			Tool: data.Tool, CallID: data.CallID, HTML: data.HTML,
-			ResultJSON: data.ResultJSON, Domains: data.Domains,
+			ResultJSON: data.ResultJSON, Domains: data.Domains, PluginIcon: data.PluginIcon,
 		}, true, nil
 	case "plugin_notice":
 		var data transcriptblocks.PluginNoticeBlock

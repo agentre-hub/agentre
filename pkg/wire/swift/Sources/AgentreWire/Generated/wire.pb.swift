@@ -5952,6 +5952,9 @@ public nonisolated struct Agentre_Wire_PluginPage: Sendable {
 
   public var domains: [String] = []
 
+  /// plugin_icon 是插件图标的 data URI，与审批卡同一份；没有图标时为空。
+  public var pluginIcon: String = String()
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
@@ -19525,7 +19528,7 @@ nonisolated extension Agentre_Wire_ToolApprovalResolved: SwiftProtobuf.Message, 
 
 nonisolated extension Agentre_Wire_PluginPage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".PluginPage"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}plugin_sync_id\0\u{3}plugin_name\0\u{1}tool\0\u{3}call_id\0\u{1}html\0\u{3}result_json\0\u{1}domains\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}plugin_sync_id\0\u{3}plugin_name\0\u{1}tool\0\u{3}call_id\0\u{1}html\0\u{3}result_json\0\u{1}domains\0\u{3}plugin_icon\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -19540,6 +19543,7 @@ nonisolated extension Agentre_Wire_PluginPage: SwiftProtobuf.Message, SwiftProto
       case 5: try { try decoder.decodeSingularStringField(value: &self.html) }()
       case 6: try { try decoder.decodeSingularBytesField(value: &self.resultJson) }()
       case 7: try { try decoder.decodeRepeatedStringField(value: &self.domains) }()
+      case 8: try { try decoder.decodeSingularStringField(value: &self.pluginIcon) }()
       default: break
       }
     }
@@ -19567,6 +19571,9 @@ nonisolated extension Agentre_Wire_PluginPage: SwiftProtobuf.Message, SwiftProto
     if !self.domains.isEmpty {
       try visitor.visitRepeatedStringField(value: self.domains, fieldNumber: 7)
     }
+    if !self.pluginIcon.isEmpty {
+      try visitor.visitSingularStringField(value: self.pluginIcon, fieldNumber: 8)
+    }
     try unknownFields.traverse(visitor: &visitor)
   }
 
@@ -19578,6 +19585,7 @@ nonisolated extension Agentre_Wire_PluginPage: SwiftProtobuf.Message, SwiftProto
     if lhs.html != rhs.html {return false}
     if lhs.resultJson != rhs.resultJson {return false}
     if lhs.domains != rhs.domains {return false}
+    if lhs.pluginIcon != rhs.pluginIcon {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

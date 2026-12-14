@@ -1656,6 +1656,7 @@ func (p *daemonPluginPages) Emit(ctx context.Context, page plugingate.PagePayloa
 	return p.ctl.AppendPluginPage(ctx, page.Session.ConversationID, transcriptblocks.PluginPageBlock{
 		PluginSyncID: page.PluginSyncID,
 		PluginName:   page.PluginName,
+		PluginIcon:   page.PluginIcon,
 		Tool:         page.Tool,
 		CallID:       page.CallID,
 		HTML:         page.HTML,

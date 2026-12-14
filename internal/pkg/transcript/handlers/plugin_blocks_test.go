@@ -22,6 +22,7 @@ func TestPluginPageHandler(t *testing.T) {
 	err := h.Apply(context.Background(), agentruntime.PluginPage{
 		PluginSyncID: "plg-db",
 		PluginName:   "数据库",
+		PluginIcon:   "db.svg",
 		Tool:         "query",
 		CallID:       "call-1",
 		HTML:         "<div>ok</div>",
@@ -35,6 +36,7 @@ func TestPluginPageHandler(t *testing.T) {
 	page, ok := final[0].(*blocks.PluginPageBlock)
 	require.True(t, ok)
 	assert.Equal(t, "plg-db", page.PluginSyncID)
+	assert.Equal(t, "db.svg", page.PluginIcon)
 	assert.Equal(t, "<div>ok</div>", page.HTML)
 	require.Len(t, em.events, 1)
 

@@ -206,12 +206,13 @@ func (e PluginPage) MarshalJSON() ([]byte, error) {
 		Kind         EventKind       `json:"kind"`
 		PluginSyncID string          `json:"pluginSyncId,omitempty"`
 		PluginName   string          `json:"pluginName,omitempty"`
+		PluginIcon   string          `json:"pluginIcon,omitempty"`
 		Tool         string          `json:"tool,omitempty"`
 		CallID       string          `json:"callId,omitempty"`
 		HTML         string          `json:"html,omitempty"`
 		ResultJSON   json.RawMessage `json:"resultJson,omitempty"`
 		Domains      []string        `json:"domains,omitempty"`
-	}{EventPluginPage, e.PluginSyncID, e.PluginName, e.Tool, e.CallID, e.HTML, e.ResultJSON, e.Domains})
+	}{EventPluginPage, e.PluginSyncID, e.PluginName, e.PluginIcon, e.Tool, e.CallID, e.HTML, e.ResultJSON, e.Domains})
 }
 
 func (e PluginNotice) MarshalJSON() ([]byte, error) {
@@ -630,6 +631,7 @@ func UnmarshalEvent(data []byte) (Event, error) {
 		var w struct {
 			PluginSyncID string          `json:"pluginSyncId"`
 			PluginName   string          `json:"pluginName"`
+			PluginIcon   string          `json:"pluginIcon"`
 			Tool         string          `json:"tool"`
 			CallID       string          `json:"callId"`
 			HTML         string          `json:"html"`
@@ -640,7 +642,7 @@ func UnmarshalEvent(data []byte) (Event, error) {
 			return nil, err
 		}
 		return PluginPage{
-			PluginSyncID: w.PluginSyncID, PluginName: w.PluginName, Tool: w.Tool, CallID: w.CallID,
+			PluginSyncID: w.PluginSyncID, PluginName: w.PluginName, PluginIcon: w.PluginIcon, Tool: w.Tool, CallID: w.CallID,
 			HTML: w.HTML, ResultJSON: w.ResultJSON, Domains: w.Domains,
 		}, nil
 	case EventPluginNotice:

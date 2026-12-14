@@ -499,6 +499,7 @@ type ChatBlockToolApproval struct {
 type ChatBlockPluginPage struct {
 	PluginSyncID string          `json:"pluginSyncId"`
 	PluginName   string          `json:"pluginName"`
+	PluginIcon   string          `json:"pluginIcon,omitempty"`
 	Tool         string          `json:"tool"`
 	CallID       string          `json:"callId"`
 	HTML         string          `json:"html"`

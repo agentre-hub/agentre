@@ -1660,6 +1660,8 @@ message PluginPage {
   string html = 5;
   bytes result_json = 6;
   repeated string domains = 7;
+  // plugin_icon 是插件图标的 data URI，与审批卡同一份；没有图标时为空。
+  string plugin_icon = 8;
 }
 
 // PluginNotice 是会话开始时某个已授权插件不可用的行内提示帧，说明原因并引导处理。

@@ -578,6 +578,7 @@ func TestProjectMessages_GivenPluginBlocksAndExtendedToolApproval_ThenSurviveWir
 	pageJSON, err := json.Marshal(transcriptblocks.PluginPageBlock{
 		PluginSyncID: "plg-db",
 		PluginName:   "数据库查询",
+		PluginIcon:   "db.svg",
 		Tool:         "run_query",
 		CallID:       "call-7",
 		HTML:         "<table><tr><td>1</td></tr></table>",
@@ -646,6 +647,7 @@ func TestProjectMessages_GivenPluginBlocksAndExtendedToolApproval_ThenSurviveWir
 	require.True(t, ok)
 	assert.Equal(t, "plg-db", pageEv.PluginSyncID)
 	assert.Equal(t, "数据库查询", pageEv.PluginName)
+	assert.Equal(t, "db.svg", pageEv.PluginIcon)
 	assert.Equal(t, "run_query", pageEv.Tool)
 	assert.Equal(t, "call-7", pageEv.CallID)
 	assert.Equal(t, "<table><tr><td>1</td></tr></table>", pageEv.HTML)

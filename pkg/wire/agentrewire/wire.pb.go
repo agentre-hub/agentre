@@ -15890,14 +15890,16 @@ func (x *ToolApprovalResolved) GetAnsweredBy() string {
 // PluginPage 是插件工具返回自带界面时落进转录的持久帧；内容随会话保存，
 // 即使插件后续更新或卸载，旧会话仍能按当时的 HTML 与声明域名渲染页面。
 type PluginPage struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	PluginSyncId  string                 `protobuf:"bytes,1,opt,name=plugin_sync_id,json=pluginSyncId,proto3" json:"plugin_sync_id,omitempty"`
-	PluginName    string                 `protobuf:"bytes,2,opt,name=plugin_name,json=pluginName,proto3" json:"plugin_name,omitempty"`
-	Tool          string                 `protobuf:"bytes,3,opt,name=tool,proto3" json:"tool,omitempty"`
-	CallId        string                 `protobuf:"bytes,4,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
-	Html          string                 `protobuf:"bytes,5,opt,name=html,proto3" json:"html,omitempty"`
-	ResultJson    []byte                 `protobuf:"bytes,6,opt,name=result_json,json=resultJson,proto3" json:"result_json,omitempty"`
-	Domains       []string               `protobuf:"bytes,7,rep,name=domains,proto3" json:"domains,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	PluginSyncId string                 `protobuf:"bytes,1,opt,name=plugin_sync_id,json=pluginSyncId,proto3" json:"plugin_sync_id,omitempty"`
+	PluginName   string                 `protobuf:"bytes,2,opt,name=plugin_name,json=pluginName,proto3" json:"plugin_name,omitempty"`
+	Tool         string                 `protobuf:"bytes,3,opt,name=tool,proto3" json:"tool,omitempty"`
+	CallId       string                 `protobuf:"bytes,4,opt,name=call_id,json=callId,proto3" json:"call_id,omitempty"`
+	Html         string                 `protobuf:"bytes,5,opt,name=html,proto3" json:"html,omitempty"`
+	ResultJson   []byte                 `protobuf:"bytes,6,opt,name=result_json,json=resultJson,proto3" json:"result_json,omitempty"`
+	Domains      []string               `protobuf:"bytes,7,rep,name=domains,proto3" json:"domains,omitempty"`
+	// plugin_icon 是插件图标的 data URI，与审批卡同一份；没有图标时为空。
+	PluginIcon    string `protobuf:"bytes,8,opt,name=plugin_icon,json=pluginIcon,proto3" json:"plugin_icon,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -15979,6 +15981,13 @@ func (x *PluginPage) GetDomains() []string {
 		return x.Domains
 	}
 	return nil
+}
+
+func (x *PluginPage) GetPluginIcon() string {
+	if x != nil {
+		return x.PluginIcon
+	}
+	return ""
 }
 
 // PluginNotice 是会话开始时某个已授权插件不可用的行内提示帧，说明原因并引导处理。
@@ -25705,7 +25714,7 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x06result\x18\x03 \x01(\tR\x06result\x12\x1a\n" +
 	"\bdecision\x18\x04 \x01(\tR\bdecision\x12\x1f\n" +
 	"\vanswered_by\x18\x05 \x01(\tR\n" +
-	"answeredBy\"\xcf\x01\n" +
+	"answeredBy\"\xf0\x01\n" +
 	"\n" +
 	"PluginPage\x12$\n" +
 	"\x0eplugin_sync_id\x18\x01 \x01(\tR\fpluginSyncId\x12\x1f\n" +
@@ -25716,7 +25725,9 @@ const file_agentre_wire_wire_proto_rawDesc = "" +
 	"\x04html\x18\x05 \x01(\tR\x04html\x12\x1f\n" +
 	"\vresult_json\x18\x06 \x01(\fR\n" +
 	"resultJson\x12\x18\n" +
-	"\adomains\x18\a \x03(\tR\adomains\"\x83\x01\n" +
+	"\adomains\x18\a \x03(\tR\adomains\x12\x1f\n" +
+	"\vplugin_icon\x18\b \x01(\tR\n" +
+	"pluginIcon\"\x83\x01\n" +
 	"\fPluginNotice\x12$\n" +
 	"\x0eplugin_sync_id\x18\x01 \x01(\tR\fpluginSyncId\x12\x1f\n" +
 	"\vplugin_name\x18\x02 \x01(\tR\n" +

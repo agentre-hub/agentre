@@ -148,7 +148,7 @@ func marshalEvent(frame *agentrewire.RuntimeEventNotification, event agentruntim
 		frame.Event = &agentrewire.RuntimeEventNotification_PluginPage{PluginPage: &agentrewire.PluginPage{
 			PluginSyncId: value.PluginSyncID, PluginName: value.PluginName,
 			Tool: value.Tool, CallId: value.CallID, Html: value.HTML,
-			ResultJson: value.ResultJSON, Domains: value.Domains,
+			ResultJson: value.ResultJSON, Domains: value.Domains, PluginIcon: value.PluginIcon,
 		}}
 	case agentruntime.PluginNotice:
 		frame.Event = &agentrewire.RuntimeEventNotification_PluginNotice{PluginNotice: &agentrewire.PluginNotice{
@@ -306,7 +306,7 @@ func unmarshalEvent(frame *agentrewire.RuntimeEventNotification) (agentruntime.E
 		return agentruntime.PluginPage{
 			PluginSyncID: v.GetPluginSyncId(), PluginName: v.GetPluginName(),
 			Tool: v.GetTool(), CallID: v.GetCallId(), HTML: v.GetHtml(),
-			ResultJSON: v.GetResultJson(), Domains: v.GetDomains(),
+			ResultJSON: v.GetResultJson(), Domains: v.GetDomains(), PluginIcon: v.GetPluginIcon(),
 		}, nil
 	case *agentrewire.RuntimeEventNotification_PluginNotice:
 		v := value.PluginNotice
