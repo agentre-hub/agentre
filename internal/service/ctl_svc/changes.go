@@ -38,7 +38,8 @@ var refFields = map[agentrewire.CtlKind]map[string]agentrewire.CtlKind{
 	},
 	agentrewire.CtlKind_CTL_KIND_AUTOMATION: {
 		"projectId": agentrewire.CtlKind_CTL_KIND_PROJECT, "agentId": agentrewire.CtlKind_CTL_KIND_AGENT,
-		"engineId": agentrewire.CtlKind_CTL_KIND_ENGINE,
+		"engineId":   agentrewire.CtlKind_CTL_KIND_ENGINE,
+		"providerId": agentrewire.CtlKind_CTL_KIND_PROVIDER, "modelId": agentrewire.CtlKind_CTL_KIND_MODEL,
 	},
 }
 

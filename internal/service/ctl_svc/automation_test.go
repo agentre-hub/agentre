@@ -154,6 +154,30 @@ func TestWrite_GivenAutomationUpdateThenReadableChangeList(t *testing.T) {
 	assert.Equal(t, newToken, w.Next.GetAutomation().GetEnv()[0].GetValue(), "明文只交给网关")
 }
 
+// 审批卡上的供应商与模型写名字而不是编号：两者都是引用其它资源的字段。
+func TestWrite_GivenAutomationProviderAndModelChangeThenNamesNotIDs(t *testing.T) {
+	f := newWriteFixture()
+	automation := automationDoc()
+	f.data.automationList = []*agentrewire.CtlAutomation{automation}
+	f.data.automationDetail = automation
+
+	next := proto.Clone(automation).(*agentrewire.CtlAutomation)
+	next.ProviderId, next.ModelId = 0, 0
+	rec := postResources(t, f.h, testToken, writeBody(t, &agentrewire.CtlWriteRequest{
+		Op: agentrewire.CtlOp_CTL_OP_UPDATE, Kind: agentrewire.CtlKind_CTL_KIND_AUTOMATION, Id: 5,
+		Caller:   agentrewire.CtlCaller_CTL_CALLER_HUMAN,
+		Resource: &agentrewire.CtlResource{Doc: &agentrewire.CtlResource_Automation{Automation: next}},
+		Fields:   []string{"providerId", "modelId"},
+		Command:  "agrctl update automation 每日审查 --provider none --model none",
+	}))
+	resp := decodeWrite(t, rec.Code, rec.Body.Bytes())
+	fields := changesByField(resp.GetChanges()[0])
+	assert.Equal(t, "anthropic", fields["providerId"].GetBefore(), "providerId 写供应商名而不是数字编号")
+	assert.Equal(t, "claude-opus-5", fields["modelId"].GetBefore(), "modelId 写模型名而不是数字编号")
+	assert.Nil(t, fields["providerId"].After)
+	assert.Nil(t, fields["modelId"].After)
+}
+
 // Webhook 只在界面管理：写它要在出审批之前就以调用方的错误拒掉，并说清在哪里管。
 func TestWrite_GivenAutomationWebhookEnabledThenRejectedNamingTheEditor(t *testing.T) {
 	f := newWriteFixture()

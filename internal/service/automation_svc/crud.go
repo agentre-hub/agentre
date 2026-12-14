@@ -13,6 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/code"
 	"github.com/agentre-hub/agentre/internal/repository/agent_repo"
 	"github.com/agentre-hub/agentre/internal/repository/automation_repo"
+	"github.com/agentre-hub/agentre/internal/repository/llm_provider_repo"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -141,7 +142,7 @@ func (s *automationSvc) Create(ctx context.Context, req *SaveAutomationRequest) 
 		Createtime:                 now,
 		Updatetime:                 now,
 	}
-	if err := s.validate(ctx, a); err != nil {
+	if err := s.validate(ctx, a, "", ""); err != nil {
 		return nil, err
 	}
 	a.NextRunAt = nextRunOf(a, now)
@@ -169,6 +170,7 @@ func (s *automationSvc) Update(ctx context.Context, req *SaveAutomationRequest) 
 	if err != nil {
 		return nil, err
 	}
+	prevProviderKey, prevModelKey := a.LLMProviderKey, a.LLMModelKey
 	name := strings.TrimSpace(req.Name)
 	if name != a.Name {
 		if err := s.ensureNameFree(ctx, name, a.ID); err != nil {
@@ -214,7 +216,7 @@ func (s *automationSvc) Update(ctx context.Context, req *SaveAutomationRequest) 
 	a.Prompt = req.Action.Prompt
 	a.Updatetime = s.clock.Now()
 
-	if err := s.validate(ctx, a); err != nil {
+	if err := s.validate(ctx, a, prevProviderKey, prevModelKey); err != nil {
 		return nil, err
 	}
 	if err := automation_repo.Automation().Update(ctx, a); err != nil {
@@ -312,8 +314,10 @@ func (s *automationSvc) ensureNameFree(ctx context.Context, name string, exclude
 }
 
 // validate 是实体校验（名称 / Agent / 提示词 / cron 语义 / 解释器 / env / state）加上
-// 「引用的 Agent 还在不在」这一条跨实体约束。
-func (s *automationSvc) validate(ctx context.Context, a *automation_entity.Automation) error {
+// 「引用的 Agent 还在不在」「供应商与模型是不是一对」这两条跨实体约束。供应商 / 模型只在
+// 这次写入真的动了它们时校验：过去留下的悬空组合不该挡住只改提示词或改名的保存。
+func (s *automationSvc) validate(ctx context.Context, a *automation_entity.Automation,
+	prevProviderKey, prevModelKey string) error {
 	if err := a.Check(ctx); err != nil {
 		return err
 	}
@@ -323,6 +327,43 @@ func (s *automationSvc) validate(ctx context.Context, a *automation_entity.Autom
 	}
 	if agent == nil {
 		return i18n.NewError(ctx, code.AutomationAgentNotFound)
+	}
+	if a.LLMProviderKey != strings.TrimSpace(prevProviderKey) ||
+		a.LLMModelKey != strings.TrimSpace(prevModelKey) {
+		if err := s.validateModelPair(ctx, a.LLMProviderKey, a.LLMModelKey); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateModelPair 保证落库的 (供应商, 模型) 成立：模型必须存在且属于这个供应商。
+// 只有模型没有供应商时模型无处可放，同样拒绝；模型为空表示跟随引擎配置，不在这里校验。
+func (s *automationSvc) validateModelPair(ctx context.Context, providerKey, modelKey string) error {
+	providerKey = strings.TrimSpace(providerKey)
+	modelKey = strings.TrimSpace(modelKey)
+	if modelKey == "" {
+		return nil
+	}
+	if providerKey == "" {
+		return i18n.NewError(ctx, code.LLMProviderModelNotOwned)
+	}
+	provider, err := llm_provider_repo.LLMProvider().FindByKey(ctx, providerKey)
+	if err != nil {
+		return err
+	}
+	if provider == nil {
+		return i18n.NewError(ctx, code.LLMProviderNotFound)
+	}
+	model, err := llm_provider_repo.LLMProvider().FindModelByKey(ctx, modelKey)
+	if err != nil {
+		return err
+	}
+	if model == nil {
+		return i18n.NewError(ctx, code.LLMProviderModelNotFound)
+	}
+	if model.ProviderID != provider.ID {
+		return i18n.NewError(ctx, code.LLMProviderModelNotOwned)
 	}
 	return nil
 }
