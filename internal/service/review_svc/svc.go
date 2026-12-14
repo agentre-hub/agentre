@@ -51,6 +51,12 @@ type ReviewSvc interface {
 	Reopen(ctx context.Context, req *ReopenRequest) (*MutationResult, error)
 	Merged(ctx context.Context, req *MergedRequest) (*MutationResult, error)
 	UpstreamResult(ctx context.Context, req *UpstreamResultRequest) (*MutationResult, error)
+	Merge(ctx context.Context, req *MergeRequest) (*MergeResult, error)
+	RetryUpstream(ctx context.Context, req *RetryUpstreamRequest) (*MutationResult, error)
+	FilesOf(ctx context.Context, req *FilesOfRequest) (*FilesOfResult, error)
+	FileAt(ctx context.Context, req *FileAtRequest) (*FileAtResult, error)
+	PendingCommits(ctx context.Context, req *PendingCommitsRequest) (*PendingCommitsResult, error)
+	Branches(ctx context.Context, req *BranchesRequest) (*BranchesResult, error)
 	OpenThread(ctx context.Context, req *OpenThreadRequest) (*ThreadMutationResult, error)
 	EditThread(ctx context.Context, req *EditThreadRequest) (*ThreadMutationResult, error)
 	DeleteThread(ctx context.Context, req *DeleteThreadRequest) error
@@ -113,6 +119,9 @@ type reviewSvc struct {
 	stateMu        sync.Mutex
 	pendingArrange map[int64]bool
 	pendingReplies map[string][]pendingThreadReplyWatch
+
+	// mergeBases 记住两个提交的合并基点（不会变），读文件原始侧时不必每个文件重算。
+	mergeBases sync.Map // mergeBaseKey → string
 }
 
 var (

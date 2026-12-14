@@ -132,13 +132,16 @@ func (s *reviewSvc) Create(ctx context.Context, req *CreateRequest) (*MutationRe
 				return nil, i18n.NewError(ctx, code.ReviewPushFailed)
 			}
 		}
-		if headSHA == "" || len(commits) == 0 {
-			rng, err := s.host.Range(ctx, hostTarget, baseBranch, sourceBranch, false)
-			if err != nil {
+		// 只要宿主可从本机读取，始终以宿主返回的 BaseSHA / HeadSHA / Commits 为准；
+		// 仅在宿主无法从本机读取（如另一台桌面端）时才信任调用方传入的值。
+		rng, err := s.host.Range(ctx, hostTarget, baseBranch, sourceBranch, false)
+		if err != nil {
+			if reason, _, ok := HostUnavailableReasonOf(err); !ok || reason != HostUnavailableOtherDesktop || headSHA == "" {
 				logger.Ctx(ctx).Warn("review_svc.Create: host range failed",
 					zap.Int64("projectId", projectID), zap.String("base", baseBranch), zap.String("head", sourceBranch), zap.Error(err))
 				return nil, i18n.NewError(ctx, code.ReviewHostUnavailable)
 			}
+		} else {
 			headSHA = rng.Head
 			baseSHA = rng.BaseSHA
 			commits = rng.Commits
@@ -283,11 +286,7 @@ func (s *reviewSvc) Ready(ctx context.Context, req *ReadyRequest) (*MutationResu
 	commits := req.Commits
 
 	if row.HasCode() {
-		target := Target{
-			Kind:              row.HostKind,
-			DeviceFingerprint: row.HostDeviceFingerprint,
-			Path:              row.HostPath,
-		}
+		target := s.targetOfReview(ctx, row)
 		if row.HostKind == sharedreview.HostServer {
 			if s.host == nil {
 				return nil, i18n.NewError(ctx, code.ReviewHostUnavailable)
@@ -298,16 +297,19 @@ func (s *reviewSvc) Ready(ctx context.Context, req *ReadyRequest) (*MutationResu
 				return nil, i18n.NewError(ctx, code.ReviewPushFailed)
 			}
 		}
-		if headSHA == "" && s.host != nil {
+		if s.host != nil {
 			rng, err := s.host.Range(ctx, target, row.BaseBranch, row.SourceBranch, false)
 			if err != nil {
-				logger.Ctx(ctx).Warn("review_svc.Ready: host range failed",
-					zap.Int64("reviewId", row.ID), zap.Error(err))
-				return nil, i18n.NewError(ctx, code.ReviewHostUnavailable)
+				if reason, _, ok := HostUnavailableReasonOf(err); !ok || reason != HostUnavailableOtherDesktop || headSHA == "" {
+					logger.Ctx(ctx).Warn("review_svc.Ready: host range failed",
+						zap.Int64("reviewId", row.ID), zap.Error(err))
+					return nil, i18n.NewError(ctx, code.ReviewHostUnavailable)
+				}
+			} else {
+				headSHA = rng.Head
+				baseSHA = rng.BaseSHA
+				commits = rng.Commits
 			}
-			headSHA = rng.Head
-			baseSHA = rng.BaseSHA
-			commits = rng.Commits
 		}
 	}
 

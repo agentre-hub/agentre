@@ -32,7 +32,6 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/attachment_svc/mock_attachment_svc"
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/review_svc"
-	"github.com/agentre-hub/agentre/pkg/gitkit"
 	sharedreview "github.com/agentre-hub/agentre/pkg/syncwire/review"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 )
@@ -46,10 +45,16 @@ func (passTx) RunInTx(ctx context.Context, fn func(ctx context.Context) error) e
 type fakeHost struct {
 	target    review_svc.Target
 	targetErr error
-	heads     []gitkit.Head
+	heads     review_svc.HostHeads
 	headsErr  error
 	rng       review_svc.HostRange
 	rngErr    error
+	file      review_svc.HostFile
+	fileErr   error
+	mergeRes  review_svc.HostMergeResult
+	mergeErr  error
+	upRes     review_svc.HostUpstreamResult
+	upErr     error
 	pushErr   error
 	pushed    []string
 }
@@ -57,15 +62,24 @@ type fakeHost struct {
 func (f *fakeHost) ResolveTarget(_ context.Context, _, _ int64) (review_svc.Target, error) {
 	return f.target, f.targetErr
 }
-func (f *fakeHost) Heads(_ context.Context, _ review_svc.Target) ([]gitkit.Head, error) {
+func (f *fakeHost) Heads(_ context.Context, _ review_svc.Target) (review_svc.HostHeads, error) {
 	return f.heads, f.headsErr
 }
 func (f *fakeHost) Range(_ context.Context, _ review_svc.Target, _, _ string, _ bool) (review_svc.HostRange, error) {
 	return f.rng, f.rngErr
 }
+func (f *fakeHost) FileAt(_ context.Context, _ review_svc.Target, _, _ string) (review_svc.HostFile, error) {
+	return f.file, f.fileErr
+}
+func (f *fakeHost) Merge(_ context.Context, _ review_svc.Target, _ review_svc.HostMergeRequest) (review_svc.HostMergeResult, error) {
+	return f.mergeRes, f.mergeErr
+}
 func (f *fakeHost) PushSource(_ context.Context, _ review_svc.Target, branch string) error {
 	f.pushed = append(f.pushed, branch)
 	return f.pushErr
+}
+func (f *fakeHost) PushUpstream(_ context.Context, _ review_svc.Target, _ string) (review_svc.HostUpstreamResult, error) {
+	return f.upRes, f.upErr
 }
 
 type deliveredCall struct {

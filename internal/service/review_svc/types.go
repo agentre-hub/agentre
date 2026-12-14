@@ -21,6 +21,56 @@ type Target struct {
 	Kind              string // server | machine
 	DeviceFingerprint devicefp.Carrier
 	Path              string
+	// ProjectSyncID 仅在 Kind == server 时使用，用于拼接 /v1/git/repos/:projectSyncID 路由，
+	// 不会写入审阅实体的 host_path 列。
+	ProjectSyncID string
+	// PushDeviceFingerprint 与 PushPath 仅在 Kind == server 且从会话/机器推送源分支时作为
+	// 本次推送的源仓库提示，不持久化到审阅行。
+	PushDeviceFingerprint devicefp.Carrier
+	PushPath              string
+	// ProjectID 用于 server 宿主在未提供 PushPath 时回查项目所在机器目录，不持久化。
+	ProjectID int64
+}
+
+// HostUnavailableReason 表示审阅 git 宿主不可用的类型化原因，仅影响文件 diff 与合并。
+type HostUnavailableReason string
+
+const (
+	HostUnavailableOffline      HostUnavailableReason = "offline"
+	HostUnavailableOutdated     HostUnavailableReason = "outdated"
+	HostUnavailableHosting      HostUnavailableReason = "hosting"
+	HostUnavailableMissing      HostUnavailableReason = "missing"
+	HostUnavailableOtherDesktop HostUnavailableReason = "other_desktop"
+)
+
+// HostUnavailableError 携带类型化的宿主不可用原因。
+type HostUnavailableError struct {
+	Reason HostUnavailableReason
+	Detail string
+	Err    error
+}
+
+func (e *HostUnavailableError) Error() string {
+	if e == nil {
+		return ""
+	}
+	if e.Detail != "" {
+		return "review host unavailable (" + string(e.Reason) + "): " + e.Detail
+	}
+	if e.Err != nil {
+		return "review host unavailable (" + string(e.Reason) + "): " + e.Err.Error()
+	}
+	return "review host unavailable (" + string(e.Reason) + ")"
+}
+
+func (e *HostUnavailableError) Unwrap() error { return e.Err }
+
+// HostHeads 是宿主返回的分支列表与默认基线信息。
+type HostHeads struct {
+	Heads                []gitkit.Head
+	DefaultBase          string
+	OriginHeads          []string
+	OriginHasDefaultBase bool
 }
 
 // HostRange 是宿主返回的两次提交间差异与提交摘要。
@@ -35,12 +85,153 @@ type HostRange struct {
 	Truncated bool
 }
 
+// HostFile 是宿主返回的指定提交单个文件内容。
+type HostFile struct {
+	Content  []byte
+	Exists   bool
+	TooLarge bool
+}
+
+// HostMergeRequest 是向宿主发起无工作区合并的输入。
+type HostMergeRequest struct {
+	ReviewSyncID   string
+	Base           string
+	Source         string
+	ExpectedSource string
+	Method         string // squash | merge
+	Title          string
+	Body           string
+	AuthorName     string
+	AuthorEmail    string
+}
+
+// HostMergeResult 是宿主执行合并后的返回：ErrorCode 非空代表结构化拒绝（冲突、基线被检出等）。
+type HostMergeResult struct {
+	MergedSHA         string
+	Pushed            bool
+	HasUpstreamResult bool
+	UpstreamOK        bool
+	UpstreamError     string
+	ErrorCode         string
+	Detail            string
+	Files             []string
+}
+
+// HostUpstreamResult 是托管服务端推送上游后的结果。
+type HostUpstreamResult struct {
+	OK     bool
+	Reason string
+}
+
 // Host 是审阅服务依赖的 git 宿主窄端口；由宿主实现（本机 / agentred / 托管服务端）。
 type Host interface {
 	ResolveTarget(ctx context.Context, projectID int64, sessionID int64) (Target, error)
-	Heads(ctx context.Context, target Target) ([]gitkit.Head, error)
+	Heads(ctx context.Context, target Target) (HostHeads, error)
 	Range(ctx context.Context, target Target, base, head string, direct bool) (HostRange, error)
+	FileAt(ctx context.Context, target Target, commit, path string) (HostFile, error)
+	Merge(ctx context.Context, target Target, req HostMergeRequest) (HostMergeResult, error)
 	PushSource(ctx context.Context, target Target, branch string) error
+	PushUpstream(ctx context.Context, target Target, base string) (HostUpstreamResult, error)
+}
+
+// DiffRange 取值：查看全部 / 指定轮次 / 自上一轮以来。
+const (
+	DiffRangeAll           = "all"
+	DiffRangeRound         = "round"
+	DiffRangeSincePrevious = "since_previous"
+)
+
+// FilesOfRequest 是读取审阅代码文件变更清单的请求。
+type FilesOfRequest struct {
+	ReviewID  int64
+	ReviewRef string
+	Range     string // all（默认）| round | since_previous
+	Round     int    // Range=="round" 时必填；Range=="since_previous" 时默认取当前轮
+}
+
+// FilesOfResult 是审阅 diff 文件清单与元信息。
+type FilesOfResult struct {
+	BaseCommit string
+	HeadCommit string
+	MergeBase  string
+	BaseMoved  bool
+	Files      []gitkit.FileChange
+	Commits    []sharedreview.CommitInfo
+	Truncated  bool
+}
+
+// FileAtRequest 是读取审阅关联提交下单个文件内容的请求。
+type FileAtRequest struct {
+	ReviewID  int64
+	ReviewRef string
+	Commit    string
+	Path      string
+}
+
+// FileAtResult 是单个文件内容。
+type FileAtResult struct {
+	Content  []byte
+	Exists   bool
+	TooLarge bool
+}
+
+// PendingCommitsRequest 是查询源分支在已审/已通过提交之后新增提交数的请求。
+type PendingCommitsRequest struct {
+	ReviewID  int64
+	ReviewRef string
+}
+
+// PendingCommitsResult 是未入轮次的源分支提交数。
+type PendingCommitsResult struct {
+	Count       int
+	CurrentHead string
+	CompareFrom string
+}
+
+// BranchesRequest 是新建审阅对话框查询项目分支清单的请求。
+type BranchesRequest struct {
+	ProjectID int64
+	SessionID int64
+}
+
+// BranchesResult 是项目分支与默认基线清单。
+type BranchesResult struct {
+	Target               Target
+	Heads                []gitkit.Head
+	DefaultBase          string
+	OriginHeads          []string
+	OriginHasDefaultBase bool
+}
+
+// MergeRequest 是在宿主上执行审阅合并并落库的请求。
+type MergeRequest struct {
+	Actor     Actor
+	ReviewID  int64
+	ReviewRef string
+	Method    string // squash | merge
+}
+
+// MergeRefusal 是合并被拒时的结构化原因（冲突文件、基线被检出、推送被拒等）。
+type MergeRefusal struct {
+	Code   string
+	Detail string
+	Files  []string
+}
+
+// MergeResult 是审阅合并的结果：被拒时 Merged=false 且 Review 保持 approved。
+type MergeResult struct {
+	Review   *ReviewSummary
+	Merged   bool
+	Pushed   bool
+	Refusal  *MergeRefusal
+	Delivery *DeliveryResult
+}
+
+// RetryUpstreamRequest 是对托管已合并审阅重新推送上游的请求。
+type RetryUpstreamRequest struct {
+	Actor     Actor
+	ReviewID  int64
+	ReviewRef string
 }
 
 // DeliveryState 描述一次向会话投递消息的结果状态。

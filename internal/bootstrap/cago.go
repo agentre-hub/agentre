@@ -59,6 +59,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/notification_svc"
 	"github.com/agentre-hub/agentre/internal/service/orgtool_svc"
 	"github.com/agentre-hub/agentre/internal/service/project_svc"
+	"github.com/agentre-hub/agentre/internal/service/review_svc"
 	"github.com/agentre-hub/agentre/internal/service/skill_svc"
 	"github.com/agentre-hub/agentre/internal/service/subagent_svc"
 	"github.com/agentre-hub/agentre/internal/service/workspace_fs_svc"
@@ -85,9 +86,10 @@ var runtime *Runtime
 
 // Runtime owns the cago config and lifecycle hooks used by the desktop app.
 type Runtime struct {
-	config    *configs.Config
-	dataDir   string
-	reclaimer *spaceReclaimer
+	config          *configs.Config
+	dataDir         string
+	reclaimer       *spaceReclaimer
+	reviewTurnUnsub func()
 }
 
 // Init initializes the cago config/logger/database stack for the process.
@@ -312,6 +314,23 @@ func Init(ctx context.Context) (*Runtime, error) {
 	ctlskill_svc.Register(agrctlPath, ctlSkillVersion())
 	ctlskill_svc.CtlSkill().InstallOnBoot(ctx)
 
+	// 装配审阅服务：真实宿主路由器（本机 / agentred / 托管服务端）+ chatMessenger + attachment_svc，
+	// 并在 chat_svc 轮次结束观察者上只登记一次；重复 Init 或 Close 时取消订阅。
+	if runtime != nil && runtime.reviewTurnUnsub != nil {
+		runtime.reviewTurnUnsub()
+	}
+	reviewHost := review_svc.NewHost(review_svc.HostDeps{
+		MachineGit: workspace_fs_svc.NewGitReview(nil, agrctlPath),
+		ServerGit:  bootstrapGitHostingClient,
+	})
+	reviewSvc := review_svc.New(review_svc.Options{
+		Host:        reviewHost,
+		Messenger:   review_svc.NewChatMessenger(nil),
+		Attachments: attachment_svc.Default(),
+	})
+	review_svc.Register(reviewSvc)
+	reviewTurnUnsub := chat_svc.AddTurnEndedObserver(reviewSvc.OnSessionTurnEnded)
+
 	// 空闲页回收:删除会话后触发 + 低频定时,分批短事务,不阻塞写入。
 	if runtime != nil && runtime.reclaimer != nil {
 		runtime.reclaimer.Stop() // 重复 Init(测试)时不留下指向旧库的 goroutine
@@ -323,7 +342,7 @@ func Init(ctx context.Context) (*Runtime, error) {
 		return nil
 	})
 
-	runtime = &Runtime{config: cfg, dataDir: dataDir, reclaimer: reclaimer}
+	runtime = &Runtime{config: cfg, dataDir: dataDir, reclaimer: reclaimer, reviewTurnUnsub: reviewTurnUnsub}
 	return runtime, nil
 }
 
@@ -417,6 +436,10 @@ func (r *Runtime) DataDir() string {
 
 // Close flushes logger buffers.
 func (r *Runtime) Close() {
+	if r != nil && r.reviewTurnUnsub != nil {
+		r.reviewTurnUnsub()
+		r.reviewTurnUnsub = nil
+	}
 	if att := attachment_svc.Default(); att != nil {
 		att.Stop()
 	}

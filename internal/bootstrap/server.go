@@ -18,6 +18,9 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/sync_svc"
 )
 
+// bootstrapGitHostingClient 是 InitServer 建好的账号服务端 git 托管客户端，Init 稍后交给审阅宿主。
+var bootstrapGitHostingClient server_svc.GitHostingClient
+
 // InitServer wires the server_state_repo + server_svc defaults.
 // The server_svc starts WITHOUT a wails event emitter; app.go.startup binds it
 // later via server_svc.Server().SetEmitter(...).
@@ -37,6 +40,11 @@ func InitServer(ctx context.Context) error {
 		baseURL = row.ServerURL
 	}
 	svc := server_svc.New(server_svc.NewHTTPClient(baseURL, ""), nil)
+	if gh, ok := svc.(server_svc.GitHostingClient); ok {
+		bootstrapGitHostingClient = gh
+	} else {
+		bootstrapGitHostingClient = nil
+	}
 	server_svc.SetDefault(&replayOnLoginServer{ServerSvc: svc})
 
 	// 工作区多端同步：server_svc 充当网络出入口，域服务通过 sync_svc.Notify 交出

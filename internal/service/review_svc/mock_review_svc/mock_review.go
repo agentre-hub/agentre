@@ -72,6 +72,21 @@ func (mr *MockReviewSvcMockRecorder) ApproveAllMarks(ctx, req any) *gomock.Call 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ApproveAllMarks", reflect.TypeOf((*MockReviewSvc)(nil).ApproveAllMarks), ctx, req)
 }
 
+// Branches mocks base method.
+func (m *MockReviewSvc) Branches(ctx context.Context, req *review_svc.BranchesRequest) (*review_svc.BranchesResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Branches", ctx, req)
+	ret0, _ := ret[0].(*review_svc.BranchesResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Branches indicates an expected call of Branches.
+func (mr *MockReviewSvcMockRecorder) Branches(ctx, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Branches", reflect.TypeOf((*MockReviewSvc)(nil).Branches), ctx, req)
+}
+
 // Close mocks base method.
 func (m *MockReviewSvc) Close(ctx context.Context, req *review_svc.CloseRequest) (*review_svc.MutationResult, error) {
 	m.ctrl.T.Helper()
@@ -146,6 +161,36 @@ func (mr *MockReviewSvcMockRecorder) EditThread(ctx, req any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EditThread", reflect.TypeOf((*MockReviewSvc)(nil).EditThread), ctx, req)
 }
 
+// FileAt mocks base method.
+func (m *MockReviewSvc) FileAt(ctx context.Context, req *review_svc.FileAtRequest) (*review_svc.FileAtResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FileAt", ctx, req)
+	ret0, _ := ret[0].(*review_svc.FileAtResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FileAt indicates an expected call of FileAt.
+func (mr *MockReviewSvcMockRecorder) FileAt(ctx, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FileAt", reflect.TypeOf((*MockReviewSvc)(nil).FileAt), ctx, req)
+}
+
+// FilesOf mocks base method.
+func (m *MockReviewSvc) FilesOf(ctx context.Context, req *review_svc.FilesOfRequest) (*review_svc.FilesOfResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FilesOf", ctx, req)
+	ret0, _ := ret[0].(*review_svc.FilesOfResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FilesOf indicates an expected call of FilesOf.
+func (mr *MockReviewSvcMockRecorder) FilesOf(ctx, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FilesOf", reflect.TypeOf((*MockReviewSvc)(nil).FilesOf), ctx, req)
+}
+
 // Get mocks base method.
 func (m *MockReviewSvc) Get(ctx context.Context, req *review_svc.GetRequest) (*review_svc.ReviewDetail, error) {
 	m.ctrl.T.Helper()
@@ -174,6 +219,21 @@ func (m *MockReviewSvc) List(ctx context.Context, req *review_svc.ListRequest) (
 func (mr *MockReviewSvcMockRecorder) List(ctx, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockReviewSvc)(nil).List), ctx, req)
+}
+
+// Merge mocks base method.
+func (m *MockReviewSvc) Merge(ctx context.Context, req *review_svc.MergeRequest) (*review_svc.MergeResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Merge", ctx, req)
+	ret0, _ := ret[0].(*review_svc.MergeResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Merge indicates an expected call of Merge.
+func (mr *MockReviewSvcMockRecorder) Merge(ctx, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Merge", reflect.TypeOf((*MockReviewSvc)(nil).Merge), ctx, req)
 }
 
 // Merged mocks base method.
@@ -216,6 +276,21 @@ func (m *MockReviewSvc) OpenThread(ctx context.Context, req *review_svc.OpenThre
 func (mr *MockReviewSvcMockRecorder) OpenThread(ctx, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "OpenThread", reflect.TypeOf((*MockReviewSvc)(nil).OpenThread), ctx, req)
+}
+
+// PendingCommits mocks base method.
+func (m *MockReviewSvc) PendingCommits(ctx context.Context, req *review_svc.PendingCommitsRequest) (*review_svc.PendingCommitsResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PendingCommits", ctx, req)
+	ret0, _ := ret[0].(*review_svc.PendingCommitsResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// PendingCommits indicates an expected call of PendingCommits.
+func (mr *MockReviewSvcMockRecorder) PendingCommits(ctx, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PendingCommits", reflect.TypeOf((*MockReviewSvc)(nil).PendingCommits), ctx, req)
 }
 
 // Ready mocks base method.
@@ -321,6 +396,21 @@ func (m *MockReviewSvc) ResumeWork(ctx context.Context, req *review_svc.ResumeWo
 func (mr *MockReviewSvcMockRecorder) ResumeWork(ctx, req any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ResumeWork", reflect.TypeOf((*MockReviewSvc)(nil).ResumeWork), ctx, req)
+}
+
+// RetryUpstream mocks base method.
+func (m *MockReviewSvc) RetryUpstream(ctx context.Context, req *review_svc.RetryUpstreamRequest) (*review_svc.MutationResult, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RetryUpstream", ctx, req)
+	ret0, _ := ret[0].(*review_svc.MutationResult)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RetryUpstream indicates an expected call of RetryUpstream.
+func (mr *MockReviewSvcMockRecorder) RetryUpstream(ctx, req any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RetryUpstream", reflect.TypeOf((*MockReviewSvc)(nil).RetryUpstream), ctx, req)
 }
 
 // ReviewsOfConversation mocks base method.
