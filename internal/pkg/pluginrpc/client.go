@@ -13,6 +13,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
+	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 	"github.com/agentre-hub/agentre/pkg/wire/wirecall"
 )
@@ -188,6 +189,8 @@ func (c *Client) CallTool(ctx context.Context, req ToolCallRequest) (*ToolCallRe
 	if len(req.Arguments) > MaxWireJSONBytes {
 		return nil, ErrPayloadTooLarge
 	}
+	// 工具可能跑得比默认请求预算久；断连仍由传输层收口。
+	ctx = protorpc.WithoutCallTimeout(ctx)
 	resp, err := wirecall.PluginCallTool(ctx, c.conn, &agentrewire.PluginCallToolRequest{
 		PluginSyncId:   req.PluginSyncID,
 		Tool:           req.Tool,
@@ -219,6 +222,8 @@ func (c *Client) PageCall(ctx context.Context, req PageCallRequest) (*ToolCallRe
 	if len(req.Arguments) > MaxWireJSONBytes {
 		return nil, ErrPayloadTooLarge
 	}
+	// 页面调用还要等人审批，审批没有时限；断连仍由传输层收口。
+	ctx = protorpc.WithoutCallTimeout(ctx)
 	resp, err := wirecall.PluginPageCall(ctx, c.conn, &agentrewire.PluginPageCallRequest{
 		ConversationId: req.ConversationID,
 		PluginSyncId:   req.PluginSyncID,

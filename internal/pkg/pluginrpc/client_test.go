@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
@@ -419,4 +420,57 @@ func TestClient_CallTool_RoundTripsPageResource(t *testing.T) {
 	require.NotNil(t, res.Page)
 	assert.Equal(t, "<html><body>remote-chart</body></html>", res.Page.HTML)
 	assert.Equal(t, []string{"https://charts.example.com"}, res.Page.CSPDomains)
+}
+
+// slowPipe 把每个应答帧拖延一段时间，模拟工具跑得久或在等人审批。
+type slowPipe struct {
+	*memPipe
+	delay time.Duration
+}
+
+func (p *slowPipe) WriteFrame(b []byte) error {
+	time.Sleep(p.delay)
+	return p.memPipe.WriteFrame(b)
+}
+
+func TestClient_ToolCallsOutliveDefaultCallTimeout(t *testing.T) {
+	t.Parallel()
+
+	// Given 连接的默认请求预算远短于工具的耗时（工具没有时限，页面调用还要等人审批）。
+	h, _, _, _, _, _, _, _, _, _ := newTestHandlers()
+	reg := protorpc.NewRegistry()
+	wireinbound.RegisterPeripheralMethods(reg, wireinbound.PeripheralDeps{
+		Plugins: h.PluginPort(),
+		Apps:    h.AppPort(),
+	})
+	cPipe, sPipe := memPipePair()
+	t.Cleanup(func() { _ = cPipe.Close() })
+	clientConn := protorpc.NewConn(cPipe, protorpc.NewRegistry(), protorpc.WithCallTimeout(20*time.Millisecond))
+	serverConn := protorpc.NewConn(&slowPipe{memPipe: sPipe, delay: 150 * time.Millisecond}, reg)
+	serverConn.SetAuth(protorpc.AuthState{
+		Authenticated:     true,
+		DeviceFingerprint: "sha256:caller-agentred",
+		AccountID:         "acc-1",
+		Kind:              "agentred",
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go clientConn.Serve(ctx)
+	go serverConn.Serve(ctx)
+	client := pluginrpc.NewClient(wirecall.On(clientConn))
+
+	// When / Then 两种工具调用都等到真正的结果。
+	_, err := client.CallTool(ctx, pluginrpc.ToolCallRequest{
+		PluginSyncID: "plug-1", Tool: "read_repo", Arguments: []byte(`{}`),
+		ConversationID: "conv-1", AgentSyncID: "agent-1",
+	})
+	require.NoError(t, err)
+	_, err = client.PageCall(ctx, pluginrpc.PageCallRequest{
+		ConversationID: "conv-1", PluginSyncID: "plug-1", CallID: "call-1", Tool: "query",
+	})
+	require.NoError(t, err)
+
+	// And 普通查询仍受默认预算约束，不会一直挂着。
+	_, err = client.AppList(ctx)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
