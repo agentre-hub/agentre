@@ -58,7 +58,7 @@ func (h *Host) Deliver(ctx context.Context, syncID string, batch EventBatch) ([]
 
 	args := map[string]any{"events": payloadEvents}
 	if len(ctxRaw) > 0 {
-		args["context"] = ctxRaw
+		args["context"] = json.RawMessage(ctxRaw)
 	}
 
 	callRes, err := h.callServerTool(ctx, entry, cg, sc, route.originalName, args)

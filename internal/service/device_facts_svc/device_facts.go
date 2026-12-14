@@ -68,6 +68,8 @@ type DeviceFactsView struct {
 	// Reachable 最近一次直接读它成功(本机恒为 true);为 false 时 Facts 是之前读到的那份
 	// (或经 server 读到的那份,或 nil)。
 	Reachable bool `json:"reachable"`
+	// InAccount 最近一次从账号 server 同步设备清单时该设备在当前账号名下。
+	InAccount bool `json:"inAccount,omitempty"`
 }
 
 // SelfFacts 是本机情况(devicefacts.Reporter 满足它)。
@@ -111,6 +113,8 @@ type cacheEntry struct {
 	reportedAt int64
 	// direct 最近一次直接读成功;设备离线后界面仍显示 report 并标出时间。
 	direct bool
+	// inAccount 最近一次从账号 server 读到的设备清单里包含该设备。
+	inAccount bool
 }
 
 type deviceFactsSvc struct {
@@ -192,6 +196,7 @@ func (s *deviceFactsSvc) cachedView(fp devicefp.Carrier, name, kind string) *Dev
 	view := &DeviceFactsView{Fingerprint: fp, Name: name, Kind: kind}
 	if e := s.cache[fp]; e != nil {
 		view.Reachable = e.direct
+		view.InAccount = e.inAccount
 		if e.report != nil {
 			report := *e.report
 			view.Facts = &report
@@ -293,9 +298,10 @@ func (s *deviceFactsSvc) mergeServer(ctx context.Context, selfFP devicefp.Carrie
 		listed[fp] = true
 		cur := s.cache[fp]
 		if cur != nil && cur.direct {
+			cur.inAccount = true
 			continue
 		}
-		next := &cacheEntry{name: item.Name, kind: item.Kind}
+		next := &cacheEntry{name: item.Name, kind: item.Kind, inAccount: true}
 		if cur != nil {
 			if cur.name != "" && next.name == "" {
 				next.name = cur.name
@@ -310,6 +316,11 @@ func (s *deviceFactsSvc) mergeServer(ctx context.Context, selfFP devicefp.Carrie
 			next.report, next.reportedAt = &report, item.ReportedAt
 		}
 		s.cache[fp] = next
+	}
+	for fp, e := range s.cache {
+		if !listed[fp] {
+			e.inAccount = false
+		}
 	}
 	return listed, true
 }

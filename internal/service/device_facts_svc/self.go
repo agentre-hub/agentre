@@ -25,6 +25,10 @@ type SelfDeps struct {
 	// UploadLocalPaths 报给 server 的那份项目路径(LocalPathSnapshot:账号的换账号边界,
 	// 未登录时为空)。上报一律换上这一份,nil = 上报不带任何路径。
 	UploadLocalPaths func(ctx context.Context) ([]syncwire.LocalPathItem, error)
+	// Plugins 列出本机各插件运行状态与工具目录;nil = 不带。
+	Plugins func(ctx context.Context) []syncwire.DevicePlugin
+	// Apps 列出本机各应用运行状态;nil = 不带。
+	Apps func(ctx context.Context) []syncwire.DeviceApp
 	// Upload 把情况报给账号 server(server_svc.DeviceFactsReporter);nil = 不报。
 	Upload func(ctx context.Context, report *syncwire.DeviceFactsReport) error
 	// CanUpload 此刻登录了账号、报得了;nil = 总是报得了。
@@ -52,6 +56,8 @@ func NewSelfReporter(deps SelfDeps) *devicefacts.Reporter {
 		LastConnection: devicefacts.DefaultConnections().Last,
 		SkillPacks:     devicefacts.DiscoverSkillPacks,
 		LocalPaths:     deps.LocalPaths,
+		Plugins:        deps.Plugins,
+		Apps:           deps.Apps,
 	}
 	return devicefacts.NewReporter(
 		func(ctx context.Context) (syncwire.DeviceFactsReport, error) {

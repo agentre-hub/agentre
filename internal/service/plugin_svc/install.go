@@ -1,0 +1,1078 @@
+package plugin_svc
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/cago-frame/cago/pkg/consts"
+
+	"github.com/agentre-hub/agentre/internal/model/entity/plugin_entity"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginrpc"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginspec"
+	"github.com/agentre-hub/agentre/internal/pkg/pluginstore"
+	"github.com/agentre-hub/agentre/pkg/syncwire"
+)
+
+// InspectPluginSource 预检 git 仓库或本地目录来源，返回安装确认页所需摘要，不落库。
+func (s *Service) InspectPluginSource(ctx context.Context, req InspectPluginSourceInput) (*PluginInspectPreview, error) {
+	var src pluginstore.Source
+	switch req.Type {
+	case syncwire.PluginSourceGit:
+		src = pluginstore.Source{
+			Kind: pluginstore.KindPlugin,
+			Type: pluginstore.SourceTypeGit,
+			URL:  strings.TrimSpace(req.URL),
+			Ref:  strings.TrimSpace(req.Ref),
+			Path: strings.TrimSpace(req.Path),
+		}
+	case plugin_entity.SourceDirectory:
+		src = pluginstore.Source{
+			Kind: pluginstore.KindPlugin,
+			Type: pluginstore.SourceTypeDirectory,
+			Path: strings.TrimSpace(req.Path),
+		}
+	default:
+		return nil, pluginrpc.ErrInvalidParams.WithMessage("inspect only supports git or directory")
+	}
+
+	fetched, err := s.store.Fetch(ctx, src)
+	if err != nil {
+		return nil, err
+	}
+	if fetched.Plugin == nil {
+		return nil, pluginrpc.ErrAppInvalidManifest.WithMessage("not a valid plugin")
+	}
+	manifest := pluginspec.Normalize(fetched.Plugin)
+
+	needsConfig := make([]string, 0)
+	for _, c := range manifest.Config {
+		if c.Required {
+			title := c.Title
+			if title == "" {
+				title = c.Key
+			}
+			needsConfig = append(needsConfig, title)
+		}
+	}
+
+	placementReq := ""
+	if manifestRequiresDevicePlacement(manifest) {
+		placementReq = syncwire.PluginPlacementDevice
+	}
+
+	origin := PluginOriginView{
+		Type:      req.Type,
+		URL:       src.URL,
+		Ref:       src.Ref,
+		Commit:    fetched.Commit,
+		Path:      src.Path,
+		LocalOnly: req.Type == plugin_entity.SourceDirectory,
+		Official:  isOfficialURL(src.URL, s.officialSourceURL),
+	}
+
+	name := manifest.DisplayName
+	if name == "" {
+		name = fetched.Plugin.Name
+	}
+
+	return &PluginInspectPreview{
+		Key:               fetched.Plugin.Name,
+		Name:              name,
+		Version:           fetched.Plugin.Version,
+		Commit:            fetched.Commit,
+		Description:       fetched.Plugin.Description,
+		Publisher:         manifest.Publisher,
+		Official:          origin.Official,
+		RunsSummary:       summarizeServers(manifest.Servers),
+		RunsSubprocess:    hasStdioServer(manifest.Servers),
+		NeedsConfig:       needsConfig,
+		Permissions:       append([]string(nil), manifest.Permissions...),
+		Domains:           append([]string(nil), manifest.Domains...),
+		Callbacks:         append([]string(nil), manifest.Callbacks...),
+		Events:            append([]string(nil), manifest.Events...),
+		PlacementRequired: placementReq,
+		Source:            origin,
+	}, nil
+}
+
+// AddPlugin 支持四种来源（remote / command / git / directory）安装插件。
+// 同账号内插件 key 必须唯一；remote/command 的用户输入请求头或环境变量全部作为密钥存入钥匙串。
+func (s *Service) AddPlugin(ctx context.Context, req AddPluginInput) (*PluginView, error) {
+	if s.pluginsRepo == nil {
+		return nil, pluginrpc.ErrInvalidParams.WithMessage("plugin repository unavailable")
+	}
+
+	var (
+		row        *plugin_entity.Plugin
+		secretVals map[string]string
+		err        error
+	)
+
+	switch req.Type {
+	case syncwire.PluginSourceRemote:
+		row, secretVals, err = s.prepareRemotePlugin(req)
+	case syncwire.PluginSourceCommand:
+		row, secretVals, err = s.prepareCommandPlugin(req)
+	case syncwire.PluginSourceGit:
+		row, err = s.prepareGitPlugin(ctx, req)
+	case plugin_entity.SourceDirectory:
+		row, err = s.prepareDirectoryPlugin(ctx, req)
+	default:
+		return nil, pluginrpc.ErrInvalidParams.WithMessage("unsupported plugin source type")
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return s.persistInstalledPlugin(ctx, row, secretVals)
+}
+
+// InstallFromMarket 从市场目录条目安装插件或应用。
+func (s *Service) InstallFromMarket(ctx context.Context, req InstallMarketInput) (*InstallMarketResult, error) {
+	if req.Item.Kind == pluginstore.KindApp {
+		return nil, ErrAppInstallUnsupported
+	}
+	if s.pluginsRepo == nil {
+		return nil, pluginrpc.ErrInvalidParams.WithMessage("plugin repository unavailable")
+	}
+
+	srcType := req.Item.SourceSpec.Type
+	if srcType == "" {
+		if req.Item.SourceSpec.Archive != "" {
+			srcType = syncwire.PluginSourceIndex
+		} else {
+			srcType = syncwire.PluginSourceGit
+		}
+	}
+
+	storeSrc := pluginstore.Source{
+		ID:      req.Item.Key,
+		Kind:    pluginstore.KindPlugin,
+		Type:    srcType,
+		URL:     req.Item.SourceSpec.URL,
+		Ref:     req.Item.SourceSpec.Ref,
+		Commit:  req.Item.SourceSpec.Commit,
+		Path:    req.Item.SourceSpec.Path,
+		Archive: req.Item.SourceSpec.Archive,
+		SHA256:  req.Item.SourceSpec.SHA256,
+	}
+
+	fetched, err := s.store.Fetch(ctx, storeSrc)
+	if err != nil {
+		return nil, err
+	}
+	if fetched.Plugin == nil {
+		return nil, pluginrpc.ErrAppInvalidManifest.WithMessage("fetched item is not a plugin")
+	}
+
+	manifest := pluginspec.Normalize(fetched.Plugin)
+	var placement *PluginPlacementView
+	if strings.TrimSpace(req.DeviceFingerprint) != "" {
+		placement = &PluginPlacementView{
+			Mode:              syncwire.PluginPlacementDevice,
+			DeviceFingerprint: strings.TrimSpace(req.DeviceFingerprint),
+		}
+	}
+	resolvedPlacement, err := s.resolveInitialPlacement(manifest, placement)
+	if err != nil {
+		return nil, err
+	}
+
+	sourceRef := plugin_entity.Source{
+		Type:         srcType,
+		URL:          storeSrc.URL,
+		Ref:          storeSrc.Ref,
+		Commit:       fetched.Commit,
+		Path:         storeSrc.Path,
+		Archive:      storeSrc.Archive,
+		SHA256:       fetched.SHA256,
+		SourceSyncID: req.Item.SourceSyncID,
+	}
+
+	row, err := buildPluginRowFromFetched(fetched.Plugin, manifest, sourceRef, resolvedPlacement, false, "")
+	if err != nil {
+		return nil, err
+	}
+	view, err := s.persistInstalledPlugin(ctx, row, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &InstallMarketResult{SyncID: view.SyncID}, nil
+}
+
+// PreviewUpdate 检查插件最新可用版本，计算能力差异并签发本次确认令牌。
+func (s *Service) PreviewUpdate(ctx context.Context, syncID string) (*PluginUpdatePreview, error) {
+	row, err := s.requirePlugin(ctx, syncID)
+	if err != nil {
+		return nil, err
+	}
+	fetched, err := s.fetchLatestForPlugin(ctx, row)
+	if err != nil {
+		return nil, err
+	}
+	if fetched == nil {
+		return &PluginUpdatePreview{HasUpdate: false}, nil
+	}
+
+	oldManifest, _ := row.GetManifest()
+	newManifest := pluginspec.Normalize(fetched.Plugin)
+	diffChanges := pluginspec.Diff(oldManifest, newManifest)
+	viewChanges := convertDiffChanges(diffChanges)
+	token := computeDiffConfirmToken(row.SyncID, fetched.Plugin.Version, fetched.Commit, fetched.SHA256, diffChanges)
+
+	return &PluginUpdatePreview{
+		HasUpdate:    true,
+		Version:      fetched.Plugin.Version,
+		Commit:       fetched.Commit,
+		ConfirmToken: token,
+		Changes:      viewChanges,
+	}, nil
+}
+
+// UpdatePlugin 把插件升级到来源最新版本。若新版本存在权限/工具/命令/域名/回调等新增能力，
+// 必须携带匹配的 confirmToken，否则拒绝更新并返回 *UpdateConfirmRequiredError。
+func (s *Service) UpdatePlugin(ctx context.Context, syncID, confirmToken string) (*PluginView, error) {
+	row, err := s.requirePlugin(ctx, syncID)
+	if err != nil {
+		return nil, err
+	}
+	fetched, err := s.fetchLatestForPlugin(ctx, row)
+	if err != nil {
+		return nil, err
+	}
+	if fetched == nil || fetched.Plugin == nil {
+		return s.buildPluginView(ctx, row), nil
+	}
+
+	s.rowMu.Lock()
+	row, err = s.requirePlugin(ctx, syncID)
+	if err != nil {
+		s.rowMu.Unlock()
+		return nil, err
+	}
+
+	oldManifest, _ := row.GetManifest()
+	newManifest := pluginspec.Normalize(fetched.Plugin)
+	diffChanges := pluginspec.Diff(oldManifest, newManifest)
+	if len(diffChanges) > 0 {
+		expected := computeDiffConfirmToken(row.SyncID, fetched.Plugin.Version, fetched.Commit, fetched.SHA256, diffChanges)
+		if strings.TrimSpace(confirmToken) != expected {
+			s.rowMu.Unlock()
+			return nil, &UpdateConfirmRequiredError{
+				Version:      fetched.Plugin.Version,
+				Commit:       fetched.Commit,
+				ConfirmToken: expected,
+				Changes:      convertDiffChanges(diffChanges),
+			}
+		}
+	}
+
+	// 保留已有的非密钥配置项（仅保留新清单仍声明的普通项），避免未声明键导致 Check 失败。
+	oldCfg, _ := row.GetConfig()
+	newCfg := filterConfigForManifest(oldCfg, newManifest)
+
+	src, _ := row.GetSource()
+	if fetched.Commit != "" {
+		src.Commit = fetched.Commit
+	}
+	if fetched.SHA256 != "" {
+		src.SHA256 = fetched.SHA256
+	}
+
+	displayName := newManifest.DisplayName
+	if displayName == "" {
+		displayName = fetched.Plugin.Name
+	}
+	row.Name = displayName
+	row.Version = fetched.Plugin.Version
+	row.Description = fetched.Plugin.Description
+	if fetched.Plugin.Agentre.Icon != "" {
+		row.Icon = fetched.Plugin.Agentre.Icon
+	}
+	if err := row.SetSource(src); err != nil {
+		s.rowMu.Unlock()
+		return nil, err
+	}
+	if err := row.SetManifest(newManifest); err != nil {
+		s.rowMu.Unlock()
+		return nil, err
+	}
+	if err := row.SetConfig(newCfg); err != nil {
+		s.rowMu.Unlock()
+		return nil, err
+	}
+
+	// 若新版本新增事件或回调，按安装时的默认规则补齐 Link，并保留用户已有开关。
+	linkUpdated := false
+	if len(newManifest.Events) > 0 || len(newManifest.Callbacks) > 0 {
+		existingLink, _ := row.GetLink()
+		merged := mergeLinkForUpdate(existingLink, oldManifest, newManifest)
+		if err := row.SetLink(merged); err != nil {
+			s.rowMu.Unlock()
+			return nil, err
+		}
+		linkUpdated = true
+	}
+
+	// 若新版本开始要求固定设备运行且当前尚未指定设备，则默认固定到本机。
+	if manifestRequiresDevicePlacement(newManifest) {
+		pl, _ := row.GetPlacement()
+		if pl.Mode != syncwire.PluginPlacementDevice || strings.TrimSpace(pl.DeviceFingerprint) == "" {
+			fp := s.localFingerprint()
+			if fp == "" {
+				s.rowMu.Unlock()
+				return nil, ErrDevicePlacementRequired
+			}
+			if err := row.SetPlacement(plugin_entity.Placement{
+				Mode:              syncwire.PluginPlacementDevice,
+				DeviceFingerprint: fp,
+			}); err != nil {
+				s.rowMu.Unlock()
+				return nil, err
+			}
+		}
+	}
+
+	if err := row.Check(); err != nil {
+		s.rowMu.Unlock()
+		return nil, pluginrpc.ErrInvalidParams.WithMessage(err.Error())
+	}
+	if err := s.pluginsRepo.Update(ctx, row); err != nil {
+		s.rowMu.Unlock()
+		return nil, err
+	}
+	s.rowMu.Unlock()
+
+	if !row.LocalOnly {
+		s.syncNotify.NotifyUpdate(ctx, syncwire.KindPlugin, row.ID, row.SyncMeta)
+	}
+	s.syncNotify.NotifyConfigChanged(syncwire.KindPlugin)
+
+	// 清理旧版本缓存目录（保留当前版本目录）。
+	if keepRev := filepath.Base(fetched.Dir); keepRev != "" && src.Type != plugin_entity.SourceDirectory {
+		_ = s.store.Prune(row.Key, keepRev)
+	}
+
+	s.updatesMu.Lock()
+	delete(s.updates, row.SyncID)
+	s.updatesMu.Unlock()
+
+	_ = s.ApplyFromRepo(ctx)
+	if linkUpdated {
+		s.notifyPluginReadyOrChanged(row.SyncID, row.Enabled)
+	}
+	s.emitPluginsChanged()
+	return s.buildPluginView(ctx, row), nil
+}
+
+// UninstallPlugin 卸载插件：删除定义、停止宿主连接、清除全部钥匙串密钥与 OAuth 令牌、
+// 删除 Agentre 管理的缓存文件与数据目录（本地目录插件绝不删除用户自己的目录）。
+func (s *Service) UninstallPlugin(ctx context.Context, syncID string) error {
+	row, err := s.requirePlugin(ctx, syncID)
+	if err != nil {
+		return err
+	}
+	manifest, _ := row.GetManifest()
+	src, _ := row.GetSource()
+
+	if err := s.pluginsRepo.Delete(ctx, row.ID); err != nil {
+		return err
+	}
+	if !row.LocalOnly {
+		s.syncNotify.NotifyDelete(ctx, syncwire.KindPlugin, row.ID, row.SyncMeta)
+	}
+	s.syncNotify.NotifyConfigChanged(syncwire.KindPlugin)
+
+	// 立刻通知事件发布器与宿主停机，确保不再发出任何事件或工具调用。
+	s.notifyPluginReadyOrChanged(row.SyncID, false)
+	_ = s.ApplyFromRepo(ctx)
+
+	// 删除本机钥匙串中的所有密钥（含 _oauth）。
+	_ = s.secretStore.DeleteAll(row.SyncID, declaredSecretKeyList(manifest)...)
+
+	// 删除 Agentre 托管的插件文件与独立数据目录；不触碰用户本地源目录。
+	if src.Type != plugin_entity.SourceDirectory && row.Key != "" {
+		_ = s.store.Remove(row.Key)
+	}
+	if s.dataDir != "" {
+		_ = os.RemoveAll(filepath.Join(s.dataDir, "plugins", "data", row.SyncID))
+	}
+
+	s.updatesMu.Lock()
+	delete(s.updates, row.SyncID)
+	s.updatesMu.Unlock()
+
+	s.emitPluginsChanged()
+	return nil
+}
+
+func (s *Service) prepareRemotePlugin(req AddPluginInput) (*plugin_entity.Plugin, map[string]string, error) {
+	name := strings.TrimSpace(req.Name)
+	rawURL := strings.TrimSpace(req.URL)
+	if name == "" || rawURL == "" {
+		return nil, nil, pluginrpc.ErrInvalidParams.WithMessage("name and url are required")
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, nil, pluginrpc.ErrInvalidParams.WithMessage("valid http(s) url is required")
+	}
+	key := slugifyPluginKey(name)
+	if err := pluginspec.ValidateKey(key); err != nil {
+		return nil, nil, pluginrpc.ErrInvalidParams.WithMessage("cannot derive valid plugin key from name")
+	}
+
+	headerNames := make([]string, 0, len(req.Headers))
+	for k := range req.Headers {
+		if tk := strings.TrimSpace(k); tk != "" {
+			headerNames = append(headerNames, tk)
+		}
+	}
+	sort.Strings(headerNames)
+
+	configItems := make([]syncwire.PluginConfigItem, 0, len(headerNames))
+	secretVals := make(map[string]string, len(headerNames))
+	for _, hName := range headerNames {
+		cfgKey := headerSecretConfigKey(hName)
+		configItems = append(configItems, syncwire.PluginConfigItem{
+			Key:      cfgKey,
+			Title:    hName,
+			Type:     "string",
+			Secret:   true,
+			Required: true,
+			Header:   &syncwire.PluginConfigHeader{Name: hName},
+		})
+		if val := req.Headers[hName]; val != "" {
+			secretVals[cfgKey] = val
+		}
+	}
+
+	manifest := syncwire.PluginManifest{
+		DisplayName: name,
+		Servers: []syncwire.PluginManifestServer{{
+			Name:       "default",
+			Type:       pluginspec.ServerTypeHTTP,
+			URL:        rawURL,
+			HeaderKeys: headerNames,
+		}},
+		Config: configItems,
+	}
+
+	row := &plugin_entity.Plugin{
+		Key:       key,
+		Name:      name,
+		Version:   "0.0.0",
+		Enabled:   true,
+		LocalOnly: false,
+		Status:    consts.ACTIVE,
+	}
+	if err := row.SetSource(plugin_entity.Source{Type: syncwire.PluginSourceRemote, URL: rawURL}); err != nil {
+		return nil, nil, err
+	}
+	if err := row.SetManifest(manifest); err != nil {
+		return nil, nil, err
+	}
+	if err := row.SetConfig(map[string]string{}); err != nil {
+		return nil, nil, err
+	}
+	if err := row.SetPlacement(plugin_entity.Placement{Mode: syncwire.PluginPlacementSession}); err != nil {
+		return nil, nil, err
+	}
+	if err := row.SetToolModes(plugin_entity.ToolModes{}); err != nil {
+		return nil, nil, err
+	}
+	if err := row.SetAgentSyncIDs([]string{}); err != nil {
+		return nil, nil, err
+	}
+	return row, secretVals, nil
+}
+
+func (s *Service) prepareCommandPlugin(req AddPluginInput) (*plugin_entity.Plugin, map[string]string, error) {
+	name := strings.TrimSpace(req.Name)
+	cmdLine := strings.TrimSpace(req.Command)
+	if name == "" || cmdLine == "" {
+		return nil, nil, pluginrpc.ErrInvalidParams.WithMessage("name and command are required")
+	}
+	parts, err := splitCommandLine(cmdLine)
+	if err != nil || len(parts) == 0 {
+		return nil, nil, pluginrpc.ErrInvalidParams.WithMessage("invalid command line")
+	}
+	key := slugifyPluginKey(name)
+	if err := pluginspec.ValidateKey(key); err != nil {
+		return nil, nil, pluginrpc.ErrInvalidParams.WithMessage("cannot derive valid plugin key from name")
+	}
+
+	envKeys := make([]string, 0, len(req.Env))
+	for k := range req.Env {
+		if tk := strings.TrimSpace(k); tk != "" {
+			envKeys = append(envKeys, tk)
+		}
+	}
+	sort.Strings(envKeys)
+
+	configItems := make([]syncwire.PluginConfigItem, 0, len(envKeys))
+	secretVals := make(map[string]string, len(envKeys))
+	for _, k := range envKeys {
+		configItems = append(configItems, syncwire.PluginConfigItem{
+			Key:      k,
+			Title:    k,
+			Type:     "string",
+			Secret:   true,
+			Required: true,
+		})
+		if val := req.Env[k]; val != "" {
+			secretVals[k] = val
+		}
+	}
+
+	manifest := syncwire.PluginManifest{
+		DisplayName: name,
+		Permissions: []string{"subprocess"},
+		Servers: []syncwire.PluginManifestServer{{
+			Name:    "default",
+			Type:    pluginspec.ServerTypeStdio,
+			Command: parts[0],
+			Args:    parts[1:],
+			EnvKeys: envKeys,
+		}},
+		Config: configItems,
+	}
+
+	row := &plugin_entity.Plugin{
+		Key:       key,
+		Name:      name,
+		Version:   "0.0.0",
+		Enabled:   true,
+		LocalOnly: false,
+		Status:    consts.ACTIVE,
+	}
+	if err := row.SetSource(plugin_entity.Source{Type: syncwire.PluginSourceCommand}); err != nil {
+		return nil, nil, err
+	}
+	if err := row.SetManifest(manifest); err != nil {
+		return nil, nil, err
+	}
+	if err := row.SetConfig(map[string]string{}); err != nil {
+		return nil, nil, err
+	}
+	if err := row.SetPlacement(plugin_entity.Placement{Mode: syncwire.PluginPlacementSession}); err != nil {
+		return nil, nil, err
+	}
+	if err := row.SetToolModes(plugin_entity.ToolModes{}); err != nil {
+		return nil, nil, err
+	}
+	if err := row.SetAgentSyncIDs([]string{}); err != nil {
+		return nil, nil, err
+	}
+	return row, secretVals, nil
+}
+
+func (s *Service) prepareGitPlugin(ctx context.Context, req AddPluginInput) (*plugin_entity.Plugin, error) {
+	storeSrc := pluginstore.Source{
+		Kind: pluginstore.KindPlugin,
+		Type: pluginstore.SourceTypeGit,
+		URL:  strings.TrimSpace(req.URL),
+		Ref:  strings.TrimSpace(req.Ref),
+		Path: strings.TrimSpace(req.Path),
+	}
+	fetched, err := s.store.Fetch(ctx, storeSrc)
+	if err != nil {
+		return nil, err
+	}
+	if fetched.Plugin == nil {
+		return nil, pluginrpc.ErrAppInvalidManifest.WithMessage("git source does not contain a valid plugin")
+	}
+	manifest := pluginspec.Normalize(fetched.Plugin)
+	placement, err := s.resolveInitialPlacement(manifest, req.Placement)
+	if err != nil {
+		return nil, err
+	}
+	srcRef := plugin_entity.Source{
+		Type:   syncwire.PluginSourceGit,
+		URL:    storeSrc.URL,
+		Ref:    storeSrc.Ref,
+		Commit: fetched.Commit,
+		Path:   storeSrc.Path,
+	}
+	return buildPluginRowFromFetched(fetched.Plugin, manifest, srcRef, placement, false, "")
+}
+
+func (s *Service) prepareDirectoryPlugin(ctx context.Context, req AddPluginInput) (*plugin_entity.Plugin, error) {
+	storeSrc := pluginstore.Source{
+		Kind: pluginstore.KindPlugin,
+		Type: pluginstore.SourceTypeDirectory,
+		Path: strings.TrimSpace(req.Path),
+	}
+	fetched, err := s.store.Fetch(ctx, storeSrc)
+	if err != nil {
+		return nil, err
+	}
+	if fetched.Plugin == nil {
+		return nil, pluginrpc.ErrAppInvalidManifest.WithMessage("directory does not contain a valid plugin")
+	}
+	manifest := pluginspec.Normalize(fetched.Plugin)
+	placement, err := s.resolveInitialPlacement(manifest, req.Placement)
+	if err != nil {
+		return nil, err
+	}
+	srcRef := plugin_entity.Source{
+		Type: plugin_entity.SourceDirectory,
+		Path: fetched.Dir,
+	}
+	return buildPluginRowFromFetched(fetched.Plugin, manifest, srcRef, placement, true, fetched.Dir)
+}
+
+func (s *Service) resolveInitialPlacement(manifest syncwire.PluginManifest, requested *PluginPlacementView) (plugin_entity.Placement, error) {
+	needsDevice := manifestRequiresDevicePlacement(manifest)
+	if requested != nil && requested.Mode != "" {
+		pl := plugin_entity.Placement{
+			Mode:              strings.TrimSpace(requested.Mode),
+			DeviceFingerprint: strings.TrimSpace(requested.DeviceFingerprint),
+		}
+		if needsDevice && pl.Mode != syncwire.PluginPlacementDevice {
+			return plugin_entity.Placement{}, ErrDevicePlacementRequired
+		}
+		if pl.Mode == syncwire.PluginPlacementDevice && pl.DeviceFingerprint == "" {
+			pl.DeviceFingerprint = s.localFingerprint()
+		}
+		return pl, nil
+	}
+	if needsDevice {
+		fp := s.localFingerprint()
+		if fp == "" {
+			return plugin_entity.Placement{}, ErrDevicePlacementRequired
+		}
+		return plugin_entity.Placement{
+			Mode:              syncwire.PluginPlacementDevice,
+			DeviceFingerprint: fp,
+		}, nil
+	}
+	return plugin_entity.Placement{Mode: syncwire.PluginPlacementSession}, nil
+}
+
+func buildPluginRowFromFetched(
+	p *pluginspec.Plugin,
+	manifest syncwire.PluginManifest,
+	src plugin_entity.Source,
+	placement plugin_entity.Placement,
+	localOnly bool,
+	localDir string,
+) (*plugin_entity.Plugin, error) {
+	displayName := manifest.DisplayName
+	if displayName == "" {
+		displayName = p.Name
+	}
+	row := &plugin_entity.Plugin{
+		Key:         p.Name,
+		Name:        displayName,
+		Version:     p.Version,
+		Description: p.Description,
+		Icon:        p.Agentre.Icon,
+		Enabled:     true,
+		LocalOnly:   localOnly,
+		LocalDir:    localDir,
+		Status:      consts.ACTIVE,
+	}
+	if err := row.SetSource(src); err != nil {
+		return nil, err
+	}
+	if err := row.SetManifest(manifest); err != nil {
+		return nil, err
+	}
+	if err := row.SetConfig(defaultNonSecretConfig(manifest)); err != nil {
+		return nil, err
+	}
+	if err := row.SetPlacement(placement); err != nil {
+		return nil, err
+	}
+	if err := row.SetToolModes(plugin_entity.ToolModes{}); err != nil {
+		return nil, err
+	}
+	if err := row.SetAgentSyncIDs([]string{}); err != nil {
+		return nil, err
+	}
+	if len(manifest.Events) > 0 || len(manifest.Callbacks) > 0 {
+		events := make(map[string]bool, len(manifest.Events))
+		for _, k := range manifest.Events {
+			events[k] = true
+		}
+		link := &plugin_entity.Link{
+			Events:      events,
+			IncludeBody: manifest.EventBody,
+			Can: plugin_entity.LinkCapabilities{
+				Reply:   containsString(manifest.Callbacks, "reply"),
+				Approve: containsString(manifest.Callbacks, "approve"),
+				Create:  false, // 开新会话默认关，需用户显式勾选可用与默认 agent
+			},
+		}
+		if err := row.SetLink(link); err != nil {
+			return nil, err
+		}
+	}
+	return row, nil
+}
+
+func (s *Service) persistInstalledPlugin(ctx context.Context, row *plugin_entity.Plugin, secretVals map[string]string) (*PluginView, error) {
+	if err := row.Check(); err != nil {
+		return nil, pluginrpc.ErrInvalidParams.WithMessage(err.Error())
+	}
+	existing, err := s.pluginsRepo.FindByKey(ctx, row.Key)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		return nil, ErrPluginKeyExists
+	}
+	if err := s.pluginsRepo.Create(ctx, row); err != nil {
+		return nil, err
+	}
+
+	// 密钥只在落库得到稳定 SyncID 后写入本机钥匙串，绝不进入数据库或同步载荷。
+	// 若任一密钥写入失败，必须回滚已创建行与已写入密钥，避免残留半安装状态。
+	for k, v := range secretVals {
+		if v == "" {
+			continue
+		}
+		if err := s.secretStore.Set(row.SyncID, k, v); err != nil {
+			_ = s.secretStore.DeleteAll(row.SyncID)
+			_ = s.pluginsRepo.Delete(ctx, row.ID)
+			return nil, err
+		}
+	}
+
+	if !row.LocalOnly {
+		s.syncNotify.NotifyCreate(ctx, syncwire.KindPlugin, row.ID, row.SyncMeta)
+	}
+	s.syncNotify.NotifyConfigChanged(syncwire.KindPlugin)
+
+	_ = s.ApplyFromRepo(ctx)
+	s.emitPluginsChanged()
+	return s.buildPluginView(ctx, row), nil
+}
+
+func (s *Service) fetchLatestForPlugin(ctx context.Context, row *plugin_entity.Plugin) (*pluginstore.Fetched, error) {
+	src, err := row.GetSource()
+	if err != nil {
+		return nil, err
+	}
+	switch src.Type {
+	case syncwire.PluginSourceGit:
+		info, err := s.store.CheckUpdate(ctx, pluginstore.Source{
+			ID:      row.Key,
+			Kind:    pluginstore.KindPlugin,
+			Type:    pluginstore.SourceTypeGit,
+			URL:     src.URL,
+			Ref:     src.Ref,
+			Commit:  src.Commit,
+			Version: row.Version,
+			Path:    src.Path,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !info.HasUpdate {
+			return nil, nil
+		}
+		fetched, err := s.store.Fetch(ctx, pluginstore.Source{
+			ID:     row.Key,
+			Kind:   pluginstore.KindPlugin,
+			Type:   pluginstore.SourceTypeGit,
+			URL:    src.URL,
+			Ref:    src.Ref,
+			Commit: info.Commit,
+			Path:   src.Path,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return &fetched, nil
+	case syncwire.PluginSourceIndex:
+		info, err := s.store.CheckUpdate(ctx, pluginstore.Source{
+			ID:      row.Key,
+			Kind:    pluginstore.KindPlugin,
+			Type:    pluginstore.SourceTypeIndex,
+			URL:     src.URL,
+			Ref:     src.Ref,
+			Commit:  src.Commit,
+			Version: row.Version,
+			Archive: src.Archive,
+			SHA256:  src.SHA256,
+		})
+		if err != nil {
+			return nil, err
+		}
+		if !info.HasUpdate {
+			return nil, nil
+		}
+		fetched, err := s.store.Fetch(ctx, pluginstore.Source{
+			ID:      row.Key,
+			Kind:    pluginstore.KindPlugin,
+			Type:    pluginstore.SourceTypeIndex,
+			URL:     src.URL,
+			Ref:     src.Ref,
+			Archive: info.Archive,
+			SHA256:  info.SHA256,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return &fetched, nil
+	default:
+		return nil, nil
+	}
+}
+
+func computeDiffConfirmToken(syncID, version, commit, sha string, changes []pluginspec.Change) string {
+	rawChanges, _ := json.Marshal(changes)
+	h := sha256.New()
+	_, _ = fmt.Fprintf(h, "%s|%s|%s|%s|", syncID, version, commit, sha)
+	_, _ = h.Write(rawChanges)
+	return hex.EncodeToString(h.Sum(nil))[:24]
+}
+
+func convertDiffChanges(changes []pluginspec.Change) []PluginUpdateDiffChange {
+	if len(changes) == 0 {
+		return nil
+	}
+	out := make([]PluginUpdateDiffChange, 0, len(changes))
+	for _, ch := range changes {
+		var kind, action, detail string
+		action = "added"
+		switch ch.Kind {
+		case pluginspec.ChangePermissionAdded:
+			kind = "permission"
+		case pluginspec.ChangeServerChanged:
+			kind = "command"
+			if strings.HasPrefix(ch.New, "http://") || strings.HasPrefix(ch.New, "https://") {
+				kind = "url"
+			}
+			if ch.Old != "" {
+				action = "changed"
+				detail = ch.Old + " -> " + ch.New
+			} else {
+				detail = ch.New
+			}
+		case pluginspec.ChangeDomainAdded:
+			kind = "domain"
+		case pluginspec.ChangeCallbackAdded:
+			kind = "callback"
+		default:
+			kind = "permission"
+		}
+		out = append(out, PluginUpdateDiffChange{
+			Kind:   kind,
+			Action: action,
+			Label:  ch.Target,
+			Detail: detail,
+		})
+	}
+	return out
+}
+
+func defaultNonSecretConfig(m syncwire.PluginManifest) map[string]string {
+	out := make(map[string]string)
+	for _, item := range m.Config {
+		if item.Secret || item.Key == "" || item.Default == "" {
+			continue
+		}
+		out[item.Key] = item.Default
+	}
+	return out
+}
+
+func filterConfigForManifest(cfg map[string]string, m syncwire.PluginManifest) map[string]string {
+	allowed := make(map[string]bool, len(m.Config))
+	for _, item := range m.Config {
+		if item.Key != "" && !item.Secret {
+			allowed[item.Key] = true
+		}
+	}
+	out := make(map[string]string)
+	for k, v := range cfg {
+		if allowed[k] {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func manifestRequiresDevicePlacement(m syncwire.PluginManifest) bool {
+	return m.Placement == syncwire.PluginPlacementDevice ||
+		len(m.Events) > 0 ||
+		len(m.Callbacks) > 0
+}
+
+func mergeLinkForUpdate(existing *plugin_entity.Link, oldManifest, newManifest syncwire.PluginManifest) *plugin_entity.Link {
+	if existing == nil {
+		events := make(map[string]bool, len(newManifest.Events))
+		for _, ev := range newManifest.Events {
+			events[ev] = true
+		}
+		return &plugin_entity.Link{
+			Events:      events,
+			IncludeBody: newManifest.EventBody,
+			Can: plugin_entity.LinkCapabilities{
+				Reply:   containsString(newManifest.Callbacks, "reply"),
+				Approve: containsString(newManifest.Callbacks, "approve"),
+				Create:  false, // 开新会话默认关，需用户显式开启
+			},
+		}
+	}
+
+	out := *existing
+	events := make(map[string]bool, len(existing.Events)+len(newManifest.Events))
+	for k, v := range existing.Events {
+		events[k] = v
+	}
+	for _, ev := range newManifest.Events {
+		if !containsString(oldManifest.Events, ev) {
+			if _, has := events[ev]; !has {
+				events[ev] = true
+			}
+		}
+	}
+	out.Events = events
+
+	if containsString(newManifest.Callbacks, "reply") && !containsString(oldManifest.Callbacks, "reply") {
+		out.Can.Reply = true
+	}
+	if containsString(newManifest.Callbacks, "approve") && !containsString(oldManifest.Callbacks, "approve") {
+		out.Can.Approve = true
+	}
+	return &out
+}
+
+func slugifyPluginKey(name string) string {
+	var b strings.Builder
+	prevDash := true
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			prevDash = false
+		} else if !prevDash {
+			b.WriteByte('-')
+			prevDash = true
+		}
+		if b.Len() >= 48 {
+			break
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		// 非 ASCII 名称回退到基于哈希的稳定合法 key。
+		sum := sha256.Sum256([]byte(name))
+		return "plugin-" + hex.EncodeToString(sum[:4])
+	}
+	return out
+}
+
+func headerSecretConfigKey(headerName string) string {
+	var b strings.Builder
+	b.WriteString("HEADER_")
+	for _, r := range strings.ToUpper(strings.TrimSpace(headerName)) {
+		if (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	return b.String()
+}
+
+func splitCommandLine(input string) ([]string, error) {
+	var (
+		args    []string
+		cur     strings.Builder
+		inQuote rune
+		escaped bool
+		hasTok  bool
+	)
+	for _, r := range input {
+		if escaped {
+			cur.WriteRune(r)
+			escaped = false
+			hasTok = true
+			continue
+		}
+		if r == '\\' && inQuote != '\'' {
+			escaped = true
+			continue
+		}
+		if inQuote != 0 {
+			if r == inQuote {
+				inQuote = 0
+			} else {
+				cur.WriteRune(r)
+			}
+			hasTok = true
+			continue
+		}
+		switch r {
+		case '"', '\'':
+			inQuote = r
+			hasTok = true
+		case ' ', '\t', '\n', '\r':
+			if hasTok {
+				args = append(args, cur.String())
+				cur.Reset()
+				hasTok = false
+			}
+		default:
+			cur.WriteRune(r)
+			hasTok = true
+		}
+	}
+	if inQuote != 0 {
+		return nil, fmt.Errorf("unterminated quote in command")
+	}
+	if hasTok {
+		args = append(args, cur.String())
+	}
+	return args, nil
+}
+
+func summarizeServers(servers []syncwire.PluginManifestServer) string {
+	if len(servers) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(servers))
+	for _, srv := range servers {
+		if srv.Type == pluginspec.ServerTypeHTTP {
+			parts = append(parts, srv.URL)
+		} else if cmd := pluginspec.CommandLine(srv); cmd != "" {
+			parts = append(parts, cmd)
+		}
+	}
+	return strings.Join(parts, "; ")
+}
+
+func hasStdioServer(servers []syncwire.PluginManifestServer) bool {
+	for _, srv := range servers {
+		if srv.Type == pluginspec.ServerTypeStdio {
+			return true
+		}
+	}
+	return false
+}
+
+func isOfficialURL(rawURL, officialURL string) bool {
+	a := strings.TrimSuffix(strings.TrimSpace(rawURL), "/")
+	b := strings.TrimSuffix(strings.TrimSpace(officialURL), "/")
+	return a != "" && b != "" && strings.EqualFold(a, b)
+}
+
+func containsString(list []string, target string) bool {
+	for _, item := range list {
+		if item == target {
+			return true
+		}
+	}
+	return false
+}

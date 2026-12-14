@@ -21,12 +21,93 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/chat_svc"
 	"github.com/agentre-hub/agentre/internal/service/device_facts_svc"
 	"github.com/agentre-hub/agentre/internal/service/engine_profile_svc"
+	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
 	"github.com/agentre-hub/agentre/internal/service/project_svc"
 	"github.com/agentre-hub/agentre/pkg/syncwire"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/devicefp"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
+	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
 )
+
+// desktopInboundPlugins 懒委托到桌面端 plugin_svc 单例的入站插件 RPC 端口；
+// 单测或未装配时返回 ErrMethodNotFound，避免构造入站注册表时反向耦合初始化顺序。
+type desktopInboundPlugins struct{}
+
+func (desktopInboundPlugins) port() wireinbound.PluginPort {
+	svc := plugin_svc.Plugin()
+	if svc == nil {
+		return nil
+	}
+	return svc.InboundPluginPort()
+}
+
+func (p desktopInboundPlugins) SetSecrets(ctx context.Context, req *agentrewire.PluginSetSecretsRequest) (*agentrewire.PluginSetSecretsResponse, error) {
+	if inner := p.port(); inner != nil {
+		return inner.SetSecrets(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
+func (p desktopInboundPlugins) Retry(ctx context.Context, req *agentrewire.PluginRetryRequest) (*agentrewire.PluginRetryResponse, error) {
+	if inner := p.port(); inner != nil {
+		return inner.Retry(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
+func (p desktopInboundPlugins) Log(ctx context.Context, req *agentrewire.PluginLogRequest) (*agentrewire.PluginLogResponse, error) {
+	if inner := p.port(); inner != nil {
+		return inner.Log(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
+func (p desktopInboundPlugins) OAuthStart(ctx context.Context, req *agentrewire.PluginOAuthStartRequest) (*agentrewire.PluginOAuthStartResponse, error) {
+	if inner := p.port(); inner != nil {
+		return inner.OAuthStart(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
+func (p desktopInboundPlugins) OAuthFinish(ctx context.Context, req *agentrewire.PluginOAuthFinishRequest) (*agentrewire.PluginOAuthFinishResponse, error) {
+	if inner := p.port(); inner != nil {
+		return inner.OAuthFinish(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
+func (p desktopInboundPlugins) BindStart(ctx context.Context, req *agentrewire.PluginBindStartRequest) (*agentrewire.PluginBindStartResponse, error) {
+	if inner := p.port(); inner != nil {
+		return inner.BindStart(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
+func (p desktopInboundPlugins) BindStatus(ctx context.Context, req *agentrewire.PluginBindStatusRequest) (*agentrewire.PluginBindStatusResponse, error) {
+	if inner := p.port(); inner != nil {
+		return inner.BindStatus(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
+func (p desktopInboundPlugins) Events(ctx context.Context, req *agentrewire.PluginEventsRequest) (*agentrewire.PluginEventsResponse, error) {
+	if inner := p.port(); inner != nil {
+		return inner.Events(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
+func (p desktopInboundPlugins) CallTool(ctx context.Context, req *agentrewire.PluginCallToolRequest) (*agentrewire.PluginCallToolResponse, error) {
+	if inner := p.port(); inner != nil {
+		return inner.CallTool(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
+func (p desktopInboundPlugins) PageCall(ctx context.Context, req *agentrewire.PluginPageCallRequest) (*agentrewire.PluginPageCallResponse, error) {
+	if inner := p.port(); inner != nil {
+		return inner.PageCall(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
+func (p desktopInboundPlugins) Catalog(ctx context.Context, req *agentrewire.PluginCatalogRequest) (*agentrewire.PluginCatalogResponse, error) {
+	if inner := p.port(); inner != nil {
+		return inner.Catalog(ctx, req)
+	}
+	return nil, rpcerror.ErrMethodNotFound
+}
 
 // desktopSelfFacts 把 device_facts_svc 的本机那一行交给 device.facts 的 handler。装配时
 // device_facts_svc 可能还没注入,所以每次调用时才取。
@@ -118,6 +199,8 @@ func productionProtobufInboundDeps(portForward *portforward.Handlers) ProtobufIn
 			// 一起)。答话的依据是本机 keychain —— 与桌面端自己点这几个按钮时走的是
 			// 同一份存储、同一套结果码。
 			BackendCredentials: engine_profile_svc.BackendCredentials(),
+			// 插件入站 RPC：按次懒取 plugin_svc.Plugin()，与 desktopSelfFacts 同一模式。
+			Plugins: desktopInboundPlugins{},
 		},
 		ListSessions: func(ctx context.Context, params remotewire.SessionListParams) (*remotewire.SessionListResult, error) {
 			return adapter().ListPeerSessions(ctx, params)

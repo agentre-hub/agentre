@@ -360,6 +360,7 @@ func is401(err error) bool {
 
 // clearLogin tears down the persisted login: keychain entry, server_state user/device
 // fields, and notifies the UI via emitState. Best-effort: each step is independent.
+// 非主动登出（例如 refresh_token 失效）不触发退出清理钩子，以免误删同账号重新登录仍需的插件密钥。
 func (s *service) clearLogin(ctx context.Context) error {
 	s.revokeDelegatedAgrctl(ctx)
 	_ = keychain.Default().Delete(keychainAccountName)

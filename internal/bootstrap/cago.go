@@ -251,6 +251,11 @@ func Init(ctx context.Context) (*Runtime, error) {
 	hooktool_svc.Default().SetGatewayBaseURL(gw.URL())
 	chat_svc.RegisterTurnMCPProvider(hooktool_svc.Default().BuildTurnMCP)
 
+	// 挂插件 MCP 闸门(/mcp/plugin/) + 注册 TurnMCPProvider + 退出密钥清理钩子。
+	// ChatPort(审批与 plugin_page / plugin_notice 落块)在 app.go registerChatService
+	// 中 RegisterChat 之后注入。
+	initPlugins(dataDir, gw)
+
 	// 本地控制 API(/ctl/*):供外部 `agrctl ctl` CLI 驱动——列 agent/项目、给指定 agent
 	// 建会话并派发任务(等价于「@ 某 agent 发消息」),无需注入 MCP。这里只挂 handler;
 	// deps(含 chat_svc.Chat())在 app.go registerChatService 的 RegisterChat 之后接线。

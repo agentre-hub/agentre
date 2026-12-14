@@ -28,6 +28,7 @@ import (
 	"github.com/agentre-hub/agentre/internal/service/hook_svc"
 	"github.com/agentre-hub/agentre/internal/service/hooktool_svc"
 	"github.com/agentre-hub/agentre/internal/service/orgtool_svc"
+	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
 	"github.com/agentre-hub/agentre/internal/service/remote_device_svc"
 	watcher "github.com/agentre-hub/agentre/internal/service/remote_device_watcher_svc"
 	"github.com/agentre-hub/agentre/internal/service/server_svc"
@@ -212,8 +213,17 @@ func (a *App) Startup(ctx context.Context) {
 	if s := sync_svc.Default(); s != nil {
 		s.SetEmitter(func(kinds []string) {
 			wailsruntime.EventsEmit(a.ctx, sync_svc.AppliedEvent, kinds)
+			if p := plugin_svc.Plugin(); p != nil {
+				p.OnSyncApplied(context.Background(), kinds)
+			}
 		})
 	}
+	if p := plugin_svc.Plugin(); p != nil {
+		p.SetEmitter(func() {
+			wailsruntime.EventsEmit(a.ctx, plugin_svc.PluginsChangedEvent)
+		})
+	}
+	bootstrap.PluginBoot(context.Background())
 	a.watchDevicesChanged(sync_svc.Default())
 	bootstrap.SyncBoot(context.Background())
 	// 本机设备情况的周期变化检查:装了 / 升级了 CLI、登录态变了就报给 server。
@@ -459,6 +469,8 @@ func (a *App) cleanupResources(ctx context.Context) {
 	if a.terminalSvc != nil {
 		a.terminalSvc.Shutdown()
 	}
+	// 优雅停止全部插件子进程、事件发布器与回环监听，不留孤儿进程。
+	_ = bootstrap.PluginShutdown(ctx)
 	logger.Ctx(ctx).Info("app shutdown")
 }
 
@@ -619,6 +631,11 @@ func (a *App) registerChatService() {
 	// hooktool_svc 依赖:hook_svc.Hook() 满足 HookService;agent_repo.Agent() 满足 AgentLookup;
 	// chat_svc.Chat() 满足 ApprovalGateway。须在 RegisterChat 之后(chat_svc.Chat() 非 nil)。
 	hooktool_svc.Default().RegisterDeps(hook_svc.Hook(), agent_repo.Agent(), chat_svc.Chat())
+
+	// plugin_svc 的聊天端口（插件工具审批 + plugin_page / plugin_notice 落块）同样在 RegisterChat 之后注入。
+	if p := plugin_svc.Plugin(); p != nil {
+		p.RegisterChatPort(chat_svc.Chat())
+	}
 }
 
 // Info returns app build and runtime metadata.

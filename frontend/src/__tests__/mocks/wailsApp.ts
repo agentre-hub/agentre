@@ -690,3 +690,128 @@ export const InstallCtlSkill = windowBackedMock("InstallCtlSkill", () =>
 export const UninstallCtlSkill = windowBackedMock("UninstallCtlSkill", () =>
   Promise.resolve(CTL_SKILL_NOT_INSTALLED),
 );
+
+// Plugin & market bindings (PluginsPort + plugin page tool calls).
+export const ListPlugins = windowBackedMock("ListPlugins", () =>
+  Promise.resolve([]),
+);
+export const GetPlugin = windowBackedMock("GetPlugin", () =>
+  Promise.resolve(null),
+);
+export const ListPluginDevices = windowBackedMock("ListPluginDevices", () =>
+  Promise.resolve([]),
+);
+export const ListPluginAgents = windowBackedMock("ListPluginAgents", () =>
+  Promise.resolve([]),
+);
+export const InspectPluginSource = windowBackedMock("InspectPluginSource", () =>
+  Promise.resolve({
+    key: "",
+    name: "",
+    version: "",
+    needsConfig: [],
+    permissions: [],
+    source: { type: "git" },
+  }),
+);
+export const AddPlugin = windowBackedMock("AddPlugin", () =>
+  Promise.resolve({
+    syncId: "",
+    key: "",
+    name: "",
+    version: "",
+    enabled: true,
+    source: { type: "remote" },
+    manifest: {},
+    config: {},
+    placement: { mode: "session" },
+    toolModes: {},
+    agentSyncIds: [],
+    devices: [],
+  }),
+);
+export const InstallFromMarket = windowBackedMock("InstallFromMarket", () =>
+  Promise.resolve({}),
+);
+export const PreviewPluginUpdate = windowBackedMock("PreviewPluginUpdate", () =>
+  Promise.resolve({ hasUpdate: false, changes: [] }),
+);
+export const UpdatePlugin = windowBackedMock("UpdatePlugin", () =>
+  Promise.resolve({
+    syncId: "",
+    key: "",
+    name: "",
+    version: "",
+    enabled: true,
+    source: { type: "git" },
+    manifest: {},
+    config: {},
+    placement: { mode: "session" },
+    toolModes: {},
+    agentSyncIds: [],
+    devices: [],
+  }),
+);
+export const UninstallPlugin = windowBackedMock("UninstallPlugin", () =>
+  Promise.resolve(),
+);
+export const PatchPlugin = windowBackedMock("PatchPlugin", () =>
+  Promise.resolve({
+    syncId: "",
+    key: "",
+    name: "",
+    version: "",
+    enabled: true,
+    source: { type: "remote" },
+    manifest: {},
+    config: {},
+    placement: { mode: "session" },
+    toolModes: {},
+    agentSyncIds: [],
+    devices: [],
+  }),
+);
+export const SetPluginSecrets = windowBackedMock("SetPluginSecrets", () =>
+  Promise.resolve(),
+);
+export const StartPluginOAuth = windowBackedMock("StartPluginOAuth", () =>
+  Promise.resolve({}),
+);
+export const LogoutPluginOAuth = windowBackedMock("LogoutPluginOAuth", () =>
+  Promise.resolve(),
+);
+export const RetryPluginDevice = windowBackedMock("RetryPluginDevice", () =>
+  Promise.resolve(),
+);
+export const GetPluginDeviceLog = windowBackedMock("GetPluginDeviceLog", () =>
+  Promise.resolve(""),
+);
+export const StartPluginBind = windowBackedMock("StartPluginBind", () =>
+  Promise.resolve({ code: "", expiresAt: 0 }),
+);
+export const PollPluginBindStatus = windowBackedMock(
+  "PollPluginBindStatus",
+  () => Promise.resolve({ state: "waiting" }),
+);
+export const UnbindPluginPerson = windowBackedMock("UnbindPluginPerson", () =>
+  Promise.resolve(),
+);
+export const ListPluginSources = windowBackedMock("ListPluginSources", () =>
+  Promise.resolve([]),
+);
+export const AddPluginSource = windowBackedMock("AddPluginSource", () =>
+  Promise.resolve({ syncId: "", name: "", url: "" }),
+);
+export const RemovePluginSource = windowBackedMock("RemovePluginSource", () =>
+  Promise.resolve(),
+);
+export const GetPluginCatalog = windowBackedMock("GetPluginCatalog", () =>
+  Promise.resolve({ items: [] }),
+);
+export const GetPluginCatalogItem = windowBackedMock(
+  "GetPluginCatalogItem",
+  () => Promise.resolve(null),
+);
+export const CallPluginPage = windowBackedMock("CallPluginPage", () =>
+  Promise.resolve({ isError: false }),
+);

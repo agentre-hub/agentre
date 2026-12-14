@@ -9,6 +9,7 @@ import (
 
 	"github.com/agentre-hub/agentre/internal/daemon/auth"
 	"github.com/agentre-hub/agentre/internal/pkg/wireversion"
+	"github.com/agentre-hub/agentre/internal/service/plugin_svc"
 	"github.com/agentre-hub/agentre/pkg/wire/agentrewire"
 	"github.com/agentre-hub/agentre/pkg/wire/protorpc"
 	"github.com/agentre-hub/agentre/pkg/wire/rpcerror"
@@ -62,4 +63,23 @@ func TestProtobufInbound_AuthAccountRecordsKindForExecutorOnlyPluginGate(t *test
 	_, err = wirecall.PluginCallTool(ctx2, wirecall.On(agentred), &agentrewire.PluginCallToolRequest{PluginSyncId: "p1", Tool: "t1"})
 	require.ErrorAs(t, err, &rpcErr)
 	assert.Equal(t, protorpc.CodeMethodNotFound, rpcErr.Code)
+}
+
+func TestProductionProtobufInbound_DelegatesPluginRPCsToRegisteredPluginSvc(t *testing.T) {
+	prev := plugin_svc.Plugin()
+	svc := plugin_svc.New(plugin_svc.Deps{DataDir: t.TempDir()})
+	plugin_svc.RegisterPlugin(svc)
+	t.Cleanup(func() {
+		_ = svc.Close(context.Background())
+		plugin_svc.RegisterPlugin(prev)
+	})
+
+	deps := productionProtobufInboundDeps(newDevicePortForward())
+	require.NotNil(t, deps.Peripheral.Plugins, "生产装配必须挂上 Peripheral.Plugins")
+
+	_, err := deps.Peripheral.Plugins.Log(context.Background(), &agentrewire.PluginLogRequest{PluginSyncId: "missing"})
+	require.Error(t, err)
+	var rpcErr *rpcerror.Error
+	require.ErrorAs(t, err, &rpcErr)
+	assert.NotEqual(t, protorpc.CodeMethodNotFound, rpcErr.Code, "已注册 plugin_svc 时应进入真实处理器而非 method not found")
 }
