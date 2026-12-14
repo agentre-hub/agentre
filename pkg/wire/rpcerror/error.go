@@ -1,6 +1,8 @@
 // Package rpcerror defines transport-neutral structured RPC failures.
 package rpcerror
 
+import "errors"
+
 const (
 	CodeMethodNotFound  int32 = -32601
 	CodeInvalidParams   int32 = -32602
@@ -72,4 +74,11 @@ var (
 // ErrScopeDenied refuses a call for the scope it needs, naming that scope.
 func ErrScopeDenied(scope string) *Error {
 	return &Error{Code: CodeScopeDenied, Message: "token lacks scope " + scope}
+}
+
+// IsMethodNotFound 报告 err 是否表示对端不认识该 RPC 方法（-32601），
+// 调用方据此将其归类为「对端版本过旧、需要升级」。
+func IsMethodNotFound(err error) bool {
+	var rpcErr *Error
+	return errors.As(err, &rpcErr) && rpcErr.Code == CodeMethodNotFound
 }

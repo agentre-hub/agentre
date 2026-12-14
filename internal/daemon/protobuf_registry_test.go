@@ -222,8 +222,8 @@ func TestProtobufRegistry_GivenAnUnusedMethodNumber_ThenItIsNotAnsweredAndNothin
 	go client.Serve(ctx)
 	go server.Serve(ctx)
 
-	// 83 是当前 RpcMethod 最大值(WORKSPACE_FS_STAT=82)之后的第一个空号。
-	const unusedMethod = 83
+	// 88 是当前 RpcMethod 最大值(WORKSPACE_FS_GIT_SYNC_REMOTE=87)之后的第一个空号。
+	const unusedMethod = 88
 	_, err = protorpc.CallMethod(ctx, client, unusedMethod,
 		&agentrewire.LLMProvider{ProviderKey: "provider-1", Name: "P", Type: "anthropic", MaskedTail: "pushed-secret"},
 		func() *agentrewire.Empty { return &agentrewire.Empty{} })

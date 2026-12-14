@@ -3,6 +3,7 @@ package ctl_svc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -443,10 +444,10 @@ func TestWrite_GivenEngineFieldsItDoesNotHaveThenBadRequest(t *testing.T) {
 	}
 }
 
-// 不认识的资源类型号（8 当前没有类型占用）写它与不认识的类型名同样 400，任何写网关
+// 不认识的资源类型号写它与不认识的类型名同样 400，任何写网关
 // 都不会被调用——即便某个宿主仍为它挂着一个写网关。
 func TestWrite_GivenAnUnusedKindNumberThenRejectedAsUnknownKind(t *testing.T) {
-	const unusedKind = agentrewire.CtlKind(8)
+	unusedKind := unusedCtlKind()
 	for _, op := range []agentrewire.CtlOp{agentrewire.CtlOp_CTL_OP_CREATE, agentrewire.CtlOp_CTL_OP_UPDATE, agentrewire.CtlOp_CTL_OP_DELETE} {
 		f := newWriteFixture()
 		req := &agentrewire.CtlWriteRequest{Op: op, Kind: unusedKind, Caller: agentrewire.CtlCaller_CTL_CALLER_HUMAN}
@@ -459,7 +460,7 @@ func TestWrite_GivenAnUnusedKindNumberThenRejectedAsUnknownKind(t *testing.T) {
 		}
 		rec := postResources(t, f.h, testToken, writeBody(t, req))
 		assert.Equal(t, http.StatusBadRequest, rec.Code, op.String())
-		assert.Contains(t, rec.Body.String(), "unknown resource kind 8", op.String())
+		assert.Contains(t, rec.Body.String(), fmt.Sprintf("unknown resource kind %d", int32(unusedKind)), op.String())
 		for kind := range f.writers {
 			assert.Zero(t, f.writer(kind).count(), "%s: %s", op, kind)
 		}

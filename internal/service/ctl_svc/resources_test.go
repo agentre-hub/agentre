@@ -3,6 +3,7 @@ package ctl_svc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -172,17 +173,28 @@ func TestResources_NeverEchoSecrets(t *testing.T) {
 	assert.Equal(t, "en-31", e.GetSyncId())
 }
 
-// 不认识的资源类型号与不认识的类型名一样 400。号 8 当前没有类型占用（CtlKind 取值是
-// 0–7），按号读它就是「不认识的资源类型」。
+// unusedCtlKind 动态推导一个未被 agentrewire.CtlKind 占用的枚举号，避免新增资源类型时测试漂移。
+func unusedCtlKind() agentrewire.CtlKind {
+	var maxKind int32
+	for k := range agentrewire.CtlKind_name {
+		if k > maxKind {
+			maxKind = k
+		}
+	}
+	return agentrewire.CtlKind(maxKind + 1)
+}
+
+// 不认识的资源类型号与不认识的类型名一样 400。按未占用号读它就是「不认识的资源类型」。
 func TestResources_GivenAnUnusedKindNumberThenRejectedAsUnknownKind(t *testing.T) {
+	unused := int32(unusedCtlKind())
 	h := newResourceHandler(fakeResources())
 	for _, body := range []string{
-		`{"list":{"kind":8}}`,
-		`{"get":{"kind":8,"id":"5"}}`,
+		fmt.Sprintf(`{"list":{"kind":%d}}`, unused),
+		fmt.Sprintf(`{"get":{"kind":%d,"id":"5"}}`, unused),
 	} {
 		rec := postResources(t, h, testToken, body)
 		assert.Equal(t, http.StatusBadRequest, rec.Code, body)
-		assert.Contains(t, rec.Body.String(), "unknown resource kind 8", body)
+		assert.Contains(t, rec.Body.String(), fmt.Sprintf("unknown resource kind %d", unused), body)
 	}
 }
 

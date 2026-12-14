@@ -41,7 +41,7 @@ extend google.protobuf.FileOptions {
   string protocol_version = 60002;
 }
 
-option (agentre.wire.protocol_version) = "0.4.0";
+option (agentre.wire.protocol_version) = "0.5.0";
 
 enum RpcMethod {
   RPC_METHOD_UNSPECIFIED = 0;
@@ -127,6 +127,11 @@ enum RpcMethod {
   RPC_METHOD_RUNTIME_KILL_SESSION_PROCESS = 80;
   RPC_METHOD_DEVICE_FACTS = 81;
   RPC_METHOD_WORKSPACE_FS_STAT = 82;
+  RPC_METHOD_WORKSPACE_FS_GIT_HEADS = 83;
+  RPC_METHOD_WORKSPACE_FS_GIT_RANGE = 84;
+  RPC_METHOD_WORKSPACE_FS_GIT_FILE_AT = 85;
+  RPC_METHOD_WORKSPACE_FS_GIT_MERGE = 86;
+  RPC_METHOD_WORKSPACE_FS_GIT_SYNC_REMOTE = 87;
 }
 
 message WireFrame {
@@ -1187,6 +1192,99 @@ message WorkspaceFsGitStateResponse { bool not_a_repo = 1; string branch = 2; st
 message WorkspaceFsStatRequest { string root = 1; repeated string rel_paths = 2; }
 message WorkspaceFsStatResponse { bool exists = 1; string rel_path = 2; bool is_dir = 3; }
 
+// 审阅模块机器宿主 git 操作：基于 gitkit 的纯读与无工作区合并/远端配置。
+message WorkspaceFsGitHead {
+  string name = 1;
+  string sha = 2;
+  bool current = 3;
+}
+message WorkspaceFsGitHeadsRequest {
+  string root = 1;
+}
+message WorkspaceFsGitHeadsResponse {
+  repeated WorkspaceFsGitHead heads = 1;
+  string default_base = 2;
+  repeated string origin_heads = 3;
+  bool origin_has_default_base = 4;
+  string error_code = 5;
+  string detail = 6;
+}
+message WorkspaceFsGitRangeFile {
+  string path = 1;
+  string old_path = 2;
+  string status = 3;
+  int32 added = 4;
+  int32 deleted = 5;
+  bool binary = 6;
+  int64 old_size = 7;
+  int64 new_size = 8;
+}
+message WorkspaceFsGitCommit {
+  string sha = 1;
+  string subject = 2;
+  string author = 3;
+  int64 at = 4;
+}
+message WorkspaceFsGitRangeRequest {
+  string root = 1;
+  string base = 2;
+  string head = 3;
+  bool direct = 4;
+}
+message WorkspaceFsGitRangeResponse {
+  string merge_base = 1;
+  string head = 2;
+  string base_sha = 3;
+  repeated WorkspaceFsGitRangeFile files = 4;
+  repeated WorkspaceFsGitCommit commits = 5;
+  bool truncated = 6;
+  string error_code = 7;
+  string detail = 8;
+}
+message WorkspaceFsGitFileAtRequest {
+  string root = 1;
+  string commit = 2;
+  string path = 3;
+}
+message WorkspaceFsGitFileAtResponse {
+  bytes content = 1;
+  bool exists = 2;
+  bool too_large = 3;
+  string error_code = 4;
+  string detail = 5;
+}
+message WorkspaceFsGitMergeRequest {
+  string root = 1;
+  string base = 2;
+  string source = 3;
+  string expected_source = 4;
+  string method = 5;
+  string title = 6;
+  string body = 7;
+  string author_name = 8;
+  string author_email = 9;
+}
+message WorkspaceFsGitMergeResponse {
+  string merged_sha = 1;
+  bool pushed = 2;
+  string error_code = 3;
+  string detail = 4;
+  repeated string files = 5;
+}
+message WorkspaceFsGitSyncRemoteRequest {
+  string root = 1;
+  string remote_name = 2;
+  string url = 3;
+  string push_branch = 4;
+  string git_token = 5;
+}
+message WorkspaceFsGitSyncRemoteResponse {
+  string head_sha = 1;
+  bool conflict = 2;
+  string error_code = 3;
+  string detail = 4;
+}
+
 // transcriptimport.* — reading a CLI's on-disk sessions back from a paired
 // device. A new method family rather than fields on an existing one: extra
 // fields on an existing family would be silently ignored, so "this machine has
@@ -1957,6 +2055,8 @@ enum CtlKind {
   CTL_KIND_MEMORY = 6;
   // 引擎配置（spec 2026-11-25 决策 15）：没有设备字段与按设备的 CLI 路径。
   CTL_KIND_ENGINE = 7;
+  // 本地/托管分支审阅。
+  CTL_KIND_REVIEW = 8;
 }
 
 // CtlOp 是写操作的种类。
@@ -2160,6 +2260,234 @@ message CtlMemory {
   int64 changed_at = 8;
 }
 
+// CtlReviewProject 是审阅所属项目的引用。
+message CtlReviewProject {
+  string id = 1;
+  string name = 2;
+}
+
+// CtlReviewOrigin 描述审阅的发起方。
+message CtlReviewOrigin {
+  string kind = 1;
+  string agent_sync_id = 2;
+  string agent_name = 3;
+  string conversation = 4;
+  string title = 5;
+  string device_fingerprint = 6;
+}
+
+// CtlReviewReviewer 描述审阅的审阅者。
+message CtlReviewReviewer {
+  string kind = 1;
+  string agent_sync_id = 2;
+  string agent_name = 3;
+  string conversation = 4;
+  string device_fingerprint = 5;
+}
+
+// CtlReviewHost 描述审阅的 git 宿主。
+message CtlReviewHost {
+  string kind = 1;
+  string device_fingerprint = 2;
+  string path = 3;
+}
+
+// CtlReviewIssue 描述审阅关联的看板任务。
+message CtlReviewIssue {
+  string id = 1;
+  string title = 2;
+  string stage = 3;
+}
+
+// CtlReviewCommit 是审阅轮次或活动里的单条提交摘要。
+message CtlReviewCommit {
+  string sha = 1;
+  string subject = 2;
+}
+
+// CtlReviewRound 是从活动流推导出的单轮审阅快照。
+message CtlReviewRound {
+  int32 round = 1;
+  string head_sha = 2;
+  string base_sha = 3;
+  repeated CtlReviewCommit commits = 4;
+  int64 at = 5;
+}
+
+// CtlReviewComment 是对话串或活动下的一条评论。
+message CtlReviewComment {
+  string id = 1;
+  string thread_id = 2;
+  string activity_id = 3;
+  string actor_kind = 4;
+  string actor_agent_sync_id = 5;
+  string actor_name = 6;
+  string body = 7;
+  int64 created_at = 8;
+}
+
+// CtlReviewActivity 是审阅时间线中的一条只追加活动记录。
+message CtlReviewActivity {
+  string id = 1;
+  string kind = 2;
+  string actor_kind = 3;
+  string actor_agent_sync_id = 4;
+  string actor_name = 5;
+  int64 at = 6;
+  int32 round = 7;
+  string head_sha = 8;
+  string base_sha = 9;
+  repeated CtlReviewCommit commits = 10;
+  string verdict = 11;
+  int32 comment_count = 12;
+  string summary = 13;
+  string fix_agent_sync_id = 14;
+  string merge_method = 15;
+  string merged_sha = 16;
+  bool ok = 17;
+  string reason = 18;
+  repeated CtlReviewComment comments = 19;
+}
+
+// CtlReviewThread 是一条锚定在代码行范围上的审阅对话串。
+message CtlReviewThread {
+  string id = 1;
+  int32 round = 2;
+  string path = 3;
+  string side = 4;
+  int32 start_line = 5;
+  int32 end_line = 6;
+  string snippet = 7;
+  bool resolved = 8;
+  bool draft = 9;
+  repeated CtlReviewComment comments = 10;
+  int64 created_at = 11;
+  int64 updated_at = 12;
+}
+
+// CtlReview 是一条代码审阅资源。时间字段均为 Unix 毫秒。
+message CtlReview {
+  string id = 1;
+  string short_id = 2;
+  int64 number = 3;
+  CtlReviewProject project = 4;
+  string title = 5;
+  string description = 6;
+  string source_branch = 7;
+  string base_branch = 8;
+  string status = 9;
+  int32 round = 10;
+  string head_sha = 11;
+  string approved_head = 12;
+  string merged_sha = 13;
+  string merge_method = 14;
+  string upstream_state = 15;
+  string upstream_error = 16;
+  CtlReviewOrigin origin = 17;
+  CtlReviewReviewer reviewer = 18;
+  CtlReviewHost host = 19;
+  CtlReviewIssue issue = 20;
+  repeated CtlReviewRound rounds = 21;
+  repeated CtlReviewActivity activities = 22;
+  repeated CtlReviewThread threads = 23;
+  int64 created_at = 24;
+  int64 updated_at = 25;
+}
+
+message CtlReviewCreateAction {
+  CtlReview review = 1;
+}
+
+message CtlReviewReadyAction {
+  string head_sha = 1;
+  string base_sha = 2;
+  repeated CtlReviewCommit commits = 3;
+}
+
+message CtlReviewSubmitAction {
+  string verdict = 1;
+  string summary = 2;
+  string fix_agent = 3;
+}
+
+message CtlReviewCloseAction {}
+
+message CtlReviewReopenAction {}
+
+message CtlReviewMergeAction {
+  string method = 1;
+  string merged_sha = 2;
+}
+
+message CtlReviewOpenThreadAction {
+  string path = 1;
+  string side = 2;
+  int32 start_line = 3;
+  int32 end_line = 4;
+  string body = 5;
+  string snippet = 6;
+}
+
+message CtlReviewReplyAction {
+  string thread = 1;
+  string activity = 2;
+  string body = 3;
+}
+
+message CtlReviewResolveAction {
+  string thread = 1;
+  bool resolved = 2;
+}
+
+message CtlReviewLinkConversationAction {
+  string role = 1; // origin | reviewer
+  string conversation = 2;
+  string device_fingerprint = 3;
+}
+
+// CtlReviewAction 是对指定审阅执行的单次状态或评论动作（create 时 ref 为空）。
+message CtlReviewAction {
+  string ref = 1;
+  oneof action {
+    CtlReviewReadyAction ready = 2;
+    CtlReviewSubmitAction submit = 3;
+    CtlReviewCloseAction close = 4;
+    CtlReviewReopenAction reopen = 5;
+    CtlReviewMergeAction merge = 6;
+    CtlReviewOpenThreadAction open_thread = 7;
+    CtlReviewReplyAction reply = 8;
+    CtlReviewResolveAction resolve = 9;
+    CtlReviewCreateAction create = 10;
+    CtlReviewLinkConversationAction link_conversation = 11;
+  }
+}
+
+// CtlReviewDelivery 仅由账号服务端在需要向 agent 投递消息时填写；服务端自身不直接发消息。
+message CtlReviewDelivery {
+  string conversation = 1;
+  string device_fingerprint = 2;
+  string agent_sync_id = 3;
+  string project_sync_id = 4;
+  string text = 5;
+}
+
+// CtlReviewActionRefusal 描述审阅动作的结构化拒绝原因（包括 needs_host 与业务规则拒绝），
+// 让 agrctl 在各执行端上输出一致的拒绝信息。
+message CtlReviewActionRefusal {
+  string code = 1;
+  string detail = 2;
+  repeated string files = 3;
+  string host_fingerprint = 4;
+  string host_path = 5;
+}
+
+// CtlReviewActionResult 是 CtlReviewAction 的执行结果。
+message CtlReviewActionResult {
+  CtlReview review = 1;
+  CtlReviewDelivery delivery = 2;
+  CtlReviewActionRefusal refusal = 3;
+}
+
 // CtlResource 是任意一类资源的文档。
 message CtlResource {
   oneof doc {
@@ -2170,22 +2498,26 @@ message CtlResource {
     CtlModel model = 5;
     CtlMemory memory = 6;
     CtlEngine engine = 7;
+    CtlReview review = 8;
   }
 }
 
-// CtlListRequest 列出某类资源的全部条目；过滤在客户端做。
+// CtlListRequest 列出某类资源的全部条目；过滤在客户端做（review 支持按 project / status 过滤）。
 message CtlListRequest {
   CtlKind kind = 1;
+  string project = 2;
+  string status = 3;
 }
 
 message CtlListResponse {
   repeated CtlResource items = 1;
 }
 
-// CtlGetRequest 按 id 取一条资源的详情（含只读的关联信息）。
+// CtlGetRequest 按 id 或字符串引用（review）取一条资源的详情（含只读的关联信息）。
 message CtlGetRequest {
   CtlKind kind = 1;
   int64 id = 2;
+  string ref = 3;
 }
 
 message CtlGetResponse {
@@ -2263,6 +2595,7 @@ message CtlRequest {
     CtlListRequest list = 1;
     CtlGetRequest get = 2;
     CtlWriteRequest write = 3;
+    CtlReviewAction review_action = 4;
   }
 }
 
@@ -2272,6 +2605,7 @@ message CtlResponse {
     CtlListResponse list = 1;
     CtlGetResponse get = 2;
     CtlWriteResponse write = 3;
+    CtlReviewActionResult review_action = 4;
   }
 }
 

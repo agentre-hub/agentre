@@ -392,6 +392,10 @@ func tsHostMethodDecls() []tsHostMethodDecl {
 		{agentrewire.RpcMethod_RPC_METHOD_REMOTE_FS_MKDIR, "remoteFsMkdir"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_READ_FILE, "workspaceFsReadFile"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_FILE_CONTENT, "workspaceFsGitFileContent"},
+		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_HEADS, "workspaceFsGitHeads"},
+		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_RANGE, "workspaceFsGitRange"},
+		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_FILE_AT, "workspaceFsGitFileAt"},
+		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_MERGE, "workspaceFsGitMerge"},
 
 		// 端口转发**声明族**四条。流族(open/write/close/ack)不在这里,不是漏登记:
 		// 本清单要不多不少覆盖 Contract(),而流族压根不在 Contract() 里 —— 它挂的是
@@ -441,6 +445,7 @@ func tsHostMethodDecls() []tsHostMethodDecl {
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_STATE, "workspaceFsGitState"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_CHANGES, "workspaceFsGitChanges"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_STAT, "workspaceFsStat"},
+		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_SYNC_REMOTE, "workspaceFsGitSyncRemote"},
 		{agentrewire.RpcMethod_RPC_METHOD_BACKEND_CREDENTIAL_STATUS, "backendCredentialStatus"},
 		{agentrewire.RpcMethod_RPC_METHOD_OPENCLAW_TOKEN_SET, "openClawTokenSet"},
 		{agentrewire.RpcMethod_RPC_METHOD_HERMES_AUTH_PROVIDERS, "hermesAuthProviders"},

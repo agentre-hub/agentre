@@ -17,6 +17,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -65,6 +66,15 @@ func Covered() map[agentrewire.RpcMethod]Pairing {
 func Define[Req proto.Message, Resp proto.Message](
 	method agentrewire.RpcMethod, newResponse func() Resp,
 ) func(context.Context, Caller, Req) (Resp, error) {
+	return DefineWithMinTimeout[Req, Resp](method, 0, newResponse)
+}
+
+// DefineWithMinTimeout 与 Define 相同，但当调用方未在 ctx 上设置截止时间时，
+// 保证本次调用至少拥有 minTimeout 预算，避免被连接的 DefaultCallTimeout（60s）
+// 提前掐断耗时超过 1 分钟的远端网络操作。
+func DefineWithMinTimeout[Req proto.Message, Resp proto.Message](
+	method agentrewire.RpcMethod, minTimeout time.Duration, newResponse func() Resp,
+) func(context.Context, Caller, Req) (Resp, error) {
 	if _, exists := pairings[method]; exists {
 		panic(fmt.Sprintf("wirecall: %v 已经有一个 typed 调用函数了", method))
 	}
@@ -74,6 +84,11 @@ func Define[Req proto.Message, Resp proto.Message](
 		NewResponse:  func() proto.Message { return newResponse() },
 	}
 	return func(ctx context.Context, conn Caller, request Req) (Resp, error) {
+		if _, hasDeadline := ctx.Deadline(); !hasDeadline && minTimeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, minTimeout)
+			defer cancel()
+		}
 		return protorpc.CallMethod(ctx, conn.Conn(), uint32(method), request, newResponse)
 	}
 }

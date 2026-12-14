@@ -193,15 +193,16 @@ func TestGate_Recheck_GivenANewVersionOrAFailure_ThenItUpdatesOrKeepsTheVersions
 	_, _ = send(t, g, begin(t, g), answer(http.StatusUpgradeRequired, refusal))
 	blocked, _ := g.Begin()
 
-	_, err := g.Recheck(t.Context(), blocked, func(context.Context) error { return syncwire.CheckVersion("0.3.0", syncwire.ContractVersion) })
+	nextSyncVersion := syncwire.ContractVersion + "-next"
+	_, err := g.Recheck(t.Context(), blocked, func(context.Context) error { return syncwire.CheckVersion(nextSyncVersion, syncwire.ContractVersion) })
 	require.Error(t, err)
 	server, _, _ := rpcerror.SyncVersions(g.Refusal())
-	assert.Equal(t, "0.3.0", server)
+	assert.Equal(t, nextSyncVersion, server)
 
 	_, err = g.Recheck(t.Context(), blocked, func(context.Context) error { return errors.New("unreachable") })
 	require.ErrorContains(t, err, "unreachable")
 	server, _, _ = rpcerror.SyncVersions(g.Refusal())
-	assert.Equal(t, "0.3.0", server, "a failure keeps the last known versions")
+	assert.Equal(t, nextSyncVersion, server, "a failure keeps the last known versions")
 }
 
 // 状态属于一个账号连接：换了连接（包括登出后重新登录同一个账号）就从零开始，旧连接上的

@@ -52,6 +52,13 @@ func TestFromRPCError_UnknownCode(t *testing.T) {
 	assert.Equal(t, src, got)
 }
 
+func TestIsMethodNotSupported_GivenMethodNotFoundFromOldPeer_ThenClassifiedWithoutSwallowing(t *testing.T) {
+	notFound := &rpcerror.Error{Code: rpcerror.CodeMethodNotFound, Message: "Method not found"}
+	got := wire.FromRPCError(notFound)
+	assert.True(t, wire.IsMethodNotSupported(got))
+	assert.False(t, wire.IsMethodNotSupported(wire.ErrNotFound))
+}
+
 // 撞号守卫不在这里 —— 它搬到了 pkg/wire/rpcerror/segments_test.go。
 //
 // 原来这里有一条 TestErrorCodes_DoNotOverlapRemotefs,把本族的码喂给 remotefs 的

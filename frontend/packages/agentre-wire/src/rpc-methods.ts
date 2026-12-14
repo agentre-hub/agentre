@@ -358,6 +358,36 @@ export const rpcMethods = {
     pb.WorkspaceFsStatRequestSchema,
     pb.WorkspaceFsStatResponseSchema,
   ),
+  workspaceFsGitHeads: method(
+    "workspaceFsGitHeads",
+    pb.RpcMethod.WORKSPACE_FS_GIT_HEADS,
+    pb.WorkspaceFsGitHeadsRequestSchema,
+    pb.WorkspaceFsGitHeadsResponseSchema,
+  ),
+  workspaceFsGitRange: method(
+    "workspaceFsGitRange",
+    pb.RpcMethod.WORKSPACE_FS_GIT_RANGE,
+    pb.WorkspaceFsGitRangeRequestSchema,
+    pb.WorkspaceFsGitRangeResponseSchema,
+  ),
+  workspaceFsGitFileAt: method(
+    "workspaceFsGitFileAt",
+    pb.RpcMethod.WORKSPACE_FS_GIT_FILE_AT,
+    pb.WorkspaceFsGitFileAtRequestSchema,
+    pb.WorkspaceFsGitFileAtResponseSchema,
+  ),
+  workspaceFsGitMerge: method(
+    "workspaceFsGitMerge",
+    pb.RpcMethod.WORKSPACE_FS_GIT_MERGE,
+    pb.WorkspaceFsGitMergeRequestSchema,
+    pb.WorkspaceFsGitMergeResponseSchema,
+  ),
+  workspaceFsGitSyncRemote: method(
+    "workspaceFsGitSyncRemote",
+    pb.RpcMethod.WORKSPACE_FS_GIT_SYNC_REMOTE,
+    pb.WorkspaceFsGitSyncRemoteRequestSchema,
+    pb.WorkspaceFsGitSyncRemoteResponseSchema,
+  ),
   authPair: method(
     "authPair",
     pb.RpcMethod.AUTH_PAIR,

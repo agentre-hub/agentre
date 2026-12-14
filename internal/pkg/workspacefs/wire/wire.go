@@ -91,6 +91,12 @@ func FromRPCError(err error) error {
 	return err
 }
 
+// IsMethodNotSupported 报告 err 是否是旧版本对端返回的「不认识该方法」（-32601），
+// 调用方据此向用户提示「需要升级 agentred / 桌面端」。
+func IsMethodNotSupported(err error) bool {
+	return rpcerror.IsMethodNotFound(err)
+}
+
 // ── ListDir ─────────────────────────────────────────────────────────────────
 
 // ListDirReq.Root 是会话已解析出的工作目录绝对路径,由调用方(host 侧 svc)

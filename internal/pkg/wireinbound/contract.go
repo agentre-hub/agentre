@@ -143,6 +143,14 @@ func Contract() []Requirement {
 			"filePreviewPorts.ts:117,client 是详情页通道,不筛 kind"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_FILE_CONTENT, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
 			"filePreviewPorts.ts:137,同上"},
+		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_HEADS, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
+			"规格 2026-12-10-local-branch-review「宿主与通路」:机器宿主列出分支与基线，控制台与桌面端均调用"},
+		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_RANGE, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
+			"规格 2026-12-10-local-branch-review「宿主与通路」:机器宿主按两个提交取 diff 与提交列表"},
+		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_FILE_AT, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
+			"规格 2026-12-10-local-branch-review「宿主与通路」:机器宿主按提交与路径读文件内容"},
+		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_MERGE, []Caller{CallerConsole, CallerDesktopToAgentred}, both,
+			"规格 2026-12-10-local-branch-review「合并」:机器宿主无工作区合并源分支到基线"},
 
 		// ── 端口转发声明族:两端各有一个入口,读的是**同一台设备上的同一份声明** ──
 		//
@@ -216,6 +224,8 @@ func Contract() []Requirement {
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_STATE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "workspace_fs_svc/svc.go:506"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_CHANGES, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "workspace_fs_svc/svc.go:567"},
 		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_STAT, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred}, "workspace_fs_svc/svc.go:Stat"},
+		{agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_SYNC_REMOTE, []Caller{CallerDesktopToAgentred}, []HostKind{HostAgentred},
+			"规格 2026-12-10-local-branch-review「Git 托管」:桌面端向已配对 agentred 配置托管 remote 与 credential helper"},
 		// 设备本地后端凭据:凭据只存在后端绑定的那台设备上,两种执行端都可能是那台设备 ——
 		// 绑到 agentred 的后端由 agentred 答,绑到桌面端的由桌面端答。控制台按设备指纹拨号,
 		// 而设备表里两种 kind 混在一起,所以这一族两侧都必须答得出。

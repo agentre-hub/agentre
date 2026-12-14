@@ -5,13 +5,22 @@
 // 由 register 把 sentinel 翻成 *rpc.Error 返给 dispatcher。
 package workspacefs
 
-import pkgworkspacefs "github.com/agentre-hub/agentre/internal/pkg/workspacefs"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/agentre-hub/agentre/internal/pkg/agrctlinstall"
+	"github.com/agentre-hub/agentre/internal/pkg/paths"
+	pkgworkspacefs "github.com/agentre-hub/agentre/internal/pkg/workspacefs"
+)
 
 // Options 注入测试 hook。生产用 NewHandlers(Options{}) 全用默认。
 type Options struct {
-	MaxEntries    int // 默认 pkgworkspacefs.DefaultMaxEntries(2000)
-	MaxSearchHits int // 默认 pkgworkspacefs.DefaultMaxSearchHits(500)
-	MaxSearchDirs int // 默认 pkgworkspacefs.DefaultMaxSearchDirs(20000)
+	MaxEntries    int    // 默认 pkgworkspacefs.DefaultMaxEntries(2000)
+	MaxSearchHits int    // 默认 pkgworkspacefs.DefaultMaxSearchHits(500)
+	MaxSearchDirs int    // 默认 pkgworkspacefs.DefaultMaxSearchDirs(20000)
+	AgrctlPath    string // 空时按 AGENTRE_AGRCTL_PATH → agrctlinstall.InstalledPath(paths.AppDataDir()) 解析
 }
 
 // Handlers 持有 workspacefs RPC 方法集合,便于将来注入 dependency。
@@ -19,6 +28,7 @@ type Handlers struct {
 	maxEntries    int
 	maxSearchHits int
 	maxSearchDirs int
+	agrctlPath    string
 }
 
 // NewHandlers 构造 Handlers,未填字段使用安全默认值。
@@ -27,6 +37,7 @@ func NewHandlers(opts Options) *Handlers {
 		maxEntries:    opts.MaxEntries,
 		maxSearchHits: opts.MaxSearchHits,
 		maxSearchDirs: opts.MaxSearchDirs,
+		agrctlPath:    opts.AgrctlPath,
 	}
 	if h.maxEntries <= 0 {
 		h.maxEntries = pkgworkspacefs.DefaultMaxEntries
@@ -38,4 +49,22 @@ func NewHandlers(opts Options) *Handlers {
 		h.maxSearchDirs = pkgworkspacefs.DefaultMaxSearchDirs
 	}
 	return h
+}
+
+func (h *Handlers) resolveAgrctlPath() string {
+	if p := strings.TrimSpace(h.agrctlPath); p != "" {
+		return p
+	}
+	if override := strings.TrimSpace(os.Getenv("AGENTRE_AGRCTL_PATH")); override != "" {
+		if !filepath.IsAbs(override) {
+			if abs, err := filepath.Abs(override); err == nil {
+				return abs
+			}
+		}
+		return override
+	}
+	if appData, err := paths.AppDataDir(); err == nil && appData != "" {
+		return agrctlinstall.InstalledPath(appData)
+	}
+	return ""
 }

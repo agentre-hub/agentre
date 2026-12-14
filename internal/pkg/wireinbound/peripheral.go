@@ -309,6 +309,43 @@ func registerProtobufWorkspaceFS(registry *protorpc.Registry, fs WorkspaceFSPort
 		}
 		return &agentrewire.WorkspaceFsStatResponse{Exists: result.Exists, RelPath: result.RelPath, IsDir: result.IsDir}, nil
 	}))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_HEADS), func() *agentrewire.WorkspaceFsGitHeadsRequest { return &agentrewire.WorkspaceFsGitHeadsRequest{} }, Authenticated(func(ctx context.Context, request *agentrewire.WorkspaceFsGitHeadsRequest) (*agentrewire.WorkspaceFsGitHeadsResponse, error) {
+		resp, err := fs.GitHeads(ctx, request)
+		if err != nil {
+			return nil, workspaceFSError(err)
+		}
+		return resp, nil
+	}))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_RANGE), func() *agentrewire.WorkspaceFsGitRangeRequest { return &agentrewire.WorkspaceFsGitRangeRequest{} }, Authenticated(func(ctx context.Context, request *agentrewire.WorkspaceFsGitRangeRequest) (*agentrewire.WorkspaceFsGitRangeResponse, error) {
+		resp, err := fs.GitRange(ctx, request)
+		if err != nil {
+			return nil, workspaceFSError(err)
+		}
+		return resp, nil
+	}))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_FILE_AT), func() *agentrewire.WorkspaceFsGitFileAtRequest { return &agentrewire.WorkspaceFsGitFileAtRequest{} }, Authenticated(func(ctx context.Context, request *agentrewire.WorkspaceFsGitFileAtRequest) (*agentrewire.WorkspaceFsGitFileAtResponse, error) {
+		resp, err := fs.GitFileAt(ctx, request)
+		if err != nil {
+			return nil, workspaceFSError(err)
+		}
+		return resp, nil
+	}))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_MERGE), func() *agentrewire.WorkspaceFsGitMergeRequest { return &agentrewire.WorkspaceFsGitMergeRequest{} }, Authenticated(func(ctx context.Context, request *agentrewire.WorkspaceFsGitMergeRequest) (*agentrewire.WorkspaceFsGitMergeResponse, error) {
+		resp, err := fs.GitMerge(ctx, request)
+		if err != nil {
+			return nil, workspaceFSError(err)
+		}
+		return resp, nil
+	}))
+	protorpc.RegisterMethod(registry, uint32(agentrewire.RpcMethod_RPC_METHOD_WORKSPACE_FS_GIT_SYNC_REMOTE), func() *agentrewire.WorkspaceFsGitSyncRemoteRequest {
+		return &agentrewire.WorkspaceFsGitSyncRemoteRequest{}
+	}, Authenticated(func(ctx context.Context, request *agentrewire.WorkspaceFsGitSyncRemoteRequest) (*agentrewire.WorkspaceFsGitSyncRemoteResponse, error) {
+		resp, err := fs.GitSyncRemote(ctx, request)
+		if err != nil {
+			return nil, workspaceFSError(err)
+		}
+		return resp, nil
+	}))
 }
 
 func transcriptImportError(err error) error {
