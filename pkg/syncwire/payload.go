@@ -427,40 +427,76 @@ type MemoryPayload struct {
 
 // ── 审阅 ────────────────────────────────────────────────────────────────────
 
+// ReviewReviewerPayload 是审阅里的单个审阅者条目（用户或某个 agent）。
+// Verdict 与 VerdictRound 仅用于 agent 审阅者；用户的结论记在 ReviewPayload 顶层。
+type ReviewReviewerPayload struct {
+	Kind              string `json:"kind"`
+	AgentSyncID       string `json:"agent_sync_id,omitempty"`
+	Conversation      string `json:"conversation,omitempty"`
+	DeviceFingerprint string `json:"device_fingerprint,omitempty"`
+	Verdict           string `json:"verdict,omitempty"`
+	VerdictRound      int    `json:"verdict_round,omitempty"`
+}
+
+// ReviewAttachmentPayload 是交付物或评论里的附件引用。附件正文永不进入同步载荷。
+type ReviewAttachmentPayload struct {
+	SHA256 string `json:"sha256"`
+	Name   string `json:"name"`
+	MIME   string `json:"mime,omitempty"`
+	Size   int64  `json:"size"`
+	Width  int    `json:"width,omitempty"`
+	Height int    `json:"height,omitempty"`
+}
+
+// ReviewChecklistEvidencePayload 是完成清单条目的一条依据引用（附件名、文件路径或提交哈希）。
+type ReviewChecklistEvidencePayload struct {
+	Kind  string `json:"kind"`
+	Ref   string `json:"ref"`
+	Label string `json:"label,omitempty"`
+}
+
+// ReviewChecklistItemPayload 是某一轮交付物里的单条完成清单项。
+type ReviewChecklistItemPayload struct {
+	ID       string                           `json:"id"`
+	Title    string                           `json:"title"`
+	Note     string                           `json:"note,omitempty"`
+	State    string                           `json:"state"`
+	Reason   string                           `json:"reason,omitempty"`
+	Evidence []ReviewChecklistEvidencePayload `json:"evidence,omitempty"`
+}
+
 // ReviewPayload 是 kind=review 的载荷。
 // 跨机引用全部使用同步标识与设备指纹，不含本机自增编号（#N 仅在桌面端本地有意义）。
+// 交付说明属于每一轮（ReviewActivityPayload.Note），审阅本身不单设描述字段。
 type ReviewPayload struct {
-	ProjectSyncID             string `json:"project_sync_id"`
-	Title                     string `json:"title"`
-	Description               string `json:"description"`
-	SourceBranch              string `json:"source_branch"`
-	BaseBranch                string `json:"base_branch"`
-	OriginKind                string `json:"origin_kind"`
-	OriginAgentSyncID         string `json:"origin_agent_sync_id,omitempty"`
-	OriginConversation        string `json:"origin_conversation,omitempty"`
-	OriginTitle               string `json:"origin_title,omitempty"`
-	OriginDeviceFingerprint   string `json:"origin_device_fingerprint,omitempty"`
-	ReviewerKind              string `json:"reviewer_kind"`
-	ReviewerAgentSyncID       string `json:"reviewer_agent_sync_id,omitempty"`
-	ReviewerConversation      string `json:"reviewer_conversation,omitempty"`
-	ReviewerDeviceFingerprint string `json:"reviewer_device_fingerprint,omitempty"`
-	HostKind                  string `json:"host_kind"`
-	HostDeviceFingerprint     string `json:"host_device_fingerprint,omitempty"`
-	HostPath                  string `json:"host_path,omitempty"`
-	IssueSyncID               string `json:"issue_sync_id,omitempty"`
-	Status                    string `json:"status"`
-	Round                     int    `json:"round"`
-	HeadSHA                   string `json:"head_sha"`
-	ApprovedHead              string `json:"approved_head,omitempty"`
-	MergedSHA                 string `json:"merged_sha,omitempty"`
-	MergeMethod               string `json:"merge_method,omitempty"`
-	UpstreamState             string `json:"upstream_state,omitempty"`
-	UpstreamError             string `json:"upstream_error,omitempty"`
+	ProjectSyncID           string                  `json:"project_sync_id"`
+	Title                   string                  `json:"title"`
+	SourceBranch            string                  `json:"source_branch,omitempty"`
+	BaseBranch              string                  `json:"base_branch,omitempty"`
+	OriginKind              string                  `json:"origin_kind"`
+	OriginAgentSyncID       string                  `json:"origin_agent_sync_id,omitempty"`
+	OriginConversation      string                  `json:"origin_conversation,omitempty"`
+	OriginTitle             string                  `json:"origin_title,omitempty"`
+	OriginDeviceFingerprint string                  `json:"origin_device_fingerprint,omitempty"`
+	Reviewers               []ReviewReviewerPayload `json:"reviewers,omitempty"`
+	HumanVerdict            string                  `json:"human_verdict,omitempty"`
 	// HumanVerdictRound 记录用户最近一次给出结论的轮次，用于判定同轮内审阅 agent
 	// 的结论是否应改变审阅状态。
-	HumanVerdictRound int   `json:"human_verdict_round"`
-	Createtime        int64 `json:"createtime"`
-	Updatetime        int64 `json:"updatetime"`
+	HumanVerdictRound     int    `json:"human_verdict_round,omitempty"`
+	HostKind              string `json:"host_kind,omitempty"`
+	HostDeviceFingerprint string `json:"host_device_fingerprint,omitempty"`
+	HostPath              string `json:"host_path,omitempty"`
+	IssueSyncID           string `json:"issue_sync_id,omitempty"`
+	Status                string `json:"status"`
+	Round                 int    `json:"round"`
+	HeadSHA               string `json:"head_sha,omitempty"`
+	ApprovedHead          string `json:"approved_head,omitempty"`
+	MergedSHA             string `json:"merged_sha,omitempty"`
+	MergeMethod           string `json:"merge_method,omitempty"`
+	UpstreamState         string `json:"upstream_state,omitempty"`
+	UpstreamError         string `json:"upstream_error,omitempty"`
+	Createtime            int64  `json:"createtime"`
+	Updatetime            int64  `json:"updatetime"`
 }
 
 // ReviewCommitPayload 是审阅轮次里记录的一条提交摘要。
@@ -471,50 +507,81 @@ type ReviewCommitPayload struct {
 
 // ReviewActivityPayload 是 kind=review_activity 的载荷（仅追加）。
 type ReviewActivityPayload struct {
-	ReviewSyncID     string                `json:"review_sync_id"`
-	Kind             string                `json:"kind"`
-	ActorKind        string                `json:"actor_kind"`
-	ActorAgentSyncID string                `json:"actor_agent_sync_id,omitempty"`
-	At               int64                 `json:"at"`
-	Round            int                   `json:"round"`
-	HeadSHA          string                `json:"head_sha,omitempty"`
-	BaseSHA          string                `json:"base_sha,omitempty"`
-	Commits          []ReviewCommitPayload `json:"commits,omitempty"`
-	Verdict          string                `json:"verdict,omitempty"`
-	CommentCount     int                   `json:"comment_count,omitempty"`
-	Summary          string                `json:"summary,omitempty"`
-	FixAgentSyncID   string                `json:"fix_agent_sync_id,omitempty"`
-	MergeMethod      string                `json:"merge_method,omitempty"`
-	MergedSHA        string                `json:"merged_sha,omitempty"`
-	OK               bool                  `json:"ok"`
-	Reason           string                `json:"reason,omitempty"`
+	ReviewSyncID     string                       `json:"review_sync_id"`
+	Kind             string                       `json:"kind"`
+	ActorKind        string                       `json:"actor_kind"`
+	ActorAgentSyncID string                       `json:"actor_agent_sync_id,omitempty"`
+	At               int64                        `json:"at"`
+	Round            int                          `json:"round"`
+	Note             string                       `json:"note,omitempty"`
+	Attachments      []ReviewAttachmentPayload    `json:"attachments,omitempty"`
+	Checklist        []ReviewChecklistItemPayload `json:"checklist,omitempty"`
+	HeadSHA          string                       `json:"head_sha,omitempty"`
+	BaseSHA          string                       `json:"base_sha,omitempty"`
+	Commits          []ReviewCommitPayload        `json:"commits,omitempty"`
+	Verdict          string                       `json:"verdict,omitempty"`
+	Summary          string                       `json:"summary,omitempty"`
+	CommentCount     int                          `json:"comment_count,omitempty"`
+	FixAgentSyncID   string                       `json:"fix_agent_sync_id,omitempty"`
+	ToAgentSyncID    string                       `json:"to_agent_sync_id,omitempty"`
+	MergeMethod      string                       `json:"merge_method,omitempty"`
+	MergedSHA        string                       `json:"merged_sha,omitempty"`
+	OK               bool                         `json:"ok"`
+	Reason           string                       `json:"reason,omitempty"`
 }
 
-// ReviewThreadPayload 是 kind=review_thread 的载荷：锚定在文件行范围的对话串。
+// ReviewThreadPayload 是 kind=review_thread 的载荷：锚定在代码行、文本行、图片坐标、
+// 整个附件或完成清单项上的对话串。
 type ReviewThreadPayload struct {
-	ReviewSyncID string `json:"review_sync_id"`
-	Round        int    `json:"round"`
-	Path         string `json:"path"`
-	Side         string `json:"side"`
-	StartLine    int    `json:"start_line"`
-	EndLine      int    `json:"end_line"`
-	Snippet      string `json:"snippet"`
-	Resolved     bool   `json:"resolved"`
-	Draft        bool   `json:"draft"`
-	Createtime   int64  `json:"createtime"`
-	Updatetime   int64  `json:"updatetime"`
+	ReviewSyncID          string  `json:"review_sync_id"`
+	Round                 int     `json:"round"`
+	Anchor                string  `json:"anchor"`
+	Path                  string  `json:"path,omitempty"`
+	AttachmentSHA256      string  `json:"attachment_sha256,omitempty"`
+	Side                  string  `json:"side,omitempty"`
+	StartLine             int     `json:"start_line,omitempty"`
+	EndLine               int     `json:"end_line,omitempty"`
+	X                     float64 `json:"x,omitempty"`
+	Y                     float64 `json:"y,omitempty"`
+	ItemID                string  `json:"item_id,omitempty"`
+	Snippet               string  `json:"snippet,omitempty"`
+	Resolved              bool    `json:"resolved"`
+	Draft                 bool    `json:"draft"`
+	ChatReplyConversation string  `json:"chat_reply_conversation,omitempty"`
+	ChatReplyMessage      string  `json:"chat_reply_message,omitempty"`
+	ChatReplyAgentSyncID  string  `json:"chat_reply_agent_sync_id,omitempty"`
+	ChatReplyAt           int64   `json:"chat_reply_at,omitempty"`
+	Createtime            int64   `json:"createtime"`
+	Updatetime            int64   `json:"updatetime"`
 }
 
-// ReviewCommentPayload 是 kind=review_comment 的载荷：挂在对话串或整体意见动态下的一条评论。
-// ThreadSyncID 与 ActivitySyncID 业务上二选一。
+// ReviewCommentPayload 是 kind=review_comment 的载荷：挂在对话串下的一条评论，或
+// ThreadSyncID 为空时表示概览时间线上的普通评论。
 type ReviewCommentPayload struct {
+	ReviewSyncID          string                    `json:"review_sync_id"`
+	ThreadSyncID          string                    `json:"thread_sync_id,omitempty"`
+	ActorKind             string                    `json:"actor_kind"`
+	ActorAgentSyncID      string                    `json:"actor_agent_sync_id,omitempty"`
+	Body                  string                    `json:"body,omitempty"`
+	Attachments           []ReviewAttachmentPayload `json:"attachments,omitempty"`
+	ToAgentSyncIDs        []string                  `json:"to_agent_sync_ids,omitempty"`
+	DeliveredConversation string                    `json:"delivered_conversation,omitempty"`
+	DeliveredQueueID      string                    `json:"delivered_queue_id,omitempty"`
+	Createtime            int64                     `json:"createtime"`
+}
+
+// ReviewMarkPayload 是 kind=review_mark 的载荷：某个审阅者在某一轮对单条完成清单项
+// 的「认可 / 要改」标记（草稿允许为空串表示显式清除）。
+type ReviewMarkPayload struct {
 	ReviewSyncID     string `json:"review_sync_id"`
-	ThreadSyncID     string `json:"thread_sync_id,omitempty"`
-	ActivitySyncID   string `json:"activity_sync_id,omitempty"`
+	Round            int    `json:"round"`
+	ItemID           string `json:"item_id"`
 	ActorKind        string `json:"actor_kind"`
 	ActorAgentSyncID string `json:"actor_agent_sync_id,omitempty"`
-	Body             string `json:"body"`
+	Mark             string `json:"mark"`
+	Draft            bool   `json:"draft"`
 	Createtime       int64  `json:"createtime"`
+	Updatetime       int64  `json:"updatetime"`
 }
 
 // ── kind ↔ 载荷类型 ─────────────────────────────────────────────────────────
@@ -542,6 +609,7 @@ var payloadTypes = map[string]reflect.Type{
 	KindReviewActivity:  reflect.TypeOf(ReviewActivityPayload{}),
 	KindReviewThread:    reflect.TypeOf(ReviewThreadPayload{}),
 	KindReviewComment:   reflect.TypeOf(ReviewCommentPayload{}),
+	KindReviewMark:      reflect.TypeOf(ReviewMarkPayload{}),
 }
 
 // PayloadFor 按对象类型造一份新的空载荷,返回的是**指针**,可以直接交给

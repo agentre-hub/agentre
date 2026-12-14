@@ -47,10 +47,11 @@ var requiredPayloadFields = map[string][]string{
 	KindAgent:          {"memory_enabled", "engine", "engine.exec_constraint.mode"},
 	KindIssue:          {"device_fingerprint"},
 	KindLLMProvider:    {"reach", "reach.mode"},
-	KindReview:         {"project_sync_id", "source_branch", "base_branch", "status"},
+	KindReview:         {"project_sync_id", "status"},
 	KindReviewActivity: {"review_sync_id", "kind"},
-	KindReviewThread:   {"review_sync_id", "path", "side"},
-	KindReviewComment:  {"review_sync_id", "body"},
+	KindReviewThread:   {"review_sync_id", "anchor"},
+	KindReviewComment:  {"review_sync_id"},
+	KindReviewMark:     {"review_sync_id", "item_id"},
 }
 
 // GuardPayload 是同步载荷的结构守卫。kind 让唯一可携带 API Key 的

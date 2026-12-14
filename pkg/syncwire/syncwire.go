@@ -45,13 +45,15 @@ const (
 	KindLabel      = "label"
 	KindIssue      = "issue"
 	KindIssueLabel = "issue_label"
-	// KindReview / KindReviewActivity / KindReviewThread / KindReviewComment 是审阅模块
-	// 并入账号级同步组带来的四个类型。引用方向：review → project/agent/issue，
-	// review_activity / review_thread → review，review_comment → review + (thread | activity)。
+	// KindReview / KindReviewActivity / KindReviewThread / KindReviewComment / KindReviewMark
+	// 是审阅模块并入账号级同步组带来的五个类型。引用方向：review → project/agent/issue，
+	// review_activity / review_thread / review_mark → review，
+	// review_comment → review + 可选 thread（空表示概览普通评论）。
 	KindReview         = "review"
 	KindReviewActivity = "review_activity"
 	KindReviewThread   = "review_thread"
 	KindReviewComment  = "review_comment"
+	KindReviewMark     = "review_mark"
 )
 
 // Kinds 是同步组的全部对象类型,按「被引用者在前」排列。
@@ -79,12 +81,13 @@ var Kinds = []string{
 	KindLabel,
 	KindIssue,
 	KindIssueLabel,
-	// 审阅：审阅引用项目、Agent 与可选任务；动态与对话串引用审阅；评论引用审阅及
-	// 对话串或动态之一。
+	// 审阅：审阅引用项目、Agent 与可选任务；动态、对话串与清单标记引用审阅；
+	// 评论引用审阅与可选对话串。
 	KindReview,
 	KindReviewActivity,
 	KindReviewThread,
 	KindReviewComment,
+	KindReviewMark,
 }
 
 // KindValid 报告某个对象类型是否属于同步组。取值域是闭合的:不认识的类型一律按

@@ -220,14 +220,10 @@ func requiredPayloadFieldCases() []requiredPayloadFieldCase {
 			kind: syncwire.KindReview,
 			empty: map[string]any{
 				"project_sync_id": "",
-				"source_branch":   "",
-				"base_branch":     "",
 				"status":          "",
 			},
 			values: map[string]any{
 				"project_sync_id": "proj-1",
-				"source_branch":   "feat/review",
-				"base_branch":     "main",
 				"status":          "pending",
 			},
 		},
@@ -246,24 +242,31 @@ func requiredPayloadFieldCases() []requiredPayloadFieldCase {
 			kind: syncwire.KindReviewThread,
 			empty: map[string]any{
 				"review_sync_id": "",
-				"path":           "",
-				"side":           "",
+				"anchor":         "",
 			},
 			values: map[string]any{
 				"review_sync_id": "rev-1",
-				"path":           "pkg/foo.go",
-				"side":           "source",
+				"anchor":         "code",
 			},
 		},
 		{
 			kind: syncwire.KindReviewComment,
 			empty: map[string]any{
 				"review_sync_id": "",
-				"body":           "",
 			},
 			values: map[string]any{
 				"review_sync_id": "rev-1",
-				"body":           "nit: rename",
+			},
+		},
+		{
+			kind: syncwire.KindReviewMark,
+			empty: map[string]any{
+				"review_sync_id": "",
+				"item_id":        "",
+			},
+			values: map[string]any{
+				"review_sync_id": "rev-1",
+				"item_id":        "item-1",
 			},
 		},
 	}
